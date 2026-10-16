@@ -58,7 +58,9 @@ static char THIS_FILE[] = __FILE__;
 /////////////////////////////////////////////////////////////////////////
 //  Local Prototypes
 /////////////////////////////////////////////////////////////////////////
-void CALLBACK fnTimerCallback (UINT, UINT, DWORD, DWORD, DWORD);
+// Must match LPOFNHOOKPROC-style signature: LPTIMECALLBACK passes pointer-sized
+// values, so DWORD would truncate on x64.
+void CALLBACK fnTimerCallback (UINT, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR);
 
 
 IMPLEMENT_DYNCREATE(CGraphicView, CView)
@@ -254,7 +256,7 @@ CGraphicView::InitializeGraphicView ()
 		m_TimerID = (UINT)::timeSetEvent (freq,
 													 freq,
 													 fnTimerCallback,
-													 (DWORD)m_hWnd,
+													 (DWORD_PTR)m_hWnd,
 													 TIME_PERIODIC);
     }
 
@@ -667,9 +669,9 @@ fnTimerCallback
 (
 	UINT uID,
 	UINT uMsg,
-	DWORD dwUser,
-	DWORD dw1,
-	DWORD dw2
+	DWORD_PTR dwUser,
+	DWORD_PTR dw1,
+	DWORD_PTR dw2
 )
 {
 	HWND hwnd = (HWND)dwUser;

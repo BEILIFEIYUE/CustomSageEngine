@@ -614,7 +614,7 @@ BOOL GameMtlDlg::PanelProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam 
  * HISTORY:                                                                                    *
  *   06/26/1997 GH  : Created.                                                                 *
  *=============================================================================================*/
-static BOOL CALLBACK PanelDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
+static INT_PTR CALLBACK PanelDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	GameMtlDlg *theDlg;
 
@@ -685,7 +685,7 @@ BOOL GameMtlDlg::NotesProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
  * HISTORY:                                                                                    *
  *   06/26/1997 GH  : Created.                                                                 *
  *=============================================================================================*/
-static BOOL CALLBACK NotesDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
+static INT_PTR CALLBACK NotesDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	GameMtlDlg *theDlg;
 
@@ -778,7 +778,7 @@ BOOL GameMtlDlg::HintsProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
  * HISTORY:                                                                                    *
  *   3/30/98    GTH : Created.                                                                 *
  *=============================================================================================*/
-static BOOL CALLBACK HintsDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
+static INT_PTR CALLBACK HintsDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	GameMtlDlg *theDlg;
 
@@ -874,7 +874,7 @@ BOOL GameMtlDlg::PsxProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
  * HISTORY:                                                                                    *
  *   3/31/98    GTH : Created.                                                                 *
  *=============================================================================================*/
-static BOOL CALLBACK PsxDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
+static INT_PTR CALLBACK PsxDlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	GameMtlDlg *theDlg;
 

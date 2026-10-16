@@ -1208,7 +1208,7 @@ target_link_libraries(corei_gameengine_public INTERFACE
     core_browserdispatch
     core_minidumper
     #core_wwvegas
-    d3d8lib
+    core_vulkanbackend
     deps_dbghelp
     gamespy::gamespy
     stlport

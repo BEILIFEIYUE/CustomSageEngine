@@ -39,7 +39,7 @@ This is where all the code is for applying various types of patches.
 //
 // For the text box showing patch info
 //
-BOOL CALLBACK Update_Info_Proc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK Update_Info_Proc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
 {
 
   static int unselectText=0;

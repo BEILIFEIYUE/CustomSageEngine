@@ -59,7 +59,7 @@ public:
 	int DoModal ();
 
 	// DialogProc
-	BOOL CALLBACK DialogProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+	INT_PTR CALLBACK DialogProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 	// Dialog data associated with GUI components.
 	enum	{ IDD = IDD_SCENE_SETUP };

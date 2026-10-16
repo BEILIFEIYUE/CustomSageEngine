@@ -29,20 +29,22 @@
 namespace
 {
 
+// These typedefs use the 64 bit signatures, because the DbgHelp:: functions declared in the
+// header forward to the 64 bit exports of dbghelp.dll regardless of the target architecture.
 typedef BOOL (WINAPI *SymInitialize_t)(HANDLE hProcess, PCSTR UserSearchPath, BOOL fInvadeProcess);
 typedef BOOL (WINAPI *SymCleanup_t)(HANDLE hProcess);
-typedef DWORD (WINAPI *SymLoadModule_t)(HANDLE hProcess, HANDLE hFile, PCSTR ImageName,
-	PCSTR ModuleName, DWORD BaseOfDll, DWORD SizeOfDll);
-typedef DWORD (WINAPI *SymGetModuleBase_t)(HANDLE hProcess, DWORD dwAddr);
-typedef BOOL (WINAPI *SymUnloadModule_t)(HANDLE hProcess, DWORD BaseOfDll);
-typedef BOOL (WINAPI *SymGetSymFromAddr_t)(HANDLE hProcess, DWORD dwAddr, PDWORD pdwDisplacement, PIMAGEHLP_SYMBOL Symbol);
-typedef BOOL (WINAPI *SymGetLineFromAddr_t)(HANDLE hProcess, DWORD dwAddr, PDWORD pdwDisplacement, PIMAGEHLP_LINE Line);
+typedef DWORD64 (WINAPI *SymLoadModule_t)(HANDLE hProcess, HANDLE hFile, PCSTR ImageName,
+	PCSTR ModuleName, DWORD64 BaseOfDll, DWORD SizeOfDll);
+typedef DWORD64 (WINAPI *SymGetModuleBase_t)(HANDLE hProcess, DWORD64 dwAddr);
+typedef BOOL (WINAPI *SymUnloadModule_t)(HANDLE hProcess, DWORD64 BaseOfDll);
+typedef BOOL (WINAPI *SymGetSymFromAddr_t)(HANDLE hProcess, DWORD64 dwAddr, PDWORD64 pdwDisplacement, PIMAGEHLP_SYMBOL64 Symbol);
+typedef BOOL (WINAPI *SymGetLineFromAddr_t)(HANDLE hProcess, DWORD64 dwAddr, PDWORD64 pdwDisplacement, PIMAGEHLP_LINE64 Line);
 typedef DWORD (WINAPI *SymSetOptions_t)(DWORD SymOptions);
-typedef PVOID (WINAPI *SymFunctionTableAccess_t)(HANDLE hProcess, DWORD AddrBase);
-typedef BOOL (WINAPI *StackWalk_t)(DWORD MachineType, HANDLE hProcess, HANDLE hThread, LPSTACKFRAME StackFrame,
-	PVOID ContextRecord, PREAD_PROCESS_MEMORY_ROUTINE ReadMemoryRoutine,
-	PFUNCTION_TABLE_ACCESS_ROUTINE FunctionTableAccessRoutine, PGET_MODULE_BASE_ROUTINE GetModuleBaseRoutine,
-	PTRANSLATE_ADDRESS_ROUTINE TranslateAddress);
+typedef PVOID (WINAPI *SymFunctionTableAccess_t)(HANDLE hProcess, DWORD64 AddrBase);
+typedef BOOL (WINAPI *StackWalk_t)(DWORD MachineType, HANDLE hProcess, HANDLE hThread, LPSTACKFRAME64 StackFrame,
+	PVOID ContextRecord, PREAD_PROCESS_MEMORY_ROUTINE64 ReadMemoryRoutine,
+	PFUNCTION_TABLE_ACCESS_ROUTINE64 FunctionTableAccessRoutine, PGET_MODULE_BASE_ROUTINE64 GetModuleBaseRoutine,
+	PTRANSLATE_ADDRESS_ROUTINE64 TranslateAddress);
 typedef BOOL (WINAPI *MiniDumpWriteDump_t)(HANDLE hProcess, DWORD ProcessId, HANDLE hFile, MINIDUMP_TYPE DumpType,
 	PMINIDUMP_EXCEPTION_INFORMATION ExceptionParam, PMINIDUMP_USER_STREAM_INFORMATION UserStreamParam,
 	PMINIDUMP_CALLBACK_INFORMATION CallbackParam);
@@ -92,22 +94,25 @@ public:
 	~ScopedLock() { Lock.get().unlock(); }
 };
 
-#define DBGHELP_RESOLVE(name) \
-	name##Ptr = reinterpret_cast<name##_t>(::GetProcAddress(Module, #name))
+// Resolves the export named 'export' into the pointer variable 'name##Ptr'.
+#define DBGHELP_RESOLVE(name, export) \
+	name##Ptr = reinterpret_cast<name##_t>(::GetProcAddress(Module, #export))
 
+// The 64 bit DbgHelp exports are used unconditionally, because the IMAGEHLP_SYMBOL / STACKFRAME
+// macros of the SDK headers always expand to their 64 bit structures.
 static void resolveAll()
 {
-	DBGHELP_RESOLVE(SymInitialize);
-	DBGHELP_RESOLVE(SymCleanup);
-	DBGHELP_RESOLVE(SymLoadModule);
-	DBGHELP_RESOLVE(SymGetModuleBase);
-	DBGHELP_RESOLVE(SymUnloadModule);
-	DBGHELP_RESOLVE(SymGetSymFromAddr);
-	DBGHELP_RESOLVE(SymGetLineFromAddr);
-	DBGHELP_RESOLVE(SymSetOptions);
-	DBGHELP_RESOLVE(SymFunctionTableAccess);
-	DBGHELP_RESOLVE(StackWalk);
-	DBGHELP_RESOLVE(MiniDumpWriteDump);
+	DBGHELP_RESOLVE(SymInitialize, SymInitialize);
+	DBGHELP_RESOLVE(SymCleanup, SymCleanup);
+	DBGHELP_RESOLVE(SymLoadModule, SymLoadModule64);
+	DBGHELP_RESOLVE(SymGetModuleBase, SymGetModuleBase64);
+	DBGHELP_RESOLVE(SymUnloadModule, SymUnloadModule64);
+	DBGHELP_RESOLVE(SymGetSymFromAddr, SymGetSymFromAddr64);
+	DBGHELP_RESOLVE(SymGetLineFromAddr, SymGetLineFromAddr64);
+	DBGHELP_RESOLVE(SymSetOptions, SymSetOptions);
+	DBGHELP_RESOLVE(SymFunctionTableAccess, SymFunctionTableAccess64);
+	DBGHELP_RESOLVE(StackWalk, StackWalk64);
+	DBGHELP_RESOLVE(MiniDumpWriteDump, MiniDumpWriteDump);
 }
 #undef DBGHELP_RESOLVE
 
@@ -297,12 +302,12 @@ BOOL WINAPI SymCleanup(
 	return FALSE;
 }
 
-DWORD WINAPI SymLoadModule(
+DWORD64 WINAPI SymLoadModule(
 	HANDLE hProcess,
 	HANDLE hFile,
 	PCSTR ImageName,
 	PCSTR ModuleName,
-	DWORD BaseOfDll,
+	DWORD64 BaseOfDll,
 	DWORD SizeOfDll)
 {
 	ScopedLock lock;
@@ -310,24 +315,24 @@ DWORD WINAPI SymLoadModule(
 	if (SymLoadModulePtr != nullptr)
 		return SymLoadModulePtr(hProcess, hFile, ImageName, ModuleName, BaseOfDll, SizeOfDll);
 
-	return 0;
+	return 0ull;
 }
 
-DWORD WINAPI SymGetModuleBase(
+DWORD64 WINAPI SymGetModuleBase(
 	HANDLE hProcess,
-	DWORD dwAddr)
+	DWORD64 dwAddr)
 {
 	ScopedLock lock;
 
 	if (SymGetModuleBasePtr != nullptr)
 		return SymGetModuleBasePtr(hProcess, dwAddr);
 
-	return 0u;
+	return 0ull;
 }
 
 BOOL WINAPI SymUnloadModule(
 	HANDLE hProcess,
-	DWORD BaseOfDll)
+	DWORD64 BaseOfDll)
 {
 	ScopedLock lock;
 
@@ -339,9 +344,9 @@ BOOL WINAPI SymUnloadModule(
 
 BOOL WINAPI SymGetSymFromAddr(
 	HANDLE hProcess,
-	DWORD dwAddr,
-	PDWORD pdwDisplacement,
-	PIMAGEHLP_SYMBOL Symbol)
+	DWORD64 dwAddr,
+	PDWORD64 pdwDisplacement,
+	PIMAGEHLP_SYMBOL64 Symbol)
 {
 	ScopedLock lock;
 
@@ -353,9 +358,9 @@ BOOL WINAPI SymGetSymFromAddr(
 
 BOOL WINAPI SymGetLineFromAddr(
 	HANDLE hProcess,
-	DWORD dwAddr,
-	PDWORD pdwDisplacement,
-	PIMAGEHLP_LINE Line)
+	DWORD64 dwAddr,
+	PDWORD64 pdwDisplacement,
+	PIMAGEHLP_LINE64 Line)
 {
 	ScopedLock lock;
 
@@ -378,7 +383,7 @@ DWORD WINAPI SymSetOptions(
 
 PVOID WINAPI SymFunctionTableAccess(
 	HANDLE hProcess,
-	DWORD AddrBase)
+	DWORD64 AddrBase)
 {
 	ScopedLock lock;
 
@@ -392,12 +397,12 @@ BOOL WINAPI StackWalk(
 	DWORD MachineType,
 	HANDLE hProcess,
 	HANDLE hThread,
-	LPSTACKFRAME StackFrame,
+	LPSTACKFRAME64 StackFrame,
 	PVOID ContextRecord,
-	PREAD_PROCESS_MEMORY_ROUTINE ReadMemoryRoutine,
-	PFUNCTION_TABLE_ACCESS_ROUTINE FunctionTableAccessRoutine,
-	PGET_MODULE_BASE_ROUTINE GetModuleBaseRoutine,
-	PTRANSLATE_ADDRESS_ROUTINE TranslateAddress)
+	PREAD_PROCESS_MEMORY_ROUTINE64 ReadMemoryRoutine,
+	PFUNCTION_TABLE_ACCESS_ROUTINE64 FunctionTableAccessRoutine,
+	PGET_MODULE_BASE_ROUTINE64 GetModuleBaseRoutine,
+	PTRANSLATE_ADDRESS_ROUTINE64 TranslateAddress)
 {
 	ScopedLock lock;
 

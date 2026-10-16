@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <stdint.h>
+
 #ifndef IG_DEBUG_STACKTRACE
 #define IG_DEBUG_STACKTRACE	1
 #endif // Unsure about this one -ML 3/25/03
@@ -35,7 +37,8 @@ void StackDump(void (*callback)(const char*));
 
 // Writes a stackdump (provide a callback : gets called per line)
 // If callback is nullptr then will write using OuputDebugString
-void StackDumpFromContext(DWORD eip,DWORD esp,DWORD ebp, void (*callback)(const char*));
+// The instruction / stack / frame pointers are pointer sized, so they survive a 64 bit build.
+void StackDumpFromContext(uintptr_t rip, uintptr_t rsp, uintptr_t rbp, void (*callback)(const char*));
 
 // Gets count* addresses from the current stack
 void FillStackAddresses(void**addresses, unsigned int count, unsigned int skip = 0);
@@ -51,6 +54,7 @@ void DumpExceptionInfo( unsigned int u, EXCEPTION_POINTERS* e_info );
 #else
 
 __inline void StackDump(void (*callback)(const char*)) {};
+__inline void StackDumpFromContext(uintptr_t, uintptr_t, uintptr_t, void (*callback)(const char*)) {};
 
 // Gets count* addresses from the current stack
 __inline void FillStackAddresses(void**addresses, unsigned int count, unsigned int skip = 0) {}

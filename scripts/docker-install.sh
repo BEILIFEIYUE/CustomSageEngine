@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Install built executables to an existing Generals/Zero Hour installation
+# Install built executables to an existing Zero Hour installation
 #
 # This script copies the built executables and tools to a game installation,
 # allowing you to test your compiled version with the full game data.
@@ -33,7 +33,7 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS] [GAME_DIR]
 
-Install built executables to an existing Generals/Zero Hour installation.
+Install built executables to an existing Zero Hour installation.
 
 Arguments:
     GAME_DIR        Path to game installation (containing Data/ subdirectory)
@@ -42,12 +42,12 @@ Options:
     -h, --help      Show this help message
     -d, --detect    Auto-detect game installation location
     -r, --restore   Restore original game files from backups
-    -g, --game      Which game to install: 'zh' (Zero Hour), 'generals', or 'both'
+    -g, --game      Which game to install: 'zh' (Zero Hour)
     --dry-run       Show what would be installed without actually copying
 
 Requirements:
     - Build the project first using: ./scripts/docker-build.sh
-    - Have an existing Generals/Zero Hour installation with game data files
+    - Have an existing Zero Hour installation with game data files
 
 The script will:
     1. Backup your original executables (*.exe.backup)
@@ -216,30 +216,19 @@ install_file() {
 
 install_game() {
     local game_dir="$1"
-    local game_type="$2"  # "zh" or "generals"
-    local dry_run="${3:-false}"
+    local dry_run="${2:-false}"
 
     local data_dir="$game_dir/Data"
-    local build_game_dir
-    local exe_name
-    local tools_prefix
-
-    if [ "$game_type" == "zh" ]; then
-        build_game_dir="$BUILD_DIR/GeneralsMD"
-        exe_name="generalszh.exe"
-        tools_prefix="ZH"
-    else
-        build_game_dir="$BUILD_DIR/Generals"
-        exe_name="generalsv.exe"
-        tools_prefix="V"
-    fi
+    local build_game_dir="$BUILD_DIR/GeneralsMD"
+    local exe_name="generalszh.exe"
+    local tools_prefix="ZH"
 
     if [ ! -d "$build_game_dir" ]; then
-        print_warning "Build for $game_type not found, skipping"
+        print_warning "Build for Zero Hour not found, skipping"
         return
     fi
 
-    print_info "Installing $game_type executables..."
+    print_info "Installing Zero Hour executables..."
 
     # Main game executable
     if [ -f "$build_game_dir/$exe_name" ]; then
@@ -374,14 +363,7 @@ fi
 
 case "$GAME_TYPE" in
     zh|zerohour)
-        install_game "$GAME_DIR" "zh" "$DRY_RUN"
-        ;;
-    generals)
-        install_game "$GAME_DIR" "generals" "$DRY_RUN"
-        ;;
-    both|all)
-        install_game "$GAME_DIR" "zh" "$DRY_RUN"
-        install_game "$GAME_DIR" "generals" "$DRY_RUN"
+        install_game "$GAME_DIR" "$DRY_RUN"
         ;;
     *)
         print_error "Unknown game type: $GAME_TYPE"

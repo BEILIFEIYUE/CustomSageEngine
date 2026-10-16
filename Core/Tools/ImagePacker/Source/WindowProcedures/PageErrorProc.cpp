@@ -66,7 +66,7 @@
 // PageErrorProc ==============================================================
 /** Dialog proc for the error window */
 //=============================================================================
-BOOL CALLBACK PageErrorProc( HWND hWndDialog, UINT message,
+INT_PTR CALLBACK PageErrorProc( HWND hWndDialog, UINT message,
 														 WPARAM wParam, LPARAM lParam )
 {
 

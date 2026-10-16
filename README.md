@@ -14,8 +14,8 @@
 # Welcome to the Generals Game Code Project
 
 GeneralsGameCode is a community-driven project aimed at fixing and improving the classic RTS game, *Command &
-Conquer: Generals* and its expansion *Zero Hour*. This repository contains the source code for both games, with a
-primary focus on *Zero Hour*.
+Conquer: Generals* and its expansion *Zero Hour*. This repository contains the source code for *Zero Hour*, with a
+primary focus on it.
 
 Additionally, there is a complementary project repository for fixing and improving game data and assets such as
 INI scripts, GUI, AI, maps, models, textures, audio, localization. You can find it
@@ -47,7 +47,7 @@ Here's an overview of our current focus and future plans
 
 ## Running the Game
 
-To run *Generals* or *Zero Hour* using this project, you need to have the original *Command & Conquer: Generals and Zero Hour* game
+To run *Zero Hour* using this project, you need to have the original *Command & Conquer: Generals and Zero Hour* game
 installed. The easiest way to get it is through *Command & Conquer The Ultimate Collection*
 on [Steam](https://store.steampowered.com/bundle/39394). Once the game is ready, download the latest version of the
 project from [GitHub Releases](https://github.com/TheSuperHackers/GeneralsGameCode/releases), extract the necessary 
@@ -72,6 +72,18 @@ Docker, CLion, and links to forks supporting additional versions.
 cmake --preset win32
 cmake --build build/win32 --config Release
 ```
+
+**Windows x64 (64-bit port, experimental)**
+```bash
+./scripts/win64/build-all.sh     # configure + build + verify every artifact is x64
+```
+
+The x64 port drops DirectX 8/9 in favour of a Vulkan-backed D3D8 stub, replaces the
+in-line x86 assembly, and vendors its own ATL/MFC x64 snapshot (including the MBCS
+libraries VS 2022 no longer ships) so the build works fully offline. All build inputs
+live inside the repository; see [`scripts/win64/README.md`](scripts/win64/README.md)
+and [`64-bit-port-plan.md`](64-bit-port-plan.md). Rendering is still stubbed at
+runtime — the port currently targets compile/link completeness, not gameplay.
 
 **Linux (via Docker)**
 ```bash

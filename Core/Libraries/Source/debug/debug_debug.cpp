@@ -33,6 +33,7 @@
 #include "internal_io.h"
 #include <stdlib.h>
 #include <windows.h>
+#include <intrin.h>
 #include <Utility/stdio_adapter.h>
 #include <Utility/stringex.h>
 #include <new>      // needed for placement new prototype
@@ -74,7 +75,7 @@ Debug::LogDescription::LogDescription(const char *fileOrGroup, const char *descr
 Debug Debug::Instance;
 
 // more class static members
-unsigned Debug::curStackFrame;
+uintptr_t Debug::curStackFrame;
 
 // this constructor is empty on purpose because all construction
 // work is done in PreStaticInit (and some in PostStaticInit)
@@ -306,25 +307,16 @@ bool Debug::SkipNext()
 
   // do not implement this function inline, we do need
   // a valid frame pointer here!
-  unsigned help;
+  // Capture the return address of the caller of SkipNext(). On x86 this was
+  // read from [ebp+4]; on x64 there is no stable frame pointer, so we use the
+  // compiler intrinsic _ReturnAddress() which yields exactly that value.
 #if defined(_MSC_VER)
-  _asm
-  {
-    mov eax,[ebp+4]   // return address
-    mov help,eax
-  };
-#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__i386__) || defined(_M_IX86))
-  // GCC/Clang inline assembly for x86-32
-  __asm__ __volatile__(
-    "mov 4(%%ebp), %0"
-    : "=r"(help)
-    :
-    : "memory"
-  );
+  curStackFrame = (uintptr_t)_ReturnAddress();
+#elif defined(__GNUC__) || defined(__clang__)
+  curStackFrame = (uintptr_t)__builtin_return_address(0);
 #else
-  #error "Unsupported compiler or architecture for inline assembly"
+  #error "Unsupported compiler for return address capture"
 #endif
-  curStackFrame=help;
 
   // do we know if to skip the following code?
   FrameHashEntry *e=Instance.LookupFrame(curStackFrame);
@@ -435,13 +427,7 @@ bool Debug::AssertDone()
           }
           break;
         case IDRETRY:
-#if defined(_MSC_VER)
-          _asm int 0x03
-#elif defined(__GNUC__)
-          __builtin_trap();
-#else
-          #error "Unsupported compiler for breakpoint"
-#endif
+          __debugbreak();
           break;
         default:
           ((void)0);
@@ -709,13 +695,7 @@ bool Debug::CrashDone(bool die)
             }
             break;
           case IDRETRY:
-#if defined(_MSC_VER)
-            _asm int 0x03
-#elif defined(__GNUC__)
-            __builtin_trap();
-#else
-            #error "Unsupported compiler for breakpoint"
-#endif
+            __debugbreak();
             break;
           default:
             ((void)0);
@@ -1011,9 +991,9 @@ bool Debug::IsLogEnabled(const char *fileOrGroup)
   // to be used from the D_ISLOG macros only and those guarantee
   // that we are having real static strings let's use
   // that strings address as frame address...
-  FrameHashEntry *e=Instance.LookupFrame((unsigned)fileOrGroup);
+  FrameHashEntry *e=Instance.LookupFrame((uintptr_t)fileOrGroup);
   if (!e)
-    e=Instance.AddFrameEntry((unsigned)fileOrGroup,FrameTypeLog,fileOrGroup,0);
+    e=Instance.AddFrameEntry((uintptr_t)fileOrGroup,FrameTypeLog,fileOrGroup,0);
   if (e->status==Unknown)
     Instance.UpdateFrameStatus(*e);
   return e->status==NoSkip;
@@ -1196,7 +1176,7 @@ void Debug::Update()
   }
 }
 
-Debug::FrameHashEntry* Debug::AddFrameEntry(unsigned addr, unsigned type,
+Debug::FrameHashEntry* Debug::AddFrameEntry(uintptr_t addr, unsigned type,
                                             const char *fileOrGroup, int line)
 {
   __ASSERT(LookupFrame(addr)==nullptr);

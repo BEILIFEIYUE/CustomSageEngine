@@ -25,7 +25,7 @@
 #include<commctrl.h>
 
 HWND PatchDialog;
-BOOL CALLBACK Patch_Window_Proc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam);
+INT_PTR CALLBACK Patch_Window_Proc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam);
 
 HWND Create_Patch_Dialog()
 {
@@ -37,7 +37,7 @@ HWND Create_Patch_Dialog()
   return(PatchDialog);
 }
 
-BOOL CALLBACK Patch_Window_Proc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK Patch_Window_Proc(HWND hwnd, UINT iMsg, WPARAM wParam, LPARAM lParam)
 {
 
   static LoadBmp bmpLoader;

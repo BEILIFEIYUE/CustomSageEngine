@@ -96,7 +96,7 @@ PresetExportOptionsDialogClass::Do_Modal ()
 //	Real_Message_Proc
 //
 ////////////////////////////////////////////////////////////////////////////////////////
-BOOL CALLBACK
+INT_PTR CALLBACK
 PresetExportOptionsDialogClass::Real_Message_Proc
 (
 	HWND		wnd,
@@ -143,7 +143,7 @@ PresetExportOptionsDialogClass::Real_Message_Proc
 //	Settings_Pane_Message_Proc
 //
 ////////////////////////////////////////////////////////////////////////////////////////
-BOOL CALLBACK
+INT_PTR CALLBACK
 PresetExportOptionsDialogClass::Settings_Pane_Message_Proc
 (
 	HWND		wnd,

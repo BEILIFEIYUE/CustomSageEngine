@@ -213,14 +213,14 @@ fnColorBarProc
 
 				WNDPROC *pOldWndProc = pwnd->GetSuperWndProcAddr ();
 				if (pOldWndProc) {
-					WNDPROC pold_proc = (WNDPROC)::SetWindowLong (hwnd, GWL_WNDPROC, (DWORD)::AfxGetAfxWndProc ());
+					WNDPROC pold_proc = (WNDPROC)::SetWindowLongPtr(hwnd, GWLP_WNDPROC, (LONG_PTR)::AfxGetAfxWndProc ());
 					ASSERT (pold_proc != nullptr);
 					(*pOldWndProc) = pold_proc;
 				}
 
 				// Store some information in the window handle
 				::SetProp (hwnd, "CLASSPOINTER", (HANDLE)pwnd);
-				::SetProp (hwnd, "CREATED", (HANDLE)created);
+				::SetProp (hwnd, "CREATED", (HANDLE)(INT_PTR)created);
 			}
 		}
 		break;
@@ -229,14 +229,14 @@ fnColorBarProc
 		{
 			// Get the creation information from the window handle
 			ColorBarClass *pwnd = (ColorBarClass *)::GetProp (hwnd, "CLASSPOINTER");
-			BOOL created = (BOOL)::GetProp (hwnd, "CREATED");
+			BOOL created = (BOOL)(INT_PTR)::GetProp (hwnd, "CREATED");
 
 			if (pwnd != nullptr) {
 				pwnd->Detach ();
 
 				WNDPROC *pOldWndProc = pwnd->GetSuperWndProcAddr ();
 				if (pOldWndProc) {
-					::SetWindowLong (hwnd, GWL_WNDPROC, (DWORD)(*pOldWndProc));
+					::SetWindowLongPtr(hwnd, GWLP_WNDPROC, (LONG_PTR)(*pOldWndProc));
 					(*pOldWndProc) = nullptr;
 				}
 
@@ -296,7 +296,7 @@ ColorBarClass::Create
 										 rect.right - rect.left,
 										 rect.bottom - rect.top,
 										 hparent_wnd,
-										 (HMENU)nID,
+										 (HMENU)(UINT_PTR)nID,
 										 ::AfxGetInstanceHandle (),
 										 this);
 
@@ -1796,7 +1796,7 @@ ColorBarClass::Clear_Points ()
 // Set_User_Data
 //
 bool
-ColorBarClass::Set_User_Data (int index, DWORD data)
+ColorBarClass::Set_User_Data (int index, DWORD_PTR data)
 {
 	bool retval = false;
 	if ((index >= 0) && (index < m_iColorPoints)) {
@@ -1812,10 +1812,10 @@ ColorBarClass::Set_User_Data (int index, DWORD data)
 //
 // Get_User_Data
 //
-DWORD
+DWORD_PTR
 ColorBarClass::Get_User_Data (int index)
 {
-	DWORD data = 0;
+	DWORD_PTR data = 0;
 	if ((index >= 0) && (index < m_iColorPoints)) {
 		data = m_ColorPoints[index].user_data;
 	}

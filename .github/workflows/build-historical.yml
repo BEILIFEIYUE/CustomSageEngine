@@ -15,15 +15,6 @@ on:
         required: false
         default: ''
         type: string
-      game:
-        description: 'Game to build'
-        required: true
-        default: 'GeneralsMD'
-        type: choice
-        options:
-          - 'Generals'
-          - 'GeneralsMD'
-          - 'Both'
       create_release:
         description: 'Create a GitHub release'
         required: false
@@ -92,7 +83,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        game: ${{ github.event.inputs.game == 'Both' && fromJson('["Generals", "GeneralsMD"]') || fromJson(format('["{0}"]', github.event.inputs.game)) }}
+        game: ["GeneralsMD"]
       fail-fast: false
 
     steps:
@@ -180,10 +171,9 @@ jobs:
         shell: pwsh
         run: |
           $buildFlags = @(
-            "-DRTS_BUILD_ZEROHOUR=${{ matrix.game == 'GeneralsMD' && 'ON' || 'OFF' }}",
-            "-DRTS_BUILD_GENERALS=${{ matrix.game == 'Generals' && 'ON' || 'OFF' }}",
+            "-DRTS_BUILD_ZEROHOUR=ON",
             "-DRTS_BUILD_CORE_TOOLS=ON",
-            "-DRTS_BUILD_${{ matrix.game == 'Generals' && 'GENERALS' || 'ZEROHOUR' }}_TOOLS=ON"
+            "-DRTS_BUILD_ZEROHOUR_TOOLS=ON"
           )
           cmake --preset vc6 $buildFlags
 
@@ -218,15 +208,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download Generals Artifact
-        if: ${{ github.event.inputs.game == 'Generals' || github.event.inputs.game == 'Both' }}
-        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        with:
-          name: Generals-vc6-${{ needs.prepare.outputs.short_sha }}
-          path: generals-artifacts
-
       - name: Download GeneralsMD Artifact
-        if: ${{ github.event.inputs.game == 'GeneralsMD' || github.event.inputs.game == 'Both' }}
         uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           name: GeneralsMD-vc6-${{ needs.prepare.outputs.short_sha }}
@@ -234,9 +216,6 @@ jobs:
 
       - name: Prepare Release Archives
         run: |
-          if [ -d "generals-artifacts" ]; then
-            zip -jr generals-${{ needs.prepare.outputs.release_tag }}.zip generals-artifacts/*
-          fi
           if [ -d "generalsmd-artifacts" ]; then
             zip -jr generalszh-${{ needs.prepare.outputs.release_tag }}.zip generalsmd-artifacts/*
           fi
@@ -273,7 +252,6 @@ jobs:
           prerelease: true
           body: ${{ steps.notes.outputs.body }}
           files: |
-            generals-${{ needs.prepare.outputs.release_tag }}.zip
             generalszh-${{ needs.prepare.outputs.release_tag }}.zip
           fail_on_unmatched_files: false
         env:

@@ -1,4 +1,4 @@
-# Core GameEngine code needs a game to compile, so g_googletest and z_googletest compile these sources.
+# Core GameEngine code needs a game to compile, so z_googletest compiles these sources.
 set(COREI_GOOGLETEST_SRC
     GoogleTestMain.cpp
     GameEngine/Common/AsciiStringTest.cpp

@@ -33,11 +33,13 @@
 
 #include "DbgHelpLoader.h"
 
+#include <intrin.h>
+
 //*****************************************************************************
 //	Prototypes
 //*****************************************************************************
 BOOL InitSymbolInfo();
-void MakeStackTrace(DWORD myeip,DWORD myesp,DWORD myebp, int skipFrames, void (*callback)(const char*));
+void MakeStackTrace(uintptr_t myrip, uintptr_t myrsp, uintptr_t myrbp, int skipFrames, void (*callback)(const char*));
 void GetFunctionDetails(void *pointer, char*name, char*filename, unsigned int* linenumber, unsigned int* address);
 void WriteStackLine(void*address, void (*callback)(const char*));
 
@@ -67,19 +69,19 @@ void StackDump(void (*callback)(const char*))
 	if (!InitSymbolInfo())
 		return;
 
-	DWORD myeip,myesp,myebp;
+	uintptr_t myrip, myrsp, myrbp;
 
-#if defined(_MSC_VER)
-_asm
-{
-MYEIP1:
- mov eax, MYEIP1
- mov dword ptr [myeip] , eax
- mov eax, esp
- mov dword ptr [myesp] , eax
- mov eax, ebp
- mov dword ptr [myebp] , eax
-}
+#if defined(_MSC_VER) && defined(_M_IX86)
+	__asm
+	{
+	MYEIP1:
+	 mov eax, MYEIP1
+	 mov dword ptr [myrip] , eax
+	 mov eax, esp
+	 mov dword ptr [myrsp] , eax
+	 mov eax, ebp
+	 mov dword ptr [myrbp] , eax
+	}
 #elif (defined(__GNUC__) || defined(__clang__)) && (defined(__i386__) || defined(_M_IX86))
 	// GCC/Clang inline assembly for x86-32
 	__asm__ __volatile__(
@@ -87,22 +89,30 @@ MYEIP1:
 		"1: pop %0\n\t"
 		"mov %%esp, %1\n\t"
 		"mov %%ebp, %2"
-		: "=r"(myeip), "=r"(myesp), "=r"(myebp)
+		: "=r"(myrip), "=r"(myrsp), "=r"(myrbp)
 		:
 		: "memory"
 	);
+#elif defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__) || defined(__amd64__)
+	// x64: MSVC does not support inline assembly. _ReturnAddress() yields the return address of
+	// the current function and _AddressOfReturnAddress() yields the address of the stack slot that
+	// holds it, which is the equivalent starting point for a stack walk. RBP is not guaranteed to
+	// be a frame pointer with optimizations enabled, so fall back to RSP.
+	myrip = reinterpret_cast<uintptr_t>(_ReturnAddress());
+	myrsp = reinterpret_cast<uintptr_t>(_AddressOfReturnAddress());
+	myrbp = myrsp;
 #else
 	#error "Unsupported compiler or architecture for register capture"
 #endif
 
 
-	MakeStackTrace(myeip,myesp,myebp, 2, callback);
+	MakeStackTrace(myrip, myrsp, myrbp, 2, callback);
 }
 
 
 //*****************************************************************************
 //*****************************************************************************
-void StackDumpFromContext(DWORD eip,DWORD esp,DWORD ebp, void (*callback)(const char*))
+void StackDumpFromContext(uintptr_t rip, uintptr_t rsp, uintptr_t rbp, void (*callback)(const char*))
 {
 	if (callback == nullptr)
 	{
@@ -112,7 +122,7 @@ void StackDumpFromContext(DWORD eip,DWORD esp,DWORD ebp, void (*callback)(const 
 	if (!InitSymbolInfo())
 		return;
 
-	MakeStackTrace(eip,esp,ebp, 0,  callback);
+	MakeStackTrace(rip, rsp, rbp, 0,  callback);
 }
 
 
@@ -170,7 +180,7 @@ BOOL InitSymbolInfo()
 
 //*****************************************************************************
 //*****************************************************************************
-void MakeStackTrace(DWORD myeip,DWORD myesp,DWORD myebp, int skipFrames, void (*callback)(const char*))
+void MakeStackTrace(uintptr_t myrip, uintptr_t myrsp, uintptr_t myrbp, int skipFrames, void (*callback)(const char*))
 {
 STACKFRAME      stack_frame;
 BOOL            b_ret = TRUE;
@@ -183,11 +193,11 @@ gsContext.ContextFlags = CONTEXT_FULL;
 
 memset(&stack_frame, 0, sizeof(STACKFRAME));
 stack_frame.AddrPC.Mode = AddrModeFlat;
-stack_frame.AddrPC.Offset = myeip;
+stack_frame.AddrPC.Offset = myrip;
 stack_frame.AddrStack.Mode = AddrModeFlat;
-stack_frame.AddrStack.Offset = myesp;
+stack_frame.AddrStack.Offset = myrsp;
 stack_frame.AddrFrame.Mode = AddrModeFlat;
-stack_frame.AddrFrame.Offset = myebp;
+stack_frame.AddrFrame.Offset = myrbp;
 {
 /*
     if(GetThreadContext(thread, &gsContext))
@@ -208,7 +218,7 @@ stack_frame.AddrFrame.Offset = myebp;
 			unsigned int skip = skipFrames;
 			while (b_ret&&skip)
 			{
-					b_ret = DbgHelp::StackWalk(      IMAGE_FILE_MACHINE_I386,
+					b_ret = DbgHelp::StackWalk(      IMAGE_FILE_MACHINE_AMD64,
 											process,
 											thread,
 											&stack_frame,
@@ -224,7 +234,7 @@ stack_frame.AddrFrame.Offset = myebp;
 			while(b_ret&&skip)
 			{
 
-					b_ret = DbgHelp::StackWalk(      IMAGE_FILE_MACHINE_I386,
+					b_ret = DbgHelp::StackWalk(      IMAGE_FILE_MACHINE_AMD64,
 											process,
 											thread,
 											&stack_frame,
@@ -267,18 +277,18 @@ void GetFunctionDetails(void *pointer, char*name, char*filename, unsigned int* l
 		*address = 0xFFFFFFFF;
 	}
 
-	ULONG displacement = 0;
+	DWORD64 displacement = 0;
 
     HANDLE process = ::GetCurrentProcess();
 
-    char symbol_buffer[512 + sizeof(IMAGEHLP_SYMBOL)];
+    char symbol_buffer[512 + sizeof(IMAGEHLP_SYMBOL64)];
     memset(symbol_buffer, 0, sizeof(symbol_buffer));
 
-    PIMAGEHLP_SYMBOL psymbol = (PIMAGEHLP_SYMBOL)symbol_buffer;
-    psymbol->SizeOfStruct = sizeof(symbol_buffer);
+    PIMAGEHLP_SYMBOL64 psymbol = (PIMAGEHLP_SYMBOL64)symbol_buffer;
+    psymbol->SizeOfStruct = sizeof(IMAGEHLP_SYMBOL64);
     psymbol->MaxNameLength = 512;
 
-	if (DbgHelp::SymGetSymFromAddr(process, (DWORD) pointer, &displacement, psymbol))
+	if (DbgHelp::SymGetSymFromAddr(process, reinterpret_cast<DWORD64>(pointer), &displacement, psymbol))
 	{
 		if (name)
 		{
@@ -288,11 +298,11 @@ void GetFunctionDetails(void *pointer, char*name, char*filename, unsigned int* l
 
 		// Get line now
 
-		IMAGEHLP_LINE line;
+		IMAGEHLP_LINE64 line;
 		memset(&line,0,sizeof(line));
 		line.SizeOfStruct = sizeof(line);
 
-		if (DbgHelp::SymGetLineFromAddr(process, (DWORD) pointer, &displacement, &line))
+		if (DbgHelp::SymGetLineFromAddr(process, reinterpret_cast<DWORD64>(pointer), &displacement, &line))
 		{
 			if (filename)
 			{
@@ -328,19 +338,19 @@ void FillStackAddresses(void**addresses, unsigned int count, unsigned int skip)
     memset(&gsContext, 0, sizeof(CONTEXT));
     gsContext.ContextFlags = CONTEXT_FULL;
 
-	DWORD myeip,myesp,myebp;
-#if defined(_MSC_VER)
-_asm
-{
-MYEIP2:
- mov eax, MYEIP2
- mov dword ptr [myeip] , eax
- mov eax, esp
- mov dword ptr [myesp] , eax
- mov eax, ebp
- mov dword ptr [myebp] , eax
- xor eax,eax
-}
+	uintptr_t myrip, myrsp, myrbp;
+#if defined(_MSC_VER) && defined(_M_IX86)
+	__asm
+	{
+	MYEIP2:
+	 mov eax, MYEIP2
+	 mov dword ptr [myrip] , eax
+	 mov eax, esp
+	 mov dword ptr [myrsp] , eax
+	 mov eax, ebp
+	 mov dword ptr [myrbp] , eax
+	 xor eax,eax
+	}
 #elif (defined(__GNUC__) || defined(__clang__)) && (defined(__i386__) || defined(_M_IX86))
 	// GCC/Clang inline assembly for x86-32
 	__asm__ __volatile__(
@@ -349,20 +359,25 @@ MYEIP2:
 		"mov %%esp, %1\n\t"
 		"mov %%ebp, %2\n\t"
 		"xor %%eax, %%eax"
-		: "=r"(myeip), "=r"(myesp), "=r"(myebp)
+		: "=r"(myrip), "=r"(myrsp), "=r"(myrbp)
 		:
 		: "eax", "memory"
 	);
+#elif defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__) || defined(__amd64__)
+	// x64: MSVC does not support inline assembly. See the comment in StackDump().
+	myrip = reinterpret_cast<uintptr_t>(_ReturnAddress());
+	myrsp = reinterpret_cast<uintptr_t>(_AddressOfReturnAddress());
+	myrbp = myrsp;
 #else
 	#error "Unsupported compiler or architecture for register capture"
 #endif
 memset(&stack_frame, 0, sizeof(STACKFRAME));
 stack_frame.AddrPC.Mode = AddrModeFlat;
-stack_frame.AddrPC.Offset = myeip;
+stack_frame.AddrPC.Offset = myrip;
 stack_frame.AddrStack.Mode = AddrModeFlat;
-stack_frame.AddrStack.Offset = myesp;
+stack_frame.AddrStack.Offset = myrsp;
 stack_frame.AddrFrame.Mode = AddrModeFlat;
-stack_frame.AddrFrame.Offset = myebp;
+stack_frame.AddrFrame.Offset = myrbp;
 
 {
 /*
@@ -383,7 +398,7 @@ stack_frame.AddrFrame.Offset = myebp;
 		// Skip some?
 		while (stillgoing&&skip)
 		{
-			stillgoing = DbgHelp::StackWalk(IMAGE_FILE_MACHINE_I386,
+			stillgoing = DbgHelp::StackWalk(IMAGE_FILE_MACHINE_AMD64,
 								process,
 								thread,
 								&stack_frame,
@@ -397,7 +412,7 @@ stack_frame.AddrFrame.Offset = myebp;
 
 		while(stillgoing&&count)
 		{
-			stillgoing = DbgHelp::StackWalk(IMAGE_FILE_MACHINE_I386,
+			stillgoing = DbgHelp::StackWalk(IMAGE_FILE_MACHINE_AMD64,
 								process,
 								thread,
 								&stack_frame,
@@ -589,7 +604,7 @@ void DumpExceptionInfo( unsigned int u, EXCEPTION_POINTERS* e_info )
 	}
 
 	DOUBLE_DEBUG (("\nStack Dump:"));
-	StackDumpFromContext(context->Eip, context->Esp, context->Ebp, nullptr);
+	StackDumpFromContext(context->Rip, context->Rsp, context->Rbp, nullptr);
 
 	DOUBLE_DEBUG (("\nDetails:"));
 
@@ -598,20 +613,20 @@ void DumpExceptionInfo( unsigned int u, EXCEPTION_POINTERS* e_info )
 	/*
 	** Dump the registers.
 	*/
-	DOUBLE_DEBUG ( ( "Eip:%08X\tEsp:%08X\tEbp:%08X", context->Eip, context->Esp, context->Ebp));
-	DOUBLE_DEBUG ( ( "Eax:%08X\tEbx:%08X\tEcx:%08X", context->Eax, context->Ebx, context->Ecx));
-	DOUBLE_DEBUG ( ( "Edx:%08X\tEsi:%08X\tEdi:%08X", context->Edx, context->Esi, context->Edi));
+	DOUBLE_DEBUG ( ( "Rip:%08llX\tRsp:%08llX\tRbp:%08llX", context->Rip, context->Rsp, context->Rbp));
+	DOUBLE_DEBUG ( ( "Rax:%08llX\tRbx:%08llX\tRcx:%08llX", context->Rax, context->Rbx, context->Rcx));
+	DOUBLE_DEBUG ( ( "Rdx:%08llX\tRsi:%08llX\tRdi:%08llX", context->Rdx, context->Rsi, context->Rdi));
 	DOUBLE_DEBUG ( ( "EFlags:%08X ", context->EFlags));
 	DOUBLE_DEBUG ( ( "CS:%04x  SS:%04x  DS:%04x  ES:%04x  FS:%04x  GS:%04x", context->SegCs, context->SegSs, context->SegDs, context->SegEs, context->SegFs, context->SegGs));
 
 	/*
-	** Dump the bytes at EIP. This will make it easier to match the crash address with later versions of the game.
+	** Dump the bytes at RIP. This will make it easier to match the crash address with later versions of the game.
 	*/
 	char scrap[512];
-	DOUBLE_DEBUG ( ("EIP bytes dump..."));
-	wsprintf (scrap, "\nBytes at CS:EIP (%08X)  : ", context->Eip);
+	DOUBLE_DEBUG ( ("RIP bytes dump..."));
+	wsprintf (scrap, "\nBytes at CS:RIP (%08llX)  : ", context->Rip);
 
-	unsigned char *eip_ptr = (unsigned char *) (context->Eip);
+	unsigned char *eip_ptr = (unsigned char *) (context->Rip);
 	char bytestr[32];
 
 	for (int c = 0 ; c < 32 ; c++)

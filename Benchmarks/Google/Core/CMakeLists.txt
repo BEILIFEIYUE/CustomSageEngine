@@ -1,4 +1,4 @@
-# Core GameEngine code needs a game to compile, so g_googlebenchmark and z_googlebenchmark compile these sources.
+# Core GameEngine code needs a game to compile, so z_googlebenchmark compiles these sources.
 set(COREI_GOOGLEBENCHMARK_SRC
     GoogleBenchmarkMain.cpp
     GameEngine/Common/AsciiStringBenchmark.cpp

@@ -47,7 +47,7 @@
 /*
 ** Static functions
 */
-static BOOL CALLBACK		_logdata_dialog_proc(HWND Hwnd,UINT message,WPARAM wParam,LPARAM lParam);
+static INT_PTR CALLBACK		_logdata_dialog_proc(HWND Hwnd,UINT message,WPARAM wParam,LPARAM lParam);
 static DWORD WINAPI		_logdata_thread_function(LPVOID log_obj_ptr);
 
 
@@ -339,7 +339,7 @@ void LogDataDialogClass::Dialog_Init()
  * HISTORY:                                                                                    *
  *   02/09/2000 JGA  : Created.                                                                 *
  *=============================================================================================*/
-BOOL CALLBACK _logdata_dialog_proc
+INT_PTR CALLBACK _logdata_dialog_proc
 (
 	HWND hwnd,
 	UINT message,

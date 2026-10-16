@@ -206,7 +206,7 @@ public:
 	/*
 	** Friend functions
 	*/
-	friend BOOL CALLBACK _skeleton_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
+	friend INT_PTR CALLBACK _skeleton_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
 };
 
 /*
@@ -393,5 +393,5 @@ public:
 	/*
 	** Friend "thunking" functions for the dialog handling.
 	*/
-	friend BOOL CALLBACK _bone_influence_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
+	friend INT_PTR CALLBACK _bone_influence_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
 };

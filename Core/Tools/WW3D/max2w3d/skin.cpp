@@ -54,9 +54,9 @@ static GenSubObjType _SubObjectTypeVertex(1);
 /*
 ** Static functions
 */
-static BOOL CALLBACK _sot_dialog_proc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
-static BOOL CALLBACK _skeleton_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
-static BOOL CALLBACK _bone_influence_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
+static INT_PTR CALLBACK _sot_dialog_proc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
+static INT_PTR CALLBACK _skeleton_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
+static INT_PTR CALLBACK _bone_influence_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
 static TriObject * Get_Tri_Object(TimeValue t,ObjectState & os,Interval & valid,BOOL & needsdel);
 static float Bone_Distance(INode * bone,TimeValue time,const Point3 & vertex);
 
@@ -1611,7 +1611,7 @@ void SkinModifierClass::Remove_Bone_Influence_Dialog()
 * _sot_dialog_proc
 *
 *********************************************************************************/
-static BOOL CALLBACK _sot_dialog_proc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
+static INT_PTR CALLBACK _sot_dialog_proc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 {
 	IObjParam *ip = (IObjParam*)GetWindowLong(hWnd,GWL_USERDATA);
 
@@ -1638,7 +1638,7 @@ static BOOL CALLBACK _sot_dialog_proc(HWND hWnd,UINT message,WPARAM wParam,LPARA
 * _skeleton_dialog_proc
 *
 *********************************************************************************/
-static BOOL CALLBACK _skeleton_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
+static INT_PTR CALLBACK _skeleton_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 {
 	SkinWSMObjectClass * skinobj = (SkinWSMObjectClass *)GetWindowLong(hWnd,GWL_USERDATA);
 	if (!skinobj && message != WM_INITDIALOG) return FALSE;
@@ -1747,7 +1747,7 @@ BOOL SkinWSMObjectClass::Skeleton_Dialog_Proc(HWND hWnd,UINT message,WPARAM wPar
 * Bone_Influence_Dialog_Proc
 *
 *********************************************************************************/
-static BOOL CALLBACK _bone_influence_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
+static INT_PTR CALLBACK _bone_influence_dialog_thunk(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 {
 	SkinModifierClass * skinmod = (SkinModifierClass *)GetWindowLong(hWnd,GWL_USERDATA);
 	if (!skinmod && message != WM_INITDIALOG) return FALSE;

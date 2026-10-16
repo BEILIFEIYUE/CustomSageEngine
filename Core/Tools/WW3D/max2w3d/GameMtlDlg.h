@@ -106,8 +106,8 @@ protected:
 	TimeValue			CurTime;
 	int					IsActive;
 
-	friend BOOL CALLBACK DisplacementMapDlgProc(HWND, UINT, WPARAM,LPARAM);
-	friend BOOL CALLBACK SurfaceTypePanelDlgProc(HWND, UINT, WPARAM,LPARAM);
-	friend BOOL CALLBACK PassCountPanelDlgProc(HWND, UINT, WPARAM,LPARAM);
+	friend INT_PTR CALLBACK DisplacementMapDlgProc(HWND, UINT, WPARAM,LPARAM);
+	friend INT_PTR CALLBACK SurfaceTypePanelDlgProc(HWND, UINT, WPARAM,LPARAM);
+	friend INT_PTR CALLBACK PassCountPanelDlgProc(HWND, UINT, WPARAM,LPARAM);
 	friend class GameMtl;
 };

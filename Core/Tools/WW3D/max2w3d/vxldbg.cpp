@@ -43,7 +43,7 @@
 /*
 ** Static functions
 */
-static BOOL CALLBACK		_dialog_proc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
+static INT_PTR CALLBACK		_dialog_proc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam);
 
 static PaletteClass _VoxelPalette;
 
@@ -233,7 +233,7 @@ void VoxelDebugWindowClass::update_display()
 }
 
 
-BOOL CALLBACK _dialog_proc
+INT_PTR CALLBACK _dialog_proc
 (
 	HWND hWnd,
 	UINT message,

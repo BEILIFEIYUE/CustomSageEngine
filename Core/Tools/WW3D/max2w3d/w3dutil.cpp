@@ -56,8 +56,8 @@
 #define DAZZLE_SECTION_BUFFERSIZE	32767
 
 
-static BOOL CALLBACK _settings_form_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
-static BOOL CALLBACK _w3d_utility_tools_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+static INT_PTR CALLBACK _settings_form_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+static INT_PTR CALLBACK _w3d_utility_tools_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 static VisibleSelectedINodeFilter _INodeFilter;
 
@@ -1337,7 +1337,7 @@ W3DDazzleAppDataStruct * W3DUtilityClass::get_dazzle_app_data(INode * node)
 ** Dialog procs for the W3DUtilityClass
 **
 **********************************************************************************************/
-static BOOL CALLBACK _w3d_utility_tools_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+static INT_PTR CALLBACK _w3d_utility_tools_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	switch (msg) {
 
@@ -1423,7 +1423,7 @@ static BOOL CALLBACK _w3d_utility_tools_dlg_proc(HWND hWnd, UINT msg, WPARAM wPa
 **********************************************************************************************/
 SettingsFormClass *	SettingsFormClass::ActiveList = nullptr;
 
-BOOL CALLBACK _settings_form_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK _settings_form_dlg_proc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	if (msg == WM_INITDIALOG) {
 		SettingsFormClass * form = new SettingsFormClass(hWnd);

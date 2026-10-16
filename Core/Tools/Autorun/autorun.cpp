@@ -2542,7 +2542,7 @@ LRESULT CALLBACK  Wnd_Proc ( HWND hWnd, UINT iMessage, WPARAM wParam, LPARAM lPa
 //   06/04/1996  MML : Created.
 //=============================================================================
 
-BOOL CALLBACK  Dialog_Box_Proc( HWND window_handle, UINT message, WPARAM w_param, LPARAM l_param )
+INT_PTR CALLBACK  Dialog_Box_Proc( HWND window_handle, UINT message, WPARAM w_param, LPARAM l_param )
 {
 	int		i = 0, j = 0;
 	int		nResult = 0;

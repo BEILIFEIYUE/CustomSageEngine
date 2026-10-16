@@ -45,6 +45,11 @@ include(cmake/debug_strip.cmake)
 
 include(FetchContent)
 
+# Prefer the vendored third-party snapshots in Dependencies/x64-deps so the
+# build works on machines that cannot reach github.com. Disable with
+# -DRTS_OFFLINE_DEPS=OFF.
+include(cmake/offline-deps.cmake)
+
 # MinGW-w64 specific configuration
 if(MINGW)
     include(cmake/mingw.cmake)
@@ -53,8 +58,9 @@ if(MINGW)
 endif()
 
 # Find/Add build dependencies and stubs shared by all projects
-if((WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows") AND ${CMAKE_SIZEOF_VOID_P} EQUAL 4)
-    include(cmake/dx8.cmake)
+if(WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows")
+    # Vulkan rendering backend replaces DirectX 8 entirely (no 64-bit d3d8.dll).
+    include(cmake/vulkan.cmake)
 endif()
 
 if (IS_VS6_BUILD)
@@ -93,10 +99,6 @@ add_subdirectory(Core)
 # Add main build targets
 if(RTS_BUILD_ZEROHOUR)
     add_subdirectory(GeneralsMD)
-endif()
-
-if(RTS_BUILD_GENERALS)
-    add_subdirectory(Generals)
 endif()
 
 if(RTS_BUILD_OPTION_TESTS)

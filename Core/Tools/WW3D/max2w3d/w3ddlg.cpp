@@ -51,7 +51,7 @@
 /*
 ** Static functions
 */
-static BOOL CALLBACK		_options_dialog_proc(HWND Hwnd,UINT message,WPARAM wParam,LPARAM lParam);
+static INT_PTR CALLBACK		_options_dialog_proc(HWND Hwnd,UINT message,WPARAM wParam,LPARAM lParam);
 static void					_init_ofn();
 
 /*
@@ -756,7 +756,7 @@ void W3dOptionsDialogClass::WHA_Compression_Flavor_Changed()
  * HISTORY:                                                                                    *
  *   07/24/1997 GH  : Created.                                                                 *
  *=============================================================================================*/
-BOOL CALLBACK _options_dialog_proc
+INT_PTR CALLBACK _options_dialog_proc
 (
 	HWND hwnd,
 	UINT message,

@@ -86,7 +86,7 @@ AnimationCompressionSettingsDialogClass::Do_Modal ()
 //	Real_Message_Proc
 //
 ////////////////////////////////////////////////////////////////////////////////////////
-BOOL CALLBACK
+INT_PTR CALLBACK
 AnimationCompressionSettingsDialogClass::Real_Message_Proc
 (
 	HWND		wnd,

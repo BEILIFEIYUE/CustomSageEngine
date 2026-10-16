@@ -45,7 +45,7 @@
 
 class InputDlg
 {
-	friend BOOL CALLBACK _thunk_dialog_proc (HWND, UINT, WPARAM, LPARAM);
+	friend INT_PTR CALLBACK _thunk_dialog_proc (HWND, UINT, WPARAM, LPARAM);
 
 public:
 
@@ -60,7 +60,7 @@ public:
 	void SetValue (const char *value);
 
 	// DialogProc
-	BOOL CALLBACK DialogProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+	INT_PTR CALLBACK DialogProc (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 	// Dialog data associated with GUI components.
 	char	m_Value[1024];		// edit box

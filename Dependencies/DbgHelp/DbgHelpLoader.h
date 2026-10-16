@@ -20,6 +20,23 @@
 
 #include "imagehlp_adapter.h"
 
+// The Windows SDK headers redefine the classic DbgHelp entry point names to their 64 bit
+// variants whenever _IMAGEHLP64 is defined, which it always is in recent SDKs, for example
+// '#define StackWalk StackWalk64'. Those macros would silently rename the DbgHelp:: functions
+// declared below as well, which hides the fact that the codebase is compiled against the 64 bit
+// signatures. Undefine them so the names and signatures below are explicit and portable.
+#undef SymInitialize
+#undef SymCleanup
+#undef SymLoadModule
+#undef SymGetModuleBase
+#undef SymUnloadModule
+#undef SymGetSymFromAddr
+#undef SymGetLineFromAddr
+#undef SymSetOptions
+#undef SymFunctionTableAccess
+#undef StackWalk
+#undef MiniDumpWriteDump
+
 // This static class loads and unloads dbghelp.dll at runtime.
 //
 // The dbghelp functions declared in the DbgHelp namespace below are implemented in this library
@@ -52,6 +69,8 @@ public:
 // the declarations in imagehlp.h. Other libraries such as Tracy link dbghelp.lib, which already
 // defines the global names, so defining them here too would fail to link with duplicate symbols.
 // Calling the unqualified global names instead would bypass this loader.
+// Every function below forwards to the 64 bit DbgHelp export of the same base name, so the
+// signatures are the 64 bit ones (DWORD64 addresses, STACKFRAME64, IMAGEHLP_SYMBOL64, ...).
 namespace DbgHelp
 {
 
@@ -63,51 +82,51 @@ BOOL WINAPI SymInitialize(
 BOOL WINAPI SymCleanup(
 	HANDLE hProcess);
 
-DWORD WINAPI SymLoadModule(
+DWORD64 WINAPI SymLoadModule(
 	HANDLE hProcess,
 	HANDLE hFile,
 	PCSTR ImageName,
 	PCSTR ModuleName,
-	DWORD BaseOfDll,
+	DWORD64 BaseOfDll,
 	DWORD SizeOfDll);
 
-DWORD WINAPI SymGetModuleBase(
+DWORD64 WINAPI SymGetModuleBase(
 	HANDLE hProcess,
-	DWORD dwAddr);
+	DWORD64 dwAddr);
 
 BOOL WINAPI SymUnloadModule(
 	HANDLE hProcess,
-	DWORD BaseOfDll);
+	DWORD64 BaseOfDll);
 
 BOOL WINAPI SymGetSymFromAddr(
 	HANDLE hProcess,
-	DWORD dwAddr,
-	PDWORD pdwDisplacement,
-	PIMAGEHLP_SYMBOL Symbol);
+	DWORD64 dwAddr,
+	PDWORD64 pdwDisplacement,
+	PIMAGEHLP_SYMBOL64 Symbol);
 
 BOOL WINAPI SymGetLineFromAddr(
 	HANDLE hProcess,
-	DWORD dwAddr,
-	PDWORD pdwDisplacement,
-	PIMAGEHLP_LINE Line);
+	DWORD64 dwAddr,
+	PDWORD64 pdwDisplacement,
+	PIMAGEHLP_LINE64 Line);
 
 DWORD WINAPI SymSetOptions(
 	DWORD SymOptions);
 
 PVOID WINAPI SymFunctionTableAccess(
 	HANDLE hProcess,
-	DWORD AddrBase);
+	DWORD64 AddrBase);
 
 BOOL WINAPI StackWalk(
 	DWORD MachineType,
 	HANDLE hProcess,
 	HANDLE hThread,
-	LPSTACKFRAME StackFrame,
+	LPSTACKFRAME64 StackFrame,
 	PVOID ContextRecord,
-	PREAD_PROCESS_MEMORY_ROUTINE ReadMemoryRoutine,
-	PFUNCTION_TABLE_ACCESS_ROUTINE FunctionTableAccessRoutine,
-	PGET_MODULE_BASE_ROUTINE GetModuleBaseRoutine,
-	PTRANSLATE_ADDRESS_ROUTINE TranslateAddress);
+	PREAD_PROCESS_MEMORY_ROUTINE64 ReadMemoryRoutine,
+	PFUNCTION_TABLE_ACCESS_ROUTINE64 FunctionTableAccessRoutine,
+	PGET_MODULE_BASE_ROUTINE64 GetModuleBaseRoutine,
+	PTRANSLATE_ADDRESS_ROUTINE64 TranslateAddress);
 
 BOOL WINAPI MiniDumpWriteDump(
 	HANDLE hProcess,

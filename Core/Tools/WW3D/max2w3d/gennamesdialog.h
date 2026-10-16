@@ -107,7 +107,7 @@ private:
 	Interface *						MaxInterface;
 	ISpinnerControl *				NameIndexSpin;
 
-	friend BOOL CALLBACK			_gen_names_dialog_proc(HWND Hwnd,UINT message,WPARAM wParam,LPARAM lParam);
+	friend INT_PTR CALLBACK			_gen_names_dialog_proc(HWND Hwnd,UINT message,WPARAM wParam,LPARAM lParam);
 
 };
 

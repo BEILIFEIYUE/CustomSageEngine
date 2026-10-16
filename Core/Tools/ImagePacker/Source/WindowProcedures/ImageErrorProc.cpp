@@ -66,7 +66,7 @@
 // ImageErrorProc =============================================================
 /** Dialog proc for the error window */
 //=============================================================================
-BOOL CALLBACK ImageErrorProc( HWND hWndDialog, UINT message,
+INT_PTR CALLBACK ImageErrorProc( HWND hWndDialog, UINT message,
 														  WPARAM wParam, LPARAM lParam )
 {
 

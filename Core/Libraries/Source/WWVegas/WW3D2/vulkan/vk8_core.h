@@ -1,0 +1,119 @@
+#pragma once
+// ---------------------------------------------------------------------------
+// vk8_core -- the real Vulkan backend behind the D3D8 translation surface.
+//
+// The D3D8 stub layer (vulkan_d3d8_stub.*) talks to this module through a flat
+// C ABI so the auto-generated stub code does not have to know about C++ or
+// Vulkan types.  Everything here is implemented in vk8_core.cpp.
+//
+// Lifetime contract:
+//   VK8_Init()     -> VK8_Present()* -> VK8_Resize()* -> VK8_Shutdown()
+//   VK8_Init() may be called again after Shutdown; repeated Init while already
+//   initialised for the same window/size is a no-op.
+// ---------------------------------------------------------------------------
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Backbuffer format hint passed to VK8_Init. Keeps D3DFORMAT knowledge in the
+// stub layer where it belongs.
+typedef enum VK8_FormatHint {
+    VK8_FORMAT_AUTO = 0,
+    VK8_FORMAT_BGRA8 = 1,
+    VK8_FORMAT_RGBA8 = 2,
+    VK8_FORMAT_BGRA8_SRGB = 3,
+    VK8_FORMAT_RGBA8_SRGB = 4
+} VK8_FormatHint;
+
+// Snapshot of the chosen physical device. Mirrors the subset of
+// VkPhysicalDeviceProperties / VkPhysicalDeviceLimits that the D3D8 cap and
+// adapter-identifier emulation needs.
+typedef struct VK8_DeviceInfo {
+    unsigned valid;                 // 1 when a LIVE device exists; 0 for the
+                                    // pre-device VK8_ProbeDeviceInfo snapshot
+    unsigned limitsValid;           // 0 if the limits-layout canary failed
+
+    unsigned apiVersion;
+    unsigned driverVersion;
+    unsigned vendorID;
+    unsigned deviceID;
+    unsigned deviceType;            // 1 integrated, 2 discrete, 3 virtual, 4 cpu
+    char     deviceName[256];       // supplied by the driver, NUL terminated
+    char     driverName[64];
+
+    // VkPhysicalDeviceLimits, forwarded verbatim
+    unsigned maxImageDimension2D;
+    unsigned maxImageDimensionCube;
+    unsigned maxImageDimension3D;
+    unsigned maxVertexInputAttributes;
+    unsigned maxVertexInputBindings;
+    unsigned maxVertexInputAttributeOffset;
+    unsigned maxVertexInputBindingStride;
+    unsigned maxFragmentOutputAttachments;
+    unsigned maxColorAttachments;
+    unsigned maxViewportWidth;
+    unsigned maxViewportHeight;
+    unsigned maxBoundDescriptorSets;
+    unsigned maxPerStageDescriptorSamplers;
+    unsigned maxDescriptorSetSamplers;
+    unsigned maxComputeWorkGroupInvocations;
+    unsigned maxMemoryAllocationCount;
+    unsigned minUniformBufferOffsetAlignment;
+    unsigned minStorageBufferOffsetAlignment;
+    unsigned framebufferColorSampleCounts;
+    unsigned sampledImageColorSampleCounts;
+    unsigned maxSampleCount;                 // derived from the flags above
+    float    maxSamplerAnisotropy;
+    float    maxSamplerLodBias;
+    float    maxPointSize;
+    float    timestampPeriod;
+} VK8_DeviceInfo;
+
+// Window/swapchain geometry, used to emulate GetAdapterDisplayMode / EnumAdapterModes.
+typedef struct VK8_DisplayInfo {
+    unsigned width;
+    unsigned height;
+    unsigned refreshHz;
+    unsigned swapchainImageCount;
+    unsigned presentMode;           // VkPresentModeKHR
+    unsigned surfaceFormat;         // VkFormat
+} VK8_DisplayInfo;
+
+// --- availability / lifecycle ---------------------------------------------
+int  VK8_Available(void);                                   // vulkan-1.dll loadable?
+int  VK8_Init(void* hwnd, unsigned width, unsigned height, VK8_FormatHint hint);
+int  VK8_IsReady(void);
+void VK8_Shutdown(void);
+
+// --- frame loop -----------------------------------------------------------
+int  VK8_Resize(unsigned width, unsigned height);
+void VK8_SetClearColor(unsigned d3dColorArgB);
+int  VK8_Present(void);                                     // 1 on success
+
+// --- statistics -----------------------------------------------------------
+unsigned VK8_PresentCount(void);
+unsigned VK8_AcquireFailCount(void);
+unsigned VK8_RecreateCount(void);
+
+// --- introspection --------------------------------------------------------
+int         VK8_GetDeviceInfo(VK8_DeviceInfo* out);
+
+// Same snapshot, but also works BEFORE VK8_Init: it creates a throwaway instance
+// purely to enumerate physical devices and read their properties, then caches
+// the result.  Needed because DX8Wrapper::Create_Device() asks for the D3D8 caps
+// before it creates the device, so VK8_GetDeviceInfo would still have nothing to
+// report at that point and every limits-derived capability would fall back to a
+// default.  Returns 1 and fills *out (with `valid` left 0, since no device
+// exists yet) on success; caches, so calling it repeatedly is cheap.
+int         VK8_ProbeDeviceInfo(VK8_DeviceInfo* out);
+
+int         VK8_GetDisplayInfo(VK8_DisplayInfo* out);
+const char* VK8_LastError(void);
+const char* VK8_Diagnostics(void);                          // multi-line, static buffer
+const char* VK8_InitTrace(void);                            // step-by-step init log
+
+#ifdef __cplusplus
+}
+#endif

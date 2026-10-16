@@ -75,7 +75,7 @@ protected:
 
 public:
 
-	friend BOOL CALLBACK ExportOptionsDlgProc(HWND hDlg,UINT message,WPARAM wParam,LPARAM lParam);
+	friend INT_PTR CALLBACK ExportOptionsDlgProc(HWND hDlg,UINT message,WPARAM wParam,LPARAM lParam);
 
 	static char CurrentExportPath[_MAX_DRIVE + _MAX_DIR + 1];	// Used to communicate from the exporter to the dialog.
 	char CurrentScenePath[_MAX_DRIVE + _MAX_DIR + 1]; // directory where the current .max file is stored

@@ -41,7 +41,8 @@ public:
 	// ClassWizard generated virtual function overrides
 	//{{AFX_VIRTUAL(CDeviceSelectionDialog)
 	public:
-	virtual int DoModal() override;
+	// Must match CDialog::DoModal, which returns INT_PTR (64-bit on x64).
+	virtual INT_PTR DoModal() override;
 	protected:
 	virtual void DoDataExchange(CDataExchange* pDX) override;    // DDX/DDV support
 	//}}AFX_VIRTUAL

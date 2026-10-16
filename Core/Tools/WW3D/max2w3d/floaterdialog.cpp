@@ -53,7 +53,7 @@
 **
 **********************************************************************************************/
 
-BOOL CALLBACK _floater_dialog_proc(HWND hwnd,UINT message,WPARAM wParam,LPARAM lParam)
+INT_PTR CALLBACK _floater_dialog_proc(HWND hwnd,UINT message,WPARAM wParam,LPARAM lParam)
 {
 	if (message == WM_INITDIALOG) {
 		FloaterDialogClass * floater = (FloaterDialogClass *)lParam;

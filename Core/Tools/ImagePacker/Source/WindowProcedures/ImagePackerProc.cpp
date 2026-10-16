@@ -66,7 +66,7 @@
 // ImagePackerProc ============================================================
 /** Dialog procedure for the program flow */
 //=============================================================================
-BOOL CALLBACK ImagePackerProc( HWND hWndDialog, UINT message,
+INT_PTR CALLBACK ImagePackerProc( HWND hWndDialog, UINT message,
 															 WPARAM wParam, LPARAM lParam )
 {
 

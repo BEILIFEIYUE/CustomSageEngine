@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 #
-# Build script for compiling Generals/Zero Hour on Linux using Docker
+# Build script for compiling Zero Hour on Linux using Docker
 #
 # This script builds Windows executables using a Docker container with Wine and VC6.
 # The resulting binaries can be run on Linux using Wine or on Windows natively.
 #
 # Usage:
-#   ./scripts/docker-build.sh                  # Full build (both games)
+#   ./scripts/docker-build.sh                  # Full build
 #   ./scripts/docker-build.sh --game zh        # Build Zero Hour only
-#   ./scripts/docker-build.sh --game generals  # Build Generals only
 #   ./scripts/docker-build.sh --target z_generals  # Build specific target
 #   ./scripts/docker-build.sh --clean          # Clean build directory
 #   ./scripts/docker-build.sh --interactive    # Enter container shell
@@ -54,11 +53,11 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS] [TARGET...]
 
-Build Generals/Zero Hour on Linux using Docker (produces Windows executables).
+Build Zero Hour on Linux using Docker (produces Windows executables).
 
 Options:
     -h, --help          Show this help message
-    -g, --game GAME     Build specific game: 'zh' (Zero Hour), 'generals', or 'all' (default: all)
+    -g, --game GAME     Build specific game: 'zh' (Zero Hour) (default: all)
     -t, --target TARGET Build specific CMake target (e.g., z_generals, z_worldbuilder)
     -c, --clean         Clean build directory before building
     -i, --interactive   Enter container shell for debugging
@@ -79,11 +78,6 @@ Output:
         - generalszh.exe       (Main game)
         - WorldBuilderZH.exe   (Map editor)
         - W3DViewZH.exe        (3D model viewer)
-
-    Generals executables:
-        - generalsv.exe        (Main game)
-        - WorldBuilderV.exe    (Map editor)
-        - W3DViewV.exe         (3D model viewer)
 
 Running the game:
     After building, you can run the game with Wine:
@@ -188,12 +182,6 @@ list_outputs() {
         echo "Zero Hour (GeneralsMD):"
         find "$BUILD_DIR/GeneralsMD" -maxdepth 1 -name "*.exe" -printf "    %f (%s bytes)\n" 2>/dev/null || true
     fi
-
-    if [[ -d "$BUILD_DIR/Generals" ]]; then
-        echo ""
-        echo "Generals:"
-        find "$BUILD_DIR/Generals" -maxdepth 1 -name "*.exe" -printf "    %f (%s bytes)\n" 2>/dev/null || true
-    fi
 }
 
 # Parse arguments
@@ -252,14 +240,11 @@ if [[ -z "$TARGET" ]]; then
         zh|zerohour)
             TARGET="z_generals z_worldbuilder core_particleeditor core_debugwindow z_guiedit z_imagepacker z_mapcachebuilder z_w3dview z_wdump"
             ;;
-        generals)
-            TARGET="g_generals g_worldbuilder core_particleeditor core_debugwindow g_guiedit g_imagepacker g_mapcachebuilder g_w3dview"
-            ;;
         all)
             TARGET=""  # Build all
             ;;
         *)
-            print_error "Unknown game: $GAME (use 'zh', 'generals', or 'all')"
+            print_error "Unknown game: $GAME (use 'zh' or 'all')"
             exit 1
             ;;
     esac

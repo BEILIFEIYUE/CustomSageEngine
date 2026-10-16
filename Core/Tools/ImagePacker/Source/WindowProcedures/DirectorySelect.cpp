@@ -99,7 +99,7 @@ static void selectDrive( HWND dialog )
 // DirectorySelectProc ========================================================
 /** Directory selection dialog */
 //=============================================================================
-BOOL CALLBACK DirectorySelectProc( HWND hWndDialog, UINT message,
+INT_PTR CALLBACK DirectorySelectProc( HWND hWndDialog, UINT message,
 																	 WPARAM wParam, LPARAM lParam )
 {
 	static char buffer[ _MAX_PATH ];

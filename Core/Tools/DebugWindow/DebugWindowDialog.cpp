@@ -25,6 +25,8 @@ DebugWindowDialog::DebugWindowDialog(UINT nIDTemplate, CWnd* pParentWnd) :
 	mStepping = false;
 	mRunFast = false;
 	mNumberOfStepsAllowed = -1;
+	// Explicit ANSI variant: this tool is built with UNICODE (required for MFC),
+	// but the window title here is byte-oriented.
 	mMainWndHWND = ::FindWindow(nullptr, "Command & Conquer: Generals");
 }
 
@@ -143,6 +145,8 @@ void DebugWindowDialog::SetFrameNumber(int frameNumber)
 
 	CWnd *pWnd = GetDlgItem(IDC_FrameNumber);
 	if (pWnd) {
+		// mFrameNumber is a std::string filled by sprintf, so go through the
+		// ANSI Win32 entry point (CWnd has only a TCHAR-based member).
 		pWnd->SetWindowText(mFrameNumber.c_str());
 	}
 }

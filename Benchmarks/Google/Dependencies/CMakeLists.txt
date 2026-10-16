@@ -1,4 +1,4 @@
-# g_googlebenchmark and z_googlebenchmark compile these sources together with the Core benchmarks.
+# z_googlebenchmark compiles these sources together with the Core benchmarks.
 set(DEPSI_GOOGLEBENCHMARK_SRC
     Utility/atomic_x86interlocked_benchmark.cpp
     Utility/interlocked_x86asm_benchmark.cpp

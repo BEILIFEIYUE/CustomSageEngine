@@ -64,37 +64,37 @@ CColorAlphaDialog::CColorAlphaDialog(UINT nIDTemplate, CWnd* pParentWnd) :
 void CColorAlphaDialog::InitPanel()
 {
 	CString custColor;
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color1", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color1","0");
 	m_customColors[0] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color2", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color2","0");
 	m_customColors[1] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color3", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color3","0");
 	m_customColors[2] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color4", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color4","0");
 	m_customColors[3] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color5", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color5","0");
 	m_customColors[4] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color6", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color6","0");
 	m_customColors[5] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color7", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color7","0");
 	m_customColors[6] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color8", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color8","0");
 	m_customColors[7] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color9", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color9","0");
 	m_customColors[8] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color10", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color10","0");
 	m_customColors[9] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color11", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color11","0");
 	m_customColors[10] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color12", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color12","0");
 	m_customColors[11] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color13", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color13","0");
 	m_customColors[12] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color14", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color14","0");
 	m_customColors[13] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color15", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color15","0");
 	m_customColors[14] = atol(custColor.GetBuffer(0));
-	custColor = AfxGetApp()->GetProfileString("Custom Colors", "Color16", "0");
+	custColor = AfxGetApp()->GetProfileString("Custom Colors","Color16","0");
 	m_customColors[15] = atol(custColor.GetBuffer(0));
 }
 
@@ -246,37 +246,37 @@ void CColorAlphaDialog::onColorPress(Int colorPressed)
 		static char buff[ARBITRARY_BUFF_SIZE];
 
 		ltoa(m_customColors[0], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color1", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color1",buff);
 		ltoa(m_customColors[1], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color2", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color2",buff);
 		ltoa(m_customColors[2], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color3", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color3",buff);
 		ltoa(m_customColors[3], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color4", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color4",buff);
 		ltoa(m_customColors[4], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color5", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color5",buff);
 		ltoa(m_customColors[5], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color6", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color6",buff);
 		ltoa(m_customColors[6], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color7", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color7",buff);
 		ltoa(m_customColors[7], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color8", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color8",buff);
 		ltoa(m_customColors[8], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color9", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color9",buff);
 		ltoa(m_customColors[9], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color10", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color10",buff);
 		ltoa(m_customColors[10], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color11", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color11",buff);
 		ltoa(m_customColors[11], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color12", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color12",buff);
 		ltoa(m_customColors[12], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color13", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color13",buff);
 		ltoa(m_customColors[13], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color14", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color14",buff);
 		ltoa(m_customColors[14], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color15", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color15",buff);
 		ltoa(m_customColors[15], buff, 10);
-		AfxGetApp()->WriteProfileString("Custom Colors", "Color16", buff);
+		AfxGetApp()->WriteProfileString("Custom Colors","Color16",buff);
 
 
 

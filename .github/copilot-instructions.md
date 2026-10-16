@@ -56,8 +56,6 @@ Common keywords: `@bugfix`, `@feature`, `@performance`, `@refactor`, `@tweak`, `
 ### Pull Request Guidelines
 - Title format: `type: Description starting with action verb`
 - Types: `bugfix:`, `feat:`, `fix:`, `refactor:`, `perf:`, `build:`
-- Zero Hour changes take precedence over Generals
-- Changes must be identical between both games when applicable
 
 ### Code Style
 - Maintain consistency with surrounding legacy code
