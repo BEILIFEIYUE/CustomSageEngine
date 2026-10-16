@@ -57,7 +57,7 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3D8Stub::CheckDeviceType(UINT Adapter,D3D
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3D8Stub::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT AdapterFormat,DWORD Usage,D3DRESOURCETYPE RType,D3DFORMAT CheckFormat) {
-    return hr_ok();
+    return vk8s::CheckDeviceFormat(Usage, RType, CheckFormat);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3D8Stub::CheckDeviceMultiSampleType(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT SurfaceFormat,BOOL Windowed,D3DMULTISAMPLE_TYPE MultiSampleType) {
@@ -156,8 +156,7 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::Present(CONST RECT* pSourc
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetBackBuffer(UINT BackBuffer,D3DBACKBUFFER_TYPE Type,IDirect3DSurface8** ppBackBuffer) {
-    if (ppBackBuffer) *ppBackBuffer = new VulkanIDirect3DSurface8Stub();
-    return hr_ok();
+    return vk8s::GetBackBufferSurface(ppBackBuffer);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetRasterStatus(D3DRASTER_STATUS* pRasterStatus) {
@@ -174,8 +173,7 @@ void STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetGammaRamp(D3DGAMMARAMP* pR
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DTexture8** ppTexture) {
-    if (ppTexture) *ppTexture = new VulkanIDirect3DTexture8Stub();
-    return hr_ok();
+    return vk8s::CreateTexture(Width, Height, Levels, Usage, Format, Pool, ppTexture);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DVolumeTexture8** ppVolumeTexture) {
@@ -207,16 +205,15 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateDepthStencilSurface(
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateImageSurface(UINT Width,UINT Height,D3DFORMAT Format,IDirect3DSurface8** ppSurface) {
-    if (ppSurface) *ppSurface = new VulkanIDirect3DSurface8Stub();
-    return hr_ok();
+    return vk8s::CreateImageSurface(Width, Height, Format, ppSurface);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CopyRects(IDirect3DSurface8* pSourceSurface,CONST RECT* pSourceRectsArray,UINT cRects,IDirect3DSurface8* pDestinationSurface,CONST POINT* pDestPointsArray) {
-    return hr_ok();
+    return vk8s::CopyRects(pSourceSurface, pSourceRectsArray, cRects, pDestinationSurface, pDestPointsArray);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::UpdateTexture(IDirect3DBaseTexture8* pSourceTexture,IDirect3DBaseTexture8* pDestinationTexture) {
-    return hr_ok();
+    return vk8s::UpdateTexture(pSourceTexture, pDestinationTexture);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetFrontBuffer(IDirect3DSurface8* pDestSurface) {
@@ -224,17 +221,15 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetFrontBuffer(IDirect3DSu
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetRenderTarget(IDirect3DSurface8* pRenderTarget,IDirect3DSurface8* pNewZStencil) {
-    return hr_ok();
+    return vk8s::SetRenderTarget(pRenderTarget, pNewZStencil);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetRenderTarget(IDirect3DSurface8** ppRenderTarget) {
-    if (ppRenderTarget) *ppRenderTarget = new VulkanIDirect3DSurface8Stub();
-    return hr_ok();
+    return vk8s::GetBackBufferSurface(ppRenderTarget);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetDepthStencilSurface(IDirect3DSurface8** ppZStencilSurface) {
-    if (ppZStencilSurface) *ppZStencilSurface = new VulkanIDirect3DSurface8Stub();
-    return hr_ok();
+    return vk8s::GetDepthStencilSurface(ppZStencilSurface);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::BeginScene(void) {
@@ -342,19 +337,19 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetClipStatus(D3DCLIPSTATU
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetTexture(DWORD Stage,IDirect3DBaseTexture8** ppTexture) {
-    return hr_ok();
+    return vk8s::GetTexture(Stage, ppTexture);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetTexture(DWORD Stage,IDirect3DBaseTexture8* pTexture) {
-    return hr_ok();
+    return vk8s::SetTexture(Stage, pTexture);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetTextureStageState(DWORD Stage,D3DTEXTURESTAGESTATETYPE Type,DWORD* pValue) {
-    return hr_ok();
+    return vk8s::GetTextureStageState(Stage, Type, pValue);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetTextureStageState(DWORD Stage,D3DTEXTURESTAGESTATETYPE Type,DWORD Value) {
-    return hr_ok();
+    return vk8s::SetTextureStageState(Stage, Type, Value);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::ValidateDevice(DWORD* pNumPasses) {
@@ -644,6 +639,7 @@ ULONG STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::AddRef(void) {
 ULONG STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::Release(void) {
     if (refs_ <= 0) return 0;
     if (--refs_ == 0) {
+        vk8s::ReleaseTexture(tex_);
         delete this;
         return 0;
     }
@@ -680,7 +676,7 @@ void STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::PreLoad(void) {
 }
 
 D3DRESOURCETYPE STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::GetType(void) {
-    return (D3DRESOURCETYPE)0;
+    return D3DRTYPE_TEXTURE;
 }
 
 DWORD STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::SetLOD(DWORD LODNew) {
@@ -692,23 +688,23 @@ DWORD STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::GetLOD(void) {
 }
 
 DWORD STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::GetLevelCount(void) {
-    return (DWORD)0;
+    return tex_.levels;
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc) {
-    return hr_ok();
+    return vk8s::GetLevelDesc(tex_, Level, pDesc);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::GetSurfaceLevel(UINT Level,IDirect3DSurface8** ppSurfaceLevel) {
-    return hr_ok();
+    return vk8s::GetSurfaceLevel(this, tex_, Level, ppSurfaceLevel);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::LockRect(UINT Level,D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags) {
-    return hr_ok();
+    return vk8s::LockTextureLevel(tex_, Level, pLockedRect, pRect, Flags);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::UnlockRect(UINT Level) {
-    return hr_ok();
+    return vk8s::UnlockTextureLevel(tex_, Level);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DTexture8Stub::AddDirtyRect(CONST RECT* pDirtyRect) {
@@ -763,7 +759,7 @@ void STDMETHODCALLTYPE VulkanIDirect3DVolumeTexture8Stub::PreLoad(void) {
 }
 
 D3DRESOURCETYPE STDMETHODCALLTYPE VulkanIDirect3DVolumeTexture8Stub::GetType(void) {
-    return (D3DRESOURCETYPE)0;
+    return D3DRTYPE_VOLUMETEXTURE;
 }
 
 DWORD STDMETHODCALLTYPE VulkanIDirect3DVolumeTexture8Stub::SetLOD(DWORD LODNew) {
@@ -846,7 +842,7 @@ void STDMETHODCALLTYPE VulkanIDirect3DCubeTexture8Stub::PreLoad(void) {
 }
 
 D3DRESOURCETYPE STDMETHODCALLTYPE VulkanIDirect3DCubeTexture8Stub::GetType(void) {
-    return (D3DRESOURCETYPE)0;
+    return D3DRTYPE_CUBETEXTURE;
 }
 
 DWORD STDMETHODCALLTYPE VulkanIDirect3DCubeTexture8Stub::SetLOD(DWORD LODNew) {
@@ -1019,6 +1015,7 @@ ULONG STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::AddRef(void) {
 ULONG STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::Release(void) {
     if (refs_ <= 0) return 0;
     if (--refs_ == 0) {
+        vk8s::ReleaseSurface(surf_);
         delete this;
         return 0;
     }
@@ -1043,19 +1040,19 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::FreePrivateData(REFGUID r
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::GetContainer(REFIID riid,void** ppContainer) {
-    return hr_ok();
+    return vk8s::GetSurfaceContainer(surf_, ppContainer);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::GetDesc(D3DSURFACE_DESC *pDesc) {
-    return hr_ok();
+    return vk8s::GetSurfaceDesc(surf_, pDesc);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::LockRect(D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags) {
-    return hr_ok();
+    return vk8s::LockSurface(surf_, pLockedRect, pRect, Flags);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::UnlockRect(void) {
-    return hr_ok();
+    return vk8s::UnlockSurface(surf_);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DVolume8Stub::QueryInterface(REFIID riid, void** ppvObj) {

@@ -27,6 +27,32 @@ struct BufferData {
     D3DPOOL   pool   = D3DPOOL_DEFAULT;
 };
 
+// CPU-side storage behind a D3D8 texture: every mip level in the texture's own
+// D3D format.  LockRect hands out pointers into `mips`; UnlockRect converts the
+// level if needed and uploads it to the Vulkan image (`vk`).  Textures in the
+// SYSTEMMEM/SCRATCH pools have no Vulkan image: they only feed UpdateTexture.
+struct TextureData {
+    D3DFORMAT format = D3DFMT_UNKNOWN;
+    UINT      width = 0, height = 0, levels = 0;
+    DWORD     usage = 0;
+    D3DPOOL   pool  = D3DPOOL_MANAGED;
+    std::vector<std::vector<unsigned char>> mips;
+    std::vector<DWORD> lockFlags;           // per level, while locked
+    VK8_Texture vk = 0;
+};
+
+// A D3D8 surface is either one mip level of a texture (`container` set,
+// referenced while the surface lives), a stand-alone image surface (`own`),
+// or a stand-in for the back buffer / depth buffer, which cannot be locked.
+struct SurfaceData {
+    enum Kind { Image, TextureLevel, BackBuffer, DepthStencil };
+    Kind               kind = Image;
+    IDirect3DTexture8* container = nullptr;
+    TextureData*       tex = nullptr;       // container's data, or &own
+    UINT               level = 0;
+    TextureData        own;
+};
+
 // --- adapter / display emulation -------------------------------------------
 HRESULT  FillAdapterIdentifier(D3DADAPTER_IDENTIFIER8* out);
 HRESULT  FillAdapterDisplayMode(D3DDISPLAYMODE* out);
@@ -76,6 +102,42 @@ HRESULT DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT primitiveCount, const void* 
 HRESULT DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE type, UINT minVertexIndex, UINT numVertices,
                                UINT primitiveCount, const void* indices, D3DFORMAT indexFormat,
                                const void* vertices, UINT stride);
+
+// --- textures (vulkan_d3d8_texture.cpp) ----------------------------------------
+bool    TextureFormatSupported(D3DFORMAT format);
+HRESULT CheckDeviceFormat(DWORD usage, D3DRESOURCETYPE type, D3DFORMAT format);
+HRESULT CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format,
+                      D3DPOOL pool, IDirect3DTexture8** out);
+HRESULT CreateImageSurface(UINT width, UINT height, D3DFORMAT format, IDirect3DSurface8** out);
+HRESULT GetLevelDesc(const TextureData& tex, UINT level, D3DSURFACE_DESC* out);
+HRESULT GetSurfaceLevel(IDirect3DTexture8* self, TextureData& tex, UINT level, IDirect3DSurface8** out);
+HRESULT LockTextureLevel(TextureData& tex, UINT level, D3DLOCKED_RECT* out, const RECT* rect, DWORD flags);
+HRESULT UnlockTextureLevel(TextureData& tex, UINT level);
+HRESULT GetSurfaceDesc(const SurfaceData& surf, D3DSURFACE_DESC* out);
+HRESULT LockSurface(SurfaceData& surf, D3DLOCKED_RECT* out, const RECT* rect, DWORD flags);
+HRESULT UnlockSurface(SurfaceData& surf);
+HRESULT GetSurfaceContainer(SurfaceData& surf, void** out);
+void    ReleaseTexture(TextureData& tex);
+void    ReleaseSurface(SurfaceData& surf);
+HRESULT UpdateTexture(IDirect3DBaseTexture8* src, IDirect3DBaseTexture8* dst);
+HRESULT CopyRects(IDirect3DSurface8* src, const RECT* srcRects, UINT count,
+                  IDirect3DSurface8* dst, const POINT* dstPoints);
+HRESULT GetBackBufferSurface(IDirect3DSurface8** out);
+HRESULT GetDepthStencilSurface(IDirect3DSurface8** out);
+HRESULT SetRenderTarget(IDirect3DSurface8* target, IDirect3DSurface8* depth);
+bool    DrawingToBackBuffer();
+// D3DX helpers (d3dx8_compat.cpp forwards here)
+HRESULT LoadSurfaceFromSurface(IDirect3DSurface8* dst, const RECT* dstRect,
+                               IDirect3DSurface8* src, const RECT* srcRect, DWORD filter);
+HRESULT FilterTexture(IDirect3DBaseTexture8* texture, UINT srcLevel);
+// The handle to bind for a texture, 0 if it has no Vulkan image.
+VK8_Texture VulkanHandle(IDirect3DBaseTexture8* texture);
+
+// --- texture stages (vulkan_d3d8_draw.cpp) --------------------------------------
+HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture8* texture);
+HRESULT GetTexture(DWORD stage, IDirect3DBaseTexture8** texture);
+HRESULT SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD value);
+HRESULT GetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD* value);
 
 // --- misc -----------------------------------------------------------------
 UINT    AvailableTextureMem();

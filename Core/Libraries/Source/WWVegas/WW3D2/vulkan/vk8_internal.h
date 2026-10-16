@@ -1,0 +1,341 @@
+#pragma once
+// ---------------------------------------------------------------------------
+// vk8_internal.h -- state and helpers shared by the vk8 backend's source files.
+//
+//   vk8_core.cpp     loader, device, swapchain, frames, present, capture
+//   vk8_draw.cpp     shaders, descriptor sets, pipelines, draw recording
+//   vk8_texture.cpp  device memory, textures, uploads, samplers
+//
+// Nothing outside those three files includes this header; everyone else uses
+// the flat C API in vk8_core.h.
+// ---------------------------------------------------------------------------
+#include <cstddef>
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "vk8_vulkan.h"
+#include "vk8_core.h"
+
+namespace vk8 {
+
+// --- entry points ------------------------------------------------------------
+// Every Vulkan function the backend calls, resolved at runtime.  Listing them
+// once keeps the declaration, the member and the lookup in step.
+#define VK8_INSTANCE_FUNCS(X) \
+    X(DestroyInstance) \
+    X(EnumeratePhysicalDevices) \
+    X(GetPhysicalDeviceProperties) \
+    X(GetPhysicalDeviceFeatures) \
+    X(GetPhysicalDeviceFormatProperties) \
+    X(GetPhysicalDeviceMemoryProperties) \
+    X(GetPhysicalDeviceQueueFamilyProperties) \
+    X(EnumerateDeviceExtensionProperties) \
+    X(CreateDevice) \
+    X(CreateWin32SurfaceKHR) \
+    X(DestroySurfaceKHR) \
+    X(GetPhysicalDeviceSurfaceSupportKHR) \
+    X(GetPhysicalDeviceSurfaceCapabilitiesKHR) \
+    X(GetPhysicalDeviceSurfaceFormatsKHR) \
+    X(GetPhysicalDeviceSurfacePresentModesKHR) \
+    X(CreateSwapchainKHR) \
+    X(DestroySwapchainKHR) \
+    X(GetSwapchainImagesKHR) \
+    X(AcquireNextImageKHR) \
+    X(QueuePresentKHR) \
+    X(DeviceWaitIdle)
+
+#define VK8_DEVICE_FUNCS(X) \
+    X(DestroyDevice) \
+    X(GetDeviceQueue) \
+    X(CreateImageView) \
+    X(DestroyImageView) \
+    X(CreateRenderPass) \
+    X(DestroyRenderPass) \
+    X(CreateFramebuffer) \
+    X(DestroyFramebuffer) \
+    X(CreateCommandPool) \
+    X(DestroyCommandPool) \
+    X(AllocateCommandBuffers) \
+    X(BeginCommandBuffer) \
+    X(EndCommandBuffer) \
+    X(ResetCommandBuffer) \
+    X(CmdBeginRenderPass) \
+    X(CmdEndRenderPass) \
+    X(CreateSemaphore) \
+    X(DestroySemaphore) \
+    X(CreateFence) \
+    X(DestroyFence) \
+    X(WaitForFences) \
+    X(ResetFences) \
+    X(QueueSubmit) \
+    X(QueueWaitIdle) \
+    X(CreateBuffer) \
+    X(DestroyBuffer) \
+    X(GetBufferMemoryRequirements) \
+    X(BindBufferMemory) \
+    X(CreateImage) \
+    X(DestroyImage) \
+    X(GetImageMemoryRequirements) \
+    X(BindImageMemory) \
+    X(AllocateMemory) \
+    X(FreeMemory) \
+    X(MapMemory) \
+    X(UnmapMemory) \
+    X(CreateShaderModule) \
+    X(DestroyShaderModule) \
+    X(CreatePipelineLayout) \
+    X(DestroyPipelineLayout) \
+    X(CreateGraphicsPipelines) \
+    X(DestroyPipeline) \
+    X(CreateDescriptorSetLayout) \
+    X(DestroyDescriptorSetLayout) \
+    X(CreateDescriptorPool) \
+    X(DestroyDescriptorPool) \
+    X(ResetDescriptorPool) \
+    X(AllocateDescriptorSets) \
+    X(UpdateDescriptorSets) \
+    X(CreateSampler) \
+    X(DestroySampler) \
+    X(CmdBindPipeline) \
+    X(CmdBindDescriptorSets) \
+    X(CmdBindVertexBuffers) \
+    X(CmdBindIndexBuffer) \
+    X(CmdDraw) \
+    X(CmdDrawIndexed) \
+    X(CmdSetViewport) \
+    X(CmdSetScissor) \
+    X(CmdSetStencilReference) \
+    X(CmdSetStencilCompareMask) \
+    X(CmdSetStencilWriteMask) \
+    X(CmdSetDepthBias) \
+    X(CmdClearAttachments) \
+    X(CmdClearColorImage) \
+    X(CmdPipelineBarrier) \
+    X(CmdCopyBufferToImage) \
+    X(CmdCopyImageToBuffer)
+
+struct Api {
+    HMODULE                   module = nullptr;
+    PFN_vkGetInstanceProcAddr gipa   = nullptr;
+    PFN_vkGetDeviceProcAddr   gdpa   = nullptr;
+    PFN_vkCreateInstance      CreateInstance = nullptr;
+    PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties = nullptr;
+
+#define VK8_DECLARE_FUNC(name) PFN_vk##name name = nullptr;
+    VK8_INSTANCE_FUNCS(VK8_DECLARE_FUNC)
+    VK8_DEVICE_FUNCS(VK8_DECLARE_FUNC)
+#undef VK8_DECLARE_FUNC
+};
+
+extern Api g_api;
+
+// --- textures -----------------------------------------------------------------
+struct Texture {
+    VkImage        image = VK_NULL_HANDLE;
+    VkImageView    view = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;     // the block the image lives in
+    VkDeviceSize   offset = 0, size = 0;        // its range inside that block
+    VkFormat       format = VK_FORMAT_UNDEFINED;
+    unsigned       width = 0, height = 0, levels = 0;
+    bool           compressed = false;
+    uint64_t       retireSerial = 0;            // frame serial after which it may be freed
+};
+
+// --- pipelines --------------------------------------------------------------------
+// Everything that selects a distinct VkPipeline.  Plain bytes, zero-initialised,
+// compared and hashed as a whole.
+struct PipelineKey {
+    uint16_t stride;
+    uint8_t  positionType;
+    uint8_t  topology;
+    int16_t  diffuseOffset;
+    int16_t  specularOffset;
+    int16_t  texCoordOffset[VK8_MAX_TEXCOORDS];
+    uint8_t  texCoordSize[VK8_MAX_TEXCOORDS];
+    uint8_t  cullMode, fillMode;
+    uint8_t  zEnable, zWrite, zFunc, depthBias;
+    uint8_t  blendEnable, srcBlend, destBlend, blendOp;
+    uint8_t  colorWriteMask;
+    uint8_t  stencilEnable, stencilFunc, stencilFail, stencilZFail, stencilPass;
+    uint8_t  pad[2];
+};
+
+struct PipelineKeyHash {
+    size_t operator()(const PipelineKey& k) const;
+};
+struct PipelineKeyEqual {
+    bool operator()(const PipelineKey& a, const PipelineKey& b) const;
+};
+
+// --- backend state ------------------------------------------------------------
+struct State {
+    bool ready = false;
+
+    void* hwnd = nullptr;
+    unsigned reqWidth = 0;
+    unsigned reqHeight = 0;
+    VK8_FormatHint formatHint = VK8_FORMAT_AUTO;
+
+    VkInstance       instance = VK_NULL_HANDLE;
+    VkSurfaceKHR     surface = VK_NULL_HANDLE;
+    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    VkDevice         device = VK_NULL_HANDLE;
+    VkQueue          queue = VK_NULL_HANDLE;
+    uint32_t         queueFamily = 0;
+    VkPhysicalDeviceFeatures         enabledFeatures = {};
+    VkPhysicalDeviceMemoryProperties memProps = {};
+    VkDeviceSize                     uniformAlign = 256;
+
+    // --- swapchain ----------------------------------------------------------
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    VkFormat       swapchainFormat = VK_FORMAT_UNDEFINED;
+    VkExtent2D     extent = { 0, 0 };
+    uint32_t       imageCount = 0;
+    static const unsigned kMaxImages = 8;
+    VkImage       images[kMaxImages] = {};
+    VkImageView   views[kMaxImages] = {};
+    VkFramebuffer framebuffers[kMaxImages] = {};
+    VkSemaphore   renderFinished[kMaxImages] = {};
+
+    // Depth/stencil buffer, sized with the swapchain.
+    VkFormat       depthFormat = VK_FORMAT_UNDEFINED;
+    VkImage        depthImage = VK_NULL_HANDLE;
+    VkImageView    depthView = VK_NULL_HANDLE;
+    VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+
+    VkRenderPass    renderPass = VK_NULL_HANDLE;
+    VkCommandPool   commandPool = VK_NULL_HANDLE;
+    VkCommandBuffer commandBuffers[kMaxImages] = {};
+    unsigned        allocatedCommandBuffers = 0;
+
+    VkSemaphore imageAvailable = VK_NULL_HANDLE;
+    VkFence     inFlight = VK_NULL_HANDLE;
+
+    VkClearValue clearColor = {};
+    VkClearValue clearDepth = {};
+
+    // --- current frame --------------------------------------------------------
+    bool            frameOpen = false;
+    uint32_t        frameImage = 0;
+    VkCommandBuffer frameCmd = VK_NULL_HANDLE;
+    uint64_t        frameSerial = 0;     // frames submitted so far
+    VkPipeline      boundPipeline = VK_NULL_HANDLE;
+    VkDescriptorSet boundSet = VK_NULL_HANDLE;
+    uint32_t        boundStencilRef = 0xFFFFFFFFu, boundStencilMask = 0xFFFFFFFFu, boundStencilWrite = 0xFFFFFFFFu;
+
+    // --- draw resources (vk8_draw.cpp) -----------------------------------------
+    VkShaderModule        vertShader = VK_NULL_HANDLE;
+    VkShaderModule        fragShader = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkPipelineLayout      pipelineLayout = VK_NULL_HANDLE;
+    std::unordered_map<PipelineKey, VkPipeline, PipelineKeyHash, PipelineKeyEqual> pipelines;
+
+    std::vector<VkDescriptorPool> descriptorPools;   // reset every frame
+    size_t                        descriptorPoolInUse = 0;
+    // The textures/samplers of the last allocated set, to reuse it while they
+    // do not change (only the uniform offset differs per draw).
+    VkImageView lastViews[VK8_MAX_STAGES] = {};
+    VkSampler   lastSamplers[VK8_MAX_STAGES] = {};
+
+    // Host-visible ring for per-draw vertex, index and uniform data.
+    VkBuffer       ring = VK_NULL_HANDLE;
+    VkDeviceMemory ringMemory = VK_NULL_HANDLE;
+    unsigned char* ringPtr = nullptr;
+    VkDeviceSize   ringSize = 0;
+    VkDeviceSize   ringUsed = 0;
+    VkDeviceSize   ringPeak = 0;
+
+    // --- textures (vk8_texture.cpp) ---------------------------------------------
+    struct MemoryBlock {
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        uint32_t       typeIndex = 0;
+        VkDeviceSize   size = 0;
+        struct Range { VkDeviceSize offset, size; };
+        std::vector<Range> free;        // sorted by offset
+    };
+    std::vector<MemoryBlock> blocks;
+    // Live textures by handle.  Handles are never reused, so a stale handle
+    // (e.g. the engine releasing a texture after the device went away) simply
+    // finds nothing.
+    std::unordered_map<uint64_t, Texture*> textures;
+    uint64_t                 nextTextureId = 1;
+    std::vector<Texture*>    retired;           // waiting for the GPU to finish with them
+    Texture*                 whiteTexture = nullptr;   // bound to stages without a texture
+    bool                     bcSupported = false;
+
+    VkCommandPool   uploadPool = VK_NULL_HANDLE;
+    VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
+    VkFence         uploadFence = VK_NULL_HANDLE;
+    VkBuffer        staging = VK_NULL_HANDLE;
+    VkDeviceMemory  stagingMemory = VK_NULL_HANDLE;
+    unsigned char*  stagingPtr = nullptr;
+    VkDeviceSize    stagingSize = 0;
+
+    std::unordered_map<uint64_t, VkSampler> samplers;
+
+    // --- capture (tests) --------------------------------------------------------
+    bool           captureRequested = false;
+    bool           swapchainCanCopy = false;   // TRANSFER_SRC usage granted
+    VkBuffer       captureBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory captureMemory = VK_NULL_HANDLE;
+    VkDeviceSize   captureBufferSize = 0;
+    void*          captureMapped = nullptr;
+    std::vector<unsigned> capturePixels;       // 0xAARRGGBB
+    unsigned       captureWidth = 0;
+    unsigned       captureHeight = 0;
+
+    // --- statistics -----------------------------------------------------------------
+    unsigned presentCount = 0;
+    unsigned drawCount = 0;
+    unsigned droppedDraws = 0;
+    unsigned acquireFails = 0;
+    unsigned recreateCount = 0;
+    unsigned uploadCount = 0;
+    unsigned refreshHz = 60;
+
+    VK8_DeviceInfo deviceInfo = {};
+    unsigned maxSampleCount = 1;
+    char driverName[64] = {};
+};
+
+extern State g;
+
+// --- shared helpers -----------------------------------------------------------------
+void Trace(const char* fmt, ...);
+void SetError(const char* fmt, ...);
+int  ReportFault(unsigned long code, void* address, const char* where);
+
+int  FindMemoryType(uint32_t typeBits, VkMemoryPropertyFlags want);
+bool CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                      VkBuffer* buffer, VkDeviceMemory* memory, void** mapped);
+void DestroyHostBuffer(VkBuffer& buffer, VkDeviceMemory& memory);
+VkDeviceSize AlignUp(VkDeviceSize v, VkDeviceSize a);
+
+bool BeginFrame();                          // vk8_core.cpp
+
+bool InitDrawResources();                   // vk8_draw.cpp
+void DestroyDrawResources();
+void DestroyPipelines();
+void ResetFrameDescriptors();
+int  DrawImpl(const VK8_DrawCall* call);
+
+bool InitTextureResources();                // vk8_texture.cpp
+void DestroyTextureResources();
+void CollectRetiredTextures(bool all);
+VkSampler GetSampler(const VK8_TextureStage& stage);
+Texture*  TextureFromHandle(VK8_Texture handle);
+
+} // namespace vk8
+
+// Structured exception handling is an MSVC extension.  Other compilers (the
+// MinGW-w64 build, which the cloud test runs under Wine) get plain blocks:
+// driver faults are then not contained, but the code paths are otherwise identical.
+#if defined(_MSC_VER)
+#  define VK8_SEH_TRY            __try
+#  define VK8_SEH_EXCEPT(where)  __except (vk8::ReportFault(GetExceptionCode(), \
+                                     GetExceptionInformation()->ExceptionRecord->ExceptionAddress, where))
+#else
+#  define VK8_SEH_TRY            if (true)
+#  define VK8_SEH_EXCEPT(where)  else
+#endif

@@ -154,13 +154,22 @@ of `ww3d2/`**. Three pieces make that work:
    scripts that guarded them) were replaced.
 
 4. **Draw path** — `vulkan_d3d8_draw.cpp` keeps the D3D8 device state (stream
-   source, indices, FVF, transforms, render states, viewport) and turns each
-   `Draw*Primitive*` call into a `VK8_DrawCall`. `vk8_core.cpp` opens the frame
-   lazily, copies the vertex/index data into a per-frame upload ring (D3D8's
-   "captured at draw time" semantics), picks a cached pipeline for the vertex
-   layout / topology / cull mode and records the draw. The shaders in
-   `vulkan/shaders/` emulate D3D8's conventions: row-vector matrices, +Y up in
-   clip space, integer pixel centres, `XYZRHW` window-space vertices.
+   source, indices, FVF, transforms, render states, texture stages, viewport)
+   and turns each `Draw*Primitive*` call into a `VK8_DrawCall`.
+   `vulkan_d3d8_texture.cpp` implements textures and surfaces: every mip level
+   is kept in its D3D8 format on the CPU (that is what `LockRect` returns) and
+   uploaded on `UnlockRect`, converted to B8G8R8A8 where Vulkan has no direct
+   equivalent; DXT goes straight to BC1-3 when the GPU supports it. On the
+   Vulkan side `vk8_core.cpp` (device, swapchain with depth/stencil, frames),
+   `vk8_draw.cpp` (pipeline cache, descriptor sets, draw recording) and
+   `vk8_texture.cpp` (sub-allocated device memory, uploads, samplers) do the
+   work. The shaders in `vulkan/shaders/` emulate D3D8's fixed-function
+   pipeline: row-vector matrices, +Y up in clip space, integer pixel centres,
+   `XYZRHW` vertices, and the texture-stage combiner (all `D3DTOP_*` except the
+   bump-mapping ops) driven by a per-draw uniform block. Not translated yet:
+   lighting, fog, vertex blending, texture-coordinate generation, cube/volume
+   textures, render-to-texture and programmable shaders; the caps say so, so the
+   engine takes its fallback paths.
 
 ### Running the smoke test
 
@@ -175,7 +184,10 @@ game does (`LoadLibraryW(L"D3D8.DLL")` → `Direct3DCreate8` → `CreateDevice` 
 interface (vertex/index buffers filled with `Lock`, `DrawIndexedPrimitive`,
 `DrawPrimitiveUP`, an `XYZRHW` quad), captures the presented frame and checks
 individual pixels for colour, orientation, culling and D3D8's pixel-centre rule; the
-frame is also written to `vk8_smoketest_phase3.bmp`. All phases must print `[PASS]`
+frame is also written to `vk8_smoketest_phase3.bmp`. Phase 4 does the same for
+textures (several formats, `UpdateTexture`, `D3DXFilterTexture`), the stage combiner,
+texture factor, alpha blending, alpha test, depth, stencil and rectangle clears
+(`vk8_smoketest_phase4.bmp`). All phases must print `[PASS]`
 and the process must exit 0. Set `VK8_TRACE_STDERR=1` to stream the bring-up log live.
 
 The same test also runs on Linux under Wine with Mesa's software Vulkan driver

@@ -726,16 +726,11 @@ HRESULT WINAPI D3DXLoadSurfaceFromSurface(
 	DWORD Filter,
 	DWORD ColorKey)
 {
-	// Silence unused parameter warnings while keeping the signature identical.
-	(void)pDestSurface;
+	// Palettes and colour keys are not used by the engine's calls.
 	(void)pDestPalette;
-	(void)pDestRect;
-	(void)pSrcSurface;
 	(void)pSrcPalette;
-	(void)pSrcRect;
-	(void)Filter;
 	(void)ColorKey;
-	return D3D_OK;
+	return vk8s::LoadSurfaceFromSurface(pDestSurface, pDestRect, pSrcSurface, pSrcRect, Filter);
 }
 
 // Generates mipmap sublevels. The Vulkan backend does not generate mipmaps yet.
@@ -745,13 +740,9 @@ HRESULT WINAPI D3DXFilterTexture(
 	UINT SrcLevel,
 	DWORD Filter)
 {
-	(void)pBaseTexture;
 	(void)pPalette;
-	(void)SrcLevel;
-	(void)Filter;
-
-	// Mipmap generation is implemented by the Vulkan backend later on.
-	return D3D_OK;
+	(void)Filter;   // always a 2x2 box filter
+	return vk8s::FilterTexture(pBaseTexture, SrcLevel);
 }
 
 // Creates an empty texture resource.

@@ -43,6 +43,19 @@
 
 ## 0.5 Current status (updated 2026-10-16)
 
+> **Update — M2 rendering features (2026-10-16, evening).** Textures (A8R8G8B8,
+> X8R8G8B8, R8G8B8, the 16-bit formats, L8/A8/A8L8/A4L4, DXT1-5) with
+> `LockRect`, surfaces, `UpdateTexture`, `CopyRects`, `D3DXLoadSurfaceFromSurface`
+> and `D3DXFilterTexture`; the D3D8 texture-stage combiner in a fixed-function
+> uber-shader; texture factor; alpha blending; alpha test; a depth/stencil
+> buffer with depth test, stencil and depth bias; rectangle clears. The Vulkan
+> code is split into `vk8_core.cpp` / `vk8_draw.cpp` / `vk8_texture.cpp`. Caps
+> now report what is really implemented (fixed function only, 4 texture stages,
+> no cube/volume textures, no render-target textures), so the engine picks its
+> fallbacks. The stub generator reports 105 of 250 methods with real behaviour.
+> Smoke-test Phase 4 checks all of it pixel by pixel. Next: run `generalszh.exe`
+> against the game data, then lighting, fog and render-to-texture.
+
 > **Update — M1 "first triangle" done (2026-10-16, afternoon).** The backend now
 > draws. `vulkan_d3d8_draw.cpp` implements real vertex/index buffers (`Lock`/
 > `Unlock`, `GetDesc`), the device state the draw path needs (stream source,

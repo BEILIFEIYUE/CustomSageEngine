@@ -188,18 +188,62 @@ HOOKS = {
         "    return vk8s::DrawIndexedPrimitiveUP(PrimitiveType, MinVertexIndex, NumVertexIndices, PrimitiveCount,",
         "                                        pIndexData, IndexDataFormat, pVertexStreamZeroData, VertexStreamZeroStride);",
     ],
+
+    # textures and surfaces (vulkan_d3d8_texture.cpp)
+    ("IDirect3D8", "CheckDeviceFormat"):
+        ["    return vk8s::CheckDeviceFormat(Usage, RType, CheckFormat);"],
+    ("IDirect3DDevice8", "CreateTexture"):
+        ["    return vk8s::CreateTexture(Width, Height, Levels, Usage, Format, Pool, ppTexture);"],
+    ("IDirect3DDevice8", "CreateImageSurface"):
+        ["    return vk8s::CreateImageSurface(Width, Height, Format, ppSurface);"],
+    ("IDirect3DDevice8", "CopyRects"):
+        ["    return vk8s::CopyRects(pSourceSurface, pSourceRectsArray, cRects, pDestinationSurface, pDestPointsArray);"],
+    ("IDirect3DDevice8", "UpdateTexture"):
+        ["    return vk8s::UpdateTexture(pSourceTexture, pDestinationTexture);"],
+    ("IDirect3DDevice8", "GetBackBuffer"):  ["    return vk8s::GetBackBufferSurface(ppBackBuffer);"],
+    ("IDirect3DDevice8", "GetRenderTarget"): ["    return vk8s::GetBackBufferSurface(ppRenderTarget);"],
+    ("IDirect3DDevice8", "GetDepthStencilSurface"):
+        ["    return vk8s::GetDepthStencilSurface(ppZStencilSurface);"],
+    ("IDirect3DDevice8", "SetRenderTarget"):
+        ["    return vk8s::SetRenderTarget(pRenderTarget, pNewZStencil);"],
+    ("IDirect3DTexture8", "GetLevelDesc"):  ["    return vk8s::GetLevelDesc(tex_, Level, pDesc);"],
+    ("IDirect3DTexture8", "GetSurfaceLevel"):
+        ["    return vk8s::GetSurfaceLevel(this, tex_, Level, ppSurfaceLevel);"],
+    ("IDirect3DTexture8", "LockRect"):
+        ["    return vk8s::LockTextureLevel(tex_, Level, pLockedRect, pRect, Flags);"],
+    ("IDirect3DTexture8", "UnlockRect"):    ["    return vk8s::UnlockTextureLevel(tex_, Level);"],
+    ("IDirect3DTexture8", "GetLevelCount"): ["    return tex_.levels;"],
+    ("IDirect3DTexture8", "GetType"):       ["    return D3DRTYPE_TEXTURE;"],
+    ("IDirect3DCubeTexture8", "GetType"):   ["    return D3DRTYPE_CUBETEXTURE;"],
+    ("IDirect3DVolumeTexture8", "GetType"): ["    return D3DRTYPE_VOLUMETEXTURE;"],
+    ("IDirect3DSurface8", "GetDesc"):       ["    return vk8s::GetSurfaceDesc(surf_, pDesc);"],
+    ("IDirect3DSurface8", "LockRect"):      ["    return vk8s::LockSurface(surf_, pLockedRect, pRect, Flags);"],
+    ("IDirect3DSurface8", "UnlockRect"):    ["    return vk8s::UnlockSurface(surf_);"],
+    ("IDirect3DSurface8", "GetContainer"):  ["    return vk8s::GetSurfaceContainer(surf_, ppContainer);"],
+
+    # texture stages (vulkan_d3d8_draw.cpp)
+    ("IDirect3DDevice8", "SetTexture"):     ["    return vk8s::SetTexture(Stage, pTexture);"],
+    ("IDirect3DDevice8", "GetTexture"):     ["    return vk8s::GetTexture(Stage, ppTexture);"],
+    ("IDirect3DDevice8", "SetTextureStageState"):
+        ["    return vk8s::SetTextureStageState(Stage, Type, Value);"],
+    ("IDirect3DDevice8", "GetTextureStageState"):
+        ["    return vk8s::GetTextureStageState(Stage, Type, pValue);"],
 }
 
 # Per-class state, declared as data members of the generated stub class.
 MEMBERS = {
     "IDirect3DVertexBuffer8": ["    vk8s::BufferData buf_;"],
     "IDirect3DIndexBuffer8":  ["    vk8s::BufferData buf_;"],
+    "IDirect3DTexture8":      ["    vk8s::TextureData tex_;"],
+    "IDirect3DSurface8":      ["    vk8s::SurfaceData surf_;"],
 }
 
 # Release() needs side effects on the two owner objects.
 RELEASE_EXTRA = {
     "IDirect3DDevice8": ["        vk8s::OnDeviceReleased();"],
     "IDirect3D8": ["        vk8s::OnD3D8Released();"],
+    "IDirect3DTexture8": ["        vk8s::ReleaseTexture(tex_);"],
+    "IDirect3DSurface8": ["        vk8s::ReleaseSurface(surf_);"],
 }
 
 CREATORS = {

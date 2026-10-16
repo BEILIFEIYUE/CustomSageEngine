@@ -94,25 +94,58 @@ void VK8_Shutdown(void);
 
 // --- frame loop -----------------------------------------------------------
 int  VK8_Resize(unsigned width, unsigned height);
-void VK8_SetClearColor(unsigned d3dColorArgB);
 int  VK8_Present(void);                                     // 1 on success
 
-// Clears the colour target.  Before anything was drawn this frame the colour
-// becomes the render pass clear value (free); afterwards it is a real clear.
-void VK8_Clear(unsigned d3dColorArgB);
+// Clears colour, depth and/or stencil (VK8_CLEAR_* flags).  `rects` are window
+// rectangles already clipped to the viewport; with count 0 the whole target is
+// cleared.  A whole-target clear before anything was drawn this frame becomes
+// the render pass clear (free); otherwise it is an explicit clear.
+#define VK8_CLEAR_COLOR   1u
+#define VK8_CLEAR_DEPTH   2u
+#define VK8_CLEAR_STENCIL 4u
+typedef struct VK8_Rect { int x, y; unsigned width, height; } VK8_Rect;
+void VK8_Clear(unsigned flags, unsigned d3dColorArgB, float z, unsigned stencil,
+               const VK8_Rect* rects, unsigned count);
+
+// --- textures ---------------------------------------------------------------
+// Opaque handle to a sampled 2D image with a full mip chain.  0 = none.
+typedef unsigned long long VK8_Texture;
+
+typedef enum VK8_TextureFormat {
+    VK8_TEXFMT_BGRA8 = 1,       // B,G,R,A bytes == D3DFMT_A8R8G8B8 in memory
+    VK8_TEXFMT_BC1   = 2,       // D3DFMT_DXT1
+    VK8_TEXFMT_BC2   = 3,       // D3DFMT_DXT2 / DXT3
+    VK8_TEXFMT_BC3   = 4        // D3DFMT_DXT4 / DXT5
+} VK8_TextureFormat;
+
+int         VK8_SupportsBC(void);           // block-compressed formats sampleable?
+VK8_Texture VK8_CreateTexture(unsigned width, unsigned height, unsigned levels, unsigned format);
+// Replaces one mip level.  `data` is tightly packed: rows of pixels (BGRA8) or
+// rows of 4x4 blocks (BC formats).
+int         VK8_UploadTexture(VK8_Texture texture, unsigned level, const void* data, size_t bytes);
+// Released once no in-flight frame can still be using it.
+void        VK8_DestroyTexture(VK8_Texture texture);
 
 // --- drawing ----------------------------------------------------------------
-// The D3D8 layer resolves FVF codes, primitive types and render states into
-// these plain values, so this module stays free of D3D8 types.
+// The D3D8 layer resolves FVF codes, primitive types and handles into these
+// plain values.  Render-state and texture-stage values keep their D3D8
+// numbering (D3DCMP_*, D3DBLEND_*, D3DTOP_*, D3DTA_*, ...): the shaders emulate
+// D3D8's fixed-function pipeline, so its vocabulary is the natural one here.
 typedef enum VK8_PositionType {
     VK8_POSITION_XYZ    = 0,    // object space, transformed by `wvp`
     VK8_POSITION_XYZRHW = 1     // already in window pixels (D3DFVF_XYZRHW)
 } VK8_PositionType;
 
+#define VK8_MAX_TEXCOORDS 4
+#define VK8_MAX_STAGES    4
+
 typedef struct VK8_VertexLayout {
-    unsigned stride;            // bytes per vertex
-    unsigned positionType;      // VK8_PositionType; position is always at offset 0
-    int      diffuseOffset;     // byte offset of the D3DCOLOR diffuse, -1 if absent
+    unsigned stride;                            // bytes per vertex
+    unsigned positionType;                      // VK8_PositionType; position is at offset 0
+    int      diffuseOffset;                     // D3DCOLOR, -1 if absent
+    int      specularOffset;                    // D3DCOLOR, -1 if absent
+    int      texCoordOffset[VK8_MAX_TEXCOORDS]; // -1 if absent
+    unsigned texCoordSize[VK8_MAX_TEXCOORDS];   // floats per set, 1..4
 } VK8_VertexLayout;
 
 typedef enum VK8_Topology {
@@ -135,10 +168,45 @@ typedef struct VK8_Viewport {
     float    minZ, maxZ;
 } VK8_Viewport;
 
+// Fixed-function pipeline state, D3D8 numbering throughout.
+typedef struct VK8_RenderState {
+    unsigned cullMode;              // VK8_CullMode
+    unsigned fillMode;              // D3DFILL_*
+    unsigned zEnable;               // D3DZB_* (0 = off)
+    unsigned zWriteEnable;
+    unsigned zFunc;                 // D3DCMP_*
+    int      zBias;                 // D3DRS_ZBIAS, 0..16
+    unsigned alphaBlendEnable;
+    unsigned srcBlend, destBlend;   // D3DBLEND_*
+    unsigned blendOp;               // D3DBLENDOP_*
+    unsigned alphaTestEnable;
+    unsigned alphaFunc;             // D3DCMP_*
+    unsigned alphaRef;              // 0..255
+    unsigned colorWriteMask;        // D3DCOLORWRITEENABLE_* bits
+    unsigned stencilEnable;
+    unsigned stencilFunc;           // D3DCMP_*
+    unsigned stencilRef, stencilMask, stencilWriteMask;
+    unsigned stencilFail, stencilZFail, stencilPass;   // D3DSTENCILOP_*
+    unsigned textureFactor;         // D3DCOLOR
+    unsigned specularEnable;
+} VK8_RenderState;
+
+typedef struct VK8_TextureStage {
+    VK8_Texture texture;            // 0 = nothing bound
+    unsigned colorOp, colorArg0, colorArg1, colorArg2;     // D3DTOP_* / D3DTA_*
+    unsigned alphaOp, alphaArg0, alphaArg1, alphaArg2;
+    unsigned resultArg;             // D3DTA_CURRENT or D3DTA_TEMP
+    unsigned texCoordIndex;         // which texture coordinate set (low bits of D3DTSS_TEXCOORDINDEX)
+    unsigned addressU, addressV;    // D3DTADDRESS_*
+    unsigned magFilter, minFilter, mipFilter;   // D3DTEXF_*
+    unsigned maxAnisotropy;
+    unsigned maxMipLevel;
+    float    mipLodBias;
+} VK8_TextureStage;
+
 typedef struct VK8_DrawCall {
     VK8_VertexLayout layout;
     unsigned topology;          // VK8_Topology
-    unsigned cullMode;          // VK8_CullMode
 
     // Vertex data, starting at the first vertex the draw touches.  The data is
     // copied into the frame's upload ring, so the caller may change it as soon
@@ -154,6 +222,9 @@ typedef struct VK8_DrawCall {
 
     float        wvp[16];       // world*view*projection, row-major, v' = v * M
     VK8_Viewport viewport;
+
+    VK8_RenderState  state;
+    VK8_TextureStage stages[VK8_MAX_STAGES];
 } VK8_DrawCall;
 
 int VK8_DrawPrimitives(const VK8_DrawCall* call);           // 1 on success
@@ -171,6 +242,7 @@ unsigned VK8_AcquireFailCount(void);
 unsigned VK8_RecreateCount(void);
 unsigned VK8_DrawCount(void);           // draws recorded since VK8_Init
 unsigned VK8_DroppedDrawCount(void);    // draws skipped (no pipeline, ring full...)
+unsigned VK8_TextureCount(void);        // live textures
 
 // --- introspection --------------------------------------------------------
 int         VK8_GetDeviceInfo(VK8_DeviceInfo* out);

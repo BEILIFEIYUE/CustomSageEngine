@@ -223,6 +223,8 @@ public:
     // COM lifetime. The D3D8 layer hands these out as raw
     // interface pointers, so the count has to be real.
     long refs_ = 1;
+
+    vk8s::TextureData tex_;
 };
 
 class VulkanIDirect3DVolumeTexture8Stub final : public IDirect3DVolumeTexture8 {
@@ -349,6 +351,8 @@ public:
     // COM lifetime. The D3D8 layer hands these out as raw
     // interface pointers, so the count has to be real.
     long refs_ = 1;
+
+    vk8s::SurfaceData surf_;
 };
 
 class VulkanIDirect3DVolume8Stub final : public IDirect3DVolume8 {

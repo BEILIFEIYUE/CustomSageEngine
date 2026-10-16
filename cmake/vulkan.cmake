@@ -2,10 +2,14 @@
 #
 # Layout
 #   vk8_vulkan.h            includes the vendored Khronos headers (no SDK needed)
-#   vk8_core.{h,cpp}        the real Vulkan device/swapchain, draw recording, present
+#   vk8_core.{h,cpp}        the flat C API; device, swapchain, frames, present
+#   vk8_draw.cpp            shaders, descriptor sets, pipeline cache, draw recording
+#   vk8_texture.cpp         device memory, textures, uploads, samplers
+#   vk8_internal.h          state shared by the three vk8_*.cpp files
 #   vk8_shaders_spv.h       pre-compiled SPIR-V (scripts/win64/gen_shaders.py, from shaders/)
 #   vulkan_d3d8_support.*   D3D8 <-> Vulkan translation (caps, formats, present)
-#   vulkan_d3d8_draw.cpp    D3D8 buffers, device state and draw calls
+#   vulkan_d3d8_draw.cpp    D3D8 buffers, device state, texture stages and draw calls
+#   vulkan_d3d8_texture.cpp D3D8 textures and surfaces, format conversion, D3DX loaders
 #   vulkan_d3d8_stub.*      generated D3D8 COM objects (scripts/win64/gen_dx8stub.py)
 #   vulkanbackend.cpp       Direct3DCreate8 / VulkanBackend_CreateD3D8
 #   d3d8_shim.cpp           builds d3d8.dll, a forwarder the engine loads by name
@@ -30,8 +34,11 @@ set(GGC_VULKAN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Core/Libraries/Source/WWVegas/WW
 # build. That keeps the build reproducible on a plain VS2022 machine.
 add_library(core_vulkanbackend STATIC
     "${GGC_VULKAN_DIR}/vk8_core.cpp"
+    "${GGC_VULKAN_DIR}/vk8_draw.cpp"
+    "${GGC_VULKAN_DIR}/vk8_texture.cpp"
     "${GGC_VULKAN_DIR}/vulkan_d3d8_support.cpp"
     "${GGC_VULKAN_DIR}/vulkan_d3d8_draw.cpp"
+    "${GGC_VULKAN_DIR}/vulkan_d3d8_texture.cpp"
     "${GGC_VULKAN_DIR}/vulkan_d3d8_stub.cpp"
     "${GGC_VULKAN_DIR}/vulkanbackend.cpp"
     "${GGC_VULKAN_DIR}/d3dx8_compat.cpp"
@@ -41,6 +48,10 @@ target_include_directories(core_vulkanbackend PUBLIC
     "${dx8_SOURCE_DIR}"
     "${GGC_VULKAN_DIR}"
 )
+
+# Same language level as the rest of the project (the backend does not link
+# deps_config, which is where the engine targets get it from).
+target_compile_features(core_vulkanbackend PUBLIC cxx_std_20)
 
 # Official Khronos C headers, vendored (Apache-2.0 OR MIT).  Private: only the
 # backend's own sources include Vulkan; its public headers stay Vulkan-free.

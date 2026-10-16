@@ -7,9 +7,11 @@
 // the primitive type, the combined world*view*projection matrix -- and hands it
 // to vk8_core, which records it.  Nothing here touches Vulkan directly.
 //
-// Coverage (M1): position (XYZ / XYZRHW / XYZBn) and diffuse colour, all
-// primitive types, indexed and non-indexed draws including the UP variants,
-// cull mode, viewport.  Textures, lighting, blending and depth come next.
+// Coverage: position (XYZ / XYZRHW / XYZBn), diffuse and specular colour, up to
+// four texture coordinate sets and texture stages, all primitive types, indexed
+// and non-indexed draws including the UP variants, viewport, depth/stencil,
+// blending, alpha test and the texture stage combiner.  Not yet: lighting,
+// fog, vertex blending, texture coordinate generation, programmable shaders.
 // ---------------------------------------------------------------------------
 #define NOMINMAX
 #include <windows.h>
@@ -17,6 +19,7 @@
 #include <algorithm>
 #include <cstring>
 #include <new>
+#include <vector>
 
 #include "vulkan_d3d8_support.h"
 #include "vulkan_d3d8_stub.h"
@@ -28,6 +31,8 @@ namespace {
 // D3DTS_WORLDMATRIX(n) is 256 + n; everything below 256 is VIEW/PROJECTION/TEXTUREn.
 const unsigned kTransformSlots   = 512;
 const unsigned kRenderStateSlots = 256;
+const unsigned kStages           = 8;      // D3D8 has 8; the backend draws with VK8_MAX_STAGES
+const unsigned kStageStates      = 32;
 
 struct DeviceState {
     IDirect3DVertexBuffer8* stream0 = nullptr;
@@ -38,6 +43,8 @@ struct DeviceState {
 
     D3DMATRIX    transforms[kTransformSlots];
     DWORD        renderStates[kRenderStateSlots];
+    IDirect3DBaseTexture8* textures[kStages] = {};
+    DWORD        stageStates[kStages][kStageStates];
     D3DVIEWPORT8 viewport = {};             // Width 0 = whole render target
 };
 
@@ -102,17 +109,22 @@ bool LayoutFromFVF(DWORD fvf, UINT stride, VK8_VertexLayout* out)
     if (fvf & D3DFVF_PSIZE)  offset += 4;
 
     out->diffuseOffset = -1;
-    if (fvf & D3DFVF_DIFFUSE) { out->diffuseOffset = (int)offset; offset += 4; }
-    if (fvf & D3DFVF_SPECULAR) offset += 4;
+    out->specularOffset = -1;
+    if (fvf & D3DFVF_DIFFUSE)  { out->diffuseOffset  = (int)offset; offset += 4; }
+    if (fvf & D3DFVF_SPECULAR) { out->specularOffset = (int)offset; offset += 4; }
 
+    for (unsigned t = 0; t < VK8_MAX_TEXCOORDS; ++t) { out->texCoordOffset[t] = -1; out->texCoordSize[t] = 0; }
     const unsigned texCount = (fvf & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
     for (unsigned t = 0; t < texCount; ++t) {
+        unsigned floats = 2;
         switch ((fvf >> (16 + t * 2)) & 3u) {
-            case D3DFVF_TEXTUREFORMAT1: offset += 4;  break;
-            case D3DFVF_TEXTUREFORMAT2: offset += 8;  break;
-            case D3DFVF_TEXTUREFORMAT3: offset += 12; break;
-            case D3DFVF_TEXTUREFORMAT4: offset += 16; break;
+            case D3DFVF_TEXTUREFORMAT1: floats = 1; break;
+            case D3DFVF_TEXTUREFORMAT2: floats = 2; break;
+            case D3DFVF_TEXTUREFORMAT3: floats = 3; break;
+            case D3DFVF_TEXTUREFORMAT4: floats = 4; break;
         }
+        if (t < VK8_MAX_TEXCOORDS) { out->texCoordOffset[t] = (int)offset; out->texCoordSize[t] = floats; }
+        offset += floats * 4;
     }
 
     // The stream stride wins (D3D8 lets it exceed the FVF size); 0 means "use the FVF".
@@ -131,6 +143,67 @@ bool Topology(D3DPRIMITIVETYPE type, UINT primitiveCount, unsigned* topology, un
         case D3DPT_TRIANGLESTRIP: *topology = VK8_TOPOLOGY_TRIANGLE_STRIP; *elementCount = primitiveCount + 2; return true;
         case D3DPT_TRIANGLEFAN:   *topology = VK8_TOPOLOGY_TRIANGLE_FAN;   *elementCount = primitiveCount + 2; return true;
         default: return false;
+    }
+}
+
+unsigned CullMode();
+
+DWORD RS(D3DRENDERSTATETYPE s) { return g_state.renderStates[s]; }
+
+void FillRenderState(VK8_RenderState* r)
+{
+    r->cullMode         = CullMode();
+    r->fillMode         = RS(D3DRS_FILLMODE);
+    r->zEnable          = RS(D3DRS_ZENABLE);
+    r->zWriteEnable     = RS(D3DRS_ZWRITEENABLE);
+    r->zFunc            = RS(D3DRS_ZFUNC);
+    r->zBias            = (int)RS(D3DRS_ZBIAS);
+    r->alphaBlendEnable = RS(D3DRS_ALPHABLENDENABLE);
+    r->srcBlend         = RS(D3DRS_SRCBLEND);
+    r->destBlend        = RS(D3DRS_DESTBLEND);
+    r->blendOp          = RS(D3DRS_BLENDOP);
+    r->alphaTestEnable  = RS(D3DRS_ALPHATESTENABLE);
+    r->alphaFunc        = RS(D3DRS_ALPHAFUNC);
+    r->alphaRef         = RS(D3DRS_ALPHAREF);
+    r->colorWriteMask   = RS(D3DRS_COLORWRITEENABLE);
+    r->stencilEnable    = RS(D3DRS_STENCILENABLE);
+    r->stencilFunc      = RS(D3DRS_STENCILFUNC);
+    r->stencilRef       = RS(D3DRS_STENCILREF);
+    r->stencilMask      = RS(D3DRS_STENCILMASK);
+    r->stencilWriteMask = RS(D3DRS_STENCILWRITEMASK);
+    r->stencilFail      = RS(D3DRS_STENCILFAIL);
+    r->stencilZFail     = RS(D3DRS_STENCILZFAIL);
+    r->stencilPass      = RS(D3DRS_STENCILPASS);
+    r->textureFactor    = RS(D3DRS_TEXTUREFACTOR);
+    r->specularEnable   = RS(D3DRS_SPECULARENABLE);
+}
+
+void FillStages(VK8_TextureStage* stages)
+{
+    for (unsigned s = 0; s < VK8_MAX_STAGES; ++s) {
+        const DWORD* t = g_state.stageStates[s];
+        VK8_TextureStage& o = stages[s];
+        o.texture       = VulkanHandle(g_state.textures[s]);
+        o.colorOp       = t[D3DTSS_COLOROP];
+        o.colorArg0     = t[D3DTSS_COLORARG0];
+        o.colorArg1     = t[D3DTSS_COLORARG1];
+        o.colorArg2     = t[D3DTSS_COLORARG2];
+        o.alphaOp       = t[D3DTSS_ALPHAOP];
+        o.alphaArg0     = t[D3DTSS_ALPHAARG0];
+        o.alphaArg1     = t[D3DTSS_ALPHAARG1];
+        o.alphaArg2     = t[D3DTSS_ALPHAARG2];
+        o.resultArg     = t[D3DTSS_RESULTARG];
+        o.texCoordIndex = t[D3DTSS_TEXCOORDINDEX] & 0xFFFFu;   // generation modes (high bits) not yet supported
+        o.addressU      = t[D3DTSS_ADDRESSU];
+        o.addressV      = t[D3DTSS_ADDRESSV];
+        o.magFilter     = t[D3DTSS_MAGFILTER];
+        o.minFilter     = t[D3DTSS_MINFILTER];
+        o.mipFilter     = t[D3DTSS_MIPFILTER];
+        o.maxAnisotropy = t[D3DTSS_MAXANISOTROPY];
+        o.maxMipLevel   = t[D3DTSS_MAXMIPLEVEL];
+        float bias;
+        std::memcpy(&bias, &t[D3DTSS_MIPMAPLODBIAS], sizeof(bias));
+        o.mipLodBias    = bias;
     }
 }
 
@@ -154,7 +227,8 @@ bool PrepareCall(D3DPRIMITIVETYPE type, UINT primitiveCount, UINT stride,
     std::memset(call, 0, sizeof(*call));
     if (!LayoutFromFVF(g_state.vertexShader, stride, &call->layout)) return false;
     if (!Topology(type, primitiveCount, &call->topology, elementCount)) return false;
-    call->cullMode = CullMode();
+    FillRenderState(&call->state);
+    FillStages(call->stages);
 
     const D3DMATRIX wvp = Multiply(Multiply(g_state.transforms[D3DTS_WORLDMATRIX(0)],
                                             g_state.transforms[D3DTS_VIEW]),
@@ -190,7 +264,8 @@ void IndexRange(const void* indices, unsigned count, unsigned indexSize, unsigne
 HRESULT Submit(const VK8_DrawCall& call)
 {
     // A device without Vulkan (headless) accepts and drops draws, like Present.
-    if (!VK8_IsReady()) return D3D_OK;
+    // So do draws aimed at a render target other than the back buffer.
+    if (!VK8_IsReady() || !DrawingToBackBuffer()) return D3D_OK;
     VK8_DrawPrimitives(&call);
     return D3D_OK;
 }
@@ -317,6 +392,38 @@ void ResetDeviceState()
     g_state.renderStates[D3DRS_SRCBLEND] = D3DBLEND_ONE;
     g_state.renderStates[D3DRS_DESTBLEND] = D3DBLEND_ZERO;
     g_state.renderStates[D3DRS_COLORWRITEENABLE] = 0x0000000Fu;
+    g_state.renderStates[D3DRS_FILLMODE]  = D3DFILL_SOLID;
+    g_state.renderStates[D3DRS_SHADEMODE] = D3DSHADE_GOURAUD;
+    g_state.renderStates[D3DRS_BLENDOP]   = D3DBLENDOP_ADD;
+    g_state.renderStates[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
+    g_state.renderStates[D3DRS_STENCILFUNC] = D3DCMP_ALWAYS;
+    g_state.renderStates[D3DRS_STENCILFAIL] = D3DSTENCILOP_KEEP;
+    g_state.renderStates[D3DRS_STENCILZFAIL] = D3DSTENCILOP_KEEP;
+    g_state.renderStates[D3DRS_STENCILPASS] = D3DSTENCILOP_KEEP;
+    g_state.renderStates[D3DRS_STENCILMASK] = 0xFFFFFFFFu;
+    g_state.renderStates[D3DRS_STENCILWRITEMASK] = 0xFFFFFFFFu;
+    g_state.renderStates[D3DRS_TEXTUREFACTOR] = 0xFFFFFFFFu;
+    for (unsigned s = 0; s < kStages; ++s) {
+        DWORD* t = g_state.stageStates[s];
+        std::memset(t, 0, sizeof(g_state.stageStates[s]));
+        t[D3DTSS_COLOROP]   = s == 0 ? D3DTOP_MODULATE : D3DTOP_DISABLE;
+        t[D3DTSS_COLORARG1] = D3DTA_TEXTURE;
+        t[D3DTSS_COLORARG2] = D3DTA_CURRENT;
+        t[D3DTSS_ALPHAOP]   = s == 0 ? D3DTOP_SELECTARG1 : D3DTOP_DISABLE;
+        t[D3DTSS_ALPHAARG1] = D3DTA_TEXTURE;
+        t[D3DTSS_ALPHAARG2] = D3DTA_CURRENT;
+        t[D3DTSS_COLORARG0] = D3DTA_CURRENT;
+        t[D3DTSS_ALPHAARG0] = D3DTA_CURRENT;
+        t[D3DTSS_RESULTARG] = D3DTA_CURRENT;
+        t[D3DTSS_TEXCOORDINDEX] = s;
+        t[D3DTSS_ADDRESSU]  = D3DTADDRESS_WRAP;
+        t[D3DTSS_ADDRESSV]  = D3DTADDRESS_WRAP;
+        t[D3DTSS_ADDRESSW]  = D3DTADDRESS_WRAP;
+        t[D3DTSS_MAGFILTER] = D3DTEXF_POINT;
+        t[D3DTSS_MINFILTER] = D3DTEXF_POINT;
+        t[D3DTSS_MIPFILTER] = D3DTEXF_NONE;
+        t[D3DTSS_MAXANISOTROPY] = 1;
+    }
     g_state.vertexShader = 0;
     std::memset(&g_state.viewport, 0, sizeof(g_state.viewport));
     g_state.viewport.MaxZ = 1.0f;
@@ -328,6 +435,9 @@ void ReleaseDeviceState()
     // D3D8 holds a reference on the bound stream source and index buffer.
     if (g_state.stream0) { g_state.stream0->Release(); g_state.stream0 = nullptr; }
     if (g_state.indices) { g_state.indices->Release(); g_state.indices = nullptr; }
+    for (unsigned s = 0; s < kStages; ++s) {
+        if (g_state.textures[s]) { g_state.textures[s]->Release(); g_state.textures[s] = nullptr; }
+    }
     g_state.stride0 = 0;
     g_state.baseVertexIndex = 0;
 }
@@ -459,9 +569,70 @@ HRESULT GetViewport(D3DVIEWPORT8* vp)
 // ---------------------------------------------------------------------------
 HRESULT Clear(DWORD count, const D3DRECT* rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 {
-    (void)count; (void)rects; (void)z; (void)stencil;
-    // Rectangle lists, depth and stencil clears arrive with the depth buffer.
-    if (flags & D3DCLEAR_TARGET) VK8_Clear(color);
+    EnsureState();
+    if (!DrawingToBackBuffer()) return D3D_OK;
+    // D3D8 clears the viewport (or the given rectangles, clipped to it); only a
+    // viewport covering the whole target is a whole-target clear.
+    VK8_DisplayInfo disp = {};
+    VK8_GetDisplayInfo(&disp);
+    const D3DVIEWPORT8& vp = g_state.viewport;
+    const bool fullViewport = vp.Width == 0 || vp.Height == 0 ||
+                              (vp.X == 0 && vp.Y == 0 && vp.Width >= disp.width && vp.Height >= disp.height);
+    const LONG vx0 = (LONG)vp.X, vy0 = (LONG)vp.Y;
+    const LONG vx1 = vp.Width ? (LONG)(vp.X + vp.Width) : (LONG)disp.width;
+    const LONG vy1 = vp.Height ? (LONG)(vp.Y + vp.Height) : (LONG)disp.height;
+
+    std::vector<VK8_Rect> clipped;
+    if (count && rects) {
+        for (DWORD i = 0; i < count; ++i) {
+            const LONG x0 = std::max(rects[i].x1, vx0), y0 = std::max(rects[i].y1, vy0);
+            const LONG x1 = std::min(rects[i].x2, vx1), y1 = std::min(rects[i].y2, vy1);
+            if (x1 > x0 && y1 > y0) clipped.push_back({ (int)x0, (int)y0, (unsigned)(x1 - x0), (unsigned)(y1 - y0) });
+        }
+        if (clipped.empty()) return D3D_OK;
+    } else if (!fullViewport) {
+        clipped.push_back({ (int)vx0, (int)vy0, (unsigned)(vx1 - vx0), (unsigned)(vy1 - vy0) });
+    }
+    VK8_Clear(flags & 7u, color, z, stencil, clipped.empty() ? nullptr : clipped.data(), (unsigned)clipped.size());
+    return D3D_OK;
+}
+
+// ---------------------------------------------------------------------------
+// texture stages
+// ---------------------------------------------------------------------------
+HRESULT SetTexture(DWORD stage, IDirect3DBaseTexture8* texture)
+{
+    EnsureState();
+    if (stage >= kStages) return D3DERR_INVALIDCALL;
+    // D3D8 holds a reference on bound textures.
+    if (texture) texture->AddRef();
+    if (g_state.textures[stage]) g_state.textures[stage]->Release();
+    g_state.textures[stage] = texture;
+    return D3D_OK;
+}
+
+HRESULT GetTexture(DWORD stage, IDirect3DBaseTexture8** texture)
+{
+    EnsureState();
+    if (!texture || stage >= kStages) return D3DERR_INVALIDCALL;
+    *texture = g_state.textures[stage];
+    if (*texture) (*texture)->AddRef();
+    return D3D_OK;
+}
+
+HRESULT SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD value)
+{
+    EnsureState();
+    if (stage >= kStages || (unsigned)type >= kStageStates) return D3DERR_INVALIDCALL;
+    g_state.stageStates[stage][type] = value;
+    return D3D_OK;
+}
+
+HRESULT GetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD* value)
+{
+    EnsureState();
+    if (!value || stage >= kStages || (unsigned)type >= kStageStates) return D3DERR_INVALIDCALL;
+    *value = g_state.stageStates[stage][type];
     return D3D_OK;
 }
 

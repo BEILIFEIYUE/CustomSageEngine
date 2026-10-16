@@ -18,6 +18,10 @@
 //            DrawIndexedPrimitive, DrawPrimitiveUP), captures the presented
 //            frame and checks individual pixels: colour, orientation, culling
 //            and D3D8's pixel-centre convention.
+//   Phase 4  textures (A8R8G8B8, R5G6B5, DXT1, UpdateTexture, D3DXFilterTexture),
+//            the texture stage combiner, texture factor, alpha blending, alpha
+//            test, depth test, stencil and rectangle clears, again checked
+//            pixel by pixel.
 //
 // Exit code 0 only when every check passed.
 // ---------------------------------------------------------------------------
@@ -26,11 +30,13 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "d3d8.h"
 #include <d3dx8core.h>
 #include <d3dx8math.h>
+#include <d3dx8tex.h>
 
 #include "vk8_core.h"
 
@@ -277,7 +283,7 @@ static int RunPhase1(HWND hwnd)
         // A colour ramp makes the presented frames visibly different.
         const unsigned r = (unsigned)(i * 4) & 0xFFu;
         const unsigned g = (unsigned)(255 - (i * 4)) & 0xFFu;
-        VK8_SetClearColor(0xFF000000u | (r << 16) | (g << 8) | 0x40u);
+        VK8_Clear(VK8_CLEAR_COLOR, 0xFF000000u | (r << 16) | (g << 8) | 0x40u, 1.0f, 0, nullptr, 0);
         Pump();
         VK8_Present();
     }
@@ -661,6 +667,287 @@ static int RunPhase3(HWND hwnd)
 }
 
 // ---------------------------------------------------------------------------
+// Phase 4 -- textures, texture stages, blending, alpha test, depth, stencil.
+// ---------------------------------------------------------------------------
+struct TexVertex {            // D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1
+    float x, y, z, rhw;
+    DWORD color;
+    float u, v;
+};
+static const DWORD kTexFVF = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
+
+static void DrawQuad(IDirect3DDevice8* dev, float x, float y, float w, float h, float z, DWORD color)
+{
+    const TexVertex q[4] = {
+        { x,     y,     z, 1.0f, color, 0.0f, 0.0f },
+        { x + w, y,     z, 1.0f, color, 1.0f, 0.0f },
+        { x,     y + h, z, 1.0f, color, 0.0f, 1.0f },
+        { x + w, y + h, z, 1.0f, color, 1.0f, 1.0f },
+    };
+    dev->SetVertexShader(kTexFVF);
+    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(TexVertex));
+}
+
+// Fills every pixel of a texture level through LockRect (32-bit formats).
+static bool FillTexture32(IDirect3DTexture8* t, UINT w, UINT h, DWORD (*pixel)(UINT, UINT))
+{
+    D3DLOCKED_RECT lr = {};
+    if (!t || FAILED(t->LockRect(0, &lr, nullptr, 0))) return false;
+    for (UINT y = 0; y < h; ++y) {
+        DWORD* row = (DWORD*)((BYTE*)lr.pBits + y * lr.Pitch);
+        for (UINT x = 0; x < w; ++x) row[x] = pixel(x, y);
+    }
+    t->UnlockRect(0);
+    return true;
+}
+
+static DWORD Quadrants(UINT x, UINT y)
+{
+    // 4x4: red | green over blue | white, alpha 255 except the white quadrant.
+    if (y < 2) return x < 2 ? kRed : kGreen;
+    return x < 2 ? kBlue : 0x00FFFFFFu;   // white with alpha 0
+}
+
+static void CheckPixelNear(unsigned x, unsigned y, DWORD expected, unsigned tolerance, const char* what)
+{
+    unsigned got = 0;
+    const bool read = g_readPixel && g_readPixel(x, y, &got) != 0;
+    bool ok = read;
+    for (int s = 0; ok && s < 24; s += 8) {
+        const int a = (int)((got >> s) & 255), b = (int)((expected >> s) & 255);
+        ok = (unsigned)std::abs(a - b) <= tolerance;
+    }
+    char line[256];
+    std::snprintf(line, sizeof(line), "%s  (pixel %u,%u = %06X, want %06X +-%u)",
+                  what, x, y, read ? (got & 0x00FFFFFFu) : 0xFFFFFFu, (unsigned)(expected & 0x00FFFFFFu), tolerance);
+    Check(ok, line);
+}
+
+static int RunPhase4(HWND hwnd)
+{
+    Section("Phase 4 - textures, stages, blending, alpha test, depth, stencil");
+
+    HMODULE d3d8 = LoadLibraryW(L"D3D8.DLL");
+    typedef IDirect3D8* (WINAPI *Direct3DCreate8Type)(UINT);
+    Direct3DCreate8Type create = d3d8 ? (Direct3DCreate8Type)(void*)GetProcAddress(d3d8, "Direct3DCreate8") : nullptr;
+    CaptureFn     capture     = d3d8 ? (CaptureFn)(void*)GetProcAddress(d3d8, "D3D8Shim_RequestCapture") : nullptr;
+    CaptureSizeFn captureSize = d3d8 ? (CaptureSizeFn)(void*)GetProcAddress(d3d8, "D3D8Shim_CaptureSize") : nullptr;
+    g_readPixel               = d3d8 ? (ReadPixelFn)(void*)GetProcAddress(d3d8, "D3D8Shim_ReadCapturedPixel") : nullptr;
+    typedef unsigned (*CountFn)(void);
+    CountFn droppedCount = d3d8 ? (CountFn)(void*)GetProcAddress(d3d8, "D3D8Shim_DroppedDrawCount") : nullptr;
+    typedef const char* (*DiagFn)(void);
+    DiagFn diag = d3d8 ? (DiagFn)(void*)GetProcAddress(d3d8, "D3D8Shim_Diagnostics") : nullptr;
+    if (!create || !capture || !captureSize || !g_readPixel || !droppedCount) {
+        Check(false, "shim exports for phase 4");
+        if (d3d8) FreeLibrary(d3d8);
+        return 1;
+    }
+
+    IDirect3D8* d3d = create(D3D_SDK_VERSION);
+    D3DPRESENT_PARAMETERS pp = {};
+    pp.BackBufferWidth = 800; pp.BackBufferHeight = 600;
+    pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = hwnd; pp.Windowed = TRUE;
+    pp.EnableAutoDepthStencil = TRUE; pp.AutoDepthStencilFormat = D3DFMT_D24S8;
+    IDirect3DDevice8* dev = nullptr;
+    if (d3d) d3d->CreateDevice(0, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev);
+    Check(dev != nullptr, "CreateDevice for phase 4");
+    if (!dev) { if (d3d) d3d->Release(); FreeLibrary(d3d8); return 1; }
+
+    // --- caps and formats -------------------------------------------------------
+    D3DCAPS8 caps = {};
+    dev->GetDeviceCaps(&caps);
+    Check(caps.VertexShaderVersion == 0 && caps.PixelShaderVersion == 0,
+          "caps report fixed function only (engine takes its non-shader paths)");
+    Check(d3d->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, D3DFMT_DXT1) == D3D_OK &&
+          d3d->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, D3DFMT_R5G6B5) == D3D_OK,
+          "CheckDeviceFormat accepts DXT1 and R5G6B5 textures");
+    Check(d3d->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, D3DFMT_P8) != D3D_OK,
+          "CheckDeviceFormat rejects palettised P8");
+
+    // --- textures ---------------------------------------------------------------------
+    IDirect3DTexture8 *quad = nullptr, *r565 = nullptr, *dxt1 = nullptr, *white = nullptr, *sysmem = nullptr, *video = nullptr;
+    dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &quad);
+    dev->CreateTexture(4, 4, 1, 0, D3DFMT_R5G6B5, D3DPOOL_MANAGED, &r565);
+    dev->CreateTexture(4, 4, 1, 0, D3DFMT_DXT1, D3DPOOL_MANAGED, &dxt1);
+    dev->CreateTexture(2, 2, 2, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &white);
+    dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sysmem);
+    dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &video);
+    Check(quad && r565 && dxt1 && white && sysmem && video, "CreateTexture for A8R8G8B8, R5G6B5, DXT1, SYSTEMMEM, DEFAULT");
+    if (!(quad && r565 && dxt1 && white && sysmem && video)) { dev->Release(); d3d->Release(); FreeLibrary(d3d8); return 1; }
+
+    FillTexture32(quad, 4, 4, Quadrants);
+    FillTexture32(white, 2, 2, [](UINT, UINT) -> DWORD { return 0xFFFFFFFFu; });
+    FillTexture32(sysmem, 4, 4, [](UINT, UINT) -> DWORD { return 0xFFFF00FFu; });   // magenta
+    {
+        D3DLOCKED_RECT lr = {};
+        if (SUCCEEDED(r565->LockRect(0, &lr, nullptr, 0))) {
+            for (UINT y = 0; y < 4; ++y) for (UINT x = 0; x < 4; ++x) ((WORD*)((BYTE*)lr.pBits + y * lr.Pitch))[x] = 0x001F;  // blue
+            r565->UnlockRect(0);
+        }
+        // One DXT1 block, both endpoints pure red (0xF800), every index 0.
+        const BYTE block[8] = { 0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0 };
+        if (SUCCEEDED(dxt1->LockRect(0, &lr, nullptr, 0))) { std::memcpy(lr.pBits, block, 8); dxt1->UnlockRect(0); }
+    }
+    Check(SUCCEEDED(dev->UpdateTexture(sysmem, video)), "UpdateTexture SYSTEMMEM -> DEFAULT");
+
+    D3DSURFACE_DESC sd = {};
+    dxt1->GetLevelDesc(0, &sd);
+    Check(sd.Format == D3DFMT_DXT1 && sd.Width == 4 && sd.Height == 4 && sd.Size == 8, "GetLevelDesc of a DXT1 level");
+
+    // D3DXFilterTexture (pure CPU here): level 1 of a black/white checker is grey.
+    {
+        IDirect3DTexture8* checker = nullptr;
+        dev->CreateTexture(2, 2, 2, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &checker);
+        FillTexture32(checker, 2, 2, [](UINT x, UINT y) -> DWORD { return ((x + y) & 1) ? 0xFFFFFFFFu : 0xFF000000u; });
+        bool ok = checker && SUCCEEDED(D3DXFilterTexture(checker, nullptr, 0, D3DX_FILTER_BOX));
+        D3DLOCKED_RECT lr = {};
+        if (ok && SUCCEEDED(checker->LockRect(1, &lr, nullptr, D3DLOCK_READONLY))) {
+            const DWORD v = *(DWORD*)lr.pBits;
+            ok = (v & 0xFF) >= 126 && (v & 0xFF) <= 129;
+            checker->UnlockRect(1);
+        } else ok = false;
+        Check(ok, "D3DXFilterTexture averages level 0 into level 1");
+        if (checker) checker->Release();
+    }
+
+    // --- draw ---------------------------------------------------------------------------
+    const unsigned droppedBefore = droppedCount();
+    dev->BeginScene();
+    dev->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, kClear, 1.0f, 0);
+    dev->SetRenderState(D3DRS_LIGHTING, FALSE);
+    dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+    dev->SetTextureStageState(0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+    dev->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+
+    // A. 4x4 texture on a 64x64 quad, colour = texture.
+    dev->SetTexture(0, quad);
+    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    DrawQuad(dev, 20, 20, 64, 64, 0.5f, 0xFFFFFFFFu);
+
+    // B. Format conversion: R5G6B5 and DXT1.
+    dev->SetTexture(0, r565);
+    DrawQuad(dev, 100, 20, 32, 32, 0.5f, 0xFFFFFFFFu);
+    dev->SetTexture(0, dxt1);
+    DrawQuad(dev, 140, 20, 32, 32, 0.5f, 0xFFFFFFFFu);
+    // UpdateTexture result.
+    dev->SetTexture(0, video);
+    DrawQuad(dev, 180, 20, 32, 32, 0.5f, 0xFFFFFFFFu);
+
+    // C. Default stage 0 (MODULATE texture * diffuse) with a grey diffuse.
+    dev->SetTexture(0, white);
+    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+    dev->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    DrawQuad(dev, 220, 20, 32, 32, 0.5f, 0xFF808080u);
+
+    // D. Texture factor.
+    dev->SetTexture(0, nullptr);
+    dev->SetRenderState(D3DRS_TEXTUREFACTOR, 0xFF00FFFFu);
+    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TFACTOR);
+    DrawQuad(dev, 260, 20, 32, 32, 0.5f, 0xFFFFFFFFu);
+
+    // E. Alpha blending: half-transparent green over opaque red.
+    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    DrawQuad(dev, 300, 20, 32, 32, 0.5f, kRed);
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    DrawQuad(dev, 300, 20, 32, 32, 0.5f, 0x8000FF00u);
+    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+
+    // F. Alpha test: the quadrant texture again; its white quadrant has alpha 0.
+    dev->SetTexture(0, quad);
+    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    dev->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);
+    dev->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATER);
+    dev->SetRenderState(D3DRS_ALPHAREF, 128);
+    DrawQuad(dev, 340, 20, 64, 64, 0.5f, 0xFFFFFFFFu);
+    dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+    dev->SetTexture(0, nullptr);
+    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+
+    // G. Depth: near blue first, then a far red one on top fails LESSEQUAL.
+    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
+    dev->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+    dev->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+    DrawQuad(dev, 20, 120, 64, 64, 0.2f, kBlue);
+    DrawQuad(dev, 52, 120, 64, 64, 0.8f, kRed);     // overlaps the right half of the blue one
+    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+
+    // H. Stencil: write 1 into a square without touching colour, then a big
+    //    green quad that only passes where the stencil is 1.
+    dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
+    dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
+    dev->SetRenderState(D3DRS_STENCILREF, 1);
+    dev->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_REPLACE);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+    DrawQuad(dev, 160, 140, 32, 32, 0.5f, kRed);
+    dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+    dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_EQUAL);
+    dev->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
+    DrawQuad(dev, 140, 120, 72, 72, 0.5f, kGreen);
+    dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+
+    // I. A mid-frame Clear with a rectangle.
+    D3DRECT rect = { 240, 120, 272, 152 };
+    dev->Clear(1, &rect, D3DCLEAR_TARGET, kGreen, 1.0f, 0);
+
+    dev->EndScene();
+    capture();
+    Pump();
+    dev->Present(nullptr, nullptr, nullptr, nullptr);
+    Check(droppedCount() == droppedBefore, "no draw was dropped");
+
+    unsigned w = 0, h = 0;
+    if (captureSize(&w, &h) && w >= 420 && h >= 200) {
+        CheckPixel(28, 28, kRed,   "A: texture top-left quadrant (red)");
+        CheckPixel(76, 28, kGreen, "A: texture top-right quadrant (green)");
+        CheckPixel(28, 76, kBlue,  "A: texture bottom-left quadrant (blue)");
+        CheckPixel(76, 76, 0xFFFFFFu, "A: texture bottom-right quadrant (white)");
+        CheckPixel(116, 36, kBlue, "B: R5G6B5 texture converted (blue)");
+        CheckPixel(156, 36, kRed,  "B: DXT1 texture decoded (red)");
+        CheckPixel(196, 36, 0xFF00FFu, "UpdateTexture copied the system-memory texture (magenta)");
+        CheckPixelNear(236, 36, 0x808080u, 2, "C: MODULATE texture x diffuse (grey)");
+        CheckPixel(276, 36, 0x00FFFFu, "D: TFACTOR selected (cyan)");
+        CheckPixelNear(316, 36, 0x7F8000u, 3, "E: SRCALPHA/INVSRCALPHA blend of green over red");
+        CheckPixel(348, 28, kRed,   "F: alpha test keeps opaque texels");
+        CheckPixel(396, 76, kClear, "F: alpha test discards alpha-0 texels");
+        CheckPixel(36, 150, kBlue,  "G: depth: near quad visible");
+        CheckPixel(76, 150, kBlue,  "G: depth: far quad hidden where they overlap");
+        CheckPixel(108, 150, kRed,  "G: depth: far quad visible where nothing is in front");
+        CheckPixel(176, 156, kGreen, "H: stencil: drawn where the stencil was set");
+        CheckPixel(146, 126, kClear, "H: stencil: rejected elsewhere");
+        CheckPixel(256, 136, kGreen, "I: Clear with a rectangle");
+        CheckPixel(280, 136, kClear, "I: ...and only inside it");
+        if (SaveCaptureBmp("vk8_smoketest_phase4.bmp", w, h)) Say("     frame saved    : vk8_smoketest_phase4.bmp\n");
+    } else {
+        Check(false, "phase 4 frame captured");
+    }
+
+    dev->SetTexture(0, nullptr);
+    IDirect3DTexture8* all[] = { quad, r565, dxt1, white, sysmem, video };
+    bool released = true;
+    for (IDirect3DTexture8* t : all) released = released && t->Release() == 0;
+    Check(released, "textures released (SetTexture dropped its reference)");
+
+    if (diag) Say("\n--- shim diagnostics ---\n%s\n", diag());
+    dev->Release();
+    d3d->Release();
+    FreeLibrary(d3d8);
+    g_readPixel = nullptr;
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
 int main(int argc, char** argv)
 {
     if (argc > 1) g_log = std::fopen(argv[1], "w");
@@ -681,6 +968,7 @@ int main(int argc, char** argv)
     RunPhase1(hwnd);
     RunPhase2(hwnd);
     RunPhase3(hwnd);
+    RunPhase4(hwnd);
 
     Section("Summary");
     if (g_failures == 0) {

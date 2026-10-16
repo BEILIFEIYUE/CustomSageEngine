@@ -238,14 +238,11 @@ HRESULT FillCaps(D3DCAPS8* out)
                    | D3DPSHADECAPS_ALPHAGOURAUDBLEND
                    | D3DPSHADECAPS_FOGGOURAUD;
 
+    // Cube and volume textures are not implemented yet: not advertising them
+    // makes the engine pick its fallbacks instead of drawing them wrongly.
     out->TextureCaps = D3DPTEXTURECAPS_ALPHA
                      | D3DPTEXTURECAPS_PERSPECTIVE
-                     | D3DPTEXTURECAPS_PROJECTED
-                     | D3DPTEXTURECAPS_MIPMAP
-                     | D3DPTEXTURECAPS_CUBEMAP
-                     | D3DPTEXTURECAPS_MIPCUBEMAP
-                     | D3DPTEXTURECAPS_VOLUMEMAP
-                     | D3DPTEXTURECAPS_MIPVOLUMEMAP;
+                     | D3DPTEXTURECAPS_MIPMAP;
 
     out->TextureFilterCaps = D3DPTFILTERCAPS_MAGFLINEAR | D3DPTFILTERCAPS_MINFLINEAR | D3DPTFILTERCAPS_MIPFLINEAR
                            | D3DPTFILTERCAPS_MAGFANISOTROPIC | D3DPTFILTERCAPS_MINFANISOTROPIC;
@@ -290,11 +287,15 @@ HRESULT FillCaps(D3DCAPS8* out)
                        | D3DTEXOPCAPS_SUBTRACT | D3DTEXOPCAPS_ADDSMOOTH
                        | D3DTEXOPCAPS_BLENDDIFFUSEALPHA | D3DTEXOPCAPS_BLENDTEXTUREALPHA
                        | D3DTEXOPCAPS_BLENDFACTORALPHA | D3DTEXOPCAPS_BLENDCURRENTALPHA
-                       | D3DTEXOPCAPS_DOTPRODUCT3 | D3DTEXOPCAPS_BUMPENVMAP
-                       | D3DTEXOPCAPS_BUMPENVMAPLUMINANCE | D3DTEXOPCAPS_MODULATEALPHA_ADDCOLOR;
+                       | D3DTEXOPCAPS_DOTPRODUCT3 | D3DTEXOPCAPS_MULTIPLYADD | D3DTEXOPCAPS_LERP
+                       | D3DTEXOPCAPS_BLENDTEXTUREALPHAPM
+                       | D3DTEXOPCAPS_MODULATEALPHA_ADDCOLOR | D3DTEXOPCAPS_MODULATECOLOR_ADDALPHA
+                       | D3DTEXOPCAPS_MODULATEINVALPHA_ADDCOLOR | D3DTEXOPCAPS_MODULATEINVCOLOR_ADDALPHA;
 
-    // The engine divides work by this value, so it must never be zero.
-    unsigned stages = info.limitsValid ? MinU(info.maxPerStageDescriptorSamplers, 8u) : 8u;
+    // The fixed-function shader runs VK8_MAX_STAGES texture stages.  The engine
+    // divides work by this value, so it must never be zero.
+    unsigned stages = info.limitsValid ? MinU(info.maxPerStageDescriptorSamplers, (unsigned)VK8_MAX_STAGES)
+                                       : (unsigned)VK8_MAX_STAGES;
     if (stages == 0) stages = 1;
     out->MaxTextureBlendStages   = stages;
     out->MaxSimultaneousTextures = stages;
@@ -317,9 +318,11 @@ HRESULT FillCaps(D3DCAPS8* out)
     out->MaxStreams      = streams;
     out->MaxStreamStride = info.limitsValid && info.maxVertexInputBindingStride ? info.maxVertexInputBindingStride : 255u;
 
-    out->VertexShaderVersion = D3DVS_VERSION(1, 1);
-    out->MaxVertexShaderConst = 96;
-    out->PixelShaderVersion   = D3DPS_VERSION(1, 1);
+    // Programmable shaders are not translated yet; version 0 sends the engine
+    // down its fixed-function paths.
+    out->VertexShaderVersion  = 0;
+    out->MaxVertexShaderConst = 0;
+    out->PixelShaderVersion   = 0;
     out->MaxPixelShaderValue  = 1.0f;
 
     return D3D_OK;

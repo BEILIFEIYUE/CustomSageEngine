@@ -1,0 +1,500 @@
+// ---------------------------------------------------------------------------
+// vk8_texture.cpp -- textures for the vk8 backend.
+//
+//   * Device memory is sub-allocated from 64 MB blocks.  A game easily has
+//     more textures than the driver's maxMemoryAllocationCount (often 4096).
+//   * Uploads are synchronous: copy into a staging buffer, record the copy on
+//     a dedicated command buffer, submit and wait.  Simple and always correct;
+//     texture uploads happen mostly while loading.  A barrier whose first scope
+//     is ALL_COMMANDS orders each upload after everything already submitted.
+//   * Textures stay in SHADER_READ_ONLY_OPTIMAL between uploads.
+//   * Destruction is deferred until no in-flight frame can still use the image.
+// ---------------------------------------------------------------------------
+#include <algorithm>
+#include <cstring>
+
+#include "vk8_internal.h"
+
+using namespace vk8;
+
+namespace {
+
+const VkDeviceSize kBlockSize = 64ull * 1024ull * 1024ull;
+
+bool IsBC(unsigned format)
+{
+    return format == VK8_TEXFMT_BC1 || format == VK8_TEXFMT_BC2 || format == VK8_TEXFMT_BC3;
+}
+
+VkFormat ToVkFormat(unsigned format)
+{
+    switch (format) {
+        case VK8_TEXFMT_BC1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+        case VK8_TEXFMT_BC2: return VK_FORMAT_BC2_UNORM_BLOCK;
+        case VK8_TEXFMT_BC3: return VK_FORMAT_BC3_UNORM_BLOCK;
+        case VK8_TEXFMT_BGRA8:
+        default:             return VK_FORMAT_B8G8R8A8_UNORM;
+    }
+}
+
+// Bytes a tightly packed mip level occupies.
+VkDeviceSize LevelBytes(const Texture& t, unsigned level)
+{
+    const unsigned w = std::max(1u, t.width >> level);
+    const unsigned h = std::max(1u, t.height >> level);
+    if (!t.compressed) return (VkDeviceSize)w * h * 4u;
+    const VkDeviceSize blocks = (VkDeviceSize)((w + 3) / 4) * ((h + 3) / 4);
+    return blocks * (t.format == VK_FORMAT_BC1_RGBA_UNORM_BLOCK ? 8u : 16u);
+}
+
+// --- device memory -------------------------------------------------------------
+bool AllocateFromBlocks(const VkMemoryRequirements& req, VkDeviceMemory* memory, VkDeviceSize* offset)
+{
+    const int type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    const int fallback = type >= 0 ? type : FindMemoryType(req.memoryTypeBits, 0);
+    if (fallback < 0) {
+        SetError("no memory type for a %llu byte image", (unsigned long long)req.size);
+        return false;
+    }
+
+    for (State::MemoryBlock& b : g.blocks) {
+        if (b.typeIndex != (uint32_t)fallback) continue;
+        for (size_t i = 0; i < b.free.size(); ++i) {
+            const VkDeviceSize start = AlignUp(b.free[i].offset, req.alignment);
+            const VkDeviceSize end   = b.free[i].offset + b.free[i].size;
+            if (start + req.size > end) continue;
+
+            // Carve [start, start+size) out of this free range.
+            const State::MemoryBlock::Range before = { b.free[i].offset, start - b.free[i].offset };
+            const State::MemoryBlock::Range after  = { start + req.size, end - (start + req.size) };
+            b.free.erase(b.free.begin() + (ptrdiff_t)i);
+            if (after.size)  b.free.insert(b.free.begin() + (ptrdiff_t)i, after);
+            if (before.size) b.free.insert(b.free.begin() + (ptrdiff_t)i, before);
+            *memory = b.memory;
+            *offset = start;
+            return true;
+        }
+    }
+
+    // No room: a new block (bigger than the default if one image needs it).
+    State::MemoryBlock block;
+    block.typeIndex = (uint32_t)fallback;
+    block.size = std::max(kBlockSize, AlignUp(req.size, 65536));
+    VkMemoryAllocateInfo mai = {};
+    mai.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize  = block.size;
+    mai.memoryTypeIndex = block.typeIndex;
+    if (g_api.AllocateMemory(g.device, &mai, nullptr, &block.memory) != VK_SUCCESS) {
+        SetError("vkAllocateMemory failed for a %llu MB texture block", (unsigned long long)(block.size >> 20));
+        return false;
+    }
+    if (block.size > req.size) block.free.push_back({ req.size, block.size - req.size });
+    *memory = block.memory;
+    *offset = 0;
+    g.blocks.push_back(block);
+    Trace("  texture memory block #%u: %llu MB (type %u)", (unsigned)g.blocks.size(),
+          (unsigned long long)(block.size >> 20), block.typeIndex);
+    return true;
+}
+
+void FreeToBlocks(VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size)
+{
+    for (State::MemoryBlock& b : g.blocks) {
+        if (b.memory != memory) continue;
+        // Insert in offset order, then merge with the neighbours.
+        auto it = std::lower_bound(b.free.begin(), b.free.end(), offset,
+                                   [](const State::MemoryBlock::Range& r, VkDeviceSize o) { return r.offset < o; });
+        it = b.free.insert(it, { offset, size });
+        size_t i = (size_t)(it - b.free.begin());
+        if (i + 1 < b.free.size() && b.free[i].offset + b.free[i].size == b.free[i + 1].offset) {
+            b.free[i].size += b.free[i + 1].size;
+            b.free.erase(b.free.begin() + (ptrdiff_t)i + 1);
+        }
+        if (i > 0 && b.free[i - 1].offset + b.free[i - 1].size == b.free[i].offset) {
+            b.free[i - 1].size += b.free[i].size;
+            b.free.erase(b.free.begin() + (ptrdiff_t)i);
+        }
+        return;
+    }
+}
+
+void DestroyTextureNow(Texture* t)
+{
+    if (!t) return;
+    if (t->view != VK_NULL_HANDLE)  g_api.DestroyImageView(g.device, t->view, nullptr);
+    if (t->image != VK_NULL_HANDLE) g_api.DestroyImage(g.device, t->image, nullptr);
+    if (t->memory != VK_NULL_HANDLE) FreeToBlocks(t->memory, t->offset, t->size);
+    delete t;
+}
+
+// --- one-shot commands ------------------------------------------------------------
+VkCommandBuffer BeginUpload()
+{
+    g_api.ResetCommandBuffer(g.uploadCmd, 0);
+    VkCommandBufferBeginInfo bi = {};
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    return g_api.BeginCommandBuffer(g.uploadCmd, &bi) == VK_SUCCESS ? g.uploadCmd : VK_NULL_HANDLE;
+}
+
+bool SubmitUploadAndWait()
+{
+    if (g_api.EndCommandBuffer(g.uploadCmd) != VK_SUCCESS) return false;
+    VkSubmitInfo si = {};
+    si.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers    = &g.uploadCmd;
+    g_api.ResetFences(g.device, 1, &g.uploadFence);
+    if (g_api.QueueSubmit(g.queue, 1, &si, g.uploadFence) != VK_SUCCESS) {
+        SetError("vkQueueSubmit (texture upload) failed");
+        return false;
+    }
+    return g_api.WaitForFences(g.device, 1, &g.uploadFence, VK_TRUE, 5000000000ull) == VK_SUCCESS;
+}
+
+void Barrier(VkCommandBuffer cmd, VkImage image, unsigned baseLevel, unsigned levels,
+             VkImageLayout from, VkImageLayout to,
+             VkAccessFlags srcAccess, VkAccessFlags dstAccess,
+             VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage)
+{
+    VkImageMemoryBarrier b = {};
+    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    b.srcAccessMask       = srcAccess;
+    b.dstAccessMask       = dstAccess;
+    b.oldLayout           = from;
+    b.newLayout           = to;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image               = image;
+    b.subresourceRange.aspectMask   = VK_IMAGE_ASPECT_COLOR_BIT;
+    b.subresourceRange.baseMipLevel = baseLevel;
+    b.subresourceRange.levelCount   = levels;
+    b.subresourceRange.layerCount   = 1;
+    g_api.CmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+}
+
+bool EnsureStaging(VkDeviceSize bytes)
+{
+    if (g.stagingSize >= bytes) return true;
+    DestroyHostBuffer(g.staging, g.stagingMemory);
+    g.stagingPtr = nullptr;
+    g.stagingSize = 0;
+    const VkDeviceSize size = std::max<VkDeviceSize>(AlignUp(bytes, 1u << 20), 4u << 20);
+    void* mapped = nullptr;
+    if (!CreateHostBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &g.staging, &g.stagingMemory, &mapped)) return false;
+    g.stagingPtr  = static_cast<unsigned char*>(mapped);
+    g.stagingSize = size;
+    return true;
+}
+
+Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, unsigned format)
+{
+    if (width == 0 || height == 0) return nullptr;
+    if (IsBC(format) && !g.bcSupported) {
+        SetError("block-compressed texture requested but the device cannot sample BC formats");
+        return nullptr;
+    }
+
+    // Clamp the mip count to what the size allows (D3D8: 0 means "all").
+    unsigned maxLevels = 1;
+    for (unsigned w = width, h = height; w > 1 || h > 1; w = std::max(1u, w >> 1), h = std::max(1u, h >> 1)) ++maxLevels;
+    if (levels == 0 || levels > maxLevels) levels = maxLevels;
+
+    Texture* t = new Texture();
+    t->format     = ToVkFormat(format);
+    t->compressed = IsBC(format);
+    t->width = width; t->height = height; t->levels = levels;
+
+    VkImageCreateInfo ici = {};
+    ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType     = VK_IMAGE_TYPE_2D;
+    ici.format        = t->format;
+    ici.extent        = { width, height, 1 };
+    ici.mipLevels     = levels;
+    ici.arrayLayers   = 1;
+    ici.samples       = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (g_api.CreateImage(g.device, &ici, nullptr, &t->image) != VK_SUCCESS) {
+        SetError("vkCreateImage failed (%ux%u, %u levels, format %d)", width, height, levels, (int)t->format);
+        delete t;
+        return nullptr;
+    }
+
+    VkMemoryRequirements req = {};
+    g_api.GetImageMemoryRequirements(g.device, t->image, &req);
+    if (!AllocateFromBlocks(req, &t->memory, &t->offset) ||
+        g_api.BindImageMemory(g.device, t->image, t->memory, t->offset) != VK_SUCCESS) {
+        g_api.DestroyImage(g.device, t->image, nullptr);
+        if (t->memory) FreeToBlocks(t->memory, t->offset, req.size);
+        delete t;
+        return nullptr;
+    }
+    t->size = req.size;
+
+    VkImageViewCreateInfo vci = {};
+    vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vci.image    = t->image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format   = t->format;
+    vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vci.subresourceRange.levelCount = levels;
+    vci.subresourceRange.layerCount = 1;
+    if (g_api.CreateImageView(g.device, &vci, nullptr, &t->view) != VK_SUCCESS) {
+        SetError("vkCreateImageView failed for a texture");
+        DestroyTextureNow(t);
+        return nullptr;
+    }
+
+    // Defined initial contents (transparent black) and the resting layout.
+    VkCommandBuffer cmd = BeginUpload();
+    if (!cmd) { DestroyTextureNow(t); return nullptr; }
+    if (t->compressed) {
+        Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                0, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    } else {
+        Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkClearColorValue black = {};
+        VkImageSubresourceRange range = {};
+        range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        range.levelCount = levels;
+        range.layerCount = 1;
+        g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+        Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
+    if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
+    return t;
+}
+
+int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes)
+{
+    if (!t || !data || level >= t->levels) return 0;
+    const VkDeviceSize need = LevelBytes(*t, level);
+    if (bytes < need) {
+        SetError("texture upload: level %u needs %llu bytes, got %llu",
+                 level, (unsigned long long)need, (unsigned long long)bytes);
+        return 0;
+    }
+    if (!EnsureStaging(need)) return 0;
+    std::memcpy(g.stagingPtr, data, (size_t)need);
+
+    VkCommandBuffer cmd = BeginUpload();
+    if (!cmd) return 0;
+    // First scope ALL_COMMANDS: earlier submitted frames finish reading first.
+    Barrier(cmd, t->image, level, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    VkBufferImageCopy region = {};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.mipLevel   = level;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = { std::max(1u, t->width >> level), std::max(1u, t->height >> level), 1 };
+    g_api.CmdCopyBufferToImage(cmd, g.staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    Barrier(cmd, t->image, level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    if (!SubmitUploadAndWait()) return 0;
+    ++g.uploadCount;
+    return 1;
+}
+
+// Kept out of the __try functions below: MSVC does not allow objects that
+// need unwinding in a function that uses structured exception handling.
+VK8_Texture RegisterTexture(Texture* t)
+{
+    const uint64_t id = g.nextTextureId++;
+    g.textures.emplace(id, t);
+    return id;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// backend-internal API
+// ---------------------------------------------------------------------------
+bool vk8::InitTextureResources()
+{
+    VkCommandPoolCreateInfo pci = {};
+    pci.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pci.flags            = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    pci.queueFamilyIndex = g.queueFamily;
+    if (g_api.CreateCommandPool(g.device, &pci, nullptr, &g.uploadPool) != VK_SUCCESS) {
+        SetError("vkCreateCommandPool (uploads) failed");
+        return false;
+    }
+    VkCommandBufferAllocateInfo aci = {};
+    aci.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    aci.commandPool        = g.uploadPool;
+    aci.level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    aci.commandBufferCount = 1;
+    VkFenceCreateInfo fci = {};
+    fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+    if (g_api.AllocateCommandBuffers(g.device, &aci, &g.uploadCmd) != VK_SUCCESS ||
+        g_api.CreateFence(g.device, &fci, nullptr, &g.uploadFence) != VK_SUCCESS) {
+        SetError("creating the texture upload command buffer failed");
+        return false;
+    }
+
+    // DXT needs both the feature and sampling support for all three formats.
+    g.bcSupported = g.enabledFeatures.textureCompressionBC != 0;
+    const VkFormat bc[] = { VK_FORMAT_BC1_RGBA_UNORM_BLOCK, VK_FORMAT_BC2_UNORM_BLOCK, VK_FORMAT_BC3_UNORM_BLOCK };
+    for (VkFormat f : bc) {
+        VkFormatProperties fp = {};
+        g_api.GetPhysicalDeviceFormatProperties(g.physicalDevice, f, &fp);
+        if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) g.bcSupported = false;
+    }
+
+    // Bound to every stage that has no texture, so descriptor sets are always complete.
+    g.whiteTexture = CreateTextureImpl(1, 1, 1, VK8_TEXFMT_BGRA8);
+    const unsigned white = 0xFFFFFFFFu;
+    if (!g.whiteTexture || !UploadImpl(g.whiteTexture, 0, &white, sizeof(white))) {
+        SetError("creating the default white texture failed");
+        return false;
+    }
+    Trace("  texture resources ready (BC formats %s)", g.bcSupported ? "supported" : "NOT supported");
+    return true;
+}
+
+void vk8::CollectRetiredTextures(bool all)
+{
+    size_t keep = 0;
+    for (Texture* t : g.retired) {
+        if (all || t->retireSerial <= g.frameSerial) DestroyTextureNow(t);
+        else g.retired[keep++] = t;
+    }
+    g.retired.resize(keep);
+}
+
+void vk8::DestroyTextureResources()
+{
+    if (g.device == VK_NULL_HANDLE) return;
+    CollectRetiredTextures(true);
+    for (auto& kv : g.textures) DestroyTextureNow(kv.second);
+    g.textures.clear();
+    DestroyTextureNow(g.whiteTexture);
+    g.whiteTexture = nullptr;
+    for (auto& kv : g.samplers) g_api.DestroySampler(g.device, kv.second, nullptr);
+    g.samplers.clear();
+    for (State::MemoryBlock& b : g.blocks) g_api.FreeMemory(g.device, b.memory, nullptr);
+    g.blocks.clear();
+    DestroyHostBuffer(g.staging, g.stagingMemory);
+    g.stagingPtr = nullptr;
+    g.stagingSize = 0;
+    if (g.uploadFence != VK_NULL_HANDLE) { g_api.DestroyFence(g.device, g.uploadFence, nullptr); g.uploadFence = VK_NULL_HANDLE; }
+    if (g.uploadPool != VK_NULL_HANDLE) { g_api.DestroyCommandPool(g.device, g.uploadPool, nullptr); g.uploadPool = VK_NULL_HANDLE; }
+    g.uploadCmd = VK_NULL_HANDLE;
+}
+
+Texture* vk8::TextureFromHandle(VK8_Texture handle)
+{
+    if (!handle) return nullptr;
+    auto it = g.textures.find(handle);
+    return it == g.textures.end() ? nullptr : it->second;
+}
+
+VkSampler vk8::GetSampler(const VK8_TextureStage& s)
+{
+    // D3DTEXF_*: 0 NONE, 1 POINT, 2 LINEAR, 3 ANISOTROPIC, 4/5 cubic.
+    // D3DTADDRESS_*: 1 WRAP, 2 MIRROR, 3 CLAMP, 4 BORDER, 5 MIRRORONCE.
+    const bool aniso = g.enabledFeatures.samplerAnisotropy &&
+                       (s.minFilter == 3 || s.magFilter == 3) && s.maxAnisotropy > 1;
+    float bias = s.mipLodBias;
+    uint32_t biasBits;
+    std::memcpy(&biasBits, &bias, sizeof(biasBits));
+
+    const uint64_t key = (uint64_t)(s.addressU & 7u)
+                       | (uint64_t)(s.addressV & 7u) << 3
+                       | (uint64_t)(s.magFilter & 7u) << 6
+                       | (uint64_t)(s.minFilter & 7u) << 9
+                       | (uint64_t)(s.mipFilter & 7u) << 12
+                       | (uint64_t)(aniso ? std::min(s.maxAnisotropy, 31u) : 0u) << 15
+                       | (uint64_t)(std::min(s.maxMipLevel, 15u)) << 20
+                       | (uint64_t)biasBits << 32;
+    auto it = g.samplers.find(key);
+    if (it != g.samplers.end()) return it->second;
+
+    auto filter = [](unsigned f) { return f >= 2 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST; };
+    auto address = [](unsigned a) {
+        switch (a) {
+            case 2:  return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+            case 3:  return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            case 4:  return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+            case 5:  return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;   // MIRRORONCE: closest core mode
+            default: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        }
+    };
+
+    VkSamplerCreateInfo sci = {};
+    sci.sType        = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.magFilter    = filter(s.magFilter);
+    sci.minFilter    = filter(s.minFilter);
+    sci.mipmapMode   = s.mipFilter >= 2 ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sci.addressModeU = address(s.addressU);
+    sci.addressModeV = address(s.addressV);
+    sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    sci.mipLodBias   = bias;
+    sci.anisotropyEnable = aniso ? VK_TRUE : VK_FALSE;
+    sci.maxAnisotropy    = aniso ? (float)std::min(s.maxAnisotropy, 16u) : 1.0f;
+    sci.borderColor  = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;   // D3D8's default border colour
+    // D3DTSS_MAXMIPLEVEL is the most detailed level allowed; D3DTEXF_NONE as
+    // the mip filter means "base level only".
+    sci.minLod = (float)s.maxMipLevel;
+    sci.maxLod = s.mipFilter == 0 ? sci.minLod + 0.25f : VK_LOD_CLAMP_NONE;
+
+    VkSampler sampler = VK_NULL_HANDLE;
+    if (g_api.CreateSampler(g.device, &sci, nullptr, &sampler) != VK_SUCCESS) {
+        SetError("vkCreateSampler failed");
+        return VK_NULL_HANDLE;
+    }
+    g.samplers.emplace(key, sampler);
+    return sampler;
+}
+
+// ---------------------------------------------------------------------------
+// public C API
+// ---------------------------------------------------------------------------
+extern "C" int VK8_SupportsBC(void)
+{
+    return g.bcSupported ? 1 : 0;
+}
+
+extern "C" VK8_Texture VK8_CreateTexture(unsigned width, unsigned height, unsigned levels, unsigned format)
+{
+    if (!g.ready) return 0;
+    Texture* t = nullptr;
+    VK8_SEH_TRY {
+        t = CreateTextureImpl(width, height, levels, format);
+    }
+    VK8_SEH_EXCEPT("VK8_CreateTexture") {
+        t = nullptr;
+    }
+    return t ? RegisterTexture(t) : 0;
+}
+
+extern "C" int VK8_UploadTexture(VK8_Texture texture, unsigned level, const void* data, size_t bytes)
+{
+    Texture* t = TextureFromHandle(texture);
+    if (!t || !g.ready) return 0;
+    VK8_SEH_TRY {
+        return UploadImpl(t, level, data, bytes);
+    }
+    VK8_SEH_EXCEPT("VK8_UploadTexture") {
+        return 0;
+    }
+}
+
+extern "C" void VK8_DestroyTexture(VK8_Texture texture)
+{
+    auto it = g.textures.find(texture);
+    if (it == g.textures.end()) return;
+    Texture* t = it->second;
+    g.textures.erase(it);
+    // Frames up to frameSerial were submitted; an open frame becomes serial+1.
+    t->retireSerial = g.frameSerial + (g.frameOpen ? 1u : 0u);
+    g.retired.push_back(t);
+}
