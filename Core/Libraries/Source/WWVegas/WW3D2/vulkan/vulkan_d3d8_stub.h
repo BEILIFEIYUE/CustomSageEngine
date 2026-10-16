@@ -9,7 +9,7 @@
 
 #include "vulkan_d3d8_support.h"
 
-class VulkanIDirect3D8Stub : public IDirect3D8 {
+class VulkanIDirect3D8Stub final : public IDirect3D8 {
 public:
     VulkanIDirect3D8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -34,7 +34,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DDevice8Stub : public IDirect3DDevice8 {
+class VulkanIDirect3DDevice8Stub final : public IDirect3DDevice8 {
 public:
     VulkanIDirect3DDevice8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -76,7 +76,7 @@ public:
     STDMETHOD_(HRESULT, Clear)(THIS_ DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3DCOLOR Color,float Z,DWORD Stencil) override;
     STDMETHOD_(HRESULT, SetTransform)(THIS_ D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix) override;
     STDMETHOD_(HRESULT, GetTransform)(THIS_ D3DTRANSFORMSTATETYPE State,D3DMATRIX* pMatrix) override;
-    STDMETHOD_(HRESULT, MultiplyTransform)(THIS_ D3DTRANSFORMSTATETYPE,CONST D3DMATRIX*) override;
+    STDMETHOD_(HRESULT, MultiplyTransform)(THIS_ D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix) override;
     STDMETHOD_(HRESULT, SetViewport)(THIS_ CONST D3DVIEWPORT8* pViewport) override;
     STDMETHOD_(HRESULT, GetViewport)(THIS_ D3DVIEWPORT8* pViewport) override;
     STDMETHOD_(HRESULT, SetMaterial)(THIS_ CONST D3DMATERIAL8* pMaterial) override;
@@ -108,7 +108,7 @@ public:
     STDMETHOD_(HRESULT, SetCurrentTexturePalette)(THIS_ UINT PaletteNumber) override;
     STDMETHOD_(HRESULT, GetCurrentTexturePalette)(THIS_ UINT *PaletteNumber) override;
     STDMETHOD_(HRESULT, DrawPrimitive)(THIS_ D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount) override;
-    STDMETHOD_(HRESULT, DrawIndexedPrimitive)(THIS_ D3DPRIMITIVETYPE,UINT minIndex,UINT NumVertices,UINT startIndex,UINT primCount) override;
+    STDMETHOD_(HRESULT, DrawIndexedPrimitive)(THIS_ D3DPRIMITIVETYPE PrimitiveType,UINT minIndex,UINT NumVertices,UINT startIndex,UINT primCount) override;
     STDMETHOD_(HRESULT, DrawPrimitiveUP)(THIS_ D3DPRIMITIVETYPE PrimitiveType,UINT PrimitiveCount,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride) override;
     STDMETHOD_(HRESULT, DrawIndexedPrimitiveUP)(THIS_ D3DPRIMITIVETYPE PrimitiveType,UINT MinVertexIndex,UINT NumVertexIndices,UINT PrimitiveCount,CONST void* pIndexData,D3DFORMAT IndexDataFormat,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride) override;
     STDMETHOD_(HRESULT, ProcessVertices)(THIS_ UINT SrcStartIndex,UINT DestIndex,UINT VertexCount,IDirect3DVertexBuffer8* pDestBuffer,DWORD Flags) override;
@@ -140,7 +140,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DSwapChain8Stub : public IDirect3DSwapChain8 {
+class VulkanIDirect3DSwapChain8Stub final : public IDirect3DSwapChain8 {
 public:
     VulkanIDirect3DSwapChain8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -154,7 +154,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DResource8Stub : public IDirect3DResource8 {
+class VulkanIDirect3DResource8Stub final : public IDirect3DResource8 {
 public:
     VulkanIDirect3DResource8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -174,7 +174,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DBaseTexture8Stub : public IDirect3DBaseTexture8 {
+class VulkanIDirect3DBaseTexture8Stub final : public IDirect3DBaseTexture8 {
 public:
     VulkanIDirect3DBaseTexture8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -197,7 +197,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DTexture8Stub : public IDirect3DTexture8 {
+class VulkanIDirect3DTexture8Stub final : public IDirect3DTexture8 {
 public:
     VulkanIDirect3DTexture8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -225,7 +225,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DVolumeTexture8Stub : public IDirect3DVolumeTexture8 {
+class VulkanIDirect3DVolumeTexture8Stub final : public IDirect3DVolumeTexture8 {
 public:
     VulkanIDirect3DVolumeTexture8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -253,7 +253,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DCubeTexture8Stub : public IDirect3DCubeTexture8 {
+class VulkanIDirect3DCubeTexture8Stub final : public IDirect3DCubeTexture8 {
 public:
     VulkanIDirect3DCubeTexture8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -281,7 +281,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DVertexBuffer8Stub : public IDirect3DVertexBuffer8 {
+class VulkanIDirect3DVertexBuffer8Stub final : public IDirect3DVertexBuffer8 {
 public:
     VulkanIDirect3DVertexBuffer8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -302,9 +302,11 @@ public:
     // COM lifetime. The D3D8 layer hands these out as raw
     // interface pointers, so the count has to be real.
     long refs_ = 1;
+
+    vk8s::BufferData buf_;
 };
 
-class VulkanIDirect3DIndexBuffer8Stub : public IDirect3DIndexBuffer8 {
+class VulkanIDirect3DIndexBuffer8Stub final : public IDirect3DIndexBuffer8 {
 public:
     VulkanIDirect3DIndexBuffer8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -325,9 +327,11 @@ public:
     // COM lifetime. The D3D8 layer hands these out as raw
     // interface pointers, so the count has to be real.
     long refs_ = 1;
+
+    vk8s::BufferData buf_;
 };
 
-class VulkanIDirect3DSurface8Stub : public IDirect3DSurface8 {
+class VulkanIDirect3DSurface8Stub final : public IDirect3DSurface8 {
 public:
     VulkanIDirect3DSurface8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;
@@ -347,7 +351,7 @@ public:
     long refs_ = 1;
 };
 
-class VulkanIDirect3DVolume8Stub : public IDirect3DVolume8 {
+class VulkanIDirect3DVolume8Stub final : public IDirect3DVolume8 {
 public:
     VulkanIDirect3DVolume8Stub() = default;
     STDMETHOD_(HRESULT, QueryInterface)(THIS_ REFIID riid, void** ppvObj) override;

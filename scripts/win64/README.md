@@ -24,9 +24,10 @@ Everything else is in the repository:
 
 ```
 Dependencies/x64-toolchain/atlmfc/   ATL + MFC x64, incl. the MBCS (ANSI) import libs
-Dependencies/x64-deps/               gamespy, min-dx8-sdk, stb, lzhl, zlib, gtest/gbench
+Dependencies/x64-deps/               gamespy, min-dx8-sdk, stb, lzhl, zlib, gtest/gbench,
+                                     vulkan-headers (official Khronos C headers)
 Core/.../WW3D2/vulkan/               Vulkan backend + generated D3D8 stub + D3DX compat
-scripts/win64/vulkan-abi/            probes + diff tool for the hand-written Vulkan ABI
+Core/.../WW3D2/vulkan/shaders/       GLSL sources; SPIR-V is checked in as vk8_shaders_spv.h
 ```
 
 ---
@@ -77,7 +78,7 @@ CMAKE_BUILD_PARALLEL_LEVEL=8 ./scripts/win64/build.sh build/verify-win64
 | `verify-pe.py` | Parses PE headers and fails if any file is not `PE32+` / `AMD64`. |
 | `fetch-atlmfc-x64.py` | Re-downloads and merges the ATL/MFC x64 packages from the official VS channel (only needed if the vendored snapshot is lost). |
 | `gen_dx8stub.py` | Regenerates `vulkan_d3d8_stub.{h,cpp}` from `d3d8.h`. Maintenance tool — the output is checked in. |
-| `check-vulkan-abi.sh` | Verifies the hand-written Vulkan declarations in `vulkan_min.h` against the ABI, three independent ways. See "Vulkan backend" below. |
+| `gen_shaders.py` | Compiles `vulkan/shaders/*` to SPIR-V and regenerates `vk8_shaders_spv.h`. Maintenance tool — the output is checked in, so the build needs no shader compiler. Needs `glslangValidator`. |
 
 ### Overriding toolchain locations
 
@@ -145,32 +146,21 @@ of `ww3d2/`**. Three pieces make that work:
    `vkGetDeviceProcAddr`, so **no Vulkan SDK and no `vulkan-1.lib`** are needed
    to build.
 
-3. **`vulkan_min.h`** — the API subset, declared by hand for the same reason.
-   These structs are ABI-critical: the loader and the ICD write them straight
-   into our memory.
+3. **`vk8_vulkan.h`** — includes the official Khronos headers, vendored under
+   `Dependencies/x64-deps/vulkan-headers/` with `VK_NO_PROTOTYPES`. Earlier
+   versions declared the API subset by hand; one missing field once made the
+   driver write past a struct and crash start-up, and the draw path needs far
+   more of the API, so the hand-written declarations (and the ABI-checking
+   scripts that guarded them) were replaced.
 
-### Verifying the hand-written declarations
-
-```bash
-./scripts/win64/check-vulkan-abi.sh              # all three checks
-./scripts/win64/check-vulkan-abi.sh --no-icd     # skip the GPU-dependent one
-```
-
-| Check | What it proves | Needs |
-|---|---|---|
-| `vulkan-abi/layout_probe.cpp` | `sizeof`/`offsetof` match the documented x64 layout (same numbers are `static_assert`ed in `vulkan_min.h`) | nothing |
-| `vulkan-abi/abidiff.py` | Member order, field widths and struct-vs-union for all 43 declarations match the authoritative Khronos `vulkan_core.h` | the header (downloaded to `build/vulkan-abi-cache/` on first run) |
-| `vulkan-abi/icd_probe.cpp` | Against the **real driver**: how many bytes `vkGetPhysicalDeviceProperties` actually writes, and whether each field lands on a plausible value | a Vulkan-capable GPU |
-
-**This matters more than it looks.** A missing 4-byte field in
-`VkPhysicalDeviceLimits` made `VkPhysicalDeviceProperties` 8 bytes short of the
-driver's 824, so the ICD wrote past the end of the struct, smashed the `/GS`
-stack cookie, and killed startup with `STATUS_STACK_BUFFER_OVERRUN`
-(`0xC0000409`). Every field we happened to read still looked correct, and
-zero-filling the buffer could not reveal it — trailing fields are legitimately
-zero. Only measuring the write extent with a sentinel-filled buffer exposed it.
-`static_assert`s now pin the layout, and `ValidateLimits()` in `vk8_core.cpp`
-re-checks the values at runtime (`limits layout: verified` in the diagnostics).
+4. **Draw path** — `vulkan_d3d8_draw.cpp` keeps the D3D8 device state (stream
+   source, indices, FVF, transforms, render states, viewport) and turns each
+   `Draw*Primitive*` call into a `VK8_DrawCall`. `vk8_core.cpp` opens the frame
+   lazily, copies the vertex/index data into a per-frame upload ring (D3D8's
+   "captured at draw time" semantics), picks a cached pipeline for the vertex
+   layout / topology / cull mode and records the draw. The shaders in
+   `vulkan/shaders/` emulate D3D8's conventions: row-vector matrices, +Y up in
+   clip space, integer pixel centres, `XYZRHW` window-space vertices.
 
 ### Running the smoke test
 
@@ -181,8 +171,16 @@ cd build/verify-win64/GeneralsMD && ./z_vk8_smoketest.exe
 Phase 0 checks the D3DX compatibility math headlessly (matrix inverse, FVF vertex
 sizes). Phase 1 drives `vk8_core` directly for 60 frames; Phase 2 does exactly what the
 game does (`LoadLibraryW(L"D3D8.DLL")` → `Direct3DCreate8` → `CreateDevice` →
-60× `BeginScene`/`Clear`/`EndScene`/`Present`). All phases must print `[PASS]` and the
-process must exit 0. Set `VK8_TRACE_STDERR=1` to stream the bring-up log live.
+60× `BeginScene`/`Clear`/`EndScene`/`Present`). Phase 3 draws through the D3D8
+interface (vertex/index buffers filled with `Lock`, `DrawIndexedPrimitive`,
+`DrawPrimitiveUP`, an `XYZRHW` quad), captures the presented frame and checks
+individual pixels for colour, orientation, culling and D3D8's pixel-centre rule; the
+frame is also written to `vk8_smoketest_phase3.bmp`. All phases must print `[PASS]`
+and the process must exit 0. Set `VK8_TRACE_STDERR=1` to stream the bring-up log live.
+
+The same test also runs on Linux under Wine with Mesa's software Vulkan driver
+(lavapipe), built with MinGW-w64; set `WINEDLLOVERRIDES=d3d8=n` so Wine loads
+the backend's `d3d8.dll` instead of its own.
 
 ---
 
@@ -245,14 +243,3 @@ incomplete. Re-run `python scripts/win64/fetch-atlmfc-x64.py`.
 
 **Configure tries to clone from github** — `Dependencies/x64-deps/` is
 missing or `RTS_OFFLINE_DEPS` was turned off.
-
-**`check-vulkan-abi.sh` says the Khronos header is unavailable** — check 2 needs
-`vulkan_core.h`, downloaded once into `build/vulkan-abi-cache/`. On a machine
-with no network, either copy that file in from elsewhere or run with
-`--no-icd`/accept the skip; checks 1 and 3 still run and are the ones that catch
-a layout that the driver disagrees with.
-
-**`check-vulkan-abi.sh` downloads fail with `schannel: server closed abruptly`**
-— raw.githubusercontent.com is flaky here. The script retries and rejects
-truncated downloads; if it gives up, fetch the file with any other tool and drop
-it at `build/vulkan-abi-cache/vulkan_core.h`.

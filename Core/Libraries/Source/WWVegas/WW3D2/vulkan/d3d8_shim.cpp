@@ -75,6 +75,32 @@ extern "C" __declspec(dllexport) unsigned D3D8Shim_RecreateCount(void)
     return VK8_RecreateCount();
 }
 
+extern "C" __declspec(dllexport) unsigned D3D8Shim_DrawCount(void)
+{
+    return VK8_DrawCount();
+}
+
+extern "C" __declspec(dllexport) unsigned D3D8Shim_DroppedDrawCount(void)
+{
+    return VK8_DroppedDrawCount();
+}
+
+// Frame capture: request before Present, read pixels (0xAARRGGBB) after it.
+extern "C" __declspec(dllexport) void D3D8Shim_RequestCapture(void)
+{
+    VK8_RequestCapture();
+}
+
+extern "C" __declspec(dllexport) int D3D8Shim_CaptureSize(unsigned* width, unsigned* height)
+{
+    return VK8_CaptureSize(width, height);
+}
+
+extern "C" __declspec(dllexport) int D3D8Shim_ReadCapturedPixel(unsigned x, unsigned y, unsigned* argb)
+{
+    return VK8_ReadCapturedPixel(x, y, argb);
+}
+
 BOOL APIENTRY DllMain(HMODULE, DWORD, LPVOID)
 {
     return TRUE;

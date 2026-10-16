@@ -350,6 +350,8 @@ HRESULT CreateDeviceFromPresentParams(D3DPRESENT_PARAMETERS* pp)
         height = (unsigned)GetSystemMetrics(SM_CYSCREEN);
     }
 
+    ResetDeviceState();
+
     // A failure here is reported through VK8_LastError(); the game keeps going
     // without a Vulkan device instead of dying at start-up.
     VK8_Init(pp->hDeviceWindow, width, height, HintFromD3DFormat(pp->BackBufferFormat));
@@ -359,6 +361,8 @@ HRESULT CreateDeviceFromPresentParams(D3DPRESENT_PARAMETERS* pp)
 HRESULT ResetFromPresentParams(D3DPRESENT_PARAMETERS* pp)
 {
     if (!pp) return D3DERR_INVALIDCALL;
+    // D3D8's Reset returns every render state, transform and binding to its default.
+    ResetDeviceState();
     if (VK8_IsReady()) {
         VK8_Resize(pp->BackBufferWidth, pp->BackBufferHeight);
     } else {
@@ -375,6 +379,7 @@ HRESULT Present()
 
 void OnDeviceReleased()
 {
+    ReleaseDeviceState();
     VK8_Shutdown();
 }
 

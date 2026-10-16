@@ -43,6 +43,34 @@
 
 ## 0.5 Current status (updated 2026-10-16)
 
+> **Update — M1 "first triangle" done (2026-10-16, afternoon).** The backend now
+> draws. `vulkan_d3d8_draw.cpp` implements real vertex/index buffers (`Lock`/
+> `Unlock`, `GetDesc`), the device state the draw path needs (stream source,
+> indices, FVF, transforms, render states, viewport) and all four draw calls
+> (`DrawPrimitive`, `DrawIndexedPrimitive` and both `UP` variants). `vk8_core`
+> records them: lazily opened frames, a per-frame upload ring, a pipeline cache
+> keyed by vertex layout / topology / cull mode, and SPIR-V shaders (GLSL under
+> `vulkan/shaders/`, compiled by `scripts/win64/gen_shaders.py` into the
+> checked-in `vk8_shaders_spv.h`). Supported so far: position (XYZ, XYZRHW,
+> XYZBn) and diffuse colour, all primitive types, cull mode, viewport.
+> Textures, lighting, blending, depth and render-target switching are next (M2).
+>
+> **Vulkan declarations changed.** `vulkan_min.h` (hand-written) is replaced by
+> the official Khronos headers, vendored in `Dependencies/x64-deps/vulkan-headers/`
+> and included through `vk8_vulkan.h` with `VK_NO_PROTOTYPES` — still no SDK
+> needed to build. The draw path needs dozens of additional structs, and the
+> hand-written approach is what caused the `maxViewports` stack-overflow crash
+> described below; `check-vulkan-abi.sh` and `scripts/win64/vulkan-abi/` were
+> removed with it. Switching immediately exposed a latent bug: the swapchain's
+> `compositeAlpha` could be given a whole bitmask instead of a single bit.
+>
+> **Verification.** `z_vk8_smoketest` gained Phase 3: it draws through the D3D8
+> interface, captures the presented frame, checks colour, orientation, culling
+> and D3D8's integer pixel-centre rule pixel by pixel, and saves the frame as
+> `vk8_smoketest_phase3.bmp`. The stub generator now reports 80 of 250 methods
+> with real behaviour (was 55). The sections below describe the state before
+> this update.
+
 **All 9 original build targets now compile and link under x64, and every artifact is genuine
 x64 `PE32+` (Machine `0x8664`), reproduced from an empty directory (see §9). Adding the Vulkan
 forwarder and smoke test brings the total to 11 artifacts:**

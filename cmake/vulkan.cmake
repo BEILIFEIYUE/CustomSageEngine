@@ -1,9 +1,11 @@
 # Vulkan rendering backend (replaces DirectX 8 entirely).
 #
 # Layout
-#   vulkan_min.h            hand-written minimal Vulkan declarations (no SDK)
-#   vk8_core.{h,cpp}        the real Vulkan instance/device/swapchain/present
+#   vk8_vulkan.h            includes the vendored Khronos headers (no SDK needed)
+#   vk8_core.{h,cpp}        the real Vulkan device/swapchain, draw recording, present
+#   vk8_shaders_spv.h       pre-compiled SPIR-V (scripts/win64/gen_shaders.py, from shaders/)
 #   vulkan_d3d8_support.*   D3D8 <-> Vulkan translation (caps, formats, present)
+#   vulkan_d3d8_draw.cpp    D3D8 buffers, device state and draw calls
 #   vulkan_d3d8_stub.*      generated D3D8 COM objects (scripts/win64/gen_dx8stub.py)
 #   vulkanbackend.cpp       Direct3DCreate8 / VulkanBackend_CreateD3D8
 #   d3d8_shim.cpp           builds d3d8.dll, a forwarder the engine loads by name
@@ -29,6 +31,7 @@ set(GGC_VULKAN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Core/Libraries/Source/WWVegas/WW
 add_library(core_vulkanbackend STATIC
     "${GGC_VULKAN_DIR}/vk8_core.cpp"
     "${GGC_VULKAN_DIR}/vulkan_d3d8_support.cpp"
+    "${GGC_VULKAN_DIR}/vulkan_d3d8_draw.cpp"
     "${GGC_VULKAN_DIR}/vulkan_d3d8_stub.cpp"
     "${GGC_VULKAN_DIR}/vulkanbackend.cpp"
     "${GGC_VULKAN_DIR}/d3dx8_compat.cpp"
@@ -37,6 +40,12 @@ add_library(core_vulkanbackend STATIC
 target_include_directories(core_vulkanbackend PUBLIC
     "${dx8_SOURCE_DIR}"
     "${GGC_VULKAN_DIR}"
+)
+
+# Official Khronos C headers, vendored (Apache-2.0 OR MIT).  Private: only the
+# backend's own sources include Vulkan; its public headers stay Vulkan-free.
+target_include_directories(core_vulkanbackend PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/Dependencies/x64-deps/vulkan-headers/include"
 )
 
 # DirectInput 8 is a plain Win32 API and the Windows SDK ships an x64 import library, so it

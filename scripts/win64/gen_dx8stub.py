@@ -68,6 +68,23 @@ for ln in lines:
         continue
 
 
+# A few declarations in d3d8.h leave parameters unnamed; hooks need the names.
+PARAM_OVERRIDES = {
+    ("IDirect3DDevice8", "DrawIndexedPrimitive"):
+        "THIS_ D3DPRIMITIVETYPE PrimitiveType,UINT minIndex,UINT NumVertices,UINT startIndex,UINT primCount",
+    ("IDirect3DDevice8", "MultiplyTransform"):
+        "THIS_ D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix",
+}
+for (iface, method), params in PARAM_OVERRIDES.items():
+    methods = interfaces[iface]["methods"]
+    for i, (ret, mn, _old, is_hr) in enumerate(methods):
+        if mn == method:
+            methods[i] = (ret, mn, params, is_hr)
+            break
+    else:
+        raise SystemExit("PARAM_OVERRIDES: %s::%s not found in d3d8.h" % (iface, method))
+
+
 def ancestors(name, seen=None):
     if seen is None:
         seen = []
@@ -124,14 +141,59 @@ HOOKS = {
         "    if (pNumPasses) *pNumPasses = 1;",
         "    return hr_ok();",
     ],
-    ("IDirect3DDevice8", "Clear"): [
-        "    // The real clear happens in the Vulkan render pass at Present time;",
-        "    // here we only record which colour the engine wants.",
-        "    if (Flags & D3DCLEAR_TARGET) VK8_SetClearColor(Color);",
-        "    return hr_ok();",
-    ],
+    ("IDirect3DDevice8", "Clear"):
+        ["    return vk8s::Clear(Count, pRects, Flags, Color, Z, Stencil);"],
     ("IDirect3DDevice8", "Present"):            ["    return vk8s::Present();"],
     ("IDirect3DDevice8", "Reset"):              ["    return vk8s::ResetFromPresentParams(pPresentationParameters);"],
+
+    # resources (vulkan_d3d8_draw.cpp)
+    ("IDirect3DDevice8", "CreateVertexBuffer"):
+        ["    return vk8s::CreateVertexBuffer(Length, Usage, FVF, Pool, ppVertexBuffer);"],
+    ("IDirect3DDevice8", "CreateIndexBuffer"):
+        ["    return vk8s::CreateIndexBuffer(Length, Usage, Format, Pool, ppIndexBuffer);"],
+    ("IDirect3DVertexBuffer8", "Lock"):
+        ["    return vk8s::LockBuffer(buf_, OffsetToLock, SizeToLock, ppbData, Flags);"],
+    ("IDirect3DVertexBuffer8", "GetDesc"):  ["    return vk8s::FillVertexBufferDesc(buf_, pDesc);"],
+    ("IDirect3DVertexBuffer8", "GetType"):  ["    return D3DRTYPE_VERTEXBUFFER;"],
+    ("IDirect3DIndexBuffer8", "Lock"):
+        ["    return vk8s::LockBuffer(buf_, OffsetToLock, SizeToLock, ppbData, Flags);"],
+    ("IDirect3DIndexBuffer8", "GetDesc"):   ["    return vk8s::FillIndexBufferDesc(buf_, pDesc);"],
+    ("IDirect3DIndexBuffer8", "GetType"):   ["    return D3DRTYPE_INDEXBUFFER;"],
+
+    # device state (vulkan_d3d8_draw.cpp)
+    ("IDirect3DDevice8", "SetStreamSource"):
+        ["    return vk8s::SetStreamSource(StreamNumber, pStreamData, Stride);"],
+    ("IDirect3DDevice8", "GetStreamSource"):
+        ["    return vk8s::GetStreamSource(StreamNumber, ppStreamData, pStride);"],
+    ("IDirect3DDevice8", "SetIndices"):     ["    return vk8s::SetIndices(pIndexData, BaseVertexIndex);"],
+    ("IDirect3DDevice8", "GetIndices"):     ["    return vk8s::GetIndices(ppIndexData, pBaseVertexIndex);"],
+    ("IDirect3DDevice8", "SetVertexShader"): ["    return vk8s::SetVertexShader(Handle);"],
+    ("IDirect3DDevice8", "GetVertexShader"): ["    return vk8s::GetVertexShader(pHandle);"],
+    ("IDirect3DDevice8", "SetTransform"):   ["    return vk8s::SetTransform(State, pMatrix);"],
+    ("IDirect3DDevice8", "GetTransform"):   ["    return vk8s::GetTransform(State, pMatrix);"],
+    ("IDirect3DDevice8", "MultiplyTransform"): ["    return vk8s::MultiplyTransform(State, pMatrix);"],
+    ("IDirect3DDevice8", "SetRenderState"): ["    return vk8s::SetRenderState(State, Value);"],
+    ("IDirect3DDevice8", "GetRenderState"): ["    return vk8s::GetRenderState(State, pValue);"],
+    ("IDirect3DDevice8", "SetViewport"):    ["    return vk8s::SetViewport(pViewport);"],
+    ("IDirect3DDevice8", "GetViewport"):    ["    return vk8s::GetViewport(pViewport);"],
+
+    # drawing (vulkan_d3d8_draw.cpp)
+    ("IDirect3DDevice8", "DrawPrimitive"):
+        ["    return vk8s::DrawPrimitive(PrimitiveType, StartVertex, PrimitiveCount);"],
+    ("IDirect3DDevice8", "DrawIndexedPrimitive"):
+        ["    return vk8s::DrawIndexedPrimitive(PrimitiveType, minIndex, NumVertices, startIndex, primCount);"],
+    ("IDirect3DDevice8", "DrawPrimitiveUP"):
+        ["    return vk8s::DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride);"],
+    ("IDirect3DDevice8", "DrawIndexedPrimitiveUP"): [
+        "    return vk8s::DrawIndexedPrimitiveUP(PrimitiveType, MinVertexIndex, NumVertexIndices, PrimitiveCount,",
+        "                                        pIndexData, IndexDataFormat, pVertexStreamZeroData, VertexStreamZeroStride);",
+    ],
+}
+
+# Per-class state, declared as data members of the generated stub class.
+MEMBERS = {
+    "IDirect3DVertexBuffer8": ["    vk8s::BufferData buf_;"],
+    "IDirect3DIndexBuffer8":  ["    vk8s::BufferData buf_;"],
 }
 
 # Release() needs side effects on the two owner objects.
@@ -174,7 +236,7 @@ H = ["""#pragma once
 
 for name in interfaces:
     stub = "Vulkan" + name + "Stub"
-    H.append(f"class {stub} : public {name} {{")
+    H.append(f"class {stub} final : public {name} {{")
     H.append("public:")
     H.append(f"    {stub}() = default;")
     for (mn, (ret, params, is_hr)) in flatten_methods(name):
@@ -183,6 +245,9 @@ for name in interfaces:
     H.append("    // COM lifetime. The D3D8 layer hands these out as raw")
     H.append("    // interface pointers, so the count has to be real.")
     H.append("    long refs_ = 1;")
+    if name in MEMBERS:
+        H.append("")
+        H.extend(MEMBERS[name])
     H.append("};")
     H.append("")
 

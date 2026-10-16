@@ -7,9 +7,14 @@
 // Vulkan types.  Everything here is implemented in vk8_core.cpp.
 //
 // Lifetime contract:
-//   VK8_Init()     -> VK8_Present()* -> VK8_Resize()* -> VK8_Shutdown()
+//   VK8_Init() -> { VK8_Clear() / VK8_DrawPrimitives() ... VK8_Present() }*
+//              -> VK8_Resize()* -> VK8_Shutdown()
 //   VK8_Init() may be called again after Shutdown; repeated Init while already
 //   initialised for the same window/size is a no-op.
+//
+// Frames are opened lazily: the first Clear or Draw after a Present acquires a
+// swapchain image and begins recording; Present submits and presents it.  A
+// Present with nothing recorded still presents a cleared frame.
 // ---------------------------------------------------------------------------
 #include <stddef.h>
 
@@ -92,10 +97,80 @@ int  VK8_Resize(unsigned width, unsigned height);
 void VK8_SetClearColor(unsigned d3dColorArgB);
 int  VK8_Present(void);                                     // 1 on success
 
+// Clears the colour target.  Before anything was drawn this frame the colour
+// becomes the render pass clear value (free); afterwards it is a real clear.
+void VK8_Clear(unsigned d3dColorArgB);
+
+// --- drawing ----------------------------------------------------------------
+// The D3D8 layer resolves FVF codes, primitive types and render states into
+// these plain values, so this module stays free of D3D8 types.
+typedef enum VK8_PositionType {
+    VK8_POSITION_XYZ    = 0,    // object space, transformed by `wvp`
+    VK8_POSITION_XYZRHW = 1     // already in window pixels (D3DFVF_XYZRHW)
+} VK8_PositionType;
+
+typedef struct VK8_VertexLayout {
+    unsigned stride;            // bytes per vertex
+    unsigned positionType;      // VK8_PositionType; position is always at offset 0
+    int      diffuseOffset;     // byte offset of the D3DCOLOR diffuse, -1 if absent
+} VK8_VertexLayout;
+
+typedef enum VK8_Topology {
+    VK8_TOPOLOGY_POINT_LIST     = 0,
+    VK8_TOPOLOGY_LINE_LIST      = 1,
+    VK8_TOPOLOGY_LINE_STRIP     = 2,
+    VK8_TOPOLOGY_TRIANGLE_LIST  = 3,
+    VK8_TOPOLOGY_TRIANGLE_STRIP = 4,
+    VK8_TOPOLOGY_TRIANGLE_FAN   = 5
+} VK8_Topology;
+
+typedef enum VK8_CullMode {
+    VK8_CULL_NONE = 0,          // D3DCULL_NONE
+    VK8_CULL_CW   = 1,          // D3DCULL_CW:  clockwise (as seen on screen) is removed
+    VK8_CULL_CCW  = 2           // D3DCULL_CCW: counter-clockwise is removed (D3D default)
+} VK8_CullMode;
+
+typedef struct VK8_Viewport {
+    unsigned x, y, width, height;   // window pixels
+    float    minZ, maxZ;
+} VK8_Viewport;
+
+typedef struct VK8_DrawCall {
+    VK8_VertexLayout layout;
+    unsigned topology;          // VK8_Topology
+    unsigned cullMode;          // VK8_CullMode
+
+    // Vertex data, starting at the first vertex the draw touches.  The data is
+    // copied into the frame's upload ring, so the caller may change it as soon
+    // as this returns (D3D8 Lock/Unlock semantics).
+    const void* vertices;
+    unsigned    vertexCount;
+
+    // Index data; indexSize 0 means a non-indexed draw of vertexCount vertices.
+    const void* indices;
+    unsigned    indexCount;
+    unsigned    indexSize;      // 0, 2 or 4
+    int         baseVertex;     // added to every index (vertex 0 == vertices[0])
+
+    float        wvp[16];       // world*view*projection, row-major, v' = v * M
+    VK8_Viewport viewport;
+} VK8_DrawCall;
+
+int VK8_DrawPrimitives(const VK8_DrawCall* call);           // 1 on success
+
+// --- frame capture (tests) --------------------------------------------------
+// Requests a copy of the next presented frame.  After that Present returns,
+// VK8_ReadCapturedPixel reads it back as 0xAARRGGBB.
+void VK8_RequestCapture(void);
+int  VK8_CaptureSize(unsigned* width, unsigned* height);    // 0 if nothing captured
+int  VK8_ReadCapturedPixel(unsigned x, unsigned y, unsigned* argb);
+
 // --- statistics -----------------------------------------------------------
 unsigned VK8_PresentCount(void);
 unsigned VK8_AcquireFailCount(void);
 unsigned VK8_RecreateCount(void);
+unsigned VK8_DrawCount(void);           // draws recorded since VK8_Init
+unsigned VK8_DroppedDrawCount(void);    // draws skipped (no pipeline, ring full...)
 
 // --- introspection --------------------------------------------------------
 int         VK8_GetDeviceInfo(VK8_DeviceInfo* out);

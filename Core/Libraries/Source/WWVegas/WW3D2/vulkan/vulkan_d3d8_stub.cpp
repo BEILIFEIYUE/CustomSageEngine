@@ -189,13 +189,11 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateCubeTexture(UINT Edg
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateVertexBuffer(UINT Length,DWORD Usage,DWORD FVF,D3DPOOL Pool,IDirect3DVertexBuffer8** ppVertexBuffer) {
-    if (ppVertexBuffer) *ppVertexBuffer = new VulkanIDirect3DVertexBuffer8Stub();
-    return hr_ok();
+    return vk8s::CreateVertexBuffer(Length, Usage, FVF, Pool, ppVertexBuffer);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateIndexBuffer(UINT Length,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DIndexBuffer8** ppIndexBuffer) {
-    if (ppIndexBuffer) *ppIndexBuffer = new VulkanIDirect3DIndexBuffer8Stub();
-    return hr_ok();
+    return vk8s::CreateIndexBuffer(Length, Usage, Format, Pool, ppIndexBuffer);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateRenderTarget(UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,BOOL Lockable,IDirect3DSurface8** ppSurface) {
@@ -248,30 +246,27 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::EndScene(void) {
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3DCOLOR Color,float Z,DWORD Stencil) {
-    // The real clear happens in the Vulkan render pass at Present time;
-    // here we only record which colour the engine wants.
-    if (Flags & D3DCLEAR_TARGET) VK8_SetClearColor(Color);
-    return hr_ok();
+    return vk8s::Clear(Count, pRects, Flags, Color, Z, Stencil);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetTransform(D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix) {
-    return hr_ok();
+    return vk8s::SetTransform(State, pMatrix);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetTransform(D3DTRANSFORMSTATETYPE State,D3DMATRIX* pMatrix) {
-    return hr_ok();
+    return vk8s::GetTransform(State, pMatrix);
 }
 
-HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::MultiplyTransform(D3DTRANSFORMSTATETYPE,CONST D3DMATRIX*) {
-    return hr_ok();
+HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::MultiplyTransform(D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix) {
+    return vk8s::MultiplyTransform(State, pMatrix);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetViewport(CONST D3DVIEWPORT8* pViewport) {
-    return hr_ok();
+    return vk8s::SetViewport(pViewport);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetViewport(D3DVIEWPORT8* pViewport) {
-    return hr_ok();
+    return vk8s::GetViewport(pViewport);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetMaterial(CONST D3DMATERIAL8* pMaterial) {
@@ -307,11 +302,11 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetClipPlane(DWORD Index,f
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetRenderState(D3DRENDERSTATETYPE State,DWORD Value) {
-    return hr_ok();
+    return vk8s::SetRenderState(State, Value);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetRenderState(D3DRENDERSTATETYPE State,DWORD* pValue) {
-    return hr_ok();
+    return vk8s::GetRenderState(State, pValue);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::BeginStateBlock(void) {
@@ -388,19 +383,20 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetCurrentTexturePalette(U
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount) {
-    return hr_ok();
+    return vk8s::DrawPrimitive(PrimitiveType, StartVertex, PrimitiveCount);
 }
 
-HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::DrawIndexedPrimitive(D3DPRIMITIVETYPE,UINT minIndex,UINT NumVertices,UINT startIndex,UINT primCount) {
-    return hr_ok();
+HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::DrawIndexedPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT minIndex,UINT NumVertices,UINT startIndex,UINT primCount) {
+    return vk8s::DrawIndexedPrimitive(PrimitiveType, minIndex, NumVertices, startIndex, primCount);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT PrimitiveCount,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride) {
-    return hr_ok();
+    return vk8s::DrawPrimitiveUP(PrimitiveType, PrimitiveCount, pVertexStreamZeroData, VertexStreamZeroStride);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT MinVertexIndex,UINT NumVertexIndices,UINT PrimitiveCount,CONST void* pIndexData,D3DFORMAT IndexDataFormat,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride) {
-    return hr_ok();
+    return vk8s::DrawIndexedPrimitiveUP(PrimitiveType, MinVertexIndex, NumVertexIndices, PrimitiveCount,
+                                        pIndexData, IndexDataFormat, pVertexStreamZeroData, VertexStreamZeroStride);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::ProcessVertices(UINT SrcStartIndex,UINT DestIndex,UINT VertexCount,IDirect3DVertexBuffer8* pDestBuffer,DWORD Flags) {
@@ -412,11 +408,11 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateVertexShader(CONST D
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetVertexShader(DWORD Handle) {
-    return hr_ok();
+    return vk8s::SetVertexShader(Handle);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetVertexShader(DWORD* pHandle) {
-    return hr_ok();
+    return vk8s::GetVertexShader(pHandle);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::DeleteVertexShader(DWORD Handle) {
@@ -440,19 +436,19 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetVertexShaderFunction(DW
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetStreamSource(UINT StreamNumber,IDirect3DVertexBuffer8* pStreamData,UINT Stride) {
-    return hr_ok();
+    return vk8s::SetStreamSource(StreamNumber, pStreamData, Stride);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetStreamSource(UINT StreamNumber,IDirect3DVertexBuffer8** ppStreamData,UINT* pStride) {
-    return hr_ok();
+    return vk8s::GetStreamSource(StreamNumber, ppStreamData, pStride);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetIndices(IDirect3DIndexBuffer8* pIndexData,UINT BaseVertexIndex) {
-    return hr_ok();
+    return vk8s::SetIndices(pIndexData, BaseVertexIndex);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetIndices(IDirect3DIndexBuffer8** ppIndexData,UINT* pBaseVertexIndex) {
-    return hr_ok();
+    return vk8s::GetIndices(ppIndexData, pBaseVertexIndex);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreatePixelShader(CONST DWORD* pFunction,DWORD* pHandle) {
@@ -933,11 +929,11 @@ void STDMETHODCALLTYPE VulkanIDirect3DVertexBuffer8Stub::PreLoad(void) {
 }
 
 D3DRESOURCETYPE STDMETHODCALLTYPE VulkanIDirect3DVertexBuffer8Stub::GetType(void) {
-    return (D3DRESOURCETYPE)0;
+    return D3DRTYPE_VERTEXBUFFER;
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DVertexBuffer8Stub::Lock(UINT OffsetToLock,UINT SizeToLock,BYTE** ppbData,DWORD Flags) {
-    return hr_ok();
+    return vk8s::LockBuffer(buf_, OffsetToLock, SizeToLock, ppbData, Flags);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DVertexBuffer8Stub::Unlock(void) {
@@ -945,7 +941,7 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DVertexBuffer8Stub::Unlock(void) {
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DVertexBuffer8Stub::GetDesc(D3DVERTEXBUFFER_DESC *pDesc) {
-    return hr_ok();
+    return vk8s::FillVertexBufferDesc(buf_, pDesc);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DIndexBuffer8Stub::QueryInterface(REFIID riid, void** ppvObj) {
@@ -996,11 +992,11 @@ void STDMETHODCALLTYPE VulkanIDirect3DIndexBuffer8Stub::PreLoad(void) {
 }
 
 D3DRESOURCETYPE STDMETHODCALLTYPE VulkanIDirect3DIndexBuffer8Stub::GetType(void) {
-    return (D3DRESOURCETYPE)0;
+    return D3DRTYPE_INDEXBUFFER;
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DIndexBuffer8Stub::Lock(UINT OffsetToLock,UINT SizeToLock,BYTE** ppbData,DWORD Flags) {
-    return hr_ok();
+    return vk8s::LockBuffer(buf_, OffsetToLock, SizeToLock, ppbData, Flags);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DIndexBuffer8Stub::Unlock(void) {
@@ -1008,7 +1004,7 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DIndexBuffer8Stub::Unlock(void) {
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DIndexBuffer8Stub::GetDesc(D3DINDEXBUFFER_DESC *pDesc) {
-    return hr_ok();
+    return vk8s::FillIndexBufferDesc(buf_, pDesc);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DSurface8Stub::QueryInterface(REFIID riid, void** ppvObj) {
