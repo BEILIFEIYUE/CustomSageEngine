@@ -1198,6 +1198,62 @@ static bool RecordCapture(VkCommandBuffer cmd)
     return true;
 }
 
+// --- frame dumps ------------------------------------------------------------------
+// Diagnostics for running the real game: VK8_DUMP_FRAMES="60,300,900" saves
+// those presented frames as BMPs into VK8_DUMP_DIR (default: current directory).
+static std::vector<unsigned> g_dumpFrames;
+static char g_dumpDir[MAX_PATH] = ".";
+
+static void LoadDumpSettings(void)
+{
+    static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    char buf[512] = {};
+    if (GetEnvironmentVariableA("VK8_DUMP_FRAMES", buf, sizeof(buf)) > 0) {
+        for (char* p = buf; *p;) {
+            char* end = nullptr;
+            const unsigned long n = std::strtoul(p, &end, 10);
+            if (end == p) { ++p; continue; }
+            g_dumpFrames.push_back((unsigned)n);
+            p = end;
+        }
+    }
+    GetEnvironmentVariableA("VK8_DUMP_DIR", g_dumpDir, sizeof(g_dumpDir));
+    if (!g_dumpDir[0]) std::strcpy(g_dumpDir, ".");
+}
+
+static bool DumpThisFrame(unsigned frame)
+{
+    for (unsigned f : g_dumpFrames) if (f == frame) return true;
+    return false;
+}
+
+static void WriteCaptureBmp(unsigned frame)
+{
+    char path[MAX_PATH + 32];
+    std::snprintf(path, sizeof(path), "%s\\vk8_frame_%05u.bmp", g_dumpDir, frame);
+    FILE* f = std::fopen(path, "wb");
+    if (!f) { Trace("dump: cannot write %s", path); return; }
+    BITMAPFILEHEADER fh = {};
+    BITMAPINFOHEADER ih = {};
+    ih.biSize = sizeof(ih);
+    ih.biWidth = (LONG)g.captureWidth;
+    ih.biHeight = -(LONG)g.captureHeight;    // top-down
+    ih.biPlanes = 1;
+    ih.biBitCount = 32;
+    ih.biCompression = BI_RGB;
+    ih.biSizeImage = g.captureWidth * g.captureHeight * 4u;
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof(fh) + sizeof(ih);
+    fh.bfSize = fh.bfOffBits + ih.biSizeImage;
+    std::fwrite(&fh, sizeof(fh), 1, f);
+    std::fwrite(&ih, sizeof(ih), 1, f);
+    std::fwrite(g.capturePixels.data(), 4, g.capturePixels.size(), f);   // 0xAARRGGBB == B,G,R,A bytes
+    std::fclose(f);
+    Trace("dump: frame %u -> %s (%ux%u, %u draws so far)", frame, path, g.captureWidth, g.captureHeight, g.drawCount);
+}
+
 // Converts the capture buffer to 0xAARRGGBB after the frame's fence signalled.
 static void ReadCapture(void)
 {
@@ -1393,6 +1449,7 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
         return 0;
     }
 
+    LoadDumpSettings();
     if (!InitTextureResources() || !InitDrawResources()) {
         Trace("FAIL: %s", g_error);
         return 0;
@@ -1538,7 +1595,9 @@ static int PresentImpl(void)
     g.frameOpen = false;
 
     g_api.CmdEndRenderPass(cmd);
-    const bool capture = g.captureRequested && g.swapchainCanCopy && RecordCapture(cmd);
+    const unsigned frameNumber = g.presentCount + 1;
+    const bool dump = DumpThisFrame(frameNumber);
+    const bool capture = (g.captureRequested || dump) && g.swapchainCanCopy && RecordCapture(cmd);
     if (g_api.EndCommandBuffer(cmd) != VK_SUCCESS) {
         SetError("vkEndCommandBuffer failed");
         return 0;
@@ -1565,6 +1624,7 @@ static int PresentImpl(void)
         g.captureRequested = false;
         if (g_api.WaitForFences(g.device, 1, &g.inFlight, VK_TRUE, 2000000000ull) == VK_SUCCESS) {
             ReadCapture();
+            if (dump) WriteCaptureBmp(frameNumber);
         }
     }
 
