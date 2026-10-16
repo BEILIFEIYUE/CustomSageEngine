@@ -73,7 +73,9 @@ enum { WIN_COLOR_UNDEFINED = GAME_COLOR_UNDEFINED };
 
 // WindowMsgData --------------------------------------------------------------
 //-----------------------------------------------------------------------------
-typedef UnsignedInt WindowMsgData;
+// TheSuperHackers @bugfix x64 port: window messages carry pointers (strings, structs) in their
+// data parameters, so the type must be pointer sized or the upper 32 bits are lost on 64-bit.
+typedef uintptr_t WindowMsgData;
 
 //-----------------------------------------------------------------------------
 enum WindowMsgHandledType CPP_11(: Int) { MSG_IGNORED, MSG_HANDLED };
