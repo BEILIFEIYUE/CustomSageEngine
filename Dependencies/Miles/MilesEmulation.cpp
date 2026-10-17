@@ -212,15 +212,25 @@ void unregisterVoice(Voice *v)
 }
 
 // --- master output --------------------------------------------------------------
-// Runs on the audio thread after all voices are mixed. Many simultaneous
-// explosions sum well above full scale; hard clipping there crackles, so peaks
-// above 0.8 are bent smoothly towards 1.0 instead.
-FILE *g_record = nullptr;   // MILES_EMU_RECORD=<file.raw>: mixed output, f32 interleaved
+// Runs on the audio thread after all voices are mixed.
+//
+// The game's mix runs hot: in the shell map battle, cannon fire and explosions
+// sum to 1.4x full scale. Clipping that (hard, or with a waveshaper) is the
+// "blown out" crackle on every shot. Instead the output gets a fixed headroom
+// (kMasterGain) and a stereo-linked peak limiter: gain drops within ~1 ms when
+// a peak would pass the ceiling and recovers over ~150 ms, so loud moments get
+// quieter instead of distorted. A final clamp only catches what the 1 ms attack
+// lets through.
+const float kMasterGain = 0.7f;
+const float kCeiling = 0.95f;
+float g_limiterGain = 1.0f;
+
+FILE *g_record = nullptr;   // MILES_EMU_RECORD=<file.raw>: final output, f32 interleaved
 
 // Mixer timing (MILES_EMU_TRACE): a callback that arrives much later than one
 // period after the previous one means the device ran dry (an audible dropout).
 LARGE_INTEGER g_lastCallback = {};
-unsigned g_lateCallbacks = 0, g_callbacks = 0;
+unsigned g_lateCallbacks = 0, g_callbacks = 0, g_limitedFrames = 0;
 double g_worstGapMs = 0.0;
 
 void noteCallbackTiming(ma_uint64 frameCount)
@@ -236,24 +246,38 @@ void noteCallbackTiming(ma_uint64 frameCount)
 	}
 	g_lastCallback = now;
 	if (++g_callbacks % 500 == 0)
-		trace("mixer: %u callbacks, %u late, worst gap %.1f ms", g_callbacks, g_lateCallbacks, g_worstGapMs);
+		trace("mixer: %u callbacks, %u late, worst gap %.1f ms, %u frames limited",
+			g_callbacks, g_lateCallbacks, g_worstGapMs, g_limitedFrames);
 }
 
-void softClip(void *, float *frames, ma_uint64 frameCount)
+void masterOutput(void *, float *frames, ma_uint64 frameCount)
 {
 	if (traceOn())
 		noteCallbackTiming(frameCount);
-	const ma_uint64 n = frameCount * ma_engine_get_channels(&g_engine);
-	if (g_record != nullptr)
-		std::fwrite(frames, sizeof(float), size_t(n), g_record);   // before clipping
-	for (ma_uint64 i = 0; i < n; ++i) {
-		const float x = frames[i];
-		const float ax = x < 0.0f ? -x : x;
-		if (ax > 0.8f) {
-			const float y = 0.8f + 0.2f * std::tanh((ax - 0.8f) / 0.2f);
-			frames[i] = x < 0.0f ? -y : y;
+	const ma_uint32 channels = ma_engine_get_channels(&g_engine);
+	const float rate = float(ma_engine_get_sample_rate(&g_engine));
+	const float attack = 1.0f - std::exp(-1.0f / (0.001f * rate));
+	const float release = 1.0f - std::exp(-1.0f / (0.150f * rate));
+	float g = g_limiterGain;
+	for (ma_uint64 f = 0; f < frameCount; ++f) {
+		float *x = frames + f * channels;
+		float peak = 0.0f;
+		for (ma_uint32 c = 0; c < channels; ++c) {
+			x[c] *= kMasterGain;
+			const float a = x[c] < 0.0f ? -x[c] : x[c];
+			if (a > peak) peak = a;
+		}
+		const float want = peak > kCeiling ? kCeiling / peak : 1.0f;
+		g += (want < g ? attack : release) * (want - g);
+		if (g < 0.999f) ++g_limitedFrames;
+		for (ma_uint32 c = 0; c < channels; ++c) {
+			const float y = x[c] * g;
+			x[c] = y > 1.0f ? 1.0f : (y < -1.0f ? -1.0f : y);
 		}
 	}
+	g_limiterGain = g;
+	if (g_record != nullptr)
+		std::fwrite(frames, sizeof(float), size_t(frameCount * channels), g_record);
 }
 
 // --- sound lifetime -----------------------------------------------------------
@@ -287,14 +311,27 @@ void releaseSound(Voice *v)
 	v->chainPending = false;
 }
 
+// Ends a sound with a 5 ms fade instead of cutting the waveform mid-cycle,
+// which clicks.
+void stopWithFade(Voice *v)
+{
+	ma_sound_stop_with_fade_in_pcm_frames(&v->pb().sound, ma_engine_get_sample_rate(&g_engine) / 200);
+}
+
 // The previous sound is still playing out its tail and a new one is about to be
 // attached: keep the old one in the other slot (silencing its end callback) and
 // free whatever that slot held before.
 bool retireForChain(Voice *v)
 {
 	Playback &old = v->pb();
-	if (!v->endNotified || !old.soundInit || !ma_sound_is_playing(&old.sound))
+	if (!old.soundInit || !ma_sound_is_playing(&old.sound))
 		return false;
+	const bool chain = v->endNotified;
+	if (!chain && v->started)
+		return false;   // still really playing: the caller replaces it outright
+	// Either the tail after the early end notification (continue gaplessly),
+	// or a sound the game just ended that is still fading out (let the fade
+	// finish; cutting it here is what made stolen voices pop).
 	ma_sound_set_end_callback(&old.sound, nullptr, nullptr);
 	v->cur ^= 1;
 	releasePlayback(v->pb());
@@ -302,7 +339,7 @@ bool retireForChain(Voice *v)
 	v->paused = false;
 	v->ended = false;
 	v->endNotified = false;
-	v->chainPending = true;
+	v->chainPending = chain;
 	return true;
 }
 
@@ -321,13 +358,23 @@ bool initSound(Voice *v, ma_data_source *source)
 		setError("no audio device");
 		return false;
 	}
-	const ma_uint32 flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
+	// 3D samples are panned by miniaudio's spatializer, which interpolates the
+	// channel gains as the direction changes (stepping the pan every frame for a
+	// fast helicopter or a shell flying past clicked). Distance attenuation is
+	// done here instead (applyMix), to keep the Miles min/max distance model.
+	const bool spatial = v->kind == VK_SAMPLE3D;
+	const ma_uint32 flags = spatial ? 0 : MA_SOUND_FLAG_NO_SPATIALIZATION;
 	if (ma_sound_init_from_data_source(&g_engine, source, flags, nullptr, &v->pb().sound) != MA_SUCCESS) {
 		setError("ma_sound_init_from_data_source failed");
 		return false;
 	}
 	v->pb().soundInit = true;
 	ma_sound_set_pan_mode(&v->pb().sound, ma_pan_mode_pan);
+	if (spatial) {
+		ma_sound_set_attenuation_model(&v->pb().sound, ma_attenuation_model_none);
+		ma_sound_set_doppler_factor(&v->pb().sound, 0.0f);
+		ma_sound_set_position(&v->pb().sound, v->position[0], v->position[1], v->position[2]);
+	}
 	ma_sound_set_end_callback(&v->pb().sound, onSoundEnd, v);
 	return true;
 }
@@ -338,49 +385,29 @@ float clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
 // "Miles Fast 2D Positional Audio": full volume inside the minimum distance,
 // 1/r falloff beyond it, silent beyond the maximum distance; panned by the
 // direction to the sample relative to the listener's facing.
-void positional(const Voice *v, float *gain, float *pan)
+float positionalGain(const Voice *v)
 {
-	*gain = 1.0f;
-	*pan = 0.5f;
 	if (g_listener == nullptr)
-		return;
+		return 1.0f;
 	const float dx = v->position[0] - g_listener->position[0];
 	const float dy = v->position[1] - g_listener->position[1];
 	const float dz = v->position[2] - g_listener->position[2];
 	const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-	if (dist > v->maxDistance) {
-		*gain = 0.0f;
-	} else if (dist > v->minDistance && dist > 0.0f) {
-		*gain = v->minDistance / dist;
-	}
-	// The listener's right, on the ground plane (world z is up).
-	float fx = g_listener->face[0], fy = g_listener->face[1];
-	const float flen = std::sqrt(fx * fx + fy * fy);
-	const float hdist = std::sqrt(dx * dx + dy * dy);
-	if (flen > 1e-6f && hdist > 1e-6f) {
-		fx /= flen;
-		fy /= flen;
-		const float rx = fy, ry = -fx;
-		float side = (dx * rx + dy * ry) / hdist;   // -1 left .. +1 right
-		// Near the listener the direction flips quickly as things move; fade
-		// the panning out inside the minimum distance so it cannot jump.
-		const float nearDist = v->minDistance > 1.0f ? v->minDistance : 1.0f;
-		if (hdist < nearDist)
-			side *= hdist / nearDist;
-		*pan = clamp01(0.5f + 0.5f * side);
-	}
+	if (dist > v->maxDistance)
+		return 0.0f;
+	if (dist > v->minDistance && dist > 0.0f)
+		return v->minDistance / dist;
+	return 1.0f;
 }
 
 void applyMix(Voice *v)
 {
 	if (!v->pb().soundInit)
 		return;
-	float gain = v->volume, pan = v->pan;
+	float gain = v->volume;
 	if (v->kind == VK_SAMPLE3D) {
-		float g, p;
-		positional(v, &g, &p);
-		gain *= g * (1.0f - 0.5f * clamp01(v->occlusion));
-		pan = p;
+		gain *= positionalGain(v) * (1.0f - 0.5f * clamp01(v->occlusion));
+		ma_sound_set_position(&v->pb().sound, v->position[0], v->position[1], v->position[2]);
 	}
 	// Gain goes through the sound's fader: a playing sound glides to the new gain
 	// over ~10 ms (3D sounds get a new gain every frame as units and the camera
@@ -393,7 +420,8 @@ void applyMix(Voice *v)
 	} else {
 		ma_sound_set_fade_in_pcm_frames(&v->pb().sound, target, target, 0);
 	}
-	ma_sound_set_pan(&v->pb().sound, pan * 2.0f - 1.0f);
+	if (v->kind != VK_SAMPLE3D)
+		ma_sound_set_pan(&v->pb().sound, v->pan * 2.0f - 1.0f);
 	if (v->nativeRate > 0 && v->playbackRate > 0)
 		ma_sound_set_pitch(&v->pb().sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
 }
@@ -612,16 +640,33 @@ void freeDeadVoices()
 	g_dead.clear();
 }
 
+// Makes the current slot free for a new sound without cutting what is audible:
+// a chain tail or a fading sound moves to the other slot and finishes there; a
+// sound that is still really playing is faded out there.
+void detachForNewSound(Voice *v)
+{
+	if (retireForChain(v))
+		return;
+	Playback &cur = v->pb();
+	if (cur.soundInit && ma_sound_is_playing(&cur.sound)) {
+		stopWithFade(v);
+		v->started = false;
+		retireForChain(v);
+		return;
+	}
+	// Only the current slot: the other one may hold a tail or a fade-out.
+	releasePlayback(cur);
+	v->started = false;
+	v->paused = false;
+	v->ended = false;
+	v->endNotified = false;
+}
+
 // Attaches a PCM WAV image to a sample voice (the game keeps the image alive
 // while the sample plays).
 bool attachImage(Voice *v, const void *image)
 {
-	if (!retireForChain(v)) {
-		if (v->chainPending)
-			releasePlayback(v->pb());   // keep the tail playing in the other slot
-		else
-			releaseSound(v);
-	}
+	detachForNewSound(v);
 	AILSOUNDINFO info;
 	if (!parseWav(image, &info) || info.format != WAVE_FORMAT_PCM || (info.bits != 8 && info.bits != 16)) {
 		char msg[128];
@@ -643,13 +688,6 @@ bool attachImage(Voice *v, const void *image)
 	}
 	applyMix(v);
 	return true;
-}
-
-// Ends a sound with a 5 ms fade instead of cutting the waveform mid-cycle,
-// which clicks.
-void stopWithFade(Voice *v)
-{
-	ma_sound_stop_with_fade_in_pcm_frames(&v->pb().sound, ma_engine_get_sample_rate(&g_engine) / 200);
 }
 
 void startVoice(Voice *v)
@@ -825,7 +863,7 @@ S32 AIL_quick_startup(S32 use_digital, S32 use_MIDI, U32 output_rate, S32 output
 		return 0;
 	if (!g_engineInit) {
 		ma_engine_config cfg = ma_engine_config_init();
-		cfg.onProcess = softClip;
+		cfg.onProcess = masterOutput;
 		// Let the device run at its native rate and channel count; miniaudio
 		// resamples every voice, so the game's 22/44 kHz requests need no match.
 		(void)output_rate;
@@ -942,8 +980,7 @@ void AIL_init_sample(HSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sampleOf(sample)) {
-		if (!retireForChain(v))
-			releaseSound(v);
+		detachForNewSound(v);
 		v->volume = 1.0f;
 		v->pan = 0.5f;
 		v->loopCount = 1;
@@ -1342,6 +1379,8 @@ void AIL_set_3D_position(H3DPOBJECT obj, F32 X, F32 Y, F32 Z)
 	v->position[0] = X;
 	v->position[1] = Y;
 	v->position[2] = Z;
+	if (v == g_listener && g_engineInit)
+		ma_engine_listener_set_position(&g_engine, 0, X, Y, Z);
 	if (v == g_listener) {
 		for (Voice *s : g_voices)
 			if (s->kind == VK_SAMPLE3D)
@@ -1360,6 +1399,12 @@ void AIL_set_3D_orientation(H3DPOBJECT obj, F32 X_face, F32 Y_face, F32 Z_face, 
 	v->face[0] = X_face;
 	v->face[1] = Y_face;
 	v->face[2] = Z_face;
+	if (v == g_listener && g_engineInit) {
+		// The game passes up = (0,0,-1) in Miles' left-handed convention; in
+		// miniaudio's right-handed one the same "right" comes from up = +z.
+		ma_engine_listener_set_direction(&g_engine, 0, X_face, Y_face, Z_face);
+		ma_engine_listener_set_world_up(&g_engine, 0, 0.0f, 0.0f, 1.0f);
+	}
 	if (v == g_listener) {
 		for (Voice *s : g_voices)
 			if (s->kind == VK_SAMPLE3D)
