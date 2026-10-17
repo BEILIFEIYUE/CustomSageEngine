@@ -15,6 +15,8 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 
@@ -307,6 +309,28 @@ unsigned VulkanFormat(D3DFORMAT f)
     return VK8_TEXFMT_BGRA8;
 }
 
+// Diagnostics: VK8_DUMP_TEXTURES=<format number> (e.g. 26 for A4R4G4B4) writes
+// the first uploads of level 0 of textures in that format as raw ARGB files
+// "vk8_tex_NNN_<w>x<h>.raw" into VK8_DUMP_DIR.  Off unless the variable is set.
+void DumpUpload(const TextureData& t, UINT level, UINT w, UINT h, const unsigned* argb)
+{
+    static int s_format = -1;
+    static char s_dir[MAX_PATH] = ".";
+    static unsigned s_count = 0;
+    if (s_format == -1) {
+        char buf[32] = {};
+        s_format = GetEnvironmentVariableA("VK8_DUMP_TEXTURES", buf, sizeof(buf)) > 0 ? atoi(buf) : 0;
+        if (GetEnvironmentVariableA("VK8_DUMP_DIR", s_dir, sizeof(s_dir)) == 0) std::strcpy(s_dir, ".");
+    }
+    if (s_format <= 0 || level != 0 || (int)t.format != s_format || s_count >= 200) return;
+    char path[MAX_PATH + 64];
+    std::snprintf(path, sizeof(path), "%s\\vk8_tex_%03u_%ux%u.raw", s_dir, s_count++, w, h);
+    if (FILE* f = std::fopen(path, "wb")) {
+        std::fwrite(argb, 4, (size_t)w * h, f);
+        std::fclose(f);
+    }
+}
+
 // Pushes one mip level from the CPU copy to the Vulkan image.
 void UploadLevel(TextureData& t, UINT level)
 {
@@ -320,6 +344,7 @@ void UploadLevel(TextureData& t, UINT level)
     }
     std::vector<unsigned> argb((size_t)w * h);
     DecodeLevel(t.format, data.data(), w, h, argb.data());   // ARGB in memory == BGRA bytes
+    DumpUpload(t, level, w, h, argb.data());
     VK8_UploadTexture(t.vk, level, argb.data(), argb.size() * 4u);
 }
 
