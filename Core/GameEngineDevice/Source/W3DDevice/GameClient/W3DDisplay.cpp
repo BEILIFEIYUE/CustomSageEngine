@@ -111,6 +111,7 @@ static void drawFramerateBar();
 #endif
 
 #include "WinMain.h"
+#include "W3DDevice/GameClient/RA3/RA3ModelPreview.h"
 
 
 // DEFINE AND ENUMS ///////////////////////////////////////////////////////////
@@ -2125,6 +2126,9 @@ AGAIN:
 					m_profilerFrameCapture->Capture(getWidth(), getHeight());
 				}
 #endif
+				// Red Alert 3 model preview (-ra3view), drawn over everything else
+				RA3ModelPreview::render(getWidth(), getHeight());
+
 				// render is all done!
 				WW3D::End_Render();
 			}

@@ -263,6 +263,7 @@ struct State {
     uint64_t                 nextTextureId = 1;
     std::vector<Texture*>    retired;           // waiting for the GPU to finish with them
     Texture*                 whiteTexture = nullptr;   // bound to stages without a texture
+    Texture*                 greyCube = nullptr;       // bound to cube samplers of programs without a texture
     bool                     bcSupported = false;
 
     VkCommandPool   uploadPool = VK_NULL_HANDLE;
@@ -320,6 +321,11 @@ void DestroyDrawResources();
 void DestroyPipelines();
 void ResetFrameDescriptors();
 int  DrawImpl(const VK8_DrawCall* call);
+
+void DestroyPrograms();                     // vk8_program.cpp
+void DestroyProgramPipelines();
+void ResetProgramDescriptors();
+int  DrawProgramImpl(const VK8_ProgramDraw* draw);
 
 bool InitTextureResources();                // vk8_texture.cpp
 void DestroyTextureResources();

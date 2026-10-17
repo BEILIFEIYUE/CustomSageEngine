@@ -574,6 +574,8 @@ public:
 	AsciiString m_ra3GameDir;	///< -ra3game: Red Alert 3 installation folder (see SageAssetManager.h)
 	AsciiString m_ra3ModSkuDef;	///< -ra3mod: .skudef of a Red Alert 3 mod
 	AsciiString m_ra3Language;	///< -ra3lang: language of the RA3 .skudef files (english, chinese_t, ...)
+	AsciiString m_ra3View;		///< -ra3view: W3DContainer drawn by RA3ModelPreview
+	AsciiString m_ra3Color;		///< -ra3color: its team colour, RRGGBB
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

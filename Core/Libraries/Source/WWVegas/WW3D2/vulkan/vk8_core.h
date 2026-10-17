@@ -263,6 +263,104 @@ typedef struct VK8_DrawCall {
 
 int VK8_DrawPrimitives(const VK8_DrawCall* call);           // 1 on success
 
+// --- shader programs ----------------------------------------------------------
+// A vertex + fragment shader pair given as SPIR-V, used for Red Alert 3's effects
+// (tools/ra3shaders converts them).  The interface the shaders must follow:
+//   set 0, binding 0          uniform buffer of float4 "registers" (both stages)
+//   set 0, binding 1 + n      combined image sampler n (both stages)
+//   vertex inputs             the locations given in VK8_ProgramAttribute
+// Clip space is D3D's: the vertex shader must flip Y (DXC -fvk-invert-y).
+typedef unsigned long long VK8_Program;
+
+#define VK8_MAX_PROGRAM_SAMPLERS   16
+#define VK8_MAX_PROGRAM_ATTRIBUTES 16
+#define VK8_MAX_PROGRAM_CONSTANTS  8
+
+typedef enum VK8_SamplerKind {
+    VK8_SAMPLER_2D   = 0,
+    VK8_SAMPLER_CUBE = 1,       // nothing bound -> a grey cube
+    VK8_SAMPLER_3D   = 2        // not supported yet: binds nothing
+} VK8_SamplerKind;
+
+typedef enum VK8_AttributeFormat {
+    VK8_ATTR_FLOAT1 = 1, VK8_ATTR_FLOAT2 = 2, VK8_ATTR_FLOAT3 = 3, VK8_ATTR_FLOAT4 = 4,
+    VK8_ATTR_UBYTE4N = 5,       // 4 bytes, 0..255 -> 0..1 (in memory order)
+    VK8_ATTR_UBYTE4  = 6        // 4 bytes, 0..255 as floats (D3DDECLTYPE_UBYTE4)
+} VK8_AttributeFormat;
+
+typedef struct VK8_ProgramAttribute {
+    unsigned location;
+    unsigned format;            // VK8_AttributeFormat
+    unsigned offset;            // inside a vertex
+} VK8_ProgramAttribute;
+
+// An input the vertices do not have: the same value for every vertex.
+typedef struct VK8_ProgramConstant {
+    unsigned location;
+    float    value[4];
+} VK8_ProgramConstant;
+
+typedef struct VK8_ProgramSampler {
+    VK8_Texture texture;        // 0 = white (2D) / grey (cube)
+    unsigned addressU, addressV, addressW;      // D3DTADDRESS_*
+    unsigned magFilter, minFilter, mipFilter;   // D3DTEXF_*
+    unsigned maxAnisotropy;
+} VK8_ProgramSampler;
+
+typedef struct VK8_ProgramDraw {
+    VK8_Program program;
+    unsigned    topology;       // VK8_Topology
+
+    unsigned    stride;
+    unsigned    attributeCount;
+    VK8_ProgramAttribute attributes[VK8_MAX_PROGRAM_ATTRIBUTES];
+    unsigned    constantCount;
+    VK8_ProgramConstant  constants[VK8_MAX_PROGRAM_CONSTANTS];
+
+    const void* vertices;       // copied, like VK8_DrawCall
+    unsigned    vertexCount;
+    const void* indices;
+    unsigned    indexCount;
+    unsigned    indexSize;      // 0, 2 or 4
+    int         baseVertex;
+
+    const float* registers;     // registerCount float4s
+    unsigned     registerCount;
+
+    VK8_ProgramSampler samplers[VK8_MAX_PROGRAM_SAMPLERS];   // the program's samplerCount are used
+
+    VK8_Viewport    viewport;
+    VK8_RenderState state;      // cull, depth, blend and colour write; alpha test is the shader's job
+} VK8_ProgramDraw;
+
+// samplerKinds: samplerCount VK8_SamplerKind values (binding 1 + n).
+VK8_Program VK8_CreateProgram(const void* vertexSpirv, size_t vertexBytes,
+                              const void* fragmentSpirv, size_t fragmentBytes,
+                              unsigned samplerCount, const unsigned* samplerKinds);
+void        VK8_DestroyProgram(VK8_Program program);
+int         VK8_DrawProgram(const VK8_ProgramDraw* draw);      // 1 on success
+
+// The game reaches the backend through d3d8.dll (d3d8_shim.cpp), which has its own
+// copy of it.  The DLL exports D3D8Shim_ProgramApi() returning this table, so code
+// in the executable talks to the instance the D3D8 device actually uses.
+typedef struct VK8_ProgramApi {
+    unsigned    size;           // sizeof(VK8_ProgramApi)
+    int         (*IsReady)(void);
+    int         (*SupportsBC)(void);
+    int         (*GetDisplayInfo)(VK8_DisplayInfo* out);
+    VK8_Texture (*CreateTexture)(unsigned width, unsigned height, unsigned levels, unsigned format);
+    int         (*UploadTexture)(VK8_Texture texture, unsigned level, const void* data, size_t bytes);
+    void        (*DestroyTexture)(VK8_Texture texture);
+    VK8_Program (*CreateProgram)(const void*, size_t, const void*, size_t, unsigned, const unsigned*);
+    void        (*DestroyProgram)(VK8_Program program);
+    int         (*DrawProgram)(const VK8_ProgramDraw* draw);
+    void        (*Clear)(unsigned flags, unsigned d3dColorArgB, float z, unsigned stencil,
+                         const VK8_Rect* rects, unsigned count);
+    const char* (*LastError)(void);
+} VK8_ProgramApi;
+
+const VK8_ProgramApi* VK8_GetProgramApi(void);
+
 // --- frame capture (tests) --------------------------------------------------
 // Requests a copy of the next presented frame.  After that Present returns,
 // VK8_ReadCapturedPixel reads it back as 0xAARRGGBB.

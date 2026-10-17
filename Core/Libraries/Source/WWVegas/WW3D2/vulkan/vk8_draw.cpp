@@ -583,6 +583,7 @@ void vk8::DestroyPipelines()
     }
     g.pipelines.clear();
     g.boundPipeline = VK_NULL_HANDLE;
+    DestroyProgramPipelines();   // shader programs are built against the same render pass
 }
 
 void vk8::ResetFrameDescriptors()
@@ -590,6 +591,7 @@ void vk8::ResetFrameDescriptors()
     for (VkDescriptorPool pool : g.descriptorPools) g_api.ResetDescriptorPool(g.device, pool, 0);
     g.descriptorPoolInUse = 0;
     g.boundSet = VK_NULL_HANDLE;
+    ResetProgramDescriptors();
     std::fill(g.lastViews, g.lastViews + VK8_MAX_STAGES, (VkImageView)VK_NULL_HANDLE);
     std::fill(g.lastSamplers, g.lastSamplers + VK8_MAX_STAGES, (VkSampler)VK_NULL_HANDLE);
 }
@@ -598,6 +600,7 @@ void vk8::DestroyDrawResources()
 {
     if (g.device == VK_NULL_HANDLE) return;
     DestroyPipelines();
+    DestroyPrograms();
     for (VkDescriptorPool pool : g.descriptorPools) g_api.DestroyDescriptorPool(g.device, pool, nullptr);
     g.descriptorPools.clear();
     g.descriptorPoolInUse = 0;

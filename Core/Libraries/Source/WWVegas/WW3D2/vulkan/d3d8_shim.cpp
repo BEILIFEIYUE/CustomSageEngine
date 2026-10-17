@@ -114,3 +114,10 @@ BOOL APIENTRY DllMain(HMODULE, DWORD, LPVOID)
 {
     return TRUE;
 }
+
+// Shader programs and textures for the Red Alert 3 renderer in the executable
+// (see VK8_ProgramApi in vk8_core.h).
+extern "C" __declspec(dllexport) const VK8_ProgramApi* D3D8Shim_ProgramApi(void)
+{
+    return VK8_GetProgramApi();
+}

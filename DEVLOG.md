@@ -64,6 +64,22 @@
   - RA3 Epic War 1.8：2190 个资源、34 种类型，92708 个字段一致，313 处不一致或缺失（99.7%），剩下的基本是源码自身的重复定义、覆盖等问题。
 - **未做**：美术资源（模型、贴图、动画）、AudioFile、Video。（后续已补上，见下一条）
 
+### RA3 渲染第一步：着色器转换 + Vulkan 着色器程序 + 画出一个原版单位
+- **目标**：用 RA3 自己的着色器，在引擎里画出 RA3 的模型。
+- **修改**：
+  - **着色器转换**（`tools/ra3shaders/`，说明见其 README）：
+    - `fx2spirv.py` 把 D3D9 Effect 改写成现代 HLSL，用 DXC 编成 SPIR-V。参数按 D3D9 寄存器布局放进一个常量块，sampler 改为 combined image sampler，顶点和阶段间变量按语义固定 location，alpha test 改在像素着色器里做。
+    - `pack_effects.py` 把选中的 Effect 打包成 `RA3EffectData.cpp`（12 个 Effect，SPIR-V 1.4 MB）。
+    - 89 个 `.fx` 中 59 个全部编译通过（单位、建筑、步兵、DefaultW3D 等）。
+  - **Vulkan 后端**新增着色器程序接口（`vk8_program.cpp`，`VK8_CreateProgram` / `VK8_DrawProgram`）：每个程序有自己的描述符布局，管线按顶点布局和渲染状态缓存；顶点数据缺少的输入用 stride 0 的常量绑定补上；新增灰色默认立方体贴图。
+  - **d3d8.dll** 导出 `D3D8Shim_ProgramApi()`：游戏通过 d3d8.dll 用的是 DLL 里那份后端，exe 必须经它调用。
+  - **SageW3D**（只依赖标准库）：读取 W3DContainer / W3DHierarchy / W3DMesh（顶点缓冲与声明、三角形、FXShader 材质常量）/ Texture（DDS）。
+  - **RA3ModelPreview**：`-ra3view <W3DContainer>` 在屏幕右下角画出这个模型（静止姿势、默认灯光、`-ra3color` 队伍色），慢慢旋转。
+- **验证**：
+  - stream_test 在原版数据上读取全部 1555 个网格、578 个容器、560 个骨架、1003 张贴图，没有失败。
+  - 游戏内 `-ra3game C:/personal/56134 -ra3view AUANTIVEHICLEVEHICLETECH1_SKN`：守护者坦克的 3 个部件（ObjectsAllied、ObjectsAlliedTread、DefaultW3D）都正常画出，有贴图、法线贴图光照和蓝色队伍色。
+- **未做**：动画、立方体环境贴图、阴影、点光源；没有转换的 Effect（粒子、地形等）。
+
 ### RA3 加载层：读取完整的原版 RA3（补丁链、压缩、链接资源），Mod 叠加其上
 - **目标**：走原生路线的第一步——引擎能读原版 RA3 1.12 的全部资源，Mod 叠在上面，引用全部能解析。
 - **结论**（格式见 `tools/sage/README.md`"原版游戏的数据怎么拼起来"）：

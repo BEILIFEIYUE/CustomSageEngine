@@ -1,0 +1,44 @@
+# ra3shaders：把红警3的 D3D9 着色器转成 Vulkan SPIR-V
+
+RA3 的着色器是 D3D9 Effect 文件（`.fx`）：Shader Model 2/3 的 HLSL，再加上 Effect 框架的语法（texture/sampler_state 声明、注解、着色器数组、technique/pass）。DXC 和 glslang 都不认这些写法，所以要先转换。
+
+源文件在 SDK 的 `CnC_Modding_Support\Red Alert 3\Shaders`（89 个 `.fx`，19 个 `.fxh`）。转换只在开发时离线做一次，结果放进仓库，游戏构建不需要 DXC。
+
+## 用法
+
+需要能输出 SPIR-V 的 DXC：用微软 GitHub 发布的版本或 Vulkan SDK 里的版本。Windows SDK 自带的 dxc 不行，它没有 SPIR-V 输出。
+
+```bash
+SH=".../CnC_Modding_Support/Red Alert 3/Shaders"
+python tools/ra3shaders/fx2spirv.py "$SH/ObjectsAllied.fx" ... --include "$SH" --out build/ra3fx --dxc dxc.exe
+python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniques Default \
+       --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
+```
+
+`fx2spirv.py` 为每个 Effect 输出转换后的 HLSL、SPIR-V 和一份 JSON 说明。`pack_effects.py` 把选中的 Effect 打包成引擎用的 C++ 数据。数据结构见 `RA3EffectData.h`。
+
+目前打包的 Effect：ObjectsAllied、ObjectsAlliedTread、ObjectsSoviet、ObjectsJapan、ObjectsGeneric、Infantry、BuildingsAllied/Soviet/Japan/Generic、DefaultW3D、BasicW3D，只保留 `Default`（高画质）technique。生成的 .cpp 约 4.5 MB，其中 SPIR-V 1.4 MB。
+
+## 转换做了什么
+
+1. **预处理**：用 `dxc -P`，定义 `_WW3D_`（游戏里编译）和 `EA_PLATFORM_WINDOWS`。
+2. **解析顶层**：结构体、函数、全局参数、贴图/采样器、着色器数组、technique/pass。
+3. **改写成现代 HLSL**：
+   - **参数**：全部放进一个 float4 数组 `_c[]`（Vulkan 常量块，binding 0），布局与 D3D9 常量寄存器相同。`RegisterMap.fxh` 里显式指定的寄存器保留原编号，其余从 256 起往后排。每个入口先把寄存器复制到同名的 static 变量，原代码不用改。矩阵按 column_major 存放（每列一个寄存器）。`WorldBones` 这类 float4 数组直接改写成 `_c[基址 + i]`，不复制。
+   - **采样器**：每个 sampler 变成一个 combined image sampler（binding 1 起）。`sampler2D`/`tex2D` 等用小结构体和辅助函数模拟。
+   - **顶点输入和阶段间变量**：按 D3D9 语义分配固定 location（`POSITION0`=0、`NORMAL0`=2、`TEXCOORDn`=10+n……），所以任何顶点着色器都能接任何像素着色器。
+   - **入口**：`compile vs_3_0 VS_H(1, 0)` 里的编译期参数由生成的 `_main` 传入。
+   - **透明度测试**：D3D9 的 alpha test 在 Vulkan 里没有，改在像素着色器里 discard。保留寄存器的 x=开关、y=参考值、z=比较函数、w=1 时输出转回 gamma 空间（交换链不是 sRGB 时）。
+   - **Y 轴**：D3D 的裁剪空间 Y 向上，编译时加 `-fvk-invert-y`。
+   - **只编译入口用得到的函数**：FXC 忽略死代码里的错误（比如单骨骼时 `Position[1]` 越界），DXC 不会。
+4. **编译**：每个 pass 用到的着色器都编成 SPIR-V。
+5. **JSON 说明**：参数（寄存器、SasBindAddress、默认值）、采样器（绑定和状态）、technique/pass（渲染状态，以及着色器数组怎么按 `NumJointsPerVertex`、`HasRecolorColors` 等参数选取，枚举成一张表）。
+
+## 现状
+
+- 89 个 `.fx` 里有 59 个已全部编译通过，包括所有单位、建筑、步兵、DefaultW3D、BasicW3D、Tree。
+- 未通过的是粒子、地形、后期处理、阴影等，问题包括：
+  - 静态结构体常量（`ShaderType`）；
+  - 局部 `sampler2D` 变量；
+  - 索引表达式里的 `clamp`。
+- 立方体贴图（环境反射）目前绑定一张灰色的默认立方体贴图，3D 贴图还不支持。

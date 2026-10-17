@@ -303,6 +303,81 @@ int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes)
     return 1;
 }
 
+// A 1x1 cube map of one colour, bound to the cube samplers of shader programs
+// that were given no cube texture (vk8_program.cpp).
+Texture* CreateSolidCube(float r, float gr, float b, float a)
+{
+    Texture* t = new Texture();
+    t->format = VK_FORMAT_B8G8R8A8_UNORM;
+    t->width = t->height = t->levels = 1;
+
+    VkImageCreateInfo ici = {};
+    ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.flags         = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    ici.imageType     = VK_IMAGE_TYPE_2D;
+    ici.format        = t->format;
+    ici.extent        = { 1, 1, 1 };
+    ici.mipLevels     = 1;
+    ici.arrayLayers   = 6;
+    ici.samples       = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (g_api.CreateImage(g.device, &ici, nullptr, &t->image) != VK_SUCCESS) {
+        delete t;
+        return nullptr;
+    }
+    VkMemoryRequirements req = {};
+    g_api.GetImageMemoryRequirements(g.device, t->image, &req);
+    if (!AllocateFromBlocks(req, &t->memory, &t->offset) ||
+        g_api.BindImageMemory(g.device, t->image, t->memory, t->offset) != VK_SUCCESS) {
+        g_api.DestroyImage(g.device, t->image, nullptr);
+        if (t->memory) FreeToBlocks(t->memory, t->offset, req.size);
+        delete t;
+        return nullptr;
+    }
+    t->size = req.size;
+
+    VkImageViewCreateInfo vci = {};
+    vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vci.image    = t->image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+    vci.format   = t->format;
+    vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vci.subresourceRange.levelCount = 1;
+    vci.subresourceRange.layerCount = 6;
+    if (g_api.CreateImageView(g.device, &vci, nullptr, &t->view) != VK_SUCCESS) {
+        DestroyTextureNow(t);
+        return nullptr;
+    }
+
+    VkCommandBuffer cmd = BeginUpload();
+    if (!cmd) { DestroyTextureNow(t); return nullptr; }
+    VkImageMemoryBarrier b0 = {};
+    b0.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    b0.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    b0.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    b0.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    b0.srcQueueFamilyIndex = b0.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b0.image = t->image;
+    b0.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    b0.subresourceRange.levelCount = 1;
+    b0.subresourceRange.layerCount = 6;
+    g_api.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b0);
+    VkClearColorValue colour = {};
+    colour.float32[0] = r; colour.float32[1] = gr; colour.float32[2] = b; colour.float32[3] = a;
+    g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &b0.subresourceRange);
+    VkImageMemoryBarrier b1 = b0;
+    b1.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    b1.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    b1.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    b1.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    g_api.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b1);
+    if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
+    return t;
+}
+
 // Kept out of the __try functions below: MSVC does not allow objects that
 // need unwinding in a function that uses structured exception handling.
 VK8_Texture RegisterTexture(Texture* t)
@@ -356,6 +431,8 @@ bool vk8::InitTextureResources()
         SetError("creating the default white texture failed");
         return false;
     }
+    g.greyCube = CreateSolidCube(0.5f, 0.5f, 0.5f, 1.0f);
+    if (!g.greyCube) Trace("  could not create the default cube map (shader programs with cube samplers will not draw)");
     Trace("  texture resources ready (BC formats %s)", g.bcSupported ? "supported" : "NOT supported");
     return true;
 }
@@ -378,6 +455,8 @@ void vk8::DestroyTextureResources()
     g.textures.clear();
     DestroyTextureNow(g.whiteTexture);
     g.whiteTexture = nullptr;
+    DestroyTextureNow(g.greyCube);
+    g.greyCube = nullptr;
     for (auto& kv : g.samplers) g_api.DestroySampler(g.device, kv.second, nullptr);
     g.samplers.clear();
     for (State::MemoryBlock& b : g.blocks) g_api.FreeMemory(g.device, b.memory, nullptr);

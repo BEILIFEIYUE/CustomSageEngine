@@ -1147,6 +1147,27 @@ Int parseRA3Mod(char *args[], Int num)
 	return 1;
 }
 
+// -ra3view <W3DContainer> [-ra3color RRGGBB]: draw one RA3 model (RA3ModelPreview)
+Int parseRA3View(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3View = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRA3Color(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Color = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRA3Lang(char *args[], Int num)
 {
 	if (num > 1)
@@ -1239,6 +1260,8 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3game", parseRA3Game },
 	{ "-ra3mod", parseRA3Mod },
 	{ "-ra3lang", parseRA3Lang },
+	{ "-ra3view", parseRA3View },
+	{ "-ra3color", parseRA3Color },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

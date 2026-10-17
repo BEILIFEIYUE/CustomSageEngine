@@ -11,6 +11,7 @@
 // On a case-sensitive file system the .skudef names must match their add-config lines.
 // Archives are read the way the engine mounts them: the .skudef chain, first archive wins.
 #include "Common/SageAssetDatabase.h"
+#include "Common/SageW3D.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -200,6 +201,110 @@ int main(int argc, char **argv)
 						       typeNames.count(a.refs[r].typeId) ? typeNames[a.refs[r].typeId].c_str() : "?",
 						       a.refs[r].instanceId);
 			}
+	}
+	// art: every W3DMesh / W3DContainer / W3DHierarchy must read back; MODEL=W3DContainer:NAME prints one model
+	{
+		size_t meshes = 0, meshFail = 0, containers = 0, contFail = 0, hier = 0, hierFail = 0, tex = 0, texFail = 0;
+		std::map<std::string, int> shaders, decls;
+		std::string err;
+		for (const Sage::AssetStream *s : db.streams())
+			for (size_t i = 0; i < s->getAssetCount(); ++i)
+			{
+				const Sage::Asset &a = s->getAsset(i);
+				if (db.find(a.typeId, a.instanceId) != &a || a.size == 0)
+					continue;
+				if (!strncmp(a.name, "W3DMesh:", 8))
+				{
+					Sage::W3DMeshData m;
+					++meshes;
+					if (!Sage::readMesh(a, m, err))
+					{
+						if (meshFail++ < 5)
+							printf("mesh: %s\n", err.c_str());
+						continue;
+					}
+					shaders[m.shaderName]++;
+					decls[m.declaration]++;
+				}
+				else if (!strncmp(a.name, "W3DContainer:", 13))
+				{
+					Sage::W3DContainerData c;
+					++containers;
+					if (!Sage::readContainer(a, c, err) && contFail++ < 5)
+						printf("container: %s\n", err.c_str());
+				}
+				else if (!strncmp(a.name, "W3DHierarchy:", 13))
+				{
+					std::vector<Sage::W3DPivot> p;
+					++hier;
+					if (!Sage::readHierarchy(a, p, err) && hierFail++ < 5)
+						printf("hierarchy: %s\n", err.c_str());
+				}
+				else if (!strncmp(a.name, "Texture:", 8))
+				{
+					const uint8_t *d;
+					uint32_t n;
+					++tex;
+					if (!Sage::textureDDS(a, d, n) && texFail++ < 5)
+						printf("texture without DDS: %s\n", a.name);
+				}
+			}
+		printf("art: %zu meshes (%zu failed), %zu containers (%zu failed), %zu hierarchies (%zu failed), "
+		       "%zu textures (%zu failed)\n", meshes, meshFail, containers, contFail, hier, hierFail, tex, texFail);
+		for (auto &kv : shaders)
+			printf("  shader %-32s %d\n", kv.first.c_str(), kv.second);
+		if (getenv("DECLS"))
+			for (auto &kv : decls)
+				printf("  decl %-60s %d\n", kv.first.c_str(), kv.second);
+	}
+	if (const char *model = getenv("MODEL"))
+	{
+		std::string mm(model);
+		const Sage::Asset *a = db.find(mm.substr(0, mm.find(':')).c_str(), mm.substr(mm.find(':') + 1).c_str());
+		Sage::W3DContainerData c;
+		std::string err;
+		if (!a || !Sage::readContainer(*a, c, err))
+			printf("%s: %s\n", model, a ? err.c_str() : "not found");
+		else
+		{
+			std::vector<Sage::W3DPivot> piv;
+			if (c.hierarchy)
+				Sage::readHierarchy(*c.hierarchy, piv, err);
+			printf("%s: hierarchy %s (%zu pivots), %zu sub-objects\n", model, c.hierarchy ? c.hierarchy->name : "-",
+			       piv.size(), c.subObjects.size());
+			for (size_t k = 0; k < piv.size() && k < 12; ++k)
+				printf("  pivot %2zu parent %3d t %8.3f %8.3f %8.3f q %6.3f %6.3f %6.3f %6.3f\n", k, piv[k].parent,
+				       piv[k].translation[0], piv[k].translation[1], piv[k].translation[2], piv[k].rotation[0],
+				       piv[k].rotation[1], piv[k].rotation[2], piv[k].rotation[3]);
+			for (const Sage::W3DSubObject &s : c.subObjects)
+			{
+				printf("  sub %-28s bone %3u -> %s\n", s.id.c_str(), s.bone, s.object ? s.object->name : "(missing)");
+				Sage::W3DMeshData m;
+				if (s.object && !strncmp(s.object->name, "W3DMesh:", 8) && Sage::readMesh(*s.object, m, err))
+				{
+					printf("      %u vertices x %u bytes, %zu triangles, palette %zu, shader %s/%s#%u, decl %s\n",
+					       m.vertexCount, m.stride, m.indices.size() / 3, m.palette.size(), m.shaderName.c_str(),
+					       m.techniqueName.c_str(), m.techniqueIndex, m.declaration.c_str());
+					if (!m.palette.empty())
+						printf("      palette: %u %u %u ...\n", m.palette[0], m.palette.size() > 1 ? m.palette[1] : 0,
+						       m.palette.size() > 2 ? m.palette[2] : 0);
+					float p[3];
+					memcpy(p, m.vertices, 12);
+					printf("      first vertex %.3f %.3f %.3f  bounds %.1f %.1f %.1f .. %.1f %.1f %.1f\n", p[0], p[1], p[2],
+					       m.boundsMin[0], m.boundsMin[1], m.boundsMin[2], m.boundsMax[0], m.boundsMax[1], m.boundsMax[2]);
+					for (const Sage::ShaderConstant &k : m.constants)
+					{
+						if (k.kind == Sage::ShaderConstant::TEXTURE)
+							printf("      %s = %s\n", k.name.c_str(), k.texture ? k.texture->name : "(missing)");
+						else if (k.kind == Sage::ShaderConstant::FLOAT)
+							printf("      %s = %g %g %g %g (%u)\n", k.name.c_str(), k.values[0], k.values[1], k.values[2],
+							       k.values[3], k.count);
+						else
+							printf("      %s = %d\n", k.name.c_str(), k.kind == Sage::ShaderConstant::BOOL ? (int)k.boolValue : k.intValue);
+					}
+				}
+			}
+		}
 	}
 	return bad ? 1 : 0;
 }
