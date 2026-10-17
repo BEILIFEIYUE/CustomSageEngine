@@ -24,6 +24,8 @@
 #include "vulkan_d3d8_support.h"
 #include "vulkan_d3d8_stub.h"
 
+namespace vk8 { void Trace(const char* fmt, ...); }
+
 namespace vk8s {
 
 namespace {
@@ -105,7 +107,8 @@ bool LayoutFromFVF(DWORD fvf, UINT stride, VK8_VertexLayout* out)
         case D3DFVF_XYZB5:  out->positionType = VK8_POSITION_XYZ;    offset = 32; break;
         default: return false;
     }
-    if (fvf & D3DFVF_NORMAL) offset += 12;
+    out->normalOffset = 0;
+    if (fvf & D3DFVF_NORMAL) { out->normalOffset = offset; offset += 12; }
     if (fvf & D3DFVF_PSIZE)  offset += 4;
 
     out->diffuseOffset = -1;
@@ -193,7 +196,12 @@ void FillStages(VK8_TextureStage* stages)
         o.alphaArg1     = t[D3DTSS_ALPHAARG1];
         o.alphaArg2     = t[D3DTSS_ALPHAARG2];
         o.resultArg     = t[D3DTSS_RESULTARG];
-        o.texCoordIndex = t[D3DTSS_TEXCOORDINDEX] & 0xFFFFu;   // generation modes (high bits) not yet supported
+        o.texCoordIndex = t[D3DTSS_TEXCOORDINDEX] & 0xFFFFu;
+        o.texCoordGen   = (t[D3DTSS_TEXCOORDINDEX] >> 16) & 0xFFFFu;   // D3DTSS_TCI_* (1..3)
+        o.transformFlags = t[D3DTSS_TEXTURETRANSFORMFLAGS];
+        if (o.transformFlags & 0xFFu) {
+            std::memcpy(o.transform, &g_state.transforms[D3DTS_TEXTURE0 + s], sizeof(o.transform));
+        }
         o.addressU      = t[D3DTSS_ADDRESSU];
         o.addressV      = t[D3DTSS_ADDRESSV];
         o.magFilter     = t[D3DTSS_MAGFILTER];
@@ -225,15 +233,23 @@ bool PrepareCall(D3DPRIMITIVETYPE type, UINT primitiveCount, UINT stride,
     if (primitiveCount == 0) return false;
 
     std::memset(call, 0, sizeof(*call));
-    if (!LayoutFromFVF(g_state.vertexShader, stride, &call->layout)) return false;
-    if (!Topology(type, primitiveCount, &call->topology, elementCount)) return false;
+    if (!LayoutFromFVF(g_state.vertexShader, stride, &call->layout) ||
+        !Topology(type, primitiveCount, &call->topology, elementCount)) {
+        static unsigned s_reported = 0;
+        if (s_reported < 32) {
+            ++s_reported;
+            vk8::Trace("d3d8: draw rejected: FVF/shader %08lx stride %u primitive type %u",
+                       (unsigned long)g_state.vertexShader, (unsigned)stride, (unsigned)type);
+        }
+        return false;
+    }
     FillRenderState(&call->state);
     FillStages(call->stages);
 
-    const D3DMATRIX wvp = Multiply(Multiply(g_state.transforms[D3DTS_WORLDMATRIX(0)],
-                                            g_state.transforms[D3DTS_VIEW]),
-                                   g_state.transforms[D3DTS_PROJECTION]);
+    const D3DMATRIX wv  = Multiply(g_state.transforms[D3DTS_WORLDMATRIX(0)], g_state.transforms[D3DTS_VIEW]);
+    const D3DMATRIX wvp = Multiply(wv, g_state.transforms[D3DTS_PROJECTION]);
     std::memcpy(call->wvp, &wvp, sizeof(call->wvp));
+    std::memcpy(call->worldView, &wv, sizeof(call->worldView));
 
     call->viewport.x      = g_state.viewport.X;
     call->viewport.y      = g_state.viewport.Y;

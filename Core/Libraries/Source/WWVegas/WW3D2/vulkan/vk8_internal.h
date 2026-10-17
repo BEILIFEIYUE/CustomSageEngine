@@ -158,7 +158,8 @@ struct PipelineKey {
     uint8_t  blendEnable, srcBlend, destBlend, blendOp;
     uint8_t  colorWriteMask;
     uint8_t  stencilEnable, stencilFunc, stencilFail, stencilZFail, stencilPass;
-    uint8_t  pad[2];
+    uint8_t  pad;
+    uint16_t normalOffset;      // 0 = no normal
 };
 
 struct PipelineKeyHash {

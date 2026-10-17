@@ -20,13 +20,26 @@ layout(location = 0) out vec4 outColor;
 const uint TA_DIFFUSE = 0u, TA_CURRENT = 1u, TA_TEXTURE = 2u, TA_TFACTOR = 3u,
            TA_SPECULAR = 4u, TA_TEMP = 5u, TA_COMPLEMENT = 0x10u, TA_ALPHAREPLICATE = 0x20u;
 
+// The 2D lookup coordinate of a stage; D3DTTFF_PROJECTED divides by the last
+// component the texture matrix produced.
+vec2 stageCoord(int s)
+{
+    vec4 tc = vTex[s];
+    uvec4 g = u.texGen[s];
+    if (g.z != 0u) {
+        float q = g.y == 2u ? tc.y : (g.y == 3u ? tc.z : tc.w);
+        if (q != 0.0) return tc.xy / q;
+    }
+    return tc.xy;
+}
+
 vec4 sampleStage(int s)
 {
     if (u.stageInfo[s].y == 0u) return vec4(1.0);      // nothing bound
-    if (s == 0) return texture(tex0, vTex[0].xy);
-    if (s == 1) return texture(tex1, vTex[1].xy);
-    if (s == 2) return texture(tex2, vTex[2].xy);
-    return texture(tex3, vTex[3].xy);
+    if (s == 0) return texture(tex0, stageCoord(0));
+    if (s == 1) return texture(tex1, stageCoord(1));
+    if (s == 2) return texture(tex2, stageCoord(2));
+    return texture(tex3, stageCoord(3));
 }
 
 vec4 arg(uint a, vec4 current, vec4 texel, vec4 temp)

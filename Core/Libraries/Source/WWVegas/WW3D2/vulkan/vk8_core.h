@@ -144,6 +144,7 @@ typedef struct VK8_VertexLayout {
     unsigned positionType;                      // VK8_PositionType; position is at offset 0
     int      diffuseOffset;                     // D3DCOLOR, -1 if absent
     int      specularOffset;                    // D3DCOLOR, -1 if absent
+    unsigned normalOffset;                      // 3 floats; 0 = no normal (position is at 0)
     int      texCoordOffset[VK8_MAX_TEXCOORDS]; // -1 if absent
     unsigned texCoordSize[VK8_MAX_TEXCOORDS];   // floats per set, 1..4
 } VK8_VertexLayout;
@@ -197,6 +198,10 @@ typedef struct VK8_TextureStage {
     unsigned alphaOp, alphaArg0, alphaArg1, alphaArg2;
     unsigned resultArg;             // D3DTA_CURRENT or D3DTA_TEMP
     unsigned texCoordIndex;         // which texture coordinate set (low bits of D3DTSS_TEXCOORDINDEX)
+    unsigned texCoordGen;           // D3DTSS_TCI_* >> 16: 0 = the set above, 1 = camera space normal,
+                                    // 2 = camera space position, 3 = camera space reflection vector
+    unsigned transformFlags;        // D3DTSS_TEXTURETRANSFORMFLAGS: D3DTTFF_COUNTn (0 = off) | PROJECTED (256)
+    float    transform[16];         // D3DTS_TEXTUREn, row-major, tc' = tc * M (used when transformFlags != 0)
     unsigned addressU, addressV;    // D3DTADDRESS_*
     unsigned magFilter, minFilter, mipFilter;   // D3DTEXF_*
     unsigned maxAnisotropy;
@@ -221,6 +226,7 @@ typedef struct VK8_DrawCall {
     int         baseVertex;     // added to every index (vertex 0 == vertices[0])
 
     float        wvp[16];       // world*view*projection, row-major, v' = v * M
+    float        worldView[16]; // world*view, row-major (camera space for texture coordinate generation)
     VK8_Viewport viewport;
 
     VK8_RenderState  state;

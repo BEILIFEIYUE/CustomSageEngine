@@ -9,6 +9,7 @@
 // They are created on first use and cached by PipelineKey.
 // ---------------------------------------------------------------------------
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "vk8_internal.h"
@@ -21,6 +22,9 @@ namespace {
 // Must match the uniform block in shaders/ff_common.glsl (std140).
 struct DrawUniforms {
     float    wvp[16];
+    float    wv[16];
+    float    texMat[4][16];
+    uint32_t texGen[4][4];
     float    viewport[4];
     float    depth[4];
     uint32_t vflags[4];
@@ -31,7 +35,7 @@ struct DrawUniforms {
     float    textureFactor[4];
     uint32_t pflags[4];
 };
-static_assert(sizeof(DrawUniforms) == 352, "DrawUniforms must match ff_common.glsl");
+static_assert(sizeof(DrawUniforms) == 736, "DrawUniforms must match ff_common.glsl");
 
 // Per-frame upload space for vertex, index and uniform data.  One frame is in
 // flight, so the whole ring is free again once the previous frame's fence signalled.
@@ -124,6 +128,7 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
     k.topology       = (uint8_t)c.topology;
     k.diffuseOffset  = (int16_t)L.diffuseOffset;
     k.specularOffset = (int16_t)L.specularOffset;
+    k.normalOffset   = (uint16_t)L.normalOffset;
     for (int i = 0; i < VK8_MAX_TEXCOORDS; ++i) {
         k.texCoordOffset[i] = (int16_t)L.texCoordOffset[i];
         k.texCoordSize[i]   = L.texCoordOffset[i] >= 0 ? (uint8_t)L.texCoordSize[i] : 0;
@@ -177,7 +182,7 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     // The shader declares every input; a component the vertex format lacks
     // gets a harmless 4-byte read at offset 0 and the uniforms tell the shader
     // to ignore it.
-    VkVertexInputAttributeDescription attrs[3 + VK8_MAX_TEXCOORDS] = {};
+    VkVertexInputAttributeDescription attrs[4 + VK8_MAX_TEXCOORDS] = {};
     auto attr = [&](uint32_t location, VkFormat format, int offset) {
         attrs[location].location = location;
         attrs[location].binding  = 0;
@@ -190,12 +195,13 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     for (uint32_t i = 0; i < VK8_MAX_TEXCOORDS; ++i) {
         attr(3 + i, TexCoordFormat(k.texCoordSize[i]), k.texCoordOffset[i]);
     }
+    attr(3 + VK8_MAX_TEXCOORDS, VK_FORMAT_R32G32B32_SFLOAT, k.normalOffset ? (int)k.normalOffset : -1);
 
     VkPipelineVertexInputStateCreateInfo vi = {};
     vi.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vi.vertexBindingDescriptionCount   = 1;
     vi.pVertexBindingDescriptions      = &binding;
-    vi.vertexAttributeDescriptionCount = 3 + VK8_MAX_TEXCOORDS;
+    vi.vertexAttributeDescriptionCount = 4 + VK8_MAX_TEXCOORDS;
     vi.pVertexAttributeDescriptions    = attrs;
 
     VkPipelineInputAssemblyStateCreateInfo ia = {};
@@ -393,6 +399,7 @@ void FillUniforms(const VK8_DrawCall& c, unsigned vx, unsigned vy, unsigned vw, 
 {
     std::memset(u, 0, sizeof(*u));
     std::memcpy(u->wvp, c.wvp, sizeof(u->wvp));
+    std::memcpy(u->wv, c.worldView, sizeof(u->wv));
     u->viewport[0] = (float)vx;
     u->viewport[1] = (float)vy;
     u->viewport[2] = 2.0f / (float)vw;
@@ -404,10 +411,20 @@ void FillUniforms(const VK8_DrawCall& c, unsigned vx, unsigned vy, unsigned vw, 
     u->vflags[0] = L.positionType == VK8_POSITION_XYZRHW ? 1u : 0u;
     u->vflags[1] = L.diffuseOffset >= 0 ? 1u : 0u;
     u->vflags[2] = L.specularOffset >= 0 ? 1u : 0u;
+    u->vflags[3] = L.normalOffset != 0 ? 1u : 0u;
 
     for (int s = 0; s < VK8_MAX_STAGES; ++s) {
         const VK8_TextureStage& t = c.stages[s];
         u->texCoordSrc[s]  = t.texCoordIndex & 3u;
+        // texGen: x = D3DTSS_TCI_* mode, y = D3DTTFF_COUNTn (0 = no transform),
+        // z = D3DTTFF_PROJECTED, w = floats in the source coordinate set
+        const unsigned count = t.transformFlags & 0xFFu;
+        u->texGen[s][0] = t.texCoordGen <= 3u ? t.texCoordGen : 0u;
+        u->texGen[s][1] = count <= 4u ? count : 0u;
+        u->texGen[s][2] = (count >= 2u && count <= 4u && (t.transformFlags & 256u)) ? 1u : 0u;
+        const int set = (int)(t.texCoordIndex & 3u);
+        u->texGen[s][3] = L.texCoordOffset[set] >= 0 ? L.texCoordSize[set] : 2u;
+        if (u->texGen[s][1]) std::memcpy(u->texMat[s], t.transform, sizeof(u->texMat[s]));
         u->colorOp[s][0]   = t.colorOp;
         u->colorOp[s][1]   = t.colorArg1;
         u->colorOp[s][2]   = t.colorArg2;
@@ -552,9 +569,57 @@ void vk8::DestroyDrawResources()
     g.captureMapped = nullptr;
 }
 
+// Diagnostics: VK8_TRACE_DRAWS=<present count> traces every draw of that frame
+// (state, stages and the first vertex) to the trace log.  Off unless set.
+static void TraceDraw(const VK8_DrawCall* c)
+{
+    static int s_frame = -2;
+    if (s_frame == -2) {
+        char buf[32] = {};
+        s_frame = GetEnvironmentVariableA("VK8_TRACE_DRAWS", buf, sizeof(buf)) > 0 ? atoi(buf) : -1;
+    }
+    if (s_frame < 0 || g.presentCount != (unsigned)s_frame || !c) return;
+    static unsigned s_n = 0;
+    const VK8_VertexLayout& L = c->layout;
+    const VK8_RenderState&  r = c->state;
+    Trace("draw %u: stride %u rhw %u diff %d spec %d nrm %u tc %d/%u %d/%u  verts %u idx %u topo %u  "
+          "cull %u z %u/%u/%u blend %u %u,%u atest %u/%u  dropped-so-far %u",
+          s_n++, L.stride, L.positionType, L.diffuseOffset, L.specularOffset, L.normalOffset,
+          L.texCoordOffset[0], L.texCoordSize[0], L.texCoordOffset[1], L.texCoordSize[1],
+          c->vertexCount, c->indexCount, c->topology, r.cullMode, r.zEnable, r.zWriteEnable, r.zFunc,
+          r.alphaBlendEnable, r.srcBlend, r.destBlend, r.alphaTestEnable, r.alphaRef, g.droppedDraws);
+    for (int s = 0; s < 2; ++s) {
+        const VK8_TextureStage& t = c->stages[s];
+        Trace("   st%d tex %u cop %u(%x,%x) aop %u(%x,%x) tci %u gen %u xf %x addr %u/%u", s,
+              (unsigned)t.texture, t.colorOp, t.colorArg1, t.colorArg2, t.alphaOp, t.alphaArg1, t.alphaArg2,
+              t.texCoordIndex, t.texCoordGen, t.transformFlags, t.addressU, t.addressV);
+        if (t.transformFlags & 0xFFu) {
+            const float* m = t.transform;
+            Trace("      xf [%g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g]",
+                  m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+        }
+    }
+    {
+        const float* m = c->worldView;
+        Trace("   wv [%g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g]",
+              m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+    }
+    if (c->vertices && L.stride >= 12) {
+        const unsigned char* v = static_cast<const unsigned char*>(c->vertices);
+        float p[4] = {};
+        std::memcpy(p, v, L.positionType == VK8_POSITION_XYZRHW ? 16 : 12);
+        unsigned dif = 0;
+        if (L.diffuseOffset >= 0) std::memcpy(&dif, v + L.diffuseOffset, 4);
+        float t0[2] = {};
+        if (L.texCoordOffset[0] >= 0) std::memcpy(t0, v + L.texCoordOffset[0], 8);
+        Trace("   v0 pos %.2f %.2f %.2f %.3f diffuse %08x tc0 %.4f %.4f", p[0], p[1], p[2], p[3], dif, t0[0], t0[1]);
+    }
+}
+
 int vk8::DrawImpl(const VK8_DrawCall* c)
 {
     if (!g.ready || !c) return 0;
+    TraceDraw(c);
 
     const VK8_VertexLayout& L = c->layout;
     const unsigned posBytes = L.positionType == VK8_POSITION_XYZRHW ? 16u : 12u;

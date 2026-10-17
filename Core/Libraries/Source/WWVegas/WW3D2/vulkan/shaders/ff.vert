@@ -18,6 +18,7 @@ layout(location = 3) in vec4 inTex0;
 layout(location = 4) in vec4 inTex1;
 layout(location = 5) in vec4 inTex2;
 layout(location = 6) in vec4 inTex3;
+layout(location = 7) in vec3 inNormal;
 
 layout(location = 0) out vec4 vDiffuse;
 layout(location = 1) out vec4 vSpecular;
@@ -48,7 +49,30 @@ void main()
 
     vDiffuse  = u.vflags.y != 0u ? inDiffuse : vec4(1.0);
     vSpecular = u.vflags.z != 0u ? inSpecular : vec4(0.0);
+    // Texture coordinates: a vertex set or a camera-space vector (D3DTSS_TCI_*),
+    // then optionally the stage's texture matrix (D3DTSS_TEXTURETRANSFORMFLAGS).
+    vec3 eyePos    = (vec4(inPosition.xyz, 1.0) * u.wv).xyz;
+    vec3 eyeNormal = u.vflags.w != 0u ? normalize((vec4(inNormal, 0.0) * u.wv).xyz) : vec3(0.0, 0.0, -1.0);
     for (int s = 0; s < 4; ++s) {
-        vTex[s] = texCoordSet(u.texCoordSrc[s] & 3u);
+        uvec4 g = u.texGen[s];
+        vec4 tc;
+        if (u.vflags.x != 0u) {
+            tc = texCoordSet(u.texCoordSrc[s] & 3u);           // pre-transformed: no generation
+        } else if (g.x == 1u) {
+            tc = vec4(eyeNormal, 1.0);
+        } else if (g.x == 2u) {
+            tc = vec4(eyePos, 1.0);
+        } else if (g.x == 3u) {
+            tc = vec4(reflect(normalize(eyePos), eyeNormal), 1.0);
+        } else {
+            tc = texCoordSet(u.texCoordSrc[s] & 3u);
+            // D3D feeds the texture matrix (u) as (u,1,0,0), (u,v) as (u,v,1,0)
+            // and (u,v,w) as (u,v,w,1).
+            if (g.w == 1u)      tc = vec4(tc.x, 1.0, 0.0, 0.0);
+            else if (g.w == 2u) tc = vec4(tc.xy, 1.0, 0.0);
+            else if (g.w == 3u) tc = vec4(tc.xyz, 1.0);
+        }
+        if (g.y != 0u && u.vflags.x == 0u) tc = tc * u.texMat[s];
+        vTex[s] = tc;
     }
 }
