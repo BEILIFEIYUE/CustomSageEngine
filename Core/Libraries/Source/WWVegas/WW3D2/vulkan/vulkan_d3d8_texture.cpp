@@ -675,91 +675,147 @@ HRESULT CopyRects(IDirect3DSurface8* src, const RECT* srcRects, UINT count,
     return D3D_OK;
 }
 
+// ---------------------------------------------------------------------------
+// D3DX helpers
+//
+// These run in whichever module calls them: the game executables link this
+// backend statically as well as loading it from d3d8.dll, and only the DLL's
+// instance owns the Vulkan device.  So they touch the textures exclusively
+// through the D3D8 interface (GetDesc / LockRect / UnlockRect), exactly like
+// the real D3DX does; the virtual calls land in the module that created the
+// object, and UnlockRect uploads with the backend that is actually running.
+// ---------------------------------------------------------------------------
+namespace {
+
+// A locked level copied into tight rows (DecodeLevel's layout), and back.
+std::vector<unsigned> ReadLocked(const D3DLOCKED_RECT& lr, D3DFORMAT f, UINT w, UINT h)
+{
+    const UINT rowBytes = RowPitch(f, w), rows = RowCount(f, h);
+    std::vector<unsigned char> tight((size_t)rowBytes * rows);
+    for (UINT y = 0; y < rows; ++y) {
+        std::memcpy(tight.data() + (size_t)y * rowBytes, static_cast<const unsigned char*>(lr.pBits) + (size_t)y * lr.Pitch, rowBytes);
+    }
+    std::vector<unsigned> argb((size_t)w * h);
+    DecodeLevel(f, tight.data(), w, h, argb.data());
+    return argb;
+}
+
+void WriteLocked(const D3DLOCKED_RECT& lr, D3DFORMAT f, UINT w, UINT h, const unsigned* argb)
+{
+    const UINT rowBytes = RowPitch(f, w), rows = RowCount(f, h);
+    std::vector<unsigned char> tight((size_t)rowBytes * rows);
+    EncodeLevel(f, argb, w, h, tight.data());
+    for (UINT y = 0; y < rows; ++y) {
+        std::memcpy(static_cast<unsigned char*>(lr.pBits) + (size_t)y * lr.Pitch, tight.data() + (size_t)y * rowBytes, rowBytes);
+    }
+}
+
+// 2x2 box filter from one level to the next (odd sizes clamp at the edge).
+std::vector<unsigned> HalveLevel(const std::vector<unsigned>& cur, UINT w, UINT h, UINT nw, UINT nh)
+{
+    std::vector<unsigned> next((size_t)nw * nh);
+    for (UINT y = 0; y < nh; ++y) {
+        for (UINT x = 0; x < nw; ++x) {
+            unsigned acc[4] = {};
+            for (UINT dy = 0; dy < 2; ++dy) {
+                for (UINT dx = 0; dx < 2; ++dx) {
+                    const UINT sx = std::min(x * 2 + dx, w - 1), sy = std::min(y * 2 + dy, h - 1);
+                    const unsigned c = cur[(size_t)sy * w + sx];
+                    acc[0] += c >> 24; acc[1] += (c >> 16) & 255; acc[2] += (c >> 8) & 255; acc[3] += c & 255;
+                }
+            }
+            next[(size_t)y * nw + x] = ARGB(acc[0] / 4, acc[1] / 4, acc[2] / 4, acc[3] / 4);
+        }
+    }
+    return next;
+}
+
+} // namespace
+
 HRESULT LoadSurfaceFromSurface(IDirect3DSurface8* dst, const RECT* dstRect,
                                IDirect3DSurface8* src, const RECT* srcRect, DWORD filter)
 {
     (void)filter;   // a box filter when shrinking, point sampling when growing
-    SurfaceData* s = DataOf(src);
-    SurfaceData* d = DataOf(dst);
-    unsigned char *sp, *dp;
-    UINT spitch, dpitch, sw, sh, dw, dh;
-    D3DFORMAT sf, df;
-    if (!s || !d || !SurfacePixels(*s, &sp, &spitch, &sw, &sh, &sf) || !SurfacePixels(*d, &dp, &dpitch, &dw, &dh, &df)) {
-        return D3DERR_INVALIDCALL;
-    }
+    if (!dst || !src) return D3DERR_INVALIDCALL;
+    D3DSURFACE_DESC sd = {}, dd = {};
+    if (FAILED(src->GetDesc(&sd)) || FAILED(dst->GetDesc(&dd))) return D3DERR_INVALIDCALL;
+    const UINT sw = sd.Width, sh = sd.Height, dw = dd.Width, dh = dd.Height;
     const RECT sr = srcRect ? *srcRect : RECT{ 0, 0, (LONG)sw, (LONG)sh };
     const RECT dr = dstRect ? *dstRect : RECT{ 0, 0, (LONG)dw, (LONG)dh };
     if (sr.left < 0 || sr.top < 0 || (UINT)sr.right > sw || (UINT)sr.bottom > sh || sr.left >= sr.right || sr.top >= sr.bottom ||
         dr.left < 0 || dr.top < 0 || (UINT)dr.right > dw || (UINT)dr.bottom > dh || dr.left >= dr.right || dr.top >= dr.bottom) {
         return D3DERR_INVALIDCALL;
     }
+    if (!TextureFormatSupported(sd.Format) || !TextureFormatSupported(dd.Format)) return D3DERR_INVALIDCALL;
+
+    D3DLOCKED_RECT sl = {}, dl = {};
+    if (FAILED(src->LockRect(&sl, nullptr, D3DLOCK_READONLY))) return D3DERR_INVALIDCALL;
+    if (src == dst) { src->UnlockRect(); return D3DERR_INVALIDCALL; }
+    if (FAILED(dst->LockRect(&dl, nullptr, 0))) { src->UnlockRect(); return D3DERR_INVALIDCALL; }
 
     // Same format, same size, whole surfaces: a straight copy (keeps DXT exact).
-    if (sf == df && !srcRect && !dstRect && sw == dw && sh == dh) {
-        std::memcpy(dp, sp, d->tex->mips[d->level].size());
-        SurfaceChanged(*d);
-        return D3D_OK;
-    }
-
-    // General case: decode both, resample the rectangle, re-encode the destination.
-    std::vector<unsigned> sArgb((size_t)sw * sh), dArgb((size_t)dw * dh);
-    DecodeLevel(sf, sp, sw, sh, sArgb.data());
-    DecodeLevel(df, dp, dw, dh, dArgb.data());
-    const UINT srw = (UINT)(sr.right - sr.left), srh = (UINT)(sr.bottom - sr.top);
-    const UINT drw = (UINT)(dr.right - dr.left), drh = (UINT)(dr.bottom - dr.top);
-    for (UINT y = 0; y < drh; ++y) {
-        const UINT y0 = (UINT)sr.top + (UINT)((unsigned long long)y * srh / drh);
-        const UINT y1 = std::max(y0 + 1, (UINT)sr.top + (UINT)((unsigned long long)(y + 1) * srh / drh));
-        for (UINT x = 0; x < drw; ++x) {
-            const UINT x0 = (UINT)sr.left + (UINT)((unsigned long long)x * srw / drw);
-            const UINT x1 = std::max(x0 + 1, (UINT)sr.left + (UINT)((unsigned long long)(x + 1) * srw / drw));
-            unsigned long long acc[4] = {};
-            unsigned n = 0;
-            for (UINT yy = y0; yy < y1; ++yy) {
-                for (UINT xx = x0; xx < x1; ++xx, ++n) {
-                    const unsigned c = sArgb[(size_t)yy * sw + xx];
-                    acc[0] += c >> 24; acc[1] += (c >> 16) & 255; acc[2] += (c >> 8) & 255; acc[3] += c & 255;
-                }
-            }
-            dArgb[(size_t)(dr.top + y) * dw + dr.left + x] =
-                ARGB((unsigned)(acc[0] / n), (unsigned)(acc[1] / n), (unsigned)(acc[2] / n), (unsigned)(acc[3] / n));
+    if (sd.Format == dd.Format && !srcRect && !dstRect && sw == dw && sh == dh) {
+        const UINT rowBytes = RowPitch(sd.Format, sw), rows = RowCount(sd.Format, sh);
+        for (UINT y = 0; y < rows; ++y) {
+            std::memcpy(static_cast<unsigned char*>(dl.pBits) + (size_t)y * dl.Pitch,
+                        static_cast<const unsigned char*>(sl.pBits) + (size_t)y * sl.Pitch, rowBytes);
         }
+    } else {
+        // General case: decode both, resample the rectangle, re-encode the destination.
+        const std::vector<unsigned> sArgb = ReadLocked(sl, sd.Format, sw, sh);
+        std::vector<unsigned> dArgb = ReadLocked(dl, dd.Format, dw, dh);
+        const UINT srw = (UINT)(sr.right - sr.left), srh = (UINT)(sr.bottom - sr.top);
+        const UINT drw = (UINT)(dr.right - dr.left), drh = (UINT)(dr.bottom - dr.top);
+        for (UINT y = 0; y < drh; ++y) {
+            const UINT y0 = (UINT)sr.top + (UINT)((unsigned long long)y * srh / drh);
+            const UINT y1 = std::max(y0 + 1, (UINT)sr.top + (UINT)((unsigned long long)(y + 1) * srh / drh));
+            for (UINT x = 0; x < drw; ++x) {
+                const UINT x0 = (UINT)sr.left + (UINT)((unsigned long long)x * srw / drw);
+                const UINT x1 = std::max(x0 + 1, (UINT)sr.left + (UINT)((unsigned long long)(x + 1) * srw / drw));
+                unsigned long long acc[4] = {};
+                unsigned n = 0;
+                for (UINT yy = y0; yy < y1; ++yy) {
+                    for (UINT xx = x0; xx < x1; ++xx, ++n) {
+                        const unsigned c = sArgb[(size_t)yy * sw + xx];
+                        acc[0] += c >> 24; acc[1] += (c >> 16) & 255; acc[2] += (c >> 8) & 255; acc[3] += c & 255;
+                    }
+                }
+                dArgb[(size_t)(dr.top + y) * dw + dr.left + x] =
+                    ARGB((unsigned)(acc[0] / n), (unsigned)(acc[1] / n), (unsigned)(acc[2] / n), (unsigned)(acc[3] / n));
+            }
+        }
+        WriteLocked(dl, dd.Format, dw, dh, dArgb.data());
     }
-    EncodeLevel(df, dArgb.data(), dw, dh, dp);
-    SurfaceChanged(*d);
+    src->UnlockRect();
+    dst->UnlockRect();   // uploads the destination
     return D3D_OK;
 }
 
 HRESULT FilterTexture(IDirect3DBaseTexture8* texture, UINT srcLevel)
 {
-    TextureData* t = TextureOf(texture);
-    if (!t) return D3DERR_INVALIDCALL;
+    if (!texture || texture->GetType() != D3DRTYPE_TEXTURE) return D3DERR_INVALIDCALL;
+    IDirect3DTexture8* t = static_cast<IDirect3DTexture8*>(texture);
+    const UINT levels = t->GetLevelCount();
     if (srcLevel == 0xFFFFFFFFu) srcLevel = 0;   // D3DX_DEFAULT
-    if (srcLevel >= t->levels) return D3DERR_INVALIDCALL;
+    if (srcLevel >= levels) return D3DERR_INVALIDCALL;
 
-    UINT w = LevelDim(t->width, srcLevel), h = LevelDim(t->height, srcLevel);
-    std::vector<unsigned> cur((size_t)w * h);
-    DecodeLevel(t->format, t->mips[srcLevel].data(), w, h, cur.data());
-    for (UINT level = srcLevel + 1; level < t->levels; ++level) {
-        const UINT nw = LevelDim(t->width, level), nh = LevelDim(t->height, level);
-        std::vector<unsigned> next((size_t)nw * nh);
-        for (UINT y = 0; y < nh; ++y) {
-            for (UINT x = 0; x < nw; ++x) {
-                unsigned acc[4] = {};
-                unsigned n = 0;
-                for (UINT dy = 0; dy < 2; ++dy) {
-                    for (UINT dx = 0; dx < 2; ++dx) {
-                        const UINT sx = std::min(x * 2 + dx, w - 1), sy = std::min(y * 2 + dy, h - 1);
-                        const unsigned c = cur[(size_t)sy * w + sx];
-                        acc[0] += c >> 24; acc[1] += (c >> 16) & 255; acc[2] += (c >> 8) & 255; acc[3] += c & 255;
-                        ++n;
-                    }
-                }
-                next[(size_t)y * nw + x] = ARGB(acc[0] / n, acc[1] / n, acc[2] / n, acc[3] / n);
-            }
-        }
-        EncodeLevel(t->format, next.data(), nw, nh, t->mips[level].data());
-        UploadLevel(*t, level);
+    D3DSURFACE_DESC desc = {};
+    if (FAILED(t->GetLevelDesc(srcLevel, &desc)) || !TextureFormatSupported(desc.Format)) return D3DERR_INVALIDCALL;
+    const D3DFORMAT f = desc.Format;
+    UINT w = desc.Width, h = desc.Height;
+
+    D3DLOCKED_RECT lr = {};
+    if (FAILED(t->LockRect(srcLevel, &lr, nullptr, D3DLOCK_READONLY))) return D3DERR_INVALIDCALL;
+    std::vector<unsigned> cur = ReadLocked(lr, f, w, h);
+    t->UnlockRect(srcLevel);
+
+    for (UINT level = srcLevel + 1; level < levels; ++level) {
+        if (FAILED(t->GetLevelDesc(level, &desc))) return D3DERR_INVALIDCALL;
+        const UINT nw = desc.Width, nh = desc.Height;
+        std::vector<unsigned> next = HalveLevel(cur, w, h, nw, nh);
+        if (FAILED(t->LockRect(level, &lr, nullptr, 0))) return D3DERR_INVALIDCALL;
+        WriteLocked(lr, f, nw, nh, next.data());
+        t->UnlockRect(level);   // uploads this level
         cur.swap(next);
         w = nw;
         h = nh;
