@@ -64,7 +64,7 @@ ChunkTableClass::~ChunkTableClass() {
 }
 void ChunkTableClass::NewType(int ID, const char *name, void (*callback)(ChunkItem *item, CListCtrl *list), bool wrapper) {
 	ChunkType *chunktype = new ChunkType(name, callback, wrapper);
-	Types.SetAt((void *) ID, (void *) chunktype);
+	Types.SetAt((void *)(intptr_t)ID, (void *)(intptr_t)chunktype);
 }
 void ChunkTableClass::AddItem(CListCtrl *list, int &Counter, const char *Name, const char *Value, const char *Type) {
 
@@ -2400,7 +2400,7 @@ ChunkTableClass::ChunkTableClass() {
 
 ChunkType *ChunkTableClass::Lookup(int ID) {
 	ChunkType *chunktype;
-	if(Types.Lookup((void *) ID, (void *&) chunktype))
+	if(Types.Lookup((void *)(intptr_t)ID, (void *&) chunktype))
 		return chunktype;
 	return nullptr;
 }

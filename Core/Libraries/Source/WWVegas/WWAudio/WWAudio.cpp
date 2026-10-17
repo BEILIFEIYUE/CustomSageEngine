@@ -50,6 +50,7 @@
 #include "WWLib/ffactory.h"
 #include "WWLib/registry.h"
 #include "Threads.h"
+#include "soundhandle.h"
 #include "LogicalSound.h"
 #include "LogicalListener.h"
 #include "WWSaveLoad/definitionclassids.h"
@@ -1383,7 +1384,7 @@ WWAudioClass::Allocate_2D_Handles ()
 		for (int index = 0; index < m_Max2DSamples; index ++) {
 			HSAMPLE sample = ::AIL_allocate_sample_handle (m_Driver2D);
 			if (sample != nullptr) {
-				::AIL_set_sample_user_data (sample, INFO_OBJECT_PTR, 0);
+				WWAudio_Set_Handle_User_Data (sample, INFO_OBJECT_PTR, nullptr);
 				m_2DSampleHandles.Add (sample);
 			}
 		}
@@ -1423,7 +1424,7 @@ WWAudioClass::Get_2D_Sample (const AudibleSoundClass &sound_obj)
 		if (sample != nullptr) {
 
 			// Get a pointer to the object that is currently using this sample
-			AudibleSoundClass *sound_obj = (AudibleSoundClass *)::AIL_sample_user_data (sample, INFO_OBJECT_PTR);
+			AudibleSoundClass *sound_obj = (AudibleSoundClass *)WWAudio_Get_Handle_User_Data (sample, INFO_OBJECT_PTR);
 			if (sound_obj == nullptr) {
 
 				// Return this sample handle to the caller
@@ -1492,7 +1493,7 @@ WWAudioClass::Get_3D_Sample (const Sound3DClass &sound_obj)
 		if (sample != nullptr) {
 
 			// Get a pointer to the object that is currently using this sample
-			AudibleSoundClass *sound_obj = (AudibleSoundClass *)::AIL_3D_object_user_data (sample, INFO_OBJECT_PTR);
+			AudibleSoundClass *sound_obj = (AudibleSoundClass *)WWAudio_Get_Handle_User_Data (sample, INFO_OBJECT_PTR);
 			if (sound_obj == nullptr) {
 
 				// Return this sample handle to the caller
@@ -1827,7 +1828,7 @@ WWAudioClass::Allocate_3D_Handles ()
 		for (int index = 0; index < m_Max3DSamples; index ++) {
 			H3DSAMPLE sample = ::AIL_allocate_3D_sample_handle (m_Driver3D);
 			if (sample != nullptr) {
-				::AIL_set_3D_object_user_data (sample, INFO_OBJECT_PTR, 0);
+				WWAudio_Set_Handle_User_Data (sample, INFO_OBJECT_PTR, nullptr);
 				m_3DSampleHandles.Add (sample);
 			}
 		}

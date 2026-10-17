@@ -1791,8 +1791,10 @@ WindowMsgHandledType GadgetListBoxSystem( GameWindow *window, UnsignedInt msg,
 		case GLM_GET_SELECTION:
 		{
 
+			// TheSuperHackers @bugfix 64-bit: for a multi-select list the caller passes the address
+			// of an Int* (see GadgetListBoxGetSelected callers); store the whole pointer, not 32 bits of it.
 			if( list->multiSelect )
-				*(Int*)mData2 = (Int)list->selections;
+				*(Int**)mData2 = list->selections;
 			else
 				*(Int*)mData2 = list->selectPos;
 

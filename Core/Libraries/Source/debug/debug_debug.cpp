@@ -880,8 +880,8 @@ Debug& Debug::operator<<(const void *ptr)
   (*this) << "ptr:";
   if (ptr)
   {
-    char help[9];
-    (*this) << "0x" << _ultoa((unsigned long)ptr,help,16);
+    char help[17];
+    (*this) << "0x" << _ui64toa((unsigned long long)(uintptr_t)ptr,help,16);
   }
   else
     (*this) << "null";
@@ -912,8 +912,11 @@ Debug& Debug::operator<<(const MemDump &dump)
   for (unsigned i=0;i<dump.m_numItems;i+=itemPerLine,cur+=itemPerLine*dump.m_bytePerItem)
   {
     // address
-    char buf[9];
-    sprintf(buf,"%08x",dump.m_absAddr?unsigned(cur):cur-dump.m_startPtr);
+    char buf[17];
+    if (dump.m_absAddr)
+      sprintf(buf,"%016llx",(unsigned long long)(uintptr_t)cur);
+    else
+      sprintf(buf,"%08x",(unsigned)(cur-dump.m_startPtr));
     operator<<(buf);
 
     // items

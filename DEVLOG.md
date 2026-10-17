@@ -51,6 +51,15 @@
 
 ## 2026-10-17
 
+### 清理指针截断警告（C4311/C4312）
+- **现象**：全部重编有 299 个指针截断警告（C4311 130、C4312 169），涉及 233 处代码。
+- **原因**：原代码按 32 位写，常把指针存进 `int`/`long`/`DWORD`，或把小整数借 `void*` 传递。大部分无害，但有几处会截掉真正指针的高 32 位。
+- **修改**：
+  - 真 bug：WWAudio 声音句柄（`MILES_HANDLE` 改为 `uintptr_t`）、WWAudio 把对象指针存进 Miles 的 32 位用户数据槽（改用旁路表）、`On_Event` 指针参数、`GLM_GET_SELECTION`、线程句柄、`Except.cpp` 的 imagehlp 函数地址、注册表 `Key`、`Compare_EXE_Version` 的模块句柄、`surfaceclass` 像素指针、输入法候选列表、`huffencode` 指针差、调试输出地址格式。
+  - 其余是"小整数借 `void*` 传递"，统一经 `intptr_t` 中转，行为不变。
+- **详细说明**：`CHANGES-2026-10-17-ptr.md`。
+- **验证**：`xmake -r -w` 后 C4311、C4312、C4302 均为 0；全部重编 95 秒通过，16 个产物全部 x64，smoketest 通过，回放 80 秒正常。
+
 ### 删除 CMake、清理 DX8 残留、改用 xmake 自动编译
 - **修改**：
   - 删除全部 CMake 文件（126 个：84 个 `CMakeLists.txt`、`cmake/` 目录、`CMakePresets.json`、`vcpkg.json`、基于 CMake 的脚本）；第三方库快照里自带的 CMake 文件保留。

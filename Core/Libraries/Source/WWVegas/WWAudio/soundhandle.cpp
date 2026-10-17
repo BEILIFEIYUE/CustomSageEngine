@@ -37,6 +37,51 @@
 #include "soundhandle.h"
 #include "Threads.h"
 
+#include <map>
+#include <mutex>
+#include <utility>
+
+
+//////////////////////////////////////////////////////////////////////
+//
+//	Per-handle user data (see soundhandle.h)
+//
+//////////////////////////////////////////////////////////////////////
+namespace
+{
+	std::mutex &Handle_User_Data_Mutex ()
+	{
+		static std::mutex mutex;
+		return mutex;
+	}
+
+	std::map<std::pair<const void *, S32>, void *> &Handle_User_Data ()
+	{
+		static std::map<std::pair<const void *, S32>, void *> table;
+		return table;
+	}
+}
+
+void
+WWAudio_Set_Handle_User_Data (const void *miles_handle, S32 index, void *val)
+{
+	std::lock_guard<std::mutex> lock (Handle_User_Data_Mutex ());
+	const std::pair<const void *, S32> key (miles_handle, index);
+	if (val == nullptr) {
+		Handle_User_Data ().erase (key);
+	} else {
+		Handle_User_Data ()[key] = val;
+	}
+}
+
+void *
+WWAudio_Get_Handle_User_Data (const void *miles_handle, S32 index)
+{
+	std::lock_guard<std::mutex> lock (Handle_User_Data_Mutex ());
+	auto it = Handle_User_Data ().find (std::pair<const void *, S32> (miles_handle, index));
+	return (it != Handle_User_Data ().end ()) ? it->second : nullptr;
+}
+
 
 //////////////////////////////////////////////////////////////////////
 //

@@ -37,6 +37,7 @@
 #pragma once
 
 #include "WWAudio.h"
+#include "AudibleSound.h"
 
 //////////////////////////////////////////////////////////////////////
 //	Forward declarations
@@ -46,6 +47,20 @@ class Sound2DHandleClass;
 class SoundStreamHandleClass;
 class SoundBufferClass;
 class ListenerHandleClass;
+
+
+//////////////////////////////////////////////////////////////////////
+//
+//	Per-handle user data.
+//
+//	Miles stores sample user data as 32-bit integers (S32), which cannot
+//	hold a 64-bit pointer. The object pointers WWAudio attaches to its
+//	Miles sample handles are kept in this table instead, keyed by the
+//	Miles handle and the user data index.
+//
+//////////////////////////////////////////////////////////////////////
+void		WWAudio_Set_Handle_User_Data (const void *miles_handle, S32 index, void *val);
+void *	WWAudio_Get_Handle_User_Data (const void *miles_handle, S32 index);
 
 
 //////////////////////////////////////////////////////////////////////
@@ -85,7 +100,7 @@ public:
 	//
 	//	Initialization
 	//
-	virtual void	Set_Miles_Handle (uint32 handle) = 0;
+	virtual void	Set_Miles_Handle (MILES_HANDLE handle) = 0;
 	virtual void	Initialize (SoundBufferClass *buffer);
 
 	//

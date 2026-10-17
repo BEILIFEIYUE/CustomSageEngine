@@ -91,6 +91,6 @@ protected:
 
 private:
 	static void __cdecl Internal_Thread_Function(void*);
-	volatile unsigned long handle;
+	volatile uintptr_t handle;	// from _beginthread (pointer-sized on x64)
 	int thread_priority;
 };

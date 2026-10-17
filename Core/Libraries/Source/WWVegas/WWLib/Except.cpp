@@ -137,19 +137,22 @@ static StackWalkType								_StackWalk = nullptr;
 static SymFunctionTableAccessType	_SymFunctionTableAccess = nullptr;
 static SymGetModuleBaseType				_SymGetModuleBase = nullptr;
 
-static char const *const ImagehelpFunctionNames[] =
+
+// TheSuperHackers @bugfix 64-bit: resolve each function by name. The old code walked the
+// pointer variables above through an unsigned long*, which on x64 wrote truncated 4-byte
+// values at a 4-byte stride into 8-byte function pointers.
+static void Load_Imagehelp_Functions(HMODULE module)
 {
-	"SymCleanup",
-	"SymGetSymFromAddr64",
-	"SymInitialize",
-	"SymLoadModule",
-	"SymSetOptions",
-	"SymUnloadModule",
-	"StackWalk64",
-	"SymFunctionTableAccess64",
-	"SymGetModuleBase64",
-	nullptr
-};
+	_SymCleanup             = reinterpret_cast<SymCleanupType>(GetProcAddress(module, "SymCleanup"));
+	_SymGetSymFromAddr      = reinterpret_cast<SymGetSymFromAddrType>(GetProcAddress(module, "SymGetSymFromAddr64"));
+	_SymInitialize          = reinterpret_cast<SymInitializeType>(GetProcAddress(module, "SymInitialize"));
+	_SymLoadModule          = reinterpret_cast<SymLoadModuleType>(GetProcAddress(module, "SymLoadModule"));
+	_SymSetOptions          = reinterpret_cast<SymSetOptionsType>(GetProcAddress(module, "SymSetOptions"));
+	_SymUnloadModule        = reinterpret_cast<SymUnloadModuleType>(GetProcAddress(module, "SymUnloadModule"));
+	_StackWalk              = reinterpret_cast<StackWalkType>(GetProcAddress(module, "StackWalk64"));
+	_SymFunctionTableAccess = reinterpret_cast<SymFunctionTableAccessType>(GetProcAddress(module, "SymFunctionTableAccess64"));
+	_SymGetModuleBase       = reinterpret_cast<SymGetModuleBaseType>(GetProcAddress(module, "SymGetModuleBase64"));
+}
 
 
 
@@ -354,18 +357,7 @@ void Dump_Exception_Info(EXCEPTION_POINTERS *e_info)
 
 	if (imagehelp != nullptr) {
 		DebugString ("Exception Handler: Found IMAGEHLP.DLL - linking to required functions\n");
-		char const *function_name = nullptr;
-		unsigned long *fptr = (unsigned long*) &_SymCleanup;
-		int count = 0;
-
-		do {
-			function_name = ImagehelpFunctionNames[count];
-			if (function_name) {
-				*fptr = (unsigned long) GetProcAddress(imagehelp, function_name);
-				fptr++;
-				count++;
-			}
-		} while (function_name);
+		Load_Imagehelp_Functions(imagehelp);
 	} else {
 		DebugString("Exception Handler: Unable to load IMAGEHLP.DLL\n");
 	}
@@ -696,10 +688,10 @@ void Dump_Exception_Info(EXCEPTION_POINTERS *e_info)
 			** If this stack address is in our memory space then try to match it with a code symbol.
 			*/
 			if (IsBadCodePtr((FARPROC)*stackptr)) {
-				sprintf(scrap, "%p: %08lX ", static_cast<void*>(stackptr), *stackptr);
+				sprintf(scrap, "%p: %016llX ", static_cast<void*>(stackptr), (unsigned long long)*stackptr);
 				strlcat(scrap, "DATA_PTR\r\n", ARRAY_SIZE(scrap));
 			} else {
-				sprintf(scrap, "%p: %08lX", static_cast<void*>(stackptr), *stackptr);
+				sprintf(scrap, "%p: %016llX", static_cast<void*>(stackptr), (unsigned long long)*stackptr);
 
 				if (symbols_available) {
 					symptr->SizeOfStruct = sizeof(symbol);
@@ -709,7 +701,7 @@ void Dump_Exception_Info(EXCEPTION_POINTERS *e_info)
 
 					if (_SymGetSymFromAddr != nullptr && _SymGetSymFromAddr (GetCurrentProcess(), *stackptr, &displacement, symptr)) {
 						char symbuf[256];
-						snprintf(symbuf, ARRAY_SIZE(symbuf), " - %s + %08X", symptr->Name, displacement);
+						snprintf(symbuf, ARRAY_SIZE(symbuf), " - %s + %08llX", symptr->Name, (unsigned long long)displacement);
 						strlcat(scrap, symbuf, ARRAY_SIZE(scrap));
 					}
 				} else {
@@ -1079,19 +1071,7 @@ void Load_Image_Helper()
 		ImageHelp = LoadLibrary("IMAGEHLP.DLL");
 
 		if (ImageHelp != nullptr) {
-			char const *function_name = nullptr;
-			unsigned long *fptr = (unsigned long *) &_SymCleanup;
-			int count = 0;
-
-			do {
-				function_name = ImagehelpFunctionNames[count];
-				if (function_name) {
-					*fptr = (unsigned long) GetProcAddress(ImageHelp, function_name);
-					fptr++;
-					count++;
-				}
-			}
-			while (function_name);
+			Load_Imagehelp_Functions(ImageHelp);
 		}
 
 		/*

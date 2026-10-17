@@ -185,7 +185,7 @@ fnColorPickerProc
 
 				// Store some information in the window handle
 				::SetProp (hwnd, "CLASSPOINTER", (HANDLE)pwnd);
-				::SetProp (hwnd, "CREATED", (HANDLE)created);
+				::SetProp (hwnd, "CREATED", (HANDLE)(intptr_t)created);
 			}
 		}
 		break;
@@ -207,7 +207,7 @@ fnColorPickerProc
 
 			// Get the creation information from the window handle
 			ColorPickerClass *pwnd = (ColorPickerClass *)::GetProp (hwnd, "CLASSPOINTER");
-			BOOL created = (BOOL)::GetProp (hwnd, "CREATED");
+			BOOL created = (BOOL)(intptr_t)::GetProp (hwnd, "CREATED");
 
 			if (pwnd != nullptr) {
 				pwnd->Detach ();
@@ -276,7 +276,7 @@ ColorPickerClass::Create
 										 rect.right - rect.left,
 										 rect.bottom - rect.top,
 										 hparent_wnd,
-										 (HMENU)nID,
+										 (HMENU)(UINT_PTR)nID,
 										 ::AfxGetInstanceHandle (),
 										 this);
 

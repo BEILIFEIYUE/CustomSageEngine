@@ -294,7 +294,7 @@ void
 SoundStreamHandleClass::Set_Sample_User_Data (S32 i, void *val)
 {
 	if (SampleHandle != (HSAMPLE)INVALID_MILES_HANDLE) {
-		::AIL_set_sample_user_data (SampleHandle, i, (S32)val);
+		WWAudio_Set_Handle_User_Data (SampleHandle, i, val);
 	}
 }
 
@@ -310,7 +310,7 @@ SoundStreamHandleClass::Get_Sample_User_Data (S32 i)
 	void *retval = nullptr;
 
 	if (SampleHandle != (HSAMPLE)INVALID_MILES_HANDLE) {
-		retval = (void *)::AIL_sample_user_data (SampleHandle, i);
+		retval = WWAudio_Get_Handle_User_Data (SampleHandle, i);
 	}
 
 	return retval;
@@ -355,7 +355,7 @@ SoundStreamHandleClass::Set_Sample_Playback_Rate (S32 rate)
 //
 //////////////////////////////////////////////////////////////////////
 void
-SoundStreamHandleClass::Set_Miles_Handle (uint32 handle)
+SoundStreamHandleClass::Set_Miles_Handle (MILES_HANDLE handle)
 {
 	SampleHandle = (HSAMPLE)handle;
 }

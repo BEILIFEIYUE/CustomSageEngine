@@ -38,6 +38,7 @@
 
 #pragma warning (push, 3)
 #include "mss.h"
+#include <cstdint>
 #pragma warning (pop)
 
 //#include <malloc.h>
@@ -69,7 +70,7 @@ class SoundHandleClass;
 //
 //	Typedefs
 //
-typedef unsigned long MILES_HANDLE;
+typedef uintptr_t MILES_HANDLE;
 
 typedef enum
 {
