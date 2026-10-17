@@ -351,6 +351,29 @@ GameMessageDisposition WindowTranslator::translateGameMessage(const GameMessage 
 
 	}
 
+	// Diagnostics for the x64 port: GGC_TRACE_SCROLL=1 reports raw input the window system eats.
+	{
+		static int s_trace = -1;
+		if (s_trace < 0)
+		{
+			char buf[8] = {};
+			s_trace = (GetEnvironmentVariableA("GGC_TRACE_SCROLL", buf, sizeof(buf)) > 0 && buf[0] == '1') ? 1 : 0;
+		}
+		const GameMessage::Type t = msg->getType();
+		if (s_trace == 1 && returnCode == WIN_INPUT_USED && !forceKeepMessage &&
+			(t == GameMessage::MSG_RAW_KEY_DOWN || t == GameMessage::MSG_RAW_MOUSE_POSITION ||
+			 t == GameMessage::MSG_RAW_MOUSE_RIGHT_DRAG || t == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP))
+		{
+			GameWindow *focus = TheWindowManager ? TheWindowManager->winGetFocus() : nullptr;
+			GameWindow *grab = TheWindowManager ? TheWindowManager->winGetGrabWindow() : nullptr;
+			fprintf(stderr, "winxlat: ate msg %d  focus %p '%s'  grab %p '%s'  shell %d inputEnabled %d\n", (int)t,
+				(void*)focus, focus ? focus->winGetInstanceData()->m_decoratedNameString.str() : "",
+				(void*)grab, grab ? grab->winGetInstanceData()->m_decoratedNameString.str() : "",
+				(TheShell && TheShell->isShellActive()) ? 1 : 0, (TheInGameUI && TheInGameUI->getInputEnabled()) ? 1 : 0);
+			fflush(stderr);
+		}
+	}
+
 	// remove event from the stream if the return code specifies to do so
 	// If TheShell doesn't exist, then well, we're not in RTS, we're in GUIEdit
 	if( returnCode == WIN_INPUT_USED && !forceKeepMessage )// || (TheShell && TheShell->isShellActive()))
