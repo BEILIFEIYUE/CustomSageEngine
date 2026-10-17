@@ -156,6 +156,60 @@
             }
         },
         {
+            "name": "win64",
+            "inherits": "default",
+            "hidden": false,
+            "displayName": "Windows 64bit Release (Vulkan)",
+            "description": "Zero Hour as a 64-bit MSVC build with the Vulkan d3d8.dll. Needs Visual Studio 2022 (C++ x64) and the ATL/MFC x64 snapshot in Dependencies/x64-toolchain.",
+            "generator": "Ninja",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
+            "toolset": {
+                "value": "host=x64",
+                "strategy": "external"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_C_COMPILER": "cl",
+                "CMAKE_CXX_COMPILER": "cl",
+                "RTS_BUILD_ZEROHOUR": "ON",
+                "RTS_BUILD_ZEROHOUR_TOOLS": "ON",
+                "RTS_BUILD_CORE_TOOLS": "ON",
+                "RTS_BUILD_OPTION_TESTS": "OFF",
+                "RTS_BUILD_OPTION_BENCHMARKS": "OFF"
+            },
+            "environment": {
+                "INCLUDE": "$penv{INCLUDE};${sourceDir}/Dependencies/x64-toolchain/atlmfc/include",
+                "LIB": "$penv{LIB};${sourceDir}/Dependencies/x64-toolchain/atlmfc/lib/x64"
+            },
+            "vendor": {
+                "microsoft.com/VisualStudioSettings/CMake/1.0": {
+                    "hostOS": [
+                        "Windows"
+                    ]
+                },
+                "jetbrains.com/clion": {
+                    "toolchain": "Visual Studio"
+                }
+            }
+        },
+        {
+            "name": "win64-relwithdebinfo",
+            "inherits": "win64",
+            "displayName": "Windows 64bit RelWithDebInfo (Vulkan)",
+            "description": "As win64, with PDBs for crash dumps and debugging.",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+            }
+        },
+        {
             "name": "unix",
             "inherits": "default-vcpkg",
             "hidden": false,
@@ -265,6 +319,18 @@
             "displayName": "Build Windows 32bit VCPKG Debug",
             "description": "Build Windows 32bit VCPKG Debug",
             "configuration": "Debug"
+        },
+        {
+            "name": "win64",
+            "configurePreset": "win64",
+            "displayName": "Build Windows 64bit Release (Vulkan)",
+            "description": "Build Windows 64bit Release (Vulkan)"
+        },
+        {
+            "name": "win64-relwithdebinfo",
+            "configurePreset": "win64-relwithdebinfo",
+            "displayName": "Build Windows 64bit RelWithDebInfo (Vulkan)",
+            "description": "Build Windows 64bit RelWithDebInfo (Vulkan)"
         },
         {
             "name": "unix",
@@ -547,6 +613,19 @@
                 {
                     "type": "build",
                     "name": "mingw-w64-i686-profile"
+                }
+            ]
+        },
+        {
+            "name": "win64",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "win64"
+                },
+                {
+                    "type": "build",
+                    "name": "win64"
                 }
             ]
         }

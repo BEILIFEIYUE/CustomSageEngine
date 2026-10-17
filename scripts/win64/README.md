@@ -67,6 +67,39 @@ CMAKE_BUILD_PARALLEL_LEVEL=8 ./scripts/win64/build.sh build/verify-win64
 
 ---
 
+## Building from an IDE (VS Code, Visual Studio, CLion)
+
+`CMakePresets.json` has two 64-bit presets that build the same thing as the
+scripts:
+
+| Preset                 | Configuration  | Output                                   |
+|------------------------|----------------|------------------------------------------|
+| `win64`                | Release        | `build/win64/GeneralsMD/`                |
+| `win64-relwithdebinfo` | RelWithDebInfo | `build/win64-relwithdebinfo/GeneralsMD/` |
+
+They use Ninja and `cl.exe` with `architecture`/`toolset` set to `x64` with
+the `external` strategy, so the IDE (or you) supply the Visual Studio x64
+developer environment; the presets append the vendored ATL/MFC snapshot to
+`INCLUDE` and `LIB`. From a plain command prompt:
+
+```bat
+call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
+cmake --preset win64
+cmake --build --preset win64
+```
+
+**VS Code.** Run `scripts\win64\install-vscode-config.bat` once. It copies
+`scripts/win64/vscode/*.json` into `.vscode\` (files you already have are left
+alone). Then install the recommended extensions (CMake Tools, C/C++), pick
+the `win64` configure preset in the CMake Tools status bar and build (F7).
+CMake Tools loads the Visual Studio developer environment itself, so VS Code
+does not need to be started from a developer prompt. The launch
+configuration runs `z_generals` under the debugger; set `GENERALS_ZH_DIR` to
+your Zero Hour folder first (see the comment in `launch.json`).
+
+**Visual Studio 2022.** *File > Open > Folder*, choose the `win64` preset in
+the configuration drop-down, *Build > Build All*.
+
 ## Scripts
 
 | Script | Purpose |

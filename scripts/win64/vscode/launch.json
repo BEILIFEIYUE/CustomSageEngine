@@ -1,0 +1,27 @@
+{
+    // Runs the 64-bit Zero Hour build under the Visual Studio debugger.
+    //
+    // The game reads its .big archives from the working directory, so set the
+    // environment variable GENERALS_ZH_DIR to your Zero Hour install folder
+    // (the one with INIZH.big), e.g.
+    //   setx GENERALS_ZH_DIR "C:\Games\Command & Conquer Generals Zero Hour"
+    // and restart VS Code. -useCwd keeps that directory as the working
+    // directory instead of switching to the folder of the executable.
+    // Select "z_generals" as the launch target in the CMake Tools status bar.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Zero Hour x64 (windowed)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${command:cmake.launchTargetPath}",
+            "args": ["-useCwd", "-win", "-xres", "1280", "-yres", "720"],
+            "cwd": "${env:GENERALS_ZH_DIR}",
+            "environment": [
+                { "name": "VK8_TRACE_STDERR", "value": "1" }
+            ],
+            "console": "internalConsole",
+            "stopAtEntry": false
+        }
+    ]
+}
