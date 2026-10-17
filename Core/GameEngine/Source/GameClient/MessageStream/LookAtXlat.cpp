@@ -79,18 +79,6 @@ constexpr const Real SCROLL_AMT = 100.0f * SCROLL_MULTIPLIER;
 
 static const Int edgeScrollSize = 3;
 
-// Diagnostics for the x64 port: GGC_TRACE_SCROLL=1 traces camera scrolling to stderr.
-static Bool ggcTraceScroll()
-{
-	static int s_on = -1;
-	if (s_on < 0)
-	{
-		char buf[8] = {};
-		s_on = (GetEnvironmentVariableA("GGC_TRACE_SCROLL", buf, sizeof(buf)) > 0 && buf[0] == '1') ? 1 : 0;
-	}
-	return s_on == 1;
-}
-
 static Mouse::MouseCursor prevCursor = Mouse::ARROW;
 
 //-----------------------------------------------------------------------------
@@ -213,15 +201,6 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 	GameMessageDisposition disp = KEEP_MESSAGE;
 
 	GameMessage::Type t = msg->getType();
-	if (ggcTraceScroll() && (t == GameMessage::MSG_RAW_KEY_DOWN || t == GameMessage::MSG_RAW_KEY_UP ||
-		t == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN || t == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP))
-	{
-		fprintf(stderr, "lookat: msg %d arg0 %d shell %d selecting %d scrolling %d type %d\n", (int)t,
-			msg->getArgumentCount() ? (int)msg->getArgument(0)->integer : -1,
-			(TheShell && TheShell->isShellActive()) ? 1 : 0, TheInGameUI->isSelecting() ? 1 : 0,
-			m_isScrolling ? 1 : 0, (int)m_scrollType);
-		fflush(stderr);
-	}
 	switch (t)
 	{
 		//-----------------------------------------------------------------------------
@@ -549,17 +528,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				}
 
 				TheInGameUI->setScrollAmount(offset);
-				const Coord2D camBefore = TheTacticalView->getPosition2D();
 				TheTacticalView->userScrollBy( &offset );
-				if (ggcTraceScroll())
-				{
-					const Coord2D camAfter = TheTacticalView->getPosition2D();
-					fprintf(stderr, "scroll: type %d offset %.3f %.3f fpsRatio %.3f factors %.3f/%.3f/%.3f pos %.1f,%.1f -> %.1f,%.1f\n",
-						(int)m_scrollType, offset.x, offset.y, fpsRatio,
-						TheGlobalData->m_horizontalScrollSpeedFactor, TheGlobalData->m_verticalScrollSpeedFactor, TheGlobalData->m_keyboardScrollFactor,
-						camBefore.x, camBefore.y, camAfter.x, camAfter.y);
-					fflush(stderr);
-				}
 			}
 			else
 			{

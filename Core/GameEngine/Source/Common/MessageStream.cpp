@@ -1101,21 +1101,6 @@ void MessageStream::propagateMessages()
 				GameMessageDisposition disp = ss->m_translator->translateGameMessage(msg);
 				if (disp == DESTROY_MESSAGE)
 				{
-					// Diagnostics for the x64 port: GGC_TRACE_SCROLL=1 reports which translator eats raw input.
-					static int s_trace = -1;
-					if (s_trace < 0)
-					{
-						char buf[8] = {};
-						s_trace = (GetEnvironmentVariableA("GGC_TRACE_SCROLL", buf, sizeof(buf)) > 0 && buf[0] == '1') ? 1 : 0;
-					}
-					const GameMessage::Type t = msg->getType();
-					if (s_trace == 1 && (t == GameMessage::MSG_RAW_KEY_DOWN || t == GameMessage::MSG_RAW_MOUSE_POSITION ||
-						t == GameMessage::MSG_RAW_MOUSE_RIGHT_DRAG || t == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN))
-					{
-						fprintf(stderr, "stream: translator priority %u destroyed msg %d arg0 %d\n", (unsigned)ss->m_priority, (int)t,
-							msg->getArgumentCount() ? (int)msg->getArgument(0)->integer : -1);
-						fflush(stderr);
-					}
 					next = msg->next();
 					deleteInstance(msg);
 					continue;
