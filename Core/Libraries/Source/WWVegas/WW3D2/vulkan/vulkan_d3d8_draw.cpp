@@ -35,6 +35,7 @@ const unsigned kTransformSlots   = 512;
 const unsigned kRenderStateSlots = 256;
 const unsigned kStages           = 8;      // D3D8 has 8; the backend draws with VK8_MAX_STAGES
 const unsigned kStageStates      = 32;
+const unsigned kLights           = 32;     // light indices the device accepts (8 can be on at once)
 
 struct DeviceState {
     IDirect3DVertexBuffer8* stream0 = nullptr;
@@ -48,6 +49,10 @@ struct DeviceState {
     IDirect3DBaseTexture8* textures[kStages] = {};
     DWORD        stageStates[kStages][kStageStates];
     D3DVIEWPORT8 viewport = {};             // Width 0 = whole render target
+    D3DMATERIAL8 material = {};
+    D3DLIGHT8    lights[kLights] = {};
+    bool         lightSet[kLights] = {};
+    bool         lightOn[kLights] = {};
 };
 
 DeviceState g_state;
@@ -181,6 +186,64 @@ void FillRenderState(VK8_RenderState* r)
     r->specularEnable   = RS(D3DRS_SPECULARENABLE);
 }
 
+void CopyColor(float* out, const D3DCOLORVALUE& c) { out[0] = c.r; out[1] = c.g; out[2] = c.b; out[3] = c.a; }
+
+void ColorFromDword(float* out, DWORD argb)
+{
+    out[0] = ((argb >> 16) & 0xFFu) / 255.0f;
+    out[1] = ((argb >> 8) & 0xFFu) / 255.0f;
+    out[2] = (argb & 0xFFu) / 255.0f;
+    out[3] = ((argb >> 24) & 0xFFu) / 255.0f;
+}
+
+// Lights move into camera space here, once per draw, so the shader works in the
+// same space D3D8 lights in.
+void FillLighting(const VK8_VertexLayout& layout, VK8_Lighting* out)
+{
+    std::memset(out, 0, sizeof(*out));
+    out->enabled = (RS(D3DRS_LIGHTING) && layout.positionType != VK8_POSITION_XYZRHW) ? 1u : 0u;
+    if (!out->enabled) return;
+    out->colorVertex    = RS(D3DRS_COLORVERTEX) ? 1u : 0u;
+    out->diffuseSource  = RS(D3DRS_DIFFUSEMATERIALSOURCE);
+    out->ambientSource  = RS(D3DRS_AMBIENTMATERIALSOURCE);
+    out->specularSource = RS(D3DRS_SPECULARMATERIALSOURCE);
+    out->emissiveSource = RS(D3DRS_EMISSIVEMATERIALSOURCE);
+    out->localViewer    = RS(D3DRS_LOCALVIEWER) ? 1u : 0u;
+    ColorFromDword(out->globalAmbient, RS(D3DRS_AMBIENT));
+    const D3DMATERIAL8& m = g_state.material;
+    CopyColor(out->matDiffuse, m.Diffuse);
+    CopyColor(out->matAmbient, m.Ambient);
+    CopyColor(out->matSpecular, m.Specular);
+    CopyColor(out->matEmissive, m.Emissive);
+    out->matPower = m.Power;
+
+    const D3DMATRIX& v = g_state.transforms[D3DTS_VIEW];
+    for (unsigned i = 0; i < kLights && out->lightCount < VK8_MAX_LIGHTS; ++i) {
+        if (!g_state.lightOn[i]) continue;
+        const D3DLIGHT8& l = g_state.lights[i];
+        VK8_Light& o = out->lights[out->lightCount++];
+        o.type = (unsigned)l.Type;
+        CopyColor(o.diffuse, l.Diffuse);
+        CopyColor(o.specular, l.Specular);
+        CopyColor(o.ambient, l.Ambient);
+        const float px = l.Position.x, py = l.Position.y, pz = l.Position.z;
+        o.position[0] = px * v._11 + py * v._21 + pz * v._31 + v._41;
+        o.position[1] = px * v._12 + py * v._22 + pz * v._32 + v._42;
+        o.position[2] = px * v._13 + py * v._23 + pz * v._33 + v._43;
+        const float dx = l.Direction.x, dy = l.Direction.y, dz = l.Direction.z;
+        o.direction[0] = dx * v._11 + dy * v._21 + dz * v._31;
+        o.direction[1] = dx * v._12 + dy * v._22 + dz * v._32;
+        o.direction[2] = dx * v._13 + dy * v._23 + dz * v._33;
+        o.range = l.Range;
+        o.falloff = l.Falloff;
+        o.attenuation[0] = l.Attenuation0;
+        o.attenuation[1] = l.Attenuation1;
+        o.attenuation[2] = l.Attenuation2;
+        o.theta = l.Theta;
+        o.phi = l.Phi;
+    }
+}
+
 void FillStages(VK8_TextureStage* stages)
 {
     for (unsigned s = 0; s < VK8_MAX_STAGES; ++s) {
@@ -245,6 +308,7 @@ bool PrepareCall(D3DPRIMITIVETYPE type, UINT primitiveCount, UINT stride,
     }
     FillRenderState(&call->state);
     FillStages(call->stages);
+    FillLighting(call->layout, &call->lighting);
 
     const D3DMATRIX wv  = Multiply(g_state.transforms[D3DTS_WORLDMATRIX(0)], g_state.transforms[D3DTS_VIEW]);
     const D3DMATRIX wvp = Multiply(wv, g_state.transforms[D3DTS_PROJECTION]);
@@ -419,6 +483,15 @@ void ResetDeviceState()
     g_state.renderStates[D3DRS_STENCILMASK] = 0xFFFFFFFFu;
     g_state.renderStates[D3DRS_STENCILWRITEMASK] = 0xFFFFFFFFu;
     g_state.renderStates[D3DRS_TEXTUREFACTOR] = 0xFFFFFFFFu;
+    g_state.renderStates[D3DRS_COLORVERTEX] = TRUE;
+    g_state.renderStates[D3DRS_LOCALVIEWER] = TRUE;
+    g_state.renderStates[D3DRS_DIFFUSEMATERIALSOURCE]  = D3DMCS_COLOR1;
+    g_state.renderStates[D3DRS_SPECULARMATERIALSOURCE] = D3DMCS_COLOR2;
+    g_state.renderStates[D3DRS_AMBIENTMATERIALSOURCE]  = D3DMCS_MATERIAL;
+    g_state.renderStates[D3DRS_EMISSIVEMATERIALSOURCE] = D3DMCS_MATERIAL;
+    std::memset(&g_state.material, 0, sizeof(g_state.material));
+    std::memset(g_state.lights, 0, sizeof(g_state.lights));
+    for (unsigned i = 0; i < kLights; ++i) { g_state.lightSet[i] = false; g_state.lightOn[i] = false; }
     for (unsigned s = 0; s < kStages; ++s) {
         DWORD* t = g_state.stageStates[s];
         std::memset(t, 0, sizeof(g_state.stageStates[s]));
@@ -552,6 +625,65 @@ HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD* value)
     EnsureState();
     if (!value || (unsigned)state >= kRenderStateSlots) return D3DERR_INVALIDCALL;
     *value = g_state.renderStates[state];
+    return D3D_OK;
+}
+
+// --- lighting -----------------------------------------------------------------
+HRESULT SetMaterial(const D3DMATERIAL8* material)
+{
+    EnsureState();
+    if (!material) return D3DERR_INVALIDCALL;
+    g_state.material = *material;
+    return D3D_OK;
+}
+
+HRESULT GetMaterial(D3DMATERIAL8* material)
+{
+    EnsureState();
+    if (!material) return D3DERR_INVALIDCALL;
+    *material = g_state.material;
+    return D3D_OK;
+}
+
+HRESULT SetLight(DWORD index, const D3DLIGHT8* light)
+{
+    EnsureState();
+    if (!light || index >= kLights) return D3DERR_INVALIDCALL;
+    g_state.lights[index] = *light;
+    g_state.lightSet[index] = true;
+    return D3D_OK;
+}
+
+HRESULT GetLight(DWORD index, D3DLIGHT8* light)
+{
+    EnsureState();
+    if (!light || index >= kLights || !g_state.lightSet[index]) return D3DERR_INVALIDCALL;
+    *light = g_state.lights[index];
+    return D3D_OK;
+}
+
+HRESULT LightEnable(DWORD index, BOOL enable)
+{
+    EnsureState();
+    if (index >= kLights) return D3DERR_INVALIDCALL;
+    if (enable && !g_state.lightSet[index]) {
+        // D3D8: enabling a light that was never set enables a default white directional light.
+        D3DLIGHT8 l = {};
+        l.Type = D3DLIGHT_DIRECTIONAL;
+        l.Diffuse.r = l.Diffuse.g = l.Diffuse.b = 1.0f;
+        l.Direction.z = 1.0f;
+        g_state.lights[index] = l;
+        g_state.lightSet[index] = true;
+    }
+    g_state.lightOn[index] = enable != FALSE;
+    return D3D_OK;
+}
+
+HRESULT GetLightEnable(DWORD index, BOOL* enable)
+{
+    EnsureState();
+    if (!enable || index >= kLights) return D3DERR_INVALIDCALL;
+    *enable = g_state.lightOn[index] ? TRUE : FALSE;
     return D3D_OK;
 }
 

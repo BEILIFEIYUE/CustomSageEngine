@@ -89,6 +89,12 @@ HRESULT MultiplyTransform(D3DTRANSFORMSTATETYPE state, const D3DMATRIX* m);
 HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value);
 HRESULT GetRenderState(D3DRENDERSTATETYPE state, DWORD* value);
 HRESULT SetViewport(const D3DVIEWPORT8* vp);
+HRESULT SetMaterial(const D3DMATERIAL8* material);
+HRESULT GetMaterial(D3DMATERIAL8* material);
+HRESULT SetLight(DWORD index, const D3DLIGHT8* light);
+HRESULT GetLight(DWORD index, D3DLIGHT8* light);
+HRESULT LightEnable(DWORD index, BOOL enable);
+HRESULT GetLightEnable(DWORD index, BOOL* enable);
 HRESULT GetViewport(D3DVIEWPORT8* vp);
 void    ResetDeviceState();             // CreateDevice / Reset: D3D8 defaults
 void    ReleaseDeviceState();           // device release: drop held references

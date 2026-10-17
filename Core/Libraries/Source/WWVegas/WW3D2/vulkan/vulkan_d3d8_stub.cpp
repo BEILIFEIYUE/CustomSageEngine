@@ -265,27 +265,27 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetViewport(D3DVIEWPORT8* 
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetMaterial(CONST D3DMATERIAL8* pMaterial) {
-    return hr_ok();
+    return vk8s::SetMaterial(pMaterial);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetMaterial(D3DMATERIAL8* pMaterial) {
-    return hr_ok();
+    return vk8s::GetMaterial(pMaterial);
 }
 
-HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetLight(DWORD Index,CONST D3DLIGHT8*) {
-    return hr_ok();
+HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetLight(DWORD Index,CONST D3DLIGHT8* pLight) {
+    return vk8s::SetLight(Index, pLight);
 }
 
-HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetLight(DWORD Index,D3DLIGHT8*) {
-    return hr_ok();
+HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetLight(DWORD Index,D3DLIGHT8* pLight) {
+    return vk8s::GetLight(Index, pLight);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::LightEnable(DWORD Index,BOOL Enable) {
-    return hr_ok();
+    return vk8s::LightEnable(Index, Enable);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetLightEnable(DWORD Index,BOOL* pEnable) {
-    return hr_ok();
+    return vk8s::GetLightEnable(Index, pEnable);
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetClipPlane(DWORD Index,CONST float* pPlane) {

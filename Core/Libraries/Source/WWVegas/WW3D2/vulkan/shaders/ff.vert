@@ -32,6 +32,61 @@ vec4 texCoordSet(uint i)
     return inTex3;
 }
 
+// D3DMCS_*: material colour, or a vertex colour when D3DRS_COLORVERTEX allows it.
+vec4 materialColor(uint source, vec4 material)
+{
+    if ((u.lflags.w & 1u) != 0u) {
+        if (source == 1u && u.vflags.y != 0u) return inDiffuse;
+        if (source == 2u && u.vflags.z != 0u) return inSpecular;
+    }
+    return material;
+}
+
+// D3D8 fixed-function vertex lighting, in camera space.
+void lightVertex(vec3 eyePos, vec3 N, out vec4 diffuse, out vec4 specular)
+{
+    uint srcs = u.lflags.z;
+    vec4 mDiff = materialColor(srcs & 3u, u.matDiffuse);
+    vec4 mAmb  = materialColor((srcs >> 2) & 3u, u.matAmbient);
+    vec4 mSpec = materialColor((srcs >> 4) & 3u, u.matSpecular);
+    vec4 mEmis = materialColor((srcs >> 6) & 3u, u.matEmissive);
+    vec3 V = (u.lflags.w & 2u) != 0u ? normalize(-eyePos) : vec3(0.0, 0.0, -1.0);
+
+    vec3 amb = u.globalAmbient.rgb, dif = vec3(0.0), spe = vec3(0.0);
+    for (uint i = 0u; i < u.lflags.y && i < 8u; ++i) {
+        Light L = u.lights[i];
+        uint type = uint(L.atten.w + 0.5);
+        vec3 ldir;
+        float att = 1.0;
+        if (type == 3u) {                       // directional
+            ldir = -L.dirFalloff.xyz;
+        } else {                                // point, spot
+            vec3 d = L.posRange.xyz - eyePos;
+            float dist = length(d);
+            if (dist > L.posRange.w) continue;
+            ldir = d / max(dist, 1e-6);
+            att = 1.0 / max(L.atten.x + L.atten.y * dist + L.atten.z * dist * dist, 1e-6);
+            if (type == 2u) {
+                float rho = dot(-ldir, L.dirFalloff.xyz);
+                if (rho <= L.spot.y) {
+                    att = 0.0;
+                } else if (rho < L.spot.x) {
+                    att *= pow(clamp((rho - L.spot.y) / max(L.spot.x - L.spot.y, 1e-6), 0.0, 1.0), L.dirFalloff.w);
+                }
+            }
+        }
+        amb += att * L.ambient.rgb;
+        float ndl = max(dot(N, ldir), 0.0);
+        dif += att * ndl * L.diffuse.rgb;
+        if (ndl > 0.0 && u.pflags.z != 0u) {
+            float nh = max(dot(N, normalize(ldir + V)), 0.0);
+            spe += att * pow(nh, max(u.matPower.x, 1e-4)) * L.specular.rgb;
+        }
+    }
+    diffuse  = vec4(clamp(mAmb.rgb * amb + mDiff.rgb * dif + mEmis.rgb, 0.0, 1.0), clamp(mDiff.a, 0.0, 1.0));
+    specular = vec4(clamp(mSpec.rgb * spe, 0.0, 1.0), 0.0);
+}
+
 void main()
 {
     vec4 clip;
@@ -53,6 +108,9 @@ void main()
     // then optionally the stage's texture matrix (D3DTSS_TEXTURETRANSFORMFLAGS).
     vec3 eyePos    = (vec4(inPosition.xyz, 1.0) * u.wv).xyz;
     vec3 eyeNormal = u.vflags.w != 0u ? normalize((vec4(inNormal, 0.0) * u.wv).xyz) : vec3(0.0, 0.0, -1.0);
+    if (u.lflags.x != 0u && u.vflags.x == 0u) {
+        lightVertex(eyePos, u.vflags.w != 0u ? eyeNormal : vec3(0.0), vDiffuse, vSpecular);
+    }
     for (int s = 0; s < 4; ++s) {
         uvec4 g = u.texGen[s];
         vec4 tc;

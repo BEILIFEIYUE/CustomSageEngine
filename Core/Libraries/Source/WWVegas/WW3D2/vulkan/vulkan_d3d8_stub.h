@@ -81,8 +81,8 @@ public:
     STDMETHOD_(HRESULT, GetViewport)(THIS_ D3DVIEWPORT8* pViewport) override;
     STDMETHOD_(HRESULT, SetMaterial)(THIS_ CONST D3DMATERIAL8* pMaterial) override;
     STDMETHOD_(HRESULT, GetMaterial)(THIS_ D3DMATERIAL8* pMaterial) override;
-    STDMETHOD_(HRESULT, SetLight)(THIS_ DWORD Index,CONST D3DLIGHT8*) override;
-    STDMETHOD_(HRESULT, GetLight)(THIS_ DWORD Index,D3DLIGHT8*) override;
+    STDMETHOD_(HRESULT, SetLight)(THIS_ DWORD Index,CONST D3DLIGHT8* pLight) override;
+    STDMETHOD_(HRESULT, GetLight)(THIS_ DWORD Index,D3DLIGHT8* pLight) override;
     STDMETHOD_(HRESULT, LightEnable)(THIS_ DWORD Index,BOOL Enable) override;
     STDMETHOD_(HRESULT, GetLightEnable)(THIS_ DWORD Index,BOOL* pEnable) override;
     STDMETHOD_(HRESULT, SetClipPlane)(THIS_ DWORD Index,CONST float* pPlane) override;

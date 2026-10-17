@@ -169,6 +169,33 @@ typedef struct VK8_Viewport {
     float    minZ, maxZ;
 } VK8_Viewport;
 
+// Fixed-function vertex lighting (D3DRS_LIGHTING), in camera space: the D3D8
+// layer has already moved light positions and directions through the view matrix.
+#define VK8_MAX_LIGHTS 8
+
+typedef struct VK8_Light {
+    unsigned type;                  // D3DLIGHT_POINT 1, SPOT 2, DIRECTIONAL 3
+    float    diffuse[4], specular[4], ambient[4];   // r, g, b, a
+    float    position[3];           // camera space (point, spot)
+    float    range;
+    float    direction[3];          // camera space, towards where the light shines (spot, directional)
+    float    falloff;
+    float    attenuation[3];        // constant, linear, quadratic
+    float    theta, phi;            // spot cone angles in radians
+} VK8_Light;
+
+typedef struct VK8_Lighting {
+    unsigned enabled;               // D3DRS_LIGHTING (and the vertices have positions to light)
+    unsigned lightCount;            // enabled lights, packed at the front of `lights`
+    unsigned colorVertex;           // D3DRS_COLORVERTEX
+    unsigned diffuseSource, ambientSource, specularSource, emissiveSource;   // D3DMCS_*
+    unsigned localViewer;           // D3DRS_LOCALVIEWER
+    float    globalAmbient[4];      // D3DRS_AMBIENT
+    float    matDiffuse[4], matAmbient[4], matSpecular[4], matEmissive[4];   // D3DMATERIAL8
+    float    matPower;
+    VK8_Light lights[VK8_MAX_LIGHTS];
+} VK8_Lighting;
+
 // Fixed-function pipeline state, D3D8 numbering throughout.
 typedef struct VK8_RenderState {
     unsigned cullMode;              // VK8_CullMode
@@ -231,6 +258,7 @@ typedef struct VK8_DrawCall {
 
     VK8_RenderState  state;
     VK8_TextureStage stages[VK8_MAX_STAGES];
+    VK8_Lighting     lighting;
 } VK8_DrawCall;
 
 int VK8_DrawPrimitives(const VK8_DrawCall* call);           // 1 on success

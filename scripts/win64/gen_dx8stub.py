@@ -74,6 +74,10 @@ PARAM_OVERRIDES = {
         "THIS_ D3DPRIMITIVETYPE PrimitiveType,UINT minIndex,UINT NumVertices,UINT startIndex,UINT primCount",
     ("IDirect3DDevice8", "MultiplyTransform"):
         "THIS_ D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix",
+    ("IDirect3DDevice8", "SetLight"):
+        "THIS_ DWORD Index,CONST D3DLIGHT8* pLight",
+    ("IDirect3DDevice8", "GetLight"):
+        "THIS_ DWORD Index,D3DLIGHT8* pLight",
 }
 for (iface, method), params in PARAM_OVERRIDES.items():
     methods = interfaces[iface]["methods"]
@@ -188,6 +192,12 @@ HOOKS = {
     ("IDirect3DDevice8", "SetRenderState"): ["    return vk8s::SetRenderState(State, Value);"],
     ("IDirect3DDevice8", "GetRenderState"): ["    return vk8s::GetRenderState(State, pValue);"],
     ("IDirect3DDevice8", "SetViewport"):    ["    return vk8s::SetViewport(pViewport);"],
+    ("IDirect3DDevice8", "SetMaterial"):    ["    return vk8s::SetMaterial(pMaterial);"],
+    ("IDirect3DDevice8", "GetMaterial"):    ["    return vk8s::GetMaterial(pMaterial);"],
+    ("IDirect3DDevice8", "SetLight"):       ["    return vk8s::SetLight(Index, pLight);"],
+    ("IDirect3DDevice8", "GetLight"):       ["    return vk8s::GetLight(Index, pLight);"],
+    ("IDirect3DDevice8", "LightEnable"):    ["    return vk8s::LightEnable(Index, Enable);"],
+    ("IDirect3DDevice8", "GetLightEnable"): ["    return vk8s::GetLightEnable(Index, pEnable);"],
     ("IDirect3DDevice8", "GetViewport"):    ["    return vk8s::GetViewport(pViewport);"],
 
     # drawing (vulkan_d3d8_draw.cpp)

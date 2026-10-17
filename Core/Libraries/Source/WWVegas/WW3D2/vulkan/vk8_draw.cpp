@@ -9,6 +9,7 @@
 // They are created on first use and cached by PipelineKey.
 // ---------------------------------------------------------------------------
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -34,8 +35,20 @@ struct DrawUniforms {
     uint32_t stageInfo[4][4];
     float    textureFactor[4];
     uint32_t pflags[4];
+    // Fixed-function lighting (camera space)
+    uint32_t lflags[4];          // x: enabled, y: light count, z: material sources, w: colorVertex | localViewer << 1
+    float    globalAmbient[4];
+    float    matDiffuse[4], matAmbient[4], matSpecular[4], matEmissive[4];
+    float    matPower[4];
+    struct LightU {
+        float diffuse[4], specular[4], ambient[4];
+        float posRange[4];       // xyz position, w range
+        float dirFalloff[4];     // xyz direction (normalised), w falloff
+        float atten[4];          // constant, linear, quadratic, type
+        float spot[4];           // cos(theta / 2), cos(phi / 2)
+    } lights[VK8_MAX_LIGHTS];
 };
-static_assert(sizeof(DrawUniforms) == 736, "DrawUniforms must match ff_common.glsl");
+static_assert(sizeof(DrawUniforms) == 1744, "DrawUniforms must match ff_common.glsl");
 
 // Per-frame upload space for vertex, index and uniform data.  One frame is in
 // flight, so the whole ring is free again once the previous frame's fence signalled.
@@ -446,6 +459,38 @@ void FillUniforms(const VK8_DrawCall& c, unsigned vx, unsigned vy, unsigned vw, 
     u->pflags[0] = r.alphaTestEnable ? (r.alphaFunc ? r.alphaFunc : 8u) : 0u;
     u->pflags[1] = r.alphaRef & 0xFFu;
     u->pflags[2] = r.specularEnable ? 1u : 0u;
+
+    const VK8_Lighting& lt = c.lighting;
+    if (lt.enabled && L.positionType != VK8_POSITION_XYZRHW) {
+        const unsigned count = lt.lightCount <= VK8_MAX_LIGHTS ? lt.lightCount : VK8_MAX_LIGHTS;
+        u->lflags[0] = 1u;
+        u->lflags[1] = count;
+        u->lflags[2] = (lt.diffuseSource & 3u) | (lt.ambientSource & 3u) << 2 | (lt.specularSource & 3u) << 4 | (lt.emissiveSource & 3u) << 6;
+        u->lflags[3] = (lt.colorVertex ? 1u : 0u) | (lt.localViewer ? 2u : 0u);
+        std::memcpy(u->globalAmbient, lt.globalAmbient, sizeof(u->globalAmbient));
+        std::memcpy(u->matDiffuse, lt.matDiffuse, sizeof(u->matDiffuse));
+        std::memcpy(u->matAmbient, lt.matAmbient, sizeof(u->matAmbient));
+        std::memcpy(u->matSpecular, lt.matSpecular, sizeof(u->matSpecular));
+        std::memcpy(u->matEmissive, lt.matEmissive, sizeof(u->matEmissive));
+        u->matPower[0] = lt.matPower;
+        for (unsigned i = 0; i < count; ++i) {
+            const VK8_Light& l = lt.lights[i];
+            DrawUniforms::LightU& o = u->lights[i];
+            std::memcpy(o.diffuse, l.diffuse, sizeof(o.diffuse));
+            std::memcpy(o.specular, l.specular, sizeof(o.specular));
+            std::memcpy(o.ambient, l.ambient, sizeof(o.ambient));
+            o.posRange[0] = l.position[0]; o.posRange[1] = l.position[1]; o.posRange[2] = l.position[2];
+            o.posRange[3] = l.range > 0.0f ? l.range : 3.0e38f;
+            float dx = l.direction[0], dy = l.direction[1], dz = l.direction[2];
+            const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (len > 0.0f) { dx /= len; dy /= len; dz /= len; }
+            o.dirFalloff[0] = dx; o.dirFalloff[1] = dy; o.dirFalloff[2] = dz; o.dirFalloff[3] = l.falloff;
+            o.atten[0] = l.attenuation[0]; o.atten[1] = l.attenuation[1]; o.atten[2] = l.attenuation[2];
+            o.atten[3] = (float)l.type;
+            o.spot[0] = std::cos(l.theta * 0.5f);
+            o.spot[1] = std::cos(l.phi * 0.5f);
+        }
+    }
 }
 
 } // namespace
