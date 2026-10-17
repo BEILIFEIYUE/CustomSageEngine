@@ -20,6 +20,7 @@
 
 #include "Common/SageW3D.h"
 
+#include <cmath>
 #include <cstdlib>
 
 namespace Sage
@@ -300,6 +301,196 @@ bool readContainer(const Asset &a, W3DContainerData &out, std::string &error)
 		s.id = r.str(b + 4);
 		s.object = a.reference(b + 12);
 		out.subObjects.push_back(s);
+	}
+	return r.ok;
+}
+
+namespace
+{
+void normalize4(float *q)
+{
+	const float n = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+	if (n > 0)
+		for (int i = 0; i < 4; ++i)
+			q[i] /= n;
+}
+
+void slerp(const float *a, const float *b0, float t, float *out)
+{
+	float b[4] = {b0[0], b0[1], b0[2], b0[3]};
+	float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+	if (d < 0)  // the short way round
+	{
+		for (float &x : b)
+			x = -x;
+		d = -d;
+	}
+	if (d > 0.9995f)
+	{
+		for (int i = 0; i < 4; ++i)
+			out[i] = a[i] + (b[i] - a[i]) * t;
+	}
+	else
+	{
+		const float th = acosf(d > 1 ? 1 : d);
+		const float sa = sinf((1 - t) * th), sb = sinf(t * th);
+		for (int i = 0; i < 4; ++i)
+			out[i] = a[i] * sa + b[i] * sb;
+	}
+	normalize4(out);
+}
+
+// adaptive delta filter table, as in WW3D2/motchan.cpp
+float deltaFilter(unsigned i)
+{
+	static float table[256];
+	static bool ready = false;
+	if (!ready)
+	{
+		for (int k = 0; k < 16; ++k)
+			table[k] = powf(10.0f, (float)(k - 8));
+		for (int k = 0; k < 240; ++k)
+			table[16 + k] = 1.0f - sinf(90.0f * (float)k / 240.0f * 3.14159265f / 180.0f);
+		ready = true;
+	}
+	return table[i & 255];
+}
+} // namespace
+
+bool readAnimation(const Asset &a, W3DAnimationData &out, std::string &error)
+{
+	Reader r(a);
+	out = W3DAnimationData();
+	out.asset = &a;
+	out.hierarchy = a.reference(4);
+	out.frameCount = r.u32(8);
+	out.frameRate = r.u32(12);
+	const uint32_t n = r.u32(16), arr = r.u32(20);
+	if (!out.frameCount || out.frameCount > 100000 || !r.has(arr, n * 4ull))
+	{
+		error = std::string(a.name) + ": bad animation header";
+		return false;
+	}
+	static const uint32_t kTimecoded = hash("AnimationChannelTimecoded");
+	static const uint32_t kDelta = hash("AnimationChannelDelta");
+	const unsigned frames = out.frameCount;
+	for (uint32_t k = 0; k < n; ++k)
+	{
+		const uint32_t c = r.u32(arr + 4 * k);
+		if (!r.has(c, 36))
+			break;
+		W3DAnimChannel ch;
+		const uint32_t type = r.u32(c);
+		ch.type = (W3DAnimChannel::Type)r.u32(c + 4);
+		ch.vectorLen = r.u32(c + 12);
+		ch.pivot = r.u32(c + 16) & 0xFFFF;
+		if (ch.type > W3DAnimChannel::VISIBILITY || ch.vectorLen < 1 || ch.vectorLen > 4)
+			continue;
+		const unsigned vl = ch.vectorLen;
+		ch.values.assign((size_t)frames * vl, 0.0f);
+		if (type == kTimecoded)
+		{
+			const uint32_t nk = r.u32(c + 20), pk = r.u32(c + 24);
+			const uint32_t nv = r.u32(c + 28), pv = r.u32(c + 32);
+			if (!nk || nv < nk * vl || !r.has(pk, nk * 2ull) || !r.has(pv, nv * 4ull))
+				continue;
+			std::vector<unsigned> keyFrame(nk);
+			std::vector<bool> step(nk);
+			for (uint32_t i = 0; i < nk; ++i)
+			{
+				uint16_t v;
+				memcpy(&v, a.data + pk + 2 * i, 2);
+				keyFrame[i] = v & 0x7FFF;
+				step[i] = (v & 0x8000) != 0;
+			}
+			auto key = [&](uint32_t i, unsigned j) { return r.f32(pv + 4 * (i * vl + j)); };
+			uint32_t prev = 0;
+			for (unsigned f = 0; f < frames; ++f)
+			{
+				while (prev + 1 < nk && keyFrame[prev + 1] <= f)
+					++prev;
+				float *dst = &ch.values[(size_t)f * vl];
+				const bool before = keyFrame[prev] > f;
+				const uint32_t next = prev + 1;
+				if (before || next >= nk || keyFrame[prev] == f || step[next])
+				{
+					for (unsigned j = 0; j < vl; ++j)
+						dst[j] = key(prev, j);   // before the first key, on a key, after the last, or a step move
+				}
+				else
+				{
+					const float t = (float)(f - keyFrame[prev]) / (float)(keyFrame[next] - keyFrame[prev]);
+					float pa[4], pb[4];
+					for (unsigned j = 0; j < vl; ++j)
+					{
+						pa[j] = key(prev, j);
+						pb[j] = key(next, j);
+					}
+					if (vl == 4)
+						slerp(pa, pb, t, dst);
+					else
+						for (unsigned j = 0; j < vl; ++j)
+							dst[j] = pa[j] + (pb[j] - pa[j]) * t;
+				}
+				if (vl == 4)
+					normalize4(dst);
+			}
+		}
+		else if (type == kDelta)
+		{
+			if (!r.has(c, 44))
+				continue;
+			const float scale = r.f32(c + 20);
+			const uint32_t ni = r.u32(c + 24), pi = r.u32(c + 28);
+			const uint32_t bits = r.u32(c + 32);
+			const uint32_t nd = r.u32(c + 36), pd = r.u32(c + 40);
+			if (ni < vl || !r.has(pi, ni * 4ull) || !r.has(pd, nd) || (bits != 4 && bits != 8))
+				continue;
+			const uint32_t packet = 1 + 16 * bits / 8;
+			float cur[4];
+			for (unsigned j = 0; j < vl; ++j)
+				cur[j] = ch.values[j] = r.f32(pi + 4 * j);
+			bool ok = true;
+			for (unsigned f = 1, block = 0; f < frames && ok; f += 16, ++block)
+			{
+				for (unsigned j = 0; j < vl && ok; ++j)
+				{
+					const uint32_t base = (block * vl + j) * packet;
+					if (base + packet > nd)
+					{
+						ok = false;
+						break;
+					}
+					const uint8_t *p = a.data + pd + base;
+					const float filt = deltaFilter(p[0]) * scale;
+					for (unsigned k2 = 0; k2 < 16 && f + k2 < frames; ++k2)
+					{
+						int q;
+						if (bits == 4)
+						{
+							q = (k2 & 1) ? (p[1 + k2 / 2] >> 4) : (p[1 + k2 / 2] & 15);
+							if (q & 8)
+								q -= 16;
+							cur[j] += (float)q * filt;
+						}
+						else
+						{
+							q = p[1 + k2];
+							if (q & 0x80)
+								q -= 256;
+							cur[j] += (float)q / 16.0f * filt;
+						}
+						ch.values[(size_t)(f + k2) * vl + j] = cur[j];
+					}
+				}
+			}
+			if (vl == 4)
+				for (unsigned f = 0; f < frames; ++f)
+					normalize4(&ch.values[(size_t)f * vl]);
+		}
+		else
+			continue;
+		out.channels.push_back(ch);
 	}
 	return r.ok;
 }

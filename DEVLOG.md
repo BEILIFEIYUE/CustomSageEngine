@@ -51,6 +51,25 @@
 
 ## 2026-10-17
 
+### RA3 渲染第二步：修正骨骼，接上动画，按表达式计算渲染状态
+- **目标**：模型各部件放在正确的骨骼上，并播放原版动画。
+- **原因**（骨骼问题）：蒙皮网格的顶点不在模型空间，而在各自骨骼的局部空间。上一版把所有骨骼当成单位矩阵，所以炮管、传感器发光等部件错位。离线验证：按骨骼变换后的蒙皮包围盒与网格自带的包围盒一致。
+- **修改**：
+  - **SageW3D** 新增 `readAnimation`：读取 W3DAnimation（编译后为 W3DAnimationRuntime），时间码通道按关键帧插值（四元数用 slerp），差分压缩通道按 motchan 滤波表展开，得到每帧的值。
+  - **RA3ModelPreview**：
+    - 按 `HTree::Anim_Update` 计算每个骨骼的世界变换：父骨骼 × 基础平移 × 基础旋转 × 动画平移 × 动画旋转（动画通道是相对基础姿势的增量）。
+    - 蒙皮网格的 `WorldBones` 按骨骼调色板填入各骨骼的四元数和平移；非蒙皮网格的 World 用所挂骨骼的变换，骨骼不可见时不画。
+    - 自动找出所有以本模型骨架为 Hierarchy 的动画，每个至少播放 6 秒后换下一个；`-ra3anim <名字>` 只播放指定动画。
+    - 枪口火光等特效子对象（名字含 MUZZLE，或 WEAPON+FX）隐藏；BlendMode≠0 的部件在不透明部件之后画，也不计入包围盒。
+    - 渲染状态（AlphaBlendEnable、SrcBlend、CullMode 等）由 pass 里的表达式按当前参数计算。
+  - **fx2spirv.py**：定义 `DISABLE_EXPRESSION_EVALUATORS`，让渲染状态写成显式表达式而不是 Effect 的预计算函数；重新生成 `RA3EffectData.cpp`。
+  - `stream_test.cpp`：环境变量 `MODEL`（打印骨骼）、`DUMPMESH`、`ANIM`（解码动画）。
+- **验证**：
+  - stream_test：原版 1573 个动画全部解码成功。
+  - 游戏内 `-ra3view AUANTIVEHICLEVEHICLETECH1_SKN`：守护者坦克炮塔、炮管、传感器发光位置正确，MOVA 动画播放。
+  - 游戏内 `-ra3view AUANTIINFANTRYINFANTRY_SKN`：维和步兵依次播放 ABTB、AIDA、AIDX、AIFA 等动画，姿势正确，原来的黑色方块（枪口火光）消失。
+- **未做**：特效（粒子、枪口火光）、阴影、环境立方体贴图；动画混合与过渡。
+
 ### RA3 数据格式研究：sage-dump 工具（`tools/sage/`）
 - **目标**：为将来支持红警3的 .big 打基础，先弄清 RA3 编译后的资源格式。
 - **结论**：
@@ -78,7 +97,7 @@
 - **验证**：
   - stream_test 在原版数据上读取全部 1555 个网格、578 个容器、560 个骨架、1003 张贴图，没有失败。
   - 游戏内 `-ra3game C:/personal/56134 -ra3view AUANTIVEHICLEVEHICLETECH1_SKN`：守护者坦克的 3 个部件（ObjectsAllied、ObjectsAlliedTread、DefaultW3D）都正常画出，有贴图、法线贴图光照和蓝色队伍色。
-- **未做**：动画、立方体环境贴图、阴影、点光源；没有转换的 Effect（粒子、地形等）。
+- **未做**：动画、立方体环境贴图、阴影、点光源；没有转换的 Effect（粒子、地形等）。（骨骼与动画后续已补上，见上一条）
 
 ### RA3 加载层：读取完整的原版 RA3（补丁链、压缩、链接资源），Mod 叠加其上
 - **目标**：走原生路线的第一步——引擎能读原版 RA3 1.12 的全部资源，Mod 叠在上面，引用全部能解析。

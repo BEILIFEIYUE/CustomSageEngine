@@ -133,6 +133,50 @@ float dot(const float a[3], const float b[3])
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+// a rigid transform: rotation quaternion (x, y, z, w) then translation, plus visibility
+struct Xform
+{
+	float q[4] = {0, 0, 0, 1};
+	float t[3] = {0, 0, 0};
+	float visibility = 1;
+};
+
+void qmul(const float a[4], const float b[4], float out[4])   // a * b: b first, then a
+{
+	const float r[4] = {a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+	                    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+	                    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+	                    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
+	memcpy(out, r, sizeof(r));
+}
+
+void qrot(const float q[4], const float v[3], float out[3])     // q v q*
+{
+	const float x = q[0], y = q[1], z = q[2], w = q[3];
+	const float ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2];
+	const float iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2];
+	out[0] = ix * w - iw * x - iy * z + iz * y;
+	out[1] = iy * w - iw * y - iz * x + ix * z;
+	out[2] = iz * w - iw * z - ix * y + iy * x;
+}
+
+/// child expressed in parent's frame -> world
+Xform compose(const Xform &parent, const Xform &child)
+{
+	Xform r;
+	qmul(parent.q, child.q, r.q);
+	qrot(parent.q, child.t, r.t);
+	for (int i = 0; i < 3; ++i)
+		r.t[i] += parent.t[i];
+	r.visibility = child.visibility;
+	return r;
+}
+
+Mat toMat(const Xform &x)
+{
+	return fromQuaternion(x.q, x.t);
+}
+
 Mat lookAtRH(const float eye[3], const float at[3], const float up[3])
 {
 	float z[3] = {eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]};
@@ -271,6 +315,162 @@ struct Registers
 	}
 };
 
+// Render state expressions as the converter left them, e.g. "( BlendMode == 2 ? 2 : 6 )":
+// numbers, effect parameter names, D3D state names, ?:, || && == != < > <= >= + - * /.
+class StateExpr
+{
+public:
+	StateExpr(const char *text, Registers &regs) : p(text), regs(regs) {}
+	bool eval(float &out)
+	{
+		out = ternary();
+		skip();
+		return ok && *p == 0;
+	}
+
+private:
+	const char *p;
+	Registers &regs;
+	bool ok = true;
+
+	void skip()
+	{
+		while (*p == ' ' || *p == '\t')
+			++p;
+	}
+	bool take(const char *op)
+	{
+		skip();
+		const size_t n = strlen(op);
+		if (strncmp(p, op, n) != 0)
+			return false;
+		// "<" must not swallow "<=", "=" never stands alone
+		if (n == 1 && (op[0] == '<' || op[0] == '>' || op[0] == '!') && p[1] == '=')
+			return false;
+		p += n;
+		return true;
+	}
+	float ternary()
+	{
+		float c = logicOr();
+		if (take("?"))
+		{
+			float a = ternary();
+			if (!take(":"))
+				ok = false;
+			float b = ternary();
+			return c != 0 ? a : b;
+		}
+		return c;
+	}
+	float logicOr()
+	{
+		float v = logicAnd();
+		while (take("||"))
+		{
+			float w = logicAnd();
+			v = (v != 0 || w != 0) ? 1.0f : 0.0f;
+		}
+		return v;
+	}
+	float logicAnd()
+	{
+		float v = compare();
+		while (take("&&"))
+		{
+			float w = compare();
+			v = (v != 0 && w != 0) ? 1.0f : 0.0f;
+		}
+		return v;
+	}
+	float compare()
+	{
+		float v = sum();
+		for (;;)
+		{
+			if (take("==")) v = v == sum() ? 1.0f : 0.0f;
+			else if (take("!=")) v = v != sum() ? 1.0f : 0.0f;
+			else if (take("<=")) v = v <= sum() ? 1.0f : 0.0f;
+			else if (take(">=")) v = v >= sum() ? 1.0f : 0.0f;
+			else if (take("<")) v = v < sum() ? 1.0f : 0.0f;
+			else if (take(">")) v = v > sum() ? 1.0f : 0.0f;
+			else return v;
+		}
+	}
+	float sum()
+	{
+		float v = product();
+		for (;;)
+		{
+			if (take("+")) v += product();
+			else if (take("-")) v -= product();
+			else return v;
+		}
+	}
+	float product()
+	{
+		float v = unary();
+		for (;;)
+		{
+			if (take("*")) v *= unary();
+			else if (take("/")) { float d = unary(); v = d != 0 ? v / d : 0; }
+			else return v;
+		}
+	}
+	float unary()
+	{
+		if (take("-"))
+			return -unary();
+		if (take("!"))
+			return unary() == 0 ? 1.0f : 0.0f;
+		if (take("("))
+		{
+			float v = ternary();
+			if (!take(")"))
+				ok = false;
+			return v;
+		}
+		skip();
+		if (isdigit((unsigned char)*p) || *p == '.')
+		{
+			char *end;
+			float v = (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) ? (float)strtol(p, &end, 16) : strtof(p, &end);
+			p = end;
+			while (*p == 'f' || *p == 'F')
+				++p;
+			return v;
+		}
+		if (isalpha((unsigned char)*p) || *p == '_')
+		{
+			char name[64];
+			size_t n = 0;
+			while ((isalnum((unsigned char)*p) || *p == '_') && n + 1 < sizeof(name))
+				name[n++] = *p++;
+			name[n] = 0;
+			if (findParam(*regs.effect, name, nullptr, nullptr))
+				return regs.value(name);
+			const int v = stateNumber(name, -12345);
+			if (v == -12345)
+				ok = false;
+			return (float)v;
+		}
+		ok = false;
+		return 0;
+	}
+};
+
+int evalState(const RA3FX::Pass &pass, const char *key, Registers &regs, int fallback)
+{
+	const char *text = stateValue(pass, key);
+	if (!text)
+		return fallback;
+	float v;
+	StateExpr e(text, regs);
+	if (e.eval(v))
+		return (int)v;
+	return stateNumber(text, fallback);
+}
+
 unsigned pick(const RA3FX::ShaderChoice &c, Registers &regs)
 {
 	if (!c.count)
@@ -380,11 +580,74 @@ struct Part
 	const RA3FX::Effect *effect = nullptr;
 	const RA3FX::Technique *technique = nullptr;
 	std::vector<uint16_t> indices;
+	bool blended = false;           // drawn after the opaque parts, not part of the framing
 };
 
 std::vector<Part> g_parts;
-std::vector<Mat> g_pivots;          // world transform of every pivot (rest pose)
+std::vector<Sage::W3DPivot> g_hierarchy;           // base pose of every pivot
+std::vector<Sage::W3DAnimationData> g_anims;       // animations made for this hierarchy
 float g_center[3] = {}, g_radius = 50;
+
+/// Pivot transforms in world space, as WW3D's HTreeClass::Anim_Update computes them:
+/// pivot = parent * base translation * base rotation * animated translation * animated rotation.
+/// Pivot 0 is the model's own transform. anim may be null (rest pose).
+void pose(const Xform &model, const Sage::W3DAnimationData *anim, float frame, std::vector<Xform> &out)
+{
+	const size_t n = g_hierarchy.size();
+	out.assign(n ? n : 1, Xform());
+	out[0] = model;
+	std::vector<float> at(n * 3, 0.0f), aq(n * 4, 0.0f), vis(n, 1.0f);
+	for (size_t i = 0; i < n; ++i)
+		aq[i * 4 + 3] = 1;
+	if (anim && anim->frameCount)
+	{
+		const unsigned f0 = (unsigned)frame % anim->frameCount, f1 = (f0 + 1) % anim->frameCount;
+		const float u = frame - floorf(frame);
+		for (const Sage::W3DAnimChannel &c : anim->channels)
+		{
+			if (c.pivot >= n)
+				continue;
+			const float *a = &c.values[(size_t)f0 * c.vectorLen], *b = &c.values[(size_t)f1 * c.vectorLen];
+			switch (c.type)
+			{
+			case Sage::W3DAnimChannel::X_TRANSLATION:
+			case Sage::W3DAnimChannel::Y_TRANSLATION:
+			case Sage::W3DAnimChannel::Z_TRANSLATION:
+				at[c.pivot * 3 + c.type] = a[0] + (b[0] - a[0]) * u;
+				break;
+			case Sage::W3DAnimChannel::ORIENTATION:
+			{
+				const float sign = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1.0f : 1.0f;
+				float q[4], len = 0;
+				for (int k = 0; k < 4; ++k)
+				{
+					q[k] = a[k] + (sign * b[k] - a[k]) * u;
+					len += q[k] * q[k];
+				}
+				len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+				for (int k = 0; k < 4; ++k)
+					aq[c.pivot * 4 + k] = q[k] * len;
+				break;
+			}
+			case Sage::W3DAnimChannel::VISIBILITY:
+				vis[c.pivot] = u < 0.5f ? a[0] : b[0];
+				break;
+			}
+		}
+	}
+	for (size_t i = 1; i < n; ++i)
+	{
+		const Sage::W3DPivot &p = g_hierarchy[i];
+		Xform local;
+		qmul(p.rotation, &aq[i * 4], local.q);
+		qrot(p.rotation, &at[i * 3], local.t);
+		for (int k = 0; k < 3; ++k)
+			local.t[k] += p.translation[k];
+		local.visibility = vis[i];
+		const int parent = p.parent >= 0 && p.parent < (int)i ? p.parent : 0;
+		out[i] = compose(out[parent], local);   // visibility is per pivot, not inherited (as in WW3D)
+	}
+}
 
 bool load()
 {
@@ -402,16 +665,11 @@ bool load()
 		say("%s", err.c_str());
 		return false;
 	}
-	std::vector<Sage::W3DPivot> pivots;
+	g_hierarchy.clear();
 	if (cont.hierarchy)
-		Sage::readHierarchy(*cont.hierarchy, pivots, err);
-	g_pivots.assign(pivots.size(), Mat::identity());
-	for (size_t i = 0; i < pivots.size(); ++i)
-	{
-		const Mat local = fromQuaternion(pivots[i].rotation, pivots[i].translation);
-		const int parent = pivots[i].parent;
-		g_pivots[i] = (parent >= 0 && parent < (int)i) ? local * g_pivots[parent] : local;
-	}
+		Sage::readHierarchy(*cont.hierarchy, g_hierarchy, err);
+	std::vector<Xform> rest;
+	pose(Xform(), nullptr, 0, rest);
 
 	float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
 	for (const Sage::W3DSubObject &s : cont.subObjects)
@@ -427,6 +685,14 @@ bool load()
 		if (part.mesh.hidden)
 			continue;
 		part.bone = s.bone;
+		// muzzle flashes are shown by the game only while firing
+		std::string id = s.id;
+		for (char &ch : id)
+			ch = (char)toupper((unsigned char)ch);
+		if (id.find("MUZZLE") != std::string::npos || (id.find("WEAPON") != std::string::npos && id.find("FX") != std::string::npos))
+			continue;
+		const Sage::ShaderConstant *blendMode = part.mesh.constant("BlendMode");
+		part.blended = blendMode && blendMode->kind == Sage::ShaderConstant::INT && blendMode->intValue != 0;
 		part.effect = findEffect(part.mesh.shaderName);
 		if (!part.effect)
 		{
@@ -444,9 +710,10 @@ bool load()
 			continue;   // 16-bit indices are enough for every RA3 mesh seen so far
 		for (uint32_t v : part.mesh.indices)
 			part.indices.push_back((uint16_t)v);
-		// bounds in model space (skinned meshes are already in model space)
-		const Mat &w = part.mesh.element('i') || part.bone >= g_pivots.size() ? Mat::identity() : g_pivots[part.bone];
-		for (int k = 0; k < 8; ++k)
+		// bounds in model space (a mesh's bounds are in model space when it is skinned,
+		// in its pivot's space otherwise)
+		const Mat w = part.mesh.element('i') || part.bone >= rest.size() ? Mat::identity() : toMat(rest[part.bone]);
+		for (int k = 0; k < 8 && !part.blended; ++k)
 		{
 			const float p[3] = {k & 1 ? part.mesh.boundsMax[0] : part.mesh.boundsMin[0],
 			                    k & 2 ? part.mesh.boundsMax[1] : part.mesh.boundsMin[1],
@@ -475,6 +742,34 @@ bool load()
 		g_radius = 1;
 	say("%s: %u parts, centre %.1f %.1f %.1f, radius %.1f", c->name, (unsigned)g_parts.size(), g_center[0], g_center[1],
 	    g_center[2], g_radius);
+
+	// animations for this skeleton (-ra3anim picks one; otherwise all of them, in turn)
+	g_anims.clear();
+	if (cont.hierarchy)
+	{
+		const AsciiString &only = TheGlobalData->m_ra3Anim;
+		for (const Sage::AssetStream *st : TheSageAssetManager->database().streams())
+			for (size_t i = 0; i < st->getAssetCount(); ++i)
+			{
+				const Sage::Asset &a = st->getAsset(i);
+				if (strncmp(a.name, "W3DAnimation:", 13) != 0 || a.size == 0 ||
+				    TheSageAssetManager->find(a.typeId, a.instanceId) != &a)
+					continue;
+				if (only.isNotEmpty() && _stricmp(a.name + 13, only.str()) != 0)
+					continue;
+				Sage::W3DAnimationData an;
+				if (!Sage::readAnimation(a, an, err))
+				{
+					say("%s", err.c_str());
+					continue;
+				}
+				if (an.hierarchy != cont.hierarchy && only.isEmpty())
+					continue;
+				g_anims.push_back(an);
+				say("animation %s: %u frames at %u/s, %u channels", a.name, an.frameCount, an.frameRate,
+				    (unsigned)an.channels.size());
+			}
+	}
 	return true;
 }
 
@@ -496,7 +791,7 @@ const char *semanticUsage(const char *sem, unsigned &index)
 	return nullptr;
 }
 
-void drawPart(const Part &part, const Mat &world, const Mat &viewProj, const float eye[3], const VK8_Viewport &vp, float time)
+void drawPart(const Part &part, const std::vector<Xform> &pivots, const Mat &viewProj, const float eye[3], const VK8_Viewport &vp, float time)
 {
 	const RA3FX::Effect &e = *part.effect;
 	const RA3FX::Pass &pass = part.technique->passes[0];
@@ -519,20 +814,22 @@ void drawPart(const Part &part, const Mat &world, const Mat &viewProj, const flo
 	regs.set(findParam(e, nullptr, "WW3D.RecolorColor[0]", nullptr), team, 3);
 	regs.setScalar(findParam(e, nullptr, "WW3D.HasRecolorColors", nullptr), 1);
 
-	// transforms: non-skinned meshes hang off their pivot; skinned ones are in model
-	// space and every bone of the rest pose is the model's own transform
-	const Mat meshWorld = skinned || part.bone >= g_pivots.size() ? world : g_pivots[part.bone] * world;
-	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), meshWorld, 3);
+	// transforms. Vertices are in the space of their pivot: a non-skinned mesh uses the
+	// pivot it hangs off (World); a skinned mesh picks a pivot per vertex through its bone
+	// palette, each one uploaded as quaternion + translation (w = visibility).
+	const Xform &own = part.bone < pivots.size() ? pivots[part.bone] : pivots[0];
+	if (!skinned && own.visibility < 0.5f)
+		return;
+	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), toMat(own), 3);
 	if (const RA3FX::Param *bones = findParam(e, nullptr, "Sas.Skeleton.MeshToJointToWorld[*]", nullptr))
 	{
-		// quaternion (x, y, z, w) + translation (x, y, z, visibility); the preview turns about Z
-		const float yaw = atan2f(world.m[0][1], world.m[0][0]);
-		const float q[4] = {0, 0, sinf(yaw / 2), cosf(yaw / 2)};
-		const float t[4] = {world.m[3][0], world.m[3][1], world.m[3][2], 1};
-		for (unsigned b = 0; b + 1 < bones->regs; b += 2)
+		for (unsigned b = 0; b + 1 < bones->regs && b / 2 < part.mesh.palette.size(); b += 2)
 		{
+			const unsigned pivot = part.mesh.palette[b / 2];
+			const Xform &x = pivot < pivots.size() ? pivots[pivot] : pivots[0];
+			const float t[4] = {x.t[0], x.t[1], x.t[2], x.visibility};
 			if (float *d = regs.at(bones->reg + b))
-				memcpy(d, q, 16);
+				memcpy(d, x.q, 16);
 			if (float *d = regs.at(bones->reg + b + 1))
 				memcpy(d, t, 16);
 		}
@@ -571,30 +868,22 @@ void drawPart(const Part &part, const Mat &world, const Mat &viewProj, const flo
 
 	// render state
 	VK8_RenderState &rs = d.state;
-	const int cull = stateNumber(stateValue(pass, "CullMode"), 2);
+	const int cull = evalState(pass, "CullMode", regs, 2);
 	rs.cullMode = cull == 1 ? VK8_CULL_NONE : cull == 3 ? VK8_CULL_CCW : VK8_CULL_CW;
-	rs.zEnable = stateNumber(stateValue(pass, "ZEnable"), 1);
-	rs.zWriteEnable = stateNumber(stateValue(pass, "ZWriteEnable"), 1);
-	rs.zFunc = stateNumber(stateValue(pass, "ZFunc"), 4);
-	rs.srcBlend = stateNumber(stateValue(pass, "SrcBlend"), 2);
-	rs.destBlend = stateNumber(stateValue(pass, "DestBlend"), 1);
+	rs.zEnable = evalState(pass, "ZEnable", regs, 1) != 0;
+	rs.zWriteEnable = evalState(pass, "ZWriteEnable", regs, 1) != 0;
+	rs.zFunc = evalState(pass, "ZFunc", regs, 4);
+	rs.alphaBlendEnable = evalState(pass, "AlphaBlendEnable", regs, 0) != 0;
+	rs.srcBlend = evalState(pass, "SrcBlend", regs, 2);
+	rs.destBlend = evalState(pass, "DestBlend", regs, 1);
 	rs.blendOp = 1;
-	rs.colorWriteMask = 15;
-	const char *blend = stateValue(pass, "AlphaBlendEnable");
-	if (blend && strstr(blend, "OpacityOverride"))
-		rs.alphaBlendEnable = regs.value("OpacityOverride") < 0.99f;     // "( OpacityOverride < 0.99)"
-	else
-		rs.alphaBlendEnable = stateNumber(blend, 0);
-	const char *alphaTest = stateValue(pass, "AlphaTestEnable");
-	bool alphaTestOn = alphaTest && strstr(alphaTest, "AlphaTestEnable") ? regs.value("AlphaTestEnable") != 0
-	                                                                      : stateNumber(alphaTest, 0) != 0;
-	if (!alphaTest)
-		alphaTestOn = regs.value("AlphaTestEnable") != 0;
+	rs.colorWriteMask = (unsigned)evalState(pass, "ColorWriteEnable", regs, 15) & 15u;
+	const bool alphaTestOn = evalState(pass, "AlphaTestEnable", regs, (int)regs.value("AlphaTestEnable")) != 0;
 	if (float *at = regs.at(e.alphaTestRegister))
 	{
 		at[0] = alphaTestOn ? 1.0f : 0.0f;
-		at[1] = stateNumber(stateValue(pass, "AlphaRef"), 0x60) / 255.0f;
-		at[2] = (float)stateNumber(stateValue(pass, "AlphaFunc"), 7);
+		at[1] = evalState(pass, "AlphaRef", regs, 0x60) / 255.0f;
+		at[2] = (float)evalState(pass, "AlphaFunc", regs, 7);
 		at[3] = g_gammaOut ? 1.0f : 0.0f;
 	}
 
@@ -695,17 +984,41 @@ void RA3ModelPreview::render(unsigned screenWidth, unsigned screenHeight)
 	VK8_Rect rect = {(int)vp.x, (int)vp.y, vp.width, vp.height};
 	g_api->Clear(VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH, 0xFF283038, 1.0f, 0, &rect, 1);
 
-	const float time = GetTickCount() / 1000.0f;
-	const float yaw = time * 0.5f;
-	Mat world = Mat::identity();
-	world.m[0][0] = cosf(yaw);
-	world.m[0][1] = sinf(yaw);
-	world.m[1][0] = -sinf(yaw);
-	world.m[1][1] = cosf(yaw);
-	// turn about the model's centre
-	const float cx = g_center[0], cy = g_center[1];
-	world.m[3][0] = cx - (cx * world.m[0][0] + cy * world.m[1][0]);
-	world.m[3][1] = cy - (cx * world.m[0][1] + cy * world.m[1][1]);
+	static DWORD start = GetTickCount();
+	const float time = (GetTickCount() - start) / 1000.0f;
+	// the model turns slowly about its centre
+	const float yaw = time * 0.3f;
+	Xform model;
+	model.q[2] = sinf(yaw / 2);
+	model.q[3] = cosf(yaw / 2);
+	const float centre[3] = {g_center[0], g_center[1], 0};
+	float turned[3];
+	qrot(model.q, centre, turned);
+	for (int k = 0; k < 3; ++k)
+		model.t[k] = centre[k] - turned[k];
+
+	// animation: each one plays for at least 6 seconds (whole loops), then the next
+	const Sage::W3DAnimationData *anim = nullptr;
+	float frame = 0;
+	if (!g_anims.empty())
+	{
+		static size_t current = 0;
+		static float begin = 0;
+		const Sage::W3DAnimationData *a = &g_anims[current];
+		float length = a->frameCount / (float)(a->frameRate ? a->frameRate : 30);
+		float loops = ceilf(6.0f / (length > 0.01f ? length : 0.01f));
+		if (time - begin > length * loops && g_anims.size() > 1)
+		{
+			current = (current + 1) % g_anims.size();
+			begin = time;
+			a = &g_anims[current];
+			say("playing %s", a->asset->name);
+		}
+		anim = a;
+		frame = fmodf((time - begin) * (a->frameRate ? a->frameRate : 30), (float)a->frameCount);
+	}
+	std::vector<Xform> pivots;
+	pose(model, anim, frame, pivots);
 
 	const float dist = g_radius * 2.0f;
 	const float eye[3] = {g_center[0] + dist * 0.75f, g_center[1] - dist * 0.55f, g_center[2] + dist * 0.45f};
@@ -714,8 +1027,10 @@ void RA3ModelPreview::render(unsigned screenWidth, unsigned screenHeight)
 	const Mat proj = perspectiveRH(0.8f, (float)vp.width / (float)vp.height, g_radius * 0.05f, dist * 4);
 	const Mat viewProj = view * proj;
 
-	for (const Part &p : g_parts)
-		drawPart(p, world, viewProj, eye, vp, time);
+	for (int blended = 0; blended < 2; ++blended)   // opaque parts first
+		for (const Part &p : g_parts)
+			if (p.blended == (blended != 0))
+				drawPart(p, pivots, viewProj, eye, vp, time);
 }
 
 void RA3ModelPreview::shutdown()
@@ -732,5 +1047,6 @@ void RA3ModelPreview::shutdown()
 	g_textures.clear();
 	g_programs.clear();
 	g_parts.clear();
+	g_anims.clear();
 	g_loaded = false;
 }

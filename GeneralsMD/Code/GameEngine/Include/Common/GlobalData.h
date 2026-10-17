@@ -576,6 +576,7 @@ public:
 	AsciiString m_ra3Language;	///< -ra3lang: language of the RA3 .skudef files (english, chinese_t, ...)
 	AsciiString m_ra3View;		///< -ra3view: W3DContainer drawn by RA3ModelPreview
 	AsciiString m_ra3Color;		///< -ra3color: its team colour, RRGGBB
+	AsciiString m_ra3Anim;		///< -ra3anim: W3DAnimation to play (default: all for its skeleton, in turn)
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

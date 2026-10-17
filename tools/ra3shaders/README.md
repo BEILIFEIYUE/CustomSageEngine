@@ -21,7 +21,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 
 ## 转换做了什么
 
-1. **预处理**：用 `dxc -P`，定义 `_WW3D_`（游戏里编译）和 `EA_PLATFORM_WINDOWS`。
+1. **预处理**：用 `dxc -P`，定义 `_WW3D_`（游戏里编译）、`EA_PLATFORM_WINDOWS` 和 `DISABLE_EXPRESSION_EVALUATORS`（渲染状态写成显式表达式，如 `AlphaBlendEnable = (BlendMode != 0)`，由引擎按当前参数计算）。
 2. **解析顶层**：结构体、函数、全局参数、贴图/采样器、着色器数组、technique/pass。
 3. **改写成现代 HLSL**：
    - **参数**：全部放进一个 float4 数组 `_c[]`（Vulkan 常量块，binding 0），布局与 D3D9 常量寄存器相同。`RegisterMap.fxh` 里显式指定的寄存器保留原编号，其余从 256 起往后排。每个入口先把寄存器复制到同名的 static 变量，原代码不用改。矩阵按 column_major 存放（每列一个寄存器）。`WorldBones` 这类 float4 数组直接改写成 `_c[基址 + i]`，不复制。
@@ -32,7 +32,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
    - **Y 轴**：D3D 的裁剪空间 Y 向上，编译时加 `-fvk-invert-y`。
    - **只编译入口用得到的函数**：FXC 忽略死代码里的错误（比如单骨骼时 `Position[1]` 越界），DXC 不会。
 4. **编译**：每个 pass 用到的着色器都编成 SPIR-V。
-5. **JSON 说明**：参数（寄存器、SasBindAddress、默认值）、采样器（绑定和状态）、technique/pass（渲染状态，以及着色器数组怎么按 `NumJointsPerVertex`、`HasRecolorColors` 等参数选取，枚举成一张表）。
+5. **JSON 说明**：渲染状态里的 static 常量已代入。参数（寄存器、SasBindAddress、默认值）、采样器（绑定和状态）、technique/pass（渲染状态，以及着色器数组怎么按 `NumJointsPerVertex`、`HasRecolorColors` 等参数选取，枚举成一张表）。
 
 ## 现状
 

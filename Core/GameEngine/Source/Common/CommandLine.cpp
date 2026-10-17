@@ -1168,6 +1168,16 @@ Int parseRA3Color(char *args[], Int num)
 	return 1;
 }
 
+Int parseRA3Anim(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Anim = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRA3Lang(char *args[], Int num)
 {
 	if (num > 1)
@@ -1262,6 +1272,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3lang", parseRA3Lang },
 	{ "-ra3view", parseRA3View },
 	{ "-ra3color", parseRA3Color },
+	{ "-ra3anim", parseRA3Anim },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

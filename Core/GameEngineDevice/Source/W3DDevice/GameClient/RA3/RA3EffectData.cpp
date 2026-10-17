@@ -2045,9 +2045,9 @@ static const unsigned ObjectsAllied_t0_p0_ps_shaders[] = {2, 3, 4, 5};
 static const char *const ObjectsAllied_t0_p0_ps_vars[] = {"HasRecolorColors", "HasShadow"};
 static const unsigned ObjectsAllied_t0_p0_ps_domains[] = {2, 2};
 static const unsigned ObjectsAllied_t0_p0_ps_table[] = {0, 1, 2, 3};
-static const State ObjectsAllied_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State ObjectsAllied_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"AlphaBlendEnable", "( OpacityOverride < 0.99)"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}, {"AlphaTestEnable", "( AlphaTestEnable )"}};
 static const Pass ObjectsAllied_t0_passes[] = {
-	{"p0", {2, ObjectsAllied_t0_p0_vs_shaders, {1, ObjectsAllied_t0_p0_vs_vars, ObjectsAllied_t0_p0_vs_domains, 3, ObjectsAllied_t0_p0_vs_table}}, {4, ObjectsAllied_t0_p0_ps_shaders, {2, ObjectsAllied_t0_p0_ps_vars, ObjectsAllied_t0_p0_ps_domains, 4, ObjectsAllied_t0_p0_ps_table}}, 8, ObjectsAllied_t0_p0_states},
+	{"p0", {2, ObjectsAllied_t0_p0_vs_shaders, {1, ObjectsAllied_t0_p0_vs_vars, ObjectsAllied_t0_p0_vs_domains, 3, ObjectsAllied_t0_p0_vs_table}}, {4, ObjectsAllied_t0_p0_ps_shaders, {2, ObjectsAllied_t0_p0_ps_vars, ObjectsAllied_t0_p0_ps_domains, 4, ObjectsAllied_t0_p0_ps_table}}, 10, ObjectsAllied_t0_p0_states},
 };
 static const Technique ObjectsAllied_techniques[] = {
 	{"Default", 1, ObjectsAllied_t0_passes},
@@ -4098,9 +4098,9 @@ static const unsigned ObjectsAlliedTread_t0_p0_ps_shaders[] = {2, 3, 4, 5};
 static const char *const ObjectsAlliedTread_t0_p0_ps_vars[] = {"HasRecolorColors", "HasShadow"};
 static const unsigned ObjectsAlliedTread_t0_p0_ps_domains[] = {2, 2};
 static const unsigned ObjectsAlliedTread_t0_p0_ps_table[] = {0, 1, 2, 3};
-static const State ObjectsAlliedTread_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State ObjectsAlliedTread_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"AlphaBlendEnable", "( OpacityOverride < 0.99)"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}, {"AlphaTestEnable", "( AlphaTestEnable )"}};
 static const Pass ObjectsAlliedTread_t0_passes[] = {
-	{"p0", {2, ObjectsAlliedTread_t0_p0_vs_shaders, {1, ObjectsAlliedTread_t0_p0_vs_vars, ObjectsAlliedTread_t0_p0_vs_domains, 3, ObjectsAlliedTread_t0_p0_vs_table}}, {4, ObjectsAlliedTread_t0_p0_ps_shaders, {2, ObjectsAlliedTread_t0_p0_ps_vars, ObjectsAlliedTread_t0_p0_ps_domains, 4, ObjectsAlliedTread_t0_p0_ps_table}}, 8, ObjectsAlliedTread_t0_p0_states},
+	{"p0", {2, ObjectsAlliedTread_t0_p0_vs_shaders, {1, ObjectsAlliedTread_t0_p0_vs_vars, ObjectsAlliedTread_t0_p0_vs_domains, 3, ObjectsAlliedTread_t0_p0_vs_table}}, {4, ObjectsAlliedTread_t0_p0_ps_shaders, {2, ObjectsAlliedTread_t0_p0_ps_vars, ObjectsAlliedTread_t0_p0_ps_domains, 4, ObjectsAlliedTread_t0_p0_ps_table}}, 10, ObjectsAlliedTread_t0_p0_states},
 };
 static const Technique ObjectsAlliedTread_techniques[] = {
 	{"Default", 1, ObjectsAlliedTread_t0_passes},
@@ -6147,9 +6147,9 @@ static const unsigned ObjectsSoviet_t0_p0_ps_shaders[] = {2, 3, 4, 5};
 static const char *const ObjectsSoviet_t0_p0_ps_vars[] = {"HasRecolorColors", "HasShadow"};
 static const unsigned ObjectsSoviet_t0_p0_ps_domains[] = {2, 2};
 static const unsigned ObjectsSoviet_t0_p0_ps_table[] = {0, 1, 2, 3};
-static const State ObjectsSoviet_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State ObjectsSoviet_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"AlphaBlendEnable", "( OpacityOverride < 0.99)"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}, {"AlphaTestEnable", "( AlphaTestEnable )"}};
 static const Pass ObjectsSoviet_t0_passes[] = {
-	{"p0", {2, ObjectsSoviet_t0_p0_vs_shaders, {1, ObjectsSoviet_t0_p0_vs_vars, ObjectsSoviet_t0_p0_vs_domains, 3, ObjectsSoviet_t0_p0_vs_table}}, {4, ObjectsSoviet_t0_p0_ps_shaders, {2, ObjectsSoviet_t0_p0_ps_vars, ObjectsSoviet_t0_p0_ps_domains, 4, ObjectsSoviet_t0_p0_ps_table}}, 8, ObjectsSoviet_t0_p0_states},
+	{"p0", {2, ObjectsSoviet_t0_p0_vs_shaders, {1, ObjectsSoviet_t0_p0_vs_vars, ObjectsSoviet_t0_p0_vs_domains, 3, ObjectsSoviet_t0_p0_vs_table}}, {4, ObjectsSoviet_t0_p0_ps_shaders, {2, ObjectsSoviet_t0_p0_ps_vars, ObjectsSoviet_t0_p0_ps_domains, 4, ObjectsSoviet_t0_p0_ps_table}}, 10, ObjectsSoviet_t0_p0_states},
 };
 static const Technique ObjectsSoviet_techniques[] = {
 	{"Default", 1, ObjectsSoviet_t0_passes},
@@ -8196,9 +8196,9 @@ static const unsigned ObjectsJapan_t0_p0_ps_shaders[] = {2, 3, 4, 5};
 static const char *const ObjectsJapan_t0_p0_ps_vars[] = {"HasRecolorColors", "HasShadow"};
 static const unsigned ObjectsJapan_t0_p0_ps_domains[] = {2, 2};
 static const unsigned ObjectsJapan_t0_p0_ps_table[] = {0, 1, 2, 3};
-static const State ObjectsJapan_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State ObjectsJapan_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"AlphaBlendEnable", "( OpacityOverride < 0.99)"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}, {"AlphaTestEnable", "( AlphaTestEnable )"}};
 static const Pass ObjectsJapan_t0_passes[] = {
-	{"p0", {2, ObjectsJapan_t0_p0_vs_shaders, {1, ObjectsJapan_t0_p0_vs_vars, ObjectsJapan_t0_p0_vs_domains, 3, ObjectsJapan_t0_p0_vs_table}}, {4, ObjectsJapan_t0_p0_ps_shaders, {2, ObjectsJapan_t0_p0_ps_vars, ObjectsJapan_t0_p0_ps_domains, 4, ObjectsJapan_t0_p0_ps_table}}, 8, ObjectsJapan_t0_p0_states},
+	{"p0", {2, ObjectsJapan_t0_p0_vs_shaders, {1, ObjectsJapan_t0_p0_vs_vars, ObjectsJapan_t0_p0_vs_domains, 3, ObjectsJapan_t0_p0_vs_table}}, {4, ObjectsJapan_t0_p0_ps_shaders, {2, ObjectsJapan_t0_p0_ps_vars, ObjectsJapan_t0_p0_ps_domains, 4, ObjectsJapan_t0_p0_ps_table}}, 10, ObjectsJapan_t0_p0_states},
 };
 static const Technique ObjectsJapan_techniques[] = {
 	{"Default", 1, ObjectsJapan_t0_passes},
@@ -10271,9 +10271,9 @@ static const unsigned ObjectsGeneric_t0_p0_ps_shaders[] = {2, 3, 4, 5};
 static const char *const ObjectsGeneric_t0_p0_ps_vars[] = {"HasShadow"};
 static const unsigned ObjectsGeneric_t0_p0_ps_domains[] = {2};
 static const unsigned ObjectsGeneric_t0_p0_ps_table[] = {0, 1};
-static const State ObjectsGeneric_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State ObjectsGeneric_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "true"}, {"CullMode", "CW"}, {"AlphaBlendEnable", "( OpacityOverride < 0.99)"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}, {"AlphaTestEnable", "( AlphaTestEnable )"}};
 static const Pass ObjectsGeneric_t0_passes[] = {
-	{"p0", {2, ObjectsGeneric_t0_p0_vs_shaders, {1, ObjectsGeneric_t0_p0_vs_vars, ObjectsGeneric_t0_p0_vs_domains, 3, ObjectsGeneric_t0_p0_vs_table}}, {4, ObjectsGeneric_t0_p0_ps_shaders, {1, ObjectsGeneric_t0_p0_ps_vars, ObjectsGeneric_t0_p0_ps_domains, 2, ObjectsGeneric_t0_p0_ps_table}}, 8, ObjectsGeneric_t0_p0_states},
+	{"p0", {2, ObjectsGeneric_t0_p0_vs_shaders, {1, ObjectsGeneric_t0_p0_vs_vars, ObjectsGeneric_t0_p0_vs_domains, 3, ObjectsGeneric_t0_p0_vs_table}}, {4, ObjectsGeneric_t0_p0_ps_shaders, {1, ObjectsGeneric_t0_p0_ps_vars, ObjectsGeneric_t0_p0_ps_domains, 2, ObjectsGeneric_t0_p0_ps_table}}, 10, ObjectsGeneric_t0_p0_states},
 };
 static const Technique ObjectsGeneric_techniques[] = {
 	{"Default", 1, ObjectsGeneric_t0_passes},
@@ -13264,9 +13264,9 @@ static const unsigned Infantry_t0_p0_ps_shaders[] = {3, 4, 5, 6, 7, 8, 9, 10, 11
 static const char *const Infantry_t0_p0_ps_vars[] = {"BlendMode", "HasRecolorColors", "HasShadow"};
 static const unsigned Infantry_t0_p0_ps_domains[] = {3, 2, 2};
 static const unsigned Infantry_t0_p0_ps_table[] = {0, 3, 6, 9, 0, 3, 6, 9, 0, 3, 6, 9};
-static const State Infantry_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State Infantry_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "( DepthWriteEnable )"}, {"CullMode", "( CullingEnable ? 2 : 1 )"}, {"AlphaBlendEnable", "( BlendMode != 0 || OpacityOverride < 0.99 )"}, {"SrcBlend", "( BlendMode == 2 && OpacityOverride >= 0.99 ? 2 : 5 )"}, {"DestBlend", "( BlendMode == 2 ? 2 : 6 )"}, {"AlphaTestEnable", "( AlphaTestEnable )"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
 static const Pass Infantry_t0_passes[] = {
-	{"P0", {3, Infantry_t0_p0_vs_shaders, {1, Infantry_t0_p0_vs_vars, Infantry_t0_p0_vs_domains, 3, Infantry_t0_p0_vs_table}}, {12, Infantry_t0_p0_ps_shaders, {3, Infantry_t0_p0_ps_vars, Infantry_t0_p0_ps_domains, 12, Infantry_t0_p0_ps_table}}, 4, Infantry_t0_p0_states},
+	{"P0", {3, Infantry_t0_p0_vs_shaders, {1, Infantry_t0_p0_vs_vars, Infantry_t0_p0_vs_domains, 3, Infantry_t0_p0_vs_table}}, {12, Infantry_t0_p0_ps_shaders, {3, Infantry_t0_p0_ps_vars, Infantry_t0_p0_ps_domains, 12, Infantry_t0_p0_ps_table}}, 10, Infantry_t0_p0_states},
 };
 static const Technique Infantry_techniques[] = {
 	{"Default", 1, Infantry_t0_passes},
@@ -45931,9 +45931,9 @@ static const unsigned DefaultW3D_t0_p0_ps_shaders[] = {36, 37, 38, 39, 40, 41, 4
 static const char *const DefaultW3D_t0_p0_ps_vars[] = {"BlendMode", "HasShadow", "NumTextures", "SecondaryTextureBlendMode"};
 static const unsigned DefaultW3D_t0_p0_ps_domains[] = {3, 2, 3, 3};
 static const unsigned DefaultW3D_t0_p0_ps_table[] = {0, 3, 6, 1, 4, 7, 2, 5, 8, 36, 39, 42, 37, 40, 43, 38, 41, 44, 0, 3, 6, 1, 4, 7, 2, 5, 8, 36, 39, 42, 37, 40, 43, 38, 41, 44, 0, 3, 6, 1, 4, 7, 2, 5, 8, 36, 39, 42, 37, 40, 43, 38, 41, 44};
-static const State DefaultW3D_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State DefaultW3D_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}, {"CullMode", "( CullingEnable ? 2 : 1 )"}, {"AlphaBlendEnable", "( BlendMode != 0 || OpacityOverride < 0.99 )"}, {"SrcBlend", "( BlendMode == 2 && OpacityOverride > 0.99 ? 2 : 5 )"}, {"DestBlend", "( BlendMode == 2 ? 2 : 6 )"}, {"ZWriteEnable", "( DepthWriteEnable )"}, {"AlphaTestEnable", "( AlphaTestEnable )"}};
 static const Pass DefaultW3D_t0_passes[] = {
-	{"P0", {36, DefaultW3D_t0_p0_vs_shaders, {5, DefaultW3D_t0_p0_vs_vars, DefaultW3D_t0_p0_vs_domains, 108, DefaultW3D_t0_p0_vs_table}}, {72, DefaultW3D_t0_p0_ps_shaders, {4, DefaultW3D_t0_p0_ps_vars, DefaultW3D_t0_p0_ps_domains, 54, DefaultW3D_t0_p0_ps_table}}, 4, DefaultW3D_t0_p0_states},
+	{"P0", {36, DefaultW3D_t0_p0_vs_shaders, {5, DefaultW3D_t0_p0_vs_vars, DefaultW3D_t0_p0_vs_domains, 108, DefaultW3D_t0_p0_vs_table}}, {72, DefaultW3D_t0_p0_ps_shaders, {4, DefaultW3D_t0_p0_ps_vars, DefaultW3D_t0_p0_ps_domains, 54, DefaultW3D_t0_p0_ps_table}}, 10, DefaultW3D_t0_p0_states},
 };
 static const Technique DefaultW3D_techniques[] = {
 	{"Default", 1, DefaultW3D_t0_passes},
@@ -47991,9 +47991,9 @@ static const unsigned BasicW3D_t0_p0_ps_shaders[] = {3, 4, 5, 6, 7, 8};
 static const char *const BasicW3D_t0_p0_ps_vars[] = {"BlendMode", "HasShadow"};
 static const unsigned BasicW3D_t0_p0_ps_domains[] = {3, 2};
 static const unsigned BasicW3D_t0_p0_ps_table[] = {0, 3, 0, 3, 0, 3};
-static const State BasicW3D_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
+static const State BasicW3D_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "( DepthWriteEnable )"}, {"CullMode", "( CullingEnable ? 2 : 1 )"}, {"AlphaBlendEnable", "( BlendMode != 0 || OpacityOverride < 0.99 )"}, {"SrcBlend", "( BlendMode == 2 && OpacityOverride >= 0.99 ? 2 : 5 )"}, {"DestBlend", "( BlendMode == 2 ? 2 : 6 )"}, {"AlphaTestEnable", "( AlphaTestEnable )"}, {"AlphaFunc", "GreaterEqual"}, {"AlphaRef", "0x60"}};
 static const Pass BasicW3D_t0_passes[] = {
-	{"P0", {3, BasicW3D_t0_p0_vs_shaders, {1, BasicW3D_t0_p0_vs_vars, BasicW3D_t0_p0_vs_domains, 3, BasicW3D_t0_p0_vs_table}}, {6, BasicW3D_t0_p0_ps_shaders, {2, BasicW3D_t0_p0_ps_vars, BasicW3D_t0_p0_ps_domains, 6, BasicW3D_t0_p0_ps_table}}, 4, BasicW3D_t0_p0_states},
+	{"P0", {3, BasicW3D_t0_p0_vs_shaders, {1, BasicW3D_t0_p0_vs_vars, BasicW3D_t0_p0_vs_domains, 3, BasicW3D_t0_p0_vs_table}}, {6, BasicW3D_t0_p0_ps_shaders, {2, BasicW3D_t0_p0_ps_vars, BasicW3D_t0_p0_ps_domains, 6, BasicW3D_t0_p0_ps_table}}, 10, BasicW3D_t0_p0_states},
 };
 static const Technique BasicW3D_techniques[] = {
 	{"Default", 1, BasicW3D_t0_passes},

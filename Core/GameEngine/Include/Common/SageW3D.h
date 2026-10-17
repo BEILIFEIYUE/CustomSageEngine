@@ -40,6 +40,12 @@
 //   W3DHierarchy (12)          4 Pivot {count, ->}
 //   Pivot (100)                Name (hash), Parent, Translation xyz, Rotation xyzw, FixupMatrix
 //   Texture                    header, -> DDS file, DDS size
+//   W3DAnimation (24)          compiled as W3DAnimationRuntime: 4 Hierarchy (reference)
+//                              8 NumFrames  12 FrameRate  16 Channels {count, -> array of -> channel}
+//   timecoded channel (36)     type hash, Type, NumFrames, VectorLen, Pivot (u16),
+//                              FrameAndBinaryFlag {count, -> u16}, Values {count, -> float}
+//   delta channel (44)         type hash, Type, NumFrames, VectorLen, Pivot (u16), Scale,
+//                              Init {count, -> float}, NumBits, CompressedValues {count, -> u8}
 //
 // Only the standard library is used, so tools/sage/stream_test.cpp can check
 // this code against the real game data outside the engine.
@@ -122,7 +128,27 @@ struct W3DContainerData
 	std::vector<W3DSubObject> subObjects;
 };
 
+/// one animated property of one pivot, decompressed to a value per frame
+struct W3DAnimChannel
+{
+	enum Type { X_TRANSLATION, Y_TRANSLATION, Z_TRANSLATION, ORIENTATION, VISIBILITY } type;
+	unsigned pivot;
+	unsigned vectorLen;             ///< 1, or 4 for orientation (quaternion x, y, z, w)
+	std::vector<float> values;      ///< frameCount * vectorLen
+};
+
+struct W3DAnimationData
+{
+	const Asset *asset = nullptr;
+	const Asset *hierarchy = nullptr;
+	unsigned frameCount = 0;
+	unsigned frameRate = 30;
+	std::vector<W3DAnimChannel> channels;
+};
+
 bool readMesh(const Asset &a, W3DMeshData &out, std::string &error);
+/// decompresses every channel (timecoded keys are interpolated, delta channels expanded)
+bool readAnimation(const Asset &a, W3DAnimationData &out, std::string &error);
 bool readHierarchy(const Asset &a, std::vector<W3DPivot> &out, std::string &error);
 bool readContainer(const Asset &a, W3DContainerData &out, std::string &error);
 /// the DDS file inside a Texture asset

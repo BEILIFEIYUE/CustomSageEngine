@@ -22,9 +22,11 @@
 // screen, turning slowly.
 //
 //   -ra3game <RA3 folder> [-ra3mod <.skudef>] -ra3view <W3DContainer name>
+//   [-ra3anim <W3DAnimation name>] [-ra3color RRGGBB]
 //
-// The model is drawn in its rest pose (no animation), lit by the effects'
-// default lights, with the team colour of -ra3color (RRGGBB, default blue).
+// The model plays the animations made for its skeleton one after the other (or
+// only -ra3anim), lit by the effects' default lights, with the team colour of
+// -ra3color (default blue).
 // This is a test bed for the RA3 render path, not game logic: nothing here
 // knows about objects, players or the map.
 // ---------------------------------------------------------------------------

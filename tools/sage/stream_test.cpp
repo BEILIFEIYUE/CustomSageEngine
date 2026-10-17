@@ -257,6 +257,60 @@ int main(int argc, char **argv)
 			for (auto &kv : decls)
 				printf("  decl %-60s %d\n", kv.first.c_str(), kv.second);
 	}
+	{   // every W3DAnimation must decompress; ANIM=W3DAnimation:NAME prints frames 0, 10, 37 of each channel
+		size_t anims = 0, animFail = 0;
+		std::string err;
+		const char *one = getenv("ANIM");
+		for (const Sage::AssetStream *s : db.streams())
+			for (size_t i = 0; i < s->getAssetCount(); ++i)
+			{
+				const Sage::Asset &a = s->getAsset(i);
+				if (db.find(a.typeId, a.instanceId) != &a || a.size == 0 || strncmp(a.name, "W3DAnimation:", 13))
+					continue;
+				Sage::W3DAnimationData an;
+				++anims;
+				if (!Sage::readAnimation(a, an, err))
+				{
+					if (animFail++ < 5)
+						printf("animation: %s\n", err.c_str());
+					continue;
+				}
+				if (one && !strcmp(one, a.name))
+				{
+					printf("%s: %u frames at %u/s, hierarchy %s, %zu channels\n", a.name, an.frameCount, an.frameRate,
+					       an.hierarchy ? an.hierarchy->name : "-", an.channels.size());
+					for (const Sage::W3DAnimChannel &c : an.channels)
+						for (unsigned f : {0u, 10u, 37u})
+							if (f < an.frameCount)
+							{
+								printf("  pivot %u type %d frame %u:", c.pivot, (int)c.type, f);
+								for (unsigned j = 0; j < c.vectorLen; ++j)
+									printf(" %.4f", c.values[f * c.vectorLen + j]);
+								printf("\n");
+							}
+				}
+			}
+		printf("animations: %zu (%zu failed)\n", anims, animFail);
+	}
+	if (const char *dump = getenv("DUMPMESH"))   // DUMPMESH=W3DMesh:NAME writes its positions to mesh.txt
+	{
+		std::string mm(dump);
+		const Sage::Asset *a = db.find(mm.substr(0, mm.find(':')).c_str(), mm.substr(mm.find(':') + 1).c_str());
+		Sage::W3DMeshData m;
+		std::string err;
+		if (a && Sage::readMesh(*a, m, err))
+		{
+			FILE *f = fopen("mesh.txt", "w");
+			const Sage::VertexElement *bi = m.element('i');
+			for (unsigned v = 0; v < m.vertexCount; ++v)
+			{
+				float p[3];
+				memcpy(p, m.vertices + v * m.stride, 12);
+				fprintf(f, "%f %f %f %d\n", p[0], p[1], p[2], bi ? (int)m.palette[m.vertices[v * m.stride + bi->offset]] : -1);
+			}
+			fclose(f);
+		}
+	}
 	if (const char *model = getenv("MODEL"))
 	{
 		std::string mm(model);
@@ -272,10 +326,12 @@ int main(int argc, char **argv)
 				Sage::readHierarchy(*c.hierarchy, piv, err);
 			printf("%s: hierarchy %s (%zu pivots), %zu sub-objects\n", model, c.hierarchy ? c.hierarchy->name : "-",
 			       piv.size(), c.subObjects.size());
-			for (size_t k = 0; k < piv.size() && k < 12; ++k)
-				printf("  pivot %2zu parent %3d t %8.3f %8.3f %8.3f q %6.3f %6.3f %6.3f %6.3f\n", k, piv[k].parent,
-				       piv[k].translation[0], piv[k].translation[1], piv[k].translation[2], piv[k].rotation[0],
-				       piv[k].rotation[1], piv[k].rotation[2], piv[k].rotation[3]);
+			for (size_t k = 0; k < piv.size(); ++k)
+				printf("  pivot %2zu parent %3d t %8.3f %8.3f %8.3f q %6.3f %6.3f %6.3f %6.3f fix %.2f %.2f %.2f %.2f / %.2f %.2f %.2f %.2f\n",
+				       k, piv[k].parent, piv[k].translation[0], piv[k].translation[1], piv[k].translation[2],
+				       piv[k].rotation[0], piv[k].rotation[1], piv[k].rotation[2], piv[k].rotation[3], piv[k].fixup[0],
+				       piv[k].fixup[1], piv[k].fixup[2], piv[k].fixup[3], piv[k].fixup[12], piv[k].fixup[13],
+				       piv[k].fixup[14], piv[k].fixup[15]);
 			for (const Sage::W3DSubObject &s : c.subObjects)
 			{
 				printf("  sub %-28s bone %3u -> %s\n", s.id.c_str(), s.bone, s.object ? s.object->name : "(missing)");

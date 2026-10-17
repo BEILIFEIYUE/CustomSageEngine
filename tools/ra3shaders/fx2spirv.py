@@ -1290,7 +1290,20 @@ def convert(fx_path, include_dir, out_dir, preprocess, dxc, emit_only, defines):
                     if index is not None:
                         entry[stage]['index'] = index_table(conv, index)
                 else:
-                    entry['states'][key] = text_of(effect.src, vtoks)
+                    # static constants (BlendMode_Additive ...) are replaced by their values, so the engine
+                    # only has to know the effect parameters to evaluate a state expression
+                    value = text_of(effect.src, vtoks)
+                    def const(m):
+                        n = m.group(0)
+                        if n in conv.L.consts:
+                            return str(conv.L.consts[n])
+                        v = conv.static_values.get(n)
+                        if isinstance(v, bool):
+                            return '1' if v else '0'
+                        if isinstance(v, (int, float)):
+                            return repr(v)
+                        return n
+                    entry['states'][key] = re.sub(r'(?<![.\w])[A-Za-z_]\w*', const, value)
             passes.append(entry)
         techniques.append({'name': tech['name'], 'annotations': tech['annotations'], 'passes': passes})
 
@@ -1362,7 +1375,10 @@ def main():
     ap.add_argument('--dxc', default='dxc')
     ap.add_argument('--cpp', help='C preprocessor command line instead of "dxc -P"')
     ap.add_argument('--emit-only', action='store_true', help='write HLSL and JSON, do not compile')
-    ap.add_argument('-D', dest='defines', action='append', default=['_WW3D_', 'EA_PLATFORM_WINDOWS'])
+    # DISABLE_EXPRESSION_EVALUATORS: the effects then spell out the render states that the game's C++
+    # "expression evaluators" computed (CullMode = (CullingEnable ? D3DCULL_CW : D3DCULL_NONE) ...)
+    ap.add_argument('-D', dest='defines', action='append',
+                    default=['_WW3D_', 'EA_PLATFORM_WINDOWS', 'DISABLE_EXPRESSION_EVALUATORS'])
     args = ap.parse_args()
     pp = make_preprocessor(args)
     ok = True
