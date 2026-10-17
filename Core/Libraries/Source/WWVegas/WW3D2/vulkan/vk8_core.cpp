@@ -62,6 +62,19 @@ static bool TraceLive(void)
 
 void vk8::Trace(const char* fmt, ...)
 {
+    // The live stream does not depend on the bring-up buffer, which fills up
+    // (and then stops recording) early in a long run.
+    if (TraceLive()) {
+        char line[1024];
+        va_list lp;
+        va_start(lp, fmt);
+        std::vsnprintf(line, sizeof(line), fmt, lp);
+        va_end(lp);
+        std::fputs(line, stderr);
+        std::fputc('\n', stderr);
+        std::fflush(stderr);
+    }
+
     size_t used = std::strlen(g_trace);
     if (used + 2 >= sizeof(g_trace)) return;
 
@@ -77,10 +90,6 @@ void vk8::Trace(const char* fmt, ...)
         g_trace[len + 1] = '\0';
     }
 
-    if (TraceLive()) {
-        std::fputs(g_trace + used, stderr);
-        std::fflush(stderr);
-    }
 }
 
 void vk8::SetError(const char* fmt, ...)
