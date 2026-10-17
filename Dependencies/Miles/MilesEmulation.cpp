@@ -1,0 +1,1364 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2026 TheSuperHackers
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// Miles Sound System subset on top of miniaudio. See MilesEmulation.h.
+//
+// Threads:
+//  * the game thread(s) call the AIL_* functions;
+//  * miniaudio's audio thread mixes, and only flags voices that reached their end;
+//  * a service thread (the stand-in for the Miles timer thread) turns those flags
+//    into loop restarts and end-of-sample/stream callbacks.
+// All voice state is guarded by one recursive mutex. Callbacks are invoked with
+// that mutex released, because they call back into the game, which takes its own
+// locks and then calls AIL_* functions again.
+//
+// Diagnostics: MILES_EMU_TRACE=1 prints device, stream and error information to
+// stderr.
+
+#include "MilesEmulation.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdarg>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#if defined(_MSC_VER)
+#pragma warning(push, 0)
+#endif
+#include "miniaudio.h"
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+// The opaque Miles handle types the engine passes around. HSAMPLE, HSTREAM and
+// HAUDIO are pointers to these; H3DSAMPLE and the listener are H3DPOBJECTs and
+// point to the same Voice structure (whose first member is an int, like the
+// placeholder h3DPOBJECT in mss.h).
+struct _SAMPLE;
+struct _STREAM;
+struct _AUDIO;
+
+namespace MilesEmu
+{
+namespace
+{
+
+enum VoiceKind
+{
+	VK_SAMPLE = 0x53414d31,     // 2D sample
+	VK_SAMPLE3D = 0x53414d33,   // 3D sample
+	VK_STREAM = 0x5354524d,     // stream (also used for HAUDIO)
+	VK_LISTENER = 0x4c49534e,   // 3D listener
+};
+
+enum { USER_DATA_SLOTS = 8 };
+
+struct Voice
+{
+	int kind = 0;
+
+	ma_sound sound;
+	bool soundInit = false;
+	ma_audio_buffer_ref buffer;   // samples: the PCM inside the game's WAV image
+	bool bufferInit = false;
+	ma_decoder decoder;           // streams
+	bool decoderInit = false;
+	void *file = nullptr;         // streams: game file handle
+
+	float volume = 1.0f;
+	float pan = 0.5f;
+	S32 nativeRate = 22050;
+	S32 playbackRate = 22050;
+	S32 loopCount = 1;            // Miles: 0 = forever, n = play n times
+	S32 userData[USER_DATA_SLOTS] = {};
+	bool started = false;         // started and not stopped
+	bool paused = false;
+	std::atomic<bool> ended{false};
+
+	AIL_sample_callback eos = nullptr;
+	AIL_3dsample_callback eos3D = nullptr;
+	AIL_stream_callback streamCallback = nullptr;
+
+	// 3D
+	float position[3] = { 0.0f, 0.0f, 0.0f };
+	float face[3] = { 0.0f, 1.0f, 0.0f };
+	float minDistance = 1.0f;
+	float maxDistance = 1000.0f;
+	float occlusion = 0.0f;
+};
+
+typedef std::recursive_mutex Mutex;
+typedef std::lock_guard<Mutex> Lock;
+
+Mutex &mutex()
+{
+	static Mutex m;
+	return m;
+}
+
+ma_engine g_engine;
+bool g_engineInit = false;
+DIG_DRIVER g_driver;
+bool g_driverOpen = false;
+Voice *g_listener = nullptr;
+std::vector<Voice *> g_voices;          // every live voice, for listener updates and the service thread
+std::vector<Voice *> g_dead;            // closed voices, freed by the service thread once no callback can reference them
+std::thread g_service;
+std::atomic<bool> g_serviceStop{false};
+HANDLE g_wake = nullptr;
+char g_lastError[256] = "";
+char g_redistDir[260] = "";
+
+AIL_file_open_callback g_fileOpen = nullptr;
+AIL_file_close_callback g_fileClose = nullptr;
+AIL_file_seek_callback g_fileSeek = nullptr;
+AIL_file_read_callback g_fileRead = nullptr;
+
+// The one 3D provider: the game selects "Miles Fast 2D Positional Audio"
+// whenever DirectSound reports a stereo setup, and falls back to it otherwise.
+char g_providerName[] = "Miles Fast 2D Positional Audio";
+HPROVIDER const g_provider = reinterpret_cast<HPROVIDER>(static_cast<uintptr_t>(0x4d334431));
+
+bool traceOn()
+{
+	static int s_on = -1;
+	if (s_on < 0) {
+		const char *v = std::getenv("MILES_EMU_TRACE");
+		s_on = (v != nullptr && v[0] == '1') ? 1 : 0;
+	}
+	return s_on == 1;
+}
+
+void trace(const char *fmt, ...)
+{
+	if (!traceOn())
+		return;
+	va_list ap;
+	va_start(ap, fmt);
+	std::fputs("miles: ", stderr);
+	std::vfprintf(stderr, fmt, ap);
+	std::fputc('\n', stderr);
+	std::fflush(stderr);
+	va_end(ap);
+}
+
+void setError(const char *msg)
+{
+	std::snprintf(g_lastError, sizeof(g_lastError), "%s", msg);
+	trace("error: %s", msg);
+}
+
+// --- handles ------------------------------------------------------------------
+Voice *voiceOf(const void *handle, int kind)
+{
+	Voice *v = const_cast<Voice *>(static_cast<const Voice *>(handle));
+	return (v != nullptr && v->kind == kind) ? v : nullptr;
+}
+
+Voice *sampleOf(HSAMPLE s) { return voiceOf(s, VK_SAMPLE); }
+Voice *sample3DOf(H3DSAMPLE s) { return voiceOf(s, VK_SAMPLE3D); }
+Voice *streamOf(HSTREAM s) { return voiceOf(s, VK_STREAM); }
+Voice *streamOf(HAUDIO a) { return voiceOf(a, VK_STREAM); }
+
+Voice *object3DOf(H3DPOBJECT o)
+{
+	Voice *v = reinterpret_cast<Voice *>(o);
+	return (v != nullptr && (v->kind == VK_SAMPLE3D || v->kind == VK_LISTENER)) ? v : nullptr;
+}
+
+void registerVoice(Voice *v) { g_voices.push_back(v); }
+
+void unregisterVoice(Voice *v)
+{
+	g_voices.erase(std::remove(g_voices.begin(), g_voices.end(), v), g_voices.end());
+}
+
+// --- sound lifetime -----------------------------------------------------------
+void releaseSound(Voice *v)
+{
+	if (v->soundInit) {
+		ma_sound_stop(&v->sound);
+		ma_sound_uninit(&v->sound);
+		v->soundInit = false;
+	}
+	if (v->bufferInit) {
+		ma_audio_buffer_ref_uninit(&v->buffer);
+		v->bufferInit = false;
+	}
+	if (v->decoderInit) {
+		ma_decoder_uninit(&v->decoder);
+		v->decoderInit = false;
+	}
+	if (v->file != nullptr) {
+		if (g_fileClose != nullptr)
+			g_fileClose(v->file);
+		else
+			std::fclose(static_cast<FILE *>(v->file));
+		v->file = nullptr;
+	}
+	v->started = false;
+	v->paused = false;
+	v->ended = false;
+}
+
+void onSoundEnd(void *userData, ma_sound *)
+{
+	// Audio thread: only flag it; the service thread does the rest.
+	Voice *v = static_cast<Voice *>(userData);
+	v->ended = true;
+	if (g_wake != nullptr)
+		::SetEvent(g_wake);
+}
+
+bool initSound(Voice *v, ma_data_source *source)
+{
+	if (!g_engineInit) {
+		setError("no audio device");
+		return false;
+	}
+	const ma_uint32 flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
+	if (ma_sound_init_from_data_source(&g_engine, source, flags, nullptr, &v->sound) != MA_SUCCESS) {
+		setError("ma_sound_init_from_data_source failed");
+		return false;
+	}
+	v->soundInit = true;
+	ma_sound_set_pan_mode(&v->sound, ma_pan_mode_pan);
+	ma_sound_set_end_callback(&v->sound, onSoundEnd, v);
+	return true;
+}
+
+// --- mixing parameters ----------------------------------------------------------
+float clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
+
+// "Miles Fast 2D Positional Audio": full volume inside the minimum distance,
+// 1/r falloff beyond it, silent beyond the maximum distance; panned by the
+// direction to the sample relative to the listener's facing.
+void positional(const Voice *v, float *gain, float *pan)
+{
+	*gain = 1.0f;
+	*pan = 0.5f;
+	if (g_listener == nullptr)
+		return;
+	const float dx = v->position[0] - g_listener->position[0];
+	const float dy = v->position[1] - g_listener->position[1];
+	const float dz = v->position[2] - g_listener->position[2];
+	const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+	if (dist > v->maxDistance) {
+		*gain = 0.0f;
+	} else if (dist > v->minDistance && dist > 0.0f) {
+		*gain = v->minDistance / dist;
+	}
+	// The listener's right, on the ground plane (world z is up).
+	float fx = g_listener->face[0], fy = g_listener->face[1];
+	const float flen = std::sqrt(fx * fx + fy * fy);
+	const float hdist = std::sqrt(dx * dx + dy * dy);
+	if (flen > 1e-6f && hdist > 1e-6f) {
+		fx /= flen;
+		fy /= flen;
+		const float rx = fy, ry = -fx;
+		const float side = (dx * rx + dy * ry) / hdist;   // -1 left .. +1 right
+		*pan = clamp01(0.5f + 0.5f * side);
+	}
+}
+
+void applyMix(Voice *v)
+{
+	if (!v->soundInit)
+		return;
+	float gain = v->volume, pan = v->pan;
+	if (v->kind == VK_SAMPLE3D) {
+		float g, p;
+		positional(v, &g, &p);
+		gain *= g * (1.0f - 0.5f * clamp01(v->occlusion));
+		pan = p;
+	}
+	ma_sound_set_volume(&v->sound, clamp01(gain));
+	ma_sound_set_pan(&v->sound, pan * 2.0f - 1.0f);
+	if (v->nativeRate > 0 && v->playbackRate > 0)
+		ma_sound_set_pitch(&v->sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
+}
+
+// --- WAV images -------------------------------------------------------------------
+U32 readU32(const unsigned char *p) { return U32(p[0]) | U32(p[1]) << 8 | U32(p[2]) << 16 | U32(p[3]) << 24; }
+unsigned readU16(const unsigned char *p) { return unsigned(p[0]) | unsigned(p[1]) << 8; }
+
+// Parses a RIFF WAVE image. The image has no size argument (Miles does not get
+// one either), so the RIFF length is trusted.
+bool parseWav(const void *image, AILSOUNDINFO *info)
+{
+	std::memset(info, 0, sizeof(*info));
+	const unsigned char *p = static_cast<const unsigned char *>(image);
+	if (p == nullptr || std::memcmp(p, "RIFF", 4) != 0 || std::memcmp(p + 8, "WAVE", 4) != 0)
+		return false;
+	const U32 riffEnd = 8 + readU32(p + 4);
+	U32 off = 12;
+	bool haveFmt = false, haveData = false;
+	U32 factSamples = 0;
+	while (off + 8 <= riffEnd) {
+		const unsigned char *chunk = p + off;
+		const U32 size = readU32(chunk + 4);
+		if (std::memcmp(chunk, "fmt ", 4) == 0 && size >= 16) {
+			info->format = S32(readU16(chunk + 8));
+			info->channels = S32(readU16(chunk + 10));
+			info->rate = readU32(chunk + 12);
+			info->block_size = readU16(chunk + 20);
+			info->bits = S32(readU16(chunk + 22));
+			haveFmt = true;
+		} else if (std::memcmp(chunk, "fact", 4) == 0 && size >= 4) {
+			factSamples = readU32(chunk + 8);
+		} else if (std::memcmp(chunk, "data", 4) == 0) {
+			info->data_ptr = chunk + 8;
+			info->data_len = size;
+			info->initial_ptr = chunk + 8;
+			haveData = true;
+		}
+		off += 8 + size + (size & 1);
+	}
+	if (!haveFmt || !haveData || info->channels <= 0)
+		return false;
+	if (info->format == WAVE_FORMAT_PCM && info->bits > 0) {
+		info->samples = info->data_len / U32((info->bits / 8) * info->channels);
+	} else if (info->format == WAVE_FORMAT_IMA_ADPCM && info->block_size > U32(4 * info->channels)) {
+		const U32 perBlock = (info->block_size - 4 * info->channels) * 8 / (4 * info->channels) + 1;
+		info->samples = factSamples != 0 ? factSamples : (info->data_len / info->block_size) * perBlock;
+	}
+	return true;
+}
+
+// --- IMA ADPCM --------------------------------------------------------------------
+const int kImaIndex[16] = { -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8 };
+const int kImaStep[89] = {
+	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+	50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+	337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+	2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+	15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767 };
+
+struct ImaState { int predictor; int index; };
+
+short imaNibble(ImaState &s, unsigned nibble)
+{
+	const int step = kImaStep[s.index];
+	int diff = step >> 3;
+	if (nibble & 1) diff += step >> 2;
+	if (nibble & 2) diff += step >> 1;
+	if (nibble & 4) diff += step;
+	if (nibble & 8) s.predictor -= diff; else s.predictor += diff;
+	s.predictor = std::min(32767, std::max(-32768, s.predictor));
+	s.index = std::min(88, std::max(0, s.index + kImaIndex[nibble & 15]));
+	return short(s.predictor);
+}
+
+// Microsoft IMA ADPCM (WAVE_FORMAT_IMA_ADPCM) to interleaved 16-bit PCM.
+std::vector<short> decodeImaAdpcm(const AILSOUNDINFO &info)
+{
+	std::vector<short> out;
+	const unsigned ch = unsigned(info.channels);
+	const unsigned block = info.block_size;
+	if (ch == 0 || ch > 2 || block <= 4 * ch)
+		return out;
+	const unsigned perBlock = (block - 4 * ch) * 8 / (4 * ch) + 1;
+	const unsigned char *data = static_cast<const unsigned char *>(info.data_ptr);
+	U32 remaining = info.data_len;
+	const U32 totalSamples = info.samples;
+	out.reserve(size_t(totalSamples ? totalSamples : (remaining / block) * perBlock) * ch);
+	while (remaining >= 4 * ch) {
+		const unsigned blockLen = std::min<U32>(block, remaining);
+		const unsigned char *b = data;
+		ImaState st[2];
+		size_t base = out.size();
+		const unsigned samplesHere = (blockLen - 4 * ch) * 8 / (4 * ch) + 1;
+		out.resize(base + size_t(samplesHere) * ch, 0);
+		for (unsigned c = 0; c < ch; ++c) {
+			st[c].predictor = short(readU16(b + 4 * c));
+			st[c].index = std::min(88, int(b[4 * c + 2]));
+			out[base + c] = short(st[c].predictor);
+		}
+		// After the headers: per channel, 4 bytes (8 samples) at a time, interleaved.
+		const unsigned char *d = b + 4 * ch;
+		const unsigned char *end = b + blockLen;
+		unsigned sampleIndex = 1;
+		while (d + 4 * ch <= end && sampleIndex < samplesHere) {
+			for (unsigned c = 0; c < ch; ++c) {
+				for (unsigned k = 0; k < 4; ++k) {
+					const unsigned char byte = d[c * 4 + k];
+					const unsigned s0 = sampleIndex + k * 2, s1 = s0 + 1;
+					if (s0 < samplesHere) out[base + size_t(s0) * ch + c] = imaNibble(st[c], byte & 15);
+					if (s1 < samplesHere) out[base + size_t(s1) * ch + c] = imaNibble(st[c], byte >> 4);
+				}
+			}
+			d += 4 * ch;
+			sampleIndex += 8;
+		}
+		data += blockLen;
+		remaining -= blockLen;
+		(void)perBlock;
+	}
+	if (totalSamples != 0 && out.size() > size_t(totalSamples) * ch)
+		out.resize(size_t(totalSamples) * ch);
+	return out;
+}
+
+// --- file access for streams ------------------------------------------------------
+ma_result fileRead(ma_decoder *dec, void *buffer, size_t bytes, size_t *bytesRead)
+{
+	Voice *v = static_cast<Voice *>(dec->pUserData);
+	size_t n = 0;
+	if (g_fileRead != nullptr)
+		n = g_fileRead(v->file, buffer, U32(bytes));
+	else
+		n = std::fread(buffer, 1, bytes, static_cast<FILE *>(v->file));
+	if (bytesRead != nullptr)
+		*bytesRead = n;
+	return (n == 0 && bytes != 0) ? MA_AT_END : MA_SUCCESS;
+}
+
+ma_result fileSeek(ma_decoder *dec, ma_int64 offset, ma_seek_origin origin)
+{
+	Voice *v = static_cast<Voice *>(dec->pUserData);
+	const U32 mode = origin == ma_seek_origin_start ? AIL_FILE_SEEK_BEGIN : (origin == ma_seek_origin_current ? AIL_FILE_SEEK_CURRENT : AIL_FILE_SEEK_END);
+	if (g_fileSeek != nullptr) {
+		return g_fileSeek(v->file, S32(offset), mode) < 0 ? MA_ERROR : MA_SUCCESS;
+	}
+	const int whence = mode == AIL_FILE_SEEK_BEGIN ? SEEK_SET : (mode == AIL_FILE_SEEK_CURRENT ? SEEK_CUR : SEEK_END);
+	return std::fseek(static_cast<FILE *>(v->file), long(offset), whence) == 0 ? MA_SUCCESS : MA_ERROR;
+}
+
+void *openFile(const char *name)
+{
+	if (g_fileOpen != nullptr) {
+		void *h = nullptr;
+		if (g_fileOpen(name, &h) != 0 && h != nullptr)
+			return h;
+		return nullptr;
+	}
+	return std::fopen(name, "rb");
+}
+
+Voice *openStreamVoice(const char *filename)
+{
+	if (filename == nullptr || !g_engineInit)
+		return nullptr;
+	Voice *v = new Voice;
+	v->kind = VK_STREAM;
+	v->file = openFile(filename);
+	if (v->file == nullptr) {
+		setError("stream file not found");
+		trace("open_stream: cannot open '%s'", filename);
+		delete v;
+		return nullptr;
+	}
+	ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, 0);
+	if (ma_decoder_init(fileRead, fileSeek, v, &cfg, &v->decoder) != MA_SUCCESS) {
+		setError("unsupported stream format");
+		trace("open_stream: cannot decode '%s'", filename);
+		releaseSound(v);
+		delete v;
+		return nullptr;
+	}
+	v->decoderInit = true;
+	v->nativeRate = v->playbackRate = S32(v->decoder.outputSampleRate);
+	if (!initSound(v, &v->decoder)) {
+		releaseSound(v);
+		delete v;
+		return nullptr;
+	}
+	registerVoice(v);
+	applyMix(v);
+	trace("open_stream: '%s' %u Hz %u ch", filename, v->decoder.outputSampleRate, v->decoder.outputChannels);
+	return v;
+}
+
+void closeVoice(Voice *v)
+{
+	unregisterVoice(v);
+	releaseSound(v);
+	v->kind = 0;
+	// The service thread may be about to pass this handle to an end callback, so
+	// the memory is only freed once it has finished its current round.
+	if (g_service.joinable())
+		g_dead.push_back(v);
+	else
+		delete v;
+}
+
+void freeDeadVoices()
+{
+	for (Voice *v : g_dead)
+		delete v;
+	g_dead.clear();
+}
+
+// Attaches a PCM WAV image to a sample voice (the game keeps the image alive
+// while the sample plays).
+bool attachImage(Voice *v, const void *image)
+{
+	releaseSound(v);
+	AILSOUNDINFO info;
+	if (!parseWav(image, &info) || info.format != WAVE_FORMAT_PCM || (info.bits != 8 && info.bits != 16)) {
+		setError("sample is not a PCM WAV image");
+		return false;
+	}
+	const ma_format fmt = info.bits == 8 ? ma_format_u8 : ma_format_s16;
+	if (ma_audio_buffer_ref_init(fmt, ma_uint32(info.channels), info.data_ptr, info.samples, &v->buffer) != MA_SUCCESS) {
+		setError("ma_audio_buffer_ref_init failed");
+		return false;
+	}
+	v->bufferInit = true;
+	v->buffer.sampleRate = info.rate;
+	v->nativeRate = v->playbackRate = S32(info.rate);
+	if (!initSound(v, &v->buffer)) {
+		releaseSound(v);
+		return false;
+	}
+	applyMix(v);
+	return true;
+}
+
+void startVoice(Voice *v)
+{
+	if (!v->soundInit)
+		return;
+	v->ended = false;
+	v->started = true;
+	v->paused = false;
+	// Miles loop count 0 = forever: let miniaudio loop without a gap.
+	ma_sound_set_looping(&v->sound, v->loopCount == 0 ? MA_TRUE : MA_FALSE);
+	ma_sound_seek_to_pcm_frame(&v->sound, 0);
+	ma_sound_start(&v->sound);
+}
+
+// --- service thread -----------------------------------------------------------------
+struct PendingCallback
+{
+	int kind;
+	void *handle;
+	void *callback;
+};
+
+void serviceThread()
+{
+	std::vector<PendingCallback> pending;
+	while (!g_serviceStop) {
+		::WaitForSingleObject(g_wake, 20);
+		pending.clear();
+		{
+			Lock lock(mutex());
+			// Callbacks of the previous round are done; closed voices can go now.
+			freeDeadVoices();
+			for (Voice *v : g_voices) {
+				if (!v->ended.exchange(false))
+					continue;
+				if (!v->started)
+					continue;
+				// Loop counts: 0 loops forever, n plays n times in total.
+				if (v->loopCount == 0 || v->loopCount > 1) {
+					if (v->loopCount > 1)
+						--v->loopCount;
+					ma_sound_seek_to_pcm_frame(&v->sound, 0);
+					ma_sound_start(&v->sound);
+					continue;
+				}
+				v->started = false;
+				PendingCallback cb = { v->kind, v, nullptr };
+				if (v->kind == VK_SAMPLE) cb.callback = reinterpret_cast<void *>(v->eos);
+				else if (v->kind == VK_SAMPLE3D) cb.callback = reinterpret_cast<void *>(v->eos3D);
+				else if (v->kind == VK_STREAM) cb.callback = reinterpret_cast<void *>(v->streamCallback);
+				if (cb.callback != nullptr)
+					pending.push_back(cb);
+			}
+		}
+		// Outside the lock: the callbacks re-enter the game and the AIL_* API.
+		for (const PendingCallback &cb : pending) {
+			if (cb.kind == VK_SAMPLE)
+				reinterpret_cast<AIL_sample_callback>(cb.callback)(static_cast<HSAMPLE>(cb.handle));
+			else if (cb.kind == VK_SAMPLE3D)
+				reinterpret_cast<AIL_3dsample_callback>(cb.callback)(reinterpret_cast<H3DSAMPLE>(cb.handle));
+			else
+				reinterpret_cast<AIL_stream_callback>(cb.callback)(static_cast<HSTREAM>(cb.handle));
+		}
+	}
+}
+
+} // namespace
+
+// =====================================================================================
+// driver
+// =====================================================================================
+bool isAvailable()
+{
+	return true;
+}
+
+S32 AIL_startup(void)
+{
+	Lock lock(mutex());
+	if (g_wake == nullptr)
+		g_wake = ::CreateEventA(nullptr, FALSE, FALSE, nullptr);
+	if (!g_service.joinable()) {
+		g_serviceStop = false;
+		g_service = std::thread(serviceThread);
+	}
+	return 1;
+}
+
+void AIL_shutdown(void)
+{
+	{
+		Lock lock(mutex());
+		std::vector<Voice *> voices = g_voices;
+		for (Voice *v : voices)
+			closeVoice(v);
+		g_voices.clear();
+		if (g_listener != nullptr) {
+			delete g_listener;
+			g_listener = nullptr;
+		}
+	}
+	if (g_service.joinable()) {
+		g_serviceStop = true;
+		::SetEvent(g_wake);
+		g_service.join();
+	}
+	Lock lock(mutex());
+	freeDeadVoices();
+	if (g_engineInit) {
+		ma_engine_uninit(&g_engine);
+		g_engineInit = false;
+	}
+	g_driverOpen = false;
+	if (g_wake != nullptr) {
+		::CloseHandle(g_wake);
+		g_wake = nullptr;
+	}
+}
+
+char *AIL_set_redist_directory(const char *dir)
+{
+	std::snprintf(g_redistDir, sizeof(g_redistDir), "%s", dir != nullptr ? dir : "");
+	return g_redistDir;
+}
+
+S32 AIL_quick_startup(S32 use_digital, S32 use_MIDI, U32 output_rate, S32 output_bits, S32 output_channels)
+{
+	(void)use_MIDI;
+	(void)output_bits;
+	Lock lock(mutex());
+	if (!use_digital)
+		return 0;
+	if (!g_engineInit) {
+		ma_engine_config cfg = ma_engine_config_init();
+		// Let the device run at its native rate and channel count; miniaudio
+		// resamples every voice, so the game's 22/44 kHz requests need no match.
+		(void)output_rate;
+		(void)output_channels;
+		if (ma_engine_init(&cfg, &g_engine) != MA_SUCCESS) {
+			setError("no audio device");
+			return 0;
+		}
+		g_engineInit = true;
+		trace("device: %u Hz, %u channels (game asked for %u Hz, %d ch)",
+			ma_engine_get_sample_rate(&g_engine), ma_engine_get_channels(&g_engine), output_rate, output_channels);
+	}
+	std::memset(&g_driver, 0, sizeof(g_driver));
+	g_driver.emulated_ds = 0;
+	g_driverOpen = true;
+	return 1;
+}
+
+void AIL_quick_handles(HDIGDRIVER *pdig, HMDIDRIVER *pmdi, HDLSDEVICE *pdls)
+{
+	if (pdig != nullptr) *pdig = g_driverOpen ? &g_driver : nullptr;
+	if (pmdi != nullptr) *pmdi = nullptr;
+	if (pdls != nullptr) *pdls = nullptr;
+}
+
+U32 AIL_get_timer_highest_delay(void) { return 0; }
+
+void AIL_get_DirectSound_info(HSAMPLE, AILLPDIRECTSOUND *lplpDS, AILLPDIRECTSOUNDBUFFER *lplpDSB)
+{
+	if (lplpDS != nullptr) *lplpDS = nullptr;
+	if (lplpDSB != nullptr) *lplpDSB = nullptr;
+}
+
+char *AIL_last_error(void) { return g_lastError; }
+
+void AIL_set_file_callbacks(AIL_file_open_callback opencb, AIL_file_close_callback closecb, AIL_file_seek_callback seekcb, AIL_file_read_callback readcb)
+{
+	Lock lock(mutex());
+	g_fileOpen = opencb;
+	g_fileClose = closecb;
+	g_fileSeek = seekcb;
+	g_fileRead = readcb;
+}
+
+void AIL_mem_free_lock(void *ptr) { std::free(ptr); }
+
+S32 AIL_WAV_info(const void *data, AILSOUNDINFO *info)
+{
+	if (info == nullptr)
+		return 0;
+	return parseWav(data, info) ? 1 : 0;
+}
+
+S32 AIL_decompress_ADPCM(const AILSOUNDINFO *info, void **outdata, U32 *outsize)
+{
+	if (outdata != nullptr) *outdata = nullptr;
+	if (outsize != nullptr) *outsize = 0;
+	if (info == nullptr || outdata == nullptr || outsize == nullptr || info->format != WAVE_FORMAT_IMA_ADPCM)
+		return 0;
+	const std::vector<short> pcm = decodeImaAdpcm(*info);
+	if (pcm.empty())
+		return 0;
+	// A complete 16-bit PCM WAV image, like Miles returns.
+	const U32 dataBytes = U32(pcm.size() * sizeof(short));
+	const U32 total = 44 + dataBytes;
+	unsigned char *w = static_cast<unsigned char *>(std::malloc(total));
+	if (w == nullptr)
+		return 0;
+	auto put32 = [](unsigned char *p, U32 v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); };
+	auto put16 = [](unsigned char *p, unsigned v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); };
+	const unsigned ch = unsigned(info->channels);
+	std::memcpy(w, "RIFF", 4); put32(w + 4, total - 8); std::memcpy(w + 8, "WAVE", 4);
+	std::memcpy(w + 12, "fmt ", 4); put32(w + 16, 16);
+	put16(w + 20, WAVE_FORMAT_PCM); put16(w + 22, ch); put32(w + 24, info->rate);
+	put32(w + 28, info->rate * ch * 2); put16(w + 32, ch * 2); put16(w + 34, 16);
+	std::memcpy(w + 36, "data", 4); put32(w + 40, dataBytes);
+	std::memcpy(w + 44, pcm.data(), dataBytes);
+	*outdata = w;
+	*outsize = total;
+	return 1;
+}
+
+S32 AIL_enumerate_filters(HPROENUM *, HPROVIDER *, char **)
+{
+	return 0;   // no filters: the game then plays without its delay effect
+}
+
+// =====================================================================================
+// 2D samples
+// =====================================================================================
+HSAMPLE AIL_allocate_sample_handle(HDIGDRIVER dig)
+{
+	Lock lock(mutex());
+	if (dig == nullptr || !g_engineInit)
+		return nullptr;
+	Voice *v = new Voice;
+	v->kind = VK_SAMPLE;
+	registerVoice(v);
+	return reinterpret_cast<HSAMPLE>(v);
+}
+
+void AIL_release_sample_handle(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample))
+		closeVoice(v);
+}
+
+void AIL_init_sample(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample)) {
+		releaseSound(v);
+		v->volume = 1.0f;
+		v->pan = 0.5f;
+		v->loopCount = 1;
+	}
+}
+
+S32 AIL_set_sample_file(HSAMPLE sample, const void *file_image, S32)
+{
+	Lock lock(mutex());
+	Voice *v = sampleOf(sample);
+	return (v != nullptr && attachImage(v, file_image)) ? 1 : 0;
+}
+
+S32 AIL_set_named_sample_file(HSAMPLE sample, const char *, const void *file_image, S32, S32 block)
+{
+	return MilesEmu::AIL_set_sample_file(sample, file_image, block);
+}
+
+void AIL_start_sample(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample))
+		startVoice(v);
+}
+
+void AIL_stop_sample(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample)) {
+		if (v->soundInit)
+			ma_sound_stop(&v->sound);
+		v->paused = v->started;
+	}
+}
+
+void AIL_resume_sample(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample)) {
+		if (v->soundInit && v->started) {
+			v->paused = false;
+			ma_sound_start(&v->sound);
+		}
+	}
+}
+
+void AIL_end_sample(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample)) {
+		if (v->soundInit)
+			ma_sound_stop(&v->sound);
+		v->started = false;
+		v->paused = false;
+	}
+}
+
+void AIL_set_sample_volume_pan(HSAMPLE sample, F32 volume, F32 pan)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample)) {
+		v->volume = volume;
+		v->pan = pan;
+		applyMix(v);
+	}
+}
+
+void AIL_sample_volume_pan(HSAMPLE sample, F32 *volume, F32 *pan)
+{
+	Lock lock(mutex());
+	Voice *v = sampleOf(sample);
+	if (volume != nullptr) *volume = v != nullptr ? v->volume : 0.0f;
+	if (pan != nullptr) *pan = v != nullptr ? v->pan : 0.5f;
+}
+
+void AIL_set_sample_playback_rate(HSAMPLE sample, S32 playback_rate)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample)) {
+		v->playbackRate = playback_rate;
+		applyMix(v);
+	}
+}
+
+S32 AIL_sample_playback_rate(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	Voice *v = sampleOf(sample);
+	return v != nullptr ? v->playbackRate : 0;
+}
+
+void AIL_set_sample_loop_count(HSAMPLE sample, S32 count)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample))
+		v->loopCount = count;
+}
+
+S32 AIL_sample_loop_count(HSAMPLE sample)
+{
+	Lock lock(mutex());
+	Voice *v = sampleOf(sample);
+	return v != nullptr ? v->loopCount : 0;
+}
+
+namespace
+{
+void msPosition(Voice *v, S32 *total_ms, S32 *current_ms)
+{
+	S32 total = 0, current = 0;
+	if (v != nullptr && v->soundInit && v->nativeRate > 0) {
+		ma_uint64 len = 0, cur = 0;
+		ma_sound_get_length_in_pcm_frames(&v->sound, &len);
+		ma_sound_get_cursor_in_pcm_frames(&v->sound, &cur);
+		total = S32(len * 1000 / ma_uint64(v->nativeRate));
+		current = S32(cur * 1000 / ma_uint64(v->nativeRate));
+	}
+	if (total_ms != nullptr) *total_ms = total;
+	if (current_ms != nullptr) *current_ms = current;
+}
+
+void setMsPosition(Voice *v, S32 pos)
+{
+	if (v != nullptr && v->soundInit && v->nativeRate > 0 && pos >= 0)
+		ma_sound_seek_to_pcm_frame(&v->sound, ma_uint64(pos) * ma_uint64(v->nativeRate) / 1000);
+}
+} // namespace
+
+void AIL_sample_ms_position(HSAMPLE sample, S32 *total_ms, S32 *current_ms)
+{
+	Lock lock(mutex());
+	msPosition(sampleOf(sample), total_ms, current_ms);
+}
+
+void AIL_set_sample_ms_position(HSAMPLE sample, S32 pos)
+{
+	Lock lock(mutex());
+	setMsPosition(sampleOf(sample), pos);
+}
+
+void AIL_set_sample_user_data(HSAMPLE sample, U32 index, S32 value)
+{
+	Lock lock(mutex());
+	if (Voice *v = sampleOf(sample))
+		if (index < USER_DATA_SLOTS) v->userData[index] = value;
+}
+
+S32 AIL_sample_user_data(HSAMPLE sample, U32 index)
+{
+	Lock lock(mutex());
+	Voice *v = sampleOf(sample);
+	return (v != nullptr && index < USER_DATA_SLOTS) ? v->userData[index] : 0;
+}
+
+AIL_sample_callback AIL_register_EOS_callback(HSAMPLE sample, AIL_sample_callback EOS)
+{
+	Lock lock(mutex());
+	Voice *v = sampleOf(sample);
+	if (v == nullptr)
+		return nullptr;
+	AIL_sample_callback old = v->eos;
+	v->eos = EOS;
+	return old;
+}
+
+HPROVIDER AIL_set_sample_processor(HSAMPLE, SAMPLESTAGE, HPROVIDER) { return nullptr; }
+void AIL_set_filter_sample_preference(HSAMPLE, const char *, const void *) {}
+
+// =====================================================================================
+// 3D
+// =====================================================================================
+S32 AIL_enumerate_3D_providers(HPROENUM *next, HPROVIDER *dest, char **name)
+{
+	if (next == nullptr || *next != HPROENUM_FIRST)
+		return 0;
+	*next = 1;
+	if (dest != nullptr) *dest = g_provider;
+	if (name != nullptr) *name = g_providerName;
+	return 1;
+}
+
+M3DRESULT AIL_open_3D_provider(HPROVIDER lib) { return lib == g_provider ? M3D_NOERR : 1; }
+void AIL_close_3D_provider(HPROVIDER) {}
+void AIL_set_3D_speaker_type(HPROVIDER, S32) {}
+
+H3DPOBJECT AIL_open_3D_listener(HPROVIDER lib)
+{
+	Lock lock(mutex());
+	if (lib != g_provider)
+		return nullptr;
+	if (g_listener == nullptr) {
+		g_listener = new Voice;
+		g_listener->kind = VK_LISTENER;
+	}
+	return reinterpret_cast<H3DPOBJECT>(g_listener);
+}
+
+void AIL_close_3D_listener(H3DPOBJECT listener)
+{
+	Lock lock(mutex());
+	Voice *v = object3DOf(listener);
+	if (v != nullptr && v == g_listener) {
+		delete g_listener;
+		g_listener = nullptr;
+	}
+}
+
+H3DSAMPLE AIL_allocate_3D_sample_handle(HPROVIDER lib)
+{
+	Lock lock(mutex());
+	if (lib != g_provider || !g_engineInit)
+		return nullptr;
+	Voice *v = new Voice;
+	v->kind = VK_SAMPLE3D;
+	registerVoice(v);
+	return reinterpret_cast<H3DSAMPLE>(v);
+}
+
+void AIL_release_3D_sample_handle(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample))
+		closeVoice(v);
+}
+
+S32 AIL_set_3D_sample_file(H3DSAMPLE sample, const void *file_image)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	if (v == nullptr)
+		return 0;
+	v->loopCount = 1;
+	return attachImage(v, file_image) ? 1 : 0;
+}
+
+void AIL_start_3D_sample(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		applyMix(v);
+		startVoice(v);
+	}
+}
+
+void AIL_stop_3D_sample(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		if (v->soundInit)
+			ma_sound_stop(&v->sound);
+		v->paused = v->started;
+	}
+}
+
+void AIL_resume_3D_sample(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		if (v->soundInit && v->started) {
+			v->paused = false;
+			ma_sound_start(&v->sound);
+		}
+	}
+}
+
+void AIL_end_3D_sample(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		if (v->soundInit)
+			ma_sound_stop(&v->sound);
+		v->started = false;
+		v->paused = false;
+	}
+}
+
+void AIL_set_3D_sample_volume(H3DSAMPLE sample, F32 volume)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		v->volume = volume;
+		applyMix(v);
+	}
+}
+
+F32 AIL_3D_sample_volume(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	return v != nullptr ? v->volume : 0.0f;
+}
+
+void AIL_set_3D_sample_playback_rate(H3DSAMPLE sample, S32 playback_rate)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		v->playbackRate = playback_rate;
+		applyMix(v);
+	}
+}
+
+S32 AIL_3D_sample_playback_rate(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	return v != nullptr ? v->playbackRate : 0;
+}
+
+void AIL_set_3D_sample_distances(H3DSAMPLE sample, F32 max_dist, F32 min_dist)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		v->maxDistance = max_dist;
+		v->minDistance = min_dist;
+		applyMix(v);
+	}
+}
+
+void AIL_set_3D_sample_occlusion(H3DSAMPLE sample, F32 occlusion)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample)) {
+		v->occlusion = occlusion;
+		applyMix(v);
+	}
+}
+
+void AIL_set_3D_sample_effects_level(H3DSAMPLE, F32) {}
+
+void AIL_set_3D_sample_loop_count(H3DSAMPLE sample, U32 count)
+{
+	Lock lock(mutex());
+	if (Voice *v = sample3DOf(sample))
+		v->loopCount = S32(count);
+}
+
+U32 AIL_3D_sample_loop_count(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	return v != nullptr ? U32(v->loopCount) : 0;
+}
+
+U32 AIL_3D_sample_length(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	if (v == nullptr || !v->bufferInit)
+		return 0;
+	return U32(v->buffer.sizeInFrames * ma_get_bytes_per_frame(v->buffer.format, v->buffer.channels));
+}
+
+U32 AIL_3D_sample_offset(H3DSAMPLE sample)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	if (v == nullptr || !v->soundInit || !v->bufferInit)
+		return 0;
+	ma_uint64 cur = 0;
+	ma_sound_get_cursor_in_pcm_frames(&v->sound, &cur);
+	return U32(cur * ma_get_bytes_per_frame(v->buffer.format, v->buffer.channels));
+}
+
+void AIL_set_3D_sample_offset(H3DSAMPLE sample, U32 offset)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	if (v == nullptr || !v->soundInit || !v->bufferInit)
+		return;
+	const ma_uint32 bpf = ma_get_bytes_per_frame(v->buffer.format, v->buffer.channels);
+	if (bpf != 0)
+		ma_sound_seek_to_pcm_frame(&v->sound, offset / bpf);
+}
+
+AIL_3dsample_callback AIL_register_3D_EOS_callback(H3DSAMPLE sample, AIL_3dsample_callback EOS)
+{
+	Lock lock(mutex());
+	Voice *v = sample3DOf(sample);
+	if (v == nullptr)
+		return nullptr;
+	AIL_3dsample_callback old = v->eos3D;
+	v->eos3D = EOS;
+	return old;
+}
+
+void AIL_set_3D_position(H3DPOBJECT obj, F32 X, F32 Y, F32 Z)
+{
+	Lock lock(mutex());
+	Voice *v = object3DOf(obj);
+	if (v == nullptr)
+		return;
+	v->position[0] = X;
+	v->position[1] = Y;
+	v->position[2] = Z;
+	if (v == g_listener) {
+		for (Voice *s : g_voices)
+			if (s->kind == VK_SAMPLE3D)
+				applyMix(s);
+	} else {
+		applyMix(v);
+	}
+}
+
+void AIL_set_3D_orientation(H3DPOBJECT obj, F32 X_face, F32 Y_face, F32 Z_face, F32, F32, F32)
+{
+	Lock lock(mutex());
+	Voice *v = object3DOf(obj);
+	if (v == nullptr)
+		return;
+	v->face[0] = X_face;
+	v->face[1] = Y_face;
+	v->face[2] = Z_face;
+	if (v == g_listener) {
+		for (Voice *s : g_voices)
+			if (s->kind == VK_SAMPLE3D)
+				applyMix(s);
+	}
+}
+
+void AIL_set_3D_velocity_vector(H3DPOBJECT, F32, F32, F32) {}
+
+void AIL_set_3D_user_data(H3DPOBJECT obj, U32 index, S32 value)
+{
+	Lock lock(mutex());
+	if (Voice *v = object3DOf(obj))
+		if (index < USER_DATA_SLOTS) v->userData[index] = value;
+}
+
+S32 AIL_3D_user_data(H3DPOBJECT obj, U32 index)
+{
+	Lock lock(mutex());
+	Voice *v = object3DOf(obj);
+	return (v != nullptr && index < USER_DATA_SLOTS) ? v->userData[index] : 0;
+}
+
+// =====================================================================================
+// streams
+// =====================================================================================
+HSTREAM AIL_open_stream(HDIGDRIVER dig, const char *filename, S32)
+{
+	Lock lock(mutex());
+	if (dig == nullptr)
+		return nullptr;
+	return reinterpret_cast<HSTREAM>(openStreamVoice(filename));
+}
+
+void AIL_close_stream(HSTREAM stream)
+{
+	Lock lock(mutex());
+	if (Voice *v = streamOf(stream))
+		closeVoice(v);
+}
+
+void AIL_start_stream(HSTREAM stream)
+{
+	Lock lock(mutex());
+	if (Voice *v = streamOf(stream))
+		startVoice(v);
+}
+
+void AIL_pause_stream(HSTREAM stream, S32 onoff)
+{
+	Lock lock(mutex());
+	Voice *v = streamOf(stream);
+	if (v == nullptr || !v->soundInit)
+		return;
+	if (onoff) {
+		ma_sound_stop(&v->sound);
+		v->paused = true;
+	} else if (v->paused && v->started) {
+		v->paused = false;
+		ma_sound_start(&v->sound);
+	}
+}
+
+void AIL_set_stream_volume_pan(HSTREAM stream, F32 volume, F32 pan)
+{
+	Lock lock(mutex());
+	if (Voice *v = streamOf(stream)) {
+		v->volume = volume;
+		v->pan = pan;
+		applyMix(v);
+	}
+}
+
+void AIL_stream_volume_pan(HSTREAM stream, F32 *volume, F32 *pan)
+{
+	Lock lock(mutex());
+	Voice *v = streamOf(stream);
+	if (volume != nullptr) *volume = v != nullptr ? v->volume : 0.0f;
+	if (pan != nullptr) *pan = v != nullptr ? v->pan : 0.5f;
+}
+
+void AIL_set_stream_loop_count(HSTREAM stream, S32 count)
+{
+	Lock lock(mutex());
+	if (Voice *v = streamOf(stream))
+		v->loopCount = count;
+}
+
+S32 AIL_stream_loop_count(HSTREAM stream)
+{
+	Lock lock(mutex());
+	Voice *v = streamOf(stream);
+	return v != nullptr ? v->loopCount : 0;
+}
+
+void AIL_set_stream_loop_block(HSTREAM, S32, S32) {}
+
+void AIL_stream_ms_position(HSTREAM stream, S32 *total_milliseconds, S32 *current_milliseconds)
+{
+	Lock lock(mutex());
+	msPosition(streamOf(stream), total_milliseconds, current_milliseconds);
+}
+
+void AIL_set_stream_ms_position(HSTREAM stream, S32 pos)
+{
+	Lock lock(mutex());
+	setMsPosition(streamOf(stream), pos);
+}
+
+void AIL_set_stream_playback_rate(HSTREAM stream, S32 rate)
+{
+	Lock lock(mutex());
+	if (Voice *v = streamOf(stream)) {
+		v->playbackRate = rate;
+		applyMix(v);
+	}
+}
+
+S32 AIL_stream_playback_rate(HSTREAM stream)
+{
+	Lock lock(mutex());
+	Voice *v = streamOf(stream);
+	return v != nullptr ? v->playbackRate : 0;
+}
+
+AIL_stream_callback AIL_register_stream_callback(HSTREAM stream, AIL_stream_callback callback)
+{
+	Lock lock(mutex());
+	Voice *v = streamOf(stream);
+	if (v == nullptr)
+		return nullptr;
+	AIL_stream_callback old = v->streamCallback;
+	v->streamCallback = callback;
+	return old;
+}
+
+// =====================================================================================
+// quick API
+// =====================================================================================
+HAUDIO AIL_quick_load_and_play(const char *filename, U32 loop_count, S32)
+{
+	Lock lock(mutex());
+	Voice *v = openStreamVoice(filename);
+	if (v == nullptr)
+		return nullptr;
+	v->loopCount = S32(loop_count);
+	startVoice(v);
+	return reinterpret_cast<HAUDIO>(v);
+}
+
+void AIL_quick_set_volume(HAUDIO audio, F32 volume, F32 extravol)
+{
+	Lock lock(mutex());
+	if (Voice *v = streamOf(audio)) {
+		v->volume = volume;
+		v->pan = extravol;   // the game passes the pan (0.5) here
+		applyMix(v);
+	}
+}
+
+void AIL_quick_unload(HAUDIO audio)
+{
+	Lock lock(mutex());
+	if (Voice *v = streamOf(audio))
+		closeVoice(v);
+}
+
+} // namespace MilesEmu

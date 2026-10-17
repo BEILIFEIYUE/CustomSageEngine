@@ -18,6 +18,7 @@
 
 #include "MilesLoader.h"
 #include "mss/mss.h"
+#include "MilesEmulation.h"
 
 // mss32.dll exports decorated __stdcall names, which only exist in the 32 bit Windows build.
 #if defined(_WIN32) && !defined(_WIN64)
@@ -427,6 +428,187 @@ static void freeResources()
 }
 #endif // MILES_LOADER_SUPPORTED
 
+#if !MILES_LOADER_SUPPORTED
+// x64: mss32.dll only exists as a 32-bit DLL, so the Miles API is provided by the
+// built-in emulation on top of miniaudio (MilesEmulation.cpp). Functions it does
+// not emulate stay unbound and return their neutral values.
+bool Emulated = false;
+
+static void bindEmulation()
+{
+	AIL_register_EOS_callbackPtr = &MilesEmu::AIL_register_EOS_callback;
+	AIL_register_3D_EOS_callbackPtr = &MilesEmu::AIL_register_3D_EOS_callback;
+	AIL_register_stream_callbackPtr = &MilesEmu::AIL_register_stream_callback;
+	AIL_startupPtr = &MilesEmu::AIL_startup;
+	AIL_shutdownPtr = &MilesEmu::AIL_shutdown;
+	AIL_set_redist_directoryPtr = &MilesEmu::AIL_set_redist_directory;
+	AIL_quick_startupPtr = &MilesEmu::AIL_quick_startup;
+	AIL_quick_handlesPtr = &MilesEmu::AIL_quick_handles;
+	AIL_get_timer_highest_delayPtr = &MilesEmu::AIL_get_timer_highest_delay;
+	AIL_get_DirectSound_infoPtr = &MilesEmu::AIL_get_DirectSound_info;
+	AIL_last_errorPtr = &MilesEmu::AIL_last_error;
+	AIL_set_file_callbacksPtr = &MilesEmu::AIL_set_file_callbacks;
+	AIL_mem_free_lockPtr = &MilesEmu::AIL_mem_free_lock;
+	AIL_WAV_infoPtr = &MilesEmu::AIL_WAV_info;
+	AIL_decompress_ADPCMPtr = &MilesEmu::AIL_decompress_ADPCM;
+	AIL_enumerate_filtersPtr = &MilesEmu::AIL_enumerate_filters;
+	AIL_allocate_sample_handlePtr = &MilesEmu::AIL_allocate_sample_handle;
+	AIL_release_sample_handlePtr = &MilesEmu::AIL_release_sample_handle;
+	AIL_init_samplePtr = &MilesEmu::AIL_init_sample;
+	AIL_set_sample_filePtr = &MilesEmu::AIL_set_sample_file;
+	AIL_set_named_sample_filePtr = &MilesEmu::AIL_set_named_sample_file;
+	AIL_start_samplePtr = &MilesEmu::AIL_start_sample;
+	AIL_stop_samplePtr = &MilesEmu::AIL_stop_sample;
+	AIL_resume_samplePtr = &MilesEmu::AIL_resume_sample;
+	AIL_end_samplePtr = &MilesEmu::AIL_end_sample;
+	AIL_set_sample_volume_panPtr = &MilesEmu::AIL_set_sample_volume_pan;
+	AIL_sample_volume_panPtr = &MilesEmu::AIL_sample_volume_pan;
+	AIL_set_sample_playback_ratePtr = &MilesEmu::AIL_set_sample_playback_rate;
+	AIL_sample_playback_ratePtr = &MilesEmu::AIL_sample_playback_rate;
+	AIL_set_sample_loop_countPtr = &MilesEmu::AIL_set_sample_loop_count;
+	AIL_sample_loop_countPtr = &MilesEmu::AIL_sample_loop_count;
+	AIL_sample_ms_positionPtr = &MilesEmu::AIL_sample_ms_position;
+	AIL_set_sample_ms_positionPtr = &MilesEmu::AIL_set_sample_ms_position;
+	AIL_set_sample_user_dataPtr = &MilesEmu::AIL_set_sample_user_data;
+	AIL_sample_user_dataPtr = &MilesEmu::AIL_sample_user_data;
+	AIL_set_sample_processorPtr = &MilesEmu::AIL_set_sample_processor;
+	AIL_set_filter_sample_preferencePtr = &MilesEmu::AIL_set_filter_sample_preference;
+	AIL_enumerate_3D_providersPtr = &MilesEmu::AIL_enumerate_3D_providers;
+	AIL_open_3D_providerPtr = &MilesEmu::AIL_open_3D_provider;
+	AIL_close_3D_providerPtr = &MilesEmu::AIL_close_3D_provider;
+	AIL_set_3D_speaker_typePtr = &MilesEmu::AIL_set_3D_speaker_type;
+	AIL_open_3D_listenerPtr = &MilesEmu::AIL_open_3D_listener;
+	AIL_close_3D_listenerPtr = &MilesEmu::AIL_close_3D_listener;
+	AIL_allocate_3D_sample_handlePtr = &MilesEmu::AIL_allocate_3D_sample_handle;
+	AIL_release_3D_sample_handlePtr = &MilesEmu::AIL_release_3D_sample_handle;
+	AIL_set_3D_sample_filePtr = &MilesEmu::AIL_set_3D_sample_file;
+	AIL_start_3D_samplePtr = &MilesEmu::AIL_start_3D_sample;
+	AIL_stop_3D_samplePtr = &MilesEmu::AIL_stop_3D_sample;
+	AIL_resume_3D_samplePtr = &MilesEmu::AIL_resume_3D_sample;
+	AIL_end_3D_samplePtr = &MilesEmu::AIL_end_3D_sample;
+	AIL_set_3D_sample_volumePtr = &MilesEmu::AIL_set_3D_sample_volume;
+	AIL_3D_sample_volumePtr = &MilesEmu::AIL_3D_sample_volume;
+	AIL_set_3D_sample_playback_ratePtr = &MilesEmu::AIL_set_3D_sample_playback_rate;
+	AIL_3D_sample_playback_ratePtr = &MilesEmu::AIL_3D_sample_playback_rate;
+	AIL_set_3D_sample_distancesPtr = &MilesEmu::AIL_set_3D_sample_distances;
+	AIL_set_3D_sample_occlusionPtr = &MilesEmu::AIL_set_3D_sample_occlusion;
+	AIL_set_3D_sample_effects_levelPtr = &MilesEmu::AIL_set_3D_sample_effects_level;
+	AIL_set_3D_sample_loop_countPtr = &MilesEmu::AIL_set_3D_sample_loop_count;
+	AIL_3D_sample_loop_countPtr = &MilesEmu::AIL_3D_sample_loop_count;
+	AIL_3D_sample_lengthPtr = &MilesEmu::AIL_3D_sample_length;
+	AIL_3D_sample_offsetPtr = &MilesEmu::AIL_3D_sample_offset;
+	AIL_set_3D_sample_offsetPtr = &MilesEmu::AIL_set_3D_sample_offset;
+	AIL_set_3D_positionPtr = &MilesEmu::AIL_set_3D_position;
+	AIL_set_3D_orientationPtr = &MilesEmu::AIL_set_3D_orientation;
+	AIL_set_3D_velocity_vectorPtr = &MilesEmu::AIL_set_3D_velocity_vector;
+	AIL_set_3D_user_dataPtr = &MilesEmu::AIL_set_3D_user_data;
+	AIL_3D_user_dataPtr = &MilesEmu::AIL_3D_user_data;
+	AIL_open_streamPtr = &MilesEmu::AIL_open_stream;
+	AIL_close_streamPtr = &MilesEmu::AIL_close_stream;
+	AIL_start_streamPtr = &MilesEmu::AIL_start_stream;
+	AIL_pause_streamPtr = &MilesEmu::AIL_pause_stream;
+	AIL_set_stream_volume_panPtr = &MilesEmu::AIL_set_stream_volume_pan;
+	AIL_stream_volume_panPtr = &MilesEmu::AIL_stream_volume_pan;
+	AIL_set_stream_loop_countPtr = &MilesEmu::AIL_set_stream_loop_count;
+	AIL_stream_loop_countPtr = &MilesEmu::AIL_stream_loop_count;
+	AIL_set_stream_loop_blockPtr = &MilesEmu::AIL_set_stream_loop_block;
+	AIL_stream_ms_positionPtr = &MilesEmu::AIL_stream_ms_position;
+	AIL_set_stream_ms_positionPtr = &MilesEmu::AIL_set_stream_ms_position;
+	AIL_set_stream_playback_ratePtr = &MilesEmu::AIL_set_stream_playback_rate;
+	AIL_stream_playback_ratePtr = &MilesEmu::AIL_stream_playback_rate;
+	AIL_quick_load_and_playPtr = &MilesEmu::AIL_quick_load_and_play;
+	AIL_quick_set_volumePtr = &MilesEmu::AIL_quick_set_volume;
+	AIL_quick_unloadPtr = &MilesEmu::AIL_quick_unload;
+}
+
+static void unbindEmulation()
+{
+	AIL_register_EOS_callbackPtr = nullptr;
+	AIL_register_3D_EOS_callbackPtr = nullptr;
+	AIL_register_stream_callbackPtr = nullptr;
+	AIL_startupPtr = nullptr;
+	AIL_shutdownPtr = nullptr;
+	AIL_set_redist_directoryPtr = nullptr;
+	AIL_quick_startupPtr = nullptr;
+	AIL_quick_handlesPtr = nullptr;
+	AIL_get_timer_highest_delayPtr = nullptr;
+	AIL_get_DirectSound_infoPtr = nullptr;
+	AIL_last_errorPtr = nullptr;
+	AIL_set_file_callbacksPtr = nullptr;
+	AIL_mem_free_lockPtr = nullptr;
+	AIL_WAV_infoPtr = nullptr;
+	AIL_decompress_ADPCMPtr = nullptr;
+	AIL_enumerate_filtersPtr = nullptr;
+	AIL_allocate_sample_handlePtr = nullptr;
+	AIL_release_sample_handlePtr = nullptr;
+	AIL_init_samplePtr = nullptr;
+	AIL_set_sample_filePtr = nullptr;
+	AIL_set_named_sample_filePtr = nullptr;
+	AIL_start_samplePtr = nullptr;
+	AIL_stop_samplePtr = nullptr;
+	AIL_resume_samplePtr = nullptr;
+	AIL_end_samplePtr = nullptr;
+	AIL_set_sample_volume_panPtr = nullptr;
+	AIL_sample_volume_panPtr = nullptr;
+	AIL_set_sample_playback_ratePtr = nullptr;
+	AIL_sample_playback_ratePtr = nullptr;
+	AIL_set_sample_loop_countPtr = nullptr;
+	AIL_sample_loop_countPtr = nullptr;
+	AIL_sample_ms_positionPtr = nullptr;
+	AIL_set_sample_ms_positionPtr = nullptr;
+	AIL_set_sample_user_dataPtr = nullptr;
+	AIL_sample_user_dataPtr = nullptr;
+	AIL_set_sample_processorPtr = nullptr;
+	AIL_set_filter_sample_preferencePtr = nullptr;
+	AIL_enumerate_3D_providersPtr = nullptr;
+	AIL_open_3D_providerPtr = nullptr;
+	AIL_close_3D_providerPtr = nullptr;
+	AIL_set_3D_speaker_typePtr = nullptr;
+	AIL_open_3D_listenerPtr = nullptr;
+	AIL_close_3D_listenerPtr = nullptr;
+	AIL_allocate_3D_sample_handlePtr = nullptr;
+	AIL_release_3D_sample_handlePtr = nullptr;
+	AIL_set_3D_sample_filePtr = nullptr;
+	AIL_start_3D_samplePtr = nullptr;
+	AIL_stop_3D_samplePtr = nullptr;
+	AIL_resume_3D_samplePtr = nullptr;
+	AIL_end_3D_samplePtr = nullptr;
+	AIL_set_3D_sample_volumePtr = nullptr;
+	AIL_3D_sample_volumePtr = nullptr;
+	AIL_set_3D_sample_playback_ratePtr = nullptr;
+	AIL_3D_sample_playback_ratePtr = nullptr;
+	AIL_set_3D_sample_distancesPtr = nullptr;
+	AIL_set_3D_sample_occlusionPtr = nullptr;
+	AIL_set_3D_sample_effects_levelPtr = nullptr;
+	AIL_set_3D_sample_loop_countPtr = nullptr;
+	AIL_3D_sample_loop_countPtr = nullptr;
+	AIL_3D_sample_lengthPtr = nullptr;
+	AIL_3D_sample_offsetPtr = nullptr;
+	AIL_set_3D_sample_offsetPtr = nullptr;
+	AIL_set_3D_positionPtr = nullptr;
+	AIL_set_3D_orientationPtr = nullptr;
+	AIL_set_3D_velocity_vectorPtr = nullptr;
+	AIL_set_3D_user_dataPtr = nullptr;
+	AIL_3D_user_dataPtr = nullptr;
+	AIL_open_streamPtr = nullptr;
+	AIL_close_streamPtr = nullptr;
+	AIL_start_streamPtr = nullptr;
+	AIL_pause_streamPtr = nullptr;
+	AIL_set_stream_volume_panPtr = nullptr;
+	AIL_stream_volume_panPtr = nullptr;
+	AIL_set_stream_loop_countPtr = nullptr;
+	AIL_stream_loop_countPtr = nullptr;
+	AIL_set_stream_loop_blockPtr = nullptr;
+	AIL_stream_ms_positionPtr = nullptr;
+	AIL_set_stream_ms_positionPtr = nullptr;
+	AIL_set_stream_playback_ratePtr = nullptr;
+	AIL_stream_playback_ratePtr = nullptr;
+	AIL_quick_load_and_playPtr = nullptr;
+	AIL_quick_set_volumePtr = nullptr;
+	AIL_quick_unloadPtr = nullptr;
+}
+#endif // !MILES_LOADER_SUPPORTED
+
 } // namespace
 
 
@@ -435,7 +617,7 @@ bool MilesLoader::isLoaded()
 #if MILES_LOADER_SUPPORTED
 	return Module != HMODULE(nullptr);
 #else
-	return false;
+	return Emulated;
 #endif
 }
 
@@ -477,8 +659,13 @@ bool MilesLoader::load()
 	resolveAll();
 	return true;
 #else
-	Failed = true;
-	return false;
+	if (!MilesEmu::isAvailable()) {
+		Failed = true;
+		return false;
+	}
+	bindEmulation();
+	Emulated = true;
+	return true;
 #endif
 }
 
@@ -493,6 +680,9 @@ void MilesLoader::unload()
 
 #if MILES_LOADER_SUPPORTED
 	freeResources();
+#else
+	unbindEmulation();
+	Emulated = false;
 #endif
 	Failed = false;
 	LastError = 0;
