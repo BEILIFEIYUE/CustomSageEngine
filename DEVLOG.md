@@ -51,6 +51,24 @@
 
 ## 2026-10-17
 
+### 声音：在 miniaudio 上模拟 Miles 接口
+- **现象**：x64 版完全没有声音。
+- **原因**：Miles（`mss32.dll`）只有 32 位版本，x64 下 `MilesLoader` 直接放弃加载。
+- **修改**：
+  - `Dependencies/Miles/MilesEmulation.cpp`：用 miniaudio 0.11.22（单头文件，放在 `Dependencies/x64-deps/miniaudio`）实现游戏用到的 83 个 Miles 函数：2D 音效、"Fast 2D Positional" 3D 音效（按距离衰减、按方向左右声像）、通过游戏文件回调读取的音乐流（WAV、IMA ADPCM、MP3）、循环次数、播放结束回调、`AIL_WAV_info`、`AIL_decompress_ADPCM`。
+  - `MilesLoader.cpp`：x64 下把所有 Miles 函数指针绑定到模拟实现。`MilesAudioManager` 的逻辑没有改。
+  - 修了一个 64 位 bug：`notifyOfAudioCompletion` / `findPlayingAudioFrom` 用 `UnsignedInt` 接收音效句柄，64 位指针被截断，改成 `uintptr_t`。
+- **诊断**：环境变量 `MILES_EMU_TRACE=1` 把声卡、音乐流和错误信息打印到 stderr。
+- **验证**：回放中声卡正常打开（48 kHz 立体声），背景音乐 `USA_01.mp3` 正常解码播放。
+
+### 过场视频：FFmpeg 播放 Bink
+- **原因**：Bink（`binkw32.dll`）只有 32 位版本。
+- **修改**：
+  - 启用上游已有的 `VideoDevice/FFmpeg` 播放器。FFmpeg 用预编译的 LGPL 版（8.1），由 `scripts/win64/fetch-ffmpeg.py` 下载到 `Dependencies/x64-deps/ffmpeg`；DLL 约 130 MB，不进 git。
+  - `cmake/ffmpeg-x64.cmake`：目录存在时自动启用，并把 5 个 FFmpeg DLL 复制到 exe 旁边。目录不存在时照常编译，只是没有过场视频。
+  - 视频的声音：上游代码用 OpenAL 播放，我们没有 OpenAL，改成推给 `MilesEmulation` 新增的视频音轨接口（环形缓冲，缓冲空时播放静音）。
+- **验证**：启动时片头和 Zero Hour 中文开场视频正常播放，视频音轨已打开（44.1/48 kHz 立体声）。
+
 ### 第二阶段：内存池子系统改用 Rust
 - **原因**：旧的内存池（`GameMemory.cpp`）所有池共用一把全局锁，DMA 另有一把，一次 `new` 要进两把；池满时线性遍历所有 blob。
 - **修改**：

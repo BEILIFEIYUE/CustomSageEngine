@@ -51,6 +51,10 @@ extern "C" {
 #include "OpenALAudioDevice/OpenALAudioStream.h"
 #endif
 
+#ifdef GGC_MILES_EMULATION
+#include "MilesEmulation.h"
+#endif
+
 #include <chrono>
 
 //----------------------------------------------------------------------------
@@ -335,6 +339,10 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 
 FFmpegVideoStream::~FFmpegVideoStream()
 {
+#ifdef GGC_MILES_EMULATION
+	MilesEmu::videoAudioClose(static_cast<MilesEmu::VideoAudio *>(m_audioSink));
+	m_audioSink = nullptr;
+#endif
 	av_freep(&m_audioBuffer);
 	av_frame_free(&m_frame);
 	sws_freeContext(m_swsContext);
@@ -349,6 +357,44 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 		videoStream->m_frame = av_frame_clone(frame);
 		videoStream->m_gotFrame = true;
 	}
+#ifdef GGC_MILES_EMULATION
+	else if (stream_type == AVMEDIA_TYPE_AUDIO) {
+		// x64: convert to interleaved float and feed the miniaudio soundtrack sink.
+		const int channels = frame->ch_layout.nb_channels;
+		const int frames = frame->nb_samples;
+		if (channels <= 0 || frames <= 0)
+			return;
+		if (videoStream->m_audioSink == nullptr) {
+			videoStream->m_audioSink = MilesEmu::videoAudioOpen(channels, frame->sample_rate);
+			if (videoStream->m_audioSink == nullptr)
+				return;
+			MilesEmu::videoAudioSetVolume(static_cast<MilesEmu::VideoAudio *>(videoStream->m_audioSink),
+				TheAudio->getVolume(AudioAffect_Speech));
+		}
+		const size_t bytes = size_t(frames) * channels * sizeof(float);
+		videoStream->m_audioBuffer = static_cast<uint8_t *>(av_realloc(videoStream->m_audioBuffer, bytes));
+		if (videoStream->m_audioBuffer == nullptr)
+			return;
+		float *out = reinterpret_cast<float *>(videoStream->m_audioBuffer);
+		const AVSampleFormat fmt = static_cast<AVSampleFormat>(frame->format);
+		for (int i = 0; i < frames; ++i) {
+			for (int c = 0; c < channels; ++c) {
+				float v = 0.0f;
+				switch (fmt) {
+					case AV_SAMPLE_FMT_FLTP: v = reinterpret_cast<const float *>(frame->extended_data[c])[i]; break;
+					case AV_SAMPLE_FMT_FLT:  v = reinterpret_cast<const float *>(frame->extended_data[0])[i * channels + c]; break;
+					case AV_SAMPLE_FMT_S16P: v = reinterpret_cast<const int16_t *>(frame->extended_data[c])[i] / 32768.0f; break;
+					case AV_SAMPLE_FMT_S16:  v = reinterpret_cast<const int16_t *>(frame->extended_data[0])[i * channels + c] / 32768.0f; break;
+					case AV_SAMPLE_FMT_S32P: v = reinterpret_cast<const int32_t *>(frame->extended_data[c])[i] / 2147483648.0f; break;
+					case AV_SAMPLE_FMT_S32:  v = reinterpret_cast<const int32_t *>(frame->extended_data[0])[i * channels + c] / 2147483648.0f; break;
+					default: return;
+				}
+				out[i * channels + c] = v;
+			}
+		}
+		MilesEmu::videoAudioPush(static_cast<MilesEmu::VideoAudio *>(videoStream->m_audioSink), out, unsigned(frames));
+	}
+#endif
 #ifdef RTS_USE_OPENAL
 	else if (stream_type == AVMEDIA_TYPE_AUDIO) {
 		OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getHandleForBink();

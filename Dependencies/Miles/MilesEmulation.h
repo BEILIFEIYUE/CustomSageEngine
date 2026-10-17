@@ -126,6 +126,14 @@ void AIL_set_stream_playback_rate(HSTREAM stream, S32 rate);
 S32 AIL_stream_playback_rate(HSTREAM stream);
 AIL_stream_callback AIL_register_stream_callback(HSTREAM stream, AIL_stream_callback callback);
 
+// Video soundtrack sink (not part of Miles): the FFmpeg video player pushes the
+// decoded movie audio here. Interleaved float samples; underruns play silence.
+struct VideoAudio;
+VideoAudio *videoAudioOpen(int channels, int sampleRate);
+void videoAudioPush(VideoAudio *audio, const float *interleaved, unsigned frames);
+void videoAudioSetVolume(VideoAudio *audio, float volume);
+void videoAudioClose(VideoAudio *audio);
+
 // quick API (mission briefings)
 HAUDIO AIL_quick_load_and_play(const char *filename, U32 loop_count, S32 wait_request);
 void AIL_quick_set_volume(HAUDIO audio, F32 volume, F32 extravol);

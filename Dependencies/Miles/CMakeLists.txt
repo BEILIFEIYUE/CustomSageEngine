@@ -27,6 +27,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_include_directories(deps_miles PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../x64-deps/miniaudio
     )
+    target_compile_definitions(deps_miles PUBLIC GGC_MILES_EMULATION)
 endif()
 
 target_link_libraries(deps_miles PRIVATE

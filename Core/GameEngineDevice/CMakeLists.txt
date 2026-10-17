@@ -242,3 +242,15 @@ if(RTS_BUILD_OPTION_FFMPEG)
         target_compile_definitions(corei_gameenginedevice_public INTERFACE RTS_HAS_FFMPEG)
     endif()
 endif()
+
+# x64: prebuilt FFmpeg from Dependencies/x64-deps/ffmpeg (cmake/ffmpeg-x64.cmake)
+if(GGC_FFMPEG_FOUND)
+    target_sources(corei_gameenginedevice_private INTERFACE
+        Include/VideoDevice/FFmpeg/FFmpegFile.h
+        Include/VideoDevice/FFmpeg/FFmpegVideoPlayer.h
+        Source/VideoDevice/FFmpeg/FFmpegFile.cpp
+        Source/VideoDevice/FFmpeg/FFmpegVideoPlayer.cpp
+    )
+    target_link_libraries(corei_gameenginedevice_private INTERFACE ggc_ffmpeg)
+    target_compile_definitions(corei_gameenginedevice_public INTERFACE RTS_HAS_FFMPEG)
+endif()

@@ -1331,6 +1331,128 @@ AIL_stream_callback AIL_register_stream_callback(HSTREAM stream, AIL_stream_call
 }
 
 // =====================================================================================
+// video soundtrack sink
+// =====================================================================================
+struct VideoAudio
+{
+	ma_data_source_base ds;          // must be first: this struct is the data source
+	ma_pcm_rb rb;
+	ma_uint32 channels = 2;
+	ma_uint32 sampleRate = 44100;
+	ma_sound sound;
+	bool soundInit = false;
+};
+
+namespace
+{
+ma_result videoAudioRead(ma_data_source *src, void *out, ma_uint64 frameCount, ma_uint64 *framesRead)
+{
+	VideoAudio *a = static_cast<VideoAudio *>(src);
+	float *dst = static_cast<float *>(out);
+	ma_uint64 done = 0;
+	while (done < frameCount) {
+		ma_uint32 n = ma_uint32(std::min<ma_uint64>(frameCount - done, 4096));
+		void *p = nullptr;
+		if (ma_pcm_rb_acquire_read(&a->rb, &n, &p) != MA_SUCCESS || n == 0)
+			break;
+		std::memcpy(dst + done * a->channels, p, size_t(n) * a->channels * sizeof(float));
+		ma_pcm_rb_commit_read(&a->rb, n);
+		done += n;
+	}
+	// Never report the end: an empty buffer is silence until the video pushes more.
+	if (done < frameCount)
+		std::memset(dst + done * a->channels, 0, size_t(frameCount - done) * a->channels * sizeof(float));
+	if (framesRead != nullptr)
+		*framesRead = frameCount;
+	return MA_SUCCESS;
+}
+
+ma_result videoAudioSeek(ma_data_source *, ma_uint64) { return MA_NOT_IMPLEMENTED; }
+
+ma_result videoAudioFormat(ma_data_source *src, ma_format *format, ma_uint32 *channels, ma_uint32 *sampleRate, ma_channel *channelMap, size_t channelMapCap)
+{
+	VideoAudio *a = static_cast<VideoAudio *>(src);
+	if (format != nullptr) *format = ma_format_f32;
+	if (channels != nullptr) *channels = a->channels;
+	if (sampleRate != nullptr) *sampleRate = a->sampleRate;
+	if (channelMap != nullptr)
+		ma_channel_map_init_standard(ma_standard_channel_map_default, channelMap, channelMapCap, a->channels);
+	return MA_SUCCESS;
+}
+
+ma_result videoAudioCursor(ma_data_source *, ma_uint64 *cursor) { *cursor = 0; return MA_SUCCESS; }
+ma_result videoAudioLength(ma_data_source *, ma_uint64 *length) { *length = 0; return MA_SUCCESS; }
+
+const ma_data_source_vtable g_videoAudioVtable = {
+	videoAudioRead, videoAudioSeek, videoAudioFormat, videoAudioCursor, videoAudioLength, nullptr, 0
+};
+} // namespace
+
+VideoAudio *videoAudioOpen(int channels, int sampleRate)
+{
+	Lock lock(mutex());
+	if (!g_engineInit || channels <= 0 || channels > 8 || sampleRate <= 0)
+		return nullptr;
+	VideoAudio *a = new VideoAudio;
+	a->channels = ma_uint32(channels);
+	a->sampleRate = ma_uint32(sampleRate);
+	ma_data_source_config cfg = ma_data_source_config_init();
+	cfg.vtable = &g_videoAudioVtable;
+	// Two seconds of buffer: the player decodes audio only slightly ahead of the picture.
+	if (ma_data_source_init(&cfg, &a->ds) != MA_SUCCESS
+		|| ma_pcm_rb_init(ma_format_f32, a->channels, a->sampleRate * 2, nullptr, nullptr, &a->rb) != MA_SUCCESS) {
+		delete a;
+		return nullptr;
+	}
+	if (ma_sound_init_from_data_source(&g_engine, &a->ds, MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &a->sound) != MA_SUCCESS) {
+		ma_pcm_rb_uninit(&a->rb);
+		ma_data_source_uninit(&a->ds);
+		delete a;
+		return nullptr;
+	}
+	a->soundInit = true;
+	ma_sound_start(&a->sound);
+	trace("video audio: %d Hz %d ch", sampleRate, channels);
+	return a;
+}
+
+void videoAudioPush(VideoAudio *a, const float *interleaved, unsigned frames)
+{
+	if (a == nullptr || interleaved == nullptr)
+		return;
+	while (frames > 0) {
+		ma_uint32 n = frames;
+		void *p = nullptr;
+		if (ma_pcm_rb_acquire_write(&a->rb, &n, &p) != MA_SUCCESS || n == 0)
+			return;   // buffer full: drop the rest
+		std::memcpy(p, interleaved, size_t(n) * a->channels * sizeof(float));
+		ma_pcm_rb_commit_write(&a->rb, n);
+		interleaved += size_t(n) * a->channels;
+		frames -= n;
+	}
+}
+
+void videoAudioSetVolume(VideoAudio *a, float volume)
+{
+	if (a != nullptr && a->soundInit)
+		ma_sound_set_volume(&a->sound, clamp01(volume));
+}
+
+void videoAudioClose(VideoAudio *a)
+{
+	if (a == nullptr)
+		return;
+	Lock lock(mutex());
+	if (a->soundInit) {
+		ma_sound_stop(&a->sound);
+		ma_sound_uninit(&a->sound);
+	}
+	ma_pcm_rb_uninit(&a->rb);
+	ma_data_source_uninit(&a->ds);
+	delete a;
+}
+
+// =====================================================================================
 // quick API
 // =====================================================================================
 HAUDIO AIL_quick_load_and_play(const char *filename, U32 loop_count, S32)

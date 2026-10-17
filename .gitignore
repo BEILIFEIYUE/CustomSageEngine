@@ -69,3 +69,6 @@ __pycache__/
 *.pyc
 ## x64 port: MFC libraries extracted from the VS installer (not redistributable; fetch with scripts/win64/fetch-atlmfc-x64.py)
 /Dependencies/x64-toolchain/atlmfc/
+
+# Prebuilt FFmpeg, fetched by scripts/win64/fetch-ffmpeg.py
+/Dependencies/x64-deps/ffmpeg/
