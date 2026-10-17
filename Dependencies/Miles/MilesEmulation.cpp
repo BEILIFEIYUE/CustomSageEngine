@@ -84,10 +84,12 @@ struct Voice
 	bool bufferInit = false;
 	ma_decoder decoder;           // streams
 	bool decoderInit = false;
-	void *file = nullptr;         // streams: game file handle
+	void *file = nullptr;         // streams: game file handle (only while loading)
+	std::vector<unsigned char> streamData;   // streams: the whole compressed file
 
 	float volume = 1.0f;
 	float pan = 0.5f;
+	float lastGain = 1.0f;        // gain last handed to the fader
 	S32 nativeRate = 22050;
 	S32 playbackRate = 22050;
 	S32 loopCount = 1;            // Miles: 0 = forever, n = play n times
@@ -194,6 +196,51 @@ void unregisterVoice(Voice *v)
 	g_voices.erase(std::remove(g_voices.begin(), g_voices.end(), v), g_voices.end());
 }
 
+// --- master output --------------------------------------------------------------
+// Runs on the audio thread after all voices are mixed. Many simultaneous
+// explosions sum well above full scale; hard clipping there crackles, so peaks
+// above 0.8 are bent smoothly towards 1.0 instead.
+FILE *g_record = nullptr;   // MILES_EMU_RECORD=<file.raw>: mixed output, f32 interleaved
+
+// Mixer timing (MILES_EMU_TRACE): a callback that arrives much later than one
+// period after the previous one means the device ran dry (an audible dropout).
+LARGE_INTEGER g_lastCallback = {};
+unsigned g_lateCallbacks = 0, g_callbacks = 0;
+double g_worstGapMs = 0.0;
+
+void noteCallbackTiming(ma_uint64 frameCount)
+{
+	LARGE_INTEGER now, freq;
+	::QueryPerformanceCounter(&now);
+	::QueryPerformanceFrequency(&freq);
+	if (g_lastCallback.QuadPart != 0) {
+		const double gapMs = double(now.QuadPart - g_lastCallback.QuadPart) * 1000.0 / double(freq.QuadPart);
+		const double periodMs = double(frameCount) * 1000.0 / double(ma_engine_get_sample_rate(&g_engine));
+		if (gapMs > g_worstGapMs) g_worstGapMs = gapMs;
+		if (gapMs > periodMs * 2.5) ++g_lateCallbacks;
+	}
+	g_lastCallback = now;
+	if (++g_callbacks % 500 == 0)
+		trace("mixer: %u callbacks, %u late, worst gap %.1f ms", g_callbacks, g_lateCallbacks, g_worstGapMs);
+}
+
+void softClip(void *, float *frames, ma_uint64 frameCount)
+{
+	if (traceOn())
+		noteCallbackTiming(frameCount);
+	const ma_uint64 n = frameCount * ma_engine_get_channels(&g_engine);
+	if (g_record != nullptr)
+		std::fwrite(frames, sizeof(float), size_t(n), g_record);   // before clipping
+	for (ma_uint64 i = 0; i < n; ++i) {
+		const float x = frames[i];
+		const float ax = x < 0.0f ? -x : x;
+		if (ax > 0.8f) {
+			const float y = 0.8f + 0.2f * std::tanh((ax - 0.8f) / 0.2f);
+			frames[i] = x < 0.0f ? -y : y;
+		}
+	}
+}
+
 // --- sound lifetime -----------------------------------------------------------
 void releaseSound(Voice *v)
 {
@@ -210,6 +257,7 @@ void releaseSound(Voice *v)
 		ma_decoder_uninit(&v->decoder);
 		v->decoderInit = false;
 	}
+	std::vector<unsigned char>().swap(v->streamData);
 	if (v->file != nullptr) {
 		if (g_fileClose != nullptr)
 			g_fileClose(v->file);
@@ -277,7 +325,12 @@ void positional(const Voice *v, float *gain, float *pan)
 		fx /= flen;
 		fy /= flen;
 		const float rx = fy, ry = -fx;
-		const float side = (dx * rx + dy * ry) / hdist;   // -1 left .. +1 right
+		float side = (dx * rx + dy * ry) / hdist;   // -1 left .. +1 right
+		// Near the listener the direction flips quickly as things move; fade
+		// the panning out inside the minimum distance so it cannot jump.
+		const float nearDist = v->minDistance > 1.0f ? v->minDistance : 1.0f;
+		if (hdist < nearDist)
+			side *= hdist / nearDist;
 		*pan = clamp01(0.5f + 0.5f * side);
 	}
 }
@@ -293,7 +346,17 @@ void applyMix(Voice *v)
 		gain *= g * (1.0f - 0.5f * clamp01(v->occlusion));
 		pan = p;
 	}
-	ma_sound_set_volume(&v->sound, clamp01(gain));
+	// Gain goes through the sound's fader: a playing sound glides to the new gain
+	// over ~10 ms (3D sounds get a new gain every frame as units and the camera
+	// move; stepping it causes clicks), a sound that is not playing snaps to it.
+	const float target = clamp01(gain);
+	v->lastGain = target;
+	if (v->started && !v->paused && ma_sound_is_playing(&v->sound)) {
+		const ma_uint32 rate = ma_engine_get_sample_rate(&g_engine);
+		ma_sound_set_fade_in_pcm_frames(&v->sound, -1.0f, target, rate / 100);
+	} else {
+		ma_sound_set_fade_in_pcm_frames(&v->sound, target, target, 0);
+	}
 	ma_sound_set_pan(&v->sound, pan * 2.0f - 1.0f);
 	if (v->nativeRate > 0 && v->playbackRate > 0)
 		ma_sound_set_pitch(&v->sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
@@ -421,30 +484,6 @@ std::vector<short> decodeImaAdpcm(const AILSOUNDINFO &info)
 }
 
 // --- file access for streams ------------------------------------------------------
-ma_result fileRead(ma_decoder *dec, void *buffer, size_t bytes, size_t *bytesRead)
-{
-	Voice *v = static_cast<Voice *>(dec->pUserData);
-	size_t n = 0;
-	if (g_fileRead != nullptr)
-		n = g_fileRead(v->file, buffer, U32(bytes));
-	else
-		n = std::fread(buffer, 1, bytes, static_cast<FILE *>(v->file));
-	if (bytesRead != nullptr)
-		*bytesRead = n;
-	return (n == 0 && bytes != 0) ? MA_AT_END : MA_SUCCESS;
-}
-
-ma_result fileSeek(ma_decoder *dec, ma_int64 offset, ma_seek_origin origin)
-{
-	Voice *v = static_cast<Voice *>(dec->pUserData);
-	const U32 mode = origin == ma_seek_origin_start ? AIL_FILE_SEEK_BEGIN : (origin == ma_seek_origin_current ? AIL_FILE_SEEK_CURRENT : AIL_FILE_SEEK_END);
-	if (g_fileSeek != nullptr) {
-		return g_fileSeek(v->file, S32(offset), mode) < 0 ? MA_ERROR : MA_SUCCESS;
-	}
-	const int whence = mode == AIL_FILE_SEEK_BEGIN ? SEEK_SET : (mode == AIL_FILE_SEEK_CURRENT ? SEEK_CUR : SEEK_END);
-	return std::fseek(static_cast<FILE *>(v->file), long(offset), whence) == 0 ? MA_SUCCESS : MA_ERROR;
-}
-
 void *openFile(const char *name)
 {
 	if (g_fileOpen != nullptr) {
@@ -456,21 +495,48 @@ void *openFile(const char *name)
 	return std::fopen(name, "rb");
 }
 
+// Reads a whole file through the game's file callbacks (or stdio).
+bool readWholeFile(const char *filename, std::vector<unsigned char> &out)
+{
+	void *file = openFile(filename);
+	if (file == nullptr)
+		return false;
+	out.clear();
+	unsigned char chunk[65536];
+	for (;;) {
+		U32 n = 0;
+		if (g_fileRead != nullptr)
+			n = g_fileRead(file, chunk, U32(sizeof(chunk)));
+		else
+			n = U32(std::fread(chunk, 1, sizeof(chunk), static_cast<FILE *>(file)));
+		if (n == 0 || n > sizeof(chunk))
+			break;
+		out.insert(out.end(), chunk, chunk + n);
+	}
+	if (g_fileClose != nullptr)
+		g_fileClose(file);
+	else
+		std::fclose(static_cast<FILE *>(file));
+	return !out.empty();
+}
+
+// Streams (music, speech) are read into memory when opened and decoded from
+// there. Decoding runs on the audio thread, which must never wait on file I/O:
+// reading .big archives from the mixer caused audible dropouts.
 Voice *openStreamVoice(const char *filename)
 {
 	if (filename == nullptr || !g_engineInit)
 		return nullptr;
 	Voice *v = new Voice;
 	v->kind = VK_STREAM;
-	v->file = openFile(filename);
-	if (v->file == nullptr) {
+	if (!readWholeFile(filename, v->streamData)) {
 		setError("stream file not found");
 		trace("open_stream: cannot open '%s'", filename);
 		delete v;
 		return nullptr;
 	}
 	ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, 0);
-	if (ma_decoder_init(fileRead, fileSeek, v, &cfg, &v->decoder) != MA_SUCCESS) {
+	if (ma_decoder_init_memory(v->streamData.data(), v->streamData.size(), &cfg, &v->decoder) != MA_SUCCESS) {
 		setError("unsupported stream format");
 		trace("open_stream: cannot decode '%s'", filename);
 		releaseSound(v);
@@ -486,7 +552,7 @@ Voice *openStreamVoice(const char *filename)
 	}
 	registerVoice(v);
 	applyMix(v);
-	trace("open_stream: '%s' %u Hz %u ch", filename, v->decoder.outputSampleRate, v->decoder.outputChannels);
+	trace("open_stream: '%s' %u Hz %u ch, %zu bytes", filename, v->decoder.outputSampleRate, v->decoder.outputChannels, v->streamData.size());
 	return v;
 }
 
@@ -517,7 +583,9 @@ bool attachImage(Voice *v, const void *image)
 	releaseSound(v);
 	AILSOUNDINFO info;
 	if (!parseWav(image, &info) || info.format != WAVE_FORMAT_PCM || (info.bits != 8 && info.bits != 16)) {
-		setError("sample is not a PCM WAV image");
+		char msg[128];
+		std::snprintf(msg, sizeof(msg), "sample is not a PCM WAV image (format %d, %d bit, %d ch)", int(info.format), int(info.bits), int(info.channels));
+		setError(msg);
 		return false;
 	}
 	const ma_format fmt = info.bits == 8 ? ma_format_u8 : ma_format_s16;
@@ -536,13 +604,26 @@ bool attachImage(Voice *v, const void *image)
 	return true;
 }
 
+// Ends a sound with a 5 ms fade instead of cutting the waveform mid-cycle,
+// which clicks.
+void stopWithFade(Voice *v)
+{
+	ma_sound_stop_with_fade_in_pcm_frames(&v->sound, ma_engine_get_sample_rate(&g_engine) / 200);
+}
+
 void startVoice(Voice *v)
 {
 	if (!v->soundInit)
 		return;
 	v->ended = false;
-	v->started = true;
+	v->started = false;
 	v->paused = false;
+	// Undo a fade-out from a previous end, then fade in over 2 ms: samples rarely
+	// start at a zero crossing, and a hard start clicks.
+	ma_sound_set_stop_time_in_pcm_frames(&v->sound, ~ma_uint64(0));
+	applyMix(v);
+	ma_sound_set_fade_in_pcm_frames(&v->sound, 0.0f, v->lastGain, ma_engine_get_sample_rate(&g_engine) / 500);
+	v->started = true;
 	// Miles loop count 0 = forever: let miniaudio loop without a gap.
 	ma_sound_set_looping(&v->sound, v->loopCount == 0 ? MA_TRUE : MA_FALSE);
 	ma_sound_seek_to_pcm_frame(&v->sound, 0);
@@ -669,6 +750,9 @@ S32 AIL_quick_startup(S32 use_digital, S32 use_MIDI, U32 output_rate, S32 output
 		return 0;
 	if (!g_engineInit) {
 		ma_engine_config cfg = ma_engine_config_init();
+		cfg.onProcess = softClip;
+		// 20 ms mixing periods (default 10 ms): more headroom when the game hogs the CPU.
+		cfg.periodSizeInMilliseconds = 20;
 		// Let the device run at its native rate and channel count; miniaudio
 		// resamples every voice, so the game's 22/44 kHz requests need no match.
 		(void)output_rate;
@@ -678,6 +762,8 @@ S32 AIL_quick_startup(S32 use_digital, S32 use_MIDI, U32 output_rate, S32 output
 			return 0;
 		}
 		g_engineInit = true;
+		if (const char *rec = std::getenv("MILES_EMU_RECORD"))
+			g_record = std::fopen(rec, "wb");
 		trace("device: %u Hz, %u channels (game asked for %u Hz, %d ch)",
 			ma_engine_get_sample_rate(&g_engine), ma_engine_get_channels(&g_engine), output_rate, output_channels);
 	}
@@ -729,8 +815,10 @@ S32 AIL_decompress_ADPCM(const AILSOUNDINFO *info, void **outdata, U32 *outsize)
 	if (info == nullptr || outdata == nullptr || outsize == nullptr || info->format != WAVE_FORMAT_IMA_ADPCM)
 		return 0;
 	const std::vector<short> pcm = decodeImaAdpcm(*info);
-	if (pcm.empty())
+	if (pcm.empty()) {
+		setError("AIL_decompress_ADPCM: cannot decode");
 		return 0;
+	}
 	// A complete 16-bit PCM WAV image, like Miles returns.
 	const U32 dataBytes = U32(pcm.size() * sizeof(short));
 	const U32 total = 44 + dataBytes;
@@ -833,7 +921,7 @@ void AIL_end_sample(HSAMPLE sample)
 	Lock lock(mutex());
 	if (Voice *v = sampleOf(sample)) {
 		if (v->soundInit)
-			ma_sound_stop(&v->sound);
+			stopWithFade(v);
 		v->started = false;
 		v->paused = false;
 	}
@@ -1052,7 +1140,7 @@ void AIL_end_3D_sample(H3DSAMPLE sample)
 	Lock lock(mutex());
 	if (Voice *v = sample3DOf(sample)) {
 		if (v->soundInit)
-			ma_sound_stop(&v->sound);
+			stopWithFade(v);
 		v->started = false;
 		v->paused = false;
 	}
