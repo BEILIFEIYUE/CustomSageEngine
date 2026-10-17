@@ -42,7 +42,14 @@ def _hash_equal(name, decoded):
     return False
 
 
-def same(a, b):
+ANIM_TOLERANCE = 0.03  # animations are compressed lossily (rotation keys, adaptive delta)
+
+
+def same(a, b, path=''):
+    if '/Channels/' in path:
+        na, nb = _num(a), _num(b)
+        if na and nb:
+            return abs(na[0] - nb[0]) <= max(ANIM_TOLERANCE, 0.01 * abs(na[0]))
     if a == b or a.lower() == b.lower():  # names are case-insensitive (instance ids)
         return True
     if re.fullmatch(r'[A-Za-z]+:\S+', a) and not re.fullmatch(r'[A-Za-z]+:\S+', b):
@@ -63,6 +70,14 @@ def same(a, b):
 
 
 def walk(src, dec, path, out):
+    if dec is not None and all(k in src.attrib and k in dec.attrib for k in 'XYZW'):
+        # a quaternion: q and -q are the same rotation
+        try:
+            if sum(float(src.get(k)) * float(dec.get(k)) for k in 'XYZW') < 0:
+                dec = ET.Element(dec.tag, {k: str(-float(dec.get(k))) if k in 'XYZW' else v
+                                           for k, v in dec.attrib.items()})
+        except ValueError:
+            pass
     for k, v in src.attrib.items():
         if k in ('id', 'inheritFrom') or k.startswith('{'):
             continue
@@ -71,7 +86,7 @@ def walk(src, dec, path, out):
             out.append(('CONST', p, v, None))
             continue
         dv = dec.get(k) if dec is not None else None
-        if dv is not None and v.split() and all(x[0] in '+-' for x in v.split()):
+        if dv is not None and v.split() and all(re.fullmatch(r'[+-][A-Za-z_][A-Za-z0-9_]*', x) for x in v.split()):
             # inherited bit list edited with +FLAG / -FLAG: check the edits are applied
             have = set(dv.split())
             ok = all((x[1:] in have) == (x[0] == '+') for x in v.split())
@@ -79,9 +94,21 @@ def walk(src, dec, path, out):
             continue
         if dv is None:
             out.append(('OK' if v == '' else 'MISSING', p, v, None))
+        elif k == 'Weight' and _num(v) and _num(dv) and abs(_num(v)[0] - _num(dv)[0]) <= 0.5 / 255 + 1e-6:
+            out.append(('OK', p, v, dv))  # bone weights are stored as bytes (x/255)
         else:
-            out.append(('OK' if same(v, dv) else 'DIFF', p, v, dv))
+            out.append(('OK' if same(v, dv, p) else 'DIFF', p, v, dv))
     taken = set()
+    # long runs of same-tag children (vertices, triangles...) are matched by position
+    positional = {}
+    if dec is not None:
+        counts = {}
+        for ch in src:
+            if isinstance(ch.tag, str):
+                counts[ch.tag] = counts.get(ch.tag, 0) + 1
+        for tag, c in counts.items():
+            if c > 16:
+                positional[tag[len(NS):]] = iter([x for x in dec if x.tag == tag[len(NS):]])
     for ch in src:
         if not isinstance(ch.tag, str):
             continue
@@ -91,6 +118,17 @@ def walk(src, dec, path, out):
         tag = ch.tag[len(NS):]
         if any(k.endswith('}joinAction') and v == 'Remove' for k, v in ch.attrib.items()):
             continue  # removes an inherited module; nothing to find in the output
+        if tag in positional:
+            dn = next(positional[tag], None)
+            p = path + '/' + tag
+            if ch.text and ch.text.strip() and len(ch) == 0:
+                dv = dn.text if dn is not None else None
+                out.append(('OK' if dv is not None and same(ch.text.strip(), dv, p) else 'DIFF', p, ch.text.strip(), dv))
+            else:
+                if dn is None:
+                    out.append(('MISSING', p, '<element>', None))
+                walk(ch, dn, p, out)
+            continue
         cands = [x for x in (dec if dec is not None else []) if x.tag == tag and id(x) not in taken]
 
         def score(x):
@@ -107,7 +145,7 @@ def walk(src, dec, path, out):
             continue  # an empty element carries no data
         if ch.text and ch.text.strip() and len(ch) == 0:
             dv = dn.text if dn is not None else None
-            out.append(('OK' if dv is not None and same(ch.text.strip(), dv) else 'DIFF', p, ch.text.strip(), dv))
+            out.append(('OK' if dv is not None and same(ch.text.strip(), dv, p) else 'DIFF', p, ch.text.strip(), dv))
         else:
             if dn is None:
                 out.append(('MISSING', p, '<element>', None))
@@ -116,7 +154,8 @@ def walk(src, dec, path, out):
 
 def load_sources(folder):
     src = {}
-    for p in glob.glob(os.path.join(folder, '**', '*.xml'), recursive=True):
+    for p in glob.glob(os.path.join(folder, '**', '*.xml'), recursive=True) + \
+            glob.glob(os.path.join(folder, '**', '*.w3x'), recursive=True):
         try:
             root = ET.parse(p).getroot()
         except ET.ParseError:

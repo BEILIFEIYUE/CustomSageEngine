@@ -13,14 +13,20 @@
 | 哈希（类型 ID、实例 ID、字段名） | 完成，与 SDK 的 `StringHashes.xml` 1565/1565 吻合 |
 | 解码 Tokenized 类型（GameObject、WeaponTemplate、ArmorTemplate）为 XML | 完成 |
 | 解码"Xml"组类型（LogicCommand、SpecialPower、OCL、FXList、粒子、音频、AI 等） | 完成：布局从 XSD 推导，并用重定位表逐个核对指针位置 |
-| 美术资源（W3DMesh、Texture、动画）、AudioFile、Video | 未做 |
+| W3D 美术：W3DMesh、W3DAnimation、W3DHierarchy、W3DContainer、W3DCollisionBox 等 | 完成，可导出为 .w3x |
+| Texture | 完成：导出原样的 .dds + 声明 XML |
+| OnDemandTexture、Video、AudioFile | 完成（只有元数据，见下文） |
+| `export`：按 manifest 记录的源文件路径重建整个 Mod 源码目录 | 完成 |
 
 **验证**（`compare`，逐字段对照 Mod 源 XML）：
 
 | 样本 | 资源 | 字段一致 | 不一致 / 缺失 |
 |---|---|---|---|
 | test3 | 41 个（非美术） | 2153 | 0 / 0 |
+| test3 | 全部 498 个（含 201 个 W3DMesh、36 个动画、25 张贴图） | 2839822 | 3798 / 0 |
 | RA3 Epic War 1.8 | 2190 个（非美术），34 种类型 | 92708 | 106 / 207（99.7%） |
+
+test3 的 3798 处差异全部是动画帧：编译器对动画做了有损压缩（见下文），还原出的帧和源文件相差超过容差。网格、骨骼、碰撞盒、容器全部逐字段一致。
 
 Epic War 剩下的差异基本来自源码本身：同一 id 在多个文件里定义、模块被覆盖或重复、引用了不存在的对象等，不是解码错误。
 
@@ -33,6 +39,8 @@ python sage_dump.py assets  out/data/mod.manifest -v       # 资源列表
 python sage_dump.py decode  out/data/mod.manifest GameObject:Nicky \
         --schemas "RA3 MODSDK-X/Schemas/xsd" --names StringHashes.xml
 python sage_dump.py decode  out/data/mod.manifest all --schemas ... --out decoded/   # tokenized / xml / all
+python sage_dump.py export  out/data/mod.manifest all --schemas ... --names StringHashes.xml --out rebuilt/
+                                                            # 还原 Mod 源码：.xml、.w3x、.dds
 python learn_enums.py compare.txt --schemas ...            # 从 compare 的差异里推断枚举起始值
 python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MODSDK-X/Mods/test3/data" \
         --names StringHashes.xml
@@ -50,6 +58,9 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `xsd.py` | 读取 SDK 的 XSD |
 | `decode.py` | Tokenized 类型解码、简单值和枚举 |
 | `xmldecode.py` | "Xml"组类型解码（从 XSD 推导结构布局） |
+| `w3dmesh.py` | W3DMesh 的顶点缓冲（按声明字符串拆回 Vertices/Normals/TexCoords 等） |
+| `w3danim.py` | W3DAnimation 运行时格式（Timecoded / 自适应 Delta）还原为逐帧通道 |
+| `art.py` | Texture（DDS）与 AudioFile |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
@@ -116,6 +127,27 @@ XSD 只给名字，数值规则如下：
 新样本里如果再出现枚举整体错一位，跑 `learn_enums.py` 就能找出该加的例外。游戏程序里没有这些枚举的名字表（IDA 导出的字符串里找不到），所以只能靠样本对照。
 
 **XSD 的版本**：MODSDK-X 的 Schemas 在 `DamageFX`、`ObjectStatus` 里加了几项枚举，和 test3 的编译结果对不上。解码请用原版 SDK 的 XSD（`CnC_Modding_Support` 里的版本）。
+
+### W3D 美术资源
+W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有几处特殊：
+
+- **W3DMesh**：XSD 里的 Vertices、Normals、Tangents、Binormals、VertexColors、TexCoords、BoneInfluences 在编译后不再分开存放，而是换成一个指向 `VertexData` 的指针：
+  `{顶点数, 步长, 指向顶点缓冲, 声明字符串长度, 指向声明字符串, 骨骼调色板数量, 指向调色板}`。
+  声明字符串形如 `p0:00:3f32 n0:0C:3f32 c0:18:4u8n t0:1C:2f32 i0:24:4u8 w0:28:4u8n`：元素（p 位置、n 法线、g 切线、b 副法线、c 颜色、t 贴图坐标、i 骨骼序号、w 权重）+ 序号 : 偏移 : 格式。
+  - 贴图坐标 V 被翻转（存的是 1-v）。
+  - 顶点色是 R、G、B、A 顺序的字节。
+  - 骨骼权重是字节（÷255）。
+  - 骨骼序号经过调色板，调色板每项是 u16。
+  - ShadeIndices 不保存。
+- **W3DContainer** 里的子对象是"引用的 choice"：只占一个引用槽，引用目标的类型决定是哪一项。
+- **W3DAnimation** 编译后实际是 `W3DAnimationRuntime`，通道有两种压缩：
+  - **Timecoded**：每个关键帧是 u16 帧号（最高位 = 瞬移，不插值）+ 值；中间帧线性插值，四元数用球面插值（取较近的方向）。
+  - **自适应 Delta**：和将军 `WW3D2/motchan.cpp` 相同的算法。滤波表是 16 个 10 的幂 + `1 - sin(90°·i/240)`。每 16 帧一个包（`1 + 16×位数/8` 字节），4 位或 8 位有符号增量，第 0 帧是初值。
+  还原结果是每帧一个值的 ChannelScalar / ChannelQuaternion。压缩有损，编译器还会把变化很小的平移通道简化成一个关键帧，所以和原始 .w3x 不会逐帧相同，但播放效果一样。
+- **Texture**：`[头][指向 DDS 的指针][DDS 大小]` + 完整 DDS 文件，导出时原样写出。File、OutputFormat、GenerateMipMaps 等是 `pipelineOnly`，不进游戏数据；导出时 File 写成 `<id>.dds`（与声明同目录），格式和 mipmap 从 DDS 文件头推回来，AllowAutomaticResize 无法还原。
+- **OnDemandTexture**：游戏数据里只有 Type，图片本身不在资源流里。
+- **AudioFile**：运行时是 `AudioFileInfo`（字幕字符串名、采样数、采样率、8 字节 EA 音频头），声音数据在单独的 .snd 文件里，源文件路径也不保存，导出时 File 写成 `AUDIO:<id>.wav` 占位。
+- **Video**：普通"Xml"组类型，只有文件名、音量等元数据。
 
 ## 版权说明
 这里只有我们自己写的格式读取代码，不含任何 EA 的代码或游戏数据。使用时需要玩家自己的正版 RA3 和 SDK。

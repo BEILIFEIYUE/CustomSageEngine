@@ -6,8 +6,10 @@
   python sage_dump.py decode  <stream.manifest> <Type:Name | Type | tokenized | xml | all>
                               --schemas <SDK Schemas dir> [--names file.xml ...] [--out dir]
   python sage_dump.py compare <stream.manifest> --schemas <dir> --source <mod data dir> [--names ...]
+  python sage_dump.py export  <stream.manifest> [all | Type] --schemas <dir> --out <dir> [--names ...]
+                              rebuild the source files (.xml, .w3x) the stream was compiled from
 
-decode/compare currently support the Tokenized types: GameObject, WeaponTemplate, ArmorTemplate.
+export writes Texture assets as .dds files next to their declaration.
 """
 import argparse
 import collections
@@ -20,6 +22,7 @@ from sagefiles import BigArchive, Manifest, Stream
 from xsd import Schema
 from decode import Decoder, TOKENIZED, load_names
 from xmldecode import XmlDecoder
+import art
 
 
 def cmd_big(args):
@@ -55,8 +58,7 @@ def make_decoder(args):
     return AssetDecoder(Schema(args.schemas), Stream(args.manifest), load_names(names))
 
 
-ART = ('W3DMesh', 'W3DCollisionBox', 'W3DAnimation', 'W3DContainer', 'W3DHierarchy', 'Texture',
-       'OnDemandTexture', 'AudioFile', 'Video')
+ART = ()  # every asset type can be decoded now
 
 
 class AssetDecoder:
@@ -66,10 +68,18 @@ class AssetDecoder:
         self.tok = Decoder(schema, stream, names)
         self.xml = XmlDecoder(schema, stream, names)
         self.m = stream.manifest
+        self.stream = stream
         self.warn = []
 
     def decode(self, name):
-        d = self.tok if name.split(':')[0] in TOKENIZED else self.xml
+        t, _, i = name.partition(':')
+        if t in ('Texture', 'AudioFile'):
+            self.warn = []
+            d = self.stream.instance(self.m.by_name[name])
+            if t == 'Texture':
+                return ET.Element(t, art.texture_attrs(i, art.texture_dds(d)))
+            return ET.Element(t, art.audiofile_attrs(i, d))
+        d = self.tok if t in TOKENIZED else self.xml
         d.warn = self.warn = []
         return d.decode(name)
 
@@ -104,6 +114,44 @@ def cmd_decode(args):
             print('warning: %s: %s' % (name, w), file=sys.stderr)
 
 
+def cmd_export(args):
+    """rebuild the mod's source tree: every asset is written back into the file it came from
+    (the manifest records it), as an <AssetDeclaration> .xml / .w3x"""
+    dec = make_decoder(args)
+    files = {}
+    for a in dec.m.assets:
+        if a['type'] in ART or (args.asset not in ('all', a['type']) and args.asset != a['name']):
+            continue
+        rel = a['src'].split(':', 1)[-1]
+        rel = rel.split('/data/', 1)[-1] if '/data/' in rel else rel
+        files.setdefault(rel, []).append(a['name'])
+    done = failed = 0
+    for rel, names in sorted(files.items()):
+        root = ET.Element('AssetDeclaration', {'xmlns': 'uri:ea.com:eala:asset'})
+        for name in names:
+            try:
+                root.append(dec.decode(name))
+                done += 1
+                if name.startswith('Texture:'):  # the DDS goes next to the declaration
+                    dds = art.texture_dds(dec.stream.instance(dec.m.by_name[name]))
+                    folder = os.path.join(args.out, *rel.split('/')[:-1])
+                    os.makedirs(folder, exist_ok=True)
+                    with open(os.path.join(folder, root[-1].get('File')), 'wb') as f:
+                        f.write(dds)
+            except Exception as e:
+                print('failed: %s: %s' % (name, e), file=sys.stderr)
+                failed += 1
+            for w in sorted(set(dec.warn)):
+                print('warning: %s: %s' % (name, w), file=sys.stderr)
+        ET.indent(root, '\t')
+        path = os.path.join(args.out, *rel.split('/'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n')
+            f.write(ET.tostring(root, encoding='unicode') + '\n')
+    print('exported %d assets into %d files under %s (%d failed)' % (done, len(files), args.out, failed))
+
+
 def cmd_compare(args):
     from compare import compare_all
     dec = make_decoder(args)
@@ -117,7 +165,7 @@ def main():
     s = sub.add_parser('extract'); s.add_argument('file'); s.add_argument('out'); s.set_defaults(fn=cmd_extract)
     s = sub.add_parser('assets'); s.add_argument('manifest'); s.add_argument('-v', '--verbose', action='store_true')
     s.set_defaults(fn=cmd_assets)
-    for name, fn in (('decode', cmd_decode), ('compare', cmd_compare)):
+    for name, fn in (('decode', cmd_decode), ('compare', cmd_compare), ('export', cmd_export)):
         s = sub.add_parser(name)
         s.add_argument('manifest')
         s.add_argument('asset', nargs='?', default='tokenized')
@@ -125,6 +173,8 @@ def main():
         s.add_argument('--names', nargs='*', help='XML files or folders used to turn hashes back into names')
         if name == 'decode':
             s.add_argument('--out')
+        elif name == 'export':
+            s.add_argument('--out', required=True, help='folder to write the rebuilt source files into')
         else:
             s.add_argument('--source', required=True, help='mod source data folder')
             s.add_argument('-v', '--verbose', action='store_true')

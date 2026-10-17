@@ -19,8 +19,11 @@ import xml.etree.ElementTree as ET
 from sagehash import sage_hash
 from xsd import XS, XAS, local
 from decode import SimpleTypes, SIZES
+from w3dmesh import VERTEX_ELEMENTS, decode_vertex_data
+from w3danim import to_source
 
 ASSET_BASES = ('BaseAssetType', 'BaseInheritableAsset')
+RUNTIME_TYPES = {'W3DAnimation': 'W3DAnimationRuntime'}
 
 
 class Field:
@@ -40,6 +43,7 @@ class XmlDecoder:
         self.m = stream.manifest
         self.names = names or {}
         self.warn = []
+        self.keep_runtime = False  # W3DAnimation: True = output the compiled channels as stored
         self._layouts = {}
         self._type_by_hash = {sage_hash(t): t for t in schema.complex}
 
@@ -51,7 +55,15 @@ class XmlDecoder:
         return False
 
     def has_choice(self, typ):
-        return typ in self.S.complex and any(True for _ in self.S.complex[typ].iter(XS + 'choice'))
+        """the type's own content is a choice (not a choice nested in an inline child type)"""
+        if typ not in self.S.complex:
+            return False
+        for ch in self.S.complex[typ]:
+            if ch.tag == XS + 'choice':
+                return True
+            if ch.tag == XS + 'sequence' and len(list(ch)) == 1 and ch[0].tag == XS + 'choice':
+                return True
+        return False
 
     def choice_list_type(self, typ):
         """a type that is just a repeated choice (module lists, nugget lists)"""
@@ -60,6 +72,21 @@ class XmlDecoder:
         ch = self.S.complex[typ].find(XS + 'choice')
         if ch is not None and ch.get('maxOccurs', '1') != '1':
             return ch
+        return None
+
+    def ref_choice(self, typ):
+        """a choice between references (e.g. <Mesh> or <CollisionBox>): stored as one reference;
+        the referenced asset's type tells which element it was"""
+        if typ not in self.S.complex:
+            return None
+        c = self.S.complex[typ]
+        ch = c.find(XS + 'choice')
+        if ch is None or ch.get('maxOccurs', '1') != '1' or len(list(c)) != 1:
+            return None
+        els = list(ch.iter(XS + 'element'))
+        if els and all(local(e.get('type')) not in self.S.complex and
+                       self.T.kind(local(e.get('type')))[0] == 'ref' for e in els):
+            return {sage_hash(e.get(XAS + 'refType') or local(e.get('type'))[:-3]): e.get('name') for e in els}
         return None
 
     def by_pointer(self, typ):
@@ -101,7 +128,11 @@ class XmlDecoder:
                     level.append(Field('<text>', 'text', base, size, align, 'inline', ext))
             for kind, n, t, node in items:
                 if kind == 'attribute':
-                    if node.get(XAS + 'pipelineOnly') == 'true':
+                    if tname == 'W3DMesh' and n == 'VertexData':
+                        # the "dummy hook for the custom data": pointer to the vertex buffer block
+                        level.append(Field(n, 'vertexdata', t, 4, 4, 'pointer', node))
+                        continue
+                    if node.get(XAS + 'pipelineOnly') == 'true' or node.get('use') == 'prohibited':
                         continue
                     if node.get('use') == 'optional':
                         # explicitly optional attributes are stored out of line, behind a pointer
@@ -111,9 +142,19 @@ class XmlDecoder:
                         level.append(Field(n, 'attribute', t, size, align, 'inline', node))
             for kind, n, t, node in items:
                 if kind == 'element':
+                    if tname == 'W3DMesh' and n in VERTEX_ELEMENTS:
+                        continue  # stored in the vertex buffer instead
                     level.append(self.element_field(n, t, node))
+                elif kind == 'group' and node.get('maxOccurs', '1') == '1':
+                    # a single choice between elements: each alternative is an optional pointer
+                    for e in node.findall(XS + 'element'):
+                        en, et = e.get('name'), local(e.get('type'))
+                        if et is None and e.find(XS + 'complexType') is not None:
+                            et = '%s.%s' % (tname, en)
+                            self.S.complex[et] = e.find(XS + 'complexType')
+                        level.append(Field(en, 'element', et, 4, 4, 'pointer', e))
                 elif kind == 'group':
-                    # a choice inside the type: list of polymorphic items
+                    # a repeated choice inside the type: list of polymorphic items
                     level.append(Field(n, 'choice', tname, 8, 4, 'list', node))
             # members of one class are ordered by alignment, largest first (bools end up last)
             level.sort(key=lambda f: -f.align)
@@ -144,6 +185,8 @@ class XmlDecoder:
             if mino == '0' and node.get(XAS + 'byValue') != 'true':
                 return Field(n, 'choicelist', t, 4, 4, 'pointer', self.choice_list_type(t))
             return Field(n, 'choicelist', t, 8, 4, 'list', self.choice_list_type(t))
+        if self.ref_choice(t) is not None and maxo == '1':
+            return Field(n, 'refchoice', t, 4, 4, 'inline', node)
         if t in self.S.complex and self.has_choice(t) and maxo == '1':
             # a single choice: the concrete type is only known at run time -> pointer
             return Field(n, 'element', t, 4, 4, 'pointer', node)
@@ -193,6 +236,19 @@ class XmlDecoder:
                     elem.set(f.name, v)
             elif f.kind == 'text':
                 elem.text = self.simple(o, f.type)
+            elif f.kind == 'vertexdata':
+                p = self.ptr(o)
+                if p:
+                    for k in (8, 16, 24):
+                        self.pointers.add(p + k)
+                    decode_vertex_data(self.d, p, elem)
+            elif f.kind == 'refchoice':
+                idx = self.u32(o)
+                refs = self.m.refs_of(self.a)
+                if 0 < idx <= len(refs):
+                    tid, iid = refs[idx - 1]
+                    e = ET.SubElement(elem, f.name)
+                    ET.SubElement(e, self.ref_choice(f.type).get(tid, 'Ref')).text = self.names.get(iid, '0x%08X' % iid)
             elif f.kind == 'choice':
                 self.choice_list(o, f, elem)
             elif f.kind == 'choicelist':
@@ -206,7 +262,14 @@ class XmlDecoder:
 
     def simple(self, o, t):
         """read an inline simple value, noting the pointer inside strings and lists"""
-        if self.T.kind(t)[0] in ('string', 'list'):
+        kind, info = self.T.kind(t)
+        if kind == 'list':
+            # {count, pointer to packed items}
+            n = self.u32(o)
+            p = self.ptr(o + 4)
+            size, _ = self.simple_size(info)
+            return ' '.join(self.simple(p + i * size, info) or '' for i in range(n))
+        if kind == 'string':
             self.pointers.add(o + 4)
         return self.value(o, t)
 
@@ -283,11 +346,16 @@ class XmlDecoder:
         self.d = self.st.instance(self.a)
         self.pointers = set()
         root = ET.Element(self.a['type'], {'id': self.a['id']})
-        self.struct(0, self.a['type'], root)
+        # W3DAnimation is compiled into the run-time form the XSD describes as W3DAnimationRuntime
+        layout_type = RUNTIME_TYPES.get(self.a['type'], self.a['type'])
+        self.struct(0, layout_type, root)
+        if self.a['type'] == 'W3DAnimation' and not self.keep_runtime:
+            relo_check_root = root
+            root = to_source(root)
         relo = set(self.st.relocations(self.a))
         # strings/lists that are empty have a null pointer and no relocation entry
         nonnull = {p for p in self.pointers if p + 4 <= len(self.d) and self.u32(p) != 0}
-        if nonnull != relo:
+        if nonnull != relo:  # checked on the run-time form
             self.warn.append('pointer check failed: missing %s extra %s'
                              % (sorted(hex(x) for x in relo - nonnull), sorted(hex(x) for x in nonnull - relo)))
         return root

@@ -132,7 +132,15 @@ class Decoder:
         return self._fields[ctype]
 
     def has_choice(self, typ):
-        return typ in self.S.complex and any(True for _ in self.S.complex[typ].iter(XS + 'choice'))
+        """the type's own content is a choice (not a choice nested in an inline child type)"""
+        if typ not in self.S.complex:
+            return False
+        for ch in self.S.complex[typ]:
+            if ch.tag == XS + 'choice':
+                return True
+            if ch.tag == XS + 'sequence' and len(list(ch)) == 1 and ch[0].tag == XS + 'choice':
+                return True
+        return False
 
     def choice_by_type(self, typ):
         out = {}
