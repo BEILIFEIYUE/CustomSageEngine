@@ -1,0 +1,132 @@
+"""RA3 container formats: .skudef, BIG4/BIGF archives, asset stream manifests (version 6)."""
+import os
+import struct
+
+
+# ---------------------------------------------------------------------------
+# .skudef: one command per line, e.g. "mod-game 1.12", "add-big test3_1.0.big"
+# ---------------------------------------------------------------------------
+def read_skudef(path):
+    cmds = []
+    for line in open(path, encoding='latin-1'):
+        line = line.strip()
+        if line and not line.startswith(';'):
+            k, _, v = line.partition(' ')
+            cmds.append((k, v.strip()))
+    return cmds
+
+
+# ---------------------------------------------------------------------------
+# BIG archive. "BIG4"/"BIGF" + archive size (u32 LE) + file count (u32 BE) + header end (u32 BE),
+# then per file: offset (u32 BE), size (u32 BE), NUL-terminated path.
+# ---------------------------------------------------------------------------
+class BigArchive:
+    def __init__(self, path):
+        self.path = path
+        with open(path, 'rb') as f:
+            head = f.read(16)
+            self.magic = head[:4]
+            if self.magic not in (b'BIG4', b'BIGF'):
+                raise ValueError('%s: not a BIG archive (%r)' % (path, self.magic))
+            self.archive_size = struct.unpack_from('<I', head, 4)[0]
+            count, header_end = struct.unpack_from('>II', head, 8)
+            table = f.read(header_end - 16)
+        self.entries = []  # (name, offset, size)
+        o = 0
+        for _ in range(count):
+            off, size = struct.unpack_from('>II', table, o)
+            e = table.index(b'\0', o + 8)
+            self.entries.append((table[o + 8:e].decode('latin-1'), off, size))
+            o = e + 1
+
+    def read(self, name):
+        key = name.replace('/', '\\').lower()
+        for n, off, size in self.entries:
+            if n.lower() == key:
+                with open(self.path, 'rb') as f:
+                    f.seek(off)
+                    return f.read(size)
+        raise KeyError(name)
+
+    def extract(self, out_dir):
+        with open(self.path, 'rb') as f:
+            for n, off, size in self.entries:
+                p = os.path.join(out_dir, *n.split('\\'))
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                f.seek(off)
+                with open(p, 'wb') as o:
+                    o.write(f.read(size))
+
+
+# ---------------------------------------------------------------------------
+# Asset stream: <name>.manifest + .bin + .relo + .imp
+# ---------------------------------------------------------------------------
+ASSET_FIELDS = ('typeid', 'instid', 'typehash', 'insthash', 'refoff', 'refcount', 'nameoff', 'srcoff',
+                'instsize', 'relosize', 'impsize', 'unk')
+
+
+class Manifest:
+    """Manifest version 6 (RA3 1.12). Header 0x30 bytes, 48-byte asset entries, then four buffers:
+    asset references (typeid, instid) * n, referenced manifest names, asset names, source file names."""
+
+    def __init__(self, path):
+        d = open(path, 'rb').read()
+        (self.big_endian, self.linked, self.version, self.checksum, self.all_types_hash, count,
+         self.instance_total, self.max_instance, self.max_relo, self.max_imp,
+         refbuf, refmanbuf, namebuf, srcbuf) = struct.unpack_from('<BBHIIIIIIIIIII', d, 0)
+        if self.version != 6:
+            raise ValueError('%s: unsupported manifest version %d' % (path, self.version))
+        o = 0x30
+        self.assets = []
+        for _ in range(count):
+            self.assets.append(dict(zip(ASSET_FIELDS, struct.unpack_from('<12I', d, o))))
+            o += 48
+        self.refs = d[o:o + refbuf]; o += refbuf
+        self.ref_manifests = [x[1:].decode('latin-1') for x in d[o:o + refmanbuf].split(b'\0') if x]
+        o += refmanbuf
+        names = d[o:o + namebuf]; o += namebuf
+        srcs = d[o:o + srcbuf]; o += srcbuf
+        if o != len(d):
+            raise ValueError('%s: %d trailing bytes' % (path, len(d) - o))
+        for a in self.assets:
+            a['name'] = _cstr(names, a['nameoff'])
+            a['src'] = _cstr(srcs, a['srcoff'])
+            a['type'], _, a['id'] = a['name'].partition(':')
+        self.by_name = {a['name']: a for a in self.assets}
+
+    def refs_of(self, a):
+        return [struct.unpack_from('<II', self.refs, a['refoff'] + 8 * i) for i in range(a['refcount'])]
+
+
+class Stream:
+    """A manifest plus its .bin/.relo/.imp. Each file is <4-byte stream checksum> followed by the
+    per-asset sections in manifest order."""
+
+    def __init__(self, manifest_path):
+        base = manifest_path[:-len('.manifest')]
+        self.manifest = Manifest(manifest_path)
+        self.bin = open(base + '.bin', 'rb').read()
+        self.relo = open(base + '.relo', 'rb').read()
+        self.imp = open(base + '.imp', 'rb').read()
+        for blob, what in ((self.bin, 'bin'), (self.relo, 'relo'), (self.imp, 'imp')):
+            if struct.unpack_from('<I', blob, 0)[0] != self.manifest.checksum:
+                raise ValueError('%s.%s: checksum does not match manifest' % (base, what))
+        b = r = i = 4
+        for a in self.manifest.assets:
+            a['bin_off'], a['relo_off'], a['imp_off'] = b, r, i
+            b += a['instsize']; r += a['relosize']; i += a['impsize']
+        if (b, r, i) != (len(self.bin), len(self.relo), len(self.imp)):
+            raise ValueError('%s: section sizes do not add up' % base)
+
+    def instance(self, a):
+        return self.bin[a['bin_off']:a['bin_off'] + a['instsize']]
+
+    def relocations(self, a):
+        """offsets inside the instance that hold instance-relative pointers (list ends with 0xFFFFFFFF)"""
+        r = self.relo[a['relo_off']:a['relo_off'] + a['relosize']]
+        vals = struct.unpack('<%dI' % (len(r) // 4), r)
+        return [v for v in vals if v != 0xFFFFFFFF]
+
+
+def _cstr(buf, off):
+    return buf[off:buf.index(b'\0', off)].decode('latin-1')
