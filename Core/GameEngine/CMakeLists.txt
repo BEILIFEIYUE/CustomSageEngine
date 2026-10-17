@@ -669,13 +669,8 @@ set(GAMEENGINE_SRC
     Source/Common/System/FileSystem.cpp
 #    Source/Common/System/FunctionLexicon.cpp
     Source/Common/System/GameCommon.cpp
-    Source/Common/System/GameMemory.cpp
-    Source/Common/System/GameMemoryInit.cpp
-    Source/Common/System/GameMemoryInitDMA_Generals.inl
-    Source/Common/System/GameMemoryInitDMA_GeneralsMD.inl
-    Source/Common/System/GameMemoryInitPools_Generals.inl
-    Source/Common/System/GameMemoryInitPools_GeneralsMD.inl
     Source/Common/System/GameMemoryNull.cpp
+    Source/Common/System/GameMemoryRust.cpp
     Source/Common/System/GameType.cpp
 #    Source/Common/System/Geometry.cpp
 #    Source/Common/System/KindOf.cpp
@@ -1213,6 +1208,11 @@ target_link_libraries(corei_gameengine_public INTERFACE
     gamespy::gamespy
     stlport
 )
+
+# Rust memory pool library (cmake/ggc-memory.cmake)
+if(TARGET ggc_memory)
+    target_link_libraries(corei_gameengine_public INTERFACE ggc_memory)
+endif()
 
 # ReactOS ATL for MinGW-w64 only (MSVC uses native ATL)
 if(MINGW)

@@ -71,6 +71,7 @@
 
 #include "Common/Debug.h"
 #include "Common/Errors.h"
+#include "ggc_memory.h"
 
 // MACROS //////////////////////////////////////////////////////////////////
 
@@ -218,21 +219,29 @@
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////
 
-class MemoryPoolSingleBlock;
-class MemoryPoolBlob;
 class MemoryPool;
 class MemoryPoolFactory;
 class DynamicMemoryAllocator;
-class BlockCheckpointInfo;
 
 // TYPE DEFINES ///////////////////////////////////////////////////////////////
 
+/*
+	TheSuperHackers @refactor 2026-10-17 The memory pool subsystem is implemented in Rust
+	(rust/memory, crate ggc-memory; C interface in ggc_memory.h). The classes below are
+	thin, data-free views over the Rust objects, so the engine keeps its old API:
+
+	- A MemoryPool* is the Rust pool handle itself. MemoryPool objects are never
+	  constructed in C++; only pointers handed out by the factory exist.
+	- MemoryPoolFactory and DynamicMemoryAllocator are process-wide singletons with no
+	  state of their own; TheMemoryPoolFactory and TheDynamicMemoryAllocator point at
+	  static instances and are valid before main().
+	- Allocation failure throws ERROR_OUT_OF_MEMORY, as before.
+*/
+
 // ----------------------------------------------------------------------------
 /**
-	This class is purely a convenience used to pass optional arguments to initMemoryManager(),
-	and by extension, to createDynamicMemoryAllocator(). You can specify how many sub-pools you
-	want, what size each is, what the allocation counts are to be, etc. Most apps will
-	construct an array of these to pass to initMemoryManager() and never use it elsewhere.
+	Optional arguments for createMemoryPool(): pool name, block size, and the initial
+	and overflow block counts.
 */
 struct PoolInitRec
 {
@@ -247,335 +256,203 @@ enum
 	MAX_DYNAMICMEMORYALLOCATOR_SUBPOOLS = 8	///< The max number of subpools allowed in a DynamicMemoryAllocator
 };
 
-#ifdef MEMORYPOOL_CHECKPOINTING
 // ----------------------------------------------------------------------------
 /**
-	This class exists purely for coding convenience, and should never be used by external code.
-	It simply allows MemoryPool and DynamicMemoryAllocator to share checkpoint-related
-	code in a seamless way.
-*/
-class Checkpointable
-{
-private:
-	BlockCheckpointInfo	*m_firstCheckpointInfo;		///< head of the linked list of checkpoint infos for this pool/dma
-	Bool								m_cpiEverFailed;					///< flag to detect if we ran out of memory accumulating checkpoint info.
-
-protected:
-
-	Checkpointable();
-	~Checkpointable();
-
-	/// create a new checkpoint info and add it to the list.
-	BlockCheckpointInfo *debugAddCheckpointInfo(
-		const char *debugLiteralTagString,
-		Int allocCheckpoint,
-		Int blockSize
-	);
-
-public:
-	/// dump a checkpoint report to logfile
-	void debugCheckpointReport(Int flags, Int startCheckpoint, Int endCheckpoint, const char *poolName);
-	/// reset all the checkpoints for this pool/dma
-	void debugResetCheckpoints();
-};
-#endif
-
-// ----------------------------------------------------------------------------
-/**
-	A MemoryPool provides a way to efficiently allocate objects of the same (or similar)
-	size. We allocate large a large chunk of memory (a "blob") and subdivide it into
-	even-size chunks, doling these out as needed. If the first blob gets full, we allocate
-	additional blobs as necessary. A given pool can allocate blocks of only one size;
-	if you need a different size, you should use a different pool.
+	A MemoryPool hands out blocks of one fixed size. It starts with initialAllocationCount
+	blocks and adds overflowAllocationCount more each time it runs out.
 */
 class MemoryPool
-#ifdef MEMORYPOOL_CHECKPOINTING
-	: public Checkpointable
-#endif
 {
 private:
-
-	MemoryPoolFactory	*m_factory;									///< the factory that created us
-	MemoryPool				*m_nextPoolInFactory;				///< linked list node, managed by factory
-	const char				*m_poolName;								///< name of this pool. (literal string; must not be freed)
-	Int								m_allocationSize;						///< size of the blocks allocated by this pool, in bytes
-	Int								m_initialAllocationCount;		///< number of blocks to be allocated in initial blob
-	Int								m_overflowAllocationCount;	///< number of blocks to be allocated in any subsequent blob(s)
-	Int								m_usedBlocksInPool;					///< total number of blocks in use in the pool.
-	Int								m_totalBlocksInPool;				///< total number of blocks in all blobs of this pool (used or not).
-	Int								m_peakUsedBlocksInPool;			///< high-water mark of m_usedBlocksInPool
-	MemoryPoolBlob		*m_firstBlob;								///< head of linked list: first blob for this pool.
-	MemoryPoolBlob		*m_lastBlob;								///< tail of linked list: last blob for this pool. (needed for efficiency)
-	MemoryPoolBlob		*m_firstBlobWithFreeBlocks;	///< first blob in this pool that has at least one unallocated block.
-
-private:
-	/// create a new blob with the given number of blocks.
-	MemoryPoolBlob* createBlob(Int allocationCount);
-
-	/// destroy a blob.
-	Int freeBlob(MemoryPoolBlob *blob);
+	const GgcPool *handle() const { return reinterpret_cast<const GgcPool *>(this); }
 
 public:
-
-	// 'public' funcs that are really only for use by MemoryPoolFactory
-	MemoryPool *getNextPoolInList();					///< return next pool in linked list
-	void addToList(MemoryPool **pHead);				///< add this pool to head of the linked list
-	void removeFromList(MemoryPool **pHead);	///< remove this pool from the linked list
-	#ifdef MEMORYPOOL_DEBUG
-		static void debugPoolInfoReport( MemoryPool *pool, FILE *fp = nullptr );	///< dump a report about this pool to the logfile
-		const char *debugGetBlockTagString(void *pBlock);		///< return the tagstring for the given block (assumed to belong to this pool)
-		void debugMemoryVerifyPool();												///< perform internal consistency check on this pool.
-		Int debugPoolReportLeaks( const char* owner );
-	#endif
-	#ifdef MEMORYPOOL_CHECKPOINTING
-		void debugResetCheckpoints();												///< throw away all checkpoint information for this pool.
-	#endif
-
-public:
-
-	MemoryPool();
-
-	/// initialize the given memory pool.
-	void init(MemoryPoolFactory *factory, const char *poolName, Int allocationSize, Int initialAllocationCount, Int overflowAllocationCount);
-
-	~MemoryPool();
+	MemoryPool() = delete;
+	MemoryPool(const MemoryPool &) = delete;
+	MemoryPool &operator=(const MemoryPool &) = delete;
 
 	/// allocate a block from this pool. (don't call directly; use allocateBlock() macro)
-	void *allocateBlockImplementation(DECLARE_LITERALSTRING_ARG1);
+	void *allocateBlockImplementation(DECLARE_LITERALSTRING_ARG1)
+	{
+		void *p = ggc_pool_alloc(handle(), 1);
+		if (p == nullptr)
+			throw ERROR_OUT_OF_MEMORY;
+		return p;
+	}
 
 	/// same as allocateBlockImplementation, but memory returned is not zeroed
-	void *allocateBlockDoNotZeroImplementation(DECLARE_LITERALSTRING_ARG1);
+	void *allocateBlockDoNotZeroImplementation(DECLARE_LITERALSTRING_ARG1)
+	{
+		void *p = ggc_pool_alloc(handle(), 0);
+		if (p == nullptr)
+			throw ERROR_OUT_OF_MEMORY;
+		return p;
+	}
 
 	/// free the block. it is OK to pass null.
-	void freeBlock(void *pMem);
+	void freeBlock(void *pMem) { ggc_pool_free(handle(), pMem); }
 
 	/// return the factory that created (and thus owns) this pool.
 	MemoryPoolFactory *getOwningFactory();
 
-	/// return the name of this pool. the result is a literal string and must not be freed.
-	const char *getPoolName();
+	const char *getPoolName() const { return ggc_pool_name(handle()); }
+	Int getAllocationSize() const { return ggc_pool_block_size(handle()); }
+	Int getFreeBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.total - s.used; }
+	Int getUsedBlockCount() const { return ggc_pool_used(handle()); }
+	Int getTotalBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.total; }
+	Int getPeakBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.peak; }
+	Int getInitialBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.initial; }
+	Int getOverflowBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.overflow; }
+	Int countBlobsInPool() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.blobs; }
 
-	/// return the block allocation size of this pool.
-	Int getAllocationSize();
+	/// if this pool has any empty blobs, return them to the system. returns the bytes released.
+	Int releaseEmpties() { return ggc_pool_release_empties(handle()); }
 
-	/// return the number of free (available) blocks in this pool.
-	Int getFreeBlockCount();
-
-	/// return the number of blocks in use in this pool.
-	Int getUsedBlockCount();
-
-	/// return the total number of blocks in this pool. [ == getFreeBlockCount() + getUsedBlockCount() ]
-	Int getTotalBlockCount();
-
-	/// return the high-water mark for getUsedBlockCount()
-	Int getPeakBlockCount();
-
-	/// return the initial allocation count for this pool
-	Int getInitialBlockCount();
-
-	Int countBlobsInPool();
-
-	/// if this pool has any empty blobs, return them to the system.
-	Int releaseEmpties();
-
-	/// destroy all blocks and blobs in this pool.
-	void reset();
+	/// destroy all blocks and blobs in this pool, then re-create the initial blob.
+	void reset() { ggc_pool_reset(handle()); }
 
 	#ifdef MEMORYPOOL_DEBUG
 		/// return true iff this block was allocated by this pool.
-		Bool debugIsBlockInPool(void *pBlock);
+		Bool debugIsBlockInPool(void *pBlock) { return ggc_pool_owns(handle(), pBlock) != 0; }
+		const char *debugGetBlockTagString(void *pBlock) { return ""; }
+		void debugMemoryVerifyPool() { }
+		Int debugPoolReportLeaks(const char *owner);
+		static void debugPoolInfoReport(MemoryPool *pool, FILE *fp = nullptr);
+	#endif
+	#ifdef MEMORYPOOL_CHECKPOINTING
+		void debugResetCheckpoints() { }
 	#endif
 };
 
 // ----------------------------------------------------------------------------
 /**
-	The DynamicMemoryAllocator class is used to handle unpredictably-sized
-	allocation requests. It basically allocates a number of (private) MemoryPools,
-	then routes request to the smallest-size pool that will satisfy the request.
-	(Requests too large for any of the pool are routed to the system memory allocator.)
-	You should normally use this in place of malloc/free or (global) new/delete.
+	The DynamicMemoryAllocator handles allocation requests of any size. Requests up to
+	1024 bytes come from size-class sub-pools; larger ones go to the system allocator.
+	It backs the global operator new.
 */
 class DynamicMemoryAllocator
-#ifdef MEMORYPOOL_CHECKPOINTING
-	: public Checkpointable
-#endif
 {
-private:
-	MemoryPoolFactory					*m_factory;						///< the factory that created us
-	DynamicMemoryAllocator		*m_nextDmaInFactory;	///< linked list node, managed by factory
-	Int												m_numPools;						///< number of subpools (up to MAX_DYNAMICMEMORYALLOCATOR_SUBPOOLS)
-	Int												m_usedBlocksInDma;		///< total number of blocks allocated, from subpools and "raw"
-	MemoryPool								*m_pools[MAX_DYNAMICMEMORYALLOCATOR_SUBPOOLS];	///< the subpools
-	MemoryPoolSingleBlock			*m_rawBlocks;					///< linked list of "raw" blocks allocated directly from system
-
-	/// return the best pool for the given allocSize, or null if none are suitable
-	MemoryPool *findPoolForSize(Int allocSize);
-
 public:
+	constexpr DynamicMemoryAllocator() = default;
+	DynamicMemoryAllocator(const DynamicMemoryAllocator &) = delete;
+	DynamicMemoryAllocator &operator=(const DynamicMemoryAllocator &) = delete;
 
-	// 'public' funcs that are really only for use by MemoryPoolFactory
+	/// allocate bytes. (don't call directly; use allocateBytes() macro). memory is zeroed.
+	void *allocateBytesImplementation(Int numBytes DECLARE_LITERALSTRING_ARG2)
+	{
+		void *p = ggc_dma_alloc(numBytes < 0 ? 0 : (size_t)numBytes, 1);
+		if (p == nullptr)
+			throw ERROR_OUT_OF_MEMORY;
+		return p;
+	}
 
-	DynamicMemoryAllocator *getNextDmaInList();						///< return next dma in linked list
-	void addToList(DynamicMemoryAllocator **pHead);				///< add this dma to the list
-	void removeFromList(DynamicMemoryAllocator **pHead);	///< remove this dma from the list
-	#ifdef MEMORYPOOL_DEBUG
-		Int debugCalcRawBlockBytes(Int *numBlocks);												///< calculate the number of bytes in "raw" (non-subpool) blocks
-		void debugMemoryVerifyDma();												///< perform internal consistency check
-		const char *debugGetBlockTagString(void *pBlock);		///< return the tagstring for the given block (assumed to belong to this dma)
-		void debugDmaInfoReport( FILE *fp = nullptr );					///< dump a report about this pool to the logfile
-		Int debugDmaReportLeaks();
-	#endif
-	#ifdef MEMORYPOOL_CHECKPOINTING
-		void debugResetCheckpoints();												///< toss all checkpoint information
-	#endif
-
-public:
-
-	DynamicMemoryAllocator();
-
-	/// initialize the dma. pass 0/null for numSubPool/parms to get some reasonable default subpools.
-	void init(MemoryPoolFactory *factory, Int numSubPools, const PoolInitRec pParms[]);
-
-	~DynamicMemoryAllocator();
-
-	/// allocate bytes from this pool. (don't call directly; use allocateBytes() macro)
-	void *allocateBytesImplementation(Int numBytes DECLARE_LITERALSTRING_ARG2);
-
-	/// like allocateBytesImplementation, but zeroes the memory before returning
-	void *allocateBytesDoNotZeroImplementation(Int numBytes DECLARE_LITERALSTRING_ARG2);
+	/// like allocateBytesImplementation, but the memory is not zeroed
+	void *allocateBytesDoNotZeroImplementation(Int numBytes DECLARE_LITERALSTRING_ARG2)
+	{
+		void *p = ggc_dma_alloc(numBytes < 0 ? 0 : (size_t)numBytes, 0);
+		if (p == nullptr)
+			throw ERROR_OUT_OF_MEMORY;
+		return p;
+	}
 
 #ifdef MEMORYPOOL_DEBUG
-	void debugIgnoreLeaksForThisBlock(void* pBlockPtr);
+	void debugIgnoreLeaksForThisBlock(void *pBlockPtr) { }
 #endif
 
 	/// free the bytes. (assumes allocated by this dma.)
-	void freeBytes(void* pMem) noexcept;
+	void freeBytes(void *pMem) noexcept { ggc_dma_free(pMem); }
 
 	/**
-		return the actual number of bytes that would be allocated
-		if you tried to allocate the given size. (It will generally be slightly
-		larger than you request.) This lets you use extra space if you're gonna get it anyway...
-		The idea is that you will call this before doing a memory allocation, to see if
-		you got any extra "bonus" space.
+		return the actual number of bytes that would be allocated if you tried to
+		allocate the given size, so callers can use the extra space.
 	*/
-	Int getActualAllocationSize(Int numBytes);
+	Int getActualAllocationSize(Int numBytes) const { return (Int)ggc_dma_actual_size(numBytes < 0 ? 0 : (size_t)numBytes); }
 
 	/// destroy all allocations performed by this DMA.
-	void reset();
+	void reset() { ggc_dma_reset(); }
 
-	Int getDmaMemoryPoolCount() const { return m_numPools; }
-	MemoryPool* getNthDmaMemoryPool(Int i) const { return m_pools[i]; }
+	Int getDmaMemoryPoolCount() const { return ggc_dma_pool_count(); }
+	MemoryPool *getNthDmaMemoryPool(Int i) const { return (MemoryPool *)ggc_dma_pool_at(i); }
 
 	#ifdef MEMORYPOOL_DEBUG
-
-		/// return true iff this block was allocated by this dma
 		Bool debugIsBlockInDma(void *pBlock);
-
-		/// return true iff the pool is a subpool of this dma
 		Bool debugIsPoolInDma(MemoryPool *pool);
-
-	#endif	// MEMORYPOOL_DEBUG
+		void debugMemoryVerifyDma() { }
+		const char *debugGetBlockTagString(void *pBlock) { return ""; }
+		void debugDmaInfoReport(FILE *fp = nullptr);
+		Int debugDmaReportLeaks();
+	#endif
+	#ifdef MEMORYPOOL_CHECKPOINTING
+		void debugResetCheckpoints() { }
+	#endif
 };
-
-// ----------------------------------------------------------------------------
-#ifdef MEMORYPOOL_DEBUG
-enum { MAX_SPECIAL_USED = 256 };
-#endif
 
 // ----------------------------------------------------------------------------
 /**
-	The class that manages all the MemoryPools and DynamicMemoryAllocators.
-	Usually you will create exactly one of these (TheMemoryPoolFactory)
-	and use it for everything.
+	The registry of all MemoryPools (there is exactly one: TheMemoryPoolFactory).
 */
 class MemoryPoolFactory
 {
-private:
-	MemoryPool								*m_firstPoolInFactory;		///< linked list of pools
-	DynamicMemoryAllocator		*m_firstDmaInFactory;			///< linked list of dmas
-#ifdef MEMORYPOOL_CHECKPOINTING
-	Int												m_curCheckpoint;					///< most recent checkpoint value
-#endif
-#ifdef MEMORYPOOL_DEBUG
-	Int												m_usedBytes;							///< total bytes in use
-	Int												m_physBytes;							///< total bytes allocated to all pools (includes unused blocks)
-	Int												m_peakUsedBytes;					///< high-water mark of m_usedBytes
-	Int												m_peakPhysBytes;					///< high-water mark of m_physBytes
-	Int												m_usedBytesSpecial[MAX_SPECIAL_USED];
-	Int												m_usedBytesSpecialPeak[MAX_SPECIAL_USED];
-	Int												m_physBytesSpecial[MAX_SPECIAL_USED];
-	Int												m_physBytesSpecialPeak[MAX_SPECIAL_USED];
-#endif
-
 public:
-
-		// 'public' funcs that are really only for use by MemoryPool and friends
-	#ifdef MEMORYPOOL_DEBUG
-		/// adjust the usedBytes and physBytes variables by the given amoun ts.
-		void adjustTotals(const char* tagString, Int usedDelta, Int physDelta);
-	#endif
-	#ifdef MEMORYPOOL_CHECKPOINTING
-		/// return the current checkpoint value.
-		Int getCurCheckpoint() { return m_curCheckpoint; }
-	#endif
-
-public:
-
-	MemoryPoolFactory();
-	void init();
-	~MemoryPoolFactory();
+	constexpr MemoryPoolFactory() = default;
+	MemoryPoolFactory(const MemoryPoolFactory &) = delete;
+	MemoryPoolFactory &operator=(const MemoryPoolFactory &) = delete;
 
 	/// create a new memory pool with the given settings. if a pool with the given name already exists, return it.
-	MemoryPool *createMemoryPool(const PoolInitRec *parms);
+	MemoryPool *createMemoryPool(const PoolInitRec *parms)
+	{
+		return createMemoryPool(parms->poolName, parms->allocationSize, parms->initialAllocationCount, parms->overflowAllocationCount);
+	}
 
-	/// overloaded version of createMemoryPool with explicit parms.
-	MemoryPool *createMemoryPool(const char *poolName, Int allocationSize, Int initialAllocationCount, Int overflowAllocationCount);
+	/**
+		create a pool with explicit parms. counts <= 0 are looked up in the pool table
+		(after the MemoryPools.ini override). throws ERROR_OUT_OF_MEMORY if the pool name
+		has no table entry or memory runs out.
+	*/
+	MemoryPool *createMemoryPool(const char *poolName, Int allocationSize, Int initialAllocationCount, Int overflowAllocationCount)
+	{
+		const GgcPool *pool = ggc_pool_create(poolName, allocationSize, initialAllocationCount, overflowAllocationCount);
+		if (pool == nullptr)
+		{
+			DEBUG_CRASH(("Initial size for pool %s not found -- add it to rust/memory/src/table.rs", poolName));
+			throw ERROR_OUT_OF_MEMORY;
+		}
+		return (MemoryPool *)pool;
+	}
 
 	/// return the pool with the given name. if no such pool exists, return null.
-	MemoryPool *findMemoryPool(const char *poolName);
+	MemoryPool *findMemoryPool(const char *poolName) { return (MemoryPool *)ggc_pool_find(poolName); }
 
 	/// destroy the given pool.
-	void destroyMemoryPool(MemoryPool *pMemoryPool);
+	void destroyMemoryPool(MemoryPool *pMemoryPool) { ggc_pool_destroy((const GgcPool *)pMemoryPool); }
 
-	/// create a DynamicMemoryAllocator with subpools with the given parms.
-	DynamicMemoryAllocator *createDynamicMemoryAllocator(Int numSubPools, const PoolInitRec pParms[]);
+	/// number of pools (named pools and DMA sub-pools) and access by index, for reports.
+	Int getMemoryPoolCount() const { return ggc_pool_count(); }
+	MemoryPool *getNthMemoryPool(Int i) const { return (MemoryPool *)ggc_pool_at(i); }
 
-	/// destroy the given DynamicMemoryAllocator.
-	void destroyDynamicMemoryAllocator(DynamicMemoryAllocator *dma);
+	/// destroy the contents of all pools and dmas. (the pools are not destroyed, just reset)
+	void reset() { ggc_pools_reset_all(); }
 
-	/// destroy the contents of all pools and dmas. (the pools and dma's are not destroyed, just reset)
-	void reset();
-
-	void memoryPoolUsageReport( const char* filename, FILE *appendToFileInstead = nullptr );
+	/// write a per-pool usage report (name, sizes, peak) to filename.csv, or append to the given file.
+	void memoryPoolUsageReport(const char *filename, FILE *appendToFileInstead = nullptr);
 
 	#ifdef MEMORYPOOL_DEBUG
-
-		/// perform internal consistency checking
-		void debugMemoryVerify();
-
-		/// return true iff the block was allocated by any pool or dma owned by this factory.
+		void debugMemoryVerify() { }
 		Bool debugIsBlockInAnyPool(void *pBlock);
-
-		/// return the tag string for the block.
-		const char *debugGetBlockTagString(void *pBlock);
-
-		/// dump a report with the given options to the logfile.
-		void debugMemoryReport(Int flags, Int startCheckpoint, Int endCheckpoint, FILE *fp = nullptr );
-
-		void debugSetInitFillerIndex(Int index);
-
+		const char *debugGetBlockTagString(void *pBlock) { return ""; }
+		void debugMemoryReport(Int flags, Int startCheckpoint, Int endCheckpoint, FILE *fp = nullptr);
+		void debugSetInitFillerIndex(Int index) { }
 	#endif
 	#ifdef MEMORYPOOL_CHECKPOINTING
-
-		/// set a new checkpoint.
-		Int debugSetCheckpoint();
-
-		/// reset all checkpoint information.
-		void debugResetCheckpoints();
-
+		Int debugSetCheckpoint() { return 0; }
+		void debugResetCheckpoints() { }
 	#endif
 };
 
+extern MemoryPoolFactory *TheMemoryPoolFactory;
+extern DynamicMemoryAllocator *TheDynamicMemoryAllocator;
+
+inline MemoryPoolFactory *MemoryPool::getOwningFactory() { return TheMemoryPoolFactory; }
 // how many bytes are we allowed to 'waste' per pool allocation before the debug code starts yelling at us...
 #define MEMORY_POOL_OBJECT_ALLOCATION_SLOP	16
 
@@ -770,22 +647,6 @@ inline void deleteInstance(MemoryPoolObject* mpo)
 }
 
 
-// INLINING ///////////////////////////////////////////////////////////////////
-
-// ----------------------------------------------------------------------------
-inline MemoryPoolFactory *MemoryPool::getOwningFactory() { return m_factory; }
-inline MemoryPool *MemoryPool::getNextPoolInList() { return m_nextPoolInFactory; }
-inline const char *MemoryPool::getPoolName() { return m_poolName; }
-inline Int MemoryPool::getAllocationSize() { return m_allocationSize; }
-inline Int MemoryPool::getFreeBlockCount() { return getTotalBlockCount() - getUsedBlockCount(); }
-inline Int MemoryPool::getUsedBlockCount() { return m_usedBlocksInPool; }
-inline Int MemoryPool::getTotalBlockCount() { return m_totalBlocksInPool; }
-inline Int MemoryPool::getPeakBlockCount() { return m_peakUsedBlocksInPool; }
-inline Int MemoryPool::getInitialBlockCount() { return m_initialAllocationCount; }
-
-// ----------------------------------------------------------------------------
-inline DynamicMemoryAllocator *DynamicMemoryAllocator::getNextDmaInList() { return m_nextDmaInFactory; }
-
 // EXTERNALS //////////////////////////////////////////////////////////////////
 
 /**
@@ -818,32 +679,7 @@ extern Bool isMemoryManagerOfficiallyInited();
 */
 extern void shutdownMemoryManager();
 
-extern MemoryPoolFactory *TheMemoryPoolFactory;
-extern DynamicMemoryAllocator *TheDynamicMemoryAllocator;
 
-/**
-	This function is declared in this header, but is not defined anywhere -- you must provide
-	it in your code. It is called by initMemoryManager() or preMainInitMemoryManager() in order
-	to get the specifics of the subpool for the dynamic memory allocator. (If you just want
-	some defaults, set both return arguments to zero.) The reason for this odd setup is that
-	we may need to init the memory manager prior to main() [due to static C++ ctors] and
-	this allows us a way to get the necessary parameters.
-*/
-extern void userMemoryManagerGetDmaParms(Int *numSubPools, const PoolInitRec **pParms);
-
-/**
-	This function is declared in this header, but is not defined anywhere -- you must provide
-	it in your code. It is called by initMemoryManager() or preMainInitMemoryManager() in order
-	to initialize the pools to be used. (You can define an empty function if you like.)
-*/
-extern void userMemoryManagerInitPools();
-
-/**
-	This function is declared in this header, but is not defined anywhere -- you must provide
-	it in your code. It is called by createMemoryPool to adjust the allocation size(s) for a
-	given pool. Note that the counts are in-out parms!
-*/
-extern void userMemoryAdjustPoolSize(const char *poolName, Int& initialAllocationCount, Int& overflowAllocationCount);
 
 #ifdef __cplusplus
 

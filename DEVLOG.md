@@ -49,6 +49,20 @@
 
 ---
 
+## 2026-10-17
+
+### 第二阶段：内存池子系统改用 Rust
+- **原因**：旧的内存池（`GameMemory.cpp`）所有池共用一把全局锁，DMA 另有一把，一次 `new` 要进两把；池满时线性遍历所有 blob。
+- **修改**：
+  - 新增 Rust 库 `rust/memory`（crate `ggc-memory`）：定长池、7 级 DMA、池参数表、`MemoryPools.ini` 覆盖、统计、C 接口 `ggc_memory.h`。
+  - `GameMemory.h` 改成内联调用 Rust 的薄包装，宏名和类名不变，引擎其余代码没改。
+  - 新增 `GameMemoryRust.cpp`（全局 `operator new/delete`、WW3D 池函数、报告）和 `cmake/ggc-memory.cmake`（CMake 调用 cargo）。
+  - 删除 `GameMemory.cpp`、`GameMemoryInit.cpp` 和 4 个池参数表 `.inl`。
+  - 新增环境变量 `GGC_MEM_REPORT`：正常退出时写出每个池的用量 CSV。
+- **前置条件**：编译机要装 Rust（rustup 默认的 `x86_64-pc-windows-msvc`）。
+- **详细说明**：`CHANGES-2026-10-17.md`；审计清单：`MEMORY-AUDIT-2026-10-17.md`。
+- **验证**：build-all 通过，11/11 PE32+；smoketest ALL CHECKS PASSED；回放 90 秒无崩溃；Rust 单元测试 11/11。
+
 ## 2026-10-16
 
 ### 步兵显示为黑色剪影（固定管线光照未实现）

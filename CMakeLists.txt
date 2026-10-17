@@ -70,6 +70,7 @@ else()
 endif()
 
 include(cmake/config.cmake)
+include(cmake/ggc-memory.cmake)
 include(cmake/gamespy.cmake)
 include(cmake/lzhl.cmake)
 include(cmake/stb.cmake)
