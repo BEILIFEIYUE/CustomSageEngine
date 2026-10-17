@@ -169,6 +169,19 @@ HOOKS = {
     ("IDirect3DDevice8", "GetIndices"):     ["    return vk8s::GetIndices(ppIndexData, pBaseVertexIndex);"],
     ("IDirect3DDevice8", "SetVertexShader"): ["    return vk8s::SetVertexShader(Handle);"],
     ("IDirect3DDevice8", "GetVertexShader"): ["    return vk8s::GetVertexShader(pHandle);"],
+    # Programmable shaders are not implemented (the caps report VS/PS version 0).
+    # Failing creation, with a zero handle, is what makes the engine fall back
+    # to its fixed-function paths; succeeding silently left a garbage handle and
+    # drew effects such as the terrain with the shader's stage setup, i.e. black.
+    ("IDirect3DDevice8", "CreateVertexShader"):
+        ["    if (pHandle) *pHandle = 0;",
+         "    return D3DERR_INVALIDCALL;"],
+    ("IDirect3DDevice8", "CreatePixelShader"):
+        ["    if (pHandle) *pHandle = 0;",
+         "    return D3DERR_INVALIDCALL;"],
+    ("IDirect3DDevice8", "GetPixelShader"):
+        ["    if (pHandle) *pHandle = 0;",
+         "    return D3D_OK;"],
     ("IDirect3DDevice8", "SetTransform"):   ["    return vk8s::SetTransform(State, pMatrix);"],
     ("IDirect3DDevice8", "GetTransform"):   ["    return vk8s::GetTransform(State, pMatrix);"],
     ("IDirect3DDevice8", "MultiplyTransform"): ["    return vk8s::MultiplyTransform(State, pMatrix);"],

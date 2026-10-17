@@ -399,7 +399,8 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::ProcessVertices(UINT SrcSt
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreateVertexShader(CONST DWORD* pDeclaration,CONST DWORD* pFunction,DWORD* pHandle,DWORD Usage) {
-    return hr_ok();
+    if (pHandle) *pHandle = 0;
+    return D3DERR_INVALIDCALL;
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetVertexShader(DWORD Handle) {
@@ -447,7 +448,8 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetIndices(IDirect3DIndexB
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::CreatePixelShader(CONST DWORD* pFunction,DWORD* pHandle) {
-    return hr_ok();
+    if (pHandle) *pHandle = 0;
+    return D3DERR_INVALIDCALL;
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetPixelShader(DWORD Handle) {
@@ -455,7 +457,8 @@ HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::SetPixelShader(DWORD Handl
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::GetPixelShader(DWORD* pHandle) {
-    return hr_ok();
+    if (pHandle) *pHandle = 0;
+    return D3D_OK;
 }
 
 HRESULT STDMETHODCALLTYPE VulkanIDirect3DDevice8Stub::DeletePixelShader(DWORD Handle) {
