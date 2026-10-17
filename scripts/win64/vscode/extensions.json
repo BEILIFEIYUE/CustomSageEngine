@@ -1,6 +1,6 @@
 {
     "recommendations": [
-        "ms-vscode.cmake-tools",
+        "tboox.xmake-vscode",
         "ms-vscode.cpptools"
     ]
 }

@@ -51,6 +51,15 @@
 
 ## 2026-10-17
 
+### 删除 CMake、清理 DX8 残留、改用 xmake 自动编译
+- **修改**：
+  - 删除全部 CMake 文件（126 个：84 个 `CMakeLists.txt`、`cmake/` 目录、`CMakePresets.json`、`vcpkg.json`、基于 CMake 的脚本）；第三方库快照里自带的 CMake 文件保留。
+  - `scripts/win64/build-all.sh` 改用 xmake，新增 `smoketest.sh`；VS Code 配置改为 xmake 扩展。
+  - 删除 DX8 残留 18 个：32 位导入库、没用到的 D3DX 网格/几何体/特效头文件、`extra/` 目录、EA 的 DX8 笔记。D3D8 接口本身保留（它是引擎和 Vulkan 后端之间的接口）。
+  - 上游 32 位 CMake 工作流全部删除，`ci.yml` 改为 xmake x64 编译 + 产物检查 + Rust 单元测试。
+- **详细说明**：`CHANGES-2026-10-17-cleanup.md`。
+- **验证**：全部重编 98 秒通过，16 个产物全部 x64，smoketest 通过，回放 60 秒正常。新的 CI 要推送后才会第一次运行。
+
 ### 编译系统迁移到 xmake
 - **原因**：CMake 配置分散在几十个文件里，还需要 `env.sh` 先准备编译环境，越来越难维护。
 - **修改**：

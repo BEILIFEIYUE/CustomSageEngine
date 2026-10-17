@@ -4,8 +4,8 @@
 Source: BtbN/FFmpeg-Builds on GitHub, LGPL shared build. Only the parts the game
 needs are kept: headers and import libraries of avcodec, avformat, avutil,
 swscale and swresample, their DLLs, and the license. The folder is ignored by
-git (the DLLs are ~130 MB); CMake picks it up automatically when it exists
-(cmake/ffmpeg-x64.cmake).
+git (the DLLs are ~130 MB); the xmake build uses it (target "ffmpeg" in
+xmake.lua) and copies the DLLs next to the executables.
 
     python scripts/win64/fetch-ffmpeg.py            # download
     python scripts/win64/fetch-ffmpeg.py some.zip   # use an already downloaded zip

@@ -17,40 +17,39 @@ to bring the game to 64-bit Windows:
 
 - 64-bit build of the Zero Hour engine (`GeneralsMD`) and its libraries (`Core`),
   with every build artifact verified to be x64.
-- DirectX 8/9 replaced by a Vulkan-backed D3D8 stub.
+- DirectX 8/9 replaced by a Vulkan backend behind the engine's Direct3D 8 interface.
+- Memory pool subsystem rewritten in Rust (`rust/memory`).
+- Build system: xmake instead of CMake.
 - All in-line x86 assembly replaced with portable C++.
 - A vendored ATL/MFC x64 snapshot (including the MBCS libraries that VS 2022 no
   longer ships), so the build works fully offline — all build inputs live inside
   the repository.
 
-**Current status:** the port targets compile/link completeness. Rendering is
-still stubbed at runtime; gameplay is not yet the goal. See the repository docs
-below for the roadmap and progress notes.
+**Current status:** the game runs as a 64-bit Vulkan build: menus, skirmish and
+replays render, with sound (Miles API emulated on miniaudio) and cutscenes (Bink
+played through FFmpeg). See the repository docs below for progress notes.
 
 ## Building
 
-Windows, Visual Studio 2022 toolchain. All build inputs are vendored in the
-repository; no network access is required during the build.
+Windows, Visual Studio 2022 (C++ workload), [xmake](https://xmake.io), Rust (rustup)
+and Python 3. Everything else is vendored in the repository except FFmpeg, which is
+downloaded once:
 
 ```bash
-./scripts/win64/build-all.sh     # configure + build + verify every artifact is x64
+python scripts/win64/fetch-ffmpeg.py   # once: prebuilt FFmpeg for cutscenes
+./scripts/win64/build-all.sh           # build + verify every artifact is x64
+./scripts/win64/smoketest.sh           # Vulkan backend smoke test (needs a GPU)
 ```
 
-Prerequisites and per-target build steps: [`scripts/win64/README.md`](scripts/win64/README.md).
-The upstream Win32 CMake preset (`cmake --preset win32`) is still available.
-
-### Profiling
-
-Tracy profiling is supported in the CMake preset `win32-profile`. Use
-`tracy-profiler.exe` from
-[Tracy v0.13.1](https://github.com/wolfpld/tracy/releases/tag/v0.13.1).
-If you get an error when using Tracy, try removing `dbghelp.dll` from the game
-binary directory.
+Or simply `xmake` in the repository root. Outputs go to `build/xmake/GeneralsMD`.
+Details: [`xmake/README.md`](xmake/README.md) and
+[`scripts/win64/README.md`](scripts/win64/README.md). The upstream CMake build was
+removed in favour of xmake.
 
 ## Repository docs
 
 - [`64-bit-port-plan.md`](64-bit-port-plan.md) — the x64 port plan
-- [`CHANGES-2026-10-16.md`](CHANGES-2026-10-16.md) / [`CHANGES-2026-10-17.md`](CHANGES-2026-10-17.md) — change logs
+- [`CHANGES-2026-10-16.md`](CHANGES-2026-10-16.md) / [`CHANGES-2026-10-17.md`](CHANGES-2026-10-17.md) / [`CHANGES-2026-10-17-xmake.md`](CHANGES-2026-10-17-xmake.md) / [`CHANGES-2026-10-17-cleanup.md`](CHANGES-2026-10-17-cleanup.md) — change logs
 - [`DEVLOG.md`](DEVLOG.md) — development log
 - [`MEMORY-AUDIT-2026-10-17.md`](MEMORY-AUDIT-2026-10-17.md) — memory-management audit
 - [`TESTING.md`](TESTING.md) — testing notes

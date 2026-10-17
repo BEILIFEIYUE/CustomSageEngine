@@ -14,34 +14,25 @@ This is the **GeneralsGameCode** project - a community-driven effort to fix and 
 ### Key Components
 - **Core/GameEngine/**: Base game engine with GameClient/GameLogic separation
 - **Core/Libraries/**: Internal libraries including WWVegas graphics framework
-- **Core/GameEngineDevice/**: Platform-specific rendering (DirectX 8)
+- **Core/GameEngineDevice/**: Platform-specific rendering (Direct3D 8 interface, Vulkan backend)
 - **Core/Tools/**: Development tools (W3DView, texture compression, etc.)
 - **Dependencies/**: External dependencies (MaxSDK for VC6, utilities)
 
 ## Build System
 
-### CMake Presets (Critical)
-- **vc6**: Visual Studio 6 compatible build (retail compatibility required)
-- **win32**: Modern Visual Studio 2022 build
-- **vc6-debug/vc6-profile**: Debug/profiling variants
-- Use `cmake --preset <preset-name>` followed by `cmake --build build/<preset>`
+OpenCNC builds 64-bit Windows only, with xmake (the upstream CMake presets, VC6 and
+win32 builds were removed):
 
-### Build Commands
 ```bash
-# Configure with specific preset
-cmake --preset vc6
-
-# Build (from project root)
-cmake --build build/vc6
-
-# Build with tools and extras
-cmake --build build/vc6 --target <game>_tools <game>_extras
+python scripts/win64/fetch-ffmpeg.py   # once
+./scripts/win64/build-all.sh           # xmake build + verify every binary is x64
+./scripts/win64/smoketest.sh           # Vulkan backend smoke test
 ```
 
-### Retail Compatibility
-- VC6 builds are required for replay compatibility testing
-- Debug builds break retail compatibility
-- Use RTS_BUILD_OPTION_DEBUG=OFF for compatibility testing
+Targets live in `xmake/targets.lua`, shared settings in `xmake.lua`. Add new source
+files with `add_files(...)` in the matching target. The renderer talks to the
+Direct3D 8 interface, implemented by the Vulkan backend in
+`Core/Libraries/Source/WWVegas/WW3D2/vulkan/`.
 
 ## Development Workflow
 

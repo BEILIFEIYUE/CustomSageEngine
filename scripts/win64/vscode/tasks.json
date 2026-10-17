@@ -1,0 +1,20 @@
+{
+    // Ctrl+Shift+B builds everything with xmake (same as scripts/win64/build-all.sh
+    // without the PE check) and refreshes compile_commands.json for IntelliSense.
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "xmake: build",
+            "type": "shell",
+            "command": "xmake -y; xmake project -k compile_commands build/xmake",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "xmake: rebuild",
+            "type": "shell",
+            "command": "xmake -r -y",
+            "problemMatcher": "$msCompile"
+        }
+    ]
+}

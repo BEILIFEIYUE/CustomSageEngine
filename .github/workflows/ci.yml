@@ -1,146 +1,70 @@
-name: GenCI
+name: CI
+
+# Builds OpenCNC (Zero Hour x64) with xmake on Windows and checks that every
+# produced binary is a 64-bit image. The Vulkan smoke test needs a GPU, which
+# hosted runners do not have, so it is not run here.
 
 permissions:
   contents: read
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
-  detect-changes:
-    name: Detect File Changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      generalsmd: ${{ steps.filter.outputs.generalsmd }}
-      shared: ${{ steps.filter.outputs.shared }}
+  build-win64:
+    name: Build (Windows x64, MSVC, xmake)
+    runs-on: windows-2022
+    timeout-minutes: 60
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Filter Changed Paths
-        uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
-        id: filter
+      - name: Set up xmake
+        uses: xmake-io/github-action-setup-xmake@v1
         with:
-          token: ''
-          filters: |
-            generalsmd:
-              - 'GeneralsMD/**'
-            shared:
-              - '.github/workflows/**'
-              - 'Benchmarks/**'
-              - 'CMakeLists.txt'
-              - 'CMakePresets.json'
-              - 'cmake/**'
-              - 'Core/**'
-              - 'Dependencies/**'
-              - 'Tests/**'
-              - 'vcpkg.json'
+          xmake-version: latest
 
-      - name: Changes Summary
+      - name: Rust toolchain
+        shell: bash
         run: |
-          echo "### 🔍 File Changes Summary" >> $GITHUB_STEP_SUMMARY
-          echo "- GeneralsMD: ${{ steps.filter.outputs.generalsmd == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Shared: ${{ steps.filter.outputs.shared == 'true' && '✅' || '❌' }}" >> $GITHUB_STEP_SUMMARY
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          rustup default stable
+          cargo --version
 
-  # Note build-generalsmd is split into two jobs for vc6 and win32 because replaycheck-generalsmd
-  # only requires the vc6 build and compiling vc6 is much faster than win32
-  build-generalsmd-vc6:
-    name: Build GeneralsMD${{ matrix.preset && '' }}
-    needs: detect-changes
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.generalsmd == 'true' || needs.detect-changes.outputs.shared == 'true' }}
-    permissions:
-      contents: read
-    strategy:
-      matrix:
-        include:
-          - preset: "vc6"
-            tools: true
-            extras: true
-          - preset: "vc6-profile"
-            tools: true
-            extras: true
-          - preset: "vc6-debug"
-            tools: true
-            extras: true
-          - preset: "vc6-releaselog"
-            tools: true
-            extras: true
-      fail-fast: false
-    uses: ./.github/workflows/reusable-build-toolchain.yml
-    with:
-      game: "GeneralsMD"
-      preset: ${{ matrix.preset }}
-      tools: ${{ matrix.tools }}
-      extras: ${{ matrix.extras }}
-    secrets: inherit
+      - name: Cache FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: Dependencies/x64-deps/ffmpeg
+          key: ffmpeg-${{ hashFiles('scripts/win64/fetch-ffmpeg.py') }}
 
-  build-generalsmd-win32:
-    name: Build GeneralsMD${{ matrix.preset && '' }}
-    needs: detect-changes
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.generalsmd == 'true' || needs.detect-changes.outputs.shared == 'true' }}
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      matrix:
-        include:
-          - preset: "win32"
-            tools: true
-            extras: true
-          - preset: "win32-profile"
-            tools: true
-            extras: true
-          - preset: "win32-debug"
-            tools: true
-            extras: true
-          - preset: "win32-vcpkg"
-            tools: true
-            extras: true
-            ffmpeg: true
-          - preset: "win32-vcpkg-profile"
-            tools: true
-            extras: true
-          - preset: "win32-vcpkg-debug"
-            tools: true
-            extras: true
-      fail-fast: false
-    uses: ./.github/workflows/reusable-build-toolchain.yml
-    with:
-      game: "GeneralsMD"
-      preset: ${{ matrix.preset }}
-      tools: ${{ matrix.tools }}
-      extras: ${{ matrix.extras }}
-      ffmpeg: ${{ matrix.ffmpeg || false}}
-      tests: true
-      benchmarks: ${{ matrix.preset == 'win32' }}
-    secrets: inherit
+      - name: Fetch FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: python scripts/win64/fetch-ffmpeg.py
 
-  replaycheck-generalsmd:
-    name: Replay Check GeneralsMD${{ matrix.preset && '' }}
-    needs: build-generalsmd-vc6
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.detect-changes.outputs.generalsmd == 'true' || needs.detect-changes.outputs.shared == 'true' }}
-    permissions:
-      contents: read
-    strategy:
-      matrix:
-        include:
-          - preset: "vc6+t+e"
-          - preset: "vc6-releaselog+t+e" # optimized build with logging and crashing enabled should be compatible, so we test that here.
-      fail-fast: false
-    uses: ./.github/workflows/reusable-check-replays.yml
-    with:
-      game: "GeneralsMD"
-      userdata: "GeneralsReplays/GeneralsZH/1.04"
-      preset: ${{ matrix.preset }}
-    secrets: inherit
+      - name: Rust unit tests (memory library)
+        shell: bash
+        run: cargo test --release --manifest-path rust/memory/Cargo.toml
+
+      - name: Build and verify
+        shell: bash
+        run: ./scripts/win64/build-all.sh
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencnc-win64
+          path: |
+            build/xmake/GeneralsMD/*.exe
+            build/xmake/GeneralsMD/*.dll
+            build/xmake/GeneralsMD/*.pdb
+            build/xmake/Core/*.dll
+          retention-days: 14

@@ -36,9 +36,17 @@
 #include "d3dx8math.h"
 #include "d3dx8core.h"
 #include "d3dx8tex.h"
-#include "d3dx8mesh.h"
-#include "d3dx8shape.h"
-#include "d3dx8effect.h"
+// OpenCNC: d3dx8mesh.h, d3dx8shape.h and d3dx8effect.h (and dxfile.h) were removed;
+// the engine uses none of the D3DX mesh, shape or effect APIs. The one function it
+// does use from d3dx8mesh.h is declared here (implemented in vulkan/d3dx8_compat.cpp).
+#ifdef __cplusplus
+extern "C" {
+#endif
+UINT WINAPI
+    D3DXGetFVFVertexSize(DWORD FVF);
+#ifdef __cplusplus
+}
+#endif
 
 
 #endif //__D3DX8_H__

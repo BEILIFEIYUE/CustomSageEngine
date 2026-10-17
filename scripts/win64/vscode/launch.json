@@ -7,14 +7,14 @@
     //   setx GENERALS_ZH_DIR "C:\Games\Command & Conquer Generals Zero Hour"
     // and restart VS Code. -useCwd keeps that directory as the working
     // directory instead of switching to the folder of the executable.
-    // Select "z_generals" as the launch target in the CMake Tools status bar.
     "version": "0.2.0",
     "configurations": [
         {
             "name": "Zero Hour x64 (windowed)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${command:cmake.launchTargetPath}",
+            "program": "${workspaceFolder}/build/xmake/GeneralsMD/generalszh.exe",
+            "preLaunchTask": "xmake: build",
             "args": ["-useCwd", "-win", "-xres", "1280", "-yres", "720"],
             "cwd": "${env:GENERALS_ZH_DIR}",
             "environment": [

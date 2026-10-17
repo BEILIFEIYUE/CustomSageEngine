@@ -1,52 +1,53 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# One-shot 64-bit build:  configure -> build -> verify every produced binary
-# is a true x64 (PE32+ / AMD64) image.
+# One-shot 64-bit build: xmake build -> verify every produced binary is a true
+# x64 (PE32+ / AMD64) image.
 #
-#   ./build-all.sh [build-dir]
+#   ./scripts/win64/build-all.sh          incremental build
+#   ./scripts/win64/build-all.sh -r       rebuild everything
 #
-# Default build dir: build/verify-win64
-#
-# This is the canonical "does the 64-bit port still compile?" check.
+# Outputs: build/xmake/GeneralsMD and build/xmake/Core. Exits non-zero if the
+# build fails or any binary is not x64. Run scripts/win64/smoketest.sh after it
+# to exercise the Vulkan backend.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+cd "$ROOT"
 
-GGC_BUILD_DIR="${1:-$(cd "$HERE/../.." && pwd)/build/verify-win64}"
+find_tool() {
+    local name="$1"; shift
+    if command -v "$name" >/dev/null 2>&1; then command -v "$name"; return; fi
+    local c
+    for c in "$@"; do [ -x "$c" ] && { printf '%s' "$c"; return; }; done
+    return 1
+}
+
+XMAKE="$(find_tool xmake "/c/Program Files/xmake/xmake.exe" "${LOCALAPPDATA:-}/xmake/xmake.exe")" || {
+    echo "[build] ERROR: xmake not found. Install it with: winget install xmake" >&2; exit 1; }
+PYTHON="$(find_tool python "${LOCALAPPDATA:-}/Programs/Python/Python315/python.exe" || find_tool python3 || find_tool py)" || {
+    echo "[build] ERROR: python not found (needed by verify-pe.py)." >&2; exit 1; }
+# cargo (Rust memory library) from the default rustup location.
+[ -d "${USERPROFILE:-}/.cargo/bin" ] && export PATH="$(cygpath -u "$USERPROFILE" 2>/dev/null || echo "$USERPROFILE")/.cargo/bin:$PATH"
 
 echo "=============================================================="
-echo " GeneralsMD (Zero Hour) - 64-bit build"
-echo " build dir: ${GGC_BUILD_DIR}"
+echo " OpenCNC (Zero Hour x64) - xmake build"
+echo " xmake : $XMAKE"
 echo "=============================================================="
-echo
 
-"$HERE/configure.sh" "$GGC_BUILD_DIR"
-echo
-"$HERE/build.sh" "$GGC_BUILD_DIR"
+"$XMAKE" f -y -p windows -a x64
+"$XMAKE" -y "$@"
 
-# --- verify every binary that came out of the build ------------------------
 echo
 echo "=== Verifying produced binaries are x64 ==="
-
-mapfile -t GGC_BINARIES < <(
-    find "$GGC_BUILD_DIR" \
-        -path '*_deps*' -prune -o \
-        -path '*CMakeFiles*' -prune -o \
-        -type f \( -name '*.exe' -o -name '*.dll' \) -print \
-    | sort
-)
-
-if [ "${#GGC_BINARIES[@]}" -eq 0 ]; then
+mapfile -t BINARIES < <(find build/xmake/GeneralsMD build/xmake/Core -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) | sort)
+if [ "${#BINARIES[@]}" -eq 0 ]; then
     echo "[verify] ERROR: the build produced no .exe/.dll artifacts." >&2
     exit 1
 fi
-
-# shellcheck source=env.sh
-. "$HERE/env.sh"
-
-"$GGC_PYTHON" "$HERE/verify-pe.py" "${GGC_BINARIES[@]}"
+"$PYTHON" "$HERE/verify-pe.py" "${BINARIES[@]}"
 
 echo
 echo "=== 64-bit build finished successfully ==="
-printf '  %s\n' "${GGC_BINARIES[@]}"
+printf '  %s\n' "${BINARIES[@]}"

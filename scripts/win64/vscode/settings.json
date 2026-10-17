@@ -1,16 +1,12 @@
 {
-    // CMake Tools: use the presets in CMakePresets.json (pick "win64").
-    // With a cl.exe preset CMake Tools loads the Visual Studio x64 developer
-    // environment itself, so VS Code does not need to be started from a
-    // Developer Command Prompt.
-    "cmake.useCMakePresets": "always",
-    "cmake.useVsDeveloperEnvironment": "auto",
-    "cmake.configureOnOpen": false,
-    "cmake.copyCompileCommands": "${workspaceFolder}/build/compile_commands.json",
+    // xmake extension (tboox.xmake-vscode): builds with the repository's xmake.lua and
+    // writes compile_commands.json for IntelliSense. xmake finds MSVC itself, so VS Code
+    // does not need to be started from a Developer Command Prompt.
+    "xmake.compileCommandsDirectory": "${workspaceFolder}/build/xmake",
+    "xmake.additionalConfigArguments": ["-p", "windows", "-a", "x64"],
 
-    // IntelliSense takes include paths and defines from CMake Tools.
-    "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
-    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+    // IntelliSense takes include paths and defines from compile_commands.json.
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/xmake/compile_commands.json",
 
     "files.associations": {
         "*.inl": "cpp",
