@@ -79,7 +79,8 @@ struct Asset
 	const AssetId *refs;          ///< assets this one refers to
 	uint32_t refCount;
 	const Asset **resolved;       ///< refs resolved by the manager (nullptr = not loaded)
-	AssetStream *stream;
+	AssetStream *stream;          ///< stream that holds the data (an older one when linked)
+	bool linked;                  ///< listed without data; data, refs and lists come from an older version
 
 	/// value of the 32-bit slot at offset
 	uint32_t u32(uint32_t offset) const

@@ -17,25 +17,26 @@
 */
 
 // ---------------------------------------------------------------------------
-// SageAssetManager.h -- loading layer for Red Alert 3 data.
+// SageAssetManager.h -- loading layer for Red Alert 3 data (engine side).
 //
-// Started with  -ra3mod <path to .skudef>  on the command line:
-//   1. the .skudef is read and every "add-big" archive (BIG4) is mounted into
-//      the normal archive file system;
-//   2. data\mod.manifest is loaded together with the manifests it depends on
-//      (static/global/audio.manifest) when they can be found;
-//   3. references between assets are resolved across all loaded streams.
-// Nothing in the game uses the assets yet; this only makes them available
-// through TheSageAssetManager->find().
+// Command line:
+//   -ra3game <RA3 folder>      the original game (newest patch found there)
+//   -ra3mod  <file.skudef>     a mod; its "mod-game" line pulls in the game from -ra3game
+//   -ra3lang <language>        e.g. english, chinese_t (default: first complete one)
+// The archives of the .skudef chain are mounted into the normal archive file
+// system (earlier ones win), then the streams are loaded: data\mod.manifest
+// for a mod, otherwise data\static.manifest, global and audio. Their
+// dependencies, patch versions and linked assets are handled by
+// Sage::AssetDatabase (SageAssetDatabase.h).
+//
+// Nothing in the game uses the assets yet; they are available through
+// TheSageAssetManager->find().
 // ---------------------------------------------------------------------------
 
 #pragma once
 
 #include "Common/AsciiString.h"
-#include "Common/SageAssetStream.h"
-
-#include <map>
-#include <vector>
+#include "Common/SageAssetDatabase.h"
 
 class SageAssetManager
 {
@@ -43,28 +44,26 @@ public:
 	SageAssetManager();
 	~SageAssetManager();
 
-	/// mounts the archives of a .skudef and loads data\mod.manifest
-	Bool loadSkuDef(const AsciiString &skuDefPath);
+	/// mounts the archives and loads the streams; false when nothing could be loaded
+	Bool load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language);
 
-	/// loads a stream (path of its .manifest in the file system) and the streams it depends on
-	Sage::AssetStream *loadStream(const AsciiString &manifestPath);
+	const Sage::Asset *find(UnsignedInt typeId, UnsignedInt instanceId) const { return m_db.find(typeId, instanceId); }
+	const Sage::Asset *find(const char *typeName, const char *instanceName) const { return m_db.find(typeName, instanceName); }
+	Sage::AssetDatabase &database() { return m_db; }
 
-	const Sage::Asset *find(UnsignedInt typeId, UnsignedInt instanceId) const;
-	const Sage::Asset *find(const char *typeName, const char *instanceName) const;
-
-	/// writes a summary (streams, assets per type, unresolved references) to the debug log and stderr
+	/// writes a summary to the debug log and stderr
 	void report() const;
 
-	size_t getStreamCount() const { return m_streams.size(); }
-	size_t getAssetCount() const { return m_assets.size(); }
-
 private:
-	void resolveReferences();
+	class Files : public Sage::FileSource
+	{
+	public:
+		virtual bool read(const std::string &path, std::vector<uint8_t> &out) override;
+	};
 
-	std::vector<Sage::AssetStream *> m_streams;
-	std::map<unsigned long long, const Sage::Asset *> m_assets;  ///< (typeId << 32) | instanceId
-	std::vector<AsciiString> m_mounted;      ///< archives mounted from the .skudef
-	std::vector<AsciiString> m_missing;      ///< dependency manifests that were not found
+	Files m_files;
+	Sage::AssetDatabase m_db;
+	size_t m_mounted;
 };
 
 extern SageAssetManager *TheSageAssetManager;

@@ -194,6 +194,7 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 		const uint32_t reloSize = rd32(m, e + 36);
 		const uint32_t impSize = rd32(m, e + 40);
 		a.stream = this;
+		a.linked = false;
 
 		if (nameOff >= nameBufSize || srcOff >= srcBufSize ||
 		    static_cast<uint64_t>(refOff) + static_cast<uint64_t>(a.refCount) * 8 > refBufSize ||

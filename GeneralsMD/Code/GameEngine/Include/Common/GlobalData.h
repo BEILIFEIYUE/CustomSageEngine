@@ -571,7 +571,9 @@ public:
 	Bool				m_breakTheMovie;								///< The user has hit escape!
 	AsciiString m_modDir;
 	AsciiString m_modBIG;
-	AsciiString m_ra3SkuDef;	///< -ra3mod: Red Alert 3 .skudef whose data is loaded (see SageAssetManager.h)
+	AsciiString m_ra3GameDir;	///< -ra3game: Red Alert 3 installation folder (see SageAssetManager.h)
+	AsciiString m_ra3ModSkuDef;	///< -ra3mod: .skudef of a Red Alert 3 mod
+	AsciiString m_ra3Language;	///< -ra3lang: language of the RA3 .skudef files (english, chinese_t, ...)
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

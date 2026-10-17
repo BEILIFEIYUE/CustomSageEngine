@@ -1,0 +1,536 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// SageAssetDatabase.cpp -- see SageAssetDatabase.h. Standard library only.
+
+#include "Common/SageAssetDatabase.h"
+
+#include <cctype>
+#include <cstdio>
+#include <iterator>
+#include <set>
+
+namespace Sage
+{
+
+// ---------------------------------------------------------------------------
+// RefPack
+// ---------------------------------------------------------------------------
+bool isRefPack(const uint8_t *d, size_t n)
+{
+	return n >= 5 && (d[0] & 0x3E) == 0x10 && d[1] == 0xFB;
+}
+
+bool refPackDecompress(const uint8_t *src, size_t n, std::vector<uint8_t> &out, std::string &error)
+{
+	if (!isRefPack(src, n))
+	{
+		error = "not RefPack data";
+		return false;
+	}
+	const uint8_t flags = src[0];
+	const size_t w = (flags & 0x80) ? 4 : 3;
+	size_t i = 2;
+	if (flags & 0x01) // compressed size present
+		i += w;
+	if (i + w > n)
+	{
+		error = "RefPack header truncated";
+		return false;
+	}
+	size_t size = 0;
+	for (size_t k = 0; k < w; ++k)
+		size = (size << 8) | src[i + k];
+	i += w;
+	out.resize(size);
+	uint8_t *dst = out.data();
+	size_t o = 0;
+
+	while (i < n)
+	{
+		const uint8_t b0 = src[i];
+		size_t plain, length = 0, offset = 0;
+		bool end = false;
+		if (b0 < 0x80)
+		{
+			if (i + 2 > n) break;
+			const uint8_t b1 = src[i + 1];
+			i += 2;
+			plain = b0 & 3;
+			length = ((b0 & 0x1C) >> 2) + 3;
+			offset = ((b0 & 0x60) << 3) + b1 + 1;
+		}
+		else if (b0 < 0xC0)
+		{
+			if (i + 3 > n) break;
+			const uint8_t b1 = src[i + 1], b2 = src[i + 2];
+			i += 3;
+			plain = b1 >> 6;
+			length = (b0 & 0x3F) + 4;
+			offset = ((b1 & 0x3F) << 8) + b2 + 1;
+		}
+		else if (b0 < 0xE0)
+		{
+			if (i + 4 > n) break;
+			const uint8_t b1 = src[i + 1], b2 = src[i + 2], b3 = src[i + 3];
+			i += 4;
+			plain = b0 & 3;
+			length = ((b0 & 0x0C) << 6) + b3 + 5;
+			offset = ((b0 & 0x10) << 12) + (b1 << 8) + b2 + 1;
+		}
+		else if (b0 < 0xFC)
+		{
+			i += 1;
+			plain = ((b0 & 0x1F) << 2) + 4;
+		}
+		else
+		{
+			i += 1;
+			plain = b0 & 3;
+			end = true;
+		}
+		if (i + plain > n || o + plain + length > size)
+		{
+			error = "RefPack data damaged";
+			return false;
+		}
+		memcpy(dst + o, src + i, plain);
+		i += plain;
+		o += plain;
+		if (length)
+		{
+			if (offset > o)
+			{
+				error = "RefPack back-reference before start";
+				return false;
+			}
+			const uint8_t *from = dst + o - offset;
+			for (size_t k = 0; k < length; ++k) // may overlap: copy byte by byte
+				dst[o + k] = from[k];
+			o += length;
+		}
+		if (end)
+			break;
+	}
+	if (o != size)
+	{
+		error = "RefPack: decompressed size does not match the header";
+		return false;
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// .skudef
+// ---------------------------------------------------------------------------
+bool readLocalFile(const std::string &path, std::vector<uint8_t> &out)
+{
+	FILE *f = fopen(path.c_str(), "rb");
+	if (!f)
+		return false;
+	out.clear();
+	uint8_t buf[65536];
+	size_t got;
+	while ((got = fread(buf, 1, sizeof(buf), f)) > 0)
+		out.insert(out.end(), buf, buf + got);
+	fclose(f);
+	return true;
+}
+
+namespace
+{
+std::string folderOf(const std::string &path)
+{
+	size_t p = path.find_last_of("\\/");
+	return p == std::string::npos ? std::string() : path.substr(0, p + 1);
+}
+
+bool isAbsolute(const std::string &p)
+{
+	return (p.size() > 1 && p[1] == ':') || (!p.empty() && (p[0] == '\\' || p[0] == '/'));
+}
+
+bool fileExists(const std::string &path)
+{
+	FILE *f = fopen(path.c_str(), "rb");
+	if (f)
+		fclose(f);
+	return f != nullptr;
+}
+
+std::vector<std::pair<std::string, std::string>> readCommands(const std::string &path)
+{
+	std::vector<std::pair<std::string, std::string>> cmds;
+	std::vector<uint8_t> data;
+	if (!readLocalFile(path, data))
+		return cmds;
+	std::string text(data.begin(), data.end());
+	size_t pos = 0;
+	while (pos < text.size())
+	{
+		size_t eol = text.find_first_of("\r\n", pos);
+		if (eol == std::string::npos)
+			eol = text.size();
+		std::string line = text.substr(pos, eol - pos);
+		pos = eol + 1;
+		while (!line.empty() && (line.back() == ' ' || line.back() == '\t'))
+			line.pop_back();
+		size_t start = line.find_first_not_of(" \t");
+		if (start == std::string::npos || line[start] == ';')
+			continue;
+		line = line.substr(start);
+		size_t sp = line.find_first_of(" \t");
+		std::string cmd = line.substr(0, sp);
+		std::string arg = sp == std::string::npos ? "" : line.substr(line.find_first_not_of(" \t", sp));
+		cmds.push_back(std::make_pair(cmd, arg));
+	}
+	return cmds;
+}
+
+// follows add-config; false when a file of the chain is missing
+bool expandInto(const std::string &path, const std::string &gameDir, const std::string &language,
+                SkuDefResult &r, std::set<std::string> &seen, int depth)
+{
+	if (depth > 64 || !seen.insert(path).second)
+	{
+		r.messages.push_back("skudef: loop at " + path);
+		return false;
+	}
+	if (!fileExists(path))
+	{
+		r.messages.push_back("skudef: missing " + path);
+		return false;
+	}
+	const std::string dir = folderOf(path);
+	bool ok = true;
+	for (const auto &c : readCommands(path))
+	{
+		if (c.first == "add-big")
+			r.archives.push_back(isAbsolute(c.second) ? c.second : dir + c.second);
+		else if (c.first == "add-config")
+			ok = expandInto(isAbsolute(c.second) ? c.second : dir + c.second, gameDir, language, r, seen, depth + 1) && ok;
+		else if (c.first == "mod-game")
+		{
+			std::string game = findGameSkuDef(gameDir, c.second, language);
+			if (game.empty())
+			{
+				r.messages.push_back("skudef: no complete RA3 " + c.second + " installation in \"" + gameDir +
+				                     "\" (use -ra3game <folder>)");
+				ok = false;
+			}
+			else
+			{
+				r.gameSkuDef = game;
+				ok = expandInto(game, gameDir, language, r, seen, depth + 1) && ok;
+			}
+		}
+		else if (c.first != "set-exe" && c.first != "set-search-path")
+			r.messages.push_back("skudef: ignoring \"" + c.first + " " + c.second + "\" in " + path);
+	}
+	return ok;
+}
+
+bool chainComplete(const std::string &path, int depth = 0)
+{
+	if (depth > 64 || !fileExists(path))
+		return false;
+	for (const auto &c : readCommands(path))
+		if (c.first == "add-config" && !chainComplete(isAbsolute(c.second) ? c.second : folderOf(path) + c.second, depth + 1))
+			return false;
+	return true;
+}
+} // namespace
+
+std::string findGameSkuDef(const std::string &gameDir, const std::string &version, const std::string &language)
+{
+	if (gameDir.empty())
+		return std::string();
+	std::string dir = gameDir;
+	if (dir.back() != '\\' && dir.back() != '/')
+		dir += '/';
+	// languages of the RA3 releases; an explicit one is tried alone
+	static const char *const LANGS[] = {"english", "chinese_t", "chinese_s", "german", "french", "spanish",
+	                                    "italian", "polish", "russian", "korean", "brazilian", "czech", "dutch",
+	                                    "swedish", "norwegian", "japanese", "hungarian", "greek", "arabic"};
+	std::vector<std::string> langs;
+	if (!language.empty())
+		langs.push_back(language);
+	else
+		langs.assign(std::begin(LANGS), std::end(LANGS));
+	std::vector<std::string> versions;
+	if (!version.empty())
+		versions.push_back(version);
+	else
+		for (int v = 30; v >= 0; --v) // newest first
+			versions.push_back("1." + std::to_string(v));
+	for (const std::string &v : versions)
+		for (const std::string &l : langs)
+			for (const char *prefix : {"RA3_", "ra3_"})
+			{
+				std::string p = dir + prefix + l + "_" + v + ".SkuDef";
+				if (chainComplete(p))
+					return p;
+			}
+	return std::string();
+}
+
+SkuDefResult expandSkuDef(const std::string &skuDefPath, const std::string &gameDir, const std::string &language)
+{
+	SkuDefResult r;
+	std::set<std::string> seen;
+	r.ok = expandInto(skuDefPath, gameDir, language, r, seen, 0);
+	// an archive named twice keeps its first (highest-priority) place
+	std::set<std::string> names;
+	std::vector<std::string> unique;
+	for (const std::string &a : r.archives)
+	{
+		std::string key = a;
+		for (char &ch : key)
+			ch = (ch == '/') ? '\\' : static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+		if (names.insert(key).second)
+			unique.push_back(a);
+	}
+	r.archives.swap(unique);
+	return r;
+}
+
+// ---------------------------------------------------------------------------
+// AssetDatabase
+// ---------------------------------------------------------------------------
+namespace
+{
+uint64_t key(uint32_t t, uint32_t i)
+{
+	return (static_cast<uint64_t>(t) << 32) | i;
+}
+
+std::string lower(std::string s)
+{
+	for (char &c : s)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	return s;
+}
+} // namespace
+
+AssetDatabase::~AssetDatabase()
+{
+	for (AssetStream *s : m_streams)
+		delete s;
+}
+
+bool AssetDatabase::readStreamFile(const std::string &path, uint32_t checksum, bool isManifest, std::vector<uint8_t> &out)
+{
+	if (!m_files.read(path, out))
+		return false;
+	// An uncompressed manifest starts with 00 0x; uncompressed .bin/.relo/.imp start with the
+	// stream checksum. Anything else with a RefPack header is compressed.
+	bool plain = isManifest ? (out.size() >= 2 && out[0] == 0)
+	                        : (out.size() >= 4 && memcmp(out.data(), &checksum, 4) == 0);
+	if (!plain && isRefPack(out.data(), out.size()))
+	{
+		std::vector<uint8_t> dec;
+		std::string err;
+		if (!refPackDecompress(out.data(), out.size(), dec, err))
+		{
+			note(path + ": " + err);
+			return false;
+		}
+		out.swap(dec);
+	}
+	return true;
+}
+
+AssetStream *AssetDatabase::loadStream(const std::string &requested)
+{
+	return loadStream(requested, true);
+}
+
+AssetStream *AssetDatabase::loadStream(const std::string &requested, bool followVersion)
+{
+	std::string manifestPath = requested;
+	const std::string dir = folderOf(manifestPath);
+	std::string base = manifestPath.substr(0, manifestPath.size() - strlen(".manifest"));
+	const std::string fileName = base.substr(dir.size());
+
+	// "static.manifest" + static.version ".12" -> static.12.manifest (not when an older patch of
+	// static asks for the base static.manifest)
+	if (followVersion && fileName.find('.') == std::string::npos)
+	{
+		std::vector<uint8_t> ver;
+		if (m_files.read(base + ".version", ver))
+		{
+			std::string v(ver.begin(), ver.end());
+			while (!v.empty() && (v.back() == '\r' || v.back() == '\n' || v.back() == ' ' || v.back() == 0))
+				v.pop_back();
+			if (!v.empty())
+			{
+				base += v;
+				manifestPath = base + ".manifest";
+			}
+		}
+	}
+
+	const std::string name = lower(manifestPath);
+	for (AssetStream *s : m_streams)
+		if (s->getName() == name)
+			return s;
+	if (!m_loading.insert(name).second)
+	{
+		note(manifestPath + ": streams depend on each other in a loop");
+		return nullptr;
+	}
+
+	std::vector<uint8_t> manifest, bin, relo, imp;
+	if (!readStreamFile(manifestPath, 0, true, manifest))
+	{
+		m_loading.erase(name);
+		return nullptr;
+	}
+	if (manifest.size() < 8)
+	{
+		note(manifestPath + ": manifest too short");
+		m_loading.erase(name);
+		return nullptr;
+	}
+	uint32_t checksum;
+	memcpy(&checksum, manifest.data() + 4, 4);
+	if (!readStreamFile(base + ".bin", checksum, false, bin) || !readStreamFile(base + ".relo", checksum, false, relo) ||
+	    !readStreamFile(base + ".imp", checksum, false, imp))
+	{
+		note(manifestPath + ": .bin/.relo/.imp missing or damaged");
+		m_loading.erase(name);
+		return nullptr;
+	}
+
+	AssetStream *stream = new AssetStream;
+	std::string error;
+	if (!stream->load(name, manifest, bin, relo, imp, error))
+	{
+		note(manifestPath + ": " + error);
+		delete stream;
+		m_loading.erase(name);
+		return nullptr;
+	}
+
+	// streams this one builds on (older patch, global, audio...) come first
+	for (const std::string &dep : stream->getReferencedManifests())
+	{
+		const std::string depPath = dir + dep;
+		// static.11 -> static.manifest means the base stream itself; mod -> static.manifest means
+		// the current version of static (static.12)
+		const std::string depFamily = lower(dep.substr(0, dep.find('.')));
+		const std::string ownFamily = lower(fileName.substr(0, fileName.find('.')));
+		if (loadStream(depPath, depFamily != ownFamily) == nullptr)
+		{
+			bool known = false;
+			for (const std::string &m : m_missing)
+				known = known || lower(m) == lower(depPath);
+			if (!known)
+				m_missing.push_back(depPath);
+		}
+	}
+
+	for (size_t i = 0; i < stream->getAssetCount(); ++i)
+	{
+		Asset &a = stream->getAsset(i);
+		const uint64_t k = key(a.typeId, a.instanceId);
+		if (a.size == 0 && a.relocationCount == 0 && a.importCount == 0)
+		{
+			// no data in this stream: take it from the newest older version with the same contents
+			const Asset *from = nullptr;
+			std::map<uint64_t, std::vector<const Asset *>>::const_iterator it = m_withData.find(k);
+			if (it != m_withData.end())
+				for (size_t v = it->second.size(); v-- > 0 && !from;)
+					if (it->second[v]->instanceHash == a.instanceHash)
+						from = it->second[v];
+			if (from)
+			{
+				a.data = from->data;
+				a.size = from->size;
+				a.relocations = from->relocations;
+				a.relocationCount = from->relocationCount;
+				a.imports = from->imports;
+				a.importCount = from->importCount;
+				a.refs = from->refs;
+				a.refCount = from->refCount;
+				a.resolved = from->resolved;
+				a.stream = from->stream;
+				a.linked = true;
+				++m_linked;
+			}
+			else
+				++m_unlinked;
+		}
+		else
+			m_withData[k].push_back(&a);
+		m_newest[k] = &a;
+	}
+	m_streams.push_back(stream);
+	m_loading.erase(name);
+	return stream;
+}
+
+void AssetDatabase::resolveReferences()
+{
+	for (AssetStream *s : m_streams)
+		for (size_t i = 0; i < s->getAssetCount(); ++i)
+		{
+			Asset &a = s->getAsset(i);
+			if (a.linked) // shares the arrays of the version it was linked to
+				continue;
+			for (uint32_t r = 0; r < a.refCount; ++r)
+				a.resolved[r] = find(a.refs[r].typeId, a.refs[r].instanceId);
+		}
+}
+
+const Asset *AssetDatabase::find(uint32_t typeId, uint32_t instanceId) const
+{
+	std::map<uint64_t, const Asset *>::const_iterator it = m_newest.find(key(typeId, instanceId));
+	return it == m_newest.end() ? nullptr : it->second;
+}
+
+const Asset *AssetDatabase::find(const char *typeName, const char *instanceName) const
+{
+	return find(hash(typeName), instanceHash(instanceName));
+}
+
+AssetDatabase::Stats AssetDatabase::stats() const
+{
+	Stats st;
+	st.streams = m_streams.size();
+	st.assets = m_newest.size();
+	st.linked = m_linked;
+	st.unlinked = m_unlinked;
+	for (const AssetStream *s : m_streams)
+		st.dataBytes += s->getDataSize();
+	for (std::map<uint64_t, const Asset *>::const_iterator it = m_newest.begin(); it != m_newest.end(); ++it)
+	{
+		const Asset &a = *it->second;
+		const char *colon = strchr(a.name, ':');
+		st.perType[colon ? std::string(a.name, colon - a.name) : std::string(a.name)]++;
+		st.pointerSlots += a.relocationCount;
+		for (uint32_t r = 0; r < a.refCount; ++r)
+		{
+			st.references++;
+			st.unresolved += a.resolved[r] == nullptr;
+		}
+	}
+	return st;
+}
+
+} // namespace Sage

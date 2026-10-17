@@ -1,0 +1,138 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// SageAssetDatabase.h -- everything above a single stream: the .skudef chain,
+// RefPack-compressed streams, patch versions and linked assets.
+//
+// How the original Red Alert 3 data is put together:
+//
+//  * RA3_<language>_1.12.SkuDef lists the archives of patch 1.12 and then
+//    "add-config RA3_<language>_1.11.SkuDef", down to 1.0, which lists the
+//    base archives. Archives listed earlier take priority. A mod's .skudef
+//    starts with "mod-game 1.12": the mod sits on top of that game version.
+//  * The large streams (static, global, audio) are RefPack-compressed, file by
+//    file (.manifest, .bin, .relo, .imp each on its own).
+//  * data\static.version contains ".12": the stream to load is
+//    data\static.12.manifest. That patch stream depends on static.11.manifest,
+//    and so on down to the base static.manifest.
+//  * A patch stream lists every asset, but only carries the data of the ones
+//    that changed in that patch. The other entries have no data; their data is
+//    the one of an older version with the same instance hash ("linked" assets).
+//    The low/medium-quality streams (static_l, mod_l, ...) work the same way.
+//
+// Like SageAssetStream.h this uses only the standard library; the engine plugs
+// in its file system through FileSource (see SageAssetManager).
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/SageAssetStream.h"
+
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace Sage
+{
+
+/// RefPack ("10 FB" header) -- EA's LZ77 variant, also used by Generals.
+bool isRefPack(const uint8_t *data, size_t size);
+bool refPackDecompress(const uint8_t *src, size_t size, std::vector<uint8_t> &out, std::string &error);
+
+/// where stream files are read from (archives mounted by the engine, or a test harness)
+class FileSource
+{
+public:
+	virtual ~FileSource() {}
+	virtual bool read(const std::string &path, std::vector<uint8_t> &out) = 0;
+};
+
+/// reads a file from disk
+bool readLocalFile(const std::string &path, std::vector<uint8_t> &out);
+
+/// Expands a .skudef into the list of archives to mount, highest priority first.
+/// add-big paths are relative to the folder of the .skudef that names them;
+/// add-config is followed recursively; "mod-game <version>" pulls in the game's
+/// own .skudef for that version from gameDir (language as in RA3_<language>_<version>.SkuDef;
+/// empty = the first language whose chain is complete).
+struct SkuDefResult
+{
+	std::vector<std::string> archives;
+	std::vector<std::string> messages;
+	std::string gameSkuDef;   ///< the game .skudef used for mod-game, if any
+	bool ok = false;
+};
+SkuDefResult expandSkuDef(const std::string &skuDefPath, const std::string &gameDir, const std::string &language);
+
+/// the newest RA3_<language>_<version>.SkuDef in gameDir with a complete chain ("" if none)
+std::string findGameSkuDef(const std::string &gameDir, const std::string &version, const std::string &language);
+
+class AssetDatabase
+{
+public:
+	explicit AssetDatabase(FileSource &files) : m_files(files) {}
+	~AssetDatabase();
+
+	/// Loads a stream by its .manifest path, following .version files, loading the
+	/// streams it depends on first and linking data-less entries to older versions.
+	/// Returns nullptr when the stream does not exist or is damaged (see messages()).
+	AssetStream *loadStream(const std::string &manifestPath);
+
+	/// resolves every asset reference against the newest version of each asset
+	void resolveReferences();
+
+	const Asset *find(uint32_t typeId, uint32_t instanceId) const;
+	const Asset *find(const char *typeName, const char *instanceName) const;
+
+	struct Stats
+	{
+		size_t streams = 0;
+		size_t assets = 0;          ///< distinct assets (newest version of each)
+		size_t dataBytes = 0;       ///< decompressed instance data of all streams
+		size_t linked = 0;          ///< entries whose data came from an older stream
+		size_t unlinked = 0;        ///< entries without data and without a matching older version
+		size_t pointerSlots = 0;
+		size_t references = 0;
+		size_t unresolved = 0;
+		std::map<std::string, size_t> perType;
+	};
+	Stats stats() const;
+
+	const std::vector<std::string> &messages() const { return m_messages; }
+	const std::vector<AssetStream *> &streams() const { return m_streams; }
+	const std::vector<std::string> &missingStreams() const { return m_missing; }
+
+private:
+	AssetStream *loadStream(const std::string &manifestPath, bool followVersion);
+	bool readStreamFile(const std::string &path, uint32_t checksum, bool isManifest, std::vector<uint8_t> &out);
+	void note(const std::string &s) { m_messages.push_back(s); }
+
+	FileSource &m_files;
+	std::vector<AssetStream *> m_streams;
+	std::map<uint64_t, const Asset *> m_newest;              ///< newest entry per (type, instance)
+	std::map<uint64_t, std::vector<const Asset *>> m_withData; ///< every version that carries data, oldest first
+	std::vector<std::string> m_messages;
+	std::vector<std::string> m_missing;
+	std::set<std::string> m_loading;   ///< streams being loaded (guards against dependency loops)
+	size_t m_linked = 0;
+	size_t m_unlinked = 0;
+};
+
+} // namespace Sage

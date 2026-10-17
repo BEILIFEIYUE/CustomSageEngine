@@ -64,6 +64,22 @@
   - RA3 Epic War 1.8：2190 个资源、34 种类型，92708 个字段一致，313 处不一致或缺失（99.7%），剩下的基本是源码自身的重复定义、覆盖等问题。
 - **未做**：美术资源（模型、贴图、动画）、AudioFile、Video。（后续已补上，见下一条）
 
+### RA3 加载层：读取完整的原版 RA3（补丁链、压缩、链接资源），Mod 叠加其上
+- **目标**：走原生路线的第一步——引擎能读原版 RA3 1.12 的全部资源，Mod 叠在上面，引用全部能解析。
+- **结论**（格式见 `tools/sage/README.md`"原版游戏的数据怎么拼起来"）：
+  - `.skudef` 是一条链：1.12 → 1.11 → … → 1.0，先列出的档案优先；Mod 的 `mod-game 1.12` 指向游戏的这条链。
+  - static/global/audio 的四个文件各自用 RefPack 压缩。
+  - `static.version` 指向当前补丁流 `static.12`，补丁流只带改动过的资源，其余按实例哈希链接到老版本的数据。
+- **修改**：
+  - 新增 `SageAssetDatabase`（只依赖标准库）：RefPack 解压、.skudef 链展开、`.version` 跳转、依赖加载（防循环）、链接资源、跨流解析引用。
+  - `SageAssetManager` 改为薄的引擎适配层：按优先级挂载档案（不覆盖已挂载的），通过 `TheFileSystem` 流式读取。
+  - 命令行改为 `-ra3game <RA3 目录>`、`-ra3mod <.skudef>`、`-ra3lang <语言>`（默认取第一个完整的语言链）。
+  - `tools/sage/refpack.py`，`sagefiles.py` 能读压缩的流；`stream_test.cpp` 可以挂载整个游戏测试。
+- **验证**：
+  - 设备 Linux 虚拟机里 stream_test：原版 16 个流、35320 个资源、349 MB，2.2 秒，内存 530 MB；Mod 叠加后 17 个流。
+  - 游戏内 `-ra3game C:/personal/56134 -ra3mod test3_1.0.skudef`：挂载 39 个档案，18 个流、35824 个资源、360 MB；154318 个条目链接到老版本，0 个找不到数据；71779 个引用中只剩 13 个未解析，全是 test3 引用了不存在的 FX（`FX_NODRedeemerTriPointLaserFire` 等，C&C3 的名字）和命令 `Command_ConstructSTAntiVehicleVehicleTech2`。游戏照常运行。
+- **未做**：cdata（按需贴图）、地图流、AptUI 流、低/中画质流；游戏系统还没有使用这些资源。
+
 ### RA3 加载层：引擎挂载 BIG4 并读取资源流
 - **目标**：让引擎本身能读 RA3 数据，作为以后接入游戏逻辑、渲染的基础。
 - **修改**：

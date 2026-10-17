@@ -2,6 +2,8 @@
 import os
 import struct
 
+import refpack
+
 
 # ---------------------------------------------------------------------------
 # .skudef: one command per line, e.g. "mod-game 1.12", "add-big test3_1.0.big"
@@ -70,7 +72,7 @@ class Manifest:
     asset references (typeid, instid) * n, referenced manifest names, asset names, source file names."""
 
     def __init__(self, path):
-        d = open(path, 'rb').read()
+        d = _read_stream_file(path, True)
         (self.big_endian, self.linked, self.version, self.checksum, self.all_types_hash, count,
          self.instance_total, self.max_instance, self.max_relo, self.max_imp,
          refbuf, refmanbuf, namebuf, srcbuf) = struct.unpack_from('<BBHIIIIIIIIIII', d, 0)
@@ -105,9 +107,10 @@ class Stream:
     def __init__(self, manifest_path):
         base = manifest_path[:-len('.manifest')]
         self.manifest = Manifest(manifest_path)
-        self.bin = open(base + '.bin', 'rb').read()
-        self.relo = open(base + '.relo', 'rb').read()
-        self.imp = open(base + '.imp', 'rb').read()
+        ck = struct.pack('<I', self.manifest.checksum)
+        self.bin = _read_stream_file(base + '.bin', False, ck)
+        self.relo = _read_stream_file(base + '.relo', False, ck)
+        self.imp = _read_stream_file(base + '.imp', False, ck)
         for blob, what in ((self.bin, 'bin'), (self.relo, 'relo'), (self.imp, 'imp')):
             if struct.unpack_from('<I', blob, 0)[0] != self.manifest.checksum:
                 raise ValueError('%s.%s: checksum does not match manifest' % (base, what))
@@ -126,6 +129,13 @@ class Stream:
         r = self.relo[a['relo_off']:a['relo_off'] + a['relosize']]
         vals = struct.unpack('<%dI' % (len(r) // 4), r)
         return [v for v in vals if v != 0xFFFFFFFF]
+
+
+def _read_stream_file(path, is_manifest, checksum=b''):
+    """stream files of the original game are RefPack-compressed one by one"""
+    d = open(path, 'rb').read()
+    plain = d[:1] == b'\0' if is_manifest else d[:4] == checksum
+    return d if plain or not refpack.is_refpack(d) else refpack.decompress(d)
 
 
 def _cstr(buf, off):

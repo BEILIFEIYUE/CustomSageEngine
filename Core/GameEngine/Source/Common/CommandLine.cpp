@@ -1123,12 +1123,35 @@ Int parseMod(char *args[], Int num)
 	return 1;
 }
 
-// -ra3mod <file.skudef>: load Red Alert 3 data (archives listed in the .skudef) through SageAssetManager
+// Red Alert 3 data, loaded through SageAssetManager:
+//   -ra3game <folder>   the RA3 installation
+//   -ra3mod <.skudef>   a mod on top of it
+//   -ra3lang <name>     language of the RA3 .skudef files (english, chinese_t, ...)
+Int parseRA3Game(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3GameDir = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRA3Mod(char *args[], Int num)
 {
 	if (num > 1)
 	{
-		TheWritableGlobalData->m_ra3SkuDef = args[1];
+		TheWritableGlobalData->m_ra3ModSkuDef = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRA3Lang(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Language = args[1];
 		return 2;
 	}
 	return 1;
@@ -1213,7 +1236,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-scriptDebug", parseScriptDebug },
 	{ "-playStats", parsePlayStats },
 	{ "-mod", parseMod },
+	{ "-ra3game", parseRA3Game },
 	{ "-ra3mod", parseRA3Mod },
+	{ "-ra3lang", parseRA3Lang },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

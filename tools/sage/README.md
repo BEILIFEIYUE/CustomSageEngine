@@ -17,6 +17,7 @@
 | Texture | 完成：导出原样的 .dds + 声明 XML |
 | OnDemandTexture、Video、AudioFile | 完成（只有元数据，见下文） |
 | `export`：按 manifest 记录的源文件路径重建整个 Mod 源码目录 | 完成 |
+| RefPack 压缩的资源流（原版游戏的 static/global/audio） | 完成（`refpack.py`；补丁链接只在引擎代码里做） |
 
 **验证**（`compare`，逐字段对照 Mod 源 XML）：
 
@@ -61,6 +62,8 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `w3dmesh.py` | W3DMesh 的顶点缓冲（按声明字符串拆回 Vertices/Normals/TexCoords 等） |
 | `w3danim.py` | W3DAnimation 运行时格式（Timecoded / 自适应 Delta）还原为逐帧通道 |
 | `art.py` | Texture（DDS）与 AudioFile |
+| `refpack.py` | RefPack 解压 |
+| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`） |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
@@ -80,6 +83,14 @@ SuperFastHash 的 EA 变体，种子为字符串长度。参考实现见 OpenSAG
 - `.manifest`：0x30 字节文件头，每个资源 48 字节（类型 ID、实例 ID、类型哈希、实例哈希、引用偏移/数量、名字偏移、源文件名偏移、实例/重定位/导入数据大小、未知），之后是引用表（每项 8 字节：类型 ID、实例 ID）、引用的其他 manifest、资源名、源文件名。
 - `.bin` / `.relo` / `.imp`：4 字节流校验和 + 各资源数据按 manifest 顺序拼接。
 - `.relo`：每个资源一串"实例内需要修正的指针位置"，以 0xFFFFFFFF 结尾。
+
+### 原版游戏的数据怎么拼起来
+- **.skudef 链**：`RA3_<语言>_1.12.SkuDef` 先列 1.12 的档案，再 `add-config RA3_<语言>_1.11.SkuDef`，一直到 1.0（列出基础档案）。**先列出的档案优先**。Mod 的 .skudef 以 `mod-game 1.12` 开头，表示叠在游戏 1.12 之上。`set-exe`、`set-search-path` 与读数据无关。
+- **压缩**：大的资源流（static、global、audio）的 .manifest/.bin/.relo/.imp 各自用 RefPack（`10 FB` 开头）压缩。未压缩的 manifest 以 `00` 开头，未压缩的 .bin/.relo/.imp 以流校验和开头，以此区分。
+- **版本**：`data\static.version` 的内容是 `.12`，表示真正要加载的是 `data\static.12.manifest`。它依赖 `static.11.manifest`，依次往下，最老的补丁依赖原始的 `static.manifest`（这一步不再按 .version 跳转）。Mod 依赖的 `static.manifest` 则要跳到当前版本。
+- **链接的资源**：补丁流列出全部资源，但只带这次补丁改过的那些的数据。其余条目大小为 0，数据取自更老版本里**实例哈希相同**的那一份（引用表、重定位表、导入表也一起取）。`static_l`、`mod_l` 这类低/中画质流同理。
+- **cdata**：`data\static\cdata\9312b9ac.f8488ede.xxxxxxxx.xxxxxxxx.cdata` 这类文件，第一段是 OnDemandTexture 的类型 ID，应是按需加载贴图的外部数据；其余各段的含义还没核实，加载层暂不处理。
+- 实测（RA3 1.12 + test3）：18 个流、35824 个资源、360 MB；154318 个条目链接到老版本，0 个找不到数据；71779 个引用只剩 13 个指向 Mod 自身缺失的 FX/命令。
 
 ### Tokenized 类型的实例
 GameObject、WeaponTemplate、ArmorTemplate 这 3 种（XSD 中 `xas:typeGroup="Tokenized"`）自带字段表：

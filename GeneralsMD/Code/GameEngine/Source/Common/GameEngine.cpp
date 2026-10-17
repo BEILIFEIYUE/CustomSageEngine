@@ -478,11 +478,11 @@ void GameEngine::init()
 
 		TheArchiveFileSystem->loadMods();
 
-		if (TheGlobalData->m_ra3SkuDef.isNotEmpty())
+		if (TheGlobalData->m_ra3GameDir.isNotEmpty() || TheGlobalData->m_ra3ModSkuDef.isNotEmpty())
 		{
 			// Red Alert 3 data: mount the archives and load the asset streams (nothing uses them yet)
 			TheSageAssetManager = new SageAssetManager;
-			TheSageAssetManager->loadSkuDef(TheGlobalData->m_ra3SkuDef);
+			TheSageAssetManager->load(TheGlobalData->m_ra3GameDir, TheGlobalData->m_ra3ModSkuDef, TheGlobalData->m_ra3Language);
 		}
 
 		// doesn't require resets so just create a single instance here.
