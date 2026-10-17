@@ -51,6 +51,17 @@
 
 ## 2026-10-17
 
+### 编译系统迁移到 xmake
+- **原因**：CMake 配置分散在几十个文件里，还需要 `env.sh` 先准备编译环境，越来越难维护。
+- **修改**：
+  - 新增根目录 `xmake.lua`（公共设置）和 `xmake/targets.lua`（每个目标的源文件、宏、头文件目录、链接库）。
+  - `targets.lua` 是从 CMake 生成的完整编译图自动转换来的，保证每个文件的编译选项和每个产物的链接库与 CMake 一致。
+  - CMake 编译时生成的固定内容文件（MIDL 输出、版本号头文件）放进 `xmake/generated/`；`gitinfo.cpp` 由 xmake 规则在加载时用 git 生成。
+  - Rust 内存库由 xmake 调用 cargo；FFmpeg DLL 自动复制到 exe 旁边。
+  - 用法见 `xmake/README.md`。
+- **验证**：从零完整编译 101 秒，全绿；16 个产物（11 个 + 5 个 FFmpeg DLL）全部 PE32+/AMD64；smoketest ALL CHECKS PASSED；xmake 编出的游戏回放 75 秒正常；产物大小与 CMake 版相差不到 0.1%。
+- **现状**：CMake 暂时保留做对照，确认后删除。
+
 ### 声音：在 miniaudio 上模拟 Miles 接口
 - **现象**：x64 版完全没有声音。
 - **原因**：Miles（`mss32.dll`）只有 32 位版本，x64 下 `MilesLoader` 直接放弃加载。
