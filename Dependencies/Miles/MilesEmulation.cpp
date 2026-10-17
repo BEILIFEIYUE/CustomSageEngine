@@ -74,18 +74,33 @@ enum VoiceKind
 
 enum { USER_DATA_SLOTS = 8 };
 
-struct Voice
+// One sound being played by a voice. A voice has two, so that the next sound of
+// a chain (the game plays looping and multi-part sounds as a series of samples
+// on the same handle) can be scheduled to start exactly where the previous one
+// ends while that one plays out its last milliseconds.
+struct Playback
 {
-	int kind = 0;
-
 	ma_sound sound;
 	bool soundInit = false;
 	ma_audio_buffer_ref buffer;   // samples: the PCM inside the game's WAV image
 	bool bufferInit = false;
 	ma_decoder decoder;           // streams
 	bool decoderInit = false;
-	void *file = nullptr;         // streams: game file handle (only while loading)
 	std::vector<unsigned char> streamData;   // streams: the whole compressed file
+};
+
+struct Voice
+{
+	int kind = 0;
+
+	Playback slot[2];
+	int cur = 0;
+	Playback &pb() { return slot[cur]; }
+	void *file = nullptr;         // unused (kept for releaseSound)
+
+	bool endNotified = false;     // end callback already sent ahead of the real end
+	ma_uint64 endTime = 0;        // engine time (frames) at which the current sound ends
+	bool chainPending = false;    // next start continues seamlessly at endTime
 
 	float volume = 1.0f;
 	float pan = 0.5f;
@@ -242,32 +257,53 @@ void softClip(void *, float *frames, ma_uint64 frameCount)
 }
 
 // --- sound lifetime -----------------------------------------------------------
+void releasePlayback(Playback &p)
+{
+	if (p.soundInit) {
+		ma_sound_stop(&p.sound);
+		ma_sound_uninit(&p.sound);
+		p.soundInit = false;
+	}
+	if (p.bufferInit) {
+		ma_audio_buffer_ref_uninit(&p.buffer);
+		p.bufferInit = false;
+	}
+	if (p.decoderInit) {
+		ma_decoder_uninit(&p.decoder);
+		p.decoderInit = false;
+	}
+	std::vector<unsigned char>().swap(p.streamData);
+}
+
+// Releases both playbacks of the voice (hard stop).
 void releaseSound(Voice *v)
 {
-	if (v->soundInit) {
-		ma_sound_stop(&v->sound);
-		ma_sound_uninit(&v->sound);
-		v->soundInit = false;
-	}
-	if (v->bufferInit) {
-		ma_audio_buffer_ref_uninit(&v->buffer);
-		v->bufferInit = false;
-	}
-	if (v->decoderInit) {
-		ma_decoder_uninit(&v->decoder);
-		v->decoderInit = false;
-	}
-	std::vector<unsigned char>().swap(v->streamData);
-	if (v->file != nullptr) {
-		if (g_fileClose != nullptr)
-			g_fileClose(v->file);
-		else
-			std::fclose(static_cast<FILE *>(v->file));
-		v->file = nullptr;
-	}
+	releasePlayback(v->slot[0]);
+	releasePlayback(v->slot[1]);
 	v->started = false;
 	v->paused = false;
 	v->ended = false;
+	v->endNotified = false;
+	v->chainPending = false;
+}
+
+// The previous sound is still playing out its tail and a new one is about to be
+// attached: keep the old one in the other slot (silencing its end callback) and
+// free whatever that slot held before.
+bool retireForChain(Voice *v)
+{
+	Playback &old = v->pb();
+	if (!v->endNotified || !old.soundInit || !ma_sound_is_playing(&old.sound))
+		return false;
+	ma_sound_set_end_callback(&old.sound, nullptr, nullptr);
+	v->cur ^= 1;
+	releasePlayback(v->pb());
+	v->started = false;
+	v->paused = false;
+	v->ended = false;
+	v->endNotified = false;
+	v->chainPending = true;
+	return true;
 }
 
 void onSoundEnd(void *userData, ma_sound *)
@@ -286,13 +322,13 @@ bool initSound(Voice *v, ma_data_source *source)
 		return false;
 	}
 	const ma_uint32 flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
-	if (ma_sound_init_from_data_source(&g_engine, source, flags, nullptr, &v->sound) != MA_SUCCESS) {
+	if (ma_sound_init_from_data_source(&g_engine, source, flags, nullptr, &v->pb().sound) != MA_SUCCESS) {
 		setError("ma_sound_init_from_data_source failed");
 		return false;
 	}
-	v->soundInit = true;
-	ma_sound_set_pan_mode(&v->sound, ma_pan_mode_pan);
-	ma_sound_set_end_callback(&v->sound, onSoundEnd, v);
+	v->pb().soundInit = true;
+	ma_sound_set_pan_mode(&v->pb().sound, ma_pan_mode_pan);
+	ma_sound_set_end_callback(&v->pb().sound, onSoundEnd, v);
 	return true;
 }
 
@@ -337,7 +373,7 @@ void positional(const Voice *v, float *gain, float *pan)
 
 void applyMix(Voice *v)
 {
-	if (!v->soundInit)
+	if (!v->pb().soundInit)
 		return;
 	float gain = v->volume, pan = v->pan;
 	if (v->kind == VK_SAMPLE3D) {
@@ -351,15 +387,15 @@ void applyMix(Voice *v)
 	// move; stepping it causes clicks), a sound that is not playing snaps to it.
 	const float target = clamp01(gain);
 	v->lastGain = target;
-	if (v->started && !v->paused && ma_sound_is_playing(&v->sound)) {
+	if (v->started && !v->paused && ma_sound_is_playing(&v->pb().sound)) {
 		const ma_uint32 rate = ma_engine_get_sample_rate(&g_engine);
-		ma_sound_set_fade_in_pcm_frames(&v->sound, -1.0f, target, rate / 100);
+		ma_sound_set_fade_in_pcm_frames(&v->pb().sound, -1.0f, target, rate / 100);
 	} else {
-		ma_sound_set_fade_in_pcm_frames(&v->sound, target, target, 0);
+		ma_sound_set_fade_in_pcm_frames(&v->pb().sound, target, target, 0);
 	}
-	ma_sound_set_pan(&v->sound, pan * 2.0f - 1.0f);
+	ma_sound_set_pan(&v->pb().sound, pan * 2.0f - 1.0f);
 	if (v->nativeRate > 0 && v->playbackRate > 0)
-		ma_sound_set_pitch(&v->sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
+		ma_sound_set_pitch(&v->pb().sound, static_cast<float>(v->playbackRate) / static_cast<float>(v->nativeRate));
 }
 
 // --- WAV images -------------------------------------------------------------------
@@ -529,30 +565,30 @@ Voice *openStreamVoice(const char *filename)
 		return nullptr;
 	Voice *v = new Voice;
 	v->kind = VK_STREAM;
-	if (!readWholeFile(filename, v->streamData)) {
+	if (!readWholeFile(filename, v->pb().streamData)) {
 		setError("stream file not found");
 		trace("open_stream: cannot open '%s'", filename);
 		delete v;
 		return nullptr;
 	}
 	ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, 0);
-	if (ma_decoder_init_memory(v->streamData.data(), v->streamData.size(), &cfg, &v->decoder) != MA_SUCCESS) {
+	if (ma_decoder_init_memory(v->pb().streamData.data(), v->pb().streamData.size(), &cfg, &v->pb().decoder) != MA_SUCCESS) {
 		setError("unsupported stream format");
 		trace("open_stream: cannot decode '%s'", filename);
 		releaseSound(v);
 		delete v;
 		return nullptr;
 	}
-	v->decoderInit = true;
-	v->nativeRate = v->playbackRate = S32(v->decoder.outputSampleRate);
-	if (!initSound(v, &v->decoder)) {
+	v->pb().decoderInit = true;
+	v->nativeRate = v->playbackRate = S32(v->pb().decoder.outputSampleRate);
+	if (!initSound(v, &v->pb().decoder)) {
 		releaseSound(v);
 		delete v;
 		return nullptr;
 	}
 	registerVoice(v);
 	applyMix(v);
-	trace("open_stream: '%s' %u Hz %u ch, %zu bytes", filename, v->decoder.outputSampleRate, v->decoder.outputChannels, v->streamData.size());
+	trace("open_stream: '%s' %u Hz %u ch, %zu bytes", filename, v->pb().decoder.outputSampleRate, v->pb().decoder.outputChannels, v->pb().streamData.size());
 	return v;
 }
 
@@ -580,7 +616,12 @@ void freeDeadVoices()
 // while the sample plays).
 bool attachImage(Voice *v, const void *image)
 {
-	releaseSound(v);
+	if (!retireForChain(v)) {
+		if (v->chainPending)
+			releasePlayback(v->pb());   // keep the tail playing in the other slot
+		else
+			releaseSound(v);
+	}
 	AILSOUNDINFO info;
 	if (!parseWav(image, &info) || info.format != WAVE_FORMAT_PCM || (info.bits != 8 && info.bits != 16)) {
 		char msg[128];
@@ -589,14 +630,14 @@ bool attachImage(Voice *v, const void *image)
 		return false;
 	}
 	const ma_format fmt = info.bits == 8 ? ma_format_u8 : ma_format_s16;
-	if (ma_audio_buffer_ref_init(fmt, ma_uint32(info.channels), info.data_ptr, info.samples, &v->buffer) != MA_SUCCESS) {
+	if (ma_audio_buffer_ref_init(fmt, ma_uint32(info.channels), info.data_ptr, info.samples, &v->pb().buffer) != MA_SUCCESS) {
 		setError("ma_audio_buffer_ref_init failed");
 		return false;
 	}
-	v->bufferInit = true;
-	v->buffer.sampleRate = info.rate;
+	v->pb().bufferInit = true;
+	v->pb().buffer.sampleRate = info.rate;
 	v->nativeRate = v->playbackRate = S32(info.rate);
-	if (!initSound(v, &v->buffer)) {
+	if (!initSound(v, &v->pb().buffer)) {
 		releaseSound(v);
 		return false;
 	}
@@ -608,26 +649,33 @@ bool attachImage(Voice *v, const void *image)
 // which clicks.
 void stopWithFade(Voice *v)
 {
-	ma_sound_stop_with_fade_in_pcm_frames(&v->sound, ma_engine_get_sample_rate(&g_engine) / 200);
+	ma_sound_stop_with_fade_in_pcm_frames(&v->pb().sound, ma_engine_get_sample_rate(&g_engine) / 200);
 }
 
 void startVoice(Voice *v)
 {
-	if (!v->soundInit)
+	if (!v->pb().soundInit)
 		return;
 	v->ended = false;
 	v->started = false;
 	v->paused = false;
-	// Undo a fade-out from a previous end, then fade in over 2 ms: samples rarely
-	// start at a zero crossing, and a hard start clicks.
-	ma_sound_set_stop_time_in_pcm_frames(&v->sound, ~ma_uint64(0));
+	ma_sound_set_stop_time_in_pcm_frames(&v->pb().sound, ~ma_uint64(0));
 	applyMix(v);
-	ma_sound_set_fade_in_pcm_frames(&v->sound, 0.0f, v->lastGain, ma_engine_get_sample_rate(&g_engine) / 500);
+	if (v->chainPending) {
+		// Continues a chain: start on the exact frame the previous sound ends.
+		ma_sound_set_start_time_in_pcm_frames(&v->pb().sound, v->endTime);
+		v->chainPending = false;
+	} else {
+		// Fade in over 2 ms: samples rarely start at a zero crossing, and a hard
+		// start clicks.
+		ma_sound_set_fade_in_pcm_frames(&v->pb().sound, 0.0f, v->lastGain, ma_engine_get_sample_rate(&g_engine) / 500);
+	}
+	v->endNotified = false;
 	v->started = true;
 	// Miles loop count 0 = forever: let miniaudio loop without a gap.
-	ma_sound_set_looping(&v->sound, v->loopCount == 0 ? MA_TRUE : MA_FALSE);
-	ma_sound_seek_to_pcm_frame(&v->sound, 0);
-	ma_sound_start(&v->sound);
+	ma_sound_set_looping(&v->pb().sound, v->loopCount == 0 ? MA_TRUE : MA_FALSE);
+	ma_sound_seek_to_pcm_frame(&v->pb().sound, 0);
+	ma_sound_start(&v->pb().sound);
 }
 
 // --- service thread -----------------------------------------------------------------
@@ -642,23 +690,50 @@ void serviceThread()
 {
 	std::vector<PendingCallback> pending;
 	while (!g_serviceStop) {
-		::WaitForSingleObject(g_wake, 20);
+		::WaitForSingleObject(g_wake, 5);
 		pending.clear();
 		{
 			Lock lock(mutex());
 			// Callbacks of the previous round are done; closed voices can go now.
 			freeDeadVoices();
 			for (Voice *v : g_voices) {
-				if (!v->ended.exchange(false))
+				// Free chain tails that have finished.
+				Playback &other = v->slot[v->cur ^ 1];
+				if (other.soundInit && !ma_sound_is_playing(&other.sound))
+					releasePlayback(other);
+				const bool ended = v->ended.exchange(false);
+				if (!v->started || v->paused)
 					continue;
-				if (!v->started)
+				if (v->endNotified)
+					continue;   // already told the game, ahead of the end
+				// Samples that play once: tell the game shortly before the end, so
+				// the next sound of a chain can be scheduled gaplessly.
+				if (!ended && v->loopCount == 1 && v->pb().bufferInit && v->pb().soundInit && v->kind != VK_STREAM) {
+					ma_uint64 cursor = 0;
+					ma_sound_get_cursor_in_pcm_frames(&v->pb().sound, &cursor);
+					const ma_uint64 total = v->pb().buffer.sizeInFrames;
+					const double srcRate = double(v->playbackRate > 0 ? v->playbackRate : v->nativeRate);
+					const double engRate = double(ma_engine_get_sample_rate(&g_engine));
+					const double remaining = cursor < total ? double(total - cursor) * engRate / srcRate : 0.0;
+					if (!ma_sound_is_playing(&v->pb().sound) || remaining > engRate * 0.030)
+						continue;
+					v->endNotified = true;
+					v->endTime = ma_engine_get_time_in_pcm_frames(&g_engine) + ma_uint64(remaining);
+					v->started = false;
+					PendingCallback cb = { v->kind, v, nullptr };
+					cb.callback = v->kind == VK_SAMPLE ? reinterpret_cast<void *>(v->eos) : reinterpret_cast<void *>(v->eos3D);
+					if (cb.callback != nullptr)
+						pending.push_back(cb);
+					continue;
+				}
+				if (!ended)
 					continue;
 				// Loop counts: 0 loops forever, n plays n times in total.
 				if (v->loopCount == 0 || v->loopCount > 1) {
 					if (v->loopCount > 1)
 						--v->loopCount;
-					ma_sound_seek_to_pcm_frame(&v->sound, 0);
-					ma_sound_start(&v->sound);
+					ma_sound_seek_to_pcm_frame(&v->pb().sound, 0);
+					ma_sound_start(&v->pb().sound);
 					continue;
 				}
 				v->started = false;
@@ -751,8 +826,6 @@ S32 AIL_quick_startup(S32 use_digital, S32 use_MIDI, U32 output_rate, S32 output
 	if (!g_engineInit) {
 		ma_engine_config cfg = ma_engine_config_init();
 		cfg.onProcess = softClip;
-		// 20 ms mixing periods (default 10 ms): more headroom when the game hogs the CPU.
-		cfg.periodSizeInMilliseconds = 20;
 		// Let the device run at its native rate and channel count; miniaudio
 		// resamples every voice, so the game's 22/44 kHz requests need no match.
 		(void)output_rate;
@@ -869,7 +942,8 @@ void AIL_init_sample(HSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sampleOf(sample)) {
-		releaseSound(v);
+		if (!retireForChain(v))
+			releaseSound(v);
 		v->volume = 1.0f;
 		v->pan = 0.5f;
 		v->loopCount = 1;
@@ -899,8 +973,8 @@ void AIL_stop_sample(HSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sampleOf(sample)) {
-		if (v->soundInit)
-			ma_sound_stop(&v->sound);
+		if (v->pb().soundInit)
+			ma_sound_stop(&v->pb().sound);
 		v->paused = v->started;
 	}
 }
@@ -909,9 +983,9 @@ void AIL_resume_sample(HSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sampleOf(sample)) {
-		if (v->soundInit && v->started) {
+		if (v->pb().soundInit && v->started) {
 			v->paused = false;
-			ma_sound_start(&v->sound);
+			ma_sound_start(&v->pb().sound);
 		}
 	}
 }
@@ -920,7 +994,9 @@ void AIL_end_sample(HSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sampleOf(sample)) {
-		if (v->soundInit)
+		// After the early end notification the sound only has its last few
+		// milliseconds left: let it finish rather than cutting it.
+		if (v->pb().soundInit && !v->endNotified)
 			stopWithFade(v);
 		v->started = false;
 		v->paused = false;
@@ -980,10 +1056,10 @@ namespace
 void msPosition(Voice *v, S32 *total_ms, S32 *current_ms)
 {
 	S32 total = 0, current = 0;
-	if (v != nullptr && v->soundInit && v->nativeRate > 0) {
+	if (v != nullptr && v->pb().soundInit && v->nativeRate > 0) {
 		ma_uint64 len = 0, cur = 0;
-		ma_sound_get_length_in_pcm_frames(&v->sound, &len);
-		ma_sound_get_cursor_in_pcm_frames(&v->sound, &cur);
+		ma_sound_get_length_in_pcm_frames(&v->pb().sound, &len);
+		ma_sound_get_cursor_in_pcm_frames(&v->pb().sound, &cur);
 		total = S32(len * 1000 / ma_uint64(v->nativeRate));
 		current = S32(cur * 1000 / ma_uint64(v->nativeRate));
 	}
@@ -993,8 +1069,8 @@ void msPosition(Voice *v, S32 *total_ms, S32 *current_ms)
 
 void setMsPosition(Voice *v, S32 pos)
 {
-	if (v != nullptr && v->soundInit && v->nativeRate > 0 && pos >= 0)
-		ma_sound_seek_to_pcm_frame(&v->sound, ma_uint64(pos) * ma_uint64(v->nativeRate) / 1000);
+	if (v != nullptr && v->pb().soundInit && v->nativeRate > 0 && pos >= 0)
+		ma_sound_seek_to_pcm_frame(&v->pb().sound, ma_uint64(pos) * ma_uint64(v->nativeRate) / 1000);
 }
 } // namespace
 
@@ -1118,8 +1194,8 @@ void AIL_stop_3D_sample(H3DSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sample3DOf(sample)) {
-		if (v->soundInit)
-			ma_sound_stop(&v->sound);
+		if (v->pb().soundInit)
+			ma_sound_stop(&v->pb().sound);
 		v->paused = v->started;
 	}
 }
@@ -1128,9 +1204,9 @@ void AIL_resume_3D_sample(H3DSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sample3DOf(sample)) {
-		if (v->soundInit && v->started) {
+		if (v->pb().soundInit && v->started) {
 			v->paused = false;
-			ma_sound_start(&v->sound);
+			ma_sound_start(&v->pb().sound);
 		}
 	}
 }
@@ -1139,7 +1215,9 @@ void AIL_end_3D_sample(H3DSAMPLE sample)
 {
 	Lock lock(mutex());
 	if (Voice *v = sample3DOf(sample)) {
-		if (v->soundInit)
+		// After the early end notification the sound only has its last few
+		// milliseconds left: let it finish rather than cutting it.
+		if (v->pb().soundInit && !v->endNotified)
 			stopWithFade(v);
 		v->started = false;
 		v->paused = false;
@@ -1217,31 +1295,31 @@ U32 AIL_3D_sample_length(H3DSAMPLE sample)
 {
 	Lock lock(mutex());
 	Voice *v = sample3DOf(sample);
-	if (v == nullptr || !v->bufferInit)
+	if (v == nullptr || !v->pb().bufferInit)
 		return 0;
-	return U32(v->buffer.sizeInFrames * ma_get_bytes_per_frame(v->buffer.format, v->buffer.channels));
+	return U32(v->pb().buffer.sizeInFrames * ma_get_bytes_per_frame(v->pb().buffer.format, v->pb().buffer.channels));
 }
 
 U32 AIL_3D_sample_offset(H3DSAMPLE sample)
 {
 	Lock lock(mutex());
 	Voice *v = sample3DOf(sample);
-	if (v == nullptr || !v->soundInit || !v->bufferInit)
+	if (v == nullptr || !v->pb().soundInit || !v->pb().bufferInit)
 		return 0;
 	ma_uint64 cur = 0;
-	ma_sound_get_cursor_in_pcm_frames(&v->sound, &cur);
-	return U32(cur * ma_get_bytes_per_frame(v->buffer.format, v->buffer.channels));
+	ma_sound_get_cursor_in_pcm_frames(&v->pb().sound, &cur);
+	return U32(cur * ma_get_bytes_per_frame(v->pb().buffer.format, v->pb().buffer.channels));
 }
 
 void AIL_set_3D_sample_offset(H3DSAMPLE sample, U32 offset)
 {
 	Lock lock(mutex());
 	Voice *v = sample3DOf(sample);
-	if (v == nullptr || !v->soundInit || !v->bufferInit)
+	if (v == nullptr || !v->pb().soundInit || !v->pb().bufferInit)
 		return;
-	const ma_uint32 bpf = ma_get_bytes_per_frame(v->buffer.format, v->buffer.channels);
+	const ma_uint32 bpf = ma_get_bytes_per_frame(v->pb().buffer.format, v->pb().buffer.channels);
 	if (bpf != 0)
-		ma_sound_seek_to_pcm_frame(&v->sound, offset / bpf);
+		ma_sound_seek_to_pcm_frame(&v->pb().sound, offset / bpf);
 }
 
 AIL_3dsample_callback AIL_register_3D_EOS_callback(H3DSAMPLE sample, AIL_3dsample_callback EOS)
@@ -1334,14 +1412,14 @@ void AIL_pause_stream(HSTREAM stream, S32 onoff)
 {
 	Lock lock(mutex());
 	Voice *v = streamOf(stream);
-	if (v == nullptr || !v->soundInit)
+	if (v == nullptr || !v->pb().soundInit)
 		return;
 	if (onoff) {
-		ma_sound_stop(&v->sound);
+		ma_sound_stop(&v->pb().sound);
 		v->paused = true;
 	} else if (v->paused && v->started) {
 		v->paused = false;
-		ma_sound_start(&v->sound);
+		ma_sound_start(&v->pb().sound);
 	}
 }
 
