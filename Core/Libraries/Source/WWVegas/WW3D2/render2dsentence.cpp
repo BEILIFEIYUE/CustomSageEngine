@@ -1368,10 +1368,21 @@ FontCharsClass::Blit_Char (WCHAR ch, uint16 *dest_ptr, int dest_stride, int x, i
 		dest_ptr				+= (dest_inc * y) + x;
 
 		//
+		//	TheSuperHackers @bugfix Characters above 255 can come from AlternateUnicodeFont, whose glyphs
+		//	are stored with that font's CharHeight. Reading this font's CharHeight rows from them ran into
+		//	the next cached glyph and drew the top of it under the character (seen with Chinese text).
+		//
+		const FontCharsClass *owner = this;
+		if ( ch >= 256 && AlternateUnicodeFont && this != AlternateUnicodeFont ) {
+			owner = AlternateUnicodeFont;
+		}
+		const int src_rows = min( CharHeight, owner->CharHeight );
+
+		//
 		//	Copy the data from the src buffer to the destination, rebuilding the A4R4G4B4 texel
 		//	from the stored coverage value the same way Store_GDI_Char used to compose it.
 		//
-		for ( int row = 0; row < CharHeight; row ++ ) {
+		for ( int row = 0; row < src_rows; row ++ ) {
 			for ( int col = 0; col < data->Width; col ++ ) {
 				const uint8 coverage = *src_ptr;
 				uint16 curData = (coverage != 0 ? 0x0FFF : 0) | ((uint16)(coverage >> 4) << 12);
