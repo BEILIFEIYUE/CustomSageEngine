@@ -145,6 +145,9 @@ public:
 
 	virtual void loadMods() = 0;
 
+	/// opens one archive file and adds its contents to the directory tree (used for RA3 .skudef archives)
+	Bool loadArchive(const Char *filename, Bool overwrite = FALSE);
+
 	ArchivedDirectoryInfo* friend_getArchivedDirectoryInfo(const Char* directory);
 
 protected:

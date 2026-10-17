@@ -312,3 +312,14 @@ void ArchiveFileSystem::getFileListInDirectory(const AsciiString& currentDirecto
 		it++;
 	}
 }
+
+//------------------------------------------------------------------------------------------------
+Bool ArchiveFileSystem::loadArchive(const Char *filename, Bool overwrite)
+{
+	ArchiveFile *archiveFile = openArchiveFile(filename);
+	if (archiveFile == nullptr)
+		return FALSE;
+	loadIntoDirectoryTree(archiveFile, overwrite);
+	m_archiveFileMap[filename] = archiveFile;
+	return TRUE;
+}

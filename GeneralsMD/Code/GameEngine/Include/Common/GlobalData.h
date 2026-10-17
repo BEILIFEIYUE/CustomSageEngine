@@ -571,6 +571,7 @@ public:
 	Bool				m_breakTheMovie;								///< The user has hit escape!
 	AsciiString m_modDir;
 	AsciiString m_modBIG;
+	AsciiString m_ra3SkuDef;	///< -ra3mod: Red Alert 3 .skudef whose data is loaded (see SageAssetManager.h)
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

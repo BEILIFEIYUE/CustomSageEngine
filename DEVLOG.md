@@ -64,6 +64,18 @@
   - RA3 Epic War 1.8：2190 个资源、34 种类型，92708 个字段一致，313 处不一致或缺失（99.7%），剩下的基本是源码自身的重复定义、覆盖等问题。
 - **未做**：美术资源（模型、贴图、动画）、AudioFile、Video。（后续已补上，见下一条）
 
+### RA3 加载层：引擎挂载 BIG4 并读取资源流
+- **目标**：让引擎本身能读 RA3 数据，作为以后接入游戏逻辑、渲染的基础。
+- **修改**：
+  - `BIGFileSystem` 同时接受 `BIGF` 和 `BIG4`（RA3 档案布局相同）；`ArchiveFileSystem` 新增 `loadArchive()`，单独挂载一个档案。
+  - 新增 `SageAssetStream`（只依赖标准库）：解析 manifest v6 和 .bin/.relo/.imp，校验校验和、大小、每个指针槽和引用槽的范围。64 位下不能把 32 位偏移原地改成指针，所以指针槽保留为"相对实例的偏移"，访问时用 `Asset::pointer()` / `Asset::reference()` 解析。
+  - 新增 `SageAssetManager`：命令行 `-ra3mod <.skudef>` 时，挂载 skudef 里的 `add-big` 档案，加载 `data\mod.manifest` 及其依赖的 manifest，跨流解析资源引用，按 (类型哈希, 实例哈希) 查找。结果写入调试日志和 stderr（前缀 `[ra3]`）。
+  - `tools/sage/stream_test.cpp`：脱离引擎单独测试解析器。
+- **验证**：
+  - 云端用 stream_test（ASan/UBSan）跑 test3（498 个资源）和 Epic War（4515 个资源），全部通过，类型/实例 ID 与名字哈希全部吻合。
+  - 游戏内 `-ra3mod test3_1.0.skudef`：挂载成功，498 个资源、82109 个指针槽全部通过校验；1482 个引用中 517 个指向原版 RA3 的 static/global/audio.manifest，因为没有原版数据而未解析；游戏照常运行。
+- **未做**：mod_l/mod_m（低/中画质的链接流，本身不含数据）；原版 RA3 数据的挂载；游戏系统还没有使用这些资源。
+
 ### sage-dump：美术资源还原为 .w3x，导出整个 Mod 源码
 - **目标**：把编译后的模型、动画、贴图还原成 SDK 能用的源文件（.w3x、.dds、.xml）。
 - **结论**：

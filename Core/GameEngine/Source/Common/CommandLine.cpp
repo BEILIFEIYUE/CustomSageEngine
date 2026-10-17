@@ -1123,6 +1123,17 @@ Int parseMod(char *args[], Int num)
 	return 1;
 }
 
+// -ra3mod <file.skudef>: load Red Alert 3 data (archives listed in the .skudef) through SageAssetManager
+Int parseRA3Mod(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3SkuDef = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 #ifdef DEBUG_LOGGING
 Int parseSetDebugLevel(char *args[], int num)
 {
@@ -1202,6 +1213,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-scriptDebug", parseScriptDebug },
 	{ "-playStats", parsePlayStats },
 	{ "-mod", parseMod },
+	{ "-ra3mod", parseRA3Mod },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

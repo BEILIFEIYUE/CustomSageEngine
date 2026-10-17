@@ -45,6 +45,7 @@
 
 
 static const char *BIGFileIdentifier = "BIGF";
+static const char *BIG4FileIdentifier = "BIG4"; // Red Alert 3 / C&C3 archives; same layout
 
 BIGFileSystem::BIGFileSystem() : ArchiveFileSystem() {
 }
@@ -99,7 +100,7 @@ ArchiveFile * BIGFileSystem::openArchiveFile(const Char *filename) {
 	char buffer[_MAX_PATH];
 	fp->read(buffer, 4); // read the "BIG" at the beginning of the file.
 	buffer[4] = 0;
-	if (strcmp(buffer, BIGFileIdentifier) != 0) {
+	if (strcmp(buffer, BIGFileIdentifier) != 0 && strcmp(buffer, BIG4FileIdentifier) != 0) {
 		DEBUG_CRASH(("Error reading BIG file identifier in file %s", filename));
 		fp->close();
 		fp = nullptr;

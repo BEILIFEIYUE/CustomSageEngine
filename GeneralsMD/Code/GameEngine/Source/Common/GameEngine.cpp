@@ -69,6 +69,7 @@
 #include "Common/XferCRC.h"
 #include "Common/GameLOD.h"
 #include "Common/Registry.h"
+#include "Common/SageAssetManager.h"
 #include "Common/GameCommon.h"	// FOR THE ALLOW_DEBUG_CHEATS_IN_RELEASE #define
 
 #include "GameLogic/Armor.h"
@@ -291,6 +292,9 @@ GameEngine::~GameEngine()
 	delete TheNameKeyGenerator;
 	TheNameKeyGenerator = nullptr;
 
+	delete TheSageAssetManager;
+	TheSageAssetManager = nullptr;
+
 	delete TheFileSystem;
 	TheFileSystem = nullptr;
 
@@ -473,6 +477,13 @@ void GameEngine::init()
 		CommandLine::parseCommandLineForEngineInit();
 
 		TheArchiveFileSystem->loadMods();
+
+		if (TheGlobalData->m_ra3SkuDef.isNotEmpty())
+		{
+			// Red Alert 3 data: mount the archives and load the asset streams (nothing uses them yet)
+			TheSageAssetManager = new SageAssetManager;
+			TheSageAssetManager->loadSkuDef(TheGlobalData->m_ra3SkuDef);
+		}
 
 		// doesn't require resets so just create a single instance here.
 		TheGameLODManager = MSGNEW("GameEngineSubsystem") GameLODManager;
