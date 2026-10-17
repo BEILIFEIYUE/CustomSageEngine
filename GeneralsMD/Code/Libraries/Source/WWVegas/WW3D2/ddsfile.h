@@ -138,7 +138,9 @@ struct LegacyDDSURFACEDESC2 {
 	};
 	unsigned AlphaBitDepth;
 	unsigned Reserved;
-	void* Surface;
+	// TheSuperHackers @bugfix x64 port: was a 'void*' (LPVOID). It is 4 bytes in the file, so a pointer
+	// grew the struct past the 124 bytes on disk and every DDS header failed to parse on 64-bit.
+	unsigned Surface;
 	union
 	{
 		LegacyDDCOLORKEY CKDestOverlay;
@@ -151,6 +153,8 @@ struct LegacyDDSURFACEDESC2 {
 	LegacyDDSCAPS2 Caps;
 	unsigned TextureStage;
 };
+
+static_assert(sizeof(LegacyDDSURFACEDESC2) == 124, "LegacyDDSURFACEDESC2 must match the 124 byte DDS header on disk");
 
 
 enum DDSType
