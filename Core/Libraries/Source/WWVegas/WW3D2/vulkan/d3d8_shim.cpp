@@ -46,6 +46,15 @@ GGC_SHIM_EXPORT("Direct3DCreate8")
 extern "C" GGC_SHIM_DLLEXPORT IDirect3D8* WINAPI Direct3DCreate8(UINT SDKVersion)
 {
     (void)SDKVersion;   // the backend negotiates its own Vulkan version
+
+    // Pin this DLL for the life of the process.  DX8Wrapper::Shutdown() calls
+    // FreeLibrary(D3D8Lib) while textures that the engine still holds (static
+    // and leaked ones) have not been released yet; their destructors later
+    // call Release() into the unloaded module and crash on exit.
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                       reinterpret_cast<LPCWSTR>(&Direct3DCreate8), &self);
+
     return VulkanBackend_CreateD3D8();
 }
 
