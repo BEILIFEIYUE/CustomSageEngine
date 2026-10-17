@@ -12,9 +12,11 @@
 
 ---
 
-## 当前状态（2026-10-16）
+## 当前状态（2026-10-16 晚）
 
-- 64 位 `generalszh.exe` 用 Vulkan 后端（我们自己构建的 `d3d8.dll`）可以进入主菜单。背景地图、单位、粒子、UI 和中文文字都正常显示，连续运行 60 秒不崩溃。
+- 64 位 `generalszh.exe` 用 Vulkan 后端（我们自己构建的 `d3d8.dll`）可以进入主菜单，也可以进行遭遇战和回放录像。
+- 对局画面基本正常：地形、建筑、单位、烟雾、UI、雷达都能显示。
+- 用户反馈的待查问题：将军技能（将军指令）缺失、部分按键失效、摄像机无法用鼠标/方向键移动。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
 - 已知问题和待办见文末「待办」。
 
@@ -33,7 +35,9 @@
    | `VK8_TRACE_STDERR=1` | 把后端日志输出到 stderr |
    | `VK8_DUMP_FRAMES=30,120,300` | 把指定的帧存成 BMP |
    | `VK8_DUMP_TEXTURES=26` | 把指定格式（26 = A4R4G4B4）的纹理上传存成 raw 文件 |
+   | `VK8_TRACE_DRAWS=1500` | 把第 1500 帧的每次 draw（状态、纹理阶段、第一个顶点）写进日志 |
    | `VK8_DUMP_DIR=<目录>` | 上面几种转储文件的输出目录 |
+5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
 
 ## 崩溃排查方法
 
@@ -45,6 +49,46 @@
 ---
 
 ## 2026-10-16
+
+### 远处地形发黑（D3DX 生成的 mip 没上传）
+- **现象**：地形近处能看到一点，越远越黑。
+- **原因**：
+  - 游戏 exe 自己也静态链接了一份后端。`D3DXFilterTexture` 和 `D3DXLoadSurfaceFromSurface` 跑的是 exe 里那份。
+  - 那份后端从没初始化，生成的 mip 上传全部悄悄失败，GPU 上第 1 级以后都是黑的。
+- **修改**：`vulkan_d3d8_texture.cpp`。这两个函数改为只通过 COM 接口（`GetDesc`/`LockRect`/`UnlockRect`）操作，和真正的 D3DX 一样。
+- **提交**：`1600e163c`
+- **验证**：回放中地形完整显示。
+
+### 地形全黑（假装支持像素着色器）
+- **现象**：地形是黑的，只能看到道路和悬崖边。
+- **原因**：
+  - 引擎按显卡厂商 ID 判断芯片组，RTX 4070 被当成"GeForce4 以上"，于是加载 `terrain.pso`。
+  - 我们的 `CreatePixelShader` 什么都不做却返回成功，地形就带着像素着色器的纹理阶段设置走了固定管线，结果是黑的。
+- **修改**：`gen_dx8stub.py` 和生成的 stub。`CreateVertexShader`/`CreatePixelShader` 返回失败并把句柄置 0，引擎回退到固定管线着色器。
+- **提交**：`4c117ebb2`
+
+### 纹理坐标生成与纹理变换
+- **原因**：地形的迷雾、云影和噪声 pass 依赖 `D3DTSS_TCI_CAMERASPACE*` 和 `D3DTS_TEXTUREn` 矩阵，着色器之前没有实现。
+- **修改**：
+  - `vk8_core.h`、`vk8_draw.cpp`、`vulkan_d3d8_draw.cpp` 和 `shaders/`。
+  - 顶点布局增加法线，draw 带上 world×view 矩阵。
+  - 新增诊断开关 `VK8_TRACE_DRAWS`。
+- **提交**：`9dfe21cde`
+
+### 后端日志写满 4 KB 后不再输出
+- **修改**：`vk8_core.cpp`。实时输出不再依赖启动缓冲区。
+- **提交**：`ade4de56a`
+
+### 退出游戏时崩溃（~TextureBaseClass）
+- **原因**：`DX8Wrapper::Shutdown` 先 `FreeLibrary` 了 d3d8.dll，之后残留纹理析构时又调用了已卸载的代码。
+- **修改**：`d3d8_shim.cpp`。第一次调用时用 `GET_MODULE_HANDLE_EX_FLAG_PIN` 把 DLL 钉在内存里。
+- **提交**：`ccfdbd24b`
+
+### 3D 物体全部显示为洋红色（DDS 头解析失败）
+- **现象**：建筑和单位都是纯洋红色，即引擎的"缺失纹理"占位图 `0x7FFF00FF`。
+- **原因**：`ddsfile.h` 的 `LegacyDDSURFACEDESC2` 里有一个 `void* Surface` 字段。64 位下结构体超过了文件里的 124 字节，所有 DDS 头都读错。
+- **修改**：改成 `unsigned Surface`，并加 `static_assert(sizeof == 124)`。
+- **提交**：`f8a9d6b79`
 
 ### 新增纹理转储诊断 `VK8_DUMP_TEXTURES`
 - **修改**：`vulkan_d3d8_texture.cpp`。纹理上传时，把指定格式的前 200 张 level 0 存成 ARGB 原始数据。
