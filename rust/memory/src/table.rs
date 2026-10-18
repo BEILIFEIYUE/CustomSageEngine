@@ -287,6 +287,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("W3DTreeDraw", 16, 16),
     ("W3DPropDraw", 16, 16),
     ("W3DTracerDraw", 64, 32),
+    ("RA3ModelDraw", 64, 32),  // Red Alert 3 models (RA3ModelDraw.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

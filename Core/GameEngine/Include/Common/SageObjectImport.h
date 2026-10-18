@@ -1,0 +1,85 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// SageObjectImport.h -- turns a Red Alert 3 GameObject (and the weapons,
+// armor and locomotors it uses) into engine object definitions, written as
+// INI text that the engine's own INI parser then loads.
+//
+// The RA3 modules are mapped onto modules the engine already has:
+//
+//   RA3                                  engine
+//   Body / ActiveBody                    Body = ActiveBody (MaxHealth, InitialHealth)
+//   AI / AIUpdate                        Behavior = AIUpdateInterface (+ Turret from WeaponSetUpdate)
+//   Behaviors / WeaponSetUpdate          WeaponSet (PRIMARY/SECONDARY/TERTIARY), turret turn/pitch rates
+//   Behaviors / Physics                  Behavior = PhysicsBehavior
+//   Behaviors / DestroyDie               Behavior = DestroyDie
+//   Draws / *Draw (model, turret bones,  Draw = RA3ModelDraw (draws the RA3 model with RA3 shaders)
+//          animation states)
+//   ArmorSet (no conditions)             ArmorSet -> Armor (RA3 damage types mapped to engine ones)
+//   LocomotorSet NORMAL                  Locomotor = SET_NORMAL (speed, turn rate, acceleration, ...)
+//   Geometry / Shape                     Geometry, GeometryMajorRadius, ...
+//   KindOf, VisionInfo, BuildCost, ...   same-named fields where the engine has them
+//
+//   WeaponTemplate                       Weapon: range, damage (DamageNugget, or the warhead of a
+//                                        ProjectileNugget, hit instantly), reload, clip, aim delta
+//
+// Everything else (special powers, upgrades, client behaviours, FX, sounds) is
+// left out and listed in ImportResult::skipped. Only the standard library is
+// used, so tools/sage/stream_test.cpp prints the result for any game object.
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/SageAssetStream.h"
+
+#include <functional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace Sage
+{
+
+struct ImportOptions
+{
+	/// finds an asset by type name and instance id (lower-case name hash)
+	std::function<const Asset *(const char *type, uint32_t instanceId)> find;
+	/// whether the engine knows a KindOf name (unknown ones are dropped); nullptr = all known
+	std::function<bool(const char *)> knowsKindOf;
+	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes)
+	std::string prefix = "RA3_";
+};
+
+struct ImportResult
+{
+	std::string objectIni;          ///< "Object ..." block
+	std::string weaponIni;          ///< "Weapon ..." blocks
+	std::string armorIni;           ///< "Armor ..." blocks
+	std::string locomotorIni;       ///< "Locomotor ..." blocks
+	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
+	std::vector<std::string> notes;
+	bool ok = false;
+};
+
+/// imports one GameObject; names already in `done` (weapons, armors, locomotors written by an
+/// earlier call) are not written again
+bool importGameObject(const Asset &gameObject, const ImportOptions &options, std::set<std::string> &done,
+                      ImportResult &out);
+
+} // namespace Sage

@@ -35,6 +35,7 @@
 #include "Common/FramePacer.h"
 #include "Common/Radar.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/RA3Game.h"
 #include "Common/Team.h"
 #include "Common/PlayerList.h"
 #include "Common/GameAudio.h"
@@ -594,6 +595,9 @@ void GameEngine::init()
 
 		initSubsystem(TheThingFactory,"TheThingFactory", createThingFactory(), &xferCRC, "Data\\INI\\Default\\Object", "Data\\INI\\Object");
 
+		// Red Alert 3 game objects asked for with -ra3spawn become engine objects
+		RA3Game::importObjects();
+
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
 	GetPrecisionTimer(&endTime64);//////////////////////////////////////////////////////////////////
 	sprintf(Buf,"----------------------------------------------------------------------------After TheThingFactory = %f seconds",((double)(endTime64-startTime64)/(double)(freq64)));
@@ -718,6 +722,9 @@ void GameEngine::init()
 
 		// load the initial shell screen
 		//TheShell->push( "Menus/MainMenu.wnd" );
+
+		// -ra3skirmish: start a skirmish at once
+		RA3Game::startSkirmish();
 
 		// This allows us to run a map from the command line
 		if (TheGlobalData->m_initialFile.isEmpty() == FALSE)

@@ -29,6 +29,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/RA3Game.h"
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
@@ -403,6 +404,7 @@ void GameLogic::init()
 //-------------------------------------------------------------------------------------------------
 void GameLogic::reset()
 {
+	RA3Game::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
 
@@ -3925,6 +3927,10 @@ void GameLogic::update()
 
 
 
+
+	// Red Alert 3 units (-ra3spawn, -ra3test)
+	if (!m_startNewGame)
+		RA3Game::update();
 
 	// increment world time
 	if (!m_startNewGame)

@@ -49,6 +49,36 @@
 
 ---
 
+## 2026-10-18
+
+### 第一个 RA3 单位进入游戏：守护者坦克（不带技能）
+- **目标**：用原版 RA3 数据，把一辆守护者坦克放进将军的游戏里，能选中、能移动、能开火。
+- **做法**：RA3 的游戏对象由引擎在启动时直接读取，把 RA3 模块映射到将军已有的模块，写成将军格式的定义，交给引擎自己的 INI 解析器加载。
+- **修改**：
+  - `SageTokenized`（只依赖标准库）：按字段名读取 GameObject、WeaponTemplate、ArmorTemplate 这类自带字段表的资源，包括基类型头、列表、多态模块。
+  - `SageObjectImport`（只依赖标准库）：GameObject 转成引擎定义。
+    - ActiveBody、AIUpdate、WeaponSetUpdate（武器和炮塔）、Physics、DestroyDie、无条件的 ArmorSet、NORMAL LocomotorSet、Geometry、KindOf 等映射到引擎模块。
+    - 武器伤害沿 ProjectileNugget 找到弹头的 DamageNugget；炮弹还没导入，暂时瞬间命中。
+    - RA3 伤害类型按对照表换成引擎的类型，装甲用同一张表。
+    - Locomotor 按固定偏移读（`tools/sage/layout.py`）：半圈转向时间换算成转速，加速时间换算成加速度。
+    - 需要特定状态才能用的武器（技能）、特殊能力、升级、音效等略去并记录。
+  - `SageEnums.h`：由 `tools/sage/gen_enums.py` 从 XSD 生成。
+  - `INI::loadFromMemory`：解析内存里的 INI 文本；INI 出错信息加上停下的行号。
+  - `RA3ModelDraw` 绘制模块：在世界里画 RA3 模型（游戏镜头、深度缓冲），炮塔和炮管骨骼跟随单位的炮塔角度，移动时播放 MOVA 动画，开火时显示炮口火光，队伍色取玩家颜色。模型不在 W3D 场景里，所以在 3D 场景之后统一绘制，点选按碰撞体积判断（`W3DView::pickDrawable`）。
+  - `RA3Render`：从 RA3ModelPreview 拆出的共用绘制代码（模型缓存、姿势、着色器参数）。
+  - `RA3Game`：命令行 `-ra3spawn <GameObject>`（导入并在开局时给本地玩家一辆）、`-ra3skirmish <地图>`（直接开一局遭遇战，对手为简单 AI）、`-ra3test`（自动测试：放一辆敌方十字军坦克，守护者开过去攻击，每秒记录状态）。
+  - 内存池表（`rust/memory/src/table.rs`）加 `RA3ModelDraw`，否则创建对象时报 ERROR_OUT_OF_MEMORY。
+- **验证**（`-ra3game C:/personal/56134 -ra3spawn AlliedAntiVehicleVehicleTech1 -ra3skirmish maps\floodedplains\floodedplains.map -ra3test`）：
+  - 导入成功（略去 34 个模块和字段）；坦克出现在基地旁，模型、贴图、队伍色正常。
+  - 下达移动命令后开到目标位置，播放行驶动画。
+  - 自动发现敌方坦克，炮塔转向目标并开火，每发 60 伤害，约 2 秒一发，把 480 血的十字军打爆。
+  - 在单位的屏幕位置点选，选中的是守护者（显示血条）。
+- **已知问题**：
+  - 名字显示为 `MISSING:`（RA3 的字符串表还没加载）。
+  - 没有命令按钮（CommandSet 未导入），也不能在工厂里建造；右键移动、攻击可用。
+  - 没有炮弹、开火特效、音效、阴影、死亡效果。
+  - xmake 不会因为 `ggc_memory.lib`（Rust）变化而重新链接 exe，改了内存池表后要碰一下任意源文件。
+
 ## 2026-10-17
 
 ### RA3 渲染第二步：修正骨骼，接上动画，按表达式计算渲染状态

@@ -12,6 +12,8 @@
 // Archives are read the way the engine mounts them: the .skudef chain, first archive wins.
 #include "Common/SageAssetDatabase.h"
 #include "Common/SageW3D.h"
+#include "Common/SageObjectImport.h"
+#include <set>
 
 #include <cstdio>
 #include <cstdlib>
@@ -291,6 +293,61 @@ int main(int argc, char **argv)
 				}
 			}
 		printf("animations: %zu (%zu failed)\n", anims, animFail);
+	}
+	if (const char *imp = getenv("IMPORT"))   // IMPORT=GameObjectName: the engine definitions SageObjectImport writes
+	{
+		const Sage::Asset *a = db.find("GameObject", imp);
+		if (!a)
+			printf("GameObject:%s not found\n", imp);
+		else
+		{
+			Sage::ImportOptions opt;
+			opt.find = [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); };
+			std::set<std::string> done;
+			Sage::ImportResult r;
+			Sage::importGameObject(*a, opt, done, r);
+			printf("%s%s%s%s", r.objectIni.c_str(), r.weaponIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str());
+			for (const std::string &s : r.skipped)
+				printf("skipped: %s\n", s.c_str());
+			for (const std::string &s : r.notes)
+				printf("note: %s\n", s.c_str());
+		}
+	}
+	if (const char *dump = getenv("DUMPASSET"))   // DUMPASSET=Type:Name[,Type:Name...] -> <Type>_<Name>.asset (decode_raw.py)
+	{
+		std::string list(dump);
+		for (size_t s = 0; s <= list.size();)
+		{
+			size_t e = list.find(',', s);
+			if (e == std::string::npos)
+				e = list.size();
+			std::string one = list.substr(s, e - s);
+			s = e + 1;
+			if (one.empty())
+				continue;
+			const Sage::Asset *a = db.find(one.substr(0, one.find(':')).c_str(), one.substr(one.find(':') + 1).c_str());
+			if (!a || a->size == 0)
+			{
+				printf("%s: not found\n", one.c_str());
+				continue;
+			}
+			// text header: name, then "refs N" lines "typeId instanceId", "relo N" offsets, then "data SIZE\n" + raw bytes
+			std::string file = one;
+			for (char &c : file)
+				if (c == ':' || c == '/' || c == '\\')
+					c = '_';
+			FILE *f = fopen((file + ".asset").c_str(), "wb");
+			fprintf(f, "%s\nrefs %u\n", a->name, a->refCount);
+			for (uint32_t k = 0; k < a->refCount; ++k)
+				fprintf(f, "%u %u\n", a->refs[k].typeId, a->refs[k].instanceId);
+			fprintf(f, "relo %u\n", a->relocationCount);
+			for (uint32_t k = 0; k < a->relocationCount; ++k)
+				fprintf(f, "%u\n", a->relocations[k]);
+			fprintf(f, "data %u\n", a->size);
+			fwrite(a->data, 1, a->size, f);
+			fclose(f);
+			printf("%s: %u bytes -> %s.asset\n", a->name, a->size, file.c_str());
+		}
 	}
 	if (const char *dump = getenv("DUMPMESH"))   // DUMPMESH=W3DMesh:NAME writes its positions to mesh.txt
 	{

@@ -192,6 +192,10 @@ public:
 	// Throws if the INI file is not found or is not read correctly.
 	UnsignedInt load( AsciiString filename, INILoadType loadType, Xfer *pXfer );
 
+	// Parse INI text held in memory; name is only used in messages.
+	// Throws like load() if the text is not read correctly.
+	UnsignedInt loadFromMemory( AsciiString name, const char *text, size_t length, INILoadType loadType, Xfer *pXfer );
+
 	static Bool isDeclarationOfType( AsciiString blockType, AsciiString blockName, char *bufferToCheck );
 	static Bool isEndOfBlock( char *bufferToCheck );
 
@@ -401,6 +405,8 @@ protected:
 	static Bool isValidINIFilename( const char *filename ); ///< is this a valid .ini filename
 
 	void prepFile( AsciiString filename, INILoadType loadType );
+	void prepMemory( AsciiString name, const char *text, size_t length, INILoadType loadType );
+	UnsignedInt parsePrepared();
 	void unPrepFile();
 
 	void readLine();

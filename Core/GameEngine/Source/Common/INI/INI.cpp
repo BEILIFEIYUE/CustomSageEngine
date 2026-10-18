@@ -381,7 +381,42 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 
 	s_xfer = pXfer;
 	prepFile(filename, loadType);
+	return parsePrepared();
+}
 
+//-------------------------------------------------------------------------------------------------
+/** Parse INI text held in memory (definitions made by the engine itself, e.g. imported RA3 objects) */
+//-------------------------------------------------------------------------------------------------
+UnsignedInt INI::loadFromMemory( AsciiString name, const char *text, size_t length, INILoadType loadType, Xfer *pXfer )
+{
+	setFPMode();
+
+	s_xfer = pXfer;
+	prepMemory(name, text, length, loadType);
+	return parsePrepared();
+}
+
+//-------------------------------------------------------------------------------------------------
+void INI::prepMemory( AsciiString name, const char *text, size_t length, INILoadType loadType )
+{
+	if( m_readBuffer != nullptr )
+	{
+		DEBUG_CRASH(( "INI::loadFromMemory, cannot parse '%s', a file is already open", name.str() ));
+		throw INI_FILE_ALREADY_OPEN;
+	}
+	// the buffer is owned (and deleted) like a file's contents
+	m_readBuffer = new char[length + 1];
+	memcpy(m_readBuffer, text, length);
+	m_readBuffer[length] = 0;
+	m_readBufferNext = 0;
+	m_readBufferUsed = (unsigned)length;
+	m_filename = name;
+	m_loadType = loadType;
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt INI::parsePrepared()
+{
 	try
 	{
 
@@ -411,8 +446,9 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 					} catch (...) {
 						DEBUG_CRASH(("Error parsing block '%s' in INI file '%s'", token, m_filename.str()) );
 						char buff[1024];
-						snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file '%s' (Line: '%s')\n",
-							m_filename.str(), currentLine.str());
+						// the block's first line, and the line number and first word where parsing stopped
+						snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file '%s' (Line: '%s', stopped at line %u '%s')\n",
+							m_filename.str(), currentLine.str(), (unsigned)m_lineNum, m_buffer);
 
 						throw INIException(buff);
 					}

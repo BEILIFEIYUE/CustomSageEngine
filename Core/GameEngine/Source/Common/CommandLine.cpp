@@ -1178,6 +1178,36 @@ Int parseRA3Anim(char *args[], Int num)
 	return 1;
 }
 
+// -ra3spawn <GameObject>[,<GameObject>...]: import RA3 game objects as engine objects (SageObjectImport)
+// and give one of each to the local player when a game starts
+Int parseRA3Spawn(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Spawn = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3skirmish <maps\name\name.map>: start a skirmish on that map (local player and one idle AI)
+Int parseRA3Skirmish(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Skirmish = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3test: scripted test of the spawned units (they move, then attack a target), logged to stderr
+Int parseRA3Test(char *args[], Int num)
+{
+	TheWritableGlobalData->m_ra3Test = TRUE;
+	return 1;
+}
+
 Int parseRA3Lang(char *args[], Int num)
 {
 	if (num > 1)
@@ -1273,6 +1303,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3view", parseRA3View },
 	{ "-ra3color", parseRA3Color },
 	{ "-ra3anim", parseRA3Anim },
+	{ "-ra3spawn", parseRA3Spawn },
+	{ "-ra3skirmish", parseRA3Skirmish },
+	{ "-ra3test", parseRA3Test },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

@@ -63,7 +63,10 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `w3danim.py` | W3DAnimation 运行时格式（Timecoded / 自适应 Delta）还原为逐帧通道 |
 | `art.py` | Texture（DDS）与 AudioFile |
 | `refpack.py` | RefPack 解压 |
-| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`） |
+| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageObjectImport.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset` |
+| `decode_raw.py` | 把 `DUMPASSET` 存下的资源解码成 XML（原版游戏的资源不用解包档案就能看） |
+| `layout.py` | 打印"Xml"组类型的编译布局（每个字段的偏移），引擎按固定偏移读这类类型时用 |
+| `gen_enums.py` | 从 XSD 生成 `Core/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名） |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |

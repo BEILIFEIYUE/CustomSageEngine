@@ -1,0 +1,46 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3Game.h -- Red Alert 3 game objects in the engine (first steps).
+//
+//   -ra3game <RA3 folder> -ra3spawn <GameObject>[,<GameObject>...]
+//       imports those RA3 game objects as engine objects (Common/SageObjectImport.h:
+//       RA3 modules mapped onto engine modules, drawn by RA3ModelDraw) and gives one
+//       of each to the local player when a game starts, next to its first unit.
+//   -ra3skirmish <maps\name\name.map>
+//       starts a skirmish on that map at once (local player against an idle easy AI).
+//   -ra3test
+//       scripted check of the spawned units: an enemy tank is placed out of range,
+//       the units drive towards it and then attack it; positions, turret angle,
+//       health and model conditions are logged to stderr ("[ra3game]").
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+namespace RA3Game
+{
+/// GameEngine::init, after the thing factory: import the -ra3spawn objects
+void importObjects();
+/// GameEngine::init, at the end: -ra3skirmish
+void startSkirmish();
+/// GameLogic::update, every logic frame: spawning and the test script
+void update();
+/// GameLogic: a game ended or was reset
+void reset();
+}

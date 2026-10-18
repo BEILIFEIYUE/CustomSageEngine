@@ -1,0 +1,321 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3ModelDraw.cpp -- see RA3ModelDraw.h.
+
+#include <windows.h>
+#include <stdlib.h>
+
+#include "Common/GameCommon.h"
+#include "Common/Geometry.h"
+#include "Common/ModelState.h"
+#include "Common/SageAssetStream.h"
+#include "Common/SageW3D.h"
+#include "Common/Thing.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "WW3D2/camera.h"
+#include "WW3D2/ww3d.h"
+#include "WWMath/matrix4.h"
+
+#include <cmath>
+#include <cstdio>
+
+namespace
+{
+RA3ModelDraw *s_first = nullptr;
+UnsignedInt s_frame = 1;            // render frame being collected by doDrawModule
+
+uint32_t idOf(const AsciiString &s)
+{
+	if (s.isEmpty())
+		return 0;
+	if (s.str()[0] == '#')
+		return (uint32_t)strtoul(s.str() + 1, nullptr, 16);
+	return Sage::instanceHash(s.str());
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDrawModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	ModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Model",           INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_model ) },
+		{ "TurretBone",      INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_turretBone ) },
+		{ "TurretPitchBone", INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_turretPitchBone ) },
+		{ "MoveAnimation",   INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_moveAnimation ) },
+		{ "IdleAnimation",   INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_idleAnimation ) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawModule( thing, moduleData )
+{
+	m_transform.Make_Identity();
+	m_visibleFrame = 0;
+	m_obscured = FALSE;
+	m_resolved = FALSE;
+	m_model = nullptr;
+	m_moveAnim = nullptr;
+	m_idleAnim = nullptr;
+	m_turretPivot = -1;
+	m_pitchPivot = -1;
+	m_animTime = 0;
+	m_currentAnim = nullptr;
+	m_lastRenderTime = 0;
+	m_prevDraw = nullptr;
+	m_nextDraw = s_first;
+	if (s_first)
+		s_first->m_prevDraw = this;
+	s_first = this;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3ModelDraw::~RA3ModelDraw()
+{
+	if (m_prevDraw)
+		m_prevDraw->m_nextDraw = m_nextDraw;
+	else if (s_first == this)
+		s_first = m_nextDraw;
+	if (m_nextDraw)
+		m_nextDraw->m_prevDraw = m_prevDraw;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::doDrawModule(const Matrix3D *transformMtx)
+{
+	m_transform = *transformMtx;
+	m_visibleFrame = s_frame;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::render(const void *viewPtr)
+{
+	using namespace RA3Render;
+	const RA3Render::View &view = *static_cast<const RA3Render::View *>(viewPtr);
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	if (!m_resolved)
+	{
+		m_resolved = TRUE;
+		const Model *m = RA3Render::model(idOf(d->m_model));
+		m_model = m;
+		if (m)
+		{
+			m_turretPivot = m->pivotIndex(d->m_turretBone.str());
+			m_pitchPivot = m->pivotIndex(d->m_turretPitchBone.str());
+			if (d->m_turretBone.isNotEmpty() && m_turretPivot < 0)
+				fprintf(stderr, "[ra3draw] %s: no pivot %s\n", m->container->name, d->m_turretBone.str());
+			if (d->m_turretPitchBone.isNotEmpty() && m_pitchPivot < 0)
+				fprintf(stderr, "[ra3draw] %s: no pivot %s\n", m->container->name, d->m_turretPitchBone.str());
+		}
+		if (d->m_moveAnimation.isNotEmpty())
+			m_moveAnim = RA3Render::animation(idOf(d->m_moveAnimation));
+		if (d->m_idleAnimation.isNotEmpty())
+			m_idleAnim = RA3Render::animation(idOf(d->m_idleAnimation));
+	}
+	const Model *model = static_cast<const Model *>(m_model);
+	if (!model)
+		return;
+
+	// object transform -> rotation + translation (scale is ignored)
+	const Matrix3D &t = m_transform;
+	float rows[3][3];
+	for (int i = 0; i < 3; ++i)
+	{
+		float len = 0;
+		for (int k = 0; k < 3; ++k)
+		{
+			rows[i][k] = t[k][i];
+			len += rows[i][k] * rows[i][k];
+		}
+		len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+		for (int k = 0; k < 3; ++k)
+			rows[i][k] *= len;
+	}
+	Xform world;
+	quatFromRows(rows, world.q);
+	world.t[0] = t[0][3];
+	world.t[1] = t[1][3];
+	world.t[2] = t[2][3];
+
+	const Drawable *draw = getDrawable();
+	const Object *obj = draw ? draw->getObject() : nullptr;
+	const ModelConditionFlags &cond = draw->getModelConditionFlags();
+
+	// animation
+	const UnsignedInt now = GetTickCount();
+	const Real dt = m_lastRenderTime ? (now - m_lastRenderTime) / 1000.0f : 0.0f;
+	m_lastRenderTime = now;
+	const Sage::W3DAnimationData *anim = static_cast<const Sage::W3DAnimationData *>(
+		cond.test(MODELCONDITION_MOVING) && m_moveAnim ? m_moveAnim : m_idleAnim);
+	if (anim != m_currentAnim)
+	{
+		m_currentAnim = anim;
+		m_animTime = 0;
+	}
+	m_animTime += dt < 0.25f ? dt : 0.25f;
+	float frame = 0;
+	if (anim && anim->frameCount)
+		frame = fmodf(m_animTime * (anim->frameRate ? anim->frameRate : 30), (float)anim->frameCount);
+
+	// turret
+	BoneControl controls[2];
+	unsigned controlCount = 0;
+	if (obj && obj->getAI() && (m_turretPivot >= 0 || m_pitchPivot >= 0))
+	{
+		Real angle = 0, pitch = 0;
+		if (obj->getAI()->getTurretRotAndPitch(TURRET_MAIN, &angle, &pitch))
+		{
+			if (m_turretPivot >= 0)
+			{
+				controls[controlCount].pivot = m_turretPivot;
+				qaxis(0, 0, 1, angle, controls[controlCount].q);
+				++controlCount;
+			}
+			if (m_pitchPivot >= 0)
+			{
+				controls[controlCount].pivot = m_pitchPivot;
+				qaxis(0, 1, 0, -pitch, controls[controlCount].q);
+				++controlCount;
+			}
+		}
+	}
+
+	std::vector<Xform> pivots;
+	pose(*model, world, anim, frame, controls, controlCount, pivots);
+	const unsigned rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
+	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
+	                    cond.test(MODELCONDITION_FIRING_C);
+	RA3Render::draw(*model, pivots, view, rgb, firing != FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::renderAll(CameraClass *camera)
+{
+	const UnsignedInt frame = s_frame++;
+	if (!camera || !s_first || !RA3Render::ready())
+		return;
+	RA3Render::View view;
+	Matrix3D v;
+	camera->Get_View_Matrix(&v);
+	Matrix4x4 p;
+	camera->Get_D3D_Projection_Matrix(&p);
+	const Matrix4x4 vp = p * Matrix4x4(v);     // column vectors: clip = P * V * world
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+			view.viewProj.m[i][j] = vp[j][i];
+	const Vector3 eye = camera->Get_Position();
+	view.eye[0] = eye.X;
+	view.eye[1] = eye.Y;
+	view.eye[2] = eye.Z;
+	int width = 0, height = 0, bits = 0;
+	bool windowed = true;
+	WW3D::Get_Render_Target_Resolution(width, height, bits, windowed);
+	Vector2 vmin, vmax;
+	camera->Get_Viewport(vmin, vmax);
+	view.x = (unsigned)(vmin.X * width);
+	view.y = (unsigned)(vmin.Y * height);
+	view.width = (unsigned)((vmax.X - vmin.X) * width);
+	view.height = (unsigned)((vmax.Y - vmin.Y) * height);
+	camera->Get_Zbuffer_Range(view.minZ, view.maxZ);
+	view.time = GetTickCount() / 1000.0f;
+	static int logged = 0;
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+		if (d->m_visibleFrame == frame && !d->m_obscured)
+		{
+			if (logged < 3)
+			{
+				++logged;
+				fprintf(stderr, "[ra3draw] drawing %s (viewport %u %u %u %u)\n", d->getDrawable()->getTemplate()->getName().str(),
+				        view.x, view.y, view.width, view.height);
+				fflush(stderr);
+			}
+			d->render(&view);
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
+Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fraction)
+{
+	Drawable *best = nullptr;
+	Real bestT = 2;
+	const Vector3 dir = end - start;
+	const Real dd = dir * dir;
+	if (dd <= 0)
+		return nullptr;
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+	{
+		if (d->m_visibleFrame + 2 < s_frame || d->m_obscured)
+			continue;
+		Drawable *draw = d->getDrawable();
+		const Object *obj = draw ? draw->getObject() : nullptr;
+		if (!draw || !obj || draw->isDrawableEffectivelyHidden())
+			continue;
+		const GeometryInfo &g = obj->getGeometryInfo();
+		const Coord3D *pos = obj->getPosition();
+		const Real height = g.getMaxHeightAbovePosition();
+		const Vector3 c(pos->x, pos->y, pos->z + height / 2);
+		Real r = g.getBoundingSphereRadius();
+		if (r < 1)
+			r = 1;
+		// |start + t dir - c| = r
+		const Vector3 oc = start - c;
+		const Real b = oc * dir, cc = oc * oc - r * r;
+		const Real disc = b * b - dd * cc;
+		if (disc < 0)
+			continue;
+		const Real t = (-b - sqrtf(disc)) / dd;
+		if (t < 0 || t > 1 || t >= bestT)
+			continue;
+		bestT = t;
+		best = draw;
+	}
+	if (best && fraction)
+		*fraction = bestT;
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::crc( Xfer *xfer )
+{
+	DrawModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::xfer( Xfer *xfer )
+{
+	const XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	DrawModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::loadPostProcess()
+{
+	DrawModule::loadPostProcess();
+}

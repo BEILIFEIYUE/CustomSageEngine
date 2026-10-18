@@ -95,6 +95,7 @@
 #include "WW3D2/predlod.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/Renderer.h"
+#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 
 #include "W3DDevice/GameClient/CameraShakeSystem.h"
 
@@ -1868,6 +1869,8 @@ void W3DView::draw()
 		if (m_isWireFrameEnabled)
 			W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_CLEAR_LINE);
 		W3DDisplay::m_3DScene->doRender( m_3DCamera );
+		// Red Alert 3 models are not in the W3D scene: they are drawn right after it
+		RA3ModelDraw::renderAll( m_3DCamera );
 		W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_DISABLE);
 		m_isWireFrameEnabled = m_nextWireFrameEnabled;
 	}
@@ -2512,6 +2515,14 @@ Drawable *W3DView::pickDrawable( const ICoord2D *screen, Bool forceAttack, PickT
 
 	if( W3DDisplay::m_3DScene->castRay( raytest, false, (Int)pickType ) )
 		renderObj = raytest.CollidedRenderObj;
+
+	// Red Alert 3 models are not W3D render objects: test their geometry, nearest hit wins
+	{
+		Real ra3Fraction = 1.0f;
+		Drawable *ra3 = RA3ModelDraw::pick( rayStart, rayEnd, &ra3Fraction );
+		if( ra3 && (renderObj == nullptr || ra3Fraction < result.Fraction) )
+			return ra3;
+	}
 
 	// for right now there is no drawable data in a render object which is			 	// if we've found a render object, return our drawable associated with it,
 

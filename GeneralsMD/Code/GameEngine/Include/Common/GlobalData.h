@@ -577,6 +577,9 @@ public:
 	AsciiString m_ra3View;		///< -ra3view: W3DContainer drawn by RA3ModelPreview
 	AsciiString m_ra3Color;		///< -ra3color: its team colour, RRGGBB
 	AsciiString m_ra3Anim;		///< -ra3anim: W3DAnimation to play (default: all for its skeleton, in turn)
+	AsciiString m_ra3Spawn;		///< -ra3spawn: RA3 GameObjects to import and give the local player at game start (comma list)
+	AsciiString m_ra3Skirmish;	///< -ra3skirmish: start a skirmish on this map at once (maps\x\x.map)
+	Bool m_ra3Test;				///< -ra3test: scripted test of the spawned RA3 units (move, then attack a target)
 
 	//-allAdvice feature
 	//Bool m_allAdvice;
