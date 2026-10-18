@@ -51,6 +51,20 @@
 
 ## 2026-10-18
 
+### 阶段 1.6（二）：网格三角形索引改为 32 位
+- **修改**：
+  - `TriIndex` 从 `Vector3i16` 改为 `Vector3i`。原代码里本来就留着这一行注释。
+  - 网格渲染器（`gfxrenderer.cpp`）拼装索引时的最小、最大顶点号和中间变量改为 `GfxIndex`，不再截断成 16 位。
+  - 蒙皮网格的流式顶点缓冲上限从 65535 提高到 2^20。超出的网格标记从 `0xffff` 改为 `-1`，因为偏移量现在可以超过 0xffff。
+  - `mesh.cpp`、`decalmsh.cpp`、`dynamesh.cpp` 里写索引时的 `(unsigned short)` 强制转换改为 `GfxIndex`。
+  - 删除 `AABTreeBuilderClass::Build_AABTree` 的 16 位重载：`TriIndex` 现在就是 `Vector3i`，两个重载重复了。
+- **结果**：W3D 网格不再受 65536 顶点的限制。
+- **验证**：
+  - 编译和 smoketest 全部通过。
+  - test1.rep 第 1500 帧与改动前逐像素一致。
+  - RA3 测试局正常。
+  - 回放 CRC 与基线一致。
+
 ### 阶段 1.6（一）：索引缓冲改为 32 位
 - **修改**：
   - 新类型 `GfxIndex`（32 位），定义在 `gfxindexbuffer.h`。

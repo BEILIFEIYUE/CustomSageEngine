@@ -87,7 +87,7 @@ public:
 typedef MultiListClass<PolyRemover>			PolyRemoverList;
 typedef MultiListIterator<PolyRemover>		PolyRemoverListIterator;
 
-#define VERTEX_BUFFER_OVERFLOW	0xffff		//'Generals' flag to signal when a mesh didn't fit in streaming vertex buffer.
+#define VERTEX_BUFFER_OVERFLOW	(-1)		//'Generals' flag to signal when a mesh didn't fit in streaming vertex buffer.
 
 /**
 ** PolyRenderTaskClass
@@ -985,9 +985,9 @@ public:
 		return mmc;
 	}
 
-	unsigned short* Get_Polygon_Array(unsigned pass)
+	TriIndex* Get_Polygon_Array(unsigned pass)
 	{
-		return (unsigned short*)polygon_array;
+		return polygon_array;
 	}
 };
 
@@ -1304,12 +1304,13 @@ void GfxSkinFVFCategoryContainer::Render()
 	GfxWrapper::Set_Vertex_Buffer(nullptr);	// Free up the reference to the current vertex buffer
 														// (in case it is the dynamic, which may have to be resized)
 
-	//'Generals' customization to allow more than 65535 vertices
+	//'Generals' customization to allow more than 65535 vertices.  Indices are 32-bit now; the
+	// clamp only bounds the size of one streaming vertex buffer, the rest is drawn in more batches.
+	const unsigned int MAX_SKIN_BATCH_VERTICES = 1u << 20;
 	unsigned int maxVertexCount=VisibleVertexCount;
-	if (maxVertexCount > 65535)
+	if (maxVertexCount > MAX_SKIN_BATCH_VERTICES)
 	{
-		//clamp vertex count to maximum size that can be indexed by 16-bit index
-		maxVertexCount = 65535;
+		maxVertexCount = MAX_SKIN_BATCH_VERTICES;
 	}
 
 	DynamicVBAccessClass vb(
@@ -1549,7 +1550,7 @@ unsigned GfxTextureCategoryClass::Add_Mesh(
 			stripify=false;
 		}
 #endif // ;
-		const TriIndex* src_indices=(const TriIndex*)split_table.Get_Polygon_Array(pass);//mmc->Get_Polygon_Array();
+		const TriIndex* src_indices=split_table.Get_Polygon_Array(pass);//mmc->Get_Polygon_Array();
 
 		if (stripify) {
 			int* triangles=W3DNEWARRAY int[index_count];
@@ -1594,16 +1595,16 @@ unsigned GfxTextureCategoryClass::Add_Mesh(
 					IndexBufferClass::AppendLockClass l(index_buffer,index_offset,index_count);
 					GfxIndex* dst_indices=l.Get_Index_Array();
 
-					unsigned short vmin=0xffff;
-					unsigned short vmax=0;
+					GfxIndex vmin=0xffffffff;
+					GfxIndex vmax=0;
 
 					/*
 					** Iterate over the polys for this pass, adding each one that matches this texture+material+shader
 					*/
 					for (unsigned i=0;i<index_count;++i) {
-						unsigned short idx;
+						GfxIndex idx;
 
-						idx=(unsigned short)(strip[i+1]);
+						idx=(GfxIndex)(strip[i+1]);
 						vmin=MIN(vmin,idx);
 						vmax=MAX(vmax,idx);
 						*dst_indices++=idx;
@@ -1633,8 +1634,8 @@ unsigned GfxTextureCategoryClass::Add_Mesh(
 			IndexBufferClass::AppendLockClass l(index_buffer,index_offset,index_count);
 			GfxIndex* dst_indices=l.Get_Index_Array();
 
-			unsigned short vmin=0xffff;
-			unsigned short vmax=0;
+			GfxIndex vmin=0xffffffff;
+			GfxIndex vmax=0;
 
 			/*
 			** Iterate over the polys for this pass, adding each one that matches this texture+material+shader
@@ -1648,21 +1649,21 @@ unsigned GfxTextureCategoryClass::Add_Mesh(
 				ShaderClass shd=split_table.Peek_Shader(i,pass);
 
 				if (all_textures_same && Equal_Material(mat,material) && shd==shader) {
-					unsigned short idx;
+					GfxIndex idx;
 
-					idx=(unsigned short)(src_indices[i][0]+vertex_offset);
+					idx=(GfxIndex)(src_indices[i][0]+vertex_offset);
 					vmin=MIN(vmin,idx);
 					vmax=MAX(vmax,idx);
 					*dst_indices++=idx;
 //					WWDEBUG_SAY(("%d, ",idx));
 
-					idx=(unsigned short)(src_indices[i][1]+vertex_offset);
+					idx=(GfxIndex)(src_indices[i][1]+vertex_offset);
 					vmin=MIN(vmin,idx);
 					vmax=MAX(vmax,idx);
 					*dst_indices++=idx;
 //					WWDEBUG_SAY(("%d, ",idx));
 
-					idx=(unsigned short)(src_indices[i][2]+vertex_offset);
+					idx=(GfxIndex)(src_indices[i][2]+vertex_offset);
 					vmin=MIN(vmin,idx);
 					vmax=MAX(vmax,idx);
 					*dst_indices++=idx;

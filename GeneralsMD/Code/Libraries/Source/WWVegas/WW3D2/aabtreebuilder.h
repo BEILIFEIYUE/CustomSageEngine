@@ -63,8 +63,7 @@ public:
 	AABTreeBuilderClass();
 	~AABTreeBuilderClass();
 
-	void					Build_AABTree(int polycount,TriIndex * polys,int vertcount,Vector3 * verts);
-	void					Build_AABTree(int polycount,Vector3i* polys,int vertcount,Vector3 * verts);
+	void					Build_AABTree(int polycount,Vector3i* polys,int vertcount,Vector3 * verts);	// TriIndex is Vector3i
 	void					Export(ChunkSaveClass & csave);
 
 	int					Node_Count();

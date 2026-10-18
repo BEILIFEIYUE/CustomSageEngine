@@ -240,9 +240,9 @@ void DynamicMeshModel::Render(RenderInfoClass & rinfo)
 		GfxIndex * indices = lock.Get_Index_Array();
 		for (int i=0; i < DynamicMeshPNum; i++)
 		{
-			indices[i*3 + 0] = (unsigned short)tris[i][0];
-			indices[i*3 + 1] = (unsigned short)tris[i][1];
-			indices[i*3 + 2] = (unsigned short)tris[i][2];
+			indices[i*3 + 0] = (GfxIndex)tris[i][0];
+			indices[i*3 + 1] = (GfxIndex)tris[i][1];
+			indices[i*3 + 2] = (GfxIndex)tris[i][2];
 		}
 
 	}
@@ -265,10 +265,10 @@ void DynamicMeshModel::Render(RenderInfoClass & rinfo)
 		*/
 
 		// The vertex index range used
-		unsigned short min_vert_idx = DynamicMeshVNum - 1;
-		unsigned short max_vert_idx = 0;
-		unsigned short start_tri_idx = 0;
-		unsigned short cur_tri_idx = 0;
+		unsigned min_vert_idx = DynamicMeshVNum - 1;
+		unsigned max_vert_idx = 0;
+		unsigned start_tri_idx = 0;
+		unsigned cur_tri_idx = 0;
 
 		bool done = false;
 		bool texture_changed = false;
@@ -343,13 +343,13 @@ void DynamicMeshModel::Render(RenderInfoClass & rinfo)
 
 			// Add vertex indices of tri[cur_tri_idx] to min_vert_idx, max_vert_idx
 			const TriIndex &tri = tris[cur_tri_idx];
-			unsigned short min_idx = (unsigned short)MIN(MIN(tri.I, tri.J), tri.K);
-			unsigned short max_idx = (unsigned short)MAX(MAX(tri.I, tri.J), tri.K);
+			unsigned min_idx = (unsigned)MIN(MIN(tri.I, tri.J), tri.K);
+			unsigned max_idx = (unsigned)MAX(MAX(tri.I, tri.J), tri.K);
 			min_vert_idx = MIN(min_vert_idx, min_idx);
 			max_vert_idx = MAX(max_vert_idx, max_idx);
 
 			// Check the next triangle to see if the current run has ended.
-			unsigned short next_tri_idx = cur_tri_idx + 1;
+			unsigned next_tri_idx = cur_tri_idx + 1;
 			done = next_tri_idx >= DynamicMeshPNum;
 			if (done) {
 				texture_changed = false;

@@ -927,9 +927,9 @@ void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass *
 					unsigned v1 = polys[temp_apt[i]].J;
 					unsigned v2 = polys[temp_apt[i]].K;
 
-					indices[i*3 + 0] = (unsigned short)v0;
-					indices[i*3 + 1] = (unsigned short)v1;
-					indices[i*3 + 2] = (unsigned short)v2;
+					indices[i*3 + 0] = (GfxIndex)v0;
+					indices[i*3 + 1] = (GfxIndex)v1;
+					indices[i*3 + 2] = (GfxIndex)v2;
 
 					min_v = WWMath::Min(v0,min_v);
 					min_v = WWMath::Min(v1,min_v);

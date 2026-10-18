@@ -61,8 +61,8 @@ class HTreeClass;
 class RenderInfoClass;
 
 // Define which kind of index vector to use (16- or 32 bit)
-typedef Vector3i16 TriIndex;
-//typedef Vector3i TriIndex;
+typedef Vector3i TriIndex;	// 32-bit vertex indices: meshes may have more than 65536 vertices
+
 
 /*
 ** The following two defines control two space-saving optimizations.  In Renegade I've found
