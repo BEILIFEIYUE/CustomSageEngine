@@ -40,6 +40,7 @@
 #pragma once
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
+#include "Common/GameCommon.h"
 #include "Common/Science.h"
 #include "Common/Upgrade.h"
 
@@ -175,6 +176,7 @@ public:
 	virtual void xferScienceVec( ScienceVec *scienceVec );
 	virtual void xferKindOf( KindOfType *kindOfData );
 	virtual void xferUpgradeMask( UpgradeMaskType *upgradeMaskData );
+	virtual void xferPlayerMask( PlayerMaskType *playerMaskData );	///< stored in 16 bits, as the original game did
 	virtual void xferUser( void *data, Int dataSize );
 	virtual void xferMatrix3D( Matrix3D* mtx );
 	virtual void xferMapName( AsciiString *mapNameData );

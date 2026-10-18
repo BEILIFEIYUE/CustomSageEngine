@@ -3437,7 +3437,7 @@ void Object::maskObject( Bool mask )
 	//
 
 	if (mask)
-		TheGameLogic->deselectObject(this, ~getControllingPlayer()->getPlayerMask(), TRUE);
+		TheGameLogic->deselectObject(this, ~getControllingPlayer()->getPlayerMask() & PLAYERMASK_ALL, TRUE);
 
 }
 
@@ -4228,7 +4228,7 @@ void Object::xfer( Xfer *xfer )
 	xfer->xferUser( m_visionSpiedBy, sizeof( Int ) * MAX_PLAYER_COUNT );
 
 	// vision spied by mask
-	xfer->xferUser( &m_visionSpiedMask, sizeof( PlayerMaskType ) );
+	xfer->xferPlayerMask( &m_visionSpiedMask );
 
 	// sighting info, last threat
 	// John M says we don't need to save this (CBD)

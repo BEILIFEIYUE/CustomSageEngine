@@ -111,14 +111,17 @@ enum
 // ----------------------------------------------------------------------------------------------
 /**
 	a bitmask that can uniquely represent each player.
+
+	OpenCNC: 32 bits wide, so MAX_PLAYER_COUNT can grow past 16 (6v6).  Saves and CRCs still store
+	the mask in 16 bits (Xfer::xferPlayerMask) while MAX_PLAYER_COUNT is 16; raising it must change
+	that format behind a version.  (The old "#if MAX_PLAYER_COUNT <= 16" never tested anything: the
+	preprocessor does not see enum values.)
 */
-#if MAX_PLAYER_COUNT <= 16
-	typedef UnsignedShort PlayerMaskType;
-	const PlayerMaskType PLAYERMASK_ALL = 0xffff;
-	const PlayerMaskType PLAYERMASK_NONE = 0x0;
-#else
-	#error "this is the wrong size"
-#endif
+typedef UnsignedInt PlayerMaskType;
+const PlayerMaskType PLAYERMASK_NONE = 0x0;
+const PlayerMaskType PLAYERMASK_ALL = (MAX_PLAYER_COUNT >= 32) ? 0xffffffffu : ((1u << MAX_PLAYER_COUNT) - 1u);
+static_assert(MAX_PLAYER_COUNT <= sizeof(PlayerMaskType) * 8, "PlayerMaskType has too few bits for MAX_PLAYER_COUNT");
+static_assert(MAX_PLAYER_COUNT <= 16, "raising MAX_PLAYER_COUNT needs a new player mask format in Xfer::xferPlayerMask");
 
 // ----------------------------------------------------------------------------------------------
 enum

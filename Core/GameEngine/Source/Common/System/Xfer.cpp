@@ -842,6 +842,21 @@ void Xfer::xferUpgradeMask( UpgradeMaskType *upgradeMaskData )
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+/** Player masks are 32 bits in memory but stored in 16, the original size, so saves and CRCs
+	keep their layout (MAX_PLAYER_COUNT is 16, see GameCommon.h). */
+// ------------------------------------------------------------------------------------------------
+void Xfer::xferPlayerMask( PlayerMaskType *playerMaskData )
+{
+	DEBUG_ASSERTCRASH( (*playerMaskData >> 16) == 0 || getXferMode() == XFER_LOAD, ("xferPlayerMask - player mask %08X does not fit in 16 bits", *playerMaskData) );
+	UnsignedShort stored = (UnsignedShort)*playerMaskData;
+	xferUnsignedShort( &stored );
+	if( getXferMode() == XFER_LOAD )
+		*playerMaskData = stored;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
 void Xfer::xferUser( void *data, Int dataSize )
 {
 

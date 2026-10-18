@@ -5884,7 +5884,7 @@ void SightingInfo::xfer( Xfer *xfer )
 	xfer->xferReal( &m_howFar );
 
 	// for whom
-	xfer->xferUser( &m_forWhom, sizeof( PlayerMaskType ) );
+	xfer->xferPlayerMask( &m_forWhom );
 
 	// how much
 	xfer->xferUnsignedInt( &m_data );

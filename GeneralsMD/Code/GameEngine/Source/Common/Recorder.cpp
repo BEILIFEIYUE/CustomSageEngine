@@ -52,6 +52,8 @@
 #include "Lib/PathUtil.h"
 
 constexpr const char s_genrep[] = "GENREP";
+constexpr const char s_ocnrep[] = "OCNREP";		// same length as GENREP
+static_assert(sizeof(s_ocnrep) == sizeof(s_genrep), "the replay magics must have the same length");
 constexpr const UnsignedInt replayBufferBytes = 8192;
 
 Int REPLAY_CRC_INTERVAL = 100;
@@ -67,7 +69,9 @@ const char *lastReplayFileName = "00000000";	// a name the user is unlikely to e
 typedef int32_t replay_time_t;
 
 static time_t startTime;
-static const UnsignedInt startTimeOffset = 6;
+// Offsets of the header fields patched while recording, in the format being written (OCNREP:
+// magic, format version, slot count, then the fields of the retail layout).
+static const UnsignedInt startTimeOffset = 6 + sizeof(UnsignedInt) + sizeof(UnsignedInt);
 static const UnsignedInt endTimeOffset = startTimeOffset + sizeof(replay_time_t);
 static const UnsignedInt frameCountOffset = endTimeOffset + sizeof(replay_time_t);
 static const UnsignedInt desyncOffset = frameCountOffset + sizeof(UnsignedInt);
@@ -349,6 +353,7 @@ RecorderClass::RecorderClass()
 	m_archiveReplays = FALSE;
 	m_nextFrame = 0;
 	m_wasDesync = FALSE;
+	m_replayFormatVersion = REPLAY_FORMAT_CURRENT;
 	init(); // just for the heck of it.
 }
 
@@ -540,7 +545,12 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 		return;
 	}
 	// TheSuperHackers @info the null terminator needs to be ignored to maintain retail replay file layout
-	m_file->writeFormat("%s", s_genrep);
+	// OpenCNC: the magic is OCNREP, followed by the format version and the slot count.
+	m_file->writeFormat("%s", s_ocnrep);
+	UnsignedInt formatVersion = REPLAY_FORMAT_CURRENT;
+	UnsignedInt slotCount = MAX_SLOTS;
+	m_file->write(&formatVersion, sizeof(formatVersion));
+	m_file->write(&slotCount, sizeof(slotCount));
 
 	//
 	// save space for stats to be filled in.
@@ -864,11 +874,28 @@ Bool RecorderClass::readReplayHeader(ReplayHeader& header, const AsciiString& fi
 		return FALSE;
 	}
 
-	// Read the GENREP header.
+	// Read the GENREP / OCNREP header.
 	char genrep[sizeof(s_genrep) - 1] = {0};
 	m_file->read( &genrep, sizeof(s_genrep) - 1 );
-	if ( strncmp(genrep, s_genrep, sizeof(s_genrep) - 1 ) != 0 ) {
-		DEBUG_LOG(("RecorderClass::readReplayHeader - replay file did not have GENREP at the start."));
+	if ( strncmp(genrep, s_genrep, sizeof(s_genrep) - 1 ) == 0 ) {
+		header.formatVersion = REPLAY_FORMAT_RETAIL;
+		header.slotCount = MAX_SLOTS;
+	}
+	else if ( strncmp(genrep, s_ocnrep, sizeof(s_ocnrep) - 1 ) == 0 ) {
+		header.formatVersion = 0;
+		header.slotCount = 0;
+		m_file->read(&header.formatVersion, sizeof(header.formatVersion));
+		m_file->read(&header.slotCount, sizeof(header.slotCount));
+		if (header.formatVersion < REPLAY_FORMAT_OCN1 || header.formatVersion > REPLAY_FORMAT_CURRENT ||
+		    header.slotCount == 0 || header.slotCount > MAX_SLOTS) {
+			DEBUG_LOG(("RecorderClass::readReplayHeader - unsupported replay format %u with %u slots.", header.formatVersion, header.slotCount));
+			m_file->close();
+			m_file = nullptr;
+			return FALSE;
+		}
+	}
+	else {
+		DEBUG_LOG(("RecorderClass::readReplayHeader - replay file did not have GENREP or OCNREP at the start."));
 		m_file->close();
 		m_file = nullptr;
 		return FALSE;
@@ -887,7 +914,9 @@ Bool RecorderClass::readReplayHeader(ReplayHeader& header, const AsciiString& fi
 	m_file->read(&header.quitEarly, sizeof(header.quitEarly));
 	for (Int i=0; i<MAX_SLOTS; ++i)
 	{
-		m_file->read(&(header.playerDiscons[i]), sizeof(Bool));
+		header.playerDiscons[i] = FALSE;
+		if ((UnsignedInt)i < header.slotCount)
+			m_file->read(&(header.playerDiscons[i]), sizeof(Bool));
 	}
 
 	// Read the Replay Name.  We don't actually do anything with it.  Oh well.
@@ -1142,6 +1171,11 @@ void RecorderClass::loadQueuedReplay()
  * Start playback of the file. Return true or false depending on if the file is
  * a valid replay file or not.
  */
+UnsignedInt RecorderClass::getReplayFormatVersion() const
+{
+	return isPlaybackMode() ? m_replayFormatVersion : (UnsignedInt)REPLAY_FORMAT_CURRENT;
+}
+
 Bool RecorderClass::playbackFile(AsciiString filename)
 {
 	if (!m_doingAnalysis)
@@ -1158,6 +1192,8 @@ Bool RecorderClass::playbackFile(AsciiString filename)
 	{
 		return FALSE;
 	}
+	m_replayFormatVersion = header.formatVersion;
+	DEBUG_LOG(("RecorderClass::playbackFile - replay format %u, %u slots", header.formatVersion, header.slotCount));
 
 #ifdef DEBUG_CRASHING
 	Bool versionStringDiff = header.versionString != TheVersion->getUnicodeVersion();

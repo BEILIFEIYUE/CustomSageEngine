@@ -51,6 +51,25 @@
 
 ## 2026-10-18
 
+### 阶段 1.8：数值上限整理，回放版本号
+- **现状调查**：位集合基本都已是类型化的 `BitFlags`（KindOf、ModelCondition、ObjectStatus、Disabled、SpecialPower、WeaponSet、ArmorSet、DamageType、Upgrade 已扩到 512）。头文件里的数组基本都按命名常量或枚举定义，没有写死的 8/16。唯一的例外是玩家掩码。
+- **玩家掩码**：
+  - `PlayerMaskType` 从 16 位改为 32 位，`PLAYERMASK_ALL` 按 `MAX_PLAYER_COUNT` 计算，并用 `static_assert` 检查位数够用。
+  - 原来的 `#if MAX_PLAYER_COUNT <= 16` 从来没起作用：预处理器看不到枚举值，条件恒为真。
+  - 存档和 CRC 仍按 16 位存（新增 `Xfer::xferPlayerMask`，替换 4 处 `xferUser(&mask, sizeof(PlayerMaskType))`），字节与原来完全相同。`MAX_PLAYER_COUNT` 仍为 16；6v6 阶段提高它时，必须同时给这个格式加版本（已用 `static_assert` 拦住）。
+  - `Object.cpp` 里取反的掩码（`~mask`）与 `PLAYERMASK_ALL` 相与，避免高位多出不存在的玩家。
+- **回放版本号**：
+  - 新录的回放以 `OCNREP` 开头（与 `GENREP` 同长），后跟格式版本（当前 1）和槽位数（当前 8），其余布局不变。录制时回填的字段偏移相应后移 8 字节。
+  - 读取时两种都接受：`GENREP` 为版本 0、8 个槽位；`OCNREP` 检查版本和槽位数。
+  - `RecorderClass::getReplayFormatVersion()`：播放时返回该回放的格式，否则返回当前格式。以后改变模拟结果的改动可以按它分支，让老回放照旧播放。
+  - 代价：原版游戏和只认 `GENREP` 的第三方工具读不了新回放。
+- **验证**：
+  - 编译和 smoketest 全部通过。
+  - test1.rep（GENREP）回放 CRC 与基线一致。
+  - 新录一局普通遭遇战（`-ra3skirmish maps\floodedplains\floodedplains.map`，不加 RA3 参数）：文件头为 `OCNREP`、版本 1、8 个槽位；无界面回放全部 11 个 CRC 点一致。
+  - 无界面回放结束时退出码 139，test1.rep 也一样，是原有现象，与本次无关。
+  - 带 `-ra3spawn/-ra3test` 录的回放播放时在第 100 帧失步：测试注入的单位不进回放，与格式无关。
+
 ### 阶段 1.7：渲染频率与逻辑频率分开，渲染插值
 - **问题**：原版每画一帧就跑一次逻辑，帧率上限就是游戏速度（默认 30）。上游已经能让渲染比逻辑快（逻辑时间缩放），粒子也已经插值，但单位位置只在逻辑帧变化，画面以 30 Hz 跳动。
 - **修改**：

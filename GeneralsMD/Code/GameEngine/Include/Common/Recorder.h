@@ -139,9 +139,22 @@ public:
 	void handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool fromPlayback);
 
 	// read in info relating to a replay, conditionally setting up m_file for playback
+	// Replay file formats.  RETAIL ("GENREP") is the original layout; later formats start with
+	// "OCNREP", a format version and the number of slots.  Code that changes the simulation for new
+	// replays can ask getReplayFormatVersion() so that older replays still play back the same.
+	enum
+	{
+		REPLAY_FORMAT_RETAIL = 0,
+		REPLAY_FORMAT_OCN1 = 1,		///< OCNREP, format version + slot count after the magic
+		REPLAY_FORMAT_CURRENT = REPLAY_FORMAT_OCN1
+	};
+	UnsignedInt getReplayFormatVersion() const;	///< the playing replay's format, or the current one when recording / playing live
+
 	struct ReplayHeader
 	{
 		AsciiString filename;
+		UnsignedInt formatVersion;
+		UnsignedInt slotCount;
 		UnicodeString replayName;
 		SYSTEMTIME timeVal;
 		UnicodeString versionString;
@@ -215,6 +228,7 @@ protected:
 	UnsignedInt m_playbackFrameCount;
 
 	ReplayGameInfo m_gameInfo;
+	UnsignedInt m_replayFormatVersion;									///< format of the replay being played back
 	Bool m_wasDesync;
 
 	Bool m_doingAnalysis;
