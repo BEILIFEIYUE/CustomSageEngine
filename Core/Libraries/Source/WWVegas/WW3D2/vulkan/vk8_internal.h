@@ -101,6 +101,7 @@ namespace vk8 {
     X(CmdBindVertexBuffers) \
     X(CmdBindIndexBuffer) \
     X(CmdDraw) \
+    X(CmdPushConstants) \
     X(CmdDrawIndexed) \
     X(CmdSetViewport) \
     X(CmdSetScissor) \
@@ -236,6 +237,7 @@ struct State {
     // --- current frame --------------------------------------------------------
     bool            frameOpen = false;
     bool            frameInScene = false;   // drawing into sceneImage (before VK8_EndScene)
+    int             aaMode = 0;             // VK8_AntiAliasing
     uint32_t        frameImage = 0;
     VkCommandBuffer frameCmd = VK_NULL_HANDLE;
     uint64_t        frameSerial = 0;     // frames submitted so far
@@ -364,6 +366,11 @@ void DestroyPrograms();                     // vk8_program.cpp
 void DestroyProgramPipelines();
 void ResetProgramDescriptors();
 int  DrawProgramImpl(const VK8_ProgramDraw* draw);
+
+bool PostProcessActive();                   // vk8_post.cpp: post-process the scene this frame?
+void RecordPostProcess(VkCommandBuffer cmd);
+void DestroyPostPipelines();
+void DestroyPostResources();
 
 bool InitTextureResources();                // vk8_texture.cpp
 void DestroyTextureResources();

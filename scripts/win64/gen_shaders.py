@@ -27,6 +27,8 @@ OUT = os.path.join(VKDIR, "vk8_shaders_spv.h")
 SHADERS = [
     ("ff.vert", "kVk8_ff_vert"),
     ("ff.frag", "kVk8_ff_frag"),
+    ("post.vert", "kVk8_post_vert"),
+    ("post_fxaa.frag", "kVk8_post_fxaa_frag"),
 ]
 
 glslang = sys.argv[1] if len(sys.argv) > 1 else (shutil.which("glslangValidator") or "glslangValidator")

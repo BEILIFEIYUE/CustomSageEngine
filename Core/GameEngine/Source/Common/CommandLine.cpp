@@ -497,6 +497,17 @@ Int parseRenderFps(char *args[], int num)
 	return 1;
 }
 
+// OpenCNC: -aa <none|fxaa> selects the anti-aliasing of the 3D scene (overrides Options.ini).
+Int parseAntiAliasing(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_antiAliasing = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 Int parseYRes(char *args[], int num)
 {
 	if (num > 1)
@@ -1304,6 +1315,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.
 	{ "-xres", parseXRes },
 	{ "-renderFps", parseRenderFps },
+	{ "-aa", parseAntiAliasing },
 	{ "-yres", parseYRes },
 	{ "-fullVersion", parseFullVersion },
 	{ "-particleEdit", parseParticleEdit },

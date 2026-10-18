@@ -118,7 +118,8 @@ public:
 	Bool m_useFpsLimit;
 	Bool m_dumpAssetUsage;
 	Int m_framesPerSecondLimit;
-	Int m_renderFramesPerSecond;		///< -renderFps: render rate above the logic rate; -1 = from Options.ini / the display, 0 = one draw per logic frame
+	Int m_renderFramesPerSecond;
+	AsciiString m_antiAliasing;				///< -aa: none / fxaa; empty = AntiAliasing in Options.ini		///< -renderFps: render rate above the logic rate; -1 = from Options.ini / the display, 0 = one draw per logic frame
 	Int	m_chipSetType;	///<See W3DShaderManager::ChipsetType for options
 
 	// TheSuperHackers @feature helmutbuhler 11/04/2025

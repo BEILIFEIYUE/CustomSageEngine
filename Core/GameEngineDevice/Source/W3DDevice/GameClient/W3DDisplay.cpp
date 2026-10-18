@@ -96,6 +96,7 @@ static void drawFramerateBar();
 #include "WW3D2/render2dsentence.h"
 #include "WW3D2/sortingrenderer.h"
 #include "gfxprogram.h"
+#include "Common/OptionPreferences.h"
 #include "WW3D2/textureloader.h"
 #include "WW3D2/gfxwebbrowser.h"
 #include "WW3D2/mesh.h"
@@ -739,6 +740,25 @@ void W3DDisplay::init2DScene()
 
 }
 
+// applyAntiAliasingOption ====================================================
+/** -aa on the command line, else AntiAliasing in Options.ini: None (default) or FXAA. */
+//=============================================================================
+static void applyAntiAliasingOption()
+{
+	AsciiString choice = TheGlobalData->m_antiAliasing;
+	if (choice.isEmpty())
+	{
+		OptionPreferences prefs;
+		OptionPreferences::const_iterator it = prefs.find("AntiAliasing");
+		if (it != prefs.end())
+			choice = it->second;
+	}
+	Int mode = VK8_AA_NONE;
+	if (choice.compareNoCase("fxaa") == 0)
+		mode = VK8_AA_FXAA;
+	GfxSetAntiAliasing(mode);
+}
+
 // W3DDisplay::init ===========================================================
 /** Initialize or re-initialize the W3D display system.  Here we need to
   * create our window, and get our 3D hardware setup and online */
@@ -838,6 +858,7 @@ void W3DDisplay::init()
 		WW3D::Set_Screen_UV_Bias( TRUE );  ///< this makes text look good :)
 
 		setWindowed( TheGlobalData->m_windowed );
+		applyAntiAliasingOption();
 
 		// create a 2D renderer helper
 		m_2DRender = NEW Render2DClass;

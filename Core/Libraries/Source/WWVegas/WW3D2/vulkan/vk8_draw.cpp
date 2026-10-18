@@ -592,6 +592,7 @@ void vk8::DestroyPipelines()
     g.pipelines.clear();
     g.boundPipeline = VK_NULL_HANDLE;
     DestroyProgramPipelines();   // shader programs are built against the same render pass
+    DestroyPostPipelines();
 }
 
 void vk8::ResetFrameDescriptors()
@@ -609,6 +610,7 @@ void vk8::DestroyDrawResources()
     if (g.device == VK_NULL_HANDLE) return;
     DestroyPipelines();
     DestroyPrograms();
+    DestroyPostResources();
     for (VkDescriptorPool pool : g.descriptorPools) g_api.DestroyDescriptorPool(g.device, pool, nullptr);
     g.descriptorPools.clear();
     g.descriptorPoolInUse = 0;

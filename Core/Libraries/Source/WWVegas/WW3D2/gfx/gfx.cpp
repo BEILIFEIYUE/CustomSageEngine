@@ -136,3 +136,13 @@ void GfxEndScene()
 {
     VK8_EndScene();
 }
+
+void GfxSetAntiAliasing(int mode)
+{
+    VK8_SetAntiAliasing(mode);
+}
+
+int GfxGetAntiAliasing()
+{
+    return VK8_GetAntiAliasing();
+}

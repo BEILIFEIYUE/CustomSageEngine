@@ -103,6 +103,14 @@ int  VK8_Present(void);                                     // 1 on success
 // Without a call the switch happens at VK8_Present.
 void VK8_EndScene(void);
 
+// Anti-aliasing of the 3D scene (applied at VK8_EndScene; the interface is not affected).
+typedef enum VK8_AntiAliasing {
+    VK8_AA_NONE = 0,
+    VK8_AA_FXAA = 1
+} VK8_AntiAliasing;
+void VK8_SetAntiAliasing(int mode);     // VK8_AntiAliasing; unsupported values mean none
+int  VK8_GetAntiAliasing(void);
+
 // Clears colour, depth and/or stencil (VK8_CLEAR_* flags).  `rects` are window
 // rectangles already clipped to the viewport; with count 0 the whole target is
 // cleared.  A whole-target clear before anything was drawn this frame becomes
