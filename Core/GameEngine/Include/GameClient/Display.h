@@ -94,6 +94,10 @@ public:
 	virtual Int getDisplayModeCount() {return 0;}	///<return number of display modes/resolutions supported by video card.
 	virtual void getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, Int *bitDepth) {}	///<return description of mode
  	virtual void setGamma(Real gamma, Real bright, Real contrast, Bool calibrate) {};
+	// OpenCNC: anti-aliasing of the 3D scene, by its Options.ini "AntiAliasing" value
+	// ("0" = off, "FXAA", "SMAA", "TAA", or the MSAA sample count "2" / "4" / "8").
+	virtual void setAntiAliasing( const char *mode ) {}
+	virtual Bool isAntiAliasingAvailable( const char *mode ) { return FALSE; }
 	virtual Bool testMinSpecRequirements(Bool *videoPassed, Bool *cpuPassed, Bool *memPassed,StaticGameLODLevel *idealVideoLevel=nullptr, Real *cpuTime=nullptr) {*videoPassed=*cpuPassed=*memPassed=true; return true;}
 	virtual void doSmartAssetPurgeAndPreload(const char* usageFileName) = 0;
 #if defined(RTS_DEBUG)

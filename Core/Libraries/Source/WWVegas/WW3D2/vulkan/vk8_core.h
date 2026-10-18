@@ -110,10 +110,12 @@ typedef enum VK8_AntiAliasing {
     VK8_AA_MSAA2 = 2,
     VK8_AA_MSAA4 = 3,
     VK8_AA_MSAA8 = 4,
-    VK8_AA_TAA   = 5      // temporal: jittered frames blended into a reprojected history
+    VK8_AA_TAA   = 5,     // temporal: jittered frames blended into a reprojected history
+    VK8_AA_SMAA  = 6      // morphological: edges found in the image, staircases rebuilt as lines
 } VK8_AntiAliasing;
 void VK8_SetAntiAliasing(int mode);     // VK8_AntiAliasing; unsupported values mean none
 int  VK8_GetAntiAliasing(void);
+int  VK8_AntiAliasingAvailable(int mode);   // 1 when the mode works on this device (after VK8_Init)
 
 // The main 3D camera of this frame, for temporal anti-aliasing: its D3D view and
 // projection matrices (row-major, row vectors) and the viewport it draws into

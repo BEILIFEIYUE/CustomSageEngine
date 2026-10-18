@@ -740,8 +740,30 @@ void W3DDisplay::init2DScene()
 
 }
 
+// antiAliasingModeFromString =================================================
+/** An anti-aliasing setting -- "None" / "0", "FXAA", "SMAA", "TAA", "MSAA2/4/8", or
+  * the MSAA sample count "2" / "4" / "8" the upstream options menu stores -- as a
+  * VK8_AntiAliasing mode. */
+//=============================================================================
+static Int antiAliasingModeFromString(const AsciiString& choice)
+{
+	if (choice.compareNoCase("fxaa") == 0)
+		return VK8_AA_FXAA;
+	if (choice.compareNoCase("smaa") == 0)
+		return VK8_AA_SMAA;
+	if (choice.compareNoCase("taa") == 0)
+		return VK8_AA_TAA;
+	if (choice.compareNoCase("msaa2") == 0 || choice.compareNoCase("2") == 0)
+		return VK8_AA_MSAA2;
+	if (choice.compareNoCase("msaa4") == 0 || choice.compareNoCase("4") == 0)
+		return VK8_AA_MSAA4;
+	if (choice.compareNoCase("msaa8") == 0 || choice.compareNoCase("8") == 0)
+		return VK8_AA_MSAA8;
+	return VK8_AA_NONE;
+}
+
 // applyAntiAliasingOption ====================================================
-/** -aa on the command line, else AntiAliasing in Options.ini: None (default), FXAA, TAA, MSAA2, MSAA4, MSAA8. */
+/** -aa on the command line, else AntiAliasing in Options.ini (see antiAliasingModeFromString). */
 //=============================================================================
 static void applyAntiAliasingOption()
 {
@@ -753,18 +775,19 @@ static void applyAntiAliasingOption()
 		if (it != prefs.end())
 			choice = it->second;
 	}
-	Int mode = VK8_AA_NONE;
-	if (choice.compareNoCase("fxaa") == 0)
-		mode = VK8_AA_FXAA;
-	else if (choice.compareNoCase("taa") == 0)
-		mode = VK8_AA_TAA;
-	else if (choice.compareNoCase("msaa2") == 0)
-		mode = VK8_AA_MSAA2;
-	else if (choice.compareNoCase("msaa4") == 0)
-		mode = VK8_AA_MSAA4;
-	else if (choice.compareNoCase("msaa8") == 0)
-		mode = VK8_AA_MSAA8;
-	GfxSetAntiAliasing(mode);
+	GfxSetAntiAliasing(antiAliasingModeFromString(choice));
+}
+
+//=============================================================================
+void W3DDisplay::setAntiAliasing( const char *mode )
+{
+	GfxSetAntiAliasing(antiAliasingModeFromString(AsciiString(mode ? mode : "")));
+}
+
+//=============================================================================
+Bool W3DDisplay::isAntiAliasingAvailable( const char *mode )
+{
+	return GfxAntiAliasingAvailable(antiAliasingModeFromString(AsciiString(mode ? mode : "")));
 }
 
 // W3DDisplay::init ===========================================================

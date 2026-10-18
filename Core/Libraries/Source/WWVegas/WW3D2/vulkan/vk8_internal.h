@@ -401,6 +401,9 @@ void DestroyPostPipelines();
 void DestroyPostTargets();                  // swapchain-sized images (resize)
 void DestroyPostResources();
 
+// MSAA with this many samples can be used (vk8_core.cpp; see MsaaAllowed there).
+bool MsaaUsable(unsigned samples);
+
 // A single-sample colour image of the swapchain's size (vk8_core.cpp).
 bool CreateTarget(VkFormat format, VkImageUsageFlags usage, VkImage& image, VkImageView& view, VkDeviceMemory& memory);
 void DestroyTarget(VkImage& image, VkImageView& view, VkDeviceMemory& memory);

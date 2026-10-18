@@ -497,7 +497,7 @@ Int parseRenderFps(char *args[], int num)
 	return 1;
 }
 
-// OpenCNC: -aa <none|fxaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
+// OpenCNC: -aa <none|fxaa|smaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
 Int parseAntiAliasing(char *args[], int num)
 {
 	if (num > 1)

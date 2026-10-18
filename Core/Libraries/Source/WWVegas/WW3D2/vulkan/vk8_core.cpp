@@ -1156,6 +1156,11 @@ bool RecreateSwapchain(void)
 
 } // anonymous namespace
 
+bool vk8::MsaaUsable(unsigned samples)
+{
+    return MsaaAllowed() && (g.sampleCounts & samples) != 0;
+}
+
 bool vk8::CreateTarget(VkFormat format, VkImageUsageFlags usage, VkImage& image, VkImageView& view, VkDeviceMemory& memory)
 {
     if (CreateAttachment(format, 1, usage, VK_IMAGE_ASPECT_COLOR_BIT, image, view, memory)) return true;
@@ -2014,9 +2019,26 @@ extern "C" int VK8_Present(void)
     }
 }
 
+// VK8_AA_CYCLE=<n> (tests): every n frames switch to the next anti-aliasing
+// mode -- none, FXAA, SMAA, TAA -- as the options menu does between frames.
+static void CycleAntiAliasingForTests(void)
+{
+    static int every = -1;
+    if (every < 0) {
+        char b[16] = {};
+        every = GetEnvironmentVariableA("VK8_AA_CYCLE", b, sizeof(b)) > 0 ? std::atoi(b) : 0;
+    }
+    if (every <= 0 || g.presentCount == 0 || g.presentCount % (unsigned)every != 0) return;
+    static const int modes[] = { VK8_AA_NONE, VK8_AA_FXAA, VK8_AA_SMAA, VK8_AA_TAA };
+    static unsigned next = 1;
+    VK8_SetAntiAliasing(modes[next++ % 4]);
+    Trace("  frame %u: anti-aliasing mode %d", g.presentCount, g.aaMode);
+}
+
 static int PresentImpl(void)
 {
     if (!g.ready) return 0;
+    CycleAntiAliasingForTests();     // mid-frame, like the options menu
 
     // Nothing was drawn since the last Present: still put out a cleared frame.
     if (!g.frameOpen && !BeginFrame()) return 0;

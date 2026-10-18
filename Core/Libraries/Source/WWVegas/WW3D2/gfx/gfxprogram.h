@@ -26,9 +26,10 @@ bool GfxDrawingToBackBuffer();
 void GfxEndScene();
 
 /// Anti-aliasing of the 3D scene (VK8_AntiAliasing: VK8_AA_NONE, VK8_AA_FXAA,
-/// VK8_AA_MSAA2/4/8, VK8_AA_TAA).
+/// VK8_AA_SMAA, VK8_AA_TAA, VK8_AA_MSAA2/4/8).  Can change between frames.
 void GfxSetAntiAliasing(int mode);
 int  GfxGetAntiAliasing();
+bool GfxAntiAliasingAvailable(int mode);   ///< works on this device
 
 /// The camera the 3D scene of this frame is drawn with: D3D view and projection
 /// matrices and its viewport in pixels.  Temporal anti-aliasing uses it to find

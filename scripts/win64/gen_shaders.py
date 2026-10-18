@@ -32,6 +32,9 @@ SHADERS = [
     ("post_fxaa.frag", "kVk8_post_fxaa_frag"),
     ("post_taa.frag", "kVk8_post_taa_frag"),
     ("post_resolve.frag", "kVk8_post_resolve_frag"),
+    ("post_smaa_edges.frag", "kVk8_post_smaa_edges_frag"),
+    ("post_smaa_weights.frag", "kVk8_post_smaa_weights_frag"),
+    ("post_smaa_blend.frag", "kVk8_post_smaa_blend_frag"),
 ]
 
 glslang = sys.argv[1] if len(sys.argv) > 1 else (shutil.which("glslangValidator") or "glslangValidator")

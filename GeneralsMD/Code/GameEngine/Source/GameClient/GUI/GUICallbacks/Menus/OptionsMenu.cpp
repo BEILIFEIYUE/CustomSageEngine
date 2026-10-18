@@ -91,6 +91,51 @@ static GameWindow *		comboBoxLANIP		= nullptr;
 static NameKeyType    comboBoxAntiAliasingID   = NAMEKEY_INVALID;
 static GameWindow *   comboBoxAntiAliasing     = nullptr;
 
+// OpenCNC: the anti-aliasing modes the combo box can offer, with their Options.ini
+// "AntiAliasing" values (MSAA keeps the upstream sample-count values).  Modes the
+// device cannot use are left out of the list.
+struct AntiAliasingChoice
+{
+	const char *		value;
+	const char *		label;
+	const WideChar *	fallback;		// when the label is not in the string file
+};
+static const AntiAliasingChoice s_antiAliasingChoices[] =
+{
+	{ "0",    "GUI:AntiAliasing0",     L"Off" },
+	{ "FXAA", "GUI:AntiAliasingFXAA",  L"FXAA" },
+	{ "SMAA", "GUI:AntiAliasingSMAA",  L"SMAA" },
+	{ "TAA",  "GUI:AntiAliasingTAA",   L"TAA" },
+	{ "2",    "GUI:AntiAliasingMSAA2", L"MSAA 2x" },
+	{ "4",    "GUI:AntiAliasingMSAA4", L"MSAA 4x" },
+	{ "8",    "GUI:AntiAliasingMSAA8", L"MSAA 8x" },
+};
+static const Int s_antiAliasingChoiceCount = (Int)(sizeof(s_antiAliasingChoices) / sizeof(s_antiAliasingChoices[0]));
+static Int s_antiAliasingEntryChoice[sizeof(s_antiAliasingChoices) / sizeof(s_antiAliasingChoices[0])];	// combo box entry -> choice
+static Int s_antiAliasingEntryCount = 0;
+
+// The choice an Options.ini value stands for (unknown values: off).
+static Int findAntiAliasingChoice(const AsciiString& value)
+{
+	for (Int i = 0; i < s_antiAliasingChoiceCount; ++i)
+	{
+		if (value.compareNoCase(s_antiAliasingChoices[i].value) == 0)
+			return i;
+	}
+	// MSAA as a sample count the upstream menu may have written (e.g. "16" or "3").
+	Int samples = atoi(value.str());
+	if (samples > 0)
+	{
+		samples = highestBit(samples);
+		for (Int i = 0; i < s_antiAliasingChoiceCount; ++i)
+		{
+			if (atoi(s_antiAliasingChoices[i].value) == samples)
+				return i;
+		}
+	}
+	return 0;
+}
+
 static NameKeyType    comboBoxResolutionID      = NAMEKEY_INVALID;
 static GameWindow *   comboBoxResolution       = nullptr;
 
@@ -522,19 +567,18 @@ static void saveOptions()
 
 	//-------------------------------------------------------------------------------------------------
 	// antialiasing
+	// OpenCNC: the entry stands for one of s_antiAliasingChoices.  MSAA modes keep the
+	// upstream sample-count value (and m_antiAliasLevel); the others are stored by
+	// name.  The new mode is used from the next frame on.
   GadgetComboBoxGetSelectedPos(comboBoxAntiAliasing, &index);
-  if( index >= 0 )
+  if( index >= 0 && index < s_antiAliasingEntryCount )
   {
-		Int mode = WW3D::MULTISAMPLE_MODE_NONE;
-
-		// TheSuperHackers @info We are converting comboBox entry position to MultiSampleModeEnum values
-		index = clamp((int)OptionPreferences::AntiAliasingMode_OFF, index, (int)OptionPreferences::AntiAliasingMode_MSAA_8X);
-		mode = (index > 0) ? 1 << index : 0;
-
-		TheWritableGlobalData->m_antiAliasLevel = mode;
-    AsciiString prefString;
-		prefString.format("%d", mode);
-		(*pref)["AntiAliasing"] = prefString;
+		const AntiAliasingChoice& choice = s_antiAliasingChoices[s_antiAliasingEntryChoice[index]];
+		TheWritableGlobalData->m_antiAliasLevel = atoi(choice.value);
+		TheWritableGlobalData->m_antiAliasing = choice.value;	// overrides -aa from now on
+		(*pref)["AntiAliasing"] = choice.value;
+		if (TheDisplay)
+			TheDisplay->setAntiAliasing(choice.value);
   }
 
 	//-------------------------------------------------------------------------------------------------
@@ -1163,37 +1207,27 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	}
 
 	// populate anti aliasing modes
-	AsciiString selectedAliasingMode = (*pref)["AntiAliasing"];
+	// OpenCNC: off, FXAA, SMAA, TAA and MSAA 2x/4x/8x -- those the device can use.
+	// The current mode is the -aa command line choice, else Options.ini's.
+	AsciiString selectedAliasingMode = TheGlobalData->m_antiAliasing.isEmpty() ? (*pref)["AntiAliasing"] : TheGlobalData->m_antiAliasing;
+	const Int selectedChoice = findAntiAliasingChoice(selectedAliasingMode);
 	GadgetComboBoxReset(comboBoxAntiAliasing);
-	AsciiString temp;
-	Int i=0;
-	for (; i < OptionPreferences::AntiAliasingMode_Count; ++i)
-	{
-		temp.format("GUI:AntiAliasing%d", i);
-		str = TheGameText->fetch( temp );
-		index = GadgetComboBoxAddEntry(comboBoxAntiAliasing, str, color);
-	}
-	Int val = atoi(selectedAliasingMode.str());
+	s_antiAliasingEntryCount = 0;
 	Int pos = 0;
-
-	// TheSuperHackers @info We are converting from human readable value to comboBox entry position
-	val = highestBit(val);
-
-	if (val == WW3D::MULTISAMPLE_MODE_NONE)
-		pos = OptionPreferences::AntiAliasingMode_OFF;
-	else if (val == WW3D::MULTISAMPLE_MODE_2X)
-		pos = OptionPreferences::AntiAliasingMode_MSAA_2X;
-	else if (val == WW3D::MULTISAMPLE_MODE_4X)
-		pos = OptionPreferences::AntiAliasingMode_MSAA_4X;
-	else if (val == WW3D::MULTISAMPLE_MODE_8X)
-		pos = OptionPreferences::AntiAliasingMode_MSAA_8X;
-
-	if (val < 0 || val > WW3D::MULTISAMPLE_MODE_8X)
+	for (Int i = 0; i < s_antiAliasingChoiceCount; ++i)
 	{
-		TheWritableGlobalData->m_antiAliasLevel = pos = 0;
+		const AntiAliasingChoice& choice = s_antiAliasingChoices[i];
+		if (i != 0 && !(TheDisplay && TheDisplay->isAntiAliasingAvailable(choice.value)))
+			continue;
+		str = TheGameText->FETCH_OR_SUBSTITUTE(choice.label, choice.fallback);
+		GadgetComboBoxAddEntry(comboBoxAntiAliasing, str, color);
+		if (i == selectedChoice)
+			pos = s_antiAliasingEntryCount;
+		s_antiAliasingEntryChoice[s_antiAliasingEntryCount++] = i;
 	}
 	GadgetComboBoxSetSelectedPos(comboBoxAntiAliasing, pos);
 
+	Int i = 0;
 	// get resolution from saved preferences file
 	AsciiString selectedResolution = (*pref) ["Resolution"];
 	Int selectedXRes=DEFAULT_DISPLAY_WIDTH;
