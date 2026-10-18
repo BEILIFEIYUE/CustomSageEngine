@@ -32,7 +32,6 @@ ATL/MFC 用仓库自带的 `Dependencies/x64-toolchain/atlmfc`（原因见文末
 | `verify-pe.py` | 检查 PE 文件的位数和机器类型 |
 | `fetch-ffmpeg.py` | 下载预编译的 LGPL FFmpeg 到 `Dependencies/x64-deps/ffmpeg`（不进 git） |
 | `fetch-atlmfc-x64.py` | 重新生成仓库自带的 ATL/MFC 快照 |
-| `gen_dx8stub.py` | 生成 `vulkan_d3d8_stub.cpp`（D3D8 接口到 Vulkan 后端的转发层） |
 | `gen_shaders.py` | 生成 Vulkan 后端内嵌的 SPIR-V 着色器 |
 | `install-vscode-config.bat` | 把 `vscode/` 里的配置复制到 `.vscode/`（已有的文件不覆盖） |
 
@@ -46,25 +45,23 @@ ATL/MFC 用仓库自带的 `Dependencies/x64-toolchain/atlmfc`（原因见文末
 
 | 目录 | 内容 |
 |---|---|
-| `build/xmake/GeneralsMD/` | `generalszh.exe`、`d3d8.dll`、`WorldBuilderZH.exe`、`W3DViewZH.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL |
+| `build/xmake/GeneralsMD/` | `generalszh.exe`、`WorldBuilderZH.exe`、`W3DViewZH.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL |
 | `build/xmake/Core/` | `DebugWindow.dll`、`ParticleEditor.dll` |
 
 运行游戏：在 Zero Hour 安装目录里启动 `generalszh.exe -useCwd -win`（游戏默认会切换到 exe 所在目录，那里没有 .big 文件）。
 
 ## Vulkan 后端
 
-引擎的渲染代码（`WW3D2/`）是按 Direct3D 8 接口写的；我们不改这些代码，而是提供一个用 Vulkan 实现的 D3D8 接口：
+引擎的渲染代码（`WW3D2/`）沿用 Direct3D 8 的状态模型（渲染状态、纹理阶段、可锁定的资源），但不再依赖 DirectX：
 
-1. **`d3d8.dll`**（目标 `z_d3d8_shim`）：`DX8Wrapper::Init()` 用 `LoadLibrary("D3D8.DLL")` 加载渲染库，64 位 Windows 没有系统自带的 x64 `d3d8.dll`，所以放在 exe 旁边的这个 DLL 会被加载。
-2. **`vulkan_d3d8_*.cpp`**：D3D8 设备、纹理、绘制状态的实现，把每次 `Draw*Primitive*` 转成 Vulkan 绘制。
-3. **`vk8_core.cpp` / `vk8_draw.cpp` / `vk8_texture.cpp`**：Vulkan 设备、交换链、管线、描述符和显存管理。所有 Vulkan 函数在运行时取得，编译不需要 Vulkan SDK。
-4. **`vulkan/shaders/`**：模拟 D3D8 固定管线（矩阵约定、纹理阶段混合、雾、光照、纹理坐标生成）。
-
-D3D8 的类型声明来自精简过的 `Dependencies/x64-deps/min-dx8-sdk`（只保留引擎实际用到的头文件）。
+1. **`WW3D2/gfx/`**：引擎自己的渲染设备（`GfxDevice`、`GfxTexture`、`GfxSurface` 等）和类型（`gfxtypes.h`，由 `tools/gfx/gen_gfxtypes.py` 生成），见 `tools/gfx/README.md`。`GfxWrapper::Init()` 直接调用 `GfxCreateAdapter()`。
+2. **`gfx/gfx_draw.cpp`、`gfx/gfx_texture.cpp`、`gfx/gfx_support.cpp`**：设备、纹理、绘制状态的实现，把每次 `Draw*Primitive*` 转成 Vulkan 绘制。
+3. **`vulkan/vk8_core.cpp` / `vk8_draw.cpp` / `vk8_texture.cpp` / `vk8_program.cpp`**：Vulkan 1.3 设备、交换链、动态渲染、管线、描述符和显存管理。所有 Vulkan 函数在运行时取得，编译不需要 Vulkan SDK。
+4. **`vulkan/shaders/`**：模拟固定管线（矩阵约定、纹理阶段混合、雾、光照、纹理坐标生成）。
 
 ### 冒烟测试
 
-`z_vk8_smoketest.exe` 依次检查：D3DX 数学函数；直接驱动 Vulkan 60 帧；按游戏的方式加载 `d3d8.dll` 并呈现 60 帧；通过 D3D8 接口绘制并逐像素检查颜色、朝向、剔除和像素中心规则；纹理格式、阶段混合、混合、alpha 测试、深度、模板。全部 `[PASS]` 且退出码 0 才算通过。设置 `VK8_TRACE_STDERR=1` 可以实时看到后端日志。
+`z_vk8_smoketest.exe` 依次检查：矩阵和向量函数（`gfx/gfxx.cpp`）；直接驱动 Vulkan 60 帧；按游戏的方式创建 Gfx 设备并呈现 60 帧；通过 Gfx 设备绘制并逐像素检查颜色、朝向、剔除和像素中心规则；纹理格式、阶段混合、混合、alpha 测试、深度、模板。全部 `[PASS]` 且退出码 0 才算通过。设置 `VK8_TRACE_STDERR=1` 可以实时看到后端日志。
 
 ## 为什么仓库里带了 ATL/MFC
 

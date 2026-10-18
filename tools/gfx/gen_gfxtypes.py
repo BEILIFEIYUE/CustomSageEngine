@@ -1,6 +1,6 @@
 """Generate gfx/gfxtypes.h: the constants and structures of the engine's render device.
 
-  python tools/gfx/gen_gfxtypes.py --sdk Dependencies/x64-deps/min-dx8-sdk \\
+  python tools/gfx/gen_gfxtypes.py --sdk Dependencies/x64-deps/min-dx8-sdk/d3d8-reference \\
          --out Core/Libraries/Source/WWVegas/WW3D2/gfx/gfxtypes.h  SOURCE_DIR...
 
 The device keeps Direct3D 8's state model, so its enums and structures have

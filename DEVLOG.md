@@ -51,6 +51,18 @@
 
 ## 2026-10-18
 
+### 阶段 1.3（二）+ 1.4：清理 D3D8 头文件
+- **删除**：
+  - D3DX 头文件（`d3dx8*.h`）：已经没有任何代码引用。
+  - `scripts/win64/gen_dx8stub.py`：它生成的 COM 桩在 1.2 已经删除。
+- **移动**：`d3d8.h`、`d3d8types.h`、`d3d8caps.h` 移到 `min-dx8-sdk/d3d8-reference/`。这个目录不在任何 include 路径上，只作为 `gen_gfxtypes.py` 和 `check_gfxtypes.py` 的输入，所以引擎代码已经没法再包含 D3D8 头文件了。`min-dx8-sdk` 里还剩 `dinput.h`（键盘输入，不属于 Direct3D）。
+- **重新生成**：重新生成 `gfxtypes.h`，去掉了已不再使用的 `GFX_SDK_VERSION`。746 项核对全部通过。
+- **汇编着色器暂不删**：
+  - D3D8 汇编着色器（地形噪声层、水面、单色滤镜等 `.pso`）在 Vulkan 下创建失败，引擎一直走固定管线的备用路径。
+  - 但这些路径挂在显卡型号判断 `W3DShaderManager::getChipset()` 上，而这个判断还决定画质预设（RTX 4070 被识别为 `DC_GEFORCE4`）。
+  - 现在删除容易改变画质选择，又没有收益，所以留到 R5（PBR）重写地形和水面着色器时一起处理。
+- **验证**：编译和 smoketest 全部通过。
+
 ### 阶段 1.3（一）：引擎里的 DX8 / D3D 命名全部改成 Gfx
 - **决定**：用户选择现在就用脚本全部改名。以后合并上游前，先对上游代码依次运行 `tools/gfx/rename_d3d.py` 和 `rename_dx8.py`。
 - **修改**：`tools/gfx/rename_dx8.py`，共 168 个文件。

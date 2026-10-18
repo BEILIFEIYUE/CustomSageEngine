@@ -8,7 +8,6 @@
 
 typedef DWORD GFXCOLOR;
 
-#define GFX_SDK_VERSION 220
 #define GFXCOLOR_ARGB(a,r,g,b) ((GFXCOLOR)((((a)&0xff)<<24)|(((r)&0xff)<<16)|(((g)&0xff)<<8)|((b)&0xff)))
 #define GFXCOLOR_RGBA(r,g,b,a) GFXCOLOR_ARGB(a,r,g,b)
 #define GFXCOLOR_COLORVALUE(r,g,b,a) GFXCOLOR_RGBA((DWORD)((r)*255.f),(DWORD)((g)*255.f),(DWORD)((b)*255.f),(DWORD)((a)*255.f))
