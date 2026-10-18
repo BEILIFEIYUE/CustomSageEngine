@@ -96,6 +96,13 @@ void VK8_Shutdown(void);
 int  VK8_Resize(unsigned width, unsigned height);
 int  VK8_Present(void);                                     // 1 on success
 
+// The 3D scene is drawn into an off-screen image; the user interface goes
+// straight onto the swapchain image afterwards.  VK8_EndScene marks the switch:
+// the scene is copied (later: post-processed) onto the swapchain image, and
+// later draws in the frame land on top of it with the same depth buffer.
+// Without a call the switch happens at VK8_Present.
+void VK8_EndScene(void);
+
 // Clears colour, depth and/or stencil (VK8_CLEAR_* flags).  `rects` are window
 // rectangles already clipped to the viewport; with count 0 the whole target is
 // cleared.  A whole-target clear before anything was drawn this frame becomes

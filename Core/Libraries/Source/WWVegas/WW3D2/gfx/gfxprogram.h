@@ -18,3 +18,9 @@ const GfxProgramApi *GfxGetProgramApi();
 /// drawn into yet; the device drops its own draws while one is set, and program
 /// draws must be skipped the same way.
 bool GfxDrawingToBackBuffer();
+
+/// The 3D scene of this frame is complete.  The scene is drawn into an
+/// off-screen image (where anti-aliasing and other post-processing apply); this
+/// puts it on the screen, and everything drawn afterwards -- the user interface --
+/// goes straight onto the screen.  Without a call this happens at Present.
+void GfxEndScene();

@@ -113,6 +113,7 @@ namespace vk8 {
     X(CmdPipelineBarrier2) \
     X(CmdCopyBufferToImage) \
     X(CmdCopyBuffer) \
+    X(CmdCopyImage) \
     X(CmdCopyImageToBuffer)
 
 struct Api {
@@ -214,6 +215,10 @@ struct State {
     VkImage        depthImage = VK_NULL_HANDLE;
     VkImageView    depthView = VK_NULL_HANDLE;
     VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+    // Off-screen scene colour target (swapchain format and size).
+    VkImage        sceneImage = VK_NULL_HANDLE;
+    VkImageView    sceneView = VK_NULL_HANDLE;
+    VkDeviceMemory sceneMemory = VK_NULL_HANDLE;
 
     VkCommandPool   commandPool = VK_NULL_HANDLE;
     VkCommandBuffer commandBuffers[kMaxImages] = {};
@@ -230,6 +235,7 @@ struct State {
 
     // --- current frame --------------------------------------------------------
     bool            frameOpen = false;
+    bool            frameInScene = false;   // drawing into sceneImage (before VK8_EndScene)
     uint32_t        frameImage = 0;
     VkCommandBuffer frameCmd = VK_NULL_HANDLE;
     uint64_t        frameSerial = 0;     // frames submitted so far

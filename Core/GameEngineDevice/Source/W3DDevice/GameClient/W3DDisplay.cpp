@@ -95,6 +95,7 @@ static void drawFramerateBar();
 #include "WW3D2/agg_def.h"
 #include "WW3D2/render2dsentence.h"
 #include "WW3D2/sortingrenderer.h"
+#include "gfxprogram.h"
 #include "WW3D2/textureloader.h"
 #include "WW3D2/gfxwebbrowser.h"
 #include "WW3D2/mesh.h"
@@ -2046,6 +2047,12 @@ AGAIN:
 
 				// draw all views of the world
 				drawViews();
+
+				// The world is complete: draw anything still waiting in the sorting renderer,
+				// then hand the scene to the device (post-processing, then the screen).  The
+				// interface below is drawn on top of it.
+				SortingRendererClass::Flush();
+				GfxEndScene();
 
 				// draw the user interface
 				TheInGameUI->DRAW();

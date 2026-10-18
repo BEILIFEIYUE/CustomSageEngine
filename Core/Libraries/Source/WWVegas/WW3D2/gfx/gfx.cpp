@@ -131,3 +131,8 @@ bool GfxDrawingToBackBuffer()
 {
     return vk8s::DrawingToBackBuffer();
 }
+
+void GfxEndScene()
+{
+    VK8_EndScene();
+}

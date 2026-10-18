@@ -698,6 +698,9 @@ void DestroySwapchainResources(void)
     if (g.depthView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.depthView, nullptr); g.depthView = VK_NULL_HANDLE; }
     if (g.depthImage != VK_NULL_HANDLE) { g_api.DestroyImage(g.device, g.depthImage, nullptr); g.depthImage = VK_NULL_HANDLE; }
     if (g.depthMemory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, g.depthMemory, nullptr); g.depthMemory = VK_NULL_HANDLE; }
+    if (g.sceneView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.sceneView, nullptr); g.sceneView = VK_NULL_HANDLE; }
+    if (g.sceneImage != VK_NULL_HANDLE) { g_api.DestroyImage(g.device, g.sceneImage, nullptr); g.sceneImage = VK_NULL_HANDLE; }
+    if (g.sceneMemory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, g.sceneMemory, nullptr); g.sceneMemory = VK_NULL_HANDLE; }
     if (g.swapchain != VK_NULL_HANDLE) {
         g_api.DestroySwapchainKHR(g.device, g.swapchain, nullptr);
         g.swapchain = VK_NULL_HANDLE;
@@ -894,6 +897,50 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         vci.subresourceRange.layerCount = 1;
         if (g_api.CreateImageView(g.device, &vci, nullptr, &g.depthView) != VK_SUCCESS) {
             SetError("vkCreateImageView (depth) failed");
+            return false;
+        }
+    }
+
+    // --- off-screen scene colour target -------------------------------------------
+    {
+        VkImageCreateInfo ici = {};
+        ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        ici.imageType     = VK_IMAGE_TYPE_2D;
+        ici.format        = chosenFormat;
+        ici.extent        = { extent.width, extent.height, 1 };
+        ici.mipLevels     = 1;
+        ici.arrayLayers   = 1;
+        ici.samples       = VK_SAMPLE_COUNT_1_BIT;
+        ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+        ici.usage         = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+        ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (g_api.CreateImage(g.device, &ici, nullptr, &g.sceneImage) != VK_SUCCESS) {
+            SetError("vkCreateImage (scene) failed");
+            return false;
+        }
+        VkMemoryRequirements req = {};
+        g_api.GetImageMemoryRequirements(g.device, g.sceneImage, &req);
+        const int type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        VkMemoryAllocateInfo mai = {};
+        mai.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        mai.allocationSize  = req.size;
+        mai.memoryTypeIndex = type < 0 ? 0u : (uint32_t)type;
+        if (type < 0 || g_api.AllocateMemory(g.device, &mai, nullptr, &g.sceneMemory) != VK_SUCCESS ||
+            g_api.BindImageMemory(g.device, g.sceneImage, g.sceneMemory, 0) != VK_SUCCESS) {
+            SetError("allocating the scene target failed");
+            return false;
+        }
+        VkImageViewCreateInfo vci = {};
+        vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vci.image    = g.sceneImage;
+        vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vci.format   = chosenFormat;
+        vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        vci.subresourceRange.levelCount = 1;
+        vci.subresourceRange.layerCount = 1;
+        if (g_api.CreateImageView(g.device, &vci, nullptr, &g.sceneView) != VK_SUCCESS) {
+            SetError("vkCreateImageView (scene) failed");
             return false;
         }
     }
@@ -1156,14 +1203,16 @@ bool vk8::BeginFrame(void)
         return false;
     }
 
-    // Both images start the frame with undefined contents (they are cleared by
-    // the load ops).  The colour transition waits on the acquire semaphore's
-    // stage; the depth one on the previous frame's depth tests.
+    // The scene target and the depth buffer start the frame with undefined
+    // contents (they are cleared by the load ops).  The scene target's previous
+    // contents were read by last frame's copy to the swapchain; the depth
+    // buffer's by last frame's depth tests.  The swapchain image is first
+    // written when the scene is copied onto it (CompositeScene).
     const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT |
         (DepthHasStencil() ? (VkImageAspectFlags)VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
-    ImageBarrier(cmd, g.images[imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+    ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
                  VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_NONE,
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
                  VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -1174,7 +1223,7 @@ bool vk8::BeginFrame(void)
 
     VkRenderingAttachmentInfo color = {};
     color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color.imageView   = g.views[imageIndex];
+    color.imageView   = g.sceneView;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     color.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
     color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
@@ -1184,7 +1233,7 @@ bool vk8::BeginFrame(void)
     depth.imageView   = g.depthView;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp     = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;    // the interface pass draws on with it
     depth.clearValue  = g.clearDepth;
 
     VkRenderingInfo ri = {};
@@ -1198,6 +1247,7 @@ bool vk8::BeginFrame(void)
     g_api.CmdBeginRendering(cmd, &ri);
 
     g.frameOpen     = true;
+    g.frameInScene  = true;
     g.frameImage    = imageIndex;
     g.frameCmd      = cmd;
     g.boundPipeline = VK_NULL_HANDLE;
@@ -1205,6 +1255,74 @@ bool vk8::BeginFrame(void)
     g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
     g.ringUsed      = 0;
     return true;
+}
+
+// Ends the scene: copies the scene target onto the swapchain image and continues
+// the frame on the swapchain image, with the depth buffer kept.
+static void CompositeScene(void)
+{
+    VkCommandBuffer cmd = g.frameCmd;
+    VkImage swap = g.images[g.frameImage];
+    g_api.CmdEndRendering(cmd);
+
+    ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    // Waits on the acquire semaphore, whose wait stage includes COPY.
+    ImageBarrier(cmd, swap, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageCopy region = {};
+    region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.layerCount = 1;
+    region.dstSubresource = region.srcSubresource;
+    region.extent = { g.extent.width, g.extent.height, 1 };
+    g_api.CmdCopyImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       swap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    ImageBarrier(cmd, swap, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    VkRenderingAttachmentInfo color = {};
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = g.views[g.frameImage];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingAttachmentInfo depth = {};
+    depth.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView   = g.depthView;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
+    depth.storeOp     = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.extent    = g.extent;
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments    = &color;
+    ri.pDepthAttachment     = &depth;
+    ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
+    g_api.CmdBeginRendering(cmd, &ri);
+
+    // A new rendering scope: bound pipeline and sets stay valid, dynamic state is set again.
+    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    g.frameInScene = false;
+}
+
+extern "C" void VK8_EndScene(void)
+{
+    if (!g.ready) return;
+    VK8_SEH_TRY {
+        if (!g.frameOpen && !BeginFrame()) return;
+        if (g.frameInScene) CompositeScene();
+    }
+    VK8_SEH_EXCEPT("VK8_EndScene") {
+    }
 }
 
 // Copies the just-rendered swapchain image into the capture buffer.  Recorded
@@ -1664,6 +1782,8 @@ static int PresentImpl(void)
     // Nothing was drawn since the last Present: still put out a cleared frame.
     if (!g.frameOpen && !BeginFrame()) return 0;
 
+    if (g.frameInScene) CompositeScene();
+
     VkCommandBuffer cmd = g.frameCmd;
     const uint32_t imageIndex = g.frameImage;
     g.frameOpen = false;
@@ -1685,7 +1805,7 @@ static int PresentImpl(void)
     VkSemaphoreSubmitInfo wait = {};
     wait.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     wait.semaphore = g.imageAvailable;
-    wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    wait.stageMask = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSemaphoreSubmitInfo signals[2] = {};
     signals[0].sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     signals[0].semaphore = g.renderFinished[imageIndex];
