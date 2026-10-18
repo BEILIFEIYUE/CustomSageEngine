@@ -45,6 +45,7 @@ class ArmorStore;
 //-------------------------------------------------------------------------------------------------
 class ArmorTemplate
 {
+	friend class ArmorStore;	// parses the RA3 scalars by offset
 public:
 
 	ArmorTemplate();
@@ -57,12 +58,24 @@ public:
 	*/
 	Real adjustDamage(DamageType t, Real damage) const;
 
+	/**
+		Red Alert 3 armor: extra damage when hit from the side or from behind
+		(SideDamageScalar, RearDamageScalar; 1 = none, which is every engine armor).
+		Returns the factor for damage coming from attackerPos onto a victim at victimPos
+		facing victimAngle.
+	*/
+	Real directionalScalar(const Coord3D& victimPos, Real victimAngle, const Coord3D& attackerPos) const;
+	Bool hasDirectionalScalars() const { return m_sideScalar != 1.0f || m_rearScalar != 1.0f; }
+
 	static void parseArmorCoefficients( INI* ini, void *instance, void* /* store */, const void* userData );
 
 protected:
 
 private:
 	Real						m_damageCoefficient[DAMAGE_NUM_TYPES];	///< modifiers to damage
+	Real						m_damageScalar;			///< RA3 DamageScalar: applies to every damage type (1 = none)
+	Real						m_sideScalar;			///< RA3 SideDamageScalar (1 = none)
+	Real						m_rearScalar;			///< RA3 RearDamageScalar (1 = none)
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -82,6 +95,12 @@ public:
 	inline void clear()
 	{
 		m_template = nullptr;
+	}
+
+	/// side/rear damage factor (1 when the armor has none)
+	inline Real directionalScalar(const Coord3D& victimPos, Real victimAngle, const Coord3D& attackerPos) const
+	{
+		return (m_template && m_template->hasDirectionalScalars()) ? m_template->directionalScalar(victimPos, victimAngle, attackerPos) : 1.0f;
 	}
 
 private:

@@ -39,6 +39,7 @@
 #define DEFINE_WEAPONPREFIRE_NAMES
 
 #include "Common/crc.h"
+#include "GameLogic/WeaponEffect.h"
 #include "Common/CRCDebug.h"
 #include "Common/GameAudio.h"
 #include "Common/GameState.h"
@@ -207,6 +208,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
  	{ "AutoReloadWhenIdle",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_autoReloadWhenIdleFrames) },
 	{ "ClipReloadTime",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_clipReloadTime) },
 	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
+	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
 	{ "DamageDealtAtSelfPosition",INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_damageDealtAtSelfPosition) },
 	{ "RadiusDamageAffects",			INI::parseBitString32,	TheWeaponAffectsMaskNames,				offsetof(WeaponTemplate, m_affectsMask) },
@@ -401,6 +403,30 @@ void WeaponTemplate::reset()
 	self->m_minDelayBetweenShots = ceilf(ConvertDurationFromMsecsToFrames((Real)self->m_minDelayBetweenShots));
 	self->m_maxDelayBetweenShots = ceilf(ConvertDurationFromMsecsToFrames((Real)self->m_maxDelayBetweenShots));
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void WeaponTemplate::parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	self->m_effects.push_back(WeaponEffect::parse(ini));
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponTemplate::applyEffects(const WeaponHit &hit) const
+{
+	if (getProjectileTemplate() != nullptr && !hit.isProjectileDetonation)
+	{
+		DEBUG_CRASH(("projectile weapons should never get dealDamage called directly"));
+		return;
+	}
+	if (m_effects.empty())
+	{
+		dealStandardDamage(hit.sourceID, hit.victimID, hit.pos, *hit.bonus, hit.isProjectileDetonation);
+		return;
+	}
+	for (size_t i = 0; i < m_effects.size(); ++i)
+		m_effects[i]->apply(hit);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1355,6 +1381,23 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 
 	processHistoricDamage(source, pos);
 
+	// what the weapon does where it hits: its Effect blocks, else its standard damage
+	WeaponHit hit;
+	hit.weapon = this;
+	hit.sourceID = sourceID;
+	hit.victimID = victimID;
+	hit.pos = pos;
+	hit.bonus = &bonus;
+	hit.isProjectileDetonation = isProjectileDetonation;
+	hit.depth = 0;
+	applyEffects(hit);
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
+{
+	Object *source = TheGameLogic->findObjectByID(sourceID);	// might be null...
+
 //DEBUG_LOG(("WeaponTemplate::dealDamageInternal: dealing damage %s at frame %d",m_name.str(),TheGameLogic->getFrame()));
 
 	// if there's a specific victim, use it's pos (overriding the value passed in)
@@ -1603,6 +1646,7 @@ WeaponStore::~WeaponStore()
 	}
 	m_weaponTemplateVector.clear();
 	m_weaponTemplateHashMap.clear();
+	WeaponEffect::deleteAll();
 }
 
 //-------------------------------------------------------------------------------------------------

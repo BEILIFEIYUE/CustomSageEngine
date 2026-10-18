@@ -61,6 +61,27 @@ void ArmorTemplate::clear()
 	{
 		m_damageCoefficient[i] = 1.0f;
 	}
+	m_damageScalar = 1.0f;
+	m_sideScalar = 1.0f;
+	m_rearScalar = 1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real ArmorTemplate::directionalScalar(const Coord3D& victimPos, Real victimAngle, const Coord3D& attackerPos) const
+{
+	// where the attacker is, seen from the victim: in front (within 60 degrees of its facing),
+	// behind (within 60 degrees of its back) or at its side
+	const Real dx = attackerPos.x - victimPos.x;
+	const Real dy = attackerPos.y - victimPos.y;
+	const Real len = sqrtf(dx * dx + dy * dy);
+	if (len < 0.001f)
+		return 1.0f;
+	const Real c = (dx * Cos(victimAngle) + dy * Sin(victimAngle)) / len;
+	if (c >= 0.5f)
+		return 1.0f;
+	if (c <= -0.5f)
+		return m_rearScalar;
+	return m_sideScalar;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -72,6 +93,8 @@ Real ArmorTemplate::adjustDamage(DamageType t, Real damage) const
 		return damage;
 
 	damage *= m_damageCoefficient[t];
+	if (m_damageScalar != 1.0f)
+		damage *= m_damageScalar;
 
 	if (damage < 0.0f)
 		damage = 0.0f;
@@ -147,6 +170,10 @@ const ArmorTemplate* ArmorStore::findArmorTemplate(const char* name) const
 	static const FieldParse myFieldParse[] =
 	{
 		{ "Armor", ArmorTemplate::parseArmorCoefficients, nullptr, 0 },
+		// Red Alert 3 armor (imported RA3 objects; 100% when absent)
+		{ "DamageScalar", INI::parsePercentToReal, nullptr, offsetof(ArmorTemplate, m_damageScalar) },
+		{ "SideDamageScalar", INI::parsePercentToReal, nullptr, offsetof(ArmorTemplate, m_sideScalar) },
+		{ "RearDamageScalar", INI::parsePercentToReal, nullptr, offsetof(ArmorTemplate, m_rearScalar) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

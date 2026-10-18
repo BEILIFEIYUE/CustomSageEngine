@@ -20,6 +20,7 @@ ENUMS = [
     ('ModelCondition', 'ModelConditionBitFlags'),
     ('GeometryType', 'GeometryType'),
     ('LocomotorSetType', 'LocomotorSetType'),
+    ('WeaponAffects', 'WeaponAffectsBitFlags'),
 ]
 
 

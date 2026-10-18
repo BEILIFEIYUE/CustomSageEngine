@@ -923,6 +923,22 @@ static const EnumName LocomotorSetTypeNames[] = {
 	{0, nullptr},
 };
 
+// WeaponAffectsBitFlags (flags)
+static const EnumName WeaponAffectsNames[] = {
+	{0, "SELF"},
+	{1, "ALLIES"},
+	{2, "ENEMIES"},
+	{3, "NEUTRALS"},
+	{4, "SUICIDE"},
+	{5, "NOT_SIMILAR"},
+	{6, "NOT_AIRBORNE"},
+	{7, "PROJECTILES"},
+	{8, "SAME_HEIGHT_ONLY"},
+	{9, "MINES"},
+	{0, nullptr},
+};
+static const unsigned WeaponAffectsWords = 1;
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

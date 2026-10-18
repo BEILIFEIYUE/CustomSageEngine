@@ -91,7 +91,7 @@ const char *const MODULE_NAMES[] = {
 	"StatusBitsUpgrade", "AIUpdate", "ActiveBody", "ModelConditionAudioLoopClientBehavior",
 	"ModelConditionSoundSelectorClientBehavior", "SlowDeathBehavior", "ExperienceLevelCreate", "HordeContain",
 	"TransportContain", "GarrisonContain", "AnimationSoundClientBehavior", "BezierProjectileBehavior",
-	"InfantryDeathBehavior", "VeterancyGainCreate",
+	"InfantryDeathBehavior", "VeterancyGainCreate", "ProjectileUpdate", "PropBody",
 };
 
 /// a module container: a list of modules, or a single one
@@ -116,27 +116,11 @@ std::string moduleName(uint32_t typeHash)
 	return hex(typeHash);
 }
 
-/// RA3 damage types -> engine damage types (engine names, without DAMAGE_)
+/// RA3 damage types are engine damage types (Damage.h): the same name
 const char *damageType(int ra3)
 {
 	const char *n = enumName(DamageTypeNames, ra3);
-	if (!n)
-		return "EXPLOSION";
-	static const struct { const char *ra3, *engine; } MAP[] = {
-		{"CANNON", "ARMOR_PIERCING"}, {"GUN", "SMALL_ARMS"}, {"AUTO_CANNON", "GATTLING"},
-		{"ROCKET", "INFANTRY_MISSILE"}, {"EXPLOSIVE", "EXPLOSION"}, {"BLAST", "EXPLOSION"},
-		{"CONCUSSIVE", "EXPLOSION"}, {"GRENADE", "EXPLOSION"}, {"FLAK", "JET_MISSILES"},
-		{"SNIPER", "SNIPER"}, {"MELEE", "MELEE"}, {"SLASH", "MELEE"}, {"PIERCE", "SMALL_ARMS"},
-		{"FLAME", "FLAME"}, {"FIRE", "FLAME"}, {"LOGICAL_FIRE", "FLAME"}, {"LASER", "LASER"},
-		{"PRISM", "LASER"}, {"TESLA", "PARTICLE_BEAM"}, {"PLASMA", "PARTICLE_BEAM"},
-		{"RADIATION", "RADIATION"}, {"POISON", "POISON"}, {"HEALING", "HEALING"},
-		{"UNRESISTABLE", "UNRESISTABLE"}, {"CRUSH", "CRUSH"}, {"FALLING", "FALLING"},
-		{"WATER", "WATER"}, {"PENALTY", "PENALTY"}, {"MINE", "LAND_MINE"}, {"IMPACT", "CRUSH"},
-	};
-	for (const auto &m : MAP)
-		if (strcmp(m.ra3, n) == 0)
-			return m.engine;
-	return "EXPLOSION";
+	return n && strcmp(n, "ALL") != 0 ? n : "EXPLOSION";
 }
 
 const char *deathType(int ra3)
@@ -184,7 +168,10 @@ private:
 		return h ? hex(h) : std::string();
 	}
 
-	std::string weapon(const Asset &w);
+	std::string weapon(const Asset &w, int depth = 0);
+	std::string projectile(const Asset &go);
+	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
+	std::string modelDraw(const TokenObject &t);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed);
 	bool damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth);
@@ -215,17 +202,59 @@ bool Importer::damageOf(const Asset &w, float &damage, float &radius, int &dtype
 	return false;
 }
 
-std::string Importer::weapon(const Asset &w)
+// A RA3 weapon keeps its firing (range, aim, delays, clip, speed, projectile) and describes
+// what it does where it hits with Effect blocks (GameLogic/WeaponEffect.h), one per nugget.
+std::string Importer::weapon(const Asset &w, int depth)
 {
 	const std::string name = opt.prefix + w.instanceName();
-	if (done.count("W:" + name))
+	if (done.count("W:" + name) || depth > 4)
 		return name;
 	done.insert("W:" + name);
 	const TokenObject t = TokenObject::root(w);
 	float damage = 0, radius = 0;
 	int dtype = -1, death = 1;
-	if (!damageOf(w, damage, radius, dtype, death, 0))
-		res.notes.push_back(std::string(w.name) + ": no DamageNugget found, the weapon does no damage");
+	damageOf(w, damage, radius, dtype, death, 0);   // the direct damage, for the AI's estimates
+
+	std::string effects, projectileName;
+	for (const TokenObject &n : t.list("Nuggets"))
+	{
+		if (n.isType("DamageNugget"))
+		{
+			effects += "  Effect = Damage\n";
+			effects += "    Amount = " + num(n.getFloat("Damage")) + "\n";
+			effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			effects += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
+			effects += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
+			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			effects += "  End\n";
+		}
+		else if (n.isType("ProjectileNugget"))
+		{
+			const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate");
+			const Asset *pr = ref(n, "ProjectileTemplate", "GameObject");
+			if (pr && projectileName.empty())
+				projectileName = projectile(*pr);
+			else if (pr)
+				res.skipped.push_back(std::string(w.name) + ": a second ProjectileNugget (one projectile per weapon)");
+			if (wh)
+				effects += "  Effect = Warhead\n    Weapon = " + weapon(*wh, depth + 1) + "\n  End\n";
+		}
+		else if (n.isType("SuppressionNugget"))
+		{
+			effects += "  Effect = Suppression\n";
+			effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			effects += "    Amount = " + num(n.getFloat("Suppression")) + "\n";
+			effects += "    Duration = " + num(n.getFloat("DurationSeconds")) + "\n";
+			effects += "  End\n";
+		}
+		else if (n.isType("InformTargetNugget"))
+			effects += "  Effect = InformTarget\n  End\n";
+		else
+			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
+	}
+	if (effects.empty())
+		res.notes.push_back(std::string(w.name) + ": no effect the engine knows, the weapon does nothing where it hits");
+
 	const float range = t.getFloat("AttackRange");
 	const float minRange = t.getFloat("MinimumAttackRange");
 	const float aim = t.getFloat("AcceptableAimDelta") * 180.0f / kPi;
@@ -233,18 +262,25 @@ std::string Importer::weapon(const Asset &w)
 	const TokenObject reload = t.object("ClipReloadTime"), firing = t.object("FiringDuration");
 	const float reloadS = reload.valid() ? reload.getFloat("MinSeconds") : 0;
 	const float firingS = firing.valid() ? firing.getFloat("MinSeconds") : 0;
+	std::string affects;
+	const std::vector<uint32_t> aff = t.getFlags("RadiusDamageAffects", 1);
+	for (const EnumName *e = WeaponAffectsNames; e->name; ++e)
+		if (e->value < 7 && flagSet(aff, e->value))     // SELF .. NOT_AIRBORNE: the engine's names and order
+			affects += std::string(affects.empty() ? "" : " ") + e->name;
 	std::string s = "Weapon " + name + "\n";
 	s += "  PrimaryDamage = " + num(damage) + "\n";
 	s += "  PrimaryDamageRadius = " + num(radius) + "\n";
-	s += "  AttackRange = " + num(range) + "\n";
+	if (range > 0)
+		s += "  AttackRange = " + num(range) + "\n";
 	if (minRange > 0)
 		s += "  MinimumAttackRange = " + num(minRange) + "\n";
 	s += "  AcceptableAimDelta = " + num(aim) + "\n";
 	s += std::string("  DamageType = ") + damageType(dtype) + "\n";
 	s += std::string("  DeathType = ") + deathType(death) + "\n";
-	// projectiles are not imported yet: the hit lands at once
-	s += "  WeaponSpeed = 999999\n";
-	s += "  RadiusDamageAffects = ENEMIES NEUTRALS\n";
+	s += "  WeaponSpeed = " + num(t.getFloat("WeaponSpeed", 999999)) + "\n";
+	if (!projectileName.empty())
+		s += "  ProjectileObject = " + projectileName + "\n";
+	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
 	if (clip > 0)
 	{
 		s += "  DelayBetweenShots = " + num(roundf(firingS * 1000)) + "\n";
@@ -253,8 +289,60 @@ std::string Importer::weapon(const Asset &w)
 	}
 	else
 		s += "  DelayBetweenShots = " + num(roundf((firingS + reloadS) * 1000)) + "\n";
+	s += effects;
 	s += "End\n\n";
 	res.weaponIni += s;
+	return name;
+}
+
+// A RA3 projectile (a GameObject with ProjectileUpdate) becomes an engine projectile that
+// flies to the target (DumbProjectileBehavior) and detonates there; the firing weapon's
+// effects (its warhead) then run.
+std::string Importer::projectile(const Asset &go)
+{
+	const std::string name = go.instanceName();
+	if (done.count("P:" + name))
+		return name;
+	done.insert("P:" + name);
+	const TokenObject t = TokenObject::root(go);
+	std::string s = "Object " + name + "\n";
+	s += modelDraw(t);
+	std::string kinds = kindOf(t);
+	if (kinds.find("PROJECTILE") == std::string::npos)
+		kinds += std::string(kinds.empty() ? "" : " ") + "PROJECTILE";
+	s += "  KindOf = " + kinds + "\n";
+	s += "  EditorSorting = SYSTEM\n";
+	s += "  VisionRange = 0\n";
+	for (const TokenObject &as : t.list("ArmorSet"))
+	{
+		if (!allZero(as.getFlags("Conditions", 1)))
+			continue;
+		if (const Asset *a = ref(as, "Armor", "ArmorTemplate"))
+			s += "  ArmorSet\n    Conditions = None\n    Armor = " + armor(*a) + "\n  End\n";
+		break;
+	}
+	s += "  Body = ActiveBody ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
+	s += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
+	bool flies = false;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (m.isType("ProjectileUpdate"))
+			flies = true;
+		else if (!m.isType("DestroyDie"))
+			res.skipped.push_back(name + ": Behaviors/" + moduleName(m.type()));
+	}
+	if (!flies)
+		res.notes.push_back(name + ": no ProjectileUpdate, flown in a straight line anyway");
+	// a straight flight (StraightLineProjectile); RA3's arcs are not read yet
+	s += "  Behavior = DumbProjectileBehavior ModuleTag_RA3Projectile\n";
+	s += "    FirstHeight = 0\n    SecondHeight = 0\n";
+	s += "    FirstPercentIndent = 30%\n    SecondPercentIndent = 70%\n";
+	s += "    FlightPathAdjustDistPerSecond = 1000\n";
+	s += "  End\n";
+	s += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 0.01\n  End\n";
+	s += "  Geometry = SPHERE\n  GeometryIsSmall = Yes\n  GeometryMajorRadius = 1\n";
+	s += "End\n\n";
+	res.projectileIni += s;
 	return name;
 }
 
@@ -267,14 +355,14 @@ std::string Importer::armor(const Asset &a)
 	const TokenObject t = TokenObject::root(a);
 	std::string s = "Armor " + name + "\n";
 	s += "  Armor = DEFAULT " + num(t.getFloat("Default", 1) * 100) + "%\n";
-	std::set<std::string> seen;
 	for (const TokenObject &e : t.list("Armor"))
-	{
-		const char *engine = damageType(e.getInt("Damage"));
-		if (!seen.insert(engine).second)
-			continue;   // several RA3 types map to one engine type: the first one wins
-		s += std::string("  Armor = ") + engine + " " + num(e.getFloat("Percent", 1) * 100) + "%\n";
-	}
+		s += std::string("  Armor = ") + damageType(e.getInt("Damage")) + " " + num(e.getFloat("Percent", 1) * 100) + "%\n";
+	if (t.getFloat("DamageScalar", 1) != 1)
+		s += "  DamageScalar = " + num(t.getFloat("DamageScalar", 1) * 100) + "%\n";
+	if (t.getFloat("SideDamageScalar", 1) != 1)
+		s += "  SideDamageScalar = " + num(t.getFloat("SideDamageScalar", 1) * 100) + "%\n";
+	if (t.getFloat("RearDamageScalar", 1) != 1)
+		s += "  RearDamageScalar = " + num(t.getFloat("RearDamageScalar", 1) * 100) + "%\n";
 	s += "End\n\n";
 	res.armorIni += s;
 	return name;
@@ -344,13 +432,9 @@ std::string Importer::locomotor(const Asset &l, float speed)
 	return name;
 }
 
-bool Importer::run(const Asset &go)
+/// RA3ModelDraw for the first draw module with a model in its default state ("" when none)
+std::string Importer::modelDraw(const TokenObject &t)
 {
-	const TokenObject t = TokenObject::root(go);
-	const std::string id = go.instanceName();
-	std::string s = "Object " + id + "\n";
-
-	// --- draw: the first draw module with a model in its default state ---
 	std::string model, turretBone, pitchBone, moveAnim, idleAnim;
 	const int MOVING = enumValue(ModelConditionNames, "MOVING");
 	for (const TokenObject &d : t.list("Draws"))
@@ -397,11 +481,8 @@ bool Importer::run(const Asset &go)
 		}
 	}
 	if (model.empty())
-	{
-		res.notes.push_back(id + ": no draw module with a model");
-		return false;
-	}
-	s += "  Draw = RA3ModelDraw ModuleTag_RA3Draw\n";
+		return std::string();
+	std::string s = "  Draw = RA3ModelDraw ModuleTag_RA3Draw\n";
 	s += "    Model = " + model + "\n";
 	if (!turretBone.empty())
 		s += "    TurretBone = " + turretBone + "\n";
@@ -412,17 +493,21 @@ bool Importer::run(const Asset &go)
 	if (!idleAnim.empty())
 		s += "    IdleAnimation = " + idleAnim + "\n";
 	s += "  End\n";
+	return s;
 
-	// --- KindOf ---
+}
+
+/// the KindOf names the engine knows
+std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry, bool *structure)
+{
 	const std::vector<uint32_t> kind = t.getFlags("KindOf", KindOfWords);
 	std::string kinds;
-	bool vehicle = false, infantry = false, structure = false;
 	for (const EnumName *e = KindOfNames; e->name; ++e)
 		if (flagSet(kind, e->value))
 		{
-			if (!strcmp(e->name, "VEHICLE")) vehicle = true;
-			if (!strcmp(e->name, "INFANTRY")) infantry = true;
-			if (!strcmp(e->name, "STRUCTURE")) structure = true;
+			if (vehicle && !strcmp(e->name, "VEHICLE")) *vehicle = true;
+			if (infantry && !strcmp(e->name, "INFANTRY")) *infantry = true;
+			if (structure && !strcmp(e->name, "STRUCTURE")) *structure = true;
 			if (opt.knowsKindOf && !opt.knowsKindOf(e->name))
 			{
 				res.skipped.push_back(std::string("KindOf ") + e->name);
@@ -430,6 +515,27 @@ bool Importer::run(const Asset &go)
 			}
 			kinds += std::string(kinds.empty() ? "" : " ") + e->name;
 		}
+	return kinds;
+}
+
+bool Importer::run(const Asset &go)
+{
+	const TokenObject t = TokenObject::root(go);
+	const std::string id = go.instanceName();
+	std::string s = "Object " + id + "\n";
+
+	// --- draw ---
+	const std::string draw = modelDraw(t);
+	if (draw.empty())
+	{
+		res.notes.push_back(id + ": no draw module with a model");
+		return false;
+	}
+	s += draw;
+
+	// --- KindOf ---
+	bool vehicle = false, infantry = false, structure = false;
+	const std::string kinds = kindOf(t, &vehicle, &infantry, &structure);
 	if (!kinds.empty())
 		s += "  KindOf = " + kinds + "\n";
 	s += std::string("  EditorSorting = ") + (structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : "UNIT") + "\n";

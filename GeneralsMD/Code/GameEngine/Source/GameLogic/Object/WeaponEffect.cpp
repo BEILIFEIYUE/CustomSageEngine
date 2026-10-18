@@ -1,0 +1,284 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// WeaponEffect.cpp -- see WeaponEffect.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#define DEFINE_DEATH_NAMES
+
+#include "GameLogic/WeaponEffect.h"
+
+#include "Common/INI.h"
+#include "Common/Player.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/Weapon.h"
+
+#include <vector>
+
+namespace
+{
+
+const Int MAX_WARHEAD_DEPTH = 8;
+
+std::vector<WeaponEffect *> &allEffects()
+{
+	static std::vector<WeaponEffect *> s_all;
+	return s_all;
+}
+
+// --- Standard: the engine weapon's own fields --------------------------------------------------
+class StandardEffect : public WeaponEffect
+{
+public:
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		hit.weapon->dealStandardDamage(hit.sourceID, hit.victimID, hit.pos, *hit.bonus, hit.isProjectileDetonation);
+	}
+	virtual const char *getTypeName() const override { return "Standard"; }
+};
+
+// --- Damage: Red Alert 3 DamageNugget ------------------------------------------------------------
+class DamageEffect : public WeaponEffect
+{
+public:
+	Real m_amount = 0;
+	Real m_radius = 0;
+	Real m_taperOff = -1;     ///< fraction of the damage left at the edge of the radius; < 0 = none
+	DamageType m_damageType = DAMAGE_EXPLOSION;
+	DeathType m_deathType = DEATH_NORMAL;
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Amount",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_amount ) },
+			{ "Radius",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_radius ) },
+			{ "TaperOff",   INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_taperOff ) },
+			{ "DamageType", DamageTypeFlags::parseSingleBitFromINI,  nullptr,       offsetof( DamageEffect, m_damageType ) },
+			{ "DeathType",  INI::parseIndexList,                     TheDeathNames, offsetof( DamageEffect, m_deathType ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Damage"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		Object *primaryVictim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		const Coord3D *pos = primaryVictim ? primaryVictim->getPosition() : hit.pos;
+		if (pos == nullptr)
+			return;
+
+		// damage done by a projectile counts as done by its launcher (as for the engine's weapons)
+		ObjectID creditID = hit.sourceID;
+		if (source && source->isKindOf(KINDOF_PROJECTILE))
+		{
+			for (BehaviorModule **u = source->getBehaviorModules(); *u; ++u)
+			{
+				ProjectileUpdateInterface *pui = (*u)->getProjectileUpdateInterface();
+				if (pui)
+				{
+					creditID = pui->projectileGetLauncherID();
+					break;
+				}
+			}
+		}
+
+		const Int affects = hit.weapon->getAffectsMask();
+		SimpleObjectIterator *iter = nullptr;
+		Object *victim;
+		Real distSqr;
+		if (m_radius > 0.0f)
+		{
+			iter = ThePartitionManager->iterateObjectsInRange(pos, m_radius, FROM_BOUNDINGSPHERE_3D);   // as the engine's weapons
+			victim = iter->firstWithNumeric(&distSqr);
+		}
+		else
+		{
+			victim = primaryVictim;
+			distSqr = 0;
+			// a projectile's warhead without a radius hits what the projectile hit: the nearest
+			// object whose bounds it touches (the launcher and the projectile excepted)
+			if (victim == nullptr && hit.isProjectileDetonation)
+			{
+				const Real TOUCH = 5.0f;
+				SimpleObjectIterator *touching = ThePartitionManager->iterateObjectsInRange(pos, TOUCH, FROM_BOUNDINGSPHERE_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+				MemoryPoolObjectHolder holdTouching(touching);
+				for (Object *o = touching->first(); o; o = touching->next())
+				{
+					if (o == source || o->getID() == creditID || o->isKindOf(KINDOF_PROJECTILE) || o->isEffectivelyDead())
+						continue;
+					victim = o;
+					break;
+				}
+			}
+		}
+		MemoryPoolObjectHolder hold(iter);
+		for (; victim != nullptr; victim = iter ? iter->nextWithNumeric(&distSqr) : nullptr)
+		{
+			// the direct target is always hit; others by the weapon's RadiusDamageAffects
+			if (source && victim != primaryVictim)
+			{
+				if (victim == source || source->getProducerID() == victim->getID())
+				{
+					if ((affects & WEAPON_AFFECTS_SELF) == 0)
+						continue;
+				}
+				else
+				{
+					const Relationship r = victim->getRelationship(source);
+					const Int required = r == ALLIES ? WEAPON_AFFECTS_ALLIES : r == ENEMIES ? WEAPON_AFFECTS_ENEMIES : WEAPON_AFFECTS_NEUTRALS;
+					if ((affects & required) == 0)
+						continue;
+				}
+			}
+			Real amount = m_amount;
+			if (m_radius > 0.0f && m_taperOff >= 0.0f)
+			{
+				const Real f = sqrtf(distSqr) / m_radius;
+				amount *= 1.0f + (m_taperOff - 1.0f) * (f < 1.0f ? f : 1.0f);
+			}
+			DamageInfo damageInfo;
+			damageInfo.in.m_damageType = m_damageType;
+			damageInfo.in.m_deathType = m_deathType;
+			damageInfo.in.m_sourceID = creditID;
+			damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
+			damageInfo.in.m_amount = amount;
+			victim->attemptDamage(&damageInfo);
+		}
+	}
+};
+
+// --- Warhead: another weapon's effects at the same place -----------------------------------------
+class WarheadEffect : public WeaponEffect
+{
+public:
+	AsciiString m_weaponName;
+	mutable const WeaponTemplate *m_weapon = nullptr;
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Weapon", INI::parseAsciiString, nullptr, offsetof( WarheadEffect, m_weaponName ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Warhead"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (!m_weapon && TheWeaponStore)
+			m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
+		if (!m_weapon || hit.depth >= MAX_WARHEAD_DEPTH)
+			return;
+		WeaponHit inner = hit;
+		inner.weapon = m_weapon;
+		inner.depth = hit.depth + 1;
+		inner.isProjectileDetonation = TRUE;   // the warhead lands where the shot did
+		m_weapon->applyEffects(inner);
+	}
+};
+
+// --- read but not acted on yet --------------------------------------------------------------------
+class SuppressionEffect : public WeaponEffect
+{
+public:
+	Real m_radius = 0;
+	Real m_amount = 0;
+	Real m_duration = 0;
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Radius",   INI::parseReal, nullptr, offsetof( SuppressionEffect, m_radius ) },
+			{ "Amount",   INI::parseReal, nullptr, offsetof( SuppressionEffect, m_amount ) },
+			{ "Duration", INI::parseReal, nullptr, offsetof( SuppressionEffect, m_duration ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "Suppression"; }
+	virtual void apply(const WeaponHit &) const override {}   // the engine has no suppression yet
+};
+
+class InformTargetEffect : public WeaponEffect
+{
+public:
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] = { { nullptr, nullptr, nullptr, 0 } };
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "InformTarget"; }
+	virtual void apply(const WeaponHit &) const override {}   // nothing reacts to incoming shots yet
+};
+
+template <class T>
+WeaponEffect *parseInto(INI *ini)
+{
+	T *e = new T;
+	allEffects().push_back(e);
+	ini->initFromINI(e, T::fieldParse());
+	return e;
+}
+
+} // namespace
+
+WeaponEffect *WeaponEffect::parse(INI *ini)
+{
+	const char *type = ini->getNextToken();
+	if (stricmp(type, "Damage") == 0)
+		return parseInto<DamageEffect>(ini);
+	if (stricmp(type, "Warhead") == 0)
+		return parseInto<WarheadEffect>(ini);
+	if (stricmp(type, "Suppression") == 0)
+		return parseInto<SuppressionEffect>(ini);
+	if (stricmp(type, "InformTarget") == 0)
+		return parseInto<InformTargetEffect>(ini);
+	if (stricmp(type, "Standard") == 0)
+	{
+		static const FieldParse none[] = { { nullptr, nullptr, nullptr, 0 } };
+		ini->initFromINI(nullptr, none);
+		return const_cast<WeaponEffect *>(standard());
+	}
+	DEBUG_CRASH(("unknown weapon effect type '%s'", type));
+	throw INI_INVALID_DATA;
+}
+
+const WeaponEffect *WeaponEffect::standard()
+{
+	static StandardEffect s_standard;
+	return &s_standard;
+}
+
+void WeaponEffect::deleteAll()
+{
+	for (WeaponEffect *e : allEffects())
+		delete e;
+	allEffects().clear();
+}

@@ -473,6 +473,11 @@ public:
 
 	void postProcessLoad();
 
+	/// what this weapon does where it hits (WeaponEffect.h); the standard effect when no Effect block was given
+	void applyEffects(const struct WeaponHit &hit) const;
+	/// the engine weapon's own damage: primary/secondary radius damage, shock wave, ... (the Standard effect)
+	void dealStandardDamage(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const;
+
 protected:
 
 	// actually deal out the damage.
@@ -489,6 +494,7 @@ private:
 	static void parseWeaponBonusSet( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseScatterTarget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 
 	static const FieldParse TheWeaponTemplateFieldParseTable[];		///< the parse table for INI definition
 
@@ -562,6 +568,8 @@ private:
 	ObjectStatusTypes m_damageStatusType;		///< If our damage is Status damage, the status we apply
 	UnsignedInt m_suspendFXDelay;						///< The fx can be suspended for any delay, in frames, then they will execute as normal
 	Bool m_dieOnDetonate;
+
+	std::vector<const class WeaponEffect*> m_effects;	///< what it does where it hits (not owned; see WeaponEffect.h)
 
 	mutable HistoricWeaponDamageList m_historicDamage;
 	mutable UnsignedInt m_historicDamageTriggerId;

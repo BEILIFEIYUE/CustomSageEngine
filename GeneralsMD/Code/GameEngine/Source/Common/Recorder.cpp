@@ -1000,6 +1000,14 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 	if (isLocalPlayer)
 	{
 		UnsignedInt playbackCRC = m_crcInfo.readCRC();
+		// GGC_CRC_LOG=1: print every logic CRC compared during playback, so two builds can be
+		// checked for identical game logic by comparing their output
+		static const Bool s_crcLog = getenv("GGC_CRC_LOG") != nullptr;
+		if (s_crcLog)
+		{
+			printf("crc frame %u game %8.8X replay %8.8X\n", TheGameLogic->getFrame(), newCRC, playbackCRC);
+			fflush(stdout);
+		}
 		//DEBUG_LOG(("RecorderClass::handleCRCMessage() - Comparing CRCs of InGame:%8.8X Replay:%8.8X Frame:%d from Player %d",
 		//	playbackCRC, newCRC, TheGameLogic->getFrame()-m_crcInfo.GetQueueSize()-1, playerIndex));
 		if (TheGameLogic->getFrame() > 0 && newCRC != playbackCRC && !m_crcInfo.sawCRCMismatch())
@@ -1031,7 +1039,7 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 
 			// TheSuperHackers @tweak Pause the game on mismatch.
 			// But not when a window with focus is opened, because that can make resuming difficult.
-			if (TheWindowManager->winGetFocus() == nullptr)
+			if (TheWindowManager->winGetFocus() == nullptr && !s_crcLog)
 			{
 				Bool pause = TRUE;
 				Bool pauseMusic = FALSE;

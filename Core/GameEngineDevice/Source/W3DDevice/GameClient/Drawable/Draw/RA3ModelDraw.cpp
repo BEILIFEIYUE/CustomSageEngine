@@ -210,7 +210,9 @@ void RA3ModelDraw::render(const void *viewPtr)
 	const unsigned rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);
-	RA3Render::draw(*model, pivots, view, rgb, firing != FALSE);
+	// GGC_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)
+	static const bool flashes = !getenv("GGC_RA3_FLASHES") || getenv("GGC_RA3_FLASHES")[0] != '0';
+	RA3Render::draw(*model, pivots, view, rgb, flashes && firing != FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------

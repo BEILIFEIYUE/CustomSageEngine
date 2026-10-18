@@ -101,7 +101,7 @@ UnsignedInt g_startFrame = 0;
 /// the generated text with line numbers (INI errors give a line number per block)
 void dump(const Sage::ImportResult &r)
 {
-	for (const std::string *t : {&r.armorIni, &r.locomotorIni, &r.weaponIni, &r.objectIni})
+	for (const std::string *t : {&r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.objectIni})
 	{
 		unsigned n = 0;
 		size_t p = 0;
@@ -295,6 +295,7 @@ void RA3Game::importObjects()
 			loadIni("RA3:" + name + ".armor", r.armorIni);
 			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 			loadIni("RA3:" + name + ".weapon", r.weaponIni);
+			loadIni("RA3:" + name + ".projectile", r.projectileIni);
 			loadIni("RA3:" + name + ".object", r.objectIni);
 		}
 		catch (INIException &e)
@@ -316,7 +317,8 @@ void RA3Game::importObjects()
 			say("  note: %s", n.c_str());
 		if (TheGlobalData->m_ra3Test)
 		{
-			say("definition:\n%s%s%s%s", r.objectIni.c_str(), r.weaponIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str());
+			say("definition:");
+			dump(r);
 			std::string skipped;
 			for (const std::string &n : r.skipped)
 				skipped += "  " + n + "\n";
@@ -472,6 +474,28 @@ void RA3Game::update()
 			}
 			else
 				say("pick: the unit is not on screen");
+		}
+	}
+	if (t == 600)   // 20 s: an enemy tank right behind the first unit (RA3 rear armor)
+	{
+		Object *o = TheGameLogic->findObjectByID(g_units[0]);
+		Player *me = ThePlayerList->getLocalPlayer();
+		Player *enemy = me ? enemyOf(me) : nullptr;
+		if (o && enemy)
+		{
+			const Real a = o->getOrientation();
+			Coord3D p = *o->getPosition();
+			p.x -= Cos(a) * 110;
+			p.y -= Sin(a) * 110;
+			o->attemptHealing(1000.0f, o);   // back to full health, so the rear hits can be counted
+			Object *t2 = create("AmericaTankCrusader", enemy, p, a);
+			if (t2)
+			{
+				g_target = t2->getID();
+				if (t2->getAI())
+					t2->getAI()->aiAttackObject(o, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+				say("test: second target behind the unit, attacking it (rear hits should do 110%%)");
+			}
 		}
 	}
 	if (t % 30 == 0)

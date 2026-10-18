@@ -84,6 +84,34 @@ const char* const DamageTypeFlags::s_bitNameList[] =
 	"KILL_GARRISONED",
 	"STATUS",
 
+	// Red Alert 3 damage types (see Damage.h)
+	"FORCE",
+	"SLASH",
+	"PIERCE",
+	"BLAST",
+	"REFLECTED",
+	"PASSENGER",
+	"MAGIC",
+	"UNDEFINED",
+	"LOGICAL_FIRE",
+	"PLASMA",
+	"FIRE",
+	"ROCKET",
+	"GUN",
+	"CANNON",
+	"GRENADE",
+	"MINE",
+	"TIBERIUM",
+	"STORM_SHIELD",
+	"AUTO_CANNON",
+	"IMPACT",
+	"EXPLOSIVE",
+	"CONCUSSIVE",
+	"FLAK",
+	"PRISM",
+	"TESLA",
+	"KI",
+
 	nullptr
 };
 static_assert(ARRAY_SIZE(DamageTypeFlags::s_bitNameList) == DamageTypeFlags::NumBits + 1, "Incorrect array size");

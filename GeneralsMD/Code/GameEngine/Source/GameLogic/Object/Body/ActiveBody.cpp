@@ -370,6 +370,9 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	Bool alreadyHandled = FALSE;
 	Bool allowModifier = TRUE;
 	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
+	// Red Alert 3 armor: more damage from the side and from behind (engine armors have none)
+	if( damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING )
+		amount *= m_curArmor.directionalScalar( *getObject()->getPosition(), getObject()->getOrientation(), *damager->getPosition() );
 
 	switch( damageInfo->in.m_damageType )
 	{

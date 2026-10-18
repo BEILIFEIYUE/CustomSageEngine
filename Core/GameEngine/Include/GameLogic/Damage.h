@@ -88,6 +88,37 @@ enum DamageType CPP_11(: Int)
 	DAMAGE_KILL_GARRISONED				/*= 36*/, ///< Kills Passengers up to the number specified in Damage
 	DAMAGE_STATUS									/*= 37*/, ///< Damage that gives a status condition, not that does hitpoint damage
 
+	// Red Alert 3 damage types (RA3 DamageType names that the engine did not have; the shared
+	// ones -- CRUSH, FLAME, HEALING, LASER, MELEE, POISON, RADIATION, SNIPER, ... -- are the
+	// engine's own). An armor that does not list one of these uses its DEFAULT, else 100%.
+	DAMAGE_RA3_FIRST,
+	DAMAGE_RA3_FORCE = DAMAGE_RA3_FIRST,
+	DAMAGE_RA3_SLASH,
+	DAMAGE_RA3_PIERCE,
+	DAMAGE_RA3_BLAST,
+	DAMAGE_RA3_REFLECTED,
+	DAMAGE_RA3_PASSENGER,
+	DAMAGE_RA3_MAGIC,
+	DAMAGE_RA3_UNDEFINED,
+	DAMAGE_RA3_LOGICAL_FIRE,
+	DAMAGE_RA3_PLASMA,
+	DAMAGE_RA3_FIRE,
+	DAMAGE_RA3_ROCKET,
+	DAMAGE_RA3_GUN,
+	DAMAGE_RA3_CANNON,
+	DAMAGE_RA3_GRENADE,
+	DAMAGE_RA3_MINE,
+	DAMAGE_RA3_TIBERIUM,
+	DAMAGE_RA3_STORM_SHIELD,
+	DAMAGE_RA3_AUTO_CANNON,
+	DAMAGE_RA3_IMPACT,
+	DAMAGE_RA3_EXPLOSIVE,
+	DAMAGE_RA3_CONCUSSIVE,
+	DAMAGE_RA3_FLAK,
+	DAMAGE_RA3_PRISM,
+	DAMAGE_RA3_TESLA,
+	DAMAGE_RA3_KI,
+
 	// Please note: There is a string array DamageTypeFlags::s_bitNameList[]
 
 	DAMAGE_NUM_TYPES

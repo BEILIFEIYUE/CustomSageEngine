@@ -31,13 +31,18 @@
 //   Behaviors / DestroyDie               Behavior = DestroyDie
 //   Draws / *Draw (model, turret bones,  Draw = RA3ModelDraw (draws the RA3 model with RA3 shaders)
 //          animation states)
-//   ArmorSet (no conditions)             ArmorSet -> Armor (RA3 damage types mapped to engine ones)
+//   ArmorSet (no conditions)             ArmorSet -> Armor (below)
 //   LocomotorSet NORMAL                  Locomotor = SET_NORMAL (speed, turn rate, acceleration, ...)
 //   Geometry / Shape                     Geometry, GeometryMajorRadius, ...
 //   KindOf, VisionInfo, BuildCost, ...   same-named fields where the engine has them
 //
-//   WeaponTemplate                       Weapon: range, damage (DamageNugget, or the warhead of a
-//                                        ProjectileNugget, hit instantly), reload, clip, aim delta
+//   WeaponTemplate                       Weapon: range, aim, delays, clip, speed; one Effect block per
+//                                        nugget (GameLogic/WeaponEffect.h): DamageNugget -> Damage,
+//                                        ProjectileNugget -> ProjectileObject + Warhead (the warhead
+//                                        weapon, imported too), SuppressionNugget, InformTargetNugget
+//   projectile GameObject                Object with DumbProjectileBehavior (straight flight)
+//   DamageType                           the same name: the engine has the RA3 damage types (Damage.h)
+//   ArmorTemplate                        Armor: Default, per-type percentages, Damage/Side/RearDamageScalar
 //
 // Everything else (special powers, upgrades, client behaviours, FX, sounds) is
 // left out and listed in ImportResult::skipped. Only the standard library is
@@ -72,6 +77,7 @@ struct ImportResult
 	std::string weaponIni;          ///< "Weapon ..." blocks
 	std::string armorIni;           ///< "Armor ..." blocks
 	std::string locomotorIni;       ///< "Locomotor ..." blocks
+	std::string projectileIni;      ///< "Object ..." blocks of the weapons' projectiles
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
 	std::vector<std::string> notes;
 	bool ok = false;
