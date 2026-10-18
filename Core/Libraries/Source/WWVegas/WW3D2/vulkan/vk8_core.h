@@ -105,8 +105,11 @@ void VK8_EndScene(void);
 
 // Anti-aliasing of the 3D scene (applied at VK8_EndScene; the interface is not affected).
 typedef enum VK8_AntiAliasing {
-    VK8_AA_NONE = 0,
-    VK8_AA_FXAA = 1
+    VK8_AA_NONE  = 0,
+    VK8_AA_FXAA  = 1,
+    VK8_AA_MSAA2 = 2,
+    VK8_AA_MSAA4 = 3,
+    VK8_AA_MSAA8 = 4
 } VK8_AntiAliasing;
 void VK8_SetAntiAliasing(int mode);     // VK8_AntiAliasing; unsupported values mean none
 int  VK8_GetAntiAliasing(void);

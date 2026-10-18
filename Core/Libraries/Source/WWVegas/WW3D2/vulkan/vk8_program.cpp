@@ -115,6 +115,7 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
     const VK8_RenderState& r = d.state;
     h = Mix(h, r.cullMode | r.fillMode << 4 | r.zEnable << 8 | r.zWriteEnable << 12 | r.zFunc << 16 | (uint64_t)r.colorWriteMask << 24);
     h = Mix(h, r.alphaBlendEnable | r.srcBlend << 4 | r.destBlend << 12 | r.blendOp << 20);
+    h = Mix(h, 0x200000000ull | g.passSamples);
     return h;
 }
 
@@ -183,7 +184,7 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
 
     VkPipelineMultisampleStateCreateInfo ms = {};
     ms.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = (VkSampleCountFlagBits)g.passSamples;
 
     VkPipelineDepthStencilStateCreateInfo dss = {};
     dss.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;

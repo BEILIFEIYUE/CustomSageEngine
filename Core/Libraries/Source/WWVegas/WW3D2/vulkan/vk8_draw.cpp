@@ -144,6 +144,7 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
     k.specularOffset = (int16_t)L.specularOffset;
     k.normalOffset   = (uint16_t)L.normalOffset;
     k.boneOffset     = c.blendMatrixCount ? (uint16_t)L.boneIndexOffset : 0;
+    k.samples        = (uint8_t)g.passSamples;
     for (int i = 0; i < VK8_MAX_TEXCOORDS; ++i) {
         k.texCoordOffset[i] = (int16_t)L.texCoordOffset[i];
         k.texCoordSize[i]   = L.texCoordOffset[i] >= 0 ? (uint8_t)L.texCoordSize[i] : 0;
@@ -247,7 +248,7 @@ VkPipeline CreatePipeline(const PipelineKey& k)
 
     VkPipelineMultisampleStateCreateInfo ms = {};
     ms.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = (VkSampleCountFlagBits)(k.samples ? k.samples : 1);
 
     VkStencilOpState so = {};
     so.failOp      = StencilOp(k.stencilFail);
@@ -308,10 +309,10 @@ VkPipeline CreatePipeline(const PipelineKey& k)
         SetError("vkCreateGraphicsPipelines failed (stride %u topology %u)", (unsigned)k.stride, (unsigned)k.topology);
         return VK_NULL_HANDLE;
     }
-    Trace("  pipeline #%u: stride %u rhw %u topo %u cull %u z %u/%u blend %u(%u,%u) stencil %u",
+    Trace("  pipeline #%u: stride %u rhw %u topo %u cull %u z %u/%u blend %u(%u,%u) stencil %u samples %u",
           (unsigned)g.pipelines.size() + 1, (unsigned)k.stride, (unsigned)k.positionType, (unsigned)k.topology,
           (unsigned)k.cullMode, (unsigned)k.zEnable, (unsigned)k.zWrite, (unsigned)k.blendEnable,
-          (unsigned)k.srcBlend, (unsigned)k.destBlend, (unsigned)k.stencilEnable);
+          (unsigned)k.srcBlend, (unsigned)k.destBlend, (unsigned)k.stencilEnable, (unsigned)k.samples);
     return pipeline;
 }
 

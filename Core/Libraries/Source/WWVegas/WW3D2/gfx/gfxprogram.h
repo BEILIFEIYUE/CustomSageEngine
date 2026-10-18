@@ -25,6 +25,6 @@ bool GfxDrawingToBackBuffer();
 /// goes straight onto the screen.  Without a call this happens at Present.
 void GfxEndScene();
 
-/// Anti-aliasing of the 3D scene (VK8_AntiAliasing: VK8_AA_NONE, VK8_AA_FXAA).
+/// Anti-aliasing of the 3D scene (VK8_AntiAliasing: VK8_AA_NONE, VK8_AA_FXAA, VK8_AA_MSAA2/4/8).
 void GfxSetAntiAliasing(int mode);
 int  GfxGetAntiAliasing();

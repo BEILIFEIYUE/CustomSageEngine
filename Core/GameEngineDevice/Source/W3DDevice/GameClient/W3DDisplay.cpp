@@ -741,7 +741,7 @@ void W3DDisplay::init2DScene()
 }
 
 // applyAntiAliasingOption ====================================================
-/** -aa on the command line, else AntiAliasing in Options.ini: None (default) or FXAA. */
+/** -aa on the command line, else AntiAliasing in Options.ini: None (default), FXAA, MSAA2, MSAA4, MSAA8. */
 //=============================================================================
 static void applyAntiAliasingOption()
 {
@@ -756,6 +756,12 @@ static void applyAntiAliasingOption()
 	Int mode = VK8_AA_NONE;
 	if (choice.compareNoCase("fxaa") == 0)
 		mode = VK8_AA_FXAA;
+	else if (choice.compareNoCase("msaa2") == 0)
+		mode = VK8_AA_MSAA2;
+	else if (choice.compareNoCase("msaa4") == 0)
+		mode = VK8_AA_MSAA4;
+	else if (choice.compareNoCase("msaa8") == 0)
+		mode = VK8_AA_MSAA8;
 	GfxSetAntiAliasing(mode);
 }
 

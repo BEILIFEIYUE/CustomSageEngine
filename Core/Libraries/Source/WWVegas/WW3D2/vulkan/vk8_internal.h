@@ -173,6 +173,8 @@ struct PipelineKey {
     uint8_t  pad;
     uint16_t normalOffset;      // 0 = no normal
     uint16_t boneOffset;        // 0 = no blend index
+    uint8_t  samples;           // rasterization samples of the pass (MSAA)
+    uint8_t  pad2;
 };
 
 struct PipelineKeyHash {
@@ -220,6 +222,17 @@ struct State {
     VkImage        sceneImage = VK_NULL_HANDLE;
     VkImageView    sceneView = VK_NULL_HANDLE;
     VkDeviceMemory sceneMemory = VK_NULL_HANDLE;
+    VkFormat       sceneFormat = VK_FORMAT_UNDEFINED;   // of sceneImage / the MSAA colour target
+    // Multisampled scene targets (MSAA), resolved into sceneImage / depthImage.
+    unsigned       msaaSamples = 1;          // of the images below; 1 = none
+    VkImage        msaaColorImage = VK_NULL_HANDLE;
+    VkImageView    msaaColorView = VK_NULL_HANDLE;
+    VkDeviceMemory msaaColorMemory = VK_NULL_HANDLE;
+    VkImage        msaaDepthImage = VK_NULL_HANDLE;
+    VkImageView    msaaDepthView = VK_NULL_HANDLE;
+    VkDeviceMemory msaaDepthMemory = VK_NULL_HANDLE;
+    unsigned       passSamples = 1;          // samples of the rendering scope being recorded
+    VkSampleCountFlags sampleCounts = VK_SAMPLE_COUNT_1_BIT;   // usable for colour + depth/stencil
 
     VkCommandPool   commandPool = VK_NULL_HANDLE;
     VkCommandBuffer commandBuffers[kMaxImages] = {};

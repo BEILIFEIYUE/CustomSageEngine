@@ -266,7 +266,7 @@ void vk8::DestroyPostResources()
 
 extern "C" void VK8_SetAntiAliasing(int mode)
 {
-    g.aaMode = (mode == VK8_AA_FXAA) ? mode : VK8_AA_NONE;
+    g.aaMode = (mode >= VK8_AA_FXAA && mode <= VK8_AA_MSAA8) ? mode : VK8_AA_NONE;
 }
 
 extern "C" int VK8_GetAntiAliasing(void)

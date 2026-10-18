@@ -98,6 +98,13 @@ void vk8::SetError(const char* fmt, ...)
     va_start(ap, fmt);
     std::vsnprintf(g_error, sizeof(g_error), fmt, ap);
     va_end(ap);
+    // With the live trace on, errors are streamed too (the first 200).
+    static int reported = 0;
+    if (TraceLive() && reported < 200) {
+        ++reported;
+        std::fprintf(stderr, "vk8 error: %s\n", g_error);
+        std::fflush(stderr);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -466,6 +473,8 @@ void FillDeviceInfo(void)
     FillLimits(d, props.limits);
 
     g.maxSampleCount = d.maxSampleCount ? d.maxSampleCount : 1u;
+    g.sampleCounts = props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts &
+                     props.limits.framebufferStencilSampleCounts;
 }
 
 // ---------------------------------------------------------------------------
@@ -673,6 +682,110 @@ bool ResolveDeviceFunctions(VkDevice device)
 // ---------------------------------------------------------------------------
 // swapchain
 // ---------------------------------------------------------------------------
+// --- MSAA targets -----------------------------------------------------------------
+void DestroyImageSet(VkImage& image, VkImageView& view, VkDeviceMemory& memory)
+{
+    if (view != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, view, nullptr); view = VK_NULL_HANDLE; }
+    if (image != VK_NULL_HANDLE) { g_api.DestroyImage(g.device, image, nullptr); image = VK_NULL_HANDLE; }
+    if (memory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, memory, nullptr); memory = VK_NULL_HANDLE; }
+}
+
+void DestroyMsaaTargets(void)
+{
+    if (g.device == VK_NULL_HANDLE) return;
+    DestroyImageSet(g.msaaColorImage, g.msaaColorView, g.msaaColorMemory);
+    DestroyImageSet(g.msaaDepthImage, g.msaaDepthView, g.msaaDepthMemory);
+    g.msaaSamples = 1;
+}
+
+// A device-local 2D attachment of the swapchain's size.
+bool CreateAttachment(VkFormat format, unsigned samples, VkImageUsageFlags usage, VkImageAspectFlags aspect,
+                      VkImage& image, VkImageView& view, VkDeviceMemory& memory)
+{
+    VkImageCreateInfo ici = {};
+    ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType     = VK_IMAGE_TYPE_2D;
+    ici.format        = format;
+    ici.extent        = { g.extent.width, g.extent.height, 1 };
+    ici.mipLevels     = 1;
+    ici.arrayLayers   = 1;
+    ici.samples       = (VkSampleCountFlagBits)samples;
+    ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage         = usage;
+    ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (g_api.CreateImage(g.device, &ici, nullptr, &image) != VK_SUCCESS) { image = VK_NULL_HANDLE; return false; }
+    VkMemoryRequirements req = {};
+    g_api.GetImageMemoryRequirements(g.device, image, &req);
+    const int type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkMemoryAllocateInfo mai = {};
+    mai.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize  = req.size;
+    mai.memoryTypeIndex = type < 0 ? 0u : (uint32_t)type;
+    if (type < 0 || g_api.AllocateMemory(g.device, &mai, nullptr, &memory) != VK_SUCCESS ||
+        g_api.BindImageMemory(g.device, image, memory, 0) != VK_SUCCESS) {
+        return false;
+    }
+    VkImageViewCreateInfo vci = {};
+    vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vci.image    = image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format   = format;
+    vci.subresourceRange.aspectMask = aspect;
+    vci.subresourceRange.levelCount = 1;
+    vci.subresourceRange.layerCount = 1;
+    return g_api.CreateImageView(g.device, &vci, nullptr, &view) == VK_SUCCESS;
+}
+
+// MSAA draws lose the device on the development machine (RTX 4070 Laptop, driver
+// 594.x) although the validation layers report nothing and the same code path with
+// one-sample images works (DEVLOG 2.3).  Until that is understood MSAA stays off
+// unless VK8_ALLOW_MSAA=1 is set.
+bool MsaaAllowed(void)
+{
+    static int allowed = -1;
+    if (allowed < 0) {
+        char b[4] = {};
+        allowed = (GetEnvironmentVariableA("VK8_ALLOW_MSAA", b, sizeof(b)) > 0 && b[0] == '1') ? 1 : 0;
+    }
+    return allowed == 1;
+}
+
+// Samples the anti-aliasing setting asks for, limited to what the device has.
+unsigned WantedSamples(void)
+{
+    unsigned want = g.aaMode == VK8_AA_MSAA2 ? 2u : g.aaMode == VK8_AA_MSAA4 ? 4u : g.aaMode == VK8_AA_MSAA8 ? 8u : 1u;
+    if (want > 1 && !MsaaAllowed()) {
+        static bool told = false;
+        if (!told) { told = true; Trace("  MSAA requested but disabled (set VK8_ALLOW_MSAA=1 to try it)"); }
+        return 1;
+    }
+    while (want > 1 && !(g.sampleCounts & want)) want >>= 1;
+    return want;
+}
+
+// Called at the start of a frame (no frame of ours is on the GPU any more).
+void EnsureMsaaTargets(void)
+{
+    const unsigned want = WantedSamples();
+    if (want == g.msaaSamples && (want == 1 || g.msaaColorImage != VK_NULL_HANDLE)) return;
+    DestroyMsaaTargets();
+    if (want == 1) return;
+    const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT |
+        (g.depthFormat == VK_FORMAT_D32_SFLOAT ? 0u : (VkImageAspectFlags)VK_IMAGE_ASPECT_STENCIL_BIT);
+    if (!CreateAttachment(g.sceneFormat, want, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                          VK_IMAGE_ASPECT_COLOR_BIT, g.msaaColorImage, g.msaaColorView, g.msaaColorMemory) ||
+        !CreateAttachment(g.depthFormat, want, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                          depthAspect, g.msaaDepthImage, g.msaaDepthView, g.msaaDepthMemory)) {
+        SetError("creating the %ux MSAA targets failed; anti-aliasing off", want);
+        DestroyMsaaTargets();
+        g.aaMode = VK8_AA_NONE;
+        return;
+    }
+    g.msaaSamples = want;
+    Trace("  MSAA %ux targets %ux%u", want, g.extent.width, g.extent.height);
+}
+
 void DestroySwapchainResources(void)
 {
     if (g.device == VK_NULL_HANDLE) return;
@@ -701,6 +814,7 @@ void DestroySwapchainResources(void)
     if (g.sceneView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.sceneView, nullptr); g.sceneView = VK_NULL_HANDLE; }
     if (g.sceneImage != VK_NULL_HANDLE) { g_api.DestroyImage(g.device, g.sceneImage, nullptr); g.sceneImage = VK_NULL_HANDLE; }
     if (g.sceneMemory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, g.sceneMemory, nullptr); g.sceneMemory = VK_NULL_HANDLE; }
+    DestroyMsaaTargets();
     if (g.swapchain != VK_NULL_HANDLE) {
         g_api.DestroySwapchainKHR(g.device, g.swapchain, nullptr);
         g.swapchain = VK_NULL_HANDLE;
@@ -906,7 +1020,8 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         VkImageCreateInfo ici = {};
         ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ici.imageType     = VK_IMAGE_TYPE_2D;
-        ici.format        = chosenFormat;
+        g.sceneFormat     = chosenFormat;
+        ici.format        = g.sceneFormat;
         ici.extent        = { extent.width, extent.height, 1 };
         ici.mipLevels     = 1;
         ici.arrayLayers   = 1;
@@ -935,7 +1050,7 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image    = g.sceneImage;
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vci.format   = chosenFormat;
+        vci.format   = g.sceneFormat;
         vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         vci.subresourceRange.levelCount = 1;
         vci.subresourceRange.layerCount = 1;
@@ -1129,7 +1244,7 @@ VkPipelineRenderingCreateInfo vk8::RenderingFormats(void)
     VkPipelineRenderingCreateInfo r = {};
     r.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     r.colorAttachmentCount    = 1;
-    r.pColorAttachmentFormats = &g.swapchainFormat;
+    r.pColorAttachmentFormats = g.frameInScene ? &g.sceneFormat : &g.swapchainFormat;
     r.depthAttachmentFormat   = g.depthFormat;
     r.stencilAttachmentFormat = DepthHasStencil() ? g.depthFormat : VK_FORMAT_UNDEFINED;
     return r;
@@ -1191,6 +1306,8 @@ bool vk8::BeginFrame(void)
     // textures released while it was in flight can be recycled.
     ResetFrameDescriptors();
     CollectRetiredTextures(false);
+    EnsureMsaaTargets();
+    const bool msaa = g.msaaSamples > 1;
 
     VkCommandBuffer cmd = g.commandBuffers[imageIndex];
     g_api.ResetCommandBuffer(cmd, 0);
@@ -1218,8 +1335,24 @@ bool vk8::BeginFrame(void)
                  VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    if (msaa) {
+        // MSAA: the scene is drawn into multisampled images, resolved into the
+        // scene image and the depth buffer when the scene rendering ends.
+        ImageBarrier(cmd, g.msaaColorImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
+                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        ImageBarrier(cmd, g.msaaDepthImage, depthAspect, 0, 1, 1,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_NONE,
+                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    }
 
     VkRenderingAttachmentInfo color = {};
     color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -1234,6 +1367,19 @@ bool vk8::BeginFrame(void)
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depth.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;    // the interface pass draws on with it
+    if (msaa) {
+        color.imageView          = g.msaaColorView;
+        color.storeOp            = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        color.resolveMode        = VK_RESOLVE_MODE_AVERAGE_BIT;
+        color.resolveImageView   = g.sceneView;
+        color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        // Depth/stencil: sample 0 (every device supports it).
+        depth.imageView          = g.msaaDepthView;
+        depth.storeOp            = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth.resolveMode        = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+        depth.resolveImageView   = g.depthView;
+        depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    }
     depth.clearValue  = g.clearDepth;
 
     VkRenderingInfo ri = {};
@@ -1248,6 +1394,7 @@ bool vk8::BeginFrame(void)
 
     g.frameOpen     = true;
     g.frameInScene  = true;
+    g.passSamples   = g.msaaSamples;
     g.frameImage    = imageIndex;
     g.frameCmd      = cmd;
     g.boundPipeline = VK_NULL_HANDLE;
@@ -1264,6 +1411,19 @@ static void CompositeScene(void)
     VkCommandBuffer cmd = g.frameCmd;
     VkImage swap = g.images[g.frameImage];
     g_api.CmdEndRendering(cmd);
+
+    if (g.msaaSamples > 1) {
+        // The depth resolve wrote the depth buffer the interface pass loads.
+        const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT |
+            (DepthHasStencil() ? (VkImageAspectFlags)VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+        ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
+                     VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    }
+    g.passSamples = 1;
 
     const bool post = PostProcessActive();
     if (post) {
@@ -1670,6 +1830,11 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
 
     g.ready = true;
     Trace("ok: Vulkan backend ready (%u swapchain images)", g.imageCount);
+    {
+        // VK8_AA=<VK8_AntiAliasing>: force an anti-aliasing mode (tests).
+        char aa[8] = {};
+        if (GetEnvironmentVariableA("VK8_AA", aa, sizeof(aa)) > 0) VK8_SetAntiAliasing(std::atoi(aa));
+    }
     return 1;
 }
 
@@ -1875,6 +2040,8 @@ static int PresentImpl(void)
     }
 
     ++g.presentCount;
+    if (g.presentCount <= 3)
+        Trace("  present #%u (draws %u, dropped %u, MSAA %ux)", g.presentCount, g.drawCount, g.droppedDraws, g.msaaSamples);
     return 1;
 }
 
