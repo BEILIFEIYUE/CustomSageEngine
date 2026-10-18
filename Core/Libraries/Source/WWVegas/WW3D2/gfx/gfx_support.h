@@ -31,6 +31,21 @@ struct BufferData {
     DWORD     fvf    = 0;                  // vertex buffers
     GFXFORMAT format = GFXFMT_UNKNOWN;     // index buffers: GFXFMT_INDEX16 / INDEX32
     GFXPOOL   pool   = GFXPOOL_DEFAULT;
+
+    // Buffers created without GFXUSAGE_DYNAMIC get a copy in GPU memory, uploaded
+    // when first drawn after a write lock (see GpuBufferFor in gfx_draw.cpp).
+    // A buffer that keeps being rewritten goes back to per-draw copies.
+    VK8_Buffer         gpu = 0;
+    bool               gpuDirty = true;
+    bool               streaming = false;  // rewritten too often: never GPU-resident
+    unsigned           rewrites = 0;       // uploads after the first, within kRewriteWindow frames
+    unsigned long long lastDrawSerial = 0;
+    unsigned long long lastUploadSerial = 0;
+
+    BufferData() = default;
+    BufferData(const BufferData&) = delete;
+    BufferData& operator=(const BufferData&) = delete;
+    ~BufferData();
 };
 
 // CPU-side storage behind a D3D8 texture: every mip level in the texture's own

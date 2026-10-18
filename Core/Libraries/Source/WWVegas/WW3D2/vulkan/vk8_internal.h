@@ -111,6 +111,7 @@ namespace vk8 {
     X(CmdClearColorImage) \
     X(CmdPipelineBarrier2) \
     X(CmdCopyBufferToImage) \
+    X(CmdCopyBuffer) \
     X(CmdCopyImageToBuffer)
 
 struct Api {
@@ -138,6 +139,16 @@ struct Texture {
     unsigned       width = 0, height = 0, levels = 0;
     bool           compressed = false;
     uint64_t       retireSerial = 0;            // frame serial after which it may be freed
+};
+
+// --- GPU buffers (vk8_texture.cpp) -------------------------------------------------
+struct GpuBuffer {
+    VkBuffer       buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;     // the block it lives in
+    VkDeviceSize   offset = 0, size = 0;        // its range inside that block
+    VkDeviceSize   bytes = 0;                   // what was asked for
+    uint64_t       retireSerial = 0;
+    uint64_t       lastUse = 0;                 // last frame serial that drew from it
 };
 
 // --- pipelines --------------------------------------------------------------------
@@ -253,6 +264,7 @@ struct State {
         VkDeviceSize   size = 0;
         struct Range { VkDeviceSize offset, size; };
         std::vector<Range> free;        // sorted by offset
+        bool linear = false;            // buffers; images live in other blocks (bufferImageGranularity)
     };
     std::vector<MemoryBlock> blocks;
     // Live textures by handle.  Handles are never reused, so a stale handle
@@ -264,6 +276,9 @@ struct State {
     Texture*                 whiteTexture = nullptr;   // bound to stages without a texture
     Texture*                 greyCube = nullptr;       // bound to cube samplers of programs without a texture
     bool                     bcSupported = false;
+    std::unordered_map<uint64_t, GpuBuffer*> buffers;
+    uint64_t                 nextBufferId = 1;
+    std::vector<GpuBuffer*>  retiredBuffers;
 
     VkCommandPool   uploadPool = VK_NULL_HANDLE;
     VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
@@ -293,6 +308,8 @@ struct State {
     unsigned acquireFails = 0;
     unsigned recreateCount = 0;
     unsigned uploadCount = 0;
+    unsigned bufferUploads = 0;
+    unsigned long long bufferUploadBytes = 0;
     unsigned refreshHz = 60;
 
     VK8_DeviceInfo deviceInfo = {};
@@ -314,6 +331,7 @@ void DestroyHostBuffer(VkBuffer& buffer, VkDeviceMemory& memory);
 VkDeviceSize AlignUp(VkDeviceSize v, VkDeviceSize a);
 
 bool BeginFrame();                          // vk8_core.cpp
+bool WaitFrame(uint64_t serial, uint64_t timeoutNs); // vk8_core.cpp: frame <serial> finished on the GPU
 
 // The attachment formats of the frame, for VkGraphicsPipelineCreateInfo::pNext
 // (dynamic rendering: pipelines name formats instead of a render pass).
@@ -343,6 +361,7 @@ void DestroyTextureResources();
 void CollectRetiredTextures(bool all);
 VkSampler GetSampler(const VK8_TextureStage& stage);
 Texture*  TextureFromHandle(VK8_Texture handle);
+GpuBuffer* BufferFromHandle(VK8_Buffer handle);   // nullptr for 0 / unknown
 
 } // namespace vk8
 

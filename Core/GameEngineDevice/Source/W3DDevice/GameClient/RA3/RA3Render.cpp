@@ -619,6 +619,10 @@ struct Part
 	std::vector<uint16_t> indices;
 	bool blended = false;           // drawn after the opaque parts, not part of the bounds
 	bool flash = false;             // muzzle flash: only while firing
+	// GPU copies of the vertices and indices, made on the first draw
+	mutable VK8_Buffer vertexBuffer = 0;
+	mutable VK8_Buffer indexBuffer = 0;
+	mutable bool uploadFailed = false;
 };
 
 } // namespace
@@ -889,6 +893,24 @@ void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &vi
 	d.indices = part.indices.data();
 	d.indexCount = (unsigned)part.indices.size();
 	d.indexSize = 2;
+	if (!part.vertexBuffer && !part.uploadFailed)
+	{
+		const size_t vbytes = (size_t)part.mesh.vertexCount * part.mesh.stride;
+		const size_t ibytes = part.indices.size() * sizeof(uint16_t);
+		part.vertexBuffer = g_api->CreateBuffer(vbytes);
+		part.indexBuffer = g_api->CreateBuffer(ibytes);
+		if (!part.vertexBuffer || !part.indexBuffer ||
+		    !g_api->UploadBuffer(part.vertexBuffer, 0, part.mesh.vertices, vbytes) ||
+		    !g_api->UploadBuffer(part.indexBuffer, 0, part.indices.data(), ibytes))
+		{
+			g_api->DestroyBuffer(part.vertexBuffer);
+			g_api->DestroyBuffer(part.indexBuffer);
+			part.vertexBuffer = part.indexBuffer = 0;
+			part.uploadFailed = true;
+		}
+	}
+	d.vertexBuffer = part.vertexBuffer;
+	d.indexBuffer = part.indexBuffer;
 	d.registers = regs.r.data();
 	d.registerCount = e.registers;
 	d.viewport.x = view.x;
@@ -1126,6 +1148,13 @@ void shutdown()
 		for (auto &kv : g_programs)
 			if (kv.second)
 				g_api->DestroyProgram(kv.second);
+		for (auto &kv : g_models)
+			if (kv.second && kv.second->impl)
+				for (const Part &p : kv.second->impl->parts)
+				{
+					g_api->DestroyBuffer(p.vertexBuffer);
+					g_api->DestroyBuffer(p.indexBuffer);
+				}
 	}
 	g_textures.clear();
 	g_programs.clear();

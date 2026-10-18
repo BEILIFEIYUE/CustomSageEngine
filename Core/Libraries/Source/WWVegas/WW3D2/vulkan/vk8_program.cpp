@@ -372,10 +372,14 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     Program& p = *it->second;
 
     const bool indexed = d->indexSize != 0;
-    bool ok = d->vertices && d->vertexCount && d->stride && d->stride <= 0xFFFFu &&
+    GpuBuffer* gvb = BufferFromHandle(d->vertexBuffer);
+    GpuBuffer* gib = indexed ? BufferFromHandle(d->indexBuffer) : nullptr;
+    bool ok = (d->vertices || gvb) && d->vertexCount && d->stride && d->stride <= 0xFFFFu &&
               d->attributeCount <= VK8_MAX_PROGRAM_ATTRIBUTES && d->constantCount <= VK8_MAX_PROGRAM_CONSTANTS &&
               d->registers && d->registerCount &&
-              (!indexed || (d->indices && d->indexCount && (d->indexSize == 2 || d->indexSize == 4)));
+              (!indexed || ((d->indices || gib) && d->indexCount && (d->indexSize == 2 || d->indexSize == 4)));
+    if (ok && gvb) ok = d->vertexBufferOffset + (VkDeviceSize)d->vertexCount * d->stride <= gvb->bytes;
+    if (ok && gib) ok = d->indexBufferOffset + (VkDeviceSize)d->indexCount * d->indexSize <= gib->bytes;
     for (unsigned i = 0; ok && i < d->attributeCount; ++i) ok = AttributeFormat(d->attributes[i].format) != VK_FORMAT_UNDEFINED;
     if (!ok) { ++g.droppedDraws; return 0; }
 
@@ -402,9 +406,9 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     if (maxZ < minZ) maxZ = minZ;
 
     // upload: vertices, constants, indices, registers
-    const VkDeviceSize vbytes = (VkDeviceSize)d->vertexCount * d->stride;
+    const VkDeviceSize vbytes = gvb ? 0 : (VkDeviceSize)d->vertexCount * d->stride;
     const VkDeviceSize cbytes = (VkDeviceSize)d->constantCount * 16;
-    const VkDeviceSize ibytes = indexed ? (VkDeviceSize)d->indexCount * d->indexSize : 0;
+    const VkDeviceSize ibytes = indexed && !gib ? (VkDeviceSize)d->indexCount * d->indexSize : 0;
     const VkDeviceSize rbytes = (VkDeviceSize)d->registerCount * 16;
     const VkDeviceSize voff = AlignUp(g.ringUsed, 16);
     const VkDeviceSize coff = AlignUp(voff + vbytes, 16);
@@ -416,9 +420,9 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
         ++g.droppedDraws;
         return 0;
     }
-    std::memcpy(g.ringPtr + voff, d->vertices, (size_t)vbytes);
+    if (vbytes) std::memcpy(g.ringPtr + voff, d->vertices, (size_t)vbytes);
     for (unsigned i = 0; i < d->constantCount; ++i) std::memcpy(g.ringPtr + coff + 16 * i, d->constants[i].value, 16);
-    if (indexed) std::memcpy(g.ringPtr + ioff, d->indices, (size_t)ibytes);
+    if (ibytes) std::memcpy(g.ringPtr + ioff, d->indices, (size_t)ibytes);
     std::memcpy(g.ringPtr + uoff, d->registers, (size_t)rbytes);
     g.ringUsed = end;
     if (g.ringUsed > g.ringPeak) g.ringPeak = g.ringUsed;
@@ -486,15 +490,17 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     scissor.extent.width = vw; scissor.extent.height = vh;
     g_api.CmdSetScissor(cmd, 0, 1, &scissor);
 
-    VkBuffer buffers[2] = { g.ring, g.ring };
-    VkDeviceSize offsets[2] = { voff, coff };
+    VkBuffer buffers[2] = { gvb ? gvb->buffer : g.ring, g.ring };
+    VkDeviceSize offsets[2] = { gvb ? (VkDeviceSize)d->vertexBufferOffset : voff, coff };
     g_api.CmdBindVertexBuffers(cmd, 0, d->constantCount ? 2 : 1, buffers, offsets);
     if (indexed) {
-        g_api.CmdBindIndexBuffer(cmd, g.ring, ioff, d->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        g_api.CmdBindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)d->indexBufferOffset : ioff, d->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         g_api.CmdDrawIndexed(cmd, d->indexCount, 1, 0, d->baseVertex, 0);
     } else {
         g_api.CmdDraw(cmd, d->vertexCount, 1, 0, 0);
     }
+    if (gvb) gvb->lastUse = g.frameSerial + 1;
+    if (gib) gib->lastUse = g.frameSerial + 1;
     ++g.drawCount;
     return 1;
 }
@@ -538,6 +544,9 @@ extern "C" const VK8_ProgramApi* VK8_GetProgramApi(void)
         api.DrawProgram    = VK8_DrawProgram;
         api.Clear          = VK8_Clear;
         api.LastError      = VK8_LastError;
+        api.CreateBuffer   = VK8_CreateBuffer;
+        api.UploadBuffer   = VK8_UploadBuffer;
+        api.DestroyBuffer  = VK8_DestroyBuffer;
         api.size           = sizeof(api);
     }
     return &api;

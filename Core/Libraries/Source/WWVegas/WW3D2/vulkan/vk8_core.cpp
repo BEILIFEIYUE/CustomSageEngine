@@ -596,8 +596,12 @@ bool CreateLogicalDevice(void)
     want.samplerAnisotropy    = available.samplerAnisotropy;      // GFXTEXF_ANISOTROPIC
     want.fillModeNonSolid     = available.fillModeNonSolid;       // GFXFILL_WIREFRAME / POINT
     want.depthBiasClamp       = available.depthBiasClamp;
-    Trace("      6.1 features: BC=%u aniso=%u wireframe=%u",
-          (unsigned)want.textureCompressionBC, (unsigned)want.samplerAnisotropy, (unsigned)want.fillModeNonSolid);
+    // Indices past the end of a GPU-resident vertex buffer read zeros instead
+    // of faulting (the ring path never had that problem: it copies the range).
+    want.robustBufferAccess   = available.robustBufferAccess;
+    Trace("      6.1 features: BC=%u aniso=%u wireframe=%u robust=%u",
+          (unsigned)want.textureCompressionBC, (unsigned)want.samplerAnisotropy, (unsigned)want.fillModeNonSolid,
+          (unsigned)want.robustBufferAccess);
 
     Features13 enable;
     enable.f2.features = want;
@@ -1081,7 +1085,7 @@ VkPipelineRenderingCreateInfo vk8::RenderingFormats(void)
 }
 
 // Waits until every submitted frame up to 'serial' has finished on the GPU.
-static bool WaitFrame(uint64_t serial, uint64_t timeoutNs)
+bool vk8::WaitFrame(uint64_t serial, uint64_t timeoutNs)
 {
     if (serial == 0) return true;
     VkSemaphoreWaitInfo wi = {};

@@ -680,9 +680,15 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
         layoutOk = layoutOk && (unsigned)L.texCoordOffset[i] + size * 4u <= L.stride;
     }
     const bool indexed = c->indexSize != 0;
-    const bool dataOk = c->vertices && c->vertexCount &&
-                        (!indexed || (c->indices && c->indexCount && (c->indexSize == 2 || c->indexSize == 4)));
+    // Vertices and indices come either from memory (copied into the ring) or
+    // from a GPU buffer made with VK8_CreateBuffer.
+    GpuBuffer* gvb = BufferFromHandle(c->vertexBuffer);
+    GpuBuffer* gib = indexed ? BufferFromHandle(c->indexBuffer) : nullptr;
+    const bool dataOk = (c->vertices || gvb) && c->vertexCount &&
+                        (!indexed || ((c->indices || gib) && c->indexCount && (c->indexSize == 2 || c->indexSize == 4)));
     if (!layoutOk || !dataOk) { ++g.droppedDraws; return 0; }
+    if (gvb && c->vertexBufferOffset + (VkDeviceSize)c->vertexCount * L.stride > gvb->bytes) { ++g.droppedDraws; return 0; }
+    if (gib && c->indexBufferOffset + (VkDeviceSize)c->indexCount * c->indexSize > gib->bytes) { ++g.droppedDraws; return 0; }
 
     if (!BeginFrame()) { ++g.droppedDraws; return 0; }
 
@@ -714,8 +720,8 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     if (maxZ < minZ) maxZ = minZ;
 
     // --- upload: vertices, indices, uniforms -----------------------------------------
-    const VkDeviceSize vbytes = (VkDeviceSize)c->vertexCount * L.stride;
-    const VkDeviceSize ibytes = indexed ? (VkDeviceSize)c->indexCount * c->indexSize : 0;
+    const VkDeviceSize vbytes = gvb ? 0 : (VkDeviceSize)c->vertexCount * L.stride;
+    const VkDeviceSize ibytes = indexed && !gib ? (VkDeviceSize)c->indexCount * c->indexSize : 0;
     const VkDeviceSize voff   = AlignUp(g.ringUsed, 16);
     const VkDeviceSize ioff   = AlignUp(voff + vbytes, 16);
     const VkDeviceSize uoff   = AlignUp(ioff + ibytes, g.uniformAlign);
@@ -728,8 +734,8 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
         ++g.droppedDraws;
         return 0;
     }
-    std::memcpy(g.ringPtr + voff, c->vertices, (size_t)vbytes);
-    if (indexed) std::memcpy(g.ringPtr + ioff, c->indices, (size_t)ibytes);
+    if (vbytes) std::memcpy(g.ringPtr + voff, c->vertices, (size_t)vbytes);
+    if (ibytes) std::memcpy(g.ringPtr + ioff, c->indices, (size_t)ibytes);
     FillUniforms(*c, vx, vy, vw, vh, minZ, maxZ, textured, reinterpret_cast<DrawUniforms*>(g.ringPtr + uoff));
     g.ringUsed = end;
     if (g.ringUsed > g.ringPeak) g.ringPeak = g.ringUsed;
@@ -771,14 +777,18 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     const float biasUnits = g.depthFormat == VK_FORMAT_D16_UNORM_S8_UINT ? 65535.0f : 16777215.0f;
     g_api.CmdSetDepthBias(cmd, -(float)r.zBias * 0.000005f * biasUnits, 0.0f, 0.0f);
 
-    const VkDeviceSize vbOffset = voff;
-    g_api.CmdBindVertexBuffers(cmd, 0, 1, &g.ring, &vbOffset);
+    const VkBuffer     vb       = gvb ? gvb->buffer : g.ring;
+    const VkDeviceSize vbOffset = gvb ? (VkDeviceSize)c->vertexBufferOffset : voff;
+    g_api.CmdBindVertexBuffers(cmd, 0, 1, &vb, &vbOffset);
     if (indexed) {
-        g_api.CmdBindIndexBuffer(cmd, g.ring, ioff, c->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        g_api.CmdBindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)c->indexBufferOffset : ioff,
+                                 c->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         g_api.CmdDrawIndexed(cmd, c->indexCount, 1, 0, c->baseVertex, 0);
     } else {
         g_api.CmdDraw(cmd, c->vertexCount, 1, 0, 0);
     }
+    if (gvb) gvb->lastUse = g.frameSerial + 1;
+    if (gib) gib->lastUse = g.frameSerial + 1;
     ++g.drawCount;
     return 1;
 }

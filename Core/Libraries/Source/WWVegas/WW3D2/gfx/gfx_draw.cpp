@@ -350,6 +350,46 @@ HRESULT Submit(const VK8_DrawCall& call)
     return GFX_OK;
 }
 
+// GPU-resident copy of a static buffer, or 0 when the draw should copy the data
+// from memory.  The copy is refreshed when the buffer was written since its last
+// upload -- unless the open frame already drew from it (D3D8 lets a buffer change
+// between draws of one frame; the earlier draws must keep the old contents).
+constexpr unsigned long long kRewriteWindow = 30;   // frames
+constexpr unsigned           kMaxRewrites   = 2;
+
+VK8_Buffer GpuBufferFor(BufferData& b)
+{
+    if (b.streaming || (b.usage & GFXUSAGE_DYNAMIC) || !VK8_IsReady()) return 0;
+    const unsigned long long serial = VK8_FrameSerial();
+    VK8_Buffer result = 0;
+    if (!b.gpuDirty) {
+        result = b.gpu;
+    } else if (b.lastDrawSerial != serial) {
+        if (b.gpu && b.lastUploadSerial) {
+            // Rewritten after its first upload: count it, and give up on keeping
+            // it on the GPU when it happens every few frames.
+            if (serial - b.lastUploadSerial <= kRewriteWindow) {
+                if (++b.rewrites >= kMaxRewrites) {
+                    b.streaming = true;
+                    VK8_DestroyBuffer(b.gpu);
+                    b.gpu = 0;
+                    return 0;
+                }
+            } else {
+                b.rewrites = 0;
+            }
+        }
+        if (!b.gpu) b.gpu = VK8_CreateBuffer(b.bytes.size());
+        if (b.gpu && VK8_UploadBuffer(b.gpu, 0, b.bytes.data(), b.bytes.size())) {
+            b.gpuDirty = false;
+            b.lastUploadSerial = serial;
+            result = b.gpu;
+        }
+    }
+    b.lastDrawSerial = serial;
+    return result;
+}
+
 // Indexed draw over vertex data that starts at `vertexBase` (stream data with
 // the stream's base offset already applied).
 HRESULT DrawIndexedFrom(VK8_DrawCall& call, unsigned elementCount,
@@ -420,9 +460,16 @@ HRESULT CreateIndexBuffer(UINT length, DWORD usage, GFXFORMAT format, GFXPOOL po
     return GFX_OK;
 }
 
+BufferData::~BufferData()
+{
+    if (gpu) VK8_DestroyBuffer(gpu);
+}
+
 HRESULT LockBuffer(BufferData& buffer, UINT offset, UINT size, BYTE** out, DWORD flags)
 {
-    (void)flags;   // DISCARD / NOOVERWRITE need nothing: draws copy at draw time
+    // DISCARD / NOOVERWRITE need nothing: draws copy at draw time, and a
+    // GPU-resident copy is refreshed before the next draw that uses it.
+    if (!(flags & GFXLOCK_READONLY)) buffer.gpuDirty = true;
     if (!out) return GFXERR_INVALIDCALL;
     *out = nullptr;
     // D3D8: a size of 0 locks everything from the offset to the end.
@@ -797,6 +844,10 @@ HRESULT DrawPrimitive(GFXPRIMITIVETYPE type, UINT startVertex, UINT primitiveCou
     const size_t bytes = (size_t)count * call.layout.stride;
     if (first + bytes > vb->bytes.size()) return GFXERR_INVALIDCALL;
 
+    if (VK8_Buffer gpu = GpuBufferFor(*vb)) {
+        call.vertexBuffer       = gpu;
+        call.vertexBufferOffset = first;
+    }
     call.vertices    = vb->bytes.data() + first;
     call.vertexCount = count;
     return Submit(call);
@@ -820,6 +871,28 @@ HRESULT DrawIndexedPrimitive(GFXPRIMITIVETYPE type, UINT minIndex, UINT numVerti
 
     const size_t vfirst = (size_t)g_state.baseVertexIndex * call.layout.stride;
     if (vfirst > vb->bytes.size()) return GFXERR_INVALIDCALL;
+
+    // Vertices on the GPU: draw straight from the buffers, without scanning the
+    // indices for their range (an index past the end reads zeros, as the device
+    // runs with robustBufferAccess).
+    if (VK8_Buffer gvb = GpuBufferFor(*vb)) {
+        const unsigned available = (unsigned)((vb->bytes.size() - vfirst) / call.layout.stride);
+        if (available) {
+            call.vertexBuffer       = gvb;
+            call.vertexBufferOffset = vfirst;
+            call.vertices           = vb->bytes.data() + vfirst;
+            call.vertexCount        = available;
+            if (VK8_Buffer gib = GpuBufferFor(*ib)) {
+                call.indexBuffer       = gib;
+                call.indexBufferOffset = ifirst;
+            }
+            call.indices    = ib->bytes.data() + ifirst;
+            call.indexCount = count;
+            call.indexSize  = indexSize;
+            call.baseVertex = 0;
+            return Submit(call);
+        }
+    }
 
     return DrawIndexedFrom(call, count, vb->bytes.data() + vfirst, vb->bytes.size() - vfirst,
                            ib->bytes.data() + ifirst, indexSize);

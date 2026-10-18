@@ -236,6 +236,20 @@ typedef struct VK8_TextureStage {
     float    mipLodBias;
 } VK8_TextureStage;
 
+// --- GPU buffers ------------------------------------------------------------------
+// Vertex/index data kept in device memory, for data that does not change every
+// frame: draws read it in place instead of copying it into the upload ring.
+typedef unsigned long long VK8_Buffer;      // 0 = none
+
+VK8_Buffer VK8_CreateBuffer(size_t bytes);
+// Copies data into the buffer.  Waits for the frames already submitted (they may
+// read the buffer), so the new contents are seen by every draw recorded after.
+int        VK8_UploadBuffer(VK8_Buffer buffer, size_t offset, const void* data, size_t bytes);
+// Freed once the GPU is done with the frames that may use it.
+void       VK8_DestroyBuffer(VK8_Buffer buffer);
+// The serial of the frame being recorded (frames submitted so far + 1).
+unsigned long long VK8_FrameSerial(void);
+
 typedef struct VK8_DrawCall {
     VK8_VertexLayout layout;
     unsigned topology;          // VK8_Topology
@@ -251,6 +265,14 @@ typedef struct VK8_DrawCall {
     unsigned    indexCount;
     unsigned    indexSize;      // 0, 2 or 4
     int         baseVertex;     // added to every index (vertex 0 == vertices[0])
+
+    // Optional: the vertices / indices are in GPU buffers.  When set, they are
+    // read from there (byte offset of vertex 0 / of the first index) and
+    // `vertices` / `indices` are not used.
+    VK8_Buffer  vertexBuffer;
+    size_t      vertexBufferOffset;
+    VK8_Buffer  indexBuffer;
+    size_t      indexBufferOffset;
 
     float        wvp[16];       // world*view*projection, row-major, v' = v * M
     float        worldView[16]; // world*view, row-major (camera space for texture coordinate generation)
@@ -323,6 +345,10 @@ typedef struct VK8_ProgramDraw {
     unsigned    indexCount;
     unsigned    indexSize;      // 0, 2 or 4
     int         baseVertex;
+    VK8_Buffer  vertexBuffer;   // optional GPU buffers, like VK8_DrawCall
+    size_t      vertexBufferOffset;
+    VK8_Buffer  indexBuffer;
+    size_t      indexBufferOffset;
 
     const float* registers;     // registerCount float4s
     unsigned     registerCount;
@@ -355,6 +381,9 @@ typedef struct VK8_ProgramApi {
     void        (*Clear)(unsigned flags, unsigned d3dColorArgB, float z, unsigned stencil,
                          const VK8_Rect* rects, unsigned count);
     const char* (*LastError)(void);
+    VK8_Buffer  (*CreateBuffer)(size_t bytes);
+    int         (*UploadBuffer)(VK8_Buffer buffer, size_t offset, const void* data, size_t bytes);
+    void        (*DestroyBuffer)(VK8_Buffer buffer);
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

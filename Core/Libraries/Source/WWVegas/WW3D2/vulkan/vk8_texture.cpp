@@ -48,7 +48,7 @@ VkDeviceSize LevelBytes(const Texture& t, unsigned level)
 }
 
 // --- device memory -------------------------------------------------------------
-bool AllocateFromBlocks(const VkMemoryRequirements& req, VkDeviceMemory* memory, VkDeviceSize* offset)
+bool AllocateFromBlocks(const VkMemoryRequirements& req, VkDeviceMemory* memory, VkDeviceSize* offset, bool linear = false)
 {
     const int type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     const int fallback = type >= 0 ? type : FindMemoryType(req.memoryTypeBits, 0);
@@ -58,7 +58,7 @@ bool AllocateFromBlocks(const VkMemoryRequirements& req, VkDeviceMemory* memory,
     }
 
     for (State::MemoryBlock& b : g.blocks) {
-        if (b.typeIndex != (uint32_t)fallback) continue;
+        if (b.typeIndex != (uint32_t)fallback || b.linear != linear) continue;
         for (size_t i = 0; i < b.free.size(); ++i) {
             const VkDeviceSize start = AlignUp(b.free[i].offset, req.alignment);
             const VkDeviceSize end   = b.free[i].offset + b.free[i].size;
@@ -79,6 +79,7 @@ bool AllocateFromBlocks(const VkMemoryRequirements& req, VkDeviceMemory* memory,
     // No room: a new block (bigger than the default if one image needs it).
     State::MemoryBlock block;
     block.typeIndex = (uint32_t)fallback;
+    block.linear = linear;
     block.size = std::max(kBlockSize, AlignUp(req.size, 65536));
     VkMemoryAllocateInfo mai = {};
     mai.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
@@ -92,7 +93,7 @@ bool AllocateFromBlocks(const VkMemoryRequirements& req, VkDeviceMemory* memory,
     *memory = block.memory;
     *offset = 0;
     g.blocks.push_back(block);
-    Trace("  texture memory block #%u: %llu MB (type %u)", (unsigned)g.blocks.size(),
+    Trace("  %s memory block #%u: %llu MB (type %u)", linear ? "buffer" : "texture", (unsigned)g.blocks.size(),
           (unsigned long long)(block.size >> 20), block.typeIndex);
     return true;
 }
@@ -116,6 +117,14 @@ void FreeToBlocks(VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size)
         }
         return;
     }
+}
+
+void DestroyBufferNow(GpuBuffer* b)
+{
+    if (!b) return;
+    if (b->buffer != VK_NULL_HANDLE) g_api.DestroyBuffer(g.device, b->buffer, nullptr);
+    if (b->memory != VK_NULL_HANDLE) FreeToBlocks(b->memory, b->offset, b->size);
+    delete b;
 }
 
 void DestroyTextureNow(Texture* t)
@@ -433,6 +442,12 @@ void vk8::CollectRetiredTextures(bool all)
         else g.retired[keep++] = t;
     }
     g.retired.resize(keep);
+    keep = 0;
+    for (GpuBuffer* b : g.retiredBuffers) {
+        if (all || b->retireSerial <= g.frameSerial) DestroyBufferNow(b);
+        else g.retiredBuffers[keep++] = b;
+    }
+    g.retiredBuffers.resize(keep);
 }
 
 void vk8::DestroyTextureResources()
@@ -441,6 +456,8 @@ void vk8::DestroyTextureResources()
     CollectRetiredTextures(true);
     for (auto& kv : g.textures) DestroyTextureNow(kv.second);
     g.textures.clear();
+    for (auto& kv : g.buffers) DestroyBufferNow(kv.second);
+    g.buffers.clear();
     DestroyTextureNow(g.whiteTexture);
     g.whiteTexture = nullptr;
     DestroyTextureNow(g.greyCube);
@@ -564,4 +581,93 @@ extern "C" void VK8_DestroyTexture(VK8_Texture texture)
     // Frames up to frameSerial were submitted; an open frame becomes serial+1.
     t->retireSerial = g.frameSerial + (g.frameOpen ? 1u : 0u);
     g.retired.push_back(t);
+}
+
+// ---------------------------------------------------------------------------
+// GPU buffers
+// ---------------------------------------------------------------------------
+GpuBuffer* vk8::BufferFromHandle(VK8_Buffer handle)
+{
+    if (!handle) return nullptr;
+    auto it = g.buffers.find(handle);
+    return it == g.buffers.end() ? nullptr : it->second;
+}
+
+extern "C" VK8_Buffer VK8_CreateBuffer(size_t bytes)
+{
+    if (!g.ready || bytes == 0) return 0;
+    GpuBuffer* b = new GpuBuffer;
+    b->bytes = bytes;
+    VkBufferCreateInfo bci = {};
+    bci.sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bci.size        = AlignUp(bytes, 16);
+    bci.usage       = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (g_api.CreateBuffer(g.device, &bci, nullptr, &b->buffer) != VK_SUCCESS) {
+        SetError("vkCreateBuffer failed (%llu bytes, GPU buffer)", (unsigned long long)bytes);
+        delete b;
+        return 0;
+    }
+    VkMemoryRequirements req = {};
+    g_api.GetBufferMemoryRequirements(g.device, b->buffer, &req);
+    if (!AllocateFromBlocks(req, &b->memory, &b->offset, true) ||
+        g_api.BindBufferMemory(g.device, b->buffer, b->memory, b->offset) != VK_SUCCESS) {
+        if (b->memory) FreeToBlocks(b->memory, b->offset, req.size);
+        b->memory = VK_NULL_HANDLE;
+        DestroyBufferNow(b);
+        return 0;
+    }
+    b->size = req.size;
+    const VK8_Buffer id = g.nextBufferId++;
+    g.buffers.emplace(id, b);
+    return id;
+}
+
+extern "C" int VK8_UploadBuffer(VK8_Buffer buffer, size_t offset, const void* data, size_t bytes)
+{
+    GpuBuffer* b = BufferFromHandle(buffer);
+    if (!b || !data || bytes == 0 || offset + bytes > b->bytes) return 0;
+    // Submitted frames that drew from it may still read the old contents.  The
+    // caller never uploads into a buffer the open frame has already used.
+    const uint64_t busy = std::min<uint64_t>(b->lastUse, g.frameSerial);
+    if (busy && !WaitFrame(busy, 2000000000ull)) return 0;
+    if (!EnsureStaging(bytes)) return 0;
+    std::memcpy(g.stagingPtr, data, bytes);
+    VkCommandBuffer cmd = BeginUpload();
+    if (!cmd) return 0;
+    VkBufferCopy region = {};
+    region.dstOffset = offset;
+    region.size      = bytes;
+    g_api.CmdCopyBuffer(cmd, g.staging, b->buffer, 1, &region);
+    VkMemoryBarrier2 mb = {};
+    mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    mb.srcStageMask  = VK_PIPELINE_STAGE_2_COPY_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask  = VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
+    VkDependencyInfo di = {};
+    di.sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    di.memoryBarrierCount = 1;
+    di.pMemoryBarriers    = &mb;
+    g_api.CmdPipelineBarrier2(cmd, &di);
+    if (!SubmitUploadAndWait()) return 0;
+    ++g.bufferUploads;
+    g.bufferUploadBytes += bytes;
+    return 1;
+}
+
+extern "C" void VK8_DestroyBuffer(VK8_Buffer buffer)
+{
+    auto it = g.buffers.find(buffer);
+    if (it == g.buffers.end()) return;
+    GpuBuffer* b = it->second;
+    g.buffers.erase(it);
+    // Frames up to frameSerial were submitted; an open frame becomes serial+1.
+    b->retireSerial = g.frameSerial + (g.frameOpen ? 1u : 0u);
+    g.retiredBuffers.push_back(b);
+}
+
+extern "C" unsigned long long VK8_FrameSerial(void)
+{
+    return g.frameSerial + 1;
 }
