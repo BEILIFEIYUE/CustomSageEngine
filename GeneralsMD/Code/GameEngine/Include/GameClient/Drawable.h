@@ -412,6 +412,7 @@ public:
 	const Matrix3D *getTransformMatrix() const;	///< return the world transform
 
 	void draw();													///< render the drawable to the given view
+	void getInterpolatedPosition(Coord3D* pos) const;	///< where the drawable is shown this render frame (render interpolation)
 	void updateDrawable(Real timeScale);														///< update the drawable
 
 	void drawIconUI();													///< draw "icon"(s) needed on drawable (health bars, veterency, etc)
@@ -614,6 +615,7 @@ protected:
 	}
 
 	void applyPhysicsXform(Matrix3D* mtx);
+	void interpolateTransform(Matrix3D* mtx);		///< blend from the previous logic frame's transform (render interpolation)
 
 	struct PhysicsXformInfo
 	{
@@ -736,6 +738,11 @@ private:
 	DrawableIconInfo*		m_iconInfo;					///< lazily allocated!
 
 	Real m_secondMaterialPassOpacity;			///< drawable gets rendered again in hardware with an extra material layer
+
+	// Render interpolation: the transform seen in the last two logic frames this drawable was drawn in.
+	Matrix3D m_interpPrevTransform;
+	Matrix3D m_interpCurTransform;
+	UnsignedInt m_interpFrame;					///< logic frame of m_interpCurTransform; ~0u = none yet
 	// --------- BYTE-SIZED THINGS GO HERE
 	Byte m_selected;						///< drawable is selected or not
 	Bool m_hidden;							///< drawable is "hidden" or not (overrides stealth effects)

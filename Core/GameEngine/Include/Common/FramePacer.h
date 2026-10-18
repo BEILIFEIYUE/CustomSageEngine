@@ -48,6 +48,13 @@ public:
 	Bool isActualFramesPerSecondLimitEnabled() const; ///< Returns whether the fps limit is actually enabled when considering all game settings and setups.
 	Int  getActualFramesPerSecondLimit() const; // Get the actual update fps limit.
 
+	// The render rate can be set above the fps limit, which then stays the logic rate (the game
+	// speed): the screen is drawn more often than the logic runs, and drawables interpolate.
+	// 0 (the default) draws once per logic frame, as the original game did.
+	void setRenderFramesPerSecond( Int fps ); ///< Set the render rate; 0 = same as the fps limit.
+	Int  getRenderFramesPerSecond() const;
+	Bool isRenderDecoupled() const; ///< Whether the render rate currently exceeds the logic rate set by the fps limit.
+
 	Real getUpdateTime() const; ///< Get the last update delta time in seconds.
 	Real getUpdateFps() const; ///< Get the last update fps.
 	Real getBaseOverUpdateFpsRatio(Real minUpdateFps = 5.0f); ///< Get the last engine base over update fps ratio. Used to scale user inputs to a frame rate independent speed.
@@ -75,6 +82,7 @@ protected:
 
 	Int m_maxFPS; ///< Maximum frames per second for rendering
 	Int m_logicTimeScaleFPS; ///< Maximum frames per second for logic time scale
+	Int m_renderFPS; ///< Render rate above the fps limit, 0 = none
 
 	Real m_updateTime; ///< Last update delta time in seconds
 	Real m_logicFramePhase; ///< How far the current render step reaches into the current logic frame, ranging 0 to 1.

@@ -424,6 +424,9 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_hiddenByStealth = false;
 	m_secondMaterialPassOpacity = 0.0f;
 	m_drawableFullyObscuredByShroud = false;
+	m_interpPrevTransform.Make_Identity();
+	m_interpCurTransform.Make_Identity();
+	m_interpFrame = ~0u;
 
   m_receivesDynamicLights = TRUE; // a good default... overridden by one of my draw modules if at all
 
@@ -2626,6 +2629,7 @@ void Drawable::draw()
 
 	// call the database defined draw action method
 	Matrix3D transformMtx = *getTransformMatrix();
+	interpolateTransform(&transformMtx);
 	if (!isInstanceIdentity())
 	{
 #ifdef ALLOW_TEMPORARIES
@@ -2644,6 +2648,98 @@ void Drawable::draw()
 	{
 		(*dm)->doDrawModule(&transformMtx);
 	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Render interpolation.  The logic moves objects 30 times a second; when the screen is drawn
+	more often, an object's drawable is shown between where it was in the previous logic frame and
+	where it is now, by how far the render has advanced into the current logic frame (the logic
+	frame phase).  This shows the world up to one logic frame late, which is what makes the motion
+	smooth.  Drawables without an object move on the client and are already updated per render
+	frame, so they are left alone.  Only rendering is affected: the logic never sees these
+	transforms. */
+// ------------------------------------------------------------------------------------------------
+void Drawable::interpolateTransform(Matrix3D* mtx)
+{
+	if (getObject() == nullptr || TheGameLogic == nullptr)
+		return;
+
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (frame != m_interpFrame)
+	{
+		// Interpolate only across consecutive logic frames this drawable was drawn in: after a gap
+		// (off screen, just created) the previous transform is unknown, so start from the current one.
+		const Bool consecutive = (m_interpFrame != ~0u && frame == m_interpFrame + 1);
+		m_interpPrevTransform = consecutive ? m_interpCurTransform : *mtx;
+		m_interpFrame = frame;
+	}
+	m_interpCurTransform = *mtx;
+
+	const Real phase = TheFramePacer->getLogicFramePhase();
+	if (phase >= 1.0f)
+		return;
+
+	// A jump further than anything moves in one logic frame is a teleport: do not slide across.
+	const Vector3 from = m_interpPrevTransform.Get_Translation();
+	const Vector3 to = m_interpCurTransform.Get_Translation();
+	const Real MAX_INTERPOLATED_STEP = 60.0f;
+	if ((to - from).Length2() > MAX_INTERPOLATED_STEP * MAX_INTERPOLATED_STEP)
+		return;
+
+	Vector3 pos;
+	Vector3::Lerp(from, to, phase, &pos);
+
+	Bool sameRotation = TRUE;
+	for (Int r = 0; r < 3 && sameRotation; ++r)
+		for (Int c = 0; c < 3 && sameRotation; ++c)
+			sameRotation = m_interpPrevTransform[r][c] == m_interpCurTransform[r][c];
+
+	if (!sameRotation)
+	{
+		// Slerp the orientation; the quaternion drops any scale, so put the current one back.
+		Matrix3D::Lerp(m_interpPrevTransform, m_interpCurTransform, phase, *mtx);
+		for (Int c = 0; c < 3; ++c)
+		{
+			const Real scale = Vector3(m_interpCurTransform[0][c], m_interpCurTransform[1][c], m_interpCurTransform[2][c]).Length();
+			for (Int r = 0; r < 3; ++r)
+				(*mtx)[r][c] *= scale;
+		}
+	}
+	mtx->Set_Translation(pos);
+}
+
+// ------------------------------------------------------------------------------------------------
+/** The position interpolateTransform shows this render frame, for client code that must line up
+	with the drawn object (the camera following a unit).  Can be called before draw(). */
+// ------------------------------------------------------------------------------------------------
+void Drawable::getInterpolatedPosition(Coord3D* pos) const
+{
+	*pos = *getPosition();
+	if (getObject() == nullptr || TheGameLogic == nullptr)
+		return;
+
+	const Real phase = TheFramePacer->getLogicFramePhase();
+	if (phase >= 1.0f)
+		return;
+
+	// The previous logic frame's transform: kept by draw() in this frame or the one before.
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	const Matrix3D* prev;
+	if (m_interpFrame == frame)
+		prev = &m_interpPrevTransform;
+	else if (m_interpFrame != ~0u && m_interpFrame + 1 == frame)
+		prev = &m_interpCurTransform;
+	else
+		return;
+
+	const Vector3 from = prev->Get_Translation();
+	const Real dx = pos->x - from.X, dy = pos->y - from.Y, dz = pos->z - from.Z;
+	const Real MAX_INTERPOLATED_STEP = 60.0f;
+	if (dx * dx + dy * dy + dz * dz > MAX_INTERPOLATED_STEP * MAX_INTERPOLATED_STEP)
+		return;
+	pos->x = from.X + dx * phase;
+	pos->y = from.Y + dy * phase;
+	pos->z = from.Z + dz * phase;
 }
 
 // ------------------------------------------------------------------------------------------------

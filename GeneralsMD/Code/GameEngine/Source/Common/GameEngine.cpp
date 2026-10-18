@@ -177,6 +177,30 @@ extern CComModule _Module;
 static void updateTGAtoDDS();
 
 //-------------------------------------------------------------------------------------------------
+/** The render rate (FramePacer::setRenderFramesPerSecond): -renderFps, else RenderFPS in
+	Options.ini, else the display's refresh rate.  0 draws once per logic frame. */
+//-------------------------------------------------------------------------------------------------
+static Int chooseRenderFramesPerSecond()
+{
+	if (TheGlobalData->m_headless)
+		return 0;
+	if (TheGlobalData->m_renderFramesPerSecond >= 0)
+		return TheGlobalData->m_renderFramesPerSecond;
+
+	OptionPreferences prefs;
+	const Int fromOptions = prefs.getInt("RenderFPS", -1);
+	if (fromOptions >= 0)
+		return fromOptions;
+
+	DEVMODEA mode;
+	memset(&mode, 0, sizeof(mode));
+	mode.dmSize = sizeof(mode);
+	if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
+		return (Int)mode.dmDisplayFrequency < 240 ? (Int)mode.dmDisplayFrequency : 240;
+	return 60;
+}
+
+//-------------------------------------------------------------------------------------------------
 static void updateWindowTitle()
 {
 	// TheSuperHackers @tweak Now prints product and version information in the Window title.
@@ -682,6 +706,7 @@ void GameEngine::init()
 		TheSubsystemList->postProcessLoadAll();
 
 		TheFramePacer->setFramesPerSecondLimit(TheGlobalData->m_framesPerSecondLimit);
+		TheFramePacer->setRenderFramesPerSecond(chooseRenderFramesPerSecond());
 
 		TheAudio->setOn(TheGlobalData->m_audioOn && TheGlobalData->m_musicOn, AudioAffect_Music);
 		TheAudio->setOn(TheGlobalData->m_audioOn && TheGlobalData->m_soundsOn, AudioAffect_Sound);

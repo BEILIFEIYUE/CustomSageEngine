@@ -1469,7 +1469,10 @@ void W3DView::update()
 				}
 			}
 			else
-			{	Coord3D objpos = *cameraLockObj->getPosition();
+			{	// Follow the unit where it is drawn, so it does not shake against interpolated motion.
+				Coord3D objpos = *cameraLockObj->getPosition();
+				if (const Drawable* lockDraw = cameraLockObj->getDrawable())
+					lockDraw->getInterpolatedPosition(&objpos);
 				Coord3D curpos = getPosition();
 				// don't "snap" directly to the pos, but move there smoothly.
 				Real snapThreshSqr = sqr(TheGlobalData->m_partitionCellSize);

@@ -39,6 +39,7 @@ FramePacer::FramePacer()
 	m_logicTimeScaleFPS = LOGICFRAMES_PER_SECOND;
 	m_updateTime = 1.0f / (Real)BaseFps; // initialized to something to avoid division by zero on first use
 	m_logicFramePhase = 1.0f;
+	m_renderFPS = 0;
 	m_enableFpsLimit = FALSE;
 	m_enableLogicTimeScale = FALSE;
 	m_isTimeFrozen = FALSE;
@@ -129,7 +130,24 @@ Bool FramePacer::isActualFramesPerSecondLimitEnabled() const
 
 Int FramePacer::getActualFramesPerSecondLimit() const
 {
-	return isActualFramesPerSecondLimitEnabled() ? getFramesPerSecondLimit() : RenderFpsPreset::UncappedFpsValue;
+	if (!isActualFramesPerSecondLimitEnabled())
+		return RenderFpsPreset::UncappedFpsValue;
+	return isRenderDecoupled() ? m_renderFPS : getFramesPerSecondLimit();
+}
+
+void FramePacer::setRenderFramesPerSecond( Int fps )
+{
+	m_renderFPS = fps > 0 ? fps : 0;
+}
+
+Int FramePacer::getRenderFramesPerSecond() const
+{
+	return m_renderFPS;
+}
+
+Bool FramePacer::isRenderDecoupled() const
+{
+	return m_renderFPS > getFramesPerSecondLimit() && getFramesPerSecondLimit() > 0;
 }
 
 Real FramePacer::getUpdateTime()  const
@@ -209,6 +227,13 @@ Int FramePacer::getActualLogicTimeScaleFps(LogicTimeQueryFlags flags) const
 	if (isLogicTimeScaleEnabled())
 	{
 		return getLogicTimeScaleFps();
+	}
+
+	// Drawing faster than the fps limit: the limit remains the logic rate (game speed).
+	// Fast-forward modes turn the limit off and run uncapped as before.
+	if (isRenderDecoupled() && isActualFramesPerSecondLimitEnabled())
+	{
+		return getFramesPerSecondLimit();
 	}
 
 	// Returns uncapped value to align with the render update as per the original game behavior.

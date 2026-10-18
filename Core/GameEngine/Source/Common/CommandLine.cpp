@@ -485,6 +485,18 @@ Int parseXRes(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @feature OpenCNC: -renderFps N draws N frames a second while the logic keeps
+// its rate (render interpolation); 0 draws once per logic frame.
+Int parseRenderFps(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_renderFramesPerSecond = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseYRes(char *args[], int num)
 {
 	if (num > 1)
@@ -1291,6 +1303,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-noshellmap", parseNoShellMap },
 	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.
 	{ "-xres", parseXRes },
+	{ "-renderFps", parseRenderFps },
 	{ "-yres", parseYRes },
 	{ "-fullVersion", parseFullVersion },
 	{ "-particleEdit", parseParticleEdit },

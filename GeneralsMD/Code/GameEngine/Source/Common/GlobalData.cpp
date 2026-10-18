@@ -635,6 +635,7 @@ GlobalData::GlobalData()
 	m_useFpsLimit = FALSE;
 	m_dumpAssetUsage = FALSE;
 	m_framesPerSecondLimit = 0;
+	m_renderFramesPerSecond = -1;
 	m_chipSetType = 0;
 	m_headless = FALSE;
 	m_ra3Test = FALSE;
