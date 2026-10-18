@@ -30,8 +30,11 @@
 //     IdleAnimation = ...
 //   End
 //
-// The models are not W3D render objects, so they are drawn after the 3D scene
-// (renderAll, from W3DView::draw) and picked with their geometry (pick).
+// The models are not W3D render objects.  The scene draws them in two steps of
+// its own flush (renderPass): the opaque parts together with the scene's opaque
+// geometry, the blended parts before the scene's translucent polygons, so smoke
+// and particles in front of a model are drawn over it.  They are picked with
+// their geometry (pick).
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -74,13 +77,16 @@ public:
 	virtual void reactToGeometryChange() override {}
 	virtual Bool isVisible() const override { return m_visibleFrame != 0; }
 
-	/// draws every RA3 model that was in view this frame (call after the 3D scene)
-	static void renderAll(CameraClass *camera);
+	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2 };
+	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)
+	static void renderPass(CameraClass *camera, RenderPass pass);
+	/// the frame is drawn: the next doDrawModule calls collect the next one (from W3DView::draw)
+	static void endFrame();
 	/// the RA3-drawn drawable hit by a ray (start..end), nearest first; fraction along the ray
 	static Drawable *pick(const Vector3 &start, const Vector3 &end, Real *fraction);
 
 private:
-	void render(const void *view);
+	void render(const void *view, RenderPass pass);
 
 	Matrix3D m_transform;
 	UnsignedInt m_visibleFrame;      ///< render frame it was last in view (0 = never)
@@ -94,6 +100,7 @@ private:
 	Real m_animTime;                 ///< seconds into the current animation
 	const void *m_currentAnim;
 	UnsignedInt m_lastRenderTime;    ///< ms
-	RA3ModelDraw *m_nextDraw;        ///< all RA3 draw modules, for renderAll and pick
+	void *m_pose;                    ///< the pose of the frame being drawn (pivots, colour), shared by both passes
+	RA3ModelDraw *m_nextDraw;        ///< all RA3 draw modules, for renderPass and pick
 	RA3ModelDraw *m_prevDraw;
 };

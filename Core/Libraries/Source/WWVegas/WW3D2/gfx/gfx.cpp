@@ -1,5 +1,6 @@
 // gfx.cpp -- out-of-line parts of the device and resource classes (gfx.h).
 #include "gfx.h"
+#include "gfxprogram.h"
 
 #include <new>
 
@@ -117,4 +118,16 @@ GfxAdapter* GfxCreateAdapter()
     // Probes the loader; a missing Vulkan is not fatal (the game then runs headless).
     VK8_Available();
     return new GfxAdapter();
+}
+
+// --- programs (gfxprogram.h) -------------------------------------------------------------
+
+const GfxProgramApi *GfxGetProgramApi()
+{
+    return VK8_GetProgramApi();
+}
+
+bool GfxDrawingToBackBuffer()
+{
+    return vk8s::DrawingToBackBuffer();
 }

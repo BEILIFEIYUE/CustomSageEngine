@@ -65,6 +65,7 @@
 #include "WW3D2/colorspace.h"
 
 #include "WW3D2/shdlib.h"
+#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // DEFINITIONS ////////////////////////////////////////////////////////////////
@@ -866,6 +867,9 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	// (gth) CNC3 Flush the shader meshes
 	SHD_FLUSH;
 
+	// Red Alert 3 models (not W3D render objects): their opaque parts with the rest of the opaque scene
+	RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_OPAQUE);
+
 	// Draw the trees last so they alpha blend onto everything correctly.
 	DoTrees(rinfo);
 
@@ -880,6 +884,9 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 
 	{
 		//USE_PERF_TIMER(translucentRender)
+
+		// Red Alert 3 models' blended parts, before the sorted translucent polygons drawn over them
+		RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_BLENDED);
 
 		//don't draw transparent in this mode because they interfere with destination alpha
 		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)

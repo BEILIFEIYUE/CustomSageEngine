@@ -1868,9 +1868,8 @@ void W3DView::draw()
 		W3DDisplay::m_3DScene->setCustomPassMode(customScenePassMode);
 		if (m_isWireFrameEnabled)
 			W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_CLEAR_LINE);
-		W3DDisplay::m_3DScene->doRender( m_3DCamera );
-		// Red Alert 3 models are not in the W3D scene: they are drawn right after it
-		RA3ModelDraw::renderAll( m_3DCamera );
+		W3DDisplay::m_3DScene->doRender( m_3DCamera );	// draws the Red Alert 3 models too (RTS3DScene::Flush)
+		RA3ModelDraw::endFrame();
 		W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_DISABLE);
 		m_isWireFrameEnabled = m_nextWireFrameEnabled;
 	}

@@ -46,6 +46,16 @@ namespace
 RA3ModelDraw *s_first = nullptr;
 UnsignedInt s_frame = 1;            // render frame being collected by doDrawModule
 
+// The pose computed in a frame's opaque pass, reused by its blended pass (posing
+// advances the animation clock, so it happens once per frame).
+struct PoseCache
+{
+	UnsignedInt frame = 0;
+	std::vector<RA3Render::Xform> pivots;
+	unsigned rgb = 0;
+	bool flashes = false;
+};
+
 uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
@@ -87,6 +97,7 @@ RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawM
 	m_animTime = 0;
 	m_currentAnim = nullptr;
 	m_lastRenderTime = 0;
+	m_pose = nullptr;
 	m_prevDraw = nullptr;
 	m_nextDraw = s_first;
 	if (s_first)
@@ -97,6 +108,8 @@ RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawM
 //-------------------------------------------------------------------------------------------------
 RA3ModelDraw::~RA3ModelDraw()
 {
+	delete static_cast<PoseCache *>(m_pose);
+	m_pose = nullptr;
 	if (m_prevDraw)
 		m_prevDraw->m_nextDraw = m_nextDraw;
 	else if (s_first == this)
@@ -113,10 +126,13 @@ void RA3ModelDraw::doDrawModule(const Matrix3D *transformMtx)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ModelDraw::render(const void *viewPtr)
+void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 {
 	using namespace RA3Render;
 	const RA3Render::View &view = *static_cast<const RA3Render::View *>(viewPtr);
+	if (!m_pose)
+		m_pose = new PoseCache;
+	PoseCache &cache = *static_cast<PoseCache *>(m_pose);
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
 	if (!m_resolved)
 	{
@@ -140,6 +156,12 @@ void RA3ModelDraw::render(const void *viewPtr)
 	const Model *model = static_cast<const Model *>(m_model);
 	if (!model)
 		return;
+	const RA3Render::Pass parts = pass == RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS : RA3Render::BLENDED_PARTS;
+	if (cache.frame == s_frame)
+	{
+		RA3Render::draw(*model, cache.pivots, view, cache.rgb, cache.flashes, parts);
+		return;
+	}
 
 	// object transform -> rotation + translation (scale is ignored)
 	const Matrix3D &t = m_transform;
@@ -205,20 +227,27 @@ void RA3ModelDraw::render(const void *viewPtr)
 		}
 	}
 
-	std::vector<Xform> pivots;
-	pose(*model, world, anim, frame, controls, controlCount, pivots);
-	const unsigned rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
+	pose(*model, world, anim, frame, controls, controlCount, cache.pivots);
+	cache.frame = s_frame;
+	cache.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);
 	// GGC_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)
 	static const bool flashes = !getenv("GGC_RA3_FLASHES") || getenv("GGC_RA3_FLASHES")[0] != '0';
-	RA3Render::draw(*model, pivots, view, rgb, flashes && firing != FALSE);
+	cache.flashes = flashes && firing != FALSE;
+	RA3Render::draw(*model, cache.pivots, view, cache.rgb, cache.flashes, parts);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ModelDraw::renderAll(CameraClass *camera)
+void RA3ModelDraw::endFrame()
 {
-	const UnsignedInt frame = s_frame++;
+	++s_frame;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
+{
+	const UnsignedInt frame = s_frame;
 	if (!camera || !s_first || !RA3Render::ready())
 		return;
 	RA3Render::View view;
@@ -256,7 +285,7 @@ void RA3ModelDraw::renderAll(CameraClass *camera)
 				        view.x, view.y, view.width, view.height);
 				fflush(stderr);
 			}
-			d->render(&view);
+			d->render(&view, pass);
 		}
 }
 

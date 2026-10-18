@@ -16,8 +16,8 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Render.cpp -- see RA3Render.h. Everything goes to the Vulkan backend's
-// shader program interface (VK8_ProgramApi, vulkan/vk8_core.h).
+// RA3Render.cpp -- see RA3Render.h. Everything is drawn through the render
+// device's shader program interface (gfx/gfxprogram.h).
 
 #include <windows.h>
 
@@ -28,7 +28,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageW3D.h"
 
-#include "vk8_core.h"
+#include "gfxprogram.h"
 
 #include <cctype>
 #include <cmath>
@@ -232,7 +232,7 @@ Mat perspectiveRH(float fovY, float aspect, float zn, float zf)
 namespace
 {
 
-const VK8_ProgramApi *g_api = nullptr;
+const GfxProgramApi *g_api = nullptr;
 bool g_failed = false;          // the backend offers no programs: stop trying
 bool g_gammaOut = true;
 
@@ -951,8 +951,8 @@ bool ready()
 		return false;
 	if (!g_api)
 	{
-		g_api = VK8_GetProgramApi();
-		if (!g_api || g_api->size != sizeof(VK8_ProgramApi))
+		g_api = GfxGetProgramApi();
+		if (!g_api || g_api->size != sizeof(GfxProgramApi))
 		{
 			say("the Vulkan backend offers no shader programs");
 			g_api = nullptr;
@@ -1096,7 +1096,7 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes, Pass pass)
 {
-	if (!m.impl || !ready())
+	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
 	for (int blended = 0; blended < 2; ++blended)   // opaque parts first
 	{
