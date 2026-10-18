@@ -154,7 +154,7 @@ Int W3DStatusCircle::initData()
 
 	// Fill up the IB
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 
 	for (i=0; i<3*m_numTriangles; i+=3)
 	{

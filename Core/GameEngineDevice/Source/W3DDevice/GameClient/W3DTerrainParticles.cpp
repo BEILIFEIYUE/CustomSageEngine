@@ -250,9 +250,9 @@ void W3DTerrainParticles::flushBatch()
 		DynamicIBAccessClass indexAccess(BUFFER_TYPE_DYNAMIC_GFX, m_numIndices);
 		{
 			DynamicIBAccessClass::WriteLockClass indexLock(&indexAccess);
-			memcpy(indexLock.Get_Index_Array(),
-			       m_indexData.data(),
-			       m_numIndices * sizeof(UnsignedShort));
+			GfxIndex *dst = indexLock.Get_Index_Array();
+			for (Int i = 0; i < m_numIndices; ++i)
+				dst[i] = m_indexData[i];
 		}
 
 		GfxWrapper::Set_Index_Buffer(indexAccess, 0);

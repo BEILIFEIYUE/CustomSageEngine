@@ -336,7 +336,7 @@ void RigidDecalMeshClass::Render()
 	DynamicIBAccessClass dynamic_ib(BUFFER_TYPE_DYNAMIC_GFX,Polys.Count() * 3);
 	{
 		DynamicIBAccessClass::WriteLockClass lock(&dynamic_ib);
-		unsigned short * indices = lock.Get_Index_Array();
+		GfxIndex * indices = lock.Get_Index_Array();
 		for (int i=0; i < Polys.Count(); i++)
 		{
 			indices[i*3 + 0] = (unsigned short)Polys[i].I;
@@ -834,7 +834,7 @@ void SkinDecalMeshClass::Render()
 	DynamicIBAccessClass dynamic_ib(BUFFER_TYPE_DYNAMIC_GFX,Polys.Count() * 3);
 	{
 		DynamicIBAccessClass::WriteLockClass lock(&dynamic_ib);
-		unsigned short * indices = lock.Get_Index_Array();
+		GfxIndex * indices = lock.Get_Index_Array();
 		for (int i=0; i < Polys.Count(); i++)
 		{
 			indices[i*3 + 0] = (unsigned short)Polys[i].I;

@@ -294,7 +294,7 @@ void Line3DClass::Render(RenderInfoClass & rinfo)
 	DynamicIBAccessClass ib(BUFFER_TYPE_DYNAMIC_GFX,36);
 	{
 		DynamicIBAccessClass::WriteLockClass Lock(&ib);
-		unsigned short *mem=Lock.Get_Index_Array();
+		GfxIndex *mem=Lock.Get_Index_Array();
 		for (int i=0; i<36; i++)
 			mem[i]=Indices[i];
 	}

@@ -1553,14 +1553,14 @@ void PointGroupClass::_Init()
 	// Fill up the IBs
 	{
 		GfxIndexBufferClass::WriteLockClass locktris(Tris);
-		unsigned short *ib=locktris.Get_Index_Array();
+		GfxIndex *ib=locktris.Get_Index_Array();
 		for (i=0; i<MAX_TRI_IB_SIZE; i++) ib[i]=(unsigned short) i;
 	}
 
 	{
 		unsigned short vert=0;
 		GfxIndexBufferClass::WriteLockClass lockquads(Quads);
-		unsigned short *ib=lockquads.Get_Index_Array();
+		GfxIndex *ib=lockquads.Get_Index_Array();
 		vert=0;
 		for (i=0; i<MAX_QUAD_IB_SIZE; i+=6)
 		{
@@ -1579,14 +1579,14 @@ void PointGroupClass::_Init()
 
 	{
 		SortingIndexBufferClass::WriteLockClass locktris(SortingTris);
-		unsigned short *ib=locktris.Get_Index_Array();
+		GfxIndex *ib=locktris.Get_Index_Array();
 		for (i=0; i<MAX_TRI_IB_SIZE; i++) ib[i]=(unsigned short) i;
 	}
 
 	{
 		unsigned short vert=0;
 		SortingIndexBufferClass::WriteLockClass lockquads(SortingQuads);
-		unsigned short *ib=lockquads.Get_Index_Array();
+		GfxIndex *ib=lockquads.Get_Index_Array();
 		vert=0;
 		for (i=0; i<MAX_QUAD_IB_SIZE; i+=6)
 		{

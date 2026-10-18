@@ -608,7 +608,7 @@ void TerrainTracksRenderObjClassSystem::ReAcquireResources()
 	// Fill up the IB
 	{
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 
 		for (i=0; i<(m_maxTankTrackEdges-1); i++)
 		{

@@ -577,7 +577,7 @@ void RingRenderObjClass::render_ring(RenderInfoClass & rinfo,const Vector3 & cen
 	DynamicIBAccessClass ib(buffer_type, ring.face_ct * 3);
 	{
 		DynamicIBAccessClass::WriteLockClass Lock(&ib);
-		unsigned short *mem=Lock.Get_Index_Array();
+		GfxIndex *mem=Lock.Get_Index_Array();
 		for (int i=0; i<ring.face_ct; i++)
 		{
 			mem[3*i]=ring.tri_poly[i].I;

@@ -509,7 +509,7 @@ Int W3DBridge::getModelVerticesFixed(VertexFormatXYZNDUV1 *destination_vb, Int c
 //=============================================================================
 /** Gets the index values and vertex values for a bridge.  */
 //=============================================================================
-void W3DBridge::getIndicesNVertices(UnsignedShort *destination_ib, VertexFormatXYZNDUV1 *destination_vb,
+void W3DBridge::getIndicesNVertices(GfxIndex *destination_ib, VertexFormatXYZNDUV1 *destination_vb,
 																		Int *curIndexP, Int *curVertexP, RefRenderObjListIterator *pLightsIterator)
 {
 	Int numI;
@@ -641,7 +641,7 @@ void W3DBridge::getIndicesNVertices(UnsignedShort *destination_ib, VertexFormatX
 //=============================================================================
 /** Gets the index values for a particular mesh section of the bridge.  */
 //=============================================================================
-Int W3DBridge::getModelIndices(UnsignedShort *destination_ib, Int curIndex, Int vertexOffset, MeshClass *pMesh)
+Int W3DBridge::getModelIndices(GfxIndex *destination_ib, Int curIndex, Int vertexOffset, MeshClass *pMesh)
 {
 	if (pMesh == nullptr)
 		return(0);
@@ -650,7 +650,7 @@ Int W3DBridge::getModelIndices(UnsignedShort *destination_ib, Int curIndex, Int 
 	if (curIndex+3*numPoly+6 >= W3DBridgeBuffer::MAX_BRIDGE_INDEX) {
 		return(0);
 	}
-	UnsignedShort *curIb = destination_ib+curIndex;
+	GfxIndex *curIb = destination_ib+curIndex;
 	Int i;
 	for (i=0; i<numPoly; i++) {
 		*curIb++ = vertexOffset + pPoly[i].I;
@@ -699,7 +699,7 @@ void W3DBridgeBuffer::loadBridgesInVertexAndIndexBuffers(RefRenderObjListIterato
 	m_curNumBridgeVertices = 0;
 	m_curNumBridgeIndices = 0;
 	VertexFormatXYZNDUV1 *vb;
-	UnsignedShort *ib;
+	GfxIndex *ib;
 	// Lock the buffers.
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBridge, GFXLOCK_DISCARD);
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBridge, GFXLOCK_DISCARD);

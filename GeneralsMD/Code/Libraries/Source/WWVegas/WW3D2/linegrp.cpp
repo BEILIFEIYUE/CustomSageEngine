@@ -323,7 +323,7 @@ void	LineGroupClass::Render(RenderInfoClass &rinfo)
 
 	{
 		DynamicIBAccessClass::WriteLockClass lock(&iba);
-		unsigned short *ibptr = lock.Get_Index_Array();
+		GfxIndex *ibptr = lock.Get_Index_Array();
 		unsigned short j, idx;
 		switch (LineMode)	{
 			case TETRAHEDRON:

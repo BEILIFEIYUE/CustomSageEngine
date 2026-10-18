@@ -918,7 +918,7 @@ void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass *
 			DynamicIBAccessClass dynamic_ib(buftype,temp_apt.Count() * 3);
 			{
 				DynamicIBAccessClass::WriteLockClass lock(&dynamic_ib);
-				unsigned short * indices = lock.Get_Index_Array();
+				GfxIndex * indices = lock.Get_Index_Array();
 				const TriIndex * polys = Model->Get_Polygon_Array();
 
 				for (int i=0; i < temp_apt.Count(); i++)

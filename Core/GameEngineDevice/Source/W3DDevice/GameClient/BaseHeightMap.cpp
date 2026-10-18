@@ -2333,7 +2333,7 @@ void BaseHeightMapRenderObjClass::renderShoreLines(CameraClass *pCamera)
 			DynamicVBAccessClass::WriteLockClass lock(&vb_access);
 			VertexFormatXYZNDUV2 *vb= lock.Get_Formatted_Vertex_Array();
 			DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
-			UnsignedShort *ib=lockib.Get_Index_Array();
+			GfxIndex *ib=lockib.Get_Index_Array();
 			if (!ib || !vb)
 			{	GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 				return;
@@ -2521,7 +2521,7 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 			DynamicVBAccessClass::WriteLockClass lock(&vb_access);
 			VertexFormatXYZNDUV2 *vb= lock.Get_Formatted_Vertex_Array();
 			DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
-			UnsignedShort *ib=lockib.Get_Index_Array();
+			GfxIndex *ib=lockib.Get_Index_Array();
 			if (!ib || !vb)
 			{	GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 				return;

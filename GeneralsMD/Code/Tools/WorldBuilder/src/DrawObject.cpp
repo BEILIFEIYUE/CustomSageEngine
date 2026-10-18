@@ -256,7 +256,7 @@ Int DrawObject::initData()
 
 	// Fill up the IB
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 
 	for (i=0; i<3*m_numTriangles; i+=3)
 	{
@@ -322,8 +322,8 @@ void DrawObject::updateMeshVB()
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-	UnsignedShort *curIb = ib;
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *curIb = ib;
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
@@ -450,8 +450,8 @@ void DrawObject::updateRampVB()
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-	UnsignedShort *curIb = ib;
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *curIb = ib;
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
@@ -566,8 +566,8 @@ void DrawObject::updateBoundaryVB()
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-	UnsignedShort *curIb = ib;
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *curIb = ib;
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
@@ -742,8 +742,8 @@ void DrawObject::updateAmbientSoundVB()
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-	UnsignedShort *curIb = ib;
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *curIb = ib;
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
@@ -852,8 +852,8 @@ void DrawObject::updateWaypointVB()
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-	UnsignedShort *curIb = ib;
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *curIb = ib;
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
@@ -1090,8 +1090,8 @@ void DrawObject::updatePolygonVB(PolygonTrigger *pTrig, Bool selected, Bool isOp
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-	UnsignedShort *curIb = ib;
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *curIb = ib;
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
@@ -1184,8 +1184,8 @@ void DrawObject::updateFeedbackVB()
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
-	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-	UnsignedShort *curIb = ib;
+	GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
+	GfxIndex *curIb = ib;
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();

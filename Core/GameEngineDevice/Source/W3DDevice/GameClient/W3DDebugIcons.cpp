@@ -240,8 +240,8 @@ void W3DDebugIcons::Render(RenderInfoClass & rinfo)
 		DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
 		if (!vb) return;
 
-		UnsignedShort *ib=lockib.Get_Index_Array();
-		UnsignedShort *curIb = ib;
+		GfxIndex *ib=lockib.Get_Index_Array();
+		GfxIndex *curIb = ib;
 
 //		VertexFormatXYZNDUV2 *curVb = vb;
  		Real shadeR, shadeG, shadeB;

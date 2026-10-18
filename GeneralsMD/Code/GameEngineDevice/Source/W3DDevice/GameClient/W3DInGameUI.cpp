@@ -177,7 +177,7 @@ void DebugHintObject::initData()
 	// Fill up the IB
 	{
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 		ib[0]=0;
 		ib[1]=1;
 		ib[2]=2;

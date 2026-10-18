@@ -508,7 +508,7 @@ void SphereRenderObjClass::render_sphere()
 	DynamicIBAccessClass ib(buffer_type, mesh.face_ct*3);
 	{
 		DynamicIBAccessClass::WriteLockClass Lock(&ib);
-		unsigned short *mem=Lock.Get_Index_Array();
+		GfxIndex *mem=Lock.Get_Index_Array();
 		for (int i=0; i<mesh.face_ct; i++)
 		{
 			mem[3*i]=mesh.tri_poly[i].I;

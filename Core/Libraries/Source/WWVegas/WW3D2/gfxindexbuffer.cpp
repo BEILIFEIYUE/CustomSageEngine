@@ -49,13 +49,13 @@
 
 static bool _DynamicSortingIndexArrayInUse=false;
 static SortingIndexBufferClass* _DynamicSortingIndexArray;
-static unsigned short _DynamicSortingIndexArraySize=0;
-static unsigned short _DynamicSortingIndexArrayOffset=0;
+static unsigned _DynamicSortingIndexArraySize=0;
+static unsigned _DynamicSortingIndexArrayOffset=0;
 
 static bool _DynamicGfxIndexBufferInUse=false;
 static GfxIndexBufferClass* _DynamicGfxIndexBuffer=nullptr;
-static unsigned short _DynamicGfxIndexBufferSize=DEFAULT_IB_SIZE;
-static unsigned short _DynamicGfxIndexBufferOffset=0;
+static unsigned _DynamicGfxIndexBufferSize=DEFAULT_IB_SIZE;
+static unsigned _DynamicGfxIndexBufferOffset=0;
 
 static int _IndexBufferCount;
 static int _IndexBufferTotalIndices;
@@ -67,7 +67,7 @@ static int _IndexBufferTotalSize;
 //
 // ----------------------------------------------------------------------------
 
-IndexBufferClass::IndexBufferClass(unsigned type_, unsigned short index_count_)
+IndexBufferClass::IndexBufferClass(unsigned type_, unsigned index_count_)
 	:
 	index_count(index_count_),
 	type(type_),
@@ -78,9 +78,9 @@ IndexBufferClass::IndexBufferClass(unsigned type_, unsigned short index_count_)
 
 	_IndexBufferCount++;
 	_IndexBufferTotalIndices+=index_count;
-	_IndexBufferTotalSize+=index_count*sizeof(unsigned short);
+	_IndexBufferTotalSize+=index_count*sizeof(GfxIndex);
 #ifdef VERTEX_BUFFER_LOG
-	WWDEBUG_SAY(("New IB, %d indices, size %d bytes",index_count,index_count*sizeof(unsigned short)));
+	WWDEBUG_SAY(("New IB, %d indices, size %d bytes",index_count,index_count*sizeof(GfxIndex)));
 	WWDEBUG_SAY(("Total IB count: %d, total %d indices, total size %d bytes",
 		_IndexBufferCount,
 		_IndexBufferTotalIndices,
@@ -92,9 +92,9 @@ IndexBufferClass::~IndexBufferClass()
 {
 	_IndexBufferCount--;
 	_IndexBufferTotalIndices-=index_count;
-	_IndexBufferTotalSize-=index_count*sizeof(unsigned short);
+	_IndexBufferTotalSize-=index_count*sizeof(GfxIndex);
 #ifdef VERTEX_BUFFER_LOG
-	WWDEBUG_SAY(("Delete IB, %d indices, size %d bytes",index_count,index_count*sizeof(unsigned short)));
+	WWDEBUG_SAY(("Delete IB, %d indices, size %d bytes",index_count,index_count*sizeof(GfxIndex)));
 	WWDEBUG_SAY(("Total IB count: %d, total %d indices, total size %d bytes",
 		_IndexBufferCount,
 		_IndexBufferTotalIndices,
@@ -140,16 +140,16 @@ void IndexBufferClass::Copy(unsigned int* indices,unsigned first_index,unsigned 
 
 	if (first_index) {
 		GfxIndexBufferClass::AppendLockClass l(this,first_index,count);
-		unsigned short* inds=l.Get_Index_Array();
+		GfxIndex* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
-			*inds++=(unsigned short)(*indices++);
+			*inds++=(GfxIndex)(*indices++);
 		}
 	}
 	else {
 		GfxIndexBufferClass::WriteLockClass l(this);
-		unsigned short* inds=l.Get_Index_Array();
+		GfxIndex* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
-			*inds++=(unsigned short)(*indices++);
+			*inds++=(GfxIndex)(*indices++);
 		}
 	}
 }
@@ -162,14 +162,14 @@ void IndexBufferClass::Copy(unsigned short* indices,unsigned first_index,unsigne
 
 	if (first_index) {
 		GfxIndexBufferClass::AppendLockClass l(this,first_index,count);
-		unsigned short* inds=l.Get_Index_Array();
+		GfxIndex* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
 			*inds++=*indices++;
 		}
 	}
 	else {
 		GfxIndexBufferClass::WriteLockClass l(this);
-		unsigned short* inds=l.Get_Index_Array();
+		GfxIndex* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
 			*inds++=*indices++;
 		}
@@ -193,7 +193,7 @@ IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_
 		Gfx_Assert();
 		Gfx_ErrorCode(static_cast<GfxIndexBufferClass*>(index_buffer)->Get_Gfx_Index_Buffer()->Lock(
 			0,
-			index_buffer->Get_Index_Count()*sizeof(WORD),
+			index_buffer->Get_Index_Count()*sizeof(GfxIndex),
 			(unsigned char**)&indices,
 			flags));
 		break;
@@ -243,8 +243,8 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 	case BUFFER_TYPE_GFX:
 		Gfx_Assert();
 		Gfx_ErrorCode(static_cast<GfxIndexBufferClass*>(index_buffer)->index_buffer->Lock(
-			start_index*sizeof(unsigned short),
-			index_range*sizeof(unsigned short),
+			start_index*sizeof(GfxIndex),
+			index_range*sizeof(GfxIndex),
 			(unsigned char**)&indices,
 			0));
 		break;
@@ -282,7 +282,7 @@ IndexBufferClass::AppendLockClass::~AppendLockClass()
 //
 // ----------------------------------------------------------------------------
 
-GfxIndexBufferClass::GfxIndexBufferClass(unsigned short index_count_,UsageType usage)
+GfxIndexBufferClass::GfxIndexBufferClass(unsigned index_count_,UsageType usage)
 	:
 	IndexBufferClass(BUFFER_TYPE_GFX,index_count_)
 {
@@ -298,9 +298,9 @@ GfxIndexBufferClass::GfxIndexBufferClass(unsigned short index_count_,UsageType u
 	}
 
 	HRESULT ret=GfxWrapper::_Get_Gfx_Device()->CreateIndexBuffer(
-		sizeof(WORD)*index_count,
+		sizeof(GfxIndex)*index_count,
 		usage_flags,
-		GFXFMT_INDEX16,
+		GFXFMT_INDEX32,
 		(usage&USAGE_DYNAMIC) ? GFXPOOL_DEFAULT : GFXPOOL_MANAGED,
 		&index_buffer);
 
@@ -320,9 +320,9 @@ GfxIndexBufferClass::GfxIndexBufferClass(unsigned short index_count_,UsageType u
 
 	// Try again...
 	ret=GfxWrapper::_Get_Gfx_Device()->CreateIndexBuffer(
-		sizeof(WORD)*index_count,
+		sizeof(GfxIndex)*index_count,
 		usage_flags,
-		GFXFMT_INDEX16,
+		GFXFMT_INDEX32,
 		(usage&USAGE_DYNAMIC) ? GFXPOOL_DEFAULT : GFXPOOL_MANAGED,
 		&index_buffer);
 
@@ -347,14 +347,14 @@ GfxIndexBufferClass::~GfxIndexBufferClass()
 //
 // ----------------------------------------------------------------------------
 
-SortingIndexBufferClass::SortingIndexBufferClass(unsigned short index_count_)
+SortingIndexBufferClass::SortingIndexBufferClass(unsigned index_count_)
 	:
 	IndexBufferClass(BUFFER_TYPE_SORTING,index_count_)
 {
 	WWMEMLOG(MEM_RENDERER);
 	WWASSERT(index_count);
 
-	index_buffer=W3DNEWARRAY unsigned short[index_count];
+	index_buffer=W3DNEWARRAY GfxIndex[index_count];
 }
 
 // ----------------------------------------------------------------------------
@@ -370,7 +370,7 @@ SortingIndexBufferClass::~SortingIndexBufferClass()
 //
 // ----------------------------------------------------------------------------
 
-DynamicIBAccessClass::DynamicIBAccessClass(unsigned short type_, unsigned short index_count_)
+DynamicIBAccessClass::DynamicIBAccessClass(unsigned type_, unsigned index_count_)
 	:
 	IndexCount(index_count_),
 	IndexBuffer(nullptr),
@@ -432,8 +432,8 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 		Gfx_Assert();
 		Gfx_ErrorCode(
 			static_cast<GfxIndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_Gfx_Index_Buffer()->Lock(
-			DynamicIBAccess->IndexBufferOffset*sizeof(WORD),
-			DynamicIBAccess->Get_Index_Count()*sizeof(WORD),
+			DynamicIBAccess->IndexBufferOffset*sizeof(GfxIndex),
+			DynamicIBAccess->Get_Index_Count()*sizeof(GfxIndex),
 			(unsigned char**)&Indices,
 			!DynamicIBAccess->IndexBufferOffset ? GFXLOCK_DISCARD : GFXLOCK_NOOVERWRITE));
 		break;
@@ -513,7 +513,6 @@ void DynamicIBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 	_DynamicSortingIndexArrayInUse=true;
 
 	unsigned new_index_count=_DynamicSortingIndexArrayOffset+IndexCount;
-	WWASSERT(new_index_count<65536);
 	if (new_index_count>_DynamicSortingIndexArraySize) {
 		REF_PTR_RELEASE(_DynamicSortingIndexArray);
 		_DynamicSortingIndexArraySize=new_index_count;
@@ -535,7 +534,7 @@ void DynamicIBAccessClass::_Reset(bool frame_changed)
 	if (frame_changed) _DynamicGfxIndexBufferOffset=0;
 }
 
-unsigned short DynamicIBAccessClass::Get_Default_Index_Count()
+unsigned DynamicIBAccessClass::Get_Default_Index_Count()
 {
 	return _DynamicGfxIndexBufferSize;
 }

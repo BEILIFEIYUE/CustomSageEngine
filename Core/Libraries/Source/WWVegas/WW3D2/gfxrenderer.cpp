@@ -1592,7 +1592,7 @@ unsigned GfxTextureCategoryClass::Add_Mesh(
 
 				{
 					IndexBufferClass::AppendLockClass l(index_buffer,index_offset,index_count);
-					unsigned short* dst_indices=l.Get_Index_Array();
+					GfxIndex* dst_indices=l.Get_Index_Array();
 
 					unsigned short vmin=0xffff;
 					unsigned short vmax=0;
@@ -1631,7 +1631,7 @@ unsigned GfxTextureCategoryClass::Add_Mesh(
 			PolygonRendererList.Add_Tail(p_renderer);
 
 			IndexBufferClass::AppendLockClass l(index_buffer,index_offset,index_count);
-			unsigned short* dst_indices=l.Get_Index_Array();
+			GfxIndex* dst_indices=l.Get_Index_Array();
 
 			unsigned short vmin=0xffff;
 			unsigned short vmax=0;

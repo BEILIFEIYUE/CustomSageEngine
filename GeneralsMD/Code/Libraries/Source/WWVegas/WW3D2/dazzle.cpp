@@ -1206,7 +1206,7 @@ void DazzleRenderObjClass::Render_Dazzle(CameraClass* camera)
 	DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_GFX,poly_count*3);
 	{
 		DynamicIBAccessClass::WriteLockClass lock(&ib_access);
-		unsigned short* inds=lock.Get_Index_Array();
+		GfxIndex* inds=lock.Get_Index_Array();
 
 		// Proceed two polygons at a time
 		for (int a=0;a<poly_count/2;a++) {

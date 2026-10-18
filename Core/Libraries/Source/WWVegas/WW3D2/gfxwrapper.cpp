@@ -1841,7 +1841,7 @@ void GfxWrapper::Set_Vertex_Buffer(const VertexBufferClass* vb, unsigned stream)
 //
 // ----------------------------------------------------------------------------
 
-void GfxWrapper::Set_Index_Buffer(const IndexBufferClass* ib,unsigned short index_base_offset)
+void GfxWrapper::Set_Index_Buffer(const IndexBufferClass* ib,unsigned index_base_offset)
 {
 	render_state.iba_offset=0;
 	if (render_state.index_buffer) {
@@ -1889,7 +1889,7 @@ void GfxWrapper::Set_Vertex_Buffer(const DynamicVBAccessClass& vba_)
 //
 // ----------------------------------------------------------------------------
 
-void GfxWrapper::Set_Index_Buffer(const DynamicIBAccessClass& iba_,unsigned short index_base_offset)
+void GfxWrapper::Set_Index_Buffer(const DynamicIBAccessClass& iba_,unsigned index_base_offset)
 {
 	if (render_state.index_buffer) render_state.index_buffer->Release_Engine_Ref();
 
@@ -1911,10 +1911,10 @@ void GfxWrapper::Set_Index_Buffer(const DynamicIBAccessClass& iba_,unsigned shor
 
 void GfxWrapper::Draw_Sorting_IB_VB(
 	unsigned primitive_type,
-	unsigned short start_index,
-	unsigned short polygon_count,
-	unsigned short min_vertex_index,
-	unsigned short vertex_count)
+	unsigned start_index,
+	unsigned polygon_count,
+	unsigned min_vertex_index,
+	unsigned vertex_count)
 {
 	WWASSERT(render_state.vertex_buffer_types[0]==BUFFER_TYPE_SORTING || render_state.vertex_buffer_types[0]==BUFFER_TYPE_DYNAMIC_SORTING);
 	WWASSERT(render_state.index_buffer_type==BUFFER_TYPE_SORTING || render_state.index_buffer_type==BUFFER_TYPE_DYNAMIC_SORTING);
@@ -1958,13 +1958,13 @@ void GfxWrapper::Draw_Sorting_IB_VB(
 	DynamicIBAccessClass dyn_ib_access(BUFFER_TYPE_DYNAMIC_GFX,index_count);
 	{
 		DynamicIBAccessClass::WriteLockClass lock(&dyn_ib_access);
-		unsigned short* dest=lock.Get_Index_Array();
-		unsigned short* src=nullptr;
+		GfxIndex* dest=lock.Get_Index_Array();
+		GfxIndex* src=nullptr;
 		src=static_cast<SortingIndexBufferClass*>(render_state.index_buffer)->index_buffer;
 		src+=render_state.iba_offset+start_index;
 
-		for (unsigned short i=0;i<index_count;++i) {
-			unsigned short index=*src++;
+		for (unsigned i=0;i<index_count;++i) {
+			GfxIndex index=*src++;
 			index-=min_vertex_index;
 			WWASSERT(index<vertex_count);
 			*dest++=index;
@@ -1995,10 +1995,10 @@ void GfxWrapper::Draw_Sorting_IB_VB(
 
 void GfxWrapper::Draw(
 	unsigned primitive_type,
-	unsigned short start_index,
-	unsigned short polygon_count,
-	unsigned short min_vertex_index,
-	unsigned short vertex_count)
+	unsigned start_index,
+	unsigned polygon_count,
+	unsigned min_vertex_index,
+	unsigned vertex_count)
 {
 	if (DrawPolygonLowBoundLimit && DrawPolygonLowBoundLimit>=polygon_count) return;
 
@@ -2137,10 +2137,10 @@ void GfxWrapper::Draw(
 
 void GfxWrapper::Draw_Triangles(
 	unsigned buffer_type,
-	unsigned short start_index,
-	unsigned short polygon_count,
-	unsigned short min_vertex_index,
-	unsigned short vertex_count)
+	unsigned start_index,
+	unsigned polygon_count,
+	unsigned min_vertex_index,
+	unsigned vertex_count)
 {
 	if (buffer_type==BUFFER_TYPE_SORTING || buffer_type==BUFFER_TYPE_DYNAMIC_SORTING) {
 		SortingRendererClass::Insert_Triangles(start_index,polygon_count,min_vertex_index,vertex_count);
@@ -2157,10 +2157,10 @@ void GfxWrapper::Draw_Triangles(
 // ----------------------------------------------------------------------------
 
 void GfxWrapper::Draw_Triangles(
-	unsigned short start_index,
-	unsigned short polygon_count,
-	unsigned short min_vertex_index,
-	unsigned short vertex_count)
+	unsigned start_index,
+	unsigned polygon_count,
+	unsigned min_vertex_index,
+	unsigned vertex_count)
 {
 	Draw(GFXPT_TRIANGLELIST,start_index,polygon_count,min_vertex_index,vertex_count);
 }
@@ -2172,10 +2172,10 @@ void GfxWrapper::Draw_Triangles(
 // ----------------------------------------------------------------------------
 
 void GfxWrapper::Draw_Strip(
-	unsigned short start_index,
-	unsigned short polygon_count,
-	unsigned short min_vertex_index,
-	unsigned short vertex_count)
+	unsigned start_index,
+	unsigned polygon_count,
+	unsigned min_vertex_index,
+	unsigned vertex_count)
 {
 	Draw(GFXPT_TRIANGLESTRIP,start_index,polygon_count,min_vertex_index,vertex_count);
 }

@@ -720,7 +720,7 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 			break;
 		}
 		VertexFormatXYZNDUV1 *vb;
-		UnsignedShort *ib;
+		GfxIndex *ib;
 		// Lock the buffers.
 	#ifdef USE_STATIC
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTree[bNdx], 0);
@@ -736,7 +736,7 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 		lookAtVector.Normalize();
 		// We draw from back to front, so we put the indexes in the buffer
 		// from back to front.
-		UnsignedShort *curIb = ib;
+		GfxIndex *curIb = ib;
 
 		VertexFormatXYZNDUV1 *curVb = vb;
 
@@ -1580,7 +1580,7 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 	DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_GFX, GFX_FVF_XYZNDUV2, 4);
 	{
 		DynamicIBAccessClass::WriteLockClass ibLock(&ib_access);
-		UnsignedShort *ndx = ibLock.Get_Index_Array();
+		GfxIndex *ndx = ibLock.Get_Index_Array();
 
 		if (ndx) {
 			ndx[0] = 0;

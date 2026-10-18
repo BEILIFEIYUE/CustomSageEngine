@@ -52,13 +52,13 @@
 static bool _DynamicSortingVertexArrayInUse=false;
 //static VertexFormatXYZNDUV2* _DynamicSortingVertexArray=nullptr;
 static SortingVertexBufferClass* _DynamicSortingVertexArray=nullptr;
-static unsigned short _DynamicSortingVertexArraySize=0;
-static unsigned short _DynamicSortingVertexArrayOffset=0;
+static unsigned _DynamicSortingVertexArraySize=0;
+static unsigned _DynamicSortingVertexArrayOffset=0;
 
 static bool _DynamicGfxVertexBufferInUse=false;
 static GfxVertexBufferClass* _DynamicGfxVertexBuffer=nullptr;
-static unsigned short _DynamicGfxVertexBufferSize=DEFAULT_VB_SIZE;
-static unsigned short _DynamicGfxVertexBufferOffset=0;
+static unsigned _DynamicGfxVertexBufferSize=DEFAULT_VB_SIZE;
+static unsigned _DynamicGfxVertexBufferOffset=0;
 
 static const FVFInfoClass _DynamicFVFInfo(dynamic_fvf_type);
 
@@ -74,7 +74,7 @@ static int _VertexBufferTotalSize;
 //
 // ----------------------------------------------------------------------------
 
-VertexBufferClass::VertexBufferClass(unsigned type_, unsigned FVF, unsigned short vertex_count_)
+VertexBufferClass::VertexBufferClass(unsigned type_, unsigned FVF, unsigned vertex_count_)
 	:
 	VertexCount(vertex_count_),
 	type(type_),
@@ -283,7 +283,7 @@ VertexBufferClass::AppendLockClass::~AppendLockClass()
 //
 // ----------------------------------------------------------------------------
 
-SortingVertexBufferClass::SortingVertexBufferClass(unsigned short VertexCount)
+SortingVertexBufferClass::SortingVertexBufferClass(unsigned VertexCount)
 	:
 	VertexBufferClass(BUFFER_TYPE_SORTING, dynamic_fvf_type, VertexCount)
 {
@@ -307,7 +307,7 @@ SortingVertexBufferClass::~SortingVertexBufferClass()
 
 //	bool dynamic=false,bool softwarevp=false);
 
-GfxVertexBufferClass::GfxVertexBufferClass(unsigned FVF, unsigned short vertex_count_, UsageType usage)
+GfxVertexBufferClass::GfxVertexBufferClass(unsigned FVF, unsigned vertex_count_, UsageType usage)
 	:
 	VertexBufferClass(BUFFER_TYPE_GFX, FVF, vertex_count_),
 	VertexBuffer(nullptr)
@@ -321,7 +321,7 @@ GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* vertices,
 	const Vector3* normals,
 	const Vector2* tex_coords,
-	unsigned short VertexCount,
+	unsigned VertexCount,
 	UsageType usage)
 	:
 	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL, VertexCount),
@@ -342,7 +342,7 @@ GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* normals,
 	const Vector4* diffuse,
 	const Vector2* tex_coords,
-	unsigned short VertexCount,
+	unsigned VertexCount,
 	UsageType usage)
 	:
 	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL|GFXFVF_DIFFUSE, VertexCount),
@@ -363,7 +363,7 @@ GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* vertices,
 	const Vector4* diffuse,
 	const Vector2* tex_coords,
-	unsigned short VertexCount,
+	unsigned VertexCount,
 	UsageType usage)
 	:
 	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_DIFFUSE, VertexCount),
@@ -382,7 +382,7 @@ GfxVertexBufferClass::GfxVertexBufferClass(
 GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* vertices,
 	const Vector2* tex_coords,
-	unsigned short VertexCount,
+	unsigned VertexCount,
 	UsageType usage)
 	:
 	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1, VertexCount),
@@ -712,7 +712,7 @@ void GfxVertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, const Vec
 //
 // ----------------------------------------------------------------------------
 
-DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned short vertex_count_)
+DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned vertex_count_)
 	:
 	Type(t),
 	FVFInfo(_DynamicFVFInfo),
@@ -806,7 +806,6 @@ void DynamicVBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 	_DynamicSortingVertexArrayInUse=true;
 
 	unsigned new_vertex_count=_DynamicSortingVertexArrayOffset+VertexCount;
-	WWASSERT(new_vertex_count<65536);
 	if (new_vertex_count>_DynamicSortingVertexArraySize) {
 		REF_PTR_RELEASE(_DynamicSortingVertexArray);
 		_DynamicSortingVertexArraySize=new_vertex_count;
@@ -897,7 +896,7 @@ void DynamicVBAccessClass::_Reset(bool frame_changed)
 	if (frame_changed) _DynamicGfxVertexBufferOffset=0;
 }
 
-unsigned short DynamicVBAccessClass::Get_Default_Vertex_Count()
+unsigned DynamicVBAccessClass::Get_Default_Vertex_Count()
 {
 	return _DynamicGfxVertexBufferSize;
 }

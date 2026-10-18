@@ -62,17 +62,17 @@ void SortingRendererClass::SetMinVertexBufferSize( unsigned val )
 	DEFAULT_SORTING_POLY_COUNT = val/2;	//typically have 2:1 vertex:triangle ratio.
 }
 
-struct ShortVectorIStruct
+struct ShortVectorIStruct	// one triangle of a 32-bit index buffer
 {
-	unsigned short i;
-	unsigned short j;
-	unsigned short k;
+	GfxIndex i;
+	GfxIndex j;
+	GfxIndex k;
 };
 
 struct TempIndexStruct
 {
 	ShortVectorIStruct tri;
-	unsigned short idx;
+	unsigned idx;
 	float z;
 };
 
@@ -159,10 +159,10 @@ public:
 	RenderStateStruct sorting_state;
 
 	Vector3 transformed_center;
-	unsigned short start_index;			// First index used in the ib
-	unsigned short polygon_count;			// Polygon count to process (3 indices = one polygon)
-	unsigned short min_vertex_index;		// First index used in the vb
-	unsigned short vertex_count;			// Number of vertices used in vb
+	unsigned start_index;			// First index used in the ib
+	unsigned polygon_count;			// Polygon count to process (3 indices = one polygon)
+	unsigned min_vertex_index;		// First index used in the vb
+	unsigned vertex_count;			// Number of vertices used in vb
 };
 
 typedef std::list<SortingNodeStruct*> SortingNodeStructList;
@@ -210,10 +210,10 @@ static TempIndexStruct* Get_Temp_Index_Array(unsigned count)
 
 void SortingRendererClass::Insert_Triangles(
 	const SphereClass& bounding_sphere,
-	unsigned short start_index,
-	unsigned short polygon_count,
-	unsigned short min_vertex_index,
-	unsigned short vertex_count)
+	unsigned start_index,
+	unsigned polygon_count,
+	unsigned min_vertex_index,
+	unsigned vertex_count)
 {
 	if (!WW3D::Is_Sorting_Enabled()) {
 		GfxWrapper::Draw_Triangles(start_index,polygon_count,min_vertex_index,vertex_count);
@@ -265,7 +265,7 @@ void SortingRendererClass::Insert_Triangles(
 	WWASSERT(vertex_buffer);
 	WWASSERT(state->vertex_count<=vertex_buffer->Get_Vertex_Count());
 
-	unsigned short* indices=nullptr;
+	GfxIndex* indices=nullptr;
 	SortingIndexBufferClass* index_buffer=static_cast<SortingIndexBufferClass*>(state->sorting_state.index_buffer);
 	WWASSERT(index_buffer);
 	indices=index_buffer->index_buffer;
@@ -274,9 +274,9 @@ void SortingRendererClass::Insert_Triangles(
 	indices+=state->sorting_state.iba_offset;
 
 	for (int i=0;i<state->polygon_count;++i) {
-		unsigned short idx1=indices[i*3]-state->min_vertex_index;
-		unsigned short idx2=indices[i*3+1]-state->min_vertex_index;
-		unsigned short idx3=indices[i*3+2]-state->min_vertex_index;
+		unsigned idx1=indices[i*3]-state->min_vertex_index;
+		unsigned idx2=indices[i*3+1]-state->min_vertex_index;
+		unsigned idx3=indices[i*3+2]-state->min_vertex_index;
 		WWASSERT(idx1<state->vertex_count);
 		WWASSERT(idx2<state->vertex_count);
 		WWASSERT(idx3<state->vertex_count);
@@ -291,10 +291,10 @@ void SortingRendererClass::Insert_Triangles(
 // ----------------------------------------------------------------------------
 
 void SortingRendererClass::Insert_Triangles(
-	unsigned short start_index,
-	unsigned short polygon_count,
-	unsigned short min_vertex_index,
-	unsigned short vertex_count)
+	unsigned start_index,
+	unsigned polygon_count,
+	unsigned min_vertex_index,
+	unsigned vertex_count)
 {
 	Insert_Triangles(SphereClass(),start_index,polygon_count,min_vertex_index,vertex_count);
 }
@@ -453,7 +453,7 @@ void SortingRendererClass::Flush_Sorting_Pool()
 			GfxMatrix4 d3d_mtx=(GfxMatrix4&)state->sorting_state.world*(GfxMatrix4&)state->sorting_state.view;
 			const Matrix4x4& mtx=(const Matrix4x4&)d3d_mtx;
 
-			unsigned short* indices=nullptr;
+			GfxIndex* indices=nullptr;
 			SortingIndexBufferClass* index_buffer=static_cast<SortingIndexBufferClass*>(state->sorting_state.index_buffer);
 			WWASSERT(index_buffer);
 			indices=index_buffer->index_buffer;
@@ -464,9 +464,9 @@ void SortingRendererClass::Flush_Sorting_Pool()
 			if (mtx[0][2] == 0.0f && mtx[1][2] == 0.0f && mtx[3][2] == 0.0f && mtx[2][2] == 1.0f) {
 				// The common case for particle systems.
 				for (int i=0;i<state->polygon_count;++i) {
-					unsigned short idx1=indices[i*3]-state->min_vertex_index;
-					unsigned short idx2=indices[i*3+1]-state->min_vertex_index;
-					unsigned short idx3=indices[i*3+2]-state->min_vertex_index;
+					unsigned idx1=indices[i*3]-state->min_vertex_index;
+					unsigned idx2=indices[i*3+1]-state->min_vertex_index;
+					unsigned idx3=indices[i*3+2]-state->min_vertex_index;
 					WWASSERT(idx1<state->vertex_count);
 					WWASSERT(idx2<state->vertex_count);
 					WWASSERT(idx3<state->vertex_count);
@@ -485,9 +485,9 @@ void SortingRendererClass::Flush_Sorting_Pool()
 				}
 			} else {
 				for (int i=0;i<state->polygon_count;++i) {
-					unsigned short idx1=indices[i*3]-state->min_vertex_index;
-					unsigned short idx2=indices[i*3+1]-state->min_vertex_index;
-					unsigned short idx3=indices[i*3+2]-state->min_vertex_index;
+					unsigned idx1=indices[i*3]-state->min_vertex_index;
+					unsigned idx2=indices[i*3+1]-state->min_vertex_index;
+					unsigned idx3=indices[i*3+2]-state->min_vertex_index;
 					WWASSERT(idx1<state->vertex_count);
 					WWASSERT(idx2<state->vertex_count);
 					WWASSERT(idx3<state->vertex_count);

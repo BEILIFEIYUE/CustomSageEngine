@@ -207,12 +207,12 @@ struct RenderStateStruct
 	GFXMATRIX view;
 	unsigned vertex_buffer_types[MAX_VERTEX_STREAMS];
 	unsigned index_buffer_type;
-	unsigned short vba_offset;
-	unsigned short vba_count;
-	unsigned short iba_offset;
+	unsigned vba_offset;
+	unsigned vba_count;
+	unsigned iba_offset;
 	VertexBufferClass* vertex_buffers[MAX_VERTEX_STREAMS];
 	IndexBufferClass* index_buffer;
-	unsigned short index_base_offset;
+	unsigned index_base_offset;
 
 	RenderStateStruct();
 	~RenderStateStruct();
@@ -256,17 +256,17 @@ class GfxWrapper
 
 	static void Draw_Sorting_IB_VB(
 		unsigned primitive_type,
-		unsigned short start_index,
-		unsigned short polygon_count,
-		unsigned short min_vertex_index,
-		unsigned short vertex_count);
+		unsigned start_index,
+		unsigned polygon_count,
+		unsigned min_vertex_index,
+		unsigned vertex_count);
 
 	static void Draw(
 		unsigned primitive_type,
-		unsigned short start_index,
-		unsigned short polygon_count,
-		unsigned short min_vertex_index=0,
-		unsigned short vertex_count=0);
+		unsigned start_index,
+		unsigned polygon_count,
+		unsigned min_vertex_index=0,
+		unsigned vertex_count=0);
 
 public:
 #ifdef EXTENDED_STATS
@@ -305,8 +305,8 @@ public:
 
 	static void Set_Vertex_Buffer(const VertexBufferClass* vb, unsigned stream=0);
 	static void Set_Vertex_Buffer(const DynamicVBAccessClass& vba);
-	static void Set_Index_Buffer(const IndexBufferClass* ib,unsigned short index_base_offset);
-	static void Set_Index_Buffer(const DynamicIBAccessClass& iba,unsigned short index_base_offset);
+	static void Set_Index_Buffer(const IndexBufferClass* ib,unsigned index_base_offset);
+	static void Set_Index_Buffer(const DynamicIBAccessClass& iba,unsigned index_base_offset);
 	static void Set_Index_Buffer_Index_Offset(unsigned offset);
 
 	static void Get_Render_State(RenderStateStruct& state);
@@ -356,20 +356,20 @@ public:
 
 	static void Draw_Triangles(
 		unsigned buffer_type,
-		unsigned short start_index,
-		unsigned short polygon_count,
-		unsigned short min_vertex_index,
-		unsigned short vertex_count);
+		unsigned start_index,
+		unsigned polygon_count,
+		unsigned min_vertex_index,
+		unsigned vertex_count);
 	static void Draw_Triangles(
-		unsigned short start_index,
-		unsigned short polygon_count,
-		unsigned short min_vertex_index,
-		unsigned short vertex_count);
+		unsigned start_index,
+		unsigned polygon_count,
+		unsigned min_vertex_index,
+		unsigned vertex_count);
 	static void Draw_Strip(
-		unsigned short start_index,
-		unsigned short index_count,
-		unsigned short min_vertex_index,
-		unsigned short vertex_count);
+		unsigned start_index,
+		unsigned index_count,
+		unsigned min_vertex_index,
+		unsigned vertex_count);
 
 	/*
 	** Resources

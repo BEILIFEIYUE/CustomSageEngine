@@ -322,7 +322,7 @@ Int RoadSegment::GetVertices(VertexFormatXYZDUV1 *destination_vb, Int numToCopy)
 //=============================================================================
 /** Copies index entries into destination_ib. */
 //=============================================================================
-Int RoadSegment::GetIndices(UnsignedShort *destination_ib, Int numToCopy, Int offset)
+Int RoadSegment::GetIndices(GfxIndex *destination_ib, Int numToCopy, Int offset)
 {
 	if (m_ib == nullptr || numToCopy<1) return	(0);
 	if (numToCopy > m_numIndex) return(0);
@@ -784,7 +784,7 @@ terrain.  The road is loaded into the quadrilateral defined by the
 the road vector gives the direction of the road, and the road normal is perpendicular
 to the road normal.  */
 //=============================================================================
-void W3DRoadBuffer::loadLit4PtSection(RoadSegment *pRoad, UnsignedShort *ib, VertexFormatXYZDUV1 *vb, RefRenderObjListIterator *pDynamicLightsIterator)
+void W3DRoadBuffer::loadLit4PtSection(RoadSegment *pRoad, GfxIndex *ib, VertexFormatXYZDUV1 *vb, RefRenderObjListIterator *pDynamicLightsIterator)
 {
 
 	const Real FLOAT_AMOUNT = MAP_HEIGHT_SCALE/8;
@@ -1016,7 +1016,7 @@ void W3DRoadBuffer::loadLit4PtSection(RoadSegment *pRoad, UnsignedShort *ib, Ver
 					if (m_curNumRoadIndices >= m_maxRoadIndex) {
 						break;
 					}
-					UnsignedShort *curIb = ib+m_curNumRoadIndices;
+					GfxIndex *curIb = ib+m_curNumRoadIndices;
 					if (k==0 || !prevColumn.collapsed) {
 						*curIb++ = prevColumn.vertexIndex[j+1];
 						*curIb++ = prevColumn.vertexIndex[j];
@@ -1230,7 +1230,7 @@ void W3DRoadBuffer::loadRoadsInVertexAndIndexBuffers()
 	m_curNumRoadVertices = 0;
 	m_curNumRoadIndices = 0;
 	VertexFormatXYZDUV1 *vb;
-	UnsignedShort *ib;
+	GfxIndex *ib;
 	// Lock the buffers.
 	if (m_roadTypes[m_curRoadType].getIB() == nullptr) {
 		this->m_roadTypes[m_curRoadType].setNumVertices(0);
@@ -1314,7 +1314,7 @@ void W3DRoadBuffer::loadLitRoadsInVertexAndIndexBuffers(RefRenderObjListIterator
 	m_curNumRoadVertices = 0;
 	m_curNumRoadIndices = 0;
 	VertexFormatXYZDUV1 *vb;
-	UnsignedShort *ib;
+	GfxIndex *ib;
 	// Lock the buffers.
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_roadTypes[m_curRoadType].getIB());
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_roadTypes[m_curRoadType].getVB());
@@ -1343,7 +1343,7 @@ void W3DRoadBuffer::loadLitRoadsInVertexAndIndexBuffers(RefRenderObjListIterator
 //=============================================================================
 /** Loads a road segment into the vertex buffer for drawing. */
 //=============================================================================
-void W3DRoadBuffer::loadRoadSegment(UnsignedShort *ib, VertexFormatXYZDUV1 *vb, RoadSegment *pRoad)
+void W3DRoadBuffer::loadRoadSegment(GfxIndex *ib, VertexFormatXYZDUV1 *vb, RoadSegment *pRoad)
 {
 	if (pRoad->m_uniqueID != m_curUniqueID) {
 		return;

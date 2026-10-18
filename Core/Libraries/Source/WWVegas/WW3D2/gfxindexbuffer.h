@@ -44,6 +44,9 @@
 
 class GfxWrapper;
 class SortingRendererClass;
+
+/// One vertex index.  Index buffers are 32-bit, so a mesh is not limited to 65536 vertices.
+typedef unsigned int GfxIndex;
 struct GfxIndexBuffer;
 class GfxIndexBufferClass;
 class SortingIndexBufferClass;
@@ -55,12 +58,12 @@ class IndexBufferClass : public RefCountClass
 protected:
 	virtual ~IndexBufferClass() override;
 public:
-	IndexBufferClass(unsigned type, unsigned short index_count);
+	IndexBufferClass(unsigned type, unsigned index_count);
 
 	void Copy(unsigned int* indices,unsigned start_index,unsigned index_count);
 	void Copy(unsigned short* indices,unsigned start_index,unsigned index_count);
 
-	unsigned short Get_Index_Count() const { return index_count; }
+	unsigned Get_Index_Count() const { return index_count; }
 
 	unsigned Type() const { return type; }
 
@@ -71,23 +74,23 @@ public:
 	class WriteLockClass
 	{
 		IndexBufferClass* index_buffer;
-		unsigned short* indices;
+		GfxIndex* indices;
 	public:
 		WriteLockClass(IndexBufferClass* index_buffer, int flags=0);
 		~WriteLockClass();
 
-		unsigned short* Get_Index_Array() { return indices; }
+		GfxIndex* Get_Index_Array() { return indices; }
 	};
 
 	class AppendLockClass
 	{
 		IndexBufferClass* index_buffer;
-		unsigned short* indices;
+		GfxIndex* indices;
 	public:
 		AppendLockClass(IndexBufferClass* index_buffer,unsigned start_index, unsigned index_range);
 		~AppendLockClass();
 
-		unsigned short* Get_Index_Array() { return indices; }
+		GfxIndex* Get_Index_Array() { return indices; }
 	};
 
 	static unsigned Get_Total_Buffer_Count();
@@ -96,7 +99,7 @@ public:
 
 protected:
 	mutable int					engine_refs;
-	unsigned short				index_count;		// number of indices
+	unsigned						index_count;		// number of indices
 	unsigned						type;
 };
 
@@ -111,38 +114,38 @@ class DynamicIBAccessClass
 	friend SortingRendererClass;
 
 	unsigned Type;
-	unsigned short IndexCount;
-	unsigned short IndexBufferOffset;
+	unsigned IndexCount;
+	unsigned IndexBufferOffset;
 	IndexBufferClass* IndexBuffer;
 
 	void Allocate_Sorting_Dynamic_Buffer();
 	void Allocate_Gfx_Dynamic_Buffer();
 
 public:
-	enum { MAX_INDEX_COUNT = 0xffff }; ///< index_count is an unsigned short
+	enum { MAX_INDEX_COUNT = 0xffff }; ///< largest single request (keeps the shared dynamic buffer small)
 
-	DynamicIBAccessClass(unsigned short type, unsigned short index_count);
+	DynamicIBAccessClass(unsigned type, unsigned index_count);
 	~DynamicIBAccessClass();
 
 	unsigned Get_Type() const { return Type; }
-	unsigned short Get_Index_Count() const { return IndexCount; }
+	unsigned Get_Index_Count() const { return IndexCount; }
 
 	// Call at the end of the execution, or at whatever time you wish to release
 	// the recycled dynamic index buffer.
 	static void _Deinit();
 	static void _Reset(bool frame_changed);
-	static unsigned short Get_Default_Index_Count();	///<current size of dynamic index buffer
+	static unsigned Get_Default_Index_Count();	///<current size of dynamic index buffer
 
 	// To lock the index buffer, create instance of this write class locally.
 	// The buffer is automatically unlocked when you exit the scope.
 	class WriteLockClass
 	{
 		DynamicIBAccessClass* DynamicIBAccess;
-		unsigned short* Indices;
+		GfxIndex* Indices;
 	public:
 		WriteLockClass(DynamicIBAccessClass* ib_access);
 		~WriteLockClass();
-		unsigned short* Get_Index_Array() { return Indices; }
+		GfxIndex* Get_Index_Array() { return Indices; }
 	};
 
 	friend WriteLockClass;
@@ -167,7 +170,7 @@ public:
 		USAGE_NPATCHES=4
 	};
 
-	GfxIndexBufferClass(unsigned short index_count,UsageType usage=USAGE_DEFAULT);
+	GfxIndexBufferClass(unsigned index_count,UsageType usage=USAGE_DEFAULT);
 	virtual ~GfxIndexBufferClass() override;
 
 	void Copy(unsigned int* indices,unsigned start_index,unsigned index_count);
@@ -191,9 +194,9 @@ class SortingIndexBufferClass : public IndexBufferClass
 	friend IndexBufferClass::AppendLockClass;
 	friend DynamicIBAccessClass::WriteLockClass;
 public:
-	SortingIndexBufferClass(unsigned short index_count);
+	SortingIndexBufferClass(unsigned index_count);
 	virtual ~SortingIndexBufferClass() override;
 
 protected:
-	unsigned short* index_buffer;
+	GfxIndex* index_buffer;
 };

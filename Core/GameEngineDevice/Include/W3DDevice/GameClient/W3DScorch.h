@@ -24,6 +24,7 @@
 #include "Common/GameType.h"
 
 struct VertexFormatXYZDUV1;
+typedef unsigned int GfxIndex;	// WW3D2/gfxindexbuffer.h
 class TextureClass;
 class GfxIndexBufferClass;
 class GfxVertexBufferClass;
@@ -84,7 +85,7 @@ private:
 	Bool isDuplicate(const TScorch& scorch) const;
 	void updateScorches(WorldHeightMap& map);    ///< Update m_vertexScorch and m_indexScorch so all scorches will be drawn.
 	WriteScorchResult writeScorchToBuffer(const TScorch& scorch, WorldHeightMap& map, UnsignedInt diffuse,
-	                                      VertexFormatXYZDUV1* curVb, UnsignedShort* curIb);
+	                                      VertexFormatXYZDUV1* curVb, GfxIndex* curIb);
 
 	GfxVertexBufferClass* m_vertexScorch;    ///< Scorch vertex buffer.
 	GfxIndexBufferClass* m_indexScorch;    ///< indices defining a triangles for the scorch drawing.

@@ -661,7 +661,7 @@ void WaterTracksRenderSystem::ReAcquireResources()
 	// Fill up the IB
 	{
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 
 		for (i=0,j=0,k=0; i<idxCount; j++)
 		{

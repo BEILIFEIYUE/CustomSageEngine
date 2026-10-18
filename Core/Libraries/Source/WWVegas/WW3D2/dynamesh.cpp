@@ -237,7 +237,7 @@ void DynamicMeshModel::Render(RenderInfoClass & rinfo)
 		// scope for lock
 
 		DynamicIBAccessClass::WriteLockClass lock(&dynamic_ib);
-		unsigned short * indices = lock.Get_Index_Array();
+		GfxIndex * indices = lock.Get_Index_Array();
 		for (int i=0; i < DynamicMeshPNum; i++)
 		{
 			indices[i*3 + 0] = (unsigned short)tris[i][0];

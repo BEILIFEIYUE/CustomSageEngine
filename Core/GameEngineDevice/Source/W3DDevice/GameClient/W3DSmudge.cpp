@@ -96,7 +96,7 @@ void W3DSmudgeManager::ReAcquireResources()
 	// Fill up the IB with static vertex indices that will be used for all smudges.
 	{
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 		//quad of 4 triangles:
 		//	0-----3
 		//  |\   /|

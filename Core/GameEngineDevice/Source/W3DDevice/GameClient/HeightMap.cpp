@@ -1286,7 +1286,7 @@ Int HeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pMap, 
 
 		// Fill up the IB
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 
 		for (j=0; j<(VERTEX_BUFFER_TILE_LENGTH*VERTEX_BUFFER_TILE_LENGTH*4); j+=VERTEX_BUFFER_TILE_LENGTH*4)
 		{
@@ -2209,7 +2209,7 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 		DynamicVBAccessClass::WriteLockClass lock(&vb_access);
 		VertexFormatXYZNDUV2* vb= lock.Get_Formatted_Vertex_Array();
 		DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
-		UnsignedShort *ib=lockib.Get_Index_Array();
+		GfxIndex *ib=lockib.Get_Index_Array();
 
 		if (!vb || !ib) return;
 

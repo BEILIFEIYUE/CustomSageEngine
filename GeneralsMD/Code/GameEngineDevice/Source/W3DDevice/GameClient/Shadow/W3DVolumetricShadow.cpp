@@ -3014,7 +3014,7 @@ void W3DVolumetricShadow::constructVolumeVB( Vector3 *lightPosObject,Real shadow
 		return;
 
 	GfxIndexBufferClass::AppendLockClass lockIdxBuffer(ibSlot->m_IB->m_GfxIndexBuffer,ibSlot->m_start,polygonCount*3);
-	UnsignedShort *ib = (UnsignedShort*)lockIdxBuffer.Get_Index_Array();
+	GfxIndex *ib = lockIdxBuffer.Get_Index_Array();
 
 	if (ib == nullptr)
 		return;

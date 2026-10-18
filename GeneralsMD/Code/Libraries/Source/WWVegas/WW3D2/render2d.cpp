@@ -656,7 +656,7 @@ void Render2DClass::Render()
 	DynamicIBAccessClass ib(BUFFER_TYPE_DYNAMIC_GFX,Indices.Count());
 	{
 		DynamicIBAccessClass::WriteLockClass Lock(&ib);
-		unsigned short *mem=Lock.Get_Index_Array();
+		GfxIndex *mem=Lock.Get_Index_Array();
 		for (int i=0; i<Indices.Count(); i++)
 			mem[i]=Indices[i];
 	}

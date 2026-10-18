@@ -856,7 +856,7 @@ void WaterRenderObjClass::ReAcquireResources()
 	// Fill up the IB
 	{
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		GfxIndex *ib=lockIdxBuffer.Get_Index_Array();
 		//quad of 2 triangles:
 		//	3-----2
 		//  |    /|
@@ -2748,7 +2748,7 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 	DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_GFX,indexCount);
 	{
 		DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
- 		UnsignedShort *curIb = lockib.Get_Index_Array();
+ 		GfxIndex *curIb = lockib.Get_Index_Array();
 		for (Int i=0; i<rectangleCount; i++)
 		{
 			//triangle 1
@@ -3088,7 +3088,7 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_GFX,(rectangleCount+1)*2*3);
 	{
 		DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
- 		UnsignedShort *curIb = lockib.Get_Index_Array();
+ 		GfxIndex *curIb = lockib.Get_Index_Array();
 		for (j=0; j<vCount-1; j++)
 		{	for (i=0; i<uCount-1; i++)
 			{

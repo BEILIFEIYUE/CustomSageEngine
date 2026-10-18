@@ -149,7 +149,7 @@ void W3DScorch::updateScorches(WorldHeightMap& map)
 	m_curNumScorchIndices = 0;
 
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexScorch);
-	UnsignedShort* ib = lockIdxBuffer.Get_Index_Array();
+	GfxIndex* ib = lockIdxBuffer.Get_Index_Array();
 
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexScorch);
 	VertexFormatXYZDUV1* vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
@@ -172,7 +172,7 @@ void W3DScorch::updateScorches(WorldHeightMap& map)
 
 W3DScorch::WriteScorchResult W3DScorch::writeScorchToBuffer(const TScorch& scorch, WorldHeightMap& map,
                                                           UnsignedInt diffuse, VertexFormatXYZDUV1* curVb,
-                                                          UnsignedShort* curIb)
+                                                          GfxIndex* curIb)
 {
 	Real radius = scorch.radius;
 	Vector3 loc = scorch.location;

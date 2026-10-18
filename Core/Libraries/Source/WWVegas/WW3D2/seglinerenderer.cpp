@@ -1165,7 +1165,7 @@ void SegLineRendererClass::Render
 		{
 			unsigned int i;
 			DynamicIBAccessClass::WriteLockClass lock(&ib_access);
-			unsigned short* inds=lock.Get_Index_Array();
+			GfxIndex* inds=lock.Get_Index_Array();
 
 			for (i=0; i<tidx; i++)
 			{

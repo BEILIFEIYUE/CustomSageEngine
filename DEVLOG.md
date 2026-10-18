@@ -51,6 +51,21 @@
 
 ## 2026-10-18
 
+### 阶段 1.6（一）：索引缓冲改为 32 位
+- **修改**：
+  - 新类型 `GfxIndex`（32 位），定义在 `gfxindexbuffer.h`。
+  - `GfxIndexBufferClass` 创建 `GFXFMT_INDEX32` 缓冲。排序渲染器的索引数组、动态索引缓冲的锁定指针都改为 `GfxIndex*`。
+  - 索引数、顶点数、偏移量都从 16 位改为 32 位，涉及 `IndexBufferClass`、`VertexBufferClass`、`DynamicIB/VBAccessClass`、`GfxWrapper::Draw_*`/`Set_Index_Buffer` 和 `SortingRenderer`。
+  - 约 60 处写索引的代码改为 `GfxIndex*`，覆盖地形、道路、桥、树、水面轨迹、阴影、粒子、2D 渲染、WorldBuilder 等。
+- **两处按字节复制、类型检查发现不了的地方**：
+  - `W3DTerrainParticles` 用 `memcpy` 把 16 位索引拷进缓冲，改为逐个转换。
+  - 排序渲染器把锁定的索引当作 3 个 `unsigned short` 的结构体写入，结构体改为 3 个 `GfxIndex`。
+- **未改动**：直接向设备申请 16 位缓冲的代码（水面网格、体积阴影的批量缓冲），它们自身一致，后端同时支持 16 位和 32 位。
+- **验证**：
+  - 编译和 smoketest 全部通过。
+  - RA3 测试局画面正常。
+  - test1.rep 渲染运行，第 1500 帧与改动前逐像素一致（只有时钟不同）。
+
 ### 阶段 1.5：RA3 渲染并入场景渲染流程
 - **原来**：RA3 模型在整个 W3D 场景（包括烟雾和粒子）画完之后才画。烟雾和粒子不写深度，所以挡在坦克前面的烟会被坦克盖住。
 - **修改**：

@@ -102,14 +102,14 @@ void W3DBibBuffer::loadBibsInVertexAndIndexBuffers()
 	}
 
 	VertexFormatXYZDUV1 *vb;
-	UnsignedShort *ib;
+	GfxIndex *ib;
 	// Lock the buffers.
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBib, GFXLOCK_DISCARD);
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBib, GFXLOCK_DISCARD);
 	vb=(VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	ib = lockIdxBuffer.Get_Index_Array();
 	// Add to the index buffer & vertex buffer.
-	UnsignedShort *curIb = ib;
+	GfxIndex *curIb = ib;
 
 	VertexFormatXYZDUV1 *curVb = vb;
 

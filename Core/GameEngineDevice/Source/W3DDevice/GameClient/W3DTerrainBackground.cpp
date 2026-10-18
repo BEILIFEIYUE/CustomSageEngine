@@ -151,7 +151,7 @@ void W3DTerrainBackground::doPartialUpdate(const IRegion2D &partialRange, WorldH
 	m_curNumTerrainVertices = 0;
 	//m_curNumTerrainIndices = 0;
 	VertexFormatXYZDUV2 *vb;
-	UnsignedShort *ib;
+	GfxIndex *ib;
 	// Lock the buffer.
 	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTerrain);
 	vb=(VertexFormatXYZDUV2*)lockVtxBuffer.Get_Vertex_Array();
@@ -196,7 +196,7 @@ void W3DTerrainBackground::doPartialUpdate(const IRegion2D &partialRange, WorldH
 		// Only do the index buffer if it has never been done.  Index values don't change. jba.
 		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTerrain);
 		ib = lockIdxBuffer.Get_Index_Array();
-		UnsignedShort *curIb = ib;
+		GfxIndex *curIb = ib;
 		Int yOffset = ((maxX - minX)/STEP+1);
 		Int width = yOffset;
 		Int height = (maxY - minY)/STEP;
@@ -275,7 +275,7 @@ Bool W3DTerrainBackground::advanceRight(ICoord2D &right, Int xOffset, Int yOffse
 //=============================================================================
 /** Fills in vertex & index buffers.
 */
-void W3DTerrainBackground::fillVBRecursive(UnsignedShort *ib, Int xOffset, Int yOffset,
+void W3DTerrainBackground::fillVBRecursive(GfxIndex *ib, Int xOffset, Int yOffset,
 																					 Int width, UnsignedShort *ndx, Int &curIndex)
 {
 
@@ -552,7 +552,7 @@ void W3DTerrainBackground::doTesselatedUpdate(const IRegion2D &partialRange, Wor
 
 	m_curNumTerrainIndices = 0;
 
-	UnsignedShort *ib;
+	GfxIndex *ib;
 	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTerrain);
 	ib = lockIdxBuffer.Get_Index_Array();
 	fillVBRecursive(ib, 0, 0, m_width, ndx, m_curNumTerrainIndices);

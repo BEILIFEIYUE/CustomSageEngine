@@ -583,7 +583,7 @@ static void RenderVBTile(TextureClass *text, Real ox, Real oy, Real ou, Real ov,
 	DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
 	if (!vb) return;
 
-	UnsignedShort *ib=lockib.Get_Index_Array();
+	GfxIndex *ib=lockib.Get_Index_Array();
 
 	vb->x=ox;
 	vb->y=oy;
