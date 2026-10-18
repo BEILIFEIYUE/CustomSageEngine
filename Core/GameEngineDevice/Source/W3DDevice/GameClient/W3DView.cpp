@@ -95,7 +95,9 @@
 #include "WW3D2/predlod.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/sortingrenderer.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "gfxprogram.h"
 
 #include "W3DDevice/GameClient/CameraShakeSystem.h"
 
@@ -1867,6 +1869,27 @@ void W3DView::draw()
 
 	if (!skipRender)
 	{
+		// The camera this frame's scene is drawn with, for temporal anti-aliasing.
+		{
+			Matrix3D viewMatrix;
+			Matrix4x4 projectionMatrix;
+			m_3DCamera->Get_View_Matrix(&viewMatrix);
+			m_3DCamera->Get_Gfx_Projection_Matrix(&projectionMatrix);
+			const GFXMATRIX view = To_GFXMATRIX(viewMatrix);
+			const GFXMATRIX projection = To_GFXMATRIX(projectionMatrix);
+			int targetWidth, targetHeight, targetBits;
+			bool targetWindowed;
+			WW3D::Get_Render_Target_Resolution(targetWidth, targetHeight, targetBits, targetWindowed);
+			Vector2 viewportMin, viewportMax;
+			m_3DCamera->Get_Viewport(viewportMin, viewportMax);
+			// As CameraClass::Apply computes the device viewport.
+			const int vx = (int)(unsigned int)(viewportMin.X * (float)targetWidth);
+			const int vy = (int)(unsigned int)(viewportMin.Y * (float)targetHeight);
+			const int vw = (int)(unsigned int)((viewportMax.X - viewportMin.X) * (float)targetWidth);
+			const int vh = (int)(unsigned int)((viewportMax.Y - viewportMin.Y) * (float)targetHeight);
+			GfxSetSceneCamera(&view.m[0][0], &projection.m[0][0], vx, vy, vw, vh);
+		}
+
 		// Render 3D scene from our camera
 		W3DDisplay::m_3DScene->setCustomPassMode(customScenePassMode);
 		if (m_isWireFrameEnabled)
@@ -1924,6 +1947,12 @@ void W3DView::draw()
 		Coord2D deltaScroll;
 		W3DShaderManager::filterPostRender(m_viewFilter, m_viewFilterMode, deltaScroll, doExtraRender);
 	}
+
+	// The 3D world of this view is complete: hand it to the device for
+	// anti-aliasing.  What follows -- health bars, icons, text, debug lines -- is
+	// screen overlay and is drawn on top of the result, unfiltered.
+	SortingRendererClass::Flush();
+	GfxEndScene();
 
 	if( TheGlobalData->m_debugAI )
 	{

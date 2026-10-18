@@ -663,7 +663,13 @@ bool CreateLogicalDevice(void)
         SetError("no usable depth/stencil format");
         return false;
     }
-    Trace("      6.4 depth format %d", (int)g.depthFormat);
+    {
+        // Temporal anti-aliasing reads the depth buffer.
+        VkFormatProperties fp = {};
+        g_api.GetPhysicalDeviceFormatProperties(g.physicalDevice, g.depthFormat, &fp);
+        g.depthSampleable = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
+    }
+    Trace("      6.4 depth format %d%s", (int)g.depthFormat, g.depthSampleable ? " (sampleable)" : "");
     return true;
 }
 
@@ -808,6 +814,8 @@ void DestroySwapchainResources(void)
         }
         g.images[i] = VK_NULL_HANDLE;
     }
+    DestroyPostTargets();
+    if (g.depthSampleView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.depthSampleView, nullptr); g.depthSampleView = VK_NULL_HANDLE; }
     if (g.depthView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.depthView, nullptr); g.depthView = VK_NULL_HANDLE; }
     if (g.depthImage != VK_NULL_HANDLE) { g_api.DestroyImage(g.device, g.depthImage, nullptr); g.depthImage = VK_NULL_HANDLE; }
     if (g.depthMemory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, g.depthMemory, nullptr); g.depthMemory = VK_NULL_HANDLE; }
@@ -981,7 +989,8 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         ici.arrayLayers   = 1;
         ici.samples       = VK_SAMPLE_COUNT_1_BIT;
         ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
-        ici.usage         = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        ici.usage         = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                            (g.depthSampleable ? (VkImageUsageFlags)VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
         ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
         ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         if (g_api.CreateImage(g.device, &ici, nullptr, &g.depthImage) != VK_SUCCESS) {
@@ -1012,6 +1021,12 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         if (g_api.CreateImageView(g.device, &vci, nullptr, &g.depthView) != VK_SUCCESS) {
             SetError("vkCreateImageView (depth) failed");
             return false;
+        }
+        if (g.depthSampleable) {
+            vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            if (g_api.CreateImageView(g.device, &vci, nullptr, &g.depthSampleView) != VK_SUCCESS) {
+                g.depthSampleView = VK_NULL_HANDLE;   // temporal AA stays off
+            }
         }
     }
 
@@ -1137,6 +1152,18 @@ bool RecreateSwapchain(void)
 }
 
 } // anonymous namespace
+
+bool vk8::CreateTarget(VkFormat format, VkImageUsageFlags usage, VkImage& image, VkImageView& view, VkDeviceMemory& memory)
+{
+    if (CreateAttachment(format, 1, usage, VK_IMAGE_ASPECT_COLOR_BIT, image, view, memory)) return true;
+    DestroyImageSet(image, view, memory);
+    return false;
+}
+
+void vk8::DestroyTarget(VkImage& image, VkImageView& view, VkDeviceMemory& memory)
+{
+    DestroyImageSet(image, view, memory);
+}
 
 // ---------------------------------------------------------------------------
 // memory helpers (shared with vk8_draw.cpp / vk8_texture.cpp)
@@ -1319,6 +1346,7 @@ bool vk8::BeginFrame(void)
         SetError("vkBeginCommandBuffer failed");
         return false;
     }
+    PostBeginFrame(cmd);   // temporal AA: history targets, this frame's jitter
 
     // The scene target and the depth buffer start the frame with undefined
     // contents (they are cleared by the load ops).  The scene target's previous
@@ -1425,13 +1453,11 @@ static void CompositeScene(void)
     }
     g.passSamples = 1;
 
-    const bool post = PostProcessActive();
+    // Post-processing (anti-aliasing) leaves its result readable and draws it
+    // onto the swapchain image in the interface's rendering scope below.
+    const bool post = PostSceneEnded(cmd);
     if (post) {
-        // A full-screen pass samples the scene and writes every swapchain pixel.
-        ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
-                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        // A full-screen pass writes every swapchain pixel.
         // Waits on the acquire semaphore, whose wait stage includes colour output.
         ImageBarrier(cmd, swap, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
                      VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,

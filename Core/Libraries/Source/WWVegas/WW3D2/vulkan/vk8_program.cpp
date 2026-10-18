@@ -485,6 +485,7 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     VkViewport vp = {};
     vp.x = (float)vx; vp.y = (float)vy; vp.width = (float)vw; vp.height = (float)vh;
     vp.minDepth = minZ; vp.maxDepth = maxZ;
+    if (g.frameInScene) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }   // temporal AA (vk8_draw.cpp)
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D scissor = {};
     scissor.offset.x = (int32_t)vx; scissor.offset.y = (int32_t)vy;

@@ -779,6 +779,9 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     vp.x = (float)vx; vp.y = (float)vy;
     vp.width = (float)vw; vp.height = (float)vh;
     vp.minDepth = minZ; vp.maxDepth = maxZ;
+    // Temporal AA: the scene moves by a sub-pixel offset every frame.  Vertices
+    // already in window pixels (XYZRHW) are screen overlays and stay put.
+    if (g.frameInScene && L.positionType != VK8_POSITION_XYZRHW) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
 
     VkRect2D scissor = {};

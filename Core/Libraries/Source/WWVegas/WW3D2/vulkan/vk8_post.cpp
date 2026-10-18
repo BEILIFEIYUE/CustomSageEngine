@@ -3,9 +3,18 @@
 //
 // The scene is drawn into g.sceneImage.  At VK8_EndScene it is put onto the
 // swapchain image either by a plain copy (no post-processing) or by a
-// full-screen pass that samples it (FXAA, ...).  The interface is drawn on
-// top afterwards, so post-processing never touches it.
+// full-screen pass at the start of the interface's rendering scope: FXAA on
+// the scene, or for temporal AA the resolve of the history.
+//
+// Temporal AA (VK8_AA_TAA) adds a pass of its own before that.  Every frame
+// the scene draws are moved by a sub-pixel offset (g.jitter, applied to the
+// viewport in vk8_draw.cpp / vk8_program.cpp); the TAA pass blends the frame
+// into a history image reprojected from the previous frame with the depth
+// buffer and both frames' cameras (VK8_SetSceneCamera).  Two history images
+// alternate: one is read, the other written.
 // ---------------------------------------------------------------------------
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "vk8_internal.h"
@@ -15,17 +24,60 @@ using namespace vk8;
 
 namespace {
 
+const VkFormat kHistoryFormat     = VK_FORMAT_R16G16B16A16_SFLOAT;
+const unsigned kJitterPhases      = 8;       // Halton(2,3) positions per cycle
+const float    kTaaCurrentWeight  = 0.1f;    // share of the new frame in the history
+const float    kTaaClipSigmas     = 1.25f;   // clip box half size, in standard deviations
+const float    kTaaSharpen        = 0.5f;    // contrast-adaptive sharpening when the history is shown (0..1)
+const float    kTaaFilter         = 2.29f;   // falloff of the current frame's reconstruction filter (Gaussian fit of Blackman-Harris; 0 = none)
+
+enum PostMode { kPostNone, kPostCopy, kPostFxaa, kPostTaa };
+
+struct Camera {
+    bool   valid = false;
+    double viewProj[16] = {};       // D3D: row vectors, view * projection
+    int    viewport[4] = {};        // x, y, width, height in pixels
+};
+
 struct PostState {
     bool                  failed = false;     // creation failed once: fall back to the copy
     VkShaderModule        vertex = VK_NULL_HANDLE;
     VkShaderModule        fxaa = VK_NULL_HANDLE;
-    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkShaderModule        taa = VK_NULL_HANDLE;
+    VkShaderModule        resolve = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;      // one sampled image
+    VkDescriptorSetLayout taaSetLayout = VK_NULL_HANDLE;   // scene colour, depth, history
     VkPipelineLayout      layout = VK_NULL_HANDLE;
+    VkPipelineLayout      taaLayout = VK_NULL_HANDLE;
     VkDescriptorPool      pool = VK_NULL_HANDLE;
-    VkDescriptorSet       set = VK_NULL_HANDLE;
-    VkSampler             sampler = VK_NULL_HANDLE;
-    VkImageView           boundView = VK_NULL_HANDLE;   // scene view the set points at
+    VkDescriptorSet       sceneSet = VK_NULL_HANDLE;       // the scene image (FXAA, copy)
+    VkDescriptorSet       resolveSet[2] = {};              // history image i
+    VkDescriptorSet       taaSet[2] = {};                  // writing history i: reads history 1 - i
+    VkSampler             linear = VK_NULL_HANDLE;
+    VkSampler             nearest = VK_NULL_HANDLE;
+    VkImageView           boundView = VK_NULL_HANDLE;      // scene view sceneSet points at
     VkPipeline            fxaaPipeline = VK_NULL_HANDLE;
+    VkPipeline            resolvePipeline = VK_NULL_HANDLE;
+    VkPipeline            taaPipeline = VK_NULL_HANDLE;
+
+    PostMode              mode = kPostNone;                // of the frame being recorded
+
+    // --- temporal AA ---
+    VkImage               history[2] = {};
+    VkImageView           historyView[2] = {};
+    VkDeviceMemory        historyMemory[2] = {};
+    VkExtent2D            taaExtent = { 0, 0 };            // of the history images; 0 = none
+    bool                  taaFrame = false;                // this frame runs temporal AA
+    bool                  historyValid = false;            // history[1 - current] holds a frame
+    unsigned              current = 0;                     // history image written next
+    unsigned              shown = 0;                       // history image resolved this frame
+    uint64_t              historySerial = 0;               // frame serial the history belongs to
+    unsigned              jitterIndex = 0;
+    // statistics (trace): frames, frames with usable history, frames whose camera moved
+    unsigned              statFrames = 0, statHistory = 0, statMoved = 0;
+    float                 statMaxMove = 0.0f;       // pixels, at the screen centre
+    Camera                camera;                          // this frame's (VK8_SetSceneCamera)
+    Camera                previous;                        // the last frame's
 };
 PostState p;
 
@@ -36,6 +88,145 @@ struct FxaaParams {
     float edgeThresholdMin;
 };
 
+// Must match post_taa.frag.
+struct TaaParams {
+    float reproject[16];
+    float frame[4];
+    float control[4];
+};
+static_assert(sizeof(TaaParams) == 96, "TaaParams must match post_taa.frag");
+
+struct ResolveParams {
+    float params[4];
+};
+
+// Tuning overrides from the environment (tests): VK8_TAA_SHARPEN, VK8_TAA_WEIGHT,
+// VK8_TAA_FILTER.
+float TaaSetting(const char* name, float fallback, float lo, float hi)
+{
+    char b[16] = {};
+    if (GetEnvironmentVariableA(name, b, sizeof(b)) > 0) {
+        const float v = (float)std::atof(b);
+        if (v >= lo && v <= hi) return v;
+    }
+    return fallback;
+}
+
+struct TaaTuning {
+    float sharpen, weight, filter;
+};
+
+const TaaTuning& Tuning()
+{
+    static TaaTuning t = { -1.0f, 0.0f, 0.0f };
+    if (t.sharpen < 0.0f) {
+        t.sharpen = TaaSetting("VK8_TAA_SHARPEN", kTaaSharpen, 0.0f, 1.0f);
+        t.weight  = TaaSetting("VK8_TAA_WEIGHT", kTaaCurrentWeight, 0.01f, 1.0f);
+        t.filter  = TaaSetting("VK8_TAA_FILTER", kTaaFilter, 0.0f, 100.0f);
+        Trace("  temporal AA: weight %.3f, filter %.2f, sharpening %.2f", t.weight, t.filter, t.sharpen);
+    }
+    return t;
+}
+
+bool DepthHasStencil()
+{
+    return g.depthFormat != VK_FORMAT_D32_SFLOAT;
+}
+
+VkImageAspectFlags DepthAspect()
+{
+    return VK_IMAGE_ASPECT_DEPTH_BIT | (DepthHasStencil() ? (VkImageAspectFlags)VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+}
+
+// --- 4x4 matrices, row-major, row vectors (D3D) ----------------------------------
+void Identity(double m[16])
+{
+    std::memset(m, 0, sizeof(double) * 16);
+    m[0] = m[5] = m[10] = m[15] = 1.0;
+}
+
+void Multiply(const double a[16], const double b[16], double out[16])
+{
+    double r[16];
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            r[i * 4 + j] = a[i * 4 + 0] * b[0 * 4 + j] + a[i * 4 + 1] * b[1 * 4 + j] +
+                           a[i * 4 + 2] * b[2 * 4 + j] + a[i * 4 + 3] * b[3 * 4 + j];
+    std::memcpy(out, r, sizeof(r));
+}
+
+bool Invert(const double m[16], double out[16])
+{
+    double inv[16];
+    inv[0]  =  m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4]  = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8]  =  m[4] * m[9]  * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9]  * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1]  = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5]  =  m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9]  = -m[0] * m[9]  * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] =  m[0] * m[9]  * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2]  =  m[1] * m[6]  * m[15] - m[1] * m[7]  * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7]  - m[13] * m[3] * m[6];
+    inv[6]  = -m[0] * m[6]  * m[15] + m[0] * m[7]  * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7]  + m[12] * m[3] * m[6];
+    inv[10] =  m[0] * m[5]  * m[15] - m[0] * m[7]  * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7]  - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5]  * m[14] + m[0] * m[6]  * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6]  + m[12] * m[2] * m[5];
+    inv[3]  = -m[1] * m[6]  * m[11] + m[1] * m[7]  * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9]  * m[2] * m[7]  + m[9]  * m[3] * m[6];
+    inv[7]  =  m[0] * m[6]  * m[11] - m[0] * m[7]  * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8]  * m[2] * m[7]  - m[8]  * m[3] * m[6];
+    inv[11] = -m[0] * m[5]  * m[11] + m[0] * m[7]  * m[9]  + m[4] * m[1] * m[11] - m[4] * m[3] * m[9]  - m[8]  * m[1] * m[7]  + m[8]  * m[3] * m[5];
+    inv[15] =  m[0] * m[5]  * m[10] - m[0] * m[6]  * m[9]  - m[4] * m[1] * m[10] + m[4] * m[2] * m[9]  + m[8]  * m[1] * m[6]  - m[8]  * m[2] * m[5];
+    const double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (det == 0.0 || det != det) return false;
+    for (int i = 0; i < 16; ++i) out[i] = inv[i] / det;
+    return true;
+}
+
+// The matrix taking (u, v, depth, 1) of a pixel this frame -- u, v from 0 to 1
+// over the swapchain image -- to (u, v, depth, 1) * w of the same world point in
+// the previous frame.  D3D conventions as in ff.vert: clip +Y up, pixel centres
+// on integer window coordinates (half a pixel off Vulkan's).
+bool Reprojection(const Camera& cur, const Camera& prev, float out[16])
+{
+    const double W = (double)g.extent.width, H = (double)g.extent.height;
+    // this frame: (u, v) -> D3D normalised device coordinates
+    double a[16];
+    Identity(a);
+    const double vx = cur.viewport[0], vy = cur.viewport[1], vw = cur.viewport[2], vh = cur.viewport[3];
+    a[0]  = 2.0 * W / vw;
+    a[5]  = -2.0 * H / vh;
+    a[12] = -2.0 * (vx + 0.5) / vw - 1.0;
+    a[13] = 1.0 + 2.0 * (vy + 0.5) / vh;
+    // previous frame: clip -> (u, v) * w
+    double b[16];
+    Identity(b);
+    const double px = prev.viewport[0], py = prev.viewport[1], pw = prev.viewport[2], ph = prev.viewport[3];
+    b[0]  = pw / (2.0 * W);
+    b[5]  = -ph / (2.0 * H);
+    b[12] = (pw * 0.5 + px + 0.5) / W;
+    b[13] = (ph * 0.5 + py + 0.5) / H;
+
+    double inv[16], m[16];
+    if (!Invert(cur.viewProj, inv)) return false;
+    Multiply(a, inv, m);
+    Multiply(m, prev.viewProj, m);
+    Multiply(m, b, m);
+    // Row-major with row vectors is column-major with column vectors: the
+    // shader's mat4 takes the same 16 numbers.
+    for (int i = 0; i < 16; ++i) out[i] = (float)m[i];
+    return true;
+}
+
+float Halton(unsigned index, unsigned base)
+{
+    float f = 1.0f, r = 0.0f;
+    while (index > 0) {
+        f /= (float)base;
+        r += f * (float)(index % base);
+        index /= base;
+    }
+    return r;
+}
+
+// --- creation ----------------------------------------------------------------------
 bool CreateModule(const uint32_t* code, size_t bytes, VkShaderModule* out)
 {
     VkShaderModuleCreateInfo smci = {};
@@ -45,6 +236,48 @@ bool CreateModule(const uint32_t* code, size_t bytes, VkShaderModule* out)
     return g_api.CreateShaderModule(g.device, &smci, nullptr, out) == VK_SUCCESS;
 }
 
+bool CreateSetLayout(unsigned bindings, VkDescriptorSetLayout* out)
+{
+    VkDescriptorSetLayoutBinding b[3] = {};
+    for (unsigned i = 0; i < bindings; ++i) {
+        b[i].binding         = i;
+        b[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        b[i].descriptorCount = 1;
+        b[i].stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo dslci = {};
+    dslci.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dslci.bindingCount = bindings;
+    dslci.pBindings    = b;
+    return g_api.CreateDescriptorSetLayout(g.device, &dslci, nullptr, out) == VK_SUCCESS;
+}
+
+bool CreateLayout(VkDescriptorSetLayout set, uint32_t pushBytes, VkPipelineLayout* out)
+{
+    VkPushConstantRange pcr = {};
+    pcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    pcr.size       = pushBytes;
+    VkPipelineLayoutCreateInfo plci = {};
+    plci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    plci.setLayoutCount         = 1;
+    plci.pSetLayouts            = &set;
+    plci.pushConstantRangeCount = 1;
+    plci.pPushConstantRanges    = &pcr;
+    return g_api.CreatePipelineLayout(g.device, &plci, nullptr, out) == VK_SUCCESS;
+}
+
+bool CreateSampler(VkFilter filter, VkSampler* out)
+{
+    VkSamplerCreateInfo sci = {};
+    sci.sType        = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.magFilter    = filter;
+    sci.minFilter    = filter;
+    sci.mipmapMode   = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.maxLod       = 0.0f;
+    return g_api.CreateSampler(g.device, &sci, nullptr, out) == VK_SUCCESS;
+}
+
 bool InitPost()
 {
     if (p.layout != VK_NULL_HANDLE) return true;
@@ -52,67 +285,59 @@ bool InitPost()
     p.failed = true;   // until everything below succeeded
 
     if (!CreateModule(kVk8_post_vert, sizeof(kVk8_post_vert), &p.vertex) ||
-        !CreateModule(kVk8_post_fxaa_frag, sizeof(kVk8_post_fxaa_frag), &p.fxaa)) {
+        !CreateModule(kVk8_post_fxaa_frag, sizeof(kVk8_post_fxaa_frag), &p.fxaa) ||
+        !CreateModule(kVk8_post_taa_frag, sizeof(kVk8_post_taa_frag), &p.taa) ||
+        !CreateModule(kVk8_post_resolve_frag, sizeof(kVk8_post_resolve_frag), &p.resolve)) {
         SetError("post: vkCreateShaderModule failed");
         return false;
     }
-
-    VkDescriptorSetLayoutBinding b = {};
-    b.binding         = 0;
-    b.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    b.descriptorCount = 1;
-    b.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo dslci = {};
-    dslci.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 1;
-    dslci.pBindings    = &b;
-    if (g_api.CreateDescriptorSetLayout(g.device, &dslci, nullptr, &p.setLayout) != VK_SUCCESS) {
+    if (!CreateSetLayout(1, &p.setLayout) || !CreateSetLayout(3, &p.taaSetLayout)) {
         SetError("post: vkCreateDescriptorSetLayout failed");
         return false;
     }
-
-    VkPushConstantRange pcr = {};
-    pcr.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    pcr.size       = 32;
-    VkPipelineLayoutCreateInfo plci = {};
-    plci.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    plci.setLayoutCount         = 1;
-    plci.pSetLayouts            = &p.setLayout;
-    plci.pushConstantRangeCount = 1;
-    plci.pPushConstantRanges    = &pcr;
-    if (g_api.CreatePipelineLayout(g.device, &plci, nullptr, &p.layout) != VK_SUCCESS) {
+    if (!CreateLayout(p.taaSetLayout, sizeof(TaaParams), &p.taaLayout) ||
+        !CreateLayout(p.setLayout, 32, &p.layout)) {
         SetError("post: vkCreatePipelineLayout failed");
         p.layout = VK_NULL_HANDLE;
         return false;
     }
 
+    // Sets: the scene, two resolves, two TAA passes (3 images each).
     VkDescriptorPoolSize size = {};
     size.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = 1;
+    size.descriptorCount = 1 + 2 + 2 * 3;
     VkDescriptorPoolCreateInfo dpci = {};
     dpci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpci.maxSets       = 1;
+    dpci.maxSets       = 5;
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes    = &size;
-    VkDescriptorSetAllocateInfo dsai = {};
-    dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    dsai.descriptorSetCount = 1;
-    dsai.pSetLayouts        = &p.setLayout;
-    if (g_api.CreateDescriptorPool(g.device, &dpci, nullptr, &p.pool) != VK_SUCCESS ||
-        (dsai.descriptorPool = p.pool, g_api.AllocateDescriptorSets(g.device, &dsai, &p.set) != VK_SUCCESS)) {
-        SetError("post: descriptor set allocation failed");
+    if (g_api.CreateDescriptorPool(g.device, &dpci, nullptr, &p.pool) != VK_SUCCESS) {
+        SetError("post: vkCreateDescriptorPool failed");
+        p.pool = VK_NULL_HANDLE;
+        p.layout = VK_NULL_HANDLE;
         return false;
     }
+    const VkDescriptorSetLayout layouts[5] = { p.setLayout, p.setLayout, p.setLayout, p.taaSetLayout, p.taaSetLayout };
+    VkDescriptorSet sets[5] = {};
+    VkDescriptorSetAllocateInfo dsai = {};
+    dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dsai.descriptorPool     = p.pool;
+    dsai.descriptorSetCount = 5;
+    dsai.pSetLayouts        = layouts;
+    if (g_api.AllocateDescriptorSets(g.device, &dsai, sets) != VK_SUCCESS) {
+        SetError("post: descriptor set allocation failed");
+        p.layout = VK_NULL_HANDLE;
+        return false;
+    }
+    p.sceneSet      = sets[0];
+    p.resolveSet[0] = sets[1];
+    p.resolveSet[1] = sets[2];
+    p.taaSet[0]     = sets[3];
+    p.taaSet[1]     = sets[4];
 
-    VkSamplerCreateInfo sci = {};
-    sci.sType        = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sci.magFilter    = VK_FILTER_LINEAR;
-    sci.minFilter    = VK_FILTER_LINEAR;
-    sci.mipmapMode   = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sci.maxLod       = 0.0f;
-    if (g_api.CreateSampler(g.device, &sci, nullptr, &p.sampler) != VK_SUCCESS) {
+    if (!CreateSampler(VK_FILTER_LINEAR, &p.linear) || !CreateSampler(VK_FILTER_NEAREST, &p.nearest)) {
         SetError("post: vkCreateSampler failed");
+        p.layout = VK_NULL_HANDLE;
         return false;
     }
 
@@ -121,7 +346,9 @@ bool InitPost()
     return true;
 }
 
-VkPipeline CreatePostPipeline(VkShaderModule fragment)
+// A full-screen pass drawing into one colour attachment; 'withDepth' when the
+// rendering scope also has the depth buffer (the interface's scope does).
+VkPipeline CreatePostPipeline(VkShaderModule fragment, VkPipelineLayout layout, VkFormat colorFormat, bool withDepth)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -167,8 +394,18 @@ VkPipeline CreatePostPipeline(VkShaderModule fragment)
     ds.dynamicStateCount = 2;
     ds.pDynamicStates    = dynamics;
 
+    VkPipelineRenderingCreateInfo formats = {};
+    formats.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+    formats.colorAttachmentCount    = 1;
+    formats.pColorAttachmentFormats = &colorFormat;
+    if (withDepth) {
+        formats.depthAttachmentFormat   = g.depthFormat;
+        formats.stencilAttachmentFormat = DepthHasStencil() ? g.depthFormat : VK_FORMAT_UNDEFINED;
+    }
+
     VkGraphicsPipelineCreateInfo gpci = {};
     gpci.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gpci.pNext               = &formats;
     gpci.stageCount          = 2;
     gpci.pStages             = stages;
     gpci.pVertexInputState   = &vi;
@@ -179,9 +416,7 @@ VkPipeline CreatePostPipeline(VkShaderModule fragment)
     gpci.pDepthStencilState  = &dss;
     gpci.pColorBlendState    = &cb;
     gpci.pDynamicState       = &ds;
-    gpci.layout              = p.layout;
-    const VkPipelineRenderingCreateInfo formats = RenderingFormats();
-    gpci.pNext               = &formats;
+    gpci.layout              = layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
     if (g_api.CreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
         SetError("post: vkCreateGraphicsPipelines failed");
@@ -190,54 +425,273 @@ VkPipeline CreatePostPipeline(VkShaderModule fragment)
     return pipeline;
 }
 
+void WriteImage(VkDescriptorSet set, uint32_t binding, VkImageView view, VkSampler sampler, VkImageLayout layout,
+                VkDescriptorImageInfo& info, VkWriteDescriptorSet& w)
+{
+    info = {};
+    info.sampler     = sampler;
+    info.imageView   = view;
+    info.imageLayout = layout;
+    w = {};
+    w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w.dstSet          = set;
+    w.dstBinding      = binding;
+    w.descriptorCount = 1;
+    w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w.pImageInfo      = &info;
+}
+
 void BindSceneView()
 {
     if (p.boundView == g.sceneView) return;
-    VkDescriptorImageInfo ii = {};
-    ii.sampler     = p.sampler;
-    ii.imageView   = g.sceneView;
-    ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet w = {};
-    w.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w.dstSet          = p.set;
-    w.descriptorCount = 1;
-    w.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    w.pImageInfo      = &ii;
+    VkDescriptorImageInfo ii;
+    VkWriteDescriptorSet w;
+    WriteImage(p.sceneSet, 0, g.sceneView, p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, ii, w);
     // The set may still be in use by the previous frame.
     if (g.frameSerial) WaitFrame(g.frameSerial, 2000000000ull);
     g_api.UpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
     p.boundView = g.sceneView;
 }
 
-} // namespace
-
-bool vk8::PostProcessActive()
+// The history images, at the swapchain's size.  Called at the start of a frame
+// (no frame of ours is on the GPU), before the scene rendering begins.
+bool EnsureTaaTargets(VkCommandBuffer cmd)
 {
-    return g.aaMode == VK8_AA_FXAA && InitPost();
+    if (p.taaExtent.width == g.extent.width && p.taaExtent.height == g.extent.height &&
+        p.history[0] != VK_NULL_HANDLE) {
+        return true;
+    }
+    DestroyPostTargets();
+    for (int i = 0; i < 2; ++i) {
+        if (!CreateTarget(kHistoryFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                          p.history[i], p.historyView[i], p.historyMemory[i])) {
+            SetError("post: creating the temporal AA history (%ux%u) failed", g.extent.width, g.extent.height);
+            DestroyPostTargets();
+            return false;
+        }
+    }
+
+    VkDescriptorImageInfo infos[8];
+    VkWriteDescriptorSet  writes[8];
+    unsigned n = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        WriteImage(p.taaSet[i], 0, g.sceneView, p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+        WriteImage(p.taaSet[i], 1, g.depthSampleView, p.nearest, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+        WriteImage(p.taaSet[i], 2, p.historyView[1 - i], p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+        WriteImage(p.resolveSet[i], 0, p.historyView[i], p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+    }
+    g_api.UpdateDescriptorSets(g.device, n, writes, 0, nullptr);
+
+    // Both images are bound as readable from now on; the contents stay undefined
+    // until the first pass writes them (the shader does not read an invalid history).
+    for (int i = 0; i < 2; ++i) {
+        ImageBarrier(cmd, p.history[i], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }
+    p.taaExtent    = g.extent;
+    p.historyValid = false;
+    p.current      = 0;
+    Trace("  temporal AA history %ux%u", g.extent.width, g.extent.height);
+    return true;
 }
 
-// Called inside the swapchain rendering scope, with the scene image readable.
-void vk8::RecordPostProcess(VkCommandBuffer cmd)
+// The temporal AA pass: scene + depth + old history -> new history.  The scene
+// image is already readable; the depth buffer is made readable for the pass and
+// given back to the interface's scope afterwards.
+bool RecordTaa(VkCommandBuffer cmd)
 {
-    if (p.fxaaPipeline == VK_NULL_HANDLE) p.fxaaPipeline = CreatePostPipeline(p.fxaa);
-    if (p.fxaaPipeline == VK_NULL_HANDLE) return;
-    BindSceneView();
+    if (p.taaPipeline == VK_NULL_HANDLE) p.taaPipeline = CreatePostPipeline(p.taa, p.taaLayout, kHistoryFormat, false);
+    if (p.taaPipeline == VK_NULL_HANDLE) return false;
 
-    g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.fxaaPipeline);
-    g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, 1, &p.set, 0, nullptr);
+    const unsigned cur = p.current;
+    TaaParams params = {};
+    const bool historyUsable = p.historyValid && p.historySerial == g.frameSerial &&
+                               p.camera.valid && p.previous.valid &&
+                               Reprojection(p.camera, p.previous, params.reproject);
+    if (historyUsable) {
+        // How far the screen centre (at mid depth) moved: camera motion statistics.
+        const float* m = params.reproject;   // column-major
+        const float in[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
+        float out[4];
+        for (int r = 0; r < 4; ++r) out[r] = m[0 * 4 + r] * in[0] + m[1 * 4 + r] * in[1] + m[2 * 4 + r] * in[2] + m[3 * 4 + r] * in[3];
+        if (out[3] != 0.0f) {
+            const float dx = (out[0] / out[3] - 0.5f) * (float)g.extent.width;
+            const float dy = (out[1] / out[3] - 0.5f) * (float)g.extent.height;
+            const float move = std::sqrt(dx * dx + dy * dy);
+            if (move > 0.01f) ++p.statMoved;
+            if (move > p.statMaxMove) p.statMaxMove = move;
+        }
+        ++p.statHistory;
+    }
+    if (++p.statFrames % 300 == 0) {
+        Trace("  temporal AA: %u frames, %u with history, %u with camera motion (max %.2f px)",
+              p.statFrames, p.statHistory, p.statMoved, p.statMaxMove);
+        p.statMaxMove = 0.0f;
+    }
+    params.frame[0]   = 1.0f / (float)g.extent.width;
+    params.frame[1]   = 1.0f / (float)g.extent.height;
+    params.frame[2]   = g.jitter[0];
+    params.frame[3]   = g.jitter[1];
+    params.control[0] = historyUsable ? 1.0f : 0.0f;
+    params.control[1] = Tuning().weight;
+    params.control[2] = kTaaClipSigmas;
+    params.control[3] = Tuning().filter;
+
+    ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
+                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    // The image written: its old contents (two frames back) are not needed.
+    ImageBarrier(cmd, p.history[cur], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    VkRenderingAttachmentInfo color = {};
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = p.historyView[cur];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.extent    = g.extent;
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments    = &color;
+    g_api.CmdBeginRendering(cmd, &ri);
+    g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.taaPipeline);
+    g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.taaLayout, 0, 1, &p.taaSet[cur], 0, nullptr);
     VkViewport vp = {};
     vp.width = (float)g.extent.width; vp.height = (float)g.extent.height; vp.maxDepth = 1.0f;
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D sc = {};
     sc.extent = g.extent;
     g_api.CmdSetScissor(cmd, 0, 1, &sc);
-    FxaaParams params = {};
-    params.rcpFrame[0]      = 1.0f / (float)g.extent.width;
-    params.rcpFrame[1]      = 1.0f / (float)g.extent.height;
-    params.subpixel         = 0.75f;
-    params.edgeThreshold    = 0.166f;
-    params.edgeThresholdMin = 0.0833f;
-    g_api.CmdPushConstants(cmd, p.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), &params);
+    g_api.CmdPushConstants(cmd, p.taaLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), &params);
+    g_api.CmdDraw(cmd, 3, 1, 0, 0);
+    g_api.CmdEndRendering(cmd);
+
+    ImageBarrier(cmd, p.history[cur], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
+                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+
+    p.shown         = cur;
+    p.current       = 1 - cur;
+    p.historyValid  = true;
+    p.historySerial = g.frameSerial + 1;   // the serial this frame gets when submitted
+    g.boundPipeline = VK_NULL_HANDLE;
+    g.boundSet      = VK_NULL_HANDLE;
+    return true;
+}
+
+} // namespace
+
+// Frame start (command buffer begun, scene rendering not yet): temporal AA
+// targets and this frame's jitter.
+void vk8::PostBeginFrame(VkCommandBuffer cmd)
+{
+    p.taaFrame = false;
+    g.jitter[0] = g.jitter[1] = 0.0f;
+    if (g.aaMode != VK8_AA_TAA) {
+        if (p.taaExtent.width != 0) DestroyPostTargets();   // give the memory back
+        return;
+    }
+    if (g.depthSampleView == VK_NULL_HANDLE || !InitPost()) {
+        Trace("  temporal AA unavailable (depth buffer cannot be sampled); FXAA instead");
+        g.aaMode = VK8_AA_FXAA;
+        return;
+    }
+    if (!EnsureTaaTargets(cmd)) {
+        g.aaMode = VK8_AA_FXAA;
+        return;
+    }
+    p.taaFrame = true;
+    const unsigned phase = 1 + (p.jitterIndex++ % kJitterPhases);
+    g.jitter[0] = Halton(phase, 2) - 0.5f;
+    g.jitter[1] = Halton(phase, 3) - 0.5f;
+}
+
+// The scene's rendering scope has ended.  Records the temporal AA pass when it
+// runs; returns whether a full-screen pass (RecordPostProcess) is to put the
+// result on the swapchain image instead of the plain copy.
+bool vk8::PostSceneEnded(VkCommandBuffer cmd)
+{
+    p.mode = kPostNone;
+    if (p.taaFrame) p.mode = kPostTaa;
+    else if (g.aaMode == VK8_AA_FXAA && InitPost()) p.mode = kPostFxaa;
+
+    if (p.mode != kPostNone) {
+        // The scene image is sampled from here on.
+        ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        if (p.mode == kPostTaa && !RecordTaa(cmd)) p.mode = kPostCopy;
+    }
+
+    // This frame's camera is the next frame's previous one.
+    p.previous = p.camera;
+    p.camera.valid = false;
+    return p.mode != kPostNone;
+}
+
+// Inside the swapchain rendering scope: the full-screen pass that writes every pixel.
+void vk8::RecordPostProcess(VkCommandBuffer cmd)
+{
+    VkPipeline*     pipeline = nullptr;
+    VkShaderModule  fragment = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    float           push[8] = {};
+    uint32_t        pushBytes = 0;
+    if (p.mode == kPostFxaa) {
+        BindSceneView();
+        pipeline = &p.fxaaPipeline;
+        fragment = p.fxaa;
+        set      = p.sceneSet;
+        FxaaParams params = {};
+        params.rcpFrame[0]      = 1.0f / (float)g.extent.width;
+        params.rcpFrame[1]      = 1.0f / (float)g.extent.height;
+        params.subpixel         = 0.75f;
+        params.edgeThreshold    = 0.166f;
+        params.edgeThresholdMin = 0.0833f;
+        std::memcpy(push, &params, sizeof(params));
+        pushBytes = sizeof(params);
+    } else if (p.mode == kPostTaa || p.mode == kPostCopy) {
+        pipeline = &p.resolvePipeline;
+        fragment = p.resolve;
+        if (p.mode == kPostTaa) {
+            set = p.resolveSet[p.shown];
+            push[0] = Tuning().sharpen;
+        } else {
+            BindSceneView();
+            set = p.sceneSet;
+        }
+        pushBytes = sizeof(ResolveParams);
+    } else {
+        return;
+    }
+    if (*pipeline == VK_NULL_HANDLE) *pipeline = CreatePostPipeline(fragment, p.layout, g.swapchainFormat, true);
+    if (*pipeline == VK_NULL_HANDLE) return;
+
+    g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
+    g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, 1, &set, 0, nullptr);
+    VkViewport vp = {};
+    vp.width = (float)g.extent.width; vp.height = (float)g.extent.height; vp.maxDepth = 1.0f;
+    g_api.CmdSetViewport(cmd, 0, 1, &vp);
+    VkRect2D sc = {};
+    sc.extent = g.extent;
+    g_api.CmdSetScissor(cmd, 0, 1, &sc);
+    g_api.CmdPushConstants(cmd, p.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, pushBytes, push);
     g_api.CmdDraw(cmd, 3, 1, 0, 0);
 
     // The fixed-function draws that follow bind their own pipeline and set.
@@ -248,28 +702,64 @@ void vk8::RecordPostProcess(VkCommandBuffer cmd)
 void vk8::DestroyPostPipelines()
 {
     if (g.device == VK_NULL_HANDLE || !g_api.DestroyPipeline) return;
-    if (p.fxaaPipeline != VK_NULL_HANDLE) { g_api.DestroyPipeline(g.device, p.fxaaPipeline, nullptr); p.fxaaPipeline = VK_NULL_HANDLE; }
+    VkPipeline* all[] = { &p.fxaaPipeline, &p.resolvePipeline, &p.taaPipeline };
+    for (VkPipeline* pl : all) {
+        if (*pl != VK_NULL_HANDLE) { g_api.DestroyPipeline(g.device, *pl, nullptr); *pl = VK_NULL_HANDLE; }
+    }
+}
+
+// The history images (swapchain-sized).  Called with no frame on the GPU.
+void vk8::DestroyPostTargets()
+{
+    if (g.device == VK_NULL_HANDLE) return;
+    for (int i = 0; i < 2; ++i) DestroyTarget(p.history[i], p.historyView[i], p.historyMemory[i]);
+    p.taaExtent    = { 0, 0 };
+    p.historyValid = false;
+    p.boundView    = VK_NULL_HANDLE;   // the scene image may be recreated as well
 }
 
 void vk8::DestroyPostResources()
 {
     if (g.device == VK_NULL_HANDLE) return;
     DestroyPostPipelines();
-    if (p.sampler != VK_NULL_HANDLE) g_api.DestroySampler(g.device, p.sampler, nullptr);
+    DestroyPostTargets();
+    if (p.linear != VK_NULL_HANDLE) g_api.DestroySampler(g.device, p.linear, nullptr);
+    if (p.nearest != VK_NULL_HANDLE) g_api.DestroySampler(g.device, p.nearest, nullptr);
     if (p.pool != VK_NULL_HANDLE) g_api.DestroyDescriptorPool(g.device, p.pool, nullptr);
     if (p.layout != VK_NULL_HANDLE) g_api.DestroyPipelineLayout(g.device, p.layout, nullptr);
+    if (p.taaLayout != VK_NULL_HANDLE) g_api.DestroyPipelineLayout(g.device, p.taaLayout, nullptr);
     if (p.setLayout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.setLayout, nullptr);
-    if (p.vertex != VK_NULL_HANDLE) g_api.DestroyShaderModule(g.device, p.vertex, nullptr);
-    if (p.fxaa != VK_NULL_HANDLE) g_api.DestroyShaderModule(g.device, p.fxaa, nullptr);
+    if (p.taaSetLayout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.taaSetLayout, nullptr);
+    VkShaderModule* modules[] = { &p.vertex, &p.fxaa, &p.taa, &p.resolve };
+    for (VkShaderModule* m : modules) {
+        if (*m != VK_NULL_HANDLE) g_api.DestroyShaderModule(g.device, *m, nullptr);
+    }
     p = PostState();
 }
 
 extern "C" void VK8_SetAntiAliasing(int mode)
 {
-    g.aaMode = (mode >= VK8_AA_FXAA && mode <= VK8_AA_MSAA8) ? mode : VK8_AA_NONE;
+    g.aaMode = (mode >= VK8_AA_FXAA && mode <= VK8_AA_TAA) ? mode : VK8_AA_NONE;
 }
 
 extern "C" int VK8_GetAntiAliasing(void)
 {
     return g.aaMode;
+}
+
+extern "C" void VK8_SetSceneCamera(const float view[16], const float projection[16],
+                                   int viewportX, int viewportY, int viewportWidth, int viewportHeight)
+{
+    if (!view || !projection || viewportWidth <= 0 || viewportHeight <= 0) {
+        p.camera.valid = false;
+        return;
+    }
+    double v[16], pr[16];
+    for (int i = 0; i < 16; ++i) { v[i] = view[i]; pr[i] = projection[i]; }
+    Multiply(v, pr, p.camera.viewProj);
+    p.camera.viewport[0] = viewportX;
+    p.camera.viewport[1] = viewportY;
+    p.camera.viewport[2] = viewportWidth;
+    p.camera.viewport[3] = viewportHeight;
+    p.camera.valid = true;
 }

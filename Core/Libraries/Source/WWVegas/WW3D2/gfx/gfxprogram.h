@@ -25,6 +25,12 @@ bool GfxDrawingToBackBuffer();
 /// goes straight onto the screen.  Without a call this happens at Present.
 void GfxEndScene();
 
-/// Anti-aliasing of the 3D scene (VK8_AntiAliasing: VK8_AA_NONE, VK8_AA_FXAA, VK8_AA_MSAA2/4/8).
+/// Anti-aliasing of the 3D scene (VK8_AntiAliasing: VK8_AA_NONE, VK8_AA_FXAA,
+/// VK8_AA_MSAA2/4/8, VK8_AA_TAA).
 void GfxSetAntiAliasing(int mode);
 int  GfxGetAntiAliasing();
+
+/// The camera the 3D scene of this frame is drawn with: D3D view and projection
+/// matrices and its viewport in pixels.  Temporal anti-aliasing uses it to find
+/// where the scene was in the previous frame.  Call once per frame.
+void GfxSetSceneCamera(const float view[16], const float projection[16], int x, int y, int width, int height);

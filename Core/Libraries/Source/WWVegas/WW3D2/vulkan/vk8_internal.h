@@ -218,6 +218,8 @@ struct State {
     VkImage        depthImage = VK_NULL_HANDLE;
     VkImageView    depthView = VK_NULL_HANDLE;
     VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+    VkImageView    depthSampleView = VK_NULL_HANDLE;   // depth aspect only, for sampling (temporal AA)
+    bool           depthSampleable = false;            // the depth format can be sampled
     // Off-screen scene colour target (swapchain format and size).
     VkImage        sceneImage = VK_NULL_HANDLE;
     VkImageView    sceneView = VK_NULL_HANDLE;
@@ -251,6 +253,7 @@ struct State {
     bool            frameOpen = false;
     bool            frameInScene = false;   // drawing into sceneImage (before VK8_EndScene)
     int             aaMode = 0;             // VK8_AntiAliasing
+    float           jitter[2] = { 0.0f, 0.0f };   // sub-pixel offset of this frame's scene draws (temporal AA)
     uint32_t        frameImage = 0;
     VkCommandBuffer frameCmd = VK_NULL_HANDLE;
     uint64_t        frameSerial = 0;     // frames submitted so far
@@ -380,10 +383,16 @@ void DestroyProgramPipelines();
 void ResetProgramDescriptors();
 int  DrawProgramImpl(const VK8_ProgramDraw* draw);
 
-bool PostProcessActive();                   // vk8_post.cpp: post-process the scene this frame?
-void RecordPostProcess(VkCommandBuffer cmd);
+void PostBeginFrame(VkCommandBuffer cmd);   // vk8_post.cpp: frame start (temporal AA targets, jitter)
+bool PostSceneEnded(VkCommandBuffer cmd);   // scene rendering ended: temporal AA pass; true = a pass writes the swapchain
+void RecordPostProcess(VkCommandBuffer cmd);   // inside the swapchain rendering scope
 void DestroyPostPipelines();
+void DestroyPostTargets();                  // swapchain-sized images (resize)
 void DestroyPostResources();
+
+// A single-sample colour image of the swapchain's size (vk8_core.cpp).
+bool CreateTarget(VkFormat format, VkImageUsageFlags usage, VkImage& image, VkImageView& view, VkDeviceMemory& memory);
+void DestroyTarget(VkImage& image, VkImageView& view, VkDeviceMemory& memory);
 
 bool InitTextureResources();                // vk8_texture.cpp
 void DestroyTextureResources();

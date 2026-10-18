@@ -109,10 +109,18 @@ typedef enum VK8_AntiAliasing {
     VK8_AA_FXAA  = 1,
     VK8_AA_MSAA2 = 2,
     VK8_AA_MSAA4 = 3,
-    VK8_AA_MSAA8 = 4
+    VK8_AA_MSAA8 = 4,
+    VK8_AA_TAA   = 5      // temporal: jittered frames blended into a reprojected history
 } VK8_AntiAliasing;
 void VK8_SetAntiAliasing(int mode);     // VK8_AntiAliasing; unsupported values mean none
 int  VK8_GetAntiAliasing(void);
+
+// The main 3D camera of this frame, for temporal anti-aliasing: its D3D view and
+// projection matrices (row-major, row vectors) and the viewport it draws into
+// (pixels).  Call once per frame before VK8_EndScene; a frame without a call
+// starts the history afresh.
+void VK8_SetSceneCamera(const float view[16], const float projection[16],
+                        int viewportX, int viewportY, int viewportWidth, int viewportHeight);
 
 // Clears colour, depth and/or stencil (VK8_CLEAR_* flags).  `rects` are window
 // rectangles already clipped to the viewport; with count 0 the whole target is
