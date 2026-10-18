@@ -1292,7 +1292,7 @@ bool Matrix3D::Solve_Linear_System(Matrix3D & system)
 }
 
 
-void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix3D& m)
+void To_GFXMATRIX(GFXMATRIX& dxm, const Matrix3D& m)
 {
 	dxm.m[0][0] = m[0][0];
 	dxm.m[0][1] = m[1][0];
@@ -1315,16 +1315,16 @@ void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix3D& m)
 	dxm.m[3][3] = 1.0f;
 }
 
-GFXMATRIX To_D3DMATRIX(const Matrix3D& m)
+GFXMATRIX To_GFXMATRIX(const Matrix3D& m)
 {
 	GFXMATRIX dxm;
-	To_D3DMATRIX(dxm, m);
+	To_GFXMATRIX(dxm, m);
 	return dxm;
 }
 
-GfxMatrix4 To_D3DXMATRIX(const Matrix3D& m)
+GfxMatrix4 To_GfxMatrix4(const Matrix3D& m)
 {
 	GfxMatrix4 dxm;
-	To_D3DMATRIX(dxm, m);
+	To_GFXMATRIX(dxm, m);
 	return dxm;
 }

@@ -5,7 +5,7 @@
 // hard-coded.  Anything Vulkan can tell us (device name, vendor id, maximum
 // texture size, anisotropy, supported sample counts) is taken from the driver
 // and mapped onto the corresponding D3D8 capability, so the engine's existing
-// DX8Caps logic reasons about the actual hardware.
+// GfxCaps logic reasons about the actual hardware.
 // ---------------------------------------------------------------------------
 #define NOMINMAX
 #include <windows.h>
@@ -22,7 +22,7 @@ namespace vk8s {
 namespace {
 
 // D3D8 lets callers ask for caps both before and after the device exists, and
-// WW3D2 relies on that: DX8Wrapper::Create_Device() calls GetDeviceCaps *before*
+// WW3D2 relies on that: GfxWrapper::Create_Device() calls GetDeviceCaps *before*
 // CreateDevice, and CreateDevice is what triggers VK8_Init.  VK8_GetDeviceInfo
 // has nothing to report until then, so fall back to the device-less probe
 // instead of silently handing back defaults - that is what keeps MaxAnisotropy
@@ -50,7 +50,7 @@ void CopyStr(char* dst, size_t cap, const char* src)
 }
 
 // D3D8 backbuffer format -> the hint the Vulkan core understands.
-VK8_FormatHint HintFromD3DFormat(GFXFORMAT fmt)
+VK8_FormatHint HintFromGfxFormat(GFXFORMAT fmt)
 {
     switch (fmt) {
         case GFXFMT_A8R8G8B8:
@@ -62,7 +62,7 @@ VK8_FormatHint HintFromD3DFormat(GFXFORMAT fmt)
 }
 
 // VkFormat reported by the surface -> closest D3D8 format.
-GFXFORMAT D3DFormatFromVkFormat(unsigned vkFormat)
+GFXFORMAT GfxFormatFromVkFormat(unsigned vkFormat)
 {
     switch (vkFormat) {
         case 44:  return GFXFMT_A8R8G8B8;   // VK_FORMAT_B8G8R8A8_UNORM
@@ -143,7 +143,7 @@ HRESULT FillAdapterDisplayMode(GFXDISPLAYMODE* out)
         out->Width       = disp.width;
         out->Height      = disp.height;
         out->RefreshRate = disp.refreshHz ? disp.refreshHz : 60;
-        out->Format      = D3DFormatFromVkFormat(disp.surfaceFormat);
+        out->Format      = GfxFormatFromVkFormat(disp.surfaceFormat);
         return GFX_OK;
     }
 
@@ -357,7 +357,7 @@ HRESULT CreateDeviceFromPresentParams(GFXPRESENT_PARAMETERS* pp)
 
     // A failure here is reported through VK8_LastError(); the game keeps going
     // without a Vulkan device instead of dying at start-up.
-    VK8_Init(pp->hDeviceWindow, width, height, HintFromD3DFormat(pp->BackBufferFormat));
+    VK8_Init(pp->hDeviceWindow, width, height, HintFromGfxFormat(pp->BackBufferFormat));
     return GFX_OK;
 }
 

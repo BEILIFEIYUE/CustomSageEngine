@@ -19,9 +19,9 @@
 #include "statistics.h"
 #include "WWLib/wwstring.h"
 #include "WWLib/simplevec.h"
-#include "dx8renderer.h"
-#include "dx8wrapper.h"
-#include "dx8caps.h"
+#include "gfxrenderer.h"
+#include "gfxwrapper.h"
+#include "gfxcaps.h"
 #include "textureloader.h"
 #include "texture.h"
 
@@ -286,7 +286,7 @@ static int last_frame_terrain_particle_batches;
 static int draw_calls;
 static int last_frame_draw_calls;
 
-void Debug_Statistics::Record_DX8_Skin_Polys_And_Vertices(int pcount,int vcount)
+void Debug_Statistics::Record_Gfx_Skin_Polys_And_Vertices(int pcount,int vcount)
 {
 	dx8_skin_polygons+=pcount;
 	dx8_skin_vertices+=vcount;
@@ -294,9 +294,9 @@ void Debug_Statistics::Record_DX8_Skin_Polys_And_Vertices(int pcount,int vcount)
 	draw_calls++;
 }
 
-void Debug_Statistics::Record_DX8_Polys_And_Vertices(int pcount,int vcount,const ShaderClass& shader)
+void Debug_Statistics::Record_Gfx_Polys_And_Vertices(int pcount,int vcount,const ShaderClass& shader)
 {
-	if (shader.Get_NPatch_Enable()==ShaderClass::NPATCH_ENABLE && DX8Wrapper::Get_Current_Caps()->Support_NPatches()) {
+	if (shader.Get_NPatch_Enable()==ShaderClass::NPATCH_ENABLE && GfxWrapper::Get_Current_Caps()->Support_NPatches()) {
 		unsigned level=WW3D::Get_NPatches_Level();
 		level*=level;
 		pcount*=level;
@@ -306,27 +306,27 @@ void Debug_Statistics::Record_DX8_Polys_And_Vertices(int pcount,int vcount,const
 	draw_calls++;
 }
 
-int Debug_Statistics::Get_DX8_Skin_Renders()
+int Debug_Statistics::Get_Gfx_Skin_Renders()
 {
 	return last_frame_dx8_skin_renders;
 }
 
-int Debug_Statistics::Get_DX8_Skin_Polygons()
+int Debug_Statistics::Get_Gfx_Skin_Polygons()
 {
 	return last_frame_dx8_skin_polygons;
 }
 
-int Debug_Statistics::Get_DX8_Skin_Vertices()
+int Debug_Statistics::Get_Gfx_Skin_Vertices()
 {
 	return last_frame_dx8_skin_vertices;
 }
 
-int Debug_Statistics::Get_DX8_Polygons()
+int Debug_Statistics::Get_Gfx_Polygons()
 {
 	return last_frame_dx8_polygons;
 }
 
-int Debug_Statistics::Get_DX8_Vertices()
+int Debug_Statistics::Get_Gfx_Vertices()
 {
 	return last_frame_dx8_vertices;
 }
@@ -388,8 +388,8 @@ void Debug_Statistics::Begin_Statistics()
 	terrain_particle_batches=0;
 	draw_calls=0;
 	Record_Texture_Begin();
-	DX8Wrapper::Begin_Statistics();
-//	DX8MeshRendererClass::Begin_Statistics();
+	GfxWrapper::Begin_Statistics();
+//	GfxMeshRendererClass::Begin_Statistics();
 }
 
 void Debug_Statistics::End_Statistics()
@@ -405,8 +405,8 @@ void Debug_Statistics::End_Statistics()
 	last_frame_terrain_particle_triangles=terrain_particle_triangles;
 	last_frame_terrain_particle_batches=terrain_particle_batches;
 	last_frame_draw_calls=draw_calls;
-//	DX8MeshRendererClass::End_Statistics();
-	DX8Wrapper::End_Statistics();
+//	GfxMeshRendererClass::End_Statistics();
+	GfxWrapper::End_Statistics();
 }
 
 void Debug_Statistics::Shutdown_Statistics()

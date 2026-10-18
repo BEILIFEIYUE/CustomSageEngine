@@ -225,7 +225,7 @@ void RA3ModelDraw::renderAll(CameraClass *camera)
 	Matrix3D v;
 	camera->Get_View_Matrix(&v);
 	Matrix4x4 p;
-	camera->Get_D3D_Projection_Matrix(&p);
+	camera->Get_Gfx_Projection_Matrix(&p);
 	const Matrix4x4 vp = p * Matrix4x4(v);     // column vectors: clip = P * V * world
 	for (int i = 0; i < 4; ++i)
 		for (int j = 0; j < 4; ++j)

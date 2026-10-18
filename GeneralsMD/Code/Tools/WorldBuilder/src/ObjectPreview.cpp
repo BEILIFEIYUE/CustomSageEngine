@@ -46,7 +46,7 @@
 #include "GameClient/Color.h"
 
 #include "W3DDevice/GameClient/W3DAssetManager.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WWLib/TARGA.h"
 
 /////////////////////////////////////////////////////////////////////////////
@@ -85,7 +85,7 @@ static UnsignedByte * saveSurface(GfxSurface *surface)
 
 	surface->GetDesc(&desc);
 
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	HRESULT hr=m_pDev->CreateImageSurface(  desc.Width,desc.Height,desc.Format, &tempSurface);
 
@@ -93,7 +93,7 @@ static UnsignedByte * saveSurface(GfxSurface *surface)
 
 	GFXLOCKED_RECT lrect;
 
-	DX8_ErrorCode(tempSurface->LockRect(&lrect,nullptr,GFXLOCK_READONLY));
+	Gfx_ErrorCode(tempSurface->LockRect(&lrect,nullptr,GFXLOCK_READONLY));
 
 	unsigned int x,y,index,index2,width,height;
 
@@ -210,7 +210,7 @@ static UnsignedByte * generatePreview( const ThingTemplate *tt )
 			model->Set_Position(Vector3(-sphere.Center.X, -sphere.Center.Y, -sphere.Center.Z));
 
 			// Create reflection texture
-			TextureClass *objectTexture = DX8Wrapper::Create_Render_Target (PREVIEW_WIDTH, PREVIEW_HEIGHT);
+			TextureClass *objectTexture = GfxWrapper::Create_Render_Target (PREVIEW_WIDTH, PREVIEW_HEIGHT);
 			if (!objectTexture)
 			{
 				model->Release_Ref();
@@ -218,7 +218,7 @@ static UnsignedByte * generatePreview( const ThingTemplate *tt )
 			}
 
 			// Set the render target
-			DX8Wrapper::Set_Render_Target_With_Z(objectTexture);
+			GfxWrapper::Set_Render_Target_With_Z(objectTexture);
 
 			// create the camera
 			Bool orthoCamera = false;
@@ -248,10 +248,10 @@ static UnsignedByte * generatePreview( const ThingTemplate *tt )
 			WW3D::End_Render(false);
 
 			// Change the rendertarget back to the main backbuffer
-			DX8Wrapper::Set_Render_Target((GfxSurface *)nullptr);
+			GfxWrapper::Set_Render_Target((GfxSurface *)nullptr);
 
 			SurfaceClass *surface = objectTexture->Get_Surface_Level();
-			UnsignedByte *data = saveSurface(surface->Peek_D3D_Surface());
+			UnsignedByte *data = saveSurface(surface->Peek_Gfx_Surface());
 
 			REF_PTR_RELEASE(surface);
 

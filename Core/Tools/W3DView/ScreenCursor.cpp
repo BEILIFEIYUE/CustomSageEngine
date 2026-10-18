@@ -40,9 +40,9 @@
 #include "WW3D2/scene.h"
 #include "WW3D2/rinfo.h"
 #include "WW3D2/texture.h"
-#include "WW3D2/dx8wrapper.h"
-#include "WW3D2/dx8vertexbuffer.h"
-#include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/gfxwrapper.h"
+#include "WW3D2/gfxvertexbuffer.h"
+#include "WW3D2/gfxindexbuffer.h"
 #include "WW3D2/sortingrenderer.h"
 
 
@@ -288,12 +288,12 @@ ScreenCursorClass::Render (RenderInfoClass &rinfo)
 	/*
 	** Apply the shader and material
 	*/
-	DX8Wrapper::Set_Material(m_pVertMaterial.Peek());
-	DX8Wrapper::Set_Shader(ShaderClass::_PresetATestBlend2DShader);
-	DX8Wrapper::Set_Texture(0,m_pTexture.Peek());
+	GfxWrapper::Set_Material(m_pVertMaterial.Peek());
+	GfxWrapper::Set_Shader(ShaderClass::_PresetATestBlend2DShader);
+	GfxWrapper::Set_Texture(0,m_pTexture.Peek());
 
-	DX8Wrapper::Set_Vertex_Buffer(vbaccess);
-	DX8Wrapper::Set_Index_Buffer(ibaccess,0);
+	GfxWrapper::Set_Vertex_Buffer(vbaccess);
+	GfxWrapper::Set_Index_Buffer(ibaccess,0);
 
 	SphereClass sphere;
 	Get_Obj_Space_Bounding_Sphere(sphere);

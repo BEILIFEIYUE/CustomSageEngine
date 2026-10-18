@@ -38,7 +38,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "texturefilter.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 
 const char* const TextureFilterClass::TextureFilterModeString[TEXTURE_FILTER_COUNT] = {
 	"None",
@@ -87,29 +87,29 @@ TextureFilterClass::TextureFilterClass(MipCountType mip_level_count)
 */
 void TextureFilterClass::Apply(unsigned int stage)
 {
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,GFXTSS_MINFILTER,_MinTextureFilters[stage][TextureMinFilter]);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,GFXTSS_MAGFILTER,_MagTextureFilters[stage][TextureMagFilter]);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,GFXTSS_MIPFILTER,_MipMapFilters[stage][MipMapFilter]);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,GFXTSS_MINFILTER,_MinTextureFilters[stage][TextureMinFilter]);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,GFXTSS_MAGFILTER,_MagTextureFilters[stage][TextureMagFilter]);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,GFXTSS_MIPFILTER,_MipMapFilters[stage][MipMapFilter]);
 
 	switch (Get_U_Addr_Mode())
 	{
 	case TEXTURE_ADDRESS_REPEAT:
-		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
 		break;
 
 	case TEXTURE_ADDRESS_CLAMP:
-		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
 		break;
 	}
 
 	switch (Get_V_Addr_Mode())
 	{
 	case TEXTURE_ADDRESS_REPEAT:
-		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 		break;
 
 	case TEXTURE_ADDRESS_CLAMP:
-		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 		break;
 	}
 }
@@ -120,7 +120,7 @@ void TextureFilterClass::Apply(unsigned int stage)
 */
 void TextureFilterClass::_Init_Filters(TextureFilterMode texture_filter, AnisotropicFilterMode anisotropy_level)
 {
-	const GFXCAPS& dx8caps=DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps();
+	const GFXCAPS& dx8caps=GfxWrapper::Get_Current_Caps()->Get_Gfx_Caps();
 
 	// TheSuperHackers @info Init zero stage filter defaults, point filtering is the lowest type for non mip filtering
 	_MinTextureFilters[0][FILTER_TYPE_NONE]=GFXTEXF_POINT;
@@ -298,7 +298,7 @@ void TextureFilterClass::Set_Mip_Mapping(FilterType mipmap)
 void TextureFilterClass::_Set_Max_Anisotropy(AnisotropicFilterMode mode)
 {
 	for (int stage = 0; stage < MAX_TEXTURE_STAGES; ++stage)
-		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_MAXANISOTROPY, mode);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_MAXANISOTROPY, mode);
 }
 
 //**********************************************************************************************

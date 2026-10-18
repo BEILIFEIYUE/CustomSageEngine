@@ -227,8 +227,8 @@ typedef struct VK8_TextureStage {
     unsigned texCoordIndex;         // which texture coordinate set (low bits of GFXTSS_TEXCOORDINDEX)
     unsigned texCoordGen;           // GFXTSS_TCI_* >> 16: 0 = the set above, 1 = camera space normal,
                                     // 2 = camera space position, 3 = camera space reflection vector
-    unsigned transformFlags;        // GFXTSS_TEXTURETRANSFORMFLAGS: D3DTTFF_COUNTn (0 = off) | PROJECTED (256)
-    float    transform[16];         // D3DTS_TEXTUREn, row-major, tc' = tc * M (used when transformFlags != 0)
+    unsigned transformFlags;        // GFXTSS_TEXTURETRANSFORMFLAGS: GFXTTFF_COUNTn (0 = off) | PROJECTED (256)
+    float    transform[16];         // GFXTS_TEXTUREn, row-major, tc' = tc * M (used when transformFlags != 0)
     unsigned addressU, addressV;    // GFXTADDRESS_*
     unsigned magFilter, minFilter, mipFilter;   // GFXTEXF_*
     unsigned maxAnisotropy;
@@ -379,7 +379,7 @@ int         VK8_GetDeviceInfo(VK8_DeviceInfo* out);
 
 // Same snapshot, but also works BEFORE VK8_Init: it creates a throwaway instance
 // purely to enumerate physical devices and read their properties, then caches
-// the result.  Needed because DX8Wrapper::Create_Device() asks for the D3D8 caps
+// the result.  Needed because GfxWrapper::Create_Device() asks for the D3D8 caps
 // before it creates the device, so VK8_GetDeviceInfo would still have nothing to
 // report at that point and every limits-derived capability would fall back to a
 // default.  Returns 1 and fills *out (with `valid` left 0, since no device

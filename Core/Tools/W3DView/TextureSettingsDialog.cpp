@@ -58,7 +58,7 @@ typedef enum
 	TYPE_COUNT
 } ANIM_TYPES;
 
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -629,5 +629,5 @@ TextureSettingsDialogClass::OnApply ()
 	::EnableWindow (::GetDlgItem (m_hWnd, IDC_APPLY), FALSE);
 }
 
-#endif //WW3D_DX8
+#endif //WW3D_GFX
 

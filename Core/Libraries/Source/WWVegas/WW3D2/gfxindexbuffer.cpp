@@ -38,9 +38,9 @@
 
 //#define INDEX_BUFFER_LOG
 
-#include "dx8indexbuffer.h"
-#include "dx8wrapper.h"
-#include "dx8caps.h"
+#include "gfxindexbuffer.h"
+#include "gfxwrapper.h"
+#include "gfxcaps.h"
 #include "WWMath/sphere.h"
 #include "WWLib/thread.h"
 #include "WWDebug/wwmemlog.h"
@@ -52,10 +52,10 @@ static SortingIndexBufferClass* _DynamicSortingIndexArray;
 static unsigned short _DynamicSortingIndexArraySize=0;
 static unsigned short _DynamicSortingIndexArrayOffset=0;
 
-static bool _DynamicDX8IndexBufferInUse=false;
-static DX8IndexBufferClass* _DynamicDX8IndexBuffer=nullptr;
-static unsigned short _DynamicDX8IndexBufferSize=DEFAULT_IB_SIZE;
-static unsigned short _DynamicDX8IndexBufferOffset=0;
+static bool _DynamicGfxIndexBufferInUse=false;
+static GfxIndexBufferClass* _DynamicGfxIndexBuffer=nullptr;
+static unsigned short _DynamicGfxIndexBufferSize=DEFAULT_IB_SIZE;
+static unsigned short _DynamicGfxIndexBufferOffset=0;
 
 static int _IndexBufferCount;
 static int _IndexBufferTotalIndices;
@@ -73,7 +73,7 @@ IndexBufferClass::IndexBufferClass(unsigned type_, unsigned short index_count_)
 	type(type_),
 	engine_refs(0)
 {
-	WWASSERT(type==BUFFER_TYPE_DX8 || type==BUFFER_TYPE_SORTING);
+	WWASSERT(type==BUFFER_TYPE_GFX || type==BUFFER_TYPE_SORTING);
 	WWASSERT(index_count);
 
 	_IndexBufferCount++;
@@ -139,14 +139,14 @@ void IndexBufferClass::Copy(unsigned int* indices,unsigned first_index,unsigned 
 	WWASSERT(indices);
 
 	if (first_index) {
-		DX8IndexBufferClass::AppendLockClass l(this,first_index,count);
+		GfxIndexBufferClass::AppendLockClass l(this,first_index,count);
 		unsigned short* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
 			*inds++=(unsigned short)(*indices++);
 		}
 	}
 	else {
-		DX8IndexBufferClass::WriteLockClass l(this);
+		GfxIndexBufferClass::WriteLockClass l(this);
 		unsigned short* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
 			*inds++=(unsigned short)(*indices++);
@@ -161,14 +161,14 @@ void IndexBufferClass::Copy(unsigned short* indices,unsigned first_index,unsigne
 	WWASSERT(indices);
 
 	if (first_index) {
-		DX8IndexBufferClass::AppendLockClass l(this,first_index,count);
+		GfxIndexBufferClass::AppendLockClass l(this,first_index,count);
 		unsigned short* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
 			*inds++=*indices++;
 		}
 	}
 	else {
-		DX8IndexBufferClass::WriteLockClass l(this);
+		GfxIndexBufferClass::WriteLockClass l(this);
 		unsigned short* inds=l.Get_Index_Array();
 		for (unsigned v=0;v<count;++v) {
 			*inds++=*indices++;
@@ -184,14 +184,14 @@ void IndexBufferClass::Copy(unsigned short* indices,unsigned first_index,unsigne
 
 IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_, int flags) : index_buffer(index_buffer_)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	WWASSERT(index_buffer);
 	WWASSERT(!index_buffer->Engine_Refs());
 	index_buffer->Add_Ref();
 	switch (index_buffer->Type()) {
-	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->Get_DX8_Index_Buffer()->Lock(
+	case BUFFER_TYPE_GFX:
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxIndexBufferClass*>(index_buffer)->Get_Gfx_Index_Buffer()->Lock(
 			0,
 			index_buffer->Get_Index_Count()*sizeof(WORD),
 			(unsigned char**)&indices,
@@ -213,11 +213,11 @@ IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_
 
 IndexBufferClass::WriteLockClass::~WriteLockClass()
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	switch (index_buffer->Type()) {
-	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
+	case BUFFER_TYPE_GFX:
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxIndexBufferClass*>(index_buffer)->index_buffer->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -234,15 +234,15 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 	:
 	index_buffer(index_buffer_)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	WWASSERT(start_index+index_range<=index_buffer->Get_Index_Count());
 	WWASSERT(index_buffer);
 	WWASSERT(!index_buffer->Engine_Refs());
 	index_buffer->Add_Ref();
 	switch (index_buffer->Type()) {
-	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Lock(
+	case BUFFER_TYPE_GFX:
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxIndexBufferClass*>(index_buffer)->index_buffer->Lock(
 			start_index*sizeof(unsigned short),
 			index_range*sizeof(unsigned short),
 			(unsigned char**)&indices,
@@ -261,11 +261,11 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 
 IndexBufferClass::AppendLockClass::~AppendLockClass()
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	switch (index_buffer->Type()) {
-	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
+	case BUFFER_TYPE_GFX:
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxIndexBufferClass*>(index_buffer)->index_buffer->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -282,22 +282,22 @@ IndexBufferClass::AppendLockClass::~AppendLockClass()
 //
 // ----------------------------------------------------------------------------
 
-DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_,UsageType usage)
+GfxIndexBufferClass::GfxIndexBufferClass(unsigned short index_count_,UsageType usage)
 	:
-	IndexBufferClass(BUFFER_TYPE_DX8,index_count_)
+	IndexBufferClass(BUFFER_TYPE_GFX,index_count_)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	WWASSERT(index_count);
 	unsigned usage_flags=
 		GFXUSAGE_WRITEONLY|
 		((usage&USAGE_DYNAMIC) ? GFXUSAGE_DYNAMIC : 0)|
 		((usage&USAGE_NPATCHES) ? GFXUSAGE_NPATCHES : 0)|
 		((usage&USAGE_SOFTWAREPROCESSING) ? GFXUSAGE_SOFTWAREPROCESSING : 0);
-	if (!DX8Wrapper::Get_Current_Caps()->Support_TnL()) {
+	if (!GfxWrapper::Get_Current_Caps()->Support_TnL()) {
 		usage_flags|=GFXUSAGE_SOFTWAREPROCESSING;
 	}
 
-	HRESULT ret=DX8Wrapper::_Get_D3D_Device8()->CreateIndexBuffer(
+	HRESULT ret=GfxWrapper::_Get_Gfx_Device()->CreateIndexBuffer(
 		sizeof(WORD)*index_count,
 		usage_flags,
 		GFXFMT_INDEX16,
@@ -319,7 +319,7 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_,UsageType u
 	WW3D::_Invalidate_Mesh_Cache();
 
 	// Try again...
-	ret=DX8Wrapper::_Get_D3D_Device8()->CreateIndexBuffer(
+	ret=GfxWrapper::_Get_Gfx_Device()->CreateIndexBuffer(
 		sizeof(WORD)*index_count,
 		usage_flags,
 		GFXFMT_INDEX16,
@@ -331,12 +331,12 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_,UsageType u
 	}
 
 	// If it still fails it is fatal
-	DX8_ErrorCode(ret);
+	Gfx_ErrorCode(ret);
 }
 
 // ----------------------------------------------------------------------------
 
-DX8IndexBufferClass::~DX8IndexBufferClass()
+GfxIndexBufferClass::~GfxIndexBufferClass()
 {
 	index_buffer->Release();
 }
@@ -376,9 +376,9 @@ DynamicIBAccessClass::DynamicIBAccessClass(unsigned short type_, unsigned short 
 	IndexBuffer(nullptr),
 	Type(type_)
 {
-	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
-	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
-		Allocate_DX8_Dynamic_Buffer();
+	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_GFX || Type==BUFFER_TYPE_DYNAMIC_SORTING);
+	if (Type==BUFFER_TYPE_DYNAMIC_GFX) {
+		Allocate_Gfx_Dynamic_Buffer();
 	}
 	else {
 		Allocate_Sorting_Dynamic_Buffer();
@@ -388,9 +388,9 @@ DynamicIBAccessClass::DynamicIBAccessClass(unsigned short type_, unsigned short 
 DynamicIBAccessClass::~DynamicIBAccessClass()
 {
 	REF_PTR_RELEASE(IndexBuffer);
-	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
-		_DynamicDX8IndexBufferInUse=false;
-		_DynamicDX8IndexBufferOffset+=IndexCount;
+	if (Type==BUFFER_TYPE_DYNAMIC_GFX) {
+		_DynamicGfxIndexBufferInUse=false;
+		_DynamicGfxIndexBufferOffset+=IndexCount;
 	}
 	else {
 		_DynamicSortingIndexArrayInUse=false;
@@ -400,11 +400,11 @@ DynamicIBAccessClass::~DynamicIBAccessClass()
 
 void DynamicIBAccessClass::_Deinit()
 {
-	WWASSERT ((_DynamicDX8IndexBuffer == nullptr) || (_DynamicDX8IndexBuffer->Num_Refs() == 1));
-	REF_PTR_RELEASE(_DynamicDX8IndexBuffer);
-	_DynamicDX8IndexBufferInUse=false;
-	_DynamicDX8IndexBufferSize=DEFAULT_IB_SIZE;
-	_DynamicDX8IndexBufferOffset=0;
+	WWASSERT ((_DynamicGfxIndexBuffer == nullptr) || (_DynamicGfxIndexBuffer->Num_Refs() == 1));
+	REF_PTR_RELEASE(_DynamicGfxIndexBuffer);
+	_DynamicGfxIndexBufferInUse=false;
+	_DynamicGfxIndexBufferSize=DEFAULT_IB_SIZE;
+	_DynamicGfxIndexBufferOffset=0;
 
 	WWASSERT ((_DynamicSortingIndexArray == nullptr) || (_DynamicSortingIndexArray->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicSortingIndexArray);
@@ -423,15 +423,15 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 	:
 	DynamicIBAccess(ib_access_)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	DynamicIBAccess->IndexBuffer->Add_Ref();
 	switch (DynamicIBAccess->Get_Type()) {
-	case BUFFER_TYPE_DYNAMIC_DX8:
+	case BUFFER_TYPE_DYNAMIC_GFX:
 		WWASSERT(DynamicIBAccess);
 //		WWASSERT(!dynamic_dx8_index_buffer->Engine_Refs());
-		DX8_Assert();
-		DX8_ErrorCode(
-			static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_DX8_Index_Buffer()->Lock(
+		Gfx_Assert();
+		Gfx_ErrorCode(
+			static_cast<GfxIndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_Gfx_Index_Buffer()->Lock(
 			DynamicIBAccess->IndexBufferOffset*sizeof(WORD),
 			DynamicIBAccess->Get_Index_Count()*sizeof(WORD),
 			(unsigned char**)&Indices,
@@ -449,11 +449,11 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 
 DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	switch (DynamicIBAccess->Get_Type()) {
-	case BUFFER_TYPE_DYNAMIC_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_DX8_Index_Buffer()->Unlock());
+	case BUFFER_TYPE_DYNAMIC_GFX:
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxIndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_Gfx_Index_Buffer()->Unlock());
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		break;
@@ -470,40 +470,40 @@ DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 //
 // ----------------------------------------------------------------------------
 
-void DynamicIBAccessClass::Allocate_DX8_Dynamic_Buffer()
+void DynamicIBAccessClass::Allocate_Gfx_Dynamic_Buffer()
 {
 	WWMEMLOG(MEM_RENDERER);
-	WWASSERT(!_DynamicDX8IndexBufferInUse);
-	_DynamicDX8IndexBufferInUse=true;
+	WWASSERT(!_DynamicGfxIndexBufferInUse);
+	_DynamicGfxIndexBufferInUse=true;
 
 	// If requesting more indices than dynamic index buffer can fit, delete the ib
 	// and adjust the size to the new count.
-	if (IndexCount>_DynamicDX8IndexBufferSize) {
-		REF_PTR_RELEASE(_DynamicDX8IndexBuffer);
-		_DynamicDX8IndexBufferSize=IndexCount;
-		if (_DynamicDX8IndexBufferSize<DEFAULT_IB_SIZE) _DynamicDX8IndexBufferSize=DEFAULT_IB_SIZE;
+	if (IndexCount>_DynamicGfxIndexBufferSize) {
+		REF_PTR_RELEASE(_DynamicGfxIndexBuffer);
+		_DynamicGfxIndexBufferSize=IndexCount;
+		if (_DynamicGfxIndexBufferSize<DEFAULT_IB_SIZE) _DynamicGfxIndexBufferSize=DEFAULT_IB_SIZE;
 	}
 
 	// Create a new vb if one doesn't exist currently
-	if (!_DynamicDX8IndexBuffer) {
-		unsigned usage=DX8IndexBufferClass::USAGE_DYNAMIC;
-		if (DX8Wrapper::Get_Current_Caps()->Support_NPatches()) {
-			usage|=DX8IndexBufferClass::USAGE_NPATCHES;
+	if (!_DynamicGfxIndexBuffer) {
+		unsigned usage=GfxIndexBufferClass::USAGE_DYNAMIC;
+		if (GfxWrapper::Get_Current_Caps()->Support_NPatches()) {
+			usage|=GfxIndexBufferClass::USAGE_NPATCHES;
 		}
 
-		_DynamicDX8IndexBuffer=NEW_REF(DX8IndexBufferClass,(
-			_DynamicDX8IndexBufferSize,
-			(DX8IndexBufferClass::UsageType)usage));
-		_DynamicDX8IndexBufferOffset=0;
+		_DynamicGfxIndexBuffer=NEW_REF(GfxIndexBufferClass,(
+			_DynamicGfxIndexBufferSize,
+			(GfxIndexBufferClass::UsageType)usage));
+		_DynamicGfxIndexBufferOffset=0;
 	}
 
 	// Any room at the end of the buffer?
-	if (((unsigned)IndexCount+_DynamicDX8IndexBufferOffset)>_DynamicDX8IndexBufferSize) {
-		_DynamicDX8IndexBufferOffset=0;
+	if (((unsigned)IndexCount+_DynamicGfxIndexBufferOffset)>_DynamicGfxIndexBufferSize) {
+		_DynamicGfxIndexBufferOffset=0;
 	}
 
-	REF_PTR_SET(IndexBuffer,_DynamicDX8IndexBuffer);
-	IndexBufferOffset=_DynamicDX8IndexBufferOffset;
+	REF_PTR_SET(IndexBuffer,_DynamicGfxIndexBuffer);
+	IndexBufferOffset=_DynamicGfxIndexBufferOffset;
 }
 
 void DynamicIBAccessClass::Allocate_Sorting_Dynamic_Buffer()
@@ -532,10 +532,10 @@ void DynamicIBAccessClass::Allocate_Sorting_Dynamic_Buffer()
 void DynamicIBAccessClass::_Reset(bool frame_changed)
 {
 	_DynamicSortingIndexArrayOffset=0;
-	if (frame_changed) _DynamicDX8IndexBufferOffset=0;
+	if (frame_changed) _DynamicGfxIndexBufferOffset=0;
 }
 
 unsigned short DynamicIBAccessClass::Get_Default_Index_Count()
 {
-	return _DynamicDX8IndexBufferSize;
+	return _DynamicGfxIndexBufferSize;
 }

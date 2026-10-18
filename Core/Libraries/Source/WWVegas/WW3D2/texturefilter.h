@@ -39,8 +39,8 @@
 
 #pragma once
 
-#ifndef DX8_WRAPPER_H
-//#include "dx8wrapper.h"
+#ifndef GFX_WRAPPER_H
+//#include "gfxwrapper.h"
 #endif
 
 enum MipCountType

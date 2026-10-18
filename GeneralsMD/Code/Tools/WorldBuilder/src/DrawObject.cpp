@@ -34,7 +34,7 @@
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DWater.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/shader.h"
@@ -252,10 +252,10 @@ Int DrawObject::initData()
 	freeMapResources();	//free old data and ib/vb
 
 	m_numTriangles = 2*NUM_TRI;
-	m_indexBuffer=NEW_REF(DX8IndexBufferClass,(m_numTriangles*3, DX8IndexBufferClass::USAGE_DYNAMIC));
+	m_indexBuffer=NEW_REF(GfxIndexBufferClass,(m_numTriangles*3, GfxIndexBufferClass::USAGE_DYNAMIC));
 
 	// Fill up the IB
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 
 	for (i=0; i<3*m_numTriangles; i+=3)
@@ -267,11 +267,11 @@ Int DrawObject::initData()
 		ib+=3;	//skip the 3 indices we just filled
 	}
 
-	m_vertexBufferTile1=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_numTriangles*3,DX8VertexBufferClass::USAGE_DYNAMIC));
-	m_vertexBufferTile2=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,m_numTriangles*3,DX8VertexBufferClass::USAGE_DYNAMIC));
+	m_vertexBufferTile1=NEW_REF(GfxVertexBufferClass,(GFX_FVF_XYZDUV1,m_numTriangles*3,GfxVertexBufferClass::USAGE_DYNAMIC));
+	m_vertexBufferTile2=NEW_REF(GfxVertexBufferClass,(GFX_FVF_XYZDUV1,m_numTriangles*3,GfxVertexBufferClass::USAGE_DYNAMIC));
 
-	m_vertexFeedback=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZDUV1,NUM_FEEDBACK_VERTEX,DX8VertexBufferClass::USAGE_DYNAMIC));
-	m_indexFeedback=NEW_REF(DX8IndexBufferClass,(NUM_FEEDBACK_INDEX,DX8IndexBufferClass::USAGE_DYNAMIC));
+	m_vertexFeedback=NEW_REF(GfxVertexBufferClass,(GFX_FVF_XYZDUV1,NUM_FEEDBACK_VERTEX,GfxVertexBufferClass::USAGE_DYNAMIC));
+	m_indexFeedback=NEW_REF(GfxIndexBufferClass,(NUM_FEEDBACK_INDEX,GfxIndexBufferClass::USAGE_DYNAMIC));
 
 	//go with a preset material for now.
 	m_vertexMaterialClass=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
@@ -321,11 +321,11 @@ void DrawObject::updateMeshVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
+	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	VertexFormatXYZDUV1 *curVb = vb;
 
@@ -449,11 +449,11 @@ void DrawObject::updateRampVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
+	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	VertexFormatXYZDUV1 *curVb = vb;
 
@@ -565,11 +565,11 @@ void DrawObject::updateBoundaryVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
+	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	VertexFormatXYZDUV1 *curVb = vb;
 
@@ -741,11 +741,11 @@ void DrawObject::updateAmbientSoundVB()
 {
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
+	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	VertexFormatXYZDUV1 *curVb = vb;
 
@@ -851,11 +851,11 @@ void DrawObject::updateWaypointVB()
 
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
+	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	VertexFormatXYZDUV1 *curVb = vb;
 
@@ -1089,11 +1089,11 @@ void DrawObject::updatePolygonVB(PolygonTrigger *pTrig, Bool selected, Bool isOp
 	green = green<<8;
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
+	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	VertexFormatXYZDUV1 *curVb = vb;
 
@@ -1183,11 +1183,11 @@ void DrawObject::updateFeedbackVB()
 	const Int theAlpha = 64;
 	m_feedbackVertexCount = 0;
 	m_feedbackIndexCount = 0;
-	DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
+	GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexFeedback, GFXLOCK_DISCARD);
 	UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 	UnsignedShort *curIb = ib;
 
-	DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
+	GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexFeedback, GFXLOCK_DISCARD);
 	VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 	VertexFormatXYZDUV1 *curVb = vb;
 
@@ -1370,7 +1370,7 @@ but doesn't, really.
 
 /** updateVB puts a circle with an arrow into the vertex buffer. */
 
-Int DrawObject::updateVB(DX8VertexBufferClass	*pVB, Int color, Bool doArrow, Bool doDiamond)
+Int DrawObject::updateVB(GfxVertexBufferClass	*pVB, Int color, Bool doArrow, Bool doDiamond)
 {
 	Int i, k;
 
@@ -1392,7 +1392,7 @@ Int DrawObject::updateVB(DX8VertexBufferClass	*pVB, Int color, Bool doArrow, Boo
 	if (pVB )
 	{
 
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(pVB, GFXLOCK_DISCARD);
+		GfxVertexBufferClass::WriteLockClass lockVtxBuffer(pVB, GFXLOCK_DISCARD);
 		VertexFormatXYZDUV1 *vb = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 
 		const Real theZ = 0.0f;
@@ -2078,13 +2078,13 @@ if (_skip_drawobject_render) {
 		m_lineRenderer->Enable_Texturing(FALSE);
 	}
 
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
-	DX8Wrapper::Set_Material(m_vertexMaterialClass);
-	DX8Wrapper::Set_Shader(m_shaderClass);
-	DX8Wrapper::Set_Texture(0, nullptr);
-	DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Set_Material(m_vertexMaterialClass);
+	GfxWrapper::Set_Shader(m_shaderClass);
+	GfxWrapper::Set_Texture(0, nullptr);
+	GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
+	GfxWrapper::Apply_Render_State_Changes();
 	Int count=0;
 	Int i;
 	bool linesToRender = false;
@@ -2094,7 +2094,7 @@ if (_skip_drawobject_render) {
 		curHighlight = 0;
 	}
 	m_waterDrawObject->update();
-	DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
+	GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
   if (m_drawObjects || m_drawWaypoints || m_drawBoundingBoxes || m_drawSightRanges || m_drawWeaponRanges || m_drawSoundRanges || m_drawTestArtHighlight) {
 		//Apply the shader and material
 
@@ -2182,7 +2182,7 @@ if (pMapObj->isSelected()) {
 					rememberLastSettingVB1 = setting;
 					updateVB(m_vertexBufferTile1,pMapObj->getColor(), doArrow, doDiamond);
 				}
-				DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
+				GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
 
 			} else {
 				int setting = pMapObj->getColor();
@@ -2198,7 +2198,7 @@ if (pMapObj->isSelected()) {
 					rememberLastSettingVB2 = setting;
 					updateVB(m_vertexBufferTile2, pMapObj->getColor(), doArrow, doDiamond);
 				}
-				DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile2);
+				GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile2);
 			}
 
 			///@todo - remove the istree stuff, or get the info from the thing template.  jba.
@@ -2213,22 +2213,22 @@ if (pMapObj->isSelected()) {
 				polyCount -= NUM_ARROW_TRI+NUM_SELECT_TRI;
 			}
 
-			DX8Wrapper::Set_Transform(GFXTS_WORLD,tm);
+			GfxWrapper::Set_Transform(GFXTS_WORLD,tm);
 			if (isTree) {
-				DX8Wrapper::Draw_Triangles(	NUM_TRI*3,polyCount, 0,	(m_numTriangles*3));
+				GfxWrapper::Draw_Triangles(	NUM_TRI*3,polyCount, 0,	(m_numTriangles*3));
 			} else {
-				DX8Wrapper::Draw_Triangles(	0,polyCount, 0,	(m_numTriangles*3));
+				GfxWrapper::Draw_Triangles(	0,polyCount, 0,	(m_numTriangles*3));
 			}
 
 			count++;
 		}
 	}
 	if (m_drawPolygonAreas) {
- 		DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferWater);
+ 		GfxWrapper::Set_Vertex_Buffer(m_vertexBufferWater);
 		Int selected;
 		for (selected = 0; selected < 2; selected++) {
 			for (PolygonTrigger *pTrig=PolygonTrigger::getFirstPolygonTrigger(); pTrig; pTrig = pTrig->getNext()) {
-				DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
+				GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
 				if (!pTrig->getShouldRender()) continue;
 				Bool polySelected = PolygonTool::isSelected(pTrig);
 				if (polySelected && !selected) continue;
@@ -2254,10 +2254,10 @@ if (pMapObj->isSelected()) {
 					}
 					if (count&1) {
 						updateVB(m_vertexBufferTile1, color, ARROW, DIAMOND);
-						DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
+						GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
 					} else {
 						updateVB(m_vertexBufferTile2, color, ARROW, DIAMOND);
-						DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile2);
+						GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile2);
 					}
 					count++;
 
@@ -2270,20 +2270,20 @@ if (pMapObj->isSelected()) {
 						polyCount -= NUM_ARROW_TRI+NUM_SELECT_TRI;
 					}
 
-					DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
-					DX8Wrapper::Set_Transform(GFXTS_WORLD,tm);
-					DX8Wrapper::Draw_Triangles(	0,polyCount, 0,	(m_numTriangles*3));
+					GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
+					GfxWrapper::Set_Transform(GFXTS_WORLD,tm);
+					GfxWrapper::Draw_Triangles(	0,polyCount, 0,	(m_numTriangles*3));
 				}
-				DX8Wrapper::Set_Transform(GFXTS_WORLD,Transform);
-				DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
+				GfxWrapper::Set_Transform(GFXTS_WORLD,Transform);
+				GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
 				updatePolygonVB(pTrig, polySelected, polySelected && PolygonTool::isSelectedOpen());
- 				DX8Wrapper::Set_Vertex_Buffer(m_vertexFeedback);
+ 				GfxWrapper::Set_Vertex_Buffer(m_vertexFeedback);
 				if (m_feedbackIndexCount>0) {
-					DX8Wrapper::Set_Index_Buffer(m_indexFeedback,0);
-					DX8Wrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
+					GfxWrapper::Set_Index_Buffer(m_indexFeedback,0);
+					GfxWrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
 				}
 			}
-			DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
+			GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
 		}
 	}
 
@@ -2306,10 +2306,10 @@ if (pMapObj->isSelected()) {
 			const Int GREEN = 0x00FF00; // GREEN in BGR.
 			if (count&1) {
 				updateVB(m_vertexBufferTile1, GREEN, true, false);
-				DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
+				GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile1);
 			} else {
 				updateVB(m_vertexBufferTile2, GREEN, true, false);
-				DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferTile2);
+				GfxWrapper::Set_Vertex_Buffer(m_vertexBufferTile2);
 			}
 			count++;
 // ok to here.
@@ -2323,26 +2323,26 @@ if (pMapObj->isSelected()) {
 			}
 
 #if 1
-			DX8Wrapper::Set_Transform(GFXTS_WORLD,tmXX);
-			DX8Wrapper::Draw_Triangles(	0,polyCountA, 0,	(m_numTriangles*3));
+			GfxWrapper::Set_Transform(GFXTS_WORLD,tmXX);
+			GfxWrapper::Draw_Triangles(	0,polyCountA, 0,	(m_numTriangles*3));
 #endif
 
 		}
 	}
 
-	DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
- 	DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferWater);
-	DX8Wrapper::Set_Transform(GFXTS_WORLD,Transform);
+	GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
+ 	GfxWrapper::Set_Vertex_Buffer(m_vertexBufferWater);
+	GfxWrapper::Set_Transform(GFXTS_WORLD,Transform);
 
 	if (m_drawWaypoints) {
 		updateWaypointVB();
 		if (m_feedbackIndexCount>0) {
- 			DX8Wrapper::Set_Vertex_Buffer(m_vertexFeedback);
-			DX8Wrapper::Set_Index_Buffer(m_indexFeedback,0);
-			DX8Wrapper::Set_Shader(m_shaderClass);
-			DX8Wrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
-			DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
- 			DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferWater);
+ 			GfxWrapper::Set_Vertex_Buffer(m_vertexFeedback);
+			GfxWrapper::Set_Index_Buffer(m_indexFeedback,0);
+			GfxWrapper::Set_Shader(m_shaderClass);
+			GfxWrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
+			GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
+ 			GfxWrapper::Set_Vertex_Buffer(m_vertexBufferWater);
 		}
 	}
 
@@ -2352,19 +2352,19 @@ if (pMapObj->isSelected()) {
 	if (m_meshFeedback) {
 		updateMeshVB();
 		if (m_feedbackIndexCount>0) {
- 			DX8Wrapper::Set_Vertex_Buffer(m_vertexFeedback);
-			DX8Wrapper::Set_Index_Buffer(m_indexFeedback,0);
-			DX8Wrapper::Set_Shader(SC_OPAQUE_Z);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
-			DX8Wrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
+ 			GfxWrapper::Set_Vertex_Buffer(m_vertexFeedback);
+			GfxWrapper::Set_Index_Buffer(m_indexFeedback,0);
+			GfxWrapper::Set_Shader(SC_OPAQUE_Z);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
+			GfxWrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
 		}
 	} else if (m_toolWantsFeedback && !m_disableFeedback) {
 		updateFeedbackVB();
 		if (m_feedbackIndexCount>0) {
- 			DX8Wrapper::Set_Vertex_Buffer(m_vertexFeedback);
-			DX8Wrapper::Set_Index_Buffer(m_indexFeedback,0);
-			DX8Wrapper::Set_Shader(ShaderClass::_PresetAlpha2DShader);
-			DX8Wrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
+ 			GfxWrapper::Set_Vertex_Buffer(m_vertexFeedback);
+			GfxWrapper::Set_Index_Buffer(m_indexFeedback,0);
+			GfxWrapper::Set_Shader(ShaderClass::_PresetAlpha2DShader);
+			GfxWrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
 		}
 	}
 #endif
@@ -2373,12 +2373,12 @@ if (pMapObj->isSelected()) {
 	if (m_rampFeedback) {
 		updateRampVB();
 		if (m_feedbackIndexCount>0) {
- 			DX8Wrapper::Set_Vertex_Buffer(m_vertexFeedback);
-			DX8Wrapper::Set_Index_Buffer(m_indexFeedback,0);
-			DX8Wrapper::Set_Shader(SC_OPAQUE_Z);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);	// we want a solid ramp
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING, FALSE);				// disable lighting
-			DX8Wrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
+ 			GfxWrapper::Set_Vertex_Buffer(m_vertexFeedback);
+			GfxWrapper::Set_Index_Buffer(m_indexFeedback,0);
+			GfxWrapper::Set_Shader(SC_OPAQUE_Z);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);	// we want a solid ramp
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING, FALSE);				// disable lighting
+			GfxWrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
 		}
 	}
 #endif
@@ -2387,36 +2387,36 @@ if (pMapObj->isSelected()) {
 	if (m_boundaryFeedback) {
 		updateBoundaryVB();
 		if (m_feedbackIndexCount>0) {
- 			DX8Wrapper::Set_Vertex_Buffer(m_vertexFeedback);
-			DX8Wrapper::Set_Index_Buffer(m_indexFeedback,0);
-			DX8Wrapper::Set_Shader(m_shaderClass);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_CULLMODE, GFXCULL_NONE);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);	// we want a solid ramp
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING, FALSE);				// disable lighting
-			DX8Wrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
+ 			GfxWrapper::Set_Vertex_Buffer(m_vertexFeedback);
+			GfxWrapper::Set_Index_Buffer(m_indexFeedback,0);
+			GfxWrapper::Set_Shader(m_shaderClass);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_CULLMODE, GFXCULL_NONE);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);	// we want a solid ramp
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING, FALSE);				// disable lighting
+			GfxWrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
 		}
 	}
 #endif
 
-	DX8Wrapper::Set_Vertex_Buffer(nullptr);	//release reference to vertex buffer
-	DX8Wrapper::Set_Index_Buffer(nullptr,0);	//release reference to vertex buffer
+	GfxWrapper::Set_Vertex_Buffer(nullptr);	//release reference to vertex buffer
+	GfxWrapper::Set_Index_Buffer(nullptr,0);	//release reference to vertex buffer
 
 
 	if (m_ambientSoundFeedback) {
 		updateAmbientSoundVB();
 		if (m_feedbackIndexCount>0) {
- 			DX8Wrapper::Set_Vertex_Buffer(m_vertexFeedback);
-			DX8Wrapper::Set_Index_Buffer(m_indexFeedback,0);
-			DX8Wrapper::Set_Shader(m_shaderClass);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_CULLMODE, GFXCULL_NONE);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);	// we want a solid ramp
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING, FALSE);				// disable lighting
-			DX8Wrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
+ 			GfxWrapper::Set_Vertex_Buffer(m_vertexFeedback);
+			GfxWrapper::Set_Index_Buffer(m_indexFeedback,0);
+			GfxWrapper::Set_Shader(m_shaderClass);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_CULLMODE, GFXCULL_NONE);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);	// we want a solid ramp
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING, FALSE);				// disable lighting
+			GfxWrapper::Draw_Triangles(	0, m_feedbackIndexCount/3, 0,	m_feedbackVertexCount);
 		}
 	}
 
-  DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
- 	DX8Wrapper::Set_Vertex_Buffer(m_vertexBufferWater);
+  GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
+ 	GfxWrapper::Set_Vertex_Buffer(m_vertexBufferWater);
 
 	if (m_waterDrawObject) {
 		m_waterDrawObject->renderWater();

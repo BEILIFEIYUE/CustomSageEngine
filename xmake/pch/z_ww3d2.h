@@ -2,7 +2,7 @@
 #pragma once
 #ifdef __cplusplus
 #include "Precompiled/BasePrecomp.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 #include "WWLib/always.h"
 #include "Utility/STLUtils.h"
 #include "WWLib/win.h"

@@ -2141,7 +2141,7 @@ CMainFrame::Select_Device (bool show_dlg)
 void
 CMainFrame::OnDeviceChange ()
 {
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 	Select_Device (true);
 #else
 	::MessageBox(m_hWnd,"Feature removed during conversion to DX8.","Unsupported Feature",MB_OK|MB_ICONEXCLAMATION);
@@ -2157,7 +2157,7 @@ CMainFrame::OnDeviceChange ()
 void
 CMainFrame::OnViewFullscreen ()
 {
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 	CGraphicView *pCGraphicView = (CGraphicView *)m_wndSplitter.GetPane (0, 1);
 	if (pCGraphicView->Is_Fullscreen ())
 	{
@@ -3348,7 +3348,7 @@ CMainFrame::OnTexturePath ()
 void
 CMainFrame::OnChangeResolution ()
 {
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 	ResolutionDialogClass dialog (this);
 	dialog.DoModal ();
 #else

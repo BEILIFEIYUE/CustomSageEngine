@@ -429,7 +429,7 @@ void FillUniforms(const VK8_DrawCall& c, unsigned vx, unsigned vy, unsigned vw, 
     for (int s = 0; s < VK8_MAX_STAGES; ++s) {
         const VK8_TextureStage& t = c.stages[s];
         u->texCoordSrc[s]  = t.texCoordIndex & 3u;
-        // texGen: x = GFXTSS_TCI_* mode, y = D3DTTFF_COUNTn (0 = no transform),
+        // texGen: x = GFXTSS_TCI_* mode, y = GFXTTFF_COUNTn (0 = no transform),
         // z = GFXTTFF_PROJECTED, w = floats in the source coordinate set
         const unsigned count = t.transformFlags & 0xFFu;
         u->texGen[s][0] = t.texCoordGen <= 3u ? t.texCoordGen : 0u;

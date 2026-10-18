@@ -51,7 +51,7 @@
 static char THIS_FILE[] = __FILE__;
 #endif
 
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -755,4 +755,4 @@ TextureMgrDialogClass::OnPropagate ()
 }
 
 
-#endif // WW3D_DX8
+#endif // WW3D_GFX

@@ -120,7 +120,7 @@ class SurfaceClass : public RefCountClass
 		unsigned char *CreateCopy(int *width,int *height,int*size,bool flip=false);
 
 			// For use by TextureClass:
-		GfxSurface *Peek_D3D_Surface() { return D3DSurface; }
+		GfxSurface *Peek_Gfx_Surface() { return Gfx_Surface; }
 
 		// Attaching and detaching a surface pointer
 		void	Attach (GfxSurface *surface);
@@ -146,7 +146,7 @@ class SurfaceClass : public RefCountClass
 	private:
 
 		// Direct3D surface object
-		GfxSurface *D3DSurface;
+		GfxSurface *Gfx_Surface;
 
 		WW3DFormat SurfaceFormat;
 	friend class TextureClass;

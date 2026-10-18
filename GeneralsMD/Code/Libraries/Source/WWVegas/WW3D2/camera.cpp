@@ -67,7 +67,7 @@
  *   CameraClass::Camera_Push -- pushes the camera's parameters into the given GERD            *
  *   CameraClass::Camera_Pop -- pops the camera's parameters from the given GERD               *
  *   CameraClass::Set_Aspect_Ratio -- sets the aspect ratio of the camera                      *
- *   CameraClass::Apply_D3D_State -- sets the D3D states controlled by the camera              *
+ *   CameraClass::Apply_Gfx_State -- sets the D3D states controlled by the camera              *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 
@@ -75,7 +75,7 @@
 #include "ww3d.h"
 #include "Renderer.h"
 #include "WWMath/matrix4.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 
 
 /***********************************************************************************************
@@ -749,9 +749,9 @@ void CameraClass::Apply()
 	Renderer::Set_Viewport(vp);
 
 	Matrix4x4 d3dprojection;
-	Get_D3D_Projection_Matrix(&d3dprojection);
-	DX8Wrapper::Set_Projection_Transform_With_Z_Bias(d3dprojection,ZNear,ZFar);
-	DX8Wrapper::Set_Transform(GFXTS_VIEW,CameraInvTransform);
+	Get_Gfx_Projection_Matrix(&d3dprojection);
+	GfxWrapper::Set_Projection_Transform_With_Z_Bias(d3dprojection,ZNear,ZFar);
+	GfxWrapper::Set_Transform(GFXTS_VIEW,CameraInvTransform);
 }
 
 void CameraClass::Set_Clip_Planes(float znear,float zfar)
@@ -792,7 +792,7 @@ void CameraClass::Get_Projection_Matrix(Matrix4x4 * set_tm)
 	*set_tm = ProjectionTransform;
 }
 
-void CameraClass::Get_D3D_Projection_Matrix(Matrix4x4 * set_tm)
+void CameraClass::Get_Gfx_Projection_Matrix(Matrix4x4 * set_tm)
 {
 	WWASSERT(set_tm != nullptr);
 	Update_Frustum();

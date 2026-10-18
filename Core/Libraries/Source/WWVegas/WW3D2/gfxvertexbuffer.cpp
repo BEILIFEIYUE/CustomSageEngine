@@ -39,10 +39,10 @@
 
 //#define VERTEX_BUFFER_LOG
 
-#include "dx8vertexbuffer.h"
-#include "dx8wrapper.h"
-#include "dx8fvf.h"
-#include "dx8caps.h"
+#include "gfxvertexbuffer.h"
+#include "gfxwrapper.h"
+#include "gfxfvf.h"
+#include "gfxcaps.h"
 #include "WWLib/thread.h"
 #include "WWDebug/wwmemlog.h"
 #include "gfxx.h"
@@ -55,14 +55,14 @@ static SortingVertexBufferClass* _DynamicSortingVertexArray=nullptr;
 static unsigned short _DynamicSortingVertexArraySize=0;
 static unsigned short _DynamicSortingVertexArrayOffset=0;
 
-static bool _DynamicDX8VertexBufferInUse=false;
-static DX8VertexBufferClass* _DynamicDX8VertexBuffer=nullptr;
-static unsigned short _DynamicDX8VertexBufferSize=DEFAULT_VB_SIZE;
-static unsigned short _DynamicDX8VertexBufferOffset=0;
+static bool _DynamicGfxVertexBufferInUse=false;
+static GfxVertexBufferClass* _DynamicGfxVertexBuffer=nullptr;
+static unsigned short _DynamicGfxVertexBufferSize=DEFAULT_VB_SIZE;
+static unsigned short _DynamicGfxVertexBufferOffset=0;
 
 static const FVFInfoClass _DynamicFVFInfo(dynamic_fvf_type);
 
-static int _DX8VertexBufferCount=0;
+static int _GfxVertexBufferCount=0;
 
 static int _VertexBufferCount;
 static int _VertexBufferTotalVertices;
@@ -82,7 +82,7 @@ VertexBufferClass::VertexBufferClass(unsigned type_, unsigned FVF, unsigned shor
 {
 	WWMEMLOG(MEM_RENDERER);
 	WWASSERT(VertexCount);
-	WWASSERT(type==BUFFER_TYPE_DX8 || type==BUFFER_TYPE_SORTING);
+	WWASSERT(type==BUFFER_TYPE_GFX || type==BUFFER_TYPE_SORTING);
 	WWASSERT(FVF != 0);
 	fvf_info=W3DNEW FVFInfoClass(FVF);
 
@@ -157,12 +157,12 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 	:
 	VertexBufferLockClass(VertexBuffer)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	WWASSERT(VertexBuffer);
 	WWASSERT(!VertexBuffer->Engine_Refs());
 	VertexBuffer->Add_Ref();
 	switch (VertexBuffer->Type()) {
-	case BUFFER_TYPE_DX8:
+	case BUFFER_TYPE_GFX:
 #ifdef VERTEX_BUFFER_LOG
 		{
 		StringClass fvf_name;
@@ -173,8 +173,8 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 			fvf_name));
 		}
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Lock(
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxVertexBufferClass*>(VertexBuffer)->Get_Gfx_Vertex_Buffer()->Lock(
 			0,
 			0,
 			(unsigned char**)&Vertices,
@@ -193,14 +193,14 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 
 VertexBufferClass::WriteLockClass::~WriteLockClass()
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	switch (VertexBuffer->Type()) {
-	case BUFFER_TYPE_DX8:
+	case BUFFER_TYPE_GFX:
 #ifdef VERTEX_BUFFER_LOG
 		WWDEBUG_SAY(("VertexBuffer->Unlock()"));
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxVertexBufferClass*>(VertexBuffer)->Get_Gfx_Vertex_Buffer()->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -221,13 +221,13 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 	:
 	VertexBufferLockClass(VertexBuffer)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	WWASSERT(VertexBuffer);
 	WWASSERT(!VertexBuffer->Engine_Refs());
 	WWASSERT(start_index+index_range<=VertexBuffer->Get_Vertex_Count());
 	VertexBuffer->Add_Ref();
 	switch (VertexBuffer->Type()) {
-	case BUFFER_TYPE_DX8:
+	case BUFFER_TYPE_GFX:
 #ifdef VERTEX_BUFFER_LOG
 		{
 		StringClass fvf_name;
@@ -239,8 +239,8 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 			fvf_name));
 		}
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Lock(
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxVertexBufferClass*>(VertexBuffer)->Get_Gfx_Vertex_Buffer()->Lock(
 			start_index*VertexBuffer->FVF_Info().Get_FVF_Size(),
 			index_range*VertexBuffer->FVF_Info().Get_FVF_Size(),
 			(unsigned char**)&Vertices,
@@ -259,14 +259,14 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 
 VertexBufferClass::AppendLockClass::~AppendLockClass()
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	switch (VertexBuffer->Type()) {
-	case BUFFER_TYPE_DX8:
-		DX8_Assert();
+	case BUFFER_TYPE_GFX:
+		Gfx_Assert();
 #ifdef VERTEX_BUFFER_LOG
 		WWDEBUG_SAY(("VertexBuffer->Unlock()"));
 #endif
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
+		Gfx_ErrorCode(static_cast<GfxVertexBufferClass*>(VertexBuffer)->Get_Gfx_Vertex_Buffer()->Unlock());
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -307,9 +307,9 @@ SortingVertexBufferClass::~SortingVertexBufferClass()
 
 //	bool dynamic=false,bool softwarevp=false);
 
-DX8VertexBufferClass::DX8VertexBufferClass(unsigned FVF, unsigned short vertex_count_, UsageType usage)
+GfxVertexBufferClass::GfxVertexBufferClass(unsigned FVF, unsigned short vertex_count_, UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, FVF, vertex_count_),
+	VertexBufferClass(BUFFER_TYPE_GFX, FVF, vertex_count_),
 	VertexBuffer(nullptr)
 {
 	Create_Vertex_Buffer(usage);
@@ -317,14 +317,14 @@ DX8VertexBufferClass::DX8VertexBufferClass(unsigned FVF, unsigned short vertex_c
 
 // ----------------------------------------------------------------------------
 
-DX8VertexBufferClass::DX8VertexBufferClass(
+GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* vertices,
 	const Vector3* normals,
 	const Vector2* tex_coords,
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -337,7 +337,7 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 
 // ----------------------------------------------------------------------------
 
-DX8VertexBufferClass::DX8VertexBufferClass(
+GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* vertices,
 	const Vector3* normals,
 	const Vector4* diffuse,
@@ -345,7 +345,7 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL|GFXFVF_DIFFUSE, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL|GFXFVF_DIFFUSE, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -359,14 +359,14 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 
 // ----------------------------------------------------------------------------
 
-DX8VertexBufferClass::DX8VertexBufferClass(
+GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* vertices,
 	const Vector4* diffuse,
 	const Vector2* tex_coords,
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_DIFFUSE, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_DIFFUSE, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -379,13 +379,13 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 
 // ----------------------------------------------------------------------------
 
-DX8VertexBufferClass::DX8VertexBufferClass(
+GfxVertexBufferClass::GfxVertexBufferClass(
 	const Vector3* vertices,
 	const Vector2* tex_coords,
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_GFX, GFXFVF_XYZ|GFXFVF_TEX1, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -397,12 +397,12 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 
 // ----------------------------------------------------------------------------
 
-DX8VertexBufferClass::~DX8VertexBufferClass()
+GfxVertexBufferClass::~GfxVertexBufferClass()
 {
 #ifdef VERTEX_BUFFER_LOG
 	WWDEBUG_SAY(("VertexBuffer->Release()"));
-	_DX8VertexBufferCount--;
-	WWDEBUG_SAY(("Current vertex buffer count: %d",_DX8VertexBufferCount));
+	_GfxVertexBufferCount--;
+	WWDEBUG_SAY(("Current vertex buffer count: %d",_GfxVertexBufferCount));
 #endif
 	VertexBuffer->Release();
 }
@@ -413,9 +413,9 @@ DX8VertexBufferClass::~DX8VertexBufferClass()
 //
 // ----------------------------------------------------------------------------
 
-void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
+void GfxVertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	WWASSERT(!VertexBuffer);
 
 #ifdef VERTEX_BUFFER_LOG
@@ -428,8 +428,8 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 		(usage&USAGE_SOFTWAREPROCESSING) ? "GFXUSAGE_SOFTWAREPROCESSING" : "-",
 		fvf_name,
 		(usage&USAGE_DYNAMIC) ? "GFXPOOL_DEFAULT" : "GFXPOOL_MANAGED"));
-	_DX8VertexBufferCount++;
-	WWDEBUG_SAY(("Current vertex buffer count: %d",_DX8VertexBufferCount));
+	_GfxVertexBufferCount++;
+	WWDEBUG_SAY(("Current vertex buffer count: %d",_GfxVertexBufferCount));
 #endif
 
 	unsigned usage_flags=
@@ -438,11 +438,11 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 		((usage&USAGE_NPATCHES) ? GFXUSAGE_NPATCHES : 0)|
 		((usage&USAGE_SOFTWAREPROCESSING) ? GFXUSAGE_SOFTWAREPROCESSING : 0);
 	// New Code
-	if (!DX8Wrapper::Get_Current_Caps()->Support_TnL()) {
+	if (!GfxWrapper::Get_Current_Caps()->Support_TnL()) {
 		usage_flags|=GFXUSAGE_SOFTWAREPROCESSING;
 	}
 
-	HRESULT ret=DX8Wrapper::_Get_D3D_Device8()->CreateVertexBuffer(
+	HRESULT ret=GfxWrapper::_Get_Gfx_Device()->CreateVertexBuffer(
 		FVF_Info().Get_FVF_Size()*VertexCount,
 		usage_flags,
 		FVF_Info().Get_FVF(),
@@ -463,10 +463,10 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 	WW3D::_Invalidate_Mesh_Cache();
 
 	//@todo: Find some way to invalidate the textures too
-	ret = DX8Wrapper::_Get_D3D_Device8()->ResourceManagerDiscardBytes(0);
+	ret = GfxWrapper::_Get_Gfx_Device()->ResourceManagerDiscardBytes(0);
 
 	// Try again...
-	ret=DX8Wrapper::_Get_D3D_Device8()->CreateVertexBuffer(
+	ret=GfxWrapper::_Get_Gfx_Device()->CreateVertexBuffer(
 		FVF_Info().Get_FVF_Size()*VertexCount,
 		usage_flags,
 		FVF_Info().Get_FVF(),
@@ -478,10 +478,10 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 	}
 
 	// If it still fails it is fatal
-	DX8_ErrorCode(ret);
+	Gfx_ErrorCode(ret);
 
 	/* Old Code
-	DX8CALL(CreateVertexBuffer(
+	GFXCALL(CreateVertexBuffer(
 		FVF_Info().Get_FVF_Size()*VertexCount,
 		usage_flags,
 		FVF_Info().Get_FVF(),
@@ -492,13 +492,13 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 
 // ----------------------------------------------------------------------------
 
-void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, const Vector2* uv, unsigned first_vertex,unsigned count)
+void GfxVertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, const Vector2* uv, unsigned first_vertex,unsigned count)
 {
 	WWASSERT(loc);
 	WWASSERT(norm);
 	WWASSERT(uv);
 	WWASSERT(count<=VertexCount);
-	WWASSERT(FVF_Info().Get_FVF()==DX8_FVF_XYZNUV1);
+	WWASSERT(FVF_Info().Get_FVF()==GFX_FVF_XYZNUV1);
 
 	if (first_vertex) {
 		VertexBufferClass::AppendLockClass l(this,first_vertex,count);
@@ -532,11 +532,11 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, const V
 
 // ----------------------------------------------------------------------------
 
-void DX8VertexBufferClass::Copy(const Vector3* loc, unsigned first_vertex, unsigned count)
+void GfxVertexBufferClass::Copy(const Vector3* loc, unsigned first_vertex, unsigned count)
 {
 	WWASSERT(loc);
 	WWASSERT(count<=VertexCount);
-	WWASSERT(FVF_Info().Get_FVF()==DX8_FVF_XYZ);
+	WWASSERT(FVF_Info().Get_FVF()==GFX_FVF_XYZ);
 
 	if (first_vertex) {
 		VertexBufferClass::AppendLockClass l(this,first_vertex,count);
@@ -561,12 +561,12 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, unsigned first_vertex, unsig
 
 // ----------------------------------------------------------------------------
 
-void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, unsigned first_vertex, unsigned count)
+void GfxVertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, unsigned first_vertex, unsigned count)
 {
 	WWASSERT(loc);
 	WWASSERT(uv);
 	WWASSERT(count<=VertexCount);
-	WWASSERT(FVF_Info().Get_FVF()==DX8_FVF_XYZUV1);
+	WWASSERT(FVF_Info().Get_FVF()==GFX_FVF_XYZUV1);
 
 	if (first_vertex) {
 		VertexBufferClass::AppendLockClass l(this,first_vertex,count);
@@ -594,12 +594,12 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, unsigned 
 
 // ----------------------------------------------------------------------------
 
-void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, unsigned first_vertex, unsigned count)
+void GfxVertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, unsigned first_vertex, unsigned count)
 {
 	WWASSERT(loc);
 	WWASSERT(norm);
 	WWASSERT(count<=VertexCount);
-	WWASSERT(FVF_Info().Get_FVF()==DX8_FVF_XYZN);
+	WWASSERT(FVF_Info().Get_FVF()==GFX_FVF_XYZN);
 
 	if (first_vertex) {
 		VertexBufferClass::AppendLockClass l(this,first_vertex,count);
@@ -629,14 +629,14 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, unsigne
 
 // ----------------------------------------------------------------------------
 
-void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, const Vector2* uv, const Vector4* diffuse, unsigned first_vertex, unsigned count)
+void GfxVertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, const Vector2* uv, const Vector4* diffuse, unsigned first_vertex, unsigned count)
 {
 	WWASSERT(loc);
 	WWASSERT(norm);
 	WWASSERT(uv);
 	WWASSERT(diffuse);
 	WWASSERT(count<=VertexCount);
-	WWASSERT(FVF_Info().Get_FVF()==DX8_FVF_XYZNDUV1);
+	WWASSERT(FVF_Info().Get_FVF()==GFX_FVF_XYZNDUV1);
 
 	if (first_vertex) {
 		VertexBufferClass::AppendLockClass l(this,first_vertex,count);
@@ -650,7 +650,7 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, const V
 			verts[v].nz=(*norm++)[2];
 			verts[v].u1=(*uv)[0];
 			verts[v].v1=(*uv++)[1];
-			verts[v].diffuse=DX8Wrapper::Convert_Color(diffuse[v]);
+			verts[v].diffuse=GfxWrapper::Convert_Color(diffuse[v]);
 		}
 	}
 	else {
@@ -665,20 +665,20 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector3* norm, const V
 			verts[v].nz=(*norm++)[2];
 			verts[v].u1=(*uv)[0];
 			verts[v].v1=(*uv++)[1];
-			verts[v].diffuse=DX8Wrapper::Convert_Color(diffuse[v]);
+			verts[v].diffuse=GfxWrapper::Convert_Color(diffuse[v]);
 		}
 	}
 }
 
 // ----------------------------------------------------------------------------
 
-void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, const Vector4* diffuse, unsigned first_vertex, unsigned count)
+void GfxVertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, const Vector4* diffuse, unsigned first_vertex, unsigned count)
 {
 	WWASSERT(loc);
 	WWASSERT(uv);
 	WWASSERT(diffuse);
 	WWASSERT(count<=VertexCount);
-	WWASSERT(FVF_Info().Get_FVF()==DX8_FVF_XYZDUV1);
+	WWASSERT(FVF_Info().Get_FVF()==GFX_FVF_XYZDUV1);
 
 	if (first_vertex) {
 		VertexBufferClass::AppendLockClass l(this,first_vertex,count);
@@ -689,7 +689,7 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, const Vec
 			verts[v].z=(*loc++)[2];
 			verts[v].u1=(*uv)[0];
 			verts[v].v1=(*uv++)[1];
-			verts[v].diffuse=DX8Wrapper::Convert_Color(diffuse[v]);
+			verts[v].diffuse=GfxWrapper::Convert_Color(diffuse[v]);
 		}
 	}
 	else {
@@ -701,7 +701,7 @@ void DX8VertexBufferClass::Copy(const Vector3* loc, const Vector2* uv, const Vec
 			verts[v].z=(*loc++)[2];
 			verts[v].u1=(*uv)[0];
 			verts[v].v1=(*uv++)[1];
-			verts[v].diffuse=DX8Wrapper::Convert_Color(diffuse[v]);
+			verts[v].diffuse=GfxWrapper::Convert_Color(diffuse[v]);
 		}
 	}
 }
@@ -720,10 +720,10 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 	VertexBuffer(nullptr)
 {
 	WWASSERT(fvf==dynamic_fvf_type);
-	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_DX8 || Type==BUFFER_TYPE_DYNAMIC_SORTING);
+	WWASSERT(Type==BUFFER_TYPE_DYNAMIC_GFX || Type==BUFFER_TYPE_DYNAMIC_SORTING);
 
-	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
-		Allocate_DX8_Dynamic_Buffer();
+	if (Type==BUFFER_TYPE_DYNAMIC_GFX) {
+		Allocate_Gfx_Dynamic_Buffer();
 	}
 	else {
 		Allocate_Sorting_Dynamic_Buffer();
@@ -732,9 +732,9 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 
 DynamicVBAccessClass::~DynamicVBAccessClass()
 {
-	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
-		_DynamicDX8VertexBufferInUse=false;
-		_DynamicDX8VertexBufferOffset+=(unsigned) VertexCount;
+	if (Type==BUFFER_TYPE_DYNAMIC_GFX) {
+		_DynamicGfxVertexBufferInUse=false;
+		_DynamicGfxVertexBufferOffset+=(unsigned) VertexCount;
 	}
 	else {
 		_DynamicSortingVertexArrayInUse=false;
@@ -748,11 +748,11 @@ DynamicVBAccessClass::~DynamicVBAccessClass()
 
 void DynamicVBAccessClass::_Deinit()
 {
-	WWASSERT ((_DynamicDX8VertexBuffer == nullptr) || (_DynamicDX8VertexBuffer->Num_Refs() == 1));
-	REF_PTR_RELEASE(_DynamicDX8VertexBuffer);
-	_DynamicDX8VertexBufferInUse=false;
-	_DynamicDX8VertexBufferSize=DEFAULT_VB_SIZE;
-	_DynamicDX8VertexBufferOffset=0;
+	WWASSERT ((_DynamicGfxVertexBuffer == nullptr) || (_DynamicGfxVertexBuffer->Num_Refs() == 1));
+	REF_PTR_RELEASE(_DynamicGfxVertexBuffer);
+	_DynamicGfxVertexBufferInUse=false;
+	_DynamicGfxVertexBufferSize=DEFAULT_VB_SIZE;
+	_DynamicGfxVertexBufferOffset=0;
 
 	WWASSERT ((_DynamicSortingVertexArray == nullptr) || (_DynamicSortingVertexArray->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicSortingVertexArray);
@@ -762,41 +762,41 @@ void DynamicVBAccessClass::_Deinit()
 	_DynamicSortingVertexArrayOffset=0;
 }
 
-void DynamicVBAccessClass::Allocate_DX8_Dynamic_Buffer()
+void DynamicVBAccessClass::Allocate_Gfx_Dynamic_Buffer()
 {
 	WWMEMLOG(MEM_RENDERER);
-	WWASSERT(!_DynamicDX8VertexBufferInUse);
-	_DynamicDX8VertexBufferInUse=true;
+	WWASSERT(!_DynamicGfxVertexBufferInUse);
+	_DynamicGfxVertexBufferInUse=true;
 
 	// If requesting more vertices than dynamic vertex buffer can fit, delete the vb
 	// and adjust the size to the new count.
-	if (VertexCount>_DynamicDX8VertexBufferSize) {
-		REF_PTR_RELEASE(_DynamicDX8VertexBuffer);
-		_DynamicDX8VertexBufferSize=VertexCount;
-		if (_DynamicDX8VertexBufferSize<DEFAULT_VB_SIZE) _DynamicDX8VertexBufferSize=DEFAULT_VB_SIZE;
+	if (VertexCount>_DynamicGfxVertexBufferSize) {
+		REF_PTR_RELEASE(_DynamicGfxVertexBuffer);
+		_DynamicGfxVertexBufferSize=VertexCount;
+		if (_DynamicGfxVertexBufferSize<DEFAULT_VB_SIZE) _DynamicGfxVertexBufferSize=DEFAULT_VB_SIZE;
 	}
 
 	// Create a new vb if one doesn't exist currently
-	if (!_DynamicDX8VertexBuffer) {
-		unsigned usage=DX8VertexBufferClass::USAGE_DYNAMIC;
-		if (DX8Wrapper::Get_Current_Caps()->Support_NPatches()) {
-			usage|=DX8VertexBufferClass::USAGE_NPATCHES;
+	if (!_DynamicGfxVertexBuffer) {
+		unsigned usage=GfxVertexBufferClass::USAGE_DYNAMIC;
+		if (GfxWrapper::Get_Current_Caps()->Support_NPatches()) {
+			usage|=GfxVertexBufferClass::USAGE_NPATCHES;
 		}
 
-		_DynamicDX8VertexBuffer=NEW_REF(DX8VertexBufferClass,(
+		_DynamicGfxVertexBuffer=NEW_REF(GfxVertexBufferClass,(
 			dynamic_fvf_type,
-			_DynamicDX8VertexBufferSize,
-			(DX8VertexBufferClass::UsageType)usage));
-		_DynamicDX8VertexBufferOffset=0;
+			_DynamicGfxVertexBufferSize,
+			(GfxVertexBufferClass::UsageType)usage));
+		_DynamicGfxVertexBufferOffset=0;
 	}
 
 	// Any room at the end of the buffer?
-	if (((unsigned)VertexCount+_DynamicDX8VertexBufferOffset)>_DynamicDX8VertexBufferSize) {
-		_DynamicDX8VertexBufferOffset=0;
+	if (((unsigned)VertexCount+_DynamicGfxVertexBufferOffset)>_DynamicGfxVertexBufferSize) {
+		_DynamicGfxVertexBufferOffset=0;
 	}
 
-	REF_PTR_SET(VertexBuffer,_DynamicDX8VertexBuffer);
-	VertexBufferOffset=_DynamicDX8VertexBufferOffset;
+	REF_PTR_SET(VertexBuffer,_DynamicGfxVertexBuffer);
+	VertexBufferOffset=_DynamicGfxVertexBufferOffset;
 }
 
 void DynamicVBAccessClass::Allocate_Sorting_Dynamic_Buffer()
@@ -828,9 +828,9 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 	:
 	DynamicVBAccess(dynamic_vb_access_)
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	switch (DynamicVBAccess->Get_Type()) {
-	case BUFFER_TYPE_DYNAMIC_DX8:
+	case BUFFER_TYPE_DYNAMIC_GFX:
 #ifdef VERTEX_BUFFER_LOG
 		{
 		WWASSERT(!dx8_lock);
@@ -844,13 +844,13 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 			fvf_name));
 		}
 #endif
-		WWASSERT(_DynamicDX8VertexBuffer);
-//		WWASSERT(!_DynamicDX8VertexBuffer->Engine_Refs());
+		WWASSERT(_DynamicGfxVertexBuffer);
+//		WWASSERT(!_DynamicGfxVertexBuffer->Engine_Refs());
 
-		DX8_Assert();
+		Gfx_Assert();
 		// Lock with discard contents if the buffer offset is zero
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_DX8_Vertex_Buffer()->Lock(
-			DynamicVBAccess->VertexBufferOffset*_DynamicDX8VertexBuffer->FVF_Info().Get_FVF_Size(),
+		Gfx_ErrorCode(static_cast<GfxVertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_Gfx_Vertex_Buffer()->Lock(
+			DynamicVBAccess->VertexBufferOffset*_DynamicGfxVertexBuffer->FVF_Info().Get_FVF_Size(),
 			DynamicVBAccess->Get_Vertex_Count()*DynamicVBAccess->VertexBuffer->FVF_Info().Get_FVF_Size(),
 			(unsigned char**)&Vertices,
 			GFXLOCK_NOSYSLOCK | (!DynamicVBAccess->VertexBufferOffset ? GFXLOCK_DISCARD : GFXLOCK_NOOVERWRITE)));
@@ -870,16 +870,16 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 
 DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 {
-	DX8_THREAD_ASSERT();
+	GFX_THREAD_ASSERT();
 	switch (DynamicVBAccess->Get_Type()) {
-	case BUFFER_TYPE_DYNAMIC_DX8:
+	case BUFFER_TYPE_DYNAMIC_GFX:
 #ifdef VERTEX_BUFFER_LOG
 		dx8_lock--;
 		WWASSERT(!dx8_lock);
 		WWDEBUG_SAY(("DynamicVertexBuffer->Unlock()"));
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
+		Gfx_Assert();
+		Gfx_ErrorCode(static_cast<GfxVertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_Gfx_Vertex_Buffer()->Unlock());
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		break;
@@ -894,11 +894,11 @@ DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 void DynamicVBAccessClass::_Reset(bool frame_changed)
 {
 	_DynamicSortingVertexArrayOffset=0;
-	if (frame_changed) _DynamicDX8VertexBufferOffset=0;
+	if (frame_changed) _DynamicGfxVertexBufferOffset=0;
 }
 
 unsigned short DynamicVBAccessClass::Get_Default_Vertex_Count()
 {
-	return _DynamicDX8VertexBufferSize;
+	return _DynamicGfxVertexBufferSize;
 }
 

@@ -46,10 +46,10 @@
 ** This file is used for conversions between GFXFORMAT and WW3DFormat.
 */
 
-GFXFORMAT WW3DFormat_To_D3DFormat(WW3DFormat ww3d_format);
-WW3DFormat D3DFormat_To_WW3DFormat(GFXFORMAT d3d_format);
+GFXFORMAT WW3DFormat_To_GfxFormat(WW3DFormat ww3d_format);
+WW3DFormat GfxFormat_To_WW3DFormat(GFXFORMAT d3d_format);
 
-GFXFORMAT WW3DZFormat_To_D3DFormat(WW3DZFormat ww3d_zformat);
-WW3DZFormat D3DFormat_To_WW3DZFormat(GFXFORMAT d3d_format);
+GFXFORMAT WW3DZFormat_To_GfxFormat(WW3DZFormat ww3d_zformat);
+WW3DZFormat GfxFormat_To_WW3DZFormat(GFXFORMAT d3d_format);
 
-void Init_D3D_To_WW3_Conversion();
+void Init_Gfx_To_WW3_Conversion();

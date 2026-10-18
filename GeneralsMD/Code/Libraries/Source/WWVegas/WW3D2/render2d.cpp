@@ -48,13 +48,13 @@
 #include "texture.h"
 #include "WWMath/matrix4.h"
 #include "WWMath/matrix3d.h"
-#include "dx8wrapper.h"
-#include "dx8indexbuffer.h"
-#include "dx8vertexbuffer.h"
+#include "gfxwrapper.h"
+#include "gfxindexbuffer.h"
+#include "gfxvertexbuffer.h"
 #include "sortingrenderer.h"
 #include "vertmaterial.h"
-#include "dx8fvf.h"
-#include "dx8caps.h"
+#include "gfxfvf.h"
+#include "gfxcaps.h"
 #include "WWDebug/wwprofile.h"
 #include "WWDebug/wwmemlog.h"
 #include "assetmgr.h"
@@ -609,8 +609,8 @@ void Render2DClass::Render()
 	Matrix4x4 view,proj;
 	Matrix4x4 identity(true);
 
-	DX8Wrapper::Get_Transform(GFXTS_VIEW,view);
-	DX8Wrapper::Get_Transform(GFXTS_PROJECTION,proj);
+	GfxWrapper::Get_Transform(GFXTS_VIEW,view);
+	GfxWrapper::Get_Transform(GFXTS_PROJECTION,proj);
 
 	//
 	//	Configure the viewport for entire screen
@@ -626,17 +626,17 @@ void Render2DClass::Render()
 	vp.min_z		= 0;
 	vp.max_z		= 1;
 	Renderer::Set_Viewport(vp);
-	DX8Wrapper::Set_Texture(0,Texture);
+	GfxWrapper::Set_Texture(0,Texture);
 
 	VertexMaterialClass *vm=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	DX8Wrapper::Set_Material(vm);
+	GfxWrapper::Set_Material(vm);
 	REF_PTR_RELEASE(vm);
 
-	DX8Wrapper::Set_World_Identity();
-	DX8Wrapper::Set_View_Identity();
-	DX8Wrapper::Set_Transform(GFXTS_PROJECTION,identity);
+	GfxWrapper::Set_World_Identity();
+	GfxWrapper::Set_View_Identity();
+	GfxWrapper::Set_Transform(GFXTS_PROJECTION,identity);
 
-	DynamicVBAccessClass vb(BUFFER_TYPE_DYNAMIC_DX8,dynamic_fvf_type,Vertices.Count());
+	DynamicVBAccessClass vb(BUFFER_TYPE_DYNAMIC_GFX,dynamic_fvf_type,Vertices.Count());
 	{
 		DynamicVBAccessClass::WriteLockClass Lock(&vb);
 		const FVFInfoClass &fi=vb.FVF_Info();
@@ -653,7 +653,7 @@ void Render2DClass::Render()
 		}
 	}
 
-	DynamicIBAccessClass ib(BUFFER_TYPE_DYNAMIC_DX8,Indices.Count());
+	DynamicIBAccessClass ib(BUFFER_TYPE_DYNAMIC_GFX,Indices.Count());
 	{
 		DynamicIBAccessClass::WriteLockClass Lock(&ib);
 		unsigned short *mem=Lock.Get_Index_Array();
@@ -661,45 +661,45 @@ void Render2DClass::Render()
 			mem[i]=Indices[i];
 	}
 
-	DX8Wrapper::Set_Vertex_Buffer(vb);
-	DX8Wrapper::Set_Index_Buffer(ib,0);
+	GfxWrapper::Set_Vertex_Buffer(vb);
+	GfxWrapper::Set_Index_Buffer(ib,0);
 
 	if (IsGrayScale)
 	{
 		//special case added to draw grayscale non-alpha blended images.
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of all regular W3D states.
-		if (DX8Wrapper::Get_Current_Caps()->Support_Dot3())
+		GfxWrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of all regular W3D states.
+		if (GfxWrapper::Get_Current_Caps()->Support_Dot3())
 		{
 			//Override W3D states with customizations for grayscale
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_TEXTUREFACTOR, 0x80A5CA8E);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG0, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MULTIPLYADD);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_TEXTUREFACTOR, 0x80A5CA8E);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG0, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MULTIPLYADD);
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_CURRENT);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_TFACTOR);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_DOTPRODUCT3);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_CURRENT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_TFACTOR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_DOTPRODUCT3);
 		}
 		else
 		{
 			//doesn't have DOT3 blend mode so fake it another way.
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_TEXTUREFACTOR, 0x60606060);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MODULATE);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_TEXTUREFACTOR, 0x60606060);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MODULATE);
 
 			// TheSuperHackers @bugfix Stubbjax 08/01/2026 Fix possible greyscale rendering issues on hardware without DOT3 support.
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_DISABLE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_DISABLE);
 		}
 	}
 	else
-		DX8Wrapper::Set_Shader(Shader);
-	DX8Wrapper::Draw_Triangles(0,Indices.Count()/3,0,Vertices.Count());
+		GfxWrapper::Set_Shader(Shader);
+	GfxWrapper::Draw_Triangles(0,Indices.Count()/3,0,Vertices.Count());
 
-	DX8Wrapper::Set_Transform(GFXTS_VIEW,view);
-	DX8Wrapper::Set_Transform(GFXTS_PROJECTION,proj);
+	GfxWrapper::Set_Transform(GFXTS_VIEW,view);
+	GfxWrapper::Set_Transform(GFXTS_PROJECTION,proj);
 	if (IsGrayScale)
 		ShaderClass::Invalidate();	//force both stages to be reset.
 

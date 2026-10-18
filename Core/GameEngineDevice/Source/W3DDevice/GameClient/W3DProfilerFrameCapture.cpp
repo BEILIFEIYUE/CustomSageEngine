@@ -20,7 +20,7 @@
 
 #include "../../../Include/W3DDevice/GameClient/W3DProfilerFrameCapture.h"
 
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/surfaceclass.h"
 #include "WW3D2/texture.h"
 #include "WW3D2/ww3d.h"
@@ -37,7 +37,7 @@ W3DProfilerFrameCapture::~W3DProfilerFrameCapture()
 {
 	if (m_swizzleShader)
 	{
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_swizzleShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_swizzleShader);
 		m_swizzleShader = 0;
 	}
 }
@@ -81,7 +81,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 		if (FAILED(hr))
 			return;
 
-		hr = DX8Wrapper::_Get_D3D_Device8()->CreatePixelShader((DWORD *)compiledShader->GetBufferPointer(), &m_swizzleShader);
+		hr = GfxWrapper::_Get_Gfx_Device()->CreatePixelShader((DWORD *)compiledShader->GetBufferPointer(), &m_swizzleShader);
 		compiledShader->Release();
 
 		if (FAILED(hr))
@@ -89,7 +89,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	}
 
 	// allocate render target
-	TextureClass *renderTarget = DX8Wrapper::Create_Render_Target(PROFILER_FRAME_IMAGE_SIZE, PROFILER_FRAME_IMAGE_SIZE, WW3D_FORMAT_A8R8G8B8);
+	TextureClass *renderTarget = GfxWrapper::Create_Render_Target(PROFILER_FRAME_IMAGE_SIZE, PROFILER_FRAME_IMAGE_SIZE, WW3D_FORMAT_A8R8G8B8);
 	if (!renderTarget)
 		return;
 
@@ -104,7 +104,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	}
 
 	// get the backbuffer
-	SurfaceClass *backBuffer = DX8Wrapper::_Get_DX8_Back_Buffer();
+	SurfaceClass *backBuffer = GfxWrapper::_Get_Gfx_Back_Buffer();
 	if (!backBuffer)
 	{
 		REF_PTR_RELEASE(surfaceClass);
@@ -112,7 +112,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 		return;
 	}
 
-	GfxSurface *backBufferSurface = backBuffer->Peek_D3D_Surface();
+	GfxSurface *backBufferSurface = backBuffer->Peek_Gfx_Surface();
 	GFXSURFACE_DESC backBufferSurfaceDesc;
 	HRESULT hr = backBufferSurface->GetDesc(&backBufferSurfaceDesc);
 	if (FAILED(hr))
@@ -125,7 +125,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 
 	// allocate intermediate texture
 	GfxTexture *intermediateTexture = nullptr;
-	hr = DX8Wrapper::_Get_D3D_Device8()->CreateTexture(
+	hr = GfxWrapper::_Get_Gfx_Device()->CreateTexture(
 		backBufferSurfaceDesc.Width,
 		backBufferSurfaceDesc.Height,
 		1,
@@ -152,7 +152,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 		intermediateTexture->Release();
 		return;
 	}
-	DX8Wrapper::_Copy_DX8_Rects(backBufferSurface, nullptr, 0, intermediateTextureSurface, nullptr);
+	GfxWrapper::_Copy_Gfx_Rects(backBufferSurface, nullptr, 0, intermediateTextureSurface, nullptr);
 	intermediateTextureSurface->Release();
 	intermediateTextureSurface = nullptr;
 
@@ -161,12 +161,12 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	REF_PTR_RELEASE(backBuffer);
 
 	// set render target to a small surface
-	GfxSurface *smallRenderTargetSurface = renderTarget->Get_D3D_Surface_Level();
+	GfxSurface *smallRenderTargetSurface = renderTarget->Get_Gfx_Surface_Level();
 	WWASSERT(smallRenderTargetSurface != nullptr);
-	DX8Wrapper::Set_Render_Target(smallRenderTargetSurface, false);
+	GfxWrapper::Set_Render_Target(smallRenderTargetSurface, false);
 
 	// set viewport
-	GfxDevice *device = DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice *device = GfxWrapper::_Get_Gfx_Device();
 	GFXVIEWPORT restoreViewport;
 	device->GetViewport(&restoreViewport);
 
@@ -180,10 +180,10 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	viewport.Height = smallRenderDesc.Height;
 	viewport.MinZ = 0.0f;
 	viewport.MaxZ = 1.0f;
-	DX8Wrapper::Set_Viewport(&viewport);
+	GfxWrapper::Set_Viewport(&viewport);
 
 	// bind swizzle shader
-	DX8Wrapper::Set_Pixel_Shader(m_swizzleShader);
+	GfxWrapper::Set_Pixel_Shader(m_swizzleShader);
 	static const Real kMaskR[4] = {1.0f, 0.0f, 0.0f, 0.0f};
 	static const Real kMaskG[4] = {0.0f, 1.0f, 0.0f, 0.0f};
 	static const Real kMaskB[4] = {0.0f, 0.0f, 1.0f, 0.0f};
@@ -205,22 +205,22 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	vtx[1] = {right, top,    0.0f, 1.0f, 1.0f, 0.0f};
 	vtx[2] = {left,  bottom, 0.0f, 1.0f, 0.0f, 1.0f};
 	vtx[3] = {left,  top,    0.0f, 1.0f, 0.0f, 0.0f};
-	DX8Wrapper::Set_DX8_Texture(0, intermediateTexture);
-	DX8Wrapper::Set_Vertex_Shader(GFXFVF_XYZRHW | GFXFVF_TEX1);
+	GfxWrapper::Set_Gfx_Texture(0, intermediateTexture);
+	GfxWrapper::Set_Vertex_Shader(GFXFVF_XYZRHW | GFXFVF_TEX1);
 	device->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, vtx, sizeof(QuadVertex));
-	DX8Wrapper::Set_Pixel_Shader(0);
-	DX8Wrapper::Set_DX8_Texture(0, nullptr);
-	DX8Wrapper::Set_Viewport(&restoreViewport);
-	DX8Wrapper::Set_Render_Target(static_cast<GfxSurface *>(nullptr));
+	GfxWrapper::Set_Pixel_Shader(0);
+	GfxWrapper::Set_Gfx_Texture(0, nullptr);
+	GfxWrapper::Set_Viewport(&restoreViewport);
+	GfxWrapper::Set_Render_Target(static_cast<GfxSurface *>(nullptr));
 
 	// copy the small surface pixels from GPU to CPU
 	RECT srcRect = { 0, 0, PROFILER_FRAME_IMAGE_SIZE, smallRenderDesc.Height };
 	POINT dstPoint = { 0, 0 };
-	DX8Wrapper::_Copy_DX8_Rects(
+	GfxWrapper::_Copy_Gfx_Rects(
 		smallRenderTargetSurface,
 		&srcRect,
 		1,
-		surfaceClass->Peek_D3D_Surface(),
+		surfaceClass->Peek_Gfx_Surface(),
 		&dstPoint);
 	smallRenderTargetSurface->Release();
 

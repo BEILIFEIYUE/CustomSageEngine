@@ -41,12 +41,12 @@
 
 #include "WWLib/always.h"
 #include "texture.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 #include "ww3dformat.h"
-#include "dx8list.h"
+#include "gfxlist.h"
 #include "WWLib/multilist.h"
 
-class DX8TextureManagerClass;
+class GfxTextureManagerClass;
 
 class TextureTrackerClass : public MultiListObjectClass
 {
@@ -69,7 +69,7 @@ public:
 
 	void Release()
 	{
-		Texture->Set_D3D_Base_Texture(nullptr);
+		Texture->Set_Gfx_Base_Texture(nullptr);
 	}
 
 	TextureBaseClass* Get_Texture() const { return Texture; }
@@ -83,10 +83,10 @@ protected:
 	TextureBaseClass *Texture;
 };
 
-class DX8TextureTrackerClass : public TextureTrackerClass
+class GfxTextureTrackerClass : public TextureTrackerClass
 {
 public:
-	DX8TextureTrackerClass
+	GfxTextureTrackerClass
 	(
 		unsigned int w,
 		unsigned int h,
@@ -101,10 +101,10 @@ public:
 
 	virtual void Recreate() const override
 	{
-		WWASSERT(Texture->Peek_D3D_Base_Texture()==nullptr);
+		WWASSERT(Texture->Peek_Gfx_Base_Texture()==nullptr);
 		Texture->Poke_Texture
 		(
-			DX8Wrapper::_Create_DX8_Texture
+			GfxWrapper::_Create_Gfx_Texture
 			(
 				Width,
 				Height,
@@ -121,10 +121,10 @@ private:
 	bool RenderTarget;
 };
 
-class DX8ZTextureTrackerClass : public TextureTrackerClass
+class GfxZTextureTrackerClass : public TextureTrackerClass
 {
 public:
-	DX8ZTextureTrackerClass
+	GfxZTextureTrackerClass
 	(
 		unsigned int w,
 		unsigned int h,
@@ -138,10 +138,10 @@ public:
 
 	virtual void Recreate() const override
 	{
-		WWASSERT(Texture->Peek_D3D_Base_Texture()==nullptr);
+		WWASSERT(Texture->Peek_Gfx_Base_Texture()==nullptr);
 		Texture->Poke_Texture
 		(
-			DX8Wrapper::_Create_DX8_ZTexture
+			GfxWrapper::_Create_Gfx_ZTexture
 			(
 				Width,
 				Height,
@@ -158,7 +158,7 @@ private:
 };
 
 
-class DX8TextureManagerClass
+class GfxTextureManagerClass
 {
 public:
 	static void Shutdown();

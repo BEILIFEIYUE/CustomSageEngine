@@ -766,7 +766,7 @@ void GameEngine::init()
 	}
 	catch (ErrorCode ec)
 	{
-		if (ec == ERROR_INVALID_D3D)
+		if (ec == ERROR_INVALID_GFX)
 		{
 			RELEASE_CRASHLOCALIZED("ERROR:D3DFailurePrompt", "ERROR:D3DFailureMessage");
 		}
@@ -947,7 +947,7 @@ void GameEngine::update()
 }
 
 // Horrible reference, but we really, really need to know if we are windowed.
-extern bool DX8Wrapper_IsWindowed;
+extern bool GfxWrapper_IsWindowed;
 extern HWND ApplicationHWnd;
 
 /** -----------------------------------------------------------------------------------------------

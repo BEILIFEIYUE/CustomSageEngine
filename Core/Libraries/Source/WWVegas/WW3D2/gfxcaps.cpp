@@ -38,8 +38,8 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "WWLib/always.h"
-#include "dx8caps.h"
-#include "dx8wrapper.h"
+#include "gfxcaps.h"
+#include "gfxwrapper.h"
 #include "formconv.h"
 #pragma warning (disable : 4201)		// nonstandard extension - nameless struct
 #include <windows.h>
@@ -64,9 +64,9 @@ static const char* const VendorNames[]={
 	"Rendition",
 	"VMware",
 };
-static_assert(ARRAY_SIZE(VendorNames) == DX8Caps::VENDOR_COUNT, "Incorrect array size");
+static_assert(ARRAY_SIZE(VendorNames) == GfxCaps::VENDOR_COUNT, "Incorrect array size");
 
-DX8Caps::VendorIdType DX8Caps::Define_Vendor(unsigned vendor_id)
+GfxCaps::VendorIdType GfxCaps::Define_Vendor(unsigned vendor_id)
 {
 	switch (vendor_id) {
 	case 0x3d3d:
@@ -222,7 +222,7 @@ static const char* DeviceNamesIntel[]={
 	"i815"
 };
 
-DX8Caps::DeviceTypeATI DX8Caps::Get_ATI_Device(unsigned device_id)
+GfxCaps::DeviceTypeATI GfxCaps::Get_ATI_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x4754: return DEVICE_ATI_RAGE_II;
@@ -323,7 +323,7 @@ DX8Caps::DeviceTypeATI DX8Caps::Get_ATI_Device(unsigned device_id)
 	}
 }
 
-DX8Caps::DeviceType3DLabs DX8Caps::Get_3DLabs_Device(unsigned device_id)
+GfxCaps::DeviceType3DLabs GfxCaps::Get_3DLabs_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x0001: return DEVICE_3DLABS_300SX;
@@ -346,7 +346,7 @@ DX8Caps::DeviceType3DLabs DX8Caps::Get_3DLabs_Device(unsigned device_id)
 	}
 }
 
-DX8Caps::DeviceTypeNVidia DX8Caps::Get_NVidia_Device(unsigned device_id)
+GfxCaps::DeviceTypeNVidia GfxCaps::Get_NVidia_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x0250: return DEVICE_NVIDIA_GEFORCE4_TI_4600;
@@ -403,7 +403,7 @@ DX8Caps::DeviceTypeNVidia DX8Caps::Get_NVidia_Device(unsigned device_id)
 }
 
 
-DX8Caps::DeviceType3Dfx DX8Caps::Get_3Dfx_Device(unsigned device_id)
+GfxCaps::DeviceType3Dfx GfxCaps::Get_3Dfx_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x0009: return DEVICE_3DFX_VOODOO_5500_AGP;
@@ -418,7 +418,7 @@ DX8Caps::DeviceType3Dfx DX8Caps::Get_3Dfx_Device(unsigned device_id)
 	}
 }
 
-DX8Caps::DeviceTypeMatrox DX8Caps::Get_Matrox_Device(unsigned device_id)
+GfxCaps::DeviceTypeMatrox GfxCaps::Get_Matrox_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x2527: return DEVICE_MATROX_G550;
@@ -438,7 +438,7 @@ DX8Caps::DeviceTypeMatrox DX8Caps::Get_Matrox_Device(unsigned device_id)
 	}
 }
 
-DX8Caps::DeviceTypePowerVR DX8Caps::Get_PowerVR_Device(unsigned device_id)
+GfxCaps::DeviceTypePowerVR GfxCaps::Get_PowerVR_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x0010: return DEVICE_POWERVR_KYRO;
@@ -446,7 +446,7 @@ DX8Caps::DeviceTypePowerVR DX8Caps::Get_PowerVR_Device(unsigned device_id)
 	}
 }
 
-DX8Caps::DeviceTypeS3 DX8Caps::Get_S3_Device(unsigned device_id)
+GfxCaps::DeviceTypeS3 GfxCaps::Get_S3_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x8C10: return DEVICE_S3_SAVAGE_MX;
@@ -456,7 +456,7 @@ DX8Caps::DeviceTypeS3 DX8Caps::Get_S3_Device(unsigned device_id)
 	}
 }
 
-DX8Caps::DeviceTypeIntel DX8Caps::Get_Intel_Device(unsigned device_id)
+GfxCaps::DeviceTypeIntel GfxCaps::Get_Intel_Device(unsigned device_id)
 {
 	switch (device_id) {
 	case 0x7123: return DEVICE_INTEL_810;
@@ -466,9 +466,9 @@ DX8Caps::DeviceTypeIntel DX8Caps::Get_Intel_Device(unsigned device_id)
 	}
 }
 
-DX8Caps::DX8Caps(
+GfxCaps::GfxCaps(
 	GfxAdapter* direct3d,
-	GfxDevice* D3DDevice,
+	GfxDevice* Gfx_Device,
 	WW3DFormat display_format,
 	const GFXADAPTER_IDENTIFIER& adapter_id)
 	:
@@ -476,11 +476,11 @@ DX8Caps::DX8Caps(
 	MaxDisplayWidth(0),
 	MaxDisplayHeight(0)
 {
-	Init_Caps(D3DDevice);
+	Init_Caps(Gfx_Device);
 	Compute_Caps(display_format, adapter_id);
 }
 
-DX8Caps::DX8Caps(
+GfxCaps::GfxCaps(
 	GfxAdapter* direct3d,
 	const GFXCAPS& caps,
 	WW3DFormat display_format,
@@ -502,7 +502,7 @@ DX8Caps::DX8Caps(
 
 //Don't really need this but I added this function to free static variables so
 //they don't show up in our memory manager as a leak. -MW 7-22-03
-void DX8Caps::Shutdown()
+void GfxCaps::Shutdown()
 {
 	CapsWorkString.Release_Resources();
 }
@@ -513,16 +513,16 @@ void DX8Caps::Shutdown()
 //
 // ----------------------------------------------------------------------------
 
-void DX8Caps::Init_Caps(GfxDevice* D3DDevice)
+void GfxCaps::Init_Caps(GfxDevice* Gfx_Device)
 {
-	D3DDevice->SetRenderState(GFXRS_SOFTWAREVERTEXPROCESSING,TRUE);
-	DX8CALL(GetDeviceCaps(&Caps));
+	Gfx_Device->SetRenderState(GFXRS_SOFTWAREVERTEXPROCESSING,TRUE);
+	GFXCALL(GetDeviceCaps(&Caps));
 
 	if ((Caps.DevCaps&GFXDEVCAPS_HWTRANSFORMANDLIGHT)==GFXDEVCAPS_HWTRANSFORMANDLIGHT) {
 		SupportTnL=true;
 
-		D3DDevice->SetRenderState(GFXRS_SOFTWAREVERTEXPROCESSING,FALSE);
-		DX8CALL(GetDeviceCaps(&Caps));
+		Gfx_Device->SetRenderState(GFXRS_SOFTWAREVERTEXPROCESSING,FALSE);
+		GFXCALL(GetDeviceCaps(&Caps));
 	} else {
 		SupportTnL=false;
 	}
@@ -533,9 +533,9 @@ void DX8Caps::Init_Caps(GfxDevice* D3DDevice)
 // Compute the caps bits
 //
 // ----------------------------------------------------------------------------
-void DX8Caps::Compute_Caps(WW3DFormat display_format, const GFXADAPTER_IDENTIFIER& adapter_id)
+void GfxCaps::Compute_Caps(WW3DFormat display_format, const GFXADAPTER_IDENTIFIER& adapter_id)
 {
-//	Init_Caps(D3DDevice);
+//	Init_Caps(Gfx_Device);
 
 	CanDoMultiPass=true;
 	IsFogAllowed=true;
@@ -674,7 +674,7 @@ void DX8Caps::Compute_Caps(WW3DFormat display_format, const GFXADAPTER_IDENTIFIE
 //
 // ----------------------------------------------------------------------------
 
-void DX8Caps::Check_Bumpmap_Support(const GFXCAPS& caps)
+void GfxCaps::Check_Bumpmap_Support(const GFXCAPS& caps)
 {
 	SupportBumpEnvmap=!!(caps.TextureOpCaps & GFXTEXOPCAPS_BUMPENVMAP);
 	SupportBumpEnvmapLuminance=!!(caps.TextureOpCaps & GFXTEXOPCAPS_BUMPENVMAPLUMINANCE);
@@ -688,7 +688,7 @@ void DX8Caps::Check_Bumpmap_Support(const GFXCAPS& caps)
 //
 // ----------------------------------------------------------------------------
 
-void DX8Caps::Check_Texture_Compression_Support(const GFXCAPS& caps)
+void GfxCaps::Check_Texture_Compression_Support(const GFXCAPS& caps)
 {
 	SupportDXTC=SupportTextureFormat[WW3D_FORMAT_DXT1]|
 		SupportTextureFormat[WW3D_FORMAT_DXT2]|
@@ -698,7 +698,7 @@ void DX8Caps::Check_Texture_Compression_Support(const GFXCAPS& caps)
 	DXLOG(("Texture compression support: %s\r\n",SupportDXTC ? "Yes" : "No"));
 }
 
-void DX8Caps::Check_Texture_Format_Support(WW3DFormat display_format,const GFXCAPS& caps)
+void GfxCaps::Check_Texture_Format_Support(WW3DFormat display_format,const GFXCAPS& caps)
 {
 	if (display_format==WW3D_FORMAT_UNKNOWN) {
 		for (unsigned i=0;i<WW3D_FORMAT_COUNT;++i) {
@@ -706,7 +706,7 @@ void DX8Caps::Check_Texture_Format_Support(WW3DFormat display_format,const GFXCA
 		}
 		return;
 	}
-	GFXFORMAT d3d_display_format=WW3DFormat_To_D3DFormat(display_format);
+	GFXFORMAT d3d_display_format=WW3DFormat_To_GfxFormat(display_format);
 	for (unsigned i=0;i<WW3D_FORMAT_COUNT;++i) {
 		if (i==WW3D_FORMAT_UNKNOWN) {
 			SupportTextureFormat[i]=false;
@@ -720,7 +720,7 @@ void DX8Caps::Check_Texture_Format_Support(WW3DFormat display_format,const GFXCA
 					d3d_display_format,
 					0,
 					GFXRTYPE_TEXTURE,
-					WW3DFormat_To_D3DFormat(format)));
+					WW3DFormat_To_GfxFormat(format)));
 			if (SupportTextureFormat[i]) {
 				StringClass name(0,true);
 				Get_WW3D_Format_Name(format,name);
@@ -730,7 +730,7 @@ void DX8Caps::Check_Texture_Format_Support(WW3DFormat display_format,const GFXCA
 	}
 }
 
-void DX8Caps::Check_Render_To_Texture_Support(WW3DFormat display_format,const GFXCAPS& caps)
+void GfxCaps::Check_Render_To_Texture_Support(WW3DFormat display_format,const GFXCAPS& caps)
 {
 	if (display_format==WW3D_FORMAT_UNKNOWN) {
 		for (unsigned i=0;i<WW3D_FORMAT_COUNT;++i) {
@@ -738,7 +738,7 @@ void DX8Caps::Check_Render_To_Texture_Support(WW3DFormat display_format,const GF
 		}
 		return;
 	}
-	GFXFORMAT d3d_display_format=WW3DFormat_To_D3DFormat(display_format);
+	GFXFORMAT d3d_display_format=WW3DFormat_To_GfxFormat(display_format);
 	for (unsigned i=0;i<WW3D_FORMAT_COUNT;++i) {
 		if (i==WW3D_FORMAT_UNKNOWN) {
 			SupportRenderToTextureFormat[i]=false;
@@ -752,7 +752,7 @@ void DX8Caps::Check_Render_To_Texture_Support(WW3DFormat display_format,const GF
 					d3d_display_format,
 					GFXUSAGE_RENDERTARGET,
 					GFXRTYPE_TEXTURE,
-					WW3DFormat_To_D3DFormat(format)));
+					WW3DFormat_To_GfxFormat(format)));
 			if (SupportRenderToTextureFormat[i]) {
 				StringClass name(0,true);
 				Get_WW3D_Format_Name(format,name);
@@ -766,7 +766,7 @@ void DX8Caps::Check_Render_To_Texture_Support(WW3DFormat display_format,const GF
 //! Check Depth Stencil Format Support
 /*! KJM
 */
-void DX8Caps::Check_Depth_Stencil_Support(WW3DFormat display_format, const GFXCAPS& caps)
+void GfxCaps::Check_Depth_Stencil_Support(WW3DFormat display_format, const GFXCAPS& caps)
 {
 	if (display_format==WW3D_FORMAT_UNKNOWN)
 	{
@@ -777,7 +777,7 @@ void DX8Caps::Check_Depth_Stencil_Support(WW3DFormat display_format, const GFXCA
 		return;
 	}
 
-	GFXFORMAT d3d_display_format=WW3DFormat_To_D3DFormat(display_format);
+	GFXFORMAT d3d_display_format=WW3DFormat_To_GfxFormat(display_format);
 
 	for (unsigned i=0;i<WW3D_ZFORMAT_COUNT;++i)
 	{
@@ -797,7 +797,7 @@ void DX8Caps::Check_Depth_Stencil_Support(WW3DFormat display_format, const GFXCA
 					d3d_display_format,
 					GFXUSAGE_DEPTHSTENCIL,
 					GFXRTYPE_TEXTURE,
-					WW3DZFormat_To_D3DFormat(format)
+					WW3DZFormat_To_GfxFormat(format)
 				)
 			);
 
@@ -811,12 +811,12 @@ void DX8Caps::Check_Depth_Stencil_Support(WW3DFormat display_format, const GFXCA
 	}
 }
 
-void DX8Caps::Check_Maximum_Texture_Support(const GFXCAPS& caps)
+void GfxCaps::Check_Maximum_Texture_Support(const GFXCAPS& caps)
 {
 	MaxSimultaneousTextures=caps.MaxSimultaneousTextures;
 }
 
-void DX8Caps::Check_Shader_Support(const GFXCAPS& caps)
+void GfxCaps::Check_Shader_Support(const GFXCAPS& caps)
 {
 	VertexShaderVersion=caps.VertexShaderVersion;
 	PixelShaderVersion=caps.PixelShaderVersion;
@@ -825,7 +825,7 @@ void DX8Caps::Check_Shader_Support(const GFXCAPS& caps)
 		(PixelShaderVersion>>8)&0xff,PixelShaderVersion&0xff));
 }
 
-void DX8Caps::Check_Driver_Version_Status()
+void GfxCaps::Check_Driver_Version_Status()
 {
 	DriverVersionStatus=DRIVER_STATUS_UNKNOWN;
 
@@ -991,7 +991,7 @@ void DX8Caps::Check_Driver_Version_Status()
 	}
 }
 
-bool DX8Caps::Is_Valid_Display_Format(int width, int height, WW3DFormat format)
+bool GfxCaps::Is_Valid_Display_Format(int width, int height, WW3DFormat format)
 {
 	// If nothing limits the maximum resolution, accept any resolution
 	if (MaxDisplayWidth==0 && MaxDisplayHeight==0) return true;
@@ -1007,7 +1007,7 @@ bool DX8Caps::Is_Valid_Display_Format(int width, int height, WW3DFormat format)
 //
 // ----------------------------------------------------------------------------
 
-void DX8Caps::Vendor_Specific_Hacks(const GFXADAPTER_IDENTIFIER& adapter_id)
+void GfxCaps::Vendor_Specific_Hacks(const GFXADAPTER_IDENTIFIER& adapter_id)
 {
 	if (VendorId==VENDOR_NVIDIA)
     {

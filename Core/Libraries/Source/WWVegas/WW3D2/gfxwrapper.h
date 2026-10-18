@@ -51,11 +51,11 @@
 #include "WW3D2/shader.h"
 #include "WWMath/vector4.h"
 #include "WWLib/cpudetect.h"
-#include "dx8caps.h"
+#include "gfxcaps.h"
 
 #include "texture.h"
-#include "dx8vertexbuffer.h"
-#include "dx8indexbuffer.h"
+#include "gfxvertexbuffer.h"
+#include "gfxindexbuffer.h"
 #include "WW3D2/vertmaterial.h"
 
 /*
@@ -75,9 +75,9 @@ const unsigned MAX_PIXEL_SHADER_CONSTANTS=8;
 const unsigned MAX_SHADOW_MAPS=1;
 
 enum {
-	BUFFER_TYPE_DX8,
+	BUFFER_TYPE_GFX,
 	BUFFER_TYPE_SORTING,
-	BUFFER_TYPE_DYNAMIC_DX8,
+	BUFFER_TYPE_DYNAMIC_GFX,
 	BUFFER_TYPE_DYNAMIC_SORTING,
 	BUFFER_TYPE_INVALID
 };
@@ -94,9 +94,9 @@ class TextureClass;
 class LightClass;
 class SurfaceClass;
 
-struct DX8FrameStatistics
+struct GfxFrameStatistics
 {
-	DX8FrameStatistics() :
+	GfxFrameStatistics() :
 		matrix_changes(0),
 		material_changes(0),
 		vertex_buffer_changes(0),
@@ -122,41 +122,41 @@ struct DX8FrameStatistics
 	unsigned draw_calls;
 };
 
-#define DX8_RECORD_MATRIX_CHANGE()				FrameStatistics.matrix_changes++
-#define DX8_RECORD_MATERIAL_CHANGE()			FrameStatistics.material_changes++
-#define DX8_RECORD_VERTEX_BUFFER_CHANGE()		FrameStatistics.vertex_buffer_changes++
-#define DX8_RECORD_INDEX_BUFFER_CHANGE()		FrameStatistics.index_buffer_changes++
-#define DX8_RECORD_LIGHT_CHANGE()				FrameStatistics.light_changes++
-#define DX8_RECORD_TEXTURE_CHANGE()				FrameStatistics.texture_changes++
-#define DX8_RECORD_RENDER_STATE_CHANGE()		FrameStatistics.render_state_changes++
-#define DX8_RECORD_TEXTURE_STAGE_STATE_CHANGE() FrameStatistics.texture_stage_state_changes++
-#define DX8_RECORD_DX8_CALLS()					FrameStatistics.dx8_calls++
-#define DX8_RECORD_DRAW_CALLS()					FrameStatistics.draw_calls++
+#define GFX_RECORD_MATRIX_CHANGE()				FrameStatistics.matrix_changes++
+#define GFX_RECORD_MATERIAL_CHANGE()			FrameStatistics.material_changes++
+#define GFX_RECORD_VERTEX_BUFFER_CHANGE()		FrameStatistics.vertex_buffer_changes++
+#define GFX_RECORD_INDEX_BUFFER_CHANGE()		FrameStatistics.index_buffer_changes++
+#define GFX_RECORD_LIGHT_CHANGE()				FrameStatistics.light_changes++
+#define GFX_RECORD_TEXTURE_CHANGE()				FrameStatistics.texture_changes++
+#define GFX_RECORD_RENDER_STATE_CHANGE()		FrameStatistics.render_state_changes++
+#define GFX_RECORD_TEXTURE_STAGE_STATE_CHANGE() FrameStatistics.texture_stage_state_changes++
+#define GFX_RECORD_GFX_CALLS()					FrameStatistics.dx8_calls++
+#define GFX_RECORD_DRAW_CALLS()					FrameStatistics.draw_calls++
 
-extern bool _DX8SingleThreaded;
+extern bool _GfxSingleThreaded;
 
-void DX8_Assert();
-void Log_DX8_ErrorCode(unsigned res);
+void Gfx_Assert();
+void Log_Gfx_ErrorCode(unsigned res);
 
-WWINLINE void DX8_ErrorCode(unsigned res)
+WWINLINE void Gfx_ErrorCode(unsigned res)
 {
 	if (res==GFX_OK) return;
-	Log_DX8_ErrorCode(res);
+	Log_Gfx_ErrorCode(res);
 }
 
 // Converts a FLOAT to a DWORD for use in SetRenderState() calls
 inline DWORD F2DW(FLOAT f) { return *((DWORD*)&f); }
 
 #ifdef WWDEBUG
-#define DX8CALL_HRES(x,res) DX8_Assert(); res = DX8Wrapper::_Get_D3D_Device8()->x; DX8_ErrorCode(res); DX8Wrapper::Increment_DX8_CallCount();
-#define DX8CALL(x) DX8_Assert(); DX8_ErrorCode(DX8Wrapper::_Get_D3D_Device8()->x); DX8Wrapper::Increment_DX8_CallCount();
-#define DX8CALL_D3D(x) DX8_Assert(); DX8_ErrorCode(DX8Wrapper::_Get_D3D8()->x); DX8Wrapper::Increment_DX8_CallCount();
-#define DX8_THREAD_ASSERT() if (_DX8SingleThreaded) { WWASSERT_PRINT(DX8Wrapper::_Get_Main_Thread_ID()==ThreadClass::_Get_Current_Thread_ID(),"DX8Wrapper::DX8 calls must be called from the main thread!"); }
+#define GFXCALL_HRES(x,res) Gfx_Assert(); res = GfxWrapper::_Get_Gfx_Device()->x; Gfx_ErrorCode(res); GfxWrapper::Increment_Gfx_CallCount();
+#define GFXCALL(x) Gfx_Assert(); Gfx_ErrorCode(GfxWrapper::_Get_Gfx_Device()->x); GfxWrapper::Increment_Gfx_CallCount();
+#define GFXCALL_ADAPTER(x) Gfx_Assert(); Gfx_ErrorCode(GfxWrapper::_Get_Gfx_Adapter()->x); GfxWrapper::Increment_Gfx_CallCount();
+#define GFX_THREAD_ASSERT() if (_GfxSingleThreaded) { WWASSERT_PRINT(GfxWrapper::_Get_Main_Thread_ID()==ThreadClass::_Get_Current_Thread_ID(),"DX8Wrapper::DX8 calls must be called from the main thread!"); }
 #else
-#define DX8CALL_HRES(x,res) res = DX8Wrapper::_Get_D3D_Device8()->x; DX8Wrapper::Increment_DX8_CallCount();
-#define DX8CALL(x) DX8Wrapper::_Get_D3D_Device8()->x; DX8Wrapper::Increment_DX8_CallCount();
-#define DX8CALL_D3D(x) DX8Wrapper::_Get_D3D8()->x; DX8Wrapper::Increment_DX8_CallCount();
-#define DX8_THREAD_ASSERT() ;
+#define GFXCALL_HRES(x,res) res = GfxWrapper::_Get_Gfx_Device()->x; GfxWrapper::Increment_Gfx_CallCount();
+#define GFXCALL(x) GfxWrapper::_Get_Gfx_Device()->x; GfxWrapper::Increment_Gfx_CallCount();
+#define GFXCALL_ADAPTER(x) GfxWrapper::_Get_Gfx_Adapter()->x; GfxWrapper::Increment_Gfx_CallCount();
+#define GFX_THREAD_ASSERT() ;
 #endif
 
 
@@ -164,7 +164,7 @@ inline DWORD F2DW(FLOAT f) { return *((DWORD*)&f); }
 // EXTENDED_STATS collects additional timing statistics by turning off parts
 // of the 3D drawing system (terrain, objects, etc.)
 #ifdef EXTENDED_STATS
-class DX8_Stats
+class Gfx_Stats
 {
 public:
 	bool m_showingStats;
@@ -176,7 +176,7 @@ public:
 	int  m_debugLinesToShow;
 	int	 m_sleepTime;
 public:
-	DX8_Stats::DX8_Stats() {
+	Gfx_Stats::Gfx_Stats() {
 		m_disableConsole = m_showingStats = m_disableTerrain = m_disableWater = m_disableOverhead = m_disableObjects = false;
 		m_sleepTime = 0;
 		m_debugLinesToShow = -1; // -1 means show all expected lines of output
@@ -188,7 +188,7 @@ public:
 // This virtual interface was added for the Generals RTS.
 // It is called before resetting the dx8 device to ensure
 // that all dx8 resources are released.  Otherwise reset fails. jba.
-class DX8_CleanupHook
+class Gfx_CleanupHook
 {
 public:
 	virtual void ReleaseResources()=0;
@@ -221,14 +221,14 @@ struct RenderStateStruct
 };
 
 /**
-** DX8Wrapper
+** GfxWrapper
 **
 ** DX8 interface wrapper class.  This encapsulates the DX8 interface; adding redundant state
 ** detection, stat tracking, etc etc.  In general, we will wrap all DX8 calls with at least
 ** an WWINLINE function so that we can add stat tracking, etc if needed.  Direct access to the
 ** D3D device will require "friend" status and should be granted only in extreme circumstances :-)
 */
-class DX8Wrapper
+class GfxWrapper
 {
 	enum ChangedStates {
 		WORLD_CHANGED	=	1<<0,
@@ -270,13 +270,13 @@ class DX8Wrapper
 
 public:
 #ifdef EXTENDED_STATS
-	static DX8_Stats stats;
+	static Gfx_Stats stats;
 #endif
 
 	static bool Init(void * hwnd, bool lite = false);
 	static void Shutdown();
 
-	static void SetCleanupHook(DX8_CleanupHook *pCleanupHook) {m_pCleanupHook = pCleanupHook;};
+	static void SetCleanupHook(Gfx_CleanupHook *pCleanupHook) {m_pCleanupHook = pCleanupHook;};
 	/*
 	** Some WW3D sub-systems need to be initialized after the device is created and shutdown
 	** before the device is released.
@@ -313,7 +313,7 @@ public:
 	static void Set_Render_State(const RenderStateStruct& state);
 	static void Release_Render_State();
 
-	static void Set_DX8_Material(const GFXMATERIAL* mat);
+	static void Set_Gfx_Material(const GFXMATERIAL* mat);
 
 	static void Set_Gamma(float gamma,float bright,float contrast,bool calibrate=true,bool uselimit=true);
 
@@ -329,16 +329,16 @@ public:
 	static bool Is_World_Identity();
 	static bool Is_View_Identity();
 
-	// Note that *_DX8_Transform() functions take the matrix in DX8 format - transposed from Westwood convention.
+	// Note that *_Gfx_Transform() functions take the matrix in DX8 format - transposed from Westwood convention.
 
-	static void _Set_DX8_Transform(GFXTRANSFORMSTATETYPE transform, const GFXMATRIX& m);
-	static void _Get_DX8_Transform(GFXTRANSFORMSTATETYPE transform, GFXMATRIX& m);
+	static void _Set_Gfx_Transform(GFXTRANSFORMSTATETYPE transform, const GFXMATRIX& m);
+	static void _Get_Gfx_Transform(GFXTRANSFORMSTATETYPE transform, GFXMATRIX& m);
 
-	static void Set_DX8_Light(int index,GFXLIGHT* light);
-	static void Set_DX8_Render_State(GFXRENDERSTATETYPE state, unsigned value);
-	static void Set_DX8_Clip_Plane(DWORD Index, CONST float* pPlane);
-	static void Set_DX8_Texture_Stage_State(unsigned stage, GFXTEXTURESTAGESTATETYPE state, unsigned value);
-	static void Set_DX8_Texture(unsigned int stage, GfxBaseTexture* texture);
+	static void Set_Gfx_Light(int index,GFXLIGHT* light);
+	static void Set_Gfx_Render_State(GFXRENDERSTATETYPE state, unsigned value);
+	static void Set_Gfx_Clip_Plane(DWORD Index, CONST float* pPlane);
+	static void Set_Gfx_Texture_Stage_State(unsigned stage, GFXTEXTURESTAGESTATETYPE state, unsigned value);
+	static void Set_Gfx_Texture(unsigned int stage, GfxBaseTexture* texture);
 	static void Set_Light_Environment(LightEnvironmentClass* light_env);
 	static LightEnvironmentClass* Get_Light_Environment() { return Light_Environment; }
 	static void Set_Fog(bool enable, const Vector3 &color, float start, float end);
@@ -375,7 +375,7 @@ public:
 	** Resources
 	*/
 
-	static GfxVolumeTexture* _Create_DX8_Volume_Texture
+	static GfxVolumeTexture* _Create_Gfx_Volume_Texture
 	(
 		unsigned int width,
 		unsigned int height,
@@ -385,7 +385,7 @@ public:
 		GFXPOOL pool=GFXPOOL_MANAGED
 	);
 
-	static GfxCubeTexture* _Create_DX8_Cube_Texture
+	static GfxCubeTexture* _Create_Gfx_Cube_Texture
 	(
 		unsigned int width,
 		unsigned int height,
@@ -396,7 +396,7 @@ public:
 	);
 
 
-	static GfxTexture* _Create_DX8_ZTexture
+	static GfxTexture* _Create_Gfx_ZTexture
 	(
 		unsigned int width,
 		unsigned int height,
@@ -406,7 +406,7 @@ public:
 	);
 
 
-	static GfxTexture * _Create_DX8_Texture
+	static GfxTexture * _Create_Gfx_Texture
 	(
 		unsigned int width,
 		unsigned int height,
@@ -415,15 +415,15 @@ public:
 		GFXPOOL pool=GFXPOOL_MANAGED,
 		bool rendertarget=false
 	);
-	static GfxTexture * _Create_DX8_Texture(const char *filename, MipCountType mip_level_count);
-	static GfxTexture * _Create_DX8_Texture(GfxSurface *surface, MipCountType mip_level_count);
+	static GfxTexture * _Create_Gfx_Texture(const char *filename, MipCountType mip_level_count);
+	static GfxTexture * _Create_Gfx_Texture(GfxSurface *surface, MipCountType mip_level_count);
 
-	static GfxSurface * _Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format);
-	static GfxSurface * _Create_DX8_Surface(const char *filename);
-	static GfxSurface * _Get_DX8_Front_Buffer();
-	static SurfaceClass * _Get_DX8_Back_Buffer(unsigned int num=0);
+	static GfxSurface * _Create_Gfx_Surface(unsigned int width, unsigned int height, WW3DFormat format);
+	static GfxSurface * _Create_Gfx_Surface(const char *filename);
+	static GfxSurface * _Get_Gfx_Front_Buffer();
+	static SurfaceClass * _Get_Gfx_Back_Buffer(unsigned int num=0);
 
-	static void _Copy_DX8_Rects(
+	static void _Copy_Gfx_Rects(
 			GfxSurface* pSourceSurface,
 			CONST RECT* pSourceRectsArray,
 			UINT cRects,
@@ -432,7 +432,7 @@ public:
 	);
 
 	static void _Update_Texture(TextureClass *system, TextureClass *video);
-	static void Flush_DX8_Resource_Manager(unsigned int bytes=0);
+	static void Flush_Gfx_Resource_Manager(unsigned int bytes=0);
 	static unsigned int Get_Free_Texture_RAM();
 
 	static unsigned _Get_Main_Thread_ID() { return _MainThreadID; }
@@ -443,9 +443,9 @@ public:
 	*/
 	static void Begin_Statistics();
 	static void End_Statistics();
-	static const DX8FrameStatistics& Get_Last_Frame_Statistics();
+	static const GfxFrameStatistics& Get_Last_Frame_Statistics();
 	static unsigned long Get_FrameCount();
-	static void Increment_DX8_CallCount() { DX8_RECORD_DX8_CALLS(); }
+	static void Increment_Gfx_CallCount() { GFX_RECORD_GFX_CALLS(); }
 
 	// Needed by shader class
 	static bool						Get_Fog_Enable() { return FogEnable; }
@@ -470,7 +470,7 @@ public:
 	**	To render to an additional window, the sequence of calls should look
 	**	something like this:
 	**
-	**	DX8Wrapper::Set_Render_Target (swap_chain_ptr);
+	**	GfxWrapper::Set_Render_Target (swap_chain_ptr);
 	**
 	**	WW3D::Begin_Render (true, true, Vector3 (0, 0, 0));
 	**	WW3D::Render (scene, camera, FALSE, FALSE);
@@ -478,7 +478,7 @@ public:
 	**
 	**	swap_chain_ptr->Present (nullptr, nullptr, nullptr, nullptr);
 	**
-	**	DX8Wrapper::Set_Render_Target ((GfxSurface *)nullptr);
+	**	GfxWrapper::Set_Render_Target ((GfxSurface *)nullptr);
 	**
 	*/
 	static GfxSwapChain *	Create_Additional_Swap_Chain (HWND render_window);
@@ -529,43 +529,43 @@ public:
 
 
 
-	static GfxDevice* _Get_D3D_Device8() { return D3DDevice; }
-	static GfxAdapter* _Get_D3D8() { return D3DInterface; }
+	static GfxDevice* _Get_Gfx_Device() { return Gfx_Device; }
+	static GfxAdapter* _Get_Gfx_Adapter() { return Gfx_Adapter; }
 	/// Returns the display format - added by TR for video playback - not part of W3D
 	static WW3DFormat	getBackBufferFormat();
 	static bool Reset_Device(bool reload_assets=true);
 
-	static const DX8Caps*	Get_Current_Caps() { WWASSERT(CurrentCaps); return CurrentCaps; }
+	static const GfxCaps*	Get_Current_Caps() { WWASSERT(CurrentCaps); return CurrentCaps; }
 
 	static bool Registry_Save_Render_Device( const char * sub_key );
 	static bool Registry_Load_Render_Device( const char * sub_key, bool resize_window );
 
-	static const char* Get_DX8_Render_State_Name(GFXRENDERSTATETYPE state);
-	static const char* Get_DX8_Texture_Stage_State_Name(GFXTEXTURESTAGESTATETYPE state);
-	static unsigned Get_DX8_Render_State(GFXRENDERSTATETYPE state) { return RenderStates[state]; }
+	static const char* Get_Gfx_Render_State_Name(GFXRENDERSTATETYPE state);
+	static const char* Get_Gfx_Texture_Stage_State_Name(GFXTEXTURESTAGESTATETYPE state);
+	static unsigned Get_Gfx_Render_State(GFXRENDERSTATETYPE state) { return RenderStates[state]; }
 
 	// Names of the specific values of render states and texture stage states
-	static void Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, GFXTEXTURESTAGESTATETYPE state, unsigned value);
-	static void Get_DX8_Render_State_Value_Name(StringClass& name, GFXRENDERSTATETYPE state, unsigned value);
+	static void Get_Gfx_Texture_Stage_State_Value_Name(StringClass& name, GFXTEXTURESTAGESTATETYPE state, unsigned value);
+	static void Get_Gfx_Render_State_Value_Name(StringClass& name, GFXRENDERSTATETYPE state, unsigned value);
 
-	static const char* Get_DX8_Texture_Address_Name(unsigned value);
-	static const char* Get_DX8_Texture_Filter_Name(unsigned value);
-	static const char* Get_DX8_Texture_Arg_Name(unsigned value);
-	static const char* Get_DX8_Texture_Op_Name(unsigned value);
-	static const char* Get_DX8_Texture_Transform_Flag_Name(unsigned value);
-	static const char* Get_DX8_ZBuffer_Type_Name(unsigned value);
-	static const char* Get_DX8_Fill_Mode_Name(unsigned value);
-	static const char* Get_DX8_Shade_Mode_Name(unsigned value);
-	static const char* Get_DX8_Blend_Name(unsigned value);
-	static const char* Get_DX8_Cull_Mode_Name(unsigned value);
-	static const char* Get_DX8_Cmp_Func_Name(unsigned value);
-	static const char* Get_DX8_Fog_Mode_Name(unsigned value);
-	static const char* Get_DX8_Stencil_Op_Name(unsigned value);
-	static const char* Get_DX8_Material_Source_Name(unsigned value);
-	static const char* Get_DX8_Vertex_Blend_Flag_Name(unsigned value);
-	static const char* Get_DX8_Patch_Edge_Style_Name(unsigned value);
-	static const char* Get_DX8_Debug_Monitor_Token_Name(unsigned value);
-	static const char* Get_DX8_Blend_Op_Name(unsigned value);
+	static const char* Get_Gfx_Texture_Address_Name(unsigned value);
+	static const char* Get_Gfx_Texture_Filter_Name(unsigned value);
+	static const char* Get_Gfx_Texture_Arg_Name(unsigned value);
+	static const char* Get_Gfx_Texture_Op_Name(unsigned value);
+	static const char* Get_Gfx_Texture_Transform_Flag_Name(unsigned value);
+	static const char* Get_Gfx_ZBuffer_Type_Name(unsigned value);
+	static const char* Get_Gfx_Fill_Mode_Name(unsigned value);
+	static const char* Get_Gfx_Shade_Mode_Name(unsigned value);
+	static const char* Get_Gfx_Blend_Name(unsigned value);
+	static const char* Get_Gfx_Cull_Mode_Name(unsigned value);
+	static const char* Get_Gfx_Cmp_Func_Name(unsigned value);
+	static const char* Get_Gfx_Fog_Mode_Name(unsigned value);
+	static const char* Get_Gfx_Stencil_Op_Name(unsigned value);
+	static const char* Get_Gfx_Material_Source_Name(unsigned value);
+	static const char* Get_Gfx_Vertex_Blend_Flag_Name(unsigned value);
+	static const char* Get_Gfx_Patch_Edge_Style_Name(unsigned value);
+	static const char* Get_Gfx_Debug_Monitor_Token_Name(unsigned value);
+	static const char* Get_Gfx_Blend_Op_Name(unsigned value);
 
 	static void Invalidate_Cached_Render_States();
 
@@ -629,11 +629,11 @@ protected:
 	** Protected Member Variables
 	*/
 
-	static DX8_CleanupHook *m_pCleanupHook;
+	static Gfx_CleanupHook *m_pCleanupHook;
 
 	static RenderStateStruct			render_state;
 	static unsigned						render_state_changed;
-	static GFXMATRIX						DX8Transforms[GFXTS_WORLD+1];
+	static GFXMATRIX						GfxTransforms[GFXTS_WORLD+1];
 
 	static bool								IsInitted;
 	static bool								IsDeviceLost;
@@ -678,17 +678,17 @@ protected:
 	static bool								FogEnable;
 	static GFXCOLOR						FogColor;
 
-	static DX8FrameStatistics			FrameStatistics;
-	static bool								CurrentDX8LightEnables[4];
+	static GfxFrameStatistics			FrameStatistics;
+	static bool								CurrentGfxLightEnables[4];
 
 	static unsigned long FrameCount;
 
-	static DX8Caps*						CurrentCaps;
+	static GfxCaps*						CurrentCaps;
 
 	static GFXADAPTER_IDENTIFIER		CurrentAdapterIdentifier;
 
-	static GfxAdapter *					D3DInterface;			//d3d8;
-	static GfxDevice *			D3DDevice;				//d3ddevice8;
+	static GfxAdapter *					Gfx_Adapter;			//d3d8;
+	static GfxDevice *			Gfx_Device;				//d3ddevice8;
 
 	static GfxSurface *			CurrentRenderTarget;
 	static GfxSurface *			CurrentDepthBuffer;
@@ -704,14 +704,14 @@ protected:
 	static float							ZFar;
 	static GFXMATRIX					ProjectionMatrix;
 
-	friend void DX8_Assert();
+	friend void Gfx_Assert();
 	friend class WW3D;
-	friend class DX8IndexBufferClass;
-	friend class DX8VertexBufferClass;
+	friend class GfxIndexBufferClass;
+	friend class GfxVertexBufferClass;
 };
 
 // shader system updates KJM v
-WWINLINE void DX8Wrapper::Set_Vertex_Shader(DWORD vertex_shader)
+WWINLINE void GfxWrapper::Set_Vertex_Shader(DWORD vertex_shader)
 {
 #if 0 //(gth) some code is bypassing this accessor function so we can't count on this variable...
 	// may be incorrect if shaders are created and destroyed dynamically
@@ -719,19 +719,19 @@ WWINLINE void DX8Wrapper::Set_Vertex_Shader(DWORD vertex_shader)
 #endif
 
 	Vertex_Shader=vertex_shader;
-	DX8CALL(SetVertexShader(Vertex_Shader));
+	GFXCALL(SetVertexShader(Vertex_Shader));
 }
 
-WWINLINE void DX8Wrapper::Set_Pixel_Shader(DWORD pixel_shader)
+WWINLINE void GfxWrapper::Set_Pixel_Shader(DWORD pixel_shader)
 {
 	// may be incorrect if shaders are created and destroyed dynamically
 	if (Pixel_Shader==pixel_shader) return;
 
 	Pixel_Shader=pixel_shader;
-	DX8CALL(SetPixelShader(Pixel_Shader));
+	GFXCALL(SetPixelShader(Pixel_Shader));
 }
 
-WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, int count)
+WWINLINE void GfxWrapper::Set_Vertex_Shader_Constant(int reg, const void* data, int count)
 {
 	int memsize=sizeof(Vector4)*count;
 
@@ -739,10 +739,10 @@ WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, 
 	if (memcmp(data, &Vertex_Shader_Constants[reg],memsize)==0) return;
 
 	memcpy(&Vertex_Shader_Constants[reg],data,memsize);
-	DX8CALL(SetVertexShaderConstant(reg,data,count));
+	GFXCALL(SetVertexShaderConstant(reg,data,count));
 }
 
-WWINLINE void DX8Wrapper::Set_Pixel_Shader_Constant(int reg, const void* data, int count)
+WWINLINE void GfxWrapper::Set_Pixel_Shader_Constant(int reg, const void* data, int count)
 {
 	int memsize=sizeof(Vector4)*count;
 
@@ -750,31 +750,31 @@ WWINLINE void DX8Wrapper::Set_Pixel_Shader_Constant(int reg, const void* data, i
 	if (memcmp(data, &Pixel_Shader_Constants[reg],memsize)==0) return;
 
 	memcpy(&Pixel_Shader_Constants[reg],data,memsize);
-	DX8CALL(SetPixelShaderConstant(reg,data,count));
+	GFXCALL(SetPixelShaderConstant(reg,data,count));
 }
 // shader system updates KJM ^
 
-WWINLINE void DX8Wrapper::_Set_DX8_Transform(GFXTRANSFORMSTATETYPE transform, const GFXMATRIX& m)
+WWINLINE void GfxWrapper::_Set_Gfx_Transform(GFXTRANSFORMSTATETYPE transform, const GFXMATRIX& m)
 {
 	WWASSERT(transform<=GFXTS_WORLD);
 #if 0 // (gth) this optimization is breaking generals because they set the transform behind our backs.
-	if (mtx!=DX8Transforms[transform])
+	if (mtx!=GfxTransforms[transform])
 #endif
 	{
-		DX8Transforms[transform]=m;
+		GfxTransforms[transform]=m;
 		SNAPSHOT_SAY(("DX8 - SetTransform %d [%f,%f,%f,%f][%f,%f,%f,%f][%f,%f,%f,%f]",
 			transform,
 			m.m[0][0],m.m[0][1],m.m[0][2],m.m[0][3],
 			m.m[1][0],m.m[1][1],m.m[1][2],m.m[1][3],
 			m.m[2][0],m.m[2][1],m.m[2][2],m.m[2][3]));
-		DX8_RECORD_MATRIX_CHANGE();
-		DX8CALL(SetTransform(transform,&m));
+		GFX_RECORD_MATRIX_CHANGE();
+		GFXCALL(SetTransform(transform,&m));
 	}
 }
 
-WWINLINE void DX8Wrapper::_Get_DX8_Transform(GFXTRANSFORMSTATETYPE transform, GFXMATRIX& m)
+WWINLINE void GfxWrapper::_Get_Gfx_Transform(GFXTRANSFORMSTATETYPE transform, GFXMATRIX& m)
 {
-	DX8CALL(GetTransform(transform,&m));
+	GFXCALL(GetTransform(transform,&m));
 }
 
 // ----------------------------------------------------------------------------
@@ -783,7 +783,7 @@ WWINLINE void DX8Wrapper::_Get_DX8_Transform(GFXTRANSFORMSTATETYPE transform, GF
 //
 // ----------------------------------------------------------------------------
 
-WWINLINE void DX8Wrapper::Set_Index_Buffer_Index_Offset(unsigned offset)
+WWINLINE void GfxWrapper::Set_Index_Buffer_Index_Offset(unsigned offset)
 {
 	if (render_state.index_base_offset==offset) return;
 	render_state.index_base_offset=offset;
@@ -798,7 +798,7 @@ WWINLINE void DX8Wrapper::Set_Index_Buffer_Index_Offset(unsigned offset)
 // This function should be called rarely - once per scene would be appropriate.
 // ----------------------------------------------------------------------------
 
-WWINLINE void DX8Wrapper::Set_Fog(bool enable, const Vector3 &color, float start, float end)
+WWINLINE void GfxWrapper::Set_Fog(bool enable, const Vector3 &color, float start, float end)
 {
 	// Set global states
 	FogEnable = enable;
@@ -809,15 +809,15 @@ WWINLINE void DX8Wrapper::Set_Fog(bool enable, const Vector3 &color, float start
 	ShaderClass::Invalidate();
 
 	// Set renderstates which are not affected by the shader
-	Set_DX8_Render_State(GFXRS_FOGSTART, *(DWORD *)(&start));
-	Set_DX8_Render_State(GFXRS_FOGEND,   *(DWORD *)(&end));
+	Set_Gfx_Render_State(GFXRS_FOGSTART, *(DWORD *)(&start));
+	Set_Gfx_Render_State(GFXRS_FOGEND,   *(DWORD *)(&end));
 }
 
 
-WWINLINE void DX8Wrapper::Set_Ambient(const Vector3& color)
+WWINLINE void GfxWrapper::Set_Ambient(const Vector3& color)
 {
 	Ambient_Color=color;
-	Set_DX8_Render_State(GFXRS_AMBIENT, DX8Wrapper::Convert_Color(color,0.0f));
+	Set_Gfx_Render_State(GFXRS_AMBIENT, GfxWrapper::Convert_Color(color,0.0f));
 }
 
 // ----------------------------------------------------------------------------
@@ -828,32 +828,32 @@ WWINLINE void DX8Wrapper::Set_Ambient(const Vector3& color)
 //
 // ----------------------------------------------------------------------------
 
-WWINLINE void DX8Wrapper::Set_DX8_Material(const GFXMATERIAL* mat)
+WWINLINE void GfxWrapper::Set_Gfx_Material(const GFXMATERIAL* mat)
 {
-	DX8_RECORD_MATERIAL_CHANGE();
+	GFX_RECORD_MATERIAL_CHANGE();
 	WWASSERT(mat);
 	SNAPSHOT_SAY(("DX8 - SetMaterial"));
-	DX8CALL(SetMaterial(mat));
+	GFXCALL(SetMaterial(mat));
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Light(int index, GFXLIGHT* light)
+WWINLINE void GfxWrapper::Set_Gfx_Light(int index, GFXLIGHT* light)
 {
 	if (light) {
-		DX8_RECORD_LIGHT_CHANGE();
-		DX8CALL(SetLight(index,light));
-		DX8CALL(LightEnable(index,TRUE));
-		CurrentDX8LightEnables[index]=true;
+		GFX_RECORD_LIGHT_CHANGE();
+		GFXCALL(SetLight(index,light));
+		GFXCALL(LightEnable(index,TRUE));
+		CurrentGfxLightEnables[index]=true;
 		SNAPSHOT_SAY(("DX8 - SetLight %d",index));
 	}
-	else if (CurrentDX8LightEnables[index]) {
-		DX8_RECORD_LIGHT_CHANGE();
-		CurrentDX8LightEnables[index]=false;
-		DX8CALL(LightEnable(index,FALSE));
+	else if (CurrentGfxLightEnables[index]) {
+		GFX_RECORD_LIGHT_CHANGE();
+		CurrentGfxLightEnables[index]=false;
+		GFXCALL(LightEnable(index,FALSE));
 		SNAPSHOT_SAY(("DX8 - DisableLight %d",index));
 	}
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Render_State(GFXRENDERSTATETYPE state, unsigned value)
+WWINLINE void GfxWrapper::Set_Gfx_Render_State(GFXRENDERSTATETYPE state, unsigned value)
 {
 	// Can't monitor state changes because setShader call to GERD may change the states!
 	if (RenderStates[state]==value) return;
@@ -861,27 +861,27 @@ WWINLINE void DX8Wrapper::Set_DX8_Render_State(GFXRENDERSTATETYPE state, unsigne
 #ifdef DEBUG_LOGGING
 	if (WW3D::Is_Snapshot_Activated()) {
 		StringClass value_name(0,true);
-		Get_DX8_Render_State_Value_Name(value_name,state,value);
+		Get_Gfx_Render_State_Value_Name(value_name,state,value);
 		SNAPSHOT_SAY(("DX8 - SetRenderState(state: %s, value: %s)",
-			Get_DX8_Render_State_Name(state),
+			Get_Gfx_Render_State_Name(state),
 			value_name.str()));
 	}
 #endif
 
 	RenderStates[state]=value;
-	DX8CALL(SetRenderState( state, value ));
-	DX8_RECORD_RENDER_STATE_CHANGE();
+	GFXCALL(SetRenderState( state, value ));
+	GFX_RECORD_RENDER_STATE_CHANGE();
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Clip_Plane(DWORD Index, CONST float* pPlane)
+WWINLINE void GfxWrapper::Set_Gfx_Clip_Plane(DWORD Index, CONST float* pPlane)
 {
-	DX8CALL(SetClipPlane( Index, pPlane ));
+	GFXCALL(SetClipPlane( Index, pPlane ));
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, GFXTEXTURESTAGESTATETYPE state, unsigned value)
+WWINLINE void GfxWrapper::Set_Gfx_Texture_Stage_State(unsigned stage, GFXTEXTURESTAGESTATETYPE state, unsigned value)
 {
   	if (stage >= MAX_TEXTURE_STAGES)
-  	{	DX8CALL(SetTextureStageState( stage, state, value ));
+  	{	GFXCALL(SetTextureStageState( stage, state, value ));
   		return;
   	}
 
@@ -891,23 +891,23 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, GFXTEXTURE
 #ifdef DEBUG_LOGGING
 	if (WW3D::Is_Snapshot_Activated()) {
 		StringClass value_name(0,true);
-		Get_DX8_Texture_Stage_State_Value_Name(value_name,state,value);
+		Get_Gfx_Texture_Stage_State_Value_Name(value_name,state,value);
 		SNAPSHOT_SAY(("DX8 - SetTextureStageState(stage: %d, state: %s, value: %s)",
 			stage,
-			Get_DX8_Texture_Stage_State_Name(state),
+			Get_Gfx_Texture_Stage_State_Name(state),
 			value_name.str()));
 	}
 #endif
 
 	TextureStageStates[stage][(unsigned int)state]=value;
-	DX8CALL(SetTextureStageState( stage, state, value ));
-	DX8_RECORD_TEXTURE_STAGE_STATE_CHANGE();
+	GFXCALL(SetTextureStageState( stage, state, value ));
+	GFX_RECORD_TEXTURE_STAGE_STATE_CHANGE();
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, GfxBaseTexture* texture)
+WWINLINE void GfxWrapper::Set_Gfx_Texture(unsigned int stage, GfxBaseTexture* texture)
 {
   	if (stage >= MAX_TEXTURE_STAGES)
-  	{	DX8CALL(SetTexture(stage, texture));
+  	{	GFXCALL(SetTexture(stage, texture));
   		return;
   	}
 
@@ -918,11 +918,11 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, GfxBaseTexture* te
 	if (Textures[stage]) Textures[stage]->Release();
 	Textures[stage] = texture;
 	if (Textures[stage]) Textures[stage]->AddRef();
-	DX8CALL(SetTexture(stage, texture));
-	DX8_RECORD_TEXTURE_CHANGE();
+	GFXCALL(SetTexture(stage, texture));
+	GFX_RECORD_TEXTURE_CHANGE();
 }
 
-WWINLINE void DX8Wrapper::_Copy_DX8_Rects(
+WWINLINE void GfxWrapper::_Copy_Gfx_Rects(
   GfxSurface* pSourceSurface,
   CONST RECT* pSourceRectsArray,
   UINT cRects,
@@ -930,7 +930,7 @@ WWINLINE void DX8Wrapper::_Copy_DX8_Rects(
   CONST POINT* pDestPointsArray
 )
 {
-	DX8CALL(CopyRects(
+	GFXCALL(CopyRects(
   pSourceSurface,
   pSourceRectsArray,
   cRects,
@@ -938,7 +938,7 @@ WWINLINE void DX8Wrapper::_Copy_DX8_Rects(
   pDestPointsArray));
 }
 
-WWINLINE Vector4 DX8Wrapper::Convert_Color(unsigned color)
+WWINLINE Vector4 GfxWrapper::Convert_Color(unsigned color)
 {
 	Vector4 col;
 	col[3]=((color&0xff000000)>>24)/255.0f;
@@ -950,7 +950,7 @@ WWINLINE Vector4 DX8Wrapper::Convert_Color(unsigned color)
 }
 
 #if 0
-WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector3& color, const float alpha)
+WWINLINE unsigned int GfxWrapper::Convert_Color(const Vector3& color, const float alpha)
 {
 	WWASSERT(color.X<=1.0f);
 	WWASSERT(color.Y<=1.0f);
@@ -963,7 +963,7 @@ WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector3& color, const floa
 
 	return GFXCOLOR_COLORVALUE(color.X,color.Y,color.Z,alpha);
 }
-WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector4& color)
+WWINLINE unsigned int GfxWrapper::Convert_Color(const Vector4& color)
 {
 	WWASSERT(color.X<=1.0f);
 	WWASSERT(color.Y<=1.0f);
@@ -985,7 +985,7 @@ WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector4& color)
 //
 // ----------------------------------------------------------------------------
 
-WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector3& color,float alpha)
+WWINLINE unsigned int GfxWrapper::Convert_Color(const Vector3& color,float alpha)
 {
 #if defined(_MSC_VER) && _MSC_VER < 1300
 	const float scale = 255.0;
@@ -1065,7 +1065,7 @@ not_changed:
 //
 // ----------------------------------------------------------------------------
 
-WWINLINE void DX8Wrapper::Clamp_Color(Vector4& color)
+WWINLINE void GfxWrapper::Clamp_Color(Vector4& color)
 {
 #if defined(_MSC_VER) && _MSC_VER < 1300
 	if (CPUDetectClass::Has_CMOV_Instruction()) {
@@ -1127,39 +1127,39 @@ WWINLINE void DX8Wrapper::Clamp_Color(Vector4& color)
 //
 // ----------------------------------------------------------------------------
 
-WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector4& color)
+WWINLINE unsigned int GfxWrapper::Convert_Color(const Vector4& color)
 {
 	return Convert_Color(reinterpret_cast<const Vector3&>(color),color[3]);
 }
 
-WWINLINE unsigned int DX8Wrapper::Convert_Color_Clamp(const Vector4& color)
+WWINLINE unsigned int GfxWrapper::Convert_Color_Clamp(const Vector4& color)
 {
 	Vector4 clamped_color=color;
-	DX8Wrapper::Clamp_Color(clamped_color);
+	GfxWrapper::Clamp_Color(clamped_color);
 	return Convert_Color(reinterpret_cast<const Vector3&>(clamped_color),clamped_color[3]);
 }
 
 #endif
 
 
-WWINLINE void DX8Wrapper::Set_Alpha (const float alpha, unsigned int &color)
+WWINLINE void GfxWrapper::Set_Alpha (const float alpha, unsigned int &color)
 {
 	unsigned char *component = (unsigned char*) &color;
 
 	component [3] = 255.0f * alpha;
 }
 
-WWINLINE void DX8Wrapper::Get_Render_State(RenderStateStruct& state)
+WWINLINE void GfxWrapper::Get_Render_State(RenderStateStruct& state)
 {
 	state=render_state;
 }
 
-WWINLINE void DX8Wrapper::Get_Shader(ShaderClass& shader)
+WWINLINE void GfxWrapper::Get_Shader(ShaderClass& shader)
 {
 	shader=render_state.shader;
 }
 
-WWINLINE void DX8Wrapper::Set_Texture(unsigned stage,TextureBaseClass* texture)
+WWINLINE void GfxWrapper::Set_Texture(unsigned stage,TextureBaseClass* texture)
 {
 	WWASSERT(stage<(unsigned int)CurrentCaps->Get_Max_Textures_Per_Pass());
 	if (texture==render_state.Textures[stage]) return;
@@ -1167,7 +1167,7 @@ WWINLINE void DX8Wrapper::Set_Texture(unsigned stage,TextureBaseClass* texture)
 	render_state_changed|=(TEXTURE0_CHANGED<<stage);
 }
 
-WWINLINE void DX8Wrapper::Set_Material(const VertexMaterialClass* material)
+WWINLINE void GfxWrapper::Set_Material(const VertexMaterialClass* material)
 {
 /*	if (material && render_state.material &&
 		// !stricmp(material->Get_Name(),render_state.material->Get_Name())) {
@@ -1183,7 +1183,7 @@ WWINLINE void DX8Wrapper::Set_Material(const VertexMaterialClass* material)
 	SNAPSHOT_SAY(("DX8Wrapper::Set_Material(%s)",material ? material->Get_Name() : "null"));
 }
 
-WWINLINE void DX8Wrapper::Set_Shader(const ShaderClass& shader)
+WWINLINE void GfxWrapper::Set_Shader(const ShaderClass& shader)
 {
 	if (!ShaderClass::ShaderDirty && ((unsigned&)shader==(unsigned&)render_state.shader)) {
 		return;
@@ -1194,11 +1194,11 @@ WWINLINE void DX8Wrapper::Set_Shader(const ShaderClass& shader)
 	SNAPSHOT_SAY(("DX8Wrapper::Set_Shader(%s)",shader.Get_Description().str()));
 }
 
-WWINLINE void DX8Wrapper::Set_Projection_Transform_With_Z_Bias(const Matrix4x4& matrix, float znear, float zfar)
+WWINLINE void GfxWrapper::Set_Projection_Transform_With_Z_Bias(const Matrix4x4& matrix, float znear, float zfar)
 {
 	ZFar=zfar;
 	ZNear=znear;
-	ProjectionMatrix=To_D3DMATRIX(matrix);
+	ProjectionMatrix=To_GFXMATRIX(matrix);
 
 	if (!Get_Current_Caps()->Support_ZBias() && ZNear!=ZFar) {
 		GFXMATRIX tmp=ProjectionMatrix;
@@ -1206,74 +1206,74 @@ WWINLINE void DX8Wrapper::Set_Projection_Transform_With_Z_Bias(const Matrix4x4& 
 		tmp_zbias*=(1.0f/16.0f);
 		tmp_zbias*=1.0f / (ZFar - ZNear);
 		tmp.m[2][2]-=tmp_zbias*tmp.m[3][2];
-		DX8CALL(SetTransform(GFXTS_PROJECTION,&tmp));
+		GFXCALL(SetTransform(GFXTS_PROJECTION,&tmp));
 	}
 	else {
-		DX8CALL(SetTransform(GFXTS_PROJECTION,&ProjectionMatrix));
+		GFXCALL(SetTransform(GFXTS_PROJECTION,&ProjectionMatrix));
 	}
 }
 
-WWINLINE void DX8Wrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix4x4& m)
+WWINLINE void GfxWrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix4x4& m)
 {
 	switch ((int)transform) {
 	case GFXTS_WORLD:
-		render_state.world=To_D3DMATRIX(m);
+		render_state.world=To_GFXMATRIX(m);
 		render_state_changed|=(unsigned)WORLD_CHANGED;
 		render_state_changed&=~(unsigned)WORLD_IDENTITY;
 		break;
 	case GFXTS_VIEW:
-		render_state.view=To_D3DMATRIX(m);
+		render_state.view=To_GFXMATRIX(m);
 		render_state_changed|=(unsigned)VIEW_CHANGED;
 		render_state_changed&=~(unsigned)VIEW_IDENTITY;
 		break;
 	case GFXTS_PROJECTION:
 		{
-			GFXMATRIX ProjectionMatrix=To_D3DMATRIX(m);
+			GFXMATRIX ProjectionMatrix=To_GFXMATRIX(m);
 			ZFar=0.0f;
 			ZNear=0.0f;
-			DX8CALL(SetTransform(GFXTS_PROJECTION,&ProjectionMatrix));
+			GFXCALL(SetTransform(GFXTS_PROJECTION,&ProjectionMatrix));
 		}
 		break;
 	default:
-		DX8_RECORD_MATRIX_CHANGE();
-		GFXMATRIX dxm=To_D3DMATRIX(m);
-		DX8CALL(SetTransform(transform,&dxm));
+		GFX_RECORD_MATRIX_CHANGE();
+		GFXMATRIX dxm=To_GFXMATRIX(m);
+		GFXCALL(SetTransform(transform,&dxm));
 		break;
 	}
 }
 
-WWINLINE void DX8Wrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix3D& m)
+WWINLINE void GfxWrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix3D& m)
 {
 	switch ((int)transform) {
 	case GFXTS_WORLD:
-		render_state.world=To_D3DMATRIX(m);
+		render_state.world=To_GFXMATRIX(m);
 		render_state_changed|=(unsigned)WORLD_CHANGED;
 		render_state_changed&=~(unsigned)WORLD_IDENTITY;
 		break;
 	case GFXTS_VIEW:
-		render_state.view=To_D3DMATRIX(m);
+		render_state.view=To_GFXMATRIX(m);
 		render_state_changed|=(unsigned)VIEW_CHANGED;
 		render_state_changed&=~(unsigned)VIEW_IDENTITY;
 		break;
 	default:
-		DX8_RECORD_MATRIX_CHANGE();
-		GFXMATRIX dxm=To_D3DMATRIX(m);
-		DX8CALL(SetTransform(transform,&dxm));
+		GFX_RECORD_MATRIX_CHANGE();
+		GFXMATRIX dxm=To_GFXMATRIX(m);
+		GFXCALL(SetTransform(transform,&dxm));
 		break;
 	}
 }
 
-WWINLINE bool DX8Wrapper::Is_World_Identity()
+WWINLINE bool GfxWrapper::Is_World_Identity()
 {
 	return !!(render_state_changed&(unsigned)WORLD_IDENTITY);
 }
 
-WWINLINE bool DX8Wrapper::Is_View_Identity()
+WWINLINE bool GfxWrapper::Is_View_Identity()
 {
 	return !!(render_state_changed&(unsigned)VIEW_IDENTITY);
 }
 
-WWINLINE void DX8Wrapper::Get_Transform(GFXTRANSFORMSTATETYPE transform, Matrix4x4& m)
+WWINLINE void GfxWrapper::Get_Transform(GFXTRANSFORMSTATETYPE transform, Matrix4x4& m)
 {
 	switch ((int)transform) {
 	case GFXTS_WORLD:
@@ -1286,13 +1286,13 @@ WWINLINE void DX8Wrapper::Get_Transform(GFXTRANSFORMSTATETYPE transform, Matrix4
 		break;
 	default:
 		GFXMATRIX dxm;
-		DX8CALL(GetTransform(transform,&dxm));
+		GFXCALL(GetTransform(transform,&dxm));
 		m=To_Matrix4x4(dxm);
 		break;
 	}
 }
 
-WWINLINE void DX8Wrapper::Set_Render_State(const RenderStateStruct& state)
+WWINLINE void GfxWrapper::Set_Render_State(const RenderStateStruct& state)
 {
 	int i;
 
@@ -1324,7 +1324,7 @@ WWINLINE void DX8Wrapper::Set_Render_State(const RenderStateStruct& state)
 	}
 }
 
-WWINLINE void DX8Wrapper::Release_Render_State()
+WWINLINE void GfxWrapper::Release_Render_State()
 {
 	int i;
 

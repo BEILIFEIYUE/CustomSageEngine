@@ -42,7 +42,7 @@
 #include "GameClient/View.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/light.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/hlod.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
@@ -55,7 +55,7 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "WW3D2/statistics.h"
 #include "GameLogic/TerrainLogic.h"
-#include "WW3D2/dx8caps.h"
+#include "WW3D2/gfxcaps.h"
 #include "GameClient/Drawable.h"
 #ifdef USE_WWSHADE
 #include "wwshade/shdmesh.h"
@@ -107,8 +107,8 @@ struct SHADOW_STATIC_VOLUME_VERTEX	//vertex structure passed to D3D
 	#define SHADOW_DYNAMIC_VOLUME_FVF	GFXFVF_XYZ
 #endif
 
-GfxVertexBuffer* shadowVertexBufferD3D=nullptr;		///<D3D vertex buffer
-GfxIndexBuffer*	shadowIndexBufferD3D=nullptr;	///<D3D index buffer
+GfxVertexBuffer* shadowVertexBufferGfx=nullptr;		///<D3D vertex buffer
+GfxIndexBuffer*	shadowIndexBufferGfx=nullptr;	///<D3D index buffer
 int nShadowVertsInBuf=0;	//model vetices in vertex buffer
 int nShadowStartBatchVertex=0;
 int nShadowIndicesInBuf=0;	//model vetices in vertex buffer
@@ -1339,7 +1339,7 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 	Int numVerts, numPolys, numIndex;
 
 	//Get D3D Device used by W3D for quicker access.
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	if (!m_pDev)
 		return;
@@ -1361,16 +1361,16 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 	if( numVerts == 0 || numPolys == 0 )
 		return;
 
-	GFXMATRIX dxmWorld = To_D3DMATRIX(*meshXform);
+	GFXMATRIX dxmWorld = To_GFXMATRIX(*meshXform);
 	m_pDev->SetTransform(GFXTS_WORLD,&dxmWorld);
 
 	W3DBufferManager::W3DVertexBufferSlot *vbSlot=m_shadowVolumeVB[lightIndex][ meshIndex ];
 	if (!vbSlot)
 		return;
-	if (vbSlot->m_VB->m_DX8VertexBuffer->Get_DX8_Vertex_Buffer() != lastActiveVertexBuffer)
-	{	lastActiveVertexBuffer=vbSlot->m_VB->m_DX8VertexBuffer->Get_DX8_Vertex_Buffer();
+	if (vbSlot->m_VB->m_GfxVertexBuffer->Get_Gfx_Vertex_Buffer() != lastActiveVertexBuffer)
+	{	lastActiveVertexBuffer=vbSlot->m_VB->m_GfxVertexBuffer->Get_Gfx_Vertex_Buffer();
 		m_pDev->SetStreamSource(0,lastActiveVertexBuffer,
-			vbSlot->m_VB->m_DX8VertexBuffer->FVF_Info().Get_FVF_Size());	//12 bytes per vertex.
+			vbSlot->m_VB->m_GfxVertexBuffer->FVF_Info().Get_FVF_Size());	//12 bytes per vertex.
 	}
 
 	DEBUG_ASSERTCRASH(vbSlot->m_size >= numVerts,("Overflowing Shadow Vertex Buffer Slot"));
@@ -1381,11 +1381,11 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 
 	DEBUG_ASSERTCRASH(ibSlot->m_size >= numIndex,("Overflowing Shadow Index Buffer Slot"));
 
-	m_pDev->SetIndices(ibSlot->m_IB->m_DX8IndexBuffer->Get_DX8_Index_Buffer(),vbSlot->m_start);
+	m_pDev->SetIndices(ibSlot->m_IB->m_GfxIndexBuffer->Get_Gfx_Index_Buffer(),vbSlot->m_start);
 
-	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
+	if (GfxWrapper::_Is_Triangle_Draw_Enabled())
 	{
-		Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
+		Debug_Statistics::Record_Gfx_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
 		m_pDev->DrawIndexedPrimitive(GFXPT_TRIANGLELIST,0,numVerts,ibSlot->m_start,numPolys);
 	}
 
@@ -1399,7 +1399,7 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 	UnsignedShort *pvIndices;
 
 	//Get D3D Device used by W3D for quicker access.
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	if (!m_pDev)
 		return;
@@ -1426,13 +1426,13 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 	if (nShadowVertsInBuf > (SHADOW_VERTEX_SIZE-numVerts))	//check if room for model verts
 	{
 		//flush the buffer by drawing the contents and re-locking again
-		if (shadowVertexBufferD3D->Lock(0,numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),(unsigned char**)&pvVertices,GFXLOCK_DISCARD) != GFX_OK)
+		if (shadowVertexBufferGfx->Lock(0,numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),(unsigned char**)&pvVertices,GFXLOCK_DISCARD) != GFX_OK)
 			return;
 		nShadowVertsInBuf=0;
 		nShadowStartBatchVertex=0;
 	}
 	else
-	{	if (shadowVertexBufferD3D->Lock(nShadowVertsInBuf*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX), (unsigned char**)&pvVertices,GFXLOCK_NOOVERWRITE) != GFX_OK)
+	{	if (shadowVertexBufferGfx->Lock(nShadowVertsInBuf*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX), (unsigned char**)&pvVertices,GFXLOCK_NOOVERWRITE) != GFX_OK)
 			return;
 	}
 #ifdef SV_DEBUG
@@ -1452,18 +1452,18 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 #endif
 	}
 
-	shadowVertexBufferD3D->Unlock();
+	shadowVertexBufferGfx->Unlock();
 
 	if (nShadowIndicesInBuf > (SHADOW_INDEX_SIZE-numIndex))	//check if room for model verts
 	{
 		//flush the buffer by drawing the contents and re-locking again
-		if (shadowIndexBufferD3D->Lock(0,numIndex*sizeof(short),(unsigned char**)&pvIndices,GFXLOCK_DISCARD) != GFX_OK)
+		if (shadowIndexBufferGfx->Lock(0,numIndex*sizeof(short),(unsigned char**)&pvIndices,GFXLOCK_DISCARD) != GFX_OK)
 			return;
 		nShadowIndicesInBuf=0;
 		nShadowStartBatchIndex=0;
 	}
 	else
-	{	if (shadowIndexBufferD3D->Lock(nShadowIndicesInBuf*sizeof(short),numIndex*sizeof(short), (unsigned char**)&pvIndices,GFXLOCK_NOOVERWRITE) != GFX_OK)
+	{	if (shadowIndexBufferGfx->Lock(nShadowIndicesInBuf*sizeof(short),numIndex*sizeof(short), (unsigned char**)&pvIndices,GFXLOCK_NOOVERWRITE) != GFX_OK)
 			return;
 	}
 
@@ -1473,21 +1473,21 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 		memcpy(pvIndices,geometry->GetPolygonIndex(0,(short *)pvIndices),numPolys*3*sizeof(short));
 	}
 
-	shadowIndexBufferD3D->Unlock();
+	shadowIndexBufferGfx->Unlock();
 
-	m_pDev->SetIndices(shadowIndexBufferD3D,nShadowStartBatchVertex);
+	m_pDev->SetIndices(shadowIndexBufferGfx,nShadowStartBatchVertex);
 
-	GFXMATRIX dxmWorld = To_D3DMATRIX(*meshXform);
+	GFXMATRIX dxmWorld = To_GFXMATRIX(*meshXform);
 	m_pDev->SetTransform(GFXTS_WORLD,&dxmWorld);
 
-	if (shadowVertexBufferD3D != lastActiveVertexBuffer)
-	{	m_pDev->SetStreamSource(0,shadowVertexBufferD3D,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
-		lastActiveVertexBuffer = shadowVertexBufferD3D;
+	if (shadowVertexBufferGfx != lastActiveVertexBuffer)
+	{	m_pDev->SetStreamSource(0,shadowVertexBufferGfx,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
+		lastActiveVertexBuffer = shadowVertexBufferGfx;
 	}
 
-	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
+	if (GfxWrapper::_Is_Triangle_Draw_Enabled())
 	{
-		Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
+		Debug_Statistics::Record_Gfx_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
 		m_pDev->DrawIndexedPrimitive(GFXPT_TRIANGLELIST,0,numVerts,nShadowStartBatchIndex,numPolys);
 	}
 
@@ -1538,7 +1538,7 @@ void W3DVolumetricShadow::RenderMeshVolumeBounds(Int meshIndex, Int lightIndex, 
 	static Vector3 verts[8];
 
 	//Get D3D Device used by W3D for quicker access.
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	if (!m_pDev)
 		return;
@@ -1578,13 +1578,13 @@ void W3DVolumetricShadow::RenderMeshVolumeBounds(Int meshIndex, Int lightIndex, 
 	if (nShadowVertsInBuf > (SHADOW_VERTEX_SIZE-numVerts))	//check if room for model verts
 	{
 		//flush the buffer by drawing the contents and re-locking again
-		if (shadowVertexBufferD3D->Lock(0,numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),(unsigned char**)&pvVertices,GFXLOCK_DISCARD) != GFX_OK)
+		if (shadowVertexBufferGfx->Lock(0,numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),(unsigned char**)&pvVertices,GFXLOCK_DISCARD) != GFX_OK)
 			return;
 		nShadowVertsInBuf=0;
 		nShadowStartBatchVertex=0;
 	}
 	else
-	{	if (shadowVertexBufferD3D->Lock(nShadowVertsInBuf*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX), (unsigned char**)&pvVertices,GFXLOCK_NOOVERWRITE) != GFX_OK)
+	{	if (shadowVertexBufferGfx->Lock(nShadowVertsInBuf*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX), (unsigned char**)&pvVertices,GFXLOCK_NOOVERWRITE) != GFX_OK)
 			return;
 	}
 	srand(0x1345465);
@@ -1601,18 +1601,18 @@ void W3DVolumetricShadow::RenderMeshVolumeBounds(Int meshIndex, Int lightIndex, 
 		}
 	}
 
-	shadowVertexBufferD3D->Unlock();
+	shadowVertexBufferGfx->Unlock();
 
 	if (nShadowIndicesInBuf > (SHADOW_INDEX_SIZE-numIndex))	//check if room for model verts
 	{
 		//flush the buffer by drawing the contents and re-locking again
-		if (shadowIndexBufferD3D->Lock(0,numIndex*sizeof(short),(unsigned char**)&pvIndices,GFXLOCK_DISCARD) != GFX_OK)
+		if (shadowIndexBufferGfx->Lock(0,numIndex*sizeof(short),(unsigned char**)&pvIndices,GFXLOCK_DISCARD) != GFX_OK)
 			return;
 		nShadowIndicesInBuf=0;
 		nShadowStartBatchIndex=0;
 	}
 	else
-	{	if (shadowIndexBufferD3D->Lock(nShadowIndicesInBuf*sizeof(short),numIndex*sizeof(short), (unsigned char**)&pvIndices,GFXLOCK_NOOVERWRITE) != GFX_OK)
+	{	if (shadowIndexBufferGfx->Lock(nShadowIndicesInBuf*sizeof(short),numIndex*sizeof(short), (unsigned char**)&pvIndices,GFXLOCK_NOOVERWRITE) != GFX_OK)
 			return;
 	}
 
@@ -1627,17 +1627,17 @@ void W3DVolumetricShadow::RenderMeshVolumeBounds(Int meshIndex, Int lightIndex, 
 		}
 	}
 
-	shadowIndexBufferD3D->Unlock();
+	shadowIndexBufferGfx->Unlock();
 
-	m_pDev->SetIndices(shadowIndexBufferD3D,nShadowStartBatchVertex);
+	m_pDev->SetIndices(shadowIndexBufferGfx,nShadowStartBatchVertex);
 
 
 	//todo: replace this with mesh transform
 	Matrix4x4 mWorld(1);	//identity since boxes are pre-transformed to world space.
-	GFXMATRIX dxmWorld = To_D3DMATRIX(mWorld);
+	GFXMATRIX dxmWorld = To_GFXMATRIX(mWorld);
 	m_pDev->SetTransform(GFXTS_WORLD,&dxmWorld);
 
-	m_pDev->SetStreamSource(0,shadowVertexBufferD3D,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
+	m_pDev->SetStreamSource(0,shadowVertexBufferGfx,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
 	m_pDev->SetVertexShader(SHADOW_DYNAMIC_VOLUME_FVF);
 
 	m_pDev->DrawIndexedPrimitive(GFXPT_TRIANGLELIST,0,numVerts,nShadowStartBatchIndex,numPolys);
@@ -3007,13 +3007,13 @@ void W3DVolumetricShadow::constructVolumeVB( Vector3 *lightPosObject,Real shadow
 
 	geomMesh = m_geometry->getMesh(meshIndex);
 
-	DX8VertexBufferClass::AppendLockClass lockVtxBuffer(vbSlot->m_VB->m_DX8VertexBuffer,vbSlot->m_start,vertexCount);
+	GfxVertexBufferClass::AppendLockClass lockVtxBuffer(vbSlot->m_VB->m_GfxVertexBuffer,vbSlot->m_start,vertexCount);
 	VertexFormatXYZ *vb = (VertexFormatXYZ*)lockVtxBuffer.Get_Vertex_Array();
 
 	if (vb == nullptr)
 		return;
 
-	DX8IndexBufferClass::AppendLockClass lockIdxBuffer(ibSlot->m_IB->m_DX8IndexBuffer,ibSlot->m_start,polygonCount*3);
+	GfxIndexBufferClass::AppendLockClass lockIdxBuffer(ibSlot->m_IB->m_GfxIndexBuffer,ibSlot->m_start,polygonCount*3);
 	UnsignedShort *ib = (UnsignedShort*)lockIdxBuffer.Get_Index_Array();
 
 	if (ib == nullptr)
@@ -3379,7 +3379,7 @@ void W3DVolumetricShadow::resetSilhouette( Int meshIndex )
 // ============================================================================
 void W3DVolumetricShadowManager::renderStencilShadows()
 {
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	if (!m_pDev)
 		return;	//need device to render anything.
@@ -3433,7 +3433,7 @@ void W3DVolumetricShadowManager::renderStencilShadows()
 
 	m_pDev->SetRenderState(GFXRS_SHADEMODE, GFXSHADE_FLAT);
 
-	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
+	if (GfxWrapper::_Is_Triangle_Draw_Enabled())
 		m_pDev->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, v, sizeof(_TRANSLITVERTEX));
 
 	m_pDev->SetRenderState(GFXRS_SHADEMODE, GFXSHADE_GOURAUD);
@@ -3466,7 +3466,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 	if (m_shadowList && TheGlobalData->m_useShadowVolumes)
 	{
 
-		GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+		GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 		if (!m_pDev)
 			return;	//need device to render anything.
@@ -3478,13 +3478,13 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 
 		//Set W3D to some known state
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		GfxWrapper::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);
 
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Set_Texture(0,nullptr);	//turn off textures
-		DX8Wrapper::Set_Texture(1,nullptr);	//turn off textures
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+		GfxWrapper::Set_Texture(0,nullptr);	//turn off textures
+		GfxWrapper::Set_Texture(1,nullptr);	//turn off textures
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
 		// turn off z writing
 		m_pDev->SetRenderState(GFXRS_ZFUNC, GFXCMP_LESSEQUAL);
@@ -3519,9 +3519,9 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 		m_pDev->SetRenderState(GFXRS_ZFUNC, GFXCMP_LESSEQUAL);
 	#else
 		//disable writes to color buffer
-		if (DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().PrimitiveMiscCaps & GFXPMISCCAPS_COLORWRITEENABLE)
-		{	DX8Wrapper::_Get_D3D_Device8()->GetRenderState(GFXRS_COLORWRITEENABLE, &oldColorWriteEnable);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,0);
+		if (GfxWrapper::Get_Current_Caps()->Get_Gfx_Caps().PrimitiveMiscCaps & GFXPMISCCAPS_COLORWRITEENABLE)
+		{	GfxWrapper::_Get_Gfx_Device()->GetRenderState(GFXRS_COLORWRITEENABLE, &oldColorWriteEnable);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,0);
 		}
 		else
 		{
@@ -3583,7 +3583,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 		}
 
 		// Set vertex format to that used by static shadow volumes
-		m_pDev->SetVertexShader(W3DBufferManager::getDX8Format(W3DBufferManager::VBM_FVF_XYZ));
+		m_pDev->SetVertexShader(W3DBufferManager::getGfxFormat(W3DBufferManager::VBM_FVF_XYZ));
 
 		//Empty queue of static shadow volumes to render.
 		W3DBufferManager::W3DVertexBuffer *nextVb;
@@ -3642,7 +3642,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 
 
 		if (oldColorWriteEnable != 0x12345678)
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,oldColorWriteEnable);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,oldColorWriteEnable);
 
 		//
 		// render the big transparent square of shadows in the stencil buffer
@@ -3656,7 +3656,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 		m_pDev->SetRenderState(GFXRS_ALPHABLENDENABLE , FALSE);
 		m_pDev->SetRenderState(GFXRS_LIGHTING, FALSE);
 
-		DX8Wrapper::Invalidate_Cached_Render_States();
+		GfxWrapper::Invalidate_Cached_Render_States();
 	}
 	else
 	if (forceStencilFill)
@@ -3666,15 +3666,15 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 
 		//Set W3D to some known state
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		GfxWrapper::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Set_Texture(0,nullptr);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+		GfxWrapper::Set_Texture(0,nullptr);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
 		renderStencilShadows();
 
-		DX8Wrapper::Invalidate_Cached_Render_States();
+		GfxWrapper::Invalidate_Cached_Render_States();
 	}
 
 }
@@ -3771,12 +3771,12 @@ W3DVolumetricShadowManager::~W3DVolumetricShadowManager()
 /** Releases all W3D/D3D assets before a reset.. */
 void W3DVolumetricShadowManager::ReleaseResources()
 {
-	if (shadowIndexBufferD3D)
-		shadowIndexBufferD3D->Release();
-	if (shadowVertexBufferD3D)
-		shadowVertexBufferD3D->Release();
-	shadowIndexBufferD3D=nullptr;
-	shadowVertexBufferD3D=nullptr;
+	if (shadowIndexBufferGfx)
+		shadowIndexBufferGfx->Release();
+	if (shadowVertexBufferGfx)
+		shadowVertexBufferGfx->Release();
+	shadowIndexBufferGfx=nullptr;
+	shadowVertexBufferGfx=nullptr;
 	if (TheW3DBufferManager)
 	{	TheW3DBufferManager->ReleaseResources();
 		invalidateCachedLightPositions();	//vertex buffers need to be refilled.
@@ -3788,7 +3788,7 @@ Bool W3DVolumetricShadowManager::ReAcquireResources()
 {
 	ReleaseResources();
 
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	DEBUG_ASSERTCRASH(m_pDev, ("Trying to ReAcquireResources on W3DVolumetricShadowManager without device"));
 
@@ -3798,11 +3798,11 @@ Bool W3DVolumetricShadowManager::ReAcquireResources()
 		GFXUSAGE_WRITEONLY|GFXUSAGE_DYNAMIC,
 		GFXFMT_INDEX16,
 		GFXPOOL_DEFAULT,
-		&shadowIndexBufferD3D
+		&shadowIndexBufferGfx
 	)))
 		return FALSE;
 
-	if (shadowVertexBufferD3D == nullptr)
+	if (shadowVertexBufferGfx == nullptr)
 	{
 		// Create vertex buffer
 
@@ -3812,7 +3812,7 @@ Bool W3DVolumetricShadowManager::ReAcquireResources()
 			GFXUSAGE_WRITEONLY|GFXUSAGE_DYNAMIC,
 			0,
 			GFXPOOL_DEFAULT,
-			&shadowVertexBufferD3D
+			&shadowVertexBufferGfx
 		)))
 			return FALSE;
 	}
@@ -3850,7 +3850,7 @@ void W3DVolumetricShadowManager::reset()
 // ============================================================================
 W3DVolumetricShadow* W3DVolumetricShadowManager::addShadow(RenderObjClass *robj, Shadow::ShadowTypeInfo *shadowInfo, Drawable *draw)
 {
-	if (!DX8Wrapper::Has_Stencil() || !robj || !TheGlobalData->m_useShadowVolumes)
+	if (!GfxWrapper::Has_Stencil() || !robj || !TheGlobalData->m_useShadowVolumes)
 		return nullptr;	//right now we require a stencil buffer
 
 	W3DShadowGeometry *sg=nullptr;

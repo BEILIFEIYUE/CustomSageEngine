@@ -54,7 +54,7 @@ struct GfxTexture;
 struct GfxCubeTexture;
 struct GfxVolumeTexture;
 
-class DX8Wrapper;
+class GfxWrapper;
 class TextureLoader;
 class LoaderThreadClass;
 class TextureLoadTaskClass;
@@ -66,8 +66,8 @@ class TextureBaseClass : public RefCountClass
 {
 	friend class TextureLoader;
 	friend class LoaderThreadClass;
-	friend class DX8TextureTrackerClass;  //(gth) so it can call Poke_Texture,
-	friend class DX8ZTextureTrackerClass;
+	friend class GfxTextureTrackerClass;  //(gth) so it can call Poke_Texture,
+	friend class GfxZTextureTrackerClass;
 
 public:
 
@@ -156,8 +156,8 @@ public:
 	void Invalidate();
 
 	// texture accessors (dx8)
-	GfxBaseTexture *Peek_D3D_Base_Texture() const;
-	void Set_D3D_Base_Texture(GfxBaseTexture* tex);
+	GfxBaseTexture *Peek_Gfx_Base_Texture() const;
+	void Set_Gfx_Base_Texture(GfxBaseTexture* tex);
 
 	PoolType Get_Pool() const { return Pool; }
 
@@ -196,14 +196,14 @@ public:
 	virtual CubeTextureClass* As_CubeTextureClass() { return nullptr; }
 	virtual VolumeTextureClass* As_VolumeTextureClass() { return nullptr; }
 
-	GfxTexture* Peek_D3D_Texture() const { return (GfxTexture*)Peek_D3D_Base_Texture(); }
-	GfxVolumeTexture* Peek_D3D_VolumeTexture() const { return (GfxVolumeTexture*)Peek_D3D_Base_Texture(); }
-	GfxCubeTexture* Peek_D3D_CubeTexture() const { return (GfxCubeTexture*)Peek_D3D_Base_Texture(); }
+	GfxTexture* Peek_Gfx_Texture() const { return (GfxTexture*)Peek_Gfx_Base_Texture(); }
+	GfxVolumeTexture* Peek_Gfx_VolumeTexture() const { return (GfxVolumeTexture*)Peek_Gfx_Base_Texture(); }
+	GfxCubeTexture* Peek_Gfx_CubeTexture() const { return (GfxCubeTexture*)Peek_Gfx_Base_Texture(); }
 
 protected:
 
 	void Load_Locked_Surface();
-	void Poke_Texture(GfxBaseTexture* tex) { D3DTexture = tex; }
+	void Poke_Texture(GfxBaseTexture* tex) { Gfx_Texture = tex; }
 
 	bool Initialized;
 
@@ -230,7 +230,7 @@ protected:
 private:
 
 	// Direct3D texture object
-	GfxBaseTexture *D3DTexture;
+	GfxBaseTexture *Gfx_Texture;
 
 	// Name
 	StringClass Name;
@@ -264,7 +264,7 @@ private:
 class TextureClass : public TextureBaseClass
 {
 	W3DMPO_CODE(TextureClass)
-//	friend DX8Wrapper;
+//	friend GfxWrapper;
 
 public:
 
@@ -324,7 +324,7 @@ public:
 
 	// Get the surface of one of the mipmap levels (defaults to highest-resolution one)
 	SurfaceClass *Get_Surface_Level(unsigned int level = 0);
-	GfxSurface *Get_D3D_Surface_Level(unsigned int level = 0);
+	GfxSurface *Get_Gfx_Surface_Level(unsigned int level = 0);
 	void Get_Level_Description( SurfaceClass::SurfaceDescription & desc, unsigned int level = 0 );
 
 	TextureFilterClass& Get_Filter() { return Filter; }
@@ -369,7 +369,7 @@ public:
 
 	virtual void Apply(unsigned int stage) override;
 
-	GfxSurface *Get_D3D_Surface_Level(unsigned int level = 0);
+	GfxSurface *Get_Gfx_Surface_Level(unsigned int level = 0);
 	virtual unsigned Get_Texture_Memory_Usage() const override;
 
 private:

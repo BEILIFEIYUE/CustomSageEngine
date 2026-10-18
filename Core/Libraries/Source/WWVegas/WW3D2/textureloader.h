@@ -82,7 +82,7 @@ public:
 	static void Update(void(*network_callback)() = nullptr);
 
 	// returns true if current thread of execution is allowed to make DX8 calls.
-	static bool Is_DX8_Thread();
+	static bool Is_Gfx_Thread();
 
 	static void Suspend_Texture_Load();
 	static void Continue_Texture_Load();
@@ -225,7 +225,7 @@ class TextureLoadTaskClass : public TextureLoadTaskListNodeClass
 		unsigned int			Get_Locked_Surface_Pitch(unsigned int level) const;
 
 		TextureBaseClass *	Peek_Texture				()				{ return Texture;			}
-		GfxTexture	*	Peek_D3D_Texture			()				{ return (GfxTexture*)D3DTexture;		}
+		GfxTexture	*	Peek_Gfx_Texture			()				{ return (GfxTexture*)Gfx_Texture;		}
 
 		void						Set_Type						(TaskType t)		{ Type		= t;			}
 		void						Set_Priority				(PriorityType p)	{ Priority	= p;			}
@@ -250,7 +250,7 @@ class TextureLoadTaskClass : public TextureLoadTaskListNodeClass
 		void						Apply							(bool initialize);
 
 		TextureBaseClass*		Texture;
-		GfxBaseTexture*	D3DTexture;
+		GfxBaseTexture*	Gfx_Texture;
 		WW3DFormat				Format;
 
 		unsigned int			Width;
@@ -290,7 +290,7 @@ private:
 	unsigned char*			Get_Locked_CubeMap_Surface_Pointer(unsigned int face, unsigned int level);
 	unsigned int			Get_Locked_CubeMap_Surface_Pitch(unsigned int face, unsigned int level) const;
 
-	GfxCubeTexture*	Peek_D3D_Cube_Texture()				{ return (GfxCubeTexture*)D3DTexture;		}
+	GfxCubeTexture*	Peek_Gfx_Cube_Texture()				{ return (GfxCubeTexture*)Gfx_Texture;		}
 
 	unsigned char*			LockedCubeSurfacePtr[6][MIP_LEVELS_MAX];
 	unsigned int			LockedCubeSurfacePitch[6][MIP_LEVELS_MAX];
@@ -319,7 +319,7 @@ private:
 	unsigned int			Get_Locked_Volume_Row_Pitch(unsigned int level);
 	unsigned int			Get_Locked_Volume_Slice_Pitch(unsigned int level);
 
-	GfxVolumeTexture*	Peek_D3D_Volume_Texture()				{ return (GfxVolumeTexture*)D3DTexture;		}
+	GfxVolumeTexture*	Peek_Gfx_Volume_Texture()				{ return (GfxVolumeTexture*)Gfx_Texture;		}
 
 	unsigned	int			LockedSurfaceSlicePitch[MIP_LEVELS_MAX];
 

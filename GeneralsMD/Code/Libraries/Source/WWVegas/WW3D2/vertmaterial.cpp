@@ -45,7 +45,7 @@
 #include "w3derr.h"
 #include "WWLib/INI.h"
 #include "WWLib/XSTRAW.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 
 
 static unsigned int unique=1;
@@ -53,9 +53,9 @@ static unsigned int unique=1;
 VertexMaterialClass* VertexMaterialClass::Presets[VertexMaterialClass::PRESET_COUNT];
 
 #ifdef DYN_MAT8
-class DynD3DMATERIAL8
+class DynGFXMATERIAL
 {
-	W3DMPO_CODE(DynD3DMATERIAL8)
+	W3DMPO_CODE(DynGFXMATERIAL)
 public:
 	GFXMATERIAL Mat;
 };
@@ -92,7 +92,7 @@ VertexMaterialClass::VertexMaterialClass():
 	}
 
 #ifdef DYN_MAT8
-	MaterialDyn=W3DNEW DynD3DMATERIAL8;
+	MaterialDyn=W3DNEW DynGFXMATERIAL;
 #else
 	MaterialOld=W3DNEW GFXMATERIAL;
 #endif
@@ -133,7 +133,7 @@ VertexMaterialClass::VertexMaterialClass(const VertexMaterialClass & src) :
 	}
 
 #ifdef DYN_MAT8
-	MaterialDyn=W3DNEW DynD3DMATERIAL8;
+	MaterialDyn=W3DNEW DynGFXMATERIAL;
 #else
 	MaterialOld=W3DNEW GFXMATERIAL;
 #endif
@@ -948,23 +948,23 @@ void VertexMaterialClass::Apply() const
 {
 	int i;
 
-	DX8Wrapper::Set_DX8_Material(Material);
+	GfxWrapper::Set_Gfx_Material(Material);
 
 	if (WW3D::Is_Coloring_Enabled())
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING,FALSE);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING,FALSE);
 	else
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING,UseLighting);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_AMBIENTMATERIALSOURCE,AmbientColorSource);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_DIFFUSEMATERIALSOURCE,DiffuseColorSource);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_EMISSIVEMATERIALSOURCE,EmissiveColorSource);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING,UseLighting);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_AMBIENTMATERIALSOURCE,AmbientColorSource);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_DIFFUSEMATERIALSOURCE,DiffuseColorSource);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_EMISSIVEMATERIALSOURCE,EmissiveColorSource);
 
 	// set to default values if no mappers
 	for (i=0; i<MeshBuilderClass::MAX_STAGES; i++) {
 		if (Mapper[i]) {
 			Mapper[i]->Apply(UVSource[i]);
 		} else {
-			DX8Wrapper::Set_DX8_Texture_Stage_State(i,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU | UVSource[i]);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(i,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_DISABLE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(i,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU | UVSource[i]);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(i,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_DISABLE);
 		}
 	}
 }
@@ -981,17 +981,17 @@ void VertexMaterialClass::Apply_Null()
 		1.0f									// power
 	};
 
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING,FALSE);
-	DX8Wrapper::Set_DX8_Material(&default_settings);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING,FALSE);
+	GfxWrapper::Set_Gfx_Material(&default_settings);
 
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_AMBIENTMATERIALSOURCE,GFXMCS_MATERIAL);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_DIFFUSEMATERIALSOURCE,GFXMCS_MATERIAL);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_EMISSIVEMATERIALSOURCE,GFXMCS_MATERIAL);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_AMBIENTMATERIALSOURCE,GFXMCS_MATERIAL);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_DIFFUSEMATERIALSOURCE,GFXMCS_MATERIAL);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_EMISSIVEMATERIALSOURCE,GFXMCS_MATERIAL);
 
 	// set to default values if no mappers
 	for (i=0; i<MeshBuilderClass::MAX_STAGES; i++) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(i,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU | i);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(i,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_DISABLE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(i,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU | i);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(i,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_DISABLE);
 	}
 }
 

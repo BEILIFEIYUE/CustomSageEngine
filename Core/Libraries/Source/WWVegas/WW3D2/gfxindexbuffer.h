@@ -42,10 +42,10 @@
 #include "WWDebug/wwdebug.h"
 #include "WWMath/sphere.h"
 
-class DX8Wrapper;
+class GfxWrapper;
 class SortingRendererClass;
 struct GfxIndexBuffer;
-class DX8IndexBufferClass;
+class GfxIndexBufferClass;
 class SortingIndexBufferClass;
 
 // ----------------------------------------------------------------------------
@@ -107,7 +107,7 @@ class DynamicIBAccessClass
 {
 	W3DMPO_CODE(DynamicIBAccessClass)
 
-	friend DX8Wrapper;
+	friend GfxWrapper;
 	friend SortingRendererClass;
 
 	unsigned Type;
@@ -116,7 +116,7 @@ class DynamicIBAccessClass
 	IndexBufferClass* IndexBuffer;
 
 	void Allocate_Sorting_Dynamic_Buffer();
-	void Allocate_DX8_Dynamic_Buffer();
+	void Allocate_Gfx_Dynamic_Buffer();
 
 public:
 	enum { MAX_INDEX_COUNT = 0xffff }; ///< index_count is an unsigned short
@@ -150,12 +150,12 @@ public:
 
 
 /**
-** DX8IndexBufferClass
+** GfxIndexBufferClass
 ** This class wraps a DX8 index buffer.
 */
-class DX8IndexBufferClass : public IndexBufferClass
+class GfxIndexBufferClass : public IndexBufferClass
 {
-	W3DMPO_CODE(DX8IndexBufferClass)
+	W3DMPO_CODE(GfxIndexBufferClass)
 
 	friend IndexBufferClass::WriteLockClass;
 	friend IndexBufferClass::AppendLockClass;
@@ -167,13 +167,13 @@ public:
 		USAGE_NPATCHES=4
 	};
 
-	DX8IndexBufferClass(unsigned short index_count,UsageType usage=USAGE_DEFAULT);
-	virtual ~DX8IndexBufferClass() override;
+	GfxIndexBufferClass(unsigned short index_count,UsageType usage=USAGE_DEFAULT);
+	virtual ~GfxIndexBufferClass() override;
 
 	void Copy(unsigned int* indices,unsigned start_index,unsigned index_count);
 	void Copy(unsigned short* indices,unsigned start_index,unsigned index_count);
 
-	GfxIndexBuffer* Get_DX8_Index_Buffer()	{ return index_buffer; }
+	GfxIndexBuffer* Get_Gfx_Index_Buffer()	{ return index_buffer; }
 
 private:
 	GfxIndexBuffer*	index_buffer;		// actual dx8 index buffer
@@ -185,7 +185,7 @@ class SortingIndexBufferClass : public IndexBufferClass
 {
 	W3DMPO_CODE(SortingIndexBufferClass)
 
-	friend DX8Wrapper;
+	friend GfxWrapper;
 	friend SortingRendererClass;
 	friend IndexBufferClass::WriteLockClass;
 	friend IndexBufferClass::AppendLockClass;

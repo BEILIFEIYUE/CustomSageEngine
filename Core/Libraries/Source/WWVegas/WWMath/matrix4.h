@@ -887,9 +887,9 @@ WWINLINE void	Matrix4x4::Transform_Vector(const Matrix4x4 & A,const Vector4 & in
 struct GFXMATRIX;
 struct GfxMatrix4;
 
-extern void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix4x4& m);
-extern GFXMATRIX To_D3DMATRIX(const Matrix4x4& m);
-extern GfxMatrix4 To_D3DXMATRIX(const Matrix4x4& m);
+extern void To_GFXMATRIX(GFXMATRIX& dxm, const Matrix4x4& m);
+extern GFXMATRIX To_GFXMATRIX(const Matrix4x4& m);
+extern GfxMatrix4 To_GfxMatrix4(const Matrix4x4& m);
 
 extern void To_Matrix4x4(Matrix4x4& m, const GFXMATRIX& dxm);
 extern Matrix4x4 To_Matrix4x4(const GFXMATRIX& dxm);

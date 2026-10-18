@@ -1823,6 +1823,6 @@ public:
 struct GFXMATRIX;
 struct GfxMatrix4;
 
-extern void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix3D& m);
-extern GFXMATRIX To_D3DMATRIX(const Matrix3D& m);
-extern GfxMatrix4 To_D3DXMATRIX(const Matrix3D& m);
+extern void To_GFXMATRIX(GFXMATRIX& dxm, const Matrix3D& m);
+extern GFXMATRIX To_GFXMATRIX(const Matrix3D& m);
+extern GfxMatrix4 To_GfxMatrix4(const Matrix3D& m);

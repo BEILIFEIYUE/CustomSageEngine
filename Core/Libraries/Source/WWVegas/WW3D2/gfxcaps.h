@@ -43,7 +43,7 @@
 #include "ww3dformat.h"
 #include "gfx.h"
 
-class DX8Caps
+class GfxCaps
 {
 public:
 	enum DriverVersionStatusType {
@@ -205,8 +205,8 @@ public:
 	};
 
 
-	DX8Caps(GfxAdapter* direct3d, const GFXCAPS& caps,WW3DFormat display_format, const GFXADAPTER_IDENTIFIER& adapter_id);
-	DX8Caps(GfxAdapter* direct3d, GfxDevice* D3DDevice,WW3DFormat display_format, const GFXADAPTER_IDENTIFIER& adapter_id);
+	GfxCaps(GfxAdapter* direct3d, const GFXCAPS& caps,WW3DFormat display_format, const GFXADAPTER_IDENTIFIER& adapter_id);
+	GfxCaps(GfxAdapter* direct3d, GfxDevice* Gfx_Device,WW3DFormat display_format, const GFXADAPTER_IDENTIFIER& adapter_id);
 	static void Shutdown();
 
 	void Compute_Caps(WW3DFormat display_format, const GFXADAPTER_IDENTIFIER& adapter_id);
@@ -246,7 +246,7 @@ public:
 	bool Support_Render_To_Texture_Format(WW3DFormat format) const { return SupportRenderToTextureFormat[format]; }
 	bool Support_Depth_Stencil_Format(WW3DZFormat format) const { return SupportDepthStencilFormat[format]; }
 
-	GFXCAPS const & Get_DX8_Caps() const { return Caps; }
+	GFXCAPS const & Get_Gfx_Caps() const { return Caps; }
 
 	const StringClass& Get_Log() const { return CapsLog; }
 	const StringClass& Get_Compact_Log() const { return CompactLog; }
@@ -270,7 +270,7 @@ private:
 	static DeviceTypeS3 Get_S3_Device(unsigned device_id);
 	static DeviceTypeIntel Get_Intel_Device(unsigned device_id);
 
-	void Init_Caps(GfxDevice* D3DDevice);
+	void Init_Caps(GfxDevice* Gfx_Device);
 	void Check_Texture_Format_Support(WW3DFormat display_format,const GFXCAPS& caps);
 	void Check_Render_To_Texture_Support(WW3DFormat display_format,const GFXCAPS& caps);
 	void Check_Depth_Stencil_Support(WW3DFormat display_format, const GFXCAPS& caps);

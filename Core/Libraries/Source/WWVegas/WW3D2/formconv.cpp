@@ -38,7 +38,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 #include "formconv.h"
 
-GFXFORMAT WW3DFormatToD3DFormatConversionArray[WW3D_FORMAT_COUNT] = {
+GFXFORMAT WW3DFormatToGfxFormatConversionArray[WW3D_FORMAT_COUNT] = {
 	GFXFMT_UNKNOWN,
 	GFXFMT_R8G8B8,
 	GFXFMT_A8R8G8B8,
@@ -67,7 +67,7 @@ GFXFORMAT WW3DFormatToD3DFormatConversionArray[WW3D_FORMAT_COUNT] = {
 };
 
 // adding depth stencil format conversion
-GFXFORMAT WW3DZFormatToD3DFormatConversionArray[WW3D_ZFORMAT_COUNT] =
+GFXFORMAT WW3DZFormatToGfxFormatConversionArray[WW3D_ZFORMAT_COUNT] =
 {
 	GFXFMT_UNKNOWN,
 	GFXFMT_D16_LOCKABLE, // 16-bit z-buffer bit depth. This is an application-lockable surface format.
@@ -81,8 +81,8 @@ GFXFORMAT WW3DZFormatToD3DFormatConversionArray[WW3D_ZFORMAT_COUNT] =
 
 
 /*
-#define HIGHEST_SUPPORTED_D3DFORMAT GFXFMT_X8L8V8U8	//A4L4
-WW3DFormat D3DFormatToWW3DFormatConversionArray[HIGHEST_SUPPORTED_D3DFORMAT + 1] = {
+#define HIGHEST_SUPPORTED_GFXFORMAT GFXFMT_X8L8V8U8	//A4L4
+WW3DFormat GfxFormatToWW3DFormatConversionArray[HIGHEST_SUPPORTED_GFXFORMAT + 1] = {
 	WW3D_FORMAT_UNKNOWN,		// 0
 	WW3D_FORMAT_UNKNOWN,	WW3D_FORMAT_UNKNOWN,	WW3D_FORMAT_UNKNOWN,	WW3D_FORMAT_UNKNOWN,
 	WW3D_FORMAT_UNKNOWN,	WW3D_FORMAT_UNKNOWN,	WW3D_FORMAT_UNKNOWN,	WW3D_FORMAT_UNKNOWN,
@@ -113,20 +113,20 @@ WW3DFormat D3DFormatToWW3DFormatConversionArray[HIGHEST_SUPPORTED_D3DFORMAT + 1]
 };
 */
 
-#define HIGHEST_SUPPORTED_D3DFORMAT GFXFMT_X8L8V8U8
-#define HIGHEST_SUPPORTED_D3DZFORMAT GFXFMT_D16
-WW3DFormat D3DFormatToWW3DFormatConversionArray[HIGHEST_SUPPORTED_D3DFORMAT + 1];
-WW3DZFormat D3DFormatToWW3DZFormatConversionArray[HIGHEST_SUPPORTED_D3DZFORMAT + 1];
+#define HIGHEST_SUPPORTED_GFXFORMAT GFXFMT_X8L8V8U8
+#define HIGHEST_SUPPORTED_GFXZFORMAT GFXFMT_D16
+WW3DFormat GfxFormatToWW3DFormatConversionArray[HIGHEST_SUPPORTED_GFXFORMAT + 1];
+WW3DZFormat GfxFormatToWW3DZFormatConversionArray[HIGHEST_SUPPORTED_GFXZFORMAT + 1];
 
-GFXFORMAT WW3DFormat_To_D3DFormat(WW3DFormat ww3d_format) {
+GFXFORMAT WW3DFormat_To_GfxFormat(WW3DFormat ww3d_format) {
 	if (ww3d_format >= WW3D_FORMAT_COUNT) {
 		return GFXFMT_UNKNOWN;
 	} else {
-		return WW3DFormatToD3DFormatConversionArray[(unsigned int)ww3d_format];
+		return WW3DFormatToGfxFormatConversionArray[(unsigned int)ww3d_format];
 	}
 }
 
-WW3DFormat D3DFormat_To_WW3DFormat(GFXFORMAT d3d_format)
+WW3DFormat GfxFormat_To_WW3DFormat(GFXFORMAT d3d_format)
 {
 	switch (d3d_format) {
 	// The DXT-codes are created with FOURCC macro and thus can't be placed in the conversion table
@@ -136,10 +136,10 @@ WW3DFormat D3DFormat_To_WW3DFormat(GFXFORMAT d3d_format)
 	case GFXFMT_DXT4: return WW3D_FORMAT_DXT4;
 	case GFXFMT_DXT5: return WW3D_FORMAT_DXT5;
 	default:
-		if (d3d_format > HIGHEST_SUPPORTED_D3DFORMAT) {
+		if (d3d_format > HIGHEST_SUPPORTED_GFXFORMAT) {
 			return WW3D_FORMAT_UNKNOWN;
 		} else {
-			return D3DFormatToWW3DFormatConversionArray[(unsigned int)d3d_format];
+			return GfxFormatToWW3DFormatConversionArray[(unsigned int)d3d_format];
 		}
 		break;
 	}
@@ -149,7 +149,7 @@ WW3DFormat D3DFormat_To_WW3DFormat(GFXFORMAT d3d_format)
 //! Depth Stencil W3D to D3D format conversion
 /*! KJM
 */
-GFXFORMAT WW3DZFormat_To_D3DFormat(WW3DZFormat ww3d_zformat)
+GFXFORMAT WW3DZFormat_To_GfxFormat(WW3DZFormat ww3d_zformat)
 {
 	if (ww3d_zformat >= WW3D_ZFORMAT_COUNT)
 	{
@@ -157,7 +157,7 @@ GFXFORMAT WW3DZFormat_To_D3DFormat(WW3DZFormat ww3d_zformat)
 	}
 	else
 	{
-		return WW3DZFormatToD3DFormatConversionArray[(unsigned int)ww3d_zformat];
+		return WW3DZFormatToGfxFormatConversionArray[(unsigned int)ww3d_zformat];
 	}
 }
 
@@ -165,15 +165,15 @@ GFXFORMAT WW3DZFormat_To_D3DFormat(WW3DZFormat ww3d_zformat)
 //! D3D to Depth Stencil W3D format conversion
 /*! KJM
 */
-WW3DZFormat D3DFormat_To_WW3DZFormat(GFXFORMAT d3d_format)
+WW3DZFormat GfxFormat_To_WW3DZFormat(GFXFORMAT d3d_format)
 {
-	if (d3d_format>HIGHEST_SUPPORTED_D3DZFORMAT)
+	if (d3d_format>HIGHEST_SUPPORTED_GFXZFORMAT)
 	{
 		return WW3D_ZFORMAT_UNKNOWN;
 	}
 	else
 	{
-		return D3DFormatToWW3DZFormatConversionArray[(unsigned int)d3d_format];
+		return GfxFormatToWW3DZFormatConversionArray[(unsigned int)d3d_format];
 	}
 }
 
@@ -182,44 +182,44 @@ WW3DZFormat D3DFormat_To_WW3DZFormat(GFXFORMAT d3d_format)
 /*!
  * 06/27/02 KM Z Format support																						*
 */
-void Init_D3D_To_WW3_Conversion()
+void Init_Gfx_To_WW3_Conversion()
 {
 	int i=0;
-	for (;i<HIGHEST_SUPPORTED_D3DFORMAT;++i) {
-		D3DFormatToWW3DFormatConversionArray[i]=WW3D_FORMAT_UNKNOWN;
+	for (;i<HIGHEST_SUPPORTED_GFXFORMAT;++i) {
+		GfxFormatToWW3DFormatConversionArray[i]=WW3D_FORMAT_UNKNOWN;
 	}
 
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_R8G8B8]=WW3D_FORMAT_R8G8B8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A8R8G8B8]=WW3D_FORMAT_A8R8G8B8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_X8R8G8B8]=WW3D_FORMAT_X8R8G8B8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_R5G6B5]=WW3D_FORMAT_R5G6B5;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_X1R5G5B5]=WW3D_FORMAT_X1R5G5B5;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A1R5G5B5]=WW3D_FORMAT_A1R5G5B5;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A4R4G4B4]=WW3D_FORMAT_A4R4G4B4;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_R3G3B2]=WW3D_FORMAT_R3G3B2;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A8]=WW3D_FORMAT_A8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A8R3G3B2]=WW3D_FORMAT_A8R3G3B2;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_X4R4G4B4]=WW3D_FORMAT_X4R4G4B4;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A8P8]=WW3D_FORMAT_A8P8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_P8]=WW3D_FORMAT_P8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_L8]=WW3D_FORMAT_L8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A8L8]=WW3D_FORMAT_A8L8;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_A4L4]=WW3D_FORMAT_A4L4;
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_V8U8]=WW3D_FORMAT_U8V8;				// Bumpmap
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_L6V5U5]=WW3D_FORMAT_L6V5U5;		// Bumpmap
-	D3DFormatToWW3DFormatConversionArray[GFXFMT_X8L8V8U8]=WW3D_FORMAT_X8L8V8U8;	// Bumpmap
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_R8G8B8]=WW3D_FORMAT_R8G8B8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A8R8G8B8]=WW3D_FORMAT_A8R8G8B8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_X8R8G8B8]=WW3D_FORMAT_X8R8G8B8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_R5G6B5]=WW3D_FORMAT_R5G6B5;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_X1R5G5B5]=WW3D_FORMAT_X1R5G5B5;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A1R5G5B5]=WW3D_FORMAT_A1R5G5B5;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A4R4G4B4]=WW3D_FORMAT_A4R4G4B4;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_R3G3B2]=WW3D_FORMAT_R3G3B2;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A8]=WW3D_FORMAT_A8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A8R3G3B2]=WW3D_FORMAT_A8R3G3B2;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_X4R4G4B4]=WW3D_FORMAT_X4R4G4B4;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A8P8]=WW3D_FORMAT_A8P8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_P8]=WW3D_FORMAT_P8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_L8]=WW3D_FORMAT_L8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A8L8]=WW3D_FORMAT_A8L8;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_A4L4]=WW3D_FORMAT_A4L4;
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_V8U8]=WW3D_FORMAT_U8V8;				// Bumpmap
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_L6V5U5]=WW3D_FORMAT_L6V5U5;		// Bumpmap
+	GfxFormatToWW3DFormatConversionArray[GFXFMT_X8L8V8U8]=WW3D_FORMAT_X8L8V8U8;	// Bumpmap
 
 	// init depth stencil conversion
-	for (i=0; i<HIGHEST_SUPPORTED_D3DZFORMAT; i++)
+	for (i=0; i<HIGHEST_SUPPORTED_GFXZFORMAT; i++)
 	{
-		D3DFormatToWW3DZFormatConversionArray[i]=WW3D_ZFORMAT_UNKNOWN;
+		GfxFormatToWW3DZFormatConversionArray[i]=WW3D_ZFORMAT_UNKNOWN;
 	}
 
-	D3DFormatToWW3DZFormatConversionArray[GFXFMT_D16_LOCKABLE]=WW3D_ZFORMAT_D16_LOCKABLE;
-	D3DFormatToWW3DZFormatConversionArray[GFXFMT_D32]=WW3D_ZFORMAT_D32;
-	D3DFormatToWW3DZFormatConversionArray[GFXFMT_D15S1]=WW3D_ZFORMAT_D15S1;
-	D3DFormatToWW3DZFormatConversionArray[GFXFMT_D24S8]=WW3D_ZFORMAT_D24S8;
-	D3DFormatToWW3DZFormatConversionArray[GFXFMT_D16]=WW3D_ZFORMAT_D16;
-	D3DFormatToWW3DZFormatConversionArray[GFXFMT_D24X8]=WW3D_ZFORMAT_D24X8;
-	D3DFormatToWW3DZFormatConversionArray[GFXFMT_D24X4S4]=WW3D_ZFORMAT_D24X4S4;
+	GfxFormatToWW3DZFormatConversionArray[GFXFMT_D16_LOCKABLE]=WW3D_ZFORMAT_D16_LOCKABLE;
+	GfxFormatToWW3DZFormatConversionArray[GFXFMT_D32]=WW3D_ZFORMAT_D32;
+	GfxFormatToWW3DZFormatConversionArray[GFXFMT_D15S1]=WW3D_ZFORMAT_D15S1;
+	GfxFormatToWW3DZFormatConversionArray[GFXFMT_D24S8]=WW3D_ZFORMAT_D24S8;
+	GfxFormatToWW3DZFormatConversionArray[GFXFMT_D16]=WW3D_ZFORMAT_D16;
+	GfxFormatToWW3DZFormatConversionArray[GFXFMT_D24X8]=WW3D_ZFORMAT_D24X8;
+	GfxFormatToWW3DZFormatConversionArray[GFXFMT_D24X4S4]=WW3D_ZFORMAT_D24X4S4;
 };

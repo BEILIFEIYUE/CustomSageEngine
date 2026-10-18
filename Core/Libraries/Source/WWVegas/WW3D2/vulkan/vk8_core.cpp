@@ -180,7 +180,7 @@ unsigned MaxSampleCountFromFlags(VkFlags flags)
     return best;
 }
 
-void D3DColorToFloat(unsigned d3dColor, float out[4])
+void GfxColorToFloat(unsigned d3dColor, float out[4])
 {
     // GFXCOLOR is 0xAARRGGBB.
     out[0] = ((d3dColor >> 16) & 0xFFu) / 255.0f;
@@ -191,7 +191,7 @@ void D3DColorToFloat(unsigned d3dColor, float out[4])
 
 void ApplyClearColor(unsigned d3dColor)
 {
-    D3DColorToFloat(d3dColor, g.clearColor.color.float32);
+    GfxColorToFloat(d3dColor, g.clearColor.color.float32);
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +471,7 @@ void FillDeviceInfo(void)
 // ---------------------------------------------------------------------------
 // Device info without a device.
 //
-// DX8Wrapper::Create_Device() calls GfxAdapter::GetDeviceCaps for the caps
+// GfxWrapper::Create_Device() calls GfxAdapter::GetDeviceCaps for the caps
 // *before* it calls CreateDevice, and CreateDevice is what triggers VK8_Init.
 // Reporting limits only once a swapchain exists would make every limits-derived
 // capability - MaxAnisotropy, MaxTextureWidth, the texture-stage counts -

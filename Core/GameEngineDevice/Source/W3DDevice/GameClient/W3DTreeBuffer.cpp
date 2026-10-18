@@ -82,8 +82,8 @@ enum
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "WW3D2/camera.h"
-#include "WW3D2/dx8wrapper.h"
-#include "WW3D2/dx8renderer.h"
+#include "WW3D2/gfxwrapper.h"
+#include "WW3D2/gfxrenderer.h"
 #include "WW3D2/matinfo.h"
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
@@ -135,10 +135,10 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 	GfxSurface *surface_level;
 	GFXSURFACE_DESC surface_desc;
 	GFXLOCKED_RECT locked_rect;
-	DX8_ErrorCode(Peek_D3D_Texture()->GetSurfaceLevel(0, &surface_level));
-	DX8_ErrorCode(surface_level->GetDesc(&surface_desc));
+	Gfx_ErrorCode(Peek_Gfx_Texture()->GetSurfaceLevel(0, &surface_level));
+	Gfx_ErrorCode(surface_level->GetDesc(&surface_desc));
 
-	DX8_ErrorCode(surface_level->LockRect(&locked_rect, nullptr, 0));
+	Gfx_ErrorCode(surface_level->LockRect(&locked_rect, nullptr, 0));
 
 	Int tilePixelExtent = TILE_PIXEL_EXTENT;
 //	Int numRows = surface_desc.Height/(tilePixelExtent+TILE_OFFSET);
@@ -187,11 +187,11 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 		}
 
 	}
-	DX8_ErrorCode(surface_level->UnlockRect());
+	Gfx_ErrorCode(surface_level->UnlockRect());
 	surface_level->Release();
-	DX8_ErrorCode(GfxFilterTexture(Peek_D3D_Texture(), nullptr, (UINT)0, GFX_FILTER_BOX));
+	Gfx_ErrorCode(GfxFilterTexture(Peek_Gfx_Texture(), nullptr, (UINT)0, GFX_FILTER_BOX));
 	if (WW3D::Get_Texture_Reduction()) {
-		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)WW3D::Get_Texture_Reduction()));
+		Gfx_ErrorCode(Peek_Gfx_Texture()->SetLOD((DWORD)WW3D::Get_Texture_Reduction()));
 	}
 	return(surface_desc.Height);
 }
@@ -204,8 +204,8 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 //=============================================================================
 void W3DTreeBuffer::W3DTreeTextureClass::setLOD(Int LOD) const
 {
-	if (Peek_D3D_Texture()) {
-		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)LOD));
+	if (Peek_Gfx_Texture()) {
+		Gfx_ErrorCode(Peek_Gfx_Texture()->SetLOD((DWORD)LOD));
 	}
 }
 //=============================================================================
@@ -723,11 +723,11 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 		UnsignedShort *ib;
 		// Lock the buffers.
 	#ifdef USE_STATIC
-		DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTree[bNdx], 0);
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], 0);
+		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTree[bNdx], 0);
+		GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], 0);
 	#else
-		DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTree[bNdx], GFXLOCK_DISCARD);
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], GFXLOCK_DISCARD);
+		GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexTree[bNdx], GFXLOCK_DISCARD);
+		GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], GFXLOCK_DISCARD);
 	#endif
 		vb=(VertexFormatXYZNDUV1*)lockVtxBuffer.Get_Vertex_Array();
 		ib = lockIdxBuffer.Get_Index_Array();
@@ -921,9 +921,9 @@ void W3DTreeBuffer::updateVertexBuffer()
 		VertexFormatXYZNDUV1 *vb;
 		// Lock the buffers.
 	#ifdef USE_STATIC
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], 0);
+		GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], 0);
 	#else
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], GFXLOCK_DISCARD);
+		GfxVertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexTree[bNdx], GFXLOCK_DISCARD);
 	#endif
 		vb=(VertexFormatXYZNDUV1*)lockVtxBuffer.Get_Vertex_Array();
 		if (!vb) {
@@ -1055,11 +1055,11 @@ void W3DTreeBuffer::freeTreeBuffers()
 	}
 
 	if (m_dwTreePixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwTreePixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwTreePixelShader);
 	m_dwTreePixelShader = 0;
 
 	if (m_dwTreeVertexShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeleteVertexShader(m_dwTreeVertexShader);
+		GfxWrapper::_Get_Gfx_Device()->DeleteVertexShader(m_dwTreeVertexShader);
 	m_dwTreeVertexShader = 0;
 }
 
@@ -1152,11 +1152,11 @@ void W3DTreeBuffer::allocateTreeBuffers()
 	Int i;
 	for	(i=0; i<MAX_BUFFERS; i++) {
 	#ifdef USE_STATIC
-		m_vertexTree[i]=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_TREE_VERTEX+4,DX8VertexBufferClass::USAGE_DEFAULT));
-		m_indexTree[i]=NEW_REF(DX8IndexBufferClass,(MAX_TREE_INDEX+4, DX8IndexBufferClass::USAGE_DEFAULT));
+		m_vertexTree[i]=NEW_REF(GfxVertexBufferClass,(GFX_FVF_XYZNDUV1,MAX_TREE_VERTEX+4,GfxVertexBufferClass::USAGE_DEFAULT));
+		m_indexTree[i]=NEW_REF(GfxIndexBufferClass,(MAX_TREE_INDEX+4, GfxIndexBufferClass::USAGE_DEFAULT));
 	#else
-		m_vertexTree[i]=NEW_REF(DX8VertexBufferClass,(DX8_FVF_XYZNDUV1,MAX_TREE_VERTEX+4,DX8VertexBufferClass::USAGE_DYNAMIC));
-		m_indexTree[i]=NEW_REF(DX8IndexBufferClass,(MAX_TREE_INDEX+4, DX8IndexBufferClass::USAGE_DYNAMIC));
+		m_vertexTree[i]=NEW_REF(GfxVertexBufferClass,(GFX_FVF_XYZNDUV1,MAX_TREE_VERTEX+4,GfxVertexBufferClass::USAGE_DYNAMIC));
+		m_indexTree[i]=NEW_REF(GfxIndexBufferClass,(MAX_TREE_INDEX+4, GfxIndexBufferClass::USAGE_DYNAMIC));
 	#endif
 		m_curNumTreeVertices[i]=0;
 		m_curNumTreeIndices[i]=0;
@@ -1165,7 +1165,7 @@ void W3DTreeBuffer::allocateTreeBuffers()
 	m_anythingChanged = true;
 
 		//shader decleration
-	// DX8_FVF_XYZNDUV1
+	// GFX_FVF_XYZNDUV1
 	DWORD Declaration[] =
 	{
 		GFXVSD_STREAM( 0 ),
@@ -1177,11 +1177,11 @@ void W3DTreeBuffer::allocateTreeBuffers()
 	};
 
 	HRESULT hr;
-	hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\Trees.vso", &Declaration[0], 0, true, &m_dwTreeVertexShader);
+	hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\Trees.vso", &Declaration[0], 0, true, &m_dwTreeVertexShader);
 	if (FAILED(hr))
 		return;
 
-	hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\Trees.pso", &Declaration[0], 0, false, &m_dwTreePixelShader);
+	hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\Trees.pso", &Declaration[0], 0, false, &m_dwTreePixelShader);
 	if (FAILED(hr))
 		return;
 }
@@ -1573,11 +1573,11 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 //#define DEBUG_TEXTURE 1
 #ifdef DEBUG_TEXTURE // Draw the combined texture for debugging. jba. [4/21/2003]
 	// Setup the vertex buffer, shader & texture.
-	DX8Wrapper::Set_Shader(detailAlphaShader);
-	DX8Wrapper::Set_Texture(0,m_treeTexture);
-	DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_DX8, 6);
+	GfxWrapper::Set_Shader(detailAlphaShader);
+	GfxWrapper::Set_Texture(0,m_treeTexture);
+	DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_GFX, 6);
 	//draw an infinite sky plane
-	DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZNDUV2, 4);
+	DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_GFX, GFX_FVF_XYZNDUV2, 4);
 	{
 		DynamicIBAccessClass::WriteLockClass ibLock(&ib_access);
 		UnsignedShort *ndx = ibLock.Get_Index_Array();
@@ -1626,49 +1626,49 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 		}
 	}
 
-	DX8Wrapper::Set_Index_Buffer(ib_access,0);
-	DX8Wrapper::Set_Vertex_Buffer(vb_access);
+	GfxWrapper::Set_Index_Buffer(ib_access,0);
+	GfxWrapper::Set_Vertex_Buffer(vb_access);
 
 	Matrix3D tm(1);
-	DX8Wrapper::Set_Transform(GFXTS_WORLD,tm);
+	GfxWrapper::Set_Transform(GFXTS_WORLD,tm);
 
-	DX8Wrapper::Draw_Triangles(	0,2, 0,	4);	//draw a quad, 2 triangles, 4 verts
+	GfxWrapper::Draw_Triangles(	0,2, 0,	4);	//draw a quad, 2 triangles, 4 verts
 #endif
 
 
 	if (m_curNumTreeIndices[0] == 0) {
 		return;
 	}
-	DX8Wrapper::Set_Shader(detailAlphaShader);
+	GfxWrapper::Set_Shader(detailAlphaShader);
 
-	DX8Wrapper::Set_Texture(0,m_treeTexture);
-	DX8Wrapper::Set_Texture(1,nullptr);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, 0);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, 1);
+	GfxWrapper::Set_Texture(0,m_treeTexture);
+	GfxWrapper::Set_Texture(1,nullptr);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, 0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, 1);
 	// Draw all the trees.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 	W3DShaderManager::setShroudTex(1);
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
 	if (m_dwTreeVertexShader) {
 		GfxMatrix4 matProj, matView, matWorld;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_WORLD, matWorld);
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, matView);
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_PROJECTION, matProj);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_WORLD, matWorld);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, matView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_PROJECTION, matProj);
 		GfxMatrix4 mat;
 		GfxMatrixMultiply( &mat, &matView, &matProj );
 		GfxMatrixMultiply( &mat, &matWorld, &mat );
 		GfxMatrixTranspose( &mat, &mat );
 
 		// c4  - Composite World-View-Projection Matrix
-		DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  4, &mat,  4 );
+		GfxWrapper::_Get_Gfx_Device()->SetVertexShaderConstant(  4, &mat,  4 );
 		Vector4 noSway(0,0,0,0);
-		DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  8, &noSway,  1 );
+		GfxWrapper::_Get_Gfx_Device()->SetVertexShaderConstant(  8, &noSway,  1 );
 
 		// c8 - c8+MAX_SWAY_TYPES - the sway amount.
 		for	(i=0; i<MAX_SWAY_TYPES; i++) {
 			Vector4 sway4(swayFactor[i].X, swayFactor[i].Y, swayFactor[i].Z, 0);
-			DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  9+i, &sway4,  1 );
+			GfxWrapper::_Get_Gfx_Device()->SetVertexShaderConstant(  9+i, &sway4,  1 );
 		}
 
 		W3DShroud *shroud;
@@ -1682,30 +1682,30 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 			xoffset = -(float)shroud->getDrawOriginX() + width;
 			yoffset = -(float)shroud->getDrawOriginY() + height;
 			Vector4 offset(xoffset, yoffset, 0, 0);
-			DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  32, &offset,  1 );
+			GfxWrapper::_Get_Gfx_Device()->SetVertexShaderConstant(  32, &offset,  1 );
 			width = 1.0f/(width*shroud->getTextureWidth());
 			height = 1.0f/(height*shroud->getTextureHeight());
 			offset.Set(width, height, 1, 1);
-			DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  33, &offset,  1 );
+			GfxWrapper::_Get_Gfx_Device()->SetVertexShaderConstant(  33, &offset,  1 );
 
 		} else {
 			Vector4 offset(0,0,0,0);
-			DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  32, &offset,  1 );
-			DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  33, &offset,  1 );
+			GfxWrapper::_Get_Gfx_Device()->SetVertexShaderConstant(  32, &offset,  1 );
+			GfxWrapper::_Get_Gfx_Device()->SetVertexShaderConstant(  33, &offset,  1 );
 		}
 
-		DX8Wrapper::Set_Vertex_Shader(m_dwTreeVertexShader);
+		GfxWrapper::Set_Vertex_Shader(m_dwTreeVertexShader);
 #if 0
-		DX8Wrapper::Set_Pixel_Shader(m_dwTreePixelShader);
+		GfxWrapper::Set_Pixel_Shader(m_dwTreePixelShader);
 		// a.c. 6/16 - allow switching between normal and 2X mode for terrain
 		Real mulTwoX = 0.5f;
 		if(TheGlobalData && TheGlobalData->m_useOverbright)
 			mulTwoX = 1.0f;
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(1, GfxVector4(mulTwoX, mulTwoX, mulTwoX, mulTwoX), 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(1, GfxVector4(mulTwoX, mulTwoX, mulTwoX, mulTwoX), 1);
 #endif
 
 	} else {
-		DX8Wrapper::Set_Vertex_Shader(DX8_FVF_XYZNDUV1);
+		GfxWrapper::Set_Vertex_Shader(GFX_FVF_XYZNDUV1);
 	}
 
 
@@ -1714,22 +1714,22 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 		if (m_curNumTreeIndices[bNdx]==0) {
 			break;
 		}
-		DX8Wrapper::Set_Index_Buffer(m_indexTree[bNdx],0);
-		DX8Wrapper::Set_Vertex_Buffer(m_vertexTree[bNdx]);
+		GfxWrapper::Set_Index_Buffer(m_indexTree[bNdx],0);
+		GfxWrapper::Set_Vertex_Buffer(m_vertexTree[bNdx]);
 		// Render the waving grass
-		DX8Wrapper::Apply_Render_State_Changes();
+		GfxWrapper::Apply_Render_State_Changes();
 		if (m_dwTreeVertexShader) {
-			DX8Wrapper::_Get_D3D_Device8()->SetVertexShader(m_dwTreeVertexShader);
-			DX8Wrapper::_Get_D3D_Device8()->SetTextureStageState(0,  GFXTSS_TEXCOORDINDEX, 0);
-			DX8Wrapper::_Get_D3D_Device8()->SetTextureStageState(1,  GFXTSS_TEXCOORDINDEX, 1);
-			DX8Wrapper::_Get_D3D_Device8()->SetTextureStageState(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+			GfxWrapper::_Get_Gfx_Device()->SetVertexShader(m_dwTreeVertexShader);
+			GfxWrapper::_Get_Gfx_Device()->SetTextureStageState(0,  GFXTSS_TEXCOORDINDEX, 0);
+			GfxWrapper::_Get_Gfx_Device()->SetTextureStageState(1,  GFXTSS_TEXCOORDINDEX, 1);
+			GfxWrapper::_Get_Gfx_Device()->SetTextureStageState(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
 		}
-		DX8Wrapper::Draw_Triangles(	0, m_curNumTreeIndices[bNdx]/3, 0,	m_curNumTreeVertices[bNdx]);
+		GfxWrapper::Draw_Triangles(	0, m_curNumTreeIndices[bNdx]/3, 0,	m_curNumTreeVertices[bNdx]);
 	}
 
-	DX8Wrapper::Set_Vertex_Shader(DX8_FVF_XYZNDUV1);
-	DX8Wrapper::Set_Pixel_Shader(0);
-	DX8Wrapper::Invalidate_Cached_Render_States();	//code above mucks around with W3D states so make sure we reset
+	GfxWrapper::Set_Vertex_Shader(GFX_FVF_XYZNDUV1);
+	GfxWrapper::Set_Pixel_Shader(0);
+	GfxWrapper::Invalidate_Cached_Render_States();	//code above mucks around with W3D states so make sure we reset
 
 }
 

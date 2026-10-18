@@ -21,7 +21,7 @@
 #include "W3DDevice/GameClient/W3DSnow.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "GameClient/View.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/rinfo.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/assetmgr.h"
@@ -41,7 +41,7 @@ W3DSnowManager::W3DSnowManager()
 {
 	m_indexBuffer=nullptr;
 	m_snowTexture=nullptr;
-	m_VertexBufferD3D=nullptr;
+	m_VertexBufferGfx=nullptr;
 }
 
 W3DSnowManager::~W3DSnowManager()
@@ -60,10 +60,10 @@ void W3DSnowManager::ReleaseResources()
 {
 	REF_PTR_RELEASE(m_snowTexture);
 
-	if (m_VertexBufferD3D)
-		m_VertexBufferD3D->Release();
+	if (m_VertexBufferGfx)
+		m_VertexBufferGfx->Release();
 
-	m_VertexBufferD3D=nullptr;
+	m_VertexBufferGfx=nullptr;
 
 	REF_PTR_RELEASE(m_indexBuffer);
 }
@@ -76,13 +76,13 @@ Bool W3DSnowManager::ReAcquireResources()
 	if (!TheWeatherSetting->m_snowEnabled)
 		return TRUE;	//no need for resources if snow is disabled.
 
-	if (TheWeatherSetting->m_usePointSprites && DX8Wrapper::Get_Current_Caps()->Support_PointSprites())
+	if (TheWeatherSetting->m_usePointSprites && GfxWrapper::Get_Current_Caps()->Support_PointSprites())
 	{
-		GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+		GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 		DEBUG_ASSERTCRASH(m_pDev, ("Trying to ReAcquireResources on W3DSnowManager without device"));
 
-		if (m_VertexBufferD3D == nullptr)
+		if (m_VertexBufferGfx == nullptr)
 		{
 			// Create vertex buffer
 
@@ -92,18 +92,18 @@ Bool W3DSnowManager::ReAcquireResources()
 				GFXUSAGE_WRITEONLY|GFXUSAGE_DYNAMIC|GFXUSAGE_POINTS,
 				GFXFVF_POINTVERTEX,
 				GFXPOOL_DEFAULT,
-				&m_VertexBufferD3D
+				&m_VertexBufferGfx
 			)))
 				return FALSE;
 		}
 	}
 	else
 	{
-		m_indexBuffer=NEW_REF(DX8IndexBufferClass,(SNOW_BATCH_SIZE *6));	//allocate 2 triangles per flake, each with 3 indices.
+		m_indexBuffer=NEW_REF(GfxIndexBufferClass,(SNOW_BATCH_SIZE *6));	//allocate 2 triangles per flake, each with 3 indices.
 
 		// Fill up the IB with static vertex indices that will be used for all smudges.
 		{
-			DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
+			GfxIndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
 			UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
 			//quad of 4 triangles:
 			//	0-----3
@@ -269,7 +269,7 @@ void W3DSnowManager::renderSubBox(RenderInfoClass &rinfo, Int originX, Int origi
 
 		POINTVERTEX* verts;
 
-		if(m_VertexBufferD3D->Lock(m_dwBase * sizeof(POINTVERTEX), batchSize * sizeof(POINTVERTEX),
+		if(m_VertexBufferGfx->Lock(m_dwBase * sizeof(POINTVERTEX), batchSize * sizeof(POINTVERTEX),
 			(unsigned char **) &verts, m_dwBase ? GFXLOCK_NOOVERWRITE : GFXLOCK_DISCARD) != GFX_OK )
 			return;	//couldn't lock buffer.
 
@@ -310,12 +310,12 @@ void W3DSnowManager::renderSubBox(RenderInfoClass &rinfo, Int originX, Int origi
 		}
 
 flush_particles:
-		m_VertexBufferD3D->Unlock();
+		m_VertexBufferGfx->Unlock();
 		//Render any particles that may be queued up.
 		if (numberInBatch)
 		{
-			Debug_Statistics::Record_DX8_Polys_And_Vertices(numberInBatch*2,numberInBatch*4,ShaderClass::_PresetOpaqueShader);
-			DX8Wrapper::_Get_D3D_Device8()->DrawPrimitive( GFXPT_POINTLIST, m_dwBase, numberInBatch);
+			Debug_Statistics::Record_Gfx_Polys_And_Vertices(numberInBatch*2,numberInBatch*4,ShaderClass::_PresetOpaqueShader);
+			GfxWrapper::_Get_Gfx_Device()->DrawPrimitive( GFXPT_POINTLIST, m_dwBase, numberInBatch);
 			totalPart -= numberInBatch;
 			m_dwBase += numberInBatch;
 		}
@@ -327,7 +327,7 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
 	if (!TheWeatherSetting->m_snowEnabled || !m_isVisible)
 		return;
 
-	Int usePointSprites = DX8Wrapper::Get_Current_Caps()->Support_PointSprites() && TheWeatherSetting->m_usePointSprites;
+	Int usePointSprites = GfxWrapper::Get_Current_Caps()->Support_PointSprites() && TheWeatherSetting->m_usePointSprites;
 
 	//make sure the noise table is powers of 2 in dimensions.
 	WWASSERT(ISPOW2(SNOW_NOISE_X) && ISPOW2(SNOW_NOISE_Y));
@@ -394,22 +394,22 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
 	m_heightTraveled=m_time*m_velocity+cameraOffset;	//height that snow flake traveled this frame.
 
 	Matrix4x4 identity(true);
-	DX8Wrapper::Set_Transform(GFXTS_WORLD,identity);
+	GfxWrapper::Set_Transform(GFXTS_WORLD,identity);
 
-	DX8Wrapper::Set_Shader(ShaderClass::_PresetAlphaShader);
+	GfxWrapper::Set_Shader(ShaderClass::_PresetAlphaShader);
 
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	DX8Wrapper::Set_Material(vmat);
+	GfxWrapper::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);
 
 	//make sure we have all the resources we need
-	if (usePointSprites && !m_VertexBufferD3D)
+	if (usePointSprites && !m_VertexBufferGfx)
 		ReAcquireResources();
 
 	if (!usePointSprites && !m_indexBuffer)
 		ReAcquireResources();
 
-	DX8Wrapper::Set_Texture(0,m_snowTexture);
+	GfxWrapper::Set_Texture(0,m_snowTexture);
 
 	if (!usePointSprites)
 	{
@@ -419,20 +419,20 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
 
 	Vector3 snowCenter;
 
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
     // Set the render states for using point sprites
-	DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSPRITEENABLE, TRUE );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSCALEENABLE,  TRUE );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSIZE,     F2DW(m_pointSize) );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSIZE_MIN, F2DW(m_minPointSize) );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSIZE_MAX, F2DW(m_maxPointSize) );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSCALE_A,  F2DW(0.00f) );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSCALE_B,  F2DW(0.00f) );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSCALE_C,  F2DW(1.00f) );
+	GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSPRITEENABLE, TRUE );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSCALEENABLE,  TRUE );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSIZE,     F2DW(m_pointSize) );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSIZE_MIN, F2DW(m_minPointSize) );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSIZE_MAX, F2DW(m_maxPointSize) );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSCALE_A,  F2DW(0.00f) );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSCALE_B,  F2DW(0.00f) );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSCALE_C,  F2DW(1.00f) );
 
-	DX8Wrapper::_Get_D3D_Device8()->SetStreamSource( 0, m_VertexBufferD3D, sizeof(POINTVERTEX) );
-    DX8Wrapper::_Get_D3D_Device8()->SetVertexShader( GFXFVF_POINTVERTEX );
+	GfxWrapper::_Get_Gfx_Device()->SetStreamSource( 0, m_VertexBufferGfx, sizeof(POINTVERTEX) );
+    GfxWrapper::_Get_Gfx_Device()->SetVertexShader( GFXFVF_POINTVERTEX );
 	m_dwBase = SNOW_BUFFER_SIZE;	//start with a new vertex buffer each frame.
 
 	m_leafDim = 45;	//cull boxes that are 20x20 emitters in size. Making them much smaller will result in too many draw calls.
@@ -444,8 +444,8 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
 	renderSubBox(rinfo,cubeOriginX,cubeOriginY,cubeDimX,cubeDimY);
 
 	// Reset render states
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSPRITEENABLE, FALSE );
-    DX8Wrapper::Set_DX8_Render_State( GFXRS_POINTSCALEENABLE,  FALSE );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSPRITEENABLE, FALSE );
+    GfxWrapper::Set_Gfx_Render_State( GFXRS_POINTSCALEENABLE,  FALSE );
 
 }
 
@@ -485,9 +485,9 @@ void W3DSnowManager::renderAsQuads(RenderInfoClass &rinfo, Int cubeOriginX, Int 
 	}
 
 	Matrix4x4 identity(true);
-	DX8Wrapper::Set_Transform(GFXTS_VIEW,identity);
+	GfxWrapper::Set_Transform(GFXTS_VIEW,identity);
 
-	DX8Wrapper::Set_Index_Buffer(m_indexBuffer,0);
+	GfxWrapper::Set_Index_Buffer(m_indexBuffer,0);
 
 	Int y=cubeOriginY;	//loop counter.
 	Int cubeOriginXRemainder = cubeOriginX;	//loop counter - adjusted when not all particles fit into render buffer.
@@ -506,7 +506,7 @@ void W3DSnowManager::renderAsQuads(RenderInfoClass &rinfo, Int cubeOriginX, Int 
 
 		Int numberInBatch=0;
 
-		DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_DX8,dynamic_fvf_type,batchSize*4);	//allocate 4 verts per flake
+		DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_GFX,dynamic_fvf_type,batchSize*4);	//allocate 4 verts per flake
 		{
 			DynamicVBAccessClass::WriteLockClass lock(&vb_access);
 			VertexFormatXYZNDUV2* verts=lock.Get_Formatted_Vertex_Array();
@@ -565,8 +565,8 @@ flush_particles:
 		//Render any particles that may be queued up.
 		if (numberInBatch)
 		{
-			DX8Wrapper::Set_Vertex_Buffer(vb_access);
-			DX8Wrapper::Draw_Triangles(	0,numberInBatch*2, 0, numberInBatch*4);
+			GfxWrapper::Set_Vertex_Buffer(vb_access);
+			GfxWrapper::Draw_Triangles(	0,numberInBatch*2, 0, numberInBatch*4);
 			totalPart -= numberInBatch;
 		}
 	}

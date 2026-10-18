@@ -22,7 +22,7 @@
 #include "WWLib/ffactory.h"
 #include "WWLib/bufffile.h"
 #include "formconv.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 #include "bitmaphandler.h"
 #include "colorspace.h"
 #include <ddraw.h>
@@ -87,7 +87,7 @@ DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 		return;
 	}
 
-	Format=D3DFormat_To_WW3DFormat((GFXFORMAT)SurfaceDesc.PixelFormat.FourCC);
+	Format=GfxFormat_To_WW3DFormat((GFXFORMAT)SurfaceDesc.PixelFormat.FourCC);
 	WWASSERT(
 		Format==WW3D_FORMAT_DXT1 ||
 		Format==WW3D_FORMAT_DXT2 ||
@@ -344,15 +344,15 @@ void DDSFileClass::Copy_Level_To_Surface(unsigned level,GfxSurface* d3d_surface,
 	WWASSERT(d3d_surface);
 	// Verify that the destination surface size matches the source surface size
 	GFXSURFACE_DESC surface_desc;
-	DX8_ErrorCode(d3d_surface->GetDesc(&surface_desc));
+	Gfx_ErrorCode(d3d_surface->GetDesc(&surface_desc));
 
 	// First lock the surface
 	GFXLOCKED_RECT locked_rect;
-	DX8_ErrorCode(d3d_surface->LockRect(&locked_rect,nullptr,0));
+	Gfx_ErrorCode(d3d_surface->LockRect(&locked_rect,nullptr,0));
 
 	Copy_Level_To_Surface(
 		level,
-		D3DFormat_To_WW3DFormat(surface_desc.Format),
+		GfxFormat_To_WW3DFormat(surface_desc.Format),
 		surface_desc.Width,
 		surface_desc.Height,
 		reinterpret_cast<unsigned char*>(locked_rect.pBits),
@@ -360,7 +360,7 @@ void DDSFileClass::Copy_Level_To_Surface(unsigned level,GfxSurface* d3d_surface,
 		hsv_shift);
 
 	// Finally, unlock the surface
-	DX8_ErrorCode(d3d_surface->UnlockRect());
+	Gfx_ErrorCode(d3d_surface->UnlockRect());
 }
 
 // ----------------------------------------------------------------------------

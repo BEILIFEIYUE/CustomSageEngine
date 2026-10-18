@@ -50,7 +50,7 @@ class ChunkSaveClass;
 
 #define DYN_MAT8
 #ifdef DYN_MAT8
-class DynD3DMATERIAL8;
+class DynGFXMATERIAL;
 #else
 struct GFXMATERIAL;
 #endif
@@ -64,7 +64,7 @@ class VertexMaterialClass : public RefCountClass
 {
 	W3DMPO_CODE(VertexMaterialClass)
 
-	friend DX8Wrapper;
+	friend GfxWrapper;
 
 public:
 	/*
@@ -237,7 +237,7 @@ private:
 	// We're using the pointer instead of the actual structure
 	// so we don't have to include the d3d header - HY
 #ifdef DYN_MAT8
-	DynD3DMATERIAL8 *			MaterialDyn;
+	DynGFXMATERIAL *			MaterialDyn;
 #else
 	GFXMATERIAL *				MaterialOld;
 #endif

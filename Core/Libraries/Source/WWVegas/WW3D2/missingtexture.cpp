@@ -19,7 +19,7 @@
 // 08/05/02 KM Texture class redesign
 #include "missingtexture.h"
 #include "texture.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 #include "gfxx.h"
 
 static unsigned missing_image_width=128;
@@ -41,18 +41,18 @@ GfxTexture* MissingTexture::_Get_Missing_Texture()
 GfxSurface* MissingTexture::_Create_Missing_Surface()
 {
 	GfxSurface *texture_surface = nullptr;
-	DX8_ErrorCode(_MissingTexture->GetSurfaceLevel(0, &texture_surface));
+	Gfx_ErrorCode(_MissingTexture->GetSurfaceLevel(0, &texture_surface));
 	GFXSURFACE_DESC texture_surface_desc;
 	::ZeroMemory(&texture_surface_desc, sizeof(GFXSURFACE_DESC));
-	DX8_ErrorCode(texture_surface->GetDesc(&texture_surface_desc));
+	Gfx_ErrorCode(texture_surface->GetDesc(&texture_surface_desc));
 
 	GfxSurface *surface = nullptr;
-	DX8CALL(CreateImageSurface(
+	GFXCALL(CreateImageSurface(
 		texture_surface_desc.Width,
 		texture_surface_desc.Height,
 		texture_surface_desc.Format,
 		&surface));
-	DX8CALL(CopyRects(texture_surface, nullptr, 0, surface, nullptr));
+	GFXCALL(CopyRects(texture_surface, nullptr, 0, surface, nullptr));
 	texture_surface->Release();
 	return surface;
 }
@@ -61,7 +61,7 @@ void MissingTexture::_Init()
 {
 	WWASSERT(!_MissingTexture);
 
-	GfxTexture* tex=DX8Wrapper::_Create_DX8_Texture
+	GfxTexture* tex=GfxWrapper::_Create_Gfx_Texture
 	(
 		missing_image_width,
 		missing_image_height,
@@ -75,7 +75,7 @@ void MissingTexture::_Init()
 	rect.right=missing_image_width;
 	rect.top=0;
 	rect.bottom=missing_image_height;
-	DX8_ErrorCode(
+	Gfx_ErrorCode(
 		tex->LockRect(
 			0,
 			&locked_rect,
@@ -95,14 +95,14 @@ void MissingTexture::_Init()
 		buffer+=locked_rect.Pitch/sizeof(unsigned)*y;
 	}
 
-	DX8_ErrorCode(tex->UnlockRect(0));
+	Gfx_ErrorCode(tex->UnlockRect(0));
 
 	for (unsigned i=1;i<tex->GetLevelCount();++i) {
 		GfxSurface *src,*dst;
-		DX8_ErrorCode(tex->GetSurfaceLevel(i-1,&src));
-		DX8_ErrorCode(tex->GetSurfaceLevel(i,&dst));
+		Gfx_ErrorCode(tex->GetSurfaceLevel(i-1,&src));
+		Gfx_ErrorCode(tex->GetSurfaceLevel(i,&dst));
 
-		DX8_ErrorCode(GfxLoadSurfaceFromSurface(
+		Gfx_ErrorCode(GfxLoadSurfaceFromSurface(
 			dst,
 			nullptr,	// palette
 			nullptr,	// rect

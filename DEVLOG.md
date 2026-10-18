@@ -51,6 +51,19 @@
 
 ## 2026-10-18
 
+### 阶段 1.3（一）：引擎里的 DX8 / D3D 命名全部改成 Gfx
+- **决定**：用户选择现在就用脚本全部改名。以后合并上游前，先对上游代码依次运行 `tools/gfx/rename_d3d.py` 和 `rename_dx8.py`。
+- **修改**：`tools/gfx/rename_dx8.py`，共 168 个文件。
+  - 改名示例：`DX8Wrapper` → `GfxWrapper`，`Set_DX8_Render_State` → `Set_Gfx_Render_State`，`DX8VertexBufferClass` → `GfxVertexBufferClass`，`_Get_D3D_Device8` → `_Get_Gfx_Device`，`Peek_D3D_Texture` → `Peek_Gfx_Texture`。
+  - 11 个 `dx8*.cpp/.h` 文件改名为 `gfx*`（`gfxwrapper.h` 等），`Backend/DX8Backend.cpp` 改为 `GfxBackend.cpp`。
+  - 字符串内容不改：其中有数据键，比如 `"ERROR:D3DFailurePrompt"` 是本地化字符串的键。
+  - 不改的部分：RA3 目录（它说的是 D3D9 的数据）、DirectSound3D 相关的名字、外部浏览器组件的方法名。
+- **踩坑**：改名后游戏启动就崩溃（退出码 139）。原因是 Rust 内存池表 `rust/memory/src/table.rs` 用字符串登记类名，三个被池化的类改了名，池就找不到了。表已同步修改，改名脚本以后也会处理这张表。
+- **验证**：
+  - 编译和 smoketest 全部通过。
+  - RA3 测试局第 900 帧与原基线一致。
+  - 回放 CRC 与基线完全一致。
+
 ### 阶段 1.2：D3D8 接口换成引擎自己的渲染设备（Gfx）
 - **背景**：游戏代码原来调用 D3D8 的 COM 接口，由"假 D3D8"（自动生成的 COM 桩 + d3d8.dll 转发）转到 Vulkan。现在引擎直接使用自己的类。
 - **修改**：

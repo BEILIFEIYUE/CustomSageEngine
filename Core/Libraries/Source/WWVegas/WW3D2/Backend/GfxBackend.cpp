@@ -17,12 +17,12 @@
 */
 
 // TheSuperHackers @refactor bobtista 08/10/2026 DX8 definition of the Renderer
-// methods. Init and Shutdown own the DX8Wrapper lifecycle. The rendering methods
-// are one-line trampolines to the existing DX8Wrapper static API.
+// methods. Init and Shutdown own the GfxWrapper lifecycle. The rendering methods
+// are one-line trampolines to the existing GfxWrapper static API.
 
 #include "WW3D2/Renderer.h"
 
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/formconv.h"
 #include "WWMath/vector3.h"
 #include "WW3D2/lightenvironment.h"
@@ -39,9 +39,9 @@ bool Renderer::Init(void * window, bool lite)
         return true;
     }
 
-    Init_D3D_To_WW3_Conversion();
+    Init_Gfx_To_WW3_Conversion();
     WWDEBUG_SAY(("Init DX8Wrapper"));
-    if (!DX8Wrapper::Init(window, lite))
+    if (!GfxWrapper::Init(window, lite))
     {
         return false;
     }
@@ -55,36 +55,36 @@ void Renderer::Shutdown()
 {
     if (Initialized && !Lite)
     {
-        DX8Wrapper::Shutdown();
+        GfxWrapper::Shutdown();
     }
     Initialized = false;
 }
 
 void Renderer::Set_Gamma(float gamma, float bright, float contrast, bool calibrate, bool uselimit)
 {
-    DX8Wrapper::Set_Gamma(gamma, bright, contrast, calibrate, uselimit);
+    GfxWrapper::Set_Gamma(gamma, bright, contrast, calibrate, uselimit);
 }
 
 void Renderer::Begin_Scene()
 {
-    DX8Wrapper::Begin_Scene();
+    GfxWrapper::Begin_Scene();
 }
 
 void Renderer::End_Scene(bool flip_frame)
 {
-    DX8Wrapper::End_Scene(flip_frame);
+    GfxWrapper::End_Scene(flip_frame);
 }
 
 void Renderer::Flip_To_Primary()
 {
-    DX8Wrapper::Flip_To_Primary();
+    GfxWrapper::Flip_To_Primary();
 }
 
 void Renderer::Clear(bool clear_color, bool clear_z_stencil,
                      const Vector3 & color,
                      float dest_alpha, float z, unsigned int stencil)
 {
-    DX8Wrapper::Clear(clear_color, clear_z_stencil, color, dest_alpha, z, stencil);
+    GfxWrapper::Clear(clear_color, clear_z_stencil, color, dest_alpha, z, stencil);
 }
 
 void Renderer::Set_Viewport(const RenderViewport & viewport)
@@ -96,20 +96,20 @@ void Renderer::Set_Viewport(const RenderViewport & viewport)
     vp.Height = viewport.height;
     vp.MinZ   = viewport.min_z;
     vp.MaxZ   = viewport.max_z;
-    DX8Wrapper::Set_Viewport(&vp);
+    GfxWrapper::Set_Viewport(&vp);
 }
 
 void Renderer::Invalidate_Cached_Render_States()
 {
-    DX8Wrapper::Invalidate_Cached_Render_States();
+    GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 void Renderer::Set_Ambient(const Vector3 & color)
 {
-    DX8Wrapper::Set_Ambient(color);
+    GfxWrapper::Set_Ambient(color);
 }
 
 void Renderer::Set_Light_Environment(LightEnvironmentClass * light_env)
 {
-    DX8Wrapper::Set_Light_Environment(light_env);
+    GfxWrapper::Set_Light_Environment(light_env);
 }

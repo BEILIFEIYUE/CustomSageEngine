@@ -43,8 +43,8 @@
 #include "shader.h"
 #include "w3d_file.h"
 #include "WWDebug/wwdebug.h"
-#include "dx8wrapper.h"
-#include "dx8caps.h"
+#include "gfxwrapper.h"
+#include "gfxcaps.h"
 
 
 bool ShaderClass::ShaderDirty=true;
@@ -410,7 +410,7 @@ void ShaderClass::Apply()
 {
 	unsigned long diff;
 
-	unsigned int TextureOpCaps=DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().TextureOpCaps;
+	unsigned int TextureOpCaps=GfxWrapper::Get_Current_Caps()->Get_Gfx_Caps().TextureOpCaps;
 
 	if (ShaderDirty)
 	{
@@ -456,11 +456,11 @@ void ShaderClass::Apply()
 
 		if(sf != GFXBLEND_ONE || df != GFXBLEND_ZERO)
 		{
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,sf);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,df);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,sf);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,df);
 			blendOn = TRUE;
 		}
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,blendOn);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,blendOn);
 
 		BOOL alphaTest = FALSE;
 
@@ -470,18 +470,18 @@ void ShaderClass::Apply()
 
 			if(sf == GFXBLEND_INVSRCALPHA)
 			{
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHAREF,0xff - alphareference);
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHAFUNC,GFXCMP_LESSEQUAL);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHAREF,0xff - alphareference);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHAFUNC,GFXCMP_LESSEQUAL);
 			}
 			else
 			{
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHAREF,alphareference);
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHAFUNC,GFXCMP_GREATEREQUAL);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHAREF,alphareference);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHAFUNC,GFXCMP_GREATEREQUAL);
 			}
 			blendAlpha = true;
 			alphaTest = TRUE;
 		}
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHATESTENABLE,alphaTest);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHATESTENABLE,alphaTest);
 
 		diff &= ~(ShaderClass::MASK_COLORMASK | ShaderClass::MASK_SRCBLEND | ShaderClass::MASK_DSTBLEND | ShaderClass::MASK_ALPHATEST);
 		if(!diff)
@@ -492,10 +492,10 @@ void ShaderClass::Apply()
 	{
 		// Whenever fog is enabled or disabled, the entire shader is invalidated. This is why we
 		// can defer the "fog enabled" check inside the "fog settings changed" check.
-		if (DX8Wrapper::Get_Current_Caps()->Is_Fog_Allowed() && DX8Wrapper::Get_Fog_Enable()) {
+		if (GfxWrapper::Get_Current_Caps()->Is_Fog_Allowed() && GfxWrapper::Get_Fog_Enable()) {
 
 			BOOL fm = FALSE;
-			GFXCOLOR fogColor = DX8Wrapper::Get_Fog_Color();
+			GFXCOLOR fogColor = GfxWrapper::Get_Fog_Color();
 
 			switch(Get_Fog_Func())
 			{
@@ -515,15 +515,15 @@ void ShaderClass::Apply()
 				break;
 			}
 
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FOGENABLE,fm);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FOGENABLE,fm);
 
 			if(fm)
 			{
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_FOGCOLOR,fogColor);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_FOGCOLOR,fogColor);
 			}
 
 		} else {
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FOGENABLE,FALSE);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FOGENABLE,FALSE);
 		}
 
 		diff &= ~(ShaderClass::MASK_FOG);
@@ -549,8 +549,8 @@ void ShaderClass::Apply()
 	DWORD			SecaArg1 = GFXTA_TEXTURE;
 	DWORD			SecaArg2 = GFXTA_CURRENT;
 
-	bool voodoo3=(DX8Wrapper::Get_Current_Caps()->Get_Vendor()==DX8Caps::VENDOR_3DFX) &&
-					 (DX8Wrapper::Get_Current_Caps()->Get_Device()==DX8Caps::DEVICE_3DFX_VOODOO_3);
+	bool voodoo3=(GfxWrapper::Get_Current_Caps()->Get_Vendor()==GfxCaps::VENDOR_3DFX) &&
+					 (GfxWrapper::Get_Current_Caps()->Get_Device()==GfxCaps::DEVICE_3DFX_VOODOO_3);
 	int pri_mask=ShaderClass::MASK_PRIGRADIENT|ShaderClass::MASK_TEXTURING;
 	int sec_mask=ShaderClass::MASK_POSTDETAILALPHAFUNC|ShaderClass::MASK_POSTDETAILCOLORFUNC|ShaderClass::MASK_TEXTURING;
 
@@ -844,7 +844,7 @@ void ShaderClass::Apply()
 				break;
 
 			case ShaderClass::DETAILCOLOR_MODALPHAADDCOLOR:
-				if (DX8Wrapper::Get_Current_Caps()->Support_ModAlphaAddClr()) {
+				if (GfxWrapper::Get_Current_Caps()->Support_ModAlphaAddClr()) {
 					SeccOp = GFXTOP_MODULATEALPHA_ADDCOLOR;
 					SeccArg1 = GFXTA_CURRENT;
 					SeccArg2 = GFXTA_TEXTURE;
@@ -935,8 +935,8 @@ void ShaderClass::Apply()
 			if ((PricOp==GFXTOP_SELECTARG1)&&(PricArg1==GFXTA_DIFFUSE)) {
 				WWDEBUG_SAY(("Wasted Stage 0 in shader-vertex diffuse only"));
 				// set stage 0 to disable
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_COLOROP,GFXTOP_DISABLE);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_ALPHAOP,GFXTOP_DISABLE);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_COLOROP,GFXTOP_DISABLE);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_ALPHAOP,GFXTOP_DISABLE);
 				// set stage 1 to accept diffuse
 				if (SeccArg2==GFXTA_CURRENT) SeccArg2=GFXTA_DIFFUSE;
 				if (SecaArg2==GFXTA_CURRENT) SecaArg2=GFXTA_DIFFUSE;
@@ -944,21 +944,21 @@ void ShaderClass::Apply()
 				kill_stage_2=true;
 			} else {
 				// set stage 0 to pass through what it needs
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_COLOROP,GFXTOP_SELECTARG1);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_COLORARG1,tex_arg);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_ALPHAOP,GFXTOP_SELECTARG1);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_ALPHAARG1,tex_arg);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_COLOROP,GFXTOP_SELECTARG1);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_COLORARG1,tex_arg);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_ALPHAOP,GFXTOP_SELECTARG1);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_ALPHAARG1,tex_arg);
 
 				// set stage 2 to do the diffuse op
 				// bypass the wrapper since it only supports 2 texture stages
-				DX8CALL(SetTextureStageState(2,GFXTSS_COLOROP,PricOp));
-				DX8CALL(SetTextureStageState(2,GFXTSS_COLORARG1,GFXTA_CURRENT));
-				DX8CALL(SetTextureStageState(2,GFXTSS_COLORARG2,GFXTA_DIFFUSE));
-				DX8CALL(SetTextureStageState(2,GFXTSS_ALPHAOP,PriaOp));
-				DX8CALL(SetTextureStageState(2,GFXTSS_ALPHAARG1,GFXTA_CURRENT));
-				DX8CALL(SetTextureStageState(2,GFXTSS_ALPHAARG2,GFXTA_DIFFUSE));
-				DX8CALL(SetTextureStageState(2,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU));
-				DX8CALL(SetTexture(2,nullptr));
+				GFXCALL(SetTextureStageState(2,GFXTSS_COLOROP,PricOp));
+				GFXCALL(SetTextureStageState(2,GFXTSS_COLORARG1,GFXTA_CURRENT));
+				GFXCALL(SetTextureStageState(2,GFXTSS_COLORARG2,GFXTA_DIFFUSE));
+				GFXCALL(SetTextureStageState(2,GFXTSS_ALPHAOP,PriaOp));
+				GFXCALL(SetTextureStageState(2,GFXTSS_ALPHAARG1,GFXTA_CURRENT));
+				GFXCALL(SetTextureStageState(2,GFXTSS_ALPHAARG2,GFXTA_DIFFUSE));
+				GFXCALL(SetTextureStageState(2,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU));
+				GFXCALL(SetTexture(2,nullptr));
 				kill_stage_2=false;
 				ShaderDirty=true;
 			}
@@ -972,24 +972,24 @@ void ShaderClass::Apply()
 				cOp=aOp=GFXTOP_SELECTARG2;
 			}
 #endif
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_COLOROP,PricOp);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_COLORARG1,PricArg1);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_COLORARG2,PricArg2);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_ALPHAOP,PriaOp);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_ALPHAARG1,PriaArg1);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,GFXTSS_ALPHAARG2,PriaArg2);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_COLOROP,PricOp);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_COLORARG1,PricArg1);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_COLORARG2,PricArg2);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_ALPHAOP,PriaOp);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_ALPHAARG1,PriaArg1);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,GFXTSS_ALPHAARG2,PriaArg2);
 			kill_stage_2=true;
 		}
 		diff &= ~(ShaderClass::MASK_PRIGRADIENT);
 	}
 
 	if (diff & sec_mask) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,GFXTSS_COLOROP,SeccOp);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,GFXTSS_COLORARG1,SeccArg1);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,GFXTSS_COLORARG2,SeccArg2);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,GFXTSS_ALPHAOP,SecaOp);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,GFXTSS_ALPHAARG1,SecaArg1);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,GFXTSS_ALPHAARG2,SecaArg2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,GFXTSS_COLOROP,SeccOp);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,GFXTSS_COLORARG1,SeccArg1);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,GFXTSS_COLORARG2,SeccArg2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,GFXTSS_ALPHAOP,SecaOp);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,GFXTSS_ALPHAARG1,SecaArg1);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,GFXTSS_ALPHAARG2,SecaArg2);
 		diff &= ~(ShaderClass::MASK_POSTDETAILCOLORFUNC);
 		diff &= ~(ShaderClass::MASK_POSTDETAILALPHAFUNC);
 		diff &= ~(ShaderClass::MASK_TEXTURING);
@@ -1000,44 +1000,44 @@ void ShaderClass::Apply()
 	// bypass the wrapper since it only supports 2 texture stages
 	if (voodoo3 && kill_stage_2) {
 		if ((SeccOp!=GFXTOP_DISABLE)&&(SecaOp!=GFXTOP_DISABLE)) {
-			DX8CALL(SetTextureStageState(2,GFXTSS_COLOROP,GFXTOP_SELECTARG1));
-			DX8CALL(SetTextureStageState(2,GFXTSS_COLORARG1,GFXTA_CURRENT));
-			DX8CALL(SetTextureStageState(2,GFXTSS_ALPHAOP,GFXTOP_SELECTARG1));
-			DX8CALL(SetTextureStageState(2,GFXTSS_ALPHAARG1,GFXTA_CURRENT));
+			GFXCALL(SetTextureStageState(2,GFXTSS_COLOROP,GFXTOP_SELECTARG1));
+			GFXCALL(SetTextureStageState(2,GFXTSS_COLORARG1,GFXTA_CURRENT));
+			GFXCALL(SetTextureStageState(2,GFXTSS_ALPHAOP,GFXTOP_SELECTARG1));
+			GFXCALL(SetTextureStageState(2,GFXTSS_ALPHAARG1,GFXTA_CURRENT));
 		} else {
-			DX8CALL(SetTextureStageState(2,GFXTSS_COLOROP,GFXTOP_DISABLE));
-			DX8CALL(SetTextureStageState(2,GFXTSS_ALPHAOP,GFXTOP_DISABLE));
+			GFXCALL(SetTextureStageState(2,GFXTSS_COLOROP,GFXTOP_DISABLE));
+			GFXCALL(SetTextureStageState(2,GFXTSS_ALPHAOP,GFXTOP_DISABLE));
 		}
-		DX8CALL(SetTextureStageState(2,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU));
-		DX8CALL(SetTexture(2,nullptr));
+		GFXCALL(SetTextureStageState(2,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_PASSTHRU));
+		GFXCALL(SetTexture(2,nullptr));
 	}
 
 	if(!diff)
 		return;
 
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_SPECULARENABLE,BOOL(Get_Secondary_Gradient()));
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_SPECULARENABLE,BOOL(Get_Secondary_Gradient()));
 
 	// DEPTH COMPARE FUNCTION
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMPFUNC(int(Get_Depth_Compare())+1));
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMPFUNC(int(Get_Depth_Compare())+1));
 
 	// DEPTH MASK
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,BOOL(Get_Depth_Mask()));
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,BOOL(Get_Depth_Mask()));
 
 	// DITHERING
-//	DX8Wrapper::Set_DX8_Render_State(GFXRS_DITHERENABLE,BOOL(Get_Dither_Mask()));
+//	GfxWrapper::Set_Gfx_Render_State(GFXRS_DITHERENABLE,BOOL(Get_Dither_Mask()));
 
 	// CULLMODE
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_CULLMODE,Get_Cull_Mode() ? _PolygonCullMode : GFXCULL_NONE);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_CULLMODE,Get_Cull_Mode() ? _PolygonCullMode : GFXCULL_NONE);
 
 	// NPATCHES
 	if (diff&ShaderClass::MASK_NPATCHENABLE) {
 		float level=1.0f;
 		if (Get_NPatch_Enable()) level=float(WW3D::Get_NPatches_Level());
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_PATCHSEGMENTS,*((DWORD*)&level));
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_PATCHSEGMENTS,*((DWORD*)&level));
 	}
 
 	// Enable/disable alpha test
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHATESTENABLE,BOOL(Get_Alpha_Test()));
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHATESTENABLE,BOOL(Get_Alpha_Test()));
 
 	// Enable/disable stencil test
 	// Not supported yet

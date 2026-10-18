@@ -302,7 +302,7 @@ static int RunPhase2(HWND hwnd)
 {
     Section("Phase 2 - through the Gfx device the way the game creates it");
 
-    // Exactly what WW3D2 does: DX8Wrapper::Init creates the adapter directly.
+    // Exactly what WW3D2 does: GfxWrapper::Init creates the adapter directly.
     typedef int (*ReadyFn)(void);
     typedef const char* (*DiagFn)(void);
     typedef unsigned (*CountFn)(void);

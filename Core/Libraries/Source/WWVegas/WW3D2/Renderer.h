@@ -41,11 +41,11 @@ struct RenderViewport
 
 // A method appears here once a caller routes through it, not in anticipation of
 // one. The set below is what current callers route through; the rest of the
-// DX8Wrapper API stays reachable through DX8Wrapper's static methods until a
+// GfxWrapper API stays reachable through GfxWrapper's static methods until a
 // caller migrates, at which point the method it needs moves here.
 //
-// Method names intentionally match the existing DX8Wrapper names so migrating a
-// caller is a mechanical DX8Wrapper::X(...) -> Renderer::X(...) rewrite.
+// Method names intentionally match the existing GfxWrapper names so migrating a
+// caller is a mechanical GfxWrapper::X(...) -> Renderer::X(...) rewrite.
 
 class Renderer
 {

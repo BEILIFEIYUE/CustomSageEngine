@@ -53,7 +53,7 @@
 //
 //-----------------------------------------------------------------------------
 
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/assetmgr.h"
 #include "Lib/BaseType.h"
@@ -72,7 +72,7 @@
 #include "Common/GlobalData.h"
 #include "Common/GameLOD.h"
 #include "gfxx.h"
-#include "WW3D2/dx8caps.h"
+#include "WW3D2/gfxcaps.h"
 
 
 // Turn this on to turn off pixel shaders. jba[4/3/2003]
@@ -89,8 +89,8 @@ public:
 	 ///do any custom resetting necessary to bring W3D in sync.
 	virtual void reset() {
 		ShaderClass::Invalidate();
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, nullptr);
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);};
+		GfxWrapper::_Get_Gfx_Device()->SetTexture(0, nullptr);
+		GfxWrapper::_Get_Gfx_Device()->SetTexture(1, nullptr);};
 	virtual Int init() = 0;			///<perform any one time initialization and validation
 	virtual Int shutdown() { return TRUE;};			///<release resources used by shader
 protected:
@@ -188,7 +188,7 @@ Bool ScreenDefaultFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool
 	if (!tex) return false;
 	if (!set(mode)) return false;
 
-	GfxDevice* pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* pDev=GfxWrapper::_Get_Gfx_Device();
 
 	struct _TRANS_LIT_TEX_VERTEX {
 		GfxVector4 p;
@@ -199,7 +199,7 @@ Bool ScreenDefaultFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool
 
 	Int xpos, ypos, width, height;
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,tex);	//previously rendered frame inside this texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,tex);	//previously rendered frame inside this texture
 	TheTacticalView->getOrigin(&xpos,&ypos);
 	width=TheTacticalView->getWidth();
 	height=TheTacticalView->getHeight();
@@ -234,23 +234,23 @@ Bool ScreenDefaultFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool
 Int ScreenDefaultFilter::set(FilterModes mode)
 {
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	DX8Wrapper::Set_Material(vmat);
+	GfxWrapper::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
-	DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
-	DX8Wrapper::Set_Texture(0,nullptr);
-	DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+	GfxWrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+	GfxWrapper::Set_Texture(0,nullptr);
+	GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,FALSE);
-	DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,FALSE);
+	GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
 	return true;
 }
 
 void ScreenDefaultFilter::reset()
 {
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 /*=========  ScreenBWFilter	=============================================================*/
@@ -301,7 +301,7 @@ Int ScreenBWFilter::init()
 			};
 
 			//Monochrome pixel shader.
-			hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\monochrome.pso", &Declaration[0], 0, false, &m_dwBWPixelShader);
+			hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\monochrome.pso", &Declaration[0], 0, false, &m_dwBWPixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
@@ -327,7 +327,7 @@ Bool ScreenBWFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doE
 	if (!tex) return false;
 	if (!set(mode)) return false;
 
-	GfxDevice* pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* pDev=GfxWrapper::_Get_Gfx_Device();
 
 	struct _TRANS_LIT_TEX_VERTEX {
 		GfxVector4 p;
@@ -338,7 +338,7 @@ Bool ScreenBWFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doE
 
 	Int xpos, ypos, width, height;
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,tex);	//previously rendered frame inside this texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,tex);	//previously rendered frame inside this texture
 	TheTacticalView->getOrigin(&xpos,&ypos);
 	width=TheTacticalView->getWidth();
 	height=TheTacticalView->getHeight();
@@ -415,18 +415,18 @@ Int ScreenBWFilter::set(FilterModes mode)
 		}
 
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		GfxWrapper::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Set_Texture(0,nullptr);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+		GfxWrapper::Set_Texture(0,nullptr);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,FALSE);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,FALSE);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
-		hr=DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBWPixelShader);
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(0,   GfxVector4(0.3f, 0.59f, 0.11f, 1.0f), 1);
+		hr=GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBWPixelShader);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(0,   GfxVector4(0.3f, 0.59f, 0.11f, 1.0f), 1);
 
 		GfxVector4	color(1.0f,1.0f,1.0f,1.0f);	//multiply color
 
@@ -456,14 +456,14 @@ Int ScreenBWFilter::set(FilterModes mode)
 			color.z = 0.0f;
 		}
 
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(1,   color, 1);
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(2,	GfxVector4(m_curFadeValue, m_curFadeValue, m_curFadeValue, 1.0f), 1);
-/*		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(2,   GfxVector4(150.0f/255.0f, 150.0f/255.0f, 150.0f/255.0f, 0.0f), 1);
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(3,   GfxVector4((765.0f/450.0f)/3, (765.0f/450.0f)/3, (765.0f/450.0f)/3, 1.0f), 1);
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(4,   GfxVector4(0.5f, 0.5f, 0.5f, 0), 1);
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(5,   GfxVector4((60.0f)/255.0f, (60.0f)/255.0f, (60.0f)/255.0f, 0), 1);
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(6,   GfxVector4((157.0f)/255.0f, (157.0f)/255.0f, (157.0f)/255.0f, 0), 1);
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShaderConstant(7,   GfxVector4((30.0f)/255.0f, (30.0f)/255.0f, (30.0f)/255.0f, 0), 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(1,   color, 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(2,	GfxVector4(m_curFadeValue, m_curFadeValue, m_curFadeValue, 1.0f), 1);
+/*		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(2,   GfxVector4(150.0f/255.0f, 150.0f/255.0f, 150.0f/255.0f, 0.0f), 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(3,   GfxVector4((765.0f/450.0f)/3, (765.0f/450.0f)/3, (765.0f/450.0f)/3, 1.0f), 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(4,   GfxVector4(0.5f, 0.5f, 0.5f, 0), 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(5,   GfxVector4((60.0f)/255.0f, (60.0f)/255.0f, (60.0f)/255.0f, 0), 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(6,   GfxVector4((157.0f)/255.0f, (157.0f)/255.0f, (157.0f)/255.0f, 0), 1);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShaderConstant(7,   GfxVector4((30.0f)/255.0f, (30.0f)/255.0f, (30.0f)/255.0f, 0), 1);
 */
 		return true;
 	}
@@ -472,15 +472,15 @@ Int ScreenBWFilter::set(FilterModes mode)
 
 void ScreenBWFilter::reset()
 {
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
-	DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);	//turn off pixel shader
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
+	GfxWrapper::_Get_Gfx_Device()->SetPixelShader(0);	//turn off pixel shader
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 Int ScreenBWFilter::shutdown()
 {
 	if (m_dwBWPixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBWPixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBWPixelShader);
 
 	m_dwBWPixelShader=0;
 
@@ -521,7 +521,7 @@ Bool ScreenBWFilterDOT3::postRender(FilterModes mode, Coord2D &scrollDelta,Bool 
 	if (!tex) return false;
 	if (!set(mode)) return false;
 
-	GfxDevice* pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* pDev=GfxWrapper::_Get_Gfx_Device();
 
 	struct _TRANS_LIT_TEX_VERTEX {
 		GfxVector4 p;
@@ -561,28 +561,28 @@ Bool ScreenBWFilterDOT3::postRender(FilterModes mode, Coord2D &scrollDelta,Bool 
 	pDev->SetVertexShader(GFXFVF_XYZRHW | GFXFVF_DIFFUSE | GFXFVF_TEX1);
 
 	//Draw B&W version first
-	if (DX8Wrapper::Get_Current_Caps()->Support_Dot3())
+	if (GfxWrapper::Get_Current_Caps()->Support_Dot3())
 	{
 		//Override W3D states with customizations for grayscale
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_TEXTUREFACTOR, 0x80A5CA8E);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG0, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MULTIPLYADD);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_CURRENT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_DOTPRODUCT3);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_TEXTUREFACTOR, 0x80A5CA8E);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG0, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MULTIPLYADD);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_CURRENT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_DOTPRODUCT3);
 	}
 	else
 	{
 		//doesn't have DOT3 blend mode so fake it another way.
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_TEXTUREFACTOR, 0x60606060);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_TEXTUREFACTOR, 0x60606060);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MODULATE);
 	}
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,tex);	//previously rendered frame inside this texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,tex);	//previously rendered frame inside this texture
 
 	pDev->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, v, sizeof(_TRANS_LIT_TEX_VERTEX));
 
@@ -590,10 +590,10 @@ Bool ScreenBWFilterDOT3::postRender(FilterModes mode, Coord2D &scrollDelta,Bool 
 	ShaderClass::Invalidate();	//reset DOT3 blend from above.
 	ShaderClass shader=ShaderClass::_PresetAlphaShader;
 	shader.Set_Depth_Compare(ShaderClass::PASS_ALWAYS);
-	DX8Wrapper::Set_Shader(shader);
-	DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+	GfxWrapper::Set_Shader(shader);
+	GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 	//replace texture alpha with vertex alpha
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP, GFXTOP_SELECTARG2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP, GFXTOP_SELECTARG2);
 
 	pDev->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, v, sizeof(_TRANS_LIT_TEX_VERTEX));
 
@@ -644,15 +644,15 @@ Int ScreenBWFilterDOT3::set(FilterModes mode)
 		}
 
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		GfxWrapper::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Set_Texture(0,nullptr);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+		GfxWrapper::Set_Texture(0,nullptr);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,FALSE);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,FALSE);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
 		return true;
 	}
@@ -661,8 +661,8 @@ Int ScreenBWFilterDOT3::set(FilterModes mode)
 
 void ScreenBWFilterDOT3::reset()
 {
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 Int ScreenBWFilterDOT3::shutdown()
@@ -791,7 +791,7 @@ Bool ScreenCrossFadeFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bo
 	if (!tex) return false;
 	if (!set(mode)) return false;
 
-	GfxDevice* pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* pDev=GfxWrapper::_Get_Gfx_Device();
 
 	struct _TRANS_LIT_TEX_VERTEX {
 		GfxVector4 p;
@@ -805,9 +805,9 @@ Bool ScreenCrossFadeFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bo
 	Int xpos, ypos, width, height;
 	Real radius = 0.0f;
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,tex);	//previously rendered frame inside this texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,tex);	//previously rendered frame inside this texture
 	if (mode == FM_VIEW_CROSSFADE_CIRCLE)
-	{	DX8Wrapper::_Get_D3D_Device8()->SetTexture(1,m_fadePatternTexture->Peek_D3D_Texture());
+	{	GfxWrapper::_Get_Gfx_Device()->SetTexture(1,m_fadePatternTexture->Peek_Gfx_Texture());
 		//Use the current fade level to scale the mask texture, for other modes the texture
 		//comes pre-scaled so doesn't require uv scaling.
 		radius = (1.0f-m_curFadeValue)*2.0f;
@@ -868,33 +868,33 @@ Int ScreenCrossFadeFilter::set(FilterModes mode)
 	{
 		//rendering a quad with redirected rendering surface
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		GfxWrapper::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetAlphaShader);
-		DX8Wrapper::Set_Texture(0,nullptr);
-		DX8Wrapper::Set_Texture(1,nullptr);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Shader(ShaderClass::_PresetAlphaShader);
+		GfxWrapper::Set_Texture(0,nullptr);
+		GfxWrapper::Set_Texture(1,nullptr);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 
 		if (mode == FM_VIEW_CROSSFADE_CIRCLE)
 		{
 			//cross-fading using circle mask stored in stage 1
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 1 );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_MIPFILTER, GFXTEXF_NONE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 1 );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_MIPFILTER, GFXTEXF_NONE);
 		}
 
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,FALSE);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,FALSE);
 
 		return true;
 	}
@@ -903,10 +903,10 @@ Int ScreenCrossFadeFilter::set(FilterModes mode)
 
 void ScreenCrossFadeFilter::reset()
 {
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 Int ScreenCrossFadeFilter::shutdown()
@@ -962,7 +962,7 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 	if (!tex) return false;
 	if (!set(mode)) return false;
 
-	GfxDevice* pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* pDev=GfxWrapper::_Get_Gfx_Device();
 
 	Bool continueEffect = true;
 	struct _TRANS_LIT_TEX_VERTEX {
@@ -974,7 +974,7 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 
 	Int xpos, ypos, width, height;
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,tex);	//previously rendered frame inside this texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,tex);	//previously rendered frame inside this texture
 	TheTacticalView->getOrigin(&xpos,&ypos);
 	width=TheTacticalView->getWidth();
 	height=TheTacticalView->getHeight();
@@ -998,16 +998,16 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 
 
 	if (m_additive) {
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_ONE);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_ONE);
 	} else {
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
 	}
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,false);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,false);
 	//draw polygons like this is very inefficient but for only 2 triangles, it's
 	//not worth bothering with index/vertex buffers.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 	pDev->SetVertexShader(GFXFVF_XYZRHW | GFXFVF_DIFFUSE | GFXFVF_TEX1);
 
 	Coord2D center;
@@ -1076,9 +1076,9 @@ Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,B
 	pDev->SetTextureStageState(0,GFXTSS_ALPHAARG2, GFXTA_TEXTURE);
 	pDev->SetTextureStageState(0,GFXTSS_ALPHAOP, GFXTOP_SELECTARG1);
 	pDev->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, v, sizeof(_TRANS_LIT_TEX_VERTEX));
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,true);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,true);
 
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 	{
 		Int limit = m_maxCount;
 		if (m_maxCount>30) limit = 30;
@@ -1160,24 +1160,24 @@ Int ScreenMotionBlurFilter::set(FilterModes mode)
 		//rendering a quad with redirected rendering surface motion blurred
 
 		VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-		DX8Wrapper::Set_Material(vmat);
+		GfxWrapper::Set_Material(vmat);
 		REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Set_Texture(0,nullptr);
-		DX8Wrapper::Set_Texture(1,nullptr);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);
+		GfxWrapper::Set_Texture(0,nullptr);
+		GfxWrapper::Set_Texture(1,nullptr);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,FALSE);
-		DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_ALWAYS);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,FALSE);
+		GfxWrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
 	}
 	return TRUE;
 }
 
 void ScreenMotionBlurFilter::reset()
 {
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0,nullptr);	//previously rendered frame inside this texture
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 Int ScreenMotionBlurFilter::shutdown()
@@ -1220,26 +1220,26 @@ Int ShroudTextureShader::set(Int stage)
 {
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	DX8Wrapper::Set_Material(vmat);
+	GfxWrapper::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
-	DX8Wrapper::Set_Texture(stage, W3DShaderManager::getShaderTexture(0));	//shroud always stored in texture 0
+	GfxWrapper::Set_Texture(stage, W3DShaderManager::getShaderTexture(0));	//shroud always stored in texture 0
 
 	if (stage == 0)
 	{
 #if defined(RTS_DEBUG)
 	if (TheGlobalData && TheGlobalData->m_fogOfWarOn)
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetAlphaSpriteShader);
+		GfxWrapper::Set_Shader(ShaderClass::_PresetAlphaSpriteShader);
 	else
-		DX8Wrapper::Set_Shader(ShaderClass::_PresetMultiplicativeSpriteShader);
+		GfxWrapper::Set_Shader(ShaderClass::_PresetMultiplicativeSpriteShader);
 #else
-	DX8Wrapper::Set_Shader(ShaderClass::_PresetMultiplicativeSpriteShader);
+	GfxWrapper::Set_Shader(ShaderClass::_PresetMultiplicativeSpriteShader);
 #endif
 	}
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_EQUAL);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_EQUAL);
 
 	//We need to scale so shroud texel stretches over one full terrain cell.  Each texel
 	//is 1/128 the size of full texture. (assuming 128x128 vid-mem texture).
@@ -1248,7 +1248,7 @@ Int ShroudTextureShader::set(Int stage)
 	{
 		///@todo: All this code really only need to be done once per camera/view.  Find a way to optimize it out.
 		GfxMatrix4 curView;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 		GfxMatrix4 inv;
 		float det;
@@ -1277,7 +1277,7 @@ Int ShroudTextureShader::set(Int stage)
 		height = 1.0f/(height*shroud->getTextureHeight());
 		GfxMatrixScaling(&scale, width, height, 1);
 		curView = (inv * offset) * scale;
-		DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
+		GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
 	}
 	m_stageOfSet=stage;
 	return TRUE;
@@ -1285,10 +1285,10 @@ Int ShroudTextureShader::set(Int stage)
 
 void ShroudTextureShader::reset()
 {
-	DX8Wrapper::Set_Texture(m_stageOfSet,nullptr);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXCOORDINDEX, m_stageOfSet);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Texture(m_stageOfSet,nullptr);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXCOORDINDEX, m_stageOfSet);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
 }
 
 ///Shroud layer rendering shader
@@ -1322,18 +1322,18 @@ Int FlatShroudTextureShader::set(Int stage)
 {
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
 	if (stage < 2)
-		DX8Wrapper::Set_Texture(stage, W3DShaderManager::getShaderTexture(stage));
+		GfxWrapper::Set_Texture(stage, W3DShaderManager::getShaderTexture(stage));
 	else	//stages larger than 1 are not supported by W3D so set them directly
-		DX8Wrapper::Set_DX8_Texture(stage, W3DShaderManager::getShaderTexture(stage)->Peek_D3D_Texture());
+		GfxWrapper::Set_Gfx_Texture(stage, W3DShaderManager::getShaderTexture(stage)->Peek_Gfx_Texture());
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLORARG2, GFXTA_CURRENT );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-	//DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLORARG2, GFXTA_CURRENT );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+	//GfxWrapper::Apply_Render_State_Changes();
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
 	//We need to scale so shroud texel stretches over one full terrain cell.  Each texel
 	//is 1/128 the size of full texture. (assuming 128x128 vid-mem texture).
@@ -1342,7 +1342,7 @@ Int FlatShroudTextureShader::set(Int stage)
 	{
 		///@todo: All this code really only need to be done once per camera/view.  Find a way to optimize it out.
 		GfxMatrix4 curView;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 		GfxMatrix4 inv;
 		float det;
@@ -1371,7 +1371,7 @@ Int FlatShroudTextureShader::set(Int stage)
 		height = 1.0f/(height*shroud->getTextureHeight());
 		GfxMatrixScaling(&scale, width, height, 1);
 		curView = (inv * offset) * scale;
-		DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
+		GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
 	}
 	m_stageOfSet=stage;
 	return TRUE;
@@ -1380,10 +1380,10 @@ Int FlatShroudTextureShader::set(Int stage)
 void FlatShroudTextureShader::reset()
 {
 	if (m_stageOfSet < MAX_TEXTURE_STAGES)
-		DX8Wrapper::Set_Texture(m_stageOfSet,nullptr);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXCOORDINDEX, m_stageOfSet);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+		GfxWrapper::Set_Texture(m_stageOfSet,nullptr);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXCOORDINDEX, m_stageOfSet);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(m_stageOfSet,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
 }
 
 ///Mask layer rendering shader
@@ -1421,21 +1421,21 @@ Int MaskTextureShader::set(Int pass)
 
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	DX8Wrapper::Set_Material(vmat);
+	GfxWrapper::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
 
 	//For now we're always going to project the texture coming from the crossfade effect
-	DX8Wrapper::Set_Texture(0, ScreenCrossFadeFilter::getCurrentMaskTexture());
+	GfxWrapper::Set_Texture(0, ScreenCrossFadeFilter::getCurrentMaskTexture());
 	ShaderClass shader=ShaderClass::_PresetOpaqueShader;
 	shader.Set_Primary_Gradient(ShaderClass::GRADIENT_DISABLE);
-	DX8Wrapper::Set_Shader(shader);
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Set_Shader(shader);
+	GfxWrapper::Apply_Render_State_Changes();
 
 	GfxMatrix4 curView;
-	DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+	GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
 	GfxMatrix4 inv;
 	float det;
@@ -1481,16 +1481,16 @@ Int MaskTextureShader::set(Int pass)
 		curView = ((inv * offset) * scale);
 	}
 
-	DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE0, curView);
+	GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE0, curView);
 
 	return TRUE;
 }
 
 void MaskTextureShader::reset()
 {
-	DX8Wrapper::Set_Texture(0,nullptr);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, 0);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Texture(0,nullptr);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, 0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
 }
 
 /*===========================================================================================*/
@@ -1606,14 +1606,14 @@ void TerrainShader2Stage::reset()
 	ShaderClass::Invalidate();
 
 	//Free references to textures
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, nullptr);
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(1, nullptr);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
 }
 
 void TerrainShader2Stage::updateCloud()
@@ -1653,84 +1653,84 @@ void TerrainShader2Stage::updateNoise2(GfxMatrix4 *destMatrix,GfxMatrix4 *curVie
 Int TerrainShader2Stage::set(Int pass)
 {
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
 	if (TheGlobalData && (TheGlobalData->m_bilinearTerrainTex || TheGlobalData->m_trilinearTerrainTex)) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
 	}
 	if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 	}
 
 	switch (pass)
 	{
 		case 0:
-			DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_D3D_Texture());
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+			GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_Gfx_Texture());
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 
 			// Modulate the diffuse color with the texture as lighting comes from diffuse.
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,false);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,false);
 			break;
 		case 1:
-			DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(1)->Peek_D3D_Texture());
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+			GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(1)->Peek_Gfx_Texture());
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 
 			// Modulate the diffuse color with the texture as lighting comes from diffuse.
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 1 );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 1 );
 			// Blend the result using the alpha. (came from diffuse mod texture)
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,true);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,true);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
 			// Disable stage 2.
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 			break;
 		case 2:
 			// Noise/cloud pass
 			GfxMatrix4 curView;
-			DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+			GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 			//these states apply to all noise/cloud combination passes
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG1 );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG1 );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 			// Two output coordinates are used.
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
 			//blend into frame buffer
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,true);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_DESTCOLOR);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_ZERO);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,true);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_DESTCOLOR);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_ZERO);
 
 			GfxMatrix4 inv;
 			float det;
@@ -1739,33 +1739,33 @@ Int TerrainShader2Stage::set(Int pass)
 			if (W3DShaderManager::getCurrentShader() == W3DShaderManager::ST_TERRAIN_BASE_NOISE12)
 			{
 				//setup cloud pass
-				DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_D3D_Texture());
+				GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_Gfx_Texture());
 
 				updateNoise1(&curView,&inv);	//update curView with texture matrix
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE0, curView);
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE0, curView);
 				//clouds always need bilinear filtering
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
 				//setup noise pass
-				DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
+				GfxWrapper::_Get_Gfx_Device()->SetTexture(1, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
 
 				updateNoise2(&curView,&inv);
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE1, curView);
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE1, curView);
 				//noise always needs point/linear filtering.  Why point!?
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 				// Two output coordinates are used.
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 			}
 			else
 			{
@@ -1774,23 +1774,23 @@ Int TerrainShader2Stage::set(Int pass)
 				if (W3DShaderManager::getCurrentShader() == W3DShaderManager::ST_TERRAIN_BASE_NOISE1)
 				{
 					//setup cloud pass
-					DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_D3D_Texture());
+					GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_Gfx_Texture());
 					updateNoise1(&curView,&inv);	//update curView with texture matrix
-					DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-					DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 				}
 				else
 				{
 					//setup noise pass
-					DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
+					GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
 					updateNoise2(&curView,&inv);	//update curView with texture matrix
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 				}
 
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE0, curView);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE0, curView);
 			}
 			break;
 	}
@@ -1824,113 +1824,113 @@ Int TerrainShader8Stage::set(Int pass)
 	if (pass == 0)
 	{
 		//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
-		DX8Wrapper::Apply_Render_State_Changes();
+		GfxWrapper::Apply_Render_State_Changes();
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 
 		if (TheGlobalData && (TheGlobalData->m_bilinearTerrainTex || TheGlobalData->m_trilinearTerrainTex)) {
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 		} else {
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
 		}
 		if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex) {
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 		} else {
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 		}
 
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_D3D_Texture());
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, W3DShaderManager::getShaderTexture(1)->Peek_D3D_Texture());
+		GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_Gfx_Texture());
+		GfxWrapper::_Get_Gfx_Device()->SetTexture(1, W3DShaderManager::getShaderTexture(1)->Peek_Gfx_Texture());
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP, GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_ADD);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 1);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_DIFFUSE | GFXTA_COMPLEMENT | GFXTA_ALPHAREPLICATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_ADD);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TFACTOR | GFXTA_COMPLEMENT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP, GFXTOP_ADD);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 1);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_DIFFUSE | GFXTA_COMPLEMENT | GFXTA_ALPHAREPLICATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_ADD);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TFACTOR | GFXTA_COMPLEMENT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
 
-		DX8Wrapper::Set_DX8_Texture(2, nullptr);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_COLOROP, GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, 2);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_COLORARG1, GFXTA_TEXTURE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_COLORARG2, GFXTA_TEXTURE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture(2, nullptr);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_COLOROP, GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, 2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_COLORARG2, GFXTA_TEXTURE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
 
-		DX8Wrapper::Set_DX8_Texture(3, nullptr);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_COLOROP, GFXTOP_SELECTARG1);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, 3);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_COLORARG1, GFXTA_DIFFUSE | 0 | GFXTA_ALPHAREPLICATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG1);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture(3, nullptr);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_COLOROP, GFXTOP_SELECTARG1);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, 3);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_COLORARG1, GFXTA_DIFFUSE | 0 | GFXTA_ALPHAREPLICATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG1);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
 
-		DX8Wrapper::Set_DX8_Texture(4, nullptr);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_COLOROP, GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_TEXCOORDINDEX, 4);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_COLORARG1, GFXTA_CURRENT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_ALPHAARG1, GFXTA_CURRENT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture(4, nullptr);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_COLOROP, GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_TEXCOORDINDEX, 4);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_COLORARG1, GFXTA_CURRENT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_ALPHAARG1, GFXTA_CURRENT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE);
 
-		DX8Wrapper::Set_DX8_Texture(5, nullptr);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 5, GFXTSS_COLOROP, GFXTOP_ADD);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 5, GFXTSS_TEXCOORDINDEX, 5);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 5, GFXTSS_COLORARG1, GFXTA_DIFFUSE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 5, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 5, GFXTSS_ALPHAOP,   GFXTOP_ADD);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 5, GFXTSS_ALPHAARG1, GFXTA_TFACTOR | GFXTA_COMPLEMENT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 5, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture(5, nullptr);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 5, GFXTSS_COLOROP, GFXTOP_ADD);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 5, GFXTSS_TEXCOORDINDEX, 5);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 5, GFXTSS_COLORARG1, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 5, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 5, GFXTSS_ALPHAOP,   GFXTOP_ADD);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 5, GFXTSS_ALPHAARG1, GFXTA_TFACTOR | GFXTA_COMPLEMENT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 5, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
 
-		DX8Wrapper::Set_DX8_Texture(6, nullptr);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 6, GFXTSS_COLOROP, GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 6, GFXTSS_TEXCOORDINDEX, 6);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 6, GFXTSS_COLORARG1, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 6, GFXTSS_COLORARG2, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 6, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 6, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 6, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture(6, nullptr);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 6, GFXTSS_COLOROP, GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 6, GFXTSS_TEXCOORDINDEX, 6);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 6, GFXTSS_COLORARG1, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 6, GFXTSS_COLORARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 6, GFXTSS_ALPHAOP,   GFXTOP_MODULATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 6, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 6, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
 
-		DX8Wrapper::Set_DX8_Texture(7, nullptr);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 7, GFXTSS_COLOROP, GFXTOP_SELECTARG1);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 7, GFXTSS_TEXCOORDINDEX, 7);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 7, GFXTSS_COLORARG1, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 7, GFXTSS_COLORARG2, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 7, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG1);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 7, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 7, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture(7, nullptr);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 7, GFXTSS_COLOROP, GFXTOP_SELECTARG1);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 7, GFXTSS_TEXCOORDINDEX, 7);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 7, GFXTSS_COLORARG1, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 7, GFXTSS_COLORARG2, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 7, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG1);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 7, GFXTSS_ALPHAARG1, GFXTA_TFACTOR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 7, GFXTSS_ALPHAARG2, GFXTA_TFACTOR);
 	}
 	else
 	{
 		//setup cloud noise/pass
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_COLOROP, GFXTOP_DISABLE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_COLOROP, GFXTOP_DISABLE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
-		DX8Wrapper::Invalidate_Cached_Render_States();
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_COLOROP, GFXTOP_DISABLE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_COLOROP, GFXTOP_DISABLE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
+		GfxWrapper::Invalidate_Cached_Render_States();
 
 		terrainShader2Stage.set(2);
 	}
@@ -1939,28 +1939,28 @@ Int TerrainShader8Stage::set(Int pass)
 
 void TerrainShader8Stage::reset()
 {
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_COLOROP, GFXTOP_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_COLOROP, GFXTOP_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_COLOROP, GFXTOP_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 4, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_COLOROP, GFXTOP_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_COLOROP, GFXTOP_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_COLOROP, GFXTOP_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 4, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, nullptr);
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(1, nullptr);
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 Int TerrainShaderPixelShader::shutdown()
 {
 	if (m_dwBasePixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBasePixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBasePixelShader);
 
 	if (m_dwBaseNoise1PixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBaseNoise1PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBaseNoise1PixelShader);
 
 	if (m_dwBaseNoise2PixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBaseNoise2PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBaseNoise2PixelShader);
 
 	m_dwBasePixelShader=0;
 	m_dwBaseNoise1PixelShader=0;
@@ -1993,17 +1993,17 @@ Int TerrainShaderPixelShader::init()
 			};
 
 			//base version which doesn't apply any noise textures.
-			HRESULT hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\terrain.pso", &Declaration[0], 0, false, &m_dwBasePixelShader);
+			HRESULT hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\terrain.pso", &Declaration[0], 0, false, &m_dwBasePixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
 			//version which blends 1 noise texture.
-			hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\terrainnoise.pso", &Declaration[0], 0, false, &m_dwBaseNoise1PixelShader);
+			hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\terrainnoise.pso", &Declaration[0], 0, false, &m_dwBaseNoise1PixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
 			//version which blends 2 noise textures.
-			hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\terrainnoise2.pso", &Declaration[0], 0, false, &m_dwBaseNoise2PixelShader);
+			hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\terrainnoise2.pso", &Declaration[0], 0, false, &m_dwBaseNoise2PixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
@@ -2024,109 +2024,109 @@ Int TerrainShaderPixelShader::init()
 Int TerrainShaderPixelShader::set(Int pass)
 {
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
 	//setup base pass
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_D3D_Texture());
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, W3DShaderManager::getShaderTexture(1)->Peek_D3D_Texture());
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_Gfx_Texture());
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(1, W3DShaderManager::getShaderTexture(1)->Peek_Gfx_Texture());
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 
 	//tell pixel shader which UV set to use for each stage
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 1 );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 1 );
 
 	if (TheGlobalData && (TheGlobalData->m_bilinearTerrainTex || TheGlobalData->m_trilinearTerrainTex)) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
 	}
 	if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 	}
 
 	if (W3DShaderManager::getCurrentShader() >= W3DShaderManager::ST_TERRAIN_BASE_NOISE1)
 	{
 		GfxMatrix4 curView;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 		GfxMatrix4 inv;
 		float det;
 		GfxMatrixInverse(&inv, &det, &curView);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 		// Two output coordinates are used.
-		DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
 		if (W3DShaderManager::getCurrentShader() == W3DShaderManager::ST_TERRAIN_BASE_NOISE12)
 		{
 			//full shader
-			DX8Wrapper::Set_DX8_Texture_Stage_State(3,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(3,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
-			DX8Wrapper::_Get_D3D_Device8()->SetTexture(2, W3DShaderManager::getShaderTexture(2)->Peek_D3D_Texture());
-			DX8Wrapper::_Get_D3D_Device8()->SetTexture(3, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
-			DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBaseNoise2PixelShader);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(3,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(3,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+			GfxWrapper::_Get_Gfx_Device()->SetTexture(2, W3DShaderManager::getShaderTexture(2)->Peek_Gfx_Texture());
+			GfxWrapper::_Get_Gfx_Device()->SetTexture(3, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
+			GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBaseNoise2PixelShader);
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State(3, GFXTSS_MINFILTER, GFXTEXF_POINT);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(3, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(3, GFXTSS_MINFILTER, GFXTEXF_POINT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(3, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
 			terrainShader2Stage.updateNoise1(&curView,&inv);	//update curView with texture matrix
-			DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE2, curView);
+			GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE2, curView);
 
 			terrainShader2Stage.updateNoise2(&curView,&inv);	//update curView with texture matrix
-			DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE3, curView);
+			GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE3, curView);
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State(3,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(3,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 			// Two output coordinates are used.
-			DX8Wrapper::Set_DX8_Texture_Stage_State(3,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(3,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 		}
 		else
 		{
 			//single noise texture shader
-			DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBaseNoise1PixelShader);
+			GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBaseNoise1PixelShader);
 
 			if (W3DShaderManager::getCurrentShader() == W3DShaderManager::ST_TERRAIN_BASE_NOISE1)
 			{
 				//cloud map
-				DX8Wrapper::_Get_D3D_Device8()->SetTexture(2, W3DShaderManager::getShaderTexture(2)->Peek_D3D_Texture());
+				GfxWrapper::_Get_Gfx_Device()->SetTexture(2, W3DShaderManager::getShaderTexture(2)->Peek_Gfx_Texture());
 				terrainShader2Stage.updateNoise1(&curView,&inv);	//update curView with texture matrix
-				DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 			}
 			else
 			{
 				//light map
-				DX8Wrapper::_Get_D3D_Device8()->SetTexture(2, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
+				GfxWrapper::_Get_Gfx_Device()->SetTexture(2, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
 				terrainShader2Stage.updateNoise2(&curView,&inv);	//update curView with texture matrix
-				DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_POINT);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_POINT);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 			}
-			DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE2, curView);
+			GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE2, curView);
 		}
 	}
 	else
 	{
 		//just base texturing
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBasePixelShader);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBasePixelShader);
 	}
 
 	return TRUE;
@@ -2134,28 +2134,28 @@ Int TerrainShaderPixelShader::set(Int pass)
 
 void TerrainShaderPixelShader::reset()
 {
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(2,nullptr);	//release reference to any texture
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(3,nullptr);	//release reference to any texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(2,nullptr);	//release reference to any texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(3,nullptr);	//release reference to any texture
 
-	DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);	//turn off pixel shader
+	GfxWrapper::_Get_Gfx_Device()->SetPixelShader(0);	//turn off pixel shader
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, nullptr);
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(1, nullptr);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|2);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|3);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|3);
 
 
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 ///Cloud layer rendering shader - used for objects similar to terrain which only need the cloud layer.
@@ -2186,7 +2186,7 @@ Int CloudTextureShader::init()
 Int CloudTextureShader::set(Int stage)
 {
 	GfxMatrix4 curView;
-	DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+	GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 	GfxMatrix4 inv;
 	float det;
@@ -2196,22 +2196,22 @@ Int CloudTextureShader::set(Int stage)
 	//Get a texture matrix that applies the current cloud position
 	terrainShader2Stage.updateNoise1(&curView,&inv,false);	//update curView with texture matrix
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
-	DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(stage, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+	GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(stage, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLORARG2, GFXTA_CURRENT );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLORARG2, GFXTA_CURRENT );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(stage, W3DShaderManager::getShaderTexture(stage)->Peek_D3D_Texture());
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(stage, W3DShaderManager::getShaderTexture(stage)->Peek_Gfx_Texture());
 
 	m_stageOfSet=stage;
 	return TRUE;
@@ -2220,13 +2220,13 @@ Int CloudTextureShader::set(Int stage)
 void CloudTextureShader::reset()
 {
 	//Free reference to texture
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(m_stageOfSet, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(m_stageOfSet, nullptr);
 	//Turn off texture projection
-	DX8Wrapper::Set_DX8_Texture_Stage_State( m_stageOfSet, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( m_stageOfSet, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|m_stageOfSet);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( m_stageOfSet, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( m_stageOfSet, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|m_stageOfSet);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( m_stageOfSet, GFXTSS_COLOROP,   GFXTOP_DISABLE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( m_stageOfSet, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( m_stageOfSet, GFXTSS_COLOROP,   GFXTOP_DISABLE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( m_stageOfSet, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 }
 
 /*===========================================================================================*/
@@ -2261,7 +2261,7 @@ W3DShaderInterface *RoadShaderList[]=
 Int RoadShaderPixelShader::shutdown()
 {
 	if (m_dwBaseNoise2PixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBaseNoise2PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBaseNoise2PixelShader);
 
 	m_dwBaseNoise2PixelShader=0;
 
@@ -2289,7 +2289,7 @@ Int RoadShaderPixelShader::init()
 			};
 
 			//version which blends 2 noise textures.
-			HRESULT hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\roadnoise2.pso", &Declaration[0], 0, false, &m_dwBaseNoise2PixelShader);
+			HRESULT hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\roadnoise2.pso", &Declaration[0], 0, false, &m_dwBaseNoise2PixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
@@ -2305,67 +2305,67 @@ Int RoadShaderPixelShader::init()
 
 Int RoadShaderPixelShader::set(Int pass)
 {
-	DX8Wrapper::Set_Texture(0,W3DShaderManager::getShaderTexture(0));
+	GfxWrapper::Set_Texture(0,W3DShaderManager::getShaderTexture(0));
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
 	//tell pixel shader which UV set to use for each stage
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
 
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,FALSE);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING, FALSE);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,FALSE);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING, FALSE);
 
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,true);	//blend roads into terrain
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,true);	//blend roads into terrain
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
 
 	GfxMatrix4 curView;
-	DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+	GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 	GfxMatrix4 inv;
 	float det;
 	GfxMatrixInverse(&inv, &det, &curView);
 
 	if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex)
-	{	DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+	{	GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 	}
 	else
-	{	DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+	{	GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
 	}
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 	// Two output coordinates are used.
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
-	DX8Wrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(1));
-	DX8Wrapper::Set_Texture(2,W3DShaderManager::getShaderTexture(2));
+	GfxWrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(1));
+	GfxWrapper::Set_Texture(2,W3DShaderManager::getShaderTexture(2));
 
-	DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBaseNoise2PixelShader);
+	GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBaseNoise2PixelShader);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_POINT);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MINFILTER, GFXTEXF_POINT);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(2, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
 	terrainShader2Stage.updateNoise1(&curView,&inv, false);	//get texture projection matrix
-	DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE1, curView);
+	GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE1, curView);
 
 	terrainShader2Stage.updateNoise2(&curView,&inv, false);	//get texture projection matrix
-	DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE2, curView);
+	GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE2, curView);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 	// Two output coordinates are used.
-	DX8Wrapper::Set_DX8_Texture_Stage_State(2,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(2,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
 	return TRUE;
 }
@@ -2373,22 +2373,22 @@ Int RoadShaderPixelShader::set(Int pass)
 void RoadShaderPixelShader::reset()
 {
 
-	DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);	//turn off pixel shader
+	GfxWrapper::_Get_Gfx_Device()->SetPixelShader(0);	//turn off pixel shader
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|2);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|3);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|3);
 
 
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 Int RoadShader2Stage::init()
@@ -2409,68 +2409,68 @@ Int RoadShader2Stage::init()
 Int RoadShader2Stage::set(Int pass)
 {
 	//First stage always contains base texture.
-	DX8Wrapper::Set_Texture(0,W3DShaderManager::getShaderTexture(0));
+	GfxWrapper::Set_Texture(0,W3DShaderManager::getShaderTexture(0));
 	//Force system to apply world/view transforms.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZWRITEENABLE,FALSE);
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_LIGHTING, FALSE);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC,GFXCMP_LESSEQUAL);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZWRITEENABLE,FALSE);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_LIGHTING, FALSE);
 
 	// Modulate the diffuse color with the texture as lighting comes from diffuse.
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE );
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE );
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,true);	//blend roads into terrain
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,true);	//blend roads into terrain
 
 	if (pass == 0)
 	{
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_SRCALPHA);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_INVSRCALPHA);
 
 		if (W3DShaderManager::getCurrentShader() >= W3DShaderManager::ST_ROAD_BASE_NOISE1)
 		{
 			//second texture unit will contain a noise pass
 			GfxMatrix4 curView;
-			DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+			GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 			GfxMatrix4 inv;
 			float det;
 			GfxMatrixInverse(&inv, &det, &curView);
 
 			if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex)
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 			else
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 			// Two output coordinates are used.
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_MODULATE );
 
 			if (W3DShaderManager::getCurrentShader() == W3DShaderManager::ST_ROAD_BASE_NOISE12)
 			{
 				//full shader, apply noise 1 in pass 0.
-				DX8Wrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(1));
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(1));
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
 				terrainShader2Stage.updateNoise1(&curView, &inv, false);	//get texture projection matrix
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE1, curView);
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE1, curView);
 			}
 			else
 			{
@@ -2478,79 +2478,79 @@ Int RoadShader2Stage::set(Int pass)
 				if (W3DShaderManager::getCurrentShader() == W3DShaderManager::ST_ROAD_BASE_NOISE1)
 				{
 					//cloud map
-					DX8Wrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(1));
+					GfxWrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(1));
 					terrainShader2Stage.updateNoise1(&curView, &inv, false);	//update curView with texture matrix
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 				}
 				else
 				{
 					//light map
-					DX8Wrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(2));
+					GfxWrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(2));
 					terrainShader2Stage.updateNoise2(&curView,&inv, false);	//update curView with texture matrix
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 				}
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE1, curView);
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE1, curView);
 			}
 		}
 		else
 		{
 			//just base texturing
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 		}
 	}
 	else
 	{
 		//pass 1, apply additional noise pass
 		GfxMatrix4 curView;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 		GfxMatrix4 inv;
 		float det;
 		GfxMatrixInverse(&inv, &det, &curView);
 
 		if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex)
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 		else
-			DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
 
-		DX8Wrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(2));
+		GfxWrapper::Set_Texture(1,W3DShaderManager::getShaderTexture(2));
 
 		terrainShader2Stage.updateNoise2(&curView, &inv, false);	//update curView with texture matrix
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 		// Two output coordinates are used.
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
 		//Copy alpha channel into stage 1 but mask out color channel by replacing with white.
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
 		//Force color channel to white by copying the alpha into RGB
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE|GFXTA_ALPHAREPLICATE);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG2);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG1 );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE|GFXTA_ALPHAREPLICATE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG1 );
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_BLENDCURRENTALPHA);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_BLENDCURRENTALPHA);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 
 		//Modulate into existing roads with clouds applied. - only apply where roads are transparent by
 		//using road texture as a mask.
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_ZERO);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_SRCCOLOR);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_ZERO);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_SRCCOLOR);
 
-		DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE0, curView);
+		GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE0, curView);
 	}
 
 	return TRUE;
@@ -2560,11 +2560,11 @@ void RoadShader2Stage::reset()
 {
 	ShaderClass::Invalidate();
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
 }
 
 /** List of all custom shader lists - each list in this list contains variations of the same
@@ -2637,7 +2637,7 @@ void W3DShaderManager::init()
 		m_currentChipset = res;	//cache the current chipset.
 
 		//Some of our effects require an offscreen render target, so try creating it here.
-		HRESULT hr=DX8Wrapper::_Get_D3D_Device8()->GetRenderTarget(&m_oldRenderSurface);
+		HRESULT hr=GfxWrapper::_Get_Gfx_Device()->GetRenderTarget(&m_oldRenderSurface);
 
 		if (hr != S_OK || !m_oldRenderSurface)
 			return;
@@ -2648,7 +2648,7 @@ void W3DShaderManager::init()
 		// while using a multisampled depth buffer is an API violation in DX8.
 		if (desc.MultiSampleType == GFXMULTISAMPLE_NONE)
 		{
-			hr=DX8Wrapper::_Get_D3D_Device8()->CreateTexture(desc.Width,desc.Height,1,GFXUSAGE_RENDERTARGET,desc.Format,GFXPOOL_DEFAULT,&m_renderTexture);
+			hr=GfxWrapper::_Get_Gfx_Device()->CreateTexture(desc.Width,desc.Height,1,GFXUSAGE_RENDERTARGET,desc.Format,GFXPOOL_DEFAULT,&m_renderTexture);
 		}
 		else
 		{
@@ -2667,7 +2667,7 @@ void W3DShaderManager::init()
 				SAFE_RELEASE(m_renderTexture);
 				m_newRenderSurface = nullptr;
 			}	else {
-				hr = DX8Wrapper::_Get_D3D_Device8()->GetDepthStencilSurface(&m_oldDepthSurface);
+				hr = GfxWrapper::_Get_Gfx_Device()->GetDepthStencilSurface(&m_oldDepthSurface);
 				if (hr != S_OK)
 				{
 					SAFE_RELEASE(m_newRenderSurface);
@@ -2822,7 +2822,7 @@ Bool W3DShaderManager::filterSetup(FilterTypes filter, FilterModes mode)
 /*Draws 2 triangles covering the viewport given the current render states*/
 void W3DShaderManager::drawViewport(Int color)
 {
-	GfxDevice* pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* pDev=GfxWrapper::_Get_Gfx_Device();
 
 	struct _TRANS_LIT_TEX_VERTEX {
 		GfxVector4 p;
@@ -2870,7 +2870,7 @@ void W3DShaderManager::startRenderToTexture()
 	DEBUG_ASSERTCRASH(!m_renderingToTexture, ("Already rendering to texture - cannot nest calls."));
 
 	if (m_renderingToTexture || m_newRenderSurface==nullptr || m_oldDepthSurface==nullptr) return;
-	HRESULT hr = DX8Wrapper::_Get_D3D_Device8()->SetRenderTarget(m_newRenderSurface,m_oldDepthSurface);
+	HRESULT hr = GfxWrapper::_Get_Gfx_Device()->SetRenderTarget(m_newRenderSurface,m_oldDepthSurface);
 
 	// TheSuperHackers @bugfix If SetRenderTarget fails (e.g. due to MSAA forced by driver
 	// profile causing a depth buffer mismatch that GFXSURFACE_DESC doesn't report), permanently
@@ -2893,18 +2893,18 @@ void W3DShaderManager::startRenderToTexture()
 		{
 			//these filters rely on the previous frame being visible so we must be careful about clearing
 			//frame buffer.  Only clear the alpha channel
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_ALPHA);	//only clear alpha
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_ALPHA);	//only clear alpha
 			ShaderClass shader=ShaderClass::_PresetOpaqueSolidShader;
 			shader.Set_Depth_Compare(ShaderClass::PASS_ALWAYS);
 			shader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
-			DX8Wrapper::Set_Shader(shader);
+			GfxWrapper::Set_Shader(shader);
 
 			VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-			DX8Wrapper::Set_Material(vmat);
+			GfxWrapper::Set_Material(vmat);
 			REF_PTR_RELEASE(vmat);	//no need to keep a reference since it's a preset.
 
 			drawViewport(0x00ffffff | (((Int)(TheWaterTransparency->m_minWaterOpacity*255.0f)) <<24));
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_RED|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_BLUE);	//disable writes to alpha
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_RED|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_BLUE);	//disable writes to alpha
 		}
 		else	//normal clear that overwrites everything.
 			Renderer::Clear(true, false, Vector3( 0.0f, 0.0f, 0.0f ), TheWaterTransparency->m_minWaterOpacity);
@@ -2919,18 +2919,18 @@ GfxTexture *W3DShaderManager::endRenderToTexture()
 {
 	DEBUG_ASSERTCRASH(m_renderingToTexture, ("Not rendering to texture."));
 	if (!m_renderingToTexture) return nullptr;
-	HRESULT hr = DX8Wrapper::_Get_D3D_Device8()->SetRenderTarget(m_oldRenderSurface,m_oldDepthSurface);	//restore original render target
+	HRESULT hr = GfxWrapper::_Get_Gfx_Device()->SetRenderTarget(m_oldRenderSurface,m_oldDepthSurface);	//restore original render target
 	DEBUG_ASSERTCRASH(hr==S_OK, ("Set target failed unexpectedly."));
 	if (hr == S_OK)
 	{
 		//assume render target texture will be in stage 0.  Most hardware has "conditional" support for
 		//non-power-of-2 textures so we must force some required states:
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSW, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_MIPFILTER, GFXTEXF_NONE);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSW, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_MIPFILTER, GFXTEXF_NONE);
 
 		m_renderingToTexture = false;
 	}
@@ -2964,9 +2964,9 @@ ChipsetType W3DShaderManager::getChipset()
 		return (ChipsetType)TheGlobalData->m_chipSetType;
 
 	ChipsetType chip=DC_UNKNOWN;
-	GfxAdapter* d3d8Interface=DX8Wrapper::_Get_D3D8();
+	GfxAdapter* d3d8Interface=GfxWrapper::_Get_Gfx_Adapter();
 
-	if (d3d8Interface && DX8Wrapper::_Get_D3D_Device8())
+	if (d3d8Interface && GfxWrapper::_Get_Gfx_Device())
 	{
 
 		GFXADAPTER_IDENTIFIER did;
@@ -3023,13 +3023,13 @@ ChipsetType W3DShaderManager::getChipset()
 		}
 
 		//None of the vendor specific ID's matched so use generic means to classify the card
-		Int maxTextures=DX8Wrapper::Get_Current_Caps()->Get_Max_Simultaneous_Textures();
+		Int maxTextures=GfxWrapper::Get_Current_Caps()->Get_Max_Simultaneous_Textures();
 		Real pixelShaderVersion;
 
 		char buf[256];
 
 		//Convert version to Real
-		sprintf(buf,"%d.%d",DX8Wrapper::Get_Current_Caps()->Get_Pixel_Shader_Major_Version(),DX8Wrapper::Get_Current_Caps()->Get_Pixel_Shader_Minor_Version());
+		sprintf(buf,"%d.%d",GfxWrapper::Get_Current_Caps()->Get_Pixel_Shader_Major_Version(),GfxWrapper::Get_Current_Caps()->Get_Pixel_Shader_Minor_Version());
 		sscanf(buf,"%f",&pixelShaderVersion);
 
 		if (maxTextures >= 4)
@@ -3050,7 +3050,7 @@ ChipsetType W3DShaderManager::getChipset()
 //=============================================================================
 /** Loads and creates a D3D pixel or vertex shader.*/
 //=============================================================================
-HRESULT W3DShaderManager::LoadAndCreateD3DShader(const char* strFilePath, const DWORD* pDeclaration, DWORD Usage, Bool ShaderType, DWORD* pHandle)
+HRESULT W3DShaderManager::LoadAndCreateGfxShader(const char* strFilePath, const DWORD* pDeclaration, DWORD Usage, Bool ShaderType, DWORD* pHandle)
 {
 	if (getChipset() < DC_GENERIC_PIXEL_SHADER_1_1)
 		return E_FAIL;	//don't allow loading any shaders if hardware can't handle it.
@@ -3085,11 +3085,11 @@ HRESULT W3DShaderManager::LoadAndCreateD3DShader(const char* strFilePath, const 
 
 		if (ShaderType) // SHADERTYPE_VERTEX
 		{
-			hr = DX8Wrapper::_Get_D3D_Device8()->CreateVertexShader(pDeclaration, pShader, pHandle, Usage);
+			hr = GfxWrapper::_Get_Gfx_Device()->CreateVertexShader(pDeclaration, pShader, pHandle, Usage);
 		}
 		else // SHADERTYPE_PIXEL
 		{
-			hr = DX8Wrapper::_Get_D3D_Device8()->CreatePixelShader(pShader, pHandle);
+			hr = GfxWrapper::_Get_Gfx_Device()->CreatePixelShader(pShader, pHandle);
 		}
 
 		HeapFree(GetProcessHeap(), 0, (void*)pShader);
@@ -3242,19 +3242,19 @@ Int W3DShaderManager::setShroudTex(Int stage)
 	W3DShroud *shroud;
 	if ((shroud=TheTerrainRenderObject->getShroud()) != nullptr)
 	{
-		DX8Wrapper::Set_Texture(stage, shroud->getShroudTexture());
+		GfxWrapper::Set_Texture(stage, shroud->getShroudTexture());
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLORARG2, GFXTA_CURRENT );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( stage, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG2 );
+		GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(stage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLORARG2, GFXTA_CURRENT );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_ALPHAARG1, GFXTA_TEXTURE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_ALPHAARG2, GFXTA_CURRENT );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+		GfxWrapper::Set_Gfx_Texture_Stage_State( stage, GFXTSS_ALPHAOP,   GFXTOP_SELECTARG2 );
 
 		GfxMatrix4 curView;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 		GfxMatrix4 inv;
 		float det;
@@ -3283,7 +3283,7 @@ Int W3DShaderManager::setShroudTex(Int stage)
 		height = 1.0f/(height*shroud->getTextureHeight());
 		GfxMatrixScaling(&scale, width, height, 1);
 		curView = (inv * offset) * scale;
-		DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
+		GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+stage), curView);
 		return TRUE;
 	}
 	return FALSE;
@@ -3312,60 +3312,60 @@ void FlatTerrainShader2Stage::reset()
 	ShaderClass::Invalidate();
 
 	//Free references to textures
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, nullptr);
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(1, nullptr);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
 }
 
 
 Int FlatTerrainShader2Stage::set(Int pass)
 {
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
 	if (TheGlobalData && (TheGlobalData->m_bilinearTerrainTex || TheGlobalData->m_trilinearTerrainTex)) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_POINT);
 	}
 	if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MIPFILTER, GFXTEXF_POINT);
 	}
 
 	switch (pass)
 	{
 		case 0:
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 
 			// Modulate the diffuse color with the texture as lighting comes from diffuse.
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
 			if (W3DShaderManager::getShaderTexture(0)) {
-				DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_D3D_Texture());
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_CURRENT );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+				GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(0)->Peek_Gfx_Texture());
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_CURRENT );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
 				//We need to scale so shroud texel stretches over one full terrain cell.  Each texel
 				//is 1/128 the size of full texture. (assuming 128x128 vid-mem texture).
@@ -3373,7 +3373,7 @@ Int FlatTerrainShader2Stage::set(Int pass)
 				if ((shroud=TheTerrainRenderObject->getShroud()) != nullptr)
 				{
 					GfxMatrix4 curView;
-					DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+					GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 					GfxMatrix4 inv;
 					float det;
@@ -3402,48 +3402,48 @@ Int FlatTerrainShader2Stage::set(Int pass)
 					height = 1.0f/(height*shroud->getTextureHeight());
 					GfxMatrixScaling(&scale, width, height, 1);
 					curView = (inv * offset) * scale;
-					DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0), curView);
+					GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0), curView);
 				}
 			}	else {
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG2 );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG2 );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, 0 );
 			}
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 
 			// Modulate the diffuse color with the texture as lighting comes from diffuse.
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 0 );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,false);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, 0 );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,false);
 			break;
 		case 1:
 			// Noise/cloud pass
 			GfxMatrix4 curView;
-			DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+			GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 			//these states apply to all noise/cloud combination passes
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG1 );
-			DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_DIFFUSE );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_COLOROP,   GFXTOP_SELECTARG1 );
+			GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
 
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 			// Two output coordinates are used.
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-			DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+			GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
 
 			//blend into frame buffer
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE,true);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND,GFXBLEND_DESTCOLOR);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND,GFXBLEND_ZERO);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE,true);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND,GFXBLEND_DESTCOLOR);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND,GFXBLEND_ZERO);
 
 			GfxMatrix4 inv;
 			float det;
@@ -3454,31 +3454,31 @@ Int FlatTerrainShader2Stage::set(Int pass)
 				//setup cloud pass
 
 				terrainShader2Stage.updateNoise1(&curView,&inv);	//update curView with texture matrix
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE0, curView);
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE0, curView);
 				//clouds always need bilinear filtering
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-				DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_D3D_Texture());
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_Gfx_Texture());
 
 				//setup noise pass
 
 				terrainShader2Stage.updateNoise2(&curView,&inv);
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE1, curView);
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE1, curView);
 				//noise always needs point/linear filtering.  Why point!?
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-				DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+				GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG1, GFXTA_TEXTURE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLORARG2, GFXTA_CURRENT );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_MODULATE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 				// Two output coordinates are used.
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
-				DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+				GfxWrapper::_Get_Gfx_Device()->SetTexture(1, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
 			}
 			else
 			{
@@ -3487,23 +3487,23 @@ Int FlatTerrainShader2Stage::set(Int pass)
 				if (W3DShaderManager::getCurrentShader() == W3DShaderManager::ST_FLAT_TERRAIN_BASE_NOISE1)
 				{
 					//setup cloud pass
-					DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_D3D_Texture());
+					GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(2)->Peek_Gfx_Texture());
 					terrainShader2Stage.updateNoise1(&curView,&inv);	//update curView with texture matrix
-					DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-					DX8Wrapper::Set_DX8_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(0, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 				}
 				else
 				{
 					//setup noise pass
-					DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
+					GfxWrapper::_Get_Gfx_Device()->SetTexture(0, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
 					terrainShader2Stage.updateNoise2(&curView,&inv);	//update curView with texture matrix
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
-					DX8Wrapper::Set_DX8_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MINFILTER, GFXTEXF_POINT);
+					GfxWrapper::Set_Gfx_Texture_Stage_State(1, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 				}
 
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
-				DX8Wrapper::_Set_DX8_Transform(GFXTS_TEXTURE0, curView);
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_COLOROP,   GFXTOP_DISABLE );
+				GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_ALPHAOP,   GFXTOP_DISABLE );
+				GfxWrapper::_Set_Gfx_Transform(GFXTS_TEXTURE0, curView);
 			}
 			break;
 	}
@@ -3519,16 +3519,16 @@ Int FlatTerrainShader2Stage::set(Int pass)
 Int FlatTerrainShaderPixelShader::shutdown()
 {
 	if (m_dwBasePixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBasePixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBasePixelShader);
 
 	if (m_dwBase0PixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBase0PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBase0PixelShader);
 
 	if (m_dwBaseNoise1PixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBaseNoise1PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBaseNoise1PixelShader);
 
 	if (m_dwBaseNoise2PixelShader)
-		DX8Wrapper::_Get_D3D_Device8()->DeletePixelShader(m_dwBaseNoise2PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->DeletePixelShader(m_dwBaseNoise2PixelShader);
 
 	m_dwBasePixelShader=0;
 	m_dwBase0PixelShader=0;
@@ -3564,22 +3564,22 @@ Int FlatTerrainShaderPixelShader::init()
 			};
 
 			//base version which doesn't apply any noise textures.
-			HRESULT hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\fterrain.pso", &Declaration[0], 0, false, &m_dwBasePixelShader);
+			HRESULT hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\fterrain.pso", &Declaration[0], 0, false, &m_dwBasePixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
 			//base version which doesn't apply any shroud textures.
-			hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\fterrain0.pso", &Declaration[0], 0, false, &m_dwBase0PixelShader);
+			hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\fterrain0.pso", &Declaration[0], 0, false, &m_dwBase0PixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
 			//version which blends 1 noise texture.
-			hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\fterrainnoise.pso", &Declaration[0], 0, false, &m_dwBaseNoise1PixelShader);
+			hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\fterrainnoise.pso", &Declaration[0], 0, false, &m_dwBaseNoise1PixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
 			//version which blends 2 noise textures.
-			hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\fterrainnoise2.pso", &Declaration[0], 0, false, &m_dwBaseNoise2PixelShader);
+			hr = W3DShaderManager::LoadAndCreateGfxShader("shaders\\fterrainnoise2.pso", &Declaration[0], 0, false, &m_dwBaseNoise2PixelShader);
 			if (FAILED(hr))
 				return FALSE;
 
@@ -3603,33 +3603,33 @@ Int FlatTerrainShaderPixelShader::set(Int pass)
 	Int curStage = 1;
 	// setup terrain [3/31/2003]
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
-	DX8Wrapper::Set_Texture(0, W3DShaderManager::getShaderTexture(2));
-	DX8Wrapper::Set_Texture(1, W3DShaderManager::getShaderTexture(2));
+	GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State(0,  GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Texture(0, W3DShaderManager::getShaderTexture(2));
+	GfxWrapper::Set_Texture(1, W3DShaderManager::getShaderTexture(2));
 	//force WW3D2 system to set it's states so it won't later overwrite our custom settings.
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
 
 
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( curStage, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( curStage, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( curStage, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( curStage, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
 	//tell pixel shader which UV set to use for each stage
-	DX8Wrapper::Set_DX8_Texture_Stage_State( curStage, GFXTSS_TEXCOORDINDEX, 0 );
-	DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( curStage, GFXTSS_TEXCOORDINDEX, 0 );
+	GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
 
 	if (TheGlobalData && (TheGlobalData->m_bilinearTerrainTex || TheGlobalData->m_trilinearTerrainTex)) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_POINT);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_POINT);
 	}
 	if (TheGlobalData && TheGlobalData->m_trilinearTerrainTex) {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
 	} else {
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MIPFILTER, GFXTEXF_POINT);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MIPFILTER, GFXTEXF_POINT);
 	}
 
 	curStage = 0;
@@ -3637,14 +3637,14 @@ Int FlatTerrainShaderPixelShader::set(Int pass)
 	W3DShroud *shroud = TheTerrainRenderObject->getShroud();
 	if (shroud) {
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
 		//We need to scale so shroud texel stretches over one full terrain cell.  Each texel
 		//is 1/128 the size of full texture. (assuming 128x128 vid-mem texture).
 		{
 			GfxMatrix4 curView;
-			DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+			GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 			GfxMatrix4 inv;
 			float det;
@@ -3673,13 +3673,13 @@ Int FlatTerrainShaderPixelShader::set(Int pass)
 			height = 1.0f/(height*shroud->getTextureHeight());
 			GfxMatrixScaling(&scale, width, height, 1);
 			curView = (inv * offset) * scale;
-			DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+curStage), curView);
+			GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+curStage), curView);
 		}
-		DX8Wrapper::Set_DX8_Texture_Stage_State( curStage, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( curStage, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State( curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(curStage, shroud->getShroudTexture()->Peek_D3D_Texture());
+		GfxWrapper::Set_Gfx_Texture_Stage_State( curStage, GFXTSS_ADDRESSU, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( curStage, GFXTSS_ADDRESSV, GFXTADDRESS_CLAMP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State( curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::_Get_Gfx_Device()->SetTexture(curStage, shroud->getShroudTexture()->Peek_Gfx_Texture());
 		curStage++;
 		if (curStage==1) curStage++;
 	}
@@ -3689,23 +3689,23 @@ Int FlatTerrainShaderPixelShader::set(Int pass)
 	if (doNoise1) {
 		// Cloud pass.
 		GfxMatrix4 curView;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 		GfxMatrix4 inv;
 		float det;
 		GfxMatrixInverse(&inv, &det, &curView);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 		// Two output coordinates are used.
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(curStage, W3DShaderManager::getShaderTexture(2)->Peek_D3D_Texture());
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+		GfxWrapper::_Get_Gfx_Device()->SetTexture(curStage, W3DShaderManager::getShaderTexture(2)->Peek_Gfx_Texture());
 		terrainShader2Stage.updateNoise1(&curView,&inv);	//update curView with texture matrix
-		DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+curStage), curView);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+curStage), curView);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
 		curStage++;
 		if (curStage==1) curStage++;
@@ -3716,66 +3716,66 @@ Int FlatTerrainShaderPixelShader::set(Int pass)
 	if (doNoise2)
 	{
 		GfxMatrix4 curView;
-		DX8Wrapper::_Get_DX8_Transform(GFXTS_VIEW, curView);
+		GfxWrapper::_Get_Gfx_Transform(GFXTS_VIEW, curView);
 
 		GfxMatrix4 inv;
 		float det;
 		GfxMatrixInverse(&inv, &det, &curView);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_CAMERASPACEPOSITION);
 		// Two output coordinates are used.
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_COUNT2);
 
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
-		DX8Wrapper::_Get_D3D_Device8()->SetTexture(curStage, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage,  GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+		GfxWrapper::_Get_Gfx_Device()->SetTexture(curStage, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
 		terrainShader2Stage.updateNoise2(&curView,&inv);	//update curView with texture matrix
-		DX8Wrapper::_Set_DX8_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+curStage), curView);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::_Set_Gfx_Transform((GFXTRANSFORMSTATETYPE )(GFXTS_TEXTURE0+curStage), curView);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(curStage, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
 
 		curStage++;
 		if (curStage==1) curStage++;
 	}
 	if (curStage<2) {
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBase0PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBase0PixelShader);
 	}	else if (curStage==2) {
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBasePixelShader);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBasePixelShader);
 	}	else if (curStage==3) {
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBaseNoise1PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBaseNoise1PixelShader);
 	}else if (curStage==4) {
-		DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(m_dwBaseNoise2PixelShader);
+		GfxWrapper::_Get_Gfx_Device()->SetPixelShader(m_dwBaseNoise2PixelShader);
 	}
-	DX8Wrapper::_Get_D3D_Device8()->SetRenderState(GFXRS_ALPHABLENDENABLE, false);
-	DX8Wrapper::Apply_Render_State_Changes();
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(curStage, W3DShaderManager::getShaderTexture(3)->Peek_D3D_Texture());
+	GfxWrapper::_Get_Gfx_Device()->SetRenderState(GFXRS_ALPHABLENDENABLE, false);
+	GfxWrapper::Apply_Render_State_Changes();
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(curStage, W3DShaderManager::getShaderTexture(3)->Peek_Gfx_Texture());
 	return TRUE;
 }
 
 void FlatTerrainShaderPixelShader::reset()
 {
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(2,nullptr);	//release reference to any texture
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(3,nullptr);	//release reference to any texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(2,nullptr);	//release reference to any texture
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(3,nullptr);	//release reference to any texture
 
-	DX8Wrapper::_Get_D3D_Device8()->SetPixelShader(0);	//turn off pixel shader
+	GfxWrapper::_Get_Gfx_Device()->SetPixelShader(0);	//turn off pixel shader
 
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(0, nullptr);
-	DX8Wrapper::_Get_D3D_Device8()->SetTexture(1, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(0, nullptr);
+	GfxWrapper::_Get_Gfx_Device()->SetTexture(1, nullptr);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 0, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|0);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 1, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|1);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|2);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 2, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|2);
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
-	DX8Wrapper::Set_DX8_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|3);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
+	GfxWrapper::Set_Gfx_Texture_Stage_State( 3, GFXTSS_TEXCOORDINDEX, GFXTSS_TCI_PASSTHRU|3);
 
 
-	DX8Wrapper::Invalidate_Cached_Render_States();
+	GfxWrapper::Invalidate_Cached_Render_States();
 }
 
 

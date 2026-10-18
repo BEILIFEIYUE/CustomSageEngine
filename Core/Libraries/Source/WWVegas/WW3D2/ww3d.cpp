@@ -103,18 +103,18 @@
 #include "WWLib/INI.h"
 #include "dazzle.h"
 #include "meshmdl.h"
-#include "dx8renderer.h"
+#include "gfxrenderer.h"
 #include "Renderer.h"
 #include "render2d.h"
 #include "WWLib/bound.h"
 #include "rddesc.h"
 #include "WWMath/Vector3i.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 #include "WWLib/TARGA.h"
 #include "sortingrenderer.h"
 #include "WWLib/thread.h"
 #include "WWLib/cpudetect.h"
-#include "dx8texman.h"
+#include "gfxtexman.h"
 #include "animatedsoundmgr.h"
 #include "static_sort_list.h"
 #include "shdlib.h"
@@ -238,7 +238,7 @@ void WW3D::Set_NPatches_Gap_Filling_Mode(NPatchesGapFillingModeEnum mode)
 {
 	if (NPatchesGapFillingMode!=mode) {
 		NPatchesGapFillingMode=mode;
-		TheDX8MeshRenderer.Invalidate();
+		TheGfxMeshRenderer.Invalidate();
 	}
 }
 
@@ -246,8 +246,8 @@ void WW3D::Set_NPatches_Level(unsigned level)
 {
 	if (level>8) level=8;
 	if (level<1) level=1;
-	if (NPatchesLevel==1 && level>1) TheDX8MeshRenderer.Invalidate();
-	if (NPatchesLevel>1 && level==1) TheDX8MeshRenderer.Invalidate();
+	if (NPatchesLevel==1 && level>1) TheGfxMeshRenderer.Invalidate();
+	if (NPatchesLevel>1 && level==1) TheGfxMeshRenderer.Invalidate();
 	NPatchesLevel = level;
 }
 
@@ -332,11 +332,11 @@ WW3DErrorType WW3D::Shutdown()
 	assert(Lite || IsInitted == true);
 //	WWDEBUG_SAY(("WW3D::Shutdown"));
 
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 	if (IsCapturing) {
 		Stop_Movie_Capture();
 	}
-#endif //WW3D_DX8
+#endif //WW3D_GFX
 
 	//restore the previous timer resolution
 	MAYBE_UNUSED MMRESULT r=timeEndPeriod(1);
@@ -362,7 +362,7 @@ WW3DErrorType WW3D::Shutdown()
 		WW3DAssetManager::Get_Instance()->Free_Assets();
 	}
 
-	DX8TextureManagerClass::Shutdown();
+	GfxTextureManagerClass::Shutdown();
 
 	Renderer::Shutdown();
 
@@ -395,7 +395,7 @@ WW3DErrorType WW3D::Shutdown()
  *=============================================================================================*/
 WW3DErrorType WW3D::Set_Render_Device( const char * dev_name, int width, int height, int bits, int windowed, bool resize_window )
 {
-	bool success = DX8Wrapper::Set_Render_Device(dev_name,width,height,bits,windowed,resize_window);
+	bool success = GfxWrapper::Set_Render_Device(dev_name,width,height,bits,windowed,resize_window);
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -418,7 +418,7 @@ WW3DErrorType WW3D::Set_Render_Device( const char * dev_name, int width, int hei
  *=============================================================================================*/
 WW3DErrorType WW3D::Set_Any_Render_Device()
 {
-	bool success = DX8Wrapper::Set_Any_Render_Device();
+	bool success = GfxWrapper::Set_Any_Render_Device();
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -441,7 +441,7 @@ WW3DErrorType WW3D::Set_Any_Render_Device()
  *=============================================================================================*/
 WW3DErrorType WW3D::Set_Render_Device(int dev, int width, int height, int bits, int windowed, bool resize_window, bool reset_device, bool restore_assets )
 {
-	bool success = DX8Wrapper::Set_Render_Device(dev,width,height,bits,windowed,resize_window,reset_device, restore_assets );
+	bool success = GfxWrapper::Set_Render_Device(dev,width,height,bits,windowed,resize_window,reset_device, restore_assets );
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -464,7 +464,7 @@ WW3DErrorType WW3D::Set_Render_Device(int dev, int width, int height, int bits, 
  *=============================================================================================*/
 WW3DErrorType WW3D::Set_Next_Render_Device()
 {
-	bool success = DX8Wrapper::Set_Next_Render_Device();
+	bool success = GfxWrapper::Set_Next_Render_Device();
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -503,7 +503,7 @@ void *WW3D::Get_Window()
  *=============================================================================================*/
 bool WW3D::Is_Windowed()
 {
-	return DX8Wrapper::Is_Windowed();
+	return GfxWrapper::Is_Windowed();
 }
 
 /***********************************************************************************************
@@ -523,7 +523,7 @@ bool WW3D::Is_Windowed()
  *=============================================================================================*/
 WW3DErrorType WW3D::Toggle_Windowed ()
 {
-	bool success = DX8Wrapper::Toggle_Windowed();
+	bool success = GfxWrapper::Toggle_Windowed();
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -547,7 +547,7 @@ WW3DErrorType WW3D::Toggle_Windowed ()
  *=============================================================================================*/
 int WW3D::Get_Render_Device()
 {
-	return DX8Wrapper::Get_Render_Device();
+	return GfxWrapper::Get_Render_Device();
 }
 
 
@@ -566,7 +566,7 @@ int WW3D::Get_Render_Device()
  *=============================================================================================*/
 const RenderDeviceDescClass & WW3D::Get_Render_Device_Desc(int deviceidx)
 {
-	return DX8Wrapper::Get_Render_Device_Desc(deviceidx);
+	return GfxWrapper::Get_Render_Device_Desc(deviceidx);
 }
 
 
@@ -586,7 +586,7 @@ const RenderDeviceDescClass & WW3D::Get_Render_Device_Desc(int deviceidx)
  *=============================================================================================*/
 int WW3D::Get_Render_Device_Count()
 {
-	return DX8Wrapper::Get_Render_Device_Count();
+	return GfxWrapper::Get_Render_Device_Count();
 }
 
 
@@ -605,7 +605,7 @@ int WW3D::Get_Render_Device_Count()
  *=============================================================================================*/
 const char * WW3D::Get_Render_Device_Name(int device_index)
 {
-	return DX8Wrapper::Get_Render_Device_Name(device_index);
+	return GfxWrapper::Get_Render_Device_Name(device_index);
 }
 
 
@@ -623,7 +623,7 @@ const char * WW3D::Get_Render_Device_Name(int device_index)
  *=============================================================================================*/
 WW3DErrorType WW3D::Set_Device_Resolution(int width,int height,int bits,int windowed, bool resize_window)
 {
-	bool success = DX8Wrapper::Set_Device_Resolution(width,height,bits,windowed,resize_window);
+	bool success = GfxWrapper::Set_Device_Resolution(width,height,bits,windowed,resize_window);
 
 	if (success) {
 		return WW3D_ERROR_OK;
@@ -648,7 +648,7 @@ WW3DErrorType WW3D::Set_Device_Resolution(int width,int height,int bits,int wind
  *=============================================================================================*/
 void WW3D::Get_Render_Target_Resolution(int & set_w,int & set_h,int & set_bits,bool & set_windowed)
 {
-	DX8Wrapper::Get_Render_Target_Resolution(set_w,set_h,set_bits,set_windowed);
+	GfxWrapper::Get_Render_Target_Resolution(set_w,set_h,set_bits,set_windowed);
 }
 
 
@@ -667,7 +667,7 @@ void WW3D::Get_Render_Target_Resolution(int & set_w,int & set_h,int & set_bits,b
  *=============================================================================================*/
 void WW3D::Get_Device_Resolution(int & set_w,int & set_h,int & set_bits,bool & set_windowed)
 {
-	DX8Wrapper::Get_Device_Resolution(set_w,set_h,set_bits,set_windowed);
+	GfxWrapper::Get_Device_Resolution(set_w,set_h,set_bits,set_windowed);
 }
 
 
@@ -686,7 +686,7 @@ void WW3D::Get_Device_Resolution(int & set_w,int & set_h,int & set_bits,bool & s
  *=============================================================================================*/
 WW3DErrorType WW3D::Registry_Save_Render_Device( const char * sub_key )
 {
-	bool success = DX8Wrapper::Registry_Save_Render_Device(sub_key);
+	bool success = GfxWrapper::Registry_Save_Render_Device(sub_key);
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -708,7 +708,7 @@ WW3DErrorType WW3D::Registry_Save_Render_Device( const char * sub_key )
  *=============================================================================================*/
 WW3DErrorType WW3D::Registry_Save_Render_Device( const char *sub_key, int device, int width, int height, int depth, bool windowed, int texture_depth )
 {
-	bool success = DX8Wrapper::Registry_Save_Render_Device(sub_key,device,width,height,depth,windowed,texture_depth);
+	bool success = GfxWrapper::Registry_Save_Render_Device(sub_key,device,width,height,depth,windowed,texture_depth);
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -731,7 +731,7 @@ WW3DErrorType WW3D::Registry_Save_Render_Device( const char *sub_key, int device
  *=============================================================================================*/
 WW3DErrorType WW3D::Registry_Load_Render_Device( const char * sub_key, bool resize_window )
 {
-	bool success = DX8Wrapper::Registry_Load_Render_Device(sub_key,resize_window);
+	bool success = GfxWrapper::Registry_Load_Render_Device(sub_key,resize_window);
 	if (success) {
 		return WW3D_ERROR_OK;
 	} else {
@@ -741,12 +741,12 @@ WW3DErrorType WW3D::Registry_Load_Render_Device( const char * sub_key, bool resi
 
 bool WW3D::Registry_Load_Render_Device( const char * sub_key, char *device, int device_len, int &width, int &height, int &depth, int &windowed, int &texture_depth)
 {
-	return DX8Wrapper::Registry_Load_Render_Device(sub_key,device,device_len,width,height,depth,windowed,texture_depth);
+	return GfxWrapper::Registry_Load_Render_Device(sub_key,device,device_len,width,height,depth,windowed,texture_depth);
 }
 
 void WW3D::_Invalidate_Mesh_Cache()
 {
-	TheDX8MeshRenderer.Invalidate();
+	TheGfxMeshRenderer.Invalidate();
 }
 
 void WW3D::_Invalidate_Textures()
@@ -809,7 +809,7 @@ WW3DErrorType WW3D::Begin_Render(bool clear,bool clearz,const Vector3 & color, f
 	SNAPSHOT_SAY(("========== WW3D::Begin_Render ============"));
 	SNAPSHOT_SAY(("==========================================\n"));
 
-	if (DX8Wrapper::_Get_D3D_Device8() && (hr=DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) != GFX_OK)
+	if (GfxWrapper::_Get_Gfx_Device() && (hr=GfxWrapper::_Get_Gfx_Device()->TestCooperativeLevel()) != GFX_OK)
 	{
         // If the device was lost, do not render until we get it back
         if( GFXERR_DEVICELOST == hr )
@@ -819,7 +819,7 @@ WW3DErrorType WW3D::Begin_Render(bool clear,bool clearz,const Vector3 & color, f
         if( GFXERR_DEVICENOTRESET == hr )
         {
             WWDEBUG_SAY(("WW3D::Begin_Render is resetting the device."));
-            DX8Wrapper::Reset_Device();
+            GfxWrapper::Reset_Device();
         }
 
 		return WW3D_ERROR_GENERIC;
@@ -965,13 +965,13 @@ WW3DErrorType WW3D::Render(SceneClass * scene,CameraClass * cam,bool clear,bool 
 	// set the rendering mode
 	switch(scene->Get_Polygon_Mode()) {
 		case SceneClass::POINT:
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_POINT);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_POINT);
 			break;
 		case SceneClass::LINE:
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
 			break;
 		case SceneClass::FILL:
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
 			break;
 	}
 
@@ -981,7 +981,7 @@ WW3DErrorType WW3D::Render(SceneClass * scene,CameraClass * cam,bool clear,bool 
 
 	// render the scene
 
-	TheDX8MeshRenderer.Set_Camera(&rinfo.Camera);
+	TheGfxMeshRenderer.Set_Camera(&rinfo.Camera);
 
 	scene->Render(rinfo);
 
@@ -1025,7 +1025,7 @@ WW3DErrorType WW3D::Render(
 	rinfo.Camera.Apply();
 
 	// set the rendering mode
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
 
 	// Install the lighting environment if one is supplied
 	if (rinfo.light_environment != nullptr) {
@@ -1033,7 +1033,7 @@ WW3DErrorType WW3D::Render(
 	}
 
 	// Render the object
-	TheDX8MeshRenderer.Set_Camera(&rinfo.Camera);
+	TheGfxMeshRenderer.Set_Camera(&rinfo.Camera);
 
 	obj.Render(rinfo);
 
@@ -1048,7 +1048,7 @@ WW3DErrorType WW3D::Render(
  *                                                                                             *
  *    NOTE: This normally happens AUTOMATICALLY. The user should almost *NEVER* have to call   *
  *    this function.  Anyway, this function causes all of the deferred rendering systems to    *
- *    actually perform all of their rendering tasks.  This includes the DX8MeshRenderer and    *
+ *    actually perform all of their rendering tasks.  This includes the GfxMeshRenderer and    *
  *    the sorting system.                                                                      *
  *                                                                                             *
  * INPUT:                                                                                      *
@@ -1064,12 +1064,12 @@ WW3DErrorType WW3D::Render(
  *=============================================================================================*/
 void WW3D::Flush(RenderInfoClass & rinfo)
 {
-	TheDX8MeshRenderer.Flush();
+	TheGfxMeshRenderer.Flush();
 	SHD_FLUSH;
 	WW3D::Render_And_Clear_Static_Sort_Lists(rinfo);	//draws things like water
 
 	SortingRendererClass::Flush();
-	TheDX8MeshRenderer.Clear_Pending_Delete_Lists();
+	TheGfxMeshRenderer.Clear_Pending_Delete_Lists();
 }
 
 
@@ -1162,12 +1162,12 @@ void WW3D::Flip_To_Primary()
  *=============================================================================================*/
 unsigned int WW3D::Get_Last_Frame_Poly_Count()
 {
-	return Debug_Statistics::Get_DX8_Polygons();
+	return Debug_Statistics::Get_Gfx_Polygons();
 }
 
 unsigned int WW3D::Get_Last_Frame_Vertex_Count()
 {
-	return Debug_Statistics::Get_DX8_Vertices();
+	return Debug_Statistics::Get_Gfx_Vertices();
 }
 
 void WW3D::Update_Logic_Frame_Time(float milliseconds)
@@ -1215,7 +1215,7 @@ void WW3D::Sync(bool step)
  *=============================================================================================*/
 void WW3D::Set_Ext_Swap_Interval(long swap)
 {
-	DX8Wrapper::Set_Swap_Interval(swap);
+	GfxWrapper::Set_Swap_Interval(swap);
 }
 
 
@@ -1233,7 +1233,7 @@ void WW3D::Set_Ext_Swap_Interval(long swap)
  *=============================================================================================*/
 long WW3D::Get_Ext_Swap_Interval()
 {
-	return DX8Wrapper::Get_Swap_Interval();
+	return GfxWrapper::Get_Swap_Interval();
 }
 
 
@@ -1290,12 +1290,12 @@ int WW3D::Get_Collision_Box_Display_Mask()
 void WW3D::Normalize_Coordinates(int x, int y, float &fx, float &fy)
 {
 	// clip the coordinates back into the resolution of the screen
-	x = Bound(x, 0, DX8Wrapper::Get_Device_Resolution_Width());
-	y = Bound(y, 0, DX8Wrapper::Get_Device_Resolution_Height());
+	x = Bound(x, 0, GfxWrapper::Get_Device_Resolution_Width());
+	y = Bound(y, 0, GfxWrapper::Get_Device_Resolution_Height());
 
 	// now that the coordinates are clipped convert them to their normalized values.
-	fx = (float)x / DX8Wrapper::Get_Device_Resolution_Width();
-	fy = (float)y / DX8Wrapper::Get_Device_Resolution_Height();
+	fx = (float)x / GfxWrapper::Get_Device_Resolution_Width();
+	fy = (float)y / GfxWrapper::Get_Device_Resolution_Height();
 }
 
 
@@ -1364,13 +1364,13 @@ void WW3D::Make_Screen_Shot( const char * filename_base , const float gamma, con
 	// TheSuperHackers @bugfix xezon 21/05/2025 Get the back buffer and create a copy of the surface.
 	// Originally this code took the front buffer and tried to lock it. This does not work when the
 	// render view clips outside the desktop boundaries. It crashed the game.
-	SurfaceClass* surface = DX8Wrapper::_Get_DX8_Back_Buffer();
+	SurfaceClass* surface = GfxWrapper::_Get_Gfx_Back_Buffer();
 
 	SurfaceClass::SurfaceDescription surfaceDesc;
 	surface->Get_Description(surfaceDesc);
 
 	SurfaceClass* surfaceCopy = NEW_REF(SurfaceClass, (surfaceDesc.Width, surfaceDesc.Height, surfaceDesc.Format));
-	DX8Wrapper::_Copy_DX8_Rects(surface->Peek_D3D_Surface(), nullptr, 0, surfaceCopy->Peek_D3D_Surface(), nullptr);
+	GfxWrapper::_Copy_Gfx_Rects(surface->Peek_Gfx_Surface(), nullptr, 0, surfaceCopy->Peek_Gfx_Surface(), nullptr);
 
 	surface->Release_Ref();
 	surface = nullptr;
@@ -1714,13 +1714,13 @@ void WW3D::Update_Movie_Capture()
 	// TheSuperHackers @bugfix xezon 21/05/2025 Get the back buffer and create a copy of the surface.
 	// Originally this code took the front buffer and tried to lock it. This does not work when the
 	// render view clips outside the desktop boundaries. It crashed the game.
-	SurfaceClass* surface = DX8Wrapper::_Get_DX8_Back_Buffer();
+	SurfaceClass* surface = GfxWrapper::_Get_Gfx_Back_Buffer();
 
 	SurfaceClass::SurfaceDescription surfaceDesc;
 	surface->Get_Description(surfaceDesc);
 
 	SurfaceClass* surfaceCopy = NEW_REF(SurfaceClass, (surfaceDesc.Width, surfaceDesc.Height, surfaceDesc.Format));
-	DX8Wrapper::_Copy_DX8_Rects(surface->Peek_D3D_Surface(), nullptr, 0, surfaceCopy->Peek_D3D_Surface(), nullptr);
+	GfxWrapper::_Copy_Gfx_Rects(surface->Peek_Gfx_Surface(), nullptr, 0, surfaceCopy->Peek_Gfx_Surface(), nullptr);
 
 	surface->Release_Ref();
 	surface = nullptr;
@@ -1999,7 +1999,7 @@ void WW3D::Get_Pixel_Center(float &x, float &y)
 
 void WW3D::Update_Pixel_Center()
 {
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 	const char *name = _RenderDeviceShortNameTable.getString(CurRenderDevice);
 	if ( strstr(name, "OpenGL") ) {
 		PixelCenterX = 0.0f; PixelCenterY = 0.0f;
@@ -2015,17 +2015,17 @@ void WW3D::Update_Pixel_Center()
 		// unknown device
 		PixelCenterX = 0.0f; PixelCenterY = 0.0f;
 	}
-#endif //WW3D_DX8
+#endif //WW3D_GFX
 }
 
 void WW3D::Set_Texture_Bitdepth(int bitdepth)
 {
-	DX8Wrapper::Set_Texture_Bitdepth(bitdepth);
+	GfxWrapper::Set_Texture_Bitdepth(bitdepth);
 }
 
 int WW3D::Get_Texture_Bitdepth()
 {
-	return DX8Wrapper::Get_Texture_Bitdepth();
+	return GfxWrapper::Get_Texture_Bitdepth();
 }
 
 void WW3D::Set_MSAA_Mode(MultiSampleModeEnum mode)
@@ -2034,19 +2034,19 @@ void WW3D::Set_MSAA_Mode(MultiSampleModeEnum mode)
 
 	default:
 	case MULTISAMPLE_MODE_NONE:
-		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_NONE);
+		GfxWrapper::Set_MSAA_Mode(GFXMULTISAMPLE_NONE);
 		break;
 
 	case MULTISAMPLE_MODE_2X:
-		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_2_SAMPLES);
+		GfxWrapper::Set_MSAA_Mode(GFXMULTISAMPLE_2_SAMPLES);
 		break;
 
 	case MULTISAMPLE_MODE_4X:
-		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_4_SAMPLES);
+		GfxWrapper::Set_MSAA_Mode(GFXMULTISAMPLE_4_SAMPLES);
 		break;
 
 	case MULTISAMPLE_MODE_8X:
-		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_8_SAMPLES);
+		GfxWrapper::Set_MSAA_Mode(GFXMULTISAMPLE_8_SAMPLES);
 		break;
 
 	}
@@ -2054,7 +2054,7 @@ void WW3D::Set_MSAA_Mode(MultiSampleModeEnum mode)
 
 WW3D::MultiSampleModeEnum WW3D::Get_MSAA_Mode()
 {
-	GFXMULTISAMPLE_TYPE type = DX8Wrapper::Get_MSAA_Mode();
+	GFXMULTISAMPLE_TYPE type = GfxWrapper::Get_MSAA_Mode();
 
 	switch (type) {
 
@@ -2094,7 +2094,7 @@ void WW3D::Enable_Sorting(bool onoff)
 	IsSortingEnabled = onoff;
 	// Have to invalidate mesh rendering system because
 	// meshes are put into different fvfs depending on their sort state
-	TheDX8MeshRenderer.Invalidate();
+	TheGfxMeshRenderer.Invalidate();
 }
 
 void WW3D::Override_Current_Static_Sort_Lists(StaticSortListClass * sort_list)

@@ -200,7 +200,7 @@ int operator != (const Matrix4x4 & a, const Matrix4x4 & b)
 }
 
 
-void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix4x4& m)
+void To_GFXMATRIX(GFXMATRIX& dxm, const Matrix4x4& m)
 {
 	dxm.m[0][0] = m[0][0];
 	dxm.m[0][1] = m[1][0];
@@ -223,17 +223,17 @@ void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix4x4& m)
 	dxm.m[3][3] = m[3][3];
 }
 
-GFXMATRIX To_D3DMATRIX(const Matrix4x4& m)
+GFXMATRIX To_GFXMATRIX(const Matrix4x4& m)
 {
 	GFXMATRIX dxm;
-	To_D3DMATRIX(dxm, m);
+	To_GFXMATRIX(dxm, m);
 	return dxm;
 }
 
-GfxMatrix4 To_D3DXMATRIX(const Matrix4x4& m)
+GfxMatrix4 To_GfxMatrix4(const Matrix4x4& m)
 {
 	GfxMatrix4 dxm;
-	To_D3DMATRIX(dxm, m);
+	To_GFXMATRIX(dxm, m);
 	return dxm;
 }
 

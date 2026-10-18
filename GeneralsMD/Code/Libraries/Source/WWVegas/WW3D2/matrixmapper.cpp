@@ -51,7 +51,7 @@
 
 
 #include "matrixmapper.h"
-#include "dx8wrapper.h"
+#include "gfxwrapper.h"
 
 
 /***********************************************************************************************
@@ -233,9 +233,9 @@ void MatrixMapperClass::Apply(int uv_array_index)
 		/*
 		** Orthographic projection
 		*/
-		DX8Wrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),ViewToPixel);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACEPOSITION);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_COUNT2);
+		GfxWrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),ViewToPixel);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_COUNT2);
 		break;
 	case PERSPECTIVE_PROJECTION:
 		/*
@@ -244,9 +244,9 @@ void MatrixMapperClass::Apply(int uv_array_index)
 		m[0]=ViewToPixel[0];
 		m[1]=ViewToPixel[1];
 		m[2]=ViewToPixel[3];
-		DX8Wrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),m);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACEPOSITION);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_PROJECTED|GFXTTFF_COUNT3);
+		GfxWrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),m);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_PROJECTED|GFXTTFF_COUNT3);
 		break;
 	case DEPTH_GRADIENT:
 		/*
@@ -257,9 +257,9 @@ void MatrixMapperClass::Apply(int uv_array_index)
 		*/
 		m[0].Set(0,0,0,GradientUCoord);
 		m[1]=ViewToPixel[2];
-		DX8Wrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),m);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACEPOSITION);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_COUNT2);
+		GfxWrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),m);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACEPOSITION);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_COUNT2);
 		break;
 	case NORMAL_GRADIENT:
 		/*
@@ -270,9 +270,9 @@ void MatrixMapperClass::Apply(int uv_array_index)
 		*/
 		m[0].Set(0,0,0,GradientUCoord);
 		m[1].Set(ViewSpaceProjectionNormal.X,ViewSpaceProjectionNormal.Y,ViewSpaceProjectionNormal.Z, 0);
-		DX8Wrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),m);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACENORMAL);
-		DX8Wrapper::Set_DX8_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_COUNT2);
+		GfxWrapper::Set_Transform((GFXTRANSFORMSTATETYPE)(GFXTS_TEXTURE0 + Stage),m);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXCOORDINDEX,GFXTSS_TCI_CAMERASPACENORMAL);
+		GfxWrapper::Set_Gfx_Texture_Stage_State(Stage,GFXTSS_TEXTURETRANSFORMFLAGS,GFXTTFF_COUNT2);
 		break;
 	}
 

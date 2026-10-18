@@ -25,7 +25,7 @@
 #pragma once
 
 #include "WW3D2/matpass.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 
 class AABoxClass;
 class WorldHeightMap;

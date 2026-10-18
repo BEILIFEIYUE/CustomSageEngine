@@ -29,7 +29,7 @@
 
 
 #include "Common/GameMemory.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/rendobj.h"
 #include "WW3D2/hanim.h"
 #include "WW3D2/camera.h"
@@ -93,11 +93,11 @@ W3DMouse::W3DMouse()
 		cursorAnims[i]=nullptr;
 	}
 
-	m_currentD3DCursor=NONE;
+	m_currentGfxCursor=NONE;
 	m_currentW3DCursor=NONE;
 	m_currentPolygonCursor=NONE;
 	m_currentAnimFrame = 0;
-	m_currentD3DFrame = 0;
+	m_currentGfxFrame = 0;
 	m_currentFrames = 0;
 	m_currentFMS= 1.0f/1000.0f;
 
@@ -108,7 +108,7 @@ W3DMouse::W3DMouse()
 
 W3DMouse::~W3DMouse()
 {
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	if (m_pDev)
 	{
@@ -116,7 +116,7 @@ W3DMouse::~W3DMouse()
 		Win32Mouse::setCursor(ARROW); //enable default windows cursor
 	}
 
-	freeD3DAssets();
+	freeGfxAssets();
 	freeW3DAssets();
 
 	thread.Stop();
@@ -154,14 +154,14 @@ void W3DMouse::freePolygonAssets()
 }
 
 /**Release the textures required to display the selected cursor*/
-Bool W3DMouse::releaseD3DCursorTextures(MouseCursor cursor)
+Bool W3DMouse::releaseGfxCursorTextures(MouseCursor cursor)
 {
 	if (cursor == NONE || !cursorTextures[cursor][0])
 		return TRUE;	//no texture for this cursor or texture never loaded
 
 	for (Int i=0; i<MAX_2D_CURSOR_ANIM_FRAMES; i++)
 	{
-		REF_PTR_RELEASE(m_currentD3DSurface[i]);
+		REF_PTR_RELEASE(m_currentGfxSurface[i]);
 		REF_PTR_RELEASE(cursorTextures[cursor][i]);
 	}
 
@@ -169,7 +169,7 @@ Bool W3DMouse::releaseD3DCursorTextures(MouseCursor cursor)
 }
 
 /**Load the textures required to display the selected cursor*/
-Bool W3DMouse::loadD3DCursorTextures(MouseCursor cursor)
+Bool W3DMouse::loadGfxCursorTextures(MouseCursor cursor)
 {
 	if (cursor == NONE || cursorTextures[cursor][0])
 		return TRUE;	//no texture for this cursor or texture already loaded
@@ -194,7 +194,7 @@ Bool W3DMouse::loadD3DCursorTextures(MouseCursor cursor)
 		//single animation frame without trailing numbers
 		snprintf(FrameName, ARRAY_SIZE(FrameName), "%s.tga", baseName);
 		cursorTextures[cursor][0]=	am->Get_Texture(FrameName);
-		m_currentD3DSurface[0]=cursorTextures[cursor][0]->Get_Surface_Level();
+		m_currentGfxSurface[0]=cursorTextures[cursor][0]->Get_Surface_Level();
 		m_currentFrames = 1;
 	}
 	else
@@ -202,14 +202,14 @@ Bool W3DMouse::loadD3DCursorTextures(MouseCursor cursor)
 	{
 		snprintf(FrameName, ARRAY_SIZE(FrameName), "%s%04d.tga", baseName, i);
 		if ((cursorTextures[cursor][i]=am->Get_Texture(FrameName)) != nullptr)
-		{	m_currentD3DSurface[m_currentFrames]=cursorTextures[cursor][i]->Get_Surface_Level();
+		{	m_currentGfxSurface[m_currentFrames]=cursorTextures[cursor][i]->Get_Surface_Level();
 			m_currentFrames++;
 		}
 	}
 	return TRUE;
 }
 
-void W3DMouse::initD3DAssets()
+void W3DMouse::initGfxAssets()
 {
 	//Nothing to do here unless we want to preload all possible cursors which would
 	//probably not be practical for memory reasons.
@@ -224,7 +224,7 @@ void W3DMouse::initD3DAssets()
 	WW3DAssetManager *am=WW3DAssetManager::Get_Instance();
 
 	//Check if texture assets already loaded
-	if (m_currentRedrawMode == RM_DX8 && cursorTextures[1] == nullptr && am)
+	if (m_currentRedrawMode == RM_GFX && cursorTextures[1] == nullptr && am)
 	{
 		for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
 		{
@@ -235,16 +235,16 @@ void W3DMouse::initD3DAssets()
 		}
 
 		for (Int x = 0; x < MAX_2D_CURSOR_ANIM_FRAMES; x++)
-			m_currentD3DSurface[x]=nullptr;
+			m_currentGfxSurface[x]=nullptr;
 	}
 }
 
-void W3DMouse::freeD3DAssets()
+void W3DMouse::freeGfxAssets()
 {
 	//free pointers to texture surfaces.
 	Int i=0;
 	for (; i<MAX_2D_CURSOR_ANIM_FRAMES; i++)
-		REF_PTR_RELEASE(m_currentD3DSurface[i]);
+		REF_PTR_RELEASE(m_currentGfxSurface[i]);
 
 	//free textures.
 	for (i=0; i<NUM_MOUSE_CURSORS; i++)
@@ -340,7 +340,7 @@ void W3DMouse::init()
 
 
 	isThread=FALSE;
-	if (m_currentRedrawMode == RM_DX8)
+	if (m_currentRedrawMode == RM_GFX)
 		thread.Execute();
 	thread.Set_Priority(0);
 
@@ -369,7 +369,7 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	if (m_currentRedrawMode == RM_WINDOWS)
 	{
 		//Windows default cursor needs to refreshed whenever we get a WM_SETCURSOR
-		m_currentD3DCursor=NONE;
+		m_currentGfxCursor=NONE;
 		m_currentW3DCursor=NONE;
 		m_currentPolygonCursor=NONE;
 		setCursorDirection(cursor);
@@ -383,29 +383,29 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	Mouse::setCursor( cursor );
 
 	// if we're already on this cursor ignore the rest of code to stop cursor flickering.
-	if( m_currentCursor == cursor && m_currentD3DCursor == cursor)
+	if( m_currentCursor == cursor && m_currentGfxCursor == cursor)
 		return;
 
 	//make sure Windows didn't reset our cursor
-	if (m_currentRedrawMode == RM_DX8)
+	if (m_currentRedrawMode == RM_GFX)
 	{
 		SetCursor(nullptr);	//Kill Windows Cursor
 
-		GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+		GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 		Bool doImageChange=FALSE;
 
 		if (m_pDev != nullptr)
 		{
 			m_pDev->ShowCursor(FALSE);	//disable DX8 cursor
-			if (cursor != m_currentD3DCursor)
+			if (cursor != m_currentGfxCursor)
 			{	if (!isThread)
-				{	releaseD3DCursorTextures(m_currentD3DCursor);
+				{	releaseGfxCursorTextures(m_currentGfxCursor);
 					//Since this type of cursor is updated from a non-D3D thread, we need
 					//to preallocate all surfaces in main thread.
-					loadD3DCursorTextures(cursor);
+					loadGfxCursorTextures(cursor);
 				}
 			}
-			if (m_currentD3DSurface[0])
+			if (m_currentGfxSurface[0])
 				doImageChange=TRUE;
 		}
 		//For DX8 Cursors, we continually set the image on every call even when
@@ -416,17 +416,17 @@ void W3DMouse::setCursor( MouseCursor cursor )
 			m_currentHotSpot = m_cursorInfo[cursor].hotSpotPosition;
 			m_currentFMS = m_cursorInfo[cursor].fps/1000.0f;
 			m_currentAnimFrame = 0;	//reset animation when cursor changes
-			res = m_pDev->SetCursorProperties(m_currentHotSpot.x,m_currentHotSpot.y,m_currentD3DSurface[(Int)m_currentAnimFrame]->Peek_D3D_Surface());
+			res = m_pDev->SetCursorProperties(m_currentHotSpot.x,m_currentHotSpot.y,m_currentGfxSurface[(Int)m_currentAnimFrame]->Peek_Gfx_Surface());
 			m_pDev->ShowCursor(TRUE);	//Enable DX8 cursor
-			m_currentD3DFrame=(Int)m_currentAnimFrame;
-			m_currentD3DCursor = cursor;
+			m_currentGfxFrame=(Int)m_currentAnimFrame;
+			m_currentGfxCursor = cursor;
 			m_lastAnimTime=timeGetTime();
 		}
 	}
 	else if (m_currentRedrawMode == RM_POLYGON)
 	{
 		SetCursor(nullptr);	//Kill Windows Cursor
-		m_currentD3DCursor=NONE;
+		m_currentGfxCursor=NONE;
 		m_currentW3DCursor=NONE;
 		m_currentPolygonCursor = cursor;
 		m_currentHotSpot = m_cursorInfo[cursor].hotSpotPosition;
@@ -434,7 +434,7 @@ void W3DMouse::setCursor( MouseCursor cursor )
 	else if (m_currentRedrawMode == RM_W3D)
 	{
 		SetCursor(nullptr);	//Kill Windows Cursor
-		m_currentD3DCursor=NONE;
+		m_currentGfxCursor=NONE;
 		m_currentPolygonCursor=NONE;
 		if (cursor != m_currentW3DCursor)
 		{
@@ -483,11 +483,11 @@ void W3DMouse::draw()
 	//make sure the correct cursor image is selected
 	setCursor(m_currentCursor);
 
-	if (m_currentRedrawMode == RM_DX8 && m_currentD3DCursor != NONE)
+	if (m_currentRedrawMode == RM_GFX && m_currentGfxCursor != NONE)
 	{
 		//called from update thread or rendering loop.  Tells D3D where
 		//to draw the mouse cursor.
-		GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+		GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 		if (m_pDev)
 		{	m_pDev->ShowCursor(TRUE);	//Enable DX8 cursor
 
@@ -508,10 +508,10 @@ void W3DMouse::draw()
 				m_currentAnimFrame=fmod(m_currentAnimFrame,m_currentFrames);
 				m_lastAnimTime=msTime;
 
-				if ((Int)m_currentAnimFrame != m_currentD3DFrame)
+				if ((Int)m_currentAnimFrame != m_currentGfxFrame)
 				{
-					m_currentD3DFrame=(Int)m_currentAnimFrame;
-					m_pDev->SetCursorProperties(m_currentHotSpot.x,m_currentHotSpot.y,m_currentD3DSurface[m_currentD3DFrame]->Peek_D3D_Surface());
+					m_currentGfxFrame=(Int)m_currentAnimFrame;
+					m_pDev->SetCursorProperties(m_currentHotSpot.x,m_currentHotSpot.y,m_currentGfxSurface[m_currentGfxFrame]->Peek_Gfx_Surface());
 				}
 			}
 		}
@@ -610,10 +610,10 @@ void W3DMouse::setRedrawMode(RedrawMode mode)
 			//Windows mouse doesn't need an update thread.
 			if (thread.Is_Running())
 				thread.Stop();
-			freeD3DAssets();	//using Windows resources
+			freeGfxAssets();	//using Windows resources
 			freeW3DAssets();
 			freePolygonAssets();
-			m_currentD3DCursor = NONE;
+			m_currentGfxCursor = NONE;
 			m_currentW3DCursor = NONE;
 			m_currentPolygonCursor = NONE;
 		}
@@ -625,9 +625,9 @@ void W3DMouse::setRedrawMode(RedrawMode mode)
 			//require thread.
 			if (thread.Is_Running())
 				thread.Stop();
-			freeD3DAssets();	//using packed Image data, not textures.
+			freeGfxAssets();	//using packed Image data, not textures.
 			freePolygonAssets();
-			m_currentD3DCursor = NONE;
+			m_currentGfxCursor = NONE;
 			m_currentPolygonCursor = NONE;
 			initW3DAssets();
 		}
@@ -639,21 +639,21 @@ void W3DMouse::setRedrawMode(RedrawMode mode)
 			//require thread.
 			if (thread.Is_Running())
 				thread.Stop();
-			freeD3DAssets();	//using packed Image data, not textures.
+			freeGfxAssets();	//using packed Image data, not textures.
 			freeW3DAssets();
-			m_currentD3DCursor = NONE;
+			m_currentGfxCursor = NONE;
 			m_currentW3DCursor = NONE;
 			m_currentPolygonCursor = NONE;
 			initPolygonAssets();
 		}
 		break;
 
-		case RM_DX8:
+		case RM_GFX:
 		{
 			//this cursor type is drawn by DX8 and can be refreshed
 			//independent of rendering rate.  Uses another thread to do
 			//position updates.
-			initD3DAssets();	//make sure textures loaded.
+			initGfxAssets();	//make sure textures loaded.
 			freeW3DAssets();
 			freePolygonAssets();
 			if (!thread.Is_Running())

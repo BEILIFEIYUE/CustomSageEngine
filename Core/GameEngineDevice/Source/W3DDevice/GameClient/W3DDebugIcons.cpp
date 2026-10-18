@@ -51,7 +51,7 @@
 #include "Common/GlobalData.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/MapObject.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 
 #if defined(RTS_DEBUG)
 
@@ -215,13 +215,13 @@ void W3DDebugIcons::Render(RenderInfoClass & rinfo)
 	//
 	Bool anyVanished = false;
 	if (m_numDebugIcons==0) return;
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Apply_Render_State_Changes();
 
-	DX8Wrapper::Set_Material(m_vertexMaterialClass);
-	DX8Wrapper::Set_Texture(0, nullptr);
-	DX8Wrapper::Apply_Render_State_Changes();
+	GfxWrapper::Set_Material(m_vertexMaterialClass);
+	GfxWrapper::Set_Texture(0, nullptr);
+	GfxWrapper::Apply_Render_State_Changes();
 
-	DX8Wrapper::Set_Transform(GFXTS_WORLD,Transform);
+	GfxWrapper::Set_Transform(GFXTS_WORLD,Transform);
 
 	Int numRect = m_numDebugIcons;
 	static Real offset = 30;
@@ -232,8 +232,8 @@ void W3DDebugIcons::Render(RenderInfoClass & rinfo)
 	for (k=0; k<m_numDebugIcons;) {
 		Int curIndex = 0;
 		Int	numVertex = 0;
-		DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_DX8,DX8_FVF_XYZNDUV2,numRect*4);
-		DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_DX8,numRect*6);
+		DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_GFX,GFX_FVF_XYZNDUV2,numRect*4);
+		DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_GFX,numRect*6);
 		{
 		DynamicVBAccessClass::WriteLockClass lock(&vb_access);
 		VertexFormatXYZNDUV2* vb= lock.Get_Formatted_Vertex_Array();
@@ -302,10 +302,10 @@ void W3DDebugIcons::Render(RenderInfoClass & rinfo)
 		}
 		}
 		if (numVertex == 0) break;
-		DX8Wrapper::Set_Shader(ShaderClass(SC_ALPHA));
-		DX8Wrapper::Set_Index_Buffer(ib_access,0);
-		DX8Wrapper::Set_Vertex_Buffer(vb_access);
-		DX8Wrapper::Draw_Triangles(	0,curIndex/3, 0,	numVertex);	//draw a quad, 2 triangles, 4 verts
+		GfxWrapper::Set_Shader(ShaderClass(SC_ALPHA));
+		GfxWrapper::Set_Index_Buffer(ib_access,0);
+		GfxWrapper::Set_Vertex_Buffer(vb_access);
+		GfxWrapper::Draw_Triangles(	0,curIndex/3, 0,	numVertex);	//draw a quad, 2 triangles, 4 verts
 	}
 
 	if (anyVanished) {

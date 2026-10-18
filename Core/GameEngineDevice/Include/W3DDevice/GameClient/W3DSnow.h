@@ -22,7 +22,7 @@
 
 #include "GameClient/Snow.h"
 
-class DX8IndexBufferClass;
+class GfxIndexBufferClass;
 class RenderInfoClass;
 class TextureClass;
 struct GfxVertexBuffer;
@@ -46,9 +46,9 @@ class W3DSnowManager : public SnowManager
 	Bool	ReAcquireResources();
 
  private:
-	DX8IndexBufferClass	*m_indexBuffer;
+	GfxIndexBufferClass	*m_indexBuffer;
 	TextureClass *m_snowTexture;
-	GfxVertexBuffer*  m_VertexBufferD3D;
+	GfxVertexBuffer*  m_VertexBufferGfx;
 	Int m_dwBase;	///<index to beginning of unused vertex buffer space.
     Int m_dwFlush;	///<maximum amount of vertices to sumbit before rendering.
 	Int m_dwDiscard;	///<maximum index allowed before needing to discard the buffer.

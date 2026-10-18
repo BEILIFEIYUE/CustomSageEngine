@@ -54,14 +54,14 @@
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "WW3D2/camera.h"
-#include "WW3D2/dx8renderer.h"
+#include "WW3D2/gfxrenderer.h"
 #include "WW3D2/sortingrenderer.h"
-#include "WW3D2/dx8wrapper.h"
+#include "WW3D2/gfxwrapper.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/light.h"
 #include "WW3D2/matpass.h"
 #include "WW3D2/shader.h"
-#include "WW3D2/dx8caps.h"
+#include "WW3D2/gfxcaps.h"
 #include "WW3D2/colorspace.h"
 
 #include "WW3D2/shdlib.h"
@@ -853,13 +853,13 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
 		DoShadows(rinfo, false);	//draw all non-stencil shadows (decals) since they fall under other objects.
 
-	TheDX8MeshRenderer.Flush();	//draw all non-translucent objects.
+	TheGfxMeshRenderer.Flush();	//draw all non-translucent objects.
 
 	//draw all non-translucent objects which were separated because they are hidden and need custom rendering.
 #ifdef USE_NON_STENCIL_OCCLUSION
 	flushOccludedObjects(rinfo);
 #else
-	if (DX8Wrapper::Has_Stencil())
+	if (GfxWrapper::Has_Stencil())
 		flushOccludedObjectsIntoStencil(rinfo);
 #endif
 
@@ -887,7 +887,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 
 		SortingRendererClass::Flush();	//draw sorted translucent polygons like particles.
 	}
-	TheDX8MeshRenderer.Clear_Pending_Delete_Lists();
+	TheGfxMeshRenderer.Clear_Pending_Delete_Lists();
 }
 
 /**Generate a predefined light environment(s) that will be applied to many objects.  Useful for things like totally fogged
@@ -972,10 +972,10 @@ void RTS3DScene::updatePlayerColorPasses()
 void RTS3DScene::Render(RenderInfoClass & rinfo)
 {
 	//USE_PERF_TIMER(NonTerrainRender)
-	DX8Wrapper::Set_Fog(FogEnabled, FogColor, FogStart, FogEnd);
+	GfxWrapper::Set_Fog(FogEnabled, FogColor, FogStart, FogEnd);
 
 	//Override the behind building selection if it's not available on current hardware (needs stencil).
-	TheWritableGlobalData->m_enableBehindBuildingMarkers = TheWritableGlobalData->m_enableBehindBuildingMarkers && DX8Wrapper::Has_Stencil();
+	TheWritableGlobalData->m_enableBehindBuildingMarkers = TheWritableGlobalData->m_enableBehindBuildingMarkers && GfxWrapper::Has_Stencil();
 
 	if (Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
 	{
@@ -992,8 +992,8 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 			//a projected alpha texture which will later be used to determine where
 			//wireframe should be visible.
 			///@todo: Clearing to black may not be needed if the scene already did the clear.
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_ALPHA);
-			DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 0);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_ALPHA);
+			GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 0);
 			//Since all objects will be rendered with same material, disable resetting until all are done.
 			m_maskMaterialPass->setAllowUninstall(FALSE);
 
@@ -1002,7 +1002,7 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 			m_maskMaterialPass->setAllowUninstall(TRUE);
 			m_maskMaterialPass->UnInstall_Materials();
 
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 
 			ShaderClass::Invalidate();
 		}
@@ -1017,8 +1017,8 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 			//wireframe should be visible.
 			///@todo: Clearing to black may not be needed if the scene already did the clear.
 			Renderer::Clear(true, false, Vector3(0.0f,0.0f,0.0f),1.0f);	// Clear color but not z
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_ALPHA);
-			DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 0);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_ALPHA);
+			GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 0);
 
 			//We're only filling the z-buffer so ignore normal textures and state changes to speed things up.
 			m_customPassMode = SCENE_PASS_ALPHA_MASK;
@@ -1030,10 +1030,10 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 			m_maskMaterialPass->setAllowUninstall(TRUE);
 			m_maskMaterialPass->UnInstall_Materials();
 
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 			WW3D::Enable_Coloring(0xff008000);
 			WW3D::Enable_Texturing(false);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
 
 			//Move maximum z-buffer value in a little to shift all z-values closer
 			//and thus forcing line to appear on top of previous pass.
@@ -1042,15 +1042,15 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 			rinfo.Camera.Set_Zbuffer_Range(nearZ, farZ-ZBias);
 			rinfo.Camera.Apply();
 
-//			DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 4);
+//			GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 4);
 			Customized_Render(rinfo);	//render wireframe where z-test passes
 			Flush(rinfo);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
 
 			rinfo.Camera.Set_Zbuffer_Range(nearZ, farZ);
 			rinfo.Camera.Apply();
 
-//			DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 0);
+//			GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 0);
 			WW3D::Enable_Texturing(old_enable);
 			WW3D::Enable_Coloring(0);
 
@@ -1061,32 +1061,32 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 			//old W3D custom rendering code.
 
 			//Disable writes to color buffer to save memory bandwidth - we only need Z.
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,0);
-			DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 0);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,0);
+			GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 0);
 			Customized_Render(rinfo);
 			Flush(rinfo);
 			//Re-enable writes to color buffer.
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 
 			switch (Get_Extra_Pass_Polygon_Mode()) {
 			case EXTRA_PASS_LINE:
 				WW3D::Enable_Texturing(false);
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
-				DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 7);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
+				GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 7);
 				Customized_Render(rinfo);
 				break;
 			case EXTRA_PASS_CLEAR_LINE:
 				Renderer::Clear(true, false, Vector3(0.0f,0.0f,0.0f), 0.0f);	// Clear color but not z
 				WW3D::Enable_Texturing(false);
 				WW3D::Enable_Coloring(0xff008000);
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
-				DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 7);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
+				GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 7);
 				Customized_Render(rinfo);
 				break;
 			}
 			Flush(rinfo);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
-			DX8Wrapper::Set_DX8_Render_State (GFXRS_ZBIAS, 0);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
+			GfxWrapper::Set_Gfx_Render_State (GFXRS_ZBIAS, 0);
 			WW3D::Enable_Texturing(old_enable);
 			WW3D::Enable_Coloring(0);
 			ShaderClass::Invalidate();
@@ -1164,7 +1164,7 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 		return;
 	}
 #ifdef EXTENDED_STATS
-	if (DX8Wrapper::stats.m_disableObjects) {
+	if (GfxWrapper::stats.m_disableObjects) {
 		return;
 	}
 #endif
@@ -1263,13 +1263,13 @@ void renderStenciledPlayerColor( UnsignedInt color, UnsignedInt stencilRef, Bool
     v[2].color = color;
     v[3].color = color;
 
-	DX8Wrapper::Set_Shader(PlayerColorShader);
+	GfxWrapper::Set_Shader(PlayerColorShader);
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
-	DX8Wrapper::Set_Material(vmat);
+	GfxWrapper::Set_Material(vmat);
 	REF_PTR_RELEASE(vmat);
-	DX8Wrapper::Apply_Render_State_Changes();	//force update all render states
+	GfxWrapper::Apply_Render_State_Changes();	//force update all render states
 
-	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 
 	if (!m_pDev)
 		return;	//need device to render anything.
@@ -1279,64 +1279,64 @@ void renderStenciledPlayerColor( UnsignedInt color, UnsignedInt stencilRef, Bool
 	m_pDev->SetVertexShader(GFXFVF_XYZRHW | GFXFVF_DIFFUSE);
 
 	// Set stencil states
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, TRUE );
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZENABLE, TRUE );
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, TRUE );
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZENABLE, TRUE );
 	DWORD	oldColorWriteEnable=0x12345678;
 	if (clear)
 	{
 		//we want to clear the stencil buffer to some known value wherever a player index is stored
 		Int occludedMask=TheW3DShadowManager->getStencilShadowMask();
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILREF,      0x80808080 );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILMASK,     occludedMask );	//isolate bits containing occluder|playerIndex
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILWRITEMASK,0xffffffff );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFUNC,  GFXCMP_LESS );	//only draw to pixels that match the reference value
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_REPLACE );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );	//pixels which had occluded player colors, get MSB set.
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_ZERO );	//pixels which had no occluded player colors are cleared.
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC, GFXCMP_NEVER  );	//fail all access to the frame buffer to improve memory bandwidth
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILREF,      0x80808080 );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILMASK,     occludedMask );	//isolate bits containing occluder|playerIndex
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILWRITEMASK,0xffffffff );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFUNC,  GFXCMP_LESS );	//only draw to pixels that match the reference value
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_REPLACE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );	//pixels which had occluded player colors, get MSB set.
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_ZERO );	//pixels which had no occluded player colors are cleared.
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC, GFXCMP_NEVER  );	//fail all access to the frame buffer to improve memory bandwidth
 
 		//disable writes to color buffer
-		if (DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().PrimitiveMiscCaps & GFXPMISCCAPS_COLORWRITEENABLE)
+		if (GfxWrapper::Get_Current_Caps()->Get_Gfx_Caps().PrimitiveMiscCaps & GFXPMISCCAPS_COLORWRITEENABLE)
 		{
-			DX8Wrapper::_Get_D3D_Device8()->GetRenderState(GFXRS_COLORWRITEENABLE, &oldColorWriteEnable);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,0);
+			GfxWrapper::_Get_Gfx_Device()->GetRenderState(GFXRS_COLORWRITEENABLE, &oldColorWriteEnable);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,0);
 		}
 		else
 		{
 			//device does not support disabling writes to color buffer so fake it through alpha blending
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE, TRUE);
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND, GFXBLEND_ZERO );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND, GFXBLEND_ONE );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE, TRUE);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND, GFXBLEND_ZERO );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND, GFXBLEND_ONE );
 		}
 	}
 	else
 	{
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILREF,      stencilRef );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILMASK,     0xffffffff );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILWRITEMASK,0xffffffff );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFUNC,  GFXCMP_EQUAL );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILREF,      stencilRef );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILMASK,     0xffffffff );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILWRITEMASK,0xffffffff );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFUNC,  GFXCMP_EQUAL );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_KEEP );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
 
 		//Make occluded pixels transparent
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE, TRUE);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND, GFXBLEND_SRCALPHA );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND, GFXBLEND_INVSRCALPHA );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE, TRUE);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND, GFXBLEND_SRCALPHA );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND, GFXBLEND_INVSRCALPHA );
 	}
 
-	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
+	if (GfxWrapper::_Is_Triangle_Draw_Enabled())
 		m_pDev->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, v, sizeof(_TRANSLITVERTEX));
 
 	// turn off the stencil buffer
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, FALSE );
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE, FALSE);	//restore shader state
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_SRCBLEND, GFXBLEND_ONE );
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_DESTBLEND, GFXBLEND_ZERO );
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_ZFUNC, GFXCMP_ALWAYS);
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, FALSE );
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ALPHABLENDENABLE, FALSE);	//restore shader state
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_SRCBLEND, GFXBLEND_ONE );
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_DESTBLEND, GFXBLEND_ZERO );
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_ZFUNC, GFXCMP_ALWAYS);
 
 	if (oldColorWriteEnable != 0x12345678)
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,oldColorWriteEnable);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,oldColorWriteEnable);
 
 }
 
@@ -1392,16 +1392,16 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 			lastPlayerObject[index]++;	//increment to next object
 		}
 
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILMASK, 0xffffffff);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILWRITEMASK, 0xffffffff);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, TRUE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZENABLE, TRUE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILMASK, 0xffffffff);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILWRITEMASK, 0xffffffff);
 		//Always store player index into stencil unless it is occluded by another
 		//player's potentially occluded objects.
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );
 
 		//Find out which player indices are actually used and remap them to
 		//a color index.  Render all objects using the same color index at once.
@@ -1425,13 +1425,13 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 					RGB_To_HSV(hsv,Vector3(((color>>16)&0xff)/255.0f,((color>>8)&0xff)/255.0f,(color &0xff)/255.0f));
 					hsv.Z*=TheGlobalData->m_occludedLuminanceScale;
 					HSV_To_RGB(rgb,hsv);
-					visiblePlayerColors[numVisiblePlayerColors++]=DX8Wrapper::Convert_Color(rgb,0.5f);
+					visiblePlayerColors[numVisiblePlayerColors++]=GfxWrapper::Convert_Color(rgb,0.5f);
 				}
 
 				Int thisPlayerColorIndex=playerColorIndex[k];
 
 				//Store this object's color index into bits 3-6 of stencil buffer
-				DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILREF, thisPlayerColorIndex<<3);
+				GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILREF, thisPlayerColorIndex<<3);
 
 				//Render all of this player's objects for which we care when they are occluded.
 				RenderObjClass **renderList=&playerObjects[k][0];
@@ -1441,16 +1441,16 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 					if (drawInfo->m_flags & DrawableInfo::ERF_IS_TRANSLUCENT)
 					{
 						// TheSuperHackers @info This only draws the occlusion of translucent objects.
-						TheDX8MeshRenderer.Flush();	//render all the submitted meshes using current stencil function
+						TheGfxMeshRenderer.Flush();	//render all the submitted meshes using current stencil function
 						SHD_FLUSH;
 						//Disable writing to color buffer since translucent objects are rendered at end of frame.
-						DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFUNC,  GFXCMP_NEVER );	//never allow frame buffer writes.
-						DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_REPLACE );	//always replace existing stencil value
+						GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFUNC,  GFXCMP_NEVER );	//never allow frame buffer writes.
+						GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_REPLACE );	//always replace existing stencil value
 						renderOneObject(rinfo, (*renderList), localPlayerIndex);
-						TheDX8MeshRenderer.Flush();	//render all the submitted meshes using current stencil function
+						TheGfxMeshRenderer.Flush();	//render all the submitted meshes using current stencil function
 						SHD_FLUSH;
-						DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
-						DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );
+						GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
+						GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );
 					}
 					else
 					{
@@ -1459,32 +1459,32 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 					renderList++;	//advance to next object
 				}
 
-				TheDX8MeshRenderer.Flush();	//render all the submitted meshes using current stencil function
+				TheGfxMeshRenderer.Flush();	//render all the submitted meshes using current stencil function
 			}
 		}
 		//Stencil buffer is now filled with color indices of potentially occluded objects.  We now draw
 		//non-occluder or occludee objects such as small rocks, shrubs, etc. which we don't care about
 		//but need to render here so that they don't interfere with building occlusion.
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, FALSE );	//these objects are not stored in stencil
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, FALSE );	//these objects are not stored in stencil
 		RenderObjClass **nonOccluderOrOccludeeList=m_nonOccludersOrOccludees;
 		for (k=0; k<m_numNonOccluderOrOccludee; k++)
 		{
 			renderOneObject(rinfo, (*nonOccluderOrOccludeeList), localPlayerIndex);
 			nonOccluderOrOccludeeList++;	//advance to next one
 		}
-		TheDX8MeshRenderer.Flush();	//render all the submitted meshes using current stencil function
+		TheGfxMeshRenderer.Flush();	//render all the submitted meshes using current stencil function
 
 		//Stencil buffer is now filled with color indices of potentially occluded objects.  We now draw
 		//occluder objects so they cover up and modify stencil MSB wherever they are in front of other objects.
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_ZENABLE, TRUE );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILREF, 0xffffffff);
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILMASK, 0xffffffff);	//isolate lowest player color
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILWRITEMASK, 0x80);	//only write to MSB
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );	//check if player colors stored in pixel
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, TRUE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_ZENABLE, TRUE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILREF, 0xffffffff);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILMASK, 0xffffffff);	//isolate lowest player color
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILWRITEMASK, 0x80);	//only write to MSB
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );	//check if player colors stored in pixel
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );
 
 		//Render all potential occluders on top of already rendered potential occludees.
 		RenderObjClass **occluderList=m_potentialOccluders;
@@ -1494,7 +1494,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 			occluderList++;	//advance to next one
 		}
 
-		TheDX8MeshRenderer.Flush();	//render all the submitted meshes using current stencil function
+		TheGfxMeshRenderer.Flush();	//render all the submitted meshes using current stencil function
 
 		//We now have a stencil buffer where pixels that are occluded have a bit pattern of 1INDX000.
 		//INDX contains the occluded player's color index.  We walk through all the player colors and
@@ -1519,7 +1519,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 			TheW3DShadowManager->setStencilShadowMask(0x80808080);	//msb indicates occluded player pixels so ignore it when filling screen with shadow
 		}
 
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, FALSE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, FALSE );
 	}
 	else
 	if (m_numNonOccluderOrOccludee || m_numPotentialOccluders || m_numPotentialOccludees)
@@ -1554,13 +1554,13 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 			renderOneObject(rinfo, (*nonOccluderOrOccludeeList), localPlayerIndex);
 			nonOccluderOrOccludeeList++;	//advance to next one
 		}
-		TheDX8MeshRenderer.Flush();	//render all the submitted meshes using current stencil function
+		TheGfxMeshRenderer.Flush();	//render all the submitted meshes using current stencil function
 	}
 
 	//Reset scene ambient because we sometimes mess around with it to make objects
 	//glow, etc. when processing drawables.  This is a good place to do it because this
 	//function gets called right after we flush regular render objects.
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_AMBIENT,DX8Wrapper::Convert_Color(this->Get_Ambient_Light(),0.0f));
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_AMBIENT,GfxWrapper::Convert_Color(this->Get_Ambient_Light(),0.0f));
 }
 
 /*Version which does not require stencil buffer*/
@@ -1575,18 +1575,18 @@ void RTS3DScene::flushOccludedObjects(RenderInfoClass & rinfo)
 	{
 		const Int localPlayerIndex = rts::getObservedOrLocalPlayerIndex_Safe();
 
-		if (DX8Wrapper::Has_Stencil())	//just in case we have shadows, disable them over occluded pixels.
+		if (GfxWrapper::Has_Stencil())	//just in case we have shadows, disable them over occluded pixels.
 		{
 			//Set all stencil pixels of potentially occluded objects to 128.
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, TRUE );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_ZENABLE, TRUE );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILREF,      128 );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILMASK,     0xffffffff );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILWRITEMASK,0xffffffff );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, TRUE );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_ZENABLE, TRUE );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILREF,      128 );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILMASK,     0xffffffff );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILWRITEMASK,0xffffffff );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFAIL,  GFXSTENCILOP_KEEP );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILPASS,  GFXSTENCILOP_REPLACE );
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILFUNC,  GFXCMP_ALWAYS );
 		}
 
 		//First draw all the solid colored models
@@ -1607,15 +1607,15 @@ void RTS3DScene::flushOccludedObjects(RenderInfoClass & rinfo)
 			rinfo.Pop_Material_Pass();
 		}
 		rinfo.Pop_Override_Flags();
-		TheDX8MeshRenderer.Flush();
+		TheGfxMeshRenderer.Flush();
 
 		//Now draw the normal models so they cover up the colored models on any pixels that
 
 		//Now draw the normal models so they cover up the colored models on any pixels that
 		//Normal models will clear stencil value from 128 back to 0 where the object pixels are
 		//not occluded but will leave  128 in stencil where still occluded.
-		if (DX8Wrapper::Has_Stencil())
-			DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILREF,      0 );
+		if (GfxWrapper::Has_Stencil())
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILREF,      0 );
 
 		for (i=0; i<m_occludedObjectsCount; i++)
 		{
@@ -1624,16 +1624,16 @@ void RTS3DScene::flushOccludedObjects(RenderInfoClass & rinfo)
 		}
 
 		//Flush all the submitted translucent objects.
-		TheDX8MeshRenderer.Flush();
+		TheGfxMeshRenderer.Flush();
 		m_occludedObjectsCount = 0;
-		DX8Wrapper::Set_DX8_Render_State(GFXRS_STENCILENABLE, FALSE );
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_STENCILENABLE, FALSE );
 		TheW3DShadowManager->setStencilShadowMask(0x80808080);	//upper MSB always contains flag indicating occluded player color.
 	}
 
 	//Reset scene ambient because we sometimes mess around with it to make objects
 	//glow, etc. when processing drawables.  This is a good place to do it because this
 	//function gets called right after we flush regular render objects.
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_AMBIENT,DX8Wrapper::Convert_Color(this->Get_Ambient_Light(),0.0f));
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_AMBIENT,GfxWrapper::Convert_Color(this->Get_Ambient_Light(),0.0f));
 }
 
 void RTS3DScene::flushTranslucentObjects(RenderInfoClass & rinfo)
@@ -1656,7 +1656,7 @@ void RTS3DScene::flushTranslucentObjects(RenderInfoClass & rinfo)
 		}
 
 		//Flush all the submitted translucent objects.
-		TheDX8MeshRenderer.Flush();
+		TheGfxMeshRenderer.Flush();
 		WW3D::Render_And_Clear_Static_Sort_Lists(rinfo);	//draws things like water
 		rinfo.alphaOverride = 1.0f;	//disable forced alpha
 		m_translucentObjectsCount = 0;
@@ -1665,7 +1665,7 @@ void RTS3DScene::flushTranslucentObjects(RenderInfoClass & rinfo)
 	//Reset scene ambient because we sometimes mess around with it to make objects
 	//glow, etc. when processing drawables.  This is a good place to do it because this
 	//function gets called right after we flush regular render objects.
-	DX8Wrapper::Set_DX8_Render_State(GFXRS_AMBIENT,DX8Wrapper::Convert_Color(this->Get_Ambient_Light(),0.0f));
+	GfxWrapper::Set_Gfx_Render_State(GFXRS_AMBIENT,GfxWrapper::Convert_Color(this->Get_Ambient_Light(),0.0f));
 }
 
 //=============================================================================

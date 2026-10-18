@@ -33,11 +33,11 @@
 #include "WW3D2/agg_def.h"
 #include "WW3D2/part_ldr.h"
 #include "WW3D2/hanim.h"
-#include "WW3D2/dx8wrapper.h"
-#include "WW3D2/dx8indexbuffer.h"
-#include "WW3D2/dx8vertexbuffer.h"
-#include "WW3D2/dx8renderer.h"
-#include "WW3D2/dx8fvf.h"
+#include "WW3D2/gfxwrapper.h"
+#include "WW3D2/gfxindexbuffer.h"
+#include "WW3D2/gfxvertexbuffer.h"
+#include "WW3D2/gfxrenderer.h"
+#include "WW3D2/gfxfvf.h"
 #include "WW3D2/vertmaterial.h"
 #include "WW3D2/font3d.h"
 #include "WW3D2/render2d.h"
@@ -535,7 +535,7 @@ void WbView3d::ReAcquireResources()
 		TheTerrainRenderObject->worldBuilderUpdateBridgeTowers( m_assetManager, m_scene );
 	}
 	m_drawObject->initData();
-	GfxDevice* pDev = DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* pDev = GfxWrapper::_Get_Gfx_Device();
 	if (pDev) {
 
 //		CDC* pDC = GetDC();
@@ -2126,13 +2126,13 @@ void WbView3d::render()
 		}
 		if (m_showObjToolTrackingObj && m_objectToolTrackingObj) {
 			m_transparentObjectsScene->Add_Render_Object(m_objectToolTrackingObj);
-			DX8TextureCategoryClass::SetForceMultiply(true);
-			TheDX8MeshRenderer.Enable_Lighting(false);
+			GfxTextureCategoryClass::SetForceMultiply(true);
+			TheGfxMeshRenderer.Enable_Lighting(false);
 			Real lightLevel = 1.0f;
 			m_transparentObjectsScene->Set_Ambient_Light(Vector3(lightLevel,lightLevel,lightLevel));
 			WW3D::Render(m_transparentObjectsScene, m_camera);
-			TheDX8MeshRenderer.Enable_Lighting(true);
-			DX8TextureCategoryClass::SetForceMultiply(false);
+			TheGfxMeshRenderer.Enable_Lighting(true);
+			GfxTextureCategoryClass::SetForceMultiply(false);
 			m_transparentObjectsScene->Remove_Render_Object(m_objectToolTrackingObj);
 		}
 
@@ -2272,7 +2272,7 @@ void WbView3d::initWW3D()
 			}
 		}
 
-		GfxDevice* pDev = DX8Wrapper::_Get_D3D_Device8();
+		GfxDevice* pDev = GfxWrapper::_Get_Gfx_Device();
 		if (pDev) {
 
 //			CDC* pDC = GetDC();
@@ -2375,7 +2375,7 @@ void WbView3d::OnPaint()
 		CMainFrame::GetMainFrame()->adjustWindowSize();
 		m_firstPaint = false;
 	}
-	DX8Wrapper::SetCleanupHook(this);
+	GfxWrapper::SetCleanupHook(this);
 
 }
 

@@ -46,7 +46,7 @@
 // Forward declarations
 class MeshClass;
 
-#ifdef WW3D_DX8
+#ifdef WW3D_GFX
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -241,7 +241,7 @@ protected:
 		DialogToolbarClass				m_Toolbar;
 };
 
-#endif //WW3D_DX8
+#endif //WW3D_GFX
 
 //{{AFX_INSERT_LOCATION}}
 // Microsoft Visual C++ will insert additional declarations immediately before the previous line.

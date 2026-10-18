@@ -52,11 +52,11 @@
 struct GfxDevice;
 
 /**
-** DX8WebBrowser
+** GfxWebBrowser
 **
 ** DX8 interface wrapper class.  This encapsulates the BrowserEngine interface.
 */
-class DX8WebBrowser
+class GfxWebBrowser
 {
 public:
 

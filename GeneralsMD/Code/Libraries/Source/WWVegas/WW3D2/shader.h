@@ -38,7 +38,7 @@
 
 #include "WWLib/always.h"
 
-class DX8Wrapper;
+class GfxWrapper;
 struct W3dMaterial3Struct;
 class StringClass;
 
@@ -76,7 +76,7 @@ enum ShaderShiftConstants
 
 class ShaderClass
 {
-	friend DX8Wrapper;
+	friend GfxWrapper;
 
 	void	Apply();
 public:

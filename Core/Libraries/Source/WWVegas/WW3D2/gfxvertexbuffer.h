@@ -41,17 +41,17 @@
 
 #include "WWLib/always.h"
 #include "WWDebug/wwdebug.h"
-#include "dx8fvf.h"
+#include "gfxfvf.h"
 
 const unsigned dynamic_fvf_type=GFXFVF_XYZ|GFXFVF_NORMAL|GFXFVF_TEX2|GFXFVF_DIFFUSE;
 
-class DX8Wrapper;
+class GfxWrapper;
 class SortingRendererClass;
 class Vector2;
 class Vector3;
 class Vector4;
 class StringClass;
-class DX8VertexBufferClass;
+class GfxVertexBufferClass;
 class FVFInfoClass;
 struct GfxVertexBuffer;
 class VertexBufferClass;
@@ -70,7 +70,7 @@ public:
 };
 
 /**
-** DX8VertexBufferClass
+** GfxVertexBufferClass
 ** This class wraps a DX8 vertex buffer.  Use the lock objects to modify or append to the vertex buffer.
 */
 class VertexBufferClass : public RefCountClass
@@ -129,7 +129,7 @@ protected:
 
 class DynamicVBAccessClass
 {
-	friend DX8Wrapper;
+	friend GfxWrapper;
 	friend SortingRendererClass;
 
 	const FVFInfoClass& FVFInfo;
@@ -140,9 +140,9 @@ class DynamicVBAccessClass
 //	static VertexFormatXYZNDUV2* _Get_Sorting_Vertex_Array();
 
 	void Allocate_Sorting_Dynamic_Buffer();
-	void Allocate_DX8_Dynamic_Buffer();
+	void Allocate_Gfx_Dynamic_Buffer();
 public:
-	// Type parameter can be either BUFFER_TYPE_DYNAMIC_DX8 or BUFFER_TYPE_DYNAMIC_SORTING.
+	// Type parameter can be either BUFFER_TYPE_DYNAMIC_GFX or BUFFER_TYPE_DYNAMIC_SORTING.
 
 	// Note: Even though the constructor takes fvf as a parameter, currently the
 	// only acceptable parameter is "dynamic_fvf_type". Any other type will
@@ -192,14 +192,14 @@ inline VertexFormatXYZNDUV2 * DynamicVBAccessClass::WriteLockClass::Get_Formatte
 // ----------------------------------------------------------------------------
 
 /**
-** DX8VertexBufferClass
+** GfxVertexBufferClass
 ** This class wraps a DX8 vertex buffer.  Use the lock objects to modify or append to the vertex buffer.
 */
-class DX8VertexBufferClass : public VertexBufferClass
+class GfxVertexBufferClass : public VertexBufferClass
 {
-	W3DMPO_CODE(DX8VertexBufferClass)
+	W3DMPO_CODE(GfxVertexBufferClass)
 protected:
-	virtual ~DX8VertexBufferClass() override;
+	virtual ~GfxVertexBufferClass() override;
 public:
 	enum UsageType {
 		USAGE_DEFAULT=0,
@@ -208,13 +208,13 @@ public:
 		USAGE_NPATCHES=4
 	};
 
-	DX8VertexBufferClass(unsigned FVF, unsigned short VertexCount, UsageType usage=USAGE_DEFAULT);
-	DX8VertexBufferClass(const Vector3* vertices, const Vector3* normals, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
-	DX8VertexBufferClass(const Vector3* vertices, const Vector3* normals, const Vector4* diffuse, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
-	DX8VertexBufferClass(const Vector3* vertices, const Vector4* diffuse, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
-	DX8VertexBufferClass(const Vector3* vertices, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
+	GfxVertexBufferClass(unsigned FVF, unsigned short VertexCount, UsageType usage=USAGE_DEFAULT);
+	GfxVertexBufferClass(const Vector3* vertices, const Vector3* normals, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
+	GfxVertexBufferClass(const Vector3* vertices, const Vector3* normals, const Vector4* diffuse, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
+	GfxVertexBufferClass(const Vector3* vertices, const Vector4* diffuse, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
+	GfxVertexBufferClass(const Vector3* vertices, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
 
-	GfxVertexBuffer* Get_DX8_Vertex_Buffer() { return VertexBuffer; }
+	GfxVertexBuffer* Get_Gfx_Vertex_Buffer() { return VertexBuffer; }
 
 	void Copy(const Vector3* loc, unsigned first_vertex, unsigned count);
 	void Copy(const Vector3* loc, const Vector2* uv, unsigned first_vertex, unsigned count);
@@ -238,7 +238,7 @@ class SortingVertexBufferClass : public VertexBufferClass
 {
 	W3DMPO_CODE(SortingVertexBufferClass)
 
-	friend DX8Wrapper;
+	friend GfxWrapper;
 	friend SortingRendererClass;
 	friend VertexBufferClass::WriteLockClass;
 	friend VertexBufferClass::AppendLockClass;
