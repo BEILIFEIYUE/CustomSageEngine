@@ -140,37 +140,30 @@ VkCommandBuffer BeginUpload()
 bool SubmitUploadAndWait()
 {
     if (g_api.EndCommandBuffer(g.uploadCmd) != VK_SUCCESS) return false;
-    VkSubmitInfo si = {};
-    si.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = 1;
-    si.pCommandBuffers    = &g.uploadCmd;
+    VkCommandBufferSubmitInfo cbi = {};
+    cbi.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cbi.commandBuffer = g.uploadCmd;
+    VkSubmitInfo2 si = {};
+    si.sType                  = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    si.commandBufferInfoCount = 1;
+    si.pCommandBufferInfos    = &cbi;
     g_api.ResetFences(g.device, 1, &g.uploadFence);
-    if (g_api.QueueSubmit(g.queue, 1, &si, g.uploadFence) != VK_SUCCESS) {
-        SetError("vkQueueSubmit (texture upload) failed");
+    if (g_api.QueueSubmit2(g.queue, 1, &si, g.uploadFence) != VK_SUCCESS) {
+        SetError("vkQueueSubmit2 (texture upload) failed");
         return false;
     }
     return g_api.WaitForFences(g.device, 1, &g.uploadFence, VK_TRUE, 5000000000ull) == VK_SUCCESS;
 }
 
+// The upload command buffer runs on its own and is waited for, so these stage
+// masks only order work inside it (and the first use of the image after it).
 void Barrier(VkCommandBuffer cmd, VkImage image, unsigned baseLevel, unsigned levels,
              VkImageLayout from, VkImageLayout to,
-             VkAccessFlags srcAccess, VkAccessFlags dstAccess,
-             VkPipelineStageFlags srcStage, VkPipelineStageFlags dstStage)
+             VkAccessFlags2 srcAccess, VkAccessFlags2 dstAccess,
+             VkPipelineStageFlags2 srcStage, VkPipelineStageFlags2 dstStage)
 {
-    VkImageMemoryBarrier b = {};
-    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    b.srcAccessMask       = srcAccess;
-    b.dstAccessMask       = dstAccess;
-    b.oldLayout           = from;
-    b.newLayout           = to;
-    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b.image               = image;
-    b.subresourceRange.aspectMask   = VK_IMAGE_ASPECT_COLOR_BIT;
-    b.subresourceRange.baseMipLevel = baseLevel;
-    b.subresourceRange.levelCount   = levels;
-    b.subresourceRange.layerCount   = 1;
-    g_api.CmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+    ImageBarrier(cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, baseLevel, levels, 1,
+                 from, to, srcStage, srcAccess, dstStage, dstAccess);
 }
 
 bool EnsureStaging(VkDeviceSize bytes)
@@ -253,10 +246,10 @@ Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, uns
     if (!cmd) { DestroyTextureNow(t); return nullptr; }
     if (t->compressed) {
         Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                0, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                VK_ACCESS_2_NONE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
     } else {
         Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+                VK_ACCESS_2_NONE, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT);
         VkClearColorValue black = {};
         VkImageSubresourceRange range = {};
         range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -264,8 +257,8 @@ Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, uns
         range.layerCount = 1;
         g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
         Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
     }
     if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
     return t;
@@ -287,8 +280,8 @@ int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes)
     if (!cmd) return 0;
     // First scope ALL_COMMANDS: earlier submitted frames finish reading first.
     Barrier(cmd, t->image, level, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_COPY_BIT);
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.mipLevel   = level;
@@ -296,8 +289,8 @@ int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes)
     region.imageExtent = { std::max(1u, t->width >> level), std::max(1u, t->height >> level), 1 };
     g_api.CmdCopyBufferToImage(cmd, g.staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
     Barrier(cmd, t->image, level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+            VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+            VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
     if (!SubmitUploadAndWait()) return 0;
     ++g.uploadCount;
     return 1;
@@ -354,26 +347,21 @@ Texture* CreateSolidCube(float r, float gr, float b, float a)
 
     VkCommandBuffer cmd = BeginUpload();
     if (!cmd) { DestroyTextureNow(t); return nullptr; }
-    VkImageMemoryBarrier b0 = {};
-    b0.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    b0.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    b0.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    b0.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    b0.srcQueueFamilyIndex = b0.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    b0.image = t->image;
-    b0.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    b0.subresourceRange.levelCount = 1;
-    b0.subresourceRange.layerCount = 6;
-    g_api.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b0);
+    VkImageSubresourceRange faces = {};
+    faces.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    faces.levelCount = 1;
+    faces.layerCount = 6;
+    ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 6,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     VkClearColorValue colour = {};
     colour.float32[0] = r; colour.float32[1] = gr; colour.float32[2] = b; colour.float32[3] = a;
-    g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &b0.subresourceRange);
-    VkImageMemoryBarrier b1 = b0;
-    b1.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    b1.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    b1.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    b1.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    g_api.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b1);
+    g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &faces);
+    ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 6,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
     return t;
 }

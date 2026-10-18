@@ -51,6 +51,17 @@
 
 ## 2026-10-18
 
+### 阶段 1.1：Vulkan 层升级到 1.3 基准
+- **背景**：整体工期计划（项目文档 `claude/整体工期计划.md`）第 1 阶段的第 1 小步。只改 Vulkan 层内部，游戏代码不动。
+- **修改**：`vk8_core.cpp`、`vk8_draw.cpp`、`vk8_program.cpp`、`vk8_texture.cpp`、`vk8_internal.h`。
+  - 实例和设备都要求 Vulkan 1.3。选卡时检查 dynamicRendering、synchronization2、timelineSemaphore、descriptorIndexing（含 runtimeDescriptorArray、partiallyBound、非一致索引）、bufferDeviceAddress；缺哪项就在错误信息里写出来。
+  - 删除 RenderPass 和 Framebuffer，改为动态渲染（`vkCmdBeginRendering`）。管线通过 `VkPipelineRenderingCreateInfo` 声明附件格式。
+  - 帧同步从 fence 改为时间线信号量：第 N 帧提交时把信号量推到 N，等待帧完成就是等待值 N。
+  - 所有屏障改为 `vkCmdPipelineBarrier2`，所有提交改为 `vkQueueSubmit2`。
+- **验证**：
+  - smoketest 全部通过；AMD 核显（1.3）和 RTX 4070（1.4）都通过 1.3 检查。
+  - RA3 测试局（守护者坦克）运行 40 秒，第 300、900 帧截图与之前一致。
+
 ### 统一的武器系统：将军和 RA3 共用，命中后执行"效果列表"
 - **目标**：一个武器系统同时支持将军和 RA3 的武器。开火部分（射程、瞄准、炮塔、射速、弹匣、炮弹飞行）共用将军原有代码；命中后执行一串效果，RA3 的 Nugget 和将军的固定字段都写成效果。
 - **修改**：

@@ -301,6 +301,39 @@ bool FindQueueFamily(VkPhysicalDevice dev, uint32_t* outFamily)
     return found;
 }
 
+// The renderer is written against Vulkan 1.3: dynamic rendering, synchronization2,
+// timeline semaphores, descriptor indexing (bindless textures) and buffer device
+// addresses.  A device without them is not used; *why says what was missing.
+struct Features13 {
+    VkPhysicalDeviceFeatures2        f2  = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+    VkPhysicalDeviceVulkan12Features v12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+    VkPhysicalDeviceVulkan13Features v13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+    Features13() { f2.pNext = &v12; v12.pNext = &v13; v13.pNext = nullptr; }
+};
+
+bool SupportsVulkan13(VkPhysicalDevice dev, const VkPhysicalDeviceProperties& props, const char** why)
+{
+    if (props.apiVersion < VK_API_VERSION_1_3) { *why = "driver below Vulkan 1.3"; return false; }
+    Features13 f;
+    g_api.GetPhysicalDeviceFeatures2(dev, &f.f2);
+    struct Need { const char* name; VkBool32 have; };
+    const Need needs[] = {
+        { "dynamicRendering",                          f.v13.dynamicRendering },
+        { "synchronization2",                          f.v13.synchronization2 },
+        { "timelineSemaphore",                         f.v12.timelineSemaphore },
+        { "descriptorIndexing",                        f.v12.descriptorIndexing },
+        { "runtimeDescriptorArray",                    f.v12.runtimeDescriptorArray },
+        { "descriptorBindingPartiallyBound",           f.v12.descriptorBindingPartiallyBound },
+        { "shaderSampledImageArrayNonUniformIndexing", f.v12.shaderSampledImageArrayNonUniformIndexing },
+        { "bufferDeviceAddress",                       f.v12.bufferDeviceAddress },
+    };
+    for (const Need& n : needs) {
+        if (!n.have) { *why = n.name; return false; }
+    }
+    *why = nullptr;
+    return true;
+}
+
 int ScoreDeviceType(VkPhysicalDeviceType t)
 {
     switch (t) {
@@ -314,6 +347,7 @@ int ScoreDeviceType(VkPhysicalDeviceType t)
 
 bool PickPhysicalDevice(void)
 {
+    g.rejectReason[0] = '\0';
     uint32_t count = 0;
     if (g_api.EnumeratePhysicalDevices(g.instance, &count, nullptr) != VK_SUCCESS || count == 0) {
         SetError("no Vulkan physical devices");
@@ -334,6 +368,8 @@ bool PickPhysicalDevice(void)
         g_api.GetPhysicalDeviceProperties(devs[i], &props);
 
         const bool swapchainOk = DeviceHasExtension(devs[i], "VK_KHR_swapchain");
+        const char* missing13 = nullptr;
+        const bool vk13Ok = SupportsVulkan13(devs[i], props, &missing13);
 
         VkPhysicalDevice save = g.physicalDevice;
         g.physicalDevice = devs[i];
@@ -341,10 +377,15 @@ bool PickPhysicalDevice(void)
         const bool queueOk = FindQueueFamily(devs[i], &family);
         g.physicalDevice = save;
 
-        Trace("  gpu[%u] \"%s\" type=%d swapchain=%s queue=%s",
+        Trace("  gpu[%u] \"%s\" type=%d api=%u.%u swapchain=%s queue=%s vulkan1.3=%s",
               i, props.deviceName, (int)props.deviceType,
-              swapchainOk ? "yes" : "no", queueOk ? "yes" : "no");
+              VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),
+              swapchainOk ? "yes" : "no", queueOk ? "yes" : "no", vk13Ok ? "yes" : missing13);
 
+        if (!vk13Ok) {
+            CopyStr(g.rejectReason, sizeof(g.rejectReason), missing13);
+            continue;
+        }
         if (!swapchainOk || !queueOk) continue;
 
         int score = ScoreDeviceType(props.deviceType);
@@ -358,7 +399,10 @@ bool PickPhysicalDevice(void)
     Trace("  scan complete (best score %d)", bestScore);
 
     if (g.physicalDevice == VK_NULL_HANDLE) {
-        SetError("no usable Vulkan device (needs graphics+present queue and VK_KHR_swapchain)");
+        if (g.rejectReason[0])
+            SetError("no Vulkan 1.3 device: this game needs a Vulkan 1.3 GPU and driver (missing: %s)", g.rejectReason);
+        else
+            SetError("no usable Vulkan device (needs graphics+present queue and VK_KHR_swapchain)");
         return false;
     }
     return true;
@@ -451,7 +495,7 @@ int ProbeDeviceInfoImpl(VK8_DeviceInfo* out)
     VkApplicationInfo app = {};
     app.sType            = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     app.pApplicationName = "GeneralsMD Vulkan probe";
-    app.apiVersion       = VK_API_VERSION_1_0;
+    app.apiVersion       = VK_API_VERSION_1_3;
 
     VkInstanceCreateInfo ici = {};
     ici.sType            = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -542,7 +586,8 @@ bool CreateLogicalDevice(void)
     qci.queueCount       = 1;
     qci.pQueuePriorities = &priority;
 
-    // Enable only what D3D8 emulation needs, and only where the device has it.
+    // Core features: only where the device has them.  The Vulkan 1.2/1.3 features
+    // the renderer is built on were checked by SupportsVulkan13.
     VkPhysicalDeviceFeatures available = {};
     g_api.GetPhysicalDeviceFeatures(g.physicalDevice, &available);
     VkPhysicalDeviceFeatures& want = g.enabledFeatures;
@@ -554,9 +599,21 @@ bool CreateLogicalDevice(void)
     Trace("      6.1 features: BC=%u aniso=%u wireframe=%u",
           (unsigned)want.textureCompressionBC, (unsigned)want.samplerAnisotropy, (unsigned)want.fillModeNonSolid);
 
+    Features13 enable;
+    enable.f2.features = want;
+    enable.v12.timelineSemaphore                         = VK_TRUE;
+    enable.v12.descriptorIndexing                        = VK_TRUE;
+    enable.v12.runtimeDescriptorArray                    = VK_TRUE;
+    enable.v12.descriptorBindingPartiallyBound           = VK_TRUE;
+    enable.v12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    enable.v12.bufferDeviceAddress                       = VK_TRUE;
+    enable.v13.dynamicRendering                          = VK_TRUE;
+    enable.v13.synchronization2                          = VK_TRUE;
+
     VkDeviceCreateInfo dci = {};
     dci.sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    dci.pEnabledFeatures        = &want;
+    dci.pNext                   = &enable.f2;
+    dci.pEnabledFeatures        = nullptr;   // carried by VkPhysicalDeviceFeatures2
     dci.queueCreateInfoCount    = 1;
     dci.pQueueCreateInfos       = &qci;
     dci.enabledExtensionCount   = (uint32_t)(sizeof(kDeviceExtensions) / sizeof(kDeviceExtensions[0]));
@@ -616,7 +673,7 @@ void DestroySwapchainResources(void)
 {
     if (g.device == VK_NULL_HANDLE) return;
 
-    // Pipelines are built against the render pass, which goes away below.
+    // Pipelines are built for the swapchain's colour/depth formats.
     DestroyPipelines();
 
     if (g.imageAvailable != VK_NULL_HANDLE) {
@@ -628,10 +685,6 @@ void DestroySwapchainResources(void)
             g_api.DestroySemaphore(g.device, g.renderFinished[i], nullptr);
             g.renderFinished[i] = VK_NULL_HANDLE;
         }
-        if (g.framebuffers[i] != VK_NULL_HANDLE) {
-            g_api.DestroyFramebuffer(g.device, g.framebuffers[i], nullptr);
-            g.framebuffers[i] = VK_NULL_HANDLE;
-        }
         if (g.views[i] != VK_NULL_HANDLE) {
             g_api.DestroyImageView(g.device, g.views[i], nullptr);
             g.views[i] = VK_NULL_HANDLE;
@@ -641,10 +694,6 @@ void DestroySwapchainResources(void)
     if (g.depthView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.depthView, nullptr); g.depthView = VK_NULL_HANDLE; }
     if (g.depthImage != VK_NULL_HANDLE) { g_api.DestroyImage(g.device, g.depthImage, nullptr); g.depthImage = VK_NULL_HANDLE; }
     if (g.depthMemory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, g.depthMemory, nullptr); g.depthMemory = VK_NULL_HANDLE; }
-    if (g.renderPass != VK_NULL_HANDLE) {
-        g_api.DestroyRenderPass(g.device, g.renderPass, nullptr);
-        g.renderPass = VK_NULL_HANDLE;
-    }
     if (g.swapchain != VK_NULL_HANDLE) {
         g_api.DestroySwapchainKHR(g.device, g.swapchain, nullptr);
         g.swapchain = VK_NULL_HANDLE;
@@ -845,95 +894,6 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         }
     }
 
-    // --- render pass ------------------------------------------------------
-    if (g.renderPass == VK_NULL_HANDLE) {
-        VkAttachmentDescription atts[2] = {};
-        atts[0].format         = chosenFormat;
-        atts[0].samples        = VK_SAMPLE_COUNT_1_BIT;
-        atts[0].loadOp         = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        atts[0].storeOp        = VK_ATTACHMENT_STORE_OP_STORE;
-        atts[0].stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        atts[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        atts[0].initialLayout  = VK_IMAGE_LAYOUT_UNDEFINED;
-        atts[0].finalLayout    = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-        atts[1].format         = g.depthFormat;
-        atts[1].samples        = VK_SAMPLE_COUNT_1_BIT;
-        atts[1].loadOp         = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        atts[1].storeOp        = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        atts[1].stencilLoadOp  = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        atts[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        atts[1].initialLayout  = VK_IMAGE_LAYOUT_UNDEFINED;
-        atts[1].finalLayout    = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        VkAttachmentReference colorRef = {};
-        colorRef.attachment = 0;
-        colorRef.layout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        VkAttachmentReference depthRef = {};
-        depthRef.attachment = 1;
-        depthRef.layout     = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        VkSubpassDescription subpass = {};
-        subpass.pipelineBindPoint       = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        subpass.colorAttachmentCount    = 1;
-        subpass.pColorAttachments       = &colorRef;
-        subpass.pDepthStencilAttachment = &depthRef;
-
-        VkSubpassDependency deps[2] = {};
-        deps[0].srcSubpass      = 0;
-        deps[0].dstSubpass      = VK_SUBPASS_EXTERNAL;
-        deps[0].srcStageMask    = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deps[0].dstStageMask    = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-        deps[0].srcAccessMask   = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deps[0].dstAccessMask   = VK_ACCESS_MEMORY_READ_BIT;
-        deps[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
-
-        // Waits for the previous frame's colour writes and depth/stencil use
-        // (the depth image is shared by all frames) before this frame writes.
-        deps[1].srcSubpass      = VK_SUBPASS_EXTERNAL;
-        deps[1].dstSubpass      = 0;
-        deps[1].srcStageMask    = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                  VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        deps[1].dstStageMask    = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
-                                  VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        deps[1].srcAccessMask   = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[1].dstAccessMask   = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                  VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        deps[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
-
-        VkRenderPassCreateInfo rpci = {};
-        rpci.sType           = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        rpci.attachmentCount = 2;
-        rpci.pAttachments    = atts;
-        rpci.subpassCount    = 1;
-        rpci.pSubpasses      = &subpass;
-        rpci.dependencyCount = 2;
-        rpci.pDependencies   = deps;
-
-        if (g_api.CreateRenderPass(g.device, &rpci, nullptr, &g.renderPass) != VK_SUCCESS) {
-            SetError("vkCreateRenderPass failed");
-            return false;
-        }
-    }
-
-    // --- framebuffers -----------------------------------------------------
-    for (unsigned i = 0; i < g.imageCount; ++i) {
-        VkFramebufferCreateInfo fci = {};
-        fci.sType           = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-        fci.renderPass      = g.renderPass;
-        const VkImageView attachments[2] = { g.views[i], g.depthView };
-        fci.attachmentCount = 2;
-        fci.pAttachments    = attachments;
-        fci.width           = extent.width;
-        fci.height          = extent.height;
-        fci.layers          = 1;
-
-        if (g_api.CreateFramebuffer(g.device, &fci, nullptr, &g.framebuffers[i]) != VK_SUCCESS) {
-            SetError("vkCreateFramebuffer failed for image %u", i);
-            return false;
-        }
-    }
-
     // --- command buffers --------------------------------------------------
     // The pool owns one primary buffer per swapchain image.  If a recreate
     // changed the image count we rebuild the pool so the new count is covered.
@@ -1075,23 +1035,84 @@ bool vk8::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
     return true;
 }
 
+void vk8::ImageBarrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
+                       unsigned baseLevel, unsigned levels, unsigned layers,
+                       VkImageLayout from, VkImageLayout to,
+                       VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                       VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
+{
+    VkImageMemoryBarrier2 b = {};
+    b.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    b.srcStageMask        = srcStage;
+    b.srcAccessMask       = srcAccess;
+    b.dstStageMask        = dstStage;
+    b.dstAccessMask       = dstAccess;
+    b.oldLayout           = from;
+    b.newLayout           = to;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image               = image;
+    b.subresourceRange.aspectMask     = aspect;
+    b.subresourceRange.baseMipLevel   = baseLevel;
+    b.subresourceRange.levelCount     = levels;
+    b.subresourceRange.baseArrayLayer = 0;
+    b.subresourceRange.layerCount     = layers;
+    VkDependencyInfo di = {};
+    di.sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    di.imageMemoryBarrierCount = 1;
+    di.pImageMemoryBarriers    = &b;
+    g_api.CmdPipelineBarrier2(cmd, &di);
+}
+
+static bool DepthHasStencil(void)
+{
+    return g.depthFormat != VK_FORMAT_D32_SFLOAT;
+}
+
+VkPipelineRenderingCreateInfo vk8::RenderingFormats(void)
+{
+    VkPipelineRenderingCreateInfo r = {};
+    r.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+    r.colorAttachmentCount    = 1;
+    r.pColorAttachmentFormats = &g.swapchainFormat;
+    r.depthAttachmentFormat   = g.depthFormat;
+    r.stencilAttachmentFormat = DepthHasStencil() ? g.depthFormat : VK_FORMAT_UNDEFINED;
+    return r;
+}
+
+// Waits until every submitted frame up to 'serial' has finished on the GPU.
+static bool WaitFrame(uint64_t serial, uint64_t timeoutNs)
+{
+    if (serial == 0) return true;
+    VkSemaphoreWaitInfo wi = {};
+    wi.sType          = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+    wi.semaphoreCount = 1;
+    wi.pSemaphores    = &g.frameTimeline;
+    wi.pValues        = &serial;
+    const VkResult vr = g_api.WaitSemaphores(g.device, &wi, timeoutNs);
+    if (vr != VK_SUCCESS) {
+        SetError("vkWaitSemaphores(frame %llu) -> %d (device lost?)", (unsigned long long)serial, (int)vr);
+        return false;
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // frame
 // ---------------------------------------------------------------------------
 // Opens the frame if it is not open yet: waits for the previous frame, acquires
-// a swapchain image and starts the render pass (whose load ops clear colour and
-// depth/stencil to the current clear values).
+// a swapchain image and starts rendering into it (dynamic rendering; the load
+// ops clear colour and depth/stencil to the current clear values).
 bool vk8::BeginFrame(void)
 {
     if (!g.ready) return false;
     if (g.frameOpen) return true;
 
-    VkResult vr = g_api.WaitForFences(g.device, 1, &g.inFlight, VK_TRUE, 1000000000ull /* 1s in ns */);
-    if (vr != VK_SUCCESS) {
-        SetError("vkWaitForFences -> %d (device lost?)", (int)vr);
+    if (!WaitFrame(g.frameSerial, 1000000000ull /* 1s in ns */)) {
         ++g.acquireFails;
         return false;
     }
+    VkResult vr;
 
     uint32_t imageIndex = 0;
     vr = g_api.AcquireNextImageKHR(g.device, g.swapchain, 1000000000ull, g.imageAvailable, VK_NULL_HANDLE, &imageIndex);
@@ -1111,8 +1132,6 @@ bool vk8::BeginFrame(void)
         return false;
     }
 
-    g_api.ResetFences(g.device, 1, &g.inFlight);
-
     // The previous frame is finished: its descriptor sets, ring space and any
     // textures released while it was in flight can be recycled.
     ResetFrameDescriptors();
@@ -1129,17 +1148,46 @@ bool vk8::BeginFrame(void)
         return false;
     }
 
-    VkRenderPassBeginInfo rbi = {};
-    rbi.sType               = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    rbi.renderPass          = g.renderPass;
-    rbi.framebuffer         = g.framebuffers[imageIndex];
-    rbi.renderArea.offset.x = 0;
-    rbi.renderArea.offset.y = 0;
-    rbi.renderArea.extent   = g.extent;
-    const VkClearValue clears[2] = { g.clearColor, g.clearDepth };
-    rbi.clearValueCount     = 2;
-    rbi.pClearValues        = clears;
-    g_api.CmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+    // Both images start the frame with undefined contents (they are cleared by
+    // the load ops).  The colour transition waits on the acquire semaphore's
+    // stage; the depth one on the previous frame's depth tests.
+    const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT |
+        (DepthHasStencil() ? (VkImageAspectFlags)VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+    ImageBarrier(cmd, g.images[imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+
+    VkRenderingAttachmentInfo color = {};
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = g.views[imageIndex];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    color.clearValue  = g.clearColor;
+    VkRenderingAttachmentInfo depth = {};
+    depth.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView   = g.depthView;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp     = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.clearValue  = g.clearDepth;
+
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.extent    = g.extent;
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments    = &color;
+    ri.pDepthAttachment     = &depth;
+    ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
+    g_api.CmdBeginRendering(cmd, &ri);
 
     g.frameOpen     = true;
     g.frameImage    = imageIndex;
@@ -1152,7 +1200,7 @@ bool vk8::BeginFrame(void)
 }
 
 // Copies the just-rendered swapchain image into the capture buffer.  Recorded
-// after the render pass ended, so the image is in PRESENT_SRC layout.
+// after rendering ended and the image went to PRESENT_SRC layout.
 static bool RecordCapture(VkCommandBuffer cmd)
 {
     const VkDeviceSize bytes = (VkDeviceSize)g.extent.width * g.extent.height * 4u;
@@ -1166,20 +1214,10 @@ static bool RecordCapture(VkCommandBuffer cmd)
         g.captureBufferSize = bytes;
     }
 
-    VkImageMemoryBarrier toCopy = {};
-    toCopy.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toCopy.srcAccessMask       = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    toCopy.dstAccessMask       = VK_ACCESS_TRANSFER_READ_BIT;
-    toCopy.oldLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    toCopy.newLayout           = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toCopy.image               = g.images[g.frameImage];
-    toCopy.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    toCopy.subresourceRange.levelCount = 1;
-    toCopy.subresourceRange.layerCount = 1;
-    g_api.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &toCopy);
+    ImageBarrier(cmd, g.images[g.frameImage], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 
     VkBufferImageCopy region = {};
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -1190,20 +1228,34 @@ static bool RecordCapture(VkCommandBuffer cmd)
     g_api.CmdCopyImageToBuffer(cmd, g.images[g.frameImage], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                g.captureBuffer, 1, &region);
 
-    VkImageMemoryBarrier toPresent = toCopy;
-    toPresent.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    toPresent.dstAccessMask = 0;
-    toPresent.oldLayout     = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toPresent.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-    VkMemoryBarrier toHost = {};
-    toHost.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-
-    g_api.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT | VK_PIPELINE_STAGE_HOST_BIT,
-                             0, 1, &toHost, 0, nullptr, 1, &toPresent);
+    // Back to presentable, and the copied bytes made visible to the host.
+    VkImageMemoryBarrier2 toPresent = {};
+    toPresent.sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    toPresent.srcStageMask        = VK_PIPELINE_STAGE_2_COPY_BIT;
+    toPresent.srcAccessMask       = VK_ACCESS_2_TRANSFER_READ_BIT;
+    toPresent.dstStageMask        = VK_PIPELINE_STAGE_2_NONE;
+    toPresent.dstAccessMask       = VK_ACCESS_2_NONE;
+    toPresent.oldLayout           = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    toPresent.newLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    toPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toPresent.image               = g.images[g.frameImage];
+    toPresent.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    toPresent.subresourceRange.levelCount = 1;
+    toPresent.subresourceRange.layerCount = 1;
+    VkMemoryBarrier2 toHost = {};
+    toHost.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    toHost.srcStageMask  = VK_PIPELINE_STAGE_2_COPY_BIT;
+    toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    toHost.dstStageMask  = VK_PIPELINE_STAGE_2_HOST_BIT;
+    toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    VkDependencyInfo di = {};
+    di.sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    di.memoryBarrierCount      = 1;
+    di.pMemoryBarriers         = &toHost;
+    di.imageMemoryBarrierCount = 1;
+    di.pImageMemoryBarriers    = &toPresent;
+    g_api.CmdPipelineBarrier2(cmd, &di);
     return true;
 }
 
@@ -1377,7 +1429,7 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
     app.applicationVersion = 1;
     app.pEngineName        = "WW3D2/vk8";
     app.engineVersion      = 1;
-    app.apiVersion         = VK_API_VERSION_1_0;   // widest driver compatibility
+    app.apiVersion         = VK_API_VERSION_1_3;   // the renderer's baseline
 
     VkInstanceCreateInfo ici = {};
     ici.sType                   = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -1449,11 +1501,16 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
         return 0;
     }
 
-    VkFenceCreateInfo fci = {};
-    fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-    fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-    if (g_api.CreateFence(g.device, &fci, nullptr, &g.inFlight) != VK_SUCCESS) {
-        SetError("vkCreateFence failed");
+    VkSemaphoreTypeCreateInfo tci = {};
+    tci.sType         = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+    tci.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    tci.initialValue  = 0;
+    VkSemaphoreCreateInfo tsi = {};
+    tsi.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    tsi.pNext = &tci;
+    g.frameSerial = 0;
+    if (g_api.CreateSemaphore(g.device, &tsi, nullptr, &g.frameTimeline) != VK_SUCCESS) {
+        SetError("vkCreateSemaphore(frame timeline) failed");
         Trace("FAIL: %s", g_error);
         return 0;
     }
@@ -1603,7 +1660,11 @@ static int PresentImpl(void)
     const uint32_t imageIndex = g.frameImage;
     g.frameOpen = false;
 
-    g_api.CmdEndRenderPass(cmd);
+    g_api.CmdEndRendering(cmd);
+    ImageBarrier(cmd, g.images[imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
     const unsigned frameNumber = g.presentCount + 1;
     const bool dump = DumpThisFrame(frameNumber);
     const bool capture = (g.captureRequested || dump) && g.swapchainCanCopy && RecordCapture(cmd);
@@ -1612,26 +1673,40 @@ static int PresentImpl(void)
         return 0;
     }
 
-    const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    VkSubmitInfo si = {};
-    si.sType                = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.waitSemaphoreCount   = 1;
-    si.pWaitSemaphores      = &g.imageAvailable;
-    si.pWaitDstStageMask    = &waitStage;
-    si.commandBufferCount   = 1;
-    si.pCommandBuffers      = &cmd;
-    si.signalSemaphoreCount = 1;
-    si.pSignalSemaphores    = &g.renderFinished[imageIndex];
+    const uint64_t serial = g.frameSerial + 1;
+    VkSemaphoreSubmitInfo wait = {};
+    wait.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    wait.semaphore = g.imageAvailable;
+    wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSemaphoreSubmitInfo signals[2] = {};
+    signals[0].sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signals[0].semaphore = g.renderFinished[imageIndex];
+    signals[0].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    signals[1].sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    signals[1].semaphore = g.frameTimeline;
+    signals[1].value     = serial;
+    signals[1].stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    VkCommandBufferSubmitInfo cbi = {};
+    cbi.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    cbi.commandBuffer = cmd;
+    VkSubmitInfo2 si = {};
+    si.sType                    = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    si.waitSemaphoreInfoCount   = 1;
+    si.pWaitSemaphoreInfos      = &wait;
+    si.commandBufferInfoCount   = 1;
+    si.pCommandBufferInfos      = &cbi;
+    si.signalSemaphoreInfoCount = 2;
+    si.pSignalSemaphoreInfos    = signals;
 
-    if (g_api.QueueSubmit(g.queue, 1, &si, g.inFlight) != VK_SUCCESS) {
-        SetError("vkQueueSubmit failed");
+    if (g_api.QueueSubmit2(g.queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) {
+        SetError("vkQueueSubmit2 failed");
         return 0;
     }
-    ++g.frameSerial;
+    g.frameSerial = serial;
 
     if (capture) {
         g.captureRequested = false;
-        if (g_api.WaitForFences(g.device, 1, &g.inFlight, VK_TRUE, 2000000000ull) == VK_SUCCESS) {
+        if (WaitFrame(serial, 2000000000ull)) {
             ReadCapture();
             if (dump) WriteCaptureBmp(frameNumber);
         }
@@ -1694,7 +1769,7 @@ extern "C" void VK8_Shutdown(void)
 
         DestroyDrawResources();
         DestroyTextureResources();
-        if (g.inFlight != VK_NULL_HANDLE && g_api.DestroyFence) { g_api.DestroyFence(g.device, g.inFlight, nullptr); g.inFlight = VK_NULL_HANDLE; }
+        if (g.frameTimeline != VK_NULL_HANDLE && g_api.DestroySemaphore) { g_api.DestroySemaphore(g.device, g.frameTimeline, nullptr); g.frameTimeline = VK_NULL_HANDLE; }
         if (g.commandPool != VK_NULL_HANDLE && g_api.DestroyCommandPool) {
             g_api.DestroyCommandPool(g.device, g.commandPool, nullptr);
             g.commandPool = VK_NULL_HANDLE;

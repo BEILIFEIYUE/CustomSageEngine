@@ -27,6 +27,7 @@ namespace vk8 {
     X(EnumeratePhysicalDevices) \
     X(GetPhysicalDeviceProperties) \
     X(GetPhysicalDeviceFeatures) \
+    X(GetPhysicalDeviceFeatures2) \
     X(GetPhysicalDeviceFormatProperties) \
     X(GetPhysicalDeviceMemoryProperties) \
     X(GetPhysicalDeviceQueueFamilyProperties) \
@@ -50,25 +51,22 @@ namespace vk8 {
     X(GetDeviceQueue) \
     X(CreateImageView) \
     X(DestroyImageView) \
-    X(CreateRenderPass) \
-    X(DestroyRenderPass) \
-    X(CreateFramebuffer) \
-    X(DestroyFramebuffer) \
     X(CreateCommandPool) \
     X(DestroyCommandPool) \
     X(AllocateCommandBuffers) \
     X(BeginCommandBuffer) \
     X(EndCommandBuffer) \
     X(ResetCommandBuffer) \
-    X(CmdBeginRenderPass) \
-    X(CmdEndRenderPass) \
+    X(CmdBeginRendering) \
+    X(CmdEndRendering) \
     X(CreateSemaphore) \
     X(DestroySemaphore) \
     X(CreateFence) \
     X(DestroyFence) \
     X(WaitForFences) \
     X(ResetFences) \
-    X(QueueSubmit) \
+    X(QueueSubmit2) \
+    X(WaitSemaphores) \
     X(QueueWaitIdle) \
     X(CreateBuffer) \
     X(DestroyBuffer) \
@@ -111,7 +109,7 @@ namespace vk8 {
     X(CmdSetDepthBias) \
     X(CmdClearAttachments) \
     X(CmdClearColorImage) \
-    X(CmdPipelineBarrier) \
+    X(CmdPipelineBarrier2) \
     X(CmdCopyBufferToImage) \
     X(CmdCopyImageToBuffer)
 
@@ -196,7 +194,6 @@ struct State {
     static const unsigned kMaxImages = 8;
     VkImage       images[kMaxImages] = {};
     VkImageView   views[kMaxImages] = {};
-    VkFramebuffer framebuffers[kMaxImages] = {};
     VkSemaphore   renderFinished[kMaxImages] = {};
 
     // Depth/stencil buffer, sized with the swapchain.
@@ -205,13 +202,15 @@ struct State {
     VkImageView    depthView = VK_NULL_HANDLE;
     VkDeviceMemory depthMemory = VK_NULL_HANDLE;
 
-    VkRenderPass    renderPass = VK_NULL_HANDLE;
     VkCommandPool   commandPool = VK_NULL_HANDLE;
     VkCommandBuffer commandBuffers[kMaxImages] = {};
     unsigned        allocatedCommandBuffers = 0;
 
     VkSemaphore imageAvailable = VK_NULL_HANDLE;
-    VkFence     inFlight = VK_NULL_HANDLE;
+    // Timeline semaphore counting submitted frames: frame N signals value N
+    // (== frameSerial after its submit), so 'frame N finished' is a wait for N.
+    VkSemaphore frameTimeline = VK_NULL_HANDLE;
+    char        rejectReason[64] = {};   // why the last device was not usable
 
     VkClearValue clearColor = {};
     VkClearValue clearDepth = {};
@@ -315,6 +314,18 @@ void DestroyHostBuffer(VkBuffer& buffer, VkDeviceMemory& memory);
 VkDeviceSize AlignUp(VkDeviceSize v, VkDeviceSize a);
 
 bool BeginFrame();                          // vk8_core.cpp
+
+// The attachment formats of the frame, for VkGraphicsPipelineCreateInfo::pNext
+// (dynamic rendering: pipelines name formats instead of a render pass).
+VkPipelineRenderingCreateInfo RenderingFormats();
+
+// One image layout transition (synchronization2), recorded into cmd.
+// layers: array layers from 0; levels: mip levels from baseLevel.
+void ImageBarrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
+                  unsigned baseLevel, unsigned levels, unsigned layers,
+                  VkImageLayout from, VkImageLayout to,
+                  VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                  VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
 
 bool InitDrawResources();                   // vk8_draw.cpp
 void DestroyDrawResources();

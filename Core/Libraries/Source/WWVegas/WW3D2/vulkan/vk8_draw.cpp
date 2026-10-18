@@ -296,8 +296,8 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     gpci.pColorBlendState    = &cb;
     gpci.pDynamicState       = &ds;
     gpci.layout              = g.pipelineLayout;
-    gpci.renderPass          = g.renderPass;
-    gpci.subpass             = 0;
+    const VkPipelineRenderingCreateInfo formats = RenderingFormats();
+    gpci.pNext               = &formats;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
     if (g_api.CreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {

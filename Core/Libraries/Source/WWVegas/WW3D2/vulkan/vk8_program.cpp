@@ -223,7 +223,8 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
     gpci.pColorBlendState    = &cb;
     gpci.pDynamicState       = &ds;
     gpci.layout              = p.layout;
-    gpci.renderPass          = g.renderPass;
+    const VkPipelineRenderingCreateInfo formats = RenderingFormats();
+    gpci.pNext               = &formats;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
     if (g_api.CreateGraphicsPipelines(g.device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) != VK_SUCCESS) {
