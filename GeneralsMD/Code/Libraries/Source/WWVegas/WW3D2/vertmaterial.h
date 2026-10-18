@@ -52,7 +52,7 @@ class ChunkSaveClass;
 #ifdef DYN_MAT8
 class DynD3DMATERIAL8;
 #else
-struct _D3DMATERIAL8;
+struct GFXMATERIAL;
 #endif
 
 /**
@@ -86,9 +86,9 @@ public:
 	};
 
 	enum ColorSourceType {
-		MATERIAL = 0,				// D3DMCS_MATERIAL - the color source should be taken from the material setting
-		COLOR1,						// D3DMCS_COLOR1 - the color should be taken from per-vertex color array 1 (aka D3DFVF_DIFFUSE)
-		COLOR2,						// D3DMCS_COLOR2 - the color should be taken from per-vertex color array 2 (aka D3DFVF_SPECULAR)
+		MATERIAL = 0,				// GFXMCS_MATERIAL - the color source should be taken from the material setting
+		COLOR1,						// GFXMCS_COLOR1 - the color should be taken from per-vertex color array 1 (aka GFXFVF_DIFFUSE)
+		COLOR2,						// GFXMCS_COLOR2 - the color should be taken from per-vertex color array 2 (aka GFXFVF_SPECULAR)
 	};
 
 	enum PresetType
@@ -239,7 +239,7 @@ private:
 #ifdef DYN_MAT8
 	DynD3DMATERIAL8 *			MaterialDyn;
 #else
-	_D3DMATERIAL8 *				MaterialOld;
+	GFXMATERIAL *				MaterialOld;
 #endif
 	unsigned int					Flags;
 	unsigned int					AmbientColorSource;

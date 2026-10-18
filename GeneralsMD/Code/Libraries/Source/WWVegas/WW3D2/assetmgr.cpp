@@ -112,7 +112,7 @@
 #include "w3dexclusionlist.h"
 #include <WWLib/INI.h>
 #include <windows.h>
-#include <d3dx8core.h>
+#include "gfxx.h"
 #include "WWDebug/wwprofile.h"
 #include "assetstatus.h"
 #include "ringobj.h"
@@ -305,49 +305,49 @@ static void Log_Textures(bool inited,unsigned& total_count, unsigned& total_mem)
 		TextureClass * tex=ite.Peek_Value();
 		if (tex->Is_Initialized()!=inited) continue;
 
-		D3DSURFACE_DESC desc;
-		IDirect3DTexture8* d3d_texture=tex->Peek_D3D_Texture();
+		GFXSURFACE_DESC desc;
+		GfxTexture* d3d_texture=tex->Peek_D3D_Texture();
 		if (!d3d_texture) continue;
 		DX8_ErrorCode(d3d_texture->GetLevelDesc(0,&desc));
 
 		StringClass tex_format="Unknown";
 		switch (desc.Format) {
-		case D3DFMT_A8R8G8B8: tex_format="D3DFMT_A8R8G8B8"; break;
-		case D3DFMT_R8G8B8: tex_format="D3DFMT_R8G8B8"; break;
-		case D3DFMT_A4R4G4B4: tex_format="D3DFMT_A4R4G4B4"; break;
-		case D3DFMT_A1R5G5B5: tex_format="D3DFMT_A1R5G5B5"; break;
-		case D3DFMT_R5G6B5: tex_format="D3DFMT_R5G6B5"; break;
-		case D3DFMT_L8: tex_format="D3DFMT_L8"; break;
-		case D3DFMT_A8: tex_format="D3DFMT_A8"; break;
-		case D3DFMT_P8: tex_format="D3DFMT_P8"; break;
-		case D3DFMT_X8R8G8B8: tex_format="D3DFMT_X8R8G8B8"; break;
-		case D3DFMT_X1R5G5B5: tex_format="D3DFMT_X1R5G5B5"; break;
-		case D3DFMT_R3G3B2: tex_format="D3DFMT_R3G3B2"; break;
-		case D3DFMT_A8R3G3B2: tex_format="D3DFMT_A8R3G3B2"; break;
-		case D3DFMT_X4R4G4B4: tex_format="D3DFMT_X4R4G4B4"; break;
-		case D3DFMT_A8P8: tex_format="D3DFMT_A8P8"; break;
-		case D3DFMT_A8L8: tex_format="D3DFMT_A8L8"; break;
-		case D3DFMT_A4L4: tex_format="D3DFMT_A4L4"; break;
-		case D3DFMT_V8U8: tex_format="D3DFMT_V8U8"; break;
-		case D3DFMT_L6V5U5: tex_format="D3DFMT_L6V5U5"; break;
-		case D3DFMT_X8L8V8U8: tex_format="D3DFMT_X8L8V8U8"; break;
-		case D3DFMT_Q8W8V8U8: tex_format="D3DFMT_Q8W8V8U8"; break;
-		case D3DFMT_V16U16: tex_format="D3DFMT_V16U16"; break;
-		case D3DFMT_W11V11U10: tex_format="D3DFMT_W11V11U10"; break;
-		case D3DFMT_UYVY: tex_format="D3DFMT_UYVY"; break;
-		case D3DFMT_YUY2: tex_format="D3DFMT_YUY2"; break;
-		case D3DFMT_DXT1: tex_format="D3DFMT_DXT1"; break;
-		case D3DFMT_DXT2: tex_format="D3DFMT_DXT2"; break;
-		case D3DFMT_DXT3: tex_format="D3DFMT_DXT3"; break;
-		case D3DFMT_DXT4: tex_format="D3DFMT_DXT4"; break;
-		case D3DFMT_DXT5: tex_format="D3DFMT_DXT5"; break;
-		case D3DFMT_D16_LOCKABLE: tex_format="D3DFMT_D16_LOCKABLE"; break;
-		case D3DFMT_D32: tex_format="D3DFMT_D32"; break;
-		case D3DFMT_D15S1: tex_format="D3DFMT_D15S1"; break;
-		case D3DFMT_D24S8: tex_format="D3DFMT_D24S8"; break;
-		case D3DFMT_D16: tex_format="D3DFMT_D16"; break;
-		case D3DFMT_D24X8: tex_format="D3DFMT_D24X8"; break;
-		case D3DFMT_D24X4S4: tex_format="D3DFMT_D24X4S4"; break;
+		case GFXFMT_A8R8G8B8: tex_format="GFXFMT_A8R8G8B8"; break;
+		case GFXFMT_R8G8B8: tex_format="GFXFMT_R8G8B8"; break;
+		case GFXFMT_A4R4G4B4: tex_format="GFXFMT_A4R4G4B4"; break;
+		case GFXFMT_A1R5G5B5: tex_format="GFXFMT_A1R5G5B5"; break;
+		case GFXFMT_R5G6B5: tex_format="GFXFMT_R5G6B5"; break;
+		case GFXFMT_L8: tex_format="GFXFMT_L8"; break;
+		case GFXFMT_A8: tex_format="GFXFMT_A8"; break;
+		case GFXFMT_P8: tex_format="GFXFMT_P8"; break;
+		case GFXFMT_X8R8G8B8: tex_format="GFXFMT_X8R8G8B8"; break;
+		case GFXFMT_X1R5G5B5: tex_format="GFXFMT_X1R5G5B5"; break;
+		case GFXFMT_R3G3B2: tex_format="GFXFMT_R3G3B2"; break;
+		case GFXFMT_A8R3G3B2: tex_format="GFXFMT_A8R3G3B2"; break;
+		case GFXFMT_X4R4G4B4: tex_format="GFXFMT_X4R4G4B4"; break;
+		case GFXFMT_A8P8: tex_format="GFXFMT_A8P8"; break;
+		case GFXFMT_A8L8: tex_format="GFXFMT_A8L8"; break;
+		case GFXFMT_A4L4: tex_format="GFXFMT_A4L4"; break;
+		case GFXFMT_V8U8: tex_format="GFXFMT_V8U8"; break;
+		case GFXFMT_L6V5U5: tex_format="GFXFMT_L6V5U5"; break;
+		case GFXFMT_X8L8V8U8: tex_format="GFXFMT_X8L8V8U8"; break;
+		case GFXFMT_Q8W8V8U8: tex_format="GFXFMT_Q8W8V8U8"; break;
+		case GFXFMT_V16U16: tex_format="GFXFMT_V16U16"; break;
+		case GFXFMT_W11V11U10: tex_format="GFXFMT_W11V11U10"; break;
+		case GFXFMT_UYVY: tex_format="GFXFMT_UYVY"; break;
+		case GFXFMT_YUY2: tex_format="GFXFMT_YUY2"; break;
+		case GFXFMT_DXT1: tex_format="GFXFMT_DXT1"; break;
+		case GFXFMT_DXT2: tex_format="GFXFMT_DXT2"; break;
+		case GFXFMT_DXT3: tex_format="GFXFMT_DXT3"; break;
+		case GFXFMT_DXT4: tex_format="GFXFMT_DXT4"; break;
+		case GFXFMT_DXT5: tex_format="GFXFMT_DXT5"; break;
+		case GFXFMT_D16_LOCKABLE: tex_format="GFXFMT_D16_LOCKABLE"; break;
+		case GFXFMT_D32: tex_format="GFXFMT_D32"; break;
+		case GFXFMT_D15S1: tex_format="GFXFMT_D15S1"; break;
+		case GFXFMT_D24S8: tex_format="GFXFMT_D24S8"; break;
+		case GFXFMT_D16: tex_format="GFXFMT_D16"; break;
+		case GFXFMT_D24X8: tex_format="GFXFMT_D24X8"; break;
+		case GFXFMT_D24X4S4: tex_format="GFXFMT_D24X4S4"; break;
 		default:	break;
 		}
 

@@ -45,7 +45,7 @@
 #include "dx8caps.h"
 #include "WWLib/thread.h"
 #include "WWDebug/wwmemlog.h"
-#include <d3dx8core.h>
+#include "gfxx.h"
 
 #define DEFAULT_VB_SIZE 5000
 
@@ -324,7 +324,7 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, D3DFVF_XYZ|D3DFVF_TEX1|D3DFVF_NORMAL, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -345,7 +345,7 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, D3DFVF_XYZ|D3DFVF_TEX1|D3DFVF_NORMAL|D3DFVF_DIFFUSE, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_NORMAL|GFXFVF_DIFFUSE, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -366,7 +366,7 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, D3DFVF_XYZ|D3DFVF_TEX1|D3DFVF_DIFFUSE, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1|GFXFVF_DIFFUSE, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -385,7 +385,7 @@ DX8VertexBufferClass::DX8VertexBufferClass(
 	unsigned short VertexCount,
 	UsageType usage)
 	:
-	VertexBufferClass(BUFFER_TYPE_DX8, D3DFVF_XYZ|D3DFVF_TEX1, VertexCount),
+	VertexBufferClass(BUFFER_TYPE_DX8, GFXFVF_XYZ|GFXFVF_TEX1, VertexCount),
 	VertexBuffer(nullptr)
 {
 	WWASSERT(vertices);
@@ -421,32 +421,32 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 #ifdef VERTEX_BUFFER_LOG
 	StringClass fvf_name;
 	FVF_Info().Get_FVF_Name(fvf_name);
-	WWDEBUG_SAY(("CreateVertexBuffer(fvfsize=%d, vertex_count=%d, D3DUSAGE_WRITEONLY|%s|%s, fvf: %s, %s)",
+	WWDEBUG_SAY(("CreateVertexBuffer(fvfsize=%d, vertex_count=%d, GFXUSAGE_WRITEONLY|%s|%s, fvf: %s, %s)",
 		FVF_Info().Get_FVF_Size(),
 		VertexCount,
-		(usage&USAGE_DYNAMIC) ? "D3DUSAGE_DYNAMIC" : "-",
-		(usage&USAGE_SOFTWAREPROCESSING) ? "D3DUSAGE_SOFTWAREPROCESSING" : "-",
+		(usage&USAGE_DYNAMIC) ? "GFXUSAGE_DYNAMIC" : "-",
+		(usage&USAGE_SOFTWAREPROCESSING) ? "GFXUSAGE_SOFTWAREPROCESSING" : "-",
 		fvf_name,
-		(usage&USAGE_DYNAMIC) ? "D3DPOOL_DEFAULT" : "D3DPOOL_MANAGED"));
+		(usage&USAGE_DYNAMIC) ? "GFXPOOL_DEFAULT" : "GFXPOOL_MANAGED"));
 	_DX8VertexBufferCount++;
 	WWDEBUG_SAY(("Current vertex buffer count: %d",_DX8VertexBufferCount));
 #endif
 
 	unsigned usage_flags=
-		D3DUSAGE_WRITEONLY|
-		((usage&USAGE_DYNAMIC) ? D3DUSAGE_DYNAMIC : 0)|
-		((usage&USAGE_NPATCHES) ? D3DUSAGE_NPATCHES : 0)|
-		((usage&USAGE_SOFTWAREPROCESSING) ? D3DUSAGE_SOFTWAREPROCESSING : 0);
+		GFXUSAGE_WRITEONLY|
+		((usage&USAGE_DYNAMIC) ? GFXUSAGE_DYNAMIC : 0)|
+		((usage&USAGE_NPATCHES) ? GFXUSAGE_NPATCHES : 0)|
+		((usage&USAGE_SOFTWAREPROCESSING) ? GFXUSAGE_SOFTWAREPROCESSING : 0);
 	// New Code
 	if (!DX8Wrapper::Get_Current_Caps()->Support_TnL()) {
-		usage_flags|=D3DUSAGE_SOFTWAREPROCESSING;
+		usage_flags|=GFXUSAGE_SOFTWAREPROCESSING;
 	}
 
 	HRESULT ret=DX8Wrapper::_Get_D3D_Device8()->CreateVertexBuffer(
 		FVF_Info().Get_FVF_Size()*VertexCount,
 		usage_flags,
 		FVF_Info().Get_FVF(),
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
+		(usage&USAGE_DYNAMIC) ? GFXPOOL_DEFAULT : GFXPOOL_MANAGED,
 		&VertexBuffer);
 	if (SUCCEEDED(ret)) {
 		return;
@@ -470,7 +470,7 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 		FVF_Info().Get_FVF_Size()*VertexCount,
 		usage_flags,
 		FVF_Info().Get_FVF(),
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
+		(usage&USAGE_DYNAMIC) ? GFXPOOL_DEFAULT : GFXPOOL_MANAGED,
 		&VertexBuffer);
 
 	if (SUCCEEDED(ret)) {
@@ -485,7 +485,7 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 		FVF_Info().Get_FVF_Size()*VertexCount,
 		usage_flags,
 		FVF_Info().Get_FVF(),
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
+		(usage&USAGE_DYNAMIC) ? GFXPOOL_DEFAULT : GFXPOOL_MANAGED,
 		&VertexBuffer));
 	*/
 }
@@ -853,7 +853,7 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 			DynamicVBAccess->VertexBufferOffset*_DynamicDX8VertexBuffer->FVF_Info().Get_FVF_Size(),
 			DynamicVBAccess->Get_Vertex_Count()*DynamicVBAccess->VertexBuffer->FVF_Info().Get_FVF_Size(),
 			(unsigned char**)&Vertices,
-			D3DLOCK_NOSYSLOCK | (!DynamicVBAccess->VertexBufferOffset ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE)));
+			GFXLOCK_NOSYSLOCK | (!DynamicVBAccess->VertexBufferOffset ? GFXLOCK_DISCARD : GFXLOCK_NOOVERWRITE)));
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(DynamicVBAccess->VertexBuffer)->VertexBuffer;

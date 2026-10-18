@@ -1816,13 +1816,13 @@ public:
 };
 
 
-// TheSuperHackers @info Always convert Matrix3D to D3DMATRIX or vice versa with the conversion functions below.
-// Reason being, D3DMATRIX is row-major, and Matrix3D is column-major and therefore copying one matrix to the
+// TheSuperHackers @info Always convert Matrix3D to GFXMATRIX or vice versa with the conversion functions below.
+// Reason being, GFXMATRIX is row-major, and Matrix3D is column-major and therefore copying one matrix to the
 // other will always require a transpose.
 
-struct _D3DMATRIX;
-struct D3DXMATRIX;
+struct GFXMATRIX;
+struct GfxMatrix4;
 
-extern void To_D3DMATRIX(_D3DMATRIX& dxm, const Matrix3D& m);
-extern _D3DMATRIX To_D3DMATRIX(const Matrix3D& m);
-extern D3DXMATRIX To_D3DXMATRIX(const Matrix3D& m);
+extern void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix3D& m);
+extern GFXMATRIX To_D3DMATRIX(const Matrix3D& m);
+extern GfxMatrix4 To_D3DXMATRIX(const Matrix3D& m);

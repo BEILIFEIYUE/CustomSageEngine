@@ -809,14 +809,14 @@ WW3DErrorType WW3D::Begin_Render(bool clear,bool clearz,const Vector3 & color, f
 	SNAPSHOT_SAY(("========== WW3D::Begin_Render ============"));
 	SNAPSHOT_SAY(("==========================================\n"));
 
-	if (DX8Wrapper::_Get_D3D_Device8() && (hr=DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) != D3D_OK)
+	if (DX8Wrapper::_Get_D3D_Device8() && (hr=DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) != GFX_OK)
 	{
         // If the device was lost, do not render until we get it back
-        if( D3DERR_DEVICELOST == hr )
+        if( GFXERR_DEVICELOST == hr )
             return WW3D_ERROR_GENERIC;	//other app has the device
 
         // Check if the device needs to be reset
-        if( D3DERR_DEVICENOTRESET == hr )
+        if( GFXERR_DEVICENOTRESET == hr )
         {
             WWDEBUG_SAY(("WW3D::Begin_Render is resetting the device."));
             DX8Wrapper::Reset_Device();
@@ -965,13 +965,13 @@ WW3DErrorType WW3D::Render(SceneClass * scene,CameraClass * cam,bool clear,bool 
 	// set the rendering mode
 	switch(scene->Get_Polygon_Mode()) {
 		case SceneClass::POINT:
-			DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE,D3DFILL_POINT);
+			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_POINT);
 			break;
 		case SceneClass::LINE:
-			DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE,D3DFILL_WIREFRAME);
+			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_WIREFRAME);
 			break;
 		case SceneClass::FILL:
-			DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE,D3DFILL_SOLID);
+			DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
 			break;
 	}
 
@@ -1025,7 +1025,7 @@ WW3DErrorType WW3D::Render(
 	rinfo.Camera.Apply();
 
 	// set the rendering mode
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_FILLMODE,D3DFILL_SOLID);
+	DX8Wrapper::Set_DX8_Render_State(GFXRS_FILLMODE,GFXFILL_SOLID);
 
 	// Install the lighting environment if one is supplied
 	if (rinfo.light_environment != nullptr) {
@@ -2034,19 +2034,19 @@ void WW3D::Set_MSAA_Mode(MultiSampleModeEnum mode)
 
 	default:
 	case MULTISAMPLE_MODE_NONE:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_NONE);
+		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_NONE);
 		break;
 
 	case MULTISAMPLE_MODE_2X:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_2_SAMPLES);
+		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_2_SAMPLES);
 		break;
 
 	case MULTISAMPLE_MODE_4X:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_4_SAMPLES);
+		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_4_SAMPLES);
 		break;
 
 	case MULTISAMPLE_MODE_8X:
-		DX8Wrapper::Set_MSAA_Mode(D3DMULTISAMPLE_8_SAMPLES);
+		DX8Wrapper::Set_MSAA_Mode(GFXMULTISAMPLE_8_SAMPLES);
 		break;
 
 	}
@@ -2054,21 +2054,21 @@ void WW3D::Set_MSAA_Mode(MultiSampleModeEnum mode)
 
 WW3D::MultiSampleModeEnum WW3D::Get_MSAA_Mode()
 {
-	D3DMULTISAMPLE_TYPE type = DX8Wrapper::Get_MSAA_Mode();
+	GFXMULTISAMPLE_TYPE type = DX8Wrapper::Get_MSAA_Mode();
 
 	switch (type) {
 
 	default:
-	case D3DMULTISAMPLE_NONE:
+	case GFXMULTISAMPLE_NONE:
 		return MULTISAMPLE_MODE_NONE;
 
-	case D3DMULTISAMPLE_2_SAMPLES:
+	case GFXMULTISAMPLE_2_SAMPLES:
 		return MULTISAMPLE_MODE_2X;
 
-	case D3DMULTISAMPLE_4_SAMPLES:
+	case GFXMULTISAMPLE_4_SAMPLES:
 		return MULTISAMPLE_MODE_4X;
 
-	case D3DMULTISAMPLE_8_SAMPLES:
+	case GFXMULTISAMPLE_8_SAMPLES:
 		return MULTISAMPLE_MODE_8X;
 
 	}

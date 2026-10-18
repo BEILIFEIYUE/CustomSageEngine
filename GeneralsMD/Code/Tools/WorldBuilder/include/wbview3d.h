@@ -51,7 +51,7 @@ class DrawObject;
 class CWorldBuilderView;
 class BuildListInfo;
 class TransRenderObj;
-struct ID3DXFont;
+struct GfxFont;
 
 /////////////////////////////////////////////////////////////////////////////
 // WbView3d view
@@ -212,7 +212,7 @@ private:
 	Bool										m_showLetterbox;
 
 
-	ID3DXFont*							m3DFont;
+	GfxFont*							m3DFont;
 	Int											m_pickPixels;
 	Int											m_partialMapSize;
 

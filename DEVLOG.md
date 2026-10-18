@@ -51,6 +51,25 @@
 
 ## 2026-10-18
 
+### 阶段 1.2：D3D8 接口换成引擎自己的渲染设备（Gfx）
+- **背景**：游戏代码原来调用 D3D8 的 COM 接口，由"假 D3D8"（自动生成的 COM 桩 + d3d8.dll 转发）转到 Vulkan。现在引擎直接使用自己的类。
+- **修改**：
+  - 新目录 `WW3D2/gfx/`：
+    - `gfx.h/.cpp`：`GfxAdapter`、`GfxDevice`、`GfxTexture`、`GfxSurface`、`GfxVertexBuffer` 等普通 C++ 类，引用计数保留，没有 COM，只保留引擎实际调用的方法。
+    - `gfxtypes.h`：由 `tools/gfx/gen_gfxtypes.py` 生成，只声明引擎用到的 575 个名字。数值与 D3D8 完全相同，已用 747 条 `static_assert` 核对数值、结构大小和字段偏移。
+    - `gfxx.h/.cpp`：原 D3DX 兼容层，即矩阵、向量、贴图和字体辅助函数。
+    - `gfx_support/draw/texture.cpp`：原 `vulkan_d3d8_*` 实现，内容不变，只是改了名字。
+  - 用 `tools/gfx/rename_d3d.py` 改名，共 113 个文件（`D3DRS_*` → `GFXRS_*`，`IDirect3DTexture8` → `GfxTexture`，`D3DXMATRIX` → `GfxMatrix4`……）。
+  - 删除 d3d8.dll 转发（`d3d8_shim.cpp`、`vulkanbackend.cpp`、xmake 目标 `z_d3d8_shim`）。`DX8Wrapper::Init` 改为直接调用 `GfxCreateAdapter()`，不再 `LoadLibrary("D3D8.DLL")`。
+  - `RA3Render` 直接调用 `VK8_GetProgramApi()`，不再到 d3d8.dll 里找导出函数。
+  - smoketest 的第 2–4 阶段改为直接使用 Gfx 设备。
+- **验证**：
+  - 全量编译和 smoketest 全部通过。
+  - RA3 测试局第 300、900 帧与改动前一致（只有时钟和粒子有差别）。
+  - test1.rep 渲染运行，第 1500 帧正常。
+  - 回放 CRC 与基线完全一致（100 个检查点）。
+- **说明**：D3D8 的汇编着色器在 Vulkan 下一直创建失败，引擎走的是固定管线路径。下一步（1.3）删除这些死代码和其余 D3D 痕迹。
+
 ### 阶段 1.1：Vulkan 层升级到 1.3 基准
 - **背景**：整体工期计划（项目文档 `claude/整体工期计划.md`）第 1 阶段的第 1 小步。只改 Vulkan 层内部，游戏代码不动。
 - **修改**：`vk8_core.cpp`、`vk8_draw.cpp`、`vk8_program.cpp`、`vk8_texture.cpp`、`vk8_internal.h`。

@@ -16,8 +16,8 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Render.cpp -- see RA3Render.h. Everything goes to the Vulkan backend inside
-// d3d8.dll (VK8_ProgramApi).
+// RA3Render.cpp -- see RA3Render.h. Everything goes to the Vulkan backend's
+// shader program interface (VK8_ProgramApi, vulkan/vk8_core.h).
 
 #include <windows.h>
 
@@ -951,13 +951,10 @@ bool ready()
 		return false;
 	if (!g_api)
 	{
-		HMODULE dll = GetModuleHandleA("d3d8.dll");
-		typedef const VK8_ProgramApi *(*GetApi)(void);
-		GetApi get = dll ? (GetApi)GetProcAddress(dll, "D3D8Shim_ProgramApi") : nullptr;
-		g_api = get ? get() : nullptr;
+		g_api = VK8_GetProgramApi();
 		if (!g_api || g_api->size != sizeof(VK8_ProgramApi))
 		{
-			say("the Vulkan backend in d3d8.dll offers no shader programs");
+			say("the Vulkan backend offers no shader programs");
 			g_api = nullptr;
 			g_failed = true;
 			return false;

@@ -5,7 +5,7 @@
 --   xmake project -k vsxmake                  Visual Studio solution
 --   xmake project -k compile_commands         compile_commands.json for VS Code / clangd
 --
--- Outputs: build/xmake/GeneralsMD (game, tools, d3d8.dll, FFmpeg DLLs) and build/xmake/Core.
+-- Outputs: build/xmake/GeneralsMD (game, tools, FFmpeg DLLs) and build/xmake/Core.
 -- Prerequisites: Visual Studio 2022 (C++ workload), Rust (rustup, x86_64-pc-windows-msvc),
 -- and the prebuilt FFmpeg: python scripts/win64/fetch-ffmpeg.py
 

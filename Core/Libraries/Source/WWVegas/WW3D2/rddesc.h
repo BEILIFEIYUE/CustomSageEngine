@@ -38,8 +38,7 @@
 
 #include "WWLib/Vector.h"
 #include "WWLib/wwstring.h"
-#include <d3d8types.h>
-#include <d3d8caps.h>
+#include "gfx.h"
 
 class ResolutionDescClass
 {
@@ -104,8 +103,8 @@ public:
 	const char *		Get_Hardware_Chipset() const	{ return HardwareChipset; }
 
 	const DynamicVectorClass<ResolutionDescClass> & Enumerate_Resolutions() const	{ return ResArray; }
-	const D3DCAPS8& 	Get_Caps() const { return Caps; }
-	const D3DADAPTER_IDENTIFIER8& Get_Adapter_Identifier() const { return AdapterIdentifier; }
+	const GFXCAPS& 	Get_Caps() const { return Caps; }
+	const GFXADAPTER_IDENTIFIER& Get_Adapter_Identifier() const { return AdapterIdentifier; }
 
 private:
 
@@ -134,8 +133,8 @@ private:
 	StringClass			HardwareVendor;
 	StringClass			HardwareChipset;
 
-	D3DCAPS8				Caps;
-	D3DADAPTER_IDENTIFIER8 AdapterIdentifier;
+	GFXCAPS				Caps;
+	GFXADAPTER_IDENTIFIER AdapterIdentifier;
 
 	DynamicVectorClass<ResolutionDescClass>	ResArray;
 

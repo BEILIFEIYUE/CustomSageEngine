@@ -1,0 +1,120 @@
+// gfx.cpp -- out-of-line parts of the device and resource classes (gfx.h).
+#include "gfx.h"
+
+#include <new>
+
+#include "vk8_core.h"
+
+// --- resources -----------------------------------------------------------------------
+GfxTexture::~GfxTexture()
+{
+    vk8s::ReleaseTexture(tex_);
+}
+
+HRESULT GfxTexture::GetLevelDesc(UINT level, GFXSURFACE_DESC* desc)
+{
+    return vk8s::GetLevelDesc(tex_, level, desc);
+}
+
+HRESULT GfxTexture::GetSurfaceLevel(UINT level, GfxSurface** surface)
+{
+    return vk8s::GetSurfaceLevel(this, tex_, level, surface);
+}
+
+HRESULT GfxTexture::LockRect(UINT level, GFXLOCKED_RECT* locked, const RECT* rect, DWORD flags)
+{
+    return vk8s::LockTextureLevel(tex_, level, locked, rect, flags);
+}
+
+HRESULT GfxTexture::UnlockRect(UINT level)
+{
+    return vk8s::UnlockTextureLevel(tex_, level);
+}
+
+GfxSurface::~GfxSurface()
+{
+    vk8s::ReleaseSurface(surf_);
+}
+
+HRESULT GfxSwapChain::GetBackBuffer(UINT, GFXBACKBUFFER_TYPE, GfxSurface** surface)
+{
+    if (!surface) return GFXERR_INVALIDCALL;
+    *surface = new (std::nothrow) GfxSurface();
+    return *surface ? GFX_OK : GFXERR_OUTOFVIDEOMEMORY;
+}
+
+// --- device ---------------------------------------------------------------------------
+ULONG GfxDevice::Release()
+{
+    if (refs_ <= 0) return 0;
+    if (--refs_ == 0) {
+        vk8s::OnDeviceReleased();
+        delete this;
+        return 0;
+    }
+    return (ULONG)refs_;
+}
+
+HRESULT GfxDevice::CreateAdditionalSwapChain(GFXPRESENT_PARAMETERS*, GfxSwapChain** swapChain)
+{
+    if (!swapChain) return GFXERR_INVALIDCALL;
+    *swapChain = new (std::nothrow) GfxSwapChain();
+    return *swapChain ? GFX_OK : GFXERR_OUTOFVIDEOMEMORY;
+}
+
+HRESULT GfxDevice::CreateVolumeTexture(UINT, UINT, UINT, UINT, DWORD, GFXFORMAT, GFXPOOL, GfxVolumeTexture** texture)
+{
+    if (!texture) return GFXERR_INVALIDCALL;
+    *texture = new (std::nothrow) GfxVolumeTexture();
+    return *texture ? GFX_OK : GFXERR_OUTOFVIDEOMEMORY;
+}
+
+HRESULT GfxDevice::CreateCubeTexture(UINT, UINT, DWORD, GFXFORMAT, GFXPOOL, GfxCubeTexture** texture)
+{
+    if (!texture) return GFXERR_INVALIDCALL;
+    *texture = new (std::nothrow) GfxCubeTexture();
+    return *texture ? GFX_OK : GFXERR_OUTOFVIDEOMEMORY;
+}
+
+// Off-screen render targets and depth buffers are placeholders: drawing goes to
+// the back buffer (see vk8s::SetRenderTarget).
+HRESULT GfxDevice::CreateRenderTarget(UINT, UINT, GFXFORMAT, GFXMULTISAMPLE_TYPE, BOOL, GfxSurface** surface)
+{
+    if (!surface) return GFXERR_INVALIDCALL;
+    *surface = new (std::nothrow) GfxSurface();
+    return *surface ? GFX_OK : GFXERR_OUTOFVIDEOMEMORY;
+}
+
+HRESULT GfxDevice::CreateDepthStencilSurface(UINT, UINT, GFXFORMAT, GFXMULTISAMPLE_TYPE, GfxSurface** surface)
+{
+    if (!surface) return GFXERR_INVALIDCALL;
+    *surface = new (std::nothrow) GfxSurface();
+    return *surface ? GFX_OK : GFXERR_OUTOFVIDEOMEMORY;
+}
+
+// --- adapter -----------------------------------------------------------------------------
+ULONG GfxAdapter::Release()
+{
+    if (refs_ <= 0) return 0;
+    if (--refs_ == 0) {
+        vk8s::OnAdapterReleased();
+        delete this;
+        return 0;
+    }
+    return (ULONG)refs_;
+}
+
+HRESULT GfxAdapter::CreateDevice(UINT, GFXDEVTYPE, HWND, DWORD, GFXPRESENT_PARAMETERS* pp, GfxDevice** device)
+{
+    // Boots the Vulkan backend from the presentation parameters.
+    vk8s::CreateDeviceFromPresentParams(pp);
+    if (device) *device = new GfxDevice();
+    return GFX_OK;
+}
+
+GfxAdapter* GfxCreateAdapter()
+{
+    // Probes the loader; a missing Vulkan is not fatal (the game then runs headless).
+    VK8_Available();
+    return new GfxAdapter();
+}

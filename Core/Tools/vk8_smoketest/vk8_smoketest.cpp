@@ -4,21 +4,18 @@
 // Runs its phases against a real window and reports pass/fail on stdout (and
 // optionally into a log file given as argv[1]):
 //
-//   Phase 0  checks the D3DX compatibility math (d3dx8_compat.cpp); pure CPU,
+//   Phase 0  checks the D3DX compatibility math (gfx/gfxx.cpp); pure CPU,
 //            runs even when no GPU is available.
 //   Phase 1  drives the backend directly (vk8_core) -- instance, physical
 //            device, logical device, swapchain, acquire/clear/present.
-//   Phase 2  drives it the way the game does: LoadLibrary("D3D8.DLL") by bare
-//            name, GetProcAddress("Direct3DCreate8"), then the D3D8 COM calls
-//            (CreateDevice / GetDeviceCaps / BeginScene / Clear / Present).
-//            This also proves the d3d8.dll shim is found through the normal
-//            DLL search order.
+//   Phase 2  drives it the way the game does: GfxCreateAdapter, then the device
+//            calls (CreateDevice / GetDeviceCaps / BeginScene / Clear / Present).
 //   Phase 3  draws through the same D3D8 interface the engine uses (vertex and
 //            index buffers, SetStreamSource/SetIndices/SetVertexShader,
 //            DrawIndexedPrimitive, DrawPrimitiveUP), captures the presented
 //            frame and checks individual pixels: colour, orientation, culling
 //            and D3D8's pixel-centre convention.
-//   Phase 4  textures (A8R8G8B8, R5G6B5, DXT1, UpdateTexture, D3DXFilterTexture),
+//   Phase 4  textures (A8R8G8B8, R5G6B5, DXT1, UpdateTexture, GfxFilterTexture),
 //            the texture stage combiner, texture factor, alpha blending, alpha
 //            test, depth test, stencil and rectangle clears, again checked
 //            pixel by pixel.
@@ -33,10 +30,8 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "d3d8.h"
-#include <d3dx8core.h>
-#include <d3dx8math.h>
-#include <d3dx8tex.h>
+#include "gfx.h"
+#include "gfxx.h"
 
 #include "vk8_core.h"
 
@@ -118,7 +113,7 @@ static bool NearlyEqual(FLOAT a, FLOAT b)
     return (d < 0.0f ? -d : d) <= 1e-4f;
 }
 
-static bool IsIdentityMatrix(const D3DXMATRIX& m)
+static bool IsIdentityMatrix(const GfxMatrix4& m)
 {
     for (int row = 0; row < 4; ++row) {
         for (int col = 0; col < 4; ++col) {
@@ -130,16 +125,16 @@ static bool IsIdentityMatrix(const D3DXMATRIX& m)
     return true;
 }
 
-static void CheckProduct(const char* what, const D3DXMATRIX& a, const D3DXMATRIX& b)
+static void CheckProduct(const char* what, const GfxMatrix4& a, const GfxMatrix4& b)
 {
-    D3DXMATRIX product = {};
-    D3DXMatrixMultiply(&product, &a, &b);
+    GfxMatrix4 product = {};
+    GfxMatrixMultiply(&product, &a, &b);
     Check(IsIdentityMatrix(product), what);
 }
 
 static void CheckSize(const char* what, DWORD fvf, UINT expected)
 {
-    const UINT actual = D3DXGetFVFVertexSize(fvf);
+    const UINT actual = GfxGetFVFVertexSize(fvf);
     Check(actual == expected, what);
     if (actual != expected) {
         Say("      fvf 0x%03X: expected %u bytes, got %u\n", (unsigned)fvf, expected, actual);
@@ -150,21 +145,21 @@ static void RunPhase0()
 {
     Section("Phase 0 - D3DX compatibility math");
 
-    D3DXMATRIX inv = {};
+    GfxMatrix4 inv = {};
     FLOAT det = 0.0f;
 
     // Identity.
     {
-        const D3DXMATRIX m(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
-        Check(D3DXMatrixInverse(&inv, &det, &m) != nullptr && IsIdentityMatrix(inv),
+        const GfxMatrix4 m(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
+        Check(GfxMatrixInverse(&inv, &det, &m) != nullptr && IsIdentityMatrix(inv),
               "inverse: identity maps to identity");
     }
 
     // Translation: the inverse negates the translation row.
-    const D3DXMATRIX translation(1,0,0,0, 0,1,0,0, 0,0,1,0, 3,-4,5,1);
+    const GfxMatrix4 translation(1,0,0,0, 0,1,0,0, 0,0,1,0, 3,-4,5,1);
     {
         det = -1.0f;
-        Check(D3DXMatrixInverse(&inv, &det, &translation) != nullptr, "inverse: translation is invertible");
+        Check(GfxMatrixInverse(&inv, &det, &translation) != nullptr, "inverse: translation is invertible");
         Check(NearlyEqual(det, 1.0f), "inverse: translation determinant is 1");
         CheckProduct("inverse: translation * inverse == identity", translation, inv);
         Check(NearlyEqual(inv.m[3][0], -3.0f) && NearlyEqual(inv.m[3][1], 4.0f) && NearlyEqual(inv.m[3][2], -5.0f),
@@ -174,10 +169,10 @@ static void RunPhase0()
     // Anti-diagonal permutation: forces both row and column pivoting, and the inverse
     // equals the matrix itself. This is the regression case for the column swaps that
     // full-pivot elimination performs on the left half.
-    const D3DXMATRIX antiDiag(0,0,0,1, 0,0,1,0, 0,1,0,0, 1,0,0,0);
+    const GfxMatrix4 antiDiag(0,0,0,1, 0,0,1,0, 0,1,0,0, 1,0,0,0);
     {
         det = 0.0f;
-        Check(D3DXMatrixInverse(&inv, &det, &antiDiag) != nullptr, "inverse: permutation is invertible");
+        Check(GfxMatrixInverse(&inv, &det, &antiDiag) != nullptr, "inverse: permutation is invertible");
         Check(NearlyEqual(det, 1.0f), "inverse: permutation determinant is 1 (even permutation)");
         CheckProduct("inverse: permutation * inverse == identity", antiDiag, inv);
         CheckProduct("inverse: inverse * permutation == identity", inv, antiDiag);
@@ -185,58 +180,58 @@ static void RunPhase0()
 
     // Swapped 2x2 block plus a scale of 5: determinant -30. The elimination order here
     // combines a row swap with a column swap in a non-permutation matrix.
-    const D3DXMATRIX mixed(0,2,0,0, 3,0,0,0, 0,0,1,0, 0,0,0,5);
+    const GfxMatrix4 mixed(0,2,0,0, 3,0,0,0, 0,0,1,0, 0,0,0,5);
     {
         det = 0.0f;
-        Check(D3DXMatrixInverse(&inv, &det, &mixed) != nullptr, "inverse: mixed-pivot matrix is invertible");
+        Check(GfxMatrixInverse(&inv, &det, &mixed) != nullptr, "inverse: mixed-pivot matrix is invertible");
         Check(NearlyEqual(det, -30.0f), "inverse: mixed-pivot determinant is -30");
         CheckProduct("inverse: mixed-pivot * inverse == identity", mixed, inv);
     }
 
     // A singular matrix must fail and report determinant 0.
     {
-        const D3DXMATRIX singular(1,2,3,4, 1,2,3,4, 0,0,1,0, 0,0,0,1);   // rows 0 and 1 equal
+        const GfxMatrix4 singular(1,2,3,4, 1,2,3,4, 0,0,1,0, 0,0,0,1);   // rows 0 and 1 equal
         det = 7.0f;
-        Check(D3DXMatrixInverse(&inv, &det, &singular) == nullptr, "inverse: singular matrix returns NULL");
+        Check(GfxMatrixInverse(&inv, &det, &singular) == nullptr, "inverse: singular matrix returns NULL");
         Check(det == 0.0f, "inverse: singular determinant is 0");
     }
 
     // A NULL determinant pointer is allowed by the D3DX contract.
-    Check(D3DXMatrixInverse(&inv, nullptr, &translation) != nullptr, "inverse: NULL determinant pointer is accepted");
+    Check(GfxMatrixInverse(&inv, nullptr, &translation) != nullptr, "inverse: NULL determinant pointer is accepted");
 
-    // D3DXVec3Transform applies the translation row with w = 1 (row-vector convention).
+    // GfxVec3Transform applies the translation row with w = 1 (row-vector convention).
     {
-        D3DXVECTOR3 point;
+        GfxVector3 point;
         point.x = 1.0f;
         point.y = 2.0f;
         point.z = 3.0f;
-        D3DXVECTOR4 out = {};
-        D3DXVec3Transform(&out, &point, &translation);
+        GfxVector4 out = {};
+        GfxVec3Transform(&out, &point, &translation);
         Check(NearlyEqual(out.x, 4.0f) && NearlyEqual(out.y, -2.0f) && NearlyEqual(out.z, 8.0f) && NearlyEqual(out.w, 1.0f),
               "vec3 transform: (1,2,3) through translate(3,-4,5) is (4,-2,8)");
     }
 
     // Vertex sizes for the FVFs the engine actually uses (dx8fvf.h) ...
-    CheckSize("fvf size: XYZ (DX8_FVF_XYZ)", D3DFVF_XYZ, 12);
-    CheckSize("fvf size: XYZ|NORMAL (DX8_FVF_XYZN)", D3DFVF_XYZ | D3DFVF_NORMAL, 24);
-    CheckSize("fvf size: XYZ|TEX1 (DX8_FVF_XYZUV1)", D3DFVF_XYZ | D3DFVF_TEX1, 20);
-    CheckSize("fvf size: XYZ|NORMAL|TEX1 (DX8_FVF_XYZNUV1)", D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1, 32);
-    CheckSize("fvf size: XYZ|NORMAL|TEX2 (DX8_FVF_XYZNUV2)", D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX2, 40);
+    CheckSize("fvf size: XYZ (DX8_FVF_XYZ)", GFXFVF_XYZ, 12);
+    CheckSize("fvf size: XYZ|NORMAL (DX8_FVF_XYZN)", GFXFVF_XYZ | GFXFVF_NORMAL, 24);
+    CheckSize("fvf size: XYZ|TEX1 (DX8_FVF_XYZUV1)", GFXFVF_XYZ | GFXFVF_TEX1, 20);
+    CheckSize("fvf size: XYZ|NORMAL|TEX1 (DX8_FVF_XYZNUV1)", GFXFVF_XYZ | GFXFVF_NORMAL | GFXFVF_TEX1, 32);
+    CheckSize("fvf size: XYZ|NORMAL|TEX2 (DX8_FVF_XYZNUV2)", GFXFVF_XYZ | GFXFVF_NORMAL | GFXFVF_TEX2, 40);
     CheckSize("fvf size: XYZ|NORMAL|DIFFUSE|TEX1 (DX8_FVF_XYZNDUV1)",
-              D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_DIFFUSE | D3DFVF_TEX1, 36);
+              GFXFVF_XYZ | GFXFVF_NORMAL | GFXFVF_DIFFUSE | GFXFVF_TEX1, 36);
 
     // ... and for the shader FVF with mixed texcoord sizes (2+3+3+3 floats).
-    const DWORD fvfTg3 = D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_DIFFUSE | D3DFVF_TEX4 |
-                         D3DFVF_TEXCOORDSIZE2(0) | D3DFVF_TEXCOORDSIZE3(1) |
-                         D3DFVF_TEXCOORDSIZE3(2) | D3DFVF_TEXCOORDSIZE3(3);
+    const DWORD fvfTg3 = GFXFVF_XYZ | GFXFVF_NORMAL | GFXFVF_DIFFUSE | GFXFVF_TEX4 |
+                         GFXFVF_TEXCOORDSIZE2(0) | GFXFVF_TEXCOORDSIZE3(1) |
+                         GFXFVF_TEXCOORDSIZE3(2) | GFXFVF_TEXCOORDSIZE3(3);
     CheckSize("fvf size: XYZNDUV1TG3 (texcoords 2+3+3+3)", fvfTg3, 72);
 
     // Blend-weight FVFs: the XYZBn codes are spaced two apart and a LASTBETA_UBYTE4
     // weight is a packed DWORD (still four bytes), like a FLOAT weight.
-    CheckSize("fvf size: XYZB1", D3DFVF_XYZB1, 16);
-    CheckSize("fvf size: XYZB2", D3DFVF_XYZB2, 20);
-    CheckSize("fvf size: XYZB4|LASTBETA_UBYTE4", D3DFVF_XYZB4 | D3DFVF_LASTBETA_UBYTE4, 28);
-    CheckSize("fvf size: XYZB5", D3DFVF_XYZB5, 32);
+    CheckSize("fvf size: XYZB1", GFXFVF_XYZB1, 16);
+    CheckSize("fvf size: XYZB2", GFXFVF_XYZB2, 20);
+    CheckSize("fvf size: XYZB4|LASTBETA_UBYTE4", GFXFVF_XYZB4 | GFXFVF_LASTBETA_UBYTE4, 28);
+    CheckSize("fvf size: XYZB5", GFXFVF_XYZB5, 32);
 }
 
 // ---------------------------------------------------------------------------
@@ -305,48 +300,29 @@ static int RunPhase1(HWND hwnd)
 // ---------------------------------------------------------------------------
 static int RunPhase2(HWND hwnd)
 {
-    Section("Phase 2 - through D3D8.DLL the way the game loads it");
+    Section("Phase 2 - through the Gfx device the way the game creates it");
 
-    // Exactly what WW3D2 does: a bare, path-less name.
-    HMODULE d3d8 = LoadLibraryW(L"D3D8.DLL");
-    Check(d3d8 != nullptr, "LoadLibrary(\"D3D8.DLL\") succeeds in a 64-bit process");
-    if (!d3d8) {
-        Say("     GetLastError=%lu -- the engine would abort DX8Wrapper::Init here\n", GetLastError());
-        return 1;
-    }
-
-    wchar_t modulePath[MAX_PATH] = {};
-    GetModuleFileNameW(d3d8, modulePath, MAX_PATH);
-    Say("     resolved to    : %ls\n", modulePath);
-
-    typedef IDirect3D8* (WINAPI *Direct3DCreate8Type)(UINT);
-    Direct3DCreate8Type create = (Direct3DCreate8Type)(void*)GetProcAddress(d3d8, "Direct3DCreate8");
-    Check(create != nullptr, "export Direct3DCreate8 present");
-    if (!create) { FreeLibrary(d3d8); return 1; }
-
-    // The DLL carries its own copy of the backend, so its state must be queried
-    // through the shim rather than through this executable's static copy.
+    // Exactly what WW3D2 does: DX8Wrapper::Init creates the adapter directly.
     typedef int (*ReadyFn)(void);
     typedef const char* (*DiagFn)(void);
     typedef unsigned (*CountFn)(void);
-    ReadyFn    shimReady    = (ReadyFn)(void*)GetProcAddress(d3d8, "D3D8Shim_BackendReady");
-    DiagFn     shimDiag     = (DiagFn)(void*)GetProcAddress(d3d8, "D3D8Shim_Diagnostics");
-    CountFn    shimPresent  = (CountFn)(void*)GetProcAddress(d3d8, "D3D8Shim_PresentCount");
-    CountFn    shimRecreate = (CountFn)(void*)GetProcAddress(d3d8, "D3D8Shim_RecreateCount");
-    Check(shimReady && shimDiag && shimPresent && shimRecreate, "shim exposes backend introspection");
+    ReadyFn    backendReady    = VK8_IsReady;
+    DiagFn     backendDiag     = VK8_Diagnostics;
+    CountFn    presentCount  = VK8_PresentCount;
+    CountFn    recreateCount = VK8_RecreateCount;
 
-    IDirect3D8* d3d = create(D3D_SDK_VERSION);
-    Check(d3d != nullptr, "Direct3DCreate8 returns an IDirect3D8");
+    GfxAdapter* d3d = GfxCreateAdapter();
+    Check(d3d != nullptr, "GfxCreateAdapter returns an adapter");
 
-    D3DADAPTER_IDENTIFIER8 ident = {};
+    GFXADAPTER_IDENTIFIER ident = {};
     if (d3d) {
         d3d->GetAdapterIdentifier(0, 0, &ident);
         Say("     adapter        : %s  (driver %s)\n", ident.Description, ident.Driver);
     }
 
-    D3DCAPS8 caps = {};
+    GFXCAPS caps = {};
     if (d3d) {
-        d3d->GetDeviceCaps(0, D3DDEVTYPE_HAL, &caps);
+        d3d->GetDeviceCaps(0, GFXDEVTYPE_HAL, &caps);
         Say("     caps           : maxTex=%ux%u aniso=%u blendStages=%u simultTex=%u\n",
             (unsigned)caps.MaxTextureWidth, (unsigned)caps.MaxTextureHeight,
             (unsigned)caps.MaxAnisotropy, (unsigned)caps.MaxTextureBlendStages,
@@ -355,77 +331,75 @@ static int RunPhase2(HWND hwnd)
         Check(caps.MaxTextureWidth >= 1024, "caps report a usable maximum texture size");
     }
 
-    D3DDISPLAYMODE mode = {};
+    GFXDISPLAYMODE mode = {};
     if (d3d) {
         d3d->GetAdapterDisplayMode(0, &mode);
         Say("     display mode   : %ux%u @%uHz format=%u\n",
             (unsigned)mode.Width, (unsigned)mode.Height, (unsigned)mode.RefreshRate, (unsigned)mode.Format);
     }
 
-    D3DPRESENT_PARAMETERS pp = {};
+    GFXPRESENT_PARAMETERS pp = {};
     pp.BackBufferWidth        = 800;
     pp.BackBufferHeight       = 600;
-    pp.BackBufferFormat       = D3DFMT_X8R8G8B8;
+    pp.BackBufferFormat       = GFXFMT_X8R8G8B8;
     pp.BackBufferCount        = 1;
-    pp.MultiSampleType        = D3DMULTISAMPLE_NONE;
-    pp.SwapEffect             = D3DSWAPEFFECT_DISCARD;
+    pp.MultiSampleType        = GFXMULTISAMPLE_NONE;
+    pp.SwapEffect             = GFXSWAPEFFECT_DISCARD;
     pp.hDeviceWindow          = hwnd;
     pp.Windowed               = TRUE;
     pp.EnableAutoDepthStencil = TRUE;
-    pp.AutoDepthStencilFormat = D3DFMT_D24S8;
+    pp.AutoDepthStencilFormat = GFXFMT_D24S8;
     pp.Flags                  = 0;
     // Both must stay zero in windowed mode (D3D8 contract).
     pp.FullScreen_RefreshRateInHz       = 0;
-    pp.FullScreen_PresentationInterval  = D3DPRESENT_INTERVAL_IMMEDIATE;
+    pp.FullScreen_PresentationInterval  = GFXPRESENT_INTERVAL_IMMEDIATE;
 
-    IDirect3DDevice8* dev = nullptr;
-    HRESULT hr = d3d ? d3d->CreateDevice(0, D3DDEVTYPE_HAL, hwnd,
-                                         D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev)
+    GfxDevice* dev = nullptr;
+    HRESULT hr = d3d ? d3d->CreateDevice(0, GFXDEVTYPE_HAL, hwnd,
+                                         GFXCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev)
                      : E_FAIL;
-    Check(SUCCEEDED(hr) && dev != nullptr, "IDirect3D8::CreateDevice succeeds");
+    Check(SUCCEEDED(hr) && dev != nullptr, "GfxAdapter::CreateDevice succeeds");
     if (!dev) {
         Say("     hr=0x%08lX  last error: %s\n", (unsigned long)hr, VK8_LastError());
         if (d3d) d3d->Release();
-        FreeLibrary(d3d8);
         return 1;
     }
 
     const int kFrames = 60;
-    unsigned before = shimPresent ? shimPresent() : 0;
+    unsigned before = presentCount ? presentCount() : 0;
     for (int i = 0; i < kFrames; ++i) {
         dev->BeginScene();
-        dev->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER,
+        dev->Clear(0, nullptr, GFXCLEAR_TARGET | GFXCLEAR_ZBUFFER,
                    0xFF103080u, 1.0f, 0);
         dev->EndScene();
         Pump();
         dev->Present(nullptr, nullptr, nullptr, nullptr);
     }
-    const unsigned presented = (shimPresent ? shimPresent() : 0) - before;
+    const unsigned presented = (presentCount ? presentCount() : 0) - before;
 
     Say("     frames presented: %u / %d  (recreates %u)\n",
-        presented, kFrames, shimRecreate ? shimRecreate() : 0);
+        presented, kFrames, recreateCount ? recreateCount() : 0);
     Check(presented == (unsigned)kFrames, "D3D8 BeginScene/Clear/Present reached Vulkan every frame");
-    Check(shimReady && shimReady() != 0, "backend still ready after 60 D3D8 frames");
+    Check(backendReady && backendReady() != 0, "backend still ready after 60 device frames");
 
-    Say("\n--- shim diagnostics ---\n%s\n", shimDiag ? shimDiag() : "(n/a)");
+    Say("\n--- backend diagnostics ---\n%s\n", backendDiag ? backendDiag() : "(n/a)");
 
     dev->Release();
     if (d3d) d3d->Release();
-    Check(shimReady && shimReady() == 0, "releasing the D3D8 device shuts the Vulkan device down");
+    Check(backendReady && backendReady() == 0, "releasing the device shuts the Vulkan device down");
 
-    FreeLibrary(d3d8);
     return 0;
 }
 
 // ---------------------------------------------------------------------------
 // Phase 3 -- draw through the D3D8 interface and check the pixels.
 // ---------------------------------------------------------------------------
-struct ColorVertex {          // D3DFVF_XYZ | D3DFVF_DIFFUSE
+struct ColorVertex {          // GFXFVF_XYZ | GFXFVF_DIFFUSE
     float x, y, z;
     DWORD color;
 };
 
-struct ScreenVertex {         // D3DFVF_XYZRHW | D3DFVF_DIFFUSE
+struct ScreenVertex {         // GFXFVF_XYZRHW | GFXFVF_DIFFUSE
     float x, y, z, rhw;
     DWORD color;
 };
@@ -488,44 +462,34 @@ static int RunPhase3(HWND hwnd)
 {
     Section("Phase 3 - drawing through D3D8 (buffers, FVF, draw calls, pixel readback)");
 
-    HMODULE d3d8 = LoadLibraryW(L"D3D8.DLL");
-    typedef IDirect3D8* (WINAPI *Direct3DCreate8Type)(UINT);
-    Direct3DCreate8Type create = d3d8 ? (Direct3DCreate8Type)(void*)GetProcAddress(d3d8, "Direct3DCreate8") : nullptr;
-    CaptureFn     capture     = d3d8 ? (CaptureFn)(void*)GetProcAddress(d3d8, "D3D8Shim_RequestCapture") : nullptr;
-    CaptureSizeFn captureSize = d3d8 ? (CaptureSizeFn)(void*)GetProcAddress(d3d8, "D3D8Shim_CaptureSize") : nullptr;
-    g_readPixel               = d3d8 ? (ReadPixelFn)(void*)GetProcAddress(d3d8, "D3D8Shim_ReadCapturedPixel") : nullptr;
+    CaptureFn     capture     = VK8_RequestCapture;
+    CaptureSizeFn captureSize = VK8_CaptureSize;
+    g_readPixel               = VK8_ReadCapturedPixel;
     typedef unsigned (*CountFn)(void);
-    CountFn drawCount    = d3d8 ? (CountFn)(void*)GetProcAddress(d3d8, "D3D8Shim_DrawCount") : nullptr;
-    CountFn droppedCount = d3d8 ? (CountFn)(void*)GetProcAddress(d3d8, "D3D8Shim_DroppedDrawCount") : nullptr;
+    CountFn drawCount    = VK8_DrawCount;
+    CountFn droppedCount = VK8_DroppedDrawCount;
     typedef const char* (*DiagFn)(void);
-    DiagFn diag = d3d8 ? (DiagFn)(void*)GetProcAddress(d3d8, "D3D8Shim_Diagnostics") : nullptr;
+    DiagFn diag = VK8_Diagnostics;
+    (void)drawCount; (void)diag;
 
-    Check(create && capture && captureSize && g_readPixel && drawCount && droppedCount,
-          "shim exposes draw counters and frame capture");
-    if (!create || !capture || !captureSize || !g_readPixel || !drawCount || !droppedCount) {
-        if (d3d8) FreeLibrary(d3d8);
-        return 1;
-    }
-
-    IDirect3D8* d3d = create(D3D_SDK_VERSION);
-    D3DPRESENT_PARAMETERS pp = {};
+    GfxAdapter* d3d = GfxCreateAdapter();
+    GFXPRESENT_PARAMETERS pp = {};
     pp.BackBufferWidth        = 800;
     pp.BackBufferHeight       = 600;
-    pp.BackBufferFormat       = D3DFMT_X8R8G8B8;
+    pp.BackBufferFormat       = GFXFMT_X8R8G8B8;
     pp.BackBufferCount        = 1;
-    pp.SwapEffect             = D3DSWAPEFFECT_DISCARD;
+    pp.SwapEffect             = GFXSWAPEFFECT_DISCARD;
     pp.hDeviceWindow          = hwnd;
     pp.Windowed               = TRUE;
     pp.EnableAutoDepthStencil = TRUE;
-    pp.AutoDepthStencilFormat = D3DFMT_D24S8;
-    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    pp.AutoDepthStencilFormat = GFXFMT_D24S8;
+    pp.FullScreen_PresentationInterval = GFXPRESENT_INTERVAL_IMMEDIATE;
 
-    IDirect3DDevice8* dev = nullptr;
-    HRESULT hr = d3d ? d3d->CreateDevice(0, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev) : E_FAIL;
+    GfxDevice* dev = nullptr;
+    HRESULT hr = d3d ? d3d->CreateDevice(0, GFXDEVTYPE_HAL, hwnd, GFXCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev) : E_FAIL;
     Check(SUCCEEDED(hr) && dev != nullptr, "CreateDevice for drawing");
     if (!dev) {
         if (d3d) d3d->Release();
-        FreeLibrary(d3d8);
         return 1;
     }
 
@@ -539,11 +503,11 @@ static int RunPhase3(HWND hwnd)
     };
     const WORD triIndices[3] = { 0, 1, 2 };
 
-    IDirect3DVertexBuffer8* vb = nullptr;
-    IDirect3DIndexBuffer8*  ib = nullptr;
-    hr = dev->CreateVertexBuffer(sizeof(tri), D3DUSAGE_WRITEONLY, D3DFVF_XYZ | D3DFVF_DIFFUSE, D3DPOOL_MANAGED, &vb);
+    GfxVertexBuffer* vb = nullptr;
+    GfxIndexBuffer*  ib = nullptr;
+    hr = dev->CreateVertexBuffer(sizeof(tri), GFXUSAGE_WRITEONLY, GFXFVF_XYZ | GFXFVF_DIFFUSE, GFXPOOL_MANAGED, &vb);
     Check(SUCCEEDED(hr) && vb != nullptr, "CreateVertexBuffer");
-    hr = dev->CreateIndexBuffer(sizeof(triIndices), D3DUSAGE_WRITEONLY, D3DFMT_INDEX16, D3DPOOL_MANAGED, &ib);
+    hr = dev->CreateIndexBuffer(sizeof(triIndices), GFXUSAGE_WRITEONLY, GFXFMT_INDEX16, GFXPOOL_MANAGED, &ib);
     Check(SUCCEEDED(hr) && ib != nullptr, "CreateIndexBuffer");
 
     bool filled = false;
@@ -556,38 +520,38 @@ static int RunPhase3(HWND hwnd)
     }
     Check(filled, "Lock/Unlock hands out writable buffer memory");
 
-    D3DVERTEXBUFFER_DESC vdesc = {};
+    GFXVERTEXBUFFER_DESC vdesc = {};
     if (vb) vb->GetDesc(&vdesc);
-    Check(vdesc.Size == sizeof(tri) && vdesc.FVF == (D3DFVF_XYZ | D3DFVF_DIFFUSE), "vertex buffer GetDesc reports size and FVF");
+    Check(vdesc.Size == sizeof(tri) && vdesc.FVF == (GFXFVF_XYZ | GFXFVF_DIFFUSE), "vertex buffer GetDesc reports size and FVF");
 
     // --- draw ------------------------------------------------------------------
-    D3DMATRIX identity = {};
+    GFXMATRIX identity = {};
     identity._11 = identity._22 = identity._33 = identity._44 = 1.0f;
-    dev->SetTransform(D3DTS_WORLD, &identity);
-    dev->SetTransform(D3DTS_VIEW, &identity);
-    dev->SetTransform(D3DTS_PROJECTION, &identity);
-    dev->SetRenderState(D3DRS_LIGHTING, FALSE);
-    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+    dev->SetTransform(GFXTS_WORLD, &identity);
+    dev->SetTransform(GFXTS_VIEW, &identity);
+    dev->SetTransform(GFXTS_PROJECTION, &identity);
+    dev->SetRenderState(GFXRS_LIGHTING, FALSE);
+    dev->SetRenderState(GFXRS_ZENABLE, GFXZB_FALSE);
 
     const unsigned drawsBefore = drawCount();
     const unsigned droppedBefore = droppedCount();
 
     dev->BeginScene();
-    dev->Clear(0, nullptr, D3DCLEAR_TARGET, kClear, 1.0f, 0);
+    dev->Clear(0, nullptr, GFXCLEAR_TARGET, kClear, 1.0f, 0);
 
     // 1. Indexed triangle from buffers, default cull mode (CCW): it is clockwise, so visible.
-    dev->SetVertexShader(D3DFVF_XYZ | D3DFVF_DIFFUSE);
+    dev->SetVertexShader(GFXFVF_XYZ | GFXFVF_DIFFUSE);
     dev->SetStreamSource(0, vb, sizeof(ColorVertex));
     dev->SetIndices(ib, 0);
-    dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 3, 0, 1);
+    dev->DrawIndexedPrimitive(GFXPT_TRIANGLELIST, 0, 3, 0, 1);
 
-    // 2. A counter-clockwise blue triangle in the lower-left corner: culled by D3DCULL_CCW.
+    // 2. A counter-clockwise blue triangle in the lower-left corner: culled by GFXCULL_CCW.
     const ColorVertex ccw[3] = {
         { -0.95f, -0.95f, 0.5f, kBlue },
         { -0.65f, -0.95f, 0.5f, kBlue },
         { -0.95f, -0.65f, 0.5f, kBlue },
     };
-    dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, ccw, sizeof(ColorVertex));
+    dev->DrawPrimitiveUP(GFXPT_TRIANGLELIST, 1, ccw, sizeof(ColorVertex));
 
     // 3. The same triangle in the upper-right corner with culling off: drawn.
     const ColorVertex ccwTop[3] = {
@@ -595,9 +559,9 @@ static int RunPhase3(HWND hwnd)
         {  0.95f,  0.65f, 0.5f, kBlue },
         {  0.65f,  0.95f, 0.5f, kBlue },
     };
-    dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-    dev->SetVertexShader(D3DFVF_XYZ | D3DFVF_DIFFUSE);
-    dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, ccwTop, sizeof(ColorVertex));
+    dev->SetRenderState(GFXRS_CULLMODE, GFXCULL_NONE);
+    dev->SetVertexShader(GFXFVF_XYZ | GFXFVF_DIFFUSE);
+    dev->DrawPrimitiveUP(GFXPT_TRIANGLELIST, 1, ccwTop, sizeof(ColorVertex));
 
     // 4. A pre-transformed (XYZRHW) green square covering window pixels
     //    x 20..119, y 20..119 -- D3D8 pixel centres are at integer coordinates.
@@ -607,8 +571,8 @@ static int RunPhase3(HWND hwnd)
         {  20.0f, 120.0f, 0.5f, 1.0f, kGreen },
         { 120.0f, 120.0f, 0.5f, 1.0f, kGreen },
     };
-    dev->SetVertexShader(D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
-    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(ScreenVertex));
+    dev->SetVertexShader(GFXFVF_XYZRHW | GFXFVF_DIFFUSE);
+    dev->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, quad, sizeof(ScreenVertex));
 
     dev->EndScene();
     capture();
@@ -636,8 +600,8 @@ static int RunPhase3(HWND hwnd)
         // narrow at the top (clip y = +0.4).  Mirrored in Y, these two swap.
         CheckPixel(px(0.3f), py(-0.4f), kRed, "triangle is wide near its base (image not flipped)");
         CheckPixel(px(0.3f), py(0.4f), kClear, "triangle is narrow near its apex (image not flipped)");
-        CheckPixel(px(-0.88f), py(-0.88f), kClear, "counter-clockwise triangle is culled with D3DCULL_CCW");
-        CheckPixel(px(0.72f), py(0.72f), kBlue, "the same triangle is drawn with D3DCULL_NONE");
+        CheckPixel(px(-0.88f), py(-0.88f), kClear, "counter-clockwise triangle is culled with GFXCULL_CCW");
+        CheckPixel(px(0.72f), py(0.72f), kBlue, "the same triangle is drawn with GFXCULL_NONE");
 
         CheckPixel(70, 70, kGreen, "XYZRHW square drawn at window coordinates");
         CheckPixel(20, 20, kGreen, "XYZRHW: first covered pixel is (20,20)");
@@ -657,11 +621,10 @@ static int RunPhase3(HWND hwnd)
     if (vb) Check(vb->Release() == 0, "vertex buffer released (bindings dropped their references)");
     if (ib) Check(ib->Release() == 0, "index buffer released (bindings dropped their references)");
 
-    if (diag) Say("\n--- shim diagnostics ---\n%s\n", diag());
+    if (diag) Say("\n--- backend diagnostics ---\n%s\n", diag());
 
     dev->Release();
     if (d3d) d3d->Release();
-    FreeLibrary(d3d8);
     g_readPixel = nullptr;
     return 0;
 }
@@ -669,14 +632,14 @@ static int RunPhase3(HWND hwnd)
 // ---------------------------------------------------------------------------
 // Phase 4 -- textures, texture stages, blending, alpha test, depth, stencil.
 // ---------------------------------------------------------------------------
-struct TexVertex {            // D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1
+struct TexVertex {            // GFXFVF_XYZRHW | GFXFVF_DIFFUSE | GFXFVF_TEX1
     float x, y, z, rhw;
     DWORD color;
     float u, v;
 };
-static const DWORD kTexFVF = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
+static const DWORD kTexFVF = GFXFVF_XYZRHW | GFXFVF_DIFFUSE | GFXFVF_TEX1;
 
-static void DrawQuad(IDirect3DDevice8* dev, float x, float y, float w, float h, float z, DWORD color)
+static void DrawQuad(GfxDevice* dev, float x, float y, float w, float h, float z, DWORD color)
 {
     const TexVertex q[4] = {
         { x,     y,     z, 1.0f, color, 0.0f, 0.0f },
@@ -685,13 +648,13 @@ static void DrawQuad(IDirect3DDevice8* dev, float x, float y, float w, float h, 
         { x + w, y + h, z, 1.0f, color, 1.0f, 1.0f },
     };
     dev->SetVertexShader(kTexFVF);
-    dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(TexVertex));
+    dev->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, q, sizeof(TexVertex));
 }
 
 // Fills every pixel of a texture level through LockRect (32-bit formats).
-static bool FillTexture32(IDirect3DTexture8* t, UINT w, UINT h, DWORD (*pixel)(UINT, UINT))
+static bool FillTexture32(GfxTexture* t, UINT w, UINT h, DWORD (*pixel)(UINT, UINT))
 {
-    D3DLOCKED_RECT lr = {};
+    GFXLOCKED_RECT lr = {};
     if (!t || FAILED(t->LockRect(0, &lr, nullptr, 0))) return false;
     for (UINT y = 0; y < h; ++y) {
         DWORD* row = (DWORD*)((BYTE*)lr.pBits + y * lr.Pitch);
@@ -727,60 +690,54 @@ static int RunPhase4(HWND hwnd)
 {
     Section("Phase 4 - textures, stages, blending, alpha test, depth, stencil");
 
-    HMODULE d3d8 = LoadLibraryW(L"D3D8.DLL");
-    typedef IDirect3D8* (WINAPI *Direct3DCreate8Type)(UINT);
-    Direct3DCreate8Type create = d3d8 ? (Direct3DCreate8Type)(void*)GetProcAddress(d3d8, "Direct3DCreate8") : nullptr;
-    CaptureFn     capture     = d3d8 ? (CaptureFn)(void*)GetProcAddress(d3d8, "D3D8Shim_RequestCapture") : nullptr;
-    CaptureSizeFn captureSize = d3d8 ? (CaptureSizeFn)(void*)GetProcAddress(d3d8, "D3D8Shim_CaptureSize") : nullptr;
-    g_readPixel               = d3d8 ? (ReadPixelFn)(void*)GetProcAddress(d3d8, "D3D8Shim_ReadCapturedPixel") : nullptr;
+    CaptureFn     capture     = VK8_RequestCapture;
+    CaptureSizeFn captureSize = VK8_CaptureSize;
+    g_readPixel               = VK8_ReadCapturedPixel;
     typedef unsigned (*CountFn)(void);
-    CountFn droppedCount = d3d8 ? (CountFn)(void*)GetProcAddress(d3d8, "D3D8Shim_DroppedDrawCount") : nullptr;
+    CountFn drawCount    = VK8_DrawCount;
+    CountFn droppedCount = VK8_DroppedDrawCount;
     typedef const char* (*DiagFn)(void);
-    DiagFn diag = d3d8 ? (DiagFn)(void*)GetProcAddress(d3d8, "D3D8Shim_Diagnostics") : nullptr;
-    if (!create || !capture || !captureSize || !g_readPixel || !droppedCount) {
-        Check(false, "shim exports for phase 4");
-        if (d3d8) FreeLibrary(d3d8);
-        return 1;
-    }
+    DiagFn diag = VK8_Diagnostics;
+    (void)drawCount; (void)diag;
 
-    IDirect3D8* d3d = create(D3D_SDK_VERSION);
-    D3DPRESENT_PARAMETERS pp = {};
+    GfxAdapter* d3d = GfxCreateAdapter();
+    GFXPRESENT_PARAMETERS pp = {};
     pp.BackBufferWidth = 800; pp.BackBufferHeight = 600;
-    pp.BackBufferFormat = D3DFMT_X8R8G8B8; pp.BackBufferCount = 1;
-    pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = hwnd; pp.Windowed = TRUE;
-    pp.EnableAutoDepthStencil = TRUE; pp.AutoDepthStencilFormat = D3DFMT_D24S8;
-    IDirect3DDevice8* dev = nullptr;
-    if (d3d) d3d->CreateDevice(0, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev);
+    pp.BackBufferFormat = GFXFMT_X8R8G8B8; pp.BackBufferCount = 1;
+    pp.SwapEffect = GFXSWAPEFFECT_DISCARD; pp.hDeviceWindow = hwnd; pp.Windowed = TRUE;
+    pp.EnableAutoDepthStencil = TRUE; pp.AutoDepthStencilFormat = GFXFMT_D24S8;
+    GfxDevice* dev = nullptr;
+    if (d3d) d3d->CreateDevice(0, GFXDEVTYPE_HAL, hwnd, GFXCREATE_HARDWARE_VERTEXPROCESSING, &pp, &dev);
     Check(dev != nullptr, "CreateDevice for phase 4");
-    if (!dev) { if (d3d) d3d->Release(); FreeLibrary(d3d8); return 1; }
+    if (!dev) { if (d3d) d3d->Release(); return 1; }
 
     // --- caps and formats -------------------------------------------------------
-    D3DCAPS8 caps = {};
+    GFXCAPS caps = {};
     dev->GetDeviceCaps(&caps);
     Check(caps.VertexShaderVersion == 0 && caps.PixelShaderVersion == 0,
           "caps report fixed function only (engine takes its non-shader paths)");
-    Check(d3d->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, D3DFMT_DXT1) == D3D_OK &&
-          d3d->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, D3DFMT_R5G6B5) == D3D_OK,
+    Check(d3d->CheckDeviceFormat(0, GFXDEVTYPE_HAL, GFXFMT_X8R8G8B8, 0, GFXRTYPE_TEXTURE, GFXFMT_DXT1) == GFX_OK &&
+          d3d->CheckDeviceFormat(0, GFXDEVTYPE_HAL, GFXFMT_X8R8G8B8, 0, GFXRTYPE_TEXTURE, GFXFMT_R5G6B5) == GFX_OK,
           "CheckDeviceFormat accepts DXT1 and R5G6B5 textures");
-    Check(d3d->CheckDeviceFormat(0, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, 0, D3DRTYPE_TEXTURE, D3DFMT_P8) != D3D_OK,
+    Check(d3d->CheckDeviceFormat(0, GFXDEVTYPE_HAL, GFXFMT_X8R8G8B8, 0, GFXRTYPE_TEXTURE, GFXFMT_P8) != GFX_OK,
           "CheckDeviceFormat rejects palettised P8");
 
     // --- textures ---------------------------------------------------------------------
-    IDirect3DTexture8 *quad = nullptr, *r565 = nullptr, *dxt1 = nullptr, *white = nullptr, *sysmem = nullptr, *video = nullptr;
-    dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &quad);
-    dev->CreateTexture(4, 4, 1, 0, D3DFMT_R5G6B5, D3DPOOL_MANAGED, &r565);
-    dev->CreateTexture(4, 4, 1, 0, D3DFMT_DXT1, D3DPOOL_MANAGED, &dxt1);
-    dev->CreateTexture(2, 2, 2, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &white);
-    dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sysmem);
-    dev->CreateTexture(4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &video);
+    GfxTexture *quad = nullptr, *r565 = nullptr, *dxt1 = nullptr, *white = nullptr, *sysmem = nullptr, *video = nullptr;
+    dev->CreateTexture(4, 4, 1, 0, GFXFMT_A8R8G8B8, GFXPOOL_MANAGED, &quad);
+    dev->CreateTexture(4, 4, 1, 0, GFXFMT_R5G6B5, GFXPOOL_MANAGED, &r565);
+    dev->CreateTexture(4, 4, 1, 0, GFXFMT_DXT1, GFXPOOL_MANAGED, &dxt1);
+    dev->CreateTexture(2, 2, 2, 0, GFXFMT_A8R8G8B8, GFXPOOL_MANAGED, &white);
+    dev->CreateTexture(4, 4, 1, 0, GFXFMT_A8R8G8B8, GFXPOOL_SYSTEMMEM, &sysmem);
+    dev->CreateTexture(4, 4, 1, 0, GFXFMT_A8R8G8B8, GFXPOOL_DEFAULT, &video);
     Check(quad && r565 && dxt1 && white && sysmem && video, "CreateTexture for A8R8G8B8, R5G6B5, DXT1, SYSTEMMEM, DEFAULT");
-    if (!(quad && r565 && dxt1 && white && sysmem && video)) { dev->Release(); d3d->Release(); FreeLibrary(d3d8); return 1; }
+    if (!(quad && r565 && dxt1 && white && sysmem && video)) { dev->Release(); d3d->Release(); return 1; }
 
     FillTexture32(quad, 4, 4, Quadrants);
     FillTexture32(white, 2, 2, [](UINT, UINT) -> DWORD { return 0xFFFFFFFFu; });
     FillTexture32(sysmem, 4, 4, [](UINT, UINT) -> DWORD { return 0xFFFF00FFu; });   // magenta
     {
-        D3DLOCKED_RECT lr = {};
+        GFXLOCKED_RECT lr = {};
         if (SUCCEEDED(r565->LockRect(0, &lr, nullptr, 0))) {
             for (UINT y = 0; y < 4; ++y) for (UINT x = 0; x < 4; ++x) ((WORD*)((BYTE*)lr.pBits + y * lr.Pitch))[x] = 0x001F;  // blue
             r565->UnlockRect(0);
@@ -791,42 +748,42 @@ static int RunPhase4(HWND hwnd)
     }
     Check(SUCCEEDED(dev->UpdateTexture(sysmem, video)), "UpdateTexture SYSTEMMEM -> DEFAULT");
 
-    D3DSURFACE_DESC sd = {};
+    GFXSURFACE_DESC sd = {};
     dxt1->GetLevelDesc(0, &sd);
-    Check(sd.Format == D3DFMT_DXT1 && sd.Width == 4 && sd.Height == 4 && sd.Size == 8, "GetLevelDesc of a DXT1 level");
+    Check(sd.Format == GFXFMT_DXT1 && sd.Width == 4 && sd.Height == 4 && sd.Size == 8, "GetLevelDesc of a DXT1 level");
 
-    // D3DXFilterTexture (pure CPU here): level 1 of a black/white checker is grey.
+    // GfxFilterTexture (pure CPU here): level 1 of a black/white checker is grey.
     {
-        IDirect3DTexture8* checker = nullptr;
-        dev->CreateTexture(2, 2, 2, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &checker);
+        GfxTexture* checker = nullptr;
+        dev->CreateTexture(2, 2, 2, 0, GFXFMT_A8R8G8B8, GFXPOOL_MANAGED, &checker);
         FillTexture32(checker, 2, 2, [](UINT x, UINT y) -> DWORD { return ((x + y) & 1) ? 0xFFFFFFFFu : 0xFF000000u; });
-        bool ok = checker && SUCCEEDED(D3DXFilterTexture(checker, nullptr, 0, D3DX_FILTER_BOX));
-        D3DLOCKED_RECT lr = {};
-        if (ok && SUCCEEDED(checker->LockRect(1, &lr, nullptr, D3DLOCK_READONLY))) {
+        bool ok = checker && SUCCEEDED(GfxFilterTexture(checker, nullptr, 0, GFX_FILTER_BOX));
+        GFXLOCKED_RECT lr = {};
+        if (ok && SUCCEEDED(checker->LockRect(1, &lr, nullptr, GFXLOCK_READONLY))) {
             const DWORD v = *(DWORD*)lr.pBits;
             ok = (v & 0xFF) >= 126 && (v & 0xFF) <= 129;
             checker->UnlockRect(1);
         } else ok = false;
-        Check(ok, "D3DXFilterTexture averages level 0 into level 1");
+        Check(ok, "GfxFilterTexture averages level 0 into level 1");
         if (checker) checker->Release();
     }
 
     // --- draw ---------------------------------------------------------------------------
     const unsigned droppedBefore = droppedCount();
     dev->BeginScene();
-    dev->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, kClear, 1.0f, 0);
-    dev->SetRenderState(D3DRS_LIGHTING, FALSE);
-    dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
-    dev->SetTextureStageState(0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
-    dev->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+    dev->Clear(0, nullptr, GFXCLEAR_TARGET | GFXCLEAR_ZBUFFER | GFXCLEAR_STENCIL, kClear, 1.0f, 0);
+    dev->SetRenderState(GFXRS_LIGHTING, FALSE);
+    dev->SetRenderState(GFXRS_CULLMODE, GFXCULL_NONE);
+    dev->SetRenderState(GFXRS_ZENABLE, GFXZB_FALSE);
+    dev->SetTextureStageState(0, GFXTSS_MAGFILTER, GFXTEXF_POINT);
+    dev->SetTextureStageState(0, GFXTSS_MINFILTER, GFXTEXF_POINT);
 
     // A. 4x4 texture on a 64x64 quad, colour = texture.
     dev->SetTexture(0, quad);
-    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
-    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    dev->SetTextureStageState(0, GFXTSS_COLOROP, GFXTOP_SELECTARG1);
+    dev->SetTextureStageState(0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+    dev->SetTextureStageState(0, GFXTSS_ALPHAOP, GFXTOP_SELECTARG1);
+    dev->SetTextureStageState(0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE);
     DrawQuad(dev, 20, 20, 64, 64, 0.5f, 0xFFFFFFFFu);
 
     // B. Format conversion: R5G6B5 and DXT1.
@@ -840,66 +797,66 @@ static int RunPhase4(HWND hwnd)
 
     // C. Default stage 0 (MODULATE texture * diffuse) with a grey diffuse.
     dev->SetTexture(0, white);
-    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
-    dev->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(0, GFXTSS_COLOROP, GFXTOP_MODULATE);
+    dev->SetTextureStageState(0, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
     DrawQuad(dev, 220, 20, 32, 32, 0.5f, 0xFF808080u);
 
     // D. Texture factor.
     dev->SetTexture(0, nullptr);
-    dev->SetRenderState(D3DRS_TEXTUREFACTOR, 0xFF00FFFFu);
-    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
-    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TFACTOR);
+    dev->SetRenderState(GFXRS_TEXTUREFACTOR, 0xFF00FFFFu);
+    dev->SetTextureStageState(0, GFXTSS_COLOROP, GFXTOP_SELECTARG1);
+    dev->SetTextureStageState(0, GFXTSS_COLORARG1, GFXTA_TFACTOR);
     DrawQuad(dev, 260, 20, 32, 32, 0.5f, 0xFFFFFFFFu);
 
     // E. Alpha blending: half-transparent green over opaque red.
-    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(0, GFXTSS_COLORARG1, GFXTA_DIFFUSE);
+    dev->SetTextureStageState(0, GFXTSS_ALPHAOP, GFXTOP_SELECTARG1);
+    dev->SetTextureStageState(0, GFXTSS_ALPHAARG1, GFXTA_DIFFUSE);
     DrawQuad(dev, 300, 20, 32, 32, 0.5f, kRed);
-    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-    dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-    dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    dev->SetRenderState(GFXRS_ALPHABLENDENABLE, TRUE);
+    dev->SetRenderState(GFXRS_SRCBLEND, GFXBLEND_SRCALPHA);
+    dev->SetRenderState(GFXRS_DESTBLEND, GFXBLEND_INVSRCALPHA);
     DrawQuad(dev, 300, 20, 32, 32, 0.5f, 0x8000FF00u);
-    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    dev->SetRenderState(GFXRS_ALPHABLENDENABLE, FALSE);
 
     // F. Alpha test: the quadrant texture again; its white quadrant has alpha 0.
     dev->SetTexture(0, quad);
-    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
-    dev->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);
-    dev->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATER);
-    dev->SetRenderState(D3DRS_ALPHAREF, 128);
+    dev->SetTextureStageState(0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+    dev->SetTextureStageState(0, GFXTSS_ALPHAARG1, GFXTA_TEXTURE);
+    dev->SetRenderState(GFXRS_ALPHATESTENABLE, TRUE);
+    dev->SetRenderState(GFXRS_ALPHAFUNC, GFXCMP_GREATER);
+    dev->SetRenderState(GFXRS_ALPHAREF, 128);
     DrawQuad(dev, 340, 20, 64, 64, 0.5f, 0xFFFFFFFFu);
-    dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+    dev->SetRenderState(GFXRS_ALPHATESTENABLE, FALSE);
     dev->SetTexture(0, nullptr);
-    dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(0, GFXTSS_COLORARG1, GFXTA_DIFFUSE);
+    dev->SetTextureStageState(0, GFXTSS_ALPHAARG1, GFXTA_DIFFUSE);
 
     // G. Depth: near blue first, then a far red one on top fails LESSEQUAL.
-    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
-    dev->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
-    dev->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+    dev->SetRenderState(GFXRS_ZENABLE, GFXZB_TRUE);
+    dev->SetRenderState(GFXRS_ZWRITEENABLE, TRUE);
+    dev->SetRenderState(GFXRS_ZFUNC, GFXCMP_LESSEQUAL);
     DrawQuad(dev, 20, 120, 64, 64, 0.2f, kBlue);
     DrawQuad(dev, 52, 120, 64, 64, 0.8f, kRed);     // overlaps the right half of the blue one
-    dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+    dev->SetRenderState(GFXRS_ZENABLE, GFXZB_FALSE);
 
     // H. Stencil: write 1 into a square without touching colour, then a big
     //    green quad that only passes where the stencil is 1.
-    dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
-    dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
-    dev->SetRenderState(D3DRS_STENCILREF, 1);
-    dev->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_REPLACE);
-    dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+    dev->SetRenderState(GFXRS_STENCILENABLE, TRUE);
+    dev->SetRenderState(GFXRS_STENCILFUNC, GFXCMP_ALWAYS);
+    dev->SetRenderState(GFXRS_STENCILREF, 1);
+    dev->SetRenderState(GFXRS_STENCILPASS, GFXSTENCILOP_REPLACE);
+    dev->SetRenderState(GFXRS_COLORWRITEENABLE, 0);
     DrawQuad(dev, 160, 140, 32, 32, 0.5f, kRed);
-    dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
-    dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_EQUAL);
-    dev->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
+    dev->SetRenderState(GFXRS_COLORWRITEENABLE, 0xF);
+    dev->SetRenderState(GFXRS_STENCILFUNC, GFXCMP_EQUAL);
+    dev->SetRenderState(GFXRS_STENCILPASS, GFXSTENCILOP_KEEP);
     DrawQuad(dev, 140, 120, 72, 72, 0.5f, kGreen);
-    dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    dev->SetRenderState(GFXRS_STENCILENABLE, FALSE);
 
     // I. A mid-frame Clear with a rectangle.
-    D3DRECT rect = { 240, 120, 272, 152 };
-    dev->Clear(1, &rect, D3DCLEAR_TARGET, kGreen, 1.0f, 0);
+    GFXRECT rect = { 240, 120, 272, 152 };
+    dev->Clear(1, &rect, GFXCLEAR_TARGET, kGreen, 1.0f, 0);
 
     dev->EndScene();
     capture();
@@ -934,15 +891,14 @@ static int RunPhase4(HWND hwnd)
     }
 
     dev->SetTexture(0, nullptr);
-    IDirect3DTexture8* all[] = { quad, r565, dxt1, white, sysmem, video };
+    GfxTexture* all[] = { quad, r565, dxt1, white, sysmem, video };
     bool released = true;
-    for (IDirect3DTexture8* t : all) released = released && t->Release() == 0;
+    for (GfxTexture* t : all) released = released && t->Release() == 0;
     Check(released, "textures released (SetTexture dropped its reference)");
 
-    if (diag) Say("\n--- shim diagnostics ---\n%s\n", diag());
+    if (diag) Say("\n--- backend diagnostics ---\n%s\n", diag());
     dev->Release();
     d3d->Release();
-    FreeLibrary(d3d8);
     g_readPixel = nullptr;
     return 0;
 }

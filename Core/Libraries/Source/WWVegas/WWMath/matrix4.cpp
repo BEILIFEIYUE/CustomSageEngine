@@ -44,8 +44,8 @@
 #include <assert.h>
 
 #include "WWLib/win.h"
-#include <d3d8types.h>
-#include <d3dx8math.h>
+#include "gfx.h"
+#include "gfxx.h"
 
 /***********************************************************************************************
  * Matrix4x4::Multiply -- Multiply two Matrix4x4's together                                        *
@@ -200,7 +200,7 @@ int operator != (const Matrix4x4 & a, const Matrix4x4 & b)
 }
 
 
-void To_D3DMATRIX(_D3DMATRIX& dxm, const Matrix4x4& m)
+void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix4x4& m)
 {
 	dxm.m[0][0] = m[0][0];
 	dxm.m[0][1] = m[1][0];
@@ -223,21 +223,21 @@ void To_D3DMATRIX(_D3DMATRIX& dxm, const Matrix4x4& m)
 	dxm.m[3][3] = m[3][3];
 }
 
-_D3DMATRIX To_D3DMATRIX(const Matrix4x4& m)
+GFXMATRIX To_D3DMATRIX(const Matrix4x4& m)
 {
-	_D3DMATRIX dxm;
+	GFXMATRIX dxm;
 	To_D3DMATRIX(dxm, m);
 	return dxm;
 }
 
-D3DXMATRIX To_D3DXMATRIX(const Matrix4x4& m)
+GfxMatrix4 To_D3DXMATRIX(const Matrix4x4& m)
 {
-	D3DXMATRIX dxm;
+	GfxMatrix4 dxm;
 	To_D3DMATRIX(dxm, m);
 	return dxm;
 }
 
-void To_Matrix4x4(Matrix4x4& m, const _D3DMATRIX& dxm)
+void To_Matrix4x4(Matrix4x4& m, const GFXMATRIX& dxm)
 {
 	m[0][0] = dxm.m[0][0];
 	m[0][1] = dxm.m[1][0];
@@ -260,7 +260,7 @@ void To_Matrix4x4(Matrix4x4& m, const _D3DMATRIX& dxm)
 	m[3][3] = dxm.m[3][3];
 }
 
-Matrix4x4 To_Matrix4x4(const _D3DMATRIX& dxm)
+Matrix4x4 To_Matrix4x4(const GFXMATRIX& dxm)
 {
 	Matrix4x4 m;
 	To_Matrix4x4(m, dxm);

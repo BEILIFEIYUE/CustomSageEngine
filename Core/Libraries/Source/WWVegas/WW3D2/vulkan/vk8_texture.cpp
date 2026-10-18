@@ -466,8 +466,8 @@ Texture* vk8::TextureFromHandle(VK8_Texture handle)
 
 VkSampler vk8::GetSampler(const VK8_TextureStage& s)
 {
-    // D3DTEXF_*: 0 NONE, 1 POINT, 2 LINEAR, 3 ANISOTROPIC, 4/5 cubic.
-    // D3DTADDRESS_*: 1 WRAP, 2 MIRROR, 3 CLAMP, 4 BORDER, 5 MIRRORONCE.
+    // GFXTEXF_*: 0 NONE, 1 POINT, 2 LINEAR, 3 ANISOTROPIC, 4/5 cubic.
+    // GFXTADDRESS_*: 1 WRAP, 2 MIRROR, 3 CLAMP, 4 BORDER, 5 MIRRORONCE.
     const bool aniso = g.enabledFeatures.samplerAnisotropy &&
                        (s.minFilter == 3 || s.magFilter == 3) && s.maxAnisotropy > 1;
     float bias = s.mipLodBias;
@@ -508,7 +508,7 @@ VkSampler vk8::GetSampler(const VK8_TextureStage& s)
     sci.anisotropyEnable = aniso ? VK_TRUE : VK_FALSE;
     sci.maxAnisotropy    = aniso ? (float)std::min(s.maxAnisotropy, 16u) : 1.0f;
     sci.borderColor  = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;   // D3D8's default border colour
-    // D3DTSS_MAXMIPLEVEL is the most detailed level allowed; D3DTEXF_NONE as
+    // GFXTSS_MAXMIPLEVEL is the most detailed level allowed; GFXTEXF_NONE as
     // the mip filter means "base level only".
     sci.minLod = (float)s.maxMipLevel;
     sci.maxLod = s.mipFilter == 0 ? sci.minLod + 0.25f : VK_LOD_CLAMP_NONE;

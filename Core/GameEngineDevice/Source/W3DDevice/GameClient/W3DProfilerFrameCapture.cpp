@@ -27,7 +27,7 @@
 #include "WW3D2/ww3dformat.h"
 #include "WWMath/wwmath.h"
 #include <cstring>
-#include <d3dx8core.h>
+#include "gfxx.h"
 
 W3DProfilerFrameCapture::W3DProfilerFrameCapture()
 {
@@ -66,7 +66,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	// TheSuperHackers @todo In DX9 with ps2.0 this shader will be much simpler
 	if (!m_swizzleShader)
 	{
-		ID3DXBuffer *compiledShader = nullptr;
+		GfxBuffer *compiledShader = nullptr;
 		const char *shader =
 			"ps.1.4\n"
 			"texld r0, t0\n"
@@ -77,7 +77,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 			"mad r0.rgb, r2.a, c1, r0\n"
 			"mad r0.rgb, r1.a, c2, r0\n";
 
-		HRESULT hr = D3DXAssembleShader(shader, strlen(shader), 0, nullptr, &compiledShader, nullptr);
+		HRESULT hr = GfxAssembleShader(shader, strlen(shader), 0, nullptr, &compiledShader, nullptr);
 		if (FAILED(hr))
 			return;
 
@@ -112,8 +112,8 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 		return;
 	}
 
-	IDirect3DSurface8 *backBufferSurface = backBuffer->Peek_D3D_Surface();
-	D3DSURFACE_DESC backBufferSurfaceDesc;
+	GfxSurface *backBufferSurface = backBuffer->Peek_D3D_Surface();
+	GFXSURFACE_DESC backBufferSurfaceDesc;
 	HRESULT hr = backBufferSurface->GetDesc(&backBufferSurfaceDesc);
 	if (FAILED(hr))
 	{
@@ -124,14 +124,14 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	}
 
 	// allocate intermediate texture
-	IDirect3DTexture8 *intermediateTexture = nullptr;
+	GfxTexture *intermediateTexture = nullptr;
 	hr = DX8Wrapper::_Get_D3D_Device8()->CreateTexture(
 		backBufferSurfaceDesc.Width,
 		backBufferSurfaceDesc.Height,
 		1,
-		D3DUSAGE_RENDERTARGET,
+		GFXUSAGE_RENDERTARGET,
 		backBufferSurfaceDesc.Format,
-		D3DPOOL_DEFAULT,
+		GFXPOOL_DEFAULT,
 		&intermediateTexture);
 	if (FAILED(hr))
 	{
@@ -142,7 +142,7 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	}
 
 	// draw backbuffer to intermediate texture
-	IDirect3DSurface8 *intermediateTextureSurface;
+	GfxSurface *intermediateTextureSurface;
 	hr = intermediateTexture->GetSurfaceLevel(0, &intermediateTextureSurface);
 	if (FAILED(hr))
 	{
@@ -161,19 +161,19 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	REF_PTR_RELEASE(backBuffer);
 
 	// set render target to a small surface
-	IDirect3DSurface8 *smallRenderTargetSurface = renderTarget->Get_D3D_Surface_Level();
+	GfxSurface *smallRenderTargetSurface = renderTarget->Get_D3D_Surface_Level();
 	WWASSERT(smallRenderTargetSurface != nullptr);
 	DX8Wrapper::Set_Render_Target(smallRenderTargetSurface, false);
 
 	// set viewport
-	IDirect3DDevice8 *device = DX8Wrapper::_Get_D3D_Device8();
-	D3DVIEWPORT8 restoreViewport;
+	GfxDevice *device = DX8Wrapper::_Get_D3D_Device8();
+	GFXVIEWPORT restoreViewport;
 	device->GetViewport(&restoreViewport);
 
 	SurfaceClass::SurfaceDescription smallRenderDesc;
 	surfaceClass->Get_Description(smallRenderDesc);
 
-	D3DVIEWPORT8 viewport;
+	GFXVIEWPORT viewport;
 	viewport.X = 0;
 	viewport.Y = 0;
 	viewport.Width = PROFILER_FRAME_IMAGE_SIZE;
@@ -206,12 +206,12 @@ void W3DProfilerFrameCapture::Capture(UnsignedInt displayWidth, UnsignedInt disp
 	vtx[2] = {left,  bottom, 0.0f, 1.0f, 0.0f, 1.0f};
 	vtx[3] = {left,  top,    0.0f, 1.0f, 0.0f, 0.0f};
 	DX8Wrapper::Set_DX8_Texture(0, intermediateTexture);
-	DX8Wrapper::Set_Vertex_Shader(D3DFVF_XYZRHW | D3DFVF_TEX1);
-	device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, vtx, sizeof(QuadVertex));
+	DX8Wrapper::Set_Vertex_Shader(GFXFVF_XYZRHW | GFXFVF_TEX1);
+	device->DrawPrimitiveUP(GFXPT_TRIANGLESTRIP, 2, vtx, sizeof(QuadVertex));
 	DX8Wrapper::Set_Pixel_Shader(0);
 	DX8Wrapper::Set_DX8_Texture(0, nullptr);
 	DX8Wrapper::Set_Viewport(&restoreViewport);
-	DX8Wrapper::Set_Render_Target(static_cast<IDirect3DSurface8 *>(nullptr));
+	DX8Wrapper::Set_Render_Target(static_cast<GfxSurface *>(nullptr));
 
 	// copy the small surface pixels from GPU to CPU
 	RECT srcRect = { 0, 0, PROFILER_FRAME_IMAGE_SIZE, smallRenderDesc.Height };

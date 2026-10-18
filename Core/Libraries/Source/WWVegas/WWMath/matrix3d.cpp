@@ -66,8 +66,8 @@
 #include "quat.h"
 
 #include "WWLib/win.h"
-#include <d3d8types.h>
-#include <d3dx8math.h>
+#include "gfx.h"
+#include "gfxx.h"
 
 // some static matrices which are sometimes useful
 const Matrix3D Matrix3D::Identity
@@ -1292,7 +1292,7 @@ bool Matrix3D::Solve_Linear_System(Matrix3D & system)
 }
 
 
-void To_D3DMATRIX(_D3DMATRIX& dxm, const Matrix3D& m)
+void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix3D& m)
 {
 	dxm.m[0][0] = m[0][0];
 	dxm.m[0][1] = m[1][0];
@@ -1315,16 +1315,16 @@ void To_D3DMATRIX(_D3DMATRIX& dxm, const Matrix3D& m)
 	dxm.m[3][3] = 1.0f;
 }
 
-_D3DMATRIX To_D3DMATRIX(const Matrix3D& m)
+GFXMATRIX To_D3DMATRIX(const Matrix3D& m)
 {
-	_D3DMATRIX dxm;
+	GFXMATRIX dxm;
 	To_D3DMATRIX(dxm, m);
 	return dxm;
 }
 
-D3DXMATRIX To_D3DXMATRIX(const Matrix3D& m)
+GfxMatrix4 To_D3DXMATRIX(const Matrix3D& m)
 {
-	D3DXMATRIX dxm;
+	GfxMatrix4 dxm;
 	To_D3DMATRIX(dxm, m);
 	return dxm;
 }

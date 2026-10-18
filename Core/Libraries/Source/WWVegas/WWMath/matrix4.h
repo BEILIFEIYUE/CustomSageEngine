@@ -536,7 +536,7 @@ WWINLINE Matrix4x4 Matrix4x4::Transpose() const
 WWINLINE Matrix4x4* Matrix4x4::Inverse(Matrix4x4* out, float* detOut, const Matrix4x4* m)
 {
 	// Read matrix elements
-	// Uses a column-major, column-vector convention (matches D3DXMatrixInverse)
+	// Uses a column-major, column-vector convention (matches GfxMatrixInverse)
 	// Row[i][j] stores the element at row i, column j.
 
 	const float m00 = m->Row[0][0], m01 = m->Row[1][0], m02 = m->Row[2][0], m03 = m->Row[3][0];
@@ -880,16 +880,16 @@ WWINLINE void	Matrix4x4::Transform_Vector(const Matrix4x4 & A,const Vector4 & in
 }
 
 
-// TheSuperHackers @info Always convert Matrix4x4 to D3DMATRIX or vice versa with the conversion functions below.
-// Reason being, D3DMATRIX is row-major, and Matrix4x4 is column-major and therefore copying one matrix to the
+// TheSuperHackers @info Always convert Matrix4x4 to GFXMATRIX or vice versa with the conversion functions below.
+// Reason being, GFXMATRIX is row-major, and Matrix4x4 is column-major and therefore copying one matrix to the
 // other will always require a transpose.
 
-struct _D3DMATRIX;
-struct D3DXMATRIX;
+struct GFXMATRIX;
+struct GfxMatrix4;
 
-extern void To_D3DMATRIX(_D3DMATRIX& dxm, const Matrix4x4& m);
-extern _D3DMATRIX To_D3DMATRIX(const Matrix4x4& m);
-extern D3DXMATRIX To_D3DXMATRIX(const Matrix4x4& m);
+extern void To_D3DMATRIX(GFXMATRIX& dxm, const Matrix4x4& m);
+extern GFXMATRIX To_D3DMATRIX(const Matrix4x4& m);
+extern GfxMatrix4 To_D3DXMATRIX(const Matrix4x4& m);
 
-extern void To_Matrix4x4(Matrix4x4& m, const _D3DMATRIX& dxm);
-extern Matrix4x4 To_Matrix4x4(const _D3DMATRIX& dxm);
+extern void To_Matrix4x4(Matrix4x4& m, const GFXMATRIX& dxm);
+extern Matrix4x4 To_Matrix4x4(const GFXMATRIX& dxm);

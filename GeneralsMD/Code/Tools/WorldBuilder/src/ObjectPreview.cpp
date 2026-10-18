@@ -78,22 +78,22 @@ END_MESSAGE_MAP()
 #define PREVIEW_WIDTH 128
 #define PREVIEW_HEIGHT 128
 
-static UnsignedByte * saveSurface(IDirect3DSurface8 *surface)
+static UnsignedByte * saveSurface(GfxSurface *surface)
 {
-	D3DSURFACE_DESC desc;
-	IDirect3DSurface8 *tempSurface;
+	GFXSURFACE_DESC desc;
+	GfxSurface *tempSurface;
 
 	surface->GetDesc(&desc);
 
-	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
+	GfxDevice* m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
 	HRESULT hr=m_pDev->CreateImageSurface(  desc.Width,desc.Height,desc.Format, &tempSurface);
 
 	hr=m_pDev->CopyRects(surface,nullptr,0,tempSurface,nullptr);
 
-	D3DLOCKED_RECT lrect;
+	GFXLOCKED_RECT lrect;
 
-	DX8_ErrorCode(tempSurface->LockRect(&lrect,nullptr,D3DLOCK_READONLY));
+	DX8_ErrorCode(tempSurface->LockRect(&lrect,nullptr,GFXLOCK_READONLY));
 
 	unsigned int x,y,index,index2,width,height;
 
@@ -248,7 +248,7 @@ static UnsignedByte * generatePreview( const ThingTemplate *tt )
 			WW3D::End_Render(false);
 
 			// Change the rendertarget back to the main backbuffer
-			DX8Wrapper::Set_Render_Target((IDirect3DSurface8 *)nullptr);
+			DX8Wrapper::Set_Render_Target((GfxSurface *)nullptr);
 
 			SurfaceClass *surface = objectTexture->Get_Surface_Level();
 			UnsignedByte *data = saveSurface(surface->Peek_D3D_Surface());

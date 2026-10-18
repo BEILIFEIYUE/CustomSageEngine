@@ -43,7 +43,7 @@
 
 //#define CREATE_DX8_MULTI_THREADED
 //#define CREATE_DX8_FPU_PRESERVE
-#define WW3D_DEVTYPE D3DDEVTYPE_HAL
+#define WW3D_DEVTYPE GFXDEVTYPE_HAL
 
 #if !defined(WINVER) || WINVER < 0x0500
 #undef WINVER
@@ -75,7 +75,7 @@
 #include "textureloader.h"
 #include "missingtexture.h"
 #include "WWLib/thread.h"
-#include <d3dx8core.h>
+#include "gfxx.h"
 #include "WWMath/pot.h"
 #include "WWDebug/wwprofile.h"
 #include "WWLib/ffactory.h"
@@ -91,7 +91,7 @@ const int DEFAULT_RESOLUTION_WIDTH = 640;
 const int DEFAULT_RESOLUTION_HEIGHT = 480;
 const int DEFAULT_BIT_DEPTH = 32;
 const int DEFAULT_TEXTURE_BIT_DEPTH = 16;
-const D3DMULTISAMPLE_TYPE DEFAULT_MSAA = D3DMULTISAMPLE_NONE;
+const GFXMULTISAMPLE_TYPE DEFAULT_MSAA = GFXMULTISAMPLE_NONE;
 
 DX8FrameStatistics DX8Wrapper::FrameStatistics;
 static DX8FrameStatistics LastFrameStatistics;
@@ -117,8 +117,8 @@ int								DX8Wrapper::ResolutionHeight							= DEFAULT_RESOLUTION_HEIGHT;
 int								DX8Wrapper::BitDepth										= DEFAULT_BIT_DEPTH;
 int								DX8Wrapper::TextureBitDepth							= DEFAULT_TEXTURE_BIT_DEPTH;
 bool								DX8Wrapper::IsWindowed									= false;
-D3DFORMAT					DX8Wrapper::DisplayFormat	= D3DFMT_UNKNOWN;
-D3DMULTISAMPLE_TYPE DX8Wrapper::MultiSampleAntiAliasing	= DEFAULT_MSAA;
+GFXFORMAT					DX8Wrapper::DisplayFormat	= GFXFMT_UNKNOWN;
+GFXMULTISAMPLE_TYPE DX8Wrapper::MultiSampleAntiAliasing	= DEFAULT_MSAA;
 
 // shader system additions KJM v
 DWORD								DX8Wrapper::Vertex_Shader								= 0;
@@ -138,19 +138,19 @@ Vector3							DX8Wrapper::Ambient_Color;
 bool								DX8Wrapper::world_identity;
 unsigned							DX8Wrapper::RenderStates[256];
 unsigned							DX8Wrapper::TextureStageStates[MAX_TEXTURE_STAGES][32];
-IDirect3DBaseTexture8 *		DX8Wrapper::Textures[MAX_TEXTURE_STAGES];
+GfxBaseTexture *		DX8Wrapper::Textures[MAX_TEXTURE_STAGES];
 RenderStateStruct				DX8Wrapper::render_state;
 unsigned							DX8Wrapper::render_state_changed;
 
 bool								DX8Wrapper::FogEnable									= false;
-D3DCOLOR							DX8Wrapper::FogColor										= 0;
+GFXCOLOR							DX8Wrapper::FogColor										= 0;
 
-IDirect3D8 *					DX8Wrapper::D3DInterface								= nullptr;
-IDirect3DDevice8 *			DX8Wrapper::D3DDevice									= nullptr;
-IDirect3DSurface8 *			DX8Wrapper::CurrentRenderTarget						= nullptr;
-IDirect3DSurface8 *			DX8Wrapper::CurrentDepthBuffer						= nullptr;
-IDirect3DSurface8 *			DX8Wrapper::DefaultRenderTarget						= nullptr;
-IDirect3DSurface8 *			DX8Wrapper::DefaultDepthBuffer						= nullptr;
+GfxAdapter *					DX8Wrapper::D3DInterface								= nullptr;
+GfxDevice *			DX8Wrapper::D3DDevice									= nullptr;
+GfxSurface *			DX8Wrapper::CurrentRenderTarget						= nullptr;
+GfxSurface *			DX8Wrapper::CurrentDepthBuffer						= nullptr;
+GfxSurface *			DX8Wrapper::DefaultRenderTarget						= nullptr;
+GfxSurface *			DX8Wrapper::DefaultDepthBuffer						= nullptr;
 bool								DX8Wrapper::IsRenderToTexture							= false;
 
 unsigned							DX8Wrapper::_MainThreadID								= 0;
@@ -159,29 +159,25 @@ bool								DX8Wrapper::IsDeviceLost;
 int								DX8Wrapper::ZBias;
 float								DX8Wrapper::ZNear;
 float								DX8Wrapper::ZFar;
-D3DMATRIX						DX8Wrapper::ProjectionMatrix;
-D3DMATRIX						DX8Wrapper::DX8Transforms[D3DTS_WORLD+1];
+GFXMATRIX						DX8Wrapper::ProjectionMatrix;
+GFXMATRIX						DX8Wrapper::DX8Transforms[GFXTS_WORLD+1];
 
 DX8Caps*							DX8Wrapper::CurrentCaps = nullptr;
 
 // Hack test... this disables rendering of batches of too few polygons.
 unsigned							DX8Wrapper::DrawPolygonLowBoundLimit=0;
 
-D3DADAPTER_IDENTIFIER8		DX8Wrapper::CurrentAdapterIdentifier;
+GFXADAPTER_IDENTIFIER		DX8Wrapper::CurrentAdapterIdentifier;
 
 unsigned long DX8Wrapper::FrameCount = 0;
 
 bool								_DX8SingleThreaded										= false;
 
-static D3DPRESENT_PARAMETERS								_PresentParameters;
+static GFXPRESENT_PARAMETERS								_PresentParameters;
 static DynamicVectorClass<StringClass>					_RenderDeviceNameTable;
 static DynamicVectorClass<StringClass>					_RenderDeviceShortNameTable;
 static DynamicVectorClass<RenderDeviceDescClass>	_RenderDeviceDescriptionTable;
 
-
-typedef IDirect3D8* (WINAPI *Direct3DCreate8Type) (UINT SDKVersion);
-Direct3DCreate8Type	Direct3DCreate8Ptr = nullptr;
-HINSTANCE D3D8Lib = nullptr;
 
 DX8_CleanupHook	 *DX8Wrapper::m_pCleanupHook=nullptr;
 #ifdef EXTENDED_STATS
@@ -197,12 +193,12 @@ void Log_DX8_ErrorCode(unsigned res)
 {
 	char tmp[256]="";
 
-	HRESULT new_res=D3DXGetErrorStringA(
+	HRESULT new_res=GfxGetErrorStringA(
 		res,
 		tmp,
 		sizeof(tmp));
 
-	if (new_res==D3D_OK) {
+	if (new_res==GFX_OK) {
 		WWDEBUG_SAY((tmp));
 	}
 
@@ -213,12 +209,12 @@ void Non_Fatal_Log_DX8_ErrorCode(unsigned res,const char * file,int line)
 {
 	char tmp[256]="";
 
-	HRESULT new_res=D3DXGetErrorStringA(
+	HRESULT new_res=GfxGetErrorStringA(
 		res,
 		tmp,
 		sizeof(tmp));
 
-	if (new_res==D3D_OK) {
+	if (new_res==GFX_OK) {
 		WWDEBUG_SAY(("DX8 Error: %s, File: %s, Line: %d",tmp,file,line));
 	}
 }
@@ -251,7 +247,7 @@ bool DX8Wrapper::Init(void * hwnd, bool lite)
 	WWASSERT(!IsInitted);
 
 	// zero memory
-	memset(Textures,0,sizeof(IDirect3DBaseTexture8*)*MAX_TEXTURE_STAGES);
+	memset(Textures,0,sizeof(GfxBaseTexture*)*MAX_TEXTURE_STAGES);
 	memset(RenderStates,0,sizeof(unsigned)*256);
 	memset(TextureStageStates,0,sizeof(unsigned)*32*MAX_TEXTURE_STAGES);
 	memset(Vertex_Shader_Constants,0,sizeof(Vector4)*MAX_VERTEX_SHADER_CONSTANTS);
@@ -292,27 +288,16 @@ bool DX8Wrapper::Init(void * hwnd, bool lite)
 	Invalidate_Cached_Render_States();
 
 	if (!lite) {
-		D3D8Lib = LoadLibrary("D3D8.DLL");
-
-		if (D3D8Lib == nullptr) return false;	// Return false at this point if init failed
-
-		Direct3DCreate8Ptr = (Direct3DCreate8Type) GetProcAddress(D3D8Lib, "Direct3DCreate8");
-		if (Direct3DCreate8Ptr == nullptr)
-		{
-			Shutdown();
-			return false;
-		}
-
 		/*
-		** Create the D3D interface object
+		** Create the adapter object (the Vulkan renderer, gfx/gfx.h)
 		*/
-		WWDEBUG_SAY(("Create Direct3D8"));
+		WWDEBUG_SAY(("Create the render adapter"));
 		{
 			// TheSuperHackers @bugfix xezon 13/06/2025 Front load the system dbghelp.dll to prevent
 			// the graphics driver from potentially loading the old game dbghelp.dll and then crashing the game process.
 			DbgHelpGuard dbgHelpGuard;
 
-			D3DInterface = Direct3DCreate8Ptr(D3D_SDK_VERSION);		// TODO: handle failure cases...
+			D3DInterface = GfxCreateAdapter();
 		}
 		if (D3DInterface == nullptr) {
 			Shutdown();
@@ -335,7 +320,7 @@ void DX8Wrapper::Shutdown()
 {
 	if (D3DDevice) {
 
-		Set_Render_Target ((IDirect3DSurface8 *)nullptr);
+		Set_Render_Target ((GfxSurface *)nullptr);
 		Release_Device();
 	}
 
@@ -356,11 +341,6 @@ void DX8Wrapper::Shutdown()
 				Textures[i] = nullptr;
 			}
 		}
-	}
-
-	if (D3D8Lib) {
-		FreeLibrary(D3D8Lib);
-		D3D8Lib = nullptr;
 	}
 
 	_RenderDeviceNameTable.Clear();		 // note - Delete_All() resizes the vector, causing a reallocation.  Clear is better. jba.
@@ -400,22 +380,22 @@ void DX8Wrapper::Do_Onetime_Device_Dependent_Inits()
 void DX8Wrapper::Set_Default_Global_Render_States()
 {
 	DX8_THREAD_ASSERT();
-	const D3DCAPS8 &caps = Get_Current_Caps()->Get_DX8_Caps();
+	const GFXCAPS &caps = Get_Current_Caps()->Get_DX8_Caps();
 
-	Set_DX8_Render_State(D3DRS_RANGEFOGENABLE, (caps.RasterCaps & D3DPRASTERCAPS_FOGRANGE) ? TRUE : FALSE);
-	Set_DX8_Render_State(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
-	Set_DX8_Render_State(D3DRS_FOGVERTEXMODE, D3DFOG_LINEAR);
-	Set_DX8_Render_State(D3DRS_SPECULARMATERIALSOURCE, D3DMCS_MATERIAL);
-	Set_DX8_Render_State(D3DRS_COLORVERTEX, TRUE);
-	Set_DX8_Render_State(D3DRS_ZBIAS,0);
-	Set_DX8_Texture_Stage_State(1, D3DTSS_BUMPENVLSCALE, F2DW(1.0f));
-	Set_DX8_Texture_Stage_State(1, D3DTSS_BUMPENVLOFFSET, F2DW(0.0f));
-	Set_DX8_Texture_Stage_State(0, D3DTSS_BUMPENVMAT00,F2DW(1.0f));
-	Set_DX8_Texture_Stage_State(0, D3DTSS_BUMPENVMAT01,F2DW(0.0f));
-	Set_DX8_Texture_Stage_State(0, D3DTSS_BUMPENVMAT10,F2DW(0.0f));
-	Set_DX8_Texture_Stage_State(0, D3DTSS_BUMPENVMAT11,F2DW(1.0f));
+	Set_DX8_Render_State(GFXRS_RANGEFOGENABLE, (caps.RasterCaps & GFXPRASTERCAPS_FOGRANGE) ? TRUE : FALSE);
+	Set_DX8_Render_State(GFXRS_FOGTABLEMODE, GFXFOG_NONE);
+	Set_DX8_Render_State(GFXRS_FOGVERTEXMODE, GFXFOG_LINEAR);
+	Set_DX8_Render_State(GFXRS_SPECULARMATERIALSOURCE, GFXMCS_MATERIAL);
+	Set_DX8_Render_State(GFXRS_COLORVERTEX, TRUE);
+	Set_DX8_Render_State(GFXRS_ZBIAS,0);
+	Set_DX8_Texture_Stage_State(1, GFXTSS_BUMPENVLSCALE, F2DW(1.0f));
+	Set_DX8_Texture_Stage_State(1, GFXTSS_BUMPENVLOFFSET, F2DW(0.0f));
+	Set_DX8_Texture_Stage_State(0, GFXTSS_BUMPENVMAT00,F2DW(1.0f));
+	Set_DX8_Texture_Stage_State(0, GFXTSS_BUMPENVMAT01,F2DW(0.0f));
+	Set_DX8_Texture_Stage_State(0, GFXTSS_BUMPENVMAT10,F2DW(0.0f));
+	Set_DX8_Texture_Stage_State(0, GFXTSS_BUMPENVMAT11,F2DW(1.0f));
 
-//	Set_DX8_Render_State(D3DRS_CULLMODE, D3DCULL_CW);
+//	Set_DX8_Render_State(GFXRS_CULLMODE, GFXCULL_CW);
 	// Set dither mode here?
 }
 
@@ -490,7 +470,7 @@ bool DX8Wrapper::Create_Device()
 {
 	WWASSERT(D3DDevice==nullptr);	// for now, once you've created a device, you're stuck with it!
 
-	D3DCAPS8 caps;
+	GFXCAPS caps;
 	if
 	(
 		FAILED
@@ -507,7 +487,7 @@ bool DX8Wrapper::Create_Device()
 		return false;
 	}
 
-	::ZeroMemory(&CurrentAdapterIdentifier, sizeof(D3DADAPTER_IDENTIFIER8));
+	::ZeroMemory(&CurrentAdapterIdentifier, sizeof(GFXADAPTER_IDENTIFIER));
 
 	if
 	(
@@ -516,7 +496,7 @@ bool DX8Wrapper::Create_Device()
 			D3DInterface->GetAdapterIdentifier
 			(
 				CurRenderDevice,
-				D3DENUM_NO_WHQL_LEVEL,
+				GFXENUM_NO_WHQL_LEVEL,
 				&CurrentAdapterIdentifier
 			)
 			)
@@ -525,27 +505,27 @@ bool DX8Wrapper::Create_Device()
 		return false;
 	}
 
-	Vertex_Processing_Behavior=(caps.DevCaps&D3DDEVCAPS_HWTRANSFORMANDLIGHT) ?
-		D3DCREATE_MIXED_VERTEXPROCESSING : D3DCREATE_SOFTWARE_VERTEXPROCESSING;
+	Vertex_Processing_Behavior=(caps.DevCaps&GFXDEVCAPS_HWTRANSFORMANDLIGHT) ?
+		GFXCREATE_MIXED_VERTEXPROCESSING : GFXCREATE_SOFTWARE_VERTEXPROCESSING;
 
 	// enable this when all 'get' dx calls are removed KJM
-	/*if (caps.DevCaps&D3DDEVCAPS_PUREDEVICE)
+	/*if (caps.DevCaps&GFXDEVCAPS_PUREDEVICE)
 	{
-		Vertex_Processing_Behavior|=D3DCREATE_PUREDEVICE;
+		Vertex_Processing_Behavior|=GFXCREATE_PUREDEVICE;
 	}*/
 
 #ifdef CREATE_DX8_MULTI_THREADED
-	Vertex_Processing_Behavior|=D3DCREATE_MULTITHREADED;
+	Vertex_Processing_Behavior|=GFXCREATE_MULTITHREADED;
 	_DX8SingleThreaded=false;
 #else
 	_DX8SingleThreaded=true;
 #endif
 
 	if (DX8Wrapper_PreserveFPU)
-		Vertex_Processing_Behavior |= D3DCREATE_FPU_PRESERVE;
+		Vertex_Processing_Behavior |= GFXCREATE_FPU_PRESERVE;
 
 #ifdef CREATE_DX8_FPU_PRESERVE
-	Vertex_Processing_Behavior|=D3DCREATE_FPU_PRESERVE;
+	Vertex_Processing_Behavior|=GFXCREATE_FPU_PRESERVE;
 #endif
 
 	// TheSuperHackers @bugfix xezon 13/06/2025 Front load the system dbghelp.dll to prevent
@@ -567,14 +547,14 @@ bool DX8Wrapper::Create_Device()
 		// The device selection may fail because the device lied that it supports 32 bit zbuffer with 16 bit
 		// display. This happens at least on Voodoo2.
 
-		if ((_PresentParameters.BackBufferFormat==D3DFMT_R5G6B5 ||
-			_PresentParameters.BackBufferFormat==D3DFMT_X1R5G5B5 ||
-			_PresentParameters.BackBufferFormat==D3DFMT_A1R5G5B5) &&
-			(_PresentParameters.AutoDepthStencilFormat==D3DFMT_D32 ||
-			_PresentParameters.AutoDepthStencilFormat==D3DFMT_D24S8 ||
-			_PresentParameters.AutoDepthStencilFormat==D3DFMT_D24X8))
+		if ((_PresentParameters.BackBufferFormat==GFXFMT_R5G6B5 ||
+			_PresentParameters.BackBufferFormat==GFXFMT_X1R5G5B5 ||
+			_PresentParameters.BackBufferFormat==GFXFMT_A1R5G5B5) &&
+			(_PresentParameters.AutoDepthStencilFormat==GFXFMT_D32 ||
+			_PresentParameters.AutoDepthStencilFormat==GFXFMT_D24S8 ||
+			_PresentParameters.AutoDepthStencilFormat==GFXFMT_D24X8))
 		{
-			_PresentParameters.AutoDepthStencilFormat=D3DFMT_D16;
+			_PresentParameters.AutoDepthStencilFormat=GFXFMT_D16;
 			hr = D3DInterface->CreateDevice
 			(
 				CurRenderDevice,
@@ -633,9 +613,9 @@ bool DX8Wrapper::Reset_Device(bool reload_assets)
 		memset(Pixel_Shader_Constants,0,sizeof(Vector4)*MAX_PIXEL_SHADER_CONSTANTS);
 
 		HRESULT hr=_Get_D3D_Device8()->TestCooperativeLevel();
-		if (hr != D3DERR_DEVICELOST )
+		if (hr != GFXERR_DEVICELOST )
 		{	DX8CALL_HRES(Reset(&_PresentParameters),hr)
-			if (hr != D3D_OK)
+			if (hr != GFX_OK)
 				return false;	//reset failed.
 		}
 		else
@@ -704,11 +684,11 @@ void DX8Wrapper::Enumerate_Devices()
 	int adapter_count = D3DInterface->GetAdapterCount();
 	for (int adapter_index=0; adapter_index<adapter_count; adapter_index++) {
 
-		D3DADAPTER_IDENTIFIER8 id;
-		::ZeroMemory(&id, sizeof(D3DADAPTER_IDENTIFIER8));
-		HRESULT res = D3DInterface->GetAdapterIdentifier(adapter_index,D3DENUM_NO_WHQL_LEVEL,&id);
+		GFXADAPTER_IDENTIFIER id;
+		::ZeroMemory(&id, sizeof(GFXADAPTER_IDENTIFIER));
+		HRESULT res = D3DInterface->GetAdapterIdentifier(adapter_index,GFXENUM_NO_WHQL_LEVEL,&id);
 
-		if (res == D3D_OK) {
+		if (res == GFX_OK) {
 
 			/*
 			** Set up the render device description
@@ -728,7 +708,7 @@ void DX8Wrapper::Enumerate_Devices()
 			desc.set_driver_version(buf);
 
 			D3DInterface->GetDeviceCaps(adapter_index,WW3D_DEVTYPE,&desc.Caps);
-			D3DInterface->GetAdapterIdentifier(adapter_index,D3DENUM_NO_WHQL_LEVEL,&desc.AdapterIdentifier);
+			D3DInterface->GetAdapterIdentifier(adapter_index,GFXENUM_NO_WHQL_LEVEL,&desc.AdapterIdentifier);
 
 			DX8Caps dx8caps(D3DInterface,desc.Caps,WW3D_FORMAT_UNKNOWN,desc.AdapterIdentifier);
 
@@ -738,20 +718,20 @@ void DX8Wrapper::Enumerate_Devices()
 			desc.reset_resolution_list();
 			int mode_count = D3DInterface->GetAdapterModeCount(adapter_index);
 			for (int mode_index=0; mode_index<mode_count; mode_index++) {
-				D3DDISPLAYMODE d3dmode;
-				::ZeroMemory(&d3dmode, sizeof(D3DDISPLAYMODE));
+				GFXDISPLAYMODE d3dmode;
+				::ZeroMemory(&d3dmode, sizeof(GFXDISPLAYMODE));
 				HRESULT res = D3DInterface->EnumAdapterModes(adapter_index,mode_index,&d3dmode);
 
-				if (res == D3D_OK) {
+				if (res == GFX_OK) {
 					int bits = 0;
 					switch (d3dmode.Format)
 					{
-						case D3DFMT_R8G8B8:
-						case D3DFMT_A8R8G8B8:
-						case D3DFMT_X8R8G8B8:		bits = 32; break;
+						case GFXFMT_R8G8B8:
+						case GFXFMT_A8R8G8B8:
+						case GFXFMT_X8R8G8B8:		bits = 32; break;
 
-						case D3DFMT_R5G6B5:
-						case D3DFMT_X1R5G5B5:		bits = 16; break;
+						case GFXFMT_R5G6B5:
+						case GFXFMT_X1R5G5B5:		bits = 16; break;
 					}
 
 					// Some cards fail in certain modes, DX8Caps keeps list of those.
@@ -835,42 +815,42 @@ void DX8Wrapper::Get_Format_Name(unsigned int format, StringClass *tex_format)
 {
 		*tex_format="Unknown";
 		switch (format) {
-		case D3DFMT_A8R8G8B8: *tex_format="D3DFMT_A8R8G8B8"; break;
-		case D3DFMT_R8G8B8: *tex_format="D3DFMT_R8G8B8"; break;
-		case D3DFMT_A4R4G4B4: *tex_format="D3DFMT_A4R4G4B4"; break;
-		case D3DFMT_A1R5G5B5: *tex_format="D3DFMT_A1R5G5B5"; break;
-		case D3DFMT_R5G6B5: *tex_format="D3DFMT_R5G6B5"; break;
-		case D3DFMT_L8: *tex_format="D3DFMT_L8"; break;
-		case D3DFMT_A8: *tex_format="D3DFMT_A8"; break;
-		case D3DFMT_P8: *tex_format="D3DFMT_P8"; break;
-		case D3DFMT_X8R8G8B8: *tex_format="D3DFMT_X8R8G8B8"; break;
-		case D3DFMT_X1R5G5B5: *tex_format="D3DFMT_X1R5G5B5"; break;
-		case D3DFMT_R3G3B2: *tex_format="D3DFMT_R3G3B2"; break;
-		case D3DFMT_A8R3G3B2: *tex_format="D3DFMT_A8R3G3B2"; break;
-		case D3DFMT_X4R4G4B4: *tex_format="D3DFMT_X4R4G4B4"; break;
-		case D3DFMT_A8P8: *tex_format="D3DFMT_A8P8"; break;
-		case D3DFMT_A8L8: *tex_format="D3DFMT_A8L8"; break;
-		case D3DFMT_A4L4: *tex_format="D3DFMT_A4L4"; break;
-		case D3DFMT_V8U8: *tex_format="D3DFMT_V8U8"; break;
-		case D3DFMT_L6V5U5: *tex_format="D3DFMT_L6V5U5"; break;
-		case D3DFMT_X8L8V8U8: *tex_format="D3DFMT_X8L8V8U8"; break;
-		case D3DFMT_Q8W8V8U8: *tex_format="D3DFMT_Q8W8V8U8"; break;
-		case D3DFMT_V16U16: *tex_format="D3DFMT_V16U16"; break;
-		case D3DFMT_W11V11U10: *tex_format="D3DFMT_W11V11U10"; break;
-		case D3DFMT_UYVY: *tex_format="D3DFMT_UYVY"; break;
-		case D3DFMT_YUY2: *tex_format="D3DFMT_YUY2"; break;
-		case D3DFMT_DXT1: *tex_format="D3DFMT_DXT1"; break;
-		case D3DFMT_DXT2: *tex_format="D3DFMT_DXT2"; break;
-		case D3DFMT_DXT3: *tex_format="D3DFMT_DXT3"; break;
-		case D3DFMT_DXT4: *tex_format="D3DFMT_DXT4"; break;
-		case D3DFMT_DXT5: *tex_format="D3DFMT_DXT5"; break;
-		case D3DFMT_D16_LOCKABLE: *tex_format="D3DFMT_D16_LOCKABLE"; break;
-		case D3DFMT_D32: *tex_format="D3DFMT_D32"; break;
-		case D3DFMT_D15S1: *tex_format="D3DFMT_D15S1"; break;
-		case D3DFMT_D24S8: *tex_format="D3DFMT_D24S8"; break;
-		case D3DFMT_D16: *tex_format="D3DFMT_D16"; break;
-		case D3DFMT_D24X8: *tex_format="D3DFMT_D24X8"; break;
-		case D3DFMT_D24X4S4: *tex_format="D3DFMT_D24X4S4"; break;
+		case GFXFMT_A8R8G8B8: *tex_format="GFXFMT_A8R8G8B8"; break;
+		case GFXFMT_R8G8B8: *tex_format="GFXFMT_R8G8B8"; break;
+		case GFXFMT_A4R4G4B4: *tex_format="GFXFMT_A4R4G4B4"; break;
+		case GFXFMT_A1R5G5B5: *tex_format="GFXFMT_A1R5G5B5"; break;
+		case GFXFMT_R5G6B5: *tex_format="GFXFMT_R5G6B5"; break;
+		case GFXFMT_L8: *tex_format="GFXFMT_L8"; break;
+		case GFXFMT_A8: *tex_format="GFXFMT_A8"; break;
+		case GFXFMT_P8: *tex_format="GFXFMT_P8"; break;
+		case GFXFMT_X8R8G8B8: *tex_format="GFXFMT_X8R8G8B8"; break;
+		case GFXFMT_X1R5G5B5: *tex_format="GFXFMT_X1R5G5B5"; break;
+		case GFXFMT_R3G3B2: *tex_format="GFXFMT_R3G3B2"; break;
+		case GFXFMT_A8R3G3B2: *tex_format="GFXFMT_A8R3G3B2"; break;
+		case GFXFMT_X4R4G4B4: *tex_format="GFXFMT_X4R4G4B4"; break;
+		case GFXFMT_A8P8: *tex_format="GFXFMT_A8P8"; break;
+		case GFXFMT_A8L8: *tex_format="GFXFMT_A8L8"; break;
+		case GFXFMT_A4L4: *tex_format="GFXFMT_A4L4"; break;
+		case GFXFMT_V8U8: *tex_format="GFXFMT_V8U8"; break;
+		case GFXFMT_L6V5U5: *tex_format="GFXFMT_L6V5U5"; break;
+		case GFXFMT_X8L8V8U8: *tex_format="GFXFMT_X8L8V8U8"; break;
+		case GFXFMT_Q8W8V8U8: *tex_format="GFXFMT_Q8W8V8U8"; break;
+		case GFXFMT_V16U16: *tex_format="GFXFMT_V16U16"; break;
+		case GFXFMT_W11V11U10: *tex_format="GFXFMT_W11V11U10"; break;
+		case GFXFMT_UYVY: *tex_format="GFXFMT_UYVY"; break;
+		case GFXFMT_YUY2: *tex_format="GFXFMT_YUY2"; break;
+		case GFXFMT_DXT1: *tex_format="GFXFMT_DXT1"; break;
+		case GFXFMT_DXT2: *tex_format="GFXFMT_DXT2"; break;
+		case GFXFMT_DXT3: *tex_format="GFXFMT_DXT3"; break;
+		case GFXFMT_DXT4: *tex_format="GFXFMT_DXT4"; break;
+		case GFXFMT_DXT5: *tex_format="GFXFMT_DXT5"; break;
+		case GFXFMT_D16_LOCKABLE: *tex_format="GFXFMT_D16_LOCKABLE"; break;
+		case GFXFMT_D32: *tex_format="GFXFMT_D32"; break;
+		case GFXFMT_D15S1: *tex_format="GFXFMT_D15S1"; break;
+		case GFXFMT_D24S8: *tex_format="GFXFMT_D24S8"; break;
+		case GFXFMT_D16: *tex_format="GFXFMT_D16"; break;
+		case GFXFMT_D24X8: *tex_format="GFXFMT_D24X8"; break;
+		case GFXFMT_D24X4S4: *tex_format="GFXFMT_D24X4S4"; break;
 		default:	break;
 		}
 }
@@ -974,24 +954,24 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 	WWASSERT(reset_device || D3DDevice == nullptr);
 
 	/*
-	** Initialize values for D3DPRESENT_PARAMETERS members.
+	** Initialize values for GFXPRESENT_PARAMETERS members.
 	*/
-	::ZeroMemory(&_PresentParameters, sizeof(D3DPRESENT_PARAMETERS));
+	::ZeroMemory(&_PresentParameters, sizeof(GFXPRESENT_PARAMETERS));
 
 	_PresentParameters.BackBufferWidth = ResolutionWidth;
 	_PresentParameters.BackBufferHeight = ResolutionHeight;
 	_PresentParameters.BackBufferCount = IsWindowed ? 1 : 2;
 
 	//I changed this to discard all the time (even when full-screen) since that the most efficient. 07-16-03 MW:
-	_PresentParameters.SwapEffect = D3DSWAPEFFECT_DISCARD;//IsWindowed ? D3DSWAPEFFECT_DISCARD : D3DSWAPEFFECT_FLIP;		// Shouldn't this be D3DSWAPEFFECT_FLIP?
+	_PresentParameters.SwapEffect = GFXSWAPEFFECT_DISCARD;//IsWindowed ? GFXSWAPEFFECT_DISCARD : GFXSWAPEFFECT_FLIP;		// Shouldn't this be GFXSWAPEFFECT_FLIP?
 	_PresentParameters.hDeviceWindow = _Hwnd;
 	_PresentParameters.Windowed = IsWindowed;
 
 	_PresentParameters.EnableAutoDepthStencil = TRUE;				// Driver will attempt to match Z-buffer depth
 	_PresentParameters.Flags=0;											// We're not going to lock the backbuffer
 
-	_PresentParameters.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;
-	_PresentParameters.FullScreen_RefreshRateInHz = D3DPRESENT_RATE_DEFAULT;
+	_PresentParameters.FullScreen_PresentationInterval = GFXPRESENT_INTERVAL_DEFAULT;
+	_PresentParameters.FullScreen_RefreshRateInHz = GFXPRESENT_RATE_DEFAULT;
 
 	/*
 	** Set up the buffer formats.  Several issues here:
@@ -1000,32 +980,32 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 	*/
 	if (IsWindowed) {
 
-		D3DDISPLAYMODE desktop_mode;
-		::ZeroMemory(&desktop_mode, sizeof(D3DDISPLAYMODE));
+		GFXDISPLAYMODE desktop_mode;
+		::ZeroMemory(&desktop_mode, sizeof(GFXDISPLAYMODE));
 		D3DInterface->GetAdapterDisplayMode( CurRenderDevice, &desktop_mode );
 
 		DisplayFormat=_PresentParameters.BackBufferFormat = desktop_mode.Format;
 
 		// In windowed mode, define the bitdepth from desktop mode (as it can't be changed)
 		switch (_PresentParameters.BackBufferFormat) {
-		case D3DFMT_X8R8G8B8:
-		case D3DFMT_A8R8G8B8:
-		case D3DFMT_R8G8B8: BitDepth=32; break;
-		case D3DFMT_A4R4G4B4:
-		case D3DFMT_A1R5G5B5:
-		case D3DFMT_R5G6B5: BitDepth=16; break;
-		case D3DFMT_L8:
-		case D3DFMT_A8:
-		case D3DFMT_P8: BitDepth=8; break;
+		case GFXFMT_X8R8G8B8:
+		case GFXFMT_A8R8G8B8:
+		case GFXFMT_R8G8B8: BitDepth=32; break;
+		case GFXFMT_A4R4G4B4:
+		case GFXFMT_A1R5G5B5:
+		case GFXFMT_R5G6B5: BitDepth=16; break;
+		case GFXFMT_L8:
+		case GFXFMT_A8:
+		case GFXFMT_P8: BitDepth=8; break;
 		default:
 			// Unknown backbuffer format probably means the device can't do windowed
 			return false;
 		}
 
-		if (BitDepth==32 && D3DInterface->CheckDeviceType(0,D3DDEVTYPE_HAL,desktop_mode.Format,D3DFMT_A8R8G8B8, TRUE) == D3D_OK)
+		if (BitDepth==32 && D3DInterface->CheckDeviceType(0,GFXDEVTYPE_HAL,desktop_mode.Format,GFXFMT_A8R8G8B8, TRUE) == GFX_OK)
 		{
 			//promote 32-bit modes to include destination alpha
-			_PresentParameters.BackBufferFormat = D3DFMT_A8R8G8B8;
+			_PresentParameters.BackBufferFormat = GFXFMT_A8R8G8B8;
 		}
 
 		/*
@@ -1036,13 +1016,13 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 			// If opening 32 bit mode failed, try 16 bit, even if the desktop happens to be 32 bit
 			if (BitDepth==32) {
 				BitDepth=16;
-				_PresentParameters.BackBufferFormat=D3DFMT_R5G6B5;
+				_PresentParameters.BackBufferFormat=GFXFMT_R5G6B5;
 				if (!Find_Z_Mode(_PresentParameters.BackBufferFormat,_PresentParameters.BackBufferFormat,&_PresentParameters.AutoDepthStencilFormat)) {
-					_PresentParameters.AutoDepthStencilFormat=D3DFMT_UNKNOWN;
+					_PresentParameters.AutoDepthStencilFormat=GFXFMT_UNKNOWN;
 				}
 			}
 			else {
-				_PresentParameters.AutoDepthStencilFormat=D3DFMT_UNKNOWN;
+				_PresentParameters.AutoDepthStencilFormat=GFXFMT_UNKNOWN;
 			}
 		}
 
@@ -1058,23 +1038,23 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 	/*
 	** Set default for depth stencil format if auto Z buffer failed.
 	*/
-	if (_PresentParameters.AutoDepthStencilFormat==D3DFMT_UNKNOWN) {
+	if (_PresentParameters.AutoDepthStencilFormat==GFXFMT_UNKNOWN) {
 		if (BitDepth==32) {
-			_PresentParameters.AutoDepthStencilFormat=D3DFMT_D32;
+			_PresentParameters.AutoDepthStencilFormat=GFXFMT_D32;
 		}
 		else {
-			_PresentParameters.AutoDepthStencilFormat=D3DFMT_D16;
+			_PresentParameters.AutoDepthStencilFormat=GFXFMT_D16;
 		}
 	}
 
 	/*
 	** Check the devices support for the requested MSAA mode then setup the multi sample type
 	*/
-	if (MultiSampleAntiAliasing > D3DMULTISAMPLE_NONE) {
+	if (MultiSampleAntiAliasing > GFXMULTISAMPLE_NONE) {
 
 		HRESULT hrBack = D3DInterface->CheckDeviceMultiSampleType(
 			CurRenderDevice,
-			D3DDEVTYPE_HAL,
+			GFXDEVTYPE_HAL,
 			_PresentParameters.BackBufferFormat,
 			IsWindowed,
 			MultiSampleAntiAliasing
@@ -1082,7 +1062,7 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 
 		HRESULT hrDepth = D3DInterface->CheckDeviceMultiSampleType(
 			CurRenderDevice,
-			D3DDEVTYPE_HAL,
+			GFXDEVTYPE_HAL,
 			_PresentParameters.AutoDepthStencilFormat,
 			IsWindowed,
 			MultiSampleAntiAliasing
@@ -1092,7 +1072,7 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 			// IF we fail then disable MSAA entirely.
 			// External code needs to retrieve the configured MSAA mode after device creation
 			WWDEBUG_SAY(("Requested MSAA Mode Not Supported"));
-			MultiSampleAntiAliasing = D3DMULTISAMPLE_NONE;
+			MultiSampleAntiAliasing = GFXMULTISAMPLE_NONE;
 		}
 	}
 
@@ -1185,11 +1165,11 @@ bool DX8Wrapper::Toggle_Windowed()
 void DX8Wrapper::Set_Swap_Interval(int swap)
 {
 	switch (swap) {
-		case 0: _PresentParameters.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE; break;
-		case 1: _PresentParameters.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE ; break;
-		case 2: _PresentParameters.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_TWO; break;
-		case 3: _PresentParameters.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_THREE; break;
-		default: _PresentParameters.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE ; break;
+		case 0: _PresentParameters.FullScreen_PresentationInterval = GFXPRESENT_INTERVAL_IMMEDIATE; break;
+		case 1: _PresentParameters.FullScreen_PresentationInterval = GFXPRESENT_INTERVAL_ONE ; break;
+		case 2: _PresentParameters.FullScreen_PresentationInterval = GFXPRESENT_INTERVAL_TWO; break;
+		case 3: _PresentParameters.FullScreen_PresentationInterval = GFXPRESENT_INTERVAL_THREE; break;
+		default: _PresentParameters.FullScreen_PresentationInterval = GFXPRESENT_INTERVAL_ONE ; break;
 	}
 
 	WWDEBUG_SAY(("DX8Wrapper::Set_Swap_Interval is resetting the device."));
@@ -1203,8 +1183,8 @@ int DX8Wrapper::Get_Swap_Interval()
 
 bool DX8Wrapper::Has_Stencil()
 {
-	bool has_stencil = (_PresentParameters.AutoDepthStencilFormat == D3DFMT_D24S8 ||
-						_PresentParameters.AutoDepthStencilFormat == D3DFMT_D24X4S4);
+	bool has_stencil = (_PresentParameters.AutoDepthStencilFormat == GFXFMT_D24S8 ||
+						_PresentParameters.AutoDepthStencilFormat == GFXFMT_D24X4S4);
 	return has_stencil;
 }
 
@@ -1284,7 +1264,7 @@ void DX8Wrapper::Get_Render_Target_Resolution(int & set_w,int & set_h,int & set_
 	WWASSERT(IsInitted);
 
 	if (CurrentRenderTarget != nullptr) {
-		D3DSURFACE_DESC info;
+		GFXSURFACE_DESC info;
 		CurrentRenderTarget->GetDesc (&info);
 
 		set_w				= info.Width;
@@ -1440,34 +1420,34 @@ bool DX8Wrapper::Registry_Load_Render_Device( const char * sub_key, char *device
 }
 
 
-bool DX8Wrapper::Find_Color_And_Z_Mode(int resx,int resy,int bitdepth,D3DFORMAT * set_colorbuffer,D3DFORMAT * set_backbuffer,D3DFORMAT * set_zmode)
+bool DX8Wrapper::Find_Color_And_Z_Mode(int resx,int resy,int bitdepth,GFXFORMAT * set_colorbuffer,GFXFORMAT * set_backbuffer,GFXFORMAT * set_zmode)
 {
-	static D3DFORMAT _formats16[] =
+	static GFXFORMAT _formats16[] =
 	{
-		D3DFMT_R5G6B5,
-		D3DFMT_X1R5G5B5,
-		D3DFMT_A1R5G5B5
+		GFXFMT_R5G6B5,
+		GFXFMT_X1R5G5B5,
+		GFXFMT_A1R5G5B5
 	};
 
-	static D3DFORMAT _formats32[] =
+	static GFXFORMAT _formats32[] =
 	{
-		D3DFMT_A8R8G8B8,
-		D3DFMT_X8R8G8B8,
-		D3DFMT_R8G8B8,
+		GFXFMT_A8R8G8B8,
+		GFXFMT_X8R8G8B8,
+		GFXFMT_R8G8B8,
 	};
 
 	/*
 	** Select the table that we're going to use to search for a valid backbuffer format
 	*/
-	D3DFORMAT * format_table = nullptr;
+	GFXFORMAT * format_table = nullptr;
 	int format_count = 0;
 
 	if (BitDepth == 16) {
 		format_table = _formats16;
-		format_count = sizeof(_formats16) / sizeof(D3DFORMAT);
+		format_count = sizeof(_formats16) / sizeof(GFXFORMAT);
 	} else {
 		format_table = _formats32;
-		format_count = sizeof(_formats32) / sizeof(D3DFORMAT);
+		format_count = sizeof(_formats32) / sizeof(GFXFORMAT);
 	}
 
 	/*
@@ -1488,10 +1468,10 @@ bool DX8Wrapper::Find_Color_And_Z_Mode(int resx,int resy,int bitdepth,D3DFORMAT 
 		*set_backbuffer=*set_colorbuffer = format_table[format_index];
 	}
 
-	if (bitdepth==32 && *set_colorbuffer == D3DFMT_X8R8G8B8 && D3DInterface->CheckDeviceType(0,D3DDEVTYPE_HAL,*set_colorbuffer,D3DFMT_A8R8G8B8, TRUE) == D3D_OK)
+	if (bitdepth==32 && *set_colorbuffer == GFXFMT_X8R8G8B8 && D3DInterface->CheckDeviceType(0,GFXDEVTYPE_HAL,*set_colorbuffer,GFXFMT_A8R8G8B8, TRUE) == GFX_OK)
 	{
 		//promote 32-bit modes to include destination alpha when supported
-		*set_backbuffer = D3DFMT_A8R8G8B8;
+		*set_backbuffer = GFXFMT_A8R8G8B8;
 	}
 
 	/*
@@ -1503,25 +1483,25 @@ bool DX8Wrapper::Find_Color_And_Z_Mode(int resx,int resy,int bitdepth,D3DFORMAT 
 
 // find the resolution mode with at least resx,resy with the highest supported
 // refresh rate
-bool DX8Wrapper::Find_Color_Mode(D3DFORMAT colorbuffer, int resx, int resy, UINT *mode)
+bool DX8Wrapper::Find_Color_Mode(GFXFORMAT colorbuffer, int resx, int resy, UINT *mode)
 {
 	UINT i,j,modemax;
 	UINT rx,ry;
-	D3DDISPLAYMODE dmode;
-	::ZeroMemory(&dmode, sizeof(D3DDISPLAYMODE));
+	GFXDISPLAYMODE dmode;
+	::ZeroMemory(&dmode, sizeof(GFXDISPLAYMODE));
 
 	rx=(unsigned int) resx;
 	ry=(unsigned int) resy;
 
 	bool found=false;
 
-	modemax=D3DInterface->GetAdapterModeCount(D3DADAPTER_DEFAULT);
+	modemax=D3DInterface->GetAdapterModeCount(GFXADAPTER_DEFAULT);
 
 	i=0;
 
 	while (i<modemax && !found)
 	{
-		D3DInterface->EnumAdapterModes(D3DADAPTER_DEFAULT, i, &dmode);
+		D3DInterface->EnumAdapterModes(GFXADAPTER_DEFAULT, i, &dmode);
 		if (dmode.Width==rx && dmode.Height==ry && dmode.Format==colorbuffer) {
 			WWDEBUG_SAY(("Found valid color mode.  Width = %d Height = %d Format = %d",dmode.Width,dmode.Height,dmode.Format));
 			found=true;
@@ -1543,7 +1523,7 @@ bool DX8Wrapper::Find_Color_Mode(D3DFORMAT colorbuffer, int resx, int resy, UINT
 	j=i;
 	while (j<modemax && stillok)
 	{
-		D3DInterface->EnumAdapterModes(D3DADAPTER_DEFAULT, j, &dmode);
+		D3DInterface->EnumAdapterModes(GFXADAPTER_DEFAULT, j, &dmode);
 		if (dmode.Width==rx && dmode.Height==ry && dmode.Format==colorbuffer)
 			stillok=true; else stillok=false;
 		j++;
@@ -1557,48 +1537,48 @@ bool DX8Wrapper::Find_Color_Mode(D3DFORMAT colorbuffer, int resx, int resy, UINT
 
 // Helper function to find a Z buffer mode for the colorbuffer
 // Will look for greatest Z precision
-bool DX8Wrapper::Find_Z_Mode(D3DFORMAT colorbuffer,D3DFORMAT backbuffer, D3DFORMAT *zmode)
+bool DX8Wrapper::Find_Z_Mode(GFXFORMAT colorbuffer,GFXFORMAT backbuffer, GFXFORMAT *zmode)
 {
 	//MW: Swapped the next 2 tests so that Stencil modes get tested first.
-	if (Test_Z_Mode(colorbuffer,backbuffer,D3DFMT_D24S8))
+	if (Test_Z_Mode(colorbuffer,backbuffer,GFXFMT_D24S8))
 	{
-		*zmode=D3DFMT_D24S8;
-		WWDEBUG_SAY(("Found zbuffer mode D3DFMT_D24S8"));
+		*zmode=GFXFMT_D24S8;
+		WWDEBUG_SAY(("Found zbuffer mode GFXFMT_D24S8"));
 		return true;
 	}
 
-	if (Test_Z_Mode(colorbuffer,backbuffer,D3DFMT_D32))
+	if (Test_Z_Mode(colorbuffer,backbuffer,GFXFMT_D32))
 	{
-		*zmode=D3DFMT_D32;
-		WWDEBUG_SAY(("Found zbuffer mode D3DFMT_D32"));
+		*zmode=GFXFMT_D32;
+		WWDEBUG_SAY(("Found zbuffer mode GFXFMT_D32"));
 		return true;
 	}
 
-	if (Test_Z_Mode(colorbuffer,backbuffer,D3DFMT_D24X8))
+	if (Test_Z_Mode(colorbuffer,backbuffer,GFXFMT_D24X8))
 	{
-		*zmode=D3DFMT_D24X8;
-		WWDEBUG_SAY(("Found zbuffer mode D3DFMT_D24X8"));
+		*zmode=GFXFMT_D24X8;
+		WWDEBUG_SAY(("Found zbuffer mode GFXFMT_D24X8"));
 		return true;
 	}
 
-	if (Test_Z_Mode(colorbuffer,backbuffer,D3DFMT_D24X4S4))
+	if (Test_Z_Mode(colorbuffer,backbuffer,GFXFMT_D24X4S4))
 	{
-		*zmode=D3DFMT_D24X4S4;
-		WWDEBUG_SAY(("Found zbuffer mode D3DFMT_D24X4S4"));
+		*zmode=GFXFMT_D24X4S4;
+		WWDEBUG_SAY(("Found zbuffer mode GFXFMT_D24X4S4"));
 		return true;
 	}
 
-	if (Test_Z_Mode(colorbuffer,backbuffer,D3DFMT_D16))
+	if (Test_Z_Mode(colorbuffer,backbuffer,GFXFMT_D16))
 	{
-		*zmode=D3DFMT_D16;
-		WWDEBUG_SAY(("Found zbuffer mode D3DFMT_D16"));
+		*zmode=GFXFMT_D16;
+		WWDEBUG_SAY(("Found zbuffer mode GFXFMT_D16"));
 		return true;
 	}
 
-	if (Test_Z_Mode(colorbuffer,backbuffer,D3DFMT_D15S1))
+	if (Test_Z_Mode(colorbuffer,backbuffer,GFXFMT_D15S1))
 	{
-		*zmode=D3DFMT_D15S1;
-		WWDEBUG_SAY(("Found zbuffer mode D3DFMT_D15S1"));
+		*zmode=GFXFMT_D15S1;
+		WWDEBUG_SAY(("Found zbuffer mode GFXFMT_D15S1"));
 		return true;
 	}
 
@@ -1607,18 +1587,18 @@ bool DX8Wrapper::Find_Z_Mode(D3DFORMAT colorbuffer,D3DFORMAT backbuffer, D3DFORM
 	return false;
 }
 
-bool DX8Wrapper::Test_Z_Mode(D3DFORMAT colorbuffer,D3DFORMAT backbuffer, D3DFORMAT zmode)
+bool DX8Wrapper::Test_Z_Mode(GFXFORMAT colorbuffer,GFXFORMAT backbuffer, GFXFORMAT zmode)
 {
 	// See if we have this mode first
-	if (FAILED(D3DInterface->CheckDeviceFormat(D3DADAPTER_DEFAULT,WW3D_DEVTYPE,
-		colorbuffer,D3DUSAGE_DEPTHSTENCIL,D3DRTYPE_SURFACE,zmode)))
+	if (FAILED(D3DInterface->CheckDeviceFormat(GFXADAPTER_DEFAULT,WW3D_DEVTYPE,
+		colorbuffer,GFXUSAGE_DEPTHSTENCIL,GFXRTYPE_SURFACE,zmode)))
 	{
 		WWDEBUG_SAY(("CheckDeviceFormat failed.  Colorbuffer format = %d  Zbufferformat = %d",colorbuffer,zmode));
 		return false;
 	}
 
 	// Then see if it matches the color buffer
-	if(FAILED(D3DInterface->CheckDepthStencilMatch(D3DADAPTER_DEFAULT, WW3D_DEVTYPE,
+	if(FAILED(D3DInterface->CheckDepthStencilMatch(GFXADAPTER_DEFAULT, WW3D_DEVTYPE,
 		colorbuffer,backbuffer,zmode)))
 	{
 		WWDEBUG_SAY(("CheckDepthStencilMatch failed.  Colorbuffer format = %d  Backbuffer format = %d Zbufferformat = %d",colorbuffer,backbuffer,zmode));
@@ -1701,9 +1681,9 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 		}
 
 		// If the device was lost we need to check for cooperative level and possibly reset the device
-		if (hr==D3DERR_DEVICELOST) {
+		if (hr==GFXERR_DEVICELOST) {
 			hr=_Get_D3D_Device8()->TestCooperativeLevel();
-			if (hr==D3DERR_DEVICENOTRESET) {
+			if (hr==GFXERR_DEVICENOTRESET) {
 				WWDEBUG_SAY(("DX8Wrapper::End_Scene is resetting the device."));
 				Reset_Device();
 			}
@@ -1744,14 +1724,14 @@ void DX8Wrapper::Flip_To_Primary()
 			if (FAILED(hr)) {
 				WWDEBUG_SAY(("TestCooperativeLevel Failed!"));
 
-				if (D3DERR_DEVICELOST == hr) {
+				if (GFXERR_DEVICELOST == hr) {
 					IsDeviceLost=true;
 					WWDEBUG_SAY(("DEVICELOST: Cannot flip to primary."));
 					return;
 				}
 				IsDeviceLost=false;
 
-				if (D3DERR_DEVICENOTRESET == hr) {
+				if (GFXERR_DEVICENOTRESET == hr) {
 					WWDEBUG_SAY(("DEVICENOTRESET"));
 					Reset_Device();
 					resetAttempts++;
@@ -1787,24 +1767,24 @@ void DX8Wrapper::Clear(bool clear_color, bool clear_z_stencil, const Vector3 &co
 
 	// If we try to clear a stencil buffer which is not there, the entire call will fail
 	// KJM fixed this to get format from back buffer (incase render to texture is used)
-	/*bool has_stencil = (	_PresentParameters.AutoDepthStencilFormat == D3DFMT_D15S1 ||
-								_PresentParameters.AutoDepthStencilFormat == D3DFMT_D24S8 ||
-								_PresentParameters.AutoDepthStencilFormat == D3DFMT_D24X4S4);*/
+	/*bool has_stencil = (	_PresentParameters.AutoDepthStencilFormat == GFXFMT_D15S1 ||
+								_PresentParameters.AutoDepthStencilFormat == GFXFMT_D24S8 ||
+								_PresentParameters.AutoDepthStencilFormat == GFXFMT_D24X4S4);*/
 	bool has_stencil=false;
-	IDirect3DSurface8* depthbuffer;
+	GfxSurface* depthbuffer;
 
 	_Get_D3D_Device8()->GetDepthStencilSurface(&depthbuffer);
 	DX8_RECORD_DX8_CALLS();
 
 	if (depthbuffer)
 	{
-		D3DSURFACE_DESC desc;
+		GFXSURFACE_DESC desc;
 		depthbuffer->GetDesc(&desc);
 		has_stencil=
 		(
-			desc.Format==D3DFMT_D15S1 ||
-			desc.Format==D3DFMT_D24S8 ||
-			desc.Format==D3DFMT_D24X4S4
+			desc.Format==GFXFMT_D15S1 ||
+			desc.Format==GFXFMT_D24S8 ||
+			desc.Format==GFXFMT_D24X4S4
 		);
 
 		// release ref
@@ -1812,16 +1792,16 @@ void DX8Wrapper::Clear(bool clear_color, bool clear_z_stencil, const Vector3 &co
 	}
 
 	DWORD flags = 0;
-	if (clear_color) flags |= D3DCLEAR_TARGET;
-	if (clear_z_stencil) flags |= D3DCLEAR_ZBUFFER;
-	if (clear_z_stencil && has_stencil) flags |= D3DCLEAR_STENCIL;
+	if (clear_color) flags |= GFXCLEAR_TARGET;
+	if (clear_z_stencil) flags |= GFXCLEAR_ZBUFFER;
+	if (clear_z_stencil && has_stencil) flags |= GFXCLEAR_STENCIL;
 	if (flags)
 	{
 		DX8CALL(Clear(0, nullptr, flags, Convert_Color(color,dest_alpha), z, stencil));
 	}
 }
 
-void DX8Wrapper::Set_Viewport(CONST D3DVIEWPORT8* pViewport)
+void DX8Wrapper::Set_Viewport(CONST GFXVIEWPORT* pViewport)
 {
 	DX8_THREAD_ASSERT();
 	DX8CALL(SetViewport(pViewport));
@@ -1968,9 +1948,9 @@ void DX8Wrapper::Draw_Sorting_IB_VB(
 
 	unsigned index_count=0;
 	switch (primitive_type) {
-	case D3DPT_TRIANGLELIST: index_count=polygon_count*3; break;
-	case D3DPT_TRIANGLESTRIP: index_count=polygon_count+2; break;
-	case D3DPT_TRIANGLEFAN: index_count=polygon_count+2; break;
+	case GFXPT_TRIANGLELIST: index_count=polygon_count*3; break;
+	case GFXPT_TRIANGLESTRIP: index_count=polygon_count+2; break;
+	case GFXPT_TRIANGLEFAN: index_count=polygon_count+2; break;
 	default: WWASSERT(0); break; // Unsupported primitive type
 	}
 
@@ -1998,7 +1978,7 @@ void DX8Wrapper::Draw_Sorting_IB_VB(
 
 	DX8_RECORD_DRAW_CALLS();
 	DX8CALL(DrawIndexedPrimitive(
-		D3DPT_TRIANGLELIST,
+		GFXPT_TRIANGLELIST,
 		0,		// start vertex
 		vertex_count,
 		dyn_ib_access.IndexBufferOffset,
@@ -2036,42 +2016,42 @@ void DX8Wrapper::Draw(
 		SNAPSHOT_SAY(("ValidateDevice:"));
 		HRESULT res=D3DDevice->ValidateDevice(&passes);
 		switch (res) {
-		case D3D_OK:
+		case GFX_OK:
 			SNAPSHOT_SAY(("OK"));
 			break;
 
-		case D3DERR_CONFLICTINGTEXTUREFILTER:
-			SNAPSHOT_SAY(("D3DERR_CONFLICTINGTEXTUREFILTER"));
+		case GFXERR_CONFLICTINGTEXTUREFILTER:
+			SNAPSHOT_SAY(("GFXERR_CONFLICTINGTEXTUREFILTER"));
 			break;
-		case D3DERR_CONFLICTINGTEXTUREPALETTE:
-			SNAPSHOT_SAY(("D3DERR_CONFLICTINGTEXTUREPALETTE"));
+		case GFXERR_CONFLICTINGTEXTUREPALETTE:
+			SNAPSHOT_SAY(("GFXERR_CONFLICTINGTEXTUREPALETTE"));
 			break;
-		case D3DERR_DEVICELOST:
-			SNAPSHOT_SAY(("D3DERR_DEVICELOST"));
+		case GFXERR_DEVICELOST:
+			SNAPSHOT_SAY(("GFXERR_DEVICELOST"));
 			break;
-		case D3DERR_TOOMANYOPERATIONS:
-			SNAPSHOT_SAY(("D3DERR_TOOMANYOPERATIONS"));
+		case GFXERR_TOOMANYOPERATIONS:
+			SNAPSHOT_SAY(("GFXERR_TOOMANYOPERATIONS"));
 			break;
-		case D3DERR_UNSUPPORTEDALPHAARG:
-			SNAPSHOT_SAY(("D3DERR_UNSUPPORTEDALPHAARG"));
+		case GFXERR_UNSUPPORTEDALPHAARG:
+			SNAPSHOT_SAY(("GFXERR_UNSUPPORTEDALPHAARG"));
 			break;
-		case D3DERR_UNSUPPORTEDALPHAOPERATION:
-			SNAPSHOT_SAY(("D3DERR_UNSUPPORTEDALPHAOPERATION"));
+		case GFXERR_UNSUPPORTEDALPHAOPERATION:
+			SNAPSHOT_SAY(("GFXERR_UNSUPPORTEDALPHAOPERATION"));
 			break;
-		case D3DERR_UNSUPPORTEDCOLORARG:
-			SNAPSHOT_SAY(("D3DERR_UNSUPPORTEDCOLORARG"));
+		case GFXERR_UNSUPPORTEDCOLORARG:
+			SNAPSHOT_SAY(("GFXERR_UNSUPPORTEDCOLORARG"));
 			break;
-		case D3DERR_UNSUPPORTEDCOLOROPERATION:
-			SNAPSHOT_SAY(("D3DERR_UNSUPPORTEDCOLOROPERATION"));
+		case GFXERR_UNSUPPORTEDCOLOROPERATION:
+			SNAPSHOT_SAY(("GFXERR_UNSUPPORTEDCOLOROPERATION"));
 			break;
-		case D3DERR_UNSUPPORTEDFACTORVALUE:
-			SNAPSHOT_SAY(("D3DERR_UNSUPPORTEDFACTORVALUE"));
+		case GFXERR_UNSUPPORTEDFACTORVALUE:
+			SNAPSHOT_SAY(("GFXERR_UNSUPPORTEDFACTORVALUE"));
 			break;
-		case D3DERR_UNSUPPORTEDTEXTUREFILTER:
-			SNAPSHOT_SAY(("D3DERR_UNSUPPORTEDTEXTUREFILTER"));
+		case GFXERR_UNSUPPORTEDTEXTUREFILTER:
+			SNAPSHOT_SAY(("GFXERR_UNSUPPORTEDTEXTUREFILTER"));
 			break;
-		case D3DERR_WRONGTEXTUREFORMAT:
-			SNAPSHOT_SAY(("D3DERR_WRONGTEXTUREFORMAT"));
+		case GFXERR_WRONGTEXTUREFORMAT:
+			SNAPSHOT_SAY(("GFXERR_WRONGTEXTUREFORMAT"));
 			break;
 		default:
 			SNAPSHOT_SAY(("UNKNOWN Error"));
@@ -2111,7 +2091,7 @@ void DX8Wrapper::Draw(
 				DX8_RECORD_RENDER(polygon_count,vertex_count,render_state.shader);
 				DX8_RECORD_DRAW_CALLS();
 				DX8CALL(DrawIndexedPrimitive(
-					(D3DPRIMITIVETYPE)primitive_type,
+					(GFXPRIMITIVETYPE)primitive_type,
 					min_vertex_index,
 					vertex_count,
 					start_index+render_state.iba_offset,
@@ -2166,7 +2146,7 @@ void DX8Wrapper::Draw_Triangles(
 		SortingRendererClass::Insert_Triangles(start_index,polygon_count,min_vertex_index,vertex_count);
 	}
 	else {
-		Draw(D3DPT_TRIANGLELIST,start_index,polygon_count,min_vertex_index,vertex_count);
+		Draw(GFXPT_TRIANGLELIST,start_index,polygon_count,min_vertex_index,vertex_count);
 	}
 }
 
@@ -2182,7 +2162,7 @@ void DX8Wrapper::Draw_Triangles(
 	unsigned short min_vertex_index,
 	unsigned short vertex_count)
 {
-	Draw(D3DPT_TRIANGLELIST,start_index,polygon_count,min_vertex_index,vertex_count);
+	Draw(GFXPT_TRIANGLELIST,start_index,polygon_count,min_vertex_index,vertex_count);
 }
 
 // ----------------------------------------------------------------------------
@@ -2197,7 +2177,7 @@ void DX8Wrapper::Draw_Strip(
 	unsigned short min_vertex_index,
 	unsigned short vertex_count)
 {
-	Draw(D3DPT_TRIANGLESTRIP,start_index,polygon_count,min_vertex_index,vertex_count);
+	Draw(GFXPT_TRIANGLESTRIP,start_index,polygon_count,min_vertex_index,vertex_count);
 }
 
 // ----------------------------------------------------------------------------
@@ -2255,7 +2235,7 @@ void DX8Wrapper::Apply_Render_State_Changes()
 				if (render_state.LightEnable[index]) {
 #if defined(DEBUG_CRASHING) || defined(DEBUG_LOGGING)
 					if ( WW3D::Is_Snapshot_Activated() ) {
-						D3DLIGHT8 * light = &(render_state.Lights[index]);
+						GFXLIGHT * light = &(render_state.Lights[index]);
 						static const char * _light_types[] = { "Unknown", "Point","Spot", "Directional" };
 						WWASSERT((light->Type >= 0) && (light->Type <= 3));
 
@@ -2282,11 +2262,11 @@ void DX8Wrapper::Apply_Render_State_Changes()
 
 	if (render_state_changed&WORLD_CHANGED) {
 		SNAPSHOT_SAY(("DX8 - apply world matrix"));
-		_Set_DX8_Transform(D3DTS_WORLD,render_state.world);
+		_Set_DX8_Transform(GFXTS_WORLD,render_state.world);
 	}
 	if (render_state_changed&VIEW_CHANGED) {
 		SNAPSHOT_SAY(("DX8 - apply view matrix"));
-		_Set_DX8_Transform(D3DTS_VIEW,render_state.view);
+		_Set_DX8_Transform(GFXTS_VIEW,render_state.view);
 	}
 	if (render_state_changed&VERTEX_BUFFER_CHANGED) {
 		SNAPSHOT_SAY(("DX8 - apply vb change"));
@@ -2353,22 +2333,22 @@ void DX8Wrapper::Apply_Render_State_Changes()
 	SNAPSHOT_SAY(("DX8Wrapper::Apply_Render_State_Changes() - finished"));
 }
 
-IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
+GfxTexture * DX8Wrapper::_Create_DX8_Texture
 (
 	unsigned int width,
 	unsigned int height,
 	WW3DFormat format,
 	MipCountType mip_level_count,
-	D3DPOOL pool,
+	GFXPOOL pool,
 	bool rendertarget
 )
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
-	IDirect3DTexture8 *texture = nullptr;
+	GfxTexture *texture = nullptr;
 
 	// Paletted textures not supported!
-	WWASSERT(format!=D3DFMT_P8);
+	WWASSERT(format!=GFXFMT_P8);
 
 	// NOTE: If 'format' is not supported as a texture format, this function will find the closest
 	// format that is supported and use that instead.
@@ -2376,23 +2356,23 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	// Render target may return NOTAVAILABLE, in
 	// which case we return null.
 	if (rendertarget) {
-		unsigned ret=D3DXCreateTexture(
+		unsigned ret=GfxCreateTexture(
 			DX8Wrapper::_Get_D3D_Device8(),
 			width,
 			height,
 			mip_level_count,
-			D3DUSAGE_RENDERTARGET,
+			GFXUSAGE_RENDERTARGET,
 			WW3DFormat_To_D3DFormat(format),
 			pool,
 			&texture);
 
-		if (ret==D3DERR_NOTAVAILABLE) {
+		if (ret==GFXERR_NOTAVAILABLE) {
 			Non_Fatal_Log_DX8_ErrorCode(ret,__FILE__,__LINE__);
 			return nullptr;
 		}
 
 		// If ran out of texture ram, try invalidating some textures and mesh cache.
-		if (ret==D3DERR_OUTOFVIDEOMEMORY) {
+		if (ret==GFXERR_OUTOFVIDEOMEMORY) {
 			WWDEBUG_SAY(("Error: Out of memory while creating render target. Trying to release assets..."));
 			// Free all textures that haven't been used in the last 5 seconds
 			TextureClass::Invalidate_Old_Unused_Textures(5000);
@@ -2400,12 +2380,12 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 			// Invalidate the mesh cache
 			WW3D::_Invalidate_Mesh_Cache();
 
-			ret=D3DXCreateTexture(
+			ret=GfxCreateTexture(
 				DX8Wrapper::_Get_D3D_Device8(),
 				width,
 				height,
 				mip_level_count,
-				D3DUSAGE_RENDERTARGET,
+				GFXUSAGE_RENDERTARGET,
 				WW3DFormat_To_D3DFormat(format),
 				pool,
 				&texture);
@@ -2416,7 +2396,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 			else {
 				WWDEBUG_SAY(("...Render target creation failed."));
 			}
-			if (ret==D3DERR_OUTOFVIDEOMEMORY) {
+			if (ret==GFXERR_OUTOFVIDEOMEMORY) {
 				Non_Fatal_Log_DX8_ErrorCode(ret,__FILE__,__LINE__);
 				return nullptr;
 			}
@@ -2431,7 +2411,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	// We should never run out of video memory when allocating a non-rendertarget texture.
 	// However, it seems to happen sometimes when there are a lot of textures in memory and so
 	// if it happens we'll release assets and try again (anything is better than crashing).
-	unsigned ret=D3DXCreateTexture(
+	unsigned ret=GfxCreateTexture(
 		DX8Wrapper::_Get_D3D_Device8(),
 		width,
 		height,
@@ -2442,7 +2422,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 		&texture);
 
 	// If ran out of texture ram, try invalidating some textures and mesh cache.
-	if (ret==D3DERR_OUTOFVIDEOMEMORY) {
+	if (ret==GFXERR_OUTOFVIDEOMEMORY) {
 		WWDEBUG_SAY(("Error: Out of memory while creating texture. Trying to release assets..."));
 		// Free all textures that haven't been used in the last 5 seconds
 		TextureClass::Invalidate_Old_Unused_Textures(5000);
@@ -2450,7 +2430,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 		// Invalidate the mesh cache
 		WW3D::_Invalidate_Mesh_Cache();
 
-		ret=D3DXCreateTexture(
+		ret=GfxCreateTexture(
 			DX8Wrapper::_Get_D3D_Device8(),
 			width,
 			height,
@@ -2474,7 +2454,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	return texture;
 }
 
-IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
+GfxTexture * DX8Wrapper::_Create_DX8_Texture
 (
 	const char *filename,
 	MipCountType mip_level_count
@@ -2482,55 +2462,55 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
-	IDirect3DTexture8 *texture = nullptr;
+	GfxTexture *texture = nullptr;
 
 	// NOTE: If the original image format is not supported as a texture format, it will
 	// automatically be converted to an appropriate format.
 	// NOTE: It is possible to get the size and format of the original image file from this
 	// function as well, so if we later want to second-guess D3DX's format conversion decisions
 	// we can do so after this function is called..
-	unsigned result = D3DXCreateTextureFromFileExA(
+	unsigned result = GfxCreateTextureFromFileExA(
 		_Get_D3D_Device8(),
 		filename,
-		D3DX_DEFAULT,
-		D3DX_DEFAULT,
+		GFX_DEFAULT,
+		GFX_DEFAULT,
 		mip_level_count,//create_mipmaps ? 0 : 1,
 		0,
-		D3DFMT_UNKNOWN,
-		D3DPOOL_MANAGED,
-		D3DX_FILTER_BOX,
-		D3DX_FILTER_BOX,
+		GFXFMT_UNKNOWN,
+		GFXPOOL_MANAGED,
+		GFX_FILTER_BOX,
+		GFX_FILTER_BOX,
 		0,
 		nullptr,
 		nullptr,
 		&texture);
 
-	if (result != D3D_OK) {
+	if (result != GFX_OK) {
 		return MissingTexture::_Get_Missing_Texture();
 	}
 
 	// Make sure texture wasn't paletted!
-	D3DSURFACE_DESC desc;
+	GFXSURFACE_DESC desc;
 	texture->GetLevelDesc(0,&desc);
-	if (desc.Format==D3DFMT_P8) {
+	if (desc.Format==GFXFMT_P8) {
 		texture->Release();
 		return MissingTexture::_Get_Missing_Texture();
 	}
 	return texture;
 }
 
-IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
+GfxTexture * DX8Wrapper::_Create_DX8_Texture
 (
-	IDirect3DSurface8 *surface,
+	GfxSurface *surface,
 	MipCountType mip_level_count
 )
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
-	IDirect3DTexture8 *texture = nullptr;
+	GfxTexture *texture = nullptr;
 
-	D3DSURFACE_DESC surface_desc;
-	::ZeroMemory(&surface_desc, sizeof(D3DSURFACE_DESC));
+	GFXSURFACE_DESC surface_desc;
+	::ZeroMemory(&surface_desc, sizeof(GFXSURFACE_DESC));
 	surface->GetDesc(&surface_desc);
 
 	// This function will create a texture with a different (but similar) format if the surface is
@@ -2539,15 +2519,15 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	texture = _Create_DX8_Texture(surface_desc.Width, surface_desc.Height, format, mip_level_count);
 
 	// Copy the surface to the texture
-	IDirect3DSurface8 *tex_surface = nullptr;
+	GfxSurface *tex_surface = nullptr;
 	texture->GetSurfaceLevel(0, &tex_surface);
-	DX8_ErrorCode(D3DXLoadSurfaceFromSurface(tex_surface, nullptr, nullptr, surface, nullptr, nullptr, D3DX_FILTER_BOX, 0));
+	DX8_ErrorCode(GfxLoadSurfaceFromSurface(tex_surface, nullptr, nullptr, surface, nullptr, nullptr, GFX_FILTER_BOX, 0));
 	tex_surface->Release();
 
 	// Create mipmaps if needed
 	if (mip_level_count!=MIP_LEVELS_1)
 	{
-		DX8_ErrorCode(D3DXFilterTexture(texture, nullptr, 0, D3DX_FILTER_BOX));
+		DX8_ErrorCode(GfxFilterTexture(texture, nullptr, 0, GFX_FILTER_BOX));
 	}
 
 	return texture;
@@ -2557,40 +2537,40 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 /*!
  * KJM create depth stencil texture
  */
-IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
+GfxTexture * DX8Wrapper::_Create_DX8_ZTexture
 (
 	unsigned int width,
 	unsigned int height,
 	WW3DZFormat zformat,
 	MipCountType mip_level_count,
-	D3DPOOL pool
+	GFXPOOL pool
 )
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
-	IDirect3DTexture8* texture = nullptr;
+	GfxTexture* texture = nullptr;
 
-	D3DFORMAT zfmt=WW3DZFormat_To_D3DFormat(zformat);
+	GFXFORMAT zfmt=WW3DZFormat_To_D3DFormat(zformat);
 
 	unsigned ret=DX8Wrapper::_Get_D3D_Device8()->CreateTexture
 	(
 		width,
 		height,
 		mip_level_count,
-		D3DUSAGE_DEPTHSTENCIL,
+		GFXUSAGE_DEPTHSTENCIL,
 		zfmt,
 		pool,
 		&texture
 	);
 
-	if (ret==D3DERR_NOTAVAILABLE)
+	if (ret==GFXERR_NOTAVAILABLE)
 	{
 		Non_Fatal_Log_DX8_ErrorCode(ret,__FILE__,__LINE__);
 		return nullptr;
 	}
 
 	// If ran out of texture ram, try invalidating some textures and mesh cache.
-	if (ret==D3DERR_OUTOFVIDEOMEMORY)
+	if (ret==GFXERR_OUTOFVIDEOMEMORY)
 	{
 		WWDEBUG_SAY(("Error: Out of memory while creating render target. Trying to release assets..."));
 		// Free all textures that haven't been used in the last 5 seconds
@@ -2604,7 +2584,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
 			width,
 			height,
 			mip_level_count,
-			D3DUSAGE_DEPTHSTENCIL,
+			GFXUSAGE_DEPTHSTENCIL,
 			zfmt,
 			pool,
 			&texture
@@ -2618,7 +2598,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
 		{
 			WWDEBUG_SAY(("...Render target creation failed."));
 		}
-		if (ret==D3DERR_OUTOFVIDEOMEMORY)
+		if (ret==GFXERR_OUTOFVIDEOMEMORY)
 		{
 			Non_Fatal_Log_DX8_ErrorCode(ret,__FILE__,__LINE__);
 			return nullptr;
@@ -2638,23 +2618,23 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
 /*!
  * KJM create cube map texture
  */
-IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
+GfxCubeTexture* DX8Wrapper::_Create_DX8_Cube_Texture
 (
 	unsigned int width,
 	unsigned int height,
 	WW3DFormat format,
 	MipCountType mip_level_count,
-	D3DPOOL pool,
+	GFXPOOL pool,
 	bool rendertarget
 )
 {
 	WWASSERT(width==height);
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
-	IDirect3DCubeTexture8* texture=nullptr;
+	GfxCubeTexture* texture=nullptr;
 
 	// Paletted textures not supported!
-	WWASSERT(format!=D3DFMT_P8);
+	WWASSERT(format!=GFXFMT_P8);
 
 	// NOTE: If 'format' is not supported as a texture format, this function will find the closest
 	// format that is supported and use that instead.
@@ -2663,25 +2643,25 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 	// which case we return null.
 	if (rendertarget)
 	{
-		unsigned ret=D3DXCreateCubeTexture
+		unsigned ret=GfxCreateCubeTexture
 		(
 			DX8Wrapper::_Get_D3D_Device8(),
 			width,
 			mip_level_count,
-			D3DUSAGE_RENDERTARGET,
+			GFXUSAGE_RENDERTARGET,
 			WW3DFormat_To_D3DFormat(format),
 			pool,
 			&texture
 		);
 
-		if (ret==D3DERR_NOTAVAILABLE)
+		if (ret==GFXERR_NOTAVAILABLE)
 		{
 			Non_Fatal_Log_DX8_ErrorCode(ret,__FILE__,__LINE__);
 			return nullptr;
 		}
 
 		// If ran out of texture ram, try invalidating some textures and mesh cache.
-		if (ret==D3DERR_OUTOFVIDEOMEMORY)
+		if (ret==GFXERR_OUTOFVIDEOMEMORY)
 		{
 			WWDEBUG_SAY(("Error: Out of memory while creating render target. Trying to release assets..."));
 			// Free all textures that haven't been used in the last 5 seconds
@@ -2690,12 +2670,12 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 			// Invalidate the mesh cache
 			WW3D::_Invalidate_Mesh_Cache();
 
-			ret=D3DXCreateCubeTexture
+			ret=GfxCreateCubeTexture
 			(
 				DX8Wrapper::_Get_D3D_Device8(),
 				width,
 				mip_level_count,
-				D3DUSAGE_RENDERTARGET,
+				GFXUSAGE_RENDERTARGET,
 				WW3DFormat_To_D3DFormat(format),
 				pool,
 				&texture
@@ -2709,7 +2689,7 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 			{
 				WWDEBUG_SAY(("...Render target creation failed."));
 			}
-			if (ret==D3DERR_OUTOFVIDEOMEMORY)
+			if (ret==GFXERR_OUTOFVIDEOMEMORY)
 			{
 				Non_Fatal_Log_DX8_ErrorCode(ret,__FILE__,__LINE__);
 				return nullptr;
@@ -2725,7 +2705,7 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 	// We should never run out of video memory when allocating a non-rendertarget texture.
 	// However, it seems to happen sometimes when there are a lot of textures in memory and so
 	// if it happens we'll release assets and try again (anything is better than crashing).
-	unsigned ret=D3DXCreateCubeTexture
+	unsigned ret=GfxCreateCubeTexture
 	(
 		DX8Wrapper::_Get_D3D_Device8(),
 		width,
@@ -2737,7 +2717,7 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 	);
 
 	// If ran out of texture ram, try invalidating some textures and mesh cache.
-	if (ret==D3DERR_OUTOFVIDEOMEMORY)
+	if (ret==GFXERR_OUTOFVIDEOMEMORY)
 	{
 		WWDEBUG_SAY(("Error: Out of memory while creating texture. Trying to release assets..."));
 		// Free all textures that haven't been used in the last 5 seconds
@@ -2746,7 +2726,7 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 		// Invalidate the mesh cache
 		WW3D::_Invalidate_Mesh_Cache();
 
-		ret=D3DXCreateCubeTexture
+		ret=GfxCreateCubeTexture
 		(
 			DX8Wrapper::_Get_D3D_Device8(),
 			width,
@@ -2776,22 +2756,22 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 /*!
  * KJM create volume texture
  */
-IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
+GfxVolumeTexture* DX8Wrapper::_Create_DX8_Volume_Texture
 (
 	unsigned int width,
 	unsigned int height,
 	unsigned int depth,
 	WW3DFormat format,
 	MipCountType mip_level_count,
-	D3DPOOL pool
+	GFXPOOL pool
 )
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
-	IDirect3DVolumeTexture8* texture=nullptr;
+	GfxVolumeTexture* texture=nullptr;
 
 	// Paletted textures not supported!
-	WWASSERT(format!=D3DFMT_P8);
+	WWASSERT(format!=GFXFMT_P8);
 
 	// NOTE: If 'format' is not supported as a texture format, this function will find the closest
 	// format that is supported and use that instead.
@@ -2800,7 +2780,7 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 	// We should never run out of video memory when allocating a non-rendertarget texture.
 	// However, it seems to happen sometimes when there are a lot of textures in memory and so
 	// if it happens we'll release assets and try again (anything is better than crashing).
-	unsigned ret=D3DXCreateVolumeTexture
+	unsigned ret=GfxCreateVolumeTexture
 	(
 		DX8Wrapper::_Get_D3D_Device8(),
 		width,
@@ -2814,7 +2794,7 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 	);
 
 	// If ran out of texture ram, try invalidating some textures and mesh cache.
-	if (ret==D3DERR_OUTOFVIDEOMEMORY)
+	if (ret==GFXERR_OUTOFVIDEOMEMORY)
 	{
 		WWDEBUG_SAY(("Error: Out of memory while creating texture. Trying to release assets..."));
 		// Free all textures that haven't been used in the last 5 seconds
@@ -2823,7 +2803,7 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 		// Invalidate the mesh cache
 		WW3D::_Invalidate_Mesh_Cache();
 
-		ret=D3DXCreateVolumeTexture
+		ret=GfxCreateVolumeTexture
 		(
 			DX8Wrapper::_Get_D3D_Device8(),
 			width,
@@ -2853,36 +2833,36 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 }
 
 
-IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format)
+GfxSurface * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format)
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
 
-	IDirect3DSurface8 *surface = nullptr;
+	GfxSurface *surface = nullptr;
 
 	// Paletted surfaces not supported!
-	WWASSERT(format!=D3DFMT_P8);
+	WWASSERT(format!=GFXFMT_P8);
 
 	DX8CALL(CreateImageSurface(width, height, WW3DFormat_To_D3DFormat(format), &surface));
 
 	return surface;
 }
 
-IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(const char *filename_)
+GfxSurface * DX8Wrapper::_Create_DX8_Surface(const char *filename_)
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
 
-	// Note: Since there is no "D3DXCreateSurfaceFromFile" and no "GetSurfaceInfoFromFile" (the
+	// Note: Since there is no "GfxCreateSurfaceFromFile" and no "GetSurfaceInfoFromFile" (the
 	// latter is supposed to be added to D3DX in a future version), we create a texture from the
 	// file (w/o mipmaps), check that its surface is equal to the original file data (which it
 	// will not be if the file is not in a texture-supported format or size). If so, copy its
 	// surface (we might be able to just get its surface and add a ref to it but I'm not sure so
 	// I'm not going to risk it) and release the texture. If not, create a surface according to
-	// the file data and use D3DXLoadSurfaceFromFile. This is a horrible hack, but it saves us
+	// the file data and use GfxLoadSurfaceFromFile. This is a horrible hack, but it saves us
 	// having to write file loaders. Will fix this when D3DX provides us with the right functions.
 	// Create a surface the size of the file image data
-	IDirect3DSurface8 *surface = nullptr;
+	GfxSurface *surface = nullptr;
 
 	{
 
@@ -2951,7 +2931,7 @@ void DX8Wrapper::Compute_Caps(WW3DFormat display_format)
 }
 
 
-void DX8Wrapper::Set_Light(unsigned index, const D3DLIGHT8* light)
+void DX8Wrapper::Set_Light(unsigned index, const GFXLIGHT* light)
 {
 	if (light) {
 		render_state.Lights[index]=*light;
@@ -2965,25 +2945,25 @@ void DX8Wrapper::Set_Light(unsigned index, const D3DLIGHT8* light)
 
 void DX8Wrapper::Set_Light(unsigned index,const LightClass &light)
 {
-	D3DLIGHT8 dlight;
+	GFXLIGHT dlight;
 	Vector3 temp;
-	memset(&dlight,0,sizeof(D3DLIGHT8));
+	memset(&dlight,0,sizeof(GFXLIGHT));
 
 	switch (light.Get_Type())
 	{
 	case LightClass::POINT:
 		{
-			dlight.Type=D3DLIGHT_POINT;
+			dlight.Type=GFXLIGHT_POINT;
 		}
 		break;
 	case LightClass::DIRECTIONAL:
 		{
-			dlight.Type=D3DLIGHT_DIRECTIONAL;
+			dlight.Type=GFXLIGHT_DIRECTIONAL;
 		}
 		break;
 	case LightClass::SPOT:
 		{
-			dlight.Type=D3DLIGHT_SPOT;
+			dlight.Type=GFXLIGHT_SPOT;
 		}
 		break;
 	}
@@ -3010,10 +2990,10 @@ void DX8Wrapper::Set_Light(unsigned index,const LightClass &light)
 	dlight.Ambient.a=1.0f;
 
 	temp=light.Get_Position();
-	dlight.Position=*(D3DVECTOR*) &temp;
+	dlight.Position=*(GFXVECTOR*) &temp;
 
 	light.Get_Spot_Direction(temp);
-	dlight.Direction=*(D3DVECTOR*) &temp;
+	dlight.Direction=*(GFXVECTOR*) &temp;
 
 	dlight.Range=light.Get_Attenuation_Range();
 	dlight.Falloff=light.Get_Spot_Exponent();
@@ -3049,25 +3029,25 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* light_env)
 	{
 		int light_count = light_env->Get_Light_Count();
 		unsigned int color=Convert_Color(light_env->Get_Equivalent_Ambient(),0.0f);
-		if (RenderStates[D3DRS_AMBIENT]!=color)
+		if (RenderStates[GFXRS_AMBIENT]!=color)
 		{
-			Set_DX8_Render_State(D3DRS_AMBIENT,color);
+			Set_DX8_Render_State(GFXRS_AMBIENT,color);
 //buggy Radeon 9700 driver doesn't apply new ambient unless the material also changes.
 #if 1
 			render_state_changed|=MATERIAL_CHANGED;
 #endif
 		}
 
-		D3DLIGHT8 light;
+		GFXLIGHT light;
 		int l=0;
 		for (;l<light_count;++l) {
 
-			::ZeroMemory(&light, sizeof(D3DLIGHT8));
+			::ZeroMemory(&light, sizeof(GFXLIGHT));
 
-			light.Type=D3DLIGHT_DIRECTIONAL;
+			light.Type=GFXLIGHT_DIRECTIONAL;
 			(Vector3&)light.Diffuse=light_env->Get_Light_Diffuse(l);
 			Vector3 dir=-light_env->Get_Light_Direction(l);
-			light.Direction=(const D3DVECTOR&)(dir);
+			light.Direction=(const GFXVECTOR&)(dir);
 
 			// (gth) TODO: put specular into LightEnvironment?  Much work to be done on lights :-)'
 			if (l==0) {
@@ -3075,10 +3055,10 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* light_env)
 			}
 
 			if (light_env->isPointLight(l)) {
-				light.Type = D3DLIGHT_POINT;
+				light.Type = GFXLIGHT_POINT;
 				(Vector3&)light.Diffuse=light_env->getPointDiffuse(l);
 				(Vector3&)light.Ambient=light_env->getPointAmbient(l);
-				light.Position = (const D3DVECTOR&)light_env->getPointCenter(l);
+				light.Position = (const GFXVECTOR&)light_env->getPointCenter(l);
 				light.Range = light_env->getPointOrad(l);
 
 				// Inverse linear light 1/(1+D)
@@ -3118,16 +3098,16 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* light_env)
 */
 }
 
-IDirect3DSurface8 * DX8Wrapper::_Get_DX8_Front_Buffer()
+GfxSurface * DX8Wrapper::_Get_DX8_Front_Buffer()
 {
 	DX8_THREAD_ASSERT();
-	D3DDISPLAYMODE mode;
+	GFXDISPLAYMODE mode;
 
 	DX8CALL(GetDisplayMode(&mode));
 
-	IDirect3DSurface8 * fb=nullptr;
+	GfxSurface * fb=nullptr;
 
-	DX8CALL(CreateImageSurface(mode.Width,mode.Height,D3DFMT_A8R8G8B8,&fb));
+	DX8CALL(CreateImageSurface(mode.Width,mode.Height,GFXFMT_A8R8G8B8,&fb));
 
 	DX8CALL(GetFrontBuffer(fb));
 	return fb;
@@ -3137,9 +3117,9 @@ SurfaceClass * DX8Wrapper::_Get_DX8_Back_Buffer(unsigned int num)
 {
 	DX8_THREAD_ASSERT();
 
-	IDirect3DSurface8 * bb;
+	GfxSurface * bb;
 	SurfaceClass *surf=nullptr;
-	DX8CALL(GetBackBuffer(num,D3DBACKBUFFER_TYPE_MONO,&bb));
+	DX8CALL(GetBackBuffer(num,GFXBACKBUFFER_TYPE_MONO,&bb));
 	if (bb)
 	{
 		surf=NEW_REF(SurfaceClass,(bb));
@@ -3159,7 +3139,7 @@ DX8Wrapper::Create_Render_Target (int width, int height, WW3DFormat format)
 
 	// Use the current display format if format isn't specified
 	if (format==WW3D_FORMAT_UNKNOWN) {
-		D3DDISPLAYMODE mode;
+		GFXDISPLAYMODE mode;
 		DX8CALL(GetDisplayMode(&mode));
 		format=D3DFormat_To_WW3DFormat(mode.Format);
 	}
@@ -3173,7 +3153,7 @@ DX8Wrapper::Create_Render_Target (int width, int height, WW3DFormat format)
 	//
 	//	Note: We're going to force the width and height to be powers of two and equal
 	//
-	const D3DCAPS8& dx8caps=Get_Current_Caps()->Get_DX8_Caps();
+	const GFXCAPS& dx8caps=Get_Current_Caps()->Get_DX8_Caps();
 	float poweroftwosize = width;
 	if (height > 0 && height < width) {
 		poweroftwosize = height;
@@ -3229,7 +3209,7 @@ void DX8Wrapper::Create_Render_Target
 		*target=nullptr;
 		*depth_buffer=nullptr;
 		return;
-/*		D3DDISPLAYMODE mode;
+/*		GFXDISPLAYMODE mode;
 		DX8CALL(GetDisplayMode(&mode));
 		format=D3DFormat_To_WW3DFormat(mode.Format);*/
 	}
@@ -3243,7 +3223,7 @@ void DX8Wrapper::Create_Render_Target
 	}
 
 	//	Note: We're going to force the width and height to be powers of two and equal
-	const D3DCAPS8& dx8caps=Get_Current_Caps()->Get_DX8_Caps();
+	const GFXCAPS& dx8caps=Get_Current_Caps()->Get_DX8_Caps();
 	float poweroftwosize = width;
 	if (height > 0 && height < width)
 	{
@@ -3301,10 +3281,10 @@ void DX8Wrapper::Set_Render_Target_With_Z
 )
 {
 	WWASSERT(texture!=nullptr);
-	IDirect3DSurface8 * d3d_surf = texture->Get_D3D_Surface_Level();
+	GfxSurface * d3d_surf = texture->Get_D3D_Surface_Level();
 	WWASSERT(d3d_surf != nullptr);
 
-	IDirect3DSurface8* d3d_zbuf=nullptr;
+	GfxSurface* d3d_zbuf=nullptr;
 	if (ztexture!=nullptr)
 	{
 
@@ -3323,7 +3303,7 @@ void DX8Wrapper::Set_Render_Target_With_Z
 }
 
 void
-DX8Wrapper::Set_Render_Target(IDirect3DSwapChain8 *swap_chain)
+DX8Wrapper::Set_Render_Target(GfxSwapChain *swap_chain)
 {
 	DX8_THREAD_ASSERT();
 	WWASSERT (swap_chain != nullptr);
@@ -3331,8 +3311,8 @@ DX8Wrapper::Set_Render_Target(IDirect3DSwapChain8 *swap_chain)
 	//
 	//	Get the back buffer for the swap chain
 	//
-	LPDIRECT3DSURFACE8 render_target = nullptr;
-	swap_chain->GetBackBuffer (0, D3DBACKBUFFER_TYPE_MONO, &render_target);
+	GfxSurface* render_target = nullptr;
+	swap_chain->GetBackBuffer (0, GFXBACKBUFFER_TYPE_MONO, &render_target);
 
 	//
 	//	Set this back buffer as the render target
@@ -3351,7 +3331,7 @@ DX8Wrapper::Set_Render_Target(IDirect3DSwapChain8 *swap_chain)
 }
 
 void
-DX8Wrapper::Set_Render_Target(IDirect3DSurface8 *render_target, bool use_default_depth_buffer)
+DX8Wrapper::Set_Render_Target(GfxSurface *render_target, bool use_default_depth_buffer)
 {
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
@@ -3407,7 +3387,7 @@ DX8Wrapper::Set_Render_Target(IDirect3DSurface8 *render_target, bool use_default
 		//
 		if (DefaultDepthBuffer == nullptr)
 		{
-//		IDirect3DSurface8 *depth_buffer = nullptr;
+//		GfxSurface *depth_buffer = nullptr;
 			DX8CALL(GetDepthStencilSurface (&DefaultDepthBuffer));
 		}
 
@@ -3475,8 +3455,8 @@ DX8Wrapper::Set_Render_Target(IDirect3DSurface8 *render_target, bool use_default
 */
 void DX8Wrapper::Set_Render_Target
 (
-	IDirect3DSurface8* render_target,
-	IDirect3DSurface8* depth_buffer
+	GfxSurface* render_target,
+	GfxSurface* depth_buffer
 )
 {
 	DX8_THREAD_ASSERT();
@@ -3532,7 +3512,7 @@ void DX8Wrapper::Set_Render_Target
 		//
 		if (DefaultDepthBuffer == nullptr)
 		{
-//		IDirect3DSurface8 *depth_buffer = nullptr;
+//		GfxSurface *depth_buffer = nullptr;
 			DX8CALL(GetDepthStencilSurface (&DefaultDepthBuffer));
 		}
 
@@ -3581,7 +3561,7 @@ void DX8Wrapper::Set_Render_Target
 }
 
 
-IDirect3DSwapChain8 *
+GfxSwapChain *
 DX8Wrapper::Create_Additional_Swap_Chain (HWND render_window)
 {
 	DX8_Assert();
@@ -3589,23 +3569,23 @@ DX8Wrapper::Create_Additional_Swap_Chain (HWND render_window)
 	//
 	//	Configure the presentation parameters for a windowed render target
 	//
-	D3DPRESENT_PARAMETERS params				= { 0 };
+	GFXPRESENT_PARAMETERS params				= { 0 };
 	params.BackBufferFormat						= _PresentParameters.BackBufferFormat;
 	params.BackBufferCount						= 1;
-	params.MultiSampleType						= D3DMULTISAMPLE_NONE;
-	params.SwapEffect								= D3DSWAPEFFECT_COPY_VSYNC;
+	params.MultiSampleType						= GFXMULTISAMPLE_NONE;
+	params.SwapEffect								= GFXSWAPEFFECT_COPY_VSYNC;
 	params.hDeviceWindow							= render_window;
 	params.Windowed								= TRUE;
 	params.EnableAutoDepthStencil				= TRUE;
 	params.AutoDepthStencilFormat				= _PresentParameters.AutoDepthStencilFormat;
 	params.Flags									= 0;
-	params.FullScreen_RefreshRateInHz		= D3DPRESENT_RATE_DEFAULT;
-	params.FullScreen_PresentationInterval	= D3DPRESENT_INTERVAL_DEFAULT;
+	params.FullScreen_RefreshRateInHz		= GFXPRESENT_RATE_DEFAULT;
+	params.FullScreen_PresentationInterval	= GFXPRESENT_INTERVAL_DEFAULT;
 
 	//
 	//	Create the swap chain
 	//
-	IDirect3DSwapChain8 *swap_chain = nullptr;
+	GfxSwapChain *swap_chain = nullptr;
 	DX8CALL(CreateAdditionalSwapChain(&params, &swap_chain));
 	return swap_chain;
 }
@@ -3637,9 +3617,9 @@ void DX8Wrapper::Set_Gamma(float gamma,float bright,float contrast,bool calibrat
 	DX8_Assert();
 	DX8_RECORD_DX8_CALLS();
 
-	DWORD flag=(calibrate?D3DSGR_CALIBRATE:D3DSGR_NO_CALIBRATION);
+	DWORD flag=(calibrate?GFXSGR_CALIBRATE:GFXSGR_NO_CALIBRATION);
 
-	D3DGAMMARAMP ramp;
+	GFXGAMMARAMP ramp;
 	float			 limit;
 
 	// IML: I'm not really sure what the intent of the 'limit' variable is. It does not produce useful results for my purposes.
@@ -3678,7 +3658,7 @@ void DX8Wrapper::Set_Gamma(float gamma,float bright,float contrast,bool calibrat
 
 namespace wrapper
 {
-void D3DMatrixIdentity(D3DMATRIX* dxm)
+void D3DMatrixIdentity(GFXMATRIX* dxm)
 {
 	memset(dxm, 0, sizeof(*dxm));
 	dxm->_11 = 1.0f;
@@ -3713,122 +3693,122 @@ void DX8Wrapper::Apply_Default_State()
 	SNAPSHOT_SAY(("DX8Wrapper::Apply_Default_State()"));
 
 	// only set states used in game
-	Set_DX8_Render_State(D3DRS_ZENABLE, TRUE);
-//	Set_DX8_Render_State(D3DRS_FILLMODE, D3DFILL_SOLID);
-	Set_DX8_Render_State(D3DRS_SHADEMODE, D3DSHADE_GOURAUD);
-	//Set_DX8_Render_State(D3DRS_LINEPATTERN, 0);
-	Set_DX8_Render_State(D3DRS_ZWRITEENABLE, TRUE);
-	Set_DX8_Render_State(D3DRS_ALPHATESTENABLE, FALSE);
-	//Set_DX8_Render_State(D3DRS_LASTPIXEL, FALSE);
-	Set_DX8_Render_State(D3DRS_SRCBLEND, D3DBLEND_ONE);
-	Set_DX8_Render_State(D3DRS_DESTBLEND, D3DBLEND_ZERO);
-	Set_DX8_Render_State(D3DRS_CULLMODE, D3DCULL_CW);
-	Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
-	Set_DX8_Render_State(D3DRS_ALPHAREF, 0);
-	Set_DX8_Render_State(D3DRS_ALPHAFUNC, D3DCMP_LESSEQUAL);
-	Set_DX8_Render_State(D3DRS_DITHERENABLE, FALSE);
-	Set_DX8_Render_State(D3DRS_ALPHABLENDENABLE, FALSE);
-	Set_DX8_Render_State(D3DRS_FOGENABLE, FALSE);
-	Set_DX8_Render_State(D3DRS_SPECULARENABLE, FALSE);
-//	Set_DX8_Render_State(D3DRS_ZVISIBLE, FALSE);
-//	Set_DX8_Render_State(D3DRS_FOGCOLOR, 0);
-//	Set_DX8_Render_State(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
-//	Set_DX8_Render_State(D3DRS_FOGSTART, 0);
+	Set_DX8_Render_State(GFXRS_ZENABLE, TRUE);
+//	Set_DX8_Render_State(GFXRS_FILLMODE, GFXFILL_SOLID);
+	Set_DX8_Render_State(GFXRS_SHADEMODE, GFXSHADE_GOURAUD);
+	//Set_DX8_Render_State(GFXRS_LINEPATTERN, 0);
+	Set_DX8_Render_State(GFXRS_ZWRITEENABLE, TRUE);
+	Set_DX8_Render_State(GFXRS_ALPHATESTENABLE, FALSE);
+	//Set_DX8_Render_State(GFXRS_LASTPIXEL, FALSE);
+	Set_DX8_Render_State(GFXRS_SRCBLEND, GFXBLEND_ONE);
+	Set_DX8_Render_State(GFXRS_DESTBLEND, GFXBLEND_ZERO);
+	Set_DX8_Render_State(GFXRS_CULLMODE, GFXCULL_CW);
+	Set_DX8_Render_State(GFXRS_ZFUNC, GFXCMP_LESSEQUAL);
+	Set_DX8_Render_State(GFXRS_ALPHAREF, 0);
+	Set_DX8_Render_State(GFXRS_ALPHAFUNC, GFXCMP_LESSEQUAL);
+	Set_DX8_Render_State(GFXRS_DITHERENABLE, FALSE);
+	Set_DX8_Render_State(GFXRS_ALPHABLENDENABLE, FALSE);
+	Set_DX8_Render_State(GFXRS_FOGENABLE, FALSE);
+	Set_DX8_Render_State(GFXRS_SPECULARENABLE, FALSE);
+//	Set_DX8_Render_State(GFXRS_ZVISIBLE, FALSE);
+//	Set_DX8_Render_State(GFXRS_FOGCOLOR, 0);
+//	Set_DX8_Render_State(GFXRS_FOGTABLEMODE, GFXFOG_NONE);
+//	Set_DX8_Render_State(GFXRS_FOGSTART, 0);
 
-//	Set_DX8_Render_State(D3DRS_FOGEND, WWMath::Float_As_Int(1.0f));
-//	Set_DX8_Render_State(D3DRS_FOGDENSITY, WWMath::Float_As_Int(1.0f));
+//	Set_DX8_Render_State(GFXRS_FOGEND, WWMath::Float_As_Int(1.0f));
+//	Set_DX8_Render_State(GFXRS_FOGDENSITY, WWMath::Float_As_Int(1.0f));
 
-	//Set_DX8_Render_State(D3DRS_EDGEANTIALIAS, FALSE);
-	Set_DX8_Render_State(D3DRS_ZBIAS, 0);
-//	Set_DX8_Render_State(D3DRS_RANGEFOGENABLE, FALSE);
-	Set_DX8_Render_State(D3DRS_STENCILENABLE, FALSE);
-	Set_DX8_Render_State(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
-	Set_DX8_Render_State(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP);
-	Set_DX8_Render_State(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP);
-	Set_DX8_Render_State(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
-	Set_DX8_Render_State(D3DRS_STENCILREF, 0);
-	Set_DX8_Render_State(D3DRS_STENCILMASK, 0xffffffff);
-	Set_DX8_Render_State(D3DRS_STENCILWRITEMASK, 0xffffffff);
-	Set_DX8_Render_State(D3DRS_TEXTUREFACTOR, 0);
-/*	Set_DX8_Render_State(D3DRS_WRAP0, D3DWRAP_U| D3DWRAP_V);
-	Set_DX8_Render_State(D3DRS_WRAP1, D3DWRAP_U| D3DWRAP_V);
-	Set_DX8_Render_State(D3DRS_WRAP2, D3DWRAP_U| D3DWRAP_V);
-	Set_DX8_Render_State(D3DRS_WRAP3, D3DWRAP_U| D3DWRAP_V);
-	Set_DX8_Render_State(D3DRS_WRAP4, D3DWRAP_U| D3DWRAP_V);
-	Set_DX8_Render_State(D3DRS_WRAP5, D3DWRAP_U| D3DWRAP_V);
-	Set_DX8_Render_State(D3DRS_WRAP6, D3DWRAP_U| D3DWRAP_V);
-	Set_DX8_Render_State(D3DRS_WRAP7, D3DWRAP_U| D3DWRAP_V);*/
-	Set_DX8_Render_State(D3DRS_CLIPPING, TRUE);
-	Set_DX8_Render_State(D3DRS_LIGHTING, FALSE);
-	//Set_DX8_Render_State(D3DRS_AMBIENT, 0);
-//	Set_DX8_Render_State(D3DRS_FOGVERTEXMODE, D3DFOG_NONE);
-	Set_DX8_Render_State(D3DRS_COLORVERTEX, TRUE);
-/*	Set_DX8_Render_State(D3DRS_LOCALVIEWER, TRUE);
-	Set_DX8_Render_State(D3DRS_NORMALIZENORMALS, FALSE);
-	Set_DX8_Render_State(D3DRS_DIFFUSEMATERIALSOURCE, D3DMCS_COLOR1);
-	Set_DX8_Render_State(D3DRS_SPECULARMATERIALSOURCE, D3DMCS_COLOR2);
-	Set_DX8_Render_State(D3DRS_AMBIENTMATERIALSOURCE, D3DMCS_MATERIAL);
-	Set_DX8_Render_State(D3DRS_EMISSIVEMATERIALSOURCE, D3DMCS_MATERIAL);
-	Set_DX8_Render_State(D3DRS_VERTEXBLEND, D3DVBF_DISABLE);*/
-	//Set_DX8_Render_State(D3DRS_CLIPPLANEENABLE, 0);
-	Set_DX8_Render_State(D3DRS_SOFTWAREVERTEXPROCESSING, FALSE);
-	//Set_DX8_Render_State(D3DRS_POINTSIZE, 0x3f800000);
-	//Set_DX8_Render_State(D3DRS_POINTSIZE_MIN, 0);
-	//Set_DX8_Render_State(D3DRS_POINTSPRITEENABLE, FALSE);
-	//Set_DX8_Render_State(D3DRS_POINTSCALEENABLE, FALSE);
-	//Set_DX8_Render_State(D3DRS_POINTSCALE_A, 0);
-	//Set_DX8_Render_State(D3DRS_POINTSCALE_B, 0);
-	//Set_DX8_Render_State(D3DRS_POINTSCALE_C, 0);
-	//Set_DX8_Render_State(D3DRS_MULTISAMPLEANTIALIAS, TRUE);
-	//Set_DX8_Render_State(D3DRS_MULTISAMPLEMASK, 0xffffffff);
-	//Set_DX8_Render_State(D3DRS_PATCHEDGESTYLE, D3DPATCHEDGE_DISCRETE);
-	//Set_DX8_Render_State(D3DRS_PATCHSEGMENTS, 0x3f800000);
-	//Set_DX8_Render_State(D3DRS_DEBUGMONITORTOKEN, D3DDMT_ENABLE);
-	//Set_DX8_Render_State(D3DRS_POINTSIZE_MAX, Float_At_Int(64.0f));
-	//Set_DX8_Render_State(D3DRS_INDEXEDVERTEXBLENDENABLE, FALSE);
-	Set_DX8_Render_State(D3DRS_COLORWRITEENABLE, 0x0000000f);
-	//Set_DX8_Render_State(D3DRS_TWEENFACTOR, 0);
-	Set_DX8_Render_State(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-	//Set_DX8_Render_State(D3DRS_POSITIONORDER, D3DORDER_CUBIC);
-	//Set_DX8_Render_State(D3DRS_NORMALORDER, D3DORDER_LINEAR);
+	//Set_DX8_Render_State(GFXRS_EDGEANTIALIAS, FALSE);
+	Set_DX8_Render_State(GFXRS_ZBIAS, 0);
+//	Set_DX8_Render_State(GFXRS_RANGEFOGENABLE, FALSE);
+	Set_DX8_Render_State(GFXRS_STENCILENABLE, FALSE);
+	Set_DX8_Render_State(GFXRS_STENCILFAIL, GFXSTENCILOP_KEEP);
+	Set_DX8_Render_State(GFXRS_STENCILZFAIL, GFXSTENCILOP_KEEP);
+	Set_DX8_Render_State(GFXRS_STENCILPASS, GFXSTENCILOP_KEEP);
+	Set_DX8_Render_State(GFXRS_STENCILFUNC, GFXCMP_ALWAYS);
+	Set_DX8_Render_State(GFXRS_STENCILREF, 0);
+	Set_DX8_Render_State(GFXRS_STENCILMASK, 0xffffffff);
+	Set_DX8_Render_State(GFXRS_STENCILWRITEMASK, 0xffffffff);
+	Set_DX8_Render_State(GFXRS_TEXTUREFACTOR, 0);
+/*	Set_DX8_Render_State(GFXRS_WRAP0, GFXWRAP_U| GFXWRAP_V);
+	Set_DX8_Render_State(GFXRS_WRAP1, GFXWRAP_U| GFXWRAP_V);
+	Set_DX8_Render_State(GFXRS_WRAP2, GFXWRAP_U| GFXWRAP_V);
+	Set_DX8_Render_State(GFXRS_WRAP3, GFXWRAP_U| GFXWRAP_V);
+	Set_DX8_Render_State(GFXRS_WRAP4, GFXWRAP_U| GFXWRAP_V);
+	Set_DX8_Render_State(GFXRS_WRAP5, GFXWRAP_U| GFXWRAP_V);
+	Set_DX8_Render_State(GFXRS_WRAP6, GFXWRAP_U| GFXWRAP_V);
+	Set_DX8_Render_State(GFXRS_WRAP7, GFXWRAP_U| GFXWRAP_V);*/
+	Set_DX8_Render_State(GFXRS_CLIPPING, TRUE);
+	Set_DX8_Render_State(GFXRS_LIGHTING, FALSE);
+	//Set_DX8_Render_State(GFXRS_AMBIENT, 0);
+//	Set_DX8_Render_State(GFXRS_FOGVERTEXMODE, GFXFOG_NONE);
+	Set_DX8_Render_State(GFXRS_COLORVERTEX, TRUE);
+/*	Set_DX8_Render_State(GFXRS_LOCALVIEWER, TRUE);
+	Set_DX8_Render_State(GFXRS_NORMALIZENORMALS, FALSE);
+	Set_DX8_Render_State(GFXRS_DIFFUSEMATERIALSOURCE, GFXMCS_COLOR1);
+	Set_DX8_Render_State(GFXRS_SPECULARMATERIALSOURCE, GFXMCS_COLOR2);
+	Set_DX8_Render_State(GFXRS_AMBIENTMATERIALSOURCE, GFXMCS_MATERIAL);
+	Set_DX8_Render_State(GFXRS_EMISSIVEMATERIALSOURCE, GFXMCS_MATERIAL);
+	Set_DX8_Render_State(GFXRS_VERTEXBLEND, GFXVBF_DISABLE);*/
+	//Set_DX8_Render_State(GFXRS_CLIPPLANEENABLE, 0);
+	Set_DX8_Render_State(GFXRS_SOFTWAREVERTEXPROCESSING, FALSE);
+	//Set_DX8_Render_State(GFXRS_POINTSIZE, 0x3f800000);
+	//Set_DX8_Render_State(GFXRS_POINTSIZE_MIN, 0);
+	//Set_DX8_Render_State(GFXRS_POINTSPRITEENABLE, FALSE);
+	//Set_DX8_Render_State(GFXRS_POINTSCALEENABLE, FALSE);
+	//Set_DX8_Render_State(GFXRS_POINTSCALE_A, 0);
+	//Set_DX8_Render_State(GFXRS_POINTSCALE_B, 0);
+	//Set_DX8_Render_State(GFXRS_POINTSCALE_C, 0);
+	//Set_DX8_Render_State(GFXRS_MULTISAMPLEANTIALIAS, TRUE);
+	//Set_DX8_Render_State(GFXRS_MULTISAMPLEMASK, 0xffffffff);
+	//Set_DX8_Render_State(GFXRS_PATCHEDGESTYLE, GFXPATCHEDGE_DISCRETE);
+	//Set_DX8_Render_State(GFXRS_PATCHSEGMENTS, 0x3f800000);
+	//Set_DX8_Render_State(GFXRS_DEBUGMONITORTOKEN, GFXDMT_ENABLE);
+	//Set_DX8_Render_State(GFXRS_POINTSIZE_MAX, Float_At_Int(64.0f));
+	//Set_DX8_Render_State(GFXRS_INDEXEDVERTEXBLENDENABLE, FALSE);
+	Set_DX8_Render_State(GFXRS_COLORWRITEENABLE, 0x0000000f);
+	//Set_DX8_Render_State(GFXRS_TWEENFACTOR, 0);
+	Set_DX8_Render_State(GFXRS_BLENDOP, GFXBLENDOP_ADD);
+	//Set_DX8_Render_State(GFXRS_POSITIONORDER, GFXORDER_CUBIC);
+	//Set_DX8_Render_State(GFXRS_NORMALORDER, GFXORDER_LINEAR);
 
 	// disable TSS stages
 	int i;
 	for (i=0; i<CurrentCaps->Get_Max_Textures_Per_Pass(); i++)
 	{
-		Set_DX8_Texture_Stage_State(i, D3DTSS_COLOROP, D3DTOP_DISABLE);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_COLOROP, GFXTOP_DISABLE);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_COLORARG2, GFXTA_DIFFUSE);
 
-		Set_DX8_Texture_Stage_State(i, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_ALPHAOP, GFXTOP_DISABLE);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_ALPHAARG1, GFXTA_TEXTURE);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_ALPHAARG2, GFXTA_DIFFUSE);
 
-		/*Set_DX8_Texture_Stage_State(i, D3DTSS_BUMPENVMAT00, 0);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_BUMPENVMAT01, 0);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_BUMPENVMAT10, 0);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_BUMPENVMAT11, 0);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_BUMPENVLSCALE, 0);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_BUMPENVLOFFSET, 0);*/
+		/*Set_DX8_Texture_Stage_State(i, GFXTSS_BUMPENVMAT00, 0);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_BUMPENVMAT01, 0);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_BUMPENVMAT10, 0);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_BUMPENVMAT11, 0);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_BUMPENVLSCALE, 0);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_BUMPENVLOFFSET, 0);*/
 
-		Set_DX8_Texture_Stage_State(i, D3DTSS_TEXCOORDINDEX, i);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_TEXCOORDINDEX, i);
 
 
-		Set_DX8_Texture_Stage_State(i, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-		Set_DX8_Texture_Stage_State(i, D3DTSS_BORDERCOLOR, 0);
-//		Set_DX8_Texture_Stage_State(i, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-//		Set_DX8_Texture_Stage_State(i, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-//		Set_DX8_Texture_Stage_State(i, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
-//		Set_DX8_Texture_Stage_State(i, D3DTSS_MIPMAPLODBIAS, 0);
-//		Set_DX8_Texture_Stage_State(i, D3DTSS_MAXMIPLEVEL, 0);
-//		Set_DX8_Texture_Stage_State(i, D3DTSS_MAXANISOTROPY, 1);
-		//Set_DX8_Texture_Stage_State(i, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
-		//Set_DX8_Texture_Stage_State(i, D3DTSS_COLORARG0, D3DTA_CURRENT);
-		//Set_DX8_Texture_Stage_State(i, D3DTSS_ALPHAARG0, D3DTA_CURRENT);
-		//Set_DX8_Texture_Stage_State(i, D3DTSS_RESULTARG, D3DTA_CURRENT);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_ADDRESSU, GFXTADDRESS_WRAP);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_ADDRESSV, GFXTADDRESS_WRAP);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_BORDERCOLOR, 0);
+//		Set_DX8_Texture_Stage_State(i, GFXTSS_MAGFILTER, GFXTEXF_LINEAR);
+//		Set_DX8_Texture_Stage_State(i, GFXTSS_MINFILTER, GFXTEXF_LINEAR);
+//		Set_DX8_Texture_Stage_State(i, GFXTSS_MIPFILTER, GFXTEXF_LINEAR);
+//		Set_DX8_Texture_Stage_State(i, GFXTSS_MIPMAPLODBIAS, 0);
+//		Set_DX8_Texture_Stage_State(i, GFXTSS_MAXMIPLEVEL, 0);
+//		Set_DX8_Texture_Stage_State(i, GFXTSS_MAXANISOTROPY, 1);
+		//Set_DX8_Texture_Stage_State(i, GFXTSS_ADDRESSW, GFXTADDRESS_WRAP);
+		//Set_DX8_Texture_Stage_State(i, GFXTSS_COLORARG0, GFXTA_CURRENT);
+		//Set_DX8_Texture_Stage_State(i, GFXTSS_ALPHAARG0, GFXTA_CURRENT);
+		//Set_DX8_Texture_Stage_State(i, GFXTSS_RESULTARG, GFXTA_CURRENT);
 
-		Set_DX8_Texture_Stage_State(i, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+		Set_DX8_Texture_Stage_State(i, GFXTSS_TEXTURETRANSFORMFLAGS, GFXTTFF_DISABLE);
 		Set_Texture(i,nullptr);
 	}
 
@@ -3855,263 +3835,263 @@ void DX8Wrapper::Apply_Default_State()
 	ShaderClass::Invalidate();
 }
 
-const char* DX8Wrapper::Get_DX8_Render_State_Name(D3DRENDERSTATETYPE state)
+const char* DX8Wrapper::Get_DX8_Render_State_Name(GFXRENDERSTATETYPE state)
 {
 	switch (state) {
-	case D3DRS_ZENABLE                       : return "D3DRS_ZENABLE";
-	case D3DRS_FILLMODE                      : return "D3DRS_FILLMODE";
-	case D3DRS_SHADEMODE                     : return "D3DRS_SHADEMODE";
-	case D3DRS_LINEPATTERN                   : return "D3DRS_LINEPATTERN";
-	case D3DRS_ZWRITEENABLE                  : return "D3DRS_ZWRITEENABLE";
-	case D3DRS_ALPHATESTENABLE               : return "D3DRS_ALPHATESTENABLE";
-	case D3DRS_LASTPIXEL                     : return "D3DRS_LASTPIXEL";
-	case D3DRS_SRCBLEND                      : return "D3DRS_SRCBLEND";
-	case D3DRS_DESTBLEND                     : return "D3DRS_DESTBLEND";
-	case D3DRS_CULLMODE                      : return "D3DRS_CULLMODE";
-	case D3DRS_ZFUNC                         : return "D3DRS_ZFUNC";
-	case D3DRS_ALPHAREF                      : return "D3DRS_ALPHAREF";
-	case D3DRS_ALPHAFUNC                     : return "D3DRS_ALPHAFUNC";
-	case D3DRS_DITHERENABLE                  : return "D3DRS_DITHERENABLE";
-	case D3DRS_ALPHABLENDENABLE              : return "D3DRS_ALPHABLENDENABLE";
-	case D3DRS_FOGENABLE                     : return "D3DRS_FOGENABLE";
-	case D3DRS_SPECULARENABLE                : return "D3DRS_SPECULARENABLE";
-	case D3DRS_ZVISIBLE                      : return "D3DRS_ZVISIBLE";
-	case D3DRS_FOGCOLOR                      : return "D3DRS_FOGCOLOR";
-	case D3DRS_FOGTABLEMODE                  : return "D3DRS_FOGTABLEMODE";
-	case D3DRS_FOGSTART                      : return "D3DRS_FOGSTART";
-	case D3DRS_FOGEND                        : return "D3DRS_FOGEND";
-	case D3DRS_FOGDENSITY                    : return "D3DRS_FOGDENSITY";
-	case D3DRS_EDGEANTIALIAS                 : return "D3DRS_EDGEANTIALIAS";
-	case D3DRS_ZBIAS                         : return "D3DRS_ZBIAS";
-	case D3DRS_RANGEFOGENABLE                : return "D3DRS_RANGEFOGENABLE";
-	case D3DRS_STENCILENABLE                 : return "D3DRS_STENCILENABLE";
-	case D3DRS_STENCILFAIL                   : return "D3DRS_STENCILFAIL";
-	case D3DRS_STENCILZFAIL                  : return "D3DRS_STENCILZFAIL";
-	case D3DRS_STENCILPASS                   : return "D3DRS_STENCILPASS";
-	case D3DRS_STENCILFUNC                   : return "D3DRS_STENCILFUNC";
-	case D3DRS_STENCILREF                    : return "D3DRS_STENCILREF";
-	case D3DRS_STENCILMASK                   : return "D3DRS_STENCILMASK";
-	case D3DRS_STENCILWRITEMASK              : return "D3DRS_STENCILWRITEMASK";
-	case D3DRS_TEXTUREFACTOR                 : return "D3DRS_TEXTUREFACTOR";
-	case D3DRS_WRAP0                         : return "D3DRS_WRAP0";
-	case D3DRS_WRAP1                         : return "D3DRS_WRAP1";
-	case D3DRS_WRAP2                         : return "D3DRS_WRAP2";
-	case D3DRS_WRAP3                         : return "D3DRS_WRAP3";
-	case D3DRS_WRAP4                         : return "D3DRS_WRAP4";
-	case D3DRS_WRAP5                         : return "D3DRS_WRAP5";
-	case D3DRS_WRAP6                         : return "D3DRS_WRAP6";
-	case D3DRS_WRAP7                         : return "D3DRS_WRAP7";
-	case D3DRS_CLIPPING                      : return "D3DRS_CLIPPING";
-	case D3DRS_LIGHTING                      : return "D3DRS_LIGHTING";
-	case D3DRS_AMBIENT                       : return "D3DRS_AMBIENT";
-	case D3DRS_FOGVERTEXMODE                 : return "D3DRS_FOGVERTEXMODE";
-	case D3DRS_COLORVERTEX                   : return "D3DRS_COLORVERTEX";
-	case D3DRS_LOCALVIEWER                   : return "D3DRS_LOCALVIEWER";
-	case D3DRS_NORMALIZENORMALS              : return "D3DRS_NORMALIZENORMALS";
-	case D3DRS_DIFFUSEMATERIALSOURCE         : return "D3DRS_DIFFUSEMATERIALSOURCE";
-	case D3DRS_SPECULARMATERIALSOURCE        : return "D3DRS_SPECULARMATERIALSOURCE";
-	case D3DRS_AMBIENTMATERIALSOURCE         : return "D3DRS_AMBIENTMATERIALSOURCE";
-	case D3DRS_EMISSIVEMATERIALSOURCE        : return "D3DRS_EMISSIVEMATERIALSOURCE";
-	case D3DRS_VERTEXBLEND                   : return "D3DRS_VERTEXBLEND";
-	case D3DRS_CLIPPLANEENABLE               : return "D3DRS_CLIPPLANEENABLE";
-	case D3DRS_SOFTWAREVERTEXPROCESSING      : return "D3DRS_SOFTWAREVERTEXPROCESSING";
-	case D3DRS_POINTSIZE                     : return "D3DRS_POINTSIZE";
-	case D3DRS_POINTSIZE_MIN                 : return "D3DRS_POINTSIZE_MIN";
-	case D3DRS_POINTSPRITEENABLE             : return "D3DRS_POINTSPRITEENABLE";
-	case D3DRS_POINTSCALEENABLE              : return "D3DRS_POINTSCALEENABLE";
-	case D3DRS_POINTSCALE_A                  : return "D3DRS_POINTSCALE_A";
-	case D3DRS_POINTSCALE_B                  : return "D3DRS_POINTSCALE_B";
-	case D3DRS_POINTSCALE_C                  : return "D3DRS_POINTSCALE_C";
-	case D3DRS_MULTISAMPLEANTIALIAS          : return "D3DRS_MULTISAMPLEANTIALIAS";
-	case D3DRS_MULTISAMPLEMASK               : return "D3DRS_MULTISAMPLEMASK";
-	case D3DRS_PATCHEDGESTYLE                : return "D3DRS_PATCHEDGESTYLE";
-	case D3DRS_PATCHSEGMENTS                 : return "D3DRS_PATCHSEGMENTS";
-	case D3DRS_DEBUGMONITORTOKEN             : return "D3DRS_DEBUGMONITORTOKEN";
-	case D3DRS_POINTSIZE_MAX                 : return "D3DRS_POINTSIZE_MAX";
-	case D3DRS_INDEXEDVERTEXBLENDENABLE      : return "D3DRS_INDEXEDVERTEXBLENDENABLE";
-	case D3DRS_COLORWRITEENABLE              : return "D3DRS_COLORWRITEENABLE";
-	case D3DRS_TWEENFACTOR                   : return "D3DRS_TWEENFACTOR";
-	case D3DRS_BLENDOP                       : return "D3DRS_BLENDOP";
-//	case D3DRS_POSITIONORDER                 : return "D3DRS_POSITIONORDER";
-//	case D3DRS_NORMALORDER                   : return "D3DRS_NORMALORDER";
+	case GFXRS_ZENABLE                       : return "GFXRS_ZENABLE";
+	case GFXRS_FILLMODE                      : return "GFXRS_FILLMODE";
+	case GFXRS_SHADEMODE                     : return "GFXRS_SHADEMODE";
+	case GFXRS_LINEPATTERN                   : return "GFXRS_LINEPATTERN";
+	case GFXRS_ZWRITEENABLE                  : return "GFXRS_ZWRITEENABLE";
+	case GFXRS_ALPHATESTENABLE               : return "GFXRS_ALPHATESTENABLE";
+	case GFXRS_LASTPIXEL                     : return "GFXRS_LASTPIXEL";
+	case GFXRS_SRCBLEND                      : return "GFXRS_SRCBLEND";
+	case GFXRS_DESTBLEND                     : return "GFXRS_DESTBLEND";
+	case GFXRS_CULLMODE                      : return "GFXRS_CULLMODE";
+	case GFXRS_ZFUNC                         : return "GFXRS_ZFUNC";
+	case GFXRS_ALPHAREF                      : return "GFXRS_ALPHAREF";
+	case GFXRS_ALPHAFUNC                     : return "GFXRS_ALPHAFUNC";
+	case GFXRS_DITHERENABLE                  : return "GFXRS_DITHERENABLE";
+	case GFXRS_ALPHABLENDENABLE              : return "GFXRS_ALPHABLENDENABLE";
+	case GFXRS_FOGENABLE                     : return "GFXRS_FOGENABLE";
+	case GFXRS_SPECULARENABLE                : return "GFXRS_SPECULARENABLE";
+	case GFXRS_ZVISIBLE                      : return "GFXRS_ZVISIBLE";
+	case GFXRS_FOGCOLOR                      : return "GFXRS_FOGCOLOR";
+	case GFXRS_FOGTABLEMODE                  : return "GFXRS_FOGTABLEMODE";
+	case GFXRS_FOGSTART                      : return "GFXRS_FOGSTART";
+	case GFXRS_FOGEND                        : return "GFXRS_FOGEND";
+	case GFXRS_FOGDENSITY                    : return "GFXRS_FOGDENSITY";
+	case GFXRS_EDGEANTIALIAS                 : return "GFXRS_EDGEANTIALIAS";
+	case GFXRS_ZBIAS                         : return "GFXRS_ZBIAS";
+	case GFXRS_RANGEFOGENABLE                : return "GFXRS_RANGEFOGENABLE";
+	case GFXRS_STENCILENABLE                 : return "GFXRS_STENCILENABLE";
+	case GFXRS_STENCILFAIL                   : return "GFXRS_STENCILFAIL";
+	case GFXRS_STENCILZFAIL                  : return "GFXRS_STENCILZFAIL";
+	case GFXRS_STENCILPASS                   : return "GFXRS_STENCILPASS";
+	case GFXRS_STENCILFUNC                   : return "GFXRS_STENCILFUNC";
+	case GFXRS_STENCILREF                    : return "GFXRS_STENCILREF";
+	case GFXRS_STENCILMASK                   : return "GFXRS_STENCILMASK";
+	case GFXRS_STENCILWRITEMASK              : return "GFXRS_STENCILWRITEMASK";
+	case GFXRS_TEXTUREFACTOR                 : return "GFXRS_TEXTUREFACTOR";
+	case GFXRS_WRAP0                         : return "GFXRS_WRAP0";
+	case GFXRS_WRAP1                         : return "GFXRS_WRAP1";
+	case GFXRS_WRAP2                         : return "GFXRS_WRAP2";
+	case GFXRS_WRAP3                         : return "GFXRS_WRAP3";
+	case GFXRS_WRAP4                         : return "GFXRS_WRAP4";
+	case GFXRS_WRAP5                         : return "GFXRS_WRAP5";
+	case GFXRS_WRAP6                         : return "GFXRS_WRAP6";
+	case GFXRS_WRAP7                         : return "GFXRS_WRAP7";
+	case GFXRS_CLIPPING                      : return "GFXRS_CLIPPING";
+	case GFXRS_LIGHTING                      : return "GFXRS_LIGHTING";
+	case GFXRS_AMBIENT                       : return "GFXRS_AMBIENT";
+	case GFXRS_FOGVERTEXMODE                 : return "GFXRS_FOGVERTEXMODE";
+	case GFXRS_COLORVERTEX                   : return "GFXRS_COLORVERTEX";
+	case GFXRS_LOCALVIEWER                   : return "GFXRS_LOCALVIEWER";
+	case GFXRS_NORMALIZENORMALS              : return "GFXRS_NORMALIZENORMALS";
+	case GFXRS_DIFFUSEMATERIALSOURCE         : return "GFXRS_DIFFUSEMATERIALSOURCE";
+	case GFXRS_SPECULARMATERIALSOURCE        : return "GFXRS_SPECULARMATERIALSOURCE";
+	case GFXRS_AMBIENTMATERIALSOURCE         : return "GFXRS_AMBIENTMATERIALSOURCE";
+	case GFXRS_EMISSIVEMATERIALSOURCE        : return "GFXRS_EMISSIVEMATERIALSOURCE";
+	case GFXRS_VERTEXBLEND                   : return "GFXRS_VERTEXBLEND";
+	case GFXRS_CLIPPLANEENABLE               : return "GFXRS_CLIPPLANEENABLE";
+	case GFXRS_SOFTWAREVERTEXPROCESSING      : return "GFXRS_SOFTWAREVERTEXPROCESSING";
+	case GFXRS_POINTSIZE                     : return "GFXRS_POINTSIZE";
+	case GFXRS_POINTSIZE_MIN                 : return "GFXRS_POINTSIZE_MIN";
+	case GFXRS_POINTSPRITEENABLE             : return "GFXRS_POINTSPRITEENABLE";
+	case GFXRS_POINTSCALEENABLE              : return "GFXRS_POINTSCALEENABLE";
+	case GFXRS_POINTSCALE_A                  : return "GFXRS_POINTSCALE_A";
+	case GFXRS_POINTSCALE_B                  : return "GFXRS_POINTSCALE_B";
+	case GFXRS_POINTSCALE_C                  : return "GFXRS_POINTSCALE_C";
+	case GFXRS_MULTISAMPLEANTIALIAS          : return "GFXRS_MULTISAMPLEANTIALIAS";
+	case GFXRS_MULTISAMPLEMASK               : return "GFXRS_MULTISAMPLEMASK";
+	case GFXRS_PATCHEDGESTYLE                : return "GFXRS_PATCHEDGESTYLE";
+	case GFXRS_PATCHSEGMENTS                 : return "GFXRS_PATCHSEGMENTS";
+	case GFXRS_DEBUGMONITORTOKEN             : return "GFXRS_DEBUGMONITORTOKEN";
+	case GFXRS_POINTSIZE_MAX                 : return "GFXRS_POINTSIZE_MAX";
+	case GFXRS_INDEXEDVERTEXBLENDENABLE      : return "GFXRS_INDEXEDVERTEXBLENDENABLE";
+	case GFXRS_COLORWRITEENABLE              : return "GFXRS_COLORWRITEENABLE";
+	case GFXRS_TWEENFACTOR                   : return "GFXRS_TWEENFACTOR";
+	case GFXRS_BLENDOP                       : return "GFXRS_BLENDOP";
+//	case GFXRS_POSITIONORDER                 : return "GFXRS_POSITIONORDER";
+//	case GFXRS_NORMALORDER                   : return "GFXRS_NORMALORDER";
 	default											  : return "UNKNOWN";
 	}
 }
 
-const char* DX8Wrapper::Get_DX8_Texture_Stage_State_Name(D3DTEXTURESTAGESTATETYPE state)
+const char* DX8Wrapper::Get_DX8_Texture_Stage_State_Name(GFXTEXTURESTAGESTATETYPE state)
 {
 	switch (state) {
-	case D3DTSS_COLOROP                   : return "D3DTSS_COLOROP";
-	case D3DTSS_COLORARG1                 : return "D3DTSS_COLORARG1";
-	case D3DTSS_COLORARG2                 : return "D3DTSS_COLORARG2";
-	case D3DTSS_ALPHAOP                   : return "D3DTSS_ALPHAOP";
-	case D3DTSS_ALPHAARG1                 : return "D3DTSS_ALPHAARG1";
-	case D3DTSS_ALPHAARG2                 : return "D3DTSS_ALPHAARG2";
-	case D3DTSS_BUMPENVMAT00              : return "D3DTSS_BUMPENVMAT00";
-	case D3DTSS_BUMPENVMAT01              : return "D3DTSS_BUMPENVMAT01";
-	case D3DTSS_BUMPENVMAT10              : return "D3DTSS_BUMPENVMAT10";
-	case D3DTSS_BUMPENVMAT11              : return "D3DTSS_BUMPENVMAT11";
-	case D3DTSS_TEXCOORDINDEX             : return "D3DTSS_TEXCOORDINDEX";
-	case D3DTSS_ADDRESSU                  : return "D3DTSS_ADDRESSU";
-	case D3DTSS_ADDRESSV                  : return "D3DTSS_ADDRESSV";
-	case D3DTSS_BORDERCOLOR               : return "D3DTSS_BORDERCOLOR";
-	case D3DTSS_MAGFILTER                 : return "D3DTSS_MAGFILTER";
-	case D3DTSS_MINFILTER                 : return "D3DTSS_MINFILTER";
-	case D3DTSS_MIPFILTER                 : return "D3DTSS_MIPFILTER";
-	case D3DTSS_MIPMAPLODBIAS             : return "D3DTSS_MIPMAPLODBIAS";
-	case D3DTSS_MAXMIPLEVEL               : return "D3DTSS_MAXMIPLEVEL";
-	case D3DTSS_MAXANISOTROPY             : return "D3DTSS_MAXANISOTROPY";
-	case D3DTSS_BUMPENVLSCALE             : return "D3DTSS_BUMPENVLSCALE";
-	case D3DTSS_BUMPENVLOFFSET            : return "D3DTSS_BUMPENVLOFFSET";
-	case D3DTSS_TEXTURETRANSFORMFLAGS     : return "D3DTSS_TEXTURETRANSFORMFLAGS";
-	case D3DTSS_ADDRESSW                  : return "D3DTSS_ADDRESSW";
-	case D3DTSS_COLORARG0                 : return "D3DTSS_COLORARG0";
-	case D3DTSS_ALPHAARG0                 : return "D3DTSS_ALPHAARG0";
-	case D3DTSS_RESULTARG                 : return "D3DTSS_RESULTARG";
+	case GFXTSS_COLOROP                   : return "GFXTSS_COLOROP";
+	case GFXTSS_COLORARG1                 : return "GFXTSS_COLORARG1";
+	case GFXTSS_COLORARG2                 : return "GFXTSS_COLORARG2";
+	case GFXTSS_ALPHAOP                   : return "GFXTSS_ALPHAOP";
+	case GFXTSS_ALPHAARG1                 : return "GFXTSS_ALPHAARG1";
+	case GFXTSS_ALPHAARG2                 : return "GFXTSS_ALPHAARG2";
+	case GFXTSS_BUMPENVMAT00              : return "GFXTSS_BUMPENVMAT00";
+	case GFXTSS_BUMPENVMAT01              : return "GFXTSS_BUMPENVMAT01";
+	case GFXTSS_BUMPENVMAT10              : return "GFXTSS_BUMPENVMAT10";
+	case GFXTSS_BUMPENVMAT11              : return "GFXTSS_BUMPENVMAT11";
+	case GFXTSS_TEXCOORDINDEX             : return "GFXTSS_TEXCOORDINDEX";
+	case GFXTSS_ADDRESSU                  : return "GFXTSS_ADDRESSU";
+	case GFXTSS_ADDRESSV                  : return "GFXTSS_ADDRESSV";
+	case GFXTSS_BORDERCOLOR               : return "GFXTSS_BORDERCOLOR";
+	case GFXTSS_MAGFILTER                 : return "GFXTSS_MAGFILTER";
+	case GFXTSS_MINFILTER                 : return "GFXTSS_MINFILTER";
+	case GFXTSS_MIPFILTER                 : return "GFXTSS_MIPFILTER";
+	case GFXTSS_MIPMAPLODBIAS             : return "GFXTSS_MIPMAPLODBIAS";
+	case GFXTSS_MAXMIPLEVEL               : return "GFXTSS_MAXMIPLEVEL";
+	case GFXTSS_MAXANISOTROPY             : return "GFXTSS_MAXANISOTROPY";
+	case GFXTSS_BUMPENVLSCALE             : return "GFXTSS_BUMPENVLSCALE";
+	case GFXTSS_BUMPENVLOFFSET            : return "GFXTSS_BUMPENVLOFFSET";
+	case GFXTSS_TEXTURETRANSFORMFLAGS     : return "GFXTSS_TEXTURETRANSFORMFLAGS";
+	case GFXTSS_ADDRESSW                  : return "GFXTSS_ADDRESSW";
+	case GFXTSS_COLORARG0                 : return "GFXTSS_COLORARG0";
+	case GFXTSS_ALPHAARG0                 : return "GFXTSS_ALPHAARG0";
+	case GFXTSS_RESULTARG                 : return "GFXTSS_RESULTARG";
 	default										  : return "UNKNOWN";
 	}
 }
 
-void DX8Wrapper::Get_DX8_Render_State_Value_Name(StringClass& name, D3DRENDERSTATETYPE state, unsigned value)
+void DX8Wrapper::Get_DX8_Render_State_Value_Name(StringClass& name, GFXRENDERSTATETYPE state, unsigned value)
 {
 	switch (state) {
-	case D3DRS_ZENABLE:
+	case GFXRS_ZENABLE:
 		name=Get_DX8_ZBuffer_Type_Name(value);
 		break;
 
-	case D3DRS_FILLMODE:
+	case GFXRS_FILLMODE:
 		name=Get_DX8_Fill_Mode_Name(value);
 		break;
 
-	case D3DRS_SHADEMODE:
+	case GFXRS_SHADEMODE:
 		name=Get_DX8_Shade_Mode_Name(value);
 		break;
 
-	case D3DRS_LINEPATTERN:
-	case D3DRS_FOGCOLOR:
-	case D3DRS_ALPHAREF:
-	case D3DRS_STENCILMASK:
-	case D3DRS_STENCILWRITEMASK:
-	case D3DRS_TEXTUREFACTOR:
-	case D3DRS_AMBIENT:
-	case D3DRS_CLIPPLANEENABLE:
-	case D3DRS_MULTISAMPLEMASK:
+	case GFXRS_LINEPATTERN:
+	case GFXRS_FOGCOLOR:
+	case GFXRS_ALPHAREF:
+	case GFXRS_STENCILMASK:
+	case GFXRS_STENCILWRITEMASK:
+	case GFXRS_TEXTUREFACTOR:
+	case GFXRS_AMBIENT:
+	case GFXRS_CLIPPLANEENABLE:
+	case GFXRS_MULTISAMPLEMASK:
 		name.Format("0x%x",value);
 		break;
 
-	case D3DRS_ZWRITEENABLE:
-	case D3DRS_ALPHATESTENABLE:
-	case D3DRS_LASTPIXEL:
-	case D3DRS_DITHERENABLE:
-	case D3DRS_ALPHABLENDENABLE:
-	case D3DRS_FOGENABLE:
-	case D3DRS_SPECULARENABLE:
-	case D3DRS_STENCILENABLE:
-	case D3DRS_RANGEFOGENABLE:
-	case D3DRS_EDGEANTIALIAS:
-	case D3DRS_CLIPPING:
-	case D3DRS_LIGHTING:
-	case D3DRS_COLORVERTEX:
-	case D3DRS_LOCALVIEWER:
-	case D3DRS_NORMALIZENORMALS:
-	case D3DRS_SOFTWAREVERTEXPROCESSING:
-	case D3DRS_POINTSPRITEENABLE:
-	case D3DRS_POINTSCALEENABLE:
-	case D3DRS_MULTISAMPLEANTIALIAS:
-	case D3DRS_INDEXEDVERTEXBLENDENABLE:
+	case GFXRS_ZWRITEENABLE:
+	case GFXRS_ALPHATESTENABLE:
+	case GFXRS_LASTPIXEL:
+	case GFXRS_DITHERENABLE:
+	case GFXRS_ALPHABLENDENABLE:
+	case GFXRS_FOGENABLE:
+	case GFXRS_SPECULARENABLE:
+	case GFXRS_STENCILENABLE:
+	case GFXRS_RANGEFOGENABLE:
+	case GFXRS_EDGEANTIALIAS:
+	case GFXRS_CLIPPING:
+	case GFXRS_LIGHTING:
+	case GFXRS_COLORVERTEX:
+	case GFXRS_LOCALVIEWER:
+	case GFXRS_NORMALIZENORMALS:
+	case GFXRS_SOFTWAREVERTEXPROCESSING:
+	case GFXRS_POINTSPRITEENABLE:
+	case GFXRS_POINTSCALEENABLE:
+	case GFXRS_MULTISAMPLEANTIALIAS:
+	case GFXRS_INDEXEDVERTEXBLENDENABLE:
 		name=value ? "TRUE" : "FALSE";
 		break;
 
-	case D3DRS_SRCBLEND:
-	case D3DRS_DESTBLEND:
+	case GFXRS_SRCBLEND:
+	case GFXRS_DESTBLEND:
 		name=Get_DX8_Blend_Name(value);
 		break;
 
-	case D3DRS_CULLMODE:
+	case GFXRS_CULLMODE:
 		name=Get_DX8_Cull_Mode_Name(value);
 		break;
 
-	case D3DRS_ZFUNC:
-	case D3DRS_ALPHAFUNC:
-	case D3DRS_STENCILFUNC:
+	case GFXRS_ZFUNC:
+	case GFXRS_ALPHAFUNC:
+	case GFXRS_STENCILFUNC:
 		name=Get_DX8_Cmp_Func_Name(value);
 		break;
 
-	case D3DRS_ZVISIBLE:
+	case GFXRS_ZVISIBLE:
 		name="NOTSUPPORTED";
 		break;
 
-	case D3DRS_FOGTABLEMODE:
-	case D3DRS_FOGVERTEXMODE:
+	case GFXRS_FOGTABLEMODE:
+	case GFXRS_FOGVERTEXMODE:
 		name=Get_DX8_Fog_Mode_Name(value);
 		break;
 
-	case D3DRS_FOGSTART:
-	case D3DRS_FOGEND:
-	case D3DRS_FOGDENSITY:
-	case D3DRS_POINTSIZE:
-	case D3DRS_POINTSIZE_MIN:
-	case D3DRS_POINTSCALE_A:
-	case D3DRS_POINTSCALE_B:
-	case D3DRS_POINTSCALE_C:
-	case D3DRS_PATCHSEGMENTS:
-	case D3DRS_POINTSIZE_MAX:
-	case D3DRS_TWEENFACTOR:
+	case GFXRS_FOGSTART:
+	case GFXRS_FOGEND:
+	case GFXRS_FOGDENSITY:
+	case GFXRS_POINTSIZE:
+	case GFXRS_POINTSIZE_MIN:
+	case GFXRS_POINTSCALE_A:
+	case GFXRS_POINTSCALE_B:
+	case GFXRS_POINTSCALE_C:
+	case GFXRS_PATCHSEGMENTS:
+	case GFXRS_POINTSIZE_MAX:
+	case GFXRS_TWEENFACTOR:
 		name.Format("%f",*(float*)&value);
 		break;
 
-	case D3DRS_ZBIAS:
-	case D3DRS_STENCILREF:
+	case GFXRS_ZBIAS:
+	case GFXRS_STENCILREF:
 		name.Format("%d",value);
 		break;
 
-	case D3DRS_STENCILFAIL:
-	case D3DRS_STENCILZFAIL:
-	case D3DRS_STENCILPASS:
+	case GFXRS_STENCILFAIL:
+	case GFXRS_STENCILZFAIL:
+	case GFXRS_STENCILPASS:
 		name=Get_DX8_Stencil_Op_Name(value);
 		break;
 
-	case D3DRS_WRAP0:
-	case D3DRS_WRAP1:
-	case D3DRS_WRAP2:
-	case D3DRS_WRAP3:
-	case D3DRS_WRAP4:
-	case D3DRS_WRAP5:
-	case D3DRS_WRAP6:
-	case D3DRS_WRAP7:
+	case GFXRS_WRAP0:
+	case GFXRS_WRAP1:
+	case GFXRS_WRAP2:
+	case GFXRS_WRAP3:
+	case GFXRS_WRAP4:
+	case GFXRS_WRAP5:
+	case GFXRS_WRAP6:
+	case GFXRS_WRAP7:
 		name="0";
-		if (value&D3DWRAP_U) name+="|D3DWRAP_U";
-		if (value&D3DWRAP_V) name+="|D3DWRAP_V";
-		if (value&D3DWRAP_W) name+="|D3DWRAP_W";
+		if (value&GFXWRAP_U) name+="|GFXWRAP_U";
+		if (value&GFXWRAP_V) name+="|GFXWRAP_V";
+		if (value&GFXWRAP_W) name+="|GFXWRAP_W";
 		break;
 
-	case D3DRS_DIFFUSEMATERIALSOURCE:
-	case D3DRS_SPECULARMATERIALSOURCE:
-	case D3DRS_AMBIENTMATERIALSOURCE:
-	case D3DRS_EMISSIVEMATERIALSOURCE:
+	case GFXRS_DIFFUSEMATERIALSOURCE:
+	case GFXRS_SPECULARMATERIALSOURCE:
+	case GFXRS_AMBIENTMATERIALSOURCE:
+	case GFXRS_EMISSIVEMATERIALSOURCE:
 		name=Get_DX8_Material_Source_Name(value);
 		break;
 
-	case D3DRS_VERTEXBLEND:
+	case GFXRS_VERTEXBLEND:
 		name=Get_DX8_Vertex_Blend_Flag_Name(value);
 		break;
 
-	case D3DRS_PATCHEDGESTYLE:
+	case GFXRS_PATCHEDGESTYLE:
 		name=Get_DX8_Patch_Edge_Style_Name(value);
 		break;
 
-	case D3DRS_DEBUGMONITORTOKEN:
+	case GFXRS_DEBUGMONITORTOKEN:
 		name=Get_DX8_Debug_Monitor_Token_Name(value);
 		break;
 
-	case D3DRS_COLORWRITEENABLE:
+	case GFXRS_COLORWRITEENABLE:
 		name="0";
-		if (value&D3DCOLORWRITEENABLE_RED) name+="|D3DCOLORWRITEENABLE_RED";
-		if (value&D3DCOLORWRITEENABLE_GREEN) name+="|D3DCOLORWRITEENABLE_GREEN";
-		if (value&D3DCOLORWRITEENABLE_BLUE) name+="|D3DCOLORWRITEENABLE_BLUE";
-		if (value&D3DCOLORWRITEENABLE_ALPHA) name+="|D3DCOLORWRITEENABLE_ALPHA";
+		if (value&GFXCOLORWRITEENABLE_RED) name+="|GFXCOLORWRITEENABLE_RED";
+		if (value&GFXCOLORWRITEENABLE_GREEN) name+="|GFXCOLORWRITEENABLE_GREEN";
+		if (value&GFXCOLORWRITEENABLE_BLUE) name+="|GFXCOLORWRITEENABLE_BLUE";
+		if (value&GFXCOLORWRITEENABLE_ALPHA) name+="|GFXCOLORWRITEENABLE_ALPHA";
 		break;
-	case D3DRS_BLENDOP:
+	case GFXRS_BLENDOP:
 		name=Get_DX8_Blend_Op_Name(value);
 		break;
 	default:
@@ -4120,60 +4100,60 @@ void DX8Wrapper::Get_DX8_Render_State_Value_Name(StringClass& name, D3DRENDERSTA
 	}
 }
 
-void DX8Wrapper::Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, D3DTEXTURESTAGESTATETYPE state, unsigned value)
+void DX8Wrapper::Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, GFXTEXTURESTAGESTATETYPE state, unsigned value)
 {
 	switch (state) {
-	case D3DTSS_COLOROP:
-	case D3DTSS_ALPHAOP:
+	case GFXTSS_COLOROP:
+	case GFXTSS_ALPHAOP:
 		name=Get_DX8_Texture_Op_Name(value);
 		break;
 
-	case D3DTSS_COLORARG0:
-	case D3DTSS_COLORARG1:
-	case D3DTSS_COLORARG2:
-	case D3DTSS_ALPHAARG0:
-	case D3DTSS_ALPHAARG1:
-	case D3DTSS_ALPHAARG2:
-	case D3DTSS_RESULTARG:
+	case GFXTSS_COLORARG0:
+	case GFXTSS_COLORARG1:
+	case GFXTSS_COLORARG2:
+	case GFXTSS_ALPHAARG0:
+	case GFXTSS_ALPHAARG1:
+	case GFXTSS_ALPHAARG2:
+	case GFXTSS_RESULTARG:
 		name=Get_DX8_Texture_Arg_Name(value);
 		break;
 
-	case D3DTSS_ADDRESSU:
-	case D3DTSS_ADDRESSV:
-	case D3DTSS_ADDRESSW:
+	case GFXTSS_ADDRESSU:
+	case GFXTSS_ADDRESSV:
+	case GFXTSS_ADDRESSW:
 		name=Get_DX8_Texture_Address_Name(value);
 		break;
 
-	case D3DTSS_MAGFILTER:
-	case D3DTSS_MINFILTER:
-	case D3DTSS_MIPFILTER:
+	case GFXTSS_MAGFILTER:
+	case GFXTSS_MINFILTER:
+	case GFXTSS_MIPFILTER:
 		name=Get_DX8_Texture_Filter_Name(value);
 		break;
 
-	case D3DTSS_TEXTURETRANSFORMFLAGS:
+	case GFXTSS_TEXTURETRANSFORMFLAGS:
 		name=Get_DX8_Texture_Transform_Flag_Name(value);
 		break;
 
 	// Floating point values
-	case D3DTSS_MIPMAPLODBIAS:
-	case D3DTSS_BUMPENVMAT00:
-	case D3DTSS_BUMPENVMAT01:
-	case D3DTSS_BUMPENVMAT10:
-	case D3DTSS_BUMPENVMAT11:
-	case D3DTSS_BUMPENVLSCALE:
-	case D3DTSS_BUMPENVLOFFSET:
+	case GFXTSS_MIPMAPLODBIAS:
+	case GFXTSS_BUMPENVMAT00:
+	case GFXTSS_BUMPENVMAT01:
+	case GFXTSS_BUMPENVMAT10:
+	case GFXTSS_BUMPENVMAT11:
+	case GFXTSS_BUMPENVLSCALE:
+	case GFXTSS_BUMPENVLOFFSET:
 		name.Format("%f",*(float*)&value);
 		break;
 
-	case D3DTSS_TEXCOORDINDEX:
-		if ((value&0xffff0000)==D3DTSS_TCI_CAMERASPACENORMAL) {
-			name.Format("D3DTSS_TCI_CAMERASPACENORMAL|%d",value&0xffff);
+	case GFXTSS_TEXCOORDINDEX:
+		if ((value&0xffff0000)==GFXTSS_TCI_CAMERASPACENORMAL) {
+			name.Format("GFXTSS_TCI_CAMERASPACENORMAL|%d",value&0xffff);
 		}
-		else if ((value&0xffff0000)==D3DTSS_TCI_CAMERASPACEPOSITION) {
-			name.Format("D3DTSS_TCI_CAMERASPACEPOSITION|%d",value&0xffff);
+		else if ((value&0xffff0000)==GFXTSS_TCI_CAMERASPACEPOSITION) {
+			name.Format("GFXTSS_TCI_CAMERASPACEPOSITION|%d",value&0xffff);
 		}
-		else if ((value&0xffff0000)==D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR) {
-			name.Format("D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR|%d",value&0xffff);
+		else if ((value&0xffff0000)==GFXTSS_TCI_CAMERASPACEREFLECTIONVECTOR) {
+			name.Format("GFXTSS_TCI_CAMERASPACEREFLECTIONVECTOR|%d",value&0xffff);
 		}
 		else {
 			name.Format("%d",value);
@@ -4181,12 +4161,12 @@ void DX8Wrapper::Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, D3DTE
 		break;
 
 	// Integer value
-	case D3DTSS_MAXMIPLEVEL:
-	case D3DTSS_MAXANISOTROPY:
+	case GFXTSS_MAXMIPLEVEL:
+	case GFXTSS_MAXANISOTROPY:
 		name.Format("%d",value);
 		break;
 	// Hex values
-	case D3DTSS_BORDERCOLOR:
+	case GFXTSS_BORDERCOLOR:
 		name.Format("0x%x",value);
 		break;
 
@@ -4199,32 +4179,32 @@ void DX8Wrapper::Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, D3DTE
 const char* DX8Wrapper::Get_DX8_Texture_Op_Name(unsigned value)
 {
 	switch (value) {
-	case D3DTOP_DISABLE                      : return "D3DTOP_DISABLE";
-	case D3DTOP_SELECTARG1                   : return "D3DTOP_SELECTARG1";
-	case D3DTOP_SELECTARG2                   : return "D3DTOP_SELECTARG2";
-	case D3DTOP_MODULATE                     : return "D3DTOP_MODULATE";
-	case D3DTOP_MODULATE2X                   : return "D3DTOP_MODULATE2X";
-	case D3DTOP_MODULATE4X                   : return "D3DTOP_MODULATE4X";
-	case D3DTOP_ADD                          : return "D3DTOP_ADD";
-	case D3DTOP_ADDSIGNED                    : return "D3DTOP_ADDSIGNED";
-	case D3DTOP_ADDSIGNED2X                  : return "D3DTOP_ADDSIGNED2X";
-	case D3DTOP_SUBTRACT                     : return "D3DTOP_SUBTRACT";
-	case D3DTOP_ADDSMOOTH                    : return "D3DTOP_ADDSMOOTH";
-	case D3DTOP_BLENDDIFFUSEALPHA            : return "D3DTOP_BLENDDIFFUSEALPHA";
-	case D3DTOP_BLENDTEXTUREALPHA            : return "D3DTOP_BLENDTEXTUREALPHA";
-	case D3DTOP_BLENDFACTORALPHA             : return "D3DTOP_BLENDFACTORALPHA";
-	case D3DTOP_BLENDTEXTUREALPHAPM          : return "D3DTOP_BLENDTEXTUREALPHAPM";
-	case D3DTOP_BLENDCURRENTALPHA            : return "D3DTOP_BLENDCURRENTALPHA";
-	case D3DTOP_PREMODULATE                  : return "D3DTOP_PREMODULATE";
-	case D3DTOP_MODULATEALPHA_ADDCOLOR       : return "D3DTOP_MODULATEALPHA_ADDCOLOR";
-	case D3DTOP_MODULATECOLOR_ADDALPHA       : return "D3DTOP_MODULATECOLOR_ADDALPHA";
-	case D3DTOP_MODULATEINVALPHA_ADDCOLOR    : return "D3DTOP_MODULATEINVALPHA_ADDCOLOR";
-	case D3DTOP_MODULATEINVCOLOR_ADDALPHA    : return "D3DTOP_MODULATEINVCOLOR_ADDALPHA";
-	case D3DTOP_BUMPENVMAP                   : return "D3DTOP_BUMPENVMAP";
-	case D3DTOP_BUMPENVMAPLUMINANCE          : return "D3DTOP_BUMPENVMAPLUMINANCE";
-	case D3DTOP_DOTPRODUCT3                  : return "D3DTOP_DOTPRODUCT3";
-	case D3DTOP_MULTIPLYADD                  : return "D3DTOP_MULTIPLYADD";
-	case D3DTOP_LERP                         : return "D3DTOP_LERP";
+	case GFXTOP_DISABLE                      : return "GFXTOP_DISABLE";
+	case GFXTOP_SELECTARG1                   : return "GFXTOP_SELECTARG1";
+	case GFXTOP_SELECTARG2                   : return "GFXTOP_SELECTARG2";
+	case GFXTOP_MODULATE                     : return "GFXTOP_MODULATE";
+	case GFXTOP_MODULATE2X                   : return "GFXTOP_MODULATE2X";
+	case GFXTOP_MODULATE4X                   : return "GFXTOP_MODULATE4X";
+	case GFXTOP_ADD                          : return "GFXTOP_ADD";
+	case GFXTOP_ADDSIGNED                    : return "GFXTOP_ADDSIGNED";
+	case GFXTOP_ADDSIGNED2X                  : return "GFXTOP_ADDSIGNED2X";
+	case GFXTOP_SUBTRACT                     : return "GFXTOP_SUBTRACT";
+	case GFXTOP_ADDSMOOTH                    : return "GFXTOP_ADDSMOOTH";
+	case GFXTOP_BLENDDIFFUSEALPHA            : return "GFXTOP_BLENDDIFFUSEALPHA";
+	case GFXTOP_BLENDTEXTUREALPHA            : return "GFXTOP_BLENDTEXTUREALPHA";
+	case GFXTOP_BLENDFACTORALPHA             : return "GFXTOP_BLENDFACTORALPHA";
+	case GFXTOP_BLENDTEXTUREALPHAPM          : return "GFXTOP_BLENDTEXTUREALPHAPM";
+	case GFXTOP_BLENDCURRENTALPHA            : return "GFXTOP_BLENDCURRENTALPHA";
+	case GFXTOP_PREMODULATE                  : return "GFXTOP_PREMODULATE";
+	case GFXTOP_MODULATEALPHA_ADDCOLOR       : return "GFXTOP_MODULATEALPHA_ADDCOLOR";
+	case GFXTOP_MODULATECOLOR_ADDALPHA       : return "GFXTOP_MODULATECOLOR_ADDALPHA";
+	case GFXTOP_MODULATEINVALPHA_ADDCOLOR    : return "GFXTOP_MODULATEINVALPHA_ADDCOLOR";
+	case GFXTOP_MODULATEINVCOLOR_ADDALPHA    : return "GFXTOP_MODULATEINVCOLOR_ADDALPHA";
+	case GFXTOP_BUMPENVMAP                   : return "GFXTOP_BUMPENVMAP";
+	case GFXTOP_BUMPENVMAPLUMINANCE          : return "GFXTOP_BUMPENVMAPLUMINANCE";
+	case GFXTOP_DOTPRODUCT3                  : return "GFXTOP_DOTPRODUCT3";
+	case GFXTOP_MULTIPLYADD                  : return "GFXTOP_MULTIPLYADD";
+	case GFXTOP_LERP                         : return "GFXTOP_LERP";
 	default										     : return "UNKNOWN";
 	}
 }
@@ -4232,15 +4212,15 @@ const char* DX8Wrapper::Get_DX8_Texture_Op_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Texture_Arg_Name(unsigned value)
 {
 	switch (value) {
-	case D3DTA_CURRENT			: return "D3DTA_CURRENT";
-	case D3DTA_DIFFUSE			: return "D3DTA_DIFFUSE";
-	case D3DTA_SELECTMASK		: return "D3DTA_SELECTMASK";
-	case D3DTA_SPECULAR			: return "D3DTA_SPECULAR";
-	case D3DTA_TEMP				: return "D3DTA_TEMP";
-	case D3DTA_TEXTURE			: return "D3DTA_TEXTURE";
-	case D3DTA_TFACTOR			: return "D3DTA_TFACTOR";
-	case D3DTA_ALPHAREPLICATE	: return "D3DTA_ALPHAREPLICATE";
-	case D3DTA_COMPLEMENT		: return "D3DTA_COMPLEMENT";
+	case GFXTA_CURRENT			: return "GFXTA_CURRENT";
+	case GFXTA_DIFFUSE			: return "GFXTA_DIFFUSE";
+	case GFXTA_SELECTMASK		: return "GFXTA_SELECTMASK";
+	case GFXTA_SPECULAR			: return "GFXTA_SPECULAR";
+	case GFXTA_TEMP				: return "GFXTA_TEMP";
+	case GFXTA_TEXTURE			: return "GFXTA_TEXTURE";
+	case GFXTA_TFACTOR			: return "GFXTA_TFACTOR";
+	case GFXTA_ALPHAREPLICATE	: return "GFXTA_ALPHAREPLICATE";
+	case GFXTA_COMPLEMENT		: return "GFXTA_COMPLEMENT";
 	default					      : return "UNKNOWN";
 	}
 }
@@ -4248,12 +4228,12 @@ const char* DX8Wrapper::Get_DX8_Texture_Arg_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Texture_Filter_Name(unsigned value)
 {
 	switch (value) {
-	case D3DTEXF_NONE				: return "D3DTEXF_NONE";
-	case D3DTEXF_POINT			: return "D3DTEXF_POINT";
-	case D3DTEXF_LINEAR			: return "D3DTEXF_LINEAR";
-	case D3DTEXF_ANISOTROPIC	: return "D3DTEXF_ANISOTROPIC";
-	case D3DTEXF_FLATCUBIC		: return "D3DTEXF_FLATCUBIC";
-	case D3DTEXF_GAUSSIANCUBIC	: return "D3DTEXF_GAUSSIANCUBIC";
+	case GFXTEXF_NONE				: return "GFXTEXF_NONE";
+	case GFXTEXF_POINT			: return "GFXTEXF_POINT";
+	case GFXTEXF_LINEAR			: return "GFXTEXF_LINEAR";
+	case GFXTEXF_ANISOTROPIC	: return "GFXTEXF_ANISOTROPIC";
+	case GFXTEXF_FLATCUBIC		: return "GFXTEXF_FLATCUBIC";
+	case GFXTEXF_GAUSSIANCUBIC	: return "GFXTEXF_GAUSSIANCUBIC";
 	default					      : return "UNKNOWN";
 	}
 }
@@ -4261,11 +4241,11 @@ const char* DX8Wrapper::Get_DX8_Texture_Filter_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Texture_Address_Name(unsigned value)
 {
 	switch (value) {
-	case D3DTADDRESS_WRAP		: return "D3DTADDRESS_WRAP";
-	case D3DTADDRESS_MIRROR		: return "D3DTADDRESS_MIRROR";
-	case D3DTADDRESS_CLAMP		: return "D3DTADDRESS_CLAMP";
-	case D3DTADDRESS_BORDER		: return "D3DTADDRESS_BORDER";
-	case D3DTADDRESS_MIRRORONCE: return "D3DTADDRESS_MIRRORONCE";
+	case GFXTADDRESS_WRAP		: return "GFXTADDRESS_WRAP";
+	case GFXTADDRESS_MIRROR		: return "GFXTADDRESS_MIRROR";
+	case GFXTADDRESS_CLAMP		: return "GFXTADDRESS_CLAMP";
+	case GFXTADDRESS_BORDER		: return "GFXTADDRESS_BORDER";
+	case GFXTADDRESS_MIRRORONCE: return "GFXTADDRESS_MIRRORONCE";
 	default					      : return "UNKNOWN";
 	}
 }
@@ -4273,12 +4253,12 @@ const char* DX8Wrapper::Get_DX8_Texture_Address_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Texture_Transform_Flag_Name(unsigned value)
 {
 	switch (value) {
-	case D3DTTFF_DISABLE			: return "D3DTTFF_DISABLE";
-	case D3DTTFF_COUNT1			: return "D3DTTFF_COUNT1";
-	case D3DTTFF_COUNT2			: return "D3DTTFF_COUNT2";
-	case D3DTTFF_COUNT3			: return "D3DTTFF_COUNT3";
-	case D3DTTFF_COUNT4			: return "D3DTTFF_COUNT4";
-	case D3DTTFF_PROJECTED		: return "D3DTTFF_PROJECTED";
+	case GFXTTFF_DISABLE			: return "GFXTTFF_DISABLE";
+	case GFXTTFF_COUNT1			: return "GFXTTFF_COUNT1";
+	case GFXTTFF_COUNT2			: return "GFXTTFF_COUNT2";
+	case GFXTTFF_COUNT3			: return "GFXTTFF_COUNT3";
+	case GFXTTFF_COUNT4			: return "GFXTTFF_COUNT4";
+	case GFXTTFF_PROJECTED		: return "GFXTTFF_PROJECTED";
 	default					      : return "UNKNOWN";
 	}
 }
@@ -4286,9 +4266,9 @@ const char* DX8Wrapper::Get_DX8_Texture_Transform_Flag_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_ZBuffer_Type_Name(unsigned value)
 {
 	switch (value) {
-	case D3DZB_FALSE				: return "D3DZB_FALSE";
-	case D3DZB_TRUE				: return "D3DZB_TRUE";
-	case D3DZB_USEW				: return "D3DZB_USEW";
+	case GFXZB_FALSE				: return "GFXZB_FALSE";
+	case GFXZB_TRUE				: return "GFXZB_TRUE";
+	case GFXZB_USEW				: return "GFXZB_USEW";
 	default					      : return "UNKNOWN";
 	}
 }
@@ -4296,9 +4276,9 @@ const char* DX8Wrapper::Get_DX8_ZBuffer_Type_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Fill_Mode_Name(unsigned value)
 {
 	switch (value) {
-	case D3DFILL_POINT			: return "D3DFILL_POINT";
-	case D3DFILL_WIREFRAME		: return "D3DFILL_WIREFRAME";
-	case D3DFILL_SOLID			: return "D3DFILL_SOLID";
+	case GFXFILL_POINT			: return "GFXFILL_POINT";
+	case GFXFILL_WIREFRAME		: return "GFXFILL_WIREFRAME";
+	case GFXFILL_SOLID			: return "GFXFILL_SOLID";
 	default					      : return "UNKNOWN";
 	}
 }
@@ -4306,9 +4286,9 @@ const char* DX8Wrapper::Get_DX8_Fill_Mode_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Shade_Mode_Name(unsigned value)
 {
 	switch (value) {
-	case D3DSHADE_FLAT			: return "D3DSHADE_FLAT";
-	case D3DSHADE_GOURAUD		: return "D3DSHADE_GOURAUD";
-	case D3DSHADE_PHONG			: return "D3DSHADE_PHONG";
+	case GFXSHADE_FLAT			: return "GFXSHADE_FLAT";
+	case GFXSHADE_GOURAUD		: return "GFXSHADE_GOURAUD";
+	case GFXSHADE_PHONG			: return "GFXSHADE_PHONG";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4316,19 +4296,19 @@ const char* DX8Wrapper::Get_DX8_Shade_Mode_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Blend_Name(unsigned value)
 {
 	switch (value) {
-	case D3DBLEND_ZERO                : return "D3DBLEND_ZERO";
-	case D3DBLEND_ONE                 : return "D3DBLEND_ONE";
-	case D3DBLEND_SRCCOLOR            : return "D3DBLEND_SRCCOLOR";
-	case D3DBLEND_INVSRCCOLOR         : return "D3DBLEND_INVSRCCOLOR";
-	case D3DBLEND_SRCALPHA            : return "D3DBLEND_SRCALPHA";
-	case D3DBLEND_INVSRCALPHA         : return "D3DBLEND_INVSRCALPHA";
-	case D3DBLEND_DESTALPHA           : return "D3DBLEND_DESTALPHA";
-	case D3DBLEND_INVDESTALPHA        : return "D3DBLEND_INVDESTALPHA";
-	case D3DBLEND_DESTCOLOR           : return "D3DBLEND_DESTCOLOR";
-	case D3DBLEND_INVDESTCOLOR        : return "D3DBLEND_INVDESTCOLOR";
-	case D3DBLEND_SRCALPHASAT         : return "D3DBLEND_SRCALPHASAT";
-	case D3DBLEND_BOTHSRCALPHA        : return "D3DBLEND_BOTHSRCALPHA";
-	case D3DBLEND_BOTHINVSRCALPHA     : return "D3DBLEND_BOTHINVSRCALPHA";
+	case GFXBLEND_ZERO                : return "GFXBLEND_ZERO";
+	case GFXBLEND_ONE                 : return "GFXBLEND_ONE";
+	case GFXBLEND_SRCCOLOR            : return "GFXBLEND_SRCCOLOR";
+	case GFXBLEND_INVSRCCOLOR         : return "GFXBLEND_INVSRCCOLOR";
+	case GFXBLEND_SRCALPHA            : return "GFXBLEND_SRCALPHA";
+	case GFXBLEND_INVSRCALPHA         : return "GFXBLEND_INVSRCALPHA";
+	case GFXBLEND_DESTALPHA           : return "GFXBLEND_DESTALPHA";
+	case GFXBLEND_INVDESTALPHA        : return "GFXBLEND_INVDESTALPHA";
+	case GFXBLEND_DESTCOLOR           : return "GFXBLEND_DESTCOLOR";
+	case GFXBLEND_INVDESTCOLOR        : return "GFXBLEND_INVDESTCOLOR";
+	case GFXBLEND_SRCALPHASAT         : return "GFXBLEND_SRCALPHASAT";
+	case GFXBLEND_BOTHSRCALPHA        : return "GFXBLEND_BOTHSRCALPHA";
+	case GFXBLEND_BOTHINVSRCALPHA     : return "GFXBLEND_BOTHINVSRCALPHA";
 	default									 : return "UNKNOWN";
 	}
 }
@@ -4336,9 +4316,9 @@ const char* DX8Wrapper::Get_DX8_Blend_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Cull_Mode_Name(unsigned value)
 {
 	switch (value) {
-	case D3DCULL_NONE				: return "D3DCULL_NONE";
-	case D3DCULL_CW				: return "D3DCULL_CW";
-	case D3DCULL_CCW				: return "D3DCULL_CCW";
+	case GFXCULL_NONE				: return "GFXCULL_NONE";
+	case GFXCULL_CW				: return "GFXCULL_CW";
+	case GFXCULL_CCW				: return "GFXCULL_CCW";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4346,14 +4326,14 @@ const char* DX8Wrapper::Get_DX8_Cull_Mode_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Cmp_Func_Name(unsigned value)
 {
 	switch (value) {
-	case D3DCMP_NEVER          : return "D3DCMP_NEVER";
-	case D3DCMP_LESS           : return "D3DCMP_LESS";
-	case D3DCMP_EQUAL          : return "D3DCMP_EQUAL";
-	case D3DCMP_LESSEQUAL      : return "D3DCMP_LESSEQUAL";
-	case D3DCMP_GREATER        : return "D3DCMP_GREATER";
-	case D3DCMP_NOTEQUAL       : return "D3DCMP_NOTEQUAL";
-	case D3DCMP_GREATEREQUAL   : return "D3DCMP_GREATEREQUAL";
-	case D3DCMP_ALWAYS         : return "D3DCMP_ALWAYS";
+	case GFXCMP_NEVER          : return "GFXCMP_NEVER";
+	case GFXCMP_LESS           : return "GFXCMP_LESS";
+	case GFXCMP_EQUAL          : return "GFXCMP_EQUAL";
+	case GFXCMP_LESSEQUAL      : return "GFXCMP_LESSEQUAL";
+	case GFXCMP_GREATER        : return "GFXCMP_GREATER";
+	case GFXCMP_NOTEQUAL       : return "GFXCMP_NOTEQUAL";
+	case GFXCMP_GREATEREQUAL   : return "GFXCMP_GREATEREQUAL";
+	case GFXCMP_ALWAYS         : return "GFXCMP_ALWAYS";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4361,10 +4341,10 @@ const char* DX8Wrapper::Get_DX8_Cmp_Func_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Fog_Mode_Name(unsigned value)
 {
 	switch (value) {
-	case D3DFOG_NONE				: return "D3DFOG_NONE";
-	case D3DFOG_EXP				: return "D3DFOG_EXP";
-	case D3DFOG_EXP2				: return "D3DFOG_EXP2";
-	case D3DFOG_LINEAR			: return "D3DFOG_LINEAR";
+	case GFXFOG_NONE				: return "GFXFOG_NONE";
+	case GFXFOG_EXP				: return "GFXFOG_EXP";
+	case GFXFOG_EXP2				: return "GFXFOG_EXP2";
+	case GFXFOG_LINEAR			: return "GFXFOG_LINEAR";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4372,14 +4352,14 @@ const char* DX8Wrapper::Get_DX8_Fog_Mode_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Stencil_Op_Name(unsigned value)
 {
 	switch (value) {
-	case D3DSTENCILOP_KEEP		: return "D3DSTENCILOP_KEEP";
-	case D3DSTENCILOP_ZERO		: return "D3DSTENCILOP_ZERO";
-	case D3DSTENCILOP_REPLACE	: return "D3DSTENCILOP_REPLACE";
-	case D3DSTENCILOP_INCRSAT	: return "D3DSTENCILOP_INCRSAT";
-	case D3DSTENCILOP_DECRSAT	: return "D3DSTENCILOP_DECRSAT";
-	case D3DSTENCILOP_INVERT	: return "D3DSTENCILOP_INVERT";
-	case D3DSTENCILOP_INCR		: return "D3DSTENCILOP_INCR";
-	case D3DSTENCILOP_DECR		: return "D3DSTENCILOP_DECR";
+	case GFXSTENCILOP_KEEP		: return "GFXSTENCILOP_KEEP";
+	case GFXSTENCILOP_ZERO		: return "GFXSTENCILOP_ZERO";
+	case GFXSTENCILOP_REPLACE	: return "GFXSTENCILOP_REPLACE";
+	case GFXSTENCILOP_INCRSAT	: return "GFXSTENCILOP_INCRSAT";
+	case GFXSTENCILOP_DECRSAT	: return "GFXSTENCILOP_DECRSAT";
+	case GFXSTENCILOP_INVERT	: return "GFXSTENCILOP_INVERT";
+	case GFXSTENCILOP_INCR		: return "GFXSTENCILOP_INCR";
+	case GFXSTENCILOP_DECR		: return "GFXSTENCILOP_DECR";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4387,9 +4367,9 @@ const char* DX8Wrapper::Get_DX8_Stencil_Op_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Material_Source_Name(unsigned value)
 {
 	switch (value) {
-	case D3DMCS_MATERIAL			: return "D3DMCS_MATERIAL";
-	case D3DMCS_COLOR1			: return "D3DMCS_COLOR1";
-	case D3DMCS_COLOR2			: return "D3DMCS_COLOR2";
+	case GFXMCS_MATERIAL			: return "GFXMCS_MATERIAL";
+	case GFXMCS_COLOR1			: return "GFXMCS_COLOR1";
+	case GFXMCS_COLOR2			: return "GFXMCS_COLOR2";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4397,12 +4377,12 @@ const char* DX8Wrapper::Get_DX8_Material_Source_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Vertex_Blend_Flag_Name(unsigned value)
 {
 	switch (value) {
-	case D3DVBF_DISABLE			: return "D3DVBF_DISABLE";
-	case D3DVBF_1WEIGHTS			: return "D3DVBF_1WEIGHTS";
-	case D3DVBF_2WEIGHTS			: return "D3DVBF_2WEIGHTS";
-	case D3DVBF_3WEIGHTS			: return "D3DVBF_3WEIGHTS";
-	case D3DVBF_TWEENING			: return "D3DVBF_TWEENING";
-	case D3DVBF_0WEIGHTS			: return "D3DVBF_0WEIGHTS";
+	case GFXVBF_DISABLE			: return "GFXVBF_DISABLE";
+	case GFXVBF_1WEIGHTS			: return "GFXVBF_1WEIGHTS";
+	case GFXVBF_2WEIGHTS			: return "GFXVBF_2WEIGHTS";
+	case GFXVBF_3WEIGHTS			: return "GFXVBF_3WEIGHTS";
+	case GFXVBF_TWEENING			: return "GFXVBF_TWEENING";
+	case GFXVBF_0WEIGHTS			: return "GFXVBF_0WEIGHTS";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4410,8 +4390,8 @@ const char* DX8Wrapper::Get_DX8_Vertex_Blend_Flag_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Patch_Edge_Style_Name(unsigned value)
 {
 	switch (value) {
-	case D3DPATCHEDGE_DISCRETE	: return "D3DPATCHEDGE_DISCRETE";
-   case D3DPATCHEDGE_CONTINUOUS:return "D3DPATCHEDGE_CONTINUOUS";
+	case GFXPATCHEDGE_DISCRETE	: return "GFXPATCHEDGE_DISCRETE";
+   case GFXPATCHEDGE_CONTINUOUS:return "GFXPATCHEDGE_CONTINUOUS";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4419,8 +4399,8 @@ const char* DX8Wrapper::Get_DX8_Patch_Edge_Style_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Debug_Monitor_Token_Name(unsigned value)
 {
 	switch (value) {
-	case D3DDMT_ENABLE			: return "D3DDMT_ENABLE";
-	case D3DDMT_DISABLE			: return "D3DDMT_DISABLE";
+	case GFXDMT_ENABLE			: return "GFXDMT_ENABLE";
+	case GFXDMT_DISABLE			: return "GFXDMT_DISABLE";
 	default							: return "UNKNOWN";
 	}
 }
@@ -4428,11 +4408,11 @@ const char* DX8Wrapper::Get_DX8_Debug_Monitor_Token_Name(unsigned value)
 const char* DX8Wrapper::Get_DX8_Blend_Op_Name(unsigned value)
 {
 	switch (value) {
-	case D3DBLENDOP_ADD			: return "D3DBLENDOP_ADD";
-	case D3DBLENDOP_SUBTRACT	: return "D3DBLENDOP_SUBTRACT";
-	case D3DBLENDOP_REVSUBTRACT: return "D3DBLENDOP_REVSUBTRACT";
-	case D3DBLENDOP_MIN			: return "D3DBLENDOP_MIN";
-	case D3DBLENDOP_MAX			: return "D3DBLENDOP_MAX";
+	case GFXBLENDOP_ADD			: return "GFXBLENDOP_ADD";
+	case GFXBLENDOP_SUBTRACT	: return "GFXBLENDOP_SUBTRACT";
+	case GFXBLENDOP_REVSUBTRACT: return "GFXBLENDOP_REVSUBTRACT";
+	case GFXBLENDOP_MIN			: return "GFXBLENDOP_MIN";
+	case GFXBLENDOP_MAX			: return "GFXBLENDOP_MAX";
 	default							: return "UNKNOWN";
 	}
 }

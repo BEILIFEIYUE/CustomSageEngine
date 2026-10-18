@@ -87,7 +87,7 @@ DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 		return;
 	}
 
-	Format=D3DFormat_To_WW3DFormat((D3DFORMAT)SurfaceDesc.PixelFormat.FourCC);
+	Format=D3DFormat_To_WW3DFormat((GFXFORMAT)SurfaceDesc.PixelFormat.FourCC);
 	WWASSERT(
 		Format==WW3D_FORMAT_DXT1 ||
 		Format==WW3D_FORMAT_DXT2 ||
@@ -339,15 +339,15 @@ WWINLINE static unsigned short ARGB8888_To_RGB565(unsigned argb_)
 //
 // ----------------------------------------------------------------------------
 
-void DDSFileClass::Copy_Level_To_Surface(unsigned level,IDirect3DSurface8* d3d_surface,const Vector3& hsv_shift)
+void DDSFileClass::Copy_Level_To_Surface(unsigned level,GfxSurface* d3d_surface,const Vector3& hsv_shift)
 {
 	WWASSERT(d3d_surface);
 	// Verify that the destination surface size matches the source surface size
-	D3DSURFACE_DESC surface_desc;
+	GFXSURFACE_DESC surface_desc;
 	DX8_ErrorCode(d3d_surface->GetDesc(&surface_desc));
 
 	// First lock the surface
-	D3DLOCKED_RECT locked_rect;
+	GFXLOCKED_RECT locked_rect;
 	DX8_ErrorCode(d3d_surface->LockRect(&locked_rect,nullptr,0));
 
 	Copy_Level_To_Surface(

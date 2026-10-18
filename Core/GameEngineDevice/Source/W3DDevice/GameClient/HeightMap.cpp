@@ -57,7 +57,7 @@
 #include <WW3D2/coltest.h>
 #include <WW3D2/rinfo.h>
 #include <WW3D2/camera.h>
-#include <d3dx8core.h>
+#include "gfxx.h"
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
 
@@ -1930,7 +1930,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	DX8Wrapper::Set_Texture(1,nullptr);
 	ShaderClass::Invalidate();
 
-	DX8Wrapper::Set_Transform(D3DTS_WORLD,Transform);
+	DX8Wrapper::Set_Transform(GFXTS_WORLD,Transform);
 
 	//Apply the shader and material
 
@@ -1965,11 +1965,11 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueSolidShader);
 				devicePasses=1;	//one pass solid, next in wireframe.
 				DX8Wrapper::Apply_Render_State_Changes();
-				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, D3DTSS_COLORARG2, D3DTA_TFACTOR );
-				DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR,0xff808080);
+				DX8Wrapper::Set_DX8_Texture_Stage_State( 0, GFXTSS_COLORARG2, GFXTA_TFACTOR );
+				DX8Wrapper::Set_DX8_Render_State(GFXRS_TEXTUREFACTOR,0xff808080);
 				doMultiPassWireFrame=TRUE;
 				renderTerrainPass(&rinfo.Camera);
-				DX8Wrapper::Set_DX8_Render_State(D3DRS_TEXTUREFACTOR,0xff008000);
+				DX8Wrapper::Set_DX8_Render_State(GFXRS_TEXTUREFACTOR,0xff008000);
 				return;
 			}
 	}
@@ -2019,7 +2019,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
  		W3DShaderManager::setTexture(3,m_stageThreeTexture);//noise
 		//Disable writes to destination alpha channel (if there is one)
 		if (DX8Wrapper::getBackBufferFormat() == WW3D_FORMAT_A8R8G8B8)
-			DX8Wrapper::Set_DX8_Render_State(D3DRS_COLORWRITEENABLE,D3DCOLORWRITEENABLE_BLUE|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_RED);
+			DX8Wrapper::Set_DX8_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 	}
 
 	Int pass;
@@ -2053,8 +2053,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 					DX8Wrapper::_Get_D3D_Device8()->SetStreamSource(
 						0,
 						m_xformedVertexBuffer[j*m_numVBTilesX+i],
-						D3DXGetFVFVertexSize(D3DFVF_XYZRHW |D3DFVF_DIFFUSE|D3DFVF_TEX2));
-					DX8Wrapper::_Get_D3D_Device8()->SetVertexShader(D3DFVF_XYZRHW |D3DFVF_DIFFUSE|D3DFVF_TEX2);
+						GfxGetFVFVertexSize(GFXFVF_XYZRHW |GFXFVF_DIFFUSE|GFXFVF_TEX2));
+					DX8Wrapper::_Get_D3D_Device8()->SetVertexShader(GFXFVF_XYZRHW |GFXFVF_DIFFUSE|GFXFVF_TEX2);
 				}
 #endif
 				if (Is_Hidden() == 0) {
@@ -2148,7 +2148,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 ///Performs additional terrain rendering pass, blending in the black shroud texture.
 void HeightMapRenderObjClass::renderTerrainPass(CameraClass *pCamera)
 {
-	DX8Wrapper::Set_Transform(D3DTS_WORLD,Matrix3D(true));
+	DX8Wrapper::Set_Transform(GFXTS_WORLD,Matrix3D(true));
 
 	//Apply the shader and material
 
@@ -2171,8 +2171,8 @@ void HeightMapRenderObjClass::renderTerrainPass(CameraClass *pCamera)
 				DX8Wrapper::_Get_D3D_Device8()->SetStreamSource(
 					0,
 					m_xformedVertexBuffer[j*m_numVBTilesX+i],
-					D3DXGetFVFVertexSize(D3DFVF_XYZRHW |D3DFVF_DIFFUSE|D3DFVF_TEX2));
-				DX8Wrapper::_Get_D3D_Device8()->SetVertexShader(D3DFVF_XYZRHW |D3DFVF_DIFFUSE|D3DFVF_TEX2);
+					GfxGetFVFVertexSize(GFXFVF_XYZRHW |GFXFVF_DIFFUSE|GFXFVF_TEX2));
+				DX8Wrapper::_Get_D3D_Device8()->SetVertexShader(GFXFVF_XYZRHW |GFXFVF_DIFFUSE|GFXFVF_TEX2);
 			}
 #endif
 			if (Is_Hidden() == 0) {

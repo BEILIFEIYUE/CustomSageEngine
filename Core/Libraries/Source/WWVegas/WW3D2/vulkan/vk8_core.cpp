@@ -182,7 +182,7 @@ unsigned MaxSampleCountFromFlags(VkFlags flags)
 
 void D3DColorToFloat(unsigned d3dColor, float out[4])
 {
-    // D3DCOLOR is 0xAARRGGBB.
+    // GFXCOLOR is 0xAARRGGBB.
     out[0] = ((d3dColor >> 16) & 0xFFu) / 255.0f;
     out[1] = ((d3dColor >> 8) & 0xFFu) / 255.0f;
     out[2] = (d3dColor & 0xFFu) / 255.0f;
@@ -471,7 +471,7 @@ void FillDeviceInfo(void)
 // ---------------------------------------------------------------------------
 // Device info without a device.
 //
-// DX8Wrapper::Create_Device() calls IDirect3D8::GetDeviceCaps for the caps
+// DX8Wrapper::Create_Device() calls GfxAdapter::GetDeviceCaps for the caps
 // *before* it calls CreateDevice, and CreateDevice is what triggers VK8_Init.
 // Reporting limits only once a swapchain exists would make every limits-derived
 // capability - MaxAnisotropy, MaxTextureWidth, the texture-stage counts -
@@ -593,8 +593,8 @@ bool CreateLogicalDevice(void)
     VkPhysicalDeviceFeatures& want = g.enabledFeatures;
     want = VkPhysicalDeviceFeatures{};
     want.textureCompressionBC = available.textureCompressionBC;   // DXT1-5
-    want.samplerAnisotropy    = available.samplerAnisotropy;      // D3DTEXF_ANISOTROPIC
-    want.fillModeNonSolid     = available.fillModeNonSolid;       // D3DFILL_WIREFRAME / POINT
+    want.samplerAnisotropy    = available.samplerAnisotropy;      // GFXTEXF_ANISOTROPIC
+    want.fillModeNonSolid     = available.fillModeNonSolid;       // GFXFILL_WIREFRAME / POINT
     want.depthBiasClamp       = available.depthBiasClamp;
     Trace("      6.1 features: BC=%u aniso=%u wireframe=%u",
           (unsigned)want.textureCompressionBC, (unsigned)want.samplerAnisotropy, (unsigned)want.fillModeNonSolid);
@@ -1564,7 +1564,7 @@ static void ClearImpl(unsigned flags, unsigned d3dColor, float z, unsigned stenc
     if (flags & VK8_CLEAR_STENCIL) g.clearDepth.depthStencil.stencil = stencil;
 
     // Before the frame opens the target's contents are undefined anyway
-    // (D3DSWAPEFFECT_DISCARD), so a whole-target clear simply becomes the
+    // (GFXSWAPEFFECT_DISCARD), so a whole-target clear simply becomes the
     // render pass load op, which clears colour and depth/stencil together.
     if (!g.frameOpen && count == 0) return;
     if (!BeginFrame()) return;

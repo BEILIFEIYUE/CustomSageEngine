@@ -44,8 +44,8 @@
 #include "dx8wrapper.h"
 #include "vertmaterial.h"
 #include "texture.h"
-#include "d3d8.h"
-#include "d3dx8math.h"
+#include "gfx.h"
+#include "gfxx.h"
 #include "statistics.h"
 #include <WWDebug/wwprofile.h>
 #include <algorithm>
@@ -242,10 +242,10 @@ void SortingRendererClass::Insert_Triangles(
 
 	if (bounding_sphere.Is_Valid())
 	{
-		D3DXMATRIX mtx=(D3DXMATRIX&)state->sorting_state.world*(D3DXMATRIX&)state->sorting_state.view;
-		D3DXVECTOR3 vec=(D3DXVECTOR3&)bounding_sphere.Center;
-		D3DXVECTOR4 transformed_vec;
-		D3DXVec3Transform(
+		GfxMatrix4 mtx=(GfxMatrix4&)state->sorting_state.world*(GfxMatrix4&)state->sorting_state.view;
+		GfxVector3 vec=(GfxVector3&)bounding_sphere.Center;
+		GfxVector4 transformed_vec;
+		GfxVec3Transform(
 			&transformed_vec,
 			&vec,
 			&mtx);
@@ -373,8 +373,8 @@ static void Apply_Render_State(RenderStateStruct& render_state)
 		DX8Wrapper::Set_Texture(i,render_state.Textures[i]);
 	}
 
-	DX8Wrapper::_Set_DX8_Transform(D3DTS_WORLD,render_state.world);
-	DX8Wrapper::_Set_DX8_Transform(D3DTS_VIEW,render_state.view);
+	DX8Wrapper::_Set_DX8_Transform(GFXTS_WORLD,render_state.world);
+	DX8Wrapper::_Set_DX8_Transform(GFXTS_VIEW,render_state.view);
 
 
 	if (!render_state.material->Get_Lighting())
@@ -450,7 +450,7 @@ void SortingRendererClass::Flush_Sorting_Pool()
 			memcpy(dest_verts, src_verts, sizeof(VertexFormatXYZNDUV2)*state->vertex_count);
 			dest_verts += state->vertex_count;
 
-			D3DXMATRIX d3d_mtx=(D3DXMATRIX&)state->sorting_state.world*(D3DXMATRIX&)state->sorting_state.view;
+			GfxMatrix4 d3d_mtx=(GfxMatrix4&)state->sorting_state.world*(GfxMatrix4&)state->sorting_state.view;
 			const Matrix4x4& mtx=(const Matrix4x4&)d3d_mtx;
 
 			unsigned short* indices=nullptr;
@@ -603,8 +603,8 @@ void SortingRendererClass::Flush()
 	WWPROFILE("SortingRenderer::Flush");
 	Matrix4x4 old_view;
 	Matrix4x4 old_world;
-	DX8Wrapper::Get_Transform(D3DTS_VIEW,old_view);
-	DX8Wrapper::Get_Transform(D3DTS_WORLD,old_world);
+	DX8Wrapper::Get_Transform(GFXTS_VIEW,old_view);
+	DX8Wrapper::Get_Transform(GFXTS_WORLD,old_world);
 
 	// TheSuperHackers @perf stephanmeesters 04/07/2026
 	// Splice nodes that have no bounding information (Z=0.0) at the correct location into the sorted list.
@@ -644,8 +644,8 @@ void SortingRendererClass::Flush()
 	DynamicVBAccessClass::_Reset(false);
 
 
-	DX8Wrapper::Set_Transform(D3DTS_VIEW,old_view);
-	DX8Wrapper::Set_Transform(D3DTS_WORLD,old_world);
+	DX8Wrapper::Set_Transform(GFXTS_VIEW,old_view);
+	DX8Wrapper::Set_Transform(GFXTS_WORLD,old_world);
 
 }
 

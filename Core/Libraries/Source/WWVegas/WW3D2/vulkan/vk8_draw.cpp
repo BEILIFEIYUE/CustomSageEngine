@@ -58,7 +58,7 @@ const uint32_t     kSetsPerPool = 4096;
 // --- D3D8 -> Vulkan enum mapping (D3D8 numbering documented in vk8_core.h) -------
 VkCompareOp CompareOp(unsigned d3dcmp)
 {
-    // D3DCMP_NEVER..ALWAYS are 1..8, VkCompareOp NEVER..ALWAYS are 0..7.
+    // GFXCMP_NEVER..ALWAYS are 1..8, VkCompareOp NEVER..ALWAYS are 0..7.
     return (d3dcmp >= 1 && d3dcmp <= 8) ? (VkCompareOp)(d3dcmp - 1) : VK_COMPARE_OP_ALWAYS;
 }
 
@@ -147,7 +147,7 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
         k.texCoordSize[i]   = L.texCoordOffset[i] >= 0 ? (uint8_t)L.texCoordSize[i] : 0;
     }
     k.cullMode = (uint8_t)r.cullMode;
-    k.fillMode = g.enabledFeatures.fillModeNonSolid ? (uint8_t)r.fillMode : 3;   // 3 = D3DFILL_SOLID
+    k.fillMode = g.enabledFeatures.fillModeNonSolid ? (uint8_t)r.fillMode : 3;   // 3 = GFXFILL_SOLID
     k.zEnable  = r.zEnable ? 1 : 0;
     if (k.zEnable) {
         k.zWrite = r.zWriteEnable ? 1 : 0;
@@ -157,7 +157,7 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
     k.blendEnable = r.alphaBlendEnable ? 1 : 0;
     if (k.blendEnable) {
         unsigned src = r.srcBlend, dst = r.destBlend;
-        // D3DBLEND_BOTHSRCALPHA / BOTHINVSRCALPHA set both factors at once.
+        // GFXBLEND_BOTHSRCALPHA / BOTHINVSRCALPHA set both factors at once.
         if (src == 12) { src = 5; dst = 6; }
         if (src == 13) { src = 6; dst = 5; }
         k.srcBlend  = (uint8_t)src;
@@ -228,7 +228,7 @@ VkPipeline CreatePipeline(const PipelineKey& k)
 
     // The vertex shader flips Y so the image lands the way D3D8 draws it, which
     // keeps on-screen winding identical to D3D8's.  D3D8's front face is
-    // clockwise; D3DCULL_CCW therefore removes back faces.
+    // clockwise; GFXCULL_CCW therefore removes back faces.
     VkPipelineRasterizationStateCreateInfo rs = {};
     rs.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     rs.polygonMode = k.fillMode == 1 ? VK_POLYGON_MODE_POINT
@@ -267,7 +267,7 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = BlendFactor(k.srcBlend);
     blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = BlendFactor(k.destBlend);
     blend.colorBlendOp = blend.alphaBlendOp = BlendOp(k.blendOp);
-    blend.colorWriteMask = k.colorWriteMask;   // D3DCOLORWRITEENABLE bits match VkColorComponentFlags
+    blend.colorWriteMask = k.colorWriteMask;   // GFXCOLORWRITEENABLE bits match VkColorComponentFlags
 
     VkPipelineColorBlendStateCreateInfo cb = {};
     cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -429,8 +429,8 @@ void FillUniforms(const VK8_DrawCall& c, unsigned vx, unsigned vy, unsigned vw, 
     for (int s = 0; s < VK8_MAX_STAGES; ++s) {
         const VK8_TextureStage& t = c.stages[s];
         u->texCoordSrc[s]  = t.texCoordIndex & 3u;
-        // texGen: x = D3DTSS_TCI_* mode, y = D3DTTFF_COUNTn (0 = no transform),
-        // z = D3DTTFF_PROJECTED, w = floats in the source coordinate set
+        // texGen: x = GFXTSS_TCI_* mode, y = D3DTTFF_COUNTn (0 = no transform),
+        // z = GFXTTFF_PROJECTED, w = floats in the source coordinate set
         const unsigned count = t.transformFlags & 0xFFu;
         u->texGen[s][0] = t.texCoordGen <= 3u ? t.texCoordGen : 0u;
         u->texGen[s][1] = count <= 4u ? count : 0u;
@@ -446,7 +446,7 @@ void FillUniforms(const VK8_DrawCall& c, unsigned vx, unsigned vy, unsigned vw, 
         u->alphaOp[s][1]   = t.alphaArg1;
         u->alphaOp[s][2]   = t.alphaArg2;
         u->alphaOp[s][3]   = t.alphaArg0;
-        u->stageInfo[s][0] = (t.resultArg & 15u) == 5u ? 1u : 0u;   // D3DTA_TEMP
+        u->stageInfo[s][0] = (t.resultArg & 15u) == 5u ? 1u : 0u;   // GFXTA_TEMP
         u->stageInfo[s][1] = textured[s] ? 1u : 0u;
     }
 

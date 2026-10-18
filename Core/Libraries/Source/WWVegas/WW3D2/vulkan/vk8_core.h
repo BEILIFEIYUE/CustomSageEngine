@@ -1,10 +1,10 @@
 #pragma once
 // ---------------------------------------------------------------------------
-// vk8_core -- the real Vulkan backend behind the D3D8 translation surface.
+// vk8_core -- the Vulkan backend behind the engine's render device (gfx/gfx.h).
 //
-// The D3D8 stub layer (vulkan_d3d8_stub.*) talks to this module through a flat
-// C ABI so the auto-generated stub code does not have to know about C++ or
-// Vulkan types.  Everything here is implemented in vk8_core.cpp.
+// The device (gfx/) talks to this module through a flat C API, so it does not
+// have to know about Vulkan types.  Everything here is implemented in
+// vk8_core.cpp, vk8_draw.cpp, vk8_texture.cpp and vk8_program.cpp.
 //
 // Lifetime contract:
 //   VK8_Init() -> { VK8_Clear() / VK8_DrawPrimitives() ... VK8_Present() }*
@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-// Backbuffer format hint passed to VK8_Init. Keeps D3DFORMAT knowledge in the
+// Backbuffer format hint passed to VK8_Init. Keeps GFXFORMAT knowledge in the
 // stub layer where it belongs.
 typedef enum VK8_FormatHint {
     VK8_FORMAT_AUTO = 0,
@@ -112,10 +112,10 @@ void VK8_Clear(unsigned flags, unsigned d3dColorArgB, float z, unsigned stencil,
 typedef unsigned long long VK8_Texture;
 
 typedef enum VK8_TextureFormat {
-    VK8_TEXFMT_BGRA8 = 1,       // B,G,R,A bytes == D3DFMT_A8R8G8B8 in memory
-    VK8_TEXFMT_BC1   = 2,       // D3DFMT_DXT1
-    VK8_TEXFMT_BC2   = 3,       // D3DFMT_DXT2 / DXT3
-    VK8_TEXFMT_BC3   = 4        // D3DFMT_DXT4 / DXT5
+    VK8_TEXFMT_BGRA8 = 1,       // B,G,R,A bytes == GFXFMT_A8R8G8B8 in memory
+    VK8_TEXFMT_BC1   = 2,       // GFXFMT_DXT1
+    VK8_TEXFMT_BC2   = 3,       // GFXFMT_DXT2 / DXT3
+    VK8_TEXFMT_BC3   = 4        // GFXFMT_DXT4 / DXT5
 } VK8_TextureFormat;
 
 int         VK8_SupportsBC(void);           // block-compressed formats sampleable?
@@ -129,11 +129,11 @@ void        VK8_DestroyTexture(VK8_Texture texture);
 // --- drawing ----------------------------------------------------------------
 // The D3D8 layer resolves FVF codes, primitive types and handles into these
 // plain values.  Render-state and texture-stage values keep their D3D8
-// numbering (D3DCMP_*, D3DBLEND_*, D3DTOP_*, D3DTA_*, ...): the shaders emulate
+// numbering (GFXCMP_*, GFXBLEND_*, GFXTOP_*, GFXTA_*, ...): the shaders emulate
 // D3D8's fixed-function pipeline, so its vocabulary is the natural one here.
 typedef enum VK8_PositionType {
     VK8_POSITION_XYZ    = 0,    // object space, transformed by `wvp`
-    VK8_POSITION_XYZRHW = 1     // already in window pixels (D3DFVF_XYZRHW)
+    VK8_POSITION_XYZRHW = 1     // already in window pixels (GFXFVF_XYZRHW)
 } VK8_PositionType;
 
 #define VK8_MAX_TEXCOORDS 4
@@ -142,8 +142,8 @@ typedef enum VK8_PositionType {
 typedef struct VK8_VertexLayout {
     unsigned stride;                            // bytes per vertex
     unsigned positionType;                      // VK8_PositionType; position is at offset 0
-    int      diffuseOffset;                     // D3DCOLOR, -1 if absent
-    int      specularOffset;                    // D3DCOLOR, -1 if absent
+    int      diffuseOffset;                     // GFXCOLOR, -1 if absent
+    int      specularOffset;                    // GFXCOLOR, -1 if absent
     unsigned normalOffset;                      // 3 floats; 0 = no normal (position is at 0)
     int      texCoordOffset[VK8_MAX_TEXCOORDS]; // -1 if absent
     unsigned texCoordSize[VK8_MAX_TEXCOORDS];   // floats per set, 1..4
@@ -159,9 +159,9 @@ typedef enum VK8_Topology {
 } VK8_Topology;
 
 typedef enum VK8_CullMode {
-    VK8_CULL_NONE = 0,          // D3DCULL_NONE
-    VK8_CULL_CW   = 1,          // D3DCULL_CW:  clockwise (as seen on screen) is removed
-    VK8_CULL_CCW  = 2           // D3DCULL_CCW: counter-clockwise is removed (D3D default)
+    VK8_CULL_NONE = 0,          // GFXCULL_NONE
+    VK8_CULL_CW   = 1,          // GFXCULL_CW:  clockwise (as seen on screen) is removed
+    VK8_CULL_CCW  = 2           // GFXCULL_CCW: counter-clockwise is removed (D3D default)
 } VK8_CullMode;
 
 typedef struct VK8_Viewport {
@@ -169,12 +169,12 @@ typedef struct VK8_Viewport {
     float    minZ, maxZ;
 } VK8_Viewport;
 
-// Fixed-function vertex lighting (D3DRS_LIGHTING), in camera space: the D3D8
+// Fixed-function vertex lighting (GFXRS_LIGHTING), in camera space: the D3D8
 // layer has already moved light positions and directions through the view matrix.
 #define VK8_MAX_LIGHTS 8
 
 typedef struct VK8_Light {
-    unsigned type;                  // D3DLIGHT_POINT 1, SPOT 2, DIRECTIONAL 3
+    unsigned type;                  // GFXLIGHT_POINT 1, SPOT 2, DIRECTIONAL 3
     float    diffuse[4], specular[4], ambient[4];   // r, g, b, a
     float    position[3];           // camera space (point, spot)
     float    range;
@@ -185,13 +185,13 @@ typedef struct VK8_Light {
 } VK8_Light;
 
 typedef struct VK8_Lighting {
-    unsigned enabled;               // D3DRS_LIGHTING (and the vertices have positions to light)
+    unsigned enabled;               // GFXRS_LIGHTING (and the vertices have positions to light)
     unsigned lightCount;            // enabled lights, packed at the front of `lights`
-    unsigned colorVertex;           // D3DRS_COLORVERTEX
-    unsigned diffuseSource, ambientSource, specularSource, emissiveSource;   // D3DMCS_*
-    unsigned localViewer;           // D3DRS_LOCALVIEWER
-    float    globalAmbient[4];      // D3DRS_AMBIENT
-    float    matDiffuse[4], matAmbient[4], matSpecular[4], matEmissive[4];   // D3DMATERIAL8
+    unsigned colorVertex;           // GFXRS_COLORVERTEX
+    unsigned diffuseSource, ambientSource, specularSource, emissiveSource;   // GFXMCS_*
+    unsigned localViewer;           // GFXRS_LOCALVIEWER
+    float    globalAmbient[4];      // GFXRS_AMBIENT
+    float    matDiffuse[4], matAmbient[4], matSpecular[4], matEmissive[4];   // GFXMATERIAL
     float    matPower;
     VK8_Light lights[VK8_MAX_LIGHTS];
 } VK8_Lighting;
@@ -199,38 +199,38 @@ typedef struct VK8_Lighting {
 // Fixed-function pipeline state, D3D8 numbering throughout.
 typedef struct VK8_RenderState {
     unsigned cullMode;              // VK8_CullMode
-    unsigned fillMode;              // D3DFILL_*
-    unsigned zEnable;               // D3DZB_* (0 = off)
+    unsigned fillMode;              // GFXFILL_*
+    unsigned zEnable;               // GFXZB_* (0 = off)
     unsigned zWriteEnable;
-    unsigned zFunc;                 // D3DCMP_*
-    int      zBias;                 // D3DRS_ZBIAS, 0..16
+    unsigned zFunc;                 // GFXCMP_*
+    int      zBias;                 // GFXRS_ZBIAS, 0..16
     unsigned alphaBlendEnable;
-    unsigned srcBlend, destBlend;   // D3DBLEND_*
-    unsigned blendOp;               // D3DBLENDOP_*
+    unsigned srcBlend, destBlend;   // GFXBLEND_*
+    unsigned blendOp;               // GFXBLENDOP_*
     unsigned alphaTestEnable;
-    unsigned alphaFunc;             // D3DCMP_*
+    unsigned alphaFunc;             // GFXCMP_*
     unsigned alphaRef;              // 0..255
-    unsigned colorWriteMask;        // D3DCOLORWRITEENABLE_* bits
+    unsigned colorWriteMask;        // GFXCOLORWRITEENABLE_* bits
     unsigned stencilEnable;
-    unsigned stencilFunc;           // D3DCMP_*
+    unsigned stencilFunc;           // GFXCMP_*
     unsigned stencilRef, stencilMask, stencilWriteMask;
-    unsigned stencilFail, stencilZFail, stencilPass;   // D3DSTENCILOP_*
-    unsigned textureFactor;         // D3DCOLOR
+    unsigned stencilFail, stencilZFail, stencilPass;   // GFXSTENCILOP_*
+    unsigned textureFactor;         // GFXCOLOR
     unsigned specularEnable;
 } VK8_RenderState;
 
 typedef struct VK8_TextureStage {
     VK8_Texture texture;            // 0 = nothing bound
-    unsigned colorOp, colorArg0, colorArg1, colorArg2;     // D3DTOP_* / D3DTA_*
+    unsigned colorOp, colorArg0, colorArg1, colorArg2;     // GFXTOP_* / GFXTA_*
     unsigned alphaOp, alphaArg0, alphaArg1, alphaArg2;
-    unsigned resultArg;             // D3DTA_CURRENT or D3DTA_TEMP
-    unsigned texCoordIndex;         // which texture coordinate set (low bits of D3DTSS_TEXCOORDINDEX)
-    unsigned texCoordGen;           // D3DTSS_TCI_* >> 16: 0 = the set above, 1 = camera space normal,
+    unsigned resultArg;             // GFXTA_CURRENT or GFXTA_TEMP
+    unsigned texCoordIndex;         // which texture coordinate set (low bits of GFXTSS_TEXCOORDINDEX)
+    unsigned texCoordGen;           // GFXTSS_TCI_* >> 16: 0 = the set above, 1 = camera space normal,
                                     // 2 = camera space position, 3 = camera space reflection vector
-    unsigned transformFlags;        // D3DTSS_TEXTURETRANSFORMFLAGS: D3DTTFF_COUNTn (0 = off) | PROJECTED (256)
+    unsigned transformFlags;        // GFXTSS_TEXTURETRANSFORMFLAGS: D3DTTFF_COUNTn (0 = off) | PROJECTED (256)
     float    transform[16];         // D3DTS_TEXTUREn, row-major, tc' = tc * M (used when transformFlags != 0)
-    unsigned addressU, addressV;    // D3DTADDRESS_*
-    unsigned magFilter, minFilter, mipFilter;   // D3DTEXF_*
+    unsigned addressU, addressV;    // GFXTADDRESS_*
+    unsigned magFilter, minFilter, mipFilter;   // GFXTEXF_*
     unsigned maxAnisotropy;
     unsigned maxMipLevel;
     float    mipLodBias;
@@ -285,7 +285,7 @@ typedef enum VK8_SamplerKind {
 typedef enum VK8_AttributeFormat {
     VK8_ATTR_FLOAT1 = 1, VK8_ATTR_FLOAT2 = 2, VK8_ATTR_FLOAT3 = 3, VK8_ATTR_FLOAT4 = 4,
     VK8_ATTR_UBYTE4N = 5,       // 4 bytes, 0..255 -> 0..1 (in memory order)
-    VK8_ATTR_UBYTE4  = 6        // 4 bytes, 0..255 as floats (D3DDECLTYPE_UBYTE4)
+    VK8_ATTR_UBYTE4  = 6        // 4 bytes, 0..255 as floats (GFXDECLTYPE_UBYTE4)
 } VK8_AttributeFormat;
 
 typedef struct VK8_ProgramAttribute {
@@ -302,8 +302,8 @@ typedef struct VK8_ProgramConstant {
 
 typedef struct VK8_ProgramSampler {
     VK8_Texture texture;        // 0 = white (2D) / grey (cube)
-    unsigned addressU, addressV, addressW;      // D3DTADDRESS_*
-    unsigned magFilter, minFilter, mipFilter;   // D3DTEXF_*
+    unsigned addressU, addressV, addressW;      // GFXTADDRESS_*
+    unsigned magFilter, minFilter, mipFilter;   // GFXTEXF_*
     unsigned maxAnisotropy;
 } VK8_ProgramSampler;
 
@@ -340,9 +340,7 @@ VK8_Program VK8_CreateProgram(const void* vertexSpirv, size_t vertexBytes,
 void        VK8_DestroyProgram(VK8_Program program);
 int         VK8_DrawProgram(const VK8_ProgramDraw* draw);      // 1 on success
 
-// The game reaches the backend through d3d8.dll (d3d8_shim.cpp), which has its own
-// copy of it.  The DLL exports D3D8Shim_ProgramApi() returning this table, so code
-// in the executable talks to the instance the D3D8 device actually uses.
+// The shader program functions as one table (used by the RA3 renderer).
 typedef struct VK8_ProgramApi {
     unsigned    size;           // sizeof(VK8_ProgramApi)
     int         (*IsReady)(void);

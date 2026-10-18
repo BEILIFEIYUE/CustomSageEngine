@@ -43,7 +43,7 @@
 
 #include "WWLib/always.h"
 #include "dllist.h"
-#include "d3d8.h"
+#include "gfx.h"
 #include "WWMath/matrix4.h"
 #include "statistics.h"
 #include "WWLib/wwstring.h"
@@ -140,7 +140,7 @@ void Log_DX8_ErrorCode(unsigned res);
 
 WWINLINE void DX8_ErrorCode(unsigned res)
 {
-	if (res==D3D_OK) return;
+	if (res==GFX_OK) return;
 	Log_DX8_ErrorCode(res);
 }
 
@@ -201,10 +201,10 @@ struct RenderStateStruct
 	ShaderClass shader;
 	VertexMaterialClass* material;
 	TextureBaseClass * Textures[MAX_TEXTURE_STAGES];
-	D3DLIGHT8 Lights[4];
+	GFXLIGHT Lights[4];
 	bool LightEnable[4];
-	D3DMATRIX world;
-	D3DMATRIX view;
+	GFXMATRIX world;
+	GFXMATRIX view;
 	unsigned vertex_buffer_types[MAX_VERTEX_STREAMS];
 	unsigned index_buffer_type;
 	unsigned short vba_offset;
@@ -301,7 +301,7 @@ public:
 
 	static void Clear(bool clear_color, bool clear_z_stencil, const Vector3 &color, float dest_alpha=0.0f, float z=1.0f, unsigned int stencil=0);
 
-	static void	Set_Viewport(CONST D3DVIEWPORT8* pViewport);
+	static void	Set_Viewport(CONST GFXVIEWPORT* pViewport);
 
 	static void Set_Vertex_Buffer(const VertexBufferClass* vb, unsigned stream=0);
 	static void Set_Vertex_Buffer(const DynamicVBAccessClass& vba);
@@ -313,7 +313,7 @@ public:
 	static void Set_Render_State(const RenderStateStruct& state);
 	static void Release_Render_State();
 
-	static void Set_DX8_Material(const D3DMATERIAL8* mat);
+	static void Set_DX8_Material(const GFXMATERIAL* mat);
 
 	static void Set_Gamma(float gamma,float bright,float contrast,bool calibrate=true,bool uselimit=true);
 
@@ -321,9 +321,9 @@ public:
 
 	static void Set_Projection_Transform_With_Z_Bias(const Matrix4x4& matrix,float znear, float zfar);	// pointer to 16 matrices
 
-	static void Set_Transform(D3DTRANSFORMSTATETYPE transform,const Matrix4x4& m);
-	static void Set_Transform(D3DTRANSFORMSTATETYPE transform,const Matrix3D& m);
-	static void Get_Transform(D3DTRANSFORMSTATETYPE transform, Matrix4x4& m);
+	static void Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix4x4& m);
+	static void Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix3D& m);
+	static void Get_Transform(GFXTRANSFORMSTATETYPE transform, Matrix4x4& m);
 	static void Set_World_Identity();
 	static void Set_View_Identity();
 	static bool Is_World_Identity();
@@ -331,14 +331,14 @@ public:
 
 	// Note that *_DX8_Transform() functions take the matrix in DX8 format - transposed from Westwood convention.
 
-	static void _Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform, const D3DMATRIX& m);
-	static void _Get_DX8_Transform(D3DTRANSFORMSTATETYPE transform, D3DMATRIX& m);
+	static void _Set_DX8_Transform(GFXTRANSFORMSTATETYPE transform, const GFXMATRIX& m);
+	static void _Get_DX8_Transform(GFXTRANSFORMSTATETYPE transform, GFXMATRIX& m);
 
-	static void Set_DX8_Light(int index,D3DLIGHT8* light);
-	static void Set_DX8_Render_State(D3DRENDERSTATETYPE state, unsigned value);
+	static void Set_DX8_Light(int index,GFXLIGHT* light);
+	static void Set_DX8_Render_State(GFXRENDERSTATETYPE state, unsigned value);
 	static void Set_DX8_Clip_Plane(DWORD Index, CONST float* pPlane);
-	static void Set_DX8_Texture_Stage_State(unsigned stage, D3DTEXTURESTAGESTATETYPE state, unsigned value);
-	static void Set_DX8_Texture(unsigned int stage, IDirect3DBaseTexture8* texture);
+	static void Set_DX8_Texture_Stage_State(unsigned stage, GFXTEXTURESTAGESTATETYPE state, unsigned value);
+	static void Set_DX8_Texture(unsigned int stage, GfxBaseTexture* texture);
 	static void Set_Light_Environment(LightEnvironmentClass* light_env);
 	static LightEnvironmentClass* Get_Light_Environment() { return Light_Environment; }
 	static void Set_Fog(bool enable, const Vector3 &color, float start, float end);
@@ -349,7 +349,7 @@ public:
 	static void Get_Shader(ShaderClass& shader);
 	static void Set_Texture(unsigned stage,TextureBaseClass* texture);
 	static void Set_Material(const VertexMaterialClass* material);
-	static void Set_Light(unsigned index,const D3DLIGHT8* light);
+	static void Set_Light(unsigned index,const GFXLIGHT* light);
 	static void Set_Light(unsigned index,const LightClass &light);
 
 	static void Apply_Render_State_Changes();	// Apply deferred render state changes (will be called automatically by Draw...)
@@ -375,59 +375,59 @@ public:
 	** Resources
 	*/
 
-	static IDirect3DVolumeTexture8* _Create_DX8_Volume_Texture
+	static GfxVolumeTexture* _Create_DX8_Volume_Texture
 	(
 		unsigned int width,
 		unsigned int height,
 		unsigned int depth,
 		WW3DFormat format,
 		MipCountType mip_level_count,
-		D3DPOOL pool=D3DPOOL_MANAGED
+		GFXPOOL pool=GFXPOOL_MANAGED
 	);
 
-	static IDirect3DCubeTexture8* _Create_DX8_Cube_Texture
+	static GfxCubeTexture* _Create_DX8_Cube_Texture
 	(
 		unsigned int width,
 		unsigned int height,
 		WW3DFormat format,
 		MipCountType mip_level_count,
-		D3DPOOL pool=D3DPOOL_MANAGED,
+		GFXPOOL pool=GFXPOOL_MANAGED,
 		bool rendertarget=false
 	);
 
 
-	static IDirect3DTexture8* _Create_DX8_ZTexture
+	static GfxTexture* _Create_DX8_ZTexture
 	(
 		unsigned int width,
 		unsigned int height,
 		WW3DZFormat zformat,
 		MipCountType mip_level_count,
-		D3DPOOL pool=D3DPOOL_MANAGED
+		GFXPOOL pool=GFXPOOL_MANAGED
 	);
 
 
-	static IDirect3DTexture8 * _Create_DX8_Texture
+	static GfxTexture * _Create_DX8_Texture
 	(
 		unsigned int width,
 		unsigned int height,
 		WW3DFormat format,
 		MipCountType mip_level_count,
-		D3DPOOL pool=D3DPOOL_MANAGED,
+		GFXPOOL pool=GFXPOOL_MANAGED,
 		bool rendertarget=false
 	);
-	static IDirect3DTexture8 * _Create_DX8_Texture(const char *filename, MipCountType mip_level_count);
-	static IDirect3DTexture8 * _Create_DX8_Texture(IDirect3DSurface8 *surface, MipCountType mip_level_count);
+	static GfxTexture * _Create_DX8_Texture(const char *filename, MipCountType mip_level_count);
+	static GfxTexture * _Create_DX8_Texture(GfxSurface *surface, MipCountType mip_level_count);
 
-	static IDirect3DSurface8 * _Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format);
-	static IDirect3DSurface8 * _Create_DX8_Surface(const char *filename);
-	static IDirect3DSurface8 * _Get_DX8_Front_Buffer();
+	static GfxSurface * _Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format);
+	static GfxSurface * _Create_DX8_Surface(const char *filename);
+	static GfxSurface * _Get_DX8_Front_Buffer();
 	static SurfaceClass * _Get_DX8_Back_Buffer(unsigned int num=0);
 
 	static void _Copy_DX8_Rects(
-			IDirect3DSurface8* pSourceSurface,
+			GfxSurface* pSourceSurface,
 			CONST RECT* pSourceRectsArray,
 			UINT cRects,
-			IDirect3DSurface8* pDestinationSurface,
+			GfxSurface* pDestinationSurface,
 			CONST POINT* pDestPointsArray
 	);
 
@@ -436,7 +436,7 @@ public:
 	static unsigned int Get_Free_Texture_RAM();
 
 	static unsigned _Get_Main_Thread_ID() { return _MainThreadID; }
-	static const D3DADAPTER_IDENTIFIER8& Get_Current_Adapter_Identifier() { return CurrentAdapterIdentifier; }
+	static const GFXADAPTER_IDENTIFIER& Get_Current_Adapter_Identifier() { return CurrentAdapterIdentifier; }
 
 	/*
 	** Statistics
@@ -449,7 +449,7 @@ public:
 
 	// Needed by shader class
 	static bool						Get_Fog_Enable() { return FogEnable; }
-	static D3DCOLOR				Get_Fog_Color() { return FogColor; }
+	static GFXCOLOR				Get_Fog_Color() { return FogColor; }
 
 	// Utilities
 	static Vector4 Convert_Color(unsigned color);
@@ -478,20 +478,20 @@ public:
 	**
 	**	swap_chain_ptr->Present (nullptr, nullptr, nullptr, nullptr);
 	**
-	**	DX8Wrapper::Set_Render_Target ((IDirect3DSurface8 *)nullptr);
+	**	DX8Wrapper::Set_Render_Target ((GfxSurface *)nullptr);
 	**
 	*/
-	static IDirect3DSwapChain8 *	Create_Additional_Swap_Chain (HWND render_window);
+	static GfxSwapChain *	Create_Additional_Swap_Chain (HWND render_window);
 
 	/*
 	** Render target interface. If render target format is WW3D_FORMAT_UNKNOWN, current display format is used.
 	*/
 	static TextureClass *	Create_Render_Target (int width, int height, WW3DFormat format = WW3D_FORMAT_UNKNOWN);
 
-	static void					Set_Render_Target (IDirect3DSurface8 *render_target, bool use_default_depth_buffer = false);
-	static void					Set_Render_Target (IDirect3DSurface8* render_target, IDirect3DSurface8* dpeth_buffer);
+	static void					Set_Render_Target (GfxSurface *render_target, bool use_default_depth_buffer = false);
+	static void					Set_Render_Target (GfxSurface* render_target, GfxSurface* dpeth_buffer);
 
-	static void					Set_Render_Target (IDirect3DSwapChain8 *swap_chain);
+	static void					Set_Render_Target (GfxSwapChain *swap_chain);
 	static bool					Is_Render_To_Texture() { return IsRenderToTexture; }
 
 	// for depth map support KJM V
@@ -529,8 +529,8 @@ public:
 
 
 
-	static IDirect3DDevice8* _Get_D3D_Device8() { return D3DDevice; }
-	static IDirect3D8* _Get_D3D8() { return D3DInterface; }
+	static GfxDevice* _Get_D3D_Device8() { return D3DDevice; }
+	static GfxAdapter* _Get_D3D8() { return D3DInterface; }
 	/// Returns the display format - added by TR for video playback - not part of W3D
 	static WW3DFormat	getBackBufferFormat();
 	static bool Reset_Device(bool reload_assets=true);
@@ -540,13 +540,13 @@ public:
 	static bool Registry_Save_Render_Device( const char * sub_key );
 	static bool Registry_Load_Render_Device( const char * sub_key, bool resize_window );
 
-	static const char* Get_DX8_Render_State_Name(D3DRENDERSTATETYPE state);
-	static const char* Get_DX8_Texture_Stage_State_Name(D3DTEXTURESTAGESTATETYPE state);
-	static unsigned Get_DX8_Render_State(D3DRENDERSTATETYPE state) { return RenderStates[state]; }
+	static const char* Get_DX8_Render_State_Name(GFXRENDERSTATETYPE state);
+	static const char* Get_DX8_Texture_Stage_State_Name(GFXTEXTURESTAGESTATETYPE state);
+	static unsigned Get_DX8_Render_State(GFXRENDERSTATETYPE state) { return RenderStates[state]; }
 
 	// Names of the specific values of render states and texture stage states
-	static void Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, D3DTEXTURESTAGESTATETYPE state, unsigned value);
-	static void Get_DX8_Render_State_Value_Name(StringClass& name, D3DRENDERSTATETYPE state, unsigned value);
+	static void Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, GFXTEXTURESTAGESTATETYPE state, unsigned value);
+	static void Get_DX8_Render_State_Value_Name(StringClass& name, GFXRENDERSTATETYPE state, unsigned value);
 
 	static const char* Get_DX8_Texture_Address_Name(unsigned value);
 	static const char* Get_DX8_Texture_Filter_Name(unsigned value);
@@ -608,8 +608,8 @@ protected:
 	static void	Set_Texture_Bitdepth(int depth)	{ WWASSERT(depth==16 || depth==32); TextureBitDepth = depth; }
 	static int	Get_Texture_Bitdepth()			{ return TextureBitDepth; }
 
-	static void Set_MSAA_Mode(D3DMULTISAMPLE_TYPE mode) { MultiSampleAntiAliasing = mode; }
-	static D3DMULTISAMPLE_TYPE Get_MSAA_Mode() { return MultiSampleAntiAliasing; }
+	static void Set_MSAA_Mode(GFXMULTISAMPLE_TYPE mode) { MultiSampleAntiAliasing = mode; }
+	static GFXMULTISAMPLE_TYPE Get_MSAA_Mode() { return MultiSampleAntiAliasing; }
 
 	static void	Set_Swap_Interval(int swap);
 	static int	Get_Swap_Interval();
@@ -619,10 +619,10 @@ protected:
 	** Internal functions
 	*/
 	static void Resize_And_Position_Window();
-	static bool Find_Color_And_Z_Mode(int resx,int resy,int bitdepth,D3DFORMAT * set_colorbuffer,D3DFORMAT * set_backbuffer, D3DFORMAT * set_zmode);
-	static bool Find_Color_Mode(D3DFORMAT colorbuffer, int resx, int resy, UINT *mode);
-	static bool Find_Z_Mode(D3DFORMAT colorbuffer,D3DFORMAT backbuffer, D3DFORMAT *zmode);
-	static bool Test_Z_Mode(D3DFORMAT colorbuffer,D3DFORMAT backbuffer, D3DFORMAT zmode);
+	static bool Find_Color_And_Z_Mode(int resx,int resy,int bitdepth,GFXFORMAT * set_colorbuffer,GFXFORMAT * set_backbuffer, GFXFORMAT * set_zmode);
+	static bool Find_Color_Mode(GFXFORMAT colorbuffer, int resx, int resy, UINT *mode);
+	static bool Find_Z_Mode(GFXFORMAT colorbuffer,GFXFORMAT backbuffer, GFXFORMAT *zmode);
+	static bool Test_Z_Mode(GFXFORMAT colorbuffer,GFXFORMAT backbuffer, GFXFORMAT zmode);
 	static void Compute_Caps(WW3DFormat display_format);
 
 	/*
@@ -633,7 +633,7 @@ protected:
 
 	static RenderStateStruct			render_state;
 	static unsigned						render_state_changed;
-	static D3DMATRIX						DX8Transforms[D3DTS_WORLD+1];
+	static GFXMATRIX						DX8Transforms[GFXTS_WORLD+1];
 
 	static bool								IsInitted;
 	static bool								IsDeviceLost;
@@ -648,8 +648,8 @@ protected:
 	static int								BitDepth;
 	static int								TextureBitDepth;
 	static bool								IsWindowed;
-	static D3DFORMAT					DisplayFormat;
-	static D3DMULTISAMPLE_TYPE	MultiSampleAntiAliasing;
+	static GFXFORMAT					DisplayFormat;
+	static GFXMULTISAMPLE_TYPE	MultiSampleAntiAliasing;
 
 
 	// shader system updates KJM v
@@ -671,12 +671,12 @@ protected:
 	static bool								world_identity;
 	static unsigned						RenderStates[256];
 	static unsigned						TextureStageStates[MAX_TEXTURE_STAGES][32];
-	static IDirect3DBaseTexture8 *	Textures[MAX_TEXTURE_STAGES];
+	static GfxBaseTexture *	Textures[MAX_TEXTURE_STAGES];
 
 	// These fog settings are constant for all objects in a given scene,
 	// unlike the matching renderstates which vary based on shader settings.
 	static bool								FogEnable;
-	static D3DCOLOR						FogColor;
+	static GFXCOLOR						FogColor;
 
 	static DX8FrameStatistics			FrameStatistics;
 	static bool								CurrentDX8LightEnables[4];
@@ -685,15 +685,15 @@ protected:
 
 	static DX8Caps*						CurrentCaps;
 
-	static D3DADAPTER_IDENTIFIER8		CurrentAdapterIdentifier;
+	static GFXADAPTER_IDENTIFIER		CurrentAdapterIdentifier;
 
-	static IDirect3D8 *					D3DInterface;			//d3d8;
-	static IDirect3DDevice8 *			D3DDevice;				//d3ddevice8;
+	static GfxAdapter *					D3DInterface;			//d3d8;
+	static GfxDevice *			D3DDevice;				//d3ddevice8;
 
-	static IDirect3DSurface8 *			CurrentRenderTarget;
-	static IDirect3DSurface8 *			CurrentDepthBuffer;
-	static IDirect3DSurface8 *			DefaultRenderTarget;
-	static IDirect3DSurface8 *			DefaultDepthBuffer;
+	static GfxSurface *			CurrentRenderTarget;
+	static GfxSurface *			CurrentDepthBuffer;
+	static GfxSurface *			DefaultRenderTarget;
+	static GfxSurface *			DefaultDepthBuffer;
 
 	static unsigned							DrawPolygonLowBoundLimit;
 
@@ -702,7 +702,7 @@ protected:
 	static int								ZBias;
 	static float							ZNear;
 	static float							ZFar;
-	static D3DMATRIX					ProjectionMatrix;
+	static GFXMATRIX					ProjectionMatrix;
 
 	friend void DX8_Assert();
 	friend class WW3D;
@@ -754,9 +754,9 @@ WWINLINE void DX8Wrapper::Set_Pixel_Shader_Constant(int reg, const void* data, i
 }
 // shader system updates KJM ^
 
-WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform, const D3DMATRIX& m)
+WWINLINE void DX8Wrapper::_Set_DX8_Transform(GFXTRANSFORMSTATETYPE transform, const GFXMATRIX& m)
 {
-	WWASSERT(transform<=D3DTS_WORLD);
+	WWASSERT(transform<=GFXTS_WORLD);
 #if 0 // (gth) this optimization is breaking generals because they set the transform behind our backs.
 	if (mtx!=DX8Transforms[transform])
 #endif
@@ -772,7 +772,7 @@ WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform, co
 	}
 }
 
-WWINLINE void DX8Wrapper::_Get_DX8_Transform(D3DTRANSFORMSTATETYPE transform, D3DMATRIX& m)
+WWINLINE void DX8Wrapper::_Get_DX8_Transform(GFXTRANSFORMSTATETYPE transform, GFXMATRIX& m)
 {
 	DX8CALL(GetTransform(transform,&m));
 }
@@ -809,15 +809,15 @@ WWINLINE void DX8Wrapper::Set_Fog(bool enable, const Vector3 &color, float start
 	ShaderClass::Invalidate();
 
 	// Set renderstates which are not affected by the shader
-	Set_DX8_Render_State(D3DRS_FOGSTART, *(DWORD *)(&start));
-	Set_DX8_Render_State(D3DRS_FOGEND,   *(DWORD *)(&end));
+	Set_DX8_Render_State(GFXRS_FOGSTART, *(DWORD *)(&start));
+	Set_DX8_Render_State(GFXRS_FOGEND,   *(DWORD *)(&end));
 }
 
 
 WWINLINE void DX8Wrapper::Set_Ambient(const Vector3& color)
 {
 	Ambient_Color=color;
-	Set_DX8_Render_State(D3DRS_AMBIENT, DX8Wrapper::Convert_Color(color,0.0f));
+	Set_DX8_Render_State(GFXRS_AMBIENT, DX8Wrapper::Convert_Color(color,0.0f));
 }
 
 // ----------------------------------------------------------------------------
@@ -828,7 +828,7 @@ WWINLINE void DX8Wrapper::Set_Ambient(const Vector3& color)
 //
 // ----------------------------------------------------------------------------
 
-WWINLINE void DX8Wrapper::Set_DX8_Material(const D3DMATERIAL8* mat)
+WWINLINE void DX8Wrapper::Set_DX8_Material(const GFXMATERIAL* mat)
 {
 	DX8_RECORD_MATERIAL_CHANGE();
 	WWASSERT(mat);
@@ -836,7 +836,7 @@ WWINLINE void DX8Wrapper::Set_DX8_Material(const D3DMATERIAL8* mat)
 	DX8CALL(SetMaterial(mat));
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Light(int index, D3DLIGHT8* light)
+WWINLINE void DX8Wrapper::Set_DX8_Light(int index, GFXLIGHT* light)
 {
 	if (light) {
 		DX8_RECORD_LIGHT_CHANGE();
@@ -853,7 +853,7 @@ WWINLINE void DX8Wrapper::Set_DX8_Light(int index, D3DLIGHT8* light)
 	}
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Render_State(D3DRENDERSTATETYPE state, unsigned value)
+WWINLINE void DX8Wrapper::Set_DX8_Render_State(GFXRENDERSTATETYPE state, unsigned value)
 {
 	// Can't monitor state changes because setShader call to GERD may change the states!
 	if (RenderStates[state]==value) return;
@@ -878,7 +878,7 @@ WWINLINE void DX8Wrapper::Set_DX8_Clip_Plane(DWORD Index, CONST float* pPlane)
 	DX8CALL(SetClipPlane( Index, pPlane ));
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, D3DTEXTURESTAGESTATETYPE state, unsigned value)
+WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, GFXTEXTURESTAGESTATETYPE state, unsigned value)
 {
   	if (stage >= MAX_TEXTURE_STAGES)
   	{	DX8CALL(SetTextureStageState( stage, state, value ));
@@ -904,7 +904,7 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, D3DTEXTURE
 	DX8_RECORD_TEXTURE_STAGE_STATE_CHANGE();
 }
 
-WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, IDirect3DBaseTexture8* texture)
+WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, GfxBaseTexture* texture)
 {
   	if (stage >= MAX_TEXTURE_STAGES)
   	{	DX8CALL(SetTexture(stage, texture));
@@ -923,10 +923,10 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, IDirect3DBaseTextu
 }
 
 WWINLINE void DX8Wrapper::_Copy_DX8_Rects(
-  IDirect3DSurface8* pSourceSurface,
+  GfxSurface* pSourceSurface,
   CONST RECT* pSourceRectsArray,
   UINT cRects,
-  IDirect3DSurface8* pDestinationSurface,
+  GfxSurface* pDestinationSurface,
   CONST POINT* pDestPointsArray
 )
 {
@@ -961,7 +961,7 @@ WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector3& color, const floa
 	WWASSERT(color.Z>=0.0f);
 	WWASSERT(alpha>=0.0f);
 
-	return D3DCOLOR_COLORVALUE(color.X,color.Y,color.Z,alpha);
+	return GFXCOLOR_COLORVALUE(color.X,color.Y,color.Z,alpha);
 }
 WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector4& color)
 {
@@ -974,7 +974,7 @@ WWINLINE unsigned int DX8Wrapper::Convert_Color(const Vector4& color)
 	WWASSERT(color.Z>=0.0f);
 	WWASSERT(color.W>=0.0f);
 
-	return D3DCOLOR_COLORVALUE(color.X,color.Y,color.Z,color.W);
+	return GFXCOLOR_COLORVALUE(color.X,color.Y,color.Z,color.W);
 }
 #else
 
@@ -1201,63 +1201,63 @@ WWINLINE void DX8Wrapper::Set_Projection_Transform_With_Z_Bias(const Matrix4x4& 
 	ProjectionMatrix=To_D3DMATRIX(matrix);
 
 	if (!Get_Current_Caps()->Support_ZBias() && ZNear!=ZFar) {
-		D3DMATRIX tmp=ProjectionMatrix;
+		GFXMATRIX tmp=ProjectionMatrix;
 		float tmp_zbias=ZBias;
 		tmp_zbias*=(1.0f/16.0f);
 		tmp_zbias*=1.0f / (ZFar - ZNear);
 		tmp.m[2][2]-=tmp_zbias*tmp.m[3][2];
-		DX8CALL(SetTransform(D3DTS_PROJECTION,&tmp));
+		DX8CALL(SetTransform(GFXTS_PROJECTION,&tmp));
 	}
 	else {
-		DX8CALL(SetTransform(D3DTS_PROJECTION,&ProjectionMatrix));
+		DX8CALL(SetTransform(GFXTS_PROJECTION,&ProjectionMatrix));
 	}
 }
 
-WWINLINE void DX8Wrapper::Set_Transform(D3DTRANSFORMSTATETYPE transform,const Matrix4x4& m)
+WWINLINE void DX8Wrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix4x4& m)
 {
 	switch ((int)transform) {
-	case D3DTS_WORLD:
+	case GFXTS_WORLD:
 		render_state.world=To_D3DMATRIX(m);
 		render_state_changed|=(unsigned)WORLD_CHANGED;
 		render_state_changed&=~(unsigned)WORLD_IDENTITY;
 		break;
-	case D3DTS_VIEW:
+	case GFXTS_VIEW:
 		render_state.view=To_D3DMATRIX(m);
 		render_state_changed|=(unsigned)VIEW_CHANGED;
 		render_state_changed&=~(unsigned)VIEW_IDENTITY;
 		break;
-	case D3DTS_PROJECTION:
+	case GFXTS_PROJECTION:
 		{
-			D3DMATRIX ProjectionMatrix=To_D3DMATRIX(m);
+			GFXMATRIX ProjectionMatrix=To_D3DMATRIX(m);
 			ZFar=0.0f;
 			ZNear=0.0f;
-			DX8CALL(SetTransform(D3DTS_PROJECTION,&ProjectionMatrix));
+			DX8CALL(SetTransform(GFXTS_PROJECTION,&ProjectionMatrix));
 		}
 		break;
 	default:
 		DX8_RECORD_MATRIX_CHANGE();
-		D3DMATRIX dxm=To_D3DMATRIX(m);
+		GFXMATRIX dxm=To_D3DMATRIX(m);
 		DX8CALL(SetTransform(transform,&dxm));
 		break;
 	}
 }
 
-WWINLINE void DX8Wrapper::Set_Transform(D3DTRANSFORMSTATETYPE transform,const Matrix3D& m)
+WWINLINE void DX8Wrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix3D& m)
 {
 	switch ((int)transform) {
-	case D3DTS_WORLD:
+	case GFXTS_WORLD:
 		render_state.world=To_D3DMATRIX(m);
 		render_state_changed|=(unsigned)WORLD_CHANGED;
 		render_state_changed&=~(unsigned)WORLD_IDENTITY;
 		break;
-	case D3DTS_VIEW:
+	case GFXTS_VIEW:
 		render_state.view=To_D3DMATRIX(m);
 		render_state_changed|=(unsigned)VIEW_CHANGED;
 		render_state_changed&=~(unsigned)VIEW_IDENTITY;
 		break;
 	default:
 		DX8_RECORD_MATRIX_CHANGE();
-		D3DMATRIX dxm=To_D3DMATRIX(m);
+		GFXMATRIX dxm=To_D3DMATRIX(m);
 		DX8CALL(SetTransform(transform,&dxm));
 		break;
 	}
@@ -1273,19 +1273,19 @@ WWINLINE bool DX8Wrapper::Is_View_Identity()
 	return !!(render_state_changed&(unsigned)VIEW_IDENTITY);
 }
 
-WWINLINE void DX8Wrapper::Get_Transform(D3DTRANSFORMSTATETYPE transform, Matrix4x4& m)
+WWINLINE void DX8Wrapper::Get_Transform(GFXTRANSFORMSTATETYPE transform, Matrix4x4& m)
 {
 	switch ((int)transform) {
-	case D3DTS_WORLD:
+	case GFXTS_WORLD:
 		if (render_state_changed&WORLD_IDENTITY) m.Make_Identity();
 		else m=To_Matrix4x4(render_state.world);
 		break;
-	case D3DTS_VIEW:
+	case GFXTS_VIEW:
 		if (render_state_changed&VIEW_IDENTITY) m.Make_Identity();
 		else m=To_Matrix4x4(render_state.view);
 		break;
 	default:
-		D3DMATRIX dxm;
+		GFXMATRIX dxm;
 		DX8CALL(GetTransform(transform,&dxm));
 		m=To_Matrix4x4(dxm);
 		break;
