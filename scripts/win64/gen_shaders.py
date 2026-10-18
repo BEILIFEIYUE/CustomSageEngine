@@ -44,10 +44,10 @@ parts = [
 with tempfile.TemporaryDirectory() as tmp:
     for src, name in SHADERS:
         spv = os.path.join(tmp, src + ".spv")
-        subprocess.run([glslang, "-V", "--target-env", "vulkan1.0", "-o", spv,
+        subprocess.run([glslang, "-V", "--target-env", "vulkan1.3", "-o", spv,
                         os.path.join(SRC, src)], check=True, stdout=subprocess.DEVNULL)
         if spirv_val:
-            subprocess.run([spirv_val, "--target-env", "vulkan1.0", spv], check=True)
+            subprocess.run([spirv_val, "--target-env", "vulkan1.3", spv], check=True)
         data = open(spv, "rb").read()
         assert len(data) % 4 == 0
         words = [int.from_bytes(data[i:i + 4], "little") for i in range(0, len(data), 4)]

@@ -9,7 +9,15 @@
 //   * D3DFVF_XYZRHW vertices are already in window pixels, with 1/w in .w;
 //   * a missing diffuse colour is opaque white, a missing specular is black.
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #include "ff_common.glsl"
+
+// D3D8 indexed vertex blending with one matrix per vertex (D3DVBF_0WEIGHTS):
+// the world matrices, row-major, in the frame's upload ring.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer BlendMatrices {
+    layout(row_major) mat4 m[];
+};
 
 layout(location = 0) in vec4 inPosition;
 layout(location = 1) in vec4 inDiffuse;    // D3DCOLOR via B8G8R8A8_UNORM
@@ -19,6 +27,7 @@ layout(location = 4) in vec4 inTex1;
 layout(location = 5) in vec4 inTex2;
 layout(location = 6) in vec4 inTex3;
 layout(location = 7) in vec3 inNormal;
+layout(location = 8) in uvec4 inBlendIndex;   // D3DFVF_LASTBETA_UBYTE4: byte 0
 
 layout(location = 0) out vec4 vDiffuse;
 layout(location = 1) out vec4 vSpecular;
@@ -89,6 +98,17 @@ void lightVertex(vec3 eyePos, vec3 N, out vec4 diffuse, out vec4 specular)
 
 void main()
 {
+    // With blending, the vertex is moved into world space here and wvp / wv
+    // hold view*projection / view.
+    vec4 position = vec4(inPosition.xyz, 1.0);
+    vec3 normal   = inNormal;
+    if (u.skin.z != 0u) {
+        uint i = min(inBlendIndex.x, u.skin.z - 1u);
+        mat4 world = BlendMatrices(u.skin.xy).m[i];
+        position = position * world;
+        normal   = (vec4(inNormal, 0.0) * world).xyz;
+    }
+
     vec4 clip;
     if (u.vflags.x != 0u) {
         vec2  ndc = (inPosition.xy + 0.5 - u.viewport.xy) * u.viewport.zw - 1.0;
@@ -96,7 +116,7 @@ void main()
         float w   = inPosition.w != 0.0 ? 1.0 / inPosition.w : 1.0;
         clip = vec4(ndc * w, z * w, w);
     } else {
-        clip = inPosition * u.wvp;
+        clip = position * u.wvp;
         clip.y = -clip.y;
         clip.xy += u.viewport.zw * 0.5 * clip.w;
     }
@@ -106,8 +126,8 @@ void main()
     vSpecular = u.vflags.z != 0u ? inSpecular : vec4(0.0);
     // Texture coordinates: a vertex set or a camera-space vector (D3DTSS_TCI_*),
     // then optionally the stage's texture matrix (D3DTSS_TEXTURETRANSFORMFLAGS).
-    vec3 eyePos    = (vec4(inPosition.xyz, 1.0) * u.wv).xyz;
-    vec3 eyeNormal = u.vflags.w != 0u ? normalize((vec4(inNormal, 0.0) * u.wv).xyz) : vec3(0.0, 0.0, -1.0);
+    vec3 eyePos    = (position * u.wv).xyz;
+    vec3 eyeNormal = u.vflags.w != 0u ? normalize((vec4(normal, 0.0) * u.wv).xyz) : vec3(0.0, 0.0, -1.0);
     if (u.lflags.x != 0u && u.vflags.x == 0u) {
         lightVertex(eyePos, u.vflags.w != 0u ? eyeNormal : vec3(0.0), vDiffuse, vSpecular);
     }

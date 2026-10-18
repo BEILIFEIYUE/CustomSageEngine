@@ -54,6 +54,7 @@
 #include "WW3D2/gfxlist.h"
 
 class TextureClass;
+class VertexBufferClass;
 class RenderInfoClass;
 class SpecialRenderInfoClass;
 class MatBufferClass;
@@ -331,6 +332,12 @@ protected:
 	// Jani: Adding this here temporarily... must fine better place
 	GapFillerClass *										GapFiller;
 	bool														HasBeenInUse;	// For debugging purposes!
+
+	// GPU skinning: the rest-pose vertices with their bone index, built on first use
+	// by GfxSkinFVFCategoryContainer; rebuilt when its sources change.
+	VertexBufferClass *									GpuSkinVertices;
+	const void *											GpuSkinSources[4];
+	void														Release_Gpu_Skin();
 
 	friend class MeshClass;
 	friend class MeshDeformSetClass;

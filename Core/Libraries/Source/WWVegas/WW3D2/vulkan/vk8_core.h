@@ -147,6 +147,7 @@ typedef struct VK8_VertexLayout {
     unsigned normalOffset;                      // 3 floats; 0 = no normal (position is at 0)
     int      texCoordOffset[VK8_MAX_TEXCOORDS]; // -1 if absent
     unsigned texCoordSize[VK8_MAX_TEXCOORDS];   // floats per set, 1..4
+    unsigned boneIndexOffset;                   // 4 bytes, blend matrix index in byte 0; 0 = none
 } VK8_VertexLayout;
 
 typedef enum VK8_Topology {
@@ -277,6 +278,13 @@ typedef struct VK8_DrawCall {
     float        wvp[16];       // world*view*projection, row-major, v' = v * M
     float        worldView[16]; // world*view, row-major (camera space for texture coordinate generation)
     VK8_Viewport viewport;
+
+    // Indexed vertex blending (D3D8 INDEXEDVERTEXBLENDENABLE with one matrix per
+    // vertex): with layout.boneIndexOffset set, a vertex is first transformed by
+    // blendMatrices[index] (row-major 4x4, row vectors), then by wvp / worldView,
+    // which then hold view*projection / view.  The matrices are copied at draw time.
+    const float* blendMatrices;
+    unsigned     blendMatrixCount;
 
     VK8_RenderState  state;
     VK8_TextureStage stages[VK8_MAX_STAGES];

@@ -1817,6 +1817,8 @@ void GfxWrapper::Set_Viewport(CONST GFXVIEWPORT* pViewport)
 
 void GfxWrapper::Set_Vertex_Buffer(const VertexBufferClass* vb, unsigned stream)
 {
+	// The index base includes vba_offset, so the indices must be set again when it changes.
+	if (render_state.vba_offset!=0) render_state_changed|=INDEX_BUFFER_CHANGED;
 	render_state.vba_offset=0;
 	render_state.vba_count=0;
 	if (render_state.vertex_buffers[stream]) {

@@ -197,6 +197,9 @@ public:
     HRESULT SetTransform(GFXTRANSFORMSTATETYPE state, const GFXMATRIX* m) { return vk8s::SetTransform(state, m); }
     HRESULT GetTransform(GFXTRANSFORMSTATETYPE state, GFXMATRIX* m) { return vk8s::GetTransform(state, m); }
     HRESULT MultiplyTransform(GFXTRANSFORMSTATETYPE state, const GFXMATRIX* m) { return vk8s::MultiplyTransform(state, m); }
+    // Engine extension: how many of GFXTS_WORLDMATRIX(0..) indexed vertex blending
+    // may use (D3D8 always offers 256).  0 turns blending off.
+    HRESULT SetVertexBlendMatrixCount(UINT count) { return vk8s::SetVertexBlendMatrixCount(count); }
     HRESULT SetViewport(const GFXVIEWPORT* vp) { return vk8s::SetViewport(vp); }
     HRESULT GetViewport(GFXVIEWPORT* vp) { return vk8s::GetViewport(vp); }
     HRESULT SetMaterial(const GFXMATERIAL* m) { return vk8s::SetMaterial(m); }

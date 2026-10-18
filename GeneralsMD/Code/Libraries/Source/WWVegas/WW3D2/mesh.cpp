@@ -162,6 +162,7 @@ MeshClass::MeshClass() :
 	LightEnvironment(nullptr),
 	BaseVertexOffset(0),
 	NextVisibleSkin(nullptr),
+	GpuSkinned(false),
 	IsDisabledByDebugger(false),
 	MeshDebugId(MeshDebugIdCount++),
 	m_alphaOverride(1.0f),
@@ -191,6 +192,7 @@ MeshClass::MeshClass(const MeshClass & that) :
 	LightEnvironment(nullptr),
 	BaseVertexOffset(that.BaseVertexOffset),
 	NextVisibleSkin(nullptr),
+	GpuSkinned(false),
 	IsDisabledByDebugger(false),
 	MeshDebugId(MeshDebugIdCount++),
 	m_alphaOverride(1.0f),
@@ -852,6 +854,7 @@ void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass *
 			}
 		}
 		pass->Install_Materials();
+		GfxSkinFVFCategoryContainer::Bind_Skin_Vertices(this);
 		GfxWrapper::Set_Index_Buffer(ib,0);
 
 		SNAPSHOT_SAY(("Set_World_Identity"));

@@ -59,8 +59,10 @@ FVFInfoClass::FVFInfoClass(unsigned FVF_)
 	if ((FVF&GFXFVF_XYZ)==GFXFVF_XYZ) blend_offset+=3*sizeof(float);
 	normal_offset=blend_offset;
 
-	if ( ((FVF&GFXFVF_XYZB4)==GFXFVF_XYZB4) &&
-		  ((FVF&GFXFVF_LASTBETA_UBYTE4)==GFXFVF_LASTBETA_UBYTE4) ) normal_offset+=3*sizeof(float)+sizeof(DWORD);
+	// XYZB1..XYZB5: 1..5 blend weights (4 bytes each; a LASTBETA_UBYTE4 index
+	// DWORD counts as one) between the position and the normal.
+	const unsigned position=FVF&GFXFVF_POSITION_MASK;
+	if (position>=GFXFVF_XYZB1 && position<=GFXFVF_XYZB5) normal_offset+=((position-GFXFVF_XYZB1)/2+1)*sizeof(float);
 	diffuse_offset=normal_offset;
 
 	if ((FVF&GFXFVF_NORMAL)==GFXFVF_NORMAL) diffuse_offset+=3*sizeof(float);

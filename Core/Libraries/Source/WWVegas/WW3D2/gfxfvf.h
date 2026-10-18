@@ -60,7 +60,9 @@ enum {
 	GFX_FVF_XYZUV2			= GFXFVF_XYZ|GFXFVF_TEX2,
  	GFX_FVF_XYZNDUV1TG3	= (GFXFVF_XYZ|GFXFVF_NORMAL|GFXFVF_DIFFUSE|GFXFVF_TEX4|GFXFVF_TEXCOORDSIZE2(0)|GFXFVF_TEXCOORDSIZE3(1)|GFXFVF_TEXCOORDSIZE3(2)|GFXFVF_TEXCOORDSIZE3(3)),
  	GFX_FVF_XYZNUV2DMAP	= (GFXFVF_XYZ|GFXFVF_NORMAL|GFXFVF_TEX3 | GFXFVF_TEXCOORDSIZE1(0) | GFXFVF_TEXCOORDSIZE4(1) | GFXFVF_TEXCOORDSIZE2(2) ),
-	GFX_FVF_XYZNDCUBEMAP	= GFXFVF_XYZ|GFXFVF_NORMAL|GFXFVF_DIFFUSE //|GFXFVF_TEX1|GFXFVF_TEXCOORDSIZE3(0)
+	GFX_FVF_XYZNDCUBEMAP	= GFXFVF_XYZ|GFXFVF_NORMAL|GFXFVF_DIFFUSE, //|GFXFVF_TEX1|GFXFVF_TEXCOORDSIZE3(0)
+	// Skin vertex for GPU skinning: one blend matrix index (byte 0 of the DWORD after the position)
+	GFX_FVF_XYZBNDUV2		= GFXFVF_XYZB1|GFXFVF_LASTBETA_UBYTE4|GFXFVF_NORMAL|GFXFVF_TEX2|GFXFVF_DIFFUSE
 };
 
 // ----------------------------------------------------------------------------
@@ -131,6 +133,22 @@ struct VertexFormatXYZNDUV2
 	float x;
 	float y;
 	float z;
+	float nx;
+	float ny;
+	float nz;
+	unsigned diffuse;
+	float u1;
+	float v1;
+	float u2;
+	float v2;
+};
+
+struct VertexFormatXYZBNDUV2
+{
+	float x;
+	float y;
+	float z;
+	unsigned blend_index;	// byte 0: the bone (GFXTS_WORLDMATRIX index)
 	float nx;
 	float ny;
 	float nz;

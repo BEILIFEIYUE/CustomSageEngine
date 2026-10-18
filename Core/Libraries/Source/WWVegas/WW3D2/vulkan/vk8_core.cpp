@@ -1024,8 +1024,12 @@ bool vk8::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
         return false;
     }
 
+    VkMemoryAllocateFlagsInfo flags = {};
+    flags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+    flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
     VkMemoryAllocateInfo mai = {};
     mai.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.pNext           = (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) ? &flags : nullptr;
     mai.allocationSize  = req.size;
     mai.memoryTypeIndex = (uint32_t)type;
     *memory = VK_NULL_HANDLE;

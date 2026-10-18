@@ -47,6 +47,7 @@
 #include "bwrender.h"
 #include "camera.h"
 #include "gfxrenderer.h"
+#include "gfxvertexbuffer.h"
 #include "WWLib/hashtemplate.h"
 
 
@@ -73,8 +74,10 @@ MeshModelClass::MeshModelClass() :
 	AlternateMatDesc(nullptr),
 	CurMatDesc(nullptr),
 	MatInfo(nullptr),
-	GapFiller(nullptr)
+	GapFiller(nullptr),
+	GpuSkinVertices(nullptr)
 {
+	GpuSkinSources[0] = GpuSkinSources[1] = GpuSkinSources[2] = GpuSkinSources[3] = nullptr;
 	Set_Flag(DIRTY_BOUNDS,true);
 
 	DefMatDesc = W3DNEW MeshMatDescClass;
@@ -90,8 +93,10 @@ MeshModelClass::MeshModelClass(const MeshModelClass & that) :
 	CurMatDesc(nullptr),
 	MatInfo(nullptr),
 	GapFiller(nullptr),
-	HasBeenInUse(false)
+	HasBeenInUse(false),
+	GpuSkinVertices(nullptr)
 {
+	GpuSkinSources[0] = GpuSkinSources[1] = GpuSkinSources[2] = GpuSkinSources[3] = nullptr;
 	DefMatDesc = W3DNEW MeshMatDescClass(*(that.DefMatDesc));
 	if (that.AlternateMatDesc != nullptr) {
 		AlternateMatDesc = W3DNEW MeshMatDescClass(*(that.AlternateMatDesc));
@@ -118,6 +123,7 @@ MeshModelClass & MeshModelClass::operator = (const MeshModelClass & that)
 		// Remove all polygon renderers, this will remove the mesh from the rendering system.
 		// The mesh will be initialized to rendering system the next time it is rendered.
 		TheGfxMeshRenderer.Unregister_Mesh_Type(this);
+		Release_Gpu_Skin();
 
 		MeshGeometryClass::operator = (that);
 
@@ -155,6 +161,7 @@ void MeshModelClass::Reset(int polycount,int vertcount,int passcount)
 	// Release everything we have and reset to initial state
 
 	TheGfxMeshRenderer.Unregister_Mesh_Type(this);
+	Release_Gpu_Skin();
 
 	MatInfo->Reset();
 	DefMatDesc->Reset(polycount,vertcount,passcount);
@@ -163,6 +170,12 @@ void MeshModelClass::Reset(int polycount,int vertcount,int passcount)
 	AlternateMatDesc = nullptr;
 
 	CurMatDesc = DefMatDesc;
+}
+
+void MeshModelClass::Release_Gpu_Skin()
+{
+	REF_PTR_RELEASE(GpuSkinVertices);
+	GpuSkinSources[0] = GpuSkinSources[1] = GpuSkinSources[2] = GpuSkinSources[3] = nullptr;
 }
 
 void MeshModelClass::Register_For_Rendering()

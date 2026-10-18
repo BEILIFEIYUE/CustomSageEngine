@@ -280,6 +280,15 @@ public:
 	void Add_Visible_Skin(MeshClass * mesh);
 
 	/*
+	** GPU skinning.  Skins whose bones fit the device's blend matrices are drawn from a
+	** vertex buffer of their model (rest pose + bone index) and deformed by the vertex
+	** stage; the rest are deformed on the CPU into the container's per-frame buffer.
+	** Bind_Skin_Vertices sets up whichever applies before a skin's polygons are drawn.
+	*/
+	static void Bind_Skin_Vertices(MeshClass * mesh);
+	static bool Is_Gpu_Skinning_Enabled();
+
+	/*
 	** Since skins are already rendered after the rigid meshes, the Add_Delayed_Material_Pass function simply
 	** routes into the Add_Visible_Material_Pass method and no extra overhead is added.
 	*/
@@ -290,6 +299,8 @@ private:
 
 	void Reset();
 	void clearVisibleSkinList();
+	bool Prepare_Gpu_Skin(MeshClass * mesh);
+	static void End_Gpu_Skinning();
 
 	unsigned int								VisibleVertexCount;
 	MeshClass *									VisibleSkinHead;

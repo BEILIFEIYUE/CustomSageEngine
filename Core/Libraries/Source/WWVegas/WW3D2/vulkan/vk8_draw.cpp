@@ -47,8 +47,9 @@ struct DrawUniforms {
         float atten[4];          // constant, linear, quadratic, type
         float spot[4];           // cos(theta / 2), cos(phi / 2)
     } lights[VK8_MAX_LIGHTS];
+    uint32_t skin[4];            // x, y: blend matrix address (low, high); z: matrix count (0 = no blending)
 };
-static_assert(sizeof(DrawUniforms) == 1744, "DrawUniforms must match ff_common.glsl");
+static_assert(sizeof(DrawUniforms) == 1760, "DrawUniforms must match ff_common.glsl");
 
 // Per-frame upload space for vertex, index and uniform data.  One frame is in
 // flight, so the whole ring is free again once the previous frame's fence signalled.
@@ -142,6 +143,7 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
     k.diffuseOffset  = (int16_t)L.diffuseOffset;
     k.specularOffset = (int16_t)L.specularOffset;
     k.normalOffset   = (uint16_t)L.normalOffset;
+    k.boneOffset     = c.blendMatrixCount ? (uint16_t)L.boneIndexOffset : 0;
     for (int i = 0; i < VK8_MAX_TEXCOORDS; ++i) {
         k.texCoordOffset[i] = (int16_t)L.texCoordOffset[i];
         k.texCoordSize[i]   = L.texCoordOffset[i] >= 0 ? (uint8_t)L.texCoordSize[i] : 0;
@@ -195,7 +197,7 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     // The shader declares every input; a component the vertex format lacks
     // gets a harmless 4-byte read at offset 0 and the uniforms tell the shader
     // to ignore it.
-    VkVertexInputAttributeDescription attrs[4 + VK8_MAX_TEXCOORDS] = {};
+    VkVertexInputAttributeDescription attrs[5 + VK8_MAX_TEXCOORDS] = {};
     auto attr = [&](uint32_t location, VkFormat format, int offset) {
         attrs[location].location = location;
         attrs[location].binding  = 0;
@@ -209,12 +211,14 @@ VkPipeline CreatePipeline(const PipelineKey& k)
         attr(3 + i, TexCoordFormat(k.texCoordSize[i]), k.texCoordOffset[i]);
     }
     attr(3 + VK8_MAX_TEXCOORDS, VK_FORMAT_R32G32B32_SFLOAT, k.normalOffset ? (int)k.normalOffset : -1);
+    // The blend index is an integer input, so its stand-in must be one too.
+    attr(4 + VK8_MAX_TEXCOORDS, VK_FORMAT_R8G8B8A8_UINT, k.boneOffset ? (int)k.boneOffset : 0);
 
     VkPipelineVertexInputStateCreateInfo vi = {};
     vi.sType                           = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vi.vertexBindingDescriptionCount   = 1;
     vi.pVertexBindingDescriptions      = &binding;
-    vi.vertexAttributeDescriptionCount = 4 + VK8_MAX_TEXCOORDS;
+    vi.vertexAttributeDescriptionCount = 5 + VK8_MAX_TEXCOORDS;
     vi.pVertexAttributeDescriptions    = attrs;
 
     VkPipelineInputAssemblyStateCreateInfo ia = {};
@@ -563,10 +567,14 @@ bool vk8::InitDrawResources()
 
     void* mapped = nullptr;
     if (!CreateHostBuffer(kRingSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                           &g.ring, &g.ringMemory, &mapped)) {
         return false;
     }
+    VkBufferDeviceAddressInfo bai = {};
+    bai.sType  = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+    bai.buffer = g.ring;
+    g.ringAddress = g_api.GetBufferDeviceAddress(g.device, &bai);
     g.ringPtr  = static_cast<unsigned char*>(mapped);
     g.ringSize = kRingSize;
     g.ringUsed = 0;
@@ -724,7 +732,10 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     const VkDeviceSize ibytes = indexed && !gib ? (VkDeviceSize)c->indexCount * c->indexSize : 0;
     const VkDeviceSize voff   = AlignUp(g.ringUsed, 16);
     const VkDeviceSize ioff   = AlignUp(voff + vbytes, 16);
-    const VkDeviceSize uoff   = AlignUp(ioff + ibytes, g.uniformAlign);
+    const unsigned     blendCount = L.boneIndexOffset && c->blendMatrices ? std::min(c->blendMatrixCount, 256u) : 0u;
+    const VkDeviceSize mbytes = (VkDeviceSize)blendCount * 64;
+    const VkDeviceSize moff   = AlignUp(ioff + ibytes, 16);
+    const VkDeviceSize uoff   = AlignUp(moff + mbytes, g.uniformAlign);
     const VkDeviceSize end    = uoff + sizeof(DrawUniforms);
     if (end > g.ringSize) {
         if (g.droppedDraws == 0 || (g.droppedDraws & 1023u) == 0) {
@@ -736,7 +747,15 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     }
     if (vbytes) std::memcpy(g.ringPtr + voff, c->vertices, (size_t)vbytes);
     if (ibytes) std::memcpy(g.ringPtr + ioff, c->indices, (size_t)ibytes);
-    FillUniforms(*c, vx, vy, vw, vh, minZ, maxZ, textured, reinterpret_cast<DrawUniforms*>(g.ringPtr + uoff));
+    DrawUniforms* uniforms = reinterpret_cast<DrawUniforms*>(g.ringPtr + uoff);
+    FillUniforms(*c, vx, vy, vw, vh, minZ, maxZ, textured, uniforms);
+    if (blendCount) {
+        std::memcpy(g.ringPtr + moff, c->blendMatrices, (size_t)mbytes);
+        const uint64_t address = g.ringAddress + moff;
+        uniforms->skin[0] = (uint32_t)address;
+        uniforms->skin[1] = (uint32_t)(address >> 32);
+        uniforms->skin[2] = blendCount;
+    }
     g.ringUsed = end;
     if (g.ringUsed > g.ringPeak) g.ringPeak = g.ringUsed;
 

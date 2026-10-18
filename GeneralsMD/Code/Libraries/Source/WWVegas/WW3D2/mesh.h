@@ -145,6 +145,9 @@ public:
 
 	void								Set_Base_Vertex_Offset(int base) { BaseVertexOffset = base; }
 	int								Get_Base_Vertex_Offset() { return BaseVertexOffset; }
+	// Skins: drawn this frame from the model's own vertex buffer, deformed on the GPU
+	void								Set_Gpu_Skinned(bool onoff) { GpuSkinned = onoff; }
+	bool								Is_Gpu_Skinned() const { return GpuSkinned; }
 
 	// Do old .w3d mesh files get fog turned on or off?
 	static bool						Legacy_Meshes_Fogged;
@@ -179,6 +182,7 @@ protected:
 	float					m_materialPassAlphaOverride;	//added for 'Generals' to allow variable alpha on additional render passes.
 	int								BaseVertexOffset;		// offset to our first vertex in whatever vb this mesh is in.
 	MeshClass *						NextVisibleSkin;		// linked list of visible skins
+	bool								GpuSkinned;				// see GfxSkinFVFCategoryContainer::Render
 
 	unsigned							MeshDebugId;
 	bool								IsDisabledByDebugger;

@@ -30,4 +30,5 @@ layout(set = 0, binding = 0, std140) uniform DrawUniforms {
     vec4  matDiffuse, matAmbient, matSpecular, matEmissive;
     vec4  matPower;
     Light lights[8];
+    uvec4 skin;            // indexed vertex blending: x, y = matrix address (low, high), z = matrix count (0 = off)
 } u;

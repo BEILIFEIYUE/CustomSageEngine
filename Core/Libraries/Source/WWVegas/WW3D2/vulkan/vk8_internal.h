@@ -71,6 +71,7 @@ namespace vk8 {
     X(CreateBuffer) \
     X(DestroyBuffer) \
     X(GetBufferMemoryRequirements) \
+    X(GetBufferDeviceAddress) \
     X(BindBufferMemory) \
     X(CreateImage) \
     X(DestroyImage) \
@@ -169,6 +170,7 @@ struct PipelineKey {
     uint8_t  stencilEnable, stencilFunc, stencilFail, stencilZFail, stencilPass;
     uint8_t  pad;
     uint16_t normalOffset;      // 0 = no normal
+    uint16_t boneOffset;        // 0 = no blend index
 };
 
 struct PipelineKeyHash {
@@ -253,6 +255,7 @@ struct State {
     VkBuffer       ring = VK_NULL_HANDLE;
     VkDeviceMemory ringMemory = VK_NULL_HANDLE;
     unsigned char* ringPtr = nullptr;
+    VkDeviceAddress ringAddress = 0;           // shaders read blend matrices through it
     VkDeviceSize   ringSize = 0;
     VkDeviceSize   ringUsed = 0;
     VkDeviceSize   ringPeak = 0;

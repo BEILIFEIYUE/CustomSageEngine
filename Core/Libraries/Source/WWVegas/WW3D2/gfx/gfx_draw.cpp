@@ -53,6 +53,7 @@ struct DeviceState {
     GFXLIGHT    lights[kLights] = {};
     bool         lightSet[kLights] = {};
     bool         lightOn[kLights] = {};
+    UINT         blendMatrixCount = 0;     // GFXTS_WORLDMATRIX(0..n-1) used by indexed vertex blending
 };
 
 DeviceState g_state;
@@ -104,7 +105,9 @@ bool LayoutFromFVF(DWORD fvf, UINT stride, VK8_VertexLayout* out)
     switch (fvf & GFXFVF_POSITION_MASK) {
         case GFXFVF_XYZ:    out->positionType = VK8_POSITION_XYZ;    offset = 12; break;
         case GFXFVF_XYZRHW: out->positionType = VK8_POSITION_XYZRHW; offset = 16; break;
-        // Blend weights follow the position; they are skipped (no vertex blending yet).
+        // Blend weights follow the position.  Only indexed blending with one matrix
+        // per vertex is drawn (see PrepareCall); with GFXFVF_LASTBETA_UBYTE4 the last
+        // "weight" holds the matrix indices.
         case GFXFVF_XYZB1:  out->positionType = VK8_POSITION_XYZ;    offset = 16; break;
         case GFXFVF_XYZB2:  out->positionType = VK8_POSITION_XYZ;    offset = 20; break;
         case GFXFVF_XYZB3:  out->positionType = VK8_POSITION_XYZ;    offset = 24; break;
@@ -112,6 +115,8 @@ bool LayoutFromFVF(DWORD fvf, UINT stride, VK8_VertexLayout* out)
         case GFXFVF_XYZB5:  out->positionType = VK8_POSITION_XYZ;    offset = 32; break;
         default: return false;
     }
+    out->boneIndexOffset = (fvf & GFXFVF_LASTBETA_UBYTE4) && out->positionType == VK8_POSITION_XYZ && offset > 12
+                         ? offset - 4 : 0;
     out->normalOffset = 0;
     if (fvf & GFXFVF_NORMAL) { out->normalOffset = offset; offset += 12; }
     if (fvf & GFXFVF_PSIZE)  offset += 4;
@@ -310,7 +315,20 @@ bool PrepareCall(GFXPRIMITIVETYPE type, UINT primitiveCount, UINT stride,
     FillStages(call->stages);
     FillLighting(call->layout, &call->lighting);
 
-    const GFXMATRIX wv  = Multiply(g_state.transforms[GFXTS_WORLDMATRIX(0)], g_state.transforms[GFXTS_VIEW]);
+    // Indexed vertex blending, one matrix per vertex (GFXVBF_0WEIGHTS): the
+    // vertex picks its world matrix, so the shader gets view and view*projection.
+    // Other blend modes are not supported; their vertices are drawn unblended.
+    const bool blend = call->layout.boneIndexOffset && g_state.blendMatrixCount &&
+                       g_state.renderStates[GFXRS_INDEXEDVERTEXBLENDENABLE] &&
+                       g_state.renderStates[GFXRS_VERTEXBLEND] == GFXVBF_0WEIGHTS;
+    if (blend) {
+        call->blendMatrices    = &g_state.transforms[GFXTS_WORLDMATRIX(0)].m[0][0];
+        call->blendMatrixCount = g_state.blendMatrixCount;
+    } else {
+        call->layout.boneIndexOffset = 0;
+    }
+    const GFXMATRIX wv  = blend ? g_state.transforms[GFXTS_VIEW]
+                                : Multiply(g_state.transforms[GFXTS_WORLDMATRIX(0)], g_state.transforms[GFXTS_VIEW]);
     const GFXMATRIX wvp = Multiply(wv, g_state.transforms[GFXTS_PROJECTION]);
     std::memcpy(call->wvp, &wvp, sizeof(call->wvp));
     std::memcpy(call->worldView, &wv, sizeof(call->worldView));
@@ -647,6 +665,14 @@ HRESULT GetTransform(GFXTRANSFORMSTATETYPE state, GFXMATRIX* m)
     EnsureState();
     if (!m || (unsigned)state >= kTransformSlots) return GFXERR_INVALIDCALL;
     *m = g_state.transforms[state];
+    return GFX_OK;
+}
+
+HRESULT SetVertexBlendMatrixCount(UINT count)
+{
+    EnsureState();
+    if (count > 256) return GFXERR_INVALIDCALL;
+    g_state.blendMatrixCount = count;
     return GFX_OK;
 }
 

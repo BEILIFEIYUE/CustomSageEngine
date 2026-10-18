@@ -51,6 +51,23 @@
 
 ## 2026-10-18
 
+### 阶段 1.6（四）：GPU 蒙皮
+- **问题**：每帧把每个可见的蒙皮网格（步兵等）在 CPU 上逐顶点乘骨骼矩阵，再写进动态顶点缓冲。W3D 蒙皮每个顶点只绑一根骨骼。
+- **修改**：
+  - 渲染层实现 D3D8 的索引顶点混合（`GFXRS_INDEXEDVERTEXBLENDENABLE` + `GFXVBF_0WEIGHTS`，顶点格式 `XYZB1|LASTBETA_UBYTE4`），每个顶点一个矩阵。矩阵来自 `GFXTS_WORLDMATRIX(n)`；新增设备扩展 `SetVertexBlendMatrixCount` 指定用几个。
+  - 顶点着色器先用顶点的骨骼矩阵把顶点变到世界空间，再乘 view / projection；法线同样处理，光照和纹理坐标生成不变。矩阵每次绘制拷进上传环，着色器用 buffer device address 读取，不改描述符布局。着色器改按 Vulkan 1.3 编译（`scripts/win64/gen_shaders.py`）。
+  - 蒙皮容器：骨骼不超过 255 根、不需要排序的蒙皮网格，从模型自己的静态顶点缓冲（静止姿态顶点 + 骨骼编号，首次使用时生成，常驻显存）绘制，骨骼矩阵用该网格的 htree 变换。其他情况仍走 CPU 变形。骨骼编号存成 骨骼+1，因为 `WORLDMATRIX(0)` 就是 `GFXTS_WORLD`，由包装层管理。
+  - 附加材质通道（`Render_Material_Pass`）走同样的绑定。
+  - 修正 `FVFInfoClass` 对 `XYZB1..XYZB5` 法线偏移的计算（原来只认 `XYZB4|UBYTE4`）。
+  - 修正 `GfxWrapper::Set_Vertex_Buffer`：从动态顶点缓冲（有 `vba_offset`）切到普通顶点缓冲时，没有重设索引起点。
+  - 环境变量：`OPENCNC_CPU_SKIN=1` 全部改回 CPU 变形（用于对比）；`OPENCNC_SKIN_STATS=1` 每 300 次渲染打印两条路径的网格数和顶点数。
+- **验证**：
+  - 编译和 smoketest 全部通过。
+  - 主菜单背景地图（大量步兵）：统计显示全部蒙皮走 GPU（900 次渲染 22866 个网格、383 万顶点，CPU 0）。与 `OPENCNC_CPU_SKIN=1` 的截图对照，士兵姿态和外形正常（背景地图本身不确定，不能逐像素比较）。
+  - test1.rep 第 1500 帧除时钟外逐像素一致。
+  - RA3 测试局画面正常（差异是鼠标悬停提示和动画相位）。
+  - 回放 CRC 与基线一致。
+
 ### 阶段 1.6（三）：静态顶点、索引缓冲常驻显存
 - **问题**：以前每次绘制都把顶点和索引复制进当帧的上传环，还要在 CPU 上扫描索引求顶点范围。静态模型每帧重复上传同样的数据。
 - **修改**：

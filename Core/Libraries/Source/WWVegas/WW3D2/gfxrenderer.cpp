@@ -60,6 +60,10 @@
 #include "camera.h"
 #include "stripoptimizer.h"
 #include "meshgeometry.h"
+#include "mesh.h"
+#include "htree.h"
+#include <cstdio>
+#include <cstdlib>
 
 /*
 ** Global Instance of the GfxMeshRender
@@ -1292,6 +1296,114 @@ void GfxSkinFVFCategoryContainer::Log(bool only_visible)
 
 // ----------------------------------------------------------------------------
 
+// --- GPU skinning -----------------------------------------------------------
+// The skin's bone index goes into byte 0 of the vertex's blend DWORD, offset by one:
+// GFXTS_WORLDMATRIX(0) is GFXTS_WORLD, which the wrapper manages (and sets to the
+// identity for skins), so the bones use GFXTS_WORLDMATRIX(1..255).
+static const int MAX_GPU_SKIN_BONES = 255;
+
+static const DynamicVBAccessClass *	_SkinFrameVertices = nullptr;	// the CPU-deformed skins of the batch being drawn
+static MeshClass *						_SkinPaletteMesh = nullptr;	// whose bones are in the blend matrices
+static bool									_SkinBlendOn = false;
+
+bool GfxSkinFVFCategoryContainer::Is_Gpu_Skinning_Enabled()
+{
+	// OPENCNC_CPU_SKIN=1 deforms every skin on the CPU (for comparisons).
+	static const bool enabled = getenv("OPENCNC_CPU_SKIN") == nullptr;
+	return enabled;
+}
+
+bool GfxSkinFVFCategoryContainer::Prepare_Gpu_Skin(MeshClass * mesh)
+{
+	if (sorting || !Is_Gpu_Skinning_Enabled()) return false;
+	MeshModelClass * mmc = mesh->Peek_Model();
+	if (mmc->Get_Flag(MeshGeometryClass::SORT)) return false;
+	RenderObjClass * container = mesh->Get_Container();
+	const HTreeClass * htree = container ? container->Get_HTree() : nullptr;
+	if (!htree || htree->Num_Pivots() > MAX_GPU_SKIN_BONES || !mmc->VertexBoneLink) return false;
+
+	const int vertex_count = mmc->Get_Vertex_Count();
+	if (vertex_count <= 0) return false;
+	const Vector2 * uv0 = mmc->Get_UV_Array_By_Index(0);
+	const Vector2 * uv1 = mmc->Get_UV_Array_By_Index(1);
+	const unsigned * diffuse = mmc->Get_Color_Array(0,false);
+	const Vector3 * normals = mmc->Get_Vertex_Normal_Array();
+	const void * sources[4] = { uv0, uv1, diffuse, normals };
+	if (mmc->GpuSkinVertices && memcmp(sources, mmc->GpuSkinSources, sizeof(sources)) == 0) return true;
+
+	// (Re)build the model's buffer: rest-pose vertices, as get_deformed_vertices reads them.
+	mmc->Release_Gpu_Skin();
+	const uint16 * bones = mmc->VertexBoneLink->Get_Array();
+	for (int v=0;v<vertex_count;++v) {
+		if (bones[v] >= htree->Num_Pivots()) return false;
+	}
+	GfxVertexBufferClass * buffer = NEW_REF(GfxVertexBufferClass,(GFX_FVF_XYZBNDUV2,vertex_count));
+	{
+		VertexBufferClass::WriteLockClass lock(buffer);
+		VertexFormatXYZBNDUV2 * verts = (VertexFormatXYZBNDUV2 *)lock.Get_Vertex_Array();
+		const Vector3 * loc = mmc->Get_Vertex_Array();
+		for (int v=0;v<vertex_count;++v) {
+			verts[v].x = loc[v].X;
+			verts[v].y = loc[v].Y;
+			verts[v].z = loc[v].Z;
+			verts[v].blend_index = (unsigned)bones[v] + 1;
+			verts[v].nx = normals ? normals[v].X : 0.0f;
+			verts[v].ny = normals ? normals[v].Y : 0.0f;
+			verts[v].nz = normals ? normals[v].Z : 0.0f;
+			verts[v].diffuse = diffuse ? diffuse[v] : 0;
+			verts[v].u1 = uv0 ? uv0[v].X : 0.0f;
+			verts[v].v1 = uv0 ? uv0[v].Y : 0.0f;
+			verts[v].u2 = uv1 ? uv1[v].X : 0.0f;
+			verts[v].v2 = uv1 ? uv1[v].Y : 0.0f;
+		}
+	}
+	mmc->GpuSkinVertices = buffer;
+	memcpy(mmc->GpuSkinSources, sources, sizeof(sources));
+	return true;
+}
+
+void GfxSkinFVFCategoryContainer::Bind_Skin_Vertices(MeshClass * mesh)
+{
+	if (mesh->Is_Gpu_Skinned()) {
+		GfxWrapper::Set_Vertex_Buffer(mesh->Peek_Model()->GpuSkinVertices);
+		if (_SkinPaletteMesh != mesh) {
+			const HTreeClass * htree = mesh->Get_Container()->Get_HTree();
+			const int bones = htree->Num_Pivots();
+			for (int i=0;i<bones;++i) {
+				GfxWrapper::Set_Transform((GFXTRANSFORMSTATETYPE)GFXTS_WORLDMATRIX(i+1),htree->Get_Transform(i));
+			}
+			GfxWrapper::_Get_Gfx_Device()->SetVertexBlendMatrixCount(bones+1);
+			_SkinPaletteMesh = mesh;
+		}
+		if (!_SkinBlendOn) {
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_VERTEXBLEND,GFXVBF_0WEIGHTS);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_INDEXEDVERTEXBLENDENABLE,TRUE);
+			_SkinBlendOn = true;
+		}
+	} else {
+		if (_SkinFrameVertices) GfxWrapper::Set_Vertex_Buffer(*_SkinFrameVertices);
+		if (_SkinBlendOn) {
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_VERTEXBLEND,GFXVBF_DISABLE);
+			GfxWrapper::Set_Gfx_Render_State(GFXRS_INDEXEDVERTEXBLENDENABLE,FALSE);
+			_SkinBlendOn = false;
+		}
+	}
+}
+
+void GfxSkinFVFCategoryContainer::End_Gpu_Skinning()
+{
+	if (_SkinBlendOn) {
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_VERTEXBLEND,GFXVBF_DISABLE);
+		GfxWrapper::Set_Gfx_Render_State(GFXRS_INDEXEDVERTEXBLENDENABLE,FALSE);
+		_SkinBlendOn = false;
+	}
+	if (_SkinPaletteMesh) {
+		GfxWrapper::_Get_Gfx_Device()->SetVertexBlendMatrixCount(0);
+		_SkinPaletteMesh = nullptr;
+	}
+	_SkinFrameVertices = nullptr;
+}
+
 void GfxSkinFVFCategoryContainer::Render()
 {
 	SNAPSHOT_SAY(("DX8SkinFVFCategoryContainer::Render()"));
@@ -1304,13 +1416,43 @@ void GfxSkinFVFCategoryContainer::Render()
 	GfxWrapper::Set_Vertex_Buffer(nullptr);	// Free up the reference to the current vertex buffer
 														// (in case it is the dynamic, which may have to be resized)
 
+	// Skins deformed on the GPU need no room in the per-frame buffer.
+	unsigned int gpuVertexCount=0;
+	unsigned int gpuMeshes=0, cpuMeshes=0;
+	for (MeshClass * m = VisibleSkinHead; m != nullptr; m = m->Peek_Next_Visible_Skin()) {
+		const bool gpu = Prepare_Gpu_Skin(m);
+		m->Set_Gpu_Skinned(gpu);
+		if (gpu) {
+			m->Set_Base_Vertex_Offset(0);
+			gpuVertexCount += m->Peek_Model()->Get_Vertex_Count();
+			++gpuMeshes;
+		} else {
+			++cpuMeshes;
+		}
+	}
+	// OPENCNC_SKIN_STATS=1: report how many skins took which path, every 300 renders.
+	static const bool skinStats = getenv("OPENCNC_SKIN_STATS") != nullptr;
+	if (skinStats) {
+		static unsigned renders=0, gpuTotal=0, cpuTotal=0, gpuVerts=0, allVerts=0;
+		++renders; gpuTotal+=gpuMeshes; cpuTotal+=cpuMeshes; gpuVerts+=gpuVertexCount; allVerts+=VisibleVertexCount;
+		if (renders % 300 == 0) {
+			fprintf(stderr,"skin stats: %u renders, meshes gpu %u cpu %u, vertices gpu %u of %u\n",
+			        renders,gpuTotal,cpuTotal,gpuVerts,allVerts);
+		}
+	}
+	_SkinPaletteMesh = nullptr;
+
 	//'Generals' customization to allow more than 65535 vertices.  Indices are 32-bit now; the
 	// clamp only bounds the size of one streaming vertex buffer, the rest is drawn in more batches.
 	const unsigned int MAX_SKIN_BATCH_VERTICES = 1u << 20;
-	unsigned int maxVertexCount=VisibleVertexCount;
+	unsigned int maxVertexCount=VisibleVertexCount-gpuVertexCount;
 	if (maxVertexCount > MAX_SKIN_BATCH_VERTICES)
 	{
 		maxVertexCount = MAX_SKIN_BATCH_VERTICES;
+	}
+	if (maxVertexCount == 0)
+	{
+		maxVertexCount = 1;		// every skin is on the GPU; the buffer stays unused
 	}
 
 	DynamicVBAccessClass vb(
@@ -1319,18 +1461,25 @@ void GfxSkinFVFCategoryContainer::Render()
 		maxVertexCount);
 	SNAPSHOT_SAY(("DynamicVBAccess - %s - %d vertices",sorting ? "sorting" : "non-sorting",VisibleVertexCount));
 
-	unsigned int renderedVertexCount=0;
+	unsigned int renderedVertexCount=gpuVertexCount;
 
 	MeshClass * mesh = VisibleSkinHead;
 	MeshClass * remainingMesh = VisibleSkinHead;
-	while (renderedVertexCount < VisibleVertexCount)
-	{	mesh = remainingMesh;
+	bool firstBatch = true;
+	while (firstBatch || renderedVertexCount < VisibleVertexCount)
+	{	firstBatch = false;
+		mesh = remainingMesh;
 		{	DynamicVBAccessClass::WriteLockClass l(&vb);
 			VertexFormatXYZNDUV2 * dest_verts = l.Get_Formatted_Vertex_Array();
 			unsigned vertex_offset=0;
 			remainingMesh = nullptr;
 
 			while (mesh != nullptr) {
+
+				if (mesh->Is_Gpu_Skinned()) {
+					mesh = mesh->Peek_Next_Visible_Skin();	// drawn from its model's buffer
+					continue;
+				}
 
 				MeshModelClass * mmc = mesh->Peek_Model();
 				int mesh_vertex_count=mmc->Get_Vertex_Count();
@@ -1412,6 +1561,7 @@ void GfxSkinFVFCategoryContainer::Render()
 
 		GfxWrapper::Set_Vertex_Buffer(vb);
 		GfxWrapper::Set_Index_Buffer(index_buffer,0);
+		_SkinFrameVertices = &vb;
 
 		//Flush the meshes which fit in the vertex buffer, applying all texture variations
 		for (unsigned pass=0;pass<passes;++pass) {
@@ -1435,6 +1585,8 @@ void GfxSkinFVFCategoryContainer::Render()
 
 	WWASSERT(renderedVertexCount==VisibleVertexCount);
 
+	End_Gpu_Skinning();
+	GfxWrapper::Set_Vertex_Buffer(nullptr);
 	clearVisibleSkinList();
 }
 
@@ -1866,6 +2018,10 @@ void GfxTextureCategoryClass::Render()
 		else {
 			SNAPSHOT_SAY(("Set_World_Transform"));
 			GfxWrapper::Set_Transform(GFXTS_WORLD,*world_transform);
+		}
+
+		if (mesh->Peek_Model()->Get_Flag(MeshModelClass::SKIN)) {
+			GfxSkinFVFCategoryContainer::Bind_Skin_Vertices(mesh);
 		}
 
 
