@@ -115,7 +115,7 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
     const VK8_RenderState& r = d.state;
     h = Mix(h, r.cullMode | r.fillMode << 4 | r.zEnable << 8 | r.zWriteEnable << 12 | r.zFunc << 16 | (uint64_t)r.colorWriteMask << 24);
     h = Mix(h, r.alphaBlendEnable | r.srcBlend << 4 | r.destBlend << 12 | r.blendOp << 20);
-    h = Mix(h, 0x200000000ull | g.passSamples);
+    h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(g.frameInScene && g.motionPass) << 8);
     return h;
 }
 
@@ -200,10 +200,13 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
     blend.colorBlendOp = blend.alphaBlendOp = BlendOp(r.blendOp);
     blend.colorWriteMask = r.colorWriteMask;
 
+    // The temporal AA motion target (scene pass): the converted shaders do not
+    // write it, so it is left as it is (these objects count as not moving).
+    const VkPipelineColorBlendAttachmentState attachments[2] = { blend, {} };
     VkPipelineColorBlendStateCreateInfo cb = {};
     cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    cb.attachmentCount = 1;
-    cb.pAttachments    = &blend;
+    cb.attachmentCount = (g.frameInScene && g.motionPass) ? 2u : 1u;
+    cb.pAttachments    = attachments;
 
     const VkDynamicState dynamics[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo ds = {};

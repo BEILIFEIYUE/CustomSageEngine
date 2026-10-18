@@ -608,6 +608,9 @@ bool CreateLogicalDevice(void)
     // Indices past the end of a GPU-resident vertex buffer read zeros instead
     // of faulting (the ring path never had that problem: it copies the range).
     want.robustBufferAccess   = available.robustBufferAccess;
+    // Temporal AA's motion target is written with its own write mask beside the
+    // blended scene colour (vk8_post.cpp leaves it out without this).
+    want.independentBlend     = available.independentBlend;
     Trace("      6.1 features: BC=%u aniso=%u wireframe=%u robust=%u",
           (unsigned)want.textureCompressionBC, (unsigned)want.samplerAnisotropy, (unsigned)want.fillModeNonSolid,
           (unsigned)want.robustBufferAccess);
@@ -1272,6 +1275,13 @@ VkPipelineRenderingCreateInfo vk8::RenderingFormats(void)
     r.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     r.colorAttachmentCount    = 1;
     r.pColorAttachmentFormats = g.frameInScene ? &g.sceneFormat : &g.swapchainFormat;
+    if (g.frameInScene && g.motionPass) {
+        // scene colour + temporal AA motion
+        g.sceneFormats[0]         = g.sceneFormat;
+        g.sceneFormats[1]         = kMotionFormat;
+        r.colorAttachmentCount    = 2;
+        r.pColorAttachmentFormats = g.sceneFormats;
+    }
     r.depthAttachmentFormat   = g.depthFormat;
     r.stencilAttachmentFormat = DepthHasStencil() ? g.depthFormat : VK_FORMAT_UNDEFINED;
     return r;
@@ -1367,6 +1377,13 @@ bool vk8::BeginFrame(void)
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    if (g.motionPass) {
+        // Temporal AA motion target: cleared to "did not move".
+        ImageBarrier(cmd, g.motionImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    }
     if (msaa) {
         // MSAA: the scene is drawn into multisampled images, resolved into the
         // scene image and the depth buffer when the scene rendering ends.
@@ -1410,12 +1427,21 @@ bool vk8::BeginFrame(void)
     }
     depth.clearValue  = g.clearDepth;
 
+    VkRenderingAttachmentInfo colors[2] = { color, {} };
+    if (g.motionPass) {
+        colors[1].sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        colors[1].imageView   = g.motionView;
+        colors[1].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colors[1].loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;   // zero: did not move
+        colors[1].storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    }
+
     VkRenderingInfo ri = {};
     ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
     ri.renderArea.extent    = g.extent;
     ri.layerCount           = 1;
-    ri.colorAttachmentCount = 1;
-    ri.pColorAttachments    = &color;
+    ri.colorAttachmentCount = g.motionPass ? 2u : 1u;
+    ri.pColorAttachments    = colors;
     ri.pDepthAttachment     = &depth;
     ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
     g_api.CmdBeginRendering(cmd, &ri);
@@ -1902,12 +1928,18 @@ static void ClearImpl(unsigned flags, unsigned d3dColor, float z, unsigned stenc
     if (!g.frameOpen && count == 0) return;
     if (!BeginFrame()) return;
 
-    VkClearAttachment atts[2] = {};
+    VkClearAttachment atts[3] = {};
     uint32_t attCount = 0;
     if (flags & VK8_CLEAR_COLOR) {
         atts[attCount].aspectMask      = VK_IMAGE_ASPECT_COLOR_BIT;
         atts[attCount].colorAttachment = 0;
         atts[attCount].clearValue      = g.clearColor;
+        ++attCount;
+    }
+    if (g.frameInScene && g.motionPass && (flags & (VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH))) {
+        // The temporal AA motion belongs to the surfaces being cleared.
+        atts[attCount].aspectMask      = VK_IMAGE_ASPECT_COLOR_BIT;
+        atts[attCount].colorAttachment = 1;
         ++attCount;
     }
     VkImageAspectFlags ds = 0;

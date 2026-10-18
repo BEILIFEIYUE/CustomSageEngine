@@ -54,6 +54,7 @@ class ChunkSaveClass;
 class RenderInfoClass;
 class MeshModelClass;
 class DecalMeshClass;
+class MeshMotionClass;
 class MaterialPassClass;
 class IndexBufferClass;
 struct W3dMeshHeaderStruct;
@@ -149,6 +150,13 @@ public:
 	void								Set_Gpu_Skinned(bool onoff) { GpuSkinned = onoff; }
 	bool								Is_Gpu_Skinned() const { return GpuSkinned; }
 
+	// Temporal anti-aliasing: where this mesh was in the previous rendered frame.
+	// Called when the mesh is drawn, with what it is drawn with; the first call of
+	// a frame records it.  Returns the previous frame's transform / bone transforms,
+	// or null when the mesh did not move or was not drawn in the previous frame.
+	const Matrix3D *				Update_Motion(const Matrix3D & world);
+	const Matrix3D *				Update_Bone_Motion(const Matrix3D * bones, int count);
+
 	// Do old .w3d mesh files get fog turned on or off?
 	static bool						Legacy_Meshes_Fogged;
 
@@ -183,6 +191,7 @@ protected:
 	int								BaseVertexOffset;		// offset to our first vertex in whatever vb this mesh is in.
 	MeshClass *						NextVisibleSkin;		// linked list of visible skins
 	bool								GpuSkinned;				// see GfxSkinFVFCategoryContainer::Render
+	MeshMotionClass *				Motion;					// Update_Motion; created on first use
 
 	unsigned							MeshDebugId;
 	bool								IsDisabledByDebugger;

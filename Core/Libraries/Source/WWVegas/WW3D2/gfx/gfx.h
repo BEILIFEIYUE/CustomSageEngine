@@ -200,6 +200,12 @@ public:
     // Engine extension: how many of GFXTS_WORLDMATRIX(0..) indexed vertex blending
     // may use (D3D8 always offers 256).  0 turns blending off.
     HRESULT SetVertexBlendMatrixCount(UINT count) { return vk8s::SetVertexBlendMatrixCount(count); }
+    // Engine extension (temporal anti-aliasing): the previous frame's world matrix
+    // of the object about to be drawn (null: unknown / did not move), and the
+    // previous frame's blend matrices of a skin (same layout as WORLDMATRIX(0..)).
+    // Setting the world matrix / any blend matrix forgets them.
+    HRESULT SetPreviousWorld(const GFXMATRIX* m) { return vk8s::SetPreviousWorld(m); }
+    HRESULT SetPreviousBlendMatrices(const GFXMATRIX* m, UINT count) { return vk8s::SetPreviousBlendMatrices(m, count); }
     HRESULT SetViewport(const GFXVIEWPORT* vp) { return vk8s::SetViewport(vp); }
     HRESULT GetViewport(GFXVIEWPORT* vp) { return vk8s::GetViewport(vp); }
     HRESULT SetMaterial(const GFXMATERIAL* m) { return vk8s::SetMaterial(m); }

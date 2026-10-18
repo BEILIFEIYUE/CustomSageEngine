@@ -141,6 +141,8 @@ unsigned							GfxWrapper::TextureStageStates[MAX_TEXTURE_STAGES][32];
 GfxBaseTexture *		GfxWrapper::Textures[MAX_TEXTURE_STAGES];
 RenderStateStruct				GfxWrapper::render_state;
 unsigned							GfxWrapper::render_state_changed;
+GFXMATRIX							GfxWrapper::PreviousWorld;
+bool								GfxWrapper::PreviousWorldSet = false;
 
 bool								GfxWrapper::FogEnable									= false;
 GFXCOLOR							GfxWrapper::FogColor										= 0;
@@ -2265,6 +2267,10 @@ void GfxWrapper::Apply_Render_State_Changes()
 	if (render_state_changed&WORLD_CHANGED) {
 		SNAPSHOT_SAY(("DX8 - apply world matrix"));
 		_Set_Gfx_Transform(GFXTS_WORLD,render_state.world);
+		// After the world matrix: setting that forgets the previous one.
+		if (PreviousWorldSet) {
+			GFXCALL(SetPreviousWorld(&PreviousWorld));
+		}
 	}
 	if (render_state_changed&VIEW_CHANGED) {
 		SNAPSHOT_SAY(("DX8 - apply view matrix"));
@@ -3672,10 +3678,18 @@ void GfxMatrixSetIdentity(GFXMATRIX* dxm)
 
 void GfxWrapper::Set_World_Identity()
 {
+	PreviousWorldSet=false;
 	if (render_state_changed&(unsigned)WORLD_IDENTITY)
 		return;
 	wrapper::GfxMatrixSetIdentity(&render_state.world);
 	render_state_changed|=(unsigned)WORLD_CHANGED|(unsigned)WORLD_IDENTITY;
+}
+
+void GfxWrapper::Set_Previous_World_Transform(const Matrix3D& m)
+{
+	PreviousWorld=To_GFXMATRIX(m);
+	PreviousWorldSet=true;
+	render_state_changed|=(unsigned)WORLD_CHANGED;
 }
 
 void GfxWrapper::Set_View_Identity()

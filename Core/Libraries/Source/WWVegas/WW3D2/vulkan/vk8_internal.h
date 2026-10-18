@@ -19,6 +19,9 @@
 
 namespace vk8 {
 
+// Temporal AA motion target (pixels to the previous frame's position).
+const VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
+
 // --- entry points ------------------------------------------------------------
 // Every Vulkan function the backend calls, resolved at runtime.  Listing them
 // once keeps the declaration, the member and the lookup in step.
@@ -174,7 +177,7 @@ struct PipelineKey {
     uint16_t normalOffset;      // 0 = no normal
     uint16_t boneOffset;        // 0 = no blend index
     uint8_t  samples;           // rasterization samples of the pass (MSAA)
-    uint8_t  pad2;
+    uint8_t  motion;            // the pass has the motion target (temporal AA)
 };
 
 struct PipelineKeyHash {
@@ -254,6 +257,13 @@ struct State {
     bool            frameInScene = false;   // drawing into sceneImage (before VK8_EndScene)
     int             aaMode = 0;             // VK8_AntiAliasing
     float           jitter[2] = { 0.0f, 0.0f };   // sub-pixel offset of this frame's scene draws (temporal AA)
+    // Temporal AA motion target: a second colour attachment of the scene pass
+    // (owned by vk8_post.cpp); opaque draws write where their pixels were in
+    // the previous frame.
+    bool            motionPass = false;     // this frame's scene pass has it
+    VkImage         motionImage = VK_NULL_HANDLE;
+    VkImageView     motionView = VK_NULL_HANDLE;
+    VkFormat        sceneFormats[2] = {};   // scene colour + motion (RenderingFormats)
     uint32_t        frameImage = 0;
     VkCommandBuffer frameCmd = VK_NULL_HANDLE;
     uint64_t        frameSerial = 0;     // frames submitted so far
@@ -264,6 +274,7 @@ struct State {
     // --- draw resources (vk8_draw.cpp) -----------------------------------------
     VkShaderModule        vertShader = VK_NULL_HANDLE;
     VkShaderModule        fragShader = VK_NULL_HANDLE;
+    VkShaderModule        fragShaderMotion = VK_NULL_HANDLE;   // with the temporal AA motion output
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     VkPipelineLayout      pipelineLayout = VK_NULL_HANDLE;
     std::unordered_map<PipelineKey, VkPipeline, PipelineKeyHash, PipelineKeyEqual> pipelines;

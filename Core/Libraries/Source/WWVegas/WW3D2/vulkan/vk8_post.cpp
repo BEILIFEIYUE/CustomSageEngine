@@ -10,8 +10,10 @@
 // the scene draws are moved by a sub-pixel offset (g.jitter, applied to the
 // viewport in vk8_draw.cpp / vk8_program.cpp); the TAA pass blends the frame
 // into a history image reprojected from the previous frame with the depth
-// buffer and both frames' cameras (VK8_SetSceneCamera).  Two history images
-// alternate: one is read, the other written.
+// buffer and both frames' cameras (VK8_SetSceneCamera), plus, for objects that
+// moved, the motion their draws wrote into the scene pass's second colour
+// attachment (g.motionImage).  Two history images alternate: one is read, the
+// other written.
 // ---------------------------------------------------------------------------
 #include <cmath>
 #include <cstdlib>
@@ -46,7 +48,7 @@ struct PostState {
     VkShaderModule        taa = VK_NULL_HANDLE;
     VkShaderModule        resolve = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;      // one sampled image
-    VkDescriptorSetLayout taaSetLayout = VK_NULL_HANDLE;   // scene colour, depth, history
+    VkDescriptorSetLayout taaSetLayout = VK_NULL_HANDLE;   // scene colour, depth, history, motion
     VkPipelineLayout      layout = VK_NULL_HANDLE;
     VkPipelineLayout      taaLayout = VK_NULL_HANDLE;
     VkDescriptorPool      pool = VK_NULL_HANDLE;
@@ -66,6 +68,7 @@ struct PostState {
     VkImage               history[2] = {};
     VkImageView           historyView[2] = {};
     VkDeviceMemory        historyMemory[2] = {};
+    VkDeviceMemory        motionMemory = VK_NULL_HANDLE;   // g.motionImage
     VkExtent2D            taaExtent = { 0, 0 };            // of the history images; 0 = none
     bool                  taaFrame = false;                // this frame runs temporal AA
     bool                  historyValid = false;            // history[1 - current] holds a frame
@@ -93,8 +96,9 @@ struct TaaParams {
     float reproject[16];
     float frame[4];
     float control[4];
+    float debug[4];
 };
-static_assert(sizeof(TaaParams) == 96, "TaaParams must match post_taa.frag");
+static_assert(sizeof(TaaParams) == 112, "TaaParams must match post_taa.frag");
 
 struct ResolveParams {
     float params[4];
@@ -113,17 +117,19 @@ float TaaSetting(const char* name, float fallback, float lo, float hi)
 }
 
 struct TaaTuning {
-    float sharpen, weight, filter;
+    float sharpen, weight, filter, debug;
 };
 
 const TaaTuning& Tuning()
 {
-    static TaaTuning t = { -1.0f, 0.0f, 0.0f };
+    static TaaTuning t = { -1.0f, 0.0f, 0.0f, 0.0f };
     if (t.sharpen < 0.0f) {
         t.sharpen = TaaSetting("VK8_TAA_SHARPEN", kTaaSharpen, 0.0f, 1.0f);
         t.weight  = TaaSetting("VK8_TAA_WEIGHT", kTaaCurrentWeight, 0.01f, 1.0f);
         t.filter  = TaaSetting("VK8_TAA_FILTER", kTaaFilter, 0.0f, 100.0f);
-        Trace("  temporal AA: weight %.3f, filter %.2f, sharpening %.2f", t.weight, t.filter, t.sharpen);
+        t.debug   = TaaSetting("VK8_TAA_DEBUG", 0.0f, 0.0f, 1.0f);   // 1: show the motion target
+        Trace("  temporal AA: weight %.3f, filter %.2f, sharpening %.2f%s", t.weight, t.filter, t.sharpen,
+              t.debug > 0.5f ? ", showing motion" : "");
     }
     return t;
 }
@@ -238,7 +244,7 @@ bool CreateModule(const uint32_t* code, size_t bytes, VkShaderModule* out)
 
 bool CreateSetLayout(unsigned bindings, VkDescriptorSetLayout* out)
 {
-    VkDescriptorSetLayoutBinding b[3] = {};
+    VkDescriptorSetLayoutBinding b[4] = {};
     for (unsigned i = 0; i < bindings; ++i) {
         b[i].binding         = i;
         b[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -291,7 +297,7 @@ bool InitPost()
         SetError("post: vkCreateShaderModule failed");
         return false;
     }
-    if (!CreateSetLayout(1, &p.setLayout) || !CreateSetLayout(3, &p.taaSetLayout)) {
+    if (!CreateSetLayout(1, &p.setLayout) || !CreateSetLayout(4, &p.taaSetLayout)) {
         SetError("post: vkCreateDescriptorSetLayout failed");
         return false;
     }
@@ -302,10 +308,10 @@ bool InitPost()
         return false;
     }
 
-    // Sets: the scene, two resolves, two TAA passes (3 images each).
+    // Sets: the scene, two resolves, two TAA passes (4 images each).
     VkDescriptorPoolSize size = {};
     size.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = 1 + 2 + 2 * 3;
+    size.descriptorCount = 1 + 2 + 2 * 4;
     VkDescriptorPoolCreateInfo dpci = {};
     dpci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     dpci.maxSets       = 5;
@@ -470,14 +476,21 @@ bool EnsureTaaTargets(VkCommandBuffer cmd)
             return false;
         }
     }
+    if (!CreateTarget(kMotionFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                      g.motionImage, g.motionView, p.motionMemory)) {
+        SetError("post: creating the temporal AA motion target (%ux%u) failed", g.extent.width, g.extent.height);
+        DestroyPostTargets();
+        return false;
+    }
 
-    VkDescriptorImageInfo infos[8];
-    VkWriteDescriptorSet  writes[8];
+    VkDescriptorImageInfo infos[10];
+    VkWriteDescriptorSet  writes[10];
     unsigned n = 0;
     for (unsigned i = 0; i < 2; ++i) {
         WriteImage(p.taaSet[i], 0, g.sceneView, p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
         WriteImage(p.taaSet[i], 1, g.depthSampleView, p.nearest, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
         WriteImage(p.taaSet[i], 2, p.historyView[1 - i], p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+        WriteImage(p.taaSet[i], 3, g.motionView, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
         WriteImage(p.resolveSet[i], 0, p.historyView[i], p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
     }
     g_api.UpdateDescriptorSets(g.device, n, writes, 0, nullptr);
@@ -538,6 +551,7 @@ bool RecordTaa(VkCommandBuffer cmd)
     params.control[1] = Tuning().weight;
     params.control[2] = kTaaClipSigmas;
     params.control[3] = Tuning().filter;
+    params.debug[0]   = Tuning().debug;
 
     ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
                  VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
@@ -601,6 +615,7 @@ bool RecordTaa(VkCommandBuffer cmd)
 void vk8::PostBeginFrame(VkCommandBuffer cmd)
 {
     p.taaFrame = false;
+    g.motionPass = false;
     g.jitter[0] = g.jitter[1] = 0.0f;
     if (g.aaMode != VK8_AA_TAA) {
         if (p.taaExtent.width != 0) DestroyPostTargets();   // give the memory back
@@ -616,6 +631,7 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
         return;
     }
     p.taaFrame = true;
+    g.motionPass = g.enabledFeatures.independentBlend == VK_TRUE;
     const unsigned phase = 1 + (p.jitterIndex++ % kJitterPhases);
     g.jitter[0] = Halton(phase, 2) - 0.5f;
     g.jitter[1] = Halton(phase, 3) - 0.5f;
@@ -636,6 +652,12 @@ bool vk8::PostSceneEnded(VkCommandBuffer cmd)
                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        if (g.motionPass) {
+            ImageBarrier(cmd, g.motionImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        }
         if (p.mode == kPostTaa && !RecordTaa(cmd)) p.mode = kPostCopy;
     }
 
@@ -713,6 +735,8 @@ void vk8::DestroyPostTargets()
 {
     if (g.device == VK_NULL_HANDLE) return;
     for (int i = 0; i < 2; ++i) DestroyTarget(p.history[i], p.historyView[i], p.historyMemory[i]);
+    DestroyTarget(g.motionImage, g.motionView, p.motionMemory);
+    g.motionPass   = false;
     p.taaExtent    = { 0, 0 };
     p.historyValid = false;
     p.boundView    = VK_NULL_HANDLE;   // the scene image may be recreated as well
@@ -745,6 +769,11 @@ extern "C" void VK8_SetAntiAliasing(int mode)
 extern "C" int VK8_GetAntiAliasing(void)
 {
     return g.aaMode;
+}
+
+extern "C" int VK8_WantsMotion(void)
+{
+    return g.aaMode == VK8_AA_TAA ? 1 : 0;
 }
 
 extern "C" void VK8_SetSceneCamera(const float view[16], const float projection[16],

@@ -23,10 +23,11 @@ VKDIR = os.path.join(REPO, "Core", "Libraries", "Source", "WWVegas", "WW3D2", "v
 SRC = os.path.join(VKDIR, "shaders")
 OUT = os.path.join(VKDIR, "vk8_shaders_spv.h")
 
-# (source file, C array name)
+# (source file, C array name[, preprocessor defines])
 SHADERS = [
     ("ff.vert", "kVk8_ff_vert"),
     ("ff.frag", "kVk8_ff_frag"),
+    ("ff.frag", "kVk8_ff_frag_motion", ["MOTION_OUTPUT"]),
     ("post.vert", "kVk8_post_vert"),
     ("post_fxaa.frag", "kVk8_post_fxaa_frag"),
     ("post_taa.frag", "kVk8_post_taa_frag"),
@@ -46,16 +47,18 @@ parts = [
 ]
 
 with tempfile.TemporaryDirectory() as tmp:
-    for src, name in SHADERS:
-        spv = os.path.join(tmp, src + ".spv")
-        subprocess.run([glslang, "-V", "--target-env", "vulkan1.3", "-o", spv,
+    for entry in SHADERS:
+        src, name = entry[0], entry[1]
+        defines = ["-D" + d for d in (entry[2] if len(entry) > 2 else [])]
+        spv = os.path.join(tmp, name + ".spv")
+        subprocess.run([glslang, "-V", "--target-env", "vulkan1.3", *defines, "-o", spv,
                         os.path.join(SRC, src)], check=True, stdout=subprocess.DEVNULL)
         if spirv_val:
             subprocess.run([spirv_val, "--target-env", "vulkan1.3", spv], check=True)
         data = open(spv, "rb").read()
         assert len(data) % 4 == 0
         words = [int.from_bytes(data[i:i + 4], "little") for i in range(0, len(data), 4)]
-        parts.append("\n// %s\n" % src)
+        parts.append("\n// %s%s\n" % (src, "".join(" " + d for d in defines)))
         parts.append("static const uint32_t %s[%d] = {\n" % (name, len(words)))
         for i in range(0, len(words), 8):
             parts.append("    " + ", ".join("0x%08x" % w for w in words[i:i + 8]) + ",\n")

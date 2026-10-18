@@ -31,4 +31,7 @@ layout(set = 0, binding = 0, std140) uniform DrawUniforms {
     vec4  matPower;
     Light lights[8];
     uvec4 skin;            // indexed vertex blending: x, y = matrix address (low, high), z = matrix count (0 = off)
+    // Temporal AA motion of a moving object: where its vertices were in the previous frame.
+    layout(row_major) mat4 motionWvp;  // previous world * view * projection (rigid objects)
+    uvec4 motion;          // x: 0 = did not move, 1 = motionWvp, 2 = previous blend matrices at y, z (low, high)
 } u;

@@ -62,6 +62,7 @@
 #include "meshgeometry.h"
 #include "mesh.h"
 #include "htree.h"
+#include "gfxprogram.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -1374,6 +1375,21 @@ void GfxSkinFVFCategoryContainer::Bind_Skin_Vertices(MeshClass * mesh)
 			}
 			GfxWrapper::_Get_Gfx_Device()->SetVertexBlendMatrixCount(bones+1);
 			_SkinPaletteMesh = mesh;
+
+			// Temporal AA: the bones of the previous frame, in the same layout
+			// (matrix 0 is the world, the identity for skins).
+			if (GfxWantsMotion()) {
+				static Matrix3D current[MAX_GPU_SKIN_BONES];
+				static GFXMATRIX previous[MAX_GPU_SKIN_BONES + 1];
+				for (int i=0;i<bones;++i) current[i] = htree->Get_Transform(i);
+				const Matrix3D * prev = mesh->Update_Bone_Motion(current, bones);
+				if (prev) {
+					Matrix3D identity(true);
+					previous[0] = To_GFXMATRIX(identity);
+					for (int i=0;i<bones;++i) previous[i+1] = To_GFXMATRIX(prev[i]);
+					GfxWrapper::_Get_Gfx_Device()->SetPreviousBlendMatrices(previous, bones+1);
+				}
+			}
 		}
 		if (!_SkinBlendOn) {
 			GfxWrapper::Set_Gfx_Render_State(GFXRS_VERTEXBLEND,GFXVBF_0WEIGHTS);
@@ -2018,6 +2034,11 @@ void GfxTextureCategoryClass::Render()
 		else {
 			SNAPSHOT_SAY(("Set_World_Transform"));
 			GfxWrapper::Set_Transform(GFXTS_WORLD,*world_transform);
+			// Temporal AA: where the mesh was in the previous frame, if it moved.
+			if (world_transform == &mesh->Get_Transform() && GfxWantsMotion()) {
+				const Matrix3D * prev = mesh->Update_Motion(*world_transform);
+				if (prev) GfxWrapper::Set_Previous_World_Transform(*prev);
+			}
 		}
 
 		if (mesh->Peek_Model()->Get_Flag(MeshModelClass::SKIN)) {

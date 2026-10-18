@@ -325,6 +325,10 @@ public:
 	static void Set_Transform(GFXTRANSFORMSTATETYPE transform,const Matrix3D& m);
 	static void Get_Transform(GFXTRANSFORMSTATETYPE transform, Matrix4x4& m);
 	static void Set_World_Identity();
+	// Temporal anti-aliasing: the previous frame's world transform of the object
+	// whose world transform was just set (it moved).  Any later change of the world
+	// transform forgets it.
+	static void Set_Previous_World_Transform(const Matrix3D& m);
 	static void Set_View_Identity();
 	static bool Is_World_Identity();
 	static bool Is_View_Identity();
@@ -633,6 +637,8 @@ protected:
 
 	static RenderStateStruct			render_state;
 	static unsigned						render_state_changed;
+	static GFXMATRIX						PreviousWorld;		// Set_Previous_World_Transform
+	static bool							PreviousWorldSet;
 	static GFXMATRIX						GfxTransforms[GFXTS_WORLD+1];
 
 	static bool								IsInitted;
@@ -1220,6 +1226,7 @@ WWINLINE void GfxWrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Ma
 		render_state.world=To_GFXMATRIX(m);
 		render_state_changed|=(unsigned)WORLD_CHANGED;
 		render_state_changed&=~(unsigned)WORLD_IDENTITY;
+		PreviousWorldSet=false;
 		break;
 	case GFXTS_VIEW:
 		render_state.view=To_GFXMATRIX(m);
@@ -1249,6 +1256,7 @@ WWINLINE void GfxWrapper::Set_Transform(GFXTRANSFORMSTATETYPE transform,const Ma
 		render_state.world=To_GFXMATRIX(m);
 		render_state_changed|=(unsigned)WORLD_CHANGED;
 		render_state_changed&=~(unsigned)WORLD_IDENTITY;
+		PreviousWorldSet=false;
 		break;
 	case GFXTS_VIEW:
 		render_state.view=To_GFXMATRIX(m);
@@ -1310,6 +1318,7 @@ WWINLINE void GfxWrapper::Set_Render_State(const RenderStateStruct& state)
 
 	render_state=state;
 	render_state_changed=0xffffffff;
+	PreviousWorldSet=false;
 
 	if (render_state.index_buffer) {
 		render_state.index_buffer->Add_Engine_Ref();

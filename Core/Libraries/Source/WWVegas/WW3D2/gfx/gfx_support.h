@@ -108,6 +108,8 @@ HRESULT SetTransform(GFXTRANSFORMSTATETYPE state, const GFXMATRIX* m);
 HRESULT GetTransform(GFXTRANSFORMSTATETYPE state, GFXMATRIX* m);
 HRESULT MultiplyTransform(GFXTRANSFORMSTATETYPE state, const GFXMATRIX* m);
 HRESULT SetVertexBlendMatrixCount(UINT count);
+HRESULT SetPreviousWorld(const GFXMATRIX* m);
+HRESULT SetPreviousBlendMatrices(const GFXMATRIX* m, UINT count);
 HRESULT SetRenderState(GFXRENDERSTATETYPE state, DWORD value);
 HRESULT GetRenderState(GFXRENDERSTATETYPE state, DWORD* value);
 HRESULT SetViewport(const GFXVIEWPORT* vp);

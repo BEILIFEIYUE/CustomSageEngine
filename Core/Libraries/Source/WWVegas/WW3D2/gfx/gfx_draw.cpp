@@ -54,6 +54,13 @@ struct DeviceState {
     bool         lightSet[kLights] = {};
     bool         lightOn[kLights] = {};
     UINT         blendMatrixCount = 0;     // GFXTS_WORLDMATRIX(0..n-1) used by indexed vertex blending
+    // Temporal AA motion (engine extension): the previous frame's world matrix of
+    // the object being drawn, and the previous blend matrices of a skin.  Setting
+    // the world matrix / a blend matrix forgets them.
+    bool         prevWorldSet = false;
+    GFXMATRIX    prevWorld;
+    UINT         prevBlendCount = 0;
+    GFXMATRIX    prevBlend[256];
 };
 
 DeviceState g_state;
@@ -333,6 +340,19 @@ bool PrepareCall(GFXPRIMITIVETYPE type, UINT primitiveCount, UINT stride,
     std::memcpy(call->wvp, &wvp, sizeof(call->wvp));
     std::memcpy(call->worldView, &wv, sizeof(call->worldView));
 
+    // Temporal AA: where a moving object was in the previous frame.
+    if (blend) {
+        if (g_state.prevBlendCount == g_state.blendMatrixCount) {
+            call->motion            = VK8_MOTION_BLEND;
+            call->prevBlendMatrices = &g_state.prevBlend[0].m[0][0];
+        }
+    } else if (g_state.prevWorldSet) {
+        const GFXMATRIX prev = Multiply(Multiply(g_state.prevWorld, g_state.transforms[GFXTS_VIEW]),
+                                        g_state.transforms[GFXTS_PROJECTION]);
+        call->motion = VK8_MOTION_TRANSFORM;
+        std::memcpy(call->motionWvp, &prev, sizeof(call->motionWvp));
+    }
+
     call->viewport.x      = g_state.viewport.X;
     call->viewport.y      = g_state.viewport.Y;
     call->viewport.width  = g_state.viewport.Width;
@@ -526,6 +546,8 @@ HRESULT FillIndexBufferDesc(const BufferData& buffer, GFXINDEXBUFFER_DESC* out)
 void ResetDeviceState()
 {
     ReleaseDeviceState();
+    g_state.prevWorldSet   = false;
+    g_state.prevBlendCount = 0;
     for (unsigned i = 0; i < kTransformSlots; ++i) SetIdentity(g_state.transforms[i]);
     std::memset(g_state.renderStates, 0, sizeof(g_state.renderStates));
     // The D3D8 defaults the backend currently honours.
@@ -657,6 +679,26 @@ HRESULT SetTransform(GFXTRANSFORMSTATETYPE state, const GFXMATRIX* m)
     EnsureState();
     if (!m || (unsigned)state >= kTransformSlots) return GFXERR_INVALIDCALL;
     g_state.transforms[state] = *m;
+    if ((unsigned)state == (unsigned)GFXTS_WORLDMATRIX(0)) g_state.prevWorldSet = false;
+    else if ((unsigned)state > (unsigned)GFXTS_WORLDMATRIX(0)) g_state.prevBlendCount = 0;
+    return GFX_OK;
+}
+
+HRESULT SetPreviousWorld(const GFXMATRIX* m)
+{
+    EnsureState();
+    g_state.prevWorldSet = m != nullptr &&
+                           std::memcmp(m, &g_state.transforms[GFXTS_WORLDMATRIX(0)], sizeof(GFXMATRIX)) != 0;
+    if (g_state.prevWorldSet) g_state.prevWorld = *m;
+    return GFX_OK;
+}
+
+HRESULT SetPreviousBlendMatrices(const GFXMATRIX* m, UINT count)
+{
+    EnsureState();
+    if (count > 256) return GFXERR_INVALIDCALL;
+    g_state.prevBlendCount = m ? count : 0;
+    if (g_state.prevBlendCount) std::memcpy(g_state.prevBlend, m, sizeof(GFXMATRIX) * count);
     return GFX_OK;
 }
 
@@ -680,6 +722,8 @@ HRESULT MultiplyTransform(GFXTRANSFORMSTATETYPE state, const GFXMATRIX* m)
 {
     EnsureState();
     if (!m || (unsigned)state >= kTransformSlots) return GFXERR_INVALIDCALL;
+    if ((unsigned)state == (unsigned)GFXTS_WORLDMATRIX(0)) g_state.prevWorldSet = false;
+    else if ((unsigned)state > (unsigned)GFXTS_WORLDMATRIX(0)) g_state.prevBlendCount = 0;
     // D3D8: the new matrix is m * current.
     g_state.transforms[state] = Multiply(*m, g_state.transforms[state]);
     return GFX_OK;

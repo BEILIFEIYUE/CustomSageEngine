@@ -32,6 +32,10 @@ layout(location = 8) in uvec4 inBlendIndex;   // D3DFVF_LASTBETA_UBYTE4: byte 0
 layout(location = 0) out vec4 vDiffuse;
 layout(location = 1) out vec4 vSpecular;
 layout(location = 2) out vec4 vTex[4];
+// Temporal AA: this and the previous frame's clip position, x and y in pixels
+// of the viewport (their difference after the division is the motion).
+layout(location = 6) out vec4 vClip;
+layout(location = 7) out vec4 vPrevClip;
 
 vec4 texCoordSet(uint i)
 {
@@ -102,11 +106,13 @@ void main()
     // hold view*projection / view.
     vec4 position = vec4(inPosition.xyz, 1.0);
     vec3 normal   = inNormal;
+    vec4 prevPosition = position;
     if (u.skin.z != 0u) {
         uint i = min(inBlendIndex.x, u.skin.z - 1u);
         mat4 world = BlendMatrices(u.skin.xy).m[i];
-        position = position * world;
+        position = prevPosition * world;
         normal   = (vec4(inNormal, 0.0) * world).xyz;
+        prevPosition = u.motion.x == 2u ? prevPosition * BlendMatrices(u.motion.yz).m[i] : position;
     }
 
     vec4 clip;
@@ -118,9 +124,25 @@ void main()
     } else {
         clip = position * u.wvp;
         clip.y = -clip.y;
+        vec2 toPixels = 1.0 / u.viewport.zw;            // half the viewport size
+        vClip = vec4(clip.xy * toPixels, clip.zw);
+        vec4 prev = clip;
+        if (u.motion.x == 1u) {
+            prev = vec4(inPosition.xyz, 1.0) * u.motionWvp;
+            prev.y = -prev.y;
+        } else if (u.motion.x == 2u) {
+            prev = prevPosition * u.wvp;
+            prev.y = -prev.y;
+        }
+        vPrevClip = vec4(prev.xy * toPixels, prev.zw);
         clip.xy += u.viewport.zw * 0.5 * clip.w;
     }
+    if (u.vflags.x != 0u) {
+        vClip = vec4(0.0, 0.0, 0.0, 1.0);
+        vPrevClip = vClip;
+    }
     gl_Position = clip;
+    gl_PointSize = 1.0;     // D3DRS_POINTSIZE default; point lists must write it
 
     vDiffuse  = u.vflags.y != 0u ? inDiffuse : vec4(1.0);
     vSpecular = u.vflags.z != 0u ? inSpecular : vec4(0.0);

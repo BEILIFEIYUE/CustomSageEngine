@@ -119,6 +119,34 @@
 #include "WWDebug/wwmemlog.h"
 #include "gfxrendererdebugger.h"
 #include <WWDebug/wwprofile.h>
+#include <string.h>
+#include "gfxprogram.h"
+
+/*
+** Temporal anti-aliasing: the mesh's transform (and a skin's bone transforms) in
+** the last two rendered frames.
+*/
+class MeshMotionClass
+{
+public:
+	MeshMotionClass() : Frame(0), Valid(false), HasPrevious(false),
+		BoneFrame(0), BoneCount(0), BoneCapacity(0), BonesHavePrevious(false), Bones(nullptr), PrevBones(nullptr) {}
+	~MeshMotionClass() { delete [] Bones; delete [] PrevBones; }
+
+	unsigned		Frame;				// WW3D frame of Current
+	bool			Valid;
+	bool			HasPrevious;		// Previous is the frame before Frame
+	Matrix3D		Current;
+	Matrix3D		Previous;
+
+	unsigned		BoneFrame;
+	int			BoneCount;
+	int			BoneCapacity;
+	bool			BonesHavePrevious;
+	Matrix3D *	Bones;
+	Matrix3D *	PrevBones;
+};
+
 
 static unsigned MeshDebugIdCount;
 
@@ -163,6 +191,7 @@ MeshClass::MeshClass() :
 	BaseVertexOffset(0),
 	NextVisibleSkin(nullptr),
 	GpuSkinned(false),
+	Motion(nullptr),
 	IsDisabledByDebugger(false),
 	MeshDebugId(MeshDebugIdCount++),
 	m_alphaOverride(1.0f),
@@ -193,6 +222,7 @@ MeshClass::MeshClass(const MeshClass & that) :
 	BaseVertexOffset(that.BaseVertexOffset),
 	NextVisibleSkin(nullptr),
 	GpuSkinned(false),
+	Motion(nullptr),
 	IsDisabledByDebugger(false),
 	MeshDebugId(MeshDebugIdCount++),
 	m_alphaOverride(1.0f),
@@ -247,6 +277,49 @@ MeshClass & MeshClass::operator = (const MeshClass & that)
 MeshClass::~MeshClass()
 {
 	Free();
+	delete Motion;
+}
+
+
+const Matrix3D * MeshClass::Update_Motion(const Matrix3D & world)
+{
+	const unsigned frame = WW3D::Get_Frame_Count();
+	if (Motion == nullptr) Motion = W3DNEW MeshMotionClass;
+	if (!Motion->Valid || Motion->Frame != frame) {
+		Motion->HasPrevious = Motion->Valid && Motion->Frame + 1 == frame;
+		Motion->Previous = Motion->Current;
+		Motion->Current = world;
+		Motion->Frame = frame;
+		Motion->Valid = true;
+	}
+	if (!Motion->HasPrevious || memcmp(&Motion->Previous, &world, sizeof(Matrix3D)) == 0) return nullptr;
+	return &Motion->Previous;
+}
+
+const Matrix3D * MeshClass::Update_Bone_Motion(const Matrix3D * bones, int count)
+{
+	const unsigned frame = WW3D::Get_Frame_Count();
+	if (Motion == nullptr) Motion = W3DNEW MeshMotionClass;
+	if (count <= 0) return nullptr;
+	if (count > Motion->BoneCapacity) {
+		delete [] Motion->Bones;
+		delete [] Motion->PrevBones;
+		Motion->Bones = W3DNEWARRAY Matrix3D[count];
+		Motion->PrevBones = W3DNEWARRAY Matrix3D[count];
+		Motion->BoneCapacity = count;
+		Motion->BoneCount = 0;
+	}
+	if (Motion->BoneCount != count || Motion->BoneFrame != frame) {
+		Motion->BonesHavePrevious = Motion->BoneCount == count && Motion->BoneFrame + 1 == frame;
+		Matrix3D * swap = Motion->PrevBones;
+		Motion->PrevBones = Motion->Bones;
+		Motion->Bones = swap;
+		memcpy(Motion->Bones, bones, sizeof(Matrix3D) * count);
+		Motion->BoneCount = count;
+		Motion->BoneFrame = frame;
+	}
+	if (!Motion->BonesHavePrevious || memcmp(Motion->PrevBones, bones, sizeof(Matrix3D) * count) == 0) return nullptr;
+	return Motion->PrevBones;
 }
 
 
@@ -951,6 +1024,10 @@ void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass *
 			pass->Install_Materials();
 
 			GfxWrapper::Set_Transform(GFXTS_WORLD,Get_Transform());
+			if (GfxWantsMotion()) {
+				const Matrix3D * prev = Update_Motion(Get_Transform());
+				if (prev) GfxWrapper::Set_Previous_World_Transform(*prev);
+			}
 			GfxWrapper::Set_Index_Buffer(dynamic_ib,vertex_offset);
 
 			GfxWrapper::Draw_Triangles(
@@ -987,6 +1064,10 @@ void MeshClass::Render_Material_Pass(MaterialPassClass * pass,IndexBufferClass *
 
 		SNAPSHOT_SAY(("Set_World_Transform"));
 		GfxWrapper::Set_Transform(GFXTS_WORLD,Transform);
+		if (GfxWantsMotion()) {
+			const Matrix3D * prev = Update_Motion(Transform);
+			if (prev) GfxWrapper::Set_Previous_World_Transform(*prev);
+		}
 
 		GfxPolygonRendererListIterator it(&Model->PolygonRendererList);
 		while (!it.Is_Done()) {

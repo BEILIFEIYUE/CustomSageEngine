@@ -312,12 +312,28 @@ typedef struct VK8_DrawCall {
     const float* blendMatrices;
     unsigned     blendMatrixCount;
 
+    // Temporal anti-aliasing: where a moving object's vertices were in the
+    // previous frame.  VK8_MOTION_TRANSFORM: motionWvp is the previous world *
+    // this frame's view * projection.  VK8_MOTION_BLEND: prevBlendMatrices are
+    // the previous frame's blend matrices (blendMatrixCount of them).  0: the
+    // object did not move.
+    unsigned     motion;
+    float        motionWvp[16];
+    const float* prevBlendMatrices;
+
     VK8_RenderState  state;
     VK8_TextureStage stages[VK8_MAX_STAGES];
     VK8_Lighting     lighting;
 } VK8_DrawCall;
 
 int VK8_DrawPrimitives(const VK8_DrawCall* call);           // 1 on success
+
+#define VK8_MOTION_TRANSFORM 1u
+#define VK8_MOTION_BLEND     2u
+
+// Whether draws should carry their motion (VK8_DrawCall::motion): temporal
+// anti-aliasing is on.
+int VK8_WantsMotion(void);
 
 // --- shader programs ----------------------------------------------------------
 // A vertex + fragment shader pair given as SPIR-V, used for Red Alert 3's effects

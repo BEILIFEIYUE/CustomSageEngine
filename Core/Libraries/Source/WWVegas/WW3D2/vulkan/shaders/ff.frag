@@ -14,7 +14,16 @@ layout(location = 0) in vec4 vDiffuse;
 layout(location = 1) in vec4 vSpecular;
 layout(location = 2) in vec4 vTex[4];
 
+layout(location = 6) in vec4 vClip;
+layout(location = 7) in vec4 vPrevClip;
+
 layout(location = 0) out vec4 outColor;
+#ifdef MOTION_OUTPUT
+// Temporal AA (the scene pass has a motion target): where this surface point
+// was in the previous frame, relative to now, in pixels.  Only kept (pipeline
+// write mask) for opaque draws that write depth; zero for things that did not move.
+layout(location = 1) out vec2 outMotion;
+#endif
 
 // D3DTA_*
 const uint TA_DIFFUSE = 0u, TA_CURRENT = 1u, TA_TEXTURE = 2u, TA_TFACTOR = 3u,
@@ -138,4 +147,7 @@ void main()
     if (u.pflags.z != 0u) current.rgb = clamp(current.rgb + vSpecular.rgb, 0.0, 1.0);
     if (!alphaTest(current.a)) discard;
     outColor = current;
+#ifdef MOTION_OUTPUT
+    outMotion = u.motion.x != 0u ? vPrevClip.xy / vPrevClip.w - vClip.xy / vClip.w : vec2(0.0);
+#endif
 }

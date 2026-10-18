@@ -34,3 +34,8 @@ int  GfxGetAntiAliasing();
 /// matrices and its viewport in pixels.  Temporal anti-aliasing uses it to find
 /// where the scene was in the previous frame.  Call once per frame.
 void GfxSetSceneCamera(const float view[16], const float projection[16], int x, int y, int width, int height);
+
+/// Whether moving objects should tell the device where they were in the previous
+/// frame (GfxWrapper::Set_Previous_World_Transform, GfxDevice::SetPreviousBlendMatrices):
+/// temporal anti-aliasing is on.
+bool GfxWantsMotion();

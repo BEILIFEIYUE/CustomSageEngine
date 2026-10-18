@@ -48,8 +48,10 @@ struct DrawUniforms {
         float spot[4];           // cos(theta / 2), cos(phi / 2)
     } lights[VK8_MAX_LIGHTS];
     uint32_t skin[4];            // x, y: blend matrix address (low, high); z: matrix count (0 = no blending)
+    float    motionWvp[16];      // temporal AA: previous world * view * projection
+    uint32_t motion[4];          // x: VK8_MOTION_*; y, z: previous blend matrix address (low, high)
 };
-static_assert(sizeof(DrawUniforms) == 1760, "DrawUniforms must match ff_common.glsl");
+static_assert(sizeof(DrawUniforms) == 1840, "DrawUniforms must match ff_common.glsl");
 
 // Per-frame upload space for vertex, index and uniform data.  One frame is in
 // flight, so the whole ring is free again once the previous frame's fence signalled.
@@ -145,6 +147,7 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
     k.normalOffset   = (uint16_t)L.normalOffset;
     k.boneOffset     = c.blendMatrixCount ? (uint16_t)L.boneIndexOffset : 0;
     k.samples        = (uint8_t)g.passSamples;
+    k.motion         = (g.frameInScene && g.motionPass) ? 1 : 0;
     for (int i = 0; i < VK8_MAX_TEXCOORDS; ++i) {
         k.texCoordOffset[i] = (int16_t)L.texCoordOffset[i];
         k.texCoordSize[i]   = L.texCoordOffset[i] >= 0 ? (uint8_t)L.texCoordSize[i] : 0;
@@ -187,7 +190,7 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     stages[0].pName  = "main";
     stages[1].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage  = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = g.fragShader;
+    stages[1].module = k.motion ? g.fragShaderMotion : g.fragShader;
     stages[1].pName  = "main";
 
     VkVertexInputBindingDescription binding = {};
@@ -274,10 +277,15 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     blend.colorBlendOp = blend.alphaBlendOp = BlendOp(k.blendOp);
     blend.colorWriteMask = k.colorWriteMask;   // GFXCOLORWRITEENABLE bits match VkColorComponentFlags
 
+    // Temporal AA motion target: written by opaque draws that write depth, so
+    // it describes the surface the depth buffer keeps.
+    VkPipelineColorBlendAttachmentState attachments[2] = { blend, {} };
+    if (k.zWrite && !k.blendEnable) attachments[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT;
+
     VkPipelineColorBlendStateCreateInfo cb = {};
     cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    cb.attachmentCount = 1;
-    cb.pAttachments    = &blend;
+    cb.attachmentCount = k.motion ? 2u : 1u;
+    cb.pAttachments    = attachments;
 
     const VkDynamicState dynamics[] = {
         VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_DEPTH_BIAS,
@@ -536,6 +544,12 @@ bool vk8::InitDrawResources()
         SetError("vkCreateShaderModule (fragment) failed");
         return false;
     }
+    smci.codeSize = sizeof(kVk8_ff_frag_motion);
+    smci.pCode    = kVk8_ff_frag_motion;
+    if (g_api.CreateShaderModule(g.device, &smci, nullptr, &g.fragShaderMotion) != VK_SUCCESS) {
+        SetError("vkCreateShaderModule (fragment, motion) failed");
+        return false;
+    }
 
     VkDescriptorSetLayoutBinding bindings[1 + VK8_MAX_STAGES] = {};
     bindings[0].binding         = 0;
@@ -620,6 +634,7 @@ void vk8::DestroyDrawResources()
     if (g.setLayout != VK_NULL_HANDLE) { g_api.DestroyDescriptorSetLayout(g.device, g.setLayout, nullptr); g.setLayout = VK_NULL_HANDLE; }
     if (g.vertShader != VK_NULL_HANDLE) { g_api.DestroyShaderModule(g.device, g.vertShader, nullptr); g.vertShader = VK_NULL_HANDLE; }
     if (g.fragShader != VK_NULL_HANDLE) { g_api.DestroyShaderModule(g.device, g.fragShader, nullptr); g.fragShader = VK_NULL_HANDLE; }
+    if (g.fragShaderMotion != VK_NULL_HANDLE) { g_api.DestroyShaderModule(g.device, g.fragShaderMotion, nullptr); g.fragShaderMotion = VK_NULL_HANDLE; }
     DestroyHostBuffer(g.ring, g.ringMemory);
     DestroyHostBuffer(g.captureBuffer, g.captureMemory);
     g.ringPtr = nullptr;
@@ -738,7 +753,14 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     const unsigned     blendCount = L.boneIndexOffset && c->blendMatrices ? std::min(c->blendMatrixCount, 256u) : 0u;
     const VkDeviceSize mbytes = (VkDeviceSize)blendCount * 64;
     const VkDeviceSize moff   = AlignUp(ioff + ibytes, 16);
-    const VkDeviceSize uoff   = AlignUp(moff + mbytes, g.uniformAlign);
+    // The motion is only drawn while the scene has a motion target (temporal AA).
+    const unsigned     motion = g.frameInScene && g.motionPass && L.positionType != VK8_POSITION_XYZRHW
+                                ? (c->motion == VK8_MOTION_BLEND ? (blendCount && c->prevBlendMatrices ? VK8_MOTION_BLEND : 0u)
+                                                                 : (c->motion == VK8_MOTION_TRANSFORM ? VK8_MOTION_TRANSFORM : 0u))
+                                : 0u;
+    const VkDeviceSize pmoff  = AlignUp(moff + mbytes, 16);
+    const VkDeviceSize pmbytes = motion == VK8_MOTION_BLEND ? mbytes : 0;
+    const VkDeviceSize uoff   = AlignUp(pmoff + pmbytes, g.uniformAlign);
     const VkDeviceSize end    = uoff + sizeof(DrawUniforms);
     if (end > g.ringSize) {
         if (g.droppedDraws == 0 || (g.droppedDraws & 1023u) == 0) {
@@ -758,6 +780,16 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
         uniforms->skin[0] = (uint32_t)address;
         uniforms->skin[1] = (uint32_t)(address >> 32);
         uniforms->skin[2] = blendCount;
+    }
+    if (motion == VK8_MOTION_TRANSFORM) {
+        std::memcpy(uniforms->motionWvp, c->motionWvp, sizeof(uniforms->motionWvp));
+        uniforms->motion[0] = VK8_MOTION_TRANSFORM;
+    } else if (motion == VK8_MOTION_BLEND) {
+        std::memcpy(g.ringPtr + pmoff, c->prevBlendMatrices, (size_t)pmbytes);
+        const uint64_t address = g.ringAddress + pmoff;
+        uniforms->motion[0] = VK8_MOTION_BLEND;
+        uniforms->motion[1] = (uint32_t)address;
+        uniforms->motion[2] = (uint32_t)(address >> 32);
     }
     g.ringUsed = end;
     if (g.ringUsed > g.ringPeak) g.ringPeak = g.ringUsed;

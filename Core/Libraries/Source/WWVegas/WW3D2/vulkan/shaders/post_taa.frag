@@ -4,12 +4,13 @@
 // Every frame the scene is drawn with a different sub-pixel offset (jitter);
 // this pass blends it into a history that holds the previous frames, moved to
 // where they are seen now.  The move is found from the depth buffer and the
-// cameras of both frames (world points that stand still), and the history is
+// cameras of both frames (world points that stand still), plus the motion that
+// moving objects wrote into the motion target, and the history is
 // clipped to the colours around the pixel this frame, so what does not fit --
 // things that moved, appeared or were uncovered -- is replaced by the current
 // frame instead of leaving a trail.
 //
-// Inputs: this frame's scene colour and depth, the previous history.
+// Inputs: this frame's scene colour, depth and motion, the previous history.
 // Output: the new history (also what goes on the screen, via post_resolve).
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 outColor;
@@ -17,6 +18,7 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 0) uniform sampler2D sceneColor;
 layout(set = 0, binding = 1) uniform sampler2D sceneDepth;
 layout(set = 0, binding = 2) uniform sampler2D historyColor;
+layout(set = 0, binding = 3) uniform sampler2D sceneMotion;   // pixels to where it was (moving objects)
 
 layout(push_constant) uniform Params {
     // (u, v, depth, 1) of a pixel this frame -> (u, v, depth, 1) * w of the same
@@ -25,6 +27,7 @@ layout(push_constant) uniform Params {
     vec4 frame;      // xy: 1 / size, zw: this frame's jitter in pixels
     vec4 control;    // x: history usable, y: weight of the current frame, z: clip box size (sigmas),
                      // w: reconstruction filter falloff (0 = none)
+    vec4 debug;      // x: 1 = show the motion target instead (VK8_TAA_DEBUG)
 } pc;
 
 vec3 toYCoCg(vec3 c)
@@ -90,6 +93,7 @@ void main()
     vec3 filtered = vec3(0.0);
     float wsum = 0.0;
     float closest = 1.0;
+    ivec2 closestPix = pix;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 q = clamp(pix + ivec2(x, y), ivec2(0), size - 1);
@@ -102,7 +106,8 @@ void main()
             float w = exp(-pc.control.w * dot(d, d));
             filtered += c * w;
             wsum += w;
-            closest = min(closest, texelFetch(sceneDepth, q, 0).r);
+            float z = texelFetch(sceneDepth, q, 0).r;
+            if (z < closest) { closest = z; closestPix = q; }
         }
     }
     vec3 current = pc.control.w > 0.0 ? filtered / wsum
@@ -113,6 +118,7 @@ void main()
         vec2 uv = (vec2(pix) + 0.5) * pc.frame.xy;
         vec4 prev = pc.reproject * vec4(uv, closest, 1.0);
         vec2 prevUv = prev.w > 0.0 ? prev.xy / prev.w : vec2(-1.0);
+        prevUv += texelFetch(sceneMotion, closestPix, 0).xy * pc.frame.xy;
         if (all(greaterThanEqual(prevUv, vec2(0.0))) && all(lessThanEqual(prevUv, vec2(1.0)))) {
             vec3 history = toYCoCg(sampleHistory(prevUv));
 
@@ -134,4 +140,10 @@ void main()
         }
     }
     outColor = vec4(max(fromYCoCg(result), vec3(0.0)), 1.0);
+    if (pc.debug.x > 0.5) {
+        // Moving objects: red/green by the size of their motion; the rest dimmed.
+        vec2 m = texelFetch(sceneMotion, pix, 0).xy;
+        float grey = dot(texelFetch(sceneColor, pix, 0).rgb, vec3(0.3, 0.59, 0.11)) * 0.4;
+        outColor = vec4(grey + clamp(abs(m.x) / 4.0, 0.0, 1.0), grey + clamp(abs(m.y) / 4.0, 0.0, 1.0), grey, 1.0);
+    }
 }
