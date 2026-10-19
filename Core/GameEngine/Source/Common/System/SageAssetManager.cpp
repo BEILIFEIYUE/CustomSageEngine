@@ -71,7 +71,7 @@ bool SageAssetManager::Files::read(const std::string &path, std::vector<uint8_t>
 	return got == size;
 }
 
-SageAssetManager::SageAssetManager() : m_db(m_files), m_mounted(0)
+SageAssetManager::SageAssetManager() : m_db(m_files), m_mounted(0), m_gameStreams(0)
 {
 }
 
@@ -118,10 +118,45 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		ok = m_db.loadStream("data\\static.manifest") != nullptr;
 		m_db.loadStream("data\\global.manifest");
 		m_db.loadStream("data\\audio.manifest");
+		m_db.loadStream("data\\locale.manifest");   // the interface images of the language
 	}
 	m_db.resolveReferences();
+	m_gameStreams = m_db.streamCount();
 	report();
 	return ok;
+}
+
+Bool SageAssetManager::loadMapStreams(const AsciiString &mapFolder)
+{
+	unloadMapStreams();
+	std::string path = mapFolder.str();
+	while (!path.empty() && (path.back() == '\\' || path.back() == '/'))
+		path.pop_back();
+	const size_t before = m_db.messages().size();
+	if (m_db.loadStream(path + "\\map.manifest") == nullptr)
+	{
+		say("map %s: no stream of its own", path.c_str());
+		return FALSE;
+	}
+	m_db.resolveReferences();
+	for (size_t i = before; i < m_db.messages().size(); ++i)
+		say("%s", m_db.messages()[i].c_str());
+	const std::vector<std::string> unresolved = m_db.unresolvedAfter(m_gameStreams);
+	size_t assets = 0;
+	for (size_t i = m_gameStreams; i < m_db.streams().size(); ++i)
+		assets += m_db.streams()[i]->getAssetCount();
+	say("map %s: %u streams, %u assets, %u references unresolved", path.c_str(),
+	    static_cast<unsigned>(m_db.streamCount() - m_gameStreams), static_cast<unsigned>(assets),
+	    static_cast<unsigned>(unresolved.size()));
+	for (size_t i = 0; i < unresolved.size() && i < 10; ++i)
+		say("  unresolved: %s", unresolved[i].c_str());
+	return TRUE;
+}
+
+void SageAssetManager::unloadMapStreams()
+{
+	if (m_db.streamCount() > m_gameStreams)
+		m_db.unloadStreamsAfter(m_gameStreams);
 }
 
 File *SageAssetManager::openAudioFile(const Char *path)

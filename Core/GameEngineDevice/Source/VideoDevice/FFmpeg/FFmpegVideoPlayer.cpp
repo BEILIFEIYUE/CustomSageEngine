@@ -188,11 +188,13 @@ void	FFmpegVideoPlayer::regainFocus()
 // FFmpegVideoPlayer::createStream
 //============================================================================
 
-VideoStreamInterface* FFmpegVideoPlayer::createStream( File* file )
+VideoStreamInterface* FFmpegVideoPlayer::createStream( File* file, File* soundtrack )
 {
 
 	if ( file == nullptr )
 	{
+		if ( soundtrack )
+			soundtrack->close();
 		return nullptr;
 	}
 
@@ -200,10 +202,24 @@ VideoStreamInterface* FFmpegVideoPlayer::createStream( File* file )
 	if(!ffmpegHandle->open(file))
 	{
 		delete ffmpegHandle;
+		if ( soundtrack )
+			soundtrack->close();
 		return nullptr;
 	}
 
-	FFmpegVideoStream *stream = NEW FFmpegVideoStream(ffmpegHandle);
+	// OpenCNC: a soundtrack in a file of its own
+	FFmpegFile* soundtrackHandle = nullptr;
+	if ( soundtrack )
+	{
+		soundtrackHandle = NEW FFmpegFile();
+		if ( !soundtrackHandle->open(soundtrack) )
+		{
+			delete soundtrackHandle;
+			soundtrackHandle = nullptr;
+		}
+	}
+
+	FFmpegVideoStream *stream = NEW FFmpegVideoStream(ffmpegHandle, soundtrackHandle);
 
 	if ( stream )
 	{
@@ -263,8 +279,34 @@ VideoStreamInterface*	FFmpegVideoPlayer::open( AsciiString movieTitle )
 		DEBUG_LOG(("FFmpegVideoPlayer::createStream() - About to create stream"));
 		stream = createStream( file );
 	}
+	else
+	{
+		stream = openRA3Movie( movieTitle );
+	}
 
 	return stream;
+}
+
+//============================================================================
+// FFmpegVideoPlayer::openRA3Movie -- OpenCNC: Red Alert 3 keeps its movies as loose
+// files, <game>\Data\Movies\<name>.vp6 (EA's VP6 container), and their sound in the
+// archives, data\movies\<name>.snd (<Language>MovieAudio.big, EA SCHl).
+//============================================================================
+
+VideoStreamInterface* FFmpegVideoPlayer::openRA3Movie( const AsciiString &movieTitle )
+{
+	if ( TheGlobalData->m_ra3GameDir.isEmpty() || movieTitle.isEmpty() )
+		return nullptr;
+	char videoPath[ _MAX_PATH ];
+	snprintf( videoPath, ARRAY_SIZE(videoPath), "%s\\Data\\Movies\\%s.vp6", TheGlobalData->m_ra3GameDir.str(), movieTitle.str() );
+	File* video = TheFileSystem->openFile( videoPath, File::READ | File::BINARY );
+	if ( video == nullptr )
+		return nullptr;
+	char soundPath[ _MAX_PATH ];
+	snprintf( soundPath, ARRAY_SIZE(soundPath), "data\\movies\\%s.snd", movieTitle.str() );
+	File* sound = TheFileSystem->openFile( soundPath, File::READ | File::BINARY );
+	DEBUG_LOG(( "FFmpegVideoPlayer: Red Alert 3 movie %s%s", videoPath, sound ? " with its sound" : " (no sound)" ));
+	return createStream( video, sound );
 }
 
 //============================================================================
@@ -309,11 +351,16 @@ void FFmpegVideoPlayer::initializeBinkWithMiles()
 // FFmpegVideoStream::FFmpegVideoStream
 //============================================================================
 
-FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
-: m_ffmpegFile(file)
+FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file, FFmpegFile* soundtrack)
+: m_ffmpegFile(file), m_soundtrack(soundtrack), m_soundtrackGood(soundtrack != nullptr)
 {
 	m_ffmpegFile->setFrameCallback(onFrame);
 	m_ffmpegFile->setUserData(this);
+	if (m_soundtrack)
+	{
+		m_soundtrack->setFrameCallback(onFrame);
+		m_soundtrack->setUserData(this);
+	}
 
 #ifdef RTS_USE_OPENAL
 	// Release the audio handle if it's already in use
@@ -324,6 +371,7 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 	// Decode until we have our first video frame
 	while (m_good && m_gotFrame == false)
 		m_good = m_ffmpegFile->decodePacket();
+	pumpSoundtrack();
 
  #ifdef RTS_USE_OPENAL
 	// Start audio playback
@@ -347,6 +395,21 @@ FFmpegVideoStream::~FFmpegVideoStream()
 	av_frame_free(&m_frame);
 	sws_freeContext(m_swsContext);
 	delete m_ffmpegFile;
+	delete m_soundtrack;
+}
+
+//============================================================================
+// FFmpegVideoStream::pumpSoundtrack -- OpenCNC: keeps the separate soundtrack
+// about half a second ahead of the picture
+//============================================================================
+
+void FFmpegVideoStream::pumpSoundtrack()
+{
+	if (!m_soundtrack)
+		return;
+	const double pictureSeconds = m_ffmpegFile->getCurrentFrame() * (m_ffmpegFile->getFrameTime() / 1000.0);
+	while (m_soundtrackGood && m_audioSeconds < pictureSeconds + 0.5)
+		m_soundtrackGood = m_soundtrack->decodePacket();
 }
 
 void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type, void *user_data)
@@ -393,6 +456,8 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 			}
 		}
 		MilesEmu::videoAudioPush(static_cast<MilesEmu::VideoAudio *>(videoStream->m_audioSink), out, unsigned(frames));
+		if (frame->sample_rate > 0)
+			videoStream->m_audioSeconds += double(frames) / frame->sample_rate;
 	}
 #endif
 #ifdef RTS_USE_OPENAL
@@ -543,6 +608,7 @@ void FFmpegVideoStream::frameNext()
 	// Decode until we have our next video frame
 	while (m_good && m_gotFrame == false)
 		m_good = m_ffmpegFile->decodePacket();
+	pumpSoundtrack();
 }
 
 //============================================================================

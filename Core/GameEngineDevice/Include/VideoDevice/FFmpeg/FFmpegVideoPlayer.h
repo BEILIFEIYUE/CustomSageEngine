@@ -64,8 +64,12 @@ class FFmpegVideoStream : public VideoStream
 		UnsignedInt64	m_startTime = 0;		///< Time the stream started
 		UnsignedByte *	m_audioBuffer = nullptr;///< Audio buffer for the stream
 		void *			m_audioSink = nullptr;	///< x64: soundtrack output (MilesEmu::VideoAudio)
+		FFmpegFile		*m_soundtrack = nullptr;	///< OpenCNC: the sound in a file of its own (Red Alert 3 movies)
+		Bool			m_soundtrackGood = false;
+		double			m_audioSeconds = 0;		///< sound decoded so far
 
-		FFmpegVideoStream(FFmpegFile* file);																///< only BinkVideoPlayer can create these
+		FFmpegVideoStream(FFmpegFile* file, FFmpegFile* soundtrack = nullptr);				///< only BinkVideoPlayer can create these
+		void pumpSoundtrack();						///< decodes the separate soundtrack a little ahead of the picture
 		virtual ~FFmpegVideoStream();
 
 		static void onFrame(AVFrame *frame, int stream_idx, int stream_type, void *user_data);
@@ -99,7 +103,8 @@ class FFmpegVideoPlayer : public VideoPlayer
 
 	protected:
 
-		VideoStreamInterface* createStream( File* file );
+		VideoStreamInterface* createStream( File* file, File* soundtrack = nullptr );
+		VideoStreamInterface* openRA3Movie( const AsciiString &movieTitle );	///< OpenCNC: Red Alert 3's movies (-ra3game)
 
 	public:
 

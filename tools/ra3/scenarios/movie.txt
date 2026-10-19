@@ -1,0 +1,7 @@
+# A Red Alert 3 movie over the game: picture (VP6, Data\Movies\A01MM01.vp6) and its sound
+# (EA SCHl, data\movies\a01mm01.snd in EnglishMovieAudio.big), both through FFmpeg.
+# Run with a window; VK8_DUMP_FRAMES=<frame> saves what is on screen, MILES_EMU_RECORD the sound.
+# Map: -ra3skirmish maps\floodedplains\floodedplains.map
+
+30: movie A01MM01
+420: quit

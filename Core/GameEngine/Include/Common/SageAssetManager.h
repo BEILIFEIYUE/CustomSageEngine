@@ -58,6 +58,13 @@ public:
 	/// here when no file of that name exists, so the engine's audio events can name RA3 sounds.
 	File *openAudioFile(const Char *path);
 
+	/// a map's own assets (objects, textures and models used only there): the stream
+	/// <mapFolder>\map.manifest (newest version), on top of the game's streams; replaces the
+	/// streams of the map loaded before. False when the map has no stream of its own.
+	Bool loadMapStreams(const AsciiString &mapFolder);
+	/// back to the game's streams only
+	void unloadMapStreams();
+
 	/// writes a summary to the debug log and stderr
 	void report() const;
 
@@ -71,6 +78,7 @@ private:
 	Files m_files;
 	Sage::AssetDatabase m_db;
 	size_t m_mounted;
+	size_t m_gameStreams;   ///< streams loaded before any map's
 };
 
 extern SageAssetManager *TheSageAssetManager;

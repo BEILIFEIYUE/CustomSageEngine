@@ -67,6 +67,14 @@ public:
 /// reads a file from disk
 bool readLocalFile(const std::string &path, std::vector<uint8_t> &out);
 
+/// Some assets keep their bulk data in a file of its own next to the stream ("cdata"):
+/// data\<stream>\cdata\<typeId>.<typeHash>.<instanceId>.<instanceHash>.cdata (hexadecimal),
+/// where <stream> is the stream that holds the asset's data (audio, static, locale, audio.5...).
+std::string cdataPath(const Asset &a);
+/// the DDS file of an OnDemandTexture asset (interface images): its cdata file starts with the
+/// asset's four ids and sizes (40 bytes), then the DDS file follows
+bool onDemandTextureDDS(const Asset &a, FileSource &files, std::vector<uint8_t> &dds, std::string &error);
+
 /// Expands a .skudef into the list of archives to mount, highest priority first.
 /// add-big paths are relative to the folder of the .skudef that names them;
 /// add-config is followed recursively; "mod-game <version>" pulls in the game's
@@ -97,6 +105,15 @@ public:
 
 	/// resolves every asset reference against the newest version of each asset
 	void resolveReferences();
+
+	/// how many streams are loaded: a point to return to (a map's streams go on top of the game's)
+	size_t streamCount() const { return m_streams.size(); }
+	/// drops the streams loaded after the first `count`, so older versions of their assets are the
+	/// newest again, and resolves the references anew
+	void unloadStreamsAfter(size_t count);
+	/// references of the assets in the streams loaded after the first `count` that lead nowhere
+	/// ("Type:Name -> type hash:instance hash")
+	std::vector<std::string> unresolvedAfter(size_t count) const;
 
 	const Asset *find(uint32_t typeId, uint32_t instanceId) const;
 	const Asset *find(const char *typeName, const char *instanceName) const;

@@ -276,6 +276,7 @@ void report(UnsignedInt frame)
 //   <unit> heal                         (back to full health)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   play <audio event>                  (not tied to a unit)
+//   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> dead | alive | moving | still
@@ -532,6 +533,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		g_scn.finished = true;
 		scn("expectations: %u passed, %u failed", g_scn.passed, g_scn.failed);
 		TheGameEngine->setQuitting(TRUE);
+		return;
+	}
+	if (w[0] == "movie" && w.size() >= 2)
+	{
+		// a Red Alert 3 movie (Data/Movies/<name>.vp6) over the game, like the in-game movies
+		if (TheInGameUI)
+			TheInGameUI->playMovie(AsciiString(w[1].c_str()));
+		scn("t=%u movie %s", t, w[1].c_str());
 		return;
 	}
 	if (w[0] == "play" && w.size() >= 2)

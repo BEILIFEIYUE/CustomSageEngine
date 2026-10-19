@@ -518,6 +518,97 @@ std::vector<const Asset *> AssetDatabase::all(uint32_t typeId) const
 	return out;
 }
 
+std::string cdataPath(const Asset &a)
+{
+	std::string dir = a.stream ? a.stream->getName() : std::string("data\\static.manifest");
+	const size_t dot = dir.rfind(".manifest");
+	if (dot != std::string::npos)
+		dir.erase(dot);
+	char name[64];
+	snprintf(name, sizeof(name), "\\cdata\\%08x.%08x.%08x.%08x.cdata", a.typeId, a.typeHash, a.instanceId, a.instanceHash);
+	return dir + name;
+}
+
+bool onDemandTextureDDS(const Asset &a, FileSource &files, std::vector<uint8_t> &dds, std::string &error)
+{
+	const std::string path = cdataPath(a);
+	std::vector<uint8_t> raw;
+	if (!files.read(path, raw))
+	{
+		error = "missing " + path;
+		return false;
+	}
+	if (isRefPack(raw.data(), raw.size()))
+	{
+		std::vector<uint8_t> plain;
+		if (!refPackDecompress(raw.data(), raw.size(), plain, error))
+			return false;
+		raw.swap(plain);
+	}
+	const uint32_t ids[4] = {a.typeId, a.instanceId, a.typeHash, a.instanceHash};
+	if (raw.size() < 40 + 128 || memcmp(raw.data(), ids, 16) != 0)
+	{
+		error = path + ": not the data of this asset";
+		return false;
+	}
+	// the DDS file: right after the header (40 bytes in RA3 1.12); look a little further to be safe
+	for (size_t at = 16; at + 128 <= raw.size() && at < 256; at += 4)
+		if (memcmp(raw.data() + at, "DDS ", 4) == 0)
+		{
+			dds.assign(raw.begin() + at, raw.end());
+			return true;
+		}
+	error = path + ": no DDS file in it";
+	return false;
+}
+
+void AssetDatabase::unloadStreamsAfter(size_t count)
+{
+	if (count >= m_streams.size())
+		return;
+	for (size_t i = count; i < m_streams.size(); ++i)
+		delete m_streams[i];
+	m_streams.resize(count);
+	// the indexes again, from the streams that stay (oldest first, as they were loaded)
+	m_newest.clear();
+	m_withData.clear();
+	m_linked = m_unlinked = 0;
+	for (AssetStream *s : m_streams)
+		for (size_t i = 0; i < s->getAssetCount(); ++i)
+		{
+			const Asset &a = s->getAsset(i);
+			const uint64_t k = key(a.typeId, a.instanceId);
+			if (a.linked)
+				++m_linked;
+			else if (a.size == 0 && a.relocationCount == 0 && a.importCount == 0)
+				++m_unlinked;
+			else
+				m_withData[k].push_back(&a);
+			m_newest[k] = &a;
+		}
+	resolveReferences();
+}
+
+std::vector<std::string> AssetDatabase::unresolvedAfter(size_t count) const
+{
+	std::vector<std::string> out;
+	for (size_t si = count; si < m_streams.size(); ++si)
+		for (size_t i = 0; i < m_streams[si]->getAssetCount(); ++i)
+		{
+			const Asset &a = m_streams[si]->getAsset(i);
+			if (find(a.typeId, a.instanceId) != &a)
+				continue;
+			for (uint32_t r = 0; r < a.refCount; ++r)
+				if (a.resolved[r] == nullptr)
+				{
+					char buf[32];
+					snprintf(buf, sizeof(buf), "%08x:%08x", a.refs[r].typeId, a.refs[r].instanceId);
+					out.push_back(std::string(a.name) + " -> " + buf);
+				}
+		}
+	return out;
+}
+
 AssetDatabase::Stats AssetDatabase::stats() const
 {
 	Stats st;

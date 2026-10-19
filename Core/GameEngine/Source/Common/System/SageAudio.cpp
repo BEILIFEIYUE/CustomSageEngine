@@ -517,13 +517,7 @@ bool readAudioFileInfo(const Asset &a, AudioFileInfo &out)
 
 std::string audioDataPath(const Asset &a)
 {
-	std::string dir = a.stream ? a.stream->getName() : std::string("data\\audio.manifest");
-	const size_t dot = dir.rfind(".manifest");
-	if (dot != std::string::npos)
-		dir.erase(dot);
-	char name[64];
-	snprintf(name, sizeof(name), "\\cdata\\%08x.%08x.%08x.%08x.cdata", a.typeId, a.typeHash, a.instanceId, a.instanceHash);
-	return dir + name;
+	return cdataPath(a);
 }
 
 bool decodeAudioFile(const Asset &audioFile, FileSource &files, DecodedAudio &out, std::string &error)

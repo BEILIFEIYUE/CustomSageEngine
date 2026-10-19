@@ -68,6 +68,30 @@
 
 ## 2026-10-19
 
+### 阶段 R1.3–R1.5：地图资源流、按需贴图、过场视频（R1 完成）
+- **R1.3 地图资源流**：
+  - 每张原版地图有自己的资源流 `data\maps\official\<地图>\map.manifest`（带补丁版本 `map.11` 和 `map.version`），里面是只在这张地图用的对象、贴图、模型。
+  - `AssetDatabase` 新增：
+    - `streamCount()`：记下当前加载到哪里；
+    - `unloadStreamsAfter(n)`：卸掉之后加载的流，老版本的资源重新成为最新，引用重新解析；
+    - `unresolvedAfter(n)`：列出这些流里找不到目标的引用。
+  - `SageAssetManager::loadMapStreams(地图目录)` / `unloadMapStreams()`：地图的流叠在游戏的流上；换地图时先卸掉上一张的。R4 载入红警 3 地图时调用。
+  - `stream_test MAPS=data\maps`：原版 76 张地图（多人、战役、教学）的流全部能载入，0 个未解析引用，每张 30–125 ms；全部卸载后回到 18 个流、35350 个资源、0 个未解析。
+  - `Maps13.big` 里社区补丁的地图没有自己的流，只用全局资源（R4 处理）。
+- **R1.4 按需贴图**：
+  - OnDemandTexture（界面用的大图）的数据在 cdata 文件里：40 字节头（资源的四个 ID 和大小），后面是完整的 DDS 文件。
+  - 新增通用的 `Sage::cdataPath()`（音频也改用它）和 `Sage::onDemandTextureDDS()`。
+  - 引擎现在也加载 `data\locale.manifest`（当前语言的界面图片）。
+  - `stream_test ONDEMAND=1`：全部 121 张都能读出（114 张通用、7 张本地化，BGRA8，128×128 到 2048×1024）；抽查一张转成 PNG，画面正确。界面在 R7 使用它们。
+- **R1.5 过场视频**：
+  - 红警 3 的视频是磁盘上的 `Data\Movies\<名字>.vp6`（EA 的 VP6 容器，640×352、23.976 帧），声音单独放在 `<语言>MovieAudio.big` 的 `data\movies\<名字>.snd`（EA SCHl，24 kHz 立体声 ADPCM）。
+  - 我们带的 FFmpeg（avcodec-62）有 VP6 解码器、EA 容器和 EA ADPCM。
+  - `FFmpegVideoPlayer::open`：视频列表里没有这个名字、又加载了红警 3 数据时，按上面的路径打开红警 3 的视频（`openRA3Movie`）。
+  - 单独的声音文件作为第二个 FFmpeg 输入（`FFmpegVideoStream::m_soundtrack`），解码时比画面提前约半秒，送进原来的视频声音通道。
+  - 场景命令 `movie <名字>`（用游戏内播放视频的界面）。`tools/ra3/scenarios/movie.txt` 播放 `A01MM01`：画面出现在游戏的视频窗口里（帧转储里看得到），声音通道以 24 kHz 立体声打开，录音里有声音。
+  - 全屏过场、字幕、视频事件（Video / VideoEventList 资源）放到第二档（战役）和 R7。
+- **验证**：红警 3 场景两次 CRC 一致；test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
+
 ### 阶段 R1.2：红警 3 音频（解码、音效定义、单位语音和开火声）
 - **数据**：
   - 每个 AudioFile 资源（`data\audio.manifest`）记录采样数、采样率、声道数；声音本身在 `<语言>Audio*.big` 里，路径是 `data\<流>\cdata\<类型ID>.<类型哈希>.<实例ID>.<实例哈希>.cdata`，有的整体用 RefPack 压缩。

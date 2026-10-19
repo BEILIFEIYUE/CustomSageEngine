@@ -120,6 +120,15 @@ public:
 		return ok;
 	}
 	bool m_loose = false;
+	/// names of the files in the archives that start with a prefix (normalised: lower case, '\\')
+	std::vector<std::string> list(const std::string &prefix) const
+	{
+		std::vector<std::string> out;
+		const std::string p = norm(prefix);
+		for (auto it = m_files.lower_bound(p); it != m_files.end() && it->first.compare(0, p.size(), p) == 0; ++it)
+			out.push_back(it->first);
+		return out;
+	}
 
 private:
 	std::map<std::string, Entry> m_files;
@@ -179,7 +188,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	if (manifest.empty() && mod.empty())
-		db.loadStream("data\\global.manifest"), db.loadStream("data\\audio.manifest");
+		db.loadStream("data\\global.manifest"), db.loadStream("data\\audio.manifest"), db.loadStream("data\\locale.manifest");
 	db.resolveReferences();
 	for (const std::string &m : db.messages())
 		printf("%s\n", m.c_str());
@@ -434,6 +443,86 @@ int main(int argc, char **argv)
 			for (const Sage::Asset *a : db.all(Sage::hash(type)))
 				(Sage::audioEventIni(*a).empty() ? empty : ok)++;
 		printf("audio events: %u written, %u without sounds\n", ok, empty);
+	}
+	if (getenv("ONDEMAND"))   // ONDEMAND=1: every OnDemandTexture's DDS file; ONDEMAND=<name> also writes <name>.dds
+	{
+		unsigned ok = 0, failed = 0;
+		std::map<std::string, unsigned> formats;
+		for (const Sage::Asset *a : db.all(Sage::hash("OnDemandTexture")))
+		{
+			std::vector<uint8_t> dds;
+			std::string error;
+			if (!Sage::onDemandTextureDDS(*a, files, dds, error))
+			{
+				printf("  %s: %s\n", a->name, error.c_str());
+				++failed;
+				continue;
+			}
+			auto u32 = [&](size_t off) { uint32_t v; memcpy(&v, dds.data() + off, 4); return v; };
+			char fmt[64];
+			const uint32_t pf = u32(80), fourcc = u32(84);
+			snprintf(fmt, sizeof(fmt), "%ux%u %s", u32(16), u32(12),
+			         (pf & 4) ? std::string(reinterpret_cast<const char *>(&fourcc), 4).c_str() : (u32(88) == 32 ? "BGRA8" : "?"));
+			++formats[fmt];
+			++ok;
+			if (strcasecmp(getenv("ONDEMAND"), a->instanceName()) == 0)
+			{
+				FILE *f = fopen((std::string(a->instanceName()) + ".dds").c_str(), "wb");
+				if (f)
+				{
+					fwrite(dds.data(), 1, dds.size(), f);
+					fclose(f);
+				}
+			}
+		}
+		for (auto &f : formats)
+			printf("  %4u x %s\n", f.second, f.first.c_str());
+		printf("OnDemandTexture: %u read, %u failed\n", ok, failed);
+	}
+	if (const char *maps = getenv("MAPS"))   // MAPS=<folder prefix>, e.g. data\maps\official: every map's own stream
+	{
+		std::set<std::string> folders;
+		for (const std::string &f : files.list(maps))
+		{
+			const size_t slash = f.rfind('\\');
+			const std::string leaf = f.substr(slash + 1);
+			if (leaf == "map.manifest" || leaf == "map.version")
+				folders.insert(f.substr(0, slash));
+		}
+		const size_t base = db.streamCount();
+		unsigned loaded = 0, clean = 0, none = 0;
+		for (const std::string &folder : folders)
+		{
+			const size_t messages = db.messages().size();
+			const auto t0 = std::chrono::steady_clock::now();
+			if (!db.loadStream(folder + "\\map.manifest"))
+			{
+				printf("%-60s no stream\n", folder.c_str());
+				for (size_t i = messages; i < db.messages().size(); ++i)
+					printf("    %s\n", db.messages()[i].c_str());
+				++none;
+				continue;
+			}
+			db.resolveReferences();
+			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+			size_t assets = 0;
+			std::string names;
+			for (size_t i = base; i < db.streams().size(); ++i)
+			{
+				assets += db.streams()[i]->getAssetCount();
+				names += " " + db.streams()[i]->getName().substr(db.streams()[i]->getName().rfind('\\') + 1);
+			}
+			const std::vector<std::string> un = db.unresolvedAfter(base);
+			printf("%-60s %5zu assets, %3zu unresolved, %4.0f ms:%s\n", folder.c_str(), assets, un.size(), ms, names.c_str());
+			for (size_t i = 0; i < un.size() && i < 5; ++i)
+				printf("    %s\n", un[i].c_str());
+			++loaded;
+			clean += un.empty();
+			db.unloadStreamsAfter(base);
+		}
+		printf("maps: %u with a stream (%u without unresolved references), %u without\n", loaded, clean, none);
+		Sage::AssetDatabase::Stats after = db.stats();
+		printf("after unloading: %zu streams, %zu assets, %zu unresolved\n", after.streams, after.assets, after.unresolved);
 	}
 	if (getenv("IMPORTALL"))   // IMPORTALL=1: every GameObject through SageObjectImport, grouped by source folder
 	{
