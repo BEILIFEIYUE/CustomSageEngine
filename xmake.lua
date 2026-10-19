@@ -117,4 +117,21 @@ target("ffmpeg")
     end)
 target_end()
 
+-- ---------------------------------------------------------------------------
+-- Upscaler runtimes (FSR: FidelityFX API DLL; DLSS / Reflex: Streamline). Optional,
+-- fetched by scripts/win64/fetch-upscalers.py; loaded at run time when present.
+-- ---------------------------------------------------------------------------
+target("upscalers")
+    set_kind("phony")
+    on_build(function (target)
+        local root = os.projectdir()
+        local src = path.join(root, "Dependencies", "x64-deps", "upscalers", "bin")
+        if os.isdir(src) then
+            local dst = path.join(root, "build", "xmake", "GeneralsMD")
+            os.mkdir(dst)
+            os.cp(path.join(src, "*.dll"), dst)
+        end
+    end)
+target_end()
+
 includes("xmake/targets.lua")

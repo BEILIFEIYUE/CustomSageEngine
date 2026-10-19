@@ -17,6 +17,7 @@
 - 第 1 项（共同地基）、第 2 项（时域管线 + 抗锯齿）、第 3 项（6v6）已完成。
 - 64 位 `generalszh.exe`，只有 Vulkan 1.3 一个渲染后端。可以进行遭遇战、局域网联机（16 个槽位，最多 12 人参战）、回放、存档。
 - 抗锯齿：关 / FXAA / SMAA / TAA。MSAA 在开发机上默认关闭。
+- 超分（第 4 项进行中）：TAA 打开时可以降低渲染分辨率，再用 TAAU 或 FSR 3.1 放大。FSR 需要先运行 `scripts/win64/fetch-upscalers.py` 取得 DLL。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -39,6 +40,8 @@
    | `VK8_DUMP_TEXTURES=26` | 把指定格式（26 = A4R4G4B4）的纹理上传存成 raw 文件 |
    | `VK8_TRACE_DRAWS=1500` | 把第 1500 帧的每次 draw（状态、纹理阶段、第一个顶点）写进日志 |
    | `VK8_DUMP_DIR=<目录>` | 上面几种转储文件的输出目录 |
+   | `VK8_UPSCALE_SHARPEN=0..1` | FSR / DLSS 自带锐化的强度（默认 0.75） |
+   | `VK8_FSR_DEBUG=1` | 打开 FSR 自带的参数检查 |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
 6. WorldBuilder（`WorldBuilderZH.exe`）同样要在游戏目录里启动并加 `-useCwd`，地图路径放在最后：`WorldBuilderZH.exe -useCwd "<地图路径>"`。
 
@@ -52,6 +55,49 @@
 ---
 
 ## 2026-10-19
+
+### 阶段 4.3：接入 AMD FSR 3.1 超分
+- **接法**：通过 FidelityFX API（SDK v1.1.4，MIT）接入，新文件 `vk8_fsr.cpp`。
+  - `amd_fidelityfx_vk.dll` 在运行时加载。找不到这个 DLL 时 FSR 不可用，自动退回 TAAU。
+  - 头文件放在 `Dependencies/x64-deps/fidelityfx/include`，Streamline 的头文件放在 `Dependencies/x64-deps/streamline/include`（4.4 用），一起提交。
+  - DLL 不提交。`python scripts/win64/fetch-upscalers.py` 会下载 FidelityFX DLL 和 Streamline SDK 压缩包（校验 sha256），只取出需要的 DLL 和许可证，放到 `Dependencies/x64-deps/upscalers/bin`（已加入 .gitignore）。
+    - 没有网络时，可以先手动下载，再运行 `fetch-upscalers.py <dll> <zip>`。
+    - 构建时 xmake 的 `upscalers` 目标会把这些 DLL 复制到 `generalszh.exe` 旁边。
+- **每帧的流程**：
+  - 场景按渲染分辨率画在场景图像的左上角，带 FSR 自己的抖动序列。
+  - TAA 那一遍不再执行，只算完整运动矢量（4.2）。
+  - FSR 读取颜色、深度、运动矢量，在我们的命令缓冲里录入计算任务，结果写进一张窗口大小的存储图像（RGBA16F）。最后一遍全屏绘制把它放到屏幕上。
+  - 传给 FSR 的参数：镜头的近 / 远裁剪面和视角从投影矩阵算出（W3D 是右手坐标系），帧间隔，以及镜头切换时的重置标志。
+  - 设备创建时，显卡支持的话再打开 FSR 用得上的可选功能：16 位浮点 / 整数、16 位存储、子组大小控制。4070 上全部支持。
+- **问题 1：创建 FSR 上下文时崩溃（调用了空函数指针）**
+  - 原因：FidelityFX 的 Vulkan 后端只要看到显卡列出 `VK_KHR_dedicated_allocation`，就用扩展名 `vkGetBufferMemoryRequirements2KHR` 取函数并直接调用。我们没有启用这个扩展，取到的是空指针。
+  - 修改：传给它一个自己的取函数入口。用扩展名（…KHR）取不到时，改取 Vulkan 1.3 核心里同名去掉 KHR 后缀的函数。
+  - 同时：FSR 的创建和每帧调用都加了结构化异常保护，出错时 FSR 关闭、退回 TAA，游戏继续运行。
+  - 后端的异常报告现在会写出出错地址所在的模块和偏移，以及往上 16 层调用栈（x64 unwind 数据）。这次就是靠它定位到 `amd_fidelityfx_vk.dll+0x1E5B0`，再反汇编确认的。
+- **问题 2：FSR 的画面比原生画面往右下偏了半个窗口像素**
+  - 原因：我们的 3D 绘制按 Direct3D 8 的规则整体移动半个像素（`ff.vert`）。缩小渲染时，这半个像素是场景像素，比全尺寸画面的半个窗口像素多移了 (1 − 比例) / 2 个场景像素。FSR 假设的是标准的像素网格。
+  - 修改：把这个差值加进传给 FSR 的抖动偏移（DLSS 也会用到）。我们自己的 TAAU 本来就按这种对应关系计算，不受影响。
+  - 修改后，与原生 TAA 画面的最佳对齐位移是 0。
+- **问题 3：近裁剪面算成了负数**（FSR 的调试检查报 "cameraNear value is very low"）
+  - 原因：按左手坐标系的公式计算右手坐标系的投影矩阵。
+  - 修改：按投影矩阵 [11] 的符号区分左右手。现在近 10、远 1290。
+  - 修复前 FSR 的深度判断出错，几乎每帧都丢掉历史，画面接近直接放大。
+- **锐化**：FSR 自带的锐化（RCAS）默认 0.75，可以用 `VK8_UPSCALE_SHARPEN=0..1` 调整（DLSS 也用这个值）。
+  - 0.75 时与原生画面的差别最小（PSNR 最高），清晰度略低于原生画面，见下表。
+- **使用**：`-aa taa -upscaler fsr -renderScale performance`（或 0.5 等），也可以写在 Options.ini 里。
+  - `VK8_FSR_DEBUG=1` 打开 FSR 自带的参数检查，警告写进日志。
+- **验证**（1280×720，test1.rep 第 1500、1800 帧，以原生分辨率的 TAA 为参照）：
+
+  | 方式（渲染比例 0.5） | PSNR | 清晰度（平均梯度，原生 22.9–23.4） |
+  |---|---|---|
+  | TAAU | 32.1–32.3 dB | 25.2 |
+  | FSR，锐化 0 | 32.3–32.7 dB | 16.2 |
+  | FSR，锐化 0.5 | 33.7–34.1 dB | 19.3 |
+  | FSR，锐化 0.75（默认） | 34.3–34.5 dB | 21.4 |
+  | FSR，锐化 1.0 | 33.3–33.5 dB | 26.3 |
+
+  - 开验证层（含同步检查）跑 test1.rep 150 秒：0 个报错，期间 4200 帧都由 FSR 输出。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
 
 ### 阶段 4.2：完整运动矢量、超分方式和质量档位的设置
 - **完整运动矢量**：FSR、DLSS 都要每个像素的运动矢量（镜头加物体）。原来的运动目标里只有物体自身的运动，镜头运动由 TAA 在着色器里用深度算。
@@ -1072,6 +1118,8 @@
 
 ## 待办
 
+- [ ] FSR / DLSS 的反应遮罩：烟雾、粒子、半透明效果目前没有单独标出（FSR 只靠自己的判断），快速移动的粒子可能拖影；需要在场景绘制时把这些 draw 写进一张遮罩（第 4 项后续）。
+- [ ] 选择显卡：在 AMD 核显上测试 FSR 需要能指定用哪块 GPU（例如环境变量 `VK8_GPU`），4.7 验收前加上。
 - [ ] 存档读档：读档后立即再存，数据与原存档不同；每读档再存一次，玩家块约增长 1.6 KB、分区块约增长 1.9 KB（原版布局同样）。查是哪些列表在读档时被重复添加（阶段 3.3 发现）。
 - [ ] 6v6 性能（阶段 3.7 实测）：后期逻辑帧平均 15.8–17.7 ms（目标 16），最坏帧 30–73 ms（目标 33）。依次处理物体更新（`AIUpdateInterface` 约 5 ms/帧）、脚本集中评估的尖峰（错开评估会改变结果，需放进 OpenCNC 规则版本）、AI 偶发规划（一次 72 ms）。
 - [ ] 跨机器联机：一方没有地图、由房主传输地图（6v6 的地图传输掩码已改为 16 位，一台机器测不到）；Windows 防火墙对新编译的 exe 弹窗时需要点"允许"。

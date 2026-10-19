@@ -401,7 +401,9 @@ inline VkRect2D TargetRect(int x0, int y0, int x1, int y1)
 // --- shared helpers -----------------------------------------------------------------
 void Trace(const char* fmt, ...);
 void SetError(const char* fmt, ...);
-int  ReportFault(unsigned long code, void* address, const char* where);
+// info: the EXCEPTION_POINTERS of the fault (or nullptr); used to name the
+// modules of the faulting code and of its callers.
+int  ReportFault(unsigned long code, void* address, const char* where, void* info = nullptr);
 
 int  FindMemoryType(uint32_t typeBits, VkMemoryPropertyFlags want);
 bool CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
@@ -442,6 +444,27 @@ void DestroyPostPipelines();
 void DestroyPostTargets();                  // swapchain-sized images (resize)
 void DestroyPostResources();
 
+// AMD FSR 3.1 upscaling (vk8_fsr.cpp; the FidelityFX API DLL is loaded at run time).
+// The inputs are the scene images (window-sized, the scene in the top-left 'render'
+// part), all readable by shaders (SHADER_READ_ONLY_OPTIMAL), and stay so.
+struct UpscaleInput {
+    VkImage    color = VK_NULL_HANDLE;     VkFormat colorFormat = VK_FORMAT_UNDEFINED;
+    VkImage    depth = VK_NULL_HANDLE;     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+    VkImage    velocity = VK_NULL_HANDLE;  VkFormat velocityFormat = VK_FORMAT_UNDEFINED;
+    VkExtent2D render = { 0, 0 };          // the scene's part
+    float      jitter[2] = { 0.0f, 0.0f }; // scene pixels
+    bool       reset = false;              // no usable history (first frame, camera cut)
+    float      frameMs = 16.7f;
+    float      cameraNear = 1.0f, cameraFar = 1000.0f, fovY = 1.0f;
+    float      sharpness = 0.0f;           // 0 = no extra sharpening
+};
+bool FsrAvailable();                        // the DLL is there
+bool FsrPrepare();                          // the context for the window's size (no frame on the GPU)
+int  FsrJitterPhases(unsigned renderWidth, unsigned displayWidth);
+bool FsrJitterOffset(int index, int phases, float* x, float* y);
+bool FsrDispatch(VkCommandBuffer cmd, const UpscaleInput& in, VkImage output, VkFormat outputFormat);
+void FsrDestroy();                          // no frame on the GPU
+
 // MSAA with this many samples can be used (vk8_core.cpp; see MsaaAllowed there).
 bool MsaaUsable(unsigned samples);
 
@@ -464,7 +487,8 @@ GpuBuffer* BufferFromHandle(VK8_Buffer handle);   // nullptr for 0 / unknown
 #if defined(_MSC_VER)
 #  define VK8_SEH_TRY            __try
 #  define VK8_SEH_EXCEPT(where)  __except (vk8::ReportFault(GetExceptionCode(), \
-                                     GetExceptionInformation()->ExceptionRecord->ExceptionAddress, where))
+                                     GetExceptionInformation()->ExceptionRecord->ExceptionAddress, where, \
+                                     GetExceptionInformation()))
 #else
 #  define VK8_SEH_TRY            if (true)
 #  define VK8_SEH_EXCEPT(where)  else

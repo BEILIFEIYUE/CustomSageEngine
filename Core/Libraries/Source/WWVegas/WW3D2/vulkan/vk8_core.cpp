@@ -313,9 +313,10 @@ bool FindQueueFamily(VkPhysicalDevice dev, uint32_t* outFamily)
 // addresses.  A device without them is not used; *why says what was missing.
 struct Features13 {
     VkPhysicalDeviceFeatures2        f2  = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+    VkPhysicalDeviceVulkan11Features v11 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
     VkPhysicalDeviceVulkan12Features v12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
     VkPhysicalDeviceVulkan13Features v13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
-    Features13() { f2.pNext = &v12; v12.pNext = &v13; v13.pNext = nullptr; }
+    Features13() { f2.pNext = &v11; v11.pNext = &v12; v12.pNext = &v13; v13.pNext = nullptr; }
 };
 
 bool SupportsVulkan13(VkPhysicalDevice dev, const VkPhysicalDeviceProperties& props, const char** why)
@@ -615,8 +616,23 @@ bool CreateLogicalDevice(void)
           (unsigned)want.textureCompressionBC, (unsigned)want.samplerAnisotropy, (unsigned)want.fillModeNonSolid,
           (unsigned)want.robustBufferAccess);
 
+    // Optional features the upscalers' compute shaders use when the device has
+    // them (AMD FSR checks the device's support, not what was enabled): 16-bit
+    // arithmetic and storage, subgroup size control.
+    Features13 have;
+    g_api.GetPhysicalDeviceFeatures2(g.physicalDevice, &have.f2);
+    want.shaderInt16 = available.shaderInt16;
+
     Features13 enable;
     enable.f2.features = want;
+    enable.v11.storageBuffer16BitAccess           = have.v11.storageBuffer16BitAccess;
+    enable.v11.uniformAndStorageBuffer16BitAccess = have.v11.uniformAndStorageBuffer16BitAccess;
+    enable.v12.shaderFloat16                      = have.v12.shaderFloat16;
+    enable.v13.subgroupSizeControl                = have.v13.subgroupSizeControl;
+    enable.v13.computeFullSubgroups               = have.v13.computeFullSubgroups;
+    Trace("      6.1 optional: float16=%u int16=%u 16bit-storage=%u subgroup-size=%u",
+          (unsigned)have.v12.shaderFloat16, (unsigned)available.shaderInt16,
+          (unsigned)have.v11.storageBuffer16BitAccess, (unsigned)have.v13.subgroupSizeControl);
     enable.v12.timelineSemaphore                         = VK_TRUE;
     enable.v12.descriptorIndexing                        = VK_TRUE;
     enable.v12.runtimeDescriptorArray                    = VK_TRUE;
@@ -1738,11 +1754,69 @@ extern "C" int VK8_IsReady(void) { return g.ready ? 1 : 0; }
 // The filter runs with the exception record still live (GetExceptionInformation
 // is only valid inside the filter expression), which is how we get the address.
 // ---------------------------------------------------------------------------
-int vk8::ReportFault(unsigned long code, void* address, const char* where)
+namespace {
+// "module+offset" for a code address, for the fault report.
+void DescribeAddress(DWORD64 address, char* out, size_t size)
 {
-    SetError("structured exception 0x%08lX at %p during %s",
-             code, address, where);
-    Trace("FAULT: 0x%08lX at %p during %s", code, address, where);
+    HMODULE mod = nullptr;
+    char path[MAX_PATH] = {};
+    if (address && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                      reinterpret_cast<LPCSTR>(address), &mod) && mod
+        && GetModuleFileNameA(mod, path, sizeof(path)) > 0) {
+        const char* name = path;
+        for (const char* c = path; *c; ++c) if (*c == '\\' || *c == '/') name = c + 1;
+        std::snprintf(out, size, "%s+0x%llX", name, (unsigned long long)(address - (DWORD64)mod));
+    } else {
+        std::snprintf(out, size, "0x%llX", (unsigned long long)address);
+    }
+}
+
+#if defined(_M_X64) || defined(__x86_64__)
+// The faulting code and the calls that led to it, from the exception's
+// context, by the unwind data of each module (x64).  A call through a null
+// function pointer faults at address 0 with the return address on the top of
+// the stack: that return address is where the call was made.
+void TraceFaultStack(const CONTEXT* fault)
+{
+    CONTEXT c = *fault;
+    if (c.Rip == 0 && c.Rsp) {
+        c.Rip = *reinterpret_cast<const DWORD64*>(c.Rsp);
+        c.Rsp += 8;
+    }
+    for (int depth = 0; depth < 16 && c.Rip; ++depth) {
+        char where[MAX_PATH + 32];
+        DescribeAddress(c.Rip, where, sizeof(where));
+        Trace("  fault stack %2d: %s", depth, where);
+        DWORD64 imageBase = 0;
+        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(c.Rip, &imageBase, nullptr);
+        if (!fn) {
+            // A leaf function: the return address is on the top of the stack.
+            if (!c.Rsp) break;
+            c.Rip = *reinterpret_cast<const DWORD64*>(c.Rsp);
+            c.Rsp += 8;
+            continue;
+        }
+        void* handlerData = nullptr;
+        DWORD64 establisher = 0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, c.Rip, fn, &c, &handlerData, &establisher, nullptr);
+    }
+}
+#endif
+} // namespace
+
+int vk8::ReportFault(unsigned long code, void* address, const char* where, void* info)
+{
+    char at[MAX_PATH + 32];
+    DescribeAddress((DWORD64)address, at, sizeof(at));
+    SetError("structured exception 0x%08lX at %p (%s) during %s",
+             code, address, at, where);
+    Trace("FAULT: 0x%08lX at %p (%s) during %s", code, address, at, where);
+#if defined(_M_X64) || defined(__x86_64__)
+    const EXCEPTION_POINTERS* ep = static_cast<const EXCEPTION_POINTERS*>(info);
+    if (ep && ep->ContextRecord) TraceFaultStack(ep->ContextRecord);
+#else
+    (void)info;
+#endif
     return 1;   // EXCEPTION_EXECUTE_HANDLER
 }
 

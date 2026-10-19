@@ -72,3 +72,4 @@ __pycache__/
 
 # Prebuilt FFmpeg, fetched by scripts/win64/fetch-ffmpeg.py
 /Dependencies/x64-deps/ffmpeg/
+/Dependencies/x64-deps/upscalers/
