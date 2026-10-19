@@ -826,6 +826,7 @@ void updateMapStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[
 	}
 	// OpenCNC: the button to label is the one of the slot's start position, which may be past the
 	// buttons the caller has (null entries), so that one is checked, not buttonMapStartPositions[i].
+	// Slot numbers without a NUMBER:n text (past the original 8) are written as digits.
 	for( i = 0; i < MAX_SLOTS; ++i)
 	{
 		GameSlot *gs =myGame->getSlot(i);
@@ -838,7 +839,7 @@ void updateMapStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[
 			{
 				AsciiString displayNumber;
 				displayNumber.format("NUMBER:%d",i + 1);
-				GadgetButtonSetText(buttonMapStartPositions[gs->getApparentStartPos()], TheGameText->fetch(displayNumber));
+				GadgetButtonSetText(buttonMapStartPositions[gs->getApparentStartPos()], TheGameText->fetchOrSubstituteFormat(displayNumber.str(), L"%d", i + 1));
 			}
 		}
 		else
@@ -848,7 +849,7 @@ void updateMapStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[
 			{
 				AsciiString displayNumber;
 				displayNumber.format("NUMBER:%d",i + 1);
-				GadgetButtonSetText(buttonMapStartPositions[gs->getStartPos()], TheGameText->fetch(displayNumber));
+				GadgetButtonSetText(buttonMapStartPositions[gs->getStartPos()], TheGameText->fetchOrSubstituteFormat(displayNumber.str(), L"%d", i + 1));
 				//added start position tooltip
 				//Fixed again to show the right number , ie "i + 1"
 				UnicodeString temp;

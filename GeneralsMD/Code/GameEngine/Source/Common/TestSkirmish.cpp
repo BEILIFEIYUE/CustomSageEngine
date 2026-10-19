@@ -36,6 +36,7 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Gadget.h"
+#include "GameClient/GUICallbacks.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
@@ -364,6 +365,26 @@ void TestSkirmish::clientUpdate()
 		name.format("test_frame%d.sav", TheGlobalData->m_testSaveAtFrame);
 		SaveResult result = TheGameState->saveGame(name, UnicodeString(L"OpenCNC save test"), SAVE_FILE_TYPE_NORMAL);
 		say("saved %s at frame %u: %s", name.str(), frame, result.saveCode == SC_OK ? "ok" : "FAILED");
+	}
+
+	static Bool s_actionDone = FALSE;
+	if (TheGlobalData->m_testAction.isNotEmpty() && !s_actionDone && frame >= (UnsignedInt)TheGlobalData->m_testActionFrame)
+	{
+		s_actionDone = TRUE;
+		if (TheGlobalData->m_testAction.compareNoCase("diplomacy") == 0)
+		{
+			ToggleDiplomacy(TRUE);
+			say("opened the diplomacy window at frame %u", frame);
+		}
+		else if (TheGlobalData->m_testAction.compareNoCase("endgame") == 0)
+		{
+			TheGameLogic->exitGame();
+			say("left the game for the score screen at frame %u", frame);
+		}
+		else
+		{
+			say("unknown -testAction %s", TheGlobalData->m_testAction.str());
+		}
 	}
 
 	if (TheGlobalData->m_testQuitAtFrame > 0 && frame >= (UnsignedInt)TheGlobalData->m_testQuitAtFrame)

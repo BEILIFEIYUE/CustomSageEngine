@@ -50,6 +50,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/WindowSlotRows.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameNetwork/GameInfo.h"
@@ -508,6 +509,14 @@ void PopulateInGameDiplomacyPopup()
 			Color goneColor = GameMakeColor(196, 0, 0, 255);
 			Color observerGoneColor = GameMakeColor(196, 196, 196, 255);
 
+			// OpenCNC: the rows of slots 9-16 are created hidden
+			if (staticTextPlayer[rowNum])
+				staticTextPlayer[rowNum]->winHide(FALSE);
+			if (staticTextSide[rowNum])
+				staticTextSide[rowNum]->winHide(FALSE);
+			if (staticTextTeam[rowNum])
+				staticTextTeam[rowNum]->winHide(FALSE);
+
 			if (staticTextPlayer[rowNum])
 			{
 				staticTextPlayer[rowNum]->winSetEnabledTextColors( playerColor, backColor );
@@ -569,6 +578,7 @@ void PopulateInGameDiplomacyPopup()
 		}
 	}
 
+	const Int rowsUsed = rowNum;
 	while (rowNum < MAX_SLOTS)
 	{
 		slotNumInRow[rowNum] = -1;
@@ -587,6 +597,10 @@ void PopulateInGameDiplomacyPopup()
 
 		++rowNum;
 	}
+
+	// OpenCNC: more than 8 rows go in the space of the original 8
+	if (theWindow)
+		FitSlotRows(theWindow, "Diplomacy.wnd", rowsUsed);
 }
 
 

@@ -35,6 +35,7 @@
 
 #include "Common/MultiplayerSettings.h"
 #include "Common/INI.h"
+#include "Common/Registry.h"
 #include "GameClient/GameText.h"
 #include "GameNetwork/GameInfo.h" // for PLAYERTEMPLATE_*
 
@@ -122,20 +123,23 @@ void MultiplayerSettings::addExtraPlayerColors()
 	m_numDataColors = getNumColors();
 
 	// Clearly different from the original eight (gold, red, blue, green, orange, cyan, purple, pink).
-	static const struct { const char *tooltipName; const WideChar *name; Int rgb; } kExtraColors[] =
+	// The names are used while the game's texts have none for these colours (the original data
+	// doesn't); the game's Chinese data is in traditional characters.
+	static const struct { const char *tooltipName; const WideChar *name; const WideChar *chineseName; Int rgb; } kExtraColors[] =
 	{
-		{ "Color:OpenCNCWhite", L"White", 0xE6E6E6 },
-		{ "Color:OpenCNCBrown", L"Brown", 0x8C5528 },
-		{ "Color:OpenCNCOlive", L"Olive", 0x828C1E },
-		{ "Color:OpenCNCCharcoal", L"Charcoal", 0x373741 },
+		{ "Color:OpenCNCWhite", L"White", L"\u767D\u8272", 0xE6E6E6 },	// bai se
+		{ "Color:OpenCNCBrown", L"Brown", L"\u68D5\u8272", 0x8C5528 },	// zong se
+		{ "Color:OpenCNCOlive", L"Olive", L"\u6A44\u6B16\u7DA0", 0x828C1E },	// gan lan lv
+		{ "Color:OpenCNCSlate", L"Slate", L"\u7070\u8272", 0x8A8A96 },	// hui se (darker greys are hard to read as text)
 	};
+	const Bool chinese = GetRegistryLanguage().compareNoCase("chinese") == 0;
 	for (Int i = 0; i < (Int)ARRAY_SIZE(kExtraColors) && getNumColors() < MAX_PLAYING_SLOTS; ++i)
 	{
 		MultiplayerColorDefinition *def = newMultiplayerColorDefinition(kExtraColors[i].tooltipName);
 		RGBColor rgb;
 		rgb.setFromInt(kExtraColors[i].rgb);
 		def->setTooltipName(kExtraColors[i].tooltipName);
-		def->setFallbackName(UnicodeString(kExtraColors[i].name));
+		def->setFallbackName(UnicodeString(chinese ? kExtraColors[i].chineseName : kExtraColors[i].name));
 		def->setColor(rgb);
 		def->setNightColor(rgb);
 	}

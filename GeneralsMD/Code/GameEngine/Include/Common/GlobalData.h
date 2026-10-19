@@ -597,6 +597,8 @@ public:
 	AsciiString m_testScreen;		///< -testScreen: open this shell screen (Menus/x.wnd) at once
 	AsciiString m_testClick;		///< -testClick: press this button (layout.wnd:Name) ...
 	Int m_testClickFrame;			///< ... at this client frame
+	AsciiString m_testAction;		///< -testAction: in game, do this (diplomacy, endgame) ...
+	Int m_testActionFrame;			///< ... at this logic frame
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

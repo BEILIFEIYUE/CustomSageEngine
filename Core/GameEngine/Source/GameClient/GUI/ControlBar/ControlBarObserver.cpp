@@ -66,18 +66,15 @@
 #include "GameNetwork/GameInfo.h"
 #include "GameClient/GameText.h"
 #include "GameNetwork/NetworkDefs.h"
+#include "GameClient/WindowSlotRows.h"
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
-enum { MAX_BUTTONS = 8};
-static NameKeyType buttonPlayerID[MAX_BUTTONS] = { NAMEKEY_INVALID,NAMEKEY_INVALID,
-																										NAMEKEY_INVALID,NAMEKEY_INVALID,
-																										NAMEKEY_INVALID,NAMEKEY_INVALID,
-																										NAMEKEY_INVALID,NAMEKEY_INVALID };
-static NameKeyType staticTextPlayerID[MAX_BUTTONS] = { NAMEKEY_INVALID,NAMEKEY_INVALID,
-																										NAMEKEY_INVALID,NAMEKEY_INVALID,
-																										NAMEKEY_INVALID,NAMEKEY_INVALID,
-																										NAMEKEY_INVALID,NAMEKEY_INVALID };
+// OpenCNC: a button per slot.  The layout has 8; the rows of slots 9-16 are added when it is read
+// (WindowSlotRows.h), and a layout without them leaves those windows null.
+enum { MAX_BUTTONS = MAX_SLOTS };
+static NameKeyType buttonPlayerID[MAX_BUTTONS] = { NAMEKEY_INVALID };
+static NameKeyType staticTextPlayerID[MAX_BUTTONS] = { NAMEKEY_INVALID };
 static GameWindow *ObserverPlayerInfoWindow = nullptr;
 static GameWindow *ObserverPlayerListWindow = nullptr;
 
@@ -254,9 +251,8 @@ void ControlBar::populateObserverList()
 	if(TheRecorder->isMultiplayer())
 	{
 
-		// OpenCNC: games started from the command line can have more players than the list has
-		// buttons; the players past the last button are not listed.
-		for (i = 0; i < MAX_SLOTS && currentButton < MAX_BUTTONS; ++i)
+		// OpenCNC: players past the last button (a layout without the rows of slots 9-16) are not listed
+		for (i = 0; i < MAX_SLOTS && currentButton < MAX_BUTTONS && buttonPlayer[currentButton] && staticTextPlayer[currentButton]; ++i)
 		{
 			Player *p = ThePlayerList->getPlayerFromSlotIndex(i);
 			if(p)
@@ -290,18 +286,23 @@ void ControlBar::populateObserverList()
 				++currentButton;
 			}
 		}
+		const Int buttonsUsed = currentButton;
 		for(currentButton; currentButton<MAX_BUTTONS; ++currentButton)
 		{
-			buttonPlayer[currentButton]->winHide(TRUE);
-			staticTextPlayer[currentButton]->winHide(TRUE);
+			if (buttonPlayer[currentButton])
+				buttonPlayer[currentButton]->winHide(TRUE);
+			if (staticTextPlayer[currentButton])
+				staticTextPlayer[currentButton]->winHide(TRUE);
 		}
+		// OpenCNC: more than 8 rows go in the space of the original 8
+		FitSlotRows(ObserverPlayerListWindow, "ControlBar.wnd", buttonsUsed);
 	}
 	else
 	{
 		for(i =0; i < MAX_PLAYER_COUNT; ++i)
 		{
 			Player *p = ThePlayerList->getNthPlayer(i);
-			if(p && !p->isPlayerObserver() && p->getPlayerType() == PLAYER_HUMAN)
+			if(p && !p->isPlayerObserver() && p->getPlayerType() == PLAYER_HUMAN && buttonPlayer[currentButton] && staticTextPlayer[currentButton])
 			{
 				DEBUG_ASSERTCRASH(currentButton < MAX_BUTTONS, ("ControlBar::populateObserverList trying to populate more buttons then we have"));
 				GadgetButtonSetData(buttonPlayer[currentButton], (void *)p);
@@ -323,11 +324,16 @@ void ControlBar::populateObserverList()
 				break;
 			}
 		}
+		const Int buttonsUsed = currentButton;
 		for(currentButton; currentButton<MAX_BUTTONS; ++currentButton)
 		{
-			buttonPlayer[currentButton]->winHide(TRUE);
-			staticTextPlayer[currentButton]->winHide(TRUE);
+			if (buttonPlayer[currentButton])
+				buttonPlayer[currentButton]->winHide(TRUE);
+			if (staticTextPlayer[currentButton])
+				staticTextPlayer[currentButton]->winHide(TRUE);
 		}
+		// OpenCNC: more than 8 rows go in the space of the original 8
+		FitSlotRows(ObserverPlayerListWindow, "ControlBar.wnd", buttonsUsed);
 	}
 }
 

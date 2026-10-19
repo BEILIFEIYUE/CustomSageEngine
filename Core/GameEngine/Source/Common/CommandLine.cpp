@@ -1335,6 +1335,17 @@ Int parseTestClick(char *args[], Int num)
 	return 1;
 }
 
+Int parseTestAction(char *args[], Int num)
+{
+	if (num > 2)
+	{
+		TheWritableGlobalData->m_testAction = args[1];
+		TheWritableGlobalData->m_testActionFrame = atoi(args[2]);
+		return 3;
+	}
+	return 1;
+}
+
 Int parseTestQuitAtFrame(char *args[], Int num)
 {
 	if (num > 1)
@@ -1457,6 +1468,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testQuitAtFrame", parseTestQuitAtFrame },
 	{ "-testScreen", parseTestScreen },
 	{ "-testClick", parseTestClick },
+	{ "-testAction", parseTestAction },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

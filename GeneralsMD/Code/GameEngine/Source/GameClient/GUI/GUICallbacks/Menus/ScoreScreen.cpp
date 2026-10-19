@@ -101,6 +101,7 @@
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ChallengeGenerals.h"
+#include "GameClient/WindowSlotRows.h"
 
 
 //-----------------------------------------------------------------------------
@@ -188,8 +189,8 @@ struct ScoreGather
 };
 void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color);
 
-// OpenCNC: the layout has rows only for the first SETUP_SLOT_COUNT players, but games started from the
-// command line can have up to MAX_SLOTS.  Players past the last row are not listed.
+// OpenCNC: the rows of players 9-16 are added to the layout when it is read (WindowSlotRows.h).  A
+// layout without them lists only the first 8 players.
 static Bool scoreScreenHasRow( Int pos )
 {
 	if (pos < 0 || pos >= MAX_SLOTS)
@@ -2113,6 +2114,9 @@ void grabMultiPlayerInfo()
 			populatePlayerInfo( p, count);
 		count ++;
 	}
+
+	// OpenCNC: more than 8 rows go in the space of the original 8
+	FitSlotRows(parent, "ScoreScreen.wnd", playerCount);
 
 	DEBUG_ASSERTCRASH(count == playerCount, ("For some reason we added %d players to the scores map, but only read %d", playerCount, count));
 

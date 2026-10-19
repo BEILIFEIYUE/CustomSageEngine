@@ -89,6 +89,7 @@
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/RankPointValue.h"
+#include "GameClient/WindowSlotRows.h"
 
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
@@ -1337,8 +1338,8 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 	{
 		// Load the Progress Bar
 		AsciiString winName;
-		// OpenCNC: the layout has rows only for the first SETUP_SLOT_COUNT slots; the windows of the
-		// other rows are null.
+		// OpenCNC: the rows of slots 9-16 are added to the layout when it is read (WindowSlotRows.h);
+		// a layout without them leaves those windows null.
 		winName.format( "MultiplayerLoadScreen.wnd:ProgressLoad%d",i);
 		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
 		DEBUG_ASSERTCRASH(m_progressBars[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the progressbars for the Multiplayer loadscreen"));
@@ -1378,6 +1379,13 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 			netSlot++;
 			continue;
 		}
+
+		// OpenCNC: the rows of slots 9-16 are created hidden
+		m_progressBars[netSlot]->winHide(FALSE);
+		m_playerNames[netSlot]->winHide(FALSE);
+		m_playerSide[netSlot]->winHide(FALSE);
+		if (teamWin[netSlot])
+			teamWin[netSlot]->winHide(FALSE);
 
 		Color houseColor = TheMultiplayerSettings->getColor(slot->getApparentColor())->getColor();
 #if RTS_GENERALS
@@ -1425,6 +1433,9 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 		if (teamWin[i])
 			teamWin[i]->winHide(TRUE);
 	}
+
+	// OpenCNC: more than 8 rows go in the space of the original 8
+	FitSlotRows(m_loadScreen, "MultiplayerLoadScreen.wnd", netSlot);
 
 	if(m_mapPreview)
 	{

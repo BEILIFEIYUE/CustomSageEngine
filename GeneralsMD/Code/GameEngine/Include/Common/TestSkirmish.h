@@ -40,6 +40,8 @@
 //   -testQuitAtFrame <n>       quit when logic frame n is reached
 //   -testScreen <Menus\x.wnd>  open this shell screen at once (on top of the main menu)
 //   -testClick <x.wnd:Name> <n>  press that button at client frame n (e.g. ButtonSlotPage)
+//   -testAction <a> <n>        in game, at logic frame n: "diplomacy" opens the diplomacy window,
+//                              "endgame" leaves the game for the score screen
 //   GGC_CRC_LOG=1              also print the logic CRCs of a game being played ("logic crc frame")
 //   GGC_CRC_SECTIONS=1         print the CRC after each part of the logic CRC (objects, partition,
 //                              every player, AI pathfinder/data/groups), to find the part that
