@@ -32,6 +32,9 @@
 #include <sl.h>
 #include <sl_consts.h>
 #include <sl_dlss.h>
+#include <sl_dlss_g.h>
+#include <sl_reflex.h>
+#include <sl_pcl.h>
 #include <sl_security.h>
 
 using namespace vk8;
@@ -57,10 +60,28 @@ struct SlState {
 
     PFun_slDLSSGetOptimalSettings* dlssGetOptimalSettings = nullptr;
     PFun_slDLSSSetOptions*         dlssSetOptions = nullptr;
+    PFun_slDLSSGSetOptions*        dlssgSetOptions = nullptr;
+    PFun_slDLSSGGetState*          dlssgGetState = nullptr;
+    PFun_slReflexSetOptions*       reflexSetOptions = nullptr;
+    PFun_slReflexSleep*            reflexSleep = nullptr;
+    PFun_slPCLSetMarker*           pclSetMarker = nullptr;
 
     bool             dlss = false;                   // the GPU and driver can do DLSS
     bool             dlssFailed = false;             // a DLSS call failed: not used again
-    sl::FrameToken*  frame = nullptr;                // this frame's (SlBeginFrame)
+    bool             dlssg = false;                  // ... DLSS frame generation (Reflex on with it)
+    bool             dlssgFailed = false;
+    bool             dlssgOn = false;                // the mode DLSS-G was last given
+    unsigned         dlssgFrames = 0, dlssgOffFrames = 0;
+    bool             pcl = false;                    // latency markers can be set
+    bool             reflex = false;                 // Reflex low latency is on (slReflexSleep each frame)
+    // The frame: Streamline's token for it, the markers set for it.
+    sl::FrameToken*  frame = nullptr;
+    uint32_t         frameIndex = 0;
+    bool             framePresented = true;          // the token was presented: the next frame needs a new one
+    bool             simEnded = false, renderStarted = false;
+    bool             constantsSet = false;           // slSetConstants called for this frame
+    bool             dlssgInputs = false;            // DLSS-G's depth / motion vectors tagged for this frame
+    bool             dlssgHudless = false;           // ... and the picture without the interface
     sl::DLSSMode     mode = sl::DLSSMode::eOff;      // the options DLSS was last given
     VkExtent2D       modeOutput = { 0, 0 };
     VkExtent2D       renderMin = { 0, 0 }, renderMax = { 0, 0 }, renderOptimal = { 0, 0 };
@@ -71,7 +92,7 @@ struct SlState {
 };
 SlState s;
 
-const sl::Feature kFeatures[] = { sl::kFeatureDLSS };
+const sl::Feature kFeatures[] = { sl::kFeatureDLSS, sl::kFeatureDLSS_G, sl::kFeatureReflex };
 
 // Streamline's warnings and errors, into our log (its info messages with VK8_SL_LOG=1).
 void SlLog(sl::LogType type, const char* message)
@@ -209,14 +230,12 @@ const char* ModeName(sl::DLSSMode m)
 }
 
 // The DLSS calls are third-party code in our frame: a fault turns DLSS off.
-sl::Result GuardedEvaluate(VkCommandBuffer cmd, const sl::ResourceTag* tags, uint32_t numTags, const sl::Constants& constants)
+sl::Result GuardedEvaluate(VkCommandBuffer cmd, const sl::ResourceTag* tags, uint32_t numTags)
 {
     sl::Result rc = sl::Result::eErrorInvalidParameter;
     VK8_SEH_TRY {
         const sl::ViewportHandle viewport(0u);
-        rc = s.setConstants(constants, *s.frame, viewport);
-        if (rc == sl::Result::eOk)
-            rc = s.setTagForFrame(*s.frame, viewport, tags, numTags, reinterpret_cast<sl::CommandBuffer*>(cmd));
+        rc = s.setTagForFrame(*s.frame, viewport, tags, numTags, reinterpret_cast<sl::CommandBuffer*>(cmd));
         if (rc == sl::Result::eOk) {
             const sl::BaseStructure* inputs[] = { &viewport };
             rc = s.evaluateFeature(sl::kFeatureDLSS, *s.frame, inputs, 1, reinterpret_cast<sl::CommandBuffer*>(cmd));
@@ -228,6 +247,65 @@ sl::Result GuardedEvaluate(VkCommandBuffer cmd, const sl::ResourceTag* tags, uin
     return rc;
 }
 
+sl::Result GuardedTag(VkCommandBuffer cmd, const sl::ResourceTag* tags, uint32_t numTags)
+{
+    sl::Result rc = sl::Result::eErrorInvalidParameter;
+    VK8_SEH_TRY {
+        rc = s.setTagForFrame(*s.frame, sl::ViewportHandle(0u), tags, numTags, reinterpret_cast<sl::CommandBuffer*>(cmd));
+    }
+    VK8_SEH_EXCEPT("Streamline tags") {
+        rc = sl::Result::eErrorInvalidParameter;
+    }
+    return rc;
+}
+
+void Marker(sl::PCLMarker marker)
+{
+    if (!s.pcl || !s.frame) return;
+    VK8_SEH_TRY {
+        s.pclSetMarker(marker, *s.frame);
+    }
+    VK8_SEH_EXCEPT("Streamline marker") {
+        s.pcl = false;
+    }
+}
+
+// A new frame token (the frame's index in Streamline's markers and constants).
+void NewFrame()
+{
+    s.frame = nullptr;
+    sl::FrameToken* token = nullptr;
+    const uint32_t index = ++s.frameIndex;
+    if (s.getNewFrameToken(token, &index) == sl::Result::eOk) s.frame = token;
+    s.framePresented = false;
+    s.simEnded = s.renderStarted = false;
+    s.constantsSet = s.dlssgInputs = s.dlssgHudless = false;
+}
+
+void SetDlssgMode(bool on)
+{
+    if (!s.dlssgSetOptions || on == s.dlssgOn) return;
+    sl::DLSSGOptions options = {};
+    options.mode = on ? sl::DLSSGMode::eOn : sl::DLSSGMode::eOff;
+    options.numFramesToGenerate = 1;
+    // Kept while off: it is off in every frame without the 3D scene (menus, loading).
+    options.flags = sl::DLSSGFlags::eRetainResourcesWhenOff;
+    sl::Result rc = sl::Result::eErrorInvalidParameter;
+    VK8_SEH_TRY {
+        rc = s.dlssgSetOptions(sl::ViewportHandle(0u), options);
+    }
+    VK8_SEH_EXCEPT("DLSS-G options") {
+        rc = sl::Result::eErrorInvalidParameter;
+    }
+    if (rc != sl::Result::eOk) {
+        Trace("  DLSS frame generation: setting the mode failed (%d); off", (int)rc);
+        s.dlssgFailed = true;
+        return;
+    }
+    s.dlssgOn = on;
+    Trace("  DLSS frame generation %s (frame %u)", on ? "on" : "off", s.frameIndex);
+}
+
 } // namespace
 
 bool vk8::SlStartup()
@@ -235,7 +313,8 @@ bool vk8::SlStartup()
     g.streamline = false;
     if (s.disabled) return false;
     // Streamline costs seconds at start-up (NVIDIA's NGX looks the GPU over):
-    // only when DLSS is the chosen upscaler (choosing it later takes a restart),
+    // only when DLSS or DLSS frame generation is chosen (choosing them later
+    // takes a restart),
     // or VK8_STREAMLINE=1; never with VK8_STREAMLINE=0.
     const int force = EnvSwitch("VK8_STREAMLINE");
     if (force == 0) {
@@ -243,7 +322,7 @@ bool vk8::SlStartup()
         s.disabled = true;
         return false;
     }
-    if (force != 1 && g.upscaler != VK8_UPSCALER_DLSS) return false;
+    if (force != 1 && g.upscaler != VK8_UPSCALER_DLSS && g.frameGen != VK8_FRAMEGEN_DLSS) return false;
     if (!NvidiaGpu()) {
         Trace("  Streamline: not an NVIDIA GPU; no DLSS");
         return false;
@@ -331,6 +410,42 @@ void vk8::SlDeviceReady()
     }
     s.dlss = true;
     Trace("  DLSS: available");
+
+    // Latency markers (PCL), Reflex, DLSS frame generation.
+    fn = nullptr;
+    if (s.isFeatureSupported(sl::kFeaturePCL, adapter) == sl::Result::eOk &&
+        s.getFeatureFunction(sl::kFeaturePCL, "slPCLSetMarker", fn) == sl::Result::eOk && fn) {
+        s.pclSetMarker = reinterpret_cast<PFun_slPCLSetMarker*>(fn);
+        s.pcl = true;
+    }
+    if (s.isFeatureSupported(sl::kFeatureReflex, adapter) == sl::Result::eOk) {
+        fn = nullptr;
+        if (s.getFeatureFunction(sl::kFeatureReflex, "slReflexSetOptions", fn) == sl::Result::eOk)
+            s.reflexSetOptions = reinterpret_cast<PFun_slReflexSetOptions*>(fn);
+        fn = nullptr;
+        if (s.getFeatureFunction(sl::kFeatureReflex, "slReflexSleep", fn) == sl::Result::eOk)
+            s.reflexSleep = reinterpret_cast<PFun_slReflexSleep*>(fn);
+    }
+    const sl::Result g_rc = s.isFeatureSupported(sl::kFeatureDLSS_G, adapter);
+    if (g_rc == sl::Result::eOk && s.pcl && s.reflexSetOptions && s.reflexSleep) {
+        fn = nullptr;
+        if (s.getFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGSetOptions", fn) == sl::Result::eOk)
+            s.dlssgSetOptions = reinterpret_cast<PFun_slDLSSGSetOptions*>(fn);
+        fn = nullptr;
+        if (s.getFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGGetState", fn) == sl::Result::eOk)
+            s.dlssgGetState = reinterpret_cast<PFun_slDLSSGGetState*>(fn);
+        s.dlssg = s.dlssgSetOptions && s.dlssgGetState;
+    }
+    if (s.dlssg) {
+        // DLSS frame generation goes with Reflex low latency.
+        sl::ReflexOptions reflex = {};
+        reflex.mode = sl::ReflexMode::eLowLatency;
+        s.reflex = s.reflexSetOptions(reflex) == sl::Result::eOk;
+        if (!s.reflex) s.dlssg = false;
+    }
+    Trace("  DLSS frame generation: %s (latency markers %s, Reflex %s)",
+          s.dlssg ? "available" : g_rc != sl::Result::eOk ? "not supported on this GPU / system" : "not available",
+          s.pcl ? "yes" : "no", s.reflex ? "on" : "off");
 }
 
 void vk8::SlShutdown()
@@ -345,7 +460,10 @@ void vk8::SlShutdown()
         s.initialised = false;
     }
     s.dlss = false;
+    s.dlssg = s.dlssgOn = false;
+    s.pcl = s.reflex = false;
     s.frame = nullptr;
+    s.framePresented = true;
     s.mode = sl::DLSSMode::eOff;
     s.modeOutput = { 0, 0 };
     // Back to the loader for whatever is made next (the module stays loaded:
@@ -360,10 +478,154 @@ void vk8::SlShutdown()
 
 void vk8::SlBeginFrame()
 {
-    s.frame = nullptr;
     if (!s.initialised) return;
-    sl::FrameToken* token = nullptr;
-    if (s.getNewFrameToken(token, nullptr) == sl::Result::eOk) s.frame = token;
+    // Normally the frame began with the simulation (VK8_FrameMarker); else here.
+    if (s.framePresented || !s.frame) NewFrame();
+    if (!s.simEnded) { Marker(sl::PCLMarker::eSimulationEnd); s.simEnded = true; }
+    if (!s.renderStarted) { Marker(sl::PCLMarker::eRenderSubmitStart); s.renderStarted = true; }
+}
+
+void vk8::SlFrameMarker(int marker)
+{
+    if (!s.initialised) return;
+    switch (marker) {
+    case VK8_MARKER_SIMULATION_START:
+        if (!s.framePresented && s.frame) {
+            // (a frame without a present: its token goes on)
+        } else {
+            NewFrame();
+        }
+        // Reflex: wait here, before the input is read, so it is fresher when drawn.
+        if (s.reflex && s.frame) {
+            VK8_SEH_TRY {
+                s.reflexSleep(*s.frame);
+            }
+            VK8_SEH_EXCEPT("Reflex sleep") {
+                s.reflex = false;
+            }
+        }
+        Marker(sl::PCLMarker::eSimulationStart);
+        break;
+    case VK8_MARKER_RENDER_START:
+        if (s.framePresented || !s.frame) NewFrame();
+        if (!s.simEnded) { Marker(sl::PCLMarker::eSimulationEnd); s.simEnded = true; }
+        if (!s.renderStarted) { Marker(sl::PCLMarker::eRenderSubmitStart); s.renderStarted = true; }
+        break;
+    default:
+        break;
+    }
+}
+
+void vk8::SlSubmitted()
+{
+    if (!s.initialised || !s.frame) return;
+    Marker(sl::PCLMarker::eRenderSubmitEnd);
+}
+
+void vk8::SlBeforePresent(bool scene)
+{
+    if (!s.initialised) return;
+    // DLSS frame generation for this frame: only with its inputs (3D scene).
+    if (s.dlssg && !s.dlssgFailed) {
+        const bool on = g.frameGen == VK8_FRAMEGEN_DLSS && scene && s.dlssgInputs && s.dlssgHudless;
+        SetDlssgMode(on);
+        if (s.dlssgOn) ++s.dlssgFrames; else ++s.dlssgOffFrames;
+        if ((s.dlssgFrames + s.dlssgOffFrames) % 600 == 0) {
+            sl::DLSSGState state = {};
+            if (s.dlssgGetState && s.dlssgGetState(sl::ViewportHandle(0u), state, nullptr) == sl::Result::eOk)
+                Trace("  DLSS frame generation: %u frames with it, %u without; status %u, %u frames shown last present",
+                      s.dlssgFrames, s.dlssgOffFrames, (unsigned)state.status, state.numFramesActuallyPresented);
+        }
+    }
+    Marker(sl::PCLMarker::ePresentStart);
+}
+
+void vk8::SlAfterPresent()
+{
+    if (!s.initialised) return;
+    Marker(sl::PCLMarker::ePresentEnd);
+    s.framePresented = true;
+}
+
+bool vk8::DlssgActive()
+{
+    return s.initialised && s.dlssg && !s.dlssgFailed && g.frameGen == VK8_FRAMEGEN_DLSS;
+}
+
+bool vk8::DlssgAvailable()
+{
+    return s.initialised && s.dlssg && !s.dlssgFailed;
+}
+
+void vk8::SlFrameInputs(VkCommandBuffer cmd, const UpscaleInput& in)
+{
+    if (!s.initialised || !s.frame) return;
+    if (!s.constantsSet) {
+        sl::Constants c = {};
+        ToFloat4x4(in.viewToClip, c.cameraViewToClip);
+        ToFloat4x4(in.clipToView, c.clipToCameraView);
+        static const float kIdentity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        ToFloat4x4(kIdentity, c.clipToLensClip);
+        ToFloat4x4(in.clipToPrevClip, c.clipToPrevClip);
+        ToFloat4x4(in.prevClipToClip, c.prevClipToClip);
+        // Same sense as FSR's (checked: the picture lines up with the full-size one).
+        c.jitterOffset = { in.jitter[0], in.jitter[1] };
+        c.mvecScale    = { 1.0f, 1.0f };   // the motion vectors are in UV units of the picture
+        c.cameraPinholeOffset = { 0.0f, 0.0f };
+        c.cameraPos   = { in.cameraPos[0], in.cameraPos[1], in.cameraPos[2] };
+        c.cameraUp    = { in.cameraUp[0], in.cameraUp[1], in.cameraUp[2] };
+        c.cameraRight = { in.cameraRight[0], in.cameraRight[1], in.cameraRight[2] };
+        c.cameraFwd   = { in.cameraFwd[0], in.cameraFwd[1], in.cameraFwd[2] };
+        c.cameraNear  = in.cameraNear;
+        c.cameraFar   = in.cameraFar;
+        c.cameraFOV   = in.fovY;
+        c.cameraAspectRatio = in.aspect;
+        c.motionVectorsInvalidValue = 0.0f;
+        c.depthInverted         = sl::Boolean::eFalse;
+        c.cameraMotionIncluded  = sl::Boolean::eTrue;
+        c.motionVectors3D       = sl::Boolean::eFalse;
+        c.reset                 = in.reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+        c.orthographicProjection = sl::Boolean::eFalse;
+        c.motionVectorsDilated  = sl::Boolean::eFalse;
+        c.motionVectorsJittered = sl::Boolean::eFalse;
+        sl::Result rc = sl::Result::eErrorInvalidParameter;
+        VK8_SEH_TRY {
+            rc = s.setConstants(c, *s.frame, sl::ViewportHandle(0u));
+        }
+        VK8_SEH_EXCEPT("Streamline constants") {
+            rc = sl::Result::eErrorInvalidParameter;
+        }
+        s.constantsSet = rc == sl::Result::eOk;
+    }
+    if (DlssgActive() && s.constantsSet) {
+        // DLSS-G reads them when the frame is presented: the depth buffer is
+        // cleared for the interface before then, so it is copied now; the
+        // motion vectors stay until the next frame.
+        sl::Resource depth    = Image(in.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        sl::Resource velocity = Image(in.velocity, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        sl::SubresourceRange depthRange = {};
+        depthRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        depthRange.levelCount = 1;
+        depthRange.layerCount = 1;
+        depth.next = &depthRange;
+        const sl::Extent scene = { 0, 0, in.render.width, in.render.height };
+        const sl::ResourceTag tags[] = {
+            sl::ResourceTag(&depth,    sl::kBufferTypeDepth,         sl::ResourceLifecycle::eOnlyValidNow,      &scene),
+            sl::ResourceTag(&velocity, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &scene),
+        };
+        s.dlssgInputs = GuardedTag(cmd, tags, 2) == sl::Result::eOk;
+        g.boundPipeline = VK_NULL_HANDLE;   // (a copy may have been recorded)
+        g.boundSet      = VK_NULL_HANDLE;
+    }
+}
+
+void vk8::SlHudless(VkCommandBuffer cmd, const UpscaleImage& hudless)
+{
+    if (!DlssgActive() || !s.frame || !s.dlssgInputs) return;
+    sl::Resource image = Image(hudless, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const sl::Extent window = { 0, 0, g.extent.width, g.extent.height };
+    const sl::ResourceTag tag(&image, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, &window);
+    s.dlssgHudless = GuardedTag(cmd, &tag, 1) == sl::Result::eOk;
 }
 
 bool vk8::DlssAvailable()
@@ -445,35 +707,9 @@ bool vk8::DlssDispatch(VkCommandBuffer cmd, const UpscaleInput& in, const Upscal
         sl::ResourceTag(&out,      sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &window),
     };
 
-    sl::Constants c = {};
-    ToFloat4x4(in.viewToClip, c.cameraViewToClip);
-    ToFloat4x4(in.clipToView, c.clipToCameraView);
-    static const float kIdentity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-    ToFloat4x4(kIdentity, c.clipToLensClip);
-    ToFloat4x4(in.clipToPrevClip, c.clipToPrevClip);
-    ToFloat4x4(in.prevClipToClip, c.prevClipToClip);
-    // Same sense as FSR's (checked: the picture lines up with the full-size one).
-    c.jitterOffset = { in.jitter[0], in.jitter[1] };
-    c.mvecScale    = { 1.0f, 1.0f };   // the motion vectors are in UV units of the picture
-    c.cameraPinholeOffset = { 0.0f, 0.0f };
-    c.cameraPos   = { in.cameraPos[0], in.cameraPos[1], in.cameraPos[2] };
-    c.cameraUp    = { in.cameraUp[0], in.cameraUp[1], in.cameraUp[2] };
-    c.cameraRight = { in.cameraRight[0], in.cameraRight[1], in.cameraRight[2] };
-    c.cameraFwd   = { in.cameraFwd[0], in.cameraFwd[1], in.cameraFwd[2] };
-    c.cameraNear  = in.cameraNear;
-    c.cameraFar   = in.cameraFar;
-    c.cameraFOV   = in.fovY;
-    c.cameraAspectRatio = in.aspect;
-    c.motionVectorsInvalidValue = 0.0f;
-    c.depthInverted         = sl::Boolean::eFalse;
-    c.cameraMotionIncluded  = sl::Boolean::eTrue;
-    c.motionVectors3D       = sl::Boolean::eFalse;
-    c.reset                 = in.reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-    c.orthographicProjection = sl::Boolean::eFalse;
-    c.motionVectorsDilated  = sl::Boolean::eFalse;
-    c.motionVectorsJittered = sl::Boolean::eFalse;
-
-    const sl::Result rc = GuardedEvaluate(cmd, tags, (uint32_t)(sizeof(tags) / sizeof(tags[0])), c);
+    // (The frame's constants were set with SlFrameInputs.)
+    if (!s.constantsSet) return false;
+    const sl::Result rc = GuardedEvaluate(cmd, tags, (uint32_t)(sizeof(tags) / sizeof(tags[0])));
     s.resources = true;
     // DLSS bound its own compute pipelines and descriptor sets.
     g.boundPipeline = VK_NULL_HANDLE;

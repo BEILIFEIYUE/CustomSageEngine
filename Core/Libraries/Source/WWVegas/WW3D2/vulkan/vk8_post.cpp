@@ -62,10 +62,11 @@ const float    kTaaFilter         = 2.29f;   // falloff of the current frame's r
 const VkFormat kVelocityFormat    = VK_FORMAT_R16G16_SFLOAT;
 const VkFormat kUpscaleOutputFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 const VkImageUsageFlags kUpscaleOutputUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-const VkImageUsageFlags kVelocityUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+// (DLSS frame generation copies the motion vectors as well as reading them.)
+const VkImageUsageFlags kVelocityUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 // As vk8_core.cpp makes the scene and depth images (the upscalers are told).
 const VkImageUsageFlags kSceneUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-const VkImageUsageFlags kDepthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+const VkImageUsageFlags kDepthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 const float    kDlssSharpen       = 0.0f;    // the resolve pass's sharpening after DLSS (0..1)
 const float    kFsrSharpness      = 0.75f;   // FSR's own sharpening (RCAS), 0..1: closest to the full-size picture (DEVLOG 4.3)
 
@@ -696,7 +697,7 @@ void RecordPass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkPipeline
 // or their debug view.
 bool VelocityWanted()
 {
-    return Tuning().mvDebug > 0.5f || VK8_GetUpscaler() != VK8_UPSCALER_TAAU || FgActive();
+    return Tuning().mvDebug > 0.5f || VK8_GetUpscaler() != VK8_UPSCALER_TAAU || FgActive() || DlssgActive();
 }
 
 void DestroyHudless()
@@ -964,13 +965,16 @@ bool RecordTaa(VkCommandBuffer cmd)
         in.fovY       = p.camera.fovY;
         in.sharpness  = Tuning().upscaleSharpen;
         FillUpscaleCamera(in, cameraKnown);
+        // Streamline: the frame's camera constants (DLSS, DLSS-G) and DLSS-G's inputs.
+        if (g.streamline) SlFrameInputs(cmd, in);
         if (p.upscaleFrame) {
             const UpscaleImage output = { p.upscaleOutput, p.upscaleOutputView, p.upscaleOutputMemory, kUpscaleOutputFormat, kUpscaleOutputUsage };
             p.upscaleHistory = p.upscaler == VK8_UPSCALER_DLSS ? DlssDispatch(cmd, in, output) : FsrDispatch(cmd, in, output);
             if (!p.upscaleHistory) p.upscaleFrame = false;   // (the screen shows the plain scene this frame)
         }
         // Frame generation's inputs for this frame (the serial it gets when submitted).
-        if (p.fgFrame) p.fgPrepared = FgPrepare(cmd, in, g.frameSerial + 1);
+        if (p.fgFrame && FgActive()) p.fgPrepared = FgPrepare(cmd, in, g.frameSerial + 1);
+        if (p.fgFrame && DlssgActive()) p.fgPrepared = true;   // (tagged with SlFrameInputs)
     } else {
         p.upscaleFrame = false;
         p.fgFrame = false;
@@ -1063,8 +1067,9 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     }
     if (p.upscaleFrame != wasUpscaled || p.upscaler != wasUpscaler) p.upscaleHistory = false;
     // Frame generation's inputs (depth, motion vectors) and the hudless copy.
-    p.fgFrame = FgActive() && p.velocityFrame && EnsureHudless();
-    if (!FgActive() && p.hudless != VK_NULL_HANDLE) DestroyHudless();
+    const bool frameGen = FgActive() || DlssgActive();
+    p.fgFrame = frameGen && p.velocityFrame && EnsureHudless();
+    if (!frameGen && p.hudless != VK_NULL_HANDLE) DestroyHudless();
     p.taaFrame = true;
     g.motionPass = g.enabledFeatures.independentBlend == VK_TRUE;
     // Render scale: the scene is drawn smaller and the TAA pass brings it up.
@@ -1343,6 +1348,7 @@ void vk8::PostCopyHudless(VkCommandBuffer cmd, VkImage swapImage)
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     p.hudlessSerial = g.frameSerial + 1;
+    if (DlssgActive()) SlHudless(cmd, p.hudlessImage);
 }
 
 const UpscaleImage* vk8::PostHudlessImage(uint64_t serial)
@@ -1360,15 +1366,21 @@ extern "C" void VK8_SetFrameGeneration(int mode)
 
 extern "C" int VK8_GetFrameGeneration(void)
 {
-    return FgActive() ? VK8_FRAMEGEN_FSR : VK8_FRAMEGEN_OFF;
+    return FgActive() ? VK8_FRAMEGEN_FSR : DlssgActive() ? VK8_FRAMEGEN_DLSS : VK8_FRAMEGEN_OFF;
+}
+
+extern "C" void VK8_SetFrameMarker(int marker)
+{
+    if (g.streamline) SlFrameMarker(marker);
 }
 
 extern "C" int VK8_FrameGenerationAvailable(int mode)
 {
     switch (mode) {
         case VK8_FRAMEGEN_OFF: return 1;
-        case VK8_FRAMEGEN_FSR: return g.depthSampleable && FgAvailable() ? 1 : 0;
-        default:               return 0;   // DLSS frame generation: later
+        case VK8_FRAMEGEN_FSR:  return g.depthSampleable && FgAvailable() ? 1 : 0;
+        case VK8_FRAMEGEN_DLSS: return g.depthSampleable && DlssgAvailable() ? 1 : 0;
+        default:                return 0;
     }
 }
 

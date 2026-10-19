@@ -18,7 +18,7 @@
 - 64 位 `generalszh.exe`，只有 Vulkan 1.3 一个渲染后端。可以进行遭遇战、局域网联机（16 个槽位，最多 12 人参战）、回放、存档。
 - 抗锯齿：关 / FXAA / SMAA / TAA。MSAA 在开发机上默认关闭。
 - 超分（第 4 项进行中）：TAA 打开时可以降低渲染分辨率，再用 TAAU、FSR 3.1 或 DLSS（NVIDIA 显卡；比例 1 时为 DLAA）放大。FSR、DLSS 需要先运行 `scripts/win64/fetch-upscalers.py` 取得 DLL。
-- 帧生成：FSR 3（`-frameGen fsr`）已可用；DLSS 帧生成待做。
+- 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -44,7 +44,7 @@
    | `VK8_UPSCALE_SHARPEN=0..1` | FSR 自带锐化的强度（默认 0.75） |
    | `VK8_FSR_DEBUG=1` | 打开 FSR 自带的参数检查 |
    | `VK8_DLSS_SHARPEN=0..1` | DLSS 之后我们自己的锐化（默认 0） |
-   | `VK8_STREAMLINE=0/1` | 强制不用 / 强制启动 Streamline（默认只在选了 DLSS 时启动） |
+   | `VK8_STREAMLINE=0/1` | 强制不用 / 强制启动 Streamline（默认只在选了 DLSS 超分或 DLSS 帧生成时启动） |
    | `VK8_SL_LOG=1` | 日志里包含 Streamline 的普通信息 |
    | `VK8_FG_DEBUG=1` | FSR 帧生成画出调试用的撕裂线和重置标记 |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
@@ -60,6 +60,42 @@
 ---
 
 ## 2026-10-19
+
+### 阶段 4.5（二）：DLSS 帧生成（第 4.5 步完成）
+- **做法**：通过 Streamline 的 DLSS-G 功能，和 4.4 的 DLSS 共用 `vk8_streamline.cpp`。
+  - Streamline 启动时多加载 DLSS-G 和 Reflex 两个功能（`sl.dlss_g.dll`、`sl.reflex.dll`、`sl.pcl.dll`、`nvngx_dlssg.dll`、`NvLowLatencyVk.dll`，4.3 的 `fetch-upscalers.py` 已经会取出这些文件）。
+    - 启动条件改为：超分方式是 DLSS，**或**帧生成选了 DLSS（`-frameGen dlss`），并且显卡是 NVIDIA。
+  - DLSS-G 由 Streamline 在它拦截的 `vkQueuePresentKHR` 里完成：它在两帧之间生成一帧，用自己的线程（`nv.sl.dlss_g.thread.pacer`）按均匀间隔送去显示。我们的交换链不用换，这一点和 FSR 不同。
+  - **每帧的输入**（有 3D 场景的帧）：
+    - 镜头常量每帧只设一次，在 TAA 那一遍里设（DLSS 超分和 DLSS-G 共用）。所以 DLSS-G 不依赖超分方式：DLSS、FSR、TAAU 超分都可以配它。
+    - 深度：注明"只在现在有效"，Streamline 当场复制一份。原因是呈现前深度缓冲已经被界面那一遍清掉。
+    - 运动矢量：注明"到呈现前有效"。下一帧之前它不会被改写，但 Streamline 仍然会复制。
+    - hudless 图像（4.5（一）为 FSR 做的无界面画面）：注明"到呈现前有效"。
+  - **开关**：呈现前设置这一帧开不开帧生成。三样输入都标记成功的帧才开；没有 3D 场景的帧（菜单、读取画面）关。关的时候保留它的资源（`eRetainResourcesWhenOff`），避免反复开关时重新分配。设置失败时它就一直关着，游戏照常运行。
+  - **延迟标记和 Reflex**：DLSS-G 要求游戏同时提供延迟标记，并且打开 Reflex。
+    - 新增 `VK8_SetFrameMarker`。`Win32GameEngine` 在每轮读取输入之前发"模拟开始"，`W3DDisplay::draw` 发"渲染开始"。后端在提交后发"提交结束"，在呈现前后发"呈现开始 / 结束"。
+    - 每帧的 Streamline 帧号在"模拟开始"时取，Reflex 的等待（`slReflexSleep`）也放在这里：等在读取输入之前，画出来时输入更新。Reflex 设为低延迟模式。
+    - 4.6 再把 Reflex 做成可以单独开关的设置。
+  - **设备扩展**：DLSS-G 要用 `VK_NV_low_latency2`，这个扩展依赖 `VK_KHR_present_id`。Streamline 会自己加前者，但不会加后者，所以启动了 Streamline 并且显卡支持时，我们在创建设备时加上 `VK_KHR_present_id`。
+  - **限制**：
+    - 启动了 Streamline 时不能用 FSR 帧生成。FSR 的交换链直接用 Vulkan 加载器的函数呈现，Streamline 看不到这些呈现。
+    - DLSS-G 要求 Windows 打开"硬件加速 GPU 计划"（HAGS），这是用户自己在系统设置里改的。不满足时日志写"not supported on this GPU / system"，游戏照常运行，只是没有帧生成。
+- **问题与修正**：
+  - Streamline 要复制深度和运动矢量，所以两者都要有 TRANSFER_SRC 用途。缺少时验证层报 `VUID-VkImageMemoryBarrier-oldLayout-01212` 和 `VUID-vkCmdCopyImage-aspect-06662`（各 20 条），已补上。
+  - 缺少 `VK_KHR_present_id` 时，验证层报 `VUID-vkCreateDevice-ppEnabledExtensionNames-01387`（`VK_NV_low_latency2` 缺少依赖的扩展），已按上面的方法补上。
+  - 日志里的 Streamline 警告"Invalid backbuffer resource extent"无害：它取不到后台缓冲尺寸时自己按整个窗口处理。
+  - 刚开始时的"Frame rate over 100.00ms, reseting frame timer"也无害：读取地图期间帧间隔长，它重置自己的计时。
+- **验证**（1280×720，test1.rep，RTX 4070 Laptop，驱动 592.82）：
+  - DLSS 性能档（渲染 640×360）配 DLSS-G：Streamline 报告状态 0（正常），每次呈现实际显示 2 帧。跑 9000 帧，全部开着帧生成。
+  - 游戏把渲染帧率限制在 144：每秒画 143.5–143.9 帧，显示约 287 帧。
+  - FSR 超分（比例 0.5）配 DLSS-G：同样是状态 0、每次显示 2 帧。窗口截图（第 25、35 秒）里界面完整、清晰。
+  - 验证层（含同步检查，跑 1200 帧后退出）：我们自己的用途和布局错误为 0。剩下的都来自 Streamline / NGX 内部：
+    - `VUID-vkCmdDraw-None-09600`（20 条）：Streamline 在我们的命令缓冲里复制深度和运动矢量时，它自己的复制图像第一次使用前没有转换布局。
+    - 10 条 READ_AFTER_WRITE、10 条 WRITE_AFTER_WRITE 同步警告：发生在 Streamline 自己的命令缓冲里，以及 NGX 第一次计算 DLSS 时（4.4 已记录）。
+    - `vkQueueSubmit2` 的信号量 03868 / 03873（共 8 条）：Streamline 提交帧生成时，等待的二值信号量依赖的时间线信号量还没有提交。
+    - 线程警告（12 条）：我们的线程通过 Streamline 设置延迟标记（`vkSetLatencyMarkerNV`）的同时，Streamline 的显示线程在用同一个交换链呈现。两个调用都在 Streamline 内部，我们无法加锁。
+  - 用 `-testQuitAtFrame` 退出时进程码是 139，和 4.5（一）记录的一样，是原来就有的退出问题。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
 
 ### 阶段 4.5（一）：FSR 3 帧生成
 - **做法**：在每两帧之间插入一帧生成的画面，通过 FidelityFX API（与 FSR 超分用同一个 DLL，代码在 `vk8_fsr.cpp` 后半部分）。

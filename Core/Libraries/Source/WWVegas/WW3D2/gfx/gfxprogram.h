@@ -52,6 +52,11 @@ void GfxSetFrameGeneration(int mode);
 int  GfxGetFrameGeneration();
 bool GfxFrameGenerationAvailable(int mode);
 
+/// Where the game is in its frame (VK8_FrameMarker: VK8_MARKER_SIMULATION_START before
+/// the input for the next frame is read, VK8_MARKER_RENDER_START when drawing begins),
+/// for NVIDIA Reflex and DLSS frame generation.
+void GfxFrameMarker(int marker);
+
 /// The camera the 3D scene of this frame is drawn with: D3D view and projection
 /// matrices and its viewport in pixels.  Temporal anti-aliasing uses it to find
 /// where the scene was in the previous frame.  Call once per frame.

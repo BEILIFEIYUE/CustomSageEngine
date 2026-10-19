@@ -738,8 +738,14 @@ bool CreateLogicalDevice(void)
     dci.pEnabledFeatures        = nullptr;   // carried by VkPhysicalDeviceFeatures2
     dci.queueCreateInfoCount    = qciCount;
     dci.pQueueCreateInfos       = qcis;
-    dci.enabledExtensionCount   = (uint32_t)(sizeof(kDeviceExtensions) / sizeof(kDeviceExtensions[0]));
-    dci.ppEnabledExtensionNames = kDeviceExtensions;
+    // Streamline adds VK_NV_low_latency2 (Reflex), which needs VK_KHR_present_id.
+    const char* extensions[4] = {};
+    uint32_t extensionCount = 0;
+    for (const char* e : kDeviceExtensions) extensions[extensionCount++] = e;
+    if (g.streamline && DeviceHasExtension(g.physicalDevice, "VK_KHR_present_id"))
+        extensions[extensionCount++] = "VK_KHR_present_id";
+    dci.enabledExtensionCount   = extensionCount;
+    dci.ppEnabledExtensionNames = extensions;
 
     if (g_api.CreateDevice(g.physicalDevice, &dci, nullptr, &g.device) != VK_SUCCESS) {
         SetError("vkCreateDevice failed");
@@ -1130,7 +1136,8 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         ici.arrayLayers   = 1;
         ici.samples       = VK_SAMPLE_COUNT_1_BIT;
         ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
-        ici.usage         = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+        // (Copied by DLSS frame generation, which keeps it until the present.)
+        ici.usage         = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                             (g.depthSampleable ? (VkImageUsageFlags)VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
         ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
         ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -2336,6 +2343,7 @@ static int PresentImpl(void)
         return 0;
     }
     g.frameSerial = serial;
+    if (g.streamline) SlSubmitted();
 
     if (capture) {
         g.captureRequested = false;
@@ -2345,8 +2353,10 @@ static int PresentImpl(void)
         }
     }
 
-    // Frame generation on or off for this frame (FSR's swapchain).
-    if (FgSwapchainActive()) FgBeforePresent(serial, PostHudlessImage(serial));
+    // Frame generation on or off for this frame (FSR's swapchain, DLSS-G).
+    const UpscaleImage* hudless = PostHudlessImage(serial);
+    if (FgSwapchainActive()) FgBeforePresent(serial, hudless);
+    if (g.streamline) SlBeforePresent(hudless != nullptr);
 
     VkPresentInfoKHR pi = {};
     pi.sType              = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -2357,6 +2367,7 @@ static int PresentImpl(void)
     pi.pImageIndices      = &imageIndex;
 
     VkResult vr = g_api.QueuePresentKHR(g.queue, &pi);
+    if (g.streamline) SlAfterPresent();
     if (vr == VK_ERROR_OUT_OF_DATE_KHR || vr == VK_ERROR_SURFACE_LOST_KHR) {
         RecreateSwapchain();
         return 0;

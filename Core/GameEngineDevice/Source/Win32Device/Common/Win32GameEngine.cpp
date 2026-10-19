@@ -35,6 +35,7 @@
 #include "Common/PerfTimer.h"
 
 #include "GameNetwork/LANAPICallbacks.h"
+#include "gfxprogram.h"
 
 extern DWORD TheMessageTime;
 
@@ -119,6 +120,10 @@ void Win32GameEngine::update()
 		TheAudio->setVolume(TheAudio->getVolume( aa ), aa );
 
 	}
+
+	// OpenCNC: the next frame's simulation starts with reading its input below
+	// (NVIDIA Reflex waits here when it is on; DLSS frame generation's markers).
+	GfxFrameMarker(VK8_MARKER_SIMULATION_START);
 
 	// allow windows to perform regular windows maintenance stuff like msgs
 	serviceWindowsOS();

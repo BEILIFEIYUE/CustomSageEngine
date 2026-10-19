@@ -151,6 +151,17 @@ int      VK8_GetFrameGeneration(void);              // the one in use
 int      VK8_FrameGenerationAvailable(int mode);
 unsigned VK8_DisplayedFrameCount(void);             // frames shown, made up ones included
 
+// Where the game is in its frame (OpenCNC), for NVIDIA Reflex and DLSS frame
+// generation (they need to know when the simulation and the drawing happen):
+// SIMULATION_START before the input is read for the next frame, RENDER_START
+// when its drawing begins.  The present marks the rest itself.  No effect
+// without Streamline.
+typedef enum VK8_FrameMarker {
+    VK8_MARKER_SIMULATION_START = 0,
+    VK8_MARKER_RENDER_START     = 1
+} VK8_FrameMarker;
+void VK8_SetFrameMarker(int marker);
+
 // The main 3D camera of this frame, for temporal anti-aliasing: its D3D view and
 // projection matrices (row-major, row vectors) and the viewport it draws into
 // (pixels).  Call once per frame before VK8_EndScene; a frame without a call

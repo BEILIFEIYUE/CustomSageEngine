@@ -525,6 +525,15 @@ bool DlssAvailable();
 bool DlssPrepare(VkExtent2D output, float renderScale, VkExtent2D* render);
 bool DlssDispatch(VkCommandBuffer cmd, const UpscaleInput& in, const UpscaleImage& output);
 void DlssRelease();                         // DLSS's own resources (no frame on the GPU)
+// The frame for Streamline: latency markers (Reflex), constants, DLSS frame generation.
+void SlFrameMarker(int marker);             // VK8_FrameMarker
+void SlSubmitted();                         // the frame's command buffer was submitted
+void SlBeforePresent(bool scene);           // scene: the frame had the 3D scene (DLSS-G inputs)
+void SlAfterPresent();
+void SlFrameInputs(VkCommandBuffer cmd, const UpscaleInput& in);   // once per frame with the 3D scene
+void SlHudless(VkCommandBuffer cmd, const UpscaleImage& hudless);  // the picture before the interface
+bool DlssgAvailable();
+bool DlssgActive();                         // DLSS frame generation this frame (asked for, available)
 
 // MSAA with this many samples can be used (vk8_core.cpp; see MsaaAllowed there).
 bool MsaaUsable(unsigned samples);
