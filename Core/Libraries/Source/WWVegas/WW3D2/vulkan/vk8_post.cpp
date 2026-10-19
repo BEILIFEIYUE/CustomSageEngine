@@ -214,12 +214,12 @@ float TaaSetting(const char* name, float fallback, float lo, float hi)
 }
 
 struct TaaTuning {
-    float sharpen, weight, filter, debug, mvDebug, upscaleSharpen, dlssSharpen;
+    float sharpen, weight, filter, debug, mvDebug, upscaleSharpen, dlssSharpen, upscaleDebug;
 };
 
 const TaaTuning& Tuning()
 {
-    static TaaTuning t = { -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+    static TaaTuning t = { -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     if (t.sharpen < 0.0f) {
         t.sharpen = TaaSetting("VK8_TAA_SHARPEN", kTaaSharpen, 0.0f, 1.0f);
         t.weight  = TaaSetting("VK8_TAA_WEIGHT", kTaaCurrentWeight, 0.01f, 1.0f);
@@ -228,6 +228,7 @@ const TaaTuning& Tuning()
         t.mvDebug = TaaSetting("VK8_MV_DEBUG", 0.0f, 0.0f, 1.0f);    // 1: show the full motion vectors
         t.upscaleSharpen = TaaSetting("VK8_UPSCALE_SHARPEN", kFsrSharpness, 0.0f, 1.0f);   // FSR's sharpening
         t.dlssSharpen = TaaSetting("VK8_DLSS_SHARPEN", kDlssSharpen, 0.0f, 1.0f);           // ours after DLSS (it has none)
+        t.upscaleDebug = TaaSetting("VK8_UPSCALE_DEBUG", 0.0f, 0.0f, 1.0f);   // 1: log why the upscaler's history is reset
         Trace("  temporal AA: weight %.3f, filter %.2f, sharpening %.2f%s", t.weight, t.filter, t.sharpen,
               t.debug > 0.5f ? ", showing motion" : "");
     }
@@ -959,6 +960,13 @@ bool RecordTaa(VkCommandBuffer cmd)
         in.jitter[0] = g.jitter[0] + 0.5f * (1.0f - (float)in.render.width / (float)g.extent.width);
         in.jitter[1] = g.jitter[1] + 0.5f * (1.0f - (float)in.render.height / (float)g.extent.height);
         in.reset = !(cameraKnown && p.upscaleHistory);
+        if (in.reset && Tuning().upscaleDebug > 0.5f) {
+            static unsigned logged = 0;
+            if (logged++ < 40)
+                Trace("  upscale reset at frame %llu: camera %d, previous camera %d, reprojection %d, history kept %d",
+                      (unsigned long long)(g.frameSerial + 1), (int)p.camera.valid, (int)p.previous.valid, (int)cameraKnown,
+                      (int)p.upscaleHistory);
+        }
         in.frameMs = p.frameMs;
         in.cameraNear = p.camera.zNear;
         in.cameraFar  = p.camera.zFar;
