@@ -59,7 +59,9 @@
  * his own choice.
  */
 //										m_connectionPairs[num nodes]	[round]			 [node index]
-/* static */ Int NAT::m_connectionPairs[MAX_SLOTS-1][MAX_SLOTS-1][MAX_SLOTS] =
+// OpenCNC: sized by RETAIL_SLOT_COUNT, the tables below are for up to 8 nodes (MAX_SLOTS would
+// zero-fill the missing entries instead of -1); establishConnectionPaths refuses more nodes.
+/* static */ Int NAT::m_connectionPairs[RETAIL_SLOT_COUNT-1][RETAIL_SLOT_COUNT-1][RETAIL_SLOT_COUNT] =
 {
 	{
 		// 2 nodes
@@ -476,12 +478,15 @@ void NAT::establishConnectionPaths() {
 
 	// determine how many nodes we have.
 	m_numNodes = 0;
+	Bool humanInLaterSlot = FALSE;
 	Int i = 0;
 	for (; i < MAX_SLOTS; ++i) {
 		if (m_slotList[i] != nullptr) {
 			if (m_slotList[i]->isHuman()) {
 				DEBUG_LOG(("NAT::establishConnectionPaths - slot %d is %ls", i, m_slotList[i]->getName().str()));
 				++m_numNodes;
+				if (i >= RETAIL_SLOT_COUNT)
+					humanInLaterSlot = TRUE;
 			}
 		}
 	}
@@ -491,6 +496,19 @@ void NAT::establishConnectionPaths() {
 	{
 		// just start the game - there isn't anybody to which to connect. :P
 		m_NATState = NATSTATE_DONE;
+		return;
+	}
+
+	// OpenCNC: GameSpy games keep the original 8 slots: m_connectionPairs has no plan for more than 8
+	// nodes, and the relay masks of the game reach the first 8 slots only.  Fail like a failed
+	// negotiation when the host put a player after them.
+	if (humanInLaterSlot)
+	{
+		DEBUG_LOG(("NAT::establishConnectionPaths - a player is after slot %d, GameSpy games support %d slots", RETAIL_SLOT_COUNT - 1, RETAIL_SLOT_COUNT));
+		m_NATState = NATSTATE_FAILED;
+		TheEstablishConnectionsMenu->endMenu();
+		delete m_transport;
+		m_transport = nullptr;
 		return;
 	}
 
@@ -1116,11 +1134,14 @@ void NAT::processGlobalMessage(Int slotNum, const char *options) {
 		while (*c == ' ') {
 			++c;
 		}
-*/		Int node;
-		Int sendingNode;
+*/		Int node = -1;
+		Int sendingNode = -1;
 		sscanf(c, "%d %d\n", &node, &sendingNode);
 
-		if (m_connectionPairs[m_connectionPairIndex][m_connectionRound][node] == sendingNode) {
+		// OpenCNC: node comes from another player and the round can be past the last one; stay in the table.
+		const Bool inTable = (node >= 0) && (node < RETAIL_SLOT_COUNT) && (m_connectionRound < (UnsignedInt)(RETAIL_SLOT_COUNT-1))
+			&& (m_connectionPairIndex >= 0) && (m_connectionPairIndex < RETAIL_SLOT_COUNT-1);
+		if (inTable && m_connectionPairs[m_connectionPairIndex][m_connectionRound][node] == sendingNode) {
 //			Int node = atoi(ptr + strlen("CONNDONE"));
 			DEBUG_LOG(("NAT::processGlobalMessage - got a CONNDONE message for node %d", node));
 			if ((node >= 0) && (node <= m_numNodes)) {

@@ -248,9 +248,49 @@ AsciiString GenerateGameOptionsString()
 	return GameInfoToAsciiString(TheLAN->GetMyGame());
 }
 
+Bool GameOptionsUseRetailSlotsOnly(AsciiString options)
+{
+	// Split the string the way ParseAsciiStringToGameInfo does: "key=value" pairs separated by ';',
+	// the slot list ("S") has its entries separated by ':'.
+	Bool retailSlotsOnly = TRUE;
+	char *buf = strdup(options.str());
+	char *bufPtr = buf;
+	char *strPos = nullptr;
+	char *keyValPair;
+	while (retailSlotsOnly && (keyValPair = strtok_r(bufPtr, ";", &strPos)) != nullptr)
+	{
+		bufPtr = nullptr;
+		char *pos = nullptr;
+		const char *key = strtok_r(keyValPair, "=", &pos);
+		char *val = strtok_r(nullptr, "\n", &pos);
+		if (key == nullptr || val == nullptr || strcmp(key, "S") != 0)
+			continue;
+
+		char *slotPos = nullptr;
+		char *slotBuf = val;
+		const char *rawSlot;
+		for (Int i = 0; (rawSlot = strtok_r(slotBuf, ":", &slotPos)) != nullptr; ++i)
+		{
+			slotBuf = nullptr;
+			if (i >= RETAIL_SLOT_COUNT && *rawSlot != 'X')
+			{
+				DEBUG_LOG(("GameOptionsUseRetailSlotsOnly - slot %d is in use, network games support %d slots", i, RETAIL_SLOT_COUNT));
+				retailSlotsOnly = FALSE;
+				break;
+			}
+		}
+	}
+	free(buf);
+	return retailSlotsOnly;
+}
+
 Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options)
 {
 	if (!TheLAN || !game)
+		return false;
+
+	// OpenCNC: LAN games keep the original 8 slots; refuse a game that uses more before taking its options.
+	if (!GameOptionsUseRetailSlotsOnly(options))
 		return false;
 
 	Int oldLocalSlotNum = (game->isInGame()) ? game->getLocalSlotNum() : -1;

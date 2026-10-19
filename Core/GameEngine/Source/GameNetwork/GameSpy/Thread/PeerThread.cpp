@@ -1641,7 +1641,8 @@ void PeerThreadClass::Thread_Function()
 					compositeGame.append(WideCharStringToMultiByte(incomingRequest.text.c_str()));
 					m_localStagingServerName = incomingRequest.text;
 					m_playerNames[0] = m_loginName;
-					peerCreateStagingRoomWithSocket(peer, compositeGame.c_str(), MAX_SLOTS, incomingRequest.password.c_str(), qr2Sock, preferredQRPort, createRoomCallback, (void *)&res, PEERTrue);
+					// OpenCNC: the room's max players goes to the GameSpy server; GameSpy games have the original 8 slots.
+					peerCreateStagingRoomWithSocket(peer, compositeGame.c_str(), RETAIL_SLOT_COUNT, incomingRequest.password.c_str(), qr2Sock, preferredQRPort, createRoomCallback, (void *)&res, PEERTrue);
 					//peerCreateStagingRoomWithSocket(peer, WideCharStringToMultiByte(incomingRequest.text.c_str()).c_str(), MAX_SLOTS, incomingRequest.password.c_str(), qr2Sock, preferredQRPort, createRoomCallback, (void *)&res, PEERTrue);
 					DEBUG_LOG(("PEERREQUEST_CREATESTAGINGROOM - creating staging room, name is %ls, passwd is %s, result = %d",
 						incomingRequest.text.c_str(), incomingRequest.password.c_str(), res));
@@ -2491,11 +2492,13 @@ void playerMessageCallback(PEER peer, const char * nick, const char * message, M
 				Int numPlayers = 0;
 				for (Int i=0; i<MAX_SLOTS; ++i)
 				{
-					playerStr[i] = strtok_r(nullptr, " ", &lastStr);
-					playerIPStr[i] = strtok_r(nullptr, " ", &lastStr);
-					playerSideStr[i] = strtok_r(nullptr, " ", &lastStr);
-					playerColorStr[i] = strtok_r(nullptr, " ", &lastStr);
-					playerNATStr[i] = strtok_r(nullptr, " ", &lastStr);
+					// OpenCNC: a match has at most the original 8 players; read no more than that.
+					const Bool inMatch = (i < RETAIL_SLOT_COUNT);
+					playerStr[i] = inMatch ? strtok_r(nullptr, " ", &lastStr) : nullptr;
+					playerIPStr[i] = inMatch ? strtok_r(nullptr, " ", &lastStr) : nullptr;
+					playerSideStr[i] = inMatch ? strtok_r(nullptr, " ", &lastStr) : nullptr;
+					playerColorStr[i] = inMatch ? strtok_r(nullptr, " ", &lastStr) : nullptr;
+					playerNATStr[i] = inMatch ? strtok_r(nullptr, " ", &lastStr) : nullptr;
 					if (playerNATStr[i])
 					{
 						++numPlayers;
@@ -2937,6 +2940,17 @@ static void listingGamesCallback(PEER peer, PEERBool success, const char * name,
 		resp.stagingRoomMapName = SBServerGetStringValue(server, "mapname", "");
 		for (Int i=0; i<MAX_SLOTS; ++i)
 		{
+			if (i >= RETAIL_SLOT_COUNT)
+			{
+				// OpenCNC: GameSpy servers carry player keys for the original 8 slots only.
+				resp.stagingRoomPlayerNames[i] = "";
+				resp.stagingRoom.wins[i] = 0;
+				resp.stagingRoom.losses[i] = 0;
+				resp.stagingRoom.profileID[i] = 0;
+				resp.stagingRoom.color[i] = 0;
+				resp.stagingRoom.faction[i] = 0;
+				continue;
+			}
 			resp.stagingRoomPlayerNames[i] = SBServerGetPlayerStringValue(server, i, NAME__STR, "");
 			resp.stagingRoom.wins[i] = SBServerGetPlayerIntValue(server, i, WINS__STR, 0);
 			resp.stagingRoom.losses[i] = SBServerGetPlayerIntValue(server, i, LOSSES__STR, 0);

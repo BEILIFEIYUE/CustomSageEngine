@@ -71,7 +71,12 @@ void EnableAcceptControls(Bool Enabled, GameInfo *myGame, GameWindow *comboPlaye
 	if(slotNum == -1 || slotNum >= MAX_SLOTS )
 		slotNum = myGame->getLocalSlotNum();
 
-	Bool isObserver = myGame->getConstSlot(slotNum)->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER;
+	// OpenCNC: getConstSlot() is null for a bad slot number (e.g. no local slot).
+	const GameSlot *controlSlot = myGame->getConstSlot(slotNum);
+	if (controlSlot == nullptr)
+		return;
+
+	Bool isObserver = controlSlot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER;
 
 	if( !myGame->amIHost() && (buttonStart != nullptr) )
 		buttonStart->winEnable(Enabled);
@@ -164,7 +169,8 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 	text = perPlayerGadgetsToHide;
 	while (*text)
 	{
-		for (player = 0; player < MAX_SLOTS; ++player)
+		// OpenCNC: only the setup screens' rows have per player gadgets.
+		for (player = 0; player < SETUP_SLOT_COUNT; ++player)
 		{
 			AsciiString gadgetName;
 			gadgetName.format("%s:%s%d", layoutFilename, *text, player);
@@ -183,6 +189,10 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 
 void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool isObserver)
 {
+	// OpenCNC: slots without a row in the layout have no combo box (GadgetComboBoxGetLength needs one).
+	if (comboBox < 0 || comboBox >= MAX_SLOTS || comboArray[comboBox] == nullptr)
+		return;
+
 	Int numColors = TheMultiplayerSettings->getNumColors();
 	UnicodeString colorName;
 	std::vector<bool> availableColors;
@@ -221,7 +231,7 @@ void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myG
 		if (!def || availableColors[c] == false)
 			continue;
 
-		colorName = TheGameText->fetch(def->getTooltipName().str());
+		colorName = def->getDisplayName();
 		newIndex = GadgetComboBoxAddEntry(comboArray[comboBox], colorName, def->getColor());
 		GadgetComboBoxSetItemData(comboArray[comboBox], newIndex, (void *)(intptr_t)c);
 	}
@@ -233,6 +243,10 @@ void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myG
 
 void PopulatePlayerTemplateComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool allowObservers)
 {
+	// OpenCNC: slots without a row in the layout have no combo box.
+	if (comboBox < 0 || comboBox >= MAX_SLOTS || comboArray[comboBox] == nullptr)
+		return;
+
 	Int numPlayerTemplates = ThePlayerTemplateStore->getPlayerTemplateCount();
 	UnicodeString playerTemplateName;
 
@@ -293,7 +307,11 @@ void PopulatePlayerTemplateComboBox(Int comboBox, GameWindow *comboArray[], Game
 
 void PopulateTeamComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool isObserver)
 {
-	Int numTeams = MAX_SLOTS/2;
+	// OpenCNC: slots without a row in the layout have no combo box.
+	if (comboBox < 0 || comboBox >= MAX_SLOTS || comboArray[comboBox] == nullptr)
+		return;
+
+	Int numTeams = MAX_SLOT_TEAMS;
 	UnicodeString teamName;
 
 	GadgetComboBoxReset(comboArray[comboBox]);
@@ -310,9 +328,7 @@ void PopulateTeamComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGa
 
 	for (Int c=0; c<numTeams; ++c)
 	{
-		AsciiString teamStr;
-		teamStr.format("Team:%d", c + 1);
-		teamName = TheGameText->fetch(teamStr.str());
+		teamName = GetTeamDisplayName(c);
 		newIndex = GadgetComboBoxAddEntry(comboArray[comboBox], teamName, def->getColor());
 		GadgetComboBoxSetItemData(comboArray[comboBox], newIndex, (void *)(intptr_t)c);
 	}
@@ -384,6 +400,8 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 
 	if (myGame)
 	{
+		// OpenCNC: all slots (the local one may lack a row); the windows of slots without a row are
+		// null and skipped.
 		for( int i =0; i < MAX_SLOTS; i++ )
 		{
 			GameSlot * slot = myGame->getSlot(i);

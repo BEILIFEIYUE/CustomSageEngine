@@ -34,7 +34,7 @@
 #include "GameClient/GameText.h"
 #include "GameNetwork/NetworkInterface.h"
 
-const char *const DisconnectMenu::m_playerNameTextControlNames[] = {
+const char *const DisconnectMenu::m_playerNameTextControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:StaticPlayer1Name",
 	"DisconnectScreen.wnd:StaticPlayer2Name",
 	"DisconnectScreen.wnd:StaticPlayer3Name",
@@ -45,7 +45,7 @@ const char *const DisconnectMenu::m_playerNameTextControlNames[] = {
 	nullptr
 };
 
-const char *const DisconnectMenu::m_playerTimeoutTextControlNames[] = {
+const char *const DisconnectMenu::m_playerTimeoutTextControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:StaticPlayer1Timeout",
 	"DisconnectScreen.wnd:StaticPlayer2Timeout",
 	"DisconnectScreen.wnd:StaticPlayer3Timeout",
@@ -56,7 +56,7 @@ const char *const DisconnectMenu::m_playerTimeoutTextControlNames[] = {
 	nullptr
 };
 
-const char *const DisconnectMenu::m_playerVoteButtonControlNames[] = {
+const char *const DisconnectMenu::m_playerVoteButtonControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:ButtonKickPlayer1",
 	"DisconnectScreen.wnd:ButtonKickPlayer2",
 	"DisconnectScreen.wnd:ButtonKickPlayer3",
@@ -67,7 +67,7 @@ const char *const DisconnectMenu::m_playerVoteButtonControlNames[] = {
 	nullptr
 };
 
-const char *const DisconnectMenu::m_playerVoteCountControlNames[] = {
+const char *const DisconnectMenu::m_playerVoteCountControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:StaticPlayer1Votes",
 	"DisconnectScreen.wnd:StaticPlayer2Votes",
 	"DisconnectScreen.wnd:StaticPlayer3Votes",
@@ -83,6 +83,16 @@ const char *const DisconnectMenu::m_packetRouterTimeoutLabelControlName = "Disco
 const char *const DisconnectMenu::m_textDisplayControlName = "DisconnectScreen.wnd:ListboxTextDisplay";
 
 static const Color chatNormalColor =  GameMakeColor(255,0,0,255);
+
+// OpenCNC: the control of disconnect screen row slot, or null when the layout has no such row.  The
+// layout has rows for 7 other players; the name tables above are null past them (up to MAX_SLOTS).
+static GameWindow *getPlayerControl(const char *const controlNames[MAX_SLOTS], Int slot) {
+	if (slot < 0 || slot >= MAX_SLOTS || controlNames[slot] == nullptr) {
+		return nullptr;
+	}
+	NameKeyType id = TheNameKeyGenerator->nameToKey(controlNames[slot]);
+	return TheWindowManager->winGetWindowFromId(nullptr, id);
+}
 
 DisconnectMenu *TheDisconnectMenu = nullptr;
 
@@ -117,8 +127,7 @@ void DisconnectMenu::hideScreen() {
 }
 
 void DisconnectMenu::setPlayerName(Int playerNum, UnicodeString name) {
-	NameKeyType id = TheNameKeyGenerator->nameToKey(m_playerNameTextControlNames[playerNum]);
-	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	GameWindow *control = getPlayerControl(m_playerNameTextControlNames, playerNum);
 
 	if (control != nullptr) {
 		if (!name.isEmpty()) {
@@ -127,8 +136,7 @@ void DisconnectMenu::setPlayerName(Int playerNum, UnicodeString name) {
 		}
 	}
 
-	id = TheNameKeyGenerator->nameToKey(m_playerTimeoutTextControlNames[playerNum]);
-	control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	control = getPlayerControl(m_playerTimeoutTextControlNames, playerNum);
 
 	if (control != nullptr) {
 		if (!name.isEmpty()) {
@@ -144,8 +152,7 @@ void DisconnectMenu::setPlayerName(Int playerNum, UnicodeString name) {
 }
 
 void DisconnectMenu::setPlayerTimeoutTime(Int playerNum, time_t newTime) {
-	NameKeyType id = TheNameKeyGenerator->nameToKey(m_playerTimeoutTextControlNames[playerNum]);
-	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	GameWindow *control = getPlayerControl(m_playerTimeoutTextControlNames, playerNum);
 
 	char str[33]; // itoa uses a max of 33 bytes.
 	itoa(newTime, str, 10);
@@ -159,54 +166,46 @@ void DisconnectMenu::setPlayerTimeoutTime(Int playerNum, time_t newTime) {
 }
 
 void DisconnectMenu::showPlayerControls(Int slot) {
-	NameKeyType id = TheNameKeyGenerator->nameToKey(m_playerNameTextControlNames[slot]);
-	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	GameWindow *control = getPlayerControl(m_playerNameTextControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(FALSE);
 	}
 
-	id = TheNameKeyGenerator->nameToKey(m_playerTimeoutTextControlNames[slot]);
-	control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	control = getPlayerControl(m_playerTimeoutTextControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(FALSE);
 	}
 
-	id = TheNameKeyGenerator->nameToKey(m_playerVoteButtonControlNames[slot]);
-	control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	control = getPlayerControl(m_playerVoteButtonControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(FALSE);
 		control->winEnable(TRUE);
 	}
 
-	id = TheNameKeyGenerator->nameToKey(m_playerVoteCountControlNames[slot]);
-	control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	control = getPlayerControl(m_playerVoteCountControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(FALSE);
 	}
 }
 
 void DisconnectMenu::hidePlayerControls(Int slot) {
-	NameKeyType id = TheNameKeyGenerator->nameToKey(m_playerNameTextControlNames[slot]);
-	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	GameWindow *control = getPlayerControl(m_playerNameTextControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(TRUE);
 	}
 
-	id = TheNameKeyGenerator->nameToKey(m_playerTimeoutTextControlNames[slot]);
-	control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	control = getPlayerControl(m_playerTimeoutTextControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(TRUE);
 	}
 
-	id = TheNameKeyGenerator->nameToKey(m_playerVoteButtonControlNames[slot]);
-	control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	control = getPlayerControl(m_playerVoteButtonControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(TRUE);
 		control->winEnable(TRUE);
 	}
 
-	id = TheNameKeyGenerator->nameToKey(m_playerVoteCountControlNames[slot]);
-	control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	control = getPlayerControl(m_playerVoteCountControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(TRUE);
 	}
@@ -299,8 +298,7 @@ void DisconnectMenu::voteForPlayer(Int slot) {
 }
 
 void DisconnectMenu::updateVotes(Int slot, Int votes) {
-	NameKeyType id = TheNameKeyGenerator->nameToKey(m_playerVoteCountControlNames[slot]);
-	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	GameWindow *control = getPlayerControl(m_playerVoteCountControlNames, slot);
 
 	if (control != nullptr) {
 		char votestr[16];

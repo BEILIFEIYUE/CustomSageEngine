@@ -1231,6 +1231,63 @@ Int parseRA3Test(char *args[], Int num)
 	return 1;
 }
 
+// OpenCNC: -skirmish test launcher (GeneralsMD TestSkirmish.h)
+Int parseTestSkirmish(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishMap = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishAI(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishAI = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishTeams(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishTeams = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishObservers(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishObservers = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishObserve(char *args[], Int num)
+{
+	TheWritableGlobalData->m_testSkirmishObserve = TRUE;
+	return 1;
+}
+
+Int parseTestSkirmishSeed(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishSeed = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRA3Lang(char *args[], Int num)
 {
 	if (num > 1)
@@ -1331,6 +1388,12 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3spawn", parseRA3Spawn },
 	{ "-ra3skirmish", parseRA3Skirmish },
 	{ "-ra3test", parseRA3Test },
+	{ "-skirmish", parseTestSkirmish },
+	{ "-skirmishAI", parseTestSkirmishAI },
+	{ "-skirmishTeams", parseTestSkirmishTeams },
+	{ "-skirmishObservers", parseTestSkirmishObservers },
+	{ "-skirmishObserve", parseTestSkirmishObserve },
+	{ "-skirmishSeed", parseTestSkirmishSeed },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

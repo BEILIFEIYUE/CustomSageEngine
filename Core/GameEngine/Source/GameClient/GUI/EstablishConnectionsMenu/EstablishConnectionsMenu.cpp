@@ -36,7 +36,7 @@
 
 EstablishConnectionsMenu *TheEstablishConnectionsMenu = nullptr;
 
-const char *const EstablishConnectionsMenu::m_playerReadyControlNames[] = {
+const char *const EstablishConnectionsMenu::m_playerReadyControlNames[MAX_SLOTS] = {
 	"EstablishConnectionsScreen.wnd:ButtonAccept1",
 	"EstablishConnectionsScreen.wnd:ButtonAccept2",
 	"EstablishConnectionsScreen.wnd:ButtonAccept3",
@@ -46,7 +46,7 @@ const char *const EstablishConnectionsMenu::m_playerReadyControlNames[] = {
 	"EstablishConnectionsScreen.wnd:ButtonAccept7",
 	nullptr};
 
-const char *const EstablishConnectionsMenu::m_playerNameControlNames[] = {
+const char *const EstablishConnectionsMenu::m_playerNameControlNames[MAX_SLOTS] = {
 	"EstablishConnectionsScreen.wnd:StaticPlayer1Name",
 	"EstablishConnectionsScreen.wnd:StaticPlayer2Name",
 	"EstablishConnectionsScreen.wnd:StaticPlayer3Name",
@@ -57,7 +57,7 @@ const char *const EstablishConnectionsMenu::m_playerNameControlNames[] = {
 	nullptr
 };
 
-const char *const EstablishConnectionsMenu::m_playerStatusControlNames[] = {
+const char *const EstablishConnectionsMenu::m_playerStatusControlNames[MAX_SLOTS] = {
 	"EstablishConnectionsScreen.wnd:StaticPlayer1Status",
 	"EstablishConnectionsScreen.wnd:StaticPlayer2Status",
 	"EstablishConnectionsScreen.wnd:StaticPlayer3Status",
@@ -106,6 +106,10 @@ void EstablishConnectionsMenu::abortGame() {
 
 // the slot number passed in is the index we are to use for the menu.
 void EstablishConnectionsMenu::setPlayerName(Int slot, UnicodeString name) {
+	// OpenCNC: the layout has rows for 7 other players; the name tables are null past them
+	if (slot < 0 || slot >= MAX_SLOTS || m_playerNameControlNames[slot] == nullptr) {
+		return;
+	}
 	NameKeyType controlID = TheNameKeyGenerator->nameToKey(m_playerNameControlNames[slot]);
 	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, controlID);
 
@@ -117,6 +121,10 @@ void EstablishConnectionsMenu::setPlayerName(Int slot, UnicodeString name) {
 }
 
 void EstablishConnectionsMenu::setPlayerStatus(Int slot, NATConnectionState state) {
+	// OpenCNC: the layout has rows for 7 other players; the name tables are null past them
+	if (slot < 0 || slot >= MAX_SLOTS || m_playerStatusControlNames[slot] == nullptr) {
+		return;
+	}
 	NameKeyType controlID = TheNameKeyGenerator->nameToKey(m_playerStatusControlNames[slot]);
 	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, controlID);
 

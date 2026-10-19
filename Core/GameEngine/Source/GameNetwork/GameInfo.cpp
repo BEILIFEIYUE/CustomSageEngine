@@ -770,7 +770,8 @@ void GameInfo::adjustSlotsForMap()
 	if (md != nullptr)
 	{
 		// get the number of players allowed from the map.
-		Int numPlayers = md->m_numPlayers;
+		// OpenCNC: no more than the setup screens can show (see SETUP_SLOT_COUNT).
+		Int numPlayers = min(md->m_numPlayers, SETUP_SLOT_COUNT);
 		Int numPlayerSlots = 0;
 
 		// first get the number of occupied slots.
@@ -967,6 +968,52 @@ static Bool truncatePlayerNames(const GameInfo& game, AsciiString playerNames[MA
 	return true;
 }
 
+UnicodeString GetTeamDisplayName(Int teamNumber)
+{
+	AsciiString label;
+	label.format("Team:%d", teamNumber + 1);
+	Bool exists = FALSE;
+	UnicodeString name = TheGameText->fetch(label, &exists);
+	if (exists)
+		return name;
+
+	// The original string table has teams 1-4: take "Team:1" and put the number in place of its "1".
+	UnicodeString number;
+	number.format(L"%d", teamNumber + 1);
+	UnicodeString teamOne = TheGameText->fetch("Team:1", &exists);
+	if (exists)
+	{
+		const WideChar *str = teamOne.str();
+		for (Int i = teamOne.getLength() - 1; i >= 0; --i)
+		{
+			if (str[i] == L'1' || str[i] == 0xFF11)	// also the full-width digit one
+			{
+				UnicodeString result;
+				for (Int j = 0; j < i; ++j)
+					result.concat(str[j]);
+				result.concat(number);
+				result.concat(str + i + 1);
+				return result;
+			}
+		}
+	}
+	UnicodeString fallback;
+	fallback.format(L"Team %d", teamNumber + 1);
+	return fallback;
+}
+
+Int GetGameInfoSlotEntryCount(const GameInfo& game)
+{
+	Int count = RETAIL_SLOT_COUNT;
+	for (Int i = RETAIL_SLOT_COUNT; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = game.getConstSlot(i);
+		if (slot && slot->getState() != SLOT_CLOSED)
+			count = i + 1;
+	}
+	return count;
+}
+
 static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiString playerNames[MAX_SLOTS])
 {
 	AsciiString mapName = game.getMap();
@@ -1004,9 +1051,12 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 #endif
 
 	//add player info for each slot
+	// OpenCNC: the original 8 entries, more only when a later slot is in use, so the string of a
+	// game with up to 8 slots is the original one.
 	optionsString.concat(slotListID);
 	optionsString.concat('=');
-	for (Int i=0; i<MAX_SLOTS; ++i)
+	const Int slotEntries = GetGameInfoSlotEntryCount(game);
+	for (Int i=0; i<slotEntries; ++i)
 	{
 		const GameSlot *slot = game.getConstSlot(i);
 
@@ -1262,6 +1312,10 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 					if( rawSlotBuf )
 						freeMe = rawSlotBuf;
 					rawSlotBuf = nullptr;
+					// OpenCNC: a list may end after the original 8 entries (GetGameInfoSlotEntryCount);
+					// the slots after the end stay closed.
+					if (rawSlot.isEmpty() && i >= RETAIL_SLOT_COUNT)
+						break;
 					switch (*rawSlot.str())
 					{
 						case 'H':
@@ -1397,7 +1451,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 								break;
 							}
 							Int team = atoi(slotValue.str());
-							if (team < -1 || team >= MAX_SLOTS/2)
+							if (team < -1 || team >= MAX_SLOT_TEAMS)
 							{
 								optionsOk = false;
 								DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is invalid, quitting"));
@@ -1541,7 +1595,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 								break;
 							}
 							Int team = atoi(slotValue.str());
-							if (team < -1 || team >= MAX_SLOTS/2)
+							if (team < -1 || team >= MAX_SLOT_TEAMS)
 							{
 								optionsOk = false;
 								DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is invalid, quitting"));
@@ -1656,11 +1710,24 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	xfer->xferBool(&m_surrendered);
 	xfer->xferInt(&m_gameID);
 
-	Int slot = MAX_SLOTS;
-	xfer->xferInt(&slot);
-	DEBUG_ASSERTCRASH(slot==MAX_SLOTS, ("MAX_SLOTS changed, need to change version. jba."));
+	// OpenCNC: the slot count is in the save.  It is the original 8 while the later slots are closed
+	// (so such saves keep their original bytes), MAX_SLOTS otherwise.  The slots after the saved
+	// ones are closed.
+	Int slotCount = GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT ? MAX_SLOTS : RETAIL_SLOT_COUNT;
+	xfer->xferInt(&slotCount);
+	if (slotCount < 1 || slotCount > MAX_SLOTS)
+	{
+		DEBUG_CRASH(("SkirmishGameInfo::xfer - %d slots, at most %d are supported", slotCount, MAX_SLOTS));
+		throw XFER_INVALID_PARAMETERS;
+	}
+	Int slot;
+	if (xfer->getXferMode() == XFER_LOAD)
+	{
+		for (slot = slotCount; slot < MAX_SLOTS; slot++)
+			m_slot[slot]->reset();
+	}
 
-	for (slot = 0; slot < MAX_SLOTS; slot++)
+	for (slot = 0; slot < slotCount; slot++)
 	{
 		Int state = m_slot[slot]->getState();
 		xfer->xferInt(&state);

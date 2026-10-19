@@ -36,6 +36,7 @@
 #include "Common/Radar.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/RA3Game.h"
+#include "Common/TestSkirmish.h"
 #include "Common/Team.h"
 #include "Common/PlayerList.h"
 #include "Common/GameAudio.h"
@@ -557,6 +558,7 @@ void GameEngine::init()
 
 		initSubsystem(TheScienceStore,"TheScienceStore", MSGNEW("GameEngineSubsystem") ScienceStore(), &xferCRC, "Data\\INI\\Default\\Science", "Data\\INI\\Science");
 		initSubsystem(TheMultiplayerSettings,"TheMultiplayerSettings", MSGNEW("GameEngineSubsystem") MultiplayerSettings(), &xferCRC, "Data\\INI\\Default\\Multiplayer", "Data\\INI\\Multiplayer");
+		TheMultiplayerSettings->addExtraPlayerColors();	// OpenCNC: 12 playing slots need 12 colours
 		initSubsystem(TheTerrainTypes,"TheTerrainTypes", MSGNEW("GameEngineSubsystem") TerrainTypeCollection(), &xferCRC, "Data\\INI\\Default\\Terrain", "Data\\INI\\Terrain");
 		initSubsystem(TheTerrainRoads,"TheTerrainRoads", MSGNEW("GameEngineSubsystem") TerrainRoadCollection(), &xferCRC, "Data\\INI\\Default\\Roads", "Data\\INI\\Roads");
 		initSubsystem(TheGlobalLanguageData,"TheGlobalLanguageData",MSGNEW("GameEngineSubsystem") GlobalLanguage, nullptr); // must be before the game text
@@ -750,6 +752,9 @@ void GameEngine::init()
 
 		// -ra3skirmish: start a skirmish at once
 		RA3Game::startSkirmish();
+
+		// -skirmish: OpenCNC test launcher
+		TestSkirmish::start();
 
 		// This allows us to run a map from the command line
 		if (TheGlobalData->m_initialFile.isEmpty() == FALSE)

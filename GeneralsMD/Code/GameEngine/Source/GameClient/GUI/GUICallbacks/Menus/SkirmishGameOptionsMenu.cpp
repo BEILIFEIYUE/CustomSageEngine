@@ -585,6 +585,8 @@ void positionStartSpotControls( GameWindow *win, GameWindow *mapWindow, Coord3D 
 	{
 		if(buttonMapStartPositions[i] == win)
 			break;
+		if(buttonMapStartPositions[i] == nullptr)
+			continue;	// OpenCNC: start positions past the layout's buttons have none
 		ICoord2D tempPos;
 		buttonMapStartPositions[i]->winGetScreenPosition(&tempPos.x, &tempPos.y);
 		// we're inside the other gadget
@@ -735,7 +737,9 @@ void positionStartSpots( AsciiString mapName, GameWindow *buttonMapStartPosition
 
 		AsciiString waypointName;
 		Int i = 0;
-		for(; i < mmd.m_numPlayers && mmd.m_isMultiplayer; ++i )
+		// OpenCNC: a map can have more start positions than the layout has buttons (those entries are
+		// null and positionStartSpotControls skips them), but never more than MAX_SLOTS.
+		for(; i < mmd.m_numPlayers && i < MAX_SLOTS && mmd.m_isMultiplayer; ++i )
 		{
 			waypointName.format("Player_%d_Start", i+1); // start pos waypoints are 1-based
 			WaypointMap::iterator wmIt = mmd.m_waypoints.find(waypointName);
@@ -813,15 +817,17 @@ void updateMapStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[
 		  }
     }
 	}
+	// OpenCNC: the button to label is the one of the slot's start position, which may be past the
+	// buttons the caller has (null entries), so that one is checked, not buttonMapStartPositions[i].
 	for( i = 0; i < MAX_SLOTS; ++i)
 	{
-    if ( buttonMapStartPositions[i] == nullptr )
-      continue;
-
 		GameSlot *gs =myGame->getSlot(i);
+		if (gs == nullptr)
+			continue;
 		if(onLoadScreen)
 		{
-			if(gs->getApparentStartPos() >=0 && gs->getApparentStartPos() < mmd.m_numPlayers && gs->getPlayerTemplate() > PLAYERTEMPLATE_MIN )
+			if(gs->getApparentStartPos() >=0 && gs->getApparentStartPos() < mmd.m_numPlayers && gs->getPlayerTemplate() > PLAYERTEMPLATE_MIN &&
+				gs->getApparentStartPos() < MAX_SLOTS && buttonMapStartPositions[gs->getApparentStartPos()] != nullptr )
 			{
 				AsciiString displayNumber;
 				displayNumber.format("NUMBER:%d",i + 1);
@@ -830,7 +836,8 @@ void updateMapStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[
 		}
 		else
 		{
-			if(gs->getStartPos() >=0 && gs->getStartPos() < mmd.m_numPlayers && gs->getPlayerTemplate() > PLAYERTEMPLATE_MIN )
+			if(gs->getStartPos() >=0 && gs->getStartPos() < mmd.m_numPlayers && gs->getPlayerTemplate() > PLAYERTEMPLATE_MIN &&
+				gs->getStartPos() < MAX_SLOTS && buttonMapStartPositions[gs->getStartPos()] != nullptr )
 			{
 				AsciiString displayNumber;
 				displayNumber.format("NUMBER:%d",i + 1);
@@ -1064,8 +1071,9 @@ void InitSkirmishGameGadgets()
 
 	windowMap->winSetTooltipFunc(MapSelectorTooltip);
 
+	// OpenCNC: the layout has SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
 	Int i = 0;
-	for (; i < MAX_SLOTS; i++)
+	for (; i < SETUP_SLOT_COUNT; i++)
 	{
 		AsciiString tmpString;
 		tmpString.format("SkirmishGameOptionsMenu.wnd:ComboBoxPlayer%d", i);
@@ -1131,7 +1139,7 @@ void InitSkirmishGameGadgets()
 		DEBUG_ASSERTCRASH(buttonMapStartPosition[i], ("Could not find the ButtonMapStartPosition[%d]",i ));
 	}
 
-	for (i = 0; i < MAX_SLOTS; ++i)
+	for (i = 0; i < SETUP_SLOT_COUNT; ++i)
 	{
 		PopulateColorComboBox(i, comboBoxColor, TheSkirmishGameInfo );
 		GadgetComboBoxSetSelectedPos(comboBoxColor[i], 0);
@@ -1227,7 +1235,7 @@ void updateSkirmishGameOptions()
 	else
 	{
 		ShowUnderlyingGUIElements(FALSE, layoutFilename, parentName, gadgetsToHide, perPlayerGadgetsToHide );
-		for (Int i=1; i<MAX_SLOTS; ++i)
+		for (Int i=1; i<SETUP_SLOT_COUNT; ++i)
 		{
 			GadgetComboBoxSetSelectedPos(comboBoxPlayer[i], 0);
 		}
@@ -1356,7 +1364,7 @@ void SkirmishGameOptionsMenuInit( WindowLayout *layout, void *userData )
 	//buttonSelectMap->winEnable( TRUE );
 	//updateSkirmishGameOptions();
 
-	for (Int i = 0; i < MAX_SLOTS; ++i)
+	for (Int i = 0; i < SETUP_SLOT_COUNT; ++i)
 	{
 		comboBoxColor[i]->winEnable(TRUE);
 		comboBoxPlayerTemplate[i]->winEnable(TRUE);
@@ -1553,7 +1561,8 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
         }
         else
         {
-				  for (Int i = 0; i < MAX_SLOTS; i++)
+				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
+				  for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])
 					  {
@@ -1650,7 +1659,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
         }
 				else
 				{
-					for (Int i = 0; i < MAX_SLOTS; i++)
+					for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 					{
 						if (controlID == buttonMapStartPositionID[i])
 						{
@@ -1698,7 +1707,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 		{
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
-			for (Int i = 0; i < MAX_SLOTS; i++)
+			for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 			{
 				if (controlID == buttonMapStartPositionID[i])
 				{

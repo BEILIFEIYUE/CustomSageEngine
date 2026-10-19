@@ -130,7 +130,8 @@ protected:
 	Bool m_myConnections[MAX_SLOTS]; ///< keeps track of all the nodes I've connected to. For keepalive.
 	time_t m_nextKeepaliveTime; ///< the next time we will send out our keepalive packets.
 
-	static Int m_connectionPairs[MAX_SLOTS-1][MAX_SLOTS-1][MAX_SLOTS];
+	// OpenCNC: the pairing tables cover games of up to the original 8 players (RETAIL_SLOT_COUNT).
+	static Int m_connectionPairs[RETAIL_SLOT_COUNT-1][RETAIL_SLOT_COUNT-1][RETAIL_SLOT_COUNT];
 	Int m_connectionPairIndex;
 
 	UnsignedShort m_startingPortNumber; ///< the starting port number for this game. The slots all get port numbers with their port numbers based on this number.

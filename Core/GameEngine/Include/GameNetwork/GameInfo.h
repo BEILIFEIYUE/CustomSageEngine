@@ -279,6 +279,14 @@ void        GameInfo::setOldFactionsOnly( Bool oldFactionsOnly ) { m_oldFactions
 AsciiString GameInfoToAsciiString( const GameInfo *game );
 Bool ParseAsciiStringToGameInfo( GameInfo *game, AsciiString options );
 
+/// OpenCNC: how many slot entries the slot list string of this game holds: the original 8, more
+/// only when a later slot is not closed.
+Int GetGameInfoSlotEntryCount( const GameInfo& game );
+
+/// OpenCNC: the name of team teamNumber (0 based) for display ("Team:1".."Team:6" in the string
+/// table; teams the table has no entry for are named after "Team:1" with the number changed).
+UnicodeString GetTeamDisplayName( Int teamNumber );
+
 
 /**
   * The SkirmishGameInfo class holds information about the skirmish game and

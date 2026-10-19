@@ -639,6 +639,11 @@ GlobalData::GlobalData()
 	m_chipSetType = 0;
 	m_headless = FALSE;
 	m_ra3Test = FALSE;
+	m_testSkirmishAI = 1;
+	m_testSkirmishTeams = 0;
+	m_testSkirmishObservers = 0;
+	m_testSkirmishObserve = FALSE;
+	m_testSkirmishSeed = 1234;
 	m_windowed = 0;
 	m_xResolution = DEFAULT_DISPLAY_WIDTH;
 	m_yResolution = DEFAULT_DISPLAY_HEIGHT;

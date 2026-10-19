@@ -282,7 +282,8 @@ void SkirmishMapSelectMenuInit( WindowLayout *layout, void *userData )
 		GadgetRadioSetSelection( radioButtonUserMaps, FALSE );
 
 	AsciiString tmpString;
-	for (Int i = 0; i < MAX_SLOTS; i++)
+	// OpenCNC: the layout has SETUP_SLOT_COUNT start position buttons; the other entries stay null.
+	for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 	{
 		tmpString.format("SkirmishMapSelectMenu.wnd:ButtonMapStartPosition%d", i);
 		buttonMapStartPositionID[i] = TheNameKeyGenerator->nameToKey( tmpString );

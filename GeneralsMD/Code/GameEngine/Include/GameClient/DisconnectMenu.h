@@ -65,6 +65,7 @@ protected:
 	DisconnectManager *m_disconnectManager;		///< For retrieving status updates from the disconnect manager.
 	DisconnectMenuStateType m_menuState;			///< The current state of the menu screen.
 
+	// OpenCNC: the layout has rows for 7 other players; the entries past them are null.
 	static const char *const m_playerNameTextControlNames[MAX_SLOTS];	///< names of the player name controls in the window.
 	static const char *const m_playerTimeoutTextControlNames[MAX_SLOTS]; ///< names of the timeout controls in the window.
 	static const char *const m_playerVoteButtonControlNames[MAX_SLOTS];	///< names of the vote button controls in the window.

@@ -42,10 +42,10 @@ static constexpr const Int MIN_RUNAHEAD = 4;
 static constexpr const Int FRAME_DATA_LENGTH = (MAX_FRAMES_AHEAD + 1) * 2;
 static constexpr const Int FRAMES_TO_KEEP = (MAX_FRAMES_AHEAD / 2) + 1;
 
-// This is the connection numbering: 1-8 are for players
+// This is the connection numbering: 1-16 are for players
 enum ConnectionNumbers CPP_11(: Int)
 {
-	MAX_PLAYER = 7,			// The index of the highest possible player number.  This is 0 based, so the most players allowed in a game is MAX_PLAYER+1.
+	MAX_PLAYER = 15,			// The index of the highest possible player number.  This is 0 based, so the most players allowed in a game is MAX_PLAYER+1.
 };
 
 #pragma pack(push, 1)
@@ -58,7 +58,21 @@ struct TransportMessageHeader
 };
 #pragma pack(pop)
 
+// OpenCNC: 16 slots (the original game had 8).  At most MAX_PLAYING_SLOTS of them play, the
+// others can only observe; up to MAX_SLOT_TEAMS teams (6v6, 4v4v4, 3v3v3v3, ...).
 static constexpr const Int MAX_SLOTS = MAX_PLAYER+1;
+static constexpr const Int MAX_PLAYING_SLOTS = 12;
+static constexpr const Int MAX_SLOT_TEAMS = 6;
+
+// The original game's 8 slots: what GENREP replays, GameSpy and the original slot list strings hold.
+static constexpr const Int RETAIL_SLOT_COUNT = 8;
+
+// The slots the setup screens (skirmish, LAN, GameSpy) show and let players fill: the 8 rows of the
+// original .wnd layouts.  The other slots stay closed in games set up there.
+static constexpr const Int SETUP_SLOT_COUNT = RETAIL_SLOT_COUNT;
+
+static_assert(RETAIL_SLOT_COUNT <= SETUP_SLOT_COUNT && SETUP_SLOT_COUNT <= MAX_SLOTS, "slot counts");
+static_assert(MAX_PLAYING_SLOTS <= MAX_SLOTS && MAX_SLOT_TEAMS * 2 <= MAX_PLAYING_SLOTS, "slot counts");
 
 // TheSuperHackers @info As we are not detecting for network fragmentation and dynamically adjusting payload sizes, we set an 1100 bytes UDP payload as a safe upper limit for various networks
 // We chose 1100 bytes as when taking mobile networks into account, maximum transmission unit sizes can vary from 1340 - 1500 bytes

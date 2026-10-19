@@ -381,7 +381,8 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 			}
 
 			// TheSuperHackers @bugfix Stubbjax 26/09/2025 Players can now join open slots regardless of starting spots on the map.
-			for (player = 0; canJoin && player<MAX_SLOTS; ++player)
+			// OpenCNC: only into the original 8 slots; the relay masks of the game reach no further.
+			for (player = 0; canJoin && player<RETAIL_SLOT_COUNT; ++player)
 			{
 				if (m_currentGame->getLANSlot(player)->isOpen())
 				{
@@ -408,7 +409,7 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 				}
 			}
 
-			if (canJoin && player == MAX_SLOTS)
+			if (canJoin && player == RETAIL_SLOT_COUNT)
 			{
 				reply.messageType = LANMessage::MSG_JOIN_DENY;
 				wcslcpy(reply.GameNotJoined.gameName, m_currentGame->getName().str(), ARRAY_SIZE(reply.GameNotJoined.gameName));
@@ -438,7 +439,14 @@ void LANAPI::handleJoinAccept( LANMessage *msg, UnsignedInt senderIP )
 		{
 			m_currentGame = LookupGame(UnicodeString(msg->GameJoined.gameName));
 
-			if (!m_currentGame)
+			// OpenCNC: LAN games keep the original 8 slots (see GameOptionsUseRetailSlotsOnly).
+			if (msg->GameJoined.slotPosition < 0 || msg->GameJoined.slotPosition >= RETAIL_SLOT_COUNT)
+			{
+				DEBUG_LOG(("LANAPI::handleJoinAccept - refusing slot %d, LAN games support %d slots", msg->GameJoined.slotPosition, RETAIL_SLOT_COUNT));
+				m_currentGame = nullptr;
+				OnGameJoin(RET_UNKNOWN, nullptr);
+			}
+			else if (!m_currentGame)
 			{
 				DEBUG_CRASH(("Could not find game to join!"));
 				OnGameJoin(RET_UNKNOWN, nullptr);

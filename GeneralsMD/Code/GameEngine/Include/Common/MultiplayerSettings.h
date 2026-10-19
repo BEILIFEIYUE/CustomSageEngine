@@ -47,6 +47,11 @@ public:
 	const FieldParse *getFieldParse() const { return m_colorFieldParseTable; }
 
 	AsciiString getTooltipName() const { return m_tooltipName; };
+	void setTooltipName( const AsciiString& name ) { m_tooltipName = name; }
+	/// OpenCNC: the colour's name for the colour lists (the string table entry, or the built-in
+	/// name of the colours addExtraPlayerColors adds when the string table has none)
+	UnicodeString getDisplayName() const;
+	void setFallbackName( const UnicodeString& name ) { m_fallbackName = name; }
 	RGBColor getRGBValue() const { return m_rgbValue; };
 	RGBColor getRGBNightValue() const { return m_rgbValueNight; };
 	Color getColor() const { return m_color; }
@@ -58,6 +63,7 @@ public:
 
 private:
 	AsciiString m_tooltipName;	///< tooltip name for color combo box (AsciiString to pass to TheGameText->fetch())
+	UnicodeString m_fallbackName;	///< OpenCNC: name when the string table has no m_tooltipName
 	RGBColor m_rgbValue;						///< RGB color value
 	Color m_color;
 	RGBColor m_rgbValueNight;						///< RGB color value
@@ -108,6 +114,13 @@ public:
 	}
 	MultiplayerColorDefinition * getColor(Int which);
 
+	/// OpenCNC: 12 playing slots need 12 colours; adds colours after the data's own ones (call once,
+	/// after Multiplayer.ini is read).
+	void addExtraPlayerColors();
+	/// OpenCNC: the number of colours the data defines (without the ones addExtraPlayerColors added).
+	/// Games that only use the original 8 slots pick random colours from these, as the original did.
+	Int getNumDataColors() { return m_numDataColors > 0 ? m_numDataColors : getNumColors(); }
+
 
   const Money & getDefaultStartingMoney() const
   {
@@ -131,6 +144,7 @@ private:
 
 	MultiplayerColorList m_colorList;
 	Int m_numColors;
+	Int m_numDataColors;	///< OpenCNC: see getNumDataColors
 	MultiplayerColorDefinition m_observerColor;
 	MultiplayerColorDefinition m_randomColor;
   MultiplayerStartingMoneyList      m_startingMoneyList;

@@ -63,6 +63,7 @@
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"
 #include "GameNetwork/GameSpyOverlay.h"
 #include "GameNetwork/NAT.h"
+#include "GameNetwork/LANGameInfo.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
 
@@ -333,7 +334,7 @@ static void playerTooltip(GameWindow *window,
 													UnsignedInt mouse)
 {
 	Int slotIdx = -1;
-	for (Int i=0; i<MAX_SLOTS; ++i)
+	for (Int i=0; i<SETUP_SLOT_COUNT; ++i)
 	{
 		if (window == comboBoxPlayer[i] || window == staticTextPlayer[i])
 		{
@@ -995,7 +996,8 @@ void WOLDisplayGameOptions()
   {
     GadgetCheckBoxSetChecked(checkBoxLimitArmies, oldFactionsOnly);
     // Repopulate the lists of available armies, since the old list is now wrong
-    for (Int i = 0; i < MAX_SLOTS; i++)
+    // OpenCNC: only the slots with a row: handlePlayerTemplateSelection() reads the slot's combo box.
+    for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
     {
       PopulatePlayerTemplateComboBox(i, comboBoxPlayerTemplate, theGame, theGame->getAllowObservers() );
 
@@ -1179,7 +1181,8 @@ void InitWOLGameGadgets()
 		return;
 	}
 
-	for (Int i = 0; i < MAX_SLOTS; i++)
+	// OpenCNC: the layout has SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
+	for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 	{
 		AsciiString tmpString;
 		tmpString.format("GameSpyGameOptionsMenu.wnd:ComboBoxPlayer%d", i);
@@ -1393,10 +1396,11 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
       }
     }
 
+		// OpenCNC: open the slots the setup screen has rows for, close the others.
 		for (Int i=1; i<MAX_SLOTS; ++i)
 		{
 			GameSpyGameSlot *slot = game->getGameSpySlot(i);
-			slot->setState( SLOT_OPEN );
+			slot->setState( (i < SETUP_SLOT_COUNT) ? SLOT_OPEN : SLOT_CLOSED );
 		}
 
 		AsciiString lowerMap = customPref.getPreferredMap();
@@ -1447,7 +1451,7 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 		game->setMapCRC( game->getMapCRC() );		// force a recheck
 		game->setMapSize( game->getMapSize() ); // of if we have the map
 
-		for (Int i = 0; i < MAX_SLOTS; ++i)
+		for (Int i = 0; i < SETUP_SLOT_COUNT; ++i)
 		{
 			//I'm a client, disable the controls I can't touch.
 			comboBoxPlayer[i]->winEnable(FALSE);
@@ -1825,8 +1829,9 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 								numStartingSpots = md->m_numPlayers;
 							}
 
+							// OpenCNC: only into a slot the setup screen has a row for.
 							Int openSlotIndex = -1;
-							for (Int i=0; i<MAX_SLOTS; ++i)
+							for (Int i=0; i<SETUP_SLOT_COUNT; ++i)
 							{
 								const GameSlot *slot = game->getConstSlot(i);
 								if (slot && slot->isOpen())
@@ -2008,7 +2013,8 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 									ports[i] = 0;
 								}
 							}
-							Bool optionsOK = ParseAsciiStringToGameInfo(game, options.str());
+							// OpenCNC: network games keep the original 8 slots (LANGameInfo.h)
+							Bool optionsOK = GameOptionsUseRetailSlotsOnly(options) && ParseAsciiStringToGameInfo(game, options.str());
 							if (TheNAT)
 							{
 								for (i=0; i<MAX_SLOTS; ++i)
@@ -2145,7 +2151,8 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 						{
 							AsciiString pings = resp.commandOptions.c_str();
 							AsciiString token;
-							for (Int i=0; i<MAX_SLOTS; ++i)
+							// OpenCNC: the GameSpy "Pings" message holds the original 8 slots.
+							for (Int i=0; i<RETAIL_SLOT_COUNT; ++i)
 							{
 								GameSpyGameSlot *slot = TheGameSpyInfo->getCurrentStagingRoom()->getGameSpySlot(i);
 								if (pings.nextToken(&token, ","))
@@ -2347,7 +2354,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 								}
 								else if (key == "Team")
 								{
-									if (val >= -1 && val < MAX_SLOTS/2 && val != slot->getTeamNumber() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
+									if (val >= -1 && val < MAX_SLOT_TEAMS && val != slot->getTeamNumber() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
 									{
 										slot->setTeamNumber(val);
 										change = true;
@@ -2608,7 +2615,8 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
         else
         {
 				  GameSpyStagingRoom *myGame = TheGameSpyInfo->getCurrentStagingRoom();
-				  for (Int i = 0; i < MAX_SLOTS; i++)
+				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
+				  for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])
 					  {
@@ -2755,7 +2763,7 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
         }
 				else
 				{
-					for (Int i = 0; i < MAX_SLOTS; i++)
+					for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 					{
 						if (controlID == buttonMapStartPositionID[i])
 						{
@@ -2807,7 +2815,7 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 
    			GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
-				for (Int i = 0; i < MAX_SLOTS; i++)
+				for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 				{
 					if (controlID == buttonMapStartPositionID[i])
 					{

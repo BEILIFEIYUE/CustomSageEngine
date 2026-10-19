@@ -187,6 +187,17 @@ struct ScoreGather
 	const Image *m_sideImage;
 };
 void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color);
+
+// OpenCNC: the layout has rows only for the first SETUP_SLOT_COUNT players, but games started from the
+// command line can have up to MAX_SLOTS.  Players past the last row are not listed.
+static Bool scoreScreenHasRow( Int pos )
+{
+	if (pos < 0 || pos >= MAX_SLOTS)
+		return FALSE;
+	AsciiString winName;
+	winName.format("ScoreScreen.wnd:StaticTextPlayer%d", pos);
+	return TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( winName ) ) != nullptr;
+}
 //-----------------------------------------------------------------------------
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
@@ -1257,6 +1268,8 @@ static void updateSkirmishBattleHonors(SkirmishBattleHonors& stats)
 			anyAlliedAI = TRUE;
 		}
 	}
+	// OpenCNC: the medals go up to the original 7 AI opponents; more in a bigger game count as 7.
+	const Int maxMedalAIs = RETAIL_SLOT_COUNT - 1;
 	if (/*!anyAlliedAI &&*/ (numEasy || numMedium || numBrutal))
 	{
 		Int oldEasy = stats.getEnduranceMedal(TheGameInfo->getMap(), SLOT_EASY_AI);
@@ -1264,15 +1277,15 @@ static void updateSkirmishBattleHonors(SkirmishBattleHonors& stats)
 		Int oldBrutal = stats.getEnduranceMedal(TheGameInfo->getMap(), SLOT_BRUTAL_AI);
 		if (numEasy)
 		{
-			stats.setEnduranceMedal(TheGameInfo->getMap(), SLOT_EASY_AI, max(oldEasy, numEasy + numMedium + numBrutal));
+			stats.setEnduranceMedal(TheGameInfo->getMap(), SLOT_EASY_AI, max(oldEasy, min(maxMedalAIs, numEasy + numMedium + numBrutal)));
 		}
 		if (numMedium)
 		{
-			stats.setEnduranceMedal(TheGameInfo->getMap(), SLOT_MED_AI, max(oldMedium, numMedium + numBrutal));
+			stats.setEnduranceMedal(TheGameInfo->getMap(), SLOT_MED_AI, max(oldMedium, min(maxMedalAIs, numMedium + numBrutal)));
 		}
 		if (numBrutal)
 		{
-			stats.setEnduranceMedal(TheGameInfo->getMap(), SLOT_BRUTAL_AI, max(oldBrutal, numBrutal));
+			stats.setEnduranceMedal(TheGameInfo->getMap(), SLOT_BRUTAL_AI, max(oldBrutal, min(maxMedalAIs, numBrutal)));
 		}
 	}
 }
@@ -1382,7 +1395,8 @@ static void updateChallengeMedals(Int& medals)
 
 	if (numAIs)
 	{
-		switch(numBrutals)
+		// OpenCNC: more than the original 7 Brutal AIs (bigger games) count as 7
+		switch(min(numBrutals, (Int)(RETAIL_SLOT_COUNT - 1)))
 		{
 		case 1:
 			medals |= BH_CHALLENGE_MASK_1;
@@ -1417,20 +1431,12 @@ static inline int CheckForApocalypse( ScoreKeeper *s, const char* szWeapon )
 	return 0;
 }
 
-/** Populate the various windows with the information about the game based on each player's score
-		keeper. */
+/** OpenCNC: fill score screen row pos with the player's score (split out of populatePlayerInfo(), which
+		also tracks the stats of players that get no row). */
 //-------------------------------------------------------------------------------------------------
-void populatePlayerInfo( Player *player, Int pos)
+static void populatePlayerRow( Player *player, Int pos, ScoreKeeper *scoreKpr )
 {
-	if(!player || pos < 0 || pos >= MAX_SLOTS)
-		return;
 	Color color = player->getPlayerColor();
-	ScoreKeeper *scoreKpr = player->getScoreKeeper();
-	if(!scoreKpr)
-	{
-		DEBUG_CRASH(("Player %s does not have a scoreKeeper", player->getPlayerDisplayName().str()));
-		return;
-	}
 	AsciiString winName;
 	UnicodeString winValue;
 	GameWindow *win;
@@ -1516,6 +1522,43 @@ void populatePlayerInfo( Player *player, Int pos)
 	win->winSetEnabledTextColors(color, win->winGetEnabledTextBorderColor());
 	win->winHide(FALSE);
 
+	// set a marker for who won and lost
+	winName.format("ScoreScreen.wnd:GameWindowWinner%d", pos);
+	win =  TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( winName ) );
+	DEBUG_ASSERTCRASH(win,("Could not find window %s on the score screen", winName.str()));
+	win->winHide(FALSE);
+//	if(TheVictoryConditions->hasAchievedVictory(player))
+//		win->winEnable(TRUE);
+//	else if(TheVictoryConditions->hasBeenDefeated(player))
+//		win->winEnable(FALSE);
+//	else
+//		win->winHide(TRUE);
+//
+	const PlayerTemplate *fact = player->getPlayerTemplate();
+	if(fact != nullptr)
+	{
+		win->winSetEnabledImage(0, fact->getSideIconImage());
+	}
+}
+
+/** Populate the various windows with the information about the game based on each player's score
+		keeper. */
+//-------------------------------------------------------------------------------------------------
+void populatePlayerInfo( Player *player, Int pos)
+{
+	if(!player || pos < 0 || pos >= MAX_SLOTS)
+		return;
+	ScoreKeeper *scoreKpr = player->getScoreKeeper();
+	if(!scoreKpr)
+	{
+		DEBUG_CRASH(("Player %s does not have a scoreKeeper", player->getPlayerDisplayName().str()));
+		return;
+	}
+
+	// OpenCNC: players past the layout's last row are not listed, but their stats are still tracked below
+	if (scoreScreenHasRow(pos))
+		populatePlayerRow(player, pos, scoreKpr);
+
 	if( player == ThePlayerList->getLocalPlayer() )
 	{
 		//Handle academy stats
@@ -1584,25 +1627,6 @@ winName.format("ScoreScreen.wnd:StaticTextScore%d", pos);
 	//	{
 	//		win->winHide(TRUE);
 	//	}
-
-
-	// set a marker for who won and lost
-	winName.format("ScoreScreen.wnd:GameWindowWinner%d", pos);
-	win =  TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( winName ) );
-	DEBUG_ASSERTCRASH(win,("Could not find window %s on the score screen", winName.str()));
-	win->winHide(FALSE);
-//	if(TheVictoryConditions->hasAchievedVictory(player))
-//		win->winEnable(TRUE);
-//	else if(TheVictoryConditions->hasBeenDefeated(player))
-//		win->winEnable(FALSE);
-//	else
-//		win->winHide(TRUE);
-//
-	const PlayerTemplate *fact = player->getPlayerTemplate();
-	if(fact != nullptr)
-	{
-		win->winSetEnabledImage(0, fact->getSideIconImage());
-	}
 
 
 	if ( screenType == SCORESCREEN_SKIRMISH && player->isLocalPlayer() )
@@ -2239,7 +2263,8 @@ void hideWindows( Int pos )
 		return;
 	AsciiString winName;
 	GameWindow *win;
-	for( Int i = pos; i < MAX_SLOTS; ++i)
+	// OpenCNC: stop at the layout's last row
+	for( Int i = pos; scoreScreenHasRow(i); ++i)
 	{
 
 		// set the player name
@@ -2323,7 +2348,7 @@ winName.format("ScoreScreen.wnd:StaticTextScore%d", i);
 //-------------------------------------------------------------------------------------------------
 void setObserverWindows( Player *player, Int i )
 {
-	if(!player || i < 0 || i >= MAX_SLOTS)
+	if(!player || !scoreScreenHasRow(i)) // OpenCNC: observers past the layout's last row are not listed
 		return;
 	AsciiString winName;
 	GameWindow *win;
@@ -2456,7 +2481,7 @@ winName.format("ScoreScreen.wnd:StaticTextScore%d", i);
 //-------------------------------------------------------------------------------------------------
 void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color)
 {
-	if(pos < 0 || pos > MAX_SLOTS)
+	if(!scoreScreenHasRow(pos)) // OpenCNC: only rows the layout has
 		return;
 
 	AsciiString winName;

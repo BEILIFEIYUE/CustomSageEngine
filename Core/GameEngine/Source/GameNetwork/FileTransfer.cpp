@@ -80,7 +80,7 @@ static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Int
 			// get the progress for each player, and take the min for our overall progress
 			fileTransferDone = TRUE;
 			fileTransferPercent = 100;
-			for (i=1; i<MAX_SLOTS; ++i)
+			for (i=1; i<RETAIL_SLOT_COUNT; ++i) // OpenCNC: the slots the mask can hold, see DoAnyMapTransfers
 			{
 				if (TheGameInfo->getConstSlot(i)->isHuman() && !TheGameInfo->getConstSlot(i)->hasMap())
 				{
@@ -246,7 +246,9 @@ Bool DoAnyMapTransfers(GameInfo *game)
 	TheGameInfo = game;
 	Int mask = 0;
 	Int i=0;
-	for (i=1; i<MAX_SLOTS; ++i)
+	// OpenCNC: the file masks are one byte on the wire (one bit per slot of the original 8), and
+	// network games keep their players in those slots.
+	for (i=1; i<RETAIL_SLOT_COUNT; ++i)
 	{
 		if (TheGameInfo->getConstSlot(i)->isHuman() && !TheGameInfo->getConstSlot(i)->hasMap())
 		{

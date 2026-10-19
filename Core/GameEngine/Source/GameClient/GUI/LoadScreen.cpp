@@ -70,6 +70,7 @@
 #include "GameClient/GadgetProgressBar.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GameClient.h"
+#include "GameNetwork/GameInfo.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GameWindowTransitions.h"
@@ -1336,27 +1337,29 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 	{
 		// Load the Progress Bar
 		AsciiString winName;
+		// OpenCNC: the layout has rows only for the first SETUP_SLOT_COUNT slots; the windows of the
+		// other rows are null.
 		winName.format( "MultiplayerLoadScreen.wnd:ProgressLoad%d",i);
 		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_progressBars[i], ("Can't initialize the progressbars for the Multiplayer loadscreen"));
+		DEBUG_ASSERTCRASH(m_progressBars[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the progressbars for the Multiplayer loadscreen"));
 		// set the progressbar to zero
 		GadgetProgressBarSetProgress(m_progressBars[i], 0 );
 
 		// Load MapStart Positions
 		winName.format( "MultiplayerLoadScreen.wnd:ButtonMapStartPosition%d",i);
 		m_buttonMapStartPosition[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_buttonMapStartPosition[i], ("Can't initialize the MapStart Positions for the MultiplayerLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_buttonMapStartPosition[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the MapStart Positions for the MultiplayerLoadScreen loadscreen"));
 
 
 		// Load the Player's name
 		winName.format( "MultiplayerLoadScreen.wnd:StaticTextPlayer%d",i);
 		m_playerNames[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerNames[i], ("Can't initialize the Names for the Multiplayer loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerNames[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the Names for the Multiplayer loadscreen"));
 
 		// Load the Player's Side
 		winName.format( "MultiplayerLoadScreen.wnd:StaticTextSide%d",i);
 		m_playerSide[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerSide[i], ("Can't initialize the Sides for the Multiplayer loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerSide[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the Sides for the Multiplayer loadscreen"));
 
 		winName.format( "MultiplayerLoadScreen.wnd:StaticTextTeam%d",i);
 		teamWin[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
@@ -1365,6 +1368,16 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 		GameSlot *slot = game->getSlot(i);
 		if (!slot || !slot->isOccupied())
 			continue;
+
+		// OpenCNC: games started from the command line can occupy more slots than the layout has
+		// rows.  Players past the last row are not shown; their lookup points at a row without
+		// windows, which processProgress() skips.
+		if (!m_progressBars[netSlot] || !m_playerNames[netSlot] || !m_playerSide[netSlot])
+		{
+			m_playerLookup[i] = netSlot;
+			netSlot++;
+			continue;
+		}
 
 		Color houseColor = TheMultiplayerSettings->getColor(slot->getApparentColor())->getColor();
 #if RTS_GENERALS
@@ -1391,9 +1404,7 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 
 		if (teamWin[netSlot])
 		{
-			AsciiString teamStr;
-			teamStr.format("Team:%d", slot->getTeamNumber() + 1);
-			GadgetStaticTextSetText(teamWin[netSlot], TheGameText->fetch(teamStr));
+			GadgetStaticTextSetText(teamWin[netSlot], GetTeamDisplayName(slot->getTeamNumber()));
 			teamWin[netSlot]->winSetEnabledTextColors(houseColor, m_playerNames[netSlot]->winGetEnabledTextBorderColor());
 		}
 
@@ -1402,12 +1413,17 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 		netSlot++;
 	}
 
+	// OpenCNC: rows past the layout's last one have no windows
 	for(i = netSlot; i < MAX_SLOTS; ++i)
 	{
-		m_progressBars[i]->winHide(TRUE);
-		m_playerNames[i]->winHide(TRUE);
-		m_playerSide[i]->winHide(TRUE);
-		teamWin[i]->winHide(TRUE);
+		if (m_progressBars[i])
+			m_progressBars[i]->winHide(TRUE);
+		if (m_playerNames[i])
+			m_playerNames[i]->winHide(TRUE);
+		if (m_playerSide[i])
+			m_playerSide[i]->winHide(TRUE);
+		if (teamWin[i])
+			teamWin[i]->winHide(TRUE);
 	}
 
 	if(m_mapPreview)
@@ -1588,35 +1604,35 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 		AsciiString winName;
 		winName.format( "GameSpyLoadScreen.wnd:ProgressLoad%d",i);
 		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_progressBars[i], ("Can't initialize the progressbars for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_progressBars[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the progressbars for the GameSpyLoadScreen loadscreen"));
 		// set the progressbar to zero
 		GadgetProgressBarSetProgress(m_progressBars[i], 0 );
 
 		// Load the Player's name
 		winName.format( "GameSpyLoadScreen.wnd:StaticTextPlayer%d",i);
 		m_playerNames[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerNames[i], ("Can't initialize the Names for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerNames[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the Names for the GameSpyLoadScreen loadscreen"));
 
 		// Load MapStart Positions
 		winName.format( "GameSpyLoadScreen.wnd:ButtonMapStartPosition%d",i);
 		m_buttonMapStartPosition[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_buttonMapStartPosition[i], ("Can't initialize the MapStart Positions for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_buttonMapStartPosition[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the MapStart Positions for the GameSpyLoadScreen loadscreen"));
 
 
 		// Load the Player's Side
 		winName.format( "GameSpyLoadScreen.wnd:StaticTextSide%d",i);
 		m_playerSide[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerSide[i], ("Can't initialize the Sides for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerSide[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the Sides for the GameSpyLoadScreen loadscreen"));
 
 		// Load the Player's window
 		winName.format( "GameSpyLoadScreen.wnd:WinPlayer%d",i);
 		m_playerWin[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerWin[i], ("Can't initialize the WinPlayer for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerWin[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the WinPlayer for the GameSpyLoadScreen loadscreen"));
 
 		// Load the Player's m_playerTotalDisconnects
 		winName.format( "GameSpyLoadScreen.wnd:StaticTextTotalDisconnects%d",i);
 		m_playerTotalDisconnects[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerTotalDisconnects[i], ("Can't initialize the m_playerTotalDisconnects for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerTotalDisconnects[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the m_playerTotalDisconnects for the GameSpyLoadScreen loadscreen"));
 
 //		// Load the Player's m_playerFavoriteFactions
 //		winName.format( "GameSpyLoadScreen.wnd:StaticTextFavoriteFaction%d",i);
@@ -1626,17 +1642,17 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 		// Load the Player's m_playerWinLosses
 		winName.format( "GameSpyLoadScreen.wnd:StaticTextWinLoss%d",i);
 		m_playerWinLosses[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerWinLosses[i], ("Can't initialize the m_playerWinLosses for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerWinLosses[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the m_playerWinLosses for the GameSpyLoadScreen loadscreen"));
 
 		// Load the Player's m_playerWinLosses
 		winName.format( "GameSpyLoadScreen.wnd:WinRank%d",i);
 		m_playerRank[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerRank[i], ("Can't initialize the m_playerRank for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerRank[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the m_playerRank for the GameSpyLoadScreen loadscreen"));
 
 		// Load the Player's m_playerOfficerMedal
 		winName.format( "GameSpyLoadScreen.wnd:WinOfficer%d",i);
 		m_playerOfficerMedal[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerOfficerMedal[i], ("Can't initialize the m_playerOfficerMedal for the GameSpyLoadScreen loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerOfficerMedal[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the m_playerOfficerMedal for the GameSpyLoadScreen loadscreen"));
 
 		winName.format( "MultiplayerLoadScreen.wnd:StaticTextTeam%d",i);
 		teamWin[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
@@ -1645,6 +1661,15 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 		GameSpyGameSlot *slot = (GameSpyGameSlot *)game->getSlot(i);
 		if (!slot || !slot->isOccupied())
 			continue;
+
+		// OpenCNC: players past the layout's last row are not shown (see MultiPlayerLoadScreen::init)
+		if (!m_progressBars[netSlot] || !m_playerNames[netSlot] || !m_playerSide[netSlot]
+			|| !m_playerWinLosses[netSlot] || !m_playerTotalDisconnects[netSlot])
+		{
+			m_playerLookup[i] = netSlot;
+			netSlot++;
+			continue;
+		}
 
 		Color houseColor = TheMultiplayerSettings->getColor(slot->getApparentColor())->getColor();
 #if RTS_GENERALS
@@ -1675,8 +1700,11 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 		if (!isPreorder)
 			preorderImg = nullptr;
 		const Image *rankImg = LookupSmallRankImage(favSide, rankPoints);
-		m_playerOfficerMedal[i]->winSetEnabledImage(0, preorderImg);
-		m_playerRank[i]->winSetEnabledImage(0, rankImg);
+		// OpenCNC: these are looked up by slot, not by row, so they can be missing
+		if (m_playerOfficerMedal[i])
+			m_playerOfficerMedal[i]->winSetEnabledImage(0, preorderImg);
+		if (m_playerRank[i])
+			m_playerRank[i]->winSetEnabledImage(0, rankImg);
 
 		UnicodeString formatString;
 
@@ -1758,11 +1786,9 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 
 		if (teamWin[netSlot])
 		{
-			AsciiString teamStr;
-			teamStr.format("Team:%d", slot->getTeamNumber() + 1);
-			if (slot->isAI() && slot->getTeamNumber() == -1)
-				teamStr = "Team:AI";
-			GadgetStaticTextSetText(teamWin[netSlot], TheGameText->fetch(teamStr));
+			UnicodeString teamName = (slot->isAI() && slot->getTeamNumber() == -1)
+				? TheGameText->fetch("Team:AI") : GetTeamDisplayName(slot->getTeamNumber());
+			GadgetStaticTextSetText(teamWin[netSlot], teamName);
 			teamWin[netSlot]->winSetEnabledTextColors(houseColor, m_playerNames[netSlot]->winGetEnabledTextBorderColor());
 		}
 
@@ -1773,7 +1799,8 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 
 	for(i = netSlot; i < MAX_SLOTS; ++i)
 	{
-		m_playerWin[i]->winHide(TRUE);
+		if (m_playerWin[i]) // OpenCNC: rows past the layout's last one have no windows
+			m_playerWin[i]->winHide(TRUE);
 		//m_playerNames[i]->winHide(TRUE);
 		//m_playerSide[i]->winHide(TRUE);
 	}
@@ -1892,24 +1919,31 @@ void MapTransferLoadScreen::init( GameInfo *game )
 		// Load the Progress Bar
 		winName.format( "MapTransferScreen.wnd:ProgressLoad%d",i);
 		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_progressBars[i], ("Can't initialize the progressbars for the map transfer loadscreen"));
+		DEBUG_ASSERTCRASH(m_progressBars[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the progressbars for the map transfer loadscreen"));
 		// set the progressbar to zero
 		GadgetProgressBarSetProgress(m_progressBars[i], 0 );
 
 		// Load the Player's name
 		winName.format( "MapTransferScreen.wnd:StaticTextPlayer%d",i);
 		m_playerNames[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerNames[i], ("Can't initialize the Names for the map transfer loadscreen"));
+		DEBUG_ASSERTCRASH(m_playerNames[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the Names for the map transfer loadscreen"));
 
 		// Load the Progress Text
 		winName.format( "MapTransferScreen.wnd:StaticTextProgress%d",i);
 		m_progressText[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_progressText[i], ("Can't initialize the progress text for the map transfer loadscreen"));
+		DEBUG_ASSERTCRASH(m_progressText[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the progress text for the map transfer loadscreen"));
 
 		// get the slot man!
 		GameSlot *slot = game->getSlot(i);
 		if (!slot || !slot->isHuman())
 			continue;
+		// OpenCNC: players past the layout's last row are not shown (see MultiPlayerLoadScreen::init)
+		if (!m_progressBars[netSlot] || !m_playerNames[netSlot] || !m_progressText[netSlot])
+		{
+			m_playerLookup[i] = netSlot;
+			netSlot++;
+			continue;
+		}
 		Color houseColor = TheMultiplayerSettings->getColor(slot->getApparentColor())->getColor();
 		GadgetProgressBarSetEnabledBarColor(m_progressBars[netSlot], houseColor );
 
@@ -1928,11 +1962,15 @@ void MapTransferLoadScreen::init( GameInfo *game )
 		netSlot++;
 	}
 
+	// OpenCNC: rows past the layout's last one have no windows
 	for(i = netSlot; i < MAX_SLOTS; ++i)
 	{
-		m_progressBars[i]->winHide(TRUE);
-		m_playerNames[i]->winHide(TRUE);
-		m_progressText[i]->winHide(TRUE);
+		if (m_progressBars[i])
+			m_progressBars[i]->winHide(TRUE);
+		if (m_playerNames[i])
+			m_playerNames[i]->winHide(TRUE);
+		if (m_progressText[i])
+			m_progressText[i]->winHide(TRUE);
 	}
 }
 

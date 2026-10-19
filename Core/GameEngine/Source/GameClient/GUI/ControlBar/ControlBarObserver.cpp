@@ -63,6 +63,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GadgetStaticText.h"
+#include "GameNetwork/GameInfo.h"
 #include "GameClient/GameText.h"
 #include "GameNetwork/NetworkDefs.h"
 //-----------------------------------------------------------------------------
@@ -253,7 +254,9 @@ void ControlBar::populateObserverList()
 	if(TheRecorder->isMultiplayer())
 	{
 
-		for (i = 0; i < MAX_SLOTS; ++i)
+		// OpenCNC: games started from the command line can have more players than the list has
+		// buttons; the players past the last button are not listed.
+		for (i = 0; i < MAX_SLOTS && currentButton < MAX_BUTTONS; ++i)
 		{
 			Player *p = ThePlayerList->getPlayerFromSlotIndex(i);
 			if(p)
@@ -275,14 +278,12 @@ void ControlBar::populateObserverList()
 				Color backColor = GameMakeColor(0, 0, 0, 255);
 				staticTextPlayer[currentButton]->winSetEnabledTextColors( playerColor, backColor );
 				staticTextPlayer[currentButton]->winHide(FALSE);
-				AsciiString teamStr;
-				teamStr.format("Team:%d", slot->getTeamNumber() + 1);
-				if (slot->isAI() && slot->getTeamNumber() == -1)
-					teamStr = "Team:AI";
+				UnicodeString teamName = (slot->isAI() && slot->getTeamNumber() == -1)
+					? TheGameText->fetch("Team:AI") : GetTeamDisplayName(slot->getTeamNumber());
 
 				UnicodeString text;
 				text.format(TheGameText->fetch("CONTROLBAR:ObsPlayerLabel"), p->getPlayerDisplayName().str(),
-					TheGameText->fetch(teamStr).str());
+					teamName.str());
 
 				GadgetStaticTextSetText(staticTextPlayer[currentButton], text );
 

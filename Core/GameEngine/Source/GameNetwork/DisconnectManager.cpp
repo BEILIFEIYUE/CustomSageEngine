@@ -35,6 +35,13 @@
 #include "GameNetwork/GameSpy/PingThread.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
 
+// OpenCNC: DisconnectScreen.wnd has rows for the other players of a game with the original 8 slots.
+// The translated slot positions of the later slots have no row there.
+static Bool hasDisconnectMenuRow(Int translatedSlot)
+{
+	return (translatedSlot >= 0) && (translatedSlot < RETAIL_SLOT_COUNT - 1);
+}
+
 
 DisconnectManager::DisconnectManager()
 {
@@ -242,7 +249,8 @@ void DisconnectManager::updateDisconnectStatus(ConnectionManager *conMgr) {
 						DEBUG_LOG(("DisconnectManager::updateDisconnectStatus - not all on same frame"));
 					}
 				}
-				TheDisconnectMenu->setPlayerTimeoutTime(slot, newTime);
+				if (hasDisconnectMenuRow(slot))
+					TheDisconnectMenu->setPlayerTimeoutTime(slot, newTime);
 			}
 		}
 	}
@@ -366,6 +374,11 @@ void DisconnectManager::processDisconnectVote(NetCommandMsg *msg, ConnectionMana
 		return;
 	}
 
+	// OpenCNC: the slot voted for comes off the wire (one byte); don't index past the slots.
+	if (cmdMsg->getSlot() >= MAX_SLOTS) {
+		return;
+	}
+
 	applyDisconnectVote(cmdMsg->getSlot(), cmdMsg->getVoteFrame(), cmdMsg->getPlayerID(), conMgr);
 }
 
@@ -440,7 +453,7 @@ void DisconnectManager::applyDisconnectVote(Int slot, UnsignedInt frame, Int fro
 	Int numVotes = countVotesForPlayer(slot);
 	DEBUG_LOG(("DisconnectManager::applyDisconnectVote - added a vote to disconnect slot %d, from slot %d, for frame %d, current votes are %d", slot, fromSlot, frame, numVotes));
 	Int transSlot = translatedSlotPosition(slot, conMgr->getLocalPlayerID());
-	if (transSlot != -1) {
+	if (hasDisconnectMenuRow(transSlot)) {
 		TheDisconnectMenu->updateVotes(transSlot, numVotes);
 	}
 }
@@ -496,7 +509,7 @@ void DisconnectManager::populateDisconnectScreen(ConnectionManager *conMgr) {
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		UnicodeString name = conMgr->getPlayerName(i);
 		Int slot = translatedSlotPosition(i, conMgr->getLocalPlayerID());
-		if (slot != -1) {
+		if (hasDisconnectMenuRow(slot)) {
 			TheDisconnectMenu->setPlayerName(slot, name);
 
 			Int numVotes = countVotesForPlayer(i);
@@ -586,7 +599,8 @@ void DisconnectManager::disconnectPlayer(Int slot, ConnectionManager *conMgr) {
 		// Get the disconnecting player off the disconnect window.
 		UnicodeString uname = conMgr->getPlayerName(slot);
 		TheRecorder->logPlayerDisconnect(uname, slot);
-		TheDisconnectMenu->removePlayer(transSlot, uname);
+		if (hasDisconnectMenuRow(transSlot))
+			TheDisconnectMenu->removePlayer(transSlot, uname);
 
 		PlayerLeaveCode retcode = conMgr->disconnectPlayer(slot);
 		DEBUG_ASSERTCRASH((retcode != PLAYERLEAVECODE_UNKNOWN), ("Invalid player leave code"));
@@ -822,7 +836,7 @@ void DisconnectManager::resetPlayersVotes(Int playerID, UnsignedInt frame, Conne
 	Int numVotes = countVotesForPlayer(playerID);
 	DEBUG_LOG(("DisconnectManager::resetPlayersVotes - after adjusting votes, player %d has %d votes", playerID, numVotes));
 	Int transSlot = translatedSlotPosition(playerID, conMgr->getLocalPlayerID());
-	if (transSlot != -1) {
+	if (hasDisconnectMenuRow(transSlot)) {
 		TheDisconnectMenu->updateVotes(transSlot, numVotes);
 	}
 }

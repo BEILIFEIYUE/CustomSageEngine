@@ -583,6 +583,14 @@ public:
 	AsciiString m_ra3Skirmish;	///< -ra3skirmish: start a skirmish on this map at once (maps\x\x.map)
 	Bool m_ra3Test;				///< -ra3test: scripted test of the spawned RA3 units (move, then attack a target)
 
+	// OpenCNC: -skirmish test launcher (TestSkirmish.h)
+	AsciiString m_testSkirmishMap;	///< -skirmish: map file, or part of a map file name
+	Int m_testSkirmishAI;			///< -skirmishAI: AI opponents
+	Int m_testSkirmishTeams;		///< -skirmishTeams: number of teams (0 = free for all)
+	Int m_testSkirmishObservers;	///< -skirmishObservers: extra observer slots
+	Bool m_testSkirmishObserve;		///< -skirmishObserve: the local player only watches
+	Int m_testSkirmishSeed;			///< -skirmishSeed: game seed
+
 	//-allAdvice feature
 	//Bool m_allAdvice;
 

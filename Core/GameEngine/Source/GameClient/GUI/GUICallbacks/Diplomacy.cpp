@@ -521,11 +521,9 @@ void PopulateInGameDiplomacyPopup()
 			if (staticTextTeam[rowNum])
 			{
 				staticTextTeam[rowNum]->winSetEnabledTextColors( playerColor, backColor );
-				AsciiString teamStr;
-				teamStr.format("Team:%d", slot->getTeamNumber() + 1);
-				if (slot->isAI() && slot->getTeamNumber() == -1)
-					teamStr = "Team:AI";
-				GadgetStaticTextSetText(staticTextTeam[rowNum], TheGameText->fetch(teamStr) );
+				UnicodeString teamName = (slot->isAI() && slot->getTeamNumber() == -1)
+					? TheGameText->fetch("Team:AI") : GetTeamDisplayName(slot->getTeamNumber());
+				GadgetStaticTextSetText(staticTextTeam[rowNum], teamName );
 			}
 			if (staticTextStatus[rowNum])
 			{

@@ -192,7 +192,8 @@ static void playerTooltip(GameWindow *window,
 {
 	Int idx = -1;
 	Int i=0;
-	for (; i<MAX_SLOTS; ++i)
+	// OpenCNC: only the slots with a row have a combo box (GadgetComboBoxGetEditBox needs one).
+	for (; i<SETUP_SLOT_COUNT; ++i)
 	{
 		if (window && window == GadgetComboBoxGetEditBox(comboBoxPlayer[i]))
 		{
@@ -715,7 +716,8 @@ void InitLanGameGadgets()
 	//Tooltip function is being set for techBuildings, and supplyDocks
 	windowMap->winSetTooltipFunc(MapSelectorTooltip);
 
-	for (Int i = 0; i < MAX_SLOTS; i++)
+	// OpenCNC: the layout has SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
+	for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 	{
 		AsciiString tmpString;
 		tmpString.format("LanGameOptionsMenu.wnd:ComboBoxPlayer%d", i);
@@ -893,7 +895,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		lanUpdateSlotList();
 		updateGameOptions();
 	}
-	for (Int i = start; i < MAX_SLOTS; ++i)
+	for (Int i = start; i < SETUP_SLOT_COUNT; ++i)
 	{
 		//I'm a client, disable the controls I can't touch.
 		if (!TheLAN->AmIHost())
@@ -1162,7 +1164,8 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
         }
         else
         {
-				  for (Int i = 0; i < MAX_SLOTS; i++)
+				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
+				  for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])
 					  {
@@ -1283,7 +1286,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
         }
 				else
 				{
-					for (Int i = 0; i < MAX_SLOTS; i++)
+					for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 					{
 						if (controlID == buttonMapStartPositionID[i])
 						{
@@ -1334,7 +1337,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
-			for (Int i = 0; i < MAX_SLOTS; i++)
+			for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 			{
 				if (controlID == buttonMapStartPositionID[i])
 				{

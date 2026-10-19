@@ -35,6 +35,7 @@
 
 #include "Common/MultiplayerSettings.h"
 #include "Common/INI.h"
+#include "GameClient/GameText.h"
 #include "GameNetwork/GameInfo.h" // for PLAYERTEMPLATE_*
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
@@ -76,6 +77,7 @@ MultiplayerSettings::MultiplayerSettings()
 
 	m_startCountdownTimerSeconds = 0;
 	m_numColors = 0;
+	m_numDataColors = 0;
 	m_isShroudInMultiplayer = TRUE;
 	m_showRandomPlayerTemplate = TRUE;
 	m_showRandomStartPos = TRUE;
@@ -111,6 +113,39 @@ MultiplayerColorDefinition * MultiplayerSettings::getColor(Int which)
 	}
 
 	return &m_colorList[which];
+}
+
+void MultiplayerSettings::addExtraPlayerColors()
+{
+	if (m_numDataColors > 0)
+		return;
+	m_numDataColors = getNumColors();
+
+	// Clearly different from the original eight (gold, red, blue, green, orange, cyan, purple, pink).
+	static const struct { const char *tooltipName; const WideChar *name; Int rgb; } kExtraColors[] =
+	{
+		{ "Color:OpenCNCWhite", L"White", 0xE6E6E6 },
+		{ "Color:OpenCNCBrown", L"Brown", 0x8C5528 },
+		{ "Color:OpenCNCOlive", L"Olive", 0x828C1E },
+		{ "Color:OpenCNCCharcoal", L"Charcoal", 0x373741 },
+	};
+	for (Int i = 0; i < (Int)ARRAY_SIZE(kExtraColors) && getNumColors() < MAX_PLAYING_SLOTS; ++i)
+	{
+		MultiplayerColorDefinition *def = newMultiplayerColorDefinition(kExtraColors[i].tooltipName);
+		RGBColor rgb;
+		rgb.setFromInt(kExtraColors[i].rgb);
+		def->setTooltipName(kExtraColors[i].tooltipName);
+		def->setFallbackName(UnicodeString(kExtraColors[i].name));
+		def->setColor(rgb);
+		def->setNightColor(rgb);
+	}
+}
+
+UnicodeString MultiplayerColorDefinition::getDisplayName() const
+{
+	if (m_fallbackName.isEmpty())
+		return TheGameText->fetch(m_tooltipName.str());
+	return TheGameText->fetchOrSubstitute(m_tooltipName.str(), m_fallbackName.str());
 }
 
 MultiplayerColorDefinition * MultiplayerSettings::findMultiplayerColorDefinitionByName(AsciiString name)
@@ -157,6 +192,7 @@ MultiplayerColorDefinition * MultiplayerColorDefinition::operator =(const Multip
 	m_color = other.getColor();
 	m_rgbValueNight = other.getRGBNightValue();
 	m_colorNight = other.getNightColor();
+	m_fallbackName = other.m_fallbackName;
 
 	return this;
 }

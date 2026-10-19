@@ -879,7 +879,7 @@ Bool RecorderClass::readReplayHeader(ReplayHeader& header, const AsciiString& fi
 	m_file->read( &genrep, sizeof(s_genrep) - 1 );
 	if ( strncmp(genrep, s_genrep, sizeof(s_genrep) - 1 ) == 0 ) {
 		header.formatVersion = REPLAY_FORMAT_RETAIL;
-		header.slotCount = MAX_SLOTS;
+		header.slotCount = RETAIL_SLOT_COUNT;
 	}
 	else if ( strncmp(genrep, s_ocnrep, sizeof(s_ocnrep) - 1 ) == 0 ) {
 		header.formatVersion = 0;

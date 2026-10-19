@@ -30,6 +30,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/RA3Game.h"
+#include "Common/TestSkirmish.h"
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
@@ -108,6 +109,7 @@
 #include "GameNetwork/GameSpy/BuddyThread.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/GameSpy/ThreadUtils.h"
+#include "GameNetwork/GameInfo.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"
@@ -405,6 +407,7 @@ void GameLogic::init()
 void GameLogic::reset()
 {
 	RA3Game::reset();
+	TestSkirmish::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
 
@@ -738,6 +741,21 @@ static void populateRandomSideAndColor( GameInfo *game )
 	}
 #endif
 
+	// OpenCNC: games that only use the original 8 slots pick random colours from the data's colours,
+	// as the original game did; bigger games from all of them (MultiplayerSettings::addExtraPlayerColors).
+	// With more occupied slots than colours (only possible in bigger games), observers get none, so
+	// that every playing slot gets one.
+	const Int randomColorCount = GetGameInfoSlotEntryCount(*game) > RETAIL_SLOT_COUNT
+		? TheMultiplayerSettings->getNumColors() : TheMultiplayerSettings->getNumDataColors();
+	Int occupiedSlots = 0;
+	for (i=0; i<MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = game->getConstSlot(i);
+		if (slot && slot->isOccupied())
+			++occupiedSlots;
+	}
+	const Bool colorObservers = occupiedSlots <= randomColorCount;
+
 	for (i=0; i<MAX_SLOTS; ++i)
 	{
 		GameSlot *slot = game->getSlot(i);
@@ -784,9 +802,19 @@ static void populateRandomSideAndColor( GameInfo *game )
 		if (colorIdx < 0 || colorIdx >= TheMultiplayerSettings->getNumColors())
 		{
 			DEBUG_ASSERTCRASH(colorIdx == -1, ("Non-random bad color %d in slot %d", colorIdx, i));
+			if (!colorObservers && slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
+				continue;
+			Bool freeColor = FALSE;
+			for (Int c = 0; c < randomColorCount && !freeColor; ++c)
+				freeColor = !game->isColorTaken(c);
+			if (!freeColor)
+			{
+				DEBUG_CRASH(("No free colour left for slot %d", i));
+				continue;
+			}
 			while (colorIdx == -1)
 			{
-				colorIdx = GameLogicRandomValue(0, TheMultiplayerSettings->getNumColors()-1);
+				colorIdx = GameLogicRandomValue(0, randomColorCount-1);
 				if (game->isColorTaken(colorIdx))
 					colorIdx = -1;
 			}
@@ -3931,6 +3959,10 @@ void GameLogic::update()
 	// Red Alert 3 units (-ra3spawn, -ra3test)
 	if (!m_startNewGame)
 		RA3Game::update();
+
+	// -skirmish: report the game (reads only)
+	if (!m_startNewGame)
+		TestSkirmish::update();
 
 	// increment world time
 	if (!m_startNewGame)

@@ -276,7 +276,7 @@ static void populateQMColorComboBox(QuickMatchPreferences& pref)
 		if (!def)
 			continue;
 
-		colorName = TheGameText->fetch(def->getTooltipName().str());
+		colorName = def->getDisplayName();
 		newIndex = GadgetComboBoxAddEntry(comboBoxColor, colorName, def->getColor());
 		GadgetComboBoxSetItemData(comboBoxColor, newIndex, (void *)(intptr_t)c);
 	}
@@ -1343,7 +1343,8 @@ void WOLQuickMatchMenuUpdate( WindowLayout * layout, void *userData)
 
 							Int i;
 							Int numPlayers = 0;
-							for (i=0; i<MAX_SLOTS; ++i)
+							// OpenCNC: the matchbot's player list holds the original 8 slots.
+							for (i=0; i<RETAIL_SLOT_COUNT; ++i)
 							{
 								if (!resp.stagingRoomPlayerNames[i].empty())
 									++numPlayers;
@@ -1371,7 +1372,8 @@ void WOLQuickMatchMenuUpdate( WindowLayout * layout, void *userData)
 							for (i=0; i<MAX_SLOTS; ++i)
 							{
 								GameSpyGameSlot *slot = TheGameSpyGame->getGameSpySlot(i);
-								if (resp.stagingRoomPlayerNames[i].empty())
+								// OpenCNC: the slots after the matchbot's 8 are closed.
+								if (i >= RETAIL_SLOT_COUNT || resp.stagingRoomPlayerNames[i].empty())
 								{
 									slot->setState(SLOT_CLOSED);
 								}

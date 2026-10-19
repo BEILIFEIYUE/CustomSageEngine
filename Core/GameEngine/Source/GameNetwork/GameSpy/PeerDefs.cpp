@@ -187,7 +187,8 @@ void GameSpyInfo::setGameOptions()
 	req.gameOptions.numObservers = 0;
 	Int numOpenSlots = 0;
 	AsciiString playerInfo;
-	for (i=0; i<MAX_SLOTS; ++i)
+	// OpenCNC: the GameSpy keys (players, max players, player keys) describe the original 8 slots.
+	for (i=0; i<RETAIL_SLOT_COUNT; ++i)
 	{
 		Int wins = 0, losses = 0, profileID = 0;
 		GameSpyGameSlot *slot = TheGameSpyGame->getGameSpySlot(i);
@@ -257,7 +258,8 @@ void GameSpyInfo::setGameOptions()
 	req.UTM.isStagingRoom = TRUE;
 	req.id = "Pings/";
 	AsciiString pings;
-	for (i=0; i<MAX_SLOTS; ++i)
+	// OpenCNC: the original 8 entries; a later slot would change the message.
+	for (i=0; i<RETAIL_SLOT_COUNT; ++i)
 	{
 		if (i!=0)
 			pings.concat(",");

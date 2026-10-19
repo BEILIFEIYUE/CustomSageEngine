@@ -385,10 +385,11 @@ void ConnectionManager::reset()
 #endif
 	m_packetRouterSlot = -1;
 
-	for (i = 0; i < TheGlobalData->m_networkFPSHistoryLength; ++i) {
+	// OpenCNC: these hold one entry per slot (the history lengths, 30 and 200, overran them).
+	for (i = 0; i < (UnsignedInt)MAX_SLOTS; ++i) {
 		m_fpsAverages[i] = -1;
 	}
-	for (i = 0; i < TheGlobalData->m_networkLatencyHistoryLength; ++i) {
+	for (i = 0; i < (UnsignedInt)MAX_SLOTS; ++i) {
 		m_latencyAverages[i] = 0.0;
 	}
 
@@ -417,6 +418,8 @@ Int ConnectionManager::getPingsReceived()
 Bool ConnectionManager::isPlayerConnected( Int playerID )
 {
 	DEBUG_ASSERTCRASH( playerID < MAX_SLOTS, ("ConnectionManager::isPlayerConnected - %d is an invalid player number", playerID) );
+	if (playerID < 0 || playerID >= MAX_SLOTS)
+		return FALSE;
 	return ( playerID == m_localSlot || (m_connections[playerID] && !m_connections[playerID]->isQuitting()) );
 }
 
@@ -1065,6 +1068,11 @@ void ConnectionManager::processAck(NetCommandMsg *msg) {
  */
 PlayerLeaveCode ConnectionManager::processPlayerLeave(NetPlayerLeaveCommandMsg *msg) {
 	UnsignedByte playerID = msg->getLeavingPlayerID();
+	// OpenCNC: the leaving player comes off the wire (one byte); don't index past the slots.
+	if (playerID >= MAX_SLOTS) {
+		DEBUG_LOG(("ConnectionManager::processPlayerLeave - %d is an invalid player number", playerID));
+		return PLAYERLEAVECODE_UNKNOWN;
+	}
 	if ((playerID != m_localSlot) && (m_connections[playerID] != nullptr)) {
 		DEBUG_LOG(("ConnectionManager::processPlayerLeave() - setQuitting() on player %d on frame %d", playerID, TheGameLogic->getFrame()));
 		m_connections[playerID]->setQuitting();
@@ -1809,21 +1817,25 @@ void ConnectionManager::doKeepAlive() {
 
 	time_t numSeconds = (curTime - startTime) / 1000;
 
-	while ((nextIndex <= numSeconds) && (nextIndex < MAX_SLOTS)) {
-//		DEBUG_LOG(("ConnectionManager::doKeepAlive - trying to send keep alive message to player %d", nextIndex));
-		if (m_connections[nextIndex] != nullptr) {
-			NetKeepAliveCommandMsg *msg = newInstance(NetKeepAliveCommandMsg);
-			msg->setPlayerID(m_localSlot);
-			if (DoesCommandRequireACommandID(msg->getNetCommandType()) == TRUE) {
-				msg->setID(GenerateNextCommandID());
+	// OpenCNC: the cycle stays RETAIL_SLOT_COUNT seconds long, as with the original 8 slots; a later
+	// slot gets its keep alive in the same second as the slot RETAIL_SLOT_COUNT before it.
+	while ((nextIndex <= numSeconds) && (nextIndex < RETAIL_SLOT_COUNT)) {
+		for (Int slot = nextIndex; slot < MAX_SLOTS; slot += RETAIL_SLOT_COUNT) {
+//			DEBUG_LOG(("ConnectionManager::doKeepAlive - trying to send keep alive message to player %d", slot));
+			if (m_connections[slot] != nullptr) {
+				NetKeepAliveCommandMsg *msg = newInstance(NetKeepAliveCommandMsg);
+				msg->setPlayerID(m_localSlot);
+				if (DoesCommandRequireACommandID(msg->getNetCommandType()) == TRUE) {
+					msg->setID(GenerateNextCommandID());
+				}
+//				DEBUG_LOG(("ConnectionManager::doKeepAlive - sending keep alive message to player %d", slot));
+				sendLocalCommandDirect(msg, 1 << slot);
+				msg->detach();
 			}
-//			DEBUG_LOG(("ConnectionManager::doKeepAlive - sending keep alive message to player %d", nextIndex));
-			sendLocalCommandDirect(msg, 1 << nextIndex);
-			msg->detach();
 		}
 		++nextIndex;
 	}
-	if (nextIndex == MAX_SLOTS) {
+	if (nextIndex == RETAIL_SLOT_COUNT) {
 		nextIndex = 0;
 		startTime = curTime;
 	}
@@ -1881,7 +1893,8 @@ PlayerLeaveCode ConnectionManager::disconnectPlayer(Int slot) {
 			++index;
 		}
 		++index;
-		m_packetRouterSlot = m_packetRouterFallback[index];
+		// OpenCNC: index is MAX_SLOTS when the packet router was not found; don't read past the plan.
+		m_packetRouterSlot = (index < MAX_SLOTS) ? m_packetRouterFallback[index] : (UnsignedInt)-1;
 		DEBUG_LOG(("Packet router left.  New packet router is slot %d", m_packetRouterSlot));
 		retval = PLAYERLEAVECODE_PACKETROUTER;
 	}
@@ -1994,7 +2007,7 @@ UnicodeString ConnectionManager::getPlayerName(Int playerNum) {
 	UnicodeString retval;
 	if( playerNum == m_localSlot ) {
 		retval = m_localUser->GetName();
-	}	else if (((m_connections[playerNum] != nullptr) && (m_connections[playerNum]->isQuitting() == FALSE))) {
+	}	else if ((playerNum >= 0) && (playerNum < MAX_SLOTS) && ((m_connections[playerNum] != nullptr) && (m_connections[playerNum]->isQuitting() == FALSE))) {
 		retval = m_connections[playerNum]->getUser()->GetName();
 	}
 	return retval;
@@ -2018,6 +2031,8 @@ void ConnectionManager::parseUserList(const GameInfo *game)
 		const GameSlot *slot = game->getConstSlot(i);	// badness, but since we cast right back to const, we should be ok
 		if (slot->isHuman())
 		{
+			// OpenCNC: the relay masks reach the original 8 slots only (see sendLocalCommand).
+			DEBUG_ASSERTCRASH(i < RETAIL_SLOT_COUNT, ("ConnectionManager::parseUserList - human in slot %d, network games support %d slots", i, RETAIL_SLOT_COUNT));
 			if (game->getLocalSlotNum() == i)
 			{
 				m_localSlot = i;
@@ -2557,7 +2572,8 @@ UnsignedInt ConnectionManager::getNextPacketRouterSlot(UnsignedInt playerID) {
 		++index;
 	}
 	++index;
-	return m_packetRouterFallback[index];
+	// OpenCNC: index is MAX_SLOTS when playerID was not found; don't read past the plan.
+	return (index < MAX_SLOTS) ? m_packetRouterFallback[index] : (UnsignedInt)-1;
 }
 
 void ConnectionManager::requestFrameDataResend(Int playerID, UnsignedInt frame) {

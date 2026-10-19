@@ -178,3 +178,8 @@ void LANDisplayGameOptions();	///< Displays the game options according to TheLAN
 
 AsciiString GenerateGameOptionsString();
 Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options);
+
+/// OpenCNC: FALSE when the slot list of a game options string uses a slot after the original 8
+/// (an entry there that is not closed).  Network games keep RETAIL_SLOT_COUNT slots until the
+/// network protocol carries more (relay and file masks are 8 bits on the wire).
+Bool GameOptionsUseRetailSlotsOnly(AsciiString options);
