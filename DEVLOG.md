@@ -39,6 +39,7 @@
    | `VK8_TRACE_DRAWS=1500` | 把第 1500 帧的每次 draw（状态、纹理阶段、第一个顶点）写进日志 |
    | `VK8_DUMP_DIR=<目录>` | 上面几种转储文件的输出目录 |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
+6. WorldBuilder（`WorldBuilderZH.exe`）同样要在游戏目录里启动并加 `-useCwd`，地图路径放在最后：`WorldBuilderZH.exe -useCwd "<地图路径>"`。
 
 ## 崩溃排查方法
 
@@ -50,6 +51,24 @@
 ---
 
 ## 2026-10-19
+
+### 阶段 3.6（二）：WorldBuilder 支持 16 个出生点
+- **问题**：WorldBuilder 路点选项的"路点名"下拉列表只有 `InitialCameraPosition` 和 `Player_1_Start`…`Player_8_Start`。
+  - 游戏读 `Player_1_Start`…`Player_16_Start`（`INIMapCache.cpp` 按这些路点算地图的玩家数）。
+  - 在编辑器里给 9 人以上的地图放出生点时选不到第 9 个以后的名字，只能手动输入。
+- **修改**：`WaypointOptions.cpp` 的下拉列表改成循环生成，列到 `MAX_SLOTS`（16）。
+  - 编辑器里没有其他按 8 人限制的地方：玩家（Side）数上限、脚本对话框都按 `MAX_PLAYER_COUNT`。
+  - 地图的玩家数由游戏按出生点路点算，编辑器保存时不写这个数。
+- **运行 WorldBuilder**：
+  - 必须加 `-useCwd`，并以游戏目录为当前目录。
+  - 不加时它到 exe 所在目录（`build\xmake\GeneralsMD`）找游戏数据，找不到就在初始化时抛 C++ 异常（0xE06D7363）退出。
+  - 它用到的 `mfc140.dll` 系统里已有。
+  - 例：在游戏目录下运行 `"<仓库>\build\xmake\GeneralsMD\WorldBuilderZH.exe" -useCwd "<地图路径>"`。
+- **验证**：
+  - `z_worldbuilder` 构建通过。
+  - 用 `-useCwd` 打开 Death Valley 12（12 个出生点），地形、物体、路点都正常显示（窗口标题 "Death Valley 12.map - Generals World Builder"）。
+  - 下拉列表要选中路点后才填，这次没有手动点开看（改动只是把逐个添加的 8 项换成 1–16 的循环）。
+- **提交**：见本条所在提交。
 
 ### 阶段 3.4：联机协议 16 个槽位（局域网 / 直连 12 人联机）
 - **问题**：联机部分仍按原版 8 人设计。

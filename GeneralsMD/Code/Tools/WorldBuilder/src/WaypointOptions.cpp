@@ -33,6 +33,7 @@
 #include "GameLogic/Scripts.h"
 #include "Common/WellKnownKeys.h"
 #include "LayersList.h"
+#include "GameNetwork/NetworkDefs.h"
 
 WaypointOptions *WaypointOptions::m_staticThis = nullptr;
 /////////////////////////////////////////////////////////////////////////////
@@ -135,14 +136,14 @@ void WaypointOptions::updateTheUI()
 	if (pCombo && !theTrigger) {
 		pCombo->ResetContent();
 		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_InitialCameraPosition)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_1_Start)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_2_Start)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_3_Start)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_4_Start)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_5_Start)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_6_Start)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_7_Start)).str());
-		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_Player_8_Start)).str());
+		// OpenCNC: the start positions of up to MAX_SLOTS players (the original list stopped at 8;
+		// the game reads Player_1_Start .. Player_16_Start, see INIMapCache.cpp)
+		for (Int player = 1; player <= MAX_SLOTS; ++player)
+		{
+			AsciiString startName;
+			startName.format("Player_%d_Start", player);
+			pCombo->AddString(startName.str());
+		}
 		pCombo->ShowWindow(SW_SHOW);
 	}	else if (pCombo && theTrigger) {
 		pCombo->ResetContent();
