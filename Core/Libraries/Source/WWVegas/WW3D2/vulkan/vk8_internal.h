@@ -197,6 +197,7 @@ struct PipelineKeyEqual {
 struct State {
     bool ready = false;
     bool streamline = false;      // NVIDIA Streamline made the instance / device (vk8_streamline.cpp)
+    bool swapchainStale = false;  // made again at the next frame (frame generation switched on)
 
     void* hwnd = nullptr;
     unsigned reqWidth = 0;
@@ -270,6 +271,12 @@ struct State {
     // AA brings it up to the window's size.  frameScaled: renderExtent < extent.
     float           renderScale = 1.0f;
     int             upscaler = 0;                 // VK8_Upscaler asked for
+    int             frameGen = 0;                 // VK8_FrameGeneration asked for
+    // Queues frame generation (FSR 3) presents with, besides g.queue (vk8_core.cpp).
+    bool            fgQueues = false;
+    VkQueue         fgPresentQueue = VK_NULL_HANDLE;  uint32_t fgPresentFamily = 0;
+    VkQueue         fgAcquireQueue = VK_NULL_HANDLE;  uint32_t fgAcquireFamily = 0;
+    VkQueue         fgComputeQueue = VK_NULL_HANDLE;  uint32_t fgComputeFamily = 0;   // may be none
     bool            frameScaled = false;
     VkExtent2D      renderExtent = { 0, 0 };
     // Temporal AA motion target: a second colour attachment of the scene pass
@@ -447,6 +454,11 @@ int  DrawProgramImpl(const VK8_ProgramDraw* draw);
 void PostBeginFrame(VkCommandBuffer cmd);   // vk8_post.cpp: frame start (temporal AA targets, jitter)
 bool PostSceneEnded(VkCommandBuffer cmd);   // scene rendering ended: temporal AA pass; true = a pass writes the swapchain
 void RecordPostProcess(VkCommandBuffer cmd);   // inside the swapchain rendering scope
+// Frame generation: the picture before the interface is drawn (hudless).
+struct UpscaleImage;
+bool PostHudlessWanted();                       // this frame (after RecordPostProcess)
+void PostCopyHudless(VkCommandBuffer cmd, VkImage swapImage);   // outside a rendering scope; the swapchain image stays a colour attachment
+const UpscaleImage* PostHudlessImage(uint64_t serial);          // the copy of that frame, or nullptr
 void DestroyPostPipelines();
 void DestroyPostTargets();                  // swapchain-sized images (resize)
 void DestroyPostResources();
@@ -480,6 +492,25 @@ int  FsrJitterPhases(unsigned renderWidth, unsigned displayWidth);
 bool FsrJitterOffset(int index, int phases, float* x, float* y);
 bool FsrDispatch(VkCommandBuffer cmd, const UpscaleInput& in, const UpscaleImage& output);
 void FsrDestroy();                          // no frame on the GPU
+bool FsrDllPresent();                       // amd_fidelityfx_vk.dll can be loaded (before the device)
+
+// FSR 3 frame generation (vk8_fsr.cpp): its swapchain replaces ours, so the
+// swapchain functions in g_api point at its replacements while it is in use.
+bool     FgAvailable();                     // the DLL, the queues; not with Streamline
+void     FgWaitIdle();                      // until FSR's swapchain has made all its presents
+bool     FgSwapchainWanted();               // making a swapchain now: FSR's?
+bool     FgSwapchainActive();
+VkResult FgCreateSwapchain(const VkSwapchainCreateInfoKHR& info, VkSwapchainKHR* swapchain);
+void     FgDestroySwapchain(VkSwapchainKHR swapchain);   // the context stays (resize)
+void     FgShutdown();                      // contexts and swapchain (g.swapchain = none); no frame on the GPU
+bool     FgActive();                        // frame generation this frame (FSR's swapchain, asked for)
+// This frame's inputs (recorded after the scene; depth and motion vectors
+// readable), for the frame made up between the last one and this one.
+bool     FgPrepare(VkCommandBuffer cmd, const UpscaleInput& in, uint64_t frameID);
+// Right before this frame's present: frame generation on or off for it, with
+// the picture without the interface (hudless) when on.
+void     FgBeforePresent(uint64_t frameID, const UpscaleImage* hudless);
+unsigned FgDisplayedFrames();               // presents FSR's swapchain made (0: not in use)
 
 // NVIDIA Streamline: DLSS (vk8_streamline.cpp).  Streamline must see the
 // instance and the device being created, so it is started before them.

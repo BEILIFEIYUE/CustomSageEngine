@@ -45,6 +45,13 @@ void GfxSetUpscaler(int upscaler);
 int  GfxGetUpscaler();
 bool GfxUpscalerAvailable(int upscaler);
 
+/// Frame generation with temporal AA (VK8_FrameGeneration: VK8_FRAMEGEN_OFF,
+/// VK8_FRAMEGEN_FSR, VK8_FRAMEGEN_DLSS): a frame made up between every two drawn.
+/// Unavailable ones are off; GfxGetFrameGeneration tells the one in use.
+void GfxSetFrameGeneration(int mode);
+int  GfxGetFrameGeneration();
+bool GfxFrameGenerationAvailable(int mode);
+
 /// The camera the 3D scene of this frame is drawn with: D3D view and projection
 /// matrices and its viewport in pixels.  Temporal anti-aliasing uses it to find
 /// where the scene was in the previous frame.  Call once per frame.

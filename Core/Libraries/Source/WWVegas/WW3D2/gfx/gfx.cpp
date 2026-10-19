@@ -177,6 +177,21 @@ bool GfxUpscalerAvailable(int upscaler)
     return VK8_UpscalerAvailable(upscaler) != 0;
 }
 
+void GfxSetFrameGeneration(int mode)
+{
+    VK8_SetFrameGeneration(mode);
+}
+
+int GfxGetFrameGeneration()
+{
+    return VK8_GetFrameGeneration();
+}
+
+bool GfxFrameGenerationAvailable(int mode)
+{
+    return VK8_FrameGenerationAvailable(mode) != 0;
+}
+
 void GfxSetSceneCamera(const float view[16], const float projection[16], int x, int y, int width, int height)
 {
     VK8_SetSceneCamera(view, projection, x, y, width, height);

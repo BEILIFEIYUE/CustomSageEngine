@@ -593,6 +593,66 @@ extern "C" int VK8_ProbeDeviceInfo(VK8_DeviceInfo* out)
 
 namespace {
 
+// Frame generation (FSR 3, vk8_fsr.cpp) presents from queues of its own, all
+// distinct from ours: one that can present (the interface is composed on it
+// when it can also draw), one to acquire images on (no capability needed), and
+// optionally one for asynchronous compute.  Picked from the GPU's queue
+// families; none of them when the GPU lacks them (no frame generation then).
+struct FgQueueChoice {
+    bool     ok = false;
+    uint32_t presentFamily = 0, presentIndex = 0;
+    uint32_t acquireFamily = 0, acquireIndex = 0;
+    bool     compute = false;
+    uint32_t computeFamily = 0, computeIndex = 0;
+    uint32_t used[16] = {};   // queues asked for, per family
+};
+
+FgQueueChoice ChooseFgQueues()
+{
+    FgQueueChoice c;
+    uint32_t count = 0;
+    g_api.GetPhysicalDeviceQueueFamilyProperties(g.physicalDevice, &count, nullptr);
+    if (count == 0 || count > 16 || g.queueFamily >= count) return c;
+    VkQueueFamilyProperties fams[16] = {};
+    g_api.GetPhysicalDeviceQueueFamilyProperties(g.physicalDevice, &count, fams);
+    c.used[g.queueFamily] = 1;   // ours
+    auto take = [&](uint32_t family, uint32_t& index) -> bool {
+        if (c.used[family] >= fams[family].queueCount) return false;
+        index = c.used[family]++;
+        return true;
+    };
+    auto canPresent = [&](uint32_t family) -> bool {
+        VkBool32 yes = VK_FALSE;
+        return g_api.GetPhysicalDeviceSurfaceSupportKHR(g.physicalDevice, family, g.surface, &yes) == VK_SUCCESS && yes;
+    };
+    const VkQueueFlags gc = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+    // present: a second queue of our family, else a compute family that can present
+    bool present = take(g.queueFamily, c.presentIndex);
+    if (present) c.presentFamily = g.queueFamily;
+    for (uint32_t i = 0; i < count && !present; ++i) {
+        if (i == g.queueFamily || !(fams[i].queueFlags & gc) || !canPresent(i)) continue;
+        if (take(i, c.presentIndex)) { c.presentFamily = i; present = true; }
+    }
+    // image acquire: a transfer-only family first, then any without graphics, then ours
+    bool acquire = false;
+    for (uint32_t i = 0; i < count && !acquire; ++i) {
+        if ((fams[i].queueFlags & gc) || !(fams[i].queueFlags & VK_QUEUE_TRANSFER_BIT)) continue;
+        if (take(i, c.acquireIndex)) { c.acquireFamily = i; acquire = true; }
+    }
+    for (uint32_t i = 0; i < count && !acquire; ++i) {
+        if (fams[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) continue;
+        if (take(i, c.acquireIndex)) { c.acquireFamily = i; acquire = true; }
+    }
+    if (!acquire && take(g.queueFamily, c.acquireIndex)) { c.acquireFamily = g.queueFamily; acquire = true; }
+    // asynchronous compute (optional): a compute family without graphics
+    for (uint32_t i = 0; i < count && !c.compute; ++i) {
+        if ((fams[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !(fams[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) continue;
+        if (take(i, c.computeIndex)) { c.computeFamily = i; c.compute = true; }
+    }
+    c.ok = present && acquire;
+    return c;
+}
+
 bool CreateLogicalDevice(void)
 {
     const float priority = 1.0f;
@@ -601,6 +661,25 @@ bool CreateLogicalDevice(void)
     qci.queueFamilyIndex = g.queueFamily;
     qci.queueCount       = 1;
     qci.pQueuePriorities = &priority;
+
+    // Our queue, and frame generation's when FSR is there to use them.
+    FgQueueChoice fq;
+    if (FsrDllPresent()) fq = ChooseFgQueues();
+    static const float kPriorities[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    VkDeviceQueueCreateInfo qcis[16] = {};
+    uint32_t qciCount = 0;
+    if (fq.ok) {
+        for (uint32_t family = 0; family < 16; ++family) {
+            if (fq.used[family] == 0) continue;
+            VkDeviceQueueCreateInfo& q = qcis[qciCount++];
+            q.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+            q.queueFamilyIndex = family;
+            q.queueCount       = fq.used[family];
+            q.pQueuePriorities = kPriorities;
+        }
+    } else {
+        qcis[qciCount++] = qci;
+    }
 
     // Core features: only where the device has them.  The Vulkan 1.2/1.3 features
     // the renderer is built on were checked by SupportsVulkan13.
@@ -657,8 +736,8 @@ bool CreateLogicalDevice(void)
     dci.sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.pNext                   = &enable.f2;
     dci.pEnabledFeatures        = nullptr;   // carried by VkPhysicalDeviceFeatures2
-    dci.queueCreateInfoCount    = 1;
-    dci.pQueueCreateInfos       = &qci;
+    dci.queueCreateInfoCount    = qciCount;
+    dci.pQueueCreateInfos       = qcis;
     dci.enabledExtensionCount   = (uint32_t)(sizeof(kDeviceExtensions) / sizeof(kDeviceExtensions[0]));
     dci.ppEnabledExtensionNames = kDeviceExtensions;
 
@@ -673,6 +752,20 @@ bool CreateLogicalDevice(void)
         return false;
     }
     Trace("      6.3 device entry points resolved");
+
+    g.fgQueues = false;
+    g.fgPresentQueue = g.fgAcquireQueue = g.fgComputeQueue = VK_NULL_HANDLE;
+    if (fq.ok) {
+        g_api.GetDeviceQueue(g.device, fq.presentFamily, fq.presentIndex, &g.fgPresentQueue);
+        g_api.GetDeviceQueue(g.device, fq.acquireFamily, fq.acquireIndex, &g.fgAcquireQueue);
+        if (fq.compute) g_api.GetDeviceQueue(g.device, fq.computeFamily, fq.computeIndex, &g.fgComputeQueue);
+        g.fgPresentFamily = fq.presentFamily;
+        g.fgAcquireFamily = fq.acquireFamily;
+        g.fgComputeFamily = fq.computeFamily;
+        g.fgQueues = g.fgPresentQueue != VK_NULL_HANDLE && g.fgAcquireQueue != VK_NULL_HANDLE;
+        Trace("      6.3b frame generation queues: present %u.%u, acquire %u.%u, compute %s",
+              fq.presentFamily, fq.presentIndex, fq.acquireFamily, fq.acquireIndex, fq.compute ? "yes" : "none");
+    }
 
     g_api.GetPhysicalDeviceMemoryProperties(g.physicalDevice, &g.memProps);
     VkPhysicalDeviceProperties props = {};
@@ -825,6 +918,7 @@ void EnsureMsaaTargets(void)
 void DestroySwapchainResources(void)
 {
     if (g.device == VK_NULL_HANDLE) return;
+    FgWaitIdle();   // FSR's swapchain may still be presenting from our images
 
     // Pipelines are built for the swapchain's colour/depth formats.
     DestroyPipelines();
@@ -854,7 +948,8 @@ void DestroySwapchainResources(void)
     if (g.sceneMemory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, g.sceneMemory, nullptr); g.sceneMemory = VK_NULL_HANDLE; }
     DestroyMsaaTargets();
     if (g.swapchain != VK_NULL_HANDLE) {
-        g_api.DestroySwapchainKHR(g.device, g.swapchain, nullptr);
+        if (FgSwapchainActive()) FgDestroySwapchain(g.swapchain);
+        else g_api.DestroySwapchainKHR(g.device, g.swapchain, nullptr);
         g.swapchain = VK_NULL_HANDLE;
     }
     g.imageCount = 0;
@@ -978,7 +1073,11 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
     sci.clipped          = VK_TRUE;
     sci.oldSwapchain     = oldSwapchain;
 
-    if (g_api.CreateSwapchainKHR(g.device, &sci, nullptr, &g.swapchain) != VK_SUCCESS) {
+    // Frame generation: FSR's swapchain in place of ours (falls back to ours).
+    VkResult made = VK_ERROR_INITIALIZATION_FAILED;
+    if (FgSwapchainActive() || FgSwapchainWanted()) made = FgCreateSwapchain(sci, &g.swapchain);
+    if (made != VK_SUCCESS && !FgSwapchainActive()) made = g_api.CreateSwapchainKHR(g.device, &sci, nullptr, &g.swapchain);
+    if (made != VK_SUCCESS) {
         SetError("vkCreateSwapchainKHR failed (%ux%u fmt=%d)", extent.width, extent.height, (int)chosenFormat);
         g.swapchain = VK_NULL_HANDLE;
         return false;
@@ -1184,6 +1283,12 @@ bool RecreateSwapchain(void)
     VkSwapchainKHR old = g.swapchain;
     g.swapchain = VK_NULL_HANDLE;
     DestroySwapchainResources();
+    // FSR's swapchain cannot take over an old one: that goes first.
+    if (old != VK_NULL_HANDLE && (FgSwapchainActive() || FgSwapchainWanted())) {
+        if (FgSwapchainActive()) FgDestroySwapchain(old);
+        else g_api.DestroySwapchainKHR(g.device, old, nullptr);
+        old = VK_NULL_HANDLE;
+    }
 
     const bool ok = CreateSwapchain(old);
     if (old != VK_NULL_HANDLE) {
@@ -1360,6 +1465,11 @@ bool vk8::BeginFrame(void)
 {
     if (!g.ready) return false;
     if (g.frameOpen) return true;
+    if (g.swapchainStale) {
+        // Frame generation was switched on: FSR's swapchain in place of ours.
+        g.swapchainStale = false;
+        RecreateSwapchain();
+    }
 
     if (!WaitFrame(g.frameSerial, 1000000000ull /* 1s in ns */)) {
         ++g.acquireFails;
@@ -1590,6 +1700,15 @@ static void CompositeScene(void)
     ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
     g_api.CmdBeginRendering(cmd, &ri);
     if (post) RecordPostProcess(cmd);
+    if (post && PostHudlessWanted()) {
+        // Frame generation: a copy of the picture before the interface is drawn
+        // on it, for FSR to tell the interface apart (and not smear it).
+        g_api.CmdEndRendering(cmd);
+        PostCopyHudless(cmd, swap);
+        color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        g_api.CmdBeginRendering(cmd, &ri);
+    }
 
     // A new rendering scope: bound pipeline and sets stay valid, dynamic state is set again.
     g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
@@ -1607,8 +1726,16 @@ extern "C" void VK8_EndScene(void)
     }
 }
 
+// The layout a finished frame is handed to the present in: PRESENT_SRC for a
+// swapchain image; FSR's swapchain (frame generation) takes its images -- not
+// the display's -- as shader-readable, which it reads and copies them as.
+static VkImageLayout PresentLayout(void)
+{
+    return FgSwapchainActive() ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+}
+
 // Copies the just-rendered swapchain image into the capture buffer.  Recorded
-// after rendering ended and the image went to PRESENT_SRC layout.
+// after rendering ended and the image went to PresentLayout().
 static bool RecordCapture(VkCommandBuffer cmd)
 {
     const VkDeviceSize bytes = (VkDeviceSize)g.extent.width * g.extent.height * 4u;
@@ -1623,7 +1750,7 @@ static bool RecordCapture(VkCommandBuffer cmd)
     }
 
     ImageBarrier(cmd, g.images[g.frameImage], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
-                 VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 PresentLayout(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 
@@ -1644,7 +1771,7 @@ static bool RecordCapture(VkCommandBuffer cmd)
     toPresent.dstStageMask        = VK_PIPELINE_STAGE_2_NONE;
     toPresent.dstAccessMask       = VK_ACCESS_2_NONE;
     toPresent.oldLayout           = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toPresent.newLayout           = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    toPresent.newLayout           = PresentLayout();
     toPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     toPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     toPresent.image               = g.images[g.frameImage];
@@ -2168,7 +2295,7 @@ static int PresentImpl(void)
 
     g_api.CmdEndRendering(cmd);
     ImageBarrier(cmd, g.images[imageIndex], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
-                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, PresentLayout(),
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
     const unsigned frameNumber = g.presentCount + 1;
@@ -2217,6 +2344,9 @@ static int PresentImpl(void)
             if (dump) WriteCaptureBmp(frameNumber);
         }
     }
+
+    // Frame generation on or off for this frame (FSR's swapchain).
+    if (FgSwapchainActive()) FgBeforePresent(serial, PostHudlessImage(serial));
 
     VkPresentInfoKHR pi = {};
     pi.sType              = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -2285,6 +2415,7 @@ extern "C" void VK8_Shutdown(void)
             g.allocatedCommandBuffers = 0;
         }
         DestroySwapchainResources();
+        FgShutdown();   // FSR's frame generation and swapchain contexts
         SlShutdown();   // Streamline before the device it works with
         if (g_api.DestroyDevice) g_api.DestroyDevice(g.device, nullptr);
         g.device = VK_NULL_HANDLE;

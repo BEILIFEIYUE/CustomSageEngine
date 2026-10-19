@@ -810,8 +810,9 @@ static Int upscalerFromString(const AsciiString& choice)
 }
 
 // applyRenderScaleOption =====================================================
-/** -renderScale / -upscaler on the command line, else RenderScale / Upscaler in Options.ini: the 3D
-  * scene's size relative to the window, and what brings it up to the window's size (with TAA). */
+/** -renderScale / -upscaler / -frameGen on the command line, else RenderScale / Upscaler /
+  * FrameGeneration in Options.ini: the 3D scene's size relative to the window, what brings it up to
+  * the window's size, and frame generation (all with TAA). */
 //=============================================================================
 static void applyRenderScaleOption()
 {
@@ -834,6 +835,20 @@ static void applyRenderScaleOption()
 			upscalerChoice = it->second;
 	}
 	GfxSetUpscaler(upscalerFromString(upscalerChoice));
+
+	AsciiString frameGenChoice = TheGlobalData->m_frameGeneration;
+	if (frameGenChoice.isEmpty())
+	{
+		OptionPreferences::const_iterator it = prefs.find("FrameGeneration");
+		if (it != prefs.end())
+			frameGenChoice = it->second;
+	}
+	Int frameGen = VK8_FRAMEGEN_OFF;
+	if (frameGenChoice.compareNoCase("fsr") == 0)
+		frameGen = VK8_FRAMEGEN_FSR;
+	else if (frameGenChoice.compareNoCase("dlss") == 0)
+		frameGen = VK8_FRAMEGEN_DLSS;
+	GfxSetFrameGeneration(frameGen);
 }
 
 //=============================================================================

@@ -136,6 +136,21 @@ void VK8_SetUpscaler(int upscaler);
 int  VK8_GetUpscaler(void);              // the one in use
 int  VK8_UpscalerAvailable(int upscaler);
 
+// Frame generation (OpenCNC): a frame made up between every two the game draws,
+// with VK8_AA_TAA.  FSR 3 replaces the swapchain with its own (it paces the
+// presents); asked for before VK8_Init it is ready from the start, later it
+// takes effect with the next swapchain.  Can be switched off and on between
+// frames.  Unavailable ones are simply off.
+typedef enum VK8_FrameGeneration {
+    VK8_FRAMEGEN_OFF  = 0,
+    VK8_FRAMEGEN_FSR  = 1,
+    VK8_FRAMEGEN_DLSS = 2
+} VK8_FrameGeneration;
+void     VK8_SetFrameGeneration(int mode);
+int      VK8_GetFrameGeneration(void);              // the one in use
+int      VK8_FrameGenerationAvailable(int mode);
+unsigned VK8_DisplayedFrameCount(void);             // frames shown, made up ones included
+
 // The main 3D camera of this frame, for temporal anti-aliasing: its D3D view and
 // projection matrices (row-major, row vectors) and the viewport it draws into
 // (pixels).  Call once per frame before VK8_EndScene; a frame without a call

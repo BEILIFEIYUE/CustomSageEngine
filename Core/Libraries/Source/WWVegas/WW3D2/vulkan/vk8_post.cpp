@@ -136,6 +136,17 @@ struct PostState {
     VK8_Upscaler          upscaler = VK8_UPSCALER_TAAU;    // ... by which
     bool                  upscaleHistory = false;          // the same upscaler did the last frame
     unsigned              fsrJitterIndex = 0;
+
+    // --- frame generation (FSR 3) ---
+    bool                  fgFrame = false;                 // its inputs are made this frame
+    bool                  fgPrepared = false;              // its prepare pass was recorded
+    VkImage               hudless = VK_NULL_HANDLE;        // the picture before the interface
+    VkImageView           hudlessView = VK_NULL_HANDLE;
+    VkDeviceMemory        hudlessMemory = VK_NULL_HANDLE;
+    VkExtent2D            hudlessExtent = { 0, 0 };
+    VkFormat              hudlessFormat = VK_FORMAT_UNDEFINED;
+    uint64_t              hudlessSerial = 0;               // the frame it holds
+    UpscaleImage          hudlessImage;
     LARGE_INTEGER         lastFrameStart = {};             // frame time (FSR)
     float                 frameMs = 16.7f;
 
@@ -685,7 +696,35 @@ void RecordPass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkPipeline
 // or their debug view.
 bool VelocityWanted()
 {
-    return Tuning().mvDebug > 0.5f || VK8_GetUpscaler() != VK8_UPSCALER_TAAU;
+    return Tuning().mvDebug > 0.5f || VK8_GetUpscaler() != VK8_UPSCALER_TAAU || FgActive();
+}
+
+void DestroyHudless()
+{
+    DestroyTarget(p.hudless, p.hudlessView, p.hudlessMemory);
+    p.hudlessExtent = { 0, 0 };
+    p.hudlessSerial = 0;
+}
+
+// The image the picture before the interface is copied into, at the
+// swapchain's size and format.
+bool EnsureHudless()
+{
+    if (p.hudless != VK_NULL_HANDLE && p.hudlessExtent.width == g.extent.width &&
+        p.hudlessExtent.height == g.extent.height && p.hudlessFormat == g.swapchainFormat) return true;
+    DestroyHudless();
+    // (FSR copies it as well as reading it.)
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (!CreateTarget(g.swapchainFormat, usage, p.hudless, p.hudlessView, p.hudlessMemory)) {
+        SetError("post: creating the hudless image (%ux%u) failed", g.extent.width, g.extent.height);
+        DestroyHudless();
+        return false;
+    }
+    p.hudlessExtent = g.extent;
+    p.hudlessFormat = g.swapchainFormat;
+    p.hudlessImage  = { p.hudless, p.hudlessView, p.hudlessMemory, p.hudlessFormat, usage };
+    Trace("  hudless image %ux%u (frame generation)", g.extent.width, g.extent.height);
+    return true;
 }
 
 // The full motion vector image, at the swapchain's size (the scene's part is
@@ -899,7 +938,7 @@ bool RecordTaa(VkCommandBuffer cmd)
         }
     }
     VkImageLayout depthLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    if (p.upscaleFrame && p.velocityFrame) {
+    if ((p.upscaleFrame || p.fgFrame) && p.velocityFrame) {
         // FSR / DLSS read the depth as a shader-readable image.
         ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -925,11 +964,16 @@ bool RecordTaa(VkCommandBuffer cmd)
         in.fovY       = p.camera.fovY;
         in.sharpness  = Tuning().upscaleSharpen;
         FillUpscaleCamera(in, cameraKnown);
-        const UpscaleImage output = { p.upscaleOutput, p.upscaleOutputView, p.upscaleOutputMemory, kUpscaleOutputFormat, kUpscaleOutputUsage };
-        p.upscaleHistory = p.upscaler == VK8_UPSCALER_DLSS ? DlssDispatch(cmd, in, output) : FsrDispatch(cmd, in, output);
-        if (!p.upscaleHistory) p.upscaleFrame = false;   // (the screen shows the plain scene this frame)
+        if (p.upscaleFrame) {
+            const UpscaleImage output = { p.upscaleOutput, p.upscaleOutputView, p.upscaleOutputMemory, kUpscaleOutputFormat, kUpscaleOutputUsage };
+            p.upscaleHistory = p.upscaler == VK8_UPSCALER_DLSS ? DlssDispatch(cmd, in, output) : FsrDispatch(cmd, in, output);
+            if (!p.upscaleHistory) p.upscaleFrame = false;   // (the screen shows the plain scene this frame)
+        }
+        // Frame generation's inputs for this frame (the serial it gets when submitted).
+        if (p.fgFrame) p.fgPrepared = FgPrepare(cmd, in, g.frameSerial + 1);
     } else {
         p.upscaleFrame = false;
+        p.fgFrame = false;
     }
     ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
                  depthLayout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -962,6 +1006,8 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     const bool wasUpscaled = p.upscaleFrame;
     const VK8_Upscaler wasUpscaler = p.upscaler;
     p.upscaleFrame = false;
+    p.fgFrame = false;
+    p.fgPrepared = false;
     if (g.streamline) SlBeginFrame();   // Streamline counts frames whatever the upscaler
     {
         LARGE_INTEGER now, freq;
@@ -1016,6 +1062,9 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
         p.upscaler = VK8_UPSCALER_TAAU;
     }
     if (p.upscaleFrame != wasUpscaled || p.upscaler != wasUpscaler) p.upscaleHistory = false;
+    // Frame generation's inputs (depth, motion vectors) and the hudless copy.
+    p.fgFrame = FgActive() && p.velocityFrame && EnsureHudless();
+    if (!FgActive() && p.hudless != VK_NULL_HANDLE) DestroyHudless();
     p.taaFrame = true;
     g.motionPass = g.enabledFeatures.independentBlend == VK_TRUE;
     // Render scale: the scene is drawn smaller and the TAA pass brings it up.
@@ -1198,6 +1247,7 @@ void vk8::DestroyPostTargets()
     DestroyUpscaleOutput();
     FsrDestroy();
     DlssRelease();
+    DestroyHudless();
     p.boundView = VK_NULL_HANDLE;   // the scene image may be recreated as well
 }
 
@@ -1257,6 +1307,74 @@ extern "C" int VK8_UpscalerAvailable(int upscaler)
         case VK8_UPSCALER_DLSS: return g.depthSampleable && DlssAvailable() ? 1 : 0;
         default:                return 0;
     }
+}
+
+// --- frame generation -------------------------------------------------------------
+bool vk8::PostHudlessWanted()
+{
+    return p.fgPrepared && p.hudless != VK_NULL_HANDLE;
+}
+
+void vk8::PostCopyHudless(VkCommandBuffer cmd, VkImage swapImage)
+{
+    ImageBarrier(cmd, swapImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    // Its last contents were read when the previous frame was presented.
+    ImageBarrier(cmd, p.hudless, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageCopy region = {};
+    region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.layerCount = 1;
+    region.dstSubresource = region.srcSubresource;
+    region.extent = { g.extent.width, g.extent.height, 1 };
+    g_api.CmdCopyImage(cmd, swapImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       p.hudless, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    ImageBarrier(cmd, p.hudless, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    ImageBarrier(cmd, swapImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    p.hudlessSerial = g.frameSerial + 1;
+}
+
+const UpscaleImage* vk8::PostHudlessImage(uint64_t serial)
+{
+    return (p.hudless != VK_NULL_HANDLE && p.hudlessSerial == serial) ? &p.hudlessImage : nullptr;
+}
+
+extern "C" void VK8_SetFrameGeneration(int mode)
+{
+    g.frameGen = (mode >= VK8_FRAMEGEN_OFF && mode <= VK8_FRAMEGEN_DLSS) ? mode : VK8_FRAMEGEN_OFF;
+    // Switched on after the swapchain was made: FSR's swapchain at the next frame.
+    if (g.ready && g.frameGen == VK8_FRAMEGEN_FSR && !FgSwapchainActive() && FgSwapchainWanted())
+        g.swapchainStale = true;
+}
+
+extern "C" int VK8_GetFrameGeneration(void)
+{
+    return FgActive() ? VK8_FRAMEGEN_FSR : VK8_FRAMEGEN_OFF;
+}
+
+extern "C" int VK8_FrameGenerationAvailable(int mode)
+{
+    switch (mode) {
+        case VK8_FRAMEGEN_OFF: return 1;
+        case VK8_FRAMEGEN_FSR: return g.depthSampleable && FgAvailable() ? 1 : 0;
+        default:               return 0;   // DLSS frame generation: later
+    }
+}
+
+extern "C" unsigned VK8_DisplayedFrameCount(void)
+{
+    return FgSwapchainActive() ? FgDisplayedFrames() : g.presentCount;
 }
 
 extern "C" float VK8_GetRenderScale(void)

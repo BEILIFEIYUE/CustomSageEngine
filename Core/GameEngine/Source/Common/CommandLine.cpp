@@ -522,6 +522,18 @@ Int parseUpscaler(char *args[], int num)
 	return 1;
 }
 
+// OpenCNC: -frameGen <off | fsr | dlss>: a frame made up between every two drawn, with temporal AA
+// (overrides FrameGeneration in Options.ini); one this computer cannot use is off.
+Int parseFrameGeneration(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_frameGeneration = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // OpenCNC: -aa <none|fxaa|smaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
 Int parseAntiAliasing(char *args[], int num)
 {
@@ -1550,6 +1562,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-aa", parseAntiAliasing },
 	{ "-renderScale", parseRenderScale },
 	{ "-upscaler", parseUpscaler },
+	{ "-frameGen", parseFrameGeneration },
 	{ "-yres", parseYRes },
 	{ "-fullVersion", parseFullVersion },
 	{ "-particleEdit", parseParticleEdit },
