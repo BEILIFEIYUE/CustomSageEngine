@@ -1384,8 +1384,11 @@ void WaterRenderObjClass::loadSetting( Setting *setting, TimeOfDay timeOfDay )
 
 	// texelss per unit
 	setting->skyTexelsPerUnit = WaterSettings[ timeOfDay ].m_skyTexelsPerUnit;
-	setting->waterTexture->Get_Level_Description( surfaceDesc, 0 );
-	setting->skyTexelsPerUnit /= (Real)surfaceDesc.Width;
+	if ( setting->waterTexture )	// OpenCNC: Red Alert 3 mode has no WaterSet (its water comes in R3)
+	{
+		setting->waterTexture->Get_Level_Description( surfaceDesc, 0 );
+		setting->skyTexelsPerUnit /= (Real)surfaceDesc.Width;
+	}
 
 	// water repeat
 	setting->waterRepeatCount = WaterSettings[ timeOfDay ].m_waterRepeatCount;

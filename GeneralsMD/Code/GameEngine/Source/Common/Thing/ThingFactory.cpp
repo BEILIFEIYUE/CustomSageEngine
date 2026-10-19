@@ -243,7 +243,8 @@ void ThingFactory::reset()
 
 	// TheSuperHackers @bugfix Caball009 25/12/2025 Avoid mismatches by making m_nextTemplateID unique for a single match instead of unique since game launch.
 	DEBUG_ASSERTCRASH(m_firstTemplate && m_firstTemplate->getTemplateID() == m_templateHashMap.size(), ("Template ID is unexpected after deleting overrides"));
-	m_nextTemplateID = static_cast<UnsignedShort>(m_firstTemplate->getTemplateID() + 1);
+	// OpenCNC: no templates at all is possible in Red Alert 3 mode before its objects are imported
+	m_nextTemplateID = m_firstTemplate ? static_cast<UnsignedShort>(m_firstTemplate->getTemplateID() + 1) : 1;
 }
 
 //-------------------------------------------------------------------------------------------------

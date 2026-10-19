@@ -342,7 +342,9 @@ void GameClient::init()
 	}
 
 	// create the window manager
-	TheWindowManager = TheGlobalData->m_headless ? NEW GameWindowManagerDummy : createWindowManager();
+	// OpenCNC: Red Alert 3 mode has none of Zero Hour's window layouts; its interface comes later
+	// (R7), so the windows the game asks for are invisible stand-ins, as in a headless game
+	TheWindowManager = (TheGlobalData->m_headless || TheGlobalData->m_ra3Only) ? NEW GameWindowManagerDummy : createWindowManager();
 	if( TheWindowManager )
 	{
 

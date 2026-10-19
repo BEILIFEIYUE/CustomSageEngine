@@ -271,6 +271,12 @@ File * ArchiveFileSystem::openFile(const Char *filename, Int access, FileInstanc
 	return archive->openFile(filename, access);
 }
 
+AsciiString ArchiveFileSystem::getArchivePathForFile(const AsciiString& filename) const
+{
+	ArchiveFile* archive = getArchiveFile(filename, 0);
+	return archive ? archive->getName() : AsciiString::TheEmptyString;
+}
+
 Bool ArchiveFileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo, FileInstance instance) const
 {
 	if (fileInfo == nullptr) {

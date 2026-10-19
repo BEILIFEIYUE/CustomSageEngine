@@ -62,6 +62,20 @@ void BIGFileSystem::init() {
 	loadArchiveFilesFromDirectory("", "*.big");
 
 #if RTS_ZEROHOUR
+	// OpenCNC: no Zero Hour data in the game folder (INIZH.big holds its INI files): the game runs on
+	// Red Alert 3's data (-ra3game) and OpenCNC's own base data (GeneralsMD/RA3Base), so the
+	// original Generals archives are not wanted either
+	Bool zeroHour = FALSE;
+	for (ArchiveFileMap::const_iterator it = m_archiveFileMap.begin(); it != m_archiveFileMap.end(); ++it)
+		if (it->first.endsWithNoCase("INIZH.big"))
+			zeroHour = TRUE;
+	if (!zeroHour)
+	{
+		DEBUG_LOG(("BIGFileSystem::init - no Zero Hour data here: Red Alert 3 mode"));
+		TheWritableGlobalData->m_ra3Only = TRUE;
+		return;
+	}
+
     // load original Generals assets
     AsciiString installPath;
     GetStringFromGeneralsRegistry("", "InstallPath", installPath );

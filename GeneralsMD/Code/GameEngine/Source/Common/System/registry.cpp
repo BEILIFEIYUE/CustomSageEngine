@@ -33,6 +33,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/Registry.h"
+#include "Common/GlobalData.h"
 
 #ifndef KEY_WOW64_32KEY
 #define KEY_WOW64_32KEY 0x0200   // older SDKs (VC6) lack it; 32-bit Windows ignores it
@@ -175,6 +176,14 @@ Bool GetUnsignedIntFromRegistry(AsciiString path, AsciiString key, UnsignedInt& 
 
 AsciiString GetRegistryLanguage()
 {
+	// OpenCNC: in Red Alert 3 mode the language is the one of the Red Alert 3 data (-ra3lang)
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		AsciiString lang = TheGlobalData->m_ra3Language;
+		lang.toLower();
+		return lang.startsWith("chinese") ? AsciiString("chinese") : AsciiString("english");
+	}
+
 	static Bool cached = FALSE;
 	// NOTE: static causes a memory leak, but we have to keep it because the value is cached.
 	static AsciiString val = "english";

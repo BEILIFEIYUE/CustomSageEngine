@@ -57,6 +57,10 @@
 
 #include "Lib/PathUtil.h"
 
+#include <mutex>
+#include <set>
+#include <string>
+
 
 DECLARE_PERF_TIMER(FileSystem)
 
@@ -173,6 +177,44 @@ void		FileSystem::reset()
 // FileSystem::open
 //============================================================================
 
+//============================================================================
+// OpenCNC: OPENCNC_FILE_LOG=<file> lists every file the game asks for, once, and where it
+// came from (a local file, an archive, a decoded Red Alert 3 sound, or nowhere); directory
+// listings too. Used to find what the game still reads from Zero Hour's data.
+//============================================================================
+namespace
+{
+FILE *fileLog()
+{
+	static FILE *s_log = nullptr;
+	static bool s_checked = false;
+	if (!s_checked)
+	{
+		s_checked = true;
+		if (const char *path = getenv("OPENCNC_FILE_LOG"))
+			s_log = fopen(path, "w");
+	}
+	return s_log;
+}
+
+void logFileAccess(const char *what, const char *name, const char *where)
+{
+	FILE *log = fileLog();
+	if (log == nullptr || name == nullptr)
+		return;
+	static std::set<std::string> s_seen;
+	static std::mutex s_mutex;
+	std::lock_guard<std::mutex> lock(s_mutex);
+	std::string key = std::string(what) + "|" + name;
+	for (char &c : key)
+		c = (char)tolower((unsigned char)c);
+	if (!s_seen.insert(key).second)
+		return;
+	fprintf(log, "%s\t%s\t%s\n", what, name, where);
+	fflush(log);
+}
+}
+
 File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize, FileInstance instance )
 {
 	USE_PERF_TIMER(FileSystem)
@@ -219,9 +261,25 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 
 	// OpenCNC: a Red Alert 3 sound named like a WAV file (Common/SageAssetManager.h); only asked
 	// when no real file has that name
+	Bool virtualFile = FALSE;
 	if ( file == nullptr && instance == 0 && TheSageAssetManager != nullptr )
 	{
 		file = TheSageAssetManager->openAudioFile( filename );
+		virtualFile = file != nullptr;
+	}
+
+	if ( fileLog() != nullptr )
+	{
+		AsciiString where = "missing";
+		if ( virtualFile )
+			where = "ra3 sound";
+		else if ( file != nullptr )
+		{
+			where = TheArchiveFileSystem ? TheArchiveFileSystem->getArchivePathForFile( AsciiString( filename ) ) : AsciiString::TheEmptyString;
+			if ( where.isEmpty() )
+				where = "local";
+		}
+		logFileAccess( "open", filename, where.str() );
 	}
 
 	return file;
@@ -234,6 +292,11 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 Bool FileSystem::doesFileExist(const Char *filename, FileInstance instance) const
 {
 	USE_PERF_TIMER(FileSystem)
+	if ( fileLog() != nullptr && instance == 0 )
+	{
+		const Bool found = TheLocalFileSystem->doesFileExist(filename) || TheArchiveFileSystem->doesFileExist(filename, 0);
+		logFileAccess( "exists", filename, found ? "yes" : "no" );
+	}
 
 #if ENABLE_FILESYSTEM_EXISTENCE_CACHE
 	{
@@ -296,6 +359,14 @@ void FileSystem::getFileListInDirectory(const AsciiString& directory, const Asci
 	USE_PERF_TIMER(FileSystem)
 	TheLocalFileSystem->getFileListInDirectory(AsciiString::TheEmptyString, directory, searchName, filenameList, searchSubdirectories);
 	TheArchiveFileSystem->getFileListInDirectory(AsciiString::TheEmptyString, directory, searchName, filenameList, searchSubdirectories);
+	if ( fileLog() != nullptr )
+	{
+		char count[32];
+		snprintf( count, sizeof(count), "%u files", (unsigned)filenameList.size() );
+		AsciiString what = directory;
+		what.concat( searchName );
+		logFileAccess( "list", what.str(), count );
+	}
 }
 
 //============================================================================

@@ -564,10 +564,10 @@ void IMEManager::init()
 	m_oldContext = ImmGetContext( ApplicationHWnd );
 	m_disabled = 0;
 	m_candidateWindow = TheWindowManager->winCreateFromScript( "IMECandidateWindow.wnd");
-	m_candidateWindow->winSetStatus(WIN_STATUS_ABOVE);
 
-	if ( m_candidateWindow )
+	if ( m_candidateWindow )	// OpenCNC: Red Alert 3 mode has no Zero Hour window layouts
 	{
+		m_candidateWindow->winSetStatus(WIN_STATUS_ABOVE);
 		m_candidateWindow->winHide( TRUE );
 
 		// find text area window

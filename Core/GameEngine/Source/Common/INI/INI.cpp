@@ -38,6 +38,7 @@
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
+#include "Common/GlobalData.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
@@ -221,6 +222,14 @@ UnsignedInt INI::loadFileDirectory( AsciiString fileDirName, INILoadType loadTyp
 	const Bool expectFileFound = (loadFlags & LoadFlags_ExpectFileFound) != 0;
 	if (expectFileFound && filesRead == 0)
 	{
+#if RTS_ZEROHOUR
+		// OpenCNC: in Red Alert 3 mode the base data has only what the game needs (GeneralsMD/RA3Base)
+		if (TheGlobalData && TheGlobalData->m_ra3Only)
+		{
+			fprintf(stderr, "[ra3only] no INI files for %s\n", fileDirName.str());
+			return filesRead;
+		}
+#endif
 		throw INI_CANT_OPEN_FILE;
 	}
 
