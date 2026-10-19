@@ -230,12 +230,16 @@ void PlayerList::newGame()
 	{
 		assignSlotIndices(*TheGameInfo);
 	}
+
+	// How this game's per-player data is saved and CRC'd (original layout up to 16 players).
+	Xfer::setLayoutPlayerCount(m_playerCount);
 }
 
 //-----------------------------------------------------------------------------
 void PlayerList::init()
 {
 	m_playerCount = 1;
+	Xfer::setLayoutPlayerCount(m_playerCount);
 	m_players[0]->init(nullptr);
 
 	for (int i = 1; i < MAX_PLAYER_COUNT; i++)

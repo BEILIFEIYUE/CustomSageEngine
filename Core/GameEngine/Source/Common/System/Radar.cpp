@@ -1386,11 +1386,13 @@ void Radar::xfer( Xfer *xfer )
 	}
 	else
 	{
-		static_assert(sizeof(m_radarHidden) == 16, "Increase version if size changes");
-		xfer->xferUser(&m_radarHidden, sizeof(m_radarHidden));
+		// OpenCNC: one entry per player in the game's player layout (16 entries, as
+		// in version 2 saves, for games of up to 16 players).
+		static_assert(sizeof(m_radarHidden) == MAX_PLAYER_COUNT, "Increase version if size changes");
+		xfer->xferPlayerArray(m_radarHidden, sizeof(m_radarHidden[0]));
 
-		static_assert(sizeof(m_radarForceOn) == 16, "Increase version if size changes");
-		xfer->xferUser(&m_radarForceOn, sizeof(m_radarForceOn));
+		static_assert(sizeof(m_radarForceOn) == MAX_PLAYER_COUNT, "Increase version if size changes");
+		xfer->xferPlayerArray(m_radarForceOn, sizeof(m_radarForceOn[0]));
 	}
 
 	// save our local object list

@@ -4387,7 +4387,7 @@ void Player::xfer( Xfer *xfer )
 		m_listInScoreScreen = TRUE;
 	}
 	// attacked by
-	xfer->xferUser( m_attackedBy, sizeof( Bool ) * MAX_PLAYER_COUNT );
+	xfer->xferPlayerArray( m_attackedBy, sizeof( Bool ) );
 
 	// cash bounty percent
 	xfer->xferReal( &m_cashBountyPercent );

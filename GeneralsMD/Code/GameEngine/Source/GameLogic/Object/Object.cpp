@@ -4225,7 +4225,7 @@ void Object::xfer( Xfer *xfer )
 	xfer->xferSnapshot( m_partitionLastShroud );
 
 	// vision spied by
-	xfer->xferUser( m_visionSpiedBy, sizeof( Int ) * MAX_PLAYER_COUNT );
+	xfer->xferPlayerArray( m_visionSpiedBy, sizeof( Int ) );
 
 	// vision spied by mask
 	xfer->xferPlayerMask( &m_visionSpiedMask );

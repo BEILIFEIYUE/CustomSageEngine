@@ -105,23 +105,25 @@ inline Real ConvertAngularVelocityInDegreesPerSecToRadsPerFrame(Real degPerSec)
 // ----------------------------------------------------------------------------------------------
 enum
 {
-	MAX_PLAYER_COUNT = 16											///< max number of Players.
+	MAX_PLAYER_COUNT = 32,										///< max number of Players (OpenCNC: 32, the original game had 16).
+	LEGACY_PLAYER_COUNT = 16									///< the original MAX_PLAYER_COUNT, see below
 };
 
 // ----------------------------------------------------------------------------------------------
 /**
 	a bitmask that can uniquely represent each player.
 
-	OpenCNC: 32 bits wide, so MAX_PLAYER_COUNT can grow past 16 (6v6).  Saves and CRCs still store
-	the mask in 16 bits (Xfer::xferPlayerMask) while MAX_PLAYER_COUNT is 16; raising it must change
-	that format behind a version.  (The old "#if MAX_PLAYER_COUNT <= 16" never tested anything: the
-	preprocessor does not see enum values.)
+	OpenCNC: 32 bits wide, one bit per player (MAX_PLAYER_COUNT is 32).  A game with at most
+	LEGACY_PLAYER_COUNT players keeps the original 16-bit masks and 16-entry per-player arrays in
+	its saves and CRCs (Xfer::getPlayerLayoutCount), so old replays stay in sync and its saves keep
+	their original bytes; only larger games store 32.  (The old "#if MAX_PLAYER_COUNT <= 16" never
+	tested anything: the preprocessor does not see enum values.)
 */
 typedef UnsignedInt PlayerMaskType;
 const PlayerMaskType PLAYERMASK_NONE = 0x0;
 const PlayerMaskType PLAYERMASK_ALL = (MAX_PLAYER_COUNT >= 32) ? 0xffffffffu : ((1u << MAX_PLAYER_COUNT) - 1u);
 static_assert(MAX_PLAYER_COUNT <= sizeof(PlayerMaskType) * 8, "PlayerMaskType has too few bits for MAX_PLAYER_COUNT");
-static_assert(MAX_PLAYER_COUNT <= 16, "raising MAX_PLAYER_COUNT needs a new player mask format in Xfer::xferPlayerMask");
+static_assert(LEGACY_PLAYER_COUNT == 16 && LEGACY_PLAYER_COUNT <= MAX_PLAYER_COUNT, "the legacy save/CRC layout is the original 16 players");
 
 // ----------------------------------------------------------------------------------------------
 enum

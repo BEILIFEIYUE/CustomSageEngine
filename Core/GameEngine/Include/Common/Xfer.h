@@ -176,8 +176,24 @@ public:
 	virtual void xferScienceVec( ScienceVec *scienceVec );
 	virtual void xferKindOf( KindOfType *kindOfData );
 	virtual void xferUpgradeMask( UpgradeMaskType *upgradeMaskData );
-	virtual void xferPlayerMask( PlayerMaskType *playerMaskData );	///< stored in 16 bits, as the original game did
+	virtual void xferPlayerMask( PlayerMaskType *playerMaskData );	///< 16 bits in the legacy player layout, 32 otherwise
 	virtual void xferUser( void *data, Int dataSize );
+
+	// OpenCNC: per-player data (MAX_PLAYER_COUNT entries in memory).  A game with at most
+	// LEGACY_PLAYER_COUNT players stores it exactly as the original game did -- 16-bit player
+	// masks, 16-entry arrays -- so its saves and CRCs keep the original bytes; a larger game
+	// stores MAX_PLAYER_COUNT entries.  The player list sets the game's player count once its
+	// players exist, before anything per-player is saved, loaded or CRC'd; loading uses the same
+	// rule (the map, and so the player count, is set up before a save's blocks are read).
+	static void setLayoutPlayerCount( Int playerCount );
+	static Bool isWidePlayerLayout();			///< more than LEGACY_PLAYER_COUNT players
+	static Int getPlayerLayoutCount();			///< per-player entries stored: LEGACY_PLAYER_COUNT or MAX_PLAYER_COUNT
+	/// A per-player array of 'elementSize'-byte entries: getPlayerLayoutCount() of them are
+	/// stored; on load the remaining entries keep their values.
+	void xferPlayerArray( void *data, Int elementSize );
+	/// The stored length of a per-player array whose length is part of the stream:
+	/// getPlayerLayoutCount() when saving; on load the stored value, checked against MAX_PLAYER_COUNT.
+	void xferPlayerArrayLength( UnsignedShort *length );
 	virtual void xferMatrix3D( Matrix3D* mtx );
 	virtual void xferMapName( AsciiString *mapNameData );
 

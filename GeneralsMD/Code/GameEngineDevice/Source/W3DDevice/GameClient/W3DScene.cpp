@@ -1352,7 +1352,8 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 {
 	RenderObjClass *robj;
 	Drawable *draw;
-	RenderObjClass *playerObjects[MAX_PLAYER_COUNT][MAX_VISIBLE_OCCLUDED_PLAYER_OBJECTS];
+	// OpenCNC: static, at 32 players this is 128 KB (too much for the stack); only the render thread uses it.
+	static RenderObjClass *playerObjects[MAX_PLAYER_COUNT][MAX_VISIBLE_OCCLUDED_PLAYER_OBJECTS];
 	RenderObjClass **lastPlayerObject[MAX_PLAYER_COUNT];
 	Int playerColorIndex[MAX_PLAYER_COUNT];
 	Int visiblePlayerColors[MAX_PLAYER_COUNT];	///<color assigned to each of the visible players
@@ -1419,7 +1420,13 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 			if ((numObjects=lastPlayerObject[k]-&playerObjects[k][0]) != 0)
 			{
 				//this player has some objects so draw them using his color index.
-				if (playerColorIndex[k]==-1)	//color index not assigned yet?
+				if (playerColorIndex[k]==-1 && usedPlayerColorIndex >= (1<<NUMBER_PLAYER_COLOR_BITS))
+				{
+					// OpenCNC: the stencil holds 4 bits of colour index (15 colours).  With more
+					// players than that on screen behind buildings, the rest get no silhouette.
+					playerColorIndex[k]=0;
+				}
+				else if (playerColorIndex[k]==-1)	//color index not assigned yet?
 				{
 					//assign a new color index to this player
 					playerColorIndex[k]=playerIndexToColorIndex(usedPlayerColorIndex++);

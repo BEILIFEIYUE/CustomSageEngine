@@ -498,7 +498,7 @@ void ScoreKeeper::xfer( Xfer *xfer )
 	xfer->xferInt( &m_totalMoneySpent );
 
 	// units destroyed
-	xfer->xferUser( m_totalUnitsDestroyed, sizeof( Int ) * MAX_PLAYER_COUNT );
+	xfer->xferPlayerArray( m_totalUnitsDestroyed, sizeof( Int ) );
 
 	// units built
 	xfer->xferInt( &m_totalUnitsBuilt );
@@ -507,7 +507,7 @@ void ScoreKeeper::xfer( Xfer *xfer )
 	xfer->xferInt( &m_totalUnitsLost );
 
 	// buildings destroyed
-	xfer->xferUser( m_totalBuildingsDestroyed, sizeof( Int ) * MAX_PLAYER_COUNT );
+	xfer->xferPlayerArray( m_totalBuildingsDestroyed, sizeof( Int ) );
 
 	// buildings built
 	xfer->xferInt( &m_totalBuildingsBuilt );
@@ -531,15 +531,8 @@ void ScoreKeeper::xfer( Xfer *xfer )
 	xferObjectCountMap( xfer, &m_objectsBuilt );
 
 	// objects destroyed
-	UnsignedShort destroyedArraySize = MAX_PLAYER_COUNT;
-	xfer->xferUnsignedShort( &destroyedArraySize );
-	if( destroyedArraySize != MAX_PLAYER_COUNT )
-	{
-
-		DEBUG_CRASH(( "ScoreKeeper::xfer - size of objects destroyed array has changed" ));
-		throw SC_INVALID_DATA;
-
-	}
+	UnsignedShort destroyedArraySize;
+	xfer->xferPlayerArrayLength( &destroyedArraySize );
 	for( UnsignedShort i = 0; i < destroyedArraySize; ++i )
 	{
 

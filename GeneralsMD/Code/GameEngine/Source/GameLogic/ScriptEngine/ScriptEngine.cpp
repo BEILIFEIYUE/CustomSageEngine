@@ -5765,7 +5765,10 @@ Player *ScriptEngine::getCurrentPlayer()
 void ScriptEngine::clearFlag(const AsciiString &name)
 {
 	Int j;
-	for (j=0; j<MAX_PLAYER_COUNT; j++) {
+	// OpenCNC: the per-player flags of the original 16 players, or of all 32 in larger games
+	// (clearing "Flag1" also clears "Flag10".."Flag115"; going to 31 in a small game could hit a real flag).
+	const Int flagPlayerCount = Xfer::getPlayerLayoutCount();
+	for (j=0; j<flagPlayerCount; j++) {
 		AsciiString modName;
 		modName.format("%s%d", name.str(), j);
 		// Note - flags start at 1.  0 means not assigned.
@@ -9110,67 +9113,32 @@ void ScriptEngine::xfer( Xfer *xfer )
 	xferListAsciiString( xfer, &m_uiInteractions );
 
 	// triggered special powers
-	UnsignedShort triggeredSpecialPowersSize = MAX_PLAYER_COUNT;
-	xfer->xferUnsignedShort( &triggeredSpecialPowersSize );
-	if( triggeredSpecialPowersSize != MAX_PLAYER_COUNT )
-	{
-
-		DEBUG_CRASH(( "ScriptEngine::xfer - MAX_PLAYER_COUNT has changed, m_triggeredSpecialPowers size is now different and we must version this" ));
-		throw SC_INVALID_DATA;
-
-	}
+	UnsignedShort triggeredSpecialPowersSize;
+	xfer->xferPlayerArrayLength( &triggeredSpecialPowersSize );
 	for( i = 0; i < triggeredSpecialPowersSize; ++i )
 		xferListAsciiStringObjectID( xfer, &m_triggeredSpecialPowers[ i ] );
 
 	// midway special powers
-	UnsignedShort midwaySpecialPowersSize = MAX_PLAYER_COUNT;
-	xfer->xferUnsignedShort( &midwaySpecialPowersSize );
-	if( midwaySpecialPowersSize != MAX_PLAYER_COUNT )
-	{
-
-		DEBUG_CRASH(( "ScriptEngine::xfer - MAX_PLAYER_COUNT has changed, m_midwaySpecialPowers size is now different and we must version this" ));
-		throw SC_INVALID_DATA;
-
-	}
+	UnsignedShort midwaySpecialPowersSize;
+	xfer->xferPlayerArrayLength( &midwaySpecialPowersSize );
 	for( i = 0; i < midwaySpecialPowersSize; ++i )
 		xferListAsciiStringObjectID( xfer, &m_midwaySpecialPowers[ i ] );
 
 	// finished special powers
-	UnsignedShort finishedSpecialPowersSize = MAX_PLAYER_COUNT;
-	xfer->xferUnsignedShort( &finishedSpecialPowersSize );
-	if( finishedSpecialPowersSize != MAX_PLAYER_COUNT )
-	{
-
-		DEBUG_CRASH(( "ScriptEngine::xfer - MAX_PLAYER_COUNT has changed, m_finishedSpecialPowers size is now different and we must version this" ));
-		throw SC_INVALID_DATA;
-
-	}
+	UnsignedShort finishedSpecialPowersSize;
+	xfer->xferPlayerArrayLength( &finishedSpecialPowersSize );
 	for( i = 0; i < finishedSpecialPowersSize; ++i )
 		xferListAsciiStringObjectID( xfer, &m_finishedSpecialPowers[ i ] );
 
 	// completed upgrades
-	UnsignedShort completedUpgradesSize = MAX_PLAYER_COUNT;
-	xfer->xferUnsignedShort( &completedUpgradesSize );
-	if( completedUpgradesSize != MAX_PLAYER_COUNT )
-	{
-
-		DEBUG_CRASH(( "ScriptEngine::xfer - MAX_PLAYER_COUNT has changed, m_completedUpgrades size is now different and we must version this" ));
-		throw SC_INVALID_DATA;
-
-	}
+	UnsignedShort completedUpgradesSize;
+	xfer->xferPlayerArrayLength( &completedUpgradesSize );
 	for( i = 0; i < completedUpgradesSize; ++i )
 		xferListAsciiStringObjectID( xfer, &m_completedUpgrades[ i ] );
 
 	// acquired sciences
-	UnsignedShort acquiredSciencesSize = MAX_PLAYER_COUNT;
-	xfer->xferUnsignedShort( &acquiredSciencesSize );
-	if( acquiredSciencesSize != MAX_PLAYER_COUNT )
-	{
-
-		DEBUG_CRASH(( "ScriptEngine::xfer - MAX_PLAYER_COUNT has changed, m_acquiredSciences size is now different and we must version this" ));
-		throw SC_INVALID_DATA;
-
-	}
+	UnsignedShort acquiredSciencesSize;
+	xfer->xferPlayerArrayLength( &acquiredSciencesSize );
 	for( i = 0; i < acquiredSciencesSize; ++i )
 		xfer->xferScienceVec( &m_acquiredSciences[ i ] );
 

@@ -1477,7 +1477,7 @@ void PartitionCell::validateCoiList()
 void PartitionCell::crc( Xfer *xfer )
 {
 
-	xfer->xferUser(&m_shroudLevel, sizeof(ShroudLevel) * MAX_PLAYER_COUNT);
+	xfer->xferPlayerArray(m_shroudLevel, sizeof(ShroudLevel));
 	xfer->xferUser(&m_cellX, sizeof(m_cellX));
 	xfer->xferUser(&m_cellY, sizeof(m_cellY));
 
@@ -1495,7 +1495,7 @@ void PartitionCell::xfer( Xfer *xfer )
 	xfer->xferVersion( &version, currentVersion );
 
 	// xfer shroud data
-	xfer->xferUser( &m_shroudLevel, sizeof( ShroudLevel ) * MAX_PLAYER_COUNT );
+	xfer->xferPlayerArray( m_shroudLevel, sizeof( ShroudLevel ) );
 
 }
 

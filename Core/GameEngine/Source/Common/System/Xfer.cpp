@@ -843,16 +843,64 @@ void Xfer::xferUpgradeMask( UpgradeMaskType *upgradeMaskData )
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-/** Player masks are 32 bits in memory but stored in 16, the original size, so saves and CRCs
-	keep their layout (MAX_PLAYER_COUNT is 16, see GameCommon.h). */
+// Per-player layout (see Xfer.h)
+// ------------------------------------------------------------------------------------------------
+static Int s_layoutPlayerCount = 0;
+
+void Xfer::setLayoutPlayerCount( Int playerCount )
+{
+	s_layoutPlayerCount = playerCount;
+}
+
+Bool Xfer::isWidePlayerLayout()
+{
+	return s_layoutPlayerCount > LEGACY_PLAYER_COUNT;
+}
+
+Int Xfer::getPlayerLayoutCount()
+{
+	return isWidePlayerLayout() ? MAX_PLAYER_COUNT : LEGACY_PLAYER_COUNT;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Player masks are 32 bits in memory.  The legacy layout stores the original 16: a mask there
+	only has bits of existing players, or is PLAYERMASK_ALL (all 16 stored bits set, which comes
+	back as PLAYERMASK_ALL). */
 // ------------------------------------------------------------------------------------------------
 void Xfer::xferPlayerMask( PlayerMaskType *playerMaskData )
 {
-	DEBUG_ASSERTCRASH( (*playerMaskData >> 16) == 0 || getXferMode() == XFER_LOAD, ("xferPlayerMask - player mask %08X does not fit in 16 bits", *playerMaskData) );
+	if( isWidePlayerLayout() )
+	{
+		xferUnsignedInt( playerMaskData );
+		return;
+	}
+	DEBUG_ASSERTCRASH( (*playerMaskData >> 16) == 0 || *playerMaskData == PLAYERMASK_ALL || getXferMode() == XFER_LOAD,
+		("xferPlayerMask - player mask %08X does not fit the 16-player layout", *playerMaskData) );
 	UnsignedShort stored = (UnsignedShort)*playerMaskData;
 	xferUnsignedShort( &stored );
 	if( getXferMode() == XFER_LOAD )
-		*playerMaskData = stored;
+		*playerMaskData = (stored == 0xFFFF) ? PLAYERMASK_ALL : (PlayerMaskType)stored;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+void Xfer::xferPlayerArray( void *data, Int elementSize )
+{
+	xferUser( data, elementSize * getPlayerLayoutCount() );
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+void Xfer::xferPlayerArrayLength( UnsignedShort *length )
+{
+	if( getXferMode() != XFER_LOAD )
+		*length = (UnsignedShort)getPlayerLayoutCount();
+	xferUnsignedShort( length );
+	if( *length > MAX_PLAYER_COUNT )
+	{
+		DEBUG_CRASH(( "xferPlayerArrayLength - %d entries, at most %d players are supported", *length, MAX_PLAYER_COUNT ));
+		throw XFER_INVALID_PARAMETERS;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -638,9 +638,10 @@ void W3DGhostObject::xfer( Xfer *xfer )
 	//
 	// m_drawableInfo.m_ghostObject <--- no need to mess with this
 
-	// xfer snapshot array
+	// xfer snapshot array (one count per player of the save's player layout, see Xfer.h)
 	UnsignedByte snapshotCount;
-	for( Int i = 0; i < MAX_PLAYER_COUNT; ++i )
+	const Int layoutPlayerCount = Xfer::getPlayerLayoutCount();
+	for( Int i = 0; i < layoutPlayerCount; ++i )
 	{
 		// count the snapshots at this index
 		snapshotCount = 0;
