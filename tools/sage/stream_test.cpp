@@ -14,6 +14,7 @@
 #include "Common/SageW3D.h"
 #include "Common/SageObjectImport.h"
 #include <set>
+#include <strings.h>
 #include <algorithm>
 
 #include <cstdio>
@@ -294,6 +295,26 @@ int main(int argc, char **argv)
 				}
 			}
 		printf("animations: %zu (%zu failed)\n", anims, animFail);
+	}
+	if (const char *list = getenv("LIST"))   // LIST=Type[:prefix]: names and sources of the assets of a type
+	{
+		std::string type = list, prefix;
+		const size_t colon = type.find(':');
+		if (colon != std::string::npos)
+		{
+			prefix = type.substr(colon + 1);
+			type = type.substr(0, colon);
+		}
+		unsigned n = 0;
+		for (const Sage::Asset *a : db.all(Sage::hash(type.c_str())))
+		{
+			const char *name = strchr(a->name, ':') ? strchr(a->name, ':') + 1 : a->name;
+			if (!prefix.empty() && strncasecmp(name, prefix.c_str(), prefix.size()) != 0)
+				continue;
+			printf("%s  %u bytes  %s\n", a->name, a->size, a->source ? a->source : "");
+			if (++n >= 200)
+				break;
+		}
 	}
 	if (getenv("IMPORTALL"))   // IMPORTALL=1: every GameObject through SageObjectImport, grouped by source folder
 	{

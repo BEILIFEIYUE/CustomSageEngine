@@ -46,6 +46,11 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameClient/GameText.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageAssetDatabase.h"
+#include "Common/RAMFile.h"
+
+#include <vector>
 #include "Common/Language.h"
 #include "Common/Registry.h"
 #include "GameClient/LanguageFilter.h"
@@ -193,6 +198,8 @@ class GameTextManager : public GameTextInterface
 		Bool						getStringCount( const Char *filename, Int& textCount );
 		Bool						getCSFInfo ( const Char *filename );
 		Bool						parseCSF(  const Char *filename );
+		Bool						parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count );
+		void						addStringFile( const Char *filename );   ///< OpenCNC: more labels (RA3), the existing ones win
 		Bool						parseStringFile( const char *filename );
 		Bool						parseMapStringFile( const char *filename );
 		Bool						readLine( char *buffer, Int max, File *file );
@@ -366,6 +373,9 @@ void GameTextManager::init()
 
 	qsort( m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT  );
 
+	// OpenCNC: Red Alert 3's strings, when its data is mounted (Common/SageAssetManager.h)
+	if ( TheSageAssetManager )
+		addStringFile( "data\\gamestrings.csf" );
 }
 
 //============================================================================
@@ -881,6 +891,51 @@ Bool GameTextManager::getCSFInfo ( const Char *filename )
 
 Bool GameTextManager::parseCSF( const Char *filename )
 {
+	Int count = 0;
+	return parseCSFInto( filename, m_stringInfo, m_textCount, &count );
+}
+
+//============================================================================
+// GameTextManager::parseCSFInto -- reads the labels of a CSF file into an array
+// of at least `capacity` entries (OpenCNC: also for the RA3 string file)
+//============================================================================
+
+// OpenCNC: Red Alert 3 keeps most of its string files RefPack-compressed in the
+// archives ("10 FB" header); those are expanded into a RAM file.
+static File *openStringFile( const Char *filename )
+{
+	File *file = TheFileSystem->openFile(filename, File::READ | File::BINARY);
+	if ( file == nullptr )
+		return nullptr;
+	UnsignedByte head[5] = { 0, 0, 0, 0, 0 };
+	const Int got = file->read( head, 5 );
+	file->seek( 0, File::START );
+	if ( got != 5 || !Sage::isRefPack( head, 5 ) )
+		return file;
+
+	const Int size = file->size();
+	std::vector<uint8_t> packed( size > 0 ? size : 1 );
+	const Bool readAll = file->read( packed.data(), size ) == size;
+	file->close();
+	std::vector<uint8_t> expanded;
+	std::string error;
+	if ( !readAll || !Sage::refPackDecompress( packed.data(), (size_t)size, expanded, error ) )
+	{
+		DEBUG_LOG(("GameText: cannot expand %s: %s", filename, error.c_str()));
+		return nullptr;
+	}
+	RAMFile *ramFile = newInstance( RAMFile );
+	if ( !ramFile->openFromMemory( filename, (const char *)expanded.data(), (Int)expanded.size() ) )
+	{
+		deleteInstance( ramFile );
+		return nullptr;
+	}
+	ramFile->deleteOnClose();
+	return ramFile;
+}
+
+Bool GameTextManager::parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count )
+{
 	File *file;
 	Int id;
 	Int len;
@@ -888,7 +943,7 @@ Bool GameTextManager::parseCSF( const Char *filename )
 	Bool ok = FALSE;
 	CSFHeader header;
 
-	file = TheFileSystem->openFile(filename, File::READ | File::BINARY);
+	file = openStringFile( filename );
 
 	if ( file == nullptr )
 	{
@@ -905,7 +960,7 @@ Bool GameTextManager::parseCSF( const Char *filename )
 		Int num;
 		Int num_strings;
 
-		if ( id != CSF_LABEL )
+		if ( id != CSF_LABEL || listCount >= capacity )
 		{
 			goto quit;
 		}
@@ -921,7 +976,7 @@ Bool GameTextManager::parseCSF( const Char *filename )
 
 		m_buffer[len] = 0;
 
-		m_stringInfo[listCount].label = m_buffer;
+		into[listCount].label = m_buffer;
 
 
 		if ( len > m_maxLabelLen )
@@ -965,7 +1020,7 @@ Bool GameTextManager::parseCSF( const Char *filename )
 				}
 
 				stripSpaces ( m_tbuffer );
-				m_stringInfo[listCount].text = m_tbuffer;
+				into[listCount].text = m_tbuffer;
 			}
 
 			if ( id == CSF_STRINGWITHWAVE )
@@ -980,7 +1035,7 @@ Bool GameTextManager::parseCSF( const Char *filename )
 				if ( num == 0 && len )
 				{
 					// only use the first string found
-					m_stringInfo[listCount].speech = m_buffer;
+					into[listCount].speech = m_buffer;
 				}
 
 			}
@@ -997,10 +1052,66 @@ quit:
 
 	file->close();
 	file = nullptr;
+	*count = listCount;
 
 	return ok;
 }
 
+
+//============================================================================
+// GameTextManager::addStringFile -- OpenCNC: the labels of another CSF file
+// (Red Alert 3's data\gamestrings.csf) join the table; labels already there
+// keep their text.
+//============================================================================
+
+void GameTextManager::addStringFile( const Char *filename )
+{
+	CSFHeader header;
+	File *file = openStringFile( filename );
+	if ( file == nullptr )
+		return;
+	const Bool readOk = file->read( &header, sizeof ( header )) == sizeof ( header ) && header.id == CSF_ID;
+	file->close();
+	if ( !readOk || header.num_labels <= 0 )
+		return;
+
+	StringInfo *added = NEW StringInfo[header.num_labels];
+	Int addedCount = 0;
+	parseCSFInto( filename, added, header.num_labels, &addedCount );
+
+	// the new labels that are not in the table yet
+	std::vector<Int> fresh;
+	for ( Int i = 0; i < addedCount; i++ )
+	{
+		StringLookUp key;
+		AsciiString label = added[i].label;
+		key.info = nullptr;
+		key.label = &label;
+		if ( m_stringLUT == nullptr || bsearch( &key, m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT ) == nullptr )
+			fresh.push_back( i );
+	}
+
+	StringInfo *merged = NEW StringInfo[m_textCount + (Int)fresh.size()];
+	for ( Int i = 0; i < m_textCount; i++ )
+		merged[i] = m_stringInfo[i];
+	for ( size_t k = 0; k < fresh.size(); k++ )
+		merged[m_textCount + (Int)k] = added[fresh[k]];
+	delete [] added;
+	delete [] m_stringInfo;
+	delete [] m_stringLUT;
+	m_stringInfo = merged;
+	m_textCount += (Int)fresh.size();
+
+	m_stringLUT = NEW StringLookUp[m_textCount];
+	for ( Int i = 0; i < m_textCount; i++ )
+	{
+		m_stringLUT[i].info = &m_stringInfo[i];
+		m_stringLUT[i].label = &m_stringInfo[i].label;
+	}
+	qsort( m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT );
+	DEBUG_LOG(("GameText: %s added %d labels (%d were there already)", filename, (Int)fresh.size(), addedCount - (Int)fresh.size()));
+	fprintf(stderr, "GameText: %s added %d labels (%d were there already)\n", filename, (Int)fresh.size(), addedCount - (Int)fresh.size());
+}
 
 //============================================================================
 // GameTextManager::parseStringFile

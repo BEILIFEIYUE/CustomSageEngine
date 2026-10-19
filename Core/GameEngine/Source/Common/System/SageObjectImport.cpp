@@ -523,6 +523,8 @@ bool Importer::run(const Asset &go)
 	const TokenObject t = TokenObject::root(go);
 	const std::string id = go.instanceName();
 	std::string s = "Object " + id + "\n";
+	// the name the game shows: RA3's string file has NAME:<object> (GameText adds it)
+	s += "  DisplayName = NAME:" + id + "\n";
 
 	// --- draw ---
 	const std::string draw = modelDraw(t);

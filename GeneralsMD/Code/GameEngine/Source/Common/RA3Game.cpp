@@ -481,8 +481,11 @@ void reportUnit(const std::string &name, UnsignedInt t)
 	                          d->getModelConditionFlags().test(MODELCONDITION_RELOADING_A) ||
 	                          d->getModelConditionFlags().test(MODELCONDITION_BETWEEN_FIRING_SHOTS_A));
 	const BodyModuleInterface *b = o->getBodyModule();
-	scn("t=%u %s (%s) at %.1f %.1f %.1f facing %.0f turret %.0f%s%s health %.1f / %.1f%s", t, name.c_str(),
-	    o->getTemplate()->getName().str(), o->getPosition()->x, o->getPosition()->y, o->getPosition()->z,
+	// the display name, as UTF-8 (stderr)
+	char shown[256] = {0};
+	WideCharToMultiByte(CP_UTF8, 0, o->getTemplate()->getDisplayName().str(), -1, shown, sizeof(shown) - 1, nullptr, nullptr);
+	scn("t=%u %s (%s \"%s\") at %.1f %.1f %.1f facing %.0f turret %.0f%s%s health %.1f / %.1f%s", t, name.c_str(),
+	    o->getTemplate()->getName().str(), shown, o->getPosition()->x, o->getPosition()->y, o->getPosition()->z,
 	    o->getOrientation() * 180 / PI, turret * 180 / PI, moving ? " MOVING" : "", firing ? " FIRING" : "",
 	    b ? b->getHealth() : -1.0f, b ? b->getMaxHealth() : -1.0f, o->isEffectivelyDead() ? " DEAD" : "");
 }
