@@ -198,6 +198,30 @@ Bool RAMFile::open( File *file )
 }
 
 //============================================================================
+// RAMFile::openFromMemory
+//============================================================================
+/** OpenCNC: a RAM file holding a copy of data, e.g. a file changed after reading it. */
+Bool RAMFile::openFromMemory( const Char *filename, const char *data, Int size )
+{
+	if ( data == nullptr || size < 0 )
+	{
+		return FALSE;
+	}
+
+	if ( !File::open( filename, File::READ | File::BINARY ) )
+	{
+		return FALSE;
+	}
+
+	m_data = MSGNEW("RAMFILE") char [ size > 0 ? size : 1 ];
+	memcpy( m_data, data, size );
+	m_size = size;
+	m_pos = 0;
+
+	return TRUE;
+}
+
+//============================================================================
 // RAMFile::openFromArchive
 //============================================================================
 Bool RAMFile::openFromArchive(File *archiveFile, const AsciiString& filename, Int offset, Int size)

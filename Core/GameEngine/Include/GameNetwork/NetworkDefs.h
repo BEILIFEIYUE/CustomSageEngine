@@ -67,9 +67,14 @@ static constexpr const Int MAX_SLOT_TEAMS = 6;
 // The original game's 8 slots: what GENREP replays, GameSpy and the original slot list strings hold.
 static constexpr const Int RETAIL_SLOT_COUNT = 8;
 
-// The slots the setup screens (skirmish, LAN, GameSpy) show and let players fill: the 8 rows of the
-// original .wnd layouts.  The other slots stay closed in games set up there.
+// The slots the network setup screens (LAN, GameSpy) show and let players fill: the 8 rows of the
+// original .wnd layouts.  The other slots stay closed in games set up there.  (Stage 3.4: LAN
+// gets all slots with the new network protocol.)
 static constexpr const Int SETUP_SLOT_COUNT = RETAIL_SLOT_COUNT;
+
+// The slots the skirmish setup screen shows: all of them.  The layout's rows of slots 9-16 are
+// added when it is read (GameClient/WindowSlotRows.h); the screen shows 8 rows at a time.
+static constexpr const Int SKIRMISH_SETUP_SLOT_COUNT = MAX_SLOTS;
 
 static_assert(RETAIL_SLOT_COUNT <= SETUP_SLOT_COUNT && SETUP_SLOT_COUNT <= MAX_SLOTS, "slot counts");
 static_assert(MAX_PLAYING_SLOTS <= MAX_SLOTS && MAX_SLOT_TEAMS * 2 <= MAX_PLAYING_SLOTS, "slot counts");

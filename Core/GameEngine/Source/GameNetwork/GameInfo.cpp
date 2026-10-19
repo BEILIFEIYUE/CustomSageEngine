@@ -1016,7 +1016,7 @@ Int GetGameInfoSlotEntryCount(const GameInfo& game)
 	for (Int i = RETAIL_SLOT_COUNT; i < MAX_SLOTS; ++i)
 	{
 		const GameSlot *slot = game.getConstSlot(i);
-		if (slot && slot->getState() != SLOT_CLOSED)
+		if (slot && slot->isOccupied())
 			count = i + 1;
 	}
 	return count;
@@ -1742,7 +1742,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	xfer->xferBool(&m_surrendered);
 	xfer->xferInt(&m_gameID);
 
-	// OpenCNC: the slot count is in the save.  It is the original 8 while the later slots are closed
+	// OpenCNC: the slot count is in the save.  It is the original 8 while the later slots are empty
 	// (so such saves keep their original bytes), MAX_SLOTS otherwise.  The slots after the saved
 	// ones are closed.
 	Int slotCount = GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT ? MAX_SLOTS : RETAIL_SLOT_COUNT;

@@ -594,6 +594,9 @@ public:
 	Int m_testSaveAtFrame;			///< -testSaveAtFrame: save the game (test_frame<n>.sav) at this logic frame
 	Bool m_testResaveAfterLoad;		///< -testResaveAfterLoad: save a game loaded with -loadsave again at once (<name>_resave.sav)
 	Int m_testQuitAtFrame;			///< -testQuitAtFrame: quit at this logic frame
+	AsciiString m_testScreen;		///< -testScreen: open this shell screen (Menus/x.wnd) at once
+	AsciiString m_testClick;		///< -testClick: press this button (layout.wnd:Name) ...
+	Int m_testClickFrame;			///< ... at this client frame
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

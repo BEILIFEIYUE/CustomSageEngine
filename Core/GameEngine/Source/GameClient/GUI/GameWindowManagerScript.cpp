@@ -58,6 +58,10 @@
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/WindowSlotRows.h"
+#include "Common/RAMFile.h"
+#include <string>
+#include <vector>
 #include "GameClient/GameWindowGlobal.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GadgetTabControl.h"
@@ -2769,6 +2773,31 @@ GameWindow *GameWindowManager::winCreateFromScript( AsciiString filenameString,
 
   // read into memory
   inFile=inFile->convertToRAMFile();
+
+	// OpenCNC: screens with one row of windows per slot get the rows of slots 9-16 (WindowSlotRows.h)
+	if( LayoutHasSlotRows( filepath ) )
+	{
+		const Int fileSize = inFile->size();
+		std::vector<char> original( fileSize > 0 ? fileSize : 1 );
+		inFile->seek( 0, File::START );
+		const Int got = inFile->read( original.data(), fileSize );
+		inFile->seek( 0, File::START );
+		std::string expanded;
+		if( got == fileSize && ExpandSlotRows( filepath, original.data(), fileSize, expanded ) )
+		{
+			RAMFile *ramFile = newInstance( RAMFile );
+			if( ramFile->openFromMemory( filepath, expanded.data(), (Int)expanded.size() ) )
+			{
+				ramFile->deleteOnClose();
+				inFile->close();
+				inFile = ramFile;
+			}
+			else
+			{
+				deleteInstance( ramFile );
+			}
+		}
+	}
 
 	// read the file version
 	Int version;

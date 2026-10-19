@@ -1314,6 +1314,27 @@ Int parseTestResaveAfterLoad(char *args[], Int num)
 	return 1;
 }
 
+Int parseTestScreen(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testScreen = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestClick(char *args[], Int num)
+{
+	if (num > 2)
+	{
+		TheWritableGlobalData->m_testClick = args[1];
+		TheWritableGlobalData->m_testClickFrame = atoi(args[2]);
+		return 3;
+	}
+	return 1;
+}
+
 Int parseTestQuitAtFrame(char *args[], Int num)
 {
 	if (num > 1)
@@ -1434,6 +1455,8 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testSaveAtFrame", parseTestSaveAtFrame },
 	{ "-testResaveAfterLoad", parseTestResaveAfterLoad },
 	{ "-testQuitAtFrame", parseTestQuitAtFrame },
+	{ "-testScreen", parseTestScreen },
+	{ "-testClick", parseTestClick },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

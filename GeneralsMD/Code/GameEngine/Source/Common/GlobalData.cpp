@@ -648,6 +648,7 @@ GlobalData::GlobalData()
 	m_testSaveAtFrame = 0;
 	m_testResaveAfterLoad = FALSE;
 	m_testQuitAtFrame = 0;
+	m_testClickFrame = 0;
 	m_windowed = 0;
 	m_xResolution = DEFAULT_DISPLAY_WIDTH;
 	m_yResolution = DEFAULT_DISPLAY_HEIGHT;

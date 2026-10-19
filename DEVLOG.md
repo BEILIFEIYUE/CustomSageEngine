@@ -51,6 +51,33 @@
 
 ## 2026-10-18
 
+### 阶段 3.5（一）：遭遇战设置界面显示 16 个槽位（分页）
+- **问题**：遭遇战设置界面（`SkirmishGameOptionsMenu.wnd`）是 EA 的界面数据，只有 8 行。我们不改、也不发布这些文件，但 12 人对局需要在界面上设置第 9–16 个槽位。
+- **做法：读界面文件时补出第 9–16 行**（新文件 `WindowSlotRows.h/.cpp`）：
+  - 读 .wnd 时（`GameWindowManager::winCreateFromScript`），如果是有"每个槽位一行"的界面，就在内存里改写文本再解析。
+  - 把第 1–8 行的窗口（`ComboBoxPlayer`、`ComboBoxColor`、`ComboBoxPlayerTemplate`、`ComboBoxTeam`、`ButtonMapStartPosition`）复制一份，名字改成第 9–16 个槽位的编号（如 `ComboBoxPlayer8`），位置相同，默认隐藏。
+  - 第 1 行没有玩家下拉框（本地玩家用的是名字输入框），这一行按相邻两行的间距推算位置。
+  - 加一个"翻页"按钮 `ButtonSlotPage`（复制"重置"按钮的样式，放在表头旁边），默认隐藏。
+  - 内存里的文件用新加的 `RAMFile::openFromMemory`。界面文本超过 64 KB，所以用 `std::string` 而不是 `AsciiString`。
+  - 地图选择界面（`SkirmishMapSelectMenu.wnd`）也补出第 9–16 个出生点按钮（地图预览上的出生点标记），12 人地图的每个出生点都有对应的按钮。
+- **界面逻辑**（`SkirmishGameOptionsMenu.cpp`）：
+  - 遭遇战界面的槽位数从 8 改为 16（`SKIRMISH_SETUP_SLOT_COUNT`）；局域网、GameSpy 界面仍是 8 个，等 3.4 的新联机协议。
+  - 地图有 8 个以上出生点，或者第 9 个以后的槽位有人时，显示翻页按钮。按钮上写"9-16"或"1-8"，按一下在两页之间切换。
+  - 8 人及以下的地图上，翻页按钮不出现，界面和原版一样。
+- **槽位数的判断改为"有人"**（`GetGameInfoSlotEntryCount`）：
+  - 以前只要第 9 个以后的槽位不是"关闭"就算 16 个槽位。现在界面上第 9–16 个槽位可能是"空"（开放但没人），这样的对局仍按 8 个槽位记录。
+  - 所以只有真正用到第 9 个以后槽位的对局才写 16 项的槽位串和 `RV=`，原版范围内的对局字节不变。
+- **测试钩子**（`TestSkirmish.h`）：
+  - `-testScreen <Menus\x.wnd>`：启动后直接打开某个界面。
+  - `-testClick <x.wnd:按钮名> <帧>`：在指定的客户端帧按下某个按钮。
+- **验证**：
+  - 打开遭遇战界面、选 Death Valley 12：第一页是 1–8，按翻页后显示 9–16（9–12 为 AI，13–16 关闭）。
+  - 从界面按"开始"进入 12 人对局：录像的槽位串带 `RV=1`；加载界面和游戏内都正常。
+  - 从界面开始 2 人对局（Fortress Avalanche）：槽位串是原版的 8 项、没有 `RV`，与改动前一样。
+  - test1.rep CRC 与基线一致。
+  - 测试时改过你的 `Skirmish.ini`，已恢复（备份在同一目录 `Skirmish.ini.bak-claude-3.5`）。
+- **还没做**：加载界面、战绩界面、外交界面、观战栏仍只有 8 行（加载界面现在只列出前 8 个玩家）；新颜色的中文名。下一步做这些。
+
 ### 阶段 3.6（一）：加出生点的工具、12 人测试图；修正 12 人对局回放不同步
 - **地图工具**（`tools/maps/`，Python）：
   - `mapfile.py`：读写 .map 文件（数据块格式；.big 里的地图用 RefPack "EAR" 或 zlib "ZLn" 压缩）。解析物体（路点也是物体），其余数据块原样写回。原版地图读进来再写出，各数据块逐字节相同。

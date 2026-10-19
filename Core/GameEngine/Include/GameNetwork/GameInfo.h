@@ -300,7 +300,8 @@ AsciiString GameInfoToAsciiString( const GameInfo *game );
 Bool ParseAsciiStringToGameInfo( GameInfo *game, AsciiString options );
 
 /// OpenCNC: how many slot entries the slot list string of this game holds: the original 8, more
-/// only when a later slot is not closed.
+/// only when a later slot has a player or an AI in it (an open slot there is not written: it would
+/// make an 8-player game look like a bigger one).
 Int GetGameInfoSlotEntryCount( const GameInfo& game );
 
 /// OpenCNC: the name of team teamNumber (0 based) for display ("Team:1".."Team:6" in the string

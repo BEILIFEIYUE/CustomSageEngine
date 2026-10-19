@@ -124,6 +124,13 @@ static GameWindow *buttonStart = nullptr;
 static GameWindow *buttonSelectMap = nullptr;
 static GameWindow *textEntryMapDisplay = nullptr;
 static GameWindow *buttonReset = nullptr;
+
+// OpenCNC: the screen shows the rows of slots 1-8 or of slots 9-16 (GameClient/WindowSlotRows.h)
+static NameKeyType buttonSlotPageID = NAMEKEY_INVALID;
+static GameWindow *buttonSlotPage = nullptr;
+static Int s_slotPage = 0;
+static Bool s_slotRowsShown = TRUE;	///< FALSE while the map is not a multiplayer map (no rows at all)
+static void applySlotPage();
 static GameWindow *windowMap = nullptr;
 static GameWindow *textEntryPlayerName = nullptr;
 static GameWindow *checkBoxLimitSuperweapons = nullptr;
@@ -1053,6 +1060,10 @@ void InitSkirmishGameGadgets()
 	textEntryMapDisplay = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, textEntryMapDisplayID );
 	DEBUG_ASSERTCRASH(textEntryMapDisplay, ("Could not find the textEntryMapDisplay"));
 	buttonReset = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, buttonResetID );
+	buttonSlotPageID = TheNameKeyGenerator->nameToKey( "SkirmishGameOptionsMenu.wnd:ButtonSlotPage" );
+	buttonSlotPage = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, buttonSlotPageID );
+	s_slotPage = 0;
+	s_slotRowsShown = TRUE;
 	DEBUG_ASSERTCRASH(buttonReset, ("Could not find the buttonReset"));
 	staticTextGameSpeed = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, staticTextGameSpeedID );
 	DEBUG_ASSERTCRASH(staticTextGameSpeed, ("Could not find the staticTextGameSpeed"));
@@ -1071,9 +1082,9 @@ void InitSkirmishGameGadgets()
 
 	windowMap->winSetTooltipFunc(MapSelectorTooltip);
 
-	// OpenCNC: the layout has SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
+	// OpenCNC: the layout has SKIRMISH_SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
 	Int i = 0;
-	for (; i < SETUP_SLOT_COUNT; i++)
+	for (; i < SKIRMISH_SETUP_SLOT_COUNT; i++)
 	{
 		AsciiString tmpString;
 		tmpString.format("SkirmishGameOptionsMenu.wnd:ComboBoxPlayer%d", i);
@@ -1139,7 +1150,7 @@ void InitSkirmishGameGadgets()
 		DEBUG_ASSERTCRASH(buttonMapStartPosition[i], ("Could not find the ButtonMapStartPosition[%d]",i ));
 	}
 
-	for (i = 0; i < SETUP_SLOT_COUNT; ++i)
+	for (i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; ++i)
 	{
 		PopulateColorComboBox(i, comboBoxColor, TheSkirmishGameInfo );
 		GadgetComboBoxSetSelectedPos(comboBoxColor[i], 0);
@@ -1174,6 +1185,46 @@ void skirmishUpdateSlotList()
     doUpdateSlotList = TRUE;
   }
 }
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: show the rows of the current page (slots 1-8 or 9-16).  The page button is shown when
+	* the map has room for more than 8 players or a slot after the 8th is in use. */
+//-------------------------------------------------------------------------------------------------
+static void applySlotPage()
+{
+	Bool morePages = FALSE;
+	if (comboBoxColor[RETAIL_SLOT_COUNT] != nullptr && TheSkirmishGameInfo)
+	{
+		const MapMetaData *md = TheMapCache->findMap(TheSkirmishGameInfo->getMap());
+		if (md && md->m_isMultiplayer && md->m_numPlayers > RETAIL_SLOT_COUNT)
+			morePages = TRUE;
+		for (Int i = RETAIL_SLOT_COUNT; i < SKIRMISH_SETUP_SLOT_COUNT && !morePages; ++i)
+		{
+			const GameSlot *slot = TheSkirmishGameInfo->getConstSlot(i);
+			if (slot && slot->isOccupied())
+				morePages = TRUE;
+		}
+	}
+	if (!morePages)
+		s_slotPage = 0;
+
+	if (buttonSlotPage)
+	{
+		buttonSlotPage->winHide(!(morePages && s_slotRowsShown));
+		GadgetButtonSetText(buttonSlotPage, UnicodeString(s_slotPage ? L"1-8" : L"9-16"));
+	}
+
+	for (Int i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; ++i)
+	{
+		const Bool hide = !s_slotRowsShown || (i / RETAIL_SLOT_COUNT) != s_slotPage;
+		GameWindow *rowWindows[4] = { i == 0 ? textEntryPlayerName : comboBoxPlayer[i], comboBoxColor[i], comboBoxPlayerTemplate[i], comboBoxTeam[i] };
+		for (Int w = 0; w < 4; ++w)
+		{
+			if (rowWindows[w])
+				rowWindows[w]->winHide(hide);
+		}
+	}
+}
+
 void updateSkirmishGameOptions();
 void skirmishPositionStartSpots()
 {
@@ -1235,11 +1286,13 @@ void updateSkirmishGameOptions()
 	else
 	{
 		ShowUnderlyingGUIElements(FALSE, layoutFilename, parentName, gadgetsToHide, perPlayerGadgetsToHide );
-		for (Int i=1; i<SETUP_SLOT_COUNT; ++i)
+		for (Int i=1; i<SKIRMISH_SETUP_SLOT_COUNT; ++i)
 		{
 			GadgetComboBoxSetSelectedPos(comboBoxPlayer[i], 0);
 		}
 	}
+	s_slotRowsShown = isSkirmish;
+	applySlotPage();
 
   GadgetCheckBoxSetChecked( checkBoxLimitSuperweapons, TheSkirmishGameInfo->getSuperweaponRestriction() != 0 );
   Int itemCount = GadgetComboBoxGetLength(comboBoxStartingCash);
@@ -1364,7 +1417,7 @@ void SkirmishGameOptionsMenuInit( WindowLayout *layout, void *userData )
 	//buttonSelectMap->winEnable( TRUE );
 	//updateSkirmishGameOptions();
 
-	for (Int i = 0; i < SETUP_SLOT_COUNT; ++i)
+	for (Int i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; ++i)
 	{
 		comboBoxColor[i]->winEnable(TRUE);
 		comboBoxPlayerTemplate[i]->winEnable(TRUE);
@@ -1562,7 +1615,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
         else
         {
 				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
-				  for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+				  for (Int i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])
 					  {
@@ -1646,6 +1699,11 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
           prefs.write();
 					startPressed();
 				}
+				else if ( controlID == buttonSlotPageID && buttonSlotPageID != NAMEKEY_INVALID )
+				{
+					s_slotPage = 1 - s_slotPage;
+					applySlotPage();
+				}
 				else if ( controlID == buttonResetID )
 				{
 					SkirmishBattleHonors stats;
@@ -1659,7 +1717,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
         }
 				else
 				{
-					for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+					for (Int i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; i++)
 					{
 						if (controlID == buttonMapStartPositionID[i])
 						{
@@ -1707,7 +1765,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 		{
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
-			for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+			for (Int i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; i++)
 			{
 				if (controlID == buttonMapStartPositionID[i])
 				{

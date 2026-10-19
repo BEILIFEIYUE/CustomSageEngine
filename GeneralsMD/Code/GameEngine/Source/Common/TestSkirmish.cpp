@@ -33,7 +33,11 @@
 #include "Common/Recorder.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
+#include "GameClient/GameWindow.h"
+#include "GameClient/GameWindowManager.h"
+#include "GameClient/Gadget.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameNetwork/GameInfo.h"
@@ -313,6 +317,33 @@ void TestSkirmish::reset()
 
 void TestSkirmish::clientUpdate()
 {
+	// -testScreen, -testClick: shell screens (counted in client frames, the shell has no logic frames)
+	static UnsignedInt s_clientFrame = 0;
+	static Bool s_screenPushed = FALSE;
+	static Bool s_clicked = FALSE;
+	++s_clientFrame;
+	if (TheGlobalData->m_testScreen.isNotEmpty() && !s_screenPushed && s_clientFrame >= 30 && TheShell && TheShell->isShellActive())
+	{
+		s_screenPushed = TRUE;
+		TheShell->push(TheGlobalData->m_testScreen);
+		say("opened %s at client frame %u", TheGlobalData->m_testScreen.str(), s_clientFrame);
+	}
+	if (TheGlobalData->m_testClick.isNotEmpty() && !s_clicked && s_clientFrame >= (UnsignedInt)TheGlobalData->m_testClickFrame)
+	{
+		s_clicked = TRUE;
+		GameWindow *button = TheWindowManager->winGetWindowFromId(nullptr, NAMEKEY(TheGlobalData->m_testClick));
+		if (button && button->winGetInstanceData())
+		{
+			TheWindowManager->winSendSystemMsg(button->winGetInstanceData()->getOwner(), GBM_SELECTED,
+				(WindowMsgData)button, button->winGetWindowId());
+			say("pressed %s at client frame %u", TheGlobalData->m_testClick.str(), s_clientFrame);
+		}
+		else
+		{
+			say("button %s not found", TheGlobalData->m_testClick.str());
+		}
+	}
+
 	if (!TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame()
 		|| TheGameLogic->isLoadingMap() || TheGameLogic->isLoadingSave())
 		return;
