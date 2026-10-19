@@ -122,9 +122,15 @@ const VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
 
 struct Api {
     HMODULE                   module = nullptr;
+    // What the renderer's instance and device are made and resolved with: the
+    // loader's (vulkan-1.dll), or Streamline's when it takes part (SlStartup).
     PFN_vkGetInstanceProcAddr gipa   = nullptr;
     PFN_vkGetDeviceProcAddr   gdpa   = nullptr;
     PFN_vkCreateInstance      CreateInstance = nullptr;
+    // Always the loader's (the device probe's throwaway instance).
+    PFN_vkGetInstanceProcAddr loaderGipa = nullptr;
+    PFN_vkGetDeviceProcAddr   loaderGdpa = nullptr;
+    PFN_vkCreateInstance      loaderCreateInstance = nullptr;
     PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties = nullptr;
 
 #define VK8_DECLARE_FUNC(name) PFN_vk##name name = nullptr;
@@ -190,6 +196,7 @@ struct PipelineKeyEqual {
 // --- backend state ------------------------------------------------------------
 struct State {
     bool ready = false;
+    bool streamline = false;      // NVIDIA Streamline made the instance / device (vk8_streamline.cpp)
 
     void* hwnd = nullptr;
     unsigned reqWidth = 0;
@@ -447,23 +454,46 @@ void DestroyPostResources();
 // AMD FSR 3.1 upscaling (vk8_fsr.cpp; the FidelityFX API DLL is loaded at run time).
 // The inputs are the scene images (window-sized, the scene in the top-left 'render'
 // part), all readable by shaders (SHADER_READ_ONLY_OPTIMAL), and stay so.
+struct UpscaleImage {
+    VkImage           image = VK_NULL_HANDLE;
+    VkImageView       view = VK_NULL_HANDLE;      // the whole image (depth: the depth aspect)
+    VkDeviceMemory    memory = VK_NULL_HANDLE;
+    VkFormat          format = VK_FORMAT_UNDEFINED;
+    VkImageUsageFlags usage = 0;
+};
 struct UpscaleInput {
-    VkImage    color = VK_NULL_HANDLE;     VkFormat colorFormat = VK_FORMAT_UNDEFINED;
-    VkImage    depth = VK_NULL_HANDLE;     VkFormat depthFormat = VK_FORMAT_UNDEFINED;
-    VkImage    velocity = VK_NULL_HANDLE;  VkFormat velocityFormat = VK_FORMAT_UNDEFINED;
-    VkExtent2D render = { 0, 0 };          // the scene's part
-    float      jitter[2] = { 0.0f, 0.0f }; // scene pixels
-    bool       reset = false;              // no usable history (first frame, camera cut)
+    UpscaleImage color, depth, velocity;          // window-sized images, read-only layout
+    VkExtent2D render = { 0, 0 };                 // the scene's part (top left)
+    float      jitter[2] = { 0.0f, 0.0f };        // scene pixels: where the samples are, as FSR takes it
+    bool       reset = false;                     // no usable history (first frame, camera cut)
     float      frameMs = 16.7f;
     float      cameraNear = 1.0f, cameraFar = 1000.0f, fovY = 1.0f;
-    float      sharpness = 0.0f;           // 0 = no extra sharpening
+    float      sharpness = 0.0f;                  // 0 = no extra sharpening
+    // The camera (DLSS): D3D style -- row vectors, row-major -- without the jitter.
+    float      viewToClip[16] = {}, clipToView[16] = {}, clipToPrevClip[16] = {}, prevClipToClip[16] = {};
+    float      cameraPos[3] = {}, cameraUp[3] = {}, cameraRight[3] = {}, cameraFwd[3] = {};
+    float      aspect = 1.0f;
 };
 bool FsrAvailable();                        // the DLL is there
 bool FsrPrepare();                          // the context for the window's size (no frame on the GPU)
 int  FsrJitterPhases(unsigned renderWidth, unsigned displayWidth);
 bool FsrJitterOffset(int index, int phases, float* x, float* y);
-bool FsrDispatch(VkCommandBuffer cmd, const UpscaleInput& in, VkImage output, VkFormat outputFormat);
+bool FsrDispatch(VkCommandBuffer cmd, const UpscaleInput& in, const UpscaleImage& output);
 void FsrDestroy();                          // no frame on the GPU
+
+// NVIDIA Streamline: DLSS (vk8_streamline.cpp).  Streamline must see the
+// instance and the device being created, so it is started before them.
+bool SlStartup();                           // before the instance: true when Streamline takes part
+void SlDisable();                           // not again in this process (bring-up failed with it)
+void SlDeviceReady();                       // after the device: what the GPU supports
+void SlShutdown();                          // before the device is destroyed
+void SlBeginFrame();                        // this frame's token (start of a frame)
+bool DlssAvailable();
+// DLSS for this window size and render scale (the scale picks the DLSS mode,
+// 1 = DLAA): the scene size to draw, kept inside the mode's range.
+bool DlssPrepare(VkExtent2D output, float renderScale, VkExtent2D* render);
+bool DlssDispatch(VkCommandBuffer cmd, const UpscaleInput& in, const UpscaleImage& output);
+void DlssRelease();                         // DLSS's own resources (no frame on the GPU)
 
 // MSAA with this many samples can be used (vk8_core.cpp; see MsaaAllowed there).
 bool MsaaUsable(unsigned samples);

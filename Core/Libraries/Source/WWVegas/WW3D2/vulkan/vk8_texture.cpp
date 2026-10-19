@@ -412,6 +412,7 @@ bool vk8::InitTextureResources()
         SetError("creating the texture upload command buffer failed");
         return false;
     }
+    Trace("  upload command buffer %p", (void*)g.uploadCmd);
 
     // DXT needs both the feature and sampling support for all three formats.
     g.bcSupported = g.enabledFeatures.textureCompressionBC != 0;

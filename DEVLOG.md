@@ -17,7 +17,7 @@
 - 第 1 项（共同地基）、第 2 项（时域管线 + 抗锯齿）、第 3 项（6v6）已完成。
 - 64 位 `generalszh.exe`，只有 Vulkan 1.3 一个渲染后端。可以进行遭遇战、局域网联机（16 个槽位，最多 12 人参战）、回放、存档。
 - 抗锯齿：关 / FXAA / SMAA / TAA。MSAA 在开发机上默认关闭。
-- 超分（第 4 项进行中）：TAA 打开时可以降低渲染分辨率，再用 TAAU 或 FSR 3.1 放大。FSR 需要先运行 `scripts/win64/fetch-upscalers.py` 取得 DLL。
+- 超分（第 4 项进行中）：TAA 打开时可以降低渲染分辨率，再用 TAAU、FSR 3.1 或 DLSS（NVIDIA 显卡；比例 1 时为 DLAA）放大。FSR、DLSS 需要先运行 `scripts/win64/fetch-upscalers.py` 取得 DLL。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -40,8 +40,11 @@
    | `VK8_DUMP_TEXTURES=26` | 把指定格式（26 = A4R4G4B4）的纹理上传存成 raw 文件 |
    | `VK8_TRACE_DRAWS=1500` | 把第 1500 帧的每次 draw（状态、纹理阶段、第一个顶点）写进日志 |
    | `VK8_DUMP_DIR=<目录>` | 上面几种转储文件的输出目录 |
-   | `VK8_UPSCALE_SHARPEN=0..1` | FSR / DLSS 自带锐化的强度（默认 0.75） |
+   | `VK8_UPSCALE_SHARPEN=0..1` | FSR 自带锐化的强度（默认 0.75） |
    | `VK8_FSR_DEBUG=1` | 打开 FSR 自带的参数检查 |
+   | `VK8_DLSS_SHARPEN=0..1` | DLSS 之后我们自己的锐化（默认 0） |
+   | `VK8_STREAMLINE=0/1` | 强制不用 / 强制启动 Streamline（默认只在选了 DLSS 时启动） |
+   | `VK8_SL_LOG=1` | 日志里包含 Streamline 的普通信息 |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
 6. WorldBuilder（`WorldBuilderZH.exe`）同样要在游戏目录里启动并加 `-useCwd`，地图路径放在最后：`WorldBuilderZH.exe -useCwd "<地图路径>"`。
 
@@ -55,6 +58,46 @@
 ---
 
 ## 2026-10-19
+
+### 阶段 4.4：接入 NVIDIA DLSS 超分和 DLAA（通过 Streamline）
+- **接法**：Streamline SDK 2.14.16 的"手动挂接"方式，新文件 `vk8_streamline.cpp`。
+  - `sl.interposer.dll` 从游戏目录加载，加载前先检查 NVIDIA 的数字签名。插件（`sl.common`、`sl.dlss`、`nvngx_dlss.dll`）从同一目录加载。关闭在线更新（OTA），不写日志文件。
+  - Streamline 必须亲自创建 Vulkan 实例和设备，所以在 `VK8_Init` 创建实例之前就要启动。
+    - 启动后，实例和设备改用 `sl.interposer.dll` 提供的 `vkGetInstanceProcAddr` / `vkGetDeviceProcAddr` 来创建和取函数。除了它要拦截的几个（创建实例 / 设备 / 交换链、呈现等），其余都直接是 `vulkan-1.dll` 的函数。
+    - 它的 `vkCreateInstance` / `vkCreateDevice` 会自己加上 DLSS 需要的扩展和功能（`VK_NVX_binary_import`、`VK_NVX_image_view_handle` 等）。
+    - 启动显卡探测用的临时实例始终走 `vulkan-1.dll`，不经过 Streamline。
+  - **只在需要时启动**：Streamline 启动时 NVIDIA 的 NGX 要检查显卡，从 slInit 到设备建好约 4.6 秒。所以只有启动时选的超分方式是 DLSS、并且显卡是 NVIDIA 时才启动它。
+    - 游戏中途改成 DLSS 需要重启（4.6 的设置菜单里要说明）。
+    - `VK8_STREAMLINE=0` 强制不用，`VK8_STREAMLINE=1` 强制启动（测试用）。
+    - 带着 Streamline 初始化失败时，自动关掉它再初始化一次（没有 DLSS，但游戏能运行）。
+- **每帧的流程**（和 FSR 共用 4.2 的接口，`vk8_post.cpp` 里 FSR / DLSS 统称"超分输出"）：
+  - 每帧开始取一个 Streamline 帧令牌。
+  - 按渲染比例选 DLSS 档位：1 → DLAA，0.67 → 质量，0.58 → 平衡，0.5 → 性能，0.33 → 超级性能。渲染尺寸限制在该档位允许的范围内（动态分辨率）。
+  - 抖动用我们自己的 Halton 序列。传给 DLSS 的抖动和 FSR 一样，包含 4.3 的半像素修正。
+    - 实测：符号取反时画面错位，PSNR 只有 23.5 dB；按现在的符号，和原生画面的最佳对齐位移是 0。
+  - 标记 4 个资源：场景颜色、深度（只取深度面）、运动矢量、输出，都注明"只在本次计算前有效"，并注明它们在计算时所处的布局（着色器只读）。Streamline 自己把它们转到 DLSS 需要的布局，用完再转回来。
+  - 传给 DLSS 的常量：镜头矩阵（不含抖动）、当前帧和上一帧裁剪空间互换的矩阵、镜头位置和方向、近 / 远面、视角。运动矢量已包含镜头运动、单位是画面 UV（缩放 1,1），深度不反转，画面不是 HDR。
+  - DLSS 调用后，我们缓存的"当前管线 / 描述符集"作废，下一次绘制重新绑定。DLSS 调用同样有异常保护，出错时 DLSS 关闭、退回 TAA。
+  - 窗口大小改变或退出时，释放 DLSS 自己的资源；退出时先 `slShutdown` 再销毁设备。
+- **锐化**：DLSS 本身不再提供锐化。可以用 `VK8_DLSS_SHARPEN=0..1` 在最后的显示那一遍加我们自己的锐化，默认 0。实测加锐化会降低和原生画面的接近程度（见下表）。
+- **设备功能**：显卡支持时再打开 `separateDepthStencilLayouts`（FSR 只转换深度-模板图像的深度面）和 `privateData`（NGX 要用）。
+- **使用**：`-aa taa -upscaler dlss -renderScale performance`（或 native / quality / balanced / ultra）。`VK8_SL_LOG=1` 把 Streamline 的普通信息也写进日志（默认只写警告和错误）。
+- **验证**（1280×720，test1.rep 第 1500、1800 帧，以原生分辨率的 TAA 为参照，RTX 4070 Laptop，驱动 592.82）：
+
+  | 方式 | PSNR | 清晰度（平均梯度，原生 22.9–23.4） |
+  |---|---|---|
+  | TAAU，比例 0.5 | 32.1–32.3 dB | 25.2 |
+  | FSR 3.1，比例 0.5（锐化 0.75） | 34.3–34.5 dB | 21.4 |
+  | DLSS 性能档，比例 0.5 | 34.9 dB | 18.0–18.3 |
+  | DLSS 性能档 + 我们的锐化 0.5 | 33.6–33.7 dB | 28.6–29.1 |
+  | DLAA（比例 1） | 36.4 dB | 18.6 |
+
+  - 选 FSR 时不启动 Streamline（日志里没有 1b 那一行）。
+  - 开验证层（含同步检查）：
+    - FSR 跑 100 秒：0 个错误。有 10 条警告，来自 FidelityFX 内部的 `rw_luma_history`（着色器声明的格式和它自己建的图像格式不一致），是库内部的问题，我们改不了。
+    - DLSS 跑 110 秒：只有 2 条同步警告（WRITE_AFTER_WRITE）。两条都发生在 DLSS 第一次计算时：NGX 在我们的命令缓冲里先做布局转换、再清除它自己的图像，中间的同步不够。我们自己从不在帧命令缓冲里调用 `vkCmdClearColorImage`，所以这是 NGX 内部的问题。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
+- **更正 4.3**：4.3 写的"验证层 0 个报错"不对。验证层的消息输出在 stdout，当时只检查了 stderr。实际有 20 个错误：`VUID-VkImageMemoryBarrier-image-03320`，原因是 FSR 只转换深度-模板图像的深度面。本步打开 `separateDepthStencilLayouts` 后已消除（见上）。以后的检查同时看 stdout 和 stderr。
 
 ### 阶段 4.3：接入 AMD FSR 3.1 超分
 - **接法**：通过 FidelityFX API（SDK v1.1.4，MIT）接入，新文件 `vk8_fsr.cpp`。
@@ -82,7 +125,7 @@
   - 原因：按左手坐标系的公式计算右手坐标系的投影矩阵。
   - 修改：按投影矩阵 [11] 的符号区分左右手。现在近 10、远 1290。
   - 修复前 FSR 的深度判断出错，几乎每帧都丢掉历史，画面接近直接放大。
-- **锐化**：FSR 自带的锐化（RCAS）默认 0.75，可以用 `VK8_UPSCALE_SHARPEN=0..1` 调整（DLSS 也用这个值）。
+- **锐化**：FSR 自带的锐化（RCAS）默认 0.75，可以用 `VK8_UPSCALE_SHARPEN=0..1` 调整（只对 FSR；DLSS 见 4.4）。
   - 0.75 时与原生画面的差别最小（PSNR 最高），清晰度略低于原生画面，见下表。
 - **使用**：`-aa taa -upscaler fsr -renderScale performance`（或 0.5 等），也可以写在 Options.ini 里。
   - `VK8_FSR_DEBUG=1` 打开 FSR 自带的参数检查，警告写进日志。
@@ -96,7 +139,7 @@
   | FSR，锐化 0.75（默认） | 34.3–34.5 dB | 21.4 |
   | FSR，锐化 1.0 | 33.3–33.5 dB | 26.3 |
 
-  - 开验证层（含同步检查）跑 test1.rep 150 秒：0 个报错，期间 4200 帧都由 FSR 输出。
+  - 开验证层（含同步检查）跑 test1.rep 150 秒，期间 4200 帧都由 FSR 输出。当时记为 0 个报错，有误，见 4.4 的更正。
   - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
 
 ### 阶段 4.2：完整运动矢量、超分方式和质量档位的设置

@@ -31,10 +31,11 @@
 // depth buffer as the TAA pass does, to the objects' own motion.  It runs when
 // an upscaler needs it, or for its debug view (VK8_MV_DEBUG=1).
 //
-// FSR (VK8_UPSCALER_FSR, vk8_fsr.cpp) takes the place of the TAA pass: it reads
-// the scene, the depth and the full motion vectors and writes a window-sized
-// storage image, which the resolve pass puts on the screen.  The jitter then
-// follows FSR's sequence.
+// FSR (VK8_UPSCALER_FSR, vk8_fsr.cpp) and DLSS (VK8_UPSCALER_DLSS,
+// vk8_streamline.cpp) take the place of the TAA pass: they read the scene, the
+// depth and the full motion vectors and write a window-sized storage image,
+// which the resolve pass puts on the screen.  With FSR the jitter follows FSR's
+// sequence; DLSS uses ours.
 // ---------------------------------------------------------------------------
 #include <algorithm>
 #include <cmath>
@@ -59,7 +60,13 @@ const float    kSmaaThreshold     = 0.1f;    // luma step that counts as an edge
 const float    kSmaaAdaptation    = 2.0f;    // local contrast adaptation factor
 const float    kTaaFilter         = 2.29f;   // falloff of the current frame's reconstruction filter (Gaussian fit of Blackman-Harris; 0 = none)
 const VkFormat kVelocityFormat    = VK_FORMAT_R16G16_SFLOAT;
-const VkFormat kFsrOutputFormat   = VK_FORMAT_R16G16B16A16_SFLOAT;
+const VkFormat kUpscaleOutputFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+const VkImageUsageFlags kUpscaleOutputUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+const VkImageUsageFlags kVelocityUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+// As vk8_core.cpp makes the scene and depth images (the upscalers are told).
+const VkImageUsageFlags kSceneUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+const VkImageUsageFlags kDepthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+const float    kDlssSharpen       = 0.0f;    // the resolve pass's sharpening after DLSS (0..1)
 const float    kFsrSharpness      = 0.75f;   // FSR's own sharpening (RCAS), 0..1: closest to the full-size picture (DEVLOG 4.3)
 
 enum PostMode { kPostNone, kPostCopy, kPostFxaa, kPostTaa, kPostSmaa };
@@ -67,6 +74,8 @@ enum PostMode { kPostNone, kPostCopy, kPostFxaa, kPostTaa, kPostSmaa };
 struct Camera {
     bool   valid = false;
     double viewProj[16] = {};       // D3D: row vectors, view * projection
+    double view[16] = {};           // the parts (DLSS's camera constants)
+    double projection[16] = {};
     int    viewport[4] = {};        // x, y, width, height in pixels
     float  zNear = 1.0f, zFar = 1000.0f, fovY = 1.0f;   // from the projection (FSR)
 };
@@ -97,7 +106,7 @@ struct PostState {
     VkDescriptorSet       smaaBlendSet = VK_NULL_HANDLE;   // scene, weights
     VkDescriptorSet       velocitySet = VK_NULL_HANDLE;    // as taaSet (depth, motion)
     VkDescriptorSet       velocityViewSet = VK_NULL_HANDLE;   // velocity, scene (debug view)
-    VkDescriptorSet       fsrSet = VK_NULL_HANDLE;         // FSR's output (resolve)
+    VkDescriptorSet       upscaleSet = VK_NULL_HANDLE;     // the upscaler's output (resolve)
     VkSampler             linear = VK_NULL_HANDLE;
     VkSampler             nearest = VK_NULL_HANDLE;
     VkImageView           boundView = VK_NULL_HANDLE;      // scene view sceneSet points at
@@ -118,13 +127,14 @@ struct PostState {
     bool                  velocityFrame = false;           // this frame computes it
     bool                  velocityShown = false;           // this frame shows it (debug)
 
-    // --- FSR ---
-    VkImage               fsrOutput = VK_NULL_HANDLE;
-    VkImageView           fsrOutputView = VK_NULL_HANDLE;
-    VkDeviceMemory        fsrOutputMemory = VK_NULL_HANDLE;
-    VkExtent2D            fsrExtent = { 0, 0 };            // of the output image; 0 = none
-    bool                  fsrFrame = false;                // this frame is upscaled by FSR
-    bool                  fsrHistory = false;              // FSR upscaled the last frame
+    // --- FSR / DLSS ---
+    VkImage               upscaleOutput = VK_NULL_HANDLE;
+    VkImageView           upscaleOutputView = VK_NULL_HANDLE;
+    VkDeviceMemory        upscaleOutputMemory = VK_NULL_HANDLE;
+    VkExtent2D            upscaleExtent = { 0, 0 };        // of the output image; 0 = none
+    bool                  upscaleFrame = false;            // this frame is upscaled by FSR or DLSS
+    VK8_Upscaler          upscaler = VK8_UPSCALER_TAAU;    // ... by which
+    bool                  upscaleHistory = false;          // the same upscaler did the last frame
     unsigned              fsrJitterIndex = 0;
     LARGE_INTEGER         lastFrameStart = {};             // frame time (FSR)
     float                 frameMs = 16.7f;
@@ -192,19 +202,20 @@ float TaaSetting(const char* name, float fallback, float lo, float hi)
 }
 
 struct TaaTuning {
-    float sharpen, weight, filter, debug, mvDebug, upscaleSharpen;
+    float sharpen, weight, filter, debug, mvDebug, upscaleSharpen, dlssSharpen;
 };
 
 const TaaTuning& Tuning()
 {
-    static TaaTuning t = { -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+    static TaaTuning t = { -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     if (t.sharpen < 0.0f) {
         t.sharpen = TaaSetting("VK8_TAA_SHARPEN", kTaaSharpen, 0.0f, 1.0f);
         t.weight  = TaaSetting("VK8_TAA_WEIGHT", kTaaCurrentWeight, 0.01f, 1.0f);
         t.filter  = TaaSetting("VK8_TAA_FILTER", kTaaFilter, 0.0f, 100.0f);
         t.debug   = TaaSetting("VK8_TAA_DEBUG", 0.0f, 0.0f, 1.0f);   // 1: show the motion target
         t.mvDebug = TaaSetting("VK8_MV_DEBUG", 0.0f, 0.0f, 1.0f);    // 1: show the full motion vectors
-        t.upscaleSharpen = TaaSetting("VK8_UPSCALE_SHARPEN", kFsrSharpness, 0.0f, 1.0f);   // FSR / DLSS sharpening
+        t.upscaleSharpen = TaaSetting("VK8_UPSCALE_SHARPEN", kFsrSharpness, 0.0f, 1.0f);   // FSR's sharpening
+        t.dlssSharpen = TaaSetting("VK8_DLSS_SHARPEN", kDlssSharpen, 0.0f, 1.0f);           // ours after DLSS (it has none)
         Trace("  temporal AA: weight %.3f, filter %.2f, sharpening %.2f%s", t.weight, t.filter, t.sharpen,
               t.debug > 0.5f ? ", showing motion" : "");
     }
@@ -431,7 +442,7 @@ bool InitPost()
     p.smaaBlendSet  = sets[7];
     p.velocitySet   = sets[8];
     p.velocityViewSet = sets[9];
-    p.fsrSet        = sets[10];
+    p.upscaleSet        = sets[10];
 
     if (!CreateSampler(VK_FILTER_LINEAR, &p.linear) || !CreateSampler(VK_FILTER_NEAREST, &p.nearest)) {
         SetError("post: vkCreateSampler failed");
@@ -686,7 +697,7 @@ bool EnsureVelocityTarget(VkCommandBuffer cmd)
         return true;
     }
     DestroyVelocityTarget();
-    if (!CreateTarget(kVelocityFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+    if (!CreateTarget(kVelocityFormat, kVelocityUsage,
                       p.velocityImage, p.velocityView, p.velocityMemory)) {
         SetError("post: creating the motion vector image (%ux%u) failed", g.extent.width, g.extent.height);
         DestroyVelocityTarget();
@@ -711,36 +722,36 @@ bool EnsureVelocityTarget(VkCommandBuffer cmd)
     return true;
 }
 
-void DestroyFsrOutput()
+void DestroyUpscaleOutput()
 {
-    DestroyTarget(p.fsrOutput, p.fsrOutputView, p.fsrOutputMemory);
-    p.fsrExtent  = { 0, 0 };
-    p.fsrHistory = false;
+    DestroyTarget(p.upscaleOutput, p.upscaleOutputView, p.upscaleOutputMemory);
+    p.upscaleExtent  = { 0, 0 };
+    p.upscaleHistory = false;
 }
 
-// FSR's output, a window-sized storage image the resolve pass reads.  Called at
-// the start of a frame.
-bool EnsureFsrOutput(VkCommandBuffer cmd)
+// The upscaler's output (FSR, DLSS), a window-sized storage image the resolve
+// pass reads.  Called at the start of a frame.
+bool EnsureUpscaleOutput(VkCommandBuffer cmd)
 {
-    if (p.fsrExtent.width == g.extent.width && p.fsrExtent.height == g.extent.height && p.fsrOutput != VK_NULL_HANDLE)
+    if (p.upscaleExtent.width == g.extent.width && p.upscaleExtent.height == g.extent.height && p.upscaleOutput != VK_NULL_HANDLE)
         return true;
-    DestroyFsrOutput();
-    if (!CreateTarget(kFsrOutputFormat, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                      p.fsrOutput, p.fsrOutputView, p.fsrOutputMemory)) {
-        SetError("post: creating the FSR output (%ux%u) failed", g.extent.width, g.extent.height);
-        DestroyFsrOutput();
+    DestroyUpscaleOutput();
+    if (!CreateTarget(kUpscaleOutputFormat, kUpscaleOutputUsage,
+                      p.upscaleOutput, p.upscaleOutputView, p.upscaleOutputMemory)) {
+        SetError("post: creating the upscaler output (%ux%u) failed", g.extent.width, g.extent.height);
+        DestroyUpscaleOutput();
         return false;
     }
     VkDescriptorImageInfo ii;
     VkWriteDescriptorSet w;
-    WriteImage(p.fsrSet, 0, p.fsrOutputView, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, ii, w);
+    WriteImage(p.upscaleSet, 0, p.upscaleOutputView, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, ii, w);
     g_api.UpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
-    ImageBarrier(cmd, p.fsrOutput, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+    ImageBarrier(cmd, p.upscaleOutput, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
                  VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    p.fsrExtent = g.extent;
-    Trace("  FSR output %ux%u", g.extent.width, g.extent.height);
+    p.upscaleExtent = g.extent;
+    Trace("  upscaler output %ux%u", g.extent.width, g.extent.height);
     return true;
 }
 
@@ -773,6 +784,41 @@ bool EnsureSmaaTargets()
 }
 
 // SMAA passes 1 and 2: edges, then blending weights.  The scene image is readable.
+// The camera as DLSS takes it: D3D-style matrices (row vectors, row-major)
+// without the jitter, and the camera's place and axes in the world.
+void ToFloats(const double m[16], float out[16])
+{
+    for (int i = 0; i < 16; ++i) out[i] = (float)m[i];
+}
+
+void FillUpscaleCamera(UpscaleInput& in, bool previousKnown)
+{
+    double inv[16], m[16];
+    Identity(m);
+    ToFloats(p.camera.projection, in.viewToClip);
+    if (Invert(p.camera.projection, inv)) ToFloats(inv, in.clipToView); else ToFloats(m, in.clipToView);
+    // clip -> world (inverse of view * projection) -> the previous clip.
+    double toPrev[16], fromPrev[16];
+    Identity(toPrev);
+    Identity(fromPrev);
+    if (previousKnown && Invert(p.camera.viewProj, inv)) {
+        Multiply(inv, p.previous.viewProj, toPrev);
+        if (!Invert(toPrev, fromPrev)) { Identity(toPrev); Identity(fromPrev); }
+    }
+    ToFloats(toPrev, in.clipToPrevClip);
+    ToFloats(fromPrev, in.prevClipToClip);
+    // The view matrix's inverse: rows are the camera's axes and its place.
+    if (Invert(p.camera.view, inv)) {
+        for (int k = 0; k < 3; ++k) {
+            in.cameraRight[k] = (float)inv[0 * 4 + k];
+            in.cameraUp[k]    = (float)inv[1 * 4 + k];
+            in.cameraFwd[k]   = (float)-inv[2 * 4 + k];   // W3D's camera looks down -z
+            in.cameraPos[k]   = (float)inv[3 * 4 + k];
+        }
+    }
+    in.aspect = p.camera.projection[0] != 0.0 ? (float)(p.camera.projection[5] / p.camera.projection[0]) : 1.0f;
+}
+
 bool RecordSmaa(VkCommandBuffer cmd)
 {
     if (p.smaaEdgePipeline == VK_NULL_HANDLE)
@@ -837,7 +883,7 @@ bool RecordTaa(VkCommandBuffer cmd)
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     // The history written: its old contents (two frames back) are not needed.
     // (FSR keeps its own history instead.)
-    if (!p.fsrFrame)
+    if (!p.upscaleFrame)
         RecordPass(cmd, p.history[cur], p.historyView[cur], p.taaPipeline, p.taaLayout, p.taaSet[cur], &params, sizeof(params));
     // Full motion vectors, over the scene's part of the image (same parameters).
     if (p.velocityFrame) {
@@ -853,17 +899,17 @@ bool RecordTaa(VkCommandBuffer cmd)
         }
     }
     VkImageLayout depthLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-    if (p.fsrFrame && p.velocityFrame) {
-        // FSR reads the depth as a shader-readable image.
+    if (p.upscaleFrame && p.velocityFrame) {
+        // FSR / DLSS read the depth as a shader-readable image.
         ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         depthLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         UpscaleInput in;
-        in.color = g.sceneImage;        in.colorFormat = g.sceneFormat;
-        in.depth = g.depthImage;        in.depthFormat = g.depthFormat;
-        in.velocity = p.velocityImage;  in.velocityFormat = kVelocityFormat;
+        in.color    = { g.sceneImage, g.sceneView, g.sceneMemory, g.sceneFormat, kSceneUsage };
+        in.depth    = { g.depthImage, g.depthSampleView, g.depthMemory, g.depthFormat, kDepthUsage };
+        in.velocity = { p.velocityImage, p.velocityView, p.velocityMemory, kVelocityFormat, kVelocityUsage };
         in.render = g.frameScaled ? g.renderExtent : g.extent;
         // The scene's samples relative to the usual pixel grid of a smaller
         // picture: the draws move by half a pixel as Direct3D 8 did (ff.vert),
@@ -872,16 +918,18 @@ bool RecordTaa(VkCommandBuffer cmd)
         // picture is that much further right / down, as a jitter moves it.
         in.jitter[0] = g.jitter[0] + 0.5f * (1.0f - (float)in.render.width / (float)g.extent.width);
         in.jitter[1] = g.jitter[1] + 0.5f * (1.0f - (float)in.render.height / (float)g.extent.height);
-        in.reset = !(cameraKnown && p.fsrHistory);
+        in.reset = !(cameraKnown && p.upscaleHistory);
         in.frameMs = p.frameMs;
         in.cameraNear = p.camera.zNear;
         in.cameraFar  = p.camera.zFar;
         in.fovY       = p.camera.fovY;
         in.sharpness  = Tuning().upscaleSharpen;
-        p.fsrHistory = FsrDispatch(cmd, in, p.fsrOutput, kFsrOutputFormat);
-        if (!p.fsrHistory) p.fsrFrame = false;   // (the screen shows the plain scene this frame)
+        FillUpscaleCamera(in, cameraKnown);
+        const UpscaleImage output = { p.upscaleOutput, p.upscaleOutputView, p.upscaleOutputMemory, kUpscaleOutputFormat, kUpscaleOutputUsage };
+        p.upscaleHistory = p.upscaler == VK8_UPSCALER_DLSS ? DlssDispatch(cmd, in, output) : FsrDispatch(cmd, in, output);
+        if (!p.upscaleHistory) p.upscaleFrame = false;   // (the screen shows the plain scene this frame)
     } else {
-        p.fsrFrame = false;
+        p.upscaleFrame = false;
     }
     ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
                  depthLayout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -889,11 +937,11 @@ bool RecordTaa(VkCommandBuffer cmd)
                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 
-    if (p.fsrFrame) {
+    if (p.upscaleFrame) {
         p.historyValid = false;   // the TAA history was not kept up
         return true;
     }
-    p.fsrHistory    = false;
+    p.upscaleHistory    = false;
     p.shown         = cur;
     p.current       = 1 - cur;
     p.historyValid  = true;
@@ -911,8 +959,10 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     p.smaaFrame = false;
     p.velocityFrame = false;
     p.velocityShown = false;
-    const bool wasFsr = p.fsrFrame;
-    p.fsrFrame = false;
+    const bool wasUpscaled = p.upscaleFrame;
+    const VK8_Upscaler wasUpscaler = p.upscaler;
+    p.upscaleFrame = false;
+    if (g.streamline) SlBeginFrame();   // Streamline counts frames whatever the upscaler
     {
         LARGE_INTEGER now, freq;
         QueryPerformanceCounter(&now);
@@ -954,13 +1004,18 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     } else if (p.velocityExtent.width != 0) {
         DestroyVelocityTarget();
     }
-    // FSR in place of the TAA pass (it needs the motion vectors).
-    if (VK8_GetUpscaler() == VK8_UPSCALER_FSR && p.velocityFrame && FsrPrepare() && EnsureFsrOutput(cmd)) {
-        p.fsrFrame = true;
-    } else if (p.fsrExtent.width != 0) {
-        DestroyFsrOutput();
+    // FSR or DLSS in place of the TAA pass (they need the motion vectors).
+    const VK8_Upscaler wanted = (VK8_Upscaler)VK8_GetUpscaler();
+    if (p.velocityFrame &&
+        ((wanted == VK8_UPSCALER_FSR && FsrPrepare()) || (wanted == VK8_UPSCALER_DLSS && DlssAvailable())) &&
+        EnsureUpscaleOutput(cmd)) {
+        p.upscaleFrame = true;
+        p.upscaler = wanted;
+    } else {
+        if (p.upscaleExtent.width != 0) DestroyUpscaleOutput();
+        p.upscaler = VK8_UPSCALER_TAAU;
     }
-    if (p.fsrFrame != wasFsr) p.fsrHistory = false;
+    if (p.upscaleFrame != wasUpscaled || p.upscaler != wasUpscaler) p.upscaleHistory = false;
     p.taaFrame = true;
     g.motionPass = g.enabledFeatures.independentBlend == VK_TRUE;
     // Render scale: the scene is drawn smaller and the TAA pass brings it up.
@@ -969,6 +1024,19 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
         g.renderExtent.height = std::max(1u, (uint32_t)((float)g.extent.height * g.renderScale + 0.5f));
         g.frameScaled = g.renderExtent.width < g.extent.width || g.renderExtent.height < g.extent.height;
         if (!g.frameScaled) g.renderExtent = g.extent;
+    }
+    // DLSS picks its mode from the scale and keeps the size inside the mode's range.
+    if (p.upscaleFrame && p.upscaler == VK8_UPSCALER_DLSS) {
+        VkExtent2D render = g.renderExtent;
+        if (DlssPrepare(g.extent, g.renderScale, &render)) {
+            g.renderExtent = render;
+            g.frameScaled  = render.width < g.extent.width || render.height < g.extent.height;
+            if (!g.frameScaled) g.renderExtent = g.extent;
+        } else {
+            p.upscaleFrame = false;   // TAA this frame, TAAU from now on (DLSS is off)
+            p.upscaler = VK8_UPSCALER_TAAU;
+            p.upscaleHistory = false;
+        }
     }
     // Every window pixel should be met by samples over a cycle: the smaller the
     // scene, the more jitter positions (8 per scene pixel's area).
@@ -981,7 +1049,7 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     const unsigned phase = 1 + (p.jitterIndex++ % phases);
     g.jitter[0] = Halton(phase, 2) - 0.5f;
     g.jitter[1] = Halton(phase, 3) - 0.5f;
-    if (p.fsrFrame) {
+    if (p.upscaleFrame) {
         // FSR's own jitter sequence for this render / window size.
         const int fsrPhases = FsrJitterPhases(g.renderExtent.width, g.extent.width);
         float x = 0.0f, y = 0.0f;
@@ -1069,9 +1137,10 @@ void vk8::RecordPostProcess(VkCommandBuffer cmd)
     } else if (p.mode == kPostTaa || p.mode == kPostCopy) {
         pipeline = &p.resolvePipeline;
         fragment = p.resolve;
-        if (p.mode == kPostTaa && p.fsrFrame) {
-            set = p.fsrSet;
-            push[0] = 0.0f;   // FSR sharpened already
+        if (p.mode == kPostTaa && p.upscaleFrame) {
+            set = p.upscaleSet;
+            // FSR sharpened already; DLSS does not sharpen.
+            push[0] = p.upscaler == VK8_UPSCALER_DLSS ? Tuning().dlssSharpen : 0.0f;
         } else if (p.mode == kPostTaa) {
             set = p.resolveSet[p.shown];
             push[0] = Tuning().sharpen;
@@ -1126,8 +1195,9 @@ void vk8::DestroyPostTargets()
     if (g.device == VK_NULL_HANDLE) return;
     DestroyTaaTargets();
     DestroySmaaTargets();
-    DestroyFsrOutput();
+    DestroyUpscaleOutput();
     FsrDestroy();
+    DlssRelease();
     p.boundView = VK_NULL_HANDLE;   // the scene image may be recreated as well
 }
 
@@ -1184,7 +1254,8 @@ extern "C" int VK8_UpscalerAvailable(int upscaler)
     switch (upscaler) {
         case VK8_UPSCALER_TAAU: return 1;
         case VK8_UPSCALER_FSR:  return g.depthSampleable && FsrAvailable() ? 1 : 0;
-        default:                return 0;   // DLSS: 4.4
+        case VK8_UPSCALER_DLSS: return g.depthSampleable && DlssAvailable() ? 1 : 0;
+        default:                return 0;
     }
 }
 
@@ -1222,6 +1293,8 @@ extern "C" void VK8_SetSceneCamera(const float view[16], const float projection[
     double v[16], pr[16];
     for (int i = 0; i < 16; ++i) { v[i] = view[i]; pr[i] = projection[i]; }
     Multiply(v, pr, p.camera.viewProj);
+    std::memcpy(p.camera.view, v, sizeof(v));
+    std::memcpy(p.camera.projection, pr, sizeof(pr));
     p.camera.viewport[0] = viewportX;
     p.camera.viewport[1] = viewportY;
     p.camera.viewport[2] = viewportWidth;

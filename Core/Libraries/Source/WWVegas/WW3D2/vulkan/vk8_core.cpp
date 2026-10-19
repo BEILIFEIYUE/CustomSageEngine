@@ -164,6 +164,9 @@ bool EnsureLoader(void)
     g_api.gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(reinterpret_cast<void*>(GetProcAddress(g_api.module, "vkGetDeviceProcAddr")));
     g_api.CreateInstance = reinterpret_cast<PFN_vkCreateInstance>(
         reinterpret_cast<void*>(GetProcAddress(g_api.module, "vkCreateInstance")));
+    g_api.loaderGipa = g_api.gipa;
+    g_api.loaderGdpa = g_api.gdpa;
+    g_api.loaderCreateInstance = g_api.CreateInstance;
     g_api.EnumerateInstanceExtensionProperties = reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
         reinterpret_cast<void*>(GetProcAddress(g_api.module, "vkEnumerateInstanceExtensionProperties")));
 
@@ -513,18 +516,21 @@ int ProbeDeviceInfoImpl(VK8_DeviceInfo* out)
     // Deliberately no enabled extensions: device enumeration and properties need
     // no surface support.
 
+    // The loader's own functions: a throwaway instance is not Streamline's business.
     VkInstance inst = VK_NULL_HANDLE;
-    if (g_api.CreateInstance(&ici, nullptr, &inst) != VK_SUCCESS || !inst) return 0;
+    if (g_api.loaderCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS || !inst) return 0;
 
-    PFN_vkDestroyInstance destroyInstance = nullptr;
-    if (!GIP(inst, "vkDestroyInstance", destroyInstance)) return 0;
+    PFN_vkDestroyInstance destroyInstance =
+        reinterpret_cast<PFN_vkDestroyInstance>(g_api.loaderGipa(inst, "vkDestroyInstance"));
+    if (!destroyInstance) return 0;
 
-    PFN_vkEnumeratePhysicalDevices    enumDevs = nullptr;
-    PFN_vkGetPhysicalDeviceProperties getProps = nullptr;
+    PFN_vkEnumeratePhysicalDevices    enumDevs =
+        reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(g_api.loaderGipa(inst, "vkEnumeratePhysicalDevices"));
+    PFN_vkGetPhysicalDeviceProperties getProps =
+        reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(g_api.loaderGipa(inst, "vkGetPhysicalDeviceProperties"));
     int ok = 0;
 
-    if (GIP(inst, "vkEnumeratePhysicalDevices", enumDevs) &&
-        GIP(inst, "vkGetPhysicalDeviceProperties", getProps))
+    if (enumDevs && getProps)
     {
         uint32_t count = 0;
         if (enumDevs(inst, &count, nullptr) == VK_SUCCESS && count) {
@@ -630,9 +636,14 @@ bool CreateLogicalDevice(void)
     enable.v12.shaderFloat16                      = have.v12.shaderFloat16;
     enable.v13.subgroupSizeControl                = have.v13.subgroupSizeControl;
     enable.v13.computeFullSubgroups               = have.v13.computeFullSubgroups;
-    Trace("      6.1 optional: float16=%u int16=%u 16bit-storage=%u subgroup-size=%u",
+    // FSR moves only the depth aspect of the depth-stencil image between
+    // layouts; NVIDIA's DLSS (NGX) uses private data slots.
+    enable.v12.separateDepthStencilLayouts        = have.v12.separateDepthStencilLayouts;
+    enable.v13.privateData                        = have.v13.privateData;
+    Trace("      6.1 optional: float16=%u int16=%u 16bit-storage=%u subgroup-size=%u separate-depth-stencil=%u private-data=%u",
           (unsigned)have.v12.shaderFloat16, (unsigned)available.shaderInt16,
-          (unsigned)have.v11.storageBuffer16BitAccess, (unsigned)have.v13.subgroupSizeControl);
+          (unsigned)have.v11.storageBuffer16BitAccess, (unsigned)have.v13.subgroupSizeControl,
+          (unsigned)have.v12.separateDepthStencilLayouts, (unsigned)have.v13.privateData);
     enable.v12.timelineSemaphore                         = VK_TRUE;
     enable.v12.descriptorIndexing                        = VK_TRUE;
     enable.v12.runtimeDescriptorArray                    = VK_TRUE;
@@ -1136,6 +1147,8 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
             return false;
         }
         g.allocatedCommandBuffers = g.imageCount;
+        Trace("  frame command buffers %p %p %p", (void*)g.commandBuffers[0],
+              g.imageCount > 1 ? (void*)g.commandBuffers[1] : nullptr, g.imageCount > 2 ? (void*)g.commandBuffers[2] : nullptr);
     }
 
     // --- synchronisation --------------------------------------------------
@@ -1825,7 +1838,7 @@ int vk8::ReportFault(unsigned long code, void* address, const char* where, void*
 static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint hint);
 static int PresentImpl(void);
 
-extern "C" int VK8_Init(void* hwnd, unsigned width, unsigned height, VK8_FormatHint hint)
+static int GuardedInit(void* hwnd, unsigned width, unsigned height, VK8_FormatHint hint)
 {
     int ok = 0;
     VK8_SEH_TRY {
@@ -1833,6 +1846,20 @@ extern "C" int VK8_Init(void* hwnd, unsigned width, unsigned height, VK8_FormatH
     }
     VK8_SEH_EXCEPT("VK8_Init") {
         ok = 0;
+    }
+    return ok;
+}
+
+extern "C" int VK8_Init(void* hwnd, unsigned width, unsigned height, VK8_FormatHint hint)
+{
+    int ok = GuardedInit(hwnd, width, height, hint);
+    if (!ok && g.streamline) {
+        // Streamline's part in the instance or the device can be what failed:
+        // once more without it (no DLSS) rather than no renderer at all.
+        Trace("init failed with Streamline taking part; again without it");
+        VK8_Shutdown();
+        SlDisable();
+        ok = GuardedInit(hwnd, width, height, hint);
     }
 
     // Leave nothing half-built behind, whether the failure came from a normal
@@ -1864,6 +1891,8 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
     // --- 1. loader --------------------------------------------------------
     if (!EnsureLoader()) return 0;
     Trace("  1. loader ok (vulkan-1.dll)");
+    // NVIDIA Streamline (DLSS) must make the instance and the device itself.
+    if (SlStartup()) Trace("  1b. Streamline takes part (instance and device made through sl.interposer.dll)");
 
     // --- 2. surface extensions -------------------------------------------
     for (const char* ext : kInstanceExtensions) {
@@ -1947,6 +1976,7 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
     Trace("  6b. logical device created, resolving queue");
     g_api.GetDeviceQueue(g.device, g.queueFamily, 0, &g.queue);
     Trace("  6. logical device + queue created");
+    SlDeviceReady();
 
     // --- 7. swapchain -----------------------------------------------------
     if (!CreateSwapchain(VK_NULL_HANDLE)) {
@@ -2255,10 +2285,12 @@ extern "C" void VK8_Shutdown(void)
             g.allocatedCommandBuffers = 0;
         }
         DestroySwapchainResources();
+        SlShutdown();   // Streamline before the device it works with
         if (g_api.DestroyDevice) g_api.DestroyDevice(g.device, nullptr);
         g.device = VK_NULL_HANDLE;
     }
     if (g.instance != VK_NULL_HANDLE) {
+        SlShutdown();   // (when the device was never made)
         if (g.surface != VK_NULL_HANDLE && g_api.DestroySurfaceKHR) { g_api.DestroySurfaceKHR(g.instance, g.surface, nullptr); g.surface = VK_NULL_HANDLE; }
         if (g_api.DestroyInstance) g_api.DestroyInstance(g.instance, nullptr);
         g.instance = VK_NULL_HANDLE;

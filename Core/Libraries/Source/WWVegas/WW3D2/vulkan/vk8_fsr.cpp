@@ -211,7 +211,7 @@ bool vk8::FsrJitterOffset(int index, int phases, float* x, float* y)
     return f.fn.Query(f.context ? &f.context : nullptr, &q.header) == FFX_API_RETURN_OK;
 }
 
-bool vk8::FsrDispatch(VkCommandBuffer cmd, const UpscaleInput& in, VkImage output, VkFormat outputFormat)
+bool vk8::FsrDispatch(VkCommandBuffer cmd, const UpscaleInput& in, const UpscaleImage& output)
 {
     if (!EnsureContext()) return false;
 
@@ -221,10 +221,10 @@ bool vk8::FsrDispatch(VkCommandBuffer cmd, const UpscaleInput& in, VkImage outpu
     ffxDispatchDescUpscale d = {};
     d.header.type   = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
     d.commandList   = (void*)cmd;
-    d.color         = Resource(in.color, in.colorFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, read);
-    d.depth         = Resource(in.depth, in.depthFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, read);
-    d.motionVectors = Resource(in.velocity, in.velocityFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, read);
-    d.output        = Resource(output, outputFormat, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT, read);
+    d.color         = Resource(in.color.image, in.color.format, in.color.usage, read);
+    d.depth         = Resource(in.depth.image, in.depth.format, in.depth.usage, read);
+    d.motionVectors = Resource(in.velocity.image, in.velocity.format, in.velocity.usage, read);
+    d.output        = Resource(output.image, output.format, output.usage, read);
     // Our jitter moves the picture by that many scene pixels (right, down), as
     // FSR's jitter offset does.
     d.jitterOffset.x = in.jitter[0];
