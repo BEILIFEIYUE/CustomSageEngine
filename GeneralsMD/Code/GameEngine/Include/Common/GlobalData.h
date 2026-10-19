@@ -599,6 +599,11 @@ public:
 	Int m_testClickFrame;			///< ... at this client frame
 	AsciiString m_testAction;		///< -testAction: in game, do this (diplomacy, endgame) ...
 	Int m_testActionFrame;			///< ... at this logic frame
+	AsciiString m_lanTestRole;		///< -lanTest: "host" or "join": set up a LAN game by itself
+	Int m_lanTestPlayers;			///< -lanTest host: start when this many humans are in and ready
+	AsciiString m_lanTestMap;		///< -lanTest host: the map
+	Int m_lanTestAI;				///< -lanTestAI: the host also adds this many hard AI players
+	Int m_testHangAtFrame;			///< -testHangAtFrame: stop responding at this logic frame (network test)
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

@@ -579,15 +579,15 @@ public:
 	UnsignedShort getFileID() const;
 	void setFileID(UnsignedShort fileID);
 
-	UnsignedByte getPlayerMask() const;
-	void setPlayerMask(UnsignedByte playerMask);
+	SlotMask getPlayerMask() const;			///< OpenCNC: 16 bits (8 in the original game)
+	void setPlayerMask(SlotMask playerMask);
 
 	virtual Select getSmallNetPacketSelect() const override;
 
 protected:
 	AsciiString m_portableFilename;
 	UnsignedShort m_fileID;
-	UnsignedByte m_playerMask;
+	SlotMask m_playerMask;
 };
 
 //-----------------------------------------------------------------------------

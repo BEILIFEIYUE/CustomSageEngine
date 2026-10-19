@@ -46,6 +46,19 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 										GameWindow *comboTeam[], GameWindow *buttonAccept[],
 										GameWindow *buttonStart, GameWindow *buttonMapStartPosition[] );
 
+/// OpenCNC: setup screens with the rows of slots 9-16 (GameClient/WindowSlotRows.h) show 8 rows at a
+/// time.  Shows the rows of page 'page' (0: slots 1-8, 1: slots 9-16; -1: no rows) and hides the
+/// others.  details: also the colour, faction and team boxes (FALSE while the map list covers
+/// them).  The "accepted" markers (buttonAccept, may be null) are shown for the human players but
+/// the host.  The page button is shown when pageButtonShown.  Windows that are null are skipped.
+void ShowSlotPage( GameInfo *myGame, Int page, Bool details, GameWindow *player[],
+										GameWindow *comboColor[], GameWindow *comboPlayerTemplate[], GameWindow *comboTeam[],
+										GameWindow *buttonAccept[], GameWindow *pageButton, Bool pageButtonShown );
+
+/// OpenCNC: does the game need the rows of slots 9-16?  Yes for a map for more than 8 players, or
+/// when a slot after the 8th is occupied (or, with openSlots, open for players to join).
+Bool GameUsesMoreSlotRows( GameInfo *myGame, Bool openSlots );
+
 void EnableAcceptControls(Bool Enabled, GameInfo *myGame, GameWindow *comboPlayer[],
 										GameWindow *comboColor[], GameWindow *comboPlayerTemplate[],
 										GameWindow *comboTeam[], GameWindow *buttonAccept[], GameWindow *buttonStart,

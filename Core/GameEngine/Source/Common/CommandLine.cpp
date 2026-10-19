@@ -1346,6 +1346,51 @@ Int parseTestAction(char *args[], Int num)
 	return 1;
 }
 
+Int parseLanTest(char *args[], Int num)
+{
+	// -lanTest host <players> <map>   or   -lanTest join
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_lanTestRole = args[1];
+		if (AsciiString(args[1]).compareNoCase("host") == 0 && num > 3)
+		{
+			TheWritableGlobalData->m_lanTestPlayers = atoi(args[2]);
+			TheWritableGlobalData->m_lanTestMap = args[3];
+			return 4;
+		}
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestHangAtFrame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testHangAtFrame = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseLanTestAI(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_lanTestAI = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseMultiInstance(char *args[], Int num)
+{
+	// OpenCNC: several game instances on one machine (each with its own local address 127.0.0.<n>),
+	// for testing network games
+	rts::ClientInstance::setMultiInstance(TRUE);
+	return 1;
+}
+
 Int parseTestQuitAtFrame(char *args[], Int num)
 {
 	if (num > 1)
@@ -1419,6 +1464,9 @@ static CommandLineParam paramsForStartup[] =
 	// You can also include wildcards. The file must be in the replay folder or in a subfolder.
 	{ "-replay", parseReplay },
 
+	// OpenCNC: run several game instances on one machine (network game tests)
+	{ "-multiInstance", parseMultiInstance },
+
 	// TheSuperHackers @feature helmutbuhler 23/05/2025
 	// Simulate each replay in a separate process and use 1..N processes at the same time.
 	// (If you have 4 cores, call it with -jobs 4)
@@ -1469,6 +1517,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testScreen", parseTestScreen },
 	{ "-testClick", parseTestClick },
 	{ "-testAction", parseTestAction },
+	{ "-lanTest", parseLanTest },
+	{ "-lanTestAI", parseLanTestAI },
+	{ "-testHangAtFrame", parseTestHangAtFrame },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

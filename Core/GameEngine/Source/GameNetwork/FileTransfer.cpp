@@ -38,7 +38,7 @@
 //-------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------
 
-static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Int mask )
+static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, SlotMask mask )
 {
 	Bool fileTransferDone = FALSE;
 	Int fileTransferPercent = 0;
@@ -80,7 +80,7 @@ static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Int
 			// get the progress for each player, and take the min for our overall progress
 			fileTransferDone = TRUE;
 			fileTransferPercent = 100;
-			for (i=1; i<RETAIL_SLOT_COUNT; ++i) // OpenCNC: the slots the mask can hold, see DoAnyMapTransfers
+			for (i=1; i<MAX_SLOTS; ++i) // OpenCNC: all slots (16 bit masks, see DoAnyMapTransfers)
 			{
 				if (TheGameInfo->getConstSlot(i)->isHuman() && !TheGameInfo->getConstSlot(i)->hasMap())
 				{
@@ -244,16 +244,15 @@ AsciiString GetReadmeFromMap( AsciiString path )
 Bool DoAnyMapTransfers(GameInfo *game)
 {
 	TheGameInfo = game;
-	Int mask = 0;
+	SlotMask mask = 0;
 	Int i=0;
-	// OpenCNC: the file masks are one byte on the wire (one bit per slot of the original 8), and
-	// network games keep their players in those slots.
-	for (i=1; i<RETAIL_SLOT_COUNT; ++i)
+	// OpenCNC: all slots (the file masks are SlotMasks, 16 bits; one byte in the original game)
+	for (i=1; i<MAX_SLOTS; ++i)
 	{
 		if (TheGameInfo->getConstSlot(i)->isHuman() && !TheGameInfo->getConstSlot(i)->hasMap())
 		{
 			DEBUG_LOG(("Adding player %d to transfer mask", i));
-			mask |= (1<<i);
+			mask |= SlotMaskOf(i);
 		}
 	}
 	if (!mask)

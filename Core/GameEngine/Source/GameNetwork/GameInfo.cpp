@@ -772,14 +772,15 @@ void GameInfo::resetStartSpots()
 // adjust the slots in the game to open or closed
 // depending on the players in there now and the number of
 // players the map can hold.
-void GameInfo::adjustSlotsForMap()
+void GameInfo::adjustSlotsForMap(Int maxSlots)
 {
 	const MapMetaData *md = TheMapCache->findMap(m_mapName);
 	if (md != nullptr)
 	{
 		// get the number of players allowed from the map.
-		// OpenCNC: no more than the setup screens can show (see SETUP_SLOT_COUNT).
-		Int numPlayers = min(md->m_numPlayers, SETUP_SLOT_COUNT);
+		// OpenCNC: no more than the setup screen can show (SETUP_SLOT_COUNT for GameSpy,
+		// LAN_SETUP_SLOT_COUNT for LAN).
+		Int numPlayers = min(md->m_numPlayers, min(maxSlots, (Int)MAX_SLOTS));
 		Int numPlayerSlots = 0;
 
 		// first get the number of occupied slots.
@@ -1068,10 +1069,20 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 
 	//add player info for each slot
 	// OpenCNC: the original 8 entries, more only when a later slot is in use, so the string of a
-	// game with up to 8 slots is the original one.
+	// game with up to 8 slots is the original one.  LAN games also list the open slots after the
+	// 8th, for players to join.
 	optionsString.concat(slotListID);
 	optionsString.concat('=');
-	const Int slotEntries = GetGameInfoSlotEntryCount(game);
+	Int slotEntries = GetGameInfoSlotEntryCount(game);
+	if (game.listsOpenSlots())
+	{
+		for (Int i = slotEntries; i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = game.getConstSlot(i);
+			if (slot && slot->getState() != SLOT_CLOSED)
+				slotEntries = i + 1;
+		}
+	}
 	for (Int i=0; i<slotEntries; ++i)
 	{
 		const GameSlot *slot = game.getConstSlot(i);

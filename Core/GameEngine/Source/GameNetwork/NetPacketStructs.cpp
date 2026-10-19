@@ -1155,7 +1155,7 @@ size_t NetPacketFileAnnounceCommandData::getSize(const NetCommandMsg &msg)
 	size_t size = 0;
 	size += cmdMsg->getPortableFilename().getByteCount() + 1;
 	size += sizeof(UnsignedShort);
-	size += sizeof(UnsignedByte);
+	size += sizeof(SlotMask);	// OpenCNC: 16 bits (a byte in the original game)
 	return size;
 }
 
@@ -1166,7 +1166,7 @@ size_t NetPacketFileAnnounceCommandData::copyBytes(UnsignedByte *buffer, const N
 	size_t size = 0;
 	size += network::writeStringWithNull(buffer + size, cmdMsg->getPortableFilename());
 	size += network::writePrimitive(buffer + size, (UnsignedShort)cmdMsg->getFileID());
-	size += network::writePrimitive(buffer + size, (UnsignedByte)cmdMsg->getPlayerMask());
+	size += network::writePrimitive(buffer + size, (SlotMask)cmdMsg->getPlayerMask());
 	return size;
 }
 
@@ -1175,7 +1175,7 @@ size_t NetPacketFileAnnounceCommandData::readMessage(NetCommandRef &ref, NetPack
 	CommandMsg *cmdMsg = static_cast<CommandMsg *>(ref.getCommand());
 	AsciiString filename;
 	UnsignedShort fileID = 0;
-	UnsignedByte playerMask = 0;
+	SlotMask playerMask = 0;
 
 	size_t size = 0;
 	size += network::readStringWithNull(filename, _MAX_PATH, buf.offset(size));

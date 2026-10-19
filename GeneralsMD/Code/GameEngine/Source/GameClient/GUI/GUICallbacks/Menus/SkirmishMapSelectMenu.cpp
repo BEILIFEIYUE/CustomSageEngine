@@ -127,6 +127,7 @@ static void mapListTooltipFunc(GameWindow *window,
 void positionStartSpots( AsciiString mapName, GameWindow *buttonMapStartPositions[], GameWindow *mapWindow);
 void skirmishPositionStartSpots();
 void skirmishUpdateSlotList();
+void skirmishShowSlotRowsForMapList( Bool mapListShown );
 void showSkirmishGameOptionsUnderlyingGUIElements( Bool show )
 {
 	NameKeyType parentID = TheNameKeyGenerator->nameToKey( "SkirmishGameOptionsMenu.wnd:SkirmishGameOptionsMenuParent" );
@@ -241,6 +242,9 @@ void showSkirmishGameOptionsUnderlyingGUIElements( Bool show )
 
 	win	= TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey("SkirmishGameOptionsMenu.wnd:ButtonBack") );
 	win->winEnable( show );
+
+	// OpenCNC: the rows of slots 9-16 and the page button
+	skirmishShowSlotRowsForMapList( !show );
 }
 
 //-------------------------------------------------------------------------------------------------

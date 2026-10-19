@@ -39,6 +39,7 @@
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/GameWindowManager.h"
 #include "Common/NameKeyGenerator.h"
+#include "GameNetwork/NetworkDefs.h"
 
 // Private Data -----------------------------
 static WindowLayout *disconnectMenuLayout;
@@ -52,21 +53,11 @@ static GameWindow *textDisplayWindow = nullptr;
 static NameKeyType buttonQuitID = NAMEKEY_INVALID;
 static GameWindow *buttonQuitWindow = nullptr;
 
-static NameKeyType buttonVotePlayer1ID = NAMEKEY_INVALID;
-static NameKeyType buttonVotePlayer2ID = NAMEKEY_INVALID;
-static NameKeyType buttonVotePlayer3ID = NAMEKEY_INVALID;
-static NameKeyType buttonVotePlayer4ID = NAMEKEY_INVALID;
-static NameKeyType buttonVotePlayer5ID = NAMEKEY_INVALID;
-static NameKeyType buttonVotePlayer6ID = NAMEKEY_INVALID;
-static NameKeyType buttonVotePlayer7ID = NAMEKEY_INVALID;
-
-static GameWindow *buttonVotePlayer1Window = nullptr;
-static GameWindow *buttonVotePlayer2Window = nullptr;
-static GameWindow *buttonVotePlayer3Window = nullptr;
-static GameWindow *buttonVotePlayer4Window = nullptr;
-static GameWindow *buttonVotePlayer5Window = nullptr;
-static GameWindow *buttonVotePlayer6Window = nullptr;
-static GameWindow *buttonVotePlayer7Window = nullptr;
+// OpenCNC: a kick button per other player: 15 for 16 slots (the layout has 7, the rows of the later
+// slots are added when it is read, GameClient/WindowSlotRows.h).  Button n is ButtonKickPlayer<n+1>.
+enum { DISCONNECT_VOTE_BUTTONS = MAX_SLOTS - 1 };
+static NameKeyType buttonVotePlayerID[DISCONNECT_VOTE_BUTTONS];
+static GameWindow *buttonVotePlayerWindow[DISCONNECT_VOTE_BUTTONS] = { nullptr };
 
 static void InitDisconnectWindow() {
 	textEntryID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:TextEntry");
@@ -83,21 +74,13 @@ static void InitDisconnectWindow() {
 	buttonQuitID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonQuitGame");
 	buttonQuitWindow = TheWindowManager->winGetWindowFromId(nullptr, buttonQuitID);
 
-	buttonVotePlayer1ID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonKickPlayer1");
-	buttonVotePlayer2ID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonKickPlayer2");
-	buttonVotePlayer3ID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonKickPlayer3");
-	buttonVotePlayer4ID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonKickPlayer4");
-	buttonVotePlayer5ID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonKickPlayer5");
-	buttonVotePlayer6ID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonKickPlayer6");
-	buttonVotePlayer7ID = TheNameKeyGenerator->nameToKey( "DisconnectScreen.wnd:ButtonKickPlayer7");
-
-	buttonVotePlayer1Window = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayer1ID);
-	buttonVotePlayer2Window = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayer2ID);
-	buttonVotePlayer3Window = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayer3ID);
-	buttonVotePlayer4Window = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayer4ID);
-	buttonVotePlayer5Window = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayer5ID);
-	buttonVotePlayer6Window = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayer6ID);
-	buttonVotePlayer7Window = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayer7ID);
+	for (Int i = 0; i < DISCONNECT_VOTE_BUTTONS; ++i)
+	{
+		AsciiString name;
+		name.format("DisconnectScreen.wnd:ButtonKickPlayer%d", i + 1);
+		buttonVotePlayerID[i] = TheNameKeyGenerator->nameToKey(name);
+		buttonVotePlayerWindow[i] = TheWindowManager->winGetWindowFromId(nullptr, buttonVotePlayerID[i]);
+	}
 }
 
 //------------------------------------------------------
@@ -127,13 +110,11 @@ void ShowDisconnectWindow()
 
 	}
 
-	buttonVotePlayer1Window->winEnable(TRUE);
-	buttonVotePlayer2Window->winEnable(TRUE);
-	buttonVotePlayer3Window->winEnable(TRUE);
-	buttonVotePlayer4Window->winEnable(TRUE);
-	buttonVotePlayer5Window->winEnable(TRUE);
-	buttonVotePlayer6Window->winEnable(TRUE);
-	buttonVotePlayer7Window->winEnable(TRUE);
+	for (Int i = 0; i < DISCONNECT_VOTE_BUTTONS; ++i)
+	{
+		if (buttonVotePlayerWindow[i])
+			buttonVotePlayerWindow[i]->winEnable(TRUE);
+	}
 	buttonQuitWindow->winEnable(TRUE);
 	disconnectMenuLayout->bringForward();
 
@@ -202,27 +183,14 @@ WindowMsgHandledType DisconnectControlSystem( GameWindow *window, UnsignedInt ms
 			if (controlID == buttonQuitID) {
 				TheDisconnectMenu->quitGame();
 				buttonQuitWindow->winEnable(FALSE);
-			} else if (controlID == buttonVotePlayer1ID) {
-				TheDisconnectMenu->voteForPlayer(0);
-				buttonVotePlayer1Window->winEnable(FALSE);
-			} else if (controlID == buttonVotePlayer2ID) {
-				TheDisconnectMenu->voteForPlayer(1);
-				buttonVotePlayer2Window->winEnable(FALSE);
-			} else if (controlID == buttonVotePlayer3ID) {
-				TheDisconnectMenu->voteForPlayer(2);
-				buttonVotePlayer3Window->winEnable(FALSE);
-			} else if (controlID == buttonVotePlayer4ID) {
-				TheDisconnectMenu->voteForPlayer(3);
-				buttonVotePlayer4Window->winEnable(FALSE);
-			} else if (controlID == buttonVotePlayer5ID) {
-				TheDisconnectMenu->voteForPlayer(4);
-				buttonVotePlayer5Window->winEnable(FALSE);
-			} else if (controlID == buttonVotePlayer6ID) {
-				TheDisconnectMenu->voteForPlayer(5);
-				buttonVotePlayer6Window->winEnable(FALSE);
-			} else if (controlID == buttonVotePlayer7ID) {
-				TheDisconnectMenu->voteForPlayer(6);
-				buttonVotePlayer7Window->winEnable(FALSE);
+			} else {
+				for (Int i = 0; i < DISCONNECT_VOTE_BUTTONS; ++i) {
+					if (controlID == buttonVotePlayerID[i] && buttonVotePlayerWindow[i] != nullptr) {
+						TheDisconnectMenu->voteForPlayer(i);
+						buttonVotePlayerWindow[i]->winEnable(FALSE);
+						break;
+					}
+				}
 			}
 
 			break;

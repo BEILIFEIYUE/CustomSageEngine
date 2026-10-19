@@ -41,7 +41,7 @@ class GameInfo;
 class NetCommandWrapperList;
 
 typedef std::map<UnsignedShort, AsciiString> FileCommandMap;
-typedef std::map<UnsignedShort, UnsignedByte> FileMaskMap;
+typedef std::map<UnsignedShort, SlotMask> FileMaskMap;
 typedef std::map<UnsignedShort, Int> FileProgressMap;
 
 class ConnectionManager
@@ -63,10 +63,9 @@ public:
 	void parseUserList(const GameInfo *game);
 	void sendChat(UnicodeString text, Int playerMask, UnsignedInt executionFrame);
 	void sendDisconnectChat(UnicodeString text);
-	// OpenCNC: relay and file masks are one byte on the wire, one bit per slot of the original 8
-	// (RETAIL_SLOT_COUNT); network games keep their players in those slots.
-	void sendLocalCommand(NetCommandMsg *msg, UnsignedByte relay = 0xff);		///< Send command to the players specified in the relay, goes through packet router.
-	void sendLocalCommandDirect(NetCommandMsg *msg, UnsignedByte relay);		///< Send command directly to the players specified, doesn't go through packet router.
+	// OpenCNC: relay and file masks are SlotMasks (16 bits, a byte in the original game).
+	void sendLocalCommand(NetCommandMsg *msg, SlotMask relay = SLOTMASK_ALL);		///< Send command to the players specified in the relay, goes through packet router.
+	void sendLocalCommandDirect(NetCommandMsg *msg, SlotMask relay);		///< Send command directly to the players specified, doesn't go through packet router.
 	void sendLocalGameMessage(GameMessage *msg, UnsignedInt frame);
 	void sendCommand(NetCommandMsg *msg);
 	Bool allCommandsReady(UnsignedInt frame, Bool justTesting = FALSE);
@@ -82,8 +81,8 @@ public:
 	void processFrameTick(UnsignedInt frame);
 	void handleLocalPlayerLeaving(UnsignedInt frame);
 
-	void sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID);
-	UnsignedShort sendFileAnnounce(AsciiString path, UnsignedByte playerMask);
+	void sendFile(AsciiString path, SlotMask playerMask, UnsignedShort commandID);
+	UnsignedShort sendFileAnnounce(AsciiString path, SlotMask playerMask);
 	Int getFileTransferProgress(Int playerID, AsciiString path);
 	Bool areAllQueuesEmpty();
 

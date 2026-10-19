@@ -136,6 +136,13 @@ static GameWindow *comboBoxPlayerTemplate[MAX_SLOTS] = {0};
 
 static GameWindow *comboBoxTeam[MAX_SLOTS] = {0};
 
+// OpenCNC: the screen shows the rows of slots 1-8 or of slots 9-16 (GameClient/WindowSlotRows.h)
+static NameKeyType buttonSlotPageID = NAMEKEY_INVALID;
+static GameWindow *buttonSlotPage = nullptr;
+static Int s_slotPage = 0;
+static Bool s_mapListShown = FALSE;	///< the map list covers the colour, faction and team boxes
+static void applySlotPage();
+
 //static GameWindow *buttonStartPosition[MAX_SLOTS] = {0};
 //
 static GameWindow *buttonMapStartPosition[MAX_SLOTS] = {0};
@@ -193,7 +200,7 @@ static void playerTooltip(GameWindow *window,
 	Int idx = -1;
 	Int i=0;
 	// OpenCNC: only the slots with a row have a combo box (GadgetComboBoxGetEditBox needs one).
-	for (; i<SETUP_SLOT_COUNT; ++i)
+	for (; i<LAN_SETUP_SLOT_COUNT; ++i)
 	{
 		if (window && window == GadgetComboBoxGetEditBox(comboBoxPlayer[i]))
 		{
@@ -664,6 +671,30 @@ void lanUpdateSlotList()
 		comboBoxPlayerTemplate, comboBoxTeam, buttonAccept, buttonStart, buttonMapStartPosition);
 
 	updateMapStartSpots(TheLAN->GetMyGame(), buttonMapStartPosition);
+	applySlotPage();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: show the rows of the current page (slots 1-8 or 9-16).  The page button is shown when
+	* the map has room for more than 8 players or a slot after the 8th is open or in use. */
+//-------------------------------------------------------------------------------------------------
+static void applySlotPage()
+{
+	LANGameInfo *game = TheLAN ? TheLAN->GetMyGame() : nullptr;
+	if (!game || !parentLanGameOptions)
+		return;
+	const Bool morePages = comboBoxColor[RETAIL_SLOT_COUNT] != nullptr && GameUsesMoreSlotRows(game, TRUE);
+	if (!morePages)
+		s_slotPage = 0;
+	ShowSlotPage(game, s_slotPage, !s_mapListShown, comboBoxPlayer, comboBoxColor, comboBoxPlayerTemplate,
+		comboBoxTeam, buttonAccept, buttonSlotPage, morePages && !s_mapListShown);
+}
+
+/// OpenCNC: the map list (LanMapSelectMenu) opens over the screen or closes
+void lanShowSlotRowsForMapList( Bool mapListShown )
+{
+	s_mapListShown = mapListShown;
+	applySlotPage();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -710,19 +741,27 @@ void InitLanGameGadgets()
 	windowMap = TheWindowManager->winGetWindowFromId( parentLanGameOptions,windowMapID  );
 	DEBUG_ASSERTCRASH(windowMap, ("Could not find the LanGameOptionsMenu.wnd:MapWindow" ));
 
+	buttonSlotPageID = TheNameKeyGenerator->nameToKey( "LanGameOptionsMenu.wnd:ButtonSlotPage" );
+	buttonSlotPage = TheWindowManager->winGetWindowFromId( parentLanGameOptions, buttonSlotPageID );
+	s_slotPage = 0;
+	s_mapListShown = FALSE;
+
 	Int localSlotNum = TheLAN->GetMyGame()->getLocalSlotNum();
 	DEBUG_ASSERTCRASH(localSlotNum >= 0, ("Bad slot number!"));
 
 	//Tooltip function is being set for techBuildings, and supplyDocks
 	windowMap->winSetTooltipFunc(MapSelectorTooltip);
 
-	// OpenCNC: the layout has SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
-	for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+	// OpenCNC: LAN_SETUP_SLOT_COUNT rows (those of slots 9-16 are added when the layout is read,
+	// GameClient/WindowSlotRows.h); a layout without them leaves those windows null.
+	for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 	{
 		AsciiString tmpString;
 		tmpString.format("LanGameOptionsMenu.wnd:ComboBoxPlayer%d", i);
 		comboBoxPlayerID[i] = TheNameKeyGenerator->nameToKey( tmpString );
 		comboBoxPlayer[i] = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxPlayerID[i] );
+		if (!comboBoxPlayer[i])
+			continue;
 		GadgetComboBoxReset(comboBoxPlayer[i]);
 		GadgetComboBoxGetEditBox(comboBoxPlayer[i])->winSetTooltipFunc(playerTooltip);
 
@@ -870,7 +909,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 			TheLAN->GetMyGame()->setMapCRC( it->second.m_CRC );
 			TheLAN->GetMyGame()->setMapSize( it->second.m_filesize );
 
-			TheLAN->GetMyGame()->adjustSlotsForMap(); // BGC- adjust the slots for the selected map.
+			TheLAN->GetMyGame()->adjustSlotsForMap(LAN_SETUP_SLOT_COUNT); // BGC- adjust the slots for the selected map.
 		}
 
 		//GadgetTextEntrySetText(comboBoxPlayer[0], TheLAN->GetMyName());
@@ -895,8 +934,10 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		lanUpdateSlotList();
 		updateGameOptions();
 	}
-	for (Int i = start; i < SETUP_SLOT_COUNT; ++i)
+	for (Int i = start; i < LAN_SETUP_SLOT_COUNT; ++i)
 	{
+		if (!comboBoxPlayer[i] || !comboBoxColor[i] || !comboBoxPlayerTemplate[i] || !comboBoxTeam[i])
+			continue;
 		//I'm a client, disable the controls I can't touch.
 		if (!TheLAN->AmIHost())
 			comboBoxPlayer[i]->winEnable(FALSE);
@@ -1165,7 +1206,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
         else
         {
 				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
-				  for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+				  for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])
 					  {
@@ -1252,6 +1293,11 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 						TheLAN->RequestPlayerChat(txtInput);
 					}
 				}
+				else if ( controlID == buttonSlotPageID && buttonSlotPageID != NAMEKEY_INVALID )
+				{
+					s_slotPage = 1 - s_slotPage;
+					applySlotPage();
+				}
 				else if ( controlID == buttonSelectMapID )
 				{
 					//buttonBack->winEnable( false );
@@ -1286,7 +1332,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
         }
 				else
 				{
-					for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+					for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 					{
 						if (controlID == buttonMapStartPositionID[i])
 						{
@@ -1337,7 +1383,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
-			for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+			for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 			{
 				if (controlID == buttonMapStartPositionID[i])
 				{
@@ -1435,4 +1481,51 @@ void PostToLanGameOptions( PostToLanGameType post )
 		default:
 			return;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: -lanTest (Common/TestSkirmish.h): the host picks the map (as with the map list) and
+	* fills open slots with hard AI players. */
+//-------------------------------------------------------------------------------------------------
+Bool LanTestScreenReady()
+{
+	// the screen is up and initialized (TheShell->push() may init it frames after the push)
+	return parentLanGameOptions != nullptr && !s_isIniting && parentLanGameOptionsID != NAMEKEY_INVALID
+		&& TheWindowManager->winGetWindowFromId(nullptr, parentLanGameOptionsID) == parentLanGameOptions
+		&& !parentLanGameOptions->winIsHidden();
+}
+
+void LanTestSetMapAndAI( AsciiString map, Int aiPlayers )
+{
+	if (!LanTestScreenReady())
+		return;
+	LANGameInfo *game = TheLAN ? TheLAN->GetMyGame() : nullptr;
+	if (!game || !game->amIHost())
+		return;
+	game->setMap( map );
+	AsciiString lowerMap = map;
+	lowerMap.toLower();
+	std::map<AsciiString, MapMetaData>::iterator it = TheMapCache->find(lowerMap);
+	if (it != TheMapCache->end())
+	{
+		game->getSlot(0)->setMapAvailability(true);
+		game->setMapCRC( it->second.m_CRC );
+		game->setMapSize( it->second.m_filesize );
+		game->resetStartSpots();
+		game->adjustSlotsForMap(LAN_SETUP_SLOT_COUNT);
+	}
+	// AI players in the first open slots: the players joining get the later slots (slots 9-16 test
+	// the network protocol's 16 bit slot masks)
+	for (Int i = 1; i < MAX_SLOTS && aiPlayers > 0; ++i)
+	{
+		LANGameSlot *slot = game->getLANSlot(i);
+		if (slot && slot->isOpen())
+		{
+			LANGameSlot ai;
+			ai.setState(SLOT_BRUTAL_AI);
+			game->setSlot(i, ai);
+			--aiPlayers;
+		}
+	}
+	PostToLanGameOptions(SEND_GAME_OPTS);
 }

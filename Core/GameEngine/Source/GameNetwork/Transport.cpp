@@ -405,7 +405,7 @@ Bool Transport::queueSend(UnsignedInt addr, UnsignedShort port, const UnsignedBy
 			m_outBuffer[i].port = port;
 //			m_outBuffer[i].header.flags = flags;
 //			m_outBuffer[i].header.id = id;
-			m_outBuffer[i].header.magic = GENERALS_MAGIC_NUMBER;
+			m_outBuffer[i].header.magic = OPENCNC_MAGIC_NUMBER;	// OpenCNC protocol (NetworkDefs.h)
 
 			CRC crc;
 			crc.computeCRC( (unsigned char *)(&(m_outBuffer[i].header.magic)), m_outBuffer[i].length + sizeof(TransportMessageHeader) - sizeof(UnsignedInt) );
@@ -439,7 +439,7 @@ Bool Transport::isGeneralsPacket( TransportMessage *msg )
 	if (crc.get() != msg->header.crc)
 		return false;
 
-	if (msg->header.magic != GENERALS_MAGIC_NUMBER)
+	if (msg->header.magic != OPENCNC_MAGIC_NUMBER)	// OpenCNC protocol (NetworkDefs.h)
 		return false;
 
 	return true;

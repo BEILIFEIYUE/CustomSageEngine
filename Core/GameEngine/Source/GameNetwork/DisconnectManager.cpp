@@ -35,11 +35,11 @@
 #include "GameNetwork/GameSpy/PingThread.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
 
-// OpenCNC: DisconnectScreen.wnd has rows for the other players of a game with the original 8 slots.
-// The translated slot positions of the later slots have no row there.
+// OpenCNC: DisconnectScreen.wnd has a row for each other player: 7 in the layout, MAX_SLOTS - 1 with
+// the rows added when it is read (GameClient/WindowSlotRows.h).
 static Bool hasDisconnectMenuRow(Int translatedSlot)
 {
-	return (translatedSlot >= 0) && (translatedSlot < RETAIL_SLOT_COUNT - 1);
+	return (translatedSlot >= 0) && (translatedSlot < MAX_SLOTS - 1);
 }
 
 
@@ -335,7 +335,7 @@ void DisconnectManager::processPacketRouterQuery(NetCommandMsg *msg, ConnectionM
 			ackmsg->setID(GenerateNextCommandID());
 		}
 		DEBUG_LOG(("DisconnectManager::processPacketRouterQuery - We are the new packet router, responding with an packet router ack. Local player is %d", ackmsg->getPlayerID()));
-		conMgr->sendLocalCommandDirect(ackmsg, 1 << cmdMsg->getPlayerID());
+		conMgr->sendLocalCommandDirect(ackmsg, SlotMaskOf(cmdMsg->getPlayerID()));
 		ackmsg->detach();
 	} else {
 		DEBUG_LOG(("DisconnectManager::processPacketRouterQuery - We are NOT the new packet router, these are not the droids you're looking for."));
@@ -498,7 +498,7 @@ void DisconnectManager::sendKeepAlive(ConnectionManager *conMgr) {
 		if (DoesCommandRequireACommandID(msg->getNetCommandType()) == TRUE) {
 			msg->setID(GenerateNextCommandID());
 		}
-		conMgr->sendLocalCommandDirect(msg, 0xff ^ (1 << msg->getPlayerID()));
+		conMgr->sendLocalCommandDirect(msg, SlotMaskAllBut(msg->getPlayerID()));
 		msg->detach();
 
 		m_lastKeepAliveSendTime = curTime;
@@ -648,7 +648,7 @@ void DisconnectManager::sendVoteCommand(Int slot, ConnectionManager *conMgr) {
 		msg->setID(GenerateNextCommandID());
 	}
 
-	conMgr->sendLocalCommandDirect(msg, 0xff & ~(1 << conMgr->getLocalPlayerID()));
+	conMgr->sendLocalCommandDirect(msg, SlotMaskAllBut(conMgr->getLocalPlayerID()));
 
 	msg->detach();
 }

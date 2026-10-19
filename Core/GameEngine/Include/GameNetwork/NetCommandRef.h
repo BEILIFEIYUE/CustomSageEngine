@@ -56,8 +56,8 @@ public:
 	void setNext(NetCommandRef *next);
 	void setPrev(NetCommandRef *prev);
 
-	void setRelay(UnsignedByte relay);
-	UnsignedByte getRelay() const;
+	void setRelay(SlotMask relay);
+	SlotMask getRelay() const;
 
 	time_t getTimeLastSent() const;
 	void setTimeLastSent(time_t timeLastSent);
@@ -66,7 +66,7 @@ protected:
 	NetCommandMsg *m_msg;
 	NetCommandRef *m_next;
 	NetCommandRef *m_prev;
-	UnsignedByte m_relay; ///< Need this in the command reference since the relay value will be different depending on where this particular reference is being sent.
+	SlotMask m_relay; ///< OpenCNC: 16 bits. Need this in the command reference since the relay value will be different depending on where this particular reference is being sent.
 	time_t m_timeLastSent;
 
 #ifdef DEBUG_NETCOMMANDREF
@@ -141,7 +141,7 @@ inline void NetCommandRef::setTimeLastSent(time_t timeLastSent)
 /**
  * Set the send relay for this reference of the command.
  */
-inline void NetCommandRef::setRelay(UnsignedByte relay)
+inline void NetCommandRef::setRelay(SlotMask relay)
 {
 	m_relay = relay;
 }
@@ -149,7 +149,7 @@ inline void NetCommandRef::setRelay(UnsignedByte relay)
 /**
  * Return the send relay for this refreence of the command.
  */
-inline UnsignedByte NetCommandRef::getRelay() const
+inline SlotMask NetCommandRef::getRelay() const
 {
 	return m_relay;
 }

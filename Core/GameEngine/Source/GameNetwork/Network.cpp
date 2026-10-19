@@ -123,8 +123,8 @@ public:
 	virtual void sendChat(UnicodeString text, Int playerMask) override;
 	virtual void sendDisconnectChat(UnicodeString text) override;
 
-	virtual void sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID) override;
-	virtual UnsignedShort sendFileAnnounce(AsciiString path, UnsignedByte playerMask) override;
+	virtual void sendFile(AsciiString path, SlotMask playerMask, UnsignedShort commandID) override;
+	virtual UnsignedShort sendFileAnnounce(AsciiString path, SlotMask playerMask) override;
 	virtual Int getFileTransferProgress(Int playerID, AsciiString path) override;
 	virtual Bool areAllQueuesEmpty() override;
 
@@ -918,13 +918,13 @@ void Network::sendDisconnectChat(UnicodeString text) {
 }
 
 // send a file.  woohoo.
-void Network::sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID)
+void Network::sendFile(AsciiString path, SlotMask playerMask, UnsignedShort commandID)
 {
 	m_conMgr->sendFile(path, playerMask, commandID);
 }
 
 // send a file.  woohoo.
-UnsignedShort Network::sendFileAnnounce(AsciiString path, UnsignedByte playerMask)
+UnsignedShort Network::sendFileAnnounce(AsciiString path, SlotMask playerMask)
 {
 	return m_conMgr->sendFileAnnounce(path, playerMask);
 }

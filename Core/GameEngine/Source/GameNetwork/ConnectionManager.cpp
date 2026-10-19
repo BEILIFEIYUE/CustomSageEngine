@@ -574,8 +574,8 @@ Bool ConnectionManager::processNetCommand(NetCommandRef *ref) {
 		case NETCOMMANDTYPE_FRAMEINFO: {
 			processFrameInfo((NetFrameCommandMsg *)msg);
 			// need to set the relay so we don't send it to ourselves.
-			UnsignedByte relay = ref->getRelay();
-			relay = relay & (0xff ^ (1 << m_localSlot));
+			SlotMask relay = ref->getRelay();
+			relay = (SlotMask)(relay & SlotMaskAllBut(m_localSlot));
 			ref->setRelay(relay);
 			return FALSE;
 		}
@@ -584,8 +584,8 @@ Bool ConnectionManager::processNetCommand(NetCommandRef *ref) {
 			//DEBUG_LOG(("ConnectionManager::processNetCommand - got a progress net command from player %d", msg->getPlayerID()));
 			processProgress((NetProgressCommandMsg *) msg);
 			// need to set the relay so we don't send it to ourselves.
-			UnsignedByte relay = ref->getRelay();
-			relay = relay & (0xff ^ (1 << m_localSlot));
+			SlotMask relay = ref->getRelay();
+			relay = (SlotMask)(relay & SlotMaskAllBut(m_localSlot));
 			ref->setRelay(relay);
 			return FALSE;
 		}
@@ -681,7 +681,7 @@ void ConnectionManager::processWrapper(NetCommandRef *ref)
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::processWrapper() - sending a NetFileProgressCommandMsg"));
 			s_fileProgressMap[m_localSlot][commandID] = newProgress;
 
-			Int progressMask = 0xff ^ (1 << m_localSlot);
+			SlotMask progressMask = SlotMaskAllBut(m_localSlot);
 			NetFileProgressCommandMsg *msg = newInstance(NetFileProgressCommandMsg);
 			msg->setPlayerID(m_localSlot);
 			msg->setID(0);
@@ -872,7 +872,7 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 
 	s_fileProgressMap[m_localSlot][commandID] = newProgress;
 
-	Int progressMask = 0xff ^ (1 << m_localSlot);
+	SlotMask progressMask = SlotMaskAllBut(m_localSlot);
 	NetFileProgressCommandMsg *progressMsg = newInstance(NetFileProgressCommandMsg);
 	progressMsg->setPlayerID(m_localSlot);
 	progressMsg->setID(0);
@@ -902,7 +902,7 @@ void ConnectionManager::processFileAnnounce(NetFileAnnounceCommandMsg *msg)
 	s_fileRecipientMaskMap[msg->getFileID()] = msg->getPlayerMask();
 	for (Int i=0; i<MAX_SLOTS; ++i)
 	{
-		if ( (1<<i) & msg->getPlayerMask() )
+		if ( SlotMaskOf(i) & msg->getPlayerMask() )
 		{
 			s_fileProgressMap[i][msg->getFileID()] = 0;
 		}
@@ -1025,14 +1025,14 @@ void ConnectionManager::processAckStage2(NetCommandMsg *msg) {
 	ref = m_relayedCommands->findMessage(commandID, playerID);
 	if (ref != nullptr) {
 		//DEBUG_LOG(("ConnectionManager::processAckStage2 - found command ID %d from player %d in the relayed commands list.", commandID, playerID));
-		UnsignedByte prevRelay = ref->getRelay();
-		UnsignedByte relay = prevRelay & ~(1 << msg->getPlayerID());
+		SlotMask prevRelay = ref->getRelay();
+		SlotMask relay = (SlotMask)(prevRelay & ~SlotMaskOf(msg->getPlayerID()));
 		//DEBUG_LOG(("ConnectionManager::processAckStage2 - relay was %d and is now %d", relay, prevRelay));
 		if (relay == 0) {
 			//DEBUG_LOG(("ConnectionManager::processAckStage2 - relay is 0, removing command from the relayed commands list."));
 			m_relayedCommands->removeMessage(ref);
 			NetAckStage2CommandMsg *ackmsg = newInstance(NetAckStage2CommandMsg)(ref->getCommand());
-			sendLocalCommand(ackmsg, 1 << ackmsg->getOriginalPlayerID());
+			sendLocalCommand(ackmsg, SlotMaskOf(ackmsg->getOriginalPlayerID()));
 			deleteInstance(ref);
 			ref = nullptr;
 
@@ -1165,13 +1165,13 @@ void ConnectionManager::ackCommand(NetCommandRef *ref, UnsignedInt localSlot) {
 	NetCommandMsg *ackmsg;
 	UnsignedShort commandID;
 	UnsignedByte originalPlayerID;
-	UnsignedByte sendRelay = 0;
+	SlotMask sendRelay = 0;
 
 	// Make send relay a bitmask for the connections that the relay will actually be sent to. This is
 	// necessary to determine whether or not we have to wait to send a stage 2 ack.
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		if (((m_connections[i] != nullptr) && (m_connections[i]->isQuitting() == FALSE))) {
-			sendRelay = sendRelay | (1 << i);
+			sendRelay |= SlotMaskOf(i);
 		}
 	}
 
@@ -1208,7 +1208,7 @@ void ConnectionManager::ackCommand(NetCommandRef *ref, UnsignedInt localSlot) {
 		// Send this ack directly back to the sending player, don't go through the packet router.
 		if (msg->getPlayerID() < MAX_SLOTS) {
 			if (m_connections[msg->getPlayerID()] != nullptr) {
-				m_connections[msg->getPlayerID()]->sendNetCommandMsg(ackmsg, 1 << msg->getPlayerID());
+				m_connections[msg->getPlayerID()]->sendNetCommandMsg(ackmsg, SlotMaskOf(msg->getPlayerID()));
 			}
 		}
 	} else {
@@ -1216,13 +1216,13 @@ void ConnectionManager::ackCommand(NetCommandRef *ref, UnsignedInt localSlot) {
 		if ((m_packetRouterSlot >= 0) && (m_packetRouterSlot < MAX_SLOTS)) {
 			if (m_connections[m_packetRouterSlot] != nullptr) {
 //				DEBUG_LOG(("ConnectionManager::ackCommand - acking command %d from player %d to packet router.", commandID, m_packetRouterSlot));
-				m_connections[m_packetRouterSlot]->sendNetCommandMsg(ackmsg, 1 << m_packetRouterSlot);
+				m_connections[m_packetRouterSlot]->sendNetCommandMsg(ackmsg, SlotMaskOf(m_packetRouterSlot));
 			} else if (m_localSlot == m_packetRouterSlot) {
 				// we are the packet router, send the ack to the player that sent the command.
 				if (msg->getPlayerID() < MAX_SLOTS) {
 					if (m_connections[msg->getPlayerID()] != nullptr) {
 //						DEBUG_LOG(("ConnectionManager::ackCommand - acking command %d from player %d directly to player.", commandID, msg->getPlayerID()));
-						m_connections[msg->getPlayerID()]->sendNetCommandMsg(ackmsg, 1 << msg->getPlayerID());
+						m_connections[msg->getPlayerID()]->sendNetCommandMsg(ackmsg, SlotMaskOf(msg->getPlayerID()));
 					} else {
 	//					DEBUG_CRASH(("Connection to player is null"));
 					}
@@ -1245,7 +1245,7 @@ void ConnectionManager::ackCommand(NetCommandRef *ref, UnsignedInt localSlot) {
  * This should only be done by the current packet router.
  */
 void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
-	UnsignedByte actualRelay = 0;
+	SlotMask actualRelay = 0;
 	if (msg->getCommand() == nullptr) {
 		return;
 	}
@@ -1253,10 +1253,10 @@ void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendRemoteCommand - sending net command %d of type %s from player %d, relay is 0x%x",
 		msg->getCommand()->getID(), GetNetCommandTypeAsString(msg->getCommand()->getNetCommandType()), msg->getCommand()->getPlayerID(), msg->getRelay()));
 
-	const UnsignedByte relay = msg->getRelay();
+	const SlotMask relay = msg->getRelay();
 	const UnsignedInt playerID = msg->getCommand()->getPlayerID();
 	FrameDataManager *frameDataMgr = playerID < MAX_SLOTS ? m_frameData[playerID] : nullptr;
-	if ((relay & (1 << m_localSlot)) && (frameDataMgr != nullptr)) {
+	if ((relay & SlotMaskOf(m_localSlot)) && (frameDataMgr != nullptr)) {
 		if (IsCommandSynchronized(msg->getCommand()->getNetCommandType())) {
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendRemoteCommand - adding net command of type %s to player %d for frame %d", GetNetCommandTypeAsString(msg->getCommand()->getNetCommandType()), msg->getCommand()->getPlayerID(), msg->getCommand()->getExecutionFrame()));
 			frameDataMgr->addNetCommandMsg(msg->getCommand());
@@ -1264,10 +1264,10 @@ void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
 	}
 
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
-		if ((relay & (1 << i)) && ((m_connections[i] != nullptr) && (m_connections[i]->isQuitting() == FALSE))) {
+		if ((relay & SlotMaskOf(i)) && ((m_connections[i] != nullptr) && (m_connections[i]->isQuitting() == FALSE))) {
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendRemoteCommand - relaying command %d to player %d", msg->getCommand()->getID(), i));
-			m_connections[i]->sendNetCommandMsg(msg->getCommand(), 1 << i);
-			actualRelay = actualRelay | (1 << i);
+			m_connections[i]->sendNetCommandMsg(msg->getCommand(), SlotMaskOf(i));
+			actualRelay |= SlotMaskOf(i);
 		}
 	}
 
@@ -1424,7 +1424,7 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			msg->setRunAhead(newRunAhead);
 			msg->setFrameRate(minFps);
 			//DEBUG_LOG(("ConnectionManager::updateRunAhead - new run ahead = %d, new frame rate = %d, execution frame %d", newRunAhead, minFps, msg->getExecutionFrame()));
-			sendLocalCommand(msg, 0xff ^ (1 << minFpsPlayer)); // Send the packet to everyone but the lowest FPS player.
+			sendLocalCommand(msg, SlotMaskAllBut(minFpsPlayer)); // Send the packet to everyone but the lowest FPS player.
 
 			NetRunAheadCommandMsg *msg2 = newInstance(NetRunAheadCommandMsg);
 			msg2->setPlayerID(m_localSlot);
@@ -1465,7 +1465,7 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			msg2->setRunAhead(newRunAhead);
 			msg2->setFrameRate(newMinFps);
 
-			sendLocalCommand(msg2, 1 << minFpsPlayer);
+			sendLocalCommand(msg2, SlotMaskOf(minFpsPlayer));
 
 			msg->detach();
 			msg2->detach();
@@ -1489,7 +1489,7 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			} else {
 				//DEBUG_LOG(("ConnectionManager::updateRunAhead - average latency = %f, average fps = %d, didSelfSlug = false", m_frameMetrics.getAverageLatency(), m_frameMetrics.getAverageFPS()));
 			}
-			m_connections[m_packetRouterSlot]->sendNetCommandMsg(msg, 1 << m_packetRouterSlot);
+			m_connections[m_packetRouterSlot]->sendNetCommandMsg(msg, SlotMaskOf(m_packetRouterSlot));
 			msg->detach();
 		}
 		lasttimesent = curTime;
@@ -1561,7 +1561,7 @@ void ConnectionManager::processFrameTick(UnsignedInt frame) {
 
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::processFrameTick - sending frame info for frame %d, ID %d, command count %d", frame, msg->getID(), commandCount));
 
-	sendLocalCommand(msg, 0xff & ~(1 << m_localSlot));
+	sendLocalCommand(msg, SlotMaskAllBut(m_localSlot));
 
 	msg->detach();
 }
@@ -1613,7 +1613,7 @@ void ConnectionManager::sendLocalGameMessage(GameMessage *msg, UnsignedInt frame
  * This is a NetCommandMsg that originated on the local computer. Send this to everyone specified
  * in the relay field.  Commands sent in this way go through the packet router.
  */
-void ConnectionManager::sendLocalCommand(NetCommandMsg *msg, UnsignedByte relay /* = 0xff by default*/) {
+void ConnectionManager::sendLocalCommand(NetCommandMsg *msg, SlotMask relay /* = SLOTMASK_ALL by default*/) {
 	if (CommandRequiresDirectSend(msg) || (m_packetRouterSlot < 0) || (m_packetRouterSlot >= MAX_SLOTS) || (m_connections[m_packetRouterSlot] == nullptr)) {
 		sendLocalCommandDirect(msg, relay);
 		return;
@@ -1623,7 +1623,7 @@ void ConnectionManager::sendLocalCommand(NetCommandMsg *msg, UnsignedByte relay 
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendLocalCommand - sending net command %d of type %s", msg->getID(),
 		GetNetCommandTypeAsString(msg->getNetCommandType())));
 
-	if (relay & (1 << m_localSlot)) {
+	if (relay & SlotMaskOf(m_localSlot)) {
 		DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendLocalCommand - adding net command of type %s to player %d for frame %d", GetNetCommandTypeAsString(msg->getNetCommandType()), msg->getPlayerID(), msg->getExecutionFrame()));
 		m_frameData[m_localSlot]->addNetCommandMsg(msg);
 	}
@@ -1633,15 +1633,15 @@ void ConnectionManager::sendLocalCommand(NetCommandMsg *msg, UnsignedByte relay 
 		// I am the packet router, I need to send this packet to everyone individually.
 		for (Int i = 0; i < MAX_SLOTS; ++i) {
 			// Send it to all open connections.
-			if (((m_connections[i] != nullptr) && (m_connections[i]->isQuitting() == FALSE)) && (relay & (1 << i))) {
+			if (((m_connections[i] != nullptr) && (m_connections[i]->isQuitting() == FALSE)) && (relay & SlotMaskOf(i))) {
 				// Set the relay mask to only go to this player so he knows not to relay it to anyone else.
-				UnsignedByte temprelay = 1 << i;
+				SlotMask temprelay = SlotMaskOf(i);
 				m_connections[i]->sendNetCommandMsg(msg, temprelay); // This will create a new copy of netmsg for this connection.
 			}
 		}
 	} else {
 		// Send the command to everyone else via the packet router.
-		UnsignedByte temprelay = relay & ~(1 << m_localSlot);	// Tell the packet router to relay the message to everyone but myself.
+		SlotMask temprelay = (SlotMask)(relay & ~SlotMaskOf(m_localSlot));	// Tell the packet router to relay the message to everyone but myself.
 														// Hopefully the packet router is smart enough to not send it
 														// to slots that are not in the game.
 
@@ -1663,10 +1663,10 @@ void ConnectionManager::sendLocalCommand(NetCommandMsg *msg, UnsignedByte relay 
  * This is a NetCommandMsg that originated on the local computer.  Send this to everyone specified
  * in the relay field.  Commands sent in this way do not go through the packet router.
  */
-void ConnectionManager::sendLocalCommandDirect(NetCommandMsg *msg, UnsignedByte relay) {
+void ConnectionManager::sendLocalCommandDirect(NetCommandMsg *msg, SlotMask relay) {
 	msg->attach();
 
-	if (((relay & (1 << m_localSlot)) != 0) && (m_frameData[m_localSlot] != nullptr)) {
+	if (((relay & SlotMaskOf(m_localSlot)) != 0) && (m_frameData[m_localSlot] != nullptr)) {
 		if (IsCommandSynchronized(msg->getNetCommandType()) == TRUE) {
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendLocalCommandDirect - adding net command of type %s to player %d for frame %d", GetNetCommandTypeAsString(msg->getNetCommandType()), msg->getPlayerID(), msg->getExecutionFrame()));
 			m_frameData[m_localSlot]->addNetCommandMsg(msg);
@@ -1674,9 +1674,9 @@ void ConnectionManager::sendLocalCommandDirect(NetCommandMsg *msg, UnsignedByte 
 	}
 
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
-		if ((relay & (1 << i)) != 0) {
+		if ((relay & SlotMaskOf(i)) != 0) {
 			if ((m_connections[i] != nullptr) && (m_connections[i]->isQuitting() == FALSE)) {
-				UnsignedByte temprelay = 1 << i;
+				SlotMask temprelay = SlotMaskOf(i);
 				m_connections[i]->sendNetCommandMsg(msg, temprelay);
 				DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendLocalCommandDirect - Sending direct command %d of type %s to player %d", msg->getID(), GetNetCommandTypeAsString(msg->getNetCommandType()), i));
 			}
@@ -1829,7 +1829,7 @@ void ConnectionManager::doKeepAlive() {
 					msg->setID(GenerateNextCommandID());
 				}
 //				DEBUG_LOG(("ConnectionManager::doKeepAlive - sending keep alive message to player %d", slot));
-				sendLocalCommandDirect(msg, 1 << slot);
+				sendLocalCommandDirect(msg, SlotMaskOf(slot));
 				msg->detach();
 			}
 		}
@@ -1927,7 +1927,7 @@ void ConnectionManager::quitGame() {
 		disconnectMsg->setID(GenerateNextCommandID());
 	}
 	//DEBUG_LOG(("ConnectionManager::disconnectLocalPlayer - about to send disconnect command"));
-	sendLocalCommandDirect(disconnectMsg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommandDirect(disconnectMsg, SlotMaskAllBut(m_localSlot));
 
 	//DEBUG_LOG(("ConnectionManager::disconnectLocalPlayer - about to flush connections"));
 	flushConnections(); // need to do this so our packet actually gets sent before the connections are deleted.
@@ -2031,8 +2031,7 @@ void ConnectionManager::parseUserList(const GameInfo *game)
 		const GameSlot *slot = game->getConstSlot(i);	// badness, but since we cast right back to const, we should be ok
 		if (slot->isHuman())
 		{
-			// OpenCNC: the relay masks reach the original 8 slots only (see sendLocalCommand).
-			DEBUG_ASSERTCRASH(i < RETAIL_SLOT_COUNT, ("ConnectionManager::parseUserList - human in slot %d, network games support %d slots", i, RETAIL_SLOT_COUNT));
+			// OpenCNC: humans can be in any slot (16 bit relay masks, see SlotMask)
 			if (game->getLocalSlotNum() == i)
 			{
 				m_localSlot = i;
@@ -2246,7 +2245,7 @@ void ConnectionManager::sendChat(UnicodeString text, Int playerMask, UnsignedInt
 	}
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("Chat message has ID of %d, mask of %8.8X, text of %ls", msg->getID(), msg->getPlayerMask(), msg->getText().str()));
 
-	sendLocalCommand(msg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommand(msg, SlotMaskAllBut(m_localSlot));
 	processChat(msg);
 
 	msg->detach();
@@ -2260,13 +2259,13 @@ void ConnectionManager::sendDisconnectChat(UnicodeString text) {
 	}
 	msg->setText(text);
 
-	sendLocalCommandDirect(msg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommandDirect(msg, SlotMaskAllBut(m_localSlot));
 	processDisconnectChat(msg);
 
 	msg->detach();
 }
 
-UnsignedShort ConnectionManager::sendFileAnnounce(AsciiString path, UnsignedByte playerMask)
+UnsignedShort ConnectionManager::sendFileAnnounce(AsciiString path, SlotMask playerMask)
 {
 	File *theFile = TheLocalFileSystem->openFile(path.str());
 	if (!theFile || !theFile->size())
@@ -2281,7 +2280,7 @@ UnsignedShort ConnectionManager::sendFileAnnounce(AsciiString path, UnsignedByte
 
 	theFile->close();
 
-	Int announceMask = 0xff ^ (1 << m_localSlot);
+	SlotMask announceMask = SlotMaskAllBut(m_localSlot);
 	NetFileAnnounceCommandMsg *announceMsg = newInstance(NetFileAnnounceCommandMsg);
 	announceMsg->setPlayerID(m_localSlot);
 	if (DoesCommandRequireACommandID(announceMsg->getNetCommandType()) == TRUE) {
@@ -2304,7 +2303,7 @@ UnsignedShort ConnectionManager::sendFileAnnounce(AsciiString path, UnsignedByte
 	return fileID;
 }
 
-void ConnectionManager::sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID)
+void ConnectionManager::sendFile(AsciiString path, SlotMask playerMask, UnsignedShort commandID)
 {
 	File *theFile = TheLocalFileSystem->openFile(path.str());
 	if (!theFile || !theFile->size())
@@ -2414,7 +2413,7 @@ void ConnectionManager::updateLoadProgress( Int progress )
 		msg->setID(GenerateNextCommandID());
 	}
 	processProgress(msg);
-	sendLocalCommand(msg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommand(msg, SlotMaskAllBut(m_localSlot));
 
 	msg->detach();
 }
@@ -2427,7 +2426,7 @@ void ConnectionManager::loadProgressComplete()
 		msg->setID(GenerateNextCommandID());
 	}
 	processLoadComplete(msg);
-	sendLocalCommand(msg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommand(msg, SlotMaskAllBut(m_localSlot));
 
 	msg->detach();
 }
@@ -2440,7 +2439,7 @@ void ConnectionManager::sendTimeOutGameStart()
 		msg->setID(GenerateNextCommandID());
 	}
 	processTimeOutGameStart(msg);
-	sendLocalCommand(msg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommand(msg, SlotMaskAllBut(m_localSlot));
 
 	msg->detach();
 }
@@ -2490,9 +2489,9 @@ void ConnectionManager::notifyOthersOfCurrentFrame(Int frame) {
 	}
 
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::notifyOthersOfCurrentFrame - sending disconnect frame of %d, command ID = %d", frame, msg->getID()));
-	sendLocalCommandDirect(msg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommandDirect(msg, SlotMaskAllBut(m_localSlot));
 	NetCommandRef *ref = NEW_NETCOMMANDREF(msg);
-	ref->setRelay(1 << m_localSlot);
+	ref->setRelay(SlotMaskOf(m_localSlot));
 	m_disconnectManager->processDisconnectCommand(ref, this);
 	deleteInstance(ref);
 
@@ -2513,9 +2512,9 @@ void ConnectionManager::notifyOthersOfNewFrame(UnsignedInt frame) {
 		msg->setID(GenerateNextCommandID());
 	}
 
-	sendLocalCommandDirect(msg, 0xff ^ (1 << m_localSlot));
+	sendLocalCommandDirect(msg, SlotMaskAllBut(m_localSlot));
 	NetCommandRef *ref = NEW_NETCOMMANDREF(msg);
-	ref->setRelay(1 << m_localSlot);
+	ref->setRelay(SlotMaskOf(m_localSlot));
 	m_disconnectManager->processDisconnectCommand(ref, this);
 	deleteInstance(ref);
 
@@ -2536,7 +2535,7 @@ void ConnectionManager::sendSingleFrameToPlayer(UnsignedInt playerID, UnsignedIn
 		return;
 	}
 
-	UnsignedByte relay = 1 << playerID;
+	SlotMask relay = SlotMaskOf(playerID);
 
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendFrameDataToPlayer - sending data for frame %d", frame));
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
@@ -2592,7 +2591,7 @@ void ConnectionManager::requestFrameDataResend(Int playerID, UnsignedInt frame) 
 	}
 
 	if (playerID < MAX_SLOTS) {
-		sendLocalCommandDirect(msg, 1 << playerID);
+		sendLocalCommandDirect(msg, SlotMaskOf(playerID));
 	}
 
 	msg->detach();

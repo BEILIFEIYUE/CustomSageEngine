@@ -42,6 +42,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameNetwork/GameInfo.h"
+#include "GameNetwork/LANAPI.h"
+#include "GameNetwork/LANAPICallbacks.h"
+#include "GameNetwork/LANGameInfo.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -106,6 +109,144 @@ const MapMetaData *findMap(AsciiString name, AsciiString &mapName)
 		}
 	}
 	return nullptr;
+}
+
+/// Press a button (layout.wnd:Name) as a click would.
+Bool pressButton(const char *name)
+{
+	GameWindow *button = TheWindowManager->winGetWindowFromId(nullptr, NAMEKEY(name));
+	// as a click: not on a hidden or disabled button (a disabled start button means the start
+	// countdown runs; pressing it again would restart it)
+	if (!button || !button->winGetInstanceData() || button->winIsHidden()
+		|| !BitIsSet(button->winGetStatus(), WIN_STATUS_ENABLED))
+		return FALSE;
+	TheWindowManager->winSendSystemMsg(button->winGetInstanceData()->getOwner(), GBM_SELECTED,
+		(WindowMsgData)button, button->winGetWindowId());
+	return TRUE;
+}
+
+// -lanTest: the steps of a LAN game set up by itself
+enum LanTestStep { LANTEST_START, LANTEST_LOBBY, LANTEST_SETUP, LANTEST_DONE };
+LanTestStep g_lanStep = LANTEST_START;
+UnsignedInt g_lanStepFrame = 0;		///< client frame the step began
+UnsignedInt g_lanLastTry = 0;			///< client frame of the last join / accept / start
+Bool g_lanMapSet = FALSE;
+
+void lanTestStep(LanTestStep step, UnsignedInt frame)
+{
+	g_lanStep = step;
+	g_lanStepFrame = frame;
+}
+
+/// -lanTest, every client frame until the game starts
+void lanTestUpdate(UnsignedInt frame)
+{
+	const AsciiString &role = TheGlobalData->m_lanTestRole;
+	if (role.isEmpty() || g_lanStep == LANTEST_DONE)
+		return;
+	const Bool host = role.compareNoCase("host") == 0;
+
+	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
+	{
+		say("lan test: the game started (%s, slot %d)", host ? "host" : "join",
+			TheGameInfo ? TheGameInfo->getLocalSlotNum() : -1);
+		lanTestStep(LANTEST_DONE, frame);
+		return;
+	}
+
+	switch (g_lanStep)
+	{
+	case LANTEST_START:
+		if (frame >= 30 && TheShell && TheShell->isShellActive())
+		{
+			TheShell->push("Menus/LanLobbyMenu.wnd");
+			say("lan test: opened the LAN lobby as %s", host ? "host" : "join");
+			lanTestStep(LANTEST_LOBBY, frame);
+		}
+		break;
+
+	case LANTEST_LOBBY:
+		if (!TheLAN || frame < g_lanStepFrame + 60)
+			break;
+		if (TheLAN->GetMyGame() && TheLAN->GetMyGame()->isInGame())
+		{
+			say("lan test: in the game setup, slot %d", TheLAN->GetMyGame()->getLocalSlotNum());
+			lanTestStep(LANTEST_SETUP, frame);
+			break;
+		}
+		if (frame < g_lanLastTry + 90)
+			break;
+		g_lanLastTry = frame;
+		if (host)
+		{
+			if (pressButton("LanLobbyMenu.wnd:ButtonHost"))
+				say("lan test: hosting a game");
+		}
+		else if (LANGameInfo *game = TheLAN->LookupGameByListOffset(0))
+		{
+			TheLAN->RequestGameJoin(game);
+			say("lan test: joining %ls", game->getName().str());
+		}
+		break;
+
+	case LANTEST_SETUP:
+	{
+		LANGameInfo *game = TheLAN ? TheLAN->GetMyGame() : nullptr;
+		if (!game)
+			break;
+		if (host)
+		{
+			Bool LanTestScreenReady();
+			if (!g_lanMapSet && frame >= g_lanStepFrame + 30 && LanTestScreenReady())
+			{
+				g_lanMapSet = TRUE;
+				AsciiString mapName;
+				if (findMap(TheGlobalData->m_lanTestMap, mapName))
+				{
+					void LanTestSetMapAndAI(AsciiString map, Int aiPlayers);
+					LanTestSetMapAndAI(mapName, TheGlobalData->m_lanTestAI);
+					say("lan test: map %s, %d AI players", mapName.str(), TheGlobalData->m_lanTestAI);
+				}
+				else
+				{
+					say("lan test: no map %s", TheGlobalData->m_lanTestMap.str());
+				}
+			}
+			Int humans = 0;
+			Bool ready = TRUE;
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				const GameSlot *slot = game->getConstSlot(i);
+				if (!slot || !slot->isHuman())
+					continue;
+				++humans;
+				if (i != 0 && (!slot->isAccepted() || !slot->hasMap()))
+					ready = FALSE;
+			}
+			if (g_lanMapSet && ready && humans >= TheGlobalData->m_lanTestPlayers && frame >= g_lanLastTry + 150 && LanTestScreenReady())
+			{
+				g_lanLastTry = frame;
+				if (pressButton("LanGameOptionsMenu.wnd:ButtonStart"))
+					say("lan test: %d players ready, pressed start", humans);
+			}
+		}
+		else
+		{
+			Bool LanTestScreenReady();
+			const GameSlot *slot = game->getConstSlot(game->getLocalSlotNum());
+			if (slot && slot->hasMap() && !slot->isAccepted() && frame >= g_lanLastTry + 60 && LanTestScreenReady())
+			{
+				g_lanLastTry = frame;
+				if (pressButton("LanGameOptionsMenu.wnd:ButtonStart"))
+					say("lan test: accepted the game options");
+			}
+		}
+		break;
+	}
+
+	default:
+		break;
+	}
 }
 
 } // namespace
@@ -345,6 +486,8 @@ void TestSkirmish::clientUpdate()
 		}
 	}
 
+	lanTestUpdate(s_clientFrame);
+
 	if (!TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame()
 		|| TheGameLogic->isLoadingMap() || TheGameLogic->isLoadingSave())
 		return;
@@ -385,6 +528,14 @@ void TestSkirmish::clientUpdate()
 		{
 			say("unknown -testAction %s", TheGlobalData->m_testAction.str());
 		}
+	}
+
+	if (TheGlobalData->m_testHangAtFrame > 0 && frame >= (UnsignedInt)TheGlobalData->m_testHangAtFrame)
+	{
+		// a player whose game stops (the others see the disconnect screen); until the process is killed
+		say("hanging at frame %u", frame);
+		for (;;)
+			Sleep(1000);
 	}
 
 	if (TheGlobalData->m_testQuitAtFrame > 0 && frame >= (UnsignedInt)TheGlobalData->m_testQuitAtFrame)

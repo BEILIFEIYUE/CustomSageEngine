@@ -1928,6 +1928,7 @@ void MapTransferLoadScreen::init( GameInfo *game )
 	for (i = 0; i < MAX_SLOTS; ++i)
 	{
 		// Load the Progress Bar
+		// OpenCNC: the rows of slots 9-16 are added to the layout when it is read (WindowSlotRows.h)
 		winName.format( "MapTransferScreen.wnd:ProgressLoad%d",i);
 		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
 		DEBUG_ASSERTCRASH(m_progressBars[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the progressbars for the map transfer loadscreen"));
@@ -1955,6 +1956,10 @@ void MapTransferLoadScreen::init( GameInfo *game )
 			netSlot++;
 			continue;
 		}
+		// OpenCNC: the rows of slots 9-16 are created hidden
+		m_progressBars[netSlot]->winHide(FALSE);
+		m_playerNames[netSlot]->winHide(FALSE);
+		m_progressText[netSlot]->winHide(FALSE);
 		Color houseColor = TheMultiplayerSettings->getColor(slot->getApparentColor())->getColor();
 		GadgetProgressBarSetEnabledBarColor(m_progressBars[netSlot], houseColor );
 
@@ -1983,6 +1988,9 @@ void MapTransferLoadScreen::init( GameInfo *game )
 		if (m_progressText[i])
 			m_progressText[i]->winHide(TRUE);
 	}
+
+	// OpenCNC: more than 8 rows go in the space of the original 8
+	FitSlotRows(m_loadScreen, "MapTransferScreen.wnd", netSlot);
 }
 
 void MapTransferLoadScreen::reset()

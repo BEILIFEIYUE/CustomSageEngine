@@ -289,9 +289,7 @@ Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options)
 	if (!TheLAN || !game)
 		return false;
 
-	// OpenCNC: LAN games keep the original 8 slots; refuse a game that uses more before taking its options.
-	if (!GameOptionsUseRetailSlotsOnly(options))
-		return false;
+	// OpenCNC: LAN games have all MAX_SLOTS slots (the OpenCNC network protocol carries them)
 
 	Int oldLocalSlotNum = (game->isInGame()) ? game->getLocalSlotNum() : -1;
 	Bool wasInGame = oldLocalSlotNum >= 0;

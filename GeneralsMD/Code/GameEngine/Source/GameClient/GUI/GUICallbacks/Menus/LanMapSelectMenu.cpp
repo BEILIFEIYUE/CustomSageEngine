@@ -89,6 +89,7 @@ static const char *perPlayerGadgetsToHide[] =
 	nullptr
 };
 
+void lanShowSlotRowsForMapList( Bool mapListShown );
 static void showLANGameOptionsUnderlyingGUIElements( Bool show )
 {
 	ShowUnderlyingGUIElements( show, layoutFilename, parentName, gadgetsToHide, perPlayerGadgetsToHide );
@@ -96,6 +97,8 @@ static void showLANGameOptionsUnderlyingGUIElements( Bool show )
 	if(win)
 		win->winEnable( show );
 
+	// OpenCNC: the rows of slots 9-16 and the page button
+	lanShowSlotRowsForMapList( !show );
 }
 
 static void NullifyControls()
@@ -152,8 +155,9 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 		GadgetRadioSetSelection( radioButtonUserMaps, FALSE );
 
 	AsciiString tmpString;
-	// OpenCNC: the layout has SETUP_SLOT_COUNT start position buttons; the other entries stay null.
-	for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
+	// OpenCNC: LAN_SETUP_SLOT_COUNT start position buttons (8-15 are added when the layout is read); the
+	// entries of a layout without them stay null.
+	for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 	{
 		tmpString.format("LanMapSelectMenu.wnd:ButtonMapStartPosition%d", i);
 		buttonMapStartPositionID[i] = TheNameKeyGenerator->nameToKey( tmpString );
@@ -386,7 +390,7 @@ WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 						TheLAN->GetMyGame()->setMapSize( it->second.m_filesize );
 
 						TheLAN->GetMyGame()->resetStartSpots();
-						TheLAN->GetMyGame()->adjustSlotsForMap(); // BGC- adjust the slots for the new map.
+						TheLAN->GetMyGame()->adjustSlotsForMap(LAN_SETUP_SLOT_COUNT); // BGC- adjust the slots for the new map.
 					}
 
 

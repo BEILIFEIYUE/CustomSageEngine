@@ -650,6 +650,9 @@ GlobalData::GlobalData()
 	m_testQuitAtFrame = 0;
 	m_testClickFrame = 0;
 	m_testActionFrame = 0;
+	m_lanTestPlayers = 0;
+	m_lanTestAI = 0;
+	m_testHangAtFrame = 0;
 	m_windowed = 0;
 	m_xResolution = DEFAULT_DISPLAY_WIDTH;
 	m_yResolution = DEFAULT_DISPLAY_HEIGHT;

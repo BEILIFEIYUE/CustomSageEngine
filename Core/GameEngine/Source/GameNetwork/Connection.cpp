@@ -130,7 +130,7 @@ User * Connection::getUser() {
  * The relay is the mask specifying the people the person we are sending to should send to.
  * The relay mostly has to do with the packet router.
  */
-void Connection::sendNetCommandMsg(NetCommandMsg *msg, UnsignedByte relay) {
+void Connection::sendNetCommandMsg(NetCommandMsg *msg, SlotMask relay) {
 	if (m_isQuitting)
 		return;
 

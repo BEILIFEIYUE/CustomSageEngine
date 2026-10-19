@@ -150,8 +150,11 @@
 #endif
 
 // Disable non retail fixes in the networking, such as putting more data per UDP packet
+// OpenCNC: off.  Network games have 16 slots with their own protocol (GameNetwork/NetworkDefs.h), so
+// they can't be played with the original game anyway, and the bigger packets carry the commands
+// of 12 players and the LAN slot list of 16.
 #ifndef RETAIL_COMPATIBLE_NETWORKING
-#define RETAIL_COMPATIBLE_NETWORKING (1)
+#define RETAIL_COMPATIBLE_NETWORKING (0)
 #endif
 
 // This is essentially synonymous for RETAIL_COMPATIBLE_CRC. There is a lot wrong with AIGroup, such as use-after-free, double-free, leaks,

@@ -38,10 +38,19 @@
 //   -testResaveAfterLoad       with -loadsave <x>.sav: save the loaded game again at once, as
 //                              <x>_resave.sav (a load followed by a save must give the same data)
 //   -testQuitAtFrame <n>       quit when logic frame n is reached
+//   -testHangAtFrame <n>       stop responding at logic frame n (until killed): in a network game the
+//                              others see the disconnect screen
 //   -testScreen <Menus\x.wnd>  open this shell screen at once (on top of the main menu)
 //   -testClick <x.wnd:Name> <n>  press that button at client frame n (e.g. ButtonSlotPage)
 //   -testAction <a> <n>        in game, at logic frame n: "diplomacy" opens the diplomacy window,
 //                              "endgame" leaves the game for the score screen
+//   -multiInstance             allow several game instances on one machine (each has its own
+//                              local address 127.0.0.<n>, for the LAN)
+//   -lanTest host <n> <map>    LAN game by itself: open the LAN lobby, host a game on <map> (as for
+//                              -skirmish), start it when <n> players (with the host) are in and ready
+//   -lanTestAI <n>             with -lanTest host: also n hard AI players, in the first slots (so
+//                              with 8 AI players, the players joining get slots 10-16)
+//   -lanTest join              open the LAN lobby, join the first game listed, accept its options
 //   GGC_CRC_LOG=1              also print the logic CRCs of a game being played ("logic crc frame")
 //   GGC_CRC_SECTIONS=1         print the CRC after each part of the logic CRC (objects, partition,
 //                              every player, AI pathfinder/data/groups), to find the part that

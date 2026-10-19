@@ -226,9 +226,14 @@ public:
 
 	virtual void resetAccepted();															///< Reset the accepted flag on all players
 	virtual void resetStartSpots();						///< reset the start spots for the new map.
-	virtual void adjustSlotsForMap();					///< adjusts the slots to open and closed depending on the players in the game and the number of players the map can hold.
+	virtual void adjustSlotsForMap(Int maxSlots = SETUP_SLOT_COUNT);	///< adjusts the slots to open and closed depending on the players in the game and the number of players the map can hold (OpenCNC: and the setup screen's maxSlots rows).
 
 	virtual void closeOpenSlots();						///< close all slots that are currently unoccupied.
+
+	/// OpenCNC: does the slot list (GameInfoToAsciiString) name the open slots after the original 8
+	/// too?  Yes for LAN games: players can join them.  Other games list the slots up to the last one
+	/// in use (GetGameInfoSlotEntryCount).
+	virtual Bool listsOpenSlots() const { return FALSE; }
 
 	// CRC checking hack
 	void setCRCInterval( Int val ) { m_crcInterval = (val<100)?val:100; }

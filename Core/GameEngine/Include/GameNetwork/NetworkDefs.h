@@ -67,10 +67,13 @@ static constexpr const Int MAX_SLOT_TEAMS = 6;
 // The original game's 8 slots: what GENREP replays, GameSpy and the original slot list strings hold.
 static constexpr const Int RETAIL_SLOT_COUNT = 8;
 
-// The slots the network setup screens (LAN, GameSpy) show and let players fill: the 8 rows of the
-// original .wnd layouts.  The other slots stay closed in games set up there.  (Stage 3.4: LAN
-// gets all slots with the new network protocol.)
+// The slots the GameSpy setup screens show and let players fill: the 8 rows of the original .wnd
+// layouts and the 8 slots of the GameSpy protocol.  The other slots stay closed in games set up there.
 static constexpr const Int SETUP_SLOT_COUNT = RETAIL_SLOT_COUNT;
+
+// The slots of the LAN / direct connect setup screen: all of them (OpenCNC network protocol).  As in
+// skirmish, the layout's rows of slots 9-16 are added when it is read and 8 rows are shown at a time.
+static constexpr const Int LAN_SETUP_SLOT_COUNT = MAX_SLOTS;
 
 // The slots the skirmish setup screen shows: all of them.  The layout's rows of slots 9-16 are
 // added when it is read (GameClient/WindowSlotRows.h); the screen shows 8 rows at a time.
@@ -87,7 +90,11 @@ static constexpr const Int MAX_UDP_PAYLOAD_SIZE = 1100;
 static constexpr const Int RETAIL_GAME_PACKET_SIZE = 476;
 
 // TheSuperHackers @info The legacy lanapi cannot use a larger packet size without breaking the gameinfo command
+// OpenCNC: with the non retail networking the LAN messages use the bigger packets too, for the slot
+// list of 16 slots (the protocol differs from the original game's anyway, see OPENCNC_MAGIC_NUMBER).
+#if RETAIL_COMPATIBLE_NETWORKING
 static constexpr const Int MAX_LANAPI_PACKET_SIZE = RETAIL_GAME_PACKET_SIZE;
+#endif
 
 // TheSuperHackers @bugfix Mauller 08/02/2026 Allow larger ethernet UDP payload to be used for game messages, this fixes connection issues and eliminates disconnection bugs
 #if RETAIL_COMPATIBLE_NETWORKING
@@ -96,7 +103,24 @@ static constexpr const Int MAX_NETWORK_MESSAGE_LEN = 1024;
 #else
 static constexpr const Int MAX_PACKET_SIZE = MAX_UDP_PAYLOAD_SIZE - sizeof(TransportMessageHeader);
 static constexpr const Int MAX_NETWORK_MESSAGE_LEN = MAX_UDP_PAYLOAD_SIZE;
+static constexpr const Int MAX_LANAPI_PACKET_SIZE = MAX_PACKET_SIZE;
 #endif
+
+// OpenCNC: a set of slots, bit n for slot n (e.g. the players a network command is relayed to).  The
+// original game used a byte: 8 slots.
+typedef UnsignedShort SlotMask;
+static_assert(MAX_SLOTS <= 16, "SlotMask has a bit per slot");
+static constexpr const SlotMask SLOTMASK_ALL = (SlotMask)((1u << MAX_SLOTS) - 1);
+/// The mask of slot 'slot' (none for a slot number out of range, e.g. -1).
+inline SlotMask SlotMaskOf(Int slot)
+{
+	return (slot >= 0 && slot < MAX_SLOTS) ? (SlotMask)(1u << slot) : (SlotMask)0;
+}
+/// All slots but 'slot' (the original game's 0xff ^ (1 << slot)).
+inline SlotMask SlotMaskAllBut(Int slot)
+{
+	return (SlotMask)(SLOTMASK_ALL & ~SlotMaskOf(slot));
+}
 
 // TheSuperHackers @bugfix Mauller 08/02/2026 Double send and receive buffer sizes to alleviate the occurance of disconnection issues in retail and non retail code.
 static constexpr const Int MAX_MESSAGES = 256;
@@ -214,6 +238,12 @@ enum PlayerLeaveCode CPP_11(: Int) {
 
 // Magic number for identifying a Generals packet.
 static constexpr const UnsignedShort GENERALS_MAGIC_NUMBER = 0xF00D;
+
+// OpenCNC: the magic number of the packets of OpenCNC's network protocol (16 slots, 16 bit slot masks,
+// bigger packets), in place of GENERALS_MAGIC_NUMBER: the original game and OpenCNC ignore each
+// other's packets, so they don't see each other's LAN games.  Change it when the protocol changes.
+// (The firewall helper's packets to the NAT servers keep GENERALS_MAGIC_NUMBER.)
+static constexpr const UnsignedShort OPENCNC_MAGIC_NUMBER = 0x0CC1;
 
 // The number of fps history entries.
 //static constexpr const Int NETWORK_FPS_HISTORY_LENGTH = 30;

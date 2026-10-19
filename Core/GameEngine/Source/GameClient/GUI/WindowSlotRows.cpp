@@ -37,18 +37,21 @@
 namespace
 {
 
-const Int kRows = 8;			///< rows in the original layouts
-const Int kAddedRows = 8;		///< rows added (slots 9-16)
-const Int kAllRows = kRows + kAddedRows;
+const Int kMaxRows = 16;		///< rows after the expansion, at most
 
 struct SlotRowScreen
 {
 	const char *file;				///< layout file name (also the first part of its window names)
-	const char *rows[12];			///< per-slot windows in rows: names without the slot number
+	const char *rows[12];			///< per-slot windows in rows: names, %d for the row number
+									///< ("ComboBoxPlayer" means "ComboBoxPlayer%d")
 	const char *markers[2];			///< per-slot windows the code places (start position markers)
+	Int firstRow;					///< the number of the first row in the names (0, or 1)
+	Int rowCount;					///< rows in the original layout
+	Int allRows;					///< rows after the expansion
 	Bool fit;						///< in-game screen: the rows are fitted (FitSlotRows), not paged
 	const char *pagerTemplate;		///< a push button of the screen to copy for ButtonSlotPage
 	Int pagerRect[4];				///< where ButtonSlotPage goes (800x600 layout coordinates)
+	const char *pagerFont;			///< the font of ButtonSlotPage, when not the template's
 };
 
 const SlotRowScreen kScreens[] =
@@ -57,27 +60,65 @@ const SlotRowScreen kScreens[] =
 		"SkirmishGameOptionsMenu.wnd",
 		{ "ComboBoxPlayer", "ComboBoxColor", "ComboBoxPlayerTemplate", "ComboBoxTeam", nullptr },
 		{ "ButtonMapStartPosition", nullptr },
+		0, 8, 16,
 		FALSE,
 		"ButtonReset",
 		{ 150, 89, 194, 110 },
+		nullptr,
+	},
+	{
+		"LanGameOptionsMenu.wnd",
+		{ "ComboBoxPlayer", "ComboBoxColor", "ComboBoxPlayerTemplate", "ComboBoxTeam", "ButtonAccept", nullptr },
+		{ "ButtonMapStartPosition", nullptr },
+		0, 8, 16,
+		FALSE,
+		"ButtonSelectMap",
+		{ 154, 101, 198, 122 },
+		"NAME: \"Arial\", SIZE: 10, BOLD: 0",
+	},
+	{
+		// the map preview of the LAN map selection
+		"LanMapSelectMenu.wnd",
+		{ nullptr },
+		{ "ButtonMapStartPosition", nullptr },
+		0, 8, 16,
+		FALSE,
+		nullptr,
+		{ 0, 0, 0, 0 },
+		nullptr,
 	},
 	{
 		// the map preview of the skirmish map selection
 		"SkirmishMapSelectMenu.wnd",
 		{ nullptr },
 		{ "ButtonMapStartPosition", nullptr },
+		0, 8, 16,
 		FALSE,
 		nullptr,
 		{ 0, 0, 0, 0 },
+		nullptr,
 	},
 	{
 		// skirmish and LAN load screen
 		"MultiplayerLoadScreen.wnd",
 		{ "StaticTextPlayer", "StaticTextSide", "StaticTextTeam", "ProgressLoad", nullptr },
 		{ "ButtonMapStartPosition", nullptr },
+		0, 8, 16,
 		TRUE,
 		nullptr,
 		{ 0, 0, 0, 0 },
+		nullptr,
+	},
+	{
+		// the progress of a map transfer before a LAN game
+		"MapTransferScreen.wnd",
+		{ "StaticTextPlayer", "ProgressLoad", "StaticTextProgress", nullptr },
+		{ nullptr },
+		0, 8, 16,
+		TRUE,
+		nullptr,
+		{ 0, 0, 0, 0 },
+		nullptr,
 	},
 	{
 		"ScoreScreen.wnd",
@@ -85,29 +126,62 @@ const SlotRowScreen kScreens[] =
 			"StaticTextUnitsDestroyed", "StaticTextBuildingsBuilt", "StaticTextBuildingsLost",
 			"StaticTextBuildingsDestroyed", "StaticTextResources", "GameWindowWinner", nullptr },
 		{ nullptr },
+		0, 8, 16,
 		TRUE,
 		nullptr,
 		{ 0, 0, 0, 0 },
+		nullptr,
 	},
 	{
 		"Diplomacy.wnd",
 		{ "StaticTextPlayer", "StaticTextSide", "StaticTextTeam", "StaticTextStatus", "ButtonMute",
 			"ButtonUnMute", nullptr },
 		{ nullptr },
+		0, 8, 16,
 		TRUE,
 		nullptr,
 		{ 0, 0, 0, 0 },
+		nullptr,
 	},
 	{
 		// the observers' player list (two columns of 4 rows)
 		"ControlBar.wnd",
 		{ "ButtonPlayer", "StaticTextPlayer", nullptr },
 		{ nullptr },
+		0, 8, 16,
 		TRUE,
 		nullptr,
 		{ 0, 0, 0, 0 },
+		nullptr,
+	},
+	{
+		// a row for each other player (rows 1-7; 1-15 for 16 slots)
+		"DisconnectScreen.wnd",
+		{ "StaticPlayer%dName", "StaticPlayer%dTimeout", "ButtonKickPlayer%d", "StaticPlayer%dVotes", nullptr },
+		{ nullptr },
+		1, 7, 15,
+		TRUE,
+		nullptr,
+		{ 0, 0, 0, 0 },
+		nullptr,
 	},
 };
+
+/// The name of row 'number' of the per-slot windows 'pattern', with infix before the number
+/// (e.g. "Home": StaticTextPlayerHome0, StaticPlayerHome1Name).
+std::string rowName(const char *pattern, const char *infix, Int number)
+{
+	std::string p = pattern;
+	size_t at = p.find("%d");
+	if (at == std::string::npos)
+	{
+		p += "%d";
+		at = p.size() - 2;
+	}
+	char num[32];
+	snprintf(num, sizeof(num), "%s%d", infix, number);
+	return p.substr(0, at) + num + p.substr(at + 2);
+}
 
 struct Block
 {
@@ -311,15 +385,15 @@ Bool ExpandSlotRows(const char *layoutPath, const char *text, Int size, std::str
 
 	for (size_t p = 0; p < prefixes.size(); ++p)
 	{
-		const std::string prefix = prefixes[p];
-		const Block *row[kRows] = {};
-		Int top[kRows];
+		const char *pattern = prefixes[p];
+		const Int rowCount = min(screen->rowCount, kMaxRows);
+		const Int allRows = min(screen->allRows, kMaxRows);
+		const Block *row[kMaxRows] = {};
+		Int top[kMaxRows];
 		Int last = -1;
-		for (Int r = 0; r < kRows; ++r)
+		for (Int r = 0; r < rowCount; ++r)
 		{
-			char name[96];
-			snprintf(name, sizeof(name), "%s%d", prefix.c_str(), r);
-			row[r] = findBlock(blocks, name);
+			row[r] = findBlock(blocks, rowName(pattern, "", screen->firstRow + r));
 			top[r] = row[r] ? blockTop(lines, *row[r]) : -1;
 			if (row[r])
 				last = r;
@@ -330,22 +404,23 @@ Bool ExpandSlotRows(const char *layoutPath, const char *text, Int size, std::str
 		// the row pitch, for rows without their own window (row 0 of ComboBoxPlayer in skirmish,
 		// where the local player's name is a text entry)
 		Int pitch = 0;
-		for (Int r = 0; r + 1 < kRows && pitch == 0; ++r)
+		for (Int r = 0; r + 1 < rowCount && pitch == 0; ++r)
 			if (row[r] && row[r + 1] && top[r] >= 0 && top[r + 1] >= 0)
 				pitch = top[r + 1] - top[r];
 
+		// the added rows: copies of the original rows (row n of the added ones where row n is, at
+		// first: they are hidden, and paged or fitted by the screen)
 		std::vector<std::string> &target = insertAfter[row[last]->last];
-		for (Int r = 0; r < kAddedRows; ++r)
+		for (Int r = rowCount; r < allRows; ++r)
 		{
-			const Int source = r < kRows ? r : kRows - 1;
+			const Int source = min(r - rowCount, rowCount - 1);
 			Int k = source;
-			while (k < kRows && !row[k])
+			while (k < rowCount && !row[k])
 				++k;
-			if (k >= kRows)
+			if (k >= rowCount)
 				continue;
-			char oldName[96], newName[96];
-			snprintf(oldName, sizeof(oldName), "%s%d", prefix.c_str(), k);
-			snprintf(newName, sizeof(newName), "%s%d", prefix.c_str(), kRows + r);
+			const std::string oldName = rowName(pattern, "", screen->firstRow + k);
+			const std::string newName = rowName(pattern, "", screen->firstRow + r);
 			const Int dy = (k == source) ? 0 : -pitch * (k - source);
 			std::vector<std::string> copy = copyBlock(lines, *row[k], oldName, newName, dy, nullptr);
 			target.insert(target.end(), copy.begin(), copy.end());
@@ -355,13 +430,12 @@ Bool ExpandSlotRows(const char *layoutPath, const char *text, Int size, std::str
 		// in-game screens: the original rows once more, where they are, for FitSlotRows
 		if (screen->fit && isRow[p])
 		{
-			for (Int r = 0; r < kRows; ++r)
+			for (Int r = 0; r < rowCount; ++r)
 			{
 				if (!row[r])
 					continue;
-				char oldName[96], newName[96];
-				snprintf(oldName, sizeof(oldName), "%s%d", prefix.c_str(), r);
-				snprintf(newName, sizeof(newName), "%sHome%d", prefix.c_str(), r);
+				const std::string oldName = rowName(pattern, "", screen->firstRow + r);
+				const std::string newName = rowName(pattern, "Home", screen->firstRow + r);
 				std::vector<std::string> copy = copyBlock(lines, *row[r], oldName, newName, 0, nullptr);
 				target.insert(target.end(), copy.begin(), copy.end());
 			}
@@ -372,6 +446,19 @@ Bool ExpandSlotRows(const char *layoutPath, const char *text, Int size, std::str
 	if (const Block *tmpl = screen->pagerTemplate ? findBlock(blocks, screen->pagerTemplate) : nullptr)
 	{
 		std::vector<std::string> copy = copyBlock(lines, *tmpl, screen->pagerTemplate, "ButtonSlotPage", 0, screen->pagerRect);
+		if (screen->pagerFont)
+		{
+			// the button's own FONT (the first one: its children come later)
+			for (size_t i = 0; i < copy.size(); ++i)
+			{
+				const size_t p = copy[i].find("FONT = ");
+				if (p != std::string::npos && trim(copy[i]).compare(0, 7, "FONT = ") == 0)
+				{
+					copy[i] = copy[i].substr(0, p) + "FONT = " + screen->pagerFont + ";";
+					break;
+				}
+			}
+		}
 		std::vector<std::string> &target = insertAfter[tmpl->last];
 		target.insert(target.end(), copy.begin(), copy.end());
 	}
@@ -401,11 +488,10 @@ Int roundToInt(Real v)
 	return (Int)(v >= 0.0f ? v + 0.5f : v - 0.5f);
 }
 
-GameWindow *findSlotWindow(GameWindow *root, const char *file, const char *prefix, const char *infix, Int r)
+GameWindow *findSlotWindow(GameWindow *root, const char *file, const std::string &name)
 {
-	char name[160];
-	snprintf(name, sizeof(name), "%s:%s%s%d", file, prefix, infix, r);
-	return TheWindowManager->winGetWindowFromId(root, TheNameKeyGenerator->nameToKey(name));
+	const std::string full = std::string(file) + ":" + name;
+	return TheWindowManager->winGetWindowFromId(root, TheNameKeyGenerator->nameToKey(full.c_str()));
 }
 
 /// Put window w at (x, y) on the screen with this size and font.
@@ -427,8 +513,8 @@ void placeWindow(GameWindow *w, Int x, Int y, Int width, Int height, GameFont *f
 struct RowColumn
 {
 	const char *prefix;
-	GameWindow *row[kAllRows];		///< the windows of rows 0..15
-	GameWindow *home[kRows];		///< the hidden copies of rows 0..7 at their original places
+	GameWindow *row[kMaxRows];		///< the windows of the rows (allRows of them)
+	GameWindow *home[kMaxRows];		///< the hidden copies of the original rows at their places
 };
 
 } // namespace
@@ -439,15 +525,18 @@ void FitSlotRows(GameWindow *root, const char *layoutFile, Int rowsUsed)
 	if (!root || !screen || !screen->fit)
 		return;
 
+	const Int rowCount = min(screen->rowCount, kMaxRows);
+	const Int allRows = min(screen->allRows, kMaxRows);
 	std::vector<RowColumn> columns;
 	for (Int p = 0; screen->rows[p]; ++p)
 	{
 		RowColumn c;
 		c.prefix = screen->rows[p];
-		for (Int r = 0; r < kAllRows; ++r)
-			c.row[r] = findSlotWindow(root, screen->file, c.prefix, "", r);
-		for (Int r = 0; r < kRows; ++r)
-			c.home[r] = findSlotWindow(root, screen->file, c.prefix, "Home", r);
+		for (Int r = 0; r < kMaxRows; ++r)
+		{
+			c.row[r] = r < allRows ? findSlotWindow(root, screen->file, rowName(c.prefix, "", screen->firstRow + r)) : nullptr;
+			c.home[r] = r < rowCount ? findSlotWindow(root, screen->file, rowName(c.prefix, "Home", screen->firstRow + r)) : nullptr;
+		}
 		if (c.home[0])
 			columns.push_back(c);
 	}
@@ -462,7 +551,7 @@ void FitSlotRows(GameWindow *root, const char *layoutFile, Int rowsUsed)
 	first.home[0]->winGetSize(&w0, &h0);
 	Int rowsPerColumn = 1;
 	Int yLast = y0;
-	while (rowsPerColumn < kRows && first.home[rowsPerColumn])
+	while (rowsPerColumn < rowCount && first.home[rowsPerColumn])
 	{
 		Int x, y;
 		first.home[rowsPerColumn]->winGetScreenPosition(&x, &y);
@@ -471,17 +560,17 @@ void FitSlotRows(GameWindow *root, const char *layoutFile, Int rowsUsed)
 		yLast = y;
 		++rowsPerColumn;
 	}
-	const Int columnCount = (kRows + rowsPerColumn - 1) / rowsPerColumn;
+	const Int columnCount = (rowCount + rowsPerColumn - 1) / rowsPerColumn;
 	const Int newRowsPerColumn = (rowsUsed + columnCount - 1) / columnCount;
 
 	if (rowsPerColumn < 2 || yLast <= y0 || newRowsPerColumn <= rowsPerColumn)
 	{
-		// the original layout: every row where the layout has it (rows 9-16 where rows 1-8 are)
+		// the original layout: every row where the layout has it (the added rows where the first ones are)
 		for (size_t p = 0; p < columns.size(); ++p)
 		{
-			for (Int r = 0; r < kAllRows; ++r)
+			for (Int r = 0; r < allRows; ++r)
 			{
-				GameWindow *home = columns[p].home[r % kRows];
+				GameWindow *home = columns[p].home[r % rowCount];
 				if (!columns[p].row[r] || !home)
 					continue;
 				Int x, y, w, h;
@@ -498,7 +587,7 @@ void FitSlotRows(GameWindow *root, const char *layoutFile, Int rowsUsed)
 	const Real scale = newPitch / pitch;
 
 	// the top of each column: its first row's topmost window
-	Int columnTop[kRows];
+	Int columnTop[kMaxRows];
 	for (Int c = 0; c < columnCount; ++c)
 	{
 		columnTop[c] = INT_MAX;
@@ -515,7 +604,7 @@ void FitSlotRows(GameWindow *root, const char *layoutFile, Int rowsUsed)
 
 	for (size_t p = 0; p < columns.size(); ++p)
 	{
-		for (Int r = 0; r < kAllRows; ++r)
+		for (Int r = 0; r < allRows; ++r)
 		{
 			GameWindow *win = columns[p].row[r];
 			if (!win)

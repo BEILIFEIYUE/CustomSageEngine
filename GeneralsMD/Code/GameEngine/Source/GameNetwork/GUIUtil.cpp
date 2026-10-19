@@ -169,8 +169,9 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 	text = perPlayerGadgetsToHide;
 	while (*text)
 	{
-		// OpenCNC: only the setup screens' rows have per player gadgets.
-		for (player = 0; player < SETUP_SLOT_COUNT; ++player)
+		// OpenCNC: all rows (a layout without the rows of slots 9-16 has no windows for them).  A
+		// screen that shows 8 rows at a time hides the other page again (ShowSlotPage).
+		for (player = 0; player < MAX_SLOTS; ++player)
 		{
 			AsciiString gadgetName;
 			gadgetName.format("%s:%s%d", layoutFilename, *text, player);
@@ -530,3 +531,51 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 }
 
 // -----------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+void ShowSlotPage( GameInfo *myGame, Int page, Bool details, GameWindow *player[],
+										GameWindow *comboColor[], GameWindow *comboPlayerTemplate[], GameWindow *comboTeam[],
+										GameWindow *buttonAccept[], GameWindow *pageButton, Bool pageButtonShown )
+{
+	if (pageButton)
+	{
+		pageButton->winHide(!pageButtonShown);
+		GadgetButtonSetText(pageButton, UnicodeString(page == 1 ? L"1-8" : L"9-16"));
+	}
+
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const Bool onPage = page >= 0 && i / RETAIL_SLOT_COUNT == page;
+		if (player && player[i])
+			player[i]->winHide(!onPage);
+		GameWindow *detailWindows[3] = { comboColor ? comboColor[i] : nullptr,
+			comboPlayerTemplate ? comboPlayerTemplate[i] : nullptr, comboTeam ? comboTeam[i] : nullptr };
+		for (Int w = 0; w < 3; ++w)
+		{
+			if (detailWindows[w])
+				detailWindows[w]->winHide(!(onPage && details));
+		}
+		if (buttonAccept && buttonAccept[i])
+		{
+			const GameSlot *slot = myGame ? myGame->getConstSlot(i) : nullptr;
+			buttonAccept[i]->winHide(!(onPage && i != 0 && slot && slot->isHuman()));
+		}
+	}
+}
+
+// -----------------------------------------------------------------------------
+Bool GameUsesMoreSlotRows( GameInfo *myGame, Bool openSlots )
+{
+	if (!myGame)
+		return FALSE;
+	const MapMetaData *md = TheMapCache->findMap(myGame->getMap());
+	if (md && md->m_isMultiplayer && md->m_numPlayers > RETAIL_SLOT_COUNT)
+		return TRUE;
+	for (Int i = RETAIL_SLOT_COUNT; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = myGame->getConstSlot(i);
+		if (slot && (slot->isOccupied() || (openSlots && slot->getState() == SLOT_OPEN)))
+			return TRUE;
+	}
+	return FALSE;
+}

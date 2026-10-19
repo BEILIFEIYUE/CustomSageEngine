@@ -33,6 +33,7 @@
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GameText.h"
 #include "GameNetwork/NetworkInterface.h"
+#include "GameClient/WindowSlotRows.h"
 
 const char *const DisconnectMenu::m_playerNameTextControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:StaticPlayer1Name",
@@ -42,6 +43,14 @@ const char *const DisconnectMenu::m_playerNameTextControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:StaticPlayer5Name",
 	"DisconnectScreen.wnd:StaticPlayer6Name",
 	"DisconnectScreen.wnd:StaticPlayer7Name",
+	"DisconnectScreen.wnd:StaticPlayer8Name",
+	"DisconnectScreen.wnd:StaticPlayer9Name",
+	"DisconnectScreen.wnd:StaticPlayer10Name",
+	"DisconnectScreen.wnd:StaticPlayer11Name",
+	"DisconnectScreen.wnd:StaticPlayer12Name",
+	"DisconnectScreen.wnd:StaticPlayer13Name",
+	"DisconnectScreen.wnd:StaticPlayer14Name",
+	"DisconnectScreen.wnd:StaticPlayer15Name",
 	nullptr
 };
 
@@ -53,6 +62,14 @@ const char *const DisconnectMenu::m_playerTimeoutTextControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:StaticPlayer5Timeout",
 	"DisconnectScreen.wnd:StaticPlayer6Timeout",
 	"DisconnectScreen.wnd:StaticPlayer7Timeout",
+	"DisconnectScreen.wnd:StaticPlayer8Timeout",
+	"DisconnectScreen.wnd:StaticPlayer9Timeout",
+	"DisconnectScreen.wnd:StaticPlayer10Timeout",
+	"DisconnectScreen.wnd:StaticPlayer11Timeout",
+	"DisconnectScreen.wnd:StaticPlayer12Timeout",
+	"DisconnectScreen.wnd:StaticPlayer13Timeout",
+	"DisconnectScreen.wnd:StaticPlayer14Timeout",
+	"DisconnectScreen.wnd:StaticPlayer15Timeout",
 	nullptr
 };
 
@@ -64,6 +81,14 @@ const char *const DisconnectMenu::m_playerVoteButtonControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:ButtonKickPlayer5",
 	"DisconnectScreen.wnd:ButtonKickPlayer6",
 	"DisconnectScreen.wnd:ButtonKickPlayer7",
+	"DisconnectScreen.wnd:ButtonKickPlayer8",
+	"DisconnectScreen.wnd:ButtonKickPlayer9",
+	"DisconnectScreen.wnd:ButtonKickPlayer10",
+	"DisconnectScreen.wnd:ButtonKickPlayer11",
+	"DisconnectScreen.wnd:ButtonKickPlayer12",
+	"DisconnectScreen.wnd:ButtonKickPlayer13",
+	"DisconnectScreen.wnd:ButtonKickPlayer14",
+	"DisconnectScreen.wnd:ButtonKickPlayer15",
 	nullptr
 };
 
@@ -75,6 +100,14 @@ const char *const DisconnectMenu::m_playerVoteCountControlNames[MAX_SLOTS] = {
 	"DisconnectScreen.wnd:StaticPlayer5Votes",
 	"DisconnectScreen.wnd:StaticPlayer6Votes",
 	"DisconnectScreen.wnd:StaticPlayer7Votes",
+	"DisconnectScreen.wnd:StaticPlayer8Votes",
+	"DisconnectScreen.wnd:StaticPlayer9Votes",
+	"DisconnectScreen.wnd:StaticPlayer10Votes",
+	"DisconnectScreen.wnd:StaticPlayer11Votes",
+	"DisconnectScreen.wnd:StaticPlayer12Votes",
+	"DisconnectScreen.wnd:StaticPlayer13Votes",
+	"DisconnectScreen.wnd:StaticPlayer14Votes",
+	"DisconnectScreen.wnd:StaticPlayer15Votes",
 	nullptr
 };
 
@@ -85,13 +118,31 @@ const char *const DisconnectMenu::m_textDisplayControlName = "DisconnectScreen.w
 static const Color chatNormalColor =  GameMakeColor(255,0,0,255);
 
 // OpenCNC: the control of disconnect screen row slot, or null when the layout has no such row.  The
-// layout has rows for 7 other players; the name tables above are null past them (up to MAX_SLOTS).
+// layout has rows for 7 other players; the rows for the other players of 16 slots (15) are added
+// when it is read (GameClient/WindowSlotRows.h).
 static GameWindow *getPlayerControl(const char *const controlNames[MAX_SLOTS], Int slot) {
 	if (slot < 0 || slot >= MAX_SLOTS || controlNames[slot] == nullptr) {
 		return nullptr;
 	}
 	NameKeyType id = TheNameKeyGenerator->nameToKey(controlNames[slot]);
 	return TheWindowManager->winGetWindowFromId(nullptr, id);
+}
+
+// OpenCNC: more than 7 rows (other players) go in the space of the original 7 (WindowSlotRows.h).
+// The rows in use are the ones up to the last one with a visible name.
+static void fitPlayerRows(const char *const nameControlNames[MAX_SLOTS]) {
+	GameWindow *root = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("DisconnectScreen.wnd:DisconnectWindow"));
+	if (root == nullptr) {
+		return;
+	}
+	Int rowsUsed = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		GameWindow *control = getPlayerControl(nameControlNames, i);
+		if (control != nullptr && !control->winIsHidden()) {
+			rowsUsed = i + 1;
+		}
+	}
+	FitSlotRows(root, "DisconnectScreen.wnd", rowsUsed);
 }
 
 DisconnectMenu *TheDisconnectMenu = nullptr;
@@ -119,6 +170,7 @@ void DisconnectMenu::showScreen() {
 	HideQuitMenu();
 	ShowDisconnectWindow();
 	m_menuState = DISCONNECTMENUSTATETYPE_SCREENON;
+	fitPlayerRows(m_playerNameTextControlNames);
 }
 
 void DisconnectMenu::hideScreen() {
@@ -149,6 +201,7 @@ void DisconnectMenu::setPlayerName(Int playerNum, UnicodeString name) {
 	} else {
 		hidePlayerControls(playerNum);
 	}
+	fitPlayerRows(m_playerNameTextControlNames);
 }
 
 void DisconnectMenu::setPlayerTimeoutTime(Int playerNum, time_t newTime) {

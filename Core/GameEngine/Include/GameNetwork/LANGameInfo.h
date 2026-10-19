@@ -101,6 +101,7 @@ public:
 	// Convenience functions that interface with the LANPlayer held in the slot list
 	virtual void resetAccepted() override;														///< Reset the accepted flag on all players
 	virtual Bool amIHost() const override;																///< Convenience function - is the local player the game host?
+	virtual Bool listsOpenSlots() const override { return TRUE; }						///< OpenCNC: the slot list names the open slots after the 8th too
 
 	/// Get the IP of selected player or return 0
 	UnsignedInt getIP( int who )
@@ -180,6 +181,6 @@ AsciiString GenerateGameOptionsString();
 Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options);
 
 /// OpenCNC: FALSE when the slot list of a game options string uses a slot after the original 8
-/// (an entry there that is not closed).  Network games keep RETAIL_SLOT_COUNT slots until the
-/// network protocol carries more (relay and file masks are 8 bits on the wire).
+/// (an entry there that is not closed).  GameSpy games keep RETAIL_SLOT_COUNT slots; LAN games
+/// have all MAX_SLOTS (OpenCNC network protocol).
 Bool GameOptionsUseRetailSlotsOnly(AsciiString options);
