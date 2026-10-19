@@ -35,6 +35,7 @@
 #include "Common/ActionManager.h"
 #include "Common/FramePacer.h"
 #include "Common/GameEngine.h"
+#include "Common/TestSkirmish.h"
 #include "Common/GameState.h"
 #include "Common/Recorder.h"
 #include "Common/GameUtility.h"
@@ -549,6 +550,9 @@ void GameClient::update()
 			}
 		}
 	}
+
+	// OpenCNC test hooks (-testSaveAtFrame, -testResaveAfterLoad, -testQuitAtFrame)
+	TestSkirmish::clientUpdate();
 
 	//Update snow particles.
 	if (TheSnowManager)

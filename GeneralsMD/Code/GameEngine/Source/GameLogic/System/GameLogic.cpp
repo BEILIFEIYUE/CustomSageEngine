@@ -3808,6 +3808,15 @@ void GameLogic::update()
 		messageList->appendMessage(msg);
 
 		DEBUG_LOG(("Appended %sCRC on frame %d: %8.8X", isPlayback ? "Playback " : "", m_frame, m_CRC));
+
+		// OpenCNC: GGC_CRC_LOG=1 also prints the CRCs of a game being played (replays print theirs
+		// in RecorderClass::handleCRCMessage), e.g. to compare a game continued after a load
+		static const Bool s_crcLog = getenv("GGC_CRC_LOG") != nullptr;
+		if (s_crcLog && !isPlayback)
+		{
+			printf("logic crc frame %u %8.8X\n", m_frame, m_CRC);
+			fflush(stdout);
+		}
 	}
 
 	// collect stats

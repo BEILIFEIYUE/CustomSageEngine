@@ -1288,6 +1288,32 @@ Int parseTestSkirmishSeed(char *args[], Int num)
 	return 1;
 }
 
+Int parseTestSaveAtFrame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSaveAtFrame = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestResaveAfterLoad(char *args[], Int num)
+{
+	TheWritableGlobalData->m_testResaveAfterLoad = TRUE;
+	return 1;
+}
+
+Int parseTestQuitAtFrame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testQuitAtFrame = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRA3Lang(char *args[], Int num)
 {
 	if (num > 1)
@@ -1394,6 +1420,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-skirmishObservers", parseTestSkirmishObservers },
 	{ "-skirmishObserve", parseTestSkirmishObserve },
 	{ "-skirmishSeed", parseTestSkirmishSeed },
+	{ "-testSaveAtFrame", parseTestSaveAtFrame },
+	{ "-testResaveAfterLoad", parseTestResaveAfterLoad },
+	{ "-testQuitAtFrame", parseTestQuitAtFrame },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },

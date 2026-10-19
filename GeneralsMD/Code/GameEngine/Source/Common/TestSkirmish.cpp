@@ -22,6 +22,8 @@
 
 #include "Common/TestSkirmish.h"
 
+#include "Common/GameEngine.h"
+#include "Common/GameState.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/MultiplayerSettings.h"
@@ -42,6 +44,8 @@ namespace
 
 Bool g_started = FALSE;		///< this process started a game with -skirmish
 Bool g_reported = FALSE;
+Bool g_saved = FALSE;			///< -testSaveAtFrame done
+AsciiString g_resaveName;		///< -testResaveAfterLoad: still to do, under this name
 
 void say(const char *fmt, ...)
 {
@@ -101,6 +105,19 @@ const MapMetaData *findMap(AsciiString name, AsciiString &mapName)
 
 void TestSkirmish::start()
 {
+	if (TheGlobalData && TheGlobalData->m_testResaveAfterLoad && TheGlobalData->m_loadSaveGame.isNotEmpty())
+	{
+		// remember the name now: loading the save clears m_loadSaveGame
+		AsciiString base = TheGlobalData->m_loadSaveGame;
+		const char *slash = base.reverseFind('\\');
+		if (slash)
+			base = slash + 1;
+		if (base.endsWithNoCase(".sav"))
+			base.truncateBy(4);
+		g_resaveName.format("%s_resave.sav", base.str());
+		g_started = TRUE;	// report the loaded game too
+	}
+
 	if (!TheGlobalData || TheGlobalData->m_testSkirmishMap.isEmpty())
 		return;
 
@@ -199,10 +216,10 @@ void TestSkirmish::start()
 
 	g_started = TRUE;
 	g_reported = FALSE;
-	say("starting %s: %d playing (%d AI%s), %d observer slots, %s, seed %d, %d slot list entries",
+	say("starting %s: %d playing (%d AI%s), %d observer slots, %s, seed %d, %d slot list entries, rules %d",
 		map.str(), playing, aiCount, observe ? ", local player observes" : "", observers,
 		teams ? "teams" : "free for all", TheSkirmishGameInfo->getSeed(),
-		GetGameInfoSlotEntryCount(*TheSkirmishGameInfo));
+		GetGameInfoSlotEntryCount(*TheSkirmishGameInfo), TheSkirmishGameInfo->getRulesVersion());
 }
 
 void TestSkirmish::update()
@@ -214,8 +231,9 @@ void TestSkirmish::update()
 	g_reported = TRUE;
 
 	const Int playerCount = ThePlayerList->getPlayerCount();
-	say("in game: %d players, %s save/CRC layout (%d per-player entries)", playerCount,
-		Xfer::isWidePlayerLayout() ? "wide" : "original", Xfer::getPlayerLayoutCount());
+	say("in game: %d players, %s save/CRC layout (%d per-player entries), rules %d", playerCount,
+		Xfer::isWidePlayerLayout() ? "wide" : "original", Xfer::getPlayerLayoutCount(),
+		TheGameInfo ? TheGameInfo->getRulesVersion() : -1);
 	for (Int i = 0; i < playerCount; ++i)
 	{
 		Player *player = ThePlayerList->getNthPlayer(i);
@@ -244,4 +262,35 @@ void TestSkirmish::update()
 void TestSkirmish::reset()
 {
 	g_reported = FALSE;
+}
+
+void TestSkirmish::clientUpdate()
+{
+	if (!TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame()
+		|| TheGameLogic->isLoadingMap() || TheGameLogic->isLoadingSave())
+		return;
+	const UnsignedInt frame = TheGameLogic->getFrame();
+
+	if (g_resaveName.isNotEmpty())
+	{
+		AsciiString name = g_resaveName;
+		g_resaveName.clear();
+		SaveResult result = TheGameState->saveGame(name, UnicodeString(L"OpenCNC resave test"), SAVE_FILE_TYPE_NORMAL);
+		say("resaved the loaded game as %s at frame %u: %s", name.str(), frame, result.saveCode == SC_OK ? "ok" : "FAILED");
+	}
+
+	if (TheGlobalData->m_testSaveAtFrame > 0 && !g_saved && frame >= (UnsignedInt)TheGlobalData->m_testSaveAtFrame)
+	{
+		g_saved = TRUE;
+		AsciiString name;
+		name.format("test_frame%d.sav", TheGlobalData->m_testSaveAtFrame);
+		SaveResult result = TheGameState->saveGame(name, UnicodeString(L"OpenCNC save test"), SAVE_FILE_TYPE_NORMAL);
+		say("saved %s at frame %u: %s", name.str(), frame, result.saveCode == SC_OK ? "ok" : "FAILED");
+	}
+
+	if (TheGlobalData->m_testQuitAtFrame > 0 && frame >= (UnsignedInt)TheGlobalData->m_testQuitAtFrame)
+	{
+		say("quitting at frame %u", frame);
+		TheGameEngine->setQuitting(TRUE);
+	}
 }

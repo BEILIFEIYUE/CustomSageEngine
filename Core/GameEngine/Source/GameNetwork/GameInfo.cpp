@@ -320,6 +320,7 @@ void GameInfo::reset()
 	m_useStats = TRUE;
 	m_surrendered = FALSE;
   m_oldFactionsOnly = FALSE;
+	m_rulesVersion = -1;
 //	m_localIP = 0; // BGC - actually we don't want this to be reset since the m_localIP is
 										// set properly in the constructor of LANGameInfo which uses this as a base class.
 	m_mapCRC = 0;
@@ -334,6 +335,13 @@ void GameInfo::reset()
 	}
 
 	m_preorderMask = 0;
+}
+
+Int GameInfo::getRulesVersion() const
+{
+	if (m_rulesVersion >= 0)
+		return m_rulesVersion;
+	return GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT ? RULES_OPENCNC_CURRENT : RULES_RETAIL;
 }
 
 Bool GameInfo::isPlayerPreorder(Int index)
@@ -1050,6 +1058,14 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 		game.getStartingCash().countMoney(), game.oldFactionsOnly() ? 'Y' : 'N' );
 #endif
 
+	// OpenCNC: the rules version, only for games that do not play by the original rules
+	if (game.getRulesVersion() != RULES_RETAIL)
+	{
+		AsciiString rules;
+		rules.format("RV=%d;", game.getRulesVersion());
+		optionsString.concat(rules);
+	}
+
 	//add player info for each slot
 	// OpenCNC: the original 8 entries, more only when a later slot is in use, so the string of a
 	// game with up to 8 slots is the original one.
@@ -1187,6 +1203,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 	Bool sawSuperweaponRestriction = FALSE;
 	Bool sawStartingCash = FALSE;
 	Bool sawOldFactions = FALSE;
+	Int rulesVersion = -1;
 
 	//DEBUG_LOG(("Saw options of %s", options.str()));
 	DEBUG_LOG(("ParseAsciiStringToGameInfo - parsing [%s]", options.str()));
@@ -1296,6 +1313,17 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
       oldFactionsOnly = ( val.compareNoCase( "Y" ) == 0 );
       sawOldFactions = TRUE;
     }
+		else if (key.compare("RV") == 0)
+		{
+			// OpenCNC: rules version; a game by rules this build does not know cannot be played
+			rulesVersion = atoi(val.str());
+			if (rulesVersion < RULES_RETAIL || rulesVersion > RULES_OPENCNC_CURRENT)
+			{
+				optionsOk = false;
+				DEBUG_LOG(("ParseAsciiStringToGameInfo - unknown rules version %d, quitting", rulesVersion));
+				break;
+			}
+		}
 		else if (key.getLength() == 1 && *key.str() == slotListID)
 		{
 			sawSlotlist = true;
@@ -1668,6 +1696,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		game->setSuperweaponRestriction(restriction);
 		game->setStartingCash(startingCash);
 		game->setOldFactionsOnly(oldFactionsOnly);
+		game->setRulesVersion(rulesVersion);
 
 		return true;
 	}
@@ -1696,10 +1725,13 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 {
 #if RTS_GENERALS
 	const XferVersion currentVersion = 2;
-#else
-	const XferVersion currentVersion = 4;
-#endif
 	XferVersion version = currentVersion;
+#else
+	// OpenCNC: version 5 adds the rules version.  Games by the original rules still write version 4,
+	// so their saves keep the original bytes.
+	const XferVersion currentVersion = 5;
+	XferVersion version = getRulesVersion() != RULES_RETAIL ? 5 : 4;
+#endif
 	xfer->xferVersion( &version, currentVersion );
 
 
@@ -1808,6 +1840,24 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
     m_superweaponRestriction = 0;
     m_startingCash = TheGlobalData->m_defaultStartingCash;
   }
+
+	// OpenCNC: rules version
+	if ( version >= 5 )
+	{
+		Int rulesVersion = getRulesVersion();
+		xfer->xferInt( &rulesVersion );
+		if ( rulesVersion < RULES_RETAIL || rulesVersion > RULES_OPENCNC_CURRENT )
+		{
+			DEBUG_CRASH(( "SkirmishGameInfo::xfer - unknown rules version %d", rulesVersion ));
+			throw XFER_INVALID_VERSION;
+		}
+		if ( xfer->getXferMode() == XFER_LOAD )
+			setRulesVersion( rulesVersion );
+	}
+	else if ( xfer->getXferMode() == XFER_LOAD )
+	{
+		setRulesVersion( -1 );
+	}
 
 }
 

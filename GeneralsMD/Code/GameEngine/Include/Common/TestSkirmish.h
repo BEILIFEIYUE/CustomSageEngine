@@ -31,6 +31,13 @@
 //   -skirmishObserve           the local player only watches
 //   -skirmishSeed <n>          game seed (default 1234)
 //
+// Test hooks (any game):
+//   -testSaveAtFrame <n>       save the game as test_frame<n>.sav when logic frame n is reached
+//   -testResaveAfterLoad       with -loadsave <x>.sav: save the loaded game again at once, as
+//                              <x>_resave.sav (a load followed by a save must give the same data)
+//   -testQuitAtFrame <n>       quit when logic frame n is reached
+//   GGC_CRC_LOG=1              also print the logic CRCs of a game being played ("logic crc frame")
+//
 // The game is set up like one from the skirmish screen: random factions, colours and
 // start positions are picked by GameLogic from the seed.  Information about the game
 // (players, slot layout) is written to stderr, prefixed with [skirmish].
@@ -48,4 +55,7 @@ namespace TestSkirmish
 
 	/// GameLogic::reset
 	void reset();
+
+	/// GameClient::update, every frame: the test hooks (save, resave after load, quit)
+	void clientUpdate();
 }

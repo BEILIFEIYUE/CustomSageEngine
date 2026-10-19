@@ -148,6 +148,20 @@ protected:
 };
 
 /**
+	OpenCNC: the rules a game is played by.  Games within the original limits (8 slots) play by the
+	original rules, exactly as the original game.  Bigger games play by OpenCNC's, which may change
+	game logic (for example for performance) behind a new version.  The version is recorded in the
+	slot list string ("RV", only when it is not RULES_RETAIL) and in skirmish saves of such games, so
+	that their replays and saves keep the rules they were played with.
+*/
+enum RulesVersion CPP_11(: Int)
+{
+	RULES_RETAIL = 0,
+	RULES_OPENCNC_1 = 1,		///< 16 slots, 32 players (stage 3.2)
+	RULES_OPENCNC_CURRENT = RULES_OPENCNC_1
+};
+
+/**
   * GameInfo class - maintains information about the game setup and
 	* the contents of its slot list throughout the game.
 	*/
@@ -233,6 +247,11 @@ public:
   inline Bool oldFactionsOnly() const;
   inline void setOldFactionsOnly( Bool oldFactionsOnly );
 
+	/// OpenCNC: the RulesVersion of this game: the recorded one (replays, saves), otherwise
+	/// RULES_RETAIL for games within the original 8 slots and RULES_OPENCNC_CURRENT for bigger ones
+	Int getRulesVersion() const;
+	void setRulesVersion( Int rulesVersion ) { m_rulesVersion = rulesVersion; }	///< -1: decide by the slots
+
 protected:
 	Int m_preorderMask;
 	Int m_crcInterval;
@@ -254,6 +273,7 @@ protected:
   Money         m_startingCash;
   UnsignedShort m_superweaponRestriction;
   Bool m_oldFactionsOnly; // Only USA, China, GLA -- not USA Air Force General, GLA Toxic General, et al
+	Int m_rulesVersion;	///< OpenCNC: see getRulesVersion; -1 when not recorded
 };
 
 extern GameInfo *TheGameInfo;
