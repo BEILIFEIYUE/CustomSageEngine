@@ -14,6 +14,7 @@
 #include "Common/SageW3D.h"
 #include "Common/SageObjectImport.h"
 #include <set>
+#include <algorithm>
 
 #include <cstdio>
 #include <cstdlib>
@@ -293,6 +294,74 @@ int main(int argc, char **argv)
 				}
 			}
 		printf("animations: %zu (%zu failed)\n", anims, animFail);
+	}
+	if (getenv("IMPORTALL"))   // IMPORTALL=1: every GameObject through SageObjectImport, grouped by source folder
+	{
+		// the group: the first folder of the source path ("DATA:Allied/Units/x.xml" -> Allied)
+		auto groupOf = [](const Sage::Asset &a) {
+			std::string s = a.source ? a.source : "";
+			const size_t colon = s.find(':');
+			if (colon != std::string::npos)
+				s = s.substr(colon + 1);
+			while (!s.empty() && (s[0] == '/' || s[0] == '\\'))
+				s.erase(0, 1);
+			const size_t slash = s.find_first_of("/\\");
+			return slash == std::string::npos ? std::string("(top)") : s.substr(0, slash);
+		};
+		// what was left out, without the weapon / object it was found in
+		auto normal = [](std::string s) {
+			if (s.compare(0, 7, "Weapon ") == 0 && s.find("(needs") != std::string::npos)
+				return std::string("Weapon that needs an ability's status");
+			if (s.compare(0, 7, "KindOf ") == 0)
+				return s;
+			const size_t c = s.rfind(": ");
+			if (c != std::string::npos)
+				s = s.substr(c + 2);
+			return s;
+		};
+		struct Group { unsigned total = 0, imported = 0; std::map<std::string, unsigned> skipped, notes; };
+		std::map<std::string, Group> groups;
+		Group all;
+		Sage::ImportOptions opt;
+		opt.find = [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); };
+		const char *only = getenv("IMPORTGROUPS");   // e.g. Allied,Soviet,Japan,Neutral
+		for (const Sage::Asset *a : db.all(Sage::hash("GameObject")))
+		{
+			const std::string g = groupOf(*a);
+			if (only && ("," + std::string(only) + ",").find("," + g + ",") == std::string::npos)
+				continue;
+			std::set<std::string> done;
+			Sage::ImportResult r;
+			Sage::importGameObject(*a, opt, done, r);
+			for (Group *gr : {&groups[g], &all})
+			{
+				++gr->total;
+				if (r.ok)
+					++gr->imported;
+				std::set<std::string> once;   // count each kind once per object
+				for (const std::string &s : r.skipped)
+					once.insert(normal(s));
+				for (const std::string &s : once)
+					++gr->skipped[s];
+				for (const std::string &s : r.notes)
+					if (!r.ok)
+						++gr->notes[normal(s)];
+			}
+		}
+		auto print = [](const char *name, const Group &gr, unsigned top) {
+			printf("== %s: %u objects, %u imported\n", name, gr.total, gr.imported);
+			std::vector<std::pair<unsigned, std::string>> v;
+			for (const auto &kv : gr.skipped)
+				v.push_back({kv.second, kv.first});
+			std::sort(v.rbegin(), v.rend());
+			for (size_t i = 0; i < v.size() && i < top; ++i)
+				printf("  %5u  %s\n", v[i].first, v[i].second.c_str());
+			for (const auto &kv : gr.notes)
+				printf("  not imported %5u  %s\n", kv.second, kv.first.c_str());
+		};
+		for (const auto &kv : groups)
+			print(kv.first.c_str(), kv.second, 12);
+		print("ALL", all, 400);
 	}
 	if (const char *imp = getenv("IMPORT"))   // IMPORT=GameObjectName: the engine definitions SageObjectImport writes
 	{

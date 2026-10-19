@@ -1274,6 +1274,17 @@ Int parseRA3Skirmish(char *args[], Int num)
 	return 1;
 }
 
+// -ra3scenario <file>: a test scenario -- units to place, orders, reports and expectations (RA3Game.h)
+Int parseRA3Scenario(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Scenario = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // -ra3test: scripted test of the spawned units (they move, then attack a target), logged to stderr
 Int parseRA3Test(char *args[], Int num)
 {
@@ -1591,6 +1602,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3spawn", parseRA3Spawn },
 	{ "-ra3skirmish", parseRA3Skirmish },
 	{ "-ra3test", parseRA3Test },
+	{ "-ra3scenario", parseRA3Scenario },
 	{ "-skirmish", parseTestSkirmish },
 	{ "-skirmishAI", parseTestSkirmishAI },
 	{ "-skirmishTeams", parseTestSkirmishTeams },

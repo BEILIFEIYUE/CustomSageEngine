@@ -1,0 +1,24 @@
+# The Guardian tank (RA3) against a Crusader (Zero Hour): the check -ra3test used to do.
+# Map: -ra3skirmish maps\floodedplains\floodedplains.map
+# The Guardian's cannon does 60 CANNON damage a shot; the Crusader's armor has no CANNON
+# entry, so 100%: a Crusader (480) takes 8 shots.
+
+0: spawn tank me AlliedAntiVehicleVehicleTech1 near start 120 40 facing 0
+0: spawn target enemy AmericaTankCrusader near tank 330 0 facing 180
+0: camera tank
+0: expect tank health = 480
+60: tank move near target -150 0
+150: select tank
+240: expect tank still
+270: tank attack target
+every 60: report tank target
+330: expect target health < 480
+900: expect target dead
+900: expect tank alive
+# second round: an enemy behind the tank (rear armor: 110%)
+930: tank heal
+930: spawn rear enemy AmericaTankCrusader near tank -110 0 facing 0
+931: rear attack tank
+1200: report tank rear
+1200: expect tank health < 480
+1260: quit

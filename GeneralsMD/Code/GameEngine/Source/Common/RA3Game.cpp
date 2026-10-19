@@ -47,11 +47,14 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "Common/GameEngine.h"
 #include "GameNetwork/GameInfo.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -258,11 +261,440 @@ void report(UnsignedInt frame)
 	}
 }
 
+
+// --- test scenarios (-ra3scenario) -------------------------------------------------------
+// A text file, one command per line ('#' starts a comment):
+//   <frame>: <command>        at that logic frame (counted from the scenario's start, frame 0)
+//   every <n>: <command>      every n frames
+// Commands:
+//   spawn <unit> me|enemy <GameObject or engine template> <where> [facing <degrees>]
+//   <unit> move <where>                 <unit> attack <unit2>
+//   <unit> attackmove <where>           <unit> stop
+//   <unit> heal                         (back to full health)
+//   select <unit>     camera <unit>     report <unit> [<unit> ...]
+//   expect <unit> health <|<=|=|>=|> <value>
+//   expect <unit> dead | alive | moving | still
+//   expect <unit> distance <unit2> <|<=|=|>=|> <value>
+//   quit
+// <where> is "at <x> <y>" or "near <unit>|start <dx> <dy>" (start: the local player's first unit).
+// <unit> is a name given by spawn, or "all" (every unit the scenario spawned for the local player).
+// The GameObjects named by spawn are imported at start-up (engine templates are used as they are).
+// Results go to stderr as "[ra3scenario]" lines; the last one sums up the expectations.
+struct ScnCommand
+{
+	UnsignedInt frame = 0;
+	UnsignedInt every = 0;      // > 0: repeated
+	std::vector<std::string> words;
+	int line = 0;
+};
+
+struct Scenario
+{
+	bool loaded = false;
+	bool started = false;
+	bool finished = false;
+	UnsignedInt start = 0;
+	std::vector<ScnCommand> commands;
+	std::map<std::string, ObjectID> units;
+	std::map<std::string, bool> mine;
+	unsigned passed = 0, failed = 0;
+};
+Scenario g_scn;
+
+void scn(const char *fmt, ...)
+{
+	char buf[2048];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, args);
+	va_end(args);
+	DEBUG_LOG(("[ra3scenario] %s", buf));
+	fprintf(stderr, "[ra3scenario] %s\n", buf);
+	fflush(stderr);
+}
+
+std::vector<std::string> splitWords(const std::string &s)
+{
+	std::vector<std::string> out;
+	std::string cur;
+	for (char c : s)
+	{
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+		{
+			if (!cur.empty())
+				out.push_back(cur);
+			cur.clear();
+		}
+		else
+			cur += c;
+	}
+	if (!cur.empty())
+		out.push_back(cur);
+	return out;
+}
+
+bool loadScenario(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	if (!f)
+	{
+		scn("cannot open %s", path);
+		return false;
+	}
+	char line[1024];
+	int n = 0;
+	while (fgets(line, sizeof(line), f))
+	{
+		++n;
+		std::string s = line;
+		const size_t hash = s.find('#');
+		if (hash != std::string::npos)
+			s.erase(hash);
+		const size_t colon = s.find(':');
+		if (colon == std::string::npos)
+		{
+			if (!splitWords(s).empty())
+				scn("line %d: no '<frame>:' in front", n);
+			continue;
+		}
+		ScnCommand c;
+		c.line = n;
+		std::vector<std::string> head = splitWords(s.substr(0, colon));
+		if (head.size() == 2 && head[0] == "every")
+			c.every = (UnsignedInt)atoi(head[1].c_str());
+		else if (head.size() == 1)
+			c.frame = (UnsignedInt)atoi(head[0].c_str());
+		else
+		{
+			scn("line %d: '%s' is not a frame", n, s.substr(0, colon).c_str());
+			continue;
+		}
+		c.words = splitWords(s.substr(colon + 1));
+		if (!c.words.empty())
+			g_scn.commands.push_back(c);
+	}
+	fclose(f);
+	scn("%s: %u commands", path, (unsigned)g_scn.commands.size());
+	return true;
+}
+
+/// GameObject names the scenario spawns
+std::vector<std::string> scenarioObjects()
+{
+	std::vector<std::string> out;
+	for (const ScnCommand &c : g_scn.commands)
+		if (c.words.size() >= 4 && c.words[0] == "spawn")
+			out.push_back(c.words[3]);
+	return out;
+}
+
+Object *unitByName(const std::string &name)
+{
+	std::map<std::string, ObjectID>::const_iterator it = g_scn.units.find(name);
+	return it == g_scn.units.end() ? nullptr : TheGameLogic->findObjectByID(it->second);
+}
+
+/// "at x y" or "near <unit>|start dx dy" from words[i]; i moves past it
+bool parseWhere(const std::vector<std::string> &w, size_t &i, Coord3D &out)
+{
+	if (i + 2 < w.size() && w[i] == "at")
+	{
+		out.x = (Real)atof(w[i + 1].c_str());
+		out.y = (Real)atof(w[i + 2].c_str());
+		out.z = 0;
+		i += 3;
+		return true;
+	}
+	if (i + 3 < w.size() && w[i] == "near")
+	{
+		Coord3D base = {0, 0, 0};
+		if (w[i + 1] == "start")
+		{
+			Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			bool found = false;
+			for (Object *o = TheGameLogic->getFirstObject(); o && me; o = o->getNextObject())
+				if (o->getControllingPlayer() == me)
+				{
+					std::map<std::string, ObjectID>::const_iterator it = g_scn.units.begin();
+					bool ours = false;
+					for (; it != g_scn.units.end(); ++it)
+						if (it->second == o->getID())
+							ours = true;
+					if (ours)
+						continue;
+					base = *o->getPosition();
+					found = true;
+					break;
+				}
+			if (!found)
+				return false;
+		}
+		else
+		{
+			Object *o = unitByName(w[i + 1]);
+			if (!o)
+				return false;
+			base = *o->getPosition();
+		}
+		out.x = base.x + (Real)atof(w[i + 2].c_str());
+		out.y = base.y + (Real)atof(w[i + 3].c_str());
+		out.z = 0;
+		i += 4;
+		return true;
+	}
+	return false;
+}
+
+bool compare(Real value, const std::string &op, Real ref)
+{
+	if (op == "<") return value < ref;
+	if (op == "<=") return value <= ref;
+	if (op == "=" || op == "==") return fabs(value - ref) < 0.01f;
+	if (op == ">=") return value >= ref;
+	if (op == ">") return value > ref;
+	return false;
+}
+
+void expectResult(const ScnCommand &c, bool ok, const char *what)
+{
+	if (ok)
+		++g_scn.passed;
+	else
+		++g_scn.failed;
+	scn("frame %u line %d: expect %s: %s", c.frame, c.line, what, ok ? "PASS" : "FAIL");
+}
+
+void reportUnit(const std::string &name, UnsignedInt t)
+{
+	Object *o = unitByName(name);
+	if (!o)
+	{
+		scn("t=%u %s: gone", t, name.c_str());
+		return;
+	}
+	Real turret = 0, pitch = 0;
+	if (o->getAI())
+		o->getAI()->getTurretRotAndPitch(TURRET_MAIN, &turret, &pitch);
+	const Drawable *d = o->getDrawable();
+	const Bool moving = d && d->getModelConditionFlags().test(MODELCONDITION_MOVING);
+	const Bool firing = d && (d->getModelConditionFlags().test(MODELCONDITION_FIRING_A) ||
+	                          d->getModelConditionFlags().test(MODELCONDITION_RELOADING_A) ||
+	                          d->getModelConditionFlags().test(MODELCONDITION_BETWEEN_FIRING_SHOTS_A));
+	const BodyModuleInterface *b = o->getBodyModule();
+	scn("t=%u %s (%s) at %.1f %.1f %.1f facing %.0f turret %.0f%s%s health %.1f / %.1f%s", t, name.c_str(),
+	    o->getTemplate()->getName().str(), o->getPosition()->x, o->getPosition()->y, o->getPosition()->z,
+	    o->getOrientation() * 180 / PI, turret * 180 / PI, moving ? " MOVING" : "", firing ? " FIRING" : "",
+	    b ? b->getHealth() : -1.0f, b ? b->getMaxHealth() : -1.0f, o->isEffectivelyDead() ? " DEAD" : "");
+}
+
+void runCommand(const ScnCommand &c, UnsignedInt t)
+{
+	const std::vector<std::string> &w = c.words;
+	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (w[0] == "spawn" && w.size() >= 5)
+	{
+		Player *owner = w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		size_t i = 4;
+		Coord3D pos;
+		if (!owner || !parseWhere(w, i, pos))
+		{
+			scn("line %d: spawn %s: no owner or position", c.line, w[1].c_str());
+			return;
+		}
+		Real angle = 0;
+		if (i + 1 < w.size() && w[i] == "facing")
+			angle = (Real)atof(w[i + 1].c_str()) * PI / 180;
+		Object *o = create(w[3].c_str(), owner, pos, angle);
+		if (!o)
+		{
+			scn("line %d: spawn %s: %s could not be created", c.line, w[1].c_str(), w[3].c_str());
+			return;
+		}
+		g_scn.units[w[1]] = o->getID();
+		g_scn.mine[w[1]] = owner == me;
+		if (owner != me && o->getAI())
+			o->getAI()->aiIdle(CMD_FROM_SCRIPT);   // only defends itself unless ordered
+		scn("t=%u spawned %s = %s (id %u) at %.1f %.1f", t, w[1].c_str(), w[3].c_str(), (unsigned)o->getID(),
+		    o->getPosition()->x, o->getPosition()->y);
+		return;
+	}
+	if (w[0] == "quit")
+	{
+		scn("t=%u quit", t);
+		g_scn.finished = true;
+		scn("expectations: %u passed, %u failed", g_scn.passed, g_scn.failed);
+		TheGameEngine->setQuitting(TRUE);
+		return;
+	}
+	if (w[0] == "report")
+	{
+		for (size_t i = 1; i < w.size(); ++i)
+			reportUnit(w[i], t);
+		return;
+	}
+	if ((w[0] == "select" || w[0] == "camera") && w.size() >= 2)
+	{
+		Object *o = unitByName(w[1]);
+		if (!o)
+			return;
+		if (w[0] == "camera" && TheTacticalView)
+			TheTacticalView->lookAt(o->getPosition());
+		if (w[0] == "select" && TheInGameUI && o->getDrawable())
+		{
+			TheInGameUI->deselectAllDrawables();
+			TheInGameUI->selectDrawable(o->getDrawable());
+		}
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 3)
+	{
+		Object *o = unitByName(w[1]);
+		const std::string what = w[2];
+		char text[256];
+		if (what == "dead" || what == "alive")
+		{
+			const bool dead = !o || o->isEffectivelyDead();
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "dead" ? dead : !dead, text);
+			return;
+		}
+		if (!o)
+		{
+			snprintf(text, sizeof(text), "%s %s (the unit is gone)", w[1].c_str(), what.c_str());
+			expectResult(c, false, text);
+			return;
+		}
+		if (what == "moving" || what == "still")
+		{
+			const Drawable *d = o->getDrawable();
+			const bool moving = d && d->getModelConditionFlags().test(MODELCONDITION_MOVING);
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "moving" ? moving : !moving, text);
+			return;
+		}
+		if (what == "health" && w.size() >= 5 && o->getBodyModule())
+		{
+			const Real h = o->getBodyModule()->getHealth();
+			snprintf(text, sizeof(text), "%s health %.1f %s %s", w[1].c_str(), h, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(h, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "distance" && w.size() >= 6)
+		{
+			Object *o2 = unitByName(w[3]);
+			if (!o2)
+			{
+				snprintf(text, sizeof(text), "%s distance %s (the unit is gone)", w[1].c_str(), w[3].c_str());
+				expectResult(c, false, text);
+				return;
+			}
+			const Real dx = o->getPosition()->x - o2->getPosition()->x, dy = o->getPosition()->y - o2->getPosition()->y;
+			const Real d = sqrtf(dx * dx + dy * dy);
+			snprintf(text, sizeof(text), "%s distance %s %.1f %s %s", w[1].c_str(), w[3].c_str(), d, w[4].c_str(), w[5].c_str());
+			expectResult(c, compare(d, w[4], (Real)atof(w[5].c_str())), text);
+			return;
+		}
+		scn("line %d: expect: unknown check", c.line);
+		return;
+	}
+	// <unit> <order> ...
+	if (w.size() >= 2)
+	{
+		std::vector<Object *> who;
+		if (w[0] == "all")
+		{
+			for (std::map<std::string, ObjectID>::const_iterator it = g_scn.units.begin(); it != g_scn.units.end(); ++it)
+				if (g_scn.mine[it->first])
+					if (Object *o = TheGameLogic->findObjectByID(it->second))
+						who.push_back(o);
+		}
+		else if (Object *o = unitByName(w[0]))
+			who.push_back(o);
+		if (who.empty())
+		{
+			scn("t=%u line %d: %s: no such unit", t, c.line, w[0].c_str());
+			return;
+		}
+		size_t i = 2;
+		Coord3D pos;
+		for (Object *o : who)
+		{
+			AIUpdateInterface *ai = o->getAI();
+			if (w[1] == "heal")
+			{
+				if (o->getBodyModule())
+					o->attemptHealing(o->getBodyModule()->getMaxHealth(), o);
+				continue;
+			}
+			if (!ai)
+				continue;
+			if (w[1] == "stop")
+				ai->aiIdle(CMD_FROM_SCRIPT);
+			else if (w[1] == "attack" && w.size() >= 3)
+			{
+				Object *target = unitByName(w[2]);
+				if (target)
+					ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+			}
+			else if ((w[1] == "move" || w[1] == "attackmove") && (i = 2, parseWhere(w, i, pos)))
+			{
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				if (w[1] == "move")
+					ai->aiMoveToPosition(&pos, CMD_FROM_SCRIPT);
+				else
+					ai->aiAttackMoveToPosition(&pos, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+			}
+			else
+				scn("line %d: unknown order %s", c.line, w[1].c_str());
+		}
+		scn("t=%u %s %s", t, w[0].c_str(), w[1].c_str());
+	}
+}
+
+void updateScenario()
+{
+	if (!g_scn.loaded || g_scn.finished)
+		return;
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (!g_scn.started)
+	{
+		if (frame < 2)
+			return;
+		g_scn.started = true;
+		g_scn.start = frame;
+	}
+	const UnsignedInt t = frame - g_scn.start;
+	for (const ScnCommand &c : g_scn.commands)
+	{
+		if (g_scn.finished)
+			break;
+		if (c.every ? (t % c.every == 0) : (t == c.frame))
+		{
+			try
+			{
+				runCommand(c, t);
+			}
+			catch (...)
+			{
+				scn("line %d: the command failed with an exception", c.line);
+			}
+		}
+	}
+}
 } // namespace
 
 void RA3Game::importObjects()
 {
-	const std::vector<std::string> names = spawnList();
+	std::vector<std::string> names = spawnList();
+	// -ra3scenario: the GameObjects it spawns (engine templates are used as they are)
+	if (TheGlobalData && TheGlobalData->m_ra3Scenario.isNotEmpty() && !g_scn.loaded)
+	{
+		g_scn.loaded = loadScenario(TheGlobalData->m_ra3Scenario.str());
+		for (const std::string &n : scenarioObjects())
+			if (!TheThingFactory->findTemplate(n.c_str(), FALSE) &&
+			    std::find(names.begin(), names.end(), n) == names.end())
+				names.push_back(n);
+	}
 	if (names.empty())
 		return;
 	if (!TheSageAssetManager)
@@ -390,6 +822,8 @@ void RA3Game::startSkirmish()
 
 void RA3Game::update()
 {
+	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
+		updateScenario();
 	if (g_imported.empty() || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
 		return;
 	const UnsignedInt frame = TheGameLogic->getFrame();
@@ -398,6 +832,11 @@ void RA3Game::update()
 		if (frame < 2)
 			return;
 		g_startFrame = frame;
+		if (spawnList().empty())   // (only scenario objects)
+		{
+			g_spawned = true;
+			return;
+		}
 		try
 		{
 			spawn();
@@ -509,6 +948,12 @@ void RA3Game::update()
 
 void RA3Game::reset()
 {
+	if (g_scn.started && !g_scn.finished)
+		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
+	g_scn.started = false;
+	g_scn.finished = false;
+	g_scn.units.clear();
+	g_scn.mine.clear();
 	g_spawned = false;
 	g_units.clear();
 	g_target = INVALID_ID;

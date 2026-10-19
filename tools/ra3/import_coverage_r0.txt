@@ -1,0 +1,228 @@
+== allied: 143 objects, 126 imported
+     68  Behaviors/FXListBehavior
+     60  Body/PropBody
+     55  Behaviors/SlowDeathBehavior
+     54  Behaviors/LifetimeUpdateModuleData
+     53  Behaviors/FireWeaponWhenDeadBehaviorModuleData
+     51  Behaviors/CreateObjectDie
+     50  Behaviors/ObjectSMCHelper
+     50  Behaviors/ObjectDefectionHelper
+     46  Behaviors/SecondaryDamageTracker
+     46  Behaviors/AttributeModifierPoolUpdate
+     44  ClientBehaviors/ModelConditionAudioLoopClientBehavior
+     43  ClientBehaviors/ModelConditionSoundSelectorClientBehavior
+  not imported    17  no draw module with a model
+== japan: 143 objects, 129 imported
+     71  Behaviors/FXListBehavior
+     59  Body/PropBody
+     57  Behaviors/SlowDeathBehavior
+     57  Behaviors/CreateObjectDie
+     56  Behaviors/FireWeaponWhenDeadBehaviorModuleData
+     54  Behaviors/LifetimeUpdateModuleData
+     53  Behaviors/ObjectSMCHelper
+     53  Behaviors/ObjectDefectionHelper
+     52  Behaviors/SecondaryDamageTracker
+     52  Behaviors/AttributeModifierPoolUpdate
+     51  ClientBehaviors/ModelConditionSoundSelectorClientBehavior
+     51  ClientBehaviors/ModelConditionAudioLoopClientBehavior
+  not imported    14  no draw module with a model
+== misc: 1 objects, 0 imported
+  not imported     1  no draw module with a model
+== neutral: 40 objects, 28 imported
+     16  Body/PropBody
+     11  Draws/W3DScriptedModelDraw (no model in the default state)
+     10  Behaviors/CreateObjectDie
+      3  Behaviors/SlowDeathBehavior
+      3  Behaviors/LifetimeUpdateModuleData
+      2  Behaviors/FXListBehavior
+      2  Behaviors/MoneyCrateCollideModuleData
+      2  Behaviors/FireWeaponWhenDeadBehaviorModuleData
+      2  Behaviors/HealCrateCollideModuleData
+      2  Behaviors/SelectiveVisibilityBehaviorModuleData
+      2  Behaviors/VeterancyCrateCollideModuleData
+      2  Behaviors/CrateCollideModuleData
+  not imported    12  no draw module with a model
+== soviet: 175 objects, 147 imported
+     85  Behaviors/FXListBehavior
+     74  Body/PropBody
+     68  Behaviors/LifetimeUpdateModuleData
+     60  Behaviors/CreateObjectDie
+     58  Behaviors/SlowDeathBehavior
+     57  Behaviors/FireWeaponWhenDeadBehaviorModuleData
+     53  Behaviors/ObjectSMCHelper
+     53  Behaviors/ObjectDefectionHelper
+     49  ClientBehaviors/ModelConditionSoundSelectorClientBehavior
+     49  ClientBehaviors/ModelConditionAudioLoopClientBehavior
+     49  Behaviors/SquishCollide
+     49  Behaviors/SecondaryDamageTracker
+  not imported    28  no draw module with a model
+== system: 5 objects, 4 imported
+      2  Body/PropBody
+      1  Draws/W3DScriptedModelDraw (no model in the default state)
+  not imported     1  no draw module with a model
+== ALL: 507 objects, 434 imported
+    226  Behaviors/FXListBehavior
+    211  Body/PropBody
+    179  Behaviors/LifetimeUpdateModuleData
+    178  Behaviors/CreateObjectDie
+    173  Behaviors/SlowDeathBehavior
+    168  Behaviors/FireWeaponWhenDeadBehaviorModuleData
+    157  Behaviors/ObjectSMCHelper
+    157  Behaviors/ObjectDefectionHelper
+    147  Behaviors/SecondaryDamageTracker
+    147  Behaviors/AttributeModifierPoolUpdate
+    145  ClientBehaviors/ModelConditionAudioLoopClientBehavior
+    143  ClientBehaviors/ModelConditionSoundSelectorClientBehavior
+    115  Behaviors/SquishCollide
+    105  Draws/W3DScriptedModelDraw
+     92  Behaviors/RunOffMapBehavior
+     92  Behaviors/LevelUpUpgrade
+     92  Behaviors/AutoHealBehavior
+     86  Behaviors/BezierProjectileBehavior
+     84  Behaviors/StancesBehavior
+     78  Behaviors/SpecialPower
+     70  Behaviors/StatusBitsUpgrade
+     64  Draws/W3DScriptedModelDraw (no model in the default state)
+     51  Behaviors/StructureUnpackUpdateModuleData
+     51  Behaviors/StructureSellUpdateModuleData
+     50  Behaviors/BuildingDestructionModuleData
+     50  Behaviors/RepairUpdateModuleData
+     48  Behaviors/DynamicsUpdate
+     46  Behaviors/ProductionUpdateModuleData
+     45  ClientBehaviors/AnimationSoundClientBehavior
+     42  Behaviors/EngineerContainModuleData
+     35  Behaviors/InfiltratorContainModuleData
+     30  Behaviors/ModelConditionUpgradeModuleData
+     29  Behaviors/ToggleStatusSpecialAbilityUpdate
+     24  Draws/W3DLaserDraw
+     24  Behaviors/LUAEventListBehaviorModuleData
+     24  Behaviors/ReplaceSelfSpecialAbilityModuleData
+     23  Behaviors/FreefallUpdateModuleData
+     23  Behaviors/BuildingBehaviorModuleData
+     22  Behaviors/CrushDieModuleData
+     21  Draws/W3DTracerDrawModuleData
+     21  Behaviors/SubObjectsUpgradeModuleData
+     18  Behaviors/AttributeModifierUpgrade
+     17  Weapon that needs an ability's status
+     17  Behaviors/LaserState
+     17  Behaviors/AttachUpdateModuleData
+     16  Behaviors/SuppressionUpdateModuleData
+     15  Behaviors/FireWeaponUpdateModuleData
+     15  Behaviors/QueueProductionExitUpdateModuleData
+     15  Behaviors/WeaponFireSpecialAbilityUpdateModuleData
+     12  AI/JetAIUpdateModuleData
+     11  nugget ActivateLaserNuggetType
+     10  Behaviors/TransportContain
+     10  Behaviors/ProjectileUpdate
+      9  Behaviors/ProductionUpdateInfoModuleData
+      9  Behaviors/SpawnBehaviorModuleData
+      8  nugget MetaImpactNuggetType
+      8  Behaviors/TrackDamageModuleData
+      8  Behaviors/TrackIncomingWeaponFireBehaviorModuleData
+      7  Behaviors/SlavedUpdateModuleData
+      7  Behaviors/PassiveAreaEffectBehaviorModuleData
+      6  nugget AttributeModifierNuggetType
+      6  nugget WeaponOCLNuggetType
+      6  Behaviors/WallBuilderBehaviorModuleData
+      6  Behaviors/OreMinerModuleData
+      6  Behaviors/MonitorSpecialPowerTimerUpdateModuleData
+      6  Behaviors/SubStructureStorageBehaviorModuleData
+      5  Behaviors/AttackAssistResponseBehaviorModuleData
+      5  Behaviors/EmotionTrackerUpdateModuleData
+      5  Behaviors/AssignSlavesTargetObjectSpecialPowerModuleData
+      5  Behaviors/OCLSpecialPowerModuleData
+      5  Behaviors/CommandSetUpgradeModuleData
+      5  Behaviors/DestroyObjectsUpdateModuleData
+      5  Behaviors/CaptureSpecialAbilityUpdateModuleData
+      4  nugget SpecialPowerNuggetType
+      4  Behaviors/QueueDockModuleData
+      4  Behaviors/FireWeaponCollideModuleData
+      4  Behaviors/SpecialAbilityUpdateModuleData
+      4  Behaviors/AttributeModifierAuraUpdateModuleData
+      4  Behaviors/ActivateModuleSpecialPower
+      4  Behaviors/EjectPassengersSpecialAbilityUpdateModuleData
+      4  Behaviors/TechUpgradeReceiverModuleData
+      3  nugget LineDamageNuggetType
+      3  nugget AttachNugget
+      3  nugget ParalyzeNuggetType
+      3  Behaviors/StructurePlacementBehaviorModuleData
+      3  Behaviors/ParkingPlaceBehaviorModuleData
+      3  Behaviors/LiftObjectUpdateModuleData
+      3  Behaviors/AssistedPlacementBehaviorModuleData
+      3  Behaviors/SpecialDisguiseUpdateModuleData
+      3  Behaviors/SecondaryObjectListenerModule
+      3  Behaviors/StealthDetectorUpdateModuleData
+      3  Behaviors/MovementSpecialPowerModuleData
+      3  Behaviors/SelectiveVisibilityBehaviorModuleData
+      3  Behaviors/ParabolicCurveUpdateModuleData
+      3  Behaviors/ReturnToProducerSpecialPowerModuleData
+      3  Behaviors/SuckUpObjectsUpdateModuleData
+      3  Behaviors/StrafeAreaUpdateModuleData
+      2  nugget TintObjectsNuggetType
+      2  Draws/W3DTruckDraw
+      2  Behaviors/GarrisonContain
+      2  Behaviors/TechUpgradeModuleData
+      2  Behaviors/OCLMonitorUpdateModuleData
+      2  Behaviors/MoneyCrateCollideModuleData
+      2  Behaviors/AimWeaponBehaviorModuleData
+      2  Behaviors/SpiderHoleUpdateModuleData
+      2  Behaviors/PowerUpgradeModuleData
+      2  Behaviors/SlaughterHordeContainModuleData
+      2  Behaviors/LoseHealthUpdateModuleData
+      2  Behaviors/PrematureDischargeSpecialPowerModuleData
+      2  Behaviors/HealCrateCollideModuleData
+      2  Behaviors/ConvergingLaserStateModuleData
+      2  Behaviors/HitReactionBehaviorModuleData
+      2  Behaviors/VeterancyCrateCollideModuleData
+      2  Behaviors/InvalidTargetsDeathUpdateModuleData
+      2  Behaviors/RecallUnitsSpecialPowerModuleData
+      2  Behaviors/SubStructureBehaviorModuleData
+      2  Behaviors/CrateCollideModuleData
+      2  Behaviors/MonitorConditionUpdateModuleData
+      2  Behaviors/NotifyWhenAttackingBehaviorModuleData
+      1  nugget LeechHealthDamageNuggetType
+      1  nugget ActivateLinearDamageNuggetType
+      1  nugget ActivateLiftObjectNuggetType
+      1  nugget SecondaryDamageNuggetType
+      1  nugget StripMaxHealthPercentNuggetType
+      1  a second ProjectileNugget (one projectile per weapon)
+      1  ClientBehaviors/UpgradeSoundSelectorClientBehaviorModuleData
+      1  ClientBehaviors/ModelConditionEvaEventSelectorClientBehaviorModuleData
+      1  Behaviors/TimedOpacityUpdateModuleData
+      1  Behaviors/UnitCrateCollideModuleData
+      1  Behaviors/ShipSlowDeathBehaviorModuleData
+      1  Behaviors/GatherEjectUpdateModuleData
+      1  Behaviors/StrafeAreaTargetChooserModuleData
+      1  Behaviors/ActivateSpecialPowerOnCreate
+      1  Behaviors/StoreCurrentStateUpdateModuleData
+      1  Behaviors/SlaveWatcherBehaviorModuleData
+      1  Behaviors/InvisibilityBroadcastUpdateModuleData
+      1  Behaviors/MoneyGainAttachUpdateModuleData
+      1  Behaviors/EncloseBehaviorModuleData
+      1  Behaviors/StoreObjectsSpecialPowerModuleData
+      1  Behaviors/DominateEnemySpecialPowerModuleData
+      1  Behaviors/OreNodeModuleData
+      1  Behaviors/AssistedPlacementInfoBehaviorModuleData
+      1  Behaviors/CircularDamageUpdateModuleData
+      1  Behaviors/MagneticEffectUpdateModuleData
+      1  Behaviors/AssembleStructureSpecialAbilityUpdateModuleData
+      1  Behaviors/HeightDieUpdateModuleData
+      1  Behaviors/ShieldSphereUpdateModuleData
+      1  Behaviors/ObjectCreationUpgradeModuleData
+      1  Behaviors/SwitchLocomotorUpdate
+      1  Behaviors/AttributeCrateCollideModuleData
+      1  Behaviors/ReconstituteStateSpecialAbilityModuleData
+      1  Behaviors/SweepingLaserStateModuleData
+      1  Behaviors/TeleportStoredObjectsSpecialPowerModuleData
+      1  Behaviors/RadarBehaviorModuleData
+      1  Behaviors/ChargeWeaponUpdateModuleData
+      1  Behaviors/AudioLoopUpgradeModuleData
+      1  Behaviors/LinearDamageUpdateModuleData
+      1  Behaviors/SalvageCrateCollideModuleData
+      1  Behaviors/RandomCrateCollideModuleData
+      1  Behaviors/TeleportStoredObjectsUpdateModuleData
+      1  Behaviors/DieOnProducerDeathUpdateModuleData
+      1  Behaviors/GrapplingHookUpdateModuleData
+      1  Behaviors/InvisibilityBehaviorModuleData
+      1  Behaviors/LineSegmentDamageUpdateModuleData
+  not imported    73  no draw module with a model

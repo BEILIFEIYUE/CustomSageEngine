@@ -29,6 +29,11 @@
 //       scripted check of the spawned units: an enemy tank is placed out of range,
 //       the units drive towards it and then attack it; positions, turret angle,
 //       health and model conditions are logged to stderr ("[ra3game]").
+//   -ra3scenario <file>
+//       a test scenario: units to place for the local player and its enemy, orders,
+//       reports and expectations at given logic frames (the format is described in
+//       RA3Game.cpp; examples in tools/ra3/scenarios). Results are logged to stderr
+//       ("[ra3scenario]"); tools/ra3/ra3crc.sh runs one twice and compares the CRCs.
 // ---------------------------------------------------------------------------
 
 #pragma once

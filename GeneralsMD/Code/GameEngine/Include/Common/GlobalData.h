@@ -586,6 +586,7 @@ public:
 	AsciiString m_ra3Spawn;		///< -ra3spawn: RA3 GameObjects to import and give the local player at game start (comma list)
 	AsciiString m_ra3Skirmish;	///< -ra3skirmish: start a skirmish on this map at once (maps\x\x.map)
 	Bool m_ra3Test;				///< -ra3test: scripted test of the spawned RA3 units (move, then attack a target)
+	AsciiString m_ra3Scenario;	///< -ra3scenario: test scenario file (RA3Game.h)
 
 	// OpenCNC: -skirmish test launcher (TestSkirmish.h)
 	AsciiString m_testSkirmishMap;	///< -skirmish: map file, or part of a map file name

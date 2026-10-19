@@ -1,0 +1,28 @@
+#!/bin/bash
+# ra3crc.sh <scenario.txt> [map]: on the device, runs a -ra3scenario twice without graphics
+# (Windows, through ~/runwin.sh) and compares the logic CRCs of the two runs.
+#   <scenario.txt>  Windows path, e.g. C:\personal\GeneralsGameCode\tools\ra3\scenarios\guardian.txt
+#   [map]           default maps\floodedplains\floodedplains.map
+# Output: build/ra3crc/{out,err}{1,2}.txt; prints the expectations and "CRC SAME" / "CRC DIFFERS".
+SCN="$1"
+MAP="${2:-maps\\floodedplains\\floodedplains.map}"
+JOB=$HOME/tools/ra3crc_job.sh
+cat > $JOB <<EOS
+REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
+GAME="/c/personal/Command & Conquer Generals Gold/Command & Conquer Generals Zero Hour"
+EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
+OUT="\$REPO/build/ra3crc"; rm -rf "\$OUT"; mkdir -p "\$OUT"
+cd "\$GAME" || exit 1
+for run in 1 2; do
+  GGC_CRC_LOG=1 timeout -k 5 80 "\$EXE" -useCwd -quickstart -nologo -noshellmap -headless -noFPSLimit \\
+    -ra3game C:/personal/56134 -ra3skirmish '$MAP' -ra3scenario '$SCN' > "\$OUT/out\$run.txt" 2> "\$OUT/err\$run.txt"
+  echo "run \$run exit \$?" >> "\$OUT/exit.txt"
+done
+EOS
+$HOME/runwin.sh $JOB 175 > /dev/null
+D=$HOME/mnt/GeneralsGameCode/build/ra3crc
+cat $D/exit.txt 2>/dev/null
+grep -a "expectations\|FAIL" $D/err1.txt | head -20
+a=$(grep -a "^logic crc frame" $D/out1.txt | tr -d '\r'); b=$(grep -a "^logic crc frame" $D/out2.txt | tr -d '\r')
+n=$(echo "$a" | grep -c crc)
+if [ "$n" -gt 0 ] && [ "$a" = "$b" ]; then echo "CRC SAME ($n checkpoints)"; else echo "CRC DIFFERS or none ($n / $(echo "$b" | grep -c crc) checkpoints)"; fi

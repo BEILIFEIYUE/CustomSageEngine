@@ -100,6 +100,8 @@ public:
 
 	const Asset *find(uint32_t typeId, uint32_t instanceId) const;
 	const Asset *find(const char *typeName, const char *instanceName) const;
+	/// every asset of a type (the newest version of each), in instance-id order
+	std::vector<const Asset *> all(uint32_t typeId) const;
 
 	struct Stats
 	{

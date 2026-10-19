@@ -509,6 +509,15 @@ const Asset *AssetDatabase::find(const char *typeName, const char *instanceName)
 	return find(hash(typeName), instanceHash(instanceName));
 }
 
+std::vector<const Asset *> AssetDatabase::all(uint32_t typeId) const
+{
+	std::vector<const Asset *> out;
+	for (std::map<uint64_t, const Asset *>::const_iterator it = m_newest.lower_bound(key(typeId, 0));
+	     it != m_newest.end() && static_cast<uint32_t>(it->first >> 32) == typeId; ++it)
+		out.push_back(it->second);
+	return out;
+}
+
 AssetDatabase::Stats AssetDatabase::stats() const
 {
 	Stats st;
