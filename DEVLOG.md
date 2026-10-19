@@ -53,6 +53,28 @@
 
 ## 2026-10-19
 
+### 阶段 4.2：完整运动矢量、超分方式和质量档位的设置
+- **完整运动矢量**：FSR、DLSS 都要每个像素的运动矢量（镜头加物体）。原来的运动目标里只有物体自身的运动，镜头运动由 TAA 在着色器里用深度算。
+  - 新加一遍全屏计算 `post_velocity.frag`，紧跟在 TAA 那一遍后面。
+    - 对每个场景像素，用深度和前后两帧的镜头算出镜头运动，加上物体运动。
+    - 结果存成 R16G16 的运动矢量图像 `velocityImage`，只写渲染区域。
+  - 运动矢量的约定：上一帧位置减当前位置，以窗口的 UV 为单位（0..1 覆盖整个窗口），不含抖动。
+  - 只在需要时计算：超分方式不是 TAAU，或者设置了调试开关 `VK8_MV_DEBUG=1`。
+  - 调试画面 `post_velocity_view.frag`：场景变灰，红 / 绿表示横向 / 纵向运动，8 个窗口像素时满色。
+- **超分方式**：`VK8_SetUpscaler`（TAAU、FSR、DLSS）。
+  - 设置：`-upscaler taau|fsr|dlss`，或 Options.ini 里的 `Upscaler`。
+  - 这台机器用不了的方式退回 TAAU。现在只有 TAAU 可用，FSR、DLSS 在 4.3、4.4 接入。
+- **质量档位**：`-renderScale` / `RenderScale` 现在也接受档位名。
+  - native 1、quality 0.67、balanced 0.58、performance 0.5、ultra 0.33。
+  - 渲染比例下限从 0.5 改为 0.33。
+- **验证**：
+  - 6v6 局里打开 `VK8_MV_DEBUG=1`：镜头静止时画面为灰色，只有移动的单位有颜色。
+  - 主菜单背景地图的画面不经过这条后期路径，调试画面在那里看不到。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；smoketest 通过。
+- **下载**：你同意后取得了以下内容，下一步放进 `Dependencies/` 并接入（4.3 起使用）：
+  - AMD FidelityFX SDK v1.1.4（MIT）。最新的 2.x（"AMD FSR SDK"）已经不支持 Vulkan，所以用 1.1.4。
+  - NVIDIA Streamline SDK 2.14.16 的说明文档和头文件（MIT）。DLSS 的二进制在 GitHub 发布的压缩包里（约 276 MB）。
+
 ### 阶段 4.1：渲染分辨率与输出分辨率分开（TAA 超分，TAAU）
 - **用法**：`-renderScale <0.5–1>`，或 Options.ini 里的 `RenderScale`。
   - 3D 场景按窗口大小的这个比例绘制，TAA 再把它放大到窗口大小。

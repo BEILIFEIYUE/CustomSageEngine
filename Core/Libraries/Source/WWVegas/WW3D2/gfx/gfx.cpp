@@ -162,6 +162,21 @@ float GfxGetRenderScale()
     return VK8_GetRenderScale();
 }
 
+void GfxSetUpscaler(int upscaler)
+{
+    VK8_SetUpscaler(upscaler);
+}
+
+int GfxGetUpscaler()
+{
+    return VK8_GetUpscaler();
+}
+
+bool GfxUpscalerAvailable(int upscaler)
+{
+    return VK8_UpscalerAvailable(upscaler) != 0;
+}
+
 void GfxSetSceneCamera(const float view[16], const float projection[16], int x, int y, int width, int height)
 {
     VK8_SetSceneCamera(view, projection, x, y, width, height);

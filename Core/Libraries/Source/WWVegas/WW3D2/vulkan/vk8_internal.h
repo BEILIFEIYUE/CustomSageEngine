@@ -262,6 +262,7 @@ struct State {
     // top-left renderExtent of the scene images (the window's size), and temporal
     // AA brings it up to the window's size.  frameScaled: renderExtent < extent.
     float           renderScale = 1.0f;
+    int             upscaler = 0;                 // VK8_Upscaler asked for
     bool            frameScaled = false;
     VkExtent2D      renderExtent = { 0, 0 };
     // Temporal AA motion target: a second colour attachment of the scene pass

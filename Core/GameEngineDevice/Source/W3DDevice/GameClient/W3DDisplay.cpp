@@ -778,21 +778,62 @@ static void applyAntiAliasingOption()
 	GfxSetAntiAliasing(antiAliasingModeFromString(choice));
 }
 
+// renderScaleFromString ======================================================
+/** A render scale setting: a number (0.33 .. 1) or a quality level -- native 1, quality 0.67,
+  * balanced 0.58, performance 0.5, ultra (ultra performance) 0.33.  0 when not recognised. */
+//=============================================================================
+static Real renderScaleFromString(const AsciiString& choice)
+{
+	if (choice.compareNoCase("native") == 0)
+		return 1.0f;
+	if (choice.compareNoCase("quality") == 0)
+		return 0.67f;
+	if (choice.compareNoCase("balanced") == 0)
+		return 0.58f;
+	if (choice.compareNoCase("performance") == 0)
+		return 0.5f;
+	if (choice.compareNoCase("ultra") == 0 || choice.compareNoCase("ultraperformance") == 0)
+		return 0.33f;
+	return choice.isEmpty() ? 0.0f : (Real)atof(choice.str());
+}
+
+// upscalerFromString =========================================================
+/** An upscaler setting -- "taau", "fsr", "dlss" -- as a VK8_Upscaler. */
+//=============================================================================
+static Int upscalerFromString(const AsciiString& choice)
+{
+	if (choice.compareNoCase("fsr") == 0)
+		return VK8_UPSCALER_FSR;
+	if (choice.compareNoCase("dlss") == 0)
+		return VK8_UPSCALER_DLSS;
+	return VK8_UPSCALER_TAAU;
+}
+
 // applyRenderScaleOption =====================================================
-/** -renderScale on the command line, else RenderScale in Options.ini (0.5 .. 1; the 3D scene's size
-  * relative to the window, brought up to the window's size by temporal AA). */
+/** -renderScale / -upscaler on the command line, else RenderScale / Upscaler in Options.ini: the 3D
+  * scene's size relative to the window, and what brings it up to the window's size (with TAA). */
 //=============================================================================
 static void applyRenderScaleOption()
 {
-	Real scale = TheGlobalData->m_renderScale;
-	if (scale <= 0.0f)
+	OptionPreferences prefs;
+	AsciiString scaleChoice = TheGlobalData->m_renderScale;
+	if (scaleChoice.isEmpty())
 	{
-		OptionPreferences prefs;
 		OptionPreferences::const_iterator it = prefs.find("RenderScale");
 		if (it != prefs.end())
-			scale = (Real)atof(it->second.str());
+			scaleChoice = it->second;
 	}
+	const Real scale = renderScaleFromString(scaleChoice);
 	GfxSetRenderScale(scale > 0.0f ? scale : 1.0f);
+
+	AsciiString upscalerChoice = TheGlobalData->m_upscaler;
+	if (upscalerChoice.isEmpty())
+	{
+		OptionPreferences::const_iterator it = prefs.find("Upscaler");
+		if (it != prefs.end())
+			upscalerChoice = it->second;
+	}
+	GfxSetUpscaler(upscalerFromString(upscalerChoice));
 }
 
 //=============================================================================

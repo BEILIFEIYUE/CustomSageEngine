@@ -31,12 +31,19 @@ void GfxSetAntiAliasing(int mode);
 int  GfxGetAntiAliasing();
 bool GfxAntiAliasingAvailable(int mode);   ///< works on this device
 
-/// Render scale: the 3D scene is drawn at this fraction (0.5 .. 1) of the window's
-/// size and temporal anti-aliasing brings it up to the window's size.  Only with
-/// temporal AA; otherwise the scene is drawn at the window's size.  The interface
-/// is always drawn at the window's size.  Can change between frames.
+/// Render scale: the 3D scene is drawn at this fraction (0.33 .. 1) of the window's
+/// size and the upscaler brings it up to the window's size.  Only with temporal
+/// AA; otherwise the scene is drawn at the window's size.  The interface is always
+/// drawn at the window's size.  Can change between frames.
 void  GfxSetRenderScale(float scale);
 float GfxGetRenderScale();
+
+/// The upscaler used with temporal AA (VK8_Upscaler: VK8_UPSCALER_TAAU, built in;
+/// VK8_UPSCALER_FSR, VK8_UPSCALER_DLSS).  Unavailable ones fall back to TAAU;
+/// GfxGetUpscaler tells the one in use.
+void GfxSetUpscaler(int upscaler);
+int  GfxGetUpscaler();
+bool GfxUpscalerAvailable(int upscaler);
 
 /// The camera the 3D scene of this frame is drawn with: D3D view and projection
 /// matrices and its viewport in pixels.  Temporal anti-aliasing uses it to find

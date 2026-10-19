@@ -118,12 +118,23 @@ int  VK8_GetAntiAliasing(void);
 int  VK8_AntiAliasingAvailable(int mode);   // 1 when the mode works on this device (after VK8_Init)
 
 // Render scale (OpenCNC): the 3D scene is drawn at this fraction of the window's
-// size and temporal anti-aliasing brings it up to the window's size (TAAU).
-// 0.5 .. 1 (1 = the window's size).  Only with VK8_AA_TAA; the other modes draw
-// the scene at the window's size.  Can change between frames.  The interface is
-// always drawn at the window's size.
+// size and the upscaler brings it up to the window's size.  0.33 .. 1 (1 = the
+// window's size).  Only with VK8_AA_TAA (the upscalers replace TAA); the other
+// modes draw the scene at the window's size.  Can change between frames.  The
+// interface is always drawn at the window's size.
 void  VK8_SetRenderScale(float scale);
 float VK8_GetRenderScale(void);
+
+// The upscaler used with VK8_AA_TAA: TAAU (built in, always available), FSR,
+// DLSS.  One that is not available on this device falls back to TAAU.
+typedef enum VK8_Upscaler {
+    VK8_UPSCALER_TAAU = 0,
+    VK8_UPSCALER_FSR  = 1,
+    VK8_UPSCALER_DLSS = 2
+} VK8_Upscaler;
+void VK8_SetUpscaler(int upscaler);
+int  VK8_GetUpscaler(void);              // the one in use
+int  VK8_UpscalerAvailable(int upscaler);
 
 // The main 3D camera of this frame, for temporal anti-aliasing: its D3D view and
 // projection matrices (row-major, row vectors) and the viewport it draws into

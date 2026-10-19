@@ -25,6 +25,11 @@
 // the TAA pass, writing the window-sized history, brings it up to the window's
 // size (TAAU).  The jitter is in scene pixels and has more positions per cycle
 // the smaller the scene.
+//
+// Full motion vectors (g.velocityImage, for upscalers that need one per pixel:
+// FSR, DLSS): a pass after the TAA pass adds the camera's motion, found from the
+// depth buffer as the TAA pass does, to the objects' own motion.  It runs when
+// an upscaler needs it, or for its debug view (VK8_MV_DEBUG=1).
 // ---------------------------------------------------------------------------
 #include <algorithm>
 #include <cmath>
@@ -48,6 +53,7 @@ const VkFormat kSmaaWeightFormat  = VK_FORMAT_R8G8B8A8_UNORM;
 const float    kSmaaThreshold     = 0.1f;    // luma step that counts as an edge (SMAA "high")
 const float    kSmaaAdaptation    = 2.0f;    // local contrast adaptation factor
 const float    kTaaFilter         = 2.29f;   // falloff of the current frame's reconstruction filter (Gaussian fit of Blackman-Harris; 0 = none)
+const VkFormat kVelocityFormat    = VK_FORMAT_R16G16_SFLOAT;
 
 enum PostMode { kPostNone, kPostCopy, kPostFxaa, kPostTaa, kPostSmaa };
 
@@ -66,6 +72,8 @@ struct PostState {
     VkShaderModule        smaaEdges = VK_NULL_HANDLE;
     VkShaderModule        smaaWeights = VK_NULL_HANDLE;
     VkShaderModule        smaaBlend = VK_NULL_HANDLE;
+    VkShaderModule        velocityFrag = VK_NULL_HANDLE;
+    VkShaderModule        velocityViewFrag = VK_NULL_HANDLE;
     VkDescriptorSetLayout set2Layout = VK_NULL_HANDLE;     // two sampled images (SMAA blending)
     VkPipelineLayout      layout2 = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;      // one sampled image
@@ -79,6 +87,8 @@ struct PostState {
     VkDescriptorSet       smaaEdgeSet = VK_NULL_HANDLE;    // scene
     VkDescriptorSet       smaaWeightSet = VK_NULL_HANDLE;  // edges
     VkDescriptorSet       smaaBlendSet = VK_NULL_HANDLE;   // scene, weights
+    VkDescriptorSet       velocitySet = VK_NULL_HANDLE;    // as taaSet (depth, motion)
+    VkDescriptorSet       velocityViewSet = VK_NULL_HANDLE;   // velocity, scene (debug view)
     VkSampler             linear = VK_NULL_HANDLE;
     VkSampler             nearest = VK_NULL_HANDLE;
     VkImageView           boundView = VK_NULL_HANDLE;      // scene view sceneSet points at
@@ -88,6 +98,16 @@ struct PostState {
     VkPipeline            smaaEdgePipeline = VK_NULL_HANDLE;
     VkPipeline            smaaWeightPipeline = VK_NULL_HANDLE;
     VkPipeline            smaaBlendPipeline = VK_NULL_HANDLE;
+    VkPipeline            velocityPipeline = VK_NULL_HANDLE;
+    VkPipeline            velocityViewPipeline = VK_NULL_HANDLE;
+
+    // --- full motion vectors ---
+    VkImage               velocityImage = VK_NULL_HANDLE;
+    VkImageView           velocityView = VK_NULL_HANDLE;
+    VkDeviceMemory        velocityMemory = VK_NULL_HANDLE;
+    VkExtent2D            velocityExtent = { 0, 0 };       // of the velocity image; 0 = none
+    bool                  velocityFrame = false;           // this frame computes it
+    bool                  velocityShown = false;           // this frame shows it (debug)
 
     // --- SMAA ---
     VkImage               smaaEdgeImage = VK_NULL_HANDLE, smaaWeightImage = VK_NULL_HANDLE;
@@ -152,17 +172,18 @@ float TaaSetting(const char* name, float fallback, float lo, float hi)
 }
 
 struct TaaTuning {
-    float sharpen, weight, filter, debug;
+    float sharpen, weight, filter, debug, mvDebug;
 };
 
 const TaaTuning& Tuning()
 {
-    static TaaTuning t = { -1.0f, 0.0f, 0.0f, 0.0f };
+    static TaaTuning t = { -1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     if (t.sharpen < 0.0f) {
         t.sharpen = TaaSetting("VK8_TAA_SHARPEN", kTaaSharpen, 0.0f, 1.0f);
         t.weight  = TaaSetting("VK8_TAA_WEIGHT", kTaaCurrentWeight, 0.01f, 1.0f);
         t.filter  = TaaSetting("VK8_TAA_FILTER", kTaaFilter, 0.0f, 100.0f);
         t.debug   = TaaSetting("VK8_TAA_DEBUG", 0.0f, 0.0f, 1.0f);   // 1: show the motion target
+        t.mvDebug = TaaSetting("VK8_MV_DEBUG", 0.0f, 0.0f, 1.0f);    // 1: show the full motion vectors
         Trace("  temporal AA: weight %.3f, filter %.2f, sharpening %.2f%s", t.weight, t.filter, t.sharpen,
               t.debug > 0.5f ? ", showing motion" : "");
     }
@@ -331,7 +352,9 @@ bool InitPost()
         !CreateModule(kVk8_post_resolve_frag, sizeof(kVk8_post_resolve_frag), &p.resolve) ||
         !CreateModule(kVk8_post_smaa_edges_frag, sizeof(kVk8_post_smaa_edges_frag), &p.smaaEdges) ||
         !CreateModule(kVk8_post_smaa_weights_frag, sizeof(kVk8_post_smaa_weights_frag), &p.smaaWeights) ||
-        !CreateModule(kVk8_post_smaa_blend_frag, sizeof(kVk8_post_smaa_blend_frag), &p.smaaBlend)) {
+        !CreateModule(kVk8_post_smaa_blend_frag, sizeof(kVk8_post_smaa_blend_frag), &p.smaaBlend) ||
+        !CreateModule(kVk8_post_velocity_frag, sizeof(kVk8_post_velocity_frag), &p.velocityFrag) ||
+        !CreateModule(kVk8_post_velocity_view_frag, sizeof(kVk8_post_velocity_view_frag), &p.velocityViewFrag)) {
         SetError("post: vkCreateShaderModule failed");
         return false;
     }
@@ -348,13 +371,13 @@ bool InitPost()
     }
 
     // Sets: the scene, two resolves, two TAA passes (4 images each), SMAA edges,
-    // weights and blending (1 + 1 + 2 images).
+    // weights and blending (1 + 1 + 2 images), motion vectors (4) and their view (2).
     VkDescriptorPoolSize size = {};
     size.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = 1 + 2 + 2 * 4 + 4;
+    size.descriptorCount = 1 + 2 + 2 * 4 + 4 + 4 + 2;
     VkDescriptorPoolCreateInfo dpci = {};
     dpci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpci.maxSets       = 8;
+    dpci.maxSets       = 10;
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes    = &size;
     if (g_api.CreateDescriptorPool(g.device, &dpci, nullptr, &p.pool) != VK_SUCCESS) {
@@ -363,13 +386,13 @@ bool InitPost()
         p.layout = VK_NULL_HANDLE;
         return false;
     }
-    const VkDescriptorSetLayout layouts[8] = { p.setLayout, p.setLayout, p.setLayout, p.taaSetLayout, p.taaSetLayout,
-                                               p.setLayout, p.setLayout, p.set2Layout };
-    VkDescriptorSet sets[8] = {};
+    const VkDescriptorSetLayout layouts[10] = { p.setLayout, p.setLayout, p.setLayout, p.taaSetLayout, p.taaSetLayout,
+                                                p.setLayout, p.setLayout, p.set2Layout, p.taaSetLayout, p.set2Layout };
+    VkDescriptorSet sets[10] = {};
     VkDescriptorSetAllocateInfo dsai = {};
     dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dsai.descriptorPool     = p.pool;
-    dsai.descriptorSetCount = 8;
+    dsai.descriptorSetCount = 10;
     dsai.pSetLayouts        = layouts;
     if (g_api.AllocateDescriptorSets(g.device, &dsai, sets) != VK_SUCCESS) {
         SetError("post: descriptor set allocation failed");
@@ -384,6 +407,8 @@ bool InitPost()
     p.smaaEdgeSet   = sets[5];
     p.smaaWeightSet = sets[6];
     p.smaaBlendSet  = sets[7];
+    p.velocitySet   = sets[8];
+    p.velocityViewSet = sets[9];
 
     if (!CreateSampler(VK_FILTER_LINEAR, &p.linear) || !CreateSampler(VK_FILTER_NEAREST, &p.nearest)) {
         SetError("post: vkCreateSampler failed");
@@ -503,8 +528,15 @@ void BindSceneView()
     p.boundView = g.sceneView;
 }
 
+void DestroyVelocityTarget()
+{
+    DestroyTarget(p.velocityImage, p.velocityView, p.velocityMemory);
+    p.velocityExtent = { 0, 0 };
+}
+
 void DestroyTaaTargets()
 {
+    DestroyVelocityTarget();   // its set points at the TAA targets
     for (int i = 0; i < 2; ++i) DestroyTarget(p.history[i], p.historyView[i], p.historyMemory[i]);
     DestroyTarget(g.motionImage, g.motionView, p.motionMemory);
     g.motionPass   = false;
@@ -576,8 +608,9 @@ bool EnsureTaaTargets(VkCommandBuffer cmd)
 // A full-screen pass writing all of 'image' (its old contents are dropped),
 // which is readable by the fragment shaders afterwards.
 void RecordPass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkPipeline pipeline, VkPipelineLayout layout,
-                VkDescriptorSet set, const void* push, uint32_t pushBytes)
+                VkDescriptorSet set, const void* push, uint32_t pushBytes, VkExtent2D area = { 0, 0 })
 {
+    if (area.width == 0) area = g.extent;   // (only this part of 'image' is written)
     ImageBarrier(cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
                  VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
@@ -590,7 +623,7 @@ void RecordPass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkPipeline
     color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo ri = {};
     ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    ri.renderArea.extent    = g.extent;
+    ri.renderArea.extent    = area;
     ri.layerCount           = 1;
     ri.colorAttachmentCount = 1;
     ri.pColorAttachments    = &color;
@@ -598,10 +631,10 @@ void RecordPass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkPipeline
     g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);
     VkViewport vp = {};
-    vp.width = (float)g.extent.width; vp.height = (float)g.extent.height; vp.maxDepth = 1.0f;
+    vp.width = (float)area.width; vp.height = (float)area.height; vp.maxDepth = 1.0f;
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D sc = {};
-    sc.extent = g.extent;
+    sc.extent = area;
     g_api.CmdSetScissor(cmd, 0, 1, &sc);
     if (pushBytes) g_api.CmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, pushBytes, push);
     g_api.CmdDraw(cmd, 3, 1, 0, 0);
@@ -612,6 +645,47 @@ void RecordPass(VkCommandBuffer cmd, VkImage image, VkImageView view, VkPipeline
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     g.boundPipeline = VK_NULL_HANDLE;
     g.boundSet      = VK_NULL_HANDLE;
+}
+
+// Whether this frame needs the full motion vectors: an upscaler that takes them,
+// or their debug view.
+bool VelocityWanted()
+{
+    return Tuning().mvDebug > 0.5f || VK8_GetUpscaler() != VK8_UPSCALER_TAAU;
+}
+
+// The full motion vector image, at the swapchain's size (the scene's part is
+// written).  Called at the start of a frame, after EnsureTaaTargets.
+bool EnsureVelocityTarget(VkCommandBuffer cmd)
+{
+    if (p.velocityExtent.width == g.extent.width && p.velocityExtent.height == g.extent.height &&
+        p.velocityImage != VK_NULL_HANDLE) {
+        return true;
+    }
+    DestroyVelocityTarget();
+    if (!CreateTarget(kVelocityFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                      p.velocityImage, p.velocityView, p.velocityMemory)) {
+        SetError("post: creating the motion vector image (%ux%u) failed", g.extent.width, g.extent.height);
+        DestroyVelocityTarget();
+        return false;
+    }
+    VkDescriptorImageInfo infos[6];
+    VkWriteDescriptorSet  writes[6];
+    unsigned n = 0;
+    WriteImage(p.velocitySet, 0, g.sceneView, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+    WriteImage(p.velocitySet, 1, g.depthSampleView, p.nearest, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+    WriteImage(p.velocitySet, 2, p.historyView[0], p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+    WriteImage(p.velocitySet, 3, g.motionView, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+    WriteImage(p.velocityViewSet, 0, p.velocityView, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+    WriteImage(p.velocityViewSet, 1, g.sceneView, p.nearest, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[n], writes[n]); ++n;
+    g_api.UpdateDescriptorSets(g.device, n, writes, 0, nullptr);
+    ImageBarrier(cmd, p.velocityImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    p.velocityExtent = g.extent;
+    Trace("  motion vector image %ux%u", g.extent.width, g.extent.height);
+    return true;
 }
 
 // The SMAA images, at the swapchain's size.  Called at the start of a frame.
@@ -663,9 +737,8 @@ bool RecordTaa(VkCommandBuffer cmd)
 
     const unsigned cur = p.current;
     TaaParams params = {};
-    const bool historyUsable = p.historyValid && p.historySerial == g.frameSerial &&
-                               p.camera.valid && p.previous.valid &&
-                               Reprojection(p.camera, p.previous, params.reproject);
+    const bool cameraKnown   = p.camera.valid && p.previous.valid && Reprojection(p.camera, p.previous, params.reproject);
+    const bool historyUsable = p.historyValid && p.historySerial == g.frameSerial && cameraKnown;
     if (historyUsable) {
         // How far the screen centre (at mid depth) moved: camera motion statistics.
         const float* m = params.reproject;   // column-major
@@ -708,6 +781,19 @@ bool RecordTaa(VkCommandBuffer cmd)
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     // The history written: its old contents (two frames back) are not needed.
     RecordPass(cmd, p.history[cur], p.historyView[cur], p.taaPipeline, p.taaLayout, p.taaSet[cur], &params, sizeof(params));
+    // Full motion vectors, over the scene's part of the image (same parameters).
+    if (p.velocityFrame) {
+        if (p.velocityPipeline == VK_NULL_HANDLE)
+            p.velocityPipeline = CreatePostPipeline(p.velocityFrag, p.taaLayout, kVelocityFormat, false);
+        if (p.velocityPipeline != VK_NULL_HANDLE) {
+            TaaParams mv = params;
+            mv.control[0] = cameraKnown ? 1.0f : 0.0f;
+            RecordPass(cmd, p.velocityImage, p.velocityView, p.velocityPipeline, p.taaLayout, p.velocitySet, &mv, sizeof(mv),
+                       g.frameScaled ? g.renderExtent : g.extent);
+        } else {
+            p.velocityFrame = p.velocityShown = false;
+        }
+    }
     ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
                  VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
@@ -729,6 +815,8 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
 {
     p.taaFrame = false;
     p.smaaFrame = false;
+    p.velocityFrame = false;
+    p.velocityShown = false;
     g.motionPass = false;
     g.jitter[0] = g.jitter[1] = 0.0f;
     g.frameScaled = false;
@@ -753,6 +841,14 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     if (!EnsureTaaTargets(cmd)) {
         g.aaMode = VK8_AA_FXAA;
         return;
+    }
+    if (VelocityWanted()) {
+        if (EnsureVelocityTarget(cmd)) {
+            p.velocityFrame = true;
+            p.velocityShown = Tuning().mvDebug > 0.5f;
+        }
+    } else if (p.velocityExtent.width != 0) {
+        DestroyVelocityTarget();
     }
     p.taaFrame = true;
     g.motionPass = g.enabledFeatures.independentBlend == VK_TRUE;
@@ -838,6 +934,18 @@ void vk8::RecordPostProcess(VkCommandBuffer cmd)
         params.edgeThresholdMin = 0.0833f;
         std::memcpy(push, &params, sizeof(params));
         pushBytes = sizeof(params);
+    } else if (p.mode == kPostTaa && p.velocityShown) {
+        // debug: the full motion vectors instead of the picture
+        pipeline = &p.velocityViewPipeline;
+        fragment = p.velocityViewFrag;
+        set      = p.velocityViewSet;
+        layout   = p.layout2;
+        const VkExtent2D scene = g.frameScaled ? g.renderExtent : g.extent;
+        push[0]  = (float)scene.width / (float)g.extent.width;
+        push[1]  = (float)scene.height / (float)g.extent.height;
+        push[2]  = (float)g.extent.width;
+        push[3]  = (float)g.extent.height;
+        pushBytes = 16;
     } else if (p.mode == kPostTaa || p.mode == kPostCopy) {
         pipeline = &p.resolvePipeline;
         fragment = p.resolve;
@@ -856,6 +964,11 @@ void vk8::RecordPostProcess(VkCommandBuffer cmd)
     }
     if (*pipeline == VK_NULL_HANDLE) *pipeline = CreatePostPipeline(fragment, layout, g.swapchainFormat, true);
     if (*pipeline == VK_NULL_HANDLE) return;
+    static bool s_tracedView = false;
+    if (p.velocityShown && !s_tracedView) {
+        s_tracedView = true;
+        Trace("  showing the motion vectors (VK8_MV_DEBUG)");
+    }
 
     g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
     g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);
@@ -877,7 +990,8 @@ void vk8::DestroyPostPipelines()
 {
     if (g.device == VK_NULL_HANDLE || !g_api.DestroyPipeline) return;
     VkPipeline* all[] = { &p.fxaaPipeline, &p.resolvePipeline, &p.taaPipeline,
-                          &p.smaaEdgePipeline, &p.smaaWeightPipeline, &p.smaaBlendPipeline };
+                          &p.smaaEdgePipeline, &p.smaaWeightPipeline, &p.smaaBlendPipeline,
+                          &p.velocityPipeline, &p.velocityViewPipeline };
     for (VkPipeline* pl : all) {
         if (*pl != VK_NULL_HANDLE) { g_api.DestroyPipeline(g.device, *pl, nullptr); *pl = VK_NULL_HANDLE; }
     }
@@ -906,7 +1020,8 @@ void vk8::DestroyPostResources()
     if (p.taaSetLayout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.taaSetLayout, nullptr);
     if (p.layout2 != VK_NULL_HANDLE) g_api.DestroyPipelineLayout(g.device, p.layout2, nullptr);
     if (p.set2Layout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.set2Layout, nullptr);
-    VkShaderModule* modules[] = { &p.vertex, &p.fxaa, &p.taa, &p.resolve, &p.smaaEdges, &p.smaaWeights, &p.smaaBlend };
+    VkShaderModule* modules[] = { &p.vertex, &p.fxaa, &p.taa, &p.resolve, &p.smaaEdges, &p.smaaWeights, &p.smaaBlend,
+                                  &p.velocityFrag, &p.velocityViewFrag };
     for (VkShaderModule* m : modules) {
         if (*m != VK_NULL_HANDLE) g_api.DestroyShaderModule(g.device, *m, nullptr);
     }
@@ -926,7 +1041,23 @@ extern "C" int VK8_GetAntiAliasing(void)
 extern "C" void VK8_SetRenderScale(float scale)
 {
     if (!(scale > 0.0f)) scale = 1.0f;   // (NaN too)
-    g.renderScale = std::min(1.0f, std::max(0.5f, scale));
+    g.renderScale = std::min(1.0f, std::max(0.33f, scale));
+}
+
+extern "C" void VK8_SetUpscaler(int upscaler)
+{
+    g.upscaler = (upscaler >= VK8_UPSCALER_TAAU && upscaler <= VK8_UPSCALER_DLSS) ? upscaler : VK8_UPSCALER_TAAU;
+}
+
+extern "C" int VK8_GetUpscaler(void)
+{
+    return VK8_UpscalerAvailable(g.upscaler) ? g.upscaler : VK8_UPSCALER_TAAU;
+}
+
+extern "C" int VK8_UpscalerAvailable(int upscaler)
+{
+    // FSR (4.3) and DLSS (4.4) come with their SDKs.
+    return upscaler == VK8_UPSCALER_TAAU ? 1 : 0;
 }
 
 extern "C" float VK8_GetRenderScale(void)

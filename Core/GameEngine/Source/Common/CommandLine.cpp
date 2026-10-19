@@ -497,13 +497,26 @@ Int parseRenderFps(char *args[], int num)
 	return 1;
 }
 
-// OpenCNC: -renderScale <0.5 .. 1> draws the 3D scene at this fraction of the window's size; temporal
-// AA (-aa taa) brings it up to the window's size (overrides RenderScale in Options.ini).
+// OpenCNC: -renderScale <0.33 .. 1 | native | quality | balanced | performance | ultra> draws the 3D
+// scene at this fraction of the window's size; the upscaler (with -aa taa) brings it up to the window's
+// size (overrides RenderScale in Options.ini).
 Int parseRenderScale(char *args[], int num)
 {
 	if (num > 1)
 	{
-		TheWritableGlobalData->m_renderScale = (Real)atof(args[1]);
+		TheWritableGlobalData->m_renderScale = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// OpenCNC: -upscaler <taau | fsr | dlss>: the upscaler used with temporal AA (overrides Upscaler in
+// Options.ini); one this computer cannot use falls back to taau.
+Int parseUpscaler(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_upscaler = args[1];
 		return 2;
 	}
 	return 1;
@@ -1536,6 +1549,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-renderFps", parseRenderFps },
 	{ "-aa", parseAntiAliasing },
 	{ "-renderScale", parseRenderScale },
+	{ "-upscaler", parseUpscaler },
 	{ "-yres", parseYRes },
 	{ "-fullVersion", parseFullVersion },
 	{ "-particleEdit", parseParticleEdit },
