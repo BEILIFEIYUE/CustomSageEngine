@@ -452,6 +452,21 @@ AIGroupPtr AI::createGroup()
 	group.Assign_No_Add_Ref(newInstance(AIGroup));
 #endif
 
+	// OpenCNC: GGC_AIGROUP_TRACE=1 prints every group created, with its callers (offsets in the exe,
+	// for llvm-symbolizer), to find a group created in one run of a game and not in another
+	static const Bool s_trace = getenv("GGC_AIGROUP_TRACE") != nullptr;
+	if (s_trace)
+	{
+		void *frames[6] = {};
+		const USHORT n = CaptureStackBackTrace(1, 6, frames, nullptr);
+		const UnsignedInt64 base = (UnsignedInt64)GetModuleHandleA(nullptr);
+		printf("aigroup %u frame %u", group->getID(), TheGameLogic ? TheGameLogic->getFrame() : 0);
+		for (USHORT i = 0; i < n; ++i)
+			printf(" %llx", (unsigned long long)((UnsignedInt64)frames[i] - base));
+		printf("\n");
+		fflush(stdout);
+	}
+
 	// add it to the list
 //	DEBUG_LOG(("***AIGROUP %x is being added to m_groupList.", group ));
 #if RETAIL_COMPATIBLE_AIGROUP
@@ -1010,8 +1025,14 @@ void TAiData::loadPostProcess()
 void AI::crc( Xfer *xfer )
 {
 
+	// OpenCNC: GGC_CRC_SECTIONS=1 prints the CRC after each part (see GameLogic::getCRC)
+	static const Bool s_print = getenv("GGC_CRC_SECTIONS") != nullptr;
+	const Bool print = s_print && xfer->getXferMode() == XFER_CRC && TheGameLogic->isInGameLogicUpdate();
+
 	xfer->xferSnapshot( m_pathfinder );
 	CRCGEN_LOG(("CRC after AI pathfinder for frame %d is 0x%8.8X", TheGameLogic->getFrame(), ((XferCRC *)xfer)->getCRC()));
+	if (print)
+		printf("crc section frame %u ai pathfinder    %8.8X\n", TheGameLogic->getFrame(), ((XferCRC *)xfer)->getCRC());
 
 	AsciiString marker;
 	TAiData *aiData = m_aiData;
@@ -1020,6 +1041,8 @@ void AI::crc( Xfer *xfer )
 		marker = "MARKER:TAiData";
 		xfer->xferAsciiString(&marker);
 		xfer->xferSnapshot( aiData );
+		if (print)
+			printf("crc section frame %u ai data         %8.8X  repulsors %d\n", TheGameLogic->getFrame(), ((XferCRC *)xfer)->getCRC(), (Int)aiData->m_enableRepulsors);
 		aiData = aiData->m_next;
 	}
 
@@ -1030,8 +1053,13 @@ void AI::crc( Xfer *xfer )
 			marker = "MARKER:AIGroup";
 			xfer->xferAsciiString(&marker);
 			xfer->xferSnapshot( (*groupIt) );
+			if (print)
+				printf("crc section frame %u ai group %-6u %8.8X  members %u\n", TheGameLogic->getFrame(), (*groupIt)->getID(),
+					((XferCRC *)xfer)->getCRC(), (UnsignedInt)(*groupIt)->getCount());
 		}
 	}
+	if (print)
+		fflush(stdout);
 
 }
 

@@ -376,6 +376,16 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			if (msg->getType() != GameMessage::MSG_LOGIC_CRC && msg->getType() != GameMessage::MSG_SET_REPLAY_CAMERA)
 			{
 				currentlySelectedGroup = TheAI->createGroup(); // can't do this outside a game - it'll cause sync errors galore.
+				{
+					// OpenCNC: with GGC_AIGROUP_TRACE=1 (AI::createGroup) also print the message
+					static const Bool s_trace = getenv("GGC_AIGROUP_TRACE") != nullptr;
+					if (s_trace)
+					{
+						printf("aigroup %u for message %d from player %d, frame %u\n",
+							currentlySelectedGroup->getID(), (Int)msg->getType(), msg->getPlayerIndex(), getFrame());
+						fflush(stdout);
+					}
+				}
 				CRCGEN_LOG(( "Creating AIGroup %d in GameLogic::logicMessageDispatcher()", currentlySelectedGroup?currentlySelectedGroup->getID():0 ));
 #if RETAIL_COMPATIBLE_AIGROUP
 				msgPlayer->getCurrentSelectionAsAIGroup(currentlySelectedGroup);

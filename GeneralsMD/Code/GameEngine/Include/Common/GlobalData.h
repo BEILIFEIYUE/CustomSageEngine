@@ -590,6 +590,7 @@ public:
 	Int m_testSkirmishObservers;	///< -skirmishObservers: extra observer slots
 	Bool m_testSkirmishObserve;		///< -skirmishObserve: the local player only watches
 	Int m_testSkirmishSeed;			///< -skirmishSeed: game seed
+	Int m_testSkirmishReport;		///< -skirmishReport: report every player's buildings, objects and money every n frames
 	Int m_testSaveAtFrame;			///< -testSaveAtFrame: save the game (test_frame<n>.sav) at this logic frame
 	Bool m_testResaveAfterLoad;		///< -testResaveAfterLoad: save a game loaded with -loadsave again at once (<name>_resave.sav)
 	Int m_testQuitAtFrame;			///< -testQuitAtFrame: quit at this logic frame

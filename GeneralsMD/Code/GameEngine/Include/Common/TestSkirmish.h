@@ -30,6 +30,8 @@
 //   -skirmishObservers <n>     extra observer slots (more Players than slots in use)
 //   -skirmishObserve           the local player only watches
 //   -skirmishSeed <n>          game seed (default 1234)
+//   -skirmishReport <n>        every n logic frames, each playing player's buildings, other
+//                              objects and money ([skirmish] lines on stderr)
 //
 // Test hooks (any game):
 //   -testSaveAtFrame <n>       save the game as test_frame<n>.sav when logic frame n is reached
@@ -37,6 +39,12 @@
 //                              <x>_resave.sav (a load followed by a save must give the same data)
 //   -testQuitAtFrame <n>       quit when logic frame n is reached
 //   GGC_CRC_LOG=1              also print the logic CRCs of a game being played ("logic crc frame")
+//   GGC_CRC_SECTIONS=1         print the CRC after each part of the logic CRC (objects, partition,
+//                              every player, AI pathfinder/data/groups), to find the part that
+//                              differs between a game and its replay
+//   GGC_AIGROUP_TRACE=1        print every AI group created, with its callers (exe offsets for
+//                              llvm-symbolizer) and the message it was created for
+//   GGC_SKIRMISH_REPORT=1      also report games played back from replays
 //
 // The game is set up like one from the skirmish screen: random factions, colours and
 // start positions are picked by GameLogic from the seed.  Information about the game

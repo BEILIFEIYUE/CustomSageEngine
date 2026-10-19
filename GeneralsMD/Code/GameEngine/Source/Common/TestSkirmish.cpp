@@ -30,10 +30,12 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/Recorder.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
 #include "GameClient/MapUtil.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
 #include "GameNetwork/GameInfo.h"
 
 #include <cstdarg>
@@ -222,9 +224,54 @@ void TestSkirmish::start()
 		GetGameInfoSlotEntryCount(*TheSkirmishGameInfo), TheSkirmishGameInfo->getRulesVersion());
 }
 
+namespace
+{
+struct ObjectCounts
+{
+	Int structures;
+	Int others;
+};
+
+void countObject(Object *obj, void *userData)
+{
+	ObjectCounts *counts = (ObjectCounts *)userData;
+	if (obj->isEffectivelyDead())
+		return;
+	if (obj->isKindOf(KINDOF_STRUCTURE))
+		++counts->structures;
+	else
+		++counts->others;
+}
+
+void reportPlayers(UnsignedInt frame)
+{
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		const Int slot = ThePlayerList->getSlotIndex(i);
+		if (!player || slot < 0 || player->isPlayerObserver())
+			continue;
+		ObjectCounts counts = { 0, 0 };
+		player->iterateObjects(countObject, &counts);
+		say("frame %5u player %2d slot %2d: %3d buildings, %4d other objects, $%u", frame, i, slot,
+			counts.structures, counts.others, player->getMoney()->countMoney());
+	}
+}
+} // namespace
+
 void TestSkirmish::update()
 {
-	if (!g_started || g_reported || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
+	// -skirmishReport: periodic report of every playing player (reads only)
+	if (g_started && g_reported && TheGlobalData->m_testSkirmishReport > 0 && TheGameLogic && TheGameLogic->isInGame()
+		&& !TheGameLogic->isInShellGame() && TheGameLogic->getFrame() % TheGlobalData->m_testSkirmishReport == 0)
+	{
+		reportPlayers(TheGameLogic->getFrame());
+	}
+
+	// GGC_SKIRMISH_REPORT=1: also report games played back from replays
+	static const Bool s_reportReplays = getenv("GGC_SKIRMISH_REPORT") != nullptr;
+	const Bool replay = s_reportReplays && TheRecorder && TheRecorder->isPlaybackMode();
+	if ((!g_started && !replay) || g_reported || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
 		return;
 	if (TheGameLogic->getFrame() < 1)
 		return;

@@ -1288,6 +1288,16 @@ Int parseTestSkirmishSeed(char *args[], Int num)
 	return 1;
 }
 
+Int parseTestSkirmishReport(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishReport = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseTestSaveAtFrame(char *args[], Int num)
 {
 	if (num > 1)
@@ -1420,6 +1430,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-skirmishObservers", parseTestSkirmishObservers },
 	{ "-skirmishObserve", parseTestSkirmishObserve },
 	{ "-skirmishSeed", parseTestSkirmishSeed },
+	{ "-skirmishReport", parseTestSkirmishReport },
 	{ "-testSaveAtFrame", parseTestSaveAtFrame },
 	{ "-testResaveAfterLoad", parseTestResaveAfterLoad },
 	{ "-testQuitAtFrame", parseTestQuitAtFrame },

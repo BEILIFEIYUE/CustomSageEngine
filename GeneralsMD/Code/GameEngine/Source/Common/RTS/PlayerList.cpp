@@ -54,6 +54,8 @@
 #include "Common/Team.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
+#include "Common/XferCRC.h"
+#include "GameLogic/GameLogic.h"
 #ifdef RTS_DEBUG
 #include "GameLogic/Object.h"
 #endif
@@ -445,8 +447,18 @@ void PlayerList::crc( Xfer *xfer )
 {
 	xfer->xferInt( &m_playerCount );
 
+	// OpenCNC: GGC_CRC_SECTIONS=1 also prints the CRC after each player (GameLogic::getCRC)
+	static const Bool s_print = getenv("GGC_CRC_SECTIONS") != nullptr;
 	for( Int i = 0; i < m_playerCount; ++i )
+	{
 		xfer->xferSnapshot( m_players[ i ] );
+		if (s_print && xfer->getXferMode() == XFER_CRC && TheGameLogic && TheGameLogic->isInGameLogicUpdate())
+		{
+			printf("crc section frame %u player %-7d %8.8X  skill %d science %d\n", TheGameLogic->getFrame(), i,
+				((XferCRC *)xfer)->getCRC(), m_players[i]->getSkillPoints(), m_players[i]->getSciencePurchasePoints());
+			fflush(stdout);
+		}
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

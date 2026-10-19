@@ -4174,6 +4174,8 @@ void GameLogic::destroyObject( Object *obj )
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 Bool inCRCGen = FALSE;
+static void printCRCSection(const char *what, UnsignedInt frame, XferCRC *xferCRC);
+
 UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 {
 	if (mode != CRC_RECALC)
@@ -4232,6 +4234,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	if (isInGameLogicUpdate())
 	{
 		CRCGEN_LOG(("CRC after objects for frame %d is 0x%8.8X", m_frame, xferCRC->getCRC()));
+		printCRCSection("objects", m_frame, xferCRC);
 	}
 
 	if (isInGameLogicUpdate())
@@ -4248,6 +4251,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	if (isInGameLogicUpdate())
 	{
 		CRCGEN_LOG(("CRC after partition manager for frame %d is 0x%8.8X", m_frame, xferCRC->getCRC()));
+		printCRCSection("seed+partition", m_frame, xferCRC);
 	}
 
 #ifdef DEBUG_CRC
@@ -4270,6 +4274,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	if (isInGameLogicUpdate())
 	{
 		CRCGEN_LOG(("CRC after PlayerList for frame %d is 0x%8.8X", m_frame, xferCRC->getCRC()));
+		printCRCSection("players", m_frame, xferCRC);
 	}
 
 	marker = "MARKER:TheAI";
@@ -4278,6 +4283,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	if (isInGameLogicUpdate())
 	{
 		CRCGEN_LOG(("CRC after AI for frame %d is 0x%8.8X", m_frame, xferCRC->getCRC()));
+		printCRCSection("ai", m_frame, xferCRC);
 	}
 
 	if (xferCRC->getXferMode() == XFER_SAVE)
@@ -4299,6 +4305,19 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 		CRCGEN_LOG(("CRC for frame %d is 0x%8.8X", m_frame, theCRC));
 	}
 	return theCRC;
+}
+
+// ------------------------------------------------------------------------------------------------
+// OpenCNC: GGC_CRC_SECTIONS=1 prints the CRC after each part of the logic CRC (in release builds too),
+// to find the part that differs between two runs of the same game
+static void printCRCSection(const char *what, UnsignedInt frame, XferCRC *xferCRC)
+{
+	static const Bool s_print = getenv("GGC_CRC_SECTIONS") != nullptr;
+	if (s_print)
+	{
+		printf("crc section frame %u %-16s %8.8X\n", frame, what, xferCRC->getCRC());
+		fflush(stdout);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

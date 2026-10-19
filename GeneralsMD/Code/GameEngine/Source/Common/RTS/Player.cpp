@@ -695,7 +695,12 @@ void Player::update()
 	getAcademyStats()->update();
 
 	//Kris: August 25, 2003 (DAY OF CODE LOCK -- NO NEW FEATURES, REALLY!)
-	if( ThePlayerList->getLocalPlayer() == this )
+	// OpenCNC: not for the neutral player.  In the update in which a new game is started, the player
+	// list holds only the neutral player, which is then the local player; the message it posted was
+	// recorded with frame 0 and so played back before the game start instead of after it, putting
+	// the AI group IDs of frame 0 out of step with the recorded game (replays of 12-player games
+	// went out of sync from frame 0).  The neutral player is never the local player of a real game.
+	if( ThePlayerList->getLocalPlayer() == this && this != ThePlayerList->getNeutralPlayer() )
 	{
 		UnsignedInt now = TheGameLogic->getFrame();
 		//Only check and post the message once every second so we don't spam the message stream to account for lag.
