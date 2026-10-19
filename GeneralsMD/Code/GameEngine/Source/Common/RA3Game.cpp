@@ -33,6 +33,7 @@
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
+#include "Common/SageGameData.h"
 #include "Common/GameAudio.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/SageObjectImport.h"
@@ -732,6 +733,33 @@ void updateScenario()
 }
 } // namespace
 
+static std::vector<std::string> g_startingBuildings;   // Red Alert 3 mode: imported with the scenario's objects
+
+void RA3Game::importGameData()
+{
+	if (!TheSageAssetManager || !TheGlobalData->m_ra3Only)
+		return;
+	Sage::GameDataIni gd;
+	Sage::writeGameDataIni(TheSageAssetManager->database(),
+	                       [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, gd);
+	for (const std::string &n : gd.notes)
+		say("game data: %s", n.c_str());
+	try
+	{
+		loadIni("RA3:multiplayer", gd.multiplayer);
+		loadIni("RA3:playertemplates", gd.playerTemplates);
+	}
+	catch (...)
+	{
+		say("game data: the engine did not accept the definitions");
+		fprintf(stderr, "%s%s", gd.multiplayer.c_str(), gd.playerTemplates.c_str());
+		return;
+	}
+	g_startingBuildings = gd.startingBuildings;
+	say("game data: factions, colours and multiplayer settings from Red Alert 3 (%u starting buildings)",
+	    (unsigned)g_startingBuildings.size());
+}
+
 void RA3Game::importAudio()
 {
 	if (!TheSageAssetManager || !TheAudio)
@@ -770,6 +798,10 @@ void RA3Game::importAudio()
 void RA3Game::importObjects()
 {
 	std::vector<std::string> names = spawnList();
+	// Red Alert 3 mode: the factions' starting buildings
+	for (const std::string &n : g_startingBuildings)
+		if (std::find(names.begin(), names.end(), n) == names.end())
+			names.push_back(n);
 	// -ra3scenario: the GameObjects it spawns (engine templates are used as they are)
 	if (TheGlobalData && TheGlobalData->m_ra3Scenario.isNotEmpty() && !g_scn.loaded)
 	{

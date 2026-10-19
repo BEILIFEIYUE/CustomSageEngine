@@ -68,6 +68,22 @@
 
 ## 2026-10-19
 
+### 阶段 R2.2：红警 3 模式的阵营、颜色、多人设置（从红警 3 数据转换）
+- **做法**：红警 3 有、引擎又需要的全局数据，从红警 3 的资源转成引擎的 INI（新文件 `SageGameData.h/.cpp`，只用标准库），在红警 3 模式下由 `RA3Game::importGameData` 载入（`ThePlayerTemplateStore` 初始化之后）。
+- **内容**：
+  - 阵营：红警 3 的 PlayerTemplate 转成引擎名字 `FactionAllies`、`FactionSoviet`、`FactionJapan`，以及引擎按名字查找的 `FactionCivilian`、`FactionObserver`。
+  - 每个阵营带上势力、显示名（`INI:FactionAllies` 等，来自红警 3 的字符串表）、首选颜色、起始资金（10000）、起始建筑（三方的建造场）。
+  - 7 种多人颜色（MultiplayerColor）、多人设置（倒计时、信标数、随机选项）；阵营的起始资金作为遭遇战的默认资金选项。
+- **布局**（从 SDK 的 XSD 推出，再用原版数据核对）：
+  - FactionType 枚举是 RANDOM = -1、Allies = 0、Soviet、Japan、Neutral。
+  - 颜色按 B、G、R(、A) 字节存放。
+- 三方的建造场在启动时跟着导入（`importObjects`），为 R4 / R6 进入遭遇战做准备。
+- `stream_test GAMEDATA=1` 打印转换结果。
+- **验证**：
+  - 红警 3 模式无界面启动：阵营、颜色、设置都被引擎接受，三个建造场导入成功。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
+- **顺序调整**：R2.3（进入遭遇战）需要红警 3 地图，所以先做 R4（地图），再做 R3（在红警 3 地图上补渲染），然后 R5、R6。
+
 ### 阶段 R2.1：红警 3 模式启动（不需要绝命时刻的数据）
 - **目的**：玩家只装红警 3 也能运行（计划见项目文档"红警3施工计划"的 R2）。
 - **盘点工具**：`OPENCNC_FILE_LOG=<文件>`。

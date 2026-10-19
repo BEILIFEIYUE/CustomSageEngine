@@ -43,7 +43,11 @@ namespace RA3Game
 /// GameEngine::init, after the audio manager: Red Alert 3's AudioEvents and Multisounds become
 /// engine audio events of the same name (names the engine already has are left alone)
 void importAudio();
-/// GameEngine::init, after the thing factory: import the -ra3spawn objects
+/// GameEngine::init, after the player templates: in Red Alert 3 mode (no Zero Hour data) its
+/// factions, multiplayer colours and settings (Common/SageGameData.h)
+void importGameData();
+/// GameEngine::init, after the thing factory: import the -ra3spawn objects (and in Red Alert 3
+/// mode the buildings the factions start with)
 void importObjects();
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();

@@ -1,0 +1,58 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// SageGameData.h -- Red Alert 3's global game data as the engine's INI blocks.
+//
+// In Red Alert 3 mode (no Zero Hour data) the engine still wants its global
+// definitions; the ones Red Alert 3 has are written from its assets:
+//   * PlayerTemplate (system/playertemplates.xml): the playable factions
+//     (Allies, Soviet, Japan) and the civilian and observer sides, named the
+//     way the engine looks for them (FactionAllies, FactionCivilian,
+//     FactionObserver...);
+//   * MultiplayerColor and MultiplayerSettings (globaldata/), plus the
+//     starting money of the factions as the skirmish money choice.
+//
+// Only the standard library is used (tools/sage/stream_test.cpp links it too).
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/SageAssetDatabase.h"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace Sage
+{
+
+struct GameDataIni
+{
+	std::string playerTemplates;            ///< "PlayerTemplate ..." blocks
+	std::string multiplayer;                ///< "MultiplayerColor", "MultiplayerSettings", "MultiplayerStartingMoneyChoice" blocks
+	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
+	std::vector<std::string> notes;
+};
+
+/// finds an asset by type name and instance id (name hash), for weak references
+typedef std::function<const Asset *(const char *type, uint32_t instanceId)> AssetFinder;
+
+void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out);
+
+} // namespace Sage

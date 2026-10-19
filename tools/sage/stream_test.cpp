@@ -15,6 +15,7 @@
 #include "Common/SageW3D.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageAudio.h"
+#include "Common/SageGameData.h"
 #include <chrono>
 #include <set>
 #include <strings.h>
@@ -443,6 +444,14 @@ int main(int argc, char **argv)
 			for (const Sage::Asset *a : db.all(Sage::hash(type)))
 				(Sage::audioEventIni(*a).empty() ? empty : ok)++;
 		printf("audio events: %u written, %u without sounds\n", ok, empty);
+	}
+	if (getenv("GAMEDATA"))   // GAMEDATA=1: the factions, colours and multiplayer settings as engine INI (Red Alert 3 mode)
+	{
+		Sage::GameDataIni gd;
+		Sage::writeGameDataIni(db, [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); }, gd);
+		printf("%s%s", gd.multiplayer.c_str(), gd.playerTemplates.c_str());
+		for (const std::string &n : gd.notes)
+			printf("note: %s\n", n.c_str());
 	}
 	if (getenv("ONDEMAND"))   // ONDEMAND=1: every OnDemandTexture's DDS file; ONDEMAND=<name> also writes <name>.dds
 	{
