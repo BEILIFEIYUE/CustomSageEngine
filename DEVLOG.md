@@ -68,6 +68,39 @@
 
 ## 2026-10-19
 
+### 阶段 R1.2：红警 3 音频（解码、音效定义、单位语音和开火声）
+- **数据**：
+  - 每个 AudioFile 资源（`data\audio.manifest`）记录采样数、采样率、声道数；声音本身在 `<语言>Audio*.big` 里，路径是 `data\<流>\cdata\<类型ID>.<类型哈希>.<实例ID>.<实例哈希>.cdata`，有的整体用 RefPack 压缩。
+  - 格式是 EA 的 "EAAC"：8 字节头（编码、声道、采样率、采样数；流式文件的头放在资源里），然后是若干块。
+  - 原版 1.12 共 11931 个文件：9768 个 EA-XAS（ADPCM，音效和单位语音）、2163 个 EALayer3（MPEG 层 III 的变体，EVA、剧情语音、音乐）。
+- **解码**（新文件 `SageAudio.h/.cpp`，只用标准库）：
+  - EA-XAS：每声道 76 字节一帧、128 个采样，按格式直接解。
+  - EALayer3：每个 EA 帧是一个 MPEG 颗粒（granule），用 EA 自己的帧头。我们把颗粒重新拼成标准的 MPEG 层 III 帧：MPEG-1 每两个颗粒一帧，按 320 kbit/s 写，偶尔放不下时用位池（bit reservoir）。然后交给 miniaudio 的 MP3 解码器（`MilesEmu::decodeMp3`，由音频设备注册，引擎核心不直接依赖 miniaudio）。
+  - 前两个颗粒附带的原始 PCM 采样替换解码器起步阶段的输出。
+  - 超过两个声道时混成立体声。
+- **验证解码**：
+  - `stream_test AUDIOALL=1` 解出全部 11931 个文件，0 个失败（约 7.4 小时声音，51 秒）。
+  - XAS 与 FFmpeg 的 `ea_cdata` 解码逐样本一致（四声道混音后差 1）。
+  - EALayer3 与"同样拼帧后用 FFmpeg 解"的结果相差不超过 1。
+  - PCM 替换处前后连续。
+- **接到引擎**：
+  - `FileSystem::openFile` 找不到文件时，如果加载了红警 3 数据，名为 `...\<AudioFile 名>.wav` 的文件由 `SageAssetManager::openAudioFile` 当场解码成内存里的 WAV。引擎的音效缓存和流式播放都不用改。
+  - 红警 3 的 AudioEvent（5234 个）和 Multisound（451 个）在音频管理器初始化后转成引擎的 AudioEvent（`RA3Game::importAudio`）。将军已有的同名事件不覆盖。
+  - 字段对应：音量、音量浮动、最小音量、数量上限、优先级、类型、控制（没有 SEQUENTIAL 就随机）、距离、低通、音调浮动、延迟、Attack/Sound/Decay 列表。
+  - Multisound 同时播放几个事件：`AudioEventInfo` 新增 `Subsounds`，`AudioManager::addAudioEvent` 遇到它时逐个播放。
+  - 单位导入：`AudioArrayVoice` / `AudioArraySound` 对应到引擎有的字段（选中、移动、攻击、生产完成、移动开始 / 循环、环境声、升级等），武器的 `FireSound` 写进武器。
+- **测试工具**：
+  - 场景命令 `<单位> voice select|move|attack`（像玩家选中 / 下令时那样播放单位语音）、`play <音频事件>`。
+  - Miles 模拟层新增 `MILES_EMU_MUTE=1`：照常播放、录音（`MILES_EMU_RECORD`），但不从扬声器出声，测试时不打扰人。
+- **验证**：`tools/ra3/scenarios/guardian_audio.txt`（窗口、静音、录音）：
+  - 守护者的选中（Multisound）、移动、攻击语音，开火声，移动起步声，以及一句 EVA（EALayer3），都解码并播放了；录音里有声音。
+  - 场景测试 `guardian.txt` 两次运行 CRC 一致。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
+- **注意**：
+  - 红警 3 的单位语音是有位置的声音（MaxRange 1000），而将军的大多是界面声音。监听位置在镜头注视点附近，单位离镜头太远时语音会被剔除。
+  - 窗口模式下鼠标停在窗口边缘时镜头会滚动，所以测试场景每帧把镜头对准单位。
+  - 音乐（PathMusicEvent）和 EVA 事件（EvaEvent）的对应留到 R2 / R7。
+
 ### 阶段 R1.1：红警 3 字符串表
 - **现象**：导入的红警 3 单位没有名字，选中守护者坦克显示 `MISSING:`。
 - **原因**：引擎只读将军的 `generals.csf`。红警 3 的字符串在 `data\gamestrings.csf`（在 `Lang-<语言>*.big` 里，格式和将军的 CSF 一样，标签是 `NAME:<对象名>` / `DESC:` / `TYPE:`）。

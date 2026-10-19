@@ -226,6 +226,7 @@ const float kCeiling = 0.95f;
 float g_limiterGain = 1.0f;
 
 FILE *g_record = nullptr;   // MILES_EMU_RECORD=<file.raw>: final output, f32 interleaved
+bool g_mute = false;        // MILES_EMU_MUTE=1: everything plays, but the device gets silence (tests)
 
 // Mixer timing (MILES_EMU_TRACE): a callback that arrives much later than one
 // period after the previous one means the device ran dry (an audible dropout).
@@ -278,6 +279,8 @@ void masterOutput(void *, float *frames, ma_uint64 frameCount)
 	g_limiterGain = g;
 	if (g_record != nullptr)
 		std::fwrite(frames, sizeof(float), size_t(frameCount * channels), g_record);
+	if (g_mute)
+		std::memset(frames, 0, size_t(frameCount * channels) * sizeof(float));
 }
 
 // --- sound lifetime -----------------------------------------------------------
@@ -875,6 +878,8 @@ S32 AIL_quick_startup(S32 use_digital, S32 use_MIDI, U32 output_rate, S32 output
 		g_engineInit = true;
 		if (const char *rec = std::getenv("MILES_EMU_RECORD"))
 			g_record = std::fopen(rec, "wb");
+		if (const char *mute = std::getenv("MILES_EMU_MUTE"))
+			g_mute = mute[0] == '1';
 		trace("device: %u Hz, %u channels (game asked for %u Hz, %d ch)",
 			ma_engine_get_sample_rate(&g_engine), ma_engine_get_channels(&g_engine), output_rate, output_channels);
 	}
@@ -1661,6 +1666,31 @@ void videoAudioClose(VideoAudio *a)
 	ma_pcm_rb_uninit(&a->rb);
 	ma_data_source_uninit(&a->ds);
 	delete a;
+}
+
+// =====================================================================================
+// MPEG audio decoding for the engine (Red Alert 3's EALayer3 sounds, Common/SageAudio.h)
+// =====================================================================================
+bool decodeMp3(const uint8_t *data, size_t size, std::vector<int16_t> &pcm, unsigned &channels, unsigned &sampleRate)
+{
+	ma_decoder_config cfg = ma_decoder_config_init(ma_format_s16, 0, 0);
+	cfg.encodingFormat = ma_encoding_format_mp3;
+	ma_decoder decoder;
+	if (ma_decoder_init_memory(data, size, &cfg, &decoder) != MA_SUCCESS)
+		return false;
+	channels = decoder.outputChannels;
+	sampleRate = decoder.outputSampleRate;
+	pcm.clear();
+	std::vector<int16_t> chunk(size_t(4096) * (channels ? channels : 1));
+	for (;;) {
+		ma_uint64 got = 0;
+		const ma_result r = ma_decoder_read_pcm_frames(&decoder, chunk.data(), 4096, &got);
+		pcm.insert(pcm.end(), chunk.begin(), chunk.begin() + ptrdiff_t(got * channels));
+		if (r != MA_SUCCESS || got < 4096)
+			break;
+	}
+	ma_decoder_uninit(&decoder);
+	return channels > 0 && !pcm.empty();
 }
 
 // =====================================================================================

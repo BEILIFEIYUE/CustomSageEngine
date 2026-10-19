@@ -67,6 +67,8 @@
 
 #include <Utility/interlocked_adapter.h>
 #include "MilesLoader.h"
+#include "MilesEmulation.h"
+#include "Common/SageAudio.h"
 
 #include <dsound.h>
 
@@ -436,6 +438,9 @@ void MilesAudioManager::init()
 
 	// Now, set the file callbacks to load the streams from Biggie files
 	AIL_set_file_callbacks(streamingFileOpen, streamingFileClose, streamingFileSeek, streamingFileRead);
+
+	// OpenCNC: Red Alert 3's EALayer3 sounds are decoded as MPEG audio (Common/SageAudio.h)
+	Sage::setMpegDecoder(&MilesEmu::decodeMp3);
 }
 
 //-------------------------------------------------------------------------------------------------

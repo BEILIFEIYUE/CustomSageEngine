@@ -40,6 +40,9 @@
 
 namespace RA3Game
 {
+/// GameEngine::init, after the audio manager: Red Alert 3's AudioEvents and Multisounds become
+/// engine audio events of the same name (names the engine already has are left alone)
+void importAudio();
 /// GameEngine::init, after the thing factory: import the -ra3spawn objects
 void importObjects();
 /// GameEngine::init, at the end: -ra3skirmish

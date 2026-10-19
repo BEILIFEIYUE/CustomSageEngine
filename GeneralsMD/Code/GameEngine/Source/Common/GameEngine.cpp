@@ -575,6 +575,8 @@ void GameEngine::init()
 #if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC
 		TheNameKeyGenerator->syncNameKeyID();
 #endif
+		// OpenCNC: Red Alert 3's audio events, when its data is loaded (-ra3game)
+		RA3Game::importAudio();
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
 	GetPrecisionTimer(&endTime64);//////////////////////////////////////////////////////////////////

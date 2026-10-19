@@ -1,0 +1,774 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// SageAudio.cpp -- Red Alert 3 audio: AudioFile decoding and AudioEvent definitions. See SageAudio.h.
+
+#include "Common/SageAudio.h"
+
+#include <cstdio>
+#include <cstring>
+
+namespace Sage
+{
+
+namespace
+{
+
+uint32_t be32(const uint8_t *p)
+{
+	return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3];
+}
+
+uint32_t le32(const uint8_t *p)
+{
+	return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+int16_t clamp16(int v)
+{
+	return static_cast<int16_t>(v < -32768 ? -32768 : (v > 32767 ? 32767 : v));
+}
+
+MpegDecoder g_mpegDecoder = nullptr;
+
+// --- EAAC header -------------------------------------------------------------------------------
+// header1 (big-endian): version 4 bits, codec 4, channel config 6 (channels - 1), sample rate 18
+// header2: type 2 bits (0 = in memory, 1 = streamed), loop flag 1, sample count 29;
+// a loop start follows when the loop flag is set (and a loop offset for streamed files)
+enum
+{
+	CODEC_XAS1 = 4,
+	CODEC_EALAYER3_V1 = 5,
+	CODEC_EALAYER3_V2_PCM = 6,
+	CODEC_EALAYER3_V2_SPIKE = 7,
+};
+
+struct EaacHeader
+{
+	unsigned codec = 0;
+	unsigned channels = 0;
+	unsigned sampleRate = 0;
+	unsigned type = 0;
+	bool loop = false;
+	unsigned samples = 0;
+	unsigned size = 0;   ///< bytes the header takes
+};
+
+bool parseEaac(const uint8_t *p, size_t n, EaacHeader &h)
+{
+	if (n < 8)
+		return false;
+	const uint32_t h1 = be32(p), h2 = be32(p + 4);
+	if ((h1 >> 28) != 0)
+		return false;
+	h.codec = (h1 >> 24) & 0x0F;
+	h.channels = ((h1 >> 18) & 0x3F) + 1;
+	h.sampleRate = h1 & 0x3FFFF;
+	h.type = h2 >> 30;
+	h.loop = ((h2 >> 29) & 1) != 0;
+	h.samples = h2 & 0x1FFFFFFF;
+	h.size = 8 + (h.loop ? 4 : 0) + (h.loop && h.type == 1 ? 4 : 0);
+	return h.sampleRate >= 4000 && h.sampleRate <= 192000 && h.channels <= 8;
+}
+
+// --- blocks: [flags 8 bits + size 24 bits][samples 32 bits][codec data], big-endian ------------
+struct Block
+{
+	const uint8_t *data;
+	size_t size;
+	unsigned samples;
+};
+
+std::vector<Block> splitBlocks(const uint8_t *p, size_t n)
+{
+	std::vector<Block> out;
+	size_t pos = 0;
+	while (pos + 8 <= n)
+	{
+		const uint32_t w = be32(p + pos);
+		const unsigned flags = w >> 24;
+		size_t size = w & 0xFFFFFF;
+		if (size < 8)
+			break;
+		if (pos + size > n)   // a few files end early; keep what is there
+			size = n - pos;
+		out.push_back(Block{p + pos + 8, size - 8, be32(p + pos + 4)});
+		pos += size;
+		if (flags & 0x80)
+			break;
+	}
+	return out;
+}
+
+// --- EA-XAS v1: 76-byte frames of 128 samples per channel, channels interleaved frame by frame --
+// Four groups of 32 samples; each group has a 32-bit little-endian header (two starting samples
+// in the top 12 bits of each half, the predictor in the low nibble of the first half, the shift
+// in the low nibble of the second half), then 15 rows of 4 bytes give two 4-bit residuals per
+// group and row (high nibble first).
+const int kXaCoefs[20] = {0, 240, 460, 392, 0, 0, -208, -220, 0, 1, 3, 4, 7, 8, 10, 11, 0, -1, -3, -4};
+
+void decodeXasFrame(const uint8_t *f, int16_t out[128])
+{
+	for (int g = 0; g < 4; ++g)
+	{
+		const uint32_t h = le32(f + g * 4);
+		const int c1 = kXaCoefs[(h & 0x0F) + 0];
+		const int c2 = kXaCoefs[(h & 0x0F) + 4];
+		int hist2 = static_cast<int16_t>(h & 0xFFF0);
+		int hist1 = static_cast<int16_t>((h >> 16) & 0xFFF0);
+		const int shift = 20 - static_cast<int>((h >> 16) & 0x0F);
+		int16_t *o = out + g * 32;
+		o[0] = static_cast<int16_t>(hist2);
+		o[1] = static_cast<int16_t>(hist1);
+		for (int row = 0; row < 15; ++row)
+		{
+			const uint8_t b = f[0x10 + g + 4 * row];
+			for (int k = 0; k < 2; ++k)
+			{
+				const int nibble = k == 0 ? (b >> 4) : (b & 0x0F);
+				const int residual = (nibble ^ 8) - 8;
+				const int v = clamp16((residual * (1 << shift) + hist1 * c1 + hist2 * c2 + 128) >> 8);
+				o[2 + row * 2 + k] = static_cast<int16_t>(v);
+				hist2 = hist1;
+				hist1 = v;
+			}
+		}
+	}
+}
+
+bool decodeXas(const std::vector<Block> &blocks, unsigned channels, std::vector<int16_t> &pcm, std::string &error)
+{
+	int16_t frame[128];
+	for (const Block &b : blocks)
+	{
+		const size_t frames = (b.samples + 127) / 128;
+		if (frames * 76 * channels > b.size)
+		{
+			error = "XAS block shorter than its sample count";
+			return false;
+		}
+		const size_t base = pcm.size();
+		pcm.resize(base + size_t(b.samples) * channels);
+		for (size_t f = 0; f < frames; ++f)
+			for (unsigned c = 0; c < channels; ++c)
+			{
+				decodeXasFrame(b.data + (f * channels + c) * 76, frame);
+				const size_t first = f * 128;
+				const size_t count = (b.samples - first) < 128 ? (b.samples - first) : 128;
+				for (size_t i = 0; i < count; ++i)
+					pcm[base + (first + i) * channels + c] = frame[i];
+			}
+	}
+	return true;
+}
+
+// --- EALayer3 -----------------------------------------------------------------------------------
+// MPEG layer III with EA's own framing: each EA frame carries one granule. Its side information
+// is the MPEG one without the frame header (version, rate, channel mode and mode extension come
+// in 8 bits of their own); the main data follows without a bit reservoir. Version 2 frames start
+// with a 16-bit size (and 32 more bits when "extended": PCM samples that replace the decoded
+// output of that granule, used for the first two granules, where an MPEG decoder starts up).
+// The granules are written back into standard MPEG frames (two granules per MPEG-1 frame) at the
+// highest standard bit rate, using the bit reservoir for the rare larger frames, and decoded by
+// the MPEG decoder the audio device provides.
+class BitReader
+{
+public:
+	BitReader(const uint8_t *p, size_t n, size_t bytePos) : m_p(p), m_bits(n * 8), m_pos(bytePos * 8) {}
+	uint32_t read(unsigned n)
+	{
+		uint32_t v = 0;
+		for (unsigned i = 0; i < n; ++i)
+		{
+			unsigned bit = 0;
+			if (m_pos < m_bits)
+				bit = (m_p[m_pos >> 3] >> (7 - (m_pos & 7))) & 1;
+			else
+				m_overrun = true;
+			v = (v << 1) | bit;
+			++m_pos;
+		}
+		return v;
+	}
+	size_t pos() const { return m_pos; }
+	void seek(size_t bitPos) { m_pos = bitPos; }
+	bool overrun() const { return m_overrun; }
+
+private:
+	const uint8_t *m_p;
+	size_t m_bits;
+	size_t m_pos;
+	bool m_overrun = false;
+};
+
+class BitWriter
+{
+public:
+	void write(unsigned n, uint32_t v)
+	{
+		for (unsigned i = n; i-- > 0;)
+		{
+			if ((m_bits & 7) == 0)
+				m_bytes.push_back(0);
+			if ((v >> i) & 1)
+				m_bytes.back() |= static_cast<uint8_t>(0x80 >> (m_bits & 7));
+			++m_bits;
+		}
+	}
+	void copy(BitReader &r, size_t n)
+	{
+		while (n >= 24)
+		{
+			write(24, r.read(24));
+			n -= 24;
+		}
+		if (n)
+			write(static_cast<unsigned>(n), r.read(static_cast<unsigned>(n)));
+	}
+	std::vector<uint8_t> &bytes() { return m_bytes; }
+
+private:
+	std::vector<uint8_t> m_bytes;
+	size_t m_bits = 0;
+};
+
+struct Granule
+{
+	unsigned versionIndex = 0, rateIndex = 0, channelMode = 0, modeExtension = 0, index = 0, channels = 0;
+	bool mpeg1 = false;
+	unsigned scfsi[2] = {0, 0};
+	uint32_t partLength[2] = {0, 0};    // part2_3_length, in bits
+	uint32_t side1[2] = {0, 0};          // the rest of the side information: 32 bits ...
+	uint32_t side2[2] = {0, 0};          // ... then 15 (MPEG-1) or 19 (MPEG-2) bits
+	std::vector<uint8_t> mainData;       // the main data bits, byte-padded
+	std::vector<int16_t> pcm;            // replacement samples (interleaved), may be empty
+};
+
+bool parseEaLayer3(const std::vector<Block> &blocks, unsigned codec, std::vector<Granule> &out, std::string &error)
+{
+	if (codec != CODEC_EALAYER3_V2_PCM && codec != CODEC_EALAYER3_V2_SPIKE)
+	{
+		error = "EALayer3 version 1 is not supported";
+		return false;
+	}
+	for (const Block &b : blocks)
+	{
+		size_t pos = 0;
+		while (pos + 2 <= b.size)
+		{
+			if (b.data[pos] == 0 && b.data[pos + 1] == 0)   // padding at the end of a block
+				break;
+			BitReader r(b.data, b.size, pos);
+			const unsigned extended = r.read(1);
+			const unsigned stereo = r.read(1);
+			r.read(2);
+			const unsigned frameSize = r.read(12);
+			unsigned pcmSamples = 0, commonSize = 1;
+			if (extended)
+			{
+				r.read(2);    // offset mode
+				r.read(10);   // offset samples
+				pcmSamples = r.read(10);
+				commonSize = r.read(10);
+			}
+			if (frameSize == 0 || pos + frameSize > b.size)
+				break;
+			Granule g;
+			if (commonSize)
+			{
+				g.versionIndex = r.read(2);
+				g.rateIndex = r.read(2);
+				g.channelMode = r.read(2);
+				g.modeExtension = r.read(2);
+				g.index = r.read(1);
+				if (g.versionIndex == 1 || g.rateIndex == 3)
+				{
+					error = "EALayer3 frame with a bad MPEG header";
+					return false;
+				}
+				g.mpeg1 = g.versionIndex == 3;
+				g.channels = g.channelMode == 3 ? 1 : 2;
+				if (g.mpeg1 && g.index == 1)
+					for (unsigned c = 0; c < g.channels; ++c)
+						g.scfsi[c] = r.read(4);
+				for (unsigned c = 0; c < g.channels; ++c)
+				{
+					g.partLength[c] = r.read(12);
+					g.side1[c] = r.read(32);
+					g.side2[c] = r.read(g.mpeg1 ? 15 : 19);
+				}
+				BitWriter w;
+				for (unsigned c = 0; c < g.channels; ++c)
+					w.copy(r, g.partLength[c]);
+				g.mainData.swap(w.bytes());
+			}
+			else
+				g.channels = stereo ? 2 : 1;
+			if (r.overrun())
+			{
+				error = "EALayer3 frame runs past its block";
+				return false;
+			}
+			const size_t pcmStart = (r.pos() + 7) / 8;
+			if (pcmSamples)
+			{
+				const size_t count = size_t(pcmSamples) * g.channels;
+				if (pcmStart + count * 2 > b.size)
+				{
+					error = "EALayer3 PCM samples run past the block";
+					return false;
+				}
+				g.pcm.resize(count);
+				for (size_t i = 0; i < count; ++i)
+					g.pcm[i] = static_cast<int16_t>((b.data[pcmStart + i * 2] << 8) | b.data[pcmStart + i * 2 + 1]);
+			}
+			if (pcmStart + g.pcm.size() * 2 != pos + frameSize)
+			{
+				error = "EALayer3 frame size does not match its contents";
+				return false;
+			}
+			if (commonSize)
+				out.push_back(std::move(g));
+			else if (!out.empty())   // PCM only: belongs to the granule before
+				out.back().pcm.insert(out.back().pcm.end(), g.pcm.begin(), g.pcm.end());
+			pos += frameSize;
+		}
+	}
+	return !out.empty();
+}
+
+const unsigned kMpegRates[4][3] = {{11025, 12000, 8000}, {0, 0, 0}, {22050, 24000, 16000}, {44100, 48000, 32000}};
+
+/// standard MPEG layer III frames at 320 kbit/s (MPEG-1) or 160 kbit/s (MPEG-2), bit reservoir
+bool rebuildMpeg(const std::vector<Granule> &granules, std::vector<uint8_t> &out, std::string &error)
+{
+	const Granule &first = granules.front();
+	const unsigned rate = kMpegRates[first.versionIndex][first.rateIndex];
+	const bool mpeg1 = first.mpeg1;
+	const unsigned perFrame = mpeg1 ? 2 : 1;
+	const size_t frames = granules.size() / perFrame;
+	const unsigned frameBytes = mpeg1 ? 144 * 320000 / rate : 72 * 160000 / rate;
+	const unsigned sideBytes = mpeg1 ? (first.channels == 1 ? 17 : 32) : (first.channels == 1 ? 9 : 17);
+	const unsigned slot = frameBytes - 4 - sideBytes;
+	const size_t maxBegin = mpeg1 ? 511 : 255;
+	out.assign(frames * frameBytes, 0);
+	size_t end = 0;   // end of the main data written so far, counted in slot bytes
+	for (size_t k = 0; k < frames; ++k)
+	{
+		const Granule *g[2] = {&granules[k * perFrame], mpeg1 ? &granules[k * perFrame + 1] : nullptr};
+		if (g[0]->channels != first.channels || g[0]->mpeg1 != mpeg1 || (g[1] && (g[1]->channels != first.channels || g[1]->mpeg1 != mpeg1)))
+		{
+			error = "EALayer3 granules change format";
+			return false;
+		}
+		// main data of both granules, bit-exact one after the other
+		BitWriter md;
+		for (unsigned gi = 0; gi < perFrame; ++gi)
+		{
+			BitReader r(g[gi]->mainData.data(), g[gi]->mainData.size(), 0);
+			size_t bits = 0;
+			for (unsigned c = 0; c < g[gi]->channels; ++c)
+				bits += g[gi]->partLength[c];
+			md.copy(r, bits);
+		}
+		const std::vector<uint8_t> &data = md.bytes();
+		const size_t start = k * slot;
+		size_t at = start > maxBegin ? start - maxBegin : 0;
+		if (at < end)
+			at = end;
+		if (at + data.size() > start + slot)
+		{
+			error = "EALayer3 frame too large for the bit reservoir";
+			return false;
+		}
+		BitWriter h;
+		h.write(11, 0x7FF);
+		h.write(2, first.versionIndex);
+		h.write(2, 1);    // layer III
+		h.write(1, 1);    // no CRC
+		h.write(4, 14);   // 320 / 160 kbit/s
+		h.write(2, first.rateIndex);
+		h.write(1, 0);    // padding
+		h.write(1, 0);    // private
+		h.write(2, g[0]->channelMode);
+		h.write(2, g[0]->modeExtension);
+		h.write(1, 1);    // copyright
+		h.write(1, 1);    // original
+		h.write(2, 0);    // emphasis
+		const uint32_t begin = static_cast<uint32_t>(start - at);
+		if (mpeg1)
+		{
+			h.write(9, begin);
+			h.write(first.channels == 1 ? 5 : 3, 0);
+			for (unsigned c = 0; c < first.channels; ++c)
+				h.write(4, g[1]->scfsi[c]);
+			for (unsigned gi = 0; gi < 2; ++gi)
+				for (unsigned c = 0; c < first.channels; ++c)
+				{
+					h.write(12, g[gi]->partLength[c]);
+					h.write(32, g[gi]->side1[c]);
+					h.write(15, g[gi]->side2[c]);
+				}
+		}
+		else
+		{
+			h.write(8, begin);
+			h.write(first.channels == 1 ? 1 : 2, 0);
+			for (unsigned c = 0; c < first.channels; ++c)
+			{
+				h.write(12, g[0]->partLength[c]);
+				h.write(32, g[0]->side1[c]);
+				h.write(19, g[0]->side2[c]);
+			}
+		}
+		const std::vector<uint8_t> &hb = h.bytes();
+		if (hb.size() != 4 + sideBytes)
+		{
+			error = "EALayer3 side information has the wrong size";
+			return false;
+		}
+		memcpy(&out[k * frameBytes], hb.data(), hb.size());
+		for (size_t i = 0; i < data.size(); ++i)
+		{
+			const size_t logical = at + i;
+			out[(logical / slot) * frameBytes + 4 + sideBytes + logical % slot] = data[i];
+		}
+		end = at + data.size();
+	}
+	return true;
+}
+
+bool decodeEaLayer3(const std::vector<Block> &blocks, const EaacHeader &h, std::vector<int16_t> &pcm, unsigned &channels,
+                    std::string &error)
+{
+	if (!g_mpegDecoder)
+	{
+		error = "no MPEG decoder";
+		return false;
+	}
+	std::vector<Granule> granules;
+	if (!parseEaLayer3(blocks, h.codec, granules, error))
+		return false;
+	std::vector<uint8_t> mpeg;
+	if (!rebuildMpeg(granules, mpeg, error))
+		return false;
+	unsigned rate = 0;
+	channels = 0;
+	if (!g_mpegDecoder(mpeg.data(), mpeg.size(), pcm, channels, rate) || channels == 0)
+	{
+		error = "the MPEG decoder failed";
+		return false;
+	}
+	// one granule = 576 samples; PCM carried by a granule replaces its decoded output
+	for (size_t i = 0; i < granules.size(); ++i)
+	{
+		const std::vector<int16_t> &p = granules[i].pcm;
+		if (p.empty() || granules[i].channels != channels)
+			continue;
+		const size_t at = i * 576 * channels;
+		if (pcm.size() < at + p.size())
+			pcm.resize(at + p.size(), 0);
+		memcpy(&pcm[at], p.data(), p.size() * sizeof(int16_t));
+	}
+	return true;
+}
+
+} // namespace
+
+void setMpegDecoder(MpegDecoder decoder)
+{
+	g_mpegDecoder = decoder;
+}
+
+// AudioFile (runtime layout): +4 subtitle {length, pointer}, +12 sample count, +16 sample rate,
+// +20 codec header pointer, +24 header size, +28 channels (byte)
+bool readAudioFileInfo(const Asset &a, AudioFileInfo &out)
+{
+	if (a.size < 29 || a.data == nullptr)
+		return false;
+	out.samples = a.u32(12);
+	out.sampleRate = a.u32(16);
+	out.headerSize = a.u32(24);
+	out.header = out.headerSize ? static_cast<const uint8_t *>(a.pointer(20)) : nullptr;
+	if (out.header && a.u32(20) + out.headerSize > a.size)
+		out.header = nullptr;
+	out.channels = a.data[28];
+	const uint32_t len = a.u32(4);
+	const char *s = static_cast<const char *>(a.pointer(8));
+	if (s && a.u32(8) + len <= a.size)
+		out.subtitle.assign(s, len);
+	return true;
+}
+
+std::string audioDataPath(const Asset &a)
+{
+	std::string dir = a.stream ? a.stream->getName() : std::string("data\\audio.manifest");
+	const size_t dot = dir.rfind(".manifest");
+	if (dot != std::string::npos)
+		dir.erase(dot);
+	char name[64];
+	snprintf(name, sizeof(name), "\\cdata\\%08x.%08x.%08x.%08x.cdata", a.typeId, a.typeHash, a.instanceId, a.instanceHash);
+	return dir + name;
+}
+
+bool decodeAudioFile(const Asset &audioFile, FileSource &files, DecodedAudio &out, std::string &error)
+{
+	AudioFileInfo info;
+	if (!readAudioFileInfo(audioFile, info))
+	{
+		error = "not an AudioFile";
+		return false;
+	}
+	const std::string path = audioDataPath(audioFile);
+	std::vector<uint8_t> raw;
+	if (!files.read(path, raw))
+	{
+		error = "missing " + path;
+		return false;
+	}
+	if (isRefPack(raw.data(), raw.size()))
+	{
+		std::vector<uint8_t> plain;
+		if (!refPackDecompress(raw.data(), raw.size(), plain, error))
+			return false;
+		raw.swap(plain);
+	}
+
+	// the codec header: kept in the asset for streamed files, else at the start of the data
+	EaacHeader h;
+	size_t dataStart = 0;
+	if (info.header)
+	{
+		if (!parseEaac(info.header, info.headerSize, h))
+		{
+			error = "bad codec header in the asset";
+			return false;
+		}
+	}
+	else
+	{
+		if (!parseEaac(raw.data(), raw.size(), h))
+		{
+			error = "bad codec header";
+			return false;
+		}
+		dataStart = h.size;
+	}
+	const std::vector<Block> blocks = splitBlocks(raw.data() + dataStart, raw.size() - dataStart);
+	if (blocks.empty())
+	{
+		error = "no audio blocks";
+		return false;
+	}
+
+	std::vector<int16_t> pcm;
+	unsigned channels = h.channels;
+	if (h.codec == CODEC_XAS1)
+	{
+		out.codec = "XAS";
+		if (!decodeXas(blocks, h.channels, pcm, error))
+			return false;
+	}
+	else if (h.codec == CODEC_EALAYER3_V1 || h.codec == CODEC_EALAYER3_V2_PCM || h.codec == CODEC_EALAYER3_V2_SPIKE)
+	{
+		out.codec = "EALayer3";
+		if (!decodeEaLayer3(blocks, h, pcm, channels, error))
+			return false;
+	}
+	else
+	{
+		char buf[64];
+		snprintf(buf, sizeof(buf), "codec %u is not supported", h.codec);
+		error = buf;
+		return false;
+	}
+
+	// exactly the sample count of the header
+	pcm.resize(size_t(h.samples) * channels, 0);
+	out.sampleRate = h.sampleRate;
+	if (channels <= 2)
+	{
+		out.channels = channels;
+		out.pcm.swap(pcm);
+	}
+	else
+	{
+		// more channels: the even ones to the left, the odd ones to the right
+		out.channels = 2;
+		out.pcm.assign(size_t(h.samples) * 2, 0);
+		for (size_t s = 0; s < h.samples; ++s)
+		{
+			int sum[2] = {0, 0}, count[2] = {0, 0};
+			for (unsigned c = 0; c < channels; ++c)
+			{
+				sum[c & 1] += pcm[s * channels + c];
+				++count[c & 1];
+			}
+			out.pcm[s * 2] = clamp16(sum[0] / (count[0] ? count[0] : 1));
+			out.pcm[s * 2 + 1] = clamp16(sum[1] / (count[1] ? count[1] : 1));
+		}
+	}
+	return true;
+}
+
+void makeWav(const DecodedAudio &a, std::vector<uint8_t> &out)
+{
+	const uint32_t dataBytes = static_cast<uint32_t>(a.pcm.size() * 2);
+	out.resize(44 + dataBytes);
+	uint8_t *p = out.data();
+	auto put32 = [&](size_t at, uint32_t v) {
+		p[at] = uint8_t(v);
+		p[at + 1] = uint8_t(v >> 8);
+		p[at + 2] = uint8_t(v >> 16);
+		p[at + 3] = uint8_t(v >> 24);
+	};
+	auto put16 = [&](size_t at, uint32_t v) {
+		p[at] = uint8_t(v);
+		p[at + 1] = uint8_t(v >> 8);
+	};
+	memcpy(p, "RIFF", 4);
+	put32(4, 36 + dataBytes);
+	memcpy(p + 8, "WAVEfmt ", 8);
+	put32(16, 16);
+	put16(20, 1);   // PCM
+	put16(22, a.channels);
+	put32(24, a.sampleRate);
+	put32(28, a.sampleRate * a.channels * 2);
+	put16(32, a.channels * 2);
+	put16(34, 16);
+	memcpy(p + 36, "data", 4);
+	put32(40, dataBytes);
+	for (size_t i = 0; i < a.pcm.size(); ++i)
+		put16(44 + i * 2, static_cast<uint16_t>(a.pcm[i]));
+}
+
+// --- AudioEvent / Multisound -------------------------------------------------------------------
+// AudioEvent (runtime layout, from the SDK schema): +4 Volume, +8 VolumeShift, +16 MinVolume,
+// +32 Limit, +36 Priority, +40 Type, +44 Control, +48 MinRange, +52 MaxRange, +56 LowPassCutoff,
+// +84 PitchShift*, +92 Delay*, +128 Attack[], +136 Sound[], +144 Decay[] (lists are {count,
+// pointer}; items are {AudioFile reference, weight, volume}). Percentages are fractions.
+// Multisound: +4 Control, +8 Subsound[] (items of 28 bytes, starting with the event reference).
+namespace
+{
+const char *const kAudioPriority[] = {"LOWEST", "LOW", "NORMAL", "HIGH", "HIGH" /* HIGHEST */, "CRITICAL"};
+const char *const kAudioType[] = {"UI", "WORLD", "SHROUDED", "VOICE", "PLAYER", "ALLIES", "ENEMIES", "EVERYONE"};
+enum
+{
+	RA3_LOOP = 1 << 0,
+	RA3_SEQUENTIAL = 1 << 1,
+	RA3_INTERRUPT = 1 << 3,
+};
+
+std::string num(float v)
+{
+	char buf[32];
+	snprintf(buf, sizeof(buf), "%g", v);
+	return buf;
+}
+
+float f32(const Asset &a, uint32_t off)
+{
+	float v;
+	memcpy(&v, a.data + off, 4);
+	return v;
+}
+
+/// names of the assets referenced by a list of {reference, ...} items
+std::string refList(const Asset &a, uint32_t listOffset, uint32_t itemSize)
+{
+	std::string out;
+	const uint32_t count = a.u32(listOffset);
+	const uint32_t at = a.u32(listOffset + 4);
+	if (count == 0 || at == 0 || at + count * itemSize > a.size)
+		return out;
+	for (uint32_t i = 0; i < count; ++i)
+		if (const Asset *r = a.reference(at + i * itemSize))
+		{
+			if (!out.empty())
+				out += ' ';
+			out += r->instanceName();
+		}
+	return out;
+}
+} // namespace
+
+std::string audioEventIni(const Asset &a)
+{
+	if (a.data == nullptr)
+		return std::string();
+	std::string s = std::string("AudioEvent ") + a.instanceName() + "\n";
+	if (a.typeId == hash("Multisound"))
+	{
+		if (a.size < 16)
+			return std::string();
+		const std::string subs = refList(a, 8, 28);
+		if (subs.empty())
+			return std::string();
+		s += "  Subsounds = " + subs + "\nEnd\n";
+		return s;
+	}
+	if (a.size < 152)
+		return std::string();
+	const std::string sounds = refList(a, 136, 12);
+	if (sounds.empty())
+		return std::string();
+	s += "  Volume = " + num(f32(a, 4) * 100) + "\n";
+	s += "  VolumeShift = " + num(f32(a, 8) * 100) + "\n";
+	s += "  MinVolume = " + num(f32(a, 16) * 100) + "\n";
+	s += "  Limit = " + std::to_string(a.u32(32)) + "\n";
+	const uint32_t priority = a.u32(36);
+	s += std::string("  Priority = ") + (priority < 6 ? kAudioPriority[priority] : "NORMAL") + "\n";
+	std::string type;
+	for (unsigned b = 0; b < 8; ++b)
+		if (a.u32(40) & (1u << b))
+			type += std::string(type.empty() ? "" : " ") + kAudioType[b];
+	if (!type.empty())
+		s += "  Type = " + type + "\n";
+	const uint32_t control = a.u32(44);
+	std::string ctl;
+	if (control & RA3_LOOP)
+		ctl += "LOOP ";
+	if (!(control & RA3_SEQUENTIAL))
+		ctl += "RANDOM ";
+	if (control & RA3_INTERRUPT)
+		ctl += "INTERRUPT ";
+	if (!ctl.empty())
+		s += "  Control = " + ctl.substr(0, ctl.size() - 1) + "\n";
+	if (control & RA3_LOOP)
+		s += "  LoopCount = 0\n";
+	s += "  MinRange = " + num(f32(a, 48)) + "\n";
+	s += "  MaxRange = " + num(f32(a, 52)) + "\n";
+	if (f32(a, 56) > 0)
+		s += "  LowPassCutoff = " + num(f32(a, 56) * 100) + "\n";
+	if (const uint32_t p = a.u32(84))
+		if (p + 8 <= a.size)
+			s += "  PitchShift = " + num(f32(a, p)) + " " + num(f32(a, p + 4)) + "\n";
+	if (const uint32_t p = a.u32(92))
+		if (p + 8 <= a.size)
+			s += "  Delay = " + std::to_string(a.u32(p)) + " " + std::to_string(a.u32(p + 4)) + "\n";
+	s += "  Sounds = " + sounds + "\n";
+	const std::string attack = refList(a, 128, 12), decay = refList(a, 144, 12);
+	if (!attack.empty())
+		s += "  Attack = " + attack + "\n";
+	if (!decay.empty())
+		s += "  Decay = " + decay + "\n";
+	s += "End\n";
+	return s;
+}
+
+} // namespace Sage

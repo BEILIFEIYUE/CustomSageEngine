@@ -36,6 +36,7 @@
 #pragma once
 
 #include "Common/AsciiString.h"
+#include "Common/file.h"
 #include "Common/SageAssetDatabase.h"
 
 class SageAssetManager
@@ -50,6 +51,12 @@ public:
 	const Sage::Asset *find(UnsignedInt typeId, UnsignedInt instanceId) const { return m_db.find(typeId, instanceId); }
 	const Sage::Asset *find(const char *typeName, const char *instanceName) const { return m_db.find(typeName, instanceName); }
 	Sage::AssetDatabase &database() { return m_db; }
+	Sage::FileSource &files() { return m_files; }
+
+	/// "<folder>\<AudioFile name>.wav": the sound of that AudioFile asset, decoded into a WAV
+	/// file in memory (Common/SageAudio.h); nullptr for other names. FileSystem::openFile asks
+	/// here when no file of that name exists, so the engine's audio events can name RA3 sounds.
+	File *openAudioFile(const Char *path);
 
 	/// writes a summary to the debug log and stderr
 	void report() const;

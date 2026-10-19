@@ -398,6 +398,25 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 		}
 	}
 
+	// OpenCNC: an event made of other events (Red Alert 3 "Multisound") plays all of them
+	const std::vector<AsciiString> &subsounds = eventToAdd->getAudioEventInfo()->m_subsounds;
+	if (!subsounds.empty())
+	{
+		AudioHandle first = AHSV_NoSound;
+		for (size_t i = 0; i < subsounds.size(); ++i)
+		{
+			if (subsounds[i] == eventToAdd->getEventName())
+				continue;
+			AudioEventRTS part(*eventToAdd);
+			part.setEventName(subsounds[i]);
+			part.setAudioEventInfo(nullptr);
+			const AudioHandle h = addAudioEvent(&part);
+			if (first == AHSV_NoSound)
+				first = h;
+		}
+		return first;
+	}
+
 	const AudioType soundType = eventToAdd->getAudioEventInfo()->m_soundType;
 
 	// Check if audio type is on

@@ -114,6 +114,8 @@ public:
 	std::vector<AsciiString> m_attackSounds;
 	std::vector<AsciiString> m_decaySounds;
 
+	std::vector<AsciiString> m_subsounds;	// OpenCNC: other events played together with this one (Red Alert 3 "Multisound")
+
 	Real m_lowPassFreq;			// When performing low pass filters, what is the maximum frequency heard, expressed as a percentage?
 	Real m_minDistance;			// less than this distance and the sound behaves as though it is at minDistance
 	Real m_maxDistance;			// greater than this distance and the sound behaves as though it is muted

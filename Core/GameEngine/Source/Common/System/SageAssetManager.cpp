@@ -25,6 +25,8 @@
 #include "Common/ArchiveFileSystem.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/RAMFile.h"
+#include "Common/SageAudio.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -120,6 +122,47 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 	m_db.resolveReferences();
 	report();
 	return ok;
+}
+
+File *SageAssetManager::openAudioFile(const Char *path)
+{
+	// "...\<name>.wav"
+	const size_t len = path ? strlen(path) : 0;
+	if (len < 5 || _stricmp(path + len - 4, ".wav") != 0)
+		return nullptr;
+	const char *name = path;
+	for (const char *c = path; *c; ++c)
+		if (*c == '\\' || *c == '/')
+			name = c + 1;
+	const std::string id(name, path + len - 4 - name);
+	const Sage::Asset *a = m_db.find("AudioFile", id.c_str());
+	if (a == nullptr)
+		return nullptr;
+
+	Sage::DecodedAudio audio;
+	std::string error;
+	if (!Sage::decodeAudioFile(*a, m_files, audio, error))
+	{
+		say("audio %s: %s", id.c_str(), error.c_str());
+		return nullptr;
+	}
+	std::vector<uint8_t> wav;
+	Sage::makeWav(audio, wav);
+	static unsigned s_reported = 0;
+	if (s_reported < 40)
+	{
+		++s_reported;
+		say("audio %s: %s, %u ch, %u Hz, %.2f s", id.c_str(), audio.codec, audio.channels, audio.sampleRate,
+		    audio.sampleRate ? double(audio.pcm.size() / audio.channels) / audio.sampleRate : 0.0);
+	}
+	RAMFile *file = newInstance(RAMFile);
+	if (!file->openFromMemory(path, reinterpret_cast<const char *>(wav.data()), static_cast<Int>(wav.size())))
+	{
+		deleteInstance(file);
+		return nullptr;
+	}
+	file->deleteOnClose();
+	return file;
 }
 
 void SageAssetManager::report() const

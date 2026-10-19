@@ -32,6 +32,9 @@
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageAudio.h"
+#include "Common/GameAudio.h"
+#include "Common/AudioEventRTS.h"
 #include "Common/SageObjectImport.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
@@ -271,6 +274,8 @@ void report(UnsignedInt frame)
 //   <unit> move <where>                 <unit> attack <unit2>
 //   <unit> attackmove <where>           <unit> stop
 //   <unit> heal                         (back to full health)
+//   <unit> voice select|move|attack     (plays the unit's response)
+//   play <audio event>                  (not tied to a unit)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> dead | alive | moving | still
@@ -529,6 +534,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		TheGameEngine->setQuitting(TRUE);
 		return;
 	}
+	if (w[0] == "play" && w.size() >= 2)
+	{
+		// an audio event, not tied to a unit (interface sounds, speech)
+		AudioEventRTS ev(AsciiString(w[1].c_str()));
+		const AudioHandle h = TheAudio ? TheAudio->addAudioEvent(&ev) : 0;
+		scn("t=%u play %s (handle %u)", t, w[1].c_str(), (unsigned)h);
+		return;
+	}
 	if (w[0] == "report")
 	{
 		for (size_t i = 1; i < w.size(); ++i)
@@ -629,6 +642,30 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					o->attemptHealing(o->getBodyModule()->getMaxHealth(), o);
 				continue;
 			}
+			if (w[1] == "voice" && w.size() >= 3)
+			{
+				// the unit's response, as when the player selects or orders it
+				const ThingTemplate *tt = o->getTemplate();
+				const AudioEventRTS *v = w[2] == "select" ? tt->getVoiceSelect() : w[2] == "move" ? tt->getVoiceMove()
+				                         : w[2] == "attack" ? tt->getVoiceAttack() : nullptr;
+				if (!v || v->getEventName().isEmpty())
+				{
+					scn("t=%u %s voice %s: none", t, w[0].c_str(), w[2].c_str());
+					continue;
+				}
+				AudioEventRTS ev(*v);
+				ev.setObjectID(o->getID());
+				const AudioHandle h = TheAudio ? TheAudio->addAudioEvent(&ev) : 0;
+				// the listener (the camera): positional sounds further away than their MaxRange are culled
+				Coord3D l = {0, 0, 0};
+				if (TheAudio && TheAudio->getListenerPosition())
+					l = *TheAudio->getListenerPosition();
+				Coord3D d = l;
+				d.sub(*o->getPosition());
+				scn("t=%u %s voice %s: %s (handle %u, listener at %.0f %.0f %.0f, %.0f away)", t, w[0].c_str(), w[2].c_str(),
+				    ev.getEventName().str(), (unsigned)h, l.x, l.y, l.z, d.length());
+				continue;
+			}
 			if (!ai)
 				continue;
 			if (w[1] == "stop")
@@ -685,6 +722,41 @@ void updateScenario()
 	}
 }
 } // namespace
+
+void RA3Game::importAudio()
+{
+	if (!TheSageAssetManager || !TheAudio)
+		return;
+	std::string ini;
+	unsigned events = 0, kept = 0, empty = 0;
+	for (const char *type : {"AudioEvent", "Multisound"})
+		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
+		{
+			if (TheAudio->findAudioEventInfo(a->instanceName()))
+			{
+				++kept;
+				continue;
+			}
+			const std::string block = Sage::audioEventIni(*a);
+			if (block.empty())
+			{
+				++empty;
+				continue;
+			}
+			ini += block;
+			++events;
+		}
+	try
+	{
+		loadIni("RA3:audio", ini);
+	}
+	catch (...)
+	{
+		say("audio events: the engine did not accept the definitions");
+		return;
+	}
+	say("audio events: %u imported, %u names the engine already has, %u without sounds", events, kept, empty);
+}
 
 void RA3Game::importObjects()
 {

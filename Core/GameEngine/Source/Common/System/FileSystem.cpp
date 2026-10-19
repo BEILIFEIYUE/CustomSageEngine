@@ -53,6 +53,7 @@
 #include "Common/GameAudio.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/PerfTimer.h"
+#include "Common/SageAssetManager.h"
 
 #include "Lib/PathUtil.h"
 
@@ -214,6 +215,13 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 	{
 		// TheSuperHackers @todo Pass 'access' here?
 		file = TheArchiveFileSystem->openFile( filename, 0, instance );
+	}
+
+	// OpenCNC: a Red Alert 3 sound named like a WAV file (Common/SageAssetManager.h); only asked
+	// when no real file has that name
+	if ( file == nullptr && instance == 0 && TheSageAssetManager != nullptr )
+	{
+		file = TheSageAssetManager->openAudioFile( filename );
 	}
 
 	return file;

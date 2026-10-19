@@ -1,0 +1,20 @@
+# Sounds of the Guardian tank (RA3): its responses (select, move, attack: RA3 audio events and
+# multisounds), its cannon (FireSound) and a line of speech (EALayer3). Run with a window and
+# audio; MILES_EMU_RECORD=<file> records what is played, MILES_EMU_MUTE=1 keeps the speakers silent.
+# Map: -ra3skirmish maps\floodedplains\floodedplains.map
+#
+# Positional sounds further from the listener (near the camera) than their MaxRange are culled:
+# the camera follows the tank every frame (in a window it scrolls when the mouse is at its edge).
+
+0: spawn tank me AlliedAntiVehicleVehicleTech1 near start 120 40 facing 0
+0: spawn target enemy AmericaTankCrusader near tank 200 0 facing 180
+every 1: camera tank
+30: tank voice select
+90: tank voice move
+90: tank move near tank 40 0
+180: tank voice attack
+180: tank attack target
+240: play Aeva_KeepCommandDirective
+every 90: report tank target
+360: expect target health < 480
+420: quit

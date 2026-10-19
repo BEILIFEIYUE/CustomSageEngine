@@ -172,6 +172,7 @@ private:
 	std::string projectile(const Asset &go);
 	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
 	std::string modelDraw(const TokenObject &t);
+	std::string sounds(const TokenObject &t);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed);
 	bool damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth);
@@ -289,6 +290,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	}
 	else
 		s += "  DelayBetweenShots = " + num(roundf((firingS + reloadS) * 1000)) + "\n";
+	// RA3 audio events become engine audio events of the same name (Common/SageAudio.h)
+	if (const Asset *fire = t.getRef("FireSound"))
+		s += std::string("  FireSound = ") + fire->instanceName() + "\n";
 	s += effects;
 	s += "End\n\n";
 	res.weaponIni += s;
@@ -518,6 +522,58 @@ std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry
 	return kinds;
 }
 
+// AudioArrayVoice / AudioArraySound: {Sound, AudioType} entries. The sounds are RA3 audio events,
+// which the engine knows by the same name (Common/SageAudio.h); the types the engine has a field
+// for are kept. AudioType values follow ThingTemplateVoiceType / ThingTemplateSoundType.
+std::string Importer::sounds(const TokenObject &t)
+{
+	struct Field
+	{
+		int type;
+		const char *name;
+	};
+	static const Field voices[] = {
+		{0, "VoiceSelect"}, {5, "VoiceMove"}, {15, "VoiceCreated"}, {17, "VoiceAttack"}, {22, "VoiceAttackAir"},
+		{26, "VoiceFear"}, {28, "VoiceTaskComplete"}, {29, "VoiceDefect"}, {31, "VoiceGuard"}, {39, "VoiceEnter"},
+		{42, "VoiceGarrison"}, {-1, nullptr}};
+	static const Field soundTypes[] = {
+		{0, "SoundMoveStart"}, {1, "SoundMoveStartDamaged"}, {2, "SoundMoveLoop"}, {3, "SoundMoveLoopDamaged"},
+		{4, "SoundAmbient"}, {5, "SoundAmbientDamaged"}, {6, "SoundAmbientReallyDamaged"}, {7, "SoundAmbientRubble"},
+		{9, "SoundStealthOn"}, {10, "SoundStealthOff"}, {11, "SoundCreated"}, {15, "SoundOnDamaged"},
+		{16, "SoundOnReallyDamaged"}, {17, "SoundEnter"}, {18, "SoundExit"}, {19, "SoundPromotedVeteran"},
+		{20, "SoundPromotedElite"}, {21, "SoundPromotedHero"}, {22, "SoundFallingFromPlane"}, {-1, nullptr}};
+	std::string out;
+	const struct
+	{
+		const char *array;
+		const Field *fields;
+	} arrays[] = {{"AudioArrayVoice", voices}, {"AudioArraySound", soundTypes}};
+	for (const auto &arr : arrays)
+	{
+		const TokenObject a = t.object(arr.array);
+		if (!a.valid())
+			continue;
+		std::set<std::string> written;
+		for (const TokenObject &e : a.list("AudioEntry"))
+		{
+			const Asset *ev = e.getRef("Sound");
+			const int type = e.getInt("AudioType", -1);
+			const char *field = nullptr;
+			for (const Field *f = arr.fields; f->name; ++f)
+				if (f->type == type)
+					field = f->name;
+			if (!ev || !field || !written.insert(field).second)
+			{
+				if (ev && !field)
+					res.skipped.push_back(std::string(arr.array) + ": type " + std::to_string(type) + " (" + ev->instanceName() + ")");
+				continue;
+			}
+			out += std::string("  ") + field + " = " + ev->instanceName() + "\n";
+		}
+	}
+	return out;
+}
+
 bool Importer::run(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -534,6 +590,9 @@ bool Importer::run(const Asset &go)
 		return false;
 	}
 	s += draw;
+
+	// --- sounds ---
+	s += sounds(t);
 
 	// --- KindOf ---
 	bool vehicle = false, infantry = false, structure = false;

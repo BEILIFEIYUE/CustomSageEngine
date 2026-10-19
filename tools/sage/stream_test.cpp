@@ -2,7 +2,8 @@
 // without the engine. Build (any C++17 compiler):
 //   g++ -std=c++17 -O2 -I Core/GameEngine/Include tools/sage/stream_test.cpp
 //       Core/GameEngine/Source/Common/System/SageAssetStream.cpp
-//       Core/GameEngine/Source/Common/System/SageAssetDatabase.cpp -o stream_test
+//       Core/GameEngine/Source/Common/System/SageAssetDatabase.cpp (and the other Sage*.cpp) -o stream_test
+//   EALayer3 sounds (AUDIO, AUDIOALL) also need -DSTREAM_TEST_MP3 -I Dependencies/x64-deps/miniaudio -lpthread -ldl -lm
 // Run:
 //   stream_test <file.manifest>                          one stream from loose files
 //   stream_test --game <RA3 folder> [--lang english]     the game (newest patch)
@@ -13,6 +14,8 @@
 #include "Common/SageAssetDatabase.h"
 #include "Common/SageW3D.h"
 #include "Common/SageObjectImport.h"
+#include "Common/SageAudio.h"
+#include <chrono>
 #include <set>
 #include <strings.h>
 #include <algorithm>
@@ -21,6 +24,38 @@
 #include <cstdlib>
 #include <map>
 #include <string>
+
+#ifdef STREAM_TEST_MP3
+// EALayer3 needs an MPEG decoder; the engine takes miniaudio's (Dependencies/Miles). Build with
+// -DSTREAM_TEST_MP3 -I Dependencies/x64-deps/miniaudio -lpthread -ldl -lm
+#define MA_NO_DEVICE_IO
+#define MA_NO_ENCODING
+#define MA_NO_GENERATION
+#define MA_NO_FLAC
+#define MINIAUDIO_IMPLEMENTATION
+#include "miniaudio.h"
+static bool decodeMp3(const uint8_t *data, size_t size, std::vector<int16_t> &pcm, unsigned &channels, unsigned &rate)
+{
+	ma_decoder_config cfg = ma_decoder_config_init(ma_format_s16, 0, 0);
+	cfg.encodingFormat = ma_encoding_format_mp3;
+	ma_decoder d;
+	if (ma_decoder_init_memory(data, size, &cfg, &d) != MA_SUCCESS)
+		return false;
+	channels = d.outputChannels;
+	rate = d.outputSampleRate;
+	std::vector<int16_t> chunk(4096 * channels);
+	for (;;)
+	{
+		ma_uint64 got = 0;
+		ma_result r = ma_decoder_read_pcm_frames(&d, chunk.data(), 4096, &got);
+		pcm.insert(pcm.end(), chunk.begin(), chunk.begin() + got * channels);
+		if (r != MA_SUCCESS || got < 4096)
+			break;
+	}
+	ma_decoder_uninit(&d);
+	return !pcm.empty();
+}
+#endif
 
 namespace
 {
@@ -315,6 +350,90 @@ int main(int argc, char **argv)
 			if (++n >= 200)
 				break;
 		}
+	}
+#ifdef STREAM_TEST_MP3
+	Sage::setMpegDecoder(&decodeMp3);
+#endif
+	if (const char *names = getenv("AUDIO"))   // AUDIO=AudioFile[,AudioFile...]: decoded into <name>.wav
+	{
+		std::string all = names;
+		size_t p = 0;
+		while (p <= all.size())
+		{
+			size_t e = all.find(',', p);
+			if (e == std::string::npos)
+				e = all.size();
+			const std::string name = all.substr(p, e - p);
+			p = e + 1;
+			const Sage::Asset *a = db.find("AudioFile", name.c_str());
+			if (!a)
+			{
+				printf("AudioFile:%s not found\n", name.c_str());
+				continue;
+			}
+			Sage::DecodedAudio out;
+			std::string error;
+			if (!Sage::decodeAudioFile(*a, files, out, error))
+			{
+				printf("%s: %s (%s)\n", name.c_str(), error.c_str(), Sage::audioDataPath(*a).c_str());
+				continue;
+			}
+			std::vector<uint8_t> wav;
+			Sage::makeWav(out, wav);
+			FILE *f = fopen((name + ".wav").c_str(), "wb");
+			if (f)
+			{
+				fwrite(wav.data(), 1, wav.size(), f);
+				fclose(f);
+			}
+			printf("%s: %s, %u ch, %u Hz, %zu samples -> %s.wav\n", name.c_str(), out.codec, out.channels, out.sampleRate,
+			       out.pcm.size() / out.channels, name.c_str());
+		}
+	}
+	if (getenv("AUDIOALL"))   // AUDIOALL=1: every AudioFile decoded; counts by codec, the failures
+	{
+		std::map<std::string, std::pair<unsigned, unsigned>> byCodec;   // ok, failed
+		std::map<std::string, unsigned> errors;
+		double seconds = 0;
+		unsigned shown = 0;
+		const auto t0 = std::chrono::steady_clock::now();
+		for (const Sage::Asset *a : db.all(Sage::hash("AudioFile")))
+		{
+			Sage::DecodedAudio out;
+			std::string error;
+			const bool ok = Sage::decodeAudioFile(*a, files, out, error);
+			std::pair<unsigned, unsigned> &c = byCodec[out.codec[0] ? out.codec : "?"];
+			(ok ? c.first : c.second)++;
+			if (ok)
+				seconds += double(out.pcm.size() / out.channels) / out.sampleRate;
+			else
+			{
+				++errors[error];
+				if (shown++ < 20)
+					printf("  %s: %s\n", a->name, error.c_str());
+			}
+		}
+		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+		for (auto &c : byCodec)
+			printf("%-10s %6u decoded, %u failed\n", c.first.c_str(), c.second.first, c.second.second);
+		for (auto &e : errors)
+			printf("  %5u x %s\n", e.second, e.first.c_str());
+		printf("%.0f s of sound decoded in %.0f ms\n", seconds, ms);
+	}
+	if (const char *ev = getenv("AUDIOEVENT"))   // AUDIOEVENT=Name: the engine definition of an AudioEvent / Multisound
+	{
+		const Sage::Asset *a = db.find("AudioEvent", ev);
+		if (!a)
+			a = db.find("Multisound", ev);
+		printf("%s", a ? Sage::audioEventIni(*a).c_str() : "not found\n");
+	}
+	if (getenv("AUDIOEVENTS"))   // AUDIOEVENTS=1: how many audio events have a definition
+	{
+		unsigned ok = 0, empty = 0;
+		for (const char *type : {"AudioEvent", "Multisound"})
+			for (const Sage::Asset *a : db.all(Sage::hash(type)))
+				(Sage::audioEventIni(*a).empty() ? empty : ok)++;
+		printf("audio events: %u written, %u without sounds\n", ok, empty);
 	}
 	if (getenv("IMPORTALL"))   // IMPORTALL=1: every GameObject through SageObjectImport, grouped by source folder
 	{

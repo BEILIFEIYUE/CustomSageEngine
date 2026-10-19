@@ -34,6 +34,10 @@
 
 #include "mss/mss.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
 namespace MilesEmu
 {
 
@@ -133,6 +137,10 @@ VideoAudio *videoAudioOpen(int channels, int sampleRate);
 void videoAudioPush(VideoAudio *audio, const float *interleaved, unsigned frames);
 void videoAudioSetVolume(VideoAudio *audio, float volume);
 void videoAudioClose(VideoAudio *audio);
+
+// MPEG audio (not part of Miles): decodes MP3 frames to interleaved 16-bit samples; the engine
+// uses it for Red Alert 3's EALayer3 sounds (Common/SageAudio.h)
+bool decodeMp3(const uint8_t *data, size_t size, std::vector<int16_t> &pcm, unsigned &channels, unsigned &sampleRate);
 
 // quick API (mission briefings)
 HAUDIO AIL_quick_load_and_play(const char *filename, U32 loop_count, S32 wait_request);
