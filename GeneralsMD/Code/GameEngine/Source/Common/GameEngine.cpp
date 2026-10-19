@@ -37,6 +37,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/RA3Game.h"
 #include "Common/TestSkirmish.h"
+#include "Common/PerfStats.h"
 #include "Common/Team.h"
 #include "Common/PlayerList.h"
 #include "Common/GameAudio.h"
@@ -753,6 +754,9 @@ void GameEngine::init()
 		// -ra3skirmish: start a skirmish at once
 		RA3Game::startSkirmish();
 
+		// -perfReport: OpenCNC performance statistics
+		PerfStats::init();
+
 		// -skirmish: OpenCNC test launcher
 		TestSkirmish::start();
 
@@ -954,7 +958,10 @@ void GameEngine::update()
 			/// @todo Move audio init, update, etc, into GameClient update
 
 			TheAudio->UPDATE();
-			TheGameClient->UPDATE();
+			{
+				PerfStats::Scope perf(PerfStats::CLIENT);
+				TheGameClient->UPDATE();
+			}
 			TheMessageStream->propagateMessages();
 
 			if (TheNetwork != nullptr)
@@ -966,7 +973,11 @@ void GameEngine::update()
 		// TheSuperHackers @info Ignores frozen time because the script engine needs updating in the logic update regardless.
 		if (canUpdateGameLogic(FramePacer::IgnoreFrozenTime))
 		{
-			TheGameLogic->UPDATE();
+			{
+				PerfStats::Scope perf(PerfStats::LOGIC);
+				TheGameLogic->UPDATE();
+			}
+			PerfStats::logicFrameDone();
 
 			if (!TheFramePacer->isTimeFrozen())
 			{
@@ -1054,6 +1065,7 @@ void GameEngine::execute()
 			}
 
 			TheFramePacer->update();
+			PerfStats::clientFrameDone();
 		}
 
 #ifdef PERF_TIMERS
@@ -1066,6 +1078,9 @@ void GameEngine::execute()
 #endif
 
 	}
+
+	// -perfReport: the summary of a game still being played
+	PerfStats::shutdown();
 }
 
 /** -----------------------------------------------------------------------------------------------

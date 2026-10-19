@@ -16,12 +16,138 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include "Common/PerfStats.h"
 #include "GameLogic/Pathfinder/PathfindCell.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 #include "GameLogic/Pathfinder/PathfindLayer.h"
 #include "GameLogic/Pathfinder/PathfindZoneManager.h"
 #include "GameLogic/Pathfinder/ZoneBlock.h"
 #include "GameLogic/TerrainLogic.h"
+
+#include <vector>
+
+namespace
+{
+
+/**
+ * OpenCNC: ZoneBlock::resolveZones / applyZone / flattenZones for calculateZones, with the same
+ * results, faster.
+ *
+ * ZoneBlock::resolveZones merges two zones by going through the whole equivalency array (every
+ * entry 0..size-1 whose value is eq[src] or eq[target] gets the value eq[min of the two]).  With
+ * thousands of zones and thousands of merges per calculation this took most of the time of a zone
+ * calculation (about 25 of 30 ms on a 12 player map, a hitch every time a building appears).
+ *
+ * The relabeler keeps, for every value, the list of the entries that have it, and so visits only
+ * the entries that change.  The array is always up to date, so reading it directly stays valid.
+ * The entries that change, and their new values, are exactly those of ZoneBlock::resolveZones, so
+ * the zones (and the logic CRC) are the same.
+ */
+class ZoneRelabeler
+{
+public:
+	/// entries 0..size-1 of eq, values below valueRange; size can grow up to valueRange
+	ZoneRelabeler(zoneStorageType *eq, Int valueRange, Int size) :
+		m_eq(eq), m_size(0), m_head(valueRange, -1), m_tail(valueRange, -1), m_next(valueRange, -1)
+	{
+		grow(size);
+	}
+
+	/// the entries m_size..size-1 take part (with the values they have)
+	void grow(Int size)
+	{
+		for (; m_size < size; ++m_size)
+			add(m_size);
+	}
+
+	/// ZoneBlock::resolveZones(srcZone, targetZone, eq, size)
+	void resolve(Int srcZone, Int targetZone)
+	{
+		DEBUG_ASSERTCRASH(srcZone != 0 && targetZone != 0, ("Bad resolve zones	."));
+		const Int src = m_eq[srcZone];
+		const Int target = m_eq[targetZone];
+		const Int finalZone = (target < src) ? m_eq[target] : m_eq[src];
+		move(target, finalZone);
+		move(src, finalZone);
+	}
+
+	/// ZoneBlock::applyZone(targetCell, sourceCell, eq, size)
+	void apply(PathfindCell &targetCell, const PathfindCell &sourceCell)
+	{
+		DEBUG_ASSERTCRASH(sourceCell.getZone() != 0, ("Unset source zone."));
+		const Int srcZone = m_eq[sourceCell.getZone()];
+		const Int targetZone = m_eq[targetCell.getZone()];
+		if (targetZone == 0)
+		{
+			targetCell.setZone(srcZone);
+			return;
+		}
+		if (targetZone == srcZone)
+			return;
+		resolve(srcZone, targetZone);
+	}
+
+private:
+	void add(Int i)
+	{
+		const Int value = m_eq[i];
+		m_next[i] = -1;
+		if (m_tail[value] < 0)
+			m_head[value] = i;
+		else
+			m_next[m_tail[value]] = i;
+		m_tail[value] = i;
+	}
+
+	/// the entries with the value 'from' get the value 'to'
+	void move(Int from, Int to)
+	{
+		if (from == to || m_head[from] < 0)
+			return;
+		for (Int i = m_head[from]; i >= 0; i = m_next[i])
+			m_eq[i] = (zoneStorageType)to;
+		if (m_tail[to] < 0)
+			m_head[to] = m_head[from];
+		else
+			m_next[m_tail[to]] = m_head[from];
+		m_tail[to] = m_tail[from];
+		m_head[from] = -1;
+		m_tail[from] = -1;
+	}
+
+	zoneStorageType *m_eq;
+	Int m_size;
+	std::vector<Int> m_head;	///< per value: the first entry with it, -1 = none
+	std::vector<Int> m_tail;	///< per value: the last entry with it
+	std::vector<Int> m_next;	///< per entry: the next entry with the same value
+};
+
+/// ZoneBlock::flattenZones(zoneArray, zoneHierarchical, sizeOfZones)
+void flattenZonesFast(zoneStorageType *zoneArray, zoneStorageType *zoneHierarchical, Int sizeOfZones, Int valueRange)
+{
+	Int i;
+	for (i = 0; i < sizeOfZones; i++)
+	{
+		Int zone1 = zoneArray[i];
+		Int zone2 = zoneHierarchical[zone1];
+		zone1 = zoneArray[zone2];
+		zone2 = zoneHierarchical[zone1];
+		zoneArray[i] = zone2;
+	}
+
+	ZoneRelabeler relabeler(zoneArray, valueRange, sizeOfZones);
+	for (i = 0; i < sizeOfZones; i++)
+	{
+		Int zone1 = zoneArray[i];
+		Int zone2 = zoneHierarchical[i];
+		if (zone1 != zone2)
+		{
+			relabeler.resolve(zone1, zone2);
+		}
+	}
+}
+
+} // namespace
 
 PathfindZoneManager::PathfindZoneManager() : m_maxZone(0),
 m_nextFrameToCalculateZones(0),
@@ -162,6 +288,20 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 #endif
 #endif
 
+	// -perfReport: the time of each part (reads only)
+	Int64 perfTime = PerfStats::g_enabled ? PerfStats::now() : 0;
+	Int perfPhase = 0;
+	auto perfPhaseDone = [&perfTime, &perfPhase]()
+	{
+		if (perfTime != 0)
+		{
+			const Int64 t = PerfStats::now();
+			PerfStats::zonePhase(perfPhase, t - perfTime);
+			perfTime = t;
+		}
+		++perfPhase;
+	};
+
 	m_maxZone = 1;	// we start using zone 0 as a flag.
 	const Int maxZones=24000;
 	zoneStorageType zoneEquivalency[maxZones];
@@ -175,6 +315,9 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 
 	Int xCount = (globalBounds.hi.x-globalBounds.lo.x+1+ZONE_BLOCK_SIZE-1)/ZONE_BLOCK_SIZE;
 	Int yCount = (globalBounds.hi.y-globalBounds.lo.y+1+ZONE_BLOCK_SIZE-1)/ZONE_BLOCK_SIZE;
+
+	// OpenCNC: ZoneRelabeler instead of ZoneBlock::applyZone, same results (see above)
+	ZoneRelabeler firstZones(zoneEquivalency, maxZones, m_maxZone);
 
 	Int xBlock, yBlock;
 	for (xBlock = 0; xBlock<xCount; xBlock++) {
@@ -199,17 +342,18 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 
 					if (i>bounds.lo.x) {
 						if (map[i][j].getType() == map[i-1][j].getType()) {
-							ZoneBlock::applyZone(map[i][j], map[i-1][j], zoneEquivalency, m_maxZone);
+							firstZones.apply(map[i][j], map[i-1][j]);
 						}
 					}
 					if (j>bounds.lo.y) {
 						if (map[i][j].getType() == map[i][j-1].getType()) {
-							ZoneBlock::applyZone(map[i][j], map[i][j - 1], zoneEquivalency, m_maxZone);
+							firstZones.apply(map[i][j], map[i][j - 1]);
 						}
 					}
 					if (cell->getZone()==0) {
 						cell->setZone(m_maxZone);
 						m_maxZone++;
+						firstZones.grow(m_maxZone);
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 						if (m_maxZone>= maxZones) {
 							DEBUG_CRASH(("Ran out of pathfind zones.  SERIOUS ERROR! jba."));
@@ -226,6 +370,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
  		}
 	}
 
+	perfPhaseDone();	// blocks
 	Int totalZones = m_maxZone;
 
 	// Collapse the zones into a 1,2,3... sequence, removing collapsed zones.
@@ -249,6 +394,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 			cell.setZone(collapsedZones[cell.getZone()]);
 		}
 	}
+	perfPhaseDone();	// collapse
 	
 	for (i=0; i<=LAYER_LAST; i++) {
 		PathfindLayer &r_thisLayer = layers[i];
@@ -291,6 +437,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 			m_zoneBlocks[xBlock][yBlock].blockCalculateZones(map, layers, bounds);
 		}
 	}
+	perfPhaseDone();	// block zones
 
 	// Determine water/ground equivalent zones, and ground/cliff equivalent zones.
 	for (i=0; i<m_zonesAllocated; i++) {
@@ -302,6 +449,14 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 		m_hierarchicalZones[i] = i;
 	}
 
+	// OpenCNC: ZoneRelabeler instead of ZoneBlock::resolveZones / applyZone, same results (see above)
+	ZoneRelabeler hierarchicalZones(m_hierarchicalZones, m_zonesAllocated, m_maxZone);
+	ZoneRelabeler groundCliffZones(m_groundCliffZones, m_zonesAllocated, m_maxZone);
+	ZoneRelabeler groundWaterZones(m_groundWaterZones, m_zonesAllocated, m_maxZone);
+	ZoneRelabeler groundRubbleZones(m_groundRubbleZones, m_zonesAllocated, m_maxZone);
+	ZoneRelabeler terrainZones(m_terrainZones, m_zonesAllocated, m_maxZone);
+	ZoneRelabeler crusherZones(m_crusherZones, m_zonesAllocated, m_maxZone);
+
 	for( j=globalBounds.lo.y; j<=globalBounds.hi.y; j++ ) {
 		for( i=globalBounds.lo.x; i<=globalBounds.hi.x; i++ ) {
 			PathfindCell &r_thisCell = map[i][j];
@@ -309,7 +464,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 			if ( (r_thisCell.getConnectLayer() > LAYER_GROUND) &&
 				(r_thisCell.getType() == PathfindCell::CELL_CLEAR) ) {
 				PathfindLayer *layer = layers + r_thisCell.getConnectLayer();
-				ZoneBlock::resolveZones(r_thisCell.getZone(), layer->getZone(), m_hierarchicalZones, m_maxZone);
+				hierarchicalZones.resolve(r_thisCell.getZone(), layer->getZone());
 			}
 
 			if ( i > globalBounds.lo.x && r_thisCell.getZone() != map[i-1][j].getZone() ) {
@@ -317,47 +472,47 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 				if (r_thisCell.getType() == r_leftCell.getType()) {
-					ZoneBlock::applyZone(r_thisCell, r_leftCell, m_hierarchicalZones, m_maxZone);
+					hierarchicalZones.apply(r_thisCell, r_leftCell);
 				}
 				if (PathfindCell::waterGround(r_thisCell, r_leftCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_leftCell, m_groundWaterZones, m_maxZone);
+					groundWaterZones.apply(r_thisCell, r_leftCell);
 				}
 				if (PathfindCell::groundRubble(r_thisCell, r_leftCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_leftCell, m_groundRubbleZones, m_maxZone);
+					groundRubbleZones.apply(r_thisCell, r_leftCell);
 				}
 				if (PathfindCell::groundCliff(r_thisCell, r_leftCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_leftCell, m_groundCliffZones, m_maxZone);
+					groundCliffZones.apply(r_thisCell, r_leftCell);
 				}
 				if (PathfindCell::terrain(r_thisCell, r_leftCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_leftCell, m_terrainZones, m_maxZone);
+					terrainZones.apply(r_thisCell, r_leftCell);
 				}
 				if (PathfindCell::crusherGround(r_thisCell, r_leftCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_leftCell, m_crusherZones, m_maxZone);
+					crusherZones.apply(r_thisCell, r_leftCell);
 				}
 #else
 				//if this is true, skip all the ones below
 				if (r_thisCell.getType() == r_leftCell.getType())
-					ZoneBlock::applyZone(r_thisCell, r_leftCell, m_hierarchicalZones, m_maxZone);
+					hierarchicalZones.apply(r_thisCell, r_leftCell);
 				else {
 					Bool notTerrainOrCrusher = TRUE; // if this is false, skip the if-else-ladder below
 
 					if (PathfindCell::terrain(r_thisCell, r_leftCell)) {
-						ZoneBlock::applyZone(r_thisCell, r_leftCell, m_terrainZones, m_maxZone);
+						terrainZones.apply(r_thisCell, r_leftCell);
 						notTerrainOrCrusher = FALSE;
 					}
 
 					if (PathfindCell::crusherGround(r_thisCell, r_leftCell)) {
-						ZoneBlock::applyZone(r_thisCell, r_leftCell, m_crusherZones, m_maxZone);
+						crusherZones.apply(r_thisCell, r_leftCell);
 						notTerrainOrCrusher = FALSE;
 					}
 
 					if ( notTerrainOrCrusher ) {
 						if (PathfindCell::waterGround(r_thisCell, r_leftCell))
-							ZoneBlock::applyZone(r_thisCell, r_leftCell, m_groundWaterZones, m_maxZone);
+							groundWaterZones.apply(r_thisCell, r_leftCell);
 						else if (PathfindCell::groundRubble(r_thisCell, r_leftCell))
-							ZoneBlock::applyZone(r_thisCell, r_leftCell, m_groundRubbleZones, m_maxZone);
+							groundRubbleZones.apply(r_thisCell, r_leftCell);
 						else if (PathfindCell::groundCliff(r_thisCell, r_leftCell))
-							ZoneBlock::applyZone(r_thisCell, r_leftCell, m_groundCliffZones, m_maxZone);
+							groundCliffZones.apply(r_thisCell, r_leftCell);
 					}
 
 				}
@@ -370,47 +525,47 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 				if (r_thisCell.getType() == r_topCell.getType()) {
-					ZoneBlock::applyZone(r_thisCell, r_topCell, m_hierarchicalZones, m_maxZone);
+					hierarchicalZones.apply(r_thisCell, r_topCell);
 				}
 				if (PathfindCell::waterGround(r_thisCell, r_topCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_topCell, m_groundWaterZones, m_maxZone);
+					groundWaterZones.apply(r_thisCell, r_topCell);
 				}
 				if (PathfindCell::groundRubble(r_thisCell, r_topCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_topCell, m_groundRubbleZones, m_maxZone);
+					groundRubbleZones.apply(r_thisCell, r_topCell);
 				}
 				if (PathfindCell::groundCliff(r_thisCell, r_topCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_topCell, m_groundCliffZones, m_maxZone);
+					groundCliffZones.apply(r_thisCell, r_topCell);
 				}
 				if (PathfindCell::terrain(r_thisCell, r_topCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_topCell, m_terrainZones, m_maxZone);
+					terrainZones.apply(r_thisCell, r_topCell);
 				}
 				if (PathfindCell::crusherGround(r_thisCell, r_topCell)) {
-					ZoneBlock::applyZone(r_thisCell, r_topCell, m_crusherZones, m_maxZone);
+					crusherZones.apply(r_thisCell, r_topCell);
 				}
 #else
 				//if this is true, skip all the ones below
 				if (r_thisCell.getType() == r_topCell.getType())
-					ZoneBlock::applyZone(r_thisCell, r_topCell, m_hierarchicalZones, m_maxZone);
+					hierarchicalZones.apply(r_thisCell, r_topCell);
 				else {
 					Bool notTerrainOrCrusher = TRUE; // if this is false, skip the if-else-ladder below
 
 					if (PathfindCell::terrain(r_thisCell, r_topCell)) {
-						ZoneBlock::applyZone(r_thisCell, r_topCell, m_terrainZones, m_maxZone);
+						terrainZones.apply(r_thisCell, r_topCell);
 						notTerrainOrCrusher = FALSE;
 					}
 
 					if (PathfindCell::crusherGround(r_thisCell, r_topCell)) {
-						ZoneBlock::applyZone(r_thisCell, r_topCell, m_crusherZones, m_maxZone);
+						crusherZones.apply(r_thisCell, r_topCell);
 						notTerrainOrCrusher = FALSE;
 					}
 
 					if (notTerrainOrCrusher) {
 						if (PathfindCell::waterGround(r_thisCell, r_topCell))
-							ZoneBlock::applyZone(r_thisCell, r_topCell, m_groundWaterZones, m_maxZone);
+							groundWaterZones.apply(r_thisCell, r_topCell);
 						else if (PathfindCell::groundRubble(r_thisCell, r_topCell))
-							ZoneBlock::applyZone(r_thisCell, r_topCell, m_groundRubbleZones, m_maxZone);
+							groundRubbleZones.apply(r_thisCell, r_topCell);
 						else if (PathfindCell::groundCliff(r_thisCell, r_topCell))
-							ZoneBlock::applyZone(r_thisCell, r_topCell, m_groundCliffZones, m_maxZone);
+							groundCliffZones.apply(r_thisCell, r_topCell);
 					}
 
 				}
@@ -421,6 +576,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 		}
 	}
 
+	perfPhaseDone();	// hierarchy
 	//FLATTEN HIERARCHICAL ZONES
 	for (i=1; i<m_maxZone; i++) {
 		Int zone = m_hierarchicalZones[i];
@@ -428,11 +584,13 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 	}
 
 	//THIS BLOCK IS 20%
-	ZoneBlock::flattenZones(m_groundCliffZones, m_hierarchicalZones, m_maxZone);
-	ZoneBlock::flattenZones(m_groundWaterZones, m_hierarchicalZones, m_maxZone);
-	ZoneBlock::flattenZones(m_groundRubbleZones, m_hierarchicalZones, m_maxZone);
-	ZoneBlock::flattenZones(m_terrainZones, m_hierarchicalZones, m_maxZone);
-	ZoneBlock::flattenZones(m_crusherZones, m_hierarchicalZones, m_maxZone);
+	// OpenCNC: flattenZonesFast instead of ZoneBlock::flattenZones, same results (see above)
+	flattenZonesFast(m_groundCliffZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);
+	flattenZonesFast(m_groundWaterZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);
+	flattenZonesFast(m_groundRubbleZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);
+	flattenZonesFast(m_terrainZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);
+	flattenZonesFast(m_crusherZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);
+	perfPhaseDone();	// flatten
 
 #ifdef DEBUG_QPF
 #if defined(DEBUG_LOGGING)

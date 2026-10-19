@@ -882,6 +882,18 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
                 bool hasFifo = false;
                 for (uint32_t i = 0; i < modeCount; ++i) if (modes[i] == VK_PRESENT_MODE_FIFO_KHR) hasFifo = true;
                 if (!hasFifo) presentMode = modes[0];
+                // OpenCNC: VK8_PRESENT_MODE=immediate|mailbox presents without waiting for the
+                // display's refresh (performance measurements: the frame rate is not capped at it)
+                const char* want = std::getenv("VK8_PRESENT_MODE");
+                if (want && *want) {
+                    VkPresentModeKHR wanted = VK_PRESENT_MODE_FIFO_KHR;
+                    if (std::strcmp(want, "immediate") == 0) wanted = VK_PRESENT_MODE_IMMEDIATE_KHR;
+                    else if (std::strcmp(want, "mailbox") == 0) wanted = VK_PRESENT_MODE_MAILBOX_KHR;
+                    bool found = false;
+                    for (uint32_t i = 0; i < modeCount; ++i) if (modes[i] == wanted) found = true;
+                    if (found) presentMode = wanted;
+                    vk8::Trace("present mode %s: %s", want, found ? "used" : "not supported, FIFO");
+                }
             }
             std::free(modes);
         }

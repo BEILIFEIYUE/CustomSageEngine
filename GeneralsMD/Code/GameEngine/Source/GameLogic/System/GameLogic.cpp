@@ -46,6 +46,7 @@
 #include "Common/MapObject.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/OSDisplay.h"
+#include "Common/PerfStats.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -3763,6 +3764,7 @@ void GameLogic::update()
 
 	// update (execute) scripts
 	{
+		PerfStats::Scope perf(PerfStats::SCRIPTS);
 		TheScriptEngine->UPDATE();
 	}
 
@@ -3792,7 +3794,10 @@ void GameLogic::update()
 
 	if (generateForSolo || generateForMP)
 	{
-		m_CRC = getCRC( CRC_RECALC );
+		{
+			PerfStats::Scope perf(PerfStats::CRC);
+			m_CRC = getCRC( CRC_RECALC );
+		}
 		bool isPlayback = (TheRecorder && TheRecorder->isPlaybackMode());
 
 		GameMessage *msg = newInstance(GameMessage)(GameMessage::MSG_LOGIC_CRC);
@@ -3834,6 +3839,9 @@ void GameLogic::update()
 	{
 		processCommandList( TheCommandList );
 	}
+
+	// the update modules of the objects (-perfReport: their time)
+	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
 
 #ifdef ALLOW_NONSLEEPY_UPDATES
 	{
@@ -3904,7 +3912,10 @@ void GameLogic::update()
 				//DEBUG_LOG(("calling update %08lx (%d %d)...",update,update->friend_getNextCallFrame(),update->friend_getNextCallPhase()));
 				m_curUpdateModule = u;
 
+				const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
 				sleepLen = u->update();
+				if (perfStart != 0)
+					PerfStats::moduleUpdate(u->getModuleNameKey(), PerfStats::now() - perfStart);
 				DEBUG_ASSERTCRASH(sleepLen > 0, ("you may not return 0 from update"));
 				if (sleepLen < 1)
 					sleepLen = UPDATE_SLEEP_NONE;
@@ -3921,6 +3932,9 @@ void GameLogic::update()
 
 	validateSleepyUpdate();
 
+	if (perfObjectsStart != 0)
+		PerfStats::add(PerfStats::OBJECTS, PerfStats::now() - perfObjectsStart);
+
 	// update the Artificial Intelligence system
 	{
 		TheAI->UPDATE();
@@ -3933,6 +3947,7 @@ void GameLogic::update()
 
 	// update partition info
 	{
+		PerfStats::Scope perf(PerfStats::PARTITION);
 		ThePartitionManager->UPDATE();
 	}
 

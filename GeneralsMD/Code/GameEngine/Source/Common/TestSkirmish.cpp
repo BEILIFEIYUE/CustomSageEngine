@@ -23,6 +23,7 @@
 #include "Common/TestSkirmish.h"
 
 #include "Common/GameEngine.h"
+#include "Common/FramePacer.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
@@ -360,7 +361,16 @@ void TestSkirmish::start()
 	msg->appendIntegerArgument(GAME_SKIRMISH);
 	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
 	msg->appendIntegerArgument(0);
-	msg->appendIntegerArgument(30);
+	// the frame rate limit of the game (as the skirmish screen sets it); not with -noFPSLimit
+	if (!TheGlobalData->m_noFpsLimit)
+		msg->appendIntegerArgument(30);
+
+	// -testLogicFps: the game speed (e.g. 120 = four times as fast, the drawing keeps its own rate)
+	if (TheGlobalData->m_testLogicFps > 0 && TheFramePacer)
+	{
+		TheFramePacer->setLogicTimeScaleFps(TheGlobalData->m_testLogicFps);
+		TheFramePacer->enableLogicTimeScale(TRUE);
+	}
 
 	g_started = TRUE;
 	g_reported = FALSE;
@@ -528,6 +538,16 @@ void TestSkirmish::clientUpdate()
 		{
 			say("unknown -testAction %s", TheGlobalData->m_testAction.str());
 		}
+	}
+
+	// -testLogicFpsUntil: back to the normal game speed
+	static Bool s_normalSpeed = FALSE;
+	if (TheGlobalData->m_testLogicFps > 0 && TheGlobalData->m_testLogicFpsUntil > 0 && !s_normalSpeed
+		&& frame >= (UnsignedInt)TheGlobalData->m_testLogicFpsUntil)
+	{
+		s_normalSpeed = TRUE;
+		TheFramePacer->enableLogicTimeScale(FALSE);
+		say("normal game speed from frame %u", frame);
 	}
 
 	if (TheGlobalData->m_testHangAtFrame > 0 && frame >= (UnsignedInt)TheGlobalData->m_testHangAtFrame)

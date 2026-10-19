@@ -1070,6 +1070,7 @@ Int parseNoFPSLimit(char *args[], int num)
 {
 	TheWritableGlobalData->m_useFpsLimit = false;
 	TheWritableGlobalData->m_framesPerSecondLimit = 30000;
+	TheWritableGlobalData->m_noFpsLimit = TRUE;
 
 	return 1;
 }
@@ -1373,6 +1374,39 @@ Int parseTestHangAtFrame(char *args[], Int num)
 	return 1;
 }
 
+Int parsePerfReport(char *args[], Int num)
+{
+	// OpenCNC: performance statistics every n logic frames and for the whole game (PerfStats.h)
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_perfReport = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestLogicFps(char *args[], Int num)
+{
+	// OpenCNC: the game speed of a game started by -skirmish, in logic frames a second (30 = normal)
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testLogicFps = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestLogicFpsUntil(char *args[], Int num)
+{
+	// OpenCNC: -testLogicFps only until this logic frame, then the normal speed
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testLogicFpsUntil = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseLanTestAI(char *args[], Int num)
 {
 	if (num > 1)
@@ -1520,6 +1554,12 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-lanTest", parseLanTest },
 	{ "-lanTestAI", parseLanTestAI },
 	{ "-testHangAtFrame", parseTestHangAtFrame },
+	{ "-perfReport", parsePerfReport },
+	{ "-testLogicFps", parseTestLogicFps },
+	{ "-testLogicFpsUntil", parseTestLogicFpsUntil },
+	// OpenCNC: also in release builds, for long test runs (-skirmish with AI players only, -headless):
+	// no frame rate limit, so the logic runs as fast as it can.  Network games keep the network's pace.
+	{ "-noFPSLimit", parseNoFPSLimit },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
 	{ "-useWaveEditor", parseUseWaveEditor },
@@ -1648,7 +1688,6 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-constantDebug", parseConstantDebug },
 	{ "-seed", parseSeed },
 	{ "-noagpfix", parseIncrAGPBuf },
-	{ "-noFPSLimit", parseNoFPSLimit },
 	{ "-dumpAssetUsage", parseDumpAssetUsage },
 	{ "-jumpToFrame", parseJumpToFrame },
 	{ "-updateImages", parseUpdateImages },

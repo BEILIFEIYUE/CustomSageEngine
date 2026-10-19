@@ -1,0 +1,584 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// PerfStats.cpp -- OpenCNC: performance statistics of a game (see PerfStats.h).
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "Common/PerfStats.h"
+
+#include "Common/GameMemory.h"
+#include "Common/GlobalData.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/PlayerList.h"
+#include "GameLogic/GameLogic.h"
+
+#ifndef PSAPI_VERSION
+#define PSAPI_VERSION 2
+#endif
+#include <psapi.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <vector>
+
+namespace PerfStats
+{
+	Bool g_enabled = FALSE;
+	Bool g_modules = FALSE;
+}
+
+namespace
+{
+using namespace PerfStats;
+
+Int64 s_freq = 1;
+Int s_every = 0;
+
+/// sums over a number of logic frames
+struct Totals
+{
+	Int frames;
+	Int64 section[SECTION_COUNT];		///< ticks
+	Int64 logicMax;
+	Int64 pathfindMax;
+	Int paths;
+	Int64 cells;
+	Int64 queueSum;
+	Int queueMax;
+	Int queueWaitFrames;		///< frames that ended with requests still queued
+	Int queueFull;
+	Int zones;			///< pathfind zones computed again
+	Int clientFrames;
+	Int64 clientGapMax;
+	// the slowest logic frame
+	UnsignedInt worstFrame;
+	Int64 worstSection[SECTION_COUNT];
+	Int worstZones;
+	Int worstModuleKey;
+	Int64 worstModuleTicks;
+
+	void clear() { memset(this, 0, sizeof(*this)); }
+};
+
+Totals s_window;
+Totals s_game;
+std::vector<float> s_windowLogicMs;
+
+/// the logic frame times of the whole game, 0.1 ms buckets (the last one: 200 ms and more)
+const Int HIST_BUCKETS = 2000;
+Int s_hist[HIST_BUCKETS + 1];
+
+/// the current logic frame
+Int64 s_frame[SECTION_COUNT];
+Int s_framePaths = 0;
+Int s_frameCells = 0;
+Int s_frameQueue = 0;
+Int s_frameZones = 0;
+Int s_frameModuleKey = 0;			///< the slowest module update of the frame
+Int64 s_frameModuleTicks = 0;
+
+Bool s_measuring = FALSE;
+UnsignedInt s_firstFrame = 0;
+UnsignedInt s_lastFrame = 0;
+UnsignedInt s_windowFirstFrame = 0;
+Int64 s_gameStart = 0;
+Int64 s_windowStart = 0;
+Int64 s_lastClientFrame = 0;
+
+/// the time of the update modules by module class (whole game)
+struct ModuleTime
+{
+	Int64 ticks;
+	Int64 calls;
+	Int64 maxTicks;
+};
+std::map<Int, ModuleTime> s_modules;
+
+/// the parts of the pathfind zone computation (whole game)
+Int64 s_zonePhases[ZONE_PHASES];
+
+Real s_peakPrivateMB = 0;
+Real s_peakPoolUsedMB = 0;
+UnsignedInt s_peakObjects = 0;
+
+const char *const s_sectionNames[SECTION_COUNT] =
+{
+	"logic", "scripts", "objects", "pathfind", "players", "partition", "crc", "client"
+};
+
+double ms(Int64 ticks)
+{
+	return (double)ticks * 1000.0 / (double)s_freq;
+}
+
+void say(const char *fmt, ...)
+{
+	char buf[2048];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, args);
+	va_end(args);
+	fprintf(stderr, "[perf] %s\n", buf);
+	fflush(stderr);
+}
+
+void clearFrame()
+{
+	memset(s_frame, 0, sizeof(s_frame));
+	s_framePaths = 0;
+	s_frameCells = 0;
+	s_frameQueue = 0;
+	s_frameZones = 0;
+	s_frameModuleKey = 0;
+	s_frameModuleTicks = 0;
+}
+
+Real privateMB()
+{
+	PROCESS_MEMORY_COUNTERS_EX pmc;
+	memset(&pmc, 0, sizeof(pmc));
+	pmc.cb = sizeof(pmc);
+	if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&pmc, sizeof(pmc)))
+		return (Real)((double)pmc.PrivateUsage / (1024.0 * 1024.0));
+	return 0;
+}
+
+void poolMB(Real &usedMB, Real &totalMB)
+{
+	double used = 0;
+	double total = 0;
+	if (TheMemoryPoolFactory)
+	{
+		const Int count = TheMemoryPoolFactory->getMemoryPoolCount();
+		for (Int i = 0; i < count; ++i)
+		{
+			MemoryPool *pool = TheMemoryPoolFactory->getNthMemoryPool(i);
+			if (!pool)
+				continue;
+			const double size = pool->getAllocationSize();
+			used += size * pool->getUsedBlockCount();
+			total += size * pool->getTotalBlockCount();
+		}
+	}
+	usedMB = (Real)(used / (1024.0 * 1024.0));
+	totalMB = (Real)(total / (1024.0 * 1024.0));
+}
+
+void addFrame(Totals &t, Int64 logic)
+{
+	++t.frames;
+	for (Int s = 0; s < SECTION_COUNT; ++s)
+		if (s != CLIENT)
+			t.section[s] += s_frame[s];
+	if (logic > t.logicMax)
+	{
+		t.logicMax = logic;
+		t.worstFrame = s_lastFrame;
+		memcpy(t.worstSection, s_frame, sizeof(t.worstSection));
+		t.worstZones = s_frameZones;
+		t.worstModuleKey = s_frameModuleKey;
+		t.worstModuleTicks = s_frameModuleTicks;
+	}
+	t.pathfindMax = max(t.pathfindMax, s_frame[PATHFIND]);
+	t.paths += s_framePaths;
+	t.cells += s_frameCells;
+	t.queueSum += s_frameQueue;
+	t.queueMax = max(t.queueMax, s_frameQueue);
+	if (s_frameQueue > 0)
+		++t.queueWaitFrames;
+}
+
+/// the slowest logic frame: its sections and its slowest module update
+void reportWorst(const char *what, const Totals &t)
+{
+	char buf[512];
+	size_t len = 0;
+	Int64 parts = 0;
+	buf[0] = 0;
+	for (Int s = SCRIPTS; s < CLIENT; ++s)
+	{
+		parts += t.worstSection[s];
+		len += snprintf(buf + len, sizeof(buf) - min(len, sizeof(buf)), "%s=%.2f ", s_sectionNames[s], ms(t.worstSection[s]));
+	}
+	snprintf(buf + min(len, sizeof(buf)), sizeof(buf) - min(len, sizeof(buf)), "other=%.2f", ms(t.worstSection[LOGIC] - parts));
+	say("%s frame=%u logic=%.2f %s zones=%d module=%s module_ms=%.2f", what, t.worstFrame, ms(t.logicMax), buf,
+		t.worstZones, t.worstModuleKey && TheNameKeyGenerator ? TheNameKeyGenerator->keyToName((NameKeyType)t.worstModuleKey).str() : "-",
+		ms(t.worstModuleTicks));
+}
+
+/// "scripts=0.41 objects=..." averages per logic frame
+void sectionAverages(const Totals &t, char *buf, size_t size)
+{
+	const double frames = t.frames > 0 ? t.frames : 1;
+	Int64 parts = 0;
+	size_t len = 0;
+	buf[0] = 0;
+	for (Int s = SCRIPTS; s < CLIENT; ++s)
+	{
+		parts += t.section[s];
+		len += snprintf(buf + len, size - min(len, size), "%s=%.2f ", s_sectionNames[s], ms(t.section[s]) / frames);
+	}
+	snprintf(buf + min(len, size), size - min(len, size), "other=%.2f", ms(t.section[LOGIC] - parts) / frames);
+}
+
+void start(UnsignedInt frame)
+{
+	s_measuring = TRUE;
+	s_window.clear();
+	s_game.clear();
+	s_windowLogicMs.clear();
+	memset(s_hist, 0, sizeof(s_hist));
+	s_firstFrame = frame;
+	s_lastFrame = frame;
+	s_windowFirstFrame = frame;
+	s_gameStart = s_windowStart = s_lastClientFrame = now();
+	s_peakPrivateMB = 0;
+	s_peakPoolUsedMB = 0;
+	s_peakObjects = 0;
+	s_modules.clear();
+	memset(s_zonePhases, 0, sizeof(s_zonePhases));
+	say("start map=%s players=%d frame=%u every=%d", TheGlobalData->m_mapName.str(),
+		ThePlayerList ? ThePlayerList->getPlayerCount() : 0, frame, s_every);
+}
+
+void reportWindow(UnsignedInt frame)
+{
+	const Int64 t = now();
+	const double wall = ms(t - s_windowStart) / 1000.0;
+	const Int n = max(1, s_window.frames);
+
+	std::vector<float> sorted(s_windowLogicMs);
+	std::sort(sorted.begin(), sorted.end());
+	const double p99 = sorted.empty() ? 0.0 : sorted[(size_t)(0.99 * (sorted.size() - 1))];
+
+	const UnsignedInt objects = TheGameLogic->getObjectCount();
+	const Real priv = privateMB();
+	Real poolUsed, poolTotal;
+	poolMB(poolUsed, poolTotal);
+	s_peakObjects = max(s_peakObjects, objects);
+	s_peakPrivateMB = max(s_peakPrivateMB, priv);
+	s_peakPoolUsedMB = max(s_peakPoolUsedMB, poolUsed);
+
+	char sections[512];
+	sectionAverages(s_window, sections, sizeof(sections));
+	say("frame=%u frames=%d wall_s=%.1f logic_fps=%.1f logic_avg=%.2f logic_p99=%.2f logic_max=%.2f %s "
+		"pathfind_max=%.2f paths=%d cells_avg=%.0f queue_avg=%.1f queue_max=%d queue_wait=%d queue_full=%d zones=%d "
+		"client_frames=%d client_fps=%.1f client_avg=%.2f client_gap_max=%.1f objs=%u private_mb=%.0f pool_used_mb=%.0f pool_mb=%.0f",
+		frame, s_window.frames, wall, wall > 0 ? s_window.frames / wall : 0.0,
+		ms(s_window.section[LOGIC]) / n, p99, ms(s_window.logicMax), sections,
+		ms(s_window.pathfindMax), s_window.paths, (double)s_window.cells / n, (double)s_window.queueSum / n,
+		s_window.queueMax, s_window.queueWaitFrames, s_window.queueFull, s_window.zones,
+		s_window.clientFrames, wall > 0 ? s_window.clientFrames / wall : 0.0,
+		s_window.clientFrames > 0 ? ms(s_window.section[CLIENT]) / s_window.clientFrames : 0.0,
+		ms(s_window.clientGapMax), objects, priv, poolUsed, poolTotal);
+	reportWorst("worst", s_window);
+
+	s_window.clear();
+	s_windowLogicMs.clear();
+	s_windowFirstFrame = frame;
+	s_windowStart = t;
+}
+
+double histPercentile(double q)
+{
+	Int total = 0;
+	for (Int i = 0; i <= HIST_BUCKETS; ++i)
+		total += s_hist[i];
+	if (total == 0)
+		return 0;
+	const Int wanted = (Int)(q * total + 0.5);
+	Int sum = 0;
+	for (Int i = 0; i <= HIST_BUCKETS; ++i)
+	{
+		sum += s_hist[i];
+		if (sum >= max(1, wanted))
+			return (i + 1) * 0.1;
+	}
+	return HIST_BUCKETS * 0.1;
+}
+
+struct ModuleUse
+{
+	Int key;
+	ModuleTime time;
+};
+
+bool byTime(const ModuleUse &a, const ModuleUse &b)
+{
+	return a.time.ticks > b.time.ticks;
+}
+
+struct PoolUse
+{
+	const char *name;
+	double peakMB;
+	double usedMB;
+	double totalMB;
+	Int initial;
+	Int total;
+};
+
+bool byPeak(const PoolUse &a, const PoolUse &b)
+{
+	return a.peakMB > b.peakMB;
+}
+
+void reportSummary()
+{
+	const Int64 t = now();
+	const double wall = ms(t - s_gameStart) / 1000.0;
+	const Int n = max(1, s_game.frames);
+	Int over16 = 0;
+	Int over33 = 0;
+	for (Int i = 0; i <= HIST_BUCKETS; ++i)
+	{
+		if (i >= 160)
+			over16 += s_hist[i];
+		if (i >= 330)
+			over33 += s_hist[i];
+	}
+	s_peakPrivateMB = max(s_peakPrivateMB, privateMB());
+
+	char sections[512];
+	sectionAverages(s_game, sections, sizeof(sections));
+	say("summary map=%s players=%d frames=%d first=%u last=%u game_s=%.1f wall_s=%.1f logic_fps=%.1f",
+		TheGlobalData->m_mapName.str(), ThePlayerList ? ThePlayerList->getPlayerCount() : 0, s_game.frames,
+		s_firstFrame, s_lastFrame, s_game.frames / 30.0, wall, wall > 0 ? s_game.frames / wall : 0.0);
+	say("summary logic_avg=%.2f logic_p50=%.1f logic_p99=%.1f logic_p999=%.1f logic_max=%.2f over16=%d over33=%d %s pathfind_max=%.2f",
+		ms(s_game.section[LOGIC]) / n, histPercentile(0.5), histPercentile(0.99), histPercentile(0.999),
+		ms(s_game.logicMax), over16, over33, sections, ms(s_game.pathfindMax));
+	reportWorst("summary worst", s_game);
+	if (s_game.zones > 0)
+	{
+		const double z = s_game.zones;
+		say("summary zones=%d zones_avg_ms=%.2f blocks=%.2f collapse=%.2f block_zones=%.2f hierarchy=%.2f flatten=%.2f",
+			s_game.zones, (ms(s_zonePhases[0]) + ms(s_zonePhases[1]) + ms(s_zonePhases[2]) + ms(s_zonePhases[3]) + ms(s_zonePhases[4])) / z,
+			ms(s_zonePhases[0]) / z, ms(s_zonePhases[1]) / z, ms(s_zonePhases[2]) / z, ms(s_zonePhases[3]) / z, ms(s_zonePhases[4]) / z);
+	}
+	say("summary paths=%d cells_avg=%.0f queue_avg=%.1f queue_max=%d queue_wait=%d queue_full=%d zones=%d",
+		s_game.paths, (double)s_game.cells / n, (double)s_game.queueSum / n, s_game.queueMax,
+		s_game.queueWaitFrames, s_game.queueFull, s_game.zones);
+	say("summary client_frames=%d client_fps=%.1f client_avg=%.2f client_gap_max=%.1f peak_objects=%u peak_private_mb=%.0f peak_pool_used_mb=%.0f",
+		s_game.clientFrames, wall > 0 ? s_game.clientFrames / wall : 0.0,
+		s_game.clientFrames > 0 ? ms(s_game.section[CLIENT]) / s_game.clientFrames : 0.0,
+		ms(s_game.clientGapMax), s_peakObjects, s_peakPrivateMB, s_peakPoolUsedMB);
+
+	// the update modules that take the most time
+	{
+		std::vector<ModuleUse> modules;
+		for (std::map<Int, ModuleTime>::const_iterator it = s_modules.begin(); it != s_modules.end(); ++it)
+		{
+			ModuleUse use;
+			use.key = it->first;
+			use.time = it->second;
+			modules.push_back(use);
+		}
+		std::sort(modules.begin(), modules.end(), byTime);
+		for (size_t i = 0; i < modules.size() && i < 15; ++i)
+		{
+			const ModuleTime &m = modules[i].time;
+			say("module name=%s ms_per_frame=%.3f calls_per_frame=%.1f us_per_call=%.2f max_ms=%.2f",
+				TheNameKeyGenerator ? TheNameKeyGenerator->keyToName((NameKeyType)modules[i].key).str() : "?",
+				ms(m.ticks) / n, (double)m.calls / n, m.calls > 0 ? ms(m.ticks) * 1000.0 / m.calls : 0.0, ms(m.maxTicks));
+		}
+	}
+
+	// the memory pools that use the most
+	if (TheMemoryPoolFactory)
+	{
+		std::vector<PoolUse> pools;
+		const Int count = TheMemoryPoolFactory->getMemoryPoolCount();
+		for (Int i = 0; i < count; ++i)
+		{
+			MemoryPool *pool = TheMemoryPoolFactory->getNthMemoryPool(i);
+			if (!pool)
+				continue;
+			const double size = pool->getAllocationSize() / (1024.0 * 1024.0);
+			PoolUse use;
+			use.name = pool->getPoolName();
+			use.peakMB = size * pool->getPeakBlockCount();
+			use.usedMB = size * pool->getUsedBlockCount();
+			use.totalMB = size * pool->getTotalBlockCount();
+			use.initial = pool->getInitialBlockCount();
+			use.total = pool->getTotalBlockCount();
+			pools.push_back(use);
+		}
+		std::sort(pools.begin(), pools.end(), byPeak);
+		Int grown = 0;
+		for (size_t i = 0; i < pools.size(); ++i)
+			if (pools[i].total > pools[i].initial)
+				++grown;
+		say("summary pools=%d grown=%d", (Int)pools.size(), grown);
+		for (size_t i = 0; i < pools.size() && i < 10; ++i)
+		{
+			say("pool name=%s peak_mb=%.2f used_mb=%.2f total_mb=%.2f blocks=%d initial=%d",
+				pools[i].name ? pools[i].name : "?", pools[i].peakMB, pools[i].usedMB, pools[i].totalMB,
+				pools[i].total, pools[i].initial);
+		}
+	}
+	s_measuring = FALSE;
+}
+
+} // namespace
+
+void PerfStats::init()
+{
+	LARGE_INTEGER freq;
+	if (QueryPerformanceFrequency(&freq) && freq.QuadPart > 0)
+		s_freq = freq.QuadPart;
+	s_every = TheGlobalData ? TheGlobalData->m_perfReport : 0;
+	g_enabled = s_every > 0;
+	g_modules = g_enabled && getenv("GGC_PERF_MODULES") != nullptr;
+	clearFrame();
+}
+
+Int64 PerfStats::now()
+{
+	LARGE_INTEGER t;
+	QueryPerformanceCounter(&t);
+	return t.QuadPart;
+}
+
+void PerfStats::add(Section section, Int64 ticks)
+{
+	if (section == CLIENT)
+	{
+		if (s_measuring)
+		{
+			s_window.section[CLIENT] += ticks;
+			s_game.section[CLIENT] += ticks;
+		}
+		return;
+	}
+	s_frame[section] += ticks;
+}
+
+void PerfStats::moduleUpdate(Int moduleNameKey, Int64 ticks)
+{
+	if (!s_measuring)
+		return;
+	ModuleTime &m = s_modules[moduleNameKey];
+	m.ticks += ticks;
+	++m.calls;
+	if (ticks > m.maxTicks)
+		m.maxTicks = ticks;
+	if (ticks > s_frameModuleTicks)
+	{
+		s_frameModuleTicks = ticks;
+		s_frameModuleKey = moduleNameKey;
+	}
+}
+
+void PerfStats::pathfindQueue(Int pathsFound, Int cellsExamined, Int stillQueued)
+{
+	if (!g_enabled)
+		return;
+	s_framePaths += pathsFound;
+	s_frameCells += cellsExamined;
+	s_frameQueue = stillQueued;
+}
+
+void PerfStats::pathfindQueueFull()
+{
+	if (!g_enabled || !s_measuring)
+		return;
+	++s_window.queueFull;
+	++s_game.queueFull;
+}
+
+void PerfStats::pathfindZones()
+{
+	if (!g_enabled || !s_measuring)
+		return;
+	++s_window.zones;
+	++s_game.zones;
+	++s_frameZones;
+}
+
+void PerfStats::zonePhase(Int phase, Int64 ticks)
+{
+	if (!g_enabled || !s_measuring || phase < 0 || phase >= ZONE_PHASES)
+		return;
+	s_zonePhases[phase] += ticks;
+}
+
+void PerfStats::logicFrameDone()
+{
+	if (!g_enabled)
+		return;
+	const Bool inGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
+		&& !TheGameLogic->isLoadingMap() && !TheGameLogic->isLoadingSave();
+	if (!inGame)
+	{
+		if (s_measuring)
+			reportSummary();
+		clearFrame();
+		return;
+	}
+
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (!s_measuring)
+	{
+		// the frame in which the map loaded is not counted
+		start(frame);
+		clearFrame();
+		return;
+	}
+	if (frame == s_lastFrame)
+	{
+		// no logic step (time frozen by a script)
+		clearFrame();
+		return;
+	}
+	s_lastFrame = frame;
+
+	const Int64 logic = s_frame[LOGIC];
+	addFrame(s_window, logic);
+	addFrame(s_game, logic);
+	const double logicMs = ms(logic);
+	s_windowLogicMs.push_back((float)logicMs);
+	s_hist[min(HIST_BUCKETS, (Int)(logicMs * 10.0))]++;
+
+	if (s_every > 0 && frame % s_every == 0)
+		reportWindow(frame);
+	clearFrame();
+}
+
+void PerfStats::clientFrameDone()
+{
+	if (!g_enabled || !s_measuring)
+		return;
+	const Int64 t = now();
+	const Int64 gap = t - s_lastClientFrame;
+	s_lastClientFrame = t;
+	++s_window.clientFrames;
+	++s_game.clientFrames;
+	s_window.clientGapMax = max(s_window.clientGapMax, gap);
+	s_game.clientGapMax = max(s_game.clientGapMax, gap);
+}
+
+void PerfStats::shutdown()
+{
+	if (g_enabled && s_measuring)
+		reportSummary();
+}

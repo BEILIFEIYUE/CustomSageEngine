@@ -30,6 +30,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 
+#include "Common/PerfStats.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/CRCDebug.h"
@@ -1959,6 +1960,7 @@ Bool Pathfinder::queueForPath(ObjectID id)
 	}
 	if (nextSlot==m_queuePRHead) {
 		DEBUG_CRASH(("Ran out of pathfind queue slots."));
+		PerfStats::pathfindQueueFull();
 		return false;
 	}
 	m_queuedPathfindRequests[m_queuePRTail] = id;
@@ -2172,6 +2174,7 @@ void Pathfinder::processPathfindQueue()
 
 	if (m_zoneManager.needToCalculateZones()) {
 		m_zoneManager.calculateZones(m_map, m_layers, m_extent);
+		PerfStats::pathfindZones();	// -perfReport: count it (reads only)
 		return;
 	}
 
@@ -2209,6 +2212,9 @@ void Pathfinder::processPathfindQueue()
 		PROFILER_PLOT("PathfindCells", (double)m_cumulativeCellsAllocated);
 		PROFILER_PLOT("PathfindPaths", (double)pathsFound);
 	}
+	// -perfReport: what the queue did this frame (reads only)
+	PerfStats::pathfindQueue(pathsFound, m_cumulativeCellsAllocated,
+		(m_queuePRTail - m_queuePRHead + PATHFIND_QUEUE_LEN) % PATHFIND_QUEUE_LEN);
 #ifdef DEBUG_QPF
 	if (pathsFound>0) {
 #ifdef DEBUG_LOGGING

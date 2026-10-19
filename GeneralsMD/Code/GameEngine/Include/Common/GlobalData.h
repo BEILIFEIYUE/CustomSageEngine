@@ -604,6 +604,10 @@ public:
 	AsciiString m_lanTestMap;		///< -lanTest host: the map
 	Int m_lanTestAI;				///< -lanTestAI: the host also adds this many hard AI players
 	Int m_testHangAtFrame;			///< -testHangAtFrame: stop responding at this logic frame (network test)
+	Int m_perfReport;				///< -perfReport: performance statistics every n logic frames (PerfStats.h)
+	Bool m_noFpsLimit;				///< -noFPSLimit given (a game started by -skirmish then sets no limit either)
+	Int m_testLogicFps;				///< -testLogicFps: logic frames a second (game speed) of a game started by -skirmish ...
+	Int m_testLogicFpsUntil;		///< ... until this logic frame (then the normal speed again), 0 = the whole game
 
 	//-allAdvice feature
 	//Bool m_allAdvice;

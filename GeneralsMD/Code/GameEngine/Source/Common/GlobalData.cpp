@@ -653,6 +653,10 @@ GlobalData::GlobalData()
 	m_lanTestPlayers = 0;
 	m_lanTestAI = 0;
 	m_testHangAtFrame = 0;
+	m_perfReport = 0;
+	m_noFpsLimit = FALSE;
+	m_testLogicFps = 0;
+	m_testLogicFpsUntil = 0;
 	m_windowed = 0;
 	m_xResolution = DEFAULT_DISPLAY_WIDTH;
 	m_yResolution = DEFAULT_DISPLAY_HEIGHT;

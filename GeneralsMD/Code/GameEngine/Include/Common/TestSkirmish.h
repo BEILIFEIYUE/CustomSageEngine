@@ -32,6 +32,15 @@
 //   -skirmishSeed <n>          game seed (default 1234)
 //   -skirmishReport <n>        every n logic frames, each playing player's buildings, other
 //                              objects and money ([skirmish] lines on stderr)
+//   -perfReport <n>            performance statistics every n logic frames and for the whole game
+//                              ([perf] lines on stderr, see PerfStats.h)
+//   -testLogicFps <n>          game speed in logic frames a second (30 = normal; with -renderFps the
+//                              drawing keeps its own rate), e.g. to reach a late game state sooner
+//   -testLogicFpsUntil <n>     ... until logic frame n, then the normal speed (to measure from there)
+//   -noFPSLimit                (also in release builds) no frame rate limit: with -headless and AI
+//                              players only, the game runs as fast as it can.  E.g. 30 minutes of 6v6:
+//                              -headless -noFPSLimit -skirmish death_valley_12 -skirmishObserve
+//                              -skirmishAI 12 -skirmishTeams 2 -perfReport 1800 -testQuitAtFrame 54000
 //
 // Test hooks (any game):
 //   -testSaveAtFrame <n>       save the game as test_frame<n>.sav when logic frame n is reached

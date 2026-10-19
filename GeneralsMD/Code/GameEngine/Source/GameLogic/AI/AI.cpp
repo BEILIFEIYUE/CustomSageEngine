@@ -29,6 +29,7 @@
 
 #include "Common/CRCDebug.h"
 #include "Common/GameState.h"
+#include "Common/PerfStats.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -356,10 +357,14 @@ void AI::reset()
 void AI::update()
 {
 	// Do pathfinding.
-	m_pathfinder->processPathfindQueue();
+	{
+		PerfStats::Scope perf(PerfStats::PATHFIND);
+		m_pathfinder->processPathfindQueue();
+	}
 
 	// run player updates
 	{
+		PerfStats::Scope perf(PerfStats::PLAYERS);
 		ThePlayerList->UPDATE();
 	}
 
