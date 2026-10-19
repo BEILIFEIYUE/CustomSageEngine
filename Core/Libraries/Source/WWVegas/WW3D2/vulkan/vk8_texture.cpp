@@ -11,6 +11,7 @@
 //   * Destruction is deferred until no in-flight frame can still use the image.
 // ---------------------------------------------------------------------------
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "vk8_internal.h"
@@ -488,6 +489,9 @@ VkSampler vk8::GetSampler(const VK8_TextureStage& s)
     const bool aniso = g.enabledFeatures.samplerAnisotropy &&
                        (s.minFilter == 3 || s.magFilter == 3) && s.maxAnisotropy > 1;
     float bias = s.mipLodBias;
+    // Render scale: the scene's textures are sampled as at the window's size (the
+    // upscaling brings the detail back); the interface's are not affected.
+    if (g.frameInScene && g.frameScaled) bias += std::log2(TargetScaleX());
     uint32_t biasBits;
     std::memcpy(&biasBits, &bias, sizeof(biasBits));
 

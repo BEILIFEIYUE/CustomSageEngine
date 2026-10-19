@@ -12,6 +12,13 @@
 //
 // Inputs: this frame's scene colour, depth and motion, the previous history.
 // Output: the new history (also what goes on the screen, via post_resolve).
+//
+// Render scale (TAAU): the scene may be drawn smaller than the window, into the
+// top-left part of the scene images (render.zw pixels); the history is at the
+// window's size.  Each window pixel then takes the scene samples around the
+// point it covers, weighted by their distance to it, and the jitter moves the
+// samples over the window pixels from frame to frame, so the history gathers
+// the full resolution.
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 
@@ -28,6 +35,7 @@ layout(push_constant) uniform Params {
     vec4 control;    // x: history usable, y: weight of the current frame, z: clip box size (sigmas),
                      // w: reconstruction filter falloff (0 = none)
     vec4 debug;      // x: 1 = show the motion target instead (VK8_TAA_DEBUG)
+    vec4 render;     // xy: scene pixels per window pixel (1, 1 = no render scale), zw: scene size in pixels
 } pc;
 
 vec3 toYCoCg(vec3 c)
@@ -79,8 +87,14 @@ vec3 clipToBox(vec3 lo, vec3 hi, vec3 c)
 
 void main()
 {
-    ivec2 size = textureSize(sceneColor, 0);
-    ivec2 pix  = ivec2(gl_FragCoord.xy);
+    ivec2 outPix = ivec2(gl_FragCoord.xy);            // window pixel (history)
+    ivec2 size   = ivec2(pc.render.zw);               // scene pixels in use
+    bool  scaled = pc.render.x < 1.0 || pc.render.y < 1.0;
+    // This window pixel's centre in scene pixels (pixel centres on integers in
+    // both), and the scene sample nearest to it (a sample was taken at its pixel
+    // centre minus the jitter).  Without render scale: the same pixel.
+    vec2  center = vec2(outPix) * pc.render.xy;
+    ivec2 pix    = scaled ? clamp(ivec2(floor(center + pc.frame.zw + 0.5)), ivec2(0), size - 1) : outPix;
 
     // 3x3 neighbourhood of this frame: colour statistics for the clip box, the
     // closest depth (so moving edges are reprojected with the object in front)
@@ -88,10 +102,13 @@ void main()
     // their pixel centre minus the jitter; with a filter (control.w > 0) they
     // are weighted by their distance to this pixel's centre, which steadies the
     // result, otherwise the pixel's own sample is used as it is (sharpest).
+    // With render scale the filter is always used, with distances in window
+    // pixels, and the current frame counts for less where its nearest sample is
+    // far from the pixel (the history holds the detail gathered over the frames).
     vec3 m1 = vec3(0.0), m2 = vec3(0.0);
     vec3 lo = vec3(1e9), hi = vec3(-1e9);
     vec3 filtered = vec3(0.0);
-    float wsum = 0.0;
+    float wsum = 0.0, wmax = 0.0;
     float closest = 1.0;
     ivec2 closestPix = pix;
     for (int y = -1; y <= 1; ++y) {
@@ -102,23 +119,25 @@ void main()
             m2 += c * c;
             lo = min(lo, c);
             hi = max(hi, c);
-            vec2 d = vec2(x, y) - pc.frame.zw;
+            vec2 d = vec2(pix + ivec2(x, y)) - pc.frame.zw - center;
+            if (scaled) d /= pc.render.xy;
             float w = exp(-pc.control.w * dot(d, d));
             filtered += c * w;
             wsum += w;
+            wmax = max(wmax, w);
             float z = texelFetch(sceneDepth, q, 0).r;
             if (z < closest) { closest = z; closestPix = q; }
         }
     }
-    vec3 current = pc.control.w > 0.0 ? filtered / wsum
-                                      : toYCoCg(texelFetch(sceneColor, pix, 0).rgb);
+    vec3 current = (pc.control.w > 0.0 || scaled) ? filtered / max(wsum, 1e-6)
+                                                  : toYCoCg(texelFetch(sceneColor, pix, 0).rgb);
 
     vec3 result = current;
     if (pc.control.x > 0.5) {
-        vec2 uv = (vec2(pix) + 0.5) * pc.frame.xy;
+        vec2 uv = (vec2(outPix) + 0.5) * pc.frame.xy;
         vec4 prev = pc.reproject * vec4(uv, closest, 1.0);
         vec2 prevUv = prev.w > 0.0 ? prev.xy / prev.w : vec2(-1.0);
-        prevUv += texelFetch(sceneMotion, closestPix, 0).xy * pc.frame.xy;
+        prevUv += texelFetch(sceneMotion, closestPix, 0).xy / pc.render.zw;   // motion in scene pixels
         if (all(greaterThanEqual(prevUv, vec2(0.0))) && all(lessThanEqual(prevUv, vec2(1.0)))) {
             vec3 history = toYCoCg(sampleHistory(prevUv));
 
@@ -134,6 +153,7 @@ void main()
             // inverse brightness so single bright samples do not flicker.
             float motion = length((prevUv - uv) / pc.frame.xy);
             float alpha  = clamp(pc.control.y + 0.15 * clamp(motion / 16.0, 0.0, 1.0), 0.0, 1.0);
+            if (scaled) alpha *= max(wmax, 0.25);
             float wc = alpha / (1.0 + current.x);
             float wh = (1.0 - alpha) / (1.0 + history.x);
             result = (current * wc + history * wh) / (wc + wh);

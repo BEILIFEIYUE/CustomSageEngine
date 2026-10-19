@@ -778,6 +778,23 @@ static void applyAntiAliasingOption()
 	GfxSetAntiAliasing(antiAliasingModeFromString(choice));
 }
 
+// applyRenderScaleOption =====================================================
+/** -renderScale on the command line, else RenderScale in Options.ini (0.5 .. 1; the 3D scene's size
+  * relative to the window, brought up to the window's size by temporal AA). */
+//=============================================================================
+static void applyRenderScaleOption()
+{
+	Real scale = TheGlobalData->m_renderScale;
+	if (scale <= 0.0f)
+	{
+		OptionPreferences prefs;
+		OptionPreferences::const_iterator it = prefs.find("RenderScale");
+		if (it != prefs.end())
+			scale = (Real)atof(it->second.str());
+	}
+	GfxSetRenderScale(scale > 0.0f ? scale : 1.0f);
+}
+
 //=============================================================================
 void W3DDisplay::setAntiAliasing( const char *mode )
 {
@@ -890,6 +907,7 @@ void W3DDisplay::init()
 
 		setWindowed( TheGlobalData->m_windowed );
 		applyAntiAliasingOption();
+		applyRenderScaleOption();
 
 		// create a 2D renderer helper
 		m_2DRender = NEW Render2DClass;

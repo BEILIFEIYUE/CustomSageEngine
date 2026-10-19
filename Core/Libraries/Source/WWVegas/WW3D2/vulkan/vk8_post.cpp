@@ -18,7 +18,15 @@
 // moved, the motion their draws wrote into the scene pass's second colour
 // attachment (g.motionImage).  Two history images alternate: one is read, the
 // other written.
+//
+// Render scale (VK8_SetRenderScale, temporal AA only): the scene is drawn into
+// the top-left g.renderExtent of the scene images (viewports and scissors scaled
+// in vk8_draw.cpp / vk8_program.cpp, texture LOD biased in vk8_texture.cpp) and
+// the TAA pass, writing the window-sized history, brings it up to the window's
+// size (TAAU).  The jitter is in scene pixels and has more positions per cycle
+// the smaller the scene.
 // ---------------------------------------------------------------------------
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -123,8 +131,9 @@ struct TaaParams {
     float frame[4];
     float control[4];
     float debug[4];
+    float render[4];    // scene pixels per window pixel (x, y), scene size in pixels (z, w)
 };
-static_assert(sizeof(TaaParams) == 112, "TaaParams must match post_taa.frag");
+static_assert(sizeof(TaaParams) == 128, "TaaParams must match post_taa.frag");
 
 struct ResolveParams {
     float params[4];
@@ -686,6 +695,11 @@ bool RecordTaa(VkCommandBuffer cmd)
     params.control[2] = kTaaClipSigmas;
     params.control[3] = Tuning().filter;
     params.debug[0]   = Tuning().debug;
+    const VkExtent2D scene = g.frameScaled ? g.renderExtent : g.extent;
+    params.render[0]  = (float)scene.width / (float)g.extent.width;
+    params.render[1]  = (float)scene.height / (float)g.extent.height;
+    params.render[2]  = (float)scene.width;
+    params.render[3]  = (float)scene.height;
 
     ImageBarrier(cmd, g.depthImage, DepthAspect(), 0, 1, 1,
                  VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
@@ -717,6 +731,8 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     p.smaaFrame = false;
     g.motionPass = false;
     g.jitter[0] = g.jitter[1] = 0.0f;
+    g.frameScaled = false;
+    g.renderExtent = g.extent;
     // Give the memory of a mode no longer used back.
     if (g.aaMode != VK8_AA_TAA && p.taaExtent.width != 0) DestroyTaaTargets();
     if (g.aaMode != VK8_AA_SMAA && p.smaaExtent.width != 0) DestroySmaaTargets();
@@ -740,7 +756,22 @@ void vk8::PostBeginFrame(VkCommandBuffer cmd)
     }
     p.taaFrame = true;
     g.motionPass = g.enabledFeatures.independentBlend == VK_TRUE;
-    const unsigned phase = 1 + (p.jitterIndex++ % kJitterPhases);
+    // Render scale: the scene is drawn smaller and the TAA pass brings it up.
+    if (g.renderScale < 0.999f) {
+        g.renderExtent.width  = std::max(1u, (uint32_t)((float)g.extent.width * g.renderScale + 0.5f));
+        g.renderExtent.height = std::max(1u, (uint32_t)((float)g.extent.height * g.renderScale + 0.5f));
+        g.frameScaled = g.renderExtent.width < g.extent.width || g.renderExtent.height < g.extent.height;
+        if (!g.frameScaled) g.renderExtent = g.extent;
+    }
+    // Every window pixel should be met by samples over a cycle: the smaller the
+    // scene, the more jitter positions (8 per scene pixel's area).
+    unsigned phases = kJitterPhases;
+    if (g.frameScaled) {
+        const float area = ((float)g.renderExtent.width / (float)g.extent.width) *
+                           ((float)g.renderExtent.height / (float)g.extent.height);
+        phases = std::min(64u, (unsigned)std::ceil((float)kJitterPhases / area));
+    }
+    const unsigned phase = 1 + (p.jitterIndex++ % phases);
     g.jitter[0] = Halton(phase, 2) - 0.5f;
     g.jitter[1] = Halton(phase, 3) - 0.5f;
 }
@@ -813,6 +844,8 @@ void vk8::RecordPostProcess(VkCommandBuffer cmd)
         if (p.mode == kPostTaa) {
             set = p.resolveSet[p.shown];
             push[0] = Tuning().sharpen;
+            // Render scale: sharpen more the smaller the scene was drawn.
+            if (g.frameScaled) push[0] = std::min(1.0f, push[0] + (1.0f - (float)g.renderExtent.width / (float)g.extent.width));
         } else {
             BindSceneView();
             set = p.sceneSet;
@@ -888,6 +921,17 @@ extern "C" void VK8_SetAntiAliasing(int mode)
 extern "C" int VK8_GetAntiAliasing(void)
 {
     return g.aaMode;
+}
+
+extern "C" void VK8_SetRenderScale(float scale)
+{
+    if (!(scale > 0.0f)) scale = 1.0f;   // (NaN too)
+    g.renderScale = std::min(1.0f, std::max(0.5f, scale));
+}
+
+extern "C" float VK8_GetRenderScale(void)
+{
+    return g.renderScale;
 }
 
 extern "C" int VK8_AntiAliasingAvailable(int mode)

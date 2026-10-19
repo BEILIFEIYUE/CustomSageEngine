@@ -485,14 +485,14 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     g.boundSet = VK_NULL_HANDLE;
     g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
 
+    // render scale and temporal AA jitter as in vk8_draw.cpp
+    const float sx = TargetScaleX(), sy = TargetScaleY();
     VkViewport vp = {};
-    vp.x = (float)vx; vp.y = (float)vy; vp.width = (float)vw; vp.height = (float)vh;
+    vp.x = (float)vx * sx; vp.y = (float)vy * sy; vp.width = (float)vw * sx; vp.height = (float)vh * sy;
     vp.minDepth = minZ; vp.maxDepth = maxZ;
-    if (g.frameInScene) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }   // temporal AA (vk8_draw.cpp)
+    if (g.frameInScene) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
-    VkRect2D scissor = {};
-    scissor.offset.x = (int32_t)vx; scissor.offset.y = (int32_t)vy;
-    scissor.extent.width = vw; scissor.extent.height = vh;
+    VkRect2D scissor = TargetRect((int)vx, (int)vy, (int)(vx + vw), (int)(vy + vh));
     g_api.CmdSetScissor(cmd, 0, 1, &scissor);
 
     VkBuffer buffers[2] = { gvb ? gvb->buffer : g.ring, g.ring };

@@ -1455,7 +1455,8 @@ bool vk8::BeginFrame(void)
 
     VkRenderingInfo ri = {};
     ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    ri.renderArea.extent    = g.extent;
+    // Render scale: the scene is drawn into the top-left renderExtent of the images.
+    ri.renderArea.extent    = g.frameScaled ? g.renderExtent : g.extent;
     ri.layerCount           = 1;
     ri.colorAttachmentCount = g.motionPass ? 2u : 1u;
     ri.pColorAttachments    = colors;
@@ -1543,6 +1544,13 @@ static void CompositeScene(void)
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
     depth.storeOp     = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    if (g.frameScaled) {
+        // Render scale: the scene's depth covers only part of the buffer, at
+        // another scale; the interface (2D, no depth test) starts from a cleared one.
+        depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depth.clearValue.depthStencil.depth   = 1.0f;
+        depth.clearValue.depthStencil.stencil = 0;
+    }
     VkRenderingInfo ri = {};
     ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
     ri.renderArea.extent    = g.extent;
@@ -1969,26 +1977,19 @@ static void ClearImpl(unsigned flags, unsigned d3dColor, float z, unsigned stenc
     }
     if (attCount == 0) return;
 
+    // (render scale: inside the scene's part of the images, scaled)
     VkClearRect whole = {};
-    whole.rect.extent = g.extent;
+    whole.rect.extent = TargetExtent();
     whole.layerCount  = 1;
     if (count == 0) {
         g_api.CmdClearAttachments(g.frameCmd, attCount, atts, 1, &whole);
         return;
     }
     for (unsigned i = 0; i < count; ++i) {
-        int x0 = rects[i].x, y0 = rects[i].y;
-        int x1 = x0 + (int)rects[i].width, y1 = y0 + (int)rects[i].height;
-        if (x0 < 0) x0 = 0;
-        if (y0 < 0) y0 = 0;
-        if (x1 > (int)g.extent.width)  x1 = (int)g.extent.width;
-        if (y1 > (int)g.extent.height) y1 = (int)g.extent.height;
-        if (x1 <= x0 || y1 <= y0) continue;
+        const int x0 = rects[i].x, y0 = rects[i].y;
         VkClearRect r = {};
-        r.rect.offset.x = x0;
-        r.rect.offset.y = y0;
-        r.rect.extent.width  = (uint32_t)(x1 - x0);
-        r.rect.extent.height = (uint32_t)(y1 - y0);
+        r.rect = TargetRect(x0, y0, x0 + (int)rects[i].width, y0 + (int)rects[i].height);
+        if (r.rect.extent.width == 0) continue;
         r.layerCount = 1;
         g_api.CmdClearAttachments(g.frameCmd, attCount, atts, 1, &r);
     }

@@ -426,10 +426,15 @@ void FillUniforms(const VK8_DrawCall& c, unsigned vx, unsigned vy, unsigned vw, 
     std::memset(u, 0, sizeof(*u));
     std::memcpy(u->wvp, c.wvp, sizeof(u->wvp));
     std::memcpy(u->wv, c.worldView, sizeof(u->wv));
-    u->viewport[0] = (float)vx;
-    u->viewport[1] = (float)vy;
-    u->viewport[2] = 2.0f / (float)vw;
-    u->viewport[3] = 2.0f / (float)vh;
+    // The viewport in pixels of the target: the half-pixel shift and the motion
+    // are in those pixels (render scale: the scene's).  Vertices already in window
+    // pixels (XYZRHW) are converted with the viewport in window pixels.
+    const bool screen = c.layout.positionType == VK8_POSITION_XYZRHW;
+    const float sx = screen ? 1.0f : TargetScaleX(), sy = screen ? 1.0f : TargetScaleY();
+    u->viewport[0] = (float)vx * sx;
+    u->viewport[1] = (float)vy * sy;
+    u->viewport[2] = 2.0f / ((float)vw * sx);
+    u->viewport[3] = 2.0f / ((float)vh * sy);
     u->depth[0]    = minZ;
     u->depth[1]    = maxZ > minZ ? 1.0f / (maxZ - minZ) : 1.0f;
 
@@ -807,18 +812,18 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.pipelineLayout, 0, 1, &set, 1, &dynamicOffset);
     g.boundSet = set;
 
+    // Render scale: scene draws land on the scene's (smaller) part of the images.
+    const float sx = TargetScaleX(), sy = TargetScaleY();
     VkViewport vp = {};
-    vp.x = (float)vx; vp.y = (float)vy;
-    vp.width = (float)vw; vp.height = (float)vh;
+    vp.x = (float)vx * sx; vp.y = (float)vy * sy;
+    vp.width = (float)vw * sx; vp.height = (float)vh * sy;
     vp.minDepth = minZ; vp.maxDepth = maxZ;
     // Temporal AA: the scene moves by a sub-pixel offset every frame.  Vertices
     // already in window pixels (XYZRHW) are screen overlays and stay put.
     if (g.frameInScene && L.positionType != VK8_POSITION_XYZRHW) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
 
-    VkRect2D scissor = {};
-    scissor.offset.x = (int32_t)vx; scissor.offset.y = (int32_t)vy;
-    scissor.extent.width = vw; scissor.extent.height = vh;
+    VkRect2D scissor = TargetRect((int)vx, (int)vy, (int)(vx + vw), (int)(vy + vh));
     g_api.CmdSetScissor(cmd, 0, 1, &scissor);
 
     // Dynamic state the pipelines declare must be set before drawing.  It is

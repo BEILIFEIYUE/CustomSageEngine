@@ -256,7 +256,14 @@ struct State {
     bool            frameOpen = false;
     bool            frameInScene = false;   // drawing into sceneImage (before VK8_EndScene)
     int             aaMode = 0;             // VK8_AntiAliasing
-    float           jitter[2] = { 0.0f, 0.0f };   // sub-pixel offset of this frame's scene draws (temporal AA)
+    float           jitter[2] = { 0.0f, 0.0f };   // sub-pixel offset of this frame's scene draws (temporal AA),
+                                                  // in pixels of the scene (render resolution)
+    // Render scale (VK8_SetRenderScale): this frame's scene is drawn into the
+    // top-left renderExtent of the scene images (the window's size), and temporal
+    // AA brings it up to the window's size.  frameScaled: renderExtent < extent.
+    float           renderScale = 1.0f;
+    bool            frameScaled = false;
+    VkExtent2D      renderExtent = { 0, 0 };
     // Temporal AA motion target: a second colour attachment of the scene pass
     // (owned by vk8_post.cpp); opaque draws write where their pixels were in
     // the previous frame.
@@ -356,6 +363,39 @@ struct State {
 };
 
 extern State g;
+
+// The scene's pixels per window pixel of what is being drawn now: below 1 while
+// the scene of a scaled frame is drawn (VK8_SetRenderScale), else 1.
+inline float TargetScaleX() { return g.frameInScene && g.frameScaled ? (float)g.renderExtent.width / (float)g.extent.width : 1.0f; }
+inline float TargetScaleY() { return g.frameInScene && g.frameScaled ? (float)g.renderExtent.height / (float)g.extent.height : 1.0f; }
+// The size of what is being drawn into now (the scene's part of the scene images, or the window).
+inline VkExtent2D TargetExtent() { return g.frameInScene && g.frameScaled ? g.renderExtent : g.extent; }
+// A rectangle in window pixels (x0, y0 inclusive, x1, y1 exclusive) on what is
+// being drawn into now: scaled to the scene's pixels (covering every pixel it
+// touches) and clipped to it.  Empty (width 0) when nothing is left.
+inline VkRect2D TargetRect(int x0, int y0, int x1, int y1)
+{
+    const float sx = TargetScaleX(), sy = TargetScaleY();
+    if (sx != 1.0f || sy != 1.0f) {
+        x0 = (int)((float)x0 * sx);
+        y0 = (int)((float)y0 * sy);
+        x1 = (int)((float)x1 * sx + 0.999f);
+        y1 = (int)((float)y1 * sy + 0.999f);
+    }
+    const VkExtent2D e = TargetExtent();
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)e.width)  x1 = (int)e.width;
+    if (y1 > (int)e.height) y1 = (int)e.height;
+    VkRect2D r = {};
+    if (x1 > x0 && y1 > y0) {
+        r.offset.x = x0;
+        r.offset.y = y0;
+        r.extent.width  = (uint32_t)(x1 - x0);
+        r.extent.height = (uint32_t)(y1 - y0);
+    }
+    return r;
+}
 
 // --- shared helpers -----------------------------------------------------------------
 void Trace(const char* fmt, ...);

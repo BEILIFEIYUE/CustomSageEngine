@@ -497,6 +497,18 @@ Int parseRenderFps(char *args[], int num)
 	return 1;
 }
 
+// OpenCNC: -renderScale <0.5 .. 1> draws the 3D scene at this fraction of the window's size; temporal
+// AA (-aa taa) brings it up to the window's size (overrides RenderScale in Options.ini).
+Int parseRenderScale(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_renderScale = (Real)atof(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 // OpenCNC: -aa <none|fxaa|smaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
 Int parseAntiAliasing(char *args[], int num)
 {
@@ -1523,6 +1535,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-xres", parseXRes },
 	{ "-renderFps", parseRenderFps },
 	{ "-aa", parseAntiAliasing },
+	{ "-renderScale", parseRenderScale },
 	{ "-yres", parseYRes },
 	{ "-fullVersion", parseFullVersion },
 	{ "-particleEdit", parseParticleEdit },
