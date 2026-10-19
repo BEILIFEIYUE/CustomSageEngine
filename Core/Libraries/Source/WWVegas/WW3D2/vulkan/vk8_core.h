@@ -151,16 +151,39 @@ int      VK8_GetFrameGeneration(void);              // the one in use
 int      VK8_FrameGenerationAvailable(int mode);
 unsigned VK8_DisplayedFrameCount(void);             // frames shown, made up ones included
 
-// Where the game is in its frame (OpenCNC), for NVIDIA Reflex and DLSS frame
+// Where the game is in its frame (OpenCNC), for low latency and DLSS frame
 // generation (they need to know when the simulation and the drawing happen):
 // SIMULATION_START before the input is read for the next frame, RENDER_START
-// when its drawing begins.  The present marks the rest itself.  No effect
-// without Streamline.
+// when its drawing begins.  The present marks the rest itself.  With low
+// latency on, SIMULATION_START is where the driver makes the game wait.
 typedef enum VK8_FrameMarker {
     VK8_MARKER_SIMULATION_START = 0,
     VK8_MARKER_RENDER_START     = 1
 } VK8_FrameMarker;
 void VK8_SetFrameMarker(int marker);
+
+// Low latency (OpenCNC): the driver delays the start of each frame
+// (VK8_MARKER_SIMULATION_START) so it begins as late as the GPU allows -- the
+// input is fresher when drawn and less work waits for the GPU.  NVIDIA Reflex
+// (through Streamline when it runs, else VK_NV_low_latency2) or AMD Anti-Lag 2
+// (VK_AMD_anti_lag); BOOST (Reflex only) also keeps the GPU's clocks up.  DLSS
+// frame generation keeps it at least ON; with FSR frame generation it is off.
+// Can change between frames.
+typedef enum VK8_LowLatency {
+    VK8_LOWLATENCY_OFF   = 0,
+    VK8_LOWLATENCY_ON    = 1,
+    VK8_LOWLATENCY_BOOST = 2
+} VK8_LowLatency;
+void        VK8_SetLowLatency(int mode);
+int         VK8_GetLowLatency(void);              // the mode in effect
+int         VK8_LowLatencyAvailable(int mode);
+const char* VK8_LowLatencyTechnique(void);        // "Reflex", "Anti-Lag 2", or "" (none on this GPU)
+
+// DLSS and DLSS frame generation need NVIDIA Streamline, which can only start
+// with the renderer (VK8_Init, when one of them is chosen).  1 when it is not
+// running now but would start with the next game start: an NVIDIA GPU, its DLLs
+// next to the game, not switched off.
+int VK8_StreamlineAfterRestart(void);
 
 // The main 3D camera of this frame, for temporal anti-aliasing: its D3D view and
 // projection matrices (row-major, row vectors) and the viewport it draws into

@@ -122,6 +122,7 @@ public:
 	AsciiString m_renderScale;				///< -renderScale: the 3D scene's size relative to the window (0.33 .. 1, or native / quality / balanced / performance / ultra; with TAA); empty = RenderScale in Options.ini
 	AsciiString m_upscaler;					///< -upscaler: taau / fsr / dlss; empty = Upscaler in Options.ini
 	AsciiString m_frameGeneration;			///< -frameGen: off / fsr / dlss; empty = FrameGeneration in Options.ini
+	AsciiString m_lowLatency;				///< -lowLatency: off / on / boost; empty = LowLatency in Options.ini
 	AsciiString m_antiAliasing;				///< -aa: none / fxaa / msaa2 / msaa4 / msaa8; empty = AntiAliasing in Options.ini		///< -renderFps: render rate above the logic rate; -1 = from Options.ini / the display, 0 = one draw per logic frame
 	Int	m_chipSetType;	///<See W3DShaderManager::ChipsetType for options
 

@@ -1369,11 +1369,6 @@ extern "C" int VK8_GetFrameGeneration(void)
     return FgActive() ? VK8_FRAMEGEN_FSR : DlssgActive() ? VK8_FRAMEGEN_DLSS : VK8_FRAMEGEN_OFF;
 }
 
-extern "C" void VK8_SetFrameMarker(int marker)
-{
-    if (g.streamline) SlFrameMarker(marker);
-}
-
 extern "C" int VK8_FrameGenerationAvailable(int mode)
 {
     switch (mode) {

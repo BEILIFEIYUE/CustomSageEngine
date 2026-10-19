@@ -534,6 +534,35 @@ void SlFrameInputs(VkCommandBuffer cmd, const UpscaleInput& in);   // once per f
 void SlHudless(VkCommandBuffer cmd, const UpscaleImage& hudless);  // the picture before the interface
 bool DlssgAvailable();
 bool DlssgActive();                         // DLSS frame generation this frame (asked for, available)
+// Streamline's Reflex (low latency; DLSS frame generation keeps it on).
+void SlSetLowLatency(int mode);             // VK8_LowLatency asked for
+int  SlLowLatency();                        // ... in effect
+bool SlReflexAvailable();
+void SlLatencyReport();                     // the driver's latency measurements, into the log
+
+// Low latency without Streamline (vk8_latency.cpp): Reflex through
+// VK_NV_low_latency2, or AMD Anti-Lag 2 through VK_AMD_anti_lag.
+// Device creation: their extensions and features (next: the feature chain so far).
+const void* LatencyDeviceChain(const void* next, const char** extensions, uint32_t* count, uint32_t max);
+void LatencyDeviceReady();                  // after the device: functions, the sleep semaphore
+void LatencyDeviceLost();                   // before the device is destroyed
+void LatencySwapchainInfo(VkSwapchainCreateInfoKHR& sci);   // our own swapchain: made for Reflex
+void LatencySwapchainMade(bool ours);       // g.swapchain made (ours: not FSR's)
+void LatencySwapchainGone();                // before it is destroyed
+void LatencyFrameMarker(int marker);        // VK8_FrameMarker (sleeps at the simulation start)
+void LatencySubmitInfo(VkSubmitInfo2& si);  // the frame's submit (its ID chained in)
+void LatencySubmitted();
+void LatencyBeforePresent(VkPresentInfoKHR& pi);
+void LatencyAfterPresent();                 // (with Streamline too: the latency report)
+// The latency the driver measured for a set of frames (vk8_latency.cpp, vk8_streamline.cpp).
+struct LatencySamples {
+    unsigned count = 0, old = 0, incomplete = 0;
+    uint64_t lastId = 0;
+    double   totalMs = 0.0, maxMs = 0.0, cpuMs = 0.0, gpuMs = 0.0;
+    // Times in microseconds: simulation start, present start, GPU start and end.
+    void Add(uint64_t id, uint64_t simStart, uint64_t presentStart, uint64_t gpuStart, uint64_t gpuEnd);
+    void Print(const char* what, int mode) const;
+};
 
 // MSAA with this many samples can be used (vk8_core.cpp; see MsaaAllowed there).
 bool MsaaUsable(unsigned samples);

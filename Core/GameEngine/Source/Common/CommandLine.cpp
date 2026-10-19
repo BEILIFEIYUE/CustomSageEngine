@@ -534,6 +534,18 @@ Int parseFrameGeneration(char *args[], int num)
 	return 1;
 }
 
+// OpenCNC: -lowLatency <off | on | boost>: NVIDIA Reflex or AMD Anti-Lag 2, whichever the GPU has
+// (overrides LowLatency in Options.ini); boost is Reflex's (on with Anti-Lag).
+Int parseLowLatency(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_lowLatency = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // OpenCNC: -aa <none|fxaa|smaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
 Int parseAntiAliasing(char *args[], int num)
 {
@@ -1563,6 +1575,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-renderScale", parseRenderScale },
 	{ "-upscaler", parseUpscaler },
 	{ "-frameGen", parseFrameGeneration },
+	{ "-lowLatency", parseLowLatency },
 	{ "-yres", parseYRes },
 	{ "-fullVersion", parseFullVersion },
 	{ "-particleEdit", parseParticleEdit },

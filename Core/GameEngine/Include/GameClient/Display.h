@@ -98,6 +98,16 @@ public:
 	// ("0" = off, "FXAA", "SMAA", "TAA", or the MSAA sample count "2" / "4" / "8").
 	virtual void setAntiAliasing( const char *mode ) {}
 	virtual Bool isAntiAliasingAvailable( const char *mode ) { return FALSE; }
+	// OpenCNC: the render options that go with temporal AA, by their Options.ini names and values:
+	// "RenderScale" (native / quality / balanced / performance / ultra, or a number 0.33 .. 1),
+	// "Upscaler" (taau / fsr / dlss), "FrameGeneration" (off / fsr / dlss), "LowLatency" (off / on / boost).
+	// They take effect from the next frame.  A choice may only be usable after the game is started
+	// again (DLSS: NVIDIA Streamline starts with the renderer).
+	enum RenderOptionState { RENDER_OPTION_UNAVAILABLE = 0, RENDER_OPTION_AVAILABLE = 1, RENDER_OPTION_AFTER_RESTART = 2 };
+	virtual void setRenderOption( const char *name, const char *value ) {}
+	virtual Int getRenderOptionState( const char *name, const char *value ) { return RENDER_OPTION_UNAVAILABLE; }
+	// "LowLatency": the technique the GPU has ("Reflex", "Anti-Lag 2"), empty for none.
+	virtual AsciiString getRenderOptionNote( const char *name ) { return AsciiString::TheEmptyString; }
 	virtual Bool testMinSpecRequirements(Bool *videoPassed, Bool *cpuPassed, Bool *memPassed,StaticGameLODLevel *idealVideoLevel=nullptr, Real *cpuTime=nullptr) {*videoPassed=*cpuPassed=*memPassed=true; return true;}
 	virtual void doSmartAssetPurgeAndPreload(const char* usageFileName) = 0;
 #if defined(RTS_DEBUG)

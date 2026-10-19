@@ -783,12 +783,34 @@ void ResolutionDialogUpdate()
 /** Main menu update method */
 //-------------------------------------------------------------------------------------------------
 void DownloadMenuUpdate( WindowLayout *layout, void *userData );
+// OpenCNC test hook: OPENCNC_TEST_OPTIONS=1 (or =graphics, for its graphics panel) opens the
+// options menu a few seconds after the main menu is up -- to look at the menu without a mouse.
+static void testOpenOptionsMenu()
+{
+	static Int updates = 0;
+	static Bool done = FALSE;
+	if (done || justEntered || ++updates < 300)
+		return;
+	done = TRUE;
+	char value[32];
+	if (GetEnvironmentVariableA("OPENCNC_TEST_OPTIONS", value, sizeof(value)) == 0)
+		return;
+	WindowLayout *optLayout = TheShell->getOptionsLayout(TRUE);
+	if (optLayout)
+	{
+		optLayout->runInit();
+		optLayout->hide(FALSE);
+		optLayout->bringForward();
+	}
+}
+
 void MainMenuUpdate( WindowLayout *layout, void *userData )
 {
 	if( TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() )
 	{
 		return;
 	}
+	testOpenOptionsMenu();
 	if(DontShowMainMenu && justEntered)
 		justEntered = FALSE;
 

@@ -86,7 +86,12 @@ void Win32GameEngine::reset()
 //-------------------------------------------------------------------------------------------------
 void Win32GameEngine::update()
 {
-
+	// OpenCNC: the frame's simulation starts with reading its input -- after the frame rate
+	// limiter's wait (GameEngine::execute), so the input drawn is as fresh as it can be.  Low
+	// latency (NVIDIA Reflex, AMD Anti-Lag 2) waits here when it is on; DLSS frame generation
+	// needs the marker.  (The messages are still also handled after the update, as before.)
+	GfxFrameMarker(VK8_MARKER_SIMULATION_START);
+	serviceWindowsOS();
 
 	// call the engine normal update
 	GameEngine::update();
@@ -120,10 +125,6 @@ void Win32GameEngine::update()
 		TheAudio->setVolume(TheAudio->getVolume( aa ), aa );
 
 	}
-
-	// OpenCNC: the next frame's simulation starts with reading its input below
-	// (NVIDIA Reflex waits here when it is on; DLSS frame generation's markers).
-	GfxFrameMarker(VK8_MARKER_SIMULATION_START);
 
 	// allow windows to perform regular windows maintenance stuff like msgs
 	serviceWindowsOS();

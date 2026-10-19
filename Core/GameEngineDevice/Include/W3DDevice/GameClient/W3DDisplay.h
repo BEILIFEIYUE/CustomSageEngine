@@ -71,6 +71,9 @@ public:
  	virtual void setGamma(Real gamma, Real bright, Real contrast, Bool calibrate) override;
 	virtual void setAntiAliasing( const char *mode ) override;
 	virtual Bool isAntiAliasingAvailable( const char *mode ) override;
+	virtual void setRenderOption( const char *name, const char *value ) override;
+	virtual Int getRenderOptionState( const char *name, const char *value ) override;
+	virtual AsciiString getRenderOptionNote( const char *name ) override;
 	virtual void doSmartAssetPurgeAndPreload(const char* usageFileName) override;
 #if defined(RTS_DEBUG)
 	virtual void dumpAssetUsage(const char* mapname) override;

@@ -54,8 +54,19 @@ bool GfxFrameGenerationAvailable(int mode);
 
 /// Where the game is in its frame (VK8_FrameMarker: VK8_MARKER_SIMULATION_START before
 /// the input for the next frame is read, VK8_MARKER_RENDER_START when drawing begins),
-/// for NVIDIA Reflex and DLSS frame generation.
+/// for low latency and DLSS frame generation.
 void GfxFrameMarker(int marker);
+
+/// Low latency (VK8_LowLatency: VK8_LOWLATENCY_OFF, _ON, _BOOST): NVIDIA Reflex or AMD
+/// Anti-Lag 2, whichever the GPU has (GfxLowLatencyTechnique names it, "" for none).
+void        GfxSetLowLatency(int mode);
+int         GfxGetLowLatency();
+bool        GfxLowLatencyAvailable(int mode);
+const char* GfxLowLatencyTechnique();
+
+/// DLSS and DLSS frame generation need NVIDIA Streamline, started with the renderer:
+/// true when it is not running now but would start the next time the game starts.
+bool GfxStreamlineAfterRestart();
 
 /// The camera the 3D scene of this frame is drawn with: D3D view and projection
 /// matrices and its viewport in pixels.  Temporal anti-aliasing uses it to find

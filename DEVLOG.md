@@ -19,6 +19,8 @@
 - 抗锯齿：关 / FXAA / SMAA / TAA。MSAA 在开发机上默认关闭。
 - 超分（第 4 项进行中）：TAA 打开时可以降低渲染分辨率，再用 TAAU、FSR 3.1 或 DLSS（NVIDIA 显卡；比例 1 时为 DLAA）放大。FSR、DLSS 需要先运行 `scripts/win64/fetch-upscalers.py` 取得 DLL。
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
+- 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
+- 第 4 项剩 4.7 验收。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -47,6 +49,10 @@
    | `VK8_STREAMLINE=0/1` | 强制不用 / 强制启动 Streamline（默认只在选了 DLSS 超分或 DLSS 帧生成时启动） |
    | `VK8_SL_LOG=1` | 日志里包含 Streamline 的普通信息 |
    | `VK8_FG_DEBUG=1` | FSR 帧生成画出调试用的撕裂线和重置标记 |
+   | `VK8_GPU=<序号或名称>` | 指定用哪块显卡（日志里 `gpu[n]` 的序号，或名称的一部分，如 `radeon`） |
+   | `VK8_LATENCY_DEBUG=1` | 延迟统计时打印最后一帧的全部时间点（Reflex） |
+   | `OPENCNC_TEST_OPTIONS=1 / graphics / graphics:<n>` | 自动打开选项菜单 / 画面增强面板 / 展开第 n 个下拉框（截图用） |
+   | `OPENCNC_TEST_RENDER_OPTIONS="帧:名称=值,..."` | 画到第几帧时设置渲染选项，测试运行中切换 |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
 6. WorldBuilder（`WorldBuilderZH.exe`）同样要在游戏目录里启动并加 `-useCwd`，地图路径放在最后：`WorldBuilderZH.exe -useCwd "<地图路径>"`。
 
@@ -60,6 +66,66 @@
 ---
 
 ## 2026-10-19
+
+### 阶段 4.6：低延迟（Reflex / Anti-Lag 2）、设置菜单"画面增强"、显卡选择
+- **低延迟**（新文件 `vk8_latency.cpp`）：开启后，驱动在每帧开始时（读取输入之前）让游戏等待，使这一帧尽量晚开始，输入更新、GPU 前排队的工作更少。
+  - **三条路径，按显卡选择：**
+    - 启动了 Streamline（选了 DLSS）时：用 Streamline 的 Reflex。DLSS 帧生成开着时，Reflex 至少是"开"。
+    - NVIDIA 显卡、没有 Streamline 时：直接用 `VK_NV_low_latency2`。
+      - 交换链按它的要求创建（`VkSwapchainLatencyCreateInfoNV`）。
+      - 每帧有一个编号，提交（`VkLatencySubmissionPresentIdNV`）和呈现（`VkPresentIdKHR`）都带上这个编号，延迟标记也按这个编号设置。
+      - 等待用 `vkLatencySleepNV` 加一个时间线信号量，最多等 200 ms。
+    - AMD 显卡：用 `VK_AMD_anti_lag`（Anti-Lag 2），在读取输入前和呈现前各调用一次。
+  - **设置**：`-lowLatency off|on|boost`，或 Options.ini 的 `LowLatency`。`boost` 是 Reflex 才有的档位（同时让显卡保持高频率），Anti-Lag 下等同于 `on`。用 FSR 帧生成时不起作用（FSR 用自己的线程和交换链呈现）。
+  - **延迟统计**：每 600 次呈现，把驱动测到的延迟写进日志：从模拟开始到 GPU 画完，以及其中 CPU 到呈现、GPU 各占多少。只有 Reflex 才有这个数据。`VK8_LATENCY_DEBUG=1` 时再打印最后一帧的全部时间点。
+- **读取输入的时机**（`Win32GameEngine::update`）：
+  - 原来是画完这一帧之后先处理系统消息（读取输入），然后帧率限制器等几毫秒，下一帧才用这次读到的输入，所以输入在等待期间就已经变旧了。
+  - 现在每帧开始时（限制器等待之后）先发"模拟开始"标记、处理一次系统消息，然后更新和绘制。画完之后的那次消息处理照旧保留。
+  - 实测（垂直同步 144 Hz，游戏限制 144 帧/秒，test1.rep，Reflex 关）：从模拟开始到 GPU 画完，由 14.0–14.7 ms 降到 8.8–10.0 ms；其中模拟开始到呈现由 6.7 ms 降到 1.5–1.9 ms。
+  - 回放 CRC 不变（回放用录下的命令，不受系统消息时机影响）。
+- **Reflex 实测**（RTX 4070 Laptop，驱动 592.82）：
+
+  | 情况 | 关 | 开 / 开 + 加速 |
+  |---|---|---|
+  | 游戏限制在 144 帧/秒（改输入时机之前测） | 14.0 ms | 14.0 ms |
+  | 不限帧率，立即呈现，1280×720 | 2.0–2.2 ms | 2.0–2.1 ms |
+  | 不限帧率，立即呈现，2560×1440 | 3.8–4.9 ms | 3.8–4.8 ms |
+
+  - 驱动每帧只让游戏等约 0.01–0.02 ms，所以开不开延迟都一样。原因是我们的渲染器本来就限制同时排队的帧数，GPU 也不是瓶颈。Reflex 的作用要在 GPU 吃满时（例如以后的高画质、6v6 后期）才看得出来。
+  - 验证层（含同步检查）：Reflex 开 + 加速 / 关 / 开之间切换，0 条消息。
+  - **已知现象**：垂直同步（FIFO）加不限帧率时打开 Reflex，驱动在开头约 170 帧之后不再给出延迟数据，游戏照常运行。关闭 Reflex 或立即呈现时数据正常。看起来是驱动的行为，记录在待办。
+- **DLSS 帧生成和 Reflex 的先后**：运行中打开 DLSS 帧生成时，Streamline 报 `eDLSSGStatusFailReflexNotDetectedAtRuntime`，因为同一帧里 Reflex 还没开。
+  - 改为：先打开 Reflex，从下一帧起才开 DLSS 帧生成。关闭时反过来：先关帧生成，下一帧再按设置关 Reflex。
+  - 关闭 DLSS 帧生成的那一帧，Streamline 会跳过 1–2 次呈现（警告"Couldn't lock the mutex on sync present"），是它内部切换时的行为，没有影响。
+- **设置菜单"画面增强"**（`OptionsMenu.cpp`）：
+  - 原版 OptionsMenu.wnd（游戏数据）里没有这些控件，也没有地方放（它的抗锯齿下拉框是隐藏的，所以 2.5 做的抗锯齿选项其实一直看不到）。
+  - 现在用代码在高级显示选项窗口的位置创建一个面板，外观照搬菜单自己的控件：那个窗口、精细度下拉框和标签、它的"接受 / 取消"按钮。
+  - 主选项页"自动反击"的右边加了"畫面增強…"按钮。
+  - **面板内容**：
+    - 抗锯齿（取代隐藏的那个下拉框）；
+    - 渲染解析度：原生 100% / 品质 67% / 平衡 58% / 效能 50% / 极致效能 33%；
+    - 超解析度：TAAU / AMD FSR 3 / NVIDIA DLSS；
+    - 画格生成：关 / FSR 3 / DLSS；
+    - 低延迟：关 / 开 / 开 + 加速，标签后注明显卡用的是 Reflex 还是 Anti-Lag 2。
+  - 显卡用不了的选项不列出。DLSS 和 DLSS 帧生成在这次没有启动 Streamline、但重启后能用时，标"（需重新启动）"。
+  - 下面两行说明：这些选项只在 TAA 下生效；"需重新启动"是什么意思。
+  - 文字跟随游戏语言：游戏的字符串是中文时用繁体中文，否则用英文。抗锯齿的标签和"关"直接用游戏字符串表里的。
+  - 和高级选项一样，面板里的"接受"只是收起面板，选项菜单的"接受"才保存（Options.ini 的 `RenderScale` / `Upscaler` / `FrameGeneration` / `LowLatency`）并从下一帧生效，同时覆盖命令行参数。
+  - 新接口：`Display::setRenderOption` / `getRenderOptionState`（可用 / 不可用 / 重启后可用）/ `getRenderOptionNote`，由 W3DDisplay 实现。后端新增 `VK8_SetLowLatency` / `VK8_LowLatencyAvailable` / `VK8_LowLatencyTechnique` / `VK8_StreamlineAfterRestart`。
+- **显卡选择**：`VK8_GPU=<序号或名称的一部分>`，例如 `VK8_GPU=radeon`。日志里 `gpu[n]` 列出的显卡，选中的优先（设备探测和正式创建用同一规则）。
+  - AMD 核显（Radeon Graphics）上：FSR 3.1 超分正常，1280×720、比例 0.5 时约 136 帧/秒。
+  - 这块核显的驱动不提供 `VK_AMD_anti_lag`，Anti-Lag 2 这条路径还没在真实硬件上跑过。
+- **测试钩子**：
+  - `OPENCNC_TEST_OPTIONS=1`：主菜单出现几秒后自动打开选项菜单。`=graphics` 再打开画面增强面板，`=graphics:<n>` 再展开第 n 个下拉框（0 是抗锯齿，4 是低延迟）。用来不用鼠标截图。
+  - `OPENCNC_TEST_RENDER_OPTIONS="600:FrameGeneration=fsr,1200:Upscaler=dlss"`：画到第 n 帧时，按菜单的方式设置渲染选项（`Display::setRenderOption`）。
+- **验证**（1280×720，test1.rep，RTX 4070 Laptop）：
+  - 菜单截图：面板、下拉框（超解析度展开后列出 TAAU、AMD FSR 3、NVIDIA DLSS（需重新启动））、主选项页的按钮都正常显示，风格和原版一致。
+  - 运行中依次切换：开 FSR 帧生成（交换链重建为 FSR 的）→ 超分换成 FSR → 渲染比例换成品质 → 关帧生成 → 低延迟开 → 再开帧生成 → 超分换回 TAAU。全部正常，窗口截图画面正确。
+    - 开着验证层再做一遍：只有 4.5（一）记录过的 FidelityFX 内部 2 类消息，我们自己的 0 条。
+  - 运行中开、关 DLSS 帧生成两轮（DLSS 超分）：Reflex 先开，帧生成从下一帧开始，状态 0。
+  - 观察：垂直同步下开 FSR 帧生成，显示被限制在刷新率 144，所以实际画的帧变成 72 帧/秒。4.5（一）里"画 144、显示 288"那次用的是立即呈现。DLSS 帧生成在垂直同步下 Streamline 也提示"VSync interval 1 not supported with FG"。帧生成适合基础帧率低于刷新率一半的情况。
+  - 选项菜单里"接受"保存的那一步，没有在游戏里用鼠标实际点过（测试钩子走的是同一个设置接口，但不经过保存 Options.ini），需要你在游戏里试一下。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
 
 ### 阶段 4.5（二）：DLSS 帧生成（第 4.5 步完成）
 - **做法**：通过 Streamline 的 DLSS-G 功能，和 4.4 的 DLSS 共用 `vk8_streamline.cpp`。
@@ -1229,7 +1295,9 @@
 ## 待办
 
 - [ ] FSR / DLSS 的反应遮罩：烟雾、粒子、半透明效果目前没有单独标出（FSR 只靠自己的判断），快速移动的粒子可能拖影；需要在场景绘制时把这些 draw 写进一张遮罩（第 4 项后续）。
-- [ ] 选择显卡：在 AMD 核显上测试 FSR 需要能指定用哪块 GPU（例如环境变量 `VK8_GPU`），4.7 验收前加上。
+- [ ] AMD 核显上 FSR 超分开头 600 帧里有 166 次历史重置（N 卡只有 1 次），之后没有；4.7 查原因（阶段 4.6 发现）。
+- [ ] Anti-Lag 2：开发机的 AMD 核显驱动不提供 `VK_AMD_anti_lag`，这条路径要在有该扩展的 A 卡上实测。
+- [ ] 垂直同步 + 不限帧率 + Reflex 开时，驱动在约 170 帧后不再给延迟数据（阶段 4.6 记录；看起来是驱动行为）。
 - [ ] 存档读档：读档后立即再存，数据与原存档不同；每读档再存一次，玩家块约增长 1.6 KB、分区块约增长 1.9 KB（原版布局同样）。查是哪些列表在读档时被重复添加（阶段 3.3 发现）。
 - [ ] 6v6 性能（阶段 3.7 实测）：后期逻辑帧平均 15.8–17.7 ms（目标 16），最坏帧 30–73 ms（目标 33）。依次处理物体更新（`AIUpdateInterface` 约 5 ms/帧）、脚本集中评估的尖峰（错开评估会改变结果，需放进 OpenCNC 规则版本）、AI 偶发规划（一次 72 ms）。
 - [ ] 跨机器联机：一方没有地图、由房主传输地图（6v6 的地图传输掩码已改为 16 位，一台机器测不到）；Windows 防火墙对新编译的 exe 弹窗时需要点"允许"。

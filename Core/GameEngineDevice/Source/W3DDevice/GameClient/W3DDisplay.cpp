@@ -809,10 +809,34 @@ static Int upscalerFromString(const AsciiString& choice)
 	return VK8_UPSCALER_TAAU;
 }
 
+// frameGenerationFromString ==================================================
+/** A frame generation setting -- "off", "fsr", "dlss" -- as a VK8_FrameGeneration. */
+//=============================================================================
+static Int frameGenerationFromString(const AsciiString& choice)
+{
+	if (choice.compareNoCase("fsr") == 0)
+		return VK8_FRAMEGEN_FSR;
+	if (choice.compareNoCase("dlss") == 0)
+		return VK8_FRAMEGEN_DLSS;
+	return VK8_FRAMEGEN_OFF;
+}
+
+// lowLatencyFromString =======================================================
+/** A low latency setting -- "off", "on", "boost" -- as a VK8_LowLatency. */
+//=============================================================================
+static Int lowLatencyFromString(const AsciiString& choice)
+{
+	if (choice.compareNoCase("on") == 0 || choice.compareNoCase("1") == 0)
+		return VK8_LOWLATENCY_ON;
+	if (choice.compareNoCase("boost") == 0)
+		return VK8_LOWLATENCY_BOOST;
+	return VK8_LOWLATENCY_OFF;
+}
+
 // applyRenderScaleOption =====================================================
-/** -renderScale / -upscaler / -frameGen on the command line, else RenderScale / Upscaler /
-  * FrameGeneration in Options.ini: the 3D scene's size relative to the window, what brings it up to
-  * the window's size, and frame generation (all with TAA). */
+/** -renderScale / -upscaler / -frameGen / -lowLatency on the command line, else RenderScale /
+  * Upscaler / FrameGeneration / LowLatency in Options.ini: the 3D scene's size relative to the
+  * window, what brings it up to the window's size, frame generation (all with TAA), and low latency. */
 //=============================================================================
 static void applyRenderScaleOption()
 {
@@ -843,12 +867,112 @@ static void applyRenderScaleOption()
 		if (it != prefs.end())
 			frameGenChoice = it->second;
 	}
-	Int frameGen = VK8_FRAMEGEN_OFF;
-	if (frameGenChoice.compareNoCase("fsr") == 0)
-		frameGen = VK8_FRAMEGEN_FSR;
-	else if (frameGenChoice.compareNoCase("dlss") == 0)
-		frameGen = VK8_FRAMEGEN_DLSS;
-	GfxSetFrameGeneration(frameGen);
+	GfxSetFrameGeneration(frameGenerationFromString(frameGenChoice));
+
+	AsciiString lowLatencyChoice = TheGlobalData->m_lowLatency;
+	if (lowLatencyChoice.isEmpty())
+	{
+		OptionPreferences::const_iterator it = prefs.find("LowLatency");
+		if (it != prefs.end())
+			lowLatencyChoice = it->second;
+	}
+	GfxSetLowLatency(lowLatencyFromString(lowLatencyChoice));
+}
+
+// testRenderOptions ==========================================================
+/** Test hook: OPENCNC_TEST_RENDER_OPTIONS="<frame>:<Name>=<value>,..." sets render options
+  * (the options menu's way: Display::setRenderOption) when that many frames have been drawn,
+  * e.g. "600:FrameGeneration=fsr,1200:Upscaler=dlss".  For testing switching while running. */
+//=============================================================================
+static void testRenderOptions()
+{
+	static Bool read = FALSE;
+	static char spec[512];
+	static UnsignedInt frame = 0;
+	if (!read)
+	{
+		read = TRUE;
+		spec[0] = 0;
+		if (GetEnvironmentVariableA("OPENCNC_TEST_RENDER_OPTIONS", spec, sizeof(spec)) >= sizeof(spec))
+			spec[0] = 0;
+	}
+	if (!spec[0] || !TheDisplay)
+		return;
+	++frame;
+	for (const char *item = spec; item && *item; )
+	{
+		const char *end = strchr(item, ',');
+		const size_t length = end ? (size_t)(end - item) : strlen(item);
+		char text[128];
+		if (length < sizeof(text))
+		{
+			memcpy(text, item, length);
+			text[length] = 0;
+			char *colon = strchr(text, ':');
+			char *equals = colon ? strchr(colon, '=') : nullptr;
+			if (colon && equals && (UnsignedInt)atoi(text) == frame)
+			{
+				*equals = 0;
+				fprintf(stderr, "test: frame %u: render option %s = %s\n", frame, colon + 1, equals + 1);
+				fflush(stderr);
+				TheDisplay->setRenderOption(colon + 1, equals + 1);
+			}
+		}
+		item = end ? end + 1 : nullptr;
+	}
+}
+
+//=============================================================================
+void W3DDisplay::setRenderOption( const char *name, const char *value )
+{
+	const AsciiString option(name ? name : "");
+	const AsciiString choice(value ? value : "");
+	if (option.compareNoCase("RenderScale") == 0)
+	{
+		const Real scale = renderScaleFromString(choice);
+		GfxSetRenderScale(scale > 0.0f ? scale : 1.0f);
+	}
+	else if (option.compareNoCase("Upscaler") == 0)
+		GfxSetUpscaler(upscalerFromString(choice));
+	else if (option.compareNoCase("FrameGeneration") == 0)
+		GfxSetFrameGeneration(frameGenerationFromString(choice));
+	else if (option.compareNoCase("LowLatency") == 0)
+		GfxSetLowLatency(lowLatencyFromString(choice));
+}
+
+//=============================================================================
+Int W3DDisplay::getRenderOptionState( const char *name, const char *value )
+{
+	const AsciiString option(name ? name : "");
+	const AsciiString choice(value ? value : "");
+	if (option.compareNoCase("RenderScale") == 0)
+		return renderScaleFromString(choice) > 0.0f ? RENDER_OPTION_AVAILABLE : RENDER_OPTION_UNAVAILABLE;
+	if (option.compareNoCase("Upscaler") == 0)
+	{
+		const Int upscaler = upscalerFromString(choice);
+		if (GfxUpscalerAvailable(upscaler))
+			return RENDER_OPTION_AVAILABLE;
+		return upscaler == VK8_UPSCALER_DLSS && GfxStreamlineAfterRestart() ? RENDER_OPTION_AFTER_RESTART : RENDER_OPTION_UNAVAILABLE;
+	}
+	if (option.compareNoCase("FrameGeneration") == 0)
+	{
+		const Int mode = frameGenerationFromString(choice);
+		if (GfxFrameGenerationAvailable(mode))
+			return RENDER_OPTION_AVAILABLE;
+		return mode == VK8_FRAMEGEN_DLSS && GfxStreamlineAfterRestart() ? RENDER_OPTION_AFTER_RESTART : RENDER_OPTION_UNAVAILABLE;
+	}
+	if (option.compareNoCase("LowLatency") == 0)
+		return GfxLowLatencyAvailable(lowLatencyFromString(choice)) ? RENDER_OPTION_AVAILABLE : RENDER_OPTION_UNAVAILABLE;
+	return RENDER_OPTION_UNAVAILABLE;
+}
+
+//=============================================================================
+AsciiString W3DDisplay::getRenderOptionNote( const char *name )
+{
+	const AsciiString option(name ? name : "");
+	if (option.compareNoCase("LowLatency") == 0)
+		return AsciiString(GfxLowLatencyTechnique());
+	return AsciiString::TheEmptyString;
 }
 
 //=============================================================================
@@ -1998,6 +2122,7 @@ void W3DDisplay::draw()
 
 	// OpenCNC: the frame's drawing begins (Reflex / DLSS frame generation markers).
 	GfxFrameMarker(VK8_MARKER_RENDER_START);
+	testRenderOptions();
 
 	// TheSuperHackers @feature bobtista 10/07/2026 Show messages for screenshots finished by the screenshot thread.
 	W3D_UpdateScreenshotMessages();

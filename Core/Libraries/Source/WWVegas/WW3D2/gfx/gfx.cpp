@@ -197,6 +197,31 @@ void GfxFrameMarker(int marker)
     VK8_SetFrameMarker(marker);
 }
 
+void GfxSetLowLatency(int mode)
+{
+    VK8_SetLowLatency(mode);
+}
+
+int GfxGetLowLatency()
+{
+    return VK8_GetLowLatency();
+}
+
+bool GfxLowLatencyAvailable(int mode)
+{
+    return VK8_LowLatencyAvailable(mode) != 0;
+}
+
+const char* GfxLowLatencyTechnique()
+{
+    return VK8_LowLatencyTechnique();
+}
+
+bool GfxStreamlineAfterRestart()
+{
+    return VK8_StreamlineAfterRestart() != 0;
+}
+
 void GfxSetSceneCamera(const float view[16], const float projection[16], int x, int y, int width, int height)
 {
     VK8_SetSceneCamera(view, projection, x, y, width, height);

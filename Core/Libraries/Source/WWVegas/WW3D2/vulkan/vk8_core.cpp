@@ -26,6 +26,7 @@
 
 #include <cstdio>
 #include <cstdarg>
+#include <cctype>
 #include <cstring>
 #include <cstdlib>
 
@@ -356,6 +357,22 @@ int ScoreDeviceType(VkPhysicalDeviceType t)
     }
 }
 
+// VK8_GPU=<n> (the GPU's number in the log's list, from 0) or a part of its name
+// (any case, e.g. "radeon"): that GPU is used when it can be, before the
+// preference by type.  For testing on a second GPU (a laptop's integrated one).
+int GpuChoiceBonus(uint32_t index, const char* name)
+{
+    char want[128] = {};
+    if (GetEnvironmentVariableA("VK8_GPU", want, sizeof(want)) == 0 || !want[0]) return 0;
+    char* end = nullptr;
+    const long number = std::strtol(want, &end, 10);
+    if (end && end != want && *end == 0) return number == (long)index ? 100000 : 0;
+    for (char* c = want; *c; ++c) *c = (char)std::tolower((unsigned char)*c);
+    char lower[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] = {};
+    for (size_t i = 0; name[i] && i + 1 < sizeof(lower); ++i) lower[i] = (char)std::tolower((unsigned char)name[i]);
+    return std::strstr(lower, want) ? 100000 : 0;
+}
+
 bool PickPhysicalDevice(void)
 {
     g.rejectReason[0] = '\0';
@@ -399,7 +416,7 @@ bool PickPhysicalDevice(void)
         }
         if (!swapchainOk || !queueOk) continue;
 
-        int score = ScoreDeviceType(props.deviceType);
+        int score = ScoreDeviceType(props.deviceType) + GpuChoiceBonus(i, props.deviceName);
         if (score > bestScore) {
             bestScore = score;
             g.physicalDevice = devs[i];
@@ -545,7 +562,7 @@ int ProbeDeviceInfoImpl(VK8_DeviceInfo* out)
                 for (uint32_t i = 0; i < got; ++i) {
                     VkPhysicalDeviceProperties p = {};
                     getProps(devs[i], &p);
-                    const int score = ScoreDeviceType(p.deviceType);
+                    const int score = ScoreDeviceType(p.deviceType) + GpuChoiceBonus(i, p.deviceName);
                     if (score > bestScore) { bestScore = score; best = devs[i]; }
                 }
                 if (best) {
@@ -739,11 +756,13 @@ bool CreateLogicalDevice(void)
     dci.queueCreateInfoCount    = qciCount;
     dci.pQueueCreateInfos       = qcis;
     // Streamline adds VK_NV_low_latency2 (Reflex), which needs VK_KHR_present_id.
-    const char* extensions[4] = {};
+    const char* extensions[8] = {};
     uint32_t extensionCount = 0;
     for (const char* e : kDeviceExtensions) extensions[extensionCount++] = e;
     if (g.streamline && DeviceHasExtension(g.physicalDevice, "VK_KHR_present_id"))
         extensions[extensionCount++] = "VK_KHR_present_id";
+    // Low latency without Streamline: Reflex or Anti-Lag 2 (vk8_latency.cpp).
+    dci.pNext = LatencyDeviceChain(dci.pNext, extensions, &extensionCount, 8);
     dci.enabledExtensionCount   = extensionCount;
     dci.ppEnabledExtensionNames = extensions;
 
@@ -925,6 +944,7 @@ void DestroySwapchainResources(void)
 {
     if (g.device == VK_NULL_HANDLE) return;
     FgWaitIdle();   // FSR's swapchain may still be presenting from our images
+    LatencySwapchainGone();
 
     // Pipelines are built for the swapchain's colour/depth formats.
     DestroyPipelines();
@@ -1081,13 +1101,19 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
 
     // Frame generation: FSR's swapchain in place of ours (falls back to ours).
     VkResult made = VK_ERROR_INITIALIZATION_FAILED;
+    bool ours = false;
     if (FgSwapchainActive() || FgSwapchainWanted()) made = FgCreateSwapchain(sci, &g.swapchain);
-    if (made != VK_SUCCESS && !FgSwapchainActive()) made = g_api.CreateSwapchainKHR(g.device, &sci, nullptr, &g.swapchain);
+    if (made != VK_SUCCESS && !FgSwapchainActive()) {
+        LatencySwapchainInfo(sci);   // (Reflex: a swapchain made for it)
+        made = g_api.CreateSwapchainKHR(g.device, &sci, nullptr, &g.swapchain);
+        ours = true;
+    }
     if (made != VK_SUCCESS) {
         SetError("vkCreateSwapchainKHR failed (%ux%u fmt=%d)", extent.width, extent.height, (int)chosenFormat);
         g.swapchain = VK_NULL_HANDLE;
         return false;
     }
+    LatencySwapchainMade(ours);
     g.extent = extent;
 
     // --- images + views ---------------------------------------------------
@@ -1289,6 +1315,7 @@ bool RecreateSwapchain(void)
 
     VkSwapchainKHR old = g.swapchain;
     g.swapchain = VK_NULL_HANDLE;
+    LatencySwapchainGone();
     DestroySwapchainResources();
     // FSR's swapchain cannot take over an old one: that goes first.
     if (old != VK_NULL_HANDLE && (FgSwapchainActive() || FgSwapchainWanted())) {
@@ -2111,6 +2138,7 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
     g_api.GetDeviceQueue(g.device, g.queueFamily, 0, &g.queue);
     Trace("  6. logical device + queue created");
     SlDeviceReady();
+    LatencyDeviceReady();
 
     // --- 7. swapchain -----------------------------------------------------
     if (!CreateSwapchain(VK_NULL_HANDLE)) {
@@ -2337,6 +2365,7 @@ static int PresentImpl(void)
     si.pCommandBufferInfos      = &cbi;
     si.signalSemaphoreInfoCount = 2;
     si.pSignalSemaphoreInfos    = signals;
+    LatencySubmitInfo(si);   // (Reflex: the frame's ID)
 
     if (g_api.QueueSubmit2(g.queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) {
         SetError("vkQueueSubmit2 failed");
@@ -2344,6 +2373,7 @@ static int PresentImpl(void)
     }
     g.frameSerial = serial;
     if (g.streamline) SlSubmitted();
+    else LatencySubmitted();
 
     if (capture) {
         g.captureRequested = false;
@@ -2365,9 +2395,11 @@ static int PresentImpl(void)
     pi.swapchainCount     = 1;
     pi.pSwapchains        = &g.swapchain;
     pi.pImageIndices      = &imageIndex;
+    LatencyBeforePresent(pi);   // (Reflex: the frame's ID; Anti-Lag)
 
     VkResult vr = g_api.QueuePresentKHR(g.queue, &pi);
     if (g.streamline) SlAfterPresent();
+    LatencyAfterPresent();
     if (vr == VK_ERROR_OUT_OF_DATE_KHR || vr == VK_ERROR_SURFACE_LOST_KHR) {
         RecreateSwapchain();
         return 0;
@@ -2428,6 +2460,7 @@ extern "C" void VK8_Shutdown(void)
         DestroySwapchainResources();
         FgShutdown();   // FSR's frame generation and swapchain contexts
         SlShutdown();   // Streamline before the device it works with
+        LatencyDeviceLost();
         if (g_api.DestroyDevice) g_api.DestroyDevice(g.device, nullptr);
         g.device = VK_NULL_HANDLE;
     }

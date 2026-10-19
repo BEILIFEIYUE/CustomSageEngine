@@ -64,6 +64,7 @@ struct SlState {
     PFun_slDLSSGGetState*          dlssgGetState = nullptr;
     PFun_slReflexSetOptions*       reflexSetOptions = nullptr;
     PFun_slReflexSleep*            reflexSleep = nullptr;
+    PFun_slReflexGetState*         reflexGetState = nullptr;
     PFun_slPCLSetMarker*           pclSetMarker = nullptr;
 
     bool             dlss = false;                   // the GPU and driver can do DLSS
@@ -73,7 +74,10 @@ struct SlState {
     bool             dlssgOn = false;                // the mode DLSS-G was last given
     unsigned         dlssgFrames = 0, dlssgOffFrames = 0;
     bool             pcl = false;                    // latency markers can be set
-    bool             reflex = false;                 // Reflex low latency is on (slReflexSleep each frame)
+    bool             reflex = false;                 // Reflex can be used (its functions are there)
+    int              lowLatency = VK8_LOWLATENCY_OFF;   // asked for (VK8_SetLowLatency)
+    int              reflexMode = -1;                // the VK8_LowLatency mode Reflex was last given
+    uint32_t         reflexOnSince = 0;              // the frame it was switched on in
     // The frame: Streamline's token for it, the markers set for it.
     sl::FrameToken*  frame = nullptr;
     uint32_t         frameIndex = 0;
@@ -282,6 +286,31 @@ void NewFrame()
     s.constantsSet = s.dlssgInputs = s.dlssgHudless = false;
 }
 
+// Reflex's mode: the one asked for, at least on with DLSS frame generation.
+void ApplyReflex()
+{
+    if (!s.reflex) return;
+    int mode = s.lowLatency;
+    // (Also while DLSS-G is still on: it is switched off first, Reflex a frame later.)
+    if (mode == VK8_LOWLATENCY_OFF &&
+        ((s.dlssg && !s.dlssgFailed && g.frameGen == VK8_FRAMEGEN_DLSS) || s.dlssgOn))
+        mode = VK8_LOWLATENCY_ON;
+    if (mode == s.reflexMode) return;
+    sl::ReflexOptions options = {};
+    options.mode = mode == VK8_LOWLATENCY_BOOST ? sl::ReflexMode::eLowLatencyWithBoost :
+                   mode == VK8_LOWLATENCY_ON    ? sl::ReflexMode::eLowLatency : sl::ReflexMode::eOff;
+    sl::Result rc = sl::Result::eErrorInvalidParameter;
+    VK8_SEH_TRY {
+        rc = s.reflexSetOptions(options);
+    }
+    VK8_SEH_EXCEPT("Reflex options") {
+        rc = sl::Result::eErrorInvalidParameter;
+    }
+    if (mode != VK8_LOWLATENCY_OFF && s.reflexMode <= VK8_LOWLATENCY_OFF) s.reflexOnSince = s.frameIndex;
+    s.reflexMode = mode;
+    Trace("  Reflex (Streamline): %s (%d)", mode == VK8_LOWLATENCY_BOOST ? "on + boost" : mode ? "on" : "off", (int)rc);
+}
+
 void SetDlssgMode(bool on)
 {
     if (!s.dlssgSetOptions || on == s.dlssgOn) return;
@@ -425,9 +454,14 @@ void vk8::SlDeviceReady()
         fn = nullptr;
         if (s.getFeatureFunction(sl::kFeatureReflex, "slReflexSleep", fn) == sl::Result::eOk)
             s.reflexSleep = reinterpret_cast<PFun_slReflexSleep*>(fn);
+        fn = nullptr;
+        if (s.getFeatureFunction(sl::kFeatureReflex, "slReflexGetState", fn) == sl::Result::eOk)
+            s.reflexGetState = reinterpret_cast<PFun_slReflexGetState*>(fn);
+        s.reflex = s.pcl && s.reflexSetOptions && s.reflexSleep;
     }
+    s.reflexMode = -1;
     const sl::Result g_rc = s.isFeatureSupported(sl::kFeatureDLSS_G, adapter);
-    if (g_rc == sl::Result::eOk && s.pcl && s.reflexSetOptions && s.reflexSleep) {
+    if (g_rc == sl::Result::eOk && s.reflex) {
         fn = nullptr;
         if (s.getFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGSetOptions", fn) == sl::Result::eOk)
             s.dlssgSetOptions = reinterpret_cast<PFun_slDLSSGSetOptions*>(fn);
@@ -436,16 +470,11 @@ void vk8::SlDeviceReady()
             s.dlssgGetState = reinterpret_cast<PFun_slDLSSGGetState*>(fn);
         s.dlssg = s.dlssgSetOptions && s.dlssgGetState;
     }
-    if (s.dlssg) {
-        // DLSS frame generation goes with Reflex low latency.
-        sl::ReflexOptions reflex = {};
-        reflex.mode = sl::ReflexMode::eLowLatency;
-        s.reflex = s.reflexSetOptions(reflex) == sl::Result::eOk;
-        if (!s.reflex) s.dlssg = false;
-    }
-    Trace("  DLSS frame generation: %s (latency markers %s, Reflex %s)",
+    // (DLSS frame generation keeps Reflex on: ApplyReflex.)
+    Trace("  DLSS frame generation: %s (%d; latency markers %s, Reflex %s)",
           s.dlssg ? "available" : g_rc != sl::Result::eOk ? "not supported on this GPU / system" : "not available",
-          s.pcl ? "yes" : "no", s.reflex ? "on" : "off");
+          (int)g_rc, s.pcl ? "yes" : "no", s.reflex ? "available" : "not available");
+    ApplyReflex();
 }
 
 void vk8::SlShutdown()
@@ -462,6 +491,7 @@ void vk8::SlShutdown()
     s.dlss = false;
     s.dlssg = s.dlssgOn = false;
     s.pcl = s.reflex = false;
+    s.reflexMode = -1;
     s.frame = nullptr;
     s.framePresented = true;
     s.mode = sl::DLSSMode::eOff;
@@ -496,7 +526,8 @@ void vk8::SlFrameMarker(int marker)
             NewFrame();
         }
         // Reflex: wait here, before the input is read, so it is fresher when drawn.
-        if (s.reflex && s.frame) {
+        ApplyReflex();
+        if (s.reflex && s.reflexMode != VK8_LOWLATENCY_OFF && s.frame) {
             VK8_SEH_TRY {
                 s.reflexSleep(*s.frame);
             }
@@ -527,7 +558,11 @@ void vk8::SlBeforePresent(bool scene)
     if (!s.initialised) return;
     // DLSS frame generation for this frame: only with its inputs (3D scene).
     if (s.dlssg && !s.dlssgFailed) {
-        const bool on = g.frameGen == VK8_FRAMEGEN_DLSS && scene && s.dlssgInputs && s.dlssgHudless;
+        // DLSS-G needs Reflex on from a frame before (frame generation switched on
+        // while running: Reflex at once, DLSS-G from the next frame).
+        ApplyReflex();
+        const bool reflexReady = s.reflexMode > VK8_LOWLATENCY_OFF && s.reflexOnSince < s.frameIndex;
+        const bool on = g.frameGen == VK8_FRAMEGEN_DLSS && scene && s.dlssgInputs && s.dlssgHudless && reflexReady;
         SetDlssgMode(on);
         if (s.dlssgOn) ++s.dlssgFrames; else ++s.dlssgOffFrames;
         if ((s.dlssgFrames + s.dlssgOffFrames) % 600 == 0) {
@@ -555,6 +590,66 @@ bool vk8::DlssgActive()
 bool vk8::DlssgAvailable()
 {
     return s.initialised && s.dlssg && !s.dlssgFailed;
+}
+
+extern "C" int VK8_StreamlineAfterRestart(void)
+{
+    if (s.initialised || EnvSwitch("VK8_STREAMLINE") == 0) return 0;
+    if (g.deviceInfo.vendorID != 0x10DE) return 0;
+    wchar_t folder[MAX_PATH] = {}, path[MAX_PATH] = {};
+    if (!GameFolder(folder, MAX_PATH)) return 0;
+    std::swprintf(path, MAX_PATH, L"%lssl.interposer.dll", folder);
+    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES ? 1 : 0;
+}
+
+// --- Reflex (low latency, vk8_latency.cpp) ----------------------------------------------
+void vk8::SlSetLowLatency(int mode)
+{
+    s.lowLatency = mode;   // (applied at the next simulation start)
+}
+
+int vk8::SlLowLatency()
+{
+    return s.initialised && s.reflex && s.reflexMode > 0 ? s.reflexMode : VK8_LOWLATENCY_OFF;
+}
+
+bool vk8::SlReflexAvailable()
+{
+    return s.initialised && s.reflex;
+}
+
+namespace {
+// (A leaf: __try needs a function without objects to unwind, C2712.)
+sl::Result GuardedReflexState(sl::ReflexState& state)
+{
+    VK8_SEH_TRY {
+        return s.reflexGetState(state);
+    }
+    VK8_SEH_EXCEPT("Reflex state") {
+        return sl::Result::eErrorInvalidParameter;
+    }
+}
+} // namespace
+
+// The driver's measurements of the frames since the last report.
+void vk8::SlLatencyReport()
+{
+    if (!s.initialised || !s.reflex || !s.reflexGetState) return;
+    static sl::ReflexState state;
+    static uint64_t lastReported = 0;
+    state = sl::ReflexState{};
+    const sl::Result rc = GuardedReflexState(state);
+    if (rc != sl::Result::eOk || !state.latencyReportAvailable) {
+        Trace("  latency (Reflex, Streamline): no report (%d)", (int)rc);
+        return;
+    }
+    LatencySamples samples;
+    for (const sl::ReflexReport& r : state.frameReport) {
+        if (r.frameID <= lastReported) continue;
+        samples.Add(r.frameID, r.simStartTime, r.presentStartTime, r.gpuRenderStartTime, r.gpuRenderEndTime);
+    }
+    if (samples.count) lastReported = samples.lastId;
+    samples.Print("Reflex, Streamline", SlLowLatency());
 }
 
 void vk8::SlFrameInputs(VkCommandBuffer cmd, const UpscaleInput& in)
