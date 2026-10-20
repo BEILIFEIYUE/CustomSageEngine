@@ -30,10 +30,19 @@
 //                 Radius, falling linearly from Amount at MinRadius; < 0: none), Arc (degrees about the
 //                 shooter's facing; ArcInverted), DamageType, DeathType, Filter (who it hurts), Scalar
 //                 (DamageScalarDetails: "Scalar = 50% <filter>", as many as there are)
+//   LineDamage    Red Alert 3 LineDamageNugget: Damage (no radius, no taper) on everything within Width / 2
+//                 of a line from the shooter towards the target: Dynamic (as long as the distance to the
+//                 target, and OverShoot beyond) or Radius long; OffsetAngle (degrees), LeadIn, LeadOut
+//   Shock         Red Alert 3 MetaImpactNugget: infantry within Radius thrown away from the hit (Amount: the
+//                 speed a second at the centre, TaperOff: the fraction left at the edge, ZMult: upwards), Arc,
+//                 ArcInverted, Filter; down (DISABLED_PARALYZED) for the flight, StunTime and StandTime
+//                 (1 s, 1.5 s); SkipStunned: not those already down
+//   Paralyze      Red Alert 3 ParalyzeNugget: disabled (Type = EMP | PARALYZED | UNMANNED | HELD) for
+//                 Duration ms, or no longer (Remove = type); Radius, Arc, Filter, FX (on each one)
 //   Delayed       Red Alert 3 nuggets with DelayTimeSeconds: another weapon's effects (Weapon = name) at
 //                 the same place Delay ms later (through the WeaponStore's delayed damage)
 //   Warhead       Red Alert 3 ProjectileNugget's warhead: runs another weapon's effects
-//                 at the same place (Weapon = name)
+//                 at the same place (Weapon = name); Filter: only against a targeted object it takes
 //   Suppression   Red Alert 3 SuppressionNugget (read; the engine has no suppression yet)
 //   InformTarget  Red Alert 3 InformTargetNugget (read; nothing uses it yet)
 //   FX            an FXList where the shot lands (Red Alert 3: the warhead's FireFX, the impact);

@@ -69,6 +69,22 @@
 
 ## 2026-10-20
 
+### 阶段 R5.4（二）：冲击波、瘫痪、直线伤害
+- **冲击波**（`MetaImpactNugget`，9 个单位：维和步兵和 IFV 的霰弹枪、轰炸机和 V4 的弹头、鬼王的冲撞等）：新效果 `Shock`。
+  - 把步兵从命中点往外抛：`ShockWaveAmount` 是每秒速度（SDK 注释：游戏代码里按秒换算成帧），边缘剩 `ShockWaveTaperOff`（比例，和引擎原有的冲击波同一个算法），向上的速度乘 `ShockWaveZMult`；`ShockWaveArc`、过滤照读。
+  - 在空中翻滚（`STUNNED_FLAILING`），落地后躺 1 秒、起身 1.5 秒（红警 3 `Physics` 的 `ShockStunnedTime`、`ShockStandingTime` 默认值，数据里没有单位改过）。这段时间用 `DISABLED_PARALYZED`：不移动、不开火；不像其他瘫痪那样变暗。
+  - `ForbiddenTargetModelCondition` 是 `STUNNED…` 的（霰弹枪、鬼王）：已经倒地的不再抛。
+  - 只抛步兵（车辆、建筑不动），这一条是推测，等和原版对照。维和步兵 25 处开枪，动员兵飞出约 70、空中 1.6 秒（重力用 RA3Base `GameData.ini` 的 -64），总共约 4 秒不能动。飞多远需要和原版录像对照。
+  - 倒地、起身的动画还没有（引擎没有 `STUNNED_STANDING_UP`，落地后只显示一下 `STUNNED`），R5.7（状态）补。
+- **瘫痪**（`ParalyzeNugget`）：新效果 `Paralyze`，`ParalyzeType` 的 EMP、USER_PARALYZE、UNMANNED、HELD 对应引擎的 `DISABLED_EMP`、`DISABLED_PARALYZED`、`DISABLED_UNMANNED`、`DISABLED_HELD`，持续 `DurationSeconds`（重复命中取更晚的结束时间）；`RemoveParalyzeType` 解除；`ParalyzeFX`、`EffectArc`、半径、过滤。用到它的武器（火箭天使的锁定枪、恐怖机器人、军犬）都要技能或载员才有，现在用场景命令 `fire` 测。
+- **直线伤害**（`LineDamageNugget`：娜塔莎的狙击枪、波能坦克、波能塔）：`Damage` 效果的直线方式 `LineDamage`：从开火者到目标的连线上，离线不超过 `LineWidth` 一半（按包围圆）的都受伤；`UseDynamicLineLength` 时线长是到目标的距离加 `OverShootDistance`，否则是半径；`OffsetAngle`、`LineLengthLeadIn` / `LeadOut` 照读（数据里都是 0）。飞着的只有被瞄准时才中。AI 估算和数值对照也计入直线伤害。
+- **过滤**：nugget 的 `ForbiddenTargetObjectStatus` 并进过滤（`-STATUS:`）；`ProjectileNugget` 的过滤写进 `Warhead` 效果（只对符合的目标生效：打桥的鱼雷、军犬咬人）。其他 `ForbiddenTargetModelCondition`（飞机起降）记在导入说明里。
+- **导入**：武器组里现在用不上的武器（要开关状态、要升级）也导入成武器（不放进武器组），后面的技能、升级直接用，场景也能 `fire`。
+- **画面崩溃**：瘫痪的单位要画将军的"瘫痪"小图标，红警 3 模式没有这套 2D 动画，`Drawable::drawDisabled` 拿空模板建动画崩溃（无界面不画所以没发现）。没有模板时不建、不画；其他状态图标同样处理。只影响画面。
+- **一把武器多个弹体**：查了数据，单位的武器里一个武器有两个 `ProjectileNugget` 的只有苏联支援轰炸机（技能）。扇形鱼雷、MIRV 的多发不是这样写的，留到 R5.9 再查。
+- 新场景 `effects.txt`、场景命令 `fire`、`expect … disabled`（见 `tools/ra3/README.md`）。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`effects.txt` 11 项全部通过，两次 CRC 一致，开窗口跑也通过；`damage.txt` 3 项通过；4 张地图遭遇战正常。
+
 ### 阶段 R5.4（一）：伤害 nugget 按原版算（衰减、扇形、过滤、系数、延迟、散布）
 - **衰减**：红警 3 的 `DamageTaperOff` 是半径边缘的伤害值（不是比例）：数据里是 0、5、25、300、900 这样的数，都比 `Damage` 小。伤害从 `MinRadius` 处的 `Damage` 线性降到 `Radius` 处的 `DamageTaperOff`；-1（默认）不衰减。原来按比例算，`DamageTaperOff = 300` 会把边缘伤害放大 300 倍。
 - **扇形**：`DamageArc`（`ArcInverted`），以开火者朝向为中心。和 `DamageDealtAtSelfPosition`（导入新增，引擎原有）一起就是维和步兵的霰弹枪：从自己身上算起的 5° 扇形。

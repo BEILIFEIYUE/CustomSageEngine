@@ -26,11 +26,13 @@
 
 #include "Common/INI.h"
 #include "Common/DrawModule.h"
+#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -157,7 +159,106 @@ public:
 	virtual const char *getTypeName() const override { return "Standard"; }
 };
 
-// --- Damage: Red Alert 3 DamageNugget ------------------------------------------------------------
+// --- where a shot lands: who it reaches ------------------------------------------------------------
+/// damage done by a projectile counts as done by its launcher (as for the engine's weapons)
+ObjectID creditOf(Object *source, ObjectID sourceID)
+{
+	if (source && source->isKindOf(KINDOF_PROJECTILE))
+	{
+		for (BehaviorModule **u = source->getBehaviorModules(); *u; ++u)
+		{
+			ProjectileUpdateInterface *pui = (*u)->getProjectileUpdateInterface();
+			if (pui)
+				return pui->projectileGetLauncherID();
+		}
+	}
+	return sourceID;
+}
+
+/// whether the victim is within `arc` degrees about the shooter's facing (Red Alert 3's DamageArc, ShockWaveArc, EffectArc)
+Bool inArc(const Object *source, const Object *victim, Real arc, Bool inverted)
+{
+	if (arc >= 360.0f || !source)
+		return TRUE;
+	Coord3D d;
+	d.x = victim->getPosition()->x - source->getPosition()->x;
+	d.y = victim->getPosition()->y - source->getPosition()->y;
+	if (d.x * d.x + d.y * d.y < 1e-6f)
+		return !inverted;
+	Real off = atan2f(d.y, d.x) - source->getOrientation();
+	while (off > PI)
+		off -= 2 * PI;
+	while (off < -PI)
+		off += 2 * PI;
+	const Bool inside = fabsf(off) * 180.0f / PI <= arc * 0.5f;
+	return inside != inverted;
+}
+
+/// whether the weapon's RadiusDamageAffects lets it reach `victim` (the targeted object always)
+Bool weaponAffects(const WeaponHit &hit, const Object *source, const Object *victim, const Object *primaryVictim)
+{
+	if (!source || victim == primaryVictim)
+		return TRUE;
+	const Int affects = hit.weapon->getAffectsMask();
+	if (victim == source || source->getProducerID() == victim->getID())
+		return (affects & WEAPON_AFFECTS_SELF) != 0;
+	const Relationship r = victim->getRelationship(source);
+	const Int required = r == ALLIES ? WEAPON_AFFECTS_ALLIES : r == ENEMIES ? WEAPON_AFFECTS_ENEMIES : WEAPON_AFFECTS_NEUTRALS;
+	return (affects & required) != 0;
+}
+
+/** The objects an effect reaches where a shot lands, and their distance from it: those within `radius` of the hit (from
+	* their bounding spheres, as the engine's weapons), or without a radius the targeted object (a projectile's warhead: the
+	* nearest object it touches, the launcher and the projectile excepted). Then by the weapon's RadiusDamageAffects (the
+	* targeted object always), the filter and the arc about the shooter's facing. */
+template <class F>
+void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &filter, Real arc, Bool arcInverted, F f)
+{
+	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+	Object *primaryVictim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+	const Coord3D *pos = primaryVictim ? primaryVictim->getPosition() : hit.pos;
+	if (pos == nullptr)
+		return;
+	const ObjectID creditID = creditOf(source, hit.sourceID);
+
+	SimpleObjectIterator *iter = nullptr;
+	Object *victim;
+	Real distSqr;
+	if (radius > 0.0f)
+	{
+		iter = ThePartitionManager->iterateObjectsInRange(pos, radius, FROM_BOUNDINGSPHERE_3D);   // as the engine's weapons
+		victim = iter->firstWithNumeric(&distSqr);
+	}
+	else
+	{
+		victim = primaryVictim;
+		distSqr = 0;
+		if (victim == nullptr && hit.isProjectileDetonation)
+		{
+			const Real TOUCH = 5.0f;
+			SimpleObjectIterator *touching = ThePartitionManager->iterateObjectsInRange(pos, TOUCH, FROM_BOUNDINGSPHERE_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+			MemoryPoolObjectHolder holdTouching(touching);
+			for (Object *o = touching->first(); o; o = touching->next())
+			{
+				if (o == source || o->getID() == creditID || o->isKindOf(KINDOF_PROJECTILE) || o->isEffectivelyDead())
+					continue;
+				victim = o;
+				break;
+			}
+		}
+	}
+	MemoryPoolObjectHolder hold(iter);
+	for (; victim != nullptr; victim = iter ? iter->nextWithNumeric(&distSqr) : nullptr)
+	{
+		if (!weaponAffects(hit, source, victim, primaryVictim))
+			continue;
+		if (!filter.matches(victim, source) || !inArc(source, victim, arc, arcInverted))
+			continue;
+		f(victim, sqrtf(distSqr), source, creditID, pos);
+	}
+}
+
+// --- Damage: Red Alert 3 DamageNugget; LineDamage: its LineDamageNugget ---------------------------------
 struct DamageScalar
 {
 	Real scalar;
@@ -168,7 +269,7 @@ class DamageEffect : public WeaponEffect
 {
 public:
 	Real m_amount = 0;
-	Real m_radius = 0;
+	Real m_radius = 0;        ///< (LineDamage: the line's length, when not Dynamic)
 	Real m_minRadius = 0;     ///< full damage this close
 	Real m_taperOff = -1;     ///< the damage at the edge of the radius (Red Alert 3's DamageTaperOff); < 0 = none
 	Real m_arc = 360;         ///< degrees about the shooter's facing it hurts in (Red Alert 3's DamageArc)
@@ -177,6 +278,14 @@ public:
 	DeathType m_deathType = DEATH_NORMAL;
 	WeaponObjectFilter m_filter;
 	std::vector<DamageScalar> m_scalars;
+	// LineDamage
+	Bool m_line = FALSE;
+	Real m_width = 0;         ///< the line's width
+	Bool m_dynamic = FALSE;   ///< as long as the distance to the target (and OverShoot beyond); else Radius long
+	Real m_overShoot = 0;
+	Real m_offsetAngle = 0;   ///< degrees, turning the line away from the target
+	Real m_leadIn = 0;        ///< how far behind the shooter it starts
+	Real m_leadOut = 0;       ///< how much longer it is
 
 	static void parseFilter(INI *ini, void *instance, void *store, const void *)
 	{
@@ -204,132 +313,295 @@ public:
 			{ "DeathType",   INI::parseIndexList,                     TheDeathNames, offsetof( DamageEffect, m_deathType ) },
 			{ "Filter",      parseFilter,                             nullptr,       offsetof( DamageEffect, m_filter ) },
 			{ "Scalar",      parseScalar,                             nullptr,       offsetof( DamageEffect, m_scalars ) },
+			{ "Width",       INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_width ) },
+			{ "Dynamic",     INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_dynamic ) },
+			{ "OverShoot",   INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_overShoot ) },
+			{ "OffsetAngle", INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_offsetAngle ) },
+			{ "LeadIn",      INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_leadIn ) },
+			{ "LeadOut",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_leadOut ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
 	}
 
-	/// whether the victim is within the arc about the shooter's facing
-	Bool inArc(const Object *source, const Object *victim) const
-	{
-		if (m_arc >= 360.0f || !source)
-			return TRUE;
-		Coord3D d;
-		d.x = victim->getPosition()->x - source->getPosition()->x;
-		d.y = victim->getPosition()->y - source->getPosition()->y;
-		if (d.x * d.x + d.y * d.y < 1e-6f)
-			return !m_arcInverted;
-		Real off = atan2f(d.y, d.x) - source->getOrientation();
-		while (off > PI)
-			off -= 2 * PI;
-		while (off < -PI)
-			off += 2 * PI;
-		const Bool inside = fabsf(off) * 180.0f / PI <= m_arc * 0.5f;
-		return inside != m_arcInverted;
-	}
+	virtual const char *getTypeName() const override { return m_line ? "LineDamage" : "Damage"; }
 
-	virtual const char *getTypeName() const override { return "Damage"; }
+	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID) const
+	{
+		for (const DamageScalar &d : m_scalars)
+			if (d.filter.matches(victim, source))
+				amount *= d.scalar;
+		DamageInfo damageInfo;
+		damageInfo.in.m_damageType = m_damageType;
+		damageInfo.in.m_deathType = m_deathType;
+		damageInfo.in.m_sourceID = creditID;
+		damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
+		damageInfo.in.m_amount = amount;
+		victim->attemptDamage(&damageInfo);
+		if (logDamage())
+		{
+			fprintf(stderr, "[ra3damage] frame %u %s: %s %.0f at %.1f from the %s, %.1f dealt\n", TheGameLogic->getFrame(),
+			        hit.weapon->getName().str(), victim->getTemplate()->getName().str(), amount, dist, m_line ? "line" : "hit",
+			        damageInfo.out.m_actualDamageDealt);
+			fflush(stderr);
+		}
+	}
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
-		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
-		Object *primaryVictim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
-		const Coord3D *pos = primaryVictim ? primaryVictim->getPosition() : hit.pos;
-		if (pos == nullptr)
+		if (m_line)
+		{
+			applyLine(hit);
 			return;
-
-		// damage done by a projectile counts as done by its launcher (as for the engine's weapons)
-		ObjectID creditID = hit.sourceID;
-		if (source && source->isKindOf(KINDOF_PROJECTILE))
-		{
-			for (BehaviorModule **u = source->getBehaviorModules(); *u; ++u)
-			{
-				ProjectileUpdateInterface *pui = (*u)->getProjectileUpdateInterface();
-				if (pui)
-				{
-					creditID = pui->projectileGetLauncherID();
-					break;
-				}
-			}
 		}
-
-		const Int affects = hit.weapon->getAffectsMask();
-		SimpleObjectIterator *iter = nullptr;
-		Object *victim;
-		Real distSqr;
-		if (m_radius > 0.0f)
+		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
+		              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *)
 		{
-			iter = ThePartitionManager->iterateObjectsInRange(pos, m_radius, FROM_BOUNDINGSPHERE_3D);   // as the engine's weapons
-			victim = iter->firstWithNumeric(&distSqr);
-		}
-		else
-		{
-			victim = primaryVictim;
-			distSqr = 0;
-			// a projectile's warhead without a radius hits what the projectile hit: the nearest
-			// object whose bounds it touches (the launcher and the projectile excepted)
-			if (victim == nullptr && hit.isProjectileDetonation)
-			{
-				const Real TOUCH = 5.0f;
-				SimpleObjectIterator *touching = ThePartitionManager->iterateObjectsInRange(pos, TOUCH, FROM_BOUNDINGSPHERE_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
-				MemoryPoolObjectHolder holdTouching(touching);
-				for (Object *o = touching->first(); o; o = touching->next())
-				{
-					if (o == source || o->getID() == creditID || o->isKindOf(KINDOF_PROJECTILE) || o->isEffectivelyDead())
-						continue;
-					victim = o;
-					break;
-				}
-			}
-		}
-		MemoryPoolObjectHolder hold(iter);
-		for (; victim != nullptr; victim = iter ? iter->nextWithNumeric(&distSqr) : nullptr)
-		{
-			// the direct target is always hit; others by the weapon's RadiusDamageAffects
-			if (source && victim != primaryVictim)
-			{
-				if (victim == source || source->getProducerID() == victim->getID())
-				{
-					if ((affects & WEAPON_AFFECTS_SELF) == 0)
-						continue;
-				}
-				else
-				{
-					const Relationship r = victim->getRelationship(source);
-					const Int required = r == ALLIES ? WEAPON_AFFECTS_ALLIES : r == ENEMIES ? WEAPON_AFFECTS_ENEMIES : WEAPON_AFFECTS_NEUTRALS;
-					if ((affects & required) == 0)
-						continue;
-				}
-			}
-			if (!m_filter.matches(victim, source) || !inArc(source, victim))
-				continue;
 			// falling linearly from Amount at MinRadius to TaperOff at Radius
 			Real amount = m_amount;
 			if (m_radius > 0.0f && m_taperOff >= 0.0f)
 			{
-				const Real dist = sqrtf(distSqr);
 				Real f = m_radius > m_minRadius ? (dist - m_minRadius) / (m_radius - m_minRadius) : 0.0f;
 				f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
 				amount += (m_taperOff - m_amount) * f;
 			}
-			for (const DamageScalar &d : m_scalars)
-				if (d.filter.matches(victim, source))
-					amount *= d.scalar;
-			DamageInfo damageInfo;
-			damageInfo.in.m_damageType = m_damageType;
-			damageInfo.in.m_deathType = m_deathType;
-			damageInfo.in.m_sourceID = creditID;
-			damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
-			damageInfo.in.m_amount = amount;
-			victim->attemptDamage(&damageInfo);
-			if (logDamage())
-			{
-				fprintf(stderr, "[ra3damage] frame %u %s: %s %.0f at %.1f from the hit, %.1f dealt\n", TheGameLogic->getFrame(),
-				        hit.weapon->getName().str(), victim->getTemplate()->getName().str(), amount, sqrtf(distSqr),
-				        damageInfo.out.m_actualDamageDealt);
-				fflush(stderr);
-			}
+			deal(hit, victim, amount, dist, source, creditID);
+		});
+	}
+
+	/// LineDamage: everything within Width / 2 of a line from the shooter towards the target (by its bounding circle,
+	/// on the ground: what flies is hit only when targeted), by the weapon's RadiusDamageAffects and the filter
+	void applyLine(const WeaponHit &hit) const
+	{
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		Object *primaryVictim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		const Coord3D *end = primaryVictim ? primaryVictim->getPosition() : hit.pos;
+		if (!source || !end)
+			return;
+		const ObjectID creditID = creditOf(source, hit.sourceID);
+		const Coord3D *start = source->getPosition();
+		Real dx = end->x - start->x, dy = end->y - start->y;
+		const Real toTarget = sqrtf(dx * dx + dy * dy);
+		if (toTarget > 0.01f)
+		{
+			dx /= toTarget;
+			dy /= toTarget;
 		}
+		else
+		{
+			dx = source->getUnitDirectionVector2D()->x;
+			dy = source->getUnitDirectionVector2D()->y;
+		}
+		if (m_offsetAngle != 0.0f)
+		{
+			const Real a = m_offsetAngle * PI / 180.0f, c = cosf(a), s = sinf(a);
+			const Real rx = dx * c - dy * s;
+			dy = dx * s + dy * c;
+			dx = rx;
+		}
+		const Real from = -m_leadIn;
+		const Real to = (m_dynamic ? toTarget + m_overShoot : m_radius) + m_leadOut;
+		if (to <= from)
+			return;
+		Coord3D mid;
+		mid.x = start->x + dx * (from + to) * 0.5f;
+		mid.y = start->y + dy * (from + to) * 0.5f;
+		mid.z = start->z;
+		const Real halfWidth = m_width * 0.5f;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&mid, (to - from) * 0.5f + halfWidth, FROM_BOUNDINGSPHERE_2D);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *victim = iter->first(); victim; victim = iter->next())
+		{
+			if (victim != primaryVictim && (victim == source || victim->isAirborneTarget()))
+				continue;
+			if (!weaponAffects(hit, source, victim, primaryVictim) || !m_filter.matches(victim, source))
+				continue;
+			// the distance of its centre from the line, less its size
+			const Real px = victim->getPosition()->x - start->x, py = victim->getPosition()->y - start->y;
+			Real along = px * dx + py * dy;
+			along = along < from ? from : along > to ? to : along;
+			const Real ox = px - dx * along, oy = py - dy * along;
+			const Real off = sqrtf(ox * ox + oy * oy) - victim->getGeometryInfo().getBoundingCircleRadius();
+			if (victim != primaryVictim && off > halfWidth)
+				continue;
+			deal(hit, victim, m_amount, along, source, creditID);
+		}
+	}
+};
+
+// --- Shock: Red Alert 3 MetaImpactNugget: a shock wave that throws infantry down -------------------------
+class ShockEffect : public WeaponEffect
+{
+public:
+	Real m_amount = 0;            ///< the push at the centre, distance a second
+	Real m_radius = 0;
+	Real m_taperOff = 0;          ///< what is left of the push at the edge, a fraction (Red Alert 3's ShockWaveTaperOff)
+	Real m_arc = 360;
+	Bool m_arcInverted = FALSE;
+	Real m_zMult = 1;             ///< the upward push, times the outward one
+	Bool m_skipStunned = FALSE;   ///< not those already thrown down (ForbiddenTargetModelCondition STUNNED...)
+	UnsignedInt m_stunTime = LOGICFRAMES_PER_SECOND;            ///< lying, once landed (Red Alert 3 ShockStunnedTime: 1 s)
+	UnsignedInt m_standTime = LOGICFRAMES_PER_SECOND * 3 / 2;   ///< getting up (ShockStandingTime: 1.5 s)
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *instance, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Amount",      INI::parseReal,                 nullptr, offsetof( ShockEffect, m_amount ) },
+			{ "Radius",      INI::parseReal,                 nullptr, offsetof( ShockEffect, m_radius ) },
+			{ "TaperOff",    INI::parseReal,                 nullptr, offsetof( ShockEffect, m_taperOff ) },
+			{ "Arc",         INI::parseReal,                 nullptr, offsetof( ShockEffect, m_arc ) },
+			{ "ArcInverted", INI::parseBool,                 nullptr, offsetof( ShockEffect, m_arcInverted ) },
+			{ "ZMult",       INI::parseReal,                 nullptr, offsetof( ShockEffect, m_zMult ) },
+			{ "SkipStunned", INI::parseBool,                 nullptr, offsetof( ShockEffect, m_skipStunned ) },
+			{ "StunTime",    INI::parseDurationUnsignedInt,  nullptr, offsetof( ShockEffect, m_stunTime ) },
+			{ "StandTime",   INI::parseDurationUnsignedInt,  nullptr, offsetof( ShockEffect, m_standTime ) },
+			{ "Filter",      parseFilter,                    nullptr, offsetof( ShockEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Shock"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
+		              [&](Object *victim, Real dist, Object *source, ObjectID, const Coord3D *pos)
+		{
+			// infantry is thrown; vehicles and buildings stand (what flies, the dead and projectiles too)
+			if (!victim->isKindOf(KINDOF_INFANTRY) || victim->isAirborneTarget() || victim->isKindOf(KINDOF_PROJECTILE) ||
+			    victim->isEffectivelyDead())
+				return;
+			PhysicsBehavior *physics = victim->getPhysics();
+			if (!physics)
+				return;
+			if (m_skipStunned && (physics->getIsStunned() || victim->isDisabledByType(DISABLED_PARALYZED)))
+				return;
+			// as the engine's shock waves: weaker towards the edge, down to TaperOff
+			Real f = m_radius > 0.0f ? dist / m_radius : 0.0f;
+			f = f > 1.0f ? 1.0f : f;
+			const Real push = m_amount * (1.0f - f * (1.0f - m_taperOff)) / LOGICFRAMES_PER_SECOND;
+			if (push <= 0.0f)
+				return;
+			// away from where it hit (from the shooter when it hit there: shotguns), else the way the shooter faces
+			Real dx = victim->getPosition()->x - pos->x, dy = victim->getPosition()->y - pos->y;
+			Real len = sqrtf(dx * dx + dy * dy);
+			if (len < 0.01f && source && source != victim)
+			{
+				dx = victim->getPosition()->x - source->getPosition()->x;
+				dy = victim->getPosition()->y - source->getPosition()->y;
+				len = sqrtf(dx * dx + dy * dy);
+			}
+			if (len < 0.01f)
+			{
+				const Coord3D *facing = source ? source->getUnitDirectionVector2D() : victim->getUnitDirectionVector2D();
+				dx = facing->x;
+				dy = facing->y;
+				len = 1.0f;
+			}
+			Coord3D v;
+			v.x = dx / len * push;
+			v.y = dy / len * push;
+			v.z = push * m_zMult;
+			physics->addVelocityTo(&v);
+			Coord3D none;
+			none.zero();
+			physics->applyForce(&none);   // (wakes it)
+			physics->setAllowToFall(TRUE);
+			physics->setStunned(TRUE);
+			victim->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+			// down for the flight, StunTime lying and StandTime getting up: it does nothing (moves, fights) meanwhile
+			const Real gravity = fabsf(TheGlobalData->m_gravity);
+			const UnsignedInt flight = gravity > 0.0f && v.z > 0.0f ? (UnsignedInt)ceilf(2.0f * v.z / gravity) : 0;
+			const UnsignedInt until = TheGameLogic->getFrame() + flight + m_stunTime + m_standTime;
+			const Bool wasDisabled = victim->isDisabled();
+			if (victim->getDisabledUntil(DISABLED_PARALYZED) < until)
+				victim->setDisabledUntil(DISABLED_PARALYZED, until);
+			// (not darkened as when paralysed by other means)
+			if (!wasDisabled && victim->getDrawable())
+				victim->getDrawable()->clearTintStatus(TINT_STATUS_DISABLED);
+		});
+	}
+};
+
+// --- Paralyze: Red Alert 3 ParalyzeNugget: disabled for a while (or no longer) --------------------------
+class ParalyzeEffect : public WeaponEffect
+{
+public:
+	Real m_radius = 0;
+	Real m_arc = 360;
+	UnsignedInt m_duration = 0;    ///< logic frames
+	Int m_type = -1;               ///< DisabledType (EMP, PARALYZED, UNMANNED, HELD); -1 none
+	Int m_remove = -1;             ///< the DisabledType it ends instead
+	const FXList *m_fx = nullptr;  ///< on each one it paralyses
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *instance, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	/// EMP or DISABLED_EMP, ...; NONE
+	static void parseType(INI *ini, void *instance, void *store, const void *)
+	{
+		const char *token = ini->getNextToken();
+		Int bit = -1;
+		if (stricmp(token, "NONE") != 0)
+		{
+			bit = DisabledMaskType::getSingleBitFromName(token);
+			if (bit < 0)
+			{
+				AsciiString full;
+				full.format("DISABLED_%s", token);
+				bit = DisabledMaskType::getSingleBitFromName(full.str());
+			}
+			if (bit < 0)
+				DEBUG_CRASH(("unknown disabled type '%s'", token));
+		}
+		*static_cast<Int *>(store) = bit;
+	}
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Radius",   INI::parseReal,                nullptr, offsetof( ParalyzeEffect, m_radius ) },
+			{ "Arc",      INI::parseReal,                nullptr, offsetof( ParalyzeEffect, m_arc ) },
+			{ "Duration", INI::parseDurationUnsignedInt, nullptr, offsetof( ParalyzeEffect, m_duration ) },
+			{ "Type",     parseType,                     nullptr, offsetof( ParalyzeEffect, m_type ) },
+			{ "Remove",   parseType,                     nullptr, offsetof( ParalyzeEffect, m_remove ) },
+			{ "FX",       INI::parseFXList,              nullptr, offsetof( ParalyzeEffect, m_fx ) },
+			{ "Filter",   parseFilter,                   nullptr, offsetof( ParalyzeEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Paralyze"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
+		              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			if (victim->isEffectivelyDead())
+				return;
+			if (m_remove >= 0 && victim->isDisabledByType((DisabledType)m_remove))
+				victim->clearDisabled((DisabledType)m_remove);
+			if (m_type < 0 || m_duration == 0)
+				return;
+			const UnsignedInt until = TheGameLogic->getFrame() + m_duration;
+			if (victim->getDisabledUntil((DisabledType)m_type) < until)
+				victim->setDisabledUntil((DisabledType)m_type, until);
+			if (m_fx)
+				FXList::doFXObj(m_fx, victim);
+		});
 	}
 };
 
@@ -378,12 +650,19 @@ class WarheadEffect : public WeaponEffect
 public:
 	AsciiString m_weaponName;
 	mutable const WeaponTemplate *m_weapon = nullptr;
+	WeaponObjectFilter m_filter;   ///< (Red Alert 3: the ProjectileNugget's) only against a targeted object it takes
+
+	static void parseFilter(INI *ini, void *instance, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
 
 	static const FieldParse *fieldParse()
 	{
 		static const FieldParse table[] =
 		{
 			{ "Weapon", INI::parseAsciiString, nullptr, offsetof( WarheadEffect, m_weaponName ) },
+			{ "Filter", parseFilter,           nullptr, offsetof( WarheadEffect, m_filter ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -397,6 +676,12 @@ public:
 			m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
 		if (!m_weapon || hit.depth >= MAX_WARHEAD_DEPTH)
 			return;
+		if (m_filter.isSet() && hit.victimID != INVALID_ID)
+		{
+			const Object *victim = TheGameLogic->findObjectByID(hit.victimID);
+			if (!victim || !m_filter.matches(victim, TheGameLogic->findObjectByID(hit.sourceID)))
+				return;
+		}
 		WeaponHit inner = hit;
 		inner.weapon = m_weapon;
 		inner.depth = hit.depth + 1;
@@ -548,6 +833,18 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<LaserEffect>(ini);
 	if (stricmp(type, "Delayed") == 0)
 		return parseInto<DelayedEffect>(ini);
+	if (stricmp(type, "Shock") == 0)
+		return parseInto<ShockEffect>(ini);
+	if (stricmp(type, "Paralyze") == 0)
+		return parseInto<ParalyzeEffect>(ini);
+	if (stricmp(type, "LineDamage") == 0)
+	{
+		DamageEffect *e = new DamageEffect;
+		e->m_line = TRUE;
+		allEffects().push_back(e);
+		ini->initFromINI(e, DamageEffect::fieldParse());
+		return e;
+	}
 	if (stricmp(type, "Standard") == 0)
 	{
 		static const FieldParse none[] = { { nullptr, nullptr, nullptr, 0 } };

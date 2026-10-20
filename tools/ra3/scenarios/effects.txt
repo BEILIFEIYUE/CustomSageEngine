@@ -1,0 +1,54 @@
+# Weapon effects (R5.4 (2)): Red Alert 3's MetaImpactNugget (a shock wave: the Peacekeeper's shotgun throws
+# infantry within 40 straight ahead down), ParalyzeNugget (the Rocket Angel's lockdown gun: EMP for 0.2 s,
+# fired with the scenario command fire, the unit only has it in its other mode) and LineDamageNugget (the
+# Wave-force artillery: everything on a line to the target and 50 beyond; Natasha's rifle: the infantry
+# on a line to the target and 200 beyond).
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+#   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
+
+# the shotgun: k1 straight ahead at 25 is thrown back and down (DISABLED_PARALYZED) for about 4 s; the next
+# shots do not throw it again (healed, so it lives)
+0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
+0: spawn k1 enemy SovietAntiInfantryInfantry near pk 25 0 facing 180
+# the lockdown gun on a Hammer tank
+0: spawn ra me JapanAntiVehicleInfantryTech3 near start -420 -300 facing 0
+0: spawn tk enemy SovietAntiVehicleVehicleTech1 near ra 150 0 facing 180
+# the Wave-force artillery's beam at w1 (it does not fire closer than 200): w2 30 behind it is hit too, w3 80
+# behind and w4 40 to the side are not
+0: spawn wf me JapanAntiStructureVehicle near start -420 -460 facing 0
+0: spawn w1 enemy SovietAntiInfantryInfantry near wf 300 0 facing 180
+0: spawn w2 enemy SovietAntiInfantryInfantry near wf 330 0 facing 180
+0: spawn w3 enemy SovietAntiInfantryInfantry near wf 380 0 facing 180
+0: spawn w4 enemy SovietAntiInfantryInfantry near wf 330 40 facing 180
+# Natasha's rifle at n1: n2 120 behind it is hit too
+0: spawn na me SovietCommandoTech1 near start -420 -620 facing 0
+0: spawn n1 enemy AlliedAntiInfantryInfantry near na 200 0 facing 180
+0: spawn n2 enemy AlliedAntiInfantryInfantry near na 320 0 facing 180
+5: all stop
+10: pk attack k1
+10: na attack n1
+11: k1 stop
+11: n1 stop
+11: n2 stop
+11: tk stop
+20: ra fire RA3_JapanAntiVehicleInfantryTech3LockDownGun tk
+21: report tk
+21: expect tk disabled EMP
+30: report tk
+30: expect tk enabled
+40: wf fire RA3_JapanAntiStructureVehicleBeamWeapon w1
+41: report w1 w2 w3 w4
+41: expect w1 dead
+41: expect w2 dead
+41: expect w3 alive
+41: expect w4 alive
+every 10: report k1
+every 20: k1 heal
+# thrown about 78 (50 a second outwards and upwards, gravity 64), 1.6 s in the air, 1 s lying, 1.5 s getting up
+60: expect k1 disabled PARALYZED
+60: expect k1 distance pk > 60
+140: expect k1 enabled
+150: report pk k1 na n1 n2
+150: expect n1 dead
+150: expect n2 dead
+155: quit

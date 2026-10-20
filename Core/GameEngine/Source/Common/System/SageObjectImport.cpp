@@ -218,6 +218,7 @@ private:
 
 	std::string weapon(const Asset &w, int depth = 0);
 	std::string objectFilter(const TokenObject &f);
+	std::string nuggetFilter(const TokenObject &n);
 	std::string fxList(const Asset &fx);
 	std::string projectile(const Asset &go);
 	float projectileSpeed(const Asset &go);
@@ -236,10 +237,10 @@ bool Importer::damageOf(const Asset &w, float &damage, float &radius, int &dtype
 	const TokenObject t = TokenObject::root(w);
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
-		if (n.isType("DamageNugget"))
+		if (n.isType("DamageNugget") || n.isType("LineDamageNugget"))
 		{
 			damage = n.getFloat("Damage");
-			radius = n.getFloat("Radius");
+			radius = n.isType("DamageNugget") ? n.getFloat("Radius") : 0.0f;
 			dtype = n.getInt("DamageType");
 			death = n.getInt("DeathType", 1);
 			return true;
@@ -278,24 +279,56 @@ std::string Importer::weapon(const Asset &w, int depth)
 			res.skipped.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " (needs an upgrade)");
 			continue;
 		}
-		const TokenObject filter = n.object("SpecialObjectFilter");
-		const std::string filterLine = filter.valid() ? "    Filter = " + objectFilter(filter) + "\n" : std::string();
-		if (n.isType("DamageNugget"))
+		// the nugget's SpecialObjectFilter, with its ForbiddenTargetObjectStatus
+		const std::string filter = nuggetFilter(n);
+		const std::string filterLine = filter.empty() ? std::string() : "    Filter = " + filter + "\n";
+		// ForbiddenTargetModelCondition: those already thrown down (STUNNED...) for the Shock effect; others not yet
+		bool skipStunned = false;
+		{
+			const std::vector<uint32_t> forbid = n.getFlags("ForbiddenTargetModelCondition", ModelConditionWords);
+			for (const EnumName *e = ModelConditionNames; e->name; ++e)
+				if (flagSet(forbid, e->value))
+				{
+					if (strncmp(e->name, "STUNNED", 7) == 0 && n.isType("MetaImpactNugget"))
+						skipStunned = true;
+					else
+						res.notes.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " ForbiddenTargetModelCondition " + e->name + " (not yet)");
+				}
+		}
+		if (n.isType("DamageNugget") || n.isType("LineDamageNugget"))
 		{
 			// (R5.4) DamageTaperOff is the damage at the edge of the radius; MinRadius, DamageArc, the nugget's
 			// filter and its DamageScalarDetails; DelayTimeSeconds: in a weapon of its own that the Delayed
-			// effect runs later
-			std::string e = "  Effect = Damage\n";
+			// effect runs later. LineDamageNugget: the damage along a line from the shooter (LineWidth wide)
+			const bool line = n.isType("LineDamageNugget");
+			std::string e = line ? "  Effect = LineDamage\n" : "  Effect = Damage\n";
 			e += "    Amount = " + num(n.getFloat("Damage")) + "\n";
 			e += "    Radius = " + num(n.getFloat("Radius")) + "\n";
-			if (n.getFloat("MinRadius") > 0)
-				e += "    MinRadius = " + num(n.getFloat("MinRadius")) + "\n";
-			e += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
-			if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
+			if (line)
 			{
-				e += "    Arc = " + num(n.getFloat("DamageArc") * 180.0f / kPi) + "\n";
-				if (n.getBool("DamageArcInverted"))
-					e += "    ArcInverted = Yes\n";
+				e += "    Width = " + num(n.getFloat("LineWidth")) + "\n";
+				if (n.getBool("UseDynamicLineLength"))
+					e += "    Dynamic = Yes\n";
+				if (n.getFloat("OverShootDistance") != 0)
+					e += "    OverShoot = " + num(n.getFloat("OverShootDistance")) + "\n";
+				if (n.getFloat("OffsetAngle") != 0)
+					e += "    OffsetAngle = " + num(n.getFloat("OffsetAngle") * 180.0f / kPi) + "\n";
+				if (n.getFloat("LineLengthLeadIn") != 0)
+					e += "    LeadIn = " + num(n.getFloat("LineLengthLeadIn")) + "\n";
+				if (n.getFloat("LineLengthLeadOut") != 0)
+					e += "    LeadOut = " + num(n.getFloat("LineLengthLeadOut")) + "\n";
+			}
+			else
+			{
+				if (n.getFloat("MinRadius") > 0)
+					e += "    MinRadius = " + num(n.getFloat("MinRadius")) + "\n";
+				e += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
+				if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
+				{
+					e += "    Arc = " + num(n.getFloat("DamageArc") * 180.0f / kPi) + "\n";
+					if (n.getBool("DamageArcInverted"))
+						e += "    ArcInverted = Yes\n";
+				}
 			}
 			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
@@ -325,8 +358,52 @@ std::string Importer::weapon(const Asset &w, int depth)
 			}
 			else if (pr)
 				res.skipped.push_back(std::string(w.name) + ": a second ProjectileNugget (one projectile per weapon)");
+			// (R5.4) its filter: only against a target it takes (torpedoes for bridges, the dog's bite)
 			if (wh)
-				effects += "  Effect = Warhead\n    Weapon = " + weapon(*wh, depth + 1) + "\n  End\n";
+				effects += "  Effect = Warhead\n    Weapon = " + weapon(*wh, depth + 1) + "\n" + filterLine + "  End\n";
+		}
+		else if (n.isType("MetaImpactNugget"))
+		{
+			// (R5.4) a shock wave: infantry thrown away from the hit and down for a while (WeaponEffect.h, Shock).
+			// ShockWaveAmount is a speed a second (the SDK: converted to frames by the game's code)
+			effects += "  Effect = Shock\n";
+			effects += "    Amount = " + num(n.getFloat("ShockWaveAmount")) + "\n";
+			effects += "    Radius = " + num(n.getFloat("ShockWaveRadius")) + "\n";
+			effects += "    TaperOff = " + num(n.getFloat("ShockWaveTaperOff")) + "\n";
+			if (n.has("ShockWaveArc") && n.getFloat("ShockWaveArc", 2 * kPi) < 2 * kPi - 0.001f)
+			{
+				effects += "    Arc = " + num(n.getFloat("ShockWaveArc") * 180.0f / kPi) + "\n";
+				if (n.getBool("ShockWaveArcInverted"))
+					effects += "    ArcInverted = Yes\n";
+			}
+			effects += "    ZMult = " + num(n.getFloat("ShockWaveZMult", 1)) + "\n";
+			if (skipStunned)
+				effects += "    SkipStunned = Yes\n";
+			effects += filterLine;
+			effects += "  End\n";
+			if (n.getFloat("ShockwaveDelaySeconds") > 0 || n.getFloat("ShockWaveSpeed") > 0 || n.getFloat("CyclonicFactor") != 0 ||
+			    n.getBool("InvertShockWave") || n.getBool("FlipDirection") || n.getBool("OnlyWhenJustDied") ||
+			    n.object("KillObjectFilter").valid())
+				res.notes.push_back(std::string(w.name) + ": MetaImpactNugget delay / speed / cyclonic / inverted / kill filter (not yet)");
+		}
+		else if (n.isType("ParalyzeNugget"))
+		{
+			// (R5.4) disabled for a while, or no longer (RemoveParalyzeType). ParalyzeEffectType: EMP, USER_PARALYZE,
+			// UNMANNED, HELD, NONE
+			static const char *const PARALYZE[] = {"EMP", "PARALYZED", "UNMANNED", "HELD", "NONE"};
+			auto type = [&](const char *field) { const int t = n.getInt(field, 4); return PARALYZE[t >= 0 && t < 5 ? t : 4]; };
+			effects += "  Effect = Paralyze\n";
+			if (n.getFloat("Radius") > 0)
+				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			if (n.has("EffectArc") && n.getFloat("EffectArc", 2 * kPi) < 2 * kPi - 0.001f)
+				effects += "    Arc = " + num(n.getFloat("EffectArc") * 180.0f / kPi) + "\n";
+			effects += "    Duration = " + num(roundf(n.getFloat("DurationSeconds") * 1000)) + "\n";
+			effects += std::string("    Type = ") + type("ParalyzeType") + "\n";
+			effects += std::string("    Remove = ") + type("RemoveParalyzeType") + "\n";
+			if (const Asset *fx = ref(n, "ParalyzeFX", "FXList"))
+				effects += "    FX = " + fxList(*fx) + "\n";
+			effects += filterLine;
+			effects += "  End\n";
 		}
 		else if (n.isType("SuppressionNugget"))
 		{
@@ -541,6 +618,18 @@ std::string Importer::objectFilter(const TokenObject &f)
 	};
 	things("IncludeThing", "+");
 	things("ExcludeThing", "-");
+	return s;
+}
+
+/// a nugget's filter line: its SpecialObjectFilter, and the statuses ForbiddenTargetObjectStatus forbids (empty: none)
+std::string Importer::nuggetFilter(const TokenObject &n)
+{
+	const TokenObject f = n.object("SpecialObjectFilter");
+	std::string s = f.valid() ? objectFilter(f) : std::string();
+	const std::vector<uint32_t> forbid = n.getFlags("ForbiddenTargetObjectStatus", ObjectStatusWords);
+	for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+		if (flagSet(forbid, e->value))
+			s += std::string(s.empty() ? "ALL" : "") + " -STATUS:" + e->name;
 	return s;
 }
 
@@ -1020,9 +1109,12 @@ bool Importer::run(const Asset &go)
 						if (!wt)
 							continue;
 						// (with the statuses the object starts with: its toggle abilities' default states)
+						// the others are imported all the same (not in the weapon set): abilities and upgrades use them later,
+						// tests can fire them (the scenario command fire)
 						if (!statusAllows(w, status) || ref(w, "Upgrade", "UpgradeTemplate"))
 						{
-							res.skipped.push_back(std::string("Weapon ") + wt->instanceName() + " (needs another status or an upgrade)");
+							weapon(*wt);
+							res.skipped.push_back(std::string("Weapon ") + wt->instanceName() + " (needs another status or an upgrade: not in the weapon set)");
 							continue;
 						}
 						rs.weapons.push_back(std::make_pair(w.getInt("Ordering"), wt));
@@ -1264,14 +1356,14 @@ const Asset *refOf(const TokenObject &o, const char *field, const char *type, co
 	return h && opt.find ? opt.find(type, h) : nullptr;
 }
 
-/// the first DamageNugget the weapon reaches (through warheads): damage, radius, taper-off, type
+/// the first DamageNugget (or LineDamageNugget) the weapon reaches (through warheads): damage, radius, taper-off, type
 bool firstDamage(const Asset &w, const ImportOptions &opt, TokenObject &out, int depth)
 {
 	if (depth > 4)
 		return false;
 	for (const TokenObject &n : TokenObject::root(w).list("Nuggets"))
 	{
-		if (n.isType("DamageNugget"))
+		if (n.isType("DamageNugget") || n.isType("LineDamageNugget"))
 		{
 			out = n;
 			return true;

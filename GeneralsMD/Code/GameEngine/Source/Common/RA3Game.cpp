@@ -287,12 +287,14 @@ void report(UnsignedInt frame)
 //   <unit> construct <percent>          (as a building under construction; 100 = finished)
 //   <unit> condition <MODELCONDITION> [off]   (on the drawable only: what the model shows)
 //   <unit> voice select|move|attack     (plays the unit's response)
+//   <unit> fire <weapon> <unit2>        (fires an engine weapon, e.g. RA3_<WeaponTemplate>, once at once: no range, no aim)
 //   play <audio event>                  (not tied to a unit)
 //   fx <Red Alert 3 FXList> <where>     (its particles, sounds, view shakes: for the eye)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> dead | alive | moving | still
+//   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
 //   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
@@ -526,10 +528,20 @@ void reportUnit(const std::string &name, UnsignedInt t)
 	// the display name, as UTF-8 (stderr)
 	char shown[256] = {0};
 	WideCharToMultiByte(CP_UTF8, 0, o->getTemplate()->getDisplayName().str(), -1, shown, sizeof(shown) - 1, nullptr, nullptr);
-	scn("t=%u %s (%s \"%s\") at %.1f %.1f %.1f facing %.0f turret %.0f%s%s health %.1f / %.1f%s", t, name.c_str(),
+	// disabled: by what, until when
+	std::string disabled;
+	for (Int i = 0; i < DISABLED_COUNT; ++i)
+		if (o->isDisabledByType((DisabledType)i))
+		{
+			char b2[64];
+			snprintf(b2, sizeof(b2), "%s%s %+d", disabled.empty() ? " DISABLED " : ", ", DisabledMaskType::getNameFromSingleBit(i),
+			         (int)o->getDisabledUntil((DisabledType)i) - (int)TheGameLogic->getFrame());
+			disabled += b2;
+		}
+	scn("t=%u %s (%s \"%s\") at %.1f %.1f %.1f facing %.0f turret %.0f%s%s health %.1f / %.1f%s%s", t, name.c_str(),
 	    o->getTemplate()->getName().str(), shown, o->getPosition()->x, o->getPosition()->y, o->getPosition()->z,
 	    o->getOrientation() * 180 / PI, turret * 180 / PI, moving ? " MOVING" : "", firing ? " FIRING" : "",
-	    b ? b->getHealth() : -1.0f, b ? b->getMaxHealth() : -1.0f, o->isEffectivelyDead() ? " DEAD" : "");
+	    b ? b->getHealth() : -1.0f, b ? b->getMaxHealth() : -1.0f, o->isEffectivelyDead() ? " DEAD" : "", disabled.c_str());
 }
 
 /// one frame of every measurement
@@ -773,6 +785,21 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, false, text);
 			return;
 		}
+		if (what == "disabled" || what == "enabled")
+		{
+			// disabled at all, or by a type: expect <unit> disabled [EMP|HELD|PARALYZED|...]
+			Bool disabled = o->isDisabled();
+			if (w.size() >= 4)
+			{
+				Int type = DisabledMaskType::getSingleBitFromName(w[3].c_str());
+				if (type < 0)
+					type = DisabledMaskType::getSingleBitFromName(("DISABLED_" + w[3]).c_str());
+				disabled = type >= 0 && o->isDisabledByType((DisabledType)type);
+			}
+			snprintf(text, sizeof(text), "%s %s%s%s", w[1].c_str(), what.c_str(), w.size() >= 4 ? " " : "", w.size() >= 4 ? w[3].c_str() : "");
+			expectResult(c, what == "disabled" ? disabled : !disabled, text);
+			return;
+		}
 		if (what == "moving" || what == "still")
 		{
 			const Drawable *d = o->getDrawable();
@@ -829,6 +856,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		for (Object *o : who)
 		{
 			AIUpdateInterface *ai = o->getAI();
+			if (w[1] == "fire" && w.size() >= 4)
+			{
+				// fires a weapon once at once (no range, no aiming): weapons the unit has not got yet (abilities, upgrades)
+				const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(AsciiString(w[2].c_str())) : nullptr;
+				Object *target = unitByName(w[3]);
+				if (!wt || !target)
+				{
+					scn("t=%u line %d: fire: %s", t, c.line, !wt ? "no such weapon" : "no such unit");
+					continue;
+				}
+				TheWeaponStore->createAndFireTempWeapon(wt, o, target);
+				continue;
+			}
 			if (w[1] == "heal")
 			{
 				if (o->getBodyModule())
