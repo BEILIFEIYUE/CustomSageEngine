@@ -70,6 +70,30 @@
 
 ## 2026-10-20
 
+### 阶段 R5.6（二）：飞机飞行
+- **飞行高度**：会飞的移动方式（表面有 `AIR`）的 `BehaviorZ` 按名字对应到引擎的（`SURFACE_RELATIVE_HEIGHT` 等；`gen_enums.py` 新增 `LocoZ`）。同时导入：
+  - `PreferredHeight`、`PreferredHeightDamping`：离地面或水面的高度（阿波罗、米格 175，双刃 130）；
+  - `Lift`、`LiftDamaged`：红警 3 写的是物体自身重力的倍数（120%），换成引擎的加速度；
+  - `AirborneTargetingHeight`：高于它才算空中目标（30）；
+  - `MinSpeed`：红警 3 的固定翼（`WINGS`：辩护者、世纪轰炸机）写的是速度的 160%，意思是一直全速，按不超过速度导入；
+  - `CirclingRadius`。
+  - 另外打开 `AllowAirborneMotiveForce`（在空中也有推力），以及 `Apply2DFrictionWhenAirborne`（转弯不侧滑；之前固定翼转弯时侧滑，最高速度超出 26%）。
+- **物体自身的重力**：红警 3 的飞机 `Physics` 写了 `GravityMultiplier="30"`（数据注释说是临时的，但原版就是这样）。升力也按这个重力算：净升力 0.2 × 30 倍重力，起飞约 1 秒到位。
+  - 引擎 `PhysicsBehavior` 新增 `GravityMult`（默认 1）和 `getGravity()`。`Locomotor` 算升力时用物体自身的重力。
+  - 将军的物体乘 1，结果和原来完全一样（CRC 不变，已验证）。
+  - 基洛夫、世纪轰炸机、冰冻直升机没写倍数，爬升慢，这是数据本身的样子。
+- **对空**：飞到高处的飞机是空中目标，锤子坦克（只能打地面）不攻击敌方阿波罗，米格能打下来。规则是 R5.2 已有的 `RequiredAntiMask`，这次飞机真正飞起来后生效。
+- 场景命令：`expect <单位> airborne|grounded`（是否空中目标）、`expect <单位> shots <比较> <值>`（`measure` 到目前为止的开火次数）。
+- 新场景 `air.txt`：
+  - 3 秒后高度：阿波罗、米格 174.1，双刃 124.6；
+  - 直线速度：阿波罗 224.7、米格 209.3、双刃 150.2、辩护者 180.0、基洛夫 29.9（数据 225 / 210 / 150 / 180 / 30）；
+  - 锤子坦克打不了飞机，米格 4 发打掉敌方阿波罗 142.5 血。
+- 还没做（R5.6（三））：`JetAIUpdate`（从机场起飞、降落、弹药打完回机场装弹、`OutOfAmmoDamagePerSecond`）、机场停机位（`ParkingPlaceBehavior`）、滑行（`TAXIING`）等有条件的移动方式组。米格的导弹弹夹 16 发打完要回机场装弹（`RETURN_TO_BASE`），现在打完就不能再开火。
+- **验证**：
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致。
+  - `air.txt` 22 项、`naval.txt` 12 项、`crush.txt` 2 项、`armor.txt` 6 项、`modifiers.txt` 9 项、`ocl.txt` 5 项、`effects.txt` 11 项、`damage.txt` 3 项、`antimask.txt` 2 项全部通过；它们和 `combat.txt`、`projectiles.txt` 各跑两次，CRC 一致；退出码都是 0。
+  - 137 个单位全部导入；4 张地图正常。
+
 ### 修复：退出游戏时崩溃（退出码 139）
 - **现象**：所有模式（将军回放、红警 3 遭遇战、开窗口或无界面）退出时进程都以访问违例结束，退出码 139，没有崩溃转储（崩溃发生在转储器关闭之后）。待办里记了很久（阶段 3.1 之前就有）。
 - **定位**：

@@ -2171,7 +2171,9 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	*/
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 	Real maxGrossLift = getMaxLift(bdt);
-	Real maxNetLift = maxGrossLift + TheGlobalData->m_gravity;	// note that gravity is always negative.
+	// OpenCNC: the object's own gravity (Red Alert 3's aircraft fall 30 times as fast; Zero Hour's: the world's)
+	const Real gravity = physics->getGravity();
+	Real maxNetLift = maxGrossLift + gravity;	// note that gravity is always negative.
 	if (maxNetLift < 0)
 		maxNetLift = 0;
 	Real curVelZ = physics->getVelocity()->z;
@@ -2180,7 +2182,7 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	if (getFlag(ULTRA_ACCURATE))
 		maxAccel = (curVelZ < 0) ? 2*maxNetLift : -2*maxNetLift;
 	else
-		maxAccel = (curVelZ < 0) ? maxNetLift : TheGlobalData->m_gravity;
+		maxAccel = (curVelZ < 0) ? maxNetLift : gravity;
 	// see how far we need to slow to dead stop, given max braking
 	Real desiredAccel;
 	const Real TINY_ACCEL = 0.001f;
@@ -2224,7 +2226,7 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	{
 		desiredAccel = 0.0f;
 	}
-	Real liftToUse = desiredAccel - TheGlobalData->m_gravity;
+	Real liftToUse = desiredAccel - gravity;
 	if (getFlag(ULTRA_ACCURATE))
 	{
 		// in ultra-accurate mode, we allow cheating.

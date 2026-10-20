@@ -243,7 +243,7 @@ private:
 	std::string modelDraw(const TokenObject &t);
 	std::string sounds(const TokenObject &t);
 	std::string armor(const Asset &a);
-	std::string locomotor(const Asset &l, float speed);
+	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
 	bool damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth);
 };
 
@@ -952,10 +952,13 @@ std::string Importer::armor(const Asset &a)
 
 // LocomotorTemplate is an "Xml"-group type (plain structure): fixed offsets, see
 // tools/sage/layout.py LocomotorTemplate
-std::string Importer::locomotor(const Asset &l, float speed)
+std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 {
-	char suffix[32];
+	char suffix[48];
 	snprintf(suffix, sizeof(suffix), "_%d", (int)roundf(speed));
+	// (for an object with its own gravity: the lift is in parts of it)
+	if (gravityMult != 1)
+		snprintf(suffix + strlen(suffix), sizeof(suffix) - strlen(suffix), "_g%g", gravityMult);
 	const std::string name = opt.prefix + l.instanceName() + suffix;
 	if (done.count("L:" + name))
 		return name;
@@ -974,10 +977,28 @@ std::string Importer::locomotor(const Asset &l, float speed)
 			surf += std::string(surf.empty() ? "" : " ") + ENGINE_SURFACES[bit];
 	if (surf.empty())
 		surf = "GROUND";
-	// BehaviorZ: the ships keep to the sea's surface (SEA_LEVEL, SEA_LEVEL_SMOOTH_Z); the heights of what flies: with the
-	// aircraft (R5.6), till then as on the ground
+	// BehaviorZ: the ships keep to the sea's surface (SEA_LEVEL, SEA_LEVEL_SMOOTH_Z); what flies (an AIR surface) keeps
+	// to its preferred height over the ground or the sea, as the engine's (R5.6); the rest has no height of its own
 	const int behaviorZ = l.size >= 100 ? (int)l.u32(96) : 0;
-	const bool seaLevel = behaviorZ == 1 || behaviorZ == 12;
+	const char *zName = enumName(LocoZNames, behaviorZ);
+	const bool seaLevel = zName && (!strcmp(zName, "SEA_LEVEL") || !strcmp(zName, "SEA_LEVEL_SMOOTH_Z"));
+	const bool air = (surfaces >> enumValue(LocomotorSurfaceNames, "AIR") & 1) != 0;
+	const char *engineZ = seaLevel ? "SEA_LEVEL" : "NO_Z_MOTIVE_FORCE";
+	if (air && zName)
+	{
+		static const char *const Z_NAMES[][2] = {
+			{"SURFACE_RELATIVE_HEIGHT", "SURFACE_RELATIVE_HEIGHT"},
+			{"SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT", "SURFACE_RELATIVE_HEIGHT"},
+			{"ABSOLUTE_HEIGHT", "ABSOLUTE_HEIGHT"},
+			{"FIXED_SURFACE_RELATIVE_HEIGHT", "FIXED_SURFACE_RELATIVE_HEIGHT"},
+			{"FIXED_ABSOLUTE_HEIGHT", "FIXED_ABSOLUTE_HEIGHT"},
+			{"RELATIVE_TO_GROUND_AND_BUILDINGS", "FIXED_RELATIVE_TO_GROUND_AND_BUILDINGS"},
+			{"SMOOTH_RELATIVE_TO_HIGHEST_LAYER", "RELATIVE_TO_HIGHEST_LAYER"},
+		};
+		for (const auto &z : Z_NAMES)
+			if (!strcmp(zName, z[0]))
+				engineZ = z[1];
+	}
 	const char *app = enumName(AppearanceNames, appearance);
 	const char *engineApp = "TREADS";
 	if (app)
@@ -1003,10 +1024,34 @@ std::string Importer::locomotor(const Asset &l, float speed)
 	s += "  AccelerationDamaged = " + num(accel) + "\n";
 	s += "  Braking = " + num(brake) + "\n";
 	s += "  MinTurnSpeed = " + num(speed * f(68)) + "\n";
-	s += std::string("  ZAxisBehavior = ") + (seaLevel ? "SEA_LEVEL" : "NO_Z_MOTIVE_FORCE") + "\n";
+	s += std::string("  ZAxisBehavior = ") + engineZ + "\n";
 	// on the sea: the height under (the submarines) or over the water's surface (Locomotor::getSeaLevelZ)
 	if (seaLevel && f(72) != 0)
 		s += "  PreferredHeight = " + num(f(72)) + "\n";
+	if (air)
+	{
+		// (R5.6) flying: the height over the ground or the sea it keeps, how quickly it gets there, the lift that holds
+		// it up (Red Alert 3 gives it in parts of the object's gravity: RA3Base's GameData.ini has 64 per second
+		// squared, the aircraft's Physics 30 times that), when it counts as in the air (for the anti-air weapons). It
+		// flies under its own power, without sliding sideways in the turns; the winged ones (WINGS) keep their speed
+		// (MinSpeed, in parts of its speed: Red Alert 3's are above 1) and circle
+		const float RA3_GRAVITY = 64.0f * gravityMult;
+		const float lift = f(56), liftDamaged = f(60);
+		if (f(72) != 0)
+			s += "  PreferredHeight = " + num(f(72)) + "\n";
+		if (f(80) > 0)
+			s += "  PreferredHeightDamping = " + num(f(80)) + "\n";
+		s += "  Lift = " + num(lift * RA3_GRAVITY) + "\n";
+		s += "  LiftDamaged = " + num((liftDamaged > 0 ? liftDamaged : lift) * RA3_GRAVITY) + "\n";
+		s += "  AllowAirborneMotiveForce = Yes\n";
+		s += "  Apply2DFrictionWhenAirborne = Yes\n";
+		if (l.size >= 204)
+			s += "  AirborneTargetingHeight = " + std::to_string((int)l.u32(200)) + "\n";
+		if (f(16) > 0)
+			s += "  MinSpeed = " + num(speed * std::min(f(16), 1.0f)) + "\n";
+		if (f(88) != 0)
+			s += "  CirclingRadius = " + num(f(88)) + "\n";
+	}
 	s += std::string("  Appearance = ") + engineApp + "\n";
 	s += "  AccelerationPitchLimit = " + num(f(136) * 180.0f / kPi) + "\n";
 	s += "  PitchStiffness = " + num(f(144)) + "\n";
@@ -1286,12 +1331,17 @@ std::string Importer::object(const Asset &go)
 	// amphibious unit's, one for the water and one for the land (the engine takes the one for the surface, R5.6) ---
 	std::string locoLine;
 	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
+	// the object's gravity (Physics: the aircraft's is 30 times the world's), for its lift
+	float gravityMult = 1;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("Physics") || m.isType("PhysicsBehavior"))
+			gravityMult = m.getFloat("GravityMultiplier", 1);
 	for (const TokenObject &ls : t.list("LocomotorSet"))
 	{
 		if (ls.getInt("Condition", NORMAL) != NORMAL)
 			continue;
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
-			locoLine += " " + locomotor(*l, ls.getFloat("Speed", 30));
+			locoLine += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult);
 	}
 	if (!locoLine.empty())
 		locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
@@ -1350,7 +1400,14 @@ std::string Importer::object(const Asset &go)
 				}
 		}
 		else if (m.isType("Physics") || m.isType("PhysicsBehavior"))
-			behaviors += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 50.0\n  End\n";
+		{
+			behaviors += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 50.0\n";
+			// (R5.6) its own gravity: the aircraft's is 30 times the world's (and their lift is in parts of it)
+			const float gravityMult = m.getFloat("GravityMultiplier", 1);
+			if (gravityMult != 1)
+				behaviors += "    GravityMult = " + num(gravityMult) + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("DestroyDie"))
 			behaviors += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
 		else if (m.isType("FXListBehavior"))

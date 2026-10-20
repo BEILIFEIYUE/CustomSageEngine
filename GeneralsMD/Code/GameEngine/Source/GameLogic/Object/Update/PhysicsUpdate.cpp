@@ -136,6 +136,7 @@ PhysicsBehaviorModuleData::PhysicsBehaviorModuleData()
 		but defaulting it to 2 is, in fact, the right thing for now... (srj)
 	*/
 	m_pitchRollYawFactor = 2.0f;
+	m_gravityMult = 1.0f;
 	m_vehicleCrashesIntoBuildingWeaponTemplate = TheWeaponStore->findWeaponTemplate("VehicleCrashesIntoBuildingWeapon");
 	m_vehicleCrashesIntoNonBuildingWeaponTemplate = TheWeaponStore->findWeaponTemplate("VehicleCrashesIntoNonBuildingWeapon");
 
@@ -185,6 +186,7 @@ static void parseFrictionPerSec( INI* ini, void * /*instance*/, void *store, con
 		{ "MinFallHeightForDamage",			parseHeightToSpeed,		nullptr, offsetof( PhysicsBehaviorModuleData, m_minFallSpeedForDamage) },
 		{ "FallHeightDamageFactor",			INI::parseReal,		nullptr, offsetof( PhysicsBehaviorModuleData, m_fallHeightDamageFactor) },
 		{ "PitchRollYawFactor",			INI::parseReal,		nullptr, offsetof( PhysicsBehaviorModuleData, m_pitchRollYawFactor) },
+		{ "GravityMult",			INI::parseReal,		nullptr, offsetof( PhysicsBehaviorModuleData, m_gravityMult) },
 
 		{ "VehicleCrashesIntoBuildingWeaponTemplate", INI::parseWeaponTemplate, nullptr, offsetof(PhysicsBehaviorModuleData, m_vehicleCrashesIntoBuildingWeaponTemplate) },
 		{ "VehicleCrashesIntoNonBuildingWeaponTemplate", INI::parseWeaponTemplate, nullptr, offsetof(PhysicsBehaviorModuleData, m_vehicleCrashesIntoNonBuildingWeaponTemplate) },
@@ -440,7 +442,14 @@ void PhysicsBehavior::resetDynamicPhysics()
 //-------------------------------------------------------------------------------------------------
 void PhysicsBehavior::applyGravitationalForces()
 {
-	m_accel.z += TheGlobalData->m_gravity;
+	m_accel.z += getGravity();
+}
+
+//-------------------------------------------------------------------------------------------------
+Real PhysicsBehavior::getGravity() const
+{
+	// (times 1, exactly the world's, for Zero Hour's objects)
+	return TheGlobalData->m_gravity * getPhysicsBehaviorModuleData()->m_gravityMult;
 }
 
 //-------------------------------------------------------------------------------------------------

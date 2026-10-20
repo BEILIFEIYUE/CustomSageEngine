@@ -19,6 +19,7 @@
   - `expect <单位> height <比较> <值>`：离地面（有水处离水面）的高度；
   - `expect <单位> speed <比较> <值>`：`measure` 到目前为止的平均速度。
   - 环境变量 `RA3_REPORT_AI=1`：`report` 加上 AI 状态、当前移动方式、有没有路径。
+- 场景 `air.txt`（R5.6）：飞机。阿波罗、米格、双刃、辩护者、基洛夫从地面起飞，3 秒后的高度、直线飞行的速度；锤子坦克打不了飞机，米格能打。场景命令：`expect <单位> airborne|grounded`（是否空中目标）；`expect <单位> shots <比较> <值>`（`measure` 到目前为止的开火次数）。
 - 场景 `modifiers.txt`（R5.4）：属性修改。守护者的目标指示器（它的另一种模式，用 `fire` 开火）让锤子坦克 1.1 秒内受到的伤害乘 1.5（60 变 90）；恐怖机器人的瘫痪武器让坦克 1.2 秒不能动。`expect <单位> modified|unmodified <AttributeModifier>` 检查，`report` 行尾列出生效的修改和剩余帧数。`RA3_ATTRIBUTE_REPORT=1`：启动时把所有 AttributeModifier 写进日志（`[ra3attribute]`，JSON）。
 - 场景 `ocl.txt`（R5.4）：武器生成物体。光棱坦克打中目标后，目标处的节点再打附近最多 5 个敌人（各 25，每个一道光束），不打目标本身；雅典娜炮的光束在目标处持续 2 秒、每 1/15 秒打一次。`GGC_RA3_SCATTER=1`：每个节点打了谁。
 - 场景 `projectiles.txt`、`beams.txt`（R5.3）：前者是标枪兵的导弹、守护者和锤子坦克的炮弹、V4 火箭的弧线；后者是光棱坦克、坦克杀手、鬼王的光束，动员兵和镰刀机甲的曳光弹。都在 `map_mp_2_feasel1` 的空地上，配合 `VK8_DUMP_FRAMES` 和 `RA3_HOLD_CAMERA=x,y,缩放`（例如 `990,1180,0.55`，缩放小于 1 拉近）截图。诊断用环境变量：

@@ -1436,6 +1436,24 @@ static const EnumName ArmorSetNames[] = {
 };
 static const unsigned ArmorSetWords = 1;
 
+// LocoZ (enum)
+static const EnumName LocoZNames[] = {
+	{0, "NO_MOTIVE_FORCE"},
+	{1, "SEA_LEVEL"},
+	{2, "SURFACE_RELATIVE_HEIGHT_ALLOW_ZERO_HEIGHT"},
+	{3, "SURFACE_RELATIVE_HEIGHT"},
+	{4, "ABSOLUTE_HEIGHT"},
+	{5, "FIXED_SURFACE_RELATIVE_HEIGHT"},
+	{6, "FIXED_ABSOLUTE_HEIGHT"},
+	{7, "RELATIVE_TO_GROUND_AND_BUILDINGS"},
+	{8, "SMOOTH_RELATIVE_TO_HIGHEST_LAYER"},
+	{9, "FLOATING_Z"},
+	{10, "SCALING_WALLS"},
+	{11, "DO_NOT_MODIFY_HEIGHT"},
+	{12, "SEA_LEVEL_SMOOTH_Z"},
+	{0, nullptr},
+};
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

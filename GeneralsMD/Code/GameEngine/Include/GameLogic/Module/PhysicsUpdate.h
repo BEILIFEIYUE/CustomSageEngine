@@ -63,6 +63,7 @@ public:
 	Real	m_minFallSpeedForDamage;
 	Real	m_fallHeightDamageFactor;
 	Real	m_pitchRollYawFactor;
+	Real	m_gravityMult;	///< OpenCNC (Red Alert 3's GravityMultiplier): this object's gravity, in parts of the world's (1)
 
 	const WeaponTemplate* m_vehicleCrashesIntoBuildingWeaponTemplate;
 	const WeaponTemplate* m_vehicleCrashesIntoNonBuildingWeaponTemplate;
@@ -132,6 +133,7 @@ public:
 
 	void setAngles( Real yaw, Real pitch, Real roll );
 	Real getMass() const;
+	Real getGravity() const;	///< OpenCNC: the world's gravity times its GravityMult (Red Alert 3's aircraft: 30)
 	void setMass( Real mass ) { m_mass = mass; }
 	Real getCenterOfMassOffset() const { return getPhysicsBehaviorModuleData()->m_centerOfMassOffset; }
 

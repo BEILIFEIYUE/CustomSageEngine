@@ -296,12 +296,13 @@ void report(UnsignedInt frame)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
-//   expect <unit> dead | alive | moving | still | water | land
+//   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
+//   expect <unit> shots <|<=|=|>=|> <value>    (the shots of its measurement so far)
 //   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
 //   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
 //   quit
@@ -863,6 +864,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(h, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "airborne" || what == "grounded")
+		{
+			// a target in the air (for the anti-air weapons: above its locomotor's AirborneTargetingHeight), R5.6
+			const bool airborne = o->isAirborneTarget() != FALSE;
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "airborne" ? airborne : !airborne, text);
+			return;
+		}
 		if (what == "water" || what == "land")
 		{
 			// on (or under) the sea, or on land (R5.6)
@@ -887,6 +896,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real v = it != g_measures.end() && it->second.movingFrames ? it->second.moved / (it->second.movingFrames / fps) : 0.0f;
 			snprintf(text, sizeof(text), "%s speed %.2f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "shots" && w.size() >= 5)
+		{
+			// the shots it fired, of its measurement so far (measure <unit>)
+			auto it = g_measures.find(w[1]);
+			const Real n = it != g_measures.end() ? (Real)it->second.shots.size() : 0.0f;
+			snprintf(text, sizeof(text), "%s shots %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "distance" && w.size() >= 6)
