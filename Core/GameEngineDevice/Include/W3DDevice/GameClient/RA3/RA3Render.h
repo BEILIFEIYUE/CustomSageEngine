@@ -277,6 +277,8 @@ unsigned long long createRenderTarget(unsigned width, unsigned height, bool dept
 /// decodes): Red Alert 3's effects sample the water's reflection and refraction as linear colours, while the scene
 /// keeps gamma-space ones (copyScene into one of these: decoded when sampled)
 unsigned long long createLinearTarget(unsigned width, unsigned height);
+/// a render target of four 16-bit floats (signed values, kept as they are: the water's wave displacement)
+unsigned long long createFloatTarget(unsigned width, unsigned height);
 /// the size of the view's rectangle in the scene's pixels this frame (render scale applied)
 bool sceneSize(const View &view, unsigned &width, unsigned &height);
 /// the view's rectangle of the scene drawn so far copied into the top left of a render target

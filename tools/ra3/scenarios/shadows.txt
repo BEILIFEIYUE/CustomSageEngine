@@ -4,6 +4,9 @@
 # shadow away from the sun (feasel1: the sun is low in the west, shadows fall to the east), on the
 # ground and on each other.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start -200 -120 facing 0
 0: spawn t2 me AlliedAntiVehicleVehicleTech1 near start -130 -110 facing 45
 0: spawn pp me AlliedPowerPlant near start -160 20 facing 0

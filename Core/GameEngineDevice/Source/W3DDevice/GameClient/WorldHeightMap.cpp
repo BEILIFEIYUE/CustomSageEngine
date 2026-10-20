@@ -962,15 +962,20 @@ static void readBoundaries(DataChunkInput &file, Int version, std::vector<ICoord
 }
 
 /** The height samples. Generals maps store a byte per sample, in MAP_HEIGHT_SCALE units; version 5 and
-	later (Red Alert 3) store 16 bits in 1/16 world units, converted here to MAP_HEIGHT_SCALE units
-	(MAP_HEIGHT_SCALE is 10/16), so that the rest of the engine works in one unit. Returns the highest
-	value a sample of this map can have. */
+	later (Red Alert 3) store 16 bits in 1/16 of those units (the same unit, finer), kept here in
+	MAP_HEIGHT_SCALE units so that the rest of the engine works in one unit. (R3.12: read as 1/16 world
+	units before, the land stood 1.6 times too high: Cabana Republic's beaches and grass, 210 high just
+	above the sea at 200, were at 336, and its starting positions in the bay on dry land.) Returns the
+	highest value a sample of this map can have. */
 static Int readHeightSamples(DataChunkInput &file, Int version, HeightSampleType *data, Int count)
 {
 	if (version >= K_HEIGHT_MAP_VERSION_5) {
 		file.readArrayOfBytes((char *)data, count * (Int)sizeof(HeightSampleType));
 		for (Int i = 0; i < count; ++i)
-			data[i] = (HeightSampleType)((data[i] + 5) / 10);
+		{
+			const Int h = ((Int)data[i] + 8) >> 4;
+			data[i] = (HeightSampleType)(h > K_MAX_HEIGHT_WIDE ? K_MAX_HEIGHT_WIDE : h);
+		}
 		return K_MAX_HEIGHT_WIDE;
 	}
 	std::vector<UnsignedByte> bytes(count);

@@ -299,6 +299,7 @@ void report(UnsignedInt frame)
 //   <unit> fire <weapon> <unit2>        (fires an engine weapon, e.g. RA3_<WeaponTemplate>, once at once: no range, no aim)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
+//   anchor <where>                      (from now on "start" in a <where> means that point: a test's place on the map)
 //   fx <Red Alert 3 FXList> <where>     (its particles, sounds, view shakes: for the eye)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
@@ -339,6 +340,8 @@ struct Scenario
 	std::vector<ScnCommand> commands;
 	std::map<std::string, ObjectID> units;
 	std::map<std::string, bool> mine;
+	bool anchored = false;      // anchor: "start" is this point (R3.12)
+	Coord3D anchor = {0, 0, 0};
 	unsigned passed = 0, failed = 0;
 };
 Scenario g_scn;
@@ -471,7 +474,9 @@ bool parseWhere(const std::vector<std::string> &w, size_t &i, Coord3D &out)
 	if (i + 3 < w.size() && w[i] == "near")
 	{
 		Coord3D base = {0, 0, 0};
-		if (w[i + 1] == "start")
+		if (w[i + 1] == "start" && g_scn.anchored)
+			base = g_scn.anchor;
+		else if (w[i + 1] == "start")
 		{
 			Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 			bool found = false;
@@ -746,6 +751,20 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (TheInGameUI)
 			TheInGameUI->playMovie(AsciiString(w[1].c_str()));
 		scn("t=%u movie %s", t, w[1].c_str());
+		return;
+	}
+	if (w[0] == "anchor" && w.size() >= 2)
+	{
+		size_t k = 1;
+		Coord3D pos;
+		if (!parseWhere(w, k, pos))
+		{
+			scn("t=%u line %d: anchor: no such place", t, c.line);
+			return;
+		}
+		g_scn.anchor = pos;
+		g_scn.anchored = true;
+		scn("t=%u anchor %.0f %.0f: ground %.1f", t, pos.x, pos.y, TheTerrainLogic->getGroundHeight(pos.x, pos.y));
 		return;
 	}
 	if (w[0] == "probe" && w.size() >= 2)

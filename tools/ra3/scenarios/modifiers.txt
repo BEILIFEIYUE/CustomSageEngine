@@ -4,9 +4,12 @@
 # again to it as to another one. The mark is gone after 1.1 s. The Terror Drone's paralyze weapon stops a tank
 # (AttributeMod_SovietScoutParalyzeWeapon: SPEED 0 for 1.2 s): ordered to move, it stays while another one goes
 # (and gives the order up, as the engine's units do when they cannot move); afterwards it goes.
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn gd me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near gd 150 30 facing 180
 0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near gd 150 -60 facing 180

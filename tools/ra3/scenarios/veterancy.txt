@@ -4,9 +4,12 @@
 # fire x1.2, and the Upgrade_Veterancy_HEROIC upgrade that starts its self-healing (3 every 0.5 s, 1 s after it was
 # last hurt). A unit given Upgrade_CreationVeterancy_VETERAN (made at a building with the veterancy upgrade) starts
 # veteran (LevelUpUpgrade). Killing a regular Hammer tank is worth 1000 (its level's ExperienceAward).
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
 0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0
 0: spawn g3 me AlliedAntiVehicleVehicleTech1 near start -420 -540 facing 0

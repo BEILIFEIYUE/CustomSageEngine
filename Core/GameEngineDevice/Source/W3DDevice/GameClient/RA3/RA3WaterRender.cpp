@@ -45,7 +45,8 @@ namespace RA3WaterRender
 namespace
 {
 
-const float MAX_EDGE = 200;     // world units: the longest edge of a water triangle
+const float MAX_EDGE = 100;     // world units: the longest edge of a water triangle (Red Alert 3's ocean grid)
+const unsigned DISPLACEMENT_SIZE = 1024;   // texels (OceanDisplacement.scrapeh, Windows)
 const unsigned REFLECTION_SIZE = 512;   // pixels (WaterReflection.scrapeh)
 
 /// a water area: its outline as triangles over its box (PositionXY 0..1)
@@ -71,6 +72,8 @@ struct State
 	std::vector<Area> areas;
 	std::vector<std::pair<std::string, Material>> materials;
 	unsigned long long refraction = 0, reflection = 0, displacement = 0;
+	unsigned long long waves[2] = {};    // the wave displacement and the blur's other half (updateWaves)
+	bool wavesFailed = false;
 	bool reflectionDrawable = false;     // (made at the reflection's size)
 	unsigned refractionWidth = 0, refractionHeight = 0;
 	bool logged = false;
@@ -87,6 +90,8 @@ void destroy()
 	RA3Render::destroyTexture(g.refraction);
 	RA3Render::destroyTexture(g.reflection);
 	RA3Render::destroyTexture(g.displacement);
+	RA3Render::destroyTexture(g.waves[0]);
+	RA3Render::destroyTexture(g.waves[1]);
 	g = State();
 }
 
@@ -115,6 +120,10 @@ const Material *material(const std::string &shader)
 		}
 	fprintf(stderr, "[ra3water] water %s: %s%s%s\n", shader.c_str(), m.valid ? "effect " : "not found",
 	        m.valid ? m.effect.c_str() : "", error.empty() ? "" : (" (" + error + ")").c_str());
+	if (m.valid && getenv("GGC_RA3_WATER"))
+		for (const Sage::ShaderConstant &c : m.mesh.constants)
+			fprintf(stderr, "[ra3water]   %s = %g %g %g %g%s%s\n", c.name.c_str(), c.values[0], c.values[1], c.values[2], c.values[3],
+			        c.kind == Sage::ShaderConstant::TEXTURE ? " texture " : "", c.texture ? c.texture->instanceName() : "");
 	fflush(stderr);
 	return m.valid ? &m : nullptr;
 }
@@ -329,6 +338,68 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 	return true;
 }
 
+/// The waves (OceanDisplacement.scrapeh, OceanDisplacement.fx), every frame: the static displacement (Octave3_NRM, two
+/// layers moving across each other) over the water area's box into a texture of floats, then the separable blur that
+/// gives the waves their shape (and their sideways push). Ocean.fx moves the water's vertices by it (up to .13 * 300
+/// units), takes its normals from it and puts foam on the crests. (Red Alert 3 adds the wakes of ships to it too: not yet.)
+/// The texture lies over the area's box as Ocean.fx reads it (its PositionXY, y down).
+bool updateWaves(const RA3Render::View &view, const Area &a)
+{
+	if (g.wavesFailed)
+		return false;
+	if (!g.waves[0])
+	{
+		g.waves[0] = RA3Render::createFloatTarget(DISPLACEMENT_SIZE, DISPLACEMENT_SIZE);
+		g.waves[1] = RA3Render::createFloatTarget(DISPLACEMENT_SIZE, DISPLACEMENT_SIZE);
+		if (!g.waves[0] || !g.waves[1])
+		{
+			g.wavesFailed = true;
+			fprintf(stderr, "[ra3water] no wave displacement (no float render targets)\n");
+			return false;
+		}
+	}
+	// a quad over the whole target: clip position (y up), texture coordinates (v down)
+	static const RA3Render::Attribute QUAD[] = {{"POSITION0", VK8_ATTR_FLOAT3, 0}, {"TEXCOORD0", VK8_ATTR_FLOAT2, 3 * sizeof(float)}};
+	static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
+	static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};
+	bool ok = false;
+	// 1. the static displacement: the effect turns the quad's clip position into a world position through
+	// ProjectionI and ViewI (Red Alert 3's displacement camera): here straight onto the area's box
+	if (RA3Render::beginTarget(g.waves[0], 0))
+	{
+		RA3Render::EffectDraw fx;
+		if (fx.begin("OceanDisplacement", "StaticDisplacement", view))
+		{
+			RA3Render::Mat box = RA3Render::Mat::identity();
+			box.m[0][0] = (a.x1 - a.x0) / 2;
+			box.m[1][1] = (a.y1 - a.y0) / 2;
+			box.m[3][0] = (a.x0 + a.x1) / 2;
+			box.m[3][1] = (a.y0 + a.y1) / 2;
+			fx.setMatrix("ProjectionI", box, 4);
+			fx.setMatrix("ViewI", RA3Render::Mat::identity(), 4);
+			fx.texture("Water.StaticDisplacementTexture", textureNamed("Octave3_NRM"));
+			ok = fx.drawClient(QUAD, 2, 5 * sizeof(float), quad, 4, corners, 6, 2);
+		}
+		RA3Render::endTarget();
+	}
+	// 2., 3. the blur across, then down (back into the first texture)
+	for (int pass = 0; pass < 2 && ok; ++pass)
+	{
+		ok = false;
+		if (!RA3Render::beginTarget(g.waves[1 - pass], 0))
+			break;
+		RA3Render::EffectDraw fx;
+		if (fx.begin("OceanDisplacement", pass ? "BlurV" : "BlurU", view))
+		{
+			fx.texture("Water.DisplacementTexture", g.waves[pass]);
+			fx.set("Water.DisplacementTextureSize", (float)DISPLACEMENT_SIZE);
+			ok = fx.drawClient(QUAD, 2, 5 * sizeof(float), quad, 4, corners, 6, 2);
+		}
+		RA3Render::endTarget();
+	}
+	return ok;
+}
+
 } // namespace
 
 bool draw(CameraClass *camera)
@@ -342,6 +413,10 @@ bool draw(CameraClass *camera)
 
 	RA3Render::View view;
 	RA3TerrainRender::makeView(camera, view);
+
+	// the waves first (their own render targets, before the scene's copies)
+	static const int dbgWaves = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
+	const bool waves = !(dbgWaves & 64) && updateWaves(view, g.areas[0]);
 
 	// 0. the reflection: the terrain mirrored at the water (Red Alert 3 draws objects there too)
 	if (!g.reflectionDrawable)
@@ -372,7 +447,7 @@ bool draw(CameraClass *camera)
 	}
 	const bool copied = RA3Render::copyScene(view, g.refraction);
 
-	// 3. the areas (GGC_RA3_WATERDBG: 4 no reflection, 8 no environment map, 16 no water surface)
+	// 3. the areas (GGC_RA3_WATERDBG: 4 no reflection, 8 no environment map, 16 no water surface, 64 no waves)
 	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
 	unsigned drawn = 0;
 	if (dbg & 16)
@@ -396,14 +471,16 @@ bool draw(CameraClass *camera)
 		}
 		if (const Sage::ShaderConstant *octave = m->mesh.constant("Octave"))
 			fx.texture("Water.StaticDisplacementTexture", RA3Render::assetTexture(octave->texture));
+		if (const unsigned long long octave3 = textureNamed("Octave3_NRM"))
+			fx.texture("Water.StaticDisplacementTexture", octave3);   // (what Red Alert 3 binds there: OceanDisplacement.scrapeh)
 		const RA3Render::Lights &lights = RA3Render::environment().terrain;
 		const float up[3] = {0, 0, 1};
 		fx.texture("Water.LightSpaceEnvironmentMap",
 		           (dbg & 8) ? 0 : RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up));
 		fx.texture("Water.ReflectionTexture", g.reflection && !(dbg & 4) ? g.reflection : g.displacement);   // (black when there is none)
 		fx.texture("Water.RefractionTexture", g.refraction);
-		fx.texture("Water.DisplacementTexture", g.displacement);
-		fx.set("Water.DisplacementTextureSize", 4.0f);
+		fx.texture("Water.DisplacementTexture", waves ? g.waves[0] : g.displacement);
+		fx.set("Water.DisplacementTextureSize", waves ? (float)DISPLACEMENT_SIZE : 4.0f);
 		RA3Render::Mat world = RA3Render::Mat::identity();
 		world.m[0][0] = a.x1 - a.x0;
 		world.m[1][1] = a.y1 - a.y0;
@@ -420,8 +497,8 @@ bool draw(CameraClass *camera)
 		unsigned triangles = 0;
 		for (const Area &a : g.areas)
 			triangles += a.indexCount / 3;
-		fprintf(stderr, "[ra3water] %u water areas (%u triangles), %u drawn; refraction %ux%u %s\n", (unsigned)g.areas.size(),
-		        triangles, drawn, g.refractionWidth, g.refractionHeight, copied ? "copied" : "NOT copied");
+		fprintf(stderr, "[ra3water] %u water areas (%u triangles), %u drawn; refraction %ux%u %s; waves %s\n", (unsigned)g.areas.size(),
+		        triangles, drawn, g.refractionWidth, g.refractionHeight, copied ? "copied" : "NOT copied", waves ? "yes" : "no");
 		fflush(stderr);
 	}
 	return true;

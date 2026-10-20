@@ -5,6 +5,9 @@
 # Guardian tanks at full, damaged and really damaged health (texture swap), a construction
 # yard unpacking from its MCV.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn pp me AlliedPowerPlant near start 260 -40 facing 0
 0: spawn pp2 me AlliedPowerPlant near start 260 -260 facing 0
 0: spawn tank me AlliedAntiVehicleVehicleTech1 near start -60 -260 facing 90

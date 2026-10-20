@@ -1,9 +1,12 @@
 # Running over (R5.6): CrusherInfo's levels; a crusher crushes what has a lower crushable level. A Hammer tank
 # (crusher 20) drives through a Peacekeeper (crushable 10, as all infantry) and kills it; another drives at
 # Tanya (crushable 50) and does not.
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 -140 facing 0
 0: spawn c1 enemy AlliedAntiInfantryInfantry near h1 70 0 facing 180
 0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -420 -340 facing 0

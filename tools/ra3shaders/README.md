@@ -19,12 +19,13 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 
 `fx2spirv.py` 为每个 Effect 输出转换后的 HLSL、SPIR-V 和一份 JSON 说明。`pack_effects.py` 把选中的 Effect 打包成引擎用的 C++ 数据。数据结构见 `RA3EffectData.h`。
 
-目前打包的 Effect（原版 31 个 + OpenCNC 1 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`，以及画阴影贴图的 `_CreateShadowMap`（R3.10））：
+目前打包的 Effect（原版 32 个 + OpenCNC 1 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`，以及画阴影贴图的 `_CreateShadowMap`（R3.10））：
 
 - 单位和建筑：ObjectsAllied、ObjectsAlliedTread、ObjectsSoviet、ObjectsJapan、ObjectsGeneric、Infantry、BuildingsAllied/Soviet/Japan/Generic、BuildingsGenericDamageFill、DefaultW3D、BasicW3D；
 - 地图：Terrain、ObjectsTerrain、ObjectsRoads、Tree、TreeSway、Ocean、RiverWater、Decal、NormalMapped、ObjectsGenericLightmap。
 - 粒子（R3.9）：GpuParticle、GpuParticleDistort、GPUParticleLit（只有 `Default_M`）、GpuParticleXY、GpuParticlePerpendicularBottom、GpuParticlePerpendicularCenter。
 - 光束和曳光弹（R5.3）：Laser（`LaserDraw` 的材质）、Tracer（只有 `Additive`、`Alpha`，`TracerModelDraw` 用）。
+- 海浪（R3.12）：OceanDisplacement（只有 `StaticDisplacement`、`BlurU`、`BlurV`：每帧生成海面的位移贴图）。
 
 生成的 .cpp 约 8.4 MB，其中 SPIR-V 2.5 MB。后期等 Effect 用到时再打包。
 
@@ -33,7 +34,7 @@ E="ObjectsAllied ObjectsAlliedTread ObjectsSoviet ObjectsJapan ObjectsGeneric In
    BuildingsJapan BuildingsGeneric DefaultW3D BasicW3D Terrain ObjectsTerrain ObjectsRoads Tree TreeSway Ocean RiverWater \
    BuildingsGenericDamageFill Decal OpenCNCUnderwater NormalMapped ObjectsGenericLightmap \
    GpuParticle GpuParticleDistort GPUParticleLit:Default_M GpuParticleXY GpuParticlePerpendicularBottom GpuParticlePerpendicularCenter \
-   Laser Tracer:Additive,Alpha"
+   Laser Tracer:Additive,Alpha OceanDisplacement:StaticDisplacement,BlurU,BlurV"
 python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default TerrainTile Cliff Road Scorch Alpha Add Multiply Tint Caustics _CreateShadowMap \
        --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
 ```

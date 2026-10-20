@@ -237,10 +237,12 @@ VK8_Texture VK8_CreateRenderTarget(unsigned width, unsigned height);
 // scene's format, sRGB-encoded: linear colours drawn into it are encoded, and sampling it
 // gives linear colours back; VK8_CopySceneColor copies the scene's gamma-space pixels into
 // it as they are, so that sampling decodes them).  Only shader programs draw into R32F and
-// SCENE_SRGB targets.
+// SCENE_SRGB targets; VK8_RTFMT_RGBA16F holds four 16-bit floats (signed values: the water's
+// wave displacement), also for shader programs only.
 #define VK8_RTFMT_SCENE      0
 #define VK8_RTFMT_R32F       1
 #define VK8_RTFMT_SCENE_SRGB 2
+#define VK8_RTFMT_RGBA16F    3
 VK8_Texture VK8_CreateRenderTargetFormat(unsigned width, unsigned height, unsigned format);
 // A depth buffer for drawing into textures (the device's depth format), at least
 // as large as the textures; sampleable (its depth) where the format allows.

@@ -292,7 +292,7 @@ VK8_Texture g_shroudTexture = 0; // setShroud
 float g_shroud[4] = {1, 1, 0, 0};
 Shadow g_shadow;                // setShadow
 bool g_shadowOn = false;
-std::set<VK8_Texture> g_depthTargets;   // render targets of 32-bit floats (createRenderTarget)
+std::set<VK8_Texture> g_depthTargets;   // render targets of floats (createRenderTarget, createFloatTarget)
 bool g_intoDepthTarget = false;         // beginTarget with one of them: values stay as they are
 std::set<VK8_Texture> g_linearTargets;  // render targets that keep linear colours (createLinearTarget)
 bool g_intoLinearTarget = false;        // beginTarget with one of them: the effects' colours stay linear
@@ -1209,7 +1209,10 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 		at[0] = alphaTestOn ? 1.0f : 0.0f;
 		at[1] = evalState(pass, "AlphaRef", regs, 0x60) / 255.0f;
 		at[2] = (float)evalState(pass, "AlphaFunc", regs, 7);
-		at[3] = g_gammaOut && !g_intoDepthTarget && !g_intoLinearTarget ? 1.0f : 0.0f;
+		// (R3.12) what is added onto the scene (DestBlend One: glows, caustics, additive particles) stays linear: Red
+		// Alert 3 adds linear colours; added after the conversion to gamma space they came out far too bright
+		const bool additive = rs.alphaBlendEnable && rs.destBlend == 2;
+		at[3] = g_gammaOut && !g_intoDepthTarget && !g_intoLinearTarget && !additive ? 1.0f : 0.0f;
 	}
 }
 
@@ -1689,6 +1692,16 @@ unsigned long long createRenderTarget(unsigned width, unsigned height, bool dept
 	if (!depth32)
 		return g_api->CreateRenderTarget(width, height);
 	const VK8_Texture t = g_api->CreateRenderTargetFormat(width, height, VK8_RTFMT_R32F);
+	if (t)
+		g_depthTargets.insert(t);
+	return t;
+}
+
+unsigned long long createFloatTarget(unsigned width, unsigned height)
+{
+	if (!ready())
+		return 0;
+	const VK8_Texture t = g_api->CreateRenderTargetFormat(width, height, VK8_RTFMT_RGBA16F);
 	if (t)
 		g_depthTargets.insert(t);
 	return t;

@@ -2,10 +2,13 @@
 # its target that fires again at up to 5 enemies within 125 of it (25 each, a beam to each: RA3ScatterUpdate),
 # not at the target itself; the Athena cannon's targeter makes the beam from orbit at its target, which fires
 # for 2 s (LifetimeUpdate, FireWeaponUpdate, FireWeaponWhenDead).
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit, GGC_RA3_SCATTER=1 what each node fires at.
 
 # the Prism tank at t1: t2, t3 near it get the node's shots, t4 200 beyond it does not
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn pr me AlliedAntiVehicleVehicleTech3 near start -420 -140 facing 0
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near pr 110 0 facing 180
 0: spawn t2 enemy SovietAntiInfantryInfantry near t1 60 30 facing 180

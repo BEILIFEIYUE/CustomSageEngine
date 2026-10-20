@@ -6,14 +6,17 @@
 #   hf HOLD_FIRE      never fires
 #   ho HOLD_POSITION  fires while it is in range, does not move
 #   gu GUARD          (the default) fires, goes after it a little way (as far as it sees from where it stood) and
-#                     comes back (as near as its path gets it: a ridge east of it)
+#                     comes back (then it takes the next enemy it sees: the lanes are 260 apart)
 #   ag AGGRESSIVE     fires and goes after it
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
-0: spawn ap me SovietAntiVehicleVehicleTech3 near start -420 -540 facing 0
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -420 -600 facing 0
 0: spawn hf me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
-0: spawn gu me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn gu me AlliedAntiVehicleVehicleTech1 near start -420 -400 facing 0
 0: spawn ag me AlliedAntiVehicleVehicleTech1 near start -420 160 facing 0
 0: spawn ho me AlliedAntiVehicleVehicleTech1 near start -420 360 facing 0
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near hf 140 0 facing 180

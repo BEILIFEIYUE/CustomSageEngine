@@ -49,7 +49,7 @@ Not ref counted.  Do not store pointers to this class.  */
 
 #define K_MIN_HEIGHT  0
 #define K_MAX_HEIGHT  255				///< the highest height of a Generals / Zero Hour map (its samples are bytes)
-#define K_MAX_HEIGHT_WIDE  65535	///< the highest height of a map read from 16-bit samples (Red Alert 3)
+#define K_MAX_HEIGHT_WIDE  4095	///< the highest height of a map read from 16-bit samples (Red Alert 3: 1/16 of the sample)
 
 /// one height sample, in MAP_HEIGHT_SCALE units. Generals maps store bytes; the samples are kept
 /// 16 bits wide so that Red Alert 3 maps (much higher terrain) fit, in the same units.

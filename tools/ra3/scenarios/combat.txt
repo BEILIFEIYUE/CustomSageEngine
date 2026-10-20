@@ -3,6 +3,9 @@
 # render frame 650, the first Hammer tank dies at about frame 900)
 # Two Guardian tanks against two Hammer tanks, 200 apart, on open ground near the start.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn a1 me AlliedAntiVehicleVehicleTech1 near start 0 -260 facing 0
 0: spawn a2 me AlliedAntiVehicleVehicleTech1 near start 0 -180 facing 0
 0: spawn s1 enemy SovietAntiVehicleVehicleTech1 near start 200 -260 facing 180

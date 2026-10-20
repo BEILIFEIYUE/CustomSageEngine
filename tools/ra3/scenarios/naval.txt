@@ -2,22 +2,23 @@
 # their PreferredHeight (the submarines under it: the Akula at -40) and keep to the water: a Naginata sent inland stops on
 # the water nearest the goal. An amphibious Stingray (a water and a land locomotor in its NORMAL set) goes on over the
 # shore, at the speed of each (water 100, land 50).
-# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position and water east of it, land between);
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, its bay and the flat grass north of
+#   the bay; R3.12: places on the map, the start position being in the bay since the heights are read right);
 #   without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
 
 0: probe near start -1100 0
 0: probe near start -1250 150
-0: probe near start -150 -150
+0: probe at 1250 1550
 0: spawn na me JapanAntiVehicleShip near start -1100 0 facing 90
 0: spawn ak me SovietAntiNavyShipTech2 near start -1250 150 facing 90
 0: spawn st me SovietAntiNavyShipTech1 near start -1100 -150 facing 90
-0: spawn la me SovietAntiNavyShipTech1 near start -420 150 facing 90
-0: spawn mk me AlliedEngineer near start -150 -250 facing 0
+0: spawn la me SovietAntiNavyShipTech1 at 1100 1550 facing 90
+0: spawn mk me AlliedEngineer at 1250 1500 facing 0
 5: all stop
 10: measure na
 10: na move near start -1100 600
 10: measure la
-10: la move near start -420 600
+10: la move at 1100 2000
 10: ak move near start -1250 450
 100: measure na report
 100: measure la report
@@ -29,8 +30,8 @@
 100: expect la speed < 52
 100: expect na height = 0
 100: expect ak height = -40
-110: na move near start -150 -150
-110: st move near start -150 -150
+110: na move near mk 0 50
+110: st move near mk 0 50
 690: report na st
 690: expect st distance mk < 160
 690: expect st land

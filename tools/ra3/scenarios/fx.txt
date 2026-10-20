@@ -2,6 +2,9 @@
 # death, a building's death, every 1.5 seconds next to the camera.
 # Map: -ra3skirmish map_mp_2_feasel1 (screenshots: VK8_DUMP_FRAMES)
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn a1 me AlliedAntiVehicleVehicleTech1 near start 0 -260 facing 0
 1: camera a1
 every 45: fx FX_AlliedTankGun near a1 -120 0

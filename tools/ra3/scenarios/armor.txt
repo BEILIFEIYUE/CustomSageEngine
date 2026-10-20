@@ -3,18 +3,21 @@
 # its facing): four Guardians facing east, each shot once with a Guardian cannon (60, CANNON 100%) from in
 # front, the side, behind, and 50 degrees off its facing (the side: the engine's 60 degree sectors made that
 # the front). The Apocalypse tank heals itself (AutoHealBehavior: 2 every 0.5 s, 1 s after it was hurt).
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn v1 enemy AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
-0: spawn v2 enemy AlliedAntiVehicleVehicleTech1 near start -420 -300 facing 0
-0: spawn v3 enemy AlliedAntiVehicleVehicleTech1 near start -420 -460 facing 0
-0: spawn v4 enemy AlliedAntiVehicleVehicleTech1 near start -420 -620 facing 0
+0: spawn v2 enemy AlliedAntiVehicleVehicleTech1 near start -420 -380 facing 0
+0: spawn v3 enemy AlliedAntiVehicleVehicleTech1 near start -20 -140 facing 0
+0: spawn v4 enemy AlliedAntiVehicleVehicleTech1 near start -20 -430 facing 0
 0: spawn a1 me AlliedAntiVehicleVehicleTech1 near v1 150 0 facing 180
 0: spawn a2 me AlliedAntiVehicleVehicleTech1 near v2 0 150 facing 270
 0: spawn a3 me AlliedAntiVehicleVehicleTech1 near v3 -150 0 facing 0
 0: spawn a4 me AlliedAntiVehicleVehicleTech1 near v4 96 115 facing 230
-0: spawn ap me SovietAntiVehicleVehicleTech3 near start -700 -300 facing 0
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -220 -580 facing 0
 # (R5.7: units take targets by themselves now; here only the scenario's orders fire)
 0: everyone stance HOLD_FIRE
 5: all stop

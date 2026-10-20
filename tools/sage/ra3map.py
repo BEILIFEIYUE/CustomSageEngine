@@ -78,8 +78,9 @@ class MapFile:
 
 
 def heightmap(c):
-    """HeightMapData: Generals versions 1-4 store bytes, Red Alert 3 (version 6+) stores u16 elevations
-    in 1/16 world units. Returns a dict."""
+    """HeightMapData: Generals versions 1-4 store bytes (MAP_HEIGHT_SCALE = 0.625 world units each), Red Alert 3
+    (version 6+) stores u16 elevations in 1/16 of that unit: world height = value / 25.6 (R3.12; the sea is at 200).
+    Returns a dict."""
     d, v = c.data, c.version
     w, h = struct.unpack_from('<ii', d, 0)
     o = 8

@@ -9,6 +9,9 @@
 
 # the shotgun: k1 straight ahead at 25 is thrown back and down (DISABLED_PARALYZED) for about 4 s; the next
 # shots do not throw it again (healed, so it lives)
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
 0: spawn k1 enemy SovietAntiInfantryInfantry near pk 25 0 facing 180
 # the lockdown gun on a Hammer tank

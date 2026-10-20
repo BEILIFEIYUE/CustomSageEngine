@@ -1,9 +1,12 @@
 # Beams and tracers (R5.3): a Prism tank's beam, a Tankbuster's plasma, a King Oni's eye beams; a Conscript's
 # and a Sickle's tracers.
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); screenshots with
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); screenshots with
 # VK8_DUMP_FRAMES (RA3_HOLD_CAMERA=1000,1180,0.6); GGC_RA3_BEAMS=1 logs what the beams and tracers read
 # and each beam lit.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn p me AlliedAntiVehicleVehicleTech3 near start -380 -170 facing 0
 0: spawn tb me JapanAntiVehicleInfantry near start -380 -120 facing 0
 0: spawn ko me JapanAntiVehicleVehicleTech3 near start -400 -70 facing 0

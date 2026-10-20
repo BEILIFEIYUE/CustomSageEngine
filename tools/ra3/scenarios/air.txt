@@ -4,9 +4,12 @@
 # on the ground, an Apollo (175) or a MiG (175) is up within 3 s, a Twinblade at 130; the Kirov (gravity as the world's)
 # climbs slowly. Then each flies north at its speed (Apollo 225, MiG 210, Twinblade 150, Vindicator 180, a winged
 # one: it keeps its speed, Kirov 30). A Hammer tank cannot attack an enemy Apollo; a MiG can.
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
 
+# (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
+# the flat grass north of the bay: "start" is this point)
+0: anchor at 1520 1980
 0: spawn ap me AlliedFighterAircraft near start -420 -140 facing 0
 0: spawn mg me SovietFighterAircraft near start -420 -240 facing 0
 0: spawn tb me SovietAntiGroundAircraft near start -420 -340 facing 0
