@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,19 @@
 ---
 
 ## 2026-10-19
+
+### 阶段 R3.4：着色器转换补全（89 个 `.fx` 全部编译通过）
+- **转换器**（`tools/ra3shaders/fx2spirv.py`）补上的写法：
+  - 编译期传入的 sampler 参数：地形的 `PS_Default(..., SAMPLER(BaseSamplerClamped), ...)` 以前在入口里写成类型转换，DXC 报错；改为调用这个 sampler 的取样函数。
+  - 着色器数组下标里的结构体成员和向量分量：粒子的 `Draw.ShaderType`、`Fog.IsEnabled`，泛光的 `SourceTextureSize.x`。各当作一个变量枚举（整数成员 0–5，布尔 0/1，尺寸取 2 的幂）。
+  - 下标表达式里的 `clamp`；`f(void)` 形式的参数表。
+  - 静态常量的初始值里调用的函数（`GEOMETRY_VERTEX_CORNERS[] = { fixup(...) }`）以前被当成死代码删掉，现在保留。
+- **结果**：原版 89 个 `.fx` 全部编译通过（以前 59 个）。
+- **打包**：`RA3EffectData.cpp` 从 12 个 Effect 增加到 21 个，加入地图要用的 Terrain（`TerrainTile` / `Cliff` / `Road` / `Scorch`）、ObjectsTerrain、ObjectsRoads、Tree、TreeSway、Ocean、RiverWater、BuildingsGenericDamageFill、Decal。SPIR-V 共 1.8 MB。粒子、后期等用到时再打包。
+- **工具**：
+  - 在云端用 Windows 版 DXC（1.8.2403）加 wine 转换，路径映射成 `Z:`。原有 12 个 Effect 的描述（参数、寄存器、采样器、渲染状态）和以前完全相同，只是 SPIR-V 由另一个 DXC 版本编出。
+  - 新增 `tools/sage/atlas_dump.py`：从游戏的地图档案取出一张地图的资源流，列出地表贴图集的每张贴图（编号、在贴图集里的位置），并导出贴图集和法线贴图集。查到的结果：贴图集里每张贴图 256×256（四周各有 16 像素的边），一格占 32 像素，一张贴图覆盖 8×8 格（与地图里的贴图编号一致，Terrain.fx 里每格的 UV 偏移 469/30000 也是 32/2048）；法线贴图集是 16 位 X1R5G5B5。
+- **验证**：红警 3 窗口模式单位、建筑画面和 R3.3 一致；test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
 
 ### 阶段 R3.3：立方体贴图、地图环境（红警 3 单位的灯光、环境贴图、云影）
 - **原因**：红警 3 的物体着色器有一批由引擎绑定的参数：环境光、三盏平行光（`Sas.DirectionalLight[*]`）、云影（`Terrain.Cloud`）、环境立方体贴图（`Objects.LightSpaceEnvironmentMap`）、宏贴图。我们以前都没给，着色器用自己的默认灯光，立方体贴图位置绑的是一张灰色贴图（它会给所有高光部位加上很亮的假反射）。

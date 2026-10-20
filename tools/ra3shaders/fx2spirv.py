@@ -288,6 +288,8 @@ class Effect:
         sem = head[q + 2].text if q + 2 < len(head) and head[q + 1].text == ':' else None
         params = []
         for ptoks in split_commas(head[p + 1:q]):
+            if len(ptoks) == 1 and ptoks[0].text == 'void':     # "f(void)"
+                continue
             params.append(self.parse_param(ptoks))
         f = {'name': name, 'ret': rettype, 'mods': mods, 'semantic': sem, 'params': params,
              'head': head, 'body': body, 'start': head[0].start, 'end': body[-1].end}
@@ -548,6 +550,10 @@ class _ExprParser:
         return v
 
 
+class _Members:
+    """a struct parameter's members in index expressions"""
+
+
 def _truth(v):
     return bool(v) if not isinstance(v, list) else any(v)
 
@@ -589,6 +595,7 @@ def _elementwise(fn):
 
 
 EVAL_ENV = {'pow': _elementwise(lambda a, b: a ** b), 'min': min, 'max': max,
+            'clamp': _elementwise(lambda x, a, b: max(a, min(b, x))),
             'abs': abs, 'int': int, 'float': float, 'bool': bool,
             'float1': _vec(1), 'float2': _vec(2), 'float3': _vec(3), 'float4': _vec(4),
             'int2': _vec(2), 'int3': _vec(3), 'int4': _vec(4), 'half3': _vec(3), 'half4': _vec(4)}
@@ -971,6 +978,14 @@ class Converter:
         DXC does not, e.g. out-of-range constant indices in the unused two-bone skinning path)"""
         seen = set()
         todo = [entry_name]
+        # functions called in the initialisers of static constants (GpuParticlePerpendicularBottom:
+        # GEOMETRY_VERTEX_CORNERS[] = { fixup(float3(...)), ... }) are always kept
+        for kind, data in self.e.items:
+            if kind == 'static' and data.init:
+                init = data.init
+                for k in range(len(init) - 1):
+                    if init[k].kind == 'ident' and init[k + 1].text == '(':
+                        todo.append(init[k].text)
         while todo:
             n = todo.pop()
             if n in seen or n not in self.e.functions:
@@ -1064,7 +1079,13 @@ class Converter:
         struct_pos = None
         for p in f['params']:
             if 'uniform' in p['mods']:
-                call.append('(%s)(%s)' % (p['type'], next(uniforms)))
+                value = next(uniforms)
+                if p['type'] in ('sampler', 'sampler1D', 'sampler2D', 'sampler3D', 'samplerCUBE'):
+                    # a sampler passed at compile time (PS_Default(..., SAMPLER(BaseSamplerClamped), ...)):
+                    # the combined image sampler's getter
+                    call.append('_get_%s()' % str(value).strip('() '))
+                else:
+                    call.append('(%s)(%s)' % (p['type'], value))
                 continue
             role = 'out' if 'out' in p['mods'] else 'in'
             mods = [m for m in p['mods'] if m in ('out', 'inout', 'in')]
@@ -1200,21 +1221,43 @@ def shader_choice(conv, src, toks, stage):
 
 def index_table(conv, expr):
     """evaluate an array index expression for every value of the parameters it uses"""
-    names = sorted(set(re.findall(r'(?<![.\w])[A-Za-z_]\w*', expr)) - {'min', 'max', 'true', 'false'})
+    # names and member paths (Draw.ShaderType: a member of a struct parameter is a variable of its own)
+    names = sorted(set(re.findall(r'(?<![.\w])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*', expr)) - {'min', 'max', 'true', 'false'})
     params = {p['name']: p for p in conv.params}
     variables = []
     for n in names:
-        if n in conv.L.consts or n in conv.static_values:
+        root, _, member = n.partition('.')
+        if root in conv.L.consts or root in conv.static_values or root in EVAL_ENV:
             continue
-        if n not in params:
-            raise ValueError('index expression uses unknown %s' % n)
+        if root not in params:
+            raise ValueError('index expression uses unknown %s' % root)
+        if member:
+            members = {m['name']: m for m in conv.e.structs.get(params[root]['type'], [])}
+            vt = parse_type(params[root]['type'])
+            if member not in members and vt and re.match(r'^[xyzw]$', member):
+                # a component of a vector parameter (PostFX_Bloom: SourceTextureSize.x / TargetTextureSize.x):
+                # sizes, powers of two
+                variables.append((n, [1, 2, 4, 8, 16, 32, 64]))
+                continue
+            if member not in members:
+                raise ValueError('index expression uses unknown member %s' % n)
+            t = parse_type(members[member]['type'])
+            # (ints in member paths are small enumerations, e.g. ParticleDraw.ShaderType 1..5)
+            variables.append((n, [0, 1] if t and t[0] == 'bool' else list(range(6))))
+            continue
         t = parse_type(params[n]['type'])
         variables.append((n, [0, 1] if t and t[0] == 'bool' else [0, 1, 2]))
     table = []
     for combo in itertools.product(*[v for _, v in variables]):
         env = dict(conv.L.consts)
         env.update(conv.static_values)
-        env.update({n: c for (n, _), c in zip(variables, combo)})
+        for (n, _), c in zip(variables, combo):
+            root, _, member = n.partition('.')
+            if member:
+                env.setdefault(root, _Members())
+                setattr(env[root], member, c)
+            else:
+                env[n] = c
         table.append(int(evaluate(expr, env)))
     return {'expression': expr, 'variables': [{'name': n, 'values': v} for n, v in variables], 'table': table}
 

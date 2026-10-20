@@ -17,7 +17,22 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 
 `fx2spirv.py` 为每个 Effect 输出转换后的 HLSL、SPIR-V 和一份 JSON 说明。`pack_effects.py` 把选中的 Effect 打包成引擎用的 C++ 数据。数据结构见 `RA3EffectData.h`。
 
-目前打包的 Effect：ObjectsAllied、ObjectsAlliedTread、ObjectsSoviet、ObjectsJapan、ObjectsGeneric、Infantry、BuildingsAllied/Soviet/Japan/Generic、DefaultW3D、BasicW3D，只保留 `Default`（高画质）technique。生成的 .cpp 约 4.5 MB，其中 SPIR-V 1.4 MB。
+目前打包的 Effect（21 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`）：
+
+- 单位和建筑：ObjectsAllied、ObjectsAlliedTread、ObjectsSoviet、ObjectsJapan、ObjectsGeneric、Infantry、BuildingsAllied/Soviet/Japan/Generic、BuildingsGenericDamageFill、DefaultW3D、BasicW3D；
+- 地图：Terrain、ObjectsTerrain、ObjectsRoads、Tree、TreeSway、Ocean、RiverWater、Decal。
+
+生成的 .cpp 约 5.7 MB，其中 SPIR-V 1.8 MB。粒子、后期等 Effect 用到时再打包（R3.9）。
+
+```bash
+E="ObjectsAllied ObjectsAlliedTread ObjectsSoviet ObjectsJapan ObjectsGeneric Infantry BuildingsAllied BuildingsSoviet \
+   BuildingsJapan BuildingsGeneric DefaultW3D BasicW3D Terrain ObjectsTerrain ObjectsRoads Tree TreeSway Ocean RiverWater \
+   BuildingsGenericDamageFill Decal"
+python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default TerrainTile Cliff Road Scorch Alpha Add Multiply \
+       --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
+```
+
+在 Linux 上可以用 Windows 版 DXC 加 wine（路径参数映射成 `Z:`）；生成时用的是 DXC 1.8.2403。
 
 ## 转换做了什么
 
@@ -36,9 +51,10 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 
 ## 现状
 
-- 89 个 `.fx` 里有 59 个已全部编译通过，包括所有单位、建筑、步兵、DefaultW3D、BasicW3D、Tree。
-- 未通过的是粒子、地形、后期处理、阴影等，问题包括：
-  - 静态结构体常量（`ShaderType`）；
-  - 局部 `sampler2D` 变量；
-  - 索引表达式里的 `clamp`。
-- 立方体贴图（环境反射）目前绑定一张灰色的默认立方体贴图，3D 贴图还不支持。
+- 89 个 `.fx` 全部编译通过（R3.4）。后来补上的写法：
+  - 编译期传入的 sampler 参数（地形 `PS_Default(..., SAMPLER(BaseSamplerClamped), ...)`）：入口里改成调用对应的取样器函数；
+  - 着色器数组下标里的结构体成员（粒子 `Draw.ShaderType`、`Fog.IsEnabled`）和向量分量（`SourceTextureSize.x`），各当作一个变量枚举（整数成员取 0–5，尺寸取 2 的幂）；
+  - 下标表达式里的 `clamp`；
+  - `f(void)` 形式的参数表；
+  - 静态常量初始值里调用的函数（`fixup(...)`）不再当成死代码删掉。
+- 立方体贴图由引擎绑定（R3.3）；3D 贴图（后期的颜色查找表）还不支持。
