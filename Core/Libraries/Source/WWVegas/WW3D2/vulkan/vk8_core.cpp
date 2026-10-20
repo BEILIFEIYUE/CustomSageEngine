@@ -1854,7 +1854,7 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
         else if (depthHandle == VK8_MAIN_DEPTH && color->width == g.extent.width && color->height == g.extent.height) mainDepth = true;
         else depth = OwnDepthTarget(color);
         if (!depth && !mainDepth) return 0;
-        if (color->format != g.sceneFormat && color->format != VK_FORMAT_R32_SFLOAT) {
+        if (color->format != g.sceneFormat && color->format != SrgbOfFormat(g.sceneFormat) && color->format != VK_FORMAT_R32_SFLOAT) {
             SetError("render target %ux%u was made for another swapchain format", color->width, color->height);
             return 0;
         }
@@ -1935,7 +1935,7 @@ extern "C" int VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth)
 static int CopySceneColorImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
 {
     Texture* dst = TextureFromHandle(dstHandle);
-    if (!dst || !dst->renderTarget || dst->format != g.sceneFormat) return 0;
+    if (!dst || !dst->renderTarget || (dst->format != g.sceneFormat && dst->format != SrgbOfFormat(g.sceneFormat))) return 0;
     if (!g.frameOpen || !g.frameInScene || g.rtColor) return 0;    // only while the scene itself is drawn
     VkCommandBuffer cmd = g.frameCmd;
     g_api.CmdEndRendering(cmd);     // (resolves a multisampled scene into the scene image)

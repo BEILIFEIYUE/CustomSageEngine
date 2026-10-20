@@ -267,6 +267,16 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 		Int height = file.readInt();
 		look.shader = file.readAsciiString();
 		look.depthColors = file.readAsciiString();
+		// GGC_RA3_WATER=1: every water area (name, height, outline's extent, look)
+		if (getenv("GGC_RA3_WATER") && numPoints > 0) {
+			Real x0 = outline[0].x, x1 = x0, y0 = outline[0].y, y1 = y0;
+			for (const Coord2D &c : outline) {
+				x0 = min(x0, c.x); x1 = max(x1, c.x); y0 = min(y0, c.y); y1 = max(y1, c.y);
+			}
+			fprintf(stderr, "[ra3water] area %d '%s' height %d, %d points, x %.0f..%.0f y %.0f..%.0f, shader %s, bump %s, sky %s, depth %s, scroll %.3f%s\n",
+				id, name.str(), height, numPoints, x0, x1, y0, y1, look.shader.str(), look.bump.str(), look.sky.str(),
+				look.depthColors.str(), look.uvScrollSpeed, look.additive ? ", additive" : "");
+		}
 		if (numPoints < 3)
 			continue;
 		PolygonTrigger *pTrig = newInstance(PolygonTrigger)(numPoints+1);

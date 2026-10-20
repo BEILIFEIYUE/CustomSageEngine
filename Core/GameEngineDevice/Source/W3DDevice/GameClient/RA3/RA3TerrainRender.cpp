@@ -39,6 +39,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -703,8 +704,14 @@ void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, un
 	};
 	static bool logged = false;
 	unsigned drawn = 0;
+	// (GGC_RA3_WATERDBG: 1 no tint, 2 no caustics: for comparing pictures)
+	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
 	for (const char *technique : {"Tint", "Caustics"})
 	{
+		if ((dbg & 1) && technique[0] == 'T')
+			continue;
+		if ((dbg & 2) && technique[0] == 'C')
+			continue;
 		RA3Render::EffectDraw fx;
 		if (!fx.begin("OpenCNCUnderwater", technique, view, true))
 		{

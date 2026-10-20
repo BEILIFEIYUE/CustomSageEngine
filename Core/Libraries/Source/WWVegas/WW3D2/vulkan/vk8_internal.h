@@ -397,6 +397,17 @@ extern State g;
 // Drawing the scene now (not the interface, not a render target): the draws are
 // jittered (temporal AA), scaled (render scale) and write motion.
 inline bool InScenePass() { return g.frameInScene && g.rtColor == nullptr; }
+
+// the sRGB-encoded twin of an 8-bit colour format (the format itself when it has none): a render target in it
+// stores what is drawn encoded and gives it back decoded, and takes a raw copy of the scene (VK8_RTFMT_SCENE_SRGB)
+inline VkFormat SrgbOfFormat(VkFormat f)
+{
+    switch (f) {
+    case VK_FORMAT_B8G8R8A8_UNORM: return VK_FORMAT_B8G8R8A8_SRGB;
+    case VK_FORMAT_R8G8B8A8_UNORM: return VK_FORMAT_R8G8B8A8_SRGB;
+    default:                       return f;
+    }
+}
 // The size of what the engine draws into now, in its pixels: a render target's
 // size, else the window's.
 inline VkExtent2D PassExtent()

@@ -1530,6 +1530,25 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	g_mapPrepared = GetTickCount();
 	if (!missing.empty())
 		say("  not found:%s", missing.c_str());
+	// GGC_RA3_MAPOBJ=<text>: the map objects and waypoints whose name has that text (any case; "*" all): where the
+	// map puts them (its z) and the ground there
+	if (const char *want = getenv("GGC_RA3_MAPOBJ"))
+	{
+		std::string w = want;
+		std::transform(w.begin(), w.end(), w.begin(), ::tolower);
+		for (MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
+		{
+			std::string n = m->isWaypoint() ? m->getWaypointName().str() : m->getName().str();
+			std::string low = n;
+			std::transform(low.begin(), low.end(), low.begin(), ::tolower);
+			if (w != "*" && low.find(w) == std::string::npos)
+				continue;
+			const Coord3D *at = m->getLocation();
+			fprintf(stderr, "[ra3mapobj] %s%s at %.1f %.1f z %.1f ground %.1f angle %.0f\n", m->isWaypoint() ? "waypoint " : "",
+			        n.c_str(), at->x, at->y, at->z, TheTerrainLogic ? TheTerrainLogic->getGroundHeight(at->x, at->y) : -1.0f,
+			        m->getAngle() * 180 / PI);
+		}
+	}
 }
 
 void RA3Game::startSkirmish()

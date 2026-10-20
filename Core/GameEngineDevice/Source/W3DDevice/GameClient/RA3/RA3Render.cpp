@@ -294,6 +294,8 @@ Shadow g_shadow;                // setShadow
 bool g_shadowOn = false;
 std::set<VK8_Texture> g_depthTargets;   // render targets of 32-bit floats (createRenderTarget)
 bool g_intoDepthTarget = false;         // beginTarget with one of them: values stay as they are
+std::set<VK8_Texture> g_linearTargets;  // render targets that keep linear colours (createLinearTarget)
+bool g_intoLinearTarget = false;        // beginTarget with one of them: the effects' colours stay linear
 
 void say(const char *fmt, ...)
 {
@@ -1207,7 +1209,7 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 		at[0] = alphaTestOn ? 1.0f : 0.0f;
 		at[1] = evalState(pass, "AlphaRef", regs, 0x60) / 255.0f;
 		at[2] = (float)evalState(pass, "AlphaFunc", regs, 7);
-		at[3] = g_gammaOut && !g_intoDepthTarget ? 1.0f : 0.0f;
+		at[3] = g_gammaOut && !g_intoDepthTarget && !g_intoLinearTarget ? 1.0f : 0.0f;
 	}
 }
 
@@ -1637,6 +1639,7 @@ void destroyTexture(unsigned long long texture)
 	if (g_api && texture)
 		g_api->DestroyTexture(texture);
 	g_depthTargets.erase(texture);
+	g_linearTargets.erase(texture);
 }
 
 unsigned long long solidTexture(uint32_t argb)
@@ -1691,6 +1694,16 @@ unsigned long long createRenderTarget(unsigned width, unsigned height, bool dept
 	return t;
 }
 
+unsigned long long createLinearTarget(unsigned width, unsigned height)
+{
+	if (!ready())
+		return 0;
+	const VK8_Texture t = g_api->CreateRenderTargetFormat(width, height, VK8_RTFMT_SCENE_SRGB);
+	if (t)
+		g_linearTargets.insert(t);
+	return t;
+}
+
 bool sceneSize(const View &view, unsigned &width, unsigned &height)
 {
 	return ready() && g_api->GetSceneSize(view.width, view.height, &width, &height) != 0;
@@ -1702,12 +1715,14 @@ bool beginTarget(unsigned long long renderTarget, uint32_t clearArgb)
 		return false;
 	g_api->Clear(VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH, clearArgb, 1.0f, 0, nullptr, 0);
 	g_intoDepthTarget = g_depthTargets.count(renderTarget) != 0;
+	g_intoLinearTarget = g_linearTargets.count(renderTarget) != 0;
 	return true;
 }
 
 void endTarget()
 {
 	g_intoDepthTarget = false;
+	g_intoLinearTarget = false;
 	if (ready())
 		g_api->SetRenderTarget(0, 0);
 }

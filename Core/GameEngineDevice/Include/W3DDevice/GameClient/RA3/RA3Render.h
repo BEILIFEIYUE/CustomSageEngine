@@ -273,6 +273,10 @@ unsigned long long environmentCube(const Sage::Asset *cubeMap, const float light
 /// a texture that can be drawn into and sampled (the scene's format), transparent black at first;
 /// `depth32`: one 32-bit float per texel instead (a shadow map; only effects draw into it)
 unsigned long long createRenderTarget(unsigned width, unsigned height, bool depth32 = false);
+/// a render target that keeps linear colours (sRGB-encoded storage: what is drawn into it is encoded, sampling it
+/// decodes): Red Alert 3's effects sample the water's reflection and refraction as linear colours, while the scene
+/// keeps gamma-space ones (copyScene into one of these: decoded when sampled)
+unsigned long long createLinearTarget(unsigned width, unsigned height);
 /// the size of the view's rectangle in the scene's pixels this frame (render scale applied)
 bool sceneSize(const View &view, unsigned &width, unsigned &height);
 /// the view's rectangle of the scene drawn so far copied into the top left of a render target

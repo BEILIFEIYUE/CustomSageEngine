@@ -20,6 +20,10 @@
   - `expect <单位> speed <比较> <值>`：`measure` 到目前为止的平均速度。
   - 环境变量 `RA3_REPORT_AI=1`：`report` 加上 AI 状态、当前移动方式、有没有路径。
 - 场景 `veterancy.txt`（R5.7）：老兵等级。守护者坦克升老兵后伤害 ×1.25、精英满血 ×1.25、英雄自动回血；出厂老兵升级；打死锤子坦克得 1000 经验。场景命令 `<单位> level <0..3>`、`<单位> experience <点数>`、`<单位> upgrade <RA3_升级名>`，`expect <单位> level|experience <比较> <值>`。
+- 原版截图对照（R3.12）：原版截图和我们的截图放在 `build/ra3ref/`（不提交）。诊断用环境变量：
+  - `GGC_RA3_WATER=1`：列出地图的水域；
+  - `GGC_RA3_MAPOBJ=<名字片段|*>`：列出地图物体、路径点的位置和那里的地面高度；
+  - `GGC_RA3_WATERDBG=<位>`：关掉水的某些部分（1 水下变暗、2 焦散、4 反射、16 海面、32 白沫、128 海面的光照）。
 - 场景 `stances.txt`（R5.7）：升级状态和姿态。英雄天启坦克换老兵主炮（`RA3StatusBitsUpgrade` 设 `WEAPON_UPGRADED_01`）；四辆守护者分别是停火、原地不动、警戒、攻击，对面的锤子坦克开走后：停火的不开火，原地不动的不动，警戒的追一段再回来，攻击的一直追。场景命令：
   - `<单位> stance AGGRESSIVE|GUARD|HOLD_POSITION|HOLD_FIRE`：只能设单位的 `RA3StancesBehavior` 允许的姿态；
   - 单位名 `everyone`：场景生成的所有单位（敌我都算）。测具体伤害的场景开头用 `everyone stance HOLD_FIRE`，因为单位现在会自己选目标；

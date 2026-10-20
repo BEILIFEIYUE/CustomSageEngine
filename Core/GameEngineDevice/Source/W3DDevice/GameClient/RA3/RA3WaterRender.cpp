@@ -34,6 +34,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -346,7 +347,7 @@ bool draw(CameraClass *camera)
 	if (!g.reflectionDrawable)
 	{
 		RA3Render::destroyTexture(g.reflection);
-		g.reflection = RA3Render::createRenderTarget(REFLECTION_SIZE, REFLECTION_SIZE);
+		g.reflection = RA3Render::createLinearTarget(REFLECTION_SIZE, REFLECTION_SIZE);   // (Ocean.fx: linear colours)
 		g.reflectionDrawable = g.reflection != 0;
 	}
 	RA3Render::View mirrored;
@@ -365,14 +366,17 @@ bool draw(CameraClass *camera)
 	if (RA3Render::sceneSize(view, width, height) && (width != g.refractionWidth || height != g.refractionHeight))
 	{
 		RA3Render::destroyTexture(g.refraction);
-		g.refraction = RA3Render::createRenderTarget(width, height);
+		g.refraction = RA3Render::createLinearTarget(width, height);   // (the scene's gamma-space colours, decoded when sampled)
 		g.refractionWidth = width;
 		g.refractionHeight = height;
 	}
 	const bool copied = RA3Render::copyScene(view, g.refraction);
 
-	// 3. the areas
+	// 3. the areas (GGC_RA3_WATERDBG: 4 no reflection, 8 no environment map, 16 no water surface)
+	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
 	unsigned drawn = 0;
+	if (dbg & 16)
+		return true;
 	static const RA3Render::Attribute ATTRIBUTES[] = {{"POSITION0", VK8_ATTR_FLOAT2, 0}};
 	for (const Area &a : g.areas)
 	{
@@ -383,13 +387,20 @@ bool draw(CameraClass *camera)
 		if (!fx.begin(m->effect.c_str(), m->technique.c_str(), view, true))
 			continue;
 		fx.constants(m->mesh.constants.data(), m->mesh.constants.size());
+		if (dbg & 32)
+			fx.texture("Foam", g.displacement);
+		if (dbg & 128)
+		{
+			static const float zero[24] = {};
+			fx.set("DirectionalLight", zero, 24);
+		}
 		if (const Sage::ShaderConstant *octave = m->mesh.constant("Octave"))
 			fx.texture("Water.StaticDisplacementTexture", RA3Render::assetTexture(octave->texture));
 		const RA3Render::Lights &lights = RA3Render::environment().terrain;
 		const float up[3] = {0, 0, 1};
 		fx.texture("Water.LightSpaceEnvironmentMap",
-		           RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up));
-		fx.texture("Water.ReflectionTexture", g.reflection ? g.reflection : g.displacement);   // (black when there is none)
+		           (dbg & 8) ? 0 : RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up));
+		fx.texture("Water.ReflectionTexture", g.reflection && !(dbg & 4) ? g.reflection : g.displacement);   // (black when there is none)
 		fx.texture("Water.RefractionTexture", g.refraction);
 		fx.texture("Water.DisplacementTexture", g.displacement);
 		fx.set("Water.DisplacementTextureSize", 4.0f);

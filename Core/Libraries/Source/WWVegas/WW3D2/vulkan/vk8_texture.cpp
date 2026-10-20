@@ -703,7 +703,8 @@ extern "C" VK8_Texture VK8_CreateRenderTarget(unsigned width, unsigned height)
 extern "C" VK8_Texture VK8_CreateRenderTargetFormat(unsigned width, unsigned height, unsigned format)
 {
     if (!g.ready) return 0;
-    const VkFormat f = format == VK8_RTFMT_R32F ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_UNDEFINED;
+    const VkFormat f = format == VK8_RTFMT_R32F ? VK_FORMAT_R32_SFLOAT
+                     : format == VK8_RTFMT_SCENE_SRGB ? SrgbOfFormat(g.sceneFormat) : VK_FORMAT_UNDEFINED;
     Texture* t = nullptr;
     VK8_SEH_TRY {
         t = CreateTargetImpl(width, height, false, f);
