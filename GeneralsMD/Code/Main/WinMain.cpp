@@ -771,6 +771,55 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 // Necessary to allow memory managers and such to have useful critical sections
 static CriticalSection critSec1, critSec2, critSec3, critSec4;
 
+// OpenCNC: GGC_EXIT_TRACE=1: an access violation after GameMain has returned (the process's exit: the crash dumper is
+// already shut down) writes the faulting code addresses to stderr, as module+offset, to find the exit crash (DEVLOG to-do)
+static volatile LONG g_exitTraceArmed = 0;
+static void exitTraceWrite(const char *text)
+{
+	DWORD written = 0;
+	WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, (DWORD)strlen(text), &written, nullptr);
+}
+static void exitTraceFrame(int index, DWORD64 pc)
+{
+	HMODULE module = nullptr;
+	char name[MAX_PATH] = "?";
+	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)pc, &module))
+		GetModuleFileNameA(module, name, sizeof(name));
+	const char *base = strrchr(name, '\\');
+	char line[512];
+	_snprintf_s(line, sizeof(line), _TRUNCATE, "[exittrace] #%d %s+0x%llx (0x%llx)\n", index, base ? base + 1 : name,
+		(unsigned long long)(pc - (DWORD64)module), (unsigned long long)pc);
+	exitTraceWrite(line);
+}
+static LONG WINAPI exitTraceHandler(EXCEPTION_POINTERS *e)
+{
+	if (!g_exitTraceArmed || e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+		return EXCEPTION_CONTINUE_SEARCH;
+	g_exitTraceArmed = 0;
+	char line[256];
+	_snprintf_s(line, sizeof(line), _TRUNCATE, "[exittrace] access violation at exit (%s 0x%llx)\n",
+		e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading", (unsigned long long)e->ExceptionRecord->ExceptionInformation[1]);
+	exitTraceWrite(line);
+	CONTEXT ctx = *e->ContextRecord;
+	for (int i = 0; i < 24 && ctx.Rip; ++i)
+	{
+		exitTraceFrame(i, ctx.Rip);
+		DWORD64 imageBase = 0;
+		PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+		if (!fn)
+		{
+			// a leaf function: the return address is on the stack
+			ctx.Rip = *(DWORD64 *)ctx.Rsp;
+			ctx.Rsp += 8;
+			continue;
+		}
+		PVOID handlerData = nullptr;
+		DWORD64 establisher = 0;
+		RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData, &establisher, nullptr);
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
 // UnHandledExceptionFilter ===================================================
 /** Handler for unhandled win32 exceptions. */
 //=============================================================================
@@ -916,6 +965,12 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 		// run the game main loop
 		exitcode = GameMain();
+
+		if (getenv("GGC_EXIT_TRACE"))
+		{
+			AddVectoredExceptionHandler(1, exitTraceHandler);
+			g_exitTraceArmed = 1;
+		}
 
 		delete TheVersion;
 		TheVersion = nullptr;

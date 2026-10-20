@@ -281,13 +281,17 @@ T * ObjectPoolClass<T,BLOCK_SIZE>::Allocate_Object_Memory()
 	if ( FreeListHead == nullptr ) {
 
 		// No free objects, allocate another block
+		// OpenCNC (64-bit): the objects start after the block's link (a pointer, 8 bytes), aligned for T. They used to
+		// start at BlockListHead + 1, 4 bytes on: the first object overwrote the upper half of the link, and the pool's
+		// destructor followed a broken link when the process exited (the exit crash, code 139)
+		const size_t blockHeader = (sizeof(void *) + alignof(T) - 1) / alignof(T) * alignof(T);
 		uint32 * tmp_block_head = BlockListHead;
-		BlockListHead = (uint32*)::operator new( sizeof(T) * BLOCK_SIZE + sizeof(uint32 *));
+		BlockListHead = (uint32*)::operator new( sizeof(T) * BLOCK_SIZE + blockHeader);
 		// Link this block into the block list
 		*(void **)BlockListHead = tmp_block_head;
 
 		// Link the objects in the block into the free object list
-		FreeListHead = (T*)(BlockListHead + 1);
+		FreeListHead = (T*)((char *)BlockListHead + blockHeader);
 		for ( int i = 0; i < BLOCK_SIZE; i++ ) {
 			*(T**)(&(FreeListHead[i])) = &(FreeListHead[i+1]);	// link up the elements
 		}
