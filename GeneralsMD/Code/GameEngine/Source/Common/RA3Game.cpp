@@ -22,6 +22,7 @@
 
 #include "Common/RA3Game.h"
 
+#include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
 #include "Common/INIException.h"
@@ -47,6 +48,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -279,6 +281,9 @@ void report(UnsignedInt frame)
 //   <unit> move <where>                 <unit> attack <unit2>
 //   <unit> attackmove <where>           <unit> stop
 //   <unit> heal                         (back to full health)
+//   <unit> health <percent>             (damaged down to that much of its full health)
+//   <unit> construct <percent>          (as a building under construction; 100 = finished)
+//   <unit> condition <MODELCONDITION> [off]   (on the drawable only: what the model shows)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   play <audio event>                  (not tied to a unit)
 //   movie <name>                        (a Red Alert 3 movie over the game)
@@ -654,6 +659,50 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				if (o->getBodyModule())
 					o->attemptHealing(o->getBodyModule()->getMaxHealth(), o);
+				continue;
+			}
+			if (w[1] == "health" && w.size() >= 3)
+			{
+				// down to a percentage of the full health (damaged / really damaged looks)
+				BodyModuleInterface *b = o->getBodyModule();
+				const Real want = b ? b->getMaxHealth() * (Real)atof(w[2].c_str()) / 100 : 0;
+				if (b && b->getHealth() > want)
+				{
+					DamageInfo damage;
+					damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+					damage.in.m_deathType = DEATH_NORMAL;
+					damage.in.m_sourceID = o->getID();
+					damage.in.m_amount = b->getHealth() - want;
+					o->attemptDamage(&damage);
+				}
+				continue;
+			}
+			if (w[1] == "construct" && w.size() >= 3)
+			{
+				// as a building under construction at a percentage (its build-up look)
+				const Real pct = (Real)atof(w[2].c_str());
+				o->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION), pct < 100);
+				o->setConstructionPercent(pct < 100 ? pct : CONSTRUCTION_COMPLETE);
+				if (pct < 100)
+					o->setModelConditionState(MODELCONDITION_PARTIALLY_CONSTRUCTED);
+				else
+					o->clearModelConditionState(MODELCONDITION_PARTIALLY_CONSTRUCTED);
+				continue;
+			}
+			if (w[1] == "condition" && w.size() >= 3)
+			{
+				// a model condition on the drawable only (what the model shows): condition NAME [off]
+				Drawable *dr = o->getDrawable();
+				const Int bit = ModelConditionFlags::getSingleBitFromName(w[2].c_str());
+				if (dr && bit >= 0)
+				{
+					if (w.size() >= 4 && w[3] == "off")
+						dr->clearModelConditionState((ModelConditionFlagType)bit);
+					else
+						dr->setModelConditionState((ModelConditionFlagType)bit);
+				}
+				else
+					scn("t=%u %s condition %s: unknown", t, w[0].c_str(), w[2].c_str());
 				continue;
 			}
 			if (w[1] == "voice" && w.size() >= 3)

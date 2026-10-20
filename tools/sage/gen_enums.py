@@ -21,6 +21,8 @@ ENUMS = [
     ('GeometryType', 'GeometryType'),
     ('LocomotorSetType', 'LocomotorSetType'),
     ('WeaponAffects', 'WeaponAffectsBitFlags'),
+    ('AnimationMode', 'AnimationMode'),
+    ('AnimationStateFlag', 'AnimationStateBitFlag'),
 ]
 
 

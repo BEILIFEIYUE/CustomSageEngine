@@ -1,0 +1,20 @@
+# Model states (R3.8): what the draw modules show for the drawable's conditions.
+# Map: -ra3skirmish map_mp_2_feasel1 (screenshots: VK8_DUMP_FRAMES)
+# A power plant going up (its build-up follows the construction), two finished ones,
+# Guardian tanks at full, damaged and really damaged health (texture swap), a construction
+# yard unpacking from its MCV.
+
+0: spawn pp me AlliedPowerPlant near start 260 -40 facing 0
+0: spawn pp2 me AlliedPowerPlant near start 260 -260 facing 0
+0: spawn tank me AlliedAntiVehicleVehicleTech1 near start -60 -260 facing 90
+0: spawn tank2 me AlliedAntiVehicleVehicleTech1 near start 20 -260 facing 90
+0: spawn tank3 me AlliedAntiVehicleVehicleTech1 near start 100 -260 facing 90
+0: spawn cy me AlliedConstructionYard near start -300 -120 facing 0
+1: pp construct 50
+1: tank2 health 60
+1: tank3 health 20
+1: cy condition UNPACKING
+1: camera tank2
+2: report pp pp2 tank tank2 tank3 cy
+600: report pp tank2 tank3
+1200: quit

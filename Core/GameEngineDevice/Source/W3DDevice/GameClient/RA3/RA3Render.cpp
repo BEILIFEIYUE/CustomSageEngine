@@ -890,6 +890,8 @@ struct Part
 	std::vector<uint16_t> indices;
 	bool blended = false;           // drawn after the opaque parts, not part of the bounds
 	bool flash = false;             // muzzle flash: only while firing
+	bool hidden = false;            // hidden until a state shows it (the mesh's Hidden flag)
+	std::string subObject;          // the container's sub-object id, upper case ("ABCONYARD_LIGHTS.FX_LIGHTS")
 	// GPU copies of the vertices and indices, made on the first draw
 	mutable VK8_Buffer vertexBuffer = 0;
 	mutable VK8_Buffer indexBuffer = 0;
@@ -957,11 +959,11 @@ Model *loadModel(const Sage::Asset &c)
 			say("%s", err.c_str());
 			continue;
 		}
-		if (part.mesh.hidden)
-			continue;
+		part.hidden = part.mesh.hidden;
 		part.bone = s.bone;
 		// muzzle flashes are shown by the game only while firing
 		const std::string id = upper(s.id);
+		part.subObject = id;
 		part.flash = id.find("MUZZLE") != std::string::npos ||
 		             (id.find("WEAPON") != std::string::npos && id.find("FX") != std::string::npos);
 		const Sage::ShaderConstant *blendMode = part.mesh.constant("BlendMode");
@@ -985,7 +987,7 @@ Model *loadModel(const Sage::Asset &c)
 			part.indices.push_back((uint16_t)v);
 		// bounds in model space (a skinned mesh's bounds are in model space, others in their pivot's)
 		const Mat w = part.mesh.element('i') || part.bone >= rest.size() ? Mat::identity() : toMat(rest[part.bone]);
-		for (int k = 0; k < 8 && !part.blended && !part.flash; ++k)
+		for (int k = 0; k < 8 && !part.blended && !part.flash && !part.hidden; ++k)
 		{
 			const float p[3] = {k & 1 ? part.mesh.boundsMax[0] : part.mesh.boundsMin[0],
 			                    k & 2 ? part.mesh.boundsMax[1] : part.mesh.boundsMin[1],
@@ -1134,7 +1136,8 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 	}
 }
 
-void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB)
+void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB,
+              const std::vector<TextureSwap> *swaps)
 {
 	const RA3FX::Effect &e = *part.effect;
 	const RA3FX::Pass &pass = part.technique->passes[0];
@@ -1177,9 +1180,14 @@ void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &vi
 	{
 		if (k.kind == Sage::ShaderConstant::TEXTURE)
 		{
+			const Sage::Asset *tex = k.texture;
+			if (swaps && tex)
+				for (const TextureSwap &sw : *swaps)
+					if (sw.original == tex->instanceId && sw.replacement)
+						tex = sw.replacement;
 			for (unsigned s = 0; s < e.samplerCount; ++s)
 				if (e.samplers[s].texture && _stricmp(e.samplers[s].texture, k.name.c_str()) == 0)
-					d.samplers[e.samplers[s].binding - 1].texture = texture(k.texture);
+					d.samplers[e.samplers[s].binding - 1].texture = texture(tex);
 			continue;
 		}
 		const RA3FX::Param *p = findParam(e, k.name.c_str(), nullptr, nullptr);
@@ -1650,6 +1658,34 @@ size_t Model::pivotCount() const
 	return impl ? impl->hierarchy.size() : 0;
 }
 
+size_t Model::partCount() const
+{
+	return impl ? impl->parts.size() : 0;
+}
+
+bool Model::partIs(size_t i, const char *subObject) const
+{
+	if (!impl || i >= impl->parts.size() || !subObject || !*subObject)
+		return false;
+	// the whole id ("ABCONYARD_LIGHTS.FX_LIGHTS") or the part after the container's name
+	const std::string &id = impl->parts[i].subObject;
+	const std::string want = upper(subObject);
+	if (id == want)
+		return true;
+	const size_t dot = id.find('.');
+	return dot != std::string::npos && id.compare(dot + 1, std::string::npos, want) == 0;
+}
+
+bool Model::partHidden(size_t i) const
+{
+	return impl && i < impl->parts.size() && impl->parts[i].hidden;
+}
+
+const Sage::Asset *Model::hierarchy() const
+{
+	return impl ? impl->hierarchyAsset : nullptr;
+}
+
 bool Model::hasFlashes() const
 {
 	if (impl)
@@ -1811,17 +1847,23 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 	}
 }
 
-void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes, Pass pass)
+void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes, Pass pass,
+          const DrawOptions *options)
 {
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
+	const std::vector<uint8_t> *hidden = options ? options->hiddenParts : nullptr;
 	for (int blended = 0; blended < 2; ++blended)   // opaque parts first
 	{
 		if (!(pass & (blended ? BLENDED_PARTS : OPAQUE_PARTS)))
 			continue;
-		for (const Part &p : m.impl->parts)
-			if ((p.blended || p.flash) == (blended != 0) && (!p.flash || showFlashes))
-				drawPart(p, pivots, view, teamRGB);
+		for (size_t i = 0; i < m.impl->parts.size(); ++i)
+		{
+			const Part &p = m.impl->parts[i];
+			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
+			if (!isHidden && (p.blended || p.flash) == (blended != 0) && (!p.flash || showFlashes))
+				drawPart(p, pivots, view, teamRGB, options ? options->textures : nullptr);
+		}
 	}
 }
 

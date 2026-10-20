@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,45 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R3.8：红警 3 模型状态（多个绘制模块、按条件切换模型和动画、子物体脚本、贴图替换、建造过程）
+- **导入**：红警 3 `GameObject` 的每个绘制模块（`ScriptedModelDraw` 和以它为基础的 `TruckDraw` 等）都生成一个 `RA3ModelDraw`。INI 只写 `GameObject` 和 `DrawModule`（第几个模块），另外写上默认状态的模型和炮塔，作为读不到状态时的后备。
+  - 以前只画第一个模块的默认模型。现在建造场的灯光、地基、悬浮裙边，矿场的金矿堆、吊臂等都会画出来。
+- **运行时读取状态**：`RA3ModelDraw` 第一次绘制时，直接从资源里读这个模块的状态。结果按（GameObject，模块）缓存，同类物体共用。这些都只在客户端，不进逻辑，也不影响 CRC。
+  - `ModelConditionState`：模型（`Name=""` 表示这个状态不画）、炮塔骨骼、贴图替换（`Texture Original/New`）。和引擎的条件状态一样，没写的字段沿用默认状态。
+  - `AnimationState`：一组动画，进入状态时随机选一个。还有播放方式、`AnimationAbsoluteTime`（整段动画的秒数）、速度范围、`Flags`，以及脚本里的子物体显示和隐藏。过渡状态（`PARSE_TRANSITION`）不参与按条件选择。
+- **选择规则**：一个状态的 `ConditionsYes` 必须全部满足；满足的状态里选条件最多的，一样多时选靠前的。
+  - 将军的规则是"匹配最多、多余最少"，会选中条件没满足的状态。例如在陆地上，建造场的悬浮裙边（`STRUCTURE_UNPACKING OVER_WATER`）也会出现。所以这里用严格的规则。
+  - 条件按名字对应到引擎的 `ModelConditionFlags`。引擎没有的条件（`PARALYZED` 等）对应不上，用到它的状态永远不会被选中，日志里记为 unreachable。
+  - `STRUCTURE_UNPACKING` 对应引擎的建造过程（`PARTIALLY_CONSTRUCTED`；等待建造、正在建造也算）。
+- **动画**：
+  - 播放方式：`LOOP`、`ONCE`、`LOOP_BACKWARDS`、`ONCE_BACKWARDS`、`LOOP_PINGPONG`、`MANUAL`。`PLAY_TO_FRAME` 和 `MATCH_UNPACKING` 按 `ONCE` 处理。
+  - `Flags`：`RANDOMSTART`、`START_FRAME_FIRST/LAST`、`RESTART_ANIM_WHEN_COMPLETE`、`MAINTAIN_FRAME_ACROSS_STATES`。
+  - 骨架不同的动画不播。
+  - 建筑在建造中时，建造动画的帧数跟着建造百分比走，不按时间播放。这样任何建造时间都能完整播完。
+- **子物体**：状态脚本里的 `CurDrawableShowSubObject` / `HideSubObject`，带 `Permanently` 的一直保留，不带的只在这个状态里有效。
+  - 网格自身的 Hidden 标志作为默认值。以前隐藏的网格在载入时直接丢掉，脚本没法再显示。
+  - 名字可以写完整的子物体 id（`ABCONYARD_LIGHTS.FX_LIGHTSBUILDING`），也可以只写点后面的部分。
+- **RA3Render**：`draw` 增加 `DrawOptions`（每个部件是否隐藏、贴图替换）；新增 `Model::partCount / partIs / partHidden / hierarchy`。
+- **枚举**：`gen_enums.py` 增加 `AnimationMode` 和 `AnimationStateBitFlag`，重新生成 `SageEnums.h`（原有内容不变）。
+- **测试场景**：
+  - 新命令：`<unit> health <百分比>`、`<unit> construct <百分比>`、`<unit> condition <条件> [off]`（最后一个只改绘制对象的条件）。
+  - 新场景 `tools/ra3/scenarios/modelstates.txt`。
+  - 诊断变量 `GGC_RA3_STATES=1`：日志记录每次状态切换，包括模型、动画、帧数、播放方式、速度。
+- **验证**（`map_mp_2_feasel1`，`modelstates.txt`）：
+  - 建到 50% 的电厂显示建造模型，冷却塔搭到一半；建成的电厂是完整的两座塔。
+  - 20% 血量的守护者坦克换成烧焦的贴图（`AUAntiVehicleVehicleTech1_D`）；60% 血量的外观不变，原版这一档只加烟雾粒子。
+  - 加上 `UNPACKING` 的建造场换成 MCV 展开模型，`AUMCV_TRANS` 121 帧在 2 秒内播完，停在展开完成的一帧。
+  - 出生点视角：矿场上多了金矿堆和吊臂模块。
+  - 4 张多人地图的无界面报告正常；test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；红警 3 场景两次 CRC 一致。
+- **还没有**：
+  - 状态里的粒子（`ParticleSysBone`）和 `FXEvent`（R3.9）；
+  - 动画混合（`AnimationBlendTime`）；
+  - 过渡状态和脚本里的其他函数；
+  - 一个状态里的多个模型（`ExtraMesh`）；
+  - 冰冻等材质替换（`Material`）；
+  - 建筑被摧毁时的碎裂（`BuildingDestructionBehavior`，R5）；
+  - 按移动速度调整动画速度。
 
 ### 阶段 R3.7：红警 3 道路、迷雾改由红警 3 着色器处理、补转两个物体着色器
 - **道路**（`W3DRoadBuffer`）：

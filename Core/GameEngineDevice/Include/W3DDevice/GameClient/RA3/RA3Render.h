@@ -114,6 +114,14 @@ public:
 	size_t pivotCount() const;
 	/// a sub-object id contains one of these: shown only while firing (muzzle flashes)
 	bool hasFlashes() const;
+	/// the parts (meshes) in drawing order; whether part i is the sub-object named ("FX_Lights": the
+	/// whole id "ABCONYARD_LIGHTS.FX_LIGHTS" or the part after the dot, any case); whether it is
+	/// hidden until shown (the mesh's Hidden flag)
+	size_t partCount() const;
+	bool partIs(size_t i, const char *subObject) const;
+	bool partHidden(size_t i) const;
+	/// the W3DHierarchy the model is skinned to (animations made for it fit)
+	const Sage::Asset *hierarchy() const;
 
 	struct Impl;
 	Impl *impl = nullptr;
@@ -131,10 +139,23 @@ std::vector<const Sage::W3DAnimationData *> animationsFor(const Model &m);
 /// pivot transforms in world space; anim may be null (rest pose)
 void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim, float frame,
           const BoneControl *controls, unsigned controlCount, std::vector<Xform> &out);
+/// a texture of the model's materials drawn as another (a model condition state's Texture)
+struct TextureSwap
+{
+	uint32_t original = 0;                      ///< Texture instance id
+	const Sage::Asset *replacement = nullptr;
+};
+/// what a model condition state changes in a model: which parts are hidden (by part index; parts
+/// past the end keep their default) and which textures are swapped
+struct DrawOptions
+{
+	const std::vector<uint8_t> *hiddenParts = nullptr;
+	const std::vector<TextureSwap> *textures = nullptr;
+};
 /// draws the model with the pivots from pose(); opaque parts first unless `blendedOnly`
 enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3 };
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes,
-          Pass pass = ALL_PARTS);
+          Pass pass = ALL_PARTS, const DrawOptions *options = nullptr);
 /// A set of lights as the shaders take them (Sas.AmbientLight[0], Sas.DirectionalLight[*]): linear
 /// colours (the maps and the game's XML give gamma colours, 8-bit values with room for overbright;
 /// the engine raises them to 2.2 as the effects' own default lights show), directions towards the light.

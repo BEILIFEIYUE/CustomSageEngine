@@ -436,19 +436,24 @@ std::string Importer::locomotor(const Asset &l, float speed)
 	return name;
 }
 
-/// RA3ModelDraw for the first draw module with a model in its default state ("" when none)
+/// One RA3ModelDraw per draw module with model condition states (ScriptedModelDraw and the draw
+/// modules built on it). The draw module reads its states, animations and sub-object scripts
+/// from the GameObject itself (GameObject + DrawModule); the default state's model and turret are
+/// written too, for when the states cannot be read. "" when no draw module has states.
 std::string Importer::modelDraw(const TokenObject &t)
 {
-	std::string model, turretBone, pitchBone, moveAnim, idleAnim;
-	const int MOVING = enumValue(ModelConditionNames, "MOVING");
-	for (const TokenObject &d : t.list("Draws"))
+	std::string out;
+	const std::vector<TokenObject> draws = t.list("Draws");
+	for (size_t i = 0; i < draws.size(); ++i)
 	{
-		std::vector<TokenObject> states = d.list("ModelConditionState");
-		if (states.empty() || !model.empty())
+		const TokenObject &d = draws[i];
+		const std::vector<TokenObject> states = d.list("ModelConditionState");
+		if (states.empty())
 		{
 			res.skipped.push_back("Draws/" + moduleName(d.type()));
 			continue;
 		}
+		std::string model, turretBone, pitchBone;
 		for (const TokenObject &st : states)
 		{
 			if (!allZero(st.getFlags("ConditionsYes", ModelConditionWords)))
@@ -465,40 +470,19 @@ std::string Importer::modelDraw(const TokenObject &t)
 			}
 			break;
 		}
-		if (model.empty())
-		{
-			res.skipped.push_back("Draws/" + moduleName(d.type()) + " (no model in the default state)");
-			continue;
-		}
-		for (const TokenObject &as : d.list("AnimationState"))
-		{
-			const std::vector<uint32_t> yes = as.getFlags("ConditionsYes", ModelConditionWords);
-			const std::vector<TokenObject> anims = as.list("Animation");
-			const Asset *an = anims.empty() ? nullptr : ref(anims[0], "AnimationName", "W3DAnimation");
-			if (!an)
-				continue;
-			const std::string a = hex(an->instanceId);
-			if (flagSet(yes, MOVING) && moveAnim.empty())
-				moveAnim = a;
-			else if (allZero(yes) && idleAnim.empty())
-				idleAnim = a;
-		}
+		std::string s = "  Draw = RA3ModelDraw ModuleTag_RA3Draw" + std::to_string(i) + "\n";
+		s += "    GameObject = " + hex(t.asset()->instanceId) + "\n";
+		s += "    DrawModule = " + std::to_string(i) + "\n";
+		if (!model.empty())
+			s += "    Model = " + model + "\n";
+		if (!turretBone.empty())
+			s += "    TurretBone = " + turretBone + "\n";
+		if (!pitchBone.empty())
+			s += "    TurretPitchBone = " + pitchBone + "\n";
+		s += "  End\n";
+		out += s;
 	}
-	if (model.empty())
-		return std::string();
-	std::string s = "  Draw = RA3ModelDraw ModuleTag_RA3Draw\n";
-	s += "    Model = " + model + "\n";
-	if (!turretBone.empty())
-		s += "    TurretBone = " + turretBone + "\n";
-	if (!pitchBone.empty())
-		s += "    TurretPitchBone = " + pitchBone + "\n";
-	if (!moveAnim.empty())
-		s += "    MoveAnimation = " + moveAnim + "\n";
-	if (!idleAnim.empty())
-		s += "    IdleAnimation = " + idleAnim + "\n";
-	s += "  End\n";
-	return s;
-
+	return out;
 }
 
 /// the KindOf names the engine knows
@@ -597,7 +581,7 @@ bool Importer::run(const Asset &go)
 	// --- draw ---
 	const std::string draw = modelDraw(t);
 	if (draw.empty())
-		res.notes.push_back(id + ": no draw module with a model (imported without one: not drawn)");
+		res.notes.push_back(id + ": no draw module with model states (imported without one: not drawn)");
 	s += draw;
 
 	// --- sounds ---

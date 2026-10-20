@@ -27,6 +27,8 @@
 #include "Common/SageAssetManager.h"
 #include "Common/ModelState.h"
 #include "Common/SageAssetStream.h"
+#include "Common/SageEnums.h"
+#include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
@@ -43,21 +45,15 @@
 
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace
 {
 RA3ModelDraw *s_first = nullptr;
 UnsignedInt s_frame = 1;            // render frame being collected by doDrawModule
-
-// The pose computed in a frame's opaque pass, reused by its blended pass (posing
-// advances the animation clock, so it happens once per frame).
-struct PoseCache
-{
-	UnsignedInt frame = 0;
-	std::vector<RA3Render::Xform> pivots;
-	unsigned rgb = 0;
-	bool flashes = false;
-};
 
 uint32_t idOf(const AsciiString &s)
 {
@@ -67,6 +63,469 @@ uint32_t idOf(const AsciiString &s)
 		return (uint32_t)strtoul(s.str() + 1, nullptr, 16);
 	return Sage::instanceHash(s.str());
 }
+
+std::string upperCase(std::string s)
+{
+	for (char &c : s)
+		c = (char)toupper((unsigned char)c);
+	return s;
+}
+
+// --- the states of a draw module, read from the RA3 GameObject (shared by all its drawables) ---
+
+enum AnimMode { MODE_MANUAL, MODE_LOOP, MODE_ONCE, MODE_LOOP_BACKWARDS, MODE_ONCE_BACKWARDS, MODE_LOOP_PINGPONG,
+                MODE_PLAY_TO_FRAME, MODE_MATCH_UNPACKING };
+enum ParseCondStateType { PARSE_NORMAL, PARSE_DEFAULT, PARSE_TRANSITION };
+enum AnimStateFlag { FLAG_RANDOMSTART = 1, FLAG_START_FRAME_FIRST = 2, FLAG_START_FRAME_LAST = 3,
+                     FLAG_RESTART_WHEN_COMPLETE = 4, FLAG_MAINTAIN_FRAME = 5 /* ..8 */ };
+
+struct Conditions
+{
+	ModelConditionFlags yes;
+	Int count = 0;
+	bool reachable = true;          // false: needs a condition the engine does not have
+	bool unpacking = false;         // needs STRUCTURE_UNPACKING (the construction)
+};
+
+struct ModelState
+{
+	Conditions cond;
+	const RA3Render::Model *model = nullptr;    // nullptr: nothing drawn in this state
+	std::string turret, pitch;
+	std::vector<RA3Render::TextureSwap> textures;
+};
+
+struct AnimEntry
+{
+	const Sage::W3DAnimationData *anim = nullptr;   // nullptr: the rest pose
+	int mode = MODE_LOOP;
+	float absoluteTime = 0;         // seconds for the whole animation (0: its own rate)
+	float speedMin = 1, speedMax = 1;
+};
+
+struct SubObjectCommand
+{
+	std::string name;               // upper case
+	bool show = false;
+	bool permanent = false;
+};
+
+struct AnimState
+{
+	Conditions cond;
+	std::vector<AnimEntry> anims;   // one is picked at random
+	uint32_t flags = 0;             // AnimationStateFlag bits
+	std::vector<SubObjectCommand> script;
+};
+
+struct DrawStates
+{
+	std::vector<ModelState> models;
+	std::vector<AnimState> anims;
+	std::string name;               // for the log: "AlliedConstructionYard/1"
+};
+
+std::map<std::pair<uint32_t, Int>, std::unique_ptr<DrawStates>> s_states;
+
+/// the engine's bit for a RA3 model condition (-1: none); STRUCTURE_UNPACKING is the construction
+Int engineCondition(const char *ra3Name)
+{
+	if (!strcmp(ra3Name, "STRUCTURE_UNPACKING"))
+		return MODELCONDITION_PARTIALLY_CONSTRUCTED;
+	return ModelConditionFlags::getSingleBitFromName(ra3Name);
+}
+
+Conditions readConditions(const Sage::TokenObject &t)
+{
+	Conditions c;
+	const std::vector<uint32_t> words = t.getFlags("ConditionsYes", Sage::ModelConditionWords);
+	for (size_t w = 0; w < words.size(); ++w)
+		for (int b = 0; b < 32; ++b)
+			if (words[w] >> b & 1)
+			{
+				const char *name = Sage::enumName(Sage::ModelConditionNames, (int)(w * 32 + b));
+				const Int bit = name ? engineCondition(name) : -1;
+				if (bit < 0)
+				{
+					c.reachable = false;
+					continue;
+				}
+				if (!strcmp(name, "STRUCTURE_UNPACKING"))
+					c.unpacking = true;
+				if (!c.yes.test(bit))
+				{
+					c.yes.set(bit);
+					++c.count;
+				}
+			}
+	return c;
+}
+
+/// a name stored either as a string or as its hash ("#XXXXXXXX")
+std::string nameOrHash(const Sage::TokenObject &o, const char *field)
+{
+	std::string s = o.getString(field);
+	bool printable = !s.empty();
+	for (char c : s)
+		if ((unsigned char)c < 32 || (unsigned char)c > 126)
+			printable = false;
+	if (printable)
+		return s;
+	const uint32_t h = o.getU32(field);
+	char b[16] = "";
+	if (h)
+		snprintf(b, sizeof(b), "#%08X", h);
+	return b;
+}
+
+const Sage::Asset *reference(const Sage::TokenObject &o, const char *field, const char *type)
+{
+	if (const Sage::Asset *a = o.getRef(field))
+		return a;
+	const uint32_t h = o.getU32(field);
+	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
+}
+
+/// CurDrawableShowSubObject("x"), CurDrawableHideSubObjectPermanently("x") ... of a state's script
+void readScript(const std::string &script, std::vector<SubObjectCommand> &out)
+{
+	static const char *const CALLS[] = {"CurDrawableShowSubObjectPermanently", "CurDrawableHideSubObjectPermanently",
+	                                    "CurDrawableShowSubObject", "CurDrawableHideSubObject"};
+	size_t at = 0;
+	while (at < script.size())
+	{
+		size_t best = std::string::npos;
+		int which = -1;
+		for (int k = 0; k < 4; ++k)
+		{
+			const size_t p = script.find(CALLS[k], at);
+			if (p < best || (p == best && which >= 0 && strlen(CALLS[k]) > strlen(CALLS[which])))
+			{
+				best = p;
+				which = k;
+			}
+		}
+		if (best == std::string::npos)
+			break;
+		const size_t open = script.find('"', best), close = open == std::string::npos ? open : script.find('"', open + 1);
+		at = best + strlen(CALLS[which]);
+		if (close == std::string::npos)
+			break;
+		SubObjectCommand c;
+		c.name = upperCase(script.substr(open + 1, close - open - 1));
+		c.show = which == 0 || which == 2;
+		c.permanent = which < 2;
+		out.push_back(c);
+		at = close + 1;
+	}
+}
+
+const DrawStates *drawStates(uint32_t gameObjectId, Int index)
+{
+	const std::pair<uint32_t, Int> key(gameObjectId, index);
+	auto it = s_states.find(key);
+	if (it != s_states.end())
+		return it->second.get();
+	std::unique_ptr<DrawStates> ds;
+	const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+	const std::vector<Sage::TokenObject> draws = go ? Sage::TokenObject::root(*go).list("Draws") : std::vector<Sage::TokenObject>();
+	if (index >= 0 && index < (Int)draws.size())
+	{
+		ds.reset(new DrawStates);
+		ds->name = std::string(go->instanceName()) + "/" + std::to_string(index);
+		const Sage::TokenObject &d = draws[index];
+		int defaultModel = -1;
+		unsigned unreachable = 0;
+		for (const Sage::TokenObject &st : d.list("ModelConditionState"))
+		{
+			ModelState m;
+			m.cond = readConditions(st);
+			if (st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_TRANSITION)
+				m.cond.reachable = false;
+			const Sage::TokenObject model = st.object("Model");
+			bool inherit = !model.valid();
+			if (model.valid())
+				if (const Sage::Asset *c = reference(model, "Name", "W3DContainer"))
+					m.model = RA3Render::model(c->instanceId);
+			const Sage::TokenObject tu = st.object("Turret");
+			if (tu.valid())
+			{
+				m.turret = nameOrHash(tu, "TurretNameKey");
+				m.pitch = nameOrHash(tu, "TurretPitch");
+			}
+			for (const Sage::TokenObject &tx : st.list("Texture"))
+			{
+				const Sage::Asset *original = reference(tx, "Original", "Texture");
+				const Sage::Asset *replacement = reference(tx, "New", "Texture");
+				const uint32_t originalId = original ? original->instanceId : tx.getU32("Original");
+				if (originalId && replacement)
+					m.textures.push_back({originalId, replacement});
+			}
+			// a state starts as the default one (as the engine's condition states do)
+			if (defaultModel >= 0)
+			{
+				const ModelState &def = ds->models[defaultModel];
+				if (inherit)
+					m.model = def.model;
+				if (!tu.valid())
+				{
+					m.turret = def.turret;
+					m.pitch = def.pitch;
+				}
+			}
+			if (!m.cond.reachable)
+				++unreachable;
+			if (m.cond.count == 0 && m.cond.reachable && defaultModel < 0)
+				defaultModel = (int)ds->models.size();
+			ds->models.push_back(m);
+		}
+		for (const Sage::TokenObject &st : d.list("AnimationState"))
+		{
+			AnimState a;
+			a.cond = readConditions(st);
+			// a transition (played between two named states by the scripts) is not chosen by conditions
+			if (st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_TRANSITION)
+				a.cond.reachable = false;
+			const std::vector<uint32_t> flags = st.getFlags("Flags", Sage::AnimationStateFlagWords);
+			a.flags = flags.empty() ? 0 : flags[0];
+			for (const Sage::TokenObject &an : st.list("Animation"))
+			{
+				AnimEntry e;
+				if (const Sage::Asset *aa = reference(an, "AnimationName", "W3DAnimation"))
+					e.anim = RA3Render::animation(aa->instanceId);
+				e.mode = an.has("AnimationMode") ? an.getInt("AnimationMode", MODE_LOOP) : MODE_LOOP;
+				e.absoluteTime = an.getFloat("AnimationAbsoluteTime", 0);
+				e.speedMin = an.getFloat("AnimationSpeedFactorMin", 1);
+				e.speedMax = an.getFloat("AnimationSpeedFactorMax", 1);
+				a.anims.push_back(e);
+			}
+			readScript(st.getString("Script"), a.script);
+			if (!a.cond.reachable)
+				++unreachable;
+			ds->anims.push_back(a);
+		}
+		fprintf(stderr, "[ra3draw] %s: %u model states, %u animation states, %u unreachable\n", ds->name.c_str(),
+		        (unsigned)ds->models.size(), (unsigned)ds->anims.size(), unreachable);
+		fflush(stderr);
+	}
+	const DrawStates *r = ds.get();
+	s_states[key] = std::move(ds);
+	return r;
+}
+
+/// the state for the conditions: all its conditions set, the most of them, the first on a tie
+template <class STATE>
+int bestState(const std::vector<STATE> &states, const ModelConditionFlags &now)
+{
+	int best = -1, bestCount = -1;
+	for (size_t i = 0; i < states.size(); ++i)
+	{
+		const Conditions &c = states[i].cond;
+		if (c.reachable && c.count > bestCount && now.testForAll(c.yes))
+		{
+			best = (int)i;
+			bestCount = c.count;
+		}
+	}
+	return best;
+}
+
+// --- what one drawable shows now ---
+
+struct Runtime
+{
+	bool resolved = false;
+	const DrawStates *states = nullptr;
+	DrawStates legacy;              // without a GameObject: the INI's model and animations
+	int modelState = -1, animState = -1;
+	const RA3Render::Model *model = nullptr;
+	int turretPivot = -1, pitchPivot = -1;
+	int anim = -1;                  // in the animation state
+	float animTime = 0;             // seconds into it (times the speed)
+	float speed = 1;
+	float startFrame = 0;
+	std::map<std::string, bool> permanent;      // sub-object -> shown
+	std::vector<SubObjectCommand> temporary;    // the animation state's, until it ends
+	std::vector<uint8_t> hidden;    // per part of the model
+	bool hiddenDirty = true;
+	uint32_t random = 1;
+	UnsignedInt lastRenderTime = 0;
+	// the pose of the frame being drawn, from its opaque pass, reused by its blended pass
+	UnsignedInt poseFrame = 0;
+	std::vector<RA3Render::Xform> pivots;
+	unsigned rgb = 0;
+	bool flashes = false;
+
+	float rand01()
+	{
+		random = random * 1664525u + 1013904223u;
+		return (random >> 8) / 16777216.0f;
+	}
+};
+
+const ModelState *currentModelState(const Runtime &r)
+{
+	return r.states && r.modelState >= 0 ? &r.states->models[r.modelState] : nullptr;
+}
+
+const AnimState *currentAnimState(const Runtime &r)
+{
+	return r.states && r.animState >= 0 ? &r.states->anims[r.animState] : nullptr;
+}
+
+/// a new animation of the state: picked at random, its speed and its start
+void startAnimation(Runtime &r, bool keepTime)
+{
+	const AnimState *as = currentAnimState(r);
+	r.anim = -1;
+	if (!as || as->anims.empty())
+		return;
+	r.anim = as->anims.size() > 1 ? (int)(r.rand01() * as->anims.size()) % (int)as->anims.size() : 0;
+	const AnimEntry &e = as->anims[r.anim];
+	const Sage::W3DAnimationData *an = e.anim;
+	const float frames = an && an->frameCount ? (float)an->frameCount : 1.0f;
+	const float rate = an && an->frameRate ? (float)an->frameRate : 30.0f;
+	r.speed = e.speedMin + (e.speedMax - e.speedMin) * r.rand01();
+	if (e.absoluteTime > 0.001f)
+		r.speed = frames / rate / e.absoluteTime;
+	if (r.speed <= 0)
+		r.speed = 1;
+	const bool backwards = e.mode == MODE_LOOP_BACKWARDS || e.mode == MODE_ONCE_BACKWARDS;
+	r.startFrame = 0;
+	if (as->flags >> FLAG_RANDOMSTART & 1)
+		r.startFrame = r.rand01() * (frames - 1);
+	else if ((as->flags >> FLAG_START_FRAME_LAST & 1) && !backwards)
+		r.startFrame = frames - 1;
+	else if ((as->flags >> FLAG_START_FRAME_FIRST & 1) && backwards)
+		r.startFrame = frames - 1;
+	if (!keepTime)
+		r.animTime = 0;
+}
+
+/// the frame of the animation now; `done` when a one-shot one has played to its end
+float animationFrame(const Runtime &r, const Object *obj, bool &done)
+{
+	done = false;
+	const AnimState *as = currentAnimState(r);
+	if (!as || r.anim < 0)
+		return 0;
+	const AnimEntry &e = as->anims[r.anim];
+	if (!e.anim || !e.anim->frameCount)
+		return 0;
+	const float n = (float)e.anim->frameCount, last = n - 1;
+	const float rate = e.anim->frameRate ? (float)e.anim->frameRate : 30.0f;
+	// a building going up: its build-up animation follows the construction
+	if (as->cond.unpacking && obj && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+	    (e.mode == MODE_ONCE || e.mode == MODE_MATCH_UNPACKING || e.mode == MODE_MANUAL || e.mode == MODE_PLAY_TO_FRAME))
+	{
+		Real pct = obj->getConstructionPercent();
+		pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+		return pct / 100.0f * last;
+	}
+	const float f = r.startFrame + r.animTime * rate;
+	switch (e.mode)
+	{
+	case MODE_MANUAL:
+		return r.startFrame;
+	case MODE_LOOP:
+		return fmodf(f, n);
+	case MODE_LOOP_BACKWARDS:
+		return last - fmodf(f, n);
+	case MODE_ONCE_BACKWARDS:
+		done = f >= last;
+		return f >= last ? 0 : last - f;
+	case MODE_LOOP_PINGPONG:
+	{
+		if (last <= 0)
+			return 0;
+		const float p = fmodf(f, 2 * last);
+		return p <= last ? p : 2 * last - p;
+	}
+	default:     // ONCE, PLAY_TO_FRAME, MATCH_UNPACKING
+		done = f >= last;
+		return f >= last ? last : f;
+	}
+}
+
+void updateHidden(Runtime &r)
+{
+	r.hiddenDirty = false;
+	r.hidden.clear();
+	if (!r.model)
+		return;
+	const size_t n = r.model->partCount();
+	r.hidden.resize(n);
+	for (size_t i = 0; i < n; ++i)
+	{
+		bool hide = r.model->partHidden(i);
+		for (const auto &kv : r.permanent)
+			if (r.model->partIs(i, kv.first.c_str()))
+				hide = !kv.second;
+		for (const SubObjectCommand &c : r.temporary)
+			if (r.model->partIs(i, c.name.c_str()))
+				hide = !c.show;
+		r.hidden[i] = hide ? 1 : 0;
+	}
+}
+
+/// the model and animation states for the drawable's conditions now
+void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
+{
+	const int ms = bestState(r.states->models, now);
+	if (ms != r.modelState)
+	{
+		r.modelState = ms;
+		const ModelState *m = currentModelState(r);
+		const RA3Render::Model *model = m ? m->model : nullptr;
+		if (model != r.model)
+		{
+			r.model = model;
+			r.hiddenDirty = true;
+		}
+		r.turretPivot = r.pitchPivot = -1;
+		if (m && model)
+		{
+			r.turretPivot = m->turret.empty() ? -1 : model->pivotIndex(m->turret);
+			r.pitchPivot = m->pitch.empty() ? -1 : model->pivotIndex(m->pitch);
+		}
+	}
+	const int as = bestState(r.states->anims, now);
+	if (as != r.animState)
+	{
+		const AnimState *old = currentAnimState(r);
+		r.animState = as;
+		const AnimState *st = currentAnimState(r);
+		// the same MAINTAIN_FRAME_ACROSS_STATES flag in both: the animation goes on from where it was
+		const uint32_t maintain = 0xFu << FLAG_MAINTAIN_FRAME;
+		const bool keep = old && st && (old->flags & st->flags & maintain) != 0;
+		startAnimation(r, keep);
+		// GGC_RA3_STATES=1: every state change in the log
+		static const bool logStates = getenv("GGC_RA3_STATES") && getenv("GGC_RA3_STATES")[0] == '1';
+		if (logStates)
+		{
+			const AnimEntry *e = st && r.anim >= 0 ? &st->anims[r.anim] : nullptr;
+			fprintf(stderr, "[ra3draw] %s: model state %d (%s), animation state %d: %s, %u frames at %u/s, mode %d, speed %.2f, from %.0f%s\n",
+			        r.states->name.c_str(), r.modelState, r.model && r.model->container ? r.model->container->name : "no model",
+			        r.animState, e && e->anim && e->anim->asset ? e->anim->asset->name : "-", e && e->anim ? e->anim->frameCount : 0u,
+			        e && e->anim ? e->anim->frameRate : 0u, e ? e->mode : -1, r.speed, r.startFrame,
+			        e && e->anim && e->anim->hierarchy && r.model && r.model->hierarchy() &&
+			                e->anim->hierarchy->instanceId != r.model->hierarchy()->instanceId ? " (another skeleton: not played)" : "");
+			fflush(stderr);
+		}
+		r.temporary.clear();
+		if (st)
+			for (const SubObjectCommand &c : st->script)
+			{
+				if (c.permanent)
+					r.permanent[c.name] = c.show;
+				else
+					r.temporary.push_back(c);
+			}
+		r.hiddenDirty = true;
+	}
+	(void)d;
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -75,6 +534,8 @@ void RA3ModelDrawModuleData::buildFieldParse(MultiIniFieldParse &p)
 	ModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
+		{ "GameObject",      INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_gameObject ) },
+		{ "DrawModule",      INI::parseInt,         nullptr, offsetof( RA3ModelDrawModuleData, m_drawModule ) },
 		{ "Model",           INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_model ) },
 		{ "TurretBone",      INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_turretBone ) },
 		{ "TurretPitchBone", INI::parseAsciiString, nullptr, offsetof( RA3ModelDrawModuleData, m_turretPitchBone ) },
@@ -91,16 +552,7 @@ RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawM
 	m_transform.Make_Identity();
 	m_visibleFrame = 0;
 	m_obscured = FALSE;
-	m_resolved = FALSE;
-	m_model = nullptr;
-	m_moveAnim = nullptr;
-	m_idleAnim = nullptr;
-	m_turretPivot = -1;
-	m_pitchPivot = -1;
-	m_animTime = 0;
-	m_currentAnim = nullptr;
-	m_lastRenderTime = 0;
-	m_pose = nullptr;
+	m_runtime = nullptr;
 	m_prevDraw = nullptr;
 	m_nextDraw = s_first;
 	if (s_first)
@@ -111,8 +563,8 @@ RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawM
 //-------------------------------------------------------------------------------------------------
 RA3ModelDraw::~RA3ModelDraw()
 {
-	delete static_cast<PoseCache *>(m_pose);
-	m_pose = nullptr;
+	delete static_cast<Runtime *>(m_runtime);
+	m_runtime = nullptr;
 	if (m_prevDraw)
 		m_prevDraw->m_nextDraw = m_nextDraw;
 	else if (s_first == this)
@@ -133,38 +585,88 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 {
 	using namespace RA3Render;
 	const RA3Render::View &view = *static_cast<const RA3Render::View *>(viewPtr);
-	if (!m_pose)
-		m_pose = new PoseCache;
-	PoseCache &cache = *static_cast<PoseCache *>(m_pose);
+	if (!m_runtime)
+		m_runtime = new Runtime;
+	Runtime &r = *static_cast<Runtime *>(m_runtime);
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
-	if (!m_resolved)
+	const Drawable *draw = getDrawable();
+	if (!r.resolved)
 	{
-		m_resolved = TRUE;
-		const Model *m = RA3Render::model(idOf(d->m_model));
-		m_model = m;
-		if (m)
+		r.resolved = true;
+		r.random = 2654435761u * (draw ? (uint32_t)draw->getID() : 1u) + 12345u;
+		if (d->m_gameObject.isNotEmpty() && d->m_drawModule >= 0)
+			r.states = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+		if (!r.states)
 		{
-			m_turretPivot = m->pivotIndex(d->m_turretBone.str());
-			m_pitchPivot = m->pivotIndex(d->m_turretPitchBone.str());
-			if (d->m_turretBone.isNotEmpty() && m_turretPivot < 0)
-				fprintf(stderr, "[ra3draw] %s: no pivot %s\n", m->container->name, d->m_turretBone.str());
-			if (d->m_turretPitchBone.isNotEmpty() && m_pitchPivot < 0)
-				fprintf(stderr, "[ra3draw] %s: no pivot %s\n", m->container->name, d->m_turretPitchBone.str());
+			// the INI's model, turret and animations (no GameObject to read the states from)
+			ModelState m;
+			m.model = RA3Render::model(idOf(d->m_model));
+			m.turret = d->m_turretBone.str();
+			m.pitch = d->m_turretPitchBone.str();
+			r.legacy.models.push_back(m);
+			AnimState idle;
+			if (d->m_idleAnimation.isNotEmpty())
+			{
+				AnimEntry e;
+				e.anim = RA3Render::animation(idOf(d->m_idleAnimation));
+				idle.anims.push_back(e);
+			}
+			r.legacy.anims.push_back(idle);
+			if (d->m_moveAnimation.isNotEmpty())
+			{
+				AnimState move;
+				move.cond.yes.set(MODELCONDITION_MOVING);
+				move.cond.count = 1;
+				AnimEntry e;
+				e.anim = RA3Render::animation(idOf(d->m_moveAnimation));
+				move.anims.push_back(e);
+				r.legacy.anims.push_back(move);
+			}
+			r.states = &r.legacy;
 		}
-		if (d->m_moveAnimation.isNotEmpty())
-			m_moveAnim = RA3Render::animation(idOf(d->m_moveAnimation));
-		if (d->m_idleAnimation.isNotEmpty())
-			m_idleAnim = RA3Render::animation(idOf(d->m_idleAnimation));
 	}
-	const Model *model = static_cast<const Model *>(m_model);
-	if (!model)
-		return;
 	const RA3Render::Pass parts = pass == RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS : RA3Render::BLENDED_PARTS;
-	if (cache.frame == s_frame)
+	if (r.poseFrame == s_frame)
 	{
-		RA3Render::draw(*model, cache.pivots, view, cache.rgb, cache.flashes, parts);
+		if (r.model)
+		{
+			RA3Render::DrawOptions options;
+			options.hiddenParts = &r.hidden;
+			const ModelState *ms = currentModelState(r);
+			options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
+			RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+		}
 		return;
 	}
+	r.poseFrame = s_frame;
+
+	const Object *obj = draw ? draw->getObject() : nullptr;
+	// the drawable's conditions; a building waiting for or under construction is "unpacking"
+	ModelConditionFlags now = draw->getModelConditionFlags();
+	if (now.test(MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED) || now.test(MODELCONDITION_AWAITING_CONSTRUCTION))
+		now.set(MODELCONDITION_PARTIALLY_CONSTRUCTED);
+	updateStates(r, d, now);
+
+	// animation clock
+	const UnsignedInt nowMs = GetTickCount();
+	const Real dt = r.lastRenderTime ? (nowMs - r.lastRenderTime) / 1000.0f : 0.0f;
+	r.lastRenderTime = nowMs;
+	r.animTime += (dt < 0.25f ? dt : 0.25f) * r.speed;
+	bool done = false;
+	float frame = animationFrame(r, obj, done);
+	const AnimState *as = currentAnimState(r);
+	if (done && as && (as->flags >> FLAG_RESTART_WHEN_COMPLETE & 1))
+	{
+		startAnimation(r, false);
+		frame = animationFrame(r, obj, done);
+	}
+	if (r.hiddenDirty)
+		updateHidden(r);
+	if (!r.model)
+		return;
+	const Sage::W3DAnimationData *anim = as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr;
+	if (anim && anim->hierarchy && r.model->hierarchy() && anim->hierarchy->instanceId != r.model->hierarchy()->instanceId)
+		anim = nullptr;     // made for another skeleton
 
 	// object transform -> rotation + translation (scale is ignored)
 	const Matrix3D &t = m_transform;
@@ -187,58 +689,42 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	world.t[1] = t[1][3];
 	world.t[2] = t[2][3];
 
-	const Drawable *draw = getDrawable();
-	const Object *obj = draw ? draw->getObject() : nullptr;
-	const ModelConditionFlags &cond = draw->getModelConditionFlags();
-
-	// animation
-	const UnsignedInt now = GetTickCount();
-	const Real dt = m_lastRenderTime ? (now - m_lastRenderTime) / 1000.0f : 0.0f;
-	m_lastRenderTime = now;
-	const Sage::W3DAnimationData *anim = static_cast<const Sage::W3DAnimationData *>(
-		cond.test(MODELCONDITION_MOVING) && m_moveAnim ? m_moveAnim : m_idleAnim);
-	if (anim != m_currentAnim)
-	{
-		m_currentAnim = anim;
-		m_animTime = 0;
-	}
-	m_animTime += dt < 0.25f ? dt : 0.25f;
-	float frame = 0;
-	if (anim && anim->frameCount)
-		frame = fmodf(m_animTime * (anim->frameRate ? anim->frameRate : 30), (float)anim->frameCount);
-
 	// turret
 	BoneControl controls[2];
 	unsigned controlCount = 0;
-	if (obj && obj->getAI() && (m_turretPivot >= 0 || m_pitchPivot >= 0))
+	if (obj && obj->getAI() && (r.turretPivot >= 0 || r.pitchPivot >= 0))
 	{
 		Real angle = 0, pitch = 0;
 		if (obj->getAI()->getTurretRotAndPitch(TURRET_MAIN, &angle, &pitch))
 		{
-			if (m_turretPivot >= 0)
+			if (r.turretPivot >= 0)
 			{
-				controls[controlCount].pivot = m_turretPivot;
+				controls[controlCount].pivot = r.turretPivot;
 				qaxis(0, 0, 1, angle, controls[controlCount].q);
 				++controlCount;
 			}
-			if (m_pitchPivot >= 0)
+			if (r.pitchPivot >= 0)
 			{
-				controls[controlCount].pivot = m_pitchPivot;
+				controls[controlCount].pivot = r.pitchPivot;
 				qaxis(0, 1, 0, -pitch, controls[controlCount].q);
 				++controlCount;
 			}
 		}
 	}
 
-	pose(*model, world, anim, frame, controls, controlCount, cache.pivots);
-	cache.frame = s_frame;
-	cache.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
+	const ModelConditionFlags &cond = draw->getModelConditionFlags();
+	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
+	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);
 	// GGC_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)
 	static const bool flashes = !getenv("GGC_RA3_FLASHES") || getenv("GGC_RA3_FLASHES")[0] != '0';
-	cache.flashes = flashes && firing != FALSE;
-	RA3Render::draw(*model, cache.pivots, view, cache.rgb, cache.flashes, parts);
+	r.flashes = flashes && firing != FALSE;
+	RA3Render::DrawOptions options;
+	options.hiddenParts = &r.hidden;
+	const ModelState *ms = currentModelState(r);
+	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
+	RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
 }
 
 //-------------------------------------------------------------------------------------------------

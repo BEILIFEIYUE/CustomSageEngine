@@ -17,18 +17,25 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3ModelDraw.h -- draw module for imported Red Alert 3 objects: draws the
-// RA3 model (W3DContainer) with the RA3 shaders (RA3Render), turning the turret
-// and gun bones with the object's turret, playing the move animation while the
-// object moves and showing the muzzle flash while it fires.
+// RA3ModelDraw.h -- draw module for imported Red Alert 3 objects: one per draw
+// module of the RA3 GameObject (ScriptedModelDraw and the modules built on it).
+// It draws the RA3 models (W3DContainer) with the RA3 shaders (RA3Render).
 //
-//   Draw = RA3ModelDraw ModuleTag_x
-//     Model = #A834DE42            ; W3DContainer (instance id or name)
-//     TurretBone = Bone_Turret      ; optional: turns with the turret
+//   Draw = RA3ModelDraw ModuleTag_RA3Draw0
+//     GameObject = #A834DE42        ; the RA3 GameObject (instance id or name)
+//     DrawModule = 0                ; which of its Draws
+//     Model = #12345678             ; the default state's model, turret (for when
+//     TurretBone = Bone_Turret      ;  the states cannot be read)
 //     TurretPitchBone = Bone_turret_pitch
-//     MoveAnimation = #3B17DF42     ; optional: W3DAnimation played while MOVING
-//     IdleAnimation = ...
 //   End
+//
+// The states are read from the GameObject at run time (client only, nothing of it
+// reaches the logic): each ModelConditionState (model, turret, texture swaps) and
+// AnimationState (animations and how they play, sub-object scripts) applies when
+// all its ConditionsYes are set on the drawable; of those, the one with the most
+// conditions wins (the first one on a tie). RA3 conditions the engine does not
+// have make a state unreachable; STRUCTURE_UNPACKING is the engine's
+// construction (its build-up animation follows the construction percentage).
 //
 // The models are not W3D render objects.  The scene draws them in two steps of
 // its own flush (renderPass): the opaque parts together with the scene's opaque
@@ -49,13 +56,15 @@ class Vector3;
 class RA3ModelDrawModuleData : public ModuleData
 {
 public:
+	AsciiString m_gameObject;
+	Int m_drawModule;
 	AsciiString m_model;
 	AsciiString m_turretBone;
 	AsciiString m_turretPitchBone;
 	AsciiString m_moveAnimation;
 	AsciiString m_idleAnimation;
 
-	RA3ModelDrawModuleData() {}
+	RA3ModelDrawModuleData() : m_drawModule(-1) {}
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
@@ -91,16 +100,7 @@ private:
 	Matrix3D m_transform;
 	UnsignedInt m_visibleFrame;      ///< render frame it was last in view (0 = never)
 	Bool m_obscured;
-	Bool m_resolved;
-	const void *m_model;             ///< RA3Render::Model
-	const void *m_moveAnim;          ///< Sage::W3DAnimationData
-	const void *m_idleAnim;
-	Int m_turretPivot;
-	Int m_pitchPivot;
-	Real m_animTime;                 ///< seconds into the current animation
-	const void *m_currentAnim;
-	UnsignedInt m_lastRenderTime;    ///< ms
-	void *m_pose;                    ///< the pose of the frame being drawn (pivots, colour), shared by both passes
+	void *m_runtime;                 ///< the states and what plays now (RA3ModelDraw.cpp)
 	RA3ModelDraw *m_nextDraw;        ///< all RA3 draw modules, for renderPass and pick
 	RA3ModelDraw *m_prevDraw;
 };

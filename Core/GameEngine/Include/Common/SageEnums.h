@@ -939,6 +939,37 @@ static const EnumName WeaponAffectsNames[] = {
 };
 static const unsigned WeaponAffectsWords = 1;
 
+// AnimationMode (enum)
+static const EnumName AnimationModeNames[] = {
+	{0, "MANUAL"},
+	{1, "LOOP"},
+	{2, "ONCE"},
+	{3, "LOOP_BACKWARDS"},
+	{4, "ONCE_BACKWARDS"},
+	{5, "LOOP_PINGPONG"},
+	{6, "PLAY_TO_FRAME"},
+	{7, "MATCH_UNPACKING"},
+	{0, nullptr},
+};
+
+// AnimationStateBitFlag (flags)
+static const EnumName AnimationStateFlagNames[] = {
+	{0, "NONE"},
+	{1, "RANDOMSTART"},
+	{2, "START_FRAME_FIRST"},
+	{3, "START_FRAME_LAST"},
+	{4, "RESTART_ANIM_WHEN_COMPLETE"},
+	{5, "MAINTAIN_FRAME_ACROSS_STATES"},
+	{6, "MAINTAIN_FRAME_ACROSS_STATES2"},
+	{7, "MAINTAIN_FRAME_ACROSS_STATES3"},
+	{8, "MAINTAIN_FRAME_ACROSS_STATES4"},
+	{9, "DO_NOT_PLAY_WHEN_UNPOWERED"},
+	{10, "ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT"},
+	{11, "IGNORE_MOVEMENT_SPEED"},
+	{0, nullptr},
+};
+static const unsigned AnimationStateFlagWords = 1;
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)
