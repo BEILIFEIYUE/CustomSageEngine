@@ -426,6 +426,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 				damage = std::max(damage, std::max(n.getFloat("Damage"), 1.0f));
 			else if (n.isType("StripMaxHealthPercentNugget"))
 				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
+			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget"))
+				damage = std::max(damage, 1.0f);
 		}
 	}
 
@@ -556,6 +558,13 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			// (R5.10) the shooter's LiftObjectUpdate holds the target (Yuriko)
 			effects += "  Effect = LiftObject\n    Lifetime = " + num(roundf(n.getFloat("Lifetime", 1) * 1000)) + "\n" + filterLine + "  End\n";
+		}
+		else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget"))
+		{
+			// (R5.10) the shooter's LinearDamageUpdate / CircularDamageUpdate (RA3SweepDamageUpdate): the Dolphin's sonar,
+			// the Stingray's Tesla nova
+			effects += std::string("  Effect = ActivateSweep\n    Shape = ") + (n.isType("ActivateCircularDamageNugget") ? "CIRCLE" : "LINE") + "\n";
+			effects += "    Lifetime = " + num(roundf(n.getFloat("Lifetime", 1) * 1000)) + "\n  End\n";
 		}
 		else if (n.isType("GrapplingHookNugget"))
 		{
@@ -1749,7 +1758,7 @@ std::string Importer::object(const Asset &go)
 	};
 	std::string behaviors, scatter;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
-	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0;
+	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -2083,6 +2092,46 @@ std::string Importer::object(const Asset &go)
 			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			if (!required.empty())
 				behaviors += "    RequiredStatus = " + required + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("LinearDamageUpdate") || m.isType("CircularDamageUpdate"))
+		{
+			// (R5.10) a sweep its weapon starts (ActivateLinearDamageNugget / ActivateCircularDamageNugget): RA3SweepDamageUpdate
+			const bool circle = m.isType("CircularDamageUpdate");
+			behaviors += "  Behavior = RA3SweepDamageUpdate ModuleTag_RA3Sweep" + std::to_string(++sweeps) + "\n";
+			behaviors += std::string("    Shape = ") + (circle ? "CIRCLE" : "LINE") + "\n";
+			if (circle)
+			{
+				behaviors += "    MaxRadius = " + num(m.getFloat("MaxRadius", 100)) + "\n";
+				// (CircularDamageUpdateOptionsType: ONLY_ON_WATER, its only one)
+				if (flagSet(m.getFlags("Flags", 1), 0))
+					behaviors += "    OnlyOnWater = Yes\n";
+				const TokenObject f = m.object("ObjectFilter");
+				if (f.valid())
+					behaviors += "    Filter = " + objectFilter(f) + "\n";
+			}
+			else
+			{
+				behaviors += "    StartOffset = " + num(m.getFloat("StartDistanceOffset", 0)) + "\n";
+				behaviors += "    Radius = " + num(m.getFloat("Radius", 10)) + "\n";
+				behaviors += "    Length = " + num(m.getFloat("Length", 100)) + "\n";
+				// (a Velocity: stored as a second's / 5, tools/sage/decode.py: the Dolphin's 170 as 34)
+				behaviors += "    Speed = " + num(m.getFloat("Speed", 0.2f) * 5.0f) + "\n";
+			}
+			if (const Asset *w = ref(m, "SweepWeapon", "WeaponTemplate"))
+				behaviors += "    SweepWeapon = " + weapon(*w) + "\n";
+			if (const Asset *fx = ref(m, "SweepFXList", "FXList"))
+				behaviors += "    SweepFX = " + fxList(*fx) + "\n";
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			if (validation.valid())
+			{
+				const std::string required = flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+				const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!required.empty())
+					behaviors += "    RequiredStatus = " + required + "\n";
+				if (!forbidden.empty())
+					behaviors += "    ForbiddenStatus = " + forbidden + "\n";
+			}
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SpecialDisguiseUpdate"))

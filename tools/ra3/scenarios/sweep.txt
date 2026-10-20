@@ -1,0 +1,32 @@
+# Sweeps (R5.10 (3)). Red Alert 3's LinearDamageUpdate and CircularDamageUpdate, started by a weapon's
+# ActivateLinearDamageNugget / ActivateCircularDamageNugget (the ActivateSweep effect, RA3SweepDamageUpdate). The
+# Dolphin's sonar: a wave from 20 in front of it, 150 long at 170 a second, its sweep weapon (50) on every enemy it passes
+# (the ship behind the one it fires at too), not on its own side's. The Stingray's Tesla nova (its ability: a second to
+# unpack): a ring growing to 175 in a second, 200 to each enemy vehicle on the water it reaches, not farther, not its own.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn dl me AlliedAntiNavalScout near start -1100 0 facing 0
+0: spawn t1 enemy SovietAntiNavyShipTech1 near dl 80 0 facing 180
+0: spawn a1 me SovietAntiNavyShipTech1 near dl 120 0 facing 180
+0: spawn t2 enemy SovietAntiNavyShipTech1 near dl 160 0 facing 180
+0: spawn sr me SovietAntiNavyShipTech1 near start -1250 300 facing 0
+0: spawn n1 enemy AlliedAntiNavalScout near sr 100 0 facing 180
+0: spawn n2 enemy AlliedAntiNavalScout near sr 0 -120 facing 90
+0: spawn n3 enemy AlliedAntiNavalScout near sr 260 0 facing 180
+0: spawn n4 me AlliedAntiNavalScout near sr -100 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report dl t1 a1 t2 sr n1 n2 n3 n4
+# the Dolphin
+10: dl attack t1
+60: expect t2 health < 450
+60: expect a1 health = 450
+# the Stingray
+10: sr ability RA3_SpecialPower_TeslaNova
+# (200 against the Dolphin's armor: 180)
+100: expect n1 health = 120
+100: expect n2 health = 120
+100: expect n3 health = 300
+100: expect n4 health = 300
+105: quit

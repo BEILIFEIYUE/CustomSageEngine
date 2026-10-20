@@ -40,6 +40,7 @@
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
+#include "GameLogic/Module/RA3SweepDamageUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -1082,6 +1083,34 @@ public:
 	}
 };
 
+// --- ActivateSweep: Red Alert 3's ActivateLinearDamageNugget / ActivateCircularDamageNugget: the shooter's sweep ----
+class ActivateSweepEffect : public WeaponEffect
+{
+public:
+	UnsignedInt m_lifetime = 30;
+	Bool m_circle = FALSE;
+
+	static void parseShape(INI *ini, void *, void *store, const void *)
+	{
+		*static_cast<Bool *>(store) = stricmp(ini->getNextToken(), "CIRCLE") == 0;
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Lifetime", INI::parseDurationUnsignedInt, nullptr, offsetof( ActivateSweepEffect, m_lifetime ) },
+			{ "Shape",    parseShape,                    nullptr, offsetof( ActivateSweepEffect, m_circle ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "ActivateSweep"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		RA3SweepDamageUpdate::activate(TheGameLogic->findObjectByID(hit.sourceID), m_circle, hit.pos, m_lifetime);
+	}
+};
+
 // --- Attach: Red Alert 3's AttachNugget: the shooter onto the one it hits (its RA3AttachUpdate) -----------------
 class AttachEffect : public WeaponEffect
 {
@@ -1166,6 +1195,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<LiftObjectEffect>(ini);
 	if (stricmp(type, "GrapplingHook") == 0)
 		return parseInto<GrapplingHookEffect>(ini);
+	if (stricmp(type, "ActivateSweep") == 0)
+		return parseInto<ActivateSweepEffect>(ini);
 	if (stricmp(type, "LineDamage") == 0)
 	{
 		DamageEffect *e = new DamageEffect;

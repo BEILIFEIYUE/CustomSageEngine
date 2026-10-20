@@ -512,6 +512,12 @@ static Int getZeroHourVictimAntiMask(const Object* victim)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool WeaponSet::antiMaskTakes(Int antiMask, const Object *victim)
+{
+	return victim && (antiMask & getVictimAntiMask(victim, (antiMask & WEAPON_ANTI_RA3_SURFACE) != 0)) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt WeaponSet::getIndependentSlots() const
 {
 	return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getIndependentSlots() : 0;

@@ -64,6 +64,9 @@
 //                 ms (Yuriko), R5.10
 //   GrapplingHook Red Alert 3 GrapplingHookNugget: the shooter's RA3GrapplingHookUpdate hooks the target (the
 //                 Apocalypse's harpoon), R5.10
+//   ActivateSweep Red Alert 3 ActivateLinearDamageNugget / ActivateCircularDamageNugget: the shooter's
+//                 RA3SweepDamageUpdate of that Shape (LINE: towards where it fired, CIRCLE) for Lifetime ms (the Dolphin's
+//                 sonar, the Stingray's Tesla nova), R5.10
 // (Damage's MaxHealthPercent: a part of the victim's full health instead of Amount, StripMaxHealthPercentNugget)
 //
 // In INI, inside a Weapon block:

@@ -252,6 +252,8 @@ public:
 	/// weapon slots fire at the same time); each one that is ready and can reach the victim fires at it
 	UnsignedInt getIndependentSlots() const;
 	void fireIndependentWeapons(Object *source, Object *victim);
+	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
+	static Bool antiMaskTakes(Int antiMask, const Object *victim);
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
 	inline UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
 
