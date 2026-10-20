@@ -22,6 +22,7 @@
 #include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -824,6 +825,224 @@ bool importGameObject(const Asset &gameObject, const ImportOptions &options, std
 	Importer imp(options, done, out);
 	out.ok = imp.run(gameObject);
 	return out.ok;
+}
+
+// --- what Red Alert 3's data says about a unit (R5's reference values) -------------------------
+namespace
+{
+
+std::string jsonString(const std::string &v)
+{
+	std::string s = "\"";
+	for (char c : v)
+	{
+		if (c == '"' || c == '\\')
+			s += '\\';
+		if ((unsigned char)c >= 32)
+			s += c;
+	}
+	return s + "\"";
+}
+
+std::string flagNames(const std::vector<uint32_t> &words, const EnumName *table)
+{
+	std::string s;
+	for (const EnumName *e = table; e->name; ++e)
+		if (flagSet(words, e->value))
+			s += std::string(s.empty() ? "" : " ") + e->name;
+	return s;
+}
+
+/// a RangeDuration (MinSeconds, MaxSeconds) as "[min, max]"; [0, 0] when absent
+std::string duration(const TokenObject &t, const char *field)
+{
+	const TokenObject d = t.object(field);
+	if (!d.valid())
+		return "[0, 0]";
+	return "[" + num(d.getFloat("MinSeconds")) + ", " + num(d.getFloat("MaxSeconds")) + "]";
+}
+
+const char *const NUGGET_NAMES[] = {
+	"DamageNugget", "ProjectileNugget", "SuppressionNugget", "InformTargetNugget", "DOTNugget", "AttributeModifierNugget",
+	"ActivateLaserNugget", "MetaImpactNugget", "WeaponOCLNugget", "SpecialPowerNugget", "LineDamageNugget", "AttachNugget",
+	"ParalyzeNugget", "TintObjectsNugget", "LeechHealthDamageNugget", "ActivateLinearDamageNugget",
+	"ActivateLiftObjectNugget", "SecondaryDamageNugget", "StripMaxHealthPercentNugget", "ActivateStreamNugget",
+	"DamageFieldNugget", "FireLogicNugget", "GrabNugget", "HordeTransferNugget", "LuaEventNugget", "SlaveAttackNugget",
+	"SpawnAndFadeNugget", "DamageContainedNugget", "ClearNuggets", "EmotionWeaponNugget", "CaptureNugget",
+	"FlammableNugget", "HealthUpgradeNugget", "DecalNugget", "TeleportNugget", "TerrainMagicNugget",
+};
+
+std::string nuggetName(uint32_t typeHash)
+{
+	for (const char *n : NUGGET_NAMES)
+		for (const char *suffix : {"", "Type", "Data"})
+			if (hash((std::string(n) + suffix).c_str()) == typeHash)
+				return n;
+	return hex(typeHash);
+}
+
+const Asset *refOf(const TokenObject &o, const char *field, const char *type, const ImportOptions &opt)
+{
+	if (const Asset *a = o.getRef(field))
+		return a;
+	const uint32_t h = o.getU32(field);
+	return h && opt.find ? opt.find(type, h) : nullptr;
+}
+
+/// the first DamageNugget the weapon reaches (through warheads): damage, radius, taper-off, type
+bool firstDamage(const Asset &w, const ImportOptions &opt, TokenObject &out, int depth)
+{
+	if (depth > 4)
+		return false;
+	for (const TokenObject &n : TokenObject::root(w).list("Nuggets"))
+	{
+		if (n.isType("DamageNugget"))
+		{
+			out = n;
+			return true;
+		}
+		if (const Asset *wh = refOf(n, "WarheadTemplate", "WeaponTemplate", opt))
+			if (firstDamage(*wh, opt, out, depth + 1))
+				return true;
+	}
+	return false;
+}
+
+std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
+{
+	const TokenObject t = TokenObject::root(w);
+	std::string s = "{\"name\": " + jsonString(w.instanceName());
+	s += ", \"range\": " + num(t.getFloat("AttackRange"));
+	s += ", \"min_range\": " + num(t.getFloat("MinimumAttackRange"));
+	s += ", \"aim_delta\": " + num(t.getFloat("AcceptableAimDelta") * 180.0f / kPi);
+	s += ", \"clip\": " + std::to_string(t.getInt("ClipSize"));
+	s += ", \"auto_reload\": " + std::to_string(t.getInt("AutoReloadsClip"));
+	s += ", \"pre_attack\": " + duration(t, "PreAttackDelay");
+	s += ", \"firing\": " + duration(t, "FiringDuration");
+	s += ", \"cooldown\": " + duration(t, "CoolDownDelayBetweenShots");
+	s += ", \"reload\": " + duration(t, "ClipReloadTime");
+	s += ", \"anti\": " + jsonString(flagNames(t.getFlags("RequiredAntiMask", WeaponAntiWords), WeaponAntiNames));
+	s += ", \"fire_while_moving\": " + std::string(t.getBool("CanFireWhileMoving") ? "true" : "false");
+	s += ", \"speed\": " + num(t.getFloat("WeaponSpeed"));
+	std::string nuggets;
+	for (const TokenObject &n : t.list("Nuggets"))
+		nuggets += std::string(nuggets.empty() ? "" : ", ") + jsonString(nuggetName(n.type()));
+	s += ", \"nuggets\": [" + nuggets + "]";
+	TokenObject d;
+	if (firstDamage(w, opt, d, depth))
+	{
+		const char *type = enumName(DamageTypeNames, d.getInt("DamageType"));
+		s += ", \"damage\": " + num(d.getFloat("Damage"));
+		s += ", \"radius\": " + num(d.getFloat("Radius"));
+		s += ", \"taper_off\": " + num(d.getFloat("DamageTaperOff"));
+		s += ", \"damage_type\": " + jsonString(type ? type : "?");
+	}
+	return s + "}";
+}
+
+} // namespace
+
+std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<const Asset *> &armors)
+{
+	const TokenObject t = TokenObject::root(go);
+	std::string s = "{\"name\": " + jsonString(go.instanceName());
+	s += ", \"source\": " + jsonString(go.source ? go.source : "");
+	s += ", \"side\": " + jsonString(t.getString("Side"));
+	s += ", \"kind\": " + jsonString(flagNames(t.getFlags("KindOf", KindOfWords), KindOfNames));
+	const TokenObject resInfo = t.object("ObjectResourceInfo");
+	const std::vector<TokenObject> costs = resInfo.valid() ? resInfo.list("BuildCost") : std::vector<TokenObject>();
+	s += ", \"cost\": " + num(costs.empty() ? 0 : costs[0].getNumber("Amount"));
+	s += ", \"build_time\": " + num(t.getFloat("BuildTime"));
+	const TokenObject vision = t.object("VisionInfo");
+	s += ", \"vision\": " + num(vision.valid() ? vision.getFloat("VisionRange") : 0);
+	float health = 0;
+	for (const TokenObject &b : modules(t, "Body"))
+		if ((health = b.getFloat("MaxHealth")) > 0)
+			break;
+	s += ", \"health\": " + num(health);
+	// the first shape of the geometry (weapons reach to its edge)
+	const TokenObject geo = t.object("Geometry");
+	const std::vector<TokenObject> shapes = geo.valid() ? geo.list("Shape") : std::vector<TokenObject>();
+	if (!shapes.empty())
+	{
+		const char *type = enumName(GeometryTypeNames, shapes[0].getInt("Type"));
+		s += ", \"geometry\": {\"type\": " + jsonString(type ? type : "?") + ", \"major\": " + num(shapes[0].getFloat("MajorRadius")) +
+		     ", \"minor\": " + num(shapes[0].getFloat("MinorRadius")) + ", \"height\": " + num(shapes[0].getFloat("Height")) + "}";
+	}
+	// armor: the set without conditions
+	std::string armor;
+	for (const TokenObject &as : t.list("ArmorSet"))
+	{
+		if (!allZero(as.getFlags("Conditions", 1)))
+			continue;
+		if (const Asset *a = refOf(as, "Armor", "ArmorTemplate", opt))
+		{
+			armor = a->instanceName();
+			if (std::find(armors.begin(), armors.end(), a) == armors.end())
+				armors.push_back(a);
+		}
+		break;
+	}
+	s += ", \"armor\": " + jsonString(armor);
+	// movement: the NORMAL locomotor set (speed) and its locomotor (turn and acceleration times)
+	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
+	for (const TokenObject &ls : t.list("LocomotorSet"))
+	{
+		if (ls.getInt("Condition", NORMAL) != NORMAL)
+			continue;
+		s += ", \"speed\": " + num(ls.getFloat("Speed"));
+		if (const Asset *l = refOf(ls, "Locomotor", "LocomotorTemplate", opt))
+		{
+			auto f = [&](uint32_t off) { float v = 0; if (off + 4 <= l->size) memcpy(&v, l->data + off, 4); return v; };
+			s += ", \"locomotor\": " + jsonString(l->instanceName());
+			s += ", \"turn_time\": " + num(f(20)) + ", \"accel_time\": " + num(f(52)) + ", \"brake_time\": " + num(f(64));
+		}
+		break;
+	}
+	// weapons: every slot of the weapon set modules, with the conditions a weapon needs
+	std::string weapons;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("WeaponSetUpdate"))
+			continue;
+		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret", "WeaponSlotContained"})
+			for (const TokenObject &slot : m.list(slotKind))
+				for (const TokenObject &w : slot.list("Weapon"))
+				{
+					const Asset *wt = refOf(w, "Template", "WeaponTemplate", opt);
+					if (!wt)
+						continue;
+					const char *ordering = enumName(WeaponSlotTypeNames, w.getInt("Ordering"));
+					std::string e = "{\"slot\": " + jsonString(slotKind + 10) + ", \"slot_id\": " + std::to_string(slot.getU32("ID"));
+					e += ", \"ordering\": " + jsonString(ordering ? ordering : "?");
+					e += ", \"status\": " + jsonString(flagNames(w.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames));
+					const Asset *up = refOf(w, "Upgrade", "UpgradeTemplate", opt);
+					e += ", \"upgrade\": " + jsonString(up ? up->instanceName() : "");
+					e += ", \"weapon\": " + weaponFacts(*wt, opt, 0) + "}";
+					weapons += std::string(weapons.empty() ? "" : ", ") + e;
+				}
+	}
+	s += ", \"weapons\": [" + weapons + "]";
+	return s + "}";
+}
+
+std::string armorFacts(const Asset &a)
+{
+	const TokenObject t = TokenObject::root(a);
+	std::string s = "{\"name\": " + jsonString(a.instanceName());
+	s += ", \"default\": " + num(t.getFloat("Default", 1));
+	std::string types;
+	for (const TokenObject &e : t.list("Armor"))
+	{
+		const char *type = enumName(DamageTypeNames, e.getInt("Damage"));
+		types += std::string(types.empty() ? "" : ", ") + jsonString(type ? type : "?") + ": " + num(e.getFloat("Percent", 1));
+	}
+	s += ", \"types\": {" + types + "}";
+	s += ", \"front\": " + num(t.getFloat("DamageScalar", 1));
+	s += ", \"side\": " + num(t.getFloat("SideDamageScalar", 1));
+	s += ", \"rear\": " + num(t.getFloat("RearDamageScalar", 1));
+	s += ", \"flanked\": " + num(t.getFloat("FlankedPenalty", 0));
+	return s + "}";
 }
 
 } // namespace Sage

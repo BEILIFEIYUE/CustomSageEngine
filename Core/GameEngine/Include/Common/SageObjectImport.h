@@ -89,4 +89,11 @@ struct ImportResult
 bool importGameObject(const Asset &gameObject, const ImportOptions &options, std::set<std::string> &done,
                       ImportResult &out);
 
+/// What Red Alert 3's data says about a unit, as one JSON object (R5's reference values: cost, health,
+/// armor, speed, turn and acceleration times, every weapon with its timing, range, targets and the
+/// first damage it reaches). The armor templates it uses are added to `armors` (armorFacts).
+std::string unitFacts(const Asset &gameObject, const ImportOptions &options, std::vector<const Asset *> &armors);
+/// an armor template as one JSON object: the scalar for each damage type, default, front / side / rear
+std::string armorFacts(const Asset &armor);
+
 } // namespace Sage

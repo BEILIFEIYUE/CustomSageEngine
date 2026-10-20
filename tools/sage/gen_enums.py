@@ -23,6 +23,8 @@ ENUMS = [
     ('WeaponAffects', 'WeaponAffectsBitFlags'),
     ('AnimationMode', 'AnimationMode'),
     ('AnimationStateFlag', 'AnimationStateBitFlag'),
+    ('WeaponAnti', 'WeaponAntiBitFlags'),
+    ('ObjectStatus', 'ObjectStatusBitFlags'),
 ]
 
 

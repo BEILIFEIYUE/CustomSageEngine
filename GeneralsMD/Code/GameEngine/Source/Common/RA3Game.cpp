@@ -294,6 +294,8 @@ void report(UnsignedInt frame)
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> dead | alive | moving | still
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
+//   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
+//   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
 //   quit
 // <where> is "at <x> <y>" or "near <unit>|start <dx> <dy>" (start: the local player's first unit).
 // <unit> is a name given by spawn, or "all" (every unit the scenario spawned for the local player).
@@ -319,6 +321,27 @@ struct Scenario
 	unsigned passed = 0, failed = 0;
 };
 Scenario g_scn;
+
+/// what a unit does (measure): to compare with what Red Alert 3's data says (R5). Reads only.
+struct Measure
+{
+	ObjectID unit = INVALID_ID, target = INVALID_ID;
+	UnsignedInt start = 0, frames = 0;
+	Coord3D last;
+	Real lastAngle = 0;
+	bool haveLast = false;
+	Real moved = 0, topStep = 0;            // distance in the plane; the longest step of a frame
+	UnsignedInt movingFrames = 0;
+	Real turned = 0, topTurn = 0;           // radians
+	UnsignedInt turningFrames = 0;
+	UnsignedInt lastShot[WEAPONSLOT_COUNT] = {};
+	std::vector<UnsignedInt> shots;         // logic frames of the shots (any weapon)
+	Real firstShotDistance = -1;
+	Real lastHealth = -1, damage = 0;       // the target's
+	unsigned hits = 0;
+	Int targetDied = -1;                    // frame (from the start) the target died
+};
+std::map<std::string, Measure> g_measures;
 
 void scn(const char *fmt, ...)
 {
@@ -509,6 +532,108 @@ void reportUnit(const std::string &name, UnsignedInt t)
 	    b ? b->getHealth() : -1.0f, b ? b->getMaxHealth() : -1.0f, o->isEffectivelyDead() ? " DEAD" : "");
 }
 
+/// one frame of every measurement
+void updateMeasures()
+{
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	for (auto &kv : g_measures)
+	{
+		Measure &m = kv.second;
+		Object *o = TheGameLogic->findObjectByID(m.unit);
+		if (!o || o->isEffectivelyDead())
+			continue;
+		Object *target = m.target != INVALID_ID ? TheGameLogic->findObjectByID(m.target) : nullptr;
+		const Coord3D p = *o->getPosition();
+		const Real angle = o->getOrientation();
+		if (m.haveLast)
+		{
+			const Real step = sqrtf((p.x - m.last.x) * (p.x - m.last.x) + (p.y - m.last.y) * (p.y - m.last.y));
+			if (step > 0.001f)
+			{
+				m.moved += step;
+				++m.movingFrames;
+				m.topStep = std::max(m.topStep, step);
+			}
+			Real turn = angle - m.lastAngle;
+			while (turn > PI)
+				turn -= 2 * PI;
+			while (turn < -PI)
+				turn += 2 * PI;
+			if (fabsf(turn) > 1e-5f)
+			{
+				m.turned += fabsf(turn);
+				++m.turningFrames;
+				m.topTurn = std::max(m.topTurn, fabsf(turn));
+			}
+		}
+		m.last = p;
+		m.lastAngle = angle;
+		m.haveLast = true;
+		++m.frames;
+		for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+			if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
+				if (wp->getLastShotFrame() != m.lastShot[k])
+				{
+					m.lastShot[k] = wp->getLastShotFrame();
+					if (m.shots.empty() && target)
+					{
+						const Coord3D *q = target->getPosition();
+						m.firstShotDistance = sqrtf((p.x - q->x) * (p.x - q->x) + (p.y - q->y) * (p.y - q->y));
+					}
+					m.shots.push_back(m.lastShot[k]);
+				}
+		if (target && m.targetDied < 0 && target->getBodyModule())
+		{
+			const Real h = target->isEffectivelyDead() ? 0 : target->getBodyModule()->getHealth();
+			if (m.lastHealth >= 0 && h < m.lastHealth - 0.001f)
+			{
+				m.damage += m.lastHealth - h;
+				++m.hits;
+			}
+			m.lastHealth = h;
+			if (target->isEffectivelyDead())
+				m.targetDied = (Int)(frame - m.start);
+		}
+	}
+}
+
+/// a measurement as one line: "[ra3measure] <unit> <template> key=value..." (speeds in units per second,
+/// turn rates in degrees per second, shot intervals in seconds)
+void reportMeasure(const std::string &name, UnsignedInt t)
+{
+	auto it = g_measures.find(name);
+	if (it == g_measures.end())
+	{
+		scn("t=%u measure %s: not measured", t, name.c_str());
+		return;
+	}
+	const Measure &m = it->second;
+	const Object *o = TheGameLogic->findObjectByID(m.unit);
+	const Real fps = (Real)LOGICFRAMES_PER_SECOND;
+	Real minGap = 0, maxGap = 0, sumGap = 0;
+	for (size_t i = 1; i < m.shots.size(); ++i)
+	{
+		const Real gap = (m.shots[i] - m.shots[i - 1]) / fps;
+		minGap = i == 1 ? gap : std::min(minGap, gap);
+		maxGap = std::max(maxGap, gap);
+		sumGap += gap;
+	}
+	const Int firstShot = m.shots.empty() ? -1 : (Int)(m.shots[0] - m.start);
+	char line[1024];
+	snprintf(line, sizeof(line),
+	         "%s %s t=%u frames=%u moved=%.1f moving_frames=%u speed=%.2f top_speed=%.2f turned=%.1f turning_frames=%u "
+	         "turn_rate=%.1f top_turn_rate=%.1f shots=%u first_shot=%d first_shot_distance=%.1f interval=%.3f "
+	         "min_interval=%.3f max_interval=%.3f hits=%u damage=%.1f target_died=%d",
+	         name.c_str(), o ? o->getTemplate()->getName().str() : "?", t, m.frames, m.moved, m.movingFrames,
+	         m.movingFrames ? m.moved / (m.movingFrames / fps) : 0.0f, m.topStep * fps, m.turned * 180 / PI, m.turningFrames,
+	         m.turningFrames ? (m.turned * 180 / PI) / (m.turningFrames / fps) : 0.0f, m.topTurn * fps * 180 / PI,
+	         (unsigned)m.shots.size(), firstShot, m.firstShotDistance, m.shots.size() > 1 ? sumGap / (m.shots.size() - 1) : 0.0f,
+	         minGap, maxGap, m.hits, m.damage, m.targetDied);
+	fprintf(stderr, "[ra3measure] %s\n", line);
+	fflush(stderr);
+	scn("t=%u measured %s", t, name.c_str());
+}
+
 void runCommand(const ScnCommand &c, UnsignedInt t)
 {
 	const std::vector<std::string> &w = c.words;
@@ -584,6 +709,36 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	{
 		for (size_t i = 1; i < w.size(); ++i)
 			reportUnit(w[i], t);
+		return;
+	}
+	if (w[0] == "measure" && w.size() >= 2)
+	{
+		if (w.size() >= 3 && w[2] == "report")
+		{
+			reportMeasure(w[1], t);
+			return;
+		}
+		Object *o = unitByName(w[1]);
+		if (!o)
+		{
+			scn("line %d: measure %s: no such unit", c.line, w[1].c_str());
+			return;
+		}
+		Measure m;
+		m.unit = o->getID();
+		m.start = TheGameLogic->getFrame();
+		for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+			if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
+				m.lastShot[k] = wp->getLastShotFrame();
+		if (w.size() >= 4 && w[2] == "vs")
+			if (Object *target = unitByName(w[3]))
+			{
+				m.target = target->getID();
+				if (target->getBodyModule())
+					m.lastHealth = target->getBodyModule()->getHealth();
+			}
+		g_measures[w[1]] = m;
+		scn("t=%u measuring %s%s%s", t, w[1].c_str(), m.target != INVALID_ID ? " vs " : "", m.target != INVALID_ID ? w[3].c_str() : "");
 		return;
 	}
 	if ((w[0] == "select" || w[0] == "camera") && w.size() >= 2)
@@ -802,6 +957,8 @@ void updateScenario()
 			}
 		}
 	}
+	if (!g_scn.finished)
+		updateMeasures();
 }
 } // namespace
 
@@ -872,6 +1029,36 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	return true;
 }
 
+/// RA3_UNIT_REPORT: what Red Alert 3's data says about every multiplayer unit and building of the three
+/// factions (their GameObjects under allied|soviet|japan/units|structures), one "[ra3unit] <JSON>" line each,
+/// then the armors they use ("[ra3armor] <JSON>"): R5's reference values (tools/ra3/units.py reads them).
+/// RA3_UNIT_REPORT=exit: quit right after it.
+static void reportUnits()
+{
+	Sage::ImportOptions opt = importOptions();
+	std::vector<const Sage::Asset *> armors;
+	unsigned count = 0;
+	for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("GameObject")))
+	{
+		std::string src = a->source ? a->source : "";
+		for (char &c : src)
+			c = (char)tolower((unsigned char)c);
+		std::replace(src.begin(), src.end(), '\\', '/');
+		bool wanted = false;
+		for (const char *side : {"allied/", "soviet/", "japan/"})
+			for (const char *group : {"units/", "structures/"})
+				wanted |= src.find(std::string(side) + group) != std::string::npos;
+		if (!wanted || src.find("ep1/") != std::string::npos)
+			continue;
+		fprintf(stderr, "[ra3unit] %s\n", Sage::unitFacts(*a, opt, armors).c_str());
+		++count;
+	}
+	for (const Sage::Asset *a : armors)
+		fprintf(stderr, "[ra3armor] %s\n", Sage::armorFacts(*a).c_str());
+	fflush(stderr);
+	say("unit report: %u units, %u armors", count, (unsigned)armors.size());
+}
+
 void RA3Game::importGameData()
 {
 	if (!TheSageAssetManager || !TheGlobalData->m_ra3Only)
@@ -915,6 +1102,12 @@ void RA3Game::importGameData()
 	}
 	say("game data: factions, colours, multiplayer and camera settings from Red Alert 3 (%u starting buildings%s)",
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings");
+	if (const char *units = getenv("RA3_UNIT_REPORT"))
+	{
+		reportUnits();
+		if (strcmp(units, "exit") == 0)
+			_exit(0);	// (nothing else wanted: the report is all; no shutdown)
+	}
 }
 
 void RA3Game::importAudio()
@@ -1129,7 +1322,10 @@ void RA3Game::startSkirmish()
 	msg->appendIntegerArgument(GAME_SKIRMISH);
 	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
 	msg->appendIntegerArgument(0);
-	msg->appendIntegerArgument(30);
+	// the frame rate limit (as the skirmish screen sets it); none with -noFPSLimit: without graphics the logic
+	// then runs as fast as it can (scenario measurements, R5)
+	if (!TheGlobalData->m_noFpsLimit)
+		msg->appendIntegerArgument(30);
 	say("starting a skirmish on %s", map.str());
 }
 
@@ -1499,6 +1695,7 @@ void RA3Game::reset()
 	g_scn.finished = false;
 	g_scn.units.clear();
 	g_scn.mine.clear();
+	g_measures.clear();
 	g_spawned = false;
 	g_units.clear();
 	g_target = INVALID_ID;
