@@ -75,6 +75,7 @@
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -2042,6 +2043,16 @@ void Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags extraB
 	const WeaponBonusSet* extra = m_template->getExtraBonus();
 	if (extra)
 		extra->appendBonuses(flags, bonus);
+
+	// (OpenCNC) a Red Alert 3 object's attribute modifiers: DAMAGE_MULT, RATE_OF_FIRE (no less than 1%: delays are
+	// divided by it), RANGE
+	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(source))
+	{
+		const Real rof = pool->multiplier(RA3AttributeModifierPool::RATE_OF_FIRE);
+		bonus.setField(WeaponBonus::DAMAGE, bonus.getField(WeaponBonus::DAMAGE) * pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT));
+		bonus.setField(WeaponBonus::RATE_OF_FIRE, bonus.getField(WeaponBonus::RATE_OF_FIRE) * (rof < 0.01f ? 0.01f : rof));
+		bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * pool->multiplier(RA3AttributeModifierPool::RANGE));
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

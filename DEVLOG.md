@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）已完成，R5.4（伤害效果）进行中；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）已完成，R5.5（装甲、血量）进行中；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,23 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.4（四）：属性修改（AttributeModifier），R5.4 完成
+- **数据**：红警 3 的 AttributeModifier 是"Xml"组类型，按 XSD 推出的偏移读（`Sage::readAttributeModifier`）：类别、持续时间（0 为一直有效）、叠加上限、要设置的状态和模型状态、修改项列表（类型和值）。`RA3_ATTRIBUTE_REPORT=1` 把 115 个都写进日志。值都是乘数：老兵 `DAMAGE_MULT 1.25`，精英 `HEALTH_MULT 1.25`，英雄 `RANGE 1.25`、`RATE_OF_FIRE 1.2`；`ARMOR` 是受到伤害的倍数（掩体 0.75，被目标指示器标记 1.5）。`gen_enums.py` 新增 `AttributeType`、`AttributeModifierCategory`、`DisabledType`。
+- **新模块 `RA3AttributeModifierPool`**（红警 3 每个单位都有的 `AttributeModifierPoolUpdate`）：物体身上生效的修改，按名字从资源里读，到时间去掉，同名的不超过叠加上限（再加时延长最早结束的那个）。同一类型的值相乘。生效的有：
+  - `DAMAGE_MULT`、`RATE_OF_FIRE`、`RANGE`：在 `Weapon::computeBonus` 里乘到引擎原有的武器加成上。红警 3 的 `Damage` 效果现在也乘加成的伤害项；炮弹落地时用发射者的 `DAMAGE_MULT`。
+  - `ARMOR`、`INVULNERABLE`：在 `Object::attemptDamage` 里（不可抵抗的伤害除外）。
+  - `SPEED`：引擎 `Locomotor` 新增速度倍数（将军的单位一直是 1），作用在当前的移动方式上；不低于 1%，引擎会用速度做除数。
+  - `HEALTH_MULT`（满血量，当前血量按比例）、`VISION`、`SHROUD_CLEARING`。
+  - 要设置的状态、模型状态：引擎有的（按名字）。
+  - 还没做：其他类型（经验、生产、自动回血……）、类别规则、`RemoveWhenDisabledByTypes`、开始和结束的特效。
+  - 物体指针放在 `Object` 上（`getRA3AttributeModifierPool`），查找不用遍历模块；将军的物体没有，上面几处判断都不进去。
+- **AttributeModifierNugget**：新效果 `AttributeModifier`：半径、扇形、过滤内的物体加上修改，打中时开火者加上自己的那个（军犬咬住时自己不能动等）。
+- **修正 R5.4（三）的一个问题**：上一步让"伤害全在生成物里"的武器用 AI 提示估算伤害，但没限定，娜塔莎呼叫轰炸的激光（技能用的副武器）因此估算成 99999 伤害，引擎改选它，娜塔莎不再用狙击枪（`effects.txt` 最后两项失败；上一步提交前没有重跑）。现在只对带 `WeaponOCLNugget` 的武器用提示。同一武器位里的多把武器，引擎按伤害挑，红警 3 按 Ordering 挑；技能武器要等 R5.9 处理。
+- 场景命令：`expect <单位> modified|unmodified <名字>`；`report` 列出生效的修改。
+- 新场景 `modifiers.txt`：目标指示器让锤子坦克受伤 60 变 90、1.1 秒后消失；恐怖机器人的瘫痪武器让坦克 1.2 秒走不了，之后能走。
+- **R5.4 收尾**：伤害效果里还没做的（压制、告知目标、染色、附着、钩爪、技能 nugget、二次伤害、削减最大血量、浮空）交给 R5.9 / R5.10。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`effects.txt` 11 项、`ocl.txt` 5 项、`modifiers.txt` 9 项、`damage.txt` 3 项全部通过，各两次 CRC 一致；137 个单位全部导入；4 张地图正常。
 
 ### 阶段 R5.4（三）：武器生成物体（光棱折射、雅典娜炮）
 - **ObjectCreationList 导入**：红警 3 的 OCL 是"Xml"组类型，按 XSD 推出的固定偏移读（`tools/sage/layout.py`：`CreateObject` 列表在 8，每个 nugget 248 字节；数量、`Offset`、`Disposition`、寿命、无敌时间、生成的 GameObject 列表）。写成引擎的 `ObjectCreationList`（`CreateObject` nugget），生成的物体按普通物体一起导入（`createdIni`，OCL 在 `oclIni`）。`Disposition` 只认引擎有的几种，没有时用 `LIKE_EXISTING`（引擎不设位置就会留在原点）。要下命令的（攻击、返回、附着、技能：航母的无人机等）和其他种类的 nugget 先不导入，写进导入说明。`gen_enums.py` 新增 `OCNuggetOption`、`DispositionType`。

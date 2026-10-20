@@ -34,6 +34,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
@@ -334,6 +335,13 @@ public:
 		for (const DamageScalar &d : m_scalars)
 			if (d.filter.matches(victim, source))
 				amount *= d.scalar;
+		// the shooter's damage bonus (Red Alert 3: its DAMAGE_MULT attribute modifiers, Weapon::computeBonus); a
+		// projectile's: its launcher's
+		if (hit.bonus)
+			amount *= hit.bonus->getField(WeaponBonus::DAMAGE);
+		if (source && source->isKindOf(KINDOF_PROJECTILE) && creditID != hit.sourceID)
+			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(creditID)))
+				amount *= pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT);
 		DamageInfo damageInfo;
 		damageInfo.in.m_damageType = m_damageType;
 		damageInfo.in.m_deathType = m_deathType;
@@ -605,6 +613,56 @@ public:
 			if (m_fx)
 				FXList::doFXObj(m_fx, victim);
 		});
+	}
+};
+
+// --- AttributeModifier: Red Alert 3 AttributeModifierNugget: modifiers for a while ------------------------
+class AttributeModifierEffect : public WeaponEffect
+{
+public:
+	AsciiString m_modifier;        ///< on each object it reaches (RA3AttributeModifierPool)
+	AsciiString m_ownerModifier;   ///< on the shooter, once a hit
+	Real m_radius = 0;
+	Real m_arc = 360;
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *instance, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Modifier",      INI::parseAsciiString, nullptr, offsetof( AttributeModifierEffect, m_modifier ) },
+			{ "OwnerModifier", INI::parseAsciiString, nullptr, offsetof( AttributeModifierEffect, m_ownerModifier ) },
+			{ "Radius",        INI::parseReal,        nullptr, offsetof( AttributeModifierEffect, m_radius ) },
+			{ "Arc",           INI::parseReal,        nullptr, offsetof( AttributeModifierEffect, m_arc ) },
+			{ "Filter",        parseFilter,           nullptr, offsetof( AttributeModifierEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "AttributeModifier"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		Bool any = FALSE;
+		if (m_modifier.isNotEmpty())
+			forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
+			              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+			{
+				if (victim->isEffectivelyDead())
+					return;
+				if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
+					any |= pool->add(m_modifier);
+			});
+		// the shooter's own (the dog holding on, the drone in the tank): when it reached one
+		if (m_ownerModifier.isNotEmpty() && (any || m_modifier.isEmpty()))
+			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(hit.sourceID)))
+				pool->add(m_ownerModifier);
 	}
 };
 
@@ -890,6 +948,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<DelayedEffect>(ini);
 	if (stricmp(type, "OCL") == 0)
 		return parseInto<OCLEffect>(ini);
+	if (stricmp(type, "AttributeModifier") == 0)
+		return parseInto<AttributeModifierEffect>(ini);
 	if (stricmp(type, "Shock") == 0)
 		return parseInto<ShockEffect>(ini);
 	if (stricmp(type, "Paralyze") == 0)

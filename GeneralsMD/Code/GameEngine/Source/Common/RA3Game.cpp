@@ -54,6 +54,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "Common/MapObject.h"
@@ -295,6 +296,7 @@ void report(UnsignedInt frame)
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> dead | alive | moving | still
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
+//   expect <unit> modified | unmodified <AttributeModifier>
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
 //   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
@@ -538,6 +540,13 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			         (int)o->getDisabledUntil((DisabledType)i) - (int)TheGameLogic->getFrame());
 			disabled += b2;
 		}
+	// attribute modifiers (R5.4)
+	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
+	{
+		const AsciiString mods = pool->describe();
+		if (mods.isNotEmpty())
+			disabled += std::string(" MODIFIERS ") + mods.str();
+	}
 	scn("t=%u %s (%s \"%s\") at %.1f %.1f %.1f facing %.0f turret %.0f%s%s health %.1f / %.1f%s%s", t, name.c_str(),
 	    o->getTemplate()->getName().str(), shown, o->getPosition()->x, o->getPosition()->y, o->getPosition()->z,
 	    o->getOrientation() * 180 / PI, turret * 180 / PI, moving ? " MOVING" : "", firing ? " FIRING" : "",
@@ -798,6 +807,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			snprintf(text, sizeof(text), "%s %s%s%s", w[1].c_str(), what.c_str(), w.size() >= 4 ? " " : "", w.size() >= 4 ? w[3].c_str() : "");
 			expectResult(c, what == "disabled" ? disabled : !disabled, text);
+			return;
+		}
+		if ((what == "modified" || what == "unmodified") && w.size() >= 4)
+		{
+			// with / without that attribute modifier: expect <unit> modified <AttributeModifier>
+			const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
+			const AsciiString mods = pool ? pool->describe() : AsciiString();
+			const std::string list = std::string(", ") + mods.str() + ",";
+			const bool has = list.find(", " + w[3] + ",") != std::string::npos || list.find(", " + w[3] + " ") != std::string::npos;
+			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
+			expectResult(c, what == "modified" ? has : !has, text);
 			return;
 		}
 		if (what == "moving" || what == "still")
@@ -1148,6 +1168,18 @@ void RA3Game::importGameData()
 	}
 	say("game data: factions, colours, multiplayer and camera settings from Red Alert 3 (%u starting buildings%s)",
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings");
+	// RA3_ATTRIBUTE_REPORT: every AttributeModifier, one "[ra3attribute] <JSON>" line each (R5.4)
+	if (getenv("RA3_ATTRIBUTE_REPORT"))
+	{
+		unsigned count = 0;
+		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("AttributeModifier")))
+		{
+			fprintf(stderr, "[ra3attribute] %s\n", Sage::attributeModifierFacts(*a).c_str());
+			++count;
+		}
+		fflush(stderr);
+		say("attribute report: %u modifiers", count);
+	}
 	if (const char *units = getenv("RA3_UNIT_REPORT"))
 	{
 		reportUnits();

@@ -326,6 +326,9 @@ public:
 		m_maxSpeed = speed;
 	}
 	void setMaxSpeedToMinSpeed() { setMaxSpeed(m_template->m_minSpeed); }
+	/// (OpenCNC, Red Alert 3) times the top speed: the object's attribute modifiers (RA3AttributeModifierPool, SPEED)
+	void setSpeedMultiplier(Real m) { m_speedMultiplier = m; }
+	Real getSpeedMultiplier() const { return m_speedMultiplier; }
 	void setMaxAcceleration(Real accel) { m_maxAccel = accel; }
 	void setMaxBraking(Real braking) { m_maxBraking = braking; }
 	void setMaxTurnRate(Real turn) { m_maxTurnRate = turn; }
@@ -461,6 +464,7 @@ private:
 	Real				m_brakingFactor;
 	Real				m_maxLift;
 	Real				m_maxSpeed;
+	Real				m_speedMultiplier;			///< (Red Alert 3) setSpeedMultiplier; 1 for Zero Hour's
 	Real				m_maxAccel;
 	Real				m_maxBraking;
 	Real				m_maxTurnRate;

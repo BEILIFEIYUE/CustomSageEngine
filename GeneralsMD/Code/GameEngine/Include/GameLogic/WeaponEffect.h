@@ -29,7 +29,8 @@
 //   Damage        Red Alert 3 DamageNugget: Amount, Radius, MinRadius, TaperOff (the damage at the edge of
 //                 Radius, falling linearly from Amount at MinRadius; < 0: none), Arc (degrees about the
 //                 shooter's facing; ArcInverted), DamageType, DeathType, Filter (who it hurts), Scalar
-//                 (DamageScalarDetails: "Scalar = 50% <filter>", as many as there are)
+//                 (DamageScalarDetails: "Scalar = 50% <filter>", as many as there are); times the shooter's
+//                 damage bonus (a projectile's: its launcher's DAMAGE_MULT modifiers)
 //   LineDamage    Red Alert 3 LineDamageNugget: Damage (no radius, no taper) on everything within Width / 2
 //                 of a line from the shooter towards the target: Dynamic (as long as the distance to the
 //                 target, and OverShoot beyond) or Radius long; OffsetAngle (degrees), LeadIn, LeadOut
@@ -39,6 +40,9 @@
 //                 (1 s, 1.5 s); SkipStunned: not those already down
 //   Paralyze      Red Alert 3 ParalyzeNugget: disabled (Type = EMP | PARALYZED | UNMANNED | HELD) for
 //                 Duration ms, or no longer (Remove = type); Radius, Arc, Filter, FX (on each one)
+//   AttributeModifier  Red Alert 3 AttributeModifierNugget: a modifier (Modifier = name of the AttributeModifier
+//                 asset) on each object within Radius (or the target) that Arc and Filter take, OwnerModifier on
+//                 the shooter when it reached one (RA3AttributeModifierPool)
 //   OCL           Red Alert 3 WeaponOCLNugget: an ObjectCreationList (OCL = name) at the shooter, or AtTarget
 //                 (the target's middle); what it makes gives its experience to the shooter, a Prism node
 //                 (RA3ScatterUpdate) does not fire again at the target

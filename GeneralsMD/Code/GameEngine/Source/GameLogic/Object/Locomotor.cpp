@@ -735,6 +735,7 @@ Locomotor::Locomotor(const LocomotorTemplate* tmpl)
 	m_brakingFactor = 1.0f;
 	m_maxLift = BIGNUM;
 	m_maxSpeed = BIGNUM;
+	m_speedMultiplier = 1.0f;
 	m_maxAccel = BIGNUM;
 	m_maxBraking = BIGNUM;
 	m_maxTurnRate = BIGNUM;
@@ -762,6 +763,7 @@ Locomotor::Locomotor(const Locomotor& that)
 	m_brakingFactor = that.m_brakingFactor;
 	m_maxLift = that.m_maxLift;
 	m_maxSpeed = that.m_maxSpeed;
+	m_speedMultiplier = that.m_speedMultiplier;
 	m_maxAccel = that.m_maxAccel;
 	m_maxBraking = that.m_maxBraking;
 	m_maxTurnRate = that.m_maxTurnRate;
@@ -785,6 +787,7 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 		m_brakingFactor = that.m_brakingFactor;
 		m_maxLift = that.m_maxLift;
 		m_maxSpeed = that.m_maxSpeed;
+		m_speedMultiplier = that.m_speedMultiplier;
 		m_maxAccel = that.m_maxAccel;
 		m_maxBraking = that.m_maxBraking;
 		m_maxTurnRate = that.m_maxTurnRate;
@@ -871,6 +874,10 @@ Real Locomotor::getMaxSpeedForCondition(BodyDamageType condition) const
 		speed = m_template->getActualMaxSpeed();
 	else
 		speed = m_template->getActualMaxSpeedDamaged();
+
+	// (OpenCNC) a Red Alert 3 object's SPEED attribute modifiers
+	if (m_speedMultiplier != 1.0f)
+		speed *= m_speedMultiplier;
 
 	Real maxSpeed = getMaxSpeedOverride();
 	if (speed > maxSpeed)

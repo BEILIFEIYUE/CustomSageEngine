@@ -102,4 +102,29 @@ std::string unitFacts(const Asset &gameObject, const ImportOptions &options, std
 /// an armor template as one JSON object: the scalar for each damage type, default, front / side / rear
 std::string armorFacts(const Asset &armor);
 
+/// A Red Alert 3 AttributeModifier (R5.4): what a weapon, an upgrade, a veterancy level or an aura changes on an
+/// object for a while. An "Xml" type: read with the offsets tools/sage/layout.py gives.
+struct AttributeModifierData
+{
+	struct Modifier
+	{
+		int type = 0;           ///< AttributeTypeNames (SageEnums.h)
+		float value = 0;        ///< Percentage as a fraction
+	};
+	int category = 0;           ///< AttributeModifierCategoryNames
+	float duration = 0;         ///< seconds; 0: until taken away
+	uint32_t removeWhenDisabled = 0;   ///< DisabledTypeNames bits
+	const Asset *startFX = nullptr;
+	const Asset *endFX = nullptr;
+	std::vector<uint32_t> modelConditionsSet, modelConditionsClear, statusToSet;   ///< flag words (empty: none)
+	unsigned stackingLimit = 1;
+	int armorSetType = 0;
+	bool replaceInCategoryIfLongest = false;
+	bool ignoreIfAnticategoryActive = false;
+	std::vector<Modifier> modifiers;
+};
+bool readAttributeModifier(const Asset &asset, AttributeModifierData &out);
+/// one JSON object (the RA3_ATTRIBUTE_REPORT)
+std::string attributeModifierFacts(const Asset &asset);
+
 } // namespace Sage

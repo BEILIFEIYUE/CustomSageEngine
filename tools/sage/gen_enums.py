@@ -29,6 +29,9 @@ ENUMS = [
     ('ProjectileStateMachine', 'ProjectileStateMachineType'),
     ('OCNuggetOption', 'OCNuggetOptionFlag'),
     ('Disposition', 'DispositionTypeFlag'),
+    ('AttributeType', 'AttributeType'),
+    ('AttributeModifierCategory', 'AttributeModifierCategoryType'),
+    ('DisabledType', 'DisabledBitFlags'),
 ]
 
 

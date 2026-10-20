@@ -86,6 +86,7 @@
 #include "GameLogic/Module/ObjectWeaponStatusHelper.h"
 #include "GameLogic/Module/OverchargeBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -1905,6 +1906,17 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 //-------------------------------------------------------------------------------------------------
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
+	// (OpenCNC) a Red Alert 3 object's attribute modifiers: INVULNERABLE takes nothing, ARMOR times what it takes
+	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
+	{
+		if (damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
+		{
+			if (pool->has(RA3AttributeModifierPool::INVULNERABLE))
+				return;
+			damageInfo->in.m_amount *= pool->multiplier(RA3AttributeModifierPool::ARMOR);
+		}
+	}
+
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
 		body->attemptDamage( damageInfo );

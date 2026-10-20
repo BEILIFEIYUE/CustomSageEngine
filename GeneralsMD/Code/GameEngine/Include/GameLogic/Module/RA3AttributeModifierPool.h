@@ -1,0 +1,107 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3AttributeModifierPool.h -- Red Alert 3's AttributeModifierPoolUpdate (R5.4): the attribute modifiers an
+// object has for now (from weapons, later upgrades, veterancy levels, abilities, auras). Each is a Red Alert 3
+// AttributeModifier asset, read when first used (Sage::readAttributeModifier), with a Duration (0: until taken
+// away) and a StackingLimit; while it lasts:
+//
+//   DAMAGE_MULT, RATE_OF_FIRE, RANGE   the object's weapons (Weapon::computeBonus: the engine's weapon bonus)
+//   ARMOR                              times the damage it takes; INVULNERABLE: none (Object::attemptDamage)
+//   SPEED                              times its locomotors' top speed (Locomotor::setSpeedMultiplier)
+//   HEALTH_MULT                        times its full health (the health in proportion)
+//   VISION, SHROUD_CLEARING            times its vision and shroud clearing range
+//   ObjectStatusToSet                  the statuses the engine has (by name)
+//   ModelConditionsSet                 the model conditions the engine has (by name), for the eye
+//
+// A modifier's values multiply (two at 1.5 make 2.25). Read but not acted on yet: the other attribute types,
+// Category rules (ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive), RemoveWhenDisabledByTypes, FX.
+//
+//   Behavior = RA3AttributeModifierPool ModuleTag_RA3AttributeModifiers
+//   End
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/ModelState.h"
+#include "Common/ObjectStatusTypes.h"
+#include "GameLogic/Module/UpdateModule.h"
+
+#include <vector>
+
+namespace Sage { struct AttributeModifierData; }
+
+//-------------------------------------------------------------------------------------------------
+class RA3AttributeModifierPoolModuleData : public UpdateModuleData
+{
+public:
+	static void buildFieldParse(MultiIniFieldParse &p) { UpdateModuleData::buildFieldParse(p); }
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3AttributeModifierPool : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AttributeModifierPool, "RA3AttributeModifierPool" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3AttributeModifierPool, RA3AttributeModifierPoolModuleData )
+
+public:
+	/// the attribute types (Red Alert 3's AttributeType numbers)
+	enum Attribute
+	{
+		ARMOR = 1, DAMAGE_MULT = 3, RANGE = 7, SPEED = 8, HEALTH_MULT = 16, VISION = 17, SHROUD_CLEARING = 21,
+		RATE_OF_FIRE = 22, INVULNERABLE = 28
+	};
+
+	RA3AttributeModifierPool( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's pool, if it has one
+	static RA3AttributeModifierPool *of(const Object *obj);
+
+	/// adds the AttributeModifier of that name (a Red Alert 3 asset), again up to its StackingLimit; FALSE when
+	/// there is no such modifier
+	Bool add(const AsciiString &name);
+	/// takes every one of that name away
+	void remove(const AsciiString &name);
+	/// the product of the active modifiers' values for that attribute (1 when none)
+	Real multiplier(Int attribute) const;
+	Bool has(Int attribute) const;
+	/// the names of the active ones, for reports
+	AsciiString describe() const;
+
+	virtual UpdateSleepTime update() override;
+
+private:
+	struct Active
+	{
+		AsciiString name;
+		const Sage::AttributeModifierData *data = nullptr;
+		UnsignedInt until = 0;      ///< 0: until taken away
+	};
+	void apply();                   ///< brings statuses, health, vision, speed in line with the active ones
+	UpdateSleepTime nextWake() const;
+
+	std::vector<Active> m_active;
+	ObjectStatusMaskType m_statusSet;   ///< what this pool set (and so may clear)
+	ModelConditionFlags m_conditionsSet;
+	Real m_healthMult;                  ///< what the full health was multiplied by
+	Real m_visionMult;
+	Real m_shroudMult;
+	Real m_speedMult;
+};

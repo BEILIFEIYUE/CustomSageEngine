@@ -203,6 +203,19 @@ private:
 		const uint32_t h = o.getU32(field);
 		return h && opt.find ? opt.find(type, h) : nullptr;
 	}
+	/// the instance id (name hash) a reference field names, strong (an index into the asset's references) or weak (the
+	/// hash), loaded or not; 0 when not set
+	uint32_t refId(const TokenObject &o, const char *field, const char *type)
+	{
+		const uint32_t off = o.offset(field);
+		if (!off || !o.asset())
+			return 0;
+		const uint32_t v = o.u32At(off);
+		const Asset &a = *o.asset();
+		if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash(type))
+			return a.refs[v - 1].instanceId;
+		return v;
+	}
 	/// a name stored either as a string or as its hash
 	std::string nameOrHash(const TokenObject &o, const char *field)
 	{
@@ -271,10 +284,18 @@ std::string Importer::weapon(const Asset &w, int depth)
 	float damage = 0, radius = 0;
 	int dtype = -1, death = 1;
 	damageOf(w, damage, radius, dtype, death, 0);   // the direct damage, for the AI's estimates
-	// (R5.4) a weapon whose damage comes from what it makes (the Athena cannon's beam): the weapon its AI hint names
+	// (R5.4) a weapon whose damage comes from what it makes (the Athena cannon's beam): the weapon its AI hint names.
+	// Not for the others with a hint (Natasha's laser for her bombing run, an ability: with the bombing run's
+	// damage the engine would choose it over her rifle)
 	if (damage <= 0)
-		if (const Asset *hint = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate"))
-			damageOf(*hint, damage, radius, dtype, death, 1);
+	{
+		bool makes = false;
+		for (const TokenObject &n : t.list("Nuggets"))
+			makes |= n.isType("WeaponOCLNugget");
+		if (makes)
+			if (const Asset *hint = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate"))
+				damageOf(*hint, damage, radius, dtype, death, 1);
+	}
 
 	std::string effects, projectileName;
 	const Asset *projectileAsset = nullptr;
@@ -393,6 +414,33 @@ std::string Importer::weapon(const Asset &w, int depth)
 			    n.getBool("InvertShockWave") || n.getBool("FlipDirection") || n.getBool("OnlyWhenJustDied") ||
 			    n.object("KillObjectFilter").valid())
 				res.notes.push_back(std::string(w.name) + ": MetaImpactNugget delay / speed / cyclonic / inverted / kill filter (not yet)");
+		}
+		else if (n.isType("AttributeModifierNugget"))
+		{
+			// (R5.4) Red Alert 3 AttributeModifier assets on what it hits (and on the shooter), for their Duration
+			// (WeaponEffect.h, AttributeModifier; the engine reads the assets)
+			auto modifierName = [&](const char *field) -> std::string
+			{
+				if (const Asset *m = ref(n, field, "AttributeModifier"))
+					return m->instanceName();
+				const uint32_t h = refId(n, field, "AttributeModifier");
+				return h ? hex(h) : std::string();
+			};
+			const std::string mod = modifierName("AttributeModifierName"), owner = modifierName("AttributeModifierOwnerName");
+			if (!mod.empty() || !owner.empty())
+			{
+				effects += "  Effect = AttributeModifier\n";
+				if (!mod.empty())
+					effects += "    Modifier = " + mod + "\n";
+				if (!owner.empty())
+					effects += "    OwnerModifier = " + owner + "\n";
+				if (n.getFloat("Radius") > 0)
+					effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+				if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
+					effects += "    Arc = " + num(n.getFloat("DamageArc") * 180.0f / kPi) + "\n";
+				effects += filterLine;
+				effects += "  End\n";
+			}
 		}
 		else if (n.isType("WeaponOCLNugget"))
 		{
@@ -1338,6 +1386,9 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("LaserScatterUpdate"))
 			laserLifetime = m.getFloat("LaserLifetime", 1);
+		else if (m.isType("AttributeModifierPoolUpdate"))
+			// (R5.4) the attribute modifiers it has for now (weapons', later upgrades', veterancy's, auras')
+			behaviors += "  Behavior = RA3AttributeModifierPool ModuleTag_RA3AttributeModifiers\n  End\n";
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
@@ -1721,6 +1772,84 @@ std::string armorFacts(const Asset &a)
 	s += ", \"side\": " + num(t.getFloat("SideDamageScalar", 1));
 	s += ", \"rear\": " + num(t.getFloat("RearDamageScalar", 1));
 	s += ", \"flanked\": " + num(t.getFloat("FlankedPenalty", 0));
+	return s + "}";
+}
+
+// --- AttributeModifier (R5.4) ------------------------------------------------------------------
+bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
+{
+	// tools/sage/layout.py AttributeModifier (60 bytes): Category 4, Duration 8, RemoveWhenDisabledByTypes 12,
+	// StartFX 16, EndFX 20, ModelConditionsSet 24 / ModelConditionsClear 28 / ObjectStatusToSet 32 (pointers to
+	// flag words), StackingLimit 36, ArmorSetType 40, Modifier list 48 ({count, array} of {Type, Value}),
+	// ReplaceInCategoryIfLongest 56, IgnoreIfAnticategoryActive 57
+	if (!a.data || a.size < 58)
+		return false;
+	auto u32 = [&](uint32_t off) { return off + 4 <= a.size ? a.u32(off) : 0u; };
+	auto f32 = [&](uint32_t off) { float v = 0; if (off + 4 <= a.size) memcpy(&v, a.data + off, 4); return v; };
+	auto words = [&](uint32_t slot, unsigned count)
+	{
+		std::vector<uint32_t> w;
+		const uint32_t p = u32(slot);
+		if (p && p + 4 * count <= a.size)
+			for (unsigned i = 0; i < count; ++i)
+				w.push_back(a.u32(p + 4 * i));
+		return w;
+	};
+	out = AttributeModifierData();
+	out.category = (int)u32(4);
+	out.duration = f32(8);
+	out.removeWhenDisabled = u32(12);
+	out.startFX = a.reference(16);
+	out.endFX = a.reference(20);
+	out.modelConditionsSet = words(24, ModelConditionWords);
+	out.modelConditionsClear = words(28, ModelConditionWords);
+	out.statusToSet = words(32, ObjectStatusWords);
+	out.stackingLimit = u32(36);
+	out.armorSetType = (int)u32(40);
+	out.replaceInCategoryIfLongest = a.data[56] != 0;
+	out.ignoreIfAnticategoryActive = a.data[57] != 0;
+	const uint32_t n = u32(48), list = u32(52);
+	for (uint32_t i = 0; i < n && list && list + 8 * i + 8 <= a.size; ++i)
+	{
+		AttributeModifierData::Modifier m;
+		m.type = (int)a.u32(list + 8 * i);
+		m.value = f32(list + 8 * i + 4);
+		out.modifiers.push_back(m);
+	}
+	return true;
+}
+
+std::string attributeModifierFacts(const Asset &a)
+{
+	AttributeModifierData d;
+	std::string s = "{\"name\": " + jsonString(a.instanceName());
+	if (!readAttributeModifier(a, d))
+		return s + ", \"error\": \"too small\"}";
+	const char *cat = enumName(AttributeModifierCategoryNames, d.category);
+	s += ", \"category\": " + jsonString(cat ? cat : "?");
+	s += ", \"duration\": " + num(d.duration);
+	s += ", \"stacking\": " + std::to_string(d.stackingLimit);
+	if (d.replaceInCategoryIfLongest)
+		s += ", \"replace_if_longest\": true";
+	if (d.ignoreIfAnticategoryActive)
+		s += ", \"ignore_if_anticategory\": true";
+	if (d.removeWhenDisabled)
+		s += ", \"remove_when_disabled\": " + jsonString(flagNames(std::vector<uint32_t>(1, d.removeWhenDisabled), DisabledTypeNames));
+	if (!d.statusToSet.empty() && !allZero(d.statusToSet))
+		s += ", \"status\": " + jsonString(flagNames(d.statusToSet, ObjectStatusNames));
+	if (!d.modelConditionsSet.empty() && !allZero(d.modelConditionsSet))
+		s += ", \"conditions_set\": " + jsonString(flagNames(d.modelConditionsSet, ModelConditionNames));
+	if (!d.modelConditionsClear.empty() && !allZero(d.modelConditionsClear))
+		s += ", \"conditions_clear\": " + jsonString(flagNames(d.modelConditionsClear, ModelConditionNames));
+	if (d.startFX)
+		s += ", \"start_fx\": " + jsonString(d.startFX->instanceName());
+	std::string mods;
+	for (const AttributeModifierData::Modifier &m : d.modifiers)
+	{
+		const char *t = enumName(AttributeTypeNames, m.type);
+		mods += std::string(mods.empty() ? "" : ", ") + "[" + jsonString(t ? t : "?") + ", " + num(m.value) + "]";
+	}
+	s += ", \"modifiers\": [" + mods + "]";
 	return s + "}";
 }
 

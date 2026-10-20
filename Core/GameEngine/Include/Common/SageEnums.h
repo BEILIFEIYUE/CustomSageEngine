@@ -1329,6 +1329,84 @@ static const EnumName DispositionNames[] = {
 };
 static const unsigned DispositionWords = 1;
 
+// AttributeType (enum)
+static const EnumName AttributeTypeNames[] = {
+	{0, "NONE"},
+	{1, "ARMOR"},
+	{2, "DAMAGE_ADD"},
+	{3, "DAMAGE_MULT"},
+	{4, "RESIST_FEAR"},
+	{5, "RESIST_TERROR"},
+	{6, "EXPERIENCE"},
+	{7, "RANGE"},
+	{8, "SPEED"},
+	{9, "CRUSH_DECELERATE"},
+	{10, "RESIST_KNOCKBACK"},
+	{11, "SPELL_DAMAGE"},
+	{12, "RECHARGE_TIME"},
+	{13, "PRODUCTION"},
+	{14, "PRODUCTION_COST"},
+	{15, "HEALTH"},
+	{16, "HEALTH_MULT"},
+	{17, "VISION"},
+	{18, "BOUNTY_PERCENTAGE"},
+	{19, "MIN_CRUSH_VELOCITY_PERCENTAGE"},
+	{20, "AUTO_HEAL"},
+	{21, "SHROUD_CLEARING"},
+	{22, "RATE_OF_FIRE"},
+	{23, "DAMAGE_STRUCTURE_BOUNTY_ADD"},
+	{24, "CRUSHER_LEVEL"},
+	{25, "COMMAND_POINT_BONUS"},
+	{26, "CRUSHABLE_LEVEL"},
+	{27, "CRUSHED_DECELERATE"},
+	{28, "INVULNERABLE"},
+	{29, "SUPPRESSABILITY"},
+	{30, "RESIST_EMP"},
+	{31, "POWER_BOOST"},
+	{32, "AREA_OF_EFFECT"},
+	{33, "COLLISION_GEOMETRY_SIZE_MULT"},
+	{34, "BROADCAST_RANGE"},
+	{0, nullptr},
+};
+
+// AttributeModifierCategoryType (enum)
+static const EnumName AttributeModifierCategoryNames[] = {
+	{0, "NONE"},
+	{1, "LEADERSHIP"},
+	{2, "FORMATION"},
+	{3, "SPELL"},
+	{4, "WEAPON"},
+	{5, "STRUCTURE"},
+	{6, "LEVEL"},
+	{7, "BUFF"},
+	{8, "DEBUFF"},
+	{9, "STUN"},
+	{10, "INNATE_ARMOR"},
+	{11, "INNATE_DAMAGEMULT"},
+	{12, "INNATE_VISION"},
+	{13, "INNATE_AUTOHEAL"},
+	{14, "INNATE_HEALTH"},
+	{0, nullptr},
+};
+
+// DisabledBitFlags (flags)
+static const EnumName DisabledTypeNames[] = {
+	{0, "DEFAULT"},
+	{1, "USER_PARALYZED"},
+	{2, "EMP"},
+	{3, "HELD"},
+	{4, "PARALYZED"},
+	{5, "UNMANNED"},
+	{6, "UNDERPOWERED"},
+	{7, "FREEFALL"},
+	{8, "TEMPORARILY_BUSY"},
+	{9, "SCRIPT_DISABLED"},
+	{10, "SCRIPT_UNDERPOWERED"},
+	{11, "INFILTRATED"},
+	{0, nullptr},
+};
+static const unsigned DisabledTypeWords = 1;
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

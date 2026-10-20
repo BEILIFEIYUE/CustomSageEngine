@@ -142,6 +142,7 @@
 #include "GameLogic/Module/BaikonurLaunchPower.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
@@ -563,6 +564,7 @@ void ModuleFactory::init()
 	// Red Alert 3 (after the rest: the name keys of the modules above stay as they were)
 	addModule( RA3ScatterUpdate );
 	addModule( RA3FireWeaponUpdate );
+	addModule( RA3AttributeModifierPool );
 
 }
 

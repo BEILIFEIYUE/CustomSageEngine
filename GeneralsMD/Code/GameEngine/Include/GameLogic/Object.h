@@ -99,6 +99,7 @@ class UpgradeTemplate;
 
 class ObjectHeldHelper;
 class ObjectDisabledHelper;
+class RA3AttributeModifierPool;
 class ObjectSMCHelper;
 class ObjectRepulsorHelper;
 class StatusDamageHelper;
@@ -586,6 +587,10 @@ public:
 
 	ObjectShroudStatus getShroudedStatus(Int playerIndex) const;
 
+	/// (OpenCNC) a Red Alert 3 object's attribute modifiers (RA3AttributeModifierPool sets it); none for Zero Hour's
+	RA3AttributeModifierPool *getRA3AttributeModifierPool() const { return m_ra3AttributeModifiers; }
+	void setRA3AttributeModifierPool(RA3AttributeModifierPool *pool) { m_ra3AttributeModifiers = pool; }
+
 	DisabledMaskType getDisabledFlags() const { return m_disabledMask; }
 	Bool isDisabled() const { return m_disabledMask.any(); }
 	Bool clearDisabled( DisabledType type );
@@ -736,6 +741,7 @@ private:
 	Real					m_shroudRange;										///< like looking range, this is how far I shroud others' looks
 
 	DisabledMaskType	m_disabledMask;
+	RA3AttributeModifierPool *m_ra3AttributeModifiers = nullptr;	///< (OpenCNC) getRA3AttributeModifierPool
 	UnsignedInt				m_disabledTillFrame[ DISABLED_COUNT ];
 
 	UnsignedInt		m_smcUntil;

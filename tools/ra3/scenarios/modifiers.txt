@@ -1,0 +1,41 @@
+# Attribute modifiers (R5.4 (4)): Red Alert 3's AttributeModifierNugget and the objects' AttributeModifierPoolUpdate
+# (RA3AttributeModifierPool). The Guardian tank's target painter (its other mode: fired with the scenario command
+# fire) marks a Hammer tank (AttributeMod_TargetPainted: ARMOR 150% for 1.1 s): its cannon then does half as much
+# again to it as to another one. The mark is gone after 1.1 s. The Terror Drone's paralyze weapon stops a tank
+# (AttributeMod_SovietScoutParalyzeWeapon: SPEED 0 for 1.2 s): ordered to move, it stays while another one goes
+# (and gives the order up, as the engine's units do when they cannot move); afterwards it goes.
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+#   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
+
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near gd 150 30 facing 180
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near gd 150 -60 facing 180
+0: spawn td me SovietScoutVehicle near start -420 -400 facing 0
+0: spawn mv enemy SovietAntiVehicleVehicleTech1 near td 100 0 facing 0
+0: spawn ref enemy SovietAntiVehicleVehicleTech1 near td 100 80 facing 0
+5: all stop
+6: t1 stop
+6: t2 stop
+10: gd fire RA3_AlliedAntiVehicleVehicleTech1TargetPainter t1
+11: report t1
+11: expect t1 modified AttributeMod_TargetPainted
+11: expect t2 unmodified AttributeMod_TargetPainted
+12: gd fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
+12: gd fire RA3_AlliedAntiVehicleVehicleTech1Cannon t2
+14: td fire RA3_SovietScoutVehicleParalyzeWeapon mv
+15: mv move near td 400 0
+15: ref move near td 400 80
+15: expect mv modified AttributeMod_SovietScoutParalyzeWeapon
+40: report mv ref
+40: expect mv distance td < 110
+40: expect ref distance td > 130
+30: report t1 t2
+# the Hammer takes 60 a shell; painted 90
+30: expect t2 health = 490
+30: expect t1 health = 460
+50: report t1
+50: expect t1 unmodified AttributeMod_TargetPainted
+60: mv move near td 400 0
+100: report mv ref
+100: expect mv moving
+105: quit
