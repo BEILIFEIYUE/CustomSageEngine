@@ -211,7 +211,9 @@ typedef enum VK8_TextureFormat {
     VK8_TEXFMT_BGRA8 = 1,       // B,G,R,A bytes == GFXFMT_A8R8G8B8 in memory
     VK8_TEXFMT_BC1   = 2,       // GFXFMT_DXT1
     VK8_TEXFMT_BC2   = 3,       // GFXFMT_DXT2 / DXT3
-    VK8_TEXFMT_BC3   = 4        // GFXFMT_DXT4 / DXT5
+    VK8_TEXFMT_BC3   = 4,       // GFXFMT_DXT4 / DXT5
+    VK8_TEXFMT_RGBA16F = 5,     // half floats R, G, B, A (D3DFMT_A16B16G16R16F; HDR environment maps)
+    VK8_TEXFMT_RGBA32F = 6      // floats R, G, B, A (D3DFMT_A32B32G32R32F)
 } VK8_TextureFormat;
 
 int         VK8_SupportsBC(void);           // block-compressed formats sampleable?
@@ -221,6 +223,10 @@ VK8_Texture VK8_CreateTexture(unsigned width, unsigned height, unsigned levels, 
 int         VK8_UploadTexture(VK8_Texture texture, unsigned level, const void* data, size_t bytes);
 // Released once no in-flight frame can still be using it.
 void        VK8_DestroyTexture(VK8_Texture texture);
+// A cube map (size x size faces, D3D face order +X, -X, +Y, -Y, +Z, -Z), sampled by the
+// cube samplers of shader programs; uploaded face by face, level by level.
+VK8_Texture VK8_CreateCubeTexture(unsigned size, unsigned levels, unsigned format);
+int         VK8_UploadTextureFace(VK8_Texture texture, unsigned face, unsigned level, const void* data, size_t bytes);
 
 // --- render to texture --------------------------------------------------------
 // A texture that can be drawn into and sampled: the scene's colour format, one
@@ -436,7 +442,7 @@ typedef unsigned long long VK8_Program;
 
 typedef enum VK8_SamplerKind {
     VK8_SAMPLER_2D   = 0,
-    VK8_SAMPLER_CUBE = 1,       // nothing bound -> a grey cube
+    VK8_SAMPLER_CUBE = 1,       // nothing (or a 2D texture) bound -> a grey cube
     VK8_SAMPLER_3D   = 2        // not supported yet: binds nothing
 } VK8_SamplerKind;
 
@@ -523,6 +529,8 @@ typedef struct VK8_ProgramApi {
     VK8_Texture (*CreateRenderTarget)(unsigned width, unsigned height);
     VK8_Texture (*CreateDepthTarget)(unsigned width, unsigned height);
     int         (*SetRenderTarget)(VK8_Texture color, VK8_Texture depth);
+    VK8_Texture (*CreateCubeTexture)(unsigned size, unsigned levels, unsigned format);
+    int         (*UploadTextureFace)(VK8_Texture texture, unsigned face, unsigned level, const void* data, size_t bytes);
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

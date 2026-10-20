@@ -132,6 +132,24 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3 };
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes,
           Pass pass = ALL_PARTS);
+/// What lights and surrounds the models: the shader parameters Red Alert 3's engine binds
+/// (Sas.AmbientLight, Sas.DirectionalLight, Terrain.Cloud, the environment cube map...).
+/// Colours are linear, as the maps store them; directions point towards the light.
+struct Environment
+{
+	unsigned lightCount = 0;                    ///< 0: the effects' own default lights
+	float ambient[3] = {0.3f, 0.3f, 0.3f};
+	float lightColor[3][3] = {};
+	float lightDirection[3][3] = {};
+	const Sage::Asset *environmentMap = nullptr; ///< cube map (Objects.LightSpaceEnvironmentMap)
+	const Sage::Asset *cloudTexture = nullptr;   ///< Terrain.Cloud.Texture (shadows of clouds, light 0)
+	const Sage::Asset *macroTexture = nullptr;   ///< Terrain.MacroTexture
+	float cloudScale = 1.0f / 660.0f;           ///< cloud texture repeats per world unit
+	float cloudSpeed[2] = {-0.03f, -0.02f};     ///< cloud texture offset per second
+};
+void setEnvironment(const Environment &env);
+const Environment &environment();
+
 /// clears a rectangle of the back buffer (colour and depth)
 void clear(unsigned x, unsigned y, unsigned width, unsigned height, uint32_t argb);
 /// releases GPU resources and the model cache

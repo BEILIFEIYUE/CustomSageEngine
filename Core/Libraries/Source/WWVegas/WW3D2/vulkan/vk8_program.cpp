@@ -452,10 +452,10 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
         const VK8_ProgramSampler& s = d->samplers[i];
         Texture* t = SampledTexture(TextureFromHandle(s.texture));
         if (p.samplerKinds[i] == VK8_SAMPLER_CUBE) {
-            t = g.greyCube;     // cube textures are not supported by VK8_CreateTexture yet
+            if (!t || !t->cube) t = g.greyCube;
         } else if (p.samplerKinds[i] != VK8_SAMPLER_2D) {
-            t = nullptr;
-        } else if (!t) {
+            t = nullptr;        // (3D textures: not supported yet)
+        } else if (!t || t->cube) {
             t = g.whiteTexture;
         }
         if (!t) { ++g.droppedDraws; return 0; }
@@ -557,6 +557,8 @@ extern "C" const VK8_ProgramApi* VK8_GetProgramApi(void)
         api.CreateRenderTarget = VK8_CreateRenderTarget;
         api.CreateDepthTarget  = VK8_CreateDepthTarget;
         api.SetRenderTarget    = VK8_SetRenderTarget;
+        api.CreateCubeTexture  = VK8_CreateCubeTexture;
+        api.UploadTextureFace  = VK8_UploadTextureFace;
         api.size           = sizeof(api);
     }
     return &api;

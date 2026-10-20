@@ -47,6 +47,7 @@
 
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
+
 #include "W3DDevice/GameClient/TileData.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
@@ -54,6 +55,9 @@
 
 #include "Common/file.h"
 #include "Utility/stringex.h"
+
+// (OpenCNC: Red Alert 3's EnvironmentData chunk, below)
+static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 
 
 #define K_OBSOLETE_HEIGHT_MAP_VERSION 8
@@ -511,6 +515,9 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		file.registerParser( "FUNKY_TILING", AsciiString::TheEmptyString, ParseFunkyTilingDataChunk );
 #endif
 		file.registerParser( "GlobalLighting", AsciiString::TheEmptyString, ParseLightingDataChunk );
+		// OpenCNC: a Red Alert 3 map's environment textures (RA3/RA3Terrain.h)
+		RA3Terrain::reset();
+		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
 	}
 	if (!file.parse(this)) {
 
@@ -756,6 +763,29 @@ Bool WorldHeightMap::ParseWorldDictDataChunk(DataChunkInput &file, DataChunkInfo
 	if (exists) {
 		TheWritableGlobalData->m_weather = (Weather) theWeather;
 	}
+	return true;
+}
+
+/**
+* OpenCNC: Red Alert 3's EnvironmentData chunk (version 5 in the original maps): water max alpha depth
+* and deep water alpha (version 3 on), a "macro texture stretched" flag (before version 5), the macro
+* and cloud texture names, then the environment cube map's name (version 4 on).
+*/
+static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	RA3Terrain::MapEnvironment env;
+	if (info->version >= 3) {
+		env.waterMaxAlphaDepth = file.readReal();
+		env.deepWaterAlpha = file.readReal();
+	}
+	if (info->version < 5)
+		file.readByte();
+	env.macroTexture = file.readAsciiString().str();
+	env.cloudTexture = file.readAsciiString().str();
+	if (info->version >= 4)
+		env.environmentMap = file.readAsciiString().str();
+	env.valid = true;
+	RA3Terrain::mapEnvironment() = env;
 	return true;
 }
 

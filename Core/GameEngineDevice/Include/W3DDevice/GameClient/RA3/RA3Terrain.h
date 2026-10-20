@@ -36,13 +36,27 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace RA3Terrain
 {
+/// a Red Alert 3 map's EnvironmentData chunk: the textures its shaders are given besides
+/// their own (WorldHeightMap reads it with the terrain)
+struct MapEnvironment
+{
+	bool valid = false;
+	float waterMaxAlphaDepth = 0;
+	float deepWaterAlpha = 0;
+	std::string macroTexture;       ///< e.g. "TS_MacrotextureWhite" (Terrain.MacroTexture)
+	std::string cloudTexture;       ///< e.g. "CM2_cloud" (Terrain.Cloud.Texture)
+	std::string environmentMap;     ///< a cube map, e.g. "EVDefault" (Objects.LightSpaceEnvironmentMap)
+};
+MapEnvironment &mapEnvironment();
+
 /// the picture of a terrain texture of the loaded map, size x size pixels, BGRA, rows from the
 /// bottom (the order of TileData); false when the map's atlas does not have it
 bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra);
-/// forgets the decoded atlases (a new map)
+/// forgets the map's environment (a new map)
 void reset();
 }

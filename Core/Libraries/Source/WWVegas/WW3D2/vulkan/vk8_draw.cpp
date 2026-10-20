@@ -734,6 +734,7 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     bool        textured[VK8_MAX_STAGES];
     for (int s = 0; s < VK8_MAX_STAGES; ++s) {
         Texture* t = SampledTexture(TextureFromHandle(c->stages[s].texture));
+        if (t && t->cube) t = nullptr;      // (the fixed-function stages sample 2D textures)
         textured[s] = t != nullptr;
         views[s]    = (t ? t : g.whiteTexture)->view;
         samplers[s] = GetSampler(c->stages[s]);

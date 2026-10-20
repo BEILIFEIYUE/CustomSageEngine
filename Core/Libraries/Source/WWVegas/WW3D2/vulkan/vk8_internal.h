@@ -151,6 +151,7 @@ struct Texture {
     VkFormat       format = VK_FORMAT_UNDEFINED;
     unsigned       width = 0, height = 0, levels = 0;
     bool           compressed = false;
+    bool           cube = false;                // a cube map: 6 layers (+X, -X, +Y, -Y, +Z, -Z), cube view
     uint64_t       retireSerial = 0;            // frame serial after which it may be freed
     // Render to texture (VK8_CreateRenderTarget / VK8_CreateDepthTarget): a texture
     // that can be drawn into.  It rests in SHADER_READ_ONLY_OPTIMAL like any other

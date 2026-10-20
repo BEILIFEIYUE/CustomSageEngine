@@ -33,6 +33,8 @@ VkFormat ToVkFormat(unsigned format)
         case VK8_TEXFMT_BC1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
         case VK8_TEXFMT_BC2: return VK_FORMAT_BC2_UNORM_BLOCK;
         case VK8_TEXFMT_BC3: return VK_FORMAT_BC3_UNORM_BLOCK;
+        case VK8_TEXFMT_RGBA16F: return VK_FORMAT_R16G16B16A16_SFLOAT;
+        case VK8_TEXFMT_RGBA32F: return VK_FORMAT_R32G32B32A32_SFLOAT;
         case VK8_TEXFMT_BGRA8:
         default:             return VK_FORMAT_B8G8R8A8_UNORM;
     }
@@ -43,7 +45,11 @@ VkDeviceSize LevelBytes(const Texture& t, unsigned level)
 {
     const unsigned w = std::max(1u, t.width >> level);
     const unsigned h = std::max(1u, t.height >> level);
-    if (!t.compressed) return (VkDeviceSize)w * h * 4u;
+    if (!t.compressed) {
+        const unsigned bytes = t.format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8u
+                             : t.format == VK_FORMAT_R32G32B32A32_SFLOAT ? 16u : 4u;
+        return (VkDeviceSize)w * h * bytes;
+    }
     const VkDeviceSize blocks = (VkDeviceSize)((w + 3) / 4) * ((h + 3) / 4);
     return blocks * (t.format == VK_FORMAT_BC1_RGBA_UNORM_BLOCK ? 8u : 16u);
 }
@@ -192,8 +198,10 @@ bool EnsureStaging(VkDeviceSize bytes)
     return true;
 }
 
-Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, unsigned format)
+Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, unsigned format, bool cube = false)
 {
+    const unsigned layers = cube ? 6u : 1u;
+    if (cube && width != height) return nullptr;
     if (width == 0 || height == 0) return nullptr;
     if (IsBC(format) && !g.bcSupported) {
         SetError("block-compressed texture requested but the device cannot sample BC formats");
@@ -208,15 +216,17 @@ Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, uns
     Texture* t = new Texture();
     t->format     = ToVkFormat(format);
     t->compressed = IsBC(format);
+    t->cube       = cube;
     t->width = width; t->height = height; t->levels = levels;
 
     VkImageCreateInfo ici = {};
     ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.flags         = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u;
     ici.imageType     = VK_IMAGE_TYPE_2D;
     ici.format        = t->format;
     ici.extent        = { width, height, 1 };
     ici.mipLevels     = levels;
-    ici.arrayLayers   = 1;
+    ici.arrayLayers   = layers;
     ici.samples       = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
     ici.usage         = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -242,11 +252,11 @@ Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, uns
     VkImageViewCreateInfo vci = {};
     vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     vci.image    = t->image;
-    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.viewType = cube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
     vci.format   = t->format;
     vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     vci.subresourceRange.levelCount = levels;
-    vci.subresourceRange.layerCount = 1;
+    vci.subresourceRange.layerCount = layers;
     if (g_api.CreateImageView(g.device, &vci, nullptr, &t->view) != VK_SUCCESS) {
         SetError("vkCreateImageView failed for a texture");
         DestroyTextureNow(t);
@@ -257,28 +267,31 @@ Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, uns
     VkCommandBuffer cmd = BeginUpload();
     if (!cmd) { DestroyTextureNow(t); return nullptr; }
     if (t->compressed) {
-        Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_ACCESS_2_NONE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+        ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, layers,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     } else {
-        Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                VK_ACCESS_2_NONE, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT);
+        ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, layers,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         VkClearColorValue black = {};
         VkImageSubresourceRange range = {};
         range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         range.levelCount = levels;
-        range.layerCount = 1;
+        range.layerCount = layers;
         g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
-        Barrier(cmd, t->image, 0, levels, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+        ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, layers,
+                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     }
     if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
     return t;
 }
 
-int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes)
+int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes, unsigned layer = 0)
 {
-    if (!t || !data || level >= t->levels) return 0;
+    if (!t || !data || level >= t->levels || layer >= (t->cube ? 6u : 1u)) return 0;
     if (t->renderTarget) return 0;      // (its pixels are drawn on the GPU)
     const VkDeviceSize need = LevelBytes(*t, level);
     if (bytes < need) {
@@ -292,18 +305,23 @@ int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes)
     VkCommandBuffer cmd = BeginUpload();
     if (!cmd) return 0;
     // First scope ALL_COMMANDS: earlier submitted frames finish reading first.
-    Barrier(cmd, t->image, level, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_COPY_BIT);
+    // (a cube map's faces move together)
+    const unsigned layers = t->cube ? 6u : 1u;
+    ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, level, 1, layers,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     VkBufferImageCopy region = {};
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.mipLevel   = level;
-    region.imageSubresource.layerCount = 1;
+    region.imageSubresource.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.mipLevel       = level;
+    region.imageSubresource.baseArrayLayer = layer;
+    region.imageSubresource.layerCount     = 1;
     region.imageExtent = { std::max(1u, t->width >> level), std::max(1u, t->height >> level), 1 };
     g_api.CmdCopyBufferToImage(cmd, g.staging, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    Barrier(cmd, t->image, level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-            VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+    ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, level, 1, layers,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (!SubmitUploadAndWait()) return 0;
     ++g.uploadCount;
     return 1;
@@ -693,6 +711,31 @@ extern "C" VK8_Texture VK8_CreateDepthTarget(unsigned width, unsigned height)
         t = nullptr;
     }
     return t ? RegisterTexture(t) : 0;
+}
+
+extern "C" VK8_Texture VK8_CreateCubeTexture(unsigned size, unsigned levels, unsigned format)
+{
+    if (!g.ready) return 0;
+    Texture* t = nullptr;
+    VK8_SEH_TRY {
+        t = CreateTextureImpl(size, size, levels, format, true);
+    }
+    VK8_SEH_EXCEPT("VK8_CreateCubeTexture") {
+        t = nullptr;
+    }
+    return t ? RegisterTexture(t) : 0;
+}
+
+extern "C" int VK8_UploadTextureFace(VK8_Texture texture, unsigned face, unsigned level, const void* data, size_t bytes)
+{
+    Texture* t = TextureFromHandle(texture);
+    if (!t || !g.ready) return 0;
+    VK8_SEH_TRY {
+        return UploadImpl(t, level, data, bytes, face);
+    }
+    VK8_SEH_EXCEPT("VK8_UploadTextureFace") {
+        return 0;
+    }
 }
 
 extern "C" int VK8_UploadTexture(VK8_Texture texture, unsigned level, const void* data, size_t bytes)

@@ -235,6 +235,7 @@ namespace
 const GfxProgramApi *g_api = nullptr;
 bool g_failed = false;          // the backend offers no programs: stop trying
 bool g_gammaOut = true;
+Environment g_environment;      // setEnvironment
 
 void say(const char *fmt, ...)
 {
@@ -550,43 +551,90 @@ VK8_Texture texture(const Sage::Asset *a)
 		if (levels == 0)
 			levels = 1;
 		const uint32_t pfFlags = u32(80), fourcc = u32(84), bits = u32(88), caps2 = u32(112);
-		unsigned format = 0, block = 0;
+		unsigned format = 0, block = 0, pixelBytes = 4;
 		if (pfFlags & 4)
 		{
 			if (fourcc == 0x31545844) { format = VK8_TEXFMT_BC1; block = 8; }        // DXT1
 			else if (fourcc == 0x33545844 || fourcc == 0x32545844) { format = VK8_TEXFMT_BC2; block = 16; }
 			else if (fourcc == 0x35545844 || fourcc == 0x34545844) { format = VK8_TEXFMT_BC3; block = 16; }
+			// D3DFMT_A16B16G16R16F / A32B32G32R32F as a FourCC (HDR environment maps)
+			else if (fourcc == 113) { format = VK8_TEXFMT_RGBA16F; pixelBytes = 8; }
+			else if (fourcc == 116) { format = VK8_TEXFMT_RGBA32F; pixelBytes = 16; }
 		}
 		else if (bits == 32)
 			format = VK8_TEXFMT_BGRA8;
 		if (block && !g_api->SupportsBC())
 			format = 0;
-		if (caps2 & 0x200)
-			format = 0;     // cube maps: not supported yet
+		// a cube map (DDSCAPS2_CUBEMAP with all six faces): the faces one after the other
+		// (+X, -X, +Y, -Y, +Z, -Z), each with its mip levels
+		const bool cube = (caps2 & 0x200) != 0;
+		if (cube && ((caps2 & 0xFC00) != 0xFC00 || width != height))
+			format = 0;
 		if (format)
-			tex = g_api->CreateTexture(width, height, levels, format);
+			tex = cube ? g_api->CreateCubeTexture(width, levels, format) : g_api->CreateTexture(width, height, levels, format);
+		if (tex && format == VK8_TEXFMT_RGBA16F && size >= 128 + (size_t)width * height * 8)
+		{
+			// (HDR: the range of the top level of the first face, for the log)
+			auto half = [](uint16_t h) -> float
+			{
+				const int e = (h >> 10) & 31, m = h & 1023;
+				const float v = e == 0 ? m / 1024.0f / 16384.0f : e == 31 ? 65504.0f : (1 + m / 1024.0f) * ldexpf(1, e - 15);
+				return (h & 0x8000) ? -v : v;
+			};
+			float lo = 1e9f, hi = -1e9f, sum = 0;
+			for (size_t i = 0; i < (size_t)width * height; ++i)
+				for (int c = 0; c < 3; ++c)
+				{
+					uint16_t h;
+					memcpy(&h, dds + 128 + i * 8 + c * 2, 2);
+					const float v = half(h);
+					lo = v < lo ? v : lo;
+					hi = v > hi ? v : hi;
+					sum += v;
+				}
+			say("texture %s: half float%s %ux%u, values %.3f .. %.3f, mean %.3f", a->name, cube ? " cube" : "", width, height,
+			    lo, hi, sum / (3.0f * width * height));
+		}
 		size_t off = 128;
 		const bool noAlpha = format == VK8_TEXFMT_BGRA8 && !(pfFlags & 1);
-		for (unsigned l = 0; tex && l < levels; ++l)
-		{
-			const unsigned w = width >> l ? width >> l : 1, h = height >> l ? height >> l : 1;
-			const size_t bytes = block ? (size_t)((w + 3) / 4) * ((h + 3) / 4) * block : (size_t)w * h * 4;
-			if (off + bytes > size)
-				break;
-			if (noAlpha)
+		for (unsigned face = 0; tex && face < (cube ? 6u : 1u); ++face)
+			for (unsigned l = 0; l < levels; ++l)
 			{
-				std::vector<uint8_t> px(dds + off, dds + off + bytes);
-				for (size_t k = 3; k < px.size(); k += 4)
-					px[k] = 255;
-				g_api->UploadTexture(tex, l, px.data(), bytes);
+				const unsigned w = width >> l ? width >> l : 1, h = height >> l ? height >> l : 1;
+				const size_t bytes = block ? (size_t)((w + 3) / 4) * ((h + 3) / 4) * block : (size_t)w * h * pixelBytes;
+				if (off + bytes > size)
+					break;
+				std::vector<uint8_t> px;
+				const uint8_t *data = dds + off;
+				if (noAlpha)
+				{
+					px.assign(dds + off, dds + off + bytes);
+					for (size_t k = 3; k < px.size(); k += 4)
+						px[k] = 255;
+					data = px.data();
+				}
+				if (cube)
+					g_api->UploadTextureFace(tex, face, l, data, bytes);
+				else
+					g_api->UploadTexture(tex, l, data, bytes);
+				off += bytes;
 			}
-			else
-				g_api->UploadTexture(tex, l, dds + off, bytes);
-			off += bytes;
-		}
 	}
 	if (!tex)
-		say("texture %s: not loaded (format not supported)", a->name);
+	{
+		uint32_t h[8] = {};
+		if (Sage::textureDDS(*a, dds, size) && size >= 128)
+		{
+			memcpy(&h[0], dds + 80, 4);     // pixel format flags
+			memcpy(&h[1], dds + 84, 4);     // fourCC
+			memcpy(&h[2], dds + 88, 4);     // bits
+			memcpy(&h[3], dds + 112, 4);    // caps2
+			memcpy(&h[4], dds + 16, 4);     // width
+			memcpy(&h[5], dds + 28, 4);     // mip levels
+		}
+		say("texture %s: not loaded (format not supported: flags %x fourCC %08x bits %u caps2 %x, %u wide, %u levels)",
+		    a->name, h[0], h[1], h[2], h[3], h[4], h[5]);
+	}
 	g_textures[a] = tex;
 	return tex;
 }
@@ -784,6 +832,45 @@ void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &vi
 	regs.setScalar(findParam(e, nullptr, "Sas.HasShadow", nullptr), 0);
 	regs.setScalar(findParam(e, nullptr, "Sas.NumPointLights", nullptr), 0);
 
+	// the map's lights and cloud layer (Environment)
+	const Environment &env = g_environment;
+	if (env.lightCount)
+	{
+		regs.set(findParam(e, nullptr, "Sas.AmbientLight[0].Color", nullptr), env.ambient, 3);
+		if (const RA3FX::Param *dl = findParam(e, nullptr, "Sas.DirectionalLight[*]", nullptr))
+		{
+			// SasDirectionalLight { float3 Color; float3 Direction; }: a register each
+			const unsigned count = dl->array ? dl->array : 1;
+			for (unsigned i = 0; i < count && 2 * i + 1 < dl->regs; ++i)
+			{
+				const float off[3] = {0, 0, 1};
+				const float black[3] = {0, 0, 0};
+				const bool on = i < env.lightCount && i < 3;
+				if (float *c = regs.at(dl->reg + 2 * i))
+					memcpy(c, on ? env.lightColor[i] : black, 12);
+				if (float *d = regs.at(dl->reg + 2 * i + 1))
+					memcpy(d, on ? env.lightDirection[i] : off, 12);
+			}
+		}
+	}
+	const bool cloudOn = env.cloudTexture && env.lightCount && env.lightDirection[0][2] > 0.05f;
+	if (cloudOn)
+		if (const RA3FX::Param *cloud = findParam(e, nullptr, "Terrain.Cloud", nullptr))
+		{
+			// CloudSetup: the cloud shadow at a point is the cloud texture where the ray towards
+			// light 0 meets the cloud layer (Common.fxh, CalculateCloudTexCoord)
+			const float s = env.cloudScale, *l = env.lightDirection[0];
+			const float multiplier[4] = {s, s, s * l[0] / l[2], s * l[1] / l[2]};
+			float offset[4] = {env.cloudSpeed[0] * view.time, env.cloudSpeed[1] * view.time, 0, 0};
+			offset[0] -= floorf(offset[0]);
+			offset[1] -= floorf(offset[1]);
+			if (float *r = regs.at(cloud->reg))
+				memcpy(r, multiplier, 16);
+			if (cloud->regs > 1)
+				if (float *r = regs.at(cloud->reg + 1))
+					memcpy(r, offset, 8);
+		}
+
 	// team colour
 	const float team[3] = {((teamRGB >> 16) & 255) / 255.0f, ((teamRGB >> 8) & 255) / 255.0f, (teamRGB & 255) / 255.0f};
 	regs.set(findParam(e, nullptr, "WW3D.RecolorColor[0]", nullptr), team, 3);
@@ -832,6 +919,15 @@ void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &vi
 	for (unsigned s = 0; s < e.samplerCount; ++s)
 	{
 		VK8_ProgramSampler &ps = d.samplers[e.samplers[s].binding - 1];
+		// textures the engine binds
+		if (const char *bind = e.samplers[s].bind)
+		{
+			const Sage::Asset *a = strcmp(bind, "Objects.LightSpaceEnvironmentMap") == 0 ? env.environmentMap
+			                     : strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? env.cloudTexture : nullptr)
+			                     : strcmp(bind, "Terrain.MacroTexture") == 0 ? env.macroTexture : nullptr;
+			if (a)
+				ps.texture = texture(a);
+		}
 		ps.addressU = e.samplers[s].addressU;
 		ps.addressV = e.samplers[s].addressV;
 		ps.addressW = e.samplers[s].addressW;
@@ -939,6 +1035,16 @@ void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &vi
 } // namespace
 
 // --- API -----------------------------------------------------------------------------------
+void setEnvironment(const Environment &env)
+{
+	g_environment = env;
+}
+
+const Environment &environment()
+{
+	return g_environment;
+}
+
 int Model::pivotIndex(const std::string &nameOrHash) const
 {
 	if (!impl || nameOrHash.empty())

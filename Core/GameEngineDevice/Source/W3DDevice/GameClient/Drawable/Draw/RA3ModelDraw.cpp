@@ -23,6 +23,8 @@
 
 #include "Common/GameCommon.h"
 #include "Common/Geometry.h"
+#include "Common/GlobalData.h"
+#include "Common/SageAssetManager.h"
 #include "Common/ModelState.h"
 #include "Common/SageAssetStream.h"
 #include "Common/SageW3D.h"
@@ -34,6 +36,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/ww3d.h"
 #include "WWMath/matrix4.h"
@@ -245,11 +248,62 @@ void RA3ModelDraw::endFrame()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** The map's lights and environment textures for the models' shaders (RA3Render::Environment).
+	* Red Alert 3 mode only: the lights are the map's object lights (GlobalLighting, linear colours as
+	* Red Alert 3's shaders take them); with Zero Hour's lights the effects keep their own defaults. */
+static void updateEnvironment()
+{
+	RA3Render::Environment env = RA3Render::environment();
+	const RA3Terrain::MapEnvironment &me = RA3Terrain::mapEnvironment();
+	static std::string s_textures = "?";
+	const std::string textures = me.valid ? me.macroTexture + "|" + me.cloudTexture + "|" + me.environmentMap : std::string();
+	if (textures != s_textures)
+	{
+		s_textures = textures;
+		auto find = [](const std::string &name) -> const Sage::Asset *
+		{
+			return name.empty() || !TheSageAssetManager ? nullptr : TheSageAssetManager->find("Texture", name.c_str());
+		};
+		env.macroTexture = find(me.macroTexture);
+		env.cloudTexture = find(me.cloudTexture);
+		env.environmentMap = find(me.environmentMap);
+		fprintf(stderr, "[ra3draw] environment: macro %s %s, cloud %s %s, cube %s %s\n", me.macroTexture.c_str(),
+		        env.macroTexture ? "found" : "-", me.cloudTexture.c_str(), env.cloudTexture ? "found" : "-",
+		        me.environmentMap.c_str(), env.environmentMap ? "found" : "-");
+		fflush(stderr);
+	}
+	env.lightCount = 0;
+	if (TheGlobalData && TheGlobalData->m_ra3Only && TheGlobalData->m_timeOfDay >= TIME_OF_DAY_FIRST &&
+	    TheGlobalData->m_timeOfDay < TIME_OF_DAY_COUNT)
+	{
+		const GlobalData::TerrainLighting *l = TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay];
+		env.ambient[0] = l[0].ambient.red;
+		env.ambient[1] = l[0].ambient.green;
+		env.ambient[2] = l[0].ambient.blue;
+		for (int i = 0; i < 3 && i < MAX_GLOBAL_LIGHTS; ++i)
+		{
+			env.lightColor[i][0] = l[i].diffuse.red;
+			env.lightColor[i][1] = l[i].diffuse.green;
+			env.lightColor[i][2] = l[i].diffuse.blue;
+			// (the map gives the direction the light travels)
+			const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
+			const Real len = sqrtf(x * x + y * y + z * z);
+			env.lightDirection[i][0] = len > 0 ? x / len : 0;
+			env.lightDirection[i][1] = len > 0 ? y / len : 0;
+			env.lightDirection[i][2] = len > 0 ? z / len : 1;
+		}
+		env.lightCount = 3;
+	}
+	RA3Render::setEnvironment(env);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 {
 	const UnsignedInt frame = s_frame;
 	if (!camera || !s_first || !RA3Render::ready())
 		return;
+	updateEnvironment();
 	RA3Render::View view;
 	Matrix3D v;
 	camera->Get_View_Matrix(&v);

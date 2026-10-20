@@ -192,8 +192,15 @@ bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra)
 	return true;
 }
 
+MapEnvironment &mapEnvironment()
+{
+	static MapEnvironment env;
+	return env;
+}
+
 void reset()
 {
+	mapEnvironment() = MapEnvironment();
 }
 
 } // namespace RA3Terrain
