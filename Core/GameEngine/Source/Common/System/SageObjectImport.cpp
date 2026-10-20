@@ -2236,6 +2236,25 @@ std::string Importer::object(const Asset &go)
 			}
 			behaviors += "  End\n";
 		}
+		else if (m.isType("LoseHealthUpdate"))
+		{
+			// (R5.10) health lost while a toggle is on (the Kirov's afterburners, the Dreadnought's rapid launch):
+			// RA3LoseHealthUpdate (HealthTrigger: not yet)
+			behaviors += "  Behavior = RA3LoseHealthUpdate ModuleTag_RA3LoseHealth\n";
+			behaviors += "    DamagePerSecond = " + num(m.getFloat("DamagePerSecond", 100)) + "\n";
+			behaviors += std::string("    DeathType = ") + deathType(m.getInt("DeathType", 1)) + "\n";
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			if (validation.valid())
+			{
+				const std::string required = flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+				const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!required.empty())
+					behaviors += "    RequiredStatus = " + required + "\n";
+				if (!forbidden.empty())
+					behaviors += "    ForbiddenStatus = " + forbidden + "\n";
+			}
+			behaviors += "  End\n";
+		}
 		else if (m.isType("PrematureDischargeSpecialPower"))
 		{
 			// (R5.10) the Wave-force artillery's discharge: the engine's SpecialAbility (the power's reload) and what it does,

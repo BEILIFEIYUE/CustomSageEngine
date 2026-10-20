@@ -1,0 +1,19 @@
+# Health lost while a toggle is on (R5.10 (9)). Red Alert 3's LoseHealthUpdate (RA3LoseHealthUpdate): the Kirov's
+# afterburners (its toggle: GENERIC_TOGGLE_STATE, the faster locomotor) cost it 200 a second while they burn; none once off.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn kv me SovietBomberAircraft near start -420 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report kv
+10: kv ability RA3_SpecialPower_ToggleAfterburners
+12: expect kv status GENERIC_TOGGLE_STATE
+# (6000 full: 200 a second, in steps of 5 frames)
+70: expect kv health = 5600
+75: kv ability RA3_SpecialPower_ToggleAfterburners
+78: expect kv nostatus GENERIC_TOGGLE_STATE
+150: expect kv health > 5550
+150: expect kv health < 5600
+155: quit
