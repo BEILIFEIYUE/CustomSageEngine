@@ -54,6 +54,14 @@ every 20: k1 heal
 60: expect k1 disabled PARALYZED
 60: expect k1 distance pk > 60
 140: expect k1 enabled
+# (R5.7) what it shows meanwhile: flailing in the air (STUNNED_FLAILING), lying (STUNNED), getting up
+# (STUNNED_STANDING_UP), then none of them
+45: expect k1 condition STUNNED_FLAILING
+75: expect k1 condition STUNNED
+75: expect k1 nocondition STUNNED_FLAILING
+120: expect k1 condition STUNNED_STANDING_UP
+120: expect k1 nocondition STUNNED
+140: expect k1 nocondition STUNNED_STANDING_UP
 150: report pk k1 na n1 n2
 150: expect n1 dead
 150: expect n2 dead

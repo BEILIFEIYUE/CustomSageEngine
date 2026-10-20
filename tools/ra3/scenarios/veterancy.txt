@@ -15,6 +15,7 @@
 0: spawn g3 me AlliedAntiVehicleVehicleTech1 near start -420 -540 facing 0
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near g1 150 30 facing 180
 0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near g2 150 30 facing 180
+0: spawn p1 me AlliedAntiInfantryInfantry near start -420 -700 facing 0
 # (R5.7: units take targets by themselves now; here only the scenario's orders fire)
 0: everyone stance HOLD_FIRE
 5: all stop
@@ -50,4 +51,10 @@
 90: expect t1 dead
 90: expect g1 level = 0
 90: expect g1 experience = 1000
+# (R5.7) a model condition from an upgrade (ModelConditionUpgrade): an Allied infantryman made by a Soviet player
+# (Upgrade_SovietFaction, a player's upgrade) shows USER_9 (by a Japanese one, Upgrade_JapanFaction: USER_8)
+80: expect p1 nocondition USER_9
+80: p1 upgrade RA3_Upgrade_SovietFaction
+81: expect p1 condition USER_9
+81: expect p1 nocondition USER_8
 145: quit

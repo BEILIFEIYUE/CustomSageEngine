@@ -702,7 +702,9 @@ UpdateSleepTime PhysicsBehavior::update()
            obj->isSignificantlyAboveTerrain() == FALSE )
 			{
 				setStunned(false);
-				getObject()->clearModelConditionState(MODELCONDITION_STUNNED);
+				// (OpenCNC, Red Alert 3: it lies there until it gets up: Object::checkDisabledStatus)
+				if (!TheGlobalData->m_ra3Only || !getObject()->isDisabledByType(DISABLED_PARALYZED))
+					getObject()->clearModelConditionState(MODELCONDITION_STUNNED);
 			}
 
     }
@@ -798,6 +800,13 @@ UpdateSleepTime PhysicsBehavior::update()
 
 			// When a stunned object hits the ground the first time, change it's model state from stunned flailing to just stunned.
 			if (getFlag(IS_STUNNED))
+			{
+				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+				obj->setModelConditionState(MODELCONDITION_STUNNED);
+			}
+			// (OpenCNC, Red Alert 3: thrown down, it lies once it is down, until it gets up; the stun relief above
+			// often lets go of IS_STUNNED just before it lands)
+			else if (TheGlobalData->m_ra3Only && obj->getRA3StandUpFrame() && obj->isDisabledByType(DISABLED_PARALYZED))
 			{
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);

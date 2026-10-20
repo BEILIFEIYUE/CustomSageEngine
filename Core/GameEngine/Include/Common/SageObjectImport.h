@@ -30,6 +30,7 @@
 //   Behaviors / Physics                  Behavior = PhysicsBehavior
 //   Behaviors / DestroyDie               Behavior = DestroyDie
 //   Behaviors / StancesBehavior          Behavior = RA3StancesBehavior (the stances it may be put on, R5.7)
+//   Behaviors / ModelConditionUpgrade    Behavior = ModelConditionUpgrade, one per flag it adds (R5.7)
 //   Draws / *Draw (model, turret bones,  Draw = RA3ModelDraw (draws the RA3 model with RA3 shaders;
 //          animation states)              its weapons' launch and FireFX bones, WeaponSlots)
 //   Draws / LaserDraw, TracerModelDraw   Draw = RA3LaserDraw, RA3TracerDraw (beams, tracers)
@@ -72,6 +73,8 @@ struct ImportOptions
 	std::function<const Asset *(const char *type, uint32_t instanceId)> find;
 	/// whether the engine knows a KindOf name (unknown ones are dropped); nullptr = all known
 	std::function<bool(const char *)> knowsKindOf;
+	/// whether the engine has a model condition of that name (R5.7: ModelConditionUpgrade); nullptr = all
+	std::function<bool(const char *)> knowsModelCondition;
 	/// every asset of a type (R5.7: the ExperienceLevelTemplates that name an object); nullptr = none
 	std::function<std::vector<const Asset *>(const char *type)> all;
 	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes)

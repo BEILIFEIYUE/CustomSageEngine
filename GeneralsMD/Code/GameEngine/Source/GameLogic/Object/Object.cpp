@@ -2340,6 +2340,14 @@ Bool Object::clearDisabled( DisabledType type )
 		return FALSE;
 	}
 
+	// OpenCNC (Red Alert 3, R5.7): up again after being thrown down (setRA3StandUpFrame)
+	if (type == DISABLED_PARALYZED && TheGlobalData->m_ra3Only)
+	{
+		m_ra3StandUpFrame = 0;
+		clearModelConditionState(MODELCONDITION_STUNNED);
+		clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+	}
+
 	if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || type == DISABLED_SUBDUED || type == DISABLED_HACKED )
 	{
 		//We've regained power-- make sure we aren't still disabled by another type.
@@ -2432,6 +2440,15 @@ Bool Object::clearDisabled( DisabledType type )
 void Object::checkDisabledStatus()
 {
 	UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (Red Alert 3, R5.7): thrown down, it lies, then gets up (setRA3StandUpFrame); while it lies it is
+	// STUNNED (PhysicsUpdate keeps that when it lands in Red Alert 3 mode)
+	if (m_ra3StandUpFrame && now >= m_ra3StandUpFrame && isDisabledByType(DISABLED_PARALYZED))
+	{
+		m_ra3StandUpFrame = 0;
+		clearModelConditionState(MODELCONDITION_STUNNED);
+		clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+		setModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
+	}
 	for( int i = 0; i < DISABLED_COUNT; i++ )
 	{
 		DisabledType type = (DisabledType)i;

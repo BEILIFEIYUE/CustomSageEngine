@@ -1502,7 +1502,7 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
-	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0;
+	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	float laserLifetime = -1;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
@@ -1662,6 +1662,34 @@ std::string Importer::object(const Asset &go)
 			if (!clear.empty())
 				behaviors += "    StatusToClear = " + clear + "\n";
 			behaviors += "  End\n";
+		}
+		else if (m.isType("ModelConditionUpgrade"))
+		{
+			// (R5.7) model conditions from when an upgrade comes (mostly the factions' looks: USER_8 / USER_9 with
+			// Upgrade_AlliesFaction ...): the engine's ModelConditionUpgrade, one per flag it adds
+			const std::string add = flagNames(m.getFlags("AddConditionFlags", ModelConditionWords), ModelConditionNames);
+			const std::string mux = upgradeMux(m);
+			size_t from = 0;
+			while (from < add.size())
+			{
+				size_t to = add.find(' ', from);
+				if (to == std::string::npos)
+					to = add.size();
+				const std::string flag = add.substr(from, to - from);
+				from = to + 1;
+				if (flag.empty())
+					continue;
+				if (opt.knowsModelCondition && !opt.knowsModelCondition(flag.c_str()))
+				{
+					res.skipped.push_back("Behaviors/ModelConditionUpgrade (" + flag + ")");
+					continue;
+				}
+				behaviors += "  Behavior = ModelConditionUpgrade ModuleTag_RA3ConditionUpgrade" + std::to_string(++conditionUpgrades) + "\n" + mux;
+				behaviors += "    ConditionFlag = " + flag + "\n  End\n";
+			}
+			if (m.getFlags("RemoveConditionFlags", ModelConditionWords).size() &&
+			    !flagNames(m.getFlags("RemoveConditionFlags", ModelConditionWords), ModelConditionNames).empty())
+				res.skipped.push_back("Behaviors/ModelConditionUpgrade (RemoveConditionFlags)");
 		}
 		else if (m.isType("StancesBehavior"))
 		{

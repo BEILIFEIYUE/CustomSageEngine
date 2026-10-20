@@ -293,7 +293,7 @@ void report(UnsignedInt frame)
 //   <unit> condition <MODELCONDITION> [off]   (on the drawable only: what the model shows)
 //   <unit> level <0..3>                 (to that veterancy level: regular .. heroic)
 //   <unit> experience <points>          (gains that much experience)
-//   <unit> upgrade <Upgrade>            (is given that object upgrade: RA3_<UpgradeTemplate>)
+//   <unit> upgrade <Upgrade>            (is given that upgrade: RA3_<UpgradeTemplate>; a player upgrade: its player)
 //   <unit> stance AGGRESSIVE|GUARD|HOLD_POSITION|HOLD_FIRE   (one its StancesBehavior allows)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   <unit> fire <weapon> <unit2>        (fires an engine weapon, e.g. RA3_<WeaponTemplate>, once at once: no range, no aim)
@@ -309,6 +309,7 @@ void report(UnsignedInt frame)
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
+//   expect <unit> condition | nocondition <MODELCONDITION>   (its model condition now)
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -577,6 +578,13 @@ void reportUnit(const std::string &name, UnsignedInt t)
 				disabled += b2;
 			}
 		}
+	// thrown down (R5.7): flying, lying, getting up
+	if (d && d->getModelConditionFlags().test(MODELCONDITION_STUNNED_FLAILING))
+		disabled += " FLAILING";
+	if (d && d->getModelConditionFlags().test(MODELCONDITION_STUNNED))
+		disabled += " LYING";
+	if (d && d->getModelConditionFlags().test(MODELCONDITION_STUNNED_STANDING_UP))
+		disabled += " STANDING_UP";
 	// veterancy (R5.7): level and experience, when it can gain any
 	if (const ExperienceTracker *xp = o->getExperienceTracker())
 		if (xp->isTrainable())
@@ -901,6 +909,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "modified" ? has : !has, text);
 			return;
 		}
+		if ((what == "condition" || what == "nocondition") && w.size() >= 4)
+		{
+			// (R5.7) a model condition is set (or not) on it now
+			const Int bit = ModelConditionFlags::getSingleBitFromName(w[3].c_str());
+			const Drawable *d = o->getDrawable();
+			const bool set = bit >= 0 && d && d->getModelConditionFlags().test((ModelConditionFlagType)bit);
+			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), bit < 0 ? " (no such condition)" : "");
+			expectResult(c, bit >= 0 && (what == "condition" ? set : !set), text);
+			return;
+		}
 		if (what == "moving" || what == "still")
 		{
 			const Drawable *d = o->getDrawable();
@@ -1100,10 +1118,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "upgrade" && w.size() >= 3)
 			{
-				// (R5.7) is given that object upgrade (its engine name: RA3_<UpgradeTemplate>)
+				// (R5.7) is given that object upgrade (its engine name: RA3_<UpgradeTemplate>); a player upgrade goes to
+				// its player
 				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(w[2].c_str()));
 				if (!u)
 					scn("t=%u line %d: no upgrade %s", t, c.line, w[2].c_str());
+				else if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && o->getControllingPlayer())
+					o->getControllingPlayer()->addUpgrade(u, UPGRADE_STATUS_COMPLETE);
 				else
 					o->giveUpgrade(u);
 				continue;
@@ -1232,6 +1253,7 @@ static Sage::ImportOptions importOptions()
 	Sage::ImportOptions opt;
 	opt.find = [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); };
 	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
+	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
 	opt.all = [](const char *type)
 	{
 		std::vector<const Sage::Asset *> out;

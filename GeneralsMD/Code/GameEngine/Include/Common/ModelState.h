@@ -231,6 +231,15 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_USER_2,
 
 	MODELCONDITION_DISGUISED,
+
+	MODELCONDITION_STUNNED_STANDING_UP,	///< OpenCNC (Red Alert 3, R5.7): getting up after being thrown down (STUNNED: lying)
+	MODELCONDITION_USER_3,	///< OpenCNC (Red Alert 3, R5.7): more wildcard flags (ModelConditionUpgrade: the factions' looks)
+	MODELCONDITION_USER_4,
+	MODELCONDITION_USER_5,
+	MODELCONDITION_USER_6,
+	MODELCONDITION_USER_7,
+	MODELCONDITION_USER_8,
+	MODELCONDITION_USER_9,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

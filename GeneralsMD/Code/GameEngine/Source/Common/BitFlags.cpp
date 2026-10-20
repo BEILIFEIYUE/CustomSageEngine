@@ -172,6 +172,15 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 
 	"DISGUISED",
 
+	"STUNNED_STANDING_UP",
+	"USER_3",
+	"USER_4",
+	"USER_5",
+	"USER_6",
+	"USER_7",
+	"USER_8",
+	"USER_9",
+
 	nullptr
 };
 static_assert(ARRAY_SIZE(ModelConditionFlags::s_bitNameList) == ModelConditionFlags::NumBits + 1, "Incorrect array size");

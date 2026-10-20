@@ -19,7 +19,7 @@
   - `expect <单位> height <比较> <值>`：离地面（有水处离水面）的高度；
   - `expect <单位> speed <比较> <值>`：`measure` 到目前为止的平均速度。
   - 环境变量 `RA3_REPORT_AI=1`：`report` 加上 AI 状态、当前移动方式、有没有路径。
-- 场景 `veterancy.txt`（R5.7）：老兵等级。守护者坦克升老兵后伤害 ×1.25、精英满血 ×1.25、英雄自动回血；出厂老兵升级；打死锤子坦克得 1000 经验。场景命令 `<单位> level <0..3>`、`<单位> experience <点数>`、`<单位> upgrade <RA3_升级名>`，`expect <单位> level|experience <比较> <值>`。
+- 场景 `veterancy.txt`（R5.7）：老兵等级。守护者坦克升老兵后伤害 ×1.25、精英满血 ×1.25、英雄自动回血；出厂老兵升级；打死锤子坦克得 1000 经验。场景命令 `<单位> level <0..3>`、`<单位> experience <点数>`、`<单位> upgrade <RA3_升级名>`，`expect <单位> level|experience <比较> <值>`。R5.7（三）：玩家级的升级（如 `RA3_Upgrade_SovietFaction`）给单位所属的玩家；`expect <单位> condition|nocondition <模型状态>` 检查单位现在显示的模型状态（如 `USER_9`、`STUNNED_STANDING_UP`），`report` 的行尾在倒地时列出 `FLAILING`（空中）、`LYING`（躺着）、`STANDING_UP`（起身）。
 - 原版截图对照（R3.12）：原版截图和我们的截图放在 `build/ra3ref/`（不提交）。诊断用环境变量：
   - `GGC_RA3_WATER=1`：列出地图的水域；
   - `GGC_RA3_MAPOBJ=<名字片段|*>`：列出地图物体、路径点的位置和那里的地面高度；

@@ -551,6 +551,10 @@ public:
 	void setWeaponSetFlag(WeaponSetType wst);
 	void clearWeaponSetFlag(WeaponSetType wst);
 	void setRA3WeaponSetFlag(WeaponSetType wst, Bool on);	///< OpenCNC (Red Alert 3): a flag without a model condition, when it changes
+	/// OpenCNC (Red Alert 3, R5.7): thrown down (a shockwave): it lies (STUNNED) until that frame, then gets up
+	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Not saved.
+	void setRA3StandUpFrame(UnsignedInt frame) { m_ra3StandUpFrame = frame; }
+	UnsignedInt getRA3StandUpFrame() const { return m_ra3StandUpFrame; }	///< 0: not thrown down
 	inline Bool testWeaponSetFlag(WeaponSetType wst) const { return m_curWeaponSetFlags.test(wst); }
 	inline const WeaponSetFlags& getWeaponSetFlags() const { return m_curWeaponSetFlags; }
 	Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ){ return m_weaponSet.setWeaponLock( weaponSlot, lockType ); }
@@ -743,6 +747,7 @@ private:
 
 	DisabledMaskType	m_disabledMask;
 	RA3AttributeModifierPool *m_ra3AttributeModifiers = nullptr;	///< (OpenCNC) getRA3AttributeModifierPool
+	UnsignedInt				m_ra3StandUpFrame = 0;	///< (OpenCNC) setRA3StandUpFrame
 	UnsignedInt				m_disabledTillFrame[ DISABLED_COUNT ];
 
 	UnsignedInt		m_smcUntil;
