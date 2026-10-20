@@ -403,10 +403,17 @@ std::string Importer::weapon(const Asset &w, int depth)
 			if (const Asset *hint = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate"))
 				damageOf(*hint, damage, radius, dtype, death, 1);
 		// (R5.9) one that attaches its shooter (the terror drone's leap): some damage for the AI's estimate, which
-		// would not use it with none
+		// would not use it with none. (R5.10) Likewise the harpoon's, the molotov's in a garrison, and a part of the
+		// full health (Yuriko's psychic crush, 4%: as of a 1000 one)
 		for (const TokenObject &n : t.list("Nuggets"))
+		{
 			if (n.isType("AttachNugget"))
-				damage = 1;
+				damage = std::max(damage, 1.0f);
+			else if (n.isType("GrapplingHookNugget") || n.isType("DamageContainedNugget"))
+				damage = std::max(damage, std::max(n.getFloat("Damage"), 1.0f));
+			else if (n.isType("StripMaxHealthPercentNugget"))
+				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
+		}
 	}
 
 	std::string effects, projectileName;
@@ -502,6 +509,52 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// (R5.4) its filter: only against a target it takes (torpedoes for bridges, the dog's bite)
 			if (wh)
 				effects += "  Effect = Warhead\n    Weapon = " + weapon(*wh, depth + 1) + "\n" + filterLine + "  End\n";
+		}
+		else if (n.isType("StripMaxHealthPercentNugget"))
+		{
+			// (R5.10) a part of the victim's full health (Yuriko's psychic crush: 4% a shot)
+			effects += "  Effect = Damage\n    Amount = 0\n    Radius = 0\n";
+			effects += "    MaxHealthPercent = " + num(n.getFloat("AmountToStrip", 0.5f) * 100) + "%\n";
+			effects += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
+			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			effects += filterLine + "  End\n";
+		}
+		else if (n.isType("DamageContainedNugget"))
+		{
+			// (R5.10) those inside what it hits (the molotov: one infantryman of a garrison), DamageObjectFilter: which
+			std::string e = "  Effect = DamageContained\n";
+			e += "    Amount = " + num(n.getFloat("Damage")) + "\n";
+			e += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			e += "    MaxUnits = " + std::to_string(n.getInt("MaxUnitsToDamage", 100)) + "\n";
+			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
+			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			e += filterLine;
+			const TokenObject inside = n.object("DamageObjectFilter");
+			if (inside.valid())
+				e += "    Inside = " + objectFilter(inside) + "\n";
+			e += "  End\n";
+			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000);
+			if (delayMs > 0)
+				delayed[delayMs] += e;
+			else
+				effects += e;
+		}
+		else if (n.isType("ActivateLiftObjectNugget"))
+		{
+			// (R5.10) the shooter's LiftObjectUpdate holds the target (Yuriko)
+			effects += "  Effect = LiftObject\n    Lifetime = " + num(roundf(n.getFloat("Lifetime", 1) * 1000)) + "\n" + filterLine + "  End\n";
+		}
+		else if (n.isType("GrapplingHookNugget"))
+		{
+			// (R5.10) its damage, and the shooter's GrapplingHookUpdate hooks the target (the Apocalypse's harpoon)
+			std::string e = "  Effect = Damage\n";
+			e += "    Amount = " + num(n.getFloat("Damage")) + "\n";
+			e += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
+			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			e += filterLine + "  End\n";
+			e += "  Effect = GrapplingHook\n" + filterLine + "  End\n";
+			effects += e;
 		}
 		else if (n.isType("AttachNugget"))
 		{
@@ -1993,6 +2046,31 @@ std::string Importer::object(const Asset &go)
 					behaviors += "  End\n";
 				}
 			}
+		}
+		else if (m.isType("LiftObjectUpdate"))
+		{
+			// (R5.10) Yuriko's psychic crush holds and lifts its target: RA3LiftObjectUpdate
+			behaviors += "  Behavior = RA3LiftObjectUpdate ModuleTag_RA3Lift\n";
+			behaviors += "    LiftVelocity = " + num(m.getFloat("LiftVelocity", 4)) + "\n";
+			behaviors += "    MaxElevation = " + num(m.getFloat("MaxElevationFromGround", 200)) + "\n";
+			behaviors += "    MaxTimeLifted = " + num(roundf(m.getFloat("MaxTimeLifted", 1) * 1000)) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("GrapplingHookUpdate"))
+		{
+			// (R5.10) the Apocalypse's harpoon pulls in what it hooks: RA3GrapplingHookUpdate
+			behaviors += "  Behavior = RA3GrapplingHookUpdate ModuleTag_RA3GrapplingHook\n";
+			behaviors += "    PullRate = " + num(m.getFloat("PullRate", 40)) + "\n";
+			if (const Asset *w1 = ref(m, "SingleFireWeapon", "WeaponTemplate"))
+				behaviors += "    SingleFireWeapon = " + weapon(*w1) + "\n";
+			if (const Asset *w2 = ref(m, "ContinuousFireWeapon", "WeaponTemplate"))
+				behaviors += "    ContinuousFireWeapon = " + weapon(*w2) + "\n";
+			behaviors += "    ContinuousFireWeaponDelay = " + num(roundf(m.getFloat("ContinuousFireWeaponDelay", 0.5f) * 1000)) + "\n";
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			if (!required.empty())
+				behaviors += "    RequiredStatus = " + required + "\n";
+			behaviors += "  End\n";
 		}
 		else if (m.isType("AttachUpdate"))
 		{

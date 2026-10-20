@@ -306,6 +306,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3AttachUpdate", 64, 32), // Red Alert 3 objects attaching to others (RA3AttachUpdate.h)
     ("RA3EjectPassengersUpdate", 32, 16), // Red Alert 3 passengers thrown out (RA3EjectPassengersUpdate.h)
     ("RA3TimeBeltUpdate", 16, 16), // Red Alert 3 Tanya's time belt (RA3TimeBeltUpdate.h)
+    ("RA3LiftObjectUpdate", 16, 16), // Red Alert 3 Yuriko's psychic crush (RA3LiftObjectUpdate.h)
+    ("RA3GrapplingHookUpdate", 32, 16), // Red Alert 3 the Apocalypse's harpoon (RA3GrapplingHookUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

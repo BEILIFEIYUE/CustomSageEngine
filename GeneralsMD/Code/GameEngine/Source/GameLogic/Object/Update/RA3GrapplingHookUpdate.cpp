@@ -1,0 +1,184 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3GrapplingHookUpdate.cpp -- the Apocalypse tank's harpoon (RA3GrapplingHookUpdate.h, R5.10)
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "Common/NameKeyGenerator.h"
+#include "Common/Xfer.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"
+
+#include <cmath>
+
+//-------------------------------------------------------------------------------------------------
+void RA3GrapplingHookUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "PullRate", INI::parseReal, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_pullRate) },
+		{ "SingleFireWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_singleFire) },
+		{ "ContinuousFireWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_continuousFire) },
+		{ "ContinuousFireWeaponDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_continuousDelay) },
+		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_requiredStatus) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3GrapplingHookUpdate::RA3GrapplingHookUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
+	m_victim(INVALID_ID), m_arrived(FALSE), m_nextGrind(0)
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3GrapplingHookUpdate::~RA3GrapplingHookUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3GrapplingHookUpdate *RA3GrapplingHookUpdate::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3GrapplingHookUpdate");
+	return obj ? static_cast<RA3GrapplingHookUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3GrapplingHookUpdate::allowed() const
+{
+	const RA3GrapplingHookUpdateModuleData *d = getRA3GrapplingHookUpdateModuleData();
+	if (getObject()->isEffectivelyDead())
+		return FALSE;
+	if (d->m_requiredStatus.empty())
+		return TRUE;
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (RA3WeaponStatuses::isOn(getObject(), st.str()))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GrapplingHookUpdate::hook( Object *victim )
+{
+	if (!victim || victim == getObject() || victim->isEffectivelyDead() || !allowed() || m_victim != INVALID_ID)
+		return;
+	if (victim->isKindOf(KINDOF_STRUCTURE) || victim->isKindOf(KINDOF_IMMOBILE))
+		return;
+	m_victim = victim->getID();
+	m_arrived = FALSE;
+	victim->setDisabled(DISABLED_HELD);
+	if (AIUpdateInterface *ai = victim->getAI())
+		ai->aiIdle(CMD_FROM_AI);
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GrapplingHookUpdate::release( Object *victim )
+{
+	if (victim)
+		victim->clearDisabled(DISABLED_HELD);
+	m_victim = INVALID_ID;
+	m_arrived = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3GrapplingHookUpdate::update()
+{
+	const RA3GrapplingHookUpdateModuleData *d = getRA3GrapplingHookUpdateModuleData();
+	Object *obj = getObject();
+	Object *victim = TheGameLogic->findObjectByID(m_victim);
+	if (!victim || victim->isEffectivelyDead() || !allowed())
+	{
+		release(victim);
+		return UPDATE_SLEEP_FOREVER;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Coord3D *me = obj->getPosition();
+	Coord3D pos = *victim->getPosition();
+	const Real dx = me->x - pos.x, dy = me->y - pos.y;
+	const Real dist = sqrtf(dx * dx + dy * dy);
+	const Real contact = obj->getGeometryInfo().getBoundingCircleRadius() + victim->getGeometryInfo().getBoundingCircleRadius();
+	if (!m_arrived)
+	{
+		// pulled in at PullRate a second
+		const Real step = d->m_pullRate / LOGICFRAMES_PER_SECOND;
+		if (dist - step > contact)
+		{
+			pos.x += dx / dist * step;
+			pos.y += dy / dist * step;
+			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			victim->setPosition(&pos);
+			return UPDATE_SLEEP_NONE;
+		}
+		m_arrived = TRUE;
+		if (d->m_singleFire)
+			TheWeaponStore->createAndForceFireTempWeapon(d->m_singleFire, obj, victim);
+		m_nextGrind = now;
+	}
+	if (d->m_continuousFire && now >= m_nextGrind)
+	{
+		TheWeaponStore->createAndForceFireTempWeapon(d->m_continuousFire, obj, victim);
+		m_nextGrind = now + (d->m_continuousDelay > 0 ? d->m_continuousDelay : 1);
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GrapplingHookUpdate::onDelete()
+{
+	release(TheGameLogic->findObjectByID(m_victim));
+	UpdateModule::onDelete();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GrapplingHookUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+	xfer->xferObjectID( &m_victim );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: the one hooked, whether it is in, the next grind */
+//-------------------------------------------------------------------------------------------------
+void RA3GrapplingHookUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferObjectID( &m_victim );
+	xfer->xferBool( &m_arrived );
+	xfer->xferUnsignedInt( &m_nextGrind );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GrapplingHookUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}

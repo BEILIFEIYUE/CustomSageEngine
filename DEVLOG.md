@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束；拿原版截图对照的修正（R3.12）进行中：（一）水面、（二）地形高度和海浪已完成。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级、姿态）已完成，R5.8（容纳）已完成，R5.9（技能）进行中（一、框架和切换类，二、开火类，三、日本变形单位，四、自身增益和冲锋类，五、附着，六、弹射乘客、时间腰带、贿赂已完成）；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束；拿原版截图对照的修正（R3.12）进行中：（一）水面、（二）地形高度和海浪已完成。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级、姿态）已完成，R5.8（容纳）已完成，R5.9（技能，常见类型：切换、开火、变形、自身增益、冲锋、附着、弹射乘客、时间腰带、贿赂）已完成，剩下的技能并入 R5.10（其余技能）进行中：（一）念力、鱼叉、燃烧瓶清驻军已完成；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -69,6 +69,20 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.10（一）：尤里子念力、天启鱼叉、燃烧瓶清驻军
+- **背景**：R5.9 已做完常见技能类型；没做的（伪装、波能炮提前发射、雅典娜护盾、谭雅 C4、磁力炸弹、航母无人机、吸取等）并入 R5.10。本步做三种"抓住目标"的武器。
+- **尤里子念力**（`StripMaxHealthPercentNugget` + `ActivateLiftObjectNugget`，她的 `LiftObjectUpdate`）：
+  - 武器效果 `Damage` 新增 `MaxHealthPercent`：伤害按目标最大血量的百分比算（念力每次 4%）；
+  - 新模块 `RA3LiftObjectUpdate`（`LiftVelocity` 每个红警 3 帧、`MaxElevation`、`MaxTimeLifted`）；新武器效果 `LiftObject`（`Lifetime`、`Filter`）：目标被抓住（`DISABLED_HELD`），慢慢升起，持续命中就一直举着，停火后缓缓放下；
+  - 简化：最多举到离地 25（再高引擎会把它当空中目标，地面武器打不到）。
+- **天启鱼叉**（切换技能打开 `GENERIC_TOGGLE_STATE` 后，武器的 `GrapplingHookNugget`，它的 `GrapplingHookUpdate`）：
+  - 新模块 `RA3GrapplingHookUpdate`（`PullRate` 每秒、`SingleFireWeapon`、`ContinuousFireWeapon`、`ContinuousFireWeaponDelay`、`RequiredStatus`）；新武器效果 `GrapplingHook`（`Filter`）；
+  - 命中后目标被抓住，以 `PullRate` 拉向天启，碰到后开一次碾碎武器，之后每 `ContinuousFireWeaponDelay` 开一次持续武器；目标死了或鱼叉关掉就放开。
+- **燃烧瓶清驻军**（`DamageContainedNugget`）：新武器效果 `DamageContained`（`Amount`、`Radius`、`MaxUnits`、`DamageType`、`DeathType`、`Filter`、`Inside`）：伤害命中点附近建筑里的乘客（燃烧瓶每次 50），有 `DelayTimeSeconds` 时延后生效。
+- **AI 估算伤害**：鱼叉、清驻军按 1 以上估；削血按 `AmountToStrip` × 1000 估（不然 AI 不用这些武器攻击）。
+- **新场景 `grapple.txt`**（12 项）：念力举起锤子坦克并在 220 帧内削死；鱼叉 60 帧内抓住守护者、拉近 100 以上、330 帧内碾死；燃烧瓶在 330 帧内烧死旅馆里的维和步兵。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`grapple` 和其余 23 个场景全部通过；137 个单位全部导入；4 张地图正常；`rust/memory` 测试通过（内存池 641 个）。
 
 ### 阶段 R5.9（六）：弹射乘客、谭雅时间腰带、间谍贿赂
 - **弹射乘客**（`EjectPassengersSpecialAbilityUpdate`：牛蛙的人肉炮、世纪轰炸机和苏联支援轰炸机的伞兵）：新模块 `RA3EjectPassengersUpdate`。

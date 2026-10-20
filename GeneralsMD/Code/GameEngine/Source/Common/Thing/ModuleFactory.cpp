@@ -155,6 +155,8 @@
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3TimeBeltUpdate.h"
+#include "GameLogic/Module/RA3LiftObjectUpdate.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -588,6 +590,8 @@ void ModuleFactory::init()
 	addModule( RA3AttachUpdate );
 	addModule( RA3EjectPassengersUpdate );
 	addModule( RA3TimeBeltUpdate );
+	addModule( RA3LiftObjectUpdate );
+	addModule( RA3GrapplingHookUpdate );
 
 }
 

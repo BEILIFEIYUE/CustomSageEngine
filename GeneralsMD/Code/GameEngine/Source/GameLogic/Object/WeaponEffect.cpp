@@ -36,7 +36,10 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -296,6 +299,7 @@ public:
 	DeathType m_deathType = DEATH_NORMAL;
 	WeaponObjectFilter m_filter;
 	std::vector<DamageScalar> m_scalars;
+	Real m_maxHealthFraction = 0;   ///< (R5.10, StripMaxHealthPercentNugget) a part of the victim's full health instead of Amount
 	// LineDamage
 	Bool m_line = FALSE;
 	Real m_width = 0;         ///< the line's width
@@ -337,6 +341,7 @@ public:
 			{ "OffsetAngle", INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_offsetAngle ) },
 			{ "LeadIn",      INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_leadIn ) },
 			{ "LeadOut",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_leadOut ) },
+			{ "MaxHealthPercent", INI::parsePercentToReal,            nullptr,       offsetof( DamageEffect, m_maxHealthFraction ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -382,9 +387,12 @@ public:
 		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *)
 		{
-			// falling linearly from Amount at MinRadius to TaperOff at Radius
+			// falling linearly from Amount at MinRadius to TaperOff at Radius; or a part of its full health (Yuriko's
+			// psychic crush, 4%)
 			Real amount = m_amount;
-			if (m_radius > 0.0f && m_taperOff >= 0.0f)
+			if (m_maxHealthFraction > 0.0f)
+				amount = victim->getBodyModule() ? victim->getBodyModule()->getMaxHealth() * m_maxHealthFraction : 0.0f;
+			else if (m_radius > 0.0f && m_taperOff >= 0.0f)
 			{
 				Real f = m_radius > m_minRadius ? (dist - m_minRadius) / (m_radius - m_minRadius) : 0.0f;
 				f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
@@ -950,6 +958,130 @@ public:
 	virtual void apply(const WeaponHit &) const override {}   // nothing reacts to incoming shots yet
 };
 
+// --- DamageContained: Red Alert 3's DamageContainedNugget: those inside what it hits (the molotov in a garrison) --
+class DamageContainedEffect : public WeaponEffect
+{
+public:
+	Real m_amount = 0;
+	Real m_radius = 0;
+	Int m_maxUnits = 100;
+	DamageType m_damageType = DAMAGE_EXPLOSION;
+	DeathType m_deathType = DEATH_NORMAL;
+	WeaponObjectFilter m_filter;       ///< which containers
+	WeaponObjectFilter m_inside;       ///< which of those inside (DamageObjectFilter)
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Amount",     INI::parseReal,                         nullptr,       offsetof( DamageContainedEffect, m_amount ) },
+			{ "Radius",     INI::parseReal,                         nullptr,       offsetof( DamageContainedEffect, m_radius ) },
+			{ "MaxUnits",   INI::parseInt,                          nullptr,       offsetof( DamageContainedEffect, m_maxUnits ) },
+			{ "DamageType", DamageTypeFlags::parseSingleBitFromINI, nullptr,       offsetof( DamageContainedEffect, m_damageType ) },
+			{ "DeathType",  INI::parseIndexList,                    TheDeathNames, offsetof( DamageContainedEffect, m_deathType ) },
+			{ "Filter",     parseFilter,                            nullptr,       offsetof( DamageContainedEffect, m_filter ) },
+			{ "Inside",     parseFilter,                            nullptr,       offsetof( DamageContainedEffect, m_inside ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "DamageContained"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *container, Real, Object *source, ObjectID creditID, const Coord3D *)
+		{
+			ContainModuleInterface *contain = container->getContain();
+			const ContainedItemsList *items = contain ? contain->getContainedItemsList() : nullptr;
+			if (!items)
+				return;
+			std::vector<Object *> hurt;
+			for (Object *o : *items)
+				if ((Int)hurt.size() < m_maxUnits && !o->isEffectivelyDead() && m_inside.matches(o, source))
+					hurt.push_back(o);
+			for (Object *o : hurt)
+			{
+				DamageInfo damageInfo;
+				damageInfo.in.m_damageType = m_damageType;
+				damageInfo.in.m_deathType = m_deathType;
+				damageInfo.in.m_sourceID = creditID;
+				damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
+				damageInfo.in.m_amount = m_amount * (hit.bonus ? hit.bonus->getField(WeaponBonus::DAMAGE) : 1.0f);
+				o->attemptDamage(&damageInfo);
+			}
+		});
+	}
+};
+
+// --- LiftObject: Red Alert 3's ActivateLiftObjectNugget: the shooter's RA3LiftObjectUpdate takes hold of the target --
+class LiftObjectEffect : public WeaponEffect
+{
+public:
+	UnsignedInt m_lifetime = 30;
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Lifetime", INI::parseDurationUnsignedInt, nullptr, offsetof( LiftObjectEffect, m_lifetime ) },
+			{ "Filter",   parseFilter,                   nullptr, offsetof( LiftObjectEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "LiftObject"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));
+		if (!lift)
+			return;
+		forEachVictim(hit, 0.0f, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			lift->lift(victim, m_lifetime + 1);
+		});
+	}
+};
+
+// --- GrapplingHook: Red Alert 3's GrapplingHookNugget: the shooter's RA3GrapplingHookUpdate hooks the target ------
+class GrapplingHookEffect : public WeaponEffect
+{
+public:
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Filter", parseFilter, nullptr, offsetof( GrapplingHookEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "GrapplingHook"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		RA3GrapplingHookUpdate *hook = RA3GrapplingHookUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));
+		if (!hook)
+			return;
+		forEachVictim(hit, 0.0f, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			hook->hook(victim);
+		});
+	}
+};
+
 // --- Attach: Red Alert 3's AttachNugget: the shooter onto the one it hits (its RA3AttachUpdate) -----------------
 class AttachEffect : public WeaponEffect
 {
@@ -1028,6 +1160,12 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<ParalyzeEffect>(ini);
 	if (stricmp(type, "Attach") == 0)
 		return parseInto<AttachEffect>(ini);
+	if (stricmp(type, "DamageContained") == 0)
+		return parseInto<DamageContainedEffect>(ini);
+	if (stricmp(type, "LiftObject") == 0)
+		return parseInto<LiftObjectEffect>(ini);
+	if (stricmp(type, "GrapplingHook") == 0)
+		return parseInto<GrapplingHookEffect>(ini);
 	if (stricmp(type, "LineDamage") == 0)
 	{
 		DamageEffect *e = new DamageEffect;

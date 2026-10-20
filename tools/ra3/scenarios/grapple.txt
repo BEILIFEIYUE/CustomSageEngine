@@ -1,0 +1,46 @@
+# Weapons that take hold (R5.10 (1)). Yuriko's psychic crush (StripMaxHealthPercentNugget: 4% of the full health a
+# shot; ActivateLiftObjectNugget with her LiftObjectUpdate: the target held and raised while she keeps at it); the
+# Apocalypse tank's harpoon (its toggle, then GrapplingHookNugget with its GrapplingHookUpdate: the vehicle pulled in at
+# 40 a second, crushed a second after it gets there); the conscripts' molotovs at a garrisoned building
+# (DamageContainedNugget: one of the infantry inside, 50 a hit).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn ya me JapanCommandoTech1 near start -420 200 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near ya 120 0 facing 180
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -420 -400 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near ap 220 0 facing 180
+0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0
+0: spawn e1 enemy AlliedAntiInfantryInfantry near h1 -150 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near h1 170 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: hm stop
+6: gt stop
+6: e1 enter h1
+every 30: report ya hm ap gt h1 e1 c1
+# Yuriko
+10: measure hm
+10: ya attack hm
+30: expect hm disabled HELD
+40: expect hm height > 10
+40: expect hm health < 550
+220: expect hm dead
+# the harpoon
+10: ap ability RA3_SpecialPower_Harpoon
+12: expect ap status GENERIC_TOGGLE_STATE
+12: ap attack gt
+12: measure gt
+60: expect gt disabled HELD
+100: expect gt moved > 40
+330: expect gt dead
+# the molotovs
+# (the Peacekeeper walks round to the door: inside by frame 90)
+90: expect h1 passengers = 1
+92: c1 ability RA3_SpecialPower_MolotovCocktail
+94: expect c1 status GENERIC_TOGGLE_STATE
+95: c1 attack h1
+330: expect e1 dead
+330: expect h1 passengers = 0
+335: quit

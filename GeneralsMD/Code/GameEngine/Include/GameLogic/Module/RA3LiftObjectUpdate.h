@@ -1,0 +1,76 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3LiftObjectUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's LiftObjectUpdate (Yuriko's psychic crush). Her
+// weapon's LiftObject effect (ActivateLiftObjectNugget) takes hold of its target for Lifetime, renewed by every shot:
+// held (it cannot move nor fire) and raised at LiftVelocity (a Red Alert 3 frame's, half of it each of ours), for at
+// most MaxTimeLifted; when she lets go it comes down as fast, unhurt (her SoftLandingWeapon's modifier: landing safely).
+// Ours goes no higher than 25 over the ground (Red Alert 3: MaxElevationFromGround, 200): above its locomotor's
+// AirborneTargetingHeight (30) it would be an air target, which her weapon does not take. One at a time.
+//
+//   Behavior = RA3LiftObjectUpdate ModuleTag_RA3Lift
+//     LiftVelocity = 4
+//     MaxElevation = 200
+//     MaxTimeLifted = 8000
+//   End
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "GameLogic/Module/UpdateModule.h"
+
+//-------------------------------------------------------------------------------------------------
+class RA3LiftObjectUpdateModuleData : public UpdateModuleData
+{
+public:
+	Real m_liftVelocity = 4.0f;         ///< per Red Alert 3 frame
+	Real m_maxElevation = 200.0f;
+	UnsignedInt m_maxTimeLifted = 240;  ///< frames
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3LiftObjectUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LiftObjectUpdate, "RA3LiftObjectUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3LiftObjectUpdate, RA3LiftObjectUpdateModuleData )
+
+public:
+	RA3LiftObjectUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's lift module, if it has one
+	static RA3LiftObjectUpdate *of(const Object *obj);
+
+	/// takes hold of it (or keeps holding it) for that many frames more (the LiftObject effect)
+	void lift(Object *victim, UnsignedInt lifetime);
+	ObjectID getLifted() const { return m_victim; }
+
+	virtual UpdateSleepTime update() override;
+	virtual void onDelete() override;
+
+private:
+	void letGo(Object *victim);
+
+	ObjectID m_victim;
+	UnsignedInt m_until;        ///< it holds it till then
+	UnsignedInt m_started;      ///< since then (MaxTimeLifted)
+	ObjectID m_lowering;        ///< the one it let go, coming down
+};

@@ -58,6 +58,13 @@
 //                 LaserDraw) to the target for a while; for the eye only (LaserId, Lifetime, OverShoot)
 //   Attach        Red Alert 3 AttachNugget: the shooter onto the one it hits, which Filter takes (its
 //                 RA3AttachUpdate: the terror drone into a vehicle, the burst drone onto one), R5.9
+//   DamageContained  Red Alert 3 DamageContainedNugget: Amount to at most MaxUnits of those inside (Inside: which) of
+//                 what it hits within Radius (Filter: which containers), R5.10
+//   LiftObject    Red Alert 3 ActivateLiftObjectNugget: the shooter's RA3LiftObjectUpdate holds the target for Lifetime
+//                 ms (Yuriko), R5.10
+//   GrapplingHook Red Alert 3 GrapplingHookNugget: the shooter's RA3GrapplingHookUpdate hooks the target (the
+//                 Apocalypse's harpoon), R5.10
+// (Damage's MaxHealthPercent: a part of the victim's full health instead of Amount, StripMaxHealthPercentNugget)
 //
 // In INI, inside a Weapon block:
 //   Effect = Damage
