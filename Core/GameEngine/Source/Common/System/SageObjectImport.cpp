@@ -2231,6 +2231,23 @@ std::string Importer::object(const Asset &go)
 			}
 			behaviors += "  End\n";
 		}
+		else if (m.isType("MagneticEffectUpdate"))
+		{
+			// (R5.10) the Assault destroyer's black hole armor: RA3MagneticEffectUpdate (what is around it drawn to it)
+			behaviors += "  Behavior = RA3MagneticEffectUpdate ModuleTag_RA3MagneticEffect\n";
+			behaviors += "    Radius = " + num(m.getFloat("Radius", 250)) + "\n";
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			if (!required.empty())
+				behaviors += "    RequiredStatus = " + required + "\n";
+			const TokenObject f = m.object("ObjectFilter");
+			if (f.valid())
+				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			const char *victimStatus = m.has("VictimStatusToSet") ? enumName(ObjectStatusNames, m.getInt("VictimStatusToSet")) : "MAGNETIZED";
+			if (victimStatus)
+				behaviors += std::string("    VictimStatus = ") + victimStatus + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("ShieldSphereUpdate"))
 		{
 			// (R5.10) the Athena cannon's shield: RA3ShieldSphereUpdate, switched on by the ActivateModuleSpecialPower naming it

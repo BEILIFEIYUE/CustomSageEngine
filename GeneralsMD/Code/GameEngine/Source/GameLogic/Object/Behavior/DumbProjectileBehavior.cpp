@@ -426,6 +426,18 @@ static Real shotFraction( ObjectID id, UnsignedInt salt )
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+void DumbProjectileBehavior::ra3Redirect( const Object *victim )
+{
+	if( !victim || m_victimID == victim->getID() || m_flightPath.empty() )
+		return;
+	m_victimID = victim->getID();
+	m_flightPathStart = *getObject()->getPosition();
+	victim->getGeometryInfo().getCenterPosition( *victim->getPosition(), m_flightPathEnd );
+	if( calcFlightPath( true ) )
+		m_currentFlightPathStep = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 {
 	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();

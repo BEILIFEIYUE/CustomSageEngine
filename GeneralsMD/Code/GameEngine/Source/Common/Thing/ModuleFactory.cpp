@@ -162,6 +162,7 @@
 #include "GameLogic/Module/RA3SweepDamageUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponCollide.h"
+#include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -602,6 +603,7 @@ void ModuleFactory::init()
 	addModule( RA3SweepDamageUpdate );
 	addModule( RA3ShieldSphereUpdate );
 	addModule( RA3FireWeaponCollide );
+	addModule( RA3MagneticEffectUpdate );
 
 }
 

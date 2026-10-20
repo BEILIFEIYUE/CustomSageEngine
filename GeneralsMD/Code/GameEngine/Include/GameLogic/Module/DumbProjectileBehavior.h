@@ -95,6 +95,9 @@ public:
 	virtual void projectileLaunchAtObjectOrPosition(const Object *victim, const Coord3D* victimPos, const Object *launcher, WeaponSlotType wslot, Int specificBarrelToUse, const WeaponTemplate* detWeap, const ParticleSystemTemplate* exhaustSysOverride) override;
 	virtual void projectileFireAtObjectOrPosition( const Object *victim, const Coord3D *victimPos, const WeaponTemplate *detWeap, const ParticleSystemTemplate* exhaustSysOverride ) override;
 	virtual Bool projectileHandleCollision( Object *other ) override;
+	/// OpenCNC (Red Alert 3, R5.10): from where it is now to that object instead (an Assault destroyer's black hole armor)
+	void ra3Redirect( const Object *victim );
+	ObjectID getVictimID() const { return m_victimID; }
 	virtual Bool projectileIsArmed() const override { return true; }
 	virtual ObjectID projectileGetLauncherID() const override { return m_launcherID; }
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) override {}

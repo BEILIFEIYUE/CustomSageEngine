@@ -1,0 +1,26 @@
+# The Assault destroyer's black hole armor (R5.10 (6)). Red Alert 3's MagneticEffectUpdate (RA3MagneticEffectUpdate):
+# while its toggle is on (GENERIC_TOGGLE_STATE), the enemy units within 200 that can attack it are made to
+# (MAGNETIZED while within) and enemy shots there turn to it. An enemy Stingray told to attack a Dolphin next to it
+# fires at the destroyer instead; once the armor is off, it is free again.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn ad me AlliedAntiNavyShipTech1 at 420 1880 facing 90
+0: spawn f1 me AlliedAntiNavalScout at 300 2100 facing 0
+0: spawn e1 enemy SovietAntiNavyShipTech1 at 420 2060 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report ad f1 e1
+10: ad ability RA3_SpecialPower_ToggleMagneticArmor
+12: expect ad status GENERIC_TOGGLE_STATE
+20: e1 attack f1
+40: expect e1 status MAGNETIZED
+150: expect f1 health = 300
+150: expect ad health < 1200
+# the armor off: the Stingray may do as it is told
+155: ad ability RA3_SpecialPower_ToggleMagneticArmor
+157: expect ad nostatus GENERIC_TOGGLE_STATE
+165: expect e1 nostatus MAGNETIZED
+170: e1 attack f1
+260: expect f1 health < 300
+265: quit
