@@ -51,12 +51,18 @@
 #include <WW3D2/assetmgr.h>
 #include <WW3D2/texture.h>
 #include "Common/GlobalData.h"
+#include "Common/MapObject.h"
+#include "Common/SageAssetManager.h"
 #include "Common/RandomValue.h"
 //#include "Common/GameFileSystem.h"
 #include "Common/FileSystem.h" // for LOAD_TEST_ASSETS
 #include "GameClient/TerrainRoads.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
 #include "W3DDevice/GameClient/HeightMap.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+#include "gfxprogram.h"
+#include <cstddef>
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
@@ -149,6 +155,71 @@ RoadType::~RoadType()
 	REF_PTR_RELEASE(m_roadTexture);
 	REF_PTR_RELEASE(m_vertexRoad);
 	REF_PTR_RELEASE(m_indexRoad);
+	RA3Render::destroyBuffer(m_ra3VertexBuffer);
+	RA3Render::destroyBuffer(m_ra3IndexBuffer);
+}
+
+/// OpenCNC: a vertex of a Red Alert 3 road (Terrain.fx, technique Road)
+struct RA3RoadVertex
+{
+	float x, y, z;
+	float nx, ny, nz;
+	unsigned diffuse;
+	float u, v;
+};
+
+//=============================================================================
+// RoadType initRA3
+//=============================================================================
+/** OpenCNC: this slot holds a Red Alert 3 road type. */
+//=============================================================================
+void RoadType::initRA3(Int id, const Sage::Asset *texture, const Sage::Asset *normalTexture)
+{
+	m_uniqueID = id;
+	m_ra3Texture = texture;
+	m_ra3NormalTexture = normalTexture;
+	m_numRoadVertices = 0;
+	m_numRoadIndices = 0;
+	RA3Render::destroyBuffer(m_ra3VertexBuffer);
+	RA3Render::destroyBuffer(m_ra3IndexBuffer);
+	m_ra3VertexBuffer = m_ra3IndexBuffer = 0;
+}
+
+//=============================================================================
+// RoadType uploadRA3
+//=============================================================================
+/** OpenCNC: the filled vertices and indices to the GPU, with the terrain's normal at each vertex.
+	The vertex colours (the engine's lighting) become white: Red Alert 3's road shader lights the
+	road itself; their alpha stays. */
+//=============================================================================
+void RoadType::uploadRA3(const VertexFormatXYZDUV1 *vb, Int numVertices, const GfxIndex *ib, Int numIndices)
+{
+	RA3Render::destroyBuffer(m_ra3VertexBuffer);
+	RA3Render::destroyBuffer(m_ra3IndexBuffer);
+	m_ra3VertexBuffer = m_ra3IndexBuffer = 0;
+	m_numRoadVertices = numVertices;
+	m_numRoadIndices = numIndices;
+	if (numVertices <= 0 || numIndices <= 0)
+		return;
+	std::vector<RA3RoadVertex> vertices((size_t)numVertices);
+	for (Int i = 0; i < numVertices; i++)
+	{
+		RA3RoadVertex &v = vertices[i];
+		v.x = vb[i].x;
+		v.y = vb[i].y;
+		v.z = vb[i].z;
+		Coord3D n = {0, 0, 1};
+		if (TheTerrainRenderObject)
+			TheTerrainRenderObject->getHeightMapHeight(v.x, v.y, &n);
+		v.nx = n.x;
+		v.ny = n.y;
+		v.nz = n.z;
+		v.diffuse = vb[i].diffuse | 0x00ffffff;
+		v.u = vb[i].u1;
+		v.v = vb[i].v1;
+	}
+	m_ra3VertexBuffer = RA3Render::createBuffer(vertices.data(), vertices.size() * sizeof(RA3RoadVertex));
+	m_ra3IndexBuffer = RA3Render::createBuffer(ib, (size_t)numIndices * sizeof(GfxIndex));
 }
 
 //=============================================================================
@@ -1623,6 +1694,14 @@ void W3DRoadBuffer::addMapObjects()
 				curRoad.m_widthInTexture = road->getRoadWidthInTexture();
 				curRoad.m_scale = road->getRoadWidth();
 				curRoad.m_uniqueID = road->getID();
+				found = TRUE;
+			}
+			else if (const RA3Road *ra3 = findRA3Road(pMapObj->getName()))
+			{
+				// OpenCNC: a Red Alert 3 road type (setupRA3Roads)
+				curRoad.m_widthInTexture = ra3->widthInTexture;
+				curRoad.m_scale = ra3->width;
+				curRoad.m_uniqueID = ra3->id;
 				found = TRUE;
 			}
 #ifdef LOAD_TEST_ASSETS
@@ -3198,6 +3277,8 @@ void W3DRoadBuffer::loadRoads()
 	}
 	// Free any existing road segments.
 	clearAllRoads();
+	if (TheGlobalData->m_ra3Only)
+		setupRA3Roads();
 	//Int ticks = ::GetTickCount();
 	addMapObjects();
 	updateCountsAndFlags();
@@ -3323,6 +3404,12 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
 	}
 	m_updateBuffers = false;
 
+	if (!m_ra3Roads.empty() && !wireframe) {
+		drawRA3Roads(camera, loadBuffers);
+		m_curRoadType = 0;
+		return;
+	}
+
 	for (stacking=0; stacking <= maxStacking; stacking++) {
 		for (i=0; i<m_maxRoadTypes; i++) {
 			if (stacking != m_roadTypes[i].getStacking()) {
@@ -3390,4 +3477,117 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
 	m_curRoadType = 0;
 }
 
+//=============================================================================
+// OpenCNC: Red Alert 3 roads
+//=============================================================================
+/** The road types of the map: the distinct names of its road objects, each a Road asset
+	(Texture, NormalTexture, RoadWidth, RoadWidthInTexture, Priority), in the road type slots
+	(the engine's own road types, from INI, are not used in Red Alert 3 mode). The geometry
+	(segments, curves, joins) is the engine's; drawRA3Roads draws it with Terrain.fx. */
+//=============================================================================
+void W3DRoadBuffer::setupRA3Roads()
+{
+	m_ra3Roads.clear();
+	if (!m_roadTypes || !TheSageAssetManager)
+		return;
+	Int firstSlot = 0;
+	for (TerrainRoadType *road = TheTerrainRoads->firstRoad(); road; road = TheTerrainRoads->nextRoad(road))
+		firstSlot++;
+	for (MapObject *o = MapObject::getFirstMapObject(); o; o = o->getNext())
+	{
+		if (!o->getFlag(FLAG_ROAD_POINT1) || TheTerrainRoads->findRoad(o->getName()) || findRA3Road(o->getName()))
+			continue;
+		if (firstSlot + (Int)m_ra3Roads.size() >= m_maxRoadTypes)
+			break;
+		// Road: BaseAssetType (4 bytes), Texture, NormalTexture (references), RoadWidth,
+		// RoadWidthInTexture, Priority
+		const Sage::Asset *a = TheSageAssetManager->find("Road", o->getName().str());
+		if (!a || !a->data || a->size < 24)
+		{
+			DEBUG_LOG(("Red Alert 3 road %s: no Road asset", o->getName().str()));
+			fprintf(stderr, "[ra3roads] road %s: no Road asset\n", o->getName().str());
+			continue;
+		}
+		RA3Road r;
+		r.name = o->getName();
+		memcpy(&r.width, a->data + 12, 4);
+		memcpy(&r.widthInTexture, a->data + 16, 4);
+		r.slot = firstSlot + (Int)m_ra3Roads.size();
+		r.id = 100000 + r.slot;     // (apart from the ids of INI road types)
+		const Sage::Asset *texture = a->reference(4), *normal = a->reference(8);
+		m_roadTypes[r.slot].initRA3(r.id, texture, normal);
+		m_ra3Roads.push_back(r);
+		fprintf(stderr, "[ra3roads] road %s: width %.1f (%.2f of the texture), texture %s, normal map %s, at %.0f %.0f\n", r.name.str(),
+		        r.width, r.widthInTexture, texture ? texture->instanceName() : "-", normal ? normal->instanceName() : "-",
+		        o->getLocation()->x, o->getLocation()->y);
+	}
+	fflush(stderr);
+}
 
+const W3DRoadBuffer::RA3Road *W3DRoadBuffer::findRA3Road(const AsciiString &name) const
+{
+	for (const RA3Road &r : m_ra3Roads)
+		if (r.name == name)
+			return &r;
+	return nullptr;
+}
+
+/** The visible segments of the current road type, as loadRoadsInVertexAndIndexBuffers fills them,
+	into GPU buffers for the Red Alert 3 shader. */
+void W3DRoadBuffer::loadRA3RoadsInBuffers()
+{
+	if (!m_initialized)
+		return;
+	m_curNumRoadVertices = 0;
+	m_curNumRoadIndices = 0;
+	std::vector<VertexFormatXYZDUV1> vb((size_t)m_maxRoadVertex + 4);
+	std::vector<GfxIndex> ib((size_t)m_maxRoadIndex + 4);
+	for (TCorner corner = SEGMENT; corner < NUM_JOINS; corner = (TCorner)(corner+1))
+		for (Int curRoad = 0; curRoad < m_numRoads; curRoad++)
+			if (m_roads[curRoad].m_type == corner)
+				loadRoadSegment(ib.data(), vb.data(), &m_roads[curRoad]);
+	m_roadTypes[m_curRoadType].uploadRA3(vb.data(), m_curNumRoadVertices, ib.data(), m_curNumRoadIndices);
+}
+
+/** Terrain.fx, technique Road (blended over the terrain, lit with the map's terrain lights, the
+	road's normal map); in the engine's stacking order. */
+void W3DRoadBuffer::drawRA3Roads(CameraClass *camera, Bool loadBuffers)
+{
+	Int maxStacking = 0;
+	for (Int i = 0; i < m_maxRoadTypes; i++)
+		if (m_roadTypes[i].getStacking() > maxStacking)
+			maxStacking = m_roadTypes[i].getStacking();
+	RA3Render::View view;
+	RA3TerrainRender::makeView(camera, view);
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(RA3RoadVertex, x)},
+		{"NORMAL0", VK8_ATTR_FLOAT3, offsetof(RA3RoadVertex, nx)},
+		{"COLOR0", VK8_ATTR_UBYTE4N, offsetof(RA3RoadVertex, diffuse)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(RA3RoadVertex, u)},
+	};
+	for (Int stacking = 0; stacking <= maxStacking; stacking++)
+		for (const RA3Road &road : m_ra3Roads)
+		{
+			const Int i = road.slot;
+			RoadType &type = m_roadTypes[i];
+			if (type.getStacking() != stacking)
+				continue;
+			m_curUniqueID = type.getUniqueID();
+			m_curRoadType = i;
+			if (loadBuffers)
+				loadRA3RoadsInBuffers();
+			if (type.getNumIndices() == 0 || !type.getRA3VertexBuffer() || !type.getRA3IndexBuffer())
+				continue;
+			RA3Render::EffectDraw fx;
+			if (!fx.begin("Terrain", "Road", view, true))
+				return;
+			fx.set("HasShadow", 0.0f);
+			fx.texture("Terrain.BaseTexture", RA3Render::assetTexture(type.getRA3Texture()));
+			// (no normal map: flat, no gloss)
+			fx.texture("Terrain.NormalTexture", type.getRA3NormalTexture() ? RA3Render::assetTexture(type.getRA3NormalTexture())
+			                                                                : RA3Render::solidTexture(0x008080FFu));
+			fx.depthBias(1);
+			fx.draw(ATTRIBUTES, 4, sizeof(RA3RoadVertex), type.getRA3VertexBuffer(), type.getNumVertices(),
+			        type.getRA3IndexBuffer(), type.getNumIndices(), sizeof(GfxIndex));
+		}
+}

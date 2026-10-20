@@ -29,12 +29,15 @@
 #include "Common/SageW3D.h"
 
 #include "gfxprogram.h"
+#include "gfx_support.h"
+#include "WW3D2/texture.h"
 
 #include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -236,6 +239,8 @@ const GfxProgramApi *g_api = nullptr;
 bool g_failed = false;          // the backend offers no programs: stop trying
 bool g_gammaOut = true;
 Environment g_environment;      // setEnvironment
+VK8_Texture g_shroudTexture = 0; // setShroud
+float g_shroud[4] = {1, 1, 0, 0};
 
 void say(const char *fmt, ...)
 {
@@ -1065,6 +1070,8 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 			}
 		}
 	}
+	if (g_shroudTexture)
+		regs.set(findParam(e, nullptr, "Terrain.Shroud", nullptr), g_shroud, 4);
 	const bool cloudOn = env.cloudTexture && lights.count && lights.direction[0][2] > 0.05f;
 	if (cloudOn)
 		if (const RA3FX::Param *cloud = findParam(e, nullptr, "Terrain.Cloud", nullptr))
@@ -1098,6 +1105,8 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 		const Lights &l = terrainLights ? env.terrain : env.objects;
 		return l.count ? lightSpaceCube(env.environmentMap, l.direction[0]) : texture(env.environmentMap);
 	}
+	if (strcmp(bind, "Terrain.Shroud.Texture") == 0)
+		return g_shroudTexture;
 	return strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? texture(env.cloudTexture) : 0)
 	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? texture(env.macroTexture) : 0;
 }
@@ -1286,6 +1295,7 @@ struct EffectDraw::Impl
 	bool terrainLights = false;
 	int depthBias = 0;
 	VK8_Texture textures[VK8_MAX_PROGRAM_SAMPLERS] = {};
+	std::vector<std::pair<std::string, std::array<float, 4>>> inputs;   // values for inputs the vertices lack
 };
 
 EffectDraw::EffectDraw() : m_impl(new Impl)
@@ -1358,6 +1368,12 @@ void EffectDraw::setMatrix(const char *nameBindOrSemantic, const Mat &m, int col
 			p = findParam(*e, nullptr, nullptr, nameBindOrSemantic);
 		m_impl->regs.setMatrix(p, m, columns);
 	}
+}
+
+void EffectDraw::input(const char *semantic, float x, float y, float z, float w)
+{
+	if (semantic)
+		m_impl->inputs.push_back(std::make_pair(std::string(semantic), std::array<float, 4>{{x, y, z, w}}));
 }
 
 void EffectDraw::depthBias(int steps)
@@ -1444,6 +1460,9 @@ bool EffectDraw::draw(const Attribute *attributes, unsigned attributeCount, unsi
 			c.location = v.inputs[i].location;
 			const float one = _strnicmp(v.inputs[i].semantic, "COLOR", 5) == 0 ? 1.0f : 0.0f;
 			c.value[0] = c.value[1] = c.value[2] = c.value[3] = one;
+			for (const auto &in : m.inputs)
+				if (_stricmp(in.first.c_str(), v.inputs[i].semantic) == 0)
+					memcpy(c.value, in.second.data(), sizeof(c.value));
 		}
 	}
 	d.topology = VK8_TOPOLOGY_TRIANGLE_LIST;
@@ -1503,6 +1522,36 @@ void destroyTexture(unsigned long long texture)
 		g_api->DestroyTexture(texture);
 }
 
+unsigned long long solidTexture(uint32_t argb)
+{
+	static std::map<uint32_t, VK8_Texture> made;
+	auto it = made.find(argb);
+	if (it != made.end())
+		return it->second;
+	// a 1 x 1 A8R8G8B8 DDS
+	uint8_t dds[128 + 4] = {};
+	auto put = [&](size_t off, uint32_t v) { memcpy(dds + off, &v, 4); };
+	memcpy(dds, "DDS ", 4);
+	put(4, 124);
+	put(8, 0x1 | 0x2 | 0x4 | 0x1000);
+	put(12, 1);
+	put(16, 1);
+	put(28, 1);
+	put(76, 32);
+	put(80, 0x41);
+	put(88, 32);
+	put(92, 0x00ff0000);
+	put(96, 0x0000ff00);
+	put(100, 0x000000ff);
+	put(104, 0xff000000);
+	put(108, 0x1000);
+	put(128, argb);     // (B, G, R, A in memory)
+	const VK8_Texture t = ready() ? ddsTexture(dds, sizeof(dds), "solid colour") : 0;
+	if (t)
+		made[argb] = t;
+	return t;
+}
+
 unsigned long long assetTexture(const Sage::Asset *a)
 {
 	return ready() && a ? texture(a) : 0;
@@ -1552,6 +1601,25 @@ void setEnvironment(const Environment &env)
 const Environment &environment()
 {
 	return g_environment;
+}
+
+void setShroud(unsigned long long vk8Texture, const float scaleUV_offsetUV[4])
+{
+	static bool logged = false;
+	if (vk8Texture && !logged)
+	{
+		logged = true;
+		say("shroud: texture %llx, uv = (xy + %.0f %.0f) * %g %g", (unsigned long long)vk8Texture, scaleUV_offsetUV[2],
+		    scaleUV_offsetUV[3], scaleUV_offsetUV[0], scaleUV_offsetUV[1]);
+	}
+	g_shroudTexture = vk8Texture;
+	if (vk8Texture && scaleUV_offsetUV)
+		memcpy(g_shroud, scaleUV_offsetUV, sizeof(g_shroud));
+}
+
+unsigned long long engineTexture(TextureClass *texture)
+{
+	return texture ? vk8s::VulkanHandle(texture->Peek_Gfx_Base_Texture()) : 0;
 }
 
 int Model::pivotIndex(const std::string &nameOrHash) const

@@ -58,6 +58,8 @@
 #include "Common/FileSystem.h" // for LOAD_TEST_ASSETS
 #include "Lib/BaseType.h"
 #include "Common/GameType.h"
+
+#include <vector>
 #include "Common/AsciiString.h"
 
 //-----------------------------------------------------------------------------
@@ -147,10 +149,26 @@ public:
 	void updateSegLighting();
 } ;
 
+namespace Sage { struct Asset; }
+
 class RoadType {
 public:
 	RoadType();
 	~RoadType();
+	/// OpenCNC: a Red Alert 3 road (Road asset), drawn with Terrain.fx's Road technique: its
+	/// textures, and its vertices copied to the GPU after each (re)fill
+	void initRA3(Int id, const Sage::Asset *texture, const Sage::Asset *normalTexture);
+	void uploadRA3(const VertexFormatXYZDUV1 *vb, Int numVertices, const GfxIndex *ib, Int numIndices);
+	const Sage::Asset *getRA3Texture() const {return m_ra3Texture;}
+	const Sage::Asset *getRA3NormalTexture() const {return m_ra3NormalTexture;}
+	unsigned long long getRA3VertexBuffer() const {return m_ra3VertexBuffer;}
+	unsigned long long getRA3IndexBuffer() const {return m_ra3IndexBuffer;}
+protected:
+	const Sage::Asset *m_ra3Texture = nullptr;
+	const Sage::Asset *m_ra3NormalTexture = nullptr;
+	unsigned long long m_ra3VertexBuffer = 0;
+	unsigned long long m_ra3IndexBuffer = 0;
+public:
 protected:
 	TextureClass *m_roadTexture;	///<Roads texture
 	GfxVertexBufferClass	*m_vertexRoad;	///<Road vertex buffer.
@@ -232,6 +250,21 @@ protected:
 	Int			m_curNumRoadIndices;	///<Number of indices used in current road type;
 
 	Bool m_updateBuffers; ///< If true, update the vertex buffers.
+
+	/// OpenCNC: the road types of a Red Alert 3 map (Road assets, by the road objects' names)
+	struct RA3Road
+	{
+		AsciiString name;
+		Real width;
+		Real widthInTexture;
+		Int id;
+		Int slot;           ///< in m_roadTypes (after the INI road types)
+	};
+	std::vector<RA3Road> m_ra3Roads;
+	void setupRA3Roads();
+	const RA3Road *findRA3Road(const AsciiString &name) const;
+	void loadRA3RoadsInBuffers();
+	void drawRA3Roads(CameraClass *camera, Bool loadBuffers);
 
 	void addMapObjects();
 	void addMapObject(RoadSegment *pRoad, Bool updateTheCounts);

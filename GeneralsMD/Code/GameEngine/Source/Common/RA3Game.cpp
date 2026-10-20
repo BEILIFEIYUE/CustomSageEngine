@@ -38,6 +38,7 @@
 #include "Common/GameAudio.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/SageObjectImport.h"
+#include "Common/SageW3D.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -1072,6 +1073,34 @@ bool g_mapReported = false;
 void reportMap()
 {
 	say("map report: %s (%u ms after the import)", TheGlobalData->m_mapName.str(), (unsigned)(GetTickCount() - g_mapPrepared));
+	// RA3_SCAN_EFFECTS=1: the effects the meshes of the map's own streams use (=all: of every
+	// stream), with a few meshes each (#technique); to see which effects still need converting
+	if (getenv("RA3_SCAN_EFFECTS") && TheSageAssetManager)
+	{
+		std::map<std::string, std::pair<unsigned, std::string>> effects;
+		for (Sage::AssetStream *st : TheSageAssetManager->database().streams())
+		{
+			std::string n = st->getName();
+			std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+			if (n.find("maps") == std::string::npos && strcmp(getenv("RA3_SCAN_EFFECTS"), "all") != 0)
+				continue;
+			for (size_t i = 0; i < st->getAssetCount(); ++i)
+			{
+				const Sage::Asset &a = st->getAsset(i);
+				if (!a.data || a.lazySource || strncmp(a.name, "W3DMesh:", 8) != 0)
+					continue;
+				Sage::W3DMeshData m;
+				std::string err;
+				if (!Sage::readMesh(a, m, err))
+					continue;
+				std::pair<unsigned, std::string> &e = effects[m.shaderName];
+				if (e.first++ < 12)
+					e.second += std::string(" ") + a.instanceName() + "#" + std::to_string(m.techniqueIndex);
+			}
+		}
+		for (const auto &e : effects)
+			say("  meshes with %s: %u:%s", e.first.c_str(), e.second.first, e.second.second.c_str());
+	}
 	Region3D ext;
 	TheTerrainLogic->getExtent(&ext);
 	say("  playable area %.0f x %.0f", ext.hi.x - ext.lo.x, ext.hi.y - ext.lo.y);
@@ -1099,13 +1128,18 @@ void reportMap()
 	    TheTerrainLogic->isUnderwater(probe.x, probe.y, &waterZ) ? "under water" : "dry");
 
 	std::map<std::string, int> missing, known;
-	int objects = 0, waypoints = 0;
+	int objects = 0, waypoints = 0, roadPoints = 0;
 	for (MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
 	{
 		++objects;
 		if (m->isWaypoint())
 		{
 			++waypoints;
+			continue;
+		}
+		if (m->getFlags() & FLAG_ROAD_FLAGS)
+		{
+			++roadPoints;     // (the ends of road pieces: Road assets, drawn by the road buffer)
 			continue;
 		}
 		if (m->getThingTemplate())
@@ -1116,8 +1150,8 @@ void reportMap()
 	int missingCount = 0;
 	for (const auto &kv : missing)
 		missingCount += kv.second;
-	say("  map objects: %d (%d waypoints, %d with a definition, %d without, %u kinds)", objects, waypoints,
-	    objects - waypoints - missingCount, missingCount, (unsigned)missing.size());
+	say("  map objects: %d (%d waypoints, %d road points, %d with a definition, %d without, %u kinds)", objects, waypoints,
+	    roadPoints, objects - waypoints - roadPoints - missingCount, missingCount, (unsigned)missing.size());
 	std::vector<std::pair<int, std::string>> top;
 	for (const auto &kv : missing)
 		top.push_back(std::make_pair(kv.second, kv.first));

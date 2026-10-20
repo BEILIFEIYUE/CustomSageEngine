@@ -49,6 +49,8 @@
 #include <string>
 #include <vector>
 
+class TextureClass;
+
 namespace Sage
 {
 struct Asset;
@@ -158,6 +160,12 @@ struct Environment
 };
 void setEnvironment(const Environment &env);
 const Environment &environment();
+/// The shroud (fog of war) the effects darken with (Terrain.Shroud, Terrain.Shroud.Texture): the
+/// engine's shroud texture (0: none) and where it lies, uv = (world xy + offsetUV) * scaleUV
+/// (scaleU, scaleV, offsetU, offsetV); set each frame before the terrain.
+void setShroud(unsigned long long vk8Texture, const float scaleUV_offsetUV[4]);
+/// the GPU texture of an engine texture (0 when it has none)
+unsigned long long engineTexture(TextureClass *texture);
 
 /// One attribute of geometry a caller builds: the shader input it feeds ("POSITION0", "NORMAL0",
 /// "TEXCOORD1"...), its format (VK8_AttributeFormat in vk8_core.h) and its offset in a vertex.
@@ -191,6 +199,8 @@ public:
 	/// a material's constants (a W3DMesh's FXShader): values by parameter name, textures by the
 	/// sampler's texture parameter
 	void constants(const Sage::ShaderConstant *constants, size_t count);
+	/// the value of a shader input ("NORMAL0") the vertices do not have (otherwise 0, colours 1)
+	void input(const char *semantic, float x, float y, float z, float w);
 	/// draws a little closer than they are (steps of 4 units of the depth buffer): geometry drawn
 	/// again over itself by another shader, which may come out at a slightly different depth
 	void depthBias(int steps);
@@ -206,6 +216,8 @@ private:
 	EffectDraw &operator=(const EffectDraw &) = delete;
 };
 
+/// a 1 x 1 texture of one colour (0xAARRGGBB), made once
+unsigned long long solidTexture(uint32_t argb);
 /// the GPU texture of a Texture asset (loaded once; 0 when it cannot be read)
 unsigned long long assetTexture(const Sage::Asset *texture);
 /// an environment cube map turned into "light space" (its +Z towards the light, as Red Alert 3

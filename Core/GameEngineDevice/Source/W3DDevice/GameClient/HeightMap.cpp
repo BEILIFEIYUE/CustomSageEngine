@@ -82,6 +82,7 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 #include "WW3D2/gfxwrapper.h"
 #include "WW3D2/light.h"
@@ -2023,6 +2024,25 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 	}
 
+	// OpenCNC: Red Alert 3's effects darken with the shroud themselves (Terrain.Shroud): the
+	// engine's shroud texture, laid as the engine's shroud pass lays it (ShroudTextureShader)
+	if (TheGlobalData->m_ra3Only && !ShaderClass::Is_Backface_Culling_Inverted())
+	{
+		unsigned long long shroudTexture = 0;
+		float shroudUV[4] = {1, 1, 0, 0};
+		if (m_shroud && rinfo.Additional_Pass_Count() && m_shroud->getShroudTexture() &&
+		    m_shroud->getTextureWidth() > 0 && m_shroud->getTextureHeight() > 0)
+		{
+			const Real cellW = m_shroud->getCellWidth(), cellH = m_shroud->getCellHeight();
+			shroudUV[0] = 1.0f / (cellW * m_shroud->getTextureWidth());
+			shroudUV[1] = 1.0f / (cellH * m_shroud->getTextureHeight());
+			shroudUV[2] = -m_shroud->getDrawOriginX() + cellW;
+			shroudUV[3] = -m_shroud->getDrawOriginY() + cellH;
+			shroudTexture = RA3Render::engineTexture(m_shroud->getShroudTexture());
+		}
+		RA3Render::setShroud(shroudTexture, shroudUV);
+	}
+
 	// OpenCNC: a Red Alert 3 map's terrain is drawn with Red Alert 3's own terrain shader
 	// (RA3/RA3TerrainRender.h): its tiles, blends, normal maps and lights. Not in reflections.
 	const Bool ra3Terrain = TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures &&
@@ -2125,7 +2145,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		if (TheTerrainTracksRenderObjClassSystem)
 			TheTerrainTracksRenderObjClassSystem->flush();
 
-		if (m_shroud && rinfo.Additional_Pass_Count())
+		if (m_shroud && rinfo.Additional_Pass_Count() && !ra3Terrain)    // (Red Alert 3: in its effects)
 		{
 			rinfo.Peek_Additional_Pass(0)->Install_Materials();
 			renderTerrainPass(&rinfo.Camera);
