@@ -1,0 +1,27 @@
+# The Athena cannon's shield (R5.10 (4)). Red Alert 3's ShieldSphereUpdate, switched on by its ActivateModuleSpecialPower
+# (RA3ShieldSphereUpdate): for 20 s a sphere around it (growing from 50 to 200 in a second) takes what comes from outside
+# (up to 2000) to the allied infantry, vehicles and buildings inside it; what is fired from inside it still hurts. While
+# it is up the Athena has GENERIC_TOGGLE_STATE.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn at me AlliedAntiStructureVehicle near start -420 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near at 0 150 facing 90
+0: spawn e1 enemy SovietAntiInfantryInfantry near c1 0 140 facing 270
+0: spawn c2 me SovietAntiInfantryInfantry near at 0 -100 facing 0
+0: spawn e2 enemy SovietAntiInfantryInfantry near at 100 -100 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+every 60: report at c1 e1 c2 e2
+10: at ability RA3_SpecialPower_ToggleShieldSphere
+12: expect at status GENERIC_TOGGLE_STATE
+40: e1 attack c1
+40: e2 attack c2
+# from outside: nothing; from inside: as ever
+150: expect c1 health = 100
+150: expect c2 health < 100
+# 20 s later it is down
+640: expect at nostatus GENERIC_TOGGLE_STATE
+720: expect c1 health < 100
+725: quit

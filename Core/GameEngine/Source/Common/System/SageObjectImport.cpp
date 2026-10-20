@@ -2134,6 +2134,52 @@ std::string Importer::object(const Asset &go)
 			}
 			behaviors += "  End\n";
 		}
+		else if (m.isType("ShieldSphereUpdate"))
+		{
+			// (R5.10) the Athena cannon's shield: RA3ShieldSphereUpdate, switched on by the ActivateModuleSpecialPower naming it
+			// (its Modules' ModuleId; the only one, if none names it)
+			uint32_t spId = 0;
+			int activators = 0;
+			uint32_t onlyOne = 0;
+			for (const TokenObject &a : t.list("Behaviors"))
+				if (a.isType("ActivateModuleSpecialPower"))
+				{
+					++activators;
+					onlyOne = refId(a, "SpecialPowerTemplate", "SpecialPowerTemplate");
+					for (const TokenObject &mod : a.list("Modules"))
+						if (m.getU32("id") != 0 && mod.getU32("ModuleId") == m.getU32("id"))
+							spId = onlyOne;
+				}
+			if (!spId && activators == 1)
+				spId = onlyOne;
+			if (!spId)
+				res.skipped.push_back("Behaviors/ShieldSphereUpdate (nothing switches it on)");
+			else
+			{
+				behaviors += "  Behavior = RA3ShieldSphereUpdate ModuleTag_RA3ShieldSphere\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    RadiusMin = " + num(m.getFloat("RadiusMin", 10)) + "\n";
+				behaviors += "    RadiusMax = " + num(m.getFloat("RadiusMax", 40)) + "\n";
+				behaviors += "    Duration = " + num(roundf(m.getFloat("Duration", 10) * 1000)) + "\n";
+				behaviors += "    MaxDamage = " + num(m.getFloat("MaxDamage", 0)) + "\n";
+				const std::string notAbsorbed = flagNames(m.getFlags("DamageTypesNotToAbsorb", 4), DamageTypeNames);
+				if (!notAbsorbed.empty())
+					behaviors += "    NotAbsorbed = " + notAbsorbed + "\n";
+				const std::string status = flagNames(m.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!status.empty())
+					behaviors += "    Status = " + status + "\n";
+				// (ShieldSphereUpdateOptionFlag: ALLOW_ALLIES_PROJECTTILE_GOTHROUGH, its only one)
+				if (flagSet(m.getFlags("Options", 1), 0))
+					behaviors += "    AlliesPass = Yes\n";
+				const TokenObject f = m.object("ObjectFilter");
+				if (f.valid())
+					behaviors += "    Filter = " + objectFilter(f) + "\n";
+				const TokenObject inside = m.object("IgnoreInsideToInsideCheck");
+				if (inside.valid())
+					behaviors += "    InsideFilter = " + objectFilter(inside) + "\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("SpecialDisguiseUpdate"))
 		{
 			// (R5.10) disguises: the engine's (a StealthUpdate with DisguisesAsTeam) and when, RA3DisguiseUpdate. At an object

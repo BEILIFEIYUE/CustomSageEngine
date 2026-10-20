@@ -311,6 +311,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3DisguiseUpdate", 16, 16), // Red Alert 3 disguises (RA3DisguiseUpdate.h)
     ("RA3InvisibilityBroadcastUpdate", 16, 16), // Red Alert 3 the Mirage tank's field (RA3InvisibilityBroadcastUpdate.h)
     ("RA3SweepDamageUpdate", 16, 16), // Red Alert 3 the Dolphin's sonar, the Stingray's nova (RA3SweepDamageUpdate.h)
+    ("RA3ShieldSphereUpdate", 16, 16), // Red Alert 3 the Athena cannon's shield (RA3ShieldSphereUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

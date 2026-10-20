@@ -87,6 +87,7 @@
 #include "GameLogic/Module/OverchargeBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -1912,6 +1913,9 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 		if (damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
 		{
 			if (pool->has(RA3AttributeModifierPool::INVULNERABLE))
+				return;
+			// (R5.10) an Athena cannon's shield around it takes what comes from outside
+			if (RA3ShieldSphereUpdate::absorbs(this, damageInfo))
 				return;
 			damageInfo->in.m_amount *= pool->multiplier(RA3AttributeModifierPool::ARMOR);
 		}
