@@ -187,6 +187,13 @@ const char* const ArmorSetFlags::s_bitNameList[] =
 	"SECOND_LIFE",
 	"CRATE_UPGRADE_ONE",
 	"CRATE_UPGRADE_TWO",
+	"PLAYER_UPGRADE_2",
+	"PLAYER_UPGRADE_3",
+	"AIRBORNE",
+	"SECONDARY_DAMAGE",
+	"SHRINK_EFFECT",
+	"IN_SPIDER_HOLE",
+	"SHIELDBODY_ENABLED",
 
 	nullptr
 };

@@ -264,6 +264,27 @@ void RA3AttributeModifierPool::apply()
 	}
 	m_conditionsSet = conditions;
 
+	// armor set conditions (ArmorSetType; 0 is INVALID): those the engine has
+	ArmorSetFlags armor;
+	for (const Active &a : m_active)
+		if (a.data->armorSetType > 0)
+			if (const char *name = Sage::enumName(Sage::ArmorSetNames, a.data->armorSetType))
+			{
+				const Int bit = ArmorSetFlags::getSingleBitFromName(name);
+				if (bit >= 0)
+					armor.set(bit);
+			}
+	if (BodyModuleInterface *body = obj->getBodyModule())
+		for (Int i = 0; i < ARMORSET_COUNT; ++i)
+		{
+			const Bool on = armor.test(i), mine = m_armorSetsSet.test(i);
+			if (on && !mine)
+				body->setArmorSetFlag((ArmorSetType)i);
+			else if (!on && mine)
+				body->clearArmorSetFlag((ArmorSetType)i);
+		}
+	m_armorSetsSet = armor;
+
 	// full health, vision, shroud clearing: in proportion
 	const Real health = multiplier(HEALTH_MULT);
 	if (health != m_healthMult && health > 0.0f)

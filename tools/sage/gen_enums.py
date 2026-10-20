@@ -32,6 +32,7 @@ ENUMS = [
     ('AttributeType', 'AttributeType'),
     ('AttributeModifierCategory', 'AttributeModifierCategoryType'),
     ('DisabledType', 'DisabledBitFlags'),
+    ('ArmorSet', 'ArmorSetBitFlags'),
 ]
 
 

@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）已完成，R5.5（装甲、血量）进行中；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）已完成，R5.6（移动）进行中；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,17 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.5：护甲和生命
+- **受损阈值**：红警 3 每个 `ActiveBody` 的 `MaxHealthDamagedPercentage` / `MaxHealthReallyDamagedPercentage` 默认是 66.67% / 33.33%，数据里没有单位改过。所以 RA3Base `GameData.ini` 的全局阈值从 0.7 / 0.35 改成 0.666667 / 0.333333，影响受损外观和重伤减速。
+- **方向伤害**：原有的侧面 / 背面系数（`SideDamageScalar` / `RearDamageScalar`，24 种护甲是 105% / 110%）改按红警 3 的扇区：前后各 45°（原来是 60°）。这一条来自代码审计，原版数据里看不出来，等 IDA 反编译核对。将军的护甲没有方向系数，不受影响。
+- **有条件的护甲组**：原来只导入没有条件的那组，现在全部导入。引擎的 `ArmorSetType` 新增红警 3 的 `PLAYER_UPGRADE_2/3`、`AIRBORNE`、`SECONDARY_DAMAGE`、`SHRINK_EFFECT`、`IN_SPIDER_HOLE`、`SHIELDBODY_ENABLED`，名字相同；条件里有引擎没有的名字时整组不导入。属性修改的 `ArmorSetType`（变小射线等）在生效期间打开对应条件（`RA3AttributeModifierPool`）。这些条件谁来设（升级、空中形态、燃烧）在 R5.6 / R5.7 / R5.9 做。`gen_enums.py` 新增 `ArmorSet`。
+  - 位标志从 8 位变成 15 位，`std::bitset` 仍是 4 字节，将军回放 CRC 不变（已验证）。
+- **自动回血**：一开始就生效、不需要状态的 `AutoHealBehavior`（天启、基洛夫：受伤 1 秒后每 0.5 秒回 2 点）导入成引擎原有的 `AutoHealBehavior`。英雄等级的回血（`TriggeredBy` 升级）、要开关状态的（海啸坦克的纳米装甲）交给 R5.7 / R5.9。
+- **包抄惩罚**（`FlankedPenalty`）：指环王的部队阵型用的，红警 3 所有护甲都是 100%，不用做。
+- `PropBody` / `StructureBody`：除了血量没有其他要做的字段（`DamageRangeModifier` 只有桥用，R6 做地图时再看）。
+- 新场景 `armor.txt`：守护者（480 血）正面、侧面、背面、偏 50° 各中一发：剩 420 / 417 / 414 / 417；天启坦克（3000 血）降到一半后 3 秒回到 1510。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`armor.txt` 6 项、`effects.txt` 11 项、`ocl.txt` 5 项、`modifiers.txt` 9 项、`damage.txt` 3 项全部通过，各两次 CRC 一致；137 个单位全部导入；4 张地图正常。
 
 ### 阶段 R5.4（四）：属性修改（AttributeModifier），R5.4 完成
 - **数据**：红警 3 的 AttributeModifier 是"Xml"组类型，按 XSD 推出的偏移读（`Sage::readAttributeModifier`）：类别、持续时间（0 为一直有效）、叠加上限、要设置的状态和模型状态、修改项列表（类型和值）。`RA3_ATTRIBUTE_REPORT=1` 把 115 个都写进日志。值都是乘数：老兵 `DAMAGE_MULT 1.25`，精英 `HEALTH_MULT 1.25`，英雄 `RANGE 1.25`、`RATE_OF_FIRE 1.2`；`ARMOR` 是受到伤害的倍数（掩体 0.75，被目标指示器标记 1.5）。`gen_enums.py` 新增 `AttributeType`、`AttributeModifierCategory`、`DisabledType`。

@@ -94,7 +94,7 @@ const char *const MODULE_NAMES[] = {
 	"ModelConditionSoundSelectorClientBehavior", "SlowDeathBehavior", "ExperienceLevelCreate", "HordeContain",
 	"TransportContain", "GarrisonContain", "AnimationSoundClientBehavior", "BezierProjectileBehavior",
 	"InfantryDeathBehavior", "VeterancyGainCreate", "ProjectileUpdate", "PropBody", "LifetimeUpdate", "FireWeaponUpdate",
-	"WeaponScatterEffectUpdate", "LaserScatterUpdate", "DestroyObjectsUpdate", "ScriptedModelDraw",
+	"WeaponScatterEffectUpdate", "LaserScatterUpdate", "DestroyObjectsUpdate", "ScriptedModelDraw", "AutoHealBehavior",
 };
 
 /// a module container: a list of modules, or a single one
@@ -1228,14 +1228,37 @@ std::string Importer::object(const Asset &go)
 		s += "  ShroudClearingRange = " + num(vision.getFloat("ShroudClearingRange")) + "\n";
 	}
 
-	// --- armor: the set without conditions ---
-	for (const TokenObject &as : t.list("ArmorSet"))
+	// --- armor: every set, with its conditions (R5.5: the engine has Red Alert 3's by the same names, GameLogic/ArmorSet.h;
+	// a set with others is left out); the first of each combination ---
 	{
-		if (!allZero(as.getFlags("Conditions", 1)))
-			continue;
-		if (const Asset *a = ref(as, "Armor", "ArmorTemplate"))
-			s += "  ArmorSet\n    Conditions = None\n    Armor = " + armor(*a) + "\n  End\n";
-		break;
+		static const char *const ENGINE_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
+		                                                 "PLAYER_UPGRADE_2", "PLAYER_UPGRADE_3", "AIRBORNE", "SECONDARY_DAMAGE",
+		                                                 "SHRINK_EFFECT", "IN_SPIDER_HOLE", "SHIELDBODY_ENABLED"};
+		std::set<std::string> written;
+		for (const TokenObject &as : t.list("ArmorSet"))
+		{
+			const Asset *a = ref(as, "Armor", "ArmorTemplate");
+			if (!a)
+				continue;
+			const std::vector<uint32_t> cond = as.getFlags("Conditions", ArmorSetWords);
+			std::string names, unknown;
+			for (const EnumName *e = ArmorSetNames; e->name; ++e)
+				if (flagSet(cond, e->value))
+				{
+					bool known = false;
+					for (const char *n : ENGINE_ARMOR_SETS)
+						known |= strcmp(n, e->name) == 0;
+					(known ? names : unknown) += std::string(" ") + e->name;
+				}
+			if (!unknown.empty())
+			{
+				res.skipped.push_back("ArmorSet" + unknown);
+				continue;
+			}
+			if (!written.insert(names).second)
+				continue;
+			s += "  ArmorSet\n    Conditions = " + (names.empty() ? std::string("None") : names.substr(1)) + "\n    Armor = " + armor(*a) + "\n  End\n";
+		}
 	}
 
 	// --- locomotor: the NORMAL set (written after the AI module, which owns the locomotor sets) ---
@@ -1267,7 +1290,7 @@ std::string Importer::object(const Asset &go)
 	std::vector<RA3Slot> ra3Slots;
 	const std::vector<uint32_t> status = initialStatus(t);
 	std::string behaviors, scatter;
-	int fxDies = 0, fireWeapons = 0;
+	int fxDies = 0, fireWeapons = 0, autoHeals = 0;
 	float laserLifetime = -1;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
@@ -1386,6 +1409,23 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("LaserScatterUpdate"))
 			laserLifetime = m.getFloat("LaserLifetime", 1);
+		else if (m.isType("AutoHealBehavior"))
+		{
+			// (R5.5) healing by itself (the engine's AutoHealBehavior); those an upgrade starts (TriggeredBy: the heroic
+			// level's) or that need a status (ObjectStatusValidation): with upgrades and abilities (R5.7, R5.9)
+			const bool triggered = !m.list("TriggeredBy").empty() || !m.valueList("TriggeredBy").empty();
+			if (!m.getBool("InitiallyActive") || triggered || m.object("ObjectStatusValidation").valid())
+				res.skipped.push_back("Behaviors/AutoHealBehavior (an upgrade or a status starts it)");
+			else
+			{
+				behaviors += "  Behavior = AutoHealBehavior ModuleTag_RA3AutoHeal" + std::to_string(++autoHeals) + "\n";
+				behaviors += "    StartsActive = Yes\n";
+				behaviors += "    HealingAmount = " + num(m.getNumber("HealingAmount")) + "\n";
+				behaviors += "    HealingDelay = " + num(roundf(m.getFloat("HealingDelay", 1) * 1000)) + "\n";
+				behaviors += "    StartHealingDelay = " + num(roundf(m.getFloat("StartHealingDelay") * 1000)) + "\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("AttributeModifierPoolUpdate"))
 			// (R5.4) the attribute modifiers it has for now (weapons', later upgrades', veterancy's, auras')
 			behaviors += "  Behavior = RA3AttributeModifierPool ModuleTag_RA3AttributeModifiers\n  End\n";
@@ -1841,6 +1881,11 @@ std::string attributeModifierFacts(const Asset &a)
 		s += ", \"conditions_set\": " + jsonString(flagNames(d.modelConditionsSet, ModelConditionNames));
 	if (!d.modelConditionsClear.empty() && !allZero(d.modelConditionsClear))
 		s += ", \"conditions_clear\": " + jsonString(flagNames(d.modelConditionsClear, ModelConditionNames));
+	if (d.armorSetType > 0)
+	{
+		const char *as = enumName(ArmorSetNames, d.armorSetType);
+		s += ", \"armor_set\": " + jsonString(as ? as : "?");
+	}
 	if (d.startFX)
 		s += ", \"start_fx\": " + jsonString(d.startFX->instanceName());
 	std::string mods;

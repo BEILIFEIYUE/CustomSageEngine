@@ -1407,6 +1407,35 @@ static const EnumName DisabledTypeNames[] = {
 };
 static const unsigned DisabledTypeWords = 1;
 
+// ArmorSetBitFlags (flags)
+static const EnumName ArmorSetNames[] = {
+	{0, "INVALID"},
+	{1, "VETERAN"},
+	{2, "ELITE"},
+	{3, "HERO"},
+	{4, "PLAYER_UPGRADE"},
+	{5, "WEAK_VERSUS_BASEDEFENSES"},
+	{6, "ALTERNATE_FORMATION"},
+	{7, "MOUNTED"},
+	{8, "PLAYER_UPGRADE_2"},
+	{9, "PLAYER_UPGRADE_3"},
+	{10, "UNBESIEGEABLE"},
+	{11, "AS_TOWER"},
+	{12, "AIRBORNE"},
+	{13, "SECONDARY_DAMAGE"},
+	{14, "SHRINK_EFFECT"},
+	{15, "IN_SPIDER_HOLE"},
+	{16, "UNUSED_05"},
+	{17, "UNUSED_06"},
+	{18, "UNUSED_07"},
+	{19, "UNUSED_08"},
+	{20, "UNUSED_09"},
+	{21, "UNUSED_10"},
+	{22, "SHIELDBODY_ENABLED"},
+	{0, nullptr},
+};
+static const unsigned ArmorSetWords = 1;
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

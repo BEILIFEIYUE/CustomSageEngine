@@ -69,17 +69,19 @@ void ArmorTemplate::clear()
 //-------------------------------------------------------------------------------------------------
 Real ArmorTemplate::directionalScalar(const Coord3D& victimPos, Real victimAngle, const Coord3D& attackerPos) const
 {
-	// where the attacker is, seen from the victim: in front (within 60 degrees of its facing),
-	// behind (within 60 degrees of its back) or at its side
+	// where the attacker is, seen from the victim: in front (within 45 degrees of its facing),
+	// behind (within 45 degrees of its back) or at its side (R5.5: Red Alert 3's sectors, per the
+	// code audit; the data does not show them)
 	const Real dx = attackerPos.x - victimPos.x;
 	const Real dy = attackerPos.y - victimPos.y;
 	const Real len = sqrtf(dx * dx + dy * dy);
 	if (len < 0.001f)
 		return 1.0f;
+	const Real COS_45 = 0.70710678f;
 	const Real c = (dx * Cos(victimAngle) + dy * Sin(victimAngle)) / len;
-	if (c >= 0.5f)
+	if (c >= COS_45)
 		return 1.0f;
-	if (c <= -0.5f)
+	if (c <= -COS_45)
 		return m_rearScalar;
 	return m_sideScalar;
 }

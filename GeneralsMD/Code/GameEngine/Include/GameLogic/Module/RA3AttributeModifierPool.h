@@ -29,6 +29,7 @@
 //   VISION, SHROUD_CLEARING            times its vision and shroud clearing range
 //   ObjectStatusToSet                  the statuses the engine has (by name)
 //   ModelConditionsSet                 the model conditions the engine has (by name), for the eye
+//   ArmorSetType                       that armor set condition (R5.5; the engine has Red Alert 3's by name)
 //
 // A modifier's values multiply (two at 1.5 make 2.25). Read but not acted on yet: the other attribute types,
 // Category rules (ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive), RemoveWhenDisabledByTypes, FX.
@@ -41,6 +42,7 @@
 
 #include "Common/ModelState.h"
 #include "Common/ObjectStatusTypes.h"
+#include "GameLogic/ArmorSet.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
@@ -100,6 +102,7 @@ private:
 	std::vector<Active> m_active;
 	ObjectStatusMaskType m_statusSet;   ///< what this pool set (and so may clear)
 	ModelConditionFlags m_conditionsSet;
+	ArmorSetFlags m_armorSetsSet;
 	Real m_healthMult;                  ///< what the full health was multiplied by
 	Real m_visionMult;
 	Real m_shroudMult;
