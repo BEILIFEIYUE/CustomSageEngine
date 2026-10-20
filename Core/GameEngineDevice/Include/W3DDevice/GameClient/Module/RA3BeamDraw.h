@@ -33,7 +33,8 @@
 // LaserWidth wide and turned to the camera, drawn with the LaserDraw's FXShader (Laser.fx: two
 // textures scrolling along it, ColorEmissive), fading in and out (FadeInTime, FadeOutTime). The
 // LaserState's LaserEndParticleSystems burn at the target, its LaserStartParticleSystems at the
-// bone, while it lasts.
+// bone, while it lasts. A Prism node (RA3ScatterUpdate) lights one beam to each target it fires at
+// (laserId -1), all at once.
 //
 // RA3TracerDraw: each shot of the weapon of its WeaponSlotType / WeaponSlotID sends a streak from the
 // weapon's bone towards the target, and more while it keeps firing (MinTracersPerFrame ..

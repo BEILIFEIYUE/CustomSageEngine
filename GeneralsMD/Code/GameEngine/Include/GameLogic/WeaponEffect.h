@@ -39,6 +39,9 @@
 //                 (1 s, 1.5 s); SkipStunned: not those already down
 //   Paralyze      Red Alert 3 ParalyzeNugget: disabled (Type = EMP | PARALYZED | UNMANNED | HELD) for
 //                 Duration ms, or no longer (Remove = type); Radius, Arc, Filter, FX (on each one)
+//   OCL           Red Alert 3 WeaponOCLNugget: an ObjectCreationList (OCL = name) at the shooter, or AtTarget
+//                 (the target's middle); what it makes gives its experience to the shooter, a Prism node
+//                 (RA3ScatterUpdate) does not fire again at the target
 //   Delayed       Red Alert 3 nuggets with DelayTimeSeconds: another weapon's effects (Weapon = name) at
 //                 the same place Delay ms later (through the WeaponStore's delayed damage)
 //   Warhead       Red Alert 3 ProjectileNugget's warhead: runs another weapon's effects

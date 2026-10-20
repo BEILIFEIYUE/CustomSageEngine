@@ -185,7 +185,8 @@ mod tests {
 
     #[test]
     fn table_has_expected_shape() {
-        assert_eq!(table::POOL_SIZES.len(), 623); // 619 retail pools + RA3ModelDraw, RA3LaserDraw, RA3TracerDraw, RA3FXListNugget
+        assert_eq!(table::POOL_SIZES.len(), 625); // 619 retail pools + RA3ModelDraw, RA3LaserDraw, RA3TracerDraw, RA3FXListNugget,
+                                                  // RA3ScatterUpdate, RA3FireWeaponUpdate
         assert_eq!(table::DMA_POOLS.len(), 7);
     }
 }

@@ -93,7 +93,8 @@ const char *const MODULE_NAMES[] = {
 	"StatusBitsUpgrade", "AIUpdate", "ActiveBody", "ModelConditionAudioLoopClientBehavior",
 	"ModelConditionSoundSelectorClientBehavior", "SlowDeathBehavior", "ExperienceLevelCreate", "HordeContain",
 	"TransportContain", "GarrisonContain", "AnimationSoundClientBehavior", "BezierProjectileBehavior",
-	"InfantryDeathBehavior", "VeterancyGainCreate", "ProjectileUpdate", "PropBody",
+	"InfantryDeathBehavior", "VeterancyGainCreate", "ProjectileUpdate", "PropBody", "LifetimeUpdate", "FireWeaponUpdate",
+	"WeaponScatterEffectUpdate", "LaserScatterUpdate", "DestroyObjectsUpdate", "ScriptedModelDraw",
 };
 
 /// a module container: a list of modules, or a single one
@@ -217,6 +218,9 @@ private:
 	}
 
 	std::string weapon(const Asset &w, int depth = 0);
+	std::string object(const Asset &go);
+	std::string createdObject(const Asset &go);
+	std::string ocl(const Asset &a, bool &atTarget);
 	std::string objectFilter(const TokenObject &f);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string fxList(const Asset &fx);
@@ -267,6 +271,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 	float damage = 0, radius = 0;
 	int dtype = -1, death = 1;
 	damageOf(w, damage, radius, dtype, death, 0);   // the direct damage, for the AI's estimates
+	// (R5.4) a weapon whose damage comes from what it makes (the Athena cannon's beam): the weapon its AI hint names
+	if (damage <= 0)
+		if (const Asset *hint = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate"))
+			damageOf(*hint, damage, radius, dtype, death, 1);
 
 	std::string effects, projectileName;
 	const Asset *projectileAsset = nullptr;
@@ -385,6 +393,23 @@ std::string Importer::weapon(const Asset &w, int depth)
 			    n.getBool("InvertShockWave") || n.getBool("FlipDirection") || n.getBool("OnlyWhenJustDied") ||
 			    n.object("KillObjectFilter").valid())
 				res.notes.push_back(std::string(w.name) + ": MetaImpactNugget delay / speed / cyclonic / inverted / kill filter (not yet)");
+		}
+		else if (n.isType("WeaponOCLNugget"))
+		{
+			// (R5.4) objects made where the shot lands (a Prism node) or at the shooter: the engine's OCL, with what
+			// it makes (WeaponEffect.h, OCL)
+			bool atTarget = false;
+			const Asset *o = ref(n, "WeaponOCL", "ObjectCreationList");
+			const std::string name = o ? ocl(*o, atTarget) : std::string();
+			if (!name.empty())
+			{
+				effects += "  Effect = OCL\n    OCL = " + name + "\n";
+				if (atTarget)
+					effects += "    AtTarget = Yes\n";
+				effects += "  End\n";
+			}
+			else
+				res.notes.push_back(std::string(w.name) + ": WeaponOCLNugget makes nothing the engine can (yet)");
 		}
 		else if (n.isType("ParalyzeNugget"))
 		{
@@ -642,6 +667,86 @@ std::string Importer::fxList(const Asset &fx)
 		return name;
 	done.insert("F:" + name);
 	res.fxListIni += "FXList " + name + "\n  RA3FXList\n    FXList = " + hex(fx.instanceId) + "\n  End\nEnd\n\n";
+	return name;
+}
+
+/// a Red Alert 3 ObjectCreationList as the engine's (GameLogic/ObjectCreationList.h): its CreateObject nuggets, the
+/// objects imported too (createdObject); the other kinds of nugget and the ones that give orders: not yet. atTarget:
+/// its first nugget makes its objects where the shot lands (CREATE_AT_TARGET). Empty: nothing the engine can make.
+std::string Importer::ocl(const Asset &a, bool &atTarget)
+{
+	const std::string name = "RA3OCL_" + std::string(a.instanceName());
+	atTarget = false;
+	// an "Xml" type: fixed offsets (tools/sage/layout.py ObjectCreationList, CreateObjectNugget): the nugget lists are
+	// {count, offset of the array}; CreateObject nuggets inline, 248 bytes
+	const uint32_t OCL_SIZE = 56, NUGGET_SIZE = 248;
+	if (!a.data || a.size < OCL_SIZE)
+		return std::string();
+	auto u32 = [&](uint32_t off) { return off + 4 <= a.size ? a.u32(off) : 0u; };
+	auto f32 = [&](uint32_t off) { float v = 0; if (off + 4 <= a.size) memcpy(&v, a.data + off, 4); return v; };
+	auto ptr = [&](uint32_t off) { const uint32_t p = u32(off); return p < a.size ? p : 0u; };
+	static const char *const OTHER[] = {"Attack", "FireWeapon", "FlingObject", "StrafeAreaSquad", "ParabolicCurve"};
+	for (int k = 0; k < 5; ++k)
+		if (u32(16 + 8 * k))
+			res.notes.push_back(std::string(a.name) + ": " + OTHER[k] + " nuggets (not yet)");
+	std::string nuggets;
+	const uint32_t count = u32(8), array = ptr(12);
+	for (uint32_t i = 0; i < count && array; ++i)
+	{
+		const uint32_t n = array + i * NUGGET_SIZE;
+		if (n + NUGGET_SIZE > a.size)
+			break;
+		const std::vector<uint32_t> options = {u32(n + 16), u32(n + 20)};
+		const std::vector<uint32_t> disposition = {u32(n + 24)};
+		auto option = [&](const char *o) { return flagSet(options, enumValue(OCNuggetOptionNames, o)); };
+		auto disp = [&](const char *d) { return flagSet(disposition, enumValue(DispositionNames, d)); };
+		if (i == 0)
+			atTarget = option("CREATE_AT_TARGET");
+		if (option("ISSUE_ATTACK_AFTER_CREATION") || option("ISSUE_MOVE_AFTER_CREATION") || option("RETURN_TO_SOURCE") ||
+		    option("ATTACH_TO_SOURCE") || option("FIRE_SPECIAL_POWER"))
+		{
+			res.notes.push_back(std::string(a.name) + ": a CreateObject that gives orders (attack, move, return, attach, special power: not yet)");
+			continue;
+		}
+		// the objects: GameObject weak references (name hashes)
+		std::string names;
+		const uint32_t objects = u32(n + 236), list = ptr(n + 240);
+		for (uint32_t k = 0; k < objects && list; ++k)
+			if (const Asset *go = opt.find ? opt.find("GameObject", u32(list + 4 * k)) : nullptr)
+				names += " " + createdObject(*go);
+		if (names.empty())
+			continue;
+		std::string c = "  CreateObject\n    ObjectNames =" + names + "\n";
+		c += "    Count = " + std::to_string(u32(n + 12) ? u32(n + 12) : 1u) + "\n";
+		if (const uint32_t off = ptr(n + 216))
+			c += "    Offset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
+		// where it goes: the engine's dispositions; none (DISPOSITION_NONE): just there
+		std::string d;
+		for (const char *e : {"LIKE_EXISTING", "ON_GROUND_ALIGNED", "SEND_IT_FLYING", "SEND_IT_UP", "SEND_IT_OUT", "RANDOM_FORCE",
+		                      "FLOATING", "INHERIT_VELOCITY"})
+			if (disp(e))
+				d += std::string(d.empty() ? "" : " ") + e;
+		c += "    Disposition = " + (d.empty() ? std::string("LIKE_EXISTING") : d) + "\n";
+		if (f32(n + 44) > 0)
+		{
+			c += "    MinLifetime = " + num(roundf(f32(n + 40) * 1000)) + "\n";
+			c += "    MaxLifetime = " + num(roundf(f32(n + 44) * 1000)) + "\n";
+		}
+		if (f32(n + 192) > 0)
+			c += "    InvulnerableTime = " + num(roundf(f32(n + 192) * 1000)) + "\n";
+		if (option("SKIP_IF_SIGNIFICANTLY_AIRBORNE"))
+			c += "    SkipIfSignificantlyAirborne = Yes\n";
+		if (option("CONTAIN_INSIDE_SOURCE_OBJECT"))
+			c += "    ContainInsideSourceObject = Yes\n";
+		if (option("REQUIRES_LIVE_PLAYER"))
+			c += "    RequiresLivePlayer = Yes\n";
+		c += "  End\n";
+		nuggets += c;
+	}
+	if (nuggets.empty())
+		return std::string();
+	if (done.insert("C:" + name).second)
+		res.oclIni += "ObjectCreationList " + name + "\n" + nuggets + "End\n\n";
 	return name;
 }
 
@@ -1010,8 +1115,32 @@ std::string Importer::sounds(const TokenObject &t)
 
 bool Importer::run(const Asset &go)
 {
+	// (made by an OCL of an object imported before: defined there)
+	if (done.count(std::string("O:") + go.instanceName()))
+	{
+		res.objectIni.clear();
+		return true;
+	}
+	res.objectIni = object(go);
+	return true;
+}
+
+/// what an object made by an ObjectCreationList is (a Prism node, the Athena's beam): imported as any other object,
+/// its block in createdIni
+std::string Importer::createdObject(const Asset &go)
+{
+	const std::string name = go.instanceName();
+	if (done.count("O:" + name))
+		return name;
+	res.createdIni += object(go);
+	return name;
+}
+
+std::string Importer::object(const Asset &go)
+{
 	const TokenObject t = TokenObject::root(go);
 	const std::string id = go.instanceName();
+	done.insert("O:" + id);
 	std::string s = "Object " + id + "\n";
 	// the name the game shows: RA3's string file has NAME:<object> (GameText adds it)
 	s += "  DisplayName = NAME:" + id + "\n";
@@ -1089,8 +1218,9 @@ bool Importer::run(const Asset &go)
 	};
 	std::vector<RA3Slot> ra3Slots;
 	const std::vector<uint32_t> status = initialStatus(t);
-	std::string behaviors;
-	int fxDies = 0;
+	std::string behaviors, scatter;
+	int fxDies = 0, fireWeapons = 0;
+	float laserLifetime = -1;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
 		if (m.isType("WeaponSetUpdate"))
@@ -1145,8 +1275,78 @@ bool Importer::run(const Asset &go)
 		}
 		else if (m.isType("LaserState") || m.isType("ConvergingLaserState") || m.isType("SweepingLaserState"))
 			;   // a beam's ends: read by the LaserDraw's RA3LaserDraw (the sweeps of the last two: not yet)
+		// (R5.4) what effect objects (made by OCLs) do
+		else if (m.isType("LifetimeUpdate"))
+		{
+			behaviors += "  Behavior = LifetimeUpdate ModuleTag_RA3Lifetime\n";
+			behaviors += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
+			behaviors += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime") * 1000)) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("FireWeaponUpdate"))
+		{
+			// each FireWeaponNugget: its weapon where the object is, FireDelay after it is made and then every FireInterval
+			// (without one: the weapon's firing and cool-down time; at least a Red Alert 3 logic frame); OneShot once.
+			// The weapon's aiming (PreAttackDelay) does not count (RA3FireWeaponUpdate)
+			for (const TokenObject &fw : m.list("FireWeaponNugget"))
+				if (const Asset *wt = ref(fw, "WeaponName", "WeaponTemplate"))
+				{
+					const TokenObject wr = TokenObject::root(*wt);
+					auto avg = [&](const char *field)
+					{
+						const TokenObject d = wr.object(field);
+						return d.valid() ? (d.getFloat("MinSeconds") + d.getFloat("MaxSeconds")) / 2 : 0.0f;
+					};
+					float interval = m.getFloat("FireInterval");
+					if (interval <= 0)
+						interval = avg("FiringDuration") + avg("CoolDownDelayBetweenShots");
+					interval = std::max(interval, 1.0f / RA3_LOGIC_FPS);
+					behaviors += "  Behavior = RA3FireWeaponUpdate ModuleTag_RA3FireWeapon" + std::to_string(++fireWeapons) + "\n";
+					behaviors += "    Weapon = " + weapon(*wt) + "\n";
+					behaviors += "    InitialDelay = " + num(roundf(fw.getFloat("FireDelay") * 1000)) + "\n";
+					// (in ms that come back as that many 1/30 s frames: the engine rounds ms up to frames)
+					const int frames = std::max(1, (int)roundf(interval * 30));
+					behaviors += "    Interval = " + std::to_string(frames * 1000 / 30) + "\n";
+					if (fw.getBool("OneShot"))
+						behaviors += "    OneShot = Yes\n";
+					behaviors += "  End\n";
+				}
+		}
+		else if (m.isType("FireWeaponWhenDead"))
+		{
+			if (const Asset *wt = ref(m, "DeathWeapon", "WeaponTemplate"))
+			{
+				behaviors += "  Behavior = FireWeaponWhenDeadBehavior ModuleTag_RA3DeathWeapon" + std::to_string(++fireWeapons) + "\n";
+				behaviors += "    DeathWeapon = " + weapon(*wt) + "\n";
+				behaviors += "    StartsActive = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("WeaponScatterEffectUpdate"))
+		{
+			// with the LaserScatterUpdate (its beams' time) as one engine module
+			scatter = "  Behavior = RA3ScatterUpdate ModuleTag_RA3Scatter\n";
+			if (const Asset *wt = ref(m, "WeaponTemplate", "WeaponTemplate"))
+				scatter += "    Weapon = " + weapon(*wt) + "\n";
+			const TokenObject ss = m.object("ScatterSettings");
+			scatter += "    Amount = " + std::to_string(ss.valid() ? ss.getInt("ScatterAmount") : 0) + "\n";
+			if (ss.valid() && ss.getFloat("ScatterDelay") > 0)
+				scatter += "    Delay = " + num(roundf(ss.getFloat("ScatterDelay") * 1000)) + "\n";
+			const TokenObject f = m.object("Filter");
+			if (f.valid())
+				scatter += "    Filter = " + objectFilter(f) + "\n";
+		}
+		else if (m.isType("LaserScatterUpdate"))
+			laserLifetime = m.getFloat("LaserLifetime", 1);
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
+	}
+	if (!scatter.empty() || laserLifetime >= 0)
+	{
+		if (scatter.empty())
+			scatter = "  Behavior = RA3ScatterUpdate ModuleTag_RA3Scatter\n";
+		scatter += "    LaserLifetime = " + num(roundf((laserLifetime >= 0 ? laserLifetime : 1) * 1000)) + "\n";
+		behaviors += scatter + "  End\n";
 	}
 	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
 	std::string weaponSet, turret, independent, controlled;
@@ -1280,8 +1480,7 @@ bool Importer::run(const Asset &go)
 	s += "End\n\n";
 	// which RA3 weapon each engine slot is, for the bones of the draw modules (launch, FireFX)
 	fillWeaponSlots(s, slotMap.empty() ? std::string() : "    WeaponSlots =" + slotMap + "\n");
-	res.objectIni = s;
-	return true;
+	return s;
 }
 
 } // namespace
@@ -1399,7 +1598,12 @@ std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
 		nuggets += std::string(nuggets.empty() ? "" : ", ") + jsonString(nuggetName(n.type()));
 	s += ", \"nuggets\": [" + nuggets + "]";
 	TokenObject d;
-	if (firstDamage(w, opt, d, depth))
+	bool found = firstDamage(w, opt, d, depth);
+	// (the weapon its AI hint names, when the damage comes from what it makes: the Athena cannon)
+	if (!found)
+		if (const Asset *hint = refOf(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate", opt))
+			found = firstDamage(*hint, opt, d, depth + 1);
+	if (found)
 	{
 		const char *type = enumName(DamageTypeNames, d.getInt("DamageType"));
 		s += ", \"damage\": " + num(d.getFloat("Damage"));

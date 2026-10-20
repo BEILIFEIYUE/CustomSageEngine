@@ -69,6 +69,20 @@
 
 ## 2026-10-20
 
+### 阶段 R5.4（三）：武器生成物体（光棱折射、雅典娜炮）
+- **ObjectCreationList 导入**：红警 3 的 OCL 是"Xml"组类型，按 XSD 推出的固定偏移读（`tools/sage/layout.py`：`CreateObject` 列表在 8，每个 nugget 248 字节；数量、`Offset`、`Disposition`、寿命、无敌时间、生成的 GameObject 列表）。写成引擎的 `ObjectCreationList`（`CreateObject` nugget），生成的物体按普通物体一起导入（`createdIni`，OCL 在 `oclIni`）。`Disposition` 只认引擎有的几种，没有时用 `LIKE_EXISTING`（引擎不设位置就会留在原点）。要下命令的（攻击、返回、附着、技能：航母的无人机等）和其他种类的 nugget 先不导入，写进导入说明。`gen_enums.py` 新增 `OCNuggetOption`、`DispositionType`。
+- **WeaponOCLNugget**：新效果 `OCL`：在开火者处，或者 `CREATE_AT_TARGET` 时在目标中心生成。生成物的经验归开火者（引擎原有的 experience sink）。
+- **光棱折射**：光棱坦克、光棱塔打中目标后在目标处生成节点。节点的 `WeaponScatterEffectUpdate` + `LaserScatterUpdate` 导入成新模块 `RA3ScatterUpdate`：最近的、过滤通过的最多 `ScatterAmount`（5）个敌人，范围是节点武器的射程（125），不打原目标（`OCL` 效果告诉节点）；对每个开一次火（25 伤害，0.1 秒后），节点的 `LaserDraw` 各画一道光束，0.5 秒后节点消失。`RA3LaserDraw` 改成可以同时有多道光束：武器的光束（有 LaserId）还是新的替换旧的，节点的（-1）一道一道加。
+- **雅典娜炮**：瞄准器的 OCL 在目标处生成光束物体。物体用到的模块：
+  - `LifetimeUpdate`（2 秒，引擎原有）；
+  - `FireWeaponWhenDead`（引擎的 `FireWeaponWhenDeadBehavior`）；
+  - `FireWeaponUpdate`：新模块 `RA3FireWeaponUpdate`，`FireDelay` 后开第一枪，之后每隔 `FireInterval` 一枪；没写间隔时用武器的开火加冷却时间，最少一个红警 3 逻辑帧（1/15 秒）。不等武器自己的瞄准（引擎原有的 `FireWeaponUpdate` 会等 1.5 秒的 `PreAttackDelay`）。雅典娜每次 20 伤害，2 秒内 28 次加死亡时 1 次，对电厂（125%）共 725。
+  - 毫秒换成帧时引擎向上取整，间隔写成正好是整帧的毫秒数（2 帧写 66）。
+- **AI 估算**：伤害全在生成物里的武器（雅典娜的瞄准器）用 `WeaponAiHintInfo` 的 `UseAsWarheadForDamageCalculations`。原来伤害估算是 0，雅典娜根本不会攻击；现在 `bench.sh` 实测开火间隔 5.13 秒（应为 5.1）。
+- 两个新模块排在 ModuleFactory 最后注册，前面模块的名字键不变；内存池表各加一项（625）。
+- 新场景 `ocl.txt`：光棱坦克打锤子坦克（200），节点打旁边两个动员兵（各 25），200 外的不受伤；雅典娜让电厂剩 275。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`ocl.txt` 5 项、`effects.txt` 11 项、`damage.txt` 3 项通过，各两次 CRC 一致；137 个单位全部导入、生成无错误；4 张地图遭遇战正常；开窗口看光棱折射的光束正常。
+
 ### 阶段 R5.4（二）：冲击波、瘫痪、直线伤害
 - **冲击波**（`MetaImpactNugget`，9 个单位：维和步兵和 IFV 的霰弹枪、轰炸机和 V4 的弹头、鬼王的冲撞等）：新效果 `Shock`。
   - 把步兵从命中点往外抛：`ShockWaveAmount` 是每秒速度（SDK 注释：游戏代码里按秒换算成帧），边缘剩 `ShockWaveTaperOff`（比例，和引擎原有的冲击波同一个算法），向上的速度乘 `ShockWaveZMult`；`ShockWaveArc`、过滤照读。

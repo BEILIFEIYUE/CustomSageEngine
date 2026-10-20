@@ -290,6 +290,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3ModelDraw", 64, 32),  // Red Alert 3 models (RA3ModelDraw.h)
     ("RA3LaserDraw", 32, 16),  // Red Alert 3 beams (RA3BeamDraw.h)
     ("RA3TracerDraw", 32, 16), // Red Alert 3 tracers (RA3BeamDraw.h)
+    ("RA3ScatterUpdate", 32, 16), // Red Alert 3 Prism nodes (RA3ScatterUpdate.h)
+    ("RA3FireWeaponUpdate", 32, 16), // Red Alert 3 effect objects' weapons (RA3FireWeaponUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

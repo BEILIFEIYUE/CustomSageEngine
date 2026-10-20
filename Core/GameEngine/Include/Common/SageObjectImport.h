@@ -82,6 +82,8 @@ struct ImportResult
 	std::string armorIni;           ///< "Armor ..." blocks
 	std::string locomotorIni;       ///< "Locomotor ..." blocks
 	std::string projectileIni;      ///< "Object ..." blocks of the weapons' projectiles
+	std::string createdIni;         ///< "Object ..." blocks of what the weapons' ObjectCreationLists make (R5.4)
+	std::string oclIni;             ///< "ObjectCreationList ..." blocks (R5.4)
 	std::string fxListIni;          ///< "FXList ..." blocks: Red Alert 3 FXLists, played by RA3FXList nuggets
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
 	std::vector<std::string> notes;

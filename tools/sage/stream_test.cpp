@@ -632,7 +632,8 @@ int main(int argc, char **argv)
 			std::set<std::string> done;
 			Sage::ImportResult r;
 			Sage::importGameObject(*a, opt, done, r);
-			printf("%s%s%s%s%s%s", r.fxListIni.c_str(), r.objectIni.c_str(), r.weaponIni.c_str(), r.projectileIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str());
+			printf("%s%s%s%s%s%s%s%s", r.fxListIni.c_str(), r.objectIni.c_str(), r.weaponIni.c_str(), r.projectileIni.c_str(), r.createdIni.c_str(),
+			       r.oclIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str());
 			for (const std::string &s : r.skipped)
 				printf("skipped: %s\n", s.c_str());
 			for (const std::string &s : r.notes)

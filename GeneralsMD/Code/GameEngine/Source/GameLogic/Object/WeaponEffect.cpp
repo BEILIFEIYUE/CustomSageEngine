@@ -31,10 +31,13 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
+#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 
@@ -605,6 +608,58 @@ public:
 	}
 };
 
+// --- OCL: Red Alert 3 WeaponOCLNugget: objects made where the shot lands, or at the shooter ---------------
+class OCLEffect : public WeaponEffect
+{
+public:
+	AsciiString m_oclName;
+	mutable const ObjectCreationList *m_ocl = nullptr;
+	Bool m_atTarget = FALSE;   ///< where the shot lands (the target's middle), not at the shooter (Red Alert 3 CREATE_AT_TARGET)
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "OCL",      INI::parseAsciiString, nullptr, offsetof( OCLEffect, m_oclName ) },
+			{ "AtTarget", INI::parseBool,        nullptr, offsetof( OCLEffect, m_atTarget ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "OCL"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (!m_ocl && TheObjectCreationListStore)
+			m_ocl = TheObjectCreationListStore->findObjectCreationList(m_oclName.str());
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		if (!m_ocl || !source)
+			return;
+		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		Coord3D pos;
+		if (!m_atTarget)
+			pos = *source->getPosition();
+		else if (victim)
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), pos);
+		else if (hit.pos)
+			pos = *hit.pos;
+		else
+			return;
+		Object *made = ObjectCreationList::create(m_ocl, source, &pos, &pos, source->getOrientation());
+		if (!made)
+			return;
+		// what it makes earns its maker experience (Red Alert 3's PASS_EXPERIENCE_TO_PRODUCER)
+		if (ExperienceTracker *xp = made->getExperienceTracker())
+			xp->setExperienceSink(creditOf(source, hit.sourceID));
+		// a Prism node does not fire again at what the shot hit
+		static const NameKeyType key = NAMEKEY("RA3ScatterUpdate");
+		if (victim)
+			if (RA3ScatterUpdate *scatter = static_cast<RA3ScatterUpdate *>(made->findUpdateModule(key)))
+				scatter->setExcluded(victim->getID());
+	}
+};
+
 // --- Delayed: another weapon's effects at the same place later (Red Alert 3's DelayTimeSeconds) -----
 class DelayedEffect : public WeaponEffect
 {
@@ -833,6 +888,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<LaserEffect>(ini);
 	if (stricmp(type, "Delayed") == 0)
 		return parseInto<DelayedEffect>(ini);
+	if (stricmp(type, "OCL") == 0)
+		return parseInto<OCLEffect>(ini);
 	if (stricmp(type, "Shock") == 0)
 		return parseInto<ShockEffect>(ini);
 	if (stricmp(type, "Paralyze") == 0)

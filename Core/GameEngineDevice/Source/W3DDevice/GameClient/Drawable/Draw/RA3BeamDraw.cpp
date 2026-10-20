@@ -274,7 +274,7 @@ struct LaserRuntime
 {
 	bool resolved = false;
 	LaserLook look;
-	Beam beam;
+	std::vector<Beam> beams;    // a weapon's one; a Prism node's several (RA3ScatterUpdate)
 };
 
 void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
@@ -623,7 +623,8 @@ RA3LaserDraw::~RA3LaserDraw()
 {
 	if (LaserRuntime *r = static_cast<LaserRuntime *>(m_state))
 	{
-		stopBeamSystems(r->beam);
+		for (Beam &b : r->beams)
+			stopBeamSystems(b);
 		delete r;
 	}
 	m_state = nullptr;
@@ -651,10 +652,17 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 		r.resolved = true;
 		readLaser(getRA3ModelDrawModuleData(), r.look);
 	}
-	if (!r.look.valid || laserId != r.look.laserStateId)
+	if (!r.look.valid || (laserId >= 0 && laserId != r.look.laserStateId))
 		return;
-	stopBeamSystems(r.beam);
-	Beam &b = r.beam;
+	// a weapon's beam (its LaserId) replaces the one before; a node's (-1: RA3ScatterUpdate, one to each target) is one more
+	if (laserId >= 0)
+	{
+		for (Beam &old : r.beams)
+			stopBeamSystems(old);
+		r.beams.clear();
+	}
+	r.beams.push_back(Beam());
+	Beam &b = r.beams.back();
 	b.on = true;
 	b.wslot = wslot;
 	b.victim = victim;
@@ -681,72 +689,76 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 	for (RA3LaserDraw *d = s_firstLaser; d; d = d->m_next)
 	{
 		LaserRuntime *r = static_cast<LaserRuntime *>(d->m_state);
-		if (!r || !r->beam.on)
+		if (!r)
 			continue;
-		Beam &b = r->beam;
-		const Drawable *draw = d->getDrawable();
-		if (now >= b.end || !draw)
+		for (size_t bi = 0; bi < r->beams.size();)
 		{
-			stopBeamSystems(b);
-			b.on = false;
-			continue;
-		}
-		// the ends: the bone; the target (where it is now while it lives), and OverShoot beyond
-		const Coord3D from = weaponOrigin(draw, b.wslot, r->look.originBone);
-		Coord3D to = b.target;
-		if (const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr)
-			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
-		float f[3] = {from.x, from.y, from.z}, t[3] = {to.x, to.y, to.z};
-		const float dx = t[0] - f[0], dy = t[1] - f[1], dz = t[2] - f[2];
-		const float length = sqrtf(dx * dx + dy * dy + dz * dz);
-		if (length > 1e-3f && b.overShoot != 0)
-		{
-			t[0] += dx / length * b.overShoot;
-			t[1] += dy / length * b.overShoot;
-			t[2] += dz / length * b.overShoot;
-		}
-		Coord3D end;
-		end.x = t[0];
-		end.y = t[1];
-		end.z = t[2];
-		if (!b.systemsMade)
-		{
-			b.systemsMade = true;
-			for (const RA3Particles::Template *s : r->look.endSystems)
-				if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(end)))
-					b.endSystems.push_back(id);
-			for (const RA3Particles::Template *s : r->look.startSystems)
-				if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(from)))
-					b.startSystems.push_back(id);
-		}
-		for (RA3Particles::SystemId id : b.endSystems)
-			RA3Particles::move(id, xformAt(end));
-		for (RA3Particles::SystemId id : b.startSystems)
-			RA3Particles::move(id, xformAt(from));
-		if (draw->isDrawableEffectivelyHidden() || d->m_obscured || length < 1e-3f)
-			continue;
-		// fading in after it lights and out before it goes
-		const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND, left = (b.end - now) / (float)LOGICFRAMES_PER_SECOND;
-		float opacity = 1;
-		if (r->look.fadeIn > 0 && age < r->look.fadeIn)
-			opacity = age / r->look.fadeIn;
-		if (r->look.fadeOut > 0 && left < r->look.fadeOut)
-			opacity = std::min(opacity, left / r->look.fadeOut);
-		if (!viewMade)
-		{
-			viewMade = true;
-			RA3TerrainRender::makeView(camera, view);
-			view.time = GetTickCount() / 1000.0f;
-		}
-		const bool drawn = drawBeam(r->look, f, t, opacity, age, view);
-		static int logged = 0;
-		if (logBeams() && logged < 30)
-		{
-			++logged;
-			fprintf(stderr, "[ra3beams] frame %u: laser %d of %s from %.0f %.0f %.0f to %.0f %.0f %.0f, opacity %.2f%s\n", now,
-			        r->look.laserStateId, draw->getTemplate()->getName().str(), f[0], f[1], f[2], t[0], t[1], t[2], opacity,
-			        drawn ? "" : " (cannot be drawn)");
-			fflush(stderr);
+			Beam &b = r->beams[bi];
+			const Drawable *draw = d->getDrawable();
+			if (now >= b.end || !draw)
+			{
+				stopBeamSystems(b);
+				r->beams.erase(r->beams.begin() + bi);
+				continue;
+			}
+			++bi;
+			// the ends: the bone; the target (where it is now while it lives), and OverShoot beyond
+			const Coord3D from = weaponOrigin(draw, b.wslot, r->look.originBone);
+			Coord3D to = b.target;
+			if (const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr)
+				victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+			float f[3] = {from.x, from.y, from.z}, t[3] = {to.x, to.y, to.z};
+			const float dx = t[0] - f[0], dy = t[1] - f[1], dz = t[2] - f[2];
+			const float length = sqrtf(dx * dx + dy * dy + dz * dz);
+			if (length > 1e-3f && b.overShoot != 0)
+			{
+				t[0] += dx / length * b.overShoot;
+				t[1] += dy / length * b.overShoot;
+				t[2] += dz / length * b.overShoot;
+			}
+			Coord3D end;
+			end.x = t[0];
+			end.y = t[1];
+			end.z = t[2];
+			if (!b.systemsMade)
+			{
+				b.systemsMade = true;
+				for (const RA3Particles::Template *s : r->look.endSystems)
+					if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(end)))
+						b.endSystems.push_back(id);
+				for (const RA3Particles::Template *s : r->look.startSystems)
+					if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(from)))
+						b.startSystems.push_back(id);
+			}
+			for (RA3Particles::SystemId id : b.endSystems)
+				RA3Particles::move(id, xformAt(end));
+			for (RA3Particles::SystemId id : b.startSystems)
+				RA3Particles::move(id, xformAt(from));
+			if (draw->isDrawableEffectivelyHidden() || d->m_obscured || length < 1e-3f)
+				continue;
+			// fading in after it lights and out before it goes
+			const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND, left = (b.end - now) / (float)LOGICFRAMES_PER_SECOND;
+			float opacity = 1;
+			if (r->look.fadeIn > 0 && age < r->look.fadeIn)
+				opacity = age / r->look.fadeIn;
+			if (r->look.fadeOut > 0 && left < r->look.fadeOut)
+				opacity = std::min(opacity, left / r->look.fadeOut);
+			if (!viewMade)
+			{
+				viewMade = true;
+				RA3TerrainRender::makeView(camera, view);
+				view.time = GetTickCount() / 1000.0f;
+			}
+			const bool drawn = drawBeam(r->look, f, t, opacity, age, view);
+			static int logged = 0;
+			if (logBeams() && logged < 30)
+			{
+				++logged;
+				fprintf(stderr, "[ra3beams] frame %u: laser %d of %s from %.0f %.0f %.0f to %.0f %.0f %.0f, opacity %.2f%s\n", now,
+				        r->look.laserStateId, draw->getTemplate()->getName().str(), f[0], f[1], f[2], t[0], t[1], t[2], opacity,
+				        drawn ? "" : " (cannot be drawn)");
+				fflush(stderr);
+			}
 		}
 	}
 }

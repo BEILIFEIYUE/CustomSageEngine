@@ -27,6 +27,8 @@ ENUMS = [
     ('ObjectStatus', 'ObjectStatusBitFlags'),
     ('BezierProjectileFlag', 'BezierProjectileBitFlag'),
     ('ProjectileStateMachine', 'ProjectileStateMachineType'),
+    ('OCNuggetOption', 'OCNuggetOptionFlag'),
+    ('Disposition', 'DispositionTypeFlag'),
 ]
 
 

@@ -116,7 +116,7 @@ UnsignedInt g_startFrame = 0;
 /// the generated text with line numbers (INI errors give a line number per block)
 void dump(const Sage::ImportResult &r)
 {
-	for (const std::string *t : {&r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.objectIni})
+	for (const std::string *t : {&r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.createdIni, &r.oclIni, &r.objectIni})
 	{
 		unsigned n = 0;
 		size_t p = 0;
@@ -1041,6 +1041,8 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
+		loadIni("RA3:" + name + ".created", r.createdIni);
+		loadIni("RA3:" + name + ".ocl", r.oclIni);
 		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (INIException &e)
