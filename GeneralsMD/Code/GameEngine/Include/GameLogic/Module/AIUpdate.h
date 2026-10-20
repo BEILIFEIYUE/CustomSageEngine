@@ -561,6 +561,14 @@ public:
 	UnsignedInt getMoodMatrixValue() const;
 	UnsignedInt getMoodMatrixActionAdjustment( MoodMatrixAction action ) const;
 	void setAttitude( AttitudeType tude );	///< set the behavior modifier for this agent
+	/// OpenCNC (Red Alert 3, R5.7): a unit's stance (Red Alert 3's Stance, in its order; RA3StancesBehavior)
+	enum RA3Stance { RA3_STANCE_GUARD, RA3_STANCE_AGGRESSIVE, RA3_STANCE_HOLD_POSITION, RA3_STANCE_HOLD_FIRE, RA3_STANCE_COUNT };
+	static Int ra3StanceByName(const char *name);	///< -1: no such stance
+	static const char *ra3StanceName(Int stance);
+	Bool setRA3Stance(const char *stance);	///< by name; FALSE for an unknown one
+	void setRA3Stance(Int stance);
+	Int getRA3Stance() const { return m_ra3Stance; }
+	Bool isRA3HoldFire() const { return m_ra3Stance == RA3_STANCE_HOLD_FIRE; }	///< on the HOLD_FIRE stance
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;
@@ -800,6 +808,7 @@ private:
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
+	Int					m_ra3Stance;								///< OpenCNC (Red Alert 3): RA3Stance (saved by RA3StancesBehavior)
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

@@ -8,6 +8,8 @@
 0: spawn ak me SovietAntiNavyShipTech2 near start -1100 0 facing 90
 0: spawn st enemy SovietAntiNavyShipTech1 near ak 90 0 facing 270
 0: spawn tg enemy JapanAntiVehicleShip near ak 0 400 facing 270
+# (R5.7: units take targets by themselves now; here only the scenario's orders fire)
+0: everyone stance HOLD_FIRE
 5: all stop
 6: st stop
 6: tg stop

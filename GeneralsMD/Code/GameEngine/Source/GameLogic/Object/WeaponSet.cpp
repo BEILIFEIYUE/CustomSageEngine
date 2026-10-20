@@ -81,6 +81,9 @@ const char* const WeaponSetFlags::s_bitNameList[] =
 	"WEAPON_RIDER8",
 	"RA3_SUBMERGED",
 	"RA3_SURFACED",
+	"RA3_WEAPON_UPGRADED_01",
+	"RA3_WEAPON_UPGRADED_02",
+	"RA3_WEAPON_UPGRADED_03",
 
 	nullptr
 };

@@ -20,6 +20,11 @@
   - `expect <单位> speed <比较> <值>`：`measure` 到目前为止的平均速度。
   - 环境变量 `RA3_REPORT_AI=1`：`report` 加上 AI 状态、当前移动方式、有没有路径。
 - 场景 `veterancy.txt`（R5.7）：老兵等级。守护者坦克升老兵后伤害 ×1.25、精英满血 ×1.25、英雄自动回血；出厂老兵升级；打死锤子坦克得 1000 经验。场景命令 `<单位> level <0..3>`、`<单位> experience <点数>`、`<单位> upgrade <RA3_升级名>`，`expect <单位> level|experience <比较> <值>`。
+- 场景 `stances.txt`（R5.7）：升级状态和姿态。英雄天启坦克换老兵主炮（`RA3StatusBitsUpgrade` 设 `WEAPON_UPGRADED_01`）；四辆守护者分别是停火、原地不动、警戒、攻击，对面的锤子坦克开走后：停火的不开火，原地不动的不动，警戒的追一段再回来，攻击的一直追。场景命令：
+  - `<单位> stance AGGRESSIVE|GUARD|HOLD_POSITION|HOLD_FIRE`：只能设单位的 `RA3StancesBehavior` 允许的姿态；
+  - 单位名 `everyone`：场景生成的所有单位（敌我都算）。测具体伤害的场景开头用 `everyone stance HOLD_FIRE`，因为单位现在会自己选目标；
+  - `expect <单位> moved|displacement <比较> <值>`：测量期间走过的路程、离起点的直线距离；
+  - `RA3_REPORT_AI=1` 时，报告加上姿态（`STANCE`）、AI 状态编号和当前目标（`GOAL`）。
 - 场景 `sub.txt`（R5.6）：潜艇。阿库拉在水下 40，刺鳐打不了它；阿库拉攻击时浮上水面开火，停止 3 秒后下潜。
 - 场景 `air.txt`（R5.6）：飞机。阿波罗、米格、双刃、辩护者、基洛夫从地面起飞，3 秒后的高度、直线飞行的速度；锤子坦克打不了飞机，米格能打。场景命令：`expect <单位> airborne|grounded`（是否空中目标）；`expect <单位> shots <比较> <值>`（`measure` 到目前为止的开火次数）。
 - 场景 `modifiers.txt`（R5.4）：属性修改。守护者的目标指示器（它的另一种模式，用 `fire` 开火）让锤子坦克 1.1 秒内受到的伤害乘 1.5（60 变 90）；恐怖机器人的瘫痪武器让坦克 1.2 秒不能动。`expect <单位> modified|unmodified <AttributeModifier>` 检查，`report` 行尾列出生效的修改和剩余帧数。`RA3_ATTRIBUTE_REPORT=1`：启动时把所有 AttributeModifier 写进日志（`[ra3attribute]`，JSON）。

@@ -48,6 +48,8 @@ void importAudio();
 /// GameEngine::init, after the player templates: in Red Alert 3 mode (no Zero Hour data) its
 /// factions, multiplayer colours and settings (Common/SageGameData.h)
 void importGameData();
+/// GameEngine::init, after TheAI: in Red Alert 3 mode its AIData (what importGameData read; R5.7)
+void importAIData();
 /// GameEngine::init, after the thing factory: import the -ra3spawn objects (and in Red Alert 3
 /// mode the buildings the factions start with)
 void importObjects();

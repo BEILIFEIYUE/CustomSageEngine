@@ -51,6 +51,7 @@
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -293,6 +294,7 @@ void report(UnsignedInt frame)
 //   <unit> level <0..3>                 (to that veterancy level: regular .. heroic)
 //   <unit> experience <points>          (gains that much experience)
 //   <unit> upgrade <Upgrade>            (is given that object upgrade: RA3_<UpgradeTemplate>)
+//   <unit> stance AGGRESSIVE|GUARD|HOLD_POSITION|HOLD_FIRE   (one its StancesBehavior allows)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   <unit> fire <weapon> <unit2>        (fires an engine weapon, e.g. RA3_<WeaponTemplate>, once at once: no range, no aim)
 //   play <audio event>                  (not tied to a unit)
@@ -302,6 +304,7 @@ void report(UnsignedInt frame)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> level <|<=|=|>=|> <0..3>       expect <unit> experience <|<=|=|>=|> <points>
+//   expect <unit> weapon <RA3_WeaponTemplate>    (one of its slots has it now)
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
@@ -309,11 +312,14 @@ void report(UnsignedInt frame)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
 //   expect <unit> shots <|<=|=|>=|> <value>    (the shots of its measurement so far)
+//   expect <unit> moved | displacement <|<=|=|>=|> <value>   (of its measurement so far: the way it went; how far it
+//                                                (straight) from where it was)
 //   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
 //   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
 //   quit
 // <where> is "at <x> <y>" or "near <unit>|start <dx> <dy>" (start: the local player's first unit).
-// <unit> is a name given by spawn, or "all" (every unit the scenario spawned for the local player).
+// <unit> is a name given by spawn, or "all" (every unit the scenario spawned for the local player), or "everyone"
+// (every unit it spawned: e.g. "everyone stance HOLD_FIRE", so that only the scenario's orders fire).
 // The GameObjects named by spawn are imported at start-up (engine templates are used as they are).
 // Results go to stderr as "[ra3scenario]" lines; the last one sums up the expectations.
 struct ScnCommand
@@ -342,7 +348,7 @@ struct Measure
 {
 	ObjectID unit = INVALID_ID, target = INVALID_ID;
 	UnsignedInt start = 0, frames = 0;
-	Coord3D last;
+	Coord3D first, last;                    // where it was when the measurement began; last frame
 	Real lastAngle = 0;
 	bool haveLast = false;
 	Real moved = 0, topStep = 0;            // distance in the plane; the longest step of a frame
@@ -555,9 +561,16 @@ void reportUnit(const std::string &name, UnsignedInt t)
 	if (getenv("RA3_REPORT_AI"))
 		if (const AIUpdateInterface *ai = o->getAI())
 		{
-			disabled += std::string(" AI ") + ai->getCurrentStateName().str();
+			disabled += std::string(" AI ") + ai->getCurrentStateName().str() + "#" + std::to_string((int)ai->getCurrentStateID());
 			disabled += std::string(" loco ") + (ai->getCurLocomotor() ? ai->getCurLocomotor()->getTemplateName().str() : "-");
 			disabled += ai->isWaitingForPath() ? " WAITING_FOR_PATH" : ai->getPath() ? " PATH" : " NO_PATH";
+			disabled += std::string(" STANCE ") + AIUpdateInterface::ra3StanceName(ai->getRA3Stance());
+			if (const Object *goal = const_cast<AIUpdateInterface *>(ai)->getGoalObject())
+			{
+				char b2[96];
+				snprintf(b2, sizeof(b2), " GOAL %s #%u", goal->getTemplate()->getName().str(), (unsigned)goal->getID());
+				disabled += b2;
+			}
 		}
 	// veterancy (R5.7): level and experience, when it can gain any
 	if (const ExperienceTracker *xp = o->getExperienceTracker())
@@ -614,6 +627,8 @@ void updateMeasures()
 				m.topTurn = std::max(m.topTurn, fabsf(turn));
 			}
 		}
+		if (!m.haveLast)
+			m.first = p;
 		m.last = p;
 		m.lastAngle = angle;
 		m.haveLast = true;
@@ -875,6 +890,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "moving" ? moving : !moving, text);
 			return;
 		}
+		if (what == "weapon" && w.size() >= 4)
+		{
+			// (R5.7) one of its weapon slots has that weapon now (its engine name: RA3_<WeaponTemplate>)
+			bool has = false;
+			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+				if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
+					has |= wp->getName() == w[3].c_str();
+			snprintf(text, sizeof(text), "%s weapon %s", w[1].c_str(), w[3].c_str());
+			expectResult(c, has, text);
+			return;
+		}
 		if (what == "experience" && w.size() >= 5 && o->getExperienceTracker())
 		{
 			// (R5.7) its experience points
@@ -932,6 +958,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if ((what == "moved" || what == "displacement") && w.size() >= 5)
+		{
+			// (R5.7) how far it went (all the way), or how far it is from where it was (straight), in its measurement so far
+			auto it = g_measures.find(w[1]);
+			Real v = 0;
+			if (it != g_measures.end() && it->second.haveLast)
+			{
+				const Measure &m = it->second;
+				v = what == "moved" ? m.moved
+				    : sqrtf((o->getPosition()->x - m.first.x) * (o->getPosition()->x - m.first.x) +
+				            (o->getPosition()->y - m.first.y) * (o->getPosition()->y - m.first.y));
+			}
+			snprintf(text, sizeof(text), "%s %s %.1f %s %s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "shots" && w.size() >= 5)
 		{
 			// the shots it fired, of its measurement so far (measure <unit>)
@@ -963,10 +1005,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w.size() >= 2)
 	{
 		std::vector<Object *> who;
-		if (w[0] == "all")
+		if (w[0] == "all" || w[0] == "everyone")
 		{
 			for (std::map<std::string, ObjectID>::const_iterator it = g_scn.units.begin(); it != g_scn.units.end(); ++it)
-				if (g_scn.mine[it->first])
+				if (w[0] == "everyone" || g_scn.mine[it->first])
 					if (Object *o = TheGameLogic->findObjectByID(it->second))
 						who.push_back(o);
 		}
@@ -1027,6 +1069,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R5.7) gains that much experience (as from kills)
 				o->getExperienceTracker()->addExperiencePoints(atoi(w[2].c_str()));
+				continue;
+			}
+			if (w[1] == "stance" && w.size() >= 3)
+			{
+				// (R5.7) AGGRESSIVE, GUARD, HOLD_POSITION, HOLD_FIRE: one its StancesBehavior allows (any, without one)
+				RA3StancesBehavior *sb = RA3StancesBehavior::of(o);
+				if (sb ? !sb->setStance(w[2].c_str()) : (!o->getAI() || !o->getAI()->setRA3Stance(w[2].c_str())))
+					scn("t=%u line %d: %s: no stance %s", t, c.line, w[0].c_str(), w[2].c_str());
 				continue;
 			}
 			if (w[1] == "upgrade" && w.size() >= 3)
@@ -1155,6 +1205,7 @@ void updateScenario()
 } // namespace
 
 static std::vector<std::string> g_startingBuildings;   // Red Alert 3 mode: imported with the scenario's objects
+static std::string g_aiData;                            // Red Alert 3 mode: its AIData block (importAIData)
 static DWORD g_mapPrepared = 0;   // when the map's objects were imported (GetTickCount)
 
 static Sage::ImportOptions importOptions()
@@ -1282,6 +1333,7 @@ void RA3Game::importGameData()
 		return;
 	}
 	g_startingBuildings = gd.startingBuildings;
+	g_aiData = gd.aiData;
 	// the view: Red Alert 3 starts zoomed out (at the maximum height)
 	if (gd.camera.valid)
 	{
@@ -1321,6 +1373,23 @@ void RA3Game::importGameData()
 		reportUnits();
 		if (strcmp(units, "exit") == 0)
 			_exit(0);	// (nothing else wanted: the report is all; no shutdown)
+	}
+}
+
+void RA3Game::importAIData()
+{
+	if (!TheAI || !TheGlobalData->m_ra3Only || g_aiData.empty())
+		return;
+	try
+	{
+		loadIni("RA3:aidata", g_aiData);
+		say("AI data from Red Alert 3 (guard chase %u ms, retaliation %.0f)", TheAI->getAiData()->m_guardChaseUnitFrames
+		    * 1000 / LOGICFRAMES_PER_SECOND, TheAI->getAiData()->m_maxRetaliateDistance);
+	}
+	catch (...)
+	{
+		say("AI data: the engine did not accept it");
+		fprintf(stderr, "%s", g_aiData.c_str());
 	}
 }
 

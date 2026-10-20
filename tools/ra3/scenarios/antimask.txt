@@ -8,6 +8,8 @@
 0: spawn pp enemy SovietPowerPlant near n 150 0 facing 180
 0: spawn g me AlliedAntiVehicleVehicleTech1 near start -420 -400 facing 0
 0: spawn pp2 enemy SovietPowerPlant near g 200 0 facing 180
+# (R5.7: units take targets by themselves now; here only the scenario's orders fire)
+0: everyone stance HOLD_FIRE
 10: measure n vs pp
 10: n attack pp
 10: measure g vs pp2

@@ -253,6 +253,8 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 		m_turretAI[i] = nullptr;
 	m_turretSyncFlag = TURRET_INVALID;
 	m_attitude = ATTITUDE_NORMAL;
+	m_allowedToChase = FALSE;
+	m_ra3Stance = RA3_STANCE_GUARD;
 	m_nextMoodCheckTime = 0;
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
@@ -3196,6 +3198,66 @@ UpdateSleepTime AIUpdateInterface::updateAttackingLocomotorSet()
 }
 
 //----------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.7): a unit's stance (Red Alert 3's StancesBehavior: RA3StancesBehavior), for every player's
+	units in Red Alert 3 mode (getMoodMatrixActionAdjustment, getNextMoodTarget, AIIdleState, ActiveBody::shouldRetaliate):
+	  GUARD (the default)  takes targets as far as it sees, goes after them a little way and comes back (the engine's
+	                       guard-retaliate: as far as it sees from where it stood, for GuardChaseUnitsDuration)
+	  AGGRESSIVE           takes targets as far as it sees and goes after them (the engine's aggressive attitude, chasing)
+	  HOLD_POSITION        takes only targets in its weapons' range and never moves for them
+	  HOLD_FIRE            takes no targets by itself, and does not shoot back (the engine's passive attitude)
+	The attitude and the chase flag follow it (for the engine's mood matrix of computer players' units). */
+//----------------------------------------------------------------------------------------
+static const char *const s_ra3StanceNames[AIUpdateInterface::RA3_STANCE_COUNT] =
+{
+	"GUARD", "AGGRESSIVE", "HOLD_POSITION", "HOLD_FIRE"
+};
+
+Int AIUpdateInterface::ra3StanceByName(const char *name)
+{
+	if (name)
+		for (Int i = 0; i < RA3_STANCE_COUNT; ++i)
+			if (!stricmp(name, s_ra3StanceNames[i]))
+				return i;
+	return -1;
+}
+
+const char *AIUpdateInterface::ra3StanceName(Int stance)
+{
+	return stance >= 0 && stance < RA3_STANCE_COUNT ? s_ra3StanceNames[stance] : "";
+}
+
+Bool AIUpdateInterface::setRA3Stance(const char *stance)
+{
+	const Int s = ra3StanceByName(stance);
+	if (s < 0)
+		return FALSE;
+	setRA3Stance(s);
+	return TRUE;
+}
+
+void AIUpdateInterface::setRA3Stance(Int stance)
+{
+	if (stance < 0 || stance >= RA3_STANCE_COUNT)
+		return;
+	m_ra3Stance = stance;
+	switch (stance)
+	{
+		case RA3_STANCE_AGGRESSIVE:
+			setAttitude(ATTITUDE_AGGRESSIVE);
+			setAllowedToChase(TRUE);
+			break;
+		case RA3_STANCE_HOLD_FIRE:
+			setAttitude(ATTITUDE_PASSIVE);
+			setAllowedToChase(FALSE);
+			break;
+		default:
+			setAttitude(ATTITUDE_NORMAL);
+			setAllowedToChase(FALSE);
+			break;
+	}
+}
+
+//----------------------------------------------------------------------------------------
 Bool AIUpdateInterface::isAttacking() const
 {
 	return getStateMachine()->isInAttackState();
@@ -4484,6 +4546,17 @@ UnsignedInt AIUpdateInterface::getMoodMatrixActionAdjustment( MoodMatrixAction a
 	UnsignedInt moodMatrix = getMoodMatrixValue();
 	UnsignedInt returnVal = 0;
 
+	// OpenCNC (Red Alert 3, R5.7): every player's units have stances (setRA3Stance): HOLD_FIRE takes no targets by
+	// itself, not even the one shooting at it; the others do (how far: getNextMoodTarget)
+	if (TheGlobalData->m_ra3Only && action == MM_Action_Idle && moodMatrix != 0)
+	{
+		if (m_ra3Stance == RA3_STANCE_HOLD_FIRE)
+			return MAA_Action_Ok | MAA_Affect_Range_IgnoreAll;
+		if (m_ra3Stance == RA3_STANCE_AGGRESSIVE)
+			return MAA_Action_Ok | MAA_Affect_Range_Aggressive;
+		return MAA_Action_Ok;
+	}
+
 	if (moodMatrix & MM_Controller_Player)
 	{
 		// Player-controlled units can always do actions (from a mood perspective, at any rate)
@@ -4694,6 +4767,9 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	UnsignedInt moodMatrixVal = getMoodMatrixValue();
 	if ((moodMatrixVal & MM_Controller_AI) && (moodMatrixVal & MM_Mood_Passive))
 	{
+		// (OpenCNC, Red Alert 3: HOLD_FIRE does not shoot back either)
+		if (TheGlobalData->m_ra3Only)
+			return nullptr;
 		BodyModuleInterface *bmi = obj->getBodyModule();
 		if (!bmi)
 			return nullptr;
@@ -4724,7 +4800,10 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	// if we're called by AI, and are human controlled, then our AI will not
 	// allow us to pursue the target. therefore, we should ensure that we only
 	// look for targets that are already within attack range (as opposed to vision range).
-	if (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN)
+	// (OpenCNC, Red Alert 3: by the stance, for every player's units: only HOLD_POSITION stays within its range;
+	// GUARD and AGGRESSIVE go after what they see: setRA3Stance)
+	if (TheGlobalData->m_ra3Only ? (calledByAI && m_ra3Stance == RA3_STANCE_HOLD_POSITION)
+			: (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN))
 	{
 		flags |= AI::WITHIN_ATTACK_RANGE;
 	}

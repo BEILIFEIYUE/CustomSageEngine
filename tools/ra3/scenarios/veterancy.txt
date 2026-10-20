@@ -12,6 +12,8 @@
 0: spawn g3 me AlliedAntiVehicleVehicleTech1 near start -420 -540 facing 0
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near g1 150 30 facing 180
 0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near g2 150 30 facing 180
+# (R5.7: units take targets by themselves now; here only the scenario's orders fire)
+0: everyone stance HOLD_FIRE
 5: all stop
 6: t1 stop
 6: t2 stop

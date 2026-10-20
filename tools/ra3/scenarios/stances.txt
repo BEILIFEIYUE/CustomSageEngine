@@ -1,0 +1,59 @@
+# Upgrade statuses and stances (R5.7 (2)). A heroic Apocalypse tank gets Upgrade_Veterancy_HEROIC, whose
+# StatusBitsUpgrade sets WEAPON_UPGRADED_01, and its cannon becomes SovietAntiVehicleVehicleTech3Cannon_Veteran
+# (RA3StatusBitsUpgrade: the engine's weapon set flag RA3_WEAPON_UPGRADED_01).
+# Stances (RA3StancesBehavior, AIUpdateInterface::setRA3Stance): four Guardian tanks (range 150, vision 200), each with
+# an enemy Hammer tank 140 away; the Hammers hold their fire, and at frame 40 drive 400 further away:
+#   hf HOLD_FIRE      never fires
+#   ho HOLD_POSITION  fires while it is in range, does not move
+#   gu GUARD          (the default) fires, goes after it a little way (as far as it sees from where it stood) and
+#                     comes back (as near as its path gets it: a ridge east of it)
+#   ag AGGRESSIVE     fires and goes after it
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+#   -headless -noFPSLimit.
+
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -420 -540 facing 0
+0: spawn hf me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
+0: spawn gu me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn ag me AlliedAntiVehicleVehicleTech1 near start -420 160 facing 0
+0: spawn ho me AlliedAntiVehicleVehicleTech1 near start -420 360 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near hf 140 0 facing 180
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near gu 140 0 facing 180
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 near ag 140 0 facing 180
+0: spawn t4 enemy SovietAntiVehicleVehicleTech1 near ho 140 0 facing 180
+0: t1 stance HOLD_FIRE
+0: t2 stance HOLD_FIRE
+0: t3 stance HOLD_FIRE
+0: t4 stance HOLD_FIRE
+0: ap stance HOLD_FIRE
+0: hf stance HOLD_FIRE
+0: ho stance HOLD_POSITION
+0: ag stance AGGRESSIVE
+5: all stop
+10: expect ap weapon RA3_SovietAntiVehicleVehicleTech3Cannon
+10: ap level 3
+11: report ap
+11: expect ap weapon RA3_SovietAntiVehicleVehicleTech3Cannon_Veteran
+12: measure hf vs t1
+12: measure gu vs t2
+12: measure ag vs t3
+12: measure ho vs t4
+40: t2 move near t2 400 0
+40: t3 move near t3 400 0
+40: t4 move near t4 400 0
+120: report gu ag ho t2 t3 t4
+250: expect gu displacement > 100
+400: measure hf report
+400: measure gu report
+400: measure ag report
+400: measure ho report
+400: report hf gu ag ho t1 t2 t3 t4
+400: expect hf shots = 0
+400: expect t1 health = 550
+400: expect ho shots > 0
+400: expect ho moved < 5
+400: expect gu shots > 0
+400: expect gu moved > 40
+400: expect gu displacement < 60
+400: expect ag shots > 0
+400: expect ag displacement > 150
+405: quit

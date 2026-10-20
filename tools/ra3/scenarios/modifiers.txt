@@ -13,6 +13,8 @@
 0: spawn td me SovietScoutVehicle near start -420 -400 facing 0
 0: spawn mv enemy SovietAntiVehicleVehicleTech1 near td 100 0 facing 0
 0: spawn ref enemy SovietAntiVehicleVehicleTech1 near td 100 80 facing 0
+# (R5.7: units take targets by themselves now; here only the scenario's orders fire)
+0: everyone stance HOLD_FIRE
 5: all stop
 6: t1 stop
 6: t2 stop

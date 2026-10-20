@@ -1449,6 +1449,12 @@ StateReturnType AIIdleState::update()
 				Object* enemy = ai->getNextMoodTarget( true, true );
 				if (enemy)
 				{
+					// OpenCNC (Red Alert 3, R5.7): on the GUARD stance a unit goes after it only a little way and comes
+					// back: the engine's guard-retaliate, around where it stood (AIUpdateInterface::setRA3Stance)
+					if (TheGlobalData->m_ra3Only && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_GUARD &&
+							!obj->isKindOf(KINDOF_IMMOBILE))
+						ai->aiGuardRetaliate(enemy, obj->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+					else
 	 				ai->aiAttackObject(enemy, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 					// weird but true. return state_continue, because if we're here, we're actually an attack state
 					// since we just changed the state, it doesn't really matter what we return here.
@@ -2984,11 +2990,12 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 	// Check here:  If we are a player, and we got to this state via an ai command (ie we auto-acquired),
 	// we don't want to chase the unit.
 	// Kris (July 2003): If we are retaliating... don't succeed out!
+	// (OpenCNC, Red Alert 3: unless it may chase: the AGGRESSIVE stance, AIUpdateInterface::setRA3Stance)
 	if( ai->getCurrentStateID() != AI_GUARD_RETALIATE )
 	{
 		if (source->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN)
 		{
-			if (ai->getLastCommandSource() == CMD_FROM_AI)
+			if (ai->getLastCommandSource() == CMD_FROM_AI && !(TheGlobalData->m_ra3Only && ai->isAllowedToChase()))
 			{
 				return STATE_SUCCESS;
 

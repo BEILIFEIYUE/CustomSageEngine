@@ -22,6 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/Xfer.h"
+#include "GameLogic/WeaponSet.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3Upgrades.h"
@@ -136,6 +137,76 @@ void RA3AttributeModifierUpgrade::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierUpgrade::loadPostProcess()
+{
+	UpgradeModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StatusBitsUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpgradeModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "StatusToSet", INI::parseAsciiStringVector, nullptr, offsetof(RA3StatusBitsUpgradeModuleData, m_statusToSet) },
+		{ "StatusToClear", INI::parseAsciiStringVector, nullptr, offsetof(RA3StatusBitsUpgradeModuleData, m_statusToClear) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StatusBitsUpgrade::RA3StatusBitsUpgrade( Thing *thing, const ModuleData *moduleData ) : UpgradeModule( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StatusBitsUpgrade::~RA3StatusBitsUpgrade()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StatusBitsUpgrade::setStatus(Object *obj, const AsciiString &name, Bool on)
+{
+	AsciiString flagName("RA3_");
+	flagName.concat(name);
+	const Int flag = WeaponSetFlags::getSingleBitFromName(flagName.str());
+	if (flag >= 0)
+	{
+		obj->setRA3WeaponSetFlag((WeaponSetType)flag, on);
+		return;
+	}
+	const Int status = ObjectStatusMaskType::getSingleBitFromName(name.str());
+	if (status >= 0)
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)status), on);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StatusBitsUpgrade::upgradeImplementation()
+{
+	const RA3StatusBitsUpgradeModuleData *d = getRA3StatusBitsUpgradeModuleData();
+	for (const AsciiString &n : d->m_statusToClear)
+		setStatus(getObject(), n, FALSE);
+	for (const AsciiString &n : d->m_statusToSet)
+		setStatus(getObject(), n, TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StatusBitsUpgrade::crc( Xfer *xfer )
+{
+	UpgradeModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StatusBitsUpgrade::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpgradeModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StatusBitsUpgrade::loadPostProcess()
 {
 	UpgradeModule::loadPostProcess();
 }

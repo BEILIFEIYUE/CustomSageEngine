@@ -66,6 +66,16 @@ bool flagSet(const std::vector<uint32_t> &words, int bit)
 	return bit >= 0 && (size_t)(bit / 32) < words.size() && (words[bit / 32] >> (bit % 32) & 1) != 0;
 }
 
+/// the names of the bits set (bit flags), space separated
+std::string flagNames(const std::vector<uint32_t> &words, const EnumName *table)
+{
+	std::string s;
+	for (const EnumName *e = table; e->name; ++e)
+		if (flagSet(words, e->value))
+			s += std::string(s.empty() ? "" : " ") + e->name;
+	return s;
+}
+
 bool allZero(const std::vector<uint32_t> &words)
 {
 	for (uint32_t w : words)
@@ -1492,7 +1502,7 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
-	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0;
+	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0;
 	float laserLifetime = -1;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
@@ -1641,6 +1651,40 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    LevelCap = " + std::to_string(m.getInt("LevelCap", 4)) + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("StatusBitsUpgrade"))
+		{
+			// (R5.7) statuses from when an upgrade comes (heroic: WEAPON_UPGRADED_01, the veteran weapons): RA3StatusBitsUpgrade
+			const std::string set = flagNames(m.getFlags("StatusToSet", ObjectStatusWords), ObjectStatusNames);
+			const std::string clear = flagNames(m.getFlags("StatusToClear", ObjectStatusWords), ObjectStatusNames);
+			behaviors += "  Behavior = RA3StatusBitsUpgrade ModuleTag_RA3StatusBits" + std::to_string(++statusBitsUpgrades) + "\n" + upgradeMux(m);
+			if (!set.empty())
+				behaviors += "    StatusToSet = " + set + "\n";
+			if (!clear.empty())
+				behaviors += "    StatusToClear = " + clear + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("StancesBehavior"))
+		{
+			// (R5.7) the stances it may be put on: its StanceTemplate's ({count, array} at 4 of StanceDefinitions
+			// {Type, AttributeModifier}; none of Red Alert 3's has a modifier): RA3StancesBehavior
+			static const char *const STANCES[] = {"GUARD", "AGGRESSIVE", "HOLD_POSITION", "HOLD_FIRE"};
+			const Asset *st = ref(m, "StanceTemplate", "StanceTemplate");
+			std::string list;
+			if (st && st->size >= 12)
+			{
+				const uint32_t n = st->u32(4), at = st->u32(8);
+				for (uint32_t i = 0; i < n && at && at + 8 * i + 8 <= st->size; ++i)
+				{
+					const uint32_t t = st->u32(at + 8 * i);
+					if (t < 4)
+						list += std::string(list.empty() ? "" : " ") + STANCES[t];
+				}
+			}
+			if (list.empty())
+				res.skipped.push_back("Behaviors/StancesBehavior (no StanceTemplate)");
+			else
+				behaviors += "  Behavior = RA3StancesBehavior ModuleTag_RA3Stances\n    Stances = " + list + "\n  End\n";
+		}
 		else if (m.isType("AttributeModifierUpgrade"))
 		{
 			// (R5.7) an attribute modifier from when an upgrade comes (RA3AttributeModifierPool)
@@ -1667,9 +1711,12 @@ std::string Importer::object(const Asset &go)
 	}
 	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
 	// (R5.6) weapons for statuses the object comes into and out of: one engine weapon set for each combination, under
-	// the engine's weapon set flag for each status (AIUpdateInterface sets them: a submarine under the sea has its
-	// dummy weapon, up at the surface its torpedoes). The other statuses: as the object starts (the toggles: R5.9)
-	static const char *const DYNAMIC_STATUSES[][2] = {{"SUBMERGED", "RA3_SUBMERGED"}, {"SURFACED", "RA3_SURFACED"}};
+	// the engine's weapon set flag for each status (AIUpdateInterface sets SUBMERGED / SURFACED: a submarine under the
+	// sea has its dummy weapon, up at the surface its torpedoes; (R5.7) RA3StatusBitsUpgrade sets WEAPON_UPGRADED_*: a
+	// heroic Apocalypse tank's cannon). The other statuses: as the object starts (the toggles: R5.9)
+	static const char *const DYNAMIC_STATUSES[][2] = {{"SUBMERGED", "RA3_SUBMERGED"}, {"SURFACED", "RA3_SURFACED"},
+		{"WEAPON_UPGRADED_01", "RA3_WEAPON_UPGRADED_01"}, {"WEAPON_UPGRADED_02", "RA3_WEAPON_UPGRADED_02"},
+		{"WEAPON_UPGRADED_03", "RA3_WEAPON_UPGRADED_03"}};
 	std::vector<int> dynamicStatuses;  // indices in DYNAMIC_STATUSES that this object's weapons depend on
 	for (size_t d = 0; d < sizeof(DYNAMIC_STATUSES) / sizeof(DYNAMIC_STATUSES[0]); ++d)
 	{
@@ -1871,15 +1918,6 @@ std::string jsonString(const std::string &v)
 			s += c;
 	}
 	return s + "\"";
-}
-
-std::string flagNames(const std::vector<uint32_t> &words, const EnumName *table)
-{
-	std::string s;
-	for (const EnumName *e = table; e->name; ++e)
-		if (flagSet(words, e->value))
-			s += std::string(s.empty() ? "" : " ") + e->name;
-	return s;
 }
 
 /// a RangeDuration (MinSeconds, MaxSeconds) as "[min, max]"; [0, 0] when absent

@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级）进行中；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级、姿态）进行中（一、二已完成）；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -69,6 +69,46 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.7（二）：升级状态、姿态
+- **升级给的状态**（红警 3 的 `StatusBitsUpgrade`）：新模块 `RA3StatusBitsUpgrade`（`RA3Upgrades.h`），得到升级时设置或清除状态（红警 3 的名字）。
+  - 引擎武器组条件新增 `RA3_WEAPON_UPGRADED_01..03`（没有模型状态）；`DYNAMIC_STATUSES` 加上 `WEAPON_UPGRADED_01..03`，导入时为这些状态组合生成武器组。
+  - 名字有对应的武器组条件 `RA3_<名字>` 就设它，否则设引擎同名的物体状态。
+  - 例子：天启坦克升英雄得到 `Upgrade_Veterancy_HEROIC`，它设 `WEAPON_UPGRADED_01`，主炮换成 `SovietAntiVehicleVehicleTech3Cannon_Veteran`。
+- **姿态**（红警 3 的 `StancesBehavior`）：
+  - 新模块 `RA3StancesBehavior`：单位能用哪些姿态，来自它的 `StanceTemplate`（`globaldata/stances.xml`）：`Generic` 四种都有，`OffensiveStructures` 只有原地不动和停火，`OnlyAggressive` 只有攻击。
+    - 初始姿态：四种都有的从警戒开始，否则从列表第一种开始（与原版 `StancesBehavior` 的行为一致，只按行为核对，没有搬代码）。
+    - 姿态随物体存档。
+  - 姿态的效果（`AIUpdateInterface::setRA3Stance`）。红警 3 模式下所有玩家的单位都按姿态行动，将军模式不变：
+    - **警戒**（默认）：视野内的敌人都会打。追一小段后回到原位，用的是引擎的 guard-retaliate：从原位算起追到视野范围为止，最长 `GuardChaseUnitsDuration`。
+    - **攻击**：视野内的敌人都会打，一直追。追击状态原来对玩家自动选的目标一律不追，现在允许追击的单位可以追。
+    - **原地不动**：只打射程内的，不移动，也不参与周围友军的还击。
+    - **停火**：不自己选目标，被打也不还手。电脑玩家的被动单位原来会打最后打它的人，红警 3 模式下不再这样。
+  - 场景命令 `stance` 经过 `RA3StancesBehavior`，只能设单位允许的姿态。
+- **AI 设置**：
+  - 引擎的 AI 数据原来在红警 3 模式下全是 0，单位视野内不会自己选目标。
+  - 现在从红警 3 的 `skirmishai/aidata.xml` 导入引擎也有的字段：追击时长 15 秒、扫描间隔、还击距离 410、视线要求，以及遭遇战 AI 的钱和节奏。`TheAI` 初始化之后加载（`RA3Game::importAIData`）。
+  - 红警 3 没有的范围系数在 `GeneralsMD/RA3Base/Data/INI/AIData.ini`，都是 1，即按视野。
+- **单位开始自己选目标了**：测具体伤害的场景（`armor`、`modifiers`、`veterancy`、`damage`、`effects`、`ocl`、`antimask`、`air`、`sub`）开头加了 `everyone stance HOLD_FIRE`，只让场景命令开火。`everyone` 是新加的单位名，表示场景生成的所有单位，敌我都算。
+- **场景工具**：
+  - `expect <单位> moved|displacement <比较> <值>`：测量期间走过的路程，以及离起点的直线距离。
+  - `RA3_REPORT_AI=1` 时，报告加上姿态、AI 状态编号和当前目标。
+- 新场景 `stances.txt`（12 项）：
+  - 英雄天启换成老兵主炮；
+  - 四辆守护者各对一辆停火的锤子坦克，锤子在第 40 帧开走 400：
+    - 停火的一炮不打；
+    - 原地不动的开了火、没动；
+    - 警戒的追了一段（离原位超过 100）又回来（离原位 60 以内，东边有山脊，路径回不到原点）；
+    - 攻击的一直追（离原位 345）。
+- 已知差距：
+  - 目标走出射程后，要过 1 到 3 秒单位才开始追。这是引擎攻击状态等装弹和寻路造成的，原版要录像对照。
+  - 每个单位自己的 `StopChaseDistance` 还没用上。
+  - 工厂的姿态传给新单位，在 R6 做。
+- **验证**：
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致。
+  - `stances` 12 项，以及 `veterancy`、`sub`、`air`、`naval`、`crush`、`armor`、`modifiers`、`ocl`、`effects`、`damage`、`antimask` 全部通过，各跑两次 CRC 一致。
+  - `combat`、`projectiles`、`beams` 正常退出；137 个单位全部导入；4 张地图正常。
+  - 用户提供了原版截图（卡巴纳共和国 `map_mp_2_feasel1` 左侧出生点，基地车在水里），存在 `build/ra3ref/`，后面拿来做画面对照。
 
 ### 阶段 R5.7（一）：经验、老兵等级、物体升级
 - **经验等级**：红警 3 的 `ExperienceLevelTemplate`（259 个，"Xml"组类型，按 `layout.py` 的偏移读：`Sage::readExperienceLevel`）。每个等级有：

@@ -29,6 +29,11 @@
 //   RA3AttributeModifierUpgrade    Red Alert 3's AttributeModifierUpgrade: that AttributeModifier on the object
 //                                  (RA3AttributeModifierPool), for as long as it lasts (0: for good).
 //     AttributeModifier = AttributeMod_AlliedHighTechnologyAttribute
+//   RA3StatusBitsUpgrade           Red Alert 3's StatusBitsUpgrade: sets and clears statuses (Red Alert 3's names). One
+//                                  with an engine weapon set flag RA3_<name> (WEAPON_UPGRADED_01..03: the heroic
+//                                  weapons) sets that; else the engine's status of that name, if it has one.
+//     StatusToSet = WEAPON_UPGRADED_01
+//     StatusToClear = ...
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -79,6 +84,34 @@ class RA3AttributeModifierUpgrade : public UpgradeModule
 public:
 	RA3AttributeModifierUpgrade( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype defined by MemoryPoolObject
+
+protected:
+	virtual void upgradeImplementation() override;
+	virtual Bool isSubObjectsUpgrade() override { return false; }
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3StatusBitsUpgradeModuleData : public UpgradeModuleData
+{
+public:
+	std::vector<AsciiString> m_statusToSet;
+	std::vector<AsciiString> m_statusToClear;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3StatusBitsUpgrade : public UpgradeModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StatusBitsUpgrade, "RA3StatusBitsUpgrade" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3StatusBitsUpgrade, RA3StatusBitsUpgradeModuleData );
+
+public:
+	RA3StatusBitsUpgrade( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype defined by MemoryPoolObject
+
+	/// sets or clears a status by Red Alert 3's name (a weapon set flag RA3_<name>, else the engine's status)
+	static void setStatus(Object *obj, const AsciiString &name, Bool on);
 
 protected:
 	virtual void upgradeImplementation() override;

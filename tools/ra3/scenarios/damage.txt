@@ -13,6 +13,8 @@
 # the Prism tank's delayed damage, the V4's tapered blast
 0: spawn pr me AlliedAntiVehicleVehicleTech3 near start -420 -300 facing 0
 0: spawn pp enemy SovietPowerPlant near pr 150 0 facing 180
+# (R5.7: units take targets by themselves now; here only the scenario's orders fire)
+0: everyone stance HOLD_FIRE
 10: p attack c1
 10: pr attack pp
 11: c1 stop

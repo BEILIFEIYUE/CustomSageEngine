@@ -58,6 +58,9 @@ enum WeaponSetType CPP_11(: Int)
 	WEAPONSET_RIDER8,
 	WEAPONSET_RA3_SUBMERGED,	// OpenCNC (Red Alert 3): under the sea's surface (AIUpdateInterface sets it; no model condition)
 	WEAPONSET_RA3_SURFACED,		// OpenCNC (Red Alert 3): not under it
+	WEAPONSET_RA3_WEAPON_UPGRADED_01,	// OpenCNC (Red Alert 3): statuses its upgrades set (RA3StatusBitsUpgrade: the heroic weapons)
+	WEAPONSET_RA3_WEAPON_UPGRADED_02,
+	WEAPONSET_RA3_WEAPON_UPGRADED_03,
 
 	WEAPONSET_COUNT
 };

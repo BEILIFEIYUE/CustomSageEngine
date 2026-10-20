@@ -25,6 +25,8 @@
 0: spawn na me SovietCommandoTech1 near start -420 300 facing 0
 0: spawn n1 enemy AlliedAntiInfantryInfantry near na 200 0 facing 180
 0: spawn n2 enemy AlliedAntiInfantryInfantry near na 320 0 facing 180
+# (R5.7: units take targets by themselves now; here only the scenario's orders fire)
+0: everyone stance HOLD_FIRE
 5: all stop
 10: pk attack k1
 10: na attack n1

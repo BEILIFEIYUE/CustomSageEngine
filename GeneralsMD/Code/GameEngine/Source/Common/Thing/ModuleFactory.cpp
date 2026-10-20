@@ -146,6 +146,7 @@
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3Upgrades.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -568,6 +569,8 @@ void ModuleFactory::init()
 	addModule( RA3AttributeModifierPool );
 	addModule( RA3LevelUpUpgrade );
 	addModule( RA3AttributeModifierUpgrade );
+	addModule( RA3StatusBitsUpgrade );
+	addModule( RA3StancesBehavior );
 
 }
 

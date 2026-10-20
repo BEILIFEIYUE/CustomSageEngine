@@ -28,7 +28,10 @@
 //   * MultiplayerColor and MultiplayerSettings (globaldata/), plus the
 //     starting money of the factions as the skirmish money choice;
 //   * CameraSettings (system/camerasettings.xml): the view's pitch, heights,
-//     scrolling and shaking (values for GameData fields).
+//     scrolling and shaking (values for GameData fields);
+//   * AIData (skirmishai/aidata.xml, R5.7): the AI settings the engine has
+//     too (guard chase time and scan rates, retaliation distances, the
+//     skirmish AI's money and timing), as an AIData block.
 //
 // Only the standard library is used (tools/sage/stream_test.cpp links it too).
 // ---------------------------------------------------------------------------
@@ -48,6 +51,7 @@ struct GameDataIni
 {
 	std::string playerTemplates;            ///< "PlayerTemplate ..." blocks
 	std::string multiplayer;                ///< "MultiplayerColor", "MultiplayerSettings", "MultiplayerStartingMoneyChoice" blocks
+	std::string aiData;                     ///< an "AIData" block (loaded once TheAI is there)
 	/// CameraSettings (not an INI block: a GameData block would also reset the user's preferences, such
 	/// as the resolution, as GlobalData::parseGameDataDefinition does)
 	struct Camera

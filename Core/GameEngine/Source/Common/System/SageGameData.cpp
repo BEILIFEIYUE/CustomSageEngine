@@ -170,6 +170,33 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			cam.maxShakeRange = f(68);
 		}
 
+	// --- AIData (tools/sage/layout.py AIData): the fields the engine's AIData has too. Times are milliseconds (the
+	// engine's durations), GuardChaseUnitFrames too (15000: as Red Alert 3's own scan rates, 500 and 1000)
+	if (const Asset *a = db.find("AIData", "AIData"))
+		if (a->size >= 212)
+		{
+			auto f = [a](uint32_t off) { float v; memcpy(&v, a->data + off, 4); return v; };
+			auto yes = [a](uint32_t off) { return a->data[off] ? "Yes" : "No"; };
+			char buf[2048];
+			snprintf(buf, sizeof(buf),
+			         "AIData\n"
+			         "  StructureSeconds = %g\n  TeamSeconds = %g\n  Wealthy = %u\n  Poor = %u\n"
+			         "  StructuresWealthyRate = %g\n  TeamsWealthyRate = %g\n  StructuresPoorRate = %g\n  TeamsPoorRate = %g\n"
+			         "  TeamResourcesToStart = %g\n"
+			         "  GuardChaseUnitsDuration = %u\n  GuardEnemyScanRate = %u\n  GuardEnemyReturnScanRate = %u\n"
+			         "  WallHeight = %g\n  SkirmishGroupFudgeDistance = %g\n  MaxRecruitRadius = %g\n  RepulsedDistance = %g\n"
+			         "  MinDistanceForGroup = %g\n  RebuildDelayTimeSeconds = %d\n  SupplyCenterSafeRadius = %g\n"
+			         "  AIDozerBoredRadiusModifier = %g\n  MaxRetaliationDistance = %g\n  RetaliationFriendsRadius = %g\n"
+			         "  EnableRepulsors = %s\n  ForceSkirmishAI = %s\n  RotateSkirmishBases = %s\n  AttackUsesLineOfSight = %s\n"
+			         "  AICrushesInfantry = %s\n"
+			         "End\n\n",
+			         f(4), f(8), a->u32(12), a->u32(16), f(20), f(24), f(28), f(32), f(36),
+			         a->u32(40), a->u32(44), a->u32(48),
+			         f(52), f(56), f(60), f(64), f(68), (int)a->u32(76), f(80), f(84), f(132), f(136),
+			         yes(204), yes(205), yes(206), yes(207), yes(208));
+			out.aiData = buf;
+		}
+
 	// --- the starting money of the factions is the default choice
 	if (startMoney)
 	{

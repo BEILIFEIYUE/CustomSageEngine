@@ -783,6 +783,11 @@ Bool ActiveBody::shouldRetaliate(Object *obj)
 		if (!obj->getAI()->isIdle()) {
 			return false;
 		}
+		// OpenCNC (Red Alert 3, R5.7): nor one on the HOLD_FIRE or HOLD_POSITION stance (AIUpdateInterface::setRA3Stance)
+		if (TheGlobalData->m_ra3Only && (obj->getAI()->getRA3Stance() == AIUpdateInterface::RA3_STANCE_HOLD_FIRE ||
+				obj->getAI()->getRA3Stance() == AIUpdateInterface::RA3_STANCE_HOLD_POSITION)) {
+			return false;
+		}
 	} else {
 		return false; // Non-ai can't retaliate. [8/26/2003]
 	}
