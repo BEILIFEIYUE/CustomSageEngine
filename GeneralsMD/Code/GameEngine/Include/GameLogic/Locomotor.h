@@ -209,6 +209,8 @@ private:
 	Real											m_closeEnoughDist;			///< How close we have to approach the end of a path before stopping
 	Bool											m_isCloseEnoughDist3D;	///< And is that calculation 3D, for very rare cases that need to move straight down.
 	Real											m_ultraAccurateSlideIntoPlaceFactor;			///< how much we can fudge turning when ultra-accurate
+	Real											m_seaLevelZSpeed;				///< OpenCNC (Red Alert 3's SEA_LEVEL_SMOOTH_Z): how fast it goes up or down to its height on the sea, per frame (0: at once)
+	UnsignedInt								m_resubmergeDelay;			///< OpenCNC (Red Alert 3): frames after its last shot it keeps its ATTACKING locomotor set (a submarine stays up)
 
 	Bool											m_locomotorWorksWhenDead;	///< should locomotor continue working even when object is "dead"?
 	Bool											m_allowMotiveForceWhileAirborne;	///< can we apply motive when airborne?
@@ -298,6 +300,7 @@ public:
 	Int getAirborneTargetingHeight() const { return m_template->m_airborneTargetingHeight; }
 	Bool getLocomotorWorksWhenDead() const { return m_template->m_locomotorWorksWhenDead; }
 	Bool getStickToGround() const { return m_template->m_stickToGround; }
+	UnsignedInt getResubmergeDelay() const { return m_template->m_resubmergeDelay; }
 	/// OpenCNC (Red Alert 3): where a ship (SEA_LEVEL) keeps on the sea at (x, y): the water's surface and its preferred
 	/// height under or over it (the submarines go under). FALSE when it does not keep to the sea or there is no sea there.
 	Bool getSeaLevelZ(Real x, Real y, Real *z) const;

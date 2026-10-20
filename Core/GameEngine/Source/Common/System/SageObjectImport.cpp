@@ -1028,6 +1028,17 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 	// on the sea: the height under (the submarines) or over the water's surface (Locomotor::getSeaLevelZ)
 	if (seaLevel && f(72) != 0)
 		s += "  PreferredHeight = " + num(f(72)) + "\n";
+	if (seaLevel)
+	{
+		// (R5.6) SEA_LEVEL_SMOOTH_Z: it goes up or down to that height at TakeOffAndLandingSpeed, taken as units per
+		// Red Alert 3 logic frame (15 a second: a submarine comes up from 40 down in about 1.8 s); 0, at once. And how
+		// long after its last shot it stays up (ResubmergeDelay, its ATTACKING locomotor set)
+		const float takeOffAndLanding = f(308);
+		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z") && takeOffAndLanding > 0)
+			s += "  SeaLevelZSpeed = " + num(takeOffAndLanding * 15) + "\n";
+		if (l.size >= 348)
+			s += "  ResubmergeDelay = " + num(f(344) * 1000) + "\n";
+	}
 	if (air)
 	{
 		// (R5.6) flying: the height over the ground or the sea it keeps, how quickly it gets there, the lift that holds
@@ -1329,8 +1340,9 @@ std::string Importer::object(const Asset &go)
 
 	// --- locomotor: the NORMAL sets (written after the AI module, which owns the locomotor sets); more than one: an
 	// amphibious unit's, one for the water and one for the land (the engine takes the one for the surface, R5.6) ---
-	std::string locoLine;
+	std::string locoLine, attackLocoLine;
 	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
+	const int ATTACKING = enumValue(LocomotorSetTypeNames, "ATTACKING");
 	// the object's gravity (Physics: the aircraft's is 30 times the world's), for its lift
 	float gravityMult = 1;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -1338,13 +1350,19 @@ std::string Importer::object(const Asset &go)
 			gravityMult = m.getFloat("GravityMultiplier", 1);
 	for (const TokenObject &ls : t.list("LocomotorSet"))
 	{
-		if (ls.getInt("Condition", NORMAL) != NORMAL)
+		// (R5.6) also the ATTACKING set: what it moves with while it attacks (the submarines come up to fire). The
+		// others (TAXIING, SUPERSONIC, NORMAL_UPGRADED, EXITING_PRODUCTION_STRUCTURE...): with the airfields, the
+		// transformations and the upgrades
+		const int condition = ls.getInt("Condition", NORMAL);
+		if (condition != NORMAL && condition != ATTACKING)
 			continue;
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
-			locoLine += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult);
+			(condition == NORMAL ? locoLine : attackLocoLine) += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult);
 	}
 	if (!locoLine.empty())
 		locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
+	if (!locoLine.empty() && !attackLocoLine.empty())
+		locoLine += "  Locomotor = SET_ATTACKING" + attackLocoLine + "\n";
 
 	// --- weapons and turret (WeaponSetUpdate) ---
 	// Red Alert 3's weapon slots (hardpoints and turrets, by ID) each hold weapons in order (Ordering) and fire
@@ -1360,15 +1378,15 @@ std::string Importer::object(const Asset &go)
 		std::vector<std::pair<int, const Asset *>> weapons;     // (Ordering, template)
 		TokenObject turretSettings;
 	};
-	std::vector<RA3Slot> ra3Slots;
 	const std::vector<uint32_t> status = initialStatus(t);
-	std::string behaviors, scatter;
-	int fxDies = 0, fireWeapons = 0, autoHeals = 0;
-	float laserLifetime = -1;
-	for (const TokenObject &m : t.list("Behaviors"))
+	std::vector<TokenObject> weaponSetUpdates;
+	// the slots and their weapons with these statuses (with the statuses the object starts with: its toggle abilities'
+	// default states). The others are imported all the same (not in the weapon set): abilities and upgrades use them
+	// later, tests can fire them (the scenario command fire)
+	auto slotsFor = [&](const std::vector<uint32_t> &st, bool note)
 	{
-		if (m.isType("WeaponSetUpdate"))
-		{
+		std::vector<RA3Slot> out;
+		for (const TokenObject &m : weaponSetUpdates)
 			for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
 				for (const TokenObject &slot : m.list(slotKind))
 				{
@@ -1382,13 +1400,11 @@ std::string Importer::object(const Asset &go)
 						const Asset *wt = ref(w, "Template", "WeaponTemplate");
 						if (!wt)
 							continue;
-						// (with the statuses the object starts with: its toggle abilities' default states)
-						// the others are imported all the same (not in the weapon set): abilities and upgrades use them later,
-						// tests can fire them (the scenario command fire)
-						if (!statusAllows(w, status) || ref(w, "Upgrade", "UpgradeTemplate"))
+						if (!statusAllows(w, st) || ref(w, "Upgrade", "UpgradeTemplate"))
 						{
 							weapon(*wt);
-							res.skipped.push_back(std::string("Weapon ") + wt->instanceName() + " (needs another status or an upgrade: not in the weapon set)");
+							if (note)
+								res.skipped.push_back(std::string("Weapon ") + wt->instanceName() + " (needs another status or an upgrade: not in the weapon set)");
 							continue;
 						}
 						rs.weapons.push_back(std::make_pair(w.getInt("Ordering"), wt));
@@ -1396,9 +1412,17 @@ std::string Importer::object(const Asset &go)
 					std::stable_sort(rs.weapons.begin(), rs.weapons.end(),
 					                 [](const std::pair<int, const Asset *> &a, const std::pair<int, const Asset *> &b) { return a.first < b.first; });
 					if (!rs.weapons.empty())
-						ra3Slots.push_back(rs);
+						out.push_back(rs);
 				}
-		}
+		return out;
+	};
+	std::string behaviors, scatter;
+	int fxDies = 0, fireWeapons = 0, autoHeals = 0;
+	float laserLifetime = -1;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (m.isType("WeaponSetUpdate"))
+			weaponSetUpdates.push_back(m);
 		else if (m.isType("Physics") || m.isType("PhysicsBehavior"))
 		{
 			behaviors += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 50.0\n";
@@ -1527,57 +1551,103 @@ std::string Importer::object(const Asset &go)
 		behaviors += scatter + "  End\n";
 	}
 	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
-	std::string weaponSet, turret, independent, controlled;
-	std::string slotMap;        // for the draw modules: engine slot n is RA3 slot <ID> weapon <Ordering>
-	int used = 0;
-	for (size_t k = 0; k < ra3Slots.size(); ++k)
+	// (R5.6) weapons for statuses the object comes into and out of: one engine weapon set for each combination, under
+	// the engine's weapon set flag for each status (AIUpdateInterface sets them: a submarine under the sea has its
+	// dummy weapon, up at the surface its torpedoes). The other statuses: as the object starts (the toggles: R5.9)
+	static const char *const DYNAMIC_STATUSES[][2] = {{"SUBMERGED", "RA3_SUBMERGED"}, {"SURFACED", "RA3_SURFACED"}};
+	std::vector<int> dynamicStatuses;  // indices in DYNAMIC_STATUSES that this object's weapons depend on
+	for (size_t d = 0; d < sizeof(DYNAMIC_STATUSES) / sizeof(DYNAMIC_STATUSES[0]); ++d)
 	{
-		const RA3Slot &rs = ra3Slots[k];
-		for (size_t i = 0; i < rs.weapons.size(); ++i)
-		{
-			if ((k > 0 && i > 0) || used >= 3)
+		const int bit = enumValue(ObjectStatusNames, DYNAMIC_STATUSES[d][0]);
+		bool used = false;
+		for (const TokenObject &m : weaponSetUpdates)
+			for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+				for (const TokenObject &slot : m.list(slotKind))
+					for (const TokenObject &w : slot.list("Weapon"))
+						for (const char *field : {"ObjectStatus", "ForbiddenObjectStatus"})
+						{
+							const std::vector<uint32_t> f = w.getFlags(field, ObjectStatusWords);
+							if (bit >= 0 && (size_t)bit / 32 < f.size() && (f[bit / 32] >> (bit % 32) & 1))
+								used = true;
+						}
+		if (used)
+			dynamicStatuses.push_back((int)d);
+	}
+	std::string weaponSets, turret, independent, controlled;
+	std::string slotMap;        // for the draw modules: engine slot n is RA3 slot <ID> weapon <Ordering>
+	std::vector<RA3Slot> ra3Slots;  // the first combination with weapons: the slot map, the turret
+	for (unsigned combo = 0; combo < (1u << dynamicStatuses.size()); ++combo)
+	{
+		std::vector<uint32_t> st = status;
+		std::string conditions;
+		for (size_t d = 0; d < dynamicStatuses.size(); ++d)
+			if (combo >> d & 1)
 			{
-				res.skipped.push_back(std::string("Weapon ") + rs.weapons[i].second->instanceName() +
-				                      (used >= 3 ? " (no engine weapon slot left)" : " (a later slot's alternative)"));
-				continue;
+				const int bit = enumValue(ObjectStatusNames, DYNAMIC_STATUSES[dynamicStatuses[d]][0]);
+				st[bit / 32] |= 1u << (bit % 32);
+				conditions += std::string(conditions.empty() ? "" : " ") + DYNAMIC_STATUSES[dynamicStatuses[d]][1];
 			}
-			weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weapon(*rs.weapons[i].second) + "\n";
-			slotMap += " " + std::to_string(rs.id) + " " + std::to_string(rs.weapons[i].first);
-			if (k > 0)
-				independent += std::string(independent.empty() ? "" : " ") + SLOTS[used];
-			if (rs.turret)
-				controlled += std::string(controlled.empty() ? "" : " ") + SLOTS[used];
-			++used;
-		}
-		const TokenObject &ts = rs.turretSettings;
-		if (rs.turret && ts.valid() && turret.empty())
+		const std::vector<RA3Slot> slots = slotsFor(st, combo == 0);
+		const bool first = ra3Slots.empty() && !slots.empty();
+		if (first)
+			ra3Slots = slots;
+		std::string weaponSet, setIndependent;
+		int used = 0;
+		for (size_t k = 0; k < slots.size(); ++k)
 		{
-			turret = "    Turret\n";
-			turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
-			if (ts.getBool("AllowsPitch"))
+			const RA3Slot &rs = slots[k];
+			for (size_t i = 0; i < rs.weapons.size(); ++i)
 			{
-				turret += "      AllowsPitch = Yes\n";
-				turret += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
-				turret += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+				if ((k > 0 && i > 0) || used >= 3)
+				{
+					res.skipped.push_back(std::string("Weapon ") + rs.weapons[i].second->instanceName() +
+					                      (used >= 3 ? " (no engine weapon slot left)" : " (a later slot's alternative)"));
+					continue;
+				}
+				weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weapon(*rs.weapons[i].second) + "\n";
+				if (k > 0)
+					setIndependent += std::string(setIndependent.empty() ? "" : " ") + SLOTS[used];
+				if (first)
+				{
+					slotMap += " " + std::to_string(rs.id) + " " + std::to_string(rs.weapons[i].first);
+					if (rs.turret)
+						controlled += std::string(controlled.empty() ? "" : " ") + SLOTS[used];
+				}
+				++used;
 			}
-			turret += "      ControlledWeaponSlots = @SLOTS@\n";
-			turret += "    End\n";
+			const TokenObject &ts = rs.turretSettings;
+			if (first && rs.turret && ts.valid() && turret.empty())
+			{
+				turret = "    Turret\n";
+				turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
+				if (ts.getBool("AllowsPitch"))
+				{
+					turret += "      AllowsPitch = Yes\n";
+					turret += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
+					turret += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+				}
+				turret += "      ControlledWeaponSlots = @SLOTS@\n";
+				turret += "    End\n";
+			}
 		}
+		if (weaponSet.empty() && dynamicStatuses.empty())
+			continue;
+		weaponSets += "  WeaponSet\n    Conditions = " + (conditions.empty() ? std::string("None") : conditions) + "\n" + weaponSet;
+		if (!setIndependent.empty())
+			weaponSets += "    IndependentSlots = " + setIndependent + "\n";
+		if (!slots.empty() && !slots[0].interleaved)
+			weaponSets += "    NoInterleavedFiring = Yes\n";
+		weaponSets += "  End\n";
+		if (independent.empty())
+			independent = setIndependent;
 	}
 	{
 		const size_t at = turret.find("@SLOTS@");
 		if (at != std::string::npos)
 			turret.replace(at, 7, controlled.empty() ? std::string("PRIMARY") : controlled);
 	}
-	if (!weaponSet.empty())
-	{
-		s += "  WeaponSet\n    Conditions = None\n" + weaponSet;
-		if (!independent.empty())
-			s += "    IndependentSlots = " + independent + "\n";
-		if (!ra3Slots.empty() && !ra3Slots[0].interleaved)
-			s += "    NoInterleavedFiring = Yes\n";
-		s += "  End\n";
-	}
+	const std::string weaponSet = ra3Slots.empty() ? std::string() : weaponSets;
+	s += weaponSet;
 
 	// --- body: every engine object needs one ---
 	bool hasBody = false;

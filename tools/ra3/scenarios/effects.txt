@@ -3,7 +3,8 @@
 # fired with the scenario command fire, the unit only has it in its other mode) and LineDamageNugget (the
 # Wave-force artillery: everything on a line to the target and 50 beyond; Natasha's rifle: the infantry
 # on a line to the target and 200 beyond).
-# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position; Natasha on the plateau north of
+# it: 620 south of it is a lake, and since R5.6 what stands on its bottom is under the water); without graphics:
 #   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
 
 # the shotgun: k1 straight ahead at 25 is thrown back and down (DISABLED_PARALYZED) for about 4 s; the next
@@ -21,7 +22,7 @@
 0: spawn w3 enemy SovietAntiInfantryInfantry near wf 380 0 facing 180
 0: spawn w4 enemy SovietAntiInfantryInfantry near wf 330 40 facing 180
 # Natasha's rifle at n1: n2 120 behind it is hit too
-0: spawn na me SovietCommandoTech1 near start -420 -620 facing 0
+0: spawn na me SovietCommandoTech1 near start -420 300 facing 0
 0: spawn n1 enemy AlliedAntiInfantryInfantry near na 200 0 facing 180
 0: spawn n2 enemy AlliedAntiInfantryInfantry near na 320 0 facing 180
 5: all stop

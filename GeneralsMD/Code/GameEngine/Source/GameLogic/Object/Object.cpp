@@ -3160,6 +3160,17 @@ void Object::setWeaponSetFlag(WeaponSetType wst)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3): a weapon set flag for a status the object comes into and out of (RA3_SUBMERGED...): no
+	model condition goes with it; the weapon set is chosen again only when it changes. */
+void Object::setRA3WeaponSetFlag(WeaponSetType wst, Bool on)
+{
+	if (m_curWeaponSetFlags.test(wst) == (on != FALSE))
+		return;
+	m_curWeaponSetFlags.set(wst, on ? 1 : 0);
+	m_weaponSet.updateWeaponSet(this);
+}
+
+//-------------------------------------------------------------------------------------------------
 void Object::clearWeaponSetFlag(WeaponSetType wst)
 {
 	m_curWeaponSetFlags.set(wst, 0);

@@ -378,6 +378,8 @@ LocomotorTemplate::LocomotorTemplate()
 	m_closeEnoughDist = 1.0f;
 	m_isCloseEnoughDist3D = FALSE;
 	m_ultraAccurateSlideIntoPlaceFactor = 0.0f;
+	m_seaLevelZSpeed = 0.0f;
+	m_resubmergeDelay = 0;
 
 	m_wanderWidthFactor = 0.0f;
 	m_wanderLengthFactor = 1.0f;
@@ -575,6 +577,9 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "CloseEnoughDist",				 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_closeEnoughDist) },
 		{ "CloseEnoughDist3D",			 INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_isCloseEnoughDist3D) },
 		{ "SlideIntoPlaceTime",		INI::parseDurationReal, nullptr, offsetof(LocomotorTemplate, m_ultraAccurateSlideIntoPlaceFactor) },
+		// OpenCNC (Red Alert 3)
+		{ "SeaLevelZSpeed",		INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_seaLevelZSpeed) },
+		{ "ResubmergeDelay",		INI::parseDurationUnsignedInt, nullptr, offsetof(LocomotorTemplate, m_resubmergeDelay) },
 
 		{ "WanderWidthFactor", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderWidthFactor) },
 		{ "WanderLengthFactor",				 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderLengthFactor) },
@@ -2355,8 +2360,13 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 				Coord3D pos = *obj->getPosition();
 				Real waterZ;
 				if (getSeaLevelZ(pos.x, pos.y, &waterZ)) {
-					// OpenCNC (Red Alert 3): on the sea at the locomotor's height (the submarines under it)
-					pos.z = waterZ;
+					// OpenCNC (Red Alert 3): on the sea at the locomotor's height (the submarines under it); going up or
+					// down to it at SeaLevelZSpeed (a submarine coming up to fire), else at once
+					const Real step = m_template->m_seaLevelZSpeed;
+					if (step > 0.0f && fabs(waterZ - pos.z) > step)
+						pos.z += (waterZ > pos.z) ? step : -step;
+					else
+						pos.z = waterZ;
 				} else if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
 					pos.z = waterZ;
 				} else {

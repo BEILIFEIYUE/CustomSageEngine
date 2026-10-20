@@ -81,6 +81,7 @@ enum LocomotorSetType CPP_11(: Int)
 	LOCOMOTORSET_TAXIING,			// set used for normally-airborne items while taxiing on ground
 	LOCOMOTORSET_SUPERSONIC,	// set used for high-speed attacks
 	LOCOMOTORSET_SLUGGISH,		// set used for abnormally slow (but not damaged) speeds
+	LOCOMOTORSET_ATTACKING,		// OpenCNC (Red Alert 3): set used while attacking (the submarines come up to fire)
 
 	LOCOMOTORSET_COUNT
 };
@@ -105,6 +106,7 @@ static const char *const TheLocomotorSetNames[] =
 	"SET_TAXIING",
 	"SET_SUPERSONIC",
 	"SET_SLUGGISH",
+	"SET_ATTACKING",
 
 	nullptr
 };
@@ -618,6 +620,7 @@ protected:
 	Real calculateMaxBlockedSpeed(Object *other) const;
 
 	virtual UpdateSleepTime doLocomotor();	// virtual so subclasses can override
+	UpdateSleepTime updateAttackingLocomotorSet();	///< OpenCNC (Red Alert 3): the ATTACKING locomotor set while it attacks
 	void chooseGoodLocomotorFromCurrentSet();
 
 	void setLastCommandSource( CommandSourceType source );

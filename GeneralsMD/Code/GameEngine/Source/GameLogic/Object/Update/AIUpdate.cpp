@@ -1123,10 +1123,29 @@ UpdateSleepTime AIUpdateInterface::update()
 		subMachineSleep = UPDATE_SLEEP_NONE;
 	}
 
+	// OpenCNC (Red Alert 3): the ATTACKING locomotor set (for what has one) before moving
+	if (getAIUpdateModuleData()->findLocomotorTemplateVector(LOCOMOTORSET_ATTACKING))
+	{
+		UpdateSleepTime attackSleep = updateAttackingLocomotorSet();
+		if (attackSleep < subMachineSleep)
+			subMachineSleep = attackSleep;
+	}
+
 	// do this objects movement
 	UpdateSleepTime tmp = doLocomotor();
 	if (tmp < subMachineSleep)
 		subMachineSleep = tmp;
+
+	// OpenCNC (Red Alert 3): under the sea's surface or not, for the weapons that need one or the other (a submarine:
+	// its torpedoes once it is up). Its height above the sea: Object::calculateHeightAboveTerrain
+	if (TheGlobalData->m_ra3Only && !obj->isEffectivelyDead())
+	{
+		const Coord3D *pos = obj->getPosition();
+		const Real RA3_SUBMERGED_DEPTH = 10.0f;	// as WeaponSet's getVictimAntiMask
+		const Bool submerged = obj->getHeightAboveTerrain() < -RA3_SUBMERGED_DEPTH && TheTerrainLogic->isUnderwater(pos->x, pos->y);
+		obj->setRA3WeaponSetFlag(WEAPONSET_RA3_SUBMERGED, submerged);
+		obj->setRA3WeaponSetFlag(WEAPONSET_RA3_SURFACED, !submerged);
+	}
 
 #ifdef ALLOW_DEMORALIZE
 	RELEASE_CRASH(("If ALLOW_DEMORALIZE is ever defined, this code must be redone to do proper SLEEPY updates. (srj)"));
@@ -3142,6 +3161,38 @@ Bool AIUpdateInterface::isIdle() const
 		return TRUE;
 	}
 	return state->isInIdleState();
+}
+
+//----------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3): an object with an ATTACKING locomotor set (the submarines: they come up to the surface to
+	fire) uses it while it attacks, and until its locomotor's ResubmergeDelay after its last shot; then the NORMAL set
+	again. Only the chosen set is kept, so nothing new is saved. */
+//----------------------------------------------------------------------------------------
+UpdateSleepTime AIUpdateInterface::updateAttackingLocomotorSet()
+{
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	if (isAttacking())
+	{
+		if (m_curLocomotorSet != LOCOMOTORSET_ATTACKING)
+			chooseLocomotorSet(LOCOMOTORSET_ATTACKING);
+		return UPDATE_SLEEP_FOREVER;
+	}
+	if (m_curLocomotorSet != LOCOMOTORSET_ATTACKING)
+		return UPDATE_SLEEP_FOREVER;
+	UnsignedInt lastShot = 0;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
+			lastShot = max(lastShot, w->getLastShotFrame());
+	const UnsignedInt until = lastShot + (m_curLocomotor ? m_curLocomotor->getResubmergeDelay() : 0);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now >= until)
+	{
+		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+		return UPDATE_SLEEP_FOREVER;
+	}
+	return UPDATE_SLEEP(until - now);
 }
 
 //----------------------------------------------------------------------------------------

@@ -608,7 +608,11 @@ void updateMeasures()
 			if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
 				if (wp->getLastShotFrame() != m.lastShot[k])
 				{
+					// (a weapon set chosen again has new weapons, never fired: not a shot)
+					const bool fresh = wp->getLastShotFrame() < m.lastShot[k] || wp->getLastShotFrame() == 0;
 					m.lastShot[k] = wp->getLastShotFrame();
+					if (fresh)
+						continue;
 					if (m.shots.empty() && target)
 					{
 						const Coord3D *q = target->getPosition();

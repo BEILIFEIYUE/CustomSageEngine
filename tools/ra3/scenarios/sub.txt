@@ -1,0 +1,34 @@
+# Submarines (R5.6 (3)): an Akula keeps 40 under the sea; under the surface only weapons that can hit what is submerged
+# (ANTI_SUBMERGED: torpedoes) can attack it, so an enemy Stingray (its Tesla gun: on the water) does not fire at it.
+# Attacking, the Akula takes its ATTACKING locomotor set: it comes up to the surface (at 1.5 a Red Alert 3 frame); 3 s
+# (ResubmergeDelay) after its last shot it goes down again.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics:
+#   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
+
+0: spawn ak me SovietAntiNavyShipTech2 near start -1100 0 facing 90
+0: spawn st enemy SovietAntiNavyShipTech1 near ak 90 0 facing 270
+0: spawn tg enemy JapanAntiVehicleShip near ak 0 400 facing 270
+5: all stop
+6: st stop
+6: tg stop
+30: report ak st tg
+30: expect ak height = -40
+30: measure st vs ak
+30: st attack ak
+120: measure st report
+120: report ak st
+120: expect st shots = 0
+120: expect ak health = 1250
+130: st stop
+130: measure ak vs tg
+130: ak attack tg
+220: report ak tg
+220: expect ak height > -1
+280: ak stop
+281: report ak
+281: expect ak height > -1
+400: report ak tg
+400: measure ak report
+400: expect ak shots > 0
+400: expect ak height = -40
+405: quit

@@ -79,6 +79,8 @@ const char* const WeaponSetFlags::s_bitNameList[] =
 	"WEAPON_RIDER6",
 	"WEAPON_RIDER7",
 	"WEAPON_RIDER8",
+	"RA3_SUBMERGED",
+	"RA3_SURFACED",
 
 	nullptr
 };
@@ -424,7 +426,7 @@ static Int getZeroHourVictimAntiMask(const Object* victim);
 //-------------------------------------------------------------------------------------------------
 /** What a weapon must be able to target to target this victim. OpenCNC: for weapon sets with Red Alert 3's
 	weapons (ra3), also Red Alert 3's class of what is not in the air (Weapon.h, WEAPON_ANTI_RA3_SURFACE):
-	a building, a unit on the water, a unit on land; and infantry or vehicle. Zero Hour's weapons never have
+	a building, a unit on the water, one under it, a unit on land; and infantry or vehicle. Zero Hour's weapons never have
 	those bits, so what they can target does not change. */
 static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 {
@@ -436,7 +438,11 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 	if (victim->isKindOf(KINDOF_STRUCTURE))
 		mask |= WEAPON_ANTI_STRUCTURE;
 	else if (TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y))
-		mask |= WEAPON_ANTI_WATER;
+	{
+		// (R5.6) under the surface (a submarine down at its depth: Object's height is above the sea), else on it
+		const Real RA3_SUBMERGED_DEPTH = 10.0f;
+		mask |= victim->getHeightAboveTerrain() < -RA3_SUBMERGED_DEPTH ? WEAPON_ANTI_SUBMERGED : WEAPON_ANTI_WATER;
+	}
 	else
 		mask |= WEAPON_ANTI_LAND;
 	if (victim->isKindOf(KINDOF_INFANTRY))
