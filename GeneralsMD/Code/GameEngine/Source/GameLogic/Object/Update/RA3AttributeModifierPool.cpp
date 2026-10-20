@@ -27,6 +27,7 @@
 #include "Common/SageObjectImport.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "Common/Upgrade.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -72,6 +73,29 @@ UnsignedInt framesOf(Real seconds)
 }
 
 } // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttributeModifierPoolModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "LevelModifier", RA3AttributeModifierPoolModuleData::parseLevelThing, nullptr, offsetof(RA3AttributeModifierPoolModuleData, m_levelModifiers) },
+		{ "LevelUpgrade", RA3AttributeModifierPoolModuleData::parseLevelThing, nullptr, offsetof(RA3AttributeModifierPoolModuleData, m_levelUpgrades) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** "<level> <name>" */
+void RA3AttributeModifierPoolModuleData::parseLevelThing(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	LevelThing t;
+	t.level = INI::scanInt(ini->getNextToken());
+	t.name = ini->getNextToken();
+	static_cast<std::vector<LevelThing> *>(store)->push_back(t);
+}
 
 //-------------------------------------------------------------------------------------------------
 RA3AttributeModifierPool::RA3AttributeModifierPool( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
@@ -179,6 +203,30 @@ AsciiString RA3AttributeModifierPool::describe() const
 		}
 	}
 	return s;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R5.7) A level brings its modifiers on top of those of the levels below; going down takes the higher levels'
+	away. Its upgrades are given once (an object keeps its upgrades). */
+void RA3AttributeModifierPool::onVeterancyLevelChanged(Int newLevel)
+{
+	const RA3AttributeModifierPoolModuleData *d = getRA3AttributeModifierPoolModuleData();
+	for (const RA3AttributeModifierPoolModuleData::LevelThing &m : d->m_levelModifiers)
+	{
+		Bool have = FALSE;
+		for (const Active &a : m_active)
+			have |= a.name == m.name;
+		if (m.level <= newLevel && !have)
+			add(m.name);
+		else if (m.level > newLevel && have)
+			remove(m.name);
+	}
+	Object *obj = getObject();
+	for (const RA3AttributeModifierPoolModuleData::LevelThing &u : d->m_levelUpgrades)
+		if (u.level <= newLevel)
+			if (const UpgradeTemplate *t = TheUpgradeCenter->findUpgrade(u.name))
+				if (!obj->hasUpgrade(t))
+					obj->giveUpgrade(t);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -244,8 +244,55 @@ private:
 	std::string sounds(const TokenObject &t);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
+	std::string upgrade(uint32_t id);
+	std::string upgradeMux(const TokenObject &m);
 	bool damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth);
 };
+
+// (R5.7) an UpgradeTemplate the object's modules wait for (TriggeredBy) or a veterancy level gives, as an engine
+// Upgrade: its type (PLAYER, OBJECT: the same numbers), time and cost. One the data does not have (not loaded): an
+// object upgrade under its hash, so the modules naming it are still accepted. UpgradeTemplate is an "Xml" type:
+// tools/sage/layout.py UpgradeTemplate (Type 36, BuildTime 40, BuildCost 44)
+std::string Importer::upgrade(uint32_t id)
+{
+	const Asset *u = id && opt.find ? opt.find("UpgradeTemplate", id) : nullptr;
+	const std::string name = opt.prefix + (u ? std::string(u->instanceName()) : "Upgrade_" + hex(id).substr(1));
+	if (done.count("U:" + name))
+		return name;
+	done.insert("U:" + name);
+	uint32_t type = 1;
+	float buildTime = 0;
+	int32_t cost = 0;
+	if (u && u->data && u->size >= 48)
+	{
+		type = u->u32(36);
+		memcpy(&buildTime, u->data + 40, 4);
+		cost = (int32_t)u->u32(44);
+	}
+	res.upgradeIni += "Upgrade " + name + "\n";
+	res.upgradeIni += std::string("  Type = ") + (type == 0 ? "PLAYER" : "OBJECT") + "\n";
+	res.upgradeIni += "  BuildTime = " + num(buildTime) + "\n";
+	res.upgradeIni += "  BuildCost = " + std::to_string(cost) + "\n";
+	res.upgradeIni += "End\n\n";
+	return name;
+}
+
+// (R5.7) the upgrade conditions of an upgrade module (Red Alert 3's and the engine's alike): the upgrades that start
+// it (TriggeredBy, any one unless RequiresAllTriggers) and those that keep it off (ConflictsWith)
+std::string Importer::upgradeMux(const TokenObject &m)
+{
+	std::string triggers, conflicts, s;
+	for (const char *field : {"TriggeredBy", "ConflictsWith"})
+		for (uint32_t off : m.valueList(field))
+			(field[0] == 'T' ? triggers : conflicts) += " " + upgrade(m.u32At(off));
+	if (!triggers.empty())
+		s += "    TriggeredBy =" + triggers + "\n";
+	if (!conflicts.empty())
+		s += "    ConflictsWith =" + conflicts + "\n";
+	if (m.getBool("RequiresAllTriggers"))
+		s += "    RequiresAllTriggers = Yes\n";
+	return s;
+}
 
 bool Importer::damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth)
 {
@@ -1291,6 +1338,34 @@ std::string Importer::object(const Asset &go)
 		s += "  CrushableLevel = " + std::to_string(crushableLevel) + "\n";
 	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
+	// (R5.7) veterancy: the ExperienceLevelTemplates naming this object (Rank 1..4: the engine's REGULAR..HEROIC): the
+	// experience to reach each level, what killing it at each level is worth; and what each level brings (its
+	// upgrades and attribute modifiers: RA3AttributeModifierPool, LevelModifier / LevelUpgrade)
+	ExperienceLevelData levels[4];
+	bool hasLevels = false;
+	if (opt.all)
+		for (const Asset *el : opt.all("ExperienceLevelTemplate"))
+		{
+			ExperienceLevelData d;
+			if (!el || !readExperienceLevel(*el, d) || d.rank < 1 || d.rank > 4)
+				continue;
+			if (std::find(d.targets.begin(), d.targets.end(), go.instanceId) == d.targets.end())
+				continue;
+			levels[d.rank - 1] = d;
+			hasLevels = true;
+		}
+	if (hasLevels)
+	{
+		std::string value, required;
+		for (int i = 0; i < 4; ++i)
+		{
+			value += " " + std::to_string(levels[i].experienceAward);
+			required += " " + std::to_string(i == 0 ? 0 : levels[i].requiredExperience);
+		}
+		s += "  ExperienceValue =" + value + "\n";
+		s += "  ExperienceRequired =" + required + "\n";
+		s += std::string("  IsTrainable = ") + (t.getBool("IsTrainable", true) ? "Yes" : "No") + "\n";
+	}
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	if (resInfo.valid())
 	{
@@ -1417,7 +1492,7 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
-	int fxDies = 0, fireWeapons = 0, autoHeals = 0;
+	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0;
 	float laserLifetime = -1;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
@@ -1522,15 +1597,18 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("AutoHealBehavior"))
 		{
-			// (R5.5) healing by itself (the engine's AutoHealBehavior); those an upgrade starts (TriggeredBy: the heroic
-			// level's) or that need a status (ObjectStatusValidation): with upgrades and abilities (R5.7, R5.9)
-			const bool triggered = !m.list("TriggeredBy").empty() || !m.valueList("TriggeredBy").empty();
-			if (!m.getBool("InitiallyActive") || triggered || m.object("ObjectStatusValidation").valid())
-				res.skipped.push_back("Behaviors/AutoHealBehavior (an upgrade or a status starts it)");
+			// (R5.5) healing by itself (the engine's AutoHealBehavior); those that need a status (ObjectStatusValidation):
+			// with the abilities (R5.9)
+			// (R5.7) those an upgrade starts: the engine's upgrade conditions (StartsActive No till then)
+			const std::string mux = upgradeMux(m);
+			const bool triggered = !mux.empty();
+			if ((!m.getBool("InitiallyActive") && !triggered) || m.object("ObjectStatusValidation").valid())
+				res.skipped.push_back("Behaviors/AutoHealBehavior (a status starts it)");
 			else
 			{
 				behaviors += "  Behavior = AutoHealBehavior ModuleTag_RA3AutoHeal" + std::to_string(++autoHeals) + "\n";
-				behaviors += "    StartsActive = Yes\n";
+				behaviors += std::string("    StartsActive = ") + (m.getBool("InitiallyActive") ? "Yes" : "No") + "\n";
+				behaviors += mux;
 				behaviors += "    HealingAmount = " + num(m.getNumber("HealingAmount")) + "\n";
 				behaviors += "    HealingDelay = " + num(roundf(m.getFloat("HealingDelay", 1) * 1000)) + "\n";
 				behaviors += "    StartHealingDelay = " + num(roundf(m.getFloat("StartHealingDelay") * 1000)) + "\n";
@@ -1538,8 +1616,45 @@ std::string Importer::object(const Asset &go)
 			}
 		}
 		else if (m.isType("AttributeModifierPoolUpdate"))
-			// (R5.4) the attribute modifiers it has for now (weapons', later upgrades', veterancy's, auras')
-			behaviors += "  Behavior = RA3AttributeModifierPool ModuleTag_RA3AttributeModifiers\n  End\n";
+		{
+			// (R5.4) the attribute modifiers it has for now (weapons', upgrades', veterancy's, later auras'); (R5.7) what
+			// each veterancy level brings (engine levels 0..3): its attribute modifiers and upgrades
+			behaviors += "  Behavior = RA3AttributeModifierPool ModuleTag_RA3AttributeModifiers\n";
+			for (int i = 0; i < 4; ++i)
+			{
+				for (uint32_t id : levels[i].modifiers)
+				{
+					const Asset *am = opt.find ? opt.find("AttributeModifier", id) : nullptr;
+					behaviors += "    LevelModifier = " + std::to_string(i) + " " + (am ? std::string(am->instanceName()) : hex(id)) + "\n";
+				}
+				for (uint32_t id : levels[i].upgrades)
+					behaviors += "    LevelUpgrade = " + std::to_string(i) + " " + upgrade(id) + "\n";
+			}
+			behaviors += "  End\n";
+		}
+		else if (m.isType("LevelUpUpgrade"))
+		{
+			// (R5.7) levels gained when an upgrade comes (made at a building with the veterancy upgrades), up to LevelCap
+			// (Red Alert 3's ranks: 4 is heroic)
+			behaviors += "  Behavior = RA3LevelUpUpgrade ModuleTag_RA3LevelUp" + std::to_string(++levelUps) + "\n" + upgradeMux(m);
+			behaviors += "    LevelsToGain = " + std::to_string(m.getInt("LevelsToGain", 1)) + "\n";
+			behaviors += "    LevelCap = " + std::to_string(m.getInt("LevelCap", 4)) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("AttributeModifierUpgrade"))
+		{
+			// (R5.7) an attribute modifier from when an upgrade comes (RA3AttributeModifierPool)
+			const Asset *am = ref(m, "AttributeModifier", "AttributeModifier");
+			const uint32_t h = am ? 0 : refId(m, "AttributeModifier", "AttributeModifier");
+			if (!am && !h)
+				res.skipped.push_back("Behaviors/AttributeModifierUpgrade (no AttributeModifier)");
+			else
+			{
+				behaviors += "  Behavior = RA3AttributeModifierUpgrade ModuleTag_RA3ModifierUpgrade" + std::to_string(++modifierUpgrades) + "\n" + upgradeMux(m);
+				behaviors += "    AttributeModifier = " + (am ? std::string(am->instanceName()) : hex(h)) + "\n";
+				behaviors += "  End\n";
+			}
+		}
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
@@ -2013,6 +2128,38 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 		m.value = f32(list + 8 * i + 4);
 		out.modifiers.push_back(m);
 	}
+	return true;
+}
+
+bool readExperienceLevel(const Asset &a, ExperienceLevelData &out)
+{
+	// tools/sage/layout.py ExperienceLevelTemplate (108 bytes): Rank 4, RequiredExperience 8, ExperienceAward 12;
+	// lists ({count, array}): Upgrade 68 (weak references: instance ids), Target 84 (weak), AttributeModifier 92
+	// (strong: an index into the asset's references)
+	if (!a.data || a.size < 100)
+		return false;
+	auto u32 = [&](uint32_t off) { return off + 4 <= a.size ? a.u32(off) : 0u; };
+	auto list = [&](uint32_t slot, bool strong)
+	{
+		std::vector<uint32_t> ids;
+		const uint32_t n = u32(slot), p = u32(slot + 4);
+		for (uint32_t i = 0; i < n && p && p + 4 * i + 4 <= a.size; ++i)
+		{
+			const uint32_t v = a.u32(p + 4 * i);
+			if (!strong)
+				ids.push_back(v);
+			else if (v >= 1 && v <= a.refCount && a.refs)
+				ids.push_back(a.refs[v - 1].instanceId);
+		}
+		return ids;
+	};
+	out = ExperienceLevelData();
+	out.rank = (int)u32(4);
+	out.requiredExperience = (int)u32(8);
+	out.experienceAward = (int)u32(12);
+	out.upgrades = list(68, false);
+	out.targets = list(84, false);
+	out.modifiers = list(92, true);
 	return true;
 }
 

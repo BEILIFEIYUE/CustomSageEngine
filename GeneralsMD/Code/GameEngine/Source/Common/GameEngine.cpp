@@ -626,9 +626,6 @@ void GameEngine::init()
 
 		initSubsystem(TheThingFactory,"TheThingFactory", createThingFactory(), &xferCRC, "Data\\INI\\Default\\Object", "Data\\INI\\Object");
 
-		// Red Alert 3 game objects asked for with -ra3spawn become engine objects
-		RA3Game::importObjects();
-
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
 	GetPrecisionTimer(&endTime64);//////////////////////////////////////////////////////////////////
 	sprintf(Buf,"----------------------------------------------------------------------------After TheThingFactory = %f seconds",((double)(endTime64-startTime64)/(double)(freq64)));
@@ -643,6 +640,10 @@ void GameEngine::init()
 #endif
 
 		initSubsystem(TheUpgradeCenter,"TheUpgradeCenter", MSGNEW("GameEngineSubsystem") UpgradeCenter, &xferCRC, "Data\\INI\\Default\\Upgrade", "Data\\INI\\Upgrade");
+
+		// Red Alert 3 game objects asked for with -ra3spawn become engine objects (after the upgrade center: their
+		// modules wait for upgrades the import defines, R5.7)
+		RA3Game::importObjects();
 		initSubsystem(TheGameClient,"TheGameClient", createGameClient(), nullptr);
 
 

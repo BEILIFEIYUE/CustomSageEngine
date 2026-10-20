@@ -1,0 +1,48 @@
+# Veterancy (R5.7): Red Alert 3's ExperienceLevelTemplates. A Guardian tank needs 2700 / 5400 / 8100 experience for
+# veteran / elite / heroic; each level brings its attribute modifiers on top of the ones below: veteran
+# (Unit_Veteran) damage x1.25, elite (Unit_Elite) health x1.25, heroic (Unit_Heroic) range and vision x1.25, rate of
+# fire x1.2, and the Upgrade_Veterancy_HEROIC upgrade that starts its self-healing (3 every 0.5 s, 1 s after it was
+# last hurt). A unit given Upgrade_CreationVeterancy_VETERAN (made at a building with the veterancy upgrade) starts
+# veteran (LevelUpUpgrade). Killing a regular Hammer tank is worth 1000 (its level's ExperienceAward).
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+#   -headless -noFPSLimit.
+
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -420 -140 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn g3 me AlliedAntiVehicleVehicleTech1 near start -420 -540 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near g1 150 30 facing 180
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near g2 150 30 facing 180
+5: all stop
+6: t1 stop
+6: t2 stop
+10: g2 experience 2700
+11: report g2
+11: expect g2 level = 1
+11: expect g2 modified Unit_Veteran
+12: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
+12: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t2
+30: report t1 t2
+# 60 a shell; veteran 75
+30: expect t1 health = 490
+30: expect t2 health = 475
+40: g2 level 2
+41: report g2
+41: expect g2 modified Unit_Elite
+41: expect g2 health = 600
+50: g2 level 3
+51: report g2
+51: expect g2 modified Unit_Heroic
+51: g2 health 50
+# 300 at frame 51: healing from frame 81, 3 every 15 frames
+140: report g2
+140: expect g2 health = 312
+60: g3 upgrade RA3_Upgrade_CreationVeterancy_VETERAN
+61: report g3
+61: expect g3 level = 1
+70: t1 health 2
+71: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
+90: report g1 t1
+90: expect t1 dead
+90: expect g1 level = 0
+90: expect g1 experience = 1000
+145: quit

@@ -34,7 +34,13 @@
 // A modifier's values multiply (two at 1.5 make 2.25). Read but not acted on yet: the other attribute types,
 // Category rules (ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive), RemoveWhenDisabledByTypes, FX.
 //
+// (R5.7) The veterancy levels' (Red Alert 3's ExperienceLevelTemplates): at each level the object has the modifiers
+// of that level and those below (veteran damage, elite health, heroic range and rate of fire) and gets their
+// upgrades (Upgrade_Veterancy_HEROIC starts the heroic self-healing); Object::onVeterancyLevelChanged.
+//
 //   Behavior = RA3AttributeModifierPool ModuleTag_RA3AttributeModifiers
+//     LevelModifier = 1 Unit_Veteran                       ; engine level (1 veteran .. 3 heroic), AttributeModifier
+//     LevelUpgrade = 1 RA3_Upgrade_Veterancy_VETERAN        ; engine level, Upgrade
 //   End
 // ---------------------------------------------------------------------------
 
@@ -53,7 +59,16 @@ namespace Sage { struct AttributeModifierData; }
 class RA3AttributeModifierPoolModuleData : public UpdateModuleData
 {
 public:
-	static void buildFieldParse(MultiIniFieldParse &p) { UpdateModuleData::buildFieldParse(p); }
+	struct LevelThing
+	{
+		Int level;
+		AsciiString name;
+	};
+	std::vector<LevelThing> m_levelModifiers;   ///< (R5.7) the veterancy levels' attribute modifiers
+	std::vector<LevelThing> m_levelUpgrades;    ///< (R5.7) and upgrades
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseLevelThing(INI *ini, void *instance, void *store, const void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -86,6 +101,8 @@ public:
 	Bool has(Int attribute) const;
 	/// the names of the active ones, for reports
 	AsciiString describe() const;
+	/// (R5.7) the object's veterancy level changed: the levels' modifiers and upgrades
+	void onVeterancyLevelChanged(Int newLevel);
 
 	virtual UpdateSleepTime update() override;
 

@@ -2512,7 +2512,11 @@ Bool Player::addSkillPoints(Int delta)
 		return false;
 
 	Int levelCap = min( TheGameLogic->getRankLevelLimit(), TheRankInfoStore->getRankLevelCount() );
-	Int pointCap = TheRankInfoStore->getRankInfo(levelCap)->m_skillPointsNeeded; // Cap at lowest point of cap level, not highest.
+	// OpenCNC: no ranks (Red Alert 3 mode has no Rank.ini yet: its players' ranks are R6's), no skill points
+	const RankInfo *capInfo = TheRankInfoStore->getRankInfo(levelCap);
+	if( capInfo == nullptr )
+		return false;
+	Int pointCap = capInfo->m_skillPointsNeeded; // Cap at lowest point of cap level, not highest.
 
 	Bool levelGained = FALSE;
 	m_skillPoints = min( pointCap, (m_skillPoints + delta) );

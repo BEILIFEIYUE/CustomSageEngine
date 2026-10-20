@@ -581,6 +581,13 @@ int main(int argc, char **argv)
 		Group all;
 		Sage::ImportOptions opt;
 		opt.find = [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); };
+		opt.all = [&](const char *type)
+		{
+			std::vector<const Sage::Asset *> out;
+			for (const Sage::Asset *x : db.all(Sage::hash(type)))
+				out.push_back(db.find(x->typeId, x->instanceId));
+			return out;
+		};
 		const char *only = getenv("IMPORTGROUPS");   // e.g. Allied,Soviet,Japan,Neutral
 		for (const Sage::Asset *a : db.all(Sage::hash("GameObject")))
 		{
@@ -629,11 +636,18 @@ int main(int argc, char **argv)
 		{
 			Sage::ImportOptions opt;
 			opt.find = [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); };
+			opt.all = [&](const char *type)
+			{
+				std::vector<const Sage::Asset *> out;
+				for (const Sage::Asset *x : db.all(Sage::hash(type)))
+					out.push_back(db.find(x->typeId, x->instanceId));
+				return out;
+			};
 			std::set<std::string> done;
 			Sage::ImportResult r;
 			Sage::importGameObject(*a, opt, done, r);
-			printf("%s%s%s%s%s%s%s%s", r.fxListIni.c_str(), r.objectIni.c_str(), r.weaponIni.c_str(), r.projectileIni.c_str(), r.createdIni.c_str(),
-			       r.oclIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str());
+			printf("%s%s%s%s%s%s%s%s%s", r.upgradeIni.c_str(), r.fxListIni.c_str(), r.objectIni.c_str(), r.weaponIni.c_str(), r.projectileIni.c_str(),
+			       r.createdIni.c_str(), r.oclIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str());
 			for (const std::string &s : r.skipped)
 				printf("skipped: %s\n", s.c_str());
 			for (const std::string &s : r.notes)

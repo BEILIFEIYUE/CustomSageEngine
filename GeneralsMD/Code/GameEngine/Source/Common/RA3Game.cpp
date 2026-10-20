@@ -49,8 +49,10 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
+#include "Common/Upgrade.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -118,7 +120,7 @@ UnsignedInt g_startFrame = 0;
 /// the generated text with line numbers (INI errors give a line number per block)
 void dump(const Sage::ImportResult &r)
 {
-	for (const std::string *t : {&r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.createdIni, &r.oclIni, &r.objectIni})
+	for (const std::string *t : {&r.upgradeIni, &r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.createdIni, &r.oclIni, &r.objectIni})
 	{
 		unsigned n = 0;
 		size_t p = 0;
@@ -288,6 +290,9 @@ void report(UnsignedInt frame)
 //   <unit> health <percent>             (damaged down to that much of its full health)
 //   <unit> construct <percent>          (as a building under construction; 100 = finished)
 //   <unit> condition <MODELCONDITION> [off]   (on the drawable only: what the model shows)
+//   <unit> level <0..3>                 (to that veterancy level: regular .. heroic)
+//   <unit> experience <points>          (gains that much experience)
+//   <unit> upgrade <Upgrade>            (is given that object upgrade: RA3_<UpgradeTemplate>)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   <unit> fire <weapon> <unit2>        (fires an engine weapon, e.g. RA3_<WeaponTemplate>, once at once: no range, no aim)
 //   play <audio event>                  (not tied to a unit)
@@ -296,6 +301,7 @@ void report(UnsignedInt frame)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
+//   expect <unit> level <|<=|=|>=|> <0..3>       expect <unit> experience <|<=|=|>=|> <points>
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
@@ -552,6 +558,14 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			disabled += std::string(" AI ") + ai->getCurrentStateName().str();
 			disabled += std::string(" loco ") + (ai->getCurLocomotor() ? ai->getCurLocomotor()->getTemplateName().str() : "-");
 			disabled += ai->isWaitingForPath() ? " WAITING_FOR_PATH" : ai->getPath() ? " PATH" : " NO_PATH";
+		}
+	// veterancy (R5.7): level and experience, when it can gain any
+	if (const ExperienceTracker *xp = o->getExperienceTracker())
+		if (xp->isTrainable())
+		{
+			char b2[64];
+			snprintf(b2, sizeof(b2), " LEVEL %d XP %d", (int)xp->getVeterancyLevel(), (int)xp->getCurrentExperience());
+			disabled += b2;
 		}
 	// attribute modifiers (R5.4)
 	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
@@ -861,6 +875,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "moving" ? moving : !moving, text);
 			return;
 		}
+		if (what == "experience" && w.size() >= 5 && o->getExperienceTracker())
+		{
+			// (R5.7) its experience points
+			const Real v = (Real)o->getExperienceTracker()->getCurrentExperience();
+			snprintf(text, sizeof(text), "%s experience %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "level" && w.size() >= 5 && o->getExperienceTracker())
+		{
+			// (R5.7) its veterancy level: 0 regular .. 3 heroic
+			const Real v = (Real)o->getExperienceTracker()->getVeterancyLevel();
+			snprintf(text, sizeof(text), "%s level %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "health" && w.size() >= 5 && o->getBodyModule())
 		{
 			const Real h = o->getBodyModule()->getHealth();
@@ -987,6 +1017,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				}
 				continue;
 			}
+			if (w[1] == "level" && w.size() >= 3 && o->getExperienceTracker())
+			{
+				// (R5.7) to that veterancy level (0 regular .. 3 heroic), with what it brings
+				o->getExperienceTracker()->setVeterancyLevel((VeterancyLevel)atoi(w[2].c_str()));
+				continue;
+			}
+			if (w[1] == "experience" && w.size() >= 3 && o->getExperienceTracker())
+			{
+				// (R5.7) gains that much experience (as from kills)
+				o->getExperienceTracker()->addExperiencePoints(atoi(w[2].c_str()));
+				continue;
+			}
+			if (w[1] == "upgrade" && w.size() >= 3)
+			{
+				// (R5.7) is given that object upgrade (its engine name: RA3_<UpgradeTemplate>)
+				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(w[2].c_str()));
+				if (!u)
+					scn("t=%u line %d: no upgrade %s", t, c.line, w[2].c_str());
+				else
+					o->giveUpgrade(u);
+				continue;
+			}
 			if (w[1] == "construct" && w.size() >= 3)
 			{
 				// as a building under construction at a percentage (its build-up look)
@@ -1110,6 +1162,13 @@ static Sage::ImportOptions importOptions()
 	Sage::ImportOptions opt;
 	opt.find = [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); };
 	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
+	opt.all = [](const char *type)
+	{
+		std::vector<const Sage::Asset *> out;
+		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
+			out.push_back(TheSageAssetManager->find(a->typeId, a->instanceId));
+		return out;
+	};
 	return opt;
 }
 
@@ -1132,6 +1191,7 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	}
 	try
 	{
+		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		loadIni("RA3:" + name + ".fx", r.fxListIni);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);

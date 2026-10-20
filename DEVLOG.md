@@ -70,6 +70,47 @@
 
 ## 2026-10-20
 
+### 阶段 R5.7（一）：经验、老兵等级、物体升级
+- **经验等级**：红警 3 的 `ExperienceLevelTemplate`（259 个，"Xml"组类型，按 `layout.py` 的偏移读：`Sage::readExperienceLevel`）。每个等级有：
+  - `Rank`（1 新兵 … 4 英雄）；
+  - 升到这一级要的经验、打死这一级的单位得到的经验；
+  - 给的升级（`Upgrade_Veterancy_*`）、带的属性修改（`Unit_Veteran` 等）；
+  - 用这一级的物体列表（`Target`）。
+- **导入**：
+  - 找出列表里有这个物体的等级，写成引擎的 `ExperienceValue`、`ExperienceRequired`、`IsTrainable`。守护者坦克升级要 2700 / 5400 / 8100，打死它值 900 / 1800 / 2700 / 3600。
+  - 每级的属性修改和升级写进 `RA3AttributeModifierPool`（`LevelModifier`、`LevelUpgrade`）。
+  - `ImportOptions` 新增 `all`（列出某类型的全部资源）。
+- **等级效果**（`RA3AttributeModifierPool::onVeterancyLevelChanged`，由 `Object::onVeterancyLevelChanged` 调用）：每级的属性修改叠加在下面各级之上，降级时去掉高的；每级的升级只给一次。数值：
+  - 老兵伤害 ×1.25；
+  - 精英满血 ×1.25；
+  - 英雄射程、视野 ×1.25，射速 ×1.2，并得到 `Upgrade_Veterancy_HEROIC`，开始自动回血。
+- **物体升级**：
+  - 模块等待的升级（`TriggeredBy` / `ConflictsWith` / `RequiresAllTriggers`）导入成引擎的 `Upgrade`（加 `RA3_` 前缀；类型 PLAYER / OBJECT 编号相同，带时间和价钱）。数据里找不到的按哈希生成一个物体升级，引擎不会因为找不到名字而拒绝整个物体。
+  - 导入结果新增 `upgradeIni`，在物体之前加载。
+  - `RA3Game::importObjects` 挪到 `TheUpgradeCenter` 初始化之后（之前升级中心还不存在，加载升级定义时崩溃）。
+- **新模块**（`RA3Upgrades.h`，注册在 `ModuleFactory` 最后；Rust 内存池表加 2 项，共 628）：
+  - `RA3LevelUpUpgrade`（红警 3 的 `LevelUpUpgrade`）：得到升级时升 `LevelsToGain` 级，不超过 `LevelCap`。在工厂有老兵升级时生产的单位出厂就是老兵。实现时先标记"已执行"：升级会触发等级变化，等级变化又会重跑升级模块，不先标记会一次连升三级。
+  - `RA3AttributeModifierUpgrade`（红警 3 的 `AttributeModifierUpgrade`）：得到升级时加上那个属性修改（例如盟军高科技升级）。
+- **由升级触发的自动回血**：`AutoHealBehavior` 有 `TriggeredBy` 时导入成引擎的升级触发（`StartsActive = No`）。英雄守护者每 0.5 秒回 3 点，受伤 1 秒后开始。
+- **修复**：打死单位时 `Player::addSkillPointsForKill` 崩溃。原因是红警 3 模式没有军衔表（`Rank.ini`），而这次单位开始带经验值。没有军衔时不再加技能点；红警 3 玩家等级（秘密协议点数）在 R6 做。将军有军衔表，不受影响。
+- 场景命令：
+  - `<单位> level <0..3>`：直接设等级；
+  - `<单位> experience <点数>`：加经验；
+  - `<单位> upgrade <RA3_升级名>`：给物体升级；
+  - `expect <单位> level|experience <比较> <值>`；
+  - `report` 加上等级和经验。
+- 新场景 `veterancy.txt`（12 项）：
+  - 2700 经验升老兵，主炮伤害 60 变 75；
+  - 精英满血 480 变 600；
+  - 英雄 3 秒内从 300 回到 312；
+  - 给出厂老兵升级后是老兵；
+  - 打死一辆锤子坦克得 1000 经验。
+- 还没做（R5.7（二））：`StatusBitsUpgrade` 和按升级状态换武器（`WEAPON_UPGRADED_01` 等）、姿态（`StancesBehavior`）、升级时的特效和模型状态。
+- **验证**：
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致。
+  - `veterancy.txt` 12 项，以及 `sub`、`air`、`naval`、`crush`、`armor`、`modifiers`、`ocl`、`effects`、`damage`、`antimask` 全部通过；它们和 `combat`、`projectiles` 各跑两次，CRC 一致。
+  - 137 个单位全部导入；4 张地图正常。
+
 ### 阶段 R5.6（三）：潜艇上浮下潜，R5.6 完成
 - **有条件的移动方式组 `ATTACKING`**：引擎新增 `SET_ATTACKING`（加在枚举最后，将军的存档和数据不受影响），导入红警 3 的 `ATTACKING` 移动方式组。
   - 有这一组的物体，进入攻击状态就换上它；离开攻击状态后，等最后一发过去 `ResubmergeDelay`（默认 3 秒）再换回 `NORMAL`（`AIUpdateInterface::updateAttackingLocomotorSet`）。

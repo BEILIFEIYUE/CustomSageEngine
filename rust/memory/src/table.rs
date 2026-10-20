@@ -293,6 +293,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3ScatterUpdate", 32, 16), // Red Alert 3 Prism nodes (RA3ScatterUpdate.h)
     ("RA3FireWeaponUpdate", 32, 16), // Red Alert 3 effect objects' weapons (RA3FireWeaponUpdate.h)
     ("RA3AttributeModifierPool", 256, 32), // Red Alert 3 attribute modifiers (RA3AttributeModifierPool.h)
+    ("RA3LevelUpUpgrade", 256, 32), // Red Alert 3 veterancy from upgrades (RA3Upgrades.h)
+    ("RA3AttributeModifierUpgrade", 128, 32), // Red Alert 3 attribute modifiers from upgrades (RA3Upgrades.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

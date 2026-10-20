@@ -71,6 +71,8 @@ struct ImportOptions
 	std::function<const Asset *(const char *type, uint32_t instanceId)> find;
 	/// whether the engine knows a KindOf name (unknown ones are dropped); nullptr = all known
 	std::function<bool(const char *)> knowsKindOf;
+	/// every asset of a type (R5.7: the ExperienceLevelTemplates that name an object); nullptr = none
+	std::function<std::vector<const Asset *>(const char *type)> all;
 	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes)
 	std::string prefix = "RA3_";
 };
@@ -85,6 +87,7 @@ struct ImportResult
 	std::string createdIni;         ///< "Object ..." blocks of what the weapons' ObjectCreationLists make (R5.4)
 	std::string oclIni;             ///< "ObjectCreationList ..." blocks (R5.4)
 	std::string fxListIni;          ///< "FXList ..." blocks: Red Alert 3 FXLists, played by RA3FXList nuggets
+	std::string upgradeIni;         ///< "Upgrade ..." blocks: the upgrades its modules wait for (R5.7)
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
 	std::vector<std::string> notes;
 	bool ok = false;
@@ -126,5 +129,19 @@ struct AttributeModifierData
 bool readAttributeModifier(const Asset &asset, AttributeModifierData &out);
 /// one JSON object (the RA3_ATTRIBUTE_REPORT)
 std::string attributeModifierFacts(const Asset &asset);
+
+/// A Red Alert 3 ExperienceLevelTemplate (R5.7): one veterancy level (Rank 1 the first, 4 heroic) of the GameObjects
+/// it names (Target): the experience to reach it, what killing one at it is worth, the upgrades it gives and the
+/// attribute modifiers it brings. An "Xml" type (tools/sage/layout.py ExperienceLevelTemplate).
+struct ExperienceLevelData
+{
+	int rank = 0;
+	int requiredExperience = 1;
+	int experienceAward = 0;
+	std::vector<uint32_t> upgrades;     ///< UpgradeTemplate instance ids
+	std::vector<uint32_t> targets;      ///< GameObject instance ids
+	std::vector<uint32_t> modifiers;    ///< AttributeModifier instance ids
+};
+bool readExperienceLevel(const Asset &asset, ExperienceLevelData &out);
 
 } // namespace Sage

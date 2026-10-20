@@ -3208,6 +3208,10 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 	if (up)
 		giveUpgrade(up);
 
+	// OpenCNC (Red Alert 3, R5.7): the levels' attribute modifiers and upgrades (RA3AttributeModifierPool)
+	if (m_ra3AttributeModifiers)
+		m_ra3AttributeModifiers->onVeterancyLevelChanged((Int)newLevel);
+
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
 		body->onVeterancyLevelChanged( oldLevel, newLevel, provideFeedback );
