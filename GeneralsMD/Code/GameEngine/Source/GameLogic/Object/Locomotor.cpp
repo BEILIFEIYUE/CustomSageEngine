@@ -380,6 +380,8 @@ LocomotorTemplate::LocomotorTemplate()
 	m_ultraAccurateSlideIntoPlaceFactor = 0.0f;
 	m_seaLevelZSpeed = 0.0f;
 	m_resubmergeDelay = 0;
+	m_takeOffAndLandingSpeed = 0.0f;
+	m_takeOffAndLandingEasing = 0.0f;
 
 	m_wanderWidthFactor = 0.0f;
 	m_wanderLengthFactor = 1.0f;
@@ -580,6 +582,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		// OpenCNC (Red Alert 3)
 		{ "SeaLevelZSpeed",		INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_seaLevelZSpeed) },
 		{ "ResubmergeDelay",		INI::parseDurationUnsignedInt, nullptr, offsetof(LocomotorTemplate, m_resubmergeDelay) },
+		{ "TakeOffAndLandingSpeed",		INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingSpeed) },
+		{ "TakeOffAndLandingEasing",		INI::parsePercentToReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingEasing) },
 
 		{ "WanderWidthFactor", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderWidthFactor) },
 		{ "WanderLengthFactor",				 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderLengthFactor) },
@@ -2341,9 +2345,51 @@ PhysicsTurningType Locomotor::rotateObjAroundLocoPivot(Object* obj, const Coord3
 	return true if we can maintain the position without being called every frame (eg, we are
 	resting on the ground), false if not (eg, we are hovering or circling)
 */
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.9): a locomotor with EasingTakeOffAndLanding (the Japanese transformers: the Mecha Tengu,
+	the Striker-VX) goes up to its preferred height over the surface (a flying one) or down to the surface (a walking
+	one) at most at its TakeOffAndLandingSpeed, slower near the end (EasingPercentage), whatever its lift: the
+	velocity it should have is given as a motive force against gravity. Returns whether it must keep being called (it is
+	not where it should be). */
+//-------------------------------------------------------------------------------------------------
+Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics)
+{
+	const Coord3D *pos = obj->getPosition();
+	const Real surface = getSurfaceHtAtPt(pos->x, pos->y);
+	const Bool flies = m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT;
+	const Real target = surface + (flies ? m_preferredHeight : 0.0f);
+	const Real d = target - pos->z;
+	// on the ground, a walking one rests (and sleeps)
+	if (!flies && d > -0.5f && fabs(physics->getVelocity()->z) < 0.01f)
+		return FALSE;
+	Real step = fabs(d);
+	const Real easing = m_template->m_takeOffAndLandingEasing;
+	if (easing > 0.0f)
+	{
+		// (our reading of the easing: a part of what is left each frame, a tenth at 100%; at least half a unit)
+		const Real eased = step * min(1.0f, 0.1f / easing);
+		step = max(eased, min(step, 0.5f));
+	}
+	step = min(step, m_template->m_takeOffAndLandingSpeed);
+	const Real wantVelZ = d < 0.0f ? -step : step;
+	Coord3D force;
+	force.x = 0.0f;
+	force.y = 0.0f;
+	force.z = (wantVelZ - physics->getVelocity()->z - physics->getGravity()) * physics->getMass();
+	physics->applyMotiveForce(&force);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos)
 {
 	Bool requiresConstantCalling = TRUE;
+
+	// OpenCNC (Red Alert 3, R5.9): the Japanese transformers take off and land at their own pace
+	if (m_template->m_takeOffAndLandingSpeed > 0.0f && TheGlobalData->m_ra3Only &&
+		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
+		!obj->isDisabledByType(DISABLED_HELD))
+		return handleRA3TakeOffAndLanding(obj, physics);
 
 	// keep the agent aligned on the terrain
 	switch(m_template->m_behaviorZ)

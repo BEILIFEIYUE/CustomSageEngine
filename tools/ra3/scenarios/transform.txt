@@ -1,0 +1,59 @@
+# Transformations (R5.9 (3)): the Japanese transformers' ToggleStatusSpecialAbilityUpdate. Their flying state
+# (TRANSFORMATION_TOGGLE_STATE: the air weapon, the AIRBORNE armor, USER_1) takes the SUPERSONIC locomotor set; each
+# switch shows the transformation (TAKING_OFF USER_3 for 1.6 s: TriggerAttributeModifier). A Mecha Tengu and a Striker-VX
+# go up to their height (130, 175) at their TakeOffAndLandingSpeed (EasingTakeOffAndLanding) even when idle, and back
+# down to the ground unhurt; a Sea-wing comes up out of the sea, cannot land over land (it stays in the air), lands on
+# the sea. The transformation reloads for 15 s.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the sea west of
+#   it); without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 adds the locomotor to report.
+
+0: anchor at 1520 1980
+0: spawn tg me JapanAntiAirVehicleTech1 near start -420 -140 facing 0
+0: spawn sk me JapanAntiInfantryVehicle near start -420 -340 facing 0
+0: spawn sw me JapanAntiAirShip near start -1100 300 facing 90
+0: spawn sl me JapanAntiAirShip near start -1100 500 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+5: sw move near sw 100 0
+5: sl move near sl 100 0
+5: expect tg locomotorset SET_NORMAL
+5: expect tg weapon RA3_JapanAntiAirVehicleTech1_LandMissileLauncher
+10: tg ability RA3_SpecialPower_JAAVT1_Transform
+10: sk ability RA3_SpecialPower_JAIV_Transform
+20: expect tg condition USER_3
+20: expect tg condition USER_1
+20: expect tg status TRANSFORMATION_TOGGLE_STATE
+20: expect tg weapon RA3_JapanAntiAirVehicleTech1_AirMissileLauncher
+20: expect tg locomotorset SET_SUPERSONIC
+20: expect tg notready RA3_SpecialPower_JAAVT1_Transform
+60: report tg sk sw sl
+60: expect tg airborne
+60: expect sk airborne
+60: expect tg height > 120
+60: expect tg height < 135
+70: expect tg nocondition USER_3
+70: sw ability RA3_SpecialPower_JAAS_Transform
+70: sl ability RA3_SpecialPower_JAAS_Transform
+# the Sea-wings: one flies inland, the other stays over the sea
+200: report sw sl
+200: expect sw airborne
+200: expect sl airborne
+210: sw move at 1100 2200
+480: tg ability RA3_SpecialPower_JAAVT1_Transform
+480: sk ability RA3_SpecialPower_JAIV_Transform
+# (over land the Sea-wing cannot land)
+525: sw ability RA3_SpecialPower_JAAS_Transform
+525: sl ability RA3_SpecialPower_JAAS_Transform
+480: measure tg
+every 30: report tg sk sw sl
+560: expect tg grounded
+560: expect sk grounded
+560: expect tg locomotorset SET_NORMAL
+560: expect tg health = 400
+560: expect sk health = 350
+560: expect tg nostatus TRANSFORMATION_TOGGLE_STATE
+560: expect tg weapon RA3_JapanAntiAirVehicleTech1_LandMissileLauncher
+600: expect sw airborne
+600: expect sl grounded
+600: expect sl health = 400
+605: quit

@@ -49,6 +49,8 @@
 //   Draws / LaserDraw, TracerModelDraw   Draw = RA3LaserDraw, RA3TracerDraw (beams, tracers)
 //   ArmorSet (no conditions)             ArmorSet -> Armor (below)
 //   LocomotorSet NORMAL                  Locomotor = SET_NORMAL (speed, turn rate, acceleration, ...)
+//     (NORMAL_UPGRADED, SUPERSONIC, ...)   SET_NORMAL_UPGRADED, SET_SUPERSONIC (R5.9); EasingTakeOffAndLanding:
+//                                        TakeOffAndLandingSpeed, TakeOffAndLandingEasing (the transformers, R5.9)
 //   Geometry / Shape                     Geometry, GeometryMajorRadius, ...
 //   KindOf, VisionInfo, BuildCost, ...   same-named fields where the engine has them
 //

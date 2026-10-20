@@ -1172,6 +1172,15 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 		if (f(88) != 0)
 			s += "  CirclingRadius = " + num(f(88)) + "\n";
 	}
+	// (R5.9) EasingTakeOffAndLanding (the Japanese transformers, flying or walking): up to its height or down to the
+	// ground at TakeOffAndLandingSpeed (units per Red Alert 3 logic frame, as SEA_LEVEL_SMOOTH_Z's), slower near the end
+	// (EasingPercentage), whatever its lift
+	if (b(392) && f(308) > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
+	{
+		s += "  TakeOffAndLandingSpeed = " + num(f(308) * 15) + "\n";
+		if (f(320) > 0)
+			s += "  TakeOffAndLandingEasing = " + num(f(320) * 100) + "%\n";
+	}
 	s += std::string("  Appearance = ") + engineApp + "\n";
 	s += "  AccelerationPitchLimit = " + num(f(136) * 180.0f / kPi) + "\n";
 	s += "  PitchStiffness = " + num(f(144)) + "\n";
@@ -1986,6 +1995,9 @@ std::string Importer::object(const Asset &go)
 				}
 				if (states.size() == 1)
 					behaviors += "    State = NONE\n";
+				// an attribute modifier on each switch (the transformers': the transformation's animation)
+				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
+					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";
 				behaviors += "  End\n";
 			}
 		}

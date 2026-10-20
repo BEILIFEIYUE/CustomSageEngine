@@ -828,6 +828,23 @@ Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 }
 
 //=============================================================================
+Bool AIUpdateInterface::ra3LocomotorSetWorksHere(LocomotorSetType set) const
+{
+	const LocomotorTemplateVector *templates = getAIUpdateModuleData()->findLocomotorTemplateVector(set);
+	if (!templates || templates->empty())
+		return TRUE;
+	const Coord3D *pos = getObject()->getPosition();
+	const Bool water = TheTerrainLogic->isUnderwater(pos->x, pos->y);
+	for (const LocomotorTemplate *t : *templates)
+	{
+		const LocomotorSurfaceTypeMask surfaces = t->getSurfaceMask();
+		if ((surfaces & LOCOMOTORSURFACE_AIR) || (surfaces & (water ? LOCOMOTORSURFACE_WATER : LOCOMOTORSURFACE_GROUND)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//=============================================================================
 // this should only be called by load/save, or by chooseLocomotorSet.
 // it does no sanity checking; it just jams it in.
 Bool AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)

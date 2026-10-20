@@ -543,6 +543,12 @@ public:
 	// This function is used to notify the unit that it may have a target of opportunity to attack.
 	void wakeUpAndAttemptToTarget();
 
+	// OpenCNC (Red Alert 3, R5.9): wakes a sleeping AI now (after its locomotor set changed: a transformer taking off)
+	void ra3WakeUpNow() { wakeUpNow(); }
+	// OpenCNC (Red Alert 3, R5.9): whether that locomotor set has one for where it is (air, or the water or the ground
+	// under it): a Sea-wing lands on the sea only. A set it does not have: TRUE (nothing changes)
+	Bool ra3LocomotorSetWorksHere(LocomotorSetType set) const;
+
 	void resetNextMoodCheckTime();
 
 	//Specifically set a frame to check next mood time -- added for the purpose of ordering a stealth combat unit that can't

@@ -139,6 +139,9 @@ public:
 
 	void validate();
 
+	/// OpenCNC (Red Alert 3, R5.9): the surfaces it can use (can a transformer land here)
+	LocomotorSurfaceTypeMask getSurfaceMask() const { return m_surfaces; }
+
 private:
 
 	/// TheSuperHackers @info Speeds authored in INI are understated by the forward speed the Locomotor measures
@@ -211,6 +214,8 @@ private:
 	Real											m_ultraAccurateSlideIntoPlaceFactor;			///< how much we can fudge turning when ultra-accurate
 	Real											m_seaLevelZSpeed;				///< OpenCNC (Red Alert 3's SEA_LEVEL_SMOOTH_Z): how fast it goes up or down to its height on the sea, per frame (0: at once)
 	UnsignedInt								m_resubmergeDelay;			///< OpenCNC (Red Alert 3): frames after its last shot it keeps its ATTACKING locomotor set (a submarine stays up)
+	Real											m_takeOffAndLandingSpeed;	///< OpenCNC (Red Alert 3's EasingTakeOffAndLanding, the Japanese transformers): up to its height or down to the ground at most this fast, per frame, whatever its lift (0: not so)
+	Real											m_takeOffAndLandingEasing;	///< OpenCNC (Red Alert 3's EasingPercentage): slower near the end; the more, the slower (0: at full speed)
 
 	Bool											m_locomotorWorksWhenDead;	///< should locomotor continue working even when object is "dead"?
 	Bool											m_allowMotiveForceWhileAirborne;	///< can we apply motive when airborne?
@@ -417,6 +422,7 @@ protected:
 		resting on the ground), false if not (eg, we are hovering or circling)
 	*/
 	Bool handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos);
+	Bool handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics);	///< OpenCNC (Red Alert 3, R5.9)
 	PhysicsTurningType rotateObjAroundLocoPivot(Object* obj, const Coord3D& goalPos, Real maxTurnRate, Real *relAngle = nullptr);
 
 	Real getSurfaceHtAtPt(Real x, Real y);

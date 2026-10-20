@@ -79,6 +79,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_specialPowerTemplate) },
 		{ "State", parseState, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_states) },
+		{ "TriggerModifier", INI::parseAsciiString, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_triggerModifier) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -129,7 +130,12 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 	}
 	if (st.locomotorSet >= 0)
 		if (AIUpdateInterface *ai = obj->getAI())
+		{
 			ai->chooseLocomotorSet(on ? (LocomotorSetType)st.locomotorSet : LOCOMOTORSET_NORMAL);
+			// (R5.9) an idle unit's AI sleeps: wake it, so that a flying locomotor takes it up to its height (a ground
+			// one down) without an order
+			ai->ra3WakeUpNow();
+		}
 	if (st.modifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
 		{
@@ -156,9 +162,20 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || d->m_states.empty())
 		return FALSE;
+	// (a state whose locomotors cannot be where it is: a Sea-wing over land stays in the air)
+	const Int next = (m_state + 1) % (Int)d->m_states.size();
+	const Int nextSet = d->m_states[next].locomotorSet >= 0 ? d->m_states[next].locomotorSet
+		: d->m_states[m_state].locomotorSet >= 0 ? (Int)LOCOMOTORSET_NORMAL : -1;
+	if (nextSet >= 0)
+		if (const AIUpdateInterface *ai = getObject()->getAI())
+			if (!ai->ra3LocomotorSetWorksHere((LocomotorSetType)nextSet))
+				return FALSE;
 	applyState(m_state, FALSE);
-	m_state = (m_state + 1) % (Int)d->m_states.size();
+	m_state = next;
 	applyState(m_state, TRUE);
+	if (d->m_triggerModifier.isNotEmpty())
+		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+			pool->add(d->m_triggerModifier);
 	const AsciiString &sound = d->m_states[m_state].sound;
 	if (sound.isNotEmpty() && TheAudio)
 	{
