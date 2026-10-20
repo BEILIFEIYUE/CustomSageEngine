@@ -97,6 +97,7 @@ public:
 	Bool					m_teamDisguised;
 	Bool					m_useRiderStealth;
   Bool          m_grantedBySpecialPower;
+  Bool          m_grantKeptOnCommands;   ///< OpenCNC (Red Alert 3, R5.10): a granted stealth stays on a player's command
 
   StealthUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -130,6 +131,8 @@ public:
 	const ThingTemplate *getDisguisedTemplate() { return m_disguiseAsTemplate; }
 	void markAsDetected( UnsignedInt numFrames = 0 );
 	void disguiseAsObject( const Object *target ); //wrapper function for ease.
+	/// OpenCNC (Red Alert 3, R5.10): disguised as a template of a player (the Mirage tank as a tree, the neutral player's)
+	void disguiseAsTemplate( const ThingTemplate *tmpl, Int playerIndex );
 	Real getFriendlyOpacity() const;
 	UnsignedInt getStealthDelay() const { return getStealthUpdateModuleData()->m_stealthDelay; }
 	UnsignedInt getStealthLevel() const { return getStealthUpdateModuleData()->m_stealthLevel; }

@@ -279,6 +279,7 @@ private:
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
 	std::string upgrade(uint32_t id);
 	std::string specialPower(uint32_t id);
+	std::string specialPowerPrevent(uint32_t id);
 	std::string upgradeMux(const TokenObject &m);
 	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots,
 	                      const std::string &passengerUpgrades);
@@ -335,6 +336,18 @@ std::string Importer::specialPower(uint32_t id)
 		res.specialPowerIni += "  RA3Money = " + std::to_string(money) + "\n";
 	res.specialPowerIni += "End\n\n";
 	return name;
+}
+
+// (R5.10) a SpecialPowerTemplate's PreventConditions (ObjectStatusBitFlags at 56, 7 words): the statuses it cannot be
+// used in, by name (empty: none)
+std::string Importer::specialPowerPrevent(uint32_t id)
+{
+	const Asset *sp = id && opt.find ? opt.find("SpecialPowerTemplate", id) : nullptr;
+	if (!sp || !sp->data || sp->size < 56 + ObjectStatusWords * 4)
+		return std::string();
+	std::vector<uint32_t> words(ObjectStatusWords, 0);
+	memcpy(words.data(), sp->data + 56, ObjectStatusWords * 4);
+	return flagNames(words, ObjectStatusNames);
 }
 
 // (R5.7) the upgrade conditions of an upgrade module (Red Alert 3's and the engine's alike): the upgrades that start
@@ -2072,6 +2085,74 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    RequiredStatus = " + required + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("SpecialDisguiseUpdate"))
+		{
+			// (R5.10) disguises: the engine's (a StealthUpdate with DisguisesAsTeam) and when, RA3DisguiseUpdate. At an object
+			// (the spy, the Sudden transport) or, with TerrainData, by itself as a prop when it stands still (the Mirage
+			// tank: the first one's object; the one for the ground it stands on: not yet)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/SpecialDisguiseUpdate (no template)");
+			else
+			{
+				behaviors += "  Behavior = StealthUpdate ModuleTag_RA3DisguiseStealth\n";
+				behaviors += "    StealthDelay = 0\n    InnateStealth = Yes\n    DisguisesAsTeam = Yes\n";
+				behaviors += "    DisguiseTransitionTime = 500\n    DisguiseRevealTransitionTime = 500\n";
+				if (const Asset *fx = ref(m, "DisguiseFX", "FXList"))
+					behaviors += "    DisguiseFX = " + fxList(*fx) + "\n";
+				behaviors += "    FriendlyOpacityMin = " + num(roundf(std::max(m.getFloat("OpacityTarget", 0.5f), 0.2f) * 100)) + "%\n";
+				behaviors += "  End\n";
+				behaviors += "  Behavior = RA3DisguiseUpdate ModuleTag_RA3Disguise\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    UnpackTime = " + num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n";
+				for (const TokenObject &td : m.list("TerrainData"))
+					if (const Asset *prop = ref(td, "ObjectTemplate", "GameObject"))
+					{
+						behaviors += "    PropDisguise = " + createdObject(*prop) + "\n";
+						break;
+					}
+				const std::string prevent = specialPowerPrevent(spId);
+				if (!prevent.empty())
+					behaviors += "    PreventStatus = " + prevent + "\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("StealthDetectorUpdate"))
+		{
+			// (R5.10) the scouts (the dog, the bear) find what is stealthed or disguised around them: the engine's
+			behaviors += "  Behavior = StealthDetectorUpdate ModuleTag_RA3StealthDetector\n";
+			behaviors += "    DetectionRate = " + num(roundf(m.getFloat("DetectionRate", 0.4f) * 1000)) + "\n";
+			behaviors += "    DetectionRange = " + num(m.getFloat("DetectionRange", 0)) + "\n";
+			if (m.getBool("InitiallyDisabled"))
+				behaviors += "    InitiallyDisabled = Yes\n";
+			if (m.getBool("CanDetectWhileGarrisoned"))
+				behaviors += "    CanDetectWhileGarrisoned = Yes\n";
+			if (m.getBool("CanDetectWhileContained"))
+				behaviors += "    CanDetectWhileContained = Yes\n";
+			for (const char *field : {"ExtraRequiredKindOf", "ExtraForbiddenKindOf"})
+			{
+				const std::string k = flagNames(m.getFlags(field, KindOfWords), KindOfNames);
+				if (!k.empty())
+					behaviors += std::string("    ") + field + " = " + k + "\n";
+			}
+			behaviors += "  End\n";
+		}
+		else if (m.isType("InvisibilityBroadcastUpdate"))
+		{
+			// (R5.10) the Mirage tank's field: RA3InvisibilityBroadcastUpdate (with the stealth every infantryman and vehicle
+			// gets, below; its InvisibilityTemplate: that it goes while they fire)
+			behaviors += "  Behavior = RA3InvisibilityBroadcastUpdate ModuleTag_RA3InvisibilityBroadcast\n";
+			behaviors += "    BroadcastRange = " + num(m.getFloat("BroadcastRange", 0)) + "\n";
+			behaviors += "    UpdatePeriod = " + num(roundf(std::max(m.getFloat("UpdatePeriod", 1), 0.034f) * 1000)) + "\n";
+			behaviors += std::string("    AffectsSelf = ") + (m.getBool("AffectsSelf", true) ? "Yes" : "No") + "\n";
+			const TokenObject f = m.object("BroadcastObjectFilter");
+			behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("ANY ALLIES")) + "\n";
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			if (!required.empty())
+				behaviors += "    RequiredStatus = " + required + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("AttachUpdate"))
 		{
 			// (R5.9) a weapon's AttachNugget puts the object onto its target: RA3AttachUpdate (its statuses on both,
@@ -2573,7 +2654,8 @@ std::string Importer::object(const Asset &go)
 	{
 		s += "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n";
 		s += turret;
-		s += "    AutoAcquireEnemiesWhenIdle = Yes\n";
+		// (R5.10) also while stealthed or disguised (a Mirage tank firing from where it stood as a tree)
+		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
 		s += "  End\n";
 	}
 	if (!locoLine.empty())
@@ -2582,6 +2664,22 @@ std::string Importer::object(const Asset &go)
 			s += locoLine;
 		else
 			res.notes.push_back(id + ": a locomotor without an AI module is left out");
+	}
+	// (R5.10) a Mirage tank's field (RA3InvisibilityBroadcastUpdate) stealths the infantry and vehicles around it: every
+	// one of them can be (the engine's StealthUpdate, given for a while; not while it fires), but for the ones that
+	// disguise (their StealthUpdate is that)
+	if (vehicle || infantry)
+	{
+		bool disguises = false;
+		for (const TokenObject &m : t.list("Behaviors"))
+			disguises |= m.isType("SpecialDisguiseUpdate");
+		if (!disguises)
+		{
+			behaviors += "  Behavior = StealthUpdate ModuleTag_RA3Invisibility\n";
+			behaviors += "    StealthDelay = 0\n    InnateStealth = No\n    GrantedBySpecialPower = Yes\n    GrantKeptOnCommands = Yes\n";
+			behaviors += "    StealthForbiddenConditions = FIRING_PRIMARY FIRING_SECONDARY FIRING_TERTIARY\n";
+			behaviors += "  End\n";
+		}
 	}
 	s += behaviors;
 

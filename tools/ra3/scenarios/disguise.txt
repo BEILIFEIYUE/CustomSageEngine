@@ -1,0 +1,60 @@
+# Disguises and stealth (R5.10 (2)). Red Alert 3's SpecialDisguiseUpdate (RA3DisguiseUpdate, with the engine's disguise:
+# a StealthUpdate with DisguisesAsTeam): the spy disguised as an enemy conscript, the Sudden transport (after its
+# second of unpacking) as an enemy Hammer tank: those enemies take them for their own and leave them alone; a Mirage
+# tank standing still becomes a tree (the neutral player's) by itself, which nobody takes as a target, and is itself
+# again once it moves. The Mirage tank's field (its toggle; InvisibilityBroadcastUpdate: RA3InvisibilityBroadcastUpdate)
+# stealths the allied infantry and vehicles within 175, and not once it is off. A war bear (StealthDetectorUpdate,
+# 301) finds the disguised spy and transport: their disguises end.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn sp me AlliedInfiltrationInfantry near start -420 400 facing 0
+0: spawn ec enemy SovietAntiInfantryInfantry near sp 150 0 facing 180
+0: spawn st me JapanLightTransportVehicle near start -420 300 facing 0
+0: spawn ht enemy SovietAntiVehicleVehicleTech1 near st 150 0 facing 180
+0: spawn mt me AlliedAntiVehicleVehicleTech3 near start -420 -30 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near mt 200 0 facing 180
+0: spawn m2 me AlliedAntiVehicleVehicleTech3 near start -470 -400 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near m2 80 0 facing 0
+0: spawn e2 enemy SovietAntiInfantryInfantry near c1 170 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report sp ec st ht mt hm m2 c1 e2 eb
+# the spy and the Sudden transport
+10: sp ability RA3_SpecialPower_InfantryDisguise ec
+10: st ability RA3_SpecialPower_JapanLightTransportVehicleDisguise ht
+30: expect sp status DISGUISED
+30: expect st nostatus DISGUISED
+70: expect st status DISGUISED
+# the Mirage tank by itself, and its field (none for itself while the field is on)
+10: m2 ability RA3_SpecialPower_ToggleMirageField
+20: expect c1 status STEALTHED
+20: expect m2 nostatus STEALTHED
+70: expect mt status DISGUISED
+70: expect m2 nostatus DISGUISED
+71: ec stance GUARD
+71: ht stance GUARD
+71: hm stance GUARD
+71: e2 stance GUARD
+160: expect sp health = 75
+160: expect st health = 400
+160: expect mt health = 500
+160: expect c1 health = 100
+160: expect mt status DISGUISED
+160: expect c1 status STEALTHED
+# a war bear finds them
+160: spawn eb enemy SovietScoutInfantry near sp -120 -50 facing 0
+161: eb stance HOLD_FIRE
+# (it looks every 0.4 s; the disguise takes half a second to go)
+200: expect sp nostatus DISGUISED
+200: expect sp nostatus STEALTHED
+200: expect st nostatus DISGUISED
+# the Mirage tank moves, the field goes off
+170: mt move near mt 0 120
+170: m2 ability RA3_SpecialPower_ToggleMirageField
+200: expect mt nostatus DISGUISED
+200: expect c1 nostatus STEALTHED
+300: expect st health < 400
+300: expect c1 health < 100
+305: quit

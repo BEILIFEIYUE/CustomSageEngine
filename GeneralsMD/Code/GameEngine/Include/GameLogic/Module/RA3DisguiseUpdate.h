@@ -1,0 +1,95 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3DisguiseUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's SpecialDisguiseUpdate. The disguise itself is
+// the engine's (the object's StealthUpdate with DisguisesAsTeam: it looks like what it is disguised as, and the players
+// that one is not an enemy of do not take it as a target); this module says when:
+//   - its special power at an object (the spy at an infantryman, the Sudden transport at a vehicle): after UnpackTime
+//     it is disguised as that one (as what that one is disguised as, if it is);
+//   - PropDisguise (the Mirage tank: a tree, the neutral player's): once it has stood still and not attacked for
+//     AutoDelay, it is disguised as that by itself; moving or attacking ends it;
+//   - never while one of PreventStatus is on (its special power's PreventConditions: Red Alert 3's statuses, the
+//     engine's, or REALLYDAMAGED).
+//
+//   Behavior = RA3DisguiseUpdate ModuleTag_RA3Disguise
+//     SpecialPowerTemplate = RA3_SpecialPower_PrimageDisguise
+//     UnpackTime = 0
+//     PropDisguise = PrimageDisguise_Tree01
+//     AutoDelay = 1000
+//     PreventStatus = GENERIC_TOGGLE_STATE REALLYDAMAGED INVISIBLE_DETECTED
+//   End
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/AsciiString.h"
+#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+
+#include <vector>
+
+class SpecialPowerTemplate;
+
+//-------------------------------------------------------------------------------------------------
+class RA3DisguiseUpdateModuleData : public UpdateModuleData
+{
+public:
+	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	UnsignedInt m_unpackTime = 0;           ///< frames
+	AsciiString m_propDisguise;
+	UnsignedInt m_autoDelay = 30;           ///< frames
+	std::vector<AsciiString> m_preventStatus;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3DisguiseUpdate : public SpecialPowerUpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DisguiseUpdate, "RA3DisguiseUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3DisguiseUpdate, RA3DisguiseUpdateModuleData )
+
+public:
+	RA3DisguiseUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
+
+	// SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
+	virtual Bool isSpecialAbility() const override { return TRUE; }
+	virtual Bool isSpecialPower() const override { return TRUE; }
+	virtual Bool isActive() const override { return m_target != INVALID_ID; }
+	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
+	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
+	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
+	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
+	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_target != INVALID_ID; }
+
+	virtual UpdateSleepTime update() override;
+
+private:
+	Bool prevented() const;
+	Bool busy() const;
+	void disguiseAsProp();
+
+	ObjectID m_target = INVALID_ID;   ///< the object it is about to look like
+	UnsignedInt m_triggerFrame = 0;   ///< when (unpacked)
+	UnsignedInt m_stillSince = 0;     ///< (PropDisguise) since when it has stood still and not attacked; 0 not
+};

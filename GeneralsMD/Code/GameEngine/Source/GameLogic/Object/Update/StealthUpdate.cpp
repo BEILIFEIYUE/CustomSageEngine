@@ -83,6 +83,7 @@ StealthUpdateModuleData::StealthUpdateModuleData()
     m_enemyDetectionEvaEvent = EVA_Invalid;
     m_ownDetectionEvaEvent = EVA_Invalid;
     m_grantedBySpecialPower = FALSE;
+    m_grantKeptOnCommands = FALSE;
 }
 
 
@@ -115,6 +116,8 @@ void StealthUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
     { "OwnDetectionEvaEvent",		  		Eva::parseEvaMessageFromIni,  	nullptr, offsetof( StealthUpdateModuleData, m_ownDetectionEvaEvent ) },
 		{ "BlackMarketCheckDelay",				INI::parseDurationUnsignedInt,  nullptr, offsetof( StealthUpdateModuleData, m_blackMarketCheckFrames ) },
     { "GrantedBySpecialPower",        INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantedBySpecialPower ) },
+    // OpenCNC (Red Alert 3, R5.10): the Mirage tank's field hides its allies whatever they are told to do
+    { "GrantKeptOnCommands",          INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_grantKeptOnCommands ) },
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -724,7 +727,7 @@ UpdateSleepTime StealthUpdate::update()
 		AIUpdateInterface *ai = self->getAI();
 		if( ai )
 		{
-			if( ai->getLastCommandSource() == CMD_FROM_PLAYER )
+			if( ai->getLastCommandSource() == CMD_FROM_PLAYER && !getStealthUpdateModuleData()->m_grantKeptOnCommands )
 			{
 				//No exploits :)
 				receiveGrant( FALSE );
@@ -980,6 +983,33 @@ void StealthUpdate::disguiseAsObject( const Object *target )
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R5.10): as disguiseAsObject, with the template and the player given (what a Mirage tank
+// standing still looks like: a tree, the neutral player's)
+//-------------------------------------------------------------------------------------------------
+void StealthUpdate::disguiseAsTemplate( const ThingTemplate *tmpl, Int playerIndex )
+{
+	if( !tmpl || !ThePlayerList->getNthPlayer( playerIndex ) )
+	{
+		disguiseAsObject( nullptr );
+		return;
+	}
+	const StealthUpdateModuleData *data = getStealthUpdateModuleData();
+	m_disguiseAsTemplate				= tmpl;
+	m_disguiseAsPlayerIndex			= playerIndex;
+	m_enabled										= true;
+	m_transitioningToDisguise		= true;
+	m_disguiseTransitionFrames	= data->m_disguiseTransitionFrames;
+	m_disguiseHalfpointReached  = false;
+	setWakeFrame( getObject(), UPDATE_SLEEP_NONE );
+
+	Drawable *draw = getObject()->getDrawable();
+	if( draw && draw->isSelected() )
+	{
+		TheControlBar->markUIDirty();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void StealthUpdate::changeVisualDisguise()
 {
 	Object *self = getObject();
@@ -1006,7 +1036,8 @@ void StealthUpdate::changeVisualDisguise()
 			draw->setOrientation( self->getOrientation() );
 			draw->setModelConditionFlags( flags );
 			draw->updateDrawable(TheFramePacer->getActualLogicTimeScaleOverFpsRatio());
-			self->getPhysics()->resetDynamicPhysics();
+			if( self->getPhysics() )	// (OpenCNC, R5.10: a Red Alert 3 object may have none)
+				self->getPhysics()->resetDynamicPhysics();
 			if( selected )
 			{
 				TheInGameUI->selectDrawable( draw );
@@ -1064,7 +1095,8 @@ void StealthUpdate::changeVisualDisguise()
 			draw->setOrientation( self->getOrientation() );
 			draw->setModelConditionFlags( flags );
 			draw->updateDrawable(TheFramePacer->getActualLogicTimeScaleOverFpsRatio());
-			self->getPhysics()->resetDynamicPhysics();
+			if( self->getPhysics() )	// (OpenCNC, R5.10: a Red Alert 3 object may have none)
+				self->getPhysics()->resetDynamicPhysics();
 			if (TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT)
 				draw->setIndicatorColor( self->getNightIndicatorColor() );
 			else
