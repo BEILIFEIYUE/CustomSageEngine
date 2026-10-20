@@ -1,0 +1,48 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3Terrain.h -- Red Alert 3 terrain textures for the engine's terrain.
+//
+// A Red Alert 3 map names its terrain textures in BlendTileData, like a
+// Generals map names its texture classes. The pictures are in the map's
+// TerrainTextureAtlas asset (its own stream): a 2048x2048 DXT5 atlas of the
+// map's textures, each 256x256 (with a 16 pixel border), found by the hash of
+// its name, plus a normal map atlas. A texture covers 4x4 cells, like a
+// Generals texture class of width 4, so it becomes 16 of the engine's 64x64
+// tiles (WorldHeightMap::readTexClass).
+//
+// Atlas layout (runtime form, from the original data): +4 tile count,
+// +8 -> tiles {u32 texture id (instance hash of the name), u16 upper left x, y,
+// bottom right x, y}, +12 -> base atlas DDS, +16 its size, +20 -> normal atlas
+// DDS, +24 its size.
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace RA3Terrain
+{
+/// the picture of a terrain texture of the loaded map, size x size pixels, BGRA, rows from the
+/// bottom (the order of TileData); false when the map's atlas does not have it
+bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra);
+/// forgets the decoded atlases (a new map)
+void reset();
+}

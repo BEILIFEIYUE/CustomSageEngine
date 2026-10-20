@@ -651,7 +651,16 @@ Model *loadModel(const Sage::Asset &c)
 {
 	Sage::W3DContainerData cont;
 	std::string err;
-	if (!Sage::readContainer(c, cont, err))
+	if (strncmp(c.name, "W3DMesh:", 8) == 0)
+	{
+		// a model that is a single mesh (cliff walls, rocks): no hierarchy, one part on the root
+		Sage::W3DSubObject s;
+		s.bone = 0;
+		s.id = c.instanceName();
+		s.object = &c;
+		cont.subObjects.push_back(s);
+	}
+	else if (!Sage::readContainer(c, cont, err))
 	{
 		say("%s", err.c_str());
 		return nullptr;
@@ -994,6 +1003,9 @@ const Model *model(uint32_t containerId)
 	if (it != g_models.end())
 		return it->second.get();
 	const Sage::Asset *c = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("W3DContainer"), containerId) : nullptr;
+	// some objects draw a single mesh as their model (cliff walls, rocks)
+	if (!c && TheSageAssetManager)
+		c = TheSageAssetManager->find(Sage::hash("W3DMesh"), containerId);
 	Model *m = c ? loadModel(*c) : nullptr;
 	if (!c)
 		say("W3DContainer %08X not found", containerId);

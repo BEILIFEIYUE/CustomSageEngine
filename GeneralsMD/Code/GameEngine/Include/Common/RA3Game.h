@@ -53,8 +53,11 @@ void importGameData();
 void importObjects();
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
-/// GameLogic::startNewGame, right after the map is read: in Red Alert 3 mode the map's own assets
-/// are loaded and the kinds of objects it places are imported, so that the map objects have templates
+/// GameLogic::startNewGame, before the map is read: in Red Alert 3 mode the map's own assets
+/// (streams) are loaded
+void loadMapAssets(const AsciiString &mapName);
+/// GameLogic::startNewGame, right after the map is read: in Red Alert 3 mode the kinds of objects the
+/// map places are imported, so that the map objects have templates
 void prepareMap(const AsciiString &mapName);
 /// GameLogic::update, every logic frame: spawning and the test script
 void update();

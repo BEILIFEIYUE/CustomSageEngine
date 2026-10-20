@@ -46,6 +46,7 @@
 #include "GameLogic/SidesList.h"
 
 #include "W3DDevice/GameClient/WorldHeightMap.h"
+#include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "W3DDevice/GameClient/TileData.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
@@ -1103,6 +1104,37 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 	// get the file from the description in TheTerrainTypes
 	TerrainType *terrain = TheTerrainTypes->findTerrain( texClass->name );
 	char texturePath[ _MAX_PATH ];
+	if (terrain==nullptr && TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		// OpenCNC: a Red Alert 3 map names its textures; the pictures are in the map's atlas
+		// (W3DDevice/GameClient/RA3/RA3Terrain.h): width x width tiles of 64x64, bottom row first
+		const Int width = texClass->width;
+		std::vector<uint8_t> px;
+		if (width > 0 && width <= 10 && texClass->firstTile >= 0 && texClass->numTiles >= width*width &&
+		    texClass->firstTile + width*width <= NUM_SOURCE_TILES &&
+		    RA3Terrain::texturePixels(texClass->name.str(), width*TILE_PIXEL_EXTENT, px))
+		{
+			const Int rowBytes = width*TILE_PIXEL_EXTENT*TILE_BYTES_PER_PIXEL;
+			for (Int t = 0; t < width*width; t++)
+			{
+				TileData *&tile = tileData[texClass->firstTile + t];
+				if (tile == nullptr)
+					tile = MSGNEW("WorldHeightMap_readTexClass") TileData;
+				const Int col = t % width, row = t / width;
+				UnsignedByte *dst = tile->getDataPtr();
+				for (Int y = 0; y < TILE_PIXEL_EXTENT; y++)
+					memcpy(dst + y*TILE_PIXEL_EXTENT*TILE_BYTES_PER_PIXEL,
+					       &px[(row*TILE_PIXEL_EXTENT + y)*rowBytes + col*TILE_PIXEL_EXTENT*TILE_BYTES_PER_PIXEL],
+					       TILE_PIXEL_EXTENT*TILE_BYTES_PER_PIXEL);
+				tile->updateMips();
+			}
+		}
+		else
+		{
+			DEBUG_LOG(("Red Alert 3 terrain texture %s not found", texClass->name.str()));
+		}
+		return;
+	}
 	if (terrain==nullptr)
 	{
 #ifdef LOAD_TEST_ASSETS

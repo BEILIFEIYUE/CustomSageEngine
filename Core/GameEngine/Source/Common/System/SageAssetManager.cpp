@@ -71,6 +71,61 @@ bool SageAssetManager::Files::read(const std::string &path, std::vector<uint8_t>
 	return got == size;
 }
 
+// FileSystem::openFile does not pass the access flags on to the archives, so an archived file would be
+// read whole into memory; for sizes and parts of files the archive is asked directly (streaming).
+static File *openStreaming(const std::string &path)
+{
+	File *f = TheArchiveFileSystem ? TheArchiveFileSystem->openFile(path.c_str(), File::READ | File::BINARY | File::STREAMING, 0) : nullptr;
+	return f ? f : TheFileSystem->openFile(path.c_str(), File::READ | File::BINARY | File::STREAMING);
+}
+
+int64_t SageAssetManager::Files::size(const std::string &path)
+{
+	File *f = openStreaming(path);
+	if (f == nullptr)
+		return -1;
+	const Int n = f->size();
+	f->close();
+	return n;
+}
+
+SageAssetManager::Files::~Files()
+{
+	if (m_rangeFile)
+		m_rangeFile->close();
+}
+
+bool SageAssetManager::Files::readRange(const std::string &path, uint64_t offset, uint32_t length, std::vector<uint8_t> &out)
+{
+	if (offset + length > 0x7FFFFFFFull)
+		return false;   // (the engine's files have 32-bit positions; the largest stream is 1.3 GB)
+	// a lazy stream reads many parts of one file: it stays open
+	if (m_rangeFile && m_rangePath != path)
+	{
+		m_rangeFile->close();
+		m_rangeFile = nullptr;
+	}
+	if (!m_rangeFile)
+	{
+		m_rangeFile = openStreaming(path);
+		m_rangePath = path;
+	}
+	File *f = m_rangeFile;
+	if (f == nullptr)
+		return false;
+	bool ok = f->seek(static_cast<Int>(offset), File::START) == static_cast<Int>(offset);
+	out.resize(length);
+	Int got = 0;
+	while (ok && got < static_cast<Int>(length))
+	{
+		const Int n = f->read(out.data() + got, static_cast<Int>(length) - got);
+		if (n <= 0)
+			break;
+		got += n;
+	}
+	return ok && got == static_cast<Int>(length);
+}
+
 SageAssetManager::SageAssetManager() : m_db(m_files), m_mounted(0), m_gameStreams(0)
 {
 }
@@ -139,15 +194,20 @@ Bool SageAssetManager::loadMapStreams(const AsciiString &mapFolder)
 		return FALSE;
 	}
 	m_db.resolveReferences();
+	// the art the map shares with other maps comes from the world builder's library, read lazily
+	m_db.fetchAfter(m_gameStreams);
+	size_t fetched = 0;
+	for (size_t i = m_gameStreams; i < m_db.streams().size(); ++i)
+		fetched += m_db.streams()[i]->fetchedCount();
 	for (size_t i = before; i < m_db.messages().size(); ++i)
 		say("%s", m_db.messages()[i].c_str());
 	const std::vector<std::string> unresolved = m_db.unresolvedAfter(m_gameStreams);
 	size_t assets = 0;
 	for (size_t i = m_gameStreams; i < m_db.streams().size(); ++i)
 		assets += m_db.streams()[i]->getAssetCount();
-	say("map %s: %u streams, %u assets, %u references unresolved", path.c_str(),
+	say("map %s: %u streams, %u assets, %u read from the library, %u references unresolved", path.c_str(),
 	    static_cast<unsigned>(m_db.streamCount() - m_gameStreams), static_cast<unsigned>(assets),
-	    static_cast<unsigned>(unresolved.size()));
+	    static_cast<unsigned>(fetched), static_cast<unsigned>(unresolved.size()));
 	for (size_t i = 0; i < unresolved.size() && i < 10; ++i)
 		say("  unresolved: %s", unresolved[i].c_str());
 	return TRUE;

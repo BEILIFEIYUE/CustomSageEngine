@@ -62,6 +62,14 @@ class FileSource
 public:
 	virtual ~FileSource() {}
 	virtual bool read(const std::string &path, std::vector<uint8_t> &out) = 0;
+	/// size of a file, or -1 when it does not exist (or the source cannot tell)
+	virtual int64_t size(const std::string &path) { (void)path; return -1; }
+	/// part of a file
+	virtual bool readRange(const std::string &path, uint64_t offset, uint32_t length, std::vector<uint8_t> &out)
+	{
+		(void)path; (void)offset; (void)length; (void)out;
+		return false;
+	}
 };
 
 /// reads a file from disk
@@ -115,8 +123,16 @@ public:
 	/// ("Type:Name -> type hash:instance hash")
 	std::vector<std::string> unresolvedAfter(size_t count) const;
 
+	/// the newest version of an asset; an asset of a lazy stream (or linked to one) has its data read
+	/// here, with the assets it refers to
 	const Asset *find(uint32_t typeId, uint32_t instanceId) const;
 	const Asset *find(const char *typeName, const char *instanceName) const;
+	/// reads the data of an asset of a lazy stream and of the assets it refers to; true when the asset
+	/// has its data afterwards
+	bool ensureData(const Asset *a) const;
+	/// the assets of the streams loaded after the first `count` get their data (a map's own streams
+	/// take the art they share with other maps from the world builder's library)
+	void fetchAfter(size_t count);
 	/// every asset of a type (the newest version of each), in instance-id order
 	std::vector<const Asset *> all(uint32_t typeId) const;
 
@@ -140,6 +156,8 @@ public:
 
 private:
 	AssetStream *loadStream(const std::string &manifestPath, bool followVersion);
+	/// the newest version of an asset, as it is (no data is read)
+	const Asset *newest(uint32_t typeId, uint32_t instanceId) const;
 	bool readStreamFile(const std::string &path, uint32_t checksum, bool isManifest, std::vector<uint8_t> &out);
 	void note(const std::string &s) { m_messages.push_back(s); }
 
@@ -152,6 +170,7 @@ private:
 	std::set<std::string> m_loading;   ///< streams being loaded (guards against dependency loops)
 	size_t m_linked = 0;
 	size_t m_unlinked = 0;
+	mutable size_t m_fetchFailures = 0;
 };
 
 } // namespace Sage

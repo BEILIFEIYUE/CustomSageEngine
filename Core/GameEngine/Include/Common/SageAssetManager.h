@@ -73,6 +73,13 @@ private:
 	{
 	public:
 		virtual bool read(const std::string &path, std::vector<uint8_t> &out) override;
+		virtual int64_t size(const std::string &path) override;
+		virtual bool readRange(const std::string &path, uint64_t offset, uint32_t length, std::vector<uint8_t> &out) override;
+		~Files();
+
+	private:
+		File *m_rangeFile = nullptr;   ///< the file readRange read last (kept open)
+		std::string m_rangePath;
 	};
 
 	Files m_files;

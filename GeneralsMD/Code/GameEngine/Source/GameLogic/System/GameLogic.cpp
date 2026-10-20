@@ -1379,9 +1379,11 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	// before loading the map, load the map.ini file in the same directory.
 	loadMapINI( TheGlobalData->m_mapName );
 
+	// OpenCNC: in Red Alert 3 mode, the map's assets (its terrain textures are read with the map)
+	RA3Game::loadMapAssets( TheGlobalData->m_mapName );
 	// load a map
 	TheTerrainLogic->loadMap( TheGlobalData->m_mapName, false );
-	// OpenCNC: in Red Alert 3 mode, the map's assets and the definitions of the objects it places
+	// OpenCNC: in Red Alert 3 mode, the definitions of the objects the map places
 	RA3Game::prepareMap( TheGlobalData->m_mapName );
 	// anytime the world's size changes, must reset the partition mgr
 	//ThePartitionManager->init();

@@ -154,10 +154,28 @@ bool readLocalFile(const std::string &path, std::vector<uint8_t> &out)
 
 namespace
 {
+/// a stream whose .bin is bigger than this is read lazily (see AssetStream::loadLazy)
+const uint64_t LAZY_BIN_BYTES = 256ull * 1024 * 1024;
+
 std::string folderOf(const std::string &path)
 {
 	size_t p = path.find_last_of("\\/");
 	return p == std::string::npos ? std::string() : path.substr(0, p + 1);
+}
+
+/// the folder a stream's references are relative to: the "data" folder (a map's own stream names
+/// "static.manifest", "worldbuilder.manifest" and "maps\official\<map>\map.10.manifest"); the
+/// stream's folder when it is not under one
+std::string referenceRoot(const std::string &dir)
+{
+	std::string l = dir;
+	for (char &c : l)
+		c = (char)tolower((unsigned char)c);
+	size_t at = std::string::npos;
+	for (size_t p = l.find("data"); p != std::string::npos; p = l.find("data", p + 1))
+		if ((p == 0 || l[p - 1] == '\\' || l[p - 1] == '/') && p + 4 < l.size() && (l[p + 4] == '\\' || l[p + 4] == '/'))
+			at = p + 5;
+	return at == std::string::npos ? dir : dir.substr(0, at);
 }
 
 bool isAbsolute(const std::string &p)
@@ -409,7 +427,16 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 	}
 	uint32_t checksum;
 	memcpy(&checksum, manifest.data() + 4, 4);
-	if (!readStreamFile(base + ".bin", checksum, false, bin) || !readStreamFile(base + ".relo", checksum, false, relo) ||
+	// a .bin too big to keep in memory (the world builder's art library, 1.2 GB) is read an instance
+	// at a time when its assets are needed; that needs it uncompressed in the archive
+	const int64_t binSize = m_files.size(base + ".bin");
+	bool lazy = false;
+	if (binSize > static_cast<int64_t>(LAZY_BIN_BYTES))
+	{
+		std::vector<uint8_t> head;
+		lazy = m_files.readRange(base + ".bin", 0, 4, head) && head.size() == 4 && memcmp(head.data(), &checksum, 4) == 0;
+	}
+	if ((!lazy && !readStreamFile(base + ".bin", checksum, false, bin)) || !readStreamFile(base + ".relo", checksum, false, relo) ||
 	    !readStreamFile(base + ".imp", checksum, false, imp))
 	{
 		note(manifestPath + ": .bin/.relo/.imp missing or damaged");
@@ -419,7 +446,8 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 
 	AssetStream *stream = new AssetStream;
 	std::string error;
-	if (!stream->load(name, manifest, bin, relo, imp, error))
+	if (!(lazy ? stream->loadLazy(name, manifest, base + ".bin", static_cast<uint64_t>(binSize), relo, imp, error)
+	           : stream->load(name, manifest, bin, relo, imp, error)))
 	{
 		note(manifestPath + ": " + error);
 		delete stream;
@@ -430,10 +458,11 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 	// streams this one builds on (older patch, global, audio...) come first
 	for (const std::string &dep : stream->getReferencedManifests())
 	{
-		const std::string depPath = dir + dep;
+		const std::string depPath = referenceRoot(dir) + dep;
 		// static.11 -> static.manifest means the base stream itself; mod -> static.manifest means
 		// the current version of static (static.12)
-		const std::string depFamily = lower(dep.substr(0, dep.find('.')));
+		const std::string depFile = dep.substr(folderOf(dep).size());   // (a map names its older versions with their folder)
+		const std::string depFamily = lower(depFile.substr(0, depFile.find('.')));
 		const std::string ownFamily = lower(fileName.substr(0, fileName.find('.')));
 		if (loadStream(depPath, depFamily != ownFamily) == nullptr)
 		{
@@ -460,6 +489,9 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 						from = it->second[v];
 			if (from)
 			{
+				// (an entry of a lazy stream has no data yet: it is read when this asset is wanted)
+				if (!from->data)
+					a.lazySource = from;
 				a.data = from->data;
 				a.size = from->size;
 				a.relocations = from->relocations;
@@ -493,15 +525,81 @@ void AssetDatabase::resolveReferences()
 			Asset &a = s->getAsset(i);
 			if (a.linked) // shares the arrays of the version it was linked to
 				continue;
+			if (!a.data && s->isLazy()) // resolved when it is read (ensureData)
+				continue;
 			for (uint32_t r = 0; r < a.refCount; ++r)
-				a.resolved[r] = find(a.refs[r].typeId, a.refs[r].instanceId);
+				a.resolved[r] = newest(a.refs[r].typeId, a.refs[r].instanceId);
 		}
+}
+
+const Asset *AssetDatabase::newest(uint32_t typeId, uint32_t instanceId) const
+{
+	std::map<uint64_t, const Asset *>::const_iterator it = m_newest.find(key(typeId, instanceId));
+	return it == m_newest.end() ? nullptr : it->second;
 }
 
 const Asset *AssetDatabase::find(uint32_t typeId, uint32_t instanceId) const
 {
-	std::map<uint64_t, const Asset *>::const_iterator it = m_newest.find(key(typeId, instanceId));
-	return it == m_newest.end() ? nullptr : it->second;
+	const Asset *a = newest(typeId, instanceId);
+	if (a && !a->data && a->size)
+		ensureData(a);
+	return a;
+}
+
+bool AssetDatabase::ensureData(const Asset *a) const
+{
+	if (!a)
+		return false;
+	if (a->data)
+		return true;
+	if (!a->size)
+		return false;
+	Asset &w = const_cast<Asset &>(*a);
+	if (w.lazySource)
+	{
+		if (!ensureData(w.lazySource))
+			return false;
+		w.data = w.lazySource->data;
+		w.resolved = w.lazySource->resolved;
+		return true;
+	}
+	if (!w.stream || !w.stream->isLazy())
+		return false;
+	std::string error;
+	if (!w.stream->fetch(w, m_files, error))
+	{
+		if (m_fetchFailures++ < 20)
+			const_cast<AssetDatabase *>(this)->note(error);
+		return false;
+	}
+	// the assets it refers to (they are needed with it)
+	for (uint32_t r = 0; r < w.refCount; ++r)
+	{
+		w.resolved[r] = newest(w.refs[r].typeId, w.refs[r].instanceId);
+		if (w.resolved[r] && !w.resolved[r]->data && w.resolved[r]->size)
+			ensureData(w.resolved[r]);
+	}
+	return true;
+}
+
+void AssetDatabase::fetchAfter(size_t count)
+{
+	for (size_t si = count; si < m_streams.size(); ++si)
+	{
+		AssetStream *s = m_streams[si];
+		if (s->isLazy())
+			continue;   // (the library itself: only what the others need)
+		for (size_t i = 0; i < s->getAssetCount(); ++i)
+		{
+			const Asset &a = s->getAsset(i);
+			if (!a.data && a.size)
+				ensureData(&a);
+			if (a.data)
+				for (uint32_t r = 0; r < a.refCount; ++r)
+					if (a.resolved[r] && !a.resolved[r]->data && a.resolved[r]->size)
+						ensureData(a.resolved[r]);
+		}
+	}
 }
 
 const Asset *AssetDatabase::find(const char *typeName, const char *instanceName) const
@@ -596,8 +694,10 @@ std::vector<std::string> AssetDatabase::unresolvedAfter(size_t count) const
 		for (size_t i = 0; i < m_streams[si]->getAssetCount(); ++i)
 		{
 			const Asset &a = m_streams[si]->getAsset(i);
-			if (find(a.typeId, a.instanceId) != &a)
+			if (newest(a.typeId, a.instanceId) != &a)
 				continue;
+			if (!a.data && (a.lazySource || m_streams[si]->isLazy()))
+				continue;   // (not read from a lazy stream: not needed)
 			for (uint32_t r = 0; r < a.refCount; ++r)
 				if (a.resolved[r] == nullptr)
 				{
@@ -624,6 +724,8 @@ AssetDatabase::Stats AssetDatabase::stats() const
 		const char *colon = strchr(a.name, ':');
 		st.perType[colon ? std::string(a.name, colon - a.name) : std::string(a.name)]++;
 		st.pointerSlots += a.relocationCount;
+		if (!a.data && a.size)
+			continue;   // (an asset of a lazy stream that was not read: its references are resolved when it is)
 		for (uint32_t r = 0; r < a.refCount; ++r)
 		{
 			st.references++;

@@ -20,6 +20,7 @@
 // Uses only the standard library (no PreRTS.h) so it can be built outside the engine.
 
 #include "Common/SageAssetStream.h"
+#include "Common/SageAssetDatabase.h"
 
 #include <cstdio>
 
@@ -103,9 +104,77 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 	m_bin.swap(bin);
 	m_relo.swap(relo);
 	m_imp.swap(imp);
+	m_lazy = false;
+	return parse(0, error);
+}
+
+bool AssetStream::loadLazy(const std::string &name, std::vector<uint8_t> &manifest, const std::string &binPath,
+                           uint64_t binSize, std::vector<uint8_t> &relo, std::vector<uint8_t> &imp, std::string &error)
+{
+	m_name = name;
+	m_manifest.swap(manifest);
+	m_bin.clear();
+	m_relo.swap(relo);
+	m_imp.swap(imp);
+	m_lazy = true;
+	m_binPath = binPath;
+	return parse(binSize, error);
+}
+
+bool AssetStream::fetch(const Asset &a, FileSource &files, std::string &error)
+{
+	if (a.data || a.size == 0)
+		return true;
+	if (!m_lazy || m_assets.empty() || &a < &m_assets.front() || &a > &m_assets.back())
+	{
+		error = std::string(a.name) + ": no data in its stream";
+		return false;
+	}
+	const size_t index = static_cast<size_t>(&a - &m_assets.front());
+	std::vector<uint8_t> &buf = m_fetched[index];
+	if (!files.readRange(m_binPath, m_binOffset[index], a.size, buf) || buf.size() != a.size)
+	{
+		m_fetched.erase(index);
+		error = std::string(a.name) + ": could not read its data from " + m_binPath;
+		return false;
+	}
+	Asset &w = m_assets[index];
+	w.data = buf.data();
+	// the checks load() makes for instances read with the stream
+	for (uint32_t r = 0; r < w.relocationCount; ++r)
+	{
+		const uint32_t slot = w.relocations[r];
+		if (static_cast<uint64_t>(slot) + 4 > w.size || w.u32(slot) > w.size)
+		{
+			error = format("%s: pointer slot %u out of range", w.name, slot);
+			w.data = nullptr;
+			m_fetched.erase(index);
+			return false;
+		}
+	}
+	for (uint32_t r = 0; r < w.importCount; ++r)
+	{
+		const uint32_t slot = w.imports[r];
+		if (static_cast<uint64_t>(slot) + 4 > w.size || w.u32(slot) > w.refCount)
+		{
+			error = format("%s: reference slot %u out of range", w.name, slot);
+			w.data = nullptr;
+			m_fetched.erase(index);
+			return false;
+		}
+	}
+	m_fetchedBytes += w.size;
+	return true;
+}
+
+bool AssetStream::parse(uint64_t lazyBinSize, std::string &error)
+{
 	m_assets.clear();
 	m_resolved.clear();
 	m_referencedManifests.clear();
+	m_binOffset.clear();
+	m_fetched.clear();
+	m_fetchedBytes = 0;
 
 	const std::vector<uint8_t> &m = m_manifest;
 	if (m.size() < HEADER_SIZE)
@@ -168,6 +237,8 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 	} sides[3] = {{&m_bin, ".bin"}, {&m_relo, ".relo"}, {&m_imp, ".imp"}};
 	for (const Side &s : sides)
 	{
+		if (m_lazy && s.data == &m_bin)
+			continue;   // (the caller checked the .bin's checksum)
 		if (s.data->size() < 4 || rd32(*s.data, 0) != m_checksum)
 		{
 			error = format("%s file is not in sync with the manifest", s.what);
@@ -176,6 +247,9 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 	}
 
 	m_assets.resize(count);
+	if (m_lazy)
+		m_binOffset.resize(count);
+	const uint64_t binSize = m_lazy ? lazyBinSize : m_bin.size();
 	uint64_t binOff = 4, reloOff = 4, impOff = 4;
 	uint64_t totalRefs = 0;
 	for (uint32_t i = 0; i < count; ++i)
@@ -195,6 +269,7 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 		const uint32_t impSize = rd32(m, e + 40);
 		a.stream = this;
 		a.linked = false;
+		a.lazySource = nullptr;
 
 		if (nameOff >= nameBufSize || srcOff >= srcBufSize ||
 		    static_cast<uint64_t>(refOff) + static_cast<uint64_t>(a.refCount) * 8 > refBufSize ||
@@ -208,12 +283,14 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 		a.refs = reinterpret_cast<const AssetId *>(&m[refBuf + refOff]);
 		totalRefs += a.refCount;
 
-		if (binOff + a.size > m_bin.size() || reloOff + reloSize > m_relo.size() || impOff + impSize > m_imp.size())
+		if (binOff + a.size > binSize || reloOff + reloSize > m_relo.size() || impOff + impSize > m_imp.size())
 		{
 			error = format("%s: data runs past the end of the stream files", a.name);
 			return false;
 		}
-		a.data = a.size ? &m_bin[binOff] : nullptr;
+		if (m_lazy)
+			m_binOffset[i] = binOff;
+		a.data = (a.size && !m_lazy) ? &m_bin[binOff] : nullptr;
 		// relocation and import lists end with 0xFFFFFFFF
 		a.relocations = reinterpret_cast<const uint32_t *>(&m_relo[reloOff]);
 		a.relocationCount = reloSize ? reloSize / 4 - 1 : 0;
@@ -226,8 +303,9 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 			return false;
 		}
 
-		// every pointer slot must lie inside the instance and point inside it
-		for (uint32_t r = 0; r < a.relocationCount; ++r)
+		// every pointer slot must lie inside the instance and point inside it (a lazy stream checks
+		// an instance when it reads it)
+		for (uint32_t r = 0; r < (a.data ? a.relocationCount : 0); ++r)
 		{
 			const uint32_t slot = rd32(m_relo, reloOff + r * 4);
 			if (static_cast<uint64_t>(slot) + 4 > a.size || a.u32(slot) > a.size)
@@ -238,7 +316,7 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 			}
 		}
 		// every reference slot must hold an index into the reference list
-		for (uint32_t r = 0; r < a.importCount; ++r)
+		for (uint32_t r = 0; r < (a.data ? a.importCount : 0); ++r)
 		{
 			const uint32_t slot = rd32(m_imp, impOff + r * 4);
 			if (static_cast<uint64_t>(slot) + 4 > a.size || a.u32(slot) > a.refCount)
@@ -252,7 +330,7 @@ bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, 
 		reloOff += reloSize;
 		impOff += impSize;
 	}
-	if (binOff != m_bin.size() || reloOff != m_relo.size() || impOff != m_imp.size())
+	if (binOff != binSize || reloOff != m_relo.size() || impOff != m_imp.size())
 	{
 		error = "stream files are longer than the manifest describes";
 		return false;

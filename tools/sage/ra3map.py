@@ -283,6 +283,45 @@ def main(argv):
                 print('  first object', objs[0])
                 print('  versions', sorted(set(o['version'] for o in objs)), 'left', sorted(set(o['left'] for o in objs)))
             break
+    elif cmd == 'water':
+        # StandingWaterAreas v2 (the fields PolygonTrigger::ParseStandingWaterAreasDataChunk reads)
+        for n, data in maps_in(argv[2], argv[3] if len(argv) > 3 else None):
+            m = MapFile(data)
+            print(n)
+            c = m.chunk('StandingWaterAreas')
+            if c is None:
+                print('  no StandingWaterAreas')
+                break
+            d, o = c.data, 0
+
+            def rd(fmt):
+                nonlocal o
+                v = struct.unpack_from(fmt, d, o)
+                o += struct.calcsize(fmt)
+                return v[0]
+
+            def rs():
+                n2 = rd('<H')
+                nonlocal o
+                v = d[o:o + n2].decode('latin-1')
+                o += n2
+                return v
+            print('  version', c.version)
+            for _ in range(rd('<I')):
+                wid, name, layer = rd('<I'), rs(), rs()
+                uv, additive, bump, sky = rd('<f'), rd('<B'), rs(), rs()
+                pts = [(rd('<f'), rd('<f')) for _ in range(rd('<I'))]
+                height, shader, depth = rd('<i'), rs(), rs()
+                xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+                print('  #%d %r layer %r uv %.3f additive %d bump %r sky %r points %d x %.0f..%.0f y %.0f..%.0f '
+                      'height %d shader %r depth %r' % (wid, name, layer, uv, additive, bump, sky, len(pts), min(xs),
+                                                        max(xs), min(ys), max(ys), height, shader, depth))
+            for cn in ('GlobalLighting', 'GlobalWaterSettings', 'FogSettings', 'EnvironmentData', 'CameraSettings',
+                       'PostEffectsChunk', 'MissionObjectives', 'RiverAreas'):
+                cc = m.chunk(cn)
+                if cc is not None:
+                    print('  %s v%d %d bytes: %s' % (cn, cc.version, len(cc.data), cc.data[:96].hex()))
+            break
     elif cmd == 'blend':
         for n, data in maps_in(argv[2], argv[3] if len(argv) > 3 else None):
             m = MapFile(data)

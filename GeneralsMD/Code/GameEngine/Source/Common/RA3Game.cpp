@@ -892,12 +892,12 @@ void RA3Game::importObjects()
 			g_imported.push_back(name);
 }
 
-void RA3Game::prepareMap(const AsciiString &mapName)
+void RA3Game::loadMapAssets(const AsciiString &mapName)
 {
 	if (!TheSageAssetManager || !TheGlobalData || !TheGlobalData->m_ra3Only)
 		return;
-	const DWORD start = GetTickCount();
-	// the map's own assets: data\maps\official\<name>\map.manifest
+	// the map's own assets: data\maps\official\<name>\map.manifest (its terrain textures are needed
+	// when the terrain is read, its objects' art when they are made)
 	// (a fresh string: AsciiString::set does nothing when given the string's own buffer)
 	AsciiString folder;
 	if (const char *slash = strrchr(mapName.str(), '\\'))
@@ -905,6 +905,13 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	else
 		folder = mapName;
 	TheSageAssetManager->loadMapStreams(folder);
+}
+
+void RA3Game::prepareMap(const AsciiString &mapName)
+{
+	if (!TheSageAssetManager || !TheGlobalData || !TheGlobalData->m_ra3Only)
+		return;
+	const DWORD start = GetTickCount();
 
 	// the kinds of objects the map places that the engine does not know yet, in a fixed order (the
 	// templates get their ids in this order, the same on every machine)
@@ -1193,8 +1200,23 @@ void reportMap()
 
 void RA3Game::update()
 {
+	// the intro leaves rendering off until the engine's main menu turns it back on; Red Alert 3 mode has
+	// no such menu yet (R7), so a game turns it back on (the intro may end after the game has started)
+	if (TheGlobalData->m_ra3Only && TheGlobalData->m_breakTheMovie && TheGameLogic && TheGameLogic->isInGame()
+	    && !TheGameLogic->isInShellGame())
+		TheWritableGlobalData->m_breakTheMovie = FALSE;
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
+	// RA3_HOLD_CAMERA=1: the view stays on the local player's start position (pictures for tests: the
+	// view scrolls when the mouse is at the edge of the window)
+	if (TheGlobalData->m_ra3Only && getenv("RA3_HOLD_CAMERA") && TheTacticalView && TheGameLogic && TheGameLogic->isInGame()
+	    && ThePlayerList && ThePlayerList->getLocalPlayer())
+	{
+		AsciiString wp;
+		wp.format("Player_%d_Start", ThePlayerList->getLocalPlayer()->getMpStartIndex() + 1);
+		if (Waypoint *w = TheTerrainLogic->getWaypointByName(wp))
+			TheTacticalView->lookAt(w->getLocation());
+	}
 	if (!g_mapReported && TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
 	    && TheGameLogic->getFrame() >= 2)
 	{

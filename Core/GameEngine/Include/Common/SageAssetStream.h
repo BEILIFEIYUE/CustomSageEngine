@@ -42,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,7 @@ struct Asset
 	const Asset **resolved;       ///< refs resolved by the manager (nullptr = not loaded)
 	AssetStream *stream;          ///< stream that holds the data (an older one when linked)
 	bool linked;                  ///< listed without data; data, refs and lists come from an older version
+	const Asset *lazySource;      ///< linked to an entry of a lazy stream whose data is not read yet
 
 	/// value of the 32-bit slot at offset
 	uint32_t u32(uint32_t offset) const
@@ -89,15 +91,19 @@ struct Asset
 		memcpy(&v, data + offset, 4);
 		return v;
 	}
-	/// follow the pointer slot at offset; nullptr when the slot is empty
+	/// follow the pointer slot at offset; nullptr when the slot is empty (or outside the data)
 	const void *pointer(uint32_t slotOffset) const
 	{
+		if (!data || (uint64_t)slotOffset + 4 > size)
+			return nullptr;
 		uint32_t v = u32(slotOffset);
-		return v ? data + v : nullptr;
+		return v && v <= size ? data + v : nullptr;
 	}
-	/// follow the reference slot at offset; nullptr when empty or not loaded
+	/// follow the reference slot at offset; nullptr when empty or not loaded (or outside the data)
 	const Asset *reference(uint32_t slotOffset) const
 	{
+		if (!data || (uint64_t)slotOffset + 4 > size || !resolved)
+			return nullptr;
 		uint32_t v = u32(slotOffset);
 		return (v >= 1 && v <= refCount) ? resolved[v - 1] : nullptr;
 	}
@@ -109,6 +115,8 @@ struct Asset
 	}
 };
 
+class FileSource;
+
 class AssetStream
 {
 public:
@@ -116,6 +124,16 @@ public:
 	/// Returns false and sets error when the files are damaged or inconsistent.
 	bool load(const std::string &name, std::vector<uint8_t> &manifest, std::vector<uint8_t> &bin,
 	          std::vector<uint8_t> &relo, std::vector<uint8_t> &imp, std::string &error);
+	/// The same for a stream whose .bin is too big to read whole (the world builder's art library,
+	/// 1.2 GB): the instances are read one at a time when they are needed (fetch). binPath is the
+	/// .bin file, binSize its size.
+	bool loadLazy(const std::string &name, std::vector<uint8_t> &manifest, const std::string &binPath, uint64_t binSize,
+	              std::vector<uint8_t> &relo, std::vector<uint8_t> &imp, std::string &error);
+	bool isLazy() const { return m_lazy; }
+	/// a lazy stream: reads the instance data of one of its assets (no-op when it has it already)
+	bool fetch(const Asset &a, FileSource &files, std::string &error);
+	/// assets of a lazy stream read so far
+	size_t fetchedCount() const { return m_fetched.size(); }
 
 	const std::string &getName() const { return m_name; }
 	uint32_t getChecksum() const { return m_checksum; }
@@ -126,11 +144,18 @@ public:
 	const Asset &getAsset(size_t i) const { return m_assets[i]; }
 	/// manifests this one depends on, e.g. "static.manifest"
 	const std::vector<std::string> &getReferencedManifests() const { return m_referencedManifests; }
-	size_t getDataSize() const { return m_bin.size(); }
+	size_t getDataSize() const { return m_bin.size() + m_fetchedBytes; }
 
 private:
+	bool parse(uint64_t lazyBinSize, std::string &error);
+
 	std::string m_name;
 	std::vector<uint8_t> m_manifest, m_bin, m_relo, m_imp;
+	bool m_lazy = false;
+	std::string m_binPath;
+	std::vector<uint64_t> m_binOffset;                     ///< lazy: where each instance is in the .bin
+	std::map<size_t, std::vector<uint8_t>> m_fetched;      ///< lazy: the instances read so far
+	size_t m_fetchedBytes = 0;
 	std::vector<Asset> m_assets;
 	std::vector<const Asset *> m_resolved;
 	std::vector<std::string> m_referencedManifests;

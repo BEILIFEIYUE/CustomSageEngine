@@ -120,6 +120,25 @@ public:
 		fclose(f);
 		return ok;
 	}
+	int64_t size(const std::string &path) override
+	{
+		auto it = m_files.find(norm(path));
+		return it == m_files.end() ? -1 : static_cast<int64_t>(it->second.size);
+	}
+	bool readRange(const std::string &path, uint64_t offset, uint32_t length, std::vector<uint8_t> &out) override
+	{
+		auto it = m_files.find(norm(path));
+		if (it == m_files.end() || offset + length > it->second.size)
+			return false;
+		FILE *f = fopen(it->second.archive.c_str(), "rb");
+		if (!f)
+			return false;
+		out.resize(length);
+		fseeko(f, static_cast<off_t>(it->second.offset + offset), SEEK_SET);
+		bool ok = fread(out.data(), 1, out.size(), f) == out.size();
+		fclose(f);
+		return ok;
+	}
 	bool m_loose = false;
 	/// names of the files in the archives that start with a prefix (normalised: lower case, '\\')
 	std::vector<std::string> list(const std::string &prefix) const

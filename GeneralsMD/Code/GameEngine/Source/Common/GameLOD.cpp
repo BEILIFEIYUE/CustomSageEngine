@@ -623,6 +623,13 @@ void GameLODManager::applyStaticLODLevel(StaticGameLODLevel level)
 
 		TheWritableGlobalData->m_useCloudMap=lodInfo->m_useCloudMap;
 		TheWritableGlobalData->m_useLightMap=lodInfo->m_useLightMap;
+		if (TheGlobalData->m_ra3Only)
+		{
+			// OpenCNC: the cloud shadows and the ground noise use Zero Hour's textures (TSCloudMed.tga,
+			// TSNoiseUrb.tga), which Red Alert 3 mode does not have (missing textures tint the terrain)
+			TheWritableGlobalData->m_useCloudMap=FALSE;
+			TheWritableGlobalData->m_useLightMap=FALSE;
+		}
 		TheWritableGlobalData->m_showSoftWaterEdge=lodInfo->m_showSoftWaterEdge;
 		//Check if shoreline blending mode has changed
 		if (m_currentStaticLOD == STATIC_GAME_LOD_UNKNOWN || lodInfo->m_showSoftWaterEdge != prevLodInfo->m_showSoftWaterEdge)

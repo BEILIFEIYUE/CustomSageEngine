@@ -286,6 +286,11 @@ bool readContainer(const Asset &a, W3DContainerData &out, std::string &error)
 {
 	Reader r(a);
 	out = W3DContainerData();
+	if (!a.data || a.size < 16)
+	{
+		error = std::string(a.name) + (a.data ? ": too short" : ": no data loaded");
+		return false;
+	}
 	out.hierarchy = a.reference(4);
 	const uint32_t n = r.u32(8), p = r.u32(12);
 	if (!r.has(p, n * 16ull))
