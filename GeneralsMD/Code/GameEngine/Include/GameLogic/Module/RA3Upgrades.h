@@ -34,6 +34,12 @@
 //                                  weapons) sets that; else the engine's status of that name, if it has one.
 //     StatusToSet = WEAPON_UPGRADED_01
 //     StatusToClear = ...
+//   RA3WeaponSetUpgrade            (R5.8) its weapons that need an upgrade (a WeaponSetUpdate's Weapon Upgrade=...): the
+//                                  engine weapon sets for "this upgrade" have the flags RA3_UPGRADE_BIT0..4 of its
+//                                  Index (1..31) in binary, which this sets while the object has the upgrade; the
+//                                  IFV's and the Multigunner turret's weapon for who is inside (the passengers give the
+//                                  upgrades: OpenContain's PassengerUpgrade)
+//     Index = 3
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -112,6 +118,34 @@ public:
 
 	/// sets or clears a status by Red Alert 3's name (a weapon set flag RA3_<name>, else the engine's status)
 	static void setStatus(Object *obj, const AsciiString &name, Bool on);
+
+protected:
+	virtual void upgradeImplementation() override;
+	virtual Bool isSubObjectsUpgrade() override { return false; }
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3WeaponSetUpgradeModuleData : public UpgradeModuleData
+{
+public:
+	Int m_index;
+
+	RA3WeaponSetUpgradeModuleData() : m_index(0) {}
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3WeaponSetUpgrade : public UpgradeModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3WeaponSetUpgrade, "RA3WeaponSetUpgrade" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3WeaponSetUpgrade, RA3WeaponSetUpgradeModuleData );
+
+public:
+	RA3WeaponSetUpgrade( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype defined by MemoryPoolObject
+
+	/// the upgrade is gone (Object::removeUpgrade): its weapons too, when they are the ones on
+	virtual Bool resetUpgrade( const UpgradeMaskType& keyMask ) override;
 
 protected:
 	virtual void upgradeImplementation() override;

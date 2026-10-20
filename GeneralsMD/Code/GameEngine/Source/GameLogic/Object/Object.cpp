@@ -3188,6 +3188,24 @@ void Object::setRA3WeaponSetFlag(WeaponSetType wst, Bool on)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.8): several of those flags at once (which ones, and those of them on), the weapon set chosen
+	again once (RA3WeaponSetUpgrade's index bits). */
+void Object::setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFlags &on)
+{
+	WeaponSetFlags flags = m_curWeaponSetFlags;
+	flags.clear(which);
+	WeaponSetFlags outside = on;	// those of on not in which: left alone
+	outside.clear(which);
+	WeaponSetFlags set = on;
+	set.clear(outside);
+	flags.set(set);
+	if (flags == m_curWeaponSetFlags)
+		return;
+	m_curWeaponSetFlags = flags;
+	m_weaponSet.updateWeaponSet(this);
+}
+
+//-------------------------------------------------------------------------------------------------
 void Object::clearWeaponSetFlag(WeaponSetType wst)
 {
 	m_curWeaponSetFlags.set(wst, 0);

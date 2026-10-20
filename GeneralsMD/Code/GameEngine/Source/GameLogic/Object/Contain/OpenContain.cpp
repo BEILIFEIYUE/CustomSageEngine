@@ -34,6 +34,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BitFlagsIO.h"
+#include "Common/Upgrade.h"
+#include "Common/GlobalData.h"
 #include "Common/GameAudio.h"
 #include "Common/GameState.h"
 #include "Common/Module.h"
@@ -91,6 +93,14 @@ void parsePassengerFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
+// PassengerUpgrade = <Upgrade> <Red Alert 3 ObjectFilter>
+void parsePassengerUpgrade(INI *ini, void *, void *store, const void *)
+{
+	OpenContainModuleData::PassengerUpgrade pu;
+	pu.upgrade = INI::getNextToken();
+	pu.filter.parse(ini);
+	static_cast<std::vector<OpenContainModuleData::PassengerUpgrade> *>(store)->push_back(pu);
+}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -119,6 +129,7 @@ void parsePassengerFilter(INI *ini, void *, void *store, const void *)
 		{ "PassengerFilter",					parsePassengerFilter,	nullptr, offsetof( OpenContainModuleData, m_passengerFilter ) },
 		{ "AllowOwnPlayerInsideOverride",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowOwnPlayerInside ) },
 		{ "FirePointBone",						INI::parseAsciiString,	nullptr, offsetof( OpenContainModuleData, m_firePointBone ) },
+		{ "PassengerUpgrade",					parsePassengerUpgrade,	nullptr, offsetof( OpenContainModuleData, m_passengerUpgrades ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -827,6 +838,43 @@ void OpenContain::onContaining( Object *rider, Bool wasSelected )
 		enterSound.setObjectID(getObject()->getID());
 		TheAudio->addAudioEvent(&enterSound);
 	}
+	ra3PassengersChanged( rider, TRUE );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.8): who is inside. The weapon set flag RA3_CONTAINER_OCCUPIED while anyone is (Red Alert 3's
+	* CONTAINER_OCCUPIED status: the IFV's own launchers stop), and the upgrades the PassengerUpgrades give while a
+	* passenger they take is inside (its SecondaryObjectListenerModule: the IFV's weapon by who that is). */
+//-------------------------------------------------------------------------------------------------
+void OpenContain::ra3PassengersChanged( Object *rider, Bool entered )
+{
+	if (!TheGlobalData->m_ra3Only)
+		return;
+	Object *us = getObject();
+	us->setRA3WeaponSetFlag(WEAPONSET_RA3_CONTAINER_OCCUPIED, getContainCount() > 0);
+	if (!rider)
+		return;
+	for (const OpenContainModuleData::PassengerUpgrade &pu : getOpenContainModuleData()->m_passengerUpgrades)
+	{
+		if (!pu.filter.matches(rider, us))
+			continue;
+		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(pu.upgrade);
+		if (!u)
+			continue;
+		if (entered)
+		{
+			if (!us->hasUpgrade(u))
+				us->giveUpgrade(u);
+			continue;
+		}
+		// out: unless another one inside gives it too
+		Bool still = FALSE;
+		for (ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it)
+			if (*it != rider && pu.filter.matches(*it, us))
+				still = TRUE;
+		if (!still && us->hasUpgrade(u))
+			us->removeUpgrade(u);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -836,6 +884,8 @@ void OpenContain::onRemoving( Object *rider)
 	AudioEventRTS exitSound = *getObject()->getTemplate()->getSoundExit();
 	exitSound.setObjectID(getObject()->getID());
 	TheAudio->addAudioEvent(&exitSound);
+
+	ra3PassengersChanged( rider, FALSE );
 
 	if (rider) {
 		// This is a misnomer, but it makes it clearer for the user.

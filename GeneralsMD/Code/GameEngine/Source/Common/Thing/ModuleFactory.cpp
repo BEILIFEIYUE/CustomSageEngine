@@ -571,6 +571,7 @@ void ModuleFactory::init()
 	addModule( RA3AttributeModifierUpgrade );
 	addModule( RA3StatusBitsUpgrade );
 	addModule( RA3StancesBehavior );
+	addModule( RA3WeaponSetUpgrade );
 
 }
 

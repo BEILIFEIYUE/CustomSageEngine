@@ -78,6 +78,14 @@ public:
 	/// the bones the passengers sit at to fire (<name>01, <name>02...): FIREPOINT, Red Alert 3's PassengerData BonePrefix
 	/// (BONEGARRISON)
 	AsciiString m_firePointBone;
+	/// upgrades it has while a passenger its filter takes is in it (Red Alert 3's SecondaryObjectListenerModule: the
+	/// IFV's and the Multigunner turret's weapon by who is inside): PassengerUpgrade = <Upgrade> <ObjectFilter>
+	struct PassengerUpgrade
+	{
+		AsciiString upgrade;
+		WeaponObjectFilter filter;
+	};
+	std::vector<PassengerUpgrade> m_passengerUpgrades;
 
 	OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -264,6 +272,10 @@ protected:
 	virtual void killRidersWhoAreNotFreeToExit() { }
 
 	void pruneDeadWanters();
+
+	/// (OpenCNC, Red Alert 3, R5.8) a passenger got in or out: the weapon set flag RA3_CONTAINER_OCCUPIED, the
+	/// PassengerUpgrades
+	void ra3PassengersChanged( Object *rider, Bool entered );
 
 	ContainedItemsList	m_containList;						///< the list of contained objects
 	UnsignedInt					m_containListSize;							///< size of contained list

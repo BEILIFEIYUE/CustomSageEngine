@@ -210,3 +210,92 @@ void RA3StatusBitsUpgrade::loadPostProcess()
 {
 	UpgradeModule::loadPostProcess();
 }
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpgradeModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Index", INI::parseInt, nullptr, offsetof(RA3WeaponSetUpgradeModuleData, m_index) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3WeaponSetUpgrade::RA3WeaponSetUpgrade( Thing *thing, const ModuleData *moduleData ) : UpgradeModule( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3WeaponSetUpgrade::~RA3WeaponSetUpgrade()
+{
+}
+
+namespace
+{
+const Int UPGRADE_BIT_COUNT = 5;
+const WeaponSetType UPGRADE_BITS[UPGRADE_BIT_COUNT] = {WEAPONSET_RA3_UPGRADE_BIT0, WEAPONSET_RA3_UPGRADE_BIT1,
+                                                      WEAPONSET_RA3_UPGRADE_BIT2, WEAPONSET_RA3_UPGRADE_BIT3,
+                                                      WEAPONSET_RA3_UPGRADE_BIT4};
+const Int UPGRADE_INDEX_MASK = (1 << UPGRADE_BIT_COUNT) - 1;
+
+Int upgradeIndexOn(const Object *obj)
+{
+	Int index = 0;
+	for (Int b = 0; b < UPGRADE_BIT_COUNT; ++b)
+		if (obj->getWeaponSetFlags().test(UPGRADE_BITS[b]))
+			index |= 1 << b;
+	return index;
+}
+
+void setUpgradeIndex(Object *obj, Int index)
+{
+	WeaponSetFlags which, on;
+	for (Int b = 0; b < UPGRADE_BIT_COUNT; ++b)
+	{
+		which.set(UPGRADE_BITS[b]);
+		if (index >> b & 1)
+			on.set(UPGRADE_BITS[b]);
+	}
+	obj->setRA3WeaponSetFlags(which, on);
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpgrade::upgradeImplementation()
+{
+	setUpgradeIndex(getObject(), getRA3WeaponSetUpgradeModuleData()->m_index & UPGRADE_INDEX_MASK);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponSetUpgrade::resetUpgrade( const UpgradeMaskType& keyMask )
+{
+	if (!UpgradeModule::resetUpgrade(keyMask))
+		return FALSE;
+	if (upgradeIndexOn(getObject()) == (getRA3WeaponSetUpgradeModuleData()->m_index & UPGRADE_INDEX_MASK))
+		setUpgradeIndex(getObject(), 0);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpgrade::crc( Xfer *xfer )
+{
+	UpgradeModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpgrade::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpgradeModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpgrade::loadPostProcess()
+{
+	UpgradeModule::loadPostProcess();
+}

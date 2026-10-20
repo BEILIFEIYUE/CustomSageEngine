@@ -31,6 +31,13 @@
 //   Behaviors / DestroyDie               Behavior = DestroyDie
 //   Behaviors / StancesBehavior          Behavior = RA3StancesBehavior (the stances it may be put on, R5.7)
 //   Behaviors / ModelConditionUpgrade    Behavior = ModelConditionUpgrade, one per flag it adds (R5.7)
+//   Behaviors / TransportContain         Behavior = TransportContain (slots, PassengerFilter, ..., R5.8)
+//   Behaviors / GarrisonContain,         Behavior = GarrisonContain (FirePointBone: PassengerData's BonePrefix, R5.8)
+//               ContestableGarrisonContain
+//   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
+//               Module
+//   WeaponSetUpdate Weapon Upgrade=...   a weapon set for each such upgrade (RA3_UPGRADE_BIT0..4) and
+//                                        Behavior = RA3WeaponSetUpgrade (R5.8)
 //   Draws / *Draw (model, turret bones,  Draw = RA3ModelDraw (draws the RA3 model with RA3 shaders;
 //          animation states)              its weapons' launch and FireFX bones, WeaponSlots)
 //   Draws / LaserDraw, TracerModelDraw   Draw = RA3LaserDraw, RA3TracerDraw (beams, tracers)

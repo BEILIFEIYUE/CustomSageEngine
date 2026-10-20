@@ -109,7 +109,7 @@ const char *const MODULE_NAMES[] = {
 	"BuildingDestruction", "StructureUnpackUpdate", "AutoDepositUpdate", "EngineerContain", "RepairUpdate", "LUAEventListBehavior",
 	"FireWeaponWhenDeadBehavior", "CrushDie", "SuppressionUpdate", "FreefallUpdate", "EmotionTrackerUpdate",
 	"PassiveAreaEffectBehavior", "CaptureSpecialAbilityUpdate", "InfiltratorContain", "SlaughterHordeContain", "JetAIUpdate",
-	"TransportAIUpdate",
+	"TransportAIUpdate", "SecondaryObjectListenerModule", "SubObjectsUpgrade",
 };
 
 /// a module container: a list of modules, or a single one
@@ -261,7 +261,8 @@ private:
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
 	std::string upgrade(uint32_t id);
 	std::string upgradeMux(const TokenObject &m);
-	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots);
+	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots,
+	                      const std::string &passengerUpgrades);
 	bool damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth);
 };
 
@@ -1317,7 +1318,8 @@ std::string Importer::createdObject(const Asset &go)
 /// TransportSlotCount), who may get in (PassengerFilter, the relationships, AllowOwnPlayerInsideOverride), whether the
 /// passengers fire from inside (CAN_ATTACK in ObjectStatusOfContained), what becomes of them when it dies
 /// (KillPassengersOnDeath: the engine's DamagePercentToUnits 100%), its sounds; a transport's exit and healing
-std::string Importer::container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots)
+std::string Importer::container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots,
+                                const std::string &passengerUpgrades)
 {
 	std::string s = std::string("  Behavior = ") + engineModule + " ModuleTag_RA3Contain\n";
 	const int max = (int)m.getNumber("ContainMax");
@@ -1391,6 +1393,8 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 		if (flagSet(st, enumValue(ObjectStatusNames, "NO_ATTACK")))
 			s += "    PassengersHoldFire = Yes\n";
 	}
+	// the upgrades a passenger gives (the object's SecondaryObjectListenerModule)
+	s += passengerUpgrades;
 	s += "  End\n";
 	(void)id;
 	return s;
@@ -1562,7 +1566,9 @@ std::string Importer::object(const Asset &go)
 	// the slots and their weapons with these statuses (with the statuses the object starts with: its toggle abilities'
 	// default states). The others are imported all the same (not in the weapon set): abilities and upgrades use them
 	// later, tests can fire them (the scenario command fire)
-	auto slotsFor = [&](const std::vector<uint32_t> &st, bool note)
+	// (R5.8) activeUpgrade: the one weapon upgrade the object has for this weapon set (0: none); the weapons needing
+	// another are left out
+	auto slotsFor = [&](const std::vector<uint32_t> &st, bool note, uint32_t activeUpgrade)
 	{
 		std::vector<RA3Slot> out;
 		for (const TokenObject &m : weaponSetUpdates)
@@ -1579,7 +1585,8 @@ std::string Importer::object(const Asset &go)
 						const Asset *wt = ref(w, "Template", "WeaponTemplate");
 						if (!wt)
 							continue;
-						if (!statusAllows(w, st) || ref(w, "Upgrade", "UpgradeTemplate"))
+						const uint32_t needs = refId(w, "Upgrade", "UpgradeTemplate");
+						if (!statusAllows(w, st) || (needs && needs != activeUpgrade))
 						{
 							weapon(*wt);
 							if (note)
@@ -1597,6 +1604,31 @@ std::string Importer::object(const Asset &go)
 	};
 	std::string behaviors, scatter;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
+	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
+	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
+	std::string passengerUpgrades;
+	bool hasContainer = false, hasListener = false;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("SecondaryObjectListenerModule"))
+		{
+			hasListener = true;
+			for (const TokenObject &tu : m.list("ObjectEffectTuple"))
+			{
+				const TokenObject f = tu.object("ObjectFilter");
+				if (!f.valid())
+					continue;
+				const std::string filter = objectFilter(f);
+				for (uint32_t off : tu.valueList("UpgradeSelf"))
+				{
+					// (a strong reference: an index into the asset's references; a weak one: the hash)
+					const Asset &a = *tu.asset();
+					const uint32_t v = tu.u32At(off);
+					const uint32_t u = v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash("UpgradeTemplate") ? a.refs[v - 1].instanceId : v;
+					if (u)
+						passengerUpgrades += "    PassengerUpgrade = " + upgrade(u) + " " + filter + "\n";
+				}
+			}
+		}
 	float laserLifetime = -1;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
@@ -1788,14 +1820,20 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("TransportContain"))
 		{
 			// (R5.8) a transport: the engine's TransportContain
-			behaviors += container(m, id, "TransportContain", true);
+			behaviors += container(m, id, "TransportContain", true, passengerUpgrades);
+			hasContainer = true;
 		}
 		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))
 		{
 			// (R5.8) a garrison (a bunker, a civilian building: whoever garrisons a civilian one has it): the engine's
 			// GarrisonContain. ContestableGarrisonContain's clearing by CAN_CONTEST_GARRISON units: with the abilities
 			// (R5.9)
-			behaviors += container(m, id, "GarrisonContain", false);
+			behaviors += container(m, id, "GarrisonContain", false, passengerUpgrades);
+			hasContainer = true;
+		}
+		else if (m.isType("SecondaryObjectListenerModule"))
+		{
+			// (R5.8) with its container (PassengerUpgrade)
 		}
 		else if (m.isType("StancesBehavior"))
 		{
@@ -1836,6 +1874,8 @@ std::string Importer::object(const Asset &go)
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
+	if (hasListener && !hasContainer)
+		res.skipped.push_back("Behaviors/SecondaryObjectListenerModule (no container)");
 	if (!scatter.empty() || laserLifetime >= 0)
 	{
 		if (scatter.empty())
@@ -1850,7 +1890,7 @@ std::string Importer::object(const Asset &go)
 	// heroic Apocalypse tank's cannon). The other statuses: as the object starts (the toggles: R5.9)
 	static const char *const DYNAMIC_STATUSES[][2] = {{"SUBMERGED", "RA3_SUBMERGED"}, {"SURFACED", "RA3_SURFACED"},
 		{"WEAPON_UPGRADED_01", "RA3_WEAPON_UPGRADED_01"}, {"WEAPON_UPGRADED_02", "RA3_WEAPON_UPGRADED_02"},
-		{"WEAPON_UPGRADED_03", "RA3_WEAPON_UPGRADED_03"}};
+		{"WEAPON_UPGRADED_03", "RA3_WEAPON_UPGRADED_03"}, {"CONTAINER_OCCUPIED", "RA3_CONTAINER_OCCUPIED"}};
 	std::vector<int> dynamicStatuses;  // indices in DYNAMIC_STATUSES that this object's weapons depend on
 	for (size_t d = 0; d < sizeof(DYNAMIC_STATUSES) / sizeof(DYNAMIC_STATUSES[0]); ++d)
 	{
@@ -1869,13 +1909,39 @@ std::string Importer::object(const Asset &go)
 		if (used)
 			dynamicStatuses.push_back((int)d);
 	}
+	// (R5.8) weapons that need an upgrade (Weapon Upgrade=...): one weapon set more for each, with the flags
+	// RA3_UPGRADE_BIT0..4 of its index (1..31) that RA3WeaponSetUpgrade sets while the object has it (the IFV's
+	// weapon by who is inside; one at a time)
+	std::vector<uint32_t> weaponUpgrades;
+	for (const TokenObject &m : weaponSetUpdates)
+		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+			for (const TokenObject &slot : m.list(slotKind))
+				for (const TokenObject &w : slot.list("Weapon"))
+				{
+					const uint32_t u = refId(w, "Upgrade", "UpgradeTemplate");
+					if (u && std::find(weaponUpgrades.begin(), weaponUpgrades.end(), u) == weaponUpgrades.end())
+					{
+						if (weaponUpgrades.size() < 31)
+							weaponUpgrades.push_back(u);
+						else
+							res.skipped.push_back("Weapon upgrade " + hex(u) + " (more than 31)");
+					}
+				}
+	for (size_t k = 0; k < weaponUpgrades.size(); ++k)
+		behaviors += "  Behavior = RA3WeaponSetUpgrade ModuleTag_RA3WeaponSetUpgrade" + std::to_string(k + 1) + "\n    TriggeredBy = " +
+		             upgrade(weaponUpgrades[k]) + "\n    Index = " + std::to_string(k + 1) + "\n  End\n";
 	std::string weaponSets, turret, independent, controlled;
 	std::string slotMap;        // for the draw modules: engine slot n is RA3 slot <ID> weapon <Ordering>
 	std::vector<RA3Slot> ra3Slots;  // the first combination with weapons: the slot map, the turret
-	for (unsigned combo = 0; combo < (1u << dynamicStatuses.size()); ++combo)
+	const unsigned upgradeChoices = (unsigned)weaponUpgrades.size() + 1;
+	for (unsigned comboAll = 0; comboAll < (1u << dynamicStatuses.size()) * upgradeChoices; ++comboAll)
 	{
+		const unsigned combo = comboAll / upgradeChoices, upgradeIndex = comboAll % upgradeChoices;
 		std::vector<uint32_t> st = status;
 		std::string conditions;
+		for (unsigned b = 0; b < 5; ++b)
+			if (upgradeIndex >> b & 1)
+				conditions += std::string(conditions.empty() ? "" : " ") + "RA3_UPGRADE_BIT" + std::to_string(b);
 		for (size_t d = 0; d < dynamicStatuses.size(); ++d)
 			if (combo >> d & 1)
 			{
@@ -1883,7 +1949,7 @@ std::string Importer::object(const Asset &go)
 				st[bit / 32] |= 1u << (bit % 32);
 				conditions += std::string(conditions.empty() ? "" : " ") + DYNAMIC_STATUSES[dynamicStatuses[d]][1];
 			}
-		const std::vector<RA3Slot> slots = slotsFor(st, combo == 0);
+		const std::vector<RA3Slot> slots = slotsFor(st, comboAll == 0, upgradeIndex ? weaponUpgrades[upgradeIndex - 1] : 0);
 		const bool first = ra3Slots.empty() && !slots.empty();
 		if (first)
 			ra3Slots = slots;
@@ -1926,7 +1992,7 @@ std::string Importer::object(const Asset &go)
 				turret += "    End\n";
 			}
 		}
-		if (weaponSet.empty() && dynamicStatuses.empty())
+		if (weaponSet.empty() && dynamicStatuses.empty() && weaponUpgrades.empty())
 			continue;
 		weaponSets += "  WeaponSet\n    Conditions = " + (conditions.empty() ? std::string("None") : conditions) + "\n" + weaponSet;
 		if (!setIndependent.empty())

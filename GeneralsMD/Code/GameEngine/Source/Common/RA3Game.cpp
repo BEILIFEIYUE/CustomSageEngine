@@ -309,7 +309,7 @@ void report(UnsignedInt frame)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> level <|<=|=|>=|> <0..3>       expect <unit> experience <|<=|=|>=|> <points>
-//   expect <unit> weapon <RA3_WeaponTemplate>    (one of its slots has it now)
+//   expect <unit> weapon | noweapon <RA3_WeaponTemplate>    (one of its slots has it now, or none)
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
@@ -980,15 +980,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "moving" ? moving : !moving, text);
 			return;
 		}
-		if (what == "weapon" && w.size() >= 4)
+		if ((what == "weapon" || what == "noweapon") && w.size() >= 4)
 		{
-			// (R5.7) one of its weapon slots has that weapon now (its engine name: RA3_<WeaponTemplate>)
+			// (R5.7) one of its weapon slots has that weapon now (its engine name: RA3_<WeaponTemplate>); (R5.8) or none
 			bool has = false;
+			std::string all;
 			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
 				if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
+				{
 					has |= wp->getName() == w[3].c_str();
-			snprintf(text, sizeof(text), "%s weapon %s", w[1].c_str(), w[3].c_str());
-			expectResult(c, has, text);
+					all += std::string(all.empty() ? "" : " ") + wp->getName().str();
+				}
+			snprintf(text, sizeof(text), "%s %s %s (has %s)", w[1].c_str(), what.c_str(), w[3].c_str(), all.empty() ? "none" : all.c_str());
+			expectResult(c, what == "weapon" ? has : !has, text);
 			return;
 		}
 		if (what == "experience" && w.size() >= 5 && o->getExperienceTracker())

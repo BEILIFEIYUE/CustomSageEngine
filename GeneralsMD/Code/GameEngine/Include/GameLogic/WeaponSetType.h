@@ -61,6 +61,12 @@ enum WeaponSetType CPP_11(: Int)
 	WEAPONSET_RA3_WEAPON_UPGRADED_01,	// OpenCNC (Red Alert 3): statuses its upgrades set (RA3StatusBitsUpgrade: the heroic weapons)
 	WEAPONSET_RA3_WEAPON_UPGRADED_02,
 	WEAPONSET_RA3_WEAPON_UPGRADED_03,
+	WEAPONSET_RA3_CONTAINER_OCCUPIED,	// OpenCNC (Red Alert 3, R5.8): something is in it (OpenContain)
+	WEAPONSET_RA3_UPGRADE_BIT0,		// OpenCNC (Red Alert 3, R5.8): which of its weapon upgrades it has, 1..31 in binary
+	WEAPONSET_RA3_UPGRADE_BIT1,		// (RA3WeaponSetUpgrade: the IFV's weapon by who is inside)
+	WEAPONSET_RA3_UPGRADE_BIT2,
+	WEAPONSET_RA3_UPGRADE_BIT3,
+	WEAPONSET_RA3_UPGRADE_BIT4,
 
 	WEAPONSET_COUNT
 };

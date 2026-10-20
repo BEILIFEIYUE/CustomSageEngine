@@ -84,10 +84,18 @@ const char* const WeaponSetFlags::s_bitNameList[] =
 	"RA3_WEAPON_UPGRADED_01",
 	"RA3_WEAPON_UPGRADED_02",
 	"RA3_WEAPON_UPGRADED_03",
+	"RA3_CONTAINER_OCCUPIED",
+	"RA3_UPGRADE_BIT0",
+	"RA3_UPGRADE_BIT1",
+	"RA3_UPGRADE_BIT2",
+	"RA3_UPGRADE_BIT3",
+	"RA3_UPGRADE_BIT4",
 
 	nullptr
 };
 static_assert(ARRAY_SIZE(WeaponSetFlags::s_bitNameList) == WeaponSetFlags::NumBits + 1, "Incorrect array size");
+// (OpenCNC) the CRC takes the flags' first bytes (BitFlags xfer): past 32 flags the storage grows and the retail CRC changes
+static_assert(WEAPONSET_COUNT <= 32, "the weapon set flags must fit in 32 bits");
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////

@@ -1,0 +1,43 @@
+# The weapon by who is inside (R5.8 (3)): a Multigunner IFV and a Multigunner turret take one soldier; who that is
+# gives them an upgrade (their SecondaryObjectListenerModule: a Peacekeeper Uprade_IFV_Shotgun, a Conscript
+# Uprade_IFV_MachineGun), and their weapons follow (Weapon Upgrade=...; while anyone is inside, CONTAINER_OCCUPIED,
+# their own launchers stop). The turret's passenger does not fire (NO_ATTACK): the turret fires for him.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn ifv me AlliedAntiAirVehicleTech1 near start -400 -150 facing 0
+0: spawn pk me AlliedAntiInfantryInfantry near ifv -80 -30 facing 0
+0: spawn cs me SovietAntiInfantryInfantry near ifv -80 30 facing 0
+0: spawn e1 enemy SovietAntiInfantryInfantry near ifv 90 0 facing 180
+0: spawn tu me AlliedBaseDefense near start -400 -480 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near tu -100 0 facing 0
+# (only the IFV fires, when told)
+0: everyone stance HOLD_FIRE
+5: all stop
+6: e1 stop
+5: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
+5: expect tu weapon RA3_AlliedBaseDefenseRockets
+10: pk enter ifv
+10: p2 enter tu
+every 30: report ifv pk cs e1 tu
+# a Peacekeeper inside: the shotgun, not the launchers
+120: expect ifv passengers = 1
+120: expect ifv weapon RA3_AAAVT1_ShotgunWeapon
+120: expect ifv noweapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
+120: expect ifv noweapon RA3_AlliedAntiAirVehicleTech1MissileLauncher
+120: expect tu weapon RA3_ABD_ShotgunWeapon
+120: expect tu noweapon RA3_AlliedBaseDefenseRockets
+121: ifv stance GUARD
+200: expect e1 health < 100
+201: ifv stance HOLD_FIRE
+# out: the launchers again
+210: pk exit
+300: expect ifv passengers = 0
+300: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
+300: expect ifv noweapon RA3_AAAVT1_ShotgunWeapon
+# a Conscript: the machine gun
+310: cs enter ifv
+420: expect ifv weapon RA3_AAAVT1_MachineGun
+420: expect ifv noweapon RA3_AAAVT1_ShotgunWeapon
+425: quit

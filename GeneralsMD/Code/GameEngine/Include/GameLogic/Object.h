@@ -551,6 +551,7 @@ public:
 	void setWeaponSetFlag(WeaponSetType wst);
 	void clearWeaponSetFlag(WeaponSetType wst);
 	void setRA3WeaponSetFlag(WeaponSetType wst, Bool on);	///< OpenCNC (Red Alert 3): a flag without a model condition, when it changes
+	void setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFlags &on);	///< OpenCNC (R5.8): several of them at once
 	/// OpenCNC (Red Alert 3, R5.7): thrown down (a shockwave): it lies (STUNNED) until that frame, then gets up
 	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Not saved.
 	void setRA3StandUpFrame(UnsignedInt frame) { m_ra3StandUpFrame = frame; }
