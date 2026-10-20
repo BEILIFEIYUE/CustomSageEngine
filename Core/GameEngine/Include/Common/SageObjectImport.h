@@ -34,6 +34,7 @@
 //   Behaviors / TransportContain         Behavior = TransportContain (slots, PassengerFilter, ..., R5.8)
 //   Behaviors / GarrisonContain,         Behavior = GarrisonContain (FirePointBone: PassengerData's BonePrefix, R5.8)
 //               ContestableGarrisonContain
+//   Behaviors / EngineerContain          Behavior = RA3EngineerContain (engineers capture, repair, R5.8)
 //   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
 //               Module
 //   WeaponSetUpdate Weapon Upgrade=...   a weapon set for each such upgrade (RA3_UPGRADE_BIT0..4) and

@@ -1,0 +1,37 @@
+# Engineers (R5.8 (4)): Red Alert 3's EngineerContain as RA3EngineerContain. An engineer gets into a building and is
+# used up: a neutral tech building (an oil derrick) or an enemy's building becomes his player's; his own, when it is
+# damaged, is repaired to full (an undamaged one does not take him). A base defense takes only its side's engineers
+# (RepairAlliesEngineerContain: no capture).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn od neutral OilDerrick near start -400 -100 facing 0
+0: spawn e1 me AlliedEngineer near od -150 0 facing 0
+0: spawn eb enemy SovietBarracks near start -400 -380 facing 0
+0: spawn e2 me AlliedEngineer near eb -170 0 facing 0
+0: spawn mb me AlliedBarracks near start -100 -380 facing 0
+0: spawn e3 me AlliedEngineer near mb 0 -170 facing 0
+0: spawn e4 me AlliedEngineer near mb 0 -200 facing 0
+0: spawn bd enemy SovietBaseDefenseGround near start -100 -100 facing 0
+0: spawn e5 me AlliedEngineer near bd 0 150 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+5: mb health 50
+6: expect e1 canenter od
+6: expect e2 canenter eb
+6: expect e3 canenter mb
+6: expect e5 cannotenter bd
+10: e1 enter od
+10: e2 enter eb
+10: e3 enter mb
+every 30: report od e1 eb e2 mb e3
+200: expect od owner me
+200: expect e1 dead
+200: expect eb owner me
+200: expect e2 dead
+200: expect mb health = 1000
+200: expect e3 dead
+# repaired: no more room for an engineer
+200: expect e4 cannotenter mb
+205: quit

@@ -1607,7 +1607,9 @@ std::string Importer::object(const Asset &go)
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
-	bool hasContainer = false, hasListener = false;
+	bool hasContainer = false, hasListener = false, otherContainer = false;
+	for (const TokenObject &m : t.list("Behaviors"))
+		otherContainer |= m.isType("TransportContain") || m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain");
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("SecondaryObjectListenerModule"))
 		{
@@ -1830,6 +1832,26 @@ std::string Importer::object(const Asset &go)
 			// (R5.9)
 			behaviors += container(m, id, "GarrisonContain", false, passengerUpgrades);
 			hasContainer = true;
+		}
+		else if (m.isType("EngineerContain"))
+		{
+			// (R5.8) engineers capture it (an enemy's or neutral building) or repair it (his side's): RA3EngineerContain.
+			// One container per object: a transport's or garrison's goes first
+			if (otherContainer)
+				res.skipped.push_back("Behaviors/EngineerContain (it has another container)");
+			else
+			{
+				behaviors += "  Behavior = RA3EngineerContain ModuleTag_RA3Contain\n";
+				const TokenObject cf = m.object("CanEnterFilter");
+				if (cf.valid())
+					behaviors += "    PassengerFilter = " + objectFilter(cf) + "\n";
+				if (const Asset *fx = ref(m, "FXForCapture", "FXList"))
+					behaviors += "    FXForCapture = " + fxList(*fx) + "\n";
+				if (const Asset *fx = ref(m, "FXForRepair", "FXList"))
+					behaviors += "    FXForRepair = " + fxList(*fx) + "\n";
+				behaviors += "  End\n";
+				hasContainer = true;
+			}
 		}
 		else if (m.isType("SecondaryObjectListenerModule"))
 		{

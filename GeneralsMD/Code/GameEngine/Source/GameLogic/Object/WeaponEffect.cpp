@@ -105,9 +105,8 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 	for (const AsciiString &t : m_excludeThings)
 		if (t.compareNoCase(name) == 0)
 			return FALSE;
-	for (const AsciiString &t : m_includeThings)
-		if (t.compareNoCase(name) == 0)
-			return TRUE;
+	// (R5.8) the relationships first: +THING takes those things among them (a base defense's RepairAllies
+	// EngineerContain: the allies' engineers, not the enemy's)
 	if (m_relationships && source)
 	{
 		const Relationship r = source->getRelationship(victim);
@@ -117,6 +116,9 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 		if ((m_relationships & bits) == 0)
 			return FALSE;
 	}
+	for (const AsciiString &t : m_includeThings)
+		if (t.compareNoCase(name) == 0)
+			return TRUE;
 	if (m_status.any() && !victim->getStatusBits().testForAll(m_status))
 		return FALSE;
 	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))

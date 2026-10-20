@@ -55,7 +55,9 @@ every 30: report h1 c1 c6 e1 e2 bk e3 b1
 151: c5 stance GUARD
 151: b1 stance GUARD
 151: b2 stance GUARD
-200: expect c1 distance h1 > 10
+# (to a window and back: how far it went while it fired)
+151: measure c1
+300: expect c1 moved > 40
 300: expect e2 dead
 300: expect e3 health < 100
 420: expect e3 dead

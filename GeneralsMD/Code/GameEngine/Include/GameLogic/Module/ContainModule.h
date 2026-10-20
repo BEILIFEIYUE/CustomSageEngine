@@ -97,6 +97,8 @@ public:
 	virtual Bool isSpecialZeroSlotContainer() const = 0;
 	virtual Bool isHealContain() const = 0;
 	virtual Bool isTunnelContain() const = 0;
+	/// OpenCNC (Red Alert 3, R5.8): engineers get into the other side's buildings to capture them (RA3EngineerContain)
+	virtual Bool isRA3EngineerContain() const { return FALSE; }
 	virtual Bool isRiderChangeContain() const = 0;
 	virtual Bool isImmuneToClearBuildingAttacks() const = 0;
   virtual Bool isSpecialOverlordStyleContainer() const = 0;

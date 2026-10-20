@@ -697,7 +697,8 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 				return FALSE;
 
 			// faction structure... can't do it.
-			if (objectToEnter->isFactionStructure())
+			// (OpenCNC, Red Alert 3: an engineer capturing one, RA3EngineerContain)
+			if (objectToEnter->isFactionStructure() && !contain->isRA3EngineerContain())
 				return FALSE;
 
 			// it's stealth-garrisoned... ignore check-cap and fall thru to

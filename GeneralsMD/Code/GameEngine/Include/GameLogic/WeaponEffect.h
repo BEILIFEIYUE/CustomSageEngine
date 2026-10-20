@@ -99,8 +99,8 @@ struct WeaponHit
 	*                       +STATUS:X | -STATUS:X | +THING:Name | -THING:Name] ...
 	* KindOfs with or without '+' are included, with '-' excluded. With included KindOfs an object needs one
 	* of them (whatever the rule); without, ALL and ANY take everything and NONE nothing. Excluded KindOfs,
-	* -STATUS and -THING always reject, +THING always accepts; +STATUS must all be set. Relationships (to the
-	* source's player): when any is given, only those. Names the engine does not know are left out. */
+	* -STATUS and -THING always reject; relationships (to the source's player): when any is given, only those;
+	* among them +THING always accepts; +STATUS must all be set. Names the engine does not know are left out. */
 class WeaponObjectFilter
 {
 public:

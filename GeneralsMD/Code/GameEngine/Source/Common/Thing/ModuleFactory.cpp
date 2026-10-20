@@ -147,6 +147,7 @@
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3Upgrades.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3EngineerContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -572,6 +573,7 @@ void ModuleFactory::init()
 	addModule( RA3StatusBitsUpgrade );
 	addModule( RA3StancesBehavior );
 	addModule( RA3WeaponSetUpgrade );
+	addModule( RA3EngineerContain );
 
 }
 
