@@ -28,11 +28,13 @@
 #include "Common/DrawModule.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
@@ -609,6 +611,22 @@ public:
 				return;
 			if (m_remove >= 0 && victim->isDisabledByType((DisabledType)m_remove))
 				victim->clearDisabled((DisabledType)m_remove);
+			if (m_type == DISABLED_UNMANNED && m_duration == 0)
+			{
+				// (R5.9) the pilot sniped (Natasha's pilot snipe): for good, the vehicle empty and neutral, as the
+				// engine's sniped vehicles
+				if (!victim->isDisabledByType(DISABLED_UNMANNED))
+				{
+					victim->setDisabled(DISABLED_UNMANNED);
+					TheGameLogic->deselectObject(victim, PLAYERMASK_ALL, TRUE);
+					if (victim->getAI())
+						victim->getAI()->aiIdle(CMD_FROM_AI);
+					victim->setTeam(ThePlayerList->getNeutralPlayer()->getDefaultTeam());
+				}
+				if (m_fx)
+					FXList::doFXObj(m_fx, victim);
+				return;
+			}
 			if (m_type < 0 || m_duration == 0)
 				return;
 			const UnsignedInt until = TheGameLogic->getFrame() + m_duration;

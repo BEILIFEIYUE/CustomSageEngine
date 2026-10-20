@@ -1,0 +1,46 @@
+# Abilities that fire a weapon (R5.9 (2)): Red Alert 3's WeaponFireSpecialAbilityUpdate as RA3WeaponFireAbilityUpdate.
+# Yuriko's psychic blast around herself (500 damage within 250, a second later), the war bear's roar (enemy infantry
+# within 100 stunned, EMP, for 10 s), Natasha's pilot snipe at a tank 700 away (she goes to within 500 first; the
+# tank is left empty and neutral, DISABLED_UNMANNED). Each reloads from when it fired.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn ya me JapanCommandoTech1 near start -500 -100 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry near ya 100 0 facing 180
+0: spawn c2 enemy SovietAntiInfantryInfantry near ya 0 200 facing 270
+0: spawn c3 enemy SovietAntiInfantryInfantry near ya -320 0 facing 0
+0: spawn wb me SovietScoutInfantry near start -500 -500 facing 0
+0: spawn p1 enemy AlliedAntiInfantryInfantry near wb 60 0 facing 180
+0: spawn p2 enemy AlliedAntiInfantryInfantry near wb 150 0 facing 180
+0: spawn na me SovietCommandoTech1 near start -900 -900 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near na 700 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: c1 stop
+6: c2 stop
+6: c3 stop
+6: p1 stop
+6: p2 stop
+6: gt stop
+5: expect ya ready RA3_SpecialPower_PsyonicBlast
+10: ya ability RA3_SpecialPower_PsyonicBlast
+10: wb ability RA3_SpecialPower_Roar
+10: measure na
+10: na ability RA3_SpecialPower_PilotSnipe gt
+every 30: report ya c1 c2 c3 wb p1 p2 na gt
+# the blast
+90: expect c1 dead
+90: expect c2 dead
+90: expect c3 alive
+90: expect ya notready RA3_SpecialPower_PsyonicBlast
+# the roar
+40: expect p1 disabled EMP
+40: expect p2 enabled
+# the snipe: into range, then the tank is empty
+300: expect na distance gt < 520
+300: expect na moved > 150
+300: expect gt disabled UNMANNED
+300: expect gt owner neutral
+300: expect gt alive
+305: quit

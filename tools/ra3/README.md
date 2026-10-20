@@ -35,7 +35,8 @@
 - 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`GGC_RA3_BONES=1` 时日志列出找到的开火点骨骼。
 - 场景 `ifv.txt`（R5.8）：按乘客换武器。多功能步兵车空车时用导弹，装维和步兵换霰弹枪，装动员兵换机枪；多功能炮塔同样。场景命令 `expect <单位> noweapon <武器>`。
 - 场景 `engineers.txt`（R5.8）：工程师。占领中立油井和敌方兵营，修满自己受损的兵营（用掉工程师），修满后进不去，敌方基地防御进不去。
-- 场景 `toggles.txt`（R5.9）：切换类技能。维和步兵举盾、守护者开目标指示（冷却 2 秒）、锤子坦克换吸取光束，再切回来。场景命令 `<单位> ability <RA3_技能> [<单位2> | at x y]`，`expect <单位> ready|notready <RA3_技能>`、`expect <单位> status|nostatus <状态>`。
+- 场景 `toggles.txt`（R5.9）：切换类技能。维和步兵举盾、守护者开目标指示（冷却 2 秒）、锤子坦克换吸取光束、基洛夫开加速（换移动方式），再切回来。场景命令 `<单位> ability <RA3_技能> [<单位2> | at x y]`，`expect <单位> ready|notready <RA3_技能>`、`expect <单位> status|nostatus <状态>`。
+- 场景 `abilities.txt`（R5.9）：开火类技能。尤里子的心灵爆破、战熊的咆哮（EMP 附近的敌方步兵）、娜塔莎狙击驾驶员（先走进射程，坦克变成无人、中立）。场景命令 `expect <单位> locomotorset <SET_…>`。
 - 场景 `air.txt`（R5.6）：飞机。阿波罗、米格、双刃、辩护者、基洛夫从地面起飞，3 秒后的高度、直线飞行的速度；锤子坦克打不了飞机，米格能打。场景命令：`expect <单位> airborne|grounded`（是否空中目标）；`expect <单位> shots <比较> <值>`（`measure` 到目前为止的开火次数）。
 - 场景 `modifiers.txt`（R5.4）：属性修改。守护者的目标指示器（它的另一种模式，用 `fire` 开火）让锤子坦克 1.1 秒内受到的伤害乘 1.5（60 变 90）；恐怖机器人的瘫痪武器让坦克 1.2 秒不能动。`expect <单位> modified|unmodified <AttributeModifier>` 检查，`report` 行尾列出生效的修改和剩余帧数。`RA3_ATTRIBUTE_REPORT=1`：启动时把所有 AttributeModifier 写进日志（`[ra3attribute]`，JSON）。
 - 场景 `ocl.txt`（R5.4）：武器生成物体。光棱坦克打中目标后，目标处的节点再打附近最多 5 个敌人（各 25，每个一道光束），不打目标本身；雅典娜炮的光束在目标处持续 2 秒、每 1/15 秒打一次。`GGC_RA3_SCATTER=1`：每个节点打了谁。

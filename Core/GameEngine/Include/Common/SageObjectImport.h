@@ -38,6 +38,8 @@
 //   Behaviors / SpecialPower             Behavior = SpecialAbility (SpecialPowerTemplate: SpecialPower RA3_..., R5.9)
 //   Behaviors / ToggleStatusSpecial-     Behavior = RA3ToggleAbilityUpdate (State = STATUS:... CONDITION:... ARMOR:...
 //               AbilityUpdate                       MODIFIER:... SOUND:..., R5.9)
+//   Behaviors / WeaponFireSpecial-       Behavior = RA3WeaponFireAbilityUpdate (its special weapon in range, R5.9)
+//               AbilityUpdate
 //   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
 //               Module
 //   WeaponSetUpdate Weapon Upgrade=...   a weapon set for each such upgrade (RA3_UPGRADE_BIT0..4) and

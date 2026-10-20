@@ -323,6 +323,7 @@ void report(UnsignedInt frame)
 //   expect <unit> owner me|enemy|neutral
 //   expect <unit> ready | notready <RA3_SpecialPower>    (its ability can be used now)
 //   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
+//   expect <unit> locomotorset <SET_NORMAL | SET_NORMAL_UPGRADED | ...>   (the set it moves with now)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
@@ -958,6 +959,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const bool ready = spm && spm->isReady();
 			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), spm ? "" : " (no such ability)");
 			expectResult(c, spm && (what == "ready" ? ready : !ready), text);
+			return;
+		}
+		if (what == "locomotorset" && w.size() >= 4)
+		{
+			// (R5.9) the locomotor set it moves with now
+			const AIUpdateInterface *ai = o->getAI();
+			const Int set = ai ? (Int)ai->getCurLocomotorSetType() : -1;
+			static const char *const NAMES[] = {"SET_NORMAL", "SET_NORMAL_UPGRADED", "SET_FREEFALL", "SET_WANDER", "SET_PANIC",
+			                                    "SET_TAXIING", "SET_SUPERSONIC", "SET_SLUGGISH", "SET_ATTACKING"};
+			const char *now = set >= 0 && set < (Int)(sizeof(NAMES) / sizeof(NAMES[0])) ? NAMES[set] : "none";
+			snprintf(text, sizeof(text), "%s locomotorset %s (%s)", w[1].c_str(), w[3].c_str(), now);
+			expectResult(c, w[3] == now, text);
 			return;
 		}
 		if ((what == "status" || what == "nostatus") && w.size() >= 4)

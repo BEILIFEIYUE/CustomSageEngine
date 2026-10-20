@@ -495,26 +495,34 @@ std::string Importer::weapon(const Asset &w, int depth)
 		else if (n.isType("MetaImpactNugget"))
 		{
 			// (R5.4) a shock wave: infantry thrown away from the hit and down for a while (WeaponEffect.h, Shock).
-			// ShockWaveAmount is a speed a second (the SDK: converted to frames by the game's code)
-			effects += "  Effect = Shock\n";
-			effects += "    Amount = " + num(n.getFloat("ShockWaveAmount")) + "\n";
-			effects += "    Radius = " + num(n.getFloat("ShockWaveRadius")) + "\n";
-			effects += "    TaperOff = " + num(n.getFloat("ShockWaveTaperOff")) + "\n";
+			// ShockWaveAmount is a speed a second (the SDK: converted to frames by the game's code). (R5.9)
+			// ShockwaveDelaySeconds: with the effects that come that much later (Yuriko's blast: damage and throw
+			// together, a second after)
+			std::string e;
+			e += "  Effect = Shock\n";
+			e += "    Amount = " + num(n.getFloat("ShockWaveAmount")) + "\n";
+			e += "    Radius = " + num(n.getFloat("ShockWaveRadius")) + "\n";
+			e += "    TaperOff = " + num(n.getFloat("ShockWaveTaperOff")) + "\n";
 			if (n.has("ShockWaveArc") && n.getFloat("ShockWaveArc", 2 * kPi) < 2 * kPi - 0.001f)
 			{
-				effects += "    Arc = " + num(n.getFloat("ShockWaveArc") * 180.0f / kPi) + "\n";
+				e += "    Arc = " + num(n.getFloat("ShockWaveArc") * 180.0f / kPi) + "\n";
 				if (n.getBool("ShockWaveArcInverted"))
-					effects += "    ArcInverted = Yes\n";
+					e += "    ArcInverted = Yes\n";
 			}
-			effects += "    ZMult = " + num(n.getFloat("ShockWaveZMult", 1)) + "\n";
+			e += "    ZMult = " + num(n.getFloat("ShockWaveZMult", 1)) + "\n";
 			if (skipStunned)
-				effects += "    SkipStunned = Yes\n";
-			effects += filterLine;
-			effects += "  End\n";
-			if (n.getFloat("ShockwaveDelaySeconds") > 0 || n.getFloat("ShockWaveSpeed") > 0 || n.getFloat("CyclonicFactor") != 0 ||
+				e += "    SkipStunned = Yes\n";
+			e += filterLine;
+			e += "  End\n";
+			const int shockDelayMs = (int)roundf(n.getFloat("ShockwaveDelaySeconds") * 1000);
+			if (shockDelayMs > 0)
+				delayed[shockDelayMs] += e;
+			else
+				effects += e;
+			if (n.getFloat("ShockWaveSpeed") > 0 || n.getFloat("CyclonicFactor") != 0 ||
 			    n.getBool("InvertShockWave") || n.getBool("FlipDirection") || n.getBool("OnlyWhenJustDied") ||
 			    n.object("KillObjectFilter").valid())
-				res.notes.push_back(std::string(w.name) + ": MetaImpactNugget delay / speed / cyclonic / inverted / kill filter (not yet)");
+				res.notes.push_back(std::string(w.name) + ": MetaImpactNugget speed / cyclonic / inverted / kill filter (not yet)");
 		}
 		else if (n.isType("AttributeModifierNugget"))
 		{
@@ -1560,9 +1568,11 @@ std::string Importer::object(const Asset &go)
 
 	// --- locomotor: the NORMAL sets (written after the AI module, which owns the locomotor sets); more than one: an
 	// amphibious unit's, one for the water and one for the land (the engine takes the one for the surface, R5.6) ---
-	std::string locoLine, attackLocoLine;
+	std::string locoLine, attackLocoLine, upgradedLocoLine, supersonicLocoLine;
 	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
 	const int ATTACKING = enumValue(LocomotorSetTypeNames, "ATTACKING");
+	const int NORMAL_UPGRADED = enumValue(LocomotorSetTypeNames, "NORMAL_UPGRADED");
+	const int SUPERSONIC = enumValue(LocomotorSetTypeNames, "SUPERSONIC");
 	// the object's gravity (Physics: the aircraft's is 30 times the world's), for its lift
 	float gravityMult = 1;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -1570,19 +1580,25 @@ std::string Importer::object(const Asset &go)
 			gravityMult = m.getFloat("GravityMultiplier", 1);
 	for (const TokenObject &ls : t.list("LocomotorSet"))
 	{
-		// (R5.6) also the ATTACKING set: what it moves with while it attacks (the submarines come up to fire). The
-		// others (TAXIING, SUPERSONIC, NORMAL_UPGRADED, EXITING_PRODUCTION_STRUCTURE...): with the airfields, the
-		// transformations and the upgrades
+		// (R5.6) also the ATTACKING set: what it moves with while it attacks (the submarines come up to fire). (R5.9)
+		// NORMAL_UPGRADED and SUPERSONIC: the abilities choose them (the Kirov's afterburners, the King Oni's charge,
+		// the Japanese transformations). The others (TAXIING, EXITING_PRODUCTION_STRUCTURE...): with the airfields
 		const int condition = ls.getInt("Condition", NORMAL);
-		if (condition != NORMAL && condition != ATTACKING)
+		std::string *line = condition == NORMAL ? &locoLine : condition == ATTACKING ? &attackLocoLine :
+		                    condition == NORMAL_UPGRADED ? &upgradedLocoLine : condition == SUPERSONIC ? &supersonicLocoLine : nullptr;
+		if (!line)
 			continue;
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
-			(condition == NORMAL ? locoLine : attackLocoLine) += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult);
+			*line += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult);
 	}
 	if (!locoLine.empty())
 		locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
 	if (!locoLine.empty() && !attackLocoLine.empty())
 		locoLine += "  Locomotor = SET_ATTACKING" + attackLocoLine + "\n";
+	if (!locoLine.empty() && !upgradedLocoLine.empty())
+		locoLine += "  Locomotor = SET_NORMAL_UPGRADED" + upgradedLocoLine + "\n";
+	if (!locoLine.empty() && !supersonicLocoLine.empty())
+		locoLine += "  Locomotor = SET_SUPERSONIC" + supersonicLocoLine + "\n";
 
 	// --- weapons and turret (WeaponSetUpdate) ---
 	// Red Alert 3's weapon slots (hardpoints and turrets, by ID) each hold weapons in order (Ordering) and fire
@@ -1641,7 +1657,7 @@ std::string Importer::object(const Asset &go)
 	};
 	std::string behaviors, scatter;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
-	int specialPowers = 0, toggles = 0;
+	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -1930,6 +1946,20 @@ std::string Importer::object(const Asset &go)
 						if (flagSet(st, e->value))
 							state += std::string(" STATUS:") + e->name;
 					const std::string conditions = flagNames(ts.getFlags("ModelConditions", ModelConditionWords), ModelConditionNames);
+					// its locomotor set (LocomotorSet; the Kirov's afterburners: the model condition
+					// LOCOMOTOR_NORMAL_UPGRADED)
+					std::string locoSet;
+					if (ts.has("LocomotorSet"))
+					{
+						const int ls = ts.getInt("LocomotorSet", -1);
+						for (const EnumName *e = LocomotorSetTypeNames; e->name; ++e)
+							if (e->value == ls && ls >= 0)
+								locoSet = e->name;
+					}
+					if ((" " + conditions + " ").find(" LOCOMOTOR_NORMAL_UPGRADED ") != std::string::npos)
+						locoSet = "NORMAL_UPGRADED";
+					if (!locoSet.empty())
+						state += " LOCOMOTOR:" + locoSet;
 					size_t from = 0;
 					while (from < conditions.size())
 					{
@@ -1956,6 +1986,42 @@ std::string Importer::object(const Asset &go)
 				}
 				if (states.size() == 1)
 					behaviors += "    State = NONE\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("WeaponFireSpecialAbilityUpdate"))
+		{
+			// (R5.9) an ability that fires a special weapon (at a unit, a place, or around itself) once in range, after
+			// unpacking: RA3WeaponFireAbilityUpdate
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const Asset *wt = ref(m, "SpecialWeapon", "WeaponTemplate");
+			if (!spId || !wt)
+				res.skipped.push_back("Behaviors/WeaponFireSpecialAbilityUpdate (no template or weapon)");
+			else
+			{
+				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+				behaviors += "  Behavior = RA3WeaponFireAbilityUpdate ModuleTag_RA3WeaponFire" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    Weapon = " + weapon(*wt) + "\n";
+				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";
+				// (single model conditions: while unpacking and firing)
+				std::string conditions;
+				for (const char *field : {"ModelConditionsOnUnpack", "ActiveModelCondition"})
+					if (m.has(field))
+					{
+						const int c = m.getInt(field, -1);
+						for (const EnumName *e = ModelConditionNames; e->name; ++e)
+							if (e->value == c && strcmp(e->name, "INVALID") != 0 &&
+							    (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))
+								conditions += std::string(" ") + e->name;
+					}
+				if (!conditions.empty())
+					behaviors += "    UnpackConditions =" + conditions + "\n";
+				if (const Asset *snd = m.getRef("TriggerSound"))
+					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
 				behaviors += "  End\n";
 			}
 		}

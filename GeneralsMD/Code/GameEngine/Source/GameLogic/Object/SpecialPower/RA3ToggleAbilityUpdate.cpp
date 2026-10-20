@@ -20,11 +20,14 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#define DEFINE_LOCOMOTORSET_NAMES
+
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
 #include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -55,6 +58,14 @@ void parseState(INI *ini, void *, void *store, const void *)
 			st.modifier = token + 9;
 		else if (strnicmp(token, "SOUND:", 6) == 0)
 			st.sound = token + 6;
+		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
+		{
+			AsciiString set("SET_");
+			set.concat(token + 10);
+			for (Int i = 0; TheLocomotorSetNames[i]; ++i)
+				if (set.compareNoCase(TheLocomotorSetNames[i]) == 0)
+					st.locomotorSet = i;
+		}
 	}
 	static_cast<std::vector<RA3ToggleAbilityUpdateModuleData::State> *>(store)->push_back(st);
 }
@@ -116,6 +127,9 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 		else
 			obj->clearArmorSetFlag((ArmorSetType)st.armorSet);
 	}
+	if (st.locomotorSet >= 0)
+		if (AIUpdateInterface *ai = obj->getAI())
+			ai->chooseLocomotorSet(on ? (LocomotorSetType)st.locomotorSet : LOCOMOTORSET_NORMAL);
 	if (st.modifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
 		{

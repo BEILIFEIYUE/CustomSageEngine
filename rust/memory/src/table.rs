@@ -301,6 +301,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3EngineerContain", 128, 32), // Red Alert 3 engineers capturing and repairing (RA3EngineerContain.h)
     ("RA3WeaponStatuses", 512, 64), // Red Alert 3 statuses the weapons depend on (RA3WeaponStatuses.h)
     ("RA3ToggleAbilityUpdate", 256, 32), // Red Alert 3 toggle abilities (RA3ToggleAbilityUpdate.h)
+    ("RA3WeaponFireAbilityUpdate", 64, 32), // Red Alert 3 abilities firing a weapon (RA3WeaponFireAbilityUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),
