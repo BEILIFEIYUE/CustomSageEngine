@@ -1219,6 +1219,39 @@ static const EnumName ObjectStatusNames[] = {
 };
 static const unsigned ObjectStatusWords = 7;
 
+// BezierProjectileBitFlag (flags)
+static const EnumName BezierProjectileFlagNames[] = {
+	{0, "TUMBLE_RANDOMLY"},
+	{1, "DETONATE_CALLS_KILL"},
+	{2, "ORIENT_TO_FLIGHT_PATH"},
+	{3, "CRUSH_STYLE"},
+	{4, "NO_DETONATE"},
+	{5, "DIE_ON_IMPACT"},
+	{6, "IGNORE_TERRAIN_HEIGHT"},
+	{7, "PING_PONG_SIDEWAYS_DRIFT"},
+	{8, "ADJUST_STRAIGHT_ONLY"},
+	{9, "DONT_DIE_ON_DETONATE"},
+	{10, "DONT_SET_NO_ATTACK_STATUS"},
+	{11, "DONT_TRACK_TARGET"},
+	{12, "DETONATE_ON_APEX"},
+	{13, "USE_ATTACHPOS_ON_VICTIM"},
+	{14, "IGNORE_CONTACT_POINTS"},
+	{15, "TARGET_OFFSET_ALONG_TARGET_VECTOR"},
+	{16, "FIRE_STRAIGHT_THEN_CURVE"},
+	{17, "DONT_DETONATE_WITHOUT_COLLISION"},
+	{0, nullptr},
+};
+static const unsigned BezierProjectileFlagWords = 1;
+
+// ProjectileStateMachineType (enum)
+static const EnumName ProjectileStateMachineNames[] = {
+	{0, "BombProjectile"},
+	{1, "StraightLineProjectile"},
+	{2, "BalloonProjectile"},
+	{3, "BezierSplineProjectile"},
+	{0, nullptr},
+};
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

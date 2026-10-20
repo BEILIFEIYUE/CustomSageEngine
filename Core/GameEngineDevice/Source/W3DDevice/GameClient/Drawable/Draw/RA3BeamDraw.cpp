@@ -1,0 +1,952 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3BeamDraw.cpp -- see RA3BeamDraw.h.
+
+#include <windows.h>
+#include <stdlib.h>
+
+#include "Common/GameCommon.h"
+#include "Common/Geometry.h"
+#include "Common/GlobalData.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageAssetStream.h"
+#include "Common/SageEnums.h"
+#include "Common/SageTokenized.h"
+#include "Common/SageW3D.h"
+#include "Common/Thing.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "W3DDevice/GameClient/Module/RA3BeamDraw.h"
+#include "W3DDevice/GameClient/RA3/RA3Particles.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+#include "WW3D2/camera.h"
+#include "gfxprogram.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace
+{
+RA3LaserDraw *s_firstLaser = nullptr;
+RA3TracerDraw *s_firstTracer = nullptr;
+
+const float CLIENT_FPS = 30.0f;         // the tracers' frames (FrameLifeTime, MinSpeed...)
+
+bool logBeams()
+{
+	// GGC_RA3_BEAMS=1: what the beams and tracers read, and each beam lit
+	static const bool on = getenv("GGC_RA3_BEAMS") && getenv("GGC_RA3_BEAMS")[0] == '1';
+	return on;
+}
+
+uint32_t idOf(const AsciiString &s)
+{
+	if (s.isEmpty())
+		return 0;
+	if (s.str()[0] == '#')
+		return (uint32_t)strtoul(s.str() + 1, nullptr, 16);
+	return Sage::instanceHash(s.str());
+}
+
+/// the RA3 GameObject's draw module this module stands for (invalid when it is not there)
+Sage::TokenObject drawModuleOf(const RA3ModelDrawModuleData *d, const Sage::Asset *&go)
+{
+	go = TheSageAssetManager && d->m_gameObject.isNotEmpty() ?
+	     TheSageAssetManager->find(Sage::hash("GameObject"), idOf(d->m_gameObject)) : nullptr;
+	if (!go || d->m_drawModule < 0)
+		return Sage::TokenObject();
+	const std::vector<Sage::TokenObject> draws = Sage::TokenObject::root(*go).list("Draws");
+	return d->m_drawModule < (Int)draws.size() ? draws[d->m_drawModule] : Sage::TokenObject();
+}
+
+const Sage::Asset *referenceOf(const Sage::TokenObject &o, const char *field, const char *type)
+{
+	if (const Sage::Asset *a = o.getRef(field))
+		return a;
+	const uint32_t h = o.getU32(field);
+	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
+}
+
+/// the particle systems of a list of FXParticleSystemTemplate references
+void particleList(const Sage::TokenObject &o, const char *field, std::vector<const RA3Particles::Template *> &out)
+{
+	for (uint32_t off : o.valueList(field))
+	{
+		const Sage::Asset *a = o.asset()->reference(off);
+		const RA3Particles::Template *t = RA3Particles::findTemplate(a ? a->instanceId : o.u32At(off));
+		if (t)
+			out.push_back(t);
+	}
+}
+
+/// a name stored either as a string or as its hash ("#XXXXXXXX")
+std::string nameOrHash(const Sage::TokenObject &o, const char *field)
+{
+	std::string s = o.getString(field);
+	bool printable = !s.empty();
+	for (char c : s)
+		if ((unsigned char)c < 32 || (unsigned char)c > 126)
+			printable = false;
+	if (printable)
+		return s;
+	const uint32_t h = o.getU32(field);
+	char b[16] = "";
+	if (h)
+		snprintf(b, sizeof(b), "#%08X", h);
+	return b;
+}
+
+/// whether a draw module's ObjectStatusValidation lets it draw (RequiredStatus all set, ForbiddenStatus none),
+/// with the statuses the object starts with: its toggle abilities' default states, as the import reads the
+/// weapons (the statuses the engine does not have yet, WEAPON_UPGRADED_01 and the like, stay as they start)
+bool statusAllows(const Sage::TokenObject &root, const Sage::TokenObject &module)
+{
+	const Sage::TokenObject v = module.object("ObjectStatusValidation");
+	if (!v.valid())
+		return true;
+	std::vector<uint32_t> status(Sage::ObjectStatusWords, 0);
+	for (const Sage::TokenObject &b : root.list("Behaviors"))
+	{
+		if (!b.isType("ToggleStatusSpecialAbilityUpdate"))
+			continue;
+		const std::vector<Sage::TokenObject> states = b.list("ToggleState");
+		if (states.empty())
+			continue;
+		const std::vector<uint32_t> st = states[0].getFlags("ObjectStatus", Sage::ObjectStatusWords);
+		for (size_t i = 0; i < status.size() && i < st.size(); ++i)
+			status[i] |= st[i];
+	}
+	const std::vector<uint32_t> need = v.getFlags("RequiredStatus", Sage::ObjectStatusWords);
+	const std::vector<uint32_t> forbid = v.getFlags("ForbiddenStatus", Sage::ObjectStatusWords);
+	for (size_t i = 0; i < status.size(); ++i)
+		if ((i < need.size() && (need[i] & ~status[i]) != 0) || (i < forbid.size() && (forbid[i] & status[i]) != 0))
+			return false;
+	return true;
+}
+
+RA3Render::Xform xformOf(const Matrix3D &m)
+{
+	RA3Render::Xform x;
+	float rows[3][3];
+	for (int i = 0; i < 3; ++i)
+	{
+		float len = 0;
+		for (int k = 0; k < 3; ++k)
+		{
+			rows[i][k] = m[k][i];
+			len += rows[i][k] * rows[i][k];
+		}
+		len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+		for (int k = 0; k < 3; ++k)
+			rows[i][k] *= len;
+	}
+	RA3Render::quatFromRows(rows, x.q);
+	x.t[0] = m[0][3];
+	x.t[1] = m[1][3];
+	x.t[2] = m[2][3];
+	return x;
+}
+
+RA3Render::Xform xformAt(const Coord3D &p)
+{
+	RA3Render::Xform x;
+	x.t[0] = p.x;
+	x.t[1] = p.y;
+	x.t[2] = p.z;
+	return x;
+}
+
+/// the engine slot of an RA3 weapon (slot ID, WeaponSlotType), -1 when the object has not got it
+Int engineSlotOf(const RA3ModelDrawModuleData *d, Int slotId, Int ordering)
+{
+	for (Int i = 0; i < d->m_weaponSlotCount; ++i)
+		if (d->m_weaponSlotId[i] == slotId && (ordering < 0 || d->m_weaponOrdering[i] == ordering))
+			return i;
+	return -1;
+}
+
+/// where a weapon's shots start: its bone, else the middle of the object
+Coord3D weaponOrigin(const Drawable *draw, WeaponSlotType wslot, const std::string &bone)
+{
+	Matrix3D m;
+	if ((!bone.empty() && RA3ModelDraw::boneWorld(draw, bone.c_str(), m)) || RA3ModelDraw::weaponBoneWorld(draw, wslot, 0, m))
+	{
+		Coord3D p;
+		p.x = m.Get_X_Translation();
+		p.y = m.Get_Y_Translation();
+		p.z = m.Get_Z_Translation();
+		return p;
+	}
+	Coord3D p = *draw->getPosition();
+	if (const Object *obj = draw->getObject())
+		p.z += obj->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
+	return p;
+}
+
+/// a strip from `a` to `b`, `width` wide, turned to the eye: corners a-, a+, b+, b-
+void stripCorners(const float a[3], const float b[3], float width, const float eye[3], float out[4][3])
+{
+	const float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+	const float m[3] = {(a[0] + b[0]) / 2 - eye[0], (a[1] + b[1]) / 2 - eye[1], (a[2] + b[2]) / 2 - eye[2]};
+	float s[3] = {d[1] * m[2] - d[2] * m[1], d[2] * m[0] - d[0] * m[2], d[0] * m[1] - d[1] * m[0]};
+	float len = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+	if (len < 1e-6f)
+	{
+		s[0] = 0;
+		s[1] = 0;
+		s[2] = 1;
+		len = 1;
+	}
+	for (int k = 0; k < 3; ++k)
+	{
+		s[k] *= width * 0.5f / len;
+		out[0][k] = a[k] - s[k];
+		out[1][k] = a[k] + s[k];
+		out[2][k] = b[k] + s[k];
+		out[3][k] = b[k] - s[k];
+	}
+}
+
+// --- beams -----------------------------------------------------------------------------------------
+
+struct ShaderFloat
+{
+	std::string name;
+	float values[4] = {0, 0, 0, 0};
+	unsigned count = 0;
+};
+
+struct LaserLook
+{
+	bool valid = false;
+	Int laserStateId = 0;
+	std::string effect = "Laser";
+	float width = 5;
+	float uTile[2] = {1, 1}, vTile[2] = {1, 1}, uScroll[2] = {0, 0}, vScroll[2] = {0, 0};
+	float fadeIn = 0, fadeOut = 0;          // seconds
+	const Sage::Asset *texture[2] = {nullptr, nullptr};
+	std::vector<ShaderFloat> floats;        // the FXShader's Float constants (ColorEmissive...)
+	// the LaserState of that id
+	std::string originBone;
+	std::vector<const RA3Particles::Template *> endSystems, startSystems;
+};
+
+struct Beam
+{
+	bool on = false;
+	bool systemsMade = false;
+	WeaponSlotType wslot = PRIMARY_WEAPON;
+	ObjectID victim = INVALID_ID;
+	Coord3D target;
+	UnsignedInt start = 0, end = 0;         // logic frames
+	Real overShoot = 0;
+	std::vector<RA3Particles::SystemId> endSystems, startSystems;
+};
+
+struct LaserRuntime
+{
+	bool resolved = false;
+	LaserLook look;
+	Beam beam;
+};
+
+void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
+{
+	const Sage::Asset *go = nullptr;
+	const Sage::TokenObject m = drawModuleOf(d, go);
+	if (!m.valid())
+		return;
+	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
+	look.laserStateId = m.getInt("LaserStateID", 0);
+	look.width = m.getFloat("LaserWidth", 5);
+	static const char *const TILE[2][4] = {
+		{"Texture1_UTile", "Texture1_VTile", "Texture1_UScrollRate", "Texture1_VScrollRate"},
+		{"Texture2_UTile", "Texture2_VTile", "Texture2_UScrollRate", "Texture2_VScrollRate"}};
+	for (int k = 0; k < 2; ++k)
+	{
+		look.uTile[k] = m.getFloat(TILE[k][0], 1);
+		look.vTile[k] = m.getFloat(TILE[k][1], 1);
+		look.uScroll[k] = m.getFloat(TILE[k][2], 0);
+		look.vScroll[k] = m.getFloat(TILE[k][3], 0);
+	}
+	look.fadeIn = m.getFloat("FadeInTime", 0);
+	look.fadeOut = m.getFloat("FadeOutTime", 0);
+	// the material: Laser.fx with its textures and colour
+	const Sage::TokenObject fx = m.object("FXShader");
+	if (fx.valid())
+	{
+		std::string shader = fx.getString("ShaderName");
+		const size_t dot = shader.rfind('.');
+		if (dot != std::string::npos)
+			shader = shader.substr(0, dot);
+		if (!shader.empty())
+			look.effect = shader;
+		std::vector<Sage::TokenObject> constants = fx.list("Constants");
+		if (constants.empty())
+		{
+			const Sage::TokenObject cs = fx.object("Constants");
+			for (const char *kind : {"Texture", "Float"})
+				for (const Sage::TokenObject &c : cs.list(kind))
+					constants.push_back(c);
+		}
+		for (const Sage::TokenObject &c : constants)
+		{
+			const std::string name = c.getString("Name");
+			if (c.isType("FXShaderConstantTexture"))
+			{
+				const Sage::Asset *t = referenceOf(c, "Value", "Texture");
+				if (!t)
+					for (uint32_t off : c.valueList("Value"))
+						if ((t = c.asset()->reference(off)) != nullptr)
+							break;
+				if (name == "Texture1")
+					look.texture[0] = t;
+				else if (name == "Texture2")
+					look.texture[1] = t;
+			}
+			else if (c.isType("FXShaderConstantFloat"))
+			{
+				ShaderFloat f;
+				f.name = name;
+				for (uint32_t off : c.valueList("Value"))
+					if (f.count < 4)
+						f.values[f.count++] = c.floatAt(off);
+				if (!f.count && c.has("Value"))
+					f.values[f.count++] = c.getFloat("Value");
+				if (f.count)
+					look.floats.push_back(f);
+			}
+		}
+	}
+	// the LaserState of the same id: where the beam starts, what burns at its ends
+	for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
+	{
+		if (!(b.isType("LaserState") || b.isType("ConvergingLaserState") || b.isType("SweepingLaserState")) ||
+		    b.getInt("LaserId", 0) != look.laserStateId)
+			continue;
+		look.originBone = nameOrHash(b, "OriginBoneName");
+		particleList(b, "LaserEndParticleSystem", look.endSystems);
+		particleList(b, "LaserStartParticleSystem", look.startSystems);
+		break;
+	}
+	// GGC_RA3_TEXTURE_DUMP=<folder>: the beams' textures written there as .dds (to look at them)
+	if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+		for (const Sage::Asset *t : look.texture)
+		{
+			const uint8_t *dds = nullptr;
+			uint32_t size = 0;
+			if (t && Sage::textureDDS(*t, dds, size))
+			{
+				const std::string path = std::string(dir) + "/" + t->instanceName() + ".dds";
+				if (FILE *f = fopen(path.c_str(), "wb"))
+				{
+					fwrite(dds, 1, size, f);
+					fclose(f);
+				}
+			}
+		}
+	if (logBeams())
+	{
+		for (const ShaderFloat &f : look.floats)
+			fprintf(stderr, "[ra3beams]   %s = %g %g %g %g (%u)\n", f.name.c_str(), f.values[0], f.values[1], f.values[2], f.values[3], f.count);
+		fprintf(stderr, "[ra3beams] %s/%d: laser %d%s, %s, width %.0f, textures %s %s, %u floats, origin %s, %u end systems, %u start systems\n",
+		        go->instanceName(), d->m_drawModule, look.laserStateId, look.valid ? "" : " (not with the statuses it starts with)", look.effect.c_str(), look.width,
+		        look.texture[0] ? look.texture[0]->instanceName() : "-", look.texture[1] ? look.texture[1]->instanceName() : "-",
+		        (unsigned)look.floats.size(), look.originBone.empty() ? "(weapon bone)" : look.originBone.c_str(),
+		        (unsigned)look.endSystems.size(), (unsigned)look.startSystems.size());
+		fflush(stderr);
+	}
+}
+
+void stopBeamSystems(Beam &b)
+{
+	for (RA3Particles::SystemId id : b.endSystems)
+		RA3Particles::stop(id);
+	for (RA3Particles::SystemId id : b.startSystems)
+		RA3Particles::stop(id);
+	b.endSystems.clear();
+	b.startSystems.clear();
+	b.systemsMade = false;
+}
+
+struct LaserVertex
+{
+	float position[3];
+	float uv0[2];
+	float uv1[2];
+	float opacity;
+};
+
+/// `age`: seconds since the beam lit; its textures scroll from there (U is clamped: an offset from the
+/// start of the game would leave the strip at the texture's edge)
+bool drawBeam(const LaserLook &look, const float from[3], const float to[3], float opacity, float age, const RA3Render::View &view)
+{
+	RA3Render::EffectDraw fx;
+	if (!fx.begin(look.effect.c_str(), "Default", view) && !fx.begin(look.effect.c_str(), "Default_M", view))
+		return false;
+	fx.setMatrix("World", RA3Render::Mat::identity(), 4);
+	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
+	for (const ShaderFloat &f : look.floats)
+		fx.set(f.name.c_str(), f.values, f.count);
+	for (int k = 0; k < 2; ++k)
+		if (look.texture[k])
+			fx.texture(k == 0 ? "Texture1" : "Texture2", RA3Render::assetTexture(look.texture[k]));
+	float corners[4][3];
+	stripCorners(from, to, look.width, view.eye, corners);
+	const float dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+	const float length = sqrtf(dx * dx + dy * dy + dz * dz);
+	// across the beam: 0 .. UTile (clamped); along it: VTile repeats every 100 units; both scrolling
+	LaserVertex v[4];
+	for (int c = 0; c < 4; ++c)
+	{
+		memcpy(v[c].position, corners[c], sizeof(v[c].position));
+		const float across = c == 0 || c == 3 ? 0.0f : 1.0f, along = c < 2 ? 0.0f : length / 100.0f;
+		v[c].uv0[0] = across * look.uTile[0] + look.uScroll[0] * age;
+		v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * age;
+		v[c].uv1[0] = across * look.uTile[1] + look.uScroll[1] * age;
+		v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * age;
+		v[c].opacity = opacity;
+	}
+	static const uint16_t QUAD[6] = {0, 1, 2, 0, 2, 3};
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(LaserVertex, position)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(LaserVertex, uv0)},
+		{"TEXCOORD1", VK8_ATTR_FLOAT2, offsetof(LaserVertex, uv1)},
+		{"COLOR0", VK8_ATTR_FLOAT1, offsetof(LaserVertex, opacity)},
+	};
+	return fx.drawClient(ATTRIBUTES, 4, sizeof(LaserVertex), v, 4, QUAD, 6, 2);
+}
+
+// --- tracers ---------------------------------------------------------------------------------------
+
+struct TracerLook
+{
+	bool valid = false;
+	float minLength = 25, maxLength = 25, width = 8, minSpeed = 25, maxSpeed = 25, spread = 0;
+	float minRate = 0, maxRate = 0, life = 25;
+	Int ordering = 0, slotId = 1, engineSlot = -1;
+	const Sage::Asset *texture = nullptr;
+	bool additive = false;
+	float head[4] = {1, 1, 1, 1}, tail[4] = {1, 1, 1, 1};
+};
+
+struct Streak
+{
+	float pos[3];
+	float dir[3];
+	float speed, length, age, life, travel, maxTravel;
+};
+
+struct TracerRuntime
+{
+	bool resolved = false;
+	TracerLook look;
+	std::vector<Streak> streaks;
+	UnsignedInt lastShot = 0;
+	float pending = 0;
+	uint32_t random = 1;
+	DWORD lastTick = 0;
+
+	float rand01()
+	{
+		random = random * 1664525u + 1013904223u;
+		return (random >> 8) / 16777216.0f;
+	}
+};
+
+void readColor(const Sage::TokenObject &m, const char *field, float out[4])
+{
+	const Sage::TokenObject c = m.object(field);
+	if (c.valid() && c.has("r"))
+	{
+		out[0] = c.getFloat("r", 1);
+		out[1] = c.getFloat("g", 1);
+		out[2] = c.getFloat("b", 1);
+		out[3] = c.getFloat("a", 1);
+		return;
+	}
+	if (const uint32_t off = m.offset(field))
+		for (int k = 0; k < 4; ++k)
+			out[k] = m.floatAt(off + 4 * k);
+}
+
+void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
+{
+	const Sage::Asset *go = nullptr;
+	const Sage::TokenObject m = drawModuleOf(d, go);
+	if (!m.valid())
+		return;
+	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
+	look.minLength = m.getFloat("MinLength", 25);
+	look.maxLength = m.getFloat("MaxLength", look.minLength);
+	look.width = m.getFloat("Width", 8);
+	look.minSpeed = m.getFloat("MinSpeed", 25);
+	look.maxSpeed = m.getFloat("MaxSpeed", look.minSpeed);
+	look.spread = m.getFloat("SpreadAngle", 0);
+	look.minRate = m.getFloat("MinTracersPerFrame", 0);
+	look.maxRate = m.getFloat("MaxTracersPerFrame", look.minRate);
+	look.life = m.getFloat("FrameLifeTime", 25);
+	look.ordering = m.getInt("WeaponSlotType", 0);
+	look.slotId = m.getInt("WeaponSlotID", 1);
+	look.engineSlot = engineSlotOf(d, look.slotId, look.ordering);
+	look.texture = referenceOf(m, "Texture", "Texture");
+	look.additive = m.getBool("UseAdditiveBlending", false);
+	readColor(m, "HeadColor", look.head);
+	readColor(m, "TailColor", look.tail);
+	if (logBeams())
+	{
+		fprintf(stderr, "[ra3beams] %s/%d: tracers%s of RA3 weapon %d slot %d (engine slot %d), %.1f..%.1f a frame at %.0f..%.0f, %.0f..%.0f long, %s%s\n",
+		        go->instanceName(), d->m_drawModule, look.valid ? "" : " (not with the statuses it starts with)", look.ordering, look.slotId, look.engineSlot, look.minRate, look.maxRate,
+		        look.minSpeed, look.maxSpeed, look.minLength, look.maxLength, look.texture ? look.texture->instanceName() : "no texture",
+		        look.additive ? ", additive" : "");
+		fflush(stderr);
+	}
+}
+
+void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj)
+{
+	const TracerLook &L = r.look;
+	const Coord3D from = weaponOrigin(draw, (WeaponSlotType)L.engineSlot, std::string());
+	Coord3D to;
+	bool hasTarget = false;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (const Object *victim = ai ? ai->getCurrentVictim() : nullptr)
+	{
+		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+		hasTarget = true;
+	}
+	else if (const Coord3D *p = ai ? ai->getCurrentVictimPos() : nullptr)
+	{
+		to = *p;
+		hasTarget = true;
+	}
+	float dir[3];
+	float distance = 1e9f;
+	if (hasTarget)
+	{
+		dir[0] = to.x - from.x;
+		dir[1] = to.y - from.y;
+		dir[2] = to.z - from.z;
+		distance = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	}
+	else
+	{
+		const Matrix3D *t = draw->getTransformMatrix();
+		dir[0] = (*t)[0][0];
+		dir[1] = (*t)[1][0];
+		dir[2] = (*t)[2][0];
+	}
+	float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+	if (len < 1e-4f)
+		return;
+	for (float &c : dir)
+		c /= len;
+	// within SpreadAngle degrees of the line to the target
+	if (L.spread > 0)
+	{
+		const float t = tanf(L.spread * 3.14159265f / 180.0f);
+		for (float &c : dir)
+			c += (r.rand01() * 2 - 1) * t;
+		len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+		for (float &c : dir)
+			c /= len;
+	}
+	Streak s;
+	s.pos[0] = from.x;
+	s.pos[1] = from.y;
+	s.pos[2] = from.z;
+	memcpy(s.dir, dir, sizeof(dir));
+	s.speed = L.minSpeed + (L.maxSpeed - L.minSpeed) * r.rand01();
+	s.length = L.minLength + (L.maxLength - L.minLength) * r.rand01();
+	s.age = 0;
+	s.life = L.life > 1 ? L.life : 1;
+	s.travel = 0;
+	s.maxTravel = distance;
+	// GGC_RA3_TRACER_TEST=1: tracers stay where they stop, for pictures of them
+	static const bool keep = getenv("GGC_RA3_TRACER_TEST") && getenv("GGC_RA3_TRACER_TEST")[0] == '1';
+	if (keep)
+		s.life = 1e9f;
+	if (r.streaks.size() < 256)
+		r.streaks.push_back(s);
+}
+
+struct TracerVertex
+{
+	float position[3];
+	float uv[2];
+	float color[4];
+};
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+RA3LaserDraw::RA3LaserDraw( Thing *thing, const ModuleData *moduleData ) : DrawModule( thing, moduleData )
+{
+	m_obscured = FALSE;
+	m_state = nullptr;
+	m_prev = nullptr;
+	m_next = s_firstLaser;
+	if (s_firstLaser)
+		s_firstLaser->m_prev = this;
+	s_firstLaser = this;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3LaserDraw::~RA3LaserDraw()
+{
+	if (LaserRuntime *r = static_cast<LaserRuntime *>(m_state))
+	{
+		stopBeamSystems(r->beam);
+		delete r;
+	}
+	m_state = nullptr;
+	if (m_prev)
+		m_prev->m_next = m_next;
+	else if (s_firstLaser == this)
+		s_firstLaser = m_next;
+	if (m_next)
+		m_next->m_prev = m_prev;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LaserDraw::doDrawModule(const Matrix3D *transformMtx)
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot)
+{
+	if (!m_state)
+		m_state = new LaserRuntime;
+	LaserRuntime &r = *static_cast<LaserRuntime *>(m_state);
+	if (!r.resolved)
+	{
+		r.resolved = true;
+		readLaser(getRA3ModelDrawModuleData(), r.look);
+	}
+	if (!r.look.valid || laserId != r.look.laserStateId)
+		return;
+	stopBeamSystems(r.beam);
+	Beam &b = r.beam;
+	b.on = true;
+	b.wslot = wslot;
+	b.victim = victim;
+	b.target = target;
+	b.start = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	b.end = b.start + (frames ? frames : 1);
+	b.overShoot = overShoot;
+	if (logBeams())
+	{
+		fprintf(stderr, "[ra3beams] laser %d of %s (slot %d) lit for %u frames to %.0f %.0f %.0f\n", laserId,
+		        getDrawable() ? getDrawable()->getTemplate()->getName().str() : "?", (int)wslot, frames, target.x, target.y, target.z);
+		fflush(stderr);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LaserDraw::renderAll(CameraClass *camera)
+{
+	if (!camera || !s_firstLaser || !RA3Render::ready() || !TheGameLogic)
+		return;
+	RA3Render::View view;
+	bool viewMade = false;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (RA3LaserDraw *d = s_firstLaser; d; d = d->m_next)
+	{
+		LaserRuntime *r = static_cast<LaserRuntime *>(d->m_state);
+		if (!r || !r->beam.on)
+			continue;
+		Beam &b = r->beam;
+		const Drawable *draw = d->getDrawable();
+		if (now >= b.end || !draw)
+		{
+			stopBeamSystems(b);
+			b.on = false;
+			continue;
+		}
+		// the ends: the bone; the target (where it is now while it lives), and OverShoot beyond
+		const Coord3D from = weaponOrigin(draw, b.wslot, r->look.originBone);
+		Coord3D to = b.target;
+		if (const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr)
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+		float f[3] = {from.x, from.y, from.z}, t[3] = {to.x, to.y, to.z};
+		const float dx = t[0] - f[0], dy = t[1] - f[1], dz = t[2] - f[2];
+		const float length = sqrtf(dx * dx + dy * dy + dz * dz);
+		if (length > 1e-3f && b.overShoot != 0)
+		{
+			t[0] += dx / length * b.overShoot;
+			t[1] += dy / length * b.overShoot;
+			t[2] += dz / length * b.overShoot;
+		}
+		Coord3D end;
+		end.x = t[0];
+		end.y = t[1];
+		end.z = t[2];
+		if (!b.systemsMade)
+		{
+			b.systemsMade = true;
+			for (const RA3Particles::Template *s : r->look.endSystems)
+				if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(end)))
+					b.endSystems.push_back(id);
+			for (const RA3Particles::Template *s : r->look.startSystems)
+				if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(from)))
+					b.startSystems.push_back(id);
+		}
+		for (RA3Particles::SystemId id : b.endSystems)
+			RA3Particles::move(id, xformAt(end));
+		for (RA3Particles::SystemId id : b.startSystems)
+			RA3Particles::move(id, xformAt(from));
+		if (draw->isDrawableEffectivelyHidden() || d->m_obscured || length < 1e-3f)
+			continue;
+		// fading in after it lights and out before it goes
+		const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND, left = (b.end - now) / (float)LOGICFRAMES_PER_SECOND;
+		float opacity = 1;
+		if (r->look.fadeIn > 0 && age < r->look.fadeIn)
+			opacity = age / r->look.fadeIn;
+		if (r->look.fadeOut > 0 && left < r->look.fadeOut)
+			opacity = std::min(opacity, left / r->look.fadeOut);
+		if (!viewMade)
+		{
+			viewMade = true;
+			RA3TerrainRender::makeView(camera, view);
+			view.time = GetTickCount() / 1000.0f;
+		}
+		const bool drawn = drawBeam(r->look, f, t, opacity, age, view);
+		static int logged = 0;
+		if (logBeams() && logged < 30)
+		{
+			++logged;
+			fprintf(stderr, "[ra3beams] frame %u: laser %d of %s from %.0f %.0f %.0f to %.0f %.0f %.0f, opacity %.2f%s\n", now,
+			        r->look.laserStateId, draw->getTemplate()->getName().str(), f[0], f[1], f[2], t[0], t[1], t[2], opacity,
+			        drawn ? "" : " (cannot be drawn)");
+			fflush(stderr);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LaserDraw::crc( Xfer *xfer )
+{
+	DrawModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LaserDraw::xfer( Xfer *xfer )
+{
+	const XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	DrawModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LaserDraw::loadPostProcess()
+{
+	DrawModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3TracerDraw::RA3TracerDraw( Thing *thing, const ModuleData *moduleData ) : DrawModule( thing, moduleData )
+{
+	m_obscured = FALSE;
+	m_state = nullptr;
+	m_prev = nullptr;
+	m_next = s_firstTracer;
+	if (s_firstTracer)
+		s_firstTracer->m_prev = this;
+	s_firstTracer = this;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3TracerDraw::~RA3TracerDraw()
+{
+	delete static_cast<TracerRuntime *>(m_state);
+	m_state = nullptr;
+	if (m_prev)
+		m_prev->m_next = m_next;
+	else if (s_firstTracer == this)
+		s_firstTracer = m_next;
+	if (m_next)
+		m_next->m_prev = m_prev;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3TracerDraw::doDrawModule(const Matrix3D *transformMtx)
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3TracerDraw::renderAll(CameraClass *camera)
+{
+	if (!camera || !s_firstTracer || !RA3Render::ready() || !TheGameLogic)
+		return;
+	RA3Render::View view;
+	bool viewMade = false;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const DWORD tick = GetTickCount();
+	static std::vector<TracerVertex> vertices;
+	static std::vector<uint16_t> indices;
+	for (RA3TracerDraw *d = s_firstTracer; d; d = d->m_next)
+	{
+		const Drawable *draw = d->getDrawable();
+		const Object *obj = draw ? draw->getObject() : nullptr;
+		if (!obj)
+			continue;
+		if (!d->m_state)
+		{
+			TracerRuntime *r = new TracerRuntime;
+			r->random = 2654435761u * (uint32_t)draw->getID() + 777u;
+			d->m_state = r;
+		}
+		TracerRuntime &r = *static_cast<TracerRuntime *>(d->m_state);
+		if (!r.resolved)
+		{
+			r.resolved = true;
+			readTracer(d->getRA3ModelDrawModuleData(), r.look);
+		}
+		if (!r.look.valid || r.look.engineSlot < 0)
+			continue;
+		const float frames = r.lastTick ? std::min(0.25f, (tick - r.lastTick) / 1000.0f) * CLIENT_FPS : 0.0f;
+		r.lastTick = tick;
+		// a streak for each shot, and more while the weapon keeps firing
+		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)r.look.engineSlot))
+		{
+			const UnsignedInt shot = w->getLastShotFrame();
+			if (shot != r.lastShot && shot != 0 && now - shot < 5)
+				spawnStreak(r, draw, obj);
+			r.lastShot = shot;
+			if (shot != 0 && now - shot <= 9)
+			{
+				r.pending += frames * (r.look.minRate + (r.look.maxRate - r.look.minRate) * r.rand01());
+				for (; r.pending >= 1; r.pending -= 1)
+					spawnStreak(r, draw, obj);
+			}
+			else
+				r.pending = 0;
+		}
+		// flight
+		size_t keep = 0;
+		for (size_t i = 0; i < r.streaks.size(); ++i)
+		{
+			Streak &s = r.streaks[i];
+			const float step = std::min(s.speed * frames, std::max(0.0f, s.maxTravel - s.travel));
+			for (int k = 0; k < 3; ++k)
+				s.pos[k] += s.dir[k] * step;
+			s.travel += step;
+			s.age += frames;
+			if (s.age < s.life && (s.travel < s.maxTravel || s.life > 1e8f))
+				r.streaks[keep++] = s;
+		}
+		r.streaks.resize(keep);
+		if (r.streaks.empty() || draw->isDrawableEffectivelyHidden() || d->m_obscured)
+			continue;
+		if (!viewMade)
+		{
+			viewMade = true;
+			RA3TerrainRender::makeView(camera, view);
+			view.time = tick / 1000.0f;
+		}
+		vertices.clear();
+		indices.clear();
+		for (const Streak &s : r.streaks)
+		{
+			// head where it is, tail behind it (not behind the gun)
+			const float back = std::min(s.length, s.travel);
+			if (back <= 0.5f)
+				continue;
+			const float tail[3] = {s.pos[0] - s.dir[0] * back, s.pos[1] - s.dir[1] * back, s.pos[2] - s.dir[2] * back};
+			float corners[4][3];
+			stripCorners(tail, s.pos, r.look.width, view.eye, corners);
+			const uint16_t first = (uint16_t)vertices.size();
+			for (int c = 0; c < 4; ++c)
+			{
+				TracerVertex v;
+				memcpy(v.position, corners[c], sizeof(v.position));
+				const bool head = c >= 2;
+				v.uv[0] = head ? 1.0f : 0.0f;
+				v.uv[1] = c == 0 || c == 3 ? 0.0f : 1.0f;
+				memcpy(v.color, head ? r.look.head : r.look.tail, sizeof(v.color));
+				vertices.push_back(v);
+			}
+			static const uint16_t QUAD[6] = {0, 1, 2, 0, 2, 3};
+			for (uint16_t k : QUAD)
+				indices.push_back((uint16_t)(first + k));
+		}
+		if (indices.empty())
+			continue;
+		RA3Render::EffectDraw fx;
+		const bool begun = fx.begin("Tracer", r.look.additive ? "Additive" : "Alpha", view);
+		static int logged = 0;
+		if (logBeams() && logged < 20)
+		{
+			++logged;
+			const Streak &s0 = r.streaks.front();
+			fprintf(stderr, "[ra3beams] %s: %u tracers drawn%s; frame %u: one at %.0f %.0f %.0f going %.2f %.2f %.2f, %.0f of %.0f, colour %.2f %.2f %.2f %.2f\n",
+			        draw->getTemplate()->getName().str(), (unsigned)indices.size() / 6, begun ? "" : " (Tracer.fx cannot be drawn)", now,
+			        s0.pos[0], s0.pos[1], s0.pos[2], s0.dir[0], s0.dir[1], s0.dir[2], s0.travel, s0.maxTravel, r.look.head[0],
+			        r.look.head[1], r.look.head[2], r.look.head[3]);
+			fflush(stderr);
+		}
+		if (!begun)
+			continue;
+		fx.define("Fog.IsEnabled", 0);
+		fx.set("FogEnable", 0.0f);
+		if (r.look.texture)
+			fx.texture("Texture_0", RA3Render::assetTexture(r.look.texture));
+		static const RA3Render::Attribute ATTRIBUTES[] = {
+			{"POSITION0", VK8_ATTR_FLOAT3, offsetof(TracerVertex, position)},
+			{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(TracerVertex, uv)},
+			{"COLOR0", VK8_ATTR_FLOAT4, offsetof(TracerVertex, color)},
+		};
+		fx.drawClient(ATTRIBUTES, 3, sizeof(TracerVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+		              (unsigned)indices.size(), 2);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3TracerDraw::crc( Xfer *xfer )
+{
+	DrawModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3TracerDraw::xfer( Xfer *xfer )
+{
+	const XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	DrawModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3TracerDraw::loadPostProcess()
+{
+	DrawModule::loadPostProcess();
+}

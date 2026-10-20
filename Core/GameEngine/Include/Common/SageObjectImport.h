@@ -29,8 +29,9 @@
 //   Behaviors / WeaponSetUpdate          WeaponSet (PRIMARY/SECONDARY/TERTIARY), turret turn/pitch rates
 //   Behaviors / Physics                  Behavior = PhysicsBehavior
 //   Behaviors / DestroyDie               Behavior = DestroyDie
-//   Draws / *Draw (model, turret bones,  Draw = RA3ModelDraw (draws the RA3 model with RA3 shaders)
-//          animation states)
+//   Draws / *Draw (model, turret bones,  Draw = RA3ModelDraw (draws the RA3 model with RA3 shaders;
+//          animation states)              its weapons' launch and FireFX bones, WeaponSlots)
+//   Draws / LaserDraw, TracerModelDraw   Draw = RA3LaserDraw, RA3TracerDraw (beams, tracers)
 //   ArmorSet (no conditions)             ArmorSet -> Armor (below)
 //   LocomotorSet NORMAL                  Locomotor = SET_NORMAL (speed, turn rate, acceleration, ...)
 //   Geometry / Shape                     Geometry, GeometryMajorRadius, ...
@@ -39,8 +40,11 @@
 //   WeaponTemplate                       Weapon: range, aim, delays, clip, speed; one Effect block per
 //                                        nugget (GameLogic/WeaponEffect.h): DamageNugget -> Damage,
 //                                        ProjectileNugget -> ProjectileObject + Warhead (the warhead
-//                                        weapon, imported too), SuppressionNugget, InformTargetNugget
-//   projectile GameObject                Object with DumbProjectileBehavior (straight flight)
+//                                        weapon, imported too), SuppressionNugget, InformTargetNugget,
+//                                        ActivateLaserNugget -> Laser
+//   projectile GameObject                Object with DumbProjectileBehavior: BezierProjectile's curve
+//                                        (heights, indents, sideways drift, following the target);
+//                                        ProjectileUpdate's straight flight at its own speed
 //   DamageType                           the same name: the engine has the RA3 damage types (Damage.h)
 //   ArmorTemplate                        Armor: Default, per-type percentages, Damage/Side/RearDamageScalar
 //

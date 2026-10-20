@@ -951,6 +951,10 @@ void updateScenario()
 			{
 				runCommand(c, t);
 			}
+			catch (ErrorCode ec)
+			{
+				scn("line %d: the command failed with error code 0x%08X", c.line, (unsigned)ec);
+			}
 			catch (...)
 			{
 				scn("line %d: the command failed with an exception", c.line);
@@ -1527,16 +1531,21 @@ void RA3Game::update()
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
 	// RA3_HOLD_CAMERA=1: the view stays on the local player's start position; RA3_HOLD_CAMERA=x,y: on that
-	// point of the map (pictures for tests: the view scrolls when the mouse is at the edge of the window)
+	// point of the map; RA3_HOLD_CAMERA=x,y,zoom: closer (zoom < 1) or further (pictures for tests: the view
+	// scrolls when the mouse is at the edge of the window)
 	const char *hold = getenv("RA3_HOLD_CAMERA");
 	if (TheGlobalData->m_ra3Only && hold && TheTacticalView && TheGameLogic && TheGameLogic->isInGame()
 	    && ThePlayerList && ThePlayerList->getLocalPlayer())
 	{
 		Coord3D at;
-		if (sscanf(hold, "%f,%f", &at.x, &at.y) == 2)
+		Real zoom = 0;
+		const int got = sscanf(hold, "%f,%f,%f", &at.x, &at.y, &zoom);
+		if (got >= 2)
 		{
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 			TheTacticalView->lookAt(&at);
+			if (got == 3 && zoom > 0)
+				TheTacticalView->setZoom(zoom);
 		}
 		else
 		{

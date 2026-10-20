@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）已完成；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）已完成；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,34 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.3：弹道（炮弹和导弹怎么飞、从哪里发射，光束，曳光弹）
+- **飞行**（导入 + 引擎 `DumbProjectileBehavior`）：
+  - 红警 3 的 `BezierProjectile` 就是将军 `DumbProjectileBehavior` 的贝塞尔曲线：两个中间点在连线的 `FirstPercentIndent` / `SecondPercentIndent` 处，高出沿途最高点 `FirstHeight` / `SecondHeight`；目标移动时曲线终点每秒最多跟过去 `FlightPathAdjustDistPerSecond`。导入时照写：高度、百分比、跟踪距离（`Velocity` 类型按 1/5 秒存，乘 5 还原，`DONT_TRACK_TARGET` 为 0）、`ORIENT_TO_FLIGHT_PATH` / `TUMBLE_RANDOMLY` / `DETONATE_CALLS_KILL`。
+  - 引擎新增四个红警 3 字段：`FirstHeightMax`、`SecondHeightMax`（每发在最小、最大高度之间取一个值）、`SidewaysDrift`、`PingPongSidewaysDrift`（曲线向侧面弯，乒乓方式左右交替）。每发的取值由弹体的 ObjectID 算出来，不用逻辑随机数，也不用存档；将军的数据没有这些字段，CRC 不变。
+  - `ProjectileUpdate`：直线炮弹（`StraightLineProjectile`）按 `MuzzleVelocity`、炸弹（`BombProjectile`）按 `TerminalVelocity` 飞，两者都是每逻辑帧的距离。红警 3 的逻辑是每秒 15 帧（武器时间都是 1/15 秒的整数倍：0.07、0.13、0.27 秒），乘 15 写成武器的 `WeaponSpeed`。例如守护者的炮弹 600/秒、启示录的 750/秒。
+  - 武器 `WeaponSpeed` 为 0 时取 `MinWeaponSpeed` 和 `MaxWeaponSpeed` 的中间；读 `ScaleWeaponSpeed`。
+  - 还没读：`Acceleration`（加速）、`MaxDistanceToTravel`、鱼雷的 `FIRE_STRAIGHT_THEN_CURVE`、MIRV 的 `DETONATE_ON_APEX`、`GroundHitFX`、弹跳；一把武器多个 `ProjectileNugget`（MIRV 的 10 枚小火箭、薙刀和阿库拉的扇形鱼雷，只发第一个），交给 R5.4 / R5.9。
+- **发射点**（逻辑读）：
+  - 模型状态的 `WeaponLaunchBone`（武器位类型 + 武器位 ID + 骨骼）是炮弹出膛的位置，`WeaponFireFXBone` 是开火特效的位置。
+  - `DrawModule.h` 新增 `WeaponBoneDrawInterface`（发射点、开火特效、炮管数）；`Drawable` 先问原有的 `ObjectDrawInterface`，再问它。没让 `RA3ModelDraw` 实现 `ObjectDrawInterface`，是因为 `W3DGhostObject`、`W3DProjectedShadow` 会把任何 `ObjectDrawInterface` 直接当成 `W3DModelDraw` 用。
+  - `RA3ModelDraw` 从这个状态的 W3DContainer 的骨架算静止姿势（只读资源，和能不能画、有没有显示无关），给出骨骼的变换和炮塔的两个转轴位置，逻辑再按炮塔角度转过去。多根同名骨骼或"骨骼名 + 01、02…"算多个炮管。
+  - 导入时给每个画模块写 `WeaponSlots = <武器位ID> <武器类型> ...`：引擎的第 n 个武器位是红警 3 的哪把武器。
+  - 开火特效在 `WeaponFireFXBone` 播放：用最近一次画出的姿势（含炮塔转角和动画），没画过就用静止姿势。
+  - 守护者的炮口在 (36, 0, 10.9)，标枪兵的肩扛发射器在 (15.2, -11.1, 11.8)，V4 的火箭在车顶 (-10.8, 0, 34)。
+  - `ra3crc.sh` 新增 `RA3CRC_WINDOWED=1`：第二次开窗口跑。守护者场景开窗口和无界面两次 CRC 相同，逻辑不受画面影响。
+- **光束**（`ActivateLaserNugget`、`LaserState`、`LaserDraw`）：
+  - 武器的 `ActivateLaserNugget` 导入成新的武器效果 `Laser`（`LaserId`、`Lifetime`、`OverShoot`）。命中时通知开火者的画模块（`DrawModule.h` 的 `LaserBeamDrawInterface`），只影响画面。
+  - 新画模块 `RA3LaserDraw`（`RA3BeamDraw.cpp`）：运行时读 GameObject 的 `LaserDraw`（宽度、两张贴图的平铺和滚动、淡入淡出、`FXShader` 常量：`Texture1`、`Texture2`、`ColorEmissive`）和同 ID 的 `LaserState`（起点骨骼 `OriginBoneName`，否则用武器的开火骨骼；两端的粒子系统）。光束是一条朝向镜头的带子，用 `Laser.fx` 画，目标移动时跟着走。
+  - 打包新增 `Laser.fx`、`Tracer.fx`（共 32 个 Effect）。
+  - 问题：光棱坦克的光束起初看不见。它两张贴图横向（U，贴图设成夹边）各以 ±0.2/秒滚动，按游戏开始以来的时间滚动，坐标早已超出 0–1，只采到贴图边上的黑色。改成从光束点亮开始计时。
+- **曳光弹**（`TracerModelDraw`）：新画模块 `RA3TracerDraw`。对应武器每开一枪从武器骨骼射出一条，持续开火时再按每帧 `MinTracersPerFrame`–`MaxTracersPerFrame` 条补充；每条速度、长度、散布角、寿命（帧，1/30 秒）按数据，飞到目标就消失，头尾颜色 `HeadColor` → `TailColor`，用 `Tracer.fx`（`UseAdditiveBlending` 时 `Additive`，否则 `Alpha`）。
+- 光束和曳光弹的 `ObjectStatusValidation` 按单位初始状态判断（老兵版、升级版暂时不显示；状态切换在 R5.7 / R5.9）。
+- **内存池**：两个新画模块要在 `rust/memory` 的池表里登记，否则创建单位时抛异常。顺便把池表测试的数量改成 623（R3.9 加 `RA3FXListNugget` 时没改）。
+- 场景出错时打印错误码；新场景 `projectiles.txt`、`beams.txt`；`RA3_HOLD_CAMERA=x,y,缩放`；诊断变量 `GGC_RA3_BONES`、`GGC_RA3_BEAMS`、`GGC_RA3_TRACER_TEST`、`GGC_RA3_TEXTURE_DUMP`（见 `tools/ra3/README.md`）。
+- **对照**（`bench.sh`，11 个单位）：守护者、标枪兵、锤子、V4、光棱坦克、坦克杀手开火和伤害全部一致。仍不一致的是伤害衰减和散布（无畏舰 125 对 250、天使火箭每发 16 对 20 等，R5.4）和舰船速度（R5.6）。
+- 已知问题：标枪兵的激光瞄准锥（模型里的 `FX_LASER`）一直显示，原版只在激光引导模式显示（R5.9）。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；红警 3 守护者场景两次 CRC 一致（6 项检查通过），开窗口和无界面也一致；`antimask.txt` 2 项通过；4 张地图报告正常。
 
 ### 阶段 R5.2：开火（时间、能打什么、多个武器位同时开火）
 - **开火时间**（导入 + 引擎）：

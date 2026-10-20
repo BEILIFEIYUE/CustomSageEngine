@@ -25,6 +25,8 @@ ENUMS = [
     ('AnimationStateFlag', 'AnimationStateBitFlag'),
     ('WeaponAnti', 'WeaponAntiBitFlags'),
     ('ObjectStatus', 'ObjectStatusBitFlags'),
+    ('BezierProjectileFlag', 'BezierProjectileBitFlag'),
+    ('ProjectileStateMachine', 'ProjectileStateMachineType'),
 ]
 
 

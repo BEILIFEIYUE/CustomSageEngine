@@ -62,6 +62,11 @@ public:
 	KindOfMaskType	m_garrisonHitKillKindofNot;		///< the kind(s) of units that CANNOT be collided with
 	const FXList*		m_garrisonHitKillFX;
 	Real m_flightPathAdjustDistPerFrame;
+	// Red Alert 3's BezierProjectile (SageObjectImport); not set for Generals data
+	Real m_firstHeightMax;			///< when above m_firstHeight, each shot's first height is one between the two
+	Real m_secondHeightMax;			///< the same for the second height
+	Real m_sidewaysDrift;				///< each shot's curve bends sideways by up to this much
+	Bool m_pingPongSidewaysDrift;	///< shots bend to alternate sides
 
 
 	DumbProjectileBehaviorModuleData();

@@ -1,0 +1,23 @@
+# Beams and tracers (R5.3): a Prism tank's beam, a Tankbuster's plasma, a King Oni's eye beams; a Conscript's
+# and a Sickle's tracers.
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); screenshots with
+# VK8_DUMP_FRAMES (RA3_HOLD_CAMERA=1000,1180,0.6); GGC_RA3_BEAMS=1 logs what the beams and tracers read
+# and each beam lit.
+
+0: spawn p me AlliedAntiVehicleVehicleTech3 near start -380 -170 facing 0
+0: spawn tb me JapanAntiVehicleInfantry near start -380 -120 facing 0
+0: spawn ko me JapanAntiVehicleVehicleTech3 near start -400 -70 facing 0
+0: spawn c me SovietAntiInfantryInfantry near start -380 -10 facing 0
+0: spawn sk me SovietAntiInfantryVehicle near start -380 30 facing 0
+0: spawn pp1 enemy SovietPowerPlant near start -250 -150 facing 180
+0: spawn pp2 enemy AlliedPowerPlant near start -250 -60 facing 180
+0: spawn i1 enemy AlliedAntiInfantryInfantry near start -270 10 facing 180
+0: spawn i2 enemy AlliedAntiInfantryInfantry near start -270 30 facing 180
+1: camera p
+20: p attack pp1
+20: tb attack pp1
+20: ko attack pp2
+20: c attack i1
+20: sk attack i2
+every 60: report p tb ko c sk pp1 pp2 i1 i2
+900: quit

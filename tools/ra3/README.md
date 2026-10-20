@@ -1,7 +1,7 @@
 # 红警 3 测试工具
 
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
-- `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。
+- `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。
   - 环境变量 `RA3_UNIT_REPORT=1`（或 `=exit`，报告完直接退出）：游戏把红警 3 数据里三个阵营全部单位和建筑的数值写到 stderr，每个一行 `[ra3unit] <JSON>`（造价、生命、装甲、速度、转向和加速时间、每把武器的射程、弹夹、各段时间、能打什么、伤害），再写它们用到的装甲 `[ra3armor] <JSON>`。
@@ -9,7 +9,12 @@
   - `units.py table`：应有数值表；`units.py bench`：生成测量场景（攻击一座不还手的敌方电厂 20 秒，再往北开 600 再开回来）；`units.py compare`：应有和实测逐项比较。
   - `bench.sh <单位>...`：在设备上一次做完：报告、生成场景、无界面跑（每个单位约 12 秒，`-noFPSLimit` 时逻辑不限速）、比较。
 - 场景 `antimask.txt`（R5.2）：娜塔莎的狙击枪打不了建筑，守护者坦克可以（`RequiredAntiMask`）。
-- `shots.sh`（R3.11）：逐张地图开一局窗口遭遇战，镜头停在出生点，截图并拼成每页 8 张的总览（`build/ra3shots/`，不提交）。测试用环境变量：`RA3_HOLD_CAMERA=1` 镜头停在出生点，`RA3_HOLD_CAMERA=x,y` 停在某一点（不经过镜头限制），`RA3_SCROLL_CAMERA=dx,dy` 每帧按玩家滚动的方式移动镜头（经过镜头限制，用来截地图边缘）。
+- 场景 `projectiles.txt`、`beams.txt`（R5.3）：前者是标枪兵的导弹、守护者和锤子坦克的炮弹、V4 火箭的弧线；后者是光棱坦克、坦克杀手、鬼王的光束，动员兵和镰刀机甲的曳光弹。都在 `map_mp_2_feasel1` 的空地上，配合 `VK8_DUMP_FRAMES` 和 `RA3_HOLD_CAMERA=x,y,缩放`（例如 `990,1180,0.55`，缩放小于 1 拉近）截图。诊断用环境变量：
+  - `GGC_RA3_BONES=1`：每把武器的发射骨骼（状态、武器位、炮管、位置）写进日志；
+  - `GGC_RA3_BEAMS=1`：光束和曳光弹读到的数据（贴图、宽度、`ColorEmissive`、起点骨骼、末端粒子）、每次点亮的光束、每次画的曳光弹；
+  - `GGC_RA3_TRACER_TEST=1`：曳光弹飞到终点后不消失，留在那里方便截图；
+  - `GGC_RA3_TEXTURE_DUMP=<目录>`：把光束用到的贴图存成 .dds。
+- `shots.sh`（R3.11）：逐张地图开一局窗口遭遇战，镜头停在出生点，截图并拼成每页 8 张的总览（`build/ra3shots/`，不提交）。测试用环境变量：`RA3_HOLD_CAMERA=1` 镜头停在出生点，`RA3_HOLD_CAMERA=x,y[,缩放]` 停在某一点（不经过镜头限制），`RA3_SCROLL_CAMERA=dx,dy` 每帧按玩家滚动的方式移动镜头（经过镜头限制，用来截地图边缘）。
 - 场景 `shadows.txt`（R3.10）：两辆守护者坦克和一座电厂放在 `map_mp_2_feasel1` 的空地上，截图检查阴影。`GGC_RA3_SHADOWS=0` 关掉阴影，用来对比。
 - 场景 `fx.txt`、`combat.txt`（R3.9）：前者每 1.5 秒在镜头旁播放坦克开火、坦克被毁、建筑被毁的 FXList（场景命令 `fx <FXList> <位置>`）；后者是两辆守护者对两辆锤子坦克。设置 `GGC_RA3_PARTICLES=1` 时，日志每 2 秒列出所有粒子系统。
 - 场景 `modelstates.txt`（R3.8）：在 `map_mp_2_feasel1` 上摆出建到一半的电厂、不同血量的守护者坦克、正在展开的建造场，配合 `VK8_DUMP_FRAMES` 截图检查模型状态。设置 `GGC_RA3_STATES=1` 时，日志里会记录每次模型状态和动画状态的切换。

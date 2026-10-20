@@ -49,6 +49,7 @@
 #include "W3DDevice/GameClient/Module/W3DTreeDraw.h"
 #include "W3DDevice/GameClient/Module/W3DPropDraw.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "W3DDevice/GameClient/Module/RA3BeamDraw.h"
 
 //-------------------------------------------------------------------------------------------------
 /** Initialize method */
@@ -62,6 +63,8 @@ void W3DModuleFactory::init()
 	// add the specific module templates we need for the draw methods
 	addModule( W3DDefaultDraw );
 	addModule( RA3ModelDraw );
+	addModule( RA3LaserDraw );
+	addModule( RA3TracerDraw );
 	addModule( W3DDebrisDraw );
 	addModule( W3DModelDraw );
 	addModule( W3DLaserDraw );

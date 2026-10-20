@@ -33,6 +33,8 @@
 //   InformTarget  Red Alert 3 InformTargetNugget (read; nothing uses it yet)
 //   FX            an FXList where the shot lands (Red Alert 3: the warhead's FireFX, the impact);
 //                 for the eye only (FXList = name)
+//   Laser         Red Alert 3 ActivateLaserNugget: the shooter's beam of that id (LaserState and
+//                 LaserDraw) to the target for a while; for the eye only (LaserId, Lifetime, OverShoot)
 //
 // In INI, inside a Weapon block:
 //   Effect = Damage

@@ -44,6 +44,14 @@
 // that cast shadows draw their depth into the sun's shadow map
 // (renderShadowCasters, from RA3Shadows).  They are picked with their geometry
 // (pick).
+//
+// The weapons' bones (R5.3): a state's WeaponLaunchBone is where the weapon's
+// projectiles start (getProjectileLaunchOffset, read by the logic: from the
+// model's rest pose, which is the same on every machine, with or without a
+// display), its WeaponFireFXBone where its FireFX plays (handleWeaponFireFX).
+// WeaponSlots says which Red Alert 3 weapon each engine slot is:
+//     WeaponSlots = 1 0 2 0      ; PRIMARY = slot ID 1, PRIMARY_WEAPON; SECONDARY = slot ID 2, PRIMARY_WEAPON
+// Several bones for one weapon, or a bone name with 01, 02... after it, are barrels.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -65,12 +73,17 @@ public:
 	AsciiString m_turretPitchBone;
 	AsciiString m_moveAnimation;
 	AsciiString m_idleAnimation;
+	enum { MAX_WEAPON_SLOTS = 3 };
+	Int m_weaponSlotId[MAX_WEAPON_SLOTS];       ///< the RA3 weapon slot ID of engine slot n
+	Int m_weaponOrdering[MAX_WEAPON_SLOTS];     ///< and the weapon in it (WeaponSlotType: PRIMARY_WEAPON...)
+	Int m_weaponSlotCount;
 
-	RA3ModelDrawModuleData() : m_drawModule(-1) {}
+	RA3ModelDrawModuleData() : m_drawModule(-1), m_weaponSlotCount(0) {}
 	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseWeaponSlots(INI *ini, void *instance, void *store, const void *userData);
 };
 
-class RA3ModelDraw : public DrawModule
+class RA3ModelDraw : public DrawModule, public WeaponBoneDrawInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ModelDraw, "RA3ModelDraw" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ModelDraw, RA3ModelDrawModuleData )
@@ -88,6 +101,16 @@ public:
 	virtual void reactToGeometryChange() override {}
 	virtual Bool isVisible() const override { return m_visibleFrame != 0; }
 
+	virtual WeaponBoneDrawInterface* getWeaponBoneDrawInterface() override { return this; }
+	virtual const WeaponBoneDrawInterface* getWeaponBoneDrawInterface() const override { return this; }
+
+	// WeaponBoneDrawInterface: the weapons' bones
+	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse,
+		Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const override;
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,
+		const Coord3D* victimPos, Real damageRadius) override;
+	virtual Int getBarrelCount(WeaponSlotType wslot) const override;
+
 	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)
 	static void renderPass(CameraClass *camera, RenderPass pass);
@@ -98,9 +121,18 @@ public:
 	static void endFrame();
 	/// the RA3-drawn drawable hit by a ray (start..end), nearest first; fraction along the ray
 	static Drawable *pick(const Vector3 &start, const Vector3 &end, Real *fraction);
+	/// where a weapon's bone of a drawable's RA3 model is now in the world: its WeaponFireFXBone, else its
+	/// WeaponLaunchBone (beams, tracers: client only); false when it has none
+	static Bool weaponBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out);
+	/// where a bone of a drawable's RA3 model is now in the world (by name or "#hash")
+	static Bool boneWorld(const Drawable *draw, const char *bone, Matrix3D &out);
 
 private:
 	void render(const void *view, RenderPass pass);
+	/// the RA3 weapon (slot ID, WeaponSlotType) an engine slot is
+	void ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const;
+	Bool weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const;
+	Bool namedBone(const char *bone, Matrix3D &out) const;
 
 	Matrix3D m_transform;
 	UnsignedInt m_visibleFrame;      ///< render frame it was last in view (0 = never)

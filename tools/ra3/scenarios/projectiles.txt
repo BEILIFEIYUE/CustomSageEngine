@@ -1,0 +1,22 @@
+# Projectiles (R5.3): where they start (WeaponLaunchBone) and how they fly (BezierProjectile arcs,
+# ProjectileUpdate shells).
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); screenshots with
+# VK8_DUMP_FRAMES; GGC_RA3_BONES=1 logs each weapon's launch bone.
+# Javelin soldiers' missiles, a Guardian tank's shells, a V4 launcher's rocket arcing over, a Hammer tank's
+# shells, all at enemy power plants.
+
+0: spawn j1 me AlliedAntiVehicleInfantry near start -380 -160 facing 0
+0: spawn j2 me AlliedAntiVehicleInfantry near start -380 -140 facing 0
+0: spawn g me AlliedAntiVehicleVehicleTech1 near start -380 -100 facing 0
+0: spawn h me SovietAntiVehicleVehicleTech1 near start -380 -60 facing 0
+0: spawn v4 me SovietAntiStructureVehicle near start -560 -20 facing 0
+0: spawn pp1 enemy SovietPowerPlant near start -240 -150 facing 180
+0: spawn pp2 enemy AlliedPowerPlant near start -240 -60 facing 180
+1: camera g
+20: j1 attack pp1
+20: j2 attack pp1
+20: g attack pp1
+20: h attack pp2
+20: v4 attack pp2
+every 60: report j1 g h v4 pp1 pp2
+900: quit

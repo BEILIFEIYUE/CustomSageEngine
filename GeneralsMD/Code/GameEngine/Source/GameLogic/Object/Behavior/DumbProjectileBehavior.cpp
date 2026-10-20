@@ -66,7 +66,11 @@ DumbProjectileBehaviorModuleData::DumbProjectileBehaviorModuleData() :
 	m_secondPercentIndent(0.0f),
 	m_garrisonHitKillCount(0),
 	m_garrisonHitKillFX(nullptr),
-	m_flightPathAdjustDistPerFrame(0.0f)
+	m_flightPathAdjustDistPerFrame(0.0f),
+	m_firstHeightMax(-1e30f),
+	m_secondHeightMax(-1e30f),
+	m_sidewaysDrift(0.0f),
+	m_pingPongSidewaysDrift(FALSE)
 {
 }
 
@@ -93,6 +97,12 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "GarrisonHitKillFX", INI::parseFXList, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_garrisonHitKillFX ) },
 
 		{ "FlightPathAdjustDistPerSecond", INI::parseVelocityReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_flightPathAdjustDistPerFrame ) },
+
+		// Red Alert 3's BezierProjectile (SageObjectImport)
+		{ "FirstHeightMax",				INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_firstHeightMax ) },
+		{ "SecondHeightMax",			INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_secondHeightMax ) },
+		{ "SidewaysDrift",				INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_sidewaysDrift ) },
+		{ "PingPongSidewaysDrift",	INI::parseBool,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_pingPongSidewaysDrift ) },
 
 
 		{ nullptr, nullptr, nullptr, 0 }
@@ -398,6 +408,23 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 }
 
 //-------------------------------------------------------------------------------------------------
+/** A number in [0, 1) that belongs to this projectile. Red Alert 3's BezierProjectile picks each shot's heights
+	* and sideways bend at random; here they come from the projectile's ID, so that they stay the same each time
+	* the path is worked out again (FlightPathAdjustDistPerSecond, a loaded game) and need neither the logic's
+	* random numbers nor anything saved. */
+//-------------------------------------------------------------------------------------------------
+static Real shotFraction( ObjectID id, UnsignedInt salt )
+{
+	UnsignedInt h = (UnsignedInt)id * 0x9E3779B1u + salt * 0x85EBCA77u;
+	h ^= h >> 15;
+	h *= 0x2C1B3C6Du;
+	h ^= h >> 12;
+	h *= 0x297A2D39u;
+	h ^= h >> 15;
+	return (Real)(h & 0xFFFFFFu) / (Real)0x1000000u;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 {
@@ -435,8 +462,33 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 	// Z's are determined using the highest intervening height so they won't hit hills, low end bounded by current Zs
 	highestInterveningTerrain = max( highestInterveningTerrain, controlPoints[0].z );
 	highestInterveningTerrain = max( highestInterveningTerrain, controlPoints[3].z );
-	controlPoints[1].z = highestInterveningTerrain + d->m_firstHeight;
-	controlPoints[2].z = highestInterveningTerrain + d->m_secondHeight;
+	Real firstHeight = d->m_firstHeight;
+	Real secondHeight = d->m_secondHeight;
+	// Red Alert 3: this shot's heights between the minimum and the maximum, and its sideways bend
+	const ObjectID shot = getObject()->getID();
+	if( d->m_firstHeightMax > d->m_firstHeight )
+		firstHeight += shotFraction( shot, 1 ) * (d->m_firstHeightMax - d->m_firstHeight);
+	if( d->m_secondHeightMax > d->m_secondHeight )
+		secondHeight += shotFraction( shot, 2 ) * (d->m_secondHeightMax - d->m_secondHeight);
+	if( d->m_sidewaysDrift != 0.0f )
+	{
+		const Real across = sqrt( targetVector.X * targetVector.X + targetVector.Y * targetVector.Y );
+		if( across > 0.0f )
+		{
+			Real drift = d->m_sidewaysDrift * (0.5f + 0.5f * shotFraction( shot, 3 ));
+			const Bool left = d->m_pingPongSidewaysDrift ? ((UnsignedInt)shot & 1u) != 0 : shotFraction( shot, 4 ) < 0.5f;
+			if( !left )
+				drift = -drift;
+			const Real dx = -targetVector.Y / across * drift;
+			const Real dy = targetVector.X / across * drift;
+			controlPoints[1].x += dx;
+			controlPoints[1].y += dy;
+			controlPoints[2].x += dx;
+			controlPoints[2].y += dy;
+		}
+	}
+	controlPoints[1].z = highestInterveningTerrain + firstHeight;
+	controlPoints[2].z = highestInterveningTerrain + secondHeight;
 
 	// With four control points, we have a curve.  We will decide how many frames we want to take to get to the target,
 	// and fill our vector with those curve points.

@@ -153,6 +153,16 @@ std::string moduleName(uint32_t typeHash)
 	return hex(typeHash);
 }
 
+/// the weapon slots line of the draw modules (RA3ModelDraw WeaponSlots), filled in once the weapon set is known
+const char *const WEAPON_SLOTS_LINE = "@WEAPONSLOTS@\n";
+
+void fillWeaponSlots(std::string &s, const std::string &line)
+{
+	const std::string key = WEAPON_SLOTS_LINE;
+	for (size_t at = s.find(key); at != std::string::npos; at = s.find(key, at + line.size()))
+		s.replace(at, key.size(), line);
+}
+
 /// RA3 damage types are engine damage types (Damage.h): the same name
 const char *damageType(int ra3)
 {
@@ -208,6 +218,7 @@ private:
 	std::string weapon(const Asset &w, int depth = 0);
 	std::string fxList(const Asset &fx);
 	std::string projectile(const Asset &go);
+	float projectileSpeed(const Asset &go);
 	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
 	std::string modelDraw(const TokenObject &t);
 	std::string sounds(const TokenObject &t);
@@ -255,6 +266,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	damageOf(w, damage, radius, dtype, death, 0);   // the direct damage, for the AI's estimates
 
 	std::string effects, projectileName;
+	const Asset *projectileAsset = nullptr;
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
 		if (n.isType("DamageNugget"))
@@ -272,7 +284,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 			const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate");
 			const Asset *pr = ref(n, "ProjectileTemplate", "GameObject");
 			if (pr && projectileName.empty())
+			{
 				projectileName = projectile(*pr);
+				projectileAsset = pr;
+			}
 			else if (pr)
 				res.skipped.push_back(std::string(w.name) + ": a second ProjectileNugget (one projectile per weapon)");
 			if (wh)
@@ -288,6 +303,16 @@ std::string Importer::weapon(const Asset &w, int depth)
 		}
 		else if (n.isType("InformTargetNugget"))
 			effects += "  Effect = InformTarget\n  End\n";
+		else if (n.isType("ActivateLaserNugget"))
+		{
+			// the shooter's beam of that id (its LaserState and LaserDraw: RA3LaserDraw) for Lifetime
+			effects += "  Effect = Laser\n";
+			effects += "    LaserId = " + std::to_string(n.getInt("LaserId")) + "\n";
+			effects += "    Lifetime = " + num(roundf(n.getFloat("Lifetime", 1) * 1000)) + "\n";
+			if (n.getFloat("OverShootDistance") != 0)
+				effects += "    OverShoot = " + num(n.getFloat("OverShootDistance")) + "\n";
+			effects += "  End\n";
+		}
 		else
 			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
 	}
@@ -328,7 +353,20 @@ std::string Importer::weapon(const Asset &w, int depth)
 	s += "  AcceptableAimDelta = " + num(aim) + "\n";
 	s += std::string("  DamageType = ") + damageType(dtype) + "\n";
 	s += std::string("  DeathType = ") + deathType(death) + "\n";
-	s += "  WeaponSpeed = " + num(t.getFloat("WeaponSpeed", 999999)) + "\n";
+	// the projectile's speed (R5.3): WeaponSpeed, or when it is 0 a speed between MinWeaponSpeed and
+	// MaxWeaponSpeed (here the middle); a projectile that moves itself (ProjectileUpdate) flies at its own speed
+	float speed = t.getFloat("WeaponSpeed", 99999);
+	if (speed <= 0)
+		speed = (t.getFloat("MinWeaponSpeed", 99999) + t.getFloat("MaxWeaponSpeed", 99999)) / 2;
+	if (const Asset *pr = projectileAsset)
+		if (const float own = projectileSpeed(*pr))
+			speed = own;
+	s += "  WeaponSpeed = " + num(speed > 0 ? speed : 99999) + "\n";
+	if (t.getBool("ScaleWeaponSpeed") && t.has("MinWeaponSpeed"))
+	{
+		s += "  ScaleWeaponSpeed = Yes\n";
+		s += "  MinWeaponSpeed = " + num(t.getFloat("MinWeaponSpeed")) + "\n";
+	}
 	if (!projectileName.empty())
 		s += "  ProjectileObject = " + projectileName + "\n";
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
@@ -401,9 +439,46 @@ std::string Importer::fxList(const Asset &fx)
 	return name;
 }
 
-// A RA3 projectile (a GameObject with ProjectileUpdate) becomes an engine projectile that
-// flies to the target (DumbProjectileBehavior) and detonates there; the firing weapon's
-// effects (its warhead) then run.
+// Red Alert 3 logic frames a second: the speeds of ProjectileUpdate are per logic frame (weapon firing times
+// are multiples of 1/15 s: 0.07, 0.13, 0.27 s)
+const float RA3_LOGIC_FPS = 15.0f;
+// values of the type Velocity are stored per 1/5 s (tools/sage/decode.py, checked against source XML)
+const float RA3_VELOCITY_SCALE = 5.0f;
+
+/// a projectile's own speed (distance a second), when its module moves it (ProjectileUpdate); else 0 (BezierProjectile
+/// flies at the firing weapon's speed)
+float Importer::projectileSpeed(const Asset &go)
+{
+	for (const TokenObject &m : TokenObject::root(go).list("Behaviors"))
+	{
+		if (!m.isType("ProjectileUpdate"))
+			continue;
+		const TokenObject move = m.object("Movement");
+		if (move.isType("ProjectileMoveInStraightLine"))
+			return move.getFloat("MuzzleVelocity") * RA3_LOGIC_FPS;
+		if (move.isType("ProjectileMoveToGround"))     // falls from InitialSpeed with Acceleration up to TerminalVelocity
+		{
+			const float v = move.getFloat("TerminalVelocity", move.getFloat("InitialSpeed"));
+			return v * RA3_LOGIC_FPS;
+		}
+	}
+	return 0;
+}
+
+// A RA3 projectile (a GameObject with BezierProjectile or ProjectileUpdate) becomes an engine projectile that
+// flies to the target (DumbProjectileBehavior) and detonates there; the firing weapon's effects (its warhead)
+// then run. The flight (R5.3):
+//  - BezierProjectile: a Bezier curve from the launcher to the target. Its two inner points are FirstPercentIndent
+//    and SecondPercentIndent of the way along, FirstHeight and SecondHeight above the highest point between (each
+//    shot a height between ...HeightMin and ...HeightMax); the curve follows a target that moves by up to
+//    FlightPathAdjustDistPerSecond; SidewaysDrift bends it sideways (PING_PONG_SIDEWAYS_DRIFT: shots alternate
+//    sides). It flies at the weapon's speed. The engine's DumbProjectileBehavior is the same flight (Generals'
+//    code was its origin); the random heights and the bend are its RA3 fields.
+//  - ProjectileUpdate: StraightLineProjectile (shells: straight at MuzzleVelocity) or BombProjectile (bombs:
+//    falling up to TerminalVelocity); here a straight flight at that speed (projectileSpeed), that keeps on the
+//    target.
+// Not read yet: Acceleration (the speed is the weapon's from the start), MaxDistanceToTravel,
+// FIRE_STRAIGHT_THEN_CURVE (torpedoes), DETONATE_ON_APEX (the MIRV), GroundHitFX, the bounces.
 std::string Importer::projectile(const Asset &go)
 {
 	const std::string name = go.instanceName();
@@ -429,22 +504,64 @@ std::string Importer::projectile(const Asset &go)
 	}
 	s += "  Body = ActiveBody ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
 	s += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
-	bool flies = false;
+	std::string flight;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
-		if (m.isType("ProjectileUpdate"))
-			flies = true;
+		if (m.isType("BezierProjectileBehavior") && flight.empty())
+		{
+			const std::vector<uint32_t> flags = m.getFlags("Flags", BezierProjectileFlagWords);
+			auto flag = [&](const char *f) { return flagSet(flags, enumValue(BezierProjectileFlagNames, f)); };
+			// a height, or a range of heights (FirstHeightMin / FirstHeightMax)
+			auto height = [&](const char *which, std::string &out)
+			{
+				const std::string h = which;
+				if (!m.has((h + "HeightMin").c_str()) && !m.has((h + "HeightMax").c_str()))
+				{
+					out += "    " + h + "Height = " + num(m.getFloat((h + "Height").c_str())) + "\n";
+					return;
+				}
+				const float lo = m.getFloat((h + "HeightMin").c_str()), hi = m.getFloat((h + "HeightMax").c_str());
+				out += "    " + h + "Height = " + num(std::min(lo, hi)) + "\n";
+				if (hi != lo)
+					out += "    " + h + "HeightMax = " + num(std::max(lo, hi)) + "\n";
+			};
+			height("First", flight);
+			height("Second", flight);
+			flight += "    FirstPercentIndent = " + num(m.getFloat("FirstPercentIndent") * 100) + "%\n";
+			flight += "    SecondPercentIndent = " + num(m.getFloat("SecondPercentIndent") * 100) + "%\n";
+			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
+			flight += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
+			if (m.getFloat("SidewaysDrift") != 0)
+			{
+				flight += "    SidewaysDrift = " + num(m.getFloat("SidewaysDrift")) + "\n";
+				if (flag("PING_PONG_SIDEWAYS_DRIFT"))
+					flight += "    PingPongSidewaysDrift = Yes\n";
+			}
+			flight += std::string("    OrientToFlightPath = ") + (flag("ORIENT_TO_FLIGHT_PATH") ? "Yes" : "No") + "\n";
+			if (flag("TUMBLE_RANDOMLY"))
+				flight += "    TumbleRandomly = Yes\n";
+			if (flag("DETONATE_CALLS_KILL"))
+				flight += "    DetonateCallsKill = Yes\n";
+		}
+		else if (m.isType("ProjectileUpdate") && flight.empty())
+		{
+			flight += "    FirstHeight = 0\n    SecondHeight = 0\n";
+			flight += "    FirstPercentIndent = 30%\n    SecondPercentIndent = 70%\n";
+			flight += "    FlightPathAdjustDistPerSecond = 1000\n";
+			if (projectileSpeed(go) <= 0)
+				res.notes.push_back(name + ": ProjectileUpdate without a speed, flies at the weapon's");
+		}
 		else if (!m.isType("DestroyDie"))
 			res.skipped.push_back(name + ": Behaviors/" + moduleName(m.type()));
 	}
-	if (!flies)
-		res.notes.push_back(name + ": no ProjectileUpdate, flown in a straight line anyway");
-	// a straight flight (StraightLineProjectile); RA3's arcs are not read yet
-	s += "  Behavior = DumbProjectileBehavior ModuleTag_RA3Projectile\n";
-	s += "    FirstHeight = 0\n    SecondHeight = 0\n";
-	s += "    FirstPercentIndent = 30%\n    SecondPercentIndent = 70%\n";
-	s += "    FlightPathAdjustDistPerSecond = 1000\n";
-	s += "  End\n";
+	if (flight.empty())
+	{
+		res.notes.push_back(name + ": no BezierProjectile or ProjectileUpdate, flown in a straight line");
+		flight = "    FirstHeight = 0\n    SecondHeight = 0\n    FirstPercentIndent = 30%\n    SecondPercentIndent = 70%\n"
+		         "    FlightPathAdjustDistPerSecond = 1000\n";
+	}
+	fillWeaponSlots(s, "");
+	s += "  Behavior = DumbProjectileBehavior ModuleTag_RA3Projectile\n" + flight + "  End\n";
 	s += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 0.01\n  End\n";
 	s += "  Geometry = SPHERE\n  GeometryIsSmall = Yes\n  GeometryMajorRadius = 1\n";
 	s += "End\n\n";
@@ -549,6 +666,18 @@ std::string Importer::modelDraw(const TokenObject &t)
 	for (size_t i = 0; i < draws.size(); ++i)
 	{
 		const TokenObject &d = draws[i];
+		// a beam (LaserDraw) and tracers (TracerModelDraw): drawn by their own modules, which read the
+		// GameObject's draw module and LaserStates at run time (R5.3)
+		const char *beams = d.isType("W3DLaserDraw") ? "RA3LaserDraw" : d.isType("W3DTracerDraw") ? "RA3TracerDraw" : nullptr;
+		if (beams)
+		{
+			out += std::string("  Draw = ") + beams + " ModuleTag_RA3Draw" + std::to_string(i) + "\n";
+			out += "    GameObject = " + hex(t.asset()->instanceId) + "\n";
+			out += "    DrawModule = " + std::to_string(i) + "\n";
+			out += WEAPON_SLOTS_LINE;
+			out += "  End\n";
+			continue;
+		}
 		const std::vector<TokenObject> states = d.list("ModelConditionState");
 		if (states.empty())
 		{
@@ -581,6 +710,7 @@ std::string Importer::modelDraw(const TokenObject &t)
 			s += "    TurretBone = " + turretBone + "\n";
 		if (!pitchBone.empty())
 			s += "    TurretPitchBone = " + pitchBone + "\n";
+		s += WEAPON_SLOTS_LINE;
 		s += "  End\n";
 		out += s;
 	}
@@ -804,11 +934,14 @@ bool Importer::run(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
+		else if (m.isType("LaserState") || m.isType("ConvergingLaserState") || m.isType("SweepingLaserState"))
+			;   // a beam's ends: read by the LaserDraw's RA3LaserDraw (the sweeps of the last two: not yet)
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
 	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
 	std::string weaponSet, turret, independent, controlled;
+	std::string slotMap;        // for the draw modules: engine slot n is RA3 slot <ID> weapon <Ordering>
 	int used = 0;
 	for (size_t k = 0; k < ra3Slots.size(); ++k)
 	{
@@ -822,6 +955,7 @@ bool Importer::run(const Asset &go)
 				continue;
 			}
 			weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weapon(*rs.weapons[i].second) + "\n";
+			slotMap += " " + std::to_string(rs.id) + " " + std::to_string(rs.weapons[i].first);
 			if (k > 0)
 				independent += std::string(independent.empty() ? "" : " ") + SLOTS[used];
 			if (rs.turret)
@@ -935,6 +1069,8 @@ bool Importer::run(const Asset &go)
 		for (const TokenObject &m : t.list(list))
 			res.skipped.push_back(std::string(list) + "/" + moduleName(m.type()));
 	s += "End\n\n";
+	// which RA3 weapon each engine slot is, for the bones of the draw modules (launch, FireFX)
+	fillWeaponSlots(s, slotMap.empty() ? std::string() : "    WeaponSlots =" + slotMap + "\n");
 	res.objectIni = s;
 	return true;
 }

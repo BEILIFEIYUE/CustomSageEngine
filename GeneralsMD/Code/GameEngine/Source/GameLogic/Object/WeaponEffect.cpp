@@ -25,7 +25,9 @@
 #include "GameLogic/WeaponEffect.h"
 
 #include "Common/INI.h"
+#include "Common/DrawModule.h"
 #include "Common/Player.h"
+#include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/UpdateModule.h"
@@ -230,6 +232,60 @@ public:
 	}
 };
 
+// --- Laser: Red Alert 3 ActivateLaserNugget: the shooter's beam of that id, to the target ----------
+class LaserEffect : public WeaponEffect
+{
+public:
+	Int m_laserId = 0;
+	UnsignedInt m_lifetime = 0;     ///< logic frames
+	Real m_overShoot = 0;
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "LaserId",   INI::parseInt,                    nullptr, offsetof( LaserEffect, m_laserId ) },
+			{ "Lifetime",  INI::parseDurationUnsignedInt,    nullptr, offsetof( LaserEffect, m_lifetime ) },
+			{ "OverShoot", INI::parseReal,                   nullptr, offsetof( LaserEffect, m_overShoot ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Laser"; }
+
+	// (an effect for the eye: the shooter's draw modules show the beam; no game state changes)
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		Drawable *draw = source ? source->getDrawable() : nullptr;
+		if (!draw)
+			return;
+		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		Coord3D target;
+		if (victim)
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), target);
+		else if (hit.pos)
+			target = *hit.pos;
+		else
+			return;
+		// the slot of the weapon that fired (the beam starts at its bone)
+		WeaponSlotType wslot = PRIMARY_WEAPON;
+		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		{
+			const Weapon *w = source->getWeaponInWeaponSlot((WeaponSlotType)i);
+			if (w && w->getTemplate() == hit.weapon)
+			{
+				wslot = (WeaponSlotType)i;
+				break;
+			}
+		}
+		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
+				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot);
+	}
+};
+
 // --- read but not acted on yet --------------------------------------------------------------------
 class SuppressionEffect : public WeaponEffect
 {
@@ -289,6 +345,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<FXEffect>(ini);
 	if (stricmp(type, "InformTarget") == 0)
 		return parseInto<InformTargetEffect>(ini);
+	if (stricmp(type, "Laser") == 0)
+		return parseInto<LaserEffect>(ini);
 	if (stricmp(type, "Standard") == 0)
 	{
 		static const FieldParse none[] = { { nullptr, nullptr, nullptr, 0 } };

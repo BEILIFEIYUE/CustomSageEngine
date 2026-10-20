@@ -51,6 +51,8 @@ class DebrisDrawInterface;
 class TracerDrawInterface;
 class RopeDrawInterface;
 class LaserDrawInterface;
+class WeaponBoneDrawInterface;
+class LaserBeamDrawInterface;
 class FXList;
 enum TerrainDecalType CPP_11(: Int);
 enum ShadowType CPP_11(: Int);
@@ -108,6 +110,11 @@ public:
 	virtual LaserDrawInterface* getLaserDrawInterface() { return nullptr; }
 	virtual const LaserDrawInterface* getLaserDrawInterface() const { return nullptr; }
 
+	virtual WeaponBoneDrawInterface* getWeaponBoneDrawInterface() { return nullptr; }
+	virtual const WeaponBoneDrawInterface* getWeaponBoneDrawInterface() const { return nullptr; }
+
+	virtual LaserBeamDrawInterface* getLaserBeamDrawInterface() { return nullptr; }
+
 };
 inline DrawModule::DrawModule( Thing *thing, const ModuleData* moduleData ) : DrawableModule( thing, moduleData ) { }
 inline DrawModule::~DrawModule() { }
@@ -146,6 +153,28 @@ class LaserDrawInterface
 {
 public:
 	virtual Real getLaserTemplateWidth() const = 0;
+};
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: the weapons' points of a draw module that has no ObjectDrawInterface (Red Alert 3 models,
+	* RA3ModelDraw): where the projectiles start, where the FireFX plays, how many barrels. The Drawable asks
+	* the ObjectDrawInterfaces first. */
+class WeaponBoneDrawInterface
+{
+public:
+	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse, Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const = 0;
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, const Coord3D* victimPos, Real damageRadius) = 0;
+	virtual Int getBarrelCount(WeaponSlotType wslot) const = 0;
+};
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: Red Alert 3 beams. A weapon's ActivateLaserNugget (WeaponEffect Laser) lights the shooter's laser
+	* of that id (its LaserState and LaserDraw: RA3LaserDraw) for a number of logic frames, from the weapon's
+	* bone to the target. For the eye only: nothing comes back to the logic. */
+class LaserBeamDrawInterface
+{
+public:
+	virtual void activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot) = 0;
 };
 
 //-------------------------------------------------------------------------------------------------

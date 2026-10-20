@@ -670,6 +670,13 @@ Bool Drawable::getProjectileLaunchOffset(WeaponSlotType wslot, Int specificBarre
 		if (di && di->getProjectileLaunchOffset(m_conditionState, wslot, specificBarrelToUse, launchPos, tur, turretRotPos, turretPitchPos))
 			return true;
 	}
+	// OpenCNC: Red Alert 3 models
+	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
+	{
+		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
+		if (wi && wi->getProjectileLaunchOffset(m_conditionState, wslot, specificBarrelToUse, launchPos, tur, turretRotPos, turretPitchPos))
+			return true;
+	}
 	return false;
 }
 
@@ -4294,6 +4301,13 @@ Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse,
 		if (di && di->handleWeaponFireFX(wslot, specificBarrelToUse, fxl, weaponSpeed, victimPos, damageRadius))
 			return true;
 	}
+	// OpenCNC: Red Alert 3 models
+	for (DrawModule** dm = getDrawModules(); *dm; ++dm)
+	{
+		WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
+		if (wi && wi->handleWeaponFireFX(wslot, specificBarrelToUse, fxl, weaponSpeed, victimPos, damageRadius))
+			return true;
+	}
 	return false;
 }
 
@@ -4304,6 +4318,14 @@ Int Drawable::getBarrelCount(WeaponSlotType wslot) const
 	{
 		const ObjectDrawInterface* di = (*dm)->getObjectDrawInterface();
 		Int count = di ? di->getBarrelCount(wslot) : 0;
+		if (count != 0)
+			return count;
+	}
+	// OpenCNC: Red Alert 3 models
+	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
+	{
+		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
+		Int count = wi ? wi->getBarrelCount(wslot) : 0;
 		if (count != 0)
 			return count;
 	}
