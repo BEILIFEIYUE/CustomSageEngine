@@ -380,7 +380,9 @@ Real SpecialPowerModule::getPercentReady() const
 Bool SpecialPowerModule::startsReady() const
 {
 #if RETAIL_COMPATIBLE_CRC
-	return false;
+	// (OpenCNC: Red Alert 3's abilities are ready from the start, AvailableAtStart)
+	if (!TheGlobalData->m_ra3Only)
+		return false;
 #endif
 
 	const SpecialPowerModuleData* modData = getSpecialPowerModuleData();

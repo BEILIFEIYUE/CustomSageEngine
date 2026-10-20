@@ -273,7 +273,7 @@ protected:
 
 	void pruneDeadWanters();
 
-	/// (OpenCNC, Red Alert 3, R5.8) a passenger got in or out: the weapon set flag RA3_CONTAINER_OCCUPIED, the
+	/// (OpenCNC, Red Alert 3, R5.8) a passenger got in or out: the status CONTAINER_OCCUPIED for its weapons, the
 	/// PassengerUpgrades
 	void ra3PassengersChanged( Object *rider, Bool entered );
 

@@ -56,6 +56,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -1145,8 +1146,8 @@ UpdateSleepTime AIUpdateInterface::update()
 		const Coord3D *pos = obj->getPosition();
 		const Real RA3_SUBMERGED_DEPTH = 10.0f;	// as WeaponSet's getVictimAntiMask
 		const Bool submerged = obj->getHeightAboveTerrain() < -RA3_SUBMERGED_DEPTH && TheTerrainLogic->isUnderwater(pos->x, pos->y);
-		obj->setRA3WeaponSetFlag(WEAPONSET_RA3_SUBMERGED, submerged);
-		obj->setRA3WeaponSetFlag(WEAPONSET_RA3_SURFACED, !submerged);
+		RA3WeaponStatuses::set(obj, "SUBMERGED", submerged);
+		RA3WeaponStatuses::set(obj, "SURFACED", !submerged);
 	}
 
 #ifdef ALLOW_DEMORALIZE

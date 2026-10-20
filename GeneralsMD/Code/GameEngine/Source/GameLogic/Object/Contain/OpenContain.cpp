@@ -51,6 +51,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/OpenContain.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -842,8 +843,8 @@ void OpenContain::onContaining( Object *rider, Bool wasSelected )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R5.8): who is inside. The weapon set flag RA3_CONTAINER_OCCUPIED while anyone is (Red Alert 3's
-	* CONTAINER_OCCUPIED status: the IFV's own launchers stop), and the upgrades the PassengerUpgrades give while a
+/** OpenCNC (Red Alert 3, R5.8): who is inside. The status CONTAINER_OCCUPIED for its weapons while anyone is
+	* (RA3WeaponStatuses: the IFV's own launchers stop), and the upgrades the PassengerUpgrades give while a
 	* passenger they take is inside (its SecondaryObjectListenerModule: the IFV's weapon by who that is). */
 //-------------------------------------------------------------------------------------------------
 void OpenContain::ra3PassengersChanged( Object *rider, Bool entered )
@@ -851,7 +852,7 @@ void OpenContain::ra3PassengersChanged( Object *rider, Bool entered )
 	if (!TheGlobalData->m_ra3Only)
 		return;
 	Object *us = getObject();
-	us->setRA3WeaponSetFlag(WEAPONSET_RA3_CONTAINER_OCCUPIED, getContainCount() > 0);
+	RA3WeaponStatuses::set(us, "CONTAINER_OCCUPIED", getContainCount() > 0);
 	if (!rider)
 		return;
 	for (const OpenContainModuleData::PassengerUpgrade &pu : getOpenContainModuleData()->m_passengerUpgrades)

@@ -29,9 +29,9 @@
 //   RA3AttributeModifierUpgrade    Red Alert 3's AttributeModifierUpgrade: that AttributeModifier on the object
 //                                  (RA3AttributeModifierPool), for as long as it lasts (0: for good).
 //     AttributeModifier = AttributeMod_AlliedHighTechnologyAttribute
-//   RA3StatusBitsUpgrade           Red Alert 3's StatusBitsUpgrade: sets and clears statuses (Red Alert 3's names). One
-//                                  with an engine weapon set flag RA3_<name> (WEAPON_UPGRADED_01..03: the heroic
-//                                  weapons) sets that; else the engine's status of that name, if it has one.
+//   RA3StatusBitsUpgrade           Red Alert 3's StatusBitsUpgrade: sets and clears statuses (Red Alert 3's names): for
+//                                  the object's weapons (RA3WeaponStatuses: WEAPON_UPGRADED_01..03, the heroic weapons),
+//                                  and the engine's status of that name, if it has one.
 //     StatusToSet = WEAPON_UPGRADED_01
 //     StatusToClear = ...
 //   RA3WeaponSetUpgrade            (R5.8) its weapons that need an upgrade (a WeaponSetUpdate's Weapon Upgrade=...): the

@@ -35,6 +35,9 @@
 //   Behaviors / GarrisonContain,         Behavior = GarrisonContain (FirePointBone: PassengerData's BonePrefix, R5.8)
 //               ContestableGarrisonContain
 //   Behaviors / EngineerContain          Behavior = RA3EngineerContain (engineers capture, repair, R5.8)
+//   Behaviors / SpecialPower             Behavior = SpecialAbility (SpecialPowerTemplate: SpecialPower RA3_..., R5.9)
+//   Behaviors / ToggleStatusSpecial-     Behavior = RA3ToggleAbilityUpdate (State = STATUS:... CONDITION:... ARMOR:...
+//               AbilityUpdate                       MODIFIER:... SOUND:..., R5.9)
 //   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
 //               Module
 //   WeaponSetUpdate Weapon Upgrade=...   a weapon set for each such upgrade (RA3_UPGRADE_BIT0..4) and
@@ -100,6 +103,7 @@ struct ImportResult
 	std::string oclIni;             ///< "ObjectCreationList ..." blocks (R5.4)
 	std::string fxListIni;          ///< "FXList ..." blocks: Red Alert 3 FXLists, played by RA3FXList nuggets
 	std::string upgradeIni;         ///< "Upgrade ..." blocks: the upgrades its modules wait for (R5.7)
+	std::string specialPowerIni;    ///< "SpecialPower ..." blocks: its abilities' templates (R5.9)
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
 	std::vector<std::string> notes;
 	bool ok = false;

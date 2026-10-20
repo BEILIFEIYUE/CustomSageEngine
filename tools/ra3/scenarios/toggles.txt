@@ -1,0 +1,52 @@
+# Toggle abilities (R5.9 (1)): Red Alert 3's SpecialPower with a ToggleStatusSpecialAbilityUpdate, as the engine's
+# SpecialPowerModule and RA3ToggleAbilityUpdate. The ability switches to the next state: its statuses (and so the
+# weapons: RA3WeaponStatuses), model conditions, armor set, attribute modifier. A Peacekeeper raises his riot shield
+# (no shotgun, USER_6, AttributeModifier_RiotShield), a Guardian tank its target painter (USER_1), a Hammer tank
+# leaves GENERIC_TOGGLE_STATE (its first state) for the leech beam; and back.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn pk me AlliedAntiInfantryInfantry near start -400 -150 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near start -400 -300 facing 0
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -400 -450 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+5: expect pk weapon RA3_AlliedAntiInfantryInfantryShotgun
+5: expect pk nostatus GENERIC_TOGGLE_STATE
+5: expect pk ready RA3_SpecialPower_ToggleRiotShield
+5: expect gd weapon RA3_AlliedAntiVehicleVehicleTech1Cannon
+5: expect hm status GENERIC_TOGGLE_STATE
+5: expect hm weapon RA3_SovietAntiVehicleVehicleTech1CannonWeapon
+10: pk ability RA3_SpecialPower_ToggleRiotShield
+10: gd ability RA3_SpecialPower_ToggleTargetPainter
+10: hm ability RA3_SpecialPower_ToggleLeechBeam
+11: report pk gd hm
+12: expect pk status GENERIC_TOGGLE_STATE
+12: expect pk noweapon RA3_AlliedAntiInfantryInfantryShotgun
+12: expect pk condition USER_6
+12: expect pk modified AttributeModifier_RiotShield
+12: expect gd weapon RA3_AlliedAntiVehicleVehicleTech1TargetPainter
+12: expect gd noweapon RA3_AlliedAntiVehicleVehicleTech1Cannon
+12: expect gd condition USER_1
+12: expect hm nostatus GENERIC_TOGGLE_STATE
+12: expect hm weapon RA3_SovietAntiVehicleVehicleTech1LeechBeamWeapon
+12: expect hm noweapon RA3_SovietAntiVehicleVehicleTech1CannonWeapon
+# the target painter's toggle reloads for 2 s (60 frames), the riot shield's at once
+13: expect gd notready RA3_SpecialPower_ToggleTargetPainter
+13: expect pk ready RA3_SpecialPower_ToggleRiotShield
+69: expect gd notready RA3_SpecialPower_ToggleTargetPainter
+71: expect gd ready RA3_SpecialPower_ToggleTargetPainter
+# and back
+every 30: report pk gd hm
+300: pk ability RA3_SpecialPower_ToggleRiotShield
+300: gd ability RA3_SpecialPower_ToggleTargetPainter
+300: hm ability RA3_SpecialPower_ToggleLeechBeam
+302: expect pk weapon RA3_AlliedAntiInfantryInfantryShotgun
+302: expect pk nocondition USER_6
+302: expect pk unmodified AttributeModifier_RiotShield
+302: expect gd weapon RA3_AlliedAntiVehicleVehicleTech1Cannon
+302: expect gd nocondition USER_1
+302: expect hm status GENERIC_TOGGLE_STATE
+302: expect hm weapon RA3_SovietAntiVehicleVehicleTech1CannonWeapon
+305: quit

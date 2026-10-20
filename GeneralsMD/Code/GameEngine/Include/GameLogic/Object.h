@@ -100,6 +100,7 @@ class UpgradeTemplate;
 class ObjectHeldHelper;
 class ObjectDisabledHelper;
 class RA3AttributeModifierPool;
+class RA3WeaponStatuses;
 class ObjectSMCHelper;
 class ObjectRepulsorHelper;
 class StatusDamageHelper;
@@ -596,6 +597,8 @@ public:
 	/// (OpenCNC) a Red Alert 3 object's attribute modifiers (RA3AttributeModifierPool sets it); none for Zero Hour's
 	RA3AttributeModifierPool *getRA3AttributeModifierPool() const { return m_ra3AttributeModifiers; }
 	void setRA3AttributeModifierPool(RA3AttributeModifierPool *pool) { m_ra3AttributeModifiers = pool; }
+	RA3WeaponStatuses *getRA3WeaponStatuses() const { return m_ra3WeaponStatuses; }	///< (OpenCNC, R5.9)
+	void setRA3WeaponStatuses(RA3WeaponStatuses *ws) { m_ra3WeaponStatuses = ws; }
 
 	DisabledMaskType getDisabledFlags() const { return m_disabledMask; }
 	Bool isDisabled() const { return m_disabledMask.any(); }
@@ -748,6 +751,7 @@ private:
 
 	DisabledMaskType	m_disabledMask;
 	RA3AttributeModifierPool *m_ra3AttributeModifiers = nullptr;	///< (OpenCNC) getRA3AttributeModifierPool
+	RA3WeaponStatuses *m_ra3WeaponStatuses = nullptr;	///< (OpenCNC) getRA3WeaponStatuses
 	UnsignedInt				m_ra3StandUpFrame = 0;	///< (OpenCNC) setRA3StandUpFrame
 	UnsignedInt				m_disabledTillFrame[ DISABLED_COUNT ];
 

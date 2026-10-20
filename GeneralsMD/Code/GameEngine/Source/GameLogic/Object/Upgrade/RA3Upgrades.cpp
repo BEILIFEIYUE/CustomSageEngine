@@ -26,6 +26,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3Upgrades.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -167,14 +168,8 @@ RA3StatusBitsUpgrade::~RA3StatusBitsUpgrade()
 //-------------------------------------------------------------------------------------------------
 void RA3StatusBitsUpgrade::setStatus(Object *obj, const AsciiString &name, Bool on)
 {
-	AsciiString flagName("RA3_");
-	flagName.concat(name);
-	const Int flag = WeaponSetFlags::getSingleBitFromName(flagName.str());
-	if (flag >= 0)
-	{
-		obj->setRA3WeaponSetFlag((WeaponSetType)flag, on);
-		return;
-	}
+	// (R5.9) for its weapons (RA3WeaponStatuses), and the engine's status of that name if it has one
+	RA3WeaponStatuses::set(obj, name.str(), on);
 	const Int status = ObjectStatusMaskType::getSingleBitFromName(name.str());
 	if (status >= 0)
 		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)status), on);

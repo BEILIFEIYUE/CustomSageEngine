@@ -56,12 +56,14 @@ enum WeaponSetType CPP_11(: Int)
 	WEAPONSET_RIDER6,
 	WEAPONSET_RIDER7,
 	WEAPONSET_RIDER8,
-	WEAPONSET_RA3_SUBMERGED,	// OpenCNC (Red Alert 3): under the sea's surface (AIUpdateInterface sets it; no model condition)
-	WEAPONSET_RA3_SURFACED,		// OpenCNC (Red Alert 3): not under it
-	WEAPONSET_RA3_WEAPON_UPGRADED_01,	// OpenCNC (Red Alert 3): statuses its upgrades set (RA3StatusBitsUpgrade: the heroic weapons)
-	WEAPONSET_RA3_WEAPON_UPGRADED_02,
-	WEAPONSET_RA3_WEAPON_UPGRADED_03,
-	WEAPONSET_RA3_CONTAINER_OCCUPIED,	// OpenCNC (Red Alert 3, R5.8): something is in it (OpenContain)
+	WEAPONSET_RA3_STATUS_1,		// OpenCNC (Red Alert 3, R5.9): a status the object's weapons depend on, each object's own
+	WEAPONSET_RA3_STATUS_2,		// (RA3WeaponStatuses: SUBMERGED, WEAPON_UPGRADED_01, GENERIC_TOGGLE_STATE...)
+	WEAPONSET_RA3_STATUS_3,
+	WEAPONSET_RA3_STATUS_4,
+	WEAPONSET_RA3_STATUS_5,
+	WEAPONSET_RA3_STATUS_6,
+	WEAPONSET_RA3_STATUS_7,
+	WEAPONSET_RA3_STATUS_8,
 	WEAPONSET_RA3_UPGRADE_BIT0,		// OpenCNC (Red Alert 3, R5.8): which of its weapon upgrades it has, 1..31 in binary
 	WEAPONSET_RA3_UPGRADE_BIT1,		// (RA3WeaponSetUpgrade: the IFV's weapon by who is inside)
 	WEAPONSET_RA3_UPGRADE_BIT2,

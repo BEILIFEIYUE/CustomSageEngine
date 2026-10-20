@@ -110,6 +110,24 @@ const char *const MODULE_NAMES[] = {
 	"FireWeaponWhenDeadBehavior", "CrushDie", "SuppressionUpdate", "FreefallUpdate", "EmotionTrackerUpdate",
 	"PassiveAreaEffectBehavior", "CaptureSpecialAbilityUpdate", "InfiltratorContain", "SlaughterHordeContain", "JetAIUpdate",
 	"TransportAIUpdate", "SecondaryObjectListenerModule", "SubObjectsUpgrade",
+	"StructureSellUpdate", "QueueProductionExitUpdate", "WeaponFireSpecialAbilityUpdate", "ReplaceSelfSpecialAbility",
+	"AttachUpdate", "ProductionUpdateInfo", "SpawnBehavior", "TrackDamage", "TrackIncomingWeaponFireBehavior",
+	"SlavedUpdate", "WallBuilderBehavior", "OreMiner", "MonitorSpecialPowerTimerUpdate", "SubStructureStorageBehavior",
+	"AttackAssistResponseBehavior", "AssignSlavesTargetObjectSpecialPower", "OCLSpecialPower", "CommandSetUpgrade",
+	"QueueDock", "SpecialAbilityUpdate", "ActivateModuleSpecialPower", "EjectPassengersSpecialAbilityUpdate",
+	"TechUpgradeReceiver", "StructurePlacementBehavior", "ParkingPlaceBehavior", "LiftObjectUpdate",
+	"AssistedPlacementBehavior", "SpecialDisguiseUpdate", "StealthDetectorUpdate", "MovementSpecialPower",
+	"ParabolicCurveUpdate", "ReturnToProducerSpecialPower", "TechUpgrade", "OCLMonitorUpdate", "AimWeaponBehavior",
+	"SpiderHoleUpdate", "PowerUpgrade", "LoseHealthUpdate", "PrematureDischargeSpecialPower", "HitReactionBehavior",
+	"RecallUnitsSpecialPower", "SubStructureBehavior", "MonitorConditionUpdate", "NotifyWhenAttackingBehavior",
+	"ModelConditionEvaEventSelectorClientBehavior", "TimedOpacityUpdate", "ActivateSpecialPowerOnCreate",
+	"StoreCurrentStateUpdate", "SlaveWatcherBehavior", "InvisibilityBroadcastUpdate", "FireWeaponCollide",
+	"StoreObjectsSpecialPower", "DominateEnemySpecialPower", "OreNode", "AssistedPlacementInfoBehavior",
+	"CircularDamageUpdate", "MagneticEffectUpdate", "AssembleStructureSpecialAbilityUpdate", "ShieldSphereUpdate",
+	"ObjectCreationUpgrade", "SwitchLocomotorUpdate", "ReconstituteStateSpecialAbility",
+	"TeleportStoredObjectsSpecialPower", "RadarBehavior", "ChargeWeaponUpdate", "AudioLoopUpgrade",
+	"LinearDamageUpdate", "TeleportStoredObjectsUpdate", "DieOnProducerDeathUpdate", "GrapplingHookUpdate",
+	"StrafeAreaUpdate",
 };
 
 /// a module container: a list of modules, or a single one
@@ -260,6 +278,7 @@ private:
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
 	std::string upgrade(uint32_t id);
+	std::string specialPower(uint32_t id);
 	std::string upgradeMux(const TokenObject &m);
 	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots,
 	                      const std::string &passengerUpgrades);
@@ -291,6 +310,24 @@ std::string Importer::upgrade(uint32_t id)
 	res.upgradeIni += "  BuildTime = " + num(buildTime) + "\n";
 	res.upgradeIni += "  BuildCost = " + std::to_string(cost) + "\n";
 	res.upgradeIni += "End\n\n";
+	return name;
+}
+
+// (R5.9) a SpecialPowerTemplate (an ability's: its reload time) as an engine SpecialPower. An "Xml" type:
+// tools/sage/layout.py SpecialPowerTemplate (ReloadTime 32, seconds)
+std::string Importer::specialPower(uint32_t id)
+{
+	const Asset *sp = id && opt.find ? opt.find("SpecialPowerTemplate", id) : nullptr;
+	const std::string name = opt.prefix + (sp ? std::string(sp->instanceName()) : "SpecialPower_" + hex(id).substr(1));
+	if (done.count("S:" + name))
+		return name;
+	done.insert("S:" + name);
+	float reload = 0;
+	if (sp && sp->data && sp->size >= 36)
+		memcpy(&reload, sp->data + 32, 4);
+	res.specialPowerIni += "SpecialPower " + name + "\n";
+	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
+	res.specialPowerIni += "End\n\n";
 	return name;
 }
 
@@ -1604,6 +1641,7 @@ std::string Importer::object(const Asset &go)
 	};
 	std::string behaviors, scatter;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
+	int specialPowers = 0, toggles = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -1853,6 +1891,74 @@ std::string Importer::object(const Asset &go)
 				hasContainer = true;
 			}
 		}
+		else if (m.isType("SpecialPower"))
+		{
+			// (R5.9) an ability: the engine's SpecialAbility, a SpecialPowerModule (its reload, ready from the start: AvailableAtStart); what
+			// it does: its update module (UpdateModuleStartsAttack), e.g. RA3ToggleAbilityUpdate
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/SpecialPower (no template)");
+			else
+			{
+				behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += std::string("    UpdateModuleStartsAttack = ") + (m.getBool("UpdateModuleStartsAttack", false) ? "Yes" : "No") + "\n";
+				if (m.getBool("StartsPaused", false))
+					behaviors += "    StartsPaused = Yes\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("ToggleStatusSpecialAbilityUpdate"))
+		{
+			// (R5.9) an ability that switches between states (statuses, model conditions, an armor set, an attribute
+			// modifier): RA3ToggleAbilityUpdate. One state only: it and none
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const std::vector<TokenObject> states = m.list("ToggleState");
+			if (!spId || states.empty())
+				res.skipped.push_back("Behaviors/ToggleStatusSpecialAbilityUpdate (no template or state)");
+			else
+			{
+				behaviors += "  Behavior = RA3ToggleAbilityUpdate ModuleTag_RA3Toggle" + std::to_string(++toggles) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				for (const TokenObject &ts : states)
+				{
+					std::string state;
+					const std::vector<uint32_t> st = ts.getFlags("ObjectStatus", ObjectStatusWords);
+					for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+						if (flagSet(st, e->value))
+							state += std::string(" STATUS:") + e->name;
+					const std::string conditions = flagNames(ts.getFlags("ModelConditions", ModelConditionWords), ModelConditionNames);
+					size_t from = 0;
+					while (from < conditions.size())
+					{
+						size_t to = conditions.find(' ', from);
+						if (to == std::string::npos)
+							to = conditions.size();
+						const std::string c = conditions.substr(from, to - from);
+						from = to + 1;
+						if (!c.empty() && (!opt.knowsModelCondition || opt.knowsModelCondition(c.c_str())))
+							state += " CONDITION:" + c;
+					}
+					if (ts.has("ArmorSet"))
+					{
+						const int armor = ts.getInt("ArmorSet", -1);
+						for (const EnumName *e = ArmorSetNames; e->name; ++e)
+							if (e->value == armor && strcmp(e->name, "INVALID") != 0)
+								state += std::string(" ARMOR:") + e->name;
+					}
+					if (const Asset *am = ref(ts, "AttributeModifier", "AttributeModifier"))
+						state += std::string(" MODIFIER:") + am->instanceName();
+					if (const Asset *snd = ts.getRef("EnterStateSound"))
+						state += std::string(" SOUND:") + snd->instanceName();
+					behaviors += "    State =" + (state.empty() ? std::string(" NONE") : state) + "\n";
+				}
+				if (states.size() == 1)
+					behaviors += "    State = NONE\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("SecondaryObjectListenerModule"))
 		{
 			// (R5.8) with its container (PassengerUpgrade)
@@ -1906,30 +2012,55 @@ std::string Importer::object(const Asset &go)
 		behaviors += scatter + "  End\n";
 	}
 	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
-	// (R5.6) weapons for statuses the object comes into and out of: one engine weapon set for each combination, under
-	// the engine's weapon set flag for each status (AIUpdateInterface sets SUBMERGED / SURFACED: a submarine under the
-	// sea has its dummy weapon, up at the surface its torpedoes; (R5.7) RA3StatusBitsUpgrade sets WEAPON_UPGRADED_*: a
-	// heroic Apocalypse tank's cannon). The other statuses: as the object starts (the toggles: R5.9)
-	static const char *const DYNAMIC_STATUSES[][2] = {{"SUBMERGED", "RA3_SUBMERGED"}, {"SURFACED", "RA3_SURFACED"},
-		{"WEAPON_UPGRADED_01", "RA3_WEAPON_UPGRADED_01"}, {"WEAPON_UPGRADED_02", "RA3_WEAPON_UPGRADED_02"},
-		{"WEAPON_UPGRADED_03", "RA3_WEAPON_UPGRADED_03"}, {"CONTAINER_OCCUPIED", "RA3_CONTAINER_OCCUPIED"}};
-	std::vector<int> dynamicStatuses;  // indices in DYNAMIC_STATUSES that this object's weapons depend on
-	for (size_t d = 0; d < sizeof(DYNAMIC_STATUSES) / sizeof(DYNAMIC_STATUSES[0]); ++d)
+	// (R5.6) weapons for statuses the object comes into and out of: one engine weapon set for each combination. (R5.9) Each
+	// such status the object's weapons depend on has one of the flags RA3_STATUS_1..8 (RA3WeaponStatuses: in the order
+	// listed there): AIUpdateInterface sets SUBMERGED / SURFACED (a submarine under the sea has its dummy weapon, up at
+	// the surface its torpedoes), RA3StatusBitsUpgrade WEAPON_UPGRADED_* (a heroic Apocalypse tank's cannon), OpenContain
+	// CONTAINER_OCCUPIED (the IFV), its toggle abilities their states' statuses (GENERIC_TOGGLE_STATE: the Hammer tank's
+	// cannon or leech beam). The other statuses: as the object starts
+	std::vector<std::string> dynamicNames = {"SUBMERGED", "SURFACED", "WEAPON_UPGRADED_01", "WEAPON_UPGRADED_02",
+	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED"};
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("ToggleStatusSpecialAbilityUpdate"))
+			for (const TokenObject &ts : m.list("ToggleState"))
+			{
+				const std::vector<uint32_t> f = ts.getFlags("ObjectStatus", ObjectStatusWords);
+				for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+					if (flagSet(f, e->value) && std::find(dynamicNames.begin(), dynamicNames.end(), e->name) == dynamicNames.end())
+						dynamicNames.push_back(e->name);
+			}
+	std::vector<std::string> dynamicStatuses;  // those this object's weapons depend on, in their flags' order
+	for (const std::string &name : dynamicNames)
 	{
-		const int bit = enumValue(ObjectStatusNames, DYNAMIC_STATUSES[d][0]);
+		const int bit = enumValue(ObjectStatusNames, name.c_str());
 		bool used = false;
 		for (const TokenObject &m : weaponSetUpdates)
 			for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
 				for (const TokenObject &slot : m.list(slotKind))
 					for (const TokenObject &w : slot.list("Weapon"))
 						for (const char *field : {"ObjectStatus", "ForbiddenObjectStatus"})
-						{
-							const std::vector<uint32_t> f = w.getFlags(field, ObjectStatusWords);
-							if (bit >= 0 && (size_t)bit / 32 < f.size() && (f[bit / 32] >> (bit % 32) & 1))
+							if (flagSet(w.getFlags(field, ObjectStatusWords), bit))
 								used = true;
-						}
-		if (used)
-			dynamicStatuses.push_back((int)d);
+		if (!used)
+			continue;
+		if (dynamicStatuses.size() < 8)
+			dynamicStatuses.push_back(name);
+		else
+			res.skipped.push_back("Weapon status " + name + " (more than 8)");
+	}
+	if (!dynamicStatuses.empty())
+	{
+		std::string list, initial;
+		for (const std::string &name : dynamicStatuses)
+		{
+			list += " " + name;
+			if (flagSet(status, enumValue(ObjectStatusNames, name.c_str())))
+				initial += " " + name;
+		}
+		behaviors += "  Behavior = RA3WeaponStatuses ModuleTag_RA3WeaponStatuses\n    Statuses =" + list + "\n";
+		if (!initial.empty())
+			behaviors += "    Initial =" + initial + "\n";
+		behaviors += "  End\n";
 	}
 	// (R5.8) weapons that need an upgrade (Weapon Upgrade=...): one weapon set more for each, with the flags
 	// RA3_UPGRADE_BIT0..4 of its index (1..31) that RA3WeaponSetUpgrade sets while the object has it (the IFV's
@@ -1965,12 +2096,17 @@ std::string Importer::object(const Asset &go)
 			if (upgradeIndex >> b & 1)
 				conditions += std::string(conditions.empty() ? "" : " ") + "RA3_UPGRADE_BIT" + std::to_string(b);
 		for (size_t d = 0; d < dynamicStatuses.size(); ++d)
+		{
+			// (on in this combination, else off: also one the object starts with)
+			const int bit = enumValue(ObjectStatusNames, dynamicStatuses[d].c_str());
 			if (combo >> d & 1)
 			{
-				const int bit = enumValue(ObjectStatusNames, DYNAMIC_STATUSES[dynamicStatuses[d]][0]);
 				st[bit / 32] |= 1u << (bit % 32);
-				conditions += std::string(conditions.empty() ? "" : " ") + DYNAMIC_STATUSES[dynamicStatuses[d]][1];
+				conditions += std::string(conditions.empty() ? "" : " ") + "RA3_STATUS_" + std::to_string(d + 1);
 			}
+			else
+				st[bit / 32] &= ~(1u << (bit % 32));
+		}
 		const std::vector<RA3Slot> slots = slotsFor(st, comboAll == 0, upgradeIndex ? weaponUpgrades[upgradeIndex - 1] : 0);
 		const bool first = ra3Slots.empty() && !slots.empty();
 		if (first)

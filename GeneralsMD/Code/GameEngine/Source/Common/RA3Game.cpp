@@ -59,6 +59,9 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+#include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -122,7 +125,7 @@ UnsignedInt g_startFrame = 0;
 /// the generated text with line numbers (INI errors give a line number per block)
 void dump(const Sage::ImportResult &r)
 {
-	for (const std::string *t : {&r.upgradeIni, &r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.createdIni, &r.oclIni, &r.objectIni})
+	for (const std::string *t : {&r.upgradeIni, &r.specialPowerIni, &r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.createdIni, &r.oclIni, &r.objectIni})
 	{
 		unsigned n = 0;
 		size_t p = 0;
@@ -301,6 +304,7 @@ void report(UnsignedInt frame)
 //   <unit> enter <unit2>                (gets into a transport or building)
 //   <unit> exit                         (gets out of what it is in)        <unit> evacuate   (lets everyone out)
 //   <unit> kill
+//   <unit> ability <RA3_SpecialPower> [<unit2> | at <x> <y>]   (uses its ability, if it is ready: a toggle, ...)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
 //   anchor <where>                      (from now on "start" in a <where> means that point: a test's place on the map)
@@ -317,6 +321,8 @@ void report(UnsignedInt frame)
 //   expect <unit> inside <unit2> | outside              (in a transport or building, or not)
 //   expect <unit> passengers <|<=|=|>=|> <count>         (how many are in it)
 //   expect <unit> owner me|enemy|neutral
+//   expect <unit> ready | notready <RA3_SpecialPower>    (its ability can be used now)
+//   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
@@ -944,6 +950,26 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "inside" ? in && (!want || in == want) : !in, text);
 			return;
 		}
+		if ((what == "ready" || what == "notready") && w.size() >= 4)
+		{
+			// (R5.9) its ability can be used now
+			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
+			const SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			const bool ready = spm && spm->isReady();
+			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), spm ? "" : " (no such ability)");
+			expectResult(c, spm && (what == "ready" ? ready : !ready), text);
+			return;
+		}
+		if ((what == "status" || what == "nostatus") && w.size() >= 4)
+		{
+			// (R5.9) a status: for its weapons (RA3WeaponStatuses), or the engine's of that name
+			const Int bit = ObjectStatusMaskType::getSingleBitFromName(w[3].c_str());
+			const bool on = RA3WeaponStatuses::isOn(o, w[3].c_str()) ||
+			                (bit >= 0 && o->getStatusBits().test((ObjectStatusTypes)bit));
+			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
+			expectResult(c, what == "status" ? on : !on, text);
+			return;
+		}
 		if ((what == "canenter" || what == "cannotenter") && w.size() >= 4)
 		{
 			// (R5.8) whether that would take it now (its contain's rules: who, how many)
@@ -1134,6 +1160,31 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "kill")
 			{
 				o->kill();
+				continue;
+			}
+			if (w[1] == "ability" && w.size() >= 3)
+			{
+				// (R5.9) uses one of its abilities, if it is ready: at a unit, at a place, or none
+				const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
+				SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+				if (!spm)
+				{
+					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
+					continue;
+				}
+				if (!spm->isReady())
+				{
+					scn("t=%u line %d: %s: %s is not ready", t, c.line, w[0].c_str(), w[2].c_str());
+					continue;
+				}
+				size_t k = 3;
+				Coord3D at;
+				if (w.size() >= 4 && w[3] == "at" && parseWhere(w, k, at))
+					spm->doSpecialPowerAtLocation(&at, 0, 0);
+				else if (Object *target = w.size() >= 4 ? unitByName(w[3]) : nullptr)
+					spm->doSpecialPowerAtObject(target, 0);
+				else
+					spm->doSpecialPower(0);
 				continue;
 			}
 			if (w[1] == "evacuate" && !ai && o->getContain())
@@ -1365,6 +1416,7 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	try
 	{
 		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
+		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		loadIni("RA3:" + name + ".fx", r.fxListIni);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
