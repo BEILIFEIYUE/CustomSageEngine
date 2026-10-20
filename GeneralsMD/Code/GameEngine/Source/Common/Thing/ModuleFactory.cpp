@@ -164,6 +164,7 @@
 #include "GameLogic/Module/RA3FireWeaponCollide.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3PrematureDischargeUpdate.h"
+#include "GameLogic/Module/RA3KillListener.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -606,6 +607,7 @@ void ModuleFactory::init()
 	addModule( RA3FireWeaponCollide );
 	addModule( RA3MagneticEffectUpdate );
 	addModule( RA3PrematureDischargeUpdate );
+	addModule( RA3KillListener );
 
 }
 

@@ -41,6 +41,7 @@
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3SweepDamageUpdate.h"
+#include "GameLogic/Module/RA3KillListener.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -301,6 +302,8 @@ public:
 	WeaponObjectFilter m_filter;
 	std::vector<DamageScalar> m_scalars;
 	Real m_maxHealthFraction = 0;   ///< (R5.10, StripMaxHealthPercentNugget) a part of the victim's full health instead of Amount
+	Real m_healShooter = 0;         ///< (R5.10, LeechHealthDamageNugget) the shooter heals this part of what it takes away
+	Bool m_notifyOnKill = FALSE;    ///< (R5.10, NotifyOwnerOnVictimDeath) the shooter's RA3KillListener hears of what it kills
 	// LineDamage
 	Bool m_line = FALSE;
 	Real m_width = 0;         ///< the line's width
@@ -343,6 +346,8 @@ public:
 			{ "LeadIn",      INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_leadIn ) },
 			{ "LeadOut",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_leadOut ) },
 			{ "MaxHealthPercent", INI::parsePercentToReal,            nullptr,       offsetof( DamageEffect, m_maxHealthFraction ) },
+			{ "HealShooter", INI::parsePercentToReal,                 nullptr,       offsetof( DamageEffect, m_healShooter ) },
+			{ "NotifyOnKill", INI::parseBool,                         nullptr,       offsetof( DamageEffect, m_notifyOnKill ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -368,7 +373,20 @@ public:
 		damageInfo.in.m_sourceID = creditID;
 		damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 		damageInfo.in.m_amount = amount;
+		const Bool wasAlive = !victim->isEffectivelyDead();
 		victim->attemptDamage(&damageInfo);
+		// (R5.10) the Hammer tank's leech beam: the shooter heals by what it took, and hears of what it killed
+		if ((m_healShooter > 0.0f || m_notifyOnKill) && creditID != INVALID_ID)
+		{
+			Object *shooter = TheGameLogic->findObjectByID(creditID);
+			if (shooter && !shooter->isEffectivelyDead())
+			{
+				if (m_healShooter > 0.0f && damageInfo.out.m_actualDamageDealt > 0.0f)
+					shooter->attemptHealing(damageInfo.out.m_actualDamageDealt * m_healShooter, shooter);
+				if (m_notifyOnKill && wasAlive && victim->isEffectivelyDead())
+					RA3KillListener::heardOfKill(shooter, victim);
+			}
+		}
 		if (logDamage())
 		{
 			fprintf(stderr, "[ra3damage] frame %u %s: %s %.0f at %.1f from the %s, %.1f dealt\n", TheGameLogic->getFrame(),

@@ -1,0 +1,25 @@
+# The Hammer tank's leech beam (R5.10 (8)). Its toggle puts it on the beam (LeechHealthDamageNugget: the Damage effect's
+# HealShooter, what it takes away heals the tank; NotifyOwnerOnVictimDeath: NotifyOnKill); a vehicle the beam kills gives
+# it that vehicle's weapon (its SecondaryObjectListenerModule's tuples: RA3KillListener, the upgrade Leech_<weapon>),
+# which it fires next to its cannon once back on it.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -420 0 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near hm 150 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: hm health 50
+6: gt health 10
+every 30: report hm gt
+10: hm ability RA3_SpecialPower_ToggleLeechBeam
+12: expect hm status SWITCHED_WEAPONS
+12: expect hm weapon RA3_SovietAntiVehicleVehicleTech1LeechBeamWeapon
+13: hm attack gt
+240: expect gt dead
+240: expect hm health > 290
+245: hm ability RA3_SpecialPower_ToggleLeechBeam
+250: expect hm status GENERIC_TOGGLE_STATE
+250: expect hm weapon RA3_Leech_AlliedTankCannon
+255: quit

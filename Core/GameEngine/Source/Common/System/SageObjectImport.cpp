@@ -374,7 +374,7 @@ bool Importer::damageOf(const Asset &w, float &damage, float &radius, int &dtype
 	const TokenObject t = TokenObject::root(w);
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
-		if (n.isType("DamageNugget") || n.isType("LineDamageNugget"))
+		if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget"))
 		{
 			damage = n.getFloat("Damage");
 			radius = n.isType("DamageNugget") ? n.getFloat("Radius") : 0.0f;
@@ -464,7 +464,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 						res.notes.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " ForbiddenTargetModelCondition " + e->name + " (not yet)");
 				}
 		}
-		if (n.isType("DamageNugget") || n.isType("LineDamageNugget"))
+		if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget"))
 		{
 			// (R5.4) DamageTaperOff is the damage at the edge of the radius; MinRadius, DamageArc, the nugget's
 			// filter and its DamageScalarDetails; DelayTimeSeconds: in a weapon of its own that the Delayed
@@ -502,6 +502,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
 			e += filterLine;
+			// (R5.10) the Hammer tank's leech beam: the shooter heals by what it takes away, and hears of what it kills
+			if (n.isType("LeechHealthDamageNugget"))
+				e += "    HealShooter = " + num(n.getFloat("PercentDamageToHeal", 1) * 100) + "%\n";
+			if (n.getBool("NotifyOwnerOnVictimDeath"))
+				e += "    NotifyOnKill = Yes\n";
 			for (const TokenObject &sd : n.list("DamageScalarDetails"))
 			{
 				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
@@ -2668,7 +2673,45 @@ std::string Importer::object(const Asset &go)
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
 	if (hasListener && !hasContainer)
-		res.skipped.push_back("Behaviors/SecondaryObjectListenerModule (no container)");
+	{
+		// (R5.10) without a container (the Hammer tank): told of what its weapon killed, the upgrade for it (RA3KillListener)
+		for (const TokenObject &m : t.list("Behaviors"))
+		{
+			if (!m.isType("SecondaryObjectListenerModule"))
+				continue;
+			std::string entries;
+			for (const TokenObject &tu : m.list("ObjectEffectTuple"))
+			{
+				const TokenObject f = tu.object("ObjectFilter");
+				if (!f.valid())
+					continue;
+				const std::string filter = objectFilter(f);
+				for (uint32_t off : tu.valueList("UpgradeSelf"))
+				{
+					const Asset &a = *tu.asset();
+					const uint32_t v = tu.u32At(off);
+					const uint32_t u = v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash("UpgradeTemplate") ? a.refs[v - 1].instanceId : v;
+					if (u)
+						entries += "    Upgrade = " + upgrade(u) + " " + filter + "\n";
+				}
+			}
+			if (entries.empty())
+				continue;
+			behaviors += "  Behavior = RA3KillListener ModuleTag_RA3KillListener\n" + entries;
+			const TokenObject validation = m.object("SelfValidation");
+			if (validation.valid())
+			{
+				const std::string required = flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+				const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!required.empty())
+					behaviors += "    RequiredStatus = " + required + "\n";
+				if (!forbidden.empty())
+					behaviors += "    ForbiddenStatus = " + forbidden + "\n";
+			}
+			behaviors += "  End\n";
+			break;
+		}
+	}
 	if (!scatter.empty() || laserLifetime >= 0)
 	{
 		if (scatter.empty())
