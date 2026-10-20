@@ -52,6 +52,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
@@ -290,14 +291,17 @@ void report(UnsignedInt frame)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   <unit> fire <weapon> <unit2>        (fires an engine weapon, e.g. RA3_<WeaponTemplate>, once at once: no range, no aim)
 //   play <audio event>                  (not tied to a unit)
+//   probe <where>                       (the ground height there, and the water's if it is under water)
 //   fx <Red Alert 3 FXList> <where>     (its particles, sounds, view shakes: for the eye)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
-//   expect <unit> dead | alive | moving | still
+//   expect <unit> dead | alive | moving | still | water | land
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
+//   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
+//   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
 //   measure <unit> [vs <unit2>]         (from now on: its movement, turning, shots and the damage unit2 takes)
 //   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
 //   quit
@@ -540,6 +544,14 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			         (int)o->getDisabledUntil((DisabledType)i) - (int)TheGameLogic->getFrame());
 			disabled += b2;
 		}
+	// the AI's state, its locomotor, whether it has a path (R5.6)
+	if (getenv("RA3_REPORT_AI"))
+		if (const AIUpdateInterface *ai = o->getAI())
+		{
+			disabled += std::string(" AI ") + ai->getCurrentStateName().str();
+			disabled += std::string(" loco ") + (ai->getCurLocomotor() ? ai->getCurLocomotor()->getTemplateName().str() : "-");
+			disabled += ai->isWaitingForPath() ? " WAITING_FOR_PATH" : ai->getPath() ? " PATH" : " NO_PATH";
+		}
 	// attribute modifiers (R5.4)
 	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
 	{
@@ -702,6 +714,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u movie %s", t, w[1].c_str());
 		return;
 	}
+	if (w[0] == "probe" && w.size() >= 2)
+	{
+		// the ground and water heights at a place (where the ships go: R5.6)
+		size_t i = 1;
+		Coord3D pos;
+		if (!parseWhere(w, i, pos))
+		{
+			scn("line %d: probe: no position", c.line);
+			return;
+		}
+		Real waterZ = 0, groundZ = 0;
+		const Bool under = TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &groundZ);
+		scn("t=%u probe %.0f %.0f: ground %.1f%s", t, pos.x, pos.y, TheTerrainLogic->getGroundHeight(pos.x, pos.y),
+		    under ? (" WATER at " + std::to_string((int)waterZ)).c_str() : "");
+		return;
+	}
 	if (w[0] == "fx" && w.size() >= 4)
 	{
 		// a Red Alert 3 FXList at a place (what the weapons and deaths play), for the eye
@@ -833,6 +861,32 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real h = o->getBodyModule()->getHealth();
 			snprintf(text, sizeof(text), "%s health %.1f %s %s", w[1].c_str(), h, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(h, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "water" || what == "land")
+		{
+			// on (or under) the sea, or on land (R5.6)
+			const bool water = TheTerrainLogic->isUnderwater(o->getPosition()->x, o->getPosition()->y) != FALSE;
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "water" ? water : !water, text);
+			return;
+		}
+		if (what == "height" && w.size() >= 5)
+		{
+			// above the ground, or above the sea where there is water (R5.6: the ships at 0, the submarines under it)
+			const Real h = o->getHeightAboveTerrain();
+			snprintf(text, sizeof(text), "%s height %.1f %s %s", w[1].c_str(), h, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(h, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "speed" && w.size() >= 5)
+		{
+			// the mean speed while it moved, units per second, of its measurement so far (measure <unit>)
+			auto it = g_measures.find(w[1]);
+			const Real fps = (Real)LOGICFRAMES_PER_SECOND;
+			const Real v = it != g_measures.end() && it->second.movingFrames ? it->second.moved / (it->second.movingFrames / fps) : 0.0f;
+			snprintf(text, sizeof(text), "%s speed %.2f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "distance" && w.size() >= 6)

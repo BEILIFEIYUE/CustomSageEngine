@@ -2270,6 +2270,10 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 						{
 							Coord3D pos = *getObject()->getPosition();
 							Bool onGround = !getObject()->isAboveTerrain() && getObject()->getLayer() == LAYER_GROUND;
+							// OpenCNC (Red Alert 3): a ship on the sea stays at its height there, not on the sea's floor
+							Real seaZ;
+							if (onGround && m_curLocomotor->getSeaLevelZ(pos.x, pos.y, &seaZ))
+								onGround = FALSE;
 							Real dx = m_finalPosition.x - pos.x;
 							Real dy = m_finalPosition.y - pos.y;
 							Real dSqr = dx*dx+dy*dy;

@@ -69,6 +69,38 @@
 
 ## 2026-10-20
 
+### 阶段 R5.6（一）：碾压、船只和潜艇
+- **碾压**：碾压等级和可被碾压等级改从 `CrusherInfo` 读（原来载具一律 2/2、步兵 0/0）。默认值 0 和 127，127 永远不会被碾压。规则和引擎一样：碾压等级高于对方的可被碾压等级才能压。数据里步兵是 10，坦克是 20，谭雅是 50。
+  - 引擎的 `SquishCollide` 让任何能碾压的单位都能压，所以只给可被碾压等级为 0 的物体导入；其他按等级判断。
+  - 某些模型状态下的额外等级（`ExtraCrushLevels`，鬼王冲锋）还没做。
+- **水上移动方式**：
+  - 红警 3 的 `DEEP_WATER` 表面引擎没有，按水处理。之前薙刀（Naginata）巡洋舰的移动方式被当成陆地的，能开上岸。
+  - `BehaviorZ` 是 `SEA_LEVEL` / `SEA_LEVEL_SMOOTH_Z` 的导入成引擎的 `SEA_LEVEL`，同时导入 `PreferredHeight`：相对水面的高度，潜艇在水下（阿库拉（Akula）−40，帝国小潜艇 JapanNavyScoutShip −25）。
+  - 一个单位 NORMAL 条件的多个移动方式全部导入到一行 `Locomotor = SET_NORMAL a b`。两栖单位（刺鳐 Stingray 等）一个管水、一个管陆地，引擎按所在表面选。
+- **船浮在水上**：引擎原来把水面上的船当成在空中（离海底几十单位高），不给推力，所以船有路径却不动，还会慢慢往下沉。只在红警 3 模式下（`m_ra3Only`）改了四处：
+  - `Object::calculateHeightAboveTerrain`：有水的地方从水面算起。船的高度是 0，潜艇是负数，都不算"在空中"，也不会被当成空中目标。
+  - `Locomotor`：判断是否在空中时同样用水面；`SEA_LEVEL` 把高度定在"水面 + PreferredHeight"（新函数 `Locomotor::getSeaLevelZ`，浅水处不低于地面）。
+  - `PhysicsBehavior`：用这种移动方式、活着的物体，地板是这个高度，不会被重力拉下去。被击沉的船照常下沉（沉船动画在 R5.11）。
+  - `AIUpdate`：船到达目的地时不再把高度设到海底。
+  - 将军回放不进这些分支（CRC 不变，已验证）。混合模式（绝命时刻目录加 `-ra3game`）下船还是不会动，以后需要时再改按物体判断。
+- 场景命令：
+  - `probe <位置>`：地面高度，有水时加水面高度。
+  - `expect <单位> water|land`：在水上还是陆地上。
+  - `expect <单位> height <比较> <值>`：离地面或水面的高度。
+  - `expect <单位> speed <比较> <值>`：`measure` 到目前为止的平均速度。
+  - 环境变量 `RA3_REPORT_AI=1`：`report` 加上 AI 状态、当前移动方式、有没有路径。
+- 新场景：
+  - `crush.txt`：锤子坦克压死维和步兵，压不了谭雅。
+  - `naval.txt`：
+    - 薙刀巡洋舰航速 85（实测 85.3），刺鳐上岸后 50（实测 50.2）。
+    - 船高度 0，阿库拉潜艇 −40。
+    - 薙刀巡洋舰开往内陆时停在离目标最近的水面；刺鳐从海里开上岸到达目标。
+- **已知问题**：红警 3 模式退出游戏时进程以访问违例结束（退出码 139，没有转储）。用 10 月 20 日凌晨的旧版本测过同样如此，不是这一步引入的，另行排查。
+- **验证**：
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致。
+  - `naval.txt` 12 项、`crush.txt` 2 项、`armor.txt` 6 项、`modifiers.txt` 9 项、`ocl.txt` 5 项、`effects.txt` 11 项、`damage.txt` 3 项、`antimask.txt` 2 项全部通过；它们和 `combat.txt`、`projectiles.txt` 各跑两次，CRC 一致。
+  - 137 个单位全部导入；4 张地图正常。
+
 ### 阶段 R5.5：护甲和生命
 - **受损阈值**：红警 3 每个 `ActiveBody` 的 `MaxHealthDamagedPercentage` / `MaxHealthReallyDamagedPercentage` 默认是 66.67% / 33.33%，数据里没有单位改过。所以 RA3Base `GameData.ini` 的全局阈值从 0.7 / 0.35 改成 0.666667 / 0.333333，影响受损外观和重伤减速。
 - **方向伤害**：原有的侧面 / 背面系数（`SideDamageScalar` / `RearDamageScalar`，24 种护甲是 105% / 110%）改按红警 3 的扇区：前后各 45°（原来是 60°）。这一条来自代码审计，原版数据里看不出来，等 IDA 反编译核对。将军的护甲没有方向系数，不受影响。

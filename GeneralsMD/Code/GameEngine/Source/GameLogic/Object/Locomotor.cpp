@@ -1120,6 +1120,10 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	Bool treatAsAirborne = false;
 	Coord3D pos = *obj->getPosition();
 	Real heightAboveSurface = pos.z - TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());
+	// OpenCNC (Red Alert 3): on the sea, the height above the water: the ships float, they do not fly
+	Real seaZ;
+	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
+		heightAboveSurface = pos.z - seaZ;
 
 	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
 	{
@@ -2128,6 +2132,19 @@ void Locomotor::moveTowardsPositionThrust(Object* obj, PhysicsBehavior *physics,
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool Locomotor::getSeaLevelZ(Real x, Real y, Real *z) const
+{
+	if (!TheGlobalData->m_ra3Only || m_template->m_behaviorZ != Z_SEA_LEVEL)
+		return FALSE;
+	Real waterZ, terrainZ;
+	if (!TheTerrainLogic->isUnderwater(x, y, &waterZ, &terrainZ))
+		return FALSE;
+	// not under the sea's floor where the water is shallow
+	*z = max(waterZ + m_preferredHeight, terrainZ);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Real Locomotor::getSurfaceHtAtPt(Real x, Real y)
 {
 	Real ht = 0;
@@ -2335,7 +2352,10 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 			{
 				Coord3D pos = *obj->getPosition();
 				Real waterZ;
-				if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
+				if (getSeaLevelZ(pos.x, pos.y, &waterZ)) {
+					// OpenCNC (Red Alert 3): on the sea at the locomotor's height (the submarines under it)
+					pos.z = waterZ;
+				} else if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
 					pos.z = waterZ;
 				} else {
 					pos.z = TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());

@@ -965,13 +965,19 @@ std::string Importer::locomotor(const Asset &l, float speed)
 	const uint32_t surfaces = l.size >= 8 ? l.u32(4) : 1;
 	const int appearance = l.size >= 104 ? (int)l.u32(100) : 1;
 	const float damagedPct = f(12), turnTime = f(20), turnTimeDamaged = f(24), accelS = f(52), brakeS = f(64);
+	// LocomotorSurface: GROUND, WATER, CLIFF, AIR, RUBBLE as the engine's; DEEP_WATER (the ships': R5.6) is water to the
+	// engine too
 	std::string surf;
 	static const char *const ENGINE_SURFACES[] = {"GROUND", "WATER", "CLIFF", "AIR", "RUBBLE"};
 	for (int bit = 0; bit < 5; ++bit)
-		if (surfaces >> bit & 1)
+		if ((surfaces >> bit & 1) || (bit == 1 && (surfaces >> enumValue(LocomotorSurfaceNames, "DEEP_WATER") & 1)))
 			surf += std::string(surf.empty() ? "" : " ") + ENGINE_SURFACES[bit];
 	if (surf.empty())
 		surf = "GROUND";
+	// BehaviorZ: the ships keep to the sea's surface (SEA_LEVEL, SEA_LEVEL_SMOOTH_Z); the heights of what flies: with the
+	// aircraft (R5.6), till then as on the ground
+	const int behaviorZ = l.size >= 100 ? (int)l.u32(96) : 0;
+	const bool seaLevel = behaviorZ == 1 || behaviorZ == 12;
 	const char *app = enumName(AppearanceNames, appearance);
 	const char *engineApp = "TREADS";
 	if (app)
@@ -997,7 +1003,10 @@ std::string Importer::locomotor(const Asset &l, float speed)
 	s += "  AccelerationDamaged = " + num(accel) + "\n";
 	s += "  Braking = " + num(brake) + "\n";
 	s += "  MinTurnSpeed = " + num(speed * f(68)) + "\n";
-	s += "  ZAxisBehavior = NO_Z_MOTIVE_FORCE\n";
+	s += std::string("  ZAxisBehavior = ") + (seaLevel ? "SEA_LEVEL" : "NO_Z_MOTIVE_FORCE") + "\n";
+	// on the sea: the height under (the submarines) or over the water's surface (Locomotor::getSeaLevelZ)
+	if (seaLevel && f(72) != 0)
+		s += "  PreferredHeight = " + num(f(72)) + "\n";
 	s += std::string("  Appearance = ") + engineApp + "\n";
 	s += "  AccelerationPitchLimit = " + num(f(136) * 180.0f / kPi) + "\n";
 	s += "  PitchStiffness = " + num(f(144)) + "\n";
@@ -1209,10 +1218,22 @@ std::string Importer::object(const Asset &go)
 		s += "  KindOf = " + kinds + "\n";
 	// (the engine has no "UNIT" sorting: everything else is filed as man-made)
 	s += std::string("  EditorSorting = ") + (structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : "MISC_MAN_MADE") + "\n";
-	if (vehicle)
-		s += "  CrusherLevel = 2\n  CrushableLevel = 2\n";
-	else if (infantry)
-		s += "  CrusherLevel = 0\n  CrushableLevel = 0\n";
+	// (R5.6) crushing: CrusherInfo's levels; a crusher crushes what has a lower crushable level (the engine's rule too);
+	// 127, the default, is never crushed. The levels while in some model conditions (ExtraCrushLevels: the King Oni
+	// charging): not yet
+	int crusherLevel = 0, crushableLevel = 127;
+	{
+		const TokenObject ci = t.object("CrusherInfo");
+		auto level = [&](const char *field, int fallback)
+		{
+			const uint32_t off = ci.valid() ? ci.offset(field) : 0;
+			return off ? (int)(int8_t)ci.asset()->data[off] : fallback;
+		};
+		crusherLevel = std::max(0, level("CrusherLevel", 0));
+		crushableLevel = std::max(0, level("CrushableLevel", 127));
+		s += "  CrusherLevel = " + std::to_string(crusherLevel) + "\n";
+		s += "  CrushableLevel = " + std::to_string(crushableLevel) + "\n";
+	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	if (resInfo.valid())
@@ -1261,7 +1282,8 @@ std::string Importer::object(const Asset &go)
 		}
 	}
 
-	// --- locomotor: the NORMAL set (written after the AI module, which owns the locomotor sets) ---
+	// --- locomotor: the NORMAL sets (written after the AI module, which owns the locomotor sets); more than one: an
+	// amphibious unit's, one for the water and one for the land (the engine takes the one for the surface, R5.6) ---
 	std::string locoLine;
 	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
 	for (const TokenObject &ls : t.list("LocomotorSet"))
@@ -1269,9 +1291,10 @@ std::string Importer::object(const Asset &go)
 		if (ls.getInt("Condition", NORMAL) != NORMAL)
 			continue;
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
-			locoLine = "  Locomotor = SET_NORMAL " + locomotor(*l, ls.getFloat("Speed", 30)) + "\n";
-		break;
+			locoLine += " " + locomotor(*l, ls.getFloat("Speed", 30));
 	}
+	if (!locoLine.empty())
+		locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
 
 	// --- weapons and turret (WeaponSetUpdate) ---
 	// Red Alert 3's weapon slots (hardpoints and turrets, by ID) each hold weapons in order (Ordering) and fire
@@ -1409,6 +1432,13 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("LaserScatterUpdate"))
 			laserLifetime = m.getFloat("LaserLifetime", 1);
+		else if (m.isType("SquishCollide"))
+		{
+			// (R5.6) infantry run over: the engine's SquishCollide lets any crusher squash it, so only for those any crusher
+			// may crush (crushable level 0); the others by the levels
+			if (crushableLevel == 0)
+				behaviors += "  Behavior = SquishCollide ModuleTag_RA3Squish\n  End\n";
+		}
 		else if (m.isType("AutoHealBehavior"))
 		{
 			// (R5.5) healing by itself (the engine's AutoHealBehavior); those an upgrade starts (TriggeredBy: the heroic

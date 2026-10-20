@@ -298,6 +298,9 @@ public:
 	Int getAirborneTargetingHeight() const { return m_template->m_airborneTargetingHeight; }
 	Bool getLocomotorWorksWhenDead() const { return m_template->m_locomotorWorksWhenDead; }
 	Bool getStickToGround() const { return m_template->m_stickToGround; }
+	/// OpenCNC (Red Alert 3): where a ship (SEA_LEVEL) keeps on the sea at (x, y): the water's surface and its preferred
+	/// height under or over it (the submarines go under). FALSE when it does not keep to the sea or there is no sea there.
+	Bool getSeaLevelZ(Real x, Real y, Real *z) const;
 	Real getCloseEnoughDist() const { return m_closeEnoughDist; }
 	Bool isCloseEnoughDist3D() const { return getFlag(IS_CLOSE_ENOUGH_DIST_3D); }
 	Bool hasSuspension() const {return m_template->m_hasSuspension;}

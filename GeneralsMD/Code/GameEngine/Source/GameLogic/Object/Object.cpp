@@ -2867,6 +2867,11 @@ Real Object::calculateHeightAboveTerrain() const
 {
 	const Coord3D* pos = getPosition();
 	Real terrainZ = TheTerrainLogic->getLayerHeight( pos->x, pos->y, m_layer );
+	// OpenCNC (Red Alert 3): the height above the surface, the sea's where there is water: what floats on it (the ships)
+	// or goes under it (the submarines) is not in the air
+	Real waterZ;
+	if (TheGlobalData->m_ra3Only && m_layer == LAYER_GROUND && TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ ) && waterZ > terrainZ)
+		terrainZ = waterZ;
 	Real myZ = pos->z;
 	return myZ - terrainZ;
 }

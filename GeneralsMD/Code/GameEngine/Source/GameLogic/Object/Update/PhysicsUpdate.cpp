@@ -37,6 +37,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -754,6 +755,15 @@ UpdateSleepTime PhysicsBehavior::update()
 		if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
 		{
 			groundZ += obj->getCarrierDeckHeight();
+		}
+		// OpenCNC (Red Alert 3): a ship's floor is the sea (the submarines' under its surface); a sunk one goes down
+		if (TheGlobalData->m_ra3Only && obj->getLayer() == LAYER_GROUND && !obj->isEffectivelyDead())
+		{
+			const AIUpdateInterface *ai = obj->getAI();
+			const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+			Real seaZ;
+			if (loco && loco->getSeaLevelZ(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && seaZ > groundZ)
+				groundZ = seaZ;
 		}
 		gotBounceForce = handleBounce(oldPosZ, mtx.Get_Z_Translation(), groundZ, &bounceForce);
 
