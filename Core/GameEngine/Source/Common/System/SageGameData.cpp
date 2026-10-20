@@ -149,6 +149,27 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			out.multiplayer += buf;
 		}
 
+	// --- CameraSettings: +4 DefaultMinHeight, +8 DefaultMaxHeight, +12 DefaultPitchAngle, +16 DefaultYawAngle,
+	// +28 ScrollAmountCutoff, +36 CameraAdjustSpeed, +40..+60 the shake intensities (subtle, normal, strong,
+	// severe, cine extreme, cine insane), +64 MaxShakeIntensity, +68 MaxShakeRange
+	if (const Asset *c = db.find("CameraSettings", "Settings_Camera"))
+		if (c->size >= 72)
+		{
+			auto f = [c](uint32_t off) { float v; memcpy(&v, c->data + off, 4); return v; };
+			GameDataIni::Camera &cam = out.camera;
+			cam.valid = true;
+			cam.minHeight = f(4);
+			cam.maxHeight = f(8);
+			cam.pitch = f(12);
+			cam.yaw = f(16);
+			cam.scrollAmountCutoff = f(28);
+			cam.adjustSpeed = f(36);
+			for (int i = 0; i < 6; ++i)
+				cam.shake[i] = f(40 + 4 * i);
+			cam.maxShakeIntensity = f(64);
+			cam.maxShakeRange = f(68);
+		}
+
 	// --- the starting money of the factions is the default choice
 	if (startMoney)
 	{

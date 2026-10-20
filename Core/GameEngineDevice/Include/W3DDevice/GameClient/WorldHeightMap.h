@@ -341,6 +341,18 @@ public:  // tile and texture info.
 
 
 
+public:  // OpenCNC: what Red Alert 3's terrain renderer reads (RA3/RA3TerrainRender)
+	Short getTileIndexAt(Int ndx) const { return (m_tileNdxes && ndx >= 0 && ndx < m_dataSize) ? m_tileNdxes[ndx] : 0; }
+	Short getBlendIndexAt(Int ndx) const { return (m_blendTileNdxes && ndx >= 0 && ndx < m_dataSize) ? m_blendTileNdxes[ndx] : 0; }
+	Short getExtraBlendIndexAt(Int ndx) const { return (m_extraBlendTileNdxes && ndx >= 0 && ndx < m_dataSize) ? m_extraBlendTileNdxes[ndx] : 0; }
+	const TBlendTileInfo &getBlendTileInfo(Int blendNdx) const { return m_blendedTiles[(blendNdx >= 0 && blendNdx < NUM_BLEND_TILES) ? blendNdx : 0]; }
+	Int getTextureClassCount() const { return m_numTextureClasses; }
+	const TXTextureClass &getTextureClassInfo(Int i) const { return m_textureClasses[i]; }
+	/// the cell's cliff texture mapping (0: none); Red Alert 3 gives its UVs in units of the texture
+	Short getCliffInfoIndexAt(Int ndx) const { return (m_cliffInfoNdxes && ndx >= 0 && ndx < m_dataSize) ? m_cliffInfoNdxes[ndx] : 0; }
+	Int getCliffInfoCount() const { return m_numCliffInfo; }
+	const TCliffInfo &getCliffInfo(Int i) const { return m_cliffInfo[(i >= 0 && i < NUM_CLIFF_INFO) ? i : 0]; }
+
 public:  // Flat tile texture info.
 	TerrainTextureClass *getFlatTexture(Int xCell, Int yCell, Int cellWidth, Int pixelsPerCell);  //< generates and returns the terrain texture
 

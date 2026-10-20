@@ -57,6 +57,19 @@ MapEnvironment &mapEnvironment();
 /// the picture of a terrain texture of the loaded map, size x size pixels, BGRA, rows from the
 /// bottom (the order of TileData); false when the map's atlas does not have it
 bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra);
+
+/// the loaded map's atlases (DDS files in its TerrainTextureAtlas asset); false when it has none
+struct Atlas
+{
+	const uint8_t *base = nullptr;      ///< DXT5, alpha = specular strength
+	uint32_t baseSize = 0;
+	const uint8_t *normal = nullptr;    ///< 16-bit X1R5G5B5
+	uint32_t normalSize = 0;
+	int width = 0, height = 0;          ///< of the base atlas, pixels
+};
+bool atlas(Atlas &out);
+/// a texture's place in the atlas: pixels, top left (x0, y0) to bottom right (x1, y1)
+bool atlasRegion(const char *name, int &x0, int &y0, int &x1, int &y1);
 /// forgets the map's environment (a new map)
 void reset();
 }

@@ -132,15 +132,23 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3 };
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes,
           Pass pass = ALL_PARTS);
-/// What lights and surrounds the models: the shader parameters Red Alert 3's engine binds
-/// (Sas.AmbientLight, Sas.DirectionalLight, Terrain.Cloud, the environment cube map...).
-/// Colours are linear, as the maps store them; directions point towards the light.
+/// A set of lights as the shaders take them (Sas.AmbientLight[0], Sas.DirectionalLight[*]): linear
+/// colours (the maps and the game's XML give gamma colours, 8-bit values with room for overbright;
+/// the engine raises them to 2.2 as the effects' own default lights show), directions towards the light.
+struct Lights
+{
+	unsigned count = 0;                         ///< 0: the effects' own default lights
+	float ambient[3] = {0.3f, 0.3f, 0.3f};
+	float color[3][3] = {};
+	float direction[3][3] = {};
+};
+/// What lights and surrounds the models and the ground: the shader parameters Red Alert 3's engine
+/// binds (Sas.AmbientLight, Sas.DirectionalLight, Terrain.Cloud, the environment cube map...).
+/// A map has a set of lights for the ground and one for objects (GlobalLighting).
 struct Environment
 {
-	unsigned lightCount = 0;                    ///< 0: the effects' own default lights
-	float ambient[3] = {0.3f, 0.3f, 0.3f};
-	float lightColor[3][3] = {};
-	float lightDirection[3][3] = {};
+	Lights objects;
+	Lights terrain;
 	const Sage::Asset *environmentMap = nullptr; ///< cube map (Objects.LightSpaceEnvironmentMap)
 	const Sage::Asset *cloudTexture = nullptr;   ///< Terrain.Cloud.Texture (shadows of clouds, light 0)
 	const Sage::Asset *macroTexture = nullptr;   ///< Terrain.MacroTexture
@@ -149,6 +157,51 @@ struct Environment
 };
 void setEnvironment(const Environment &env);
 const Environment &environment();
+
+/// One attribute of geometry a caller builds: the shader input it feeds ("POSITION0", "NORMAL0",
+/// "TEXCOORD1"...), its format (VK8_AttributeFormat in vk8_core.h) and its offset in a vertex.
+struct Attribute
+{
+	const char *semantic;
+	unsigned format;
+	unsigned offset;
+};
+
+/// Draws geometry a caller builds (terrain, water) with a converted effect's technique: the
+/// registers start at the effect's defaults with the camera and the Environment set as for
+/// models, then the caller's values; the pass's shaders and render states follow from them.
+/// Textures the caller does not give: the engine-bound ones (Environment), else white.
+class EffectDraw
+{
+public:
+	EffectDraw();
+	~EffectDraw();
+	/// false when the effect or the technique is not there (or the backend cannot draw);
+	/// `terrainLights`: the map's lights for the ground instead of those for objects
+	bool begin(const char *effect, const char *technique, const View &view, bool terrainLights = false);
+	/// a parameter by name or SasBindAddress
+	void set(const char *nameOrBind, float value);
+	void set(const char *nameOrBind, const float *values, unsigned count);
+	/// a texture by the sampler's name, its texture parameter or its SasBindAddress (every match)
+	void texture(const char *nameOrBind, unsigned long long vk8Texture);
+	/// indexed triangles from GPU buffers (createBuffer); indexSize 2 or 4
+	bool draw(const Attribute *attributes, unsigned attributeCount, unsigned stride,
+	          unsigned long long vertexBuffer, unsigned vertexCount,
+	          unsigned long long indexBuffer, unsigned indexCount, unsigned indexSize);
+	struct Impl;
+
+private:
+	Impl *m_impl;
+	EffectDraw(const EffectDraw &) = delete;
+	EffectDraw &operator=(const EffectDraw &) = delete;
+};
+
+/// GPU buffers and textures for callers that build their own geometry (0 on failure)
+unsigned long long createBuffer(const void *data, size_t bytes);
+void destroyBuffer(unsigned long long buffer);
+/// a texture from a DDS file in memory (see ddsTexture in RA3Render.cpp for the formats)
+unsigned long long createTexture(const uint8_t *dds, size_t size, const char *name);
+void destroyTexture(unsigned long long texture);
 
 /// clears a rectangle of the back buffer (colour and depth)
 void clear(unsigned x, unsigned y, unsigned width, unsigned height, uint32_t argb);

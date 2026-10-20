@@ -47,6 +47,7 @@
 
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
+#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 
 #include "W3DDevice/GameClient/TileData.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -517,6 +518,7 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		file.registerParser( "GlobalLighting", AsciiString::TheEmptyString, ParseLightingDataChunk );
 		// OpenCNC: a Red Alert 3 map's environment textures (RA3/RA3Terrain.h)
 		RA3Terrain::reset();
+		RA3TerrainRender::reset();
 		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
 	}
 	if (!file.parse(this)) {

@@ -823,8 +823,28 @@ void RA3Game::importGameData()
 		return;
 	}
 	g_startingBuildings = gd.startingBuildings;
-	say("game data: factions, colours and multiplayer settings from Red Alert 3 (%u starting buildings)",
-	    (unsigned)g_startingBuildings.size());
+	// the view: Red Alert 3 starts zoomed out (at the maximum height)
+	if (gd.camera.valid)
+	{
+		GlobalData &g = *TheWritableGlobalData;
+		g.m_minCameraHeight = gd.camera.minHeight;
+		g.m_maxCameraHeight = gd.camera.maxHeight;
+		g.m_cameraHeight = gd.camera.maxHeight;
+		g.m_cameraPitch = gd.camera.pitch;
+		g.m_cameraYaw = gd.camera.yaw;
+		g.m_scrollAmountCutoff = gd.camera.scrollAmountCutoff;
+		g.m_cameraAdjustSpeed = gd.camera.adjustSpeed;
+		g.m_shakeSubtleIntensity = gd.camera.shake[0];
+		g.m_shakeNormalIntensity = gd.camera.shake[1];
+		g.m_shakeStrongIntensity = gd.camera.shake[2];
+		g.m_shakeSevereIntensity = gd.camera.shake[3];
+		g.m_shakeCineExtremeIntensity = gd.camera.shake[4];
+		g.m_shakeCineInsaneIntensity = gd.camera.shake[5];
+		g.m_maxShakeIntensity = gd.camera.maxShakeIntensity;
+		g.m_maxShakeRange = gd.camera.maxShakeRange;
+	}
+	say("game data: factions, colours, multiplayer and camera settings from Red Alert 3 (%u starting buildings%s)",
+	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings");
 }
 
 void RA3Game::importAudio()
@@ -1207,15 +1227,25 @@ void RA3Game::update()
 		TheWritableGlobalData->m_breakTheMovie = FALSE;
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
-	// RA3_HOLD_CAMERA=1: the view stays on the local player's start position (pictures for tests: the
-	// view scrolls when the mouse is at the edge of the window)
-	if (TheGlobalData->m_ra3Only && getenv("RA3_HOLD_CAMERA") && TheTacticalView && TheGameLogic && TheGameLogic->isInGame()
+	// RA3_HOLD_CAMERA=1: the view stays on the local player's start position; RA3_HOLD_CAMERA=x,y: on that
+	// point of the map (pictures for tests: the view scrolls when the mouse is at the edge of the window)
+	const char *hold = getenv("RA3_HOLD_CAMERA");
+	if (TheGlobalData->m_ra3Only && hold && TheTacticalView && TheGameLogic && TheGameLogic->isInGame()
 	    && ThePlayerList && ThePlayerList->getLocalPlayer())
 	{
-		AsciiString wp;
-		wp.format("Player_%d_Start", ThePlayerList->getLocalPlayer()->getMpStartIndex() + 1);
-		if (Waypoint *w = TheTerrainLogic->getWaypointByName(wp))
-			TheTacticalView->lookAt(w->getLocation());
+		Coord3D at;
+		if (sscanf(hold, "%f,%f", &at.x, &at.y) == 2)
+		{
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			TheTacticalView->lookAt(&at);
+		}
+		else
+		{
+			AsciiString wp;
+			wp.format("Player_%d_Start", ThePlayerList->getLocalPlayer()->getMpStartIndex() + 1);
+			if (Waypoint *w = TheTerrainLogic->getWaypointByName(wp))
+				TheTacticalView->lookAt(w->getLocation());
+		}
 	}
 	if (!g_mapReported && TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
 	    && TheGameLogic->getFrame() >= 2)

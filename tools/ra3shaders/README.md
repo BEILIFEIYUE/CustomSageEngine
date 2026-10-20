@@ -46,6 +46,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default Terr
    - **透明度测试**：D3D9 的 alpha test 在 Vulkan 里没有，改在像素着色器里 discard。保留寄存器的 x=开关、y=参考值、z=比较函数、w=1 时输出转回 gamma 空间（交换链不是 sRGB 时）。
    - **Y 轴**：D3D 的裁剪空间 Y 向上，编译时加 `-fvk-invert-y`。
    - **只编译入口用得到的函数**：FXC 忽略死代码里的错误（比如单骨骼时 `Position[1]` 越界），DXC 不会。
+   - **`lit()`**：DXC 编 SPIR-V 时把高光项算成 `n·h × m`，正确的是 `pow(n·h, m)`。结果是所有带高光的表面（地形、单位）都发白。所以原代码里的 `lit` 改名为 `_lit`，由前置代码按 D3D 的定义实现（R3.5）。
 4. **编译**：每个 pass 用到的着色器都编成 SPIR-V。
 5. **JSON 说明**：渲染状态里的 static 常量已代入。参数（寄存器、SasBindAddress、默认值）、采样器（绑定和状态）、technique/pass（渲染状态，以及着色器数组怎么按 `NumJointsPerVertex`、`HasRecolorColors` 等参数选取，枚举成一张表）。
 

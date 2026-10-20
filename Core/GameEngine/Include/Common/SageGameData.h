@@ -26,7 +26,9 @@
 //     way the engine looks for them (FactionAllies, FactionCivilian,
 //     FactionObserver...);
 //   * MultiplayerColor and MultiplayerSettings (globaldata/), plus the
-//     starting money of the factions as the skirmish money choice.
+//     starting money of the factions as the skirmish money choice;
+//   * CameraSettings (system/camerasettings.xml): the view's pitch, heights,
+//     scrolling and shaking (values for GameData fields).
 //
 // Only the standard library is used (tools/sage/stream_test.cpp links it too).
 // ---------------------------------------------------------------------------
@@ -46,6 +48,15 @@ struct GameDataIni
 {
 	std::string playerTemplates;            ///< "PlayerTemplate ..." blocks
 	std::string multiplayer;                ///< "MultiplayerColor", "MultiplayerSettings", "MultiplayerStartingMoneyChoice" blocks
+	/// CameraSettings (not an INI block: a GameData block would also reset the user's preferences, such
+	/// as the resolution, as GlobalData::parseGameDataDefinition does)
+	struct Camera
+	{
+		bool valid = false;
+		float minHeight = 0, maxHeight = 0, pitch = 0, yaw = 0, scrollAmountCutoff = 0, adjustSpeed = 0;
+		float shake[6] = {};                ///< subtle, normal, strong, severe, cine extreme, cine insane
+		float maxShakeIntensity = 0, maxShakeRange = 0;
+	} camera;
 	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
 	std::vector<std::string> notes;
 };

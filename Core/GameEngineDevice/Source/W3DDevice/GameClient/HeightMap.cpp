@@ -82,6 +82,7 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 #include "WW3D2/gfxwrapper.h"
 #include "WW3D2/light.h"
 #include "WW3D2/scene.h"
@@ -2022,6 +2023,13 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 	}
 
+	// OpenCNC: a Red Alert 3 map's terrain is drawn with Red Alert 3's own terrain shader
+	// (RA3/RA3TerrainRender.h): its tiles, blends, normal maps and lights. Not in reflections.
+	const Bool ra3Terrain = TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures &&
+		!ShaderClass::Is_Backface_Culling_Inverted() && RA3TerrainRender::draw(m_map, &rinfo.Camera);
+	if (ra3Terrain)
+		devicePasses = 0;
+
 	Int pass;
  	for (pass=0; pass<devicePasses; pass++) {
 #ifdef TIMING_TESTS
@@ -2070,10 +2078,11 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
  			W3DShaderManager::resetShader(st);
 
 		//Draw feathered shorelines
-		renderShoreLines(&rinfo.Camera);
+		if (!ra3Terrain)
+			renderShoreLines(&rinfo.Camera);
 
 		//Do additional pass over any tiles that have 3 textures blended together.
-		if (TheGlobalData->m_use3WayTerrainBlends)
+		if (TheGlobalData->m_use3WayTerrainBlends && !ra3Terrain)
 			renderExtraBlendTiles();
 
 		Int yCoordMin = m_map->getDrawOrgY();

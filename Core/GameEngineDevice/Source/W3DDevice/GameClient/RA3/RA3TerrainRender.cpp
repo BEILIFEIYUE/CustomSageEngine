@@ -1,0 +1,659 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3TerrainRender.cpp -- see RA3TerrainRender.h.
+
+#include <windows.h>
+
+#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+
+#include "Common/MapObject.h"
+#include "Common/SageAssetDatabase.h"
+#include "Common/SageAssetManager.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "W3DDevice/GameClient/RA3/RA3Terrain.h"
+#include "W3DDevice/GameClient/TileData.h"
+#include "W3DDevice/GameClient/WorldHeightMap.h"
+#include "WW3D2/camera.h"
+#include "WW3D2/ww3d.h"
+#include "WWMath/matrix4.h"
+
+#include "gfxprogram.h"
+
+#include <cctype>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace RA3TerrainRender
+{
+
+namespace
+{
+
+const int CHUNK = 32;                 // cells per chunk side
+
+// (windows.h has min / max macros)
+inline int lesser(int a, int b) { return a < b ? a : b; }
+inline int greater(int a, int b) { return a > b ? a : b; }
+inline float lesserf(float a, float b) { return a < b ? a : b; }
+inline float greaterf(float a, float b) { return a > b ? a : b; }
+const float UV_SCALE = 30000.0f;      // Terrain.fx divides the texture coordinates by this
+
+struct Vertex
+{
+	float position[4];                // x, y, z, weight 1 + 1
+	uint8_t normal[4];                // (n + 1) * 100, weight 2 + 1
+	float uv[3][2];                   // tile, blend 1, blend 2 (atlas UV * 30000)
+};
+static_assert(sizeof(Vertex) == 44, "the vertex layout the attributes describe");
+
+/// a vertex of a cliff cell (Terrain.fx technique Cliff, VS_Default: unpacked, the texture's own UVs)
+struct CliffVertex
+{
+	float position[3];
+	float normal[3];
+	float uv[2];
+};
+static_assert(sizeof(CliffVertex) == 32, "the vertex layout the attributes describe");
+
+/// a chunk's cliff cells of one texture class
+struct CliffPart
+{
+	int textureClass = -1;
+	unsigned long long vertexBuffer = 0, indexBuffer = 0;
+	unsigned vertexCount = 0, indexCount = 0;
+};
+
+struct Chunk
+{
+	bool built = false;
+	unsigned long long vertexBuffer = 0, indexBuffer = 0;
+	unsigned vertexCount = 0, indexCount = 0;
+	std::vector<CliffPart> cliffs;
+	float lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
+};
+
+/// the stand-alone texture of a class a cliff cell uses (its TGA in Terrain.big) and its normal map
+struct CliffTexture
+{
+	bool tried = false;
+	unsigned long long base = 0, normal = 0;
+};
+
+/// a texture class's tiles in the atlas
+struct ClassPlace
+{
+	bool valid = false;
+	int firstTile = 0, numTiles = 0, width = 1;     // in tiles
+	float x0 = 0, y0 = 0;                           // atlas pixels, top left
+	float tilePixels = 64;
+};
+
+struct State
+{
+	const WorldHeightMap *map = nullptr;
+	int width = 0, height = 0;                      // vertices
+	int chunksX = 0, chunksY = 0;
+	std::vector<Chunk> chunks;
+	unsigned long long baseTexture = 0, normalTexture = 0;
+	float atlasWidth = 1, atlasHeight = 1;
+	std::vector<ClassPlace> classes;
+	std::vector<short> tileClass;                   // tile (index >> 2) -> class, -1 none
+	std::vector<CliffTexture> cliffTextures;        // per class
+	int cliffCells = 0;
+	bool failed = false;                            // this map cannot be drawn this way
+	bool logged = false;
+};
+State g;
+
+void destroy()
+{
+	for (Chunk &c : g.chunks)
+	{
+		RA3Render::destroyBuffer(c.vertexBuffer);
+		RA3Render::destroyBuffer(c.indexBuffer);
+		for (CliffPart &p : c.cliffs)
+		{
+			RA3Render::destroyBuffer(p.vertexBuffer);
+			RA3Render::destroyBuffer(p.indexBuffer);
+		}
+	}
+	for (CliffTexture &t : g.cliffTextures)
+	{
+		RA3Render::destroyTexture(t.base);
+		RA3Render::destroyTexture(t.normal);
+	}
+	RA3Render::destroyTexture(g.baseTexture);
+	RA3Render::destroyTexture(g.normalTexture);
+	g = State();
+}
+
+/// the atlas textures and where each texture class sits in the atlas
+bool prepare(WorldHeightMap *map)
+{
+	RA3Terrain::Atlas atlas;
+	if (!RA3Terrain::atlas(atlas))
+		return false;
+	g.baseTexture = RA3Render::createTexture(atlas.base, atlas.baseSize, "terrain atlas");
+	g.normalTexture = RA3Render::createTexture(atlas.normal, atlas.normalSize, "terrain normal atlas");
+	if (!g.baseTexture || !g.normalTexture)
+		return false;
+	g.atlasWidth = (float)atlas.width;
+	g.atlasHeight = (float)atlas.height;
+	g.tileClass.assign(NUM_SOURCE_TILES, -1);
+	int placed = 0;
+	for (Int i = 0; i < map->getTextureClassCount(); ++i)
+	{
+		const TXTextureClass &tc = map->getTextureClassInfo(i);
+		ClassPlace place;
+		int x0, y0, x1, y1;
+		if (tc.width > 0 && RA3Terrain::atlasRegion(tc.name.str(), x0, y0, x1, y1))
+		{
+			place.valid = true;
+			place.firstTile = tc.firstTile;
+			place.numTiles = tc.numTiles;
+			place.width = tc.width;
+			place.x0 = (float)x0;
+			place.y0 = (float)y0;
+			place.tilePixels = (float)(x1 - x0) / tc.width;
+			for (int t = tc.firstTile; t < tc.firstTile + tc.numTiles && t < NUM_SOURCE_TILES; ++t)
+				if (t >= 0)
+					g.tileClass[t] = (short)i;
+			++placed;
+		}
+		g.classes.push_back(place);
+	}
+	g.cliffTextures.assign(g.classes.size(), CliffTexture());
+	fprintf(stderr, "[ra3terrain] atlas %dx%d, %d of %d textures placed\n", atlas.width, atlas.height, placed,
+	        (int)map->getTextureClassCount());
+	fflush(stderr);
+	return placed > 0;
+}
+
+/// a 24 / 32-bit uncompressed TGA (RefPack-compressed in the archive) as a DDS (A8R8G8B8 with
+/// mipmaps, rows top down) in memory; empty when it cannot be read
+std::vector<uint8_t> tgaAsDDS(const std::string &path)
+{
+	std::vector<uint8_t> file, out;
+	if (!TheSageAssetManager || !TheSageAssetManager->files().read(path, file))
+		return out;
+	if (Sage::isRefPack(file.data(), file.size()))
+	{
+		std::vector<uint8_t> expanded;
+		std::string error;
+		if (!Sage::refPackDecompress(file.data(), file.size(), expanded, error))
+			return out;
+		file.swap(expanded);
+	}
+	if (file.size() < 18)
+		return out;
+	const unsigned idLength = file[0], colorMap = file[1], type = file[2];
+	const unsigned w = file[12] | (file[13] << 8), h = file[14] | (file[15] << 8), bpp = file[16], desc = file[17];
+	const size_t pixelBytes = bpp / 8;
+	const size_t start = 18 + idLength;
+	if (colorMap || type != 2 || (bpp != 24 && bpp != 32) || !w || !h || w > 4096 || h > 4096 ||
+	    file.size() < start + (size_t)w * h * pixelBytes)
+		return out;
+	// level 0, BGRA, top row first
+	std::vector<uint8_t> level((size_t)w * h * 4);
+	const bool topDown = (desc & 0x20) != 0;
+	for (unsigned y = 0; y < h; ++y)
+	{
+		const uint8_t *src = &file[start + (size_t)(topDown ? y : h - 1 - y) * w * pixelBytes];
+		uint8_t *dst = &level[(size_t)y * w * 4];
+		for (unsigned x = 0; x < w; ++x, src += pixelBytes, dst += 4)
+		{
+			dst[0] = src[0];
+			dst[1] = src[1];
+			dst[2] = src[2];
+			dst[3] = pixelBytes == 4 ? src[3] : 255;
+		}
+	}
+	unsigned levels = 1;
+	for (unsigned m = w > h ? w : h; m > 1; m >>= 1)
+		++levels;
+	out.assign(128, 0);
+	auto put = [&](size_t off, uint32_t v) { memcpy(&out[off], &v, 4); };
+	memcpy(&out[0], "DDS ", 4);
+	put(4, 124);
+	put(8, 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000);     // caps, height, width, pixel format, mipmap count
+	put(12, h);
+	put(16, w);
+	put(28, levels);
+	put(76, 32);
+	put(80, 0x41);                                    // RGB with alpha
+	put(88, 32);
+	put(92, 0x00ff0000);
+	put(96, 0x0000ff00);
+	put(100, 0x000000ff);
+	put(104, 0xff000000);
+	put(108, 0x1000 | 0x400000 | 0x8);
+	unsigned lw = w, lh = h;
+	for (unsigned m = 0; m < levels; ++m)
+	{
+		out.insert(out.end(), level.begin(), level.end());
+		if (m + 1 == levels)
+			break;
+		// the next level: 2 x 2 box filter
+		const unsigned nw = lw > 1 ? lw / 2 : 1, nh = lh > 1 ? lh / 2 : 1;
+		std::vector<uint8_t> next((size_t)nw * nh * 4);
+		for (unsigned y = 0; y < nh; ++y)
+			for (unsigned x = 0; x < nw; ++x)
+				for (unsigned c = 0; c < 4; ++c)
+				{
+					const unsigned x0 = lesser(2 * x, lw - 1), x1 = lesser(2 * x + 1, lw - 1);
+					const unsigned y0 = lesser(2 * y, lh - 1), y1 = lesser(2 * y + 1, lh - 1);
+					const unsigned sum = level[((size_t)y0 * lw + x0) * 4 + c] + level[((size_t)y0 * lw + x1) * 4 + c] +
+					                     level[((size_t)y1 * lw + x0) * 4 + c] + level[((size_t)y1 * lw + x1) * 4 + c];
+					next[((size_t)y * nw + x) * 4 + c] = (uint8_t)((sum + 2) / 4);
+				}
+		level.swap(next);
+		lw = nw;
+		lh = nh;
+	}
+	return out;
+}
+
+/// the stand-alone textures of a class (for its cliff cells): the TerrainAsset's texture is
+/// art\terrain\<name>.tga or T<name>.tga (Terrain.xml), its normal map <that>_nrm.tga
+const CliffTexture *cliffTexture(int textureClass, const WorldHeightMap *map)
+{
+	if (textureClass < 0 || textureClass >= (int)g.cliffTextures.size())
+		return nullptr;
+	CliffTexture &t = g.cliffTextures[textureClass];
+	if (!t.tried)
+	{
+		t.tried = true;
+		std::string name = map->getTextureClassInfo(textureClass).name.str();
+		for (char &ch : name)
+			ch = (char)tolower((unsigned char)ch);
+		for (const char *prefix : {"", "t"})
+		{
+			const std::string base = std::string("art\\terrain\\") + prefix + name;
+			std::vector<uint8_t> dds = tgaAsDDS(base + ".tga");
+			if (dds.empty())
+				continue;
+			std::vector<uint8_t> nrm = tgaAsDDS(base + "_nrm.tga");
+			t.base = RA3Render::createTexture(dds.data(), dds.size(), (base + ".tga").c_str());
+			t.normal = nrm.empty() ? 0 : RA3Render::createTexture(nrm.data(), nrm.size(), (base + "_nrm.tga").c_str());
+			break;
+		}
+		fprintf(stderr, "[ra3terrain] cliff texture %s: %s\n", name.c_str(), t.base ? (t.normal ? "found" : "found, no normal map") : "missing");
+		fflush(stderr);
+	}
+	return t.base ? &t : nullptr;
+}
+
+/// the atlas UVs (* UV_SCALE) of a cell's corners (SW, SE, NE, NW) for a tile index; false when unknown
+bool cellUV(Short tileIndex, float uv[4][2])
+{
+	const int tile = tileIndex >> 2;
+	if (tile < 0 || tile >= (int)g.tileClass.size() || g.tileClass[tile] < 0)
+		return false;
+	const ClassPlace &c = g.classes[g.tileClass[tile]];
+	const int t = tile - c.firstTile, col = t % c.width, row = t / c.width;
+	const float cell = c.tilePixels / 2;
+	// tile rows count from the bottom of the texture (TileData order); bit 1: the right half,
+	// bit 2: the upper half of the tile
+	const float px = c.x0 + col * c.tilePixels + ((tileIndex & 1) ? cell : 0);
+	const float top = c.y0 + (c.width - row - 1) * c.tilePixels + ((tileIndex & 2) ? 0 : cell);
+	const float u0 = px / g.atlasWidth * UV_SCALE, u1 = (px + cell) / g.atlasWidth * UV_SCALE;
+	const float vTop = top / g.atlasHeight * UV_SCALE, vBottom = (top + cell) / g.atlasHeight * UV_SCALE;
+	uv[0][0] = u0; uv[0][1] = vBottom;     // SW
+	uv[1][0] = u1; uv[1][1] = vBottom;     // SE
+	uv[2][0] = u1; uv[2][1] = vTop;        // NE
+	uv[3][0] = u0; uv[3][1] = vTop;        // NW
+	return true;
+}
+
+/// the blend weights at the corners (SW, SE, NE, NW) of a blend layer (Terrain.fx BLENDWEIGHT_LUT,
+/// minus 1); 0 everywhere for none
+void blendWeights(const TBlendTileInfo &b, float w[4])
+{
+	const bool inv = (b.inverted & INVERTED_MASK) != 0, lng = b.longDiagonal != 0;
+	static const float NONE[4] = {0, 0, 0, 0};
+	static const float H[2][4] = {{0, 1, 1, 0}, {1, 0, 0, 1}};
+	static const float V[2][4] = {{0, 0, 1, 1}, {1, 1, 0, 0}};
+	static const float RD[2][2][4] = {{{-1, 0, 1, 0}, {0, 1, 0, -1}}, {{0, 1, 2, 1}, {1, 2, 1, 0}}};
+	static const float LD[2][2][4] = {{{0, -1, 0, 1}, {1, 0, -1, 0}}, {{1, 0, 1, 2}, {2, 1, 0, 1}}};
+	const float *src = NONE;
+	if (b.customBlendEdgeClass >= 0)
+		src = NONE;
+	else if (b.horiz)
+		src = H[inv];
+	else if (b.vert)
+		src = V[inv];
+	else if (b.rightDiagonal)
+		src = RD[lng][inv];
+	else if (b.leftDiagonal)
+		src = LD[lng][inv];
+	memcpy(w, src, sizeof(float) * 4);
+}
+
+float heightAt(WorldHeightMap *map, int x, int y)
+{
+	x = x < 0 ? 0 : (x >= g.width ? g.width - 1 : x);
+	y = y < 0 ? 0 : (y >= g.height ? g.height - 1 : y);
+	return map->getHeight(x, y) * MAP_HEIGHT_SCALE;
+}
+
+void build(WorldHeightMap *map, int chunkX, int chunkY, Chunk &c)
+{
+	c.built = true;
+	const int border = map->getBorderSizeInline();
+	const int x0 = chunkX * CHUNK, y0 = chunkY * CHUNK;
+	const int x1 = lesser(x0 + CHUNK, g.width - 1), y1 = lesser(y0 + CHUNK, g.height - 1);
+	std::vector<Vertex> vertices;
+	std::vector<uint16_t> indices;
+	vertices.reserve((size_t)(x1 - x0) * (y1 - y0) * 4);
+	indices.reserve((size_t)(x1 - x0) * (y1 - y0) * 6);
+	c.lo[0] = c.lo[1] = c.lo[2] = 1e30f;
+	c.hi[0] = c.hi[1] = c.hi[2] = -1e30f;
+	static const int CX[4] = {0, 1, 1, 0}, CY[4] = {0, 0, 1, 1};     // SW, SE, NE, NW
+	// cliff cells by texture class: their vertices and indices
+	std::vector<int> cliffClasses;
+	std::vector<std::vector<CliffVertex>> cliffVertices;
+	std::vector<std::vector<uint16_t>> cliffIndices;
+	const int cliffInfoCount = map->getCliffInfoCount();
+	for (int y = y0; y < y1; ++y)
+		for (int x = x0; x < x1; ++x)
+		{
+			const int ndx = y * g.width + x;
+			float uv[3][4][2];
+			if (!cellUV(map->getTileIndexAt(ndx), uv[0]))
+				continue;
+			float w[2][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}};
+			const Short blends[2] = {map->getBlendIndexAt(ndx), map->getExtraBlendIndexAt(ndx)};
+			for (int layer = 0; layer < 2; ++layer)
+			{
+				memcpy(uv[1 + layer], uv[0], sizeof(uv[0]));
+				if (blends[layer] <= 0)
+					continue;
+				const TBlendTileInfo &b = map->getBlendTileInfo(blends[layer]);
+				if (cellUV((Short)b.blendNdx, uv[1 + layer]))
+					blendWeights(b, w[layer]);
+			}
+			// the corners: positions and the normals from the slope around them
+			float pos[4][3], nrm[4][3];
+			for (int k = 0; k < 4; ++k)
+			{
+				const int vx = x + CX[k], vy = y + CY[k];
+				pos[k][0] = (vx - border) * MAP_XY_FACTOR;
+				pos[k][1] = (vy - border) * MAP_XY_FACTOR;
+				pos[k][2] = heightAt(map, vx, vy);
+				const float dx = (heightAt(map, vx + 1, vy) - heightAt(map, vx - 1, vy)) / (2 * MAP_XY_FACTOR);
+				const float dy = (heightAt(map, vx, vy + 1) - heightAt(map, vx, vy - 1)) / (2 * MAP_XY_FACTOR);
+				const float len = sqrtf(dx * dx + dy * dy + 1);
+				nrm[k][0] = -dx / len;
+				nrm[k][1] = -dy / len;
+				nrm[k][2] = 1 / len;
+				for (int j = 0; j < 3; ++j)
+				{
+					c.lo[j] = lesserf(c.lo[j], pos[k][j]);
+					c.hi[j] = greaterf(c.hi[j], pos[k][j]);
+				}
+			}
+			// two triangles, split along the diagonal the map chose for the cell (as the engine does);
+			// counter-clockwise seen from above
+			static const uint16_t SPLIT[2][6] = {{0, 1, 2, 0, 2, 3}, {0, 1, 3, 1, 2, 3}};
+			const uint16_t *q = SPLIT[map->getFlipState(x, y) ? 1 : 0];
+			const uint16_t first = (uint16_t)vertices.size();
+			for (int k = 0; k < 4; ++k)
+			{
+				Vertex v;
+				memcpy(v.position, pos[k], sizeof(pos[k]));
+				v.position[3] = w[0][k] + 1;
+				for (int j = 0; j < 3; ++j)
+					v.normal[j] = (uint8_t)lroundf((nrm[k][j] + 1) * 100);
+				v.normal[3] = (uint8_t)(w[1][k] + 1);
+				for (int layer = 0; layer < 3; ++layer)
+				{
+					v.uv[layer][0] = uv[layer][k][0];
+					v.uv[layer][1] = uv[layer][k][1];
+				}
+				vertices.push_back(v);
+			}
+			for (int i = 0; i < 6; ++i)
+				indices.push_back((uint16_t)(first + q[i]));
+
+			// a cliff cell: its texture again, mapped as the map says (in units of the texture,
+			// repeating), drawn over the tile (technique Cliff)
+			const int cliff = map->getCliffInfoIndexAt(ndx);
+			if (cliff > 0 && cliff < cliffInfoCount)
+			{
+				const TCliffInfo &info = map->getCliffInfo(cliff);
+				const int tile = info.tileIndex >> 2;
+				const int cls = tile >= 0 && tile < (int)g.tileClass.size() ? g.tileClass[tile] : -1;
+				if (cliffTexture(cls, map))
+				{
+					size_t part = 0;
+					while (part < cliffClasses.size() && cliffClasses[part] != cls)
+						++part;
+					if (part == cliffClasses.size())
+					{
+						cliffClasses.push_back(cls);
+						cliffVertices.emplace_back();
+						cliffIndices.emplace_back();
+					}
+					std::vector<CliffVertex> &cv = cliffVertices[part];
+					const float cu[4] = {info.u0, info.u1, info.u2, info.u3}, cvv[4] = {info.v0, info.v1, info.v2, info.v3};
+					const uint16_t cfirst = (uint16_t)cv.size();
+					for (int k = 0; k < 4; ++k)
+					{
+						CliffVertex v;
+						memcpy(v.position, pos[k], sizeof(pos[k]));
+						memcpy(v.normal, nrm[k], sizeof(nrm[k]));
+						v.uv[0] = cu[k];
+						v.uv[1] = cvv[k];
+						cv.push_back(v);
+					}
+					for (int i = 0; i < 6; ++i)
+						cliffIndices[part].push_back((uint16_t)(cfirst + q[i]));
+					++g.cliffCells;
+				}
+			}
+		}
+	for (size_t part = 0; part < cliffClasses.size(); ++part)
+	{
+		CliffPart p;
+		p.textureClass = cliffClasses[part];
+		p.vertexBuffer = RA3Render::createBuffer(cliffVertices[part].data(), cliffVertices[part].size() * sizeof(CliffVertex));
+		p.indexBuffer = RA3Render::createBuffer(cliffIndices[part].data(), cliffIndices[part].size() * sizeof(uint16_t));
+		p.vertexCount = (unsigned)cliffVertices[part].size();
+		p.indexCount = (unsigned)cliffIndices[part].size();
+		if (p.vertexBuffer && p.indexBuffer)
+			c.cliffs.push_back(p);
+		else
+		{
+			RA3Render::destroyBuffer(p.vertexBuffer);
+			RA3Render::destroyBuffer(p.indexBuffer);
+		}
+	}
+	if (indices.empty())
+		return;
+	c.vertexBuffer = RA3Render::createBuffer(vertices.data(), vertices.size() * sizeof(Vertex));
+	c.indexBuffer = RA3Render::createBuffer(indices.data(), indices.size() * sizeof(uint16_t));
+	if (!c.vertexBuffer || !c.indexBuffer)
+	{
+		RA3Render::destroyBuffer(c.vertexBuffer);
+		RA3Render::destroyBuffer(c.indexBuffer);
+		c.vertexBuffer = c.indexBuffer = 0;
+		return;
+	}
+	c.vertexCount = (unsigned)vertices.size();
+	c.indexCount = (unsigned)indices.size();
+}
+
+/// whether a box can be seen: not all of its corners outside one clip plane (D3D clip space)
+bool visible(const RA3Render::Mat &vp, const float lo[3], const float hi[3])
+{
+	int outside[6] = {0, 0, 0, 0, 0, 0};
+	for (int k = 0; k < 8; ++k)
+	{
+		const float p[3] = {(k & 1) ? hi[0] : lo[0], (k & 2) ? hi[1] : lo[1], (k & 4) ? hi[2] : lo[2]};
+		float c[4];
+		for (int j = 0; j < 4; ++j)
+			c[j] = p[0] * vp.m[0][j] + p[1] * vp.m[1][j] + p[2] * vp.m[2][j] + vp.m[3][j];
+		outside[0] += c[0] < -c[3];
+		outside[1] += c[0] > c[3];
+		outside[2] += c[1] < -c[3];
+		outside[3] += c[1] > c[3];
+		outside[4] += c[2] < 0;
+		outside[5] += c[2] > c[3];
+	}
+	for (int i = 0; i < 6; ++i)
+		if (outside[i] == 8)
+			return false;
+	return true;
+}
+
+/// the camera as RA3Render takes it (as RA3ModelDraw::renderPass)
+void makeView(CameraClass *camera, RA3Render::View &view)
+{
+	Matrix3D v;
+	camera->Get_View_Matrix(&v);
+	Matrix4x4 p;
+	camera->Get_Gfx_Projection_Matrix(&p);
+	const Matrix4x4 vp = p * Matrix4x4(v);     // column vectors: clip = P * V * world
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+			view.viewProj.m[i][j] = vp[j][i];
+	const Vector3 eye = camera->Get_Position();
+	view.eye[0] = eye.X;
+	view.eye[1] = eye.Y;
+	view.eye[2] = eye.Z;
+	int width = 0, height = 0, bits = 0;
+	bool windowed = true;
+	WW3D::Get_Render_Target_Resolution(width, height, bits, windowed);
+	Vector2 vmin, vmax;
+	camera->Get_Viewport(vmin, vmax);
+	view.x = (unsigned)(vmin.X * width);
+	view.y = (unsigned)(vmin.Y * height);
+	view.width = (unsigned)((vmax.X - vmin.X) * width);
+	view.height = (unsigned)((vmax.Y - vmin.Y) * height);
+	camera->Get_Zbuffer_Range(view.minZ, view.maxZ);
+	view.time = GetTickCount() / 1000.0f;
+}
+
+} // namespace
+
+bool draw(WorldHeightMap *map, CameraClass *camera)
+{
+	if (!map || !camera || !RA3Render::ready())
+		return false;
+	if (map != g.map || map->getXExtent() != g.width || map->getYExtent() != g.height)
+	{
+		destroy();
+		g.map = map;
+		g.width = map->getXExtent();
+		g.height = map->getYExtent();
+		g.chunksX = (g.width - 1 + CHUNK - 1) / CHUNK;
+		g.chunksY = (g.height - 1 + CHUNK - 1) / CHUNK;
+		g.chunks.assign((size_t)greater(0, g.chunksX * g.chunksY), Chunk());
+		g.failed = g.chunks.empty() || !prepare(map);
+	}
+	if (g.failed)
+		return false;
+	RA3Render::View view;
+	makeView(camera, view);
+	RA3Render::EffectDraw fx;
+	if (!fx.begin("Terrain", "TerrainTile", view, true))
+	{
+		if (!g.logged)
+			fprintf(stderr, "[ra3terrain] the Terrain effect is not there\n");
+		g.logged = true;
+		g.failed = true;
+		return false;
+	}
+	fx.set("IsTerrainAtlasEnabled", 1.0f);
+	fx.set("HasShadow", 0.0f);
+	fx.texture("Terrain.BaseTexture", g.baseTexture);
+	fx.texture("Terrain.NormalTexture", g.normalTexture);
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT4, offsetof(Vertex, position)},
+		{"NORMAL0", VK8_ATTR_UBYTE4, offsetof(Vertex, normal)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(Vertex, uv) + 0},
+		{"TEXCOORD1", VK8_ATTR_FLOAT2, offsetof(Vertex, uv) + 8},
+		{"TEXCOORD2", VK8_ATTR_FLOAT2, offsetof(Vertex, uv) + 16},
+	};
+	unsigned drawn = 0, built = 0;
+	std::vector<const Chunk *> withCliffs;
+	for (int cy = 0; cy < g.chunksY; ++cy)
+		for (int cx = 0; cx < g.chunksX; ++cx)
+		{
+			Chunk &c = g.chunks[(size_t)cy * g.chunksX + cx];
+			if (!c.built)
+			{
+				// (the box of a chunk not built yet: its cells' area, any height)
+				const int border = map->getBorderSizeInline();
+				const float lo[3] = {(cx * CHUNK - border) * MAP_XY_FACTOR, (cy * CHUNK - border) * MAP_XY_FACTOR, -1000};
+				const float hi[3] = {((cx + 1) * CHUNK - border) * MAP_XY_FACTOR, ((cy + 1) * CHUNK - border) * MAP_XY_FACTOR, 5000};
+				if (!visible(view.viewProj, lo, hi))
+					continue;
+				build(map, cx, cy, c);
+				++built;
+			}
+			if (!c.indexCount || !visible(view.viewProj, c.lo, c.hi))
+				continue;
+			if (fx.draw(ATTRIBUTES, 5, sizeof(Vertex), c.vertexBuffer, c.vertexCount, c.indexBuffer, c.indexCount, 2))
+				++drawn;
+			if (!c.cliffs.empty())
+				withCliffs.push_back(&c);
+		}
+
+	// cliff cells over their tiles: the same triangles with the stand-alone texture, repeating
+	// (technique Cliff blends and does not write depth)
+	RA3Render::EffectDraw cliff;
+	if (!withCliffs.empty() && cliff.begin("Terrain", "Cliff", view, true))
+	{
+		cliff.set("HasShadow", 0.0f);
+		static const RA3Render::Attribute CLIFF_ATTRIBUTES[] = {
+			{"POSITION0", VK8_ATTR_FLOAT3, offsetof(CliffVertex, position)},
+			{"NORMAL0", VK8_ATTR_FLOAT3, offsetof(CliffVertex, normal)},
+			{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(CliffVertex, uv)},
+		};
+		for (const Chunk *c : withCliffs)
+			for (const CliffPart &part : c->cliffs)
+			{
+				const CliffTexture &t = g.cliffTextures[part.textureClass];
+				cliff.texture("Terrain.BaseTexture", t.base);
+				cliff.texture("Terrain.NormalTexture", t.normal);
+				cliff.draw(CLIFF_ATTRIBUTES, 3, sizeof(CliffVertex), part.vertexBuffer, part.vertexCount, part.indexBuffer,
+				           part.indexCount, 2);
+			}
+	}
+	if (!g.logged && drawn)
+	{
+		g.logged = true;
+		fprintf(stderr, "[ra3terrain] %dx%d cells in %dx%d chunks; first frame: %u chunks built, %u drawn, %d cliff cells\n",
+		        g.width - 1, g.height - 1, g.chunksX, g.chunksY, built, drawn, g.cliffCells);
+		fflush(stderr);
+	}
+	return true;
+}
+
+void reset()
+{
+	destroy();
+}
+
+} // namespace RA3TerrainRender

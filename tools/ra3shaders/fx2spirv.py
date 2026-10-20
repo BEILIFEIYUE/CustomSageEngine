@@ -782,8 +782,16 @@ float4 texCUBElod(_samplerCUBE s, float4 d) { return s.t.SampleLevel(s.s, d.xyz,
 float4 texCUBEbias(_samplerCUBE s, float4 d) { return s.t.SampleBias(s.s, d.xyz, d.w); }
 float4 tex3D(_sampler3D s, float3 uv) { return s.t.Sample(s.s, uv); }
 float4 tex3Dlod(_sampler3D s, float4 uv) { return s.t.SampleLevel(s.s, uv.xyz, uv.w); }
+// lit() as D3D defines it: (1, max(0, n.l), n.l < 0 || n.h < 0 ? 0 : pow(n.h, m), 1). DXC's SPIR-V
+// back end gets the specular term wrong (n.h * m), which turns every specular surface white, so the
+// effects call this one instead (the ident `lit` is renamed when the source is rewritten)
+float4 _lit(float n_dot_l, float n_dot_h, float m)
+{
+	const float specular = (n_dot_l < 0 || n_dot_h < 0) ? 0 : pow(max(n_dot_h, 0), m);
+	return float4(1, max(0, n_dot_l), specular, 1);
+}
 // FXC truncated vector arguments of scalar intrinsics silently
-float4 lit(float4 n_dot_l, float4 n_dot_h, float m) { return lit(n_dot_l.x, n_dot_h.x, m); }
+float4 _lit(float4 n_dot_l, float4 n_dot_h, float m) { return _lit(n_dot_l.x, n_dot_h.x, m); }
 '''
 
 TEXTURE_TYPES = {'2D': ('Texture2D', '_sampler2D'), 'CUBE': ('TextureCube', '_samplerCUBE'),
@@ -922,6 +930,8 @@ class Converter:
                     rep = TEXTURE_TYPES[SAMPLER_TYPES[t.text]][1]
                 elif t.text == 'uniform':
                     rep = ''
+                elif t.text == 'lit' and k + 1 < len(sel) and sel[k + 1].text == '(':
+                    rep = '_lit'   # (see PRELUDE)
                 elif t.text in aliases:
                     rep = '_get_%s()' % aliases[t.text]
                 elif t.text in sampler_names:

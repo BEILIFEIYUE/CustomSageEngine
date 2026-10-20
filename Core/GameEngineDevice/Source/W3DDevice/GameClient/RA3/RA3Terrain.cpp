@@ -145,6 +145,45 @@ bool findRegion(const char *name, Region &out)
 
 } // namespace
 
+bool atlas(Atlas &out)
+{
+	if (!TheSageAssetManager)
+		return false;
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	for (const Sage::Asset *a : db.all(Sage::hash("TerrainTextureAtlas")))
+	{
+		if (!db.ensureData(a) || a->size < 28)
+			continue;
+		const uint8_t *base = static_cast<const uint8_t *>(a->pointer(12));
+		const uint8_t *normal = static_cast<const uint8_t *>(a->pointer(20));
+		const uint32_t baseSize = a->u32(16), normalSize = a->u32(24);
+		if (!base || !normal || static_cast<uint64_t>(base - a->data) + baseSize > a->size ||
+		    static_cast<uint64_t>(normal - a->data) + normalSize > a->size || baseSize < 128 || normalSize < 128 ||
+		    memcmp(base, "DDS ", 4) != 0 || memcmp(normal, "DDS ", 4) != 0)
+			continue;
+		out.base = base;
+		out.baseSize = baseSize;
+		out.normal = normal;
+		out.normalSize = normalSize;
+		out.height = static_cast<int>(rd32(base + 12));
+		out.width = static_cast<int>(rd32(base + 16));
+		return out.width > 0 && out.height > 0;
+	}
+	return false;
+}
+
+bool atlasRegion(const char *name, int &x0, int &y0, int &x1, int &y1)
+{
+	Region r;
+	if (!name || !findRegion(name, r))
+		return false;
+	x0 = r.x0;
+	y0 = r.y0;
+	x1 = r.x1;
+	y1 = r.y1;
+	return true;
+}
+
 bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra)
 {
 	Region r;

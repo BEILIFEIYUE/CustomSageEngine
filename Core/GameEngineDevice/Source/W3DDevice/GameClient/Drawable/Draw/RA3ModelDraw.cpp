@@ -272,27 +272,34 @@ static void updateEnvironment()
 		        me.environmentMap.c_str(), env.environmentMap ? "found" : "-");
 		fflush(stderr);
 	}
-	env.lightCount = 0;
+	env.objects.count = env.terrain.count = 0;
 	if (TheGlobalData && TheGlobalData->m_ra3Only && TheGlobalData->m_timeOfDay >= TIME_OF_DAY_FIRST &&
 	    TheGlobalData->m_timeOfDay < TIME_OF_DAY_COUNT)
 	{
-		const GlobalData::TerrainLighting *l = TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay];
-		env.ambient[0] = l[0].ambient.red;
-		env.ambient[1] = l[0].ambient.green;
-		env.ambient[2] = l[0].ambient.blue;
-		for (int i = 0; i < 3 && i < MAX_GLOBAL_LIGHTS; ++i)
+		// the map's lights (GlobalLighting): gamma colours, made linear the way the engine does
+		// (Common.fxh's default lights are pow(colour, 2.2) too); the map gives the direction the
+		// light travels, the shaders want the direction towards it
+		auto lights = [](const GlobalData::TerrainLighting *l, RA3Render::Lights &out)
 		{
-			env.lightColor[i][0] = l[i].diffuse.red;
-			env.lightColor[i][1] = l[i].diffuse.green;
-			env.lightColor[i][2] = l[i].diffuse.blue;
-			// (the map gives the direction the light travels)
-			const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
-			const Real len = sqrtf(x * x + y * y + z * z);
-			env.lightDirection[i][0] = len > 0 ? x / len : 0;
-			env.lightDirection[i][1] = len > 0 ? y / len : 0;
-			env.lightDirection[i][2] = len > 0 ? z / len : 1;
-		}
-		env.lightCount = 3;
+			auto linear = [](Real c) { return c > 0 ? powf(c, 2.2f) : 0.0f; };
+			out.ambient[0] = linear(l[0].ambient.red);
+			out.ambient[1] = linear(l[0].ambient.green);
+			out.ambient[2] = linear(l[0].ambient.blue);
+			for (int i = 0; i < 3 && i < MAX_GLOBAL_LIGHTS; ++i)
+			{
+				out.color[i][0] = linear(l[i].diffuse.red);
+				out.color[i][1] = linear(l[i].diffuse.green);
+				out.color[i][2] = linear(l[i].diffuse.blue);
+				const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
+				const Real len = sqrtf(x * x + y * y + z * z);
+				out.direction[i][0] = len > 0 ? x / len : 0;
+				out.direction[i][1] = len > 0 ? y / len : 0;
+				out.direction[i][2] = len > 0 ? z / len : 1;
+			}
+			out.count = 3;
+		};
+		lights(TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay], env.objects);
+		lights(TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay], env.terrain);
 	}
 	RA3Render::setEnvironment(env);
 }
