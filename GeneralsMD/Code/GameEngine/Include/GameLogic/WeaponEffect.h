@@ -26,7 +26,12 @@
 //   Standard      the engine weapon's own fields: PrimaryDamage/Radius,
 //                 SecondaryDamage/Radius, DamageType, DeathType, shock wave, ...
 //                 (a weapon without Effect blocks runs exactly this, as before)
-//   Damage        Red Alert 3 DamageNugget: Amount, Radius, TaperOff, DamageType, DeathType
+//   Damage        Red Alert 3 DamageNugget: Amount, Radius, MinRadius, TaperOff (the damage at the edge of
+//                 Radius, falling linearly from Amount at MinRadius; < 0: none), Arc (degrees about the
+//                 shooter's facing; ArcInverted), DamageType, DeathType, Filter (who it hurts), Scalar
+//                 (DamageScalarDetails: "Scalar = 50% <filter>", as many as there are)
+//   Delayed       Red Alert 3 nuggets with DelayTimeSeconds: another weapon's effects (Weapon = name) at
+//                 the same place Delay ms later (through the WeaponStore's delayed damage)
 //   Warhead       Red Alert 3 ProjectileNugget's warhead: runs another weapon's effects
 //                 at the same place (Weapon = name)
 //   Suppression   Red Alert 3 SuppressionNugget (read; the engine has no suppression yet)
@@ -48,7 +53,11 @@
 #pragma once
 
 #include "Common/GameType.h"
+#include "Common/KindOf.h"
+#include "Common/ObjectStatusTypes.h"
 #include "GameLogic/Damage.h"
+
+#include <vector>
 
 class INI;
 class Object;
@@ -68,6 +77,38 @@ struct WeaponHit
 	Int depth;                      ///< warhead nesting
 };
 
+/** Red Alert 3's ObjectFilter (a nugget's SpecialObjectFilter, DamageScalarDetails, ScatterRadiusVsType):
+	* which objects something applies to. In INI, the rest of a line:
+	*   <ALL | ANY | NONE> [KINDOF | +KINDOF | -KINDOF | ALLIES | ENEMIES | NEUTRAL | SAME_PLAYER |
+	*                       +STATUS:X | -STATUS:X | +THING:Name | -THING:Name] ...
+	* KindOfs with or without '+' are included, with '-' excluded. With included KindOfs an object needs one
+	* of them (whatever the rule); without, ALL and ANY take everything and NONE nothing. Excluded KindOfs,
+	* -STATUS and -THING always reject, +THING always accepts; +STATUS must all be set. Relationships (to the
+	* source's player): when any is given, only those. Names the engine does not know are left out. */
+class WeaponObjectFilter
+{
+public:
+	enum Rule { RULE_ALL, RULE_ANY, RULE_NONE };
+
+	WeaponObjectFilter();
+	/// reads the rest of the INI line
+	void parse(INI *ini);
+	/// whether `victim` passes (relationships from `source`, which may be null)
+	Bool matches(const Object *victim, const Object *source) const;
+	Bool isSet() const { return m_set; }
+
+private:
+	Bool m_set;
+	Rule m_rule;
+	KindOfMaskType m_include;
+	KindOfMaskType m_exclude;
+	ObjectStatusMaskType m_status;
+	ObjectStatusMaskType m_statusExclude;
+	UnsignedInt m_relationships;            ///< 1 allies, 2 enemies, 4 neutral, 8 same player
+	std::vector<AsciiString> m_includeThings;
+	std::vector<AsciiString> m_excludeThings;
+};
+
 class WeaponEffect
 {
 public:
@@ -79,6 +120,8 @@ public:
 	static WeaponEffect *parse(INI *ini);
 	/// the effect every weapon without Effect blocks runs (its standard fields)
 	static const WeaponEffect *standard();
-	/// frees every parsed effect (WeaponStore teardown)
+	/// parses a filter from the rest of the INI line (kept, like the effects, until deleteAll())
+	static const WeaponObjectFilter *parseFilter(INI *ini);
+	/// frees every parsed effect and filter (WeaponStore teardown)
 	static void deleteAll();
 };

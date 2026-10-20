@@ -27,6 +27,7 @@
 #include "Common/INI.h"
 #include "Common/DrawModule.h"
 #include "Common/Player.h"
+#include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
@@ -35,16 +36,113 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
+
+//-------------------------------------------------------------------------------------------------
+WeaponObjectFilter::WeaponObjectFilter() : m_set(FALSE), m_rule(RULE_ALL), m_relationships(0)
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponObjectFilter::parse(INI *ini)
+{
+	m_set = TRUE;
+	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
+	{
+		if (stricmp(token, "ALL") == 0)
+			m_rule = RULE_ALL;
+		else if (stricmp(token, "ANY") == 0)
+			m_rule = RULE_ANY;
+		else if (stricmp(token, "NONE") == 0)
+			m_rule = RULE_NONE;
+		else if (stricmp(token, "ALLIES") == 0)
+			m_relationships |= 1;
+		else if (stricmp(token, "ENEMIES") == 0)
+			m_relationships |= 2;
+		else if (stricmp(token, "NEUTRAL") == 0)
+			m_relationships |= 4;
+		else if (stricmp(token, "SAME_PLAYER") == 0)
+			m_relationships |= 8;
+		else
+		{
+			const Bool minus = token[0] == '-';
+			const char *name = token[0] == '-' || token[0] == '+' ? token + 1 : token;
+			if (strnicmp(name, "STATUS:", 7) == 0)
+			{
+				const Int bit = ObjectStatusMaskType::getSingleBitFromName(name + 7);
+				if (bit >= 0)
+					(minus ? m_statusExclude : m_status).set(bit);
+			}
+			else if (strnicmp(name, "THING:", 6) == 0)
+				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
+			else
+			{
+				const Int bit = KindOfMaskType::getSingleBitFromName(name);
+				if (bit >= 0)
+					(minus ? m_exclude : m_include).set(bit);
+			}
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) const
+{
+	if (!m_set)
+		return TRUE;
+	if (!victim)
+		return FALSE;
+	const AsciiString &name = victim->getTemplate()->getName();
+	for (const AsciiString &t : m_excludeThings)
+		if (t.compareNoCase(name) == 0)
+			return FALSE;
+	for (const AsciiString &t : m_includeThings)
+		if (t.compareNoCase(name) == 0)
+			return TRUE;
+	if (m_relationships && source)
+	{
+		const Relationship r = source->getRelationship(victim);
+		UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
+		if (source->getControllingPlayer() && source->getControllingPlayer() == victim->getControllingPlayer())
+			bits |= 8u;
+		if ((m_relationships & bits) == 0)
+			return FALSE;
+	}
+	if (m_status.any() && !victim->getStatusBits().testForAll(m_status))
+		return FALSE;
+	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
+		return FALSE;
+	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
+		return FALSE;
+	if (m_include.any())
+		return victim->isAnyKindOf(m_include);
+	return m_rule != RULE_NONE;
+}
 
 namespace
 {
 
 const Int MAX_WARHEAD_DEPTH = 8;
 
+bool logDamage()
+{
+	// GGC_RA3_DAMAGE=1: every hit of the Damage effect in the log
+	static const bool on = getenv("GGC_RA3_DAMAGE") && getenv("GGC_RA3_DAMAGE")[0] == '1';
+	return on;
+}
+
 std::vector<WeaponEffect *> &allEffects()
 {
 	static std::vector<WeaponEffect *> s_all;
+	return s_all;
+}
+
+std::vector<WeaponObjectFilter *> &allFilters()
+{
+	static std::vector<WeaponObjectFilter *> s_all;
 	return s_all;
 }
 
@@ -60,27 +158,74 @@ public:
 };
 
 // --- Damage: Red Alert 3 DamageNugget ------------------------------------------------------------
+struct DamageScalar
+{
+	Real scalar;
+	WeaponObjectFilter filter;
+};
+
 class DamageEffect : public WeaponEffect
 {
 public:
 	Real m_amount = 0;
 	Real m_radius = 0;
-	Real m_taperOff = -1;     ///< fraction of the damage left at the edge of the radius; < 0 = none
+	Real m_minRadius = 0;     ///< full damage this close
+	Real m_taperOff = -1;     ///< the damage at the edge of the radius (Red Alert 3's DamageTaperOff); < 0 = none
+	Real m_arc = 360;         ///< degrees about the shooter's facing it hurts in (Red Alert 3's DamageArc)
+	Bool m_arcInverted = FALSE;
 	DamageType m_damageType = DAMAGE_EXPLOSION;
 	DeathType m_deathType = DEATH_NORMAL;
+	WeaponObjectFilter m_filter;
+	std::vector<DamageScalar> m_scalars;
+
+	static void parseFilter(INI *ini, void *instance, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static void parseScalar(INI *ini, void *instance, void *store, const void *)
+	{
+		DamageScalar d;
+		d.scalar = INI::scanPercentToReal(ini->getNextToken());
+		d.filter.parse(ini);
+		static_cast<std::vector<DamageScalar> *>(store)->push_back(d);
+	}
 
 	static const FieldParse *fieldParse()
 	{
 		static const FieldParse table[] =
 		{
-			{ "Amount",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_amount ) },
-			{ "Radius",     INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_radius ) },
-			{ "TaperOff",   INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_taperOff ) },
-			{ "DamageType", DamageTypeFlags::parseSingleBitFromINI,  nullptr,       offsetof( DamageEffect, m_damageType ) },
-			{ "DeathType",  INI::parseIndexList,                     TheDeathNames, offsetof( DamageEffect, m_deathType ) },
+			{ "Amount",      INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_amount ) },
+			{ "Radius",      INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_radius ) },
+			{ "MinRadius",   INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_minRadius ) },
+			{ "TaperOff",    INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_taperOff ) },
+			{ "Arc",         INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_arc ) },
+			{ "ArcInverted", INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_arcInverted ) },
+			{ "DamageType",  DamageTypeFlags::parseSingleBitFromINI,  nullptr,       offsetof( DamageEffect, m_damageType ) },
+			{ "DeathType",   INI::parseIndexList,                     TheDeathNames, offsetof( DamageEffect, m_deathType ) },
+			{ "Filter",      parseFilter,                             nullptr,       offsetof( DamageEffect, m_filter ) },
+			{ "Scalar",      parseScalar,                             nullptr,       offsetof( DamageEffect, m_scalars ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
+	}
+
+	/// whether the victim is within the arc about the shooter's facing
+	Bool inArc(const Object *source, const Object *victim) const
+	{
+		if (m_arc >= 360.0f || !source)
+			return TRUE;
+		Coord3D d;
+		d.x = victim->getPosition()->x - source->getPosition()->x;
+		d.y = victim->getPosition()->y - source->getPosition()->y;
+		if (d.x * d.x + d.y * d.y < 1e-6f)
+			return !m_arcInverted;
+		Real off = atan2f(d.y, d.x) - source->getOrientation();
+		while (off > PI)
+			off -= 2 * PI;
+		while (off < -PI)
+			off += 2 * PI;
+		const Bool inside = fabsf(off) * 180.0f / PI <= m_arc * 0.5f;
+		return inside != m_arcInverted;
 	}
 
 	virtual const char *getTypeName() const override { return "Damage"; }
@@ -156,12 +301,20 @@ public:
 						continue;
 				}
 			}
+			if (!m_filter.matches(victim, source) || !inArc(source, victim))
+				continue;
+			// falling linearly from Amount at MinRadius to TaperOff at Radius
 			Real amount = m_amount;
 			if (m_radius > 0.0f && m_taperOff >= 0.0f)
 			{
-				const Real f = sqrtf(distSqr) / m_radius;
-				amount *= 1.0f + (m_taperOff - 1.0f) * (f < 1.0f ? f : 1.0f);
+				const Real dist = sqrtf(distSqr);
+				Real f = m_radius > m_minRadius ? (dist - m_minRadius) / (m_radius - m_minRadius) : 0.0f;
+				f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+				amount += (m_taperOff - m_amount) * f;
 			}
+			for (const DamageScalar &d : m_scalars)
+				if (d.filter.matches(victim, source))
+					amount *= d.scalar;
 			DamageInfo damageInfo;
 			damageInfo.in.m_damageType = m_damageType;
 			damageInfo.in.m_deathType = m_deathType;
@@ -169,7 +322,53 @@ public:
 			damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 			damageInfo.in.m_amount = amount;
 			victim->attemptDamage(&damageInfo);
+			if (logDamage())
+			{
+				fprintf(stderr, "[ra3damage] frame %u %s: %s %.0f at %.1f from the hit, %.1f dealt\n", TheGameLogic->getFrame(),
+				        hit.weapon->getName().str(), victim->getTemplate()->getName().str(), amount, sqrtf(distSqr),
+				        damageInfo.out.m_actualDamageDealt);
+				fflush(stderr);
+			}
 		}
+	}
+};
+
+// --- Delayed: another weapon's effects at the same place later (Red Alert 3's DelayTimeSeconds) -----
+class DelayedEffect : public WeaponEffect
+{
+public:
+	UnsignedInt m_delay = 0;       ///< logic frames
+	AsciiString m_weaponName;
+	mutable const WeaponTemplate *m_weapon = nullptr;
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Delay",  INI::parseDurationUnsignedInt, nullptr, offsetof( DelayedEffect, m_delay ) },
+			{ "Weapon", INI::parseAsciiString,         nullptr, offsetof( DelayedEffect, m_weaponName ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Delayed"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (!m_weapon && TheWeaponStore)
+			m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
+		if (!m_weapon || !TheWeaponStore)
+			return;
+		Coord3D pos;
+		if (hit.pos)
+			pos = *hit.pos;
+		else if (const Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr)
+			pos = *victim->getPosition();
+		else
+			return;
+		TheWeaponStore->setDelayedDamage(m_weapon, &pos, TheGameLogic->getFrame() + (m_delay ? m_delay : 1), hit.sourceID,
+		                                 hit.victimID, *hit.bonus);
 	}
 };
 
@@ -347,6 +546,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<InformTargetEffect>(ini);
 	if (stricmp(type, "Laser") == 0)
 		return parseInto<LaserEffect>(ini);
+	if (stricmp(type, "Delayed") == 0)
+		return parseInto<DelayedEffect>(ini);
 	if (stricmp(type, "Standard") == 0)
 	{
 		static const FieldParse none[] = { { nullptr, nullptr, nullptr, 0 } };
@@ -363,9 +564,20 @@ const WeaponEffect *WeaponEffect::standard()
 	return &s_standard;
 }
 
+const WeaponObjectFilter *WeaponEffect::parseFilter(INI *ini)
+{
+	WeaponObjectFilter *f = new WeaponObjectFilter;
+	allFilters().push_back(f);
+	f->parse(ini);
+	return f;
+}
+
 void WeaponEffect::deleteAll()
 {
 	for (WeaponEffect *e : allEffects())
 		delete e;
 	allEffects().clear();
+	for (WeaponObjectFilter *f : allFilters())
+		delete f;
+	allFilters().clear();
 }

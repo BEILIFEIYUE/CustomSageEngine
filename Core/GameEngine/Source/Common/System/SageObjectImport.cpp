@@ -23,6 +23,7 @@
 #include "Common/SageTokenized.h"
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -216,6 +217,7 @@ private:
 	}
 
 	std::string weapon(const Asset &w, int depth = 0);
+	std::string objectFilter(const TokenObject &f);
 	std::string fxList(const Asset &fx);
 	std::string projectile(const Asset &go);
 	float projectileSpeed(const Asset &go);
@@ -267,17 +269,50 @@ std::string Importer::weapon(const Asset &w, int depth)
 
 	std::string effects, projectileName;
 	const Asset *projectileAsset = nullptr;
+	std::map<int, std::string> delayed;     // DelayTimeSeconds (ms) -> the effects that come that much later
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
+		// a nugget that needs an upgrade: not until upgrades work (R5.7 / R6); one an upgrade forbids: always
+		if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
+		{
+			res.skipped.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " (needs an upgrade)");
+			continue;
+		}
+		const TokenObject filter = n.object("SpecialObjectFilter");
+		const std::string filterLine = filter.valid() ? "    Filter = " + objectFilter(filter) + "\n" : std::string();
 		if (n.isType("DamageNugget"))
 		{
-			effects += "  Effect = Damage\n";
-			effects += "    Amount = " + num(n.getFloat("Damage")) + "\n";
-			effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
-			effects += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
-			effects += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
-			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
-			effects += "  End\n";
+			// (R5.4) DamageTaperOff is the damage at the edge of the radius; MinRadius, DamageArc, the nugget's
+			// filter and its DamageScalarDetails; DelayTimeSeconds: in a weapon of its own that the Delayed
+			// effect runs later
+			std::string e = "  Effect = Damage\n";
+			e += "    Amount = " + num(n.getFloat("Damage")) + "\n";
+			e += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			if (n.getFloat("MinRadius") > 0)
+				e += "    MinRadius = " + num(n.getFloat("MinRadius")) + "\n";
+			e += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
+			if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
+			{
+				e += "    Arc = " + num(n.getFloat("DamageArc") * 180.0f / kPi) + "\n";
+				if (n.getBool("DamageArcInverted"))
+					e += "    ArcInverted = Yes\n";
+			}
+			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
+			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			e += filterLine;
+			for (const TokenObject &sd : n.list("DamageScalarDetails"))
+			{
+				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
+					continue;   // (no upgrades yet)
+				const TokenObject f = sd.object("Filter");
+				e += "    Scalar = " + num(sd.getFloat("Scalar", 1) * 100) + "% " + (f.valid() ? objectFilter(f) : std::string("ALL")) + "\n";
+			}
+			e += "  End\n";
+			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000);
+			if (delayMs > 0)
+				delayed[delayMs] += e;
+			else
+				effects += e;
 		}
 		else if (n.isType("ProjectileNugget"))
 		{
@@ -316,6 +351,27 @@ std::string Importer::weapon(const Asset &w, int depth)
 		else
 			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
 	}
+	// the nuggets that come later (DelayTimeSeconds): a weapon of their own, run by the Delayed effect
+	for (const auto &d : delayed)
+	{
+		const std::string later = name + "_Delay" + std::to_string(d.first);
+		if (done.insert("W:" + later).second)
+		{
+			std::string affects;
+			const std::vector<uint32_t> aff = t.getFlags("RadiusDamageAffects", 1);
+			for (const EnumName *e = WeaponAffectsNames; e->name; ++e)
+				if (e->value < 7 && flagSet(aff, e->value))
+					affects += std::string(affects.empty() ? "" : " ") + e->name;
+			std::string ws = "Weapon " + later + "\n";
+			ws += "  PrimaryDamage = 0\n  PrimaryDamageRadius = 0\n  AttackRange = 1\n  WeaponSpeed = 99999\n";
+			ws += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
+			ws += d.second;
+			ws += "End\n\n";
+			res.weaponIni += ws;
+		}
+		effects += "  Effect = Delayed\n    Delay = " + std::to_string(d.first) + "\n    Weapon = " + later + "\n  End\n";
+	}
+
 	// FireFX: where the weapon fires (muzzle flash, sound); a warhead's is where its shot lands
 	std::string fireFX;
 	if (const Asset *fx = ref(t, "FireFX", "FXList"))
@@ -370,6 +426,18 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (!projectileName.empty())
 		s += "  ProjectileObject = " + projectileName + "\n";
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
+	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
+	if (t.getBool("DamageDealtAtSelfPosition"))
+		s += "  DamageDealtAtSelfPosition = Yes\n";
+	// (R5.4) shots land anywhere within ScatterRadius of the target; ScatterRadiusVsType: another radius against
+	// the objects its filter takes
+	if (t.getFloat("ScatterRadius") > 0)
+		s += "  ScatterRadius = " + num(t.getFloat("ScatterRadius")) + "\n";
+	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
+	{
+		const TokenObject f = sv.object("Filter");
+		s += "  ScatterRadiusVsType = " + num(sv.getFloat("Radius")) + " " + (f.valid() ? objectFilter(f) : std::string("ALL")) + "\n";
+	}
 	// Firing (R5.2): every shot takes FiringDuration, then CoolDownDelayBetweenShots before the next one of the
 	// clip; after the last shot of a clip its FiringDuration, then ClipReloadTime. Each a random time between
 	// MinSeconds and MaxSeconds. Aiming (PreAttackDelay, the middle of its range) comes before every shot
@@ -425,6 +493,55 @@ std::string Importer::weapon(const Asset &w, int depth)
 	s += "End\n\n";
 	res.weaponIni += s;
 	return name;
+}
+
+/// a Red Alert 3 ObjectFilter as the engine's filter line (GameLogic/WeaponEffect.h WeaponObjectFilter): the rule,
+/// +KINDOF / -KINDOF, relationships, +STATUS: / -STATUS:, +THING: / -THING:; the engine leaves out names it does
+/// not know
+std::string Importer::objectFilter(const TokenObject &f)
+{
+	// ObjectFilterRule: UNPARSED, ALL, ANY, NONE (the default)
+	static const char *const RULES[] = {"NONE", "ALL", "ANY", "NONE"};
+	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
+	std::string s = RULES[rule >= 0 && rule < 4 ? rule : 3];
+	auto kinds = [&](const char *field, const char *sign)
+	{
+		const std::vector<uint32_t> words = f.getFlags(field, KindOfWords);
+		for (const EnumName *e = KindOfNames; e->name; ++e)
+			if (flagSet(words, e->value))
+				s += std::string(" ") + sign + e->name;
+	};
+	kinds("Include", "+");
+	kinds("Exclude", "-");
+	// ObjectFilterRelationship: ALLIES, ENEMIES, NEUTRAL, SAME_PLAYER
+	static const char *const RELATIONS[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
+	const std::vector<uint32_t> rel = f.getFlags("Relationship", 1);
+	for (int i = 0; i < 4; ++i)
+		if (flagSet(rel, i))
+			s += std::string(" ") + RELATIONS[i];
+	auto statuses = [&](const char *field, const char *sign)
+	{
+		const std::vector<uint32_t> words = f.getFlags(field, ObjectStatusWords);
+		for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+			if (flagSet(words, e->value))
+				s += std::string(" ") + sign + "STATUS:" + e->name;
+	};
+	statuses("StatusBitFlags", "+");
+	statuses("StatusBitFlagsExclude", "-");
+	auto things = [&](const char *field, const char *sign)
+	{
+		for (uint32_t off : f.valueList(field))
+		{
+			const Asset *a = f.asset()->reference(off);
+			if (!a && opt.find)
+				a = opt.find("GameObject", f.u32At(off));
+			if (a)
+				s += std::string(" ") + sign + "THING:" + a->instanceName();
+		}
+	};
+	things("IncludeThing", "+");
+	things("ExcludeThing", "-");
+	return s;
 }
 
 /// a Red Alert 3 FXList as an engine FXList with one RA3FXList nugget: the Red Alert 3 effects code

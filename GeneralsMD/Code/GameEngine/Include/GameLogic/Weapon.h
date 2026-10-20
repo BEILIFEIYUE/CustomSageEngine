@@ -511,6 +511,7 @@ private:
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseScatterRadiusVsType( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 
 	static const FieldParse TheWeaponTemplateFieldParseTable[];		///< the parse table for INI definition
 
@@ -587,6 +588,9 @@ private:
 	Bool m_dieOnDetonate;
 
 	std::vector<const class WeaponEffect*> m_effects;	///< what it does where it hits (not owned; see WeaponEffect.h)
+	/// OpenCNC: Red Alert 3's ScatterRadiusVsType: the scatter radius against the objects a filter takes, instead of
+	/// ScatterRadius (the first that matches; filters not owned, see WeaponEffect.h)
+	std::vector<std::pair<Real, const class WeaponObjectFilter*> > m_scatterVsType;
 
 	mutable HistoricWeaponDamageList m_historicDamage;
 	mutable UnsignedInt m_historicDamageTriggerId;
@@ -881,6 +885,9 @@ public:
 
 	static void parseWeaponTemplateDefinition(INI* ini);
 
+	/// a weapon's damage (its effects) at a place on a later frame (OpenCNC: public for the Delayed effect, WeaponEffect.h)
+	void setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus);
+
 protected:
 
 	WeaponTemplate *findWeaponTemplatePrivate( NameKeyType key ) const;
@@ -890,7 +897,6 @@ protected:
 
 	void deleteAllDelayedDamage();
 	void resetWeaponTemplates();
-	void setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus);
 
 private:
 

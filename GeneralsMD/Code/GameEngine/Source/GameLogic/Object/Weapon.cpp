@@ -178,6 +178,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "ScatterRadius",						INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_scatterRadius) },
 	{ "ScatterTargetScalar",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_scatterTargetScalar) },
 	{ "ScatterRadiusVsInfantry",	INI::parseReal,													nullptr,							offsetof( WeaponTemplate, m_infantryInaccuracyDist ) },
+	{ "ScatterRadiusVsType",			WeaponTemplate::parseScatterRadiusVsType,	nullptr,							0 },
 	{ "DamageType",								DamageTypeFlags::parseSingleBitFromINI,	nullptr,							offsetof(WeaponTemplate, m_damageType) },
 	{ "DamageStatusType",					ObjectStatusMaskType::parseSingleBitFromINI,	nullptr,				offsetof(WeaponTemplate, m_damageStatusType) },
 	{ "DeathType",								INI::parseIndexList,										TheDeathNames,		offsetof(WeaponTemplate, m_deathType) },
@@ -444,6 +445,17 @@ void WeaponTemplate::reset()
 {
 	WeaponTemplate* self = (WeaponTemplate*)instance;
 	self->m_effects.push_back(WeaponEffect::parse(ini));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: "ScatterRadiusVsType = <radius> <filter>" (WeaponObjectFilter), as many as there are: Red Alert 3's
+	ScatterRadiusVsType */
+//-------------------------------------------------------------------------------------------------
+/*static*/ void WeaponTemplate::parseScatterRadiusVsType( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	const Real radius = INI::scanReal(ini->getNextToken());
+	self->m_scatterVsType.push_back(std::make_pair(radius, WeaponEffect::parseFilter(ini)));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1045,11 +1057,24 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 
 	Coord3D projectileDestination = *victimPos; //Need to copy this, as we have a pointer to their actual position
 	Real scatterRadius = 0.0f;
-	if( m_scatterRadius > 0.0f || (m_infantryInaccuracyDist > 0.0f && victimObj && victimObj->isKindOf( KINDOF_INFANTRY )) )
+	// OpenCNC: Red Alert 3's scatter radius against some objects (ScatterRadiusVsType) instead of ScatterRadius
+	Real baseScatterRadius = m_scatterRadius;
+	if( victimObj )
+	{
+		for( size_t i = 0; i < m_scatterVsType.size(); ++i )
+		{
+			if( m_scatterVsType[i].second && m_scatterVsType[i].second->matches(victimObj, sourceObj) )
+			{
+				baseScatterRadius = m_scatterVsType[i].first;
+				break;
+			}
+		}
+	}
+	if( baseScatterRadius > 0.0f || (m_infantryInaccuracyDist > 0.0f && victimObj && victimObj->isKindOf( KINDOF_INFANTRY )) )
 	{
 		// This weapon scatters, so clear the victimObj, as we are no longer shooting it directly,
 		// and find a random point within the radius to shoot at as victimPos
-		scatterRadius = m_scatterRadius;
+		scatterRadius = baseScatterRadius;
 
 		// if it's an object, aim at the center, not the ground part (srj)
 		PathfindLayerEnum targetLayer = LAYER_GROUND;

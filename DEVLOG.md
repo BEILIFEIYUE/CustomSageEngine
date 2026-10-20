@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）已完成；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束（和原版截图的逐张对照等原版截图）。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）已完成，R5.4（伤害效果）进行中；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,17 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.4（一）：伤害 nugget 按原版算（衰减、扇形、过滤、系数、延迟、散布）
+- **衰减**：红警 3 的 `DamageTaperOff` 是半径边缘的伤害值（不是比例）：数据里是 0、5、25、300、900 这样的数，都比 `Damage` 小。伤害从 `MinRadius` 处的 `Damage` 线性降到 `Radius` 处的 `DamageTaperOff`；-1（默认）不衰减。原来按比例算，`DamageTaperOff = 300` 会把边缘伤害放大 300 倍。
+- **扇形**：`DamageArc`（`ArcInverted`），以开火者朝向为中心。和 `DamageDealtAtSelfPosition`（导入新增，引擎原有）一起就是维和步兵的霰弹枪：从自己身上算起的 5° 扇形。
+- **过滤**：nugget 的 `SpecialObjectFilter`（例如娜塔莎的狙击枪只伤步兵）、`DamageScalarDetails`（例如 V4 对友军五成伤害）。引擎新增 `WeaponObjectFilter`（`WeaponEffect.h`），INI 写成一行：规则（ALL / ANY / NONE）、`+KINDOF` / `-KINDOF`、关系（ALLIES、ENEMIES、NEUTRAL、SAME_PLAYER）、`+STATUS:` / `-STATUS:`、`+THING:` / `-THING:`。引擎不认识的名字跳过。有 Include 时必须带其中之一（不管规则），没有时 ALL、ANY 接受全部，NONE 全不接受。
+- **延迟**：`DelayTimeSeconds`（18 个单位用到，例如光棱坦克 0.1 秒）。延迟的 nugget 导入成单独的武器 `<武器>_Delay<毫秒>`，原武器的新效果 `Delayed` 通过 WeaponStore 原有的延迟伤害到时再执行。WeaponStore::setDelayedDamage 改为 public。
+- **散布**：武器的 `ScatterRadius`；`ScatterRadiusVsType`（对过滤选中的目标用另一个半径，例如 V4 对步兵、车辆 0.1）。引擎新增 `ScatterRadiusVsType = <半径> <过滤>`，第一个符合的生效；将军的武器没有，行为不变。有散布时弹体飞向地面一点，不追目标。
+- 需要升级的 nugget（`RequiredUpgrade`）先不导入（升级在 R5.7 / R6），被升级禁止的（`ForbiddenUpgrade`）照常导入。
+- 对照工具：慢速弹体最后几发在测量结束后才落地，按命中次数算每发伤害。无畏舰原来的"125 对 250"就是这个原因，每发实际都是 250。
+- 新场景 `damage.txt`：100 处的动员兵受 30.9（40 降到 25 的 93.5/155 处），140 处的受 27.1，偏 30° 的不受伤；光棱坦克的 200 伤害在开火后 3 帧。`GGC_RA3_DAMAGE=1` 记录每次命中。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`damage.txt` 3 项通过，两次 CRC 一致。
 
 ### 阶段 R5.3：弹道（炮弹和导弹怎么飞、从哪里发射，光束，曳光弹）
 - **飞行**（导入 + 引擎 `DumbProjectileBehavior`）：

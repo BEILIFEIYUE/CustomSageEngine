@@ -259,6 +259,9 @@ def cmd_compare(args):
             # are counted as one hit: then per shot)
             hits, shots = int(fight['hits']), int(fight['shots'])
             count = hits if hits >= shots - 1 else shots
+            # (a slow projectile's last shots land after the measurement ends: per hit)
+            if w.get('speed') and float(w['speed']) < 5000 and any(n == 'ProjectileNugget' for n in w.get('nuggets', [])) and hits:
+                count = hits
             per = float(fight['damage']) / count if count else None
             if len(firing) == 1:
                 rows.append(('damage per shot', exp, per))

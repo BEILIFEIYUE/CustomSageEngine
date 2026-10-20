@@ -1,0 +1,26 @@
+# Damage (R5.4): Red Alert 3's DamageNugget as it is: DamageTaperOff (the damage at the edge of the radius),
+# DamageArc with DamageDealtAtSelfPosition (the Peacekeeper's shotgun: a 5 degree cone from the soldier,
+# 40 damage falling to 25 at 155), DamageScalarDetails, DelayTimeSeconds (the Prism tank's beam: its damage
+# 0.1 s after it fires).
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+#   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
+
+# the shotgun: c1 straight ahead at 100, c2 off to the side (30 degrees), c3 behind c1 in the cone at 140
+0: spawn p me AlliedAntiInfantryInfantry near start -420 -140 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry near p 100 0 facing 180
+0: spawn c2 enemy SovietAntiInfantryInfantry near p 60 35 facing 180
+0: spawn c3 enemy SovietAntiInfantryInfantry near p 140 3 facing 180
+# the Prism tank's delayed damage, the V4's tapered blast
+0: spawn pr me AlliedAntiVehicleVehicleTech3 near start -420 -300 facing 0
+0: spawn pp enemy SovietPowerPlant near pr 150 0 facing 180
+10: p attack c1
+10: pr attack pp
+11: c1 stop
+11: c2 stop
+11: c3 stop
+40: report p c1 c2 c3 pr pp
+40: expect c2 health = 100
+40: expect c1 health < 100
+120: report c1 c2 c3 pp
+120: expect pp health < 1000
+125: quit
