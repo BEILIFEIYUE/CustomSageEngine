@@ -108,6 +108,42 @@ std::vector<TokenObject> modules(const TokenObject &t, const char *field)
 	return l;
 }
 
+/// the statuses an object has from the start: the default (first) state of each of its toggle abilities
+/// (ToggleStatusSpecialAbilityUpdate: e.g. the Hammer tank's GENERIC_TOGGLE_STATE, under which its cannon
+/// fires; the other state switches to the leech beam)
+std::vector<uint32_t> initialStatus(const TokenObject &t)
+{
+	std::vector<uint32_t> out(ObjectStatusWords, 0);
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("ToggleStatusSpecialAbilityUpdate"))
+			continue;
+		const std::vector<TokenObject> states = m.list("ToggleState");
+		if (states.empty())
+			continue;
+		const std::vector<uint32_t> st = states[0].getFlags("ObjectStatus", ObjectStatusWords);
+		for (size_t i = 0; i < out.size() && i < st.size(); ++i)
+			out[i] |= st[i];
+	}
+	return out;
+}
+
+/// whether a weapon set entry is available with these statuses: all it needs (ObjectStatus), none it forbids
+/// (ForbiddenObjectStatus)
+bool statusAllows(const TokenObject &w, const std::vector<uint32_t> &status)
+{
+	const std::vector<uint32_t> need = w.getFlags("ObjectStatus", ObjectStatusWords);
+	const std::vector<uint32_t> forbid = w.getFlags("ForbiddenObjectStatus", ObjectStatusWords);
+	for (size_t i = 0; i < status.size(); ++i)
+	{
+		if (i < need.size() && (need[i] & ~status[i]) != 0)
+			return false;
+		if (i < forbid.size() && (forbid[i] & status[i]) != 0)
+			return false;
+	}
+	return true;
+}
+
 std::string moduleName(uint32_t typeHash)
 {
 	for (const char *n : MODULE_NAMES)
@@ -271,9 +307,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 	const float minRange = t.getFloat("MinimumAttackRange");
 	const float aim = t.getFloat("AcceptableAimDelta") * 180.0f / kPi;
 	const int clip = t.getInt("ClipSize");
-	const TokenObject reload = t.object("ClipReloadTime"), firing = t.object("FiringDuration");
-	const float reloadS = reload.valid() ? reload.getFloat("MinSeconds") : 0;
-	const float firingS = firing.valid() ? firing.getFloat("MinSeconds") : 0;
+	// times (RangeDuration: MinSeconds, MaxSeconds), in ms
+	auto ms = [&](const char *field, bool longest) -> float
+	{
+		const TokenObject d = t.object(field);
+		return d.valid() ? roundf(d.getFloat(longest ? "MaxSeconds" : "MinSeconds") * 1000) : 0.0f;
+	};
 	std::string affects;
 	const std::vector<uint32_t> aff = t.getFlags("RadiusDamageAffects", 1);
 	for (const EnumName *e = WeaponAffectsNames; e->name; ++e)
@@ -293,14 +332,52 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (!projectileName.empty())
 		s += "  ProjectileObject = " + projectileName + "\n";
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
+	// Firing (R5.2): every shot takes FiringDuration, then CoolDownDelayBetweenShots before the next one of the
+	// clip; after the last shot of a clip its FiringDuration, then ClipReloadTime. Each a random time between
+	// MinSeconds and MaxSeconds. Aiming (PreAttackDelay, the middle of its range) comes before every shot
+	// (PreAttackType PER_SHOT, the default), before a clip's first shot (PER_CLIP, PER_BURST) or before the
+	// first shot at a target (PER_TARGET, PER_POSITION).
+	// The engine waits DelayBetweenShots after a shot while the clip has more and ClipReloadTime once it is
+	// empty (both Min / Max ranges; a clip of 0 never empties); its own aiming only reliably delays the first
+	// shot of an attack. So the aiming of later shots is added to those waits, and the engine aims once per
+	// attack (PER_ATTACK).
+	const float preAttack = roundf((ms("PreAttackDelay", false) + ms("PreAttackDelay", true)) / 2);
+	const int prefire = t.getInt("PreAttackType");      // PER_SHOT, PER_CLIP, PER_BURST, PER_TARGET, PER_POSITION
+	const float aimPerShot = prefire == 0 ? preAttack : 0.0f;
+	const float aimPerClip = prefire <= 2 ? preAttack : 0.0f;
+	s += "  DelayBetweenShots = Min:" + num(ms("FiringDuration", false) + ms("CoolDownDelayBetweenShots", false) + aimPerShot) +
+	     " Max:" + num(ms("FiringDuration", true) + ms("CoolDownDelayBetweenShots", true) + aimPerShot) + "\n";
 	if (clip > 0)
 	{
-		s += "  DelayBetweenShots = " + num(roundf(firingS * 1000)) + "\n";
 		s += "  ClipSize = " + std::to_string(clip) + "\n";
-		s += "  ClipReloadTime = " + num(roundf(reloadS * 1000)) + "\n";
+		s += "  ClipReloadTime = Min:" + num(ms("FiringDuration", false) + ms("ClipReloadTime", false) + aimPerClip) +
+		     " Max:" + num(ms("FiringDuration", true) + ms("ClipReloadTime", true) + aimPerClip) + "\n";
+		// AutoReloadsClip: AUTO, NONE, RETURN_TO_BASE (the engine's YES, NO, RETURN_TO_BASE)
+		static const char *const RELOAD[] = {"YES", "NO", "RETURN_TO_BASE"};
+		const int reloadType = t.getInt("AutoReloadsClip");
+		s += std::string("  AutoReloadsClip = ") + RELOAD[reloadType >= 0 && reloadType < 3 ? reloadType : 0] + "\n";
 	}
-	else
-		s += "  DelayBetweenShots = " + num(roundf((firingS + reloadS) * 1000)) + "\n";
+	if (preAttack > 0)
+	{
+		s += "  PreAttackDelay = " + num(preAttack) + "\n";
+		s += "  PreAttackType = PER_ATTACK\n";
+	}
+	// what it can target (RequiredAntiMask): the air classes as the engine has them, and Red Alert 3's classes
+	// of what is not in the air instead of the engine's AntiGround (Weapon.h, WEAPON_ANTI_RA3_SURFACE)
+	{
+		static const struct { const char *ra3, *engine; } ANTI[] = {
+			{"ANTI_GROUND", "AntiLand"}, {"ANTI_WATER", "AntiWater"}, {"ANTI_SUBMERGED", "AntiSubmerged"},
+			{"ANTI_STRUCTURE", "AntiStructure"}, {"ANTI_PROJECTILE", "AntiProjectile"}, {"ANTI_SMALL_MISSILE", "AntiSmallMissile"},
+			{"ANTI_AIRBORNE_VEHICLE", "AntiAirborneVehicle"}, {"ANTI_AIRBORNE_INFANTRY", "AntiAirborneInfantry"},
+			{"ANTI_BALLISTIC_MISSILE", "AntiBallisticMissile"}, {"ANTI_MINE", "AntiMine"}, {"ANTI_PARACHUTE", "AntiParachute"},
+			{"ANTI_LIFTED_GROUND_UNIT", "AntiLiftedGroundUnit"}, {"ANTI_INFANTRY", "AntiInfantry"}, {"ANTI_VEHICLE", "AntiVehicle"},
+		};
+		const std::vector<uint32_t> anti = t.getFlags("RequiredAntiMask", WeaponAntiWords);
+		s += "  AntiGround = No\n";
+		for (const auto &a : ANTI)
+			if (flagSet(anti, enumValue(WeaponAntiNames, a.ra3)))
+				s += std::string("  ") + a.engine + " = Yes\n";
+	}
 	// RA3 audio events become engine audio events of the same name (Common/SageAudio.h)
 	if (const Asset *fire = t.getRef("FireSound"))
 		s += std::string("  FireSound = ") + fire->instanceName() + "\n";
@@ -660,11 +737,22 @@ bool Importer::run(const Asset &go)
 		break;
 	}
 
-	// --- weapons and turret (WeaponSetUpdate); weapons that need a status (abilities) are left out ---
-	std::string weaponSet, turret;
-	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
-	int used = 0;
-	// --- behaviours ---
+	// --- weapons and turret (WeaponSetUpdate) ---
+	// Red Alert 3's weapon slots (hardpoints and turrets, by ID) each hold weapons in order (Ordering) and fire
+	// on their own, at the same time. The engine has three weapon slots: the first Red Alert 3 slot's weapons
+	// are alternatives (the engine picks the one for the target), every later slot's first weapon fires
+	// besides them (IndependentSlots). Weapons that need another status than the object starts with (its toggle
+	// abilities' default states), or an upgrade, are left out for now (R5.7, R5.9).
+	struct RA3Slot
+	{
+		bool turret = false;
+		bool interleaved = false;       // AllowInterleavedFiring: a reloading weapon gives way to a ready one
+		uint32_t id = 0;
+		std::vector<std::pair<int, const Asset *>> weapons;     // (Ordering, template)
+		TokenObject turretSettings;
+	};
+	std::vector<RA3Slot> ra3Slots;
+	const std::vector<uint32_t> status = initialStatus(t);
 	std::string behaviors;
 	int fxDies = 0;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -674,34 +762,28 @@ bool Importer::run(const Asset &go)
 			for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
 				for (const TokenObject &slot : m.list(slotKind))
 				{
+					RA3Slot rs;
+					rs.turret = strcmp(slotKind, "WeaponSlotHardpoint") != 0;
+					rs.id = slot.getU32("ID");
+					rs.interleaved = slot.getBool("AllowInterleavedFiring");
+					rs.turretSettings = slot.object("TurretSettings");
 					for (const TokenObject &w : slot.list("Weapon"))
 					{
-						if (!allZero(w.getFlags("ObjectStatus", 4)))
-						{
-							const Asset *wt = ref(w, "Template", "WeaponTemplate");
-							res.skipped.push_back(std::string("Weapon ") + (wt ? wt->instanceName() : "?") + " (needs an ability's status)");
-							continue;
-						}
 						const Asset *wt = ref(w, "Template", "WeaponTemplate");
-						if (!wt || used >= 3)
+						if (!wt)
 							continue;
-						weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weapon(*wt) + "\n";
-						++used;
-					}
-					const TokenObject ts = slot.object("TurretSettings");
-					if (ts.valid() && turret.empty() && strcmp(slotKind, "WeaponSlotHardpoint") != 0)
-					{
-						turret = "    Turret\n";
-						turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
-						if (ts.getBool("AllowsPitch"))
+						// (with the statuses the object starts with: its toggle abilities' default states)
+						if (!statusAllows(w, status) || ref(w, "Upgrade", "UpgradeTemplate"))
 						{
-							turret += "      AllowsPitch = Yes\n";
-							turret += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
-							turret += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+							res.skipped.push_back(std::string("Weapon ") + wt->instanceName() + " (needs another status or an upgrade)");
+							continue;
 						}
-						turret += "      ControlledWeaponSlots = @SLOTS@\n";
-						turret += "    End\n";
+						rs.weapons.push_back(std::make_pair(w.getInt("Ordering"), wt));
 					}
+					std::stable_sort(rs.weapons.begin(), rs.weapons.end(),
+					                 [](const std::pair<int, const Asset *> &a, const std::pair<int, const Asset *> &b) { return a.first < b.first; });
+					if (!rs.weapons.empty())
+						ra3Slots.push_back(rs);
 				}
 		}
 		else if (m.isType("Physics") || m.isType("PhysicsBehavior"))
@@ -725,16 +807,56 @@ bool Importer::run(const Asset &go)
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
+	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
+	std::string weaponSet, turret, independent, controlled;
+	int used = 0;
+	for (size_t k = 0; k < ra3Slots.size(); ++k)
 	{
-		std::string slots;
-		for (int k = 0; k < (used ? used : 1); ++k)
-			slots += std::string(k ? " " : "") + SLOTS[k];
+		const RA3Slot &rs = ra3Slots[k];
+		for (size_t i = 0; i < rs.weapons.size(); ++i)
+		{
+			if ((k > 0 && i > 0) || used >= 3)
+			{
+				res.skipped.push_back(std::string("Weapon ") + rs.weapons[i].second->instanceName() +
+				                      (used >= 3 ? " (no engine weapon slot left)" : " (a later slot's alternative)"));
+				continue;
+			}
+			weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weapon(*rs.weapons[i].second) + "\n";
+			if (k > 0)
+				independent += std::string(independent.empty() ? "" : " ") + SLOTS[used];
+			if (rs.turret)
+				controlled += std::string(controlled.empty() ? "" : " ") + SLOTS[used];
+			++used;
+		}
+		const TokenObject &ts = rs.turretSettings;
+		if (rs.turret && ts.valid() && turret.empty())
+		{
+			turret = "    Turret\n";
+			turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
+			if (ts.getBool("AllowsPitch"))
+			{
+				turret += "      AllowsPitch = Yes\n";
+				turret += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
+				turret += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+			}
+			turret += "      ControlledWeaponSlots = @SLOTS@\n";
+			turret += "    End\n";
+		}
+	}
+	{
 		const size_t at = turret.find("@SLOTS@");
 		if (at != std::string::npos)
-			turret.replace(at, 7, slots);
+			turret.replace(at, 7, controlled.empty() ? std::string("PRIMARY") : controlled);
 	}
 	if (!weaponSet.empty())
-		s += "  WeaponSet\n    Conditions = None\n" + weaponSet + "  End\n";
+	{
+		s += "  WeaponSet\n    Conditions = None\n" + weaponSet;
+		if (!independent.empty())
+			s += "    IndependentSlots = " + independent + "\n";
+		if (!ra3Slots.empty() && !ra3Slots[0].interleaved)
+			s += "    NoInterleavedFiring = Yes\n";
+		s += "  End\n";
+	}
 
 	// --- body: every engine object needs one ---
 	bool hasBody = false;
@@ -918,6 +1040,9 @@ std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
 	s += ", \"clip\": " + std::to_string(t.getInt("ClipSize"));
 	s += ", \"auto_reload\": " + std::to_string(t.getInt("AutoReloadsClip"));
 	s += ", \"pre_attack\": " + duration(t, "PreAttackDelay");
+	static const char *const PREFIRE[] = {"PER_SHOT", "PER_CLIP", "PER_BURST", "PER_TARGET", "PER_POSITION"};
+	const int prefire = t.getInt("PreAttackType");
+	s += ", \"pre_attack_type\": " + jsonString(PREFIRE[prefire >= 0 && prefire < 5 ? prefire : 0]);
 	s += ", \"firing\": " + duration(t, "FiringDuration");
 	s += ", \"cooldown\": " + duration(t, "CoolDownDelayBetweenShots");
 	s += ", \"reload\": " + duration(t, "ClipReloadTime");
@@ -999,7 +1124,10 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 		}
 		break;
 	}
-	// weapons: every slot of the weapon set modules, with the conditions a weapon needs
+	// weapons: every slot of the weapon set modules, with the conditions a weapon needs; "available": with the
+	// statuses the object starts with (its toggle abilities' default states) and no upgrade
+	const std::vector<uint32_t> start = initialStatus(t);
+	s += ", \"initial_status\": " + jsonString(flagNames(start, ObjectStatusNames));
 	std::string weapons;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
@@ -1016,6 +1144,8 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 					std::string e = "{\"slot\": " + jsonString(slotKind + 10) + ", \"slot_id\": " + std::to_string(slot.getU32("ID"));
 					e += ", \"ordering\": " + jsonString(ordering ? ordering : "?");
 					e += ", \"status\": " + jsonString(flagNames(w.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames));
+					e += ", \"forbidden\": " + jsonString(flagNames(w.getFlags("ForbiddenObjectStatus", ObjectStatusWords), ObjectStatusNames));
+					e += std::string(", \"available\": ") + (statusAllows(w, start) && !refOf(w, "Upgrade", "UpgradeTemplate", opt) ? "true" : "false");
 					const Asset *up = refOf(w, "Upgrade", "UpgradeTemplate", opt);
 					e += ", \"upgrade\": " + jsonString(up ? up->instanceName() : "");
 					e += ", \"weapon\": " + weaponFacts(*wt, opt, 0) + "}";

@@ -105,6 +105,18 @@ enum WeaponAntiMaskType CPP_11(: Int)
 	WEAPON_ANTI_AIRBORNE_INFANTRY	= 0x20, // When set, anti-air weapons will not target infantry paratroopers.
 	WEAPON_ANTI_BALLISTIC_MISSILE	= 0x40, // Specifically large missiles that are vulnerable to base defenses
 	WEAPON_ANTI_PARACHUTE					= 0x80, // Parachutes can be targeted directly
+	// OpenCNC: Red Alert 3's target classes for what is not in the air (its RequiredAntiMask). A Red Alert 3
+	// weapon has these instead of WEAPON_ANTI_GROUND: things on land, on water, below the water, buildings...
+	// (WeaponSet's getVictimAntiMask adds them only for weapon sets that have such weapons)
+	WEAPON_ANTI_LAND							= 0x100,	// units on land (Red Alert 3's ANTI_GROUND)
+	WEAPON_ANTI_WATER							= 0x200,	// units on the water
+	WEAPON_ANTI_SUBMERGED					= 0x400,	// units below the water
+	WEAPON_ANTI_STRUCTURE					= 0x800,	// buildings
+	WEAPON_ANTI_LIFTED_GROUND_UNIT	= 0x1000,	// ground units lifted into the air
+	WEAPON_ANTI_INFANTRY					= 0x2000,
+	WEAPON_ANTI_VEHICLE						= 0x4000,
+	WEAPON_ANTI_RA3_SURFACE				= WEAPON_ANTI_LAND | WEAPON_ANTI_WATER | WEAPON_ANTI_SUBMERGED | WEAPON_ANTI_STRUCTURE |
+	                                WEAPON_ANTI_LIFTED_GROUND_UNIT | WEAPON_ANTI_INFANTRY | WEAPON_ANTI_VEHICLE,
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -400,6 +412,9 @@ public:
 	Real getMinimumAttackRange() const;
 	Int getDelayBetweenShots(const WeaponBonus& bonus) const;
 	Int getClipReloadTime(const WeaponBonus& bonus) const;
+	/// OpenCNC: the time a reload takes this time: random between the shortest and the longest (ClipReloadTime =
+	/// Min:<ms> Max:<ms>, Red Alert 3's weapons); logic only (it draws a random number when they differ)
+	Int getClipReloadTimeForReload(const WeaponBonus& bonus) const;
 	Real getPrimaryDamage(const WeaponBonus& bonus) const;
 	Real getPrimaryDamageRadius(const WeaponBonus& bonus) const;
 	Real getSecondaryDamage(const WeaponBonus& bonus) const;
@@ -494,6 +509,7 @@ private:
 	static void parseWeaponBonusSet( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseScatterTarget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 
 	static const FieldParse TheWeaponTemplateFieldParseTable[];		///< the parse table for INI definition
@@ -540,6 +556,7 @@ private:
 	WeaponBonusSet* m_extraBonus;						///< optional extra per-weapon bonus
 	Int m_clipSize;													///< number of 'shots' in a clip
 	Int m_clipReloadTime;										///< when 'clip' is empty, how long it takes to reload (frames)
+	Int m_clipReloadTimeMax;								///< OpenCNC: the longest reload (frames); the same as m_clipReloadTime but for Red Alert 3's weapons
 	Int m_minDelayBetweenShots;							///< min time allowed between firing single shots (frames)
 	Int m_maxDelayBetweenShots;							///< max time allowed between firing single shots (frames)
 	Int m_continuousFireOneShotsNeeded;			///< How many consecutive shots will give my owner the ContinuousFire Property

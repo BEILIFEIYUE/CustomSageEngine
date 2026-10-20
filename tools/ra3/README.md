@@ -8,6 +8,7 @@
   - 场景命令 `measure <单位> [vs <单位2>]` 开始记录这个单位的移动、转向、开火和单位2 受到的伤害，`measure <单位> report` 输出一行 `[ra3measure]`（速度、转向速度、开火间隔、第一发的距离、每次命中的伤害）。只读，不影响 CRC。
   - `units.py table`：应有数值表；`units.py bench`：生成测量场景（攻击一座不还手的敌方电厂 20 秒，再往北开 600 再开回来）；`units.py compare`：应有和实测逐项比较。
   - `bench.sh <单位>...`：在设备上一次做完：报告、生成场景、无界面跑（每个单位约 12 秒，`-noFPSLimit` 时逻辑不限速）、比较。
+- 场景 `antimask.txt`（R5.2）：娜塔莎的狙击枪打不了建筑，守护者坦克可以（`RequiredAntiMask`）。
 - `shots.sh`（R3.11）：逐张地图开一局窗口遭遇战，镜头停在出生点，截图并拼成每页 8 张的总览（`build/ra3shots/`，不提交）。测试用环境变量：`RA3_HOLD_CAMERA=1` 镜头停在出生点，`RA3_HOLD_CAMERA=x,y` 停在某一点（不经过镜头限制），`RA3_SCROLL_CAMERA=dx,dy` 每帧按玩家滚动的方式移动镜头（经过镜头限制，用来截地图边缘）。
 - 场景 `shadows.txt`（R3.10）：两辆守护者坦克和一座电厂放在 `map_mp_2_feasel1` 的空地上，截图检查阴影。`GGC_RA3_SHADOWS=0` 关掉阴影，用来对比。
 - 场景 `fx.txt`、`combat.txt`（R3.9）：前者每 1.5 秒在镜头旁播放坦克开火、坦克被毁、建筑被毁的 FXList（场景命令 `fx <FXList> <位置>`）；后者是两辆守护者对两辆锤子坦克。设置 `GGC_RA3_PARTICLES=1` 时，日志每 2 秒列出所有粒子系统。

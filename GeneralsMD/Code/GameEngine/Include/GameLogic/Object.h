@@ -484,6 +484,9 @@ public:
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
 
 	Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const { return m_weaponSet.getWeaponInWeaponSlot(wslot); }
+	/// OpenCNC: Red Alert 3's weapon slots that fire besides the current weapon (WeaponSet::fireIndependentWeapons)
+	UnsignedInt getIndependentWeaponSlots() const { return m_weaponSet.getIndependentSlots(); }
+	void fireIndependentWeapons(Object *victim) { m_weaponSet.fireIndependentWeapons(this, victim); }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet.getNthCommandSourceMask( wSlot ); }
 
 	// see if this current weapon set's weapons has shared reload times

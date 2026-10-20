@@ -1,0 +1,19 @@
+# What a weapon can target (R5.2): Red Alert 3's RequiredAntiMask.
+# Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position); without graphics:
+#   -headless -noFPSLimit
+# Natasha's sniper rifle can hit units on land and water, not buildings; the Guardian tank's cannon can hit
+# buildings too.
+
+0: spawn n me SovietCommandoTech1 near start -420 -140 facing 0
+0: spawn pp enemy SovietPowerPlant near n 150 0 facing 180
+0: spawn g me AlliedAntiVehicleVehicleTech1 near start -420 -400 facing 0
+0: spawn pp2 enemy SovietPowerPlant near g 200 0 facing 180
+10: measure n vs pp
+10: n attack pp
+10: measure g vs pp2
+10: g attack pp2
+300: measure n report
+300: measure g report
+301: expect pp health = 1000
+301: expect pp2 health < 1000
+305: quit

@@ -49,6 +49,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/TerrainLogic.h"
 
 #include "GameLogic/Weapon.h"
 
@@ -100,6 +101,8 @@ void WeaponTemplateSet::clear()
 {
 	m_isReloadTimeShared = false;
 	m_isWeaponLockSharedAcrossSets = FALSE;
+	m_independentSlots = 0;
+	m_noInterleavedFiring = FALSE;
 	m_types.clear();
 	for (int i = 0; i < WEAPONSLOT_COUNT; ++i)
 	{
@@ -155,6 +158,10 @@ void WeaponTemplateSet::parseWeaponTemplateSet( INI* ini, const ThingTemplate* t
 		{ "PreferredAgainst", WeaponTemplateSet::parsePreferredAgainst, nullptr, 0 },
 		{ "ShareWeaponReloadTime", INI::parseBool, nullptr, offsetof( WeaponTemplateSet, m_isReloadTimeShared ) },
 		{ "WeaponLockSharedAcrossSets", INI::parseBool, nullptr, offsetof( WeaponTemplateSet, m_isWeaponLockSharedAcrossSets ) },
+		// OpenCNC: Red Alert 3's weapon slots fire at the same time (WeaponSet::fireIndependentWeapons)
+		{ "IndependentSlots", INI::parseBitString32, TheWeaponSlotTypeNames, offsetof( WeaponTemplateSet, m_independentSlots ) },
+		// OpenCNC: Red Alert 3's slot keeps its weapon while it reloads (unless AllowInterleavedFiring)
+		{ "NoInterleavedFiring", INI::parseBool, nullptr, offsetof( WeaponTemplateSet, m_noInterleavedFiring ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -412,7 +419,35 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-static Int getVictimAntiMask(const Object* victim)
+static Int getZeroHourVictimAntiMask(const Object* victim);
+
+//-------------------------------------------------------------------------------------------------
+/** What a weapon must be able to target to target this victim. OpenCNC: for weapon sets with Red Alert 3's
+	weapons (ra3), also Red Alert 3's class of what is not in the air (Weapon.h, WEAPON_ANTI_RA3_SURFACE):
+	a building, a unit on the water, a unit on land; and infantry or vehicle. Zero Hour's weapons never have
+	those bits, so what they can target does not change. */
+static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
+{
+	Int mask = getZeroHourVictimAntiMask(victim);
+	if (!ra3 || victim->isAirborneTarget() || victim->isKindOf(KINDOF_PROJECTILE) || victim->isKindOf(KINDOF_SMALL_MISSILE) ||
+		victim->isKindOf(KINDOF_BALLISTIC_MISSILE))
+		return mask;
+	const Coord3D *pos = victim->getPosition();
+	if (victim->isKindOf(KINDOF_STRUCTURE))
+		mask |= WEAPON_ANTI_STRUCTURE;
+	else if (TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y))
+		mask |= WEAPON_ANTI_WATER;
+	else
+		mask |= WEAPON_ANTI_LAND;
+	if (victim->isKindOf(KINDOF_INFANTRY))
+		mask |= WEAPON_ANTI_INFANTRY;
+	if (victim->isKindOf(KINDOF_VEHICLE))
+		mask |= WEAPON_ANTI_VEHICLE;
+	return mask;
+}
+
+//-------------------------------------------------------------------------------------------------
+static Int getZeroHourVictimAntiMask(const Object* victim)
 {
 	if( victim->isKindOf( KINDOF_SMALL_MISSILE ) )
 	{
@@ -454,6 +489,41 @@ static Int getVictimAntiMask(const Object* victim)
 	else
 	{
 		return WEAPON_ANTI_GROUND;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt WeaponSet::getIndependentSlots() const
+{
+	return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getIndependentSlots() : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: Red Alert 3's weapon slots fire on their own. The slots that are not independent are alternatives
+	(the current weapon is one of them); each independent slot is a group of its own. Every weapon of another
+	group than the current weapon's that is ready, may target the victim and reaches it fires at it (without
+	waiting for a turret or an aiming delay). */
+void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
+{
+	const UnsignedInt independent = getIndependentSlots();
+	if (!independent || !source || !victim || victim->isEffectivelyDead())
+		return;
+	auto group = [independent](Int slot) { return (independent >> slot & 1) ? slot + 1 : 0; };
+	const Int currentGroup = group(m_curWeapon);
+	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+	{
+		Weapon *weapon = m_weapons[slot];
+		if (!weapon || slot == m_curWeapon || group(slot) == currentGroup)
+			continue;
+		if (weapon->getStatus() != READY_TO_FIRE)
+			continue;
+		const Int anti = weapon->getAntiMask();
+		if (!(anti & getVictimAntiMask(victim, (anti & WEAPON_ANTI_RA3_SURFACE) != 0)))
+			continue;
+		if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
+			continue;
+		weapon->fireWeapon(source, victim);
+		source->notifyFiringTrackerShotFired(weapon, victim->getID());
 	}
 }
 
@@ -655,7 +725,7 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	if( victim )
 	{
 		//Attacking a specific object -- get the victim's anti weapon mask!
-		targetAntiMask = (WeaponAntiMaskType)getVictimAntiMask( victim );
+		targetAntiMask = (WeaponAntiMaskType)getVictimAntiMask( victim, (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE) != 0 );
 
 		//Make sure that the pos matches the victim!
 		pos = victim->getPosition();
@@ -664,6 +734,9 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	{
 		//Attacking the ground so this is obvious.
 		targetAntiMask = WEAPON_ANTI_GROUND;
+		// OpenCNC: Red Alert 3's weapons that can hit land or water units may fire at the ground
+		if (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE)
+			targetAntiMask = (WeaponAntiMaskType)(targetAntiMask | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER);
 	}
 
 
@@ -905,7 +978,7 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 			continue;
 
 		// weapon not allowed to target this kind of thing.
-		if (!(weapon->getAntiMask() & getVictimAntiMask(victim)))
+		if (!(weapon->getAntiMask() & getVictimAntiMask(victim, (weapon->getAntiMask() & WEAPON_ANTI_RA3_SURFACE) != 0)))
 			continue;
 
 		if (!weapon->isWithinTargetPitch(obj, victim))
@@ -918,6 +991,11 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 		const AIUpdateInterface* ai = obj->getAI();
 		if (ai && ai->isWeaponSlotOnTurretAndAimingAtTarget((WeaponSlotType)i, victim))
 			weaponIsReady = false;
+
+		// OpenCNC: Red Alert 3 picks a slot's weapon by the criteria alone: one that is reloading is kept, not
+		// swapped for another one that is ready (NoInterleavedFiring)
+		if (m_curWeaponTemplateSet->isNoInterleavedFiring())
+			weaponIsReady = (weapon->getStatus() != OUT_OF_AMMO);
 
 		// weapon would do no damage against this target.
 		// exception: 'unresistable' weapons are allowed to do zero damage.

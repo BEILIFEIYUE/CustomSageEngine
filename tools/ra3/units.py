@@ -21,10 +21,11 @@ the distance of the first shot, the damage per hit.
 Expected values (R5.1; the rules are checked step by step in R5):
   speed       = the NORMAL locomotor set's Speed (units per second)
   turn rate   = 180 / the locomotor's half-turn time (degrees per second)
-  interval    = (PreAttackDelay + ClipSize x FiringDuration + (ClipSize - 1) x CoolDownDelayBetweenShots
-                 + ClipReloadTime) / ClipSize, from the shortest to the longest times (R5.2 settles the rules)
-  range       = AttackRange (the first shot comes from at most this far from the target's edge:
-                the centre distance less the target's major radius)
+  interval    = (aims x PreAttackDelay + ClipSize x FiringDuration + (ClipSize - 1) x CoolDownDelayBetweenShots
+                 + ClipReloadTime) / ClipSize, aims = ClipSize (PER_SHOT), 1 (PER_CLIP, PER_BURST) or 0,
+                 from the shortest to the longest times
+  range       = AttackRange, between the bounding circles of the two (a box's circle reaches its
+                corners): the first shot's centre distance less both radii is at most this
   per hit     = Damage x the target armor's scalar for the damage type
 """
 import argparse
@@ -68,21 +69,76 @@ def side_of(u):
     return '?'
 
 
+def available(w):
+    """whether a weapon set entry fires from the start: the statuses the unit starts with (its toggle
+    abilities' default states) allow it and it needs no upgrade"""
+    if 'available' in w:
+        return w['available']
+    return not w['status'] and not w['upgrade']
+
+
 def main_weapon(u):
-    """the first weapon that needs no status and no upgrade"""
+    """the first weapon available from the start"""
     for w in u.get('weapons', []):
-        if not w['status'] and not w['upgrade']:
+        if available(w):
             return w['weapon']
     return None
 
 
+def slot_weapons(u, anti):
+    """per weapon slot (hardpoint / turret and its ID, in order) the weapon that fires at a target of this
+    class (e.g. 'ANTI_STRUCTURE'): the first by Ordering that needs no status and no upgrade and may target
+    it. Red Alert 3's slots fire at the same time (the engine: IndependentSlots, R5.2)"""
+    slots = {}
+    order = []
+    for w in u.get('weapons', []):
+        key = (w['slot'], w['slot_id'])
+        if key not in slots:
+            slots[key] = []
+            order.append(key)
+        if available(w) and anti in w['weapon']['anti'].split():
+            slots[key].append(w)
+    out = []
+    for key in order:
+        ws = sorted(slots[key], key=lambda w: ORDERING.index(w['ordering']) if w['ordering'] in ORDERING else 9)
+        if ws:
+            out.append(ws[0]['weapon'])
+    return out
+
+
+ORDERING = ['PRIMARY_WEAPON', 'SECONDARY_WEAPON', 'TERTIARY_WEAPON', 'QUATERNARY_WEAPON', 'QUINARY_WEAPON']
+
+
 def cycle(w):
-    """seconds per clip, (shortest, longest): the aiming time once, every shot's firing time, the reload
-    (R5.1's reading of the data; the exact rules are R5.2's); a clip of 0 is one shot"""
+    """seconds per clip, (shortest, longest): the aiming (PreAttackType: before every shot, once a clip, or
+    only before the first shot at a target), every shot's firing time, the cool-downs between the shots of
+    the clip, the reload (R5.2); a clip of 0 is one shot"""
     n = max(w['clip'], 1)
-    lo = w['pre_attack'][0] + n * w['firing'][0] + max(n - 1, 0) * w['cooldown'][0] + w['reload'][0]
-    hi = w['pre_attack'][1] + n * w['firing'][1] + max(n - 1, 0) * w['cooldown'][1] + w['reload'][1]
+    aims = {'PER_SHOT': n, 'PER_CLIP': 1, 'PER_BURST': 1}.get(w.get('pre_attack_type', 'PER_SHOT'), 0)
+    reload = w['reload'] if w['clip'] > 0 else [0, 0]
+    lo = aims * w['pre_attack'][0] + n * w['firing'][0] + max(n - 1, 0) * w['cooldown'][0] + reload[0]
+    hi = aims * w['pre_attack'][1] + n * w['firing'][1] + max(n - 1, 0) * w['cooldown'][1] + reload[1]
     return lo, hi
+
+
+def target_class(u):
+    """the class (RequiredAntiMask) a target falls in"""
+    kind = (u or {}).get('kind', '').split()
+    if 'STRUCTURE' in kind:
+        return 'ANTI_STRUCTURE'
+    if 'AIRCRAFT' in kind:
+        return 'ANTI_AIRBORNE_VEHICLE'
+    return 'ANTI_GROUND'
+
+
+def circle(u):
+    """the radius of the bounding circle in the plane (a box: its corner)"""
+    g = (u or {}).get('geometry')
+    if not g:
+        return 0.0
+    if g['type'] == 'BOX':
+        return (g['major'] ** 2 + g['minor'] ** 2) ** 0.5
+    return g['major']
 
 
 def scalar(armors, armor, dtype):
@@ -160,24 +216,52 @@ def cmd_compare(args):
         if not u:
             print('%s: no reference values' % tmpl)
             continue
-        w = main_weapon(u)
-        print('== %s (%s)' % (tmpl, side_of(u)))
+        anti = target_class(target)
+        firing = slot_weapons(u, anti)
+        w = firing[0] if firing else None
+        print('== %s (%s)%s' % (tmpl, side_of(u), ', %d slots fire' % len(firing) if len(firing) > 1 else ''))
         rows = []
         fight = ms[0]
         if w:
-            lo, hi = cycle(w)
-            n = max(w['clip'], 1)
-            got = float(fight['interval']) if int(fight['shots']) > 1 else None
-            rows.append(('shot interval (s)', (lo / n, hi / n), got))
-            # (weapons reach to the target's edge: the centre distance less the target's radius)
-            edge = float(fight['first_shot_distance'])
-            if target and target.get('geometry') and edge >= 0:
-                edge -= target['geometry']['major']
-            rows.append(('first shot from edge (<= range)', w['range'], edge if edge >= 0 else None))
+            # every slot's weapon fires on its own: their shot rates add up
+            fast = sum(max(x['clip'], 1) / cycle(x)[0] for x in firing if cycle(x)[0] > 0)
+            slow = sum(max(x['clip'], 1) / cycle(x)[1] for x in firing if cycle(x)[1] > 0)
+            shots = int(fight['shots'])
+            got = float(fight['interval']) if shots > 1 else None
+            if len(firing) == 1 and w['clip'] > 1 and shots > w['clip']:
+                # (a clip: its shots close together, then the reload; the average over a part of a clip is off,
+                # so per shot = a whole clip's time, the shortest gaps and the longest one, over its size)
+                n = w['clip']
+                got = ((n - 1) * float(fight['min_interval']) + float(fight['max_interval'])) / n
+            rows.append(('shot interval (s)', (1 / fast, 1 / slow) if fast and slow else None, got))
+            # (the range is measured between the bounding circles of the two, as in Zero Hour, whose code
+            # SAGE keeps: the centre distance less both radii)
+            gap = float(fight['first_shot_distance'])
+            if gap >= 0:
+                gap -= circle(target) + circle(u)
+            rows.append(('first shot gap (<= range)', w['range'], gap if float(fight['first_shot_distance']) >= 0 else None))
+            if len(firing) > 1:
+                # several slots: the damage per second they do together (the shots of different weapons mix)
+                dps = 0.0
+                for x in firing:
+                    sc = scalar(armors, target['armor'], x.get('damage_type')) if target else None
+                    lo_x, hi_x = cycle(x)
+                    if sc is None or 'damage' not in x or lo_x + hi_x <= 0:
+                        dps = None
+                        break
+                    dps += max(x['clip'], 1) * 2 / (lo_x + hi_x) * x['damage'] * sc
+                first = int(fight['first_shot'])
+                seconds = (int(fight['frames']) - first) / 30.0 if first >= 0 else 0
+                rows.append(('damage per second', dps, float(fight['damage']) / seconds if seconds > 0 else None))
             sc = scalar(armors, target['armor'], w.get('damage_type')) if target else None
-            exp = w.get('damage', 0) * sc if sc is not None and 'damage' in w else None
-            hits = int(fight['hits'])
-            rows.append(('damage per hit', exp, float(fight['damage']) / hits if hits else None))
+            exp = w['damage'] * sc if sc is not None and 'damage' in w and len(firing) == 1 else None
+            # (the last shot's damage may come after the measurement ends; shots that land in the same frame
+            # are counted as one hit: then per shot)
+            hits, shots = int(fight['hits']), int(fight['shots'])
+            count = hits if hits >= shots - 1 else shots
+            per = float(fight['damage']) / count if count else None
+            if len(firing) == 1:
+                rows.append(('damage per shot', exp, per))
         for drive in ms[1:3]:
             rows.append(('top speed', u.get('speed'), float(drive['top_speed'])))
         if len(ms) > 2:
@@ -189,7 +273,8 @@ def cmd_compare(args):
                 continue
             if isinstance(exp, tuple):
                 # a range (random times): the average lies within it
-                ok = exp[0] - 0.034 <= got <= exp[1] + 0.034
+                # (two logic frames: times are rounded up to frames, and a shot takes a frame of the attack)
+                ok = exp[0] - 0.067 <= got <= exp[1] + 0.067
                 worst = max(worst, 0 if ok else 1)
                 print('  %-28s expected %.3f-%.3f measured %-10.3f %s' % (what, exp[0], exp[1], got, 'ok' if ok else 'DIFFERS'))
                 continue

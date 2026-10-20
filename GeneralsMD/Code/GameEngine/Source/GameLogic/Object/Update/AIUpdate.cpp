@@ -1100,6 +1100,15 @@ UpdateSleepTime AIUpdateInterface::update()
 					subMachineSleep = tmp;
 			}
 		}
+
+		// OpenCNC: Red Alert 3's weapon slots fire at the same time: while attacking, the slots besides the
+		// current weapon fire at the victim whenever they are ready (WeaponSet::fireIndependentWeapons)
+		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
+			if (Object *victim = getCurrentVictim())
+			{
+				obj->fireIndependentWeapons(victim);
+				subMachineSleep = UPDATE_SLEEP_NONE;
+			}
 	}
 
 	// must do death check outside of the state machine update, to avoid corruption

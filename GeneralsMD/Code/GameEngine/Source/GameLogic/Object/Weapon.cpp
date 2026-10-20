@@ -206,7 +206,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "ContinuousFireTwo",				INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_continuousFireTwoShotsNeeded) },
 	{ "ContinuousFireCoast",			INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_continuousFireCoastFrames) },
  	{ "AutoReloadWhenIdle",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_autoReloadWhenIdleFrames) },
-	{ "ClipReloadTime",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_clipReloadTime) },
+	{ "ClipReloadTime",						WeaponTemplate::parseClipReloadTime,		nullptr,							0 },
 	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
 	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
@@ -221,6 +221,14 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "AntiParachute",						INI::parseBitInInt32,										(void*)WEAPON_ANTI_PARACHUTE,					offsetof(WeaponTemplate, m_antiMask) },
 	{ "AntiAirborneInfantry",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_AIRBORNE_INFANTRY, offsetof(WeaponTemplate, m_antiMask) },
 	{ "AntiBallisticMissile",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_BALLISTIC_MISSILE, offsetof(WeaponTemplate, m_antiMask) },
+	// OpenCNC: Red Alert 3's target classes (Weapon.h, WEAPON_ANTI_RA3_SURFACE)
+	{ "AntiLand",									INI::parseBitInInt32,										(void*)WEAPON_ANTI_LAND,							offsetof(WeaponTemplate, m_antiMask) },
+	{ "AntiWater",								INI::parseBitInInt32,										(void*)WEAPON_ANTI_WATER,							offsetof(WeaponTemplate, m_antiMask) },
+	{ "AntiSubmerged",						INI::parseBitInInt32,										(void*)WEAPON_ANTI_SUBMERGED,					offsetof(WeaponTemplate, m_antiMask) },
+	{ "AntiStructure",						INI::parseBitInInt32,										(void*)WEAPON_ANTI_STRUCTURE,					offsetof(WeaponTemplate, m_antiMask) },
+	{ "AntiLiftedGroundUnit",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_LIFTED_GROUND_UNIT, offsetof(WeaponTemplate, m_antiMask) },
+	{ "AntiInfantry",							INI::parseBitInInt32,										(void*)WEAPON_ANTI_INFANTRY,					offsetof(WeaponTemplate, m_antiMask) },
+	{ "AntiVehicle",							INI::parseBitInInt32,										(void*)WEAPON_ANTI_VEHICLE,						offsetof(WeaponTemplate, m_antiMask) },
 	{ "AutoReloadsClip",					INI::parseIndexList,										TheWeaponReloadNames,							offsetof(WeaponTemplate, m_reloadType) },
 	{ "ProjectileStreamName",			INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_projectileStreamName) },
 	{ "LaserName",								INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_laserName) },
@@ -301,6 +309,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_continuousFireCoastFrames			= 0;
  	m_autoReloadWhenIdleFrames			= 0;
 	m_clipReloadTime								= 0;
+	m_clipReloadTimeMax							= 0;
 	m_minDelayBetweenShots					= 0;
 	m_maxDelayBetweenShots					= 0;
 	m_fireSoundLoopTime							= 0;
@@ -403,6 +412,31 @@ void WeaponTemplate::reset()
 	self->m_minDelayBetweenShots = ceilf(ConvertDurationFromMsecsToFrames((Real)self->m_minDelayBetweenShots));
 	self->m_maxDelayBetweenShots = ceilf(ConvertDurationFromMsecsToFrames((Real)self->m_maxDelayBetweenShots));
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: "ClipReloadTime = <ms>" as before, or "ClipReloadTime = Min:<ms> Max:<ms>" for a reload that takes
+	a random time in between (Red Alert 3's ClipReloadTime MinSeconds / MaxSeconds) */
+/*static*/ void WeaponTemplate::parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	const char* token = ini->getNextToken(ini->getSepsColon());
+	Int lo = 0, hi = 0;
+	if( stricmp(token, "Min") == 0 )
+	{
+		lo = INI::scanInt(ini->getNextToken(ini->getSepsColon()));
+		token = ini->getNextToken(ini->getSepsColon());
+		hi = stricmp(token, "Max") == 0 ? INI::scanInt(ini->getNextToken(ini->getSepsColon())) : lo;
+	}
+	else
+	{
+		lo = hi = INI::scanInt(token);
+	}
+	// (as parseDurationUnsignedInt: msec to frames, rounded up)
+	self->m_clipReloadTime = (Int)ceilf(ConvertDurationFromMsecsToFrames((Real)lo));
+	self->m_clipReloadTimeMax = (Int)ceilf(ConvertDurationFromMsecsToFrames((Real)hi));
+	if (self->m_clipReloadTimeMax < self->m_clipReloadTime)
+		self->m_clipReloadTimeMax = self->m_clipReloadTime;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -548,6 +582,15 @@ Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 	// yes, divide, not multiply; the larger the rate-of-fire bonus, the shorter
 	// we want the reload time to be.
 	return REAL_TO_INT_FLOOR(m_clipReloadTime / bonus.getField(WeaponBonus::RATE_OF_FIRE));
+}
+
+//-------------------------------------------------------------------------------------------------
+Int WeaponTemplate::getClipReloadTimeForReload(const WeaponBonus& bonus) const
+{
+	if (m_clipReloadTimeMax <= m_clipReloadTime)
+		return getClipReloadTime(bonus);	// (no random number: Zero Hour's weapons)
+	const Int reload = GameLogicRandomValue(m_clipReloadTime, m_clipReloadTimeMax);
+	return REAL_TO_INT_FLOOR(reload / bonus.getField(WeaponBonus::RATE_OF_FIRE));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2046,7 +2089,7 @@ void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, 
 		m_ammoInClip = 0x7fffffff;	// 0 == unlimited (or effectively so)
 
 	m_status = RELOADING_CLIP;
-	Real reloadTime = loadInstantly ? 0 : m_template->getClipReloadTime(bonus);
+	Real reloadTime = loadInstantly ? 0 : m_template->getClipReloadTimeForReload(bonus);
 	m_whenLastReloadStarted = TheGameLogic->getFrame();
 	m_whenWeCanFireAgain = m_whenLastReloadStarted + reloadTime;
 	//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 1", m_whenWeCanFireAgain));

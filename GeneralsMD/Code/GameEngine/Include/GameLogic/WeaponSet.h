@@ -130,6 +130,8 @@ private:
 	KindOfMaskType					m_preferredAgainst[WEAPONSLOT_COUNT];
 	Bool										m_isReloadTimeShared;
 	Bool										m_isWeaponLockSharedAcrossSets; ///< A weapon set so similar that it is safe to hold locks across
+	UnsignedInt							m_independentSlots;	///< OpenCNC: slots (bits) that fire besides the current weapon (Red Alert 3's weapon slots)
+	Bool										m_noInterleavedFiring;	///< OpenCNC: a weapon that is reloading is not swapped for another one that is ready (Red Alert 3)
 
 	static void parseWeapon(INI* ini, void *instance, void *store, const void* userData);
 	static void parseAutoChoose(INI* ini, void *instance, void *store, const void* userData);
@@ -149,6 +151,8 @@ public:
 	Bool testWeaponSetFlag( WeaponSetType wst ) const;
 	Bool isSharedReloadTime() const { return m_isReloadTimeShared; }
 	Bool isWeaponLockSharedAcrossSets() const {return m_isWeaponLockSharedAcrossSets; }
+	UnsignedInt getIndependentSlots() const { return m_independentSlots; }
+	Bool isNoInterleavedFiring() const { return m_noInterleavedFiring; }
 
 	Bool hasAnyWeapons() const;
 	inline const WeaponTemplate* getNth(WeaponSlotType n) const { return m_template[n]; }
@@ -231,6 +235,10 @@ public:
 	Weapon* findWaypointFollowingCapableWeapon();
 	const Weapon* findAmmoPipShowingWeapon() const;
 	void weaponSetOnWeaponBonusChange(const Object *source);
+	/// OpenCNC: the slots that fire besides the current weapon (the weapon set's IndependentSlots: Red Alert 3's
+	/// weapon slots fire at the same time); each one that is ready and can reach the victim fires at it
+	UnsignedInt getIndependentSlots() const;
+	void fireIndependentWeapons(Object *source, Object *victim);
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
 	inline UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
 
