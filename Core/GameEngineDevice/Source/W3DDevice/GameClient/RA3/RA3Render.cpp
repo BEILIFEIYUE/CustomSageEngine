@@ -350,8 +350,12 @@ struct Registers
 				for (int row = 0; row < 4; ++row)
 					d[row] = m.m[row][c];
 	}
+	std::vector<std::pair<std::string, float>> named;    // values by name (struct members: "Draw.ShaderType")
 	float value(const char *name)
 	{
+		for (const auto &n : named)
+			if (n.first == name)
+				return n.second;
 		const RA3FX::Param *p = findParam(*effect, name, nullptr, nullptr);
 		float *d = p ? at(p->reg) : nullptr;
 		return d ? d[0] : 0;
@@ -485,11 +489,15 @@ private:
 		}
 		if (isalpha((unsigned char)*p) || *p == '_')
 		{
+			// (a struct member: "Draw.ShaderType", from EffectDraw::define)
 			char name[64];
 			size_t n = 0;
-			while ((isalnum((unsigned char)*p) || *p == '_') && n + 1 < sizeof(name))
+			while ((isalnum((unsigned char)*p) || *p == '_' || *p == '.') && n + 1 < sizeof(name))
 				name[n++] = *p++;
 			name[n] = 0;
+			for (const auto &nv : regs.named)
+				if (nv.first == name)
+					return nv.second;
 			if (findParam(*regs.effect, name, nullptr, nullptr))
 				return regs.value(name);
 			const int v = stateNumber(name, -12345);
@@ -1417,8 +1425,39 @@ bool EffectDraw::draw(const Attribute *attributes, unsigned attributeCount, unsi
                       unsigned long long vertexBuffer, unsigned vertexCount,
                       unsigned long long indexBuffer, unsigned indexCount, unsigned indexSize)
 {
+	if (!vertexBuffer || !indexBuffer)
+		return false;
+	return drawFrom(attributes, attributeCount, stride, nullptr, vertexBuffer, vertexCount, nullptr, indexBuffer, indexCount,
+	                indexSize);
+}
+
+bool EffectDraw::drawClient(const Attribute *attributes, unsigned attributeCount, unsigned stride, const void *vertices,
+                            unsigned vertexCount, const void *indices, unsigned indexCount, unsigned indexSize)
+{
+	if (!vertices || !indices)
+		return false;
+	return drawFrom(attributes, attributeCount, stride, vertices, 0, vertexCount, indices, 0, indexCount, indexSize);
+}
+
+void EffectDraw::define(const char *name, float value)
+{
+	if (!name)
+		return;
+	for (auto &n : m_impl->regs.named)
+		if (n.first == name)
+		{
+			n.second = value;
+			return;
+		}
+	m_impl->regs.named.push_back(std::make_pair(std::string(name), value));
+}
+
+bool EffectDraw::drawFrom(const Attribute *attributes, unsigned attributeCount, unsigned stride, const void *vertices,
+                          unsigned long long vertexBuffer, unsigned vertexCount, const void *indices,
+                          unsigned long long indexBuffer, unsigned indexCount, unsigned indexSize)
+{
 	Impl &m = *m_impl;
-	if (!m.effect || !m.technique || !vertexBuffer || !vertexCount || !indexBuffer || !indexCount)
+	if (!m.effect || !m.technique || !vertexCount || !indexCount)
 		return false;
 	const RA3FX::Effect &e = *m.effect;
 	const RA3FX::Pass &pass = m.technique->passes[0];
@@ -1475,8 +1514,10 @@ bool EffectDraw::draw(const Attribute *attributes, unsigned attributeCount, unsi
 	}
 	d.topology = VK8_TOPOLOGY_TRIANGLE_LIST;
 	d.stride = stride;
+	d.vertices = vertices;
 	d.vertexBuffer = vertexBuffer;
 	d.vertexCount = vertexCount;
+	d.indices = indices;
 	d.indexBuffer = indexBuffer;
 	d.indexCount = indexCount;
 	d.indexSize = indexSize;

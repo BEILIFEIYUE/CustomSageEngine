@@ -1,0 +1,854 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3Particles.cpp -- see RA3Particles.h.
+
+#include <windows.h>
+
+#include "W3DDevice/GameClient/RA3/RA3Particles.h"
+
+#include "Common/SageAssetManager.h"
+#include "W3DDevice/GameClient/RA3/RA3Render.h"
+#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+
+#include "gfxprogram.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace RA3Particles
+{
+
+namespace
+{
+
+const float FRAMES_PER_SECOND = 30.0f;     // particle time (CommonParticle.fxh CLIENT_FRAMES_PER_SECOND)
+const size_t MAX_PARTICLES_PER_SYSTEM = 4096;
+const size_t MAX_SYSTEMS = 2048;
+
+// FXParticleSystemTemplate ("Xml" group, tools/sage/layout.py): offsets inside the instance
+enum TemplateOffset
+{
+	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
+	T_LIFETIME = 56, T_SIZE = 68, T_START_SIZE_RATE = 80, T_BURST_DELAY = 92, T_BURST_COUNT = 104,
+	T_INITIAL_DELAY = 116, T_ALPHAS = 128, T_COLORS = 132, T_WIND = 136, T_PHYSICS = 140, T_DRAW = 144,
+	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_SIZE_BYTES = 176
+};
+enum ParticleType { TYPE_PARTICLE = 1, TYPE_GPU_PARTICLE = 5 };
+enum ShaderType { SHADER_ADDITIVE = 1, SHADER_ADDITIVE_ALPHA_TEST, SHADER_ALPHA, SHADER_ALPHA_TEST, SHADER_MULTIPLY,
+                  SHADER_ADDITIVE_NO_DEPTH_TEST, SHADER_ALPHA_NO_DEPTH_TEST, SHADER_W3D_ALPHA };
+enum Distribution { DIST_CONSTANT, DIST_UNIFORM, DIST_GAUSSIAN, DIST_TRIANGULAR, DIST_LOW_BIAS, DIST_HIGH_BIAS };
+enum Geometry { GEOMETRY_SIMPLE_QUAD = 1, GEOMETRY_CENTERED_QUAD, GEOMETRY_TWO_CONCENTRIC_QUADS, GEOMETRY_TWO_QUADS };
+enum Volume { VOLUME_POINT, VOLUME_SPHERE, VOLUME_BOX, VOLUME_CYLINDER, VOLUME_LINE };
+enum Velocity { VELOCITY_NONE, VELOCITY_ORTHO, VELOCITY_SPHERE, VELOCITY_HEMISPHERE, VELOCITY_CYLINDER, VELOCITY_OUTWARD };
+
+/// effects that draw GPU particles (converted and packed), by the hash of "<name>.fx"
+const char *const GPU_EFFECTS[] = {"GpuParticle", "GpuParticleDistort", "GPUParticleLit", "GpuParticleXY",
+                                   "GpuParticlePerpendicularBottom", "GpuParticlePerpendicularCenter"};
+
+struct RandomValue
+{
+	int type = DIST_CONSTANT;
+	float low = 0, high = 0;
+	float mean() const { return type == DIST_CONSTANT ? low : 0.5f * (low + high); }
+};
+
+} // namespace
+
+struct Template
+{
+	const Sage::Asset *asset = nullptr;
+	std::string name;
+	bool drawn = false;             // a GPU_PARTICLE template with an effect we have
+	int shaderType = SHADER_ADDITIVE;   // GpuParticle.fx ShaderType_* (1..5)
+	bool noDepthTest = false;
+	int sortLevel = 0;
+	const Sage::Asset *texture = nullptr;
+	const Sage::Asset *detailTexture = nullptr;
+	float systemLifetime = 0;       // frames, 0 = until stopped
+	RandomValue lifetime, size, burstDelay, burstCount, initialDelay;
+	bool oneShot = false;
+	// Particle.Draw
+	float videoTexture[4] = {1, 1, 0, 0};    // frames per row, total frames, single row, random frame
+	float colorFunctions[6][4] = {};         // per segment: slope, offset (rgba against the relative age)
+	float timeKeys[4] = {0, 1, 1, 1};
+	float speedMultiplier = 1;
+	RandomValue colorScale;
+	float misc[4] = {1, 1, 1, 1};
+	int geometry = GEOMETRY_SIMPLE_QUAD;
+	std::string effect = "GpuParticle";
+	std::string unknownEffect;      // an effect not converted (for the log)
+	// Particle.Physics
+	float gravity = 0;
+	RandomValue damping;
+	float drift[3] = {0, 0, 0};
+	// Particle.Update
+	RandomValue sizeRate, sizeDamping, angleZ, rateZ, dampingZ, angleXY, rateXY, dampingXY;
+	// emission
+	int volume = VOLUME_POINT;
+	bool hollow = false;
+	float volumeValues[7] = {};     // sphere: radius; box: half size; cylinder: radius, length, offset; line: start, end
+	int velocity = VELOCITY_NONE;
+	RandomValue velocityValues[3];
+};
+
+namespace
+{
+
+struct Particle
+{
+	float position[3];
+	float velocity[3];
+	float life;                     // frames
+	float created;                  // particle clock frame
+	float seed;
+};
+
+struct System
+{
+	SystemId id = 0;
+	const Template *t = nullptr;
+	RA3Render::Xform where;
+	float age = 0;                  // frames since created
+	float start = 0;                // frames before the first burst (InitialDelay)
+	float nextBurst = 0;
+	unsigned bursts = 0;
+	bool stopped = false;
+	uint32_t random = 1;
+	std::vector<Particle> particles;
+	float rand01()
+	{
+		random = random * 1664525u + 1013904223u;
+		return (random >> 8) / 16777216.0f;
+	}
+	float sample(const RandomValue &v)
+	{
+		const float u = rand01();
+		float f = u;
+		switch (v.type)
+		{
+		case DIST_CONSTANT: return v.low;
+		case DIST_TRIANGULAR: f = 0.5f * (u + rand01()); break;
+		case DIST_GAUSSIAN: f = (u + rand01() + rand01()) / 3.0f; break;
+		case DIST_LOW_BIAS: f = u * u; break;
+		case DIST_HIGH_BIAS: f = 1 - (1 - u) * (1 - u); break;
+		default: break;
+		}
+		return v.low + (v.high - v.low) * f;
+	}
+};
+
+struct State
+{
+	std::map<uint32_t, std::unique_ptr<Template>> templates;     // by instance id; null = not there
+	std::vector<std::unique_ptr<System>> systems;
+	SystemId nextId = 1;
+	double clock = 0;               // seconds of particle time
+	DWORD lastTick = 0;
+	bool logged = false;
+	unsigned drawnLogged = 0;
+};
+State g;
+
+uint32_t u32(const Sage::Asset &a, uint32_t off)
+{
+	return off + 4 <= a.size ? a.u32(off) : 0;
+}
+
+float f32(const Sage::Asset &a, uint32_t off)
+{
+	float v = 0;
+	if (off + 4 <= a.size)
+		memcpy(&v, a.data + off, 4);
+	return v;
+}
+
+/// the offset of what the pointer slot at `slot` points to (0: none)
+uint32_t follow(const Sage::Asset &a, uint32_t slot)
+{
+	const void *p = a.pointer(slot);
+	return p ? (uint32_t)((const uint8_t *)p - a.data) : 0;
+}
+
+RandomValue randomAt(const Sage::Asset &a, uint32_t off)
+{
+	RandomValue v;
+	v.type = (int)u32(a, off);
+	v.low = f32(a, off + 4);
+	v.high = f32(a, off + 8);
+	return v;
+}
+
+/// the keys of the colour and alpha (each piecewise linear against the relative age) merged into the
+/// shader's 3 linear segments (Particle_ComputeColor)
+void colorKeys(const Sage::Asset &a, Template &t)
+{
+	struct Key
+	{
+		float time;
+		float value[4];
+	};
+	std::vector<Key> colors, alphas;
+	if (const uint32_t c = follow(a, T_COLORS))
+	{
+		// FXParticleColor: HouseColorSaturation, Color {count, pointer} of RGBColorKeyframe (20 bytes), ColorScale
+		const uint32_t n = u32(a, c + 4), arr = follow(a, c + 8);
+		for (uint32_t i = 0; arr && i < n && i < 16; ++i)
+		{
+			const uint32_t k = arr + i * 20;
+			Key key = {f32(a, k), {f32(a, k + 8), f32(a, k + 12), f32(a, k + 16), 0}};   // (age, frame, r, g, b)
+			colors.push_back(key);
+		}
+		// (ColorScale is optional: all zero when the template has none, then the colours stay)
+		const RandomValue scale = randomAt(a, c + 12);
+		if (scale.low != 0 || scale.high != 0)
+			t.colorScale = scale;
+	}
+	if (const uint32_t al = follow(a, T_ALPHAS))
+	{
+		// FXParticleAlpha: Alpha {count, pointer} of RandomAlphaKeyframe (20 bytes: type, low, high, age, frame)
+		const uint32_t n = u32(a, al), arr = follow(a, al + 4);
+		for (uint32_t i = 0; arr && i < n && i < 16; ++i)
+		{
+			const uint32_t k = arr + i * 20;
+			RandomValue r;
+			r.type = (int)u32(a, k);
+			r.low = f32(a, k + 4);
+			r.high = f32(a, k + 8);
+			Key key = {f32(a, k + 12), {0, 0, 0, r.mean()}};
+			alphas.push_back(key);
+		}
+	}
+	auto byTime = [](const Key &x, const Key &y) { return x.time < y.time; };
+	std::stable_sort(colors.begin(), colors.end(), byTime);
+	std::stable_sort(alphas.begin(), alphas.end(), byTime);
+	auto at = [](const std::vector<Key> &keys, float time, int channel, float fallback) {
+		if (keys.empty())
+			return fallback;
+		if (time <= keys.front().time)
+			return keys.front().value[channel];
+		for (size_t i = 1; i < keys.size(); ++i)
+			if (time <= keys[i].time)
+			{
+				const float span = keys[i].time - keys[i - 1].time;
+				const float u = span > 1e-6f ? (time - keys[i - 1].time) / span : 1.0f;
+				return keys[i - 1].value[channel] + (keys[i].value[channel] - keys[i - 1].value[channel]) * u;
+			}
+		return keys.back().value[channel];
+	};
+	std::vector<float> times;
+	for (const Key &k : colors)
+		times.push_back(k.time);
+	for (const Key &k : alphas)
+		times.push_back(k.time);
+	std::sort(times.begin(), times.end());
+	times.erase(std::unique(times.begin(), times.end(), [](float x, float y) { return fabsf(x - y) < 1e-4f; }), times.end());
+	if (times.size() > 4)
+		times.resize(4);
+	if (times.empty())
+		times.push_back(0);
+	float value[4][4];
+	for (size_t i = 0; i < times.size(); ++i)
+	{
+		for (int c = 0; c < 3; ++c)
+			value[i][c] = at(colors, times[i], c, 1.0f);
+		value[i][3] = at(alphas, times[i], 3, 1.0f);
+	}
+	// segment s runs from key s to key s+1; past the last key the colour stays
+	for (int s = 0; s < 3; ++s)
+	{
+		const size_t k0 = (size_t)s < times.size() ? (size_t)s : times.size() - 1;
+		const size_t k1 = k0 + 1 < times.size() ? k0 + 1 : k0;
+		const float span = times[k1] - times[k0];
+		for (int c = 0; c < 4; ++c)
+		{
+			const float slope = span > 1e-6f ? (value[k1][c] - value[k0][c]) / span : 0.0f;
+			t.colorFunctions[s * 2][c] = slope;
+			t.colorFunctions[s * 2 + 1][c] = value[k0][c] - slope * times[k0];
+		}
+	}
+	t.timeKeys[0] = times[0];
+	t.timeKeys[1] = times.size() > 1 ? times[1] : 1.0f;
+	t.timeKeys[2] = times.size() > 2 ? times[2] : (times.size() > 1 ? times[1] : 1.0f);
+	t.timeKeys[3] = times.size() > 3 ? times[3] : t.timeKeys[2];
+	if (times.size() <= 1)
+		t.timeKeys[1] = t.timeKeys[2] = t.timeKeys[3] = 2.0f;    // one key: segment 0 throughout
+}
+
+std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
+{
+	std::unique_ptr<Template> t(new Template);
+	t->asset = &a;
+	t->name = a.instanceName();
+	if (!a.data || a.size < T_SIZE_BYTES)
+		return t;
+	const int shader = (int)u32(a, T_SHADER);
+	t->shaderType = shader == SHADER_ADDITIVE_NO_DEPTH_TEST ? SHADER_ADDITIVE
+	              : shader == SHADER_ALPHA_NO_DEPTH_TEST || shader == SHADER_W3D_ALPHA ? SHADER_ALPHA
+	              : shader >= SHADER_ADDITIVE && shader <= SHADER_MULTIPLY ? shader : SHADER_ADDITIVE;
+	t->noDepthTest = shader == SHADER_ADDITIVE_NO_DEPTH_TEST || shader == SHADER_ALPHA_NO_DEPTH_TEST;
+	const int type = (int)u32(a, T_TYPE);
+	t->texture = a.reference(T_TEXTURE);
+	t->systemLifetime = (float)u32(a, T_SYSTEM_LIFETIME);
+	t->sortLevel = (int)u32(a, T_SORT_LEVEL);
+	t->lifetime = randomAt(a, T_LIFETIME);
+	t->size = randomAt(a, T_SIZE);
+	t->burstDelay = randomAt(a, T_BURST_DELAY);
+	t->burstCount = randomAt(a, T_BURST_COUNT);
+	t->initialDelay = randomAt(a, T_INITIAL_DELAY);
+	t->oneShot = a.data[T_IS_ONE_SHOT] != 0;
+	t->damping.low = t->damping.high = 1;
+	t->sizeDamping.low = t->sizeDamping.high = 1;
+	t->dampingZ.low = t->dampingZ.high = 1;
+	t->dampingXY.low = t->dampingXY.high = 1;
+	t->colorScale.low = t->colorScale.high = 1;
+	colorKeys(a, *t);
+
+	// polymorphic modules: the hash of the concrete type first
+	if (const uint32_t p = follow(a, T_PHYSICS))
+		if (u32(a, p) == Sage::hash("FXParticleDefaultPhysics"))
+		{
+			t->gravity = f32(a, p + 4);
+			t->damping = randomAt(a, p + 8);
+			for (int k = 0; k < 3; ++k)
+				t->drift[k] = f32(a, p + 20 + 4 * k);
+		}
+	if (const uint32_t u = follow(a, T_UPDATE))
+		if (u32(a, u) == Sage::hash("FXParticleUpdateDefault"))
+		{
+			t->sizeRate = randomAt(a, u + 8);
+			t->sizeDamping = randomAt(a, u + 20);
+			t->angleZ = randomAt(a, u + 32);
+			t->rateZ = randomAt(a, u + 44);
+			t->dampingZ = randomAt(a, u + 56);
+			t->angleXY = randomAt(a, u + 68);
+			t->rateXY = randomAt(a, u + 80);
+			t->dampingXY = randomAt(a, u + 92);
+		}
+	bool gpuDraw = false;
+	if (const uint32_t d = follow(a, T_DRAW))
+		if (u32(a, d) == Sage::hash("FXParticleDrawGpu"))
+		{
+			gpuDraw = true;
+			// Shader: the effect's file name as a string {length, pointer} ("GpuParticleDistort.fx");
+			// none = GpuParticle.fx
+			const uint32_t length = u32(a, d + 4), text = follow(a, d + 8);
+			if (length && text && text + length <= a.size)
+			{
+				std::string fx((const char *)a.data + text, length);
+				if (fx.size() > 3 && _stricmp(fx.c_str() + fx.size() - 3, ".fx") == 0)
+					fx.resize(fx.size() - 3);
+				t->effect.clear();
+				for (const char *e : GPU_EFFECTS)
+					if (_stricmp(e, fx.c_str()) == 0)
+						t->effect = e;
+				if (t->effect.empty())
+					t->unknownEffect = fx;
+			}
+			const float perRow = (float)(int)u32(a, d + 12), total = (float)(int)u32(a, d + 16);
+			t->videoTexture[0] = perRow > 0 ? perRow : 1;
+			t->videoTexture[1] = total > 0 ? total : 1;
+			t->videoTexture[2] = (float)(int)u32(a, d + 20);
+			t->videoTexture[3] = (float)(int)u32(a, d + 24);
+			t->detailTexture = a.reference(d + 28);
+			t->speedMultiplier = f32(a, d + 32);
+			const int geometry = (int)u32(a, d + 36);
+			t->geometry = geometry >= GEOMETRY_SIMPLE_QUAD && geometry <= GEOMETRY_TWO_QUADS ? geometry : GEOMETRY_SIMPLE_QUAD;
+			for (int k = 0; k < 4; ++k)
+				t->misc[k] = f32(a, d + 40 + 4 * k);
+		}
+	if (const uint32_t v = follow(a, T_VOLUME))
+	{
+		const uint32_t h = u32(a, v);
+		t->hollow = a.data[v + 4] != 0;
+		if (h == Sage::hash("FXParticleEmissionVolumeSphere"))
+		{
+			t->volume = VOLUME_SPHERE;
+			t->volumeValues[0] = f32(a, v + 8);
+		}
+		else if (h == Sage::hash("FXParticleEmissionVolumeBox"))
+		{
+			t->volume = VOLUME_BOX;
+			for (int k = 0; k < 3; ++k)
+				t->volumeValues[k] = f32(a, v + 8 + 4 * k);
+		}
+		else if (h == Sage::hash("FXParticleEmissionVolumeCylinder"))
+		{
+			t->volume = VOLUME_CYLINDER;
+			t->volumeValues[0] = f32(a, v + 8);      // radius
+			t->volumeValues[1] = f32(a, v + 16);     // length
+			for (int k = 0; k < 3; ++k)
+				t->volumeValues[2 + k] = f32(a, v + 20 + 4 * k);     // offset
+		}
+		else if (h == Sage::hash("FXParticleEmissionVolumeLine"))
+		{
+			t->volume = VOLUME_LINE;
+			for (int k = 0; k < 6; ++k)
+				t->volumeValues[k] = f32(a, v + 8 + 4 * k);
+		}
+	}
+	if (const uint32_t v = follow(a, T_VELOCITY))
+	{
+		const uint32_t h = u32(a, v);
+		if (h == Sage::hash("FXParticleEmissionVelocityOrtho"))
+		{
+			t->velocity = VELOCITY_ORTHO;
+			for (int k = 0; k < 3; ++k)
+				t->velocityValues[k] = randomAt(a, v + 4 + 12 * k);
+		}
+		else if (h == Sage::hash("FXParticleEmissionVelocitySphere") || h == Sage::hash("FXParticleEmissionVelocityHemisphere"))
+		{
+			t->velocity = h == Sage::hash("FXParticleEmissionVelocitySphere") ? VELOCITY_SPHERE : VELOCITY_HEMISPHERE;
+			t->velocityValues[0] = randomAt(a, v + 4);
+		}
+		else if (h == Sage::hash("FXParticleEmissionVelocityCylinder") || h == Sage::hash("FXParticleEmissionVelocityOutward"))
+		{
+			t->velocity = h == Sage::hash("FXParticleEmissionVelocityCylinder") ? VELOCITY_CYLINDER : VELOCITY_OUTWARD;
+			t->velocityValues[0] = randomAt(a, v + 4);
+			t->velocityValues[1] = randomAt(a, v + 16);
+		}
+	}
+	// (PARTICLE: Red Alert 3's CPU particles, the same values: drawn as GPU particles)
+	t->drawn = (type == TYPE_GPU_PARTICLE && gpuDraw && !t->effect.empty()) || type == TYPE_PARTICLE;
+	return t;
+}
+
+void emit(System &s, float createdFrame)
+{
+	const Template &t = *s.t;
+	if (s.particles.size() >= MAX_PARTICLES_PER_SYSTEM)
+		return;
+	Particle p;
+	float pos[3] = {0, 0, 0}, vel[3] = {0, 0, 0};
+	const float *v = t.volumeValues;
+	auto unitVector = [&s](float out[3], bool upper) {
+		const float z = upper ? s.rand01() : 2 * s.rand01() - 1;
+		const float a = 6.2831853f * s.rand01(), r = sqrtf(std::max(0.0f, 1 - z * z));
+		out[0] = r * cosf(a);
+		out[1] = r * sinf(a);
+		out[2] = z;
+	};
+	switch (t.volume)
+	{
+	case VOLUME_SPHERE:
+	{
+		float d[3];
+		unitVector(d, false);
+		const float r = v[0] * (t.hollow ? 1.0f : cbrtf(s.rand01()));
+		for (int k = 0; k < 3; ++k)
+			pos[k] = d[k] * r;
+		break;
+	}
+	case VOLUME_BOX:
+		for (int k = 0; k < 3; ++k)
+			pos[k] = (2 * s.rand01() - 1) * v[k];
+		if (t.hollow)
+		{
+			const int axis = (int)(s.rand01() * 3) % 3;
+			pos[axis] = s.rand01() < 0.5f ? -v[axis] : v[axis];
+		}
+		break;
+	case VOLUME_CYLINDER:
+	{
+		const float a = 6.2831853f * s.rand01(), r = v[0] * (t.hollow ? 1.0f : sqrtf(s.rand01()));
+		pos[0] = r * cosf(a) + v[2];
+		pos[1] = r * sinf(a) + v[3];
+		pos[2] = v[1] * s.rand01() + v[4];
+		break;
+	}
+	case VOLUME_LINE:
+	{
+		const float u = s.rand01();
+		for (int k = 0; k < 3; ++k)
+			pos[k] = v[k] + (v[3 + k] - v[k]) * u;
+		break;
+	}
+	default:
+		break;
+	}
+	switch (t.velocity)
+	{
+	case VELOCITY_ORTHO:
+		for (int k = 0; k < 3; ++k)
+			vel[k] = s.sample(t.velocityValues[k]);
+		break;
+	case VELOCITY_SPHERE:
+	case VELOCITY_HEMISPHERE:
+	{
+		float d[3];
+		unitVector(d, t.velocity == VELOCITY_HEMISPHERE);
+		const float speed = s.sample(t.velocityValues[0]);
+		for (int k = 0; k < 3; ++k)
+			vel[k] = d[k] * speed;
+		break;
+	}
+	case VELOCITY_CYLINDER:
+	case VELOCITY_OUTWARD:
+	{
+		// out from the volume's centre (in xy for the cylinder), plus the other speed along z
+		float d[3] = {pos[0], pos[1], t.velocity == VELOCITY_OUTWARD ? pos[2] : 0.0f};
+		float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		if (len < 1e-4f)
+		{
+			const float a = 6.2831853f * s.rand01();
+			d[0] = cosf(a);
+			d[1] = sinf(a);
+			d[2] = 0;
+			len = 1;
+		}
+		const float speed = s.sample(t.velocityValues[0]), other = s.sample(t.velocityValues[1]);
+		for (int k = 0; k < 3; ++k)
+			vel[k] = d[k] / len * speed;
+		vel[2] += other;
+		break;
+	}
+	default:
+		break;
+	}
+	float wp[3], wv[3];
+	RA3Render::qrot(s.where.q, pos, wp);
+	RA3Render::qrot(s.where.q, vel, wv);
+	for (int k = 0; k < 3; ++k)
+	{
+		p.position[k] = wp[k] + s.where.t[k];
+		p.velocity[k] = wv[k];
+	}
+	p.life = std::max(1.0f, s.sample(t.lifetime));
+	p.created = createdFrame;
+	p.seed = s.rand01() * 16.0f;
+	s.particles.push_back(p);
+}
+
+/// emits what is due by the particle clock now; false when the system is finished
+bool update(System &s, float dtFrames, float clockFrame)
+{
+	const Template &t = *s.t;
+	s.age += dtFrames;
+	if (!s.stopped && t.drawn)
+	{
+		while (s.nextBurst <= s.age && !(t.oneShot && s.bursts > 0) &&
+		       (t.systemLifetime <= 0 || s.nextBurst < s.start + t.systemLifetime))
+		{
+			const int count = (int)floorf(s.sample(t.burstCount) + 0.5f);
+			const float created = clockFrame - (s.age - s.nextBurst);
+			for (int i = 0; i < count && i < 512; ++i)
+				emit(s, created);
+			++s.bursts;
+			s.nextBurst += std::max(1.0f, s.sample(t.burstDelay));
+		}
+	}
+	// the dead go
+	size_t keep = 0;
+	for (size_t i = 0; i < s.particles.size(); ++i)
+		if (clockFrame - s.particles[i].created <= s.particles[i].life)
+			s.particles[keep++] = s.particles[i];
+	s.particles.resize(keep);
+	const bool emitting = !s.stopped && t.drawn && !(t.oneShot && s.bursts > 0) &&
+	                      (t.systemLifetime <= 0 || s.age < s.start + t.systemLifetime);
+	return emitting || !s.particles.empty();
+}
+
+System *findSystem(SystemId id)
+{
+	if (!id)
+		return nullptr;
+	for (auto &s : g.systems)
+		if (s->id == id)
+			return s.get();
+	return nullptr;
+}
+
+RA3Render::Mat inverse(const RA3Render::Mat &m)
+{
+	// Gauss-Jordan on the 4x4
+	float a[4][8];
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+		{
+			a[i][j] = m.m[i][j];
+			a[i][4 + j] = i == j ? 1.0f : 0.0f;
+		}
+	for (int c = 0; c < 4; ++c)
+	{
+		int pivot = c;
+		for (int r = c + 1; r < 4; ++r)
+			if (fabsf(a[r][c]) > fabsf(a[pivot][c]))
+				pivot = r;
+		if (fabsf(a[pivot][c]) < 1e-12f)
+			return RA3Render::Mat::identity();
+		if (pivot != c)
+			for (int j = 0; j < 8; ++j)
+				std::swap(a[c][j], a[pivot][j]);
+		const float inv = 1.0f / a[c][c];
+		for (int j = 0; j < 8; ++j)
+			a[c][j] *= inv;
+		for (int r = 0; r < 4; ++r)
+			if (r != c)
+			{
+				const float f = a[r][c];
+				for (int j = 0; j < 8; ++j)
+					a[r][j] -= f * a[c][j];
+			}
+	}
+	RA3Render::Mat out;
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+			out.m[i][j] = a[i][4 + j];
+	return out;
+}
+
+struct Vertex
+{
+	float position[3];
+	float life;
+	float velocity[3];
+	float created;
+	float seed;
+	float index;
+};
+
+void drawSystem(const System &s, const RA3Render::View &view, const RA3Render::Mat &viewMat, const RA3Render::Mat &proj,
+                const RA3Render::Mat &projInverse)
+{
+	const Template &t = *s.t;
+	if (s.particles.empty())
+		return;
+	RA3Render::EffectDraw fx;
+	if (!fx.begin(t.effect.c_str(), "Default", view) && !fx.begin(t.effect.c_str(), "Default_M", view))
+		return;
+	// Particle.Draw: video texture, colour functions, time keys, shader type, speed, colour scale
+	float draw[11 * 4] = {};
+	memcpy(draw, t.videoTexture, 16);
+	memcpy(draw + 4, t.colorFunctions, sizeof(t.colorFunctions));
+	memcpy(draw + 28, t.timeKeys, 16);
+	draw[32] = (float)t.shaderType;
+	draw[36] = t.speedMultiplier;
+	draw[40] = t.colorScale.low;
+	draw[41] = t.colorScale.high - t.colorScale.low;
+	fx.set("Particle.Draw", draw, 44);
+	fx.define("Draw.ShaderType", (float)t.shaderType);
+	fx.define("ShouldDrawParticleSoft", 0);
+	// Particle.Physics: gravity, drift, velocity damping (minimum, spread)
+	const float physics[12] = {0, 0, t.gravity, 0, t.drift[0], t.drift[1], t.drift[2], 0,
+	                           t.damping.low, t.damping.high - t.damping.low, 0, 0};
+	fx.set("Particle.Physics", physics, 12);
+	// Particle.Update: (size, rate, damping), xy rotation, z rotation: minimum, spread
+	const float update[24] = {
+		t.size.low, t.sizeRate.low, t.sizeDamping.low, 0,
+		t.size.high - t.size.low, t.sizeRate.high - t.sizeRate.low, t.sizeDamping.high - t.sizeDamping.low, 0,
+		t.angleXY.low, t.rateXY.low, t.dampingXY.low, 0,
+		t.angleXY.high - t.angleXY.low, t.rateXY.high - t.rateXY.low, t.dampingXY.high - t.dampingXY.low, 0,
+		t.angleZ.low, t.rateZ.low, t.dampingZ.low, 0,
+		t.angleZ.high - t.angleZ.low, t.rateZ.high - t.rateZ.low, t.dampingZ.high - t.dampingZ.low, 0};
+	fx.set("Particle.Update", update, 24);
+	fx.set("Particle.Draw.MiscValues", t.misc, 4);
+	fx.setMatrix("WorldView", viewMat, 4);
+	fx.setMatrix("View", viewMat, 3);
+	fx.setMatrix("Projection", proj, 4);
+	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
+	fx.setMatrix("ProjectionInverse", projInverse, 4);
+	fx.texture("Particle.Draw.Texture", RA3Render::assetTexture(t.texture));
+	if (t.detailTexture)
+		fx.texture("Particle.Draw.DetailTexture", RA3Render::assetTexture(t.detailTexture));
+
+	// the particles: 4 corners (5 with the centre), indexed
+	static std::vector<Vertex> vertices;
+	static std::vector<uint32_t> indices;
+	vertices.clear();
+	indices.clear();
+	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD;
+	const unsigned corners = centred ? 5 : 4;
+	for (const Particle &p : s.particles)
+	{
+		const uint32_t first = (uint32_t)vertices.size();
+		for (unsigned c = 0; c < corners; ++c)
+		{
+			Vertex v;
+			memcpy(v.position, p.position, 12);
+			v.life = p.life;
+			memcpy(v.velocity, p.velocity, 12);
+			v.created = p.created;
+			v.seed = p.seed;
+			v.index = (float)c;
+			vertices.push_back(v);
+		}
+		if (centred)
+		{
+			static const uint32_t FAN[12] = {0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4};
+			for (uint32_t k : FAN)
+				indices.push_back(first + k);
+		}
+		else
+		{
+			static const uint32_t QUAD[6] = {0, 1, 2, 0, 2, 3};
+			for (uint32_t k : QUAD)
+				indices.push_back(first + k);
+		}
+	}
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT4, offsetof(Vertex, position)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT4, offsetof(Vertex, velocity)},
+		{"TEXCOORD1", VK8_ATTR_FLOAT2, offsetof(Vertex, seed)},
+	};
+	fx.drawClient(ATTRIBUTES, 3, sizeof(Vertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+	              (unsigned)indices.size(), 4);
+}
+
+} // namespace
+
+const Template *findTemplate(uint32_t instanceId)
+{
+	if (!instanceId)
+		return nullptr;
+	auto it = g.templates.find(instanceId);
+	if (it != g.templates.end())
+		return it->second.get();
+	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("FXParticleSystemTemplate"), instanceId) : nullptr;
+	std::unique_ptr<Template> t;
+	if (a)
+	{
+		t = readTemplate(*a);
+		fprintf(stderr, "[ra3particles] %s: %s, effect %s, %s, lifetime %.0f..%.0f, size %.1f..%.1f, burst %.0f every %.0f%s\n",
+		        t->name.c_str(), t->drawn ? "drawn" : "not drawn", t->effect.empty() ? t->unknownEffect.c_str() : t->effect.c_str(),
+		        t->texture ? t->texture->instanceName() : "no texture", t->lifetime.low, t->lifetime.high, t->size.low,
+		        t->size.high, t->burstCount.mean(), t->burstDelay.mean(), t->oneShot ? ", once" : "");
+		fflush(stderr);
+	}
+	const Template *r = t.get();
+	g.templates[instanceId] = std::move(t);
+	return r;
+}
+
+const Template *findTemplate(const char *name)
+{
+	return name && *name ? findTemplate(Sage::instanceHash(name)) : nullptr;
+}
+
+const char *templateName(const Template *t)
+{
+	return t ? t->name.c_str() : "-";
+}
+
+SystemId create(const Template *t, const RA3Render::Xform &where)
+{
+	if (!t || !t->drawn || g.systems.size() >= MAX_SYSTEMS)
+		return 0;
+	std::unique_ptr<System> s(new System);
+	s->id = g.nextId++;
+	if (!g.nextId)
+		g.nextId = 1;
+	s->t = t;
+	s->where = where;
+	s->random = 2654435761u * s->id + 977u;
+	s->start = s->nextBurst = std::max(0.0f, s->sample(t->initialDelay));
+	const SystemId id = s->id;
+	g.systems.push_back(std::move(s));
+	return id;
+}
+
+void move(SystemId id, const RA3Render::Xform &where)
+{
+	if (System *s = findSystem(id))
+		s->where = where;
+}
+
+void stop(SystemId id)
+{
+	if (System *s = findSystem(id))
+		s->stopped = true;
+}
+
+bool alive(SystemId id)
+{
+	return findSystem(id) != nullptr;
+}
+
+void render(CameraClass *camera)
+{
+	if (!camera || !RA3Render::ready())
+		return;
+	// the particle clock: client time, at most a quarter second a frame
+	const DWORD now = GetTickCount();
+	const double dt = g.lastTick ? std::min(0.25, (now - g.lastTick) / 1000.0) : 0.0;
+	g.lastTick = now;
+	g.clock += dt;
+	const float clockFrame = (float)(g.clock * FRAMES_PER_SECOND), dtFrames = (float)(dt * FRAMES_PER_SECOND);
+	size_t keep = 0;
+	for (size_t i = 0; i < g.systems.size(); ++i)
+		if (update(*g.systems[i], dtFrames, clockFrame))
+			g.systems[keep++] = std::move(g.systems[i]);
+	g.systems.resize(keep);
+	if (g.systems.empty())
+		return;
+
+	RA3Render::View view;
+	RA3TerrainRender::makeView(camera, view);
+	view.time = (float)g.clock;
+	RA3Render::Mat viewMat, proj;
+	RA3TerrainRender::cameraMatrices(camera, viewMat, proj);
+	const RA3Render::Mat projInverse = inverse(proj);
+	std::vector<const System *> order;
+	for (const auto &s : g.systems)
+		order.push_back(s.get());
+	std::stable_sort(order.begin(), order.end(), [](const System *a, const System *b) { return a->t->sortLevel < b->t->sortLevel; });
+	unsigned particles = 0;
+	for (const System *s : order)
+	{
+		drawSystem(*s, view, viewMat, proj, projInverse);
+		particles += (unsigned)s->particles.size();
+	}
+	// GGC_RA3_PARTICLES=1: the systems, every 2 seconds
+	static const bool logSystems = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '1';
+	static double lastLog = 0;
+	if (logSystems && g.clock - lastLog >= 2)
+	{
+		lastLog = g.clock;
+		for (const System *s : order)
+		{
+			const Particle *p = s->particles.empty() ? nullptr : &s->particles.back();
+			fprintf(stderr, "[ra3particles] t=%.1f %s #%u: %u particles, age %.0f, bursts %u%s, at %.0f %.0f %.0f; newest at %.0f %.0f %.0f v %.2f %.2f %.2f\n",
+			        g.clock, s->t->name.c_str(), (unsigned)s->id, (unsigned)s->particles.size(), s->age, s->bursts,
+			        s->stopped ? " (stopped)" : "", s->where.t[0], s->where.t[1], s->where.t[2], p ? p->position[0] : 0,
+			        p ? p->position[1] : 0, p ? p->position[2] : 0, p ? p->velocity[0] : 0, p ? p->velocity[1] : 0,
+			        p ? p->velocity[2] : 0);
+		}
+		fflush(stderr);
+	}
+	if (g.drawnLogged < 3 && particles)
+	{
+		++g.drawnLogged;
+		fprintf(stderr, "[ra3particles] %u systems, %u particles drawn\n", (unsigned)order.size(), particles);
+		fflush(stderr);
+	}
+}
+
+void reset()
+{
+	// (the templates stay: the draw modules' states keep pointers to them)
+	g.systems.clear();
+	g.drawnLogged = 0;
+}
+
+} // namespace RA3Particles

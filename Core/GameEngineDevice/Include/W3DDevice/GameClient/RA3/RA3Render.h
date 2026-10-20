@@ -225,13 +225,22 @@ public:
 	/// draws a little closer than they are (steps of 4 units of the depth buffer): geometry drawn
 	/// again over itself by another shader, which may come out at a slightly different depth
 	void depthBias(int steps);
+	/// a value the render state and shader choice expressions read by name, for the members of a
+	/// struct parameter ("Draw.ShaderType"); the registers themselves are set with set()
+	void define(const char *name, float value);
 	/// indexed triangles from GPU buffers (createBuffer); indexSize 2 or 4
 	bool draw(const Attribute *attributes, unsigned attributeCount, unsigned stride,
 	          unsigned long long vertexBuffer, unsigned vertexCount,
 	          unsigned long long indexBuffer, unsigned indexCount, unsigned indexSize);
+	/// the same from the caller's memory (copied for this frame: geometry that changes every frame)
+	bool drawClient(const Attribute *attributes, unsigned attributeCount, unsigned stride, const void *vertices,
+	                unsigned vertexCount, const void *indices, unsigned indexCount, unsigned indexSize);
 	struct Impl;
 
 private:
+	bool drawFrom(const Attribute *attributes, unsigned attributeCount, unsigned stride, const void *vertices,
+	              unsigned long long vertexBuffer, unsigned vertexCount, const void *indices,
+	              unsigned long long indexBuffer, unsigned indexCount, unsigned indexSize);
 	Impl *m_impl;
 	EffectDraw(const EffectDraw &) = delete;
 	EffectDraw &operator=(const EffectDraw &) = delete;

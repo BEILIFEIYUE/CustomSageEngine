@@ -66,6 +66,7 @@
 
 #include "WW3D2/shdlib.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "W3DDevice/GameClient/RA3/RA3Particles.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // DEFINITIONS ////////////////////////////////////////////////////////////////
@@ -887,6 +888,9 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 
 		// Red Alert 3 models' blended parts, before the sorted translucent polygons drawn over them
 		RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_BLENDED);
+		// and Red Alert 3's particles (GPU particles: client only)
+		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
+			RA3Particles::render(&rinfo.Camera);
 
 		//don't draw transparent in this mode because they interfere with destination alpha
 		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)

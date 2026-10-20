@@ -37,6 +37,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
+#include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "WW3D2/camera.h"
@@ -87,9 +88,18 @@ struct Conditions
 	bool unpacking = false;         // needs STRUCTURE_UNPACKING (the construction)
 };
 
+/// a particle system a state keeps going at a bone ("NONE": the object's origin)
+struct ParticleBone
+{
+	std::string bone;
+	const RA3Particles::Template *system = nullptr;
+	bool follow = false;
+};
+
 struct ModelState
 {
 	Conditions cond;
+	std::vector<ParticleBone> particles;
 	const RA3Render::Model *model = nullptr;    // nullptr: nothing drawn in this state
 	std::string turret, pitch;
 	std::vector<RA3Render::TextureSwap> textures;
@@ -113,6 +123,7 @@ struct SubObjectCommand
 struct AnimState
 {
 	Conditions cond;
+	std::vector<ParticleBone> particles;
 	std::vector<AnimEntry> anims;   // one is picked at random
 	uint32_t flags = 0;             // AnimationStateFlag bits
 	std::vector<SubObjectCommand> script;
@@ -186,6 +197,22 @@ const Sage::Asset *reference(const Sage::TokenObject &o, const char *field, cons
 	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
 }
 
+void readParticleBones(const Sage::TokenObject &st, std::vector<ParticleBone> &out)
+{
+	for (const Sage::TokenObject &pb : st.list("ParticleSysBone"))
+	{
+		ParticleBone b;
+		b.bone = nameOrHash(pb, "BoneName");
+		if (const Sage::Asset *a = pb.getRef("FXParticleSystemTemplate"))
+			b.system = RA3Particles::findTemplate(a->instanceId);
+		else
+			b.system = RA3Particles::findTemplate(pb.getU32("FXParticleSystemTemplate"));
+		b.follow = pb.getBool("FollowBone");
+		if (b.system)
+			out.push_back(b);
+	}
+}
+
 /// CurDrawableShowSubObject("x"), CurDrawableHideSubObjectPermanently("x") ... of a state's script
 void readScript(const std::string &script, std::vector<SubObjectCommand> &out)
 {
@@ -253,6 +280,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				m.turret = nameOrHash(tu, "TurretNameKey");
 				m.pitch = nameOrHash(tu, "TurretPitch");
 			}
+			readParticleBones(st, m.particles);
 			for (const Sage::TokenObject &tx : st.list("Texture"))
 			{
 				const Sage::Asset *original = reference(tx, "Original", "Texture");
@@ -300,6 +328,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				a.anims.push_back(e);
 			}
 			readScript(st.getString("Script"), a.script);
+			readParticleBones(st, a.particles);
 			if (!a.cond.reachable)
 				++unreachable;
 			ds->anims.push_back(a);
@@ -348,6 +377,15 @@ struct Runtime
 	std::vector<SubObjectCommand> temporary;    // the animation state's, until it ends
 	std::vector<uint8_t> hidden;    // per part of the model
 	bool hiddenDirty = true;
+	// the particle systems of the states now: the system and where it is emitted from
+	struct ActiveParticles
+	{
+		RA3Particles::SystemId id;
+		const ParticleBone *bone;
+		int pivot;
+	};
+	std::vector<ActiveParticles> particles;
+	bool particlesDirty = true;
 	uint32_t random = 1;
 	UnsignedInt lastRenderTime = 0;
 	// the pose of the frame being drawn, from its opaque pass, reused by its blended pass
@@ -482,6 +520,7 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 			r.model = model;
 			r.hiddenDirty = true;
 		}
+		r.particlesDirty = true;
 		r.turretPivot = r.pitchPivot = -1;
 		if (m && model)
 		{
@@ -499,6 +538,7 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 		const uint32_t maintain = 0xFu << FLAG_MAINTAIN_FRAME;
 		const bool keep = old && st && (old->flags & st->flags & maintain) != 0;
 		startAnimation(r, keep);
+		r.particlesDirty = true;
 		// GGC_RA3_STATES=1: every state change in the log
 		static const bool logStates = getenv("GGC_RA3_STATES") && getenv("GGC_RA3_STATES")[0] == '1';
 		if (logStates)
@@ -524,6 +564,52 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 		r.hiddenDirty = true;
 	}
 	(void)d;
+}
+
+void stopParticles(Runtime &r)
+{
+	for (const Runtime::ActiveParticles &p : r.particles)
+		RA3Particles::stop(p.id);
+	r.particles.clear();
+}
+
+/// where a bone is now (the object's origin for "NONE" or a bone the model has not)
+const RA3Render::Xform &boneTransform(const Runtime &r, int pivot)
+{
+	static const RA3Render::Xform none;
+	if (r.pivots.empty())
+		return none;
+	return pivot >= 0 && pivot < (int)r.pivots.size() ? r.pivots[pivot] : r.pivots[0];
+}
+
+/// the particle systems of the states now: started when a state begins, stopped when it ends;
+/// those that follow their bone move with it
+void updateParticles(Runtime &r)
+{
+	if (r.particlesDirty)
+	{
+		r.particlesDirty = false;
+		stopParticles(r);
+		const ModelState *ms = currentModelState(r);
+		const AnimState *as = currentAnimState(r);
+		for (int k = 0; k < 2; ++k)
+		{
+			const std::vector<ParticleBone> *list = k == 0 ? (ms ? &ms->particles : nullptr) : (as ? &as->particles : nullptr);
+			if (!list)
+				continue;
+			for (const ParticleBone &b : *list)
+			{
+				const int pivot = r.model && !b.bone.empty() ? r.model->pivotIndex(b.bone) : -1;
+				const RA3Particles::SystemId id = RA3Particles::create(b.system, boneTransform(r, pivot));
+				if (id)
+					r.particles.push_back({id, &b, pivot});
+			}
+		}
+		return;
+	}
+	for (const Runtime::ActiveParticles &p : r.particles)
+		if (p.bone->follow || p.pivot < 0)
+			RA3Particles::move(p.id, boneTransform(r, p.pivot));
 }
 
 } // namespace
@@ -563,6 +649,8 @@ RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawM
 //-------------------------------------------------------------------------------------------------
 RA3ModelDraw::~RA3ModelDraw()
 {
+	if (m_runtime)
+		stopParticles(*static_cast<Runtime *>(m_runtime));
 	delete static_cast<Runtime *>(m_runtime);
 	m_runtime = nullptr;
 	if (m_prevDraw)
@@ -662,12 +750,6 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	}
 	if (r.hiddenDirty)
 		updateHidden(r);
-	if (!r.model)
-		return;
-	const Sage::W3DAnimationData *anim = as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr;
-	if (anim && anim->hierarchy && r.model->hierarchy() && anim->hierarchy->instanceId != r.model->hierarchy()->instanceId)
-		anim = nullptr;     // made for another skeleton
-
 	// object transform -> rotation + translation (scale is ignored)
 	const Matrix3D &t = m_transform;
 	float rows[3][3];
@@ -688,6 +770,17 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	world.t[0] = t[0][3];
 	world.t[1] = t[1][3];
 	world.t[2] = t[2][3];
+
+	if (!r.model)
+	{
+		// nothing drawn in this state; its particles come from the object's origin
+		r.pivots.assign(1, world);
+		updateParticles(r);
+		return;
+	}
+	const Sage::W3DAnimationData *anim = as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr;
+	if (anim && anim->hierarchy && r.model->hierarchy() && anim->hierarchy->instanceId != r.model->hierarchy()->instanceId)
+		anim = nullptr;     // made for another skeleton
 
 	// turret
 	BoneControl controls[2];
@@ -714,6 +807,7 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 
 	const ModelConditionFlags &cond = draw->getModelConditionFlags();
 	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
+	updateParticles(r);
 	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);

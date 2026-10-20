@@ -15,19 +15,23 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
        --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
 ```
 
+`Effect:TechA,TechB` 表示这个 Effect 只保留列出的 technique，不用 `--techniques`。
+
 `fx2spirv.py` 为每个 Effect 输出转换后的 HLSL、SPIR-V 和一份 JSON 说明。`pack_effects.py` 把选中的 Effect 打包成引擎用的 C++ 数据。数据结构见 `RA3EffectData.h`。
 
-目前打包的 Effect（原版 23 个 + OpenCNC 1 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`）：
+目前打包的 Effect（原版 29 个 + OpenCNC 1 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`）：
 
 - 单位和建筑：ObjectsAllied、ObjectsAlliedTread、ObjectsSoviet、ObjectsJapan、ObjectsGeneric、Infantry、BuildingsAllied/Soviet/Japan/Generic、BuildingsGenericDamageFill、DefaultW3D、BasicW3D；
 - 地图：Terrain、ObjectsTerrain、ObjectsRoads、Tree、TreeSway、Ocean、RiverWater、Decal、NormalMapped、ObjectsGenericLightmap。
+- 粒子（R3.9）：GpuParticle、GpuParticleDistort、GPUParticleLit（只有 `Default_M`）、GpuParticleXY、GpuParticlePerpendicularBottom、GpuParticlePerpendicularCenter。
 
-生成的 .cpp 约 6.2 MB，其中 SPIR-V 1.9 MB。粒子、后期等 Effect 用到时再打包（R3.9）。
+生成的 .cpp 约 7.2 MB，其中 SPIR-V 2.2 MB。后期等 Effect 用到时再打包。
 
 ```bash
 E="ObjectsAllied ObjectsAlliedTread ObjectsSoviet ObjectsJapan ObjectsGeneric Infantry BuildingsAllied BuildingsSoviet \
    BuildingsJapan BuildingsGeneric DefaultW3D BasicW3D Terrain ObjectsTerrain ObjectsRoads Tree TreeSway Ocean RiverWater \
-   BuildingsGenericDamageFill Decal OpenCNCUnderwater NormalMapped ObjectsGenericLightmap"
+   BuildingsGenericDamageFill Decal OpenCNCUnderwater NormalMapped ObjectsGenericLightmap \
+   GpuParticle GpuParticleDistort GPUParticleLit:Default_M GpuParticleXY GpuParticlePerpendicularBottom GpuParticlePerpendicularCenter"
 python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default TerrainTile Cliff Road Scorch Alpha Add Multiply Tint Caustics \
        --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
 ```

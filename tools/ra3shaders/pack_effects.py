@@ -1,6 +1,7 @@
 """Pack effects converted by fx2spirv.py into C++ data for the engine.
 
   python pack_effects.py <fx2spirv output dir> --out RA3EffectData.cpp [--techniques Default] Effect1 Effect2 ...
+  (Effect:TechA,TechB keeps those techniques of that effect instead of --techniques)
 
 Writes one .cpp with the effect descriptions (parameters, registers and default values, samplers,
 techniques/passes with their shader variants and render states) and the SPIR-V of every shader a
@@ -50,10 +51,13 @@ def main():
            '#include "W3DDevice/GameClient/RA3/RA3EffectData.h"', '', 'namespace RA3FX', '{', '']
     effect_names = []
     total_words = 0
-    for name in args.effects:
+    for arg in args.effects:
+        # "Effect" keeps the --techniques; "Effect:TechA,TechB" keeps those instead
+        name, _, own = arg.partition(':')
+        keep = own.split(',') if own else args.techniques
         desc = json.load(open(os.path.join(args.dir, name + '.json'), encoding='utf-8'))
         e = ident(name)
-        techniques = [t for t in desc['techniques'] if not args.techniques or t['name'] in args.techniques]
+        techniques = [t for t in desc['techniques'] if not keep or t['name'] in keep]
         used = []
         for t in techniques:
             for p in t['passes']:
