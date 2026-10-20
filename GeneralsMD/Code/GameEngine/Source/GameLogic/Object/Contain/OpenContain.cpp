@@ -81,6 +81,7 @@ OpenContainModuleData::OpenContainModuleData()
  	m_allowEnemiesInside = TRUE;
  	m_allowNeutralInside = TRUE;
 	m_allowOwnPlayerInside = FALSE;
+	m_firePointBone = "FIREPOINT";
 }
 
 namespace
@@ -117,6 +118,7 @@ void parsePassengerFilter(INI *ini, void *, void *store, const void *)
  		{ "AllowNeutralInside",				INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowNeutralInside ) },
 		{ "PassengerFilter",					parsePassengerFilter,	nullptr, offsetof( OpenContainModuleData, m_passengerFilter ) },
 		{ "AllowOwnPlayerInsideOverride",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowOwnPlayerInside ) },
+		{ "FirePointBone",						INI::parseAsciiString,	nullptr, offsetof( OpenContainModuleData, m_firePointBone ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -1326,7 +1328,7 @@ void OpenContain::putObjAtNextFirePoint( Object *obj )
 	if( m_firePointSize == 0 && m_noFirePointsInArt == false )
 	{
 
-		m_firePointSize = getObject()->getMultiLogicalBonePosition("FIREPOINT", MAX_FIRE_POINTS, nullptr, m_firePoints, TRUE );
+		m_firePointSize = getObject()->getMultiLogicalBonePosition(getOpenContainModuleData()->m_firePointBone.str(), MAX_FIRE_POINTS, nullptr, m_firePoints, TRUE );
 
 		//
 		// if there is still no firepoints in the art, we'll set a flag so that we don't
@@ -1355,7 +1357,7 @@ void OpenContain::putObjAtNextFirePoint( Object *obj )
 	if( getOpenContainModuleData()->m_passengersInTurret )
 	{
 		// If our passengers are in our turret, we need to recompute the Matrix.
-		AsciiString firepoint("FIREPOINT");
+		AsciiString firepoint(getOpenContainModuleData()->m_firePointBone);
 		char suffix[8];
 		itoa( m_firePointNext + 1, suffix, 10 );//+1 from bone names starting at 1, not zero like my array
 		if( m_firePointNext < 10 )

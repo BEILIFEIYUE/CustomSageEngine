@@ -770,6 +770,14 @@ Int Drawable::getPristineBonePositions(const char* boneNamePrefix, Int startInde
 			break;
 
 		const ObjectDrawInterface* di = (*dm)->getObjectDrawInterface();
+		// (OpenCNC, R5.8) a Red Alert 3 model's: its first draw module with them (the others draw parts of it)
+		const WeaponBoneDrawInterface* wi = di ? nullptr : (*dm)->getWeaponBoneDrawInterface();
+		if (wi)
+		{
+			const Int subcount = wi->getRestBonePositions(m_conditionState, boneNamePrefix, startIndex, positions, transforms, maxBones);
+			if (subcount > 0)
+				return count + subcount;
+		}
 		if (di)
 		{
 			Int subcount =

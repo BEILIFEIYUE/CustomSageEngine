@@ -1244,6 +1244,60 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (R5.8) Bones <prefix>01, <prefix>02... (up to the first one missing; <prefix> alone for startIndex 0) in the rest
+	* pose of the model of the state for these conditions, in the object's space: where a garrison's passengers fire
+	* from (BONEGARRISON01...). Read by the logic, like the launch bones. */
+//-------------------------------------------------------------------------------------------------
+Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
+	Coord3D* positions, Matrix3D* transforms, Int maxBones) const
+{
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	if (!boneNamePrefix || d->m_gameObject.isEmpty() || d->m_drawModule < 0 || maxBones <= 0)
+		return 0;
+	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	const int st = ds ? bestState(ds->models, stateConditions(condition)) : -1;
+	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
+	if (!rp)
+		return 0;
+	Int count = 0;
+	const Int last = startIndex == 0 ? 0 : 99;
+	for (Int i = startIndex; i <= last && count < maxBones; ++i)
+	{
+		char name[256];
+		if (i == 0)
+			snprintf(name, sizeof(name), "%s", boneNamePrefix);
+		else
+			snprintf(name, sizeof(name), "%s%02d", boneNamePrefix, i);
+		const int pivot = rp->find(name);
+		if (pivot < 0)
+			break;
+		const Matrix3D m = toMatrix3D(rp->pivots[pivot]);
+		if (transforms)
+			transforms[count] = m;
+		if (positions)
+		{
+			const Vector3 t = m.Get_Translation();
+			positions[count].set(t.X, t.Y, t.Z);
+		}
+		++count;
+	}
+	// GGC_RA3_BONES=1: the fire points found (once per state and prefix)
+	static const bool logBones = getenv("GGC_RA3_BONES") && getenv("GGC_RA3_BONES")[0] == '1';
+	if (logBones)
+	{
+		static std::set<std::string> s_logged;
+		char key[256];
+		snprintf(key, sizeof(key), "%s state %d %s", ds->name.c_str(), st, boneNamePrefix);
+		if (s_logged.insert(key).second)
+		{
+			fprintf(stderr, "[ra3draw] bones %s: %d\n", key, (int)count);
+			fflush(stderr);
+		}
+	}
+	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** How many barrels a weapon has: its launch bones in the state now (0: none, the object's origin). */
 //-------------------------------------------------------------------------------------------------
 Int RA3ModelDraw::getBarrelCount(WeaponSlotType wslot) const

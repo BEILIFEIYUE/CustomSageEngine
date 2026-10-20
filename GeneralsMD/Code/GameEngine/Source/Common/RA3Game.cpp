@@ -285,7 +285,7 @@ void report(UnsignedInt frame)
 //   <frame>: <command>        at that logic frame (counted from the scenario's start, frame 0)
 //   every <n>: <command>      every n frames
 // Commands:
-//   spawn <unit> me|enemy <GameObject or engine template> <where> [facing <degrees>]
+//   spawn <unit> me|enemy|neutral <GameObject or engine template> <where> [facing <degrees>]
 //   <unit> move <where>                 <unit> attack <unit2>
 //   <unit> attackmove <where>           <unit> stop
 //   <unit> heal                         (back to full health)
@@ -316,6 +316,8 @@ void report(UnsignedInt frame)
 //   expect <unit> condition | nocondition <MODELCONDITION>   (its model condition now)
 //   expect <unit> inside <unit2> | outside              (in a transport or building, or not)
 //   expect <unit> passengers <|<=|=|>=|> <count>         (how many are in it)
+//   expect <unit> owner me|enemy|neutral
+//   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -732,7 +734,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if (w[0] == "spawn" && w.size() >= 5)
 	{
-		Player *owner = w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		// (R5.8) neutral: the map's neutral player (a civilian building)
+		Player *owner = w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : w[2] == "neutral" ? ThePlayerList->getNeutralPlayer() : me;
 		size_t i = 4;
 		Coord3D pos;
 		if (!owner || !parseWhere(w, i, pos))
@@ -941,6 +944,26 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "inside" ? in && (!want || in == want) : !in, text);
 			return;
 		}
+		if ((what == "canenter" || what == "cannotenter") && w.size() >= 4)
+		{
+			// (R5.8) whether that would take it now (its contain's rules: who, how many)
+			const Object *into = unitByName(w[3]);
+			ContainModuleInterface *ci = into ? into->getContain() : nullptr;
+			const bool can = ci && ci->isValidContainerFor(o, TRUE);
+			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
+			expectResult(c, what == "canenter" ? can : !can, text);
+			return;
+		}
+		if (what == "owner" && w.size() >= 4)
+		{
+			// (R5.8) whose it is now (a garrisoned civilian building is its garrison's)
+			Player *me = ThePlayerList->getLocalPlayer();
+			const Player *p = o->getControllingPlayer();
+			const char *who = p == me ? "me" : p == ThePlayerList->getNeutralPlayer() ? "neutral" : me && p == enemyOf(me) ? "enemy" : "other";
+			snprintf(text, sizeof(text), "%s owner %s (%s)", w[1].c_str(), w[3].c_str(), who);
+			expectResult(c, w[3] == who, text);
+			return;
+		}
 		if (what == "passengers" && w.size() >= 5)
 		{
 			const ContainModuleInterface *ci = o->getContain();
@@ -1107,6 +1130,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "kill")
 			{
 				o->kill();
+				continue;
+			}
+			if (w[1] == "evacuate" && !ai && o->getContain())
+			{
+				// (R5.8) a building: everyone out
+				o->getContain()->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
 				continue;
 			}
 			if (w[1] == "heal")

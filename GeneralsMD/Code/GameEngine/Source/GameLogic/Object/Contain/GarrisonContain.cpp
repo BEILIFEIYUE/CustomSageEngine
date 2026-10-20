@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GameState.h"
+#include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -74,6 +75,7 @@ GarrisonContainModuleData::GarrisonContainModuleData()
 	m_framesForFullHeal = 1.0f;		///< the number of frames something inside of me takes to heal
 	m_immuneToClearBuildingAttacks = false;
   m_isEnclosingContainer = TRUE; ///< a sensible default for a garrison container... few exceptions, firebase is one
+	m_passengersHoldFire = FALSE;
 
 	m_initialRoster.count = 0;
 }
@@ -1230,6 +1232,11 @@ void GarrisonContain::recalcApparentControllingPlayer()
 
 		Player* controller = rider->getControllingPlayer();
 		Team *team = controller ? controller->getDefaultTeam() : nullptr;
+		// (OpenCNC, Red Alert 3: a player's own building, a bunker, stays the player's whoever is inside; a civilian
+		// one goes to whoever garrisoned it)
+		const Player *original = m_originalTeam ? m_originalTeam->getControllingPlayer() : nullptr;
+		if (TheGlobalData->m_ra3Only && original && original->isPlayableSide())
+			team = nullptr;
 		if( team )
 		{
 			getObject()->setTeam( team );
@@ -1354,7 +1361,7 @@ void GarrisonContain::loadGarrisonPoints()
 		structure->clearAndSetModelConditionFlags( clearFlags, setFlags );
 		conditionIndex = GARRISON_POINT_PRISTINE;
 
-		count = structure->getMultiLogicalBonePosition("FIREPOINT", MAX_GARRISON_POINTS, m_garrisonPoint[ conditionIndex ], nullptr);
+		count = structure->getMultiLogicalBonePosition(modData->m_firePointBone.str(), MAX_GARRISON_POINTS, m_garrisonPoint[ conditionIndex ], nullptr);
 
 		if ( count > 0) gBonesFound = TRUE;
 
@@ -1368,7 +1375,7 @@ void GarrisonContain::loadGarrisonPoints()
 		structure->clearAndSetModelConditionFlags( clearFlags, setFlags );
 		conditionIndex = GARRISON_POINT_DAMAGED;
 
-		count = structure->getMultiLogicalBonePosition("FIREPOINT", MAX_GARRISON_POINTS, m_garrisonPoint[ conditionIndex ], nullptr);
+		count = structure->getMultiLogicalBonePosition(modData->m_firePointBone.str(), MAX_GARRISON_POINTS, m_garrisonPoint[ conditionIndex ], nullptr);
 
 		if ( count > 0) gBonesFound = TRUE;
 
@@ -1382,7 +1389,7 @@ void GarrisonContain::loadGarrisonPoints()
 		structure->clearAndSetModelConditionFlags( clearFlags, setFlags );
 		conditionIndex = GARRISON_POINT_REALLY_DAMAGED;
 
-		count = structure->getMultiLogicalBonePosition("FIREPOINT", MAX_GARRISON_POINTS, m_garrisonPoint[ conditionIndex ], nullptr);
+		count = structure->getMultiLogicalBonePosition(modData->m_firePointBone.str(), MAX_GARRISON_POINTS, m_garrisonPoint[ conditionIndex ], nullptr);
 
 		if ( count > 0) gBonesFound = TRUE;
 
@@ -1719,6 +1726,9 @@ Bool GarrisonContain::isPassengerAllowedToFire( ObjectID id ) const
   const Object *self = getObject();
   if ( self && self->isDisabledByType( DISABLED_SUBDUED ) )
     return FALSE;
+	// (OpenCNC, Red Alert 3) those that do not let them
+	if ( getGarrisonContainModuleData()->m_passengersHoldFire )
+		return FALSE;
 
 	return TRUE;
 

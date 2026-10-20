@@ -75,6 +75,9 @@ public:
 	// civilian building that a player garrisoned takes the player's units, not its allies'). Unset: as before
 	WeaponObjectFilter m_passengerFilter;
 	Bool m_allowOwnPlayerInside;
+	/// the bones the passengers sit at to fire (<name>01, <name>02...): FIREPOINT, Red Alert 3's PassengerData BonePrefix
+	/// (BONEGARRISON)
+	AsciiString m_firePointBone;
 
 	OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

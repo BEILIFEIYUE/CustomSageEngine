@@ -110,6 +110,8 @@ public:
 	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,
 		const Coord3D* victimPos, Real damageRadius) override;
 	virtual Int getBarrelCount(WeaponSlotType wslot) const override;
+	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
+		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
 
 	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)

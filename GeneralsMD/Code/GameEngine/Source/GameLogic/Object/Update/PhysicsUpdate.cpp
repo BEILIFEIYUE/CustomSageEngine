@@ -1282,6 +1282,11 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 	Bool immobile = obj->isKindOf( KINDOF_IMMOBILE );
 	Bool otherImmobile = other->isKindOf( KINDOF_IMMOBILE );
 
+	// (OpenCNC, Red Alert 3: its buildings have a Physics module; one is not pushed by what bumps into it, a soldier
+	// leaving a garrison)
+	if (immobile && TheGlobalData->m_ra3Only)
+		return;
+
 	PhysicsBehavior* otherPhysics = other->getPhysics();
 	if (otherPhysics)
 	{

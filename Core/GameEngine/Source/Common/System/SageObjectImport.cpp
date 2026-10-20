@@ -1337,6 +1337,24 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 		s += "    PassengersAllowedToFire = Yes\n";
 	if (m.getBool("PassengersInTurret", false))
 		s += "    PassengersInTurret = Yes\n";
+	// where they sit to fire: PassengerData's BonePrefix (BONEGARRISON: <prefix>01, 02...) for those its Filter takes
+	// (ANY / ALL; NONE: nobody, the transports that hide them)
+	{
+		std::vector<TokenObject> pds = m.list("PassengerData");
+		if (pds.empty() && m.object("PassengerData").valid())
+			pds.push_back(m.object("PassengerData"));
+		for (const TokenObject &pd : pds)
+		{
+			const std::string prefix = nameOrHash(pd, "BonePrefix");
+			const TokenObject f = pd.object("Filter");
+			const int rule = f.valid() && f.has("Rule") ? f.getInt("Rule", 3) : 3;
+			if (!prefix.empty() && prefix != "NONE" && prefix[0] != '#' && (rule == 1 || rule == 2))
+			{
+				s += "    FirePointBone = " + prefix + "\n";
+				break;
+			}
+		}
+	}
 	// (not the engine's burnt death)
 	s += "    BurnedDeathToUnits = No\n";
 	if (m.getBool("KillPassengersOnDeath", false))
@@ -1361,6 +1379,17 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 		if (m.object("InitialPayload").valid() || !m.list("InitialPayload").empty())
 			res.skipped.push_back("Behaviors/" + std::string(engineModule) + " (InitialPayload)");
 		// (R5.8 (3): the weapon by who is inside, TypeOneForWeaponState...)
+	}
+	else
+	{
+		// a garrison: one that moves keeps them with it; the Multigunner turret's do not fire (NO_ATTACK: it fires for
+		// them)
+		if (m.getBool("MobileGarrison", false))
+			s += "    MobileGarrison = Yes\n";
+		if (m.getBool("ImmuneToClearBuildingAttacks", false))
+			s += "    ImmuneToClearBuildingAttacks = Yes\n";
+		if (flagSet(st, enumValue(ObjectStatusNames, "NO_ATTACK")))
+			s += "    PassengersHoldFire = Yes\n";
 	}
 	s += "  End\n";
 	(void)id;
@@ -1760,6 +1789,13 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R5.8) a transport: the engine's TransportContain
 			behaviors += container(m, id, "TransportContain", true);
+		}
+		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))
+		{
+			// (R5.8) a garrison (a bunker, a civilian building: whoever garrisons a civilian one has it): the engine's
+			// GarrisonContain. ContestableGarrisonContain's clearing by CAN_CONTEST_GARRISON units: with the abilities
+			// (R5.9)
+			behaviors += container(m, id, "GarrisonContain", false);
 		}
 		else if (m.isType("StancesBehavior"))
 		{

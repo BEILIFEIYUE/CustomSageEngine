@@ -1,0 +1,78 @@
+# Garrisons (R5.8 (2)): Red Alert 3's GarrisonContain and ContestableGarrisonContain as the engine's GarrisonContain. A
+# civilian building is neutral: whoever's infantry gets in first has it (and its own player's infantry only:
+# AllowOwnPlayerInsideOverride), they fire from its windows (the BONEGARRISON bones), it is neutral again when they
+# leave, and when it is destroyed they come out alive (KillPassengersOnDeath No). A Soviet bunker stays its player's.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit; GGC_RA3_BONES=1 logs the fire points found.
+
+0: anchor at 1520 1980
+0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near h1 -160 -60 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near h1 -160 -20 facing 0
+0: spawn c3 me SovietAntiInfantryInfantry near h1 -160 20 facing 0
+0: spawn c4 me SovietAntiInfantryInfantry near h1 -160 60 facing 0
+0: spawn c5 me SovietAntiInfantryInfantry near h1 -200 -20 facing 0
+0: spawn c6 me SovietAntiInfantryInfantry near h1 -200 20 facing 0
+0: spawn e1 enemy SovietAntiInfantryInfantry near h1 0 330 facing 270
+0: spawn e2 enemy SovietAntiInfantryInfantry near h1 170 0 facing 180
+0: spawn bk me SovietBunker near start -400 -560 facing 0
+0: spawn b1 me SovietAntiInfantryInfantry near bk -140 -20 facing 0
+0: spawn b2 me SovietAntiInfantryInfantry near bk -140 20 facing 0
+0: spawn e3 enemy SovietAntiInfantryInfantry near bk 130 0 facing 180
+# (only the garrisons fire)
+0: everyone stance HOLD_FIRE
+5: all stop
+6: e1 stop
+6: e2 stop
+6: e3 stop
+10: c1 enter h1
+10: c2 enter h1
+10: c3 enter h1
+10: c4 enter h1
+10: c5 enter h1
+14: c6 enter h1
+10: b1 enter bk
+10: b2 enter bk
+every 30: report h1 c1 c6 e1 e2 bk e3 b1
+# (neutral: anyone's infantry may get in)
+9: expect e1 canenter h1
+150: expect h1 passengers = 5
+150: expect h1 owner me
+150: expect c1 inside h1
+150: expect c6 outside
+150: expect bk passengers = 2
+150: expect bk owner me
+# full, and the enemy's may not get in now; the bunker takes more of its player's
+150: expect c6 cannotenter h1
+150: expect e1 cannotenter h1
+150: expect c6 canenter bk
+150: expect e1 cannotenter bk
+# inside, they take targets by themselves and fire from the windows
+151: c1 stance GUARD
+151: c2 stance GUARD
+151: c3 stance GUARD
+151: c4 stance GUARD
+151: c5 stance GUARD
+151: b1 stance GUARD
+151: b2 stance GUARD
+200: expect c1 distance h1 > 10
+300: expect e2 dead
+300: expect e3 health < 100
+420: expect e3 dead
+300: expect e1 alive
+# out again: neutral
+310: h1 evacuate
+420: expect h1 passengers = 0
+420: expect h1 owner neutral
+420: expect c1 outside
+# (the building stays where it is)
+420: expect h1 distance bk = 410
+# in again, and the building destroyed: they come out alive
+430: c1 enter h1
+430: c2 enter h1
+540: expect h1 passengers = 2
+545: h1 kill
+570: expect c1 alive
+570: expect c1 outside
+570: expect c2 alive
+575: quit
