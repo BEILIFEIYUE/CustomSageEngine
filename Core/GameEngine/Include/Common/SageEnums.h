@@ -1487,6 +1487,42 @@ static const EnumName AttachUpdateFlagsNames[] = {
 };
 static const unsigned AttachUpdateFlagsWords = 1;
 
+// FireWeaponFlagsBitFlags (flags)
+static const EnumName FireWeaponFlagsNames[] = {
+	{0, "NONE"},
+	{1, "TARGET_MUST_BE_MOVING"},
+	{2, "DESTROY_SELF_ON_COLLIDE"},
+	{3, "DO_NOT_COLLIDE_WITH_PRODUCER"},
+	{4, "WHEN_BEING_CRUSHED"},
+	{0, nullptr},
+};
+static const unsigned FireWeaponFlagsWords = 1;
+
+// WhereToFireType (enum)
+static const EnumName WhereToFireNames[] = {
+	{0, "TARGET_OBJECT"},
+	{1, "TARGET_POSITION"},
+	{2, "OWNER_POSITION"},
+	{0, nullptr},
+};
+
+// WeaponCollideBitFlags (flags)
+static const EnumName WeaponCollideNames[] = {
+	{0, "ALLIES"},
+	{1, "ENEMIES"},
+	{2, "NEUTRAL"},
+	{3, "STRUCTURES"},
+	{4, "SHRUBBERY"},
+	{5, "PROJECTILES"},
+	{6, "WALLS"},
+	{7, "SMALL_MISSILES"},
+	{8, "BALLISTIC_MISSILES"},
+	{9, "CONTROLLED_STRUCTURES"},
+	{10, "MONSTERS"},
+	{0, nullptr},
+};
+static const unsigned WeaponCollideWords = 1;
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

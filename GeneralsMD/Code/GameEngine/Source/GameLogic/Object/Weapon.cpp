@@ -214,6 +214,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "ClipReloadTime",						WeaponTemplate::parseClipReloadTime,		nullptr,							0 },
 	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
 	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
+	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
 	{ "DamageDealtAtSelfPosition",INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_damageDealtAtSelfPosition) },
 	{ "RadiusDamageAffects",			INI::parseBitString32,	TheWeaponAffectsMaskNames,				offsetof(WeaponTemplate, m_affectsMask) },
@@ -449,6 +450,74 @@ void WeaponTemplate::reset()
 {
 	WeaponTemplate* self = (WeaponTemplate*)instance;
 	self->m_effects.push_back(WeaponEffect::parse(ini));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.10): "RA3Projectile = <object> <x> <y>", one for each projectile */
+//-------------------------------------------------------------------------------------------------
+/*static*/ void WeaponTemplate::parseRA3Projectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	RA3Projectile p;
+	p.m_name = ini->getNextToken();
+	p.m_x = INI::scanReal(ini->getNextToken());
+	p.m_y = INI::scanReal(ini->getNextToken());
+	self->m_ra3Projectiles.push_back(p);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.10): the projectiles of a weapon of several (RA3Projectile), each launched at the place its
+	offset gives: the first is the one fireWeaponTemplate made, the others are made here. On the water, at its height */
+//-------------------------------------------------------------------------------------------------
+void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards,
+	WeaponSlotType wslot, Int specificBarrelToUse ) const
+{
+	const Coord3D *src = sourceObj->getPosition();
+	Real dx = towards ? towards->x - src->x : 0.0f, dy = towards ? towards->y - src->y : 0.0f;
+	Real len = sqrtf(dx * dx + dy * dy);
+	if (len < 1.0f)
+	{
+		dx = Cos(sourceObj->getOrientation());
+		dy = Sin(sourceObj->getOrientation());
+		len = 1.0f;
+	}
+	dx /= len;
+	dy /= len;
+	const VeterancyLevel v = sourceObj->getVeterancyLevel();
+	Player *owningPlayer = sourceObj->getControllingPlayer();
+	for (size_t i = 0; i < m_ra3Projectiles.size(); ++i)
+	{
+		const RA3Projectile &p = m_ra3Projectiles[i];
+		Object *projectile = mainProjectile;
+		if (i > 0)
+		{
+			const ThingTemplate *tt = TheThingFactory->findTemplate(p.m_name, FALSE);
+			if (!tt || !owningPlayer)
+				continue;
+			projectile = TheThingFactory->newObject(tt, owningPlayer->getDefaultTeam());
+			projectile->setProducer(sourceObj);
+		}
+		if (!projectile)
+			continue;
+		Coord3D at;
+		at.x = src->x + dx * p.m_x - dy * p.m_y;
+		at.y = src->y + dy * p.m_x + dx * p.m_y;
+		Real waterZ = 0.0f;
+		at.z = TheTerrainLogic->isUnderwater(at.x, at.y, &waterZ) ? waterZ : TheTerrainLogic->getGroundHeight(at.x, at.y);
+		ProjectileUpdateInterface *pui = nullptr;
+		for (BehaviorModule **u = projectile->getBehaviorModules(); *u; ++u)
+			if ((pui = (*u)->getProjectileUpdateInterface()) != nullptr)
+				break;
+		// (GGC_RA3_EFFECTS=1: where each goes, in the log)
+		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+		if (logEffects)
+			fprintf(stderr, "[ra3effects] frame %u %s: projectile %u from %.1f %.1f %.1f to %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
+				m_name.str(), (unsigned)projectile->getID(), src->x, src->y, src->z, at.x, at.y, at.z);
+		if (pui)
+			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, specificBarrelToUse, this, m_projectileExhausts[v]);
+		else
+			projectile->setPosition(&at);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1249,7 +1318,12 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			if ((pui = (*u)->getProjectileUpdateInterface()) != nullptr)
 				break;
 		}
-		if (pui)
+		if (!m_ra3Projectiles.empty())
+		{
+			// OpenCNC (Red Alert 3, R5.10): several, each at its place
+			launchRA3Projectiles( sourceObj, projectile, &projectileDestination, wslot, specificBarrelToUse );
+		}
+		else if (pui)
 		{
 			VeterancyLevel v = sourceObj->getVeterancyLevel();
 			if( scatterRadius > 0.0f )

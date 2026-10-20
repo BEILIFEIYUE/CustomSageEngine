@@ -433,6 +433,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 
 	std::string effects, projectileName;
 	const Asset *projectileAsset = nullptr;
+	// (R5.10) every ProjectileNugget's projectile and AttackOffset (RA3Projectile lines, for a weapon of several or of
+	// offsets: the Naginata's torpedo spread); the warheads they share go once; whether one goes off by running into
+	// things itself (its FireWeaponCollide: then the weapon's projectiles do not, ProjectileCollidesWith NONE)
+	std::string ra3Projectiles, warheadsDone;
+	int projectileCount = 0;
+	bool projectileOffsets = false, projectilesCollideThemselves = false;
 	std::map<int, std::string> delayed;     // DelayTimeSeconds (ms) -> the effects that come that much later
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
@@ -514,16 +520,38 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate");
 			const Asset *pr = ref(n, "ProjectileTemplate", "GameObject");
-			if (pr && projectileName.empty())
+			if (pr)
 			{
-				projectileName = projectile(*pr);
-				projectileAsset = pr;
+				const std::string name = projectile(*pr);
+				if (projectileName.empty())
+				{
+					projectileName = name;
+					projectileAsset = pr;
+				}
+				// AttackOffset: a Vector2, its x and y inline
+				float ox = 0.0f, oy = 0.0f;
+				if (const uint32_t off = n.offset("AttackOffset"))
+				{
+					ox = n.floatAt(off);
+					oy = n.floatAt(off + 4);
+				}
+				projectileOffsets |= ox != 0.0f || oy != 0.0f;
+				++projectileCount;
+				ra3Projectiles += "  RA3Projectile = " + name + " " + num(ox) + " " + num(oy) + "\n";
+				for (const TokenObject &m : TokenObject::root(*pr).list("Behaviors"))
+					if (m.isType("FireWeaponCollide"))
+						projectilesCollideThemselves = true;
 			}
-			else if (pr)
-				res.skipped.push_back(std::string(w.name) + ": a second ProjectileNugget (one projectile per weapon)");
 			// (R5.4) its filter: only against a target it takes (torpedoes for bridges, the dog's bite)
 			if (wh)
-				effects += "  Effect = Warhead\n    Weapon = " + weapon(*wh, depth + 1) + "\n" + filterLine + "  End\n";
+			{
+				const std::string warhead = weapon(*wh, depth + 1);
+				if ((" " + warheadsDone + " ").find(" " + warhead + " ") == std::string::npos)
+				{
+					warheadsDone += " " + warhead;
+					effects += "  Effect = Warhead\n    Weapon = " + warhead + "\n" + filterLine + "  End\n";
+				}
+			}
 		}
 		else if (n.isType("StripMaxHealthPercentNugget"))
 		{
@@ -776,6 +804,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 	}
 	if (!projectileName.empty())
 		s += "  ProjectileObject = " + projectileName + "\n";
+	if (projectileCount > 1 || projectileOffsets)
+		s += ra3Projectiles;
+	if (projectilesCollideThemselves)
+		s += "  ProjectileCollidesWith = NONE\n";
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
 	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
 	if (t.getBool("DamageDealtAtSelfPosition"))
@@ -1064,7 +1096,11 @@ std::string Importer::projectile(const Asset &go)
 	}
 	s += "  Body = ActiveBody ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
 	s += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
-	std::string flight;
+	std::string flight, others;
+	int collides = 0, fxDies = 0;
+	bool runsIntoThings = false;
+	for (const TokenObject &m : t.list("Behaviors"))
+		runsIntoThings |= m.isType("FireWeaponCollide");
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
 		if (m.isType("BezierProjectileBehavior") && flight.empty())
@@ -1111,9 +1147,58 @@ std::string Importer::projectile(const Asset &go)
 			if (projectileSpeed(go) <= 0)
 				res.notes.push_back(name + ": ProjectileUpdate without a speed, flies at the weapon's");
 		}
+		else if (m.isType("LifetimeUpdate") && runsIntoThings)
+		{
+			// (R5.10) how long one that goes off by running into things flies before it runs out (a torpedo of the spread;
+			// the others' with what they do when they die, R5.11)
+			others += "  Behavior = LifetimeUpdate ModuleTag_RA3Lifetime\n";
+			others += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
+			others += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime", m.getFloat("MinLifetime")) * 1000)) + "\n";
+			others += "  End\n";
+		}
+		else if (m.isType("FireWeaponCollide"))
+		{
+			// (R5.10) what it runs into gets its weapon: RA3FireWeaponCollide
+			const Asset *cw = ref(m, "CollideWeapon", "WeaponTemplate");
+			if (!cw)
+				continue;
+			const std::vector<uint32_t> flags = m.getFlags("Flags", FireWeaponFlagsWords);
+			auto flag = [&](const char *f) { return flagSet(flags, enumValue(FireWeaponFlagsNames, f)); };
+			const char *where = enumName(WhereToFireNames, m.getInt("WhereToFire", 0));
+			others += "  Behavior = RA3FireWeaponCollide ModuleTag_RA3FireWeaponCollide" + std::to_string(++collides) + "\n";
+			others += "    Weapon = " + weapon(*cw) + "\n";
+			others += std::string("    Where = ") + (where && !strcmp(where, "TARGET_POSITION") ? "POSITION" :
+			                                          where && !strcmp(where, "OWNER_POSITION") ? "SELF" : "OBJECT") + "\n";
+			if (m.getBool("FireOnce"))
+				others += "    FireOnce = Yes\n";
+			if (flag("DESTROY_SELF_ON_COLLIDE"))
+				others += "    DestroySelf = Yes\n";
+			if (flag("DO_NOT_COLLIDE_WITH_PRODUCER"))
+				others += "    NotProducer = Yes\n";
+			const std::string required = flagNames(m.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+			const std::string forbidden = flagNames(m.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+			if (!required.empty())
+				others += "    RequiredStatus = " + required + "\n";
+			if (!forbidden.empty())
+				others += "    ForbiddenStatus = " + forbidden + "\n";
+			others += "  End\n";
+		}
+		else if (m.isType("FXListBehavior"))
+		{
+			// (R5.10) its onDeath events: FXListDie (where it goes off or runs out)
+			for (const TokenObject &ev : m.list("Event"))
+			{
+				const Asset *fx = ref(ev, "FX", "FXList");
+				if (!fx || ev.getInt("Index") != 0)
+					continue;
+				others += "  Behavior = FXListDie ModuleTag_RA3FXDie" + std::to_string(++fxDies) + "\n";
+				others += "    DeathFX = " + fxList(*fx) + "\n  End\n";
+			}
+		}
 		else if (!m.isType("DestroyDie"))
 			res.skipped.push_back(name + ": Behaviors/" + moduleName(m.type()));
 	}
+	s += others;
 	if (flight.empty())
 	{
 		res.notes.push_back(name + ": no BezierProjectile or ProjectileUpdate, flown in a straight line");
@@ -1123,7 +1208,19 @@ std::string Importer::projectile(const Asset &go)
 	fillWeaponSlots(s, "");
 	s += "  Behavior = DumbProjectileBehavior ModuleTag_RA3Projectile\n" + flight + "  End\n";
 	s += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 0.01\n  End\n";
-	s += "  Geometry = SPHERE\n  GeometryIsSmall = Yes\n  GeometryMajorRadius = 1\n";
+	// (R5.10) one that goes off by running into things is as wide as its geometry says (a torpedo: 20 to each side)
+	float runnerRadius = 0.0f;
+	if (runsIntoThings)
+	{
+		const TokenObject geo = t.object("Geometry");
+		const std::vector<TokenObject> shapes = geo.valid() ? geo.list("Shape") : std::vector<TokenObject>();
+		if (!shapes.empty())
+			runnerRadius = std::max(shapes[0].getFloat("MajorRadius", 1), shapes[0].getFloat("MinorRadius", 1));
+	}
+	if (runnerRadius > 1.0f)
+		s += "  Geometry = SPHERE\n  GeometryIsSmall = No\n  GeometryMajorRadius = " + num(runnerRadius) + "\n";
+	else
+		s += "  Geometry = SPHERE\n  GeometryIsSmall = Yes\n  GeometryMajorRadius = 1\n";
 	s += "End\n\n";
 	res.projectileIni += s;
 	return name;

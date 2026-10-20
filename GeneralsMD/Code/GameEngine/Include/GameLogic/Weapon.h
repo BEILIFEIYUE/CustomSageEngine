@@ -511,6 +511,7 @@ private:
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseRA3Projectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseScatterRadiusVsType( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 
 	static const FieldParse TheWeaponTemplateFieldParseTable[];		///< the parse table for INI definition
@@ -591,6 +592,18 @@ private:
 	/// OpenCNC: Red Alert 3's ScatterRadiusVsType: the scatter radius against the objects a filter takes, instead of
 	/// ScatterRadius (the first that matches; filters not owned, see WeaponEffect.h)
 	std::vector<std::pair<Real, const class WeaponObjectFilter*> > m_scatterVsType;
+	/// OpenCNC (Red Alert 3, R5.10): a weapon of several projectiles (its ProjectileNuggets, the Naginata's torpedo spread):
+	/// "RA3Projectile = <object> <x> <y>", one each, the first being ProjectileObject's; each is launched at a place that
+	/// far from the shooter (AttackOffset: x towards where it fires, y to its left)
+	struct RA3Projectile
+	{
+		AsciiString m_name;
+		Real m_x;
+		Real m_y;
+	};
+	std::vector<RA3Projectile> m_ra3Projectiles;
+	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, WeaponSlotType wslot,
+		Int specificBarrelToUse ) const;
 
 	mutable HistoricWeaponDamageList m_historicDamage;
 	mutable UnsignedInt m_historicDamageTriggerId;

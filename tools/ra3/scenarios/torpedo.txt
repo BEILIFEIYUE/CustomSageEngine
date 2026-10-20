@@ -1,0 +1,19 @@
+# Weapons of several projectiles (R5.10 (5)). The Naginata's torpedo spread (its ability): five ProjectileNuggets, each
+# with its AttackOffset (RA3Projectile: straight ahead and 20, 40 degrees to each side); each torpedo goes off on the
+# first ship it runs into (its FireWeaponCollide: RA3FireWeaponCollide, then gone) or runs out after 4 to 5 s
+# (LifetimeUpdate). The ships ahead and 20 degrees to the right are hit, the one between two torpedoes' lines is not.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn na me JapanAntiVehicleShip at 420 1850 facing 90
+0: spawn e1 enemy SovietAntiNavyShipTech1 at 420 2150 facing 270
+0: spawn e2 enemy SovietAntiNavyShipTech1 at 523 2132 facing 270
+0: spawn e3 enemy SovietAntiNavyShipTech1 at 335 2340 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report na e1 e2 e3
+10: na ability RA3_SpecialPower_TorpedoSpread
+90: expect e1 health < 450
+90: expect e2 health < 450
+90: expect e3 health = 450
+95: quit

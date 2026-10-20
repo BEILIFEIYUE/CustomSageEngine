@@ -35,6 +35,9 @@ ENUMS = [
     ('ArmorSet', 'ArmorSetBitFlags'),
     ('LocoZ', 'LocoZ'),
     ('AttachUpdateFlags', 'AttachUpdateFlagsBitFlags'),
+    ('FireWeaponFlags', 'FireWeaponFlagsBitFlags'),
+    ('WhereToFire', 'WhereToFireType'),
+    ('WeaponCollide', 'WeaponCollideBitFlags'),
 ]
 
 
