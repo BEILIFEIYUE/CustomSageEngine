@@ -30,6 +30,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
@@ -188,7 +189,8 @@ Bool TransportContain::isValidContainerFor(const Object* rider, Bool checkCapaci
 //		return false;
 
 // no... actually, only OUR OWN units can be transported.
-	if (rider->getControllingPlayer() != getObject()->getControllingPlayer())
+	// (OpenCNC, Red Alert 3: the relationships its OpenContain allows: allies too, AllowAlliesInside)
+	if (rider->getControllingPlayer() != getObject()->getControllingPlayer() && !TheGlobalData->m_ra3Only)
 		return false;
 
 	Int transportSlotCount = rider->getTransportSlotCount();

@@ -80,6 +80,16 @@ OpenContainModuleData::OpenContainModuleData()
  	m_allowAlliesInside = TRUE;
  	m_allowEnemiesInside = TRUE;
  	m_allowNeutralInside = TRUE;
+	m_allowOwnPlayerInside = FALSE;
+}
+
+namespace
+{
+// (OpenCNC, R5.8) PassengerFilter = <Red Alert 3 ObjectFilter> (GameLogic/WeaponEffect.h)
+void parsePassengerFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -105,6 +115,8 @@ OpenContainModuleData::OpenContainModuleData()
  		{ "AllowAlliesInside",				INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowAlliesInside ) },
  		{ "AllowEnemiesInside",				INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowEnemiesInside ) },
  		{ "AllowNeutralInside",				INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowNeutralInside ) },
+		{ "PassengerFilter",					parsePassengerFilter,	nullptr, offsetof( OpenContainModuleData, m_passengerFilter ) },
+		{ "AllowOwnPlayerInsideOverride",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowOwnPlayerInside ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -962,6 +974,9 @@ Bool OpenContain::isValidContainerFor(const Object* obj, Bool checkCapacity) con
 	{
 		return false;
 	}
+	// (OpenCNC, Red Alert 3) its PassengerFilter
+	if (modData->m_passengerFilter.isSet() && !modData->m_passengerFilter.matches(obj, us))
+		return false;
 
  	//
  	// check relationship, note that this behavior is defined as the relation between
@@ -993,7 +1008,9 @@ Bool OpenContain::isValidContainerFor(const Object* obj, Bool checkCapacity) con
  			return FALSE;
 
  	}
- 	if( relationshipRestricted == TRUE )
+ 	// (OpenCNC, Red Alert 3: AllowOwnPlayerInsideOverride) the own player's units get in all the same
+ 	if( relationshipRestricted == TRUE &&
+ 			!(modData->m_allowOwnPlayerInside && obj->getControllingPlayer() == us->getControllingPlayer()) )
  		return FALSE;
 
 	// all is well

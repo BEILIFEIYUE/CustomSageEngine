@@ -105,6 +105,11 @@ const char *const MODULE_NAMES[] = {
 	"TransportContain", "GarrisonContain", "AnimationSoundClientBehavior", "BezierProjectileBehavior",
 	"InfantryDeathBehavior", "VeterancyGainCreate", "ProjectileUpdate", "PropBody", "LifetimeUpdate", "FireWeaponUpdate",
 	"WeaponScatterEffectUpdate", "LaserScatterUpdate", "DestroyObjectsUpdate", "ScriptedModelDraw", "AutoHealBehavior",
+	"ProductionUpdate", "AttributeModifierAuraUpdate", "ContestableGarrisonContain", "BuildingBehavior", "InvisibilityBehavior",
+	"BuildingDestruction", "StructureUnpackUpdate", "AutoDepositUpdate", "EngineerContain", "RepairUpdate", "LUAEventListBehavior",
+	"FireWeaponWhenDeadBehavior", "CrushDie", "SuppressionUpdate", "FreefallUpdate", "EmotionTrackerUpdate",
+	"PassiveAreaEffectBehavior", "CaptureSpecialAbilityUpdate", "InfiltratorContain", "SlaughterHordeContain", "JetAIUpdate",
+	"TransportAIUpdate",
 };
 
 /// a module container: a list of modules, or a single one
@@ -256,6 +261,7 @@ private:
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
 	std::string upgrade(uint32_t id);
 	std::string upgradeMux(const TokenObject &m);
+	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots);
 	bool damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth);
 };
 
@@ -1306,6 +1312,61 @@ std::string Importer::createdObject(const Asset &go)
 	return name;
 }
 
+/// (R5.8) a Red Alert 3 container (OpenContain and the ones built on it: TransportContain, GarrisonContain) as the engine's
+/// engineModule. The fields they share: how many fit (ContainMax: a transport's slots, each passenger taking its
+/// TransportSlotCount), who may get in (PassengerFilter, the relationships, AllowOwnPlayerInsideOverride), whether the
+/// passengers fire from inside (CAN_ATTACK in ObjectStatusOfContained), what becomes of them when it dies
+/// (KillPassengersOnDeath: the engine's DamagePercentToUnits 100%), its sounds; a transport's exit and healing
+std::string Importer::container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots)
+{
+	std::string s = std::string("  Behavior = ") + engineModule + " ModuleTag_RA3Contain\n";
+	const int max = (int)m.getNumber("ContainMax");
+	s += std::string(slots ? "    Slots = " : "    ContainMax = ") + std::to_string(max) + "\n";
+	const TokenObject pf = m.object("PassengerFilter");
+	if (pf.valid())
+		s += "    PassengerFilter = " + objectFilter(pf) + "\n";
+	s += std::string("    AllowAlliesInside = ") + (m.getBool("AllowAlliesInside", true) ? "Yes" : "No") + "\n";
+	s += std::string("    AllowEnemiesInside = ") + (m.getBool("AllowEnemiesInside", true) ? "Yes" : "No") + "\n";
+	s += std::string("    AllowNeutralInside = ") + (m.getBool("AllowNeutralInside", true) ? "Yes" : "No") + "\n";
+	if (m.getBool("AllowOwnPlayerInsideOverride", false))
+		s += "    AllowOwnPlayerInsideOverride = Yes\n";
+	// the passengers fire from inside when the status they get has CAN_ATTACK
+	const std::vector<uint32_t> st = m.getFlags("ObjectStatusOfContained", ObjectStatusWords);
+	const int canAttack = enumValue(ObjectStatusNames, "CAN_ATTACK");
+	if (flagSet(st, canAttack))
+		s += "    PassengersAllowedToFire = Yes\n";
+	if (m.getBool("PassengersInTurret", false))
+		s += "    PassengersInTurret = Yes\n";
+	// (not the engine's burnt death)
+	s += "    BurnedDeathToUnits = No\n";
+	if (m.getBool("KillPassengersOnDeath", false))
+		s += "    DamagePercentToUnits = 100%\n";
+	else if (m.getFloat("DamagePercentToUnits") > 0)
+		s += "    DamagePercentToUnits = " + num(m.getFloat("DamagePercentToUnits") * 100) + "%\n";
+	if (const Asset *a = m.getRef("EnterSound"))
+		s += std::string("    EnterSound = ") + a->instanceName() + "\n";
+	if (const Asset *a = m.getRef("ExitSound"))
+		s += std::string("    ExitSound = ") + a->instanceName() + "\n";
+	if (slots)
+	{
+		s += std::string("    ScatterNearbyOnExit = ") + (m.getBool("ScatterNearbyOnExit", true) ? "Yes" : "No") + "\n";
+		if (m.getBool("OrientLikeContainerOnExit", false))
+			s += "    OrientLikeContainerOnExit = Yes\n";
+		if (m.getBool("DestroyRidersWhoAreNotFreeToExit", false))
+			s += "    DestroyRidersWhoAreNotFreeToExit = Yes\n";
+		if (m.getFloat("HealthRegenPercentPerSec") > 0)
+			s += "    HealthRegen%PerSec = " + num(m.getFloat("HealthRegenPercentPerSec")) + "\n";
+		if (m.getU32("ExitDelay"))
+			s += "    ExitDelay = " + std::to_string(m.getU32("ExitDelay")) + "\n";
+		if (m.object("InitialPayload").valid() || !m.list("InitialPayload").empty())
+			res.skipped.push_back("Behaviors/" + std::string(engineModule) + " (InitialPayload)");
+		// (R5.8 (3): the weapon by who is inside, TypeOneForWeaponState...)
+	}
+	s += "  End\n";
+	(void)id;
+	return s;
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -1348,6 +1409,10 @@ std::string Importer::object(const Asset &go)
 		s += "  CrushableLevel = " + std::to_string(crushableLevel) + "\n";
 	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
+	// (R5.8) the slots it takes in a transport (infantry 1, vehicles 5; 0: none takes it)
+	// (an unsigned byte)
+	if (const uint32_t off = t.offset("TransportSlotCount"))
+		s += "  TransportSlotCount = " + std::to_string((int)go.data[off]) + "\n";
 	// (R5.7) veterancy: the ExperienceLevelTemplates naming this object (Rank 1..4: the engine's REGULAR..HEROIC): the
 	// experience to reach each level, what killing it at each level is worth; and what each level brings (its
 	// upgrades and attribute modifiers: RA3AttributeModifierPool, LevelModifier / LevelUpgrade)
@@ -1690,6 +1755,11 @@ std::string Importer::object(const Asset &go)
 			if (m.getFlags("RemoveConditionFlags", ModelConditionWords).size() &&
 			    !flagNames(m.getFlags("RemoveConditionFlags", ModelConditionWords), ModelConditionNames).empty())
 				res.skipped.push_back("Behaviors/ModelConditionUpgrade (RemoveConditionFlags)");
+		}
+		else if (m.isType("TransportContain"))
+		{
+			// (R5.8) a transport: the engine's TransportContain
+			behaviors += container(m, id, "TransportContain", true);
 		}
 		else if (m.isType("StancesBehavior"))
 		{

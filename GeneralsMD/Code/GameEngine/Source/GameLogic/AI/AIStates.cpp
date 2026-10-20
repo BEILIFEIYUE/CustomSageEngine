@@ -1451,8 +1451,9 @@ StateReturnType AIIdleState::update()
 				{
 					// OpenCNC (Red Alert 3, R5.7): on the GUARD stance a unit goes after it only a little way and comes
 					// back: the engine's guard-retaliate, around where it stood (AIUpdateInterface::setRA3Stance)
+					// (R5.8: not from inside a transport or building: it fires from there)
 					if (TheGlobalData->m_ra3Only && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_GUARD &&
-							!obj->isKindOf(KINDOF_IMMOBILE))
+							!obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy())
 						ai->aiGuardRetaliate(enemy, obj->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 					else
 	 				ai->aiAttackObject(enemy, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);

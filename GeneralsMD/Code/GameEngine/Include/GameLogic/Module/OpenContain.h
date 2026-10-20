@@ -43,6 +43,7 @@
 #include "Common/KindOf.h"
 #include "Common/GameMemory.h"
 #include "Common/ModelState.h"
+#include "GameLogic/WeaponEffect.h"
 
 // ------------------------------------------------------------------------------------------------
 enum { CONTAIN_MAX_UNKNOWN = -1 };  // means we don't care, infinite, unassigned, whatever
@@ -69,6 +70,11 @@ public:
  	Bool m_allowAlliesInside;				///< allow allies inside us
  	Bool m_allowEnemiesInside;			///< allow enemies inside us
  	Bool m_allowNeutralInside;			///< allow neutral inside us
+	// OpenCNC (Red Alert 3, R5.8): who may get in, as Red Alert 3's PassengerFilter (an ObjectFilter, its relationships
+	// from us); and the own player's units whatever AllowAlliesInside etc. say (AllowOwnPlayerInsideOverride: a
+	// civilian building that a player garrisoned takes the player's units, not its allies'). Unset: as before
+	WeaponObjectFilter m_passengerFilter;
+	Bool m_allowOwnPlayerInside;
 
 	OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

@@ -1,0 +1,64 @@
+# Transports (R5.8 (1)): Red Alert 3's TransportContain as the engine's. A Riptide ACV takes 5 infantry (ContainMax 5,
+# a soldier takes 1 slot: TransportSlotCount), not a sixth; it carries them, lets them out (evacuate), and when it
+# dies they die with it (KillPassengersOnDeath). A Sudden transport's passengers fire from inside (CAN_ATTACK in
+# ObjectStatusOfContained).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn rt me AlliedAntiInfantryVehicle near start -400 -150 facing 90
+0: spawn p1 me AlliedAntiInfantryInfantry near rt -80 -60 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near rt -80 -20 facing 0
+0: spawn p3 me AlliedAntiInfantryInfantry near rt -80 20 facing 0
+0: spawn p4 me AlliedAntiInfantryInfantry near rt -80 60 facing 0
+0: spawn p5 me AlliedAntiInfantryInfantry near rt -120 -20 facing 0
+0: spawn p6 me AlliedAntiInfantryInfantry near rt -120 20 facing 0
+0: spawn st me JapanLightTransportVehicle near start -400 -480 facing 0
+0: spawn t1 me JapanAntiVehicleInfantry near st -80 -30 facing 0
+0: spawn t2 me JapanAntiVehicleInfantry near st -80 30 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near st 200 0 facing 180
+# (only the passengers fire)
+0: everyone stance HOLD_FIRE
+5: all stop
+6: hm stop
+10: p1 enter rt
+10: p2 enter rt
+10: p3 enter rt
+10: p4 enter rt
+10: p5 enter rt
+12: p6 enter rt
+10: t1 enter st
+10: t2 enter st
+every 30: report rt st p1 p6 t1 hm
+150: expect rt passengers = 5
+150: expect p1 inside rt
+150: expect p5 inside rt
+150: expect p6 outside
+150: expect st passengers = 2
+150: measure st
+# inside, the Tankbusters take targets by themselves again
+151: t1 stance GUARD
+151: t2 stance GUARD
+# carried: 300 north, then out
+160: rt move near start -400 150
+300: expect p1 inside rt
+300: expect p1 distance rt < 5
+310: rt evacuate
+420: expect rt passengers = 0
+420: expect p1 outside
+420: expect p1 distance rt < 120
+# the Hammer tank (550) is shot from the Sudden transport, which stays where it is
+300: expect hm health < 300
+420: expect hm dead
+420: expect st distance t1 < 5
+420: expect st moved < 1
+430: p1 enter rt
+430: p2 enter rt
+430: p3 enter rt
+540: expect rt passengers = 3
+550: rt kill
+560: expect p1 dead
+560: expect p2 dead
+560: expect p3 dead
+560: expect p4 alive
+565: quit

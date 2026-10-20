@@ -58,6 +58,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -297,6 +298,9 @@ void report(UnsignedInt frame)
 //   <unit> stance AGGRESSIVE|GUARD|HOLD_POSITION|HOLD_FIRE   (one its StancesBehavior allows)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   <unit> fire <weapon> <unit2>        (fires an engine weapon, e.g. RA3_<WeaponTemplate>, once at once: no range, no aim)
+//   <unit> enter <unit2>                (gets into a transport or building)
+//   <unit> exit                         (gets out of what it is in)        <unit> evacuate   (lets everyone out)
+//   <unit> kill
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
 //   anchor <where>                      (from now on "start" in a <where> means that point: a test's place on the map)
@@ -310,6 +314,8 @@ void report(UnsignedInt frame)
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
 //   expect <unit> condition | nocondition <MODELCONDITION>   (its model condition now)
+//   expect <unit> inside <unit2> | outside              (in a transport or building, or not)
+//   expect <unit> passengers <|<=|=|>=|> <count>         (how many are in it)
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -578,6 +584,12 @@ void reportUnit(const std::string &name, UnsignedInt t)
 				disabled += b2;
 			}
 		}
+	// (R5.8) in what, and how many are in it
+	if (const Object *in = o->getContainedBy())
+		disabled += std::string(" IN ") + in->getTemplate()->getName().str();
+	if (const ContainModuleInterface *ci = o->getContain())
+		if (ci->getContainCount() > 0)
+			disabled += " PASSENGERS " + std::to_string((int)ci->getContainCount());
 	// thrown down (R5.7): flying, lying, getting up
 	if (d && d->getModelConditionFlags().test(MODELCONDITION_STUNNED_FLAILING))
 		disabled += " FLAILING";
@@ -919,6 +931,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, bit >= 0 && (what == "condition" ? set : !set), text);
 			return;
 		}
+		if (what == "inside" || what == "outside")
+		{
+			// (R5.8) in a transport or building (that one), or in none
+			const Object *in = o->getContainedBy();
+			const Object *want = what == "inside" && w.size() >= 4 ? unitByName(w[3]) : nullptr;
+			snprintf(text, sizeof(text), "%s %s%s%s (in %s)", w[1].c_str(), what.c_str(), want ? " " : "", want ? w[3].c_str() : "",
+			         in ? in->getTemplate()->getName().str() : "nothing");
+			expectResult(c, what == "inside" ? in && (!want || in == want) : !in, text);
+			return;
+		}
+		if (what == "passengers" && w.size() >= 5)
+		{
+			const ContainModuleInterface *ci = o->getContain();
+			const Real n = ci ? (Real)ci->getContainCount() : 0;
+			snprintf(text, sizeof(text), "%s passengers %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "moving" || what == "still")
 		{
 			const Drawable *d = o->getDrawable();
@@ -1074,6 +1104,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				TheWeaponStore->createAndFireTempWeapon(wt, o, target);
 				continue;
 			}
+			if (w[1] == "kill")
+			{
+				o->kill();
+				continue;
+			}
 			if (w[1] == "heal")
 			{
 				if (o->getBodyModule())
@@ -1185,6 +1220,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				continue;
 			if (w[1] == "stop")
 				ai->aiIdle(CMD_FROM_SCRIPT);
+			else if (w[1] == "enter" && w.size() >= 3)
+			{
+				// (R5.8) into a transport or building
+				if (Object *into = unitByName(w[2]))
+					ai->aiEnter(into, CMD_FROM_SCRIPT);
+			}
+			else if (w[1] == "exit")
+			{
+				if (Object *in = o->getContainedBy())
+					ai->aiExit(in, CMD_FROM_SCRIPT);
+			}
+			else if (w[1] == "evacuate")
+				ai->aiEvacuate(FALSE, CMD_FROM_SCRIPT);
 			else if (w[1] == "attack" && w.size() >= 3)
 			{
 				Object *target = unitByName(w[2]);
