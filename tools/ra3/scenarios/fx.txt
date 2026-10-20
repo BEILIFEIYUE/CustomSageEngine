@@ -1,0 +1,11 @@
+# Red Alert 3 FXLists played on their own (R3.9): a tank's muzzle flash, a shell's impact, a tank's
+# death, a building's death, every 1.5 seconds next to the camera.
+# Map: -ra3skirmish map_mp_2_feasel1 (screenshots: VK8_DUMP_FRAMES)
+
+0: spawn a1 me AlliedAntiVehicleVehicleTech1 near start 0 -260 facing 0
+1: camera a1
+every 45: fx FX_AlliedTankGun near a1 -120 0
+every 45: fx FX_AlliedChieftanDie near a1 0 0
+every 45: fx FX_SOV_MediumVehicleDie near a1 120 0
+every 45: fx FX_LargeBuildingDieExplosion near a1 0 150
+600: quit

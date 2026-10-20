@@ -217,3 +217,9 @@ private:
 
 // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////
 extern FXListStore *TheFXListStore;
+
+/// OpenCNC: plays a Red Alert 3 FXList (the instance id of its asset) at a place, turned as the
+/// matrix says (may be null), for an object (may be null); the nugget RA3FXList calls it. Set by
+/// the code that draws Red Alert 3's effects (RA3/RA3Particles); null: nothing plays.
+typedef void (*RA3FXListPlayer)(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *source);
+extern RA3FXListPlayer TheRA3FXListPlayer;

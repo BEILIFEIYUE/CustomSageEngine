@@ -31,6 +31,8 @@
 //                 at the same place (Weapon = name)
 //   Suppression   Red Alert 3 SuppressionNugget (read; the engine has no suppression yet)
 //   InformTarget  Red Alert 3 InformTargetNugget (read; nothing uses it yet)
+//   FX            an FXList where the shot lands (Red Alert 3: the warhead's FireFX, the impact);
+//                 for the eye only (FXList = name)
 //
 // In INI, inside a Weapon block:
 //   Effect = Damage

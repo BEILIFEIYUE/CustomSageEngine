@@ -1,0 +1,16 @@
+# Weapon and death effects (R3.9): muzzle flashes, shells, impacts, explosions.
+# Map: -ra3skirmish map_mp_2_feasel1 (screenshots: VK8_DUMP_FRAMES; the shooting starts at about
+# render frame 650, the first Hammer tank dies at about frame 900)
+# Two Guardian tanks against two Hammer tanks, 200 apart, on open ground near the start.
+
+0: spawn a1 me AlliedAntiVehicleVehicleTech1 near start 0 -260 facing 0
+0: spawn a2 me AlliedAntiVehicleVehicleTech1 near start 0 -180 facing 0
+0: spawn s1 enemy SovietAntiVehicleVehicleTech1 near start 200 -260 facing 180
+0: spawn s2 enemy SovietAntiVehicleVehicleTech1 near start 200 -180 facing 180
+1: camera a2
+30: a1 attack s1
+30: a2 attack s2
+30: s1 attack a1
+30: s2 attack a2
+every 90: report a1 a2 s1 s2
+1200: quit

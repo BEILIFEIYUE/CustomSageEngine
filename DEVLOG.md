@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9 第一部分（粒子）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,38 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R3.9（第二部分）：红警 3 特效列表 FXList（开火、命中、死亡效果）
+- **引擎的 FXList 加了一种 nugget：`RA3FXList`**（`Core/GameEngine/Source/GameClient/FXList.cpp`），带一个字段 `FXList = #实例 id`。
+  - 播放时调用 `TheRA3FXListPlayer`。这个函数指针由红警 3 的渲染代码在启动时设置。
+  - 内存池表 `rust/memory/src/table.rs` 登记了 `RA3FXListNugget`。没登记时 `newInstance` 会失败，整个 INI 块被拒绝。这个坑 `RA3ModelDraw` 时就遇到过。
+- **播放红警 3 的 FXList**（`RA3Particles::playFXList`）：按固定偏移读 `FXList` 资源。`NuggetList` 是一组指向多态 nugget 的指针，每个 nugget 开头是 44 字节的通用条件字段。
+  - `ParticleSystemFXNugget`：粒子系统模板，以及数量、偏移、随机半径和高度、初始延迟、系统寿命、是否随物体朝向、是否贴地。
+  - `SoundFXNugget`：音效事件。红警 3 的音效事件已经按原名导入过（`Common/SageAudio.h`）。
+  - `ViewShakeFXNugget`：镜头震动，级别和引擎的一一对应。
+  - `FXListAtBonePosFXNugget`：在同一位置递归播放。物体的骨骼这里拿不到。
+  - 其他 nugget（光脉冲、焦痕、动态贴花、拖影模型等）暂时不播，每种只在日志里记一次。
+- **导入**：
+  - 每个用到的红警 3 FXList 生成一个引擎 FXList `RA3FX_<名字>`，里面只有一个 `RA3FXList` nugget。它们放在 `ImportResult::fxListIni`，最先载入，因为武器和模块按名字引用它们。
+  - 武器的 `FireFX`：主武器写成引擎武器的 `FireFX`（开火时，炮口闪光和声音）。弹头武器（`ProjectileNugget` 的 `WarheadTemplate`）的 `FireFX` 是命中效果，写成新的武器效果 `Effect = FX`，在着弹点播放。
+  - `FXListBehavior` 的 `onDeath` 事件写成引擎的 `FXListDie`（死亡效果）。其他事件暂不处理。
+- **武器效果 `FX`**（`WeaponEffect`）：在着弹点播放一个 FXList，只影响画面。
+- **粒子**：给 `GPUParticleLit` 补上 `World` 矩阵（单位矩阵）。它用 `World` 转换法线，没有时法线是 NaN，烟画成全黑。
+- **测试场景**：
+  - 新命令 `fx <FXList> <位置>`：直接播放一个红警 3 FXList。
+  - 新场景 `fx.txt`（定时在镜头旁播放开火、坦克被毁、建筑被毁）和 `combat.txt`（两辆守护者对两辆锤子坦克）。
+- **验证**（`map_mp_2_feasel1`）：
+  - `combat.txt` 里守护者开火时日志有炮口火光、火光、扬尘三个粒子系统；锤子坦克被击毁时播放了死亡效果（闪光、光晕、两种烟）。
+  - `fx.txt` 的截图：
+    - 坦克被毁处冒起黑烟，边缘带橙色火光，几秒内变淡散开；
+    - 开火处有一团灰色扬尘和一个亮点。
+  - 4 张多人地图的无界面报告正常，没有被拒绝的导入定义。
+  - test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；红警 3 场景两次 CRC 一致。
+- **还没有**：
+  - 效果的发射位置用的是物体原点，还没用模型的 `WeaponFireFXBone`；
+  - 光脉冲、焦痕、动态贴花；
+  - nugget 上的条件（模型状态、天气、只在陆地上）；
+  - 原版的 HDR 泛光（爆炸闪光原版更亮，归后期效果）。
 
 ### 阶段 R3.9（第一部分）：红警 3 粒子（GPU 粒子、模型状态上的粒子）
 - **粒子系统**（新文件 `RA3/RA3Particles`）：按红警 3 自己的做法画粒子，即"GPU 粒子"。

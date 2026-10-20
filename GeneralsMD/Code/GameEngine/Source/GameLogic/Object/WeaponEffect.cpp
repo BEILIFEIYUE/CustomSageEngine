@@ -26,6 +26,7 @@
 
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
@@ -203,6 +204,32 @@ public:
 	}
 };
 
+// --- FX: an FXList where the shot lands (a Red Alert 3 warhead's FireFX: the impact) -------------
+class FXEffect : public WeaponEffect
+{
+public:
+	const FXList *m_fx = nullptr;
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "FXList", INI::parseFXList, nullptr, offsetof( FXEffect, m_fx ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "FX"; }
+
+	// (an effect for the eye: no game state changes)
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (m_fx && hit.pos)
+			FXList::doFXPos(m_fx, hit.pos);
+	}
+};
+
 // --- read but not acted on yet --------------------------------------------------------------------
 class SuppressionEffect : public WeaponEffect
 {
@@ -258,6 +285,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<WarheadEffect>(ini);
 	if (stricmp(type, "Suppression") == 0)
 		return parseInto<SuppressionEffect>(ini);
+	if (stricmp(type, "FX") == 0)
+		return parseInto<FXEffect>(ini);
 	if (stricmp(type, "InformTarget") == 0)
 		return parseInto<InformTargetEffect>(ini);
 	if (stricmp(type, "Standard") == 0)

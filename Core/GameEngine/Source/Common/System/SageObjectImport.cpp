@@ -169,6 +169,7 @@ private:
 	}
 
 	std::string weapon(const Asset &w, int depth = 0);
+	std::string fxList(const Asset &fx);
 	std::string projectile(const Asset &go);
 	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
 	std::string modelDraw(const TokenObject &t);
@@ -253,6 +254,15 @@ std::string Importer::weapon(const Asset &w, int depth)
 		else
 			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
 	}
+	// FireFX: where the weapon fires (muzzle flash, sound); a warhead's is where its shot lands
+	std::string fireFX;
+	if (const Asset *fx = ref(t, "FireFX", "FXList"))
+	{
+		if (depth == 0)
+			fireFX = fxList(*fx);
+		else
+			effects += "  Effect = FX\n    FXList = " + fxList(*fx) + "\n  End\n";
+	}
 	if (effects.empty())
 		res.notes.push_back(std::string(w.name) + ": no effect the engine knows, the weapon does nothing where it hits");
 
@@ -293,9 +303,23 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// RA3 audio events become engine audio events of the same name (Common/SageAudio.h)
 	if (const Asset *fire = t.getRef("FireSound"))
 		s += std::string("  FireSound = ") + fire->instanceName() + "\n";
+	if (!fireFX.empty())
+		s += "  FireFX = " + fireFX + "\n";
 	s += effects;
 	s += "End\n\n";
 	res.weaponIni += s;
+	return name;
+}
+
+/// a Red Alert 3 FXList as an engine FXList with one RA3FXList nugget: the Red Alert 3 effects code
+/// plays it (its particle systems, sounds, view shakes)
+std::string Importer::fxList(const Asset &fx)
+{
+	const std::string name = "RA3FX_" + std::string(fx.instanceName());
+	if (done.count("F:" + name))
+		return name;
+	done.insert("F:" + name);
+	res.fxListIni += "FXList " + name + "\n  RA3FXList\n    FXList = " + hex(fx.instanceId) + "\n  End\nEnd\n\n";
 	return name;
 }
 
@@ -641,6 +665,7 @@ bool Importer::run(const Asset &go)
 	int used = 0;
 	// --- behaviours ---
 	std::string behaviors;
+	int fxDies = 0;
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
 		if (m.isType("WeaponSetUpdate"))
@@ -682,6 +707,20 @@ bool Importer::run(const Asset &go)
 			behaviors += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 50.0\n  End\n";
 		else if (m.isType("DestroyDie"))
 			behaviors += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
+		else if (m.isType("FXListBehavior"))
+		{
+			// its onDeath events: the engine's FXListDie (the other events: not yet)
+			for (const TokenObject &ev : m.list("Event"))
+			{
+				const Asset *fx = ref(ev, "FX", "FXList");
+				if (!fx || ev.getInt("Index") != 0)
+					continue;
+				behaviors += "  Behavior = FXListDie ModuleTag_RA3FXDie" + std::to_string(++fxDies) + "\n";
+				behaviors += "    DeathFX = " + fxList(*fx) + "\n";
+				behaviors += std::string("    OrientToObject = ") + (ev.getBool("OrientToObject", true) ? "Yes" : "No") + "\n";
+				behaviors += "  End\n";
+			}
+		}
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}

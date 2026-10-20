@@ -450,6 +450,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("TerrainScorchFXNugget", 48, 32),
     ("ParticleSystemFXNugget", 832, 32),
     ("FXListAtBonePosFXNugget", 32, 32),
+    ("RA3FXListNugget", 32, 32),  // Red Alert 3 FXLists (FXList.cpp)
     ("Squad", 256, 32),
     ("BuildListInfo", 400, 64),
     ("ScriptGroup", 128, 32),

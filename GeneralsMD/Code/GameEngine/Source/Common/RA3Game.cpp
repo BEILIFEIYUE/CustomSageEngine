@@ -44,6 +44,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
@@ -114,7 +115,7 @@ UnsignedInt g_startFrame = 0;
 /// the generated text with line numbers (INI errors give a line number per block)
 void dump(const Sage::ImportResult &r)
 {
-	for (const std::string *t : {&r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.objectIni})
+	for (const std::string *t : {&r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.objectIni})
 	{
 		unsigned n = 0;
 		size_t p = 0;
@@ -286,6 +287,7 @@ void report(UnsignedInt frame)
 //   <unit> condition <MODELCONDITION> [off]   (on the drawable only: what the model shows)
 //   <unit> voice select|move|attack     (plays the unit's response)
 //   play <audio event>                  (not tied to a unit)
+//   fx <Red Alert 3 FXList> <where>     (its particles, sounds, view shakes: for the eye)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
@@ -553,6 +555,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u movie %s", t, w[1].c_str());
 		return;
 	}
+	if (w[0] == "fx" && w.size() >= 4)
+	{
+		// a Red Alert 3 FXList at a place (what the weapons and deaths play), for the eye
+		size_t i = 2;
+		Coord3D pos;
+		if (!parseWhere(w, i, pos))
+		{
+			scn("line %d: fx %s: no position", c.line, w[1].c_str());
+			return;
+		}
+		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		if (TheRA3FXListPlayer)
+			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr);
+		scn("t=%u fx %s at %.0f %.0f", t, w[1].c_str(), pos.x, pos.y);
+		return;
+	}
 	if (w[0] == "play" && w.size() >= 2)
 	{
 		// an audio event, not tied to a unit (interface sounds, speech)
@@ -816,6 +834,7 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	}
 	try
 	{
+		loadIni("RA3:" + name + ".fx", r.fxListIni);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);

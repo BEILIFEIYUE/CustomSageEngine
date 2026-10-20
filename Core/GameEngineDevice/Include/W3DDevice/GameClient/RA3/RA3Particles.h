@@ -58,14 +58,19 @@ const char *templateName(const Template *t);
 
 typedef uint32_t SystemId;     ///< 0: none
 
-/// starts a system at a place (its rotation turns the emission volume and velocities)
-SystemId create(const Template *t, const RA3Render::Xform &where);
+/// starts a system at a place (its rotation turns the emission volume and velocities); it starts
+/// `delayFrames` later than the template says, and stops after `lifeFrames` (0: as the template says)
+SystemId create(const Template *t, const RA3Render::Xform &where, float delayFrames = 0, float lifeFrames = 0);
 /// an attached system follows its bone
 void move(SystemId id, const RA3Render::Xform &where);
 /// no more particles; the system goes when its particles have died
 void stop(SystemId id);
 /// whether it still emits or has particles
 bool alive(SystemId id);
+
+/// plays a Red Alert 3 FXList (asset instance id) at a place: its particle systems, sounds and view
+/// shakes (the engine's RA3FXList nugget, through TheRA3FXListPlayer)
+void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth = 0);
 
 /// emits and draws every system (from the scene, after the blended parts of the models)
 void render(CameraClass *camera);

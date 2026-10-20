@@ -39,6 +39,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
+#include "Common/SageAssetStream.h"
 #include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
 
@@ -374,6 +375,59 @@ private:
 	UnsignedInt		m_decreaseFrames;
 };
 EMPTY_DTOR(LightPulseFXNugget)
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: a Red Alert 3 FXList, played by the Red Alert 3 effects code (TheRA3FXListPlayer):
+		RA3FXList
+			FXList = #A1B2C3D4		; the asset's instance id, or its name
+		End
+*/
+RA3FXListPlayer TheRA3FXListPlayer = nullptr;
+
+class RA3FXListNugget : public FXNugget
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3FXListNugget, "RA3FXListNugget")
+
+public:
+
+	virtual void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const override
+	{
+		if (TheRA3FXListPlayer && primary)
+			TheRA3FXListPlayer(id(), primary, primaryMtx, nullptr);
+	}
+
+	virtual void doFXObj(const Object* primary, const Object* /*secondary*/ = nullptr) const override
+	{
+		if (TheRA3FXListPlayer && primary)
+			TheRA3FXListPlayer(id(), primary->getPosition(), primary->getTransformMatrix(), primary);
+	}
+
+	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)
+	{
+		static const FieldParse myFieldParse[] =
+		{
+			{ "FXList",									INI::parseAsciiString,	nullptr, offsetof( RA3FXListNugget, m_name ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+
+		RA3FXListNugget* nugget = newInstance(RA3FXListNugget);
+		ini->initFromINI(nugget, myFieldParse);
+		((FXList*)instance)->addFXNugget(nugget);
+	}
+
+private:
+	UnsignedInt id() const
+	{
+		if (m_name.isEmpty())
+			return 0;
+		if (m_name.str()[0] == '#')
+			return (UnsignedInt)strtoul(m_name.str() + 1, nullptr, 16);
+		return Sage::instanceHash(m_name.str());
+	}
+
+	AsciiString		m_name;
+};
+EMPTY_DTOR(RA3FXListNugget)
 
 //-------------------------------------------------------------------------------------------------
 class ViewShakeFXNugget : public FXNugget
@@ -778,6 +832,7 @@ static const FieldParse TheFXListFieldParse[] =
 	{ "TerrainScorch",							TerrainScorchFXNugget::parse, nullptr, 0},
 	{ "ParticleSystem",							ParticleSystemFXNugget::parse, nullptr, 0},
 	{ "FXListAtBonePos",						FXListAtBonePosFXNugget::parse, nullptr, 0},
+	{ "RA3FXList",									RA3FXListNugget::parse, nullptr, 0},
 	{ nullptr, nullptr, nullptr, 0 }
 };
 

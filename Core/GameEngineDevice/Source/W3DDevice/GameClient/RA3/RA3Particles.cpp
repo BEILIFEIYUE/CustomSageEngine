@@ -22,7 +22,12 @@
 
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
 #include "Common/SageAssetManager.h"
+#include "GameClient/FXList.h"
+#include "GameClient/View.h"
+#include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 
@@ -133,6 +138,7 @@ struct System
 	RA3Render::Xform where;
 	float age = 0;                  // frames since created
 	float start = 0;                // frames before the first burst (InitialDelay)
+	float lifeLimit = 0;            // frames after the start it stops emitting (0: the template's lifetime)
 	float nextBurst = 0;
 	unsigned bursts = 0;
 	bool stopped = false;
@@ -565,6 +571,8 @@ bool update(System &s, float dtFrames, float clockFrame)
 		if (clockFrame - s.particles[i].created <= s.particles[i].life)
 			s.particles[keep++] = s.particles[i];
 	s.particles.resize(keep);
+	if (s.lifeLimit > 0 && s.age >= s.start + s.lifeLimit)
+		s.stopped = true;
 	const bool emitting = !s.stopped && t.drawn && !(t.oneShot && s.bursts > 0) &&
 	                      (t.systemLifetime <= 0 || s.age < s.start + t.systemLifetime);
 	return emitting || !s.particles.empty();
@@ -664,6 +672,7 @@ void drawSystem(const System &s, const RA3Render::View &view, const RA3Render::M
 		t.angleZ.high - t.angleZ.low, t.rateZ.high - t.rateZ.low, t.dampingZ.high - t.dampingZ.low, 0};
 	fx.set("Particle.Update", update, 24);
 	fx.set("Particle.Draw.MiscValues", t.misc, 4);
+	fx.setMatrix("World", RA3Render::Mat::identity(), 3);     // (GPUParticleLit turns its normals by it)
 	fx.setMatrix("WorldView", viewMat, 4);
 	fx.setMatrix("View", viewMat, 3);
 	fx.setMatrix("Projection", proj, 4);
@@ -751,7 +760,7 @@ const char *templateName(const Template *t)
 	return t ? t->name.c_str() : "-";
 }
 
-SystemId create(const Template *t, const RA3Render::Xform &where)
+SystemId create(const Template *t, const RA3Render::Xform &where, float delayFrames, float lifeFrames)
 {
 	if (!t || !t->drawn || g.systems.size() >= MAX_SYSTEMS)
 		return 0;
@@ -762,7 +771,8 @@ SystemId create(const Template *t, const RA3Render::Xform &where)
 	s->t = t;
 	s->where = where;
 	s->random = 2654435761u * s->id + 977u;
-	s->start = s->nextBurst = std::max(0.0f, s->sample(t->initialDelay));
+	s->start = s->nextBurst = std::max(0.0f, s->sample(t->initialDelay)) + std::max(0.0f, delayFrames);
+	s->lifeLimit = lifeFrames;
 	const SystemId id = s->id;
 	g.systems.push_back(std::move(s));
 	return id;
@@ -784,6 +794,163 @@ bool alive(SystemId id)
 {
 	return findSystem(id) != nullptr;
 }
+
+// --- FXList (Red Alert 3: "Xml" group, tools/sage/layout.py) ------------------------------------
+// FXList: NuggetList {count @16, pointer @20} of pointers to nuggets (the hash of the concrete type
+// first). Each nugget starts with the conditions of FXNugget (44 bytes); its own fields follow.
+
+namespace
+{
+
+std::map<uint32_t, unsigned> s_unknownNuggets;     // type hash -> times met (for the log)
+
+const Sage::Asset *referenced(const Sage::Asset &a, uint32_t slot, const char *type)
+{
+	if (const Sage::Asset *r = a.reference(slot))
+		return r;
+	const uint32_t h = u32(a, slot);
+	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
+}
+
+void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &where)
+{
+	const Sage::Asset *ta = referenced(a, n + 44, "FXParticleSystemTemplate");
+	const Template *t = ta ? findTemplate(ta->instanceId) : nullptr;
+	if (!t || !t->drawn)
+		return;
+	int count = (int)u32(a, n + 48);
+	count = count < 1 ? 1 : count > 16 ? 16 : count;
+	const float systemLife = f32(a, n + 72) * FRAMES_PER_SECOND;    // Time: seconds
+	float offset[3];
+	for (int k = 0; k < 3; ++k)
+		offset[k] = f32(a, n + 88 + 4 * k);
+	const RandomValue radius = randomAt(a, n + 104), height = randomAt(a, n + 116), delay = randomAt(a, n + 128);
+	const bool orient = a.data[n + 140] != 0, atGround = a.data[n + 142] != 0;
+	static uint32_t random = 12345;
+	auto rand01 = []() {
+		random = random * 1664525u + 1013904223u;
+		return (random >> 8) / 16777216.0f;
+	};
+	auto sample = [&rand01](const RandomValue &v) { return v.type == DIST_CONSTANT ? v.low : v.low + (v.high - v.low) * rand01(); };
+	for (int i = 0; i < count; ++i)
+	{
+		RA3Render::Xform x = where;
+		if (!orient)
+		{
+			x.q[0] = x.q[1] = x.q[2] = 0;
+			x.q[3] = 1;
+		}
+		float off[3] = {offset[0], offset[1], offset[2]};
+		const float r = sample(radius);
+		if (r != 0)
+		{
+			const float angle = 6.2831853f * rand01();
+			off[0] += r * cosf(angle);
+			off[1] += r * sinf(angle);
+		}
+		off[2] += sample(height);
+		float turned[3];
+		RA3Render::qrot(x.q, off, turned);
+		for (int k = 0; k < 3; ++k)
+			x.t[k] += turned[k];
+		if (atGround && TheTerrainRenderObject)
+			x.t[2] = TheTerrainRenderObject->getHeightMapHeight(x.t[0], x.t[1], nullptr) + off[2];
+		create(t, x, std::max(0.0f, sample(delay)), systemLife);
+	}
+}
+
+} // namespace
+
+void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth)
+{
+	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("FXList"), fxListId) : nullptr;
+	if (!a || !a->data || a->size < 28 || depth > 4)
+		return;
+	static const uint32_t PARTICLES = Sage::hash("ParticleSystemFXNugget"), SOUND = Sage::hash("SoundFXNugget"),
+	                      SHAKE = Sage::hash("ViewShakeFXNugget"), AT_BONE = Sage::hash("FXListAtBonePosFXNugget");
+	const uint32_t count = u32(*a, 16), list = follow(*a, 20);
+	for (uint32_t i = 0; list && i < count && i < 64; ++i)
+	{
+		const uint32_t n = follow(*a, list + 4 * i);
+		if (!n)
+			continue;
+		const uint32_t type = u32(*a, n);
+		if (type == PARTICLES)
+			particleNugget(*a, n, where);
+		else if (type == SOUND)
+		{
+			// the audio event, imported under its own name (Common/SageAudio.h)
+			const Sage::Asset *ev = referenced(*a, n + 44, "AudioEvent");
+			if (ev && TheAudio)
+			{
+				AudioEventRTS sound(AsciiString(ev->instanceName()));
+				const Coord3D pos = {where.t[0], where.t[1], where.t[2]};
+				sound.setPosition(&pos);
+				TheAudio->addAudioEvent(&sound);
+			}
+		}
+		else if (type == SHAKE)
+		{
+			const int shake = (int)u32(*a, n + 44);
+			if (TheTacticalView && shake >= View::SHAKE_SUBTLE && shake < View::SHAKE_COUNT)
+			{
+				const Coord3D pos = {where.t[0], where.t[1], where.t[2]};
+				TheTacticalView->shake(&pos, (View::CameraShakeType)shake);
+			}
+		}
+		else if (type == AT_BONE)
+		{
+			// (at the place itself: the source's bones are not known here)
+			if (const Sage::Asset *fx = referenced(*a, n + 44, "FXList"))
+				playFXList(fx->instanceId, where, depth + 1);
+		}
+		else if (s_unknownNuggets[type]++ == 0)
+		{
+			fprintf(stderr, "[ra3fx] %s: nugget %08X not played (light pulses, scorch marks, decals... not yet)\n",
+			        a->instanceName(), type);
+			fflush(stderr);
+		}
+	}
+}
+
+namespace
+{
+
+/// the engine's RA3FXList nugget plays Red Alert 3 FXLists through this
+void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *)
+{
+	if (!pos)
+		return;
+	RA3Render::Xform where;
+	where.t[0] = pos->x;
+	where.t[1] = pos->y;
+	where.t[2] = pos->z;
+	if (mtx)
+	{
+		float rows[3][3];
+		for (int i = 0; i < 3; ++i)
+		{
+			float len = 0;
+			for (int k = 0; k < 3; ++k)
+			{
+				rows[i][k] = (*mtx)[k][i];
+				len += rows[i][k] * rows[i][k];
+			}
+			len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+			for (int k = 0; k < 3; ++k)
+				rows[i][k] *= len;
+		}
+		RA3Render::quatFromRows(rows, where.q);
+	}
+	playFXList(fxListId, where, 0);
+}
+
+struct InstallPlayer
+{
+	InstallPlayer() { TheRA3FXListPlayer = &playForEngine; }
+} s_installPlayer;
+
+} // namespace
 
 void render(CameraClass *camera)
 {
