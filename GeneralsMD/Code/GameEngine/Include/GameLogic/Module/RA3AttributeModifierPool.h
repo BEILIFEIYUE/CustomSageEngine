@@ -103,6 +103,9 @@ public:
 	AsciiString describe() const;
 	/// (R5.7) the object's veterancy level changed: the levels' modifiers and upgrades
 	void onVeterancyLevelChanged(Int newLevel);
+	/// (R5.10) its DAMAGE_MULT times scale for that many frames (the shot the Wave-force artillery's premature
+	/// discharge fires now)
+	void scaleDamageFor(Real scale, UnsignedInt frames);
 
 	virtual UpdateSleepTime update() override;
 
@@ -125,4 +128,6 @@ private:
 	Real m_visionMult;
 	Real m_shroudMult;
 	Real m_speedMult;
+	Real m_damageScale = 1.0f;          ///< (R5.10) scaleDamageFor
+	UnsignedInt m_damageScaleUntil = 0;
 };

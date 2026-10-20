@@ -1,0 +1,24 @@
+# Premature discharge (R5.10 (7)). Red Alert 3's PrematureDischargeSpecialPower (RA3PrematureDischargeUpdate): the
+# Wave-force artillery's cannon charges 4 s before each shot (its PreAttackDelay); its ability fires it now, the damage
+# in proportion to the charge (half charged: half). One artillery waits for the full shot, the other discharges after
+# 2 s.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn w1 me JapanAntiStructureVehicle at 1050 1600 facing 90
+0: spawn t1 enemy SovietAntiVehicleVehicleTech3 at 1050 1900 facing 270
+0: spawn w2 me JapanAntiStructureVehicle at 1200 1600 facing 90
+0: spawn t2 enemy SovietAntiVehicleVehicleTech3 at 1200 1900 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+every 15: report w1 t1 w2 t2
+10: w1 attack t1
+10: w2 attack t2
+70: w2 ability RA3_SpecialPower_JASV_FireKiCannon
+# (the full shot: 1875 against its armor; w2's after about 2 s of the 4: under half of it)
+100: expect t1 health = 3000
+100: expect t2 health < 2400
+100: expect t2 health > 1800
+170: expect t1 health < 1200
+175: quit

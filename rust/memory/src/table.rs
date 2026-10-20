@@ -314,6 +314,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3ShieldSphereUpdate", 16, 16), // Red Alert 3 the Athena cannon's shield (RA3ShieldSphereUpdate.h)
     ("RA3FireWeaponCollide", 32, 32), // Red Alert 3 torpedoes going off on what they run into (RA3FireWeaponCollide.h)
     ("RA3MagneticEffectUpdate", 16, 16), // Red Alert 3 the Assault destroyer's black hole armor (RA3MagneticEffectUpdate.h)
+    ("RA3PrematureDischargeUpdate", 16, 16), // Red Alert 3 the Wave-force artillery's discharge (RA3PrematureDischargeUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

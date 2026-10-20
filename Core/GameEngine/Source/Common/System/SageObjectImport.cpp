@@ -2231,6 +2231,23 @@ std::string Importer::object(const Asset &go)
 			}
 			behaviors += "  End\n";
 		}
+		else if (m.isType("PrematureDischargeSpecialPower"))
+		{
+			// (R5.10) the Wave-force artillery's discharge: the engine's SpecialAbility (the power's reload) and what it does,
+			// RA3PrematureDischargeUpdate (the shot now, in proportion to the charge)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/PrematureDischargeSpecialPower (no template)");
+			else
+			{
+				behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    UpdateModuleStartsAttack = No\n    StartsReady = Yes\n  End\n";
+				behaviors += "  Behavior = RA3PrematureDischargeUpdate ModuleTag_RA3PrematureDischarge\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("MagneticEffectUpdate"))
 		{
 			// (R5.10) the Assault destroyer's black hole armor: RA3MagneticEffectUpdate (what is around it drawn to it)

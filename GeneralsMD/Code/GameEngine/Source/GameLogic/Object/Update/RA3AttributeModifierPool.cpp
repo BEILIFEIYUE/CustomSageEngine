@@ -174,7 +174,16 @@ Real RA3AttributeModifierPool::multiplier(Int attribute) const
 		for (const Sage::AttributeModifierData::Modifier &mod : a.data->modifiers)
 			if (mod.type == attribute)
 				m *= mod.value;
+	if (attribute == DAMAGE_MULT && TheGameLogic->getFrame() < m_damageScaleUntil)
+		m *= m_damageScale;
 	return m;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttributeModifierPool::scaleDamageFor(Real scale, UnsignedInt frames)
+{
+	m_damageScale = scale;
+	m_damageScaleUntil = TheGameLogic->getFrame() + frames;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -389,11 +398,12 @@ void RA3AttributeModifierPool::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (R5.10) the damage scale for a while (scaleDamageFor) */
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierPool::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -418,6 +428,11 @@ void RA3AttributeModifierPool::xfer( Xfer *xfer )
 	xfer->xferReal( &m_healthMult );
 	xfer->xferReal( &m_visionMult );
 	xfer->xferReal( &m_shroudMult );
+	if (version >= 2)
+	{
+		xfer->xferReal( &m_damageScale );
+		xfer->xferUnsignedInt( &m_damageScaleUntil );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
