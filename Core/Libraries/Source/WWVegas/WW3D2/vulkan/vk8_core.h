@@ -222,6 +222,22 @@ int         VK8_UploadTexture(VK8_Texture texture, unsigned level, const void* d
 // Released once no in-flight frame can still be using it.
 void        VK8_DestroyTexture(VK8_Texture texture);
 
+// --- render to texture --------------------------------------------------------
+// A texture that can be drawn into and sampled: the scene's colour format, one
+// mip level, transparent black at first.  Uploads into it are ignored.
+VK8_Texture VK8_CreateRenderTarget(unsigned width, unsigned height);
+// A depth buffer for drawing into textures (the device's depth format), at least
+// as large as the textures; sampleable (its depth) where the format allows.
+VK8_Texture VK8_CreateDepthTarget(unsigned width, unsigned height);
+// Following draws and clears go into `color` until VK8_SetRenderTarget(0, 0)
+// goes back to the scene / the window (VK8_EndScene and VK8_Present do too).
+// depth: a depth target; VK8_MAIN_DEPTH: the window's depth buffer, shared with
+// the scene as D3D8 does (only for a target of the window's size, else as 0);
+// 0: a depth buffer of the target's size kept for it.  A target keeps its pixels
+// until cleared (D3D8).  1 on success; on failure draws keep going where they went.
+#define VK8_MAIN_DEPTH (~0ull)
+int         VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth);
+
 // --- drawing ----------------------------------------------------------------
 // The D3D8 layer resolves FVF codes, primitive types and handles into these
 // plain values.  Render-state and texture-stage values keep their D3D8
@@ -504,6 +520,9 @@ typedef struct VK8_ProgramApi {
     VK8_Buffer  (*CreateBuffer)(size_t bytes);
     int         (*UploadBuffer)(VK8_Buffer buffer, size_t offset, const void* data, size_t bytes);
     void        (*DestroyBuffer)(VK8_Buffer buffer);
+    VK8_Texture (*CreateRenderTarget)(unsigned width, unsigned height);
+    VK8_Texture (*CreateDepthTarget)(unsigned width, unsigned height);
+    int         (*SetRenderTarget)(VK8_Texture color, VK8_Texture depth);
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

@@ -114,6 +114,7 @@ const VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
     X(CmdSetDepthBias) \
     X(CmdClearAttachments) \
     X(CmdClearColorImage) \
+    X(CmdClearDepthStencilImage) \
     X(CmdPipelineBarrier2) \
     X(CmdCopyBufferToImage) \
     X(CmdCopyBuffer) \
@@ -151,6 +152,13 @@ struct Texture {
     unsigned       width = 0, height = 0, levels = 0;
     bool           compressed = false;
     uint64_t       retireSerial = 0;            // frame serial after which it may be freed
+    // Render to texture (VK8_CreateRenderTarget / VK8_CreateDepthTarget): a texture
+    // that can be drawn into.  It rests in SHADER_READ_ONLY_OPTIMAL like any other
+    // and is an attachment only while it is the render target.
+    bool           renderTarget = false;
+    bool           depthTarget = false;
+    VkImageView    attachView = VK_NULL_HANDLE; // depth targets: depth + stencil (view: depth only, for sampling)
+    Texture*       ownDepth = nullptr;          // colour targets: the depth buffer used when none is given
 };
 
 // --- GPU buffers (vk8_texture.cpp) -------------------------------------------------
@@ -262,7 +270,12 @@ struct State {
 
     // --- current frame --------------------------------------------------------
     bool            frameOpen = false;
-    bool            frameInScene = false;   // drawing into sceneImage (before VK8_EndScene)
+    bool            frameInScene = false;   // the scene is not finished (before VK8_EndScene)
+    // Render to texture (VK8_SetRenderTarget): while set, draws and clears go into
+    // this texture and depth buffer instead of the scene / the window.
+    Texture*        rtColor = nullptr;
+    Texture*        rtDepth = nullptr;      // a depth target, or the shared one below
+    bool            rtMainDepth = false;    // rtDepth stands for depthImage (a target of the window's size)
     int             aaMode = 0;             // VK8_AntiAliasing
     float           jitter[2] = { 0.0f, 0.0f };   // sub-pixel offset of this frame's scene draws (temporal AA),
                                                   // in pixels of the scene (render resolution)
@@ -365,6 +378,7 @@ struct State {
     unsigned presentCount = 0;
     unsigned drawCount = 0;
     unsigned droppedDraws = 0;
+    unsigned renderTargetSwitches = 0;     // VK8_SetRenderTarget into a texture
     unsigned acquireFails = 0;
     unsigned recreateCount = 0;
     unsigned uploadCount = 0;
@@ -379,12 +393,23 @@ struct State {
 
 extern State g;
 
+// Drawing the scene now (not the interface, not a render target): the draws are
+// jittered (temporal AA), scaled (render scale) and write motion.
+inline bool InScenePass() { return g.frameInScene && g.rtColor == nullptr; }
+// The size of what the engine draws into now, in its pixels: a render target's
+// size, else the window's.
+inline VkExtent2D PassExtent()
+{
+    if (g.rtColor) { VkExtent2D e = { g.rtColor->width, g.rtColor->height }; return e; }
+    return g.extent;
+}
 // The scene's pixels per window pixel of what is being drawn now: below 1 while
 // the scene of a scaled frame is drawn (VK8_SetRenderScale), else 1.
-inline float TargetScaleX() { return g.frameInScene && g.frameScaled ? (float)g.renderExtent.width / (float)g.extent.width : 1.0f; }
-inline float TargetScaleY() { return g.frameInScene && g.frameScaled ? (float)g.renderExtent.height / (float)g.extent.height : 1.0f; }
-// The size of what is being drawn into now (the scene's part of the scene images, or the window).
-inline VkExtent2D TargetExtent() { return g.frameInScene && g.frameScaled ? g.renderExtent : g.extent; }
+inline float TargetScaleX() { return InScenePass() && g.frameScaled ? (float)g.renderExtent.width / (float)g.extent.width : 1.0f; }
+inline float TargetScaleY() { return InScenePass() && g.frameScaled ? (float)g.renderExtent.height / (float)g.extent.height : 1.0f; }
+// The size of what is being drawn into now (the scene's part of the scene images, the window,
+// or a render target).
+inline VkExtent2D TargetExtent() { return InScenePass() && g.frameScaled ? g.renderExtent : PassExtent(); }
 // A rectangle in window pixels (x0, y0 inclusive, x1, y1 exclusive) on what is
 // being drawn into now: scaled to the scene's pixels (covering every pixel it
 // touches) and clipped to it.  Empty (width 0) when nothing is left.
@@ -426,6 +451,7 @@ void DestroyHostBuffer(VkBuffer& buffer, VkDeviceMemory& memory);
 VkDeviceSize AlignUp(VkDeviceSize v, VkDeviceSize a);
 
 bool BeginFrame();                          // vk8_core.cpp
+void LeaveRenderTarget();                   // back to the scene / the window (VK8_SetRenderTarget(0, 0))
 bool WaitFrame(uint64_t serial, uint64_t timeoutNs); // vk8_core.cpp: frame <serial> finished on the GPU
 
 // The attachment formats of the frame, for VkGraphicsPipelineCreateInfo::pNext
@@ -576,6 +602,20 @@ void DestroyTextureResources();
 void CollectRetiredTextures(bool all);
 VkSampler GetSampler(const VK8_TextureStage& stage);
 Texture*  TextureFromHandle(VK8_Texture handle);
+// The depth buffer a colour target uses when none is given: made on first use, of its size.
+Texture*  OwnDepthTarget(Texture* color);
+// The layout a render target rests in (between being drawn into).
+inline VkImageLayout TargetRestLayout(const Texture& t)
+{
+    return t.depthTarget && t.view == VK_NULL_HANDLE ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                                                     : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+}
+// A texture as a draw samples it; nullptr for none, for a depth target that cannot be
+// sampled, and for the render target being drawn into (its layout is an attachment's).
+inline Texture* SampledTexture(Texture* t)
+{
+    return t && t->view != VK_NULL_HANDLE && t != g.rtColor && t != g.rtDepth ? t : nullptr;
+}
 GpuBuffer* BufferFromHandle(VK8_Buffer handle);   // nullptr for 0 / unknown
 
 } // namespace vk8

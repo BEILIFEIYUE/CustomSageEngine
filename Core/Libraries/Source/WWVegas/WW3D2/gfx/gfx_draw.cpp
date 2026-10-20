@@ -812,6 +812,17 @@ HRESULT SetViewport(const GFXVIEWPORT* vp)
     return GFX_OK;
 }
 
+// D3D8: setting a render target sets the viewport to the whole of it (0 x 0: the
+// back buffer, reported as the window's size).
+void ResetViewport(UINT width, UINT height)
+{
+    EnsureState();
+    g_state.viewport = GFXVIEWPORT();
+    g_state.viewport.Width  = width;
+    g_state.viewport.Height = height;
+    g_state.viewport.MaxZ   = 1.0f;
+}
+
 HRESULT GetViewport(GFXVIEWPORT* vp)
 {
     EnsureState();

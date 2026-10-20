@@ -156,6 +156,7 @@ HRESULT GetBackBufferSurface(GfxSurface** out);
 HRESULT GetDepthStencilSurface(GfxSurface** out);
 HRESULT SetRenderTarget(GfxSurface* target, GfxSurface* depth);
 bool    DrawingToBackBuffer();
+void    ResetViewport(UINT width, UINT height);     // gfx_draw.cpp
 // gfxx.cpp helpers forward here
 HRESULT LoadSurfaceFromSurface(GfxSurface* dst, const RECT* dstRect,
                                GfxSurface* src, const RECT* srcRect, DWORD filter);

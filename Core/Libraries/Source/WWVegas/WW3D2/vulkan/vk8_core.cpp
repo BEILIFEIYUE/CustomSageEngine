@@ -1459,8 +1459,8 @@ VkPipelineRenderingCreateInfo vk8::RenderingFormats(void)
     VkPipelineRenderingCreateInfo r = {};
     r.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     r.colorAttachmentCount    = 1;
-    r.pColorAttachmentFormats = g.frameInScene ? &g.sceneFormat : &g.swapchainFormat;
-    if (g.frameInScene && g.motionPass) {
+    r.pColorAttachmentFormats = g.rtColor ? &g.rtColor->format : (g.frameInScene ? &g.sceneFormat : &g.swapchainFormat);
+    if (InScenePass() && g.motionPass) {
         // scene colour + temporal AA motion
         g.sceneFormats[0]         = g.sceneFormat;
         g.sceneFormats[1]         = kMotionFormat;
@@ -1495,6 +1495,63 @@ bool vk8::WaitFrame(uint64_t serial, uint64_t timeoutNs)
 // Opens the frame if it is not open yet: waits for the previous frame, acquires
 // a swapchain image and starts rendering into it (dynamic rendering; the load
 // ops clear colour and depth/stencil to the current clear values).
+// Begins the rendering scope of the scene: at the frame start (clear: the load
+// ops clear colour, depth and motion), or again after drawing into a render
+// target (the contents are kept).
+static void BeginScenePass(VkCommandBuffer cmd, bool clear)
+{
+    const bool msaa = g.msaaSamples > 1;
+    const VkAttachmentLoadOp load = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+    VkRenderingAttachmentInfo color = {};
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = g.sceneView;
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = load;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    color.clearValue  = g.clearColor;
+    VkRenderingAttachmentInfo depth = {};
+    depth.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView   = g.depthView;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.loadOp      = load;
+    depth.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;    // the interface pass draws on with it
+    if (msaa) {
+        // (stored too: drawing into a render target may interrupt the scene, which
+        // then goes on from the multisampled images; each end resolves them again)
+        color.imageView          = g.msaaColorView;
+        color.resolveMode        = VK_RESOLVE_MODE_AVERAGE_BIT;
+        color.resolveImageView   = g.sceneView;
+        color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        // Depth/stencil: sample 0 (every device supports it).
+        depth.imageView          = g.msaaDepthView;
+        depth.resolveMode        = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+        depth.resolveImageView   = g.depthView;
+        depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    }
+    depth.clearValue  = g.clearDepth;
+
+    VkRenderingAttachmentInfo colors[2] = { color, {} };
+    if (g.motionPass) {
+        colors[1].sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        colors[1].imageView   = g.motionView;
+        colors[1].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colors[1].loadOp      = load;   // cleared to zero: did not move
+        colors[1].storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    }
+
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    // Render scale: the scene is drawn into the top-left renderExtent of the images.
+    ri.renderArea.extent    = g.frameScaled ? g.renderExtent : g.extent;
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = g.motionPass ? 2u : 1u;
+    ri.pColorAttachments    = colors;
+    ri.pDepthAttachment     = &depth;
+    ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
+    g_api.CmdBeginRendering(cmd, &ri);
+    g.passSamples = g.msaaSamples;
+}
+
 bool vk8::BeginFrame(void)
 {
     if (!g.ready) return false;
@@ -1589,57 +1646,12 @@ bool vk8::BeginFrame(void)
                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
     }
 
-    VkRenderingAttachmentInfo color = {};
-    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color.imageView   = g.sceneView;
-    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    color.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
-    color.clearValue  = g.clearColor;
-    VkRenderingAttachmentInfo depth = {};
-    depth.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    depth.imageView   = g.depthView;
-    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    depth.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;    // the interface pass draws on with it
-    if (msaa) {
-        color.imageView          = g.msaaColorView;
-        color.storeOp            = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        color.resolveMode        = VK_RESOLVE_MODE_AVERAGE_BIT;
-        color.resolveImageView   = g.sceneView;
-        color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        // Depth/stencil: sample 0 (every device supports it).
-        depth.imageView          = g.msaaDepthView;
-        depth.storeOp            = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depth.resolveMode        = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-        depth.resolveImageView   = g.depthView;
-        depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    }
-    depth.clearValue  = g.clearDepth;
-
-    VkRenderingAttachmentInfo colors[2] = { color, {} };
-    if (g.motionPass) {
-        colors[1].sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        colors[1].imageView   = g.motionView;
-        colors[1].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        colors[1].loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;   // zero: did not move
-        colors[1].storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
-    }
-
-    VkRenderingInfo ri = {};
-    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    // Render scale: the scene is drawn into the top-left renderExtent of the images.
-    ri.renderArea.extent    = g.frameScaled ? g.renderExtent : g.extent;
-    ri.layerCount           = 1;
-    ri.colorAttachmentCount = g.motionPass ? 2u : 1u;
-    ri.pColorAttachments    = colors;
-    ri.pDepthAttachment     = &depth;
-    ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
-    g_api.CmdBeginRendering(cmd, &ri);
+    BeginScenePass(cmd, true);
 
     g.frameOpen     = true;
     g.frameInScene  = true;
-    g.passSamples   = g.msaaSamples;
+    g.rtColor       = nullptr;
+    g.rtDepth       = nullptr;
     g.frameImage    = imageIndex;
     g.frameCmd      = cmd;
     g.boundPipeline = VK_NULL_HANDLE;
@@ -1716,7 +1728,7 @@ static void CompositeScene(void)
     depth.imageView   = g.depthView;
     depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     depth.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
-    depth.storeOp     = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;    // (kept when a render target interrupts the interface)
     if (g.frameScaled) {
         // Render scale: the scene's depth covers only part of the buffer, at
         // another scale; the interface (2D, no depth test) starts from a cleared one.
@@ -1749,11 +1761,179 @@ static void CompositeScene(void)
     g.frameInScene = false;
 }
 
+// --- render to texture -------------------------------------------------------------
+// Between two rendering scopes that may use the same images: a target drawn into
+// and then sampled, the window's depth buffer shared by the scene and a target.
+static void PassBarrier(VkCommandBuffer cmd)
+{
+    const VkPipelineStageFlags2 attach = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    VkMemoryBarrier2 mb = {};
+    mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    mb.srcStageMask  = attach;
+    mb.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    mb.dstStageMask  = attach | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+                       VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                       VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    VkDependencyInfo di = {};
+    di.sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    di.memoryBarrierCount = 1;
+    di.pMemoryBarriers    = &mb;
+    g_api.CmdPipelineBarrier2(cmd, &di);
+}
+
+static VkImageAspectFlags DepthAspects(void)
+{
+    return VK_IMAGE_ASPECT_DEPTH_BIT | (DepthHasStencil() ? (VkImageAspectFlags)VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+}
+
+// After the render target's rendering scope ended: it goes back to being a texture.
+static void FinishTarget(VkCommandBuffer cmd)
+{
+    Texture* c = g.rtColor;
+    ImageBarrier(cmd, c->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    if (g.rtDepth && !g.rtMainDepth && TargetRestLayout(*g.rtDepth) != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) {
+        ImageBarrier(cmd, g.rtDepth->image, DepthAspects(), 0, 1, 1,
+                     VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, TargetRestLayout(*g.rtDepth),
+                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }
+    g.rtColor = nullptr;
+    g.rtDepth = nullptr;
+    g.rtMainDepth = false;
+}
+
+// Goes on drawing on the swapchain image (the interface), after a render target.
+static void ResumeWindowPass(VkCommandBuffer cmd)
+{
+    VkRenderingAttachmentInfo color = {};
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = g.views[g.frameImage];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingAttachmentInfo depth = {};
+    depth.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth.imageView   = g.depthView;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depth.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
+    depth.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.extent    = g.extent;
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments    = &color;
+    ri.pDepthAttachment     = &depth;
+    ri.pStencilAttachment   = DepthHasStencil() ? &depth : nullptr;
+    g_api.CmdBeginRendering(cmd, &ri);
+    g.passSamples = 1;
+}
+
+static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
+{
+    Texture* color = colorHandle ? TextureFromHandle(colorHandle) : nullptr;
+    if (colorHandle && (!color || !color->renderTarget)) return 0;
+    if (!color && !g.rtColor) return 1;     // already drawing into the scene / the window
+    if (!g.frameOpen && !BeginFrame()) return 0;
+
+    // the depth buffer: a depth target; the window's (a target of the window's size,
+    // as D3D8 shares it); else one of the target's size
+    Texture* depth = nullptr;
+    bool mainDepth = false;
+    if (color) {
+        Texture* given = depthHandle && depthHandle != VK8_MAIN_DEPTH ? TextureFromHandle(depthHandle) : nullptr;
+        if (given && given->depthTarget && given->width >= color->width && given->height >= color->height) depth = given;
+        else if (depthHandle == VK8_MAIN_DEPTH && color->width == g.extent.width && color->height == g.extent.height) mainDepth = true;
+        else depth = OwnDepthTarget(color);
+        if (!depth && !mainDepth) return 0;
+        if (color->format != g.sceneFormat) {
+            SetError("render target %ux%u was made for another swapchain format", color->width, color->height);
+            return 0;
+        }
+    }
+
+    VkCommandBuffer cmd = g.frameCmd;
+    g_api.CmdEndRendering(cmd);
+    if (g.rtColor) FinishTarget(cmd);
+    PassBarrier(cmd);
+    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    if (!color) {
+        if (g.frameInScene) BeginScenePass(cmd, false);
+        else ResumeWindowPass(cmd);
+        return 1;
+    }
+
+    ImageBarrier(cmd, color->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    if (depth && TargetRestLayout(*depth) != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) {
+        ImageBarrier(cmd, depth->image, DepthAspects(), 0, 1, 1,
+                     TargetRestLayout(*depth), VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_NONE,
+                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    }
+    VkRenderingAttachmentInfo ca = {};
+    ca.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    ca.imageView   = color->view;
+    ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    ca.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;      // (D3D8: a target keeps its pixels until cleared)
+    ca.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingAttachmentInfo da = {};
+    da.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    da.imageView   = mainDepth ? g.depthView : depth->attachView;
+    da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    da.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
+    da.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.extent    = { color->width, color->height };
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments    = &ca;
+    ri.pDepthAttachment     = &da;
+    ri.pStencilAttachment   = DepthHasStencil() ? &da : nullptr;
+    g_api.CmdBeginRendering(cmd, &ri);
+    g.rtColor     = color;
+    g.rtDepth     = depth;
+    g.rtMainDepth = mainDepth;
+    g.passSamples = 1;
+    ++g.renderTargetSwitches;
+    return 1;
+}
+
+void vk8::LeaveRenderTarget(void)
+{
+    if (g.rtColor) SetRenderTargetImpl(0, 0);
+}
+
+extern "C" int VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth)
+{
+    if (!g.ready) return 0;
+    VK8_SEH_TRY {
+        return SetRenderTargetImpl(color, depth);
+    }
+    VK8_SEH_EXCEPT("VK8_SetRenderTarget") {
+        return 0;
+    }
+}
+
 extern "C" void VK8_EndScene(void)
 {
     if (!g.ready) return;
     VK8_SEH_TRY {
         if (!g.frameOpen && !BeginFrame()) return;
+        LeaveRenderTarget();
         if (g.frameInScene) CompositeScene();
     }
     VK8_SEH_EXCEPT("VK8_EndScene") {
@@ -2227,7 +2407,7 @@ static void ClearImpl(unsigned flags, unsigned d3dColor, float z, unsigned stenc
         atts[attCount].clearValue      = g.clearColor;
         ++attCount;
     }
-    if (g.frameInScene && g.motionPass && (flags & (VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH))) {
+    if (InScenePass() && g.motionPass && (flags & (VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH))) {
         // The temporal AA motion belongs to the surfaces being cleared.
         atts[attCount].aspectMask      = VK_IMAGE_ASPECT_COLOR_BIT;
         atts[attCount].colorAttachment = 1;
@@ -2322,6 +2502,7 @@ static int PresentImpl(void)
     // Nothing was drawn since the last Present: still put out a cleared frame.
     if (!g.frameOpen && !BeginFrame()) return 0;
 
+    LeaveRenderTarget();
     if (g.frameInScene) CompositeScene();
 
     VkCommandBuffer cmd = g.frameCmd;

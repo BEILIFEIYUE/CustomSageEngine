@@ -335,6 +335,7 @@ void DumpUpload(const TextureData& t, UINT level, UINT w, UINT h, const unsigned
 void UploadLevel(TextureData& t, UINT level)
 {
     if (!t.vk || level >= t.levels) return;
+    if (t.usage & (GFXUSAGE_RENDERTARGET | GFXUSAGE_DEPTHSTENCIL)) return;   // (drawn on the GPU)
     const UINT w = LevelDim(t.width, level), h = LevelDim(t.height, level);
     const std::vector<unsigned char>& data = t.mips[level];
     const bool direct = t.format == GFXFMT_A8R8G8B8 || (IsDXT(t.format) && VK8_SupportsBC());
@@ -402,6 +403,28 @@ bool g_renderToBackBuffer = true;
 // ---------------------------------------------------------------------------
 // formats
 // ---------------------------------------------------------------------------
+static bool IsRenderTargetFormat(GFXFORMAT format)
+{
+    switch (format) {
+        case GFXFMT_A8R8G8B8: case GFXFMT_X8R8G8B8: case GFXFMT_R5G6B5:
+        case GFXFMT_X1R5G5B5: case GFXFMT_A1R5G5B5: case GFXFMT_A4R4G4B4:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool IsDepthFormat(GFXFORMAT format)
+{
+    switch (format) {
+        case GFXFMT_D16: case GFXFMT_D24S8: case GFXFMT_D24X8: case GFXFMT_D32:
+        case GFXFMT_D15S1: case GFXFMT_D24X4S4:
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool TextureFormatSupported(GFXFORMAT format)
 {
     return PixelBytes(format) != 0 || IsDXT(format);
@@ -418,9 +441,9 @@ HRESULT CheckDeviceFormat(DWORD usage, GFXRESOURCETYPE type, GFXFORMAT format)
                 return GFXERR_NOTAVAILABLE;
         }
     }
-    // Render-to-texture is not implemented yet; saying so makes the engine
-    // switch the effects that need it off instead of drawing them wrongly.
-    if (usage & GFXUSAGE_RENDERTARGET) return GFXERR_NOTAVAILABLE;
+    // Render to texture: drawn into in the scene's colour format whatever the
+    // D3D8 format says (what samples it sees the same colours).
+    if (usage & GFXUSAGE_RENDERTARGET) return IsRenderTargetFormat(format) && type == GFXRTYPE_TEXTURE ? GFX_OK : GFXERR_NOTAVAILABLE;
     if (type != GFXRTYPE_TEXTURE && type != GFXRTYPE_SURFACE) return GFXERR_NOTAVAILABLE;
     return TextureFormatSupported(format) ? GFX_OK : GFXERR_NOTAVAILABLE;
 }
@@ -433,8 +456,28 @@ HRESULT CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, GFXFORM
 {
     if (!out) return GFXERR_INVALIDCALL;
     *out = nullptr;
+    if (usage & (GFXUSAGE_RENDERTARGET | GFXUSAGE_DEPTHSTENCIL)) {
+        // Render to texture: one level, drawn on the GPU (no system memory copy is
+        // uploaded); a depth texture is a depth buffer for drawing into textures.
+        const bool depth = (usage & GFXUSAGE_DEPTHSTENCIL) != 0;
+        if (width == 0 || height == 0 || !(depth ? IsDepthFormat(format) : IsRenderTargetFormat(format)))
+            return GFXERR_NOTAVAILABLE;
+        if (!VK8_IsReady()) return GFXERR_NOTAVAILABLE;
+        GfxTexture* t = new (std::nothrow) GfxTexture();
+        if (!t) return E_OUTOFMEMORY;
+        if (!InitTextureData(t->tex_, width, height, 1, usage, format, GFXPOOL_DEFAULT)) {
+            t->Release();
+            return E_OUTOFMEMORY;
+        }
+        t->tex_.vk = depth ? VK8_CreateDepthTarget(width, height) : VK8_CreateRenderTarget(width, height);
+        if (!t->tex_.vk) {
+            t->Release();
+            return GFXERR_OUTOFVIDEOMEMORY;
+        }
+        *out = t;
+        return GFX_OK;
+    }
     if (width == 0 || height == 0 || !TextureFormatSupported(format)) return GFXERR_INVALIDCALL;
-    if (usage & GFXUSAGE_RENDERTARGET) return GFXERR_NOTAVAILABLE;
 
     GfxTexture* t = new (std::nothrow) GfxTexture();
     if (!t) return E_OUTOFMEMORY;
@@ -608,14 +651,36 @@ HRESULT GetDepthStencilSurface(GfxSurface** out)
 
 HRESULT SetRenderTarget(GfxSurface* target, GfxSurface* depth)
 {
-    (void)depth;
-    // Until render-to-texture exists, draws aimed at anything but the back
-    // buffer are dropped so they cannot scribble over the screen.
+    // The back buffer, or a texture made as a render target (its top level).
+    // Anything else (a stand-alone render target surface, a level below the top)
+    // cannot be drawn into: its draws are dropped so they cannot scribble over
+    // the screen.
     SurfaceData* s = DataOf(target);
-    g_renderToBackBuffer = !s || s->kind == SurfaceData::BackBuffer;
+    if (!s || s->kind == SurfaceData::BackBuffer) {
+        if (VK8_IsReady()) VK8_SetRenderTarget(0, 0);
+        g_renderToBackBuffer = true;
+        ResetViewport(0, 0);
+        return GFX_OK;
+    }
+    const bool texture = s->tex && s->tex->vk && (s->tex->usage & GFXUSAGE_RENDERTARGET) && s->level == 0;
+    if (!texture || !VK8_IsReady()) {
+        VK8_SetRenderTarget(0, 0);
+        g_renderToBackBuffer = false;
+        return texture ? GFX_OK : GFXERR_INVALIDCALL;
+    }
+    // depth: a depth texture; the device's depth buffer (shared, as D3D8 does,
+    // when the sizes match); none (then one of the target's size)
+    SurfaceData* d = DataOf(depth);
+    VK8_Texture z = 0;
+    if (d && d->tex && d->tex->vk && (d->tex->usage & GFXUSAGE_DEPTHSTENCIL)) z = d->tex->vk;
+    else if (d && d->kind == SurfaceData::DepthStencil) z = VK8_MAIN_DEPTH;
+    g_renderToBackBuffer = VK8_SetRenderTarget(s->tex->vk, z) != 0;
+    if (!g_renderToBackBuffer) return GFXERR_INVALIDCALL;
+    ResetViewport(s->tex->width, s->tex->height);
     return GFX_OK;
 }
 
+// Draws go somewhere they can be drawn: the back buffer or a render target texture.
 bool DrawingToBackBuffer() { return g_renderToBackBuffer; }
 
 // ---------------------------------------------------------------------------

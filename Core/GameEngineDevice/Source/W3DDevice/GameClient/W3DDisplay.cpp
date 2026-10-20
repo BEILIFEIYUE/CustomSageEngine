@@ -938,6 +938,26 @@ void W3DDisplay::setRenderOption( const char *name, const char *value )
 		GfxSetFrameGeneration(frameGenerationFromString(choice));
 	else if (option.compareNoCase("LowLatency") == 0)
 		GfxSetLowLatency(lowLatencyFromString(choice));
+	else if (option.compareNoCase("ViewFilter") == 0 && TheTacticalView)
+	{
+		// (tests only: the screen filters that draw the scene into a texture -- "bw", "motionblur", "none")
+		if (choice.compareNoCase("bw") == 0)
+		{
+			TheTacticalView->setViewFilterMode(FM_VIEW_BW_BLACK_AND_WHITE);
+			TheTacticalView->setViewFilter(FT_VIEW_BW_FILTER);
+			TheTacticalView->setFadeParameters(1, 1);
+		}
+		else if (choice.compareNoCase("motionblur") == 0)
+		{
+			TheTacticalView->setViewFilterMode(FM_VIEW_MB_PAN_ALPHA);
+			TheTacticalView->setViewFilter(FT_VIEW_MOTION_BLUR_FILTER);
+		}
+		else
+		{
+			TheTacticalView->setViewFilterMode(FM_NULL_MODE);
+			TheTacticalView->setViewFilter(FT_NULL_FILTER);
+		}
+	}
 }
 
 //=============================================================================

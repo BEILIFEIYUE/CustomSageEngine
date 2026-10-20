@@ -115,7 +115,8 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
     const VK8_RenderState& r = d.state;
     h = Mix(h, r.cullMode | r.fillMode << 4 | r.zEnable << 8 | r.zWriteEnable << 12 | r.zFunc << 16 | (uint64_t)r.colorWriteMask << 24);
     h = Mix(h, r.alphaBlendEnable | r.srcBlend << 4 | r.destBlend << 12 | r.blendOp << 20);
-    h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(g.frameInScene && g.motionPass) << 8);
+    h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(InScenePass() && g.motionPass) << 8 |
+               (uint64_t)(g.rtColor && g.rtColor->format != g.swapchainFormat) << 9);
     return h;
 }
 
@@ -205,7 +206,7 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
     const VkPipelineColorBlendAttachmentState attachments[2] = { blend, {} };
     VkPipelineColorBlendStateCreateInfo cb = {};
     cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    cb.attachmentCount = (g.frameInScene && g.motionPass) ? 2u : 1u;
+    cb.attachmentCount = (InScenePass() && g.motionPass) ? 2u : 1u;
     cb.pAttachments    = attachments;
 
     const VkDynamicState dynamics[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
@@ -401,10 +402,11 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
 
     // viewport (as in vk8_draw.cpp: D3D clips to the viewport)
     unsigned vx = d->viewport.x, vy = d->viewport.y, vw = d->viewport.width, vh = d->viewport.height;
-    if (vw == 0 || vh == 0) { vx = 0; vy = 0; vw = g.extent.width; vh = g.extent.height; }
-    if (vx >= g.extent.width || vy >= g.extent.height) { ++g.droppedDraws; return 0; }
-    if (vx + vw > g.extent.width)  vw = g.extent.width - vx;
-    if (vy + vh > g.extent.height) vh = g.extent.height - vy;
+    const VkExtent2D pass = PassExtent();
+    if (vw == 0 || vh == 0) { vx = 0; vy = 0; vw = pass.width; vh = pass.height; }
+    if (vx >= pass.width || vy >= pass.height) { ++g.droppedDraws; return 0; }
+    if (vx + vw > pass.width)  vw = pass.width - vx;
+    if (vy + vh > pass.height) vh = pass.height - vy;
     float minZ = std::min(std::max(d->viewport.minZ, 0.0f), 1.0f);
     float maxZ = std::min(std::max(d->viewport.maxZ, 0.0f), 1.0f);
     if (maxZ < minZ) maxZ = minZ;
@@ -448,7 +450,7 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     uint32_t nw = 1;
     for (unsigned i = 0; i < p.samplerCount; ++i) {
         const VK8_ProgramSampler& s = d->samplers[i];
-        Texture* t = TextureFromHandle(s.texture);
+        Texture* t = SampledTexture(TextureFromHandle(s.texture));
         if (p.samplerKinds[i] == VK8_SAMPLER_CUBE) {
             t = g.greyCube;     // cube textures are not supported by VK8_CreateTexture yet
         } else if (p.samplerKinds[i] != VK8_SAMPLER_2D) {
@@ -490,7 +492,7 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     VkViewport vp = {};
     vp.x = (float)vx * sx; vp.y = (float)vy * sy; vp.width = (float)vw * sx; vp.height = (float)vh * sy;
     vp.minDepth = minZ; vp.maxDepth = maxZ;
-    if (g.frameInScene) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
+    if (InScenePass()) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D scissor = TargetRect((int)vx, (int)vy, (int)(vx + vw), (int)(vy + vh));
     g_api.CmdSetScissor(cmd, 0, 1, &scissor);
@@ -552,6 +554,9 @@ extern "C" const VK8_ProgramApi* VK8_GetProgramApi(void)
         api.CreateBuffer   = VK8_CreateBuffer;
         api.UploadBuffer   = VK8_UploadBuffer;
         api.DestroyBuffer  = VK8_DestroyBuffer;
+        api.CreateRenderTarget = VK8_CreateRenderTarget;
+        api.CreateDepthTarget  = VK8_CreateDepthTarget;
+        api.SetRenderTarget    = VK8_SetRenderTarget;
         api.size           = sizeof(api);
     }
     return &api;

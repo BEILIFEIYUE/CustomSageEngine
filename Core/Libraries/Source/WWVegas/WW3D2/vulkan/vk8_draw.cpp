@@ -147,7 +147,9 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
     k.normalOffset   = (uint16_t)L.normalOffset;
     k.boneOffset     = c.blendMatrixCount ? (uint16_t)L.boneIndexOffset : 0;
     k.samples        = (uint8_t)g.passSamples;
-    k.motion         = (g.frameInScene && g.motionPass) ? 1 : 0;
+    k.motion         = (InScenePass() && g.motionPass) ? 1 : 0;
+    // (a render target made before the swapchain changed format)
+    k.pad            = (g.rtColor && g.rtColor->format != g.swapchainFormat) ? 1 : 0;
     for (int i = 0; i < VK8_MAX_TEXCOORDS; ++i) {
         k.texCoordOffset[i] = (int16_t)L.texCoordOffset[i];
         k.texCoordSize[i]   = L.texCoordOffset[i] >= 0 ? (uint8_t)L.texCoordSize[i] : 0;
@@ -731,7 +733,7 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     VkSampler   samplers[VK8_MAX_STAGES];
     bool        textured[VK8_MAX_STAGES];
     for (int s = 0; s < VK8_MAX_STAGES; ++s) {
-        Texture* t = TextureFromHandle(c->stages[s].texture);
+        Texture* t = SampledTexture(TextureFromHandle(c->stages[s].texture));
         textured[s] = t != nullptr;
         views[s]    = (t ? t : g.whiteTexture)->view;
         samplers[s] = GetSampler(c->stages[s]);
@@ -742,10 +744,12 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     // D3D8 clips to the viewport, so the scissor is the viewport rectangle.
     unsigned vx = c->viewport.x, vy = c->viewport.y;
     unsigned vw = c->viewport.width, vh = c->viewport.height;
-    if (vw == 0 || vh == 0) { vx = 0; vy = 0; vw = g.extent.width; vh = g.extent.height; }
-    if (vx >= g.extent.width || vy >= g.extent.height) { ++g.droppedDraws; return 0; }
-    if (vx + vw > g.extent.width)  vw = g.extent.width - vx;
-    if (vy + vh > g.extent.height) vh = g.extent.height - vy;
+    // (in pixels of what is drawn into: the window, or a render target)
+    const VkExtent2D pass = PassExtent();
+    if (vw == 0 || vh == 0) { vx = 0; vy = 0; vw = pass.width; vh = pass.height; }
+    if (vx >= pass.width || vy >= pass.height) { ++g.droppedDraws; return 0; }
+    if (vx + vw > pass.width)  vw = pass.width - vx;
+    if (vy + vh > pass.height) vh = pass.height - vy;
     float minZ = std::min(std::max(c->viewport.minZ, 0.0f), 1.0f);
     float maxZ = std::min(std::max(c->viewport.maxZ, 0.0f), 1.0f);
     if (maxZ < minZ) maxZ = minZ;
@@ -759,7 +763,7 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     const VkDeviceSize mbytes = (VkDeviceSize)blendCount * 64;
     const VkDeviceSize moff   = AlignUp(ioff + ibytes, 16);
     // The motion is only drawn while the scene has a motion target (temporal AA).
-    const unsigned     motion = g.frameInScene && g.motionPass && L.positionType != VK8_POSITION_XYZRHW
+    const unsigned     motion = InScenePass() && g.motionPass && L.positionType != VK8_POSITION_XYZRHW
                                 ? (c->motion == VK8_MOTION_BLEND ? (blendCount && c->prevBlendMatrices ? VK8_MOTION_BLEND : 0u)
                                                                  : (c->motion == VK8_MOTION_TRANSFORM ? VK8_MOTION_TRANSFORM : 0u))
                                 : 0u;
@@ -820,7 +824,7 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     vp.minDepth = minZ; vp.maxDepth = maxZ;
     // Temporal AA: the scene moves by a sub-pixel offset every frame.  Vertices
     // already in window pixels (XYZRHW) are screen overlays and stay put.
-    if (g.frameInScene && L.positionType != VK8_POSITION_XYZRHW) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
+    if (InScenePass() && L.positionType != VK8_POSITION_XYZRHW) { vp.x += g.jitter[0]; vp.y += g.jitter[1]; }
     g_api.CmdSetViewport(cmd, 0, 1, &vp);
 
     VkRect2D scissor = TargetRect((int)vx, (int)vy, (int)(vx + vw), (int)(vy + vh));

@@ -131,6 +131,8 @@ void DestroyBufferNow(GpuBuffer* b)
 void DestroyTextureNow(Texture* t)
 {
     if (!t) return;
+    DestroyTextureNow(t->ownDepth);     // (a colour target's own depth buffer goes with it)
+    if (t->attachView != VK_NULL_HANDLE) g_api.DestroyImageView(g.device, t->attachView, nullptr);
     if (t->view != VK_NULL_HANDLE)  g_api.DestroyImageView(g.device, t->view, nullptr);
     if (t->image != VK_NULL_HANDLE) g_api.DestroyImage(g.device, t->image, nullptr);
     if (t->memory != VK_NULL_HANDLE) FreeToBlocks(t->memory, t->offset, t->size);
@@ -277,6 +279,7 @@ Texture* CreateTextureImpl(unsigned width, unsigned height, unsigned levels, uns
 int UploadImpl(Texture* t, unsigned level, const void* data, size_t bytes)
 {
     if (!t || !data || level >= t->levels) return 0;
+    if (t->renderTarget) return 0;      // (its pixels are drawn on the GPU)
     const VkDeviceSize need = LevelBytes(*t, level);
     if (bytes < need) {
         SetError("texture upload: level %u needs %llu bytes, got %llu",
@@ -370,6 +373,100 @@ Texture* CreateSolidCube(float r, float gr, float b, float a)
     g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &colour, 1, &faces);
     ImageBarrier(cmd, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 6,
                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
+    return t;
+}
+
+// Render to texture: a colour target (the scene's format, one level) or a depth
+// target (the depth buffer's format).  Both rest in SHADER_READ_ONLY_OPTIMAL (a
+// depth target whose format cannot be sampled: as a depth attachment) and are
+// cleared (colour: transparent black, depth: 1).
+Texture* CreateTargetImpl(unsigned width, unsigned height, bool depth)
+{
+    if (width == 0 || height == 0 || width > 16384 || height > 16384) return nullptr;
+    Texture* t = new Texture();
+    t->format       = depth ? g.depthFormat : g.sceneFormat;
+    t->width        = width;
+    t->height       = height;
+    t->levels       = 1;
+    t->renderTarget = !depth;
+    t->depthTarget  = depth;
+    const bool stencil = depth && g.depthFormat != VK_FORMAT_D32_SFLOAT;
+    const bool sampled = !depth || g.depthSampleable;
+    const VkImageAspectFlags aspects = depth ? (VkImageAspectFlags)(VK_IMAGE_ASPECT_DEPTH_BIT |
+                                               (stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : 0u))
+                                             : (VkImageAspectFlags)VK_IMAGE_ASPECT_COLOR_BIT;
+
+    VkImageCreateInfo ici = {};
+    ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType     = VK_IMAGE_TYPE_2D;
+    ici.format        = t->format;
+    ici.extent        = { width, height, 1 };
+    ici.mipLevels     = 1;
+    ici.arrayLayers   = 1;
+    ici.samples       = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage         = (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
+                        (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u) |
+                        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (t->format == VK_FORMAT_UNDEFINED || g_api.CreateImage(g.device, &ici, nullptr, &t->image) != VK_SUCCESS) {
+        SetError("vkCreateImage failed (%s target %ux%u)", depth ? "depth" : "colour", width, height);
+        delete t;
+        return nullptr;
+    }
+    VkMemoryRequirements req = {};
+    g_api.GetImageMemoryRequirements(g.device, t->image, &req);
+    if (!AllocateFromBlocks(req, &t->memory, &t->offset) ||
+        g_api.BindImageMemory(g.device, t->image, t->memory, t->offset) != VK_SUCCESS) {
+        g_api.DestroyImage(g.device, t->image, nullptr);
+        if (t->memory) FreeToBlocks(t->memory, t->offset, req.size);
+        delete t;
+        return nullptr;
+    }
+    t->size = req.size;
+
+    VkImageViewCreateInfo vci = {};
+    vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vci.image    = t->image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format   = t->format;
+    vci.subresourceRange.aspectMask = aspects;
+    vci.subresourceRange.levelCount = 1;
+    vci.subresourceRange.layerCount = 1;
+    VkImageView* attach = depth ? &t->attachView : &t->view;
+    if (g_api.CreateImageView(g.device, &vci, nullptr, attach) != VK_SUCCESS) {
+        DestroyTextureNow(t);
+        return nullptr;
+    }
+    if (depth && sampled) {
+        // sampled: the depth aspect alone
+        vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        if (g_api.CreateImageView(g.device, &vci, nullptr, &t->view) != VK_SUCCESS) {
+            DestroyTextureNow(t);
+            return nullptr;
+        }
+    }
+
+    VkCommandBuffer cmd = BeginUpload();
+    if (!cmd) { DestroyTextureNow(t); return nullptr; }
+    ImageBarrier(cmd, t->image, aspects, 0, 1, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageSubresourceRange range = {};
+    range.aspectMask = aspects;
+    range.levelCount = 1;
+    range.layerCount = 1;
+    if (depth) {
+        VkClearDepthStencilValue one = { 1.0f, 0 };
+        g_api.CmdClearDepthStencilImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &one, 1, &range);
+    } else {
+        VkClearColorValue black = {};
+        g_api.CmdClearColorImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+    }
+    ImageBarrier(cmd, t->image, aspects, 0, 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, TargetRestLayout(*t),
                  VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     if (!SubmitUploadAndWait()) { DestroyTextureNow(t); return nullptr; }
@@ -492,7 +589,7 @@ VkSampler vk8::GetSampler(const VK8_TextureStage& s)
     float bias = s.mipLodBias;
     // Render scale: the scene's textures are sampled as at the window's size (the
     // upscaling brings the detail back); the interface's are not affected.
-    if (g.frameInScene && g.frameScaled) bias += std::log2(TargetScaleX());
+    if (InScenePass() && g.frameScaled) bias += std::log2(TargetScaleX());
     uint32_t biasBits;
     std::memcpy(&biasBits, &bias, sizeof(biasBits));
 
@@ -560,6 +657,39 @@ extern "C" VK8_Texture VK8_CreateTexture(unsigned width, unsigned height, unsign
         t = CreateTextureImpl(width, height, levels, format);
     }
     VK8_SEH_EXCEPT("VK8_CreateTexture") {
+        t = nullptr;
+    }
+    return t ? RegisterTexture(t) : 0;
+}
+
+Texture* vk8::OwnDepthTarget(Texture* color)
+{
+    if (!color || !color->renderTarget) return nullptr;
+    if (!color->ownDepth) color->ownDepth = CreateTargetImpl(color->width, color->height, true);
+    return color->ownDepth;
+}
+
+extern "C" VK8_Texture VK8_CreateRenderTarget(unsigned width, unsigned height)
+{
+    if (!g.ready) return 0;
+    Texture* t = nullptr;
+    VK8_SEH_TRY {
+        t = CreateTargetImpl(width, height, false);
+    }
+    VK8_SEH_EXCEPT("VK8_CreateRenderTarget") {
+        t = nullptr;
+    }
+    return t ? RegisterTexture(t) : 0;
+}
+
+extern "C" VK8_Texture VK8_CreateDepthTarget(unsigned width, unsigned height)
+{
+    if (!g.ready) return 0;
+    Texture* t = nullptr;
+    VK8_SEH_TRY {
+        t = CreateTargetImpl(width, height, true);
+    }
+    VK8_SEH_EXCEPT("VK8_CreateDepthTarget") {
         t = nullptr;
     }
     return t ? RegisterTexture(t) : 0;

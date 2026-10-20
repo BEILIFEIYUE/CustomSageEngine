@@ -858,6 +858,46 @@ static int RunPhase4(HWND hwnd)
     GFXRECT rect = { 240, 120, 272, 152 };
     dev->Clear(1, &rect, GFXCLEAR_TARGET, kGreen, 1.0f, 0);
 
+    // J. Render to texture, in the middle of the scene: a 64x64 target cleared
+    //    blue, a red quad in its top-left quarter, a near green and a far red quad
+    //    with depth (its own depth buffer: the device's is another size) in the
+    //    bottom half; then back to the back buffer, the target drawn as a texture,
+    //    and one more quad to show the scene goes on.
+    Check(d3d->CheckDeviceFormat(0, GFXDEVTYPE_HAL, GFXFMT_X8R8G8B8, GFXUSAGE_RENDERTARGET, GFXRTYPE_TEXTURE,
+                                 GFXFMT_A8R8G8B8) == GFX_OK, "CheckDeviceFormat accepts A8R8G8B8 render targets");
+    GfxTexture* target = nullptr;
+    GfxSurface *targetLevel = nullptr, *backBuffer = nullptr, *depthBuffer = nullptr;
+    dev->CreateTexture(64, 64, 1, GFXUSAGE_RENDERTARGET, GFXFMT_A8R8G8B8, GFXPOOL_DEFAULT, &target);
+    if (target) target->GetSurfaceLevel(0, &targetLevel);
+    dev->GetRenderTarget(&backBuffer);
+    dev->GetDepthStencilSurface(&depthBuffer);
+    const bool rtMade = target && targetLevel && backBuffer && depthBuffer;
+    Check(rtMade, "J: render target texture made");
+    if (rtMade) {
+        Check(SUCCEEDED(dev->SetRenderTarget(targetLevel, depthBuffer)), "J: SetRenderTarget to the texture");
+        GFXVIEWPORT vp = {};
+        dev->GetViewport(&vp);
+        Check(vp.Width == 64 && vp.Height == 64, "J: the viewport is the whole target");
+        dev->Clear(0, nullptr, GFXCLEAR_TARGET | GFXCLEAR_ZBUFFER, kBlue, 1.0f, 0);
+        DrawQuad(dev, 0, 0, 32, 32, 0.5f, kRed);
+        dev->SetRenderState(GFXRS_ZENABLE, GFXZB_TRUE);
+        dev->SetRenderState(GFXRS_ZWRITEENABLE, TRUE);
+        DrawQuad(dev, 32, 32, 32, 32, 0.2f, kGreen);
+        DrawQuad(dev, 0, 32, 64, 32, 0.8f, kRed);
+        dev->SetRenderState(GFXRS_ZENABLE, GFXZB_FALSE);
+        Check(SUCCEEDED(dev->SetRenderTarget(backBuffer, depthBuffer)), "J: SetRenderTarget back to the back buffer");
+        dev->SetTexture(0, target);
+        dev->SetTextureStageState(0, GFXTSS_COLOROP, GFXTOP_SELECTARG1);
+        dev->SetTextureStageState(0, GFXTSS_COLORARG1, GFXTA_TEXTURE);
+        DrawQuad(dev, 440, 20, 64, 64, 0.5f, 0xFFFFFFFFu);
+        dev->SetTexture(0, nullptr);
+        dev->SetTextureStageState(0, GFXTSS_COLORARG1, GFXTA_DIFFUSE);
+        DrawQuad(dev, 520, 20, 16, 16, 0.5f, kGreen);
+    }
+    if (targetLevel) targetLevel->Release();
+    if (backBuffer) backBuffer->Release();
+    if (depthBuffer) depthBuffer->Release();
+
     dev->EndScene();
     capture();
     Pump();
@@ -885,12 +925,20 @@ static int RunPhase4(HWND hwnd)
         CheckPixel(146, 126, kClear, "H: stencil: rejected elsewhere");
         CheckPixel(256, 136, kGreen, "I: Clear with a rectangle");
         CheckPixel(280, 136, kClear, "I: ...and only inside it");
+        if (rtMade) {
+            CheckPixel(448, 28, kRed,   "J: render to texture: the quad drawn into the target");
+            CheckPixel(496, 28, kBlue,  "J: render to texture: the target's clear");
+            CheckPixel(496, 76, kGreen, "J: render to texture: depth test inside the target (near quad)");
+            CheckPixel(448, 76, kRed,   "J: render to texture: depth test inside the target (far quad)");
+            CheckPixel(528, 28, kGreen, "J: the scene goes on after the target");
+        }
         if (SaveCaptureBmp("vk8_smoketest_phase4.bmp", w, h)) Say("     frame saved    : vk8_smoketest_phase4.bmp\n");
     } else {
         Check(false, "phase 4 frame captured");
     }
 
     dev->SetTexture(0, nullptr);
+    if (target) target->Release();
     GfxTexture* all[] = { quad, r565, dxt1, white, sysmem, video };
     bool released = true;
     for (GfxTexture* t : all) released = released && t->Release() == 0;
