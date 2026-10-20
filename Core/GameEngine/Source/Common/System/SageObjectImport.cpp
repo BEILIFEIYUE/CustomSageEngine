@@ -325,8 +325,14 @@ std::string Importer::specialPower(uint32_t id)
 	float reload = 0;
 	if (sp && sp->data && sp->size >= 36)
 		memcpy(&reload, sp->data + 32, 4);
+	// (R5.9) Money: what using it gives, < 0 costs (the spy's bribe: -1000)
+	int32_t money = 0;
+	if (sp && sp->data && sp->size >= 300)
+		memcpy(&money, sp->data + 296, 4);
 	res.specialPowerIni += "SpecialPower " + name + "\n";
 	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
+	if (money != 0)
+		res.specialPowerIni += "  RA3Money = " + std::to_string(money) + "\n";
 	res.specialPowerIni += "End\n\n";
 	return name;
 }
@@ -2024,6 +2030,84 @@ std::string Importer::object(const Asset &go)
 			if (const Asset *fx = ref(m, "DetachFXList", "FXList"))
 				behaviors += "    DetachFX = " + fxList(*fx) + "\n";
 			behaviors += "  End\n";
+		}
+		else if (m.isType("EjectPassengersSpecialAbilityUpdate"))
+		{
+			// (R5.9) the passengers out one after another: at a place (the Bullfrog's man-cannon) or below it (the
+			// Century bomber's paratroopers): RA3EjectPassengersUpdate
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/EjectPassengersSpecialAbilityUpdate (no template)");
+			else
+			{
+				behaviors += "  Behavior = RA3EjectPassengersUpdate ModuleTag_RA3Eject\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				const float range = m.getFloat("StartAbilityRange", 10000000.0f);
+				behaviors += "    StartAbilityRange = " + num(range >= 1000000.0f ? 0.0f : range) + "\n";
+				behaviors += "    TimePerPassenger = " + num(roundf(m.getFloat("TimePerPassenger", 1) * 1000)) + "\n";
+				behaviors += "    Speed = " + num(m.getFloat("Speed", 10)) + "\n";
+				behaviors += "    Height = " + num(m.getFloat("Height", 100)) + "\n";
+				if (const Asset *fx = ref(m, "EjectionFX", "FXList"))
+					behaviors += "    EjectionFX = " + fxList(*fx) + "\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("ReconstituteStateSpecialAbility"))
+		{
+			// (R5.9) Tanya's time belt, with the StoreCurrentStateUpdate it reads: RA3TimeBeltUpdate
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			float interval = 0.25f, maxTime = 5.0f;
+			for (const TokenObject &other : t.list("Behaviors"))
+				if (other.isType("StoreCurrentStateUpdate"))
+				{
+					interval = other.getFloat("SleepTime", 0.25f);
+					maxTime = other.getFloat("MaxTime", 5.0f);
+				}
+			if (!spId)
+				res.skipped.push_back("Behaviors/ReconstituteStateSpecialAbility (no template)");
+			else
+			{
+				behaviors += "  Behavior = RA3TimeBeltUpdate ModuleTag_RA3TimeBelt\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    SnapshotInterval = " + num(roundf(std::max(interval, 0.034f) * 1000)) + "\n";
+				behaviors += "    MaxTime = " + num(roundf(maxTime * 1000)) + "\n";
+				behaviors += "    TimeStepsBack = " + num(roundf(m.getFloat("TimeStepsBack") * 1000)) + "\n";
+				if (const Asset *fx = ref(m, "LeavePositionFX", "FXList"))
+					behaviors += "    LeaveFX = " + fxList(*fx) + "\n";
+				if (const Asset *fx = ref(m, "ReturnPositionFX", "FXList"))
+					behaviors += "    ReturnFX = " + fxList(*fx) + "\n";
+				if (const Asset *am = ref(m, "PostReconstituteAttributeModifier", "AttributeModifier"))
+					behaviors += std::string("    Modifier = ") + am->instanceName() + "\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("StoreCurrentStateUpdate"))
+		{
+			// (R5.9) with ReconstituteStateSpecialAbility
+		}
+		else if (m.isType("DominateEnemySpecialPower"))
+		{
+			// (R5.9) the spy's bribe: once unpacked, the objects around it that AttributeModifierAffects takes become
+			// its owner's (DominateRadius): RA3SpecialAbilityUpdate without a weapon
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/DominateEnemySpecialPower (no template)");
+			else
+			{
+				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				const float range = m.getFloat("StartAbilityRange", 10000000.0f);
+				behaviors += "    StartAbilityRange = " + num(range > 0.0f ? range : 10000000.0f) + "\n";
+				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				behaviors += "    DominateRadius = " + num(m.getFloat("DominateRadius")) + "\n";
+				const TokenObject f = m.object("AttributeModifierAffects");
+				behaviors += "    DominateFilter = " + (f.valid() ? objectFilter(f) : std::string("ANY ENEMIES")) + "\n";
+				if (const Asset *fx = ref(m, "DominatedFX", "FXList"))
+					behaviors += "    DominatedFX = " + fxList(*fx) + "\n";
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("SpecialAbilityUpdate"))
 		{

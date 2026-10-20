@@ -24,6 +24,8 @@
 // on: TriggerStatus) and fires its special weapon once, if it has one (at the target, the place, or where it stands);
 // then packs (PackTime, busy at least BusyTime) and clears the statuses ExitClearStatus. Yuriko's psychic blast,
 // Natasha's pilot snipe, the war bear's roar (a weapon); the Imperial Warrior's banzai, the Shinobi's smoke bomb (none).
+// (Red Alert 3's DominateEnemySpecialPower) DominateRadius: when it triggers, the objects within it that DominateFilter
+// takes become its owner's (the spy's bribe), DominatedFX on each.
 //
 //   Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility1
 //     SpecialPowerTemplate = RA3_SpecialPower_PilotSnipe
@@ -36,6 +38,9 @@
 //     TriggerSound = SOV_Sickle_MoveLeapMS
 //     TriggerStatus = UNATTACKABLE                    ; Red Alert 3's names (RA3WeaponStatuses), and the engine's
 //     ExitClearStatus = UNATTACKABLE
+//     DominateRadius = 65                             ; (the spy's bribe)
+//     DominateFilter = ANY ENEMIES +VEHICLE +INFANTRY
+//     DominatedFX = FX_AlliedBribeHit
 //   End
 // ---------------------------------------------------------------------------
 
@@ -43,9 +48,11 @@
 
 #include "Common/ModelState.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
+class FXList;
 class SpecialPowerTemplate;
 class WeaponTemplate;
 
@@ -63,6 +70,9 @@ public:
 	AsciiString m_triggerSound;
 	std::vector<AsciiString> m_triggerStatus;	///< on when it triggers
 	std::vector<AsciiString> m_exitClearStatus;	///< off when it is done
+	Real m_dominateRadius = 0.0f;
+	WeaponObjectFilter m_dominateFilter;
+	const FXList *m_dominatedFX = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

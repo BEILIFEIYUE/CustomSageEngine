@@ -500,10 +500,32 @@ Bool SpecialPowerModule::initiateIntentToDoSpecialPower( const Object *targetObj
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.9): whether its owner has what it costs (SpecialPowerTemplate::getRA3Money) */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3CanAfford() const
+{
+	const Int money = getSpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();
+	if (money >= 0 || !getObject()->getControllingPlayer())
+		return TRUE;
+	return getObject()->getControllingPlayer()->getMoney()->countMoney() >= (UnsignedInt)-money;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 {
 	aboutToDoSpecialPower( location );	// do BEFORE recharge
+
+	// OpenCNC (Red Alert 3, R5.9): what it costs (the spy's bribe)
+	const Int money = getSpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();
+	if (money != 0 && getObject()->getControllingPlayer())
+	{
+		Money *purse = getObject()->getControllingPlayer()->getMoney();
+		if (money < 0)
+			purse->withdraw((UnsignedInt)-money);
+		else
+			purse->deposit((UnsignedInt)money);
+	}
 
 	// OpenCNC (Red Alert 3, R5.9): its attribute modifier on itself (the Imperial Warrior's banzai, the Tsunami tank's
 	// nano armor, the King Oni's charge)
@@ -701,7 +723,7 @@ void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled()) {
+	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
 		return;
 	}
 
@@ -723,7 +745,7 @@ void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled()) {
+	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
 		return;
 	}
 
@@ -745,7 +767,7 @@ void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt comman
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled()) {
+	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
 		return;
 	}
 
@@ -773,7 +795,7 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled()) {
+	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
 		return;
 	}
 

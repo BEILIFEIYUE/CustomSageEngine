@@ -1,0 +1,270 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3EjectPassengersUpdate.cpp -- Red Alert 3's EjectPassengersSpecialAbilityUpdate (RA3EjectPassengersUpdate.h, R5.9)
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "Common/SpecialPower.h"
+#include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3EjectPassengersUpdate.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+
+#include <cmath>
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_specialPowerTemplate) },
+		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_startAbilityRange) },
+		{ "TimePerPassenger", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_timePerPassenger) },
+		{ "Speed", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_speed) },
+		{ "Height", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_height) },
+		{ "EjectionFX", INI::parseFXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3EjectPassengersUpdate::RA3EjectPassengersUpdate( Thing *thing, const ModuleData *moduleData )
+	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_targeted(FALSE), m_nextEject(0), m_ejected(0),
+	  m_moving(FALSE)
+{
+	m_targetPos.zero();
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3EjectPassengersUpdate::~RA3EjectPassengersUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Its special power: at a place (the man-cannon), or none (below it). Only with passengers. */
+//-------------------------------------------------------------------------------------------------
+Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
+{
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	Object *obj = getObject();
+	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
+		return FALSE;
+	ContainModuleInterface *contain = obj->getContain();
+	if (!contain || contain->getContainCount() == 0)
+		return FALSE;
+	m_targeted = targetObj != nullptr || targetPos != nullptr;
+	m_targetPos = targetObj ? *targetObj->getPosition() : targetPos ? *targetPos : *obj->getPosition();
+	m_state = m_targeted && d->m_startAbilityRange > 0.0f ? STATE_APPROACH : STATE_EJECTING;
+	m_nextEject = TheGameLogic->getFrame();
+	m_ejected = 0;
+	m_moving = FALSE;
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Out of play while it flies: hidden, held, not to be targeted or chosen, nor bumped into */
+//-------------------------------------------------------------------------------------------------
+static void setFlying( Object *passenger, Bool on )
+{
+	passenger->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
+	if (on)
+	{
+		passenger->setDisabled(DISABLED_HELD);
+		TheGameLogic->deselectObject(passenger, PLAYERMASK_ALL, TRUE);
+	}
+	else
+		passenger->clearDisabled(DISABLED_HELD);
+	if (Drawable *draw = passenger->getDrawable())
+		draw->setDrawableHidden(on);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The next passenger out: to the place (spread around it), or below it */
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::ejectOne()
+{
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	Object *obj = getObject();
+	ContainModuleInterface *contain = obj->getContain();
+	const ContainedItemsList *items = contain ? contain->getContainedItemsList() : nullptr;
+	if (!items || items->empty())
+		return;
+	Object *passenger = items->front();
+	contain->removeFromContain(passenger, TRUE);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// (around the place: each one a little apart; the first in the middle)
+	Coord3D land = m_targeted ? m_targetPos : *obj->getPosition();
+	if (m_ejected > 0)
+	{
+		const Real angle = (Real)m_ejected * 2.4f, r = 12.0f + 4.0f * (Real)(m_ejected % 4);
+		land.x += r * cosf(angle);
+		land.y += r * sinf(angle);
+	}
+	land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
+	// how long it is in the air: the man-cannon's flight at Speed (a Red Alert 3 frame is two of ours); a paratrooper's
+	// fall from Height at about 75 a second
+	UnsignedInt flight;
+	if (m_targeted)
+	{
+		const Real dx = land.x - obj->getPosition()->x, dy = land.y - obj->getPosition()->y;
+		const Real perFrame = d->m_speed > 0.0f ? d->m_speed * 0.5f : 10.0f;
+		flight = (UnsignedInt)(sqrtf(dx * dx + dy * dy) / perFrame) + 1;
+	}
+	else
+		flight = (UnsignedInt)(d->m_height / 2.5f) + 1;
+	if (d->m_ejectionFX)
+		FXList::doFXObj(d->m_ejectionFX, obj);
+	setFlying(passenger, TRUE);
+	Flying f;
+	f.id = passenger->getID();
+	f.landFrame = now + flight;
+	f.landPos = land;
+	m_flying.push_back(f);
+	if (m_ejected == 0)
+		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+			spm->markSpecialPowerTriggered(&m_targetPos);
+	++m_ejected;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
+{
+	passenger->setPosition(&pos);
+	setFlying(passenger, FALSE);
+	if (AIUpdateInterface *ai = passenger->getAI())
+		ai->aiIdle(CMD_FROM_AI);
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3EjectPassengersUpdate::update()
+{
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// those in the air: down when their time comes
+	for (size_t i = 0; i < m_flying.size();)
+	{
+		if (now >= m_flying[i].landFrame)
+		{
+			if (Object *p = TheGameLogic->findObjectByID(m_flying[i].id))
+				if (!p->isEffectivelyDead())
+					land(p, m_flying[i].landPos);
+			m_flying.erase(m_flying.begin() + i);
+		}
+		else
+			++i;
+	}
+	if (m_state == STATE_IDLE)
+		return m_flying.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
+	ContainModuleInterface *contain = obj->getContain();
+	if (obj->isEffectivelyDead() || !contain || contain->getContainCount() == 0)
+	{
+		if (m_moving && obj->getAI() && !obj->isEffectivelyDead())
+			obj->getAI()->aiIdle(CMD_FROM_AI);
+		m_state = STATE_IDLE;
+		return m_flying.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
+	}
+	if (m_state == STATE_APPROACH)
+	{
+		const Real dx = m_targetPos.x - obj->getPosition()->x, dy = m_targetPos.y - obj->getPosition()->y;
+		if (dx * dx + dy * dy > d->m_startAbilityRange * d->m_startAbilityRange)
+		{
+			AIUpdateInterface *ai = obj->getAI();
+			if (!ai)
+			{
+				m_state = STATE_IDLE;
+				return UPDATE_SLEEP_NONE;
+			}
+			if (!m_moving)
+			{
+				Coord3D goal = m_targetPos;
+				ai->aiMoveToPosition(&goal, CMD_FROM_AI);
+				m_moving = TRUE;
+			}
+			return UPDATE_SLEEP_NONE;
+		}
+		if (m_moving && obj->getAI())
+			obj->getAI()->aiIdle(CMD_FROM_AI);
+		m_moving = FALSE;
+		m_state = STATE_EJECTING;
+		m_nextEject = now;
+	}
+	if (m_state == STATE_EJECTING && now >= m_nextEject)
+	{
+		ejectOne();
+		m_nextEject = now + (d->m_timePerPassenger > 0 ? d->m_timePerPassenger : 1);
+		if (contain->getContainCount() == 0)
+			m_state = STATE_IDLE;
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::crc( Xfer *xfer )
+{
+	SpecialPowerUpdateModule::crc( xfer );
+	xfer->xferInt( &m_state );
+	xfer->xferUnsignedInt( &m_nextEject );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: the state, the place, the next one's frame, those in the air */
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SpecialPowerUpdateModule::xfer( xfer );
+	xfer->xferInt( &m_state );
+	xfer->xferBool( &m_targeted );
+	xfer->xferCoord3D( &m_targetPos );
+	xfer->xferUnsignedInt( &m_nextEject );
+	xfer->xferUnsignedInt( &m_ejected );
+	xfer->xferBool( &m_moving );
+	UnsignedShort count = (UnsignedShort)m_flying.size();
+	xfer->xferUnsignedShort( &count );
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_flying.resize(count);
+	for (Flying &f : m_flying)
+	{
+		xfer->xferObjectID( &f.id );
+		xfer->xferUnsignedInt( &f.landFrame );
+		xfer->xferCoord3D( &f.landPos );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::loadPostProcess()
+{
+	SpecialPowerUpdateModule::loadPostProcess();
+}

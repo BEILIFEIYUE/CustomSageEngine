@@ -1,0 +1,47 @@
+# More abilities (R5.9 (6)). The Bullfrog's man-cannon (EjectPassengersSpecialAbilityUpdate: RA3EjectPassengersUpdate)
+# throws its three conscripts one every 0.5 s to a place 400 away (out of play while they fly, at 20 a Red Alert 3 frame);
+# Tanya's time belt (ReconstituteStateSpecialAbility with StoreCurrentStateUpdate: RA3TimeBeltUpdate) takes her back
+# to where she was and her health then (at most 5 s back); the spy's bribe (DominateEnemySpecialPower) costs 1000 and
+# makes the enemy tank next to it (within 65) ours, not the one further off.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn bf me SovietAntiAirShip near start -420 -100 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near bf -60 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near bf -60 30 facing 0
+0: spawn c3 me SovietAntiInfantryInfantry near bf -60 -30 facing 0
+0: spawn ty me AlliedCommandoTech1 near start -420 -400 facing 0
+0: spawn sp me AlliedInfiltrationInfantry near start -420 -650 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near sp 50 0 facing 180
+0: spawn e2 enemy SovietAntiVehicleVehicleTech1 near sp 200 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: e1 stop
+6: e2 stop
+8: c1 enter bf
+8: c2 enter bf
+8: c3 enter bf
+40: expect bf passengers = 3
+# the man-cannon
+45: bf ability RA3_SpecialPower_EjectPassengers near bf 0 400
+150: expect bf passengers = 0
+150: expect c1 outside
+150: expect c1 distance bf > 330
+150: expect c3 distance bf > 330
+150: expect c2 alive
+every 30: report bf c1 c2 c3 ty sp e1 e2
+# the time belt: from where she was at the start, hurt, back
+10: measure ty
+20: ty move near ty 0 300
+80: ty health 40
+100: ty ability RA3_SpecialPower_TimeBelt
+102: expect ty displacement < 20
+102: expect ty health > 200
+104: expect ty modified AttributeModifier_TimeBelt
+# the bribe
+60: sp ability RA3_SpecialPower_Bribe
+62: expect e1 owner me
+62: expect e2 owner enemy
+62: expect sp notready RA3_SpecialPower_Bribe
+155: quit

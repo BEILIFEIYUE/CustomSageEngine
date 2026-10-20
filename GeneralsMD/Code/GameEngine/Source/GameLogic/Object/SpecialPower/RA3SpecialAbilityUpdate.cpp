@@ -32,12 +32,21 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "Common/Player.h"
+#include "GameClient/FXList.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+
+//-------------------------------------------------------------------------------------------------
+static void parseFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -55,6 +64,9 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "TriggerSound", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerSound) },
 		{ "TriggerStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerStatus) },
 		{ "ExitClearStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatus) },
+		{ "DominateRadius", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominateRadius) },
+		{ "DominateFilter", parseFilter, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominateFilter) },
+		{ "DominatedFX", INI::parseFXList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominatedFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -220,6 +232,24 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		for (const AsciiString &st : d->m_triggerStatus)
 			setStatus(obj, st, TRUE);
+		// (the spy's bribe: those around it become its owner's)
+		if (d->m_dominateRadius > 0.0f && obj->getControllingPlayer())
+		{
+			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_dominateRadius, FROM_CENTER_2D);
+			MemoryPoolObjectHolder hold(iter);
+			std::vector<Object *> taken;
+			for (Object *o = iter->first(); o; o = iter->next())
+				if (o != obj && !o->isEffectivelyDead() && d->m_dominateFilter.matches(o, obj))
+					taken.push_back(o);
+			for (Object *o : taken)
+			{
+				o->setTeam(obj->getControllingPlayer()->getDefaultTeam());
+				if (AIUpdateInterface *ai = o->getAI())
+					ai->aiIdle(CMD_FROM_AI);
+				if (d->m_dominatedFX)
+					FXList::doFXObj(d->m_dominatedFX, o);
+			}
+		}
 		if (d->m_weapon)
 		{
 			// (at a unit: whatever the weapon's own range, measured here in 2D; the burst drone hovers at 130, its

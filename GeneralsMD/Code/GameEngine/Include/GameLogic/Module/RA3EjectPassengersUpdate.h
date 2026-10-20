@@ -1,0 +1,105 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3EjectPassengersUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's EjectPassengersSpecialAbilityUpdate. Its
+// special power throws the passengers out one after another (TimePerPassenger): the Bullfrog's man-cannon at a place
+// (it first goes within StartAbilityRange of it; they fly there at Speed), the Century bomber's paratroopers below it
+// (they come down from Height). While they are in the air they are out of play (hidden, held, not to be targeted);
+// they land on their feet. The power reloads from the first one. Our simplification: no flight path, they are where
+// they land when they land.
+//
+//   Behavior = RA3EjectPassengersUpdate ModuleTag_RA3Eject
+//     SpecialPowerTemplate = RA3_SpecialPower_EjectPassengers
+//     StartAbilityRange = 1000
+//     TimePerPassenger = 500
+//     Speed = 20                   ; units per Red Alert 3 logic frame (15 a second)
+//     Height = 200
+//     EjectionFX = FX_SovietManCannon
+//   End
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+
+#include <vector>
+
+class FXList;
+class SpecialPowerTemplate;
+
+//-------------------------------------------------------------------------------------------------
+class RA3EjectPassengersUpdateModuleData : public UpdateModuleData
+{
+public:
+	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	Real m_startAbilityRange = 0.0f;    ///< 0: anywhere
+	UnsignedInt m_timePerPassenger = 30;
+	Real m_speed = 10.0f;               ///< per Red Alert 3 frame
+	Real m_height = 100.0f;
+	const FXList *m_ejectionFX = nullptr;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3EjectPassengersUpdate : public SpecialPowerUpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EjectPassengersUpdate, "RA3EjectPassengersUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3EjectPassengersUpdate, RA3EjectPassengersUpdateModuleData )
+
+public:
+	RA3EjectPassengersUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
+
+	// SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
+	virtual Bool isSpecialAbility() const override { return TRUE; }
+	virtual Bool isSpecialPower() const override { return TRUE; }
+	virtual Bool isActive() const override { return m_state != STATE_IDLE || !m_flying.empty(); }
+	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
+	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
+	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
+	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
+	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
+
+	virtual UpdateSleepTime update() override;
+
+private:
+	enum State { STATE_IDLE, STATE_APPROACH, STATE_EJECTING };
+	struct Flying
+	{
+		ObjectID id;
+		UnsignedInt landFrame;
+		Coord3D landPos;
+	};
+
+	void ejectOne();
+	void land(Object *passenger, const Coord3D &pos);
+
+	Int m_state;
+	Bool m_targeted;
+	Coord3D m_targetPos;
+	UnsignedInt m_nextEject;
+	UnsignedInt m_ejected;        ///< this time
+	Bool m_moving;
+	std::vector<Flying> m_flying;
+};

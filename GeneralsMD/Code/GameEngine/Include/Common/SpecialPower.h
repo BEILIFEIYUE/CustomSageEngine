@@ -122,6 +122,7 @@ public:
 	Real getRadiusCursorRadius() const { return getFO()->m_radiusCursorRadius; }
 	Bool isShortcutPower() const { return getFO()->m_shortcutPower; }
 	AcademyClassificationType getAcademyClassificationType() const { return m_academyClassificationType; }
+	Int getRA3Money() const { return getFO()->m_ra3Money; }	///< OpenCNC (Red Alert 3, R5.9): the money it gives when used (< 0: costs; the spy's bribe -1000)
 
 private:
 
@@ -143,6 +144,7 @@ private:
 	Bool							m_publicTimer;				///< display a countdown timer for this special power for all to see
 	Bool							m_sharedNSync;				///< If true, this is a special that is shared between all of a player's command centers
 	Bool							m_shortcutPower;		///< Is this shortcut power capable of being fired by the side panel?
+	Int								m_ra3Money;					///< OpenCNC (Red Alert 3): getRA3Money
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 
