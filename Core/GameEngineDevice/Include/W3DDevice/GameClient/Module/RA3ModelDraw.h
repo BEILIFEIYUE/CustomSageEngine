@@ -40,8 +40,10 @@
 // The models are not W3D render objects.  The scene draws them in two steps of
 // its own flush (renderPass): the opaque parts together with the scene's opaque
 // geometry, the blended parts before the scene's translucent polygons, so smoke
-// and particles in front of a model are drawn over it.  They are picked with
-// their geometry (pick).
+// and particles in front of a model are drawn over it.  Before both, the models
+// that cast shadows draw their depth into the sun's shadow map
+// (renderShadowCasters, from RA3Shadows).  They are picked with their geometry
+// (pick).
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -78,7 +80,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual void doDrawModule(const Matrix3D *transformMtx) override;
-	virtual void setShadowsEnabled(Bool enable) override {}
+	virtual void setShadowsEnabled(Bool enable) override { m_castsShadow = enable; }
 	virtual void releaseShadows() override {}
 	virtual void allocateShadows() override {}
 	virtual void setFullyObscuredByShroud(Bool fullyObscured) override { m_obscured = fullyObscured; }
@@ -86,9 +88,12 @@ public:
 	virtual void reactToGeometryChange() override {}
 	virtual Bool isVisible() const override { return m_visibleFrame != 0; }
 
-	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2 };
+	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)
 	static void renderPass(CameraClass *camera, RenderPass pass);
+	/// the models in view this frame that cast shadows, into the shadow map: `view` is an
+	/// RA3Render::View from the sun (RA3Shadows, before the terrain and the models are drawn)
+	static void renderShadowCasters(const void *view);
 	/// the frame is drawn: the next doDrawModule calls collect the next one (from W3DView::draw)
 	static void endFrame();
 	/// the RA3-drawn drawable hit by a ray (start..end), nearest first; fraction along the ray
@@ -100,6 +105,7 @@ private:
 	Matrix3D m_transform;
 	UnsignedInt m_visibleFrame;      ///< render frame it was last in view (0 = never)
 	Bool m_obscured;
+	Bool m_castsShadow;              ///< setShadowsEnabled (off: dying, detected stealth...)
 	void *m_runtime;                 ///< the states and what plays now (RA3ModelDraw.cpp)
 	RA3ModelDraw *m_nextDraw;        ///< all RA3 draw modules, for renderPass and pick
 	RA3ModelDraw *m_prevDraw;

@@ -638,6 +638,7 @@ RA3ModelDraw::RA3ModelDraw( Thing *thing, const ModuleData *moduleData ) : DrawM
 	m_transform.Make_Identity();
 	m_visibleFrame = 0;
 	m_obscured = FALSE;
+	m_castsShadow = TRUE;
 	m_runtime = nullptr;
 	m_prevDraw = nullptr;
 	m_nextDraw = s_first;
@@ -713,7 +714,8 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			r.states = &r.legacy;
 		}
 	}
-	const RA3Render::Pass parts = pass == RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS : RA3Render::BLENDED_PARTS;
+	const RA3Render::Pass parts = pass == RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS
+	                            : pass == RENDER_SHADOW ? RA3Render::SHADOW_CASTERS : RA3Render::BLENDED_PARTS;
 	if (r.poseFrame == s_frame)
 	{
 		if (r.model)
@@ -928,6 +930,18 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 			}
 			d->render(&view, pass);
 		}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::renderShadowCasters(const void *view)
+{
+	const UnsignedInt frame = s_frame;
+	if (!view || !s_first || !RA3Render::ready())
+		return;
+	// (the first render of a frame poses the model: the opaque pass after this reuses the pose)
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+		if (d->m_visibleFrame == frame && !d->m_obscured && d->m_castsShadow)
+			d->render(view, RENDER_SHADOW);
 }
 
 //-------------------------------------------------------------------------------------------------

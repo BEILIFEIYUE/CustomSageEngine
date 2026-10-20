@@ -71,6 +71,9 @@ void cameraMatrices(CameraClass *camera, RA3Render::Mat &view, RA3Render::Mat &p
 /// the terrain once more with another view (into the water's reflection): the parts entirely below
 /// the water are left out (the view's projection clips at the water)
 void drawReflection(const RA3Render::View &view);
+/// the terrain from another view with technique _CreateShadowMap: its depth into the sun's shadow
+/// map (RA3Shadows); the chunks that view sees (built when needed)
+void drawShadowCasters(const RA3Render::View &view);
 /// forgets the geometry and textures (a new map, shutdown)
 void reset();
 }

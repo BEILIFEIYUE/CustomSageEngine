@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）已完成。只装红警 3 时可以进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -68,6 +68,32 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R3.10：红警 3 阴影（太阳的阴影贴图）
+- **做法和原版一样**：一张阴影贴图（`ShadowMap.fxh`，`Sas.Shadow[0]`）。新模块 `RA3/RA3Shadows.cpp` 每帧在画地形和模型之前：
+  1. 找出镜头看到的地面：画面中心和四个角的视线与地面相交（中心处的地面高度查两次），取包住这些点的圆，半径按 50 单位取整，最大 2000；
+  2. 从太阳（地图地形灯光的第 0 盏）方向用正交镜头看这个范围，位置按整个贴图像素对齐，镜头移动时阴影边缘不会抖动；
+  3. 地形和画面里的红警 3 模型用各自 Effect 的 `_CreateShadowMap` technique，把深度（z / w）画进 2048×2048 的 R32F 贴图；
+  4. 之后所有 Effect 拿到这张图：`Sas.HasShadow` = 1（选到带阴影的像素着色器），`Sas.Shadow[0].WorldToShadow`（世界 → 贴图坐标和深度），`Sas.Shadow[0].ShadowMap`，`Zero_Zero_OneOverMapSize_OneOverMapSize`。查阴影用原版的四点比较（`ShadowMap_win32.fxh`）。贴图坐标往回移半个像素，这样四个点落在该点周围。
+- **后端**：`VK8_CreateRenderTargetFormat`（`VK8_RTFMT_R32F`）建 32 位浮点的渲染目标，`SetRenderTarget` 接受它，管线缓存的键里加上颜色附件的格式。
+- **RA3Render**：
+  - `createRenderTarget(w, h, depth32)`、`setShadow`、`orthoRH`、`invert`（水面原来自己的矩阵求逆改用这个）；
+  - 模型的每个部件在载入时找好 `_CreateShadowMap`，新的绘制步骤 `SHADOW_CASTERS`：除炮口火光外显示中的部件都画（加色混合的部件由原版的顶点着色器自己排除，透明测试的在像素着色器里 clip）；
+  - 画进 R32F 目标时不做输出的 gamma 转换，否则存进去的深度被改掉；
+  - 地形、悬崖、道路、水面不再强制 `HasShadow = 0`。
+- **RA3ModelDraw**：`renderShadowCasters` 在阴影步骤里画这一帧画面里的模型。每帧第一次画模型时算姿态，后面的不透明、混合步骤直接用。`setShadowsEnabled` 现在有效：死亡中、被发现的隐形单位等不投影。
+- **RA3TerrainRender**：`drawShadowCasters` 只用位置（float3）画太阳镜头看到的地块，没建过的地块当场建。
+- 调用位置：`HeightMap.cpp` 在画红警 3 地形之前（只在红警 3 模式、主画面，不在倒影里）。换地图时 `RA3Shadows::reset()`。`GGC_RA3_SHADOWS=0` 关掉阴影。
+- Effect 重新打包，technique 列表加上 `_CreateShadowMap`：`RA3EffectData.cpp` 约 8.3 MB，其中 SPIR-V 2.5 MB。
+- **新测试场景** `tools/ra3/scenarios/shadows.txt`：两辆守护者坦克和一座电厂放在空地上，镜头对着它们。
+- **验证**：
+  - `map_mp_2_feasel1`（太阳在西边，高度角 30°）：电厂、建造场、坦克的影子投向东边，坦克的炮管影子也能看到；建筑背光的一面变暗；悬崖背光面变暗。和 `GGC_RA3_SHADOWS=0` 的截图对比，除了阴影只有云影位置不同（云影随运行时间移动）。
+  - `map_mp_6_ssmith2` 的建造场有影子，看不到条纹和锯齿。
+  - 4 张多人地图的无界面报告正常；test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；红警 3 场景两次 CRC 一致。
+- **还没有**：
+  - 只有画面里的模型投影：画面外的建筑投进画面的影子，要等建筑进了画面才出现；
+  - 点光源（建筑灯光等）不投影，原版也只有太阳投影；
+  - 原版的阴影后处理（`shadowZBias` 注释里说的那一步）没做，偏移用原版的 0.0015。
 
 ### 阶段 R3.9（第二部分）：红警 3 特效列表 FXList（开火、命中、死亡效果）
 - **引擎的 FXList 加了一种 nugget：`RA3FXList`**（`Core/GameEngine/Source/GameClient/FXList.cpp`），带一个字段 `FXList = #实例 id`。

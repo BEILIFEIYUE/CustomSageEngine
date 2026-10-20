@@ -84,6 +84,7 @@
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+#include "W3DDevice/GameClient/RA3/RA3Shadows.h"
 #include "WW3D2/gfxwrapper.h"
 #include "WW3D2/light.h"
 #include "WW3D2/scene.h"
@@ -1869,6 +1870,12 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera, const Vector3 *c
 	m_updating = false;
 }
 
+// OpenCNC: the terrain's height for RA3Shadows (where the view meets the ground)
+static float ra3GroundHeight(float x, float y)
+{
+	return TheTerrainRenderObject ? TheTerrainRenderObject->getHeightMapHeight(x, y, nullptr) : 0.0f;
+}
+
 //=============================================================================
 // HeightMapRenderObjClass::Render
 //=============================================================================
@@ -2042,6 +2049,11 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		}
 		RA3Render::setShroud(shroudTexture, shroudUV);
 	}
+
+	// OpenCNC: the sun's shadows (RA3/RA3Shadows.h): the terrain and the Red Alert 3 models in view
+	// draw their depth from the sun into the shadow map before they are drawn; the effects take it
+	if (TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures && !ShaderClass::Is_Backface_Culling_Inverted())
+		RA3Shadows::render(&rinfo.Camera, ra3GroundHeight);
 
 	// OpenCNC: a Red Alert 3 map's terrain is drawn with Red Alert 3's own terrain shader
 	// (RA3/RA3TerrainRender.h): its tiles, blends, normal maps and lights. Not in reflections.

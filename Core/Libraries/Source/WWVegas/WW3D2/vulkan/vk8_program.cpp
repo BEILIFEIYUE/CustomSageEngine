@@ -116,8 +116,10 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
     h = Mix(h, r.cullMode | r.fillMode << 4 | r.zEnable << 8 | r.zWriteEnable << 12 | r.zFunc << 16 | (uint64_t)r.colorWriteMask << 24);
     h = Mix(h, r.alphaBlendEnable | r.srcBlend << 4 | r.destBlend << 12 | r.blendOp << 20);
     h = Mix(h, 0x300000000ull | (uint64_t)(uint32_t)r.zBias);
+    // the colour attachment's format (a render target may differ from the scene: an R32F shadow map)
     h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(InScenePass() && g.motionPass) << 8 |
-               (uint64_t)(g.rtColor && g.rtColor->format != g.swapchainFormat) << 9);
+               (uint64_t)(g.rtColor && g.rtColor->format != g.swapchainFormat) << 9 |
+               (uint64_t)(g.rtColor ? (uint32_t)g.rtColor->format : 0u) << 12);
     return h;
 }
 
@@ -570,6 +572,7 @@ extern "C" const VK8_ProgramApi* VK8_GetProgramApi(void)
         api.UploadTextureFace  = VK8_UploadTextureFace;
         api.CopySceneColor     = VK8_CopySceneColor;
         api.GetSceneSize       = VK8_GetSceneSize;
+        api.CreateRenderTargetFormat = VK8_CreateRenderTargetFormat;
         api.size           = sizeof(api);
     }
     return &api;

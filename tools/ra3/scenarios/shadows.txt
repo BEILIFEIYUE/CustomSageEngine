@@ -1,0 +1,12 @@
+# Shadows (R3.10): units and a building on open ground, the camera on them.
+# Map: -ra3skirmish map_mp_2_feasel1 (screenshots: VK8_DUMP_FRAMES, e.g. 400 and 700)
+# Two Guardian tanks (one turned), a construction yard and a power plant: each should throw its
+# shadow away from the sun (feasel1: the sun is low in the west, shadows fall to the east), on the
+# ground and on each other.
+
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start -200 -120 facing 0
+0: spawn t2 me AlliedAntiVehicleVehicleTech1 near start -130 -110 facing 45
+0: spawn pp me AlliedPowerPlant near start -160 20 facing 0
+1: camera t1
+2: report t1 t2 pp
+900: quit

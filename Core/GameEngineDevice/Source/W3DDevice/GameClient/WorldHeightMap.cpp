@@ -50,6 +50,7 @@
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 #include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
+#include "W3DDevice/GameClient/RA3/RA3Shadows.h"
 
 #include "W3DDevice/GameClient/TileData.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -523,6 +524,7 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		RA3TerrainRender::reset();
 		RA3Particles::reset();
 		RA3WaterRender::reset();
+		RA3Shadows::reset();
 		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
 	}
 	if (!file.parse(this)) {

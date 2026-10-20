@@ -1854,7 +1854,7 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
         else if (depthHandle == VK8_MAIN_DEPTH && color->width == g.extent.width && color->height == g.extent.height) mainDepth = true;
         else depth = OwnDepthTarget(color);
         if (!depth && !mainDepth) return 0;
-        if (color->format != g.sceneFormat) {
+        if (color->format != g.sceneFormat && color->format != VK_FORMAT_R32_SFLOAT) {
             SetError("render target %ux%u was made for another swapchain format", color->width, color->height);
             return 0;
         }

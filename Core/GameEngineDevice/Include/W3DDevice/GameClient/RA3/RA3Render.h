@@ -86,6 +86,10 @@ Xform compose(const Xform &parent, const Xform &child);
 Mat toMat(const Xform &x);
 Mat lookAtRH(const float eye[3], const float at[3], const float up[3]);
 Mat perspectiveRH(float fovY, float aspect, float zn, float zf);
+/// orthographic projection (right handed, D3D clip space: z 0..1 from zn to zf)
+Mat orthoRH(float width, float height, float zn, float zf);
+/// the inverse of a 4 x 4 matrix; false when it has none
+bool invert(const Mat &in, Mat &out);
 
 struct View
 {
@@ -152,8 +156,10 @@ struct DrawOptions
 	const std::vector<uint8_t> *hiddenParts = nullptr;
 	const std::vector<TextureSwap> *textures = nullptr;
 };
-/// draws the model with the pivots from pose(); opaque parts first unless `blendedOnly`
-enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3 };
+/// draws the model with the pivots from pose(); opaque parts first unless `blendedOnly`;
+/// SHADOW_CASTERS: every shown part except muzzle flashes, with the effect's _CreateShadowMap
+/// technique (depth from the view into a shadow map; additive parts leave themselves out)
+enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3, SHADOW_CASTERS = 4 };
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes,
           Pass pass = ALL_PARTS, const DrawOptions *options = nullptr);
 /// A set of lights as the shaders take them (Sas.AmbientLight[0], Sas.DirectionalLight[*]): linear
@@ -187,6 +193,17 @@ const Environment &environment();
 void setShroud(unsigned long long vk8Texture, const float scaleUV_offsetUV[4]);
 /// the GPU texture of an engine texture (0 when it has none)
 unsigned long long engineTexture(TextureClass *texture);
+/// The sun's shadow map (Sas.Shadow[0]; RA3Shadows draws it): an R32F render target holding the
+/// depth (z / w) of what is nearest the light, 1 where nothing is, and the matrix from the world to
+/// its texture coordinates and depth. While one is set the effects take it (Sas.HasShadow = 1, the
+/// shadowed variants of their pixel shaders); null: no shadows.
+struct Shadow
+{
+	unsigned long long map = 0;
+	unsigned size = 0;                  ///< the map's width and height in texels
+	Mat worldToShadow;                  ///< row vectors: (u, v, depth, 1)
+};
+void setShadow(const Shadow *shadow);
 
 /// One attribute of geometry a caller builds: the shader input it feeds ("POSITION0", "NORMAL0",
 /// "TEXCOORD1"...), its format (VK8_AttributeFormat in vk8_core.h) and its offset in a vertex.
@@ -253,8 +270,9 @@ unsigned long long assetTexture(const Sage::Asset *texture);
 /// an environment cube map turned into "light space" (its +Z towards the light, as Red Alert 3
 /// turns them for Objects / Water.LightSpaceEnvironmentMap); made once per light direction
 unsigned long long environmentCube(const Sage::Asset *cubeMap, const float lightDirection[3]);
-/// a texture that can be drawn into and sampled (the scene's format), transparent black at first
-unsigned long long createRenderTarget(unsigned width, unsigned height);
+/// a texture that can be drawn into and sampled (the scene's format), transparent black at first;
+/// `depth32`: one 32-bit float per texel instead (a shadow map; only effects draw into it)
+unsigned long long createRenderTarget(unsigned width, unsigned height, bool depth32 = false);
 /// the size of the view's rectangle in the scene's pixels this frame (render scale applied)
 bool sceneSize(const View &view, unsigned &width, unsigned &height);
 /// the view's rectangle of the scene drawn so far copied into the top left of a render target

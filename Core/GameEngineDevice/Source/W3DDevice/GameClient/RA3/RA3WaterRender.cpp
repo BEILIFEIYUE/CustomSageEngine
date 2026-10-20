@@ -280,40 +280,6 @@ unsigned long long textureNamed(const char *name)
 	return RA3Render::assetTexture(findAsset("Texture", name));
 }
 
-/// the inverse of a 4 x 4 matrix (Gauss-Jordan); false when it has none
-bool inverse(const RA3Render::Mat &in, RA3Render::Mat &out)
-{
-	double a[4][8];
-	for (int i = 0; i < 4; ++i)
-		for (int j = 0; j < 8; ++j)
-			a[i][j] = j < 4 ? in.m[i][j] : (j - 4 == i ? 1.0 : 0.0);
-	for (int c = 0; c < 4; ++c)
-	{
-		int pivot = c;
-		for (int r = c + 1; r < 4; ++r)
-			if (fabs(a[r][c]) > fabs(a[pivot][c]))
-				pivot = r;
-		if (fabs(a[pivot][c]) < 1e-12)
-			return false;
-		for (int j = 0; j < 8; ++j)
-			std::swap(a[c][j], a[pivot][j]);
-		const double d = a[c][c];
-		for (int j = 0; j < 8; ++j)
-			a[c][j] /= d;
-		for (int r = 0; r < 4; ++r)
-			if (r != c)
-			{
-				const double f = a[r][c];
-				for (int j = 0; j < 8; ++j)
-					a[r][j] -= f * a[c][j];
-			}
-	}
-	for (int i = 0; i < 4; ++i)
-		for (int j = 0; j < 4; ++j)
-			out.m[i][j] = (float)a[i][j + 4];
-	return true;
-}
-
 /// The view into the water's reflection: the world mirrored at the water height, the camera's
 /// projection with its near plane turned onto the water (oblique clipping, after E. Lengyel: what
 /// lies below the water is not drawn), and upside down: Ocean.fx looks the reflection up at
@@ -327,7 +293,7 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 	mirror.m[3][2] = 2 * height;
 	const RA3Render::Mat reflectedView = mirror * view;
 	RA3Render::Mat viewInverse, projectionInverse;
-	if (!inverse(reflectedView, viewInverse) || !inverse(projection, projectionInverse))
+	if (!RA3Render::invert(reflectedView, viewInverse) || !RA3Render::invert(projection, projectionInverse))
 		return false;
 	// the water plane (z - h >= 0 is kept, in the world before mirroring) in view space:
 	// row vectors x = v * viewInverse, so plane_view = viewInverse * plane_world
@@ -427,7 +393,6 @@ bool draw(CameraClass *camera)
 		fx.texture("Water.RefractionTexture", g.refraction);
 		fx.texture("Water.DisplacementTexture", g.displacement);
 		fx.set("Water.DisplacementTextureSize", 4.0f);
-		fx.set("HasShadow", 0.0f);
 		RA3Render::Mat world = RA3Render::Mat::identity();
 		world.m[0][0] = a.x1 - a.x0;
 		world.m[1][1] = a.y1 - a.y0;

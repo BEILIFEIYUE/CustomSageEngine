@@ -40,6 +40,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -232,6 +233,54 @@ Mat perspectiveRH(float fovY, float aspect, float zn, float zf)
 	return r;
 }
 
+Mat orthoRH(float width, float height, float zn, float zf)
+{
+	Mat r = Mat::identity();
+	r.m[0][0] = 2 / width;
+	r.m[1][1] = 2 / height;
+	r.m[2][2] = 1 / (zn - zf);
+	r.m[3][2] = zn / (zn - zf);
+	return r;
+}
+
+bool invert(const Mat &in, Mat &out)
+{
+	// Gauss-Jordan with partial pivoting
+	double a[4][8];
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 8; ++j)
+			a[i][j] = j < 4 ? in.m[i][j] : (j - 4 == i ? 1.0 : 0.0);
+	for (int c = 0; c < 4; ++c)
+	{
+		int pivot = c;
+		for (int r = c + 1; r < 4; ++r)
+			if (fabs(a[r][c]) > fabs(a[pivot][c]))
+				pivot = r;
+		if (fabs(a[pivot][c]) < 1e-12)
+			return false;
+		for (int j = 0; j < 8; ++j)
+		{
+			const double t = a[c][j];
+			a[c][j] = a[pivot][j];
+			a[pivot][j] = t;
+		}
+		const double d = a[c][c];
+		for (int j = 0; j < 8; ++j)
+			a[c][j] /= d;
+		for (int r = 0; r < 4; ++r)
+			if (r != c && a[r][c] != 0)
+			{
+				const double f = a[r][c];
+				for (int j = 0; j < 8; ++j)
+					a[r][j] -= f * a[c][j];
+			}
+	}
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+			out.m[i][j] = (float)a[i][j + 4];
+	return true;
+}
+
 namespace
 {
 
@@ -241,6 +290,10 @@ bool g_gammaOut = true;
 Environment g_environment;      // setEnvironment
 VK8_Texture g_shroudTexture = 0; // setShroud
 float g_shroud[4] = {1, 1, 0, 0};
+Shadow g_shadow;                // setShadow
+bool g_shadowOn = false;
+std::set<VK8_Texture> g_depthTargets;   // render targets of 32-bit floats (createRenderTarget)
+bool g_intoDepthTarget = false;         // beginTarget with one of them: values stay as they are
 
 void say(const char *fmt, ...)
 {
@@ -895,6 +948,7 @@ struct Part
 	unsigned bone = 0;
 	const RA3FX::Effect *effect = nullptr;
 	const RA3FX::Technique *technique = nullptr;
+	const RA3FX::Technique *shadowTechnique = nullptr;    // _CreateShadowMap (null: casts no shadow)
 	std::vector<uint16_t> indices;
 	bool blended = false;           // drawn after the opaque parts, not part of the bounds
 	bool flash = false;             // muzzle flash: only while firing
@@ -989,6 +1043,9 @@ Model *loadModel(const Sage::Asset &c)
 			part.technique = &part.effect->techniques[part.mesh.techniqueIndex];
 		if (!part.technique || !part.technique->passCount)
 			continue;
+		for (unsigned t = 0; t < part.effect->techniqueCount && !part.shadowTechnique; ++t)
+			if (strcmp(part.effect->techniques[t].name, "_CreateShadowMap") == 0 && part.effect->techniques[t].passCount)
+				part.shadowTechnique = &part.effect->techniques[t];
 		if (part.mesh.vertexCount > 65535)
 			continue;   // 16-bit indices are enough for every RA3 mesh seen so far
 		for (uint32_t v : part.mesh.indices)
@@ -1057,7 +1114,15 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 	regs.setMatrix(findParam(e, nullptr, "Sas.Camera.WorldToProjection", nullptr), view.viewProj, 4);
 	regs.set(findParam(e, nullptr, "Sas.Camera.Position", nullptr), view.eye, 3);
 	regs.setScalar(findParam(e, nullptr, nullptr, "Time"), view.time);
-	regs.setScalar(findParam(e, nullptr, "Sas.HasShadow", nullptr), 0);
+	regs.setScalar(findParam(e, nullptr, "Sas.HasShadow", nullptr), g_shadowOn ? 1.0f : 0.0f);
+	if (g_shadowOn)
+	{
+		// ShadowMap.fxh: CalculateShadowMapTexCoord, shadow() (four texels from Zero_Zero_OneOverMapSize...)
+		regs.setMatrix(findParam(e, nullptr, "Sas.Shadow[0].WorldToShadow", nullptr), g_shadow.worldToShadow, 4);
+		const float texel = 1.0f / (float)g_shadow.size;
+		const float step[4] = {0, 0, texel, texel};
+		regs.set(findParam(e, nullptr, "Sas.Shadow[0].Zero_Zero_OneOverMapSize_OneOverMapSize", nullptr), step, 4);
+	}
 	regs.setScalar(findParam(e, nullptr, "Sas.NumPointLights", nullptr), 0);
 	const Environment &env = g_environment;
 	const Lights &lights = terrainLights ? env.terrain : env.objects;
@@ -1117,6 +1182,8 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 	}
 	if (strcmp(bind, "Terrain.Shroud.Texture") == 0)
 		return g_shroudTexture;
+	if (strcmp(bind, "Sas.Shadow[0].ShadowMap") == 0)
+		return g_shadowOn ? g_shadow.map : 0;
 	return strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? texture(env.cloudTexture) : 0)
 	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? texture(env.macroTexture) : 0;
 }
@@ -1140,15 +1207,15 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 		at[0] = alphaTestOn ? 1.0f : 0.0f;
 		at[1] = evalState(pass, "AlphaRef", regs, 0x60) / 255.0f;
 		at[2] = (float)evalState(pass, "AlphaFunc", regs, 7);
-		at[3] = g_gammaOut ? 1.0f : 0.0f;
+		at[3] = g_gammaOut && !g_intoDepthTarget ? 1.0f : 0.0f;
 	}
 }
 
-void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB,
-              const std::vector<TextureSwap> *swaps)
+void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
+              unsigned teamRGB, const std::vector<TextureSwap> *swaps)
 {
 	const RA3FX::Effect &e = *part.effect;
-	const RA3FX::Pass &pass = part.technique->passes[0];
+	const RA3FX::Pass &pass = technique.passes[0];
 	const bool skinned = part.mesh.element('i') != nullptr;
 
 	Registers regs;
@@ -1569,6 +1636,7 @@ void destroyTexture(unsigned long long texture)
 {
 	if (g_api && texture)
 		g_api->DestroyTexture(texture);
+	g_depthTargets.erase(texture);
 }
 
 unsigned long long solidTexture(uint32_t argb)
@@ -1611,9 +1679,16 @@ unsigned long long environmentCube(const Sage::Asset *cubeMap, const float light
 	return ready() && cubeMap ? lightSpaceCube(cubeMap, lightDirection) : 0;
 }
 
-unsigned long long createRenderTarget(unsigned width, unsigned height)
+unsigned long long createRenderTarget(unsigned width, unsigned height, bool depth32)
 {
-	return ready() ? g_api->CreateRenderTarget(width, height) : 0;
+	if (!ready())
+		return 0;
+	if (!depth32)
+		return g_api->CreateRenderTarget(width, height);
+	const VK8_Texture t = g_api->CreateRenderTargetFormat(width, height, VK8_RTFMT_R32F);
+	if (t)
+		g_depthTargets.insert(t);
+	return t;
 }
 
 bool sceneSize(const View &view, unsigned &width, unsigned &height)
@@ -1626,11 +1701,13 @@ bool beginTarget(unsigned long long renderTarget, uint32_t clearArgb)
 	if (!ready() || !renderTarget || !GfxDrawingToBackBuffer() || !g_api->SetRenderTarget(renderTarget, 0))
 		return false;
 	g_api->Clear(VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH, clearArgb, 1.0f, 0, nullptr, 0);
+	g_intoDepthTarget = g_depthTargets.count(renderTarget) != 0;
 	return true;
 }
 
 void endTarget()
 {
+	g_intoDepthTarget = false;
 	if (ready())
 		g_api->SetRenderTarget(0, 0);
 }
@@ -1664,6 +1741,13 @@ void setShroud(unsigned long long vk8Texture, const float scaleUV_offsetUV[4])
 	g_shroudTexture = vk8Texture;
 	if (vk8Texture && scaleUV_offsetUV)
 		memcpy(g_shroud, scaleUV_offsetUV, sizeof(g_shroud));
+}
+
+void setShadow(const Shadow *shadow)
+{
+	g_shadowOn = shadow && shadow->map && shadow->size;
+	if (g_shadowOn)
+		g_shadow = *shadow;
 }
 
 unsigned long long engineTexture(TextureClass *texture)
@@ -1894,6 +1978,17 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
 	const std::vector<uint8_t> *hidden = options ? options->hiddenParts : nullptr;
+	if (pass & SHADOW_CASTERS)
+	{
+		for (size_t i = 0; i < m.impl->parts.size(); ++i)
+		{
+			const Part &p = m.impl->parts[i];
+			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
+			if (!isHidden && !p.flash && p.shadowTechnique)
+				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options ? options->textures : nullptr);
+		}
+		return;
+	}
 	for (int blended = 0; blended < 2; ++blended)   // opaque parts first
 	{
 		if (!(pass & (blended ? BLENDED_PARTS : OPAQUE_PARTS)))
@@ -1903,7 +1998,7 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
 			if (!isHidden && (p.blended || p.flash) == (blended != 0) && (!p.flash || showFlashes))
-				drawPart(p, pivots, view, teamRGB, options ? options->textures : nullptr);
+				drawPart(p, *p.technique, pivots, view, teamRGB, options ? options->textures : nullptr);
 		}
 	}
 }

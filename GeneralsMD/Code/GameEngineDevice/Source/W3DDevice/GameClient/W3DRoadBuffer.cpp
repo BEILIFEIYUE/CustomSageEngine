@@ -3581,7 +3581,6 @@ void W3DRoadBuffer::drawRA3Roads(CameraClass *camera, Bool loadBuffers)
 			RA3Render::EffectDraw fx;
 			if (!fx.begin("Terrain", "Road", view, true))
 				return;
-			fx.set("HasShadow", 0.0f);
 			fx.texture("Terrain.BaseTexture", RA3Render::assetTexture(type.getRA3Texture()));
 			// (no normal map: flat, no gloss)
 			fx.texture("Terrain.NormalTexture", type.getRA3NormalTexture() ? RA3Render::assetTexture(type.getRA3NormalTexture())

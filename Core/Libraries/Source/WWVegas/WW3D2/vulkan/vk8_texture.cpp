@@ -401,11 +401,11 @@ Texture* CreateSolidCube(float r, float gr, float b, float a)
 // target (the depth buffer's format).  Both rest in SHADER_READ_ONLY_OPTIMAL (a
 // depth target whose format cannot be sampled: as a depth attachment) and are
 // cleared (colour: transparent black, depth: 1).
-Texture* CreateTargetImpl(unsigned width, unsigned height, bool depth)
+Texture* CreateTargetImpl(unsigned width, unsigned height, bool depth, VkFormat colorFormat = VK_FORMAT_UNDEFINED)
 {
     if (width == 0 || height == 0 || width > 16384 || height > 16384) return nullptr;
     Texture* t = new Texture();
-    t->format       = depth ? g.depthFormat : g.sceneFormat;
+    t->format       = depth ? g.depthFormat : (colorFormat != VK_FORMAT_UNDEFINED ? colorFormat : g.sceneFormat);
     t->width        = width;
     t->height       = height;
     t->levels       = 1;
@@ -695,6 +695,20 @@ extern "C" VK8_Texture VK8_CreateRenderTarget(unsigned width, unsigned height)
         t = CreateTargetImpl(width, height, false);
     }
     VK8_SEH_EXCEPT("VK8_CreateRenderTarget") {
+        t = nullptr;
+    }
+    return t ? RegisterTexture(t) : 0;
+}
+
+extern "C" VK8_Texture VK8_CreateRenderTargetFormat(unsigned width, unsigned height, unsigned format)
+{
+    if (!g.ready) return 0;
+    const VkFormat f = format == VK8_RTFMT_R32F ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_UNDEFINED;
+    Texture* t = nullptr;
+    VK8_SEH_TRY {
+        t = CreateTargetImpl(width, height, false, f);
+    }
+    VK8_SEH_EXCEPT("VK8_CreateRenderTargetFormat") {
         t = nullptr;
     }
     return t ? RegisterTexture(t) : 0;

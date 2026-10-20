@@ -529,6 +529,24 @@ bool visible(const RA3Render::Mat &vp, const float lo[3], const float hi[3])
 
 bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection);
 
+/// the chunk at (cx, cy) when a view sees it (built the first time it is seen), else null
+Chunk *seenChunk(WorldHeightMap *map, int cx, int cy, const RA3Render::Mat &viewProj, unsigned &built)
+{
+	Chunk &c = g.chunks[(size_t)cy * g.chunksX + cx];
+	if (!c.built)
+	{
+		// (the box of a chunk not built yet: its cells' area, any height)
+		const int border = map->getBorderSizeInline();
+		const float lo[3] = {(cx * CHUNK - border) * MAP_XY_FACTOR, (cy * CHUNK - border) * MAP_XY_FACTOR, -1000};
+		const float hi[3] = {((cx + 1) * CHUNK - border) * MAP_XY_FACTOR, ((cy + 1) * CHUNK - border) * MAP_XY_FACTOR, 5000};
+		if (!visible(viewProj, lo, hi))
+			return nullptr;
+		build(map, cx, cy, c);
+		++built;
+	}
+	return c.indexCount && visible(viewProj, c.lo, c.hi) ? &c : nullptr;
+}
+
 } // namespace
 
 // (as RA3ModelDraw::renderPass)
@@ -618,7 +636,6 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 		return false;
 	}
 	fx.set("IsTerrainAtlasEnabled", 1.0f);
-	fx.set("HasShadow", 0.0f);
 	fx.texture("Terrain.BaseTexture", g.baseTexture);
 	fx.texture("Terrain.NormalTexture", g.normalTexture);
 	static const RA3Render::Attribute ATTRIBUTES[] = {
@@ -633,24 +650,13 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 	for (int cy = 0; cy < g.chunksY; ++cy)
 		for (int cx = 0; cx < g.chunksX; ++cx)
 		{
-			Chunk &c = g.chunks[(size_t)cy * g.chunksX + cx];
-			if (!c.built)
-			{
-				// (the box of a chunk not built yet: its cells' area, any height)
-				const int border = map->getBorderSizeInline();
-				const float lo[3] = {(cx * CHUNK - border) * MAP_XY_FACTOR, (cy * CHUNK - border) * MAP_XY_FACTOR, -1000};
-				const float hi[3] = {((cx + 1) * CHUNK - border) * MAP_XY_FACTOR, ((cy + 1) * CHUNK - border) * MAP_XY_FACTOR, 5000};
-				if (!visible(view.viewProj, lo, hi))
-					continue;
-				build(map, cx, cy, c);
-				++built;
-			}
-			if (!c.indexCount || !visible(view.viewProj, c.lo, c.hi) || (reflection && c.hi[2] < WATER_LEVEL))
+			const Chunk *c = seenChunk(map, cx, cy, view.viewProj, built);
+			if (!c || (reflection && c->hi[2] < WATER_LEVEL))
 				continue;
-			if (fx.draw(ATTRIBUTES, 5, sizeof(Vertex), c.vertexBuffer, c.vertexCount, c.indexBuffer, c.indexCount, 2))
+			if (fx.draw(ATTRIBUTES, 5, sizeof(Vertex), c->vertexBuffer, c->vertexCount, c->indexBuffer, c->indexCount, 2))
 				++drawn;
-			if (!c.cliffs.empty())
-				withCliffs.push_back(&c);
+			if (!c->cliffs.empty())
+				withCliffs.push_back(c);
 		}
 
 	// cliff cells over their tiles: the same triangles with the stand-alone texture, repeating
@@ -658,7 +664,6 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 	RA3Render::EffectDraw cliff;
 	if (!withCliffs.empty() && cliff.begin("Terrain", "Cliff", view, true))
 	{
-		cliff.set("HasShadow", 0.0f);
 		cliff.depthBias(1);     // (the same triangles as the terrain, through another shader)
 		static const RA3Render::Attribute CLIFF_ATTRIBUTES[] = {
 			{"POSITION0", VK8_ATTR_FLOAT3, offsetof(CliffVertex, position)},
@@ -722,6 +727,22 @@ void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, un
 		        caustics ? "yes" : "NO");
 		fflush(stderr);
 	}
+}
+
+void drawShadowCasters(const RA3Render::View &view)
+{
+	if (!g.map || g.failed || g.chunks.empty())
+		return;
+	RA3Render::EffectDraw fx;
+	if (!fx.begin("Terrain", "_CreateShadowMap", view, true))
+		return;
+	// (VS_CreateShadowMap takes the position only, a float3)
+	static const RA3Render::Attribute ATTRIBUTES[] = {{"POSITION0", VK8_ATTR_FLOAT3, offsetof(Vertex, position)}};
+	unsigned built = 0;
+	for (int cy = 0; cy < g.chunksY; ++cy)
+		for (int cx = 0; cx < g.chunksX; ++cx)
+			if (const Chunk *c = seenChunk(g.map, cx, cy, view.viewProj, built))
+				fx.draw(ATTRIBUTES, 1, sizeof(Vertex), c->vertexBuffer, c->vertexCount, c->indexBuffer, c->indexCount, 2);
 }
 
 void reset()
