@@ -36,8 +36,10 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
@@ -83,6 +85,8 @@ void WeaponObjectFilter::parse(INI *ini)
 				const Int bit = ObjectStatusMaskType::getSingleBitFromName(name + 7);
 				if (bit >= 0)
 					(minus ? m_statusExclude : m_status).set(bit);
+				else if (RA3WeaponStatuses::statusIndex(name + 7) >= 0)
+					(minus ? m_ra3StatusExclude : m_ra3Status).push_back(AsciiString(name + 7));
 			}
 			else if (strnicmp(name, "THING:", 6) == 0)
 				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
@@ -125,6 +129,12 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 		return FALSE;
 	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
 		return FALSE;
+	for (const AsciiString &st : m_ra3Status)
+		if (!RA3WeaponStatuses::isOn(victim, st.str()))
+			return FALSE;
+	for (const AsciiString &st : m_ra3StatusExclude)
+		if (RA3WeaponStatuses::isOn(victim, st.str()))
+			return FALSE;
 	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
 		return FALSE;
 	if (m_include.any())
@@ -940,6 +950,46 @@ public:
 	virtual void apply(const WeaponHit &) const override {}   // nothing reacts to incoming shots yet
 };
 
+// --- Attach: Red Alert 3's AttachNugget: the shooter onto the one it hits (its RA3AttachUpdate) -----------------
+class AttachEffect : public WeaponEffect
+{
+public:
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Filter", parseFilter, nullptr, offsetof( AttachEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "Attach"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		RA3AttachUpdate *attach = RA3AttachUpdate::of(source);
+		// GGC_RA3_ATTACH=1: every Attach effect in the log
+		static const bool log = getenv("GGC_RA3_ATTACH") && getenv("GGC_RA3_ATTACH")[0] == '1';
+		if (log)
+			fprintf(stderr, "[ra3attach] frame %u source %u (%s) victim %u: %s\n", TheGameLogic->getFrame(), (unsigned)hit.sourceID,
+				source ? source->getTemplate()->getName().str() : "-", (unsigned)hit.victimID, attach ? "has AttachUpdate" : "no AttachUpdate");
+		if (!attach)
+			return;
+		forEachVictim(hit, 0.0f, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			const Bool ok = attach->attachTo(victim);
+			if (log)
+				fprintf(stderr, "[ra3attach]   onto %s: %s\n", victim->getTemplate()->getName().str(), ok ? "attached" : "refused");
+		});
+	}
+};
+
 template <class T>
 WeaponEffect *parseInto(INI *ini)
 {
@@ -976,6 +1026,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<ShockEffect>(ini);
 	if (stricmp(type, "Paralyze") == 0)
 		return parseInto<ParalyzeEffect>(ini);
+	if (stricmp(type, "Attach") == 0)
+		return parseInto<AttachEffect>(ini);
 	if (stricmp(type, "LineDamage") == 0)
 	{
 		DamageEffect *e = new DamageEffect;

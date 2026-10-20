@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束；拿原版截图对照的修正（R3.12）进行中：（一）水面、（二）地形高度和海浪已完成。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级、姿态）已完成，R5.8（容纳）已完成，R5.9（技能）进行中（一、框架和切换类，二、开火类，三、日本变形单位，四、自身增益和冲锋类已完成）；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束；拿原版截图对照的修正（R3.12）进行中：（一）水面、（二）地形高度和海浪已完成。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级、姿态）已完成，R5.8（容纳）已完成，R5.9（技能）进行中（一、框架和切换类，二、开火类，三、日本变形单位，四、自身增益和冲锋类，五、附着已完成）；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -69,6 +69,30 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.9（五）：附着（恐怖机器人、爆裂无人机）
+- **原版**：武器的 `AttachNugget` 把开火者自己挂到目标上（它的 `AttachUpdate`）。
+  - 恐怖机器人：跳进敌方车辆，车辆得到 `VEHICLE_ATTACHED BOOBY_TRAPPED`，自己 `ATTACHED`、隐藏、不能被攻击；武器随 `ATTACHED` 换成从里面吃车辆的那把（只打 `VEHICLE_ATTACHED` 的目标）；
+  - 车辆被它吃掉时它出来，被别人打死时它一起死（`DIE_WHEN_PARENT_DIES_FROM_NOT_ME`），车辆在修理时它死（`DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS`）；
+  - 爆裂无人机：技能飞上去附着，下移动命令就脱离（`MOVE_ORDER_FORCES_DETACH`）。
+- **新模块 `RA3AttachUpdate`**：
+  - 附着时设置双方的状态、模型状态；`UNATTACKABLE` / `ENCLOSED` 换成引擎的 `MASKED UNSELECTABLE NO_COLLISIONS`，`HIDDEN` 隐藏显示；
+  - 每帧跟在车辆身上；会打的（恐怖机器人）一直攻击车辆；
+  - 支持的标志：`ONE_ATTACH_PER_PARENT`、`STICK_TO_PARENT`、`DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS`、`DIE_WHEN_PARENT_DIES_FROM_NOT_ME`、`DETACH_WHEN_PARENT_UNMANNED`、`MOVE_ORDER_FORCES_DETACH`、`DETACH_WHEN_IDLE`；
+  - "是不是自己吃掉的"：原版看死亡类型 `INTERNAL_DESTRUCTION`，引擎没有这个类型，改看车辆最后一次受到的伤害是不是它造成的。
+- **新武器效果 `Attach`**（`AttachNugget`）：把开火者挂到命中的目标上。
+- **过滤器支持红警 3 状态**：武器效果过滤器里引擎没有的状态名（`VEHICLE_ATTACHED`、`SUBMERGED` 等），现在按 R5.9（四）记录的红警 3 状态判断，之前直接忽略。
+- **其他修正**：
+  - 带附着效果的武器给 AI 估算伤害 1（伤害为 0 时引擎不肯用它攻击）；
+  - 武器状态加上 `ATTACHED`；`gen_enums.py` 新增 `AttachUpdateFlags`；
+  - 技能没写 `StartAbilityRange` 时，走到武器射程的 0.9 以内（按水平距离）；对单位开火时不再检查射程（爆裂无人机悬停在 130 高，武器射程只有 80，引擎按三维距离会判为打不到）。新增 `WeaponStore::createAndForceFireTempWeapon`。
+- **诊断**：`GGC_RA3_ATTACH=1`、`GGC_RA3_ABILITY=1`、`GGC_RA3_EFFECTS=1`、`RA3_DUMP_INI=<文字>`（打印导入生成的 INI 块）。
+- **新场景 `attach.txt`**（16 项）：
+  - 恐怖机器人进坦克、换武器、吃掉坦克后出来；
+  - 第二只进不去；坦克被打死时里面的那只一起死；
+  - 爆裂无人机附着，移动后脱离。
+- **还没做**：谭雅 C4、磁暴炸弹（另外两把带 `AttachNugget` 的武器，对应的技能放到下一步）；`LEECH_DAMAGE_FROM_PARENT`；附着后吸收伤害、跟随传送等其他标志。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`attach` 和其余 21 个场景全部通过，各跑两次 CRC 一致；137 个单位全部导入；4 张地图正常；`rust/memory` 测试通过。
 
 ### 阶段 R5.9（四）：自身增益、冲锋类技能
 - **原版**（多人单位里的用法）：

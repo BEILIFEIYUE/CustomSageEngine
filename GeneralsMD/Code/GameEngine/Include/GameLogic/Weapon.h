@@ -637,6 +637,8 @@ public:
 	//Currently, this function was added to allow a script to force fire a weapon,
 	//and immediately gain control of the weapon that was fired to give it special orders...
 	Object* forceFireWeapon( const Object *source, const Coord3D *pos );
+	/// OpenCNC (Red Alert 3, R5.9): at an object, whatever the ranges (an ability that has judged them itself)
+	void forceFireWeaponAt( const Object *source, Object *target );
 
 	/**
 		return the estimate damage that would be done to the given target, taking bonuses, armor, etc
@@ -880,6 +882,8 @@ public:
 
 	void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos);
 	void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, Object *target);
+	/// OpenCNC (Red Alert 3, R5.9): the same whatever the ranges (Weapon::forceFireWeaponAt)
+	void createAndForceFireTempWeapon(const WeaponTemplate* w, const Object *source, Object *target);
 
 	void handleProjectileDetonation( const WeaponTemplate* w, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage = TRUE );
 

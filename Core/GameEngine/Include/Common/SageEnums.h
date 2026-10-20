@@ -1454,6 +1454,39 @@ static const EnumName LocoZNames[] = {
 	{0, nullptr},
 };
 
+// AttachUpdateFlagsBitFlags (flags)
+static const EnumName AttachUpdateFlagsNames[] = {
+	{0, "FIND_BEST_PARENT"},
+	{1, "UNCONTAINED_ONLY"},
+	{2, "SAME_PLAYER_ONLY"},
+	{3, "ONE_ATTACH_PER_PARENT"},
+	{4, "STICK_TO_PARENT"},
+	{5, "TELEPORT"},
+	{6, "USE_GEOMETRY"},
+	{7, "USE_PARENT_POSITION_ELEVATION"},
+	{8, "DETACH_WHEN_PARENT_HEALED"},
+	{9, "DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE"},
+	{10, "PARENT_MUST_BE_FULL_HEALTH_TO_DETACH"},
+	{11, "SCAN_FOR_NEW_PARENT_WHEN_DETACHED"},
+	{12, "CAN_ATTACH_TO_HORDE_MEMBERS"},
+	{13, "DIE_WHEN_DETACH_ALWAYS"},
+	{14, "DIE_WHEN_DETACH_FROM_PARENT_HEAL"},
+	{15, "DIE_WHEN_PARENT_DIES_FROM_NOT_ME"},
+	{16, "LEECH_DAMAGE_FROM_PARENT"},
+	{17, "MOVE_ORDER_FORCES_DETACH"},
+	{18, "TELEPORT_AND_ALIGN_WITH_PARENT"},
+	{19, "INSTANT_TELEPORT_ON_PARENT_TELEPORT"},
+	{20, "ADD_BOUNCE_TO_PARENT"},
+	{21, "TRANSFER_ON_REPLACE_SELF"},
+	{22, "ABSORB_ALL_DAMAGE"},
+	{23, "DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS"},
+	{24, "DEFECT_WHEN_PARENT_DEFECTS"},
+	{25, "DETACH_WHEN_IDLE"},
+	{26, "DETACH_WHEN_PARENT_UNMANNED"},
+	{0, nullptr},
+};
+static const unsigned AttachUpdateFlagsWords = 1;
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

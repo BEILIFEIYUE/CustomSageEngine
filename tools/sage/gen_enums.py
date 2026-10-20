@@ -34,6 +34,7 @@ ENUMS = [
     ('DisabledType', 'DisabledBitFlags'),
     ('ArmorSet', 'ArmorSetBitFlags'),
     ('LocoZ', 'LocoZ'),
+    ('AttachUpdateFlags', 'AttachUpdateFlagsBitFlags'),
 ]
 
 

@@ -79,6 +79,9 @@
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
 
+#include <cstdio>
+#include <cstdlib>
+
 #define RATIONALIZE_ATTACK_RANGE
 #define ATTACK_RANGE_IS_2D
 
@@ -472,6 +475,11 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 		dealStandardDamage(hit.sourceID, hit.victimID, hit.pos, *hit.bonus, hit.isProjectileDetonation);
 		return;
 	}
+	// OpenCNC: GGC_RA3_EFFECTS=1: every weapon that runs its effects, in the log
+	static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+	if (logEffects)
+		fprintf(stderr, "[ra3effects] frame %u %s: source %u victim %u depth %d, %d effects\n", TheGameLogic->getFrame(),
+			m_name.str(), (unsigned)hit.sourceID, (unsigned)hit.victimID, hit.depth, (int)m_effects.size());
 	for (size_t i = 0; i < m_effects.size(); ++i)
 		m_effects[i]->apply(hit);
 }
@@ -1751,6 +1759,17 @@ void WeaponStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object
 }
 
 //-------------------------------------------------------------------------------------------------
+void WeaponStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const Object *source, Object *target)
+{
+	if (wt == nullptr)
+		return;
+	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
+	w->loadAmmoNow(source);
+	w->forceFireWeaponAt(source, target);
+	deleteInstance(w);
+}
+
+//-------------------------------------------------------------------------------------------------
 const WeaponTemplate *WeaponStore::findWeaponTemplate( const AsciiString& name ) const
 {
 	if (name.compareNoCase("None") == 0)
@@ -2956,6 +2975,13 @@ void Weapon::fireProjectileDetonationWeapon(const Object *source, const Coord3D*
 {
 	//CRCDEBUG_LOG(("Weapon::fireProjectileDetonationWeapon() for %s", DescribeObject(source).str()));
 	privateFireWeapon( source, nullptr, pos, true, false, extraBonusFlags, nullptr, inflictDamage );
+}
+
+//-------------------------------------------------------------------------------------------------
+void Weapon::forceFireWeaponAt( const Object *source, Object *target )
+{
+	const Bool ignoreRange = true;
+	privateFireWeapon(source, target, nullptr, false, ignoreRange, 0, nullptr, TRUE );
 }
 
 //-------------------------------------------------------------------------------------------------

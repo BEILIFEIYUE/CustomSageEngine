@@ -396,6 +396,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 		if (makes)
 			if (const Asset *hint = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate"))
 				damageOf(*hint, damage, radius, dtype, death, 1);
+		// (R5.9) one that attaches its shooter (the terror drone's leap): some damage for the AI's estimate, which
+		// would not use it with none
+		for (const TokenObject &n : t.list("Nuggets"))
+			if (n.isType("AttachNugget"))
+				damage = 1;
 	}
 
 	std::string effects, projectileName;
@@ -491,6 +496,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// (R5.4) its filter: only against a target it takes (torpedoes for bridges, the dog's bite)
 			if (wh)
 				effects += "  Effect = Warhead\n    Weapon = " + weapon(*wh, depth + 1) + "\n" + filterLine + "  End\n";
+		}
+		else if (n.isType("AttachNugget"))
+		{
+			// (R5.9) the shooter onto what it hits (its AttachUpdate: RA3AttachUpdate); its filter and
+			// ForbiddenTargetObjectStatus (VEHICLE_ATTACHED: one drone a vehicle)
+			effects += "  Effect = Attach\n" + filterLine + "  End\n";
 		}
 		else if (n.isType("MetaImpactNugget"))
 		{
@@ -1977,6 +1988,43 @@ std::string Importer::object(const Asset &go)
 				}
 			}
 		}
+		else if (m.isType("AttachUpdate"))
+		{
+			// (R5.9) a weapon's AttachNugget puts the object onto its target: RA3AttachUpdate (its statuses on both,
+			// its model conditions, what makes it let go or die)
+			static const char *const KNOWN_FLAGS[] = {"ONE_ATTACH_PER_PARENT", "STICK_TO_PARENT",
+				"DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS", "DIE_WHEN_PARENT_DIES_FROM_NOT_ME", "DETACH_WHEN_PARENT_UNMANNED",
+				"MOVE_ORDER_FORCES_DETACH", "DETACH_WHEN_IDLE"};
+			behaviors += "  Behavior = RA3AttachUpdate ModuleTag_RA3Attach\n";
+			const std::string parentStatus = flagNames(m.getFlags("ParentStatus", ObjectStatusWords), ObjectStatusNames);
+			const std::string attachedStatus = flagNames(m.getFlags("AttachedObjectStatus", ObjectStatusWords), ObjectStatusNames);
+			const std::string forbidden = flagNames(m.getFlags("ForbiddenParentStatus", ObjectStatusWords), ObjectStatusNames);
+			const std::string ignore = flagNames(m.getFlags("IgnoreForbiddenParentStatusStatus", ObjectStatusWords), ObjectStatusNames);
+			if (!parentStatus.empty())
+				behaviors += "    ParentStatus = " + parentStatus + "\n";
+			if (!attachedStatus.empty())
+				behaviors += "    AttachedStatus = " + attachedStatus + "\n";
+			const std::string conditions = flagNames(m.getFlags("AttachedModelConditions", ModelConditionWords), ModelConditionNames);
+			if (!conditions.empty())
+				behaviors += "    AttachedConditions = " + conditions + "\n";
+			if (!forbidden.empty())
+				behaviors += "    ForbiddenParentStatus = " + forbidden + "\n";
+			if (!ignore.empty())
+				behaviors += "    IgnoreForbiddenParentStatus = " + ignore + "\n";
+			// Flags (default STICK_TO_PARENT TELEPORT USE_GEOMETRY): the ones it knows
+			std::string flags;
+			const std::string all = m.has("Flags") ? flagNames(m.getFlags("Flags", AttachUpdateFlagsWords), AttachUpdateFlagsNames)
+			                                       : std::string("STICK_TO_PARENT");
+			for (const char *f : KNOWN_FLAGS)
+				if ((" " + all + " ").find(std::string(" ") + f + " ") != std::string::npos)
+					flags += std::string(" ") + f;
+			behaviors += "    Flags =" + (flags.empty() ? std::string(" NONE") : flags) + "\n";
+			if (const Asset *fx = ref(m, "AttachFXList", "FXList"))
+				behaviors += "    AttachFX = " + fxList(*fx) + "\n";
+			if (const Asset *fx = ref(m, "DetachFXList", "FXList"))
+				behaviors += "    DetachFX = " + fxList(*fx) + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("SpecialAbilityUpdate"))
 		{
 			// (R5.9 (4)) an ability that only triggers its power (the attribute modifier on itself: SpecialPowerModule) once
@@ -2167,7 +2215,7 @@ std::string Importer::object(const Asset &go)
 	// CONTAINER_OCCUPIED (the IFV), its toggle abilities their states' statuses (GENERIC_TOGGLE_STATE: the Hammer tank's
 	// cannon or leech beam). The other statuses: as the object starts
 	std::vector<std::string> dynamicNames = {"SUBMERGED", "SURFACED", "WEAPON_UPGRADED_01", "WEAPON_UPGRADED_02",
-	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED"};
+	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED", "ATTACHED"};
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("ToggleStatusSpecialAbilityUpdate"))
 			for (const TokenObject &ts : m.list("ToggleState"))

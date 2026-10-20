@@ -56,6 +56,8 @@
 //                 for the eye only (FXList = name)
 //   Laser         Red Alert 3 ActivateLaserNugget: the shooter's beam of that id (LaserState and
 //                 LaserDraw) to the target for a while; for the eye only (LaserId, Lifetime, OverShoot)
+//   Attach        Red Alert 3 AttachNugget: the shooter onto the one it hits, which Filter takes (its
+//                 RA3AttachUpdate: the terror drone into a vehicle, the burst drone onto one), R5.9
 //
 // In INI, inside a Weapon block:
 //   Effect = Damage
@@ -100,7 +102,8 @@ struct WeaponHit
 	* KindOfs with or without '+' are included, with '-' excluded. With included KindOfs an object needs one
 	* of them (whatever the rule); without, ALL and ANY take everything and NONE nothing. Excluded KindOfs,
 	* -STATUS and -THING always reject; relationships (to the source's player): when any is given, only those;
-	* among them +THING always accepts; +STATUS must all be set. Names the engine does not know are left out. */
+	* among them +THING always accepts; +STATUS must all be set. Names the engine does not know are left out, but
+	* for statuses: those are Red Alert 3's (RA3WeaponStatuses: VEHICLE_ATTACHED...), R5.9. */
 class WeaponObjectFilter
 {
 public:
@@ -123,6 +126,8 @@ private:
 	UnsignedInt m_relationships;            ///< 1 allies, 2 enemies, 4 neutral, 8 same player
 	std::vector<AsciiString> m_includeThings;
 	std::vector<AsciiString> m_excludeThings;
+	std::vector<AsciiString> m_ra3Status;          ///< (R5.9) Red Alert 3's statuses the engine does not have: all needed
+	std::vector<AsciiString> m_ra3StatusExclude;   ///< any rejects
 };
 
 class WeaponEffect

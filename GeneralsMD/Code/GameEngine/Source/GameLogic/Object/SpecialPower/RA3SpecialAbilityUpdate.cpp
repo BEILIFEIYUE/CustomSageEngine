@@ -24,6 +24,7 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/GameAudio.h"
 #include "Common/SpecialPower.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -35,6 +36,8 @@
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -55,6 +58,15 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** GGC_RA3_ABILITY=1: the abilities' steps in the log */
+//-------------------------------------------------------------------------------------------------
+static bool logAbility()
+{
+	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	return on;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -97,6 +109,9 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 		m_targetPos = *targetPos;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s %s: at %s\n", TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(),
+			specialPowerTemplate->getName().str(), targetObj ? targetObj->getTemplate()->getName().str() : m_atPos ? "a place" : "none");
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 	return TRUE;
 }
@@ -159,7 +174,14 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_FOREVER;
 		}
 		const Real dx = aim.x - obj->getPosition()->x, dy = aim.y - obj->getPosition()->y;
-		if (dx * dx + dy * dy > d->m_startAbilityRange * d->m_startAbilityRange)
+		// (no StartAbilityRange: its weapon's range, a little inside it; the burst drone's 80)
+		Real range = d->m_startAbilityRange;
+		if (range >= 1000000.0f && d->m_weapon && m_target != INVALID_ID)
+			range = d->m_weapon->getUnmodifiedAttackRange() * 0.9f;
+		if (logAbility() && now % 15 == 0)
+			fprintf(stderr, "[ra3ability] frame %u %s: %.1f from it, range %.1f, moving %d\n", now, obj->getTemplate()->getName().str(),
+				sqrtf(dx * dx + dy * dy), range, (int)m_moving);
+		if (dx * dx + dy * dy > range * range)
 		{
 			// into range first
 			AIUpdateInterface *ai = obj->getAI();
@@ -200,8 +222,10 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			setStatus(obj, st, TRUE);
 		if (d->m_weapon)
 		{
+			// (at a unit: whatever the weapon's own range, measured here in 2D; the burst drone hovers at 130, its
+			// weapon reaches 80)
 			if (target)
-				TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, target);
+				TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, obj, target);
 			else
 			{
 				aimPoint(aim);
@@ -209,6 +233,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			}
 		}
 		aimPoint(aim);
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: triggered%s\n", now, obj->getTemplate()->getName().str(), d->m_weapon ? ", fired" : "");
 		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
 			spm->markSpecialPowerTriggered(&aim);
 		if (d->m_triggerSound.isNotEmpty() && TheAudio)

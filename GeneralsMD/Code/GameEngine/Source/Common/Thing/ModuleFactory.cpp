@@ -152,6 +152,7 @@
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3MovementAbilityUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -582,6 +583,7 @@ void ModuleFactory::init()
 	addModule( RA3ToggleAbilityUpdate );
 	addModule( RA3SpecialAbilityUpdate );
 	addModule( RA3MovementAbilityUpdate );
+	addModule( RA3AttachUpdate );
 
 }
 

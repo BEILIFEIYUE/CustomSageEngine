@@ -145,6 +145,20 @@ void loadIni(const std::string &name, const std::string &text)
 {
 	if (text.empty())
 		return;
+	// RA3_DUMP_INI=<text>: the imported INI blocks with that text in them, in the log (what the importer made)
+	if (const char *want = getenv("RA3_DUMP_INI"))
+	{
+		size_t from = 0;
+		while (from < text.size())
+		{
+			size_t end = text.find("\nEnd\n", from);
+			end = end == std::string::npos ? text.size() : end + 5;
+			const std::string block = text.substr(from, end - from);
+			if (block.find(want) != std::string::npos)
+				fprintf(stderr, "[ra3ini] %s:\n%s\n", name.c_str(), block.c_str());
+			from = end;
+		}
+	}
 	INI ini;
 	ini.loadFromMemory(AsciiString(name.c_str()), text.c_str(), text.size(), INI_LOAD_OVERWRITE, nullptr);
 }

@@ -1,0 +1,54 @@
+# Attaching (R5.9 (5)): Red Alert 3's AttachNugget and AttachUpdate (the Attach effect, RA3AttachUpdate). A terror drone
+# jumps into an enemy Guardian tank (its MeleeAttachWeapon), is inside (ATTACHED, hidden, not to be targeted; the tank
+# has VEHICLE_ATTACHED BOOBY_TRAPPED) and eats it from within (its MeleeWeapon once ATTACHED: 50, 30 against the
+# tank's armor, every 2 s, only at a VEHICLE_ATTACHED target); when the tank dies of it the drone comes out; a drone
+# whose tank another kills dies with it (DIE_WHEN_PARENT_DIES_FROM_NOT_ME). A burst drone attaches to a tank with its
+# ability (within its weapon's 80) and lets go when told to move (MOVE_ORDER_FORCES_DETACH). One drone a tank
+# (ForbiddenTargetObjectStatus VEHICLE_ATTACHED).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn td me SovietScoutVehicle near start -420 -100 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near td 150 0 facing 180
+0: spawn t3 me SovietScoutVehicle near start -520 -100 facing 0
+0: spawn t2 me SovietScoutVehicle near start -420 -400 facing 0
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near t2 150 0 facing 180
+0: spawn bd me JapanScoutInfantry near start -420 -250 facing 0
+0: spawn g3 enemy AlliedAntiVehicleVehicleTech1 near bd 150 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: gt stop
+6: g2 stop
+6: g3 stop
+# (a damaged tank: 120 left, four bites of 30 (50 against its armor) every 2 s)
+6: gt health 25
+10: td attack gt
+10: t2 attack g2
+10: bd ability RA3_SpecialPower_JapanScoutInfantryAttachWeapon g3
+every 30: report td gt t3 t2 g2 bd g3
+90: expect td status ATTACHED
+90: expect gt status VEHICLE_ATTACHED
+90: expect gt status BOOBY_TRAPPED
+90: expect td weapon RA3_SovietScoutVehicleMeleeWeapon
+90: expect t2 status ATTACHED
+# a second drone cannot get into the same tank
+95: t3 attack gt
+150: expect t3 nostatus ATTACHED
+150: t3 stop
+# the drone's tank killed by another: the drone dies too
+120: g2 kill
+125: expect t2 dead
+# eaten from within
+150: expect gt health < 120
+# the burst drone: on (its ability: it comes within its weapon's 80), then off when it moves
+90: expect bd status ATTACHED
+90: expect g3 status VEHICLE_ATTACHED
+100: bd move near bd 0 -200
+115: expect bd nostatus ATTACHED
+115: expect g3 nostatus VEHICLE_ATTACHED
+115: expect g3 alive
+330: expect gt dead
+330: expect td alive
+330: expect td nostatus ATTACHED
+335: quit

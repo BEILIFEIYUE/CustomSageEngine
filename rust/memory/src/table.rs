@@ -303,6 +303,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3ToggleAbilityUpdate", 256, 32), // Red Alert 3 toggle abilities (RA3ToggleAbilityUpdate.h)
     ("RA3SpecialAbilityUpdate", 64, 32), // Red Alert 3 abilities: approach, unpack, trigger (a weapon), pack (RA3SpecialAbilityUpdate.h)
     ("RA3MovementAbilityUpdate", 32, 16), // Red Alert 3 abilities moving the object (RA3MovementAbilityUpdate.h)
+    ("RA3AttachUpdate", 64, 32), // Red Alert 3 objects attaching to others (RA3AttachUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),
