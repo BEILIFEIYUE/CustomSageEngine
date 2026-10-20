@@ -110,7 +110,7 @@ struct ClassPlace
 
 struct State
 {
-	const WorldHeightMap *map = nullptr;
+	WorldHeightMap *map = nullptr;
 	int width = 0, height = 0;                      // vertices
 	int chunksX = 0, chunksY = 0;
 	std::vector<Chunk> chunks;
@@ -526,7 +526,12 @@ bool visible(const RA3Render::Mat &vp, const float lo[3], const float hi[3])
 	return true;
 }
 
-/// the camera as RA3Render takes it (as RA3ModelDraw::renderPass)
+
+bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection);
+
+} // namespace
+
+// (as RA3ModelDraw::renderPass)
 void makeView(CameraClass *camera, RA3Render::View &view)
 {
 	Matrix3D v;
@@ -554,7 +559,20 @@ void makeView(CameraClass *camera, RA3Render::View &view)
 	view.time = GetTickCount() / 1000.0f;
 }
 
-} // namespace
+void cameraMatrices(CameraClass *camera, RA3Render::Mat &view, RA3Render::Mat &projection)
+{
+	Matrix3D v;
+	camera->Get_View_Matrix(&v);
+	Matrix4x4 p;
+	camera->Get_Gfx_Projection_Matrix(&p);
+	const Matrix4x4 v4(v);
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+		{
+			view.m[i][j] = v4[j][i];       // (row vectors: the transposes)
+			projection.m[i][j] = p[j][i];
+		}
+}
 
 bool draw(WorldHeightMap *map, CameraClass *camera)
 {
@@ -575,6 +593,21 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 		return false;
 	RA3Render::View view;
 	makeView(camera, view);
+	return drawView(map, view, false);
+}
+
+void drawReflection(const RA3Render::View &view)
+{
+	if (g.map && !g.failed && !g.chunks.empty())
+		drawView(g.map, view, true);
+}
+
+namespace
+{
+
+bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
+{
+	static const float WATER_LEVEL = 200;
 	RA3Render::EffectDraw fx;
 	if (!fx.begin("Terrain", "TerrainTile", view, true))
 	{
@@ -612,7 +645,7 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 				build(map, cx, cy, c);
 				++built;
 			}
-			if (!c.indexCount || !visible(view.viewProj, c.lo, c.hi))
+			if (!c.indexCount || !visible(view.viewProj, c.lo, c.hi) || (reflection && c.hi[2] < WATER_LEVEL))
 				continue;
 			if (fx.draw(ATTRIBUTES, 5, sizeof(Vertex), c.vertexBuffer, c.vertexCount, c.indexBuffer, c.indexCount, 2))
 				++drawn;
@@ -626,6 +659,7 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 	if (!withCliffs.empty() && cliff.begin("Terrain", "Cliff", view, true))
 	{
 		cliff.set("HasShadow", 0.0f);
+		cliff.depthBias(1);     // (the same triangles as the terrain, through another shader)
 		static const RA3Render::Attribute CLIFF_ATTRIBUTES[] = {
 			{"POSITION0", VK8_ATTR_FLOAT3, offsetof(CliffVertex, position)},
 			{"NORMAL0", VK8_ATTR_FLOAT3, offsetof(CliffVertex, normal)},
@@ -641,7 +675,7 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 				           part.indexCount, 2);
 			}
 	}
-	if (!g.logged && drawn)
+	if (!g.logged && drawn && !reflection)
 	{
 		g.logged = true;
 		fprintf(stderr, "[ra3terrain] %dx%d cells in %dx%d chunks; first frame: %u chunks built, %u drawn, %d cliff cells\n",
@@ -649,6 +683,45 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 		fflush(stderr);
 	}
 	return true;
+}
+
+} // namespace
+
+void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, unsigned long long caustics)
+{
+	if (g.failed || g.chunks.empty())
+		return;
+	static const float WATER_LEVEL = 200;   // (CommonUnderwater.fxh: a constant)
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT4, offsetof(Vertex, position)},
+		{"NORMAL0", VK8_ATTR_UBYTE4, offsetof(Vertex, normal)},
+	};
+	static bool logged = false;
+	unsigned drawn = 0;
+	for (const char *technique : {"Tint", "Caustics"})
+	{
+		RA3Render::EffectDraw fx;
+		if (!fx.begin("OpenCNCUnderwater", technique, view, true))
+		{
+			if (!logged)
+				fprintf(stderr, "[ra3terrain] underwater: no technique %s\n", technique);
+			logged = true;
+			return;
+		}
+		fx.texture("Water.DepthLutTexture", depthLut);
+		fx.texture("Water.CausticsTexture", caustics);
+		fx.depthBias(1);    // (the same triangles as the terrain, through another shader)
+		for (const Chunk &c : g.chunks)
+			if (c.built && c.indexCount && c.lo[2] < WATER_LEVEL && visible(view.viewProj, c.lo, c.hi))
+				drawn += fx.draw(ATTRIBUTES, 2, sizeof(Vertex), c.vertexBuffer, c.vertexCount, c.indexBuffer, c.indexCount, 2) ? 1 : 0;
+	}
+	if (!logged)
+	{
+		logged = true;
+		fprintf(stderr, "[ra3terrain] underwater: %u chunk draws; depth colours %s, caustics %s\n", drawn, depthLut ? "yes" : "NO",
+		        caustics ? "yes" : "NO");
+		fflush(stderr);
+	}
 }
 
 void reset()

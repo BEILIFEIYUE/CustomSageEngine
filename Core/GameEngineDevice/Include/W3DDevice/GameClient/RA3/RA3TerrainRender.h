@@ -49,11 +49,28 @@
 class CameraClass;
 class WorldHeightMap;
 
+namespace RA3Render
+{
+struct Mat;
+struct View;
+}
+
 namespace RA3TerrainRender
 {
 /// draws the map's terrain; false when it cannot (no atlas, no shader: the engine's terrain
 /// renderer draws it then)
 bool draw(WorldHeightMap *map, CameraClass *camera);
+/// the parts below the water a second time: darkened by depth and with caustics (Red Alert 3's
+/// underwater passes, tools/ra3shaders/opencnc/OpenCNCUnderwater.fx), for the water to show
+/// through; textures: the depth colours and the caustics
+void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, unsigned long long caustics);
+/// the camera as RA3Render takes it
+void makeView(CameraClass *camera, RA3Render::View &view);
+/// the camera's view and projection matrices (row vectors, D3D clip space)
+void cameraMatrices(CameraClass *camera, RA3Render::Mat &view, RA3Render::Mat &projection);
+/// the terrain once more with another view (into the water's reflection): the parts entirely below
+/// the water are left out (the view's projection clips at the water)
+void drawReflection(const RA3Render::View &view);
 /// forgets the geometry and textures (a new map, shutdown)
 void reset();
 }

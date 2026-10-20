@@ -62,6 +62,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
+#include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DPoly.h"
@@ -1563,6 +1564,10 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 		WW3D::Add_To_Static_Sort_List(this, sort_level);
 		return;
 	}
+
+	// OpenCNC: the water areas of a Red Alert 3 map, with Red Alert 3's water effect
+	if (TheGlobalData->m_ra3Only && RA3WaterRender::draw(&rinfo.Camera))
+		return;
 
 	switch(m_waterType)
 	{

@@ -243,6 +243,14 @@ VK8_Texture VK8_CreateDepthTarget(unsigned width, unsigned height);
 // until cleared (D3D8).  1 on success; on failure draws keep going where they went.
 #define VK8_MAIN_DEPTH (~0ull)
 int         VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth);
+// A rectangle of the scene drawn so far (window pixels; null: all of it; resolved,
+// without the interface) copied into the top left of a render target; the scene goes
+// on afterwards.  Only between scene draws (not while drawing into a render target).
+// 1 on success.
+int         VK8_CopySceneColor(VK8_Texture dst, const VK8_Rect* windowRect);
+// The size in the scene's pixels this frame of a rectangle of the window (smaller while
+// a render scale is set), for a target that VK8_CopySceneColor fills.  1 on success.
+int         VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height);
 
 // --- drawing ----------------------------------------------------------------
 // The D3D8 layer resolves FVF codes, primitive types and handles into these
@@ -322,7 +330,7 @@ typedef struct VK8_RenderState {
     unsigned zEnable;               // GFXZB_* (0 = off)
     unsigned zWriteEnable;
     unsigned zFunc;                 // GFXCMP_*
-    int      zBias;                 // GFXRS_ZBIAS, 0..16
+    int      zBias;                 // GFXRS_ZBIAS, 0..16 (program draws: 4 depth units per step)
     unsigned alphaBlendEnable;
     unsigned srcBlend, destBlend;   // GFXBLEND_*
     unsigned blendOp;               // GFXBLENDOP_*
@@ -531,6 +539,8 @@ typedef struct VK8_ProgramApi {
     int         (*SetRenderTarget)(VK8_Texture color, VK8_Texture depth);
     VK8_Texture (*CreateCubeTexture)(unsigned size, unsigned levels, unsigned format);
     int         (*UploadTextureFace)(VK8_Texture texture, unsigned face, unsigned level, const void* data, size_t bytes);
+    int         (*CopySceneColor)(VK8_Texture dst, const VK8_Rect* windowRect);
+    int         (*GetSceneSize)(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height);
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

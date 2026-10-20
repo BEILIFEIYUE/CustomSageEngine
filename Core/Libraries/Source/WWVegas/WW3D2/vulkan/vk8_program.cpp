@@ -115,6 +115,7 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
     const VK8_RenderState& r = d.state;
     h = Mix(h, r.cullMode | r.fillMode << 4 | r.zEnable << 8 | r.zWriteEnable << 12 | r.zFunc << 16 | (uint64_t)r.colorWriteMask << 24);
     h = Mix(h, r.alphaBlendEnable | r.srcBlend << 4 | r.destBlend << 12 | r.blendOp << 20);
+    h = Mix(h, 0x300000000ull | (uint64_t)(uint32_t)r.zBias);
     h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(InScenePass() && g.motionPass) << 8 |
                (uint64_t)(g.rtColor && g.rtColor->format != g.swapchainFormat) << 9);
     return h;
@@ -182,6 +183,14 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
                    : r.cullMode == VK8_CULL_CW  ? VK_CULL_MODE_FRONT_BIT
                    :                              VK_CULL_MODE_NONE;
     rs.lineWidth   = 1.0f;
+    if (r.zBias != 0) {
+        // Programs draw geometry again over itself through another shader (the RA3 terrain's
+        // cliffs and underwater passes): the depths may differ in the last bits, so a few units
+        // of the depth format (4 per step, larger = closer) are enough. (The fixed-function
+        // ZBIAS steps are much larger, vk8_draw.cpp; that much would let hidden geometry through.)
+        rs.depthBiasEnable         = VK_TRUE;
+        rs.depthBiasConstantFactor = -4.0f * (float)r.zBias;
+    }
 
     VkPipelineMultisampleStateCreateInfo ms = {};
     ms.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
@@ -559,6 +568,8 @@ extern "C" const VK8_ProgramApi* VK8_GetProgramApi(void)
         api.SetRenderTarget    = VK8_SetRenderTarget;
         api.CreateCubeTexture  = VK8_CreateCubeTexture;
         api.UploadTextureFace  = VK8_UploadTextureFace;
+        api.CopySceneColor     = VK8_CopySceneColor;
+        api.GetSceneSize       = VK8_GetSceneSize;
         api.size           = sizeof(api);
     }
     return &api;

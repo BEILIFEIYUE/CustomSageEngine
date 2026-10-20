@@ -669,6 +669,194 @@ VK8_Texture texture(const Sage::Asset *a)
 	return tex;
 }
 
+// --- environment cube maps in light space ------------------------------------------------
+// Red Alert 3 turns its environment cube maps every frame so that their +Z points towards the
+// main light (RotateEnvironmentMap.fx, doRotateEnvironmentMaps): the shaders look up "light space"
+// cube maps (Objects.LightSpaceEnvironmentMap, Water.LightSpaceEnvironmentMap). The lights of a map
+// do not move, so the turned cube map is made once per light direction, here on the CPU:
+// a texel of the result in direction d shows the source in direction (lc.d, lc2.d, l.d) with
+// l the light direction, lc = normalize(l x (1,0,0)), lc2 = l x lc.
+
+float halfToFloat(uint16_t h)
+{
+	const int e = (h >> 10) & 31, m = h & 1023;
+	const float v = e == 0 ? m / 1024.0f / 16384.0f : e == 31 ? 65504.0f : (1 + m / 1024.0f) * ldexpf(1, e - 15);
+	return (h & 0x8000) ? -v : v;
+}
+
+uint16_t floatToHalf(float f)
+{
+	uint32_t x;
+	memcpy(&x, &f, 4);
+	const uint32_t sign = (x >> 16) & 0x8000;
+	const int e = (int)((x >> 23) & 255) - 127 + 15;
+	const uint32_t m = x & 0x7fffff;
+	if (e <= 0)
+		return (uint16_t)sign;                      // (tiny values: zero)
+	if (e >= 31)
+		return (uint16_t)(sign | 0x7bff);           // (large values: the largest half)
+	return (uint16_t)(sign | ((uint32_t)e << 10) | ((m + 0x1000) >> 13 > 1023 ? 1023 : (m + 0x1000) >> 13));
+}
+
+/// the direction of a cube map texel (D3D face order and orientation), from s, t in -1..1
+void cubeDirection(unsigned face, float s, float t, float d[3])
+{
+	switch (face)
+	{
+	case 0: d[0] = 1; d[1] = -t; d[2] = -s; break;
+	case 1: d[0] = -1; d[1] = -t; d[2] = s; break;
+	case 2: d[0] = s; d[1] = 1; d[2] = t; break;
+	case 3: d[0] = s; d[1] = -1; d[2] = -t; break;
+	case 4: d[0] = s; d[1] = -t; d[2] = 1; break;
+	default: d[0] = -s; d[1] = -t; d[2] = -1; break;
+	}
+}
+
+/// the face and the texel position (0..1) a direction looks up
+void cubeLookup(const float v[3], unsigned &face, float &u, float &w)
+{
+	const float ax = fabsf(v[0]), ay = fabsf(v[1]), az = fabsf(v[2]);
+	float sc, tc, ma;
+	if (ax >= ay && ax >= az)
+	{
+		ma = ax;
+		face = v[0] >= 0 ? 0 : 1;
+		sc = v[0] >= 0 ? -v[2] : v[2];
+		tc = -v[1];
+	}
+	else if (ay >= az)
+	{
+		ma = ay;
+		face = v[1] >= 0 ? 2 : 3;
+		sc = v[0];
+		tc = v[1] >= 0 ? v[2] : -v[2];
+	}
+	else
+	{
+		ma = az;
+		face = v[2] >= 0 ? 4 : 5;
+		sc = v[2] >= 0 ? v[0] : -v[0];
+		tc = -v[1];
+	}
+	ma = ma > 0 ? ma : 1;
+	u = (sc / ma + 1) * 0.5f;
+	w = (tc / ma + 1) * 0.5f;
+}
+
+std::map<std::pair<const Sage::Asset *, std::string>, VK8_Texture> g_lightSpaceCubes;
+
+VK8_Texture lightSpaceCube(const Sage::Asset *a, const float lightDirection[3])
+{
+	if (!a)
+		return 0;
+	char key[64];
+	snprintf(key, sizeof(key), "%.3f %.3f %.3f", lightDirection[0], lightDirection[1], lightDirection[2]);
+	auto it = g_lightSpaceCubes.find(std::make_pair(a, std::string(key)));
+	if (it != g_lightSpaceCubes.end())
+		return it->second;
+	VK8_Texture result = 0;
+	const uint8_t *dds = nullptr;
+	uint32_t size = 0;
+	if (Sage::textureDDS(*a, dds, size) && size >= 128 && memcmp(dds, "DDS ", 4) == 0)
+	{
+		auto u32 = [&](uint32_t off) { uint32_t v; memcpy(&v, dds + off, 4); return v; };
+		const unsigned n = u32(16), levels = u32(28) ? u32(28) : 1;
+		const uint32_t pfFlags = u32(80), fourcc = u32(84), bits = u32(88), caps2 = u32(112);
+		const bool half = (pfFlags & 4) && fourcc == 113;
+		const bool bgra = !(pfFlags & 4) && bits == 32;
+		if ((caps2 & 0xFC00) == 0xFC00 && n == u32(12) && n && (half || bgra))
+		{
+			// the source: per face, per level, RGBA floats
+			std::vector<std::vector<float>> src(6 * (size_t)levels);
+			size_t off = 128;
+			bool complete = true;
+			for (unsigned f = 0; f < 6 && complete; ++f)
+				for (unsigned l = 0; l < levels; ++l)
+				{
+					const unsigned w = n >> l ? n >> l : 1;
+					const size_t bytes = (size_t)w * w * (half ? 8 : 4);
+					if (off + bytes > size)
+					{
+						complete = false;
+						break;
+					}
+					std::vector<float> &px = src[f * levels + l];
+					px.resize((size_t)w * w * 4);
+					for (size_t i = 0; i < (size_t)w * w; ++i)
+						for (int c = 0; c < 4; ++c)
+						{
+							if (half)
+							{
+								uint16_t h;
+								memcpy(&h, dds + off + i * 8 + c * 2, 2);
+								px[i * 4 + c] = halfToFloat(h);
+							}
+							else    // B, G, R, A bytes
+								px[i * 4 + c] = dds[off + i * 4 + (c == 3 ? 3 : 2 - c)] / 255.0f;
+						}
+					off += bytes;
+				}
+			const float *l = lightDirection;
+			float lc[3] = {0, l[2], -l[1]};     // l x (1, 0, 0)
+			float len = sqrtf(lc[0] * lc[0] + lc[1] * lc[1] + lc[2] * lc[2]);
+			if (len < 1e-4f)
+			{
+				lc[0] = 0;      // (light along x)
+				lc[1] = 1;
+				lc[2] = 0;
+				len = 1;
+			}
+			for (float &c : lc)
+				c /= len;
+			const float lc2[3] = {l[1] * lc[2] - l[2] * lc[1], l[2] * lc[0] - l[0] * lc[2], l[0] * lc[1] - l[1] * lc[0]};
+			if (complete)
+				result = g_api->CreateCubeTexture(n, levels, VK8_TEXFMT_RGBA16F);
+			for (unsigned f = 0; result && f < 6; ++f)
+				for (unsigned lv = 0; lv < levels; ++lv)
+				{
+					const unsigned w = n >> lv ? n >> lv : 1;
+					std::vector<uint16_t> out((size_t)w * w * 4);
+					for (unsigned y = 0; y < w; ++y)
+						for (unsigned x = 0; x < w; ++x)
+						{
+							float d[3], v[3];
+							cubeDirection(f, (x + 0.5f) / w * 2 - 1, (y + 0.5f) / w * 2 - 1, d);
+							v[0] = lc[0] * d[0] + lc[1] * d[1] + lc[2] * d[2];
+							v[1] = lc2[0] * d[0] + lc2[1] * d[1] + lc2[2] * d[2];
+							v[2] = l[0] * d[0] + l[1] * d[1] + l[2] * d[2];
+							unsigned sf;
+							float su, sv;
+							cubeLookup(v, sf, su, sv);
+							// bilinear inside the source face (edges clamped)
+							const std::vector<float> &s = src[sf * levels + lv];
+							const float fx = su * w - 0.5f, fy = sv * w - 0.5f;
+							const int x0 = (int)floorf(fx), y0 = (int)floorf(fy);
+							const float ax = fx - x0, ay = fy - y0;
+							auto at = [&](int xx, int yy, int c)
+							{
+								xx = xx < 0 ? 0 : (xx >= (int)w ? (int)w - 1 : xx);
+								yy = yy < 0 ? 0 : (yy >= (int)w ? (int)w - 1 : yy);
+								return s[((size_t)yy * w + xx) * 4 + c];
+							};
+							for (int c = 0; c < 4; ++c)
+							{
+								const float top = at(x0, y0, c) * (1 - ax) + at(x0 + 1, y0, c) * ax;
+								const float bottom = at(x0, y0 + 1, c) * (1 - ax) + at(x0 + 1, y0 + 1, c) * ax;
+								out[((size_t)y * w + x) * 4 + c] = floatToHalf(top * (1 - ay) + bottom * ay);
+							}
+						}
+					g_api->UploadTextureFace(result, f, lv, out.data(), out.size() * sizeof(uint16_t));
+				}
+		}
+	}
+	if (!result)
+		result = texture(a);    // (not a cube this can turn: as it is)
+	else
+		say("texture %s: turned into light space (light %s)", a->name, key);
+	g_lightSpaceCubes[std::make_pair(a, std::string(key))] = result;
+	return result;
+}
+
 VK8_Program program(const RA3FX::Effect &e, unsigned vs, unsigned ps)
 {
 	char key[256];
@@ -898,15 +1086,20 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 	return cloudOn;
 }
 
-/// a texture the engine binds (by the sampler's SasBindAddress), or nullptr
-const Sage::Asset *environmentTexture(const char *bind, bool cloudOn)
+/// a texture the engine binds (by the sampler's SasBindAddress), or 0; the environment cube map
+/// turned into light space (see lightSpaceCube) by light 0 of the lights in use
+VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLights)
 {
 	const Environment &env = g_environment;
 	if (!bind)
-		return nullptr;
-	return strcmp(bind, "Objects.LightSpaceEnvironmentMap") == 0 ? env.environmentMap
-	     : strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? env.cloudTexture : nullptr)
-	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? env.macroTexture : nullptr;
+		return 0;
+	if (strcmp(bind, "Objects.LightSpaceEnvironmentMap") == 0)
+	{
+		const Lights &l = terrainLights ? env.terrain : env.objects;
+		return l.count ? lightSpaceCube(env.environmentMap, l.direction[0]) : texture(env.environmentMap);
+	}
+	return strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? texture(env.cloudTexture) : 0)
+	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? texture(env.macroTexture) : 0;
 }
 
 // the render states of a pass, evaluated with the current parameter values
@@ -992,8 +1185,8 @@ void drawPart(const Part &part, const std::vector<Xform> &pivots, const View &vi
 	{
 		VK8_ProgramSampler &ps = d.samplers[e.samplers[s].binding - 1];
 		// textures the engine binds
-		if (const Sage::Asset *a = environmentTexture(e.samplers[s].bind, cloudOn))
-			ps.texture = texture(a);
+		if (const VK8_Texture t = environmentTexture(e.samplers[s].bind, cloudOn, false))
+			ps.texture = t;
 		ps.addressU = e.samplers[s].addressU;
 		ps.addressV = e.samplers[s].addressV;
 		ps.addressW = e.samplers[s].addressW;
@@ -1090,6 +1283,8 @@ struct EffectDraw::Impl
 	Registers regs;
 	View view;
 	bool cloudOn = false;
+	bool terrainLights = false;
+	int depthBias = 0;
 	VK8_Texture textures[VK8_MAX_PROGRAM_SAMPLERS] = {};
 };
 
@@ -1119,6 +1314,7 @@ bool EffectDraw::begin(const char *effectName, const char *techniqueName, const 
 	m.view = view;
 	m.regs.reset(*m.effect);
 	m.cloudOn = applyEnvironment(m.regs, *m.effect, view, terrainLights);
+	m.terrainLights = terrainLights;
 	return true;
 }
 
@@ -1151,6 +1347,48 @@ void EffectDraw::texture(const char *nameOrBind, unsigned long long vk8Texture)
 	}
 }
 
+void EffectDraw::setMatrix(const char *nameBindOrSemantic, const Mat &m, int columns)
+{
+	if (const RA3FX::Effect *e = m_impl->effect)
+	{
+		const RA3FX::Param *p = findParam(*e, nameBindOrSemantic, nullptr, nullptr);
+		if (!p)
+			p = findParam(*e, nullptr, nameBindOrSemantic, nullptr);
+		if (!p)
+			p = findParam(*e, nullptr, nullptr, nameBindOrSemantic);
+		m_impl->regs.setMatrix(p, m, columns);
+	}
+}
+
+void EffectDraw::depthBias(int steps)
+{
+	m_impl->depthBias = steps;
+}
+
+void EffectDraw::constants(const Sage::ShaderConstant *constants, size_t count)
+{
+	const RA3FX::Effect *e = m_impl->effect;
+	if (!e || !constants)
+		return;
+	for (size_t i = 0; i < count; ++i)
+	{
+		const Sage::ShaderConstant &k = constants[i];
+		if (k.kind == Sage::ShaderConstant::TEXTURE)
+		{
+			if (k.texture)
+				texture(k.name.c_str(), RA3Render::texture(k.texture));
+			continue;
+		}
+		const RA3FX::Param *p = findParam(*e, k.name.c_str(), nullptr, nullptr);
+		if (k.kind == Sage::ShaderConstant::FLOAT)
+			m_impl->regs.set(p, k.values, k.count);
+		else if (k.kind == Sage::ShaderConstant::INT)
+			m_impl->regs.setScalar(p, (float)k.intValue);
+		else
+			m_impl->regs.setScalar(p, k.boolValue ? 1.0f : 0.0f);
+	}
+}
+
 bool EffectDraw::draw(const Attribute *attributes, unsigned attributeCount, unsigned stride,
                       unsigned long long vertexBuffer, unsigned vertexCount,
                       unsigned long long indexBuffer, unsigned indexCount, unsigned indexSize)
@@ -1169,8 +1407,7 @@ bool EffectDraw::draw(const Attribute *attributes, unsigned attributeCount, unsi
 		VK8_ProgramSampler &ps = d.samplers[sm.binding - 1];
 		ps.texture = m.textures[sm.binding - 1];
 		if (!ps.texture)
-			if (const Sage::Asset *a = environmentTexture(sm.bind, m.cloudOn))
-				ps.texture = RA3Render::texture(a);    // (not the member texture())
+			ps.texture = environmentTexture(sm.bind, m.cloudOn, m.terrainLights);
 		ps.addressU = sm.addressU;
 		ps.addressV = sm.addressV;
 		ps.addressW = sm.addressW;
@@ -1180,6 +1417,7 @@ bool EffectDraw::draw(const Attribute *attributes, unsigned attributeCount, unsi
 		ps.maxAnisotropy = sm.maxAnisotropy;
 	}
 	passStates(e, pass, m.regs, d.state);
+	d.state.zBias = m.depthBias;
 	const unsigned vs = pick(pass.vs, m.regs), ps = pick(pass.ps, m.regs);
 	if (vs >= e.shaderCount || ps >= e.shaderCount)
 		return false;
@@ -1263,6 +1501,46 @@ void destroyTexture(unsigned long long texture)
 {
 	if (g_api && texture)
 		g_api->DestroyTexture(texture);
+}
+
+unsigned long long assetTexture(const Sage::Asset *a)
+{
+	return ready() && a ? texture(a) : 0;
+}
+
+unsigned long long environmentCube(const Sage::Asset *cubeMap, const float lightDirection[3])
+{
+	return ready() && cubeMap ? lightSpaceCube(cubeMap, lightDirection) : 0;
+}
+
+unsigned long long createRenderTarget(unsigned width, unsigned height)
+{
+	return ready() ? g_api->CreateRenderTarget(width, height) : 0;
+}
+
+bool sceneSize(const View &view, unsigned &width, unsigned &height)
+{
+	return ready() && g_api->GetSceneSize(view.width, view.height, &width, &height) != 0;
+}
+
+bool beginTarget(unsigned long long renderTarget, uint32_t clearArgb)
+{
+	if (!ready() || !renderTarget || !GfxDrawingToBackBuffer() || !g_api->SetRenderTarget(renderTarget, 0))
+		return false;
+	g_api->Clear(VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH, clearArgb, 1.0f, 0, nullptr, 0);
+	return true;
+}
+
+void endTarget()
+{
+	if (ready())
+		g_api->SetRenderTarget(0, 0);
+}
+
+bool copyScene(const View &view, unsigned long long renderTarget)
+{
+	const VK8_Rect rect = {(int)view.x, (int)view.y, view.width, view.height};
+	return ready() && renderTarget && GfxDrawingToBackBuffer() && g_api->CopySceneColor(renderTarget, &rect) != 0;
 }
 
 // --- API -----------------------------------------------------------------------------------
@@ -1491,6 +1769,9 @@ void shutdown()
 {
 	if (g_api)
 	{
+		for (auto &kv : g_lightSpaceCubes)
+			if (kv.second && kv.second != g_textures[kv.first.first])     // (made here, not a fallback)
+				g_api->DestroyTexture(kv.second);
 		for (auto &kv : g_textures)
 			if (kv.second)
 				g_api->DestroyTexture(kv.second);
@@ -1505,6 +1786,7 @@ void shutdown()
 					g_api->DestroyBuffer(p.indexBuffer);
 				}
 	}
+	g_lightSpaceCubes.clear();
 	g_textures.clear();
 	g_programs.clear();
 	for (auto &kv : g_models)

@@ -1928,6 +1928,86 @@ extern "C" int VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth)
     }
 }
 
+// --- copy of the scene ------------------------------------------------------------
+// The scene drawn so far (its part of the scene image, resolved) into the top left of a
+// render target; the scene then goes on.  For effects that sample what lies behind them
+// (the refraction of water).
+static int CopySceneColorImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
+{
+    Texture* dst = TextureFromHandle(dstHandle);
+    if (!dst || !dst->renderTarget || dst->format != g.sceneFormat) return 0;
+    if (!g.frameOpen || !g.frameInScene || g.rtColor) return 0;    // only while the scene itself is drawn
+    VkCommandBuffer cmd = g.frameCmd;
+    g_api.CmdEndRendering(cmd);     // (resolves a multisampled scene into the scene image)
+    ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    ImageBarrier(cmd, dst->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    // the rectangle in the scene's pixels (render scale), inside the scene
+    const VkExtent2D scene = g.frameScaled ? g.renderExtent : g.extent;
+    const float sx = (float)scene.width / (float)g.extent.width, sy = (float)scene.height / (float)g.extent.height;
+    int x0 = 0, y0 = 0, x1 = (int)scene.width, y1 = (int)scene.height;
+    if (windowRect) {
+        x0 = (int)((float)windowRect->x * sx);
+        y0 = (int)((float)windowRect->y * sy);
+        x1 = (int)((float)(windowRect->x + (int)windowRect->width) * sx + 0.5f);
+        y1 = (int)((float)(windowRect->y + (int)windowRect->height) * sy + 0.5f);
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > (int)scene.width ? (int)scene.width : x1;
+        y1 = y1 > (int)scene.height ? (int)scene.height : y1;
+    }
+    const unsigned cw = x1 > x0 ? (unsigned)(x1 - x0) : 0u, ch = y1 > y0 ? (unsigned)(y1 - y0) : 0u;
+    VkImageCopy region = {};
+    region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.layerCount = 1;
+    region.dstSubresource = region.srcSubresource;
+    region.srcOffset = { x0, y0, 0 };
+    region.extent = { cw < dst->width ? cw : dst->width, ch < dst->height ? ch : dst->height, 1 };
+    if (!region.extent.width || !region.extent.height) region.extent = { 1, 1, 1 };
+    g_api.CmdCopyImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    ImageBarrier(cmd, dst->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    PassBarrier(cmd);
+    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    BeginScenePass(cmd, false);
+    ++g.renderTargetSwitches;
+    return 1;
+}
+
+extern "C" int VK8_CopySceneColor(VK8_Texture dst, const VK8_Rect* windowRect)
+{
+    if (!g.ready) return 0;
+    VK8_SEH_TRY {
+        return CopySceneColorImpl(dst, windowRect);
+    }
+    VK8_SEH_EXCEPT("VK8_CopySceneColor") {
+        return 0;
+    }
+}
+
+extern "C" int VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height)
+{
+    if (!g.ready || !width || !height || !g.extent.width || !g.extent.height) return 0;
+    const VkExtent2D e = g.frameScaled ? g.renderExtent : g.extent;
+    *width = (unsigned)((float)windowWidth * (float)e.width / (float)g.extent.width + 0.5f);
+    *height = (unsigned)((float)windowHeight * (float)e.height / (float)g.extent.height + 0.5f);
+    return 1;
+}
+
 extern "C" void VK8_EndScene(void)
 {
     if (!g.ready) return;

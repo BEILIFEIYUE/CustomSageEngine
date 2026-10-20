@@ -17,7 +17,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 
 `fx2spirv.py` 为每个 Effect 输出转换后的 HLSL、SPIR-V 和一份 JSON 说明。`pack_effects.py` 把选中的 Effect 打包成引擎用的 C++ 数据。数据结构见 `RA3EffectData.h`。
 
-目前打包的 Effect（21 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`）：
+目前打包的 Effect（原版 21 个 + OpenCNC 1 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`）：
 
 - 单位和建筑：ObjectsAllied、ObjectsAlliedTread、ObjectsSoviet、ObjectsJapan、ObjectsGeneric、Infantry、BuildingsAllied/Soviet/Japan/Generic、BuildingsGenericDamageFill、DefaultW3D、BasicW3D；
 - 地图：Terrain、ObjectsTerrain、ObjectsRoads、Tree、TreeSway、Ocean、RiverWater、Decal。
@@ -27,8 +27,8 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 ```bash
 E="ObjectsAllied ObjectsAlliedTread ObjectsSoviet ObjectsJapan ObjectsGeneric Infantry BuildingsAllied BuildingsSoviet \
    BuildingsJapan BuildingsGeneric DefaultW3D BasicW3D Terrain ObjectsTerrain ObjectsRoads Tree TreeSway Ocean RiverWater \
-   BuildingsGenericDamageFill Decal"
-python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default TerrainTile Cliff Road Scorch Alpha Add Multiply \
+   BuildingsGenericDamageFill Decal OpenCNCUnderwater"
+python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default TerrainTile Cliff Road Scorch Alpha Add Multiply Tint Caustics \
        --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
 ```
 
@@ -49,6 +49,14 @@ python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default Terr
    - **`lit()`**：DXC 编 SPIR-V 时把高光项算成 `n·h × m`，正确的是 `pow(n·h, m)`。结果是所有带高光的表面（地形、单位）都发白。所以原代码里的 `lit` 改名为 `_lit`，由前置代码按 D3D 的定义实现（R3.5）。
 4. **编译**：每个 pass 用到的着色器都编成 SPIR-V。
 5. **JSON 说明**：渲染状态里的 static 常量已代入。参数（寄存器、SasBindAddress、默认值）、采样器（绑定和状态）、technique/pass（渲染状态，以及着色器数组怎么按 `NumJointsPerVertex`、`HasRecolorColors` 等参数选取，枚举成一张表）。
+
+## OpenCNC 自己写的 Effect（`opencnc/`）
+
+和原版一起转换、一起打包，用到原版的头文件（`--include` 指向游戏的 Shaders 目录）：
+
+- `OpenCNCUnderwater.fx`（R3.5/R3.6）：原版的水下效果（`UnderwaterDeferred.fx`：按深度变暗、焦散）是读深度贴图的全屏处理；这里改为把水下的地形格子再画一遍，用的是原版的同一组函数（`CommonUnderwater.fxh`）。technique `Tint`（相乘）和 `Caustics`（相加）。
+
+打包时把它加进 Effect 列表，technique 列表加上 `Tint Caustics`。
 
 ## 现状
 

@@ -251,10 +251,11 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 		Int id = file.readInt();
 		AsciiString name = file.readAsciiString();
 		AsciiString layerName = file.readAsciiString();
-		file.readReal();		// UV scroll speed
-		file.readByte();		// additive blending
-		file.readAsciiString();	// bump texture
-		file.readAsciiString();	// sky texture
+		RA3WaterLook look;	// (for the renderer only)
+		look.uvScrollSpeed = file.readReal();
+		look.additive = file.readByte() != 0;
+		look.bump = file.readAsciiString();
+		look.sky = file.readAsciiString();
 		Int numPoints = file.readInt();
 		if (numPoints < 0 || (UnsignedInt)numPoints * 8 > file.getChunkDataSizeLeft())
 			throw ERROR_CORRUPT_FILE_FORMAT;
@@ -264,14 +265,15 @@ Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, Data
 			outline[i].y = file.readReal();
 		}
 		Int height = file.readInt();
-		file.readAsciiString();	// shader
-		file.readAsciiString();	// depth colours
+		look.shader = file.readAsciiString();
+		look.depthColors = file.readAsciiString();
 		if (numPoints < 3)
 			continue;
 		PolygonTrigger *pTrig = newInstance(PolygonTrigger)(numPoints+1);
 		pTrig->setTriggerName(name);
 		pTrig->setLayerName(layerName);
 		pTrig->setWaterArea(true);
+		pTrig->m_ra3WaterLook = look;
 		pTrig->m_triggerID = 1000 + id;	// (kept apart from the ids of the trigger areas)
 		if (pTrig->m_triggerID > maxTriggerId)
 			maxTriggerId = pTrig->m_triggerID;

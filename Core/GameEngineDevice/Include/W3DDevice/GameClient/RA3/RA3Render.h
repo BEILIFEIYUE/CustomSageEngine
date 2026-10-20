@@ -52,6 +52,7 @@
 namespace Sage
 {
 struct Asset;
+struct ShaderConstant;
 struct W3DAnimationData;
 }
 
@@ -184,6 +185,15 @@ public:
 	void set(const char *nameOrBind, const float *values, unsigned count);
 	/// a texture by the sampler's name, its texture parameter or its SasBindAddress (every match)
 	void texture(const char *nameOrBind, unsigned long long vk8Texture);
+	/// a matrix parameter by name, SasBindAddress or semantic ("World"): the first `columns` columns
+	/// of a row-vector matrix (float4x3: 3, float4x4: 4), a register each (D3D9's column_major)
+	void setMatrix(const char *nameBindOrSemantic, const Mat &m, int columns);
+	/// a material's constants (a W3DMesh's FXShader): values by parameter name, textures by the
+	/// sampler's texture parameter
+	void constants(const Sage::ShaderConstant *constants, size_t count);
+	/// draws a little closer than they are (steps of 4 units of the depth buffer): geometry drawn
+	/// again over itself by another shader, which may come out at a slightly different depth
+	void depthBias(int steps);
 	/// indexed triangles from GPU buffers (createBuffer); indexSize 2 or 4
 	bool draw(const Attribute *attributes, unsigned attributeCount, unsigned stride,
 	          unsigned long long vertexBuffer, unsigned vertexCount,
@@ -195,6 +205,24 @@ private:
 	EffectDraw(const EffectDraw &) = delete;
 	EffectDraw &operator=(const EffectDraw &) = delete;
 };
+
+/// the GPU texture of a Texture asset (loaded once; 0 when it cannot be read)
+unsigned long long assetTexture(const Sage::Asset *texture);
+/// an environment cube map turned into "light space" (its +Z towards the light, as Red Alert 3
+/// turns them for Objects / Water.LightSpaceEnvironmentMap); made once per light direction
+unsigned long long environmentCube(const Sage::Asset *cubeMap, const float lightDirection[3]);
+/// a texture that can be drawn into and sampled (the scene's format), transparent black at first
+unsigned long long createRenderTarget(unsigned width, unsigned height);
+/// the size of the view's rectangle in the scene's pixels this frame (render scale applied)
+bool sceneSize(const View &view, unsigned &width, unsigned &height);
+/// the view's rectangle of the scene drawn so far copied into the top left of a render target
+/// (what lies behind water: the effects look it up by the position on the view, 0..1)
+bool copyScene(const View &view, unsigned long long renderTarget);
+/// draws go into a render target (cleared to a colour, its own depth buffer cleared) until
+/// endTarget; false when it cannot (nothing to draw then)
+bool beginTarget(unsigned long long renderTarget, uint32_t clearArgb);
+/// back to the scene
+void endTarget();
 
 /// GPU buffers and textures for callers that build their own geometry (0 on failure)
 unsigned long long createBuffer(const void *data, size_t bytes);
