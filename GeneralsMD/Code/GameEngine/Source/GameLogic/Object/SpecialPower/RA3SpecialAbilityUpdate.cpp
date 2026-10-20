@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3WeaponFireAbilityUpdate.cpp -- Red Alert 3's WeaponFireSpecialAbilityUpdate (RA3WeaponFireAbilityUpdate.h, R5.9)
+// RA3SpecialAbilityUpdate.cpp -- Red Alert 3's SpecialAbilityUpdate, WeaponFireSpecialAbilityUpdate (RA3SpecialAbilityUpdate.h, R5.9)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -27,7 +27,8 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3WeaponFireAbilityUpdate.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -36,26 +37,39 @@
 #include <cmath>
 
 //-------------------------------------------------------------------------------------------------
-void RA3WeaponFireAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_specialPowerTemplate) },
-		{ "Weapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_weapon) },
-		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_startAbilityRange) },
-		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_unpackTime) },
-		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_packTime) },
-		{ "BusyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_busyTime) },
-		{ "UnpackConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_unpackConditions) },
-		{ "TriggerSound", INI::parseAsciiString, nullptr, offsetof(RA3WeaponFireAbilityUpdateModuleData, m_triggerSound) },
+		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_specialPowerTemplate) },
+		{ "Weapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_weapon) },
+		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_startAbilityRange) },
+		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackTime) },
+		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packTime) },
+		{ "BusyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyTime) },
+		{ "UnpackConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackConditions) },
+		{ "TriggerSound", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerSound) },
+		{ "TriggerStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerStatus) },
+		{ "ExitClearStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3WeaponFireAbilityUpdate::RA3WeaponFireAbilityUpdate( Thing *thing, const ModuleData *moduleData )
+/** A status on or off: Red Alert 3's (RA3WeaponStatuses: its weapons, what checks it) and the engine's of that name */
+//-------------------------------------------------------------------------------------------------
+static void setStatus(Object *obj, const AsciiString &status, Bool on)
+{
+	RA3WeaponStatuses::set(obj, status.str(), on);
+	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
+	if (bit >= 0)
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SpecialAbilityUpdate::RA3SpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_atPos(FALSE),
 	  m_moving(FALSE), m_stateEnd(0)
 {
@@ -64,18 +78,18 @@ RA3WeaponFireAbilityUpdate::RA3WeaponFireAbilityUpdate( Thing *thing, const Modu
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3WeaponFireAbilityUpdate::~RA3WeaponFireAbilityUpdate()
+RA3SpecialAbilityUpdate::~RA3SpecialAbilityUpdate()
 {
 }
 
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a unit, a place, or none (around itself). Not while it is still at the last one. */
 //-------------------------------------------------------------------------------------------------
-Bool RA3WeaponFireAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
 {
-	const RA3WeaponFireAbilityUpdateModuleData *d = getRA3WeaponFireAbilityUpdateModuleData();
-	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || !d->m_weapon || m_state != STATE_IDLE)
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
 		return FALSE;
 	m_target = targetObj ? targetObj->getID() : INVALID_ID;
 	m_atPos = targetPos != nullptr && !targetObj;
@@ -88,7 +102,7 @@ Bool RA3WeaponFireAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPo
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3WeaponFireAbilityUpdate::aimPoint( Coord3D &out ) const
+Bool RA3SpecialAbilityUpdate::aimPoint( Coord3D &out ) const
 {
 	if (m_atPos)
 	{
@@ -108,18 +122,22 @@ Bool RA3WeaponFireAbilityUpdate::aimPoint( Coord3D &out ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3WeaponFireAbilityUpdate::finish()
+void RA3SpecialAbilityUpdate::finish()
 {
-	getObject()->clearModelConditionFlags(getRA3WeaponFireAbilityUpdateModuleData()->m_unpackConditions);
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	getObject()->clearModelConditionFlags(d->m_unpackConditions);
+	if (m_state == STATE_PACK)
+		for (const AsciiString &st : d->m_exitClearStatus)
+			setStatus(getObject(), st, FALSE);
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
 	m_moving = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
-UpdateSleepTime RA3WeaponFireAbilityUpdate::update()
+UpdateSleepTime RA3SpecialAbilityUpdate::update()
 {
-	const RA3WeaponFireAbilityUpdateModuleData *d = getRA3WeaponFireAbilityUpdateModuleData();
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_state == STATE_IDLE)
@@ -178,12 +196,17 @@ UpdateSleepTime RA3WeaponFireAbilityUpdate::update()
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
-		if (target)
-			TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, target);
-		else
+		for (const AsciiString &st : d->m_triggerStatus)
+			setStatus(obj, st, TRUE);
+		if (d->m_weapon)
 		{
-			aimPoint(aim);
-			TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, &aim);
+			if (target)
+				TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, target);
+			else
+			{
+				aimPoint(aim);
+				TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, &aim);
+			}
 		}
 		aimPoint(aim);
 		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
@@ -207,7 +230,7 @@ UpdateSleepTime RA3WeaponFireAbilityUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3WeaponFireAbilityUpdate::crc( Xfer *xfer )
+void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 {
 	SpecialPowerUpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
@@ -220,7 +243,7 @@ void RA3WeaponFireAbilityUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: the state, the target, the end of the unpacking or packing */
 //-------------------------------------------------------------------------------------------------
-void RA3WeaponFireAbilityUpdate::xfer( Xfer *xfer )
+void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 {
 	XferVersion currentVersion = 1;
 	XferVersion version = currentVersion;
@@ -235,7 +258,7 @@ void RA3WeaponFireAbilityUpdate::xfer( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3WeaponFireAbilityUpdate::loadPostProcess()
+void RA3SpecialAbilityUpdate::loadPostProcess()
 {
 	SpecialPowerUpdateModule::loadPostProcess();
 }

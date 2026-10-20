@@ -89,6 +89,7 @@ public:
 	Bool							m_startsPaused; ///< Paused on creation, someone else will have to unpause (like upgrade module, or script)
 	Bool							m_startsReady; ///< If true, the special power will be ready immediately, otherwise it will have a reload time on creation.
 	Bool							m_scriptedSpecialPowerOnly;
+	AsciiString				m_selfAttributeModifier;	///< OpenCNC (Red Alert 3, R5.9): an attribute modifier on the object itself when it triggers (AttributeModifierAffectsSelf)
 };
 
 //-------------------------------------------------------------------------------------------------

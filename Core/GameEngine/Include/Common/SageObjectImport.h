@@ -35,11 +35,16 @@
 //   Behaviors / GarrisonContain,         Behavior = GarrisonContain (FirePointBone: PassengerData's BonePrefix, R5.8)
 //               ContestableGarrisonContain
 //   Behaviors / EngineerContain          Behavior = RA3EngineerContain (engineers capture, repair, R5.8)
-//   Behaviors / SpecialPower             Behavior = SpecialAbility (SpecialPowerTemplate: SpecialPower RA3_..., R5.9)
+//   Behaviors / SpecialPower,            Behavior = SpecialAbility (SpecialPowerTemplate: SpecialPower RA3_...;
+//               ActivateModuleSpecial-              SelfAttributeModifier, R5.9)
+//               Power, MovementSpecial-  (a MovementSpecialPower and Behavior = RA3MovementAbilityUpdate, R5.9)
+//               Power
 //   Behaviors / ToggleStatusSpecial-     Behavior = RA3ToggleAbilityUpdate (State = STATUS:... CONDITION:... ARMOR:...
 //               AbilityUpdate                       MODIFIER:... SOUND:..., R5.9)
-//   Behaviors / WeaponFireSpecial-       Behavior = RA3WeaponFireAbilityUpdate (its special weapon in range, R5.9)
-//               AbilityUpdate
+//   Behaviors / WeaponFireSpecial-       Behavior = RA3SpecialAbilityUpdate (in range, unpacked: triggers, fires its
+//               AbilityUpdate,                      special weapon if any, R5.9)
+//               SpecialAbilityUpdate
+//   Behaviors / AutoHealBehavior         Behavior = AutoHealBehavior (RA3RequiredStatus: ObjectStatusValidation, R5.9)
 //   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
 //               Module
 //   WeaponSetUpdate Weapon Upgrade=...   a weapon set for each such upgrade (RA3_UPGRADE_BIT0..4) and

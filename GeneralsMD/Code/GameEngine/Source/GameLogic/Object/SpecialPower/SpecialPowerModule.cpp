@@ -47,6 +47,7 @@
 #include "GameLogic/Module/DeletionUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/ScriptEngine.h"
 
@@ -83,6 +84,7 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 		{ "StartsReady",							INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_startsReady ) },
 		{ "InitiateSound",						INI::parseAudioEventRTS,				nullptr, offsetof( SpecialPowerModuleData, m_initiateSound ) },
 		{ "ScriptedSpecialPowerOnly", INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_scriptedSpecialPowerOnly ) },
+		{ "SelfAttributeModifier",		INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_selfAttributeModifier ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -502,6 +504,13 @@ Bool SpecialPowerModule::initiateIntentToDoSpecialPower( const Object *targetObj
 void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 {
 	aboutToDoSpecialPower( location );	// do BEFORE recharge
+
+	// OpenCNC (Red Alert 3, R5.9): its attribute modifier on itself (the Imperial Warrior's banzai, the Tsunami tank's
+	// nano armor, the King Oni's charge)
+	const AsciiString &selfModifier = getSpecialPowerModuleData()->m_selfAttributeModifier;
+	if (selfModifier.isNotEmpty())
+		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+			pool->add(selfModifier);
 
 	createViewObject(location);
 

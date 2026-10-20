@@ -150,7 +150,8 @@
 #include "GameLogic/Module/RA3EngineerContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
-#include "GameLogic/Module/RA3WeaponFireAbilityUpdate.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3MovementAbilityUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -579,7 +580,8 @@ void ModuleFactory::init()
 	addModule( RA3EngineerContain );
 	addModule( RA3WeaponStatuses );
 	addModule( RA3ToggleAbilityUpdate );
-	addModule( RA3WeaponFireAbilityUpdate );
+	addModule( RA3SpecialAbilityUpdate );
+	addModule( RA3MovementAbilityUpdate );
 
 }
 

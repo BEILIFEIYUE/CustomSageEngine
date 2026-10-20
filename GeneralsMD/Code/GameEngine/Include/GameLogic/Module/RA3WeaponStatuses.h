@@ -23,6 +23,9 @@
 // changes such a status calls set(): the submarines (SUBMERGED, SURFACED: AIUpdateInterface), the upgrades
 // (WEAPON_UPGRADED_01..03: RA3StatusBitsUpgrade), the containers (CONTAINER_OCCUPIED: OpenContain), the toggle
 // abilities (GENERIC_TOGGLE_STATE...: RA3ToggleAbilityUpdate). Initial: those on from the start.
+// (R5.9 (4)) It also keeps every Red Alert 3 status the object has (any of Red Alert 3's 223, whether its weapons depend
+// on it or not: the attribute modifiers', the abilities'), for what checks them (an AutoHealBehavior that needs
+// GENERIC_TOGGLE_STATE: the Tsunami tank's nano armor). Every Red Alert 3 object has one.
 //
 //   Behavior = RA3WeaponStatuses ModuleTag_RA3WeaponStatuses
 //     Statuses = GENERIC_TOGGLE_STATE WEAPON_UPGRADED_01
@@ -56,15 +59,21 @@ public:
 	RA3WeaponStatuses( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	/// a status (Red Alert 3's name) on or off for the object's weapons: its weapon set flag; FALSE when its weapons do
-	/// not depend on it
+	/// a status (Red Alert 3's name) on or off: kept, and for the object's weapons its weapon set flag; FALSE when the
+	/// object has none of these modules or the name is not one of Red Alert 3's
 	static Bool set(Object *obj, const char *status, Bool on);
-	/// whether the status is on (its flag); FALSE when its weapons do not depend on it
+	/// whether the status (Red Alert 3's name) is on
 	static Bool isOn(const Object *obj, const char *status);
+	/// Red Alert 3's index of a status name (Sage::ObjectStatusNames), -1 when unknown
+	static Int statusIndex(const char *status);
 
 	/// the status's index (its flag RA3_STATUS_<index + 1>), -1 when not listed
 	Int slotOf(const char *status) const;
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override { return UPDATE_SLEEP_FOREVER; }
+
+private:
+	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
+	UnsignedInt m_on[STATUS_WORDS];
 };

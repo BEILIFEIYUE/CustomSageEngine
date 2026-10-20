@@ -21,7 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
-- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束；拿原版截图对照的修正（R3.12）进行中：（一）水面、（二）地形高度和海浪已完成。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级、姿态）已完成，R5.8（容纳）已完成，R5.9（技能）进行中（一、框架和切换类，二、开火类，三、日本变形单位已完成）；之后经济建造（R6）、界面（R7）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）、R3.1（窗口画面、地表贴图）、R3.2（渲染到纹理）、R3.3（立方体贴图、地图环境）、R3.4（着色器转换补全）、R3.5（地形）、R3.6（水面）、R3.7（道路、迷雾）、R3.8（模型状态）、R3.9（粒子、特效列表）、R3.10（阴影）、R3.11（验收）已完成，R3 结束；拿原版截图对照的修正（R3.12）进行中：（一）水面、（二）地形高度和海浪已完成。只装红警 3 时可以进入原版多人地图的遭遇战；单位规则（R5）进行中：R5.1（数值对照工具）、R5.2（开火）、R5.3（弹道、光束、曳光弹）、R5.4（伤害效果）、R5.5（护甲、血量）、R5.6（移动：碾压、船只、潜艇、飞机飞行）已完成，R5.7（状态、老兵、升级、姿态）已完成，R5.8（容纳）已完成，R5.9（技能）进行中（一、框架和切换类，二、开火类，三、日本变形单位，四、自身增益和冲锋类已完成）；之后经济建造（R6）、界面（R7）。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -69,6 +69,38 @@
 ---
 
 ## 2026-10-20
+
+### 阶段 R5.9（四）：自身增益、冲锋类技能
+- **原版**（多人单位里的用法）：
+  - `SpecialPower` 系列模块自带 `AttributeModifier`，`AttributeModifierAffectsSelf` 时触发后挂到自己身上（多人单位只有这种用法，没有范围）；
+  - 通用 `SpecialAbilityUpdate` 只负责走近、展开、触发、收起，触发时可以打开状态（`SetObjectStatusOnTrigger`），收起后关掉（`ClearObjectStatusOnExit`）；
+  - `MovementSpecialPower`：持续 `Duration` 期间换模型状态、状态、移动方式，`TARGETED` 的冲向目标；
+  - `ActivateModuleSpecialPower` 另外打开别的模块（海啸坦克的回血、雅典娜炮的护盾）。
+- **技能模块的自身属性修改**：引擎 `SpecialPowerModule` 新增 `SelfAttributeModifier`，技能触发时挂到自己身上。`SpecialPower`、`ActivateModuleSpecialPower`、`MovementSpecialPower` 都导入成 `SpecialAbility`。
+- **通用技能更新**：R5.9（二）的 `RA3WeaponFireAbilityUpdate` 改名为 `RA3SpecialAbilityUpdate`，武器变成可选；没有武器时只触发。新增 `TriggerStatus` / `ExitClearStatus`。`SpecialAbilityUpdate` 导入成它（不带武器）。
+- **冲锋类**：新模块 `RA3MovementAbilityUpdate`。
+  - 技能一用就触发（开始冷却、挂属性修改）；
+  - 持续期间打开模型状态、状态，换移动方式；
+  - 有目标的冲向目标（目标是单位时，单位移动超过 40 才重新下令），到了、被挡住或时间到就停下；
+  - 结束后忙 `BusyDurationOnExit`。
+  - 坑：引擎的寻路请求是排队的。如果快结束时又下了移动命令，路径会在单位停下之后才算好，单位会照着它继续走。所以最后 2 秒不再下令。
+- **所有红警 3 状态**：
+  - `RA3WeaponStatuses` 原来只记武器依赖的状态（8 个武器组标志），现在同时记录物体身上全部红警 3 状态（223 种，按位存放，随存档保存），每个红警 3 物体都有这个模块；
+  - 属性修改带的状态也写进去（之前只设引擎有的同名状态），例如万岁冲锋的 `WEAPON_UPGRADED_02` 会换武器，纳米装甲的 `GENERIC_TOGGLE_STATE` 会开始回血；
+  - 场景 `expect status` 对所有红警 3 状态都有效。
+- **需要状态的自动回血**：`AutoHealBehavior` 的 `ObjectStatusValidation RequiredStatus` 导入成引擎新字段 `RA3RequiredStatus`：只在其中一个状态打开时回血，没打开时每个回血间隔检查一次。带 `ForbiddenStatus` 的仍不导入。
+- **场景工具**：`ability` 的目标地点也可以写 `near <单位> dx dy`。
+- **新场景 `selfabilities.txt`**（27 项）：
+  - 帝国武士万岁冲锋：10 秒，速度 ×1.5（实测 72.3），`USER_1`，换武器；
+  - 海啸坦克纳米装甲：每 0.25 秒回 3；另一辆没开的不回；
+  - 忍者烟雾弹；日本工程师冲刺：速度 ×1.5（59.9）；
+  - 鬼王冲锋：换 `NORMAL_UPGRADED` 移动方式、`USER_6`、`UNDER_RUSH_ATTACK`，4 秒冲出 330，结束后换回并停下；
+  - 将军战舰撞击：同样，5 秒后停下。
+- **还没做**：
+  - `ActivateModuleSpecialPower` 打开的其他模块：雅典娜炮护盾（`ShieldSphereUpdate`）、忍者烟雾的半透明（`TimedOpacityUpdate`，只影响显示）；
+  - 冲锋碾压（`ExtraCrushLevels`，R5.10）；
+  - 忙碌期间不接受命令。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；守护者场景两次 CRC 一致；`selfabilities` 和其余 20 个场景全部通过，各跑两次 CRC 一致；137 个单位全部导入；4 张地图正常；`rust/memory` 测试通过。
 
 ### 阶段 R5.9（三）：日本变形单位
 - **原版**：天狗机甲（`JapanAntiAirVehicleTech1`）、打击者（`JapanAntiInfantryVehicle`）、海翼（`JapanAntiAirShip`）的变形是切换类技能（R5.9（一）已导入）。

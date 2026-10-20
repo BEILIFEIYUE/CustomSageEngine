@@ -40,6 +40,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -177,6 +178,18 @@ UpdateSleepTime AutoHealBehavior::update()
 	{
 		DEBUG_ASSERTCRASH(isUpgradeActive(), ("hmm, this should not be possible"));
 		return UPDATE_SLEEP_FOREVER;
+	}
+
+	// OpenCNC (Red Alert 3, R5.9): only while one of its statuses is on (nothing wakes it when one comes on: it looks
+	// again every HealingDelay)
+	if (!d->m_ra3RequiredStatus.empty())
+	{
+		Bool on = FALSE;
+		for (const AsciiString &st : d->m_ra3RequiredStatus)
+			if (RA3WeaponStatuses::isOn(obj, st.str()))
+				on = TRUE;
+		if (!on)
+			return UPDATE_SLEEP(d->m_healingDelay > 0 ? d->m_healingDelay : 1);
 	}
 
 	// TheSuperHackers @bugfix stephanmeesters 18/04/2026 Delay emitter creation until update, to ensure that the particle

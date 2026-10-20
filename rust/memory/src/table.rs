@@ -299,9 +299,10 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3StancesBehavior", 512, 64), // Red Alert 3 stances (RA3StancesBehavior.h)
     ("RA3WeaponSetUpgrade", 128, 32), // Red Alert 3 weapons from upgrades (RA3Upgrades.h)
     ("RA3EngineerContain", 128, 32), // Red Alert 3 engineers capturing and repairing (RA3EngineerContain.h)
-    ("RA3WeaponStatuses", 512, 64), // Red Alert 3 statuses the weapons depend on (RA3WeaponStatuses.h)
+    ("RA3WeaponStatuses", 1024, 128), // Red Alert 3 statuses (those the weapons depend on: flags) (RA3WeaponStatuses.h)
     ("RA3ToggleAbilityUpdate", 256, 32), // Red Alert 3 toggle abilities (RA3ToggleAbilityUpdate.h)
-    ("RA3WeaponFireAbilityUpdate", 64, 32), // Red Alert 3 abilities firing a weapon (RA3WeaponFireAbilityUpdate.h)
+    ("RA3SpecialAbilityUpdate", 64, 32), // Red Alert 3 abilities: approach, unpack, trigger (a weapon), pack (RA3SpecialAbilityUpdate.h)
+    ("RA3MovementAbilityUpdate", 32, 16), // Red Alert 3 abilities moving the object (RA3MovementAbilityUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

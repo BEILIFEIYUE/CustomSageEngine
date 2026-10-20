@@ -17,21 +17,22 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3WeaponFireAbilityUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's WeaponFireSpecialAbilityUpdate. Its special
-// power (a SpecialPowerModule with UpdateModuleStartsAttack), at a unit, at a place or at none (around itself): the
-// object goes within StartAbilityRange of the target, unpacks (UnpackTime, UnpackConditions on), fires its special
-// weapon once (at the target, the place, or where it stands), the power reloads from then; then packs (PackTime, busy at
-// least BusyTime). Yuriko's psychic blast, Natasha's pilot snipe, the war bear's roar...
+// RA3MovementAbilityUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's MovementSpecialPower, imported as the
+// engine's SpecialAbility (UpdateModuleStartsAttack; its SelfAttributeModifier when it triggers: SpecialPowerModule)
+// and this. When the power is used it triggers at once (its reload starts); for Duration the object has its
+// Conditions, its statuses (Status: Red Alert 3's names, RA3WeaponStatuses, and the engine's of that name) and its
+// locomotor set (LocomotorSet: the King Oni's charge, the Shogun battleship's ram: SET_NORMAL_UPGRADED). A Targeted one
+// goes to its target meanwhile (a unit: where it is) and is done when it stops there. Then it stays busy (the power in
+// use) for BusyDurationOnExit. The Japanese engineer's sprint is not targeted: only its speed (the modifier).
 //
-//   Behavior = RA3WeaponFireAbilityUpdate ModuleTag_RA3WeaponFire1
-//     SpecialPowerTemplate = RA3_SpecialPower_PilotSnipe
-//     Weapon = RA3_SovietCommandoPilotSnipeWeapon
-//     StartAbilityRange = 500
-//     UnpackTime = 1000
-//     PackTime = 0
-//     BusyTime = 200
-//     UnpackConditions = USER_1
-//     TriggerSound = SOV_Sickle_MoveLeapMS
+//   Behavior = RA3MovementAbilityUpdate ModuleTag_RA3Movement1
+//     SpecialPowerTemplate = RA3_SpecialPower_TriggerRushAttack
+//     Targeted = Yes
+//     Duration = 4000
+//     BusyDurationOnExit = 0
+//     Conditions = USER_6
+//     Status = SPECIALABILITY_ACTIVE NO_SQUISHCOLLIDE_DELAY
+//     LocomotorSet = SET_NORMAL_UPGRADED
 //   End
 // ---------------------------------------------------------------------------
 
@@ -40,33 +41,33 @@
 #include "Common/ModelState.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 
+#include <vector>
+
 class SpecialPowerTemplate;
-class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
-class RA3WeaponFireAbilityUpdateModuleData : public UpdateModuleData
+class RA3MovementAbilityUpdateModuleData : public UpdateModuleData
 {
 public:
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
-	const WeaponTemplate *m_weapon = nullptr;
-	Real m_startAbilityRange = 10000000.0f;
-	UnsignedInt m_unpackTime = 0;       ///< frames
-	UnsignedInt m_packTime = 0;
-	UnsignedInt m_busyTime = 0;
-	ModelConditionFlags m_unpackConditions;
-	AsciiString m_triggerSound;
+	Bool m_targeted = FALSE;
+	UnsignedInt m_duration = 0;         ///< frames
+	UnsignedInt m_busyOnExit = 0;
+	ModelConditionFlags m_conditions;
+	std::vector<AsciiString> m_statuses;
+	Int m_locomotorSet = -1;            ///< LocomotorSetType, -1 none
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3WeaponFireAbilityUpdate : public SpecialPowerUpdateModule
+class RA3MovementAbilityUpdate : public SpecialPowerUpdateModule
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3WeaponFireAbilityUpdate, "RA3WeaponFireAbilityUpdate" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3WeaponFireAbilityUpdate, RA3WeaponFireAbilityUpdateModuleData )
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MovementAbilityUpdate, "RA3MovementAbilityUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3MovementAbilityUpdate, RA3MovementAbilityUpdateModuleData )
 
 public:
-	RA3WeaponFireAbilityUpdate( Thing *thing, const ModuleData *moduleData );
+	RA3MovementAbilityUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
@@ -86,16 +87,15 @@ public:
 	virtual UpdateSleepTime update() override;
 
 private:
-	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK };
+	enum State { STATE_IDLE, STATE_MOVING, STATE_BUSY };
 
-	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
-	Bool aimPoint( Coord3D &out ) const;
-	void finish();
+	void apply( Bool on );
+	void endMovement();
 
 	Int m_state;
 	ObjectID m_target;
 	Coord3D m_targetPos;
-	Bool m_atPos;               ///< aimed at m_targetPos (else at m_target, or at none)
-	Bool m_moving;              ///< told to move into range
-	UnsignedInt m_stateEnd;     ///< frame the unpacking or packing ends
+	UnsignedInt m_stateEnd;     ///< frame the movement or the busy time ends
+	UnsignedInt m_nextOrder;    ///< (targeted) from this frame, if it stands still it is blocked
+	Bool m_ordered;             ///< (targeted) told where to go
 };

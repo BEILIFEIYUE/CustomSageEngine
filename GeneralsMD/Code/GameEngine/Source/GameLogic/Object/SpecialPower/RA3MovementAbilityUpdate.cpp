@@ -1,0 +1,244 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3MovementAbilityUpdate.cpp -- Red Alert 3's MovementSpecialPower (RA3MovementAbilityUpdate.h, R5.9)
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#define DEFINE_LOCOMOTORSET_NAMES
+
+#include "Common/BitFlagsIO.h"
+#include "Common/SpecialPower.h"
+#include "Common/Xfer.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3MovementAbilityUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+
+namespace
+{
+// LocomotorSet = SET_<name>
+void parseLocomotorSet(INI *ini, void *, void *store, const void *)
+{
+	const char *token = INI::getNextToken();
+	Int *set = static_cast<Int *>(store);
+	*set = -1;
+	for (Int i = 0; TheLocomotorSetNames[i]; ++i)
+		if (stricmp(token, TheLocomotorSetNames[i]) == 0)
+			*set = i;
+}
+
+// a status on or off: Red Alert 3's (RA3WeaponStatuses) and the engine's of that name
+void setStatus(Object *obj, const AsciiString &status, Bool on)
+{
+	RA3WeaponStatuses::set(obj, status.str(), on);
+	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
+	if (bit >= 0)
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3MovementAbilityUpdateModuleData, m_specialPowerTemplate) },
+		{ "Targeted", INI::parseBool, nullptr, offsetof(RA3MovementAbilityUpdateModuleData, m_targeted) },
+		{ "Duration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3MovementAbilityUpdateModuleData, m_duration) },
+		{ "BusyDurationOnExit", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3MovementAbilityUpdateModuleData, m_busyOnExit) },
+		{ "Conditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3MovementAbilityUpdateModuleData, m_conditions) },
+		{ "Status", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3MovementAbilityUpdateModuleData, m_statuses) },
+		{ "LocomotorSet", parseLocomotorSet, nullptr, offsetof(RA3MovementAbilityUpdateModuleData, m_locomotorSet) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3MovementAbilityUpdate::RA3MovementAbilityUpdate( Thing *thing, const ModuleData *moduleData )
+	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_stateEnd(0),
+	  m_nextOrder(0), m_ordered(FALSE)
+{
+	m_targetPos.zero();
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3MovementAbilityUpdate::~RA3MovementAbilityUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Its conditions, statuses and locomotor set on (or back off) */
+//-------------------------------------------------------------------------------------------------
+void RA3MovementAbilityUpdate::apply( Bool on )
+{
+	const RA3MovementAbilityUpdateModuleData *d = getRA3MovementAbilityUpdateModuleData();
+	Object *obj = getObject();
+	if (d->m_conditions.any())
+	{
+		if (on)
+			obj->setModelConditionFlags(d->m_conditions);
+		else
+			obj->clearModelConditionFlags(d->m_conditions);
+	}
+	for (const AsciiString &st : d->m_statuses)
+		setStatus(obj, st, on);
+	if (d->m_locomotorSet >= 0)
+		if (AIUpdateInterface *ai = obj->getAI())
+		{
+			ai->chooseLocomotorSet(on ? (LocomotorSetType)d->m_locomotorSet : LOCOMOTORSET_NORMAL);
+			ai->ra3WakeUpNow();
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Its special power: at a unit, a place (a targeted one), or none. It triggers at once. */
+//-------------------------------------------------------------------------------------------------
+Bool RA3MovementAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
+{
+	const RA3MovementAbilityUpdateModuleData *d = getRA3MovementAbilityUpdateModuleData();
+	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
+		return FALSE;
+	if (d->m_targeted && !targetObj && !targetPos)
+		return FALSE;
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_target = targetObj ? targetObj->getID() : INVALID_ID;
+	m_targetPos = targetObj ? *targetObj->getPosition() : targetPos ? *targetPos : *obj->getPosition();
+	m_state = STATE_MOVING;
+	m_stateEnd = now + d->m_duration;
+	m_nextOrder = now;
+	m_ordered = FALSE;
+	apply(TRUE);
+	if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+		spm->markSpecialPowerTriggered(&m_targetPos);
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementAbilityUpdate::endMovement()
+{
+	const RA3MovementAbilityUpdateModuleData *d = getRA3MovementAbilityUpdateModuleData();
+	apply(FALSE);
+	if (d->m_targeted)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			ai->aiIdle(CMD_FROM_AI);
+	m_target = INVALID_ID;
+	m_state = STATE_BUSY;
+	m_stateEnd = TheGameLogic->getFrame() + d->m_busyOnExit;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3MovementAbilityUpdate::update()
+{
+	const RA3MovementAbilityUpdateModuleData *d = getRA3MovementAbilityUpdateModuleData();
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_state == STATE_IDLE)
+		return UPDATE_SLEEP_FOREVER;
+	if (obj->isEffectivelyDead())
+	{
+		if (m_state == STATE_MOVING)
+			apply(FALSE);
+		m_state = STATE_IDLE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	if (m_state == STATE_MOVING)
+	{
+		AIUpdateInterface *ai = obj->getAI();
+		Bool done = now >= m_stateEnd;
+		if (!done && d->m_targeted && ai)
+		{
+			// where to go: the place, or the unit where it is now (while it lives)
+			Coord3D goal = m_targetPos;
+			if (m_target != INVALID_ID)
+				if (const Object *t = TheGameLogic->findObjectByID(m_target))
+					if (!t->isEffectivelyDead())
+						goal = *t->getPosition();
+			const Real dx = goal.x - obj->getPosition()->x, dy = goal.y - obj->getPosition()->y;
+			const Real r = obj->getGeometryInfo().getBoundingCircleRadius() + 5.0f;
+			const Real mx = goal.x - m_targetPos.x, my = goal.y - m_targetPos.y;
+			if (dx * dx + dy * dy <= r * r)
+				done = TRUE;	// there
+			else if (!m_ordered || (mx * mx + my * my > 40.0f * 40.0f && now + 2 * LOGICFRAMES_PER_SECOND < m_stateEnd))
+			{
+				// told once; again only when the unit it goes for has moved, and not near the end (a path asked
+				// for then would come after the end and take it on: AIUpdateInterface::doPathfind)
+				m_targetPos = goal;
+				goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
+				ai->aiMoveToPosition(&goal, CMD_FROM_AI);
+				m_ordered = TRUE;
+				m_nextOrder = now + LOGICFRAMES_PER_SECOND;
+			}
+			else if (now >= m_nextOrder && !ai->isMoving() && !ai->isWaitingForPath())
+				done = TRUE;	// stopped short (blocked)
+		}
+		if (done)
+			endMovement();
+		else
+			return UPDATE_SLEEP_NONE;
+	}
+	if (m_state == STATE_BUSY)
+	{
+		if (now < m_stateEnd)
+			return UPDATE_SLEEP(m_stateEnd - now);
+		m_state = STATE_IDLE;
+	}
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementAbilityUpdate::crc( Xfer *xfer )
+{
+	SpecialPowerUpdateModule::crc( xfer );
+	xfer->xferInt( &m_state );
+	xfer->xferUnsignedInt( &m_stateEnd );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: the state, the target, when the movement or the busy time ends */
+//-------------------------------------------------------------------------------------------------
+void RA3MovementAbilityUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SpecialPowerUpdateModule::xfer( xfer );
+	xfer->xferInt( &m_state );
+	xfer->xferObjectID( &m_target );
+	xfer->xferCoord3D( &m_targetPos );
+	xfer->xferUnsignedInt( &m_stateEnd );
+	xfer->xferUnsignedInt( &m_nextOrder );
+	xfer->xferBool( &m_ordered );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementAbilityUpdate::loadPostProcess()
+{
+	SpecialPowerUpdateModule::loadPostProcess();
+}

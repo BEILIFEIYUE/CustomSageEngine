@@ -118,6 +118,7 @@ private:
 
 	std::vector<Active> m_active;
 	ObjectStatusMaskType m_statusSet;   ///< what this pool set (and so may clear)
+	UnsignedInt m_ra3StatusSet[8] = {};	///< (R5.9 (4)) the Red Alert 3 statuses it set (RA3WeaponStatuses), by index
 	ModelConditionFlags m_conditionsSet;
 	ArmorSetFlags m_armorSetsSet;
 	Real m_healthMult;                  ///< what the full health was multiplied by

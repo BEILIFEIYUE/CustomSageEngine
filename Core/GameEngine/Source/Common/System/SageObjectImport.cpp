@@ -1803,12 +1803,19 @@ std::string Importer::object(const Asset &go)
 			// (R5.7) those an upgrade starts: the engine's upgrade conditions (StartsActive No till then)
 			const std::string mux = upgradeMux(m);
 			const bool triggered = !mux.empty();
-			if ((!m.getBool("InitiallyActive") && !triggered) || m.object("ObjectStatusValidation").valid())
+			// (R5.9 (4)) one that needs a status (ObjectStatusValidation RequiredStatus: the Tsunami tank's nano armor) heals
+			// while it is on (RA3RequiredStatus); one with a ForbiddenStatus is left out
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			const std::string forbidden = validation.valid() ? flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			if ((!m.getBool("InitiallyActive") && !triggered) || !forbidden.empty())
 				res.skipped.push_back("Behaviors/AutoHealBehavior (a status starts it)");
 			else
 			{
 				behaviors += "  Behavior = AutoHealBehavior ModuleTag_RA3AutoHeal" + std::to_string(++autoHeals) + "\n";
 				behaviors += std::string("    StartsActive = ") + (m.getBool("InitiallyActive") ? "Yes" : "No") + "\n";
+				if (!required.empty())
+					behaviors += "    RA3RequiredStatus = " + required + "\n";
 				behaviors += mux;
 				behaviors += "    HealingAmount = " + num(m.getNumber("HealingAmount")) + "\n";
 				behaviors += "    HealingDelay = " + num(roundf(m.getFloat("HealingDelay", 1) * 1000)) + "\n";
@@ -1916,22 +1923,85 @@ std::string Importer::object(const Asset &go)
 				hasContainer = true;
 			}
 		}
-		else if (m.isType("SpecialPower"))
+		else if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower"))
 		{
 			// (R5.9) an ability: the engine's SpecialAbility, a SpecialPowerModule (its reload, ready from the start: AvailableAtStart); what
-			// it does: its update module (UpdateModuleStartsAttack), e.g. RA3ToggleAbilityUpdate
+			// it does: its update module (UpdateModuleStartsAttack), e.g. RA3ToggleAbilityUpdate. (R5.9 (4)) Its attribute
+			// modifier on itself when it triggers (AttributeModifierAffectsSelf: SelfAttributeModifier); a
+			// MovementSpecialPower moves the object too (RA3MovementAbilityUpdate, which triggers it); an
+			// ActivateModuleSpecialPower's modules (the Tsunami tank's healing: it needs the modifier's status; the Athena
+			// cannon's shield) are not switched on
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const bool movement = m.isType("MovementSpecialPower");
 			if (!spId)
 				res.skipped.push_back("Behaviors/SpecialPower (no template)");
 			else
 			{
 				behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
-				behaviors += std::string("    UpdateModuleStartsAttack = ") + (m.getBool("UpdateModuleStartsAttack", false) ? "Yes" : "No") + "\n";
+				behaviors += std::string("    UpdateModuleStartsAttack = ") + (movement || m.getBool("UpdateModuleStartsAttack", false) ? "Yes" : "No") + "\n";
+				if (m.getBool("AttributeModifierAffectsSelf", false))
+					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
+						behaviors += std::string("    SelfAttributeModifier = ") + am->instanceName() + "\n";
 				if (m.getBool("StartsPaused", false))
 					behaviors += "    StartsPaused = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
 					behaviors += "    StartsReady = Yes\n";
+				behaviors += "  End\n";
+				if (movement)
+				{
+					// MovementType: NONE, STRAIGHT_AHEAD, TARGETED
+					behaviors += "  Behavior = RA3MovementAbilityUpdate ModuleTag_RA3Movement" + std::to_string(specialPowers) + "\n";
+					behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+					behaviors += std::string("    Targeted = ") + (m.getInt("MovementType", 0) != 0 ? "Yes" : "No") + "\n";
+					behaviors += "    Duration = " + num(roundf(m.getFloat("Duration") * 1000)) + "\n";
+					behaviors += "    BusyDurationOnExit = " + num(roundf(m.getFloat("BusyDurationOnExit") * 1000)) + "\n";
+					std::string conditions;
+					const std::vector<uint32_t> mc = m.getFlags("ModelCondition", ModelConditionWords);
+					for (const EnumName *e = ModelConditionNames; e->name; ++e)
+						if (flagSet(mc, e->value) && (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))
+							conditions += std::string(" ") + e->name;
+					if (!conditions.empty())
+						behaviors += "    Conditions =" + conditions + "\n";
+					const std::string statuses = flagNames(m.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames);
+					if (!statuses.empty())
+						behaviors += "    Status = " + statuses + "\n";
+					if (m.has("LocomotorSet"))
+					{
+						const int ls = m.getInt("LocomotorSet", -1);
+						for (const EnumName *e = LocomotorSetTypeNames; e->name; ++e)
+							if (e->value == ls && ls >= 0 && strcmp(e->name, "INVALID") != 0)
+								behaviors += std::string("    LocomotorSet = SET_") + e->name + "\n";
+					}
+					behaviors += "  End\n";
+				}
+			}
+		}
+		else if (m.isType("SpecialAbilityUpdate"))
+		{
+			// (R5.9 (4)) an ability that only triggers its power (the attribute modifier on itself: SpecialPowerModule) once
+			// in range and unpacked, with statuses on from then (SetObjectStatusOnTrigger) till it has packed
+			// (ClearObjectStatusOnExit): RA3SpecialAbilityUpdate without a weapon (the Imperial Warrior's banzai, the
+			// Shinobi's smoke bomb, the Tsunami tank's nano armor)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/SpecialAbilityUpdate (no template)");
+			else
+			{
+				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				const std::string on = flagNames(m.getFlags("SetObjectStatusOnTrigger", ObjectStatusWords), ObjectStatusNames);
+				const std::string off = flagNames(m.getFlags("ClearObjectStatusOnExit", ObjectStatusWords), ObjectStatusNames);
+				if (!on.empty())
+					behaviors += "    TriggerStatus = " + on + "\n";
+				if (!off.empty())
+					behaviors += "    ExitClearStatus = " + off + "\n";
+				if (const Asset *snd = m.getRef("TriggerSound"))
+					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
 				behaviors += "  End\n";
 			}
 		}
@@ -2004,7 +2074,7 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("WeaponFireSpecialAbilityUpdate"))
 		{
 			// (R5.9) an ability that fires a special weapon (at a unit, a place, or around itself) once in range, after
-			// unpacking: RA3WeaponFireAbilityUpdate
+			// unpacking: RA3SpecialAbilityUpdate
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			const Asset *wt = ref(m, "SpecialWeapon", "WeaponTemplate");
 			if (!spId || !wt)
@@ -2012,7 +2082,7 @@ std::string Importer::object(const Asset &go)
 			else
 			{
 				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
-				behaviors += "  Behavior = RA3WeaponFireAbilityUpdate ModuleTag_RA3WeaponFire" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    Weapon = " + weapon(*wt) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
@@ -2126,16 +2196,17 @@ std::string Importer::object(const Asset &go)
 		else
 			res.skipped.push_back("Weapon status " + name + " (more than 8)");
 	}
-	if (!dynamicStatuses.empty())
+	// (R5.9 (4)) every object has one: it also keeps all its Red Alert 3 statuses (those it starts with: Initial)
 	{
 		std::string list, initial;
 		for (const std::string &name : dynamicStatuses)
-		{
 			list += " " + name;
-			if (flagSet(status, enumValue(ObjectStatusNames, name.c_str())))
-				initial += " " + name;
-		}
-		behaviors += "  Behavior = RA3WeaponStatuses ModuleTag_RA3WeaponStatuses\n    Statuses =" + list + "\n";
+		for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+			if (flagSet(status, e->value))
+				initial += std::string(" ") + e->name;
+		behaviors += "  Behavior = RA3WeaponStatuses ModuleTag_RA3WeaponStatuses\n";
+		if (!list.empty())
+			behaviors += "    Statuses =" + list + "\n";
 		if (!initial.empty())
 			behaviors += "    Initial =" + initial + "\n";
 		behaviors += "  End\n";

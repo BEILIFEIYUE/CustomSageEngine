@@ -1177,7 +1177,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "ability" && w.size() >= 3)
 			{
-				// (R5.9) uses one of its abilities, if it is ready: at a unit, at a place, or none
+				// (R5.9) uses one of its abilities, if it is ready: at a unit, at a place (at x y | near ...), or none
 				const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
 				SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
 				if (!spm)
@@ -1192,7 +1192,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				}
 				size_t k = 3;
 				Coord3D at;
-				if (w.size() >= 4 && w[3] == "at" && parseWhere(w, k, at))
+				if (w.size() >= 4 && (w[3] == "at" || w[3] == "near") && parseWhere(w, k, at))
 					spm->doSpecialPowerAtLocation(&at, 0, 0);
 				else if (Object *target = w.size() >= 4 ? unitByName(w[3]) : nullptr)
 					spm->doSpecialPowerAtObject(target, 0);

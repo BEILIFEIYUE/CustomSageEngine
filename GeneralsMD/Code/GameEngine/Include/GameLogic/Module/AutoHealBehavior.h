@@ -41,6 +41,8 @@
 #include "GameLogic/Module/DamageModule.h"
 #include "Common/BitFlagsIO.h"
 
+#include <vector>
+
 class ParticleSystem;
 class ParticleSystemTemplate;
 
@@ -57,6 +59,7 @@ public:
 	Real									m_radius; //If non-zero, then it becomes a area effect.
 	Bool									m_affectsWholePlayer; ///< I have more than a range, I try to affect everything the player owns
 	Bool									m_skipSelfForHealing; ///< Don't heal myself.
+	std::vector<AsciiString>	m_ra3RequiredStatus;	///< OpenCNC (Red Alert 3, R5.9): heals only while one of these Red Alert 3 statuses is on (RA3WeaponStatuses; the Tsunami tank's nano armor)
 	KindOfMaskType				m_kindOf;	//Only these types can heal -- defaults to everything.
 	KindOfMaskType				m_forbiddenKindOf;	//Only these types can heal -- defaults to everything.
 	const ParticleSystemTemplate*				m_radiusParticleSystemTmpl;					//Optional particle system meant to apply to entire effect for entire duration.
@@ -94,6 +97,7 @@ public:
 			{ "StartHealingDelay",			INI::parseDurationUnsignedInt,				nullptr, offsetof( AutoHealBehaviorModuleData, m_startHealingDelay ) },
 			{ "AffectsWholePlayer",			INI::parseBool,												nullptr, offsetof( AutoHealBehaviorModuleData, m_affectsWholePlayer ) },
 			{ "SkipSelfForHealing",			INI::parseBool,												nullptr, offsetof( AutoHealBehaviorModuleData, m_skipSelfForHealing ) },
+			{ "RA3RequiredStatus",			INI::parseAsciiStringVectorAppend,		nullptr, offsetof( AutoHealBehaviorModuleData, m_ra3RequiredStatus ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 

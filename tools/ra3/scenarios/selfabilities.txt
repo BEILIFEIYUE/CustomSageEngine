@@ -1,0 +1,70 @@
+# Abilities on the unit itself (R5.9 (4)): the SpecialPower modules' AttributeModifier with AttributeModifierAffectsSelf
+# (SelfAttributeModifier), triggered by a SpecialAbilityUpdate (RA3SpecialAbilityUpdate without a weapon) or at once,
+# and MovementSpecialPower (RA3MovementAbilityUpdate). The Imperial Warrior's banzai (10 s: speed x1.5, USER_1, his
+# charge weapon: WEAPON_UPGRADED_02), the Tsunami tank's nano armor (10 s: its status GENERIC_TOGGLE_STATE lets its
+# AutoHealBehavior heal 3 every 0.25 s), the Shinobi's smoke bomb, the Japanese engineer's sprint (speed x1.5), the
+# King Oni's charge (4 s at its NORMAL_UPGRADED locomotor, speed x2, to the place it is sent), the Shogun battleship's
+# ram (likewise, on the sea).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the sea west of
+#   it); without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1 adds the locomotor to report.
+
+0: anchor at 1520 1980
+0: spawn iw me JapanAntiInfantryInfantry near start -420 -100 facing 0
+0: spawn ts me JapanAntiVehicleVehicleTech1 near start -420 -250 facing 0
+0: spawn t2 me JapanAntiVehicleVehicleTech1 near start -420 -400 facing 0
+0: spawn sh me JapanInfiltrationInfantry near start -420 -550 facing 0
+0: spawn ko me JapanAntiVehicleVehicleTech3 near start -200 -100 facing 90
+0: spawn en me JapanEngineer near start -200 -400 facing 90
+0: spawn sg me JapanAntiStructureShip near start -1100 0 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+5: ts health 50
+5: t2 health 50
+10: iw ability RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+10: ts ability RA3_SpecialPower_ToggleEnergizedArmor
+10: sh ability RA3_SpecialPower_SmokeBomb
+10: measure ko
+10: ko ability RA3_SpecialPower_TriggerRushAttack near ko 0 500
+10: en ability RA3_SpecialPower_JapanEngineerSprint
+10: measure sg
+10: sg ability RA3_SpecialPower_RammingSpeed near start -1100 700
+every 30: report iw ts t2 sh ko en sg
+12: expect iw modified AttributeModifier_JapanAntiInfantryInfantryBonzai
+12: expect iw condition USER_1
+12: expect iw status WEAPON_UPGRADED_02
+12: expect iw notready RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+12: expect ts status GENERIC_TOGGLE_STATE
+12: expect t2 nostatus GENERIC_TOGGLE_STATE
+12: expect sh modified AttributeModifier_SmokeBomb
+12: expect en modified AttributeModifier_JapanEngineerSprint
+12: expect ko locomotorset SET_NORMAL_UPGRADED
+12: expect ko condition USER_6
+12: expect ko status UNDER_RUSH_ATTACK
+12: expect sg locomotorset SET_NORMAL_UPGRADED
+20: iw move near iw 0 600
+20: en move near en 0 600
+20: measure iw
+20: measure en
+80: measure iw report
+80: measure en report
+# banzai: 50 x1.5; the sprint: 40 x1.5
+80: expect iw speed > 72
+80: expect iw speed < 78
+80: expect en speed > 57
+80: expect en speed < 63
+# the nano armor: 190 + 3 every 0.25 s
+70: expect ts health > 210
+70: expect t2 health = 190
+130: measure ko report
+170: measure sg report
+130: expect ko moved > 300
+130: expect ko locomotorset SET_NORMAL
+130: expect ko nocondition USER_6
+# then it stops (and the ship)
+165: expect ko still
+220: expect sg still
+170: expect sg locomotorset SET_NORMAL
+330: expect iw unmodified AttributeModifier_JapanAntiInfantryInfantryBonzai
+330: expect iw nostatus WEAPON_UPGRADED_02
+330: expect ts nostatus GENERIC_TOGGLE_STATE
+335: quit

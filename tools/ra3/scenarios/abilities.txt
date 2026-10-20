@@ -1,4 +1,4 @@
-# Abilities that fire a weapon (R5.9 (2)): Red Alert 3's WeaponFireSpecialAbilityUpdate as RA3WeaponFireAbilityUpdate.
+# Abilities that fire a weapon (R5.9 (2)): Red Alert 3's WeaponFireSpecialAbilityUpdate as RA3SpecialAbilityUpdate.
 # Yuriko's psychic blast around herself (500 damage within 250, a second later), the war bear's roar (enemy infantry
 # within 100 stunned, EMP, for 10 s), Natasha's pilot snipe at a tank 700 away (she goes to within 500 first; the
 # tank is left empty and neutral, DISABLED_UNMANNED). Each reloads from when it fired.

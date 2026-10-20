@@ -31,6 +31,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 
 #include <cmath>
@@ -289,6 +290,22 @@ void RA3AttributeModifierPool::apply()
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)i), FALSE);
 	}
 	m_statusSet = want;
+	// (R5.9 (4)) and all of them as Red Alert 3's (RA3WeaponStatuses: for its weapons, and what checks a status)
+	UnsignedInt ra3Want[8] = {};
+	for (const Active &a : m_active)
+		for (size_t w = 0; w < a.data->statusToSet.size() && w < 8; ++w)
+			ra3Want[w] |= a.data->statusToSet[w];
+	for (Int w = 0; w < 8; ++w)
+		if (ra3Want[w] != m_ra3StatusSet[w])
+			for (Int b = 0; b < 32; ++b)
+			{
+				const Bool on = (ra3Want[w] >> b & 1) != 0, mine = (m_ra3StatusSet[w] >> b & 1) != 0;
+				if (on != mine)
+					if (const char *name = Sage::enumName(Sage::ObjectStatusNames, w * 32 + b))
+						RA3WeaponStatuses::set(obj, name, on);
+			}
+	for (Int w = 0; w < 8; ++w)
+		m_ra3StatusSet[w] = ra3Want[w];
 
 	// model conditions (for the eye): those the engine has
 	ModelConditionFlags conditions;
