@@ -57,6 +57,32 @@
 static const Int K_SIDES_DATA_VERSION_1 = 1;
 static const Int K_SIDES_DATA_VERSION_2 = 2;	// includes Team list.
 static const Int K_SIDES_DATA_VERSION_3 = 3;	// includes Team list.
+static const Int K_SIDES_DATA_VERSION_4 = 4;	// (later games) the teams are a chunk of their own
+static const Int K_SIDES_DATA_VERSION_6 = 6;	// (Red Alert 3) a flag before the sides
+
+/** OpenCNC: a Red Alert 3 map names a side's faction as an asset reference to its PlayerTemplate
+	("PlayerTemplate:Allies"); the engine's player templates are named the way the Red Alert 3 ones are
+	imported (Common/SageGameData.h). The neutral and civilian sides become civilians, the commentator
+	an observer; the rest (Null, Random) are left without a faction. */
+static void convertRA3SideDict(Dict &d)
+{
+	AsciiString faction = d.getAsciiString(TheKey_playerFaction);
+	const char *prefix = "PlayerTemplate:";
+	if (!faction.startsWithNoCase(prefix))
+		return;
+	AsciiString name = faction.str() + strlen(prefix);
+	AsciiString engineName;
+	if (name.startsWithNoCase("Faction"))
+		engineName = name;
+	else if (name.compareNoCase("Allies") == 0 || name.compareNoCase("Soviet") == 0 || name.compareNoCase("Japan") == 0
+	         || name.compareNoCase("Civilian") == 0 || name.compareNoCase("Observer") == 0)
+		engineName.format("Faction%s", name.str());
+	else if (name.compareNoCase("Neutral") == 0)
+		engineName = "FactionCivilian";
+	else if (name.compareNoCase("Commentator") == 0)
+		engineName = "FactionObserver";
+	d.setAsciiString(TheKey_playerFaction, engineName);
+}
 
 /* ********* SidesInfo class ****************************/
 /**
@@ -250,6 +276,8 @@ Bool SidesList::ParseSidesDataChunk(DataChunkInput &file, DataChunkInfo *info, v
 		return false;
 
 	TheSidesList->clear();
+	if (info->version >= K_SIDES_DATA_VERSION_6)
+		file.readByte();	// (always 1 in the original maps)
 	Int count = file.readInt();
 	Int i, j;
 	TheSidesList->emptySides();
@@ -257,9 +285,19 @@ Bool SidesList::ParseSidesDataChunk(DataChunkInput &file, DataChunkInfo *info, v
 	{
 		if (i >= MAX_PLAYER_COUNT) break;
 		Dict d =  file.readDict();
+		if (info->version >= K_SIDES_DATA_VERSION_4)
+			convertRA3SideDict(d);
 		TheSidesList->addSide(&d);
 		BuildListInfo* pBuildList;
 		Int count = file.readInt();
+		if (count > 0 && info->version >= K_SIDES_DATA_VERSION_4)
+		{
+			// the build lists of the later games are a chunk of their own (BuildLists); none of the
+			// Red Alert 3 maps has one here, and their layout is not known: stop reading the sides
+			DEBUG_LOG(("SidesList version %d: side %d has a build list of %d entries; the remaining sides are not read",
+				info->version, i, count));
+			break;
+		}
 		for (j=0; j<count; j++)
 		{
 			pBuildList = newInstance( BuildListInfo );
@@ -285,7 +323,7 @@ Bool SidesList::ParseSidesDataChunk(DataChunkInput &file, DataChunkInfo *info, v
 			TheSidesList->getSideInfo(i)->addToBuildList(pBuildList, j);
 		}
 	}
-	if (info->version >= K_SIDES_DATA_VERSION_2)
+	if (info->version >= K_SIDES_DATA_VERSION_2 && info->version < K_SIDES_DATA_VERSION_4)
 	{
 		count = file.readInt();
 		TheSidesList->emptyTeams();
@@ -319,6 +357,30 @@ Bool SidesList::ParseSidesDataChunk(DataChunkInput &file, DataChunkInfo *info, v
 	return true;
 }
 
+
+/**
+* SidesList::ParseTeamsListDataChunk - read the teams of a map that keeps them in a chunk of their own
+* (Red Alert 3: "Teams", after "SidesList"): a count, then one property list per team.
+*/
+Bool SidesList::ParseTeamsListDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	if (TheSidesList==nullptr)
+		return false;
+	Int count = file.readInt();
+	for (Int i = 0; i < count && !file.atEndOfChunk(); i++)
+	{
+		Dict d = file.readDict();
+		AsciiString name = d.getAsciiString(TheKey_teamName);
+		// validateSides already made a default team for every side
+		TeamsInfo *existing = TheSidesList->findTeamInfo(name);
+		if (existing)
+			existing->init(&d);
+		else
+			TheSidesList->addTeam(&d);
+	}
+	TheSidesList->validateSides();
+	return true;
+}
 
 /**
 * SidesList::WriteSidesDataChunk - Writes a Sides chunk.
@@ -519,9 +581,11 @@ void SidesList::prepareForMP_or_Skirmish()
 	if (!gotScripts) {
 		AsciiString path = "data\\Scripts\\SkirmishScripts.scb";
 		DEBUG_LOG(("Skirmish map using standard scripts"));
-		m_skirmishTeamrec.clear();
 		CachedFileInputStream theInputStream;
 		if (theInputStream.open(path)) {
+				// OpenCNC: cleared only when there are standard scripts to read; a Red Alert 3 map keeps its
+				// own skirmish teams (there is no SkirmishScripts.scb)
+				m_skirmishTeamrec.clear();
 				ChunkInputStream *pStrm = &theInputStream;
 				DataChunkInput file( pStrm );
 				file.registerParser( "PlayerScriptsList", AsciiString::TheEmptyString, ScriptList::ParseScriptsDataChunk );

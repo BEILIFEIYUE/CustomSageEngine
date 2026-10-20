@@ -902,6 +902,22 @@ static AsciiString getMapLeafAndDirName(const AsciiString& in)
 }
 
 // ------------------------------------------------------------------------------------------------
+/** The part of a map path below the map folder that is kept in a portable path: "foo\foo.map".
+	OpenCNC: Red Alert 3's maps are a level deeper ("official\foo\foo.map" below "data\maps"), so
+	there everything below the map folder is kept. */
+static AsciiString getPortableMapPart(const AsciiString& in, const char* mapDirPrefix)
+{
+	if (TheGlobalData && TheGlobalData->m_ra3Only && in.startsWithNoCase(mapDirPrefix))
+	{
+		const char* rest = in.str() + strlen(mapDirPrefix);
+		while (*rest == '\\')
+			++rest;
+		return rest;
+	}
+	return getMapLeafAndDirName(in);
+}
+
+// ------------------------------------------------------------------------------------------------
 const char* PORTABLE_SAVE				= "Save\\";
 const char* PORTABLE_MAPS				= "Maps\\";
 const char* PORTABLE_USER_MAPS	= "UserData\\Maps\\";
@@ -918,7 +934,7 @@ AsciiString GameState::realMapPathToPortableMapPath(const AsciiString& in) const
 	else if (in.startsWithNoCase(TheMapCache->getMapDir()))
 	{
 		prefix = PORTABLE_MAPS;
-		prefix.concat(getMapLeafAndDirName(in));
+		prefix.concat(getPortableMapPart(in, TheMapCache->getMapDir().str()));
 	}
 	else if (in.startsWithNoCase(TheMapCache->getUserMapDir()))
 	{
@@ -955,7 +971,7 @@ AsciiString GameState::portableMapPathToRealMapPath(const AsciiString& in) const
 		prefix = TheMapCache->getMapDir();
 		prefix.concat("\\");
 		containingBasePath = prefix;
-		prefix.concat(getMapLeafAndDirName(in));
+		prefix.concat(getPortableMapPart(in, PORTABLE_MAPS));
 	}
 	else if (in.startsWithNoCase(PORTABLE_USER_MAPS))
 	{

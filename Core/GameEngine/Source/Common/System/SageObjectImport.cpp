@@ -519,6 +519,18 @@ std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry
 			}
 			kinds += std::string(kinds.empty() ? "" : " ") + e->name;
 		}
+	// the engine's skirmish victory counts the structures marked MP_COUNT_FOR_VICTORY; Red Alert 3 counts
+	// every structure except the ones marked IGNORE_FOR_VICTORY (R6 has the full rule)
+	bool isStructure = false, ignored = false, counted = false;
+	for (const EnumName *e = KindOfNames; e->name; ++e)
+		if (flagSet(kind, e->value))
+		{
+			isStructure |= !strcmp(e->name, "STRUCTURE");
+			ignored |= !strcmp(e->name, "IGNORE_FOR_VICTORY");
+			counted |= !strcmp(e->name, "MP_COUNT_FOR_VICTORY");
+		}
+	if (isStructure && !ignored && !counted && (!opt.knowsKindOf || opt.knowsKindOf("MP_COUNT_FOR_VICTORY")))
+		kinds += std::string(kinds.empty() ? "" : " ") + "MP_COUNT_FOR_VICTORY";
 	return kinds;
 }
 
@@ -585,10 +597,7 @@ bool Importer::run(const Asset &go)
 	// --- draw ---
 	const std::string draw = modelDraw(t);
 	if (draw.empty())
-	{
-		res.notes.push_back(id + ": no draw module with a model");
-		return false;
-	}
+		res.notes.push_back(id + ": no draw module with a model (imported without one: not drawn)");
 	s += draw;
 
 	// --- sounds ---
@@ -599,7 +608,8 @@ bool Importer::run(const Asset &go)
 	const std::string kinds = kindOf(t, &vehicle, &infantry, &structure);
 	if (!kinds.empty())
 		s += "  KindOf = " + kinds + "\n";
-	s += std::string("  EditorSorting = ") + (structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : "UNIT") + "\n";
+	// (the engine has no "UNIT" sorting: everything else is filed as man-made)
+	s += std::string("  EditorSorting = ") + (structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : "MISC_MAN_MADE") + "\n";
 	if (vehicle)
 		s += "  CrusherLevel = 2\n  CrushableLevel = 2\n";
 	else if (infantry)
@@ -702,10 +712,20 @@ bool Importer::run(const Asset &go)
 	if (!weaponSet.empty())
 		s += "  WeaponSet\n    Conditions = None\n" + weaponSet + "  End\n";
 
-	// --- body ---
+	// --- body: every engine object needs one ---
+	bool hasBody = false;
 	for (const TokenObject &b : modules(t, "Body"))
 	{
-		if (!b.isType("ActiveBody"))
+		// the bodies that can be hurt become the engine's ActiveBody (StructureBody and PropBody are
+		// ActiveBody with a few more fields in RA3); immortal and highlander bodies keep their names
+		const char *engineBody = nullptr;
+		if (b.isType("ActiveBody") || b.isType("StructureBody") || b.isType("PropBody"))
+			engineBody = "ActiveBody";
+		else if (b.isType("HighlanderBody"))
+			engineBody = "HighlanderBody";
+		else if (b.isType("ImmortalBody"))
+			engineBody = "ImmortalBody";
+		if (!engineBody)
 		{
 			res.skipped.push_back("Body/" + moduleName(b.type()));
 			continue;
@@ -714,10 +734,13 @@ bool Importer::run(const Asset &go)
 		float initial = b.getFloat("InitialHealth", -1);
 		if (initial <= 0)
 			initial = maxHealth;
-		s += "  Body = ActiveBody ModuleTag_RA3Body\n";
+		s += std::string("  Body = ") + engineBody + " ModuleTag_RA3Body\n";
 		s += "    MaxHealth = " + num(maxHealth) + "\n    InitialHealth = " + num(initial) + "\n  End\n";
+		hasBody = true;
 		break;
 	}
+	if (!hasBody)
+		s += "  Body = InactiveBody ModuleTag_RA3Body\n  End\n";
 
 	// --- AI ---
 	bool ai = false;

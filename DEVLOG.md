@@ -21,6 +21,7 @@
 - 帧生成：FSR 3（`-frameGen fsr`）和 DLSS 帧生成（`-frameGen dlss`，NVIDIA 显卡，需要打开 Windows 的硬件加速 GPU 计划）都已可用，只在 TAA 下生效。
 - 低延迟：NVIDIA Reflex 或 AMD Anti-Lag 2（`-lowLatency on|boost`）。以上都可以在选项菜单的"畫面增強…"面板里设置。
 - 第 4 项（超分 + 帧生成）已完成（4.7 验收）。
+- 红警 3 全面支持（计划见项目文档「红警3施工计划」）：R0、R1、R2.1–R2.2、R4（地图，逻辑部分）已完成。只装红警 3 时可以无界面进入原版多人地图的遭遇战；画面（R3）、单位规则（R5）、经济建造（R6）进行中。
 - 每一步都检查两个回放的 CRC：test1.rep 和 ocn_6v6_base.rep（设备上运行 `~/tools/crccheck.sh test1`、`~/tools/crccheck.sh 6v6`）。
 - 待确认：方向键滚动（第一次测试的日志里只收到了方向键"松开"，从未收到"按下"）。
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
@@ -67,6 +68,42 @@
 ---
 
 ## 2026-10-19
+
+### 阶段 R4：红警 3 地图（逻辑部分完成；地表贴图放到 R3）
+- **R4.1 16 位高度**：
+  - 红警 3 地图的高度是 16 位、单位 1/16 世界单位，最高约 670；将军的高度是 1 字节、单位 0.625（最高约 159）。
+  - `WorldHeightMap` 的高度数组改成 `HeightSampleType`（16 位，移到 `WorldHeightMap.h`），单位不变：将军地图读进来的数值完全一样，红警 3 的高度换算成 `round(e/10)`。
+  - 能取到的最大值改成按地图记录（将军 255、红警 3 65535）；`setRawHeight` 照旧按这个值回绕，和以前的字节行为一致。
+  - 读地图（`ParseHeightMapData` / `ParseSizeOnly`、`MapUtil`）支持第 5、6 版：16 位高度、每个边界前多一个角点。
+  - 存档里地形高度：将军地图仍按字节存，红警 3 地图按 16 位存。
+  - 地图编辑器（WorldBuilder）跟着改指针类型，保存时仍写字节。
+  - `isTerrainFlat` 不再用按字节比较的 `memcchr`。
+- **R4.2 地图访问**：
+  - 红警 3 的地图在归档里压了两层：外层是裸 RefPack，里面是引擎本来就认识的 `EAR`。`CachedFileInputStream::open` 遇到 RefPack 头先展开一层（将军地图不会以 RefPack 头开头）。
+  - 地图目录：红警 3 模式下是 `data\maps`（多一层 `official`），回放 / 存档里的地图路径保留 `maps\` 下面的整段路径。
+  - 地图缓存：红警 3 模式下启动时从归档里读一遍（64 张，约 1.4 秒），不写缓存文件。
+  - `-ra3skirmish` 可以只写地图名（`map_mp_2_feasel1`）。
+  - 属性表的第 5 种类型（资源引用，如 `PlayerTemplate:Allies`）按字符串读。
+- **R4.3 区块**：
+  - `SidesList` 第 6 版：开头多一个字节，队伍在单独的 `Teams` 区块（新解析函数 `SidesList::ParseTeamsListDataChunk`）。阵营写成资源引用，换成引擎的阵营名（中立 / 平民 → `FactionCivilian`，解说 → `FactionObserver`）。
+  - 水面：`StandingWaterAreas`（第 2 版）转成引擎的水域多边形（`PolygonTrigger::ParseStandingWaterAreasDataChunk`），高度来自地图。
+  - `BlendTileData` 第 27 版：布局和将军第 8 版基本一样，只是在四个索引数组后面多了 8 个位平面和 1 个字节平面。第一个位平面（不可通行）直接作为引擎的悬崖标记，所以寻路用的是红警 3 自己标的通行区域；其余跳过。混合块数最多约 27000，`NUM_BLEND_TILES` 从 16192 提到 32767。
+  - `GlobalLighting` 第 11 版：只有一组灯光（地形 3 盏、物体 3 盏），四个时段都用这一组。
+- **R4.5 地图上的物体**：
+  - 新函数 `RA3Game::prepareMap`，`GameLogic` 读完地图后调用（只在红警 3 模式）：先加载地图自己的资源流，再导入地图用到、引擎还没有的对象（按名字排序，各机器上模板编号一致），然后补上地图物体的模板。地图写的名字大小写和资源不一致（`CC_GRASS06` / `CC_Grass06`），按资源的写法匹配。
+  - 导入器：没有模型的对象也导入（只是不画，例如环境音效）；没有 Body 的对象给 `InactiveBody`（引擎要求每个对象都有）；`StructureBody`、`PropBody` 当作 `ActiveBody`；"其他"类对象的编辑器分类用 `MISC_MAN_MADE`（引擎没有 `UNIT`）。
+  - 胜负：引擎按带 `MP_COUNT_FOR_VICTORY` 的建筑判断，红警 3 是除 `IGNORE_FOR_VICTORY` 以外的建筑都算，导入时给建筑补上这个标记（完整规则在 R6）。否则开局第 0 帧就判负、建造场被摧毁。
+  - 遭遇战 AI：没有 `SkirmishScripts.scb` 时保留地图自己的遭遇战队伍（以前先清空再读文件，读不到就没有队伍，AI 的建造场落到中立方）；AI 没有脚本时不再访问空指针。
+  - 全局常量：新增我们自己写的 `RA3Base/Data/INI/GameData.ini`。没有它时分区格大小是 0（按 1 处理），一张 6800×4800 的地图要 3200 万个格子，进游戏要 97 秒；现在 3 秒。
+- **新工具**：
+  - `tools/sage/ra3map.py`：解开地图的两层压缩，列出区块，统计高度、混合块、通行平面、水面等（`scan`、`scan2`、`blend`、`objects`）。
+  - `tools/ra3/maps.sh`：在设备上逐张地图无界面开一局遭遇战，打印地图报告（地形、水面、出生点、双方建造场、矿、科技建筑、没有定义的物体）。设置 `RA3_MAP_REPORT_EXIT=1` 时游戏在报告后退出。
+  - `tools/crash/minidump_stack.py`：没有异常的转储（从运行中的进程取的）用第一个线程，可以当作简单的采样分析。
+- **验收**（红警 3 模式，不挂载绝命时刻数据，无界面）：
+  - 原版 31 张多人地图全部进入遭遇战：出生点数等于地图人数，双方建造场在各自出生点，每人约 5 个矿点，科技建筑（医院、观察站、油井、船坞、机场、车库、老兵学院）都在对称的位置上。
+  - 剩下没有定义的只有道路、人行道、路面标记（红警 3 的道路模板，属于地表绘制）和个别树木。
+  - 窗口模式能进游戏，但画面全黑，地表贴图和渲染放到 R3。
+- **验证**：test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致；红警 3 场景（守护者坦克）两次 CRC 一致。
 
 ### 阶段 R2.2：红警 3 模式的阵营、颜色、多人设置（从红警 3 数据转换）
 - **做法**：红警 3 有、引擎又需要的全局数据，从红警 3 的资源转成引擎的 INI（新文件 `SageGameData.h/.cpp`，只用标准库），在红警 3 模式下由 `RA3Game::importGameData` 载入（`ThePlayerTemplateStore` 初始化之后）。

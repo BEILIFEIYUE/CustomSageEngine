@@ -32,6 +32,8 @@
 #define K_HEIGHT_MAP_VERSION_2	2	// Height map cell = 10.0
 #define K_HEIGHT_MAP_VERSION_3	3	// Added m_borderSize
 #define K_HEIGHT_MAP_VERSION_4	4	// Major rev. See comments at bottom of file.
+#define K_HEIGHT_MAP_VERSION_5	5	// (Command & Conquer 3 and later) 16-bit samples in 1/16 world units
+#define K_HEIGHT_MAP_VERSION_6	6	// (Red Alert 3) each boundary starts with a corner
 #define K_BLEND_TILE_VERSION_1	1	// Height map cell = 5.0
 #define K_BLEND_TILE_VERSION_2	2	// Height map cell = 10.0
 #define K_BLEND_TILE_VERSION_3	3	// Added long diagonal blends.
@@ -40,6 +42,7 @@
 #define K_BLEND_TILE_VERSION_6	6	// Added extra blend layer for 3 textures in cell.
 #define K_BLEND_TILE_VERSION_7	7	// Added flag for painting passable/impassable to cells.
 #define K_BLEND_TILE_VERSION_8	8	// Added flag for painting passable/impassable to cells. Added in Zero Hour.
+#define K_BLEND_TILE_VERSION_RA3	27	// (Red Alert 3) more passability planes; see WorldHeightMap::ParseBlendTileData
 #define K_OBJECTS_VERSION_1			1	// no dict
 #define K_OBJECTS_VERSION_2			2	// includes dict
 #define K_OBJECTS_VERSION_3			3	// includes dict

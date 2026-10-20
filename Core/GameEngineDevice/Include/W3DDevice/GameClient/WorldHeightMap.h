@@ -48,10 +48,15 @@ Not ref counted.  Do not store pointers to this class.  */
 #define HEIGHTMAP_POLYGON_NUM (VERTEX_BUFFER_TILE_LENGTH * VERTEX_BUFFER_TILE_LENGTH * 2)
 
 #define K_MIN_HEIGHT  0
-#define K_MAX_HEIGHT  255
+#define K_MAX_HEIGHT  255				///< the highest height of a Generals / Zero Hour map (its samples are bytes)
+#define K_MAX_HEIGHT_WIDE  65535	///< the highest height of a map read from 16-bit samples (Red Alert 3)
+
+/// one height sample, in MAP_HEIGHT_SCALE units. Generals maps store bytes; the samples are kept
+/// 16 bits wide so that Red Alert 3 maps (much higher terrain) fit, in the same units.
+typedef UnsignedShort HeightSampleType;
 
 #define NUM_SOURCE_TILES 1024
-#define NUM_BLEND_TILES 16192
+#define NUM_BLEND_TILES 32767	// (Red Alert 3 maps have up to about 27000; the indices are Shorts)
 #define NUM_CLIFF_INFO 32384
 #define FLAG_VAL 0x7ADA0000
 
@@ -132,7 +137,8 @@ protected:
 	Int m_borderSize;		///< Non-playable border area.
 	VecICoord2D m_boundaries;	///< the in-game boundaries
 	Int m_dataSize;			///< size of m_data.
-	UnsignedByte *m_data;	///< array of z(height) values in the height map.
+	HeightSampleType *m_data;	///< array of z(height) values in the height map.
+	Int m_maxHeightValue;	///< K_MAX_HEIGHT for a Generals map, K_MAX_HEIGHT_WIDE for a map with 16-bit samples
 
   UnsignedByte *m_seismicUpdateFlag;  ///< array of bits to prevent ovelapping physics-update regions from doubling effects on shared cells
   UnsignedInt   m_seismicUpdateWidth; ///< width of the array holding SeismicUpdateFlags
@@ -236,10 +242,10 @@ public:  // Boundary info
 
 public:  // height map info.
 	static Int getMinHeightValue() {return K_MIN_HEIGHT;}
-	static Int getMaxHeightValue() {return K_MAX_HEIGHT;}
+	Int getMaxHeightValue() const {return m_maxHeightValue;}
 	static Bool isValidMapSize(Int width, Int height, Int borderSize); ///< Within MAX_MAP_DIMENSION and MAX_MAP_AREA, width and height include the border
 
-	UnsignedByte *getDataPtr() {return m_data;}
+	HeightSampleType *getDataPtr() {return m_data;}
 
 
 	Int getXExtent() const {return m_width;}	///<number of vertices in x
@@ -267,10 +273,10 @@ public:  // height map info.
 	virtual Int getBorderSize() override {return m_borderSize;}
   Int getBorderSizeInline() const { return m_borderSize; }
 	/// Get height with the offset that HeightMapRenderObjClass uses built in.
-	UnsignedByte getDisplayHeight(Int x, Int y) { return m_data[x+m_drawOriginX+m_width*(y+m_drawOriginY)];}
+	HeightSampleType getDisplayHeight(Int x, Int y) { return m_data[x+m_drawOriginX+m_width*(y+m_drawOriginY)];}
 
 	/// Get height in normal coordinates.
-	UnsignedByte getHeight(Int xIndex, Int yIndex)
+	HeightSampleType getHeight(Int xIndex, Int yIndex)
 	{
 		Int ndx = (yIndex*m_width)+xIndex;
 		if ((ndx>=0) && (ndx<m_dataSize) && m_data)
@@ -280,7 +286,7 @@ public:  // height map info.
 	};
 
 	///Faster version of above function without all the safety checks
-	UnsignedByte getQuickHeight(Int xIndex, Int yIndex) const
+	HeightSampleType getQuickHeight(Int xIndex, Int yIndex) const
 	{
 		return m_data[yIndex * m_width + xIndex];
 	}
@@ -344,9 +350,10 @@ public:  // Flat tile texture info.
 	UnsignedByte *getRGBAlphaDataForWidth(Int width, TBlendTileInfo *pBlend);
 
 public:  // modify height value
-	void setRawHeight(Int xIndex, Int yIndex, UnsignedByte height) {
+	/// the value wraps the way it did when the samples were bytes (m_maxHeightValue is 2^n-1)
+	void setRawHeight(Int xIndex, Int yIndex, Int height) {
 		Int ndx = (yIndex*m_width)+xIndex;
-		if ((ndx>=0) && (ndx<m_dataSize) && m_data) m_data[ndx]=height;
+		if ((ndx>=0) && (ndx<m_dataSize) && m_data) m_data[ndx]=(HeightSampleType)(height & m_maxHeightValue);
 	};
 public: // Read tile utilities. jba [7/9/2003]
 	static Bool readTiles(InputStream *pStrm, TileData **tiles, Int numRows);

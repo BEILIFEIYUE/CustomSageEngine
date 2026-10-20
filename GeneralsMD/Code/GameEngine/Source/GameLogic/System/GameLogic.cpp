@@ -1381,6 +1381,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	// load a map
 	TheTerrainLogic->loadMap( TheGlobalData->m_mapName, false );
+	// OpenCNC: in Red Alert 3 mode, the map's assets and the definitions of the objects it places
+	RA3Game::prepareMap( TheGlobalData->m_mapName );
 	// anytime the world's size changes, must reset the partition mgr
 	//ThePartitionManager->init();
 

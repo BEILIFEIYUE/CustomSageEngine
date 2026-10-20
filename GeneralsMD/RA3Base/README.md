@@ -11,3 +11,13 @@
 ```
 generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> ...
 ```
+
+## 现有文件
+
+| 文件 | 内容 |
+|---|---|
+| `Data/INI/GameData.ini` | 全局常量（分区格大小、重力、损伤阈值、建造与经济参数、镜头、渲染开关）。红警 3 自己有的值（`UnitAISettings` 等）直接采用，其余是引擎能用的值，后续阶段再调 |
+| `Data/INI/Weather.ini` | 天气（不下雪） |
+| `Data/INI/Water.ini` | 水面透明度（用引擎默认值） |
+
+阵营、多人颜色和多人设置不放在这里：启动时从红警 3 的资源转换（`Common/SageGameData.h`）。

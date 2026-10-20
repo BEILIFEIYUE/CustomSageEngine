@@ -431,7 +431,7 @@ void WorldHeightMap::freeListOfMapObjects()
  transparent tile for non-blended tiles.
 */
 WorldHeightMap::WorldHeightMap():
-	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
+	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_maxHeightValue(K_MAX_HEIGHT), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
 	m_drawOriginX(0), m_drawOriginY(0),
 	m_numTextureClasses(0),
 	m_drawWidthX(NORMAL_DRAW_WIDTH), m_drawHeightY(NORMAL_DRAW_HEIGHT),
@@ -470,7 +470,7 @@ static Bool ParseFunkyTilingDataChunk(DataChunkInput &file, DataChunkInfo *info,
 *
 */
 WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
-	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
+	m_width(0), m_height(0),  m_dataSize(0), m_data(nullptr), m_maxHeightValue(K_MAX_HEIGHT), m_cellFlipState(nullptr), m_seismicUpdateFlag(nullptr), m_seismicZVelocities(nullptr),
 	m_drawOriginX(0),	m_cellCliffState(nullptr), m_drawOriginY(0),
 	m_numTextureClasses(0),
 	m_drawWidthX(NORMAL_DRAW_WIDTH), m_drawHeightY(NORMAL_DRAW_HEIGHT),
@@ -500,6 +500,9 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		PolygonTrigger::deleteTriggers(); // just in case.
 		TheSidesList->emptySides();
 		file.registerParser("SidesList", AsciiString::TheEmptyString,	SidesList::ParseSidesDataChunk );
+		// OpenCNC: Red Alert 3 keeps the teams and the water areas in chunks of their own
+		file.registerParser("Teams", AsciiString::TheEmptyString, SidesList::ParseTeamsListDataChunk );
+		file.registerParser("StandingWaterAreas", AsciiString::TheEmptyString, PolygonTrigger::ParseStandingWaterAreasDataChunk );
 	}	else {
 		file.registerParser( "HeightMapData", AsciiString::TheEmptyString, ParseHeightMapDataChunk );
 		file.registerParser( "BlendTileData", AsciiString::TheEmptyString, ParseBlendTileDataChunk );
@@ -547,13 +550,14 @@ Bool WorldHeightMap::isTerrainFlat(const IRegion2D& bounds) const
 	if (width <= 0 || height <= 0)
 		return true;
 
-	const UnsignedByte* firstRow = m_data + (bounds.lo.y + m_borderSize) * m_width + bounds.lo.x + m_borderSize;
-	const UnsignedByte referenceHeight = firstRow[0];
+	const HeightSampleType* firstRow = m_data + (bounds.lo.y + m_borderSize) * m_width + bounds.lo.x + m_borderSize;
+	const HeightSampleType referenceHeight = firstRow[0];
 	for (Int j = 0; j < height; j++)
 	{
-		const UnsignedByte* row = firstRow + j * m_width;
-		if (memcchr(row, referenceHeight, width) != nullptr)
-			return false;
+		const HeightSampleType* row = firstRow + j * m_width;
+		for (Int i = 0; i < width; i++)
+			if (row[i] != referenceHeight)
+				return false;
 	}
 
 	return true;
@@ -763,6 +767,38 @@ Bool WorldHeightMap::ParseWorldDictDataChunk(DataChunkInput &file, DataChunkInfo
 */
 Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
+	if (info->version > K_LIGHTING_VERSION_3) {
+		// OpenCNC: Red Alert 3 (version 11): the time of day, then one set of lights (no set per time of
+		// day): three terrain lights, three object lights, and six more (not used here), each an ambient
+		// and a diffuse colour and a direction, as the engine has them; then a shadow colour and more.
+		Int timeOfDay = file.readInt();
+		if (timeOfDay < TIME_OF_DAY_FIRST || timeOfDay >= TIME_OF_DAY_COUNT)
+			timeOfDay = TIME_OF_DAY_AFTERNOON;
+		TheWritableGlobalData->m_timeOfDay = (TimeOfDay)timeOfDay;
+		GlobalData::TerrainLighting terrain[3], objects[3];
+		GlobalData::TerrainLighting *sets[2] = { terrain, objects };
+		for (Int k = 0; k < 2; k++) {
+			for (Int j = 0; j < 3; j++) {
+				GlobalData::TerrainLighting &l = sets[k][j];
+				l.ambient.red = file.readReal();
+				l.ambient.green = file.readReal();
+				l.ambient.blue = file.readReal();
+				l.diffuse.red = file.readReal();
+				l.diffuse.green = file.readReal();
+				l.diffuse.blue = file.readReal();
+				l.lightPos.x = file.readReal();
+				l.lightPos.y = file.readReal();
+				l.lightPos.z = file.readReal();
+			}
+		}
+		for (Int i = TIME_OF_DAY_FIRST; i < TIME_OF_DAY_COUNT; i++) {
+			for (Int j = 0; j < MAX_GLOBAL_LIGHTS && j < 3; j++) {
+				TheWritableGlobalData->m_terrainLighting[i][j] = terrain[j];
+				TheWritableGlobalData->m_terrainObjectsLighting[i][j] = objects[j];
+			}
+		}
+		return true;
+	}
 		TheWritableGlobalData->m_timeOfDay = (TimeOfDay)file.readInt();
 		Int i;
 		GlobalData::TerrainLighting	initLightValues	= { { 0,0,0},{0,0,0},{0,0,-1.0f}};
@@ -862,9 +898,47 @@ Bool WorldHeightMap::isValidMapSize(Int width, Int height, Int borderSize)
 	return true;
 }
 
-static Bool isValidHeightDataSize(DataChunkInput &file, Int dataSize, Int width, Int height)
+static Bool isValidHeightDataSize(DataChunkInput &file, Int dataSize, Int width, Int height, Int bytesPerSample)
 {
-	return dataSize > 0 && dataSize == width * height && (UnsignedInt)dataSize <= file.getChunkDataSizeLeft();
+	return dataSize > 0 && dataSize == width * height && (UnsignedInt)dataSize * bytesPerSample <= file.getChunkDataSizeLeft();
+}
+
+/// the in-game boundaries: (x, y) pairs; Red Alert 3 (version 6) writes a corner before each
+static void readBoundaries(DataChunkInput &file, Int version, std::vector<ICoord2D> &boundaries)
+{
+	Int numBorders = file.readInt();
+	if (numBorders < 0 || (UnsignedInt)numBorders * (version >= K_HEIGHT_MAP_VERSION_6 ? 16 : 8) > file.getChunkDataSizeLeft())
+		throw ERROR_CORRUPT_FILE_FORMAT;
+	boundaries.resize(numBorders);
+	for (int i = 0; i < numBorders; ++i) {
+		Int cornerX = 0, cornerY = 0;
+		if (version >= K_HEIGHT_MAP_VERSION_6) {
+			cornerX = file.readInt();
+			cornerY = file.readInt();
+		}
+		// the engine's boundaries start at the origin; a corner elsewhere keeps the size
+		boundaries[i].x = file.readInt() - cornerX;
+		boundaries[i].y = file.readInt() - cornerY;
+	}
+}
+
+/** The height samples. Generals maps store a byte per sample, in MAP_HEIGHT_SCALE units; version 5 and
+	later (Red Alert 3) store 16 bits in 1/16 world units, converted here to MAP_HEIGHT_SCALE units
+	(MAP_HEIGHT_SCALE is 10/16), so that the rest of the engine works in one unit. Returns the highest
+	value a sample of this map can have. */
+static Int readHeightSamples(DataChunkInput &file, Int version, HeightSampleType *data, Int count)
+{
+	if (version >= K_HEIGHT_MAP_VERSION_5) {
+		file.readArrayOfBytes((char *)data, count * (Int)sizeof(HeightSampleType));
+		for (Int i = 0; i < count; ++i)
+			data[i] = (HeightSampleType)((data[i] + 5) / 10);
+		return K_MAX_HEIGHT_WIDE;
+	}
+	std::vector<UnsignedByte> bytes(count);
+	file.readArrayOfBytes((char *)bytes.data(), count);
+	for (Int i = 0; i < count; ++i)
+		data[i] = bytes[i];
+	return K_MAX_HEIGHT;
 }
 
 /**
@@ -902,12 +976,7 @@ Bool WorldHeightMap::ParseHeightMapData(DataChunkInput &file, DataChunkInfo *inf
 	}
 
 	if (info->version >= K_HEIGHT_MAP_VERSION_4) {
-		Int numBorders = file.readInt();
-		m_boundaries.resize(numBorders);
-		for (int i = 0; i < numBorders; ++i) {
-			m_boundaries[i].x = file.readInt();
-			m_boundaries[i].y = file.readInt();
-		}
+		readBoundaries(file, info->version, m_boundaries);
 	} else {
 		m_boundaries.resize(1);
 		m_boundaries[0].x = m_width - 2 * m_borderSize;
@@ -915,11 +984,11 @@ Bool WorldHeightMap::ParseHeightMapData(DataChunkInput &file, DataChunkInfo *inf
 	}
 
 	m_dataSize = file.readInt();
-	if (!isValidHeightDataSize(file, m_dataSize, m_width, m_height)) {
+	if (!isValidHeightDataSize(file, m_dataSize, m_width, m_height, info->version >= K_HEIGHT_MAP_VERSION_5 ? 2 : 1)) {
 		throw ERROR_CORRUPT_FILE_FORMAT	;
 	}
 
-	m_data = MSGNEW("WorldHeightMap_ParseHeightMapData") UnsignedByte[m_dataSize];
+	m_data = MSGNEW("WorldHeightMap_ParseHeightMapData") HeightSampleType[m_dataSize];
 
 	Int numBytesX = (m_width+7)/8;	//how many bytes to fit all bitflags
 	Int numBytesY = m_height;
@@ -930,7 +999,7 @@ Bool WorldHeightMap::ParseHeightMapData(DataChunkInput &file, DataChunkInfo *inf
   fillSeismicZVelocities( 0 );
 
 
-	file.readArrayOfBytes((char *)m_data, m_dataSize);
+	m_maxHeightValue = readHeightSamples(file, info->version, m_data, m_dataSize);
 	// Resize me.
 	if (info->version == K_HEIGHT_MAP_VERSION_1) {
 		Int newWidth = (m_width+1)/2;
@@ -981,12 +1050,7 @@ Bool WorldHeightMap::ParseSizeOnly(DataChunkInput &file, DataChunkInfo *info, vo
 	}
 
 	if (info->version >= K_HEIGHT_MAP_VERSION_4) {
-		Int numBorders = file.readInt();
-		m_boundaries.resize(numBorders);
-		for (int i = 0; i < numBorders; ++i) {
-			m_boundaries[i].x = file.readInt();
-			m_boundaries[i].y = file.readInt();
-		}
+		readBoundaries(file, info->version, m_boundaries);
 	} else {
 		m_boundaries.resize(1);
 		m_boundaries[0].x = m_width - 2 * m_borderSize;
@@ -994,12 +1058,12 @@ Bool WorldHeightMap::ParseSizeOnly(DataChunkInput &file, DataChunkInfo *info, vo
 	}
 
 	m_dataSize = file.readInt();
-	if (!isValidHeightDataSize(file, m_dataSize, m_width, m_height)) {
+	if (!isValidHeightDataSize(file, m_dataSize, m_width, m_height, info->version >= K_HEIGHT_MAP_VERSION_5 ? 2 : 1)) {
 		throw ERROR_CORRUPT_FILE_FORMAT	;
 	}
 
-	m_data = MSGNEW("WorldHeightMap_ParseSizeOnly") UnsignedByte[m_dataSize];
-	file.readArrayOfBytes((char *)m_data, m_dataSize);
+	m_data = MSGNEW("WorldHeightMap_ParseSizeOnly") HeightSampleType[m_dataSize];
+	m_maxHeightValue = readHeightSamples(file, info->version, m_data, m_dataSize);
 	// Resize me.
 	if (info->version == K_HEIGHT_MAP_VERSION_1) {
 		Int newWidth = (m_width+1)/2;
@@ -1114,6 +1178,23 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 	if (info->version >= K_BLEND_TILE_VERSION_5) {
 		file.readArrayOfBytes((char*)m_cliffInfoNdxes, m_dataSize*sizeof(Short));
 	}
+	if (info->version > K_BLEND_TILE_VERSION_8) {
+		// OpenCNC: Red Alert 3 (version 27). After the four index arrays come bit planes, a row of
+		// (width+7)/8 bytes per line like the engine's cliff flags: impassable (taken as the cliff
+		// flags: impassable to ground units), impassable to players, passage widths, extra passability,
+		// visibility, buildability, impassable to aircraft, tiberium growth; then a byte per vertex
+		// (shrubbery density). The rest has the layout of version 8.
+		if (info->version != K_BLEND_TILE_VERSION_RA3) {
+			DEBUG_LOG(("BlendTileData version %d is not supported", info->version));
+			throw ERROR_CORRUPT_FILE_FORMAT;
+		}
+		const Int planeSize = m_height*m_flipStateWidth;
+		file.readArrayOfBytes((char*)m_cellCliffState, planeSize);
+		std::vector<char> skipped(m_dataSize > planeSize ? m_dataSize : planeSize);
+		for (i = 0; i < 7; i++)
+			file.readArrayOfBytes(skipped.data(), planeSize);
+		file.readArrayOfBytes(skipped.data(), m_dataSize);
+	} else
 	if (info->version >= K_BLEND_TILE_VERSION_7) {
 		if (info->version==K_BLEND_TILE_VERSION_7) {
 			Int byteWidth = (m_width+1)/8; // previous incorrect length that got used to save the file.  jba. [4/3/2003]
@@ -1135,8 +1216,13 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 	DEBUG_ASSERTCRASH(m_numBitmapTiles>0 && m_numBitmapTiles<2048, ("Unlikely numBitmapTiles."));
 	m_numBlendedTiles = file.readInt();
 	DEBUG_ASSERTCRASH(m_numBlendedTiles>0 && m_numBlendedTiles<NUM_BLEND_TILES+1, ("Unlikely numBlendedTiles."));
+	if (m_numBlendedTiles > NUM_BLEND_TILES || m_numBlendedTiles < 0) {
+		throw ERROR_CORRUPT_FILE_FORMAT;
+	}
 	if (info->version >= K_BLEND_TILE_VERSION_5) {
 		m_numCliffInfo = file.readInt();
+		if (m_numCliffInfo < 1)
+			m_numCliffInfo = 1;	// (some Red Alert 3 maps say 0)
 	} else {
 		m_numCliffInfo = 1;	// cliffInfo[0] is the default info.
 	}

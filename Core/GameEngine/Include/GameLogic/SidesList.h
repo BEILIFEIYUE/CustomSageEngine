@@ -144,6 +144,8 @@ public:
 
 	/// Reads sides (including build list info && player dicts.)
 	static Bool ParseSidesDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+	/// Reads the teams of a map that keeps them in a chunk of their own ("Teams", Red Alert 3)
+	static Bool ParseTeamsListDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 	/// Writes sides (including build list info.)
 	static void WriteSidesDataChunk(DataChunkOutput &chunkWriter);
 

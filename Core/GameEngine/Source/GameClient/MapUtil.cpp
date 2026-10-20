@@ -182,8 +182,14 @@ static Bool ParseSizeOnly(DataChunkInput &file, DataChunkInfo *info, void *userD
 		Int numBorders = file.readInt();
 		m_boundaries.resize(numBorders);
 		for (int i = 0; i < numBorders; ++i) {
-			m_boundaries[i].x = file.readInt();
-			m_boundaries[i].y = file.readInt();
+			// Red Alert 3 (version 6) writes a corner before each boundary
+			Int cornerX = 0, cornerY = 0;
+			if (info->version >= K_HEIGHT_MAP_VERSION_6) {
+				cornerX = file.readInt();
+				cornerY = file.readInt();
+			}
+			m_boundaries[i].x = file.readInt() - cornerX;
+			m_boundaries[i].y = file.readInt() - cornerY;
 		}
 	}
 	return true;
@@ -314,6 +320,9 @@ const char *const MapCache::m_mapCacheName = "MapCache.ini";
 
 AsciiString MapCache::getMapDir() const
 {
+	// OpenCNC: Red Alert 3's maps are under data\maps (official, bonus and community folders)
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+		return "data\\maps";
 	return "Maps";
 }
 
@@ -432,6 +441,17 @@ void MapCache::updateCache()
 			}
 		}
 		m_doCreateStandardMapCacheINI = FALSE;
+	}
+
+	// OpenCNC: Red Alert 3 has no map cache file of ours; its maps are read from the archives each time
+	// (a quick read: only the header, the world info and the objects are parsed)
+	if (TheGlobalData->m_ra3Only && m_doLoadStandardMapCacheINI)
+	{
+		const DWORD start = GetTickCount();
+		loadMapsFromDisk(mapDir, TRUE);
+		m_doLoadStandardMapCacheINI = FALSE;
+		fprintf(stderr, "[ra3] map cache: %u maps read in %u ms\n", (unsigned)size(), (unsigned)(GetTickCount() - start));
+		fflush(stderr);
 	}
 
 	// Load user map cache first.

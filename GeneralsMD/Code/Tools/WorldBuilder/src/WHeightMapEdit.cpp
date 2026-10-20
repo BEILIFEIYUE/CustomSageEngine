@@ -114,7 +114,7 @@ WorldHeightMapEdit::WorldHeightMapEdit(Int width, Int height, UnsignedByte initi
 	m_blendTileNdxes = new Short[m_dataSize];
 	m_extraBlendTileNdxes = new Short[m_dataSize];
 	m_cliffInfoNdxes = new Short[m_dataSize];
-	m_data = new UnsignedByte[m_dataSize + m_width+1];
+	m_data = new HeightSampleType[m_dataSize + m_width+1];
 	m_numBitmapTiles = 0;
 	m_numBlendedTiles = 1;
 	m_numCliffInfo = 1;
@@ -219,7 +219,7 @@ m_warnTooManyBlend(false)
 	m_cellCliffState	= new UnsignedByte[numBytesX*numBytesY];
 	memset(m_cellFlipState,0,numBytesX*numBytesY);	//clear all flags
 	memset(m_cellCliffState,0,numBytesX*numBytesY);	//clear all flags
-	m_data = new UnsignedByte[m_dataSize + m_width+1];
+	m_data = new HeightSampleType[m_dataSize + m_width+1];
 	if (m_data == nullptr) {
 		AfxMessageBox(IDS_OUT_OF_MEMORY);
 		m_dataSize = 0;
@@ -587,7 +587,13 @@ void WorldHeightMapEdit::saveToFile(DataChunkOutput &chunkWriter)
 			chunkWriter.writeInt(m_boundaries[i].y);
 		}
 		chunkWriter.writeInt(m_dataSize);
-		chunkWriter.writeArrayOfBytes((char *)m_data, m_dataSize);
+		{
+			// a Generals map stores a byte per sample
+			std::vector<UnsignedByte> bytes(m_dataSize);
+			for (i = 0; i < m_dataSize; ++i)
+				bytes[i] = (UnsignedByte)(m_data[i] > K_MAX_HEIGHT ? K_MAX_HEIGHT : m_data[i]);
+			chunkWriter.writeArrayOfBytes((char *)bytes.data(), m_dataSize);
+		}
 
 	/*
 		chunkWriter.writeInt(m_width);
@@ -1824,7 +1830,7 @@ Bool WorldHeightMapEdit::resize(Int newXSize, Int newYSize, Int newHeight, Int n
 	Short *tileNdxes = new Short[newDataSize];
 	Short *blendTileNdxes = new Short[newDataSize];
 	Short *extraBlendTileNdxes = new Short[newDataSize];
-	UnsignedByte *data = new UnsignedByte[newDataSize];
+	HeightSampleType *data = new HeightSampleType[newDataSize];
 	Short  *cliffInfoNdxes = new Short[newDataSize];
 
 	Int i, j;

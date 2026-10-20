@@ -902,8 +902,10 @@ void Player::initFromDict(const Dict* d)
 			m_playerName = qualTemplatePlayerName;
 			AsciiString qualifier;
 			qualifier.format("%d", m_mpStartIndex);
-			ScriptList *scripts = TheSidesList->getSkirmishSideInfo(skirmishNdx)->getScriptList()->duplicateAndQualify(
-						qualifier, qualTemplatePlayerName, pname);
+			// OpenCNC: a Red Alert 3 skirmish side has no scripts (there is no SkirmishScripts.scb)
+			ScriptList *sideScripts = TheSidesList->getSkirmishSideInfo(skirmishNdx)->getScriptList();
+			ScriptList *scripts = sideScripts ? sideScripts->duplicateAndQualify(
+						qualifier, qualTemplatePlayerName, pname) : nullptr;
 
 			deleteInstance(TheSidesList->getSideInfo(getPlayerIndex())->getScriptList());
 			TheSidesList->getSideInfo(getPlayerIndex())->setScriptList(scripts);

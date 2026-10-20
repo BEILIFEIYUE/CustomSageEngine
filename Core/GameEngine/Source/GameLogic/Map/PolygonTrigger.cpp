@@ -233,6 +233,62 @@ Bool PolygonTrigger::ParsePolygonTriggersDataChunk(DataChunkInput &file, DataChu
 }
 
 /**
+* PolygonTrigger::ParseStandingWaterAreasDataChunk - read Red Alert 3's water areas ("StandingWaterAreas",
+* version 2) as water area triggers, the way Generals keeps its water: a polygon whose points carry the
+* water height. Per area: id, name, layer name, UV scroll speed, additive blending, bump and sky textures,
+* the outline (count, then x/y floats), the water height (an integer, world units), shader and depth
+* colour texture.
+*/
+Bool PolygonTrigger::ParseStandingWaterAreasDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	if (info->version != 2) {
+		DEBUG_LOG(("StandingWaterAreas version %d is not read", info->version));
+		return true;
+	}
+	Int maxTriggerId = s_currentID;
+	Int count = file.readInt();
+	while (count-- > 0 && !file.atEndOfChunk()) {
+		Int id = file.readInt();
+		AsciiString name = file.readAsciiString();
+		AsciiString layerName = file.readAsciiString();
+		file.readReal();		// UV scroll speed
+		file.readByte();		// additive blending
+		file.readAsciiString();	// bump texture
+		file.readAsciiString();	// sky texture
+		Int numPoints = file.readInt();
+		if (numPoints < 0 || (UnsignedInt)numPoints * 8 > file.getChunkDataSizeLeft())
+			throw ERROR_CORRUPT_FILE_FORMAT;
+		std::vector<Coord2D> outline(numPoints);
+		for (Int i = 0; i < numPoints; i++) {
+			outline[i].x = file.readReal();
+			outline[i].y = file.readReal();
+		}
+		Int height = file.readInt();
+		file.readAsciiString();	// shader
+		file.readAsciiString();	// depth colours
+		if (numPoints < 3)
+			continue;
+		PolygonTrigger *pTrig = newInstance(PolygonTrigger)(numPoints+1);
+		pTrig->setTriggerName(name);
+		pTrig->setLayerName(layerName);
+		pTrig->setWaterArea(true);
+		pTrig->m_triggerID = 1000 + id;	// (kept apart from the ids of the trigger areas)
+		if (pTrig->m_triggerID > maxTriggerId)
+			maxTriggerId = pTrig->m_triggerID;
+		for (Int i = 0; i < numPoints; i++) {
+			ICoord3D loc;
+			loc.x = REAL_TO_INT_FLOOR(outline[i].x + 0.5f);
+			loc.y = REAL_TO_INT_FLOOR(outline[i].y + 0.5f);
+			loc.z = height;
+			pTrig->addPoint(loc);
+		}
+		PolygonTrigger::addPolygonTrigger(pTrig);
+	}
+	s_currentID = maxTriggerId+1;
+	return true;
+}
+
+/**
 * PolygonTrigger::WritePolygonTriggersDataChunk - Writes a Polygon triggers chunk.
 * Format is the newer CHUNKY format.
 *	See PolygonTrigger::ParsePolygonTriggersDataChunk for the reader.

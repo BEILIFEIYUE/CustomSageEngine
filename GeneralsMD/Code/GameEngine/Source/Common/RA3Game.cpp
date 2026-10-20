@@ -30,6 +30,7 @@
 #include "Common/MultiplayerSettings.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
@@ -49,6 +50,8 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PolygonTrigger.h"
+#include "Common/MapObject.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "Common/GameEngine.h"
@@ -734,6 +737,70 @@ void updateScenario()
 } // namespace
 
 static std::vector<std::string> g_startingBuildings;   // Red Alert 3 mode: imported with the scenario's objects
+static DWORD g_mapPrepared = 0;   // when the map's objects were imported (GetTickCount)
+
+static Sage::ImportOptions importOptions()
+{
+	Sage::ImportOptions opt;
+	opt.find = [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); };
+	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
+	return opt;
+}
+
+/// imports one RA3 GameObject (and what it uses) as engine definitions; verbose: report it
+static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose)
+{
+	const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
+	if (!a)
+	{
+		say("GameObject:%s not found", name.c_str());
+		return false;
+	}
+	Sage::ImportResult r;
+	if (!Sage::importGameObject(*a, opt, done, r))
+	{
+		for (const std::string &n : r.notes)
+			say("%s", n.c_str());
+		say("%s: not imported", name.c_str());
+		return false;
+	}
+	try
+	{
+		loadIni("RA3:" + name + ".armor", r.armorIni);
+		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
+		loadIni("RA3:" + name + ".weapon", r.weaponIni);
+		loadIni("RA3:" + name + ".projectile", r.projectileIni);
+		loadIni("RA3:" + name + ".object", r.objectIni);
+	}
+	catch (INIException &e)
+	{
+		say("%s: the engine did not accept the imported definition: %s", name.c_str(),
+		    e.mFailureMessage ? e.mFailureMessage : "?");
+		dump(r);
+		return false;
+	}
+	catch (...)
+	{
+		say("%s: the engine did not accept the imported definition", name.c_str());
+		dump(r);
+		return false;
+	}
+	if (!verbose && !TheGlobalData->m_ra3Test)
+		return true;
+	say("imported %s (%u modules and fields left out)", a->name, (unsigned)r.skipped.size());
+	for (const std::string &n : r.notes)
+		say("  note: %s", n.c_str());
+	if (TheGlobalData->m_ra3Test)
+	{
+		say("definition:");
+		dump(r);
+		std::string skipped;
+		for (const std::string &n : r.skipped)
+			skipped += "  " + n + "\n";
+		say("left out:\n%s", skipped.c_str());
+	}
+	return true;
+}
 
 void RA3Game::importGameData()
 {
@@ -818,61 +885,78 @@ void RA3Game::importObjects()
 		say("-ra3spawn needs the RA3 data (-ra3game)");
 		return;
 	}
-	Sage::ImportOptions opt;
-	opt.find = [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); };
-	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
+	Sage::ImportOptions opt = importOptions();
 	std::set<std::string> done;
 	for (const std::string &name : names)
+		if (importOne(name, opt, done, true))
+			g_imported.push_back(name);
+}
+
+void RA3Game::prepareMap(const AsciiString &mapName)
+{
+	if (!TheSageAssetManager || !TheGlobalData || !TheGlobalData->m_ra3Only)
+		return;
+	const DWORD start = GetTickCount();
+	// the map's own assets: data\maps\official\<name>\map.manifest
+	// (a fresh string: AsciiString::set does nothing when given the string's own buffer)
+	AsciiString folder;
+	if (const char *slash = strrchr(mapName.str(), '\\'))
+		folder.set(mapName.str(), (Int)(slash - mapName.str()));
+	else
+		folder = mapName;
+	TheSageAssetManager->loadMapStreams(folder);
+
+	// the kinds of objects the map places that the engine does not know yet, in a fixed order (the
+	// templates get their ids in this order, the same on every machine)
+	std::set<std::string> wanted;
+	for (MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
+		if (!m->isWaypoint() && !m->getThingTemplate() && m->getName().isNotEmpty())
+			wanted.insert(m->getName().str());
+	Sage::ImportOptions opt = importOptions();
+	std::set<std::string> done;
+	unsigned imported = 0, notFound = 0, failed = 0;
+	std::string missing;
+	// a map names its objects in any case ("CC_GRASS06"); the asset (and so the template) has its own
+	// spelling ("CC_Grass06")
+	std::map<std::string, std::string> spelling;
+	for (const std::string &name : wanted)
 	{
 		const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
 		if (!a)
 		{
-			say("GameObject:%s not found", name.c_str());
+			++notFound;
+			missing += " " + name;
 			continue;
 		}
-		Sage::ImportResult r;
-		if (!Sage::importGameObject(*a, opt, done, r))
-		{
-			for (const std::string &n : r.notes)
-				say("%s", n.c_str());
-			say("%s: not imported", name.c_str());
+		const std::string own = a->instanceName();
+		spelling[name] = own;
+		if (TheThingFactory->findTemplate(own.c_str(), FALSE))
 			continue;
-		}
-		try
-		{
-			loadIni("RA3:" + name + ".armor", r.armorIni);
-			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
-			loadIni("RA3:" + name + ".weapon", r.weaponIni);
-			loadIni("RA3:" + name + ".projectile", r.projectileIni);
-			loadIni("RA3:" + name + ".object", r.objectIni);
-		}
-		catch (INIException &e)
-		{
-			say("%s: the engine did not accept the imported definition: %s", name.c_str(),
-			    e.mFailureMessage ? e.mFailureMessage : "?");
-			dump(r);
-			continue;
-		}
-		catch (...)
-		{
-			say("%s: the engine did not accept the imported definition", name.c_str());
-			dump(r);
-			continue;
-		}
-		g_imported.push_back(name);
-		say("imported %s (%u modules and fields left out)", a->name, (unsigned)r.skipped.size());
-		for (const std::string &n : r.notes)
-			say("  note: %s", n.c_str());
-		if (TheGlobalData->m_ra3Test)
-		{
-			say("definition:");
-			dump(r);
-			std::string skipped;
-			for (const std::string &n : r.skipped)
-				skipped += "  " + n + "\n";
-			say("left out:\n%s", skipped.c_str());
-		}
+		if (importOne(own, opt, done, false))
+			++imported;
+		else
+			++failed;
 	}
+	// and give the map objects their templates
+	unsigned resolved = 0, unresolved = 0;
+	for (MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
+		if (!m->isWaypoint() && !m->getThingTemplate() && m->getName().isNotEmpty())
+		{
+			std::map<std::string, std::string>::const_iterator sp = spelling.find(m->getName().str());
+			const ThingTemplate *t = sp != spelling.end() ? TheThingFactory->findTemplate(sp->second.c_str(), FALSE) : nullptr;
+			if (t)
+			{
+				m->setThingTemplate(t);
+				++resolved;
+			}
+			else
+				++unresolved;
+		}
+	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
+	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
+	g_mapPrepared = GetTickCount();
+	if (!missing.empty())
+		say("  not found:%s", missing.c_str());
 }
 
 void RA3Game::startSkirmish()
@@ -882,11 +966,27 @@ void RA3Game::startSkirmish()
 	AsciiString map = TheGlobalData->m_ra3Skirmish;
 	map.toLower();
 	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(map) : nullptr;
+	if (!md && TheMapCache)
+	{
+		// a short name: "map_mp_2_feasel1" finds data\maps\official\map_mp_2_feasel1\map_mp_2_feasel1.map
+		AsciiString ending;
+		ending.format("\\%s.map", map.str());
+		for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
+			if (it->first.endsWithNoCase(ending.str()))
+			{
+				map = it->first;
+				md = &it->second;
+				break;
+			}
+	}
 	if (!md)
 	{
-		say("-ra3skirmish: map %s not found", map.str());
+		say("-ra3skirmish: map %s not found (%u maps known)", map.str(), TheMapCache ? (unsigned)TheMapCache->size() : 0u);
+		if (getenv("RA3_MAP_REPORT_EXIT"))
+			TheGameEngine->setQuitting(TRUE);
 		return;
 	}
+	say("map %s: %d players, %d start positions known", map.str(), md->m_numPlayers, (Int)md->m_waypoints.size());
 	if (!TheSkirmishGameInfo)
 		TheSkirmishGameInfo = NEW SkirmishGameInfo;
 	TheSkirmishGameInfo->init();
@@ -936,10 +1036,174 @@ void RA3Game::startSkirmish()
 	say("starting a skirmish on %s", map.str());
 }
 
+namespace
+{
+bool g_mapReported = false;
+
+/// what a Red Alert 3 map turned into, once the game has started: terrain, water, players and their
+/// start positions, the map's objects (with and without a definition) and the objects in the world
+void reportMap()
+{
+	say("map report: %s (%u ms after the import)", TheGlobalData->m_mapName.str(), (unsigned)(GetTickCount() - g_mapPrepared));
+	Region3D ext;
+	TheTerrainLogic->getExtent(&ext);
+	say("  playable area %.0f x %.0f", ext.hi.x - ext.lo.x, ext.hi.y - ext.lo.y);
+	Real lo = 1e9f, hi = -1e9f;
+	Int cliffs = 0, cells = 0;
+	for (Real y = ext.lo.y + 5; y < ext.hi.y; y += 10)
+		for (Real x = ext.lo.x + 5; x < ext.hi.x; x += 10)
+		{
+			const Real z = TheTerrainLogic->getGroundHeight(x, y);
+			lo = std::min(lo, z);
+			hi = std::max(hi, z);
+			++cells;
+			if (TheTerrainLogic->isCliffCell(x, y))
+				++cliffs;
+		}
+	say("  ground height %.1f .. %.1f, %d of %d cells impassable (%.1f%%)", lo, hi, cliffs, cells,
+	    cells ? 100.0 * cliffs / cells : 0.0);
+	for (PolygonTrigger *t = PolygonTrigger::getFirstPolygonTrigger(); t; t = t->getNext())
+		if (t->isWaterArea())
+			say("  water area %s: %d points, height %d", t->getTriggerName().str(), t->getNumPoints(),
+			    t->getNumPoints() ? t->getPoint(0)->z : 0);
+	Coord3D probe = { (ext.lo.x + ext.hi.x) / 2, (ext.lo.y + ext.hi.y) / 2, 0 };
+	Real waterZ = 0;
+	say("  map centre: ground %.1f, %s", TheTerrainLogic->getGroundHeight(probe.x, probe.y),
+	    TheTerrainLogic->isUnderwater(probe.x, probe.y, &waterZ) ? "under water" : "dry");
+
+	std::map<std::string, int> missing, known;
+	int objects = 0, waypoints = 0;
+	for (MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
+	{
+		++objects;
+		if (m->isWaypoint())
+		{
+			++waypoints;
+			continue;
+		}
+		if (m->getThingTemplate())
+			++known[m->getName().str()];
+		else
+			++missing[m->getName().str()];
+	}
+	int missingCount = 0;
+	for (const auto &kv : missing)
+		missingCount += kv.second;
+	say("  map objects: %d (%d waypoints, %d with a definition, %d without, %u kinds)", objects, waypoints,
+	    objects - waypoints - missingCount, missingCount, (unsigned)missing.size());
+	std::vector<std::pair<int, std::string>> top;
+	for (const auto &kv : missing)
+		top.push_back(std::make_pair(kv.second, kv.first));
+	std::sort(top.rbegin(), top.rend());
+	std::string line;
+	for (size_t i = 0; i < top.size() && i < 25; ++i)
+	{
+		char buf[96];
+		snprintf(buf, sizeof(buf), " %s(%d)", top[i].second.c_str(), top[i].first);
+		line += buf;
+	}
+	if (!line.empty())
+		say("  without a definition:%s", line.c_str());
+
+	std::string starts;
+	for (Int n = 1; n <= 16; ++n)
+	{
+		AsciiString wp;
+		wp.format("Player_%d_Start", n);
+		if (Waypoint *w = TheTerrainLogic->getWaypointByName(wp))
+		{
+			char buf[48];
+			snprintf(buf, sizeof(buf), " %d:%.0f,%.0f", n, w->getLocation()->x, w->getLocation()->y);
+			starts += buf;
+		}
+	}
+	say("  start positions:%s", starts.c_str());
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!p || p->getMpStartIndex() < 0 || (p->getSide().isEmpty() && i > 0))
+			continue;
+		if (p->getSide().compareNoCase("Civilian") == 0 || p->getSide().compareNoCase("Observer") == 0)
+			continue;
+		AsciiString wp;
+		wp.format("Player_%d_Start", p->getMpStartIndex() + 1);
+		Waypoint *w = TheTerrainLogic->getWaypointByName(wp);
+		int count = 0;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o->getControllingPlayer() == p)
+				++count;
+		say("  player %d %s (side %s, start %d%s%s): %d objects", i, p->getPlayerNameKey() ? TheNameKeyGenerator->keyToName(p->getPlayerNameKey()).str() : "",
+		    p->getSide().str(), p->getMpStartIndex() + 1, w ? " at " : "",
+		    w ? (std::to_string((int)w->getLocation()->x) + "," + std::to_string((int)w->getLocation()->y)).c_str() : "", count);
+	}
+	std::map<std::string, std::vector<std::string>> special;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		const std::string n = o->getTemplate()->getName().str();
+		if (n.find("Ore") != std::string::npos || n.find("Tech") != std::string::npos || n.find("Derrick") != std::string::npos
+		    || n.find("Garrison") != std::string::npos)
+		{
+			char buf[48];
+			snprintf(buf, sizeof(buf), "%.0f,%.0f", o->getPosition()->x, o->getPosition()->y);
+			special[n].push_back(buf);
+		}
+	}
+	for (const auto &kv : special)
+	{
+		std::string at;
+		for (const std::string &p : kv.second)
+			at += " " + p;
+		say("  %s x%u:%s", kv.first.c_str(), (unsigned)kv.second.size(), at.c_str());
+	}
+	std::map<std::string, int> worldKinds;
+	int worldObjects = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		++worldObjects;
+		++worldKinds[o->getTemplate()->getName().str()];
+	}
+	say("  objects in the world: %d of %u kinds", worldObjects, (unsigned)worldKinds.size());
+	say("  game info %p (skirmish %p)", (void *)TheGameInfo, (void *)TheSkirmishGameInfo);
+	if (TheGameInfo)
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			GameSlot *slot = TheGameInfo->getSlot(i);
+			if (!slot || !slot->isOccupied())
+				continue;
+			const Int t = slot->getPlayerTemplate();
+			const PlayerTemplate *pt = t >= 0 ? ThePlayerTemplateStore->getNthPlayerTemplate(t) : nullptr;
+			say("  slot %d: template %d %s, start %d, starting building %s (%s)", i, t, pt ? pt->getName().str() : "-",
+			    slot->getStartPos(), pt ? pt->getStartingBuilding().str() : "-",
+			    pt && TheThingFactory->findTemplate(pt->getStartingBuilding()) ? "defined" : "not defined");
+		}
+	int shown = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		Player *p = o->getControllingPlayer();
+		if (shown < 20 && p != ThePlayerList->getNeutralPlayer())
+		{
+			++shown;
+			say("  object %s of %s at %.0f %.0f %.0f%s", o->getTemplate()->getName().str(),
+			    p ? TheNameKeyGenerator->keyToName(p->getPlayerNameKey()).str() : "nobody", o->getPosition()->x,
+			    o->getPosition()->y, o->getPosition()->z, o->isEffectivelyDead() ? " (dead)" : "");
+		}
+	}
+}
+} // namespace
+
 void RA3Game::update()
 {
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
+	if (!g_mapReported && TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
+	    && TheGameLogic->getFrame() >= 2)
+	{
+		g_mapReported = true;
+		reportMap();
+		// RA3_MAP_REPORT_EXIT=1: quit after the report (tools/ra3/maps.sh goes through every map this way)
+		if (getenv("RA3_MAP_REPORT_EXIT"))
+			TheGameEngine->setQuitting(TRUE);
+	}
 	if (g_imported.empty() || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
 		return;
 	const UnsignedInt frame = TheGameLogic->getFrame();
@@ -1073,4 +1337,5 @@ void RA3Game::reset()
 	g_spawned = false;
 	g_units.clear();
 	g_target = INVALID_ID;
+	g_mapReported = false;
 }

@@ -2,7 +2,8 @@
 
   python minidump_stack.py <CrashMZ-*.dmp> [module.exe ...]
 
-Prints the exception and, for the thread that crashed, the instruction pointer and every value on
+Prints the exception and, for the thread that crashed (or the first thread of a dump taken from a
+running process), the instruction pointer and every value on
 its stack that points into a loaded module (likely return addresses, plus some noise), as
 "module+0xRVA". With the module's .exe/.dll given, it also prints them as "0x<preferred base +
 RVA>" for llvm-symbolizer:
@@ -85,6 +86,10 @@ def main():
         params = struct.unpack_from('<%dQ' % min(nparams, 15), d, rva + 8 + 32) if nparams else ()
         ctx_rva = struct.unpack_from('<I', d, rva + 8 + 152 + 4)[0]
         print('exception 0x%08x at %s, parameters %s' % (code, show(addr), ' '.join('0x%x' % p for p in params)))
+    if tid is None and threads:
+        # a dump taken from a running process (no exception): the first thread, normally the main one
+        tid = next(iter(threads))
+        print('no exception: thread %u (the first one)' % tid)
     if tid is None or tid not in threads:
         sys.exit('no exception thread')
     start, msize, mrva, tctx = threads[tid]

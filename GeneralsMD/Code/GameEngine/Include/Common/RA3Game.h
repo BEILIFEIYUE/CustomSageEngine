@@ -38,6 +38,8 @@
 
 #pragma once
 
+class AsciiString;
+
 namespace RA3Game
 {
 /// GameEngine::init, after the audio manager: Red Alert 3's AudioEvents and Multisounds become
@@ -51,6 +53,9 @@ void importGameData();
 void importObjects();
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
+/// GameLogic::startNewGame, right after the map is read: in Red Alert 3 mode the map's own assets
+/// are loaded and the kinds of objects it places are imported, so that the map objects have templates
+void prepareMap(const AsciiString &mapName);
 /// GameLogic::update, every logic frame: spawning and the test script
 void update();
 /// GameLogic: a game ended or was reset
