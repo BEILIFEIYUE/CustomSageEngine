@@ -540,6 +540,11 @@ void W3DView::calcCameraAreaConstraints()
 	// and twiddle the camera if needed
 	if (TheTerrainLogic)
 	{
+		// OpenCNC: Red Alert 3 mode keeps the view on the map's terrain (calcCameraAreaOnMap): not before
+		// there is one
+		if (TheGlobalData->m_ra3Only && !(TheTerrainRenderObject && TheTerrainRenderObject->getMap()))
+			return;
+
 		Region3D mapRegion;
 		TheTerrainLogic->getExtent( &mapRegion );
 
@@ -557,6 +562,12 @@ void W3DView::calcCameraAreaConstraints()
 		offset = std::min(offset, (mapRegion.hi.x - mapRegion.lo.x) / 2);
 		offset = std::min(offset, (mapRegion.hi.y - mapRegion.lo.y) / 2);
 
+		// OpenCNC: Red Alert 3's camera is higher and sees further around itself than Zero Hour's, and its
+		// maps' borders are narrower: the view is kept on the map, border included (beyond it there is
+		// no terrain, only the edge of the world)
+		Region3D ra3Region;
+		const Bool ra3 = TheGlobalData->m_ra3Only && calcCameraAreaOnMap(ra3Region);
+
 		// Revert the 3D camera transform.
 		m_3DCamera->Set_Transform(prevCameraTransform);
 
@@ -564,9 +575,88 @@ void W3DView::calcCameraAreaConstraints()
 		m_cameraAreaConstraints.hi.x = mapRegion.hi.x - offset;
 		m_cameraAreaConstraints.lo.y = mapRegion.lo.y + offset;
 		m_cameraAreaConstraints.hi.y = mapRegion.hi.y - offset;
+		if (ra3)
+		{
+			m_cameraAreaConstraints.lo.x = ra3Region.lo.x;
+			m_cameraAreaConstraints.hi.x = ra3Region.hi.x;
+			m_cameraAreaConstraints.lo.y = ra3Region.lo.y;
+			m_cameraAreaConstraints.hi.y = ra3Region.hi.y;
+		}
 
 		m_cameraAreaConstraintsValid = true;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: where the view's pivot may go so that what it shows stays on the map, border included (the
+	camera transform is the one built for the pivot). Beyond the edge of the map there is no terrain: a
+	ray from the camera finds none when it reaches the height of the ground at the edge outside the map.
+	So each corner of the view is followed down to the lowest and to the highest ground along the
+	map's edge, and all eight points must lie on the map. False when a corner looks at or above the
+	horizon. */
+Bool W3DView::calcCameraAreaOnMap(Region3D &out)
+{
+	WorldHeightMap *map = TheTerrainRenderObject ? TheTerrainRenderObject->getMap() : nullptr;
+	if (!map)
+		return false;	// (no map loaded yet)
+	// the lowest and the highest ground along the edge (once per map)
+	static WorldHeightMap *s_map = nullptr;
+	static Int s_mapWidth = 0, s_mapHeight = 0;
+	static Real s_edgeLow = 0, s_edgeHigh = 0;
+	if (map != s_map || map->getXExtent() != s_mapWidth || map->getYExtent() != s_mapHeight)
+	{
+		s_map = map;
+		s_mapWidth = map->getXExtent();
+		s_mapHeight = map->getYExtent();
+		s_edgeLow = 1e9f;
+		s_edgeHigh = -1e9f;
+		for (Int i = 0; i < s_mapWidth || i < s_mapHeight; ++i)
+		{
+			const Int points[4][2] = {{i, 0}, {i, s_mapHeight - 1}, {0, i}, {s_mapWidth - 1, i}};
+			for (const Int *p : points)
+			{
+				if (p[0] < 0 || p[0] >= s_mapWidth || p[1] < 0 || p[1] >= s_mapHeight)
+					continue;
+				const Real z = map->getHeight(p[0], p[1]) * MAP_HEIGHT_SCALE;
+				s_edgeLow = std::min(s_edgeLow, z);
+				s_edgeHigh = std::max(s_edgeHigh, z);
+			}
+		}
+		if (s_edgeLow > s_edgeHigh)
+			s_edgeLow = s_edgeHigh = 0;
+	}
+	Region3D full;
+	TheTerrainLogic->getExtentIncludingBorder(&full);
+	Real minDX = 0, maxDX = 0, minDY = 0, maxDY = 0;
+	for (Int k = 0; k < 4; ++k)
+	{
+		ICoord2D screen;
+		screen.x = ((k & 1) ? getWidth() : 0) + m_originX;
+		screen.y = ((k & 2) ? getHeight() : 0) + m_originY;
+		Vector3 rayStart, rayEnd;
+		getPickRay(&screen, &rayStart, &rayEnd);
+		if (rayStart.Z - rayEnd.Z < 1.0f)
+			return false;
+		for (Real groundZ : {s_edgeLow, s_edgeHigh})
+		{
+			const Real dx = Vector3::Find_X_At_Z(groundZ, rayStart, rayEnd) - m_pos.x;
+			const Real dy = Vector3::Find_Y_At_Z(groundZ, rayStart, rayEnd) - m_pos.y;
+			minDX = std::min(minDX, dx);
+			maxDX = std::max(maxDX, dx);
+			minDY = std::min(minDY, dy);
+			maxDY = std::max(maxDY, dy);
+		}
+	}
+	out.lo.x = full.lo.x - minDX;
+	out.hi.x = full.hi.x - maxDX;
+	out.lo.y = full.lo.y - minDY;
+	out.hi.y = full.hi.y - maxDY;
+	// a map smaller than the view: its middle
+	if (out.lo.x > out.hi.x)
+		out.lo.x = out.hi.x = (full.lo.x + full.hi.x) / 2;
+	if (out.lo.y > out.hi.y)
+		out.lo.y = out.hi.y = (full.lo.y + full.hi.y) / 2;
+	return true;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -315,6 +315,7 @@ private:
 	void updateCameraAreaConstraints();
 	void calcCameraAreaConstraints(); ///< Recalculates the camera area constraints
 	Real calcCameraAreaOffset(Real maxEdgeZ);
+	Bool calcCameraAreaOnMap(Region3D &out);	///< OpenCNC: Red Alert 3 mode's camera bounds
 	void clipCameraIntoAreaConstraints();
 	Bool isWithinCameraAreaConstraints() const;
 	Bool isWithinCameraHeightConstraints() const;

@@ -45,6 +45,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
+#include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
@@ -1348,6 +1349,16 @@ void RA3Game::update()
 			if (Waypoint *w = TheTerrainLogic->getWaypointByName(wp))
 				TheTacticalView->lookAt(w->getLocation());
 		}
+	}
+	// RA3_SCROLL_CAMERA=dx,dy: the view scrolls by that much every frame as the player scrolls it (through the
+	// camera's limits: pictures of the edges of a map)
+	const char *scroll = getenv("RA3_SCROLL_CAMERA");
+	if (TheGlobalData->m_ra3Only && scroll && TheTacticalView && TheGameLogic && TheGameLogic->isInGame())
+	{
+		Coord2D delta;
+		static int refused = 0;
+		if (sscanf(scroll, "%f,%f", &delta.x, &delta.y) == 2 && !TheTacticalView->userScrollBy(&delta) && refused++ < 3)
+			say("RA3_SCROLL_CAMERA: the camera is locked (frame %u)", TheGameClient ? TheGameClient->getFrame() : 0);
 	}
 	if (!g_mapReported && TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
 	    && TheGameLogic->getFrame() >= 2)
