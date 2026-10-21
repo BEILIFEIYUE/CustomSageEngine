@@ -21,6 +21,8 @@
 #include <windows.h>
 #include <stdlib.h>
 
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
 #include "Common/GameCommon.h"
 #include "Common/Geometry.h"
 #include "Common/GlobalData.h"
@@ -142,10 +144,20 @@ struct AnimState
 	std::vector<SubObjectCommand> script;
 };
 
+/// (R5.12) a sound at frames of an animation (the GameObject's AnimationSoundClientBehavior: footsteps, a body falling)
+struct AnimSound
+{
+	uint32_t anim = 0;              // W3DAnimation instance id
+	AsciiString sound;
+	ModelConditionFlags required, excluded;
+	std::vector<int> frames;
+};
+
 struct DrawStates
 {
 	std::vector<ModelState> models;
 	std::vector<AnimState> anims;
+	std::vector<AnimSound> sounds;
 	std::string name;               // for the log: "AlliedConstructionYard/1"
 };
 
@@ -371,8 +383,44 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				++unreachable;
 			ds->anims.push_back(a);
 		}
-		fprintf(stderr, "[ra3draw] %s: %u model states, %u animation states, %u unreachable\n", ds->name.c_str(),
-		        (unsigned)ds->models.size(), (unsigned)ds->anims.size(), unreachable);
+		// (R5.12) the sounds at frames of its animations (AnimationSoundClientBehavior); a required condition the engine
+		// does not have: never (left out), an excluded one: never set (dropped)
+		for (const Sage::TokenObject &cb : Sage::TokenObject::root(*go).list("ClientBehaviors"))
+		{
+			if (!cb.isType("AnimationSoundClientBehavior"))
+				continue;
+			for (const Sage::TokenObject &snd : cb.list("Sound"))
+			{
+				AnimSound a;
+				const Sage::Asset *ev = snd.getRef("Sound");
+				a.anim = snd.getU32("Animation");
+				if (!ev || !a.anim)
+					continue;
+				a.sound = ev->instanceName();
+				bool reachable = true;
+				for (int k = 0; k < 2; ++k)
+				{
+					const std::vector<uint32_t> words = snd.getFlags(k == 0 ? "RequiredMC" : "ExcludedMC", Sage::ModelConditionWords);
+					for (size_t w = 0; w < words.size(); ++w)
+						for (int b = 0; b < 32; ++b)
+							if (words[w] >> b & 1)
+							{
+								const char *name = Sage::enumName(Sage::ModelConditionNames, (int)(w * 32 + b));
+								const Int bit = name ? engineCondition(name) : -1;
+								if (bit < 0)
+									reachable = reachable && k == 1;
+								else
+									(k == 0 ? a.required : a.excluded).set(bit);
+							}
+				}
+				for (uint32_t off : snd.valueList("Frame"))
+					a.frames.push_back((int)snd.u32At(off));
+				if (reachable && !a.frames.empty())
+					ds->sounds.push_back(a);
+			}
+		}
+		fprintf(stderr, "[ra3draw] %s: %u model states, %u animation states, %u unreachable, %u animation sounds\n", ds->name.c_str(),
+		        (unsigned)ds->models.size(), (unsigned)ds->anims.size(), unreachable, (unsigned)ds->sounds.size());
 		fflush(stderr);
 	}
 	const DrawStates *r = ds.get();
@@ -549,6 +597,10 @@ struct Runtime
 	std::vector<RA3Render::Xform> pivots;
 	unsigned rgb = 0;
 	bool flashes = false;
+	// (R5.12) the animation sounds: the animation and frame they were last checked at
+	const Sage::W3DAnimationData *soundAnim = nullptr;
+	int soundAnimState = -1;
+	float soundFrame = -1;
 
 	float rand01()
 	{
@@ -736,6 +788,39 @@ const RA3Render::Xform &boneTransform(const Runtime &r, int pivot)
 	if (r.pivots.empty())
 		return none;
 	return pivot >= 0 && pivot < (int)r.pivots.size() ? r.pivots[pivot] : r.pivots[0];
+}
+
+/// (R5.12) the sounds at the frames the animation has passed since the last time (all of them on a new animation from
+/// its start; going round a loop: to its end, then from its start), for the drawable's conditions now
+void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimationData *anim, float frame)
+{
+	if (!r.states || r.states->sounds.empty() || !draw || !TheAudio)
+		return;
+	const bool restarted = anim != r.soundAnim || r.animState != r.soundAnimState;
+	const float from = restarted ? -1.0f : r.soundFrame;
+	r.soundAnim = anim;
+	r.soundAnimState = r.animState;
+	r.soundFrame = frame;
+	if (!anim || !anim->asset || (!restarted && frame == from))
+		return;
+	const ModelConditionFlags &now = draw->getModelConditionFlags();
+	const bool wrapped = !restarted && frame < from;
+	for (const AnimSound &s : r.states->sounds)
+	{
+		if (s.anim != anim->asset->instanceId || !now.testSetAndClear(s.required, s.excluded))
+			continue;
+		for (int f : s.frames)
+		{
+			const float ff = (float)f;
+			const bool passed = wrapped ? (ff > from || ff <= frame) : (ff > from && ff <= frame);
+			if (!passed)
+				continue;
+			AudioEventRTS sound(s.sound);
+			sound.setDrawableID(draw->getID());
+			TheAudio->addAudioEvent(&sound);
+			break;     // once a frame
+		}
+	}
 }
 
 /// the particle systems of the states now: started when a state begins, stopped when it ends;
@@ -928,6 +1013,8 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	}
 	if (r.hiddenDirty)
 		updateHidden(r);
+	// (R5.12) its animation sounds
+	playAnimationSounds(r, draw, as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr, frame);
 	// object transform -> rotation + translation (scale is ignored)
 	const Matrix3D &t = m_transform;
 	float rows[3][3];

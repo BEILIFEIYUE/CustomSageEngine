@@ -1,0 +1,20 @@
+# Sounds at animation frames (R5.12 (3)). Red Alert 3's AnimationSoundClientBehavior (read by RA3ModelDraw with the
+# draw states: a sound when the animation passes one of its frames, for the drawable's conditions): conscripts running
+# make their footsteps, one killed its body falling.
+# Client only, and only for what is drawn: run with a window (muted) and the camera on them, e.g.
+#   -win -xres 1024 -yres 576 -ra3skirmish map_mp_2_feasel1 with RA3_HOLD_CAMERA=1200,1980,0.8 MILES_EMU_MUTE=1
+# Without graphics nothing is drawn and nothing of this plays (the regression runs it only with a window).
+
+0: anchor at 1520 1980
+0: spawn c1 me SovietAntiInfantryInfantry near start -420 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near start -420 60 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report c1 c2
+10: c1 move near c1 250 0
+10: c2 move near c2 250 0
+120: expect sounds FootstepDirt >= 4
+120: expect c1 sound FootstepDirt
+130: c2 kill
+300: expect c2 sound BodyfallGenericDirt
+305: quit
