@@ -737,6 +737,10 @@ public:
 	WeaponSlotType getWeaponSlot() const { return m_wslot; }
 	AsciiString getName() const { return m_template->getName(); }
 	UnsignedInt getLastShotFrame() const { return m_lastFireFrame; }						///< frame a shot was last fired on
+	/// OpenCNC (Red Alert 3): this weapon has aimed (preFireWeapon) or fired at that object since it last aimed at or
+	/// fired at another
+	Bool hasRA3AimedAt( const Object *victim ) const;
+	void clearRA3Aim() { m_ra3AimedAt = INVALID_ID; }	///< its aiming was cut short: it aims again
 	// If we are "reloading", then m_ammoInClip is a lie.  It will say full.
 	UnsignedInt getRemainingAmmo() const { return (getStatus() == RELOADING_CLIP) ? 0 : m_ammoInClip; }
 	WeaponReloadType getReloadType() const { return m_template->getReloadType(); }
@@ -854,6 +858,7 @@ private:
 	std::vector<Int>					m_scatterTargetsUnused;			///< A running memory of which targets I've used, so I can shoot them all at random
 	Bool											m_pitchLimited;
 	Bool											m_leechWeaponRangeActive;		///< This weapon has unlimited range until attack state is aborted!
+	ObjectID									m_ra3AimedAt;								///< OpenCNC (Red Alert 3): what this weapon last fired at; aiming once an attack (PER_ATTACK) is once for this weapon, not for the object's other weapons' shots at the same target
 
 	// setter function for status that should not be used outside this class
 	void setStatus( WeaponStatus status) { m_status = status; }

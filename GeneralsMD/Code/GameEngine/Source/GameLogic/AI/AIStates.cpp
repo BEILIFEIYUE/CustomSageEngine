@@ -5265,6 +5265,15 @@ StateReturnType AIAttackFireWeaponState::update()
 		return STATE_FAILURE;
 	}
 
+	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
+	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)
+	if (TheGlobalData->m_ra3Only && victim && !weapon->hasRA3AimedAt(victim))
+	{
+		weapon->preFireWeapon(obj, victim);
+		if (weapon->getStatus() == PRE_ATTACK)
+			return STATE_CONTINUE;
+	}
+
 	// must adjust the state BEFORE calling fireWeapon, for FX to work correctly...
 	obj->setFiringConditionForCurrentWeapon();
 
@@ -5368,6 +5377,7 @@ void AIAttackFireWeaponState::onExit( StateExitType status )
 	if (weapon && weapon->getStatus() == PRE_ATTACK)
 	{
 		weapon->setPreAttackFinishedFrame(0);
+		weapon->clearRA3Aim();// (OpenCNC, Red Alert 3) to aim again before it fires
 	}
 }
 
@@ -5745,6 +5755,10 @@ void AIAttackState::onExit( StateExitType status )
 																							OBJECT_STATUS_IS_ATTACKING,
 																							OBJECT_STATUS_IGNORING_STEALTH ) );
 	obj->clearModelConditionState( MODELCONDITION_ATTACKING );
+	// OpenCNC (Red Alert 3): its firing poses end with the attack (the engine leaves the last one on the model when
+	// the attack is cut short: Tanya letting go of what her charge has destroyed)
+	if (TheGlobalData->m_ra3Only)
+		obj->clearRA3WeaponFiringConditions();
 
 	obj->clearLeechRangeModeForAllWeapons();
 

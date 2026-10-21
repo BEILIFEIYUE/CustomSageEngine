@@ -217,6 +217,53 @@ const char *deathType(int ra3)
 	return "NORMAL";
 }
 
+/// (R5.10) a DieMuxData's deaths as the engine's DeathTypes line: the ones the engine has (Red Alert 3's own, CATALYST
+/// and the like, are left out); none set: all. Empty: none the engine has (the module would never go off).
+std::string dieMuxDeaths(const TokenObject &mux)
+{
+	static const unsigned DEATH_WORDS = 2;   // DeathBitFlags: bit n = DeathType n (NONE .. EXTRA_7), ALL is not a bit
+	static const char *const SAME[] = {"NORMAL", "CRUSHED", "BURNED", "EXPLODED", "POISONED", "TOPPLED",
+	                                   "FLOODED", "SUICIDED", "LASERED", "DETONATED", "SPLATTED", "POISONED_BETA"};
+	auto names = [&](const char *field, unsigned &count, unsigned &all)
+	{
+		std::vector<std::string> out;
+		count = all = 0;
+		if (!mux.valid() || !mux.has(field))
+			return out;
+		const std::vector<uint32_t> w = mux.getFlags(field, DEATH_WORDS);
+		for (int v = 1; v < 33; ++v)
+		{
+			++all;
+			if (!flagSet(w, v))
+				continue;
+			++count;
+			const char *n = enumName(DeathTypeNames, v);
+			for (const char *e : SAME)
+				if (n && strcmp(e, n) == 0)
+					out.push_back(e);
+		}
+		return out;
+	};
+	unsigned count, all;
+	const std::vector<std::string> types = names("DeathTypes", count, all);
+	unsigned fcount, fall;
+	const std::vector<std::string> forbidden = names("DeathTypesForbidden", fcount, fall);
+	std::string s;
+	if (count == 0 || count >= all)
+		s = "ALL";
+	else if (types.empty())
+		return s;
+	else
+	{
+		s = "NONE";
+		for (const std::string &n : types)
+			s += " +" + n;
+	}
+	for (const std::string &n : forbidden)
+		s += " -" + n;
+	return s;
+}
+
 class Importer
 {
 public:
@@ -428,6 +475,13 @@ std::string Importer::weapon(const Asset &w, int depth)
 				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget"))
 				damage = std::max(damage, 1.0f);
+			// (R5.10) one whose projectile's warhead makes what does the harm (the flak trooper's magnetic bomb: a
+			// SovietMagneticBomb that sticks to the vehicle and goes off)
+			else if (n.isType("ProjectileNugget"))
+				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
+					for (const TokenObject &m : TokenObject::root(*wh).list("Nuggets"))
+						if (m.isType("WeaponOCLNugget"))
+							damage = std::max(damage, 1.0f);
 		}
 	}
 
@@ -615,7 +669,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			// (R5.9) the shooter onto what it hits (its AttachUpdate: RA3AttachUpdate); its filter and
 			// ForbiddenTargetObjectStatus (VEHICLE_ATTACHED: one drone a vehicle)
-			effects += "  Effect = Attach\n" + filterLine + "  End\n";
+			// (R5.10) Radius: fired at a place, onto the nearest within it (the magnetic bomb, lying on a vehicle)
+			effects += "  Effect = Attach\n" + filterLine;
+			if (n.getFloat("Radius") > 0)
+				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			effects += "  End\n";
 		}
 		else if (n.isType("MetaImpactNugget"))
 		{
@@ -1875,6 +1933,7 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
+	int deathWeapons = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
@@ -1920,6 +1979,26 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("DestroyDie"))
 			behaviors += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
+		else if (m.isType("FireWeaponWhenDeadBehavior"))
+		{
+			// (R5.10) its DeathWeapon where it dies, for the deaths of its DieMuxData (the flak trooper's magnetic bomb
+			// going off): the engine's FireWeaponWhenDeadBehavior; one an upgrade starts, with its upgrade conditions.
+			// Not yet: the deaths only Red Alert 3 has (CATALYST: every unit's), its statuses, DelayTime, WeaponOffset,
+			// UseMyKillerAsWeaponSource (R5.11)
+			const Asset *dw = ref(m, "DeathWeapon", "WeaponTemplate");
+			const std::string deaths = dieMuxDeaths(m.object("DieMuxData"));
+			const std::string mux = upgradeMux(m);
+			if (!dw || deaths.empty() || (!m.getBool("InitiallyActive") && mux.empty()))
+				res.skipped.push_back("Behaviors/FireWeaponWhenDead (" + std::string(!dw ? "no weapon" : deaths.empty() ? "a death the engine does not have" : "nothing starts it") + ")");
+			else
+			{
+				behaviors += "  Behavior = FireWeaponWhenDeadBehavior ModuleTag_RA3DeathWeapon" + std::to_string(++deathWeapons) + "\n";
+				behaviors += "    DeathWeapon = " + weapon(*dw) + "\n";
+				behaviors += std::string("    StartsActive = ") + (m.getBool("InitiallyActive") ? "Yes" : "No") + "\n";
+				behaviors += "    DeathTypes = " + deaths + "\n";
+				behaviors += mux + "  End\n";
+			}
+		}
 		else if (m.isType("FXListBehavior"))
 		{
 			// its onDeath events: the engine's FXListDie (the other events: not yet)
@@ -1972,16 +2051,6 @@ std::string Importer::object(const Asset &go)
 						behaviors += "    OneShot = Yes\n";
 					behaviors += "  End\n";
 				}
-		}
-		else if (m.isType("FireWeaponWhenDead"))
-		{
-			if (const Asset *wt = ref(m, "DeathWeapon", "WeaponTemplate"))
-			{
-				behaviors += "  Behavior = FireWeaponWhenDeadBehavior ModuleTag_RA3DeathWeapon" + std::to_string(++fireWeapons) + "\n";
-				behaviors += "    DeathWeapon = " + weapon(*wt) + "\n";
-				behaviors += "    StartsActive = Yes\n";
-				behaviors += "  End\n";
-			}
 		}
 		else if (m.isType("WeaponScatterEffectUpdate"))
 		{

@@ -2061,6 +2061,7 @@ Weapon::Weapon(const WeaponTemplate* tmpl, WeaponSlotType wslot)
 	m_curBarrel = 0;
 	m_numShotsForCurBarrel = 	m_template->getShotsPerBarrel();
 	m_lastFireFrame = 0;
+	m_ra3AimedAt = INVALID_ID;
 	m_suspendFXFrame = TheGameLogic->getFrame() + m_template->getSuspendFXDelay();
 }
 
@@ -2082,6 +2083,7 @@ Weapon::Weapon(const Weapon& that)
 	this->m_curBarrel = 0;
 	this->m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 	this->m_lastFireFrame = 0;
+	this->m_ra3AimedAt = INVALID_ID;
 	this->m_suspendFXFrame = that.getSuspendFXFrame();
 }
 
@@ -2103,6 +2105,7 @@ Weapon& Weapon::operator=(const Weapon& that)
 		this->m_maxShotCount = NO_MAX_SHOTS_LIMIT;
 		this->m_curBarrel = 0;
 		this->m_lastFireFrame = 0;
+		this->m_ra3AimedAt = INVALID_ID;
 		this->m_suspendFXFrame = that.getSuspendFXFrame();
 		this->m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		this->m_projectileStreamID = INVALID_ID;
@@ -2949,6 +2952,7 @@ Bool Weapon::privateFireWeapon(
 		}
 
 		m_lastFireFrame = now;
+		m_ra3AimedAt = victimObj ? victimObj->getID() : INVALID_ID;
 		--m_ammoInClip;
 		--m_maxShotCount;
 		--m_numShotsForCurBarrel;
@@ -3008,9 +3012,17 @@ Bool Weapon::privateFireWeapon(
 
 
 //-------------------------------------------------------------------------------------------------
+Bool Weapon::hasRA3AimedAt( const Object *victim ) const
+{
+	return victim && m_ra3AimedAt == victim->getID();
+}
+
+//-------------------------------------------------------------------------------------------------
 void Weapon::preFireWeapon( const Object *source, const Object *victim )
 {
 	Int delay = getPreAttackDelay( source, victim );
+	if( victim )
+		m_ra3AimedAt = victim->getID();// (OpenCNC, Red Alert 3) aimed at it: hasRA3AimedAt
 	if( delay > 0 )
 	{
 		setStatus( PRE_ATTACK );
@@ -3169,7 +3181,10 @@ Int Weapon::getPreAttackDelay( const Object *source, const Object *victim ) cons
 	}
 	else if( type == PREFIRE_PER_ATTACK )
 	{
-		if( source->getNumConsecutiveShotsFiredAtTarget( victim ) > 0 )
+		// OpenCNC (Red Alert 3): once for this weapon: Tanya's charge goes off a second after she has attached
+		// herself to the target with another weapon
+		if( source->getNumConsecutiveShotsFiredAtTarget( victim ) > 0 &&
+				( !TheGlobalData->m_ra3Only || m_ra3AimedAt == victim->getID() ) )
 			return 0;// I only delay once an attack, and I have already shot this guy
 	}
 	//else it is per shot, so it always applies
@@ -3682,7 +3697,8 @@ void Weapon::crc( Xfer *xfer )
 void Weapon::xfer( Xfer *xfer )
 {
 	// version
-	const XferVersion currentVersion = 3;
+	// version 4: OpenCNC's m_ra3AimedAt
+	const XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -3779,6 +3795,11 @@ void Weapon::xfer( Xfer *xfer )
 
 	// leech weapon range active
 	xfer->xferBool( &m_leechWeaponRangeActive );
+
+	if( version >= 4 )
+		xfer->xferObjectID( &m_ra3AimedAt );
+	else
+		m_ra3AimedAt = INVALID_ID;
 
 }
 

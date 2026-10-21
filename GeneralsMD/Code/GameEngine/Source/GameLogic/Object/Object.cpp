@@ -1379,6 +1379,17 @@ void Object::setFiringConditionForCurrentWeapon() const
 }
 
 //=============================================================================
+void Object::clearRA3WeaponFiringConditions()
+{
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	{
+		if (m_drawable)
+			m_drawable->clearModelConditionFlags(s_allWeaponFireFlags[i]);
+		m_lastWeaponCondition[i] = WSF_NONE;
+	}
+}
+
+//=============================================================================
 void Object::setModelConditionState( ModelConditionFlagType a )
 {
 	if (m_drawable)

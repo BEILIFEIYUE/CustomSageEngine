@@ -1,0 +1,39 @@
+# Tanya's C4 and the flak trooper's magnetic bomb (R5.10 (11)). Tanya told to attack a vehicle runs up to it and
+# attaches (her AlliedCommandoAttachWeapon, an AttachNugget: RA3AttachUpdate; she is hidden and ATTACHED, the tank has
+# MARCH_OF_DEATH), then sets off her charge a second later (her AlliedCommandoDetonationWeapon once ATTACHED: 999999 to
+# what has MARCH_OF_DEATH, EXPLOSIVES_ATTACHED on it, EXPLOSIVES_DETONATING on her), lets go (EXPLOSIVES_ATTACHED is a
+# ForbiddenParentStatus) and stands where it was. The flak trooper with its mines armed (its toggle) throws one at a
+# vehicle (its MagneticBomb weapon, 20 away): the warhead puts a SovietMagneticBomb on the vehicle (WeaponOCL), which
+# sticks to it (its AttachUpdate, from its FireWeaponUpdate's AttachWeapon: within its 10) and goes off a second later
+# (LifetimeUpdate, FireWeaponWhenDead: 200 to the vehicles within 10, the Guardian's armor takes it down to 100).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn ta me AlliedCommandoTech1 near start -420 0 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near ta 100 0 facing 180
+0: spawn ft me SovietAntiVehicleInfantry near start -420 -300 facing 0
+0: spawn h2 enemy AlliedAntiVehicleVehicleTech1 near ft 80 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: h1 stop
+6: h2 stop
+every 30: report ta h1 ft h2
+# Tanya
+10: ta attack h1
+60: expect ta status ATTACHED
+60: expect h1 status MARCH_OF_DEATH
+150: expect h1 dead
+150: expect ta alive
+150: expect ta nostatus ATTACHED
+# (she is free to go)
+155: measure ta
+155: ta move near ta -100 0
+190: expect ta displacement > 30
+# the flak trooper
+10: ft ability RA3_SpecialPower_MagneticBomb
+60: expect ft status GENERIC_TOGGLE_STATE
+60: expect ft weapon RA3_SovietAntiVehicleInfantryMagneticBomb
+60: ft attack h2
+200: expect h2 health < 480
+205: quit

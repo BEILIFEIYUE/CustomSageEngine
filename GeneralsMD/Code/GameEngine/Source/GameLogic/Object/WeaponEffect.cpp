@@ -1134,6 +1134,7 @@ class AttachEffect : public WeaponEffect
 {
 public:
 	WeaponObjectFilter m_filter;
+	Real m_radius = 0.0f;   ///< fired at a place: onto the nearest within this that the filter takes (R5.10)
 
 	static void parseFilter(INI *ini, void *, void *store, const void *)
 	{
@@ -1144,6 +1145,7 @@ public:
 		static const FieldParse table[] =
 		{
 			{ "Filter", parseFilter, nullptr, offsetof( AttachEffect, m_filter ) },
+			{ "Radius", INI::parseReal, nullptr, offsetof( AttachEffect, m_radius ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -1160,6 +1162,24 @@ public:
 				source ? source->getTemplate()->getName().str() : "-", (unsigned)hit.victimID, attach ? "has AttachUpdate" : "no AttachUpdate");
 		if (!attach)
 			return;
+		// (R5.10) fired at a place (the flak trooper's magnetic bomb: its FireWeaponUpdate's weapon, where it lies):
+		// onto the nearest the filter takes within the Radius
+		if (hit.victimID == INVALID_ID && m_radius > 0.0f && hit.pos)
+		{
+			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(hit.pos, m_radius, FROM_BOUNDINGSPHERE_3D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+			MemoryPoolObjectHolder hold(iter);
+			for (Object *o = iter->first(); o; o = iter->next())
+			{
+				if (o == source || o->isEffectivelyDead() || !m_filter.matches(o, source))
+					continue;
+				const Bool ok = attach->attachTo(o);
+				if (log)
+					fprintf(stderr, "[ra3attach]   onto %s (within %.0f): %s\n", o->getTemplate()->getName().str(), m_radius, ok ? "attached" : "refused");
+				if (ok)
+					break;
+			}
+			return;
+		}
 		forEachVictim(hit, 0.0f, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
 		{
 			const Bool ok = attach->attachTo(victim);
