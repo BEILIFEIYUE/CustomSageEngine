@@ -398,7 +398,12 @@ void soundRequested(const AudioEventRTS *e)
 {
 	static const bool log = getenv("GGC_RA3_SOUNDS") && getenv("GGC_RA3_SOUNDS")[0] == '1';
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
-	const ObjectID unit = const_cast<AudioEventRTS *>(e)->getObjectID();
+	ObjectID unit = const_cast<AudioEventRTS *>(e)->getObjectID();
+	// (a sound of a drawable: its object's)
+	if (unit == INVALID_ID && e->getOwnerType() == OT_Drawable && TheGameClient)
+		if (const Drawable *d = TheGameClient->findDrawableByID(const_cast<AudioEventRTS *>(e)->getDrawableID()))
+			if (d->getObject())
+				unit = d->getObject()->getID();
 	bool again = false;
 	if (g_scn.started && !g_scn.finished)
 	{

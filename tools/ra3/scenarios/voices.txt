@@ -9,7 +9,11 @@
 #   NameOfVoiceNameToUseAsInitiateIntendToDoVoice: the SpecialAbility's InitiateSound); a Stingray's Tesla surge makes
 #   the ability's own sound (the SpecialPowerTemplate's InitiateSound);
 # - a conscript killed says its dying voice (its SlowDeath's Sound: RA3Sound);
-# - a Guardian tank crushing a conscript makes its crushing sound (SoundCrushing).
+# - a Guardian tank crushing a conscript makes its crushing sound (SoundCrushing); moving, its start sound once and its
+#   move loop (a RA3AudioLoopClientUpdate of its own, while MOVING);
+# (R5.12 (2)) a Riptide on the water (OVER_WATER) has other voices and sounds (ModelConditionSoundSelectorClientBehavior:
+# RA3SoundSelectorClientUpdate): selected, its water voice; moving, its water start sound and its water loop
+# (ModelConditionAudioLoopClientBehavior: RA3AudioLoopClientUpdate).
 # expect <unit> sound|nosound <kind>: the unit asked for it since the start (one of its sounds by kind, or an audio
 # event). GGC_RA3_SOUNDS=1: every sound asked for, in the log.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
@@ -24,13 +28,14 @@
 0: spawn c1 enemy SovietAntiInfantryInfantry near gd 70 0 facing 180
 0: spawn c2 enemy SovietAntiInfantryInfantry near start -300 -420 facing 0
 0: spawn sr me SovietAntiNavyShipTech1 at 350 2100 facing 0
+0: spawn rw me AlliedAntiInfantryVehicle at 380 2000 facing 90
 0: everyone stance HOLD_FIRE
 5: all stop
 6: h1 stop
 6: rt2 stop
 6: c1 stop
 6: c2 stop
-every 60: report rt h1 na rt2 gd c1 c2
+every 60: report rt h1 na rt2 gd c1 c2 rw
 # selected, at rest
 10: rt voice select
 12: expect rt sound VoiceSelect
@@ -49,6 +54,14 @@ every 60: report rt h1 na rt2 gd c1 c2
 95: rt voice move near rt -100 0
 97: expect rt sound VoiceRetreat
 100: h1 stop
+# on the water: the Riptide's other voices and sounds
+20: rw move at 330 2250
+150: expect rw condition OVER_WATER
+150: expect rw sound Ship_Small_MoveLoopWater
+150: rw voice select
+152: expect rw sound ALL_ACVRiptide_Water_VoiceSelectMS
+155: rw move at 380 2050
+160: expect rw sound ALL_ACVRiptide_MoveStartWater
 # later: attack-move; to the sea (west of the bay)
 260: rt voice attackmove near rt 100 0
 262: expect rt sound VoiceAttackAfterMoving
@@ -68,4 +81,6 @@ every 60: report rt h1 na rt2 gd c1 c2
 280: gd move near gd 200 0
 360: expect c1 dead
 360: expect gd sound SoundCrushing
+360: expect gd sound SoundMoveStart
+360: expect gd sound SoundMoveLoop
 365: quit

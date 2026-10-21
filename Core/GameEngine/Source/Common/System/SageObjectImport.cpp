@@ -347,6 +347,9 @@ private:
 	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
 	std::string modelDraw(const TokenObject &t);
 	std::string sounds(const TokenObject &t);
+	void audioArrays(const TokenObject &t, std::string *fields, std::vector<std::pair<std::string, std::string>> &named);
+	std::string conditionNames(const TokenObject &m, const char *field, bool *ok);
+	std::string soundClientBehaviors(const TokenObject &t);
 	std::string abilityVoice(const TokenObject &t, uint32_t spId);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
@@ -1649,18 +1652,20 @@ std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry
 
 // AudioArrayVoice / AudioArraySound: {Sound, AudioType} entries. The sounds are RA3 audio events,
 // which the engine knows by the same name (Common/SageAudio.h). AudioType values follow ThingTemplateVoiceType /
-// ThingTemplateSoundType. (R5.12) The types the engine has a field for go there (VoiceSelect...), the others to the
-// unit's named sounds (UnitSpecificSounds), which the engine and OpenCNC ask for by name: the engine's own names where
-// it has the sound (VoiceSupply, TurretMoveLoop, Deploy...), else the type's (VoiceSelectUnderFire, SoundCrushing...).
-// The voices for a kind of object (ObjectSpecificEntry: attacking it, getting into it) are VoiceAttackUnit_<object>,
-// VoiceEnterUnit_<object>; the voices others name (NamedEntry: an ability's, by its SpecialPowerTemplate) Named<hash>.
-// An entry with an EvaEvent instead of a sound (a building captured) is not a unit's sound.
-std::string Importer::sounds(const TokenObject &t)
+// ThingTemplateSoundType. (R5.12) The types the engine has a field for go there too (VoiceSelect...); every type goes to
+// the unit's named sounds (UnitSpecificSounds), which the engine and OpenCNC ask for by name: the engine's own names
+// where it has the sound (VoiceSupply, TurretMoveLoop, Deploy...), else the type's (VoiceSelectUnderFire,
+// SoundCrushing...). The voices for a kind of object (ObjectSpecificEntry: attacking it, getting into it) are
+// VoiceAttackUnit_<object>, VoiceEnterUnit_<object>; the voices others name (NamedEntry: an ability's, by its
+// SpecialPowerTemplate) Named<hash>. An entry with an EvaEvent instead of a sound (a building captured) is not a unit's
+// sound. t: the object, or an Override of its ModelConditionSoundSelectorClientBehavior (the same arrays)
+void Importer::audioArrays(const TokenObject &t, std::string *fields, std::vector<std::pair<std::string, std::string>> &named)
 {
 	enum
 	{
 		FIELD = 1,  // the engine's field
 		NAMED = 2,  // UnitSpecificSounds
+		BOTH = FIELD | NAMED,
 	};
 	struct Field
 	{
@@ -1669,48 +1674,47 @@ std::string Importer::sounds(const TokenObject &t)
 		int where;
 	};
 	static const Field voices[] = {
-		{0, "VoiceSelect", FIELD}, {1, "VoiceSelectUnderConstruction", NAMED}, {2, "VoiceSelectBattle", NAMED},
-		{3, "VoiceSelectIdleWorker", NAMED}, {4, "VoiceSelectUnderFire", NAMED}, {5, "VoiceMove", FIELD},
+		{0, "VoiceSelect", BOTH}, {1, "VoiceSelectUnderConstruction", NAMED}, {2, "VoiceSelectBattle", NAMED},
+		{3, "VoiceSelectIdleWorker", NAMED}, {4, "VoiceSelectUnderFire", NAMED}, {5, "VoiceMove", BOTH},
 		{6, "VoiceMoveToHigherGround", NAMED}, {7, "VoiceMoveOverWalls", NAMED}, {8, "VoiceMoveWhileAttacking", NAMED},
 		{9, "VoiceMoveLandToWater", NAMED}, {10, "VoiceMoveWaterToLand", NAMED}, {11, "VoiceRetreat", NAMED},
-		{15, "VoiceCreated", FIELD}, {16, "VoiceFullyCreated", NAMED}, {17, "VoiceAttack", FIELD},
+		{15, "VoiceCreated", BOTH}, {16, "VoiceFullyCreated", NAMED}, {17, "VoiceAttack", BOTH},
 		{18, "VoiceAttackCharge", NAMED}, {19, "VoiceAttackStructure", NAMED}, {20, "VoiceAttackGarrisonedStructure", NAMED},
-		{21, "VoiceAttackMachine", NAMED}, {22, "VoiceAttackAir", FIELD}, {23, "VoiceAttackAfterMoving", NAMED},
-		{24, "VoiceDesperateAttack", NAMED}, {25, "VoiceBombard", NAMED}, {26, "VoiceFear", FIELD},
-		{28, "VoiceTaskComplete", FIELD}, {29, "VoiceDefect", FIELD}, {30, "VoiceDefectingTowards", NAMED},
-		{31, "VoiceGuard", FIELD}, {32, "VoiceAlert", NAMED}, {33, "VoiceSalvage", NAMED}, {34, "VoiceSupply", NAMED},
+		{21, "VoiceAttackMachine", NAMED}, {22, "VoiceAttackAir", BOTH}, {23, "VoiceAttackAfterMoving", NAMED},
+		{24, "VoiceDesperateAttack", NAMED}, {25, "VoiceBombard", NAMED}, {26, "VoiceFear", BOTH},
+		{28, "VoiceTaskComplete", BOTH}, {29, "VoiceDefect", BOTH}, {30, "VoiceDefectingTowards", NAMED},
+		{31, "VoiceGuard", BOTH}, {32, "VoiceAlert", NAMED}, {33, "VoiceSalvage", NAMED}, {34, "VoiceSupply", NAMED},
 		{35, "VoiceDock", NAMED}, {36, "VoiceUnload", NAMED}, {37, "VoiceRepair", NAMED}, {38, "VoiceCombatDrop", NAMED},
-		{39, "VoiceEnter", FIELD | NAMED}, {40, "VoiceEnterHostile", NAMED}, {41, "VoiceGetHealed", NAMED},
-		{42, "VoiceGarrison", FIELD | NAMED}, {43, "VoiceBuildResponse", NAMED}, {44, "VoicePrimaryWeaponMode", NAMED},
+		{39, "VoiceEnter", BOTH}, {40, "VoiceEnterHostile", NAMED}, {41, "VoiceGetHealed", NAMED},
+		{42, "VoiceGarrison", BOTH}, {43, "VoiceBuildResponse", NAMED}, {44, "VoicePrimaryWeaponMode", NAMED},
 		{45, "VoiceSecondaryWeaponMode", NAMED}, {46, "VoiceTertiaryWeaponMode", NAMED},
 		{47, "VoiceCaptureBuildingComplete", NAMED}, {48, "VoiceRapidFire", NAMED}, {49, "VoiceStartCharging", NAMED},
 		{50, "VoiceNoBuild", NAMED}, {51, "VoiceLowFuel", NAMED}, {-1, nullptr, 0}};
 	static const Field soundTypes[] = {
-		{0, "SoundMoveStart", FIELD}, {1, "SoundMoveStartDamaged", FIELD}, {2, "SoundMoveLoop", FIELD},
-		{3, "SoundMoveLoopDamaged", FIELD}, {4, "SoundAmbient", FIELD}, {5, "SoundAmbientDamaged", FIELD},
-		{6, "SoundAmbientReallyDamaged", FIELD}, {7, "SoundAmbientRubble", FIELD}, {8, "SoundAmbientBattle", NAMED},
-		{9, "SoundStealthOn", FIELD}, {10, "SoundStealthOff", FIELD}, {11, "SoundCreated", FIELD},
+		{0, "SoundMoveStart", BOTH}, {1, "SoundMoveStartDamaged", BOTH}, {2, "SoundMoveLoop", BOTH},
+		{3, "SoundMoveLoopDamaged", BOTH}, {4, "SoundAmbient", BOTH}, {5, "SoundAmbientDamaged", BOTH},
+		{6, "SoundAmbientReallyDamaged", BOTH}, {7, "SoundAmbientRubble", BOTH}, {8, "SoundAmbientBattle", NAMED},
+		{9, "SoundStealthOn", BOTH}, {10, "SoundStealthOff", BOTH}, {11, "SoundCreated", BOTH},
 		{12, "SoundReenabled", NAMED}, {13, "SoundDisabled", NAMED}, {14, "SoundDisabledOnCreation", NAMED},
-		{15, "SoundOnDamaged", FIELD}, {16, "SoundOnReallyDamaged", FIELD}, {17, "SoundEnter", FIELD},
-		{18, "SoundExit", FIELD}, {19, "SoundPromotedVeteran", FIELD}, {20, "SoundPromotedElite", FIELD},
-		{21, "SoundPromotedHero", FIELD}, {22, "SoundFallingFromPlane", FIELD}, {23, "SoundImpact", NAMED},
+		{15, "SoundOnDamaged", BOTH}, {16, "SoundOnReallyDamaged", BOTH}, {17, "SoundEnter", BOTH},
+		{18, "SoundExit", BOTH}, {19, "SoundPromotedVeteran", BOTH}, {20, "SoundPromotedElite", BOTH},
+		{21, "SoundPromotedHero", BOTH}, {22, "SoundFallingFromPlane", BOTH}, {23, "SoundImpact", NAMED},
 		{24, "SoundImpactCyclonic", NAMED}, {25, "SoundCrushing", NAMED}, {26, "Deploy", NAMED}, {27, "Undeploy", NAMED},
 		{28, "UnderConstruction", NAMED}, {29, "SoundUnderRepairFromRubble", NAMED},
 		{30, "SoundUnderRepairFromDamage", NAMED}, {31, "Afterburner", NAMED}, {32, "DisguiseStarted", NAMED},
 		{33, "DisguiseRevealedSuccess", NAMED}, {34, "DisguiseRevealedFailure", NAMED}, {35, "TurretMoveLoop", NAMED},
 		{36, "SoundPrepositioned", NAMED}, {-1, nullptr, 0}};
-	std::string out, named;
 	const struct
 	{
 		const char *array;
 		const Field *fields;
 	} arrays[] = {{"AudioArrayVoice", voices}, {"AudioArraySound", soundTypes}};
+	std::set<std::string> written;
 	for (const auto &arr : arrays)
 	{
 		const TokenObject a = t.object(arr.array);
 		if (!a.valid())
 			continue;
-		std::set<std::string> written;
 		for (const TokenObject &e : a.list("AudioEntry"))
 		{
 			const Asset *ev = e.getRef("Sound");
@@ -1725,10 +1729,10 @@ std::string Importer::sounds(const TokenObject &t)
 					res.skipped.push_back(std::string(arr.array) + ": type " + std::to_string(type) + " (" + ev->instanceName() + ")");
 				continue;
 			}
-			if (field->where & FIELD)
-				out += std::string("  ") + field->name + " = " + ev->instanceName() + "\n";
+			if ((field->where & FIELD) && fields)
+				*fields += std::string("  ") + field->name + " = " + ev->instanceName() + "\n";
 			if (field->where & NAMED)
-				named += std::string("    ") + field->name + " = " + ev->instanceName() + "\n";
+				named.push_back(std::make_pair(std::string(field->name), std::string(ev->instanceName())));
 		}
 		if (arr.fields != voices)
 			continue;
@@ -1744,7 +1748,7 @@ std::string Importer::sounds(const TokenObject &t)
 				continue;
 			const std::string name = kind + std::string(target->instanceName());
 			if (written.insert(name).second)
-				named += "    " + name + " = " + ev->instanceName() + "\n";
+				named.push_back(std::make_pair(name, std::string(ev->instanceName())));
 		}
 		for (const TokenObject &e : a.list("NamedEntry"))
 		{
@@ -1752,12 +1756,118 @@ std::string Importer::sounds(const TokenObject &t)
 			const uint32_t h = e.getU32("Name");
 			const std::string name = "Named" + hex(h).substr(1);
 			if (ev && h && written.insert(name).second)
-				named += "    " + name + " = " + ev->instanceName() + "\n";
+				named.push_back(std::make_pair(name, std::string(ev->instanceName())));
 		}
 	}
+}
+
+std::string Importer::sounds(const TokenObject &t)
+{
+	std::string out;
+	std::vector<std::pair<std::string, std::string>> named;
+	audioArrays(t, &out, named);
 	if (!named.empty())
-		out += "  UnitSpecificSounds\n" + named + "  End\n";
+	{
+		out += "  UnitSpecificSounds\n";
+		for (const auto &n : named)
+			out += "    " + n.first + " = " + n.second + "\n";
+		out += "  End\n";
+	}
 	return out;
+}
+
+// (R5.12) model conditions by name, those the engine has (ok: false when a required one is not: then it never matches)
+std::string Importer::conditionNames(const TokenObject &m, const char *field, bool *ok)
+{
+	std::string out;
+	const std::vector<uint32_t> mc = m.getFlags(field, ModelConditionWords);
+	for (const EnumName *e = ModelConditionNames; e->name; ++e)
+		if (flagSet(mc, e->value))
+		{
+			if (opt.knowsModelCondition && !opt.knowsModelCondition(e->name))
+			{
+				if (ok)
+					*ok = false;
+				continue;
+			}
+			out += std::string(" ") + e->name;
+		}
+	return out;
+}
+
+// (R5.12) the sounds of a unit's ClientBehaviors: ModelConditionAudioLoopClientBehavior (a sound while the model is in
+// some conditions: RA3AudioLoopClientUpdate), ModelConditionSoundSelectorClientBehavior (other voices and sounds while
+// it is: RA3SoundSelectorClientUpdate). The first entry, the first override that matches is the one; a required
+// condition the engine does not have is never there (the entry is left out), an excluded one never either (dropped)
+std::string Importer::soundClientBehaviors(const TokenObject &t)
+{
+	std::string s;
+	int loops = 0, selectors = 0;
+	// its move loop (soundMoveLoop, soundMoveLoopDamaged) while it moves: a loop of its own (the engine's move state
+	// plays only the start sound in Red Alert 3 mode)
+	{
+		std::vector<std::pair<std::string, std::string>> named;
+		audioArrays(t, nullptr, named);
+		std::string loop, damaged;
+		for (const auto &n : named)
+		{
+			if (n.first == "SoundMoveLoop")
+				loop = n.second;
+			else if (n.first == "SoundMoveLoopDamaged")
+				damaged = n.second;
+		}
+		std::string e;
+		if (!damaged.empty())
+			for (const char *how : {"DAMAGED", "REALLYDAMAGED"})
+				e += "    Sound = " + damaged + "\n    RequiredFlags = MOVING " + how + "\n    ExcludedFlags = DYING\n";
+		if (!loop.empty())
+			e += "    Sound = " + loop + "\n    RequiredFlags = MOVING\n    ExcludedFlags = DYING\n";
+		if (!e.empty())
+			s += "  ClientUpdate = RA3AudioLoopClientUpdate ModuleTag_RA3MoveLoop\n" + e + "  End\n";
+	}
+	for (const TokenObject &m : t.list("ClientBehaviors"))
+	{
+		if (m.isType("ModelConditionAudioLoopClientBehavior"))
+		{
+			std::string e;
+			for (const TokenObject &c : m.list("ModelConditionSound"))
+			{
+				bool ok = true;
+				const std::string req = conditionNames(c, "RequiredFlags", &ok), exc = conditionNames(c, "ExcludedFlags", nullptr);
+				if (!ok)
+					continue;
+				const Asset *ev = c.getRef("Sound");
+				e += std::string("    Sound = ") + (ev ? ev->instanceName() : "NoSound") + "\n";
+				if (!req.empty())
+					e += "    RequiredFlags =" + req + "\n";
+				if (!exc.empty())
+					e += "    ExcludedFlags =" + exc + "\n";
+			}
+			if (!e.empty())
+				s += "  ClientUpdate = RA3AudioLoopClientUpdate ModuleTag_RA3AudioLoop" + std::to_string(++loops) + "\n" + e + "  End\n";
+		}
+		else if (m.isType("ModelConditionSoundSelectorClientBehavior"))
+		{
+			std::string e;
+			for (const TokenObject &o : m.list("Override"))
+			{
+				bool ok = true;
+				const std::string req = conditionNames(o, "RequiredFlags", &ok), exc = conditionNames(o, "ExcludedFlags", nullptr);
+				std::vector<std::pair<std::string, std::string>> named;
+				audioArrays(o, nullptr, named);
+				if (!ok || named.empty())
+					continue;
+				e += "    Override =" + (req.empty() ? std::string() : " Required:" + req) +
+				     (exc.empty() ? std::string() : " Excluded:" + exc) + "\n";
+				for (const auto &n : named)
+					e += "    Sound = " + n.first + " " + n.second + "\n";
+			}
+			if (!e.empty())
+				s += "  ClientUpdate = RA3SoundSelectorClientUpdate ModuleTag_RA3SoundSelector" + std::to_string(++selectors) + "\n" + e +
+				     "  End\n";
+		}
+	}
+	return s;
 }
 
 // (R5.12) the voice a unit says when it is told to use an ability: the NamedEntry of its AudioArrayVoice that the
@@ -3459,9 +3569,12 @@ std::string Importer::object(const Asset &go)
 			s += std::string("  GeometryIsSmall = ") + (geo.getBool("IsSmall") ? "Yes" : "No") + "\n";
 		}
 	}
+	// (R5.12) their sounds
+	s += soundClientBehaviors(t);
 	for (const char *list : {"ClientBehaviors"})
 		for (const TokenObject &m : t.list(list))
-			res.skipped.push_back(std::string(list) + "/" + moduleName(m.type()));
+			if (!m.isType("ModelConditionAudioLoopClientBehavior") && !m.isType("ModelConditionSoundSelectorClientBehavior"))
+				res.skipped.push_back(std::string(list) + "/" + moduleName(m.type()));
 	s += "End\n\n";
 	// which RA3 weapon each engine slot is, for the bones of the draw modules (launch, FireFX)
 	fillWeaponSlots(s, slotMap.empty() ? std::string() : "    WeaponSlots =" + slotMap + "\n");

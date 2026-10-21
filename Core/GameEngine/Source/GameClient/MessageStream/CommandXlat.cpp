@@ -63,6 +63,7 @@
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/Shell.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/SelectionXlat.h"
 
@@ -435,13 +436,14 @@ static CanAttackResult canAnyForceAttack(const DrawableList *allSelected, const 
 
 //-------------------------------------------------------------------------------------------------
 // OpenCNC (Red Alert 3, R5.12): the voice of a unit that answers an order by Red Alert 3's voice types (its data's
-// AudioArrayVoice: the importer gives the engine's names to those the engine has, VoiceSelectUnderFire... to the
-// others), nullptr to keep the engine's choice. Under fire: hurt by an enemy within the last 3 s; retreating: told to
-// move while under fire with an enemy within 500 (its AudioSettings' TimeSinceLastAttackForVoiceRetreatToCastle,
+// AudioArrayVoice: the unit's named sounds, by type: VoiceSelect, VoiceSelectUnderFire...), the ones for the model's
+// conditions now where it has others for them (RA3SoundSelectorClientUpdate: the Riptide's on the water); nullptr to
+// keep the engine's choice. Under fire: hurt by an enemy within the last 3 s; retreating: told to move while under fire
+// with an enemy within 500 (its AudioSettings' TimeSinceLastAttackForVoiceRetreatToCastle,
 // DistanceToLookForEnemiesForVoiceRetreatToCastle: the defaults); in battle: attacking. Reads only.
-static const AudioEventRTS *ra3NamedVoice( const ThingTemplate *templ, const AsciiString &name )
+static const AudioEventRTS *ra3NamedVoice( const Object *obj, const AsciiString &kind )
 {
-	const AudioEventRTS *v = templ->getPerUnitSound( name );
+	const AudioEventRTS *v = RA3SoundSelectorClientUpdate::find( obj, kind );
 	return v && TheAudio->isValidAudioEvent( v ) ? v : nullptr;
 }
 
@@ -468,7 +470,6 @@ static Bool ra3EnemyNear( const Object *obj, Real range )
 
 static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgType, const PickAndPlayInfo *info, const Object *target )
 {
-	const ThingTemplate *templ = obj->getTemplate();
 	const AudioEventRTS *v = nullptr;
 	switch( msgType )
 	{
@@ -484,14 +485,14 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		case GameMessage::MSG_SELECT_TEAM9:
 		case GameMessage::MSG_CREATE_SELECTED_GROUP:
 			if( ra3UnderFire( obj ) )
-				v = ra3NamedVoice( templ, "VoiceSelectUnderFire" );
+				v = ra3NamedVoice( obj, "VoiceSelectUnderFire" );
 			if( !v && obj->getAI() && obj->getAI()->isAttacking() )
-				v = ra3NamedVoice( templ, "VoiceSelectBattle" );
-			return v;
+				v = ra3NamedVoice( obj, "VoiceSelectBattle" );
+			return v ? v : ra3NamedVoice( obj, "VoiceSelect" );
 
 		case GameMessage::MSG_DO_MOVETO:
 			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, 500.0f ) )
-				v = ra3NamedVoice( templ, "VoiceRetreat" );
+				v = ra3NamedVoice( obj, "VoiceRetreat" );
 			// (an amphibious unit) from land into the water, or out of it
 			if( !v && info && info->m_destination && TheTerrainLogic )
 			{
@@ -499,34 +500,40 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 				const Bool fromWater = TheTerrainLogic->isUnderwater( at->x, at->y );
 				const Bool toWater = TheTerrainLogic->isUnderwater( info->m_destination->x, info->m_destination->y );
 				if( !fromWater && toWater )
-					v = ra3NamedVoice( templ, "VoiceMoveLandToWater" );
+					v = ra3NamedVoice( obj, "VoiceMoveLandToWater" );
 				else if( fromWater && !toWater )
-					v = ra3NamedVoice( templ, "VoiceMoveWaterToLand" );
+					v = ra3NamedVoice( obj, "VoiceMoveWaterToLand" );
 			}
-			return v;
+			return v ? v : ra3NamedVoice( obj, "VoiceMove" );
 
 		case GameMessage::MSG_DO_ATTACKMOVETO:
-			return ra3NamedVoice( templ, "VoiceAttackAfterMoving" );
+			v = ra3NamedVoice( obj, "VoiceAttackAfterMoving" );
+			return v ? v : ra3NamedVoice( obj, "VoiceMove" );
 
 		case GameMessage::MSG_DO_ATTACK_OBJECT:
 		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
-			if( !target )
-				return nullptr;
-			// a voice for that kind of target (ObjectSpecificEntry), else for a building, garrisoned or not
+			if( target )
 			{
+				// a voice for that kind of target (ObjectSpecificEntry), else for a building, garrisoned or not
 				AsciiString name( "VoiceAttackUnit_" );
 				name.concat( target->getTemplate()->getName() );
-				v = ra3NamedVoice( templ, name );
+				v = ra3NamedVoice( obj, name );
+				if( !v && target->isKindOf( KINDOF_STRUCTURE ) )
+				{
+					const ContainModuleInterface *contain = target->getContain();
+					if( contain && contain->isGarrisonable() && contain->getContainCount() > 0 )
+						v = ra3NamedVoice( obj, "VoiceAttackGarrisonedStructure" );
+					if( !v )
+						v = ra3NamedVoice( obj, "VoiceAttackStructure" );
+				}
 			}
-			if( !v && target->isKindOf( KINDOF_STRUCTURE ) )
-			{
-				const ContainModuleInterface *contain = target->getContain();
-				if( contain && contain->isGarrisonable() && contain->getContainCount() > 0 )
-					v = ra3NamedVoice( templ, "VoiceAttackGarrisonedStructure" );
-				if( !v )
-					v = ra3NamedVoice( templ, "VoiceAttackStructure" );
-			}
-			return v;
+			if( !v && info && info->m_air )
+				v = ra3NamedVoice( obj, "VoiceAttackAir" );
+			return v ? v : ra3NamedVoice( obj, "VoiceAttack" );
+
+		case GameMessage::MSG_DO_GUARD_POSITION:
+		case GameMessage::MSG_DO_GUARD_OBJECT:
+			return ra3NamedVoice( obj, "VoiceGuard" );
 
 		case GameMessage::MSG_ENTER:
 		{
@@ -534,12 +541,12 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 				return nullptr;
 			AsciiString name( "VoiceEnterUnit_" );
 			name.concat( target->getTemplate()->getName() );
-			return ra3NamedVoice( templ, name );
+			return ra3NamedVoice( obj, name );
 		}
 
 		case GameMessage::MSG_DOCK:
 			// (a harvester) to its refinery; to the ore: VoiceSupply, the engine's
-			return target && !target->isKindOf( KINDOF_SUPPLY_SOURCE ) ? ra3NamedVoice( templ, "VoiceDock" ) : nullptr;
+			return target && !target->isKindOf( KINDOF_SUPPLY_SOURCE ) ? ra3NamedVoice( obj, "VoiceDock" ) : nullptr;
 
 		default:
 			return nullptr;

@@ -45,6 +45,7 @@
 #include "Common/XferCRC.h"
 
 #include "GameClient/ControlBar.h"
+#include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 
@@ -1703,6 +1704,24 @@ void AIInternalMoveToState::startMoveSound()
 {
 	Object *obj = getMachineOwner();
 	const BodyModuleInterface *objBody = obj->getBodyModule();
+	// OpenCNC (Red Alert 3, R5.12): only its start sound (damaged or not), the one for the model's conditions now
+	// (RA3SoundSelectorClientUpdate: the Riptide's on the water); its move loop is a RA3AudioLoopClientUpdate of its
+	// own (while MOVING). Sounds only
+	if (TheGlobalData->m_ra3Only)
+	{
+		const AudioEventRTS *start = nullptr;
+		if (objBody && IS_CONDITION_WORSE(objBody->getDamageState(), BODY_DAMAGED))
+			start = RA3SoundSelectorClientUpdate::find(obj, "SoundMoveStartDamaged");
+		if (!start)
+			start = RA3SoundSelectorClientUpdate::find(obj, "SoundMoveStart");
+		if (start)
+		{
+			AudioEventRTS sound(*start);
+			sound.setObjectID(obj->getID());
+			TheAudio->addAudioEvent(&sound);
+		}
+		return;
+	}
 	if (objBody && IS_CONDITION_WORSE(objBody->getDamageState(), BODY_DAMAGED))
 	{
 		AudioEventRTS soundEventMoveDamaged = *obj->getTemplate()->getSoundMoveStartDamaged();

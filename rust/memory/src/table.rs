@@ -319,6 +319,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3LoseHealthUpdate", 16, 16), // Red Alert 3 health lost while a toggle is on (RA3LoseHealthUpdate.h)
     ("RA3SecondaryDamageTracker", 1024, 128), // Red Alert 3 the cold an object takes (RA3SecondaryDamageTracker.h)
     ("RA3SpiderHoleUpdate", 32, 32), // Red Alert 3 the tank buster's hole (RA3SpiderHoleUpdate.h)
+    ("RA3AudioLoopClientUpdate", 1024, 128), // Red Alert 3 sounds while the model is in some conditions (RA3SoundClientUpdate.h)
+    ("RA3SoundSelectorClientUpdate", 128, 32), // Red Alert 3 other voices while the model is in some conditions (RA3SoundClientUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

@@ -1220,6 +1220,17 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 					moveTowardsPositionOther(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
 					break;
 		}
+		// OpenCNC (Red Alert 3, R5.12): a unit that goes on water (an amphibious one, a ship) shows whether it is over
+		// it (OVER_WATER: its looks, sounds, crush levels), as the engine's hover locomotors do
+		if (TheGlobalData->m_ra3Only && m_template->m_appearance != LOCO_HOVER &&
+		    (m_template->m_surfaces & LOCOMOTORSURFACE_WATER) != 0)
+		{
+			const Coord3D *at = obj->getPosition();
+			if (TheTerrainLogic->isUnderwater(at->x, at->y))
+				obj->setModelConditionState(MODELCONDITION_OVER_WATER);
+			else
+				obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
+		}
 	}
 
 	handleBehaviorZ(obj, physics, goalPos);

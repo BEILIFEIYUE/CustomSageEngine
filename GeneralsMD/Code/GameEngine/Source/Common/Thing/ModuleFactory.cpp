@@ -304,6 +304,7 @@
 // client update includes
 #include "GameClient/Module/AnimatedParticleSysBoneClientUpdate.h"
 #include "GameClient/Module/SwayClientUpdate.h"
+#include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/Module/BeaconClientUpdate.h"
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
@@ -582,6 +583,8 @@ void ModuleFactory::init()
 	// client update modules
 	addModule( AnimatedParticleSysBoneClientUpdate );
 	addModule( SwayClientUpdate );
+	addModule( RA3AudioLoopClientUpdate );
+	addModule( RA3SoundSelectorClientUpdate );
 	addModule( BeaconClientUpdate );
 
 	// Red Alert 3 (after the rest: the name keys of the modules above stay as they were)
