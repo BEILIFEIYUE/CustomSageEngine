@@ -3519,6 +3519,47 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
+		else if (m.isType("ReplaceSelfSpecialAbility"))
+		{
+			// (R6.4) becomes another object (a Japanese nanocore its building, an MCV its construction yard and back, a
+			// Sputnik its outpost): RA3SpecialAbilityUpdate with ReplaceWith -- it goes to the place, packs (PackTime) and
+			// the new one is there, unpacking (NewObjectUnpackTime, or its own)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			std::string with;
+			for (const uint32_t off : m.valueList("ReplacementTemplate"))
+				if (const Asset *go = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+				{
+					with = createdObject(*go);
+					break;
+				}
+			if (!spId || with.empty())
+				res.skipped.push_back("Behaviors/ReplaceSelfSpecialAbility (no template)");
+			else
+			{
+				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				behaviors += "    FaceTarget = No\n";
+				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				behaviors += "    ReplaceWith = " + with + "\n";
+				if (m.getFloat("NewObjectUnpackTime") > 0)
+					behaviors += "    ReplaceUnpackTime = " + ms("NewObjectUnpackTime") + "\n";
+				// (ReplaceSelfOptions, in their order)
+				static const char *const OPTIONS[] = {"COPY_TARGET_OBJECT", "IGNORE_TERRAIN_RESTRICTIONS", "COPY_UPGRADES",
+				                                      "DISABLE_DURING_REPLACE", "CHECK_BUILD_ASSISTANT",
+				                                      "DISABLE_NEW_OBJECT_DURING_UNPACK", "CLEAR_LOCATION"};
+				const std::vector<uint32_t> flags = m.getFlags("ReplaceOptions", 1);
+				std::string options;
+				for (int i = 1; i < 7; ++i)
+					if (flagSet(flags, i))
+						options += std::string(" ") + OPTIONS[i];
+				if (!options.empty())
+					behaviors += "    ReplaceOptions =" + options + "\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("SpecialAbilityUpdate"))
 		{
 			// (R5.9 (4)) an ability that only triggers its power (the attribute modifier on itself: SpecialPowerModule) once

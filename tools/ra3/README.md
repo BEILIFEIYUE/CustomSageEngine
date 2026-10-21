@@ -55,6 +55,16 @@
 - 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`GGC_RA3_BONES=1` 时日志列出找到的开火点骨骼。
 - 场景 `ifv.txt`（R5.8）：按乘客换武器。多功能步兵车空车时用导弹，装维和步兵换霰弹枪，装动员兵换机枪；多功能炮塔同样。场景命令 `expect <单位> noweapon <武器>`。
 - 场景 `engineers.txt`（R5.8）：工程师。占领中立油井和敌方兵营，修满自己受损的兵营（用掉工程师），修满后进不去，敌方基地防御进不去。R6.1：油井被占领时给 500，之后每 2 秒给 15。
+- 场景 `deploy.txt`（R6.4（二））：展开成建筑，以及反过来（`ReplaceSelfSpecialAbility`，导入为 `RA3SpecialAbilityUpdate` 的 `ReplaceWith`）。
+  - 帝国电厂核心原地展开：收拢 3 秒（期间不能动，`DISABLE_DURING_REPLACE`），变成电厂后按电厂自己的 `UnpackTime` 展开 10 秒。
+  - 苏联基地车收拢 2 秒变成建造场，建造场展开 2 秒（`NewObjectUnpackTime`）。
+  - 盟军建造场立刻收成基地车，基地车展开期间 2 秒不能动（`DISABLE_NEW_OBJECT_DURING_UNPACK`）；再原地展开回建造场。
+  - 只能在能站下这座建筑的地方展开（`CHECK_BUILD_ASSISTANT`：地形、平整、有没有挡路的东西，不看建造范围）：被岩石挡住的核心什么也不发生。
+  - 展开的位置会清场（`CLEAR_LOCATION`）：灌木等可清除物体移除，己方和中立单位被叫开。建造场放下建筑时同样清场。
+  - 斯普特尼克展开成苏联前哨（展开 5 秒），完成后前哨周围 300 可以放建筑，之前不行。
+  - 起重机有自己的两条队列，和建造场同时造。
+  - 场景命令 `legal <GameObject> <位置>`：这座建筑能不能站在那里（`isLocationLegalToBuild` 的结果：0 可以，1 地形，2 不平，3 有东西挡着），不看建造范围；找空地用。
+  - `GGC_RA3_ABILITY=1` 时，展开失败会列出挡路的物体。
 - 场景 `construction.txt`（R6.4）：盟军和苏联建造场先造后放。
   - 建造场有两条队列：主建筑、防御，每条一次一座，开造时扣钱。
   - 苏联建筑 `BuildTime` 为 0，立刻能放；盟军电厂在建造场里造 10 秒。

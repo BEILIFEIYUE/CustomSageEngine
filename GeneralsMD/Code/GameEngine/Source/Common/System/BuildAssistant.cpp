@@ -671,6 +671,8 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 	for( them = iter->first(); them; them = iter->next() )
 	{
 		Bool feedbackWithFailure = TRUE;
+		if( them == builderObject && BitIsSet( options, IGNORE_BUILDER ) )
+			continue;
 		Relationship rel = builderObject ? builderObject->getRelationship( them ) : NEUTRAL;
 
 		//Kris: If the object is stealthed and we can't see it, pretend we can build there.
@@ -818,6 +820,8 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 	for( them = iter2->first(); them; them = iter2->next() )
 	{
 
+		if( them == builderObject && BitIsSet( options, IGNORE_BUILDER ) )
+			continue;
 		Relationship rel = builderObject ? builderObject->getRelationship( them ) : NEUTRAL;
 		//Kris: If the building is stealthed and we can't see it, pretend we can build there.
 		if( BitIsSet( options, IGNORE_STEALTHED ) )
@@ -1427,7 +1431,8 @@ void BuildAssistant::clearRemovableForConstruction( const ThingTemplate *whatToB
 Bool BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBuild,
 																								 const Coord3D *pos,
 																								 Real angle,
-																								 Player *playerToBuild )
+																								 Player *playerToBuild,
+																								 const Object *ignore )
 {
 	GeometryInfo gi (GEOMETRY_BOX, false, 10, whatToBuild->getTemplateGeometryInfo().getMajorRadius(),
 		whatToBuild->getTemplateGeometryInfo().getMajorRadius());
@@ -1446,6 +1451,9 @@ Bool BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBuil
 
 	for( Object *them = iter->first(); them; them = iter->next() )
 	{
+		if( them == ignore )
+			continue;
+
 		//ignore land mines, cluster mines and demo traps, since you can build on them
 		// doing so will damage them during construction, by the way
 		if (them->isKindOf( KINDOF_MINE ))
@@ -1502,6 +1510,19 @@ Bool BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBuil
 	}
 
 	return !anyUnmovables;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (OpenCNC, Red Alert 3) a construction yard's building put down, or a unit becoming a building: its place cleared
+	* as for a dozer's (buildObjectNow) */
+// ------------------------------------------------------------------------------------------------
+Bool BuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle,
+																					 Player *playerToBuild, const Object *ignore )
+{
+	if( whatToBuild == nullptr || pos == nullptr || playerToBuild == nullptr )
+		return FALSE;
+	clearRemovableForConstruction( whatToBuild, pos, angle );
+	return moveObjectsForConstruction( whatToBuild, pos, angle, playerToBuild, ignore );
 }
 
 // ------------------------------------------------------------------------------------------------

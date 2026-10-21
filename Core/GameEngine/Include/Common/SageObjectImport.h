@@ -44,6 +44,8 @@
 //   Behaviors / WeaponFireSpecial-       Behavior = RA3SpecialAbilityUpdate (in range, unpacked: triggers, fires its
 //               AbilityUpdate,                      special weapon if any, R5.9)
 //               SpecialAbilityUpdate
+//   Behaviors / ReplaceSelfSpecial-      Behavior = RA3SpecialAbilityUpdate with ReplaceWith (packs up, becomes that building
+//               Ability                         or unit: the nanocores, the MCVs, the outposts, R6.4)
 //   Behaviors / AutoHealBehavior         Behavior = AutoHealBehavior (RA3RequiredStatus: ObjectStatusValidation, R5.9)
 //   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
 //               Module

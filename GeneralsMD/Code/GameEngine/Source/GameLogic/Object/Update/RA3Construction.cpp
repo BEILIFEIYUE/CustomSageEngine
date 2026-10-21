@@ -292,8 +292,9 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	                                              BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
 	                                              yard, player) != LBC_OK)
 		return "the ground is not free";
-	// (as a dozer puts a building down: under construction from the start, so its power and the rest come when it is
-	// finished)
+	// (as a dozer puts a building down: its place cleared -- shrubs gone, units told to move off --, under construction
+	// from the start, so its power and the rest come when it is finished)
+	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 	Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 	obj->setProducer(yard);
 	obj->setBuilder(yard);
@@ -364,6 +365,7 @@ RA3StructureUnpackUpdate::RA3StructureUnpackUpdate( Thing *thing, const ModuleDa
 {
 	m_active = FALSE;
 	m_builder = INVALID_ID;
+	m_frames = 0;
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -377,8 +379,9 @@ RA3StructureUnpackUpdate *RA3StructureUnpackUpdate::of(const Object *obj)
 	return obj ? static_cast<RA3StructureUnpackUpdate *>(obj->findUpdateModule(key)) : nullptr;
 }
 
-void RA3StructureUnpackUpdate::begin(Object *builder)
+void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames)
 {
+	m_frames = frames;
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
 	if (BodyModuleInterface *body = obj->getBodyModule())
@@ -397,7 +400,8 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
-	const Int frames = getRA3StructureUnpackUpdateModuleData()->m_unpackTime > 0 ? (Int)getRA3StructureUnpackUpdateModuleData()->m_unpackTime : 1;
+	const UnsignedInt time = m_frames > 0 ? m_frames : getRA3StructureUnpackUpdateModuleData()->m_unpackTime;
+	const Int frames = time > 0 ? (Int)time : 1;
 	obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->internalChangeHealth(body->getMaxHealth() / frames);
@@ -434,7 +438,7 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: unpacking, who put it down */
+	* 1: Initial version: unpacking, who put it down, how long this time */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
 	XferVersion currentVersion = 1;
@@ -443,6 +447,7 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 	UpdateModule::xfer( xfer );
 	xfer->xferBool( &m_active );
 	xfer->xferObjectID( &m_builder );
+	xfer->xferUnsignedInt( &m_frames );
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()

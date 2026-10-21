@@ -149,8 +149,8 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	static RA3StructureUnpackUpdate *of(const Object *obj);
-	/// it has just been put down (under construction): it unpacks
-	void begin(Object *builder);
+	/// it has just been put down (under construction): it unpacks (for its UnpackTime, or that many frames)
+	void begin(Object *builder, UnsignedInt frames = 0);
 	/// a building put down under construction is finished (as a dozer finishes one)
 	static void complete(Object *obj, Object *builder);
 
@@ -161,4 +161,5 @@ public:
 private:
 	Bool m_active;
 	ObjectID m_builder;
+	UnsignedInt m_frames;	///< how long it unpacks this time (0: its UnpackTime)
 };

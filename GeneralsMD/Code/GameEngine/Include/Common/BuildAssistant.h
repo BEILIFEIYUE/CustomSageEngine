@@ -117,7 +117,8 @@ public:
 		SHROUD_REVEALED					= 0x00000010,	///< Check to make sure the shroud is revealed
 		NO_ENEMY_OBJECT_OVERLAP	= 0x00000020,	///< Can't overlap enemy objects only.
 		IGNORE_STEALTHED				= 0x00000040, ///< Units that we can't see are legal to "build" on. (when moving mouse around)
-		FAIL_STEALTHED_WITHOUT_FEEDBACK = 0x00000080 ///< USE WITH IGNORE_STEALTHED except it will fail without BIB feedback (when clicking to place).
+		FAIL_STEALTHED_WITHOUT_FEEDBACK = 0x00000080, ///< USE WITH IGNORE_STEALTHED except it will fail without BIB feedback (when clicking to place).
+		IGNORE_BUILDER					= 0x00000100  ///< (OpenCNC, Red Alert 3) the builder is not in its own way: it becomes the building
 	};
 
 public:
@@ -190,6 +191,12 @@ public:
 
 	void xferTheSellList(Xfer *xfer );
 
+	/// (OpenCNC, Red Alert 3) clears a building's place as for a dozer's building: what a building removes (shrubs,
+	/// rubble) goes, the player's and neutral units are told to move off; 'ignore' (the unit becoming the building) is
+	/// left alone. FALSE when something could not be moved
+	Bool clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle, Player *playerToBuild,
+	                           const Object *ignore = nullptr );
+
 protected:
 
 	/// some objects will be "cleared" automatically when constructing
@@ -202,7 +209,8 @@ protected:
 	/// will move objects that can move out of the way.
 	/// will return false if there are objects that cannot be moved out of the way.
 	Bool moveObjectsForConstruction( const ThingTemplate *whatToBuild,
-																	 const Coord3D *pos, Real angle, Player *playerToBuild );
+																	 const Coord3D *pos, Real angle, Player *playerToBuild,
+																	 const Object *ignore = nullptr );
 
 	Coord3D *m_buildPositions;			///< array used to create a line of build locations (think walls)
 	Int m_buildPositionSize;				///< number of elements in the build position array

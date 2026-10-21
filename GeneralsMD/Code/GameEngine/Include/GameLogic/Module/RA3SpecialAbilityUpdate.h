@@ -44,7 +44,15 @@
 //     DominateRadius = 65                             ; (the spy's bribe)
 //     DominateFilter = ANY ENEMIES +VEHICLE +INFANTRY
 //     DominatedFX = FX_AlliedBribeHit
+//     ReplaceWith = JapanPowerPlant                   ; (R6.4: ReplaceSelfSpecialAbility) once packed, that instead of it
+//     ReplaceUnpackTime = 2000                        ; how long the new building unpacks (NewObjectUnpackTime); 0: its own
+//     ReplaceOptions = CHECK_BUILD_ASSISTANT DISABLE_DURING_REPLACE COPY_UPGRADES DISABLE_NEW_OBJECT_DURING_UNPACK
 //   End
+// (R6.4) Red Alert 3's ReplaceSelfSpecialAbility: a Japanese nanocore, an MCV, a Sputnik goes to the place, packs
+// (PackTime: held, DISABLE_DURING_REPLACE) and becomes the building there (the construction yard, the outpost),
+// which unpacks under construction (RA3StructureUnpackUpdate); CHECK_BUILD_ASSISTANT: only on free ground it may build
+// on (else nothing happens); a construction yard packs into its MCV (held while it "unpacks":
+// DISABLE_NEW_OBJECT_DURING_UNPACK); COPY_UPGRADES: its object upgrades go with it.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -74,11 +82,25 @@ public:
 	AsciiString m_triggerSound;
 	std::vector<AsciiString> m_triggerStatus;	///< on when it triggers
 	std::vector<AsciiString> m_exitClearStatus;	///< off when it is done
+	std::vector<AsciiString> m_replaceWith;	///< (R6.4) ReplaceSelfSpecialAbility: what it becomes (the first)
+	UnsignedInt m_replaceUnpackTime = 0;		///< frames; 0: the new one's own
+	UnsignedInt m_replaceOptions = 0;		///< REPLACE_* bits
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
 
+	enum
+	{
+		REPLACE_CHECK_BUILD_ASSISTANT = 0x01,
+		REPLACE_DISABLE_DURING_REPLACE = 0x02,
+		REPLACE_COPY_UPGRADES = 0x04,
+		REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK = 0x08,
+		REPLACE_IGNORE_TERRAIN_RESTRICTIONS = 0x10,
+		REPLACE_CLEAR_LOCATION = 0x20,
+	};
+
 	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseReplaceOptions(INI *ini, void *instance, void *store, const void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -115,6 +137,10 @@ private:
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;
 	void finish();
+	/// (R6.4) the building (or unit) it becomes may stand where it is
+	Bool canReplaceHere() const;
+	/// (R6.4) becomes it
+	void replaceSelf();
 
 	Int m_state;
 	ObjectID m_target;
@@ -122,4 +148,5 @@ private:
 	Bool m_atPos;               ///< aimed at m_targetPos (else at m_target, or at none)
 	Bool m_moving;              ///< told to move into range
 	UnsignedInt m_stateEnd;     ///< frame the unpacking or packing ends
+	Bool m_heldForReplace;      ///< (R6.4) held while it packs to be replaced
 };

@@ -1107,6 +1107,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		    under ? (" WATER at " + std::to_string((int)waterZ)).c_str() : "");
 		return;
 	}
+	if (w[0] == "legal" && w.size() >= 3)
+	{
+		// (R6.4) legal <GameObject> <where>: whether that building may stand there on the ground (BuildAssistant's code:
+		// 0 yes, 1 the terrain, 2 not flat, 3 something in the way, ...), not asking where the player may build
+		size_t i = 2;
+		Coord3D pos;
+		const ThingTemplate *tt = TheThingFactory->findTemplate(AsciiString(w[1].c_str()), FALSE);
+		if (!tt || !parseWhere(w, i, pos))
+		{
+			scn("line %d: legal %s: no such object or place", c.line, w[1].c_str());
+			return;
+		}
+		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&pos, tt, 0, BuildAssistant::TERRAIN_RESTRICTIONS |
+		                                                                      BuildAssistant::NO_OBJECT_OVERLAP, nullptr, me);
+		scn("t=%u legal %s at %.0f %.0f: %d", t, w[1].c_str(), pos.x, pos.y, (int)code);
+		return;
+	}
 	if (w[0] == "fx" && w.size() >= 4)
 	{
 		// a Red Alert 3 FXList at a place (what the weapons and deaths play), for the eye
