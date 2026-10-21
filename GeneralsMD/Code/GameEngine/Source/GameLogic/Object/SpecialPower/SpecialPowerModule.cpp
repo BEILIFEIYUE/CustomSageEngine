@@ -716,6 +716,24 @@ void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Whether being disabled stops its use and its reload. OpenCNC (Red Alert 3, R5.13): not held in place (HELD: the
+	* Tesla trooper in his short circuit, the Allied engineer in his medical tent switch them off again) */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::isBlockedByDisabled() const
+{
+	const Object *obj = getObject();
+	if (!obj->isDisabled())
+		return FALSE;
+	if (TheGlobalData->m_ra3Only)
+	{
+		DisabledMaskType flags = obj->getDisabledFlags();
+		flags.set(DISABLED_HELD, 0);
+		return flags.any();
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 //By default, special powers are not triggered by it's update module -- in which case
 //it triggers it and resets its timer immediately. When the update module triggers it,
 //then all we do is initiate the special power, and trust that the update module will
@@ -723,7 +741,7 @@ void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
 		return;
 	}
 
@@ -745,7 +763,7 @@ void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
 		return;
 	}
 
@@ -767,7 +785,7 @@ void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt comman
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
 		return;
 	}
 
@@ -795,7 +813,7 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || getObject()->isDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
 		return;
 	}
 
@@ -856,7 +874,7 @@ UnsignedInt SpecialPowerModule::getReadyFrame() const
 		}
 	}
 
-	if (m_pausedCount > 0 || getObject()->isDisabled())
+	if (m_pausedCount > 0 || isBlockedByDisabled())
 	{
 		Int pausedFrames = TheGameLogic->getFrame() - m_pausedOnFrame;
 		return m_availableOnFrame + pausedFrames;

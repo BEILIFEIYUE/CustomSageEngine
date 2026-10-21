@@ -24,6 +24,10 @@
 // set (the Kirov's afterburners: NORMAL_UPGRADED; leaving it: NORMAL; the Japanese transformers' flying form:
 // SUPERSONIC), the sound on entering it. The state is saved with the object. TriggerModifier: an attribute modifier on each
 // switch (the transformers': TAKING_OFF USER_3 for 1.6 s, the transformation's animation).
+// (R5.13) A state may disable the object while it is in it (DISABLED:HELD: the Allied engineer's medical tent, the Tesla
+// trooper's short circuit: it stays where it is). UnpackTime: switching to a state but the first takes that long (the
+// model UNPACKING), PackTime: back to the first (PACKING); the old state holds until then, and the ability cannot be
+// used meanwhile.
 //
 //   Behavior = RA3ToggleAbilityUpdate ModuleTag_RA3Toggle1
 //     SpecialPowerTemplate = RA3_SpecialPower_ToggleRiotShield
@@ -31,6 +35,7 @@
 //     State = STATUS:GENERIC_TOGGLE_STATE CONDITION:USER_6 ARMOR:PLAYER_UPGRADE MODIFIER:AttributeModifier_RiotShield
 //     (LOCOMOTOR:NORMAL_UPGRADED ...)
 //     (TriggerModifier = AttributeModifier_JapanAntiAirVehicleTransformation)
+//     (UnpackTime = 1000)  (PackTime = 1000)  (State = ... DISABLED:HELD)
 //   End
 // ---------------------------------------------------------------------------
 
@@ -55,11 +60,14 @@ public:
 		AsciiString modifier;
 		AsciiString sound;
 		Int locomotorSet = -1;     ///< LocomotorSetType, -1 none
+		std::vector<Int> disabled; ///< (R5.13) DisabledType, while in it
 	};
 
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	std::vector<State> m_states;
 	AsciiString m_triggerModifier;
+	UnsignedInt m_unpackFrames = 0;   ///< (R5.13) to a state but the first
+	UnsignedInt m_packFrames = 0;     ///< back to the first
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -89,13 +97,18 @@ public:
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return FALSE; }
 
 	virtual void onObjectCreated() override;
-	virtual UpdateSleepTime update() override { return UPDATE_SLEEP_FOREVER; }
+	virtual UpdateSleepTime update() override;
+	/// (R5.13) unpacking or packing up while held in place (the engineer's medical tent: its DisabledTypesToProcess)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
 	/// the state it is in (0: the first)
 	Int getState() const { return m_state; }
 
 private:
 	void applyState( Int state, Bool on );
+	void switchTo( Int next );
 
 	Int m_state;
+	Int m_pending;                ///< (R5.13) the state it is unpacking / packing to, -1 none
+	UnsignedInt m_pendingFrame;   ///< when it gets there
 };

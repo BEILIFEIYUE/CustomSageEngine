@@ -111,12 +111,14 @@ struct WeaponHit
 /** Red Alert 3's ObjectFilter (a nugget's SpecialObjectFilter, DamageScalarDetails, ScatterRadiusVsType):
 	* which objects something applies to. In INI, the rest of a line:
 	*   <ALL | ANY | NONE> [KINDOF | +KINDOF | -KINDOF | ALLIES | ENEMIES | NEUTRAL | SAME_PLAYER |
-	*                       +STATUS:X | -STATUS:X | +THING:Name | -THING:Name] ...
+	*                       +STATUS:X | -STATUS:X | +THING:Name | -THING:Name | +CONDITION:X | -CONDITION:X] ...
 	* KindOfs with or without '+' are included, with '-' excluded. With included KindOfs an object needs one
 	* of them (whatever the rule); without, ALL and ANY take everything and NONE nothing. Excluded KindOfs,
 	* -STATUS and -THING always reject; relationships (to the source's player): when any is given, only those;
 	* among them +THING always accepts; +STATUS must all be set. Names the engine does not know are left out, but
-	* for statuses: those are Red Alert 3's (RA3WeaponStatuses: VEHICLE_ATTACHED...), R5.9. */
+	* for statuses: those are Red Alert 3's (RA3WeaponStatuses: VEHICLE_ATTACHED...), R5.9. +CONDITION: model conditions
+	* the object's drawable must all show, -CONDITION: any rejects (R5.13: ScatterRadiusVsType's RequiredModelConditions,
+	* the shrunk targets of the Shrink ray). */
 class WeaponObjectFilter
 {
 public:
@@ -141,6 +143,8 @@ private:
 	std::vector<AsciiString> m_excludeThings;
 	std::vector<AsciiString> m_ra3Status;          ///< (R5.9) Red Alert 3's statuses the engine does not have: all needed
 	std::vector<AsciiString> m_ra3StatusExclude;   ///< any rejects
+	std::vector<Int> m_conditions;                 ///< (R5.13) model conditions: all needed
+	std::vector<Int> m_conditionsExclude;          ///< any rejects
 };
 
 class WeaponEffect

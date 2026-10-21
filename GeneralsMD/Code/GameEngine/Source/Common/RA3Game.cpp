@@ -397,6 +397,25 @@ struct SoundHeard
 	AsciiString name;
 };
 std::vector<SoundHeard> g_heard;
+/// (R5.13) an object that jumps far in a frame: where from and to, and the code that moved it (return addresses:
+/// ~/tools/symbolize.sh) -- GGC_RA3_JUMPS=<distance> (1: 100)
+void objectJumped(const Object *obj, const Coord3D &from)
+{
+	void *frames[16] = {};
+	const USHORT n = CaptureStackBackTrace(1, 16, frames, nullptr);
+	const uintptr_t base = (uintptr_t)GetModuleHandle(nullptr);
+	char stack[16 * 20] = "";
+	for (USHORT i = 0; i < n; ++i)
+	{
+		char b[24];
+		snprintf(b, sizeof(b), " +%llx", (unsigned long long)((uintptr_t)frames[i] - base));
+		strncat(stack, b, sizeof(stack) - strlen(stack) - 1);
+	}
+	fprintf(stderr, "[ra3jump] frame %u %s %u from %.1f %.1f to %.1f %.1f:%s\n", TheGameLogic ? TheGameLogic->getFrame() : 0,
+	        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), from.x, from.y, obj->getPosition()->x, obj->getPosition()->y,
+	        stack);
+}
+
 /// (R5.12) Red Alert 3's audio events with nothing to play (empty in its data: a Multisound's part that is silent there too)
 std::set<std::string> g_silentAudio;
 std::map<std::pair<std::string, ObjectID>, UnsignedInt> g_heardLast;
@@ -461,14 +480,18 @@ struct Measure
 	Coord3D first, last;                    // where it was when the measurement began; last frame
 	Real lastAngle = 0;
 	bool haveLast = false;
-	Real moved = 0, topStep = 0;            // distance in the plane; the longest step of a frame
+	Real moved = 0, topStep = 0;            // distance in the plane; the top speed, a frame's (R5.13: over 10 frames going straight)
+	std::vector<Coord3D> trail;             // (R5.13) where it was the last 10 frames
+	std::vector<Real> trailTurn;            // and how far it turned each of them
 	UnsignedInt movingFrames = 0;
 	Real turned = 0, topTurn = 0;           // radians
 	UnsignedInt turningFrames = 0;
 	UnsignedInt lastShot[WEAPONSLOT_COUNT] = {};
 	std::vector<UnsignedInt> shots;         // logic frames of the shots (any weapon)
+	std::vector<UnsignedInt> slotShots[WEAPONSLOT_COUNT]; // (R5.13) and of each slot's
 	Real firstShotDistance = -1;
 	Real lastHealth = -1, damage = 0;       // the target's
+	std::vector<Real> hitAmounts;           // (R5.13) each hit's
 	unsigned hits = 0;
 	Int targetDied = -1;                    // frame (from the start) the target died
 };
@@ -738,7 +761,30 @@ void updateMeasures()
 			{
 				m.moved += step;
 				++m.movingFrames;
-				m.topStep = std::max(m.topStep, step);
+			}
+			// (R5.13) the top speed over 10 frames, from where it was then to where it is (a single frame's step jumps
+			// while it turns on the spot)
+			// (going straight: turning about a pivot behind its centre swings the centre round, faster than it drives)
+			Real frameTurn = angle - m.lastAngle;
+			while (frameTurn > PI)
+				frameTurn -= 2 * PI;
+			while (frameTurn < -PI)
+				frameTurn += 2 * PI;
+			m.trail.push_back(p);
+			m.trailTurn.push_back(fabsf(frameTurn));
+			if (m.trail.size() > 11)
+			{
+				m.trail.erase(m.trail.begin());
+				m.trailTurn.erase(m.trailTurn.begin());
+			}
+			Real turning = 0;
+			for (size_t k = 1; k < m.trailTurn.size(); ++k)
+				turning += m.trailTurn[k];
+			if (m.trail.size() == 11 && turning < PI / 180)
+			{
+				const Coord3D &then = m.trail.front();
+				const Real d = sqrtf((p.x - then.x) * (p.x - then.x) + (p.y - then.y) * (p.y - then.y));
+				m.topStep = std::max(m.topStep, d / 10);
 			}
 			Real turn = angle - m.lastAngle;
 			while (turn > PI)
@@ -773,13 +819,23 @@ void updateMeasures()
 						m.firstShotDistance = sqrtf((p.x - q->x) * (p.x - q->x) + (p.y - q->y) * (p.y - q->y));
 					}
 					m.shots.push_back(m.lastShot[k]);
+					m.slotShots[k].push_back(m.lastShot[k]);
 				}
+		// (R5.13) gone since the last frame (killed and removed at once, a ship that sinks at once): its last health was the hit
+		if (!target && m.target != INVALID_ID && m.targetDied < 0 && m.lastHealth > 0)
+		{
+			m.damage += m.lastHealth;
+			++m.hits;
+			m.lastHealth = 0;
+			m.targetDied = (Int)(frame - m.start);
+		}
 		if (target && m.targetDied < 0 && target->getBodyModule())
 		{
 			const Real h = target->isEffectivelyDead() ? 0 : target->getBodyModule()->getHealth();
 			if (m.lastHealth >= 0 && h < m.lastHealth - 0.001f)
 			{
 				m.damage += m.lastHealth - h;
+				m.hitAmounts.push_back(m.lastHealth - h);
 				++m.hits;
 			}
 			m.lastHealth = h;
@@ -821,7 +877,53 @@ void reportMeasure(const std::string &name, UnsignedInt t)
 	         m.turningFrames ? (m.turned * 180 / PI) / (m.turningFrames / fps) : 0.0f, m.topTurn * fps * 180 / PI,
 	         (unsigned)m.shots.size(), firstShot, m.firstShotDistance, m.shots.size() > 1 ? sumGap / (m.shots.size() - 1) : 0.0f,
 	         minGap, maxGap, m.hits, m.damage, m.targetDied);
-	fprintf(stderr, "[ra3measure] %s\n", line);
+	// (R5.13) each slot that fired more than once: its own intervals (several slots fire at once: the shots mix); the
+	// middle hit (a few small ones besides: a submarine's dummy shots that bring it up)
+	std::string slots;
+	if (!m.hitAmounts.empty())
+	{
+		std::vector<Real> sorted = m.hitAmounts;
+		std::sort(sorted.begin(), sorted.end());
+		char b[48];
+		snprintf(b, sizeof(b), " hit_median=%.2f", sorted[sorted.size() / 2]);
+		slots += b;
+		// (and how many hits of each size: several weapons, each its own)
+		std::vector<std::pair<int, Real>> sizes;     // count, amount
+		for (size_t i = 0; i < sorted.size();)
+		{
+			size_t j = i;
+			while (j < sorted.size() && sorted[j] - sorted[i] < 0.01f)
+				++j;
+			sizes.push_back(std::make_pair((int)(j - i), sorted[i]));
+			i = j;
+		}
+		std::sort(sizes.rbegin(), sizes.rend());
+		slots += " hits_by_amount=";
+		for (size_t i = 0; i < sizes.size() && i < 8; ++i)
+		{
+			snprintf(b, sizeof(b), "%s%.2f:%d", i ? "," : "", sizes[i].second, sizes[i].first);
+			slots += b;
+		}
+	}
+	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	{
+		const std::vector<UnsignedInt> &v = m.slotShots[k];
+		if (v.size() < 2)
+			continue;
+		Real lo = 0, hi = 0, sum = 0;
+		for (size_t i = 1; i < v.size(); ++i)
+		{
+			const Real gap = (v[i] - v[i - 1]) / fps;
+			lo = i == 1 ? gap : std::min(lo, gap);
+			hi = std::max(hi, gap);
+			sum += gap;
+		}
+		char b[160];
+		snprintf(b, sizeof(b), " slot%d_shots=%u slot%d_interval=%.3f slot%d_min_interval=%.3f slot%d_max_interval=%.3f", k,
+		         (unsigned)v.size(), k, sum / (v.size() - 1), k, lo, k, hi);
+		slots += b;
+	}
+	fprintf(stderr, "[ra3measure] %s%s\n", line, slots.c_str());
 	fflush(stderr);
 	scn("t=%u measured %s", t, name.c_str());
 }
@@ -1856,12 +1958,21 @@ void RA3Game::importAIData()
 	}
 }
 
+extern void (*TheObjectJumpWatch)(const Object *obj, const Coord3D &from);
+extern Real TheObjectJumpDistance;
+
 void RA3Game::importAudio()
 {
 	if (!TheSageAssetManager || !TheAudio)
 		return;
 	// (R5.12) which sounds are asked for: the scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1
 	TheAudioRequestObserver = &soundRequested;
+	// GGC_RA3_JUMPS=<distance>: objects that move further than that in a frame (1: 100)
+	if (const char *jumps = getenv("GGC_RA3_JUMPS"))
+	{
+		TheObjectJumpWatch = &objectJumped;
+		TheObjectJumpDistance = atof(jumps) > 1 ? (Real)atof(jumps) : 100.0f;
+	}
 	std::string ini;
 	unsigned events = 0, kept = 0, empty = 0;
 	for (const char *type : {"AudioEvent", "Multisound", "AmbientStream"})

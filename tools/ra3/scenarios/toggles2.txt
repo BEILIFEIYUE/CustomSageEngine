@@ -1,0 +1,115 @@
+# Toggle abilities, the rest (R5.13: every unit's abilities once): ToggleStatusSpecialAbilityUpdate as in toggles.txt.
+# The Javelin soldier's laser lock (USER_6, AttributeModifier_RadarLockVisionBonus, the RadarLock missiles), the Allied
+# engineer's medical tent (after 1 s unpacking: DEPLOYED, held in place, AttributeModifier_EngineerHealTent), the
+# Rocket Angel's lock-down gun (USER_6), the Japanese base defence's anti-air guns (WEAPONSET_TOGGLE_1; and the one of
+# its protocol, _S07), the Japanese ore collector's machine gun (WEAPONSTATE_ONE), the Tesla trooper's short circuit
+# (WEAPONSTATE_ONE, IMMOBILE, held, AttributeModifer_ShortCircut), the Soviet ore collector's armour
+# (SPECIAL_ARMOR_ACTIVE, AttributeModifier_ArmorUp), the Tesla tank's short circuit (as the trooper's), the Terror
+# drone's paralysing beam (WEAPON_UPGRADED_01 -> WEAPON_UPGRADED_02, USER_4); and back. A held unit (HELD) switches its
+# ability off again, and the Tesla trooper's short circuit stops the enemy vehicles beside him meanwhile.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn jv me AlliedAntiVehicleInfantry near start -400 -100 facing 0
+0: spawn ae me AlliedEngineer near start -400 -200 facing 0
+0: spawn ra me JapanAntiVehicleInfantryTech3 near start -400 -300 facing 0
+0: spawn bd me JapanBaseDefense near start -150 -100 facing 0
+0: spawn jm me JapanMiner near start -150 -300 facing 0
+0: spawn tt me SovietHeavyAntiVehicleInfantry near start -400 -400 facing 0
+0: spawn ev enemy AlliedAntiVehicleVehicleTech1 near tt 45 0 facing 180
+0: spawn sm me SovietMiner near start -150 -500 facing 0
+0: spawn td me SovietScoutVehicle near start -400 -500 facing 0
+0: spawn tk me SovietAntiVehicleVehicleTech2 near start -150 -650 facing 0
+0: spawn b7 me JapanBaseDefense_S07 near start 100 -100 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+5: expect jv weapon RA3_AlliedAntiVehicleInfantryMissileLauncher
+5: expect bd weapon RA3_JapanBaseDefenseGunGround
+5: expect td status WEAPON_UPGRADED_01
+5: expect td nostatus WEAPON_UPGRADED_02
+10: jv ability RA3_SpecialPower_RadarLock
+10: ae ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+10: ra ability RA3_SpecialPower_ToggleLockDownGun
+10: bd ability RA3_SpecialPower_JapanBaseDefenseTransform
+10: jm ability RA3_SpecialPower_ToggleDeployWeapon
+10: tt ability RA3_SpecialPower_ToggleShortCircuit
+10: sm ability RA3_SpecialPower_ToggleArmorUp
+10: td ability RA3_SpecialPower_ToggleBinaryWeapons
+10: tk ability RA3_SpecialPower_ToggleShortCircuit
+10: b7 ability RA3_SpecialPower_JapanBaseDefenseTransform
+every 30: report jv ae ra bd jm tt sm td ev tk b7
+12: expect jv status GENERIC_TOGGLE_STATE
+12: expect jv condition USER_6
+12: expect jv modified AttributeModifier_RadarLockVisionBonus
+12: expect jv weapon RA3_AlliedAntiVehicleInfantryMissileLauncher_RadarLock
+12: expect ra status GENERIC_TOGGLE_STATE
+12: expect ra condition USER_6
+12: expect ra weapon RA3_JapanAntiVehicleInfantryTech3LockDownGun
+12: expect bd status GENERIC_TOGGLE_STATE
+12: expect bd condition WEAPONSET_TOGGLE_1
+12: expect bd weapon RA3_JapanBaseDefenseGunAir
+12: expect jm status GENERIC_TOGGLE_STATE
+12: expect jm condition WEAPONSTATE_ONE
+12: expect jm weapon RA3_JapanMinerGun
+12: expect tt status GENERIC_TOGGLE_STATE
+12: expect tt status IMMOBILE
+12: expect tt condition WEAPONSTATE_ONE
+12: expect tt modified AttributeModifer_ShortCircut
+12: expect tt disabled HELD
+12: expect b7 status GENERIC_TOGGLE_STATE
+12: expect b7 condition WEAPONSET_TOGGLE_1
+12: expect tk status GENERIC_TOGGLE_STATE
+12: expect tk status IMMOBILE
+12: expect tk condition WEAPONSTATE_ONE
+12: expect tk modified AttributeModifer_ShortCircut
+12: expect sm status SPECIAL_ARMOR_ACTIVE
+12: expect sm condition WEAPONSTATE_ONE
+12: expect sm modified AttributeModifier_ArmorUp
+12: expect td status WEAPON_UPGRADED_02
+12: expect td nostatus WEAPON_UPGRADED_01
+12: expect td condition USER_4
+12: expect td modified AttributeModifier_TerrorDroneVisionBonus
+12: expect td weapon RA3_SovietScoutVehicleParalyzeWeapon
+# the short circuit: enemy vehicles within 50 stopped (EMP 1.1 s, again and again)
+40: expect ev disabled EMP
+100: expect ev disabled EMP
+# the engineer unpacks for 1 s
+45: expect ae status GENERIC_TOGGLE_STATE
+45: expect ae condition DEPLOYED
+45: expect ae disabled HELD
+45: expect ae modified AttributeModifier_EngineerHealTent
+# and back
+150: jv ability RA3_SpecialPower_RadarLock
+150: ae ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+150: ra ability RA3_SpecialPower_ToggleLockDownGun
+150: bd ability RA3_SpecialPower_JapanBaseDefenseTransform
+150: jm ability RA3_SpecialPower_ToggleDeployWeapon
+150: tt ability RA3_SpecialPower_ToggleShortCircuit
+150: sm ability RA3_SpecialPower_ToggleArmorUp
+150: td ability RA3_SpecialPower_ToggleBinaryWeapons
+150: tk ability RA3_SpecialPower_ToggleShortCircuit
+150: b7 ability RA3_SpecialPower_JapanBaseDefenseTransform
+# (packing up: the Rocket Angel 1 s, the base defence 2 s, the engineer 1 s)
+230: expect jv nostatus GENERIC_TOGGLE_STATE
+230: expect jv unmodified AttributeModifier_RadarLockVisionBonus
+230: expect jv weapon RA3_AlliedAntiVehicleInfantryMissileLauncher
+230: expect ae nostatus GENERIC_TOGGLE_STATE
+230: expect ae enabled
+230: expect ra nostatus GENERIC_TOGGLE_STATE
+230: expect ra weapon RA3_JapanAntiVehicleInfantryTech3MisslePods
+230: expect bd nostatus GENERIC_TOGGLE_STATE
+230: expect bd weapon RA3_JapanBaseDefenseGunGround
+230: expect jm nostatus GENERIC_TOGGLE_STATE
+230: expect tt nostatus IMMOBILE
+230: expect tt enabled
+230: expect tt unmodified AttributeModifer_ShortCircut
+230: expect ev enabled
+230: expect b7 nostatus GENERIC_TOGGLE_STATE
+230: expect tk nostatus IMMOBILE
+230: expect tk unmodified AttributeModifer_ShortCircut
+230: expect sm nostatus SPECIAL_ARMOR_ACTIVE
+230: expect sm unmodified AttributeModifier_ArmorUp
+230: expect td status WEAPON_UPGRADED_01
+230: expect td nostatus WEAPON_UPGRADED_02
+235: quit

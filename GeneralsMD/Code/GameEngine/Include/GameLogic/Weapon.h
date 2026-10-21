@@ -473,6 +473,7 @@ public:
 	const AudioEventRTS& getRA3FireSoundPerClip() const { return m_ra3FireSoundPerClip; }
 	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
 	Bool getRA3FiringLoopSoundStopsOnReload() const { return m_ra3FiringLoopSoundStopsOnReload; }
+	Bool isRA3ProjectileSelf() const { return m_ra3ProjectileSelf; }
 	const std::vector<Coord2D>& getScatterTargetsVector() const { return m_scatterTargets; }
 	const WeaponBonusSet* getExtraBonus() const { return m_extraBonus; }
 	Int getShotsPerBarrel() const { return m_shotsPerBarrel; }
@@ -609,6 +610,9 @@ private:
 	/// OpenCNC (Red Alert 3, R5.11): one without an AttackOffset goes where the weapon aims (the V4's MIRV: ten rockets onto
 	/// the target), each but the first with a scatter of its own (ScatterIndependently)
 	Bool m_ra3ScatterIndependently;
+	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
+	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)
+	Bool m_ra3ProjectileSelf;
 	/// OpenCNC (Red Alert 3, R5.12): its sound once a clip (the first shot of it: FireSoundPerClip, the conscript's
 	/// burst), and while it fires (FiringLoopSound, on during its reloads unless RA3FiringLoopSoundStopsOnReload)
 	AudioEventRTS m_ra3FireSoundPerClip;

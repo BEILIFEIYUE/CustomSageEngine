@@ -8,12 +8,15 @@ what a unit did in a scenario ("measure" commands: "[ra3measure] ..." lines).
     python units.py table   <facts.txt> [name ...]          the reference values, as a table
     python units.py bench   <facts.txt> <unit> [--target T] [--seconds S] [--out file]
                                                              a scenario that measures the unit
-    python units.py compare <facts.txt> <run.txt> [--target T]
+    python units.py compare <facts.txt> <run.txt> [--target T] [--sea]
                                                              expected against measured, per unit
+    python units.py coverage <facts.txt> [--all] [--strict]  every unit's abilities and the scenarios
+                                                             (tools/ra3/scenarios) that use them (R5.13)
 
-The bench scenario (map_mp_2_feasel1, open ground west of the first start position):
-  1. the unit and a target building of the enemy (default SovietPowerPlant: it does not shoot back)
-     a little outside the unit's range; the unit attacks it for S seconds (default 20);
+The bench scenario (map_mp_2_feasel1, the flat grass north of the first start position's bay; --sea: the sea
+west of it, for ships that go only on water, against a ship):
+  1. the unit and a target of the enemy (default SovietPowerPlant; it holds its fire) a little outside the
+     unit's range; the unit attacks it for S seconds (default 20);
   2. the unit drives 600 units north; then it turns round and drives back.
 Measured: the speed (top and average while moving), the turn rate, the interval between shots,
 the distance of the first shot, the damage per hit.
@@ -30,6 +33,7 @@ Expected values (R5.1; the rules are checked step by step in R5):
 """
 import argparse
 import json
+import os
 import re
 import sys
 
@@ -80,9 +84,15 @@ def available(w):
 def main_weapon(u):
     """the first weapon available from the start"""
     for w in u.get('weapons', []):
-        if available(w):
+        if available(w) or surfaced(u, w):
             return w['weapon']
     return None
+
+
+def surfaced(u, w):
+    """(R5.13) a submarine's weapon it fires surfaced: it comes up to fire (its weapon while submerged is a dummy that
+    only brings it up)"""
+    return 'SUBMARINE' in u.get('kind', '').split() and w['status'] == 'SURFACED' and not w['upgrade']
 
 
 def slot_weapons(u, anti):
@@ -96,7 +106,7 @@ def slot_weapons(u, anti):
         if key not in slots:
             slots[key] = []
             order.append(key)
-        if available(w) and anti in w['weapon']['anti'].split():
+        if (available(w) or surfaced(u, w)) and anti in w['weapon']['anti'].split():
             slots[key].append(w)
     out = []
     for key in order:
@@ -121,14 +131,14 @@ def cycle(w):
     return lo, hi
 
 
-def target_class(u):
-    """the class (RequiredAntiMask) a target falls in"""
+def target_class(u, sea=False):
+    """the class (RequiredAntiMask) a target falls in (sea: it is on the water)"""
     kind = (u or {}).get('kind', '').split()
     if 'STRUCTURE' in kind:
         return 'ANTI_STRUCTURE'
     if 'AIRCRAFT' in kind:
         return 'ANTI_AIRBORNE_VEHICLE'
-    return 'ANTI_GROUND'
+    return 'ANTI_WATER' if sea else 'ANTI_GROUND'
 
 
 def circle(u):
@@ -175,12 +185,28 @@ def cmd_bench(args):
     w = main_weapon(u)
     rng = w['range'] if w else 150
     s = args.seconds * 30
+    if args.sea:
+        # (R5.13) a ship that goes only on water: the sea west of the first start position, the target north of it
+        # (a ship of the enemy that holds its fire)
+        place = ['0: spawn a me %s at 330 1880 facing 90' % args.unit,
+                 '0: spawn t enemy %s near a 0 %d facing 270' % (args.target, int(rng + 60)),
+                 '0: t stance HOLD_FIRE']
+        where = 'the sea west of the first start position'
+    else:
+        # the flat grass north of the first start position's bay (R3.12: anchor); (R5.13) a unit that cannot move (a
+        # base defence): the target well in its range (the gap between the two at 80% of it)
+        tu = units.get(args.target)
+        dx = int(rng + 60) if u.get('speed') else int(0.8 * rng + circle(u) + circle(tu))
+        place = ['0: anchor at 1520 1980',
+                 '0: spawn a me %s near start -420 -140 facing 0' % args.unit,
+                 '0: spawn t enemy %s near a %d 0 facing 180' % (args.target, dx),
+                 '0: t stance HOLD_FIRE']
+        where = 'the flat grass north of the first start position\'s bay'
     lines = [
         '# bench for %s (tools/ra3/units.py bench): attacks %s for %d s, then drives 600 north and back' % (args.unit, args.target, args.seconds),
-        '# map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position)',
+        '# map: -ra3skirmish map_mp_2_feasel1 (%s)' % where,
         '',
-        '0: spawn a me %s near start -420 -140 facing 0' % args.unit,
-        '0: spawn t enemy %s near a %d 0 facing 180' % (args.target, int(rng + 60)),
+    ] + place + [
         '1: camera a',
         '10: measure a vs t',
         '10: a attack t',
@@ -216,7 +242,7 @@ def cmd_compare(args):
         if not u:
             print('%s: no reference values' % tmpl)
             continue
-        anti = target_class(target)
+        anti = target_class(target, getattr(args, 'sea', False))
         firing = slot_weapons(u, anti)
         w = firing[0] if firing else None
         print('== %s (%s)%s' % (tmpl, side_of(u), ', %d slots fire' % len(firing) if len(firing) > 1 else ''))
@@ -228,11 +254,29 @@ def cmd_compare(args):
             slow = sum(max(x['clip'], 1) / cycle(x)[1] for x in firing if cycle(x)[1] > 0)
             shots = int(fight['shots'])
             got = float(fight['interval']) if shots > 1 else None
+            # (R5.13) the target destroyed before the first clip was out and reloaded: no reload among the gaps
+            died = int(fight.get('target_died', -1))
+            if died >= 0 and w['clip'] > 1 and shots <= w['clip'] * len(firing):
+                got = None
             if len(firing) == 1 and w['clip'] > 1 and shots > w['clip']:
                 # (a clip: its shots close together, then the reload; the average over a part of a clip is off,
                 # so per shot = a whole clip's time, the shortest gaps and the longest one, over its size)
                 n = w['clip']
                 got = ((n - 1) * float(fight['min_interval']) + float(fight['max_interval'])) / n
+            same_slots = len(firing) > 1 and len(set(x['name'] for x in firing)) == 1
+            if same_slots:
+                # (R5.13) several slots with the same weapon (the Shogun's two turrets): one slot's own shots (the
+                # slot that fired most), as one weapon
+                per_slot = [(int(v), k[:-len('_shots')]) for k, v in fight.items() if k.startswith('slot') and k.endswith('_shots')]
+                if per_slot:
+                    n_shots, key = max(per_slot)
+                    n = max(w['clip'], 1)
+                    got = float(fight[key + '_interval'])
+                    if n > 1 and n_shots > n:
+                        got = ((n - 1) * float(fight[key + '_min_interval']) + float(fight[key + '_max_interval'])) / n
+                    elif n > 1:
+                        got = None
+                    fast, slow = n / cycle(w)[0], n / cycle(w)[1]
             rows.append(('shot interval (s)', (1 / fast, 1 / slow) if fast and slow else None, got))
             # (the range is measured between the bounding circles of the two, as in Zero Hour, whose code
             # SAGE keeps: the centre distance less both radii)
@@ -240,21 +284,33 @@ def cmd_compare(args):
             if gap >= 0:
                 gap -= circle(target) + circle(u)
             rows.append(('first shot gap (<= range)', w['range'], gap if float(fight['first_shot_distance']) >= 0 else None))
-            if len(firing) > 1:
-                # several slots: the damage per second they do together (the shots of different weapons mix)
-                dps = 0.0
+            # (R5.13) several slots with the same weapon (the Shogun's two turrets): per shot as one weapon
+            same = len(set(x['name'] for x in firing)) == 1
+            if len(firing) > 1 and not same:
+                # several slots with different weapons (R5.13): each weapon's hits their own size (the shots mix: a rate
+                # over 20 s is off by the bursts of the clips); every weapon's damage is among the sizes of the hits
+                # measured, and the frequent sizes are some weapon's (or two hits in one frame)
+                exps = []
                 for x in firing:
                     sc = scalar(armors, target['armor'], x.get('damage_type')) if target else None
-                    lo_x, hi_x = cycle(x)
-                    if sc is None or 'damage' not in x or lo_x + hi_x <= 0:
-                        dps = None
-                        break
-                    dps += max(x['clip'], 1) * 2 / (lo_x + hi_x) * x['damage'] * sc
-                first = int(fight['first_shot'])
-                seconds = (int(fight['frames']) - first) / 30.0 if first >= 0 else 0
-                rows.append(('damage per second', dps, float(fight['damage']) / seconds if seconds > 0 else None))
+                    if sc is not None and 'damage' in x:
+                        exps.append(x['damage'] * sc)
+                sizes = [(float(a), int(c)) for a, c in (e.split(':') for e in fight.get('hits_by_amount', '').split(',') if ':' in e)]
+                near = lambda a, e: abs(a - e) <= max(0.05 * e, 0.05)
+                if exps and sizes:
+                    common = [a for a, c in sizes if c >= 3]
+                    # (hits in one frame are one: of a weapon twice, or of two weapons)
+                    sums = exps + [e + f for i, e in enumerate(exps) for f in exps[i:]]
+                    ok = all(any(near(a, e) for a, _ in sizes) for e in exps) and \
+                        all(any(near(a, e) for e in sums) for a in common)
+                    rows.append(('damage per hit, each weapon', '/'.join('%.2f' % e for e in exps),
+                                 '/'.join('%.2f' % a for a, _ in sizes[:len(exps) + 1]), ok))
             sc = scalar(armors, target['armor'], w.get('damage_type')) if target else None
-            exp = w['damage'] * sc if sc is not None and 'damage' in w and len(firing) == 1 else None
+            exp = w['damage'] * sc if sc is not None and 'damage' in w and (len(firing) == 1 or same) else None
+            # (R5.13) the damage from the shooter (a shotgun) tapers off to taper_off at its radius: at the gap
+            # between the two (from the shooter's bounding circle, as the range)
+            if exp is not None and w.get('at_self') and w.get('radius') and w.get('taper_off', -1) >= 0 and gap >= 0:
+                exp = (w['damage'] - (w['damage'] - w['taper_off']) * min(gap, w['radius']) / w['radius']) * sc
             # (the last shot's damage may come after the measurement ends; shots that land in the same frame
             # are counted as one hit: then per shot)
             hits, shots = int(fight['hits']), int(fight['shots'])
@@ -263,14 +319,57 @@ def cmd_compare(args):
             if w.get('speed') and float(w['speed']) < 5000 and any(n == 'ProjectileNugget' for n in w.get('nuggets', [])) and hits:
                 count = hits
             per = float(fight['damage']) / count if count else None
-            if len(firing) == 1:
-                rows.append(('damage per shot', exp, per))
+            # (R5.13) a submarine: its dummy shots (that bring it up) do 1 now and then: the middle hit
+            if 'SUBMARINE' in u.get('kind', '').split() and 'hit_median' in fight:
+                per = float(fight['hit_median'])
+            # (R5.13) a sweep each shot starts (the Dolphin's sonar wave): its damage on top, per shot
+            sw = u.get('sweep')
+            starts = any(n in ('ActivateLinearDamageNugget', 'ActivateCircularDamageNugget') for n in w.get('nuggets', []))
+            if sw and starts and exp is not None and target:
+                sc_sw = scalar(armors, target['armor'], sw.get('damage_type'))
+                if sc_sw is not None:
+                    exp += sw['damage'] * sc_sw
+                    per = float(fight['damage']) / shots if shots else None
+            # (R5.13) shots that scatter and damage that tapers off: a shot that lands off the centre does less;
+            # the full damage is the most (and the hits to destroy the target the fewest)
+            scatters = w.get('scatter', 0) > 0 and w.get('radius', 0) > 0 and w.get('taper_off', -1) >= 0
+            if len(firing) == 1 or same:
+                died = int(fight.get('target_died', -1))
+                if died >= 0 and exp and target and target.get('health'):
+                    # (R5.13) the target destroyed: its last hit took only what was left; the hits it took instead
+                    least = float(-(-target['health'] // exp))
+                    # (several slots: their shots may land in the same frame, one hit as counted)
+                    several = len(firing) > 1
+                    if several:
+                        least = float(-(-target['health'] // (exp * len(firing))))
+                    note = ' (scatter: at least)' if scatters else ' (slots at once: at least)' if several else ''
+                    rows.append(('hits to destroy the target' + note, (least, 99.0) if note else least, float(count)))
+                else:
+                    rows.append(('damage per shot' + (' (scatter: at most)' if scatters else ''),
+                                 (0.0, exp) if scatters and exp is not None else exp, per))
         for drive in ms[1:3]:
-            rows.append(('top speed', u.get('speed'), float(drive['top_speed'])))
+            # (R5.13) an amphibious unit: its land or its water speed, whichever it drove at
+            got = float(drive['top_speed'])
+            exp = u.get('speed')
+            if u.get('speeds') and exp is not None:
+                exp = min(u['speeds'], key=lambda v: abs(v - got))
+            rows.append(('top speed', exp, got))
         if len(ms) > 2:
             turn = 180.0 / u['turn_time'] if u.get('turn_time') else None
-            rows.append(('top turn rate (deg/s)', turn, float(ms[2]['top_turn_rate'])))
-        for what, exp, got in rows:
+            got = float(ms[2]['top_turn_rate'])
+            # (R5.13) an amphibious unit: its land or its water locomotor's
+            if turn is not None and u.get('turn_times'):
+                rates = [180.0 / x for x in u['turn_times'] if x]
+                if rates:
+                    turn = min(rates, key=lambda v: abs(v - got))
+            rows.append(('top turn rate (deg/s)', turn, got))
+        for row in rows:
+            what, exp, got = row[:3]
+            if len(row) > 3:
+                # (worked out already)
+                worst = max(worst, 0 if row[3] else 1)
+                print('  %-28s expected %-10s measured %-10s %s' % (what, exp, got, 'ok' if row[3] else 'DIFFERS'))
+                continue
             if exp is None or got is None:
                 print('  %-28s expected %-10s measured %s' % (what, exp, got))
                 continue
@@ -290,6 +389,71 @@ def cmd_compare(args):
     return worst
 
 
+# (R5.13) abilities a scenario does not use by the "ability" command: what uses them, or where they belong
+OTHERWISE = {
+    'SpecialPower_PaintTargetTrigger': 'by its weapon, the target painter (modifiers)',
+    'SpecialPower_PaintTargetTrigger_HighTechnology': 'by its weapon, after an upgrade (R6)',
+    'SpecialPower_WeaponScrambler': 'by its weapon, the scrambler (scrambler)',
+    'SpecialPower_AthenaCannonTrigger': 'by its weapon, the cannon (the bench)',
+    'SpecialPower_JapanScoutInfantryAttachWeaponDummy': 'by its weapon, attaching (attach)',
+    'SpecialPower_PrimageDisguise': 'by itself, standing still (disguise)',
+    'SpecialPower_UnpackReplaceSelf': 'R6 (building)',
+    'SpecialPower_PackReplaceSelf': 'R6 (building)',
+    'SpecialPower_ConstructSovietBunker': 'R6 (building)',
+    'SpecialPowerVacuumBomb': 'R6 (super weapons)',
+    'SpecialPower_EjectPassengersUntargeted': 'R6 (the bombers of the protocols)',
+    'SpecialPowerCaptureControlPoint': 'not in skirmish (control points)',
+}
+
+
+def cmd_coverage(args):
+    """(R5.13) every unit's abilities, and the scenarios that use each ("<alias> ability <power>" for an alias
+    spawned as that unit)"""
+    import glob
+    units, _ = read_facts(args.facts)
+    used = {}  # (template, power) -> scenarios
+    for path in sorted(glob.glob(os.path.join(args.scenarios, '*.txt'))):
+        alias = {}
+        scenario = os.path.splitext(os.path.basename(path))[0]
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                line = line.split('#', 1)[0].strip()
+                m = re.match(r'^(?:\d+|every \d+|after \d+)\s*:\s*(.*)$', line)
+                if not m:
+                    continue
+                w = m.group(1).split()
+                if len(w) >= 4 and w[0] == 'spawn':
+                    alias[w[1]] = w[3].replace('RA3_', '')
+                elif len(w) >= 3 and w[1] == 'ability' and w[0] in alias:
+                    used.setdefault((alias[w[0]], w[2].replace('RA3_', '')), set()).add(scenario)
+                elif len(w) >= 4 and w[1] == 'voice' and w[2] == 'ability' and w[0] in alias:
+                    used.setdefault((alias[w[0]], w[3].replace('RA3_', '')), set()).add(scenario + ' (voice)')
+    total = covered = otherwise = 0
+    missing = []
+    for name in sorted(units):
+        abilities = units[name].get('abilities', [])
+        if not abilities:
+            continue
+        cells = []
+        for a in abilities:
+            total += 1
+            by = sorted(s for s in used.get((name, a), ()) if not s.endswith('(voice)'))
+            if by:
+                covered += 1
+                cells.append('%s (%s)' % (a, ', '.join(by)))
+            elif a in OTHERWISE:
+                otherwise += 1
+                cells.append('%s: %s' % (a, OTHERWISE[a]))
+            else:
+                missing.append((name, a))
+                cells.append('%s: NOT TESTED' % a)
+        if args.all or any(c.endswith('NOT TESTED') for c in cells):
+            print('%s (%s): %s' % (name, side_of(units[name]), '; '.join(cells)))
+    print('%d of %d abilities used by a scenario, %d otherwise (by a weapon, by itself) or later (R6), %d not tested'
+          % (covered, total, otherwise, len(missing)))
+    return 1 if missing and args.strict else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -301,16 +465,25 @@ def main():
     b.add_argument('unit')
     b.add_argument('--target', default='SovietPowerPlant')
     b.add_argument('--seconds', type=int, default=20)
+    b.add_argument('--sea', action='store_true', help='a ship that goes only on water: on the sea, against a ship')
     b.add_argument('--out')
     c = sub.add_parser('compare')
     c.add_argument('facts')
     c.add_argument('run')
     c.add_argument('--target', default='SovietPowerPlant')
+    c.add_argument('--sea', action='store_true', help='the target was on the water')
+    v = sub.add_parser('coverage', help='every unit\'s abilities and the scenarios that use them')
+    v.add_argument('facts')
+    v.add_argument('--scenarios', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'scenarios'))
+    v.add_argument('--all', action='store_true', help='also the units whose abilities are all used')
+    v.add_argument('--strict', action='store_true', help='exit 1 when one is not used')
     args = ap.parse_args()
     if args.cmd == 'table':
         cmd_table(args)
     elif args.cmd == 'bench':
         cmd_bench(args)
+    elif args.cmd == 'coverage':
+        sys.exit(cmd_coverage(args))
     else:
         sys.exit(cmd_compare(args))
 

@@ -147,10 +147,13 @@ public:
 	static Bool useLegacyForwardSpeedInCinematics();
 #endif
 
+	static Bool isRA3Mode();
 	static Bool useLegacyForwardSpeed()
 	{
 #if USE_RETAIL_PHYSICS_FORWARD_SPEED_DISCREPANCY()
-		return true;
+		// OpenCNC (Red Alert 3, R5.13): not in Red Alert 3 mode. The retail measure understates the forward speed on
+		// the diagonals, so units went up to sqrt(2) times their speed there; Red Alert 3's units keep it on every heading
+		return !isRA3Mode();
 #elif USE_RETAIL_PHYSICS_FORWARD_SPEED_DISCREPANCY_IN_CINEMATICS()
 		return useLegacyForwardSpeedInCinematics();
 #else

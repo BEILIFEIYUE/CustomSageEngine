@@ -321,6 +321,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3SpiderHoleUpdate", 32, 32), // Red Alert 3 the tank buster's hole (RA3SpiderHoleUpdate.h)
     ("RA3AudioLoopClientUpdate", 1024, 128), // Red Alert 3 sounds while the model is in some conditions (RA3SoundClientUpdate.h)
     ("RA3SoundSelectorClientUpdate", 128, 32), // Red Alert 3 other voices while the model is in some conditions (RA3SoundClientUpdate.h)
+    ("RA3SelfProjectileUpdate", 64, 32), // Red Alert 3 units flying themselves (the Sickle's leap) (RA3SelfProjectileUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

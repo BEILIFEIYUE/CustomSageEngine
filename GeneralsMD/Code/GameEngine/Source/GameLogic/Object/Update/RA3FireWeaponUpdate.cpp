@@ -24,8 +24,26 @@
 
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+
+//-------------------------------------------------------------------------------------------------
+/** (R5.13) disabled types by Red Alert 3's names (HELD) or the engine's (DISABLED_HELD) */
+static void parseDisabled(INI *ini, void *, void *store, const void *)
+{
+	DisabledMaskType &mask = *static_cast<DisabledMaskType *>(store);
+	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
+	{
+		AsciiString name("DISABLED_");
+		name.concat(token);
+		Int bit = DisabledMaskType::getSingleBitFromName(name.str());
+		if (bit < 0)
+			bit = DisabledMaskType::getSingleBitFromName(token);
+		if (bit >= 0)
+			mask.set(bit);
+	}
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -37,6 +55,9 @@ void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "InitialDelay", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_initialDelay ) },
 		{ "Interval",     INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_interval ) },
 		{ "OneShot",      INI::parseBool,                nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_oneShot ) },
+		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_requiredStatus ) },
+		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_forbiddenStatus ) },
+		{ "ActiveWhenDisabled", parseDisabled, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_activeWhenDisabled ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -61,6 +82,13 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
+	// (R5.13) only while it has the statuses it needs (looked at every frame till then)
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(obj, st.str()))
+			return UPDATE_SLEEP_NONE;
+	for (const AsciiString &st : d->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(obj, st.str()))
+			return UPDATE_SLEEP_NONE;
 	if (const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr)
 		TheWeaponStore->createAndFireTempWeapon(wt, obj, obj->getPosition());
 	if (d->m_oneShot)

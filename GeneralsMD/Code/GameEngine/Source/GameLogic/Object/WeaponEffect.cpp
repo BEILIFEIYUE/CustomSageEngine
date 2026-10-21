@@ -96,6 +96,12 @@ void WeaponObjectFilter::parse(INI *ini)
 			}
 			else if (strnicmp(name, "THING:", 6) == 0)
 				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
+			else if (strnicmp(name, "CONDITION:", 10) == 0)
+			{
+				const Int bit = ModelConditionFlags::getSingleBitFromName(name + 10);
+				if (bit >= 0)
+					(minus ? m_conditionsExclude : m_conditions).push_back(bit);
+			}
 			else
 			{
 				const Int bit = KindOfMaskType::getSingleBitFromName(name);
@@ -141,6 +147,23 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 	for (const AsciiString &st : m_ra3StatusExclude)
 		if (RA3WeaponStatuses::isOn(victim, st.str()))
 			return FALSE;
+	if (!m_conditions.empty() || !m_conditionsExclude.empty())
+	{
+		// (without a drawable it shows none)
+		const Drawable *d = victim->getDrawable();
+		if (!d && !m_conditions.empty())
+			return FALSE;
+		if (d)
+		{
+			const ModelConditionFlags &flags = d->getModelConditionFlags();
+			for (Int bit : m_conditions)
+				if (!flags.test(bit))
+					return FALSE;
+			for (Int bit : m_conditionsExclude)
+				if (flags.test(bit))
+					return FALSE;
+		}
+	}
 	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
 		return FALSE;
 	if (m_include.any())
@@ -248,9 +271,19 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	SimpleObjectIterator *iter = nullptr;
 	Object *victim;
 	Real distSqr;
+	// (R5.13) the damage of a weapon centred on its shooter (DamageDealtAtSelfPosition: the Peacekeeper's shotgun, the
+	// King Oni's blows) reaches as its range does, from the shooter's bounding circle to the victims' (a Peacekeeper at
+	// the end of its range, 150, reaches a building with its 155; from its centre it fell 2 short)
+	// The partition finds an object by the cells its footprint covers (a box: to its sides), but measures from its
+	// bounding circle (to the box's corners, further out): from a point, an object whose circle is in range but whose
+	// box is not is missed. A square building's corner is 41% further than its side: the search goes 100 further, the
+	// distance decides.
+	const Bool atSelf = source && !primaryVictim && hit.weapon && hit.weapon->getDamageDealtAtSelfPosition();
+	const Real SEARCH_MARGIN = 100.0f;
 	if (radius > 0.0f)
 	{
-		iter = ThePartitionManager->iterateObjectsInRange(pos, radius, FROM_BOUNDINGSPHERE_3D);   // as the engine's weapons
+		iter = atSelf ? ThePartitionManager->iterateObjectsInRange(source, radius + SEARCH_MARGIN, FROM_BOUNDINGSPHERE_2D)
+		              : ThePartitionManager->iterateObjectsInRange(pos, radius, FROM_BOUNDINGSPHERE_3D);   // as the engine's weapons
 		victim = iter->firstWithNumeric(&distSqr);
 	}
 	else
@@ -272,11 +305,32 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 		}
 	}
 	MemoryPoolObjectHolder hold(iter);
+	// (GGC_RA3_EFFECTS=2: who each effect reaches, and why not)
+	static const bool logVictims = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	if (logVictims)
+	{
+		fprintf(stderr, "[ra3effects] %s: radius %.1f from %s at %.1f %.1f%s, first %s\n", hit.weapon ? hit.weapon->getName().str() : "?", radius,
+		        atSelf ? "the shooter" : "the hit", pos->x, pos->y, primaryVictim ? " (a target)" : "", victim ? victim->getTemplate()->getName().str() : "none");
+		// (what is near, further)
+		SimpleObjectIterator *around = atSelf ? ThePartitionManager->iterateObjectsInRange(source, 400, FROM_BOUNDINGSPHERE_2D)
+		                                    : ThePartitionManager->iterateObjectsInRange(pos, 400, FROM_BOUNDINGSPHERE_3D);
+		MemoryPoolObjectHolder holdAround(around);
+		Real d2;
+		for (Object *o = around->firstWithNumeric(&d2); o; o = around->nextWithNumeric(&d2))
+			fprintf(stderr, "[ra3effects]   near: %s at %.1f (bounding circle %.1f, sphere %.1f)\n", o->getTemplate()->getName().str(), sqrtf(d2),
+			        o->getGeometryInfo().getBoundingCircleRadius(), o->getGeometryInfo().getBoundingSphereRadius());
+	}
 	for (; victim != nullptr; victim = iter ? iter->nextWithNumeric(&distSqr) : nullptr)
 	{
-		if (!weaponAffects(hit, source, victim, primaryVictim))
+		if (atSelf && distSqr > radius * radius)
 			continue;
-		if (!filter.matches(victim, source) || !inArc(source, victim, arc, arcInverted))
+		const Bool affects = weaponAffects(hit, source, victim, primaryVictim);
+		const Bool matches = affects && filter.matches(victim, source);
+		const Bool arcOk = matches && inArc(source, victim, arc, arcInverted);
+		if (logVictims)
+			fprintf(stderr, "[ra3effects]   %s %u at %.1f: %s\n", victim->getTemplate()->getName().str(), (unsigned)victim->getID(),
+			        sqrtf(distSqr), !affects ? "not affected (RadiusDamageAffects)" : !matches ? "filtered out" : !arcOk ? "outside the arc" : "reached");
+		if (!arcOk)
 			continue;
 		f(victim, sqrtf(distSqr), source, creditID, pos);
 	}
@@ -305,6 +359,7 @@ public:
 	Real m_maxHealthFraction = 0;   ///< (R5.10, StripMaxHealthPercentNugget) a part of the victim's full health instead of Amount
 	Real m_healShooter = 0;         ///< (R5.10, LeechHealthDamageNugget) the shooter heals this part of what it takes away
 	Bool m_notifyOnKill = FALSE;    ///< (R5.10, NotifyOwnerOnVictimDeath) the shooter's RA3KillListener hears of what it kills
+	Bool m_killShooter = FALSE;     ///< (R5.13, OnlyKillOwnerWhenTriggered) it kills the shooter instead (the Burst drone's bomb)
 	// LineDamage
 	Bool m_line = FALSE;
 	Real m_width = 0;         ///< the line's width
@@ -349,6 +404,7 @@ public:
 			{ "MaxHealthPercent", INI::parsePercentToReal,            nullptr,       offsetof( DamageEffect, m_maxHealthFraction ) },
 			{ "HealShooter", INI::parsePercentToReal,                 nullptr,       offsetof( DamageEffect, m_healShooter ) },
 			{ "NotifyOnKill", INI::parseBool,                         nullptr,       offsetof( DamageEffect, m_notifyOnKill ) },
+			{ "KillShooter", INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_killShooter ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -399,6 +455,13 @@ public:
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
+		if (m_killShooter)
+		{
+			Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
+			if (shooter && !shooter->isEffectivelyDead())
+				shooter->kill(m_damageType, m_deathType);
+			return;
+		}
 		if (m_line)
 		{
 			applyLine(hit);

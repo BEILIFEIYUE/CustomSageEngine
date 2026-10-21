@@ -24,6 +24,8 @@
 // on: TriggerStatus) and fires its special weapon once, if it has one (at the target, the place, or where it stands);
 // then packs (PackTime, busy at least BusyTime) and clears the statuses ExitClearStatus. Yuriko's psychic blast,
 // Natasha's pilot snipe, the war bear's roar (a weapon); the Imperial Warrior's banzai, the Shinobi's smoke bomb (none).
+// (R5.13) FaceTarget (the default): in range, it first turns to face a unit or a place it is aimed at (at most 3 s: the
+// Akula's ultra torpedoes go straight ahead); StartAbilityRange 0: its weapon's range.
 // (Red Alert 3's DominateEnemySpecialPower) DominateRadius: when it triggers, the objects within it that DominateFilter
 // takes become its owner's (the spy's bribe), DominatedFX on each.
 //
@@ -35,6 +37,7 @@
 //     PackTime = 0
 //     BusyTime = 200
 //     UnpackConditions = USER_1
+//     FaceTarget = No                                 ; (the carrier's EMP missile)
 //     TriggerSound = SOV_Sickle_MoveLeapMS
 //     TriggerStatus = UNATTACKABLE                    ; Red Alert 3's names (RA3WeaponStatuses), and the engine's
 //     ExitClearStatus = UNATTACKABLE
@@ -67,6 +70,7 @@ public:
 	UnsignedInt m_packTime = 0;
 	UnsignedInt m_busyTime = 0;
 	ModelConditionFlags m_unpackConditions;
+	Bool m_faceTarget = TRUE;           ///< (R5.13)
 	AsciiString m_triggerSound;
 	std::vector<AsciiString> m_triggerStatus;	///< on when it triggers
 	std::vector<AsciiString> m_exitClearStatus;	///< off when it is done
@@ -102,9 +106,11 @@ public:
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
 
 	virtual UpdateSleepTime update() override;
+	/// (R5.13) on while held in place (the Sickle in its leap packs up meanwhile)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
 private:
-	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK };
+	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE };
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;

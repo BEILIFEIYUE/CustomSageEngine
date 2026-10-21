@@ -216,6 +216,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
+	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3FireSoundPerClip",			INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FireSoundPerClip) },
 	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
 	{ "RA3FiringLoopSoundStopsOnReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSoundStopsOnReload) },
@@ -283,6 +284,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_aimDelta											= 0.0f;
 	m_scatterRadius									= 0.0f;
 	m_ra3ScatterIndependently = FALSE;
+	m_ra3ProjectileSelf = FALSE;
 	m_ra3FiringLoopSoundStopsOnReload = FALSE;
 	m_scatterTargetScalar						= 0.0f;
 	m_shockWaveAmount								= 0.0f;
@@ -521,8 +523,15 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 				at.y = aim->y + r * Sin(a);
 			}
 		}
-		Real waterZ = 0.0f;
-		at.z = TheTerrainLogic->isUnderwater(at.x, at.y, &waterZ) ? waterZ : TheTerrainLogic->getGroundHeight(at.x, at.y);
+		Real waterZ = 0.0f, seaZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater(at.x, at.y, &waterZ))
+			at.z = waterZ;
+		// (R5.13) one sent ahead from the sea, to a place beyond its edge (or the map's): along the sea's surface (the
+		// Akula's ultra torpedoes, 5000 ahead: from a submarine under the surface they would pass under the ships)
+		else if ((p.m_x != 0.0f || p.m_y != 0.0f) && TheTerrainLogic->isUnderwater(src->x, src->y, &seaZ))
+			at.z = seaZ;
+		else
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 		ProjectileUpdateInterface *pui = nullptr;
 		for (BehaviorModule **u = projectile->getBehaviorModules(); *u; ++u)
 			if ((pui = (*u)->getProjectileUpdateInterface()) != nullptr)
@@ -1209,6 +1218,12 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		//we expect!
 		// srj sez: we should actually fire at the layer the victim is on, if possible, in case it is on a bridge...
 		projectileDestination.z = TheTerrainLogic->getLayerHeight( projectileDestination.x, projectileDestination.y, targetLayer );
+		// OpenCNC (Red Alert 3, R5.13): over the sea, at its surface (where what floats is, and where a shell goes off:
+		// Object::getHeightAboveTerrain); at the sea floor the shell would hit the water halfway and never reach a ship
+		Real waterZ;
+		if( TheGlobalData->m_ra3Only && targetLayer == LAYER_GROUND &&
+		    TheTerrainLogic->isUnderwater( projectileDestination.x, projectileDestination.y, &waterZ ) && waterZ > projectileDestination.z )
+			projectileDestination.z = waterZ;
 	}
 
 	if (getProjectileTemplate() == nullptr || isProjectileDetonation)

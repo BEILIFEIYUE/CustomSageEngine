@@ -59,7 +59,8 @@ SpecialAbility::~SpecialAbility()
 // ------------------------------------------------------------------------------------------------
 void SpecialAbility::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (getObject()->isDisabled())
+	// (OpenCNC, R5.13: Red Alert 3's are used while held in place, SpecialPowerModule::isBlockedByDisabled)
+	if (isBlockedByDisabled())
 		return;
 
 	// sanity
@@ -74,7 +75,8 @@ void SpecialAbility::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, U
 // ------------------------------------------------------------------------------------------------
 void SpecialAbility::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (getObject()->isDisabled())
+	// (OpenCNC, R5.13: Red Alert 3's are used while held in place, SpecialPowerModule::isBlockedByDisabled)
+	if (isBlockedByDisabled())
 		return;
 
 	if (!obj)
@@ -89,7 +91,8 @@ void SpecialAbility::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOpt
 // ------------------------------------------------------------------------------------------------
 void SpecialAbility::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (getObject()->isDisabled())
+	// (OpenCNC, R5.13: Red Alert 3's are used while held in place, SpecialPowerModule::isBlockedByDisabled)
+	if (isBlockedByDisabled())
 		return;
 
 	// call the base class action cause we are *EXTENDING* functionality

@@ -1,0 +1,58 @@
+# Abilities on the sea (R5.13: every unit's abilities once). The Dreadnought's rapid launch (a toggle: USER_6,
+# AttributeModifier_RapidLaunch; it loses 50 health a second meanwhile: LoseHealthUpdate), the Tsunami tank's nano armor
+# on the water (its naval form), the Dolphin's jump (ProjectileSelf: it leaps to the place), the Yari mini-sub's last
+# dive (ProjectileSelf at a ship: it rams it, both take the blow), the Aircraft carrier's EMP missile (the ship it lands
+# by is disabled), the Akula's ultra torpedoes (two at once, straight ahead); the ore collectors' toggles on the water
+# (their naval forms).
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position: x 270..420, y 1830..2580); without
+#   graphics: -headless -noFPSLimit.
+
+0: spawn dn me SovietAntiStructureShip at 340 1880 facing 90
+0: spawn tn me JapanAntiVehicleVehicleTech1_Naval at 290 2010 facing 90
+0: spawn dp me AlliedAntiNavalScout at 390 2010 facing 90
+0: spawn yr me JapanNavyScoutShip at 330 2150 facing 90
+0: spawn et enemy JapanAntiVehicleShip at 330 2330 facing 270
+0: spawn ac me SovietAntiNavyShipTech2 at 290 2570 facing 270
+0: spawn cv me AlliedAntiStructureShip at 380 2560 facing 270
+0: spawn jm me JapanMiner_Naval at 400 1900 facing 90
+0: spawn sm me SovietMiner_Naval at 290 1900 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+5: tn health 50
+every 30: report dn tn dp yr et ac cv jm sm
+10: dn ability RA3_SpecialPower_ToggleRapidLaunch
+10: jm ability RA3_SpecialPower_ToggleDeployWeapon
+10: sm ability RA3_SpecialPower_ToggleArmorUp
+10: tn ability RA3_SpecialPower_ToggleEnergizedArmor
+10: measure dp
+10: dp ability RA3_SpecialPower_TriggerJump near dp 0 150
+10: yr ability RA3_SpecialPower_KamikazeAttack et
+12: expect dn status GENERIC_TOGGLE_STATE
+12: expect dn condition USER_6
+12: expect dn modified AttributeModifier_RapidLaunch
+12: expect tn status GENERIC_TOGGLE_STATE
+12: expect jm weapon RA3_JapanMinerGun
+12: expect sm status SPECIAL_ARMOR_ACTIVE
+12: expect sm modified AttributeModifier_ArmorUp
+# 1500 less 50 a second
+72: expect dn health < 1420
+72: expect dn health > 1380
+72: expect tn health > 120
+# the Dolphin's leap
+60: measure dp report
+60: expect dp displacement > 100
+60: expect dp water
+# the Yari: gone, the ship hurt
+100: expect yr dead
+100: expect et health = 700
+# the EMP missile (150 around where it lands: the Akula 240 away is not hit)
+120: dn ability RA3_SpecialPower_ToggleRapidLaunch
+120: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle et
+240: expect et disabled EMP
+240: expect ac enabled
+# the ultra torpedoes
+# (the Yari took 500: 700 left; the Akula turns to it first)
+245: expect et health = 700
+250: ac ability RA3_SpecialPower_SuperTorpedos et
+360: expect et health < 700
+365: quit

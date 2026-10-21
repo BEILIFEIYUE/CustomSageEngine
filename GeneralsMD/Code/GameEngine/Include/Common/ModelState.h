@@ -247,6 +247,18 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_DEATH_5,
 	MODELCONDITION_DEATH_9,
 	MODELCONDITION_DEATH_10,
+	MODELCONDITION_WEAPONSTATE_ONE,	///< OpenCNC (Red Alert 3, R5.13): a toggle's other weapon state (the ore collectors', the Tesla
+	MODELCONDITION_WEAPONSTATE_TWO,	///< trooper's short circuit, the Hydrofoil's scrambler): the model shows it
+	MODELCONDITION_WEAPONSET_TOGGLE_1,	///< (the Japanese base defence's anti-air guns)
+	MODELCONDITION_SHRINK_EFFECT,	///< OpenCNC (Red Alert 3, R5.13): what attribute modifiers set (the Shrink ray's: shots scatter
+	MODELCONDITION_TAKING_OFF,	///< against it, ScatterRadiusVsType; the transformers' animation; ...), for the models and the filters
+	MODELCONDITION_USER_10,
+	MODELCONDITION_BEING_MAULED,
+	MODELCONDITION_SUPPRESSED,
+	MODELCONDITION_COVER,
+	MODELCONDITION_IRONCURTAIN,
+	MODELCONDITION_HIGH_TECH_EFFECT,
+	MODELCONDITION_AIR_POWER_EFFECT,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

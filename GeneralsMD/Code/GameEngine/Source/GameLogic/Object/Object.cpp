@@ -1888,12 +1888,22 @@ void Object::reactToTurretChange( WhichTurretType turret, Real oldRotation, Real
 
 //-------------------------------------------------------------------------------------------------
 //DECLARE_PERF_TIMER(Object_reactToTransformChange)
+// OpenCNC (R5.13): told when an object jumps far in a frame (GGC_RA3_JUMPS=1: who moved it, in the log)
+void (*TheObjectJumpWatch)(const Object *obj, const Coord3D &from) = nullptr;
+Real TheObjectJumpDistance = 100.0f;
+
 void Object::reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPos, Real oldAngle)
 {
 	//USE_PERF_TIMER(Object_reactToTransformChange)
 	if(_isnan(getPosition()->x) || _isnan(getPosition()->y) || _isnan(getPosition()->z)) {
 		DEBUG_CRASH(("Object pos is nan."));
 		TheGameLogic->destroyObject(this);
+	}
+	if (TheObjectJumpWatch && oldPos && (oldPos->x != 0 || oldPos->y != 0))
+	{
+		const Real dx = getPosition()->x - oldPos->x, dy = getPosition()->y - oldPos->y;
+		if (dx * dx + dy * dy > TheObjectJumpDistance * TheObjectJumpDistance)
+			TheObjectJumpWatch(this, *oldPos);
 	}
 	if (m_drawable)
 	{

@@ -27,12 +27,18 @@
 //     InitialDelay = 100      ; ms (FireDelay)
 //     Interval = 67           ; ms (FireInterval, or the weapon's firing and cool-down; at least 1/15 s)
 //     OneShot = No
+//     (RequiredStatus = GENERIC_TOGGLE_STATE)  (ForbiddenStatus = ...)  (ActiveWhenDisabled = HELD)
 //   End
+// (R5.13) Its ObjectStatusValidation: it fires only while the object has every RequiredStatus (Red Alert 3's names,
+// RA3WeaponStatuses: the Tesla trooper's short circuit, while his toggle is on) and none of the ForbiddenStatus;
+// ActiveWhenDisabled: it goes on while disabled so (HELD: the trooper keeps still meanwhile), else not.
 // ---------------------------------------------------------------------------
 
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+
+#include <vector>
 
 //-------------------------------------------------------------------------------------------------
 class RA3FireWeaponUpdateModuleData : public UpdateModuleData
@@ -42,8 +48,11 @@ public:
 	UnsignedInt m_initialDelay;   ///< logic frames
 	UnsignedInt m_interval;       ///< logic frames
 	Bool m_oneShot;
+	std::vector<AsciiString> m_requiredStatus;     ///< (R5.13)
+	std::vector<AsciiString> m_forbiddenStatus;
+	DisabledMaskType m_activeWhenDisabled;
 
-	RA3FireWeaponUpdateModuleData() : m_initialDelay(0), m_interval(2), m_oneShot(FALSE) {}
+	RA3FireWeaponUpdateModuleData() : m_initialDelay(0), m_interval(2), m_oneShot(FALSE), m_activeWhenDisabled(DISABLEDMASK_NONE) {}
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -59,4 +68,6 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+	/// (R5.13) firing while disabled so (ActiveWhenDisabled: the Tesla trooper held in his short circuit)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return getRA3FireWeaponUpdateModuleData()->m_activeWhenDisabled; }
 };

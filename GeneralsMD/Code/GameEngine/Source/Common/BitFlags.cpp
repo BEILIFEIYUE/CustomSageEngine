@@ -187,6 +187,18 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"DEATH_5",
 	"DEATH_9",
 	"DEATH_10",
+	"WEAPONSTATE_ONE",
+	"WEAPONSTATE_TWO",
+	"WEAPONSET_TOGGLE_1",
+	"SHRINK_EFFECT",
+	"TAKING_OFF",
+	"USER_10",
+	"BEING_MAULED",
+	"SUPPRESSED",
+	"COVER",
+	"IRONCURTAIN",
+	"HIGH_TECH_EFFECT",
+	"AIR_POWER_EFFECT",
 
 	nullptr
 };

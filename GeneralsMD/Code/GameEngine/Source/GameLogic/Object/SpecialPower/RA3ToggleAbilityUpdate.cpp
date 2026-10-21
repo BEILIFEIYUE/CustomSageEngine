@@ -27,6 +27,7 @@
 #include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
+#include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
@@ -58,6 +59,17 @@ void parseState(INI *ini, void *, void *store, const void *)
 			st.modifier = token + 9;
 		else if (strnicmp(token, "SOUND:", 6) == 0)
 			st.sound = token + 6;
+		else if (strnicmp(token, "DISABLED:", 9) == 0)
+		{
+			// (Red Alert 3's names: HELD; the engine's: DISABLED_HELD)
+			AsciiString name("DISABLED_");
+			name.concat(token + 9);
+			Int bit = DisabledMaskType::getSingleBitFromName(name.str());
+			if (bit < 0)
+				bit = DisabledMaskType::getSingleBitFromName(token + 9);
+			if (bit >= 0)
+				st.disabled.push_back(bit);
+		}
 		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
 		{
 			AsciiString set("SET_");
@@ -80,6 +92,8 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_specialPowerTemplate) },
 		{ "State", parseState, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_states) },
 		{ "TriggerModifier", INI::parseAsciiString, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_triggerModifier) },
+		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_unpackFrames) },
+		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_packFrames) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -87,7 +101,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3ToggleAbilityUpdate::RA3ToggleAbilityUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_state(0)
+	: SpecialPowerUpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -144,6 +158,48 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
 			else
 				pool->remove(st.modifier);
 		}
+	for (Int type : st.disabled)
+	{
+		if (on)
+			obj->setDisabled((DisabledType)type);
+		else
+			obj->clearDisabled((DisabledType)type);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Leaves its state for the next one: its statuses... and the sound of entering it. */
+//-------------------------------------------------------------------------------------------------
+void RA3ToggleAbilityUpdate::switchTo( Int next )
+{
+	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
+	applyState(m_state, FALSE);
+	m_state = next;
+	applyState(m_state, TRUE);
+	const AsciiString &sound = d->m_states[m_state].sound;
+	if (sound.isNotEmpty() && TheAudio)
+	{
+		AudioEventRTS ev(sound);
+		ev.setObjectID(getObject()->getID());
+		TheAudio->addAudioEvent(&ev);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R5.13) unpacked or packed up: on to the state it was switching to */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ToggleAbilityUpdate::update()
+{
+	if (m_pending < 0)
+		return UPDATE_SLEEP_FOREVER;
+	if (TheGameLogic->getFrame() < m_pendingFrame)
+		return UPDATE_SLEEP(m_pendingFrame - TheGameLogic->getFrame());
+	Object *obj = getObject();
+	obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
+	const Int next = m_pending;
+	m_pending = -1;
+	switchTo(next);
+	return UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -162,6 +218,9 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || d->m_states.empty())
 		return FALSE;
+	// (R5.13) still unpacking or packing up
+	if (m_pending >= 0)
+		return FALSE;
 	// (a state whose locomotors cannot be where it is: a Sea-wing over land stays in the air)
 	const Int next = (m_state + 1) % (Int)d->m_states.size();
 	const Int nextSet = d->m_states[next].locomotorSet >= 0 ? d->m_states[next].locomotorSet
@@ -170,19 +229,20 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 		if (const AIUpdateInterface *ai = getObject()->getAI())
 			if (!ai->ra3LocomotorSetWorksHere((LocomotorSetType)nextSet))
 				return FALSE;
-	applyState(m_state, FALSE);
-	m_state = next;
-	applyState(m_state, TRUE);
+	// (R5.13) unpacking to a state but the first, packing up back to it: the state when that is done (update)
+	const UnsignedInt delay = next == 0 ? d->m_packFrames : d->m_unpackFrames;
+	if (delay > 0)
+	{
+		m_pending = next;
+		m_pendingFrame = TheGameLogic->getFrame() + delay;
+		getObject()->setModelConditionState(next == 0 ? MODELCONDITION_PACKING : MODELCONDITION_UNPACKING);
+		setWakeFrame(getObject(), UPDATE_SLEEP(delay));
+	}
+	else
+		switchTo(next);
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier);
-	const AsciiString &sound = d->m_states[m_state].sound;
-	if (sound.isNotEmpty() && TheAudio)
-	{
-		AudioEventRTS ev(sound);
-		ev.setObjectID(getObject()->getID());
-		TheAudio->addAudioEvent(&ev);
-	}
 	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
 	return TRUE;
@@ -193,20 +253,28 @@ void RA3ToggleAbilityUpdate::crc( Xfer *xfer )
 {
 	SpecialPowerUpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
+	xfer->xferInt( &m_pending );
+	xfer->xferUnsignedInt( &m_pendingFrame );
 }
 
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the state */
+	* 1: Initial version: the state
+	* 2: (R5.13) the state it is unpacking / packing to, and when */
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
 	xfer->xferInt( &m_state );
+	if (version >= 2)
+	{
+		xfer->xferInt( &m_pending );
+		xfer->xferUnsignedInt( &m_pendingFrame );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

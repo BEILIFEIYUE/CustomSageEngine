@@ -695,6 +695,12 @@ UpdateSleepTime DumbProjectileBehavior::update()
 
 	//Otherwise, continue to force the flight path
 	Coord3D flightStep = m_flightPath[m_currentFlightPathStep];
+	// OpenCNC (Red Alert 3, R5.13): one sent at a place over the sea runs along its surface, not under it (the Akula's
+	// ultra torpedoes from under the surface: they hit the ships on their way)
+	Real seaZ;
+	if (TheGlobalData->m_ra3Only && m_victimID == INVALID_ID && TheTerrainLogic->isUnderwater(flightStep.x, flightStep.y, &seaZ) &&
+	    flightStep.z < seaZ)
+		flightStep.z = seaZ;
 
 	if (d->m_orientToFlightPath && (!d->m_tumbleRandomly) )
   {

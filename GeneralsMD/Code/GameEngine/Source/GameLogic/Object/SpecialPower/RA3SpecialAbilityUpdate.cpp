@@ -28,6 +28,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -61,6 +62,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packTime) },
 		{ "BusyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyTime) },
 		{ "UnpackConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackConditions) },
+		{ "FaceTarget", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_faceTarget) },
 		{ "TriggerSound", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerSound) },
 		{ "TriggerStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerStatus) },
 		{ "ExitClearStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatus) },
@@ -186,9 +188,10 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_FOREVER;
 		}
 		const Real dx = aim.x - obj->getPosition()->x, dy = aim.y - obj->getPosition()->y;
-		// (no StartAbilityRange: its weapon's range, a little inside it; the burst drone's 80)
+		// (no StartAbilityRange, or 0: its weapon's range, a little inside it; the burst drone's 80, the Akula's ultra
+		// torpedoes from anywhere)
 		Real range = d->m_startAbilityRange;
-		if (range >= 1000000.0f && d->m_weapon && m_target != INVALID_ID)
+		if ((range >= 1000000.0f || range <= 0.0f) && d->m_weapon && m_target != INVALID_ID)
 			range = d->m_weapon->getUnmodifiedAttackRange() * 0.9f;
 		if (logAbility() && now % 15 == 0)
 			fprintf(stderr, "[ra3ability] frame %u %s: %.1f from it, range %.1f, moving %d\n", now, obj->getTemplate()->getName().str(),
@@ -215,6 +218,36 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (m_moving && obj->getAI())
 			obj->getAI()->aiIdle(CMD_FROM_AI);
 		m_moving = FALSE;
+		// (R5.13) turning to face what it is aimed at first (at most 3 s)
+		if (d->m_faceTarget && (m_atPos || m_target != INVALID_ID) && obj->getAI())
+		{
+			m_state = STATE_FACE;
+			m_stateEnd = now + 3 * LOGICFRAMES_PER_SECOND;
+			obj->getAI()->aiFacePosition(&aim, CMD_FROM_AI);
+		}
+		else
+		{
+			obj->setModelConditionFlags(d->m_unpackConditions);
+			m_state = STATE_UNPACK;
+			m_stateEnd = now + d->m_unpackTime;
+		}
+	}
+	if (m_state == STATE_FACE)
+	{
+		if (!aimPoint(aim))
+		{
+			finish();
+			return UPDATE_SLEEP_FOREVER;
+		}
+		Real off = atan2f(aim.y - obj->getPosition()->y, aim.x - obj->getPosition()->x) - obj->getOrientation();
+		while (off > PI)
+			off -= 2 * PI;
+		while (off < -PI)
+			off += 2 * PI;
+		if (fabsf(off) > PI / 36 && now < m_stateEnd)
+			return UPDATE_SLEEP_NONE;
+		if (obj->getAI())
+			obj->getAI()->aiIdle(CMD_FROM_AI);
 		obj->setModelConditionFlags(d->m_unpackConditions);
 		m_state = STATE_UNPACK;
 		m_stateEnd = now + d->m_unpackTime;
@@ -250,7 +283,14 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					FXList::doFXObj(d->m_dominatedFX, o);
 			}
 		}
-		if (d->m_weapon)
+		// (R5.13) a weapon whose projectile is the object itself (ProjectileSelf: the Sickle's leap): it flies there
+		RA3SelfProjectileUpdate *self = d->m_weapon && d->m_weapon->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+		if (self)
+		{
+			aimPoint(aim);
+			self->launch(d->m_weapon, target, aim);
+		}
+		else if (d->m_weapon)
 		{
 			// (at a unit: whatever the weapon's own range, measured here in 2D; the burst drone hovers at 130, its
 			// weapon reaches 80)

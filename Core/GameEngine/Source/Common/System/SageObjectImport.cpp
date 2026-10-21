@@ -343,7 +343,7 @@ private:
 	std::string nuggetFilter(const TokenObject &n);
 	std::string fxList(const Asset &fx);
 	std::string projectile(const Asset &go);
-	float projectileSpeed(const Asset &go);
+	float projectileSpeed(const Asset &go, float distance = 300.0f);
 	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
 	std::string modelDraw(const TokenObject &t);
 	std::string sounds(const TokenObject &t);
@@ -617,6 +617,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 				e += "    HealShooter = " + num(n.getFloat("PercentDamageToHeal", 1) * 100) + "%\n";
 			if (n.getBool("NotifyOwnerOnVictimDeath"))
 				e += "    NotifyOnKill = Yes\n";
+			// (R5.13) it kills the shooter, nothing else (the Burst drone's self destruction, 3 s after: DelayTimeSeconds)
+			if (n.getBool("OnlyKillOwnerWhenTriggered"))
+				e += "    KillShooter = Yes\n";
 			for (const TokenObject &sd : n.list("DamageScalarDetails"))
 			{
 				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
@@ -926,7 +929,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (speed <= 0)
 		speed = (t.getFloat("MinWeaponSpeed", 99999) + t.getFloat("MaxWeaponSpeed", 99999)) / 2;
 	if (const Asset *pr = projectileAsset)
-		if (const float own = projectileSpeed(*pr))
+		if (const float own = projectileSpeed(*pr, std::min(std::max(t.getFloat("AttackRange"), 100.0f), 300.0f)))
 			speed = own;
 	s += "  WeaponSpeed = " + num(speed > 0 ? speed : 99999) + "\n";
 	if (t.getBool("ScaleWeaponSpeed") && t.has("MinWeaponSpeed"))
@@ -944,6 +947,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
 	if (t.getBool("DamageDealtAtSelfPosition"))
 		s += "  DamageDealtAtSelfPosition = Yes\n";
+	// (R5.13) the shooter itself is the projectile (its BezierProjectile flies it: RA3SelfProjectileUpdate)
+	if (t.getBool("ProjectileSelf"))
+		s += "  RA3ProjectileSelf = Yes\n";
 	// (R5.4) shots land anywhere within ScatterRadius of the target; ScatterRadiusVsType: another radius against
 	// the objects its filter takes
 	if (t.getFloat("ScatterRadius") > 0)
@@ -954,7 +960,24 @@ std::string Importer::weapon(const Asset &w, int depth)
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");
-		s += "  ScatterRadiusVsType = " + num(sv.getFloat("Radius")) + " " + (f.valid() ? objectFilter(f) : std::string("ALL")) + "\n";
+		// (R5.13) only against objects in these model conditions (ScatterableWeapon: 70 against what the Shrink ray
+		// shrank, SHRINK_EFFECT); one the engine does not have: never
+		bool known = true;
+		const std::string need = conditionNames(sv, "RequiredModelConditions", &known);
+		if (!known)
+			continue;
+		std::string conditions;
+		for (size_t a = 0, b; a < need.size(); a = b)
+		{
+			while (a < need.size() && need[a] == ' ')
+				++a;
+			b = need.find(' ', a);
+			if (b == std::string::npos)
+				b = need.size();
+			if (b > a)
+				conditions += " +CONDITION:" + need.substr(a, b - a);
+		}
+		s += "  ScatterRadiusVsType = " + num(sv.getFloat("Radius")) + " " + (f.valid() ? objectFilter(f) : std::string("ALL")) + conditions + "\n";
 	}
 	// Firing (R5.2): every shot takes FiringDuration, then CoolDownDelayBetweenShots before the next one of the
 	// clip; after the last shot of a clip its FiringDuration, then ClipReloadTime. Each a random time between
@@ -1195,7 +1218,7 @@ const float RA3_VELOCITY_SCALE = 5.0f;
 
 /// a projectile's own speed (distance a second), when its module moves it (ProjectileUpdate); else 0 (BezierProjectile
 /// flies at the firing weapon's speed)
-float Importer::projectileSpeed(const Asset &go)
+float Importer::projectileSpeed(const Asset &go, float distance)
 {
 	for (const TokenObject &m : TokenObject::root(go).list("Behaviors"))
 	{
@@ -1203,7 +1226,23 @@ float Importer::projectileSpeed(const Asset &go)
 			continue;
 		const TokenObject move = m.object("Movement");
 		if (move.isType("ProjectileMoveInStraightLine"))
-			return move.getFloat("MuzzleVelocity") * RA3_LOGIC_FPS;
+		{
+			// (R5.13) one that speeds up (Acceleration, up to TerminalVelocity: the Akula's ultra torpedoes, from 0.01):
+			// the mean speed over that distance (the engine's projectiles fly at one speed)
+			const float v0 = move.getFloat("MuzzleVelocity"), a = move.getFloat("Acceleration");
+			if (a <= 0 || distance <= 0)
+				return v0 * RA3_LOGIC_FPS;
+			const float top = move.getFloat("TerminalVelocity", 1e9f);
+			float v = v0, d = 0;
+			int frames = 0;
+			while (d < distance && frames < 10000)
+			{
+				v = std::min(v + a, top);
+				d += v;
+				++frames;
+			}
+			return distance / frames * RA3_LOGIC_FPS;
+		}
 		if (move.isType("ProjectileMoveToGround"))     // falls from InitialSpeed with Acceleration up to TerminalVelocity
 		{
 			const float v = move.getFloat("TerminalVelocity", move.getFloat("InitialSpeed"));
@@ -1556,7 +1595,9 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 	s += "  RollDamping = " + num(f(156)) + "\n";
 	s += "  ForwardAccelerationPitchFactor = " + num(f(184)) + "\n";
 	s += "  LateralAccelerationRollFactor = " + num(f(188)) + "\n";
-	s += "  TurnPivotOffset = " + num(f(196)) + "\n";
+	// (R5.13) a part of the bounding radius, from -1 (the rear) to 1 (the front); the Bullfrog's water locomotor says -25
+	// (it swung round a point 750 behind it, 45 a frame): the rear
+	s += "  TurnPivotOffset = " + num(std::max(-1.0f, std::min(1.0f, f(196)))) + "\n";
 	s += std::string("  HasSuspension = ") + (b(379) ? "Yes" : "No") + "\n";
 	s += std::string("  CanMoveBackwards = ") + (b(376) ? "Yes" : "No") + "\n";
 	s += "End\n\n";
@@ -2517,6 +2558,21 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    Interval = " + std::to_string(frames * 1000 / 30) + "\n";
 					if (fw.getBool("OneShot"))
 						behaviors += "    OneShot = Yes\n";
+					// (R5.13) only while it has some statuses (ObjectStatusValidation: the Tesla trooper's short circuit,
+					// while his toggle is on); and while held (ActiveWhenDisabled)
+					const TokenObject v = m.object("ObjectStatusValidation");
+					if (v.valid())
+					{
+						const std::string required = flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+						const std::string forbidden = flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+						if (!required.empty())
+							behaviors += "    RequiredStatus = " + required + "\n";
+						if (!forbidden.empty())
+							behaviors += "    ForbiddenStatus = " + forbidden + "\n";
+					}
+					const std::string active = flagNames(m.getFlags("ActiveWhenDisabled", DisabledTypeWords), DisabledTypeNames);
+					if (!active.empty())
+						behaviors += "    ActiveWhenDisabled = " + active + "\n";
 					behaviors += "  End\n";
 				}
 		}
@@ -2926,6 +2982,44 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
+		else if (m.isType("BezierProjectileBehavior"))
+		{
+			// (R5.13) a unit's own BezierProjectile: it flies itself when an ability's weapon has ProjectileSelf (the
+			// Sickle's leap, the Dolphin's jump, the Yari's last dive): RA3SelfProjectileUpdate
+			const std::vector<uint32_t> flags = m.getFlags("Flags", BezierProjectileFlagWords);
+			auto flag = [&](const char *f) { return flagSet(flags, enumValue(BezierProjectileFlagNames, f)); };
+			behaviors += "  Behavior = RA3SelfProjectileUpdate ModuleTag_RA3SelfProjectile\n";
+			for (const char *which : {"First", "Second"})
+			{
+				const std::string h = which;
+				if (!m.has((h + "HeightMin").c_str()) && !m.has((h + "HeightMax").c_str()))
+					behaviors += "    " + h + "Height = " + num(m.getFloat((h + "Height").c_str())) + "\n";
+				else
+				{
+					const float lo = m.getFloat((h + "HeightMin").c_str()), hi = m.getFloat((h + "HeightMax").c_str());
+					behaviors += "    " + h + "Height = " + num(std::min(lo, hi)) + "\n";
+					if (hi != lo)
+						behaviors += "    " + h + "HeightMax = " + num(std::max(lo, hi)) + "\n";
+				}
+			}
+			behaviors += "    FirstPercentIndent = " + num(m.getFloat("FirstPercentIndent") * 100) + "%\n";
+			behaviors += "    SecondPercentIndent = " + num(m.getFloat("SecondPercentIndent") * 100) + "%\n";
+			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
+			behaviors += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
+			if (flag("NO_DETONATE"))
+				behaviors += "    NoDetonate = Yes\n";
+			if (flag("DETONATE_CALLS_KILL"))
+				behaviors += "    DetonateCallsKill = Yes\n";
+			if (flag("DONT_DETONATE_WITHOUT_COLLISION"))
+				behaviors += "    OnlyOnCollision = Yes\n";
+			if (const Asset *gw = ref(m, "GroundHitWeapon", "WeaponTemplate"))
+				behaviors += "    GroundHitWeapon = " + weapon(*gw) + "\n";
+			if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
+				behaviors += "    GroundHitFX = " + fxList(*fx) + "\n";
+			if (m.getFloat("FinalStuckTime") > 0)
+				behaviors += "    FinalStuckTime = " + num(roundf(m.getFloat("FinalStuckTime") * 1000)) + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("SpecialDisguiseUpdate"))
 		{
 			// (R5.10) disguises: the engine's (a StealthUpdate with DisguisesAsTeam) and when, RA3DisguiseUpdate. At an object
@@ -3124,6 +3218,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile)
+				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+					behaviors += "    FaceTarget = No\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				const std::string on = flagNames(m.getFlags("SetObjectStatusOnTrigger", ObjectStatusWords), ObjectStatusNames);
@@ -3193,10 +3290,21 @@ std::string Importer::object(const Asset &go)
 						state += std::string(" MODIFIER:") + am->instanceName();
 					if (const Asset *snd = ts.getRef("EnterStateSound"))
 						state += std::string(" SOUND:") + snd->instanceName();
+					// (R5.13) disabled while in it (DisabledType: HELD, the engineer's medical tent)
+					// (one value: DisabledType, DEFAULT none)
+					if (ts.has("DisabledType"))
+						if (const char *dis = enumName(DisabledTypeNames, ts.getInt("DisabledType", 0)))
+							if (strcmp(dis, "DEFAULT") != 0)
+								state += std::string(" DISABLED:") + dis;
 					behaviors += "    State =" + (state.empty() ? std::string(" NONE") : state) + "\n";
 				}
 				if (states.size() == 1)
 					behaviors += "    State = NONE\n";
+				// (R5.13) unpacking to a state but the first, packing up back to it
+				if (m.getFloat("UnpackTime") > 0)
+					behaviors += "    UnpackTime = " + num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n";
+				if (m.getFloat("PackTime") > 0)
+					behaviors += "    PackTime = " + num(roundf(m.getFloat("PackTime") * 1000)) + "\n";
 				// an attribute modifier on each switch (the transformers': the transformation's animation)
 				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
 					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";
@@ -3218,6 +3326,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    Weapon = " + weapon(*wt) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile)
+				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+					behaviors += "    FaceTarget = No\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";
@@ -3630,6 +3741,7 @@ const char *const NUGGET_NAMES[] = {
 	"DamageNugget", "ProjectileNugget", "SuppressionNugget", "InformTargetNugget", "DOTNugget", "AttributeModifierNugget",
 	"ActivateLaserNugget", "MetaImpactNugget", "WeaponOCLNugget", "SpecialPowerNugget", "LineDamageNugget", "AttachNugget",
 	"ParalyzeNugget", "TintObjectsNugget", "LeechHealthDamageNugget", "ActivateLinearDamageNugget",
+	"ActivateCircularDamageNugget",
 	"ActivateLiftObjectNugget", "SecondaryDamageNugget", "StripMaxHealthPercentNugget", "ActivateStreamNugget",
 	"DamageFieldNugget", "FireLogicNugget", "GrabNugget", "HordeTransferNugget", "LuaEventNugget", "SlaveAttackNugget",
 	"SpawnAndFadeNugget", "DamageContainedNugget", "ClearNuggets", "EmotionWeaponNugget", "CaptureNugget",
@@ -3691,6 +3803,14 @@ std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
 	s += ", \"anti\": " + jsonString(flagNames(t.getFlags("RequiredAntiMask", WeaponAntiWords), WeaponAntiNames));
 	s += ", \"fire_while_moving\": " + std::string(t.getBool("CanFireWhileMoving") ? "true" : "false");
 	s += ", \"speed\": " + num(t.getFloat("WeaponSpeed"));
+	// (R5.13) the damage comes from the shooter (a shotgun: it tapers off over the distance to the target)
+	if (t.getBool("DamageDealtAtSelfPosition"))
+		s += ", \"at_self\": true";
+	// (R5.13) shots land anywhere within it (their damage tapers off with the miss)
+	if (t.getFloat("ScatterRadius") > 0)
+		s += ", \"scatter\": " + num(t.getFloat("ScatterRadius"));
+	if (!t.list("ScatterRadiusVsType").empty())
+		s += ", \"scatter_vs_type\": true";
 	std::string nuggets;
 	for (const TokenObject &n : t.list("Nuggets"))
 		nuggets += std::string(nuggets.empty() ? "" : ", ") + jsonString(nuggetName(n.type()));
@@ -3758,6 +3878,24 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 	s += ", \"armor\": " + jsonString(armor);
 	// movement: the NORMAL locomotor set (speed) and its locomotor (turn and acceleration times)
 	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
+	// (R5.13) an amphibious unit has two NORMAL sets (land, water): every speed of them
+	std::string speeds, turns;
+	for (const TokenObject &ls : t.list("LocomotorSet"))
+		if (ls.getInt("Condition", NORMAL) == NORMAL)
+		{
+			speeds += std::string(speeds.empty() ? "" : ", ") + num(ls.getFloat("Speed"));
+			if (const Asset *l = refOf(ls, "Locomotor", "LocomotorTemplate", opt))
+			{
+				float v = 0;
+				if (24 <= l->size)
+					memcpy(&v, l->data + 20, 4);
+				turns += std::string(turns.empty() ? "" : ", ") + num(v);
+			}
+		}
+	if (!speeds.empty())
+		s += ", \"speeds\": [" + speeds + "]";
+	if (!turns.empty())
+		s += ", \"turn_times\": [" + turns + "]";
 	for (const TokenObject &ls : t.list("LocomotorSet"))
 	{
 		if (ls.getInt("Condition", NORMAL) != NORMAL)
@@ -3800,6 +3938,31 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 				}
 	}
 	s += ", \"weapons\": [" + weapons + "]";
+	// (R5.13) its abilities (the special powers of its SpecialPower modules), for the coverage of the scenarios
+	std::string abilities;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower"))
+			if (const Asset *sp = refOf(m, "SpecialPowerTemplate", "SpecialPowerTemplate", opt))
+				abilities += std::string(abilities.empty() ? "" : ", ") + jsonString(sp->instanceName());
+	s += ", \"abilities\": [" + abilities + "]";
+	// (R5.13) a sweep the weapon starts (LinearDamageUpdate / CircularDamageUpdate: the Dolphin's sonar wave), the
+	// first that needs no status: its damage comes on top of the shot's
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("LinearDamageUpdate") && !m.isType("CircularDamageUpdate"))
+			continue;
+		const TokenObject v = m.object("ObjectStatusValidation");
+		if (v.valid() && !allZero(v.getFlags("RequiredStatus", ObjectStatusWords)))
+			continue;
+		TokenObject d;
+		if (const Asset *sw = refOf(m, "SweepWeapon", "WeaponTemplate", opt))
+			if (firstDamage(*sw, opt, d, 0))
+			{
+				const char *type = enumName(DamageTypeNames, d.getInt("DamageType"));
+				s += ", \"sweep\": {\"damage\": " + num(d.getFloat("Damage")) + ", \"damage_type\": " + jsonString(type ? type : "?") + "}";
+				break;
+			}
+	}
 	return s + "}";
 }
 

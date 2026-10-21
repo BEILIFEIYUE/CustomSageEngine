@@ -171,6 +171,7 @@ protected:
 	Bool initiateIntentToDoSpecialPower( const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions );
 	void triggerSpecialPower( const Coord3D *location );
 	Bool ra3CanAfford() const;	///< OpenCNC (Red Alert 3, R5.9)
+	Bool isBlockedByDisabled() const;	///< OpenCNC (R5.13): whether being disabled stops it (Red Alert 3: not HELD)
 	void createViewObject( const Coord3D *location );
 	void resolveSpecialPower();
 	void aboutToDoSpecialPower( const Coord3D *location );

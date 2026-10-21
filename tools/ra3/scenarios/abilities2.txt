@@ -1,0 +1,57 @@
+# More abilities (R5.13: every unit's abilities once). The attack dog's bark (WeaponFireSpecialAbilityUpdate around
+# itself: enemy infantry within 100 stunned, ParalyzeNugget EMP 10 s; the dog itself frozen 2 s), the Cryocopter's
+# shrink ray (at a vehicle: AttributeMod_AlliedSupportAircraftShrinkRay, SHRINK_EFFECT), the Burst drone's self
+# destruction (USER_1 for 3 s, then it is gone: OnlyKillOwnerWhenTriggered), the Sickle's leap (ProjectileSelf: the
+# Sickle itself flies to the place, up to 300 away), the land Bullfrog's man-cannon (as specials.txt), the Tank
+# buster of the ambush protocol digging in (as spiderhole.txt).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn dg me AlliedScoutInfantry near start -420 -100 facing 0
+0: spawn e1 enemy SovietAntiInfantryInfantry near dg 60 0 facing 180
+0: spawn e2 enemy SovietAntiInfantryInfantry near dg 60 40 facing 180
+0: spawn e3 enemy SovietAntiInfantryInfantry near dg 200 0 facing 180
+0: spawn cc me AlliedSupportAircraft near start -420 -300 facing 0
+0: spawn hm enemy SovietAntiVehicleVehicleTech1 near cc 200 0 facing 180
+0: spawn bd me JapanScoutInfantry near start -150 -100 facing 0
+0: spawn sk me SovietAntiInfantryVehicle near start -150 -300 facing 0
+0: spawn bf me SovietAntiAirShip_Ground near start -150 -500 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near bf -60 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near bf -60 30 facing 0
+0: spawn tb me JapanAntiVehicleInfantry_Ambush near start -420 -500 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+8: c1 enter bf
+8: c2 enter bf
+every 30: report dg e1 e2 e3 cc hm bd sk bf c1 c2 tb
+10: dg ability RA3_SpecialPower_Bark
+10: cc ability RA3_SpecialPower_ShrinkRay hm
+10: bd ability RA3_SpecialPower_JapanScoutInfantryBomb
+10: measure sk
+10: sk ability RA3_SpecialPower_TriggerLeap near sk 0 250
+10: tb ability RA3_SpecialPower_ToggleSpiderHole
+# the bark: the two near, not the far one; for 10 s
+30: expect e1 disabled EMP
+30: expect e2 disabled EMP
+30: expect e3 enabled
+# the Burst drone
+14: expect bd condition USER_1
+14: expect bd alive
+120: expect bd dead
+# the shrink ray
+60: expect hm modified AttributeMod_AlliedSupportAircraftShrinkRay
+60: expect hm condition SHRINK_EFFECT
+# the Sickle turns to the place, leaps and lands 250 on
+100: measure sk report
+100: expect sk displacement > 240
+100: expect sk grounded
+# the Bullfrog
+40: expect bf passengers = 2
+45: bf ability RA3_SpecialPower_EjectPassengers near bf 0 400
+150: expect bf passengers = 0
+150: expect c1 distance bf > 330
+# the Tank buster
+60: expect tb status IN_SPIDER_HOLE
+360: expect e1 enabled
+365: quit

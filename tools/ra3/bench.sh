@@ -7,6 +7,7 @@
 #      (about 12 s a unit) on map_mp_2_feasel1;
 #   3. tools/ra3/units.py compare: expected against measured, "DIFFERS" where they part.
 # Output: build/ra3bench/<unit>.txt (the run's stderr) and the comparison. Windows through ~/runwin.sh.
+# BENCH_SEA=1: ships that go only on water, on the sea (BENCH_TARGET a ship, e.g. SovietAntiNavyShipTech1).
 # Example: tools/ra3/bench.sh AlliedAntiVehicleVehicleTech1 SovietAntiInfantryInfantry
 REPO=$HOME/mnt/GeneralsGameCode
 OUT=$REPO/build/ra3bench
@@ -24,7 +25,7 @@ EOS
   echo "facts: $(grep -ac '^\[ra3unit\]' $OUT/facts.txt) units, $(grep -ac '^\[ra3armor\]' $OUT/facts.txt) armors"
 fi
 for u in "$@"; do
-  python3 $REPO/tools/ra3/units.py bench $OUT/facts.txt "$u" --target $TARGET --out $OUT/bench_$u.txt || continue
+  python3 $REPO/tools/ra3/units.py bench $OUT/facts.txt "$u" --target $TARGET ${BENCH_SEA:+--sea} --out $OUT/bench_$u.txt || continue
 done
 QUOTED=$(for m in "$@"; do printf "'%s' " "$m"; done)
 cat > $JOB <<EOS
@@ -37,5 +38,5 @@ done
 EOS
 $HOME/runwin.sh $JOB 175 > /dev/null
 for u in "$@"; do
-  [ -f $OUT/$u.txt ] && python3 $REPO/tools/ra3/units.py compare $OUT/facts.txt $OUT/$u.txt --target $TARGET
+  [ -f $OUT/$u.txt ] && python3 $REPO/tools/ra3/units.py compare $OUT/facts.txt $OUT/$u.txt --target $TARGET ${BENCH_SEA:+--sea}
 done

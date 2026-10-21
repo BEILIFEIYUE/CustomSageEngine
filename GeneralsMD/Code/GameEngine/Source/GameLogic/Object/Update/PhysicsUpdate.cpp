@@ -1006,6 +1006,13 @@ Real PhysicsBehavior::getForwardSpeed2D() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC: Red Alert 3 mode (see useLegacyForwardSpeed) */
+Bool PhysicsBehavior::isRA3Mode()
+{
+	return TheGlobalData->m_ra3Only;
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * Return the current velocity magnitude in the forward direction.
  * If velocity is opposite facing vector, the returned value will be negative.
