@@ -11,6 +11,8 @@
 # - a conscript killed says its dying voice (its SlowDeath's Sound: RA3Sound);
 # - a Guardian tank crushing a conscript makes its crushing sound (SoundCrushing); moving, its start sound once and its
 #   move loop (a RA3AudioLoopClientUpdate of its own, while MOVING);
+# (R5.12 (4)) a conscript firing makes its burst's sound once a clip (FireSoundPerClip: RA3FireSoundPerClip); the
+# Cryocopter's beam its sound while it fires (FiringLoopSound: RA3FiringLoopSound, RA3WeaponSounds).
 # (R5.12 (2)) a Riptide on the water (OVER_WATER) has other voices and sounds (ModelConditionSoundSelectorClientBehavior:
 # RA3SoundSelectorClientUpdate): selected, its water voice; moving, its water start sound and its water loop
 # (ModelConditionAudioLoopClientBehavior: RA3AudioLoopClientUpdate).
@@ -29,13 +31,16 @@
 0: spawn c2 enemy SovietAntiInfantryInfantry near start -300 -420 facing 0
 0: spawn sr me SovietAntiNavyShipTech1 at 350 2100 facing 0
 0: spawn rw me AlliedAntiInfantryVehicle at 380 2000 facing 90
+0: spawn cc me AlliedSupportAircraft near start -500 -360 facing 0
+0: spawn c3 enemy SovietAntiInfantryInfantry near cc 80 0 facing 180
+0: spawn c4 me SovietAntiInfantryInfantry near cc 200 0 facing 180
 0: everyone stance HOLD_FIRE
 5: all stop
 6: h1 stop
 6: rt2 stop
 6: c1 stop
 6: c2 stop
-every 60: report rt h1 na rt2 gd c1 c2 rw
+every 60: report rt h1 na rt2 gd c1 c2 rw cc c3 c4
 # selected, at rest
 10: rt voice select
 12: expect rt sound VoiceSelect
@@ -48,6 +53,7 @@ every 60: report rt h1 na rt2 gd c1 c2 rw
 35: rt stop
 # hurt by the Hammer tank: under fire; told to move away with it near: retreating
 40: h1 attack rt
+85: rt health 90 by h1
 90: expect rt health < 500
 90: rt voice select
 92: expect rt sound VoiceSelectUnderFire
@@ -74,6 +80,11 @@ every 60: report rt h1 na rt2 gd c1 c2 rw
 274: expect na sound SOV_Natasha_VoiceAttackPilotSnipe
 273: sr ability RA3_SpecialPower_TeslaNova
 330: expect sr sound SOV_Stingray_TeslaSurge
+# weapons' sounds
+300: c4 attack c3
+280: cc attack c3
+360: expect c4 sound SOV_Conscript_GunFireMS
+360: expect cc sound ALL_Cryocopter_CryobeamFire
 # a conscript dies
 275: c2 kill
 280: expect c2 sound SOV_Conscript_VoiceDie

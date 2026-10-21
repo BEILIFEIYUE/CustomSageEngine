@@ -116,6 +116,24 @@ void partsOf(const AsciiString &name, std::vector<std::pair<AsciiString, Bool> >
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+void RA3PlaySoundParts(const AudioEventRTS &sound, std::vector<AudioHandle> *loops)
+{
+	if (!TheAudio || sound.getEventName().isEmpty())
+		return;
+	std::vector<std::pair<AsciiString, Bool> > parts;
+	partsOf(sound.getEventName(), parts);
+	for (size_t i = 0; i < parts.size(); ++i)
+	{
+		AudioEventRTS part(sound);
+		part.setEventName(parts[i].first);
+		part.setAudioEventInfo(nullptr);
+		const AudioHandle h = TheAudio->addAudioEvent(&part);
+		if (loops && parts[i].second && h >= AHSV_FirstHandle)
+			loops->push_back(h);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AudioLoopClientUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	ClientUpdateModuleData::buildFieldParse(p);
@@ -171,16 +189,9 @@ void RA3AudioLoopClientUpdate::clientUpdate()
 	m_current = which;
 	if (which < 0 || d->m_entries[which].sound.isEmpty())
 		return;
-	std::vector<std::pair<AsciiString, Bool> > parts;
-	partsOf(d->m_entries[which].sound, parts);
-	for (size_t i = 0; i < parts.size(); ++i)
-	{
-		AudioEventRTS sound(parts[i].first);
-		sound.setDrawableID(draw->getID());
-		const AudioHandle h = TheAudio->addAudioEvent(&sound);
-		if (parts[i].second && h >= AHSV_FirstHandle)
-			m_loops.push_back(h);
-	}
+	AudioEventRTS sound(d->m_entries[which].sound);
+	sound.setDrawableID(draw->getID());
+	RA3PlaySoundParts(sound, &m_loops);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -1005,6 +1005,15 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// RA3 audio events become engine audio events of the same name (Common/SageAudio.h)
 	if (const Asset *fire = t.getRef("FireSound"))
 		s += std::string("  FireSound = ") + fire->instanceName() + "\n";
+	// (R5.12) once a clip, while it fires (on during its reloads unless FiringLoopSoundContinuesDuringReload is false)
+	if (const Asset *clip = t.getRef("FireSoundPerClip"))
+		s += std::string("  RA3FireSoundPerClip = ") + clip->instanceName() + "\n";
+	if (const Asset *loop = t.getRef("FiringLoopSound"))
+	{
+		s += std::string("  RA3FiringLoopSound = ") + loop->instanceName() + "\n";
+		if (!t.getBool("FiringLoopSoundContinuesDuringReload", true))
+			s += "  RA3FiringLoopSoundStopsOnReload = Yes\n";
+	}
 	if (!fireFX.empty())
 		s += "  FireFX = " + fireFX + "\n";
 	s += effects;

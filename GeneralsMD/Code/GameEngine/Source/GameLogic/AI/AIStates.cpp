@@ -46,6 +46,7 @@
 
 #include "GameClient/ControlBar.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameLogic/RA3WeaponSounds.h"
 #include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 
@@ -5777,7 +5778,10 @@ void AIAttackState::onExit( StateExitType status )
 	// OpenCNC (Red Alert 3): its firing poses end with the attack (the engine leaves the last one on the model when
 	// the attack is cut short: Tanya letting go of what her charge has destroyed)
 	if (TheGlobalData->m_ra3Only)
+	{
 		obj->clearRA3WeaponFiringConditions();
+		RA3WeaponSounds::stop(obj);// (R5.12) and its firing loops
+	}
 
 	obj->clearLeechRangeModeForAllWeapons();
 

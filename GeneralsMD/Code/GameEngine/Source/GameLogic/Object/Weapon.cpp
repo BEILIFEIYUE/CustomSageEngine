@@ -216,6 +216,9 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
+	{ "RA3FireSoundPerClip",			INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FireSoundPerClip) },
+	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
+	{ "RA3FiringLoopSoundStopsOnReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSoundStopsOnReload) },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
 	{ "DamageDealtAtSelfPosition",INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_damageDealtAtSelfPosition) },
 	{ "RadiusDamageAffects",			INI::parseBitString32,	TheWeaponAffectsMaskNames,				offsetof(WeaponTemplate, m_affectsMask) },
@@ -280,6 +283,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_aimDelta											= 0.0f;
 	m_scatterRadius									= 0.0f;
 	m_ra3ScatterIndependently = FALSE;
+	m_ra3FiringLoopSoundStopsOnReload = FALSE;
 	m_scatterTargetScalar						= 0.0f;
 	m_shockWaveAmount								= 0.0f;
 	m_shockWaveRadius								= 0.0f;
@@ -2077,6 +2081,7 @@ Weapon::Weapon(const WeaponTemplate* tmpl, WeaponSlotType wslot)
 	m_numShotsForCurBarrel = 	m_template->getShotsPerBarrel();
 	m_lastFireFrame = 0;
 	m_ra3AimedAt = INVALID_ID;
+	m_ra3FirstShotOfClip = FALSE;
 	m_suspendFXFrame = TheGameLogic->getFrame() + m_template->getSuspendFXDelay();
 }
 
@@ -2099,6 +2104,7 @@ Weapon::Weapon(const Weapon& that)
 	this->m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 	this->m_lastFireFrame = 0;
 	this->m_ra3AimedAt = INVALID_ID;
+	this->m_ra3FirstShotOfClip = FALSE;
 	this->m_suspendFXFrame = that.getSuspendFXFrame();
 }
 
@@ -2121,6 +2127,7 @@ Weapon& Weapon::operator=(const Weapon& that)
 		this->m_curBarrel = 0;
 		this->m_lastFireFrame = 0;
 		this->m_ra3AimedAt = INVALID_ID;
+		this->m_ra3FirstShotOfClip = FALSE;
 		this->m_suspendFXFrame = that.getSuspendFXFrame();
 		this->m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		this->m_projectileStreamID = INVALID_ID;
@@ -2968,6 +2975,8 @@ Bool Weapon::privateFireWeapon(
 
 		m_lastFireFrame = now;
 		m_ra3AimedAt = victimObj ? victimObj->getID() : INVALID_ID;
+		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
+		m_ra3FirstShotOfClip = m_template->getClipSize() <= 0 || (Int)m_ammoInClip >= m_template->getClipSize();
 		--m_ammoInClip;
 		--m_maxShotCount;
 		--m_numShotsForCurBarrel;

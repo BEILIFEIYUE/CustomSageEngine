@@ -69,6 +69,7 @@
 #include "Common/MapObject.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3WeaponSounds.h"
 #include "Common/GameEngine.h"
 #include "GameNetwork/GameInfo.h"
 
@@ -1366,15 +1367,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "health" && w.size() >= 3)
 			{
-				// down to a percentage of the full health (damaged / really damaged looks)
+				// down to a percentage of the full health (damaged / really damaged looks); (R5.12) by <unit>: hurt by it
 				BodyModuleInterface *b = o->getBodyModule();
 				const Real want = b ? b->getMaxHealth() * (Real)atof(w[2].c_str()) / 100 : 0;
+				const Object *by = w.size() >= 5 && w[3] == "by" ? unitByName(w[4]) : nullptr;
 				if (b && b->getHealth() > want)
 				{
 					DamageInfo damage;
 					damage.in.m_damageType = DAMAGE_UNRESISTABLE;
 					damage.in.m_deathType = DEATH_NORMAL;
-					damage.in.m_sourceID = o->getID();
+					damage.in.m_sourceID = by ? by->getID() : o->getID();
+					if (by && by->getControllingPlayer())
+						damage.in.m_sourcePlayerMask = by->getControllingPlayer()->getPlayerMask();
 					damage.in.m_amount = b->getHealth() - want;
 					o->attemptDamage(&damage);
 				}
@@ -2200,6 +2204,9 @@ void RA3Game::update()
 		TheWritableGlobalData->m_breakTheMovie = FALSE;
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
+	// (R5.12) the weapons' firing loops that should stop
+	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
+		RA3WeaponSounds::update();
 	// RA3_HOLD_CAMERA=1: the view stays on the local player's start position; RA3_HOLD_CAMERA=x,y: on that
 	// point of the map; RA3_HOLD_CAMERA=x,y,zoom: closer (zoom < 1) or further (pictures for tests: the view
 	// scrolls when the mouse is at the edge of the window)
@@ -2368,6 +2375,7 @@ void RA3Game::update()
 
 void RA3Game::reset()
 {
+	RA3WeaponSounds::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	g_scn.started = false;

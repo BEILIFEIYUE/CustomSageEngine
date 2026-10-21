@@ -55,6 +55,10 @@
 class Object;
 class Thing;
 
+/// plays a sound part by part (Red Alert 3's Multisound: each of its subsounds, with the sound's owner); the handles of
+/// the looping parts go to loops (to stop them: TheAudio->removeAudioEvent each)
+void RA3PlaySoundParts(const AudioEventRTS &sound, std::vector<AudioHandle> *loops);
+
 //-------------------------------------------------------------------------------------------------
 class RA3AudioLoopClientUpdateModuleData : public ClientUpdateModuleData
 {

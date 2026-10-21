@@ -455,9 +455,14 @@ static Bool ra3UnderFire( const Object *obj )
 	if( !last || *last > now || now - *last > 3 * LOGICFRAMES_PER_SECOND )
 		return FALSE;
 	const DamageInfo *di = body->getLastDamageInfo();
-	Player *source = di ? ThePlayerList->getPlayerFromMask( di->in.m_sourcePlayerMask ) : nullptr;
 	const Player *me = obj->getControllingPlayer();
-	return source && me && me->getRelationship( source->getDefaultTeam() ) == ENEMIES;
+	if( !di || !me )
+		return FALSE;
+	// by its player, else (a damage that does not say: a crush) by the object
+	if( Player *source = di->in.m_sourcePlayerMask ? ThePlayerList->getPlayerFromMask( di->in.m_sourcePlayerMask ) : nullptr )
+		return me->getRelationship( source->getDefaultTeam() ) == ENEMIES;
+	const Object *by = TheGameLogic->findObjectByID( di->in.m_sourceID );
+	return by && obj->getRelationship( by ) == ENEMIES;
 }
 
 static Bool ra3EnemyNear( const Object *obj, Real range )

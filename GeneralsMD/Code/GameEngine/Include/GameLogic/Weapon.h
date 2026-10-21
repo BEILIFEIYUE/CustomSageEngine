@@ -469,6 +469,10 @@ public:
 
 	const AudioEventRTS& getFireSound() const { return m_fireSound; }
 	UnsignedInt getFireSoundLoopTime() const { return m_fireSoundLoopTime; }
+	// OpenCNC (Red Alert 3, R5.12)
+	const AudioEventRTS& getRA3FireSoundPerClip() const { return m_ra3FireSoundPerClip; }
+	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
+	Bool getRA3FiringLoopSoundStopsOnReload() const { return m_ra3FiringLoopSoundStopsOnReload; }
 	const std::vector<Coord2D>& getScatterTargetsVector() const { return m_scatterTargets; }
 	const WeaponBonusSet* getExtraBonus() const { return m_extraBonus; }
 	Int getShotsPerBarrel() const { return m_shotsPerBarrel; }
@@ -605,6 +609,11 @@ private:
 	/// OpenCNC (Red Alert 3, R5.11): one without an AttackOffset goes where the weapon aims (the V4's MIRV: ten rockets onto
 	/// the target), each but the first with a scatter of its own (ScatterIndependently)
 	Bool m_ra3ScatterIndependently;
+	/// OpenCNC (Red Alert 3, R5.12): its sound once a clip (the first shot of it: FireSoundPerClip, the conscript's
+	/// burst), and while it fires (FiringLoopSound, on during its reloads unless RA3FiringLoopSoundStopsOnReload)
+	AudioEventRTS m_ra3FireSoundPerClip;
+	AudioEventRTS m_ra3FiringLoopSound;
+	Bool m_ra3FiringLoopSoundStopsOnReload;
 	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
 		WeaponSlotType wslot, Int specificBarrelToUse ) const;
 
@@ -759,6 +768,8 @@ public:
  	UnsignedInt getAutoReloadWhenIdleFrames() const { return m_template->getAutoReloadWhenIdleFrames(); }
 	const AudioEventRTS& getFireSound() const { return m_template->getFireSound(); }
 	UnsignedInt getFireSoundLoopTime() const { return m_template->getFireSoundLoopTime(); }
+	/// OpenCNC (Red Alert 3, R5.12): its last shot was the first of a clip (FireSoundPerClip)
+	Bool wasRA3FirstShotOfClip() const { return m_ra3FirstShotOfClip; }
 	DamageType getDamageType() const { return m_template->getDamageType(); }
 	DeathType getDeathType() const { return m_template->getDeathType(); }
 	Real getContinueAttackRange() const { return m_template->getContinueAttackRange(); }
@@ -862,6 +873,7 @@ private:
 	Bool											m_pitchLimited;
 	Bool											m_leechWeaponRangeActive;		///< This weapon has unlimited range until attack state is aborted!
 	ObjectID									m_ra3AimedAt;								///< OpenCNC (Red Alert 3): what this weapon last fired at; aiming once an attack (PER_ATTACK) is once for this weapon, not for the object's other weapons' shots at the same target
+	Bool											m_ra3FirstShotOfClip;				///< OpenCNC (Red Alert 3, R5.12): the last shot was the first of a clip (sounds only: not saved)
 
 	// setter function for status that should not be used outside this class
 	void setStatus( WeaponStatus status) { m_status = status; }
