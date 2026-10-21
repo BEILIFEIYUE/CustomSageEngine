@@ -1,0 +1,27 @@
+# The Aircraft carrier's drones (R6.6 (2)): its weapon (5 a clip, one every half second; 1 s to aim first; the clip
+# again after 11.5 s) makes a drone each shot (its OCL: ISSUE_ATTACK_AFTER_CREATION, RETURN_TO_SOURCE). Each flies to
+# what the carrier attacks, fires its one missile (150), flies back over the carrier and goes in (gone). The drones die
+# with the carrier (DieOnProducerDeathUpdate).
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position: x 270..420, y 1830..2580, and the
+#   shore east of it); without graphics: -headless -noFPSLimit. GGC_RA3_DRONES=1: the drones' attacks and returns in
+#   the log.
+
+0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
+0: spawn wf enemy SovietWarFactory at 1150 2250 facing 180
+5: cv attack wf
+# five drones out, none yet back
+40: expect objects AlliedAttackDrone = 1
+120: expect objects AlliedAttackDrone = 5
+120: expect wf health = 3200
+# their missiles: 5 x 150 less the factory's armour
+250: expect wf health < 2400
+250: expect wf health > 2000
+# all back in the carrier
+320: expect objects AlliedAttackDrone = 0
+# the next clip
+470: expect objects AlliedAttackDrone >= 1
+520: expect objects AlliedAttackDrone = 5
+# the carrier gone: its drones fall
+521: cv kill
+530: expect objects AlliedAttackDrone = 0
+531: quit

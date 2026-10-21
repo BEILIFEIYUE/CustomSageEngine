@@ -597,6 +597,11 @@ int main(int argc, char **argv)
 			std::set<std::string> done;
 			Sage::ImportResult r;
 			Sage::importGameObject(*a, opt, done, r);
+			// IMPORTWHO=<text>: the objects that left out something with that text in it (which objects have a module)
+			if (const char *who = getenv("IMPORTWHO"))
+				for (const std::string &s : r.skipped)
+					if (s.find(who) != std::string::npos)
+						printf("  who: %s: %s\n", a->instanceName(), s.c_str());
 			for (Group *gr : {&groups[g], &all})
 			{
 				++gr->total;

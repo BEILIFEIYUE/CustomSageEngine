@@ -338,7 +338,10 @@ private:
 	std::string weapon(const Asset &w, int depth = 0);
 	std::string object(const Asset &go);
 	std::string createdObject(const Asset &go);
-	std::string ocl(const Asset &a, bool &atTarget);
+	// (R6.6) the orders a CreateObject gives what it makes (the carrier's drones): only where they can be given (a
+	// weapon's OCL: its victim)
+	struct OclOrders { bool attack = false, returnToSource = false; };
+	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string fxList(const Asset &fx);
@@ -526,6 +529,15 @@ std::string Importer::weapon(const Asset &w, int depth)
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 			         n.isType("SecondaryDamageNugget"))
 				damage = std::max(damage, 1.0f);
+			// (R6.6) one that makes what attacks its target (the Aircraft carrier's drones: their missiles do the harm)
+			else if (n.isType("WeaponOCLNugget"))
+			{
+				bool atTarget = false;
+				OclOrders orders;
+				if (const Asset *o = ref(n, "WeaponOCL", "ObjectCreationList"))
+					if (!ocl(*o, atTarget, &orders).empty() && orders.attack)
+						damage = std::max(damage, 1.0f);
+			}
 			// (R5.10) one of a toggle's that only marks what it hits (the Guardian tank's target painter, the Hydrofoil's
 			// weapon scrambler: RequiredFiringObjectStatus)
 			else if (n.isType("AttributeModifierNugget") && t.has("RequiredFiringObjectStatus"))
@@ -824,13 +836,20 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// (R5.4) objects made where the shot lands (a Prism node) or at the shooter: the engine's OCL, with what
 			// it makes (WeaponEffect.h, OCL)
 			bool atTarget = false;
+			OclOrders orders;
 			const Asset *o = ref(n, "WeaponOCL", "ObjectCreationList");
-			const std::string name = o ? ocl(*o, atTarget) : std::string();
+			const std::string name = o ? ocl(*o, atTarget, &orders) : std::string();
 			if (!name.empty())
 			{
 				effects += "  Effect = OCL\n    OCL = " + name + "\n";
 				if (atTarget)
 					effects += "    AtTarget = Yes\n";
+				// (R6.6) what it makes attacks the victim (ISSUE_ATTACK_AFTER_CREATION), then comes back to the shooter
+				// and goes in (RETURN_TO_SOURCE): the Aircraft carrier's drones
+				if (orders.attack)
+					effects += "    AttackVictim = Yes\n";
+				if (orders.returnToSource)
+					effects += "    ReturnToSource = Yes\n";
 				effects += "  End\n";
 			}
 			else
@@ -1206,7 +1225,7 @@ std::string Importer::fxList(const Asset &fx)
 /// a Red Alert 3 ObjectCreationList as the engine's (GameLogic/ObjectCreationList.h): its CreateObject nuggets, the
 /// objects imported too (createdObject); the other kinds of nugget and the ones that give orders: not yet. atTarget:
 /// its first nugget makes its objects where the shot lands (CREATE_AT_TARGET). Empty: nothing the engine can make.
-std::string Importer::ocl(const Asset &a, bool &atTarget)
+std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 {
 	const std::string name = "RA3OCL_" + std::string(a.instanceName());
 	atTarget = false;
@@ -1235,11 +1254,18 @@ std::string Importer::ocl(const Asset &a, bool &atTarget)
 		auto disp = [&](const char *d) { return flagSet(disposition, enumValue(DispositionNames, d)); };
 		if (i == 0)
 			atTarget = option("CREATE_AT_TARGET");
-		if (option("ISSUE_ATTACK_AFTER_CREATION") || option("ISSUE_MOVE_AFTER_CREATION") || option("RETURN_TO_SOURCE") ||
-		    option("ATTACH_TO_SOURCE") || option("FIRE_SPECIAL_POWER"))
+		// (R6.6) attack and come back: where the orders can be given (a weapon's OCL); the others (move, attach, special
+		// power: the protocols' planes, R6.7) not yet
+		const bool attackReturn = option("ISSUE_ATTACK_AFTER_CREATION") || option("RETURN_TO_SOURCE");
+		if (option("ISSUE_MOVE_AFTER_CREATION") || option("ATTACH_TO_SOURCE") || option("FIRE_SPECIAL_POWER") || (attackReturn && !orders))
 		{
 			res.notes.push_back(std::string(a.name) + ": a CreateObject that gives orders (attack, move, return, attach, special power: not yet)");
 			continue;
+		}
+		if (orders)
+		{
+			orders->attack |= option("ISSUE_ATTACK_AFTER_CREATION");
+			orders->returnToSource |= option("RETURN_TO_SOURCE");
 		}
 		// the objects: GameObject weak references (name hashes)
 		std::string names;
@@ -3073,6 +3099,14 @@ std::string Importer::object(const Asset &go)
 				if (!forbidden.empty())
 					behaviors += "    ForbiddenStatus = " + forbidden + "\n";
 			}
+			behaviors += "  End\n";
+		}
+		else if (m.isType("DieOnProducerDeathUpdate"))
+		{
+			// (R6.6) dies with what made it (the Aircraft carrier's drones: their carrier), or when it is disabled
+			behaviors += "  Behavior = RA3DieOnProducerDeath ModuleTag_RA3DieOnProducerDeath\n";
+			if (m.getBool("DieOnProducerDisabled"))
+				behaviors += "    DieOnProducerDisabled = Yes\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("LoseHealthUpdate"))

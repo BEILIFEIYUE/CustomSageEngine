@@ -35,6 +35,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
@@ -796,6 +797,8 @@ public:
 	AsciiString m_oclName;
 	mutable const ObjectCreationList *m_ocl = nullptr;
 	Bool m_atTarget = FALSE;   ///< where the shot lands (the target's middle), not at the shooter (Red Alert 3 CREATE_AT_TARGET)
+	Bool m_attackVictim = FALSE;   ///< (R6.6) what it makes attacks the shot's victim (ISSUE_ATTACK_AFTER_CREATION)
+	Bool m_returnToSource = FALSE; ///< (R6.6) then comes back to the shooter and goes in (RETURN_TO_SOURCE: the carrier's drones)
 
 	static const FieldParse *fieldParse()
 	{
@@ -803,6 +806,8 @@ public:
 		{
 			{ "OCL",      INI::parseAsciiString, nullptr, offsetof( OCLEffect, m_oclName ) },
 			{ "AtTarget", INI::parseBool,        nullptr, offsetof( OCLEffect, m_atTarget ) },
+			{ "AttackVictim",   INI::parseBool,  nullptr, offsetof( OCLEffect, m_attackVictim ) },
+			{ "ReturnToSource", INI::parseBool,  nullptr, offsetof( OCLEffect, m_returnToSource ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -833,6 +838,27 @@ public:
 		// what it makes earns its maker experience (Red Alert 3's PASS_EXPERIENCE_TO_PRODUCER)
 		if (ExperienceTracker *xp = made->getExperienceTracker())
 			xp->setExperienceSink(creditOf(source, hit.sourceID));
+		// (R6.6) told to attack the victim (or where the shot went), then to come back (the Aircraft carrier's drones:
+		// aircraft, which take the attack at their first update, when their weapons are there)
+		if (AIUpdateInterface *ai = made->getAI())
+		{
+			if (JetAIUpdate *jet = ai->getJetAIUpdate())
+			{
+				if (m_returnToSource)
+					jet->ra3SetReturnTo(source->getID());
+				if (m_attackVictim)
+				{
+					Coord3D at = pos;
+					if (victim)
+						at = *victim->getPosition();
+					else if (hit.pos)
+						at = *hit.pos;
+					const AIUpdateInterface *sourceAI = source->getAI();
+					jet->ra3SetAttackAfterCreation(victim ? victim->getID() : INVALID_ID, at,
+					                               sourceAI ? sourceAI->getLastCommandSource() : CMD_FROM_AI);
+				}
+			}
+		}
 		// a Prism node does not fire again at what the shot hit
 		static const NameKeyType key = NAMEKEY("RA3ScatterUpdate");
 		if (victim)

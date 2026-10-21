@@ -119,6 +119,67 @@ Bool JetAIUpdate::isOutOfSpecialReloadAmmo() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.6): every weapon it has is empty, and none reloads by itself (the drone's one missile) */
+Bool JetAIUpdate::ra3WeaponsSpent() const
+{
+	const Object* jet = getObject();
+	Int weapons = 0;
+	for( Int i = 0; i < WEAPONSLOT_COUNT; i++ )
+	{
+		const Weapon* weapon = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
+		if (weapon == nullptr)
+			continue;
+		++weapons;
+		if (weapon->getStatus() != OUT_OF_AMMO || weapon->getReloadType() == AUTO_RELOAD)
+			return FALSE;
+	}
+	return weapons > 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.6): an object made to come back to its source (Red Alert 3's OCL RETURN_TO_SOURCE: the
+	Aircraft carrier's drones). Once it has nothing to do or its weapons are spent, it flies back over its source (after
+	it as it moves) and goes in there (gone; Red Alert 3's SlaughterHordeContain takes it). Its source gone, it does
+	nothing more of this (its RA3DieOnProducerDeath kills it). True: it went in. */
+Bool JetAIUpdate::ra3UpdateReturnToSource()
+{
+	Object* jet = getObject();
+	const Object* source = TheGameLogic->findObjectByID(m_ra3ReturnTo);
+	if (source == nullptr || source->isEffectivelyDead() || jet->isEffectivelyDead())
+	{
+		m_ra3ReturnTo = INVALID_ID;
+		m_ra3Returning = FALSE;
+		return FALSE;
+	}
+	if (!m_ra3Returning)
+	{
+		if (!AIUpdateInterface::isIdle() && !ra3WeaponsSpent())
+			return FALSE;
+		m_ra3Returning = TRUE;
+		static const bool log = getenv("GGC_RA3_DRONES") != nullptr;
+		if (log)
+			fprintf(stderr, "[ra3drone] frame %u: %s %u back to %u (%s, state %d)\n", TheGameLogic->getFrame(),
+			        jet->getTemplate()->getName().str(), (unsigned)jet->getID(), (unsigned)m_ra3ReturnTo,
+			        AIUpdateInterface::isIdle() ? "nothing to do" : "weapons spent", (int)getStateMachine()->getCurrentStateID());
+	}
+	m_returnToBaseFrame = 0;
+	const Coord3D* to = source->getPosition();
+	const Real dx = to->x - jet->getPosition()->x;
+	const Real dy = to->y - jet->getPosition()->y;
+	const Real radius = source->getGeometryInfo().getBoundingCircleRadius();
+	if (dx * dx + dy * dy <= radius * radius)
+	{
+		TheGameLogic->destroyObject(jet);
+		return TRUE;
+	}
+	// (after it as it moves: again every half second)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (AIUpdateInterface::isIdle() || (now + jet->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0)
+		aiMoveToPosition(to, CMD_FROM_AI);
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 static ParkingPlaceBehaviorInterface* getPP(ObjectID id, Object** airfieldPP = nullptr)
 {
 	if (airfieldPP)
@@ -1884,6 +1945,12 @@ JetAIUpdate::JetAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdat
 
 	m_producerLocation.zero();
 	m_enginesOn = TRUE;
+	m_ra3ReturnTo = INVALID_ID;
+	m_ra3Returning = FALSE;
+	m_ra3AttackPending = FALSE;
+	m_ra3AttackVictim = INVALID_ID;
+	m_ra3AttackPos.zero();
+	m_ra3AttackSource = CMD_FROM_AI;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2004,6 +2071,20 @@ UpdateSleepTime JetAIUpdate::update()
 	// have to call our parent's isIdle, because we override it to never return true
 	// when we have a pending command...
 	UnsignedInt now = TheGameLogic->getFrame();
+
+	// OpenCNC (Red Alert 3, R6.6): made to attack (the carrier's drones: their weapons are there now)
+	if (m_ra3AttackPending)
+	{
+		m_ra3AttackPending = FALSE;
+		Object* victim = TheGameLogic->findObjectByID(m_ra3AttackVictim);
+		if (victim && !victim->isEffectivelyDead())
+			aiAttackObject(victim, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource);
+		else
+			aiAttackPosition(&m_ra3AttackPos, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource);
+	}
+	// OpenCNC (Red Alert 3, R6.6): made to come back to its source (the carrier's drones)
+	if (m_ra3ReturnTo != INVALID_ID && ra3UpdateReturnToSource())
+		return UPDATE_SLEEP_NONE;
 
 	// srj sez: not 100% sure on this. calling RELOAD_AMMO "idle" allows us to get healed while reloading,
 	// but might have other side effects we didn't want. if this does prove to cause a bug, be sure
@@ -2599,7 +2680,8 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 		setFlag(HAS_PENDING_COMMAND, true);
 		return;
 	}
-	else if( parms->m_cmd == AICMD_IDLE && getObject()->isAirborneTarget() && !getObject()->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+	else if( parms->m_cmd == AICMD_IDLE && getObject()->isAirborneTarget() && !getObject()->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) &&
+		m_ra3ReturnTo == INVALID_ID )
 	{
 		getStateMachine()->clear();
 		setLastCommandSource( CMD_FROM_AI );
@@ -2771,6 +2853,7 @@ void JetAIUpdate::crc( Xfer *xfer )
 	* 1: Initial version
 	* 2: Save engine on/off state.
 	* 3: TheSuperHackers @bugfix Save landing position.
+	* 4: OpenCNC (Red Alert 3, R6.6): the source it comes back to (Red Alert 3's games only).
 	*/
 // ------------------------------------------------------------------------------------------------
 void JetAIUpdate::xfer( Xfer *xfer )
@@ -2782,6 +2865,9 @@ void JetAIUpdate::xfer( Xfer *xfer )
 #else
 	XferVersion currentVersion = 3;
 #endif
+	// OpenCNC (Red Alert 3, R6.6): version 4, the source it comes back to (Zero Hour's saves stay as they were)
+	if (TheGlobalData->m_ra3Only)
+		currentVersion = 4;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -2836,6 +2922,18 @@ void JetAIUpdate::xfer( Xfer *xfer )
 	if (version >= 3)
 	{
 		xfer->xferCoord3D(&m_landingPosForHelipadStuff);
+	}
+
+	if (version >= 4)
+	{
+		xfer->xferObjectID(&m_ra3ReturnTo);
+		xfer->xferBool(&m_ra3Returning);
+		xfer->xferBool(&m_ra3AttackPending);
+		xfer->xferObjectID(&m_ra3AttackVictim);
+		xfer->xferCoord3D(&m_ra3AttackPos);
+		Int source = (Int)m_ra3AttackSource;
+		xfer->xferInt(&source);
+		m_ra3AttackSource = (CommandSourceType)source;
 	}
 }
 

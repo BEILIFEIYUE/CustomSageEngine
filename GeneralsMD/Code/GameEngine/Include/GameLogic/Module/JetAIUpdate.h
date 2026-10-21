@@ -103,6 +103,17 @@ public:
 	virtual void notifyVictimIsDead() override;
 	virtual Bool isOutOfSpecialReloadAmmo() const;
 
+	/// OpenCNC (Red Alert 3, R6.6): made by an OCL to come back to its source (RETURN_TO_SOURCE: the Aircraft carrier's
+	/// drones): once it has nothing to do or its weapons are spent, it flies back over its source and goes in
+	void ra3SetReturnTo(ObjectID source) { m_ra3ReturnTo = source; m_ra3Returning = FALSE; }
+	/// OpenCNC (Red Alert 3, R6.6): made by an OCL to attack (ISSUE_ATTACK_AFTER_CREATION): the object, or else the
+	/// place, at its first update (when its weapons are there), as its maker was told to (cmdSource: a player's order
+	/// lets it attack what is not attacked by itself, a structure)
+	void ra3SetAttackAfterCreation(ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource)
+	{
+		m_ra3AttackVictim = victim; m_ra3AttackPos = pos; m_ra3AttackSource = cmdSource; m_ra3AttackPending = TRUE;
+	}
+
 	const Coord3D* friend_getProducerLocation() const { return &m_producerLocation; }
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getJetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
 	Bool friend_keepsParkingSpaceWhenAirborne() const { return getJetAIUpdateModuleData()->m_keepsParkingSpaceWhenAirborne; }
@@ -138,6 +149,8 @@ protected:
 	virtual void privateGetRepaired( Object *repairDepot, CommandSourceType cmdSource ) override;///< get repaired at repair depot
 
 	void pruneDeadTargeters();
+	Bool ra3UpdateReturnToSource();	///< OpenCNC (R6.6): true when it went in
+	Bool ra3WeaponsSpent() const;
 	void positionLockon();
 
 	virtual Bool getTreatAsAircraftForLocoDistToGoal() const override;
@@ -170,6 +183,12 @@ private:
 	Int											m_flags;
 	Coord3D									m_landingPosForHelipadStuff;
 	Bool										m_enginesOn;					///<
+	ObjectID								m_ra3ReturnTo;				///< OpenCNC (Red Alert 3, R6.6): the source it comes back to, or INVALID_ID
+	Bool										m_ra3Returning;				///< OpenCNC (Red Alert 3, R6.6): on its way back
+	Bool										m_ra3AttackPending;		///< OpenCNC (Red Alert 3, R6.6): to attack at its first update
+	ObjectID								m_ra3AttackVictim;
+	Coord3D									m_ra3AttackPos;
+	CommandSourceType				m_ra3AttackSource;
 
 	void getProducerLocation();
 	void buildLockonDrawableIfNecessary();
