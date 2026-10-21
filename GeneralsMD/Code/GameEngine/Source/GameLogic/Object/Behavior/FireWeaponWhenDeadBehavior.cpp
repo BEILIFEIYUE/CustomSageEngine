@@ -43,6 +43,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/Module/DumbProjectileBehavior.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
@@ -107,8 +108,35 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 
 	if (d->m_deathWeapon)
 	{
-		// fire the default weapon
-	  TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, obj, obj->getPosition());
+		// OpenCNC (Red Alert 3, R5.11): fired by its killer (a catalyst chain), at where a projectile was going (the V4's MIRV:
+		// its rockets from where it bursts onto its target)
+		const Object *source = obj;
+		if (d->m_ra3KillerIsSource && damageInfo)
+			if (const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+				if (!killer->isEffectivelyDead())
+					source = killer;
+		const Coord3D *at = obj->getPosition();
+		if (d->m_ra3AtDestination)
+		{
+			static const NameKeyType key = NAMEKEY("DumbProjectileBehavior");
+			if (const DumbProjectileBehavior *dp = static_cast<const DumbProjectileBehavior *>(obj->findUpdateModule(key)))
+				at = &dp->getRA3Destination();
+		}
+		// (GGC_RA3_EFFECTS=1: each in the log)
+		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+		if (logEffects)
+			fprintf(stderr, "[ra3effects] frame %u %s %u dies: %s at %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), d->m_deathWeapon->getName().str(), at->x, at->y, at->z);
+		// fire the default weapon; (OpenCNC) on to where a projectile was going: whatever the weapon's range
+		if (d->m_ra3AtDestination)
+		{
+			Weapon *w = TheWeaponStore->allocateNewWeapon(d->m_deathWeapon, PRIMARY_WEAPON);
+			w->loadAmmoNow(source);
+			w->forceFireWeapon(source, at);
+			deleteInstance(w);
+		}
+		else
+		  TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, source, at);
 	}
 }
 

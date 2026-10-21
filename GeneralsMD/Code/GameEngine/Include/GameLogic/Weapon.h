@@ -602,8 +602,11 @@ private:
 		Real m_y;
 	};
 	std::vector<RA3Projectile> m_ra3Projectiles;
-	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, WeaponSlotType wslot,
-		Int specificBarrelToUse ) const;
+	/// OpenCNC (Red Alert 3, R5.11): one without an AttackOffset goes where the weapon aims (the V4's MIRV: ten rockets onto
+	/// the target), each but the first with a scatter of its own (ScatterIndependently)
+	Bool m_ra3ScatterIndependently;
+	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
+		WeaponSlotType wslot, Int specificBarrelToUse ) const;
 
 	mutable HistoricWeaponDamageList m_historicDamage;
 	mutable UnsignedInt m_historicDamageTriggerId;

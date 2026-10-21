@@ -44,11 +44,15 @@ public:
 	Bool									m_initiallyActive;
 	DieMuxData						m_dieMuxData;
 	const WeaponTemplate* m_deathWeapon;						///< fire this weapon when we are damaged
+	Bool									m_ra3AtDestination;				///< OpenCNC (Red Alert 3, R5.11): a projectile's, at where it was going (ContinueToBezierDestination: the V4's MIRV)
+	Bool									m_ra3KillerIsSource;			///< OpenCNC (Red Alert 3, R5.11): fired by its killer (UseMyKillerAsWeaponSource: a catalyst chain)
 
 	FireWeaponWhenDeadBehaviorModuleData()
 	{
 		m_initiallyActive = false;
 		m_deathWeapon = nullptr;
+		m_ra3AtDestination = false;
+		m_ra3KillerIsSource = false;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -57,6 +61,8 @@ public:
 		{
 			{ "StartsActive",	INI::parseBool, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_initiallyActive ) },
 			{ "DeathWeapon", INI::parseWeaponTemplate,	nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_deathWeapon ) },
+			{ "RA3AtDestination", INI::parseBool, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_ra3AtDestination ) },
+			{ "RA3KillerIsSource", INI::parseBool, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_ra3KillerIsSource ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 

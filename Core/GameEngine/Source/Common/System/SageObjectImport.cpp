@@ -508,10 +508,24 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// (R5.10) one whose projectile's warhead makes what does the harm (the flak trooper's magnetic bomb: a
 			// SovietMagneticBomb that sticks to the vehicle and goes off)
 			else if (n.isType("ProjectileNugget"))
+			{
 				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
 					for (const TokenObject &m : TokenObject::root(*wh).list("Nuggets"))
 						if (m.isType("WeaponOCLNugget"))
 							damage = std::max(damage, 1.0f);
+				// (R5.11) one whose projectile does the harm when it dies (the V4's MIRV rocket: its FireWeaponWhenDead's
+				// rockets): that weapon's damage
+				if (const Asset *pr = ref(n, "ProjectileTemplate", "GameObject"))
+					for (const TokenObject &m : TokenObject::root(*pr).list("Behaviors"))
+						if (m.isType("FireWeaponWhenDeadBehavior"))
+							if (const Asset *dw = ref(m, "DeathWeapon", "WeaponTemplate"))
+							{
+								float dd = 0, dr = 0;
+								int dt = -1, de = 1;
+								damageOf(*dw, dd, dr, dt, de, 1);
+								damage = std::max(damage, std::max(dd, 1.0f));
+							}
+			}
 		}
 	}
 
@@ -922,6 +936,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// the objects its filter takes
 	if (t.getFloat("ScatterRadius") > 0)
 		s += "  ScatterRadius = " + num(t.getFloat("ScatterRadius")) + "\n";
+	// (R5.11) each projectile of several its own scatter (the V4's MIRV rockets)
+	if (t.getBool("ScatterIndependently"))
+		s += "  RA3ScatterIndependently = Yes\n";
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");
@@ -1215,7 +1232,7 @@ std::string Importer::projectile(const Asset &go)
 	s += "  Body = ActiveBody ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
 	s += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
 	std::string flight, others;
-	int collides = 0, fxDies = 0;
+	int collides = 0, fxDies = 0, deathWeapons = 0;
 	bool runsIntoThings = false;
 	for (const TokenObject &m : t.list("Behaviors"))
 		runsIntoThings |= m.isType("FireWeaponCollide");
@@ -1256,6 +1273,9 @@ std::string Importer::projectile(const Asset &go)
 				flight += "    TumbleRandomly = Yes\n";
 			if (flag("DETONATE_CALLS_KILL"))
 				flight += "    DetonateCallsKill = Yes\n";
+			// (R5.11) going off at the top of its flight (the V4's MIRV, which then sends its rockets on: its FireWeaponWhenDead)
+			if (flag("DETONATE_ON_APEX"))
+				flight += "    RA3DetonateOnApex = Yes\n";
 		}
 		else if (m.isType("ProjectileUpdate") && flight.empty())
 		{
@@ -1300,6 +1320,25 @@ std::string Importer::projectile(const Asset &go)
 			if (!forbidden.empty())
 				others += "    ForbiddenStatus = " + forbidden + "\n";
 			others += "  End\n";
+		}
+		else if (m.isType("FireWeaponWhenDeadBehavior"))
+		{
+			// (R5.11) its DeathWeapon when it goes off or is shot down (the V4's MIRV: its rockets, on to where it was going,
+			// ContinueToBezierDestination)
+			const Asset *dw = ref(m, "DeathWeapon", "WeaponTemplate");
+			const std::string mux = dieMux(m.object("DieMuxData"));
+			if (dw && !mux.empty() && m.getBool("InitiallyActive"))
+			{
+				others += "  Behavior = FireWeaponWhenDeadBehavior ModuleTag_RA3DeathWeapon" + std::to_string(++deathWeapons) + "\n";
+				others += "    DeathWeapon = " + weapon(*dw) + "\n    StartsActive = Yes\n" + mux;
+				if (m.getBool("ContinueToBezierDestination"))
+					others += "    RA3AtDestination = Yes\n";
+				if (m.getBool("UseMyKillerAsWeaponSource"))
+					others += "    RA3KillerIsSource = Yes\n";
+				others += "  End\n";
+			}
+			else
+				res.skipped.push_back(name + ": Behaviors/FireWeaponWhenDead");
 		}
 		else if (m.isType("FXListBehavior"))
 		{
@@ -2192,6 +2231,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    DeathWeapon = " + weapon(*dw) + "\n";
 				behaviors += std::string("    StartsActive = ") + (m.getBool("InitiallyActive") ? "Yes" : "No") + "\n";
 				behaviors += deaths;
+				if (m.getBool("ContinueToBezierDestination"))
+					behaviors += "    RA3AtDestination = Yes\n";
+				if (m.getBool("UseMyKillerAsWeaponSource"))
+					behaviors += "    RA3KillerIsSource = Yes\n";
 				behaviors += mux + "  End\n";
 			}
 		}

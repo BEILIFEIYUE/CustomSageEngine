@@ -215,6 +215,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
 	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
+	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
 	{ "DamageDealtAtSelfPosition",INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_damageDealtAtSelfPosition) },
 	{ "RadiusDamageAffects",			INI::parseBitString32,	TheWeaponAffectsMaskNames,				offsetof(WeaponTemplate, m_affectsMask) },
@@ -278,6 +279,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_requestAssistRange						= 0.0f;
 	m_aimDelta											= 0.0f;
 	m_scatterRadius									= 0.0f;
+	m_ra3ScatterIndependently = FALSE;
 	m_scatterTargetScalar						= 0.0f;
 	m_shockWaveAmount								= 0.0f;
 	m_shockWaveRadius								= 0.0f;
@@ -470,7 +472,7 @@ void WeaponTemplate::reset()
 	offset gives: the first is the one fireWeaponTemplate made, the others are made here. On the water, at its height */
 //-------------------------------------------------------------------------------------------------
 void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards,
-	WeaponSlotType wslot, Int specificBarrelToUse ) const
+	const Coord3D *aim, WeaponSlotType wslot, Int specificBarrelToUse ) const
 {
 	const Coord3D *src = sourceObj->getPosition();
 	Real dx = towards ? towards->x - src->x : 0.0f, dy = towards ? towards->y - src->y : 0.0f;
@@ -502,6 +504,19 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 		Coord3D at;
 		at.x = src->x + dx * p.m_x - dy * p.m_y;
 		at.y = src->y + dy * p.m_x + dx * p.m_y;
+		// (R5.11) without an AttackOffset: where the weapon aims, each but the first with a scatter of its own
+		// (ScatterIndependently: the V4's MIRV)
+		if (p.m_x == 0.0f && p.m_y == 0.0f && towards)
+		{
+			at = *towards;
+			if (i > 0 && m_ra3ScatterIndependently && aim && m_scatterRadius > 0.0f)
+			{
+				const Real r = GameLogicRandomValueReal(0, m_scatterRadius);
+				const Real a = GameLogicRandomValueReal(0, 2 * PI);
+				at.x = aim->x + r * Cos(a);
+				at.y = aim->y + r * Sin(a);
+			}
+		}
 		Real waterZ = 0.0f;
 		at.z = TheTerrainLogic->isUnderwater(at.x, at.y, &waterZ) ? waterZ : TheTerrainLogic->getGroundHeight(at.x, at.y);
 		ProjectileUpdateInterface *pui = nullptr;
@@ -1321,7 +1336,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		if (!m_ra3Projectiles.empty())
 		{
 			// OpenCNC (Red Alert 3, R5.10): several, each at its place
-			launchRA3Projectiles( sourceObj, projectile, &projectileDestination, wslot, specificBarrelToUse );
+			launchRA3Projectiles( sourceObj, projectile, &projectileDestination, victimPos, wslot, specificBarrelToUse );
 		}
 		else if (pui)
 		{

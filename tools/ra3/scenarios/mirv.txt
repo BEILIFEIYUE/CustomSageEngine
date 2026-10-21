@@ -1,0 +1,30 @@
+# The V4's MIRV (R5.11 (4)). With its toggle on (GENERIC_TOGGLE_STATE) the V4 fires its MIRV rocket
+# (SovietAntiStructureVehicleMIRVRocket): it climbs, goes off at the top of its flight (DETONATE_ON_APEX, then killed:
+# RA3DetonateOnApex) and its FireWeaponWhenDead sends ten small rockets on to where it was going
+# (ContinueToBezierDestination: RA3AtDestination), each with a scatter of its own within 100 (ScatterIndependently:
+# RA3ScatterIndependently). The enemy barracks it is fired at and the Hammer tanks around it are hit.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn v4 me SovietAntiStructureVehicle near start -480 -380 facing 90
+0: spawn bk enemy AlliedBarracks near v4 0 330 facing 270
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near bk 70 0 facing 270
+0: spawn h2 enemy SovietAntiVehicleVehicleTech1 near bk -70 0 facing 270
+0: spawn h3 enemy SovietAntiVehicleVehicleTech1 near bk 0 70 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+6: h1 stop
+6: h2 stop
+6: h3 stop
+every 60: report v4 bk h1 h2 h3
+10: v4 ability RA3_SpecialPower_MIRV
+60: expect v4 status GENERIC_TOGGLE_STATE
+60: expect v4 weapon RA3_SovietAntiStructureVehicleMIRVRocket
+65: v4 attack bk
+# one rocket, gone at the top of its flight; ten small ones on to the barracks, which is destroyed
+122: expect objects SovietAntiStructureVehicleMIRVProjectile = 0
+122: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
+230: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 0
+230: expect bk dead
+235: quit

@@ -84,6 +84,7 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "MaxLifespan", INI::parseDurationUnsignedInt, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_maxLifespan ) },
 		{ "TumbleRandomly", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_tumbleRandomly ) },
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_detonateCallsKill ) },
+		{ "RA3DetonateOnApex", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3DetonateOnApex ) },
 		{ "OrientToFlightPath", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_orientToFlightPath ) },
 
 		{ "FirstHeight",					INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_firstHeight ) },
@@ -774,6 +775,14 @@ UpdateSleepTime DumbProjectileBehavior::update()
 			detonate();
 			return UPDATE_SLEEP_NONE;
 		}
+	}
+
+	// OpenCNC (Red Alert 3, R5.11): at the top of its flight (the next step lower), it goes off (DETONATE_ON_APEX)
+	if (d->m_ra3DetonateOnApex && m_currentFlightPathStep > 0 && m_currentFlightPathStep + 1 < m_flightPath.size() &&
+	    m_flightPath[m_currentFlightPathStep + 1].z < m_flightPath[m_currentFlightPathStep].z)
+	{
+		detonate();
+		return UPDATE_SLEEP_NONE;
 	}
 
 	++m_currentFlightPathStep;

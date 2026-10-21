@@ -57,6 +57,7 @@ public:
 	Bool m_tumbleRandomly;
 	Bool m_orientToFlightPath;
 	Bool m_detonateCallsKill;
+	Bool m_ra3DetonateOnApex = FALSE;		///< OpenCNC (Red Alert 3, R5.11): goes off at the top of its flight (DETONATE_ON_APEX: the V4's MIRV)
 	Int							m_garrisonHitKillCount;
 	KindOfMaskType	m_garrisonHitKillKindof;			///< the kind(s) of units that can be collided with
 	KindOfMaskType	m_garrisonHitKillKindofNot;		///< the kind(s) of units that CANNOT be collided with
@@ -98,6 +99,8 @@ public:
 	/// OpenCNC (Red Alert 3, R5.10): from where it is now to that object instead (an Assault destroyer's black hole armor)
 	void ra3Redirect( const Object *victim );
 	ObjectID getVictimID() const { return m_victimID; }
+	/// OpenCNC (Red Alert 3, R5.11): where its flight ends (a FireWeaponWhenDead's RA3AtDestination)
+	const Coord3D &getRA3Destination() const { return m_flightPathEnd; }
 	virtual Bool projectileIsArmed() const override { return true; }
 	virtual ObjectID projectileGetLauncherID() const override { return m_launcherID; }
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) override {}
