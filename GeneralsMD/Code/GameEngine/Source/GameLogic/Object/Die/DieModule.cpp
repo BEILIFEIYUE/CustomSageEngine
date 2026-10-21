@@ -35,6 +35,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/DieModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 
 
@@ -57,9 +58,22 @@ const FieldParse* DieMuxData::getFieldParse()
 		{ "VeterancyLevels",	INI::parseVeterancyLevelFlags,			nullptr, offsetof( DieMuxData, m_veterancyLevels ) },
 		{ "ExemptStatus",			ObjectStatusMaskType::parseFromINI,	nullptr,	offsetof( DieMuxData, m_exemptStatus ) },
 		{ "RequiredStatus",		ObjectStatusMaskType::parseFromINI, nullptr,	offsetof( DieMuxData, m_requiredStatus ) },
+		{ "RA3ExemptStatus",	INI::parseAsciiStringVectorAppend, nullptr,	offsetof( DieMuxData, m_ra3ExemptStatus ) },
+		{ "RA3RequiredStatus",	INI::parseAsciiStringVectorAppend, nullptr,	offsetof( DieMuxData, m_ra3RequiredStatus ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   return dataFieldParse;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.11): a Red Alert 3 status by name: one of its own (RA3WeaponStatuses), or one the engine keeps
+	itself (AIRBORNE_TARGET) */
+static Bool ra3StatusOn(const Object *obj, const AsciiString &status)
+{
+	if (RA3WeaponStatuses::isOn(obj, status.str()))
+		return TRUE;
+	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
+	return bit >= 0 && obj->testStatus((ObjectStatusTypes)bit);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -80,6 +94,14 @@ Bool DieMuxData::isDieApplicable(const Object* obj, const DamageInfo *damageInfo
 	// all 'required' bits must be set for us to run.
 	if( !obj->getStatusBits().testForAll( m_requiredStatus ) )
 		return false;
+
+	// OpenCNC (Red Alert 3, R5.11): the same with Red Alert 3's statuses (a frozen infantryman shatters)
+	for (const AsciiString &st : m_ra3ExemptStatus)
+		if (ra3StatusOn(obj, st))
+			return false;
+	for (const AsciiString &st : m_ra3RequiredStatus)
+		if (!ra3StatusOn(obj, st))
+			return false;
 
 	return true;
 }

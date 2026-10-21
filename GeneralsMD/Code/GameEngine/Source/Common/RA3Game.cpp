@@ -330,6 +330,7 @@ void report(UnsignedInt frame)
 //   expect <unit> crusher | crushable <|<=|=|>=|> <level>   (now: with ExtraCrushLevels, R5.10)
 //   expect <unit> weapon | noweapon <RA3_WeaponTemplate>    (one of its slots has it now, or none)
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
+//   expect <unit> gone | here                (no more / still there, dead or not: a slow death, R5.11)
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
 //   expect <unit> condition | nocondition <MODELCONDITION>   (its model condition now)
@@ -907,6 +908,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		Object *o = unitByName(w[1]);
 		const std::string what = w[2];
 		char text[256];
+		// (R5.11) gone: the object is no more (its slow death over); here: it still is, dead or alive
+		if (what == "gone" || what == "here")
+		{
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "gone" ? !o : o != nullptr, text);
+			return;
+		}
 		if (what == "dead" || what == "alive")
 		{
 			const bool dead = !o || o->isEffectivelyDead();

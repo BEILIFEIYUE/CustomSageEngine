@@ -140,6 +140,7 @@ static void parseWeapon( INI* ini, void *instance, void * /*store*/, const void*
 		{ "FlingForceVariance",								INI::parseReal,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_flingForceVariance) },
 		{ "FlingPitch",												INI::parseAngleReal,							nullptr, offsetof( SlowDeathBehaviorModuleData, m_flingPitch) },
 		{ "FlingPitchVariance",								INI::parseAngleReal,							nullptr, offsetof( SlowDeathBehaviorModuleData, m_flingPitchVariance) },
+		{ "RA3DeathFlags",										ModelConditionFlags::parseFromINI,	nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3DeathFlags) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -322,6 +323,10 @@ void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 		m_midpointFrame += now;
 
 		m_flags |= (1<<SLOW_DEATH_ACTIVATED);
+
+		// OpenCNC (Red Alert 3, R5.11): how this death looks (a Tesla's: DEATH_1...)
+		if (d->m_ra3DeathFlags.any())
+			obj->setModelConditionFlags(d->m_ra3DeathFlags);
 
 		doPhaseStuff(SDPHASE_INITIAL);
 

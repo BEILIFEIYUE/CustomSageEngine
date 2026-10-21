@@ -205,25 +205,32 @@ const char *damageType(int ra3)
 	return n && strcmp(n, "ALL") != 0 ? n : "EXPLOSION";
 }
 
-const char *deathType(int ra3)
+/// Red Alert 3's deaths the engine has by the same name (Damage.h: R5.11 added Red Alert 3's own, but MAULED and
+/// SLAUGHTERED, which nothing uses)
+const char *engineDeath(const char *ra3)
 {
-	const char *n = enumName(DeathTypeNames, ra3);
-	static const char *const SAME[] = {"NORMAL", "CRUSHED", "BURNED", "EXPLODED", "POISONED", "TOPPLED",
-	                                   "FLOODED", "SUICIDED", "LASERED", "DETONATED", "SPLATTED"};
-	if (n)
+	static const char *const SAME[] = {"NORMAL", "CRUSHED", "BURNED", "EXPLODED", "POISONED", "TOPPLED", "FLOODED",
+	                                   "SUICIDED", "LASERED", "DETONATED", "SPLATTED", "POISONED_BETA", "ELECTROCUTED",
+	                                   "STABBED", "IRRADIATED", "BITTEN", "CATALYST", "SHATTERED", "FADED",
+	                                   "INTERNAL_DESTRUCTION", "KNOCKBACK", "SUPERNATURAL", "PRODUCTION_CANCELLED"};
+	if (ra3)
 		for (const char *s : SAME)
-			if (strcmp(s, n) == 0)
+			if (strcmp(s, ra3) == 0)
 				return s;
-	return "NORMAL";
+	return nullptr;
 }
 
-/// (R5.10) a DieMuxData's deaths as the engine's DeathTypes line: the ones the engine has (Red Alert 3's own, CATALYST
-/// and the like, are left out); none set: all. Empty: none the engine has (the module would never go off).
+const char *deathType(int ra3)
+{
+	const char *n = engineDeath(enumName(DeathTypeNames, ra3));
+	return n ? n : "NORMAL";
+}
+
+/// (R5.10) a DieMuxData's deaths as the engine's DeathTypes line: the ones the engine has; none set: all. Empty: none
+/// the engine has (the module would never go off).
 std::string dieMuxDeaths(const TokenObject &mux)
 {
 	static const unsigned DEATH_WORDS = 2;   // DeathBitFlags: bit n = DeathType n (NONE .. EXTRA_7), ALL is not a bit
-	static const char *const SAME[] = {"NORMAL", "CRUSHED", "BURNED", "EXPLODED", "POISONED", "TOPPLED",
-	                                   "FLOODED", "SUICIDED", "LASERED", "DETONATED", "SPLATTED", "POISONED_BETA"};
 	auto names = [&](const char *field, unsigned &count, unsigned &all)
 	{
 		std::vector<std::string> out;
@@ -237,10 +244,8 @@ std::string dieMuxDeaths(const TokenObject &mux)
 			if (!flagSet(w, v))
 				continue;
 			++count;
-			const char *n = enumName(DeathTypeNames, v);
-			for (const char *e : SAME)
-				if (n && strcmp(e, n) == 0)
-					out.push_back(e);
+			if (const char *e = engineDeath(enumName(DeathTypeNames, v)))
+				out.push_back(e);
 		}
 		return out;
 	};
@@ -261,6 +266,26 @@ std::string dieMuxDeaths(const TokenObject &mux)
 	}
 	for (const std::string &n : forbidden)
 		s += " -" + n;
+	return s;
+}
+
+/// (R5.11) a DieMuxData as the engine's lines (DeathTypes; its statuses, Red Alert 3's names: RA3ExemptStatus,
+/// RA3RequiredStatus; VeterancyLevels: not yet). Empty: it never goes off in the engine (a death it does not have).
+std::string dieMux(const TokenObject &mux)
+{
+	const std::string deaths = dieMuxDeaths(mux);
+	if (deaths.empty())
+		return std::string();
+	std::string s = "    DeathTypes = " + deaths + "\n";
+	if (mux.valid())
+	{
+		const std::string exempt = flagNames(mux.getFlags("ExemptStatus", ObjectStatusWords), ObjectStatusNames);
+		const std::string required = flagNames(mux.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+		if (!exempt.empty())
+			s += "    RA3ExemptStatus = " + exempt + "\n";
+		if (!required.empty())
+			s += "    RA3RequiredStatus = " + required + "\n";
+	}
 	return s;
 }
 
@@ -1951,7 +1976,7 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
-	int deathWeapons = 0;
+	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
@@ -1996,7 +2021,100 @@ std::string Importer::object(const Asset &go)
 			behaviors += "  End\n";
 		}
 		else if (m.isType("DestroyDie"))
-			behaviors += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
+		{
+			// (R5.11) for the deaths and statuses of its DieMuxData (an infantryman's: only when frozen)
+			const std::string mux = dieMux(m.object("DieMuxData"));
+			if (mux.empty())
+				res.skipped.push_back("Behaviors/DestroyDie (a death the engine does not have)");
+			else
+				behaviors += "  Behavior = DestroyDie ModuleTag_RA3Die" + std::to_string(++destroyDies) + "\n" + mux + "  End\n";
+		}
+		else if (m.isType("SlowDeathBehavior"))
+		{
+			// (R5.11) a death that takes a while (the infantry's): the engine's SlowDeathBehavior, chosen among those its
+			// DieMuxData takes by ProbabilityModifier; it sinks (SinkRate, a Velocity: stored as a second's / 5) after
+			// SinkDelay, goes after DestructionDelay; its FX, OCL, Weapon at INITIAL, MIDPOINT, FINAL (HIT_GROUND: not
+			// yet); DeathFlags: the model conditions of its look (RA3DeathFlags, those the engine has: DEATH_1..5, 9, 10).
+			// Not yet: its sounds, Fade, DecayBeginTime, DeathObjectStatusBits
+			const std::string mux = dieMux(m.object("DieMuxData"));
+			if (mux.empty())
+			{
+				res.skipped.push_back("Behaviors/SlowDeathBehavior (a death the engine does not have)");
+				continue;
+			}
+			std::string e = "  Behavior = SlowDeathBehavior ModuleTag_RA3SlowDeath" + std::to_string(++slowDeaths) + "\n" + mux;
+			e += "    ProbabilityModifier = " + std::to_string(std::max(1, (int)m.getInt("ProbabilityModifier", 10))) + "\n";
+			if (m.getFloat("ModifierBonusPerOverkillPercent") != 0)
+				e += "    ModifierBonusPerOverkillPercent = " + num(m.getFloat("ModifierBonusPerOverkillPercent") * 100) + "%\n";
+			auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+			e += "    SinkDelay = " + ms("SinkDelay") + "\n";
+			e += "    SinkDelayVariance = " + ms("SinkDelayVariance") + "\n";
+			e += "    SinkRate = " + num(m.getFloat("SinkRate") * 5.0f) + "\n";
+			e += "    DestructionDelay = " + ms("DestructionDelay") + "\n";
+			e += "    DestructionDelayVariance = " + ms("DestructionDelayVariance") + "\n";
+			if (m.getFloat("FlingForce") > 0)
+			{
+				e += "    FlingForce = " + num(m.getFloat("FlingForce")) + "\n";
+				e += "    FlingForceVariance = " + num(m.getFloat("FlingForceVariance")) + "\n";
+				e += "    FlingPitch = " + num(m.getFloat("FlingPitch") * 180.0f / kPi) + "\n";
+				e += "    FlingPitchVariance = " + num(m.getFloat("FlingPitchVariance") * 180.0f / kPi) + "\n";
+			}
+			static const char *const PHASES[] = {"INITIAL", "MIDPOINT", "FINAL"};
+			auto refs = [&](const TokenObject &o, const char *field, const char *type)
+			{
+				std::vector<const Asset *> out;
+				for (uint32_t off : o.valueList(field))
+				{
+					const Asset *a = o.asset() ? o.asset()->reference(off) : nullptr;
+					if (!a && opt.find)
+						a = opt.find(type, o.u32At(off));
+					if (a)
+						out.push_back(a);
+				}
+				return out;
+			};
+			for (const TokenObject &ph : m.list("FX"))
+			{
+				const int phase = ph.getInt("Type");
+				std::string names;
+				for (const Asset *fx : refs(ph, "FX", "FXList"))
+					names += " " + fxList(*fx);
+				if (phase >= 0 && phase < 3 && !names.empty())
+					e += std::string("    FX = ") + PHASES[phase] + names + "\n";
+			}
+			for (const TokenObject &ph : m.list("OCL"))
+			{
+				const int phase = ph.getInt("Type");
+				std::string names;
+				for (const Asset *o : refs(ph, "OCL", "ObjectCreationList"))
+				{
+					bool atTarget = false;
+					names += " " + ocl(*o, atTarget);
+				}
+				if (phase >= 0 && phase < 3 && !names.empty())
+					e += std::string("    OCL = ") + PHASES[phase] + names + "\n";
+			}
+			for (const TokenObject &ph : m.list("Weapon"))
+			{
+				const int phase = ph.getInt("Type");
+				std::string names;
+				for (const Asset *w : refs(ph, "Weapon", "WeaponTemplate"))
+					names += " " + weapon(*w);
+				if (phase >= 0 && phase < 3 && !names.empty())
+					e += std::string("    Weapon = ") + PHASES[phase] + names + "\n";
+			}
+			{
+				static const char *const LOOKS[] = {"DEATH_1", "DEATH_2", "DEATH_3", "DEATH_4", "DEATH_5", "DEATH_9", "DEATH_10"};
+				const std::vector<uint32_t> flags = m.getFlags("DeathFlags", ModelConditionWords);
+				std::string looks;
+				for (const char *l : LOOKS)
+					if (flagSet(flags, enumValue(ModelConditionNames, l)))
+						looks += std::string(" ") + l;
+				if (!looks.empty())
+					e += "    RA3DeathFlags =" + looks + "\n";
+			}
+			behaviors += e + "  End\n";
+		}
 		else if (m.isType("FireWeaponWhenDeadBehavior"))
 		{
 			// (R5.10) its DeathWeapon where it dies, for the deaths of its DieMuxData (the flak trooper's magnetic bomb
@@ -2004,7 +2122,7 @@ std::string Importer::object(const Asset &go)
 			// Not yet: the deaths only Red Alert 3 has (CATALYST: every unit's), its statuses, DelayTime, WeaponOffset,
 			// UseMyKillerAsWeaponSource (R5.11)
 			const Asset *dw = ref(m, "DeathWeapon", "WeaponTemplate");
-			const std::string deaths = dieMuxDeaths(m.object("DieMuxData"));
+			const std::string deaths = dieMux(m.object("DieMuxData"));
 			const std::string mux = upgradeMux(m);
 			if (!dw || deaths.empty() || (!m.getBool("InitiallyActive") && mux.empty()))
 				res.skipped.push_back("Behaviors/FireWeaponWhenDead (" + std::string(!dw ? "no weapon" : deaths.empty() ? "a death the engine does not have" : "nothing starts it") + ")");
@@ -2013,19 +2131,21 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = FireWeaponWhenDeadBehavior ModuleTag_RA3DeathWeapon" + std::to_string(++deathWeapons) + "\n";
 				behaviors += "    DeathWeapon = " + weapon(*dw) + "\n";
 				behaviors += std::string("    StartsActive = ") + (m.getBool("InitiallyActive") ? "Yes" : "No") + "\n";
-				behaviors += "    DeathTypes = " + deaths + "\n";
+				behaviors += deaths;
 				behaviors += mux + "  End\n";
 			}
 		}
 		else if (m.isType("FXListBehavior"))
 		{
-			// its onDeath events: the engine's FXListDie (the other events: not yet)
+			// its onDeath events: the engine's FXListDie (the other events: not yet); (R5.11) for the deaths and statuses of
+			// its DieMuxData
+			const std::string mux = dieMux(m.object("DieMuxData"));
 			for (const TokenObject &ev : m.list("Event"))
 			{
 				const Asset *fx = ref(ev, "FX", "FXList");
-				if (!fx || ev.getInt("Index") != 0)
+				if (!fx || ev.getInt("Index") != 0 || mux.empty())
 					continue;
-				behaviors += "  Behavior = FXListDie ModuleTag_RA3FXDie" + std::to_string(++fxDies) + "\n";
+				behaviors += "  Behavior = FXListDie ModuleTag_RA3FXDie" + std::to_string(++fxDies) + "\n" + mux;
 				behaviors += "    DeathFX = " + fxList(*fx) + "\n";
 				behaviors += std::string("    OrientToObject = ") + (ev.getBool("OrientToObject", true) ? "Yes" : "No") + "\n";
 				behaviors += "  End\n";

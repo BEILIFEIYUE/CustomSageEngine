@@ -55,6 +55,7 @@
 - 场景 `freeze.txt`（R5.10）：冷冻（`SecondaryDamageNugget`、`SecondaryDamageTracker`）。冷冻直升机照锤子坦克，先减速再冻住，冻住的坦克被动员兵一枪打碎；停止照射后坦克解冻。诊断用环境变量：`GGC_RA3_COLD=1`（每次冷冻档位变化）。
 - 场景 `spiderhole.txt`（R5.10）：坦克杀手的洞（`SpiderHoleUpdate`）。钻进洞后用 `IN_SPIDER_HOLE` 护甲组：守护者坦克的炮弹只打掉 3（洞外 6），出洞后恢复。诊断用环境变量：`GGC_RA3_DAMAGE=1`。
 - 场景 `scrambler.txt`（R5.10）：水翼船的武器干扰器。切到干扰器后照着敌方海蝎，海蝎带 `SCRAMBLED`、`NO_ATTACK`，打不出去；关掉后恢复开火。诊断用环境变量：`GGC_RA3_EFFECTS=1`。
+- 场景 `deaths.txt`（R5.11）：死亡条件和步兵的慢速死亡。动员兵被杀后倒地、8.5 秒后消失；被特斯拉步兵打死的用电击死法（`DEATH_1`）；冻住的被杀立刻消失；锤子坦克被杀立刻消失。新的检查：`expect <单位> gone | here`。
 - 场景 `air.txt`（R5.6）：飞机。阿波罗、米格、双刃、辩护者、基洛夫从地面起飞，3 秒后的高度、直线飞行的速度；锤子坦克打不了飞机，米格能打。场景命令：`expect <单位> airborne|grounded`（是否空中目标）；`expect <单位> shots <比较> <值>`（`measure` 到目前为止的开火次数）。
 - 场景 `modifiers.txt`（R5.4）：属性修改。守护者的目标指示器（它的另一种模式，用 `fire` 开火）让锤子坦克 1.1 秒内受到的伤害乘 1.5（60 变 90）；恐怖机器人的瘫痪武器让坦克 1.2 秒不能动。`expect <单位> modified|unmodified <AttributeModifier>` 检查，`report` 行尾列出生效的修改和剩余帧数。`RA3_ATTRIBUTE_REPORT=1`：启动时把所有 AttributeModifier 写进日志（`[ra3attribute]`，JSON）。
 - 场景 `ocl.txt`（R5.4）：武器生成物体。光棱坦克打中目标后，目标处的节点再打附近最多 5 个敌人（各 25，每个一道光束），不打目标本身；雅典娜炮的光束在目标处持续 2 秒、每 1/15 秒打一次。`GGC_RA3_SCATTER=1`：每个节点打了谁。

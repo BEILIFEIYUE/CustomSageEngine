@@ -30,6 +30,7 @@
 #pragma once
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
+#include "Common/ModelState.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
@@ -87,6 +88,7 @@ public:
 	Real							m_flingForceVariance;
 	Real							m_flingPitch;
 	Real							m_flingPitchVariance;
+	ModelConditionFlags	m_ra3DeathFlags;	///< OpenCNC (Red Alert 3, R5.11): its DeathFlags, the model conditions of this death (DEATH_1...)
 
 	enum
 	{

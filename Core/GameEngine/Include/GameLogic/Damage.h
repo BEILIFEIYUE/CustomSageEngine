@@ -225,6 +225,21 @@ enum DeathType CPP_11(: Int)
 	DEATH_EXTRA_8		= 19,
 	DEATH_POISONED_GAMMA = 20,
 
+	// OpenCNC (Red Alert 3, R5.11): Red Alert 3's deaths the engine did not have (the slow deaths and the others they
+	// choose: a Tesla's, a sword's, radiation's, a bear's bite...); MAULED and SLAUGHTERED, which nothing uses, are left
+	// out (DeathTypeFlags: 32 bits, the type n its bit n - 1)
+	DEATH_ELECTROCUTED = 21,
+	DEATH_STABBED = 22,
+	DEATH_IRRADIATED = 23,
+	DEATH_BITTEN = 24,
+	DEATH_CATALYST = 25,
+	DEATH_SHATTERED = 26,
+	DEATH_FADED = 27,
+	DEATH_INTERNAL_DESTRUCTION = 28,
+	DEATH_KNOCKBACK = 29,
+	DEATH_SUPERNATURAL = 30,
+	DEATH_PRODUCTION_CANCELLED = 31,
+
 	DEATH_NUM_TYPES
 };
 
@@ -252,6 +267,17 @@ static const char *const TheDeathNames[] =
 	"EXTRA_7",
 	"EXTRA_8",
 	"POISONED_GAMMA",
+	"ELECTROCUTED",
+	"STABBED",
+	"IRRADIATED",
+	"BITTEN",
+	"CATALYST",
+	"SHATTERED",
+	"FADED",
+	"INTERNAL_DESTRUCTION",
+	"KNOCKBACK",
+	"SUPERNATURAL",
+	"PRODUCTION_CANCELLED",
 
 	nullptr
 };

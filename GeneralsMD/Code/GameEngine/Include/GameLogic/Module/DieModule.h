@@ -34,6 +34,8 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include "Common/ObjectStatusTypes.h"
 
+#include <vector>
+
 //-------------------------------------------------------------------------------------------------
 /** OBJECT DIE MODULE base class */
 //-------------------------------------------------------------------------------------------------
@@ -54,6 +56,8 @@ public:
 	VeterancyLevelFlags		m_veterancyLevels;
 	ObjectStatusMaskType	m_exemptStatus;						///< die module is ignored if any of these status bits are set
 	ObjectStatusMaskType	m_requiredStatus;					///< die module is ignored if any of these status bits are clear
+	std::vector<AsciiString>	m_ra3ExemptStatus;		///< OpenCNC (Red Alert 3, R5.11): as ExemptStatus, Red Alert 3's statuses (RA3WeaponStatuses: UNDER_FROZEN, OVER_WATER...)
+	std::vector<AsciiString>	m_ra3RequiredStatus;	///< OpenCNC (Red Alert 3, R5.11): as RequiredStatus, Red Alert 3's statuses
 
 	DieMuxData();
 	static const FieldParse* getFieldParse();

@@ -240,6 +240,13 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_USER_7,
 	MODELCONDITION_USER_8,
 	MODELCONDITION_USER_9,
+	MODELCONDITION_DEATH_1,	///< OpenCNC (Red Alert 3, R5.11): a slow death's look (its DeathFlags: a Tesla's, a laser's, fire's, a sword's,
+	MODELCONDITION_DEATH_2,	///< radiation's, a bite's ...)
+	MODELCONDITION_DEATH_3,
+	MODELCONDITION_DEATH_4,
+	MODELCONDITION_DEATH_5,
+	MODELCONDITION_DEATH_9,
+	MODELCONDITION_DEATH_10,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

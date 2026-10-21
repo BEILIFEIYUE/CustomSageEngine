@@ -180,6 +180,13 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"USER_7",
 	"USER_8",
 	"USER_9",
+	"DEATH_1",
+	"DEATH_2",
+	"DEATH_3",
+	"DEATH_4",
+	"DEATH_5",
+	"DEATH_9",
+	"DEATH_10",
 
 	nullptr
 };

@@ -1,0 +1,44 @@
+# Deaths (R5.11 (1)). Red Alert 3's die modules by their DieMuxData (the deaths, now with Red Alert 3's own:
+# ELECTROCUTED, STABBED...; its statuses: RA3RequiredStatus, RA3ExemptStatus) and its infantry's SlowDeath (the engine's
+# SlowDeathBehavior): a conscript killed lies dying (DYING) and goes 8.5 s later; one a Tesla trooper kills dies a
+# Tesla's death (ELECTROCUTED: DEATH_1); a frozen one shatters at once (its DestroyDie, only UNDER_FROZEN); a Hammer
+# tank goes at once (DestroyDie for every death).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn c1 enemy SovietAntiInfantryInfantry near start -420 0 facing 0
+0: spawn tt me SovietHeavyAntiVehicleInfantry near start -420 -150 facing 0
+0: spawn c2 enemy SovietAntiInfantryInfantry near tt 80 0 facing 180
+0: spawn cc me AlliedSupportAircraft near start -420 -300 facing 0
+0: spawn c3 enemy SovietAntiInfantryInfantry near start -340 -300 facing 180
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near start -420 150 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: c1 stop
+6: c2 stop
+6: c3 stop
+6: h1 stop
+every 60: report c1 c2 c3 h1
+# killed: dying, then gone
+10: c1 kill
+11: expect c1 dead
+11: expect c1 here
+11: expect c1 condition DYING
+11: expect c1 nocondition DEATH_1
+200: expect c1 here
+300: expect c1 gone
+# a Tesla's death
+10: tt attack c2
+100: expect c2 dead
+100: expect c2 condition DEATH_1
+# frozen: shatters
+10: cc fire RA3_AlliedSupportAircraftCryobeam c3
+12: cc fire RA3_AlliedSupportAircraftCryobeam c3
+14: expect c3 status UNDER_FROZEN
+20: c3 kill
+21: expect c3 gone
+# a tank: at once
+10: h1 kill
+11: expect h1 gone
+305: quit
