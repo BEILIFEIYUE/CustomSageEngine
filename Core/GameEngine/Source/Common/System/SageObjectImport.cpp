@@ -2069,6 +2069,9 @@ std::string Importer::object(const Asset &go)
 			const float gravityMult = m.getFloat("GravityMultiplier", 1);
 			if (gravityMult != 1)
 				behaviors += "    GravityMult = " + num(gravityMult) + "\n";
+			// (R5.11) one that dies where it comes to rest on the ground (a shot-down aircraft falling: its _Dying object)
+			if (m.getBool("KillWhenRestingOnGround"))
+				behaviors += "    KillWhenRestingOnGround = Yes\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("DestroyDie"))

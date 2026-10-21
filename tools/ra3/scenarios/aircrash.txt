@@ -1,0 +1,43 @@
+# Shot-down aircraft, sunk ships (R5.11 (5)). An Apollo killed in the air leaves (its CreateObjectDie, RequiredStatus
+# AIRBORNE_TARGET; AUFighterAircraft_Dying_OCL, one of two at random: RA3ChooseOne) either its wreck at once
+# (AlliedFighterAircraft_Collapse) or itself falling (AlliedFighterAircraft_Dying: its Physics' KillWhenRestingOnGround);
+# the falling one dies on the ground: its wreck, and its crash (NormalAircraftDeathWeapon). One killed on the ground
+# leaves its wreck (ExemptStatus AIRBORNE_TARGET). A Stingray sunk leaves its wreck (SovietAntiNavyShipTech1_Collapse),
+# which goes down after 6 s and is gone 8 s later.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn a1 me AlliedFighterAircraft near start -420 -300 facing 0
+0: spawn a2 me AlliedFighterAircraft near start -420 -200 facing 0
+0: spawn a3 me AlliedFighterAircraft near start -420 -100 facing 0
+0: spawn a4 me AlliedFighterAircraft near start -420 0 facing 0
+0: spawn a5 me AlliedFighterAircraft near start -420 100 facing 0
+0: spawn a6 me AlliedFighterAircraft near start -420 200 facing 0
+0: spawn a7 me AlliedFighterAircraft near start -420 300 facing 0
+0: spawn s1 enemy SovietAntiNavyShipTech1 at 420 2060 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+# on the ground: its wreck
+3: a7 kill
+5: expect objects AlliedFighterAircraft_Collapse = 1
+5: expect objects AlliedFighterAircraft_Dying = 0
+# in the air: one or the other each
+90: expect a1 airborne
+100: a1 kill
+100: a2 kill
+100: a3 kill
+100: a4 kill
+100: a5 kill
+100: a6 kill
+102: expect objects AlliedFighterAircraft_Dying+AlliedFighterAircraft_Collapse = 7
+102: expect objects AlliedFighterAircraft_Dying >= 1
+# the falling ones come down and break up
+300: expect objects AlliedFighterAircraft_Dying = 0
+300: expect objects AlliedFighterAircraft_Collapse = 7
+# the ship
+10: s1 kill
+12: expect objects SovietAntiNavyShipTech1_Collapse = 1
+300: expect objects SovietAntiNavyShipTech1_Collapse = 1
+450: expect objects SovietAntiNavyShipTech1_Collapse = 0
+455: quit

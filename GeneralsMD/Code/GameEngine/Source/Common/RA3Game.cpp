@@ -331,7 +331,7 @@ void report(UnsignedInt frame)
 //   expect <unit> weapon | noweapon <RA3_WeaponTemplate>    (one of its slots has it now, or none)
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> gone | here                (no more / still there, dead or not: a slow death, R5.11)
-//   expect objects <GameObject> <|<=|=|>=|> <n>   (how many of them there are now: the wrecks deaths leave, R5.11)
+//   expect objects <GameObject>[+<GameObject>...] <|<=|=|>=|> <n>   (how many there are now: the wrecks deaths leave, R5.11)
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
 //   expect <unit> condition | nocondition <MODELCONDITION>   (its model condition now)
@@ -907,10 +907,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	// (R5.11) expect objects <GameObject> <cmp> <n>: how many of them there are now (what deaths leave: the wrecks)
 	if (w[0] == "expect" && w.size() >= 5 && w[1] == "objects")
 	{
+		// (several: a+b+c)
+		std::vector<std::string> kinds;
+		for (size_t from = 0;;)
+		{
+			const size_t plus = w[2].find('+', from);
+			kinds.push_back(w[2].substr(from, plus == std::string::npos ? std::string::npos : plus - from));
+			if (plus == std::string::npos)
+				break;
+			from = plus + 1;
+		}
 		Int n = 0;
 		for (Object *x = TheGameLogic->getFirstObject(); x; x = x->getNextObject())
-			if (!x->isDestroyed() && x->getTemplate()->getName().compareNoCase(w[2].c_str()) == 0)
-				++n;
+			if (!x->isDestroyed())
+				for (const std::string &k : kinds)
+					if (x->getTemplate()->getName().compareNoCase(k.c_str()) == 0)
+						++n;
 		char text[256];
 		snprintf(text, sizeof(text), "objects %s %d %s %s", w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str());
 		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
@@ -1479,8 +1491,10 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
-		loadIni("RA3:" + name + ".created", r.createdIni);
+		// (R5.11: the OCLs before the objects they make, which may use them in turn when they die: a falling aircraft's wreck;
+		// an OCL names its objects, found when it runs)
 		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		loadIni("RA3:" + name + ".created", r.createdIni);
 		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (INIException &e)
