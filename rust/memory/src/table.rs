@@ -332,6 +332,9 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3TechUpgrade", 64, 32), // Red Alert 3 tech levels handed to the factories round it (RA3Upgrades.h)
     ("RA3TechUpgradeReceiver", 128, 32), // Red Alert 3 factories taking the tech level of a yard near them (RA3Upgrades.h)
     ("RA3DieOnProducerDeath", 64, 32), // Red Alert 3 drones dying with what made them (RA3Drones.h)
+    ("RA3SlavedUpdate", 128, 32), // Red Alert 3 drones serving a master (RA3Drones.h)
+    ("RA3SlaveWatcher", 128, 32), // Red Alert 3 masters losing an upgrade with their slave (RA3Drones.h)
+    ("RA3PassiveAreaEffect", 128, 32), // Red Alert 3 healing around or of what it is attached to (RA3Drones.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

@@ -26,11 +26,53 @@
 //   Behavior = RA3DieOnProducerDeath ModuleTag_RA3DieOnProducerDeath
 //     DieOnProducerDisabled = Yes
 //   End
+//
+// RA3SlavedUpdate (Red Alert 3's SlavedUpdate, R6.6 (3): the drone a Hammer tank gets from leeching an Aircraft
+// carrier, the factories' repair drones): the object serves a master, the one that made it (an engine SpawnBehavior
+// tells it, or else its producer: an ObjectCreationUpgrade's). With AttackRange, it attacks what its master attacks
+// when that is within AttackRange of the master; it keeps within LeashRange (else GuardMaxRange) of its master, and,
+// with nothing to do, within GuardWanderRange of it; DieOnMastersDeath: it dies with its master. While attached
+// (RA3AttachUpdate: a repair drone on a vehicle) its attach module leads it.
+//
+//   Behavior = RA3SlavedUpdate ModuleTag_RA3Slaved
+//     LeashRange = 300
+//     GuardMaxRange = 300
+//     GuardWanderRange = 50
+//     AttackRange = 300
+//     DieOnMastersDeath = Yes
+//   End
+//
+// RA3SlaveWatcher (Red Alert 3's SlaveWatcherBehavior: the Hammer tank's): when a slave of its object dies, the object
+// loses RemoveUpgrade (and so can get it, and the slave it gives, again).
+//
+//   Behavior = RA3SlaveWatcher ModuleTag_RA3SlaveWatcher
+//     RemoveUpgrade = RA3_Leech_AircraftCarrier_Upgrade
+//   End
+//
+// RA3PassiveAreaEffect (Red Alert 3's PassiveAreaEffectBehavior, R6.6 (3): the repair drones' welding, the Allied
+// engineer's medical tent): while the object has all of RequiredStatus and none of ForbiddenStatus, it heals
+// HealingPointsPerSecond plus HealingPercentPerSecond of their full health a second the objects within EffectRadius
+// that Filter takes (AffectWoundedOnly: the damaged ones; at most MaxBeneficiaries, the nearest) and, with
+// AffectAttached, the one it is attached to (RA3AttachUpdate); HealFX on them now and then.
+//
+//   Behavior = RA3PassiveAreaEffect ModuleTag_RA3PassiveAreaEffect
+//     EffectRadius = 0
+//     HealingPointsPerSecond = 20
+//     HealingPercentPerSecond = 0%
+//     AffectAttached = Yes
+//     Filter = ANY ALLIES +VEHICLE +AIRCRAFT +HUGE_VEHICLE
+//     HealFX = RA3FX_FX_Repair
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
+
+#include <vector>
+
+class FXList;
 
 //-------------------------------------------------------------------------------------------------
 class RA3DieOnProducerDeathModuleData : public UpdateModuleData
@@ -51,5 +93,111 @@ public:
 	RA3DieOnProducerDeath( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SlavedUpdateModuleData : public UpdateModuleData
+{
+public:
+	Real m_leashRange = 0.0f;
+	Real m_guardMaxRange = 0.0f;
+	Real m_guardWanderRange = 0.0f;
+	Real m_attackRange = 0.0f;
+	Bool m_dieOnMastersDeath = FALSE;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SlavedUpdate : public UpdateModule, public SlavedUpdateInterface
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SlavedUpdate, "RA3SlavedUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SlavedUpdate, RA3SlavedUpdateModuleData )
+
+public:
+	RA3SlavedUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's slaved module, if it has one
+	static RA3SlavedUpdate *of(const Object *obj);
+
+	virtual SlavedUpdateInterface* getSlavedUpdateInterface() override { return this; }
+	virtual ObjectID getSlaverID() const override { return m_master; }
+	virtual void onEnslave( const Object *slaver ) override;
+	virtual void onSlaverDie( const DamageInfo *info ) override {}
+	virtual void onSlaverDamage( const DamageInfo *info ) override {}
+	virtual Bool isSelfTasking() const override { return FALSE; }
+
+	virtual UpdateSleepTime update() override;
+
+private:
+	ObjectID m_master;
+	Bool m_registered;	///< told its master's RA3SlaveWatcher
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SlaveWatcherModuleData : public UpdateModuleData
+{
+public:
+	std::vector<AsciiString> m_removeUpgrades;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SlaveWatcher : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SlaveWatcher, "RA3SlaveWatcher" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SlaveWatcher, RA3SlaveWatcherModuleData )
+
+public:
+	RA3SlaveWatcher( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's slave watcher, if it has one
+	static RA3SlaveWatcher *of(const Object *obj);
+
+	/// a slave of its object (its RA3SlavedUpdate tells it)
+	void addSlave(ObjectID slave);
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	std::vector<ObjectID> m_slaves;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3PassiveAreaEffectModuleData : public UpdateModuleData
+{
+public:
+	Real m_radius = 0.0f;
+	Real m_pointsPerSecond = 0.0f;
+	Real m_percentPerSecond = 0.0f;
+	UnsignedInt m_maxBeneficiaries = 0;
+	Bool m_affectAttached = FALSE;
+	Bool m_woundedOnly = FALSE;
+	WeaponObjectFilter m_filter;
+	std::vector<AsciiString> m_requiredStatus;
+	std::vector<AsciiString> m_forbiddenStatus;
+	const FXList *m_healFX = nullptr;
+	DisabledMaskType m_disabledTypesToProcess;	///< (the engineer's tent: HELD, it is held while the tent is up)
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3PassiveAreaEffect : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PassiveAreaEffect, "RA3PassiveAreaEffect" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3PassiveAreaEffect, RA3PassiveAreaEffectModuleData )
+
+public:
+	RA3PassiveAreaEffect( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return getRA3PassiveAreaEffectModuleData()->m_disabledTypesToProcess; }
 	virtual UpdateSleepTime update() override;
 };

@@ -20,15 +20,44 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/NameKeyGenerator.h"
+#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
+#include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3Drones.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/Weapon.h"
+
+#include <algorithm>
 
 namespace
 {
 // how often it looks at its producer
 const UnsignedInt CHECK_FRAMES = 3;
+// how often a slave looks at its master, a watcher at its slaves
+const UnsignedInt SLAVE_FRAMES = 10;
+const UnsignedInt WATCH_FRAMES = 15;
+// how often an area effect heals, how often its FX shows
+const UnsignedInt HEAL_FRAMES = 5;
+const UnsignedInt HEAL_FX_FRAMES = 30;
+
+void parseFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
+Real distance2D(const Object *a, const Object *b)
+{
+	const Real dx = a->getPosition()->x - b->getPosition()->x;
+	const Real dy = a->getPosition()->y - b->getPosition()->y;
+	return sqrtf(dx * dx + dy * dy);
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -95,6 +124,350 @@ void RA3DieOnProducerDeath::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 void RA3DieOnProducerDeath::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// RA3SlavedUpdate
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlavedUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "LeashRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_leashRange) },
+		{ "GuardMaxRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_guardMaxRange) },
+		{ "GuardWanderRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_guardWanderRange) },
+		{ "AttackRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_attackRange) },
+		{ "DieOnMastersDeath", INI::parseBool, nullptr, offsetof(RA3SlavedUpdateModuleData, m_dieOnMastersDeath) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlavedUpdate::RA3SlavedUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
+	m_master(INVALID_ID), m_registered(FALSE)
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlavedUpdate::~RA3SlavedUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlavedUpdate *RA3SlavedUpdate::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3SlavedUpdate");
+	return obj ? static_cast<RA3SlavedUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlavedUpdate::onEnslave( const Object *slaver )
+{
+	m_master = slaver ? slaver->getID() : INVALID_ID;
+	m_registered = FALSE;
+	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3SlavedUpdate::update()
+{
+	const RA3SlavedUpdateModuleData *d = getRA3SlavedUpdateModuleData();
+	Object *me = getObject();
+	if (me->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	// (made by an ObjectCreationUpgrade: what made it is its master)
+	if (m_master == INVALID_ID)
+		m_master = me->getProducerID();
+	if (m_master == INVALID_ID)
+		return UPDATE_SLEEP_FOREVER;
+	Object *master = TheGameLogic->findObjectByID(m_master);
+	if (master == nullptr || master->isEffectivelyDead())
+	{
+		if (d->m_dieOnMastersDeath)
+			me->kill();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	if (!m_registered)
+	{
+		m_registered = TRUE;
+		if (RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(master))
+			watcher->addSlave(me->getID());
+	}
+	// (on a vehicle it repairs: its attach module leads it)
+	if (const RA3AttachUpdate *attach = RA3AttachUpdate::of(me))
+		if (attach->getParentID() != INVALID_ID || attach->isGoingTo())
+			return UPDATE_SLEEP(SLAVE_FRAMES);
+	AIUpdateInterface *ai = me->getAI();
+	if (ai == nullptr)
+		return UPDATE_SLEEP(SLAVE_FRAMES);
+	// what its master attacks, near it
+	const AIUpdateInterface *masterAI = master->getAI();
+	if (d->m_attackRange > 0 && masterAI)
+	{
+		Object *victim = masterAI->getCurrentVictim();
+		if (victim && !victim->isEffectivelyDead() &&
+		    distance2D(victim, master) <= d->m_attackRange + victim->getGeometryInfo().getBoundingCircleRadius())
+		{
+			if (ai->getGoalObject() != victim || ai->isIdle())
+				ai->aiAttackObject(victim, NO_MAX_SHOTS_LIMIT, masterAI->getLastCommandSource());
+			return UPDATE_SLEEP(SLAVE_FRAMES);
+		}
+	}
+	// on its leash; with nothing to do, by its master
+	const Real leash = d->m_leashRange > 0 ? d->m_leashRange : d->m_guardMaxRange;
+	const Real dist = distance2D(me, master);
+	if ((leash > 0 && dist > leash) || (ai->isIdle() && d->m_guardWanderRange > 0 && dist > d->m_guardWanderRange))
+		ai->aiMoveToPosition(master->getPosition(), CMD_FROM_AI);
+	return UPDATE_SLEEP(SLAVE_FRAMES);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlavedUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+	xfer->xferObjectID( &m_master );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: its master, whether its master's watcher knows it */
+//-------------------------------------------------------------------------------------------------
+void RA3SlavedUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferObjectID( &m_master );
+	xfer->xferBool( &m_registered );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlavedUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// RA3SlaveWatcher
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlaveWatcherModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "RemoveUpgrade", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SlaveWatcherModuleData, m_removeUpgrades) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaveWatcher::RA3SlaveWatcher( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaveWatcher::~RA3SlaveWatcher()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaveWatcher *RA3SlaveWatcher::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3SlaveWatcher");
+	return obj ? static_cast<RA3SlaveWatcher *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlaveWatcher::addSlave( ObjectID slave )
+{
+	m_slaves.push_back(slave);
+	setWakeFrame(getObject(), UPDATE_SLEEP(WATCH_FRAMES));
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3SlaveWatcher::update()
+{
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	Bool lost = FALSE;
+	for (size_t i = 0; i < m_slaves.size();)
+	{
+		const Object *slave = TheGameLogic->findObjectByID(m_slaves[i]);
+		if (slave == nullptr || slave->isEffectivelyDead())
+		{
+			m_slaves.erase(m_slaves.begin() + i);
+			lost = TRUE;
+		}
+		else
+			++i;
+	}
+	// a slave gone: what gave it, again to be had
+	if (lost)
+		for (const AsciiString &name : getRA3SlaveWatcherModuleData()->m_removeUpgrades)
+			if (const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade(name))
+				if (obj->hasUpgrade(up))
+					obj->removeUpgrade(up);
+	return m_slaves.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(WATCH_FRAMES);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlaveWatcher::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: its slaves */
+//-------------------------------------------------------------------------------------------------
+void RA3SlaveWatcher::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	UnsignedShort count = (UnsignedShort)m_slaves.size();
+	xfer->xferUnsignedShort( &count );
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_slaves.resize(count);
+	for (UnsignedShort i = 0; i < count; ++i)
+		xfer->xferObjectID( &m_slaves[i] );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SlaveWatcher::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// RA3PassiveAreaEffect
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "EffectRadius", INI::parseReal, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_radius) },
+		{ "HealingPointsPerSecond", INI::parseReal, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_pointsPerSecond) },
+		{ "HealingPercentPerSecond", INI::parsePercentToReal, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_percentPerSecond) },
+		{ "MaxBeneficiaries", INI::parseUnsignedInt, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_maxBeneficiaries) },
+		{ "AffectAttached", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_affectAttached) },
+		{ "AffectWoundedOnly", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_woundedOnly) },
+		{ "Filter", parseFilter, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_filter) },
+		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_requiredStatus) },
+		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_forbiddenStatus) },
+		{ "HealFX", INI::parseFXList, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_healFX) },
+		{ "DisabledTypesToProcess", DisabledMaskType::parseFromINI, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_disabledTypesToProcess) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3PassiveAreaEffect::RA3PassiveAreaEffect( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP(HEAL_FRAMES));
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3PassiveAreaEffect::~RA3PassiveAreaEffect()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3PassiveAreaEffect::update()
+{
+	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
+		return UPDATE_SLEEP(HEAL_FRAMES);
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(obj, st.str()))
+			return UPDATE_SLEEP(HEAL_FRAMES);
+	for (const AsciiString &st : d->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(obj, st.str()))
+			return UPDATE_SLEEP(HEAL_FRAMES);
+	const Bool fx = d->m_healFX && TheGameLogic->getFrame() % HEAL_FX_FRAMES < HEAL_FRAMES;
+	auto heal = [&](Object *target)
+	{
+		BodyModuleInterface *body = target->getBodyModule();
+		if (body == nullptr || target->isEffectivelyDead() || body->getHealth() >= body->getMaxHealth())
+			return;
+		const Real amount = (d->m_pointsPerSecond + d->m_percentPerSecond * body->getMaxHealth()) * (Real)HEAL_FRAMES / (Real)LOGICFRAMES_PER_SECOND;
+		if (amount <= 0)
+			return;
+		target->attemptHealing(amount, obj);
+		if (fx)
+			FXList::doFXObj(d->m_healFX, target);
+	};
+	// the one it is attached to (a repair drone on its vehicle)
+	if (d->m_affectAttached)
+		if (const RA3AttachUpdate *attach = RA3AttachUpdate::of(obj))
+			if (Object *parent = TheGameLogic->findObjectByID(attach->getParentID()))
+				heal(parent);
+	// the ones around it, the nearest first
+	if (d->m_radius > 0)
+	{
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_BOUNDINGSPHERE_2D, nullptr,
+		                                                                          ITER_SORTED_NEAR_TO_FAR);
+		MemoryPoolObjectHolder hold(iter);
+		UnsignedInt count = 0;
+		for (Object *o = iter->first(); o; o = iter->next())
+		{
+			if (o == obj || o->isEffectivelyDead() || (d->m_filter.isSet() && !d->m_filter.matches(o, obj)))
+				continue;
+			const BodyModuleInterface *body = o->getBodyModule();
+			if (d->m_woundedOnly && (body == nullptr || body->getHealth() >= body->getMaxHealth()))
+				continue;
+			heal(o);
+			if (d->m_maxBeneficiaries > 0 && ++count >= d->m_maxBeneficiaries)
+				break;
+		}
+	}
+	return UPDATE_SLEEP(HEAL_FRAMES);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3PassiveAreaEffect::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version */
+//-------------------------------------------------------------------------------------------------
+void RA3PassiveAreaEffect::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3PassiveAreaEffect::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }

@@ -1,0 +1,72 @@
+# Slaves (R6.6 (3)). A war factory keeps three repair drones (SpawnBehavior: InitialBurst 3, another 10 s after one
+# dies; they die with it). Each (SlavedUpdate: within 200 of the factory, 50 with nothing to do) looks every 0.35 s for
+# a damaged vehicle of its side within 200 of the factory (AttachUpdate FIND_BEST_PARENT: the most damaged first, one
+# drone a vehicle), flies to it, sits on it and repairs it 20 a second (PassiveAreaEffectBehavior AffectAttached) till it
+# is whole, then looks again. A Hammer tank that leeched an Aircraft carrier (Leech_AircraftCarrier_Upgrade) gets a
+# drone (ObjectCreationUpgrade): it keeps within 300 of the tank and attacks what the tank attacks; when it dies the
+# tank loses the upgrade (SlaveWatcherBehavior) and can get another; it dies with the tank. The same healing as the
+# repair drones', round an object: the Allied engineer's medical tent (its toggle on) heals the damaged infantry of its
+# side within 100 by 10% a second.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn wf me AlliedWarFactory near start 0 300 facing 270
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start 150 150 facing 270
+0: spawn t2 me AlliedAntiVehicleVehicleTech1 near start 600 300 facing 270
+0: spawn t3 me AlliedAntiVehicleVehicleTech1 near start -150 150 facing 270
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start -400 0 facing 0
+0: spawn en enemy AlliedAntiVehicleVehicleTech1 near start -400 -450 facing 90
+0: everyone stance HOLD_FIRE
+1: t1 health 30
+1: t2 health 30
+1: t3 health 50
+# the factory's three drones
+50: expect objects AlliedWarFactoryRepairDrone = 3
+# the two damaged tanks near it, one drone each, 20 a second; the one far from it not
+300: expect t1 health > 250
+300: expect t3 health > 340
+300: expect t1 status UNDERGOING_REPAIR
+300: expect t2 health = 144
+600: expect t1 health = 480
+600: expect t3 health = 480
+600: expect t1 nostatus UNDERGOING_REPAIR
+600: expect t2 health = 144
+# one shot down (it falls for 3 s): another 10 s later
+610: find d1 AlliedWarFactoryRepairDrone near wf 0 0
+611: d1 kill
+620: expect d1 dead
+720: expect objects AlliedWarFactoryRepairDrone = 2
+950: expect objects AlliedWarFactoryRepairDrone = 3
+# the factory gone, its drones too
+951: wf kill
+1060: expect objects AlliedWarFactoryRepairDrone = 0
+# the Hammer tank's drone: by it, attacking what it attacks
+5: hm upgrade RA3_Leech_AircraftCarrier_Upgrade
+40: expect objects AlliedAttackDrone_Leeched = 1
+40: find ld AlliedAttackDrone_Leeched near hm 0 0
+50: hm move near start -400 -150
+200: expect ld distance near hm 0 0 < 300
+201: hm attack en
+260: expect ld status IS_ATTACKING
+# shot down: the tank can get another
+401: ld kill
+430: expect hm notupgraded RA3_Leech_AircraftCarrier_Upgrade
+431: hm upgrade RA3_Leech_AircraftCarrier_Upgrade
+470: expect objects AlliedAttackDrone_Leeched = 1
+# the tank gone, its drone too
+471: hm kill
+480: expect objects AlliedAttackDrone_Leeched = 0
+# the engineer's tent
+0: spawn ae me AlliedEngineer near start 400 -300 facing 0
+0: spawn gi me AlliedAntiInfantryInfantry near ae 50 0 facing 0
+0: spawn g2 me AlliedAntiInfantryInfantry near ae 250 0 facing 0
+1: gi health 30
+1: g2 health 30
+5: ae ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+150: expect gi health > 95
+150: expect gi health < 110
+150: expect g2 health = 45
+300: expect gi health = 150
+300: expect g2 health = 45
+1061: quit

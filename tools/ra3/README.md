@@ -66,6 +66,11 @@
   - 每架飞向航母攻击的目标，打出唯一一发导弹（150），然后飞回航母上空进入航母（消失）。
   - 航母被毁时无人机一起坠毁（`DieOnProducerDeathUpdate`）。
   - `GGC_RA3_DRONES=1`：日志列出无人机何时返航。
+- 场景 `slaves.txt`（R6.6（三））：从属单位和范围治疗。
+  - 战车工厂保持 3 架维修无人机（`SpawnBehavior`：一开始 3 架，死一架 10 秒后补一架，工厂毁掉时一起毁掉）；无人机（`SlavedUpdate`）不离开工厂 200，没事时在 50 以内。
+  - 每架每 0.35 秒在工厂 200 以内找一辆己方受损的车辆（`AttachUpdate` 的 `FIND_BEST_PARENT`：先找有炸弹车附着的，再找最残的，一辆车只去一架），飞过去落在车上，每秒修 20（`PassiveAreaEffectBehavior` 的 `AffectAttached`），修满后再找下一辆；车上有 `UNDERGOING_REPAIR` 状态（附着在车上的恐怖机器人因此会死）。
+  - 锤子坦克吸取航母后得到一架无人机（`ObjectCreationUpgrade`）：留在坦克 300 以内，攻击坦克攻击的目标；它死了坦克失去这个升级（`SlaveWatcherBehavior`），可以再得到；坦克死了它也死。
+  - 盟军工程师的医疗帐篷（开关打开时）每秒治疗 100 以内己方受伤步兵 10% 的血。
 - 场景 `tech.txt`（R6.5（一））：升级研究和科技等级。
   - 盟军建造场研究安全许可（15 秒、1500，占用主建筑队列），完成后交给 600 范围内（正方形）的工厂（`TechUpgrade`），之后建成的工厂从附近的建造场拿到（`TechUpgradeReceiver`）；建造场换成二级命令集（`CommandSetUpgrade`）。
   - 帝国兵营研究自己的科技（30 秒、500），之后能造忍者。

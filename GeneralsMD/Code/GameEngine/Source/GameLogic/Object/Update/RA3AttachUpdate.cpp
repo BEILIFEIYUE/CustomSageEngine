@@ -30,8 +30,10 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3Drones.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 
 namespace
@@ -48,6 +50,13 @@ void parseFlags(INI *ini, void *, void *store, const void *)
 		{ "DETACH_WHEN_PARENT_UNMANNED", RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_UNMANNED },
 		{ "MOVE_ORDER_FORCES_DETACH", RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH },
 		{ "DETACH_WHEN_IDLE", RA3AttachUpdateModuleData::DETACH_WHEN_IDLE },
+		{ "DETACH_WHEN_PARENT_HEALED", RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED },
+		{ "PARENT_MUST_BE_FULL_HEALTH_TO_DETACH", RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH },
+		{ "DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE", RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE },
+		{ "FIND_BEST_PARENT", RA3AttachUpdateModuleData::FIND_BEST_PARENT },
+		{ "SCAN_FOR_NEW_PARENT_WHEN_DETACHED", RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED },
+		{ "UNCONTAINED_ONLY", RA3AttachUpdateModuleData::UNCONTAINED_ONLY },
+		{ "USE_GEOMETRY", RA3AttachUpdateModuleData::USE_GEOMETRY },
 	};
 	UnsignedInt flags = 0;
 	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
@@ -87,6 +96,29 @@ Bool hasStatus(const Object *obj, const AsciiString &status)
 	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
 	return bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit);
 }
+
+void parseFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
+Real distance2D(const Object *a, const Object *b)
+{
+	const Real dx = a->getPosition()->x - b->getPosition()->x, dy = a->getPosition()->y - b->getPosition()->y;
+	return sqrtf(dx * dx + dy * dy);
+}
+
+Bool healed(const Object *obj)
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	return body == nullptr || body->getHealth() >= body->getMaxHealth();
+}
+
+Real healthRatio(const Object *obj)
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	return body && body->getMaxHealth() > 0 ? body->getHealth() / body->getMaxHealth() : 1.0f;
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -103,6 +135,13 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Flags", parseFlags, nullptr, offsetof(RA3AttachUpdateModuleData, m_flags) },
 		{ "AttachFX", INI::parseFXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_attachFX) },
 		{ "DetachFX", INI::parseFXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_detachFX) },
+		{ "ParentStatusAttached", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_parentStatusAttached) },
+		{ "ParentStatusToPrefer", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_parentStatusToPrefer) },
+		{ "Filter", parseFilter, nullptr, offsetof(RA3AttachUpdateModuleData, m_filter) },
+		{ "Range", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_range) },
+		{ "CloseEnoughRange", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_closeEnoughRange) },
+		{ "InitialAttachDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_initialAttachDelay) },
+		{ "IdleScanDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_idleScanDelay) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -110,9 +149,17 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3AttachUpdate::RA3AttachUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
-	m_parent(INVALID_ID), m_lastHitMine(FALSE)
+	m_parent(INVALID_ID), m_lastHitMine(FALSE), m_goingTo(INVALID_ID), m_nextScan(0)
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	// (one that finds its parents: it looks first InitialAttachDelay after it is made)
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	if (d->scans())
+	{
+		m_nextScan = TheGameLogic->getFrame() + d->m_initialAttachDelay;
+		setWakeFrame(getObject(), UPDATE_SLEEP(d->m_initialAttachDelay + 1));
+	}
+	else
+		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -135,8 +182,12 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
 	if (parent)
+	{
 		for (const AsciiString &st : d->m_parentStatus)
 			setStatus(parent, st, on);
+		for (const AsciiString &st : d->m_parentStatusAttached)
+			setStatus(parent, st, on);
+	}
 	for (const AsciiString &st : d->m_attachedStatus)
 		setStatus(obj, st, on);
 	RA3WeaponStatuses::set(obj, "ATTACHED", on);
@@ -185,12 +236,15 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	Object *obj = getObject();
 	if (!parent || parent == obj || parent->isEffectivelyDead() || obj->isEffectivelyDead() || m_parent != INVALID_ID)
 		return FALSE;
-	if ((d->m_flags & RA3AttachUpdateModuleData::ONE_ATTACH_PER_PARENT))
+	// (the parent it chose: marked by itself)
+	const Bool chosen = parent->getID() == m_goingTo;
+	if ((d->m_flags & RA3AttachUpdateModuleData::ONE_ATTACH_PER_PARENT) && !chosen)
 		for (const AsciiString &st : d->m_parentStatus)
 			if (hasStatus(parent, st))
 				return FALSE;
 	if (parentHasForbiddenStatus(parent))
 		return FALSE;
+	m_goingTo = INVALID_ID;
 	m_parent = parent->getID();
 	m_lastHitMine = FALSE;
 	setAttached(parent, TRUE);
@@ -241,7 +295,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
 	if (m_parent == INVALID_ID)
-		return UPDATE_SLEEP_FOREVER;
+		return d->scans() ? scan() : UPDATE_SLEEP_FOREVER;
 	Object *parent = TheGameLogic->findObjectByID(m_parent);
 	if (obj->isEffectivelyDead())
 	{
@@ -257,8 +311,11 @@ UpdateSleepTime RA3AttachUpdate::update()
 				mine = di->in.m_sourceID == obj->getID();
 		detach(parent);
 		if (!mine && (d->m_flags & RA3AttachUpdateModuleData::DIE_WHEN_PARENT_DIES_FROM_NOT_ME))
+		{
 			obj->kill();
-		return UPDATE_SLEEP_FOREVER;
+			return UPDATE_SLEEP_FOREVER;
+		}
+		return afterDetach();
 	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS) && parentHasForbiddenStatus(parent))
 	{
@@ -272,7 +329,23 @@ UpdateSleepTime RA3AttachUpdate::update()
 	    ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle()))
 	{
 		detach(parent);
-		return UPDATE_SLEEP_FOREVER;
+		return afterDetach();
+	}
+	// (R6.6 (3)) healed; out of its master's reach (but not before it is healed, with PARENT_MUST_BE_FULL_HEALTH_TO_DETACH)
+	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED) && healed(parent))
+	{
+		detach(parent);
+		return afterDetach();
+	}
+	if (d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE)
+	{
+		const Object *center = scanCenter();
+		if (center != obj && distance2D(parent, center) > d->m_range + parent->getGeometryInfo().getBoundingCircleRadius() &&
+		    (!(d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) || healed(parent)))
+		{
+			detach(parent);
+			return afterDetach();
+		}
 	}
 	if (parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
@@ -290,14 +363,165 @@ UpdateSleepTime RA3AttachUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (R6.6 (3)) After it let go: looking again (one that finds its parents), or nothing more */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AttachUpdate::afterDetach()
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	if (!(d->m_flags & RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED))
+		return UPDATE_SLEEP_FOREVER;
+	m_nextScan = TheGameLogic->getFrame() + d->m_idleScanDelay;
+	return UPDATE_SLEEP(d->m_idleScanDelay);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R6.6 (3)) Where it looks from: its master (a slave: the factory its repair drones serve), or itself */
+//-------------------------------------------------------------------------------------------------
+const Object *RA3AttachUpdate::scanCenter() const
+{
+	if (const RA3SlavedUpdate *slaved = RA3SlavedUpdate::of(getObject()))
+		if (const Object *master = TheGameLogic->findObjectByID(slaved->getSlaverID()))
+			if (!master->isEffectivelyDead())
+				return master;
+	return getObject();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R6.6 (3)) Whether it would attach to that object (mine: the one it chose, its own mark not counting) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::wanted( const Object *target, const Object *center, Bool mine ) const
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	const Object *obj = getObject();
+	if (target == nullptr || target == obj || target == center || target->isEffectivelyDead() ||
+	    target->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return FALSE;
+	if (d->m_filter.isSet() && !d->m_filter.matches(target, obj))
+		return FALSE;
+	if ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && target->isContained())
+		return FALSE;
+	if (parentHasForbiddenStatus(target))
+		return FALSE;
+	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED) && healed(target))
+		return FALSE;
+	if (!mine && (d->m_flags & RA3AttachUpdateModuleData::ONE_ATTACH_PER_PARENT))
+		for (const AsciiString &st : d->m_parentStatus)
+			if (hasStatus(target, st))
+				return FALSE;
+	const Real edge = (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
+	return d->m_range <= 0 || distance2D(target, center) <= d->m_range + edge;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R6.6 (3)) Its mark on the parent it chose (ParentStatus), on or off */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::claim( Object *target, Bool on )
+{
+	if (target)
+		for (const AsciiString &st : getRA3AttachUpdateModuleData()->m_parentStatus)
+			setStatus(target, st, on);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R6.6 (3)) Without a parent: on its way to the one it chose (attaching once close enough), or looking for one */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AttachUpdate::scan()
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+	{
+		claim(TheGameLogic->findObjectByID(m_goingTo), FALSE);
+		m_goingTo = INVALID_ID;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Object *center = scanCenter();
+	AIUpdateInterface *ai = obj->getAI();
+	const UnsignedInt STEP = 3;
+	if (m_goingTo != INVALID_ID)
+	{
+		Object *target = TheGameLogic->findObjectByID(m_goingTo);
+		if (!wanted(target, center, TRUE))
+		{
+			claim(target, FALSE);
+			m_goingTo = INVALID_ID;
+		}
+		else
+		{
+			const Real edge = (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
+			if (distance2D(obj, target) - edge <= d->m_closeEnoughRange)
+			{
+				if (attachTo(target))
+					return UPDATE_SLEEP_NONE;
+				claim(target, FALSE);
+				m_goingTo = INVALID_ID;
+			}
+			else
+			{
+				// (after it as it moves)
+				if (ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
+					ai->aiMoveToPosition(target->getPosition(), CMD_FROM_AI);
+				return UPDATE_SLEEP(STEP);
+			}
+		}
+	}
+	if (now < m_nextScan)
+		return UPDATE_SLEEP(m_nextScan - now);
+	m_nextScan = now + std::max<UnsignedInt>(d->m_idleScanDelay, 1);
+	// the best one within its range: one with a status it prefers, the most damaged, the nearest
+	Object *best = nullptr;
+	Bool bestPreferred = FALSE;
+	Real bestRatio = 0, bestDist = 0;
+	const Real reach = d->m_range > 0 ? d->m_range + 100.0f : 1000.0f;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(center, reach, FROM_CENTER_2D, nullptr);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (!wanted(o, center, FALSE))
+			continue;
+		Bool preferred = FALSE;
+		for (const AsciiString &st : d->m_parentStatusToPrefer)
+			if (hasStatus(o, st))
+				preferred = TRUE;
+		const Real ratio = healthRatio(o);
+		const Real dist = distance2D(o, obj);
+		if (best == nullptr || (preferred && !bestPreferred) ||
+		    (preferred == bestPreferred && (ratio < bestRatio || (ratio == bestRatio && (dist < bestDist ||
+		                                    (dist == bestDist && o->getID() < best->getID()))))))
+		{
+			best = o;
+			bestPreferred = preferred;
+			bestRatio = ratio;
+			bestDist = dist;
+		}
+	}
+	if (best == nullptr)
+		return UPDATE_SLEEP(m_nextScan - now);
+	m_goingTo = best->getID();
+	claim(best, TRUE);
+	if (ai)
+		ai->aiMoveToPosition(best->getPosition(), CMD_FROM_AI);
+	return UPDATE_SLEEP(STEP);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::onDelete()
 {
-	// (its parent's statuses, if it goes while attached)
+	// (its parent's statuses, if it goes while attached; its mark on the one it was going to)
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	if (m_parent != INVALID_ID)
 		if (Object *parent = TheGameLogic->findObjectByID(m_parent))
-			for (const AsciiString &st : getRA3AttachUpdateModuleData()->m_parentStatus)
+		{
+			for (const AsciiString &st : d->m_parentStatus)
 				setStatus(parent, st, FALSE);
+			for (const AsciiString &st : d->m_parentStatusAttached)
+				setStatus(parent, st, FALSE);
+		}
+	if (m_goingTo != INVALID_ID)
+		claim(TheGameLogic->findObjectByID(m_goingTo), FALSE);
 	m_parent = INVALID_ID;
+	m_goingTo = INVALID_ID;
 	UpdateModule::onDelete();
 }
 
@@ -311,16 +535,22 @@ void RA3AttachUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the parent, whether its last damage was ours */
+	* 1: Initial version: the parent, whether its last damage was ours
+	* 2: (R6.6 (3)) the parent it goes to, when it looks again */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferObjectID( &m_parent );
 	xfer->xferBool( &m_lastHitMine );
+	if (version >= 2)
+	{
+		xfer->xferObjectID( &m_goingTo );
+		xfer->xferUnsignedInt( &m_nextScan );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

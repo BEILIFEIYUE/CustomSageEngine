@@ -810,7 +810,9 @@ ExitDoorType ParkingPlaceBehavior::reserveDoorForExit( const ThingTemplate* objT
 	buildInfo();
 	purgeDead();
 
-	if (objType->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
+	// OpenCNC (Red Alert 3, R6.6): a SpawnBehavior's slave (asked with no template: the airfield's repair drones) comes
+	// out at the helipad too
+	if (objType == nullptr || objType->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
 	{
 		return DOOR_NONE_NEEDED;
 	}
@@ -858,6 +860,10 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	JetAIUpdate* ju = (JetAIUpdate *)newObj->findUpdateModule( jetKey );
 	Real parkingOffset = ju ? ju->friend_getParkingOffset() : 0.0f;
 	Bool producedAtHelipad = newObj->isKindOf(KINDOF_PRODUCED_AT_HELIPAD);
+	// OpenCNC (Red Alert 3, R6.6): a slave that is no aircraft (the repair drones): at the helipad, left to its master
+	const Bool ra3Slave = !producedAtHelipad && exitDoor == DOOR_NONE_NEEDED && ju == nullptr;
+	if (ra3Slave)
+		producedAtHelipad = TRUE;
 
 	PPInfo ppinfo;
 	DUMPMATRIX3D(getObject()->getTransformMatrix());
@@ -896,7 +902,7 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	TheAI->pathfinder()->addObjectToPathfindMap( newObj );
 
 	AIUpdateInterface  *ai = newObj->getAIUpdateInterface();
-	if( ai )
+	if( ai && !ra3Slave )
 	{
 		Bool movedToRallyPoint = FALSE;
 		if( producedAtHelipad )

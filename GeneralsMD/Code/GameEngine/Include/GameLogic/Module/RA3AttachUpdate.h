@@ -31,6 +31,15 @@
 // is told to move (MOVE_ORDER_FORCES_DETACH), when it is idle (DETACH_WHEN_IDLE). ONE_ATTACH_PER_PARENT: not onto a
 // parent that already has a ParentStatus.
 //
+// (R6.6 (3)) One that finds its parents itself (FIND_BEST_PARENT, SCAN_FOR_NEW_PARENT_WHEN_DETACHED: the factories' repair
+// drones): InitialAttachDelay after it is made, and every IdleScanDelay while it has none, it looks within Range of its
+// master (RA3SlavedUpdate; else of itself) for the objects its Filter takes (UNCONTAINED_ONLY: not inside anything),
+// damaged when it lets go of them healed (DETACH_WHEN_PARENT_HEALED), the ones with a ParentStatusToPrefer first, then
+// the most damaged, then the nearest; it marks the one it chose (ParentStatus), goes to it and attaches once within
+// CloseEnoughRange (USE_GEOMETRY: of its edge); attached, the parent also has ParentStatusAttached. It lets go when the
+// parent is healed, or out of its master's Range (DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE; with
+// PARENT_MUST_BE_FULL_HEALTH_TO_DETACH not before the parent is healed), and looks again.
+//
 //   Behavior = RA3AttachUpdate ModuleTag_RA3Attach
 //     ParentStatus = VEHICLE_ATTACHED BOOBY_TRAPPED
 //     AttachedStatus = IGNORE_AI_COMMAND ENCLOSED NON_AUTOACQUIRABLE UNATTACKABLE
@@ -41,12 +50,25 @@
 //     AttachFX = ...
 //     DetachFX = FX_JAP_BurstDrone_Detach
 //   End
+//
+//   Behavior = RA3AttachUpdate ModuleTag_RA3Attach
+//     ParentStatus = TARGETED_FOR_REPAIR
+//     ParentStatusAttached = UNDERGOING_REPAIR
+//     ParentStatusToPrefer = BOOBY_TRAPPED
+//     Filter = ANY ALLIES +VEHICLE +AIRCRAFT +HUGE_VEHICLE
+//     Range = 200
+//     CloseEnoughRange = 20
+//     InitialAttachDelay = 250
+//     IdleScanDelay = 350
+//     Flags = STICK_TO_PARENT FIND_BEST_PARENT SCAN_FOR_NEW_PARENT_WHEN_DETACHED UNCONTAINED_ONLY ONE_ATTACH_PER_PARENT ...
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
 
 #include "Common/ModelState.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
@@ -65,6 +87,14 @@ public:
 		DETACH_WHEN_PARENT_UNMANNED = 1 << 4,
 		MOVE_ORDER_FORCES_DETACH = 1 << 5,
 		DETACH_WHEN_IDLE = 1 << 6,
+		// (R6.6 (3)) finding its parents itself
+		DETACH_WHEN_PARENT_HEALED = 1 << 7,
+		PARENT_MUST_BE_FULL_HEALTH_TO_DETACH = 1 << 8,
+		DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE = 1 << 9,
+		FIND_BEST_PARENT = 1 << 10,
+		SCAN_FOR_NEW_PARENT_WHEN_DETACHED = 1 << 11,
+		UNCONTAINED_ONLY = 1 << 12,
+		USE_GEOMETRY = 1 << 13,
 	};
 
 	std::vector<AsciiString> m_parentStatus;
@@ -76,6 +106,16 @@ public:
 	UnsignedInt m_flags = STICK_TO_PARENT;
 	const FXList *m_attachFX = nullptr;
 	const FXList *m_detachFX = nullptr;
+	// (R6.6 (3)) finding its parents itself
+	std::vector<AsciiString> m_parentStatusAttached;
+	std::vector<AsciiString> m_parentStatusToPrefer;
+	WeaponObjectFilter m_filter;
+	Real m_range = 0.0f;
+	Real m_closeEnoughRange = 1000.0f;
+	UnsignedInt m_initialAttachDelay = 0;   ///< frames
+	UnsignedInt m_idleScanDelay = 10;       ///< frames
+
+	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -96,6 +136,8 @@ public:
 	/// onto that parent (the Attach effect); FALSE when it cannot
 	Bool attachTo(Object *parent);
 	ObjectID getParentID() const { return m_parent; }
+	/// (R6.6 (3)) on its way to a parent it chose
+	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
@@ -104,7 +146,15 @@ private:
 	void setAttached(Object *parent, Bool on);
 	void detach(Object *parent);
 	Bool parentHasForbiddenStatus(const Object *parent) const;
+	// (R6.6 (3)) finding its parents itself
+	const Object *scanCenter() const;
+	Bool wanted(const Object *target, const Object *center, Bool mine) const;
+	void claim(Object *target, Bool on);
+	UpdateSleepTime scan();
+	UpdateSleepTime afterDetach();
 
 	ObjectID m_parent;
 	Bool m_lastHitMine;         ///< the parent's last damage was its own (as of the last frame)
+	ObjectID m_goingTo;         ///< (R6.6 (3)) the parent it chose and goes to
+	UnsignedInt m_nextScan;     ///< (R6.6 (3)) when it looks again
 };

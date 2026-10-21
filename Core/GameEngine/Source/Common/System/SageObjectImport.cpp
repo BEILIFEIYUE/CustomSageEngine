@@ -2520,7 +2520,7 @@ std::string Importer::object(const Asset &go)
 	};
 	std::string behaviors, scatter;
 	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0, commandSetUpgrades = 0, techUpgrades = 0,
-	    subObjectsUpgrades = 0;
+	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
@@ -3400,6 +3400,31 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    InitialBurst = " + std::to_string(m.getInt("InitialBurst")) + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("SpawnBehavior") && !m.getBool("IsOneShotData"))
+		{
+			// (R6.6) the slaves a building keeps (the factories' repair drones): the engine's SpawnBehavior, SpawnNumber of
+			// them (InitialBurst at once), one more SpawnReplaceDelay after one dies; they die with it
+			// (SpawnedRequireSpawner); their RA3SlavedUpdate keeps them by it. Not yet: SpawnInsideBuilding,
+			// KillSpawnsOnDisabled, KillSpawnsOnCaptured, the triggers
+			std::string names;
+			for (const uint32_t off : m.valueList("SpawnTemplate"))
+				if (const Asset *go = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+					names += " " + createdObject(*go);
+			if (names.empty())
+				res.skipped.push_back("Behaviors/SpawnBehavior (no SpawnTemplate)");
+			else
+			{
+				behaviors += "  Behavior = SpawnBehavior ModuleTag_RA3SpawnSlaves" + std::to_string(++spawnSlaves) + "\n";
+				behaviors += "    SpawnNumber = " + std::to_string(std::max(1, (int)m.getInt("SpawnNumberData"))) + "\n";
+				behaviors += "    SpawnReplaceDelay = " + num(roundf(m.getFloat("SpawnReplaceDelayData") * 1000)) + "\n";
+				if (m.getInt("InitialBurst") > 0)
+					behaviors += "    InitialBurst = " + std::to_string(m.getInt("InitialBurst")) + "\n";
+				if (m.getBool("SpawnedRequireSpawner"))
+					behaviors += "    SpawnedRequireSpawner = Yes\n";
+				behaviors += "    SpawnTemplateName =" + names + "\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("SpawnBehavior") && m.getBool("IsOneShotData"))
 		{
 			// (R6.1) what a building gives once (a refinery's free miner; SpawnOnUnpack: once it is up, for now as soon as it
@@ -3651,7 +3676,9 @@ std::string Importer::object(const Asset &go)
 			// its model conditions, what makes it let go or die)
 			static const char *const KNOWN_FLAGS[] = {"ONE_ATTACH_PER_PARENT", "STICK_TO_PARENT",
 				"DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS", "DIE_WHEN_PARENT_DIES_FROM_NOT_ME", "DETACH_WHEN_PARENT_UNMANNED",
-				"MOVE_ORDER_FORCES_DETACH", "DETACH_WHEN_IDLE"};
+				"MOVE_ORDER_FORCES_DETACH", "DETACH_WHEN_IDLE", "DETACH_WHEN_PARENT_HEALED", "PARENT_MUST_BE_FULL_HEALTH_TO_DETACH",
+				"DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE", "FIND_BEST_PARENT", "SCAN_FOR_NEW_PARENT_WHEN_DETACHED", "UNCONTAINED_ONLY",
+				"USE_GEOMETRY"};
 			behaviors += "  Behavior = RA3AttachUpdate ModuleTag_RA3Attach\n";
 			const std::string parentStatus = flagNames(m.getFlags("ParentStatus", ObjectStatusWords), ObjectStatusNames);
 			const std::string attachedStatus = flagNames(m.getFlags("AttachedObjectStatus", ObjectStatusWords), ObjectStatusNames);
@@ -3680,7 +3707,135 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    AttachFX = " + fxList(*fx) + "\n";
 			if (const Asset *fx = ref(m, "DetachFXList", "FXList"))
 				behaviors += "    DetachFX = " + fxList(*fx) + "\n";
+			// (R6.6) one that finds its parents itself (the repair drones): where it looks, how close it attaches, which
+			// it takes and prefers, the parent's status while it is on it
+			const std::string attachedParent = flagNames(m.getFlags("ParentStatusAttached", ObjectStatusWords), ObjectStatusNames);
+			const std::string prefer = flagNames(m.getFlags("ParentStatusToPrefer", ObjectStatusWords), ObjectStatusNames);
+			if (!attachedParent.empty())
+				behaviors += "    ParentStatusAttached = " + attachedParent + "\n";
+			if (!prefer.empty())
+				behaviors += "    ParentStatusToPrefer = " + prefer + "\n";
+			if (m.getFloat("Range") > 0)
+				behaviors += "    Range = " + num(m.getFloat("Range")) + "\n";
+			if (m.has("CloseEnoughRange"))
+				behaviors += "    CloseEnoughRange = " + num(m.getFloat("CloseEnoughRange", 1000)) + "\n";
+			if (m.getFloat("InitialAttachDelay") > 0)
+				behaviors += "    InitialAttachDelay = " + num(roundf(m.getFloat("InitialAttachDelay") * 1000)) + "\n";
+			behaviors += "    IdleScanDelay = " + num(roundf(m.getFloat("IdleScanDelay", 0.35f) * 1000)) + "\n";
+			const TokenObject af = m.object("ObjectFilter");
+			if (af.valid())
+				behaviors += "    Filter = " + objectFilter(af) + "\n";
 			behaviors += "  End\n";
+		}
+		else if (m.isType("SlavedUpdate"))
+		{
+			// (R6.6) one that serves a master (the Hammer tank's leeched drone, the factories' repair drones):
+			// RA3SlavedUpdate (its master: the SpawnBehavior that made it, or what made it). Not yet: scouting,
+			// repairing its master, fading out
+			behaviors += "  Behavior = RA3SlavedUpdate ModuleTag_RA3Slaved\n";
+			for (const char *field : {"LeashRange", "GuardMaxRange", "GuardWanderRange", "AttackRange"})
+				if (m.getInt(field) > 0)
+					behaviors += std::string("    ") + field + " = " + std::to_string(m.getInt(field)) + "\n";
+			if (m.getBool("DieOnMastersDeath"))
+				behaviors += "    DieOnMastersDeath = Yes\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("SlaveWatcherBehavior"))
+		{
+			// (R6.6) its slave dead, the upgrade that gave it goes (the Hammer tank: leeching a carrier again gives another
+			// drone): RA3SlaveWatcher. Not yet: GrantUpgrade, ShareUpgrades, LetSlaveLive
+			const uint32_t up = refId(m, "RemoveUpgrade", "UpgradeTemplate");
+			if (!up)
+				res.skipped.push_back("Behaviors/SlaveWatcherBehavior (no RemoveUpgrade)");
+			else
+				behaviors += "  Behavior = RA3SlaveWatcher ModuleTag_RA3SlaveWatcher\n    RemoveUpgrade = " + upgrade(up) + "\n  End\n";
+		}
+		else if (m.isType("PassiveAreaEffectBehavior"))
+		{
+			// (R6.6) healing around it or what it is attached to (the repair drones' welding, the Allied engineer's tent):
+			// RA3PassiveAreaEffect. Not yet: Modifier, NonStackable, the anti-categories, AffectContained
+			behaviors += "  Behavior = RA3PassiveAreaEffect ModuleTag_RA3PassiveAreaEffect" + std::to_string(++passiveAreaEffects) + "\n";
+			if (m.getFloat("EffectRadius") > 0)
+				behaviors += "    EffectRadius = " + num(m.getFloat("EffectRadius")) + "\n";
+			if (m.getFloat("HealingPointsPerSecond") > 0)
+				behaviors += "    HealingPointsPerSecond = " + num(m.getFloat("HealingPointsPerSecond")) + "\n";
+			if (m.getFloat("HealingPercentPerSecond") > 0)
+				behaviors += "    HealingPercentPerSecond = " + num(m.getFloat("HealingPercentPerSecond") * 100) + "%\n";
+			if (m.getInt("MaxBeneficiaries") > 0)
+				behaviors += "    MaxBeneficiaries = " + std::to_string(m.getInt("MaxBeneficiaries")) + "\n";
+			if (m.getBool("AffectAttached"))
+				behaviors += "    AffectAttached = Yes\n";
+			if (m.getBool("AffectWoundedOnly"))
+				behaviors += "    AffectWoundedOnly = Yes\n";
+			const TokenObject pf = m.object("AllowFilter");
+			if (pf.valid())
+				behaviors += "    Filter = " + objectFilter(pf) + "\n";
+			const TokenObject v = m.object("ObjectStatusValidation");
+			if (v.valid())
+			{
+				const std::string required = flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+				const std::string forbidden = flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!required.empty())
+					behaviors += "    RequiredStatus = " + required + "\n";
+				if (!forbidden.empty())
+					behaviors += "    ForbiddenStatus = " + forbidden + "\n";
+			}
+			if (const Asset *fx = ref(m, "HealFX", "FXList"))
+				behaviors += "    HealFX = " + fxList(*fx) + "\n";
+			// (while disabled so: the engineer is HELD while his tent is up) the engine's names of them
+			std::string process;
+			std::vector<std::string> disabled;
+			{
+				const std::string names = flagNames(m.getFlags("DisabledTypesToProcess", DisabledTypeWords), DisabledTypeNames);
+				for (size_t from = 0; from < names.size();)
+				{
+					const size_t to = names.find(' ', from);
+					const std::string word = names.substr(from, to == std::string::npos ? std::string::npos : to - from);
+					if (!word.empty())
+						disabled.push_back(word);
+					from = to == std::string::npos ? names.size() : to + 1;
+				}
+			}
+			for (const std::string &dis : disabled)
+			{
+				const std::string engine = dis == "USER_PARALYZED" ? "PARALYZED" : dis;
+				if (engine == "DEFAULT" || engine == "EMP" || engine == "HELD" || engine == "PARALYZED" || engine == "UNMANNED" ||
+				    engine == "UNDERPOWERED" || engine == "FREEFALL" || engine == "SCRIPT_DISABLED" || engine == "SCRIPT_UNDERPOWERED")
+					process += (engine == "DEFAULT" ? " " : " DISABLED_") + engine;
+			}
+			if (!process.empty())
+				behaviors += "    DisabledTypesToProcess =" + process + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("ObjectCreationUpgrade"))
+		{
+			// (R6.6) objects made once upgraded (the Hammer tank's drone, from leeching a carrier): the engine's
+			// ObjectCreationUpgrade with its OCL (UpgradeObject), or one that makes ThingToSpawn there. Not yet: Delay,
+			// RemoveUpgrade, GrantUpgrade, DestroyWhenSold
+			const std::string mux = upgradeMux(m);
+			std::string oclName;
+			bool atTarget = false;
+			if (const Asset *o = ref(m, "UpgradeObject", "ObjectCreationList"))
+				oclName = ocl(*o, atTarget);
+			else if (const Asset *go = opt.find && m.getU32("ThingToSpawn") ? opt.find("GameObject", m.getU32("ThingToSpawn")) : nullptr)
+			{
+				const std::string thing = createdObject(*go);
+				oclName = "RA3OCL_Spawn_" + thing;
+				if (done.insert("C:" + oclName).second)
+				{
+					std::string c = "ObjectCreationList " + oclName + "\n  CreateObject\n    ObjectNames = " + thing +
+					                "\n    Count = 1\n    Disposition = LIKE_EXISTING\n";
+					const TokenObject offset = m.object("Offset");
+					if (offset.valid())
+						c += "    Offset = X:" + num(offset.getFloat("x")) + " Y:" + num(offset.getFloat("y")) + " Z:" + num(offset.getFloat("z")) + "\n";
+					res.oclIni += c + "  End\nEnd\n\n";
+				}
+			}
+			if (mux.empty() || oclName.empty())
+				res.skipped.push_back("Behaviors/ObjectCreationUpgrade (no TriggeredBy or nothing the engine can make)");
+			else
+				behaviors += "  Behavior = ObjectCreationUpgrade ModuleTag_RA3ObjectCreationUpgrade" + std::to_string(++objectCreationUpgrades) +
+				             "\n" + mux + "    UpgradeObject = " + oclName + "\n  End\n";
 		}
 		else if (m.isType("EjectPassengersSpecialAbilityUpdate"))
 		{

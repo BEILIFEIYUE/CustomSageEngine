@@ -600,6 +600,9 @@ void ModuleFactory::init()
 	addModule( RA3TechUpgrade );
 	addModule( RA3TechUpgradeReceiver );
 	addModule( RA3DieOnProducerDeath );
+	addModule( RA3SlavedUpdate );
+	addModule( RA3SlaveWatcher );
+	addModule( RA3PassiveAreaEffect );
 	addModule( RA3StancesBehavior );
 	addModule( RA3Buildability );
 	addModule( RA3ConstructionQueue );
