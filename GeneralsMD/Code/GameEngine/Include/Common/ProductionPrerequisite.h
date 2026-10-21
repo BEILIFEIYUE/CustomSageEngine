@@ -53,6 +53,7 @@
 //-----------------------------------------------------------------------------
 class ThingTemplate;
 class Player;
+class Object;
 
 //-----------------------------------------------------------------------------
 class ProductionPrerequisite
@@ -83,6 +84,9 @@ public:
 
 	/// return true iff the player satisfies our set of prerequisites
 	Bool isSatisfied(const Player *player) const;
+	/// OpenCNC (Red Alert 3, R6.3): the object upgrades it needs, on the object that makes it (an Allied factory gets the
+	/// construction yard's tech level: TechUpgrade; a Japanese one buys its own)
+	Bool isSatisfiedByProducer(const Object *producer) const;
 
 	/**
 		return the BuildFacilityTemplate, if any.

@@ -52,6 +52,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
 
@@ -777,6 +778,11 @@ UpdateSleepTime ProductionUpdate::update()
 
 							// call the exit interface to do the rally point and position stuff
 							exitInterface->exitObjectViaDoor( newObj, exitDoor );
+
+							// OpenCNC (Red Alert 3, R6.3): the factory's stance goes to what it makes (if the unit may have it)
+							if( const RA3StancesBehavior *factoryStance = RA3StancesBehavior::of( creationBuilding ) )
+								if( RA3StancesBehavior *unitStance = RA3StancesBehavior::of( newObj ) )
+									unitStance->setStance( factoryStance->currentStance() );
 
 							// since we successfully exited via this door, we should NOT call unreserveDoorForExit
 							// when we toss this production entry. so set it back to an innocuous value.

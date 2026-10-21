@@ -42,6 +42,7 @@ void RA3StancesBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3StancesBehavior::RA3StancesBehavior( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	m_stance = initialStance();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -79,12 +80,21 @@ Int RA3StancesBehavior::initialStance() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3StancesBehavior::setStance(const char *name)
 {
-	const Int s = AIUpdateInterface::ra3StanceByName(name);
-	AIUpdateInterface *ai = getObject()->getAI();
-	if (s < 0 || !ai || !allows(s))
+	return setStance(AIUpdateInterface::ra3StanceByName(name));
+}
+Bool RA3StancesBehavior::setStance(Int s)
+{
+	if (s < 0 || s >= AIUpdateInterface::RA3_STANCE_COUNT || !allows(s))
 		return FALSE;
-	ai->setRA3Stance(s);
+	m_stance = s;
+	if (AIUpdateInterface *ai = getObject()->getAI())
+		ai->setRA3Stance(s);
 	return TRUE;
+}
+Int RA3StancesBehavior::currentStance() const
+{
+	const AIUpdateInterface *ai = getObject()->getAI();
+	return ai ? ai->getRA3Stance() : m_stance;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -112,10 +122,14 @@ void RA3StancesBehavior::xfer( Xfer *xfer )
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	AIUpdateInterface *ai = getObject()->getAI();
-	Int stance = ai ? ai->getRA3Stance() : (Int)AIUpdateInterface::RA3_STANCE_GUARD;
+	Int stance = currentStance();
 	xfer->xferInt( &stance );
-	if (xfer->getXferMode() == XFER_LOAD && ai)
-		ai->setRA3Stance(stance);
+	if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_stance = stance;
+		if (ai)
+			ai->setRA3Stance(stance);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

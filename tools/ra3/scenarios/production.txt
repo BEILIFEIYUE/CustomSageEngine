@@ -1,8 +1,9 @@
 # Production (R6.3): a factory makes what its command set builds (LogicCommandSet UNIT_BUILD: the engine's CommandSet),
 # when the player has what it needs (GameDependency: RequiredObject, NeededUpgrade) and the money (BuildCost, taken
 # when it is queued); BuildTime later and its door's opening time (ProductionUpdate DoorOpeningTime 0.66 s) the unit
-# comes out (QueueProductionExitUpdate) and goes to the rally point. At low power (more used than made) the factories
-# take twice as long (UnitAISettings: at most half speed, MaxLowEnergyProductionSpeed 0.5).
+# comes out (QueueProductionExitUpdate), goes to the rally point and has the factory's stance (StancesBehavior). At low
+# power (more used than made) the factories take twice as long (UnitAISettings: at most half speed,
+# MaxLowEnergyProductionSpeed 0.5). Every factory and every unit: tools/ra3/units.py produce.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -13,6 +14,8 @@
 1: bk produce SovietAntiInfantryInfantry 2
 1: wf produce SovietAntiInfantryVehicle
 1: wf rally near start -300 0
+# (the factory's stance goes to what it makes)
+1: wf stance HOLD_FIRE
 2: expect money = 1900
 2: expect bk queue = 2
 2: expect wf queue = 1
@@ -29,6 +32,8 @@
 326: expect objects SovietAntiInfantryVehicle = 1
 326: find v1 SovietAntiInfantryVehicle near wf 0 0
 500: expect v1 distance near start -300 0 < 30
+500: expect v1 stance HOLD_FIRE
+500: expect wf stance HOLD_FIRE
 # the Super-Reactor: now the Hammer tank; without the money: not
 330: spawn sr me SovietPowerPlantAdvanced near start -650 650 facing 270
 331: wf produce SovietAntiVehicleVehicleTech1

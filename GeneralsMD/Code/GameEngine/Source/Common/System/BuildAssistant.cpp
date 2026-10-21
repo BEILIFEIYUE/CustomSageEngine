@@ -32,6 +32,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BuildAssistant.h"
+#include "Common/ProductionPrerequisite.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
@@ -1294,6 +1295,11 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 	Player *player = builder->getControllingPlayer();
 	if( player->canBuild( foundCommand->getThingTemplate() ) == FALSE )
 		return FALSE;
+
+	// OpenCNC (Red Alert 3, R6.3): and the object upgrades it needs on the factory (none in Zero Hour's data)
+	for( Int p = 0; p < foundCommand->getThingTemplate()->getPrereqCount(); ++p )
+		if( !foundCommand->getThingTemplate()->getNthPrereq( p )->isSatisfiedByProducer( builder ) )
+			return FALSE;
 
 	// all is well
 	return TRUE;

@@ -102,6 +102,18 @@ void ProductionPrerequisite::resolveNames()
 }
 
 //-----------------------------------------------------------------------------
+Bool ProductionPrerequisite::isSatisfiedByProducer(const Object *producer) const
+{
+	for (size_t u = 0; u < m_prereqUpgrades.size(); ++u)
+	{
+		const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgrade(m_prereqUpgrades[u]);
+		if (upgrade && upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT && (!producer || !producer->hasUpgrade(upgrade)))
+			return false;
+	}
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 const ThingTemplate *ProductionPrerequisite::unitAt(size_t i) const
 {
 	const PrereqUnitRec &r = m_prereqUnits[i];
@@ -170,11 +182,13 @@ Bool ProductionPrerequisite::isSatisfied(const Player *player) const
 			return false;
 	}
 
-	// OpenCNC (Red Alert 3): and every player upgrade it needs
+	// OpenCNC (Red Alert 3): and every player upgrade it needs (an object upgrade: on the factory, isSatisfiedByProducer)
 	for (size_t u = 0; u < m_prereqUpgrades.size(); ++u)
 	{
 		const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgrade(m_prereqUpgrades[u]);
-		if (!upgrade || !player->hasUpgradeComplete(upgrade))
+		if (!upgrade)
+			return false;
+		if (upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER && !player->hasUpgradeComplete(upgrade))
 			return false;
 	}
 

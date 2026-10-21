@@ -4212,6 +4212,68 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 			if (const Asset *sp = refOf(m, "SpecialPowerTemplate", "SpecialPowerTemplate", opt))
 				abilities += std::string(abilities.empty() ? "" : ", ") + jsonString(sp->instanceName());
 	s += ", \"abilities\": [" + abilities + "]";
+	// (R6.3) production: what it makes (its command set's UNIT_BUILD commands) and its door's opening time; what the
+	// player must have to make it (GameDependency: every RequiredObject, any of the ObjectFilter's things, every
+	// NeededUpgrade)
+	{
+		auto slotRef = [&](const Asset &a, uint32_t slot, const char *type) -> const Asset *
+		{
+			if (!a.data || slot + 4 > a.size || !opt.find)
+				return nullptr;
+			const uint32_t v = a.u32(slot);
+			if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash(type))
+				return opt.find(type, a.refs[v - 1].instanceId);
+			return v ? opt.find(type, v) : nullptr;
+		};
+		std::string builds;
+		const Asset *cs = refOf(t, "CommandSet", "LogicCommandSet", opt);
+		const int UNIT_BUILD = enumValue(LogicCommandTypeNames, "UNIT_BUILD");
+		if (cs && cs->data && cs->size >= 12)
+			for (uint32_t k = 0, count = cs->u32(4), list = cs->u32(8); k < count && list && list + 4 * k + 4 <= cs->size; ++k)
+			{
+				const Asset *cmd = slotRef(*cs, list + 4 * k, "LogicCommand");
+				if (!cmd || !cmd->data || cmd->size < 28 || (int)cmd->u32(4) != UNIT_BUILD || !cmd->u32(20))
+					continue;
+				if (const Asset *what = slotRef(*cmd, cmd->u32(20), "GameObject"))
+					builds += std::string(builds.empty() ? "" : ", ") + jsonString(what->instanceName());
+			}
+		s += ", \"builds\": [" + builds + "]";
+		float door = 0;
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("ProductionUpdate"))
+			{
+				door = m.getInt("NumDoorAnimations") > 0 ? m.getFloat("DoorOpeningTime") : 0;
+				break;
+			}
+		s += ", \"door_open\": " + num(door);
+		// what it gives once when it is up (SpawnBehavior IsOneShotData: a refinery's free miner)
+		std::string spawns;
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("SpawnBehavior") && m.getBool("IsOneShotData"))
+				for (const uint32_t off : m.valueList("SpawnTemplate"))
+					if (const Asset *o = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+						spawns += std::string(spawns.empty() ? "" : ", ") + jsonString(o->instanceName());
+		s += ", \"spawns\": [" + spawns + "]";
+		std::string required, anyOf, upgrades;
+		const TokenObject dep = t.object("GameDependency");
+		if (dep.valid())
+		{
+			for (const uint32_t off : dep.valueList("RequiredObject"))
+				if (const Asset *o = opt.find ? opt.find("GameObject", dep.u32At(off)) : nullptr)
+					required += std::string(required.empty() ? "" : ", ") + jsonString(o->instanceName());
+			const TokenObject filter = dep.object("ObjectFilter");
+			if (filter.valid())
+				for (const uint32_t off : filter.valueList("IncludeThing"))
+					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
+						anyOf += std::string(anyOf.empty() ? "" : ", ") + jsonString(o->instanceName());
+			for (const uint32_t off : dep.valueList("NeededUpgrade"))
+			{
+				const Asset *u = opt.find ? opt.find("UpgradeTemplate", dep.u32At(off)) : nullptr;
+				upgrades += std::string(upgrades.empty() ? "" : ", ") + jsonString(u ? u->instanceName() : hex(dep.u32At(off)));
+			}
+		}
+		s += ", \"requires\": [" + required + "], \"requires_any\": [" + anyOf + "], \"needs_upgrades\": [" + upgrades + "]";
+	}
 	// (R5.13) a sweep the weapon starts (LinearDamageUpdate / CircularDamageUpdate: the Dolphin's sonar wave), the
 	// first that needs no status: its damage comes on top of the shot's
 	for (const TokenObject &m : t.list("Behaviors"))

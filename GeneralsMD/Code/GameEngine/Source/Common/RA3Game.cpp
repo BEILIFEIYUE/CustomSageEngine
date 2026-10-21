@@ -371,6 +371,7 @@ void report(UnsignedInt frame)
 //   <factory> produce <GameObject> [count]   (R6.3: queued as a player would: its command set, prerequisites, money)
 //   <factory> rally <where>             (R6.3: where what it makes goes)
 //   expect <factory> queue <|<=|=|>=|> <n>   (R6.3: what it has in its production queue)
+//   expect <unit> stance GUARD|AGGRESSIVE|HOLD_POSITION|HOLD_FIRE   (R6.3: a unit's, or a factory's stance now)
 //   expect <unit> distance <unit2> | <where> <|<=|=|>=|> <value>   (R6.3: or from a place)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -1511,6 +1512,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				}
 			snprintf(text, sizeof(text), "%s %s %s (has %s)", w[1].c_str(), what.c_str(), w[3].c_str(), all.empty() ? "none" : all.c_str());
 			expectResult(c, what == "weapon" ? has : !has, text);
+			return;
+		}
+		if (what == "stance" && w.size() >= 4)
+		{
+			// (R6.3) its stance now (a unit's, or a factory's: what it gives what it makes)
+			const RA3StancesBehavior *sb = RA3StancesBehavior::of(o);
+			const Int now = sb ? sb->currentStance() : o->getAI() ? o->getAI()->getRA3Stance() : -1;
+			snprintf(text, sizeof(text), "%s stance %s (now %d)", w[1].c_str(), w[3].c_str(), (int)now);
+			expectResult(c, now >= 0 && now == AIUpdateInterface::ra3StanceByName(w[3].c_str()), text);
 			return;
 		}
 		if (what == "queue" && w.size() >= 5)

@@ -61,7 +61,14 @@ public:
 	Int initialStance() const;
 	/// puts it on that stance (by name), if it may be; FALSE otherwise
 	Bool setStance(const char *name);
+	/// (R6.3) by number (AIUpdateInterface::RA3Stance)
+	Bool setStance(Int stance);
+	/// its stance now: its AI's, or (a factory, R6.3: what it gives what it makes) its own
+	Int currentStance() const;
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override { return UPDATE_SLEEP_FOREVER; }
+
+private:
+	Int m_stance;	///< (R6.3) the stance of an object without an AI (a factory)
 };

@@ -12,6 +12,9 @@ what a unit did in a scenario ("measure" commands: "[ra3measure] ..." lines).
                                                              expected against measured, per unit
     python units.py coverage <facts.txt> [--all] [--strict]  every unit's abilities and the scenarios
                                                              (tools/ra3/scenarios) that use them (R5.13)
+    python units.py produce <facts.txt> [--out file]         a scenario: every factory makes everything it can,
+                                                             one after another; the money and when each comes
+                                                             out against BuildCost and BuildTime (R6.3)
     python units.py power   <facts.txt> [--out file]         a scenario that puts down every object that makes
                                                              or uses power, one after another, and checks the
                                                              player's power after each (R6.2)
@@ -491,6 +494,88 @@ def cmd_power(args):
         sys.stdout.write(text)
 
 
+def cmd_produce(args):
+    """(R6.3) every factory of the three sides (an object whose command set builds units; not the airfields: their
+    aircraft need parking places, R6.6) put down for the local player with what its units need (every RequiredObject,
+    the first of requires_any, the NeededUpgrades given to the player), ten power plants and 10 000 000; at frame 10 it
+    queues everything it builds. Expected: the money goes down by the sum of their BuildCosts at once; the n-th comes
+    out BuildTime x 30 + the door's opening time x 30 frames after the one before (the first: after the queueing).
+    Naval yards on the sea west of the start position; the others on the grass north of it."""
+    units, _ = read_facts(args.facts)
+    factories = sorted((u for u in units.values() if u.get('builds') and side_of(u) != '?'
+                        and 'AIRFIELD' not in u.get('kind', '').split()), key=lambda u: (side_of(u), u['name']))
+    out = ['# Production of every unit (R6.3), made by tools/ra3/units.py produce: every factory makes all it can,',
+           '# one after another; the money and when each comes out (BuildCost, BuildTime, the door).',
+           '# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.', '',
+           '0: anchor at 1520 1980', '0: money 10000000']
+    for i in range(10):
+        out.append('0: spawn pp%d me SovietPowerPlant near start %d %d facing 270' % (i, -900 + i * 200, 1200))
+    needed = set()
+    for f in factories:
+        for b in [f['name']] + list(f['builds']):
+            u = units.get(b, {})
+            needed.update(u.get('requires', []))
+            if u.get('requires_any'):
+                needed.add(u['requires_any'][0])
+    needed -= set(f['name'] for f in factories)
+    for i, n in enumerate(sorted(needed)):
+        out.append('0: spawn rq%d me %s near start %d %d facing 270' % (i, n, -900 + (i % 10) * 200, 1450 + (i // 10) * 220))
+    land = sea = 0
+    events = []   # (frame, unit)
+    cost = 0
+    for k, f in enumerate(factories):
+        name = 'f%d' % k
+        if 'NavalYard' in f['name']:
+            out.append('0: spawn %s me %s near start -1150 %d facing 270' % (name, f['name'], -300 + sea * 350))
+            sea += 1
+        else:
+            out.append('0: spawn %s me %s near start %d %d facing 270' % (name, f['name'], -800 + (land % 6) * 320,
+                                                                        300 + (land // 6) * 420))
+            land += 1
+        t = 10
+        door = round(float(f.get('door_open', 0)) * 30)
+        for b in f['builds']:
+            u = units.get(b)
+            if not u:
+                continue
+            out.append('10: %s produce %s' % (name, b))
+            cost += int(u.get('cost', 0))
+            # (the next one starts the frame after this one is out)
+            t += round(float(u.get('build_time', 0)) * 30) + door + 1
+            events.append((t, b))
+    # the upgrades its units need: on the factory (an object upgrade) or the player's (the command gives a player
+    # upgrade to the player)
+    for k, f in enumerate(factories):
+        ups = sorted(set(up for b in f['builds'] for up in units.get(b, {}).get('needs_upgrades', [])))
+        for up in ups:
+            out.append('1: f%d upgrade RA3_%s' % (k, up))
+    out.append('11: expect money = %d' % (10000000 - cost))
+    # (and what each factory still has to make, for the log)
+    for k in range(len(factories)):
+        out.append('every 150: expect f%d queue >= 0' % k)
+    # what the buildings give when they are up (a refinery's free miner)
+    count = {}
+    for f in factories + [units[n] for n in needed if n in units]:
+        for sp in f.get('spawns', []):
+            count[sp] = count.get(sp, 0) + 1
+    last = 0
+    def made(b, by):
+        return count.get(b, 0) + sum(1 for t2, b2 in events if b2 == b and t2 <= by)
+    for t, b in sorted(events):
+        out.append('%d: expect objects %s = %d' % (t - 3, b, made(b, t - 3)))
+        out.append('%d: expect objects %s >= %d' % (t + 3, b, made(b, t + 3)))
+        last = max(last, t)
+    out.append('%d: quit' % (last + 10))
+    lines = out[:5] + sorted(out[5:], key=lambda l: int(l.split(':')[0]) if not l.startswith('every') else 0)
+    text = '\n'.join(lines) + '\n'
+    if args.out:
+        with open(args.out, 'w', encoding='utf-8') as f:
+            f.write(text)
+        print('%d factories, %d units, %d frames -> %s' % (len(factories), len(events), last + 10, args.out))
+    else:
+        sys.stdout.write(text)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -514,12 +599,17 @@ def main():
     v.add_argument('--scenarios', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'scenarios'))
     v.add_argument('--all', action='store_true', help='also the units whose abilities are all used')
     v.add_argument('--strict', action='store_true', help='exit 1 when one is not used')
+    r = sub.add_parser('produce', help='a scenario: every factory makes all it can; money and times')
+    r.add_argument('facts')
+    r.add_argument('--out')
     w = sub.add_parser('power', help='a scenario: every object that makes or uses power, and the player\'s power')
     w.add_argument('facts')
     w.add_argument('--out')
     args = ap.parse_args()
     if args.cmd == 'power':
         cmd_power(args)
+    elif args.cmd == 'produce':
+        cmd_produce(args)
     elif args.cmd == 'table':
         cmd_table(args)
     elif args.cmd == 'bench':
