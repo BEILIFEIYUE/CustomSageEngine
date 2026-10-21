@@ -657,6 +657,7 @@ void makeWav(const DecodedAudio &a, std::vector<uint8_t> &out)
 // +84 PitchShift*, +92 Delay*, +128 Attack[], +136 Sound[], +144 Decay[] (lists are {count,
 // pointer}; items are {AudioFile reference, weight, volume}). Percentages are fractions.
 // Multisound: +4 Control, +8 Subsound[] (items of 28 bytes, starting with the event reference).
+// AmbientStream: as AudioEvent up to +124, +128 Filename* (one AudioFile reference).
 namespace
 {
 const char *const kAudioPriority[] = {"LOWEST", "LOW", "NORMAL", "HIGH", "HIGH" /* HIGHEST */, "CRITICAL"};
@@ -716,9 +717,25 @@ std::string audioEventIni(const Asset &a)
 		s += "  Subsounds = " + subs + "\nEnd\n";
 		return s;
 	}
-	if (a.size < 152)
-		return std::string();
-	const std::string sounds = refList(a, 136, 12);
+	// (R5.12) AmbientStream: the same fields up to +124, then +128 Filename (a pointer to one AudioFile reference): the
+	// map's ambient streams
+	const bool stream = a.typeId == hash("AmbientStream");
+	std::string sounds;
+	if (stream)
+	{
+		if (a.size < 132)
+			return std::string();
+		const uint32_t p = a.u32(128);
+		if (p && p + 4 <= a.size)
+			if (const Asset *r = a.reference(p))
+				sounds = r->instanceName();
+	}
+	else
+	{
+		if (a.size < 152)
+			return std::string();
+		sounds = refList(a, 136, 12);
+	}
 	if (sounds.empty())
 		return std::string();
 	s += "  Volume = " + num(f32(a, 4) * 100) + "\n";
@@ -756,7 +773,7 @@ std::string audioEventIni(const Asset &a)
 		if (p + 8 <= a.size)
 			s += "  Delay = " + std::to_string(a.u32(p)) + " " + std::to_string(a.u32(p + 4)) + "\n";
 	s += "  Sounds = " + sounds + "\n";
-	const std::string attack = refList(a, 128, 12), decay = refList(a, 144, 12);
+	const std::string attack = stream ? std::string() : refList(a, 128, 12), decay = stream ? std::string() : refList(a, 144, 12);
 	if (!attack.empty())
 		s += "  Attack = " + attack + "\n";
 	if (!decay.empty())

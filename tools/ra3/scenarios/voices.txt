@@ -17,7 +17,8 @@
 # RA3SoundSelectorClientUpdate): selected, its water voice; moving, its water start sound and its water loop
 # (ModelConditionAudioLoopClientBehavior: RA3AudioLoopClientUpdate).
 # expect <unit> sound|nosound <kind>: the unit asked for it since the start (one of its sounds by kind, or an audio
-# event). GGC_RA3_SOUNDS=1: every sound asked for, in the log.
+# event); expect sounds valid: every sound of every object is an audio event the engine has, with something to play.
+# GGC_RA3_SOUNDS=1: every sound asked for, in the log.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -41,6 +42,8 @@
 6: c1 stop
 6: c2 stop
 every 60: report rt h1 na rt2 gd c1 c2 rw cc c3 c4
+# (R5.12 (5)) every sound of every object is an audio event the engine has, with something to play
+5: expect sounds valid
 # selected, at rest
 10: rt voice select
 12: expect rt sound VoiceSelect

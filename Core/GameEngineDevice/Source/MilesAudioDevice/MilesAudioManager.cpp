@@ -3154,7 +3154,10 @@ void *AudioFileCache::openFile( AudioEventRTS *eventToOpenFrom )
 	AILSOUNDINFO soundInfo;
 	AIL_WAV_info(buffer, &soundInfo);
 
-	if (eventToOpenFrom->isPositionalAudio()) {
+	// OpenCNC (Red Alert 3, R5.12): Red Alert 3 plays stereo sounds in the world too (the sea's loops, a building's
+	// ambience): the audio emulation places them as they are. (Refused, they were asked for again every frame, each time
+	// decoded anew.)
+	if (eventToOpenFrom->isPositionalAudio() && !TheGlobalData->m_ra3Only) {
 		if (soundInfo.channels > 1) {
 			DEBUG_CRASH(("Requested Positional Play of audio '%s', but it is in stereo.", strToFind.str()));
 			delete [] buffer;

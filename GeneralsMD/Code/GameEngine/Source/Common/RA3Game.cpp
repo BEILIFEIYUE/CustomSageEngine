@@ -38,6 +38,7 @@
 #include "Common/SageGameData.h"
 #include "Common/GameAudio.h"
 #include "Common/AudioEventRTS.h"
+#include "Common/AudioEventInfo.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageW3D.h"
 #include "Common/Team.h"
@@ -48,6 +49,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
@@ -62,6 +64,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SlowDeathBehavior.h"
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Object.h"
@@ -78,6 +81,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <map>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -393,6 +397,8 @@ struct SoundHeard
 	AsciiString name;
 };
 std::vector<SoundHeard> g_heard;
+/// (R5.12) Red Alert 3's audio events with nothing to play (empty in its data: a Multisound's part that is silent there too)
+std::set<std::string> g_silentAudio;
 std::map<std::pair<std::string, ObjectID>, UnsignedInt> g_heardLast;
 
 void soundRequested(const AudioEventRTS *e)
@@ -971,6 +977,89 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			TheInGameUI->deselectAllDrawables();
 			TheInGameUI->selectDrawable(o->getDrawable());
 		}
+		return;
+	}
+	// (R5.12) expect sounds valid: every sound of every object the game has (its named sounds, with every voice and
+	// sound type; its RA3SoundSelectorClientUpdate overrides) is an audio event the engine has, with something to play
+	// (files, or parts that have); the missing ones in the log
+	if (w[0] == "expect" && w.size() >= 3 && w[1] == "sounds" && w[2] == "valid")
+	{
+		std::set<std::string> checked, missing;
+		unsigned objects = 0;
+		std::string why;   // (the part of a Multisound that is not)
+		unsigned silent = 0;
+		std::function<bool(const AsciiString &, int)> playable = [&](const AsciiString &name, int depth) -> bool
+		{
+			const AudioEventInfo *info = TheAudio ? TheAudio->findAudioEventInfo(name) : nullptr;
+			// (silent in Red Alert 3's data too: an event with nothing in it)
+			if (!info && g_silentAudio.count(name.str()))
+			{
+				++silent;
+				return true;
+			}
+			if (!info || depth > 4)
+			{
+				why = std::string(name.str()) + (info ? " (too deep)" : " (no such event)");
+				return false;
+			}
+			if (!info->m_subsounds.empty())
+			{
+				for (const AsciiString &part : info->m_subsounds)
+					if (part != name && !playable(part, depth + 1))
+						return false;
+				return true;
+			}
+			const bool files = !info->m_sounds.empty() || !info->m_soundsMorning.empty() || !info->m_soundsNight.empty() ||
+			                   !info->m_soundsEvening.empty() || !info->m_attackSounds.empty() || !info->m_filename.isEmpty();
+			if (!files)
+				why = std::string(name.str()) + " (no files)";
+			return files;
+		};
+		auto check = [&](const ThingTemplate *tt, const AsciiString &event)
+		{
+			if (event.isEmpty() || event == "NoSound" || !checked.insert(event.str()).second)
+				return;
+			why.clear();
+			if (!playable(event, 0))
+				missing.insert(std::string(tt->getName().str()) + ":" + event.str() + (why.compare(0, event.getLength(), event.str()) == 0 && why.size() > (size_t)event.getLength() && why[event.getLength()] == ' ' ? why.substr(event.getLength()) : " <- " + why));
+		};
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+		{
+			++objects;
+			for (const auto &kv : *tt->getAllPerUnitSounds())
+				check(tt, kv.second.getEventName());
+			const ModuleInfo &cu = tt->getClientUpdateModuleInfo();
+			for (Int i = 0; i < cu.getCount(); ++i)
+			{
+				if (cu.getNthName(i).compareNoCase("RA3SoundSelectorClientUpdate") == 0)
+					if (const RA3SoundSelectorClientUpdateModuleData *d =
+					        static_cast<const RA3SoundSelectorClientUpdateModuleData *>(cu.getNthData(i)))
+						for (const auto &o : d->m_overrides)
+							for (const auto &kv : o.sounds)
+								check(tt, kv.second.getEventName());
+				if (cu.getNthName(i).compareNoCase("RA3AudioLoopClientUpdate") == 0)
+					if (const RA3AudioLoopClientUpdateModuleData *d =
+					        static_cast<const RA3AudioLoopClientUpdateModuleData *>(cu.getNthData(i)))
+						for (const auto &e : d->m_entries)
+							check(tt, e.sound);
+			}
+			// its slow deaths' sounds
+			const ModuleInfo &bh = tt->getBehaviorModuleInfo();
+			for (Int i = 0; i < bh.getCount(); ++i)
+				if (bh.getNthName(i).compareNoCase("SlowDeathBehavior") == 0)
+					if (const SlowDeathBehaviorModuleData *d = static_cast<const SlowDeathBehaviorModuleData *>(bh.getNthData(i)))
+						for (Int p = 0; p < SD_PHASE_COUNT; ++p)
+							for (const AsciiString &e : d->m_ra3Sounds[p])
+								check(tt, e);
+		}
+		std::string list;
+		for (const std::string &m : missing)
+			list += (list.empty() ? "" : ", ") + m;
+		scn("t=%u sounds of %u objects: %u audio events (%u silent in Red Alert 3 too), %u not there or with nothing to play%s%s",
+		    t, objects, (unsigned)checked.size(), silent, (unsigned)missing.size(), missing.empty() ? "" : ": ", list.c_str());
+		char text[128];
+		snprintf(text, sizeof(text), "sounds valid (%u events, %u missing)", (unsigned)checked.size(), (unsigned)missing.size());
+		expectResult(c, missing.empty() && !checked.empty(), text);
 		return;
 	}
 	// (R5.12) expect sounds <audio event> <cmp> <n>: how many times it was asked for since the start (any unit, or none)
@@ -1775,7 +1864,7 @@ void RA3Game::importAudio()
 	TheAudioRequestObserver = &soundRequested;
 	std::string ini;
 	unsigned events = 0, kept = 0, empty = 0;
-	for (const char *type : {"AudioEvent", "Multisound"})
+	for (const char *type : {"AudioEvent", "Multisound", "AmbientStream"})
 		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
 		{
 			if (TheAudio->findAudioEventInfo(a->instanceName()))
@@ -1787,6 +1876,22 @@ void RA3Game::importAudio()
 			if (block.empty())
 			{
 				++empty;
+				g_silentAudio.insert(a->instanceName());
+				// GGC_RA3_AUDIO=1: why (its sound list, the references it has)
+				static const bool logAudio = getenv("GGC_RA3_AUDIO") && getenv("GGC_RA3_AUDIO")[0] == '1';
+				if (logAudio)
+				{
+					std::string refs;
+					for (uint32_t i = 0; i < a->refCount && i < 6; ++i)
+					{
+						char b[64];
+						snprintf(b, sizeof(b), " %08X:%08X%s", a->refs[i].typeId, a->refs[i].instanceId,
+						         a->resolved && a->resolved[i] ? "" : "(not loaded)");
+						refs += b;
+					}
+					say("audio event %s (%s): nothing to play; size %u, %u references%s", a->instanceName(), type, a->size,
+					    a->refCount, refs.c_str());
+				}
 				continue;
 			}
 			ini += block;

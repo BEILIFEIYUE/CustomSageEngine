@@ -513,6 +513,8 @@ public:
   Bool hasSoundAmbient() const                              { return hasAudio(TTAUDIO_soundAmbient); }
 
   const AudioEventRTS *getPerUnitSound(const AsciiString& soundName) const;
+	/// OpenCNC (R5.12): all of them (the Red Alert 3 scenarios check they can be played)
+	const PerUnitSoundMap* getAllPerUnitSounds() const { return &m_perUnitSounds; }
 	const FXList* getPerUnitFX(const AsciiString& fxName) const;
 
 	UnsignedInt getThreatValue() const								{ return m_threatValue; }
@@ -645,7 +647,6 @@ protected:
 	//
 	Int getBuildCost() const { return m_buildCost; }
 	Real getBuildTime() const { return m_buildTime; }
-	const PerUnitSoundMap* getAllPerUnitSounds() const { return &m_perUnitSounds; }
 	void validateAudio();
 	const AudioEventRTS* getAudio(ThingTemplateAudioType t) const { return m_audioarray.m_audio[t] ? m_audioarray.m_audio[t].Peek() : &s_audioEventNoSound; }
   Bool hasAudio(ThingTemplateAudioType t) const { return m_audioarray.m_audio[t] != nullptr; }
