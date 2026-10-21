@@ -79,6 +79,10 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ReplaceWith", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceWith) },
 		{ "ReplaceUnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceUnpackTime) },
 		{ "ReplaceOptions", RA3SpecialAbilityUpdateModuleData::parseReplaceOptions, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceOptions) },
+		{ "Assemble", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemble) },
+		{ "AssemblyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyTime) },
+		{ "AssemblyCondition", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyCondition) },
+		{ "BusyDuringAssembly", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringAssembly) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -123,7 +127,7 @@ static void setStatus(Object *obj, const AsciiString &status, Bool on)
 //-------------------------------------------------------------------------------------------------
 RA3SpecialAbilityUpdate::RA3SpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_atPos(FALSE),
-	  m_moving(FALSE), m_stateEnd(0), m_heldForReplace(FALSE)
+	  m_moving(FALSE), m_stateEnd(0), m_heldForReplace(FALSE), m_assembled(INVALID_ID)
 {
 	m_targetPos.zero();
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
@@ -186,6 +190,13 @@ void RA3SpecialAbilityUpdate::finish()
 		m_heldForReplace = FALSE;
 	}
 	getObject()->clearModelConditionFlags(d->m_unpackConditions);
+	if (m_assembled != INVALID_ID)
+	{
+		const Int bit = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_assemblyCondition.str());
+		if (bit >= 0)
+			getObject()->clearModelConditionState((ModelConditionFlagType)bit);
+		m_assembled = INVALID_ID;
+	}
 	if (m_state == STATE_PACK)
 		for (const AsciiString &st : d->m_exitClearStatus)
 			setStatus(getObject(), st, FALSE);
@@ -304,6 +315,15 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
+		// (R6.4 (3)) about to put a building up: only where it may stand
+		if (!d->m_assemble.empty() && !canAssembleThere())
+		{
+			if (logAbility())
+				fprintf(stderr, "[ra3ability] frame %u %s: no room for %s there\n", now, obj->getTemplate()->getName().str(),
+					d->m_assemble.front().str());
+			finish();
+			return UPDATE_SLEEP_FOREVER;
+		}
 		for (const AsciiString &st : d->m_triggerStatus)
 			setStatus(obj, st, TRUE);
 		// (the spy's bribe: those around it become its owner's)
@@ -354,6 +374,29 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			ev.setObjectID(obj->getID());
 			TheAudio->addAudioEvent(&ev);
 		}
+		// (R6.4 (3)) the building it puts up: there under construction, it busy till it is finished
+		if (!d->m_assemble.empty())
+		{
+			Object *b = assemble();
+			if (!b)
+			{
+				finish();
+				return UPDATE_SLEEP_FOREVER;
+			}
+			m_assembled = b->getID();
+			m_state = STATE_ASSEMBLE;
+			const Int bit = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_assemblyCondition.str());
+			if (bit >= 0)
+				obj->setModelConditionState((ModelConditionFlagType)bit);
+			if (d->m_busyDuringAssembly)
+			{
+				if (obj->getAI())
+					obj->getAI()->aiIdle(CMD_FROM_AI);
+				obj->setDisabled(DISABLED_HELD);
+				m_heldForReplace = TRUE;
+			}
+			return UPDATE_SLEEP_NONE;
+		}
 		m_state = STATE_PACK;
 		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
 		// (R6.4) held in place while it packs to become the building
@@ -364,6 +407,18 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			obj->setDisabled(DISABLED_HELD);
 			m_heldForReplace = TRUE;
 		}
+	}
+	if (m_state == STATE_ASSEMBLE)
+	{
+		// (till the building is finished, or gone)
+		const Object *b = TheGameLogic->findObjectByID(m_assembled);
+		if (b && !b->isEffectivelyDead() && b->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+			return UPDATE_SLEEP_NONE;
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: %s %s\n", now, obj->getTemplate()->getName().str(), d->m_assemble.front().str(),
+				b && !b->isEffectivelyDead() ? "finished" : "gone");
+		finish();
+		return UPDATE_SLEEP_FOREVER;
 	}
 	if (m_state == STATE_PACK)
 	{
@@ -403,6 +458,59 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 				o->getPosition()->x, o->getPosition()->y, o->isKindOf(KINDOF_IMMOBILE) ? " immobile" : "", o->isDisabled() ? " disabled" : "");
 	}
 	return code == LBC_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::canAssembleThere() const
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const ThingTemplate *tt = d->m_assemble.empty() ? nullptr : TheThingFactory->findTemplate(d->m_assemble.front());
+	const Object *obj = getObject();
+	Coord3D pos;
+	if (!tt || !aimPoint(pos))
+		return FALSE;
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	const Real angle = atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&pos, tt, angle,
+		BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER, obj, obj->getControllingPlayer());
+	if (logAbility() && code != LBC_OK)
+		fprintf(stderr, "[ra3ability] %s: %s may not stand there (legal build code %d)\n", obj->getTemplate()->getName().str(),
+			tt->getName().str(), (int)code);
+	return code == LBC_OK;
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *RA3SpecialAbilityUpdate::assemble()
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	Object *obj = getObject();
+	const ThingTemplate *tt = TheThingFactory->findTemplate(d->m_assemble.front());
+	Player *player = obj->getControllingPlayer();
+	Coord3D pos;
+	if (!tt || !player || !aimPoint(pos))
+		return nullptr;
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	// (facing the way the builder came)
+	const Real angle = atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
+	Object *b = TheThingFactory->newObject(tt, obj->getTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+	b->setProducer(obj);
+	b->setBuilder(obj);
+	b->setOrientation(angle);
+	b->setPosition(&pos);
+	TheTerrainLogic->flattenTerrain(b);
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	b->setPosition(&pos);
+	TheAI->pathfinder()->addObjectToPathfindMap(b);
+	player->onStructureCreated(obj, b);
+	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(b))
+		unpack->begin(obj, d->m_assemblyTime);
+	else
+		RA3StructureUnpackUpdate::complete(b, obj);
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: puts up %s (id %u)\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			tt->getName().str(), (unsigned)b->getID());
+	return b;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -473,11 +581,12 @@ void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: the state, the target, the end of the unpacking or packing
-	* 2: (R6.4) held while it packs to be replaced */
+	* 2: (R6.4) held while it packs to be replaced
+	* 3: (R6.4 (3)) the building it is putting up */
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -489,6 +598,8 @@ void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt( &m_stateEnd );
 	if( version >= 2 )
 		xfer->xferBool( &m_heldForReplace );
+	if( version >= 3 )
+		xfer->xferObjectID( &m_assembled );
 }
 
 //-------------------------------------------------------------------------------------------------

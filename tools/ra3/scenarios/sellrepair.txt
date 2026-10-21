@@ -1,0 +1,84 @@
+# Selling and repairing (R6.4 (3)). Repairing (RepairUpdate, the player switches it on and off): HealAmountPerSecond
+# (10) a second, for PercentOfBuildCostToRebuildInfo (50%) of its cost for all of its health, the money taken as it
+# heals; without the money it waits; full, it stops by itself. Sold (StructureSellUpdate): SOLD for SellTime (2 s),
+# then gone and the game data's SellPercentage (50%) of its cost back; a yard sold gives back whole what it was
+# building, as does cancelling it.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 10000
+0: spawn pp me SovietPowerPlant near start 0 300 facing 270
+0: spawn bk me SovietBarracks near start -150 -300 facing 270
+0: spawn cy me SovietConstructionYard near start -300 150 facing 270
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+1: pp health 50
+1: bk health 99
+# the power plant (1000 health, 800): 10 a second, 4 credits a second (400 for all of its health)
+2: pp repair
+3: expect pp status UNDERGOING_REPAIR
+302: expect pp health > 595
+302: expect pp health < 605
+# (the barracks' bit too)
+302: expect money >= 9957
+302: expect money <= 9960
+# switched off: no more
+303: pp repair
+304: expect pp nostatus UNDERGOING_REPAIR
+400: expect pp health < 606
+# without the money it waits
+400: money 0
+401: pp repair
+460: expect pp status UNDERGOING_REPAIR
+460: expect pp health < 606
+461: money 1000
+520: expect pp health > 608
+521: pp repair
+# the barracks, nearly whole: repaired full, it stops by itself; not damaged, no repair
+2: bk repair
+120: expect bk nostatus UNDERGOING_REPAIR
+120: cy repair
+121: expect cy nostatus UNDERGOING_REPAIR
+# sold: SOLD for 2 s, then gone and half of its 500 back
+600: money 0
+601: bk sell
+602: expect bk status SOLD
+602: expect bk condition SOLD
+660: expect bk here
+663: expect bk dead
+663: expect money = 250
+# (sold: a death of its own, SUICIDED; out comes a conscript)
+663: expect objects SovietAntiInfantryInfantry = 1
+# a yard sold: what it was building back whole, then half of the yard's cost
+690: money 1000
+700: cy build SovietPowerPlant
+701: expect money = 200
+701: cy sell
+702: expect money = 1000
+765: expect cy gone
+765: expect money = 3500
+# (the yard sold: an engineer)
+765: expect objects SovietEngineer = 1
+# destroyed: a survivor with 30..75% of its health (not when sold, not while it unpacks)
+770: pp kill
+776: expect objects SovietAntiInfantryInfantry = 2
+776: find sv SovietAntiInfantryInfantry near start 0 300
+777: expect sv health >= 30
+777: expect sv health <= 75
+780: spawn eg me JapanPowerPlantEgg near start 0 150 facing 270
+780: spawn jq me JapanPowerPlant near start -300 650 facing 270
+781: jq kill
+790: expect objects JapanAntiInfantryInfantry = 1
+781: eg ability RA3_SpecialPower_UnpackReplaceSelf near start 0 150
+880: find jp JapanPowerPlant near start 0 150
+880: expect jp status UNDER_CONSTRUCTION
+881: jp kill
+890: expect objects JapanAntiInfantryInfantry = 1
+# the Allied yard: cancelling what it builds, the money back
+800: money 1000
+801: ay build AlliedPowerPlant
+802: expect money = 200
+850: ay cancel AlliedPowerPlant
+851: expect ay construct AlliedPowerPlant none
+851: expect money = 1000
+895: quit

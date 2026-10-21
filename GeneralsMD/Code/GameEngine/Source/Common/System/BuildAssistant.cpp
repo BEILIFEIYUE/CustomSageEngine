@@ -49,6 +49,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -1555,6 +1556,16 @@ void BuildAssistant::sellObject( Object *obj )
 	if( sellInfo != nullptr )
 		return;
 
+	// (OpenCNC, Red Alert 3) a building with its own selling (StructureSellUpdate): its time and look, its money at the end
+	RA3StructureSellUpdate *ra3Sell = RA3StructureSellUpdate::of( obj );
+	if( ra3Sell )
+	{
+		if( ra3Sell->begin() == FALSE )
+			return;
+	}
+	else
+	{
+
 	// set the construction percent of this object just below 100.0% so we can start counting down
 	obj->setConstructionPercent( 99.9f );
 
@@ -1569,6 +1580,8 @@ void BuildAssistant::sellObject( Object *obj )
 	// scaffold and adjust the model height by construction percent
 	//
 	obj->setModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED) );
+
+	}
 
 #if RETAIL_COMPATIBLE_AIGROUP
 	//
@@ -1597,7 +1610,7 @@ void BuildAssistant::sellObject( Object *obj )
 	// done a bit faster for selling
 	//
 	Drawable *draw = obj->getDrawable();
-	if( draw )
+	if( draw && ra3Sell == nullptr )
 		draw->setAnimationLoopDuration( TOTAL_FRAMES_TO_SELL_OBJECT / 2 );
 
 	// We also need to refund all production for the object at start-of-sell time

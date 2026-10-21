@@ -1,0 +1,48 @@
+# Walls (R6.4 (3)): a construction yard builds a wall piece (WallBuilderBehavior; BuildTime 0, 10), and the player puts
+# down a line of them at once: one every piece's width (30), each further piece paid as it is put down, at most
+# MaxNumSegments (10), where he may build; each unpacks 5 s. A piece between two others in a line is a segment
+# (WALL_SEGMENT: the wall's look), the ends posts; when one goes, its neighbours become posts.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 1000
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+1: cy build SovietWallPiece
+2: expect cy construct SovietWallPiece ready
+2: expect money = 990
+# a line of 8 pieces 30 apart (210 long): the first the yard's, 7 more paid now
+3: cy wall w1 SovietWallPiece near start -100 0 to near start 110 0
+4: expect cy construct SovietWallPiece none
+4: expect objects SovietWallPiece = 8
+4: expect money = 920
+4: expect w1 status UNDER_CONSTRUCTION
+# posts at the ends, segments between
+5: find w2 SovietWallPiece near start -70 0
+5: find w8 SovietWallPiece near start 110 0
+5: expect w1 nocondition WALL_SEGMENT
+5: expect w2 condition WALL_SEGMENT
+5: expect w8 nocondition WALL_SEGMENT
+# 5 s unpacking
+150: expect w1 status UNDER_CONSTRUCTION
+160: expect w1 nostatus UNDER_CONSTRUCTION
+160: expect w2 condition WALL_SEGMENT
+# at most 10 in a line
+161: cy build SovietWallPiece
+162: cy wall v1 SovietWallPiece near start -100 -100 to near start 400 -100
+163: expect objects SovietWallPiece = 18
+# one goes: its neighbours become posts
+170: find w3 SovietWallPiece near start -40 0
+170: find w4 SovietWallPiece near start -10 0
+170: find w5 SovietWallPiece near start 20 0
+171: w4 kill
+175: expect w3 nocondition WALL_SEGMENT
+175: expect w5 nocondition WALL_SEGMENT
+175: expect w2 condition WALL_SEGMENT
+# short of money: as many as it can pay
+180: money 25
+181: cy build SovietWallPiece
+182: cy wall u1 SovietWallPiece near start -100 -200 to near start 200 -200
+183: expect objects SovietWallPiece = 19
+183: expect money = 5
+200: quit

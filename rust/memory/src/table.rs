@@ -325,6 +325,10 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3Buildability", 256, 64), // Red Alert 3 where a building lets its player build (RA3Construction.h)
     ("RA3ConstructionQueue", 32, 16), // Red Alert 3 construction yards building, then putting down (RA3Construction.h)
     ("RA3StructureUnpackUpdate", 256, 64), // Red Alert 3 buildings unpacking once put down (RA3Construction.h)
+    ("RA3StructureSellUpdate", 256, 64), // Red Alert 3 buildings being sold (RA3Construction.h)
+    ("RA3RepairUpdate", 256, 64), // Red Alert 3 buildings repairing themselves (RA3Construction.h)
+    ("RA3WallPiece", 256, 64), // Red Alert 3 wall pieces: segments and posts (RA3Construction.h)
+    ("RA3BuildingDestruction", 256, 64), // Red Alert 3 buildings destroyed: debris clouds at their bones (RA3Construction.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

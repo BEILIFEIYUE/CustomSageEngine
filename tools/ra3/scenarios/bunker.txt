@@ -1,0 +1,31 @@
+# The Soviet combat engineer's bunker (R6.4 (3)): AssembleStructureSpecialAbilityUpdate. Told to put a battle bunker up
+# at a place, the engineer walks to it (StartAbilityRange 30), pays (the power's Money: 500) and the bunker is there,
+# under construction for NewObjectAssemblyTime (10 s); the engineer is busy meanwhile (BusyDuringAssembly), free again
+# once it is finished. The power reloads 120 s.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 1000
+0: spawn en me SovietEngineer near start -150 0 facing 90
+5: en ability RA3_SpecialPower_ConstructSovietBunker near start -150 200
+# walking there (170 away, to 30 from the place)
+100: expect en moving
+100: expect objects SovietBunker = 0
+# the bunker under construction, the engineer busy
+145: find bn SovietBunker near start -150 200
+145: expect bn status UNDER_CONSTRUCTION
+145: expect en disabled HELD
+145: expect en distance near start -150 200 <= 31
+# (the money goes when it puts the bunker up)
+145: expect money = 500
+430: expect bn status UNDER_CONSTRUCTION
+430: expect en disabled HELD
+# 10 s later: finished, the engineer free, the power reloading
+445: expect bn nostatus UNDER_CONSTRUCTION
+445: expect en enabled
+445: expect en notready RA3_SpecialPower_ConstructSovietBunker
+# a bunker to garrison
+450: en enter bn
+540: expect en inside bn
+545: quit

@@ -21,22 +21,30 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BuildAssistant.h"
+#include "Common/GlobalData.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 // --- RA3Buildability -----------------------------------------------------------------------------
 
@@ -254,6 +262,28 @@ RA3ConstructionQueue::State RA3ConstructionQueue::stateOf(const ThingTemplate *w
 	return NONE;
 }
 
+const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+		{
+			Player *player = getObject()->getControllingPlayer();
+			if (player)
+				player->getMoney()->deposit(m_slots[i].what->calcCostToBuild(player), FALSE, FALSE);
+			m_slots[i].what = nullptr;
+			m_slots[i].progress = 0;
+			return nullptr;
+		}
+	return "not building it";
+}
+
+void RA3ConstructionQueue::cancelAll()
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what)
+			cancel(m_slots[i].what);
+}
+
 UpdateSleepTime RA3ConstructionQueue::update()
 {
 	Bool building = FALSE;
@@ -314,6 +344,85 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		RA3StructureUnpackUpdate::complete(obj, yard);
 	if (placed)
 		*placed = obj;
+	return nullptr;
+}
+
+const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first,
+                                            Int *count)
+{
+	if (first)
+		*first = nullptr;
+	if (count)
+		*count = 0;
+	Slot *slot = nullptr;
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what) && m_slots[i].progress >= 1.0f)
+			slot = &m_slots[i];
+	if (!slot)
+		return "not built yet";
+	const RA3WallPieceModuleData *wall = RA3WallPiece::dataOf(what);
+	if (!wall)
+		return "not a wall piece";
+	Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	// a piece every piece's width from 'from' towards 'to', at most MaxSegments of them
+	const Real spacing = RA3WallPiece::spacingOf(what);
+	const Real dx = to.x - from.x, dy = to.y - from.y;
+	const Real length = sqrtf(dx * dx + dy * dy);
+	const Real angle = length > 0 ? atan2f(dy, dx) : 0.0f;
+	Int pieces = (Int)floorf(length / spacing) + 1;
+	if (wall->m_maxSegments > 0 && pieces > wall->m_maxSegments)
+		pieces = wall->m_maxSegments;
+	Int placed = 0;
+	for (Int i = 0; i < pieces; ++i)
+	{
+		Coord3D pos = from;
+		if (length > 0)
+		{
+			pos.x += dx / length * spacing * i;
+			pos.y += dy / length * spacing * i;
+		}
+		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		// (where the player may not build, or the ground is not free: no piece there)
+		if (!RA3Buildability::canPlace(what, pos, player) ||
+		    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+		                                              yard, player) != LBC_OK)
+			continue;
+		// (the first piece is the one the yard built; the others are paid now)
+		if (placed > 0)
+		{
+			const UnsignedInt cost = what->calcCostToBuild(player);
+			if (cost > player->getMoney()->countMoney())
+				break;
+			player->getMoney()->withdraw(cost);
+		}
+		TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
+		Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+		obj->setProducer(yard);
+		obj->setBuilder(yard);
+		obj->setPosition(&pos);
+		obj->setOrientation(angle);
+		TheTerrainLogic->flattenTerrain(obj);
+		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		obj->setPosition(&pos);
+		TheAI->pathfinder()->addObjectToPathfindMap(obj);
+		player->onStructureCreated(yard, obj);
+		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
+			unpack->begin(yard);
+		else
+			RA3StructureUnpackUpdate::complete(obj, yard);
+		if (placed == 0 && first)
+			*first = obj;
+		if (RA3WallPiece *w = RA3WallPiece::of(obj))
+			w->wake();
+		++placed;
+	}
+	if (placed == 0)
+		return "nowhere on that line";
+	slot->what = nullptr;
+	slot->progress = 0;
+	if (count)
+		*count = placed;
 	return nullptr;
 }
 
@@ -387,9 +496,12 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames)
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->internalChangeHealth(-body->getHealth() + 1.0f);
 	obj->clearAndSetModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_AWAITING_CONSTRUCTION),
-	                                    MAKE_MODELCONDITION_MASK2(MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED));
+	                                    MAKE_MODELCONDITION_MASK3(MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED,
+	                                                              MODELCONDITION_STRUCTURE_UNPACKING));
 	m_active = TRUE;
 	m_builder = builder ? builder->getID() : INVALID_ID;
+	// (Red Alert 3's UNPACKING status: destroyed meanwhile, no one comes out)
+	RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -400,6 +512,12 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
+	if (obj->testStatus(OBJECT_STATUS_SOLD))
+	{
+		// (sold while it unpacks: it unpacks no further)
+		m_active = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
 	const UnsignedInt time = m_frames > 0 ? m_frames : getRA3StructureUnpackUpdateModuleData()->m_unpackTime;
 	const Int frames = time > 0 ? (Int)time : 1;
 	obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
@@ -414,9 +532,10 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 
 void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 {
+	RA3WeaponStatuses::set(obj, "UNPACKING", FALSE);
 	obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
-	obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK3(MODELCONDITION_AWAITING_CONSTRUCTION,
-	                                                        MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED));
+	obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK4(MODELCONDITION_AWAITING_CONSTRUCTION, MODELCONDITION_PARTIALLY_CONSTRUCTED,
+	                                                        MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED, MODELCONDITION_STRUCTURE_UNPACKING));
 	obj->setConstructionPercent(CONSTRUCTION_COMPLETE);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->evaluateVisualCondition();
@@ -453,4 +572,545 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 void RA3StructureUnpackUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+}
+
+// --- RA3StructureSellUpdate ----------------------------------------------------------------------
+
+void RA3StructureSellUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "SellTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureSellUpdateModuleData, m_sellTime) },
+		{ "ActiveCondition", INI::parseAsciiString, nullptr, offsetof(RA3StructureSellUpdateModuleData, m_activeCondition) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+RA3StructureSellUpdate::RA3StructureSellUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	m_doneFrame = 0;
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+RA3StructureSellUpdate::~RA3StructureSellUpdate()
+{
+}
+
+RA3StructureSellUpdate *RA3StructureSellUpdate::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3StructureSellUpdate");
+	return obj ? static_cast<RA3StructureSellUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+Bool RA3StructureSellUpdate::begin()
+{
+	if (m_doneFrame != 0)
+		return FALSE;
+	const RA3StructureSellUpdateModuleData *d = getRA3StructureSellUpdateModuleData();
+	Object *obj = getObject();
+	m_doneFrame = TheGameLogic->getFrame() + (d->m_sellTime > 0 ? d->m_sellTime : 1);
+	const Int bit = d->m_activeCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_activeCondition.str());
+	if (bit >= 0)
+		obj->setModelConditionState((ModelConditionFlagType)bit);
+	// (what a yard was building: its money back now; a repair stops)
+	if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
+		cq->cancelAll();
+	setWakeFrame(obj, UPDATE_SLEEP(m_doneFrame - TheGameLogic->getFrame()));
+	return TRUE;
+}
+
+UpdateSleepTime RA3StructureSellUpdate::update()
+{
+	if (m_doneFrame == 0)
+		return UPDATE_SLEEP_FOREVER;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_doneFrame)
+		return UPDATE_SLEEP(m_doneFrame - now);
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	// (as BuildAssistant gives back a sold building's money: its refund value, else the SellPercentage of its cost)
+	if (Player *player = obj->getControllingPlayer())
+	{
+		const UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
+		                           REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+		player->getMoney()->deposit(refund, TRUE, FALSE);
+	}
+	if (ProductionUpdateInterface *pui = obj->getProductionUpdateInterface())
+		pui->cancelAndRefundAllProduction();
+	// (Red Alert 3 ends a sale as a death of its own, SUICIDED: the building's "suicide" CreateObjectDie lets out an
+	// infantryman -- the construction yard an engineer --, its BuildingDestruction does not happen)
+	obj->kill(DAMAGE_UNRESISTABLE, DEATH_SUICIDED);
+	return UPDATE_SLEEP_FOREVER;
+}
+
+void RA3StructureSellUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+	xfer->xferUnsignedInt( &m_doneFrame );
+}
+
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: when it is gone */
+void RA3StructureSellUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferUnsignedInt( &m_doneFrame );
+}
+
+void RA3StructureSellUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// --- RA3RepairUpdate -----------------------------------------------------------------------------
+
+RA3RepairUpdateModuleData::RA3RepairUpdateModuleData() : m_healPerSecond(10.0f), m_toggleable(TRUE)
+{
+	for (Real &p : m_costPercent)
+		p = 50.0f;
+}
+
+void RA3RepairUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "HealPerSecond", INI::parseReal, nullptr, offsetof(RA3RepairUpdateModuleData, m_healPerSecond) },
+		{ "CostPercent", RA3RepairUpdateModuleData::parseCostPercent, nullptr, offsetof(RA3RepairUpdateModuleData, m_costPercent) },
+		{ "Toggleable", INI::parseBool, nullptr, offsetof(RA3RepairUpdateModuleData, m_toggleable) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+/// CostPercent = <pristine> <damaged> <really damaged> <rubble>
+void RA3RepairUpdateModuleData::parseCostPercent(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	Real *p = static_cast<Real *>(store);
+	for (Int i = 0; i < 4; ++i)
+		p[i] = INI::scanReal(ini->getNextToken());
+}
+
+RA3RepairUpdate::RA3RepairUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	m_active = FALSE;
+	m_cost = 0;
+	m_owed = 0;
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+RA3RepairUpdate::~RA3RepairUpdate()
+{
+}
+
+RA3RepairUpdate *RA3RepairUpdate::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3RepairUpdate");
+	return obj ? static_cast<RA3RepairUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+const char *RA3RepairUpdate::toggle()
+{
+	Object *obj = getObject();
+	if (m_active)
+	{
+		if (!getRA3RepairUpdateModuleData()->m_toggleable)
+			return "it cannot be stopped";
+		stop();
+		return nullptr;
+	}
+	BodyModuleInterface *body = obj->getBodyModule();
+	if (!body || obj->isEffectivelyDead())
+		return "no body";
+	if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
+		return "not finished, or being sold";
+	if (body->getHealth() >= body->getMaxHealth())
+		return "not damaged";
+	Player *player = obj->getControllingPlayer();
+	if (!player)
+		return "no player";
+	// (the price for all of its health, by how damaged it is now)
+	Int state = 0;
+	switch (body->getDamageState())
+	{
+		case BODY_PRISTINE: state = 0; break;
+		case BODY_DAMAGED: state = 1; break;
+		case BODY_REALLYDAMAGED: state = 2; break;
+		default: state = 3; break;
+	}
+	m_cost = REAL_TO_INT_FLOOR(obj->getTemplate()->calcCostToBuild(player) * getRA3RepairUpdateModuleData()->m_costPercent[state] / 100.0f);
+	m_owed = 0;
+	m_active = TRUE;
+	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDERGOING_REPAIR));
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	return nullptr;
+}
+
+void RA3RepairUpdate::stop()
+{
+	m_active = FALSE;
+	m_cost = 0;
+	m_owed = 0;
+	getObject()->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDERGOING_REPAIR));
+}
+
+UpdateSleepTime RA3RepairUpdate::update()
+{
+	if (!m_active)
+		return UPDATE_SLEEP_FOREVER;
+	Object *obj = getObject();
+	BodyModuleInterface *body = obj->getBodyModule();
+	Player *player = obj->getControllingPlayer();
+	if (!body || !player || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_SOLD))
+	{
+		stop();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	const Real maxHealth = body->getMaxHealth();
+	if (maxHealth <= 0 || body->getHealth() >= maxHealth)
+	{
+		stop();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	// this frame's share of its health, and of the price; the money taken in whole credits as it adds up
+	Real share = getRA3RepairUpdateModuleData()->m_healPerSecond / LOGICFRAMES_PER_SECOND / maxHealth;
+	const Real missing = (maxHealth - body->getHealth()) / maxHealth;
+	if (share > missing)
+		share = missing;
+	const Real owed = m_owed + m_cost * share;
+	const UnsignedInt take = (UnsignedInt)owed;
+	if (take > 0)
+	{
+		if (player->getMoney()->countMoney() < take)
+			return UPDATE_SLEEP_NONE;   // (without the money it waits)
+		player->getMoney()->withdraw(take, FALSE);
+	}
+	m_owed = owed - take;
+	obj->attemptHealing(share * maxHealth, obj);
+	if (body->getHealth() >= maxHealth)
+	{
+		stop();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+void RA3RepairUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+	xfer->xferBool( &m_active );
+	xfer->xferInt( &m_cost );
+}
+
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: repairing, its price, what is owed */
+void RA3RepairUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferBool( &m_active );
+	xfer->xferInt( &m_cost );
+	xfer->xferReal( &m_owed );
+}
+
+void RA3RepairUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// --- RA3WallPiece --------------------------------------------------------------------------------
+
+void RA3WallPieceModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Connects", INI::parseAsciiStringVector, nullptr, offsetof(RA3WallPieceModuleData, m_connects) },
+		{ "MaxSegments", INI::parseInt, nullptr, offsetof(RA3WallPieceModuleData, m_maxSegments) },
+		{ "SegmentCondition", INI::parseAsciiString, nullptr, offsetof(RA3WallPieceModuleData, m_segmentCondition) },
+		{ "SegmentStatus", INI::parseAsciiString, nullptr, offsetof(RA3WallPieceModuleData, m_segmentStatus) },
+		{ "StartAsSegment", INI::parseBool, nullptr, offsetof(RA3WallPieceModuleData, m_startAsSegment) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+RA3WallPiece::RA3WallPiece( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	m_segment = FALSE;
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+RA3WallPiece::~RA3WallPiece()
+{
+}
+
+RA3WallPiece *RA3WallPiece::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3WallPiece");
+	return obj ? static_cast<RA3WallPiece *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+const RA3WallPieceModuleData *RA3WallPiece::dataOf(const ThingTemplate *t)
+{
+	if (!t)
+		return nullptr;
+	const ModuleInfo &mi = t->getBehaviorModuleInfo();
+	for (Int i = 0; i < mi.getCount(); ++i)
+		if (mi.getNthName(i).compareNoCase("RA3WallPiece") == 0)
+			return static_cast<const RA3WallPieceModuleData *>(mi.getNthData(i));
+	return nullptr;
+}
+
+Real RA3WallPiece::spacingOf(const ThingTemplate *t)
+{
+	const Real d = t ? 2.0f * t->getTemplateGeometryInfo().getMajorRadius() : 0.0f;
+	return d > 1.0f ? d : 1.0f;
+}
+
+void RA3WallPiece::onObjectCreated()
+{
+	UpdateModule::onObjectCreated();
+	if (getRA3WallPieceModuleData()->m_startAsSegment)
+		setSegment(TRUE);
+}
+
+Bool RA3WallPiece::connectsTo(const Object *other) const
+{
+	if (!other || other == getObject() || other->isEffectivelyDead() || !of(other))
+		return FALSE;
+	if (other->getControllingPlayer() != getObject()->getControllingPlayer())
+		return FALSE;
+	const std::vector<AsciiString> &names = getRA3WallPieceModuleData()->m_connects;
+	if (names.empty())
+		return other->getTemplate()->isEquivalentTo(getObject()->getTemplate());
+	for (const AsciiString &n : names)
+		if (n.compareNoCase(other->getTemplate()->getName()) == 0)
+			return TRUE;
+	return FALSE;
+}
+
+void RA3WallPiece::setSegment(Bool segment)
+{
+	m_segment = segment;
+	Object *obj = getObject();
+	const RA3WallPieceModuleData *d = getRA3WallPieceModuleData();
+	const Int bit = d->m_segmentCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_segmentCondition.str());
+	if (bit >= 0)
+	{
+		if (segment)
+			obj->setModelConditionState((ModelConditionFlagType)bit);
+		else
+			obj->clearModelConditionState((ModelConditionFlagType)bit);
+	}
+	if (!d->m_segmentStatus.isEmpty())
+		RA3WeaponStatuses::set(obj, d->m_segmentStatus.str(), segment);
+}
+
+namespace
+{
+struct WallQuery
+{
+	Coord3D pos;
+	Real radius;
+	std::vector<Object *> found;
+};
+
+void findWallPiece(Object *obj, void *userData)
+{
+	WallQuery *q = static_cast<WallQuery *>(userData);
+	if (obj->isEffectivelyDead() || !RA3WallPiece::of(obj))
+		return;
+	const Real dx = obj->getPosition()->x - q->pos.x, dy = obj->getPosition()->y - q->pos.y;
+	if (dx * dx + dy * dy <= q->radius * q->radius)
+		q->found.push_back(obj);
+}
+
+/// the player's living wall pieces near a place (from the player's own list: a piece put down this frame is not in the
+/// partition yet)
+std::vector<Object *> wallPiecesNear(Player *player, const Coord3D &pos, Real radius)
+{
+	WallQuery q;
+	q.pos = pos;
+	q.radius = radius;
+	if (player)
+		player->iterateObjects(findWallPiece, &q);
+	return q.found;
+}
+} // namespace
+
+void RA3WallPiece::refresh()
+{
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return;
+	// its neighbours a piece's width away (a little more); a segment when two of them lie on opposite sides
+	const Real reach = spacingOf(obj->getTemplate()) * 1.25f;
+	std::vector<Coord2D> dirs;
+	for (Object *o : wallPiecesNear(obj->getControllingPlayer(), *obj->getPosition(), reach))
+		if (connectsTo(o))
+		{
+			Coord2D v;
+			v.x = o->getPosition()->x - obj->getPosition()->x;
+			v.y = o->getPosition()->y - obj->getPosition()->y;
+			const Real len = v.length();
+			if (len > 0)
+			{
+				v.x /= len;
+				v.y /= len;
+				dirs.push_back(v);
+			}
+		}
+	if (getenv("GGC_RA3_WALL"))
+		fprintf(stderr, "[ra3wall] frame %u %s (id %u) at %.0f %.0f: %d neighbours\n", TheGameLogic->getFrame(),
+		        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y, (int)dirs.size());
+	Bool segment = FALSE;
+	for (size_t i = 0; i < dirs.size() && !segment; ++i)
+		for (size_t j = i + 1; j < dirs.size() && !segment; ++j)
+			if (dirs[i].x * dirs[j].x + dirs[i].y * dirs[j].y < -0.9f)
+				segment = TRUE;
+	if (segment != m_segment)
+		setSegment(segment);
+}
+
+void RA3WallPiece::refreshAround(Player *player, const Coord3D &pos, Real radius)
+{
+	for (Object *o : wallPiecesNear(player, pos, radius))
+		if (RA3WallPiece *w = of(o))
+			w->refresh();
+}
+
+void RA3WallPiece::wake()
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+}
+
+UpdateSleepTime RA3WallPiece::update()
+{
+	// (segments between posts: this piece and those it joins)
+	refreshAround(getObject()->getControllingPlayer(), *getObject()->getPosition(), spacingOf(getObject()->getTemplate()) * 1.5f);
+	return UPDATE_SLEEP_FOREVER;
+}
+
+void RA3WallPiece::onDie( const DamageInfo * /*damageInfo*/ )
+{
+	// (it is dead now: its neighbours look again without it)
+	refreshAround(getObject()->getControllingPlayer(), *getObject()->getPosition(), spacingOf(getObject()->getTemplate()) * 1.5f);
+}
+
+void RA3WallPiece::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+	xfer->xferBool( &m_segment );
+}
+
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: a segment or a post */
+void RA3WallPiece::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferBool( &m_segment );
+}
+
+void RA3WallPiece::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// --- RA3BuildingDestruction ----------------------------------------------------------------------
+
+void RA3BuildingDestructionModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	DieModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Item", RA3BuildingDestructionModuleData::parseItem, nullptr, offsetof(RA3BuildingDestructionModuleData, m_items) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+/// Item = <bone prefix> <FXList>
+void RA3BuildingDestructionModuleData::parseItem(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	std::vector<Item> *items = static_cast<std::vector<Item> *>(store);
+	Item item;
+	item.bonePrefix = ini->getNextToken();
+	if (const char *fx = ini->getNextTokenOrNull())
+		item.fx = TheFXListStore ? TheFXListStore->findFXList(fx) : nullptr;
+	items->push_back(item);
+}
+
+RA3BuildingDestruction::RA3BuildingDestruction( Thing *thing, const ModuleData *moduleData ) : DieModule( thing, moduleData )
+{
+}
+
+RA3BuildingDestruction::~RA3BuildingDestruction()
+{
+}
+
+void RA3BuildingDestruction::onDie( const DamageInfo *damageInfo )
+{
+	if (!isDieApplicable(damageInfo))
+		return;
+	const Object *obj = getObject();
+	const Drawable *draw = obj->getDrawable();
+	if (!draw)
+		return;
+	enum { MAX_BONES = 32 };
+	for (const RA3BuildingDestructionModuleData::Item &item : getRA3BuildingDestructionModuleData()->m_items)
+	{
+		if (!item.fx || item.bonePrefix.isEmpty())
+			continue;
+		Coord3D bones[MAX_BONES];
+		const Int n = draw->getPristineBonePositions(item.bonePrefix.str(), 1, bones, nullptr, MAX_BONES);
+		if (getenv("GGC_RA3_DESTRUCTION"))
+			fprintf(stderr, "[ra3destruction] %s: %d bones %s\n", obj->getTemplate()->getName().str(), (int)n, item.bonePrefix.str());
+		const Matrix3D *mtx = obj->getTransformMatrix();
+		for (Int i = 0; i < n; ++i)
+		{
+			Vector3 local(bones[i].x, bones[i].y, bones[i].z), world;
+			Matrix3D::Transform_Vector(*mtx, local, &world);
+			Coord3D at;
+			at.x = world.X;
+			at.y = world.Y;
+			at.z = world.Z;
+			FXList::doFXPos(item.fx, &at);
+		}
+	}
+}
+
+void RA3BuildingDestruction::crc( Xfer *xfer )
+{
+	DieModule::crc( xfer );
+}
+
+/** Xfer method
+	* Version Info:
+	* 1: Initial version */
+void RA3BuildingDestruction::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	DieModule::xfer( xfer );
+}
+
+void RA3BuildingDestruction::loadPostProcess()
+{
+	DieModule::loadPostProcess();
 }

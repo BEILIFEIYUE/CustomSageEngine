@@ -1247,6 +1247,13 @@ std::string Importer::ocl(const Asset &a, bool &atTarget)
 		}
 		if (f32(n + 192) > 0)
 			c += "    InvulnerableTime = " + num(roundf(f32(n + 192) * 1000)) + "\n";
+		// (R6.4) its health on coming out, a random fraction MinHealth..MaxHealth of the full (a building's survivor:
+		// 0.3..0.75)
+		if ((f32(n + 184) > 0 && f32(n + 184) < 1) || (f32(n + 188) > 0 && f32(n + 188) < 1))
+		{
+			c += "    MinHealth = " + num(f32(n + 184) * 100) + "%\n";
+			c += "    MaxHealth = " + num(f32(n + 188) * 100) + "%\n";
+		}
 		if (option("SKIP_IF_SIGNIFICANTLY_AIRBORNE"))
 			c += "    SkipIfSignificantlyAirborne = Yes\n";
 		if (option("CONTAIN_INSIDE_SOURCE_OBJECT"))
@@ -2454,7 +2461,7 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
-	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0;
+	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
@@ -2544,18 +2551,22 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("CreateObjectDie"))
 		{
 			// (R5.11) what it leaves for the deaths and statuses of its DieMuxData (CreationList: the wreck that collapses, a
-			// shot-down aircraft falling, a frozen infantryman's shards): the engine's CreateObjectDie. Not yet: those an
-			// upgrade needs or forbids (UpgradeRequired, UpgradeForbidden)
+			// shot-down aircraft falling, a frozen infantryman's shards): the engine's CreateObjectDie; (R6.4) only with, or
+			// without, some upgrades (UpgradeRequired, UpgradeForbidden: RA3UpgradeRequired, RA3UpgradeForbidden; a building's
+			// survivor not with Upgrade_NoSpawnUponDestruction)
 			const Asset *list = ref(m, "CreationList", "ObjectCreationList");
 			const std::string mux = dieMux(m.object("DieMuxData"));
 			bool atTarget = false;
 			const std::string name = list ? ocl(*list, atTarget) : std::string();
-			if (!m.valueList("UpgradeRequired").empty() || !m.valueList("UpgradeForbidden").empty())
-				res.skipped.push_back("Behaviors/CreateObjectDie (an upgrade's)");
-			else if (name.empty() || mux.empty())
+			std::string upgrades;
+			for (uint32_t id : m.valueList("UpgradeRequired"))
+				upgrades += "    RA3UpgradeRequired = " + upgrade(id) + "\n";
+			for (uint32_t id : m.valueList("UpgradeForbidden"))
+				upgrades += "    RA3UpgradeForbidden = " + upgrade(id) + "\n";
+			if (name.empty() || mux.empty())
 				res.skipped.push_back("Behaviors/CreateObjectDie (" + std::string(name.empty() ? "nothing the engine can make" : "a death the engine does not have") + ")");
 			else
-				behaviors += "  Behavior = CreateObjectDie ModuleTag_RA3CreateDie" + std::to_string(++createDies) + "\n" + mux +
+				behaviors += "  Behavior = CreateObjectDie ModuleTag_RA3CreateDie" + std::to_string(++createDies) + "\n" + mux + upgrades +
 				             "    CreationList = " + name + "\n  End\n";
 		}
 		else if (m.isType("SlowDeathBehavior"))
@@ -3204,6 +3215,67 @@ std::string Importer::object(const Asset &go)
 			behaviors += "  Behavior = RA3StructureUnpackUpdate ModuleTag_RA3Unpack\n    UnpackTime = " +
 			             num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n  End\n";
 		}
+		else if (m.isType("BuildingDestruction"))
+		{
+			// (R6.4 (3)) destroyed (not sold): each Item's FX at the bones BonePrefix01, 02, ... (RA3BuildingDestruction; its
+			// debris objects: not yet)
+			const std::string mux = dieMux(m.object("DieMuxData"));
+			std::string items;
+			for (const TokenObject &it : m.list("Item"))
+			{
+				const std::string prefix = it.getString("BonePrefix");
+				const Asset *fx = ref(it, "FX", "FXList");
+				if (!prefix.empty() && fx)
+					items += "    Item = " + prefix + " " + fxList(*fx) + "\n";
+			}
+			if (!mux.empty() && !items.empty())
+				behaviors += "  Behavior = RA3BuildingDestruction ModuleTag_RA3Destruction" + std::to_string(++buildingDestructions) + "\n" +
+				             mux + items + "  End\n";
+		}
+		else if (m.isType("WallBuilderBehavior"))
+		{
+			// (R6.4 (3)) a wall piece: which pieces it joins (ConnectingObjectFilter), how many in a line (MaxNumSegments),
+			// a segment's look and status (SecondaryModelConditions, SecondaryObjectStatus: RA3WallPiece)
+			std::string connects;
+			const TokenObject filter = m.object("ConnectingObjectFilter");
+			if (filter.valid())
+				for (const uint32_t off : filter.valueList("IncludeThing"))
+					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
+						connects += " " + std::string(o->instanceName());
+			std::string cond = flagNames(m.getFlags("SecondaryModelConditions", ModelConditionWords), ModelConditionNames);
+			std::string status = flagNames(m.getFlags("SecondaryObjectStatus", ObjectStatusWords), ObjectStatusNames);
+			cond = cond.substr(0, cond.find(' '));
+			status = status.substr(0, status.find(' '));
+			behaviors += "  Behavior = RA3WallPiece ModuleTag_RA3Wall\n";
+			if (!connects.empty())
+				behaviors += "    Connects =" + connects + "\n";
+			behaviors += "    MaxSegments = " + std::to_string(m.getInt("MaxNumSegments", 5)) + "\n";
+			if (!cond.empty())
+				behaviors += "    SegmentCondition = " + cond + "\n";
+			if (!status.empty())
+				behaviors += "    SegmentStatus = " + status + "\n";
+			behaviors += std::string("    StartAsSegment = ") + (m.getBool("StartInSecondaryModel") ? "Yes" : "No") + "\n  End\n";
+		}
+		else if (m.isType("StructureSellUpdate"))
+		{
+			// (R6.4 (3)) sold: its look for SellTime, then gone, the money back (RA3StructureSellUpdate)
+			const char *cond = m.has("ActiveModelCondition") ? enumName(ModelConditionNames, m.getInt("ActiveModelCondition", -1)) : nullptr;
+			behaviors += "  Behavior = RA3StructureSellUpdate ModuleTag_RA3Sell\n    SellTime = " +
+			             num(roundf(m.getFloat("SellTime") * 1000)) + "\n" +
+			             (cond ? std::string("    ActiveCondition = ") + cond + "\n" : std::string()) + "  End\n";
+		}
+		else if (m.isType("RepairUpdate"))
+		{
+			// (R6.4 (3)) the player's repair: HealAmountPerSecond, PercentOfBuildCostToRebuildInfo (RA3RepairUpdate)
+			const TokenObject cost = m.object("PercentOfBuildCostToRebuildInfo");
+			const char *const STATES[] = {"Pristine", "Damaged", "ReallyDamaged", "Rubble"};
+			std::string percent;
+			for (const char *st : STATES)
+				percent += " " + num(roundf((cost.valid() ? cost.getFloat(st, 0.5f) : 0.5f) * 1000) / 10);
+			behaviors += "  Behavior = RA3RepairUpdate ModuleTag_RA3Repair\n    HealPerSecond = " +
+			             num(m.getNumber("HealAmountPerSecond", 10)) + "\n    CostPercent =" + percent +
+			             "\n    Toggleable = " + (m.getBool("Toggleable", true) ? "Yes" : "No") + "\n  End\n";
+		}
 		else if (m.isType("ProductionUpdate"))
 		{
 			// (R6.3) a factory's production: the engine's ProductionUpdate (its queue, the door's times); what it makes: its
@@ -3557,6 +3629,38 @@ std::string Importer::object(const Asset &go)
 						options += std::string(" ") + OPTIONS[i];
 				if (!options.empty())
 					behaviors += "    ReplaceOptions =" + options + "\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("AssembleStructureSpecialAbilityUpdate"))
+		{
+			// (R6.4 (3)) puts a building up at the place (the Soviet combat engineer's bunker): RA3SpecialAbilityUpdate with
+			// Assemble -- it goes there, the building is there under construction for NewObjectAssemblyTime, it busy
+			// meanwhile (BusyDuringAssembly) with ModelConditionsOnAssembly
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			std::string what;
+			for (const uint32_t off : m.valueList("StructureTemplate"))
+				if (const Asset *go = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+				{
+					what = createdObject(*go);
+					break;
+				}
+			if (!spId || what.empty())
+				res.skipped.push_back("Behaviors/AssembleStructureSpecialAbilityUpdate (no template)");
+			else
+			{
+				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+				const char *cond = m.has("ModelConditionsOnAssembly") ? enumName(ModelConditionNames, m.getInt("ModelConditionsOnAssembly", -1)) : nullptr;
+				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				behaviors += "    Assemble = " + what + "\n";
+				behaviors += "    AssemblyTime = " + ms("NewObjectAssemblyTime") + "\n";
+				if (cond && strcmp(cond, "INVALID") != 0)
+					behaviors += std::string("    AssemblyCondition = ") + cond + "\n";
+				behaviors += std::string("    BusyDuringAssembly = ") + (m.getBool("BusyDuringAssembly") ? "Yes" : "No") + "\n";
 				behaviors += "  End\n";
 			}
 		}

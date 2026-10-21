@@ -30,6 +30,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #define DEFINE_OBJECT_STATUS_NAMES
+#include "Common/Player.h"
+#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -60,6 +62,8 @@ const FieldParse* DieMuxData::getFieldParse()
 		{ "RequiredStatus",		ObjectStatusMaskType::parseFromINI, nullptr,	offsetof( DieMuxData, m_requiredStatus ) },
 		{ "RA3ExemptStatus",	INI::parseAsciiStringVectorAppend, nullptr,	offsetof( DieMuxData, m_ra3ExemptStatus ) },
 		{ "RA3RequiredStatus",	INI::parseAsciiStringVectorAppend, nullptr,	offsetof( DieMuxData, m_ra3RequiredStatus ) },
+		{ "RA3UpgradeRequired",	INI::parseAsciiStringVectorAppend, nullptr,	offsetof( DieMuxData, m_ra3UpgradeRequired ) },
+		{ "RA3UpgradeForbidden",	INI::parseAsciiStringVectorAppend, nullptr,	offsetof( DieMuxData, m_ra3UpgradeForbidden ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   return dataFieldParse;
@@ -74,6 +78,18 @@ static Bool ra3StatusOn(const Object *obj, const AsciiString &status)
 		return TRUE;
 	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
 	return bit >= 0 && obj->testStatus((ObjectStatusTypes)bit);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.4): whether the object, or its player, has that upgrade (an unknown one: no) */
+static Bool ra3HasUpgrade(const Object *obj, const AsciiString &name)
+{
+	const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(name) : nullptr;
+	if (!u)
+		return FALSE;
+	if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER)
+		return obj->getControllingPlayer() && obj->getControllingPlayer()->hasUpgradeComplete(u);
+	return obj->hasUpgrade(u);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -101,6 +117,13 @@ Bool DieMuxData::isDieApplicable(const Object* obj, const DamageInfo *damageInfo
 			return false;
 	for (const AsciiString &st : m_ra3RequiredStatus)
 		if (!ra3StatusOn(obj, st))
+			return false;
+	// OpenCNC (Red Alert 3, R6.4): the upgrades it needs or forbids (UpgradeRequired, UpgradeForbidden)
+	for (const AsciiString &u : m_ra3UpgradeRequired)
+		if (!ra3HasUpgrade(obj, u))
+			return false;
+	for (const AsciiString &u : m_ra3UpgradeForbidden)
+		if (ra3HasUpgrade(obj, u))
 			return false;
 
 	return true;

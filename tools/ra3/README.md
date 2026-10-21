@@ -55,6 +55,19 @@
 - 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`GGC_RA3_BONES=1` 时日志列出找到的开火点骨骼。
 - 场景 `ifv.txt`（R5.8）：按乘客换武器。多功能步兵车空车时用导弹，装维和步兵换霰弹枪，装动员兵换机枪；多功能炮塔同样。场景命令 `expect <单位> noweapon <武器>`。
 - 场景 `engineers.txt`（R5.8）：工程师。占领中立油井和敌方兵营，修满自己受损的兵营（用掉工程师），修满后进不去，敌方基地防御进不去。R6.1：油井被占领时给 500，之后每 2 秒给 15。
+- 场景 `sellrepair.txt`（R6.4（三））：出售和维修。
+  - 维修（`RepairUpdate`，玩家开关）：每秒回 `HealAmountPerSecond`（10）点血，修满全部血量要花造价的 `PercentOfBuildCostToRebuildInfo`（50%），边修边扣钱；没钱时停住等钱，修满自动停。
+  - 出售（`StructureSellUpdate`）：`SOLD` 状态 2 秒，之后按游戏数据的 `SellPercentage`（50%）退钱，并以 `SUICIDED` 死亡结束：建筑的"自杀"`CreateObjectDie` 放出一个步兵（建造场是工程师），不触发建筑碎裂。
+  - 建造场被卖掉时，正在造的建筑全额退钱；取消正在造的建筑同样全额退。
+  - 建筑被摧毁时放出一个幸存者，血量为满血的 30%..75%；出售时、展开中（`UNPACKING`）不放。
+  - 场景命令：`<建筑> sell`、`<建筑> repair`（开或关）、`<建造场> cancel <建筑>`。
+- 场景 `walls.txt`（R6.4（三））：墙（`WallBuilderBehavior`）。
+  - 建造场造一块墙（`BuildTime` 0，10 元），玩家一次拉出一排：每隔一块的宽度（30）放一块，第一块是建造场造好的，之后每块放下时付钱，一排最多 `MaxNumSegments`（10）块，只能放在可建造的地方；每块展开 5 秒。
+  - 一排中间的块是墙身（`WALL_SEGMENT` 模型状态），两头是墙墩；中间一块被毁后，两边变成墙墩。
+  - 场景命令 `<建造场> wall <名字> <墙块> <位置> to <位置>`。
+  - `GGC_RA3_WALL=1`：日志列出每块墙找到的相邻块。
+- 场景 `bunker.txt`（R6.4（三））：苏联战斗工程师的碉堡（`AssembleStructureSpecialAbilityUpdate`）。工程师走到离地点 30 处，扣 500（技能的 `Money`），碉堡在那里建造 10 秒（`NewObjectAssemblyTime`），期间工程师不能动；完成后工程师自由，技能冷却 120 秒，碉堡可以进驻。
+- 建筑被摧毁时（`BuildingDestructionBehavior`）在模型的 `CONTACT_POINT_01`、`02`…骨骼上播放特效（只在客户端，逻辑不变；碎片物体还没做）。`GGC_RA3_DESTRUCTION=1`：日志列出找到的骨骼数。
 - 场景 `deploy.txt`（R6.4（二））：展开成建筑，以及反过来（`ReplaceSelfSpecialAbility`，导入为 `RA3SpecialAbilityUpdate` 的 `ReplaceWith`）。
   - 帝国电厂核心原地展开：收拢 3 秒（期间不能动，`DISABLE_DURING_REPLACE`），变成电厂后按电厂自己的 `UnpackTime` 展开 10 秒。
   - 苏联基地车收拢 2 秒变成建造场，建造场展开 2 秒（`NewObjectUnpackTime`）。

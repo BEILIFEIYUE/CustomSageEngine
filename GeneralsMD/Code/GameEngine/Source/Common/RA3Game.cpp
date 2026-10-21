@@ -1846,6 +1846,58 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s cannot build %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
 				continue;
 			}
+			if (w[1] == "wall" && w.size() >= 8)
+			{
+				// (R6.4 (3)) <yard> wall <name> <piece> <where> to <where>: puts the built wall piece down and more of them
+				// along the line (the first named)
+				size_t k = 4;
+				Coord3D from, to;
+				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+				const bool where = parseWhere(w, k, from) && k < w.size() && w[k] == "to" && parseWhere(w, ++k, to);
+				Object *first = nullptr;
+				Int count = 0;
+				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : !where ? "no line" :
+				                  cq->placeLine(what, from, to, &first, &count);
+				if (why)
+					scn("t=%u line %d: %s cannot put down %s: %s", t, c.line, w[0].c_str(), w[3].c_str(), why);
+				else
+				{
+					g_scn.units[w[2]] = first->getID();
+					g_scn.kinds[w[2]] = first->getTemplate();
+					g_scn.mine[w[2]] = TRUE;
+					scn("t=%u wall %s: %d pieces of %s from %.1f %.1f", t, w[2].c_str(), (int)count, w[3].c_str(), from.x, from.y);
+				}
+				continue;
+			}
+			if (w[1] == "cancel" && w.size() >= 3)
+			{
+				// (R6.4 (3)) <yard> cancel <building>: stops building it, the money back
+				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : cq->cancel(what);
+				if (why)
+					scn("t=%u line %d: %s cannot cancel %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
+				continue;
+			}
+			if (w[1] == "sell")
+			{
+				// (R6.4 (3)) <building> sell: as the player's sell command (BuildAssistant::sellObject)
+				TheBuildAssistant->sellObject(o);
+				scn("t=%u %s sell", t, w[0].c_str());
+				continue;
+			}
+			if (w[1] == "repair")
+			{
+				// (R6.4 (3)) <building> repair: the player's repair switch (on, or off again)
+				RA3RepairUpdate *ru = RA3RepairUpdate::of(o);
+				const char *why = !ru ? "it cannot repair itself" : ru->toggle();
+				if (why)
+					scn("t=%u line %d: %s cannot repair: %s", t, c.line, w[0].c_str(), why);
+				else
+					scn("t=%u %s repair %s", t, w[0].c_str(), ru->isRepairing() ? "on" : "off");
+				continue;
+			}
 			if (w[1] == "place" && w.size() >= 6)
 			{
 				// (R6.4) <yard> place <name> <building> <where> [facing <degrees>]: puts the built one down there

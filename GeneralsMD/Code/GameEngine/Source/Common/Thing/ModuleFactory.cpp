@@ -600,6 +600,10 @@ void ModuleFactory::init()
 	addModule( RA3Buildability );
 	addModule( RA3ConstructionQueue );
 	addModule( RA3StructureUnpackUpdate );
+	addModule( RA3StructureSellUpdate );
+	addModule( RA3RepairUpdate );
+	addModule( RA3WallPiece );
+	addModule( RA3BuildingDestruction );
 	addModule( RA3WeaponSetUpgrade );
 	addModule( RA3EngineerContain );
 	addModule( RA3WeaponStatuses );

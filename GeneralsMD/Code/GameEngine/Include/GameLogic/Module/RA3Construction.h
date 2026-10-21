@@ -36,10 +36,49 @@
 //   Behavior = RA3StructureUnpackUpdate ModuleTag_RA3Unpack    ; on a building
 //     UnpackTime = 10000                    ; ms
 //   End
+//
+// (R6.4 (3)) Selling and repairing. Sold (StructureSellUpdate), a building shows ActiveModelCondition for SellTime, then
+// is gone and its player gets back the game data's SellPercentage of its cost (what it was building: all of it).
+// Repaired (RepairUpdate, the player switches it on and off), it heals HealAmountPerSecond a second and costs, as it
+// heals, PercentOfBuildCostToRebuildInfo of its cost for all of its health (the percentage for how damaged it was when
+// the repair began); without the money it waits.
+//
+//   Behavior = RA3StructureSellUpdate ModuleTag_RA3Sell
+//     SellTime = 2000                       ; ms
+//     ActiveCondition = SOLD
+//   End
+//   Behavior = RA3RepairUpdate ModuleTag_RA3Repair
+//     HealPerSecond = 10
+//     CostPercent = 50 50 50 50             ; pristine, damaged, really damaged, rubble
+//     Toggleable = Yes
+//   End
+//
+// (R6.4 (3)) Walls (WallBuilderBehavior). A construction yard builds a wall piece (BuildTime 0, its cost), and the player
+// puts down a line of them at once: one every piece's width (its geometry's diameter), each further piece paid as it is
+// put down, at most MaxNumSegments, where he may build. A piece between two others in a line is a segment (the wall's
+// look: WALL_SEGMENT), the others posts; when one goes, its neighbours become posts.
+//
+//   Behavior = RA3WallPiece ModuleTag_RA3Wall
+//     Connects = SovietWallPiece SovietWallSegmentPiece   ; ConnectingObjectFilter
+//     MaxSegments = 10
+//     SegmentCondition = WALL_SEGMENT        ; SecondaryModelConditions
+//     SegmentStatus = WALL_SEGMENT           ; SecondaryObjectStatus (a Red Alert 3 status)
+//     StartAsSegment = No                    ; StartInSecondaryModel
+//   End
+//
+// (R6.4 (3)) A building destroyed (BuildingDestructionBehavior, not when sold): each Item's FX at each of the model's bones
+// named BonePrefix01, 02, ... (CONTACT_POINT_: its clouds of debris). The debris objects (CreationObject: DynamicsDraw
+// gibs) are not made yet. Client only: the logic is the same with or without it.
+//
+//   Behavior = RA3BuildingDestruction ModuleTag_RA3Destruction
+//     DeathTypes = ALL -SUICIDED
+//     Item = CONTACT_POINT_ RA3FX_SovietRefineryHit
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
 
+#include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
@@ -113,8 +152,15 @@ public:
 	const char *start(const ThingTemplate *what);
 	/// puts the built one down there (where the player may build, the ground free); null when it does, else why not
 	const char *place(const ThingTemplate *what, const Coord3D &pos, Real angle, Object **placed);
+	/// (R6.4 (3)) a wall: puts the built piece down at 'from' and more of them on the way to 'to' (each paid as it is
+	/// put down); null when it does (how many: 'count'), else why not
+	const char *placeLine(const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first, Int *count);
 	/// what has become of it, and how far it is
 	State stateOf(const ThingTemplate *what, Real *progress = nullptr) const;
+	/// (R6.4 (3)) stops building it, its money back; null when it does, else why not
+	const char *cancel(const ThingTemplate *what);
+	/// (R6.4 (3)) stops building everything, the money back (the yard sold)
+	void cancelAll();
 
 	virtual UpdateSleepTime update() override;
 
@@ -162,4 +208,153 @@ private:
 	Bool m_active;
 	ObjectID m_builder;
 	UnsignedInt m_frames;	///< how long it unpacks this time (0: its UnpackTime)
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3StructureSellUpdateModuleData : public UpdateModuleData
+{
+public:
+	UnsignedInt m_sellTime;        ///< frames
+	AsciiString m_activeCondition; ///< the model condition while it is being sold
+
+	RA3StructureSellUpdateModuleData() : m_sellTime(0) {}
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+class RA3StructureSellUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StructureSellUpdate, "RA3StructureSellUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3StructureSellUpdate, RA3StructureSellUpdateModuleData )
+
+public:
+	RA3StructureSellUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	static RA3StructureSellUpdate *of(const Object *obj);
+	/// it is being sold (BuildAssistant::sellObject: the player's sell command); FALSE when it already is
+	Bool begin();
+	Bool isSelling() const { return m_doneFrame != 0; }
+
+	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+
+private:
+	UnsignedInt m_doneFrame;	///< when it is gone (0: not being sold)
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3RepairUpdateModuleData : public UpdateModuleData
+{
+public:
+	Real m_healPerSecond;
+	Real m_costPercent[4];      ///< of its cost for all of its health: pristine, damaged, really damaged, rubble
+	Bool m_toggleable;
+
+	RA3RepairUpdateModuleData();
+	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseCostPercent(INI *ini, void *instance, void *store, const void *userData);
+};
+
+class RA3RepairUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3RepairUpdate, "RA3RepairUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3RepairUpdate, RA3RepairUpdateModuleData )
+
+public:
+	RA3RepairUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	static RA3RepairUpdate *of(const Object *obj);
+	/// the player's repair switch: starts (damaged, finished, not being sold) or stops it; null when it does, else why not
+	const char *toggle();
+	Bool isRepairing() const { return m_active; }
+
+	virtual UpdateSleepTime update() override;
+	/// (it goes on at low power)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+
+private:
+	void stop();
+
+	Bool m_active;
+	Int m_cost;        ///< the money for all of its health, this repair
+	Real m_owed;       ///< what it has cost that is not taken yet (less than 1)
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3WallPieceModuleData : public UpdateModuleData
+{
+public:
+	std::vector<AsciiString> m_connects;
+	Int m_maxSegments;
+	AsciiString m_segmentCondition;
+	AsciiString m_segmentStatus;
+	Bool m_startAsSegment;
+
+	RA3WallPieceModuleData() : m_maxSegments(5), m_startAsSegment(FALSE) {}
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+class RA3WallPiece : public UpdateModule, public DieModuleInterface
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3WallPiece, "RA3WallPiece" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3WallPiece, RA3WallPieceModuleData )
+
+public:
+	RA3WallPiece( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	static RA3WallPiece *of(const Object *obj);
+	static const RA3WallPieceModuleData *dataOf(const ThingTemplate *t);
+	/// how far apart the pieces of a line are (the piece's diameter)
+	static Real spacingOf(const ThingTemplate *t);
+	/// the player's pieces round a place look again whether they are segments or posts
+	static void refreshAround(Player *player, const Coord3D &pos, Real radius);
+
+	Bool isSegment() const { return m_segment; }
+	/// a segment between two others in a line, else a post
+	void refresh();
+	/// just put down: next frame (once the partition knows it) it and its neighbours look again
+	void wake();
+
+	virtual void onObjectCreated() override;
+	virtual UpdateSleepTime update() override;
+	virtual DieModuleInterface* getDie() override { return this; }
+	/// (its neighbours become posts)
+	virtual void onDie( const DamageInfo *damageInfo ) override;
+
+private:
+	Bool connectsTo(const Object *other) const;
+	void setSegment(Bool segment);
+
+	Bool m_segment;
+};
+
+//-------------------------------------------------------------------------------------------------
+class FXList;
+
+class RA3BuildingDestructionModuleData : public DieModuleData
+{
+public:
+	struct Item
+	{
+		AsciiString bonePrefix;
+		const FXList *fx = nullptr;
+	};
+	std::vector<Item> m_items;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseItem(INI *ini, void *instance, void *store, const void *userData);
+};
+
+class RA3BuildingDestruction : public DieModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3BuildingDestruction, "RA3BuildingDestruction" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3BuildingDestruction, RA3BuildingDestructionModuleData )
+
+public:
+	RA3BuildingDestruction( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual void onDie( const DamageInfo *damageInfo ) override;
 };

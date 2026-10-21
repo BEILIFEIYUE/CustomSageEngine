@@ -199,6 +199,8 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"IRONCURTAIN",
 	"HIGH_TECH_EFFECT",
 	"AIR_POWER_EFFECT",
+	"STRUCTURE_UNPACKING",
+	"WALL_SEGMENT",
 
 	nullptr
 };

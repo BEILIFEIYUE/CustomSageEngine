@@ -85,6 +85,10 @@ public:
 	std::vector<AsciiString> m_replaceWith;	///< (R6.4) ReplaceSelfSpecialAbility: what it becomes (the first)
 	UnsignedInt m_replaceUnpackTime = 0;		///< frames; 0: the new one's own
 	UnsignedInt m_replaceOptions = 0;		///< REPLACE_* bits
+	std::vector<AsciiString> m_assemble;	///< (R6.4 (3)) AssembleStructureSpecialAbilityUpdate: the building it puts up there
+	UnsignedInt m_assemblyTime = 0;		///< frames it is under construction
+	AsciiString m_assemblyCondition;	///< its model condition meanwhile
+	Bool m_busyDuringAssembly = FALSE;	///< held meanwhile
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -132,7 +136,7 @@ public:
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
 private:
-	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE };
+	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE };
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;
@@ -141,6 +145,10 @@ private:
 	Bool canReplaceHere() const;
 	/// (R6.4) becomes it
 	void replaceSelf();
+	/// (R6.4 (3)) the building it puts up may stand at the place
+	Bool canAssembleThere() const;
+	/// (R6.4 (3)) puts it up there (under construction); null when it cannot
+	Object *assemble();
 
 	Int m_state;
 	ObjectID m_target;
@@ -149,4 +157,5 @@ private:
 	Bool m_moving;              ///< told to move into range
 	UnsignedInt m_stateEnd;     ///< frame the unpacking or packing ends
 	Bool m_heldForReplace;      ///< (R6.4) held while it packs to be replaced
+	ObjectID m_assembled;       ///< (R6.4 (3)) the building it is putting up
 };

@@ -46,6 +46,12 @@
 //               SpecialAbilityUpdate
 //   Behaviors / ReplaceSelfSpecial-      Behavior = RA3SpecialAbilityUpdate with ReplaceWith (packs up, becomes that building
 //               Ability                         or unit: the nanocores, the MCVs, the outposts, R6.4)
+//   Behaviors / AssembleStructure-       Behavior = RA3SpecialAbilityUpdate with Assemble (puts a building up at the place:
+//               SpecialAbilityUpdate            the Soviet engineer's bunker, R6.4)
+//   Behaviors / StructureUnpackUpdate,   Behavior = RA3StructureUnpackUpdate, RA3StructureSellUpdate, RA3RepairUpdate,
+//               StructureSellUpdate,            RA3WallPiece, RA3BuildingDestruction (GameLogic/Module/RA3Construction.h,
+//               RepairUpdate, WallBuilder-      R6.4)
+//               Behavior, BuildingDestruction
 //   Behaviors / AutoHealBehavior         Behavior = AutoHealBehavior (RA3RequiredStatus: ObjectStatusValidation, R5.9)
 //   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
 //               Module

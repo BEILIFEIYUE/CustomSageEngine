@@ -58,6 +58,8 @@ public:
 	ObjectStatusMaskType	m_requiredStatus;					///< die module is ignored if any of these status bits are clear
 	std::vector<AsciiString>	m_ra3ExemptStatus;		///< OpenCNC (Red Alert 3, R5.11): as ExemptStatus, Red Alert 3's statuses (RA3WeaponStatuses: UNDER_FROZEN, OVER_WATER...)
 	std::vector<AsciiString>	m_ra3RequiredStatus;	///< OpenCNC (Red Alert 3, R5.11): as RequiredStatus, Red Alert 3's statuses
+	std::vector<AsciiString>	m_ra3UpgradeRequired;	///< OpenCNC (Red Alert 3, R6.4): only when it or its player has all of these upgrades
+	std::vector<AsciiString>	m_ra3UpgradeForbidden;	///< OpenCNC (Red Alert 3, R6.4): not when it or its player has one of these
 
 	DieMuxData();
 	static const FieldParse* getFieldParse();
