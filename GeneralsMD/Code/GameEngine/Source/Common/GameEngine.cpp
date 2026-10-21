@@ -1043,6 +1043,11 @@ void GameEngine::execute()
 			}
 #endif
 
+			// OpenCNC: GGC_NO_UPDATE_CATCH=1 lets a crash in a frame through to the crash dump (its place in the code)
+			static const Bool noUpdateCatch = getenv("GGC_NO_UPDATE_CATCH") != nullptr;
+			if (noUpdateCatch)
+				update();
+			else
 			{
 				try
 				{

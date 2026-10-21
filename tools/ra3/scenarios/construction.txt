@@ -1,0 +1,58 @@
+# Construction (R6.4 (1)): an Allied or Soviet construction yard (its CONSTRUCTION_YARD_CONSTRUCT commands) builds a
+# building in one of its two queues (MAIN_STRUCTURE, OTHER_STRUCTURE: the defences), one at a time in each; the money
+# goes when it starts. A Soviet building is ready at once (BuildTime 0), an Allied one after its BuildTime (the power
+# plant: 10 s). Then it is put down where the player's finished buildings let him build (ProjectedBuildabilityInfo:
+# the Soviet yard 480 x 465 round it) on free ground, and unpacks there (StructureUnpackUpdate: the Soviet power plant
+# 10 s, the sentry gun 20 s, the Allied power plant 3 s): under construction meanwhile, its power only when it is
+# finished.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: spawn ay me AlliedConstructionYard near start 700 300 facing 270
+# (the sentry gun needs a power plant)
+0: spawn pp me SovietPowerPlant near start 300 650 facing 270
+0: money 10000
+1: mark power
+2: cy build SovietPowerPlant
+2: ay build AlliedPowerPlant
+3: expect cy construct SovietPowerPlant ready
+3: expect ay construct AlliedPowerPlant building
+3: expect money = 8400
+# one at a time in each queue: no barracks now; a defence in the other queue
+3: cy build SovietBarracks
+4: expect cy construct SovietBarracks none
+4: cy build SovietBaseDefenseGround
+5: expect cy construct SovietBaseDefenseGround ready
+5: expect money = 7600
+# not far from the player's buildings, not on one
+6: cy place sp SovietPowerPlant near start 0 1600 facing 270
+6: cy place sp SovietPowerPlant near start 0 300 facing 270
+7: expect cy construct SovietPowerPlant ready
+8: cy place sp SovietPowerPlant near start -250 300 facing 270
+9: expect cy construct SovietPowerPlant none
+9: expect sp status UNDER_CONSTRUCTION
+9: expect power produced = 0
+9: cy place sg SovietBaseDefenseGround near start 0 50 facing 270
+10: expect sg status UNDER_CONSTRUCTION
+# the Soviet power plant unpacks for 10 s; then it makes its power
+150: expect sp constructed > 45
+150: expect sp constructed < 55
+150: expect power produced = 0
+310: expect sp nostatus UNDER_CONSTRUCTION
+310: expect power produced = 100
+# the sentry gun: 20 s
+590: expect sg status UNDER_CONSTRUCTION
+590: expect power consumed = 0
+615: expect sg nostatus UNDER_CONSTRUCTION
+615: expect power consumed = 25
+# the Allied one: 10 s in the yard, put down, 3 s
+299: expect ay construct AlliedPowerPlant building
+303: expect ay construct AlliedPowerPlant ready
+305: ay place ap AlliedPowerPlant near start 950 300 facing 270
+306: expect ap status UNDER_CONSTRUCTION
+392: expect ap status UNDER_CONSTRUCTION
+400: expect ap nostatus UNDER_CONSTRUCTION
+400: expect power produced = 200
+620: quit

@@ -64,6 +64,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -152,10 +153,27 @@ void dump(const Sage::ImportResult &r)
 	fflush(stderr);
 }
 
-void loadIni(const std::string &name, const std::string &text)
+void loadIni(const std::string &name, const std::string &textIn)
 {
-	if (text.empty())
+	if (textIn.empty())
 		return;
+	// RA3_IMPORT_SKIP=<module>[,<module>...]: the imported objects without those modules (finding what breaks)
+	std::string text = textIn;
+	if (const char *skip = getenv("RA3_IMPORT_SKIP"))
+	{
+		std::string list = std::string(",") + skip + ",";
+		size_t at = 0;
+		while ((at = text.find("  Behavior = ", at)) != std::string::npos)
+		{
+			const size_t nameEnd = text.find(' ', at + 13);
+			const std::string module = text.substr(at + 13, nameEnd - at - 13);
+			const size_t end = text.find("\n  End\n", at);
+			if (nameEnd != std::string::npos && end != std::string::npos && list.find("," + module + ",") != std::string::npos)
+				text.erase(at, end + 7 - at);
+			else
+				++at;
+		}
+	}
 	// RA3_DUMP_INI=<text>: the imported INI blocks with that text in them, in the log (what the importer made)
 	if (const char *want = getenv("RA3_DUMP_INI"))
 	{
@@ -372,6 +390,9 @@ void report(UnsignedInt frame)
 //   <factory> rally <where>             (R6.3: where what it makes goes)
 //   expect <factory> queue <|<=|=|>=|> <n>   (R6.3: what it has in its production queue)
 //   expect <unit> stance GUARD|AGGRESSIVE|HOLD_POSITION|HOLD_FIRE   (R6.3: a unit's, or a factory's stance now)
+//   <yard> build <building>             (R6.4: a construction yard builds it: queue, command, prerequisites, money)
+//   <yard> place <name> <building> <where> [facing <degrees>]   (R6.4: puts the built one down: it unpacks there)
+//   expect <yard> construct <building> none|building|ready     expect <unit> constructed <|<=|=|>=|> <percent>
 //   expect <unit> distance <unit2> | <where> <|<=|=|>=|> <value>   (R6.3: or from a place)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -1514,6 +1535,27 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "weapon" ? has : !has, text);
 			return;
 		}
+		if (what == "construct" && w.size() >= 5)
+		{
+			// (R6.4) expect <yard> construct <building> none|building|ready
+			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+			const ThingTemplate *tt = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+			Real progress = 0;
+			const RA3ConstructionQueue::State st = cq && tt ? cq->stateOf(tt, &progress) : RA3ConstructionQueue::NONE;
+			static const char *const NAMES[] = {"none", "building", "ready"};
+			snprintf(text, sizeof(text), "%s construct %s %s (%s, %.0f%%)%s", w[1].c_str(), w[3].c_str(), w[4].c_str(), NAMES[st],
+			         progress * 100, cq ? "" : " (not a construction yard)");
+			expectResult(c, cq && w[4] == NAMES[st], text);
+			return;
+		}
+		if (what == "constructed" && w.size() >= 5)
+		{
+			// (R6.4) how far a building is (100: finished)
+			const Real v = o->getConstructionPercent() == CONSTRUCTION_COMPLETE ? 100.0f : o->getConstructionPercent();
+			snprintf(text, sizeof(text), "%s constructed %.1f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "stance" && w.size() >= 4)
 		{
 			// (R6.3) its stance now (a unit's, or a factory's: what it gives what it makes)
@@ -1772,6 +1814,43 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 						break;
 					}
 					pu->queueCreateUnit(what, pu->requestUniqueUnitID());
+				}
+				continue;
+			}
+			if (w[1] == "build" && w.size() >= 3)
+			{
+				// (R6.4) <yard> build <building>: a construction yard starts building it (its queue, command, prerequisites,
+				// money)
+				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : cq->start(what);
+				if (why)
+					scn("t=%u line %d: %s cannot build %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
+				continue;
+			}
+			if (w[1] == "place" && w.size() >= 6)
+			{
+				// (R6.4) <yard> place <name> <building> <where> [facing <degrees>]: puts the built one down there
+				size_t k = 4;
+				Coord3D at;
+				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+				const bool where = parseWhere(w, k, at);
+				Real angle = 0;
+				if (k + 1 < w.size() && w[k] == "facing")
+					angle = (Real)atof(w[k + 1].c_str()) * PI / 180;
+				at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+				Object *placed = nullptr;
+				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : !where ? "no place" :
+				                  cq->place(what, at, angle, &placed);
+				if (why)
+					scn("t=%u line %d: %s cannot place %s: %s", t, c.line, w[0].c_str(), w[3].c_str(), why);
+				else
+				{
+					g_scn.units[w[2]] = placed->getID();
+					g_scn.kinds[w[2]] = placed->getTemplate();
+					g_scn.mine[w[2]] = placed->getControllingPlayer() == me;
+					scn("t=%u placed %s = %s (id %u) at %.1f %.1f", t, w[2].c_str(), w[3].c_str(), (unsigned)placed->getID(), at.x, at.y);
 				}
 				continue;
 			}
@@ -2055,9 +2134,15 @@ void RA3Game::importCommands(bool all)
 			{
 				loadIni(c.name, c.text);
 			}
+			catch (INIException &e)
+			{
+				say("%s: the engine did not accept the command buttons: %s", c.name.c_str(), e.mFailureMessage ? e.mFailureMessage : "?");
+				fprintf(stderr, "%s", c.text.c_str());
+			}
 			catch (...)
 			{
 				say("%s: the engine did not accept the command buttons", c.name.c_str());
+				fprintf(stderr, "%s", c.text.c_str());
 			}
 		}
 }

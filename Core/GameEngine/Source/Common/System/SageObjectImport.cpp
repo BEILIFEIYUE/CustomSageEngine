@@ -343,6 +343,7 @@ private:
 	std::string nuggetFilter(const TokenObject &n);
 	std::string fxList(const Asset &fx);
 	std::string commandSet(const Asset &cs);
+	std::set<std::string> constructionSets;   ///< (R6.4) the command sets with CONSTRUCTION_YARD_CONSTRUCT commands
 	/// (R6.3) the asset a reference slot names (a strong reference: an index into the asset's references; a weak one:
 	/// the name hash), loaded or not
 	const Asset *refAt(const Asset &a, uint32_t slot, const char *type)
@@ -1131,8 +1132,9 @@ std::string Importer::commandSet(const Asset &cs)
 	if (!cs.data || cs.size < 12)
 		return std::string();
 	const int UNIT_BUILD = enumValue(LogicCommandTypeNames, "UNIT_BUILD");
+	const int YARD_CONSTRUCT = enumValue(LogicCommandTypeNames, "CONSTRUCTION_YARD_CONSTRUCT");
 	const uint32_t count = cs.u32(4), list = cs.u32(8);
-	std::string set, buttons;
+	std::string set;
 	int slot = 0;
 	for (uint32_t k = 0; k < count && list && list + 4 * k + 4 <= cs.size; ++k)
 	{
@@ -1140,7 +1142,10 @@ std::string Importer::commandSet(const Asset &cs)
 		if (!cmd || !cmd->data || cmd->size < 28)
 			continue;
 		++slot;   // (the slot it has in Red Alert 3's set, used or not)
-		if ((int)cmd->u32(4) != UNIT_BUILD)
+		// (R6.4) a construction yard's building (built, then put down: RA3ConstructionQueue) as the engine's
+		// DOZER_CONSTRUCT, which BuildAssistant::isPossibleToMakeUnit takes for a building
+		const int type = (int)cmd->u32(4);
+		if (type != UNIT_BUILD && type != YARD_CONSTRUCT)
 			continue;
 		const uint32_t objSlot = cmd->u32(20);
 		const Asset *what = objSlot ? refAt(*cmd, objSlot, "GameObject") : nullptr;
@@ -1148,16 +1153,21 @@ std::string Importer::commandSet(const Asset &cs)
 			continue;
 		const std::string button = "RA3CB_" + std::string(cmd->instanceName());
 		const std::string unit = createdObject(*what);
+		// (each button where it is first defined: a set imported meanwhile with the objects -- a construction yard's
+		// crane -- may name it)
 		if (!done.count("B:" + button))
 		{
 			done.insert("B:" + button);
-			buttons += "CommandButton " + button + "\n  Command = UNIT_BUILD\n  Object = " + unit + "\nEnd\n\n";
+			res.commandIni += "CommandButton " + button + "\n  Command = " + (type == YARD_CONSTRUCT ? "DOZER_CONSTRUCT" : "UNIT_BUILD") +
+			           "\n  Object = " + unit + "\nEnd\n\n";
 		}
+		if (type == YARD_CONSTRUCT)
+			constructionSets.insert(name);
 		set += "  " + std::to_string(slot) + " = " + button + "\n";
 	}
 	if (set.empty())
 		return std::string();
-	res.commandIni += buttons + "CommandSet " + name + "\n" + set + "End\n\n";
+	res.commandIni += "CommandSet " + name + "\n" + set + "End\n\n";
 	return name;
 }
 
@@ -2222,7 +2232,64 @@ std::string Importer::object(const Asset &go)
 			const std::string set = commandSet(*cs);
 			if (!set.empty())
 				s += "  CommandSet = " + set + "\n";
+			// (R6.4) a construction yard: its queues (the Types of its ProductionUpdates), one building at a time in each
+			if (constructionSets.count(set))
+			{
+				std::string queues;
+				for (const TokenObject &m : t.list("Behaviors"))
+					if (m.isType("ProductionUpdate"))
+						if (const char *q = enumName(ProductionQueueTypeNames, m.getInt("Type", -1)))
+							if (strcmp(q, "INVALID") != 0)
+								queues += std::string(" ") + q;
+				s += "  Behavior = RA3ConstructionQueue ModuleTag_RA3Construction\n    Queues =" +
+				                   (queues.empty() ? std::string(" MAIN_STRUCTURE") : queues) + "\n  End\n";
+			}
 		}
+	// (R6.4) a building: what it is when it is put down, the queue that builds it, where it lets its player build
+	// (ProjectedBuildabilityInfo: Radius, RadiusY, BuildPlacementTypes, AllowedObjectFilter)
+	{
+		const char *placement = enumName(BuildPlacementTypeNames, t.getInt("BuildPlacementTypeFlag", 0));
+		const char *queue = enumName(ProductionQueueTypeNames, t.getInt("ProductionQueueType", -1));
+		std::string areas;
+		for (const TokenObject &b : t.list("ProjectedBuildabilityInfo"))
+		{
+			const float rx = b.getFloat("Radius"), ry = b.has("RadiusY") ? b.getFloat("RadiusY") : rx;
+			std::string types;
+			const std::vector<uint32_t> flags = b.getFlags("BuildPlacementTypes", BuildPlacementTypeFlagsWords);
+			for (const EnumName *e = BuildPlacementTypeFlagsNames; e->name; ++e)
+				if (e->value > 0 && flagSet(flags, e->value))
+					types += std::string(" ") + e->name;
+			if (types.empty() || rx <= 0)
+				continue;
+			std::string things;
+			const TokenObject f = b.object("AllowedObjectFilter");
+			int rule = 0;
+			if (f.valid())
+			{
+				rule = f.getInt("Rule", 3);   // (ObjectFilterRule: UNPARSED, ALL, ANY, NONE)
+				for (uint32_t off : f.valueList("IncludeThing"))
+				{
+					const Asset *a = f.asset()->reference(off);
+					if (!a && opt.find)
+						a = opt.find("GameObject", f.u32At(off));
+					if (a)
+						things += std::string(" ") + a->instanceName();
+				}
+			}
+			areas += "    Area = " + num(rx) + " " + num(ry) + types +
+			         (things.empty() ? std::string() : (rule == 2 ? " ONLY" : " EXCEPT") + things) + "\n";
+		}
+		const bool placed = placement && strcmp(placement, "INVALID") != 0;
+		if (placed || !areas.empty())
+		{
+			s += "  Behavior = RA3Buildability ModuleTag_RA3Buildability\n";
+			if (placed)
+				s += std::string("    PlacementType = ") + placement + "\n";
+			if (queue && strcmp(queue, "INVALID") != 0)
+				s += std::string("    QueueType = ") + queue + "\n";
+			s += areas + "  End\n";
+		}
+	}
 	// (R6.3) what the player must have to make it (GameDependency): every RequiredObject (each a line of its own: all
 	// of them), any one of an ObjectFilter's things (one line: any), every NeededUpgrade (a player upgrade:
 	// "Upgrade =", an OpenCNC prerequisite)
@@ -3130,6 +3197,12 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("OreNode") || m.isType("OreMiner"))
 		{
 			// (R6.1) with the dock above; a miner's: its AI (below)
+		}
+		else if (m.isType("StructureUnpackUpdate"))
+		{
+			// (R6.4) once put down by a construction yard: under construction for UnpackTime (RA3StructureUnpackUpdate)
+			behaviors += "  Behavior = RA3StructureUnpackUpdate ModuleTag_RA3Unpack\n    UnpackTime = " +
+			             num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n  End\n";
 		}
 		else if (m.isType("ProductionUpdate"))
 		{

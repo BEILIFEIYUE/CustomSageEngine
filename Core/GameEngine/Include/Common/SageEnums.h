@@ -1558,6 +1558,27 @@ static const EnumName ProductionQueueTypeNames[] = {
 	{0, nullptr},
 };
 
+// BuildPlacementType (enum)
+static const EnumName BuildPlacementTypeNames[] = {
+	{0, "INVALID"},
+	{1, "MAIN_STRUCTURE"},
+	{2, "OTHER_STRUCTURE"},
+	{3, "TIBERIUM_FIELD"},
+	{4, "BLOCKED"},
+	{0, nullptr},
+};
+
+// BuildPlacementTypeBitFlags (flags)
+static const EnumName BuildPlacementTypeFlagsNames[] = {
+	{0, "INVALID"},
+	{1, "MAIN_STRUCTURE"},
+	{2, "OTHER_STRUCTURE"},
+	{3, "TIBERIUM_FIELD"},
+	{4, "BLOCKED"},
+	{0, nullptr},
+};
+static const unsigned BuildPlacementTypeFlagsWords = 1;
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)
