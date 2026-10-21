@@ -347,6 +347,7 @@ private:
 	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
 	std::string modelDraw(const TokenObject &t);
 	std::string sounds(const TokenObject &t);
+	std::string abilityVoice(const TokenObject &t, uint32_t spId);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
 	std::string upgrade(uint32_t id);
@@ -406,6 +407,14 @@ std::string Importer::specialPower(uint32_t id)
 	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
 	if (money != 0)
 		res.specialPowerIni += "  RA3Money = " + std::to_string(money) + "\n";
+	// (R5.12) its sounds when it is used: InitiateSound (36), InitiateAtLocationSound (40), AudioEventInfoRefs
+	if (sp && sp->size >= 44)
+	{
+		if (const Asset *a = sp->reference(36))
+			res.specialPowerIni += std::string("  InitiateSound = ") + a->instanceName() + "\n";
+		if (const Asset *a = sp->reference(40))
+			res.specialPowerIni += std::string("  InitiateAtLocationSound = ") + a->instanceName() + "\n";
+	}
 	res.specialPowerIni += "End\n\n";
 	return name;
 }
@@ -1639,26 +1648,58 @@ std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry
 }
 
 // AudioArrayVoice / AudioArraySound: {Sound, AudioType} entries. The sounds are RA3 audio events,
-// which the engine knows by the same name (Common/SageAudio.h); the types the engine has a field
-// for are kept. AudioType values follow ThingTemplateVoiceType / ThingTemplateSoundType.
+// which the engine knows by the same name (Common/SageAudio.h). AudioType values follow ThingTemplateVoiceType /
+// ThingTemplateSoundType. (R5.12) The types the engine has a field for go there (VoiceSelect...), the others to the
+// unit's named sounds (UnitSpecificSounds), which the engine and OpenCNC ask for by name: the engine's own names where
+// it has the sound (VoiceSupply, TurretMoveLoop, Deploy...), else the type's (VoiceSelectUnderFire, SoundCrushing...).
+// The voices for a kind of object (ObjectSpecificEntry: attacking it, getting into it) are VoiceAttackUnit_<object>,
+// VoiceEnterUnit_<object>; the voices others name (NamedEntry: an ability's, by its SpecialPowerTemplate) Named<hash>.
+// An entry with an EvaEvent instead of a sound (a building captured) is not a unit's sound.
 std::string Importer::sounds(const TokenObject &t)
 {
+	enum
+	{
+		FIELD = 1,  // the engine's field
+		NAMED = 2,  // UnitSpecificSounds
+	};
 	struct Field
 	{
 		int type;
 		const char *name;
+		int where;
 	};
 	static const Field voices[] = {
-		{0, "VoiceSelect"}, {5, "VoiceMove"}, {15, "VoiceCreated"}, {17, "VoiceAttack"}, {22, "VoiceAttackAir"},
-		{26, "VoiceFear"}, {28, "VoiceTaskComplete"}, {29, "VoiceDefect"}, {31, "VoiceGuard"}, {39, "VoiceEnter"},
-		{42, "VoiceGarrison"}, {-1, nullptr}};
+		{0, "VoiceSelect", FIELD}, {1, "VoiceSelectUnderConstruction", NAMED}, {2, "VoiceSelectBattle", NAMED},
+		{3, "VoiceSelectIdleWorker", NAMED}, {4, "VoiceSelectUnderFire", NAMED}, {5, "VoiceMove", FIELD},
+		{6, "VoiceMoveToHigherGround", NAMED}, {7, "VoiceMoveOverWalls", NAMED}, {8, "VoiceMoveWhileAttacking", NAMED},
+		{9, "VoiceMoveLandToWater", NAMED}, {10, "VoiceMoveWaterToLand", NAMED}, {11, "VoiceRetreat", NAMED},
+		{15, "VoiceCreated", FIELD}, {16, "VoiceFullyCreated", NAMED}, {17, "VoiceAttack", FIELD},
+		{18, "VoiceAttackCharge", NAMED}, {19, "VoiceAttackStructure", NAMED}, {20, "VoiceAttackGarrisonedStructure", NAMED},
+		{21, "VoiceAttackMachine", NAMED}, {22, "VoiceAttackAir", FIELD}, {23, "VoiceAttackAfterMoving", NAMED},
+		{24, "VoiceDesperateAttack", NAMED}, {25, "VoiceBombard", NAMED}, {26, "VoiceFear", FIELD},
+		{28, "VoiceTaskComplete", FIELD}, {29, "VoiceDefect", FIELD}, {30, "VoiceDefectingTowards", NAMED},
+		{31, "VoiceGuard", FIELD}, {32, "VoiceAlert", NAMED}, {33, "VoiceSalvage", NAMED}, {34, "VoiceSupply", NAMED},
+		{35, "VoiceDock", NAMED}, {36, "VoiceUnload", NAMED}, {37, "VoiceRepair", NAMED}, {38, "VoiceCombatDrop", NAMED},
+		{39, "VoiceEnter", FIELD | NAMED}, {40, "VoiceEnterHostile", NAMED}, {41, "VoiceGetHealed", NAMED},
+		{42, "VoiceGarrison", FIELD | NAMED}, {43, "VoiceBuildResponse", NAMED}, {44, "VoicePrimaryWeaponMode", NAMED},
+		{45, "VoiceSecondaryWeaponMode", NAMED}, {46, "VoiceTertiaryWeaponMode", NAMED},
+		{47, "VoiceCaptureBuildingComplete", NAMED}, {48, "VoiceRapidFire", NAMED}, {49, "VoiceStartCharging", NAMED},
+		{50, "VoiceNoBuild", NAMED}, {51, "VoiceLowFuel", NAMED}, {-1, nullptr, 0}};
 	static const Field soundTypes[] = {
-		{0, "SoundMoveStart"}, {1, "SoundMoveStartDamaged"}, {2, "SoundMoveLoop"}, {3, "SoundMoveLoopDamaged"},
-		{4, "SoundAmbient"}, {5, "SoundAmbientDamaged"}, {6, "SoundAmbientReallyDamaged"}, {7, "SoundAmbientRubble"},
-		{9, "SoundStealthOn"}, {10, "SoundStealthOff"}, {11, "SoundCreated"}, {15, "SoundOnDamaged"},
-		{16, "SoundOnReallyDamaged"}, {17, "SoundEnter"}, {18, "SoundExit"}, {19, "SoundPromotedVeteran"},
-		{20, "SoundPromotedElite"}, {21, "SoundPromotedHero"}, {22, "SoundFallingFromPlane"}, {-1, nullptr}};
-	std::string out;
+		{0, "SoundMoveStart", FIELD}, {1, "SoundMoveStartDamaged", FIELD}, {2, "SoundMoveLoop", FIELD},
+		{3, "SoundMoveLoopDamaged", FIELD}, {4, "SoundAmbient", FIELD}, {5, "SoundAmbientDamaged", FIELD},
+		{6, "SoundAmbientReallyDamaged", FIELD}, {7, "SoundAmbientRubble", FIELD}, {8, "SoundAmbientBattle", NAMED},
+		{9, "SoundStealthOn", FIELD}, {10, "SoundStealthOff", FIELD}, {11, "SoundCreated", FIELD},
+		{12, "SoundReenabled", NAMED}, {13, "SoundDisabled", NAMED}, {14, "SoundDisabledOnCreation", NAMED},
+		{15, "SoundOnDamaged", FIELD}, {16, "SoundOnReallyDamaged", FIELD}, {17, "SoundEnter", FIELD},
+		{18, "SoundExit", FIELD}, {19, "SoundPromotedVeteran", FIELD}, {20, "SoundPromotedElite", FIELD},
+		{21, "SoundPromotedHero", FIELD}, {22, "SoundFallingFromPlane", FIELD}, {23, "SoundImpact", NAMED},
+		{24, "SoundImpactCyclonic", NAMED}, {25, "SoundCrushing", NAMED}, {26, "Deploy", NAMED}, {27, "Undeploy", NAMED},
+		{28, "UnderConstruction", NAMED}, {29, "SoundUnderRepairFromRubble", NAMED},
+		{30, "SoundUnderRepairFromDamage", NAMED}, {31, "Afterburner", NAMED}, {32, "DisguiseStarted", NAMED},
+		{33, "DisguiseRevealedSuccess", NAMED}, {34, "DisguiseRevealedFailure", NAMED}, {35, "TurretMoveLoop", NAMED},
+		{36, "SoundPrepositioned", NAMED}, {-1, nullptr, 0}};
+	std::string out, named;
 	const struct
 	{
 		const char *array;
@@ -1674,20 +1715,69 @@ std::string Importer::sounds(const TokenObject &t)
 		{
 			const Asset *ev = e.getRef("Sound");
 			const int type = e.getInt("AudioType", -1);
-			const char *field = nullptr;
+			const Field *field = nullptr;
 			for (const Field *f = arr.fields; f->name; ++f)
 				if (f->type == type)
-					field = f->name;
-			if (!ev || !field || !written.insert(field).second)
+					field = f;
+			if (!ev || !field || !written.insert(field->name).second)
 			{
 				if (ev && !field)
 					res.skipped.push_back(std::string(arr.array) + ": type " + std::to_string(type) + " (" + ev->instanceName() + ")");
 				continue;
 			}
-			out += std::string("  ") + field + " = " + ev->instanceName() + "\n";
+			if (field->where & FIELD)
+				out += std::string("  ") + field->name + " = " + ev->instanceName() + "\n";
+			if (field->where & NAMED)
+				named += std::string("    ") + field->name + " = " + ev->instanceName() + "\n";
+		}
+		if (arr.fields != voices)
+			continue;
+		// ThingTemplateObjectSpecificVoiceType: voiceAttackUnit 0, voiceEnterStateAttackUnit, voiceEnterUnit 2,
+		// voiceEnterStateEnterUnit, voiceCreatedFrom 4, voiceFullyCreatedFrom
+		for (const TokenObject &e : a.list("ObjectSpecificEntry"))
+		{
+			const Asset *ev = e.getRef("Sound");
+			const Asset *target = ref(e, "TargetObject", "GameObject");
+			const int type = e.getInt("AudioType", -1);
+			const char *kind = type == 0 ? "VoiceAttackUnit_" : type == 2 ? "VoiceEnterUnit_" : type == 4 ? "VoiceCreatedFrom_" : nullptr;
+			if (!ev || !target || !kind)
+				continue;
+			const std::string name = kind + std::string(target->instanceName());
+			if (written.insert(name).second)
+				named += "    " + name + " = " + ev->instanceName() + "\n";
+		}
+		for (const TokenObject &e : a.list("NamedEntry"))
+		{
+			const Asset *ev = e.getRef("Sound");
+			const uint32_t h = e.getU32("Name");
+			const std::string name = "Named" + hex(h).substr(1);
+			if (ev && h && written.insert(name).second)
+				named += "    " + name + " = " + ev->instanceName() + "\n";
 		}
 	}
+	if (!named.empty())
+		out += "  UnitSpecificSounds\n" + named + "  End\n";
 	return out;
+}
+
+// (R5.12) the voice a unit says when it is told to use an ability: the NamedEntry of its AudioArrayVoice that the
+// ability's SpecialPowerTemplate names (NameOfVoiceNameToUseAsInitiateIntendToDoVoice, a StringHash at 260); "" when none
+std::string Importer::abilityVoice(const TokenObject &t, uint32_t spId)
+{
+	const Asset *sp = spId && opt.find ? opt.find("SpecialPowerTemplate", spId) : nullptr;
+	const void *p = sp && sp->size >= 264 ? sp->pointer(260) : nullptr;
+	if (!p)
+		return std::string();
+	uint32_t want = 0;
+	memcpy(&want, p, 4);
+	const TokenObject a = t.object("AudioArrayVoice");
+	if (!want || !a.valid())
+		return std::string();
+	for (const TokenObject &e : a.list("NamedEntry"))
+		if (e.getU32("Name") == want)
+			if (const Asset *ev = e.getRef("Sound"))
+				return ev->instanceName();
+	return std::string();
 }
 
 bool Importer::run(const Asset &go)
@@ -2136,8 +2226,8 @@ std::string Importer::object(const Asset &go)
 			// (R5.11) a death that takes a while (the infantry's): the engine's SlowDeathBehavior, chosen among those its
 			// DieMuxData takes by ProbabilityModifier; it sinks (SinkRate, a Velocity: stored as a second's / 5) after
 			// SinkDelay, goes after DestructionDelay; its FX, OCL, Weapon at INITIAL, MIDPOINT, FINAL (HIT_GROUND: not
-			// yet); DeathFlags: the model conditions of its look (RA3DeathFlags, those the engine has: DEATH_1..5, 9, 10).
-			// Not yet: its sounds, Fade, DecayBeginTime, DeathObjectStatusBits
+			// yet); DeathFlags: the model conditions of its look (RA3DeathFlags, those the engine has: DEATH_1..5, 9, 10);
+			// (R5.12) its sounds. Not yet: Fade, DecayBeginTime, DeathObjectStatusBits
 			const std::string mux = dieMux(m.object("DieMuxData"));
 			if (mux.empty())
 			{
@@ -2204,6 +2294,21 @@ std::string Importer::object(const Asset &go)
 					names += " " + weapon(*w);
 				if (phase >= 0 && phase < 3 && !names.empty())
 					e += std::string("    Weapon = ") + PHASES[phase] + names + "\n";
+			}
+			// (R5.12) its sounds (List: audio event names, strings: AudioEventInfoRefList is a list of xs:string; all of
+			// them play): RA3Sound
+			for (const TokenObject &ph : m.list("Sound"))
+			{
+				const int phase = ph.getInt("Type");
+				std::string names;
+				for (uint32_t off : ph.valueList("List"))
+				{
+					const std::string n = ph.stringAt(off);
+					if (!n.empty() && n.find_first_of(" \t\r\n") == std::string::npos)
+						names += " " + n;
+				}
+				if (phase >= 0 && phase < 3 && !names.empty())
+					e += std::string("    RA3Sound = ") + PHASES[phase] + names + "\n";
 			}
 			{
 				static const char *const LOOKS[] = {"DEATH_1", "DEATH_2", "DEATH_3", "DEATH_4", "DEATH_5", "DEATH_9", "DEATH_10"};
@@ -2463,6 +2568,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += std::string("    UpdateModuleStartsAttack = ") + (movement || m.getBool("UpdateModuleStartsAttack", false) ? "Yes" : "No") + "\n";
+				// (R5.12) what the unit says when told to use it
+				const std::string voice = abilityVoice(t, spId);
+				if (!voice.empty())
+					behaviors += "    InitiateSound = " + voice + "\n";
 				if (m.getBool("AttributeModifierAffectsSelf", false))
 					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
 						behaviors += std::string("    SelfAttributeModifier = ") + am->instanceName() + "\n";

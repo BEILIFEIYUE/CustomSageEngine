@@ -378,3 +378,7 @@ class AudioManager : public SubsystemInterface
 };
 
 extern AudioManager *TheAudio;
+
+// OpenCNC (R5.12): told of every sound asked for, before anything decides whether it is heard (the Red Alert 3
+// scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1). Reads only.
+extern void (*TheAudioRequestObserver)(const AudioEventRTS *event);

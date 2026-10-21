@@ -43,6 +43,7 @@
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
+#include "GameClient/CommandXlat.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
@@ -372,12 +373,73 @@ struct Scenario
 	UnsignedInt start = 0;
 	std::vector<ScnCommand> commands;
 	std::map<std::string, ObjectID> units;
+	std::map<std::string, const ThingTemplate *> kinds;  // (R5.12) what each is (its sounds, once it is gone)
 	std::map<std::string, bool> mine;
 	bool anchored = false;      // anchor: "start" is this point (R3.12)
 	Coord3D anchor = {0, 0, 0};
 	unsigned passed = 0, failed = 0;
 };
 Scenario g_scn;
+
+/// (R5.12) the sounds asked for since the scenario began (expect <unit> sound): what the engine asks the audio for,
+/// before it decides whether it is heard (TheAudioRequestObserver). A sound asked for again on the next frame is the
+/// same one (the engine asks for looping ambient sounds every frame until they play: Drawable::updateDrawable).
+/// GGC_RA3_SOUNDS=1: each in the log.
+struct SoundHeard
+{
+	UnsignedInt t;
+	ObjectID unit;
+	AsciiString name;
+};
+std::vector<SoundHeard> g_heard;
+std::map<std::pair<std::string, ObjectID>, UnsignedInt> g_heardLast;
+
+void soundRequested(const AudioEventRTS *e)
+{
+	static const bool log = getenv("GGC_RA3_SOUNDS") && getenv("GGC_RA3_SOUNDS")[0] == '1';
+	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const ObjectID unit = const_cast<AudioEventRTS *>(e)->getObjectID();
+	bool again = false;
+	if (g_scn.started && !g_scn.finished)
+	{
+		UnsignedInt &last = g_heardLast[std::make_pair(std::string(e->getEventName().str()), unit)];
+		again = last != 0 && last + 1 >= frame;
+		last = frame;
+		if (!again && g_heard.size() < 100000)
+			g_heard.push_back({frame - g_scn.start, unit, e->getEventName()});
+	}
+	if (again)
+		return;
+	if (log)
+	{
+		const Object *o = unit != INVALID_ID && TheGameLogic ? TheGameLogic->findObjectByID(unit) : nullptr;
+		fprintf(stderr, "[ra3sound] frame %u %s%s%s\n", frame, e->getEventName().str(), o ? " by " : "",
+		        o ? o->getTemplate()->getName().str() : "");
+	}
+}
+
+/// (R5.12) a unit's sound by its kind: one of its named sounds (UnitSpecificSounds: VoiceSelectUnderFire,
+/// SoundCrushing...), one of the engine's fields (VoiceSelect...), else the audio event of that name
+AsciiString unitSound(const ThingTemplate *tt, const std::string &kind)
+{
+	if (tt)
+	{
+		const AudioEventRTS *named = tt->getPerUnitSound(AsciiString(kind.c_str()));
+		if (named && !named->getEventName().isEmpty())
+			return named->getEventName();
+		const AudioEventRTS *field = kind == "VoiceSelect" ? tt->getVoiceSelect() : kind == "VoiceMove" ? tt->getVoiceMove()
+		                             : kind == "VoiceAttack" ? tt->getVoiceAttack() : kind == "VoiceAttackAir" ? tt->getVoiceAttackAir()
+		                             : kind == "VoiceGuard" ? tt->getVoiceGuard() : kind == "VoiceFear" ? tt->getVoiceFear()
+		                             : kind == "VoiceCreated" ? tt->getVoiceCreated() : kind == "VoiceTaskComplete" ? tt->getVoiceTaskComplete()
+		                             : kind == "VoiceEnter" ? tt->getVoiceEnter() : kind == "VoiceGarrison" ? tt->getVoiceGarrison()
+		                             : nullptr;
+		if (field)
+			return field->getEventName();
+		if (kind.compare(0, 5, "Voice") == 0 || kind.compare(0, 5, "Sound") == 0)
+			return AsciiString();
+	}
+	return AsciiString(kind.c_str());
+}
 
 /// what a unit does (measure): to compare with what Red Alert 3's data says (R5). Reads only.
 struct Measure
@@ -777,6 +839,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		g_scn.units[w[1]] = o->getID();
+		g_scn.kinds[w[1]] = o->getTemplate();
 		g_scn.mine[w[1]] = owner == me;
 		if (owner != me && o->getAI())
 			o->getAI()->aiIdle(CMD_FROM_SCRIPT);   // only defends itself unless ordered
@@ -904,6 +967,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// (R5.12) expect sounds <audio event> <cmp> <n>: how many times it was asked for since the start (any unit, or none)
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "sounds")
+	{
+		Int n = 0;
+		for (const SoundHeard &h : g_heard)
+			if (h.name.compareNoCase(w[2].c_str()) == 0)
+				++n;
+		char text[256];
+		snprintf(text, sizeof(text), "sounds %s %d %s %s", w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
 	// (R5.11) expect objects <GameObject> <cmp> <n>: how many of them there are now (what deaths leave: the wrecks)
 	if (w[0] == "expect" && w.size() >= 5 && w[1] == "objects")
 	{
@@ -933,6 +1008,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		Object *o = unitByName(w[1]);
 		const std::string what = w[2];
 		char text[256];
+		// (R5.12) sound / nosound <kind>: the unit asked for that sound since the start (dead or gone too); <kind>: one of
+		// its own (VoiceSelectUnderFire, SoundCrushing, VoiceSelect...) or an audio event
+		if ((what == "sound" || what == "nosound") && w.size() >= 4)
+		{
+			const std::map<std::string, ObjectID>::const_iterator id = g_scn.units.find(w[1]);
+			const std::map<std::string, const ThingTemplate *>::const_iterator kind = g_scn.kinds.find(w[1]);
+			const AsciiString event = unitSound(kind != g_scn.kinds.end() ? kind->second : nullptr, w[3]);
+			bool heard = false;
+			for (const SoundHeard &h : g_heard)
+				if (id != g_scn.units.end() && h.unit == id->second && !event.isEmpty() && h.name.compareNoCase(event) == 0)
+					heard = true;
+			snprintf(text, sizeof(text), "%s %s %s (%s)", w[1].c_str(), what.c_str(), w[3].c_str(),
+			         event.isEmpty() ? "the unit has no such sound" : event.str());
+			expectResult(c, !event.isEmpty() && (what == "sound" ? heard : !heard), text);
+			return;
+		}
 		// (R5.11) gone: the object is no more (its slow death over); here: it still is, dead or alive
 		if (what == "gone" || what == "here")
 		{
@@ -1347,26 +1438,53 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "voice" && w.size() >= 3)
 			{
-				// the unit's response, as when the player selects or orders it
-				const ThingTemplate *tt = o->getTemplate();
-				const AudioEventRTS *v = w[2] == "select" ? tt->getVoiceSelect() : w[2] == "move" ? tt->getVoiceMove()
-				                         : w[2] == "attack" ? tt->getVoiceAttack() : nullptr;
-				if (!v || v->getEventName().isEmpty())
+				// (R5.12) the unit's answer to an order, chosen as when the player gives it (CommandXlat):
+				// voice select|move|attackmove|attack|ground|guard|enter|evacuate|dock|repair [<unit> | at x y | near ...];
+				// voice ability <SpecialPowerTemplate> (told to use it)
+				static const struct
 				{
-					scn("t=%u %s voice %s: none", t, w[0].c_str(), w[2].c_str());
+					const char *word;
+					GameMessage::Type type;
+				} ORDERS[] = {{"select", GameMessage::MSG_CREATE_SELECTED_GROUP}, {"move", GameMessage::MSG_DO_MOVETO},
+				              {"attackmove", GameMessage::MSG_DO_ATTACKMOVETO}, {"attack", GameMessage::MSG_DO_ATTACK_OBJECT},
+				              {"ground", GameMessage::MSG_DO_FORCE_ATTACK_GROUND}, {"guard", GameMessage::MSG_DO_GUARD_POSITION},
+				              {"enter", GameMessage::MSG_ENTER}, {"evacuate", GameMessage::MSG_EVACUATE},
+				              {"dock", GameMessage::MSG_DOCK}, {"repair", GameMessage::MSG_DO_REPAIR},
+				              {"ability", GameMessage::MSG_DO_SPECIAL_POWER}};
+				const GameMessage::Type *type = nullptr;
+				for (const auto &order : ORDERS)
+					if (w[2] == order.word)
+						type = &order.type;
+				if (!type || !o->getDrawable() || !TheInGameUI)
+				{
+					scn("t=%u %s voice %s: %s", t, w[0].c_str(), w[2].c_str(), !type ? "no such order" : "no drawable or UI");
 					continue;
 				}
-				AudioEventRTS ev(*v);
-				ev.setObjectID(o->getID());
-				const AudioHandle h = TheAudio ? TheAudio->addAudioEvent(&ev) : 0;
-				// the listener (the camera): positional sounds further away than their MaxRange are culled
-				Coord3D l = {0, 0, 0};
-				if (TheAudio && TheAudio->getListenerPosition())
-					l = *TheAudio->getListenerPosition();
-				Coord3D d = l;
-				d.sub(*o->getPosition());
-				scn("t=%u %s voice %s: %s (handle %u, listener at %.0f %.0f %.0f, %.0f away)", t, w[0].c_str(), w[2].c_str(),
-				    ev.getEventName().str(), (unsigned)h, l.x, l.y, l.z, d.length());
+				DrawableList list;
+				list.push_back(o->getDrawable());
+				PickAndPlayInfo info;
+				Coord3D dest;
+				size_t at = 3;
+				if (w[2] == "ability" && w.size() >= 4)
+				{
+					info.m_specialPowerTemplate = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
+					if (info.m_specialPowerTemplate)
+						info.m_specialPowerType = info.m_specialPowerTemplate->getSpecialPowerType();
+				}
+				else if (w.size() >= 4 && unitByName(w[3]))
+				{
+					Object *target = unitByName(w[3]);
+					info.m_drawTarget = target->getDrawable();
+					info.m_air = target->isUsingAirborneLocomotor();
+				}
+				else if (parseWhere(w, at, dest))
+					info.m_destination = &dest;
+				const size_t before = g_heard.size();
+				pickAndPlayUnitVoiceResponse(&list, *type, &info);
+				std::string said;
+				for (size_t k = before; k < g_heard.size(); ++k)
+					said += std::string(said.empty() ? "" : ", ") + g_heard[k].name.str();
+				scn("t=%u %s voice %s: %s", t, w[0].c_str(), w[2].c_str(), said.empty() ? "none" : said.c_str());
 				continue;
 			}
 			if (!ai)
@@ -1418,6 +1536,8 @@ void updateScenario()
 			return;
 		g_scn.started = true;
 		g_scn.start = frame;
+		g_heard.clear();
+		g_heardLast.clear();
 	}
 	const UnsignedInt t = frame - g_scn.start;
 	for (const ScnCommand &c : g_scn.commands)
@@ -1642,6 +1762,8 @@ void RA3Game::importAudio()
 {
 	if (!TheSageAssetManager || !TheAudio)
 		return;
+	// (R5.12) which sounds are asked for: the scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1
+	TheAudioRequestObserver = &soundRequested;
 	std::string ini;
 	unsigned events = 0, kept = 0, empty = 0;
 	for (const char *type : {"AudioEvent", "Multisound"})
@@ -2246,7 +2368,10 @@ void RA3Game::reset()
 	g_scn.started = false;
 	g_scn.finished = false;
 	g_scn.units.clear();
+	g_scn.kinds.clear();
 	g_scn.mine.clear();
+	g_heard.clear();
+	g_heardLast.clear();
 	g_measures.clear();
 	g_spawned = false;
 	g_units.clear();

@@ -89,6 +89,7 @@ public:
 	Real							m_flingPitch;
 	Real							m_flingPitchVariance;
 	ModelConditionFlags	m_ra3DeathFlags;	///< OpenCNC (Red Alert 3, R5.11): its DeathFlags, the model conditions of this death (DEATH_1...)
+	std::vector<AsciiString>	m_ra3Sounds[SD_PHASE_COUNT];	///< OpenCNC (Red Alert 3, R5.12): its sounds at each phase (all of them play)
 
 	enum
 	{

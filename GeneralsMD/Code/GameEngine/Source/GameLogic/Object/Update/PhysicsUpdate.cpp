@@ -31,6 +31,9 @@
 // please talk to MDC (x36804) before taking this out
 #define NO_DEBUG_CRC
 
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
+#include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
@@ -1837,6 +1840,13 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 
 		if( crushIt )
 		{
+			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
+			if( TheGlobalData->m_ra3Only && !crusheeOther->isEffectivelyDead() )
+			{
+				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound( "SoundCrushing" );
+				crushing.setObjectID( crusherMe->getID() );
+				TheAudio->addAudioEvent( &crushing );
+			}
 			// do a boat load of crush damage, and the onDie will handle cases like crushed car object
 			DamageInfo damageInfo;
 			damageInfo.in.m_damageType = DAMAGE_CRUSH;

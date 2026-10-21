@@ -31,6 +31,8 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #define DEFINE_SLOWDEATHPHASE_NAMES
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
 #include "Common/GameLOD.h"
 #include "Common/INI.h"
 #include "Common/RandomValue.h"
@@ -119,6 +121,16 @@ static void parseWeapon( INI* ini, void *instance, void * /*store*/, const void*
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R5.12): RA3Sound = <phase> <audio event> ...: each plays at that phase (a voice dying...)
+static void parseRA3Sound( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	SlowDeathBehaviorModuleData* self = (SlowDeathBehaviorModuleData*)instance;
+	SlowDeathPhaseType sdphase = (SlowDeathPhaseType)INI::scanIndexList(ini->getNextToken(), TheSlowDeathPhaseNames);
+	for (const char* token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
+		self->m_ra3Sounds[sdphase].push_back(AsciiString(token));
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static*/ void SlowDeathBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 {
   UpdateModuleData::buildFieldParse(p);
@@ -141,6 +153,7 @@ static void parseWeapon( INI* ini, void *instance, void * /*store*/, const void*
 		{ "FlingPitch",												INI::parseAngleReal,							nullptr, offsetof( SlowDeathBehaviorModuleData, m_flingPitch) },
 		{ "FlingPitchVariance",								INI::parseAngleReal,							nullptr, offsetof( SlowDeathBehaviorModuleData, m_flingPitchVariance) },
 		{ "RA3DeathFlags",										ModelConditionFlags::parseFromINI,	nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3DeathFlags) },
+		{ "RA3Sound",													parseRA3Sound,										nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -339,6 +352,18 @@ void SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 {
 	const SlowDeathBehaviorModuleData* d = getSlowDeathBehaviorModuleData();
 	Int idx, listSize;
+
+	// OpenCNC (Red Alert 3, R5.12): its sounds, all of them; with the object until the last phase, where it is about
+	// to go (then where it was). Sounds only: no random number is drawn
+	for (size_t i = 0; i < d->m_ra3Sounds[sdphase].size(); ++i)
+	{
+		AudioEventRTS sound(d->m_ra3Sounds[sdphase][i]);
+		if (sdphase == SDPHASE_FINAL)
+			sound.setPosition(getObject()->getPosition());
+		else
+			sound.setObjectID(getObject()->getID());
+		TheAudio->addAudioEvent(&sound);
+	}
 
 	if (!d->m_maskOfLoadedEffects)
 		return;	//has no ocl, fx, or weapons.

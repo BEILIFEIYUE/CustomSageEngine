@@ -30,6 +30,10 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
+#include "Common/GlobalData.h"
+#include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
@@ -116,6 +120,13 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 
 		if (to.x * vel->x + to.y * vel->y > 0.0f)
 		{
+			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
+			if (TheGlobalData->m_ra3Only && !getObject()->isEffectivelyDead())
+			{
+				AudioEventRTS crushing = *other->getTemplate()->getPerUnitSound("SoundCrushing");
+				crushing.setObjectID(other->getID());
+				TheAudio->addAudioEvent(&crushing);
+			}
 			DamageInfo damageInfo;
 			damageInfo.in.m_damageType = DAMAGE_CRUSH;
 			damageInfo.in.m_deathType = DEATH_CRUSHED;

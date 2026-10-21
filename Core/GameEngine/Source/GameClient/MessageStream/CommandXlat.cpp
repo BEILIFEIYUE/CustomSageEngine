@@ -434,6 +434,119 @@ static CanAttackResult canAnyForceAttack(const DrawableList *allSelected, const 
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R5.12): the voice of a unit that answers an order by Red Alert 3's voice types (its data's
+// AudioArrayVoice: the importer gives the engine's names to those the engine has, VoiceSelectUnderFire... to the
+// others), nullptr to keep the engine's choice. Under fire: hurt by an enemy within the last 3 s; retreating: told to
+// move while under fire with an enemy within 500 (its AudioSettings' TimeSinceLastAttackForVoiceRetreatToCastle,
+// DistanceToLookForEnemiesForVoiceRetreatToCastle: the defaults); in battle: attacking. Reads only.
+static const AudioEventRTS *ra3NamedVoice( const ThingTemplate *templ, const AsciiString &name )
+{
+	const AudioEventRTS *v = templ->getPerUnitSound( name );
+	return v && TheAudio->isValidAudioEvent( v ) ? v : nullptr;
+}
+
+static Bool ra3UnderFire( const Object *obj )
+{
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const UnsignedInt *last = body ? body->getLastDamageTimestamp() : nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( !last || *last > now || now - *last > 3 * LOGICFRAMES_PER_SECOND )
+		return FALSE;
+	const DamageInfo *di = body->getLastDamageInfo();
+	Player *source = di ? ThePlayerList->getPlayerFromMask( di->in.m_sourcePlayerMask ) : nullptr;
+	const Player *me = obj->getControllingPlayer();
+	return source && me && me->getRelationship( source->getDefaultTeam() ) == ENEMIES;
+}
+
+static Bool ra3EnemyNear( const Object *obj, Real range )
+{
+	PartitionFilterRelationship enemies( obj, PartitionFilterRelationship::ALLOW_ENEMIES );
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &enemies, &alive, nullptr };
+	return ThePartitionManager->getClosestObject( obj, range, FROM_BOUNDINGSPHERE_2D, filters ) != nullptr;
+}
+
+static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgType, const PickAndPlayInfo *info, const Object *target )
+{
+	const ThingTemplate *templ = obj->getTemplate();
+	const AudioEventRTS *v = nullptr;
+	switch( msgType )
+	{
+		case GameMessage::MSG_SELECT_TEAM0:
+		case GameMessage::MSG_SELECT_TEAM1:
+		case GameMessage::MSG_SELECT_TEAM2:
+		case GameMessage::MSG_SELECT_TEAM3:
+		case GameMessage::MSG_SELECT_TEAM4:
+		case GameMessage::MSG_SELECT_TEAM5:
+		case GameMessage::MSG_SELECT_TEAM6:
+		case GameMessage::MSG_SELECT_TEAM7:
+		case GameMessage::MSG_SELECT_TEAM8:
+		case GameMessage::MSG_SELECT_TEAM9:
+		case GameMessage::MSG_CREATE_SELECTED_GROUP:
+			if( ra3UnderFire( obj ) )
+				v = ra3NamedVoice( templ, "VoiceSelectUnderFire" );
+			if( !v && obj->getAI() && obj->getAI()->isAttacking() )
+				v = ra3NamedVoice( templ, "VoiceSelectBattle" );
+			return v;
+
+		case GameMessage::MSG_DO_MOVETO:
+			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, 500.0f ) )
+				v = ra3NamedVoice( templ, "VoiceRetreat" );
+			// (an amphibious unit) from land into the water, or out of it
+			if( !v && info && info->m_destination && TheTerrainLogic )
+			{
+				const Coord3D *at = obj->getPosition();
+				const Bool fromWater = TheTerrainLogic->isUnderwater( at->x, at->y );
+				const Bool toWater = TheTerrainLogic->isUnderwater( info->m_destination->x, info->m_destination->y );
+				if( !fromWater && toWater )
+					v = ra3NamedVoice( templ, "VoiceMoveLandToWater" );
+				else if( fromWater && !toWater )
+					v = ra3NamedVoice( templ, "VoiceMoveWaterToLand" );
+			}
+			return v;
+
+		case GameMessage::MSG_DO_ATTACKMOVETO:
+			return ra3NamedVoice( templ, "VoiceAttackAfterMoving" );
+
+		case GameMessage::MSG_DO_ATTACK_OBJECT:
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT:
+			if( !target )
+				return nullptr;
+			// a voice for that kind of target (ObjectSpecificEntry), else for a building, garrisoned or not
+			{
+				AsciiString name( "VoiceAttackUnit_" );
+				name.concat( target->getTemplate()->getName() );
+				v = ra3NamedVoice( templ, name );
+			}
+			if( !v && target->isKindOf( KINDOF_STRUCTURE ) )
+			{
+				const ContainModuleInterface *contain = target->getContain();
+				if( contain && contain->isGarrisonable() && contain->getContainCount() > 0 )
+					v = ra3NamedVoice( templ, "VoiceAttackGarrisonedStructure" );
+				if( !v )
+					v = ra3NamedVoice( templ, "VoiceAttackStructure" );
+			}
+			return v;
+
+		case GameMessage::MSG_ENTER:
+		{
+			if( !target )
+				return nullptr;
+			AsciiString name( "VoiceEnterUnit_" );
+			name.concat( target->getTemplate()->getName() );
+			return ra3NamedVoice( templ, name );
+		}
+
+		case GameMessage::MSG_DOCK:
+			// (a harvester) to its refinery; to the ore: VoiceSupply, the engine's
+			return target && !target->isKindOf( KINDOF_SUPPLY_SOURCE ) ? ra3NamedVoice( templ, "VoiceDock" ) : nullptr;
+
+		default:
+			return nullptr;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type msgType, PickAndPlayInfo *info )
 {
 	if (!list)
@@ -804,7 +917,18 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_LOCATION:
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_OBJECT:
 			{
-				if( info && info->m_specialPowerType != SPECIAL_INVALID )
+				// OpenCNC (Red Alert 3, R5.12): by the power itself (Red Alert 3's have no type of their own)
+				if( TheGlobalData->m_ra3Only && info && info->m_specialPowerTemplate )
+				{
+					SpecialPowerModuleInterface *spmInterface = obj->getSpecialPowerModule( info->m_specialPowerTemplate );
+					if( spmInterface )
+					{
+						objectWithSound = obj;
+						soundToPlayPtr = &spmInterface->getInitiateSound();
+						skip = TRUE;
+					}
+				}
+				else if( info && info->m_specialPowerType != SPECIAL_INVALID )
 				{
 					SpecialPowerModuleInterface *spmInterface = obj->findSpecialPowerModuleInterface( info->m_specialPowerType );
 					if( spmInterface )
@@ -837,6 +961,11 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 
 
 
+
+	// OpenCNC (Red Alert 3, R5.12): its voice types the engine has no case for
+	if( TheGlobalData->m_ra3Only && objectWithSound )
+		if( const AudioEventRTS *v = ra3Voice( objectWithSound, msgType, info, target ) )
+			soundToPlayPtr = v;
 
 	if (!soundToPlayPtr)
 		return;
@@ -1047,6 +1176,7 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 	{
 		PickAndPlayInfo info;
 		info.m_drawTarget = drawableInWay;
+		info.m_destination = pos;
 		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_MOVETO, &info );
 	}
 
@@ -1208,6 +1338,7 @@ GameMessage::Type CommandTranslator::issueSpecialPowerCommand( const CommandButt
 			PickAndPlayInfo info;
 			info.m_drawTarget = target;
 			info.m_specialPowerType = command->getSpecialPowerTemplate()->getSpecialPowerType();
+			info.m_specialPowerTemplate = command->getSpecialPowerTemplate();
 			pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), msgType, &info );
 
 		}
@@ -1235,6 +1366,7 @@ GameMessage::Type CommandTranslator::issueSpecialPowerCommand( const CommandButt
 			PickAndPlayInfo info;
 			info.m_drawTarget = target;
 			info.m_specialPowerType = command->getSpecialPowerTemplate()->getSpecialPowerType();
+			info.m_specialPowerTemplate = command->getSpecialPowerTemplate();
 			pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), msgType, &info );
 
 		}
@@ -1255,6 +1387,7 @@ GameMessage::Type CommandTranslator::issueSpecialPowerCommand( const CommandButt
 			PickAndPlayInfo info;
 			info.m_drawTarget = target;
 			info.m_specialPowerType = command->getSpecialPowerTemplate()->getSpecialPowerType();
+			info.m_specialPowerTemplate = command->getSpecialPowerTemplate();
 			pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), msgType, &info );
 
 		}

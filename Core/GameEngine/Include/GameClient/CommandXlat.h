@@ -30,6 +30,7 @@
 #include "GameClient/InGameUI.h"
 
 enum GUICommandType CPP_11(: Int);
+class SpecialPowerTemplate;
 
 //-----------------------------------------------------------------------------
 class CommandTranslator : public GameMessageTranslator
@@ -146,6 +147,8 @@ public:
 	Drawable				*m_drawTarget;	//Do we have an override draw target?
 	WeaponSlotType	*m_weaponSlot;	//Are we forcing a specific weapon slot? nullptr if unspecified.
 	SpecialPowerType m_specialPowerType; //Which special power are use using? SPECIAL_INVALID if unspecified.
+	const Coord3D		*m_destination;	// OpenCNC (R5.12): where a move goes (nullptr if unspecified)
+	const SpecialPowerTemplate *m_specialPowerTemplate;	// OpenCNC (R5.12): which special power (Red Alert 3's have no type of their own)
 };
 
 extern void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type msgType, PickAndPlayInfo *info = nullptr );

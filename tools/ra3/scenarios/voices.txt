@@ -1,0 +1,71 @@
+# Voices and sounds (R5.12 (1)). Red Alert 3's voice and sound types the engine has no field for, as the unit's named
+# sounds (UnitSpecificSounds), and when the unit says them, by Red Alert 3's rules (CommandXlat, as when the player
+# gives the order: "voice"):
+# - a Riptide selected says its select voice; attacking, its battle one (VoiceSelectBattle); hurt by an enemy within
+#   3 s, its under-fire one (VoiceSelectUnderFire); told to move then, with the enemy near, its retreat (VoiceRetreat);
+#   told to attack-move, VoiceAttackAfterMoving; to go from the land into the sea, VoiceMoveLandToWater;
+# - Natasha told to attack a Riptide says her voice for that kind of target (ObjectSpecificEntry: VoiceAttackUnit_...);
+# - Natasha told to snipe a pilot says the voice the ability names (NamedEntry, its SpecialPowerTemplate's
+#   NameOfVoiceNameToUseAsInitiateIntendToDoVoice: the SpecialAbility's InitiateSound); a Stingray's Tesla surge makes
+#   the ability's own sound (the SpecialPowerTemplate's InitiateSound);
+# - a conscript killed says its dying voice (its SlowDeath's Sound: RA3Sound);
+# - a Guardian tank crushing a conscript makes its crushing sound (SoundCrushing).
+# expect <unit> sound|nosound <kind>: the unit asked for it since the start (one of its sounds by kind, or an audio
+# event). GGC_RA3_SOUNDS=1: every sound asked for, in the log.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn rt me AlliedAntiInfantryVehicle near start -420 0 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near rt 260 0 facing 180
+0: spawn na me SovietCommandoTech1 near start -420 -250 facing 0
+0: spawn rt2 enemy AlliedAntiInfantryVehicle near na 200 0 facing 180
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near start -420 250 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry near gd 70 0 facing 180
+0: spawn c2 enemy SovietAntiInfantryInfantry near start -300 -420 facing 0
+0: spawn sr me SovietAntiNavyShipTech1 at 350 2100 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: h1 stop
+6: rt2 stop
+6: c1 stop
+6: c2 stop
+every 60: report rt h1 na rt2 gd c1 c2
+# selected, at rest
+10: rt voice select
+12: expect rt sound VoiceSelect
+12: expect rt nosound VoiceSelectBattle
+# attacking: in battle
+15: rt attack h1
+30: rt voice select
+32: expect rt sound VoiceSelectBattle
+32: expect rt nosound VoiceSelectUnderFire
+35: rt stop
+# hurt by the Hammer tank: under fire; told to move away with it near: retreating
+40: h1 attack rt
+90: expect rt health < 500
+90: rt voice select
+92: expect rt sound VoiceSelectUnderFire
+95: rt voice move near rt -100 0
+97: expect rt sound VoiceRetreat
+100: h1 stop
+# later: attack-move; to the sea (west of the bay)
+260: rt voice attackmove near rt 100 0
+262: expect rt sound VoiceAttackAfterMoving
+265: rt voice move at 350 2000
+267: expect rt sound VoiceMoveLandToWater
+# Natasha at a Riptide
+270: na voice attack rt2
+272: expect na sound VoiceAttackUnit_AlliedAntiInfantryVehicle
+273: na voice ability RA3_SpecialPower_PilotSnipe
+274: expect na sound SOV_Natasha_VoiceAttackPilotSnipe
+273: sr ability RA3_SpecialPower_TeslaNova
+330: expect sr sound SOV_Stingray_TeslaSurge
+# a conscript dies
+275: c2 kill
+280: expect c2 sound SOV_Conscript_VoiceDie
+# crushed under a Guardian tank
+280: gd move near gd 200 0
+360: expect c1 dead
+360: expect gd sound SoundCrushing
+365: quit

@@ -63,6 +63,8 @@ PickAndPlayInfo::PickAndPlayInfo()
 	m_drawTarget = nullptr;
 	m_weaponSlot = nullptr;
 	m_specialPowerType = SPECIAL_INVALID;
+	m_destination = nullptr;
+	m_specialPowerTemplate = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -285,7 +287,9 @@ static CommandStatus doAttackMoveCommand( const CommandButton *command, const IC
 	msg->appendLocationArgument( world );
 
 	// Play the unit voice response
-	pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_ATTACKMOVETO);
+	PickAndPlayInfo info;
+	info.m_destination = &world;
+	pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_ATTACKMOVETO, &info);
 
 	return COMMAND_COMPLETE;
 

@@ -140,6 +140,7 @@ static const FieldParse audioSettingsFieldParseTable[] =
 
 // Singleton TheAudio /////////////////////////////////////////////////////////////////////////////
 AudioManager *TheAudio = nullptr;
+void (*TheAudioRequestObserver)(const AudioEventRTS *event) = nullptr;
 
 const char *const AudioManager::MuteAudioReasonNames[] =
 {
@@ -386,6 +387,9 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 	if (eventToAdd->getEventName().isEmpty() || eventToAdd->getEventName() == "NoSound") {
 		return AHSV_NoSound;
 	}
+
+	if (TheAudioRequestObserver)
+		TheAudioRequestObserver(eventToAdd);
 
 #ifdef INTENSIVE_AUDIO_DEBUG
 	DEBUG_LOG(("AUDIO (%d): Received addAudioEvent('%s')", TheGameLogic->getFrame(), eventToAdd->getEventName().str()));

@@ -152,6 +152,16 @@ std::string TokenObject::getString(const char *field) const
 	return std::string((const char *)m_asset->data + p, len);
 }
 
+std::string TokenObject::stringAt(uint32_t off) const
+{
+	if (!off || !inside(off, 8))
+		return std::string();
+	const uint32_t len = m_asset->u32(off), p = m_asset->u32(off + 4);
+	if (!p || !inside(p, len))
+		return std::string();
+	return std::string((const char *)m_asset->data + p, len);
+}
+
 const Asset *TokenObject::getRef(const char *field) const
 {
 	const uint32_t o = offset(field);

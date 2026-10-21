@@ -77,6 +77,8 @@ public:
 	uint32_t getU32(const char *field, uint32_t fallback = 0) const;
 	bool getBool(const char *field, bool fallback = false) const;
 	std::string getString(const char *field) const;
+	/// a string value at an offset (a list item of xs:string: AudioEventInfoRefList)
+	std::string stringAt(uint32_t off) const;
 	/// strong reference: the referenced asset (nullptr when not set or not loaded)
 	const Asset *getRef(const char *field) const;
 	/// flag words (bit n of the enumeration = bit n%32 of word n/32)
