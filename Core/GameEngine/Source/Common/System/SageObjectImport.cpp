@@ -1133,6 +1133,8 @@ std::string Importer::commandSet(const Asset &cs)
 		return std::string();
 	const int UNIT_BUILD = enumValue(LogicCommandTypeNames, "UNIT_BUILD");
 	const int YARD_CONSTRUCT = enumValue(LogicCommandTypeNames, "CONSTRUCTION_YARD_CONSTRUCT");
+	const int OBJECT_UPGRADE = enumValue(LogicCommandTypeNames, "OBJECT_UPGRADE");
+	const int PLAYER_UPGRADE = enumValue(LogicCommandTypeNames, "PLAYER_UPGRADE");
 	const uint32_t count = cs.u32(4), list = cs.u32(8);
 	std::string set;
 	int slot = 0;
@@ -1145,6 +1147,24 @@ std::string Importer::commandSet(const Asset &cs)
 		// (R6.4) a construction yard's building (built, then put down: RA3ConstructionQueue) as the engine's
 		// DOZER_CONSTRUCT, which BuildAssistant::isPossibleToMakeUnit takes for a building
 		const int type = (int)cmd->u32(4);
+		// (R6.5) an upgrade to research: the engine's OBJECT_UPGRADE / PLAYER_UPGRADE (the Allied security clearance, a
+		// Japanese factory's tech); those of a special power (the protocols): R6.7
+		if (type == OBJECT_UPGRADE || type == PLAYER_UPGRADE)
+		{
+			const uint32_t upSlot = cmd->u32(16);
+			const Asset *up = upSlot ? refAt(*cmd, upSlot, "UpgradeTemplate") : nullptr;
+			if (!up)
+				continue;
+			const std::string button = "RA3CB_" + std::string(cmd->instanceName());
+			if (!done.count("B:" + button))
+			{
+				done.insert("B:" + button);
+				res.commandIni += "CommandButton " + button + "\n  Command = " + (type == OBJECT_UPGRADE ? "OBJECT_UPGRADE" : "PLAYER_UPGRADE") +
+				                  "\n  Upgrade = " + upgrade(up->instanceId) + "\nEnd\n\n";
+			}
+			set += "  " + std::to_string(slot) + " = " + button + "\n";
+			continue;
+		}
 		if (type != UNIT_BUILD && type != YARD_CONSTRUCT)
 			continue;
 		const uint32_t objSlot = cmd->u32(20);
@@ -2461,7 +2481,8 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
-	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0;
+	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0, commandSetUpgrades = 0, techUpgrades = 0,
+	    subObjectsUpgrades = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
@@ -3279,8 +3300,9 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("ProductionUpdate"))
 		{
 			// (R6.3) a factory's production: the engine's ProductionUpdate (its queue, the door's times); what it makes: its
-			// CommandSet. Only the first (a construction yard's second queue for defences: R6.4); the queue's Type, the
-			// veteran factory's upgrades (GiveUpgradeToProduced, R6.5), ProductionModifier (protocols, R6.7): not yet
+			// CommandSet. Only the first (a construction yard's second queue for defences: R6.4); (R6.5) the veteran
+			// factory's upgrades (GiveUpgradeToProduced: RA3GiveUpgrade). Not yet: the queue's Type, ProductionModifier
+			// (protocols, R6.7)
 			if (behaviors.find("ModuleTag_RA3Production\n") != std::string::npos)
 				res.skipped.push_back("Behaviors/ProductionUpdate (a second queue)");
 			else
@@ -3294,6 +3316,15 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    DoorWaitOpenTime = " + num(roundf(m.getFloat("DoorWaitOpenTime") * 1000)) + "\n";
 					behaviors += "    DoorCloseTime = " + num(roundf(m.getFloat("DoorCloseTime") * 1000)) + "\n";
 				}
+				const TokenObject give = m.object("GiveUpgradeToProduced");
+				if (give.valid())
+					for (const TokenObject &tr : give.list("UpgradeTranslate"))
+					{
+						const uint32_t required = refId(tr, "RequiredUpgrade", "UpgradeTemplate");
+						const uint32_t provided = refId(tr, "ProvidedUpgrade", "UpgradeTemplate");
+						if (required && provided)
+							behaviors += "    RA3GiveUpgrade = " + upgrade(required) + " " + upgrade(provided) + "\n";
+					}
 				behaviors += "  End\n";
 			}
 		}
@@ -3337,6 +3368,76 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    OneShot = Yes\n";
 				behaviors += "    SpawnTemplateName =" + names + "\n";
 				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("SubObjectsUpgrade"))
+		{
+			// (R6.5) parts of the model shown and hidden once upgraded (a factory's tech level, the Allied yard's dish):
+			// the engine's SubObjectsUpgrade, one for each Nugget (its Upgrade: what starts it); the model's parts by name
+			// (RA3ModelDraw). Not yet: the fading, UpgradeTexture, CustomAnimAndDuration
+			std::string conflicts;
+			for (uint32_t off : m.valueList("ConflictsWith"))
+				conflicts += " " + upgrade(m.u32At(off));
+			for (const TokenObject &n : m.list("Nugget"))
+			{
+				std::string show, hide;
+				for (uint32_t off : n.valueList("ShowSubObjects"))
+					show += " " + n.stringAt(off);
+				for (uint32_t off : n.valueList("HideSubObjects"))
+					hide += " " + n.stringAt(off);
+				const uint32_t up = n.getU32("Upgrade");
+				if (!up || (show.empty() && hide.empty()))
+					continue;
+				std::string e = "  Behavior = SubObjectsUpgrade ModuleTag_RA3SubObjectsUpgrade" + std::to_string(++subObjectsUpgrades) + "\n";
+				e += "    TriggeredBy = " + upgrade(up) + "\n";
+				if (!conflicts.empty())
+					e += "    ConflictsWith =" + conflicts + "\n";
+				if (!show.empty())
+					e += "    ShowSubObjects =" + show + "\n";
+				if (!hide.empty())
+					e += "    HideSubObjects =" + hide + "\n";
+				behaviors += e + "  End\n";
+			}
+		}
+		else if (m.isType("CommandSetUpgrade"))
+		{
+			// (R6.5) another command set once upgraded (the Japanese factories' tech, the Allied yard's level 2): the
+			// engine's CommandSetUpgrade
+			const std::string mux = upgradeMux(m);
+			const uint32_t setId = refId(m, "CommandSet", "LogicCommandSet");
+			const Asset *cs = setId && opt.find ? opt.find("LogicCommandSet", setId) : nullptr;
+			const std::string set = cs ? commandSet(*cs) : std::string();
+			if (mux.empty() || set.empty())
+				res.skipped.push_back("Behaviors/CommandSetUpgrade (no TriggeredBy or command set)");
+			else
+				behaviors += "  Behavior = CommandSetUpgrade ModuleTag_RA3CommandSetUpgrade" + std::to_string(++commandSetUpgrades) + "\n" + mux +
+				             "    CommandSet = " + set + "\n  End\n";
+		}
+		else if (m.isType("TechUpgrade") || m.isType("TechUpgradeReceiver"))
+		{
+			// (R6.5) the Allied tech levels: the yard (or outpost) hands its upgrade to the factories within Radius
+			// (RA3TechUpgrade); a factory finished later takes it from a yard near it that has it (RA3TechUpgradeReceiver).
+			// DistanceType RECTANGULAR (1): a square
+			const bool receiver = m.isType("TechUpgradeReceiver");
+			std::string names;
+			const TokenObject filter = m.object("ObjectFilter");
+			if (filter.valid())
+				for (const uint32_t off : filter.valueList("IncludeThing"))
+					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
+						names += " " + std::string(o->instanceName());
+			const std::vector<uint32_t> triggers = m.valueList("TriggeredBy");
+			if (names.empty() || triggers.empty())
+				res.skipped.push_back(std::string("Behaviors/") + (receiver ? "TechUpgradeReceiver" : "TechUpgrade") + " (no filter or upgrade)");
+			else
+			{
+				std::string e = receiver ? "  Behavior = RA3TechUpgradeReceiver ModuleTag_RA3TechReceiver" + std::to_string(++techUpgrades) + "\n" +
+				                           "    Upgrade = " + upgrade(m.u32At(triggers.front())) + "\n"
+				                         : "  Behavior = RA3TechUpgrade ModuleTag_RA3TechUpgrade" + std::to_string(++techUpgrades) + "\n" + upgradeMux(m);
+				e += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+				if (m.getInt("DistanceType") == 1)
+					e += "    Rectangular = Yes\n";
+				e += std::string(receiver ? "    Sources =" : "    Objects =") + names + "\n  End\n";
+				behaviors += e;
 			}
 		}
 		else if (m.isType("PowerUpgrade"))

@@ -1484,6 +1484,39 @@ Bool RA3ModelDraw::boneWorld(const Drawable *draw, const char *bone, Matrix3D &o
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (R6.5) a part of the drawable's RA3 model shown or hidden for good (Drawable::showSubObject: SubObjectsUpgrade) */
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+void showSubObjectRA3(Drawable *draw, const AsciiString &name, Bool show)
+{
+	if (!draw || name.isEmpty())
+		return;
+	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		if (WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
+			static_cast<RA3ModelDraw *>(wi)->showPart(name.str(), show);
+}
+
+struct InstallSubObjectShower
+{
+	InstallSubObjectShower() { TheRA3SubObjectShower = &showSubObjectRA3; }
+} s_installSubObjectShower;
+} // namespace
+
+void RA3ModelDraw::showPart(const char *name, Bool show)
+{
+	if (!m_runtime || !name)
+		return;
+	Runtime &r = *static_cast<Runtime *>(m_runtime);
+	r.permanent[name] = show != FALSE;
+	r.hiddenDirty = true;
+	// GGC_RA3_SUBOBJECTS=1: every part shown or hidden so in the log
+	static const bool log = getenv("GGC_RA3_SUBOBJECTS") && getenv("GGC_RA3_SUBOBJECTS")[0] == '1';
+	if (log)
+		fprintf(stderr, "[ra3draw] %s: %s %s\n", r.states ? r.states->name.c_str() : "?", show ? "show" : "hide", name);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** A weapon's FireFX at its WeaponFireFXBone (else its launch bone). */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,

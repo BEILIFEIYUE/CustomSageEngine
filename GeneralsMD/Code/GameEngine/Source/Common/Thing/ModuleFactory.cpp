@@ -596,6 +596,8 @@ void ModuleFactory::init()
 	addModule( RA3LevelUpUpgrade );
 	addModule( RA3AttributeModifierUpgrade );
 	addModule( RA3StatusBitsUpgrade );
+	addModule( RA3TechUpgrade );
+	addModule( RA3TechUpgradeReceiver );
 	addModule( RA3StancesBehavior );
 	addModule( RA3Buildability );
 	addModule( RA3ConstructionQueue );

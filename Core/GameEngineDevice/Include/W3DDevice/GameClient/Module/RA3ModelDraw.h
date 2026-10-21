@@ -128,6 +128,8 @@ public:
 	static Bool weaponBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out);
 	/// where a bone of a drawable's RA3 model is now in the world (by name or "#hash")
 	static Bool boneWorld(const Drawable *draw, const char *bone, Matrix3D &out);
+	/// (R6.5) shows or hides a part of its model for good (a sub-object by name: SubObjectsUpgrade)
+	void showPart(const char *name, Bool show);
 
 private:
 	void render(const void *view, RenderPass pass);

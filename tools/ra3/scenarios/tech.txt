@@ -1,0 +1,56 @@
+# Tech levels (R6.5 (1)): upgrades researched as the player's upgrade buttons (OBJECT_UPGRADE in the command sets), in
+# the building's production queue (a construction yard's: its main buildings' queue, which waits meanwhile). The
+# Allied security clearance (Upgrade_AlliedTech2: 15 s, 1500) is the construction yard's; its TechUpgrade hands it to
+# the Allied factories within 600 (a square: DistanceType RECTANGULAR), a factory finished later near it takes it
+# (TechUpgradeReceiver), and the yard's command set becomes its level 2 one (CommandSetUpgrade). A Japanese factory
+# researches its own (Upgrade_JapanBarracksTech2: 30 s, 500). The units that need them (NeededUpgrade on the factory:
+# the Guardian tank, the Shinobi) only then. The veteran factory (GiveUpgradeToProduced): a barracks with
+# Upgrade_ProductionVeterancy_VETERAN gives what it makes Upgrade_CreationVeterancy_VETERAN, and they start veteran.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 10000
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+0: spawn wf me AlliedWarFactory near start 300 650 facing 270
+0: spawn far me AlliedWarFactory near start 1100 300 facing 270
+0: spawn jb me JapanBarracks near start -400 -200 facing 270
+0: spawn sb me SovietBarracks near start 300 -450 facing 270
+1: sb upgrade RA3_Upgrade_ProductionVeterancy_VETERAN
+# not yet: the Guardian, the Shinobi
+2: wf produce AlliedAntiVehicleVehicleTech1
+2: jb produce JapanInfiltrationInfantry
+3: expect wf queue = 0
+3: expect jb queue = 0
+# the security clearance in the yard's main queue; the barracks' own tech
+5: ay research RA3_Upgrade_AlliedTech2
+5: jb research RA3_Upgrade_JapanBarracksTech2
+6: expect money = 8000
+6: expect ay queue = 1
+6: ay build AlliedPowerPlant
+7: expect ay construct AlliedPowerPlant none
+445: expect ay notupgraded RA3_Upgrade_AlliedTech2
+460: expect ay upgraded RA3_Upgrade_AlliedTech2
+# handed to the factories within 600 of it, not the far one
+460: expect wf upgraded RA3_Upgrade_AlliedTech2
+460: expect far notupgraded RA3_Upgrade_AlliedTech2
+461: wf produce AlliedAntiVehicleVehicleTech1
+461: far produce AlliedAntiVehicleVehicleTech1
+462: expect wf queue = 1
+462: expect far queue = 0
+# a factory finished later near the yard takes it
+465: spawn wf2 me AlliedWarFactory near start 300 -150 facing 270
+466: expect wf2 upgraded RA3_Upgrade_AlliedTech2
+# the yard's level 2 commands: the next clearance (60 s, 3000)
+470: ay research RA3_Upgrade_AlliedTech3
+471: expect ay queue = 1
+# the veteran barracks' conscript
+7: sb produce SovietAntiInfantryInfantry
+200: find c1 SovietAntiInfantryInfantry near sb 0 0
+200: expect c1 level = 1
+# the barracks after 30 s
+895: expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
+910: expect jb upgraded RA3_Upgrade_JapanBarracksTech2
+911: jb produce JapanInfiltrationInfantry
+912: expect jb queue = 1
+915: quit

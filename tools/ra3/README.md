@@ -55,6 +55,12 @@
 - 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`GGC_RA3_BONES=1` 时日志列出找到的开火点骨骼。
 - 场景 `ifv.txt`（R5.8）：按乘客换武器。多功能步兵车空车时用导弹，装维和步兵换霰弹枪，装动员兵换机枪；多功能炮塔同样。场景命令 `expect <单位> noweapon <武器>`。
 - 场景 `engineers.txt`（R5.8）：工程师。占领中立油井和敌方兵营，修满自己受损的兵营（用掉工程师），修满后进不去，敌方基地防御进不去。R6.1：油井被占领时给 500，之后每 2 秒给 15。
+- 场景 `tech.txt`（R6.5（一））：升级研究和科技等级。
+  - 盟军建造场研究安全许可（15 秒、1500，占用主建筑队列），完成后交给 600 范围内（正方形）的工厂（`TechUpgrade`），之后建成的工厂从附近的建造场拿到（`TechUpgradeReceiver`）；建造场换成二级命令集（`CommandSetUpgrade`）。
+  - 帝国兵营研究自己的科技（30 秒、500），之后能造忍者。
+  - 老兵工厂（`GiveUpgradeToProduced`）：兵营有 `Upgrade_ProductionVeterancy_VETERAN` 时，造出的单位是老兵。
+  - 场景命令 `<建筑> research <RA3_升级>`；检查 `expect <单位> upgraded|notupgraded <RA3_升级>`。
+  - `GGC_RA3_TECH=1`：日志列出科技等级交给了几个对象；`GGC_RA3_SUBOBJECTS=1`：日志列出升级显示、隐藏的模型部件。
 - 场景 `sellrepair.txt`（R6.4（三））：出售和维修。
   - 维修（`RepairUpdate`，玩家开关）：每秒回 `HealAmountPerSecond`（10）点血，修满全部血量要花造价的 `PercentOfBuildCostToRebuildInfo`（50%），边修边扣钱；没钱时停住等钱，修满自动停。
   - 出售（`StructureSellUpdate`）：`SOLD` 状态 2 秒，之后按游戏数据的 `SellPercentage`（50%）退钱，并以 `SUICIDED` 死亡结束：建筑的"自杀"`CreateObjectDie` 放出一个步兵（建造场是工程师），不触发建筑碎裂。

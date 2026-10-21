@@ -107,7 +107,18 @@ ProductionUpdateModuleData::ProductionUpdateModuleData()
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void ProductionUpdateModuleData::parseAppendQuantityModifier( INI* ini, void *instance, void *store, const void* /*userData*/ )
+/*static*/ //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.5): RA3GiveUpgrade = <the factory's upgrade> <the one what it makes gets> */
+//-------------------------------------------------------------------------------------------------
+void ProductionUpdateModuleData::parseRA3GiveUpgrade( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ )
+{
+	std::vector<std::pair<AsciiString, AsciiString> > *pairs = (std::vector<std::pair<AsciiString, AsciiString> > *)store;
+	const AsciiString required = ini->getNextToken();
+	const AsciiString provided = ini->getNextToken();
+	pairs->push_back(std::make_pair(required, provided));
+}
+
+void ProductionUpdateModuleData::parseAppendQuantityModifier( INI* ini, void *instance, void *store, const void* /*userData*/ )
 {
 	ProductionUpdateModuleData* data = (ProductionUpdateModuleData*)instance;
 	const char* name = ini->getNextToken();
@@ -136,6 +147,7 @@ ProductionUpdateModuleData::ProductionUpdateModuleData()
 		{ "ConstructionCompleteDuration", INI::parseDurationUnsignedInt, nullptr, offsetof( ProductionUpdateModuleData, m_constructionCompleteDuration ) },
 		{ "QuantityModifier",	parseAppendQuantityModifier, nullptr, offsetof( ProductionUpdateModuleData, m_quantityModifiers ) },
 		{ "DisabledTypesToProcess",	DisabledMaskType::parseFromINI, nullptr, offsetof( ProductionUpdateModuleData, m_disabledTypesToProcess ) },
+		{ "RA3GiveUpgrade",	parseRA3GiveUpgrade, nullptr, offsetof( ProductionUpdateModuleData, m_ra3GiveUpgrades ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -783,6 +795,20 @@ UpdateSleepTime ProductionUpdate::update()
 							if( const RA3StancesBehavior *factoryStance = RA3StancesBehavior::of( creationBuilding ) )
 								if( RA3StancesBehavior *unitStance = RA3StancesBehavior::of( newObj ) )
 									unitStance->setStance( factoryStance->currentStance() );
+
+							// OpenCNC (Red Alert 3, R6.5): the veteran factory -- its upgrades give what it makes theirs
+							// (GiveUpgradeToProduced: Upgrade_ProductionVeterancy_VETERAN -> Upgrade_CreationVeterancy_VETERAN)
+							for( const std::pair<AsciiString, AsciiString> &give : d->m_ra3GiveUpgrades )
+							{
+								const UpgradeTemplate *required = TheUpgradeCenter->findUpgrade( give.first );
+								const UpgradeTemplate *provided = TheUpgradeCenter->findUpgrade( give.second );
+								if( !required || !provided )
+									continue;
+								const Bool has = required->getUpgradeType() == UPGRADE_TYPE_PLAYER ?
+									creationBuilding->getControllingPlayer()->hasUpgradeComplete( required ) : creationBuilding->hasUpgrade( required );
+								if( has && !newObj->hasUpgrade( provided ) )
+									newObj->giveUpgrade( provided );
+							}
 
 							// since we successfully exited via this door, we should NOT call unreserveDoorForExit
 							// when we toss this production entry. so set it back to an innocuous value.

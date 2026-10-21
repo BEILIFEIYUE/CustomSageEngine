@@ -52,6 +52,12 @@
 //               StructureSellUpdate,            RA3WallPiece, RA3BuildingDestruction (GameLogic/Module/RA3Construction.h,
 //               RepairUpdate, WallBuilder-      R6.4)
 //               Behavior, BuildingDestruction
+//   Behaviors / CommandSetUpgrade,       Behavior = CommandSetUpgrade, SubObjectsUpgrade (the engine's, R6.5),
+//               SubObjectsUpgrade,              RA3TechUpgrade, RA3TechUpgradeReceiver (GameLogic/Module/RA3Upgrades.h)
+//               TechUpgrade, TechUpgrade-
+//               Receiver
+//   CommandSet OBJECT_UPGRADE,           CommandButton Command = OBJECT_UPGRADE / PLAYER_UPGRADE (R6.5)
+//              PLAYER_UPGRADE
 //   Behaviors / AutoHealBehavior         Behavior = AutoHealBehavior (RA3RequiredStatus: ObjectStatusValidation, R5.9)
 //   Behaviors / SecondaryObjectListener- its container's PassengerUpgrade lines (who is inside gives an upgrade, R5.8)
 //               Module

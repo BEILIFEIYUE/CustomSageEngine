@@ -826,4 +826,10 @@ public:
 		Drawable::friend_unlockDirtyStuffForIteration();
 	}
 };
+
+/// OpenCNC (Red Alert 3, R6.5): shows or hides a part of a drawable's Red Alert 3 model (Drawable::showSubObject: the
+/// SubObjectsUpgrade); set by RA3ModelDraw, null: nothing
+typedef void (*RA3SubObjectShower)(Drawable *draw, const AsciiString &name, Bool show);
+extern RA3SubObjectShower TheRA3SubObjectShower;
+
 #endif

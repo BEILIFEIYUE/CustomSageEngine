@@ -736,7 +736,15 @@ void Drawable::showSubObject( const AsciiString& name, Bool show )
 			di->showSubObject( name, show );
 		}
 	}
+	// OpenCNC (Red Alert 3, R6.5): the Red Alert 3 model's parts (SubObjectsUpgrade: a factory's tech level)
+	if (TheRA3SubObjectShower)
+		TheRA3SubObjectShower( this, name, show );
 }
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3): set by the code that draws Red Alert 3's models (RA3ModelDraw); null: none */
+//-------------------------------------------------------------------------------------------------
+RA3SubObjectShower TheRA3SubObjectShower = nullptr;
 
 #ifdef ALLOW_ANIM_INQUIRIES
 // srj sez: not sure if this is a good idea, for net sync reasons...

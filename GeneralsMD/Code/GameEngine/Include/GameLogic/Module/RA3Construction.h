@@ -161,6 +161,9 @@ public:
 	const char *cancel(const ThingTemplate *what);
 	/// (R6.4 (3)) stops building everything, the money back (the yard sold)
 	void cancelAll();
+	/// (R6.5) whether its first queue (the main buildings) is busy: an upgrade it researches (its ProductionUpdate) waits
+	/// for it, and it for the upgrade
+	Bool mainBusy() const { return m_slotCount > 0 && m_slots[0].what != nullptr; }
 
 	virtual UpdateSleepTime update() override;
 

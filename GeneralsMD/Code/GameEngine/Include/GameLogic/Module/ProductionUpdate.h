@@ -131,10 +131,12 @@ public:
 	std::vector<QuantityModifier>	m_quantityModifiers;						///< Quantity modifiers modify the number of specified object to created whenever produced.
   Int														m_maxQueueEntries;							///< max things that can be queued at once.
 	DisabledMaskType							m_disabledTypesToProcess;
+	std::vector<std::pair<AsciiString, AsciiString> > m_ra3GiveUpgrades;	///< OpenCNC (Red Alert 3, R6.5): GiveUpgradeToProduced: what it makes gets the second when it has the first (the veteran factory)
 
 	ProductionUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
 	static void parseAppendQuantityModifier( INI* ini, void *instance, void *store, const void *userData );
+	static void parseRA3GiveUpgrade( INI* ini, void *instance, void *store, const void *userData );
 };
 
 //-------------------------------------------------------------------------------------------------

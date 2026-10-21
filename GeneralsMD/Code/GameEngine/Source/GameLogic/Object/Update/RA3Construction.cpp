@@ -233,6 +233,9 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	if (slot->what)
 		return "its queue is busy";
 	Object *yard = getObject();
+	// (R6.5) the first queue also researches the yard's upgrades (its ProductionUpdate: the Allied security clearance)
+	if (slot == &m_slots[0] && yard->getProductionUpdateInterface() && yard->getProductionUpdateInterface()->getProductionCount() > 0)
+		return "its queue is busy researching";
 	if (yard->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || yard->isDisabled())
 		return "the yard is not working";
 	if (!TheBuildAssistant->isPossibleToMakeUnit(yard, what))
