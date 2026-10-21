@@ -170,6 +170,20 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			cam.maxShakeRange = f(68);
 		}
 
+	// --- UnitAISettings (tools/sage/layout.py UnitAISettings): +28 MinLowEnergyProductionSpeed,
+	// +32 MaxLowEnergyProductionSpeed, +36 LowEnergyPenaltyModifier, +44 SellPercentage (a fraction)
+	if (const Asset *u = db.find("UnitAISettings", "Settings_UnitAI"))
+		if (u->size >= 48)
+		{
+			auto f = [u](uint32_t off) { float v; memcpy(&v, u->data + off, 4); return v; };
+			GameDataIni::UnitAI &ai = out.unitAI;
+			ai.valid = true;
+			ai.minLowEnergyProductionSpeed = f(28);
+			ai.maxLowEnergyProductionSpeed = f(32);
+			ai.lowEnergyPenaltyModifier = f(36);
+			ai.sellPercentage = f(44);
+		}
+
 	// --- AIData (tools/sage/layout.py AIData): the fields the engine's AIData has too. Times are milliseconds (the
 	// engine's durations), GuardChaseUnitFrames too (15000: as Red Alert 3's own scan rates, 500 and 1000)
 	if (const Asset *a = db.find("AIData", "AIData"))

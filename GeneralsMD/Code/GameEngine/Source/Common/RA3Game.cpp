@@ -358,6 +358,9 @@ void report(UnsignedInt frame)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
 //   money <amount> [enemy]              (R6.1: the local player's money, or the enemy's, set to that)
 //   expect money [enemy] <|<=|=|>=|> <value>
+//   mark power [enemy]                  (R6.2: from now on "expect power" counts from here)
+//   expect power [enemy] produced | consumed | balance <|<=|=|>=|> <value>   (R6.2: since "mark power")
+//   expect power [enemy] low | enough   (R6.2: it uses more than it makes, or not)
 //   find <unit> <GameObject> <where>    (R6.1: names the one of them nearest that place: the map's, another's making)
 //   list <GameObject>                   (R6.1: where each of them is)
 //   <unit> ore <trips>                  (R6.1: an ore mine with that many trips left; 0: empty)
@@ -395,6 +398,7 @@ struct Scenario
 	std::map<std::string, ObjectID> units;
 	std::map<std::string, const ThingTemplate *> kinds;  // (R5.12) what each is (its sounds, once it is gone)
 	std::map<std::string, bool> mine;
+	Int powerMark[2][2] = {};   // (R6.2) "mark power": what me / the enemy made and used then
 	bool anchored = false;      // anchor: "start" is this point (R3.12)
 	Coord3D anchor = {0, 0, 0};
 	unsigned passed = 0, failed = 0;
@@ -1271,6 +1275,46 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare(money, op, (Real)atof(value.c_str())), text);
 		return;
 	}
+	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
+	if (w[0] == "mark" && w.size() >= 2 && w[1] == "power")
+	{
+		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		const bool enemy = w.size() >= 3 && w[2] == "enemy";
+		if (p)
+		{
+			g_scn.powerMark[enemy][0] = p->getEnergy()->getProduction();
+			g_scn.powerMark[enemy][1] = p->getEnergy()->getConsumption();
+			scn("t=%u power%s: makes %d, uses %d", t, enemy ? " (enemy)" : "", g_scn.powerMark[enemy][0], g_scn.powerMark[enemy][1]);
+		}
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 3 && w[1] == "power")
+	{
+		const bool enemy = w[2] == "enemy";
+		const size_t k = enemy ? 3 : 2;
+		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
+		if (!p || w.size() < k + 1)
+			return;
+		if (w[k] == "low" || w[k] == "enough")
+		{
+			// low power: it uses more than it makes (its POWERED buildings are off)
+			char text[128];
+			snprintf(text, sizeof(text), "power%s %s (makes %d, uses %d)", enemy ? " enemy" : "", w[k].c_str(),
+			         p->getEnergy()->getProduction(), p->getEnergy()->getConsumption());
+			expectResult(c, (w[k] == "low") == !p->getEnergy()->hasSufficientPower(), text);
+			return;
+		}
+		if (w.size() < k + 3)
+			return;
+		const Int made = p->getEnergy()->getProduction() - g_scn.powerMark[enemy][0];
+		const Int used = p->getEnergy()->getConsumption() - g_scn.powerMark[enemy][1];
+		const std::string &what = w[k];
+		const Real v = (Real)(what == "produced" ? made : what == "consumed" ? used : made - used);
+		char text[160];
+		snprintf(text, sizeof(text), "power%s %s %.0f %s %s", enemy ? " enemy" : "", what.c_str(), v, w[k + 1].c_str(), w[k + 2].c_str());
+		expectResult(c, compare(v, w[k + 1], (Real)atof(w[k + 2].c_str())), text);
+		return;
+	}
 	if (w[0] == "expect" && w.size() >= 5 && w[1] == "objects")
 	{
 		// (several: a+b+c)
@@ -2047,8 +2091,19 @@ void RA3Game::importGameData()
 		g.m_maxShakeIntensity = gd.camera.maxShakeIntensity;
 		g.m_maxShakeRange = gd.camera.maxShakeRange;
 	}
-	say("game data: factions, colours, multiplayer and camera settings from Red Alert 3 (%u starting buildings%s)",
-	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings");
+	// (R6.2) the factories at low power, and what selling gives back (UnitAISettings)
+	if (gd.unitAI.valid)
+	{
+		GlobalData &g = *TheWritableGlobalData;
+		g.m_MinLowEnergyProductionSpeed = gd.unitAI.minLowEnergyProductionSpeed;
+		g.m_MaxLowEnergyProductionSpeed = gd.unitAI.maxLowEnergyProductionSpeed;
+		g.m_LowEnergyPenaltyModifier = gd.unitAI.lowEnergyPenaltyModifier;
+		g.m_sellPercentage = gd.unitAI.sellPercentage;
+	}
+	say("game data: factions, colours, multiplayer and camera settings from Red Alert 3 (%u starting buildings%s); low power"
+	    " production speed %.2f..%.2f, sell %.0f%%",
+	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
+	    TheGlobalData->m_MinLowEnergyProductionSpeed, TheGlobalData->m_MaxLowEnergyProductionSpeed, TheGlobalData->m_sellPercentage * 100);
 	// RA3_ATTRIBUTE_REPORT: every AttributeModifier, one "[ra3attribute] <JSON>" line each (R5.4)
 	if (getenv("RA3_ATTRIBUTE_REPORT"))
 	{

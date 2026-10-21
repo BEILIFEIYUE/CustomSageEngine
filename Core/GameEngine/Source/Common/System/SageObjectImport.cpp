@@ -2160,6 +2160,11 @@ std::string Importer::object(const Asset &go)
 		if (!costs.empty())
 			s += "  BuildCost = " + num(costs[0].getNumber("Amount")) + "\n";
 	}
+	// (R6.2) power: what it makes (positive) or uses (negative), and what its power upgrade adds (PowerUpgrade)
+	if (const int32_t energy = t.getInt("EnergyProduction"))
+		s += "  EnergyProduction = " + std::to_string(energy) + "\n";
+	if (const int32_t bonus = t.getInt("EnergyBonus"))
+		s += "  EnergyBonus = " + std::to_string(bonus) + "\n";
 	const TokenObject vision = t.object("VisionInfo");
 	if (vision.valid())
 	{
@@ -3076,6 +3081,16 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
+		else if (m.isType("PowerUpgrade"))
+		{
+			// (R6.2) the power plant's upgrade (the Soviet turbines): EnergyBonus more power once it comes (the engine's
+			// PowerPlantUpgrade)
+			const std::string mux = upgradeMux(m);
+			if (mux.empty())
+				res.skipped.push_back("Behaviors/PowerUpgrade (no TriggeredBy)");
+			else
+				behaviors += "  Behavior = PowerPlantUpgrade ModuleTag_RA3PowerUpgrade\n" + mux + "  End\n";
+		}
 		else if (m.isType("AutoDepositUpdate"))
 		{
 			// (R6.1) money by itself once a player has it (the oil derrick: 500 when captured, then 15 every 2 s): the
@@ -3983,6 +3998,7 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 	const std::vector<TokenObject> costs = resInfo.valid() ? resInfo.list("BuildCost") : std::vector<TokenObject>();
 	s += ", \"cost\": " + num(costs.empty() ? 0 : costs[0].getNumber("Amount"));
 	s += ", \"build_time\": " + num(t.getFloat("BuildTime"));
+	s += ", \"energy\": " + std::to_string(t.getInt("EnergyProduction")) + ", \"energy_bonus\": " + std::to_string(t.getInt("EnergyBonus"));
 	const TokenObject vision = t.object("VisionInfo");
 	s += ", \"vision\": " + num(vision.valid() ? vision.getFloat("VisionRange") : 0);
 	float health = 0;

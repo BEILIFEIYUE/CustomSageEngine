@@ -1,0 +1,43 @@
+# Power (R6.2): a building makes (EnergyProduction > 0) or uses (< 0) power; when the local player uses more than
+# he makes, his POWERED buildings (the base defences, superweapons) are off (DISABLED_UNDERPOWERED) until there is
+# enough again; a power plant's upgrade (PowerUpgrade, the engine's PowerPlantUpgrade) adds its EnergyBonus. A
+# Soviet sentry gun (uses 25) fires at an enemy Guardian tank while there is power, not while there is too little:
+# two Tesla coils (75 each) take more than the start makes, a power plant (100) brings it back.
+# The power of every building is checked by tools/ra3/units.py power (a scenario made from the data).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: mark power
+0: spawn sg me SovietBaseDefenseGround near start 0 200 facing 0
+0: spawn ev enemy AlliedAntiVehicleVehicleTech1 near sg 150 0 facing 180
+0: ev stance HOLD_FIRE
+every 30: report sg ev
+5: expect power consumed = 25
+5: expect power enough
+5: expect sg enabled
+90: expect ev health < 480
+# too little: the coils use 150 more than the start makes
+100: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+100: spawn c2 me SovietBaseDefenseAdvanced near start -500 750 facing 0
+101: expect power consumed = 175
+101: expect power low
+101: expect sg disabled UNDERPOWERED
+101: expect c1 disabled UNDERPOWERED
+# (healed once the last shell is in: from now on no shot)
+110: ev heal
+200: expect ev health = 480
+# a power plant: enough again
+200: spawn pp me SovietPowerPlant near start -250 600 facing 270
+201: expect power produced = 100
+201: expect power enough
+201: expect sg enabled
+201: expect c1 enabled
+300: expect ev health < 480
+# the power plant's turbines: 10 more (Upgrade_PowerPlantTurbine is not in the game's data, only its hash: the
+# mechanism only)
+300: mark power
+300: pp upgrade RA3_Upgrade_60737ED1
+301: expect power produced = 10
+301: expect power consumed = 0
+305: quit

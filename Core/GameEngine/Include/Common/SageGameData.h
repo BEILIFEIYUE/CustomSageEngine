@@ -61,6 +61,14 @@ struct GameDataIni
 		float shake[6] = {};                ///< subtle, normal, strong, severe, cine extreme, cine insane
 		float maxShakeIntensity = 0, maxShakeRange = 0;
 	} camera;
+	/// (R6.2) UnitAISettings: how fast factories build at low power (MinLowEnergyProductionSpeed,
+	/// MaxLowEnergyProductionSpeed, LowEnergyPenaltyModifier, as the engine's GameData) and what selling gives back
+	struct UnitAI
+	{
+		bool valid = false;
+		float minLowEnergyProductionSpeed = 0, maxLowEnergyProductionSpeed = 0, lowEnergyPenaltyModifier = 0;
+		float sellPercentage = 0;           ///< a fraction (0.5: 50%)
+	} unitAI;
 	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
 	std::vector<std::string> notes;
 };

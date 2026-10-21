@@ -12,6 +12,9 @@ what a unit did in a scenario ("measure" commands: "[ra3measure] ..." lines).
                                                              expected against measured, per unit
     python units.py coverage <facts.txt> [--all] [--strict]  every unit's abilities and the scenarios
                                                              (tools/ra3/scenarios) that use them (R5.13)
+    python units.py power   <facts.txt> [--out file]         a scenario that puts down every object that makes
+                                                             or uses power, one after another, and checks the
+                                                             player's power after each (R6.2)
 
 The bench scenario (map_mp_2_feasel1, the flat grass north of the first start position's bay; --sea: the sea
 west of it, for ships that go only on water, against a ship):
@@ -454,6 +457,40 @@ def cmd_coverage(args):
     return 1 if missing and args.strict else 0
 
 
+def cmd_power(args):
+    """(R6.2) every object with an EnergyProduction, put down one after another for the local player (on the grass
+    north of the anchor, a grid 120 apart); after each, the power it makes and uses since the start ("mark power")
+    must have grown by that much: EnergyProduction > 0 makes, < 0 uses"""
+    units, _ = read_facts(args.facts)
+    objs = sorted((u for u in units.values() if u.get('energy') and side_of(u) != '?'),
+                  key=lambda u: (side_of(u), u['name']))
+    out = ['# Power (R6.2), made by tools/ra3/units.py power: every object that makes or uses power (EnergyProduction),',
+           '# put down one after another; the power the local player makes and uses grows by its EnergyProduction.',
+           '# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.',
+           '', '0: anchor at 1520 1980', '1: mark power']
+    made = used = 0
+    t = 4
+    for i, u in enumerate(objs):
+        dx, dy = -540 + (i % 10) * 120, 120 + (i // 10) * 120
+        e = int(u['energy'])
+        if e > 0:
+            made += e
+        else:
+            used -= e
+        out.append('%d: spawn p%d me %s near start %d %d facing 270' % (t, i, u['name'], dx, dy))
+        out.append('%d: expect power produced = %d' % (t + 1, made))
+        out.append('%d: expect power consumed = %d' % (t + 1, used))
+        t += 3
+    out.append('%d: quit' % (t + 2))
+    text = '\n'.join(out) + '\n'
+    if args.out:
+        with open(args.out, 'w', encoding='utf-8') as f:
+            f.write(text)
+        print('%d objects: makes %d, uses %d -> %s' % (len(objs), made, used, args.out))
+    else:
+        sys.stdout.write(text)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -477,8 +514,13 @@ def main():
     v.add_argument('--scenarios', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'scenarios'))
     v.add_argument('--all', action='store_true', help='also the units whose abilities are all used')
     v.add_argument('--strict', action='store_true', help='exit 1 when one is not used')
+    w = sub.add_parser('power', help='a scenario: every object that makes or uses power, and the player\'s power')
+    w.add_argument('facts')
+    w.add_argument('--out')
     args = ap.parse_args()
-    if args.cmd == 'table':
+    if args.cmd == 'power':
+        cmd_power(args)
+    elif args.cmd == 'table':
         cmd_table(args)
     elif args.cmd == 'bench':
         cmd_bench(args)
