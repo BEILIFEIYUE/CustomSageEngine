@@ -108,6 +108,8 @@ public:
 	void scaleDamageFor(Real scale, UnsignedInt frames);
 
 	virtual UpdateSleepTime update() override;
+	/// (R5.10) the modifiers run out also while the object is shut down (frozen, thrown down)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 
 private:
 	struct Active

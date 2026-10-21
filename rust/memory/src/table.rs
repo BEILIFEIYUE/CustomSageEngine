@@ -317,6 +317,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3PrematureDischargeUpdate", 16, 16), // Red Alert 3 the Wave-force artillery's discharge (RA3PrematureDischargeUpdate.h)
     ("RA3KillListener", 16, 16), // Red Alert 3 the Hammer tank's stolen weapons (RA3KillListener.h)
     ("RA3LoseHealthUpdate", 16, 16), // Red Alert 3 health lost while a toggle is on (RA3LoseHealthUpdate.h)
+    ("RA3SecondaryDamageTracker", 1024, 128), // Red Alert 3 the cold an object takes (RA3SecondaryDamageTracker.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

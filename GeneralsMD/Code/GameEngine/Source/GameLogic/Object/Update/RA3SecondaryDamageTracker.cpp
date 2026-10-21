@@ -1,0 +1,218 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3SecondaryDamageTracker.cpp -- the cold put into an object (RA3SecondaryDamageTracker.h, R5.10)
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameLogic/ArmorSet.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+
+namespace
+{
+// GGC_RA3_COLD=1: every change of an object's level in the log
+bool logCold()
+{
+	static const bool on = getenv("GGC_RA3_COLD") && getenv("GGC_RA3_COLD")[0] == '1';
+	return on;
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+/** "Effect = <part of the full health> <AttributeModifier | NONE> [DISABLE] [ARMOR]" */
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTrackerModuleData::parseEffect(INI *ini, void *, void *store, const void *)
+{
+	Effect e;
+	e.fraction = INI::scanReal(ini->getNextToken());
+	const char *name = ini->getNextToken();
+	if (stricmp(name, "NONE") != 0)
+		e.modifier = name;
+	for (const char *t = ini->getNextTokenOrNull(); t; t = ini->getNextTokenOrNull())
+	{
+		if (stricmp(t, "DISABLE") == 0)
+			e.disable = TRUE;
+		else if (stricmp(t, "ARMOR") == 0)
+			e.armor = TRUE;
+		else
+			throw INI_INVALID_DATA;
+	}
+	std::vector<Effect> &list = *static_cast<std::vector<Effect> *>(store);
+	list.push_back(e);
+	std::stable_sort(list.begin(), list.end(), [](const Effect &a, const Effect &b) { return a.fraction < b.fraction; });
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTrackerModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "UpdateDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_updateFrames) },
+		{ "DissipateAmount", INI::parseReal, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_dissipate) },
+		{ "MaxDamageClamp", INI::parsePercentToReal, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_maxClamp) },
+		{ "Effect", parseEffect, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_effects) },
+		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SecondaryDamageTrackerModuleData, m_forbiddenStatus) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SecondaryDamageTracker::RA3SecondaryDamageTracker( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SecondaryDamageTracker::~RA3SecondaryDamageTracker()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SecondaryDamageTracker *RA3SecondaryDamageTracker::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3SecondaryDamageTracker");
+	return obj ? static_cast<RA3SecondaryDamageTracker *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3SecondaryDamageTracker::levelFor(Real amount) const
+{
+	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	const Real full = body ? body->getMaxHealth() : 0.0f;
+	Int level = -1;
+	if (full > 0.0f)
+		for (size_t i = 0; i < d->m_effects.size(); ++i)
+			if (amount >= d->m_effects[i].fraction * full)
+				level = (Int)i;
+	return level;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTracker::setLevel(Int level)
+{
+	if (level == m_level)
+		return;
+	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
+	Object *obj = getObject();
+	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj);
+	if (m_level >= 0 && m_level < (Int)d->m_effects.size())
+	{
+		const RA3SecondaryDamageTrackerModuleData::Effect &old = d->m_effects[m_level];
+		if (pool && old.modifier.isNotEmpty())
+			pool->remove(old.modifier);
+		if (old.disable)
+			obj->clearDisabled(DISABLED_SUBDUED);
+		if (old.armor)
+			obj->clearArmorSetFlag(ARMORSET_SECONDARY_DAMAGE);
+	}
+	m_level = level;
+	if (m_level >= 0 && m_level < (Int)d->m_effects.size())
+	{
+		const RA3SecondaryDamageTrackerModuleData::Effect &e = d->m_effects[m_level];
+		if (pool && e.modifier.isNotEmpty())
+			pool->add(e.modifier);
+		if (e.disable)
+			obj->setDisabled(DISABLED_SUBDUED);
+		if (e.armor)
+			obj->setArmorSetFlag(ARMORSET_SECONDARY_DAMAGE);
+	}
+	if (logCold())
+		fprintf(stderr, "[ra3cold] frame %u %s %u: %.0f, level %d%s%s\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			(unsigned)obj->getID(), m_amount, (int)m_level, m_level >= 0 ? " " : "",
+			m_level >= 0 ? d->m_effects[m_level].modifier.str() : "");
+}
+
+//-------------------------------------------------------------------------------------------------
+/** That much secondary damage into the object: added up to the clamp, its level at once */
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
+{
+	RA3SecondaryDamageTracker *t = of(obj);
+	if (!t || amount <= 0.0f || obj->isEffectivelyDead())
+		return;
+	const RA3SecondaryDamageTrackerModuleData *d = t->getRA3SecondaryDamageTrackerModuleData();
+	for (const AsciiString &st : d->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(obj, st.str()))
+			return;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const Real clamp = body ? body->getMaxHealth() * d->m_maxClamp : amount;
+	const Bool wasCold = t->m_amount > 0.0f;
+	t->m_amount = std::min(t->m_amount + amount, clamp);
+	t->setLevel(t->levelFor(t->m_amount));
+	// (the first going down a whole UpdateDuration later)
+	if (!wasCold)
+		t->setWakeFrame(obj, UPDATE_SLEEP(std::max(1u, d->m_updateFrames)));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Every UpdateDuration while it has any: down by DissipateAmount */
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3SecondaryDamageTracker::update()
+{
+	const RA3SecondaryDamageTrackerModuleData *d = getRA3SecondaryDamageTrackerModuleData();
+	if (m_amount <= 0.0f)
+		return UPDATE_SLEEP_FOREVER;
+	m_amount = std::max(0.0f, m_amount - d->m_dissipate);
+	setLevel(levelFor(m_amount));
+	if (m_amount <= 0.0f || d->m_dissipate <= 0.0f)
+		return UPDATE_SLEEP_FOREVER;
+	return UPDATE_SLEEP(std::max(1u, d->m_updateFrames));
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTracker::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+	xfer->xferReal( &m_amount );
+	xfer->xferInt( &m_level );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: the amount, the level */
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTracker::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferReal( &m_amount );
+	xfer->xferInt( &m_level );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SecondaryDamageTracker::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}

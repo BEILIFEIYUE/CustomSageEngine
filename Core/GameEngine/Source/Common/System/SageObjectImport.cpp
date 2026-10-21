@@ -473,7 +473,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 				damage = std::max(damage, std::max(n.getFloat("Damage"), 1.0f));
 			else if (n.isType("StripMaxHealthPercentNugget"))
 				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
-			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget"))
+			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
+			         n.isType("SecondaryDamageNugget"))
 				damage = std::max(damage, 1.0f);
 			// (R5.10) one whose projectile's warhead makes what does the harm (the flak trooper's magnetic bomb: a
 			// SovietMagneticBomb that sticks to the vehicle and goes off)
@@ -664,6 +665,19 @@ std::string Importer::weapon(const Asset &w, int depth)
 			e += filterLine + "  End\n";
 			e += "  Effect = GrapplingHook\n" + filterLine + "  End\n";
 			effects += e;
+		}
+		else if (n.isType("SecondaryDamageNugget"))
+		{
+			// (R5.10) cold into what it hits (its SecondaryDamageTracker: RA3SecondaryDamageTracker); Amount falling to
+			// DamageTaperOff at the Radius (PercentDamageToContained: not yet)
+			effects += "  Effect = SecondaryDamage\n";
+			effects += "    Amount = " + num(n.getNumber("Amount")) + "\n";
+			if (n.getFloat("Radius") > 0)
+			{
+				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+				effects += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
+			}
+			effects += filterLine + "  End\n";
 		}
 		else if (n.isType("AttachNugget"))
 		{
@@ -2335,6 +2349,34 @@ std::string Importer::object(const Asset &go)
 				const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
 				if (!required.empty())
 					behaviors += "    RequiredStatus = " + required + "\n";
+				if (!forbidden.empty())
+					behaviors += "    ForbiddenStatus = " + forbidden + "\n";
+			}
+			behaviors += "  End\n";
+		}
+		else if (m.isType("SecondaryDamageTracker"))
+		{
+			// (R5.10) the cold an object can take (the Cryocopter's beam): RA3SecondaryDamageTracker; each EffectInfo a part
+			// of the full health with its attribute modifier, OnEnterDisable, SetUpgradedArmor (the SECONDARY_DAMAGE armor
+			// set). Not yet: OnEnterCancelSpecialAbilities (the disabling pauses them), Options, its Color
+			behaviors += "  Behavior = RA3SecondaryDamageTracker ModuleTag_RA3SecondaryDamage\n";
+			behaviors += "    UpdateDuration = " + num(roundf(m.getFloat("UpdateDuration", 1) * 1000)) + "\n";
+			behaviors += "    DissipateAmount = " + std::to_string(m.getU32("DissipateAmount")) + "\n";
+			behaviors += "    MaxDamageClamp = " + num(m.getFloat("MaxDamageClampScaler", 1.25f) * 100) + "%\n";
+			for (const TokenObject &ei : m.list("EffectInfo"))
+			{
+				const Asset *am = ref(ei, "AttributeModifier", "AttributeModifier");
+				behaviors += "    Effect = " + num(ei.getFloat("Fraction")) + " " + (am ? am->instanceName() : std::string("NONE"));
+				if (ei.getBool("OnEnterDisable"))
+					behaviors += " DISABLE";
+				if (ei.getBool("SetUpgradedArmor"))
+					behaviors += " ARMOR";
+				behaviors += "\n";
+			}
+			const TokenObject validation = m.object("ObjectStatusValidation");
+			if (validation.valid())
+			{
+				const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
 				if (!forbidden.empty())
 					behaviors += "    ForbiddenStatus = " + forbidden + "\n";
 			}

@@ -1,0 +1,37 @@
+# Cold (R5.10 (12)). Red Alert 3's SecondaryDamageNugget and SecondaryDamageTracker (the SecondaryDamage effect,
+# RA3SecondaryDamageTracker): the Cryocopter's beam puts 75 of cold a second into a Hammer tank (550), which loses 25 of
+# it a second; at a fifth of its full health it is slowed (AttributeModifer_CryoBeam_02: speed and rate of fire 80%),
+# further on more, and with its full health's worth it freezes (AttributeModifer_CryoBeam_10: UNDER_FROZEN, shut down,
+# CryoBeamFrozenArmor: a conscript's bullet shatters it). A tank the beam leaves alone thaws.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn cc me AlliedSupportAircraft near start -420 0 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near cc 120 0 facing 180
+0: spawn c2 me AlliedSupportAircraft near start -420 -300 facing 0
+0: spawn e2 enemy SovietAntiVehicleVehicleTech1 near c2 120 0 facing 180
+0: spawn ci me SovietAntiInfantryInfantry near e1 -60 60 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: e1 stop
+6: e2 stop
+every 30: report cc e1 c2 e2 ci
+10: cc attack e1
+10: c2 attack e2
+60: expect e1 modified AttributeModifer_CryoBeam_02
+# frozen
+400: expect e1 status UNDER_FROZEN
+400: expect e1 disabled SUBDUED
+400: expect e2 status UNDER_FROZEN
+# the second Cryocopter stops: its tank thaws (the cold goes on adding up to twice its full health till then, 25
+# of it goes a second)
+410: c2 stop
+410: c2 move near c2 -200 0
+720: expect e2 nostatus UNDER_FROZEN
+720: expect e2 enabled
+720: expect e2 health = 550
+# a conscript shatters the frozen one
+410: ci attack e1
+470: expect e1 dead
+725: quit

@@ -67,6 +67,9 @@
 //   ActivateSweep Red Alert 3 ActivateLinearDamageNugget / ActivateCircularDamageNugget: the shooter's
 //                 RA3SweepDamageUpdate of that Shape (LINE: towards where it fired, CIRCLE) for Lifetime ms (the Dolphin's
 //                 sonar, the Stingray's Tesla nova), R5.10
+//   SecondaryDamage Red Alert 3 SecondaryDamageNugget: Amount of cold (falling to TaperOff at Radius) into the
+//                 RA3SecondaryDamageTracker of what it hits, which Filter takes (the Cryocopter's beam), R5.10
+//   Attach's Radius: fired at a place, onto the nearest within it (the magnetic bomb), R5.10
 // (Damage's MaxHealthPercent: a part of the victim's full health instead of Amount, StripMaxHealthPercentNugget)
 //
 // In INI, inside a Weapon block:

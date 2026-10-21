@@ -166,6 +166,7 @@
 #include "GameLogic/Module/RA3PrematureDischargeUpdate.h"
 #include "GameLogic/Module/RA3KillListener.h"
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -610,6 +611,7 @@ void ModuleFactory::init()
 	addModule( RA3PrematureDischargeUpdate );
 	addModule( RA3KillListener );
 	addModule( RA3LoseHealthUpdate );
+	addModule( RA3SecondaryDamageTracker );
 
 }
 

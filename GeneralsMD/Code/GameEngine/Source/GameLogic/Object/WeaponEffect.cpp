@@ -38,6 +38,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3SweepDamageUpdate.h"
@@ -1189,6 +1190,47 @@ public:
 	}
 };
 
+// --- SecondaryDamage: Red Alert 3's SecondaryDamageNugget: cold into what it hits (RA3SecondaryDamageTracker, R5.10) --
+class SecondaryDamageEffect : public WeaponEffect
+{
+public:
+	Real m_amount = 0;
+	Real m_radius = 0;
+	Real m_taperOff = -1;     ///< at the edge of the radius; < 0 = none
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Amount", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_amount ) },
+			{ "Radius", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_radius ) },
+			{ "TaperOff", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_taperOff ) },
+			{ "Filter", parseFilter, nullptr, offsetof( SecondaryDamageEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "SecondaryDamage"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real dist, Object *, ObjectID, const Coord3D *)
+		{
+			Real amount = m_amount;
+			if (m_radius > 0.0f && m_taperOff >= 0.0f)
+			{
+				const Real f = dist <= 0.0f ? 0.0f : dist >= m_radius ? 1.0f : dist / m_radius;
+				amount += (m_taperOff - m_amount) * f;
+			}
+			RA3SecondaryDamageTracker::add(victim, amount);
+		});
+	}
+};
+
 template <class T>
 WeaponEffect *parseInto(INI *ini)
 {
@@ -1227,6 +1269,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<ParalyzeEffect>(ini);
 	if (stricmp(type, "Attach") == 0)
 		return parseInto<AttachEffect>(ini);
+	if (stricmp(type, "SecondaryDamage") == 0)
+		return parseInto<SecondaryDamageEffect>(ini);
 	if (stricmp(type, "DamageContained") == 0)
 		return parseInto<DamageContainedEffect>(ini);
 	if (stricmp(type, "LiftObject") == 0)
