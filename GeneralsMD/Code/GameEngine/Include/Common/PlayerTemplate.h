@@ -135,6 +135,30 @@ public:
 
   Bool isOldFaction() const { return m_oldFaction; }
 
+	/// OpenCNC (Red Alert 3, R6.7): the secret protocols. Rank points a second (TechRankPointsPerSecond), times the
+	/// threat level's multiplier
+	Int getRA3TechPointsPerSecond() const { return m_ra3TechPointsPerSecond; }
+	/// the object that holds the player's powers (SpellBookMP), made at the start
+	AsciiString getRA3SpellBook() const { return m_ra3SpellBook; }
+	/// a protocol and the upgrade the player gets with it (PlayerTechUpgradeBinding)
+	struct RA3TechUpgrade
+	{
+		ScienceType science;
+		AsciiString upgrade;
+	};
+	const std::vector<RA3TechUpgrade> &getRA3TechUpgrades() const { return m_ra3TechUpgrades; }
+	/// the threat (RedAlertTemplate): the orange and red thresholds and the maximum; what a kill and a loss add (times
+	/// what the object cost); what goes away a second at the yellow, orange and red levels; the rank points' multiplier
+	/// at those levels
+	struct RA3Threat
+	{
+		Real orange = 0, red = 0, max = 0;
+		Real kill = 0, death = 0;
+		Real decay[3] = {0, 0, 0};
+		Real techPoints[3] = {1, 1, 1};
+	};
+	const RA3Threat &getRA3Threat() const { return m_ra3Threat; }
+
 	static const FieldParse* getFieldParse();
 
 
@@ -145,6 +169,8 @@ protected:
 	static void parseProductionCostChange( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseProductionTimeChange( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseProductionVeterancyLevel( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3TechUpgrade( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3Threat( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 private:
 
@@ -194,6 +220,11 @@ private:
 	AsciiString m_strMedallionNormal;
 	AsciiString m_strMedallionHilite;
 	AsciiString m_strMedallionSelected;
+
+	Int									m_ra3TechPointsPerSecond;		///< OpenCNC (Red Alert 3): getRA3TechPointsPerSecond
+	AsciiString					m_ra3SpellBook;							///< OpenCNC (Red Alert 3): getRA3SpellBook
+	std::vector<RA3TechUpgrade> m_ra3TechUpgrades;			///< OpenCNC (Red Alert 3): getRA3TechUpgrades
+	RA3Threat						m_ra3Threat;								///< OpenCNC (Red Alert 3): getRA3Threat
 };
 
 // ----------------------------------------------------------------------------------------------

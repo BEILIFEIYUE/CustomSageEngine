@@ -556,6 +556,19 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 	Coord3D pos = *waypoint->getLocation();
 	pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 
+	// OpenCNC (Red Alert 3, R6.7): the object that holds the player's powers (the secret protocols'), at the start
+	// position, out of reach (it cannot be selected or hurt: InactiveBody)
+	if (TheGlobalData->m_ra3Only && pTemplate->getRA3SpellBook().isNotEmpty()
+		&& TheThingFactory->findTemplate(pTemplate->getRA3SpellBook(), FALSE))
+	{
+		Object *book = placeObjectAtPosition(slotNum, pTemplate->getRA3SpellBook(), pos, pPlayer, pTemplate);
+		if (book)
+		{
+			book->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
+			pPlayer->setRA3SpellBook(book->getID());
+		}
+	}
+
 	AsciiString buildingTemplateName = pTemplate->getStartingBuilding();
 
 	DEBUG_ASSERTCRASH(!buildingTemplateName.isEmpty(), ("no starting building type for player %d (playertemplate %ls)",

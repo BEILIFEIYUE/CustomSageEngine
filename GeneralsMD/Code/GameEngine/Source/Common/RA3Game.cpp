@@ -30,6 +30,8 @@
 #include "Common/MessageStream.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/Player.h"
+#include "Common/Science.h"
+#include "GameLogic/RankInfo.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/RandomValue.h"
@@ -426,9 +428,11 @@ struct Scenario
 	std::map<std::string, const ThingTemplate *> kinds;  // (R5.12) what each is (its sounds, once it is gone)
 	std::map<std::string, bool> mine;
 	Int powerMark[2][2] = {};   // (R6.2) "mark power": what me / the enemy made and used then
+	Int rankPointsMark[2] = {}; // (R6.7) "mark rankpoints": my / the enemy's rank points then
 	bool anchored = false;      // anchor: "start" is this point (R3.12)
 	Coord3D anchor = {0, 0, 0};
 	unsigned passed = 0, failed = 0;
+	std::vector<std::string> factions;   // (R6.7) "faction: <mine> [<enemy>]" (Allies, Soviet, Japan): else random
 };
 Scenario g_scn;
 
@@ -602,6 +606,12 @@ bool loadScenario(const char *path)
 		ScnCommand c;
 		c.line = n;
 		std::vector<std::string> head = splitWords(s.substr(0, colon));
+		// (R6.7) the factions of the skirmish: "faction: Allies Soviet" (mine, the enemy's)
+		if (head.size() == 1 && head[0] == "faction")
+		{
+			g_scn.factions = splitWords(s.substr(colon + 1));
+			continue;
+		}
 		if (head.size() == 2 && head[0] == "every")
 			c.every = (UnsignedInt)atoi(head[1].c_str());
 		else if (head.size() == 1)
@@ -632,6 +642,13 @@ std::vector<std::string> scenarioObjects()
 
 Object *unitByName(const std::string &name)
 {
+	// (R6.7) the players' spell books (their powers): "spellbook", "enemyspellbook"
+	if (name == "spellbook" || name == "enemyspellbook")
+	{
+		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *p = name == "spellbook" ? me : (me ? enemyOf(me) : nullptr);
+		return p ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	}
 	std::map<std::string, ObjectID>::const_iterator it = g_scn.units.find(name);
 	return it == g_scn.units.end() ? nullptr : TheGameLogic->findObjectByID(it->second);
 }
@@ -1294,6 +1311,77 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
 		return;
 	}
+	// (R6.7) the secret protocols (of the local player, or of the enemy: "... enemy"). "protocol <PlayerTech> [enemy]": bought
+	// as a player buys it (its points, the protocols it needs); "rankpoints <n> [enemy]": rank points; "threat <n> [enemy]":
+	// the threat set. "expect protocol|noprotocol <PlayerTech> [enemy]"; "expect rank|protocolpoints|rankpoints|threat|
+	// threatlevel [enemy] <cmp> <n>". A protocol by its PlayerTech name (RA3_ in front: the engine's science)
+	if ((w[0] == "protocol" || w[0] == "rankpoints" || w[0] == "threat") && w.size() >= 2)
+	{
+		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		if (!p)
+			return;
+		if (w[0] == "rankpoints")
+			p->addSkillPoints(atoi(w[1].c_str()));
+		else if (w[0] == "threat")
+		{
+			p->setRA3Threat(0);
+			p->addRA3Threat((Real)atof(w[1].c_str()));   // (at most MaxAllowedThreat)
+		}
+		else
+		{
+			const std::string name = w[1].compare(0, 4, "RA3_") == 0 ? w[1] : "RA3_" + w[1];
+			const ScienceType st = TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()));
+			if (st == SCIENCE_INVALID)
+				scn("t=%u line %d: no protocol %s", t, c.line, name.c_str());
+			else if (!p->isCapableOfPurchasingScience(st))
+				scn("t=%u line %d: %s cannot be bought (%d points, rank %d)", t, c.line, name.c_str(), p->getSciencePurchasePoints(),
+				    p->getRankLevel());
+			else
+			{
+				p->attemptToPurchaseScience(st);
+				scn("t=%u bought %s", t, name.c_str());
+			}
+		}
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 3 && (w[1] == "protocol" || w[1] == "noprotocol"))
+	{
+		Player *p = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		const std::string name = w[2].compare(0, 4, "RA3_") == 0 ? w[2] : "RA3_" + w[2];
+		const ScienceType st = TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()));
+		const bool has = p && st != SCIENCE_INVALID && p->hasScience(st);
+		char text[192];
+		snprintf(text, sizeof(text), "%s %s%s%s", w[1].c_str(), name.c_str(), p && p != me ? " enemy" : "",
+		         st == SCIENCE_INVALID ? " (no such protocol)" : "");
+		expectResult(c, st != SCIENCE_INVALID && (w[1] == "protocol" ? has : !has), text);
+		return;
+	}
+	if (w[0] == "mark" && w.size() >= 2 && w[1] == "rankpoints")
+	{
+		const bool enemy = w.size() >= 3 && w[2] == "enemy";
+		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
+		if (p)
+			g_scn.rankPointsMark[enemy] = p->getSkillPoints();
+		return;
+	}
+	// (rankpointsgained: since "mark rankpoints")
+	if (w[0] == "expect" && w.size() >= 4 && (w[1] == "rank" || w[1] == "protocolpoints" || w[1] == "rankpoints" ||
+	                                          w[1] == "rankpointsgained" || w[1] == "threat" || w[1] == "threatlevel"))
+	{
+		const bool enemy = w[2] == "enemy";
+		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
+		const size_t k = enemy ? 3 : 2;
+		if (!p || w.size() < k + 2)
+			return;
+		const Real v = w[1] == "rank" ? (Real)p->getRankLevel() : w[1] == "protocolpoints" ? (Real)p->getSciencePurchasePoints()
+		             : w[1] == "rankpoints" ? (Real)p->getSkillPoints()
+		             : w[1] == "rankpointsgained" ? (Real)(p->getSkillPoints() - g_scn.rankPointsMark[enemy])
+		             : w[1] == "threat" ? p->getRA3Threat() : (Real)p->getRA3ThreatLevel();
+		char text[128];
+		snprintf(text, sizeof(text), "%s%s %g %s %s", w[1].c_str(), enemy ? " enemy" : "", v, w[k].c_str(), w[k + 1].c_str());
+		expectResult(c, compare(v, w[k], (Real)atof(w[k + 1].c_str())), text);
+		return;
+	}
 	// (R5.11) expect objects <GameObject> <cmp> <n>: how many of them there are now (what deaths leave: the wrecks)
 	// (R6.1) the money of the local player (or the enemy: "expect money enemy > 5000"); "money <amount> [enemy]" sets it
 	if (w[0] == "money" && w.size() >= 2)
@@ -1422,6 +1510,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			snprintf(text, sizeof(text), "%s %s (the unit is gone)", w[1].c_str(), what.c_str());
 			expectResult(c, false, text);
+			return;
+		}
+		if ((what == "canuse" || what == "cannotuse") && w.size() >= 4)
+		{
+			// (R6.7) it may use that power now (its player's protocols, the objects it needs: canUseSpecialPower)
+			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
+			const bool can = sp && TheSpecialPowerStore->canUseSpecialPower(o, sp);
+			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), sp ? "" : " (no such power)");
+			expectResult(c, sp && (what == "canuse" ? can : !can), text);
 			return;
 		}
 		if ((what == "upgraded" || what == "notupgraded") && w.size() >= 4)
@@ -2208,6 +2305,7 @@ void updateScenario()
 } // namespace
 
 static std::vector<std::string> g_startingBuildings;   // Red Alert 3 mode: imported with the scenario's objects
+static std::vector<std::string> g_spellBooks;          // (R6.7) the objects that hold the players' powers, imported too
 static std::string g_aiData;                            // Red Alert 3 mode: its AIData block (importAIData)
 static DWORD g_mapPrepared = 0;   // when the map's objects were imported (GetTickCount)
 
@@ -2217,6 +2315,9 @@ static Sage::ImportOptions importOptions()
 	opt.find = [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); };
 	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
 	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
+	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
+	if (TheGlobalData->m_ra3Only && TheScienceStore)
+		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
 	opt.all = [](const char *type)
 	{
 		std::vector<const Sage::Asset *> out;
@@ -2372,15 +2473,24 @@ void RA3Game::importGameData()
 	try
 	{
 		loadIni("RA3:multiplayer", gd.multiplayer);
+		// (R6.7) the secret protocols and the ranks, before the factions that name them
+		loadIni("RA3:sciences", gd.sciences);
+		loadIni("RA3:ranks", gd.ranks);
 		loadIni("RA3:playertemplates", gd.playerTemplates);
 	}
 	catch (...)
 	{
 		say("game data: the engine did not accept the definitions");
-		fprintf(stderr, "%s%s", gd.multiplayer.c_str(), gd.playerTemplates.c_str());
+		fprintf(stderr, "%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
 		return;
 	}
 	g_startingBuildings = gd.startingBuildings;
+	g_spellBooks = gd.spellBooks;
+	unsigned protocols = 0;
+	for (size_t at = gd.sciences.find("Science "); at != std::string::npos; at = gd.sciences.find("Science ", at + 1))
+		++protocols;
+	say("game data: %u secret protocols, %d ranks, %u spell books", protocols,
+	    TheRankInfoStore ? TheRankInfoStore->getRankLevelCount() : 0, (unsigned)g_spellBooks.size());
 	g_aiData = gd.aiData;
 	// the view: Red Alert 3 starts zoomed out (at the maximum height)
 	if (gd.camera.valid)
@@ -2517,10 +2627,11 @@ void RA3Game::importAudio()
 void RA3Game::importObjects()
 {
 	std::vector<std::string> names = spawnList();
-	// Red Alert 3 mode: the factions' starting buildings
-	for (const std::string &n : g_startingBuildings)
-		if (std::find(names.begin(), names.end(), n) == names.end())
-			names.push_back(n);
+	// Red Alert 3 mode: the factions' starting buildings, the players' spell books (R6.7)
+	for (const std::vector<std::string> *list : {&g_startingBuildings, &g_spellBooks})
+		for (const std::string &n : *list)
+			if (std::find(names.begin(), names.end(), n) == names.end())
+				names.push_back(n);
 	// -ra3scenario: the GameObjects it spawns (engine templates are used as they are)
 	if (TheGlobalData && TheGlobalData->m_ra3Scenario.isNotEmpty() && !g_scn.loaded)
 	{
@@ -2677,14 +2788,22 @@ void RA3Game::startSkirmish()
 	human.setName(UnicodeString(L"Player"));
 	human.setState(SLOT_PLAYER, UnicodeString(L"Player"));
 	human.setColor(0);
-	human.setPlayerTemplate(PLAYERTEMPLATE_RANDOM);
+	// (R6.7) the scenario's factions ("faction: Allies Soviet"), else random
+	auto faction = [](size_t i) -> Int
+	{
+		if (i >= g_scn.factions.size() || !ThePlayerTemplateStore)
+			return PLAYERTEMPLATE_RANDOM;
+		const Int n = ThePlayerTemplateStore->getTemplateNumByName(AsciiString(("Faction" + g_scn.factions[i]).c_str()));
+		return n >= 0 ? n : PLAYERTEMPLATE_RANDOM;
+	};
+	human.setPlayerTemplate(faction(0));
 	human.setStartPos(0);
 	TheSkirmishGameInfo->setSlot(0, human);
 
 	GameSlot ai;
 	ai.setState(SLOT_EASY_AI);
 	ai.setColor(1);
-	ai.setPlayerTemplate(PLAYERTEMPLATE_RANDOM);
+	ai.setPlayerTemplate(faction(1));
 	ai.setStartPos(1);
 	TheSkirmishGameInfo->setSlot(1, ai);
 

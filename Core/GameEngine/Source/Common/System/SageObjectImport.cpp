@@ -321,6 +321,25 @@ private:
 			return a.refs[v - 1].instanceId;
 		return v;
 	}
+	/// the instance id a list item names (at off: a strong reference, an index into the asset's references; or a weak
+	/// one, the hash)
+	uint32_t refIdAt(const TokenObject &o, uint32_t off, const char *type)
+	{
+		if (!o.asset())
+			return 0;
+		const Asset &a = *o.asset();
+		const uint32_t v = o.u32At(off);
+		return v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash(type) ? a.refs[v - 1].instanceId : v;
+	}
+	/// whether the object has that KindOf (by Red Alert 3's name: those the engine has not got too)
+	bool hasKindOf(const TokenObject &t, const char *name)
+	{
+		const std::vector<uint32_t> kind = t.getFlags("KindOf", KindOfWords);
+		for (const EnumName *e = KindOfNames; e->name; ++e)
+			if (!strcmp(e->name, name))
+				return flagSet(kind, e->value);
+		return false;
+	}
 	/// a name stored either as a string or as its hash
 	std::string nameOrHash(const TokenObject &o, const char *field)
 	{
@@ -426,6 +445,47 @@ std::string Importer::specialPower(uint32_t id)
 	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
 	if (money != 0)
 		res.specialPowerIni += "  RA3Money = " + std::to_string(money) + "\n";
+	// (R6.7) a secret protocol's power: the protocol it needs (RequiredPlayerTech 308, a PlayerTechRef: the engine's
+	// science RA3_<PlayerTech>, Common/SageGameData.h), not once a higher rank of it is bought (ForbiddenPlayerTech list
+	// 540), only with the objects the player must have (GameDependency 536, a pointer to tools/sage/layout.py
+	// GameDependencyType: RequiredObject list at +12 of GameObjectWeakRefs; the faction's construction yard)
+	if (sp && sp->data && sp->size >= 548 && opt.knowsScience)
+	{
+		auto techAt = [&](uint32_t slot) -> std::string
+		{
+			const uint32_t v = sp->u32(slot);
+			const uint32_t id = v >= 1 && v <= sp->refCount && sp->refs && sp->refs[v - 1].typeId == hash("PlayerTech") ? sp->refs[v - 1].instanceId : v;
+			const Asset *t = id && opt.find ? opt.find("PlayerTech", id) : nullptr;
+			const std::string n = t ? std::string("RA3_") + t->instanceName() : std::string();
+			return !n.empty() && opt.knowsScience(n.c_str()) ? n : std::string();
+		};
+		const std::string required = techAt(308);
+		if (!required.empty())
+		{
+			res.specialPowerIni += "  RequiredScience = " + required + "\n";
+			std::string forbidden;
+			const uint32_t n = sp->u32(540), at = sp->u32(544);
+			for (uint32_t i = 0; i < n && at && at + 4 * i + 4 <= sp->size; ++i)
+			{
+				const std::string f = techAt(at + 4 * i);
+				if (!f.empty())
+					forbidden += " " + f;
+			}
+			if (!forbidden.empty())
+				res.specialPowerIni += "  RA3ForbiddenSciences =" + forbidden + "\n";
+			std::string objects;
+			const uint32_t gd = sp->u32(536);
+			if (gd && gd + 40 <= sp->size)
+			{
+				const uint32_t count = sp->u32(gd + 12), list = sp->u32(gd + 16);
+				for (uint32_t i = 0; i < count && list && list + 4 * i + 4 <= sp->size; ++i)
+					if (const Asset *go = opt.find ? opt.find("GameObject", sp->u32(list + 4 * i)) : nullptr)
+						objects += std::string(" ") + go->instanceName();
+			}
+			if (!objects.empty())
+				res.specialPowerIni += "  RA3RequiredObjects =" + objects + "\n";
+		}
+	}
 	// (R5.12) its sounds when it is used: InitiateSound (36), InitiateAtLocationSound (40), AudioEventInfoRefs
 	if (sp && sp->size >= 44)
 	{
@@ -4145,6 +4205,14 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R5.8) with its container (PassengerUpgrade)
 		}
+		else if (m.isType("PlayerUpgradeSpecialPower"))
+		{
+			// (R6.7) a passive protocol's upgrades (the spell book's): the player gets them with the protocol
+			// (PlayerTechUpgradeBinding, Common/SageGameData.h); defined here, so that they are there
+			for (uint32_t off : m.valueList("Upgrade"))
+				if (const uint32_t u = refIdAt(m, off, "UpgradeTemplate"))
+					upgrade(u);
+		}
 		else if (m.isType("StancesBehavior"))
 		{
 			// (R5.7) the stances it may be put on: its StanceTemplate's ({count, array} at 4 of StanceDefinitions
@@ -4391,9 +4459,13 @@ std::string Importer::object(const Asset &go)
 	s += weaponSet;
 
 	// --- body: every engine object needs one ---
+	// (R6.7) the player's spell book (its powers' holder) cannot be hurt: InactiveBody
+	const bool spellBook = hasKindOf(t, "SPELL_BOOK");
 	bool hasBody = false;
 	for (const TokenObject &b : modules(t, "Body"))
 	{
+		if (spellBook)
+			break;
 		// the bodies that can be hurt become the engine's ActiveBody (StructureBody and PropBody are
 		// ActiveBody with a few more fields in RA3); immortal and highlander bodies keep their names
 		const char *engineBody = nullptr;

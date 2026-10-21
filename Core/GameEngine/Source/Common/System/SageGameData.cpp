@@ -20,8 +20,12 @@
 
 #include "Common/SageGameData.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <map>
+#include <set>
 
 namespace Sage
 {
@@ -59,6 +63,30 @@ enum
 	PT_OBSERVER = 2,
 };
 
+/// the instance id a reference slot names: a strong reference (an index into the asset's references, loaded or not) or
+/// a weak one (the hash); 0 when not set
+uint32_t refId(const Asset &a, uint32_t slot, const char *type)
+{
+	if (!a.data || slot + 4 > a.size)
+		return 0;
+	const uint32_t v = a.u32(slot);
+	if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash(type))
+		return a.refs[v - 1].instanceId;
+	return v;
+}
+
+/// the offsets of the items of a list ({count, offset} at off), itemSize bytes each
+std::vector<uint32_t> listItems(const Asset &a, uint32_t off, uint32_t itemSize)
+{
+	std::vector<uint32_t> out;
+	if (!a.data || off + 8 > a.size)
+		return out;
+	const uint32_t n = a.u32(off), at = a.u32(off + 4);
+	for (uint32_t i = 0; i < n && at && (uint64_t)at + itemSize * (i + 1) <= a.size; ++i)
+		out.push_back(at + itemSize * i);
+	return out;
+}
+
 } // namespace
 
 void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out)
@@ -78,6 +106,60 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		{"Observer", "FactionObserver", "Observer"},
 	};
 	unsigned startMoney = 0;
+
+	// --- (R6.7) the secret protocols: PlayerTech (tools/sage/layout.py PlayerTech: +4 TechPointsRequired, +8 TechDependency
+	// list of PlayerTechRefs) as the engine's sciences, named RA3_<PlayerTech>, each after the ones it needs (all of them):
+	// a protocol costs its points (0: not bought, the factions' own and the ones the ranks give)
+	std::map<uint32_t, const Asset *> techs;
+	{
+		std::vector<const Asset *> sorted;
+		for (const Asset *listed : db.all(hash("PlayerTech")))
+		{
+			const Asset *a = db.find(listed->typeId, listed->instanceId);
+			if (a && a->data && a->size >= 16)
+			{
+				techs[a->instanceId] = a;
+				sorted.push_back(a);
+			}
+		}
+		std::sort(sorted.begin(), sorted.end(), [](const Asset *a, const Asset *b) { return strcmp(a->instanceName(), b->instanceName()) < 0; });
+		std::set<uint32_t> written, visiting;
+		std::function<void(const Asset &)> write = [&](const Asset &t)
+		{
+			if (written.count(t.instanceId) || !visiting.insert(t.instanceId).second)
+				return;
+			std::string needs;
+			for (uint32_t off : listItems(t, 8, 4))
+			{
+				const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(refId(t, off, "PlayerTech"));
+				if (it == techs.end())
+				{
+					out.notes.push_back(std::string("PlayerTech:") + t.instanceName() + " needs a protocol that is not loaded");
+					continue;
+				}
+				write(*it->second);
+				needs += std::string(" RA3_") + it->second->instanceName();
+			}
+			char buf[64];
+			snprintf(buf, sizeof(buf), "  SciencePurchasePointCost = %u\n", t.u32(4));
+			std::string block = std::string("Science RA3_") + t.instanceName() + "\n";
+			if (!needs.empty())
+				block += "  PrerequisiteSciences =" + needs + "\n";
+			block += buf;
+			block += "  IsGrantable = Yes\nEnd\n\n";
+			out.sciences += block;
+			written.insert(t.instanceId);
+		};
+		for (const Asset *a : sorted)
+			write(*a);
+	}
+	auto techName = [&](uint32_t id) -> std::string
+	{
+		const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(id);
+		return it == techs.end() ? std::string() : std::string("RA3_") + it->second->instanceName();
+	};
+	const Asset *firstPlayable = nullptr;
+
 	for (const Faction &f : factions)
 	{
 		const Asset *pt = db.find("PlayerTemplate", f.ra3);
@@ -116,8 +198,106 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			else
 				out.notes.push_back(std::string(f.engine) + ": its starting building is not loaded");
 		}
+		// (R6.7) the secret protocols (tools/sage/layout.py PlayerTemplate): +60 SpellBookMP (GameObjectWeakRef: the object
+		// that holds the player's powers), +96 DefaultTech (the faction's own protocol), +100 PlayerTechUpgradeBinding
+		// (Binding list at +4 of {TechDependency, UpgradeToGrant}: the upgrades that come with a protocol), +104
+		// TechRankPointsPerSecond, +108 InitialTechPoints (the protocol points at the start), +112 RedAlertTemplate (a
+		// pointer to its hash: the threat)
+		if (pt->size >= 188)
+		{
+			if (type == PT_PLAYABLE && !firstPlayable)
+				firstPlayable = pt;
+			const std::string own = techName(refId(*pt, 96, "PlayerTech"));
+			if (!own.empty())
+				s += "  IntrinsicSciences = " + own + "\n";
+			char buf[96];
+			if (pt->u32(108))
+			{
+				snprintf(buf, sizeof(buf), "  IntrinsicSciencePurchasePoints = %u\n", pt->u32(108));
+				s += buf;
+			}
+			if (pt->u32(104))
+			{
+				snprintf(buf, sizeof(buf), "  RA3TechPointsPerSecond = %u\n", pt->u32(104));
+				s += buf;
+			}
+			if (const uint32_t book = pt->u32(60))
+			{
+				if (const Asset *go = find ? find("GameObject", book) : nullptr)
+				{
+					s += std::string("  RA3SpellBook = ") + go->instanceName() + "\n";
+					if (std::find(out.spellBooks.begin(), out.spellBooks.end(), go->instanceName()) == out.spellBooks.end())
+						out.spellBooks.push_back(go->instanceName());
+				}
+				else
+					out.notes.push_back(std::string(f.engine) + ": its spell book is not loaded");
+			}
+			if (const Asset *bind = db.find(hash("PlayerTechUpgradeBinding"), refId(*pt, 100, "PlayerTechUpgradeBinding")))
+				for (uint32_t b : listItems(*bind, 4, 8))
+				{
+					const std::string tech = techName(refId(*bind, b, "PlayerTech"));
+					const Asset *up = find ? find("UpgradeTemplate", refId(*bind, b + 4, "UpgradeTemplate")) : nullptr;
+					if (tech.empty() || !up)
+						out.notes.push_back(std::string(f.engine) + ": a protocol's upgrade is not loaded");
+					else
+						s += "  RA3TechUpgrade = " + tech + " RA3_" + up->instanceName() + "\n";
+				}
+			// RedAlertTemplate (tools/sage/layout.py RedAlertTemplate): +4 OrangeAreaThreatThreshold, +8 RedAreaThreatThreshold,
+			// +12 MaxAllowedThreat, +16 KillThreatMultiplier, +20 DeathThreatMultiplier, +24..+32 the decays a second
+			// (yellow, orange, red), +60..+68 the tech point multipliers
+			if (const void *p = pt->pointer(112))
+			{
+				uint32_t h;
+				memcpy(&h, p, 4);
+				const Asset *ra = db.find(hash("RedAlertTemplate"), h);
+				if (ra && ra->data && ra->size >= 72)
+				{
+					auto fl = [ra](uint32_t off) { float v; memcpy(&v, ra->data + off, 4); return v; };
+					char t[256];
+					snprintf(t, sizeof(t), "  RA3Threat = %u %u %u %g %g %u %u %u %g %g %g\n", ra->u32(4), ra->u32(8), ra->u32(12),
+					         fl(16), fl(20), ra->u32(24), ra->u32(28), ra->u32(32), fl(60), fl(64), fl(68));
+					s += t;
+				}
+				else
+					out.notes.push_back(std::string(f.engine) + ": its RedAlertTemplate is not loaded");
+			}
+		}
 		s += "End\n\n";
 		out.playerTemplates += s;
+	}
+
+	// --- (R6.7) the ranks: the first playable faction's TechRank (+168, PlayerTechRankRefs; tools/sage/layout.py
+	// PlayerTechRank: +4 ExperiencePointsToNextRank, +8 TechPointsGranted, +12 TechGranted list): the rank points they
+	// need (added up), the protocol points and protocols they give
+	if (firstPlayable)
+	{
+		uint32_t needed = 0;
+		int rank = 0;
+		for (uint32_t off : listItems(*firstPlayable, 168, 4))
+		{
+			const Asset *r = db.find(hash("PlayerTechRank"), refId(*firstPlayable, off, "PlayerTechRank"));
+			if (!r || !r->data || r->size < 20)
+			{
+				out.notes.push_back("a TechRank is not loaded");
+				break;
+			}
+			std::string granted;
+			for (uint32_t g : listItems(*r, 12, 4))
+			{
+				const std::string n = techName(refId(*r, g, "PlayerTech"));
+				if (!n.empty())
+					granted += " " + n;
+			}
+			char buf[160];
+			snprintf(buf, sizeof(buf), "Rank %d\n  SkillPointsNeeded = %u\n", ++rank, needed);
+			std::string block = buf;
+			if (!granted.empty())
+				block += "  SciencesGranted =" + granted + "\n";
+			snprintf(buf, sizeof(buf), "  SciencePurchasePointsGranted = %u\nEnd\n\n", r->u32(8));
+			block += buf;
+			out.ranks += block;
+			needed += r->u32(4);
+		}
 	}
 
 	// --- colours: MultiplayerColor: +4 RGBColor, +8 RGBColorT, +12 RGBNightColor, +16 TooltipName

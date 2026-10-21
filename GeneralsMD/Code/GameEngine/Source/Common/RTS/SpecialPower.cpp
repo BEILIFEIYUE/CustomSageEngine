@@ -34,6 +34,7 @@
 #include "Common/Player.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
+#include "Common/ThingFactory.h"
 #include "GameLogic/Object.h"
 #include "Common/BitFlagsIO.h"
 
@@ -205,6 +206,8 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "ShortcutPower",						INI::parseBool,										nullptr, offsetof( SpecialPowerTemplate, m_shortcutPower ) },
 	{ "AcademyClassify",					INI::parseIndexList,			TheAcademyClassificationTypeNames, offsetof( SpecialPowerTemplate, m_academyClassificationType ) },
 	{ "RA3Money",									INI::parseInt,										nullptr,	offsetof( SpecialPowerTemplate, m_ra3Money ) },
+	{ "RA3ForbiddenSciences",			INI::parseScienceVector,					nullptr,	offsetof( SpecialPowerTemplate, m_ra3ForbiddenSciences ) },
+	{ "RA3RequiredObjects",				INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3RequiredObjects ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -348,6 +351,29 @@ Bool SpecialPowerStore::canUseSpecialPower( Object *obj, const SpecialPowerTempl
 		if( player->hasScience( requiredScience ) == FALSE )
 			return FALSE;
 
+	}
+
+	// OpenCNC (Red Alert 3, R6.7): not once a higher rank of the protocol is bought; only with the objects it needs (the
+	// faction's construction yard), finished
+	if( !specialPowerTemplate->getRA3ForbiddenSciences().empty() || !specialPowerTemplate->getRA3RequiredObjects().empty() )
+	{
+		Player *player = obj->getControllingPlayer();
+		if( player == nullptr )
+			return FALSE;
+		for( ScienceVec::const_iterator it = specialPowerTemplate->getRA3ForbiddenSciences().begin();
+				 it != specialPowerTemplate->getRA3ForbiddenSciences().end(); ++it )
+			if( player->hasScience( *it ) )
+				return FALSE;
+		for( std::vector<AsciiString>::const_iterator it = specialPowerTemplate->getRA3RequiredObjects().begin();
+				 it != specialPowerTemplate->getRA3RequiredObjects().end(); ++it )
+		{
+			const ThingTemplate *tt = TheThingFactory->findTemplate( *it, FALSE );
+			Int count = 0;
+			if( tt )
+				player->countObjectsByThingTemplate( 1, &tt, TRUE, &count, TRUE );
+			if( count == 0 )
+				return FALSE;
+		}
 	}
 
 

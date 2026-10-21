@@ -1,0 +1,95 @@
+# Secret protocols (R6.7 (1)): the protocol points and the protocol tree. Every PlayerTech is the engine's science
+# RA3_<PlayerTech> (SciencePurchasePointCost = TechPointsRequired; PrerequisiteSciences = TechDependency, all of them);
+# the ranks are the PlayerTemplate's TechRank (360 rank points each; ranks 2..10 give a protocol point and
+# PlayerTech_Generic_Rank_<n>, which the higher tiers need). A player starts at rank 1 with its faction's protocol
+# (DefaultTech) and one point (InitialTechPoints). Rank points come every second (TechRankPointsPerSecond 1) times the
+# threat level's multiplier (RedAlertTemplate BaseRedAlert: 1; 1.5 from 12500; 2 from 37500, at most 50000): a kill adds
+# 0.75 x what the victim cost to the killer's threat, 3 x to the loser's; it goes away by 50 / 150 / 300 a second. A
+# protocol's upgrades come with it (PlayerTechUpgradeBinding). The spell book (PlayerSpellBook, one per player, at its
+# start position, cannot be selected or hurt) holds the powers: a power needs its protocol (RequiredPlayerTech), not a
+# higher rank of it (ForbiddenPlayerTech), and the faction's construction yard (GameDependency).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Japan
+0: anchor at 1520 1980
+# the start: rank 1, one point, the faction's protocol and the first rank's
+5: expect rank = 1
+5: expect protocolpoints = 1
+5: expect protocol PlayerTech_Soviet
+5: expect protocol PlayerTech_Generic_Rank_1
+5: expect noprotocol PlayerTech_Japan
+5: expect protocol PlayerTech_Japan enemy
+5: expect spellbook here
+5: expect enemyspellbook here
+5: expect spellbook status UNSELECTABLE
+5: expect objects SovietConstructionYard >= 0
+5: expect objects JapanConstructionYard >= 0
+# a tier 1 protocol and its upgrade (Crush Puppies: Upgrade_SovietCrushPuppiesPower)
+10: protocol PlayerTech_Soviet_CrushPuppies
+11: expect protocol PlayerTech_Soviet_CrushPuppies
+11: expect protocolpoints = 0
+11: expect spellbook upgraded RA3_Upgrade_SovietCrushPuppiesPower
+# no point left for another one; a tier 2 one needs rank 2
+12: protocol PlayerTech_Soviet_TerrorDroneEggs
+12: protocol PlayerTech_Soviet_IrradiateTarget
+13: expect noprotocol PlayerTech_Soviet_TerrorDroneEggs
+13: expect noprotocol PlayerTech_Soviet_IrradiateTarget
+13: expect spellbook cannotuse RA3_SpecialPower_IrradiateTarget
+# a rank point a second (from the first second)
+600: expect rankpoints = 20
+600: expect rank = 1
+# rank 2: a point, PlayerTech_Generic_Rank_2
+610: rankpoints 360
+611: expect rank = 2
+611: expect protocolpoints = 1
+611: expect protocol PlayerTech_Generic_Rank_2
+# the power: with its protocol (and the construction yard)
+615: protocol PlayerTech_Soviet_IrradiateTarget
+616: expect protocol PlayerTech_Soviet_IrradiateTarget
+616: expect protocolpoints = 0
+616: expect spellbook canuse RA3_SpecialPower_IrradiateTarget
+# the enemy (Japan): Enhanced Kamikaze (its upgrade), ranks 2 and 3, Point Defense Drones, Emperor's Rage 1
+20: protocol PlayerTech_Japan_EnhancedKamikaze enemy
+21: expect protocol PlayerTech_Japan_EnhancedKamikaze enemy
+21: expect enemyspellbook upgraded RA3_Upgrade_JapanEnhancedKamikaze
+620: rankpoints 720 enemy
+621: expect rank enemy = 3
+621: expect protocolpoints enemy = 2
+622: protocol PlayerTech_Japan_PointDefenseDrones enemy
+623: protocol PlayerTech_Japan_EmperorsRage_Rank1 enemy
+624: expect protocol PlayerTech_Japan_EmperorsRage_Rank1 enemy
+624: expect enemyspellbook canuse RA3_SpecialPowerJapanEmperorsResolve_L1
+624: expect enemyspellbook cannotuse RA3_SpecialPowerJapanEmperorsResolve_L2
+# rank 4: Emperor's Rage 2 takes the place of 1 (ForbiddenPlayerTech)
+630: rankpoints 360 enemy
+631: expect rank enemy = 4
+632: protocol PlayerTech_Japan_EmperorsRage_Rank2 enemy
+633: expect enemyspellbook cannotuse RA3_SpecialPowerJapanEmperorsResolve_L1
+633: expect enemyspellbook canuse RA3_SpecialPowerJapanEmperorsResolve_L2
+# the threat: orange from 12500 (rank points 1.5 a second), going away by 150 a second; yellow below it (50 a second)
+700: threat 12800
+701: expect threatlevel = 1
+701: expect threat = 12800
+775: expect threat = 12500
+775: expect threatlevel = 1
+800: expect threatlevel = 0
+800: expect threat = 12350
+# red from 37500 (at most 50000): rank points 2 a second; the enemy's 1 (no threat)
+810: threat 60000
+811: expect threat = 50000
+811: mark rankpoints
+811: mark rankpoints enemy
+1111: expect threatlevel = 2
+1111: expect rankpointsgained = 20
+1111: expect rankpointsgained enemy = 10
+# a kill: the killer's threat 0.75 x what the victim cost, the loser's 3 x (the Tsunami tank: 1000)
+1200: threat 0
+1200: threat 0 enemy
+1200: spawn gt me SovietAntiVehicleVehicleTech1 near start 300 300 facing 0
+1200: spawn et enemy JapanAntiVehicleVehicleTech1 near start 400 300 facing 180
+1205: et health 1
+1206: gt fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon et
+1215: expect et dead
+1215: expect threat = 750
+1215: expect threat enemy = 3000
+1250: quit

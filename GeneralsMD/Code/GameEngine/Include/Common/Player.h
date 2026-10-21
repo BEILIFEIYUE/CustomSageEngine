@@ -704,6 +704,17 @@ public:
 	void setSkillPointsModifier(Real expMod) { m_skillPointsModifier = expMod; }
 	Real getSkillPointsModifier() const { return m_skillPointsModifier; }
 
+	/// OpenCNC (Red Alert 3, R6.7): the secret protocols. The threat (fights add to it, it goes away by the second), its
+	/// level (0 yellow, 1 orange, 2 red: the rank points come faster), the object that holds the player's powers
+	Real getRA3Threat() const { return m_ra3Threat; }
+	Int getRA3ThreatLevel() const;
+	void addRA3Threat(Real amount);
+	void setRA3Threat(Real threat) { m_ra3Threat = threat; }
+	ObjectID getRA3SpellBook() const { return m_ra3SpellBook; }
+	void setRA3SpellBook(ObjectID id) { m_ra3SpellBook = id; }
+	/// (every frame) the rank points of the second, the threat going away
+	void updateRA3Protocols();
+
 	/// reset the sciences to just the intrinsic ones from the playertemplate, if any.
 	void resetSciences();
 
@@ -794,6 +805,9 @@ private:
 	Bool									m_observer;
 	Bool									m_isPreorder;
 	Real									m_skillPointsModifier;	///< Multiplied by skill points before they are applied
+	Real									m_ra3Threat;						///< (SAVE) OpenCNC (Red Alert 3): getRA3Threat
+	Real									m_ra3RankPointCarry;		///< (SAVE) OpenCNC (Red Alert 3): the part of a rank point not given yet
+	ObjectID							m_ra3SpellBook;					///< (SAVE) OpenCNC (Red Alert 3): getRA3SpellBook
 
 	Bool									m_listInScoreScreen;	///< should this player be listed in the score screen or not.
 	Bool									m_unitsShouldHunt;

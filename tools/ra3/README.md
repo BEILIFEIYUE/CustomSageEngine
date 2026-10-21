@@ -73,6 +73,22 @@
   - 盟军工程师的医疗帐篷（开关打开时）每秒治疗 100 以内己方受伤步兵 10% 的血。
 - 场景 `recall.txt`（R6.6（四））：回机场。飞机的返回按钮（`ReturnToProducerSpecialPower`：飞回自己的停机坪降落，一段时间内加速 `AttributeModifier_ReturnToBase`），机场的召回（`RecallUnitsSpecialPower`：它造的飞机全部飞回来）。
 - 场景 `airtransport.txt`（R6.6（四））：运输直升机的乘客。双刃直升机（AI 的 `TransportHelicopterAIStateMachine`）有步兵要上来时就地降落，都上来后再起飞；在空中命令放下乘客时先降落，乘客下去后再起飞。
+- 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
+  - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
+  - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。
+  - 军衔点每秒 1 点（`TechRankPointsPerSecond`），乘威胁等级的倍数（`RedAlertTemplate` 的 `BaseRedAlert`：黄 1、12500 起橙 1.5、37500 起红 2，最多 50000）。击杀给击杀方加对象造价 ×0.75 的威胁，给损失方加 ×3；威胁每秒在黄、橙、红时分别减 50、150、300。击杀本身不给军衔点。
+  - 协议附带的升级（`PlayerTechUpgradeBinding`，如压路机 `Upgrade_SovietCrushPuppiesPower`）买下时给玩家。
+  - 每个玩家开局在出生点有一本法术书（`PlayerSpellBook`，选不中、打不坏），玩家技能在它身上：要有对应协议（`RequiredPlayerTech`），买了更高级的同名协议后不能用（`ForbiddenPlayerTech`），要有本阵营的建造场（`GameDependency`）。
+  - 场景开头的 `faction: <我方> <敌方>` 指定阵营（`Allies`、`Soviet`、`Japan`），不写为随机。
+  - 场景命令：
+    - `protocol <PlayerTech> [enemy]`：像玩家一样购买（点数、前置都要满足，否则日志说明原因）；
+    - `rankpoints <点数> [enemy]`：加军衔点；
+    - `threat <值> [enemy]`：设威胁（不超过上限）；
+    - `mark rankpoints [enemy]`：之后的 `expect rankpointsgained` 从这里算起。
+  - 场景检查：
+    - `expect protocol | noprotocol <PlayerTech> [enemy]`；
+    - `expect rank | protocolpoints | rankpoints | rankpointsgained | threat | threatlevel [enemy] <比较> <值>`（威胁等级 0 黄、1 橙、2 红）；
+    - `expect <单位> canuse | cannotuse <RA3_技能>`：现在能不能用（协议、建造场等条件）。单位名 `spellbook`、`enemyspellbook` 是双方的法术书。
 - 场景 `tech.txt`（R6.5（一））：升级研究和科技等级。
   - 盟军建造场研究安全许可（15 秒、1500，占用主建筑队列），完成后交给 600 范围内（正方形）的工厂（`TechUpgrade`），之后建成的工厂从附近的建造场拿到（`TechUpgradeReceiver`）；建造场换成二级命令集（`CommandSetUpgrade`）。
   - 帝国兵营研究自己的科技（30 秒、500），之后能造忍者。

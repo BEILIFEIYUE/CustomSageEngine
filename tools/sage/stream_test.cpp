@@ -232,8 +232,9 @@ int main(int argc, char **argv)
 				bad++;
 		}
 	printf("ids that do not match the hash of their name: %zu\n", bad);
+	// (ALLTYPES=1: every type, not only those with 100 assets or more)
 	for (auto &t : st.perType)
-		if (t.second >= 100)
+		if (t.second >= 100 || getenv("ALLTYPES"))
 			printf("%7zu  %s\n", t.second, t.first.c_str());
 	for (const char *probe : {"GameObject:Nicky", "GameObject:SovietConstructionYard", "GameObject:AlliedAntiVehicleVehicleTech1"})
 	{

@@ -117,11 +117,40 @@
 		{ "MedallionRegular",						INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_strMedallionNormal ) },
 		{ "MedallionHilite",						INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_strMedallionHilite ) },
 		{ "MedallionSelect",						INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_strMedallionSelected ) },
+		// OpenCNC (Red Alert 3, R6.7): the secret protocols (made from its PlayerTemplate, Common/SageGameData.h)
+		{ "RA3TechPointsPerSecond",			INI::parseInt,									nullptr, offsetof( PlayerTemplate, m_ra3TechPointsPerSecond ) },
+		{ "RA3SpellBook",								INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_ra3SpellBook ) },
+		{ "RA3TechUpgrade",							PlayerTemplate::parseRA3TechUpgrade,	nullptr, 0 },
+		{ "RA3Threat",									PlayerTemplate::parseRA3Threat,				nullptr, 0 },
 
 		{ nullptr,											nullptr,																				nullptr, 0 },
 	};
 
 	return TheFieldParseTable;
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.7): RA3TechUpgrade = <science> <upgrade> (the upgrade by name: the upgrades are defined later)
+/*static*/ void PlayerTemplate::parseRA3TechUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	PlayerTemplate* self = (PlayerTemplate*)instance;
+	RA3TechUpgrade t;
+	t.science = INI::scanScience( ini->getNextToken() );
+	t.upgrade = ini->getNextToken();
+	self->m_ra3TechUpgrades.push_back( t );
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.7): RA3Threat = <orange> <red> <max> <kill> <death> <decay yellow> <decay orange> <decay red>
+// <points yellow> <points orange> <points red>
+/*static*/ void PlayerTemplate::parseRA3Threat( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	PlayerTemplate* self = (PlayerTemplate*)instance;
+	RA3Threat &t = self->m_ra3Threat;
+	Real *values[] = { &t.orange, &t.red, &t.max, &t.kill, &t.death, &t.decay[0], &t.decay[1], &t.decay[2],
+		&t.techPoints[0], &t.techPoints[1], &t.techPoints[2] };
+	for (Real *v : values)
+		*v = INI::scanReal( ini->getNextToken() );
 }
 
 AsciiString PlayerTemplate::getStartingUnit( Int i ) const
@@ -195,7 +224,8 @@ PlayerTemplate::PlayerTemplate() :
 	m_playableSide(false),
   m_oldFaction(false),
 	m_intrinsicSPP(0),
-	m_specialPowerShortcutButtonCount(0)
+	m_specialPowerShortcutButtonCount(0),
+	m_ra3TechPointsPerSecond(0)
 {
 	m_preferredColor.red = m_preferredColor.green = m_preferredColor.blue = 0.0f;
 	m_beaconTemplate.clear();

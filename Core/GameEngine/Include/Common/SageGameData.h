@@ -70,6 +70,11 @@ struct GameDataIni
 		float sellPercentage = 0;           ///< a fraction (0.5: 50%)
 	} unitAI;
 	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
+	/// (R6.7) the secret protocols: every PlayerTech as a "Science" block (named RA3_<PlayerTech>, the ones it needs first),
+	/// the ranks of the first playable faction's TechRank as "Rank" blocks (the engine's ranks are the same for everyone)
+	std::string sciences;
+	std::string ranks;
+	std::vector<std::string> spellBooks;          ///< GameObjects that hold the players' powers (SpellBookMP)
 	std::vector<std::string> notes;
 };
 

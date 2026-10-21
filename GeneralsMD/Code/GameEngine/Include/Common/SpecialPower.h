@@ -123,6 +123,11 @@ public:
 	Bool isShortcutPower() const { return getFO()->m_shortcutPower; }
 	AcademyClassificationType getAcademyClassificationType() const { return m_academyClassificationType; }
 	Int getRA3Money() const { return getFO()->m_ra3Money; }	///< OpenCNC (Red Alert 3, R5.9): the money it gives when used (< 0: costs; the spy's bribe -1000)
+	/// OpenCNC (Red Alert 3, R6.7): a secret protocol's power is not used once a higher rank of it is bought (ForbiddenPlayerTech)
+	const std::vector<ScienceType> &getRA3ForbiddenSciences() const { return getFO()->m_ra3ForbiddenSciences; }
+	/// OpenCNC (Red Alert 3, R6.7): the objects the player must have to use it, every one (GameDependency's RequiredObject:
+	/// a protocol's power needs the faction's construction yard)
+	const std::vector<AsciiString> &getRA3RequiredObjects() const { return getFO()->m_ra3RequiredObjects; }
 
 private:
 
@@ -145,6 +150,8 @@ private:
 	Bool							m_sharedNSync;				///< If true, this is a special that is shared between all of a player's command centers
 	Bool							m_shortcutPower;		///< Is this shortcut power capable of being fired by the side panel?
 	Int								m_ra3Money;					///< OpenCNC (Red Alert 3): getRA3Money
+	std::vector<ScienceType> m_ra3ForbiddenSciences;	///< OpenCNC (Red Alert 3): getRA3ForbiddenSciences
+	std::vector<AsciiString> m_ra3RequiredObjects;	///< OpenCNC (Red Alert 3): getRA3RequiredObjects
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 

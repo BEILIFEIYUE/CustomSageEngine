@@ -355,6 +355,9 @@ void Player::init(const PlayerTemplate* pt)
 	DEBUG_ASSERTCRASH(m_playerTeamPrototypes.empty(), ("Player::m_playerTeamPrototypes is not empty at game start!"));
 	m_skillPointsModifier = 1.0f;
 	m_attackedFrame = 0;
+	m_ra3Threat = 0;
+	m_ra3RankPointCarry = 0;
+	m_ra3SpellBook = INVALID_ID;
 
 	m_isPreorder = FALSE;
 	m_isPlayerDead = FALSE;
@@ -730,6 +733,58 @@ void Player::update()
 #endif
 
 	m_money.updateIncomeBucket();
+
+	// OpenCNC (Red Alert 3, R6.7): the secret protocols' rank points
+	if (TheGlobalData->m_ra3Only)
+		updateRA3Protocols();
+}
+
+//=============================================================================
+// OpenCNC (Red Alert 3, R6.7): a second's rank points (TechRankPointsPerSecond) times the threat level's multiplier;
+// the threat goes away at its level's rate. Ranks give protocol points and the rank's sciences (Rank.ini made from the
+// PlayerTemplate's TechRank, Common/SageGameData.h)
+void Player::updateRA3Protocols()
+{
+	if (!m_playerTemplate || m_playerTemplate->getRA3TechPointsPerSecond() <= 0 || !isPlayableSide() || isPlayerObserver())
+		return;
+	if (TheGameLogic->getFrame() == 0 || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)
+		return;
+	const PlayerTemplate::RA3Threat &threat = m_playerTemplate->getRA3Threat();
+	const Int level = getRA3ThreatLevel();
+	m_ra3Threat -= threat.decay[level];
+	if (m_ra3Threat < 0)
+		m_ra3Threat = 0;
+	m_ra3RankPointCarry += m_playerTemplate->getRA3TechPointsPerSecond() * threat.techPoints[level];
+	const Int whole = REAL_TO_INT_FLOOR(m_ra3RankPointCarry);
+	if (whole > 0)
+	{
+		m_ra3RankPointCarry -= whole;
+		addSkillPoints(whole);
+	}
+}
+
+//=============================================================================
+Int Player::getRA3ThreatLevel() const
+{
+	if (!m_playerTemplate)
+		return 0;
+	const PlayerTemplate::RA3Threat &threat = m_playerTemplate->getRA3Threat();
+	if (threat.red > 0 && m_ra3Threat >= threat.red)
+		return 2;
+	if (threat.orange > 0 && m_ra3Threat >= threat.orange)
+		return 1;
+	return 0;
+}
+
+//=============================================================================
+void Player::addRA3Threat(Real amount)
+{
+	if (!m_playerTemplate || amount <= 0)
+		return;
+	const Real cap = m_playerTemplate->getRA3Threat().max;
+	m_ra3Threat += amount;
+	if (cap > 0 && m_ra3Threat > cap)
+		m_ra3Threat = cap;
 }
 
 //=============================================================================
@@ -2506,13 +2561,18 @@ Bool Player::hasPrereqsForScience(ScienceType t) const
 /// returns TRUE if the player gained/lost levels as a result.
 Bool Player::addSkillPoints(Int delta)
 {
-	delta = REAL_TO_INT_CEIL(m_skillPointsModifier * INT_TO_REAL(delta));
+	// OpenCNC (Red Alert 3, R6.7): a true ceiling there (REAL_TO_INT_CEIL makes a whole number the next one up: a second's
+	// rank point would count twice); the engine's games keep theirs
+	if (TheGlobalData->m_ra3Only)
+		delta = (Int)ceilf(m_skillPointsModifier * INT_TO_REAL(delta));
+	else
+		delta = REAL_TO_INT_CEIL(m_skillPointsModifier * INT_TO_REAL(delta));
 
 	if( delta == 0 )
 		return false;
 
 	Int levelCap = min( TheGameLogic->getRankLevelLimit(), TheRankInfoStore->getRankLevelCount() );
-	// OpenCNC: no ranks (Red Alert 3 mode has no Rank.ini yet: its players' ranks are R6's), no skill points
+	// OpenCNC: no ranks, no skill points (Red Alert 3 mode: its ranks are made from the PlayerTemplate's TechRank, R6.7)
 	const RankInfo *capInfo = TheRankInfoStore->getRankInfo(levelCap);
 	if( capInfo == nullptr )
 		return false;
@@ -2541,6 +2601,20 @@ Bool Player::addSkillPointsForKill(const Object* killer, const Object* victim)
 	// srj sez: per dustin, no experience (et al) for killing things under construction.
 	if (victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return false;
+
+	// OpenCNC (Red Alert 3, R6.7): a kill gives no rank points, it adds to the threat of both sides (what the object cost,
+	// times KillThreatMultiplier for the killer, DeathThreatMultiplier for the loser): the fights make the rank points
+	// come faster
+	if (TheGlobalData->m_ra3Only)
+	{
+		Player *loser = victim->getControllingPlayer();
+		const Real cost = (Real)victim->getTemplate()->friend_getBuildCost();
+		if (m_playerTemplate)
+			addRA3Threat(cost * m_playerTemplate->getRA3Threat().kill);
+		if (loser && loser->getPlayerTemplate())
+			loser->addRA3Threat(cost * loser->getPlayerTemplate()->getRA3Threat().death);
+		return false;
+	}
 
 	Int victimLevel = victim->getVeterancyLevel();
 	Int skillValue = victim->getTemplate()->getSkillPointValue(victimLevel);
@@ -2615,9 +2689,22 @@ Bool Player::addScience(ScienceType science)
 			}
 		}
 
-		TheControlBar->markUIDirty();// Refresh the UI to show new cameos, etc
+		if (TheControlBar)
+			TheControlBar->markUIDirty();// Refresh the UI to show new cameos, etc
 
 	}
+
+	// OpenCNC (Red Alert 3, R6.7): the upgrades that come with a protocol (PlayerTechUpgradeBinding)
+	if (m_playerTemplate && TheUpgradeCenter)
+		for (const PlayerTemplate::RA3TechUpgrade &b : m_playerTemplate->getRA3TechUpgrades())
+			if (b.science == science)
+			{
+				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(b.upgrade);
+				if (u && u->getUpgradeType() == UPGRADE_TYPE_PLAYER)
+					addUpgrade(u, UPGRADE_STATUS_COMPLETE);
+				else
+					DEBUG_LOG(("protocol %s: no player upgrade %s", TheScienceStore->getInternalNameForScience(science).str(), b.upgrade.str()));
+			}
 
 	// notify the script engine
 	TheScriptEngine->notifyOfAcquiredScience(getPlayerIndex(), science);
@@ -4057,8 +4144,8 @@ void Player::crc( Xfer *xfer )
 void Player::xfer( Xfer *xfer )
 {
 
-	// version
-	const XferVersion currentVersion = 8;
+	// version (OpenCNC: 9 in Red Alert 3 mode, R6.7: the secret protocols' threat; the engine's games stay at 8)
+	const XferVersion currentVersion = TheGlobalData->m_ra3Only ? 9 : 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4591,6 +4678,14 @@ void Player::xfer( Xfer *xfer )
 	}
 	else
 		m_unitsShouldHunt = FALSE;
+
+	// OpenCNC (Red Alert 3, R6.7)
+	if (version >= 9)
+	{
+		xfer->xferReal(&m_ra3Threat);
+		xfer->xferReal(&m_ra3RankPointCarry);
+		xfer->xferObjectID(&m_ra3SpellBook);
+	}
 
 }
 

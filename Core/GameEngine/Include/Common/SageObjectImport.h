@@ -111,6 +111,9 @@ struct ImportOptions
 	std::function<bool(const char *)> knowsModelCondition;
 	/// every asset of a type (R5.7: the ExperienceLevelTemplates that name an object); nullptr = none
 	std::function<std::vector<const Asset *>(const char *type)> all;
+	/// whether the engine has a science of that name (R6.7: a secret protocol, RA3_<PlayerTech>, that a player power
+	/// needs); nullptr = none (the powers then need no protocol)
+	std::function<bool(const char *)> knowsScience;
 	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes)
 	std::string prefix = "RA3_";
 };
