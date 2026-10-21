@@ -113,6 +113,7 @@ struct ImportResult
 	std::string fxListIni;          ///< "FXList ..." blocks: Red Alert 3 FXLists, played by RA3FXList nuggets
 	std::string upgradeIni;         ///< "Upgrade ..." blocks: the upgrades its modules wait for (R5.7)
 	std::string specialPowerIni;    ///< "SpecialPower ..." blocks: its abilities' templates (R5.9)
+	std::string commandIni;         ///< "CommandButton ..." and "CommandSet ..." blocks (R6.3), after the objects they name
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
 	std::vector<std::string> notes;
 	bool ok = false;

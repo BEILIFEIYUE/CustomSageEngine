@@ -38,6 +38,8 @@ ENUMS = [
     ('FireWeaponFlags', 'FireWeaponFlagsBitFlags'),
     ('WhereToFire', 'WhereToFireType'),
     ('WeaponCollide', 'WeaponCollideBitFlags'),
+    ('LogicCommandType', 'LogicCommandType'),
+    ('ProductionQueueType', 'ProductionQueueType'),
 ]
 
 

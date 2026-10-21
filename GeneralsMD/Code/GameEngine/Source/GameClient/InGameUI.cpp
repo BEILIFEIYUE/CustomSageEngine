@@ -31,6 +31,7 @@
 
 #define DEFINE_SHADOW_NAMES
 
+#include "Common/RA3Game.h"
 #include "Common/ActionManager.h"
 #include "Common/FramePacer.h"
 #include "Common/GameAudio.h"
@@ -6041,6 +6042,8 @@ void InGameUI::recreateControlBar()
 	delete TheControlBar;
 	TheControlBar = NEW ControlBar;
 	TheControlBar->init();
+	// OpenCNC (Red Alert 3, R6.3): the imported objects' command sets again
+	RA3Game::importCommands(true);
 }
 
 void InGameUI::refreshCustomUiResources()

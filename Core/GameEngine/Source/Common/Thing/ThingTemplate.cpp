@@ -681,6 +681,18 @@ static void parsePrerequisiteScience( INI* ini, void *instance, void * /*store*/
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, R6.3): "Upgrade = <player upgrade>": the player must have it (GameDependency NeededUpgrade)
+static void parsePrerequisiteUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
+
+	ProductionPrerequisite prereq;
+	prereq.addUpgradePrereq(AsciiString(ini->getNextToken()));
+
+	v->push_back(prereq);
+}
+
+//-------------------------------------------------------------------------------------------------
 void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, const void* userData )
 {
 	ThingTemplate* self = (ThingTemplate*)instance;
@@ -689,6 +701,7 @@ void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, c
 	{
 		{ "Object", parsePrerequisiteUnit, nullptr, 0 },
 		{ "Science", parsePrerequisiteScience,	nullptr, 0 },
+		{ "Upgrade", parsePrerequisiteUpgrade,	nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

@@ -1523,6 +1523,41 @@ static const EnumName WeaponCollideNames[] = {
 };
 static const unsigned WeaponCollideWords = 1;
 
+// LogicCommandType (enum)
+static const EnumName LogicCommandTypeNames[] = {
+	{0, "NONE"},
+	{1, "SPECIAL_POWER"},
+	{2, "STOP"},
+	{3, "OBJECT_UPGRADE"},
+	{4, "PLAYER_UPGRADE"},
+	{5, "DOZER_CONSTRUCT"},
+	{6, "UNIT_BUILD"},
+	{7, "EVACUATE"},
+	{8, "EXIT_CONTAINER"},
+	{9, "SET_STANCE"},
+	{10, "ATTACK_MOVE"},
+	{11, "CANCEL_UNIT_BUILD"},
+	{12, "CANCEL_UPGRADE"},
+	{13, "CONSTRUCTION_YARD_CONSTRUCT"},
+	{14, "HORDE_TOGGLE_FORMATION"},
+	{15, "GARRISON_BUILDING"},
+	{16, "COLLECT"},
+	{0, nullptr},
+};
+
+// ProductionQueueType (enum)
+static const EnumName ProductionQueueTypeNames[] = {
+	{-1, "INVALID"},
+	{0, "MAIN_STRUCTURE"},
+	{1, "OTHER_STRUCTURE"},
+	{2, "INFANTRY"},
+	{3, "VEHICLE"},
+	{4, "AIRCRAFT"},
+	{5, "UPGRADE"},
+	{6, "WATERCRAFT"},
+	{0, nullptr},
+};
+
 inline const char *enumName(const EnumName *table, int value)
 {
 	for (; table->name; ++table)

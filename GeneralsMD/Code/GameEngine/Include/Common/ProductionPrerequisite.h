@@ -69,6 +69,8 @@ public:
 	void addSciencePrereq( ScienceType science ) { m_prereqSciences.push_back(science); }
 
 	void resetUnits() { m_prereqUnits.clear(); }
+	/// OpenCNC (Red Alert 3, R6.3): a player upgrade it needs (GameDependency NeededUpgrade), by name
+	void addUpgradePrereq( AsciiString upgrade ) { m_prereqUpgrades.push_back(upgrade); }
 	void addUnitPrereq( AsciiString units, Bool orUnitWithPrevious );
 	void addUnitPrereq( const std::vector<AsciiString>& units );
 
@@ -112,9 +114,13 @@ private:
 
 	enum { MAX_PREREQ = 32 };
 	Int calcNumPrereqUnitsOwned(const Player *player, Int counts[MAX_PREREQ]) const;
+	/// the template of the i-th unit; one loaded after the template that names it (Red Alert 3's objects, imported
+	/// while the game runs: resolveNames is not called for them) is found by its name now
+	const ThingTemplate *unitAt(size_t i) const;
 
 	std::vector<PrereqUnitRec>	m_prereqUnits;
 	ScienceVec									m_prereqSciences;
+	std::vector<AsciiString>		m_prereqUpgrades;		///< (OpenCNC) player upgrades it needs
 };
 
 //-----------------------------------------------------------------------------

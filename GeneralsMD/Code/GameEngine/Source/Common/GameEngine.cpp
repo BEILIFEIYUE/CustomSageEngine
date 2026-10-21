@@ -645,6 +645,8 @@ void GameEngine::init()
 		// modules wait for upgrades the import defines, R5.7)
 		RA3Game::importObjects();
 		initSubsystem(TheGameClient,"TheGameClient", createGameClient(), nullptr);
+		// (R6.3: the command sets of the objects imported above, now that the control bar is there)
+		RA3Game::importCommands();
 
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////

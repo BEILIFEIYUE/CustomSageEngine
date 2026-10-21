@@ -48,6 +48,7 @@
 #include "Common/Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
 #include "GameLogic/Object.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameText.h"
@@ -69,6 +70,7 @@ void ProductionPrerequisite::init()
 {
 	m_prereqUnits.clear();
 	m_prereqSciences.clear();
+	m_prereqUpgrades.clear();
 
 }
 
@@ -100,6 +102,13 @@ void ProductionPrerequisite::resolveNames()
 }
 
 //-----------------------------------------------------------------------------
+const ThingTemplate *ProductionPrerequisite::unitAt(size_t i) const
+{
+	const PrereqUnitRec &r = m_prereqUnits[i];
+	return r.unit ? r.unit : (r.name.isNotEmpty() ? TheThingFactory->findTemplate(r.name) : nullptr);
+}
+
+//-----------------------------------------------------------------------------
 Int ProductionPrerequisite::calcNumPrereqUnitsOwned(const Player *player, Int counts[MAX_PREREQ]) const
 {
 	const ThingTemplate *tmpls[MAX_PREREQ];
@@ -107,7 +116,7 @@ Int ProductionPrerequisite::calcNumPrereqUnitsOwned(const Player *player, Int co
 	if (cnt > MAX_PREREQ)
 		cnt = MAX_PREREQ;
 	for (int i = 0; i < cnt; i++)
-		tmpls[i] = m_prereqUnits[i].unit;
+		tmpls[i] = unitAt(i);
 	player->countObjectsByThingTemplate(cnt, tmpls, false, counts);
 	return cnt;
 }
@@ -122,7 +131,7 @@ Int ProductionPrerequisite::getAllPossibleBuildFacilityTemplates(const ThingTemp
 			break;
 		if (count >= maxtmpls)
 			break;
-		tmpls[count++] = m_prereqUnits[i].unit;
+		tmpls[count++] = unitAt(i);
 	}
 	return count;
 }
@@ -140,7 +149,7 @@ const ThingTemplate *ProductionPrerequisite::getExistingBuildFacilityTemplate( c
 			if (i > 0 && !(m_prereqUnits[i].flags & UNIT_OR_WITH_PREV))
 				break;
 			if (ownCount[i])
-				return m_prereqUnits[i].unit;
+				return unitAt(i);
 		}
 	}
 	return nullptr;
@@ -158,6 +167,14 @@ Bool ProductionPrerequisite::isSatisfied(const Player *player) const
 	for (i = 0; i < m_prereqSciences.size(); i++)
 	{
 		if (!player->hasScience(m_prereqSciences[i]))
+			return false;
+	}
+
+	// OpenCNC (Red Alert 3): and every player upgrade it needs
+	for (size_t u = 0; u < m_prereqUpgrades.size(); ++u)
+	{
+		const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgrade(m_prereqUpgrades[u]);
+		if (!upgrade || !player->hasUpgradeComplete(upgrade))
 			return false;
 	}
 
@@ -263,7 +280,7 @@ UnicodeString ProductionPrerequisite::getRequiresList(const Player *player) cons
 
 			if(orRequirements[i])
 			{
-				unit = m_prereqUnits[i-1].unit;
+				unit = unitAt(i-1);
 				unitName = unit->getDisplayName();
 				unitName.concat( L" " );
 				unitName.concat(TheGameText->fetch("CONTROLBAR:OrRequirement", nullptr));
@@ -272,7 +289,7 @@ UnicodeString ProductionPrerequisite::getRequiresList(const Player *player) cons
 			}
 
 			// get the requirement and then its name
-			unit = m_prereqUnits[i].unit;
+			unit = unitAt(i);
 			unitName = unit->getDisplayName();
 
 			// gets command button, and then modifies unitName

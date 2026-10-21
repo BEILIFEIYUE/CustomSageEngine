@@ -342,6 +342,18 @@ private:
 	std::string objectFilter(const TokenObject &f);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string fxList(const Asset &fx);
+	std::string commandSet(const Asset &cs);
+	/// (R6.3) the asset a reference slot names (a strong reference: an index into the asset's references; a weak one:
+	/// the name hash), loaded or not
+	const Asset *refAt(const Asset &a, uint32_t slot, const char *type)
+	{
+		if (!a.data || slot + 4 > a.size || !opt.find)
+			return nullptr;
+		const uint32_t v = a.u32(slot);
+		if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash(type))
+			return opt.find(type, a.refs[v - 1].instanceId);
+		return v ? opt.find(type, v) : nullptr;
+	}
 	std::string projectile(const Asset &go);
 	float projectileSpeed(const Asset &go, float distance = 300.0f);
 	std::string kindOf(const TokenObject &t, bool *vehicle = nullptr, bool *infantry = nullptr, bool *structure = nullptr);
@@ -1104,6 +1116,49 @@ std::string Importer::nuggetFilter(const TokenObject &n)
 		if (flagSet(forbid, e->value))
 			s += std::string(s.empty() ? "ALL" : "") + " -STATUS:" + e->name;
 	return s;
+}
+
+/// (R6.3) a Red Alert 3 LogicCommandSet as the engine's CommandSet (named RA3CS_<name>): its UNIT_BUILD commands (a
+/// factory's units, imported too) as CommandButtons (RA3CB_<command>); the others (construction, upgrades,
+/// abilities, stances...): later (R6.4, R6.5, R6.7). "Xml" types (tools/sage/layout.py): LogicCommandSet +4 Cmd
+/// ({count, offset of the array of references}); LogicCommand +4 Type, +20 Object (offset of a reference)
+std::string Importer::commandSet(const Asset &cs)
+{
+	const std::string name = "RA3CS_" + std::string(cs.instanceName());
+	if (done.count("C:" + name))
+		return name;
+	done.insert("C:" + name);
+	if (!cs.data || cs.size < 12)
+		return std::string();
+	const int UNIT_BUILD = enumValue(LogicCommandTypeNames, "UNIT_BUILD");
+	const uint32_t count = cs.u32(4), list = cs.u32(8);
+	std::string set, buttons;
+	int slot = 0;
+	for (uint32_t k = 0; k < count && list && list + 4 * k + 4 <= cs.size; ++k)
+	{
+		const Asset *cmd = refAt(cs, list + 4 * k, "LogicCommand");
+		if (!cmd || !cmd->data || cmd->size < 28)
+			continue;
+		++slot;   // (the slot it has in Red Alert 3's set, used or not)
+		if ((int)cmd->u32(4) != UNIT_BUILD)
+			continue;
+		const uint32_t objSlot = cmd->u32(20);
+		const Asset *what = objSlot ? refAt(*cmd, objSlot, "GameObject") : nullptr;
+		if (!what)
+			continue;
+		const std::string button = "RA3CB_" + std::string(cmd->instanceName());
+		const std::string unit = createdObject(*what);
+		if (!done.count("B:" + button))
+		{
+			done.insert("B:" + button);
+			buttons += "CommandButton " + button + "\n  Command = UNIT_BUILD\n  Object = " + unit + "\nEnd\n\n";
+		}
+		set += "  " + std::to_string(slot) + " = " + button + "\n";
+	}
+	if (set.empty())
+		return std::string();
+	res.commandIni += buttons + "CommandSet " + name + "\n" + set + "End\n\n";
+	return name;
 }
 
 /// a Red Alert 3 FXList as an engine FXList with one RA3FXList nugget: the Red Alert 3 effects code
@@ -2160,6 +2215,43 @@ std::string Importer::object(const Asset &go)
 		if (!costs.empty())
 			s += "  BuildCost = " + num(costs[0].getNumber("Amount")) + "\n";
 	}
+	// (R6.3) what it can make (its LogicCommandSet: the engine's CommandSet)
+	if (const uint32_t setId = refId(t, "CommandSet", "LogicCommandSet"))
+		if (const Asset *cs = opt.find ? opt.find("LogicCommandSet", setId) : nullptr)
+		{
+			const std::string set = commandSet(*cs);
+			if (!set.empty())
+				s += "  CommandSet = " + set + "\n";
+		}
+	// (R6.3) what the player must have to make it (GameDependency): every RequiredObject (each a line of its own: all
+	// of them), any one of an ObjectFilter's things (one line: any), every NeededUpgrade (a player upgrade:
+	// "Upgrade =", an OpenCNC prerequisite)
+	{
+		const TokenObject dep = t.object("GameDependency");
+		std::string pre;
+		if (dep.valid())
+		{
+			for (const uint32_t off : dep.valueList("RequiredObject"))
+				if (const Asset *o = opt.find ? opt.find("GameObject", dep.u32At(off)) : nullptr)
+					pre += "    Object = " + std::string(o->instanceName()) + "\n";
+			const TokenObject filter = dep.object("ObjectFilter");
+			if (filter.valid())
+			{
+				std::string any;
+				for (const uint32_t off : filter.valueList("IncludeThing"))
+					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
+						any += " " + std::string(o->instanceName());
+				if (!any.empty())
+					pre += "    Object =" + any + "\n";
+			}
+			for (const uint32_t off : dep.valueList("NeededUpgrade"))
+				pre += "    Upgrade = " + upgrade(dep.u32At(off)) + "\n";
+			if (!dep.valueList("ForbiddenUpgrade").empty())
+				res.skipped.push_back("GameDependency/ForbiddenUpgrade");
+		}
+		if (!pre.empty())
+			s += "  Prerequisites\n" + pre + "  End\n";
+	}
 	// (R6.2) power: what it makes (positive) or uses (negative), and what its power upgrade adds (PowerUpgrade)
 	if (const int32_t energy = t.getInt("EnergyProduction"))
 		s += "  EnergyProduction = " + std::to_string(energy) + "\n";
@@ -3038,6 +3130,27 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("OreNode") || m.isType("OreMiner"))
 		{
 			// (R6.1) with the dock above; a miner's: its AI (below)
+		}
+		else if (m.isType("ProductionUpdate"))
+		{
+			// (R6.3) a factory's production: the engine's ProductionUpdate (its queue, the door's times); what it makes: its
+			// CommandSet. Only the first (a construction yard's second queue for defences: R6.4); the queue's Type, the
+			// veteran factory's upgrades (GiveUpgradeToProduced, R6.5), ProductionModifier (protocols, R6.7): not yet
+			if (behaviors.find("ModuleTag_RA3Production\n") != std::string::npos)
+				res.skipped.push_back("Behaviors/ProductionUpdate (a second queue)");
+			else
+			{
+				behaviors += "  Behavior = ProductionUpdate ModuleTag_RA3Production\n";
+				behaviors += "    MaxQueueEntries = " + std::to_string(m.getU32("MaxQueueEntries", 99)) + "\n";
+				if (m.getInt("NumDoorAnimations") > 0)
+				{
+					behaviors += "    NumDoorAnimations = " + std::to_string(m.getInt("NumDoorAnimations")) + "\n";
+					behaviors += "    DoorOpeningTime = " + num(roundf(m.getFloat("DoorOpeningTime") * 1000)) + "\n";
+					behaviors += "    DoorWaitOpenTime = " + num(roundf(m.getFloat("DoorWaitOpenTime") * 1000)) + "\n";
+					behaviors += "    DoorCloseTime = " + num(roundf(m.getFloat("DoorCloseTime") * 1000)) + "\n";
+				}
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("QueueProductionExitUpdate"))
 		{

@@ -45,6 +45,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/CommandXlat.h"
+#include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
@@ -62,6 +63,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -366,7 +368,10 @@ void report(UnsignedInt frame)
 //   <unit> ore <trips>                  (R6.1: an ore mine with that many trips left; 0: empty)
 //   expect <unit> ore <|<=|=|>=|> <trips>    expect <unit> cargo <|<=|=|>=|> <value>   (a miner's load now)
 //   expect <unit> mining | notmining    (R6.1: a miner at work: going to or at a mine or a refinery)
-//   expect <unit> distance <unit2> <|<=|=|>=|> <value>
+//   <factory> produce <GameObject> [count]   (R6.3: queued as a player would: its command set, prerequisites, money)
+//   <factory> rally <where>             (R6.3: where what it makes goes)
+//   expect <factory> queue <|<=|=|>=|> <n>   (R6.3: what it has in its production queue)
+//   expect <unit> distance <unit2> | <where> <|<=|=|>=|> <value>   (R6.3: or from a place)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
 //   expect <unit> shots <|<=|=|>=|> <value>    (the shots of its measurement so far)
@@ -1508,6 +1513,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "weapon" ? has : !has, text);
 			return;
 		}
+		if (what == "queue" && w.size() >= 5)
+		{
+			// (R6.3) what a factory has in its queue (being made and waiting)
+			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const Real v = pu ? (Real)pu->getProductionCount() : -1;
+			snprintf(text, sizeof(text), "%s queue %.0f %s %s%s", w[1].c_str(), v, w[3].c_str(), w[4].c_str(), pu ? "" : " (not a factory)");
+			expectResult(c, pu && compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "mining" || what == "notmining")
 		{
 			// (R6.1) a miner at work: on its way to a mine or a refinery, or at one
@@ -1622,6 +1636,23 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		if (what == "distance" && w.size() >= 6 && (w[3] == "at" || w[3] == "near"))
+		{
+			// (R6.3) from a place: expect <unit> distance at <x> <y> | near <unit|start> <dx> <dy> <cmp> <value>
+			size_t k = 3;
+			Coord3D at;
+			if (!parseWhere(w, k, at) || w.size() < k + 2)
+			{
+				snprintf(text, sizeof(text), "%s distance (no such place)", w[1].c_str());
+				expectResult(c, false, text);
+				return;
+			}
+			const Real dx = o->getPosition()->x - at.x, dy = o->getPosition()->y - at.y;
+			const Real d = sqrtf(dx * dx + dy * dy);
+			snprintf(text, sizeof(text), "%s distance to %.0f %.0f %.1f %s %s", w[1].c_str(), at.x, at.y, d, w[k].c_str(), w[k + 1].c_str());
+			expectResult(c, compare(d, w[k], (Real)atof(w[k + 1].c_str())), text);
+			return;
+		}
 		if (what == "distance" && w.size() >= 6)
 		{
 			Object *o2 = unitByName(w[3]);
@@ -1710,6 +1741,43 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R5.8) a building: everyone out
 				o->getContain()->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
+				continue;
+			}
+			if (w[1] == "produce" && w.size() >= 3)
+			{
+				// (R6.3) <factory> produce <GameObject> [count]: queued as a player would (what its command set makes, the
+				// prerequisites, the money)
+				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+				const Int count = w.size() >= 4 ? atoi(w[3].c_str()) : 1;
+				for (Int k = 0; k < count; ++k)
+				{
+					const CanMakeType can = what && pu ? TheBuildAssistant->canMakeUnit(o, what) : CANMAKE_NO_PREREQ;
+					static const char *const CAN[] = {"ok", "no command or prerequisite", "no money", "factory disabled",
+					                                  "queue full", "no parking place", "as many as allowed"};
+					if (can != CANMAKE_OK)
+					{
+						scn("t=%u line %d: %s cannot make %s: %s", t, c.line, w[0].c_str(), w[2].c_str(),
+						    !what ? "no such object" : !pu ? "not a factory" : (unsigned)can < 7 ? CAN[can] : "?");
+						break;
+					}
+					pu->queueCreateUnit(what, pu->requestUniqueUnitID());
+				}
+				continue;
+			}
+			if (w[1] == "rally" && w.size() >= 4)
+			{
+				// (R6.3) a factory's rally point: where what it makes goes
+				size_t k = 2;
+				Coord3D at;
+				ExitInterface *exit = o->getObjectExitInterface();
+				if (exit && parseWhere(w, k, at))
+				{
+					at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+					exit->setRallyPoint(&at);
+				}
+				else
+					scn("t=%u line %d: %s: no exit or no place", t, c.line, w[0].c_str());
 				continue;
 			}
 			if (w[1] == "ore" && w.size() >= 3)
@@ -1957,6 +2025,33 @@ static Sage::ImportOptions importOptions()
 	return opt;
 }
 
+/// (R6.3) the imported command buttons and sets, kept: the control bar may come later or be made anew
+struct CommandIni
+{
+	std::string name, text;
+	bool loaded;
+};
+static std::vector<CommandIni> g_commandIni;
+
+void RA3Game::importCommands(bool all)
+{
+	if (!TheControlBar)
+		return;
+	for (CommandIni &c : g_commandIni)
+		if (all || !c.loaded)
+		{
+			c.loaded = true;
+			try
+			{
+				loadIni(c.name, c.text);
+			}
+			catch (...)
+			{
+				say("%s: the engine did not accept the command buttons", c.name.c_str());
+			}
+		}
+}
+
 /// imports one RA3 GameObject (and what it uses) as engine definitions; verbose: report it
 static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose)
 {
@@ -1988,6 +2083,14 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		loadIni("RA3:" + name + ".ocl", r.oclIni);
 		loadIni("RA3:" + name + ".created", r.createdIni);
 		loadIni("RA3:" + name + ".object", r.objectIni);
+		// (R6.3: the command buttons name objects, which must be there; the control bar holds them, there once the game
+		// client is: RA3Game::importCommands)
+		if (!r.commandIni.empty())
+		{
+			g_commandIni.push_back({"RA3:" + name + ".command", r.commandIni, false});
+			if (TheControlBar)
+				RA3Game::importCommands();
+		}
 	}
 	catch (INIException &e)
 	{

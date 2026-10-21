@@ -53,6 +53,9 @@ void importAIData();
 /// GameEngine::init, after the thing factory: import the -ra3spawn objects (and in Red Alert 3
 /// mode the buildings the factions start with)
 void importObjects();
+/// GameEngine::init, after TheGameClient (its control bar holds the command sets): the command buttons and sets of
+/// the objects imported before it (R6.3); all: again, every one (InGameUI::recreateControlBar made a new control bar)
+void importCommands(bool all = false);
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
 /// GameLogic::startNewGame, before the map is read: in Red Alert 3 mode the map's own assets
