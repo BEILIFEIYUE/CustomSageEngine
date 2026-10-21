@@ -1,0 +1,65 @@
+# Mining (R6.1): an ore mine (OreNodeBehavior + QueueDockBehavior) as the engine's supply warehouse, a refinery (its
+# QueueDockBehavior) as its supply centre, a miner (OreMinerBehavior) as its supply truck. A refinery gives a free miner
+# when it is up (SpawnBehavior, out of its QueueProductionExitUpdate); the miner goes to the nearest mine by itself, is
+# at it for the mine's four times (3.5 + 2 + 3.5 + 2 s), takes DeliveryAmount (250) of MaximumGatheredValue (30000: 120
+# trips), unloads at the refinery for its DeliveryTime (2 s). An empty mine stays and gives DeliveryAmountWhenEmpty (60)
+# a trip. No mining while a status forbids it (ObjectStatusValidation: the Japanese miner's gun is out), back to work
+# when it is put away. Each side's own miner: Soviet and Allied for the local player, Japanese for the enemy.
+# Map: -ra3skirmish map_mp_2_feasel1 (the ore mines on both sides of the first start position; the enemy's: mirrored);
+#   without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: find nw OreNode at 984 1477
+0: find ne OreNode at 1662 1456
+0: find nj OreNode at 5756 1477
+0: spawn rf me SovietRefinery at 1100 1720 facing 270
+0: spawn ar me AlliedRefinery at 1700 1720 facing 270
+0: spawn jr enemy JapanRefinery at 5640 1720 facing 270
+0: money 0
+0: money 0 enemy
+0: expect nw ore = 120
+# the free miners
+30: find m1 SovietMiner near rf 0 0
+30: find m2 AlliedMiner near ar 0 0
+30: find m3 JapanMiner near jr 0 0
+30: expect m1 distance rf < 120
+30: expect m2 distance ar < 120
+30: expect m3 distance jr < 120
+30: expect m1 moving
+every 60: report m1 m2 m3
+# at the mine: 12 s, still, loading
+400: expect m1 still
+400: expect m1 cargo = 0
+400: expect m1 distance nw < 80
+# loaded: 250 a trip, one trip less in the mine
+600: expect m1 cargo = 250
+600: expect nw ore = 119
+600: expect m3 cargo = 250
+600: expect nj ore = 119
+600: expect m1 moving
+750: expect m2 cargo = 250
+750: expect ne ore = 119
+# unloaded at the refinery: the money
+900: expect money = 250
+900: expect money enemy = 250
+900: expect m1 cargo = 0
+1050: expect money = 500
+# the west mine is empty: 60 a trip from now on, and it stays empty
+1000: nw ore 0
+# the Japanese miner gets its gun out on its way back to the mine: it stops; puts it away: goes on
+880: expect m3 mining
+900: m3 ability RA3_SpecialPower_ToggleDeployWeapon
+960: expect m3 notmining
+1100: expect m3 notmining
+1100: expect m3 distance jr < 120
+1150: m3 ability RA3_SpecialPower_ToggleDeployWeapon
+1260: expect m3 mining
+1260: expect m3 moving
+# (a trip later than it would have been: the gun cost it 250 frames)
+1500: expect nj ore = 119
+1500: expect m1 cargo = 60
+1500: expect nw ore = 0
+1850: expect money = 560
+1850: expect nw ore = 0
+1850: expect nj ore = 118
+2100: quit

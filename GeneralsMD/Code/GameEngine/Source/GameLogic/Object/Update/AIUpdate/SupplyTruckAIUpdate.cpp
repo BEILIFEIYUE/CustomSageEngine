@@ -37,6 +37,7 @@
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/WorkerAIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
@@ -79,6 +80,12 @@ SupplyTruckAIUpdate::SupplyTruckAIUpdate( Thing *thing, const ModuleData* module
 	m_numberBoxes = 0;
 	m_forcePending = FALSE;
 	m_forcedBusyPending = FALSE;
+	m_ra3Cargo = 0;
+	m_ra3Suspended = FALSE;
+	m_ra3ResumeAfter = FALSE;
+	// OpenCNC (Red Alert 3, R6.1): a miner goes to work by itself
+	if( getSupplyTruckAIUpdateModuleData()->m_ra3StartsGathering )
+		m_forcePending = TRUE;
 	m_supplyTruckStateMachine = newInstance(SupplyTruckStateMachine)( getObject() );
 	m_supplyTruckStateMachine->initDefaultState();
 
@@ -96,6 +103,30 @@ SupplyTruckAIUpdate::~SupplyTruckAIUpdate()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime SupplyTruckAIUpdate::update()
 {
+	// OpenCNC (Red Alert 3, R6.1): no mining while a status forbids it (OreMinerBehavior's ObjectStatusValidation: the
+	// Soviet miner's armour, the Japanese miner's gun); back to work once it is off, if it was at work
+	const std::vector<AsciiString> &forbidden = getSupplyTruckAIUpdateModuleData()->m_ra3ForbiddenStatus;
+	if( !forbidden.empty() )
+	{
+		Bool blocked = FALSE;
+		for( std::vector<AsciiString>::const_iterator it = forbidden.begin(); it != forbidden.end(); ++it )
+			if( RA3WeaponStatuses::isOn( getObject(), it->str() ) )
+				blocked = TRUE;
+		if( blocked && !m_ra3Suspended )
+		{
+			const Bool working = isCurrentlyFerryingSupplies();
+			m_ra3ResumeAfter = working || m_forcePending;
+			m_ra3Suspended = TRUE;
+			if( working )
+				aiIdle( CMD_FROM_AI );
+		}
+		else if( !blocked && m_ra3Suspended )
+		{
+			m_ra3Suspended = FALSE;
+			if( m_ra3ResumeAfter )
+				m_forcePending = TRUE;
+		}
+	}
 
 	StateReturnType stRet = m_supplyTruckStateMachine->updateStateMachine();
 
@@ -109,6 +140,8 @@ UpdateSleepTime SupplyTruckAIUpdate::update()
 //-------------------------------------------------------------------------------------------------
 Bool SupplyTruckAIUpdate::isCurrentlyFerryingSupplies() const
 {
+	if (m_ra3Suspended)
+		return false;	// (OpenCNC, Red Alert 3: a status keeps it from work)
 	if (m_supplyTruckStateMachine)
 	{
 		switch (m_supplyTruckStateMachine->getCurrentStateID())
@@ -128,7 +161,7 @@ Bool SupplyTruckAIUpdate::isCurrentlyFerryingSupplies() const
 //-------------------------------------------------------------------------------------------------
 Bool SupplyTruckAIUpdate::isAvailableForSupplying() const
 {
-	return true;
+	return !m_ra3Suspended;	// (OpenCNC, Red Alert 3: not while a status forbids it)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -222,6 +255,9 @@ UnsignedInt SupplyTruckAIUpdate::getActionDelayForDock( Object *dock )
 	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*) dock->findUpdateModule( key_warehouseUpdate );
 	if (warehouseModule) {
+		// OpenCNC (Red Alert 3, R6.1): the ore mine's time
+		if (warehouseModule->getRA3ActionTime() > 0)
+			return warehouseModule->getRA3ActionTime();
 		return getSupplyTruckAIUpdateModuleData()->m_warehouseDelay;
 	}
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
@@ -256,11 +292,12 @@ void SupplyTruckAIUpdate::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: OpenCNC (Red Alert 3, R6.1): what its load is worth, whether a status keeps it from work */
 // ------------------------------------------------------------------------------------------------
 void SupplyTruckAIUpdate::xfer( Xfer *xfer )
 {
-  XferVersion currentVersion = 1;
+  XferVersion currentVersion = 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -271,6 +308,12 @@ void SupplyTruckAIUpdate::xfer( Xfer *xfer )
 	xfer->xferObjectID(&m_preferredDock);
 	xfer->xferInt(&m_numberBoxes);
 	xfer->xferBool(&m_forcePending);
+	if( version >= 2 )
+	{
+		xfer->xferInt(&m_ra3Cargo);
+		xfer->xferBool(&m_ra3Suspended);
+		xfer->xferBool(&m_ra3ResumeAfter);
+	}
 
 }
 

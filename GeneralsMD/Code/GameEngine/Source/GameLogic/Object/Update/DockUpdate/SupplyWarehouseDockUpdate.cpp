@@ -44,6 +44,10 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 {
 	m_startingBoxesData = 1;
 	m_deleteWhenEmpty = FALSE;
+	m_ra3DeliveryAmount = 0;
+	m_ra3DeliveryAmountWhenEmpty = 0;
+	m_ra3CashMultiplier = 1.0f;
+	m_ra3ActionTime = 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -57,6 +61,10 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 	{
 		{ "StartingBoxes",	INI::parseInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_startingBoxesData ) },
 		{ "DeleteWhenEmpty",	INI::parseBool,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_deleteWhenEmpty ) },
+		{ "RA3DeliveryAmount",	INI::parseInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3DeliveryAmount ) },
+		{ "RA3DeliveryAmountWhenEmpty",	INI::parseInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3DeliveryAmountWhenEmpty ) },
+		{ "RA3CashMultiplier",	INI::parsePercentToReal,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3CashMultiplier ) },
+		{ "RA3ActionTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3ActionTime ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -87,7 +95,7 @@ void SupplyWarehouseDockUpdate::onObjectCreated()
 
 Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 {
-	if( m_boxesStored == 0 )
+	if( !hasSupplies() )
 		return FALSE;
 
 	// Make sure that the docker is at least reasonably close to the dock.
@@ -105,11 +113,24 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 		return FALSE;  //not close enough.
 	}
 
+	// OpenCNC (Red Alert 3, R6.1): a trip's ore, its worth with it (when empty: DeliveryAmountWhenEmpty, the mine stays)
+	const SupplyWarehouseDockUpdateModuleData *ra3 = getSupplyWarehouseDockUpdateModuleData();
+	Int ra3Value = 0;
+	const Bool ra3EmptyTrip = ra3->m_ra3DeliveryAmount > 0 && m_boxesStored == 0;
+	if( ra3->m_ra3DeliveryAmount > 0 )
+	{
+		ra3Value = (Int)(( ra3EmptyTrip ? ra3->m_ra3DeliveryAmountWhenEmpty : ra3->m_ra3DeliveryAmount ) * ra3->m_ra3CashMultiplier + 0.5f);
+		if( ra3EmptyTrip )
+			++m_boxesStored;	// (none is taken from an empty one)
+	}
+
 	--m_boxesStored;// so the docker sees that I am shy by one box (or empty) from within his gainOneBox()
 
 	SupplyTruckAIInterface *ai = docker->getAIUpdateInterface()->getSupplyTruckAIInterface();
 	if( ai && ai->gainOneBox( m_boxesStored ) )
 	{
+		if( ra3Value > 0 )
+			ai->ra3AddCargo( ra3Value );
 		if( m_boxesStored == 0 && getSupplyWarehouseDockUpdateModuleData()->m_deleteWhenEmpty )
 		{
 			TheGameLogic->destroyObject( getObject() );
@@ -124,11 +145,16 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 			}
 		}
 
+		// OpenCNC (Red Alert 3): loaded, off it goes (not another wait for the box that does not fit)
+		if( ra3->m_ra3DeliveryAmount > 0 && ai->getNumberBoxes() >= ai->getMaxBoxes() )
+			return FALSE;
 		return TRUE;
 	}
 	else
 		++m_boxesStored; //take it back, since there was noone to gain the box
   									 //this is important so that I have one less boxes as perceived by the docker when he gains one
+	if( ra3EmptyTrip && m_boxesStored > 0 )
+		--m_boxesStored;	// (OpenCNC: still empty)
 
 
 	return FALSE;

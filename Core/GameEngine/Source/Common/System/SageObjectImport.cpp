@@ -2070,7 +2070,20 @@ std::string Importer::object(const Asset &go)
 
 	// --- KindOf ---
 	bool vehicle = false, infantry = false, structure = false;
-	const std::string kinds = kindOf(t, &vehicle, &infantry, &structure);
+	std::string kinds = kindOf(t, &vehicle, &infantry, &structure);
+	// (R6.1) an ore mine is the engine's supply source, a refinery (a dock without one) its supply center
+	{
+		bool oreNode = false, dock = false;
+		for (const TokenObject &m : t.list("Behaviors"))
+		{
+			oreNode |= m.isType("OreNode");
+			dock |= m.isType("QueueDock");
+		}
+		if (oreNode)
+			kinds += std::string(kinds.empty() ? "" : " ") + "SUPPLY_SOURCE";
+		else if (dock)
+			kinds += std::string(kinds.empty() ? "" : " ") + "CASH_GENERATOR";
+	}
 	if (!kinds.empty())
 		s += "  KindOf = " + kinds + "\n";
 	// (the engine has no "UNIT" sorting: everything else is filed as man-made)
@@ -2982,6 +2995,108 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
+		else if (m.isType("QueueDock"))
+		{
+			// (R6.1) a dock miners queue at: an ore mine's (with its OreNodeBehavior: the engine's SupplyWarehouseDockUpdate,
+			// a trip worth DeliveryAmount, MaximumGatheredValue in all, then DeliveryAmountWhenEmpty without end; a miner
+			// is at it for the mine's four times), else a refinery's (SupplyCenterDockUpdate). Its bones: DockStart,
+			// DockAction, DockEnd and the waiting places QueueBonePrefix01... (TurnTableBoneName: not yet)
+			TokenObject node;
+			for (const TokenObject &n : t.list("Behaviors"))
+				if (n.isType("OreNode"))
+					node = n;
+			const std::string queue = m.getString("QueueBonePrefix");
+			const std::string dockBones = "    NumberApproachPositions = 5\n    AllowsPassthrough = No\n" +
+				(queue.empty() ? std::string() : "    ApproachBonePrefix = " + queue + "\n");
+			if (node.valid())
+			{
+				const float amount = std::max(1.0f, (float)node.getInt("DeliveryAmount", 1000));
+				const int trips = (int)ceilf(node.getInt("MaximumGatheredValue", 20000) / amount);
+				const float dockTime = node.getFloat("MoveToExtractTime", 1) + node.getFloat("ExtractTime", 1) +
+				                       node.getFloat("MoveToDeliverTime", 1) + node.getFloat("DeliveryTime", 1);
+				behaviors += "  Behavior = SupplyWarehouseDockUpdate ModuleTag_RA3Dock\n" + dockBones;
+				behaviors += "    StartingBoxes = " + std::to_string(trips) + "\n";
+				behaviors += "    DeleteWhenEmpty = No\n";
+				behaviors += "    RA3DeliveryAmount = " + std::to_string((int)amount) + "\n";
+				behaviors += "    RA3DeliveryAmountWhenEmpty = " + std::to_string(node.getInt("DeliveryAmountWhenEmpty", 0)) + "\n";
+				behaviors += "    RA3CashMultiplier = " + num(node.getFloat("CashMultiplier", 1) * 100) + "%\n";
+				behaviors += "    RA3ActionTime = " + num(roundf(dockTime * 1000)) + "\n";
+				behaviors += "  End\n";
+				behaviors += "  Behavior = SupplyWarehouseCreate ModuleTag_RA3DockCreate\n  End\n";
+			}
+			else
+			{
+				behaviors += "  Behavior = SupplyCenterDockUpdate ModuleTag_RA3Dock\n" + dockBones + "  End\n";
+				behaviors += "  Behavior = SupplyCenterCreate ModuleTag_RA3DockCreate\n  End\n";
+			}
+		}
+		else if (m.isType("OreNode") || m.isType("OreMiner"))
+		{
+			// (R6.1) with the dock above; a miner's: its AI (below)
+		}
+		else if (m.isType("QueueProductionExitUpdate"))
+		{
+			// (R6.1) where what it makes comes out (UnitCreatePoint) and goes (NaturalRallyPoint), in its own frame: the
+			// engine's QueueProductionExitUpdate (the refinery's free miner; the factories: R6.3)
+			auto point = [&](const char *f)
+			{
+				const uint32_t off = m.offset(f);
+				return off ? "X:" + num(m.floatAt(off)) + " Y:" + num(m.floatAt(off + 4)) + " Z:" + num(m.floatAt(off + 8))
+				           : std::string("X:0 Y:0 Z:0");
+			};
+			behaviors += "  Behavior = QueueProductionExitUpdate ModuleTag_RA3Exit\n";
+			behaviors += "    UnitCreatePoint = " + point("UnitCreatePoint") + "\n";
+			behaviors += "    NaturalRallyPoint = " + point("NaturalRallyPoint") + "\n";
+			if (m.getFloat("ExitDelaySeconds") > 0)
+				behaviors += "    ExitDelay = " + num(roundf(m.getFloat("ExitDelaySeconds") * 1000)) + "\n";
+			if (m.getBool("AllowAirborneCreation"))
+				behaviors += "    AllowAirborneCreation = Yes\n";
+			if (m.getInt("InitialBurst") > 0)
+				behaviors += "    InitialBurst = " + std::to_string(m.getInt("InitialBurst")) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("SpawnBehavior") && m.getBool("IsOneShotData"))
+		{
+			// (R6.1) what a building gives once (a refinery's free miner; SpawnOnUnpack: once it is up, for now as soon as it
+			// is built): the engine's SpawnBehavior, out of its exit; the objects are on their own (no SlavedUpdate). The
+			// repair drones (not one-shot): R6.4
+			std::string names;
+			for (const uint32_t off : m.valueList("SpawnTemplate"))
+				if (const Asset *go = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+					names += " " + createdObject(*go);
+			if (names.empty())
+				res.skipped.push_back("Behaviors/SpawnBehavior (no SpawnTemplate)");
+			else
+			{
+				behaviors += "  Behavior = SpawnBehavior ModuleTag_RA3Spawn\n";
+				behaviors += "    SpawnNumber = " + std::to_string(std::max(1, (int)m.getInt("SpawnNumberData"))) + "\n";
+				behaviors += "    SpawnReplaceDelay = " + num(roundf(m.getFloat("SpawnReplaceDelayData") * 1000)) + "\n";
+				behaviors += "    OneShot = Yes\n";
+				behaviors += "    SpawnTemplateName =" + names + "\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("AutoDepositUpdate"))
+		{
+			// (R6.1) money by itself once a player has it (the oil derrick: 500 when captured, then 15 every 2 s): the
+			// engine's AutoDepositUpdate (the amounts of its Deposit and InitialCaptureBonus transactions)
+			int deposit = 0, bonus = 0;
+			for (const TokenObject &d : m.list("Deposit"))
+				deposit += (int)d.getU32("Amount");
+			for (const TokenObject &d : m.list("InitialCaptureBonus"))
+				bonus += (int)d.getU32("Amount");
+			if (m.getBool("OnlyWhenGarrisoned"))
+				res.skipped.push_back("Behaviors/AutoDepositUpdate (only when garrisoned)");
+			else
+			{
+				behaviors += "  Behavior = AutoDepositUpdate ModuleTag_RA3AutoDeposit\n";
+				behaviors += "    DepositTiming = " + num(roundf(m.getFloat("DepositInterval") * 1000)) + "\n";
+				behaviors += "    DepositAmount = " + std::to_string(deposit) + "\n";
+				behaviors += "    InitialCaptureBonus = " + std::to_string(bonus) + "\n";
+				behaviors += "    ActualMoney = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("BezierProjectileBehavior"))
 		{
 			// (R5.13) a unit's own BezierProjectile: it flies itself when an ability's weapon has ProjectileSelf (the
@@ -3640,7 +3755,30 @@ std::string Importer::object(const Asset &go)
 		}
 		ai = true;
 	}
-	if (ai || !weaponSet.empty())
+	// (R6.1) a miner (OreMinerBehavior): the engine's supply truck, one load a trip (the ore mine says what it is worth
+	// and how long it takes), DeliveryTime at the refinery; it goes to work by itself, to the best mine anywhere
+	TokenObject miner;
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("OreMiner"))
+			miner = m;
+	if (miner.valid())
+	{
+		s += "  Behavior = SupplyTruckAIUpdate ModuleTag_RA3AI\n";
+		s += turret;
+		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
+		s += "    MaxBoxes = 1\n";
+		s += "    SupplyCenterActionDelay = " + num(roundf(miner.getFloat("DeliveryTime", 1) * 1000)) + "\n";
+		s += "    SupplyWarehouseActionDelay = 0\n";
+		s += "    SupplyWarehouseScanDistance = 100000\n";
+		s += "    RA3StartsGathering = Yes\n";
+		// (not while it has a status its ObjectStatusValidation forbids: the Soviet miner's armour, the Japanese one's gun)
+		const TokenObject v = miner.object("ObjectStatusValidation");
+		const std::string forbidden = v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
+		if (!forbidden.empty())
+			s += "    RA3ForbiddenStatus = " + forbidden + "\n";
+		s += "  End\n";
+	}
+	else if (ai || !weaponSet.empty())
 	{
 		s += "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n";
 		s += turret;

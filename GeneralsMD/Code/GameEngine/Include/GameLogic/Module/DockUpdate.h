@@ -51,6 +51,7 @@ class DockUpdateModuleData : public UpdateModuleData
 public:
 	Int m_numberApproachPositionsData; // A positive number is an absolute, DYNAMIC_APPROACH_VECTOR_FLAG means dynamic vector
 	Bool m_isAllowPassthrough;
+	AsciiString m_approachBonePrefix;  ///< OpenCNC (Red Alert 3, R6.1): the bones of the waiting places, <prefix>01... ("DockWaiting"; RA3's QueueBonePrefix "Que")
 
 	DockUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

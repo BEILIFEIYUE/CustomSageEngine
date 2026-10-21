@@ -44,6 +44,7 @@ DockUpdateModuleData::DockUpdateModuleData()
 {
 	m_numberApproachPositionsData = 0;
 	m_isAllowPassthrough = TRUE;
+	m_approachBonePrefix = "DockWaiting";
 }
 
 /*static*/ void DockUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
@@ -55,6 +56,7 @@ DockUpdateModuleData::DockUpdateModuleData()
 	{
 		{ "NumberApproachPositions"	,INI::parseInt,		nullptr, offsetof( DockUpdateModuleData, m_numberApproachPositionsData ) },
 		{ "AllowsPassthrough"				,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_isAllowPassthrough ) },
+		{ "ApproachBonePrefix"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_approachBonePrefix ) },
 		{ nullptr, nullptr, nullptr, 0 }
 
 	};
@@ -517,7 +519,7 @@ void DockUpdate::loadDockPositions()
 				// TheSuperHackers @fix helmutbuhler 19/04/2025 Zero initialize array to prevent uninitialized memory reads.
 				// Important: the entire target vector is used for serialization and crc and must not contain random data.
 				Coord3D approachBones[DEFAULT_APPROACH_VECTOR_SIZE] = {0};
-				m_numberApproachPositionBones = myDrawable->getPristineBonePositions( "DockWaiting", 1, approachBones, nullptr, m_numberApproachPositions);
+				m_numberApproachPositionBones = myDrawable->getPristineBonePositions( getDockUpdateModuleData()->m_approachBonePrefix.str(), 1, approachBones, nullptr, m_numberApproachPositions);
 				if( m_numberApproachPositions == m_approachPositions.size() )//safeguard: will always be true
 				{
 					for( Int copyIndex = 0; copyIndex < m_numberApproachPositions; ++copyIndex )

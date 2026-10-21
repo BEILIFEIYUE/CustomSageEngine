@@ -31,6 +31,8 @@
 #include "Common/StateMachine.h"
 #include "GameLogic/Module/AIUpdate.h"
 
+#include <vector>
+
 //-------------------------------------------------------------------------------------------------
 class SupplyTruckStateMachine : public StateMachine
 {
@@ -125,6 +127,8 @@ public:
 	UnsignedInt m_centerDelay;
 	UnsignedInt m_warehouseDelay;
 	Real m_warehouseScanDistance;
+	Bool m_ra3StartsGathering;	///< OpenCNC (Red Alert 3, R6.1): a miner goes to work by itself once it is made
+	std::vector<AsciiString> m_ra3ForbiddenStatus;	///< (R6.1) and does not while it has one of these (RA3WeaponStatuses' names)
  	AudioEventRTS m_suppliesDepletedVoice;						///< Sound played when I take the last box.
 
 	SupplyTruckAIUpdateModuleData()
@@ -133,6 +137,7 @@ public:
 		m_centerDelay = 0;
 		m_warehouseDelay = 0;
 		m_warehouseScanDistance = 100;
+		m_ra3StartsGathering = FALSE;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -146,6 +151,8 @@ public:
 			{ "SupplyWarehouseActionDelay", INI::parseDurationUnsignedInt, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_warehouseDelay ) },
 			{ "SupplyWarehouseScanDistance", INI::parseReal, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_warehouseScanDistance ) },
  			{ "SuppliesDepletedVoice", INI::parseAudioEventRTS, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_suppliesDepletedVoice) },
+			{ "RA3StartsGathering", INI::parseBool, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_ra3StartsGathering ) },
+			{ "RA3ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_ra3ForbiddenStatus ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
     p.add(dataFieldParse);
@@ -178,6 +185,13 @@ public:
 	virtual ObjectID getPreferredDockID() const = 0;
 	virtual UnsignedInt getActionDelayForDock( Object *dock ) = 0;
 	virtual Int getUpgradedSupplyBoost() const = 0;
+
+	/// OpenCNC (Red Alert 3, R6.1): what its load is worth (the ore mine's; the engine's boxes are worth the player's box value)
+	virtual void ra3AddCargo( Int value ) {}
+	/// that worth, given up at the refinery (0: none, the boxes count)
+	virtual Int ra3TakeCargo() { return 0; }
+	/// what its load is worth now
+	virtual Int ra3Cargo() const { return 0; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -209,7 +223,7 @@ public:
 	virtual Real getWarehouseScanDistance() const override; ///< How far can I look for a warehouse?
 
 	virtual void setForceWantingState(Bool v) override { m_forcePending = v; } // When a Supply Center creates us (or maybe other sources later), we need to hop into autopilot mode.
-	virtual Bool isForcedIntoWantingState() const override { return m_forcePending; }
+	virtual Bool isForcedIntoWantingState() const override { return m_forcePending && !m_ra3Suspended; }
 
 	virtual void setForceBusyState(Bool v) override { m_forcedBusyPending = v; }
 	virtual Bool isForcedIntoBusyState() const override { return m_forcedBusyPending; }
@@ -217,6 +231,10 @@ public:
 	virtual ObjectID getPreferredDockID() const override { return m_preferredDock; }
 	virtual UnsignedInt getActionDelayForDock( Object *dock ) override;
 	virtual Int getUpgradedSupplyBoost() const override { return 0; }
+
+	virtual void ra3AddCargo( Int value ) override { m_ra3Cargo += value; }
+	virtual Int ra3TakeCargo() override { const Int v = m_ra3Cargo; m_ra3Cargo = 0; return v; }
+	virtual Int ra3Cargo() const override { return m_ra3Cargo; }
 
 	virtual UpdateSleepTime update() override;
 
@@ -235,5 +253,8 @@ private:
 	Bool											m_forcedBusyPending;	// A supply truck can't tell the difference between Idle since
 																									// I'm between docking states, or a Stop command without help.
  	AudioEventRTS m_suppliesDepletedVoice;						///< Sound played when I take the last box.
+	Int												m_ra3Cargo;			///< OpenCNC (Red Alert 3, R6.1): what its load is worth
+	Bool											m_ra3Suspended;		///< (R6.1) not mining while a status forbids it (RA3ForbiddenStatus)
+	Bool											m_ra3ResumeAfter;	///< and back to work once it is off
 
 };

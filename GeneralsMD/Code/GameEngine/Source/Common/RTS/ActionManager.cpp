@@ -238,7 +238,7 @@ Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *tran
 	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)transferDest->findUpdateModule( key_warehouseUpdate );
 	if( warehouseModule )
-		if( warehouseModule->getBoxesStored() == 0 || transferDest->getRelationship( obj ) == ENEMIES )
+		if( !warehouseModule->hasSupplies() || transferDest->getRelationship( obj ) == ENEMIES )
 			return FALSE;
 
 	// if it is a supply center, I must have boxes, and must be controlled by the same player

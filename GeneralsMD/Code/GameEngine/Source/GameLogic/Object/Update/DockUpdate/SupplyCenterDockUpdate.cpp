@@ -116,6 +116,14 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 	value += getUpgradedSupplyBoostValue( supplyTruckAI );
 
 	Player *ownerPlayer = getObject()->getControllingPlayer();
+	// OpenCNC (Red Alert 3, R6.1): a miner's load is worth what its ore mine gave
+	const Int ra3Cargo = supplyTruckAI->ra3TakeCargo();
+	if( ra3Cargo > 0 )
+	{
+		while( supplyTruckAI->loseOneBox() )
+			;
+		value += ra3Cargo;
+	}
 	while( supplyTruckAI->loseOneBox() )
 		value += ownerPlayer->getSupplyBoxValue();
 

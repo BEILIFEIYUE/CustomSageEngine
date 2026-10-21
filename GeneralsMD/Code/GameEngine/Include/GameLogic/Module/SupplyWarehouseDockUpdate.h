@@ -46,6 +46,14 @@ public:
 
 	Int m_startingBoxesData;
 	Bool m_deleteWhenEmpty;
+	/// OpenCNC (Red Alert 3, R6.1: its ore mine's OreNodeBehavior): what a miner gets a trip (a box: StartingBoxes are
+	/// MaximumGatheredValue in trips), and once it is empty (DeliveryAmountWhenEmpty: still that much, without end),
+	/// times CashMultiplier; how long a miner is at the dock for it (the mine's MoveToExtractTime, ExtractTime,
+	/// MoveToDeliverTime and DeliveryTime). 0: none of this (the engine's boxes)
+	Int m_ra3DeliveryAmount;
+	Int m_ra3DeliveryAmountWhenEmpty;
+	Real m_ra3CashMultiplier;
+	UnsignedInt m_ra3ActionTime;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -65,6 +73,12 @@ public:
 	virtual Bool action( Object* docker, Object *drone = nullptr ) override;	///<For me, this means identifying who is docking and either taking Boxes away or giving them
 
 	Int getBoxesStored() const { return m_boxesStored; }
+	/// (Red Alert 3 scenarios, R6.1) how many trips are left in an ore mine
+	void setBoxesStored( Int boxes ) { m_boxesStored = boxes; }
+	/// boxes left, or (Red Alert 3) still something when empty
+	Bool hasSupplies() const { return m_boxesStored > 0 || getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryAmountWhenEmpty > 0; }
+	/// (Red Alert 3) how long a miner takes at the dock, 0: its own delay
+	UnsignedInt getRA3ActionTime() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3ActionTime; }
 
 	void setCashValue( Int cashValue );
 

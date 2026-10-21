@@ -62,8 +62,11 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/SlowDeathBehavior.h"
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
@@ -192,6 +195,11 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	obj->setOrientation(angle);
 	obj->setPosition(&pos);
+	// (R6.1) as if it had been built (the map's objects and a factory's units are): its create modules' build-complete
+	// work (a refinery joins its players' supply centres)
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (CreateModuleInterface *cm = (*m)->getCreate())
+			cm->onBuildComplete();
 	return obj;
 }
 
@@ -348,6 +356,13 @@ void report(UnsignedInt frame)
 //   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
 //   expect <unit> locomotorset <SET_NORMAL | SET_NORMAL_UPGRADED | ...>   (the set it moves with now)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
+//   money <amount> [enemy]              (R6.1: the local player's money, or the enemy's, set to that)
+//   expect money [enemy] <|<=|=|>=|> <value>
+//   find <unit> <GameObject> <where>    (R6.1: names the one of them nearest that place: the map's, another's making)
+//   list <GameObject>                   (R6.1: where each of them is)
+//   <unit> ore <trips>                  (R6.1: an ore mine with that many trips left; 0: empty)
+//   expect <unit> ore <|<=|=|>=|> <trips>    expect <unit> cargo <|<=|=|>=|> <value>   (a miner's load now)
+//   expect <unit> mining | notmining    (R6.1: a miner at work: going to or at a mine or a refinery)
 //   expect <unit> distance <unit2> <|<=|=|>=|> <value>
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -653,13 +668,22 @@ bool compare(Real value, const std::string &op, Real ref)
 	return false;
 }
 
+UnsignedInt g_scnNow = 0;   // the scenario's frame now (an "every" line's expectations)
+
 void expectResult(const ScnCommand &c, bool ok, const char *what)
 {
 	if (ok)
 		++g_scn.passed;
 	else
 		++g_scn.failed;
-	scn("frame %u line %d: expect %s: %s", c.frame, c.line, what, ok ? "PASS" : "FAIL");
+	scn("frame %u line %d: expect %s: %s", c.every ? g_scnNow : c.frame, c.line, what, ok ? "PASS" : "FAIL");
+}
+
+/// (R6.1) an ore mine's dock (the engine's supply warehouse), or none
+SupplyWarehouseDockUpdate *oreMine(Object *o)
+{
+	static const NameKeyType key = NAMEKEY("SupplyWarehouseDockUpdate");
+	return o ? (SupplyWarehouseDockUpdate *)o->findUpdateModule(key) : nullptr;
 }
 
 void reportUnit(const std::string &name, UnsignedInt t)
@@ -977,6 +1001,51 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u movie %s", t, w[1].c_str());
 		return;
 	}
+	if (w[0] == "find" && w.size() >= 6)
+	{
+		// (R6.1) find <unit> <GameObject> <where>: the name for the one of them nearest that place (the map's, or what
+		// another object made: the refinery's free miner)
+		size_t k = 3;
+		Coord3D pos;
+		if (!parseWhere(w, k, pos))
+		{
+			scn("line %d: find %s: no position", c.line, w[1].c_str());
+			return;
+		}
+		Object *best = nullptr;
+		Real bestDist = 0;
+		for (Object *x = TheGameLogic->getFirstObject(); x; x = x->getNextObject())
+			if (!x->isEffectivelyDead() && x->getTemplate()->getName().compareNoCase(w[2].c_str()) == 0)
+			{
+				const Real dx = x->getPosition()->x - pos.x, dy = x->getPosition()->y - pos.y;
+				if (!best || dx * dx + dy * dy < bestDist)
+				{
+					best = x;
+					bestDist = dx * dx + dy * dy;
+				}
+			}
+		if (!best)
+		{
+			scn("t=%u line %d: find %s: no %s", t, c.line, w[1].c_str(), w[2].c_str());
+			return;
+		}
+		g_scn.units[w[1]] = best->getID();
+		g_scn.kinds[w[1]] = best->getTemplate();
+		g_scn.mine[w[1]] = best->getControllingPlayer() == me;
+		scn("t=%u found %s = %s (id %u) at %.1f %.1f", t, w[1].c_str(), w[2].c_str(), (unsigned)best->getID(),
+		    best->getPosition()->x, best->getPosition()->y);
+		return;
+	}
+	if (w[0] == "list" && w.size() >= 2)
+	{
+		// (R6.1) list <GameObject>: where each of them is, and whose
+		for (Object *x = TheGameLogic->getFirstObject(); x; x = x->getNextObject())
+			if (x->getTemplate()->getName().compareNoCase(w[1].c_str()) == 0)
+				scn("t=%u %s (id %u) at %.1f %.1f, %s%s", t, w[1].c_str(), (unsigned)x->getID(), x->getPosition()->x,
+				    x->getPosition()->y, x->getControllingPlayer() == me ? "mine" : x->isNeutralControlled() ? "neutral" : "another's",
+				    x->isEffectivelyDead() ? ", dead" : "");
+		return;
+	}
 	if (w[0] == "anchor" && w.size() >= 2)
 	{
 		size_t k = 1;
@@ -1177,6 +1246,31 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		return;
 	}
 	// (R5.11) expect objects <GameObject> <cmp> <n>: how many of them there are now (what deaths leave: the wrecks)
+	// (R6.1) the money of the local player (or the enemy: "expect money enemy > 5000"); "money <amount> [enemy]" sets it
+	if (w[0] == "money" && w.size() >= 2)
+	{
+		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		if (p && p->getMoney())
+		{
+			Money *m = p->getMoney();
+			m->withdraw(m->countMoney(), FALSE);
+			m->deposit((UnsignedInt)atoi(w[1].c_str()), FALSE, FALSE);
+		}
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "money")
+	{
+		const bool enemy = w.size() >= 5 && w[2] == "enemy";
+		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
+		const Real money = p && p->getMoney() ? (Real)p->getMoney()->countMoney() : -1.0f;
+		const std::string &op = w[enemy ? 3 : 2], &value = w[enemy ? 4 : 3];
+		char text[128];
+		snprintf(text, sizeof(text), "money%s %.0f %s %s", enemy ? " enemy" : "", money, op.c_str(), value.c_str());
+		expectResult(c, compare(money, op, (Real)atof(value.c_str())), text);
+		return;
+	}
 	if (w[0] == "expect" && w.size() >= 5 && w[1] == "objects")
 	{
 		// (several: a+b+c)
@@ -1370,6 +1464,30 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "weapon" ? has : !has, text);
 			return;
 		}
+		if (what == "mining" || what == "notmining")
+		{
+			// (R6.1) a miner at work: on its way to a mine or a refinery, or at one
+			const SupplyTruckAIInterface *truck = o->getAI() ? o->getAI()->getSupplyTruckAIInterface() : nullptr;
+			snprintf(text, sizeof(text), "%s %s%s", w[1].c_str(), what.c_str(), truck ? "" : " (not a miner)");
+			expectResult(c, truck && (what == "mining") == (truck->isCurrentlyFerryingSupplies() != FALSE), text);
+			return;
+		}
+		if ((what == "ore" || what == "cargo") && w.size() >= 5)
+		{
+			// (R6.1) an ore mine's trips left; what a miner's load is worth now
+			Real v = -1;
+			if (what == "ore")
+			{
+				if (const SupplyWarehouseDockUpdate *dock = oreMine(o))
+					v = (Real)dock->getBoxesStored();
+			}
+			else if (const SupplyTruckAIInterface *truck = o->getAI() ? o->getAI()->getSupplyTruckAIInterface() : nullptr)
+				v = (Real)truck->ra3Cargo();
+			snprintf(text, sizeof(text), "%s %s %.0f %s %s%s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str(),
+			         v < 0 ? (what == "ore" ? " (not an ore mine)" : " (not a miner)") : "");
+			expectResult(c, v >= 0 && compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		if (what == "experience" && w.size() >= 5 && o->getExperienceTracker())
 		{
 			// (R5.7) its experience points
@@ -1548,6 +1666,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R5.8) a building: everyone out
 				o->getContain()->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
+				continue;
+			}
+			if (w[1] == "ore" && w.size() >= 3)
+			{
+				// (R6.1) an ore mine with that many trips left (0: empty, DeliveryAmountWhenEmpty a trip from now on)
+				if (SupplyWarehouseDockUpdate *dock = oreMine(o))
+					dock->setBoxesStored(atoi(w[2].c_str()));
+				else
+					scn("t=%u line %d: %s is not an ore mine", t, c.line, w[0].c_str());
 				continue;
 			}
 			if (w[1] == "heal")
@@ -1740,6 +1867,7 @@ void updateScenario()
 		g_heardLast.clear();
 	}
 	const UnsignedInt t = frame - g_scn.start;
+	g_scnNow = t;
 	for (const ScnCommand &c : g_scn.commands)
 	{
 		if (g_scn.finished)
