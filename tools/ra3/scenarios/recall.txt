@@ -1,0 +1,31 @@
+# Back to the airfield (R6.6 (4)): an aircraft's return button (ReturnToProducerSpecialPower: it flies back to its pad
+# and lands; faster for a while, AttributeModifier_ReturnToBase) and an airfield's recall (RecallUnitsSpecialPower:
+# all the aircraft it made fly back to it).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 20000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+2: af produce AlliedFighterAircraft 2
+# both made (10 s each), sent away
+640: find a1 AlliedFighterAircraft near af 0 0
+640: expect objects AlliedFighterAircraft = 2
+641: a1 move near start 0 -700
+680: find a2 AlliedFighterAircraft near af 0 0
+681: a2 move near start 200 -700
+800: expect a1 height > 50
+800: expect a1 distance near af 0 0 > 400
+# its return button: back on its pad, faster for a while
+801: a1 ability RA3_SpecialPowerReturnToProducer
+803: expect a1 modified AttributeModifier_ReturnToBase
+1100: expect a1 height < 3
+1100: expect a1 distance near af 0 0 < 80
+1100: expect a2 height > 50
+# the airfield's recall: the other one too
+1101: af ability RA3_SpecialPower_RecallAllAircraft
+1400: expect a2 height < 3
+1400: expect a2 distance near af 0 0 < 80
+1401: quit

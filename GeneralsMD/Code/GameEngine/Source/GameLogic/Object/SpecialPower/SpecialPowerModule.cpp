@@ -45,6 +45,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/DeletionUpdate.h"
+#include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
@@ -67,6 +68,8 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 	m_startsPaused = FALSE;
 	m_startsReady = FALSE;
 	m_scriptedSpecialPowerOnly = FALSE;
+	m_ra3ReturnToProducer = FALSE;
+	m_ra3RecallUnits = FALSE;
 
 }
 
@@ -85,6 +88,8 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 		{ "InitiateSound",						INI::parseAudioEventRTS,				nullptr, offsetof( SpecialPowerModuleData, m_initiateSound ) },
 		{ "ScriptedSpecialPowerOnly", INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_scriptedSpecialPowerOnly ) },
 		{ "SelfAttributeModifier",		INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_selfAttributeModifier ) },
+		{ "RA3ReturnToProducer",			INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3ReturnToProducer ) },
+		{ "RA3RecallUnits",						INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3RecallUnits ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -533,6 +538,27 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	if (selfModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(selfModifier);
+
+	// OpenCNC (Red Alert 3, R6.6): back to its airfield (an aircraft's button); the airfield calling its aircraft back
+	if (getSpecialPowerModuleData()->m_ra3ReturnToProducer)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			if (JetAIUpdate *jet = ai->getJetAIUpdate())
+				jet->ra3ReturnToBase();
+	if (getSpecialPowerModuleData()->m_ra3RecallUnits)
+		if (Player *player = getObject()->getControllingPlayer())
+		{
+			struct Recall
+			{
+				static void each(Object *obj, void *airfield)
+				{
+					if (obj->getProducerID() == static_cast<const Object *>(airfield)->getID() && !obj->isEffectivelyDead())
+						if (AIUpdateInterface *ai = obj->getAI())
+							if (JetAIUpdate *jet = ai->getJetAIUpdate())
+								jet->ra3ReturnToBase();
+				}
+			};
+			player->iterateObjects(Recall::each, getObject());
+		}
 
 	createViewObject(location);
 

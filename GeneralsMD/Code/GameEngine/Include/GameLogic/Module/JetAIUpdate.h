@@ -63,6 +63,7 @@ public:
 	Real										m_lockonBlinky;
 	UnsignedInt							m_returnToBaseIdleTime;						///< if we're idle for this long, return to base
 	Bool										m_ra3ReturnToBaseWhenVictimDead;	///< OpenCNC (Red Alert 3, R6.6): back to its airfield once its victim is dead, without a runway too
+	Bool										m_ra3TransportHelicopter;	///< OpenCNC (Red Alert 3, R6.6): it lands where it is to take in and let out passengers (the Twinblade)
 
 	JetAIUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -102,6 +103,7 @@ public:
 	virtual Bool isDoingGroundMovement() const override;
 	virtual void notifyVictimIsDead() override;
 	virtual Bool isOutOfSpecialReloadAmmo() const;
+	virtual AIFreeToExitType getAiFreeToExit(const Object* exiter) const override;
 
 	/// OpenCNC (Red Alert 3, R6.6): made by an OCL to come back to its source (RETURN_TO_SOURCE: the Aircraft carrier's
 	/// drones): once it has nothing to do or its weapons are spent, it flies back over its source and goes in
@@ -109,6 +111,9 @@ public:
 	/// OpenCNC (Red Alert 3, R6.6): made by an OCL to attack (ISSUE_ATTACK_AFTER_CREATION): the object, or else the
 	/// place, at its first update (when its weapons are there), as its maker was told to (cmdSource: a player's order
 	/// lets it attack what is not attacked by itself, a structure)
+	/// OpenCNC (Red Alert 3, R6.6): back to its airfield, to land there (the aircraft's return button, the airfield's
+	/// recall); nothing when it is not flying
+	void ra3ReturnToBase();
 	void ra3SetAttackAfterCreation(ObjectID victim, const Coord3D &pos, CommandSourceType cmdSource)
 	{
 		m_ra3AttackVictim = victim; m_ra3AttackPos = pos; m_ra3AttackSource = cmdSource; m_ra3AttackPending = TRUE;
@@ -131,6 +136,7 @@ public:
 	const Coord3D& friend_getLandingPosForHelipadStuff() const { return m_landingPosForHelipadStuff; }
 	void friend_enableAfterburners(Bool v);
 	void friend_setAllowAirLoco(Bool a);
+	void friend_ra3SetLandedHere();
 	Bool friend_isTakeoffOrLandingInProgress() const
 	{
 		return (getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS));
@@ -189,6 +195,7 @@ private:
 	ObjectID								m_ra3AttackVictim;
 	Coord3D									m_ra3AttackPos;
 	CommandSourceType				m_ra3AttackSource;
+	Bool										m_ra3LandedHere;			///< OpenCNC (Red Alert 3, R6.6): a transport helicopter landed where it was (for its passengers)
 
 	void getProducerLocation();
 	void buildLockonDrawableIfNecessary();

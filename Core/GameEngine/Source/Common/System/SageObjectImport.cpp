@@ -2978,7 +2978,8 @@ std::string Importer::object(const Asset &go)
 				hasContainer = true;
 			}
 		}
-		else if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower"))
+		else if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower") ||
+		         m.isType("ReturnToProducerSpecialPower") || m.isType("RecallUnitsSpecialPower"))
 		{
 			// (R5.9) an ability: the engine's SpecialAbility, a SpecialPowerModule (its reload, ready from the start: AvailableAtStart); what
 			// it does: its update module (UpdateModuleStartsAttack), e.g. RA3ToggleAbilityUpdate. (R5.9 (4)) Its attribute
@@ -3006,6 +3007,11 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    StartsPaused = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
 					behaviors += "    StartsReady = Yes\n";
+				// (R6.6) an aircraft's return button, an airfield's recall
+				if (m.isType("ReturnToProducerSpecialPower"))
+					behaviors += "    RA3ReturnToProducer = Yes\n";
+				if (m.isType("RecallUnitsSpecialPower"))
+					behaviors += "    RA3RecallUnits = Yes\n";
 				behaviors += "  End\n";
 				if (movement)
 				{
@@ -4467,6 +4473,10 @@ std::string Importer::object(const Asset &go)
 			s += "    OutOfAmmoDamagePerSecond = " + num(jet.getFloat("OutOfAmmoDamagePerSecond") * 100) + "%\n";
 		if (jet.getBool("ReturnToBaseWhenVictimDead"))
 			s += "    RA3ReturnToBaseWhenVictimDead = Yes\n";
+		// (R6.6) a transport helicopter (StateMachine TransportHelicopterAIStateMachine, 13 in the schema's StateMachineType:
+		// the Twinblade): it lands where it is for its passengers
+		if (jet.getInt("StateMachine") == 13)
+			s += "    RA3TransportHelicopter = Yes\n";
 		s += "  End\n";
 	}
 	else if (ai || !weaponSet.empty())

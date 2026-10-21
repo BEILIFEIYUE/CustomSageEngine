@@ -335,6 +335,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3SlavedUpdate", 128, 32), // Red Alert 3 drones serving a master (RA3Drones.h)
     ("RA3SlaveWatcher", 128, 32), // Red Alert 3 masters losing an upgrade with their slave (RA3Drones.h)
     ("RA3PassiveAreaEffect", 128, 32), // Red Alert 3 healing around or of what it is attached to (RA3Drones.h)
+    ("RA3LandHereState", 32, 32), // Red Alert 3 transport helicopters landing where they are (JetAIUpdate.cpp)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

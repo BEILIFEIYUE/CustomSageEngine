@@ -90,6 +90,8 @@ public:
 	Bool							m_startsReady; ///< If true, the special power will be ready immediately, otherwise it will have a reload time on creation.
 	Bool							m_scriptedSpecialPowerOnly;
 	AsciiString				m_selfAttributeModifier;	///< OpenCNC (Red Alert 3, R5.9): an attribute modifier on the object itself when it triggers (AttributeModifierAffectsSelf)
+	Bool							m_ra3ReturnToProducer;		///< OpenCNC (Red Alert 3, R6.6): the aircraft flies back to its airfield (ReturnToProducerSpecialPower)
+	Bool							m_ra3RecallUnits;					///< OpenCNC (Red Alert 3, R6.6): the airfield's aircraft fly back to it (RecallUnitsSpecialPower)
 };
 
 //-------------------------------------------------------------------------------------------------

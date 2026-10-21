@@ -71,6 +71,8 @@
   - 每架每 0.35 秒在工厂 200 以内找一辆己方受损的车辆（`AttachUpdate` 的 `FIND_BEST_PARENT`：先找有炸弹车附着的，再找最残的，一辆车只去一架），飞过去落在车上，每秒修 20（`PassiveAreaEffectBehavior` 的 `AffectAttached`），修满后再找下一辆；车上有 `UNDERGOING_REPAIR` 状态（附着在车上的恐怖机器人因此会死）。
   - 锤子坦克吸取航母后得到一架无人机（`ObjectCreationUpgrade`）：留在坦克 300 以内，攻击坦克攻击的目标；它死了坦克失去这个升级（`SlaveWatcherBehavior`），可以再得到；坦克死了它也死。
   - 盟军工程师的医疗帐篷（开关打开时）每秒治疗 100 以内己方受伤步兵 10% 的血。
+- 场景 `recall.txt`（R6.6（四））：回机场。飞机的返回按钮（`ReturnToProducerSpecialPower`：飞回自己的停机坪降落，一段时间内加速 `AttributeModifier_ReturnToBase`），机场的召回（`RecallUnitsSpecialPower`：它造的飞机全部飞回来）。
+- 场景 `airtransport.txt`（R6.6（四））：运输直升机的乘客。双刃直升机（AI 的 `TransportHelicopterAIStateMachine`）有步兵要上来时就地降落，都上来后再起飞；在空中命令放下乘客时先降落，乘客下去后再起飞。
 - 场景 `tech.txt`（R6.5（一））：升级研究和科技等级。
   - 盟军建造场研究安全许可（15 秒、1500，占用主建筑队列），完成后交给 600 范围内（正方形）的工厂（`TechUpgrade`），之后建成的工厂从附近的建造场拿到（`TechUpgradeReceiver`）；建造场换成二级命令集（`CommandSetUpgrade`）。
   - 帝国兵营研究自己的科技（30 秒、500），之后能造忍者。

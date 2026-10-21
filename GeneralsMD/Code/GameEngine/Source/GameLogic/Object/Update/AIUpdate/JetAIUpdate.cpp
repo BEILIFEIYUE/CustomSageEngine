@@ -38,6 +38,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
@@ -45,6 +46,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
 const Real BIGNUM = 99999.0f;
@@ -77,6 +79,7 @@ enum JetAIStateType CPP_11(: Int)
 	RETURNING_FOR_LANDING,
 	RETURN_TO_DEAD_AIRFIELD,
 	CIRCLING_DEAD_AIRFIELD,
+	RA3_LAND_HERE,		///< OpenCNC (Red Alert 3, R6.6): a transport helicopter landing where it is
 
 	JETAISTATETYPE_LAST
 };
@@ -116,6 +119,19 @@ Bool JetAIUpdate::isOutOfSpecialReloadAmmo() const
 			++out;
 	}
 	return specials > 0 && out == specials;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.6): back to its airfield, to land there (its return button, its airfield's recall) */
+void JetAIUpdate::ra3ReturnToBase()
+{
+	if (!getFlag(ALLOW_AIR_LOCO) || getObject()->isEffectivelyDead() || m_ra3ReturnTo != INVALID_ID)
+		return;
+	setFlag(HAS_PENDING_COMMAND, false);
+	m_returnToBaseFrame = 0;
+	getStateMachine()->clear();
+	setLastCommandSource( CMD_FROM_AI );
+	getStateMachine()->setState( RETURNING_FOR_LANDING );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -468,6 +484,95 @@ public:
 
 };
 EMPTY_DTOR(JetOrHeliCirclingDeadAirfieldState)
+
+//-------------------------------------------------------------------------------------------------
+/*
+	OpenCNC (Red Alert 3, R6.6): a transport helicopter (the Twinblade) lands where it is, on the nearest clear ground,
+	for its passengers to get in or out (as the engine's Chinook does).
+	Success: it is down (no longer flying)
+	Failure: reset
+*/
+class RA3LandHereState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3LandHereState, "RA3LandHereState")
+protected:
+	virtual void crc( Xfer *xfer ) override {}
+	virtual void xfer( Xfer *xfer ) override
+	{
+		XferVersion currentVersion = 1;
+		XferVersion version = currentVersion;
+		xfer->xferVersion( &version, currentVersion );
+		xfer->xferCoord3D(&m_dest);
+	}
+	virtual void loadPostProcess() override {}
+
+private:
+	Coord3D m_dest;
+
+public:
+	RA3LandHereState( StateMachine *machine ) : State( machine, "RA3LandHereState" ) { m_dest.zero(); }
+
+	virtual StateReturnType onEnter() override
+	{
+		Object* jet = getMachineOwner();
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		if( !jetAI )
+			return STATE_FAILURE;
+		jetAI->friend_setLandingInProgress(true);
+		jet->getPhysics()->scrubVelocity2D(0);
+		jetAI->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+		Locomotor* loco = jetAI->getCurLocomotor();
+		if (loco)
+		{
+			loco->setUsePreciseZPos(true);
+			loco->setUltraAccurate(true);
+		}
+		// the nearest clear ground under it
+		m_dest = *jet->getPosition();
+		Coord3D clear;
+		FindPositionOptions options;
+		options.maxRadius = jet->getGeometryInfo().getBoundingCircleRadius() * 10.0f;
+		if (ThePartitionManager->findPositionAround(&m_dest, &options, &clear))
+			m_dest = clear;
+		PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&m_dest, true);
+		m_dest.z = TheTerrainLogic->getLayerHeight(m_dest.x, m_dest.y, layer);
+		return STATE_CONTINUE;
+	}
+
+	virtual StateReturnType update() override
+	{
+		Object* jet = getMachineOwner();
+		if (jet->isEffectivelyDead())
+			return STATE_FAILURE;
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		jetAI->setLocomotorGoalPositionExplicit(m_dest);
+		const Real THRESH = 3.0f;
+		const Coord3D *at = jet->getPosition();
+		const Real dx = at->x - m_dest.x, dy = at->y - m_dest.y, dz = at->z - m_dest.z;
+		if (dx * dx + dy * dy + dz * dz <= THRESH * THRESH)
+			return STATE_SUCCESS;
+		return STATE_CONTINUE;
+	}
+
+	virtual void onExit( StateExitType status ) override
+	{
+		Object* jet = getMachineOwner();
+		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		if (!jetAI)
+			return;
+		jetAI->friend_setLandingInProgress(false);
+		Locomotor* loco = jetAI->getCurLocomotor();
+		if (loco)
+		{
+			loco->setUsePreciseZPos(false);
+			loco->setUltraAccurate(false);
+		}
+		// down: on its ground locomotor till it flies again
+		if (status == EXIT_NORMAL && !jet->isEffectivelyDead())
+			jetAI->friend_ra3SetLandedHere();
+	}
+};
+EMPTY_DTOR(RA3LandHereState)
 
 //-------------------------------------------------------------------------------------------------
 /*
@@ -1850,6 +1955,8 @@ HeliAIStateMachine::HeliAIStateMachine(Object *owner, AsciiString name) : AIStat
 	defineState( RETURN_TO_DEAD_AIRFIELD, newInstance(JetOrHeliReturningToDeadAirfieldState)( this ), CIRCLING_DEAD_AIRFIELD, RETURN_TO_DEAD_AIRFIELD );
 	defineState( CIRCLING_DEAD_AIRFIELD, newInstance(JetOrHeliCirclingDeadAirfieldState)( this ), AI_IDLE, AI_IDLE );
 	defineState( TAXI_FROM_HANGAR, newInstance(JetOrHeliTaxiState)( this, FROM_HANGAR ), AI_IDLE, AI_IDLE );
+	// OpenCNC (Red Alert 3, R6.6)
+	defineState( RA3_LAND_HERE, newInstance(RA3LandHereState)( this ), AI_IDLE, AI_IDLE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1883,6 +1990,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 	m_lockonAngleSpin = 720;
 	m_returnToBaseIdleTime = 0;
 	m_ra3ReturnToBaseWhenVictimDead = false;
+	m_ra3TransportHelicopter = false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1912,6 +2020,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 		{ "LockonBlinky",									INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_lockonBlinky ) },
 		{ "ReturnToBaseIdleTime",					INI::parseDurationUnsignedInt, nullptr, offsetof( JetAIUpdateModuleData, m_returnToBaseIdleTime ) },
 		{ "RA3ReturnToBaseWhenVictimDead",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3ReturnToBaseWhenVictimDead ) },
+		{ "RA3TransportHelicopter",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3TransportHelicopter ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -1951,6 +2060,7 @@ JetAIUpdate::JetAIUpdate( Thing *thing, const ModuleData* moduleData ) : AIUpdat
 	m_ra3AttackVictim = INVALID_ID;
 	m_ra3AttackPos.zero();
 	m_ra3AttackSource = CMD_FROM_AI;
+	m_ra3LandedHere = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2086,6 +2196,25 @@ UpdateSleepTime JetAIUpdate::update()
 	if (m_ra3ReturnTo != INVALID_ID && ra3UpdateReturnToSource())
 		return UPDATE_SLEEP_NONE;
 
+	// OpenCNC (Red Alert 3, R6.6): a transport helicopter with nothing to do lands where it is while passengers want to
+	// get in or out, and flies again when none do
+	if (d->m_ra3TransportHelicopter && AIUpdateInterface::isIdle() && !getFlag(HAS_PENDING_COMMAND) &&
+	    !getFlag(TAKEOFF_IN_PROGRESS) && !getFlag(LANDING_IN_PROGRESS))
+	{
+		const ContainModuleInterface* contain = jet->getContain();
+		const Bool waiting = contain && contain->hasObjectsWantingToEnterOrExit();
+		if (waiting && getFlag(ALLOW_AIR_LOCO))
+		{
+			setLastCommandSource( CMD_FROM_AI );
+			getStateMachine()->setState( RA3_LAND_HERE );
+		}
+		else if (!waiting && m_ra3LandedHere)
+		{
+			friend_setAllowAirLoco(true);
+			chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+		}
+	}
+
 	// srj sez: not 100% sure on this. calling RELOAD_AMMO "idle" allows us to get healed while reloading,
 	// but might have other side effects we didn't want. if this does prove to cause a bug, be sure
 	// that jets (and ESPECIALLY comanches) are still getting healed at airfields.
@@ -2094,7 +2223,7 @@ UpdateSleepTime JetAIUpdate::update()
 		if (pp != nullptr)
 		{
 			if (!getFlag(ALLOW_AIR_LOCO) &&
-					!getFlag(HAS_PENDING_COMMAND) &&
+					!getFlag(HAS_PENDING_COMMAND) && !m_ra3LandedHere &&
 						jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD) &&
 						jet->getBodyModule()->getHealth() == jet->getBodyModule()->getMaxHealth())
 			{
@@ -2688,7 +2817,18 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 		getStateMachine()->setState( RETURNING_FOR_LANDING );
 		return;
 	}
-	else if (!getFlag(ALLOW_AIR_LOCO))
+	// OpenCNC (Red Alert 3, R6.6): a transport helicopter told to let its passengers out while flying lands first
+	else if (getJetAIUpdateModuleData()->m_ra3TransportHelicopter && getFlag(ALLOW_AIR_LOCO) &&
+	         (parms->m_cmd == AICMD_EVACUATE || parms->m_cmd == AICMD_EXIT))
+	{
+		m_mostRecentCommand.store(*parms);
+		setFlag(HAS_PENDING_COMMAND, true);
+		getStateMachine()->clear();
+		setLastCommandSource( CMD_FROM_AI );
+		getStateMachine()->setState( RA3_LAND_HERE );
+		return;
+	}
+	else if (!getFlag(ALLOW_AIR_LOCO) && !(m_ra3LandedHere && (parms->m_cmd == AICMD_EVACUATE || parms->m_cmd == AICMD_EXIT)))
 	{
 #if RETAIL_COMPATIBLE_CRC
 		// RA3 (as the tweak below, which retail-compatible builds leave out): a parked aircraft out of ammo keeps an
@@ -2791,6 +2931,27 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 void JetAIUpdate::friend_setAllowAirLoco(Bool allowAirLoco)
 {
 	setFlag(ALLOW_AIR_LOCO, allowAirLoco);
+	// (OpenCNC: flying again, from wherever it landed)
+	if (allowAirLoco)
+		m_ra3LandedHere = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.6): a transport helicopter down where it was (RA3LandHereState): on its ground locomotor */
+void JetAIUpdate::friend_ra3SetLandedHere()
+{
+	setFlag(ALLOW_AIR_LOCO, false);
+	chooseLocomotorSet(LOCOMOTORSET_TAXIING);
+	m_ra3LandedHere = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.6): a transport helicopter's passengers get out only once it is down */
+AIFreeToExitType JetAIUpdate::getAiFreeToExit(const Object* exiter) const
+{
+	if (getJetAIUpdateModuleData()->m_ra3TransportHelicopter && getFlag(ALLOW_AIR_LOCO))
+		return WAIT_TO_EXIT;
+	return AIUpdateInterface::getAiFreeToExit(exiter);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2854,6 +3015,7 @@ void JetAIUpdate::crc( Xfer *xfer )
 	* 2: Save engine on/off state.
 	* 3: TheSuperHackers @bugfix Save landing position.
 	* 4: OpenCNC (Red Alert 3, R6.6): the source it comes back to (Red Alert 3's games only).
+	* 5: OpenCNC (Red Alert 3, R6.6): a transport helicopter landed where it was (Red Alert 3's games only).
 	*/
 // ------------------------------------------------------------------------------------------------
 void JetAIUpdate::xfer( Xfer *xfer )
@@ -2865,9 +3027,10 @@ void JetAIUpdate::xfer( Xfer *xfer )
 #else
 	XferVersion currentVersion = 3;
 #endif
-	// OpenCNC (Red Alert 3, R6.6): version 4, the source it comes back to (Zero Hour's saves stay as they were)
+	// OpenCNC (Red Alert 3, R6.6): version 4, the source it comes back to; 5, landed where it was (Zero Hour's saves stay
+	// as they were)
 	if (TheGlobalData->m_ra3Only)
-		currentVersion = 4;
+		currentVersion = 5;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -2934,6 +3097,11 @@ void JetAIUpdate::xfer( Xfer *xfer )
 		Int source = (Int)m_ra3AttackSource;
 		xfer->xferInt(&source);
 		m_ra3AttackSource = (CommandSourceType)source;
+	}
+
+	if (version >= 5)
+	{
+		xfer->xferBool(&m_ra3LandedHere);
 	}
 }
 

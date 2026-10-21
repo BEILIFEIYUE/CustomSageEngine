@@ -1,0 +1,26 @@
+# A transport helicopter's passengers (R6.6 (4)): the Twinblade (its AI's TransportHelicopterAIStateMachine) lands where
+# it is while infantry wants to get in, and flies again once they are in; told to let them out in the air, it lands
+# first, they get out, it flies again.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn tb me SovietAntiGroundAircraft near start 0 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start 100 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near start 120 20 facing 0
+5: c1 enter tb
+5: c2 enter tb
+# in, and up again
+150: expect tb passengers = 2
+150: expect tb height > 50
+151: tb move near start 0 -500
+# over there, told to let them out: down, out, up
+300: expect tb height > 100
+400: tb evacuate
+450: expect tb height < 5
+600: expect tb passengers = 0
+600: expect tb height > 100
+600: expect c1 outside
+600: expect c1 height < 3
+600: expect c1 distance near start 0 -500 < 80
+601: quit
