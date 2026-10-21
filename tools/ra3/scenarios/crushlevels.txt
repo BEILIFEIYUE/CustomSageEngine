@@ -1,0 +1,26 @@
+# Crush levels by model condition (R5.10 (10)). Red Alert 3's ExtraCrushLevels (RA3ExtraCrushLevels: the first entry
+# whose model condition the object is in): a tank buster (crushable 10) dug into its spider hole (USER_6, from its
+# toggle's attribute modifier) is crushable only at 30, more than a Hammer tank's crusher level (20): a Hammer sent
+# across it goes round it and it lives.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn tb1 enemy JapanAntiVehicleInfantry near start -420 0 facing 0
+0: spawn tb2 enemy JapanAntiVehicleInfantry near start -420 -250 facing 0
+0: spawn hm1 me SovietAntiVehicleVehicleTech1 near tb1 -120 0 facing 0
+0: spawn hm2 me SovietAntiVehicleVehicleTech1 near tb2 -120 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: tb1 stop
+every 30: report tb1 tb2 hm1 hm2
+10: tb2 ability RA3_SpecialPower_ToggleSpiderHole
+40: expect tb2 status IN_SPIDER_HOLE
+40: expect tb2 condition USER_6
+40: expect tb1 crushable = 10
+40: expect tb2 crushable = 30
+40: expect hm2 crusher = 20
+45: hm1 move near tb1 140 0
+45: hm2 move near tb2 140 0
+150: expect tb2 alive
+155: quit

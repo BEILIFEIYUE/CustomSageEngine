@@ -1234,14 +1234,40 @@ Bool Object::canCrushOrSquish(Object *otherObj, CrushSquishTestType testType ) c
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, R5.10): the template's ExtraCrushLevels entry for the object's model conditions now, if one fits
+static const ThingTemplate::RA3ExtraCrush *ra3ExtraCrush(const Object *obj)
+{
+	const std::vector<ThingTemplate::RA3ExtraCrush> &extra = obj->getTemplate()->getRA3ExtraCrush();
+	const Drawable *draw = extra.empty() ? nullptr : obj->getDrawable();
+	if (!draw)
+		return nullptr;
+	const ModelConditionFlags &flags = draw->getModelConditionFlags();
+	for (const ThingTemplate::RA3ExtraCrush &e : extra)
+	{
+		Bool all = TRUE;
+		for (Int bit : e.conditions)
+			if (!flags.test((ModelConditionFlagType)bit))
+				all = FALSE;
+		if (all)
+			return &e;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedByte Object::getCrusherLevel() const
 {
+	// (OpenCNC, Red Alert 3, R5.10) another level while in some model conditions (ExtraCrushLevels)
+	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this))
+		return e->crusher;
 	return getTemplate()->getCrusherLevel();
 }
 
 //-------------------------------------------------------------------------------------------------
 UnsignedByte Object::getCrushableLevel() const
 {
+	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this))
+		return e->crushable;
 	return getTemplate()->getCrushableLevel();
 }
 

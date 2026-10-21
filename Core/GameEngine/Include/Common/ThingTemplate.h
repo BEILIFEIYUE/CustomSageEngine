@@ -622,6 +622,16 @@ public:
 
 	UnsignedByte getCrushableLevel() const { return m_crushableLevel; }
 	UnsignedByte getCrusherLevel() const { return m_crusherLevel; }
+	/// OpenCNC (Red Alert 3, R5.10): other crusher and crushable levels while the object is in all of some model
+	/// conditions (ExtraCrushLevels: the King Oni charging). "RA3ExtraCrushLevels = <crusher> <crushable> <condition>..."
+	struct RA3ExtraCrush
+	{
+		UnsignedByte crusher;
+		UnsignedByte crushable;
+		std::vector<Int> conditions;    ///< model condition bits
+	};
+	const std::vector<RA3ExtraCrush> &getRA3ExtraCrush() const { return m_ra3ExtraCrush; }
+	static void parseRA3ExtraCrush( INI* ini, void *instance, void *store, const void* userData );
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -777,6 +787,7 @@ private:
 	Byte					m_moduleParsingMode;
 	UnsignedByte	m_crusherLevel;							///< crusher > crushable level to actually crush
 	UnsignedByte	m_crushableLevel;						///< Specifies the level of crushability (must be hit by a crusher greater than this to crush me).
+	std::vector<RA3ExtraCrush> m_ra3ExtraCrush;	///< OpenCNC (Red Alert 3): getRA3ExtraCrush
 
 
 };

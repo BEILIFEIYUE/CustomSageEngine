@@ -1674,8 +1674,8 @@ std::string Importer::object(const Asset &go)
 	// (the engine has no "UNIT" sorting: everything else is filed as man-made)
 	s += std::string("  EditorSorting = ") + (structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : "MISC_MAN_MADE") + "\n";
 	// (R5.6) crushing: CrusherInfo's levels; a crusher crushes what has a lower crushable level (the engine's rule too);
-	// 127, the default, is never crushed. The levels while in some model conditions (ExtraCrushLevels: the King Oni
-	// charging): not yet
+	// 127, the default, is never crushed. (R5.10) The levels while in some model conditions (ExtraCrushLevels: the King
+	// Oni charging, a tank buster in its hole): RA3ExtraCrushLevels
 	int crusherLevel = 0, crushableLevel = 127;
 	{
 		const TokenObject ci = t.object("CrusherInfo");
@@ -1688,6 +1688,22 @@ std::string Importer::object(const Asset &go)
 		crushableLevel = std::max(0, level("CrushableLevel", 127));
 		s += "  CrusherLevel = " + std::to_string(crusherLevel) + "\n";
 		s += "  CrushableLevel = " + std::to_string(crushableLevel) + "\n";
+		for (const TokenObject &ex : ci.valid() ? ci.list("ExtraCrushLevels") : std::vector<TokenObject>())
+		{
+			auto exLevel = [&](const char *field, int fallback)
+			{
+				const uint32_t off = ex.offset(field);
+				return off ? (int)(int8_t)ex.asset()->data[off] : fallback;
+			};
+			// (ModelConditionMatch: one model condition, an enumeration value)
+			std::string conditions;
+			const char *match = ex.has("ModelConditionMatch") ? enumName(ModelConditionNames, (int)ex.getU32("ModelConditionMatch")) : nullptr;
+			if (match && (!opt.knowsModelCondition || opt.knowsModelCondition(match)))
+				conditions = std::string(" ") + match;
+			if (!conditions.empty())
+				s += "  RA3ExtraCrushLevels = " + std::to_string(std::max(0, exLevel("CrusherLevel", crusherLevel))) + " " +
+				     std::to_string(std::max(0, exLevel("CrushableLevel", crushableLevel))) + conditions + "\n";
+		}
 	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
 	// (R5.8) the slots it takes in a transport (infantry 1, vehicles 5; 0: none takes it)

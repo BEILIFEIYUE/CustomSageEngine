@@ -327,6 +327,7 @@ void report(UnsignedInt frame)
 //   select <unit>     camera <unit>     report <unit> [<unit> ...]
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> level <|<=|=|>=|> <0..3>       expect <unit> experience <|<=|=|>=|> <points>
+//   expect <unit> crusher | crushable <|<=|=|>=|> <level>   (now: with ExtraCrushLevels, R5.10)
 //   expect <unit> weapon | noweapon <RA3_WeaponTemplate>    (one of its slots has it now, or none)
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
@@ -1053,6 +1054,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			// (R5.7) its experience points
 			const Real v = (Real)o->getExperienceTracker()->getCurrentExperience();
 			snprintf(text, sizeof(text), "%s experience %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if ((what == "crusher" || what == "crushable") && w.size() >= 5)
+		{
+			// (R5.10) its crusher / crushable level now (with ExtraCrushLevels for its model conditions)
+			const Real v = (Real)(what == "crusher" ? o->getCrusherLevel() : o->getCrushableLevel());
+			snprintf(text, sizeof(text), "%s %s %.0f %s %s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}

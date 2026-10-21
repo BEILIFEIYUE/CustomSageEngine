@@ -271,6 +271,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
   { "MaxSimultaneousLinkKey",	NameKeyGenerator::parseStringAsNameKeyType,		nullptr, offsetof(ThingTemplate, m_maxSimultaneousLinkKey ) }, // Added in Zero Hour
 	{ "CrusherLevel",					INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crusherLevel ) },
 	{ "CrushableLevel",				INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crushableLevel ) },
+	{ "RA3ExtraCrushLevels",	ThingTemplate::parseRA3ExtraCrush,	nullptr, 0 },
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1242,6 +1243,25 @@ void ThingTemplate::validate()
 	}
 
 #endif
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R5.10): "RA3ExtraCrushLevels = <crusher> <crushable> <model condition>..." */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3ExtraCrush( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	RA3ExtraCrush e;
+	e.crusher = (UnsignedByte)INI::scanInt(ini->getNextToken());
+	e.crushable = (UnsignedByte)INI::scanInt(ini->getNextToken());
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		const Int bit = ModelConditionFlags::getSingleBitFromName(token);
+		if (bit >= 0)
+			e.conditions.push_back(bit);
+	}
+	if (!e.conditions.empty())
+		self->m_ra3ExtraCrush.push_back(e);
 }
 
 //-------------------------------------------------------------------------------------------------
