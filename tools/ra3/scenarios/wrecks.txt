@@ -1,0 +1,32 @@
+# What deaths leave (R5.11 (2)). Red Alert 3's CreateObjectDie (the engine's, with its DieMuxData) and its OCLs: a Hammer
+# tank killed leaves its collapsing wreck (SovietAntiVehicleVehicleTech1_Collapse: 4 to 5 s, then it sinks and goes, 8
+# s), a barracks its ruin (AlliedBarracks_Collapse), a frozen conscript its shards (InfantryShatter_Collapse: only when
+# UNDER_FROZEN; a conscript killed otherwise leaves none).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near start -420 150 facing 0
+0: spawn bk enemy AlliedBarracks near start -600 400 facing 0
+0: spawn cc me AlliedSupportAircraft near start -420 -300 facing 0
+0: spawn c3 enemy SovietAntiInfantryInfantry near start -340 -300 facing 180
+0: spawn c4 enemy SovietAntiInfantryInfantry near start -340 -150 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: h1 stop
+6: c3 stop
+6: c4 stop
+every 60: report h1 bk c3 c4
+5: expect objects SovietAntiVehicleVehicleTech1_Collapse = 0
+10: h1 kill
+12: expect objects SovietAntiVehicleVehicleTech1_Collapse = 1
+450: expect objects SovietAntiVehicleVehicleTech1_Collapse = 0
+10: bk kill
+12: expect objects AlliedBarracks_Collapse = 1
+# the frozen one shatters, the other does not
+10: cc fire RA3_AlliedSupportAircraftCryobeam c3
+12: cc fire RA3_AlliedSupportAircraftCryobeam c3
+20: c3 kill
+20: c4 kill
+22: expect objects InfantryShatter_Collapse = 1
+455: quit

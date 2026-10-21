@@ -1524,6 +1524,7 @@ static const FieldParse TheObjectCreationListFieldParse[] =
 	{ "DeliverPayload",		DeliverPayloadNugget::parse, nullptr, 0},
 	{ "FireWeapon",				FireWeaponNugget::parse, nullptr, 0},
 	{ "Attack",						AttackNugget::parse, nullptr, 0},
+	{ "RA3ChooseOne",			INI::parseBool, nullptr, offsetof( ObjectCreationList, m_ra3ChooseOne ) },
 	{ nullptr, nullptr, nullptr, 0 }
 };
 
@@ -1532,6 +1533,19 @@ void ObjectCreationList::clear()
 {
 	// do NOT delete the nuggets -- they're owned by the Store.
 	m_nuggets.clear();
+	m_ra3ChooseOne = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void ObjectCreationList::chosenNuggets(ObjectCreationNuggetVector::const_iterator &begin, ObjectCreationNuggetVector::const_iterator &end) const
+{
+	begin = m_nuggets.begin();
+	end = m_nuggets.end();
+	if (m_ra3ChooseOne && m_nuggets.size() > 1)
+	{
+		begin += GameLogicRandomValue(0, (Int)m_nuggets.size() - 1);
+		end = begin + 1;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1546,7 +1560,9 @@ Object* ObjectCreationList::createInternal( const Object* primaryObj, const Coor
 {
 	DEBUG_ASSERTCRASH(primaryObj != nullptr, ("You should always call OCLs with a non-null primary Obj, even for positional calls, to get team ownership right"));
 	Object *theFirstObject = nullptr;
-	for (ObjectCreationNuggetVector::const_iterator i = m_nuggets.begin(); i != m_nuggets.end(); ++i)
+	ObjectCreationNuggetVector::const_iterator first, last;
+	chosenNuggets(first, last);
+	for (ObjectCreationNuggetVector::const_iterator i = first; i != last; ++i)
 	{
 		Object *curObj = (*i)->create( primaryObj, primary, secondary, createOwner, lifetimeFrames );
 		if (theFirstObject==nullptr) {
@@ -1561,7 +1577,9 @@ Object* ObjectCreationList::createInternal( const Object* primaryObj, const Coor
 {
 	DEBUG_ASSERTCRASH(primaryObj != nullptr, ("You should always call OCLs with a non-null primary Obj, even for positional calls, to get team ownership right"));
 	Object *theFirstObject = nullptr;
-	for (ObjectCreationNuggetVector::const_iterator i = m_nuggets.begin(); i != m_nuggets.end(); ++i)
+	ObjectCreationNuggetVector::const_iterator first, last;
+	chosenNuggets(first, last);
+	for (ObjectCreationNuggetVector::const_iterator i = first; i != last; ++i)
 	{
 		Object *curObj =  (*i)->create( primaryObj, primary, secondary, angle, lifetimeFrames );
 		if (theFirstObject==nullptr) {
@@ -1576,7 +1594,9 @@ Object* ObjectCreationList::createInternal( const Object* primary, const Object*
 {
 	DEBUG_ASSERTCRASH(primary != nullptr, ("You should always call OCLs with a non-null primary Obj, even for positional calls, to get team ownership right"));
 	Object *theFirstObject = nullptr;
-	for (ObjectCreationNuggetVector::const_iterator i = m_nuggets.begin(); i != m_nuggets.end(); ++i)
+	ObjectCreationNuggetVector::const_iterator first, last;
+	chosenNuggets(first, last);
+	for (ObjectCreationNuggetVector::const_iterator i = first; i != last; ++i)
 	{
 		Object *curObj =  (*i)->create( primary, secondary, lifetimeFrames );
 		if (theFirstObject==nullptr) {

@@ -331,6 +331,7 @@ void report(UnsignedInt frame)
 //   expect <unit> weapon | noweapon <RA3_WeaponTemplate>    (one of its slots has it now, or none)
 //   expect <unit> dead | alive | moving | still | water | land | airborne | grounded
 //   expect <unit> gone | here                (no more / still there, dead or not: a slow death, R5.11)
+//   expect objects <GameObject> <|<=|=|>=|> <n>   (how many of them there are now: the wrecks deaths leave, R5.11)
 //   expect <unit> disabled [EMP|HELD|PARALYZED|...] | enabled
 //   expect <unit> modified | unmodified <AttributeModifier>
 //   expect <unit> condition | nocondition <MODELCONDITION>   (its model condition now)
@@ -901,6 +902,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			TheInGameUI->deselectAllDrawables();
 			TheInGameUI->selectDrawable(o->getDrawable());
 		}
+		return;
+	}
+	// (R5.11) expect objects <GameObject> <cmp> <n>: how many of them there are now (what deaths leave: the wrecks)
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "objects")
+	{
+		Int n = 0;
+		for (Object *x = TheGameLogic->getFirstObject(); x; x = x->getNextObject())
+			if (!x->isDestroyed() && x->getTemplate()->getName().compareNoCase(w[2].c_str()) == 0)
+				++n;
+		char text[256];
+		snprintf(text, sizeof(text), "objects %s %d %s %s", w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
 		return;
 	}
 	if (w[0] == "expect" && w.size() >= 3)

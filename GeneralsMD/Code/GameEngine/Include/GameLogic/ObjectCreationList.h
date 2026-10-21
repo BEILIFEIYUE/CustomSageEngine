@@ -175,6 +175,15 @@ private:
 	typedef std::vector<ObjectCreationNugget*> ObjectCreationNuggetVector;
 	ObjectCreationNuggetVector m_nuggets;
 
+public:
+	/// OpenCNC (Red Alert 3, R5.11): only one of the nuggets, at random (Red Alert 3's CHOOSE_ONE_CREATE_NUGGET_FROM_LIST:
+	/// a shot-down aircraft falls, or breaks up at once)
+	Bool m_ra3ChooseOne = FALSE;
+
+private:
+	/// the nuggets to run: all, or one of them (m_ra3ChooseOne)
+	void chosenNuggets(ObjectCreationNuggetVector::const_iterator &begin, ObjectCreationNuggetVector::const_iterator &end) const;
+
 };
 
 //-------------------------------------------------------------------------------------------------

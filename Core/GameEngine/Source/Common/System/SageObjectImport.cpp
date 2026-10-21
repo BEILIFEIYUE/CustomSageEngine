@@ -1127,11 +1127,23 @@ std::string Importer::ocl(const Asset &a, bool &atTarget)
 			c += "    ContainInsideSourceObject = Yes\n";
 		if (option("REQUIRES_LIVE_PLAYER"))
 			c += "    RequiresLivePlayer = Yes\n";
+		// (R5.11) RANDOM_FORCE: a push of MinForceMagnitude..MaxForceMagnitude, its pitch MinForcePitch..MaxForcePitch (the
+		// collapsing wrecks)
+		if (disp("RANDOM_FORCE") && f32(n + 36) > 0)
+		{
+			c += "    MinForceMagnitude = " + num(f32(n + 32)) + "\n";
+			c += "    MaxForceMagnitude = " + num(f32(n + 36)) + "\n";
+			c += "    MinForcePitch = " + num(f32(n + 152) * 180.0f / kPi) + "\n";
+			c += "    MaxForcePitch = " + num(f32(n + 156) * 180.0f / kPi) + "\n";
+		}
 		c += "  End\n";
 		nuggets += c;
 	}
 	if (nuggets.empty())
 		return std::string();
+	// (R5.11) CHOOSE_ONE_CREATE_NUGGET_FROM_LIST (Flags, bit 1): one of them at random (the engine's RA3ChooseOne)
+	if (u32(4) & 2u)
+		nuggets = "  RA3ChooseOne = Yes\n" + nuggets;
 	if (done.insert("C:" + name).second)
 		res.oclIni += "ObjectCreationList " + name + "\n" + nuggets + "End\n\n";
 	return name;
@@ -1976,7 +1988,7 @@ std::string Importer::object(const Asset &go)
 		return out;
 	};
 	std::string behaviors, scatter;
-	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0;
+	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
@@ -2028,6 +2040,23 @@ std::string Importer::object(const Asset &go)
 				res.skipped.push_back("Behaviors/DestroyDie (a death the engine does not have)");
 			else
 				behaviors += "  Behavior = DestroyDie ModuleTag_RA3Die" + std::to_string(++destroyDies) + "\n" + mux + "  End\n";
+		}
+		else if (m.isType("CreateObjectDie"))
+		{
+			// (R5.11) what it leaves for the deaths and statuses of its DieMuxData (CreationList: the wreck that collapses, a
+			// shot-down aircraft falling, a frozen infantryman's shards): the engine's CreateObjectDie. Not yet: those an
+			// upgrade needs or forbids (UpgradeRequired, UpgradeForbidden)
+			const Asset *list = ref(m, "CreationList", "ObjectCreationList");
+			const std::string mux = dieMux(m.object("DieMuxData"));
+			bool atTarget = false;
+			const std::string name = list ? ocl(*list, atTarget) : std::string();
+			if (!m.valueList("UpgradeRequired").empty() || !m.valueList("UpgradeForbidden").empty())
+				res.skipped.push_back("Behaviors/CreateObjectDie (an upgrade's)");
+			else if (name.empty() || mux.empty())
+				res.skipped.push_back("Behaviors/CreateObjectDie (" + std::string(name.empty() ? "nothing the engine can make" : "a death the engine does not have") + ")");
+			else
+				behaviors += "  Behavior = CreateObjectDie ModuleTag_RA3CreateDie" + std::to_string(++createDies) + "\n" + mux +
+				             "    CreationList = " + name + "\n  End\n";
 		}
 		else if (m.isType("SlowDeathBehavior"))
 		{
