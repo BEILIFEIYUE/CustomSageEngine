@@ -1,0 +1,34 @@
+# The tank buster's hole (R5.10 (13)). Red Alert 3's SpiderHoleUpdate (RA3SpiderHoleUpdate): dug in (its toggle:
+# IN_SPIDER_HOLE) it has the IN_SPIDER_HOLE armor set (JapanAntiVehicleInfantryArmor_SpiderHole: 5% from cannons), and
+# not once it is out again. Two Guardian tanks fire at two tank busters, one of them dug in: 60 from the cannon, 10%
+# (6) to the one outside, 5% (3) to the one in the hole.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn tb1 me JapanAntiVehicleInfantry near start -420 0 facing 0
+0: spawn tb2 me JapanAntiVehicleInfantry near start -420 -250 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near tb1 110 0 facing 180
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near tb2 110 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: g1 stop
+6: g2 stop
+every 30: report tb1 tb2 g1 g2
+10: tb1 ability RA3_SpecialPower_ToggleSpiderHole
+40: expect tb1 status IN_SPIDER_HOLE
+45: g1 attack tb1
+45: g2 attack tb2
+# (one shot)
+75: g1 stop
+75: g2 stop
+80: expect tb1 health = 97
+80: expect tb2 health = 94
+# out of the hole: its armor as before
+120: tb1 ability RA3_SpecialPower_ToggleSpiderHole
+150: expect tb1 nostatus IN_SPIDER_HOLE
+155: tb1 heal
+155: g1 attack tb1
+185: g1 stop
+190: expect tb1 health = 94
+195: quit

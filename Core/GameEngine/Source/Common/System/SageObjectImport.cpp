@@ -2354,6 +2354,12 @@ std::string Importer::object(const Asset &go)
 			}
 			behaviors += "  End\n";
 		}
+		else if (m.isType("SpiderHoleUpdate"))
+		{
+			// (R5.10) the tank buster's hole: its IN_SPIDER_HOLE armor set while it is dug in (RA3SpiderHoleUpdate); its scan
+			// for the vehicles on top of it: not yet
+			behaviors += "  Behavior = RA3SpiderHoleUpdate ModuleTag_RA3SpiderHole\n  End\n";
+		}
 		else if (m.isType("SecondaryDamageTracker"))
 		{
 			// (R5.10) the cold an object can take (the Cryocopter's beam): RA3SecondaryDamageTracker; each EffectInfo a part
