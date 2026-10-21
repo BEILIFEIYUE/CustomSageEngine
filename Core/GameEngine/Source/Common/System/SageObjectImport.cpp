@@ -2041,6 +2041,37 @@ std::string Importer::object(const Asset &go)
 			else
 				behaviors += "  Behavior = DestroyDie ModuleTag_RA3Die" + std::to_string(++destroyDies) + "\n" + mux + "  End\n";
 		}
+		else if (m.isType("CrushDie"))
+		{
+			// (R5.11) crushed (CRUSHED): the engine's CrushDie, the FRONTCRUSHED / BACKCRUSHED looks (sounds: not yet)
+			const std::string mux = dieMux(m.object("DieMuxData"));
+			if (!mux.empty())
+				behaviors += "  Behavior = CrushDie ModuleTag_RA3CrushDie\n" + mux + "  End\n";
+		}
+		else if (m.isType("FireWeaponCollide"))
+		{
+			// (R5.11) one that fires when it is crushed (WHEN_BEING_CRUSHED: the flak trooper with its mines armed, under the
+			// vehicle crushing it): its weapon where it dies of CRUSHED, with its RequiredStatus (the engine's
+			// FireWeaponWhenDeadBehavior). Other objects' FireWeaponCollide: not yet
+			const Asset *cw = ref(m, "CollideWeapon", "WeaponTemplate");
+			const std::vector<uint32_t> flags = m.getFlags("Flags", FireWeaponFlagsWords);
+			if (!cw || !flagSet(flags, enumValue(FireWeaponFlagsNames, "WHEN_BEING_CRUSHED")))
+			{
+				res.skipped.push_back("Behaviors/FireWeaponCollide");
+				continue;
+			}
+			behaviors += "  Behavior = FireWeaponWhenDeadBehavior ModuleTag_RA3DeathWeapon" + std::to_string(++deathWeapons) + "\n";
+			behaviors += "    DeathWeapon = " + weapon(*cw) + "\n";
+			behaviors += "    StartsActive = Yes\n";
+			behaviors += "    DeathTypes = NONE +CRUSHED\n";
+			const std::string required = flagNames(m.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+			const std::string forbidden = flagNames(m.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+			if (!required.empty())
+				behaviors += "    RA3RequiredStatus = " + required + "\n";
+			if (!forbidden.empty())
+				behaviors += "    RA3ExemptStatus = " + forbidden + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("CreateObjectDie"))
 		{
 			// (R5.11) what it leaves for the deaths and statuses of its DieMuxData (CreationList: the wreck that collapses, a

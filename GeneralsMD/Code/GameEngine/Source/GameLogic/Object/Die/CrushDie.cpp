@@ -199,9 +199,11 @@ void CrushDie::onDie( const DamageInfo * damageInfo )
 				newCrushed.set(MODELCONDITION_FRONTCRUSHED, (crushType == TOTAL_CRUSH || crushType == FRONT_END_CRUSH));
 				newCrushed.set(MODELCONDITION_BACKCRUSHED, crushType == TOTAL_CRUSH || crushType == BACK_END_CRUSH);
 
-				me->getDrawable()->clearAndSetModelConditionFlags(
-					MAKE_MODELCONDITION_MASK2(MODELCONDITION_BACKCRUSHED, MODELCONDITION_FRONTCRUSHED),
-					newCrushed);
+				// (OpenCNC: not without a drawable, the headless Red Alert 3 tests)
+				if (me->getDrawable())
+					me->getDrawable()->clearAndSetModelConditionFlags(
+						MAKE_MODELCONDITION_MASK2(MODELCONDITION_BACKCRUSHED, MODELCONDITION_FRONTCRUSHED),
+						newCrushed);
 			}
 		}
 	}

@@ -1,0 +1,32 @@
+# Crushed (R5.11 (3)). Red Alert 3's CrushDie (the engine's: the FRONTCRUSHED / BACKCRUSHED looks) and a flak trooper's
+# revenge (its FireWeaponCollide WHEN_BEING_CRUSHED with its mines armed: its magnetic bomb's explosion where it dies of
+# CRUSHED, 200 to the vehicle on top of it). A Hammer tank driven over a conscript crushes it; another driven over a
+# flak trooper with its mines armed is hurt; one over a flak trooper without them is not.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 -140 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry near h1 70 0 facing 180
+0: spawn h2 me SovietAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn f2 enemy SovietAntiVehicleInfantry near h2 70 0 facing 180
+0: spawn h3 me SovietAntiVehicleVehicleTech1 near start -420 60 facing 0
+0: spawn f3 enemy SovietAntiVehicleInfantry near h3 70 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: c1 stop
+6: f2 stop
+6: f3 stop
+every 30: report h1 c1 h2 f2 h3 f3
+10: f2 ability RA3_SpecialPower_MagneticBomb
+50: expect f2 status GENERIC_TOGGLE_STATE
+55: h1 move near h1 200 0
+55: h2 move near h2 200 0
+55: h3 move near h3 200 0
+120: expect c1 dead
+120: expect c1 condition FRONTCRUSHED
+120: expect f2 dead
+120: expect f3 dead
+120: expect h2 health < 550
+120: expect h3 health = 550
+125: quit
