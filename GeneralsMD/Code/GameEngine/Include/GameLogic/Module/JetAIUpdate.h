@@ -62,6 +62,7 @@ public:
 	Real										m_lockonAngleSpin;								///< how many times to spin around it
 	Real										m_lockonBlinky;
 	UnsignedInt							m_returnToBaseIdleTime;						///< if we're idle for this long, return to base
+	Bool										m_ra3ReturnToBaseWhenVictimDead;	///< OpenCNC (Red Alert 3, R6.6): back to its airfield once its victim is dead, without a runway too
 
 	JetAIUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

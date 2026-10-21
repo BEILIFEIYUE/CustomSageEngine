@@ -1890,6 +1890,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s cannot cancel %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
 				continue;
 			}
+			if (w[1] == "bone" && w.size() >= 3)
+			{
+				// (R6.6) <unit> bone <name>...: where those bones of its model are (Object::getSingleLogicalBonePosition, as
+				// the logic finds them: the airfield's parking places)
+				for (size_t k = 2; k < w.size(); ++k)
+				{
+					Coord3D pos;
+					const Bool found = o->getSingleLogicalBonePosition(w[k].c_str(), &pos, nullptr);
+					if (found)
+						scn("t=%u %s bone %s at %.1f %.1f %.1f (%.1f %.1f from it)", t, w[0].c_str(), w[k].c_str(), pos.x, pos.y, pos.z,
+						    pos.x - o->getPosition()->x, pos.y - o->getPosition()->y);
+					else
+						scn("t=%u %s bone %s: none", t, w[0].c_str(), w[k].c_str());
+				}
+				continue;
+			}
 			if (w[1] == "research" && w.size() >= 3)
 			{
 				// (R6.5) <building> research <RA3_Upgrade>: as the player's upgrade button (in its command set, the money, not

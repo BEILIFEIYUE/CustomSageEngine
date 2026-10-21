@@ -1770,12 +1770,14 @@ std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry
 			if (vehicle && !strcmp(e->name, "VEHICLE")) *vehicle = true;
 			if (infantry && !strcmp(e->name, "INFANTRY")) *infantry = true;
 			if (structure && !strcmp(e->name, "STRUCTURE")) *structure = true;
-			if (opt.knowsKindOf && !opt.knowsKindOf(e->name))
+			// (R6.6) the same kind under another name: an airfield (FS_AIR_FIELD), where the aircraft land
+			const char *name = !strcmp(e->name, "FS_AIR_FIELD") ? "FS_AIRFIELD" : e->name;
+			if (opt.knowsKindOf && !opt.knowsKindOf(name))
 			{
 				res.skipped.push_back(std::string("KindOf ") + e->name);
 				continue;
 			}
-			kinds += std::string(kinds.empty() ? "" : " ") + e->name;
+			kinds += std::string(kinds.empty() ? "" : " ") + name;
 		}
 	// the engine's skirmish victory counts the structures marked MP_COUNT_FOR_VICTORY; Red Alert 3 counts
 	// every structure except the ones marked IGNORE_FOR_VICTORY (R6 has the full rule)
@@ -2176,6 +2178,11 @@ std::string Importer::object(const Asset &go)
 		else if (dock)
 			kinds += std::string(kinds.empty() ? "" : " ") + "CASH_GENERATOR";
 	}
+	// (R6.6) an aircraft that keeps no parking space (JetAIUpdate without KeepsParkingSpaceWhenAirborne: the Twinblade,
+	// the Kirov, the Cryocopter) comes out at the airfield's helipad and lands there for nothing
+	for (const TokenObject &a : modules(t, "AI"))
+		if (a.isType("JetAIUpdate") && !a.getBool("KeepsParkingSpaceWhenAirborne"))
+			kinds += std::string(kinds.empty() ? "" : " ") + "PRODUCED_AT_HELIPAD";
 	if (!kinds.empty())
 		s += "  KindOf = " + kinds + "\n";
 	// (the engine has no "UNIT" sorting: everything else is filed as man-made)
@@ -2393,11 +2400,12 @@ std::string Importer::object(const Asset &go)
 
 	// --- locomotor: the NORMAL sets (written after the AI module, which owns the locomotor sets); more than one: an
 	// amphibious unit's, one for the water and one for the land (the engine takes the one for the surface, R5.6) ---
-	std::string locoLine, attackLocoLine, upgradedLocoLine, supersonicLocoLine;
+	std::string locoLine, attackLocoLine, upgradedLocoLine, supersonicLocoLine, taxiLocoLine;
 	const int NORMAL = enumValue(LocomotorSetTypeNames, "NORMAL");
 	const int ATTACKING = enumValue(LocomotorSetTypeNames, "ATTACKING");
 	const int NORMAL_UPGRADED = enumValue(LocomotorSetTypeNames, "NORMAL_UPGRADED");
 	const int SUPERSONIC = enumValue(LocomotorSetTypeNames, "SUPERSONIC");
+	const int TAXIING = enumValue(LocomotorSetTypeNames, "TAXIING");
 	// the object's gravity (Physics: the aircraft's is 30 times the world's), for its lift
 	float gravityMult = 1;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -2407,10 +2415,12 @@ std::string Importer::object(const Asset &go)
 	{
 		// (R5.6) also the ATTACKING set: what it moves with while it attacks (the submarines come up to fire). (R5.9)
 		// NORMAL_UPGRADED and SUPERSONIC: the abilities choose them (the Kirov's afterburners, the King Oni's charge,
-		// the Japanese transformations). The others (TAXIING, EXITING_PRODUCTION_STRUCTURE...): with the airfields
+		// the Japanese transformations). (R6.6) TAXIING: an aircraft's on its pad (JetAIUpdate, not flying). The others
+		// (EXITING_PRODUCTION_STRUCTURE...): not yet
 		const int condition = ls.getInt("Condition", NORMAL);
 		std::string *line = condition == NORMAL ? &locoLine : condition == ATTACKING ? &attackLocoLine :
-		                    condition == NORMAL_UPGRADED ? &upgradedLocoLine : condition == SUPERSONIC ? &supersonicLocoLine : nullptr;
+		                    condition == NORMAL_UPGRADED ? &upgradedLocoLine : condition == SUPERSONIC ? &supersonicLocoLine :
+		                    condition == TAXIING ? &taxiLocoLine : nullptr;
 		if (!line)
 			continue;
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
@@ -2424,6 +2434,8 @@ std::string Importer::object(const Asset &go)
 		locoLine += "  Locomotor = SET_NORMAL_UPGRADED" + upgradedLocoLine + "\n";
 	if (!locoLine.empty() && !supersonicLocoLine.empty())
 		locoLine += "  Locomotor = SET_SUPERSONIC" + supersonicLocoLine + "\n";
+	if (!locoLine.empty() && !taxiLocoLine.empty())
+		locoLine += "  Locomotor = SET_TAXIING" + taxiLocoLine + "\n";
 
 	// --- weapons and turret (WeaponSetUpdate) ---
 	// Red Alert 3's weapon slots (hardpoints and turrets, by ID) each hold weapons in order (Ordering) and fire
@@ -2527,6 +2539,11 @@ std::string Importer::object(const Asset &go)
 			// (R5.11) one that dies where it comes to rest on the ground (a shot-down aircraft falling: its _Dying object)
 			if (m.getBool("KillWhenRestingOnGround"))
 				behaviors += "    KillWhenRestingOnGround = Yes\n";
+			// (R6.6) Red Alert 3's physics hurts nothing that comes down: an aircraft (its gravity 30 times the world's)
+			// set down on its pad, or made on it, takes no falling damage
+			for (const TokenObject &a : modules(t, "AI"))
+				if (a.isType("JetAIUpdate"))
+					behaviors += "    MinFallHeightForDamage = 100000\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("DestroyDie"))
@@ -3399,6 +3416,23 @@ std::string Importer::object(const Asset &go)
 				behaviors += e + "  End\n";
 			}
 		}
+		else if (m.isType("ParkingPlaceBehavior"))
+		{
+			// (R6.6) an airfield's pads (NumRows x NumCols, bones Runway<col>Park<row>Han from 0): the engine's
+			// ParkingPlaceBehavior without runways; what it makes comes out on a free pad (ParkInHangars) or, the aircraft
+			// that keep none, at its helipad bone (HelipadBoneName). Not yet: CanParkHereFilter, the doors
+			behaviors += "  Behavior = ParkingPlaceBehavior ModuleTag_RA3Parking\n";
+			behaviors += "    NumRows = " + std::to_string(m.getInt("NumRows")) + "\n";
+			behaviors += "    NumCols = " + std::to_string(m.getInt("NumCols")) + "\n";
+			behaviors += "    ApproachHeight = " + num(m.getFloat("ApproachHeight")) + "\n";
+			behaviors += "    HasRunways = No\n";
+			behaviors += std::string("    ParkInHangars = ") + (m.getBool("ParkInHangars") ? "Yes" : "No") + "\n";
+			behaviors += "    RA3Bones = Yes\n";
+			const std::string helipad = m.has("HelipadBoneName") ? m.getString("HelipadBoneName") : std::string("HeliPark01");
+			if (!helipad.empty())
+				behaviors += "    RA3HelipadBone = " + helipad + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("CommandSetUpgrade"))
 		{
 			// (R6.5) another command set once upgraded (the Japanese factories' tech, the Allied yard's level 2): the
@@ -4193,9 +4227,13 @@ std::string Importer::object(const Asset &go)
 
 	// --- AI ---
 	bool ai = false;
+	TokenObject jet;
 	for (const TokenObject &a : modules(t, "AI"))
 	{
-		if (!a.isType("AIUpdate"))
+		// (R6.6) an aircraft's: the engine's JetAIUpdate (below)
+		if (a.isType("JetAIUpdate"))
+			jet = a;
+		else if (!a.isType("AIUpdate"))
 		{
 			res.skipped.push_back("AI/" + moduleName(a.type()));
 			continue;
@@ -4223,6 +4261,23 @@ std::string Importer::object(const Asset &go)
 		const std::string forbidden = v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
 		if (!forbidden.empty())
 			s += "    RA3ForbiddenStatus = " + forbidden + "\n";
+		s += "  End\n";
+	}
+	else if (jet.valid())
+	{
+		// (R6.6) an aircraft: the engine's JetAIUpdate without a runway (its helicopter state machine: up and down where it
+		// is), its parking space at its airfield kept while it flies (KeepsParkingSpaceWhenAirborne), back there when its
+		// weapons that reload there are empty (AutoReloadsClip RETURN_TO_BASE) or its victim is dead
+		// (ReturnToBaseWhenVictimDead), damage when they are empty and it has nowhere to go (OutOfAmmoDamagePerSecond)
+		s += "  Behavior = JetAIUpdate ModuleTag_RA3AI\n";
+		s += turret;
+		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
+		s += "    NeedsRunway = No\n";
+		s += std::string("    KeepsParkingSpaceWhenAirborne = ") + (jet.getBool("KeepsParkingSpaceWhenAirborne") ? "Yes" : "No") + "\n";
+		if (jet.getFloat("OutOfAmmoDamagePerSecond") > 0)
+			s += "    OutOfAmmoDamagePerSecond = " + num(jet.getFloat("OutOfAmmoDamagePerSecond") * 100) + "%\n";
+		if (jet.getBool("ReturnToBaseWhenVictimDead"))
+			s += "    RA3ReturnToBaseWhenVictimDead = Yes\n";
 		s += "  End\n";
 	}
 	else if (ai || !weaponSet.empty())

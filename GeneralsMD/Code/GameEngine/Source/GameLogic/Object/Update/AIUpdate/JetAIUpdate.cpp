@@ -1821,6 +1821,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 	m_lockonFreq = 0.5;
 	m_lockonAngleSpin = 720;
 	m_returnToBaseIdleTime = 0;
+	m_ra3ReturnToBaseWhenVictimDead = false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1849,6 +1850,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 		{ "LockonAngleSpin",							INI::parseAngleReal, nullptr, offsetof( JetAIUpdateModuleData, m_lockonAngleSpin ) },
 		{ "LockonBlinky",									INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_lockonBlinky ) },
 		{ "ReturnToBaseIdleTime",					INI::parseDurationUnsignedInt, nullptr, offsetof( JetAIUpdateModuleData, m_returnToBaseIdleTime ) },
+		{ "RA3ReturnToBaseWhenVictimDead",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3ReturnToBaseWhenVictimDead ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -2511,7 +2513,8 @@ void JetAIUpdate::doLandingCommand(Object *airfield, CommandSourceType cmdSource
 //----------------------------------------------------------------------------------------
 void JetAIUpdate::notifyVictimIsDead()
 {
-	if (getJetAIUpdateModuleData()->m_needsRunway)
+	// OpenCNC (Red Alert 3, R6.6): an aircraft without a runway goes back too when its data says so
+	if (getJetAIUpdateModuleData()->m_needsRunway || getJetAIUpdateModuleData()->m_ra3ReturnToBaseWhenVictimDead)
 		m_returnToBaseFrame = TheGameLogic->getFrame();
 }
 
@@ -2605,6 +2608,31 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 	}
 	else if (!getFlag(ALLOW_AIR_LOCO))
 	{
+#if RETAIL_COMPATIBLE_CRC
+		// RA3 (as the tweak below, which retail-compatible builds leave out): a parked aircraft out of ammo keeps an
+		// offensive command till it has reloaded, instead of taking off and coming straight back.
+		if (TheGlobalData->m_ra3Only && isOutOfSpecialReloadAmmo())
+		{
+			switch (parms->m_cmd)
+			{
+				case AICMD_ATTACKMOVE_TO_POSITION:
+				case AICMD_ATTACK_AREA:
+				case AICMD_ATTACK_OBJECT:
+				case AICMD_ATTACK_POSITION:
+				case AICMD_ATTACK_TEAM:
+				case AICMD_FORCE_ATTACK_OBJECT:
+				case AICMD_GUARD_AREA:
+				case AICMD_GUARD_OBJECT:
+				case AICMD_GUARD_POSITION:
+				case AICMD_GUARD_RETALIATE:
+				case AICMD_HUNT:
+					setFlag(HAS_PENDING_COMMAND, true);
+					return;
+				default:
+					break;
+			}
+		}
+#endif
 		switch (parms->m_cmd)
 		{
 			case AICMD_IDLE:

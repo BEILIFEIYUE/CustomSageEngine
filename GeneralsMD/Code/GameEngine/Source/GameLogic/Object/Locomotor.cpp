@@ -904,7 +904,16 @@ Real Locomotor::getMaxSpeedOverride() const
 //-------------------------------------------------------------------------------------------------
 Real Locomotor::getMinSpeed() const
 {
+	// OpenCNC (Red Alert 3, R6.6): no least speed while it goes up or down on its pad
+	if (isRA3Vertical())
+		return 0.0f;
 	return m_template->getActualMinSpeed();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Locomotor::isRA3Vertical() const
+{
+	return TheGlobalData->m_ra3Only && m_template->m_appearance == LOCO_WINGS && getFlag(ULTRA_ACCURATE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1181,7 +1190,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 // srj sez: I don't know why we didn't want HOVERs to allow to "brake".
 // we actually really want them to, because it allows much more precise destination positioning.
 //			m_template->m_appearance == LOCO_HOVER ||
-				m_template->m_appearance == LOCO_WINGS)
+				(m_template->m_appearance == LOCO_WINGS && !isRA3Vertical()))
 	{
 		setFlag(IS_BRAKING, false);
 	}
@@ -1210,7 +1219,11 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 					moveTowardsPositionHover(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
 					break;
 			case LOCO_WINGS:
-					moveTowardsPositionWings(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
+					// OpenCNC (Red Alert 3, R6.6): up or down on its pad as a hovering one
+					if (isRA3Vertical())
+						moveTowardsPositionHover(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
+					else
+						moveTowardsPositionWings(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
 					break;
 			case LOCO_THRUST:
 					moveTowardsPositionThrust(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
@@ -2672,7 +2685,11 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 			requiresConstantCalling = TRUE;
 			break;
 		case LOCO_WINGS:
-			maintainCurrentPositionWings(obj, physics);
+			// OpenCNC (Red Alert 3, R6.6): over its pad as a hovering one
+			if (isRA3Vertical())
+				maintainCurrentPositionHover(obj, physics);
+			else
+				maintainCurrentPositionWings(obj, physics);
 			requiresConstantCalling = TRUE;
 			break;
 		case LOCO_OTHER:

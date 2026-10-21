@@ -64,6 +64,15 @@ ParkingPlaceBehavior::~ParkingPlaceBehavior()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.6): the helipad's bone (its RA3HelipadBone, else HeliPark01) */
+//-------------------------------------------------------------------------------------------------
+const char *ParkingPlaceBehavior::helipadBone() const
+{
+	const AsciiString &bone = getParkingPlaceBehaviorModuleData()->m_ra3HelipadBone;
+	return bone.isEmpty() ? "HeliPark01" : bone.str();
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void ParkingPlaceBehavior::buildInfo()
 {
@@ -88,6 +97,26 @@ void ParkingPlaceBehavior::buildInfo()
 			{
 				AsciiString tmp;
 				Matrix3D mtx;
+
+				// OpenCNC (Red Alert 3, R6.6): Red Alert 3's airfields number their pads from 0 and have only them: the
+				// aircraft park where they come out
+				if (d->m_ra3Bones)
+				{
+					tmp.format("Runway%dPark%dHan",col,row);
+					getObject()->getSingleLogicalBonePosition(tmp.str(), &info.m_hangarStart, &mtx);
+					info.m_hangarStartOrient = mtx.Get_Z_Rotation();
+					info.m_location = info.m_hangarStart;
+					info.m_orientation = info.m_hangarStartOrient;
+					info.m_prep = info.m_hangarStart;
+					info.m_runway = col;
+					info.m_door = (ExitDoorType)door++;
+					info.m_objectInSpace = INVALID_ID;
+					info.m_reservedForExit = false;
+					if (pu)
+						pu->setHoldDoorOpen(info.m_door, false);
+					m_spaces.push_back(info);
+					continue;
+				}
 
 				tmp.format("Runway%dPark%dHan",col+1,row+1);
 				getObject()->getSingleLogicalBonePosition(tmp.str(), &info.m_hangarStart, &mtx);
@@ -376,7 +405,18 @@ void ParkingPlaceBehavior::calcPPInfo( ObjectID id, PPInfo *info )
 		//Utter failure.
 		return;
 	}
-	const RunwayInfo& rr = m_runways[ ppi->m_runway ];
+	// OpenCNC (Red Alert 3, R6.6): an airfield without runways (its aircraft go up and down on their pads): the pad is
+	// its runway too
+	RunwayInfo padRunway;
+	if( ppi->m_runway < 0 || ppi->m_runway >= (Int)m_runways.size() )
+	{
+		padRunway.m_start = ppi->m_hangarStart;
+		padRunway.m_end = ppi->m_hangarStart;
+		padRunway.m_inUseBy = INVALID_ID;
+		padRunway.m_nextInLineForTakeoff = INVALID_ID;
+		padRunway.m_wasInLine = false;
+	}
+	const RunwayInfo& rr = ( ppi->m_runway >= 0 && ppi->m_runway < (Int)m_runways.size() ) ? m_runways[ ppi->m_runway ] : padRunway;
 
 	if( info )
 	{
@@ -464,6 +504,9 @@ ObjectID ParkingPlaceBehavior::getRunwayReservation( Int runway, RunwayReservati
 	//Note: We don't care about type because these runways share the runway for taking off and landing.
 	buildInfo();
 	purgeDead();
+	// (OpenCNC: an airfield without runways has none to reserve)
+	if( runway < 0 || runway >= (Int)m_runways.size() )
+		return INVALID_ID;
 	return m_runways[runway].m_inUseBy;
 }
 
@@ -536,6 +579,10 @@ Bool ParkingPlaceBehavior::reserveRunway(ObjectID id, Bool forLanding)
 		DEBUG_CRASH(("only planes with reserved spaces can reserve runways"));
 		return false;
 	}
+
+	// (OpenCNC: an airfield without runways: nothing to wait for)
+	if (runway >= (Int)m_runways.size())
+		return true;
 
 	RunwayInfo& info = m_runways[runway];
 	if (info.m_inUseBy == id)
@@ -820,7 +867,7 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 		CRCDEBUG_LOG(("Produced at helipad (door = %d)", exitDoor));
 		DEBUG_ASSERTCRASH(exitDoor == DOOR_NONE_NEEDED, ("Hmm, unlikely"));
 		Matrix3D mtx;
-		MAYBE_UNUSED Bool boneOk = getObject()->getSingleLogicalBonePosition("HeliPark01", &ppinfo.hangarInternal, &mtx);
+		MAYBE_UNUSED Bool boneOk = getObject()->getSingleLogicalBonePosition(helipadBone(), &ppinfo.hangarInternal, &mtx);
 		(void)boneOk;
 
 		DEBUG_ASSERTCRASH(boneOk, ("Could not get bone!"));
@@ -923,14 +970,14 @@ const Coord3D* ParkingPlaceBehavior::getRallyPoint() const
 Bool ParkingPlaceBehavior::getExitPosition( Coord3D& exitPosition ) const
 {
 	Matrix3D mtx;
-	return getObject()->getSingleLogicalBonePosition("HeliPark01", &exitPosition, &mtx );
+	return getObject()->getSingleLogicalBonePosition(helipadBone(), &exitPosition, &mtx );
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool ParkingPlaceBehavior::getNaturalRallyPoint( Coord3D& rallyPoint, Bool offset ) const
 {
 	Matrix3D mtx;
-	return getObject()->getSingleLogicalBonePosition("HeliPark01", &rallyPoint, &mtx );
+	return getObject()->getSingleLogicalBonePosition(helipadBone(), &rallyPoint, &mtx );
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -390,6 +390,9 @@ public:
 	*/
 	void setUltraAccurate(Bool u) { setFlag(ULTRA_ACCURATE, u); }
 	Bool isUltraAccurate() const { return getFlag(ULTRA_ACCURATE); }
+	/// OpenCNC (Red Alert 3, R6.6): a winged aircraft taking off from or landing on its pad (ultra-accurate) goes up and
+	/// down as a hovering one does (the Vindicator, the Century bomber)
+	Bool isRA3Vertical() const;
 
 	Bool isMovingBackwards() const {return getFlag(MOVING_BACKWARDS);}
 

@@ -47,6 +47,8 @@ public:
 	Real					m_landingDeckHeightOffset;
 	Bool					m_hasRunways;			// if true, each col has a runway in front of it
 	Bool					m_parkInHangars;	// if true, park at the hangar production spot, not the "real" parking place
+	Bool					m_ra3Bones;				// OpenCNC (Red Alert 3, R6.6): its bones are Runway<col>Park<row>Han from 0, those alone
+	AsciiString		m_ra3HelipadBone;	// OpenCNC (Red Alert 3, R6.6): where the helipad's aircraft come out (else HeliPark01)
 
 	ParkingPlaceBehaviorModuleData()
 	{
@@ -59,6 +61,7 @@ public:
 		m_landingDeckHeightOffset = 0.0f;
 		m_hasRunways = false;
 		m_parkInHangars = false;
+		m_ra3Bones = false;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -74,6 +77,8 @@ public:
 			{ "HasRunways",					     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_hasRunways ) },
 			{ "ParkInHangars",			     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_parkInHangars ) },
 			{ "HealAmountPerSecond",     INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_healAmount ) },
+			{ "RA3Bones",					     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3Bones ) },
+			{ "RA3HelipadBone",			     INI::parseAsciiString, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3HelipadBone ) },
 //			{ "ExtraHealAmount4Helicopters",  INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_extraHealAmount4Helicopters ) },
 
 
@@ -205,6 +210,7 @@ private:
 
 	Bool postponeRunwayReservation(UnsignedInt spaceIndex, Bool forLanding);
 	void buildInfo();
+	const char *helipadBone() const;	///< OpenCNC (Red Alert 3, R6.6)
 	void purgeDead();
 	void resetWakeFrame();
 

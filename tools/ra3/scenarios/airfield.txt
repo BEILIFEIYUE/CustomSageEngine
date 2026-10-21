@@ -1,0 +1,60 @@
+# Airfields (R6.6): an airfield (ParkingPlaceBehavior: the engine's, without runways) has four pads; the aircraft it
+# makes come out on a free pad and keep it while they fly (KeepsParkingSpaceWhenAirborne); a fifth cannot be made.
+# Those that keep none (the Twinblade, the Kirov, the Cryocopter) come out at its helipad and do not count. An aircraft
+# whose weapons reload at the airfield (AutoReloadsClip RETURN_TO_BASE) flies back to its pad once they are empty,
+# lands, reloads and is ready again (JetAIUpdate, its helicopter state machine: up and down on its pad; a winged one,
+# the Vindicator, too); with its airfield gone, it circles and its empty weapons hurt it (OutOfAmmoDamagePerSecond 1.5%).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 20000
+0: spawn af me AlliedAirfield near start 0 300 facing 270
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn sf me SovietAirfield near start -300 -150 facing 270
+0: spawn wf enemy SovietWarFactory near start 300 -700 facing 90
+# (power for the airfields)
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn p3 me SovietPowerPlant near start -500 -150 facing 270
+# four Apollos (10 s each), one for each pad; not a fifth
+2: af produce AlliedFighterAircraft 4
+3: af produce AlliedFighterAircraft
+4: expect af queue = 4
+# the Twinblades keep no pad: five of them
+2: sf produce SovietAntiGroundAircraft 5
+4: expect sf queue = 5
+# the Vindicator (15 s) on its pad
+2: a2 produce AlliedAntiGroundAircraft
+470: find vi AlliedAntiGroundAircraft near a2 0 0
+470: expect vi height < 3
+470: expect vi distance near a2 0 0 < 80
+# told to attack: up from its pad, two missiles, back to its pad, down, reloaded
+700: measure vi
+701: vi attack wf
+760: expect vi height > 100
+1150: expect vi shots >= 2
+1400: expect vi height < 3
+1400: expect vi distance near a2 0 0 < 80
+1400: expect vi health = 350
+# again: empty, it first reloads on its pad (10 s), then goes
+1450: measure vi
+1451: vi attack wf
+1500: expect vi height < 3
+1700: expect vi height > 100
+2000: expect vi shots >= 2
+# the four Apollos on their pads
+1300: expect objects AlliedFighterAircraft = 4
+1300: find ap AlliedFighterAircraft near af 0 0
+1300: expect ap height < 3
+# its airfield gone while it flies back (and the Soviet one, with free pads): it circles (the other one is full), its
+# empty weapons hurt it; a new airfield: it lands there
+2050: a2 kill
+2050: sf kill
+2400: expect vi alive
+2400: expect vi height > 100
+2400: expect vi health < 340
+2401: spawn a3 me AlliedAirfield near start -300 650 facing 270
+2800: expect vi height < 3
+2800: expect vi distance near a3 0 0 < 80
+2801: quit
