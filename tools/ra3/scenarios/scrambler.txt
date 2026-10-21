@@ -1,0 +1,27 @@
+# The Hydrofoil's weapon scrambler (R5.10 (14)): with its toggle on (GENERIC_TOGGLE_STATE) its beam
+# (AlliedAntiAirShipWeaponScrambler) gives what it is on AttributeMod_WeaponScrambler (NO_ATTACK SCRAMBLED for a second, again
+# with every beam): an enemy Stingray firing at a Dolphin stops while the beam is on it, and fires again once it is off.
+# The beam's SpecialPowerNugget (SpecialPower_WeaponScrambler) starts a power that does nothing (no module of the Hydrofoil
+# is behind it), as the Guardian tank's target painter's.
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn hf me AlliedAntiAirShip at 300 1900 facing 0
+0: spawn dl me AlliedAntiNavalScout at 420 2150 facing 0
+0: spawn sr enemy SovietAntiNavyShipTech1 at 420 2060 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report hf dl sr
+10: hf ability RA3_SpecialPower_ToggleWeaponScrambler
+40: expect hf status GENERIC_TOGGLE_STATE
+45: hf attack sr
+60: expect sr status SCRAMBLED
+60: expect sr status NO_ATTACK
+60: sr attack dl
+150: expect dl health = 300
+# the beam off: the Stingray fires
+155: hf ability RA3_SpecialPower_ToggleWeaponScrambler
+200: expect sr nostatus SCRAMBLED
+200: sr attack dl
+290: expect dl health < 300
+295: quit

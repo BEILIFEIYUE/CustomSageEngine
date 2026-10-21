@@ -476,6 +476,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 			         n.isType("SecondaryDamageNugget"))
 				damage = std::max(damage, 1.0f);
+			// (R5.10) one of a toggle's that only marks what it hits (the Guardian tank's target painter, the Hydrofoil's
+			// weapon scrambler: RequiredFiringObjectStatus)
+			else if (n.isType("AttributeModifierNugget") && t.has("RequiredFiringObjectStatus"))
+				damage = std::max(damage, 1.0f);
 			// (R5.10) one whose projectile's warhead makes what does the harm (the flak trooper's magnetic bomb: a
 			// SovietMagneticBomb that sticks to the vehicle and goes off)
 			else if (n.isType("ProjectileNugget"))
