@@ -261,6 +261,19 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 				else
 					out.notes.push_back(std::string(f.engine) + ": its RedAlertTemplate is not loaded");
 			}
+			// (R6.7 (6)) TechProductionBonuses (+176, a list of TechProductionBonusInfo, 28 bytes: +0 RequiredTech, then the
+			// build cost, build time and harvester bonuses, each for the player and for its allies, as fractions)
+			for (uint32_t b : listItems(*pt, 176, 28))
+			{
+				const std::string tech = techName(refId(*pt, b, "PlayerTech"));
+				if (tech.empty())
+					continue;
+				auto fl = [pt](uint32_t off) { float v = 0; if (off + 4 <= pt->size) memcpy(&v, pt->data + off, 4); return v; };
+				char t[256];
+				snprintf(t, sizeof(t), "  RA3TechBonus = %s %g %g %g %g %g %g\n", tech.c_str(), fl(b + 4), fl(b + 8), fl(b + 12),
+				         fl(b + 16), fl(b + 20), fl(b + 24));
+				s += t;
+			}
 		}
 		s += "End\n\n";
 		out.playerTemplates += s;

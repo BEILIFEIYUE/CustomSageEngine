@@ -564,6 +564,9 @@ bool Importer::damageOf(const Asset &w, float &damage, float &radius, int &dtype
 	const TokenObject t = TokenObject::root(w);
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
+		// (R6.7 (6)) not one that needs an upgrade
+		if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
+			continue;
 		if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget"))
 		{
 			damage = n.getFloat("Damage");
@@ -665,13 +668,43 @@ std::string Importer::weapon(const Asset &w, int depth)
 	int projectileCount = 0;
 	bool projectileOffsets = false, projectilesCollideThemselves = false;
 	std::map<int, std::string> delayed;     // DelayTimeSeconds (ms) -> the effects that come that much later
+	// (R6.7 (6)) a nugget that needs an upgrade (RequiredUpgrade: the protocols' weapon upgrades): its effects go into a
+	// weapon of their own, run by the Upgraded effect when the shooter or its player has one of the upgrades; one an
+	// upgrade forbids: always. The nugget is read as any other into empty effects, which go there before the next one
+	std::map<std::string, std::string> upgraded;   // the upgrades (names) -> their effects
+	std::string upgradeNames, savedEffects;
+	std::map<int, std::string> savedDelayed;
+	auto flushUpgraded = [&]()
+	{
+		if (upgradeNames.empty())
+			return;
+		std::string got = effects;
+		for (const auto &d : delayed)
+			got += d.second;   // (their DelayTimeSeconds: at once, not yet later)
+		upgraded[upgradeNames] += got;
+		effects.swap(savedEffects);
+		delayed.swap(savedDelayed);
+		savedEffects.clear();
+		savedDelayed.clear();
+		upgradeNames.clear();
+	};
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
-		// a nugget that needs an upgrade: not until upgrades work (R5.7 / R6); one an upgrade forbids: always
+		flushUpgraded();
 		if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
 		{
-			res.skipped.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " (needs an upgrade)");
-			continue;
+			std::string names;
+			for (uint32_t off : n.valueList("RequiredUpgrade"))
+				if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+					names += " " + upgrade(u);
+			if (names.empty())
+			{
+				res.skipped.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " (needs an upgrade)");
+				continue;
+			}
+			upgradeNames = names;
+			savedEffects.swap(effects);
+			savedDelayed.swap(delayed);
 		}
 		// the nugget's SpecialObjectFilter, with its ForbiddenTargetObjectStatus
 		const std::string filter = nuggetFilter(n);
@@ -1041,6 +1074,32 @@ std::string Importer::weapon(const Asset &w, int depth)
 		}
 		else
 			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
+	}
+	flushUpgraded();
+	// (R6.7 (6)) the nuggets that need an upgrade: a weapon of their own, run by the Upgraded effect
+	{
+		int k = 0;
+		for (const auto &u : upgraded)
+		{
+			if (u.second.empty())
+				continue;
+			const std::string withIt = name + "_Upg" + std::to_string(++k);
+			if (done.insert("W:" + withIt).second)
+			{
+				std::string affects;
+				const std::vector<uint32_t> aff = t.getFlags("RadiusDamageAffects", 1);
+				for (const EnumName *e = WeaponAffectsNames; e->name; ++e)
+					if (e->value < 7 && flagSet(aff, e->value))
+						affects += std::string(affects.empty() ? "" : " ") + e->name;
+				std::string ws = "Weapon " + withIt + "\n";
+				ws += "  PrimaryDamage = 0\n  PrimaryDamageRadius = 0\n  AttackRange = 1\n  WeaponSpeed = 99999\n";
+				ws += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
+				ws += u.second;
+				ws += "End\n\n";
+				res.weaponIni += ws;
+			}
+			effects += "  Effect = Upgraded\n    Upgrade =" + u.first + "\n    Weapon = " + withIt + "\n  End\n";
+		}
 	}
 	// the nuggets that come later (DelayTimeSeconds): a weapon of their own, run by the Delayed effect
 	for (const auto &d : delayed)
@@ -2778,7 +2837,7 @@ std::string Importer::object(const Asset &go)
 	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0, commandSetUpgrades = 0, techUpgrades = 0,
 	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
-	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0;
+	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -4563,6 +4622,59 @@ std::string Importer::object(const Asset &go)
 				}
 				behaviors += "  End\n";
 			}
+		}
+		else if (m.isType("StoreObjectsSpecialPower") || m.isType("TeleportStoredObjectsSpecialPower"))
+		{
+			// (R6.7 (6)) the Chrono Swap and the Chronal Rift: the engine's RA3ChronoSpecialPower (Common/RA3Chrono.h). A
+			// store and a teleport are linked by TeleportLinkID / StoreObjectsLinkID; the teleport's TeleportStoredObjectsUpdate
+			// (by its SpecialPowerTemplate) says how long: with GetObjectsCurrentlyAtStorePosition (the rift) the store does
+			// it all (RiftDelay, RiftDuration: what it takes is out of time, then back) and the teleport is not needed; else
+			// (the swap) the teleport changes the two places after its DelayTime
+			const bool store = m.isType("StoreObjectsSpecialPower");
+			const int link = m.getInt(store ? "TeleportLinkID" : "StoreObjectsLinkID");
+			// the linked teleport's update
+			TokenObject update;
+			for (const TokenObject &tp : t.list("Behaviors"))
+				if (tp.isType("TeleportStoredObjectsSpecialPower") && tp.getInt("StoreObjectsLinkID") == link)
+				{
+					const uint32_t sp = refId(tp, "SpecialPowerTemplate", "SpecialPowerTemplate");
+					for (const TokenObject &u : t.list("Behaviors"))
+						if (u.isType("TeleportStoredObjectsUpdate") && refId(u, "SpecialPowerTemplate", "SpecialPowerTemplate") == sp)
+							update = u;
+				}
+			const bool rift = update.valid() && update.getBool("GetObjectsCurrentlyAtStorePosition");
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId || (!store && rift))
+				continue;
+			behaviors += "  Behavior = RA3ChronoSpecialPower ModuleTag_RA3Chrono" + std::to_string(++chronoPowers) + "\n";
+			behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+			behaviors += std::string("    Mode = ") + (store ? "STORE" : "TELEPORT") + "\n";
+			behaviors += "    LinkID = " + std::to_string(link) + "\n";
+			if (store && m.getFloat("Radius") > 0)
+				behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+			if (const Asset *fa = ref(m, "CanAffectObjectFilter", "ObjectFilterAsset"))
+			{
+				const TokenObject f = TokenObject::root(*fa).object("Filter");
+				if (f.valid())
+					behaviors += "    Filter = " + objectFilter(f) + "\n";
+			}
+			if (store && rift)
+			{
+				behaviors += "    RiftDelay = " + num(roundf(update.getFloat("InitialDelayTime") * 1000)) + "\n";
+				behaviors += "    RiftDuration = " + num(roundf(update.getFloat("DelayTime") * 1000)) + "\n";
+			}
+			else if (!store && update.valid())
+				behaviors += "    SwapDelay = " + num(roundf(update.getFloat("DelayTime") * 1000)) + "\n";
+			if (m.getBool("AvailableAtStart", true))
+				behaviors += "    StartsReady = Yes\n";
+			behaviors += "  End\n";
+			if (chronoPowers == 1)
+				behaviors += "  Behavior = RA3ChronoUpdate ModuleTag_RA3ChronoUpdate\n  End\n";
+		}
+		else if (m.isType("TeleportStoredObjectsUpdate") || m.isType("GiveProductionBonusSpecialPower"))
+		{
+			// (R6.7 (6)) with the chrono powers above; the production bonuses: the faction's TechProductionBonuses
+			// (Common/SageGameData.h)
 		}
 		else if (m.isType("PlayerUpgradeSpecialPower"))
 		{

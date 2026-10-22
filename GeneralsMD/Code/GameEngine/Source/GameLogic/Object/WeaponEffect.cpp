@@ -29,6 +29,7 @@
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/Upgrade.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
@@ -1076,6 +1077,66 @@ public:
 	}
 };
 
+// --- Upgraded: another weapon's effects, if the shooter has an upgrade (Red Alert 3's RequiredUpgrade on a nugget:
+// the protocols' weapon upgrades), R6.7 (6) ------------------------------------------------------------
+class UpgradedEffect : public WeaponEffect
+{
+public:
+	std::vector<AsciiString> m_upgradeNames;   ///< any of them (its own, or its player's)
+	AsciiString m_weaponName;
+	mutable const WeaponTemplate *m_weapon = nullptr;
+	mutable std::vector<const UpgradeTemplate *> m_upgrades;
+	mutable Bool m_resolved = FALSE;
+
+	static void parseNames(INI *ini, void *, void *store, const void *)
+	{
+		std::vector<AsciiString> *names = static_cast<std::vector<AsciiString> *>(store);
+		for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+			names->push_back(AsciiString(token));
+	}
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Upgrade", parseNames,               nullptr, offsetof( UpgradedEffect, m_upgradeNames ) },
+			{ "Weapon",  INI::parseAsciiString,    nullptr, offsetof( UpgradedEffect, m_weaponName ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Upgraded"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (!m_resolved)
+		{
+			m_resolved = TRUE;
+			if (TheWeaponStore)
+				m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
+			for (const AsciiString &n : m_upgradeNames)
+				if (const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(n) : nullptr)
+					m_upgrades.push_back(u);
+		}
+		if (!m_weapon || hit.depth >= MAX_WARHEAD_DEPTH)
+			return;
+		const Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		if (!source)
+			return;
+		const Player *player = source->getControllingPlayer();
+		Bool has = FALSE;
+		for (const UpgradeTemplate *u : m_upgrades)
+			has |= source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u));
+		if (!has)
+			return;
+		WeaponHit inner = hit;
+		inner.weapon = m_weapon;
+		inner.depth = hit.depth + 1;
+		m_weapon->applyEffects(inner);
+	}
+};
+
 // --- FX: an FXList where the shot lands (a Red Alert 3 warhead's FireFX: the impact) -------------
 class FXEffect : public WeaponEffect
 {
@@ -1472,6 +1533,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<LaserEffect>(ini);
 	if (stricmp(type, "Delayed") == 0)
 		return parseInto<DelayedEffect>(ini);
+	if (stricmp(type, "Upgraded") == 0)
+		return parseInto<UpgradedEffect>(ini);
 	if (stricmp(type, "OCL") == 0)
 		return parseInto<OCLEffect>(ini);
 	if (stricmp(type, "FireOnObjects") == 0)

@@ -122,7 +122,9 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 	{
 		while( supplyTruckAI->loseOneBox() )
 			;
-		value += ra3Cargo;
+		// (R6.7 (6)) more with the protocols' harvester bonus (Free Trade)
+		const Real bonus = ownerPlayer->getRA3ProductionBonus( 2 );
+		value += bonus != 0.0f ? (UnsignedInt)floorf( ra3Cargo * (1.0f + bonus) ) : (UnsignedInt)ra3Cargo;
 	}
 	while( supplyTruckAI->loseOneBox() )
 		value += ownerPlayer->getSupplyBoxValue();

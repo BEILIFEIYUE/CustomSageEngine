@@ -1601,6 +1601,10 @@ Int ThingTemplate::calcCostToBuild( const Player* player) const
 	// changePercent format is "-.2 equals 20% cheaper"
 	Real factionModifier = 1 + player->getProductionCostChangePercent( getName() );
 	factionModifier *= player->getProductionCostChangeBasedOnKindOf( m_kindof );
+	// OpenCNC (Red Alert 3, R6.7 (6)): the protocols' production bonuses (none in Generals)
+	const Real ra3Bonus = player->getRA3ProductionBonus( 0 );
+	if (ra3Bonus != 0.0f)
+		factionModifier *= 1 + ra3Bonus;
 	return getBuildCost() * factionModifier * player->getHandicap()->getHandicap(Handicap::BUILDCOST, this);
 }
 
@@ -1615,6 +1619,10 @@ Int ThingTemplate::calcTimeToBuild( const Player* player) const
 	buildTime *= player->getHandicap()->getHandicap(Handicap::BUILDTIME, this);
 
 	Real factionModifier = 1 + player->getProductionTimeChangePercent( getName() );
+	// OpenCNC (Red Alert 3, R6.7 (6)): the protocols' production bonuses (none in Generals)
+	const Real ra3Bonus = player->getRA3ProductionBonus( 1 );
+	if (ra3Bonus != 0.0f)
+		factionModifier *= 1 + ra3Bonus;
 	buildTime *= factionModifier;
 
 #if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)

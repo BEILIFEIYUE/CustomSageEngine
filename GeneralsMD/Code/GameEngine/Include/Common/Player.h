@@ -714,6 +714,9 @@ public:
 	void setRA3SpellBook(ObjectID id) { m_ra3SpellBook = id; }
 	/// (every frame) the rank points of the second, the threat going away
 	void updateRA3Protocols();
+	/// (R6.7 (6)) the production bonuses of the protocols it and its allies have (TechProductionBonuses): 0 the build
+	/// cost, 1 the build time, 2 the ore a miner brings; a change (-0.25: a quarter less), 0 in Generals
+	Real getRA3ProductionBonus(Int which) const;
 
 	/// reset the sciences to just the intrinsic ones from the playertemplate, if any.
 	void resetSciences();

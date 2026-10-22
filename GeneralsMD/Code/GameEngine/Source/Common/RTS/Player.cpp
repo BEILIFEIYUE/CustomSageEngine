@@ -764,6 +764,30 @@ void Player::updateRA3Protocols()
 }
 
 //=============================================================================
+Real Player::getRA3ProductionBonus(Int which) const
+{
+	if (!TheGlobalData->m_ra3Only || which < 0 || which > 2 || !ThePlayerList)
+		return 0.0f;
+	Real bonus = 0.0f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		const Player *p = ThePlayerList->getNthPlayer(i);
+		const PlayerTemplate *pt = p ? p->getPlayerTemplate() : nullptr;
+		if (!pt || pt->getRA3TechBonuses().empty())
+			continue;
+		const Bool mine = p == this;
+		const Bool ally = !mine && p->getDefaultTeam() && getDefaultTeam() && getRelationship(p->getDefaultTeam()) == ALLIES &&
+		                  p->getRelationship(getDefaultTeam()) == ALLIES;
+		if (!mine && !ally)
+			continue;
+		for (const PlayerTemplate::RA3TechBonus &b : pt->getRA3TechBonuses())
+			if (b.science != SCIENCE_INVALID && p->hasScience(b.science))
+				bonus += mine ? b.mine[which] : b.allies[which];
+	}
+	return bonus;
+}
+
+//=============================================================================
 Int Player::getRA3ThreatLevel() const
 {
 	if (!m_playerTemplate)

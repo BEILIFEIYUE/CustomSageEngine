@@ -158,6 +158,15 @@ public:
 		Real techPoints[3] = {1, 1, 1};
 	};
 	const RA3Threat &getRA3Threat() const { return m_ra3Threat; }
+	/// (R6.7 (6)) a protocol's production bonuses (TechProductionBonuses): the build cost, the build time, the ore a miner
+	/// brings (changes: -0.25 a quarter less), for the player that has it and for its allies
+	struct RA3TechBonus
+	{
+		ScienceType science;
+		Real mine[3] = {0, 0, 0};
+		Real allies[3] = {0, 0, 0};
+	};
+	const std::vector<RA3TechBonus> &getRA3TechBonuses() const { return m_ra3TechBonuses; }
 
 	static const FieldParse* getFieldParse();
 
@@ -171,6 +180,7 @@ protected:
 	static void parseProductionVeterancyLevel( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3TechUpgrade( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3Threat( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3TechBonus( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 private:
 
@@ -225,6 +235,7 @@ private:
 	AsciiString					m_ra3SpellBook;							///< OpenCNC (Red Alert 3): getRA3SpellBook
 	std::vector<RA3TechUpgrade> m_ra3TechUpgrades;			///< OpenCNC (Red Alert 3): getRA3TechUpgrades
 	RA3Threat						m_ra3Threat;								///< OpenCNC (Red Alert 3): getRA3Threat
+	std::vector<RA3TechBonus> m_ra3TechBonuses;				///< OpenCNC (Red Alert 3): getRA3TechBonuses
 };
 
 // ----------------------------------------------------------------------------------------------

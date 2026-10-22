@@ -48,6 +48,8 @@
 //                 (RA3ScatterUpdate) does not fire again at the target
 //   Delayed       Red Alert 3 nuggets with DelayTimeSeconds: another weapon's effects (Weapon = name) at
 //                 the same place Delay ms later (through the WeaponStore's delayed damage)
+//   Upgraded      Red Alert 3 nuggets with a RequiredUpgrade: another weapon's effects (Weapon = name) at the same
+//                 place, if the shooter (or its player) has one of the upgrades (Upgrade = names), R6.7 (6)
 //   Warhead       Red Alert 3 ProjectileNugget's warhead: runs another weapon's effects
 //                 at the same place (Weapon = name); Filter: only against a targeted object it takes
 //   Suppression   Red Alert 3 SuppressionNugget (read; the engine has no suppression yet)

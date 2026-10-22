@@ -122,6 +122,7 @@
 		{ "RA3SpellBook",								INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_ra3SpellBook ) },
 		{ "RA3TechUpgrade",							PlayerTemplate::parseRA3TechUpgrade,	nullptr, 0 },
 		{ "RA3Threat",									PlayerTemplate::parseRA3Threat,				nullptr, 0 },
+		{ "RA3TechBonus",								PlayerTemplate::parseRA3TechBonus,		nullptr, 0 },
 
 		{ nullptr,											nullptr,																				nullptr, 0 },
 	};
@@ -151,6 +152,21 @@
 		&t.techPoints[0], &t.techPoints[1], &t.techPoints[2] };
 	for (Real *v : values)
 		*v = INI::scanReal( ini->getNextToken() );
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.7 (6)): RA3TechBonus = <science> <cost> <cost, allies> <time> <time, allies> <ore> <ore, allies>
+/*static*/ void PlayerTemplate::parseRA3TechBonus( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	PlayerTemplate* self = (PlayerTemplate*)instance;
+	RA3TechBonus b;
+	b.science = INI::scanScience( ini->getNextToken() );
+	for (Int i = 0; i < 3; ++i)
+	{
+		b.mine[i] = INI::scanReal( ini->getNextToken() );
+		b.allies[i] = INI::scanReal( ini->getNextToken() );
+	}
+	self->m_ra3TechBonuses.push_back( b );
 }
 
 AsciiString PlayerTemplate::getStartingUnit( Int i ) const

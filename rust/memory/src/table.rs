@@ -346,6 +346,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3ParabolicCurveNugget", 32, 32), // Red Alert 3 ObjectCreationList ParabolicCurve (ObjectCreationList.cpp)
     ("RA3StrafeAreaUpdate", 32, 16), // Red Alert 3 a plane sent at a place (RA3PlayerPowers.h)
     ("RA3StrafeAreaSquadNugget", 32, 32), // Red Alert 3 ObjectCreationList StrafeAreaSquad (ObjectCreationList.cpp)
+    ("RA3ChronoSpecialPower", 32, 16), // Red Alert 3 the Chrono Swap and the Chronal Rift (RA3Chrono.h)
+    ("RA3ChronoUpdate", 32, 16), // Red Alert 3 their timer (RA3Chrono.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),
