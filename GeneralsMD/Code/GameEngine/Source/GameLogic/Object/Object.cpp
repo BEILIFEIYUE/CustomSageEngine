@@ -88,6 +88,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -1963,6 +1964,9 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 				return;
 			// (R5.10) an Athena cannon's shield around it takes what comes from outside
 			if (RA3ShieldSphereUpdate::absorbs(this, damageInfo))
+				return;
+			// (R6.8) a Nanoswarm Hive's dome: nothing gets through it either way
+			if (RA3EncloseUpdate::blocks(this, damageInfo))
 				return;
 			damageInfo->in.m_amount *= pool->multiplier(RA3AttributeModifierPool::ARMOR);
 		}

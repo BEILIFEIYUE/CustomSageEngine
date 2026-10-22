@@ -846,7 +846,14 @@ public:
 			pos = *hit.pos;
 		else
 			return;
-		Object *made = ObjectCreationList::create(m_ocl, primary, &pos, &pos, primary->getOrientation());
+		// (R6.8) where the shot goes, for the nuggets that make things there wherever the list is made (FlingObject: the
+		// Proton Collider's beams thrown at its target from the sky)
+		Coord3D target = pos;
+		if (victim)
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), target);
+		else if (hit.pos)
+			target = *hit.pos;
+		Object *made = ObjectCreationList::create(m_ocl, primary, &pos, &target, primary->getOrientation());
 		if (!made)
 			return;
 		if (m_ownedBySecondary && primary != source && source->getControllingPlayer())

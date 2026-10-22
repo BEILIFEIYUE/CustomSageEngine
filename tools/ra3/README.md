@@ -103,6 +103,13 @@
   - 超时空交换：第一下记下一个单位，第二下点另一个单位，1 秒后两者互换位置（`RA3ChronoSpecialPower`、`RA3ChronoUpdate`）。
   - 超时空裂缝（1 级）：100 以内的物体 1 秒后离开时间（隐藏、`MASKED`、`HELD`，炮击无效），5 秒后在原处回来。
   - 生产协议（阵营的 `TechProductionBonuses`）：苏联造价少四分之一（镰刀 900 变 675）；盟军矿车一车 250 变 312。
+- 场景 `powers7.txt`（R6.8（一））：六个超级武器，都属于本地玩家（盟军，有电厂）。建好时不就绪，场景命令 `<单位> charge <技能>` 立即充满。
+  - 铁幕：3 秒的效果物体每 0.1 秒给 100 以内的载具和建筑加 `AttributeModifier_IronCurtain`（`RA3AttributeModifierAuraUpdate`），坦克挨炮不掉血；那里的步兵死亡。
+  - 质子对撞机：展开 3 秒后，五道光束从天上落在目标周围（`FlingObject`，围绕射击目标）：锤子坦克和动员兵死亡。
+  - 真空内爆弹：种子 4 秒后，效果物体把 200 以内的单位越来越快地拉到中心上方压碎（`RA3GatherEjectUpdate`），8 秒后消失。
+  - 灵能抑制器：效果 4 秒后爆炸：锤子坦克和动员兵死亡。
+  - 纳米蜂巢：穹顶（半径 300，`RA3EncloseUpdate`）里外的炮击都打不穿。
+  - 超时空传送仪：第一下记下位置，第二下把那里的单位按原来的相对位置传到新位置。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

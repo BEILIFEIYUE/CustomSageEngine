@@ -28,6 +28,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3Chrono.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -58,6 +59,7 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RiftDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_riftDelay) },
 		{ "RiftDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_riftDuration) },
 		{ "SwapDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_swapDelay) },
+		{ "OCL", INI::parseObjectCreationList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ocl) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -65,8 +67,9 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3ChronoSpecialPower::RA3ChronoSpecialPower( Thing *thing, const ModuleData *moduleData ) : SpecialPowerModule( thing, moduleData ),
-	m_stored(INVALID_ID)
+	m_stored(INVALID_ID), m_hasPlace(FALSE)
 {
+	m_place.zero();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -132,10 +135,34 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 		return;
 	SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
 	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());
+	if (d->m_ocl)
+		ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
 	if (d->m_mode == 1)
 	{
-		// the stored one goes there
 		RA3ChronoSpecialPower *store = linkedStore();
+		Coord3D from;
+		if (store && store->storedPlace(from))
+		{
+			// (R6.8) the Chronosphere: what is at the remembered place now goes there, as it stood
+			const RA3ChronoSpecialPowerModuleData *sd = store->getRA3ChronoSpecialPowerModuleData();
+			store->clearStored();
+			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&from, sd->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+			MemoryPoolObjectHolder hold(iter);
+			for (Object *o = iter->first(); o; o = iter->next())
+			{
+				if (o == getObject() || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_MASKED))
+					continue;
+				if (sd->m_filter.isSet() && !sd->m_filter.matches(o, getObject()))
+					continue;
+				Coord3D to = *loc;
+				to.x += o->getPosition()->x - from.x;
+				to.y += o->getPosition()->y - from.y;
+				if (chrono)
+					chrono->startMove(o->getID(), to, d->m_swapDelay);
+			}
+			return;
+		}
+		// the stored one goes there
 		Object *first = store ? TheGameLogic->findObjectByID(store->storedObject()) : nullptr;
 		if (store)
 			store->clearStored();
@@ -157,8 +184,13 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 	}
 	if (d->m_riftDuration > 0 && chrono && !ids.empty())
 		chrono->startRift(ids, d->m_riftDelay, d->m_riftDuration);
-	else if (!ids.empty())
-		m_stored = ids.front();
+	else
+	{
+		// (R6.8) the Chronosphere's first pick: the place (what is there when the second comes goes)
+		m_place = *loc;
+		m_hasPlace = TRUE;
+		m_stored = ids.empty() ? INVALID_ID : ids.front();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -170,15 +202,21 @@ void RA3ChronoSpecialPower::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (R6.8) the place it remembers */
 //-------------------------------------------------------------------------------------------------
 void RA3ChronoSpecialPower::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerModule::xfer( xfer );
 	xfer->xferObjectID( &m_stored );
+	if (version >= 2)
+	{
+		xfer->xferCoord3D( &m_place );
+		xfer->xferBool( &m_hasPlace );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

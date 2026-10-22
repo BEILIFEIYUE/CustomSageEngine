@@ -354,6 +354,7 @@ void report(UnsignedInt frame)
 //   <unit> enter <unit2>                (gets into a transport or building)
 //   <unit> exit                         (gets out of what it is in)        <unit> evacuate   (lets everyone out)
 //   <unit> kill
+//   <unit> charge <RA3_SpecialPower>    (R6.8: its power ready now: a superweapon's charge skipped)
 //   <unit> ability <RA3_SpecialPower> [<unit2> | <where> [facing <degrees>]]   (uses its ability, if it is ready: a
 //                                       toggle, ...; facing: the way a power at a place goes, an airstrike's)
 //   play <audio event>                  (not tied to a unit)
@@ -1888,6 +1889,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "kill")
 			{
 				o->kill();
+				continue;
+			}
+			if (w[1] == "charge" && w.size() >= 3)
+			{
+				// (R6.8) its power ready now (a superweapon's long charge skipped)
+				const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
+				SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+				if (!spm)
+					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
+				else
+					spm->setReadyFrame(TheGameLogic->getFrame());
 				continue;
 			}
 			if (w[1] == "ability" && w.size() >= 3)

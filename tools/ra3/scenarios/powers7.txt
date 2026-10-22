@@ -1,0 +1,96 @@
+# The superweapons (R6.8 (1)), each one the local player's (the Allies, with power plants), not ready when built
+# (AvailableAtStart No: their charge starts then; "charge" skips it).
+# - Iron Curtain: its effect (3 s) puts AttributeModifier_IronCurtain on the vehicles and structures within 100 every
+#   0.1 s (AttributeModifierAuraUpdate: RA3AttributeModifierAuraUpdate), for 20 s; the infantry there dies (its
+#   FireWeaponUpdate); the tank takes no damage.
+# - Proton Collider: unpacks (3 s), then its weapon's OCL throws five beams round the target from the sky (FlingObject, round
+#   where the shot goes: the OCL's secondary place): a Hammer tank and a conscript die.
+# - Vacuum Imploder: unpacks, fires the seed (4 s), then the effect draws in up to five within 200
+#   (GatherEjectUpdate: RA3GatherEjectUpdate), faster and faster, to 75 above its middle, where they are crushed; it is
+#   gone after 8 s.
+# - Psionic Decimator: its effect goes off after 4 s (its death weapon): a Hammer tank and a conscript die.
+# - Nanoswarm Hive: its dome (300, 20 s: EncloseBehavior, RA3EncloseUpdate) lets no shot through, in or out.
+# - Chronosphere: the first pick remembers a place (100 round it), the second sends what is there now to the other place,
+#   as it stood.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn pp4 me AlliedPowerPlant near start -500 150 facing 0
+0: spawn cs me AlliedSuperWeapon near start -300 -300 facing 0
+0: spawn pc me AlliedSuperWeaponAdvanced near start -300 0 facing 0
+0: spawn ic me SovietSuperWeapon near start -300 300 facing 0
+0: spawn vb me SovietSuperWeaponAdvanced near start -300 600 facing 0
+0: spawn nh me JapanSuperWeapon near start -300 900 facing 0
+0: spawn pd me JapanSuperWeaponAdvanced near start -300 1200 facing 0
+# not ready when built; ready when charged
+10: expect cs notready RA3_SpecialPowerChronosphereObjectSelect
+10: expect pc notready RA3_SpecialPowerParticleCannon
+10: expect ic notready RA3_SpecialPowerIronCurtain
+10: expect vb notready RA3_SpecialPowerVacuumBomb
+10: expect nh notready RA3_SpecialPowerNanoSwarmHive
+10: expect pd notready RA3_SpecialPowerTelekineticProjectorDevice
+20: cs charge RA3_SpecialPowerChronosphereObjectSelect
+20: cs charge RA3_SpecialPowerChronosphereObjectSpawn
+20: pc charge RA3_SpecialPowerParticleCannon
+20: ic charge RA3_SpecialPowerIronCurtain
+20: vb charge RA3_SpecialPowerVacuumBomb
+20: nh charge RA3_SpecialPowerNanoSwarmHive
+20: pd charge RA3_SpecialPowerTelekineticProjectorDevice
+21: expect cs ready RA3_SpecialPowerChronosphereObjectSelect
+21: expect ic ready RA3_SpecialPowerIronCurtain
+21: expect nh ready RA3_SpecialPowerNanoSwarmHive
+10: spawn i1 me AlliedAntiVehicleVehicleTech1 near start 300 -300 facing 0
+10: spawn i2 me AlliedAntiInfantryInfantry near start 340 -300 facing 0
+10: spawn x1 enemy SovietAntiVehicleVehicleTech1 near start 300 -100 facing 180
+10: spawn p1 enemy SovietAntiVehicleVehicleTech1 near start 800 0 facing 180
+10: spawn p2 enemy SovietAntiInfantryInfantry near start 830 20 facing 180
+10: spawn v1 enemy SovietAntiVehicleVehicleTech1 near start 800 400 facing 180
+10: spawn v2 enemy SovietAntiInfantryInfantry near start 830 420 facing 180
+10: spawn d1 enemy SovietAntiVehicleVehicleTech1 near start 800 800 facing 180
+10: spawn d2 enemy SovietAntiInfantryInfantry near start 830 820 facing 180
+10: spawn c1 me AlliedAntiVehicleVehicleTech1 near start 300 300 facing 0
+10: spawn c2 me AlliedAntiInfantryInfantry near start 330 320 facing 0
+10: spawn n1 me AlliedAntiVehicleVehicleTech1 near start 300 1300 facing 0
+10: spawn n2 enemy SovietAntiVehicleVehicleTech1 near start 700 1300 facing 180
+10: everyone stance HOLD_FIRE
+30: ic ability RA3_SpecialPowerIronCurtain near start 320 -300
+30: pc ability RA3_SpecialPowerParticleCannon near start 810 10
+30: vb ability RA3_SpecialPowerVacuumBomb near start 810 410
+30: pd ability RA3_SpecialPowerTelekineticProjectorDevice near start 810 810
+30: nh ability RA3_SpecialPowerNanoSwarmHive near start 300 1300
+30: cs ability RA3_SpecialPowerChronosphereObjectSelect near start 310 310
+31: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 600 -600
+# the Iron Curtain: the tank unhurt by a shot, the infantryman dead
+40: expect i1 modified AttributeModifier_IronCurtain
+40: x1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon i1
+45: expect i1 health = 480
+60: expect i2 dead
+# the Chronosphere: both there, as they stood
+35: expect c1 distance near start 590 -610 < 1
+35: expect c2 distance near start 620 -590 < 1
+# the Nanoswarm Hive: no shot through the dome, out or in
+50: expect objects NanoSwarmHiveEffect = 1
+60: n2 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon n1
+60: n1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon n2
+70: expect n1 health = 480
+70: expect n2 health = 550
+# the Psionic Decimator and the Proton Collider (after its 3 s unpacking)
+100: expect d1 alive
+100: expect p1 alive
+160: expect d1 gone
+160: expect d2 dead
+160: expect p1 gone
+160: expect p2 dead
+# the Vacuum Imploder: the seed, the effect, drawn in and crushed, the effect gone after 8 s
+200: expect objects VacuumBombSeed = 1
+270: expect objects VacuumBombEffect = 1
+270: expect v1 disabled HELD
+270: expect v1 status LIFTED_INTO_AIR
+450: expect v1 gone
+450: expect v2 dead
+520: expect objects VacuumBombEffect = 0
+530: quit

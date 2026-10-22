@@ -31,6 +31,7 @@
 
 #define DEFINE_OBJECT_STATUS_NAMES
 #include "GameLogic/Module/AIUpdate.h"
+#include "Common/GlobalData.h"
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -95,7 +96,8 @@ void CreateObjectDie::onDie( const DamageInfo * damageInfo )
 
 	Object *damageDealer = TheGameLogic->findObjectByID( damageInfo->in.m_sourceID );
 
-	Object *newObject = ObjectCreationList::create( data->m_ocl, getObject(), damageDealer );
+	// OpenCNC (Red Alert 3, R6.8): what a death makes goes round the dead (a FlingObject's target), not its killer
+	Object *newObject = ObjectCreationList::create( data->m_ocl, getObject(), TheGlobalData->m_ra3Only ? nullptr : damageDealer );
 	if (!newObject)
 		return;
 

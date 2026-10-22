@@ -2837,7 +2837,7 @@ std::string Importer::object(const Asset &go)
 	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0, commandSetUpgrades = 0, techUpgrades = 0,
 	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
-	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0;
+	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -4642,7 +4642,10 @@ std::string Importer::object(const Asset &go)
 						if (u.isType("TeleportStoredObjectsUpdate") && refId(u, "SpecialPowerTemplate", "SpecialPowerTemplate") == sp)
 							update = u;
 				}
-			const bool rift = update.valid() && update.getBool("GetObjectsCurrentlyAtStorePosition");
+			// (R6.8) the Chronosphere's teleport takes what is at the store's place too, but at once (DelayTime 0): to the
+			// place of its second pick
+			const bool rift = update.valid() && update.getBool("GetObjectsCurrentlyAtStorePosition") &&
+			                  update.getFloat("DelayTime") > 0;
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			if (!spId || (!store && rift))
 				continue;
@@ -4665,11 +4668,66 @@ std::string Importer::object(const Asset &go)
 			}
 			else if (!store && update.valid())
 				behaviors += "    SwapDelay = " + num(roundf(update.getFloat("DelayTime") * 1000)) + "\n";
+			if (const Asset *o = ref(m, "OCL", "ObjectCreationList"))
+			{
+				bool oAtTarget = false;
+				const std::string marks = ocl(*o, oAtTarget);
+				if (!marks.empty())
+					behaviors += "    OCL = " + marks + "\n";
+			}
 			if (m.getBool("AvailableAtStart", true))
 				behaviors += "    StartsReady = Yes\n";
 			behaviors += "  End\n";
 			if (chronoPowers == 1)
 				behaviors += "  Behavior = RA3ChronoUpdate ModuleTag_RA3ChronoUpdate\n  End\n";
+		}
+		else if (m.isType("AttributeModifierAuraUpdate"))
+		{
+			// (R6.8) the Iron Curtain's effect: the engine's RA3AttributeModifierAuraUpdate (only the ones on from the start;
+			// the conditions, ranks, horde and contained options: not yet)
+			std::string mod;
+			if (const Asset *a = ref(m, "AttributeModifierName", "AttributeModifier"))
+				mod = a->instanceName();
+			if (mod.empty() || !m.getBool("InitiallyActive", true))
+				res.skipped.push_back("Behaviors/AttributeModifierAuraUpdate (" + std::string(mod.empty() ? "no modifier" : "not on from the start") + ")");
+			else
+			{
+				behaviors += "  Behavior = RA3AttributeModifierAuraUpdate ModuleTag_RA3Aura" + std::to_string(++auras) + "\n";
+				behaviors += "    Modifier = " + mod + "\n";
+				behaviors += "    RefreshDelay = " + num(roundf(m.getFloat("RefreshDelay", 2) * 1000)) + "\n";
+				behaviors += "    Range = " + num(m.getFloat("Range")) + "\n";
+				const TokenObject f = m.object("ObjectFilter");
+				if (f.valid())
+					behaviors += "    Filter = " + objectFilter(f) + "\n";
+				if (m.getBool("AllowSelf"))
+					behaviors += "    AllowSelf = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("GatherEjectUpdate"))
+		{
+			// (R6.8) the Vacuum Imploder's effect: the engine's RA3GatherEjectUpdate (LiftOffGroundDistance: not yet)
+			behaviors += "  Behavior = RA3GatherEjectUpdate ModuleTag_RA3GatherEject\n";
+			behaviors += "    Lifetime = " + num(roundf(m.getFloat("Lifetime") * 1000)) + "\n";
+			behaviors += "    Slots = " + std::to_string(std::max(1, m.getInt("Slots", 1))) + "\n";
+			behaviors += "    ScanTime = " + num(roundf(m.getFloat("ScanTime") * 1000)) + "\n";
+			behaviors += "    HeightOffGround = " + num(m.getFloat("HeightOffGround")) + "\n";
+			behaviors += "    EffectDistance = " + num(m.getFloat("EffectDistance")) + "\n";
+			behaviors += "    GatherAcceleration = " + num(m.getFloat("GatherAcceleration")) + "\n";
+			const TokenObject f = m.object("Filter");
+			if (f.valid())
+				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("EncloseBehavior"))
+		{
+			// (R6.8) the Nanoswarm Hive's dome: the engine's RA3EncloseUpdate (EnclosureHitFX: for the eye, not yet)
+			behaviors += "  Behavior = RA3EncloseUpdate ModuleTag_RA3Enclose\n";
+			behaviors += "    Radius = " + num(m.getFloat("EnclosureRadius")) + "\n";
+			const TokenObject f = m.object("Filter");
+			if (f.valid())
+				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			behaviors += "  End\n";
 		}
 		else if (m.isType("TeleportStoredObjectsUpdate") || m.isType("GiveProductionBonusSpecialPower"))
 		{

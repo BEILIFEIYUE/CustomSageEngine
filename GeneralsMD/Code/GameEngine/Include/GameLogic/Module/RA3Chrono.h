@@ -23,8 +23,11 @@
 // LinkID). Store: at a unit (Radius 0: the Chrono Swap's first pick) it remembers it, if its Filter takes it; at a place it
 // takes what the Filter takes within Radius, and with RiftDuration (its linked teleport's TeleportStoredObjectsUpdate,
 // GetObjectsCurrentlyAtStorePosition: the Chronal Rift) they are out of time: after RiftDelay they leave play (hidden,
-// masked, held, not to be hurt) and come back where they were RiftDuration later. Teleport: at a unit, the stored one
-// and it change places after SwapDelay (the Chrono Swap's second pick); at a place, the stored one goes there.
+// masked, held, not to be hurt) and come back where they were RiftDuration later; without (R6.8: the Chronosphere's
+// first pick) it remembers the place. Teleport: at a unit, the stored one and it change places after SwapDelay (the
+// Chrono Swap's second pick); at a place, what the store's Filter takes within its Radius of the remembered place now
+// goes there, as it stood (the Chronosphere's second pick), or the stored unit. OCL: made at the place picked (the
+// Chronosphere's marks).
 //
 //   Behavior = RA3ChronoSpecialPower ModuleTag_RA3Chrono1
 //     SpecialPowerTemplate = RA3_SpecialPowerChronoRiftSelectLvl1
@@ -50,6 +53,8 @@
 
 #include <vector>
 
+class ObjectCreationList;
+
 //-------------------------------------------------------------------------------------------------
 class RA3ChronoSpecialPowerModuleData : public SpecialPowerModuleData
 {
@@ -61,6 +66,7 @@ public:
 	UnsignedInt m_riftDelay = 0;      ///< frames
 	UnsignedInt m_riftDuration = 0;
 	UnsignedInt m_swapDelay = 0;
+	const ObjectCreationList *m_ocl = nullptr;
 
 	RA3ChronoSpecialPowerModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -81,12 +87,16 @@ public:
 
 	/// (a STORE one's) what it holds now
 	ObjectID storedObject() const { return m_stored; }
-	void clearStored() { m_stored = INVALID_ID; }
+	void clearStored() { m_stored = INVALID_ID; m_hasPlace = FALSE; }
+	/// (a STORE one's) the place it remembers (the Chronosphere's), if any
+	Bool storedPlace(Coord3D &place) const { place = m_place; return m_hasPlace; }
 
 private:
 	RA3ChronoSpecialPower *linkedStore() const;
 
 	ObjectID m_stored;
+	Coord3D m_place;
+	Bool m_hasPlace;
 };
 
 //-------------------------------------------------------------------------------------------------

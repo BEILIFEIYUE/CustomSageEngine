@@ -348,6 +348,9 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3StrafeAreaSquadNugget", 32, 32), // Red Alert 3 ObjectCreationList StrafeAreaSquad (ObjectCreationList.cpp)
     ("RA3ChronoSpecialPower", 32, 16), // Red Alert 3 the Chrono Swap and the Chronal Rift (RA3Chrono.h)
     ("RA3ChronoUpdate", 32, 16), // Red Alert 3 their timer (RA3Chrono.h)
+    ("RA3AttributeModifierAuraUpdate", 32, 16), // Red Alert 3 an aura (RA3Superweapons.h)
+    ("RA3GatherEjectUpdate", 32, 16), // Red Alert 3 the Vacuum Imploder's pull (RA3Superweapons.h)
+    ("RA3EncloseUpdate", 32, 16), // Red Alert 3 the Nanoswarm Hive's dome (RA3Superweapons.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

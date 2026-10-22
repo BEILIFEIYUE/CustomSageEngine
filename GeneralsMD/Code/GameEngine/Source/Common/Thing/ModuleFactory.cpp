@@ -149,6 +149,7 @@
 #include "GameLogic/Module/RA3Drones.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
 #include "GameLogic/Module/RA3Chrono.h"
+#include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
@@ -612,6 +613,9 @@ void ModuleFactory::init()
 	addModule( RA3StrafeAreaUpdate );
 	addModule( RA3ChronoSpecialPower );
 	addModule( RA3ChronoUpdate );
+	addModule( RA3AttributeModifierAuraUpdate );
+	addModule( RA3GatherEjectUpdate );
+	addModule( RA3EncloseUpdate );
 	addModule( RA3SlaveWatcher );
 	addModule( RA3PassiveAreaEffect );
 	addModule( RA3StancesBehavior );

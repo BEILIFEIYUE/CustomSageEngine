@@ -710,7 +710,8 @@ public:
 			return nullptr;
 		Team *team = primaryObj && primaryObj->getControllingPlayer() ? primaryObj->getControllingPlayer()->getDefaultTeam()
 		                                                             : ThePlayerList->getNeutralPlayer()->getDefaultTeam();
-		const Coord3D &target = *primary;
+		// (R6.8) round the target (a weapon's OCL made at the shooter: its secondary place is where the shot goes)
+		const Coord3D &target = secondary ? *secondary : *primary;
 		Object *first = nullptr;
 		for (Int i = 0; i < m_count; ++i)
 		{
