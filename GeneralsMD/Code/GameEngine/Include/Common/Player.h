@@ -711,6 +711,8 @@ public:
 	void addRA3Threat(Real amount);
 	void setRA3Threat(Real threat) { m_ra3Threat = threat; }
 	ObjectID getRA3SpellBook() const { return m_ra3SpellBook; }
+	/// OpenCNC (Red Alert 3, R6.9 (2)): a spy's radar freeze on him (counted: while any lasts he has no radar)
+	void freezeRA3Radar(Bool on) { m_ra3RadarFrozen += on ? 1 : (m_ra3RadarFrozen > 0 ? -1 : 0); }
 	void setRA3SpellBook(ObjectID id) { m_ra3SpellBook = id; }
 	/// (every frame) the rank points of the second, the threat going away
 	void updateRA3Protocols();
@@ -811,6 +813,7 @@ private:
 	Real									m_ra3Threat;						///< (SAVE) OpenCNC (Red Alert 3): getRA3Threat
 	Real									m_ra3RankPointCarry;		///< (SAVE) OpenCNC (Red Alert 3): the part of a rank point not given yet
 	ObjectID							m_ra3SpellBook;					///< (SAVE) OpenCNC (Red Alert 3): getRA3SpellBook
+	Int										m_ra3RadarFrozen;				///< (SAVE) OpenCNC (Red Alert 3, R6.9): freezeRA3Radar
 
 	Bool									m_listInScoreScreen;	///< should this player be listed in the score screen or not.
 	Bool									m_unitsShouldHunt;

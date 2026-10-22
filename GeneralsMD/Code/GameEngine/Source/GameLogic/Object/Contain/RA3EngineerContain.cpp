@@ -20,18 +20,88 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GameUtility.h"
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "Common/Team.h"
 #include "Common/Xfer.h"
+#include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 
+#include <algorithm>
+
+namespace
+{
+const char *const InfiltrateEffectNames[] = {"RADAR_FREEZE", "DISABLE", "STEAL_MONEY", "VISION", "ENERGY", "RESET",
+                                             "VISION_UNITS", "PARALYZE", "KILL", nullptr};
+
+void parseInfiltratorFilter(INI *ini, void *instance, void *, const void *)
+{
+	static_cast<RA3EngineerContainModuleData *>(instance)->m_infiltratorFilter.parse(ini);
+}
+
+void parseInfiltrateEva(INI *ini, void *instance, void *, const void *)
+{
+	RA3EngineerContainModuleData *d = static_cast<RA3EngineerContainModuleData *>(instance);
+	const char *a = ini->getNextTokenOrNull();
+	const char *b = a ? ini->getNextTokenOrNull() : nullptr;
+	d->m_evaInfiltrating = a && strcmp(a, "-") != 0 ? a : "";
+	d->m_evaInfiltrated = b && strcmp(b, "-") != 0 ? b : "";
+}
+
+void parseInfiltrate(INI *ini, void *instance, void *, const void *)
+{
+	RA3EngineerContainModuleData *d = static_cast<RA3EngineerContainModuleData *>(instance);
+	RA3EngineerContainModuleData::Infiltration e;
+	e.effect = INI::scanIndexList(ini->getNextToken(), InfiltrateEffectNames);
+	d->m_infiltrations.push_back(e);
+}
+
+/// the effect the field is for: the last Infiltrate
+RA3EngineerContainModuleData::Infiltration &lastInfiltration(INI *ini, void *instance)
+{
+	RA3EngineerContainModuleData *d = static_cast<RA3EngineerContainModuleData *>(instance);
+	if (d->m_infiltrations.empty())
+		throw INI_INVALID_DATA;
+	(void)ini;
+	return d->m_infiltrations.back();
+}
+
+void parseInfiltrateDuration(INI *ini, void *instance, void *, const void *userData)
+{
+	RA3EngineerContainModuleData::Infiltration &e = lastInfiltration(ini, instance);
+	const Int ms = INI::scanInt(ini->getNextToken());
+	const UnsignedInt frames = ms > 0 ? (UnsignedInt)ceilf(ms * LOGICFRAMES_PER_SECOND / 1000.0f) : 0;
+	if (userData)
+		e.unitDuration = frames;
+	else
+	{
+		e.duration = frames;
+		e.forever = ms < 0;
+	}
+}
+
+void parseInfiltrateAmount(INI *ini, void *instance, void *, const void *)
+{
+	lastInfiltration(ini, instance).amount = INI::scanReal(ini->getNextToken());
+}
+
+void parseInfiltrateFilter(INI *ini, void *instance, void *, const void *userData)
+{
+	RA3EngineerContainModuleData::Infiltration &e = lastInfiltration(ini, instance);
+	(userData ? e.structures : e.units).parse(ini);
+}
+} // namespace
+
 //-------------------------------------------------------------------------------------------------
-RA3EngineerContainModuleData::RA3EngineerContainModuleData() : m_fxForCapture(nullptr), m_fxForRepair(nullptr)
+RA3EngineerContainModuleData::RA3EngineerContainModuleData() : m_fxForCapture(nullptr), m_fxForRepair(nullptr),
+	m_infiltrateBlocked(0), m_infiltrateFX(nullptr)
 {
 	m_containMax = 1;
 }
@@ -44,13 +114,24 @@ void RA3EngineerContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "FXForCapture", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForCapture) },
 		{ "FXForRepair", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForRepair) },
+		{ "InfiltratorFilter", parseInfiltratorFilter, nullptr, 0 },
+		{ "InfiltrateBlocked", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3EngineerContainModuleData, m_infiltrateBlocked) },
+		{ "InfiltrateFX", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_infiltrateFX) },
+		{ "InfiltrateEva", parseInfiltrateEva, nullptr, 0 },
+		{ "Infiltrate", parseInfiltrate, nullptr, 0 },
+		{ "InfiltrateDuration", parseInfiltrateDuration, nullptr, 0 },
+		{ "InfiltrateUnitDuration", parseInfiltrateDuration, (const void *)1, 0 },
+		{ "InfiltrateAmount", parseInfiltrateAmount, nullptr, 0 },
+		{ "InfiltrateUnits", parseInfiltrateFilter, nullptr, 0 },
+		{ "InfiltrateStructures", parseInfiltrateFilter, (const void *)1, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3EngineerContain::RA3EngineerContain( Thing *thing, const ModuleData *moduleData ) : OpenContain( thing, moduleData )
+RA3EngineerContain::RA3EngineerContain( Thing *thing, const ModuleData *moduleData ) : OpenContain( thing, moduleData ),
+	m_blockedUntil(0), m_nextScan(0)
 {
 }
 
@@ -70,8 +151,23 @@ Bool RA3EngineerContain::isFriendly( const Object *engineer ) const
 /** Who may get in: whom the PassengerFilter takes; one at a time; not into a building going up, sold or dead; for his
 	* own side's only a damaged one. */
 //-------------------------------------------------------------------------------------------------
+Bool RA3EngineerContain::isInfiltrator( const Object *obj ) const
+{
+	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
+	return obj && !d->m_infiltrations.empty() && d->m_infiltratorFilter.isSet() && d->m_infiltratorFilter.matches(obj, getObject()) &&
+	       obj->getControllingPlayer() != getObject()->getControllingPlayer() && obj->getRelationship(getObject()) == ENEMIES;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
+	// (R6.9 (2)) a spy: into an enemy's building that is up, not just infiltrated (InfiltrateBlocked)
+	if (isInfiltrator(obj))
+	{
+		const Object *us = getObject();
+		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD) &&
+		       TheGameLogic->getFrame() >= m_blockedUntil && (!checkCapacity || getContainCount() == 0);
+	}
 	if (!obj || !OpenContain::isValidContainerFor(obj, checkCapacity))
 		return FALSE;
 	const Object *us = getObject();
@@ -100,7 +196,9 @@ UpdateSleepTime RA3EngineerContain::update()
 	{
 		Object *engineer = *it;
 		++it;
-		if (!us->isEffectivelyDead())
+		if (!us->isEffectivelyDead() && isInfiltrator(engineer))
+			infiltrate(engineer);
+		else if (!us->isEffectivelyDead())
 		{
 			if (isFriendly(engineer))
 			{
@@ -124,7 +222,167 @@ UpdateSleepTime RA3EngineerContain::update()
 		removeFromContain(engineer);
 		TheGameLogic->destroyObject(engineer);
 	}
+	if (!m_lasting.empty())
+		updateInfiltrations();
 	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R6.9 (2)) What the spy's getting in does to the building's player (RA3EngineerContain.h) */
+//-------------------------------------------------------------------------------------------------
+void RA3EngineerContain::infiltrate( Object *spy )
+{
+	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
+	Object *us = getObject();
+	Player *victim = us->getControllingPlayer();
+	Player *thief = spy->getControllingPlayer();
+	if (!victim || !thief)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_blockedUntil = now + d->m_infiltrateBlocked;
+	FXList::doFXObj(d->m_infiltrateFX, us);
+	if (TheEva && TheGlobalData->m_ra3Only)
+	{
+		Player *local = rts::getObservedOrLocalPlayer();
+		if (local == thief)
+			TheEva->playRA3(d->m_evaInfiltrating);
+		else if (local == victim)
+			TheEva->playRA3(d->m_evaInfiltrated);
+	}
+	// what of his it touches (his objects that a filter takes)
+	auto his = [&](const WeaponObjectFilter &f, Bool structures, std::vector<Object *> &out)
+	{
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o->getControllingPlayer() == victim && !o->isEffectivelyDead() && o->isKindOf(KINDOF_STRUCTURE) == structures &&
+			    f.isSet() && f.matches(o, us))
+				out.push_back(o);
+	};
+	for (size_t i = 0; i < d->m_infiltrations.size(); ++i)
+	{
+		const RA3EngineerContainModuleData::Infiltration &e = d->m_infiltrations[i];
+		Lasting l;
+		l.entry = (Int)i;
+		l.spy = thief->getPlayerIndex();
+		l.victim = victim->getPlayerIndex();
+		l.end = e.forever ? 0 : now + e.duration;
+		l.unitEnd = now + e.unitDuration;
+		switch (e.effect)
+		{
+			case RA3EngineerContainModuleData::RADAR_FREEZE:
+				victim->freezeRA3Radar(TRUE);
+				m_lasting.push_back(l);
+				break;
+			case RA3EngineerContainModuleData::DISABLE:
+				us->setDisabledUntil(DISABLED_HACKED, now + std::max(e.duration, 1u));
+				break;
+			case RA3EngineerContainModuleData::STEAL_MONEY:
+			{
+				const UnsignedInt has = victim->getMoney()->countMoney();
+				UnsignedInt take = e.amount >= 1.0f ? std::min(has, (UnsignedInt)e.amount) : (UnsignedInt)(has * std::max(e.amount, 0.0f));
+				take = victim->getMoney()->withdraw(take);
+				thief->getMoney()->deposit(take);
+				break;
+			}
+			case RA3EngineerContainModuleData::VISION:
+				us->setVisionSpied(TRUE, l.spy);
+				l.spied.push_back(us->getID());
+				m_lasting.push_back(l);
+				break;
+			case RA3EngineerContainModuleData::ENERGY:
+			{
+				std::vector<Object *> plants;
+				his(e.structures, TRUE, plants);
+				for (Object *o : plants)
+					o->setDisabledUntil(DISABLED_HACKED, now + std::max(e.duration, 1u));
+				break;
+			}
+			case RA3EngineerContainModuleData::RESET:
+				for (BehaviorModule **m = us->getBehaviorModules(); *m; ++m)
+					if (SpecialPowerModuleInterface *sp = (*m)->getSpecialPower())
+						sp->startPowerRecharge();
+				break;
+			case RA3EngineerContainModuleData::VISION_UNITS:
+				m_lasting.push_back(l);
+				m_nextScan = now;
+				break;
+			case RA3EngineerContainModuleData::PARALYZE:
+			{
+				std::vector<Object *> units;
+				his(e.units, FALSE, units);
+				for (Object *o : units)
+					o->setDisabledUntil(DISABLED_PARALYZED, now + std::max(e.duration, 1u));
+				break;
+			}
+			case RA3EngineerContainModuleData::KILL:
+				us->kill();
+				break;
+		}
+	}
+	if (!m_lasting.empty())
+		updateInfiltrations();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R6.9 (2)) The effects that last: VISION_UNITS takes in what is new (every 5 frames); each ends in its time */
+//-------------------------------------------------------------------------------------------------
+void RA3EngineerContain::updateInfiltrations()
+{
+	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool scan = now >= m_nextScan;
+	if (scan)
+		m_nextScan = now + 5;
+	for (size_t i = 0; i < m_lasting.size();)
+	{
+		Lasting &l = m_lasting[i];
+		if (l.end != 0 && now >= l.end)
+		{
+			endInfiltration(i);
+			continue;
+		}
+		const RA3EngineerContainModuleData::Infiltration *e = l.entry < (Int)d->m_infiltrations.size() ? &d->m_infiltrations[l.entry] : nullptr;
+		Player *victim = ThePlayerList->getNthPlayer(l.victim);
+		if (scan && e && victim && e->effect == RA3EngineerContainModuleData::VISION_UNITS)
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->getControllingPlayer() != victim || o->isEffectivelyDead())
+					continue;
+				const Bool structure = o->isKindOf(KINDOF_STRUCTURE);
+				const WeaponObjectFilter &f = structure ? e->structures : e->units;
+				if (!f.isSet() || !f.matches(o, getObject()) || (!structure && now >= l.unitEnd))
+					continue;
+				if (std::find(l.spied.begin(), l.spied.end(), o->getID()) == l.spied.end())
+				{
+					o->setVisionSpied(TRUE, l.spy);
+					l.spied.push_back(o->getID());
+				}
+			}
+		++i;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EngineerContain::endInfiltration( size_t i )
+{
+	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
+	const Lasting l = m_lasting[i];
+	m_lasting.erase(m_lasting.begin() + i);
+	const RA3EngineerContainModuleData::Infiltration *e = l.entry < (Int)d->m_infiltrations.size() ? &d->m_infiltrations[l.entry] : nullptr;
+	if (e && e->effect == RA3EngineerContainModuleData::RADAR_FREEZE)
+		if (Player *victim = ThePlayerList->getNthPlayer(l.victim))
+			victim->freezeRA3Radar(FALSE);
+	for (ObjectID id : l.spied)
+		if (Object *o = TheGameLogic->findObjectByID(id))
+			o->setVisionSpied(FALSE, l.spy);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EngineerContain::onDelete()
+{
+	// what it still does ends with it
+	while (!m_lasting.empty())
+		endInfiltration(m_lasting.size() - 1);
+	OpenContain::onDelete();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -134,12 +392,38 @@ void RA3EngineerContain::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version
+	* 2: (R6.9 (2)) the infiltrations */
 void RA3EngineerContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	OpenContain::xfer( xfer );
+	if (version < 2)
+		return;
+	xfer->xferUnsignedInt( &m_blockedUntil );
+	xfer->xferUnsignedInt( &m_nextScan );
+	UnsignedShort n = (UnsignedShort)m_lasting.size();
+	xfer->xferUnsignedShort( &n );
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_lasting.resize(n);
+	for (Lasting &l : m_lasting)
+	{
+		xfer->xferInt( &l.entry );
+		xfer->xferInt( &l.spy );
+		xfer->xferInt( &l.victim );
+		xfer->xferUnsignedInt( &l.end );
+		xfer->xferUnsignedInt( &l.unitEnd );
+		UnsignedShort c = (UnsignedShort)l.spied.size();
+		xfer->xferUnsignedShort( &c );
+		if (xfer->getXferMode() == XFER_LOAD)
+			l.spied.resize(c);
+		for (ObjectID &id : l.spied)
+			xfer->xferObjectID( &id );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

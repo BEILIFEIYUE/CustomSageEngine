@@ -1,0 +1,83 @@
+# Spies (R6.9 (2)): Red Alert 3's InfiltratorContain on the buildings (with the engineers' RA3EngineerContain). The
+# Allies' spies (local) get into the Soviets' buildings and are used up:
+# - refinery (STEAL_MONEY 2000): 2000 of the Soviets' 5000 are the Allies' now; no other spy gets in for 30 s;
+# - power plant (ENERGY, the EnergyDisabler's 10 s): all their power plants are off (DISABLED_HACKED) for 10 s;
+# - war factory (VISION_UNITS: vehicles and war factories, 30 s): the Allies see what their vehicles and war factories
+#   see (vision spied), the ones built meanwhile too, for 30 s;
+# - construction yard (VISION for good, RADAR_FREEZE 60 s): the Allies see what it sees; their radar is off for 60 s;
+# - superweapon (RESET): the Iron Curtain charges again from nothing;
+# - battle lab (PARALYZE 30 s, the top units: the Kirov): their Kirov is paralyzed for 30 s.
+# The announcer: "enemy building infiltrated" (EvaEventForInfiltratingPlayer).
+# expect <unit> spied|notspied: the local player sees what it sees.
+# (The refineries' and war factories' fronts, where their ore collectors and units come out, are not the way in here:
+# the spies come from the side.)
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 0
+0: money 5000 enemy
+0: spawn mcy me AlliedConstructionYard near start -300 0 facing 0
+0: spawn er enemy SovietRefinery near start 700 -600 facing 180
+0: spawn ep enemy SovietPowerPlant near start 700 -250 facing 180
+0: spawn ep2 enemy SovietPowerPlant near start 700 -100 facing 180
+0: spawn ew enemy SovietWarFactory near start 1000 200 facing 180
+0: spawn ecy enemy SovietConstructionYard near start 1050 650 facing 180
+0: spawn esw enemy SovietSuperWeapon near start 650 1000 facing 180
+0: spawn ebl enemy SovietTechStructure near start 300 1400 facing 180
+0: spawn ev enemy SovietAntiVehicleVehicleTech1 near start 1300 0 facing 180
+0: spawn ek enemy SovietBomberAircraft near start 1300 400 facing 180
+0: spawn s1 me AlliedInfiltrationInfantry near er 0 110 facing 0
+0: spawn s6 me AlliedInfiltrationInfantry near er 30 110 facing 0
+0: spawn s2 me AlliedInfiltrationInfantry near start 520 -250 facing 0
+0: spawn s3 me AlliedInfiltrationInfantry near ew 0 110 facing 0
+0: spawn s4 me AlliedInfiltrationInfantry near start 850 650 facing 0
+0: spawn s5 me AlliedInfiltrationInfantry near start 450 1000 facing 0
+0: spawn s7 me AlliedInfiltrationInfantry near start 100 1400 facing 0
+0: everyone stance HOLD_FIRE
+5: expect radar enemy
+5: expect ev notspied
+5: esw charge RA3_SpecialPowerIronCurtain
+10: s1 enter er
+10: s2 enter ep
+10: s3 enter ew
+10: s4 enter ecy
+10: s5 enter esw
+10: s7 enter ebl
+# the refinery: 2000 stolen; the next spy does not get in
+200: expect money = 2000
+200: expect money enemy = 3000
+200: expect s1 gone
+200: s6 enter er
+300: expect s6 alive
+300: expect money = 2000
+# the power plants off for 10 s
+200: expect s2 gone
+200: expect ep disabled HACKED
+200: expect ep2 disabled HACKED
+700: expect ep enabled
+700: expect ep2 enabled
+# the war factory: the vehicles and war factories seen for 30 s
+200: expect s3 gone
+200: expect ev spied
+200: expect ew spied
+200: expect ecy spied
+200: spawn ev2 enemy SovietAntiVehicleVehicleTech1 near start 1300 -200 facing 180
+220: expect ev2 spied
+1100: expect ev notspied
+1100: expect ew notspied
+# the construction yard: seen for good; their radar off for 60 s
+200: expect s4 gone
+200: expect noradar enemy
+1100: expect ecy spied
+1100: expect noradar enemy
+2000: expect radar enemy
+# the superweapon: charging again from nothing
+200: expect s5 gone
+200: expect esw charged RA3_SpecialPowerIronCurtain < 5
+# the battle lab: the Kirov paralyzed for 30 s
+200: expect s7 gone
+200: expect ek disabled PARALYZED
+1100: expect ek enabled
+200: expect evaasked EnemyBuildingInfiltrated >= 1
+2010: quit

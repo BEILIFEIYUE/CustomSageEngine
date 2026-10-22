@@ -417,6 +417,7 @@ private:
 	std::string conditionNames(const TokenObject &m, const char *field, bool *ok);
 	std::string soundClientBehaviors(const TokenObject &t);
 	std::string evaClientUpdates(const TokenObject &t);
+	std::string infiltratorLines(const TokenObject &t);
 	std::string abilityVoice(const TokenObject &t, uint32_t spId);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
@@ -2421,6 +2422,68 @@ std::string Importer::soundClientBehaviors(const TokenObject &t)
 	return s;
 }
 
+// (R6.9 (2)) Red Alert 3's InfiltratorContains of an object (spies), as lines of the engine's RA3EngineerContain: who may
+// get in (CanEnterFilter, an ObjectFilterAsset), how long after none may (BlockedDuration, the longest), the FX and the
+// announcements (the first ones), and each one's Effect with its Duration (-1: for good; 0 with an ObjectRef that has a
+// LifetimeUpdate: that object's lifetime, the EnergyDisabler's), UnitDuration, Amount, UnitFilter, StructureFilter
+std::string Importer::infiltratorLines(const TokenObject &t)
+{
+	// InfiltratorEffectType: INVALID (-1), then these
+	static const char *const EFFECTS[] = {"RADAR_FREEZE", "DISABLE", "STEAL_MONEY", "VISION", "ENERGY", "RESET", "VISION_UNITS",
+	                                      "PARALYZE", "KILL"};
+	std::string head, entries;
+	float blocked = 0;
+	auto filterAsset = [&](const TokenObject &m, const char *field) -> std::string
+	{
+		const uint32_t id = refId(m, field, "ObjectFilterAsset");
+		const Asset *fa = id && opt.find ? opt.find("ObjectFilterAsset", id) : nullptr;
+		return fa ? objectFilterAsset(*fa) : std::string();
+	};
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("InfiltratorContain"))
+			continue;
+		const int effect = m.getInt("Effect", -1);
+		if (effect < 0 || effect >= (int)(sizeof(EFFECTS) / sizeof(EFFECTS[0])))
+		{
+			res.skipped.push_back("Behaviors/InfiltratorContain (no effect)");
+			continue;
+		}
+		if (head.empty())
+		{
+			const std::string who = filterAsset(m, "CanEnterFilter");
+			head += "    InfiltratorFilter = " + (who.empty() ? std::string("NONE") : who) + "\n";
+			if (const Asset *fx = ref(m, "FXForInfiltrate", "FXList"))
+				head += "    InfiltrateFX = " + fxList(*fx) + "\n";
+			const Asset *a = ref(m, "EvaEventForInfiltratingPlayer", "EvaEvent");
+			const Asset *b = ref(m, "EvaEventForInfiltratedPlayer", "EvaEvent");
+			if (a || b)
+				head += std::string("    InfiltrateEva = ") + (a ? a->instanceName() : "-") + " " + (b ? b->instanceName() : "-") + "\n";
+		}
+		blocked = std::max(blocked, m.getFloat("BlockedDuration", 2));
+		float duration = m.getFloat("Duration");
+		if (duration == 0)
+			if (const Asset *o = ref(m, "ObjectRef", "GameObject"))
+				for (const TokenObject &b : TokenObject::root(*o).list("Behaviors"))
+					if (b.isType("LifetimeUpdate"))
+						duration = b.getFloat("MinLifetime");
+		entries += std::string("    Infiltrate = ") + EFFECTS[effect] + "\n";
+		entries += "    InfiltrateDuration = " + std::to_string(duration < 0 ? -1 : (int)roundf(duration * 1000)) + "\n";
+		if (m.getFloat("UnitDuration") > 0)
+			entries += "    InfiltrateUnitDuration = " + std::to_string((int)roundf(m.getFloat("UnitDuration") * 1000)) + "\n";
+		if (m.getFloat("Amount") != 0)
+			entries += "    InfiltrateAmount = " + num(m.getFloat("Amount")) + "\n";
+		const std::string units = filterAsset(m, "UnitFilter"), structures = filterAsset(m, "StructureFilter");
+		if (!units.empty())
+			entries += "    InfiltrateUnits = " + units + "\n";
+		if (!structures.empty())
+			entries += "    InfiltrateStructures = " + structures + "\n";
+	}
+	if (entries.empty())
+		return std::string();
+	return head + "    InfiltrateBlocked = " + num(roundf(blocked * 1000)) + "\n" + entries;
+}
+
 // (R6.8 (2)) what the announcer says about it, its ClientUpdates: EvaAnnounceSpecialPowerReadyClientUpdate (one of its
 // powers ready: "Iron Curtain ready") and EvaAnnounceClientCreate (it is there: "Warning: Iron Curtain detected"), as
 // the engine's RA3EvaAnnounceClientUpdate; the announcements by their EvaEvent names (RA3Game::importAudio defines them)
@@ -2947,6 +3010,8 @@ std::string Importer::object(const Asset &go)
 	bool hasContainer = false, hasListener = false, otherContainer = false;
 	for (const TokenObject &m : t.list("Behaviors"))
 		otherContainer |= m.isType("TransportContain") || m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain");
+	// (R6.9 (2)) its InfiltratorContains (one or more), for its RA3EngineerContain
+	const std::string infiltration = otherContainer ? std::string() : infiltratorLines(t);
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("SecondaryObjectListenerModule"))
 		{
@@ -3414,6 +3479,12 @@ std::string Importer::object(const Asset &go)
 			behaviors += container(m, id, "GarrisonContain", false, passengerUpgrades);
 			hasContainer = true;
 		}
+		else if (m.isType("InfiltratorContain"))
+		{
+			// (R6.9 (2)) with the EngineerContain (infiltratorLines); one without: below
+			if (otherContainer)
+				res.skipped.push_back("Behaviors/InfiltratorContain (it has another container)");
+		}
 		else if (m.isType("EngineerContain"))
 		{
 			// (R5.8) engineers capture it (an enemy's or neutral building) or repair it (his side's): RA3EngineerContain.
@@ -3430,6 +3501,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    FXForCapture = " + fxList(*fx) + "\n";
 				if (const Asset *fx = ref(m, "FXForRepair", "FXList"))
 					behaviors += "    FXForRepair = " + fxList(*fx) + "\n";
+				behaviors += infiltration;
 				behaviors += "  End\n";
 				hasContainer = true;
 			}
@@ -4928,6 +5000,12 @@ std::string Importer::object(const Asset &go)
 		}
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
+	}
+	// (R6.9 (2)) spies but no engineers
+	if (!infiltration.empty() && !hasContainer)
+	{
+		behaviors += "  Behavior = RA3EngineerContain ModuleTag_RA3Contain\n    PassengerFilter = NONE\n" + infiltration + "  End\n";
+		hasContainer = true;
 	}
 	if (hasListener && !hasContainer)
 	{

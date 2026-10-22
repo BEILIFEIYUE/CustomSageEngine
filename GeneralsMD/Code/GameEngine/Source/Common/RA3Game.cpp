@@ -22,6 +22,7 @@
 
 #include "Common/RA3Game.h"
 
+#include "Common/ActionManager.h"
 #include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
@@ -1732,6 +1733,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "inside" ? in && (!want || in == want) : !in, text);
 			return;
 		}
+		if (what == "spied" || what == "notspied")
+		{
+			// (R6.9 (2)) the local player sees what it sees (a spy's vision: Object::setVisionSpied)
+			const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			const bool spied = me && (o->getVisionSpiedMask() & (1 << me->getPlayerIndex())) != 0;
+			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
+			expectResult(c, what == "spied" ? spied : !spied, text);
+			return;
+		}
 		if (what == "charged" && w.size() >= 6)
 		{
 			// (R6.8 (2)) how far its power is charged, in percent (100: ready)
@@ -1773,6 +1783,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			                (bit >= 0 && o->getStatusBits().test((ObjectStatusTypes)bit));
 			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
 			expectResult(c, what == "status" ? on : !on, text);
+			return;
+		}
+		if ((what == "mayenter" || what == "maynotenter") && w.size() >= 4)
+		{
+			// (R6.9 (2)) whether it may be told to get in now (TheActionManager's rules too, as a script tells it)
+			const Object *into = unitByName(w[3]);
+			const bool can = into && TheActionManager->canEnterObject(o, into, CMD_FROM_SCRIPT, CHECK_CAPACITY);
+			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
+			expectResult(c, what == "mayenter" ? can : !can, text);
 			return;
 		}
 		if ((what == "canenter" || what == "cannotenter") && w.size() >= 4)

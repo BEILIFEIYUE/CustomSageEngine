@@ -125,6 +125,15 @@
   - 一方失败的条件（红警 3 的规则，`VictoryConditions`）：没有能让他留在游戏里的东西了——建筑（标了 `IGNORE_FOR_VICTORY` 的除外，比如前哨）、基地车、帝国的纳米核心（导入时都标成 `MP_COUNT_FOR_VICTORY`）；失败后剩下的东西全部死亡，最后剩下的一方胜利。
   - 提示：“敌人已被击败”“胜利”（`MiscEvaEvents` 的 `EnemyDefeated`、`LocalPlayerVictorious`）。
   - 场景命令 `killall me|enemy [structures|counted]`；检查 `expect defeated|notdefeated|victorious|radar|noradar [enemy]`。
+- 场景 `spy.txt`（R6.9（二））：间谍渗透（建筑上的 `InfiltratorContain`，和工程师用同一个 `RA3EngineerContain`），盟军（本地）的间谍进入苏联的建筑后用掉：
+  - 精炼厂（`STEAL_MONEY` 2000）：苏联的 5000 里有 2000 归盟军；30 秒内别的间谍进不去。
+  - 电厂（`ENERGY`，`EnergyDisabler` 的 10 秒）：他所有的电厂停用（`DISABLED_HACKED`）10 秒。
+  - 战车工厂（`VISION_UNITS`：载具和战车工厂，30 秒）：盟军能看到他的载具和战车工厂看到的东西，这期间新造的也算。
+  - 建造场（`VISION` 永久，`RADAR_FREEZE` 60 秒）：盟军能看到建造场看到的东西；他的雷达关闭 60 秒。
+  - 超级武器（`RESET`）：铁幕从零开始重新充能。
+  - 作战实验室（`PARALYZE` 30 秒，高级单位）：他的基洛夫瘫痪 30 秒。
+  - 提示："敌方建筑已被渗透"（`EvaEventForInfiltratingPlayer`）。检查 `expect <单位> spied|notspied`（本地玩家能不能看到它看到的东西）、`expect <单位> mayenter|maynotenter <单位>`（按引擎的规则现在能不能让它进去）。
+  - 精炼厂和战车工厂的正面（矿车、单位出来的地方）这里进不去，间谍从侧面进。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

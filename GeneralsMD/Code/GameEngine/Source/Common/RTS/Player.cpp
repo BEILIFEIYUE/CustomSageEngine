@@ -358,6 +358,7 @@ void Player::init(const PlayerTemplate* pt)
 	m_ra3Threat = 0;
 	m_ra3RankPointCarry = 0;
 	m_ra3SpellBook = INVALID_ID;
+	m_ra3RadarFrozen = 0;
 
 	m_isPreorder = FALSE;
 	m_isPlayerDead = FALSE;
@@ -3391,6 +3392,10 @@ void Player::enableRadar()
 //-------------------------------------------------------------------------------------------------
 Bool Player::hasRadar() const
 {
+	// OpenCNC (Red Alert 3, R6.9 (2)): a spy froze it
+	if( m_ra3RadarFrozen > 0 )
+		return FALSE;
+
 	if( m_radarDisabled  && (m_disableProofRadarCount == 0) )
 		return FALSE;// Nope, no matter how many you have, if I say no, you don't have it
 
@@ -4168,8 +4173,9 @@ void Player::crc( Xfer *xfer )
 void Player::xfer( Xfer *xfer )
 {
 
-	// version (OpenCNC: 9 in Red Alert 3 mode, R6.7: the secret protocols' threat; the engine's games stay at 8)
-	const XferVersion currentVersion = TheGlobalData->m_ra3Only ? 9 : 8;
+	// version (OpenCNC: in Red Alert 3 mode 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; the
+	// engine's games stay at 8)
+	const XferVersion currentVersion = TheGlobalData->m_ra3Only ? 10 : 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4710,6 +4716,10 @@ void Player::xfer( Xfer *xfer )
 		xfer->xferReal(&m_ra3RankPointCarry);
 		xfer->xferObjectID(&m_ra3SpellBook);
 	}
+	if (version >= 10)
+		xfer->xferInt(&m_ra3RadarFrozen);
+	else
+		m_ra3RadarFrozen = 0;
 
 }
 
