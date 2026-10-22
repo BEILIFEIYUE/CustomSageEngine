@@ -1,0 +1,8 @@
+# The pause menu (R7.6): Data/Lua/tests/game/pause.lua shows the in-game interface, opens the pause menu with Esc (the
+# game stops: what follows runs on the interface's time), checks its buttons, its players and its overview, closes it
+# with RESUME (the game goes on), opens and closes it again with Esc. Windowed (the interface is drawn and played only
+# so): -win -noFPSLimit -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: lua tests.game.pause
+3000: quit

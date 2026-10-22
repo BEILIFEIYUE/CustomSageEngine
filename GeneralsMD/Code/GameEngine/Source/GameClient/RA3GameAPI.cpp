@@ -29,6 +29,7 @@
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
+#include "Common/Recorder.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
@@ -165,6 +166,9 @@ void pushPlayer(lua_State *L, Player *p)
 	setBool(L, "active", p->isPlayerActive() != FALSE);
 	setInteger(L, "spellBook", static_cast<lua_Integer>(p->getRA3SpellBook()));
 	setInteger(L, "color", static_cast<lua_Integer>(static_cast<UnsignedInt>(p->getPlayerColor())));	// (R7.6) ARGB
+	setBool(L, "defeated", p->isPlayerDead() != FALSE);	// (R7.6)
+	setBool(L, "human", p->getPlayerType() == PLAYER_HUMAN);
+	setBool(L, "observer", p->isPlayerObserver() != FALSE);
 }
 
 /// an object's powers (its special power modules): name, how ready, how long until it is
@@ -547,6 +551,25 @@ int gLookAt(lua_State *L)
 	at.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(at.x, at.y) : 0.0f;
 	TheTacticalView->lookAt(&at);
 	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gPause(lua_State *L)
+{
+	// (R7.6) the game stopped while the interface shows its pause menu: only against the computer (not a game on the
+	// network, nor a replay); the sound and the music stop, the input does not (the interface takes it)
+	const Bool on = lua_toboolean(L, 1) != 0;
+	if (!TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInMultiplayerGame() ||
+	    (TheRecorder && TheRecorder->isPlaybackMode()))
+		return fail(L, "not a game against the computer");
+	TheGameLogic->setGamePaused(on, TRUE, FALSE);
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gPaused(lua_State *L)
+{
+	lua_pushboolean(L, TheGameLogic && TheGameLogic->isGamePaused());
 	return 1;
 }
 
@@ -1063,6 +1086,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"lookAt", gLookAt},
 	{"radarToWorld", gRadarToWorld},
 	{"timers", gTimers},
+	{"pause", gPause},
+	{"paused", gPaused},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

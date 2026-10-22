@@ -14,7 +14,7 @@
 -- The build bar is hud/commandbar.lua, the power meter hud/energy.lua, the protocol bar hud/powers.lua, the experience
 -- panel hud/experience.lua (its button opens the protocol store, hud/techstore.lua), the selection panel
 -- hud/selection.lua, the radar hud/radar.lua, the superweapons' timers hud/timers.lua; aiming at the ground:
--- hud/aim.lua.
+-- hud/aim.lua. Esc, when nothing else takes it (placing a building, aiming), opens the pause menu, hud/pausemenu.lua.
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -25,6 +25,7 @@ local techstore = require("hud.techstore")
 local selection = require("hud.selection")
 local radar = require("hud.radar")
 local timers = require("hud.timers")
+local pausemenu = require("hud.pausemenu")
 local aim = require("hud.aim")
 
 local hud = {}
@@ -158,7 +159,16 @@ function hud.onUpdate(screen, ms)
 end
 
 function hud.onKey(screen, key, down, repeated)
-  return commandbar.key(key, down) or aim.key(key, down)
+  if commandbar.key(key, down) or aim.key(key, down) then
+    return true
+  end
+  if key == "ESC" then
+    if down and not repeated then
+      pausemenu.open()
+    end
+    return true
+  end
+  return false
 end
 
 function hud.onHide(screen)
@@ -169,6 +179,7 @@ function hud.onHide(screen)
   selection.detach()
   radar.detach()
   timers.detach()
+  pausemenu.close()
   aim.cancel()
   if techstore.isOpen() then
     techstore.close()

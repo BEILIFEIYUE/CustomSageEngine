@@ -30,7 +30,7 @@
 //   game.inGame() -> bool              game.frame() -> logic frame         game.localPlayer() -> player index
 //   game.player([index]) -> { index, name, side, money, powerProduced, powerConsumed, rank, rankPoints,
 //                             rankPointsNext, protocolPoints, threat, threatMax (R7.6), threatLevel, radar, active,
-//                             spellBook, color (R7.6: ARGB) }
+//                             spellBook, color (R7.6: ARGB), defeated, human, observer }
 //   game.players() -> { player, ... }  (the playable ones)
 //   game.object(id) -> { id, template, owner, x, y, z, angle, health, maxHealth, structure, infantry, vehicle,
 //                        aircraft, ship, underConstruction, constructed (0..100), selling, veterancy (0..3),
@@ -57,6 +57,9 @@
 //                        rectangle of the window (nil: outside the map's picture)   (R7.6)
 //   game.timers() -> { { object, owner, power, image, ready (0..1), readyIn (frames), seconds }, ... }  the countdowns
 //                        shown to all (the superweapons' powers), every player's   (R7.6)
+//   game.pause(on) -> true, or false and why   the game stopped (or going again) while the interface shows its pause
+//                        menu: only against the computer (R7.6; the input goes on, the interface takes it)
+//   game.paused() -> bool
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
 //   game.protocolButton(protocol) -> { image, title, description, typeDescription }
 //   game.protocolStore(faction) -> { { protocol, ... }, ... }  the store's rows ("Allies", "Soviet", "Japan")
