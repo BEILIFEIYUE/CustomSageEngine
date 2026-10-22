@@ -1,0 +1,81 @@
+# The superweapons' and the chrono powers' details (R6.8 (3)), the local player the Allies:
+# - Chronosphere (its TeleportStoredObjectsUpdate): the infantry sent dies on the way (InstaKillObjectFilter: INFANTRY);
+#   a tank that lands on a building dies (Telefrag INSTANT_DEATH_TELEPORTER_ONLY, CollidesWithOnTeleport), the building
+#   is unhurt; the one that lands on open ground is fine.
+# - Chronal Rift (rank 1): a Hammer tank out of time; a Guardian tank put on its place meanwhile; when it comes back each
+#   loses as much health as the other had (Telefrag HEALTH_SUBTRACTION): the Guardian (480) dies, the Hammer (550) keeps
+#   what is left.
+# - Vacuum Imploder (GatherEjectUpdate): what is within LiftOffGroundDistance (75) of its middle is lifted into the
+#   group (each in its own cell, UnitSpacing apart, the group turning: RotationSpeed); what is further but within 200
+#   is first dragged along the ground (held, not lifted); when its 8 s are up the group is crushed (what is in it
+#   dies); what is further than 200 is untouched.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn cs me AlliedSuperWeapon near start -300 -300 facing 0
+0: spawn vb me SovietSuperWeaponAdvanced near start -300 600 facing 0
+0: money 0
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+6: protocol PlayerTech_Allied_ChronoRift_Rank1
+# the Chronosphere: two Guardian tanks and a Peacekeeper; where the second lands, an enemy power plant
+10: spawn t1 me AlliedAntiVehicleVehicleTech1 near start 300 -300 facing 0
+10: spawn t2 me AlliedAntiVehicleVehicleTech1 near start 400 -300 facing 0
+10: spawn i1 me AlliedAntiInfantryInfantry near start 350 -260 facing 0
+10: spawn eb enemy SovietPowerPlant near start 400 -900 facing 180
+# the Chronal Rift's Hammer tank
+10: spawn r1 enemy SovietAntiVehicleVehicleTech1 near start 800 300 facing 180
+# the Vacuum Imploder's: two close to its middle, one further, one out of its reach
+10: spawn v1 enemy SovietAntiVehicleVehicleTech1 near start 810 1010 facing 180
+10: spawn v2 enemy SovietAntiInfantryInfantry near start 840 1030 facing 180
+10: spawn v3 enemy SovietAntiVehicleVehicleTech1 near start 950 1010 facing 180
+10: spawn v4 enemy SovietAntiVehicleVehicleTech1 near start 810 1300 facing 180
+10: everyone stance HOLD_FIRE
+20: cs charge RA3_SpecialPowerChronosphereObjectSelect
+20: cs charge RA3_SpecialPowerChronosphereObjectSpawn
+20: vb charge RA3_SpecialPowerVacuumBomb
+30: cs ability RA3_SpecialPowerChronosphereObjectSelect near start 350 -300
+31: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 350 -900
+30: vb ability RA3_SpecialPowerVacuumBomb near start 810 1010
+40: spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+40: expect eb alive
+45: expect t1 distance near start 300 -900 < 1
+45: expect t1 alive
+45: expect t2 dead
+45: expect i1 dead
+45: expect eb alive
+# the rift: out of time, a Guardian on its place, back
+80: expect r1 status MASKED
+90: spawn g1 me AlliedAntiVehicleVehicleTech1 near start 800 300 facing 0
+90: g1 stance HOLD_FIRE
+225: expect r1 nostatus MASKED
+230: expect g1 dead
+230: expect r1 alive
+230: expect r1 health < 100
+# the vacuum: lifted and dragged
+280: expect objects VacuumBombEffect = 1
+290: expect v3 disabled HELD
+290: expect v3 nostatus LIFTED_INTO_AIR
+290: expect v3 height < 1
+290: expect v4 enabled
+450: expect v1 status LIFTED_INTO_AIR
+450: expect v1 height > 40
+450: expect v2 status LIFTED_INTO_AIR
+450: expect v2 height > 30
+450: expect v3 status LIFTED_INTO_AIR
+450: expect v1 alive
+# crushed when its time is up
+560: expect objects VacuumBombEffect = 0
+560: expect v1 dead
+560: expect v2 dead
+560: expect v3 dead
+560: expect v4 alive
+560: expect v4 enabled
+570: quit

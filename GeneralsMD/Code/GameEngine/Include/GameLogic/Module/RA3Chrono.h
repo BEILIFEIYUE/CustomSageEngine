@@ -28,6 +28,11 @@
 // Chrono Swap's second pick); at a place, what the store's Filter takes within its Radius of the remembered place now
 // goes there, as it stood (the Chronosphere's second pick), or the stored unit. OCL: made at the place picked (the
 // Chronosphere's marks).
+// (R6.8 (3)) What its teleports do to what arrives (the TeleportStoredObjectsUpdate's): InstaKillFilter -- what it takes
+// dies on the way (the Chronosphere's infantry); Telefrag -- when what arrives (out of time and back, or sent there) is on
+// something CollidesWith takes (not one that came with it): INSTANT_DEATH_TELEPORTER_ONLY, what arrives dies (the
+// Chronosphere); HEALTH_SUBTRACTION, each loses as much health as the other had (the Chronal Rift: the weaker dies);
+// NONE or SWAP (the Chrono Swap: they change places), nothing.
 //
 //   Behavior = RA3ChronoSpecialPower ModuleTag_RA3Chrono1
 //     SpecialPowerTemplate = RA3_SpecialPowerChronoRiftSelectLvl1
@@ -37,6 +42,8 @@
 //     Filter = ANY +STRUCTURE +INFANTRY +PROJECTILE +VEHICLE -ORE_NODE
 //     RiftDelay = 1000
 //     RiftDuration = 5000
+//     Telefrag = HEALTH_SUBTRACTION
+//     CollidesWith = ANY +STRUCTURE +INFANTRY +VEHICLE -ORE_NODE
 //   End
 //
 // RA3ChronoUpdate: the object's timer for them (the spell book's): what is to happen when.
@@ -55,6 +62,15 @@
 
 class ObjectCreationList;
 
+/// (R6.8 (3)) Red Alert 3's TelefragType
+enum RA3ChronoTelefrag
+{
+	RA3_TELEFRAG_NONE,
+	RA3_TELEFRAG_HEALTH_SUBTRACTION,
+	RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY,
+	RA3_TELEFRAG_SWAP,
+};
+
 //-------------------------------------------------------------------------------------------------
 class RA3ChronoSpecialPowerModuleData : public SpecialPowerModuleData
 {
@@ -67,6 +83,9 @@ public:
 	UnsignedInt m_riftDuration = 0;
 	UnsignedInt m_swapDelay = 0;
 	const ObjectCreationList *m_ocl = nullptr;
+	Int m_telefrag = 0;               ///< RA3ChronoTelefrag
+	WeaponObjectFilter m_instaKill;
+	WeaponObjectFilter m_collidesWith;
 
 	RA3ChronoSpecialPowerModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -90,6 +109,12 @@ public:
 	void clearStored() { m_stored = INVALID_ID; m_hasPlace = FALSE; }
 	/// (a STORE one's) the place it remembers (the Chronosphere's), if any
 	Bool storedPlace(Coord3D &place) const { place = m_place; return m_hasPlace; }
+
+	/// (R6.8 (3)) the power of this LinkID and Mode on the object (nullptr: none)
+	static const RA3ChronoSpecialPower *find(const Object *obj, Int link, Int mode);
+	Int linkID() const { return getRA3ChronoSpecialPowerModuleData()->m_linkID; }
+	Int mode() const { return getRA3ChronoSpecialPowerModuleData()->m_mode; }
+	const RA3ChronoSpecialPowerModuleData *data() const { return getRA3ChronoSpecialPowerModuleData(); }
 
 private:
 	RA3ChronoSpecialPower *linkedStore() const;
@@ -118,12 +143,13 @@ public:
 
 	/// the object's, if it has one
 	static RA3ChronoUpdate *of(const Object *obj);
-	/// these leave play after `delay` frames and come back `duration` frames later
-	void startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration);
+	/// these leave play after `delay` frames and come back `duration` frames later (`by`: the power, for what happens
+	/// when they arrive)
+	void startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration, const RA3ChronoSpecialPower *by);
 	/// a and b change places after `delay` frames
-	void startSwap(ObjectID a, ObjectID b, UnsignedInt delay);
-	/// a goes to `to` after `delay` frames
-	void startMove(ObjectID a, const Coord3D &to, UnsignedInt delay);
+	void startSwap(ObjectID a, ObjectID b, UnsignedInt delay, const RA3ChronoSpecialPower *by);
+	/// a goes to `to` after `delay` frames (the ones sent in the same frame by the same power arrive together)
+	void startMove(ObjectID a, const Coord3D &to, UnsignedInt delay, const RA3ChronoSpecialPower *by);
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -139,8 +165,12 @@ private:
 		std::vector<ObjectID> ids;
 		std::vector<Bool> wasIndestructible;
 		Coord3D to;
+		Int link = 0;                  ///< the power's LinkID and Mode (RA3ChronoSpecialPower::find)
+		Int mode = 0;
 	};
 	static void setOutOfTime(Object *o, Bool on);
+	/// what arrived together (sent there, or back from out of time) and what is there: InstaKillFilter (sent), Telefrag
+	void arrived(const std::vector<ObjectID> &ids, Int link, Int mode, Bool sent);
 
 	std::vector<Job> m_jobs;
 };

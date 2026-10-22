@@ -32,10 +32,12 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameClient/FXList.h"
 #include "GameLogic/TerrainLogic.h"
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace
 {
@@ -52,6 +54,33 @@ Real distance2D(const Coord3D &a, const Coord3D &b)
 
 /// the domes up now (RA3EncloseUpdate), in the order they came
 std::vector<ObjectID> s_domes;
+
+/// (R6.8 (3)) the cells of a group of slots x slots x slots (RA3GatherEjectUpdate), in cell units from its middle, the
+/// nearest first (in order, the same each time)
+const std::vector<Coord3D> &groupCells(Int slots)
+{
+	static std::map<Int, std::vector<Coord3D> > cache;
+	std::vector<Coord3D> &cells = cache[slots];
+	if (cells.empty())
+	{
+		const Real half = (slots - 1) * 0.5f;
+		for (Int z = 0; z < slots; ++z)
+			for (Int y = 0; y < slots; ++y)
+				for (Int x = 0; x < slots; ++x)
+				{
+					Coord3D c;
+					c.x = x - half;
+					c.y = y - half;
+					c.z = z - half;
+					cells.push_back(c);
+				}
+		std::stable_sort(cells.begin(), cells.end(), [](const Coord3D &a, const Coord3D &b)
+		{
+			return a.x * a.x + a.y * a.y + a.z * a.z < b.x * b.x + b.y * b.y + b.z * b.z;
+		});
+	}
+	return cells;
+}
 } // namespace
 
 // ================================================================================================
@@ -146,7 +175,10 @@ void RA3GatherEjectUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ScanTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_scanTime) },
 		{ "HeightOffGround", INI::parseReal, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_heightOffGround) },
 		{ "EffectDistance", INI::parseReal, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_effectDistance) },
+		{ "LiftOffGroundDistance", INI::parseReal, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_liftOffGroundDistance) },
 		{ "GatherAcceleration", INI::parseReal, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_gatherAcceleration) },
+		{ "RotationSpeed", INI::parseCoord3D, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_rotationSpeed) },
+		{ "UnitSpacing", INI::parseCoord3D, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_unitSpacing) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3GatherEjectUpdateModuleData, m_filter) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -168,23 +200,26 @@ RA3GatherEjectUpdate::~RA3GatherEjectUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** What it holds drops where it is */
+/** The group crushed (crush: what was lifted into it dies), the others let go; what is left drops where it is */
 //-------------------------------------------------------------------------------------------------
-void RA3GatherEjectUpdate::release()
+void RA3GatherEjectUpdate::release(Bool crush)
 {
-	for (const Held &h : m_held)
+	const std::vector<Held> held = m_held;
+	m_held.clear();
+	for (const Held &h : held)
 		if (Object *o = TheGameLogic->findObjectByID(h.id))
 		{
 			o->clearDisabled(DISABLED_HELD);
 			RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", FALSE);
-			if (!o->isEffectivelyDead())
+			if (crush && h.lifted && !o->isEffectivelyDead())
+				o->kill();
+			if (!o->isDestroyed())
 			{
 				Coord3D pos = *o->getPosition();
 				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 				o->setPosition(&pos);
 			}
 		}
-	m_held.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -195,22 +230,23 @@ UpdateSleepTime RA3GatherEjectUpdate::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now >= m_end || obj->isEffectivelyDead())
 	{
-		// its time is up: they go, it goes
-		release();
+		// its time is up: the group crushed, the others let go, it goes
+		release(TRUE);
 		if (!obj->isEffectivelyDead())
 			TheGameLogic->destroyObject(obj);
 		return UPDATE_SLEEP_FOREVER;
 	}
+	const std::vector<Coord3D> &cells = groupCells(std::max(1, std::min(d->m_slots, 10)));
 	// the next ones, while it has room for them
 	if (now >= m_nextScan)
 	{
 		m_nextScan = now + (d->m_scanTime ? d->m_scanTime : 1);
-		if ((Int)m_held.size() < d->m_slots)
+		if (m_held.size() < cells.size())
 		{
 			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_effectDistance, FROM_CENTER_2D,
 			                                                                       nullptr, ITER_SORTED_NEAR_TO_FAR);
 			MemoryPoolObjectHolder hold(iter);
-			for (Object *o = iter->first(); o && (Int)m_held.size() < d->m_slots; o = iter->next())
+			for (Object *o = iter->first(); o && m_held.size() < cells.size(); o = iter->next())
 			{
 				if (o == obj || o->isEffectivelyDead() || o->isKindOf(KINDOF_STRUCTURE) || o->testStatus(OBJECT_STATUS_MASKED))
 					continue;
@@ -218,19 +254,33 @@ UpdateSleepTime RA3GatherEjectUpdate::update()
 					continue;
 				if (RA3WeaponStatuses::isOn(o, "LIFTED_INTO_AIR") || o->isDisabledByType(DISABLED_HELD))
 					continue;
+				// the nearest free cell
+				Int cell = 0;
+				for (; cell < (Int)cells.size(); ++cell)
+				{
+					Bool taken = FALSE;
+					for (const Held &other : m_held)
+						if (other.cell == cell)
+							taken = TRUE;
+					if (!taken)
+						break;
+				}
 				Held h;
 				h.id = o->getID();
+				h.cell = cell;
 				m_held.push_back(h);
 				o->setDisabled(DISABLED_HELD);
-				RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", TRUE);
 				if (AIUpdateInterface *ai = o->getAI())
 					ai->aiIdle(CMD_FROM_AI);
 			}
 		}
 	}
-	// drawn in, faster and faster, to the point above its middle
+	// the group's middle, and how far it has turned
 	Coord3D middle = *obj->getPosition();
 	middle.z = TheTerrainLogic->getGroundHeight(middle.x, middle.y) + d->m_heightOffGround;
+	const Real t = (Real)(now + (d->m_lifetime ? d->m_lifetime : 1) - m_end);
+	const Real ax = d->m_rotationSpeed.x * t, ay = d->m_rotationSpeed.y * t, az = d->m_rotationSpeed.z * t;
+	const Real cx = Cos(ax), sx = Sin(ax), cy = Cos(ay), sy = Sin(ay), cz = Cos(az), sz = Sin(az);
 	for (size_t i = 0; i < m_held.size();)
 	{
 		Held &h = m_held[i];
@@ -247,27 +297,43 @@ UpdateSleepTime RA3GatherEjectUpdate::update()
 		}
 		h.speed += d->m_gatherAcceleration;
 		Coord3D pos = *o->getPosition();
-		const Real dx = middle.x - pos.x, dy = middle.y - pos.y, dz = middle.z - pos.z;
-		const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
-		if (dist <= h.speed)
+		const Real gx = middle.x - pos.x, gy = middle.y - pos.y;
+		const Real ground = sqrtf(gx * gx + gy * gy);
+		if (!h.lifted && ground > d->m_liftOffGroundDistance)
 		{
-			// in the middle: crushed (what is left of it falls)
-			o->setPosition(&middle);
-			o->clearDisabled(DISABLED_HELD);
-			RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", FALSE);
-			o->kill();
-			if (!o->isDestroyed())
-			{
-				Coord3D down = middle;
-				down.z = TheTerrainLogic->getGroundHeight(middle.x, middle.y);
-				o->setPosition(&down);
-			}
-			m_held.erase(m_held.begin() + i);
+			// dragged along the ground
+			const Real step = std::min(h.speed, ground - d->m_liftOffGroundDistance + 0.01f);
+			pos.x += gx / ground * step;
+			pos.y += gy / ground * step;
+			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			o->setPosition(&pos);
+			++i;
 			continue;
 		}
-		pos.x += dx / dist * h.speed;
-		pos.y += dy / dist * h.speed;
-		pos.z += dz / dist * h.speed;
+		if (!h.lifted)
+		{
+			h.lifted = TRUE;
+			RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", TRUE);
+		}
+		// up into its cell, turning with the group (about x, then y, then z)
+		const Coord3D &c = cells[h.cell < (Int)cells.size() ? h.cell : 0];
+		const Real ox = c.x * d->m_unitSpacing.x, oy0 = c.y * d->m_unitSpacing.y, oz0 = c.z * d->m_unitSpacing.z;
+		const Real oy = oy0 * cx - oz0 * sx, oz1 = oy0 * sx + oz0 * cx;
+		const Real ox1 = ox * cy + oz1 * sy, oz = -ox * sy + oz1 * cy;
+		Coord3D target;
+		target.x = middle.x + ox1 * cz - oy * sz;
+		target.y = middle.y + ox1 * sz + oy * cz;
+		target.z = middle.z + oz;
+		const Real dx = target.x - pos.x, dy = target.y - pos.y, dz = target.z - pos.z;
+		const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+		if (dist <= h.speed)
+			pos = target;
+		else
+		{
+			pos.x += dx / dist * h.speed;
+			pos.y += dy / dist * h.speed;
+			pos.z += dz / dist * h.speed;
+		}
 		o->setPosition(&pos);
 		++i;
 	}
@@ -277,7 +343,7 @@ UpdateSleepTime RA3GatherEjectUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3GatherEjectUpdate::onDelete()
 {
-	release();
+	release(FALSE);
 	UpdateModule::onDelete();
 }
 
@@ -290,11 +356,12 @@ void RA3GatherEjectUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (R6.8 (3)) each one's cell, and whether it is lifted */
 //-------------------------------------------------------------------------------------------------
 void RA3GatherEjectUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -308,6 +375,11 @@ void RA3GatherEjectUpdate::xfer( Xfer *xfer )
 	{
 		xfer->xferObjectID( &h.id );
 		xfer->xferReal( &h.speed );
+		if (version >= 2)
+		{
+			xfer->xferInt( &h.cell );
+			xfer->xferBool( &h.lifted );
+		}
 	}
 }
 
@@ -328,6 +400,7 @@ void RA3EncloseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3EncloseUpdateModuleData, m_radius) },
+		{ "HitFX", INI::parseFXList, nullptr, offsetof(RA3EncloseUpdateModuleData, m_hitFX) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3EncloseUpdateModuleData, m_filter) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -384,7 +457,24 @@ Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 		const Bool victimIn = distance2D(*victim->getPosition(), *dome->getPosition()) <= d->m_radius;
 		const Bool sourceIn = distance2D(*source->getPosition(), *dome->getPosition()) <= d->m_radius;
 		if (victimIn != sourceIn)
+		{
+			// (R6.8 (3)) where it stops: on the dome, towards the one outside
+			if (d->m_hitFX)
+			{
+				const Coord3D &out = victimIn ? *source->getPosition() : *victim->getPosition();
+				const Coord3D &mid = *dome->getPosition();
+				const Real len = distance2D(out, mid);
+				Coord3D at = mid;
+				if (len > 0.1f)
+				{
+					at.x += (out.x - mid.x) / len * d->m_radius;
+					at.y += (out.y - mid.y) / len * d->m_radius;
+				}
+				at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+				FXList::doFXPos(d->m_hitFX, &at);
+			}
 			return TRUE;
+		}
 	}
 	return FALSE;
 }

@@ -5,13 +5,13 @@
 #   FireWeaponUpdate); the tank takes no damage.
 # - Proton Collider: unpacks (3 s), then its weapon's OCL throws five beams round the target from the sky (FlingObject, round
 #   where the shot goes: the OCL's secondary place): a Hammer tank and a conscript die.
-# - Vacuum Imploder: unpacks, fires the seed (4 s), then the effect draws in up to five within 200
-#   (GatherEjectUpdate: RA3GatherEjectUpdate), faster and faster, to 75 above its middle, where they are crushed; it is
-#   gone after 8 s.
+# - Vacuum Imploder: unpacks, fires the seed (4 s), then the effect draws in what is within 200 (GatherEjectUpdate:
+#   RA3GatherEjectUpdate), faster and faster, into a group 75 above its middle; after 8 s the group is crushed and the
+#   effect is gone (R6.8 (3): the group's cells, powers9.txt).
 # - Psionic Decimator: its effect goes off after 4 s (its death weapon): a Hammer tank and a conscript die.
 # - Nanoswarm Hive: its dome (300, 20 s: EncloseBehavior, RA3EncloseUpdate) lets no shot through, in or out.
-# - Chronosphere: the first pick remembers a place (100 round it), the second sends what is there now to the other place,
-#   as it stood.
+# - Chronosphere: the first pick remembers a place (100 round it), the second sends what is there now (what its filter
+#   takes: infantry and vehicles) to the other place, as it stood; the infantry dies on the way.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Allies Soviet
@@ -63,15 +63,16 @@ faction: Allies Soviet
 30: pd ability RA3_SpecialPowerTelekineticProjectorDevice near start 810 810
 30: nh ability RA3_SpecialPowerNanoSwarmHive near start 300 1300
 30: cs ability RA3_SpecialPowerChronosphereObjectSelect near start 310 310
-31: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 600 -600
+31: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 350 -900
 # the Iron Curtain: the tank unhurt by a shot, the infantryman dead
 40: expect i1 modified AttributeModifier_IronCurtain
 40: x1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon i1
 45: expect i1 health = 480
 60: expect i2 dead
-# the Chronosphere: both there, as they stood
-35: expect c1 distance near start 590 -610 < 1
-35: expect c2 distance near start 620 -590 < 1
+# the Chronosphere: the tank there, as it stood (on open ground: R6.8 (3), a big rock there would kill it); the infantry
+# dies on the way (powers9.txt)
+35: expect c1 distance near start 340 -910 < 1
+35: expect c2 dead
 # the Nanoswarm Hive: no shot through the dome, out or in
 50: expect objects NanoSwarmHiveEffect = 1
 60: n2 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon n1
@@ -85,12 +86,13 @@ faction: Allies Soviet
 160: expect d2 dead
 160: expect p1 gone
 160: expect p2 dead
-# the Vacuum Imploder: the seed, the effect, drawn in and crushed, the effect gone after 8 s
+# the Vacuum Imploder: the seed, the effect, drawn in, crushed when the effect is gone after 8 s
 200: expect objects VacuumBombSeed = 1
 270: expect objects VacuumBombEffect = 1
 270: expect v1 disabled HELD
 270: expect v1 status LIFTED_INTO_AIR
-450: expect v1 gone
-450: expect v2 dead
+450: expect v1 alive
 520: expect objects VacuumBombEffect = 0
-530: quit
+530: expect v1 dead
+530: expect v2 dead
+540: quit

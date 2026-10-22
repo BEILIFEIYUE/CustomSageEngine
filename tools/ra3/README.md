@@ -116,6 +116,10 @@
   - 敌方的铁幕：建成时提示"侦测到铁幕"（`EvaAnnounceClientCreate`），使用时提示"铁幕已启动"（技能模板的 `EvaEventToPlayOnInitiateEnemy`）；敌方的就绪提示本地玩家听不到。
   - 场景检查 `expect eva|evaasked <EvaEvent> <比较> <次数>`：开场以来对本地玩家播出 / 排队的次数；`expect <单位> charged <技能> <比较> <百分比>`：充能进度。诊断用环境变量：`GGC_RA3_EVA=1`（每个排队和播出的提示）。
   - 同一时间只说一条，下一条要等这一条说完；排队超过 `ExpirationTime` 的丢掉。开窗口不限帧时一条语音要过很多帧，所以第一条之后只检查排队。
+- 场景 `powers9.txt`（R6.8（三））：超级武器和超时空技能的细节。
+  - 超时空传送仪（它的 `TeleportStoredObjectsUpdate`）：传送的步兵在途中死亡（`InstaKillObjectFilter`）；落在建筑上的坦克死亡（`Telefrag INSTANT_DEATH_TELEPORTER_ONLY`、`CollidesWithOnTeleport`），建筑不受伤；落在空地上的没事。只传送过滤器（`AlliedChronosphereSpecialPowerObjectFilter`）接受的物体。
+  - 超时空裂缝（1 级）：锤子坦克离开时间期间，在它的位置放一辆守护者；回来时双方各扣对方的血量（`Telefrag HEALTH_SUBTRACTION`）：守护者（480）死亡，锤子（550）剩下差值。
+  - 真空内爆弹（`GatherEjectUpdate`）：离中心 75（`LiftOffGroundDistance`）以内的被抬进团里，各占一格（`UnitSpacing` 间隔，团按 `RotationSpeed` 转动）；更远但在 200 以内的先沿地面拖过来（被定住，不离地）；8 秒到时团被压碎（团里的死亡）；200 以外的不受影响。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

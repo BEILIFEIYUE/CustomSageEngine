@@ -21,8 +21,10 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/NameKeyGenerator.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -32,9 +34,32 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 
+#include <algorithm>
+
 namespace
 {
 const char *const ChronoModeNames[] = {"STORE", "TELEPORT", nullptr};
+const char *const TelefragNames[] = {"NONE", "HEALTH_SUBTRACTION", "INSTANT_DEATH_TELEPORTER_ONLY", "SWAP", nullptr};
+
+/// GGC_RA3_ABILITY=1: what arrives and what it lands on, in the log
+bool logArrivals()
+{
+	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	return on;
+}
+
+/// (R6.8 (3)) damage nothing resists, from `by`
+void hurt(Object *victim, const Object *by, Real amount)
+{
+	if (amount <= 0.0f || victim->isEffectivelyDead())
+		return;
+	DamageInfo di;
+	di.in.m_damageType = DAMAGE_UNRESISTABLE;
+	di.in.m_deathType = DEATH_NORMAL;
+	di.in.m_sourceID = by ? by->getID() : INVALID_ID;
+	di.in.m_amount = amount;
+	victim->attemptDamage(&di);
+}
 
 void parseFilter(INI *ini, void *, void *store, const void *)
 {
@@ -60,6 +85,9 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RiftDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_riftDuration) },
 		{ "SwapDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_swapDelay) },
 		{ "OCL", INI::parseObjectCreationList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ocl) },
+		{ "Telefrag", INI::parseIndexList, TelefragNames, offsetof(RA3ChronoSpecialPowerModuleData, m_telefrag) },
+		{ "InstaKillFilter", parseFilter, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_instaKill) },
+		{ "CollidesWith", parseFilter, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_collidesWith) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -97,6 +125,22 @@ RA3ChronoSpecialPower *RA3ChronoSpecialPower::linkedStore() const
 }
 
 //-------------------------------------------------------------------------------------------------
+const RA3ChronoSpecialPower *RA3ChronoSpecialPower::find(const Object *obj, Int link, Int mode)
+{
+	static const NameKeyType key = NAMEKEY("RA3ChronoSpecialPower");
+	if (!obj)
+		return nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if ((*m)->getModuleNameKey() == key)
+		{
+			const RA3ChronoSpecialPower *p = static_cast<const RA3ChronoSpecialPower *>(*m);
+			if (p->linkID() == link && p->mode() == mode)
+				return p;
+		}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
 	const RA3ChronoSpecialPowerModuleData *d = getRA3ChronoSpecialPowerModuleData();
@@ -124,7 +168,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 		store->clearStored();
 	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());
 	if (first && first != obj && !first->isEffectivelyDead() && chrono)
-		chrono->startSwap(first->getID(), obj->getID(), d->m_swapDelay);
+		chrono->startSwap(first->getID(), obj->getID(), d->m_swapDelay, this);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -158,7 +202,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 				to.x += o->getPosition()->x - from.x;
 				to.y += o->getPosition()->y - from.y;
 				if (chrono)
-					chrono->startMove(o->getID(), to, d->m_swapDelay);
+					chrono->startMove(o->getID(), to, d->m_swapDelay, this);
 			}
 			return;
 		}
@@ -167,7 +211,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 		if (store)
 			store->clearStored();
 		if (first && !first->isEffectivelyDead() && chrono)
-			chrono->startMove(first->getID(), *loc, d->m_swapDelay);
+			chrono->startMove(first->getID(), *loc, d->m_swapDelay, this);
 		return;
 	}
 	// what the filter takes there (the Chronal Rift: out of time for a while)
@@ -183,7 +227,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 		ids.push_back(o->getID());
 	}
 	if (d->m_riftDuration > 0 && chrono && !ids.empty())
-		chrono->startRift(ids, d->m_riftDelay, d->m_riftDuration);
+		chrono->startRift(ids, d->m_riftDelay, d->m_riftDuration, this);
 	else
 	{
 		// (R6.8) the Chronosphere's first pick: the place (what is there when the second comes goes)
@@ -267,10 +311,12 @@ void RA3ChronoUpdate::setOutOfTime(Object *o, Bool on)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoUpdate::startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration)
+void RA3ChronoUpdate::startRift(const std::vector<ObjectID> &ids, UnsignedInt delay, UnsignedInt duration, const RA3ChronoSpecialPower *by)
 {
 	Job j;
 	j.kind = RIFT_LEAVE;
+	j.link = by ? by->linkID() : 0;
+	j.mode = by ? by->mode() : 0;
 	j.frame = TheGameLogic->getFrame() + delay;
 	j.duration = duration;
 	j.ids = ids;
@@ -280,10 +326,12 @@ void RA3ChronoUpdate::startRift(const std::vector<ObjectID> &ids, UnsignedInt de
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoUpdate::startSwap(ObjectID a, ObjectID b, UnsignedInt delay)
+void RA3ChronoUpdate::startSwap(ObjectID a, ObjectID b, UnsignedInt delay, const RA3ChronoSpecialPower *by)
 {
 	Job j;
 	j.kind = SWAP;
+	j.link = by ? by->linkID() : 0;
+	j.mode = by ? by->mode() : 0;
 	j.frame = TheGameLogic->getFrame() + delay;
 	j.ids.push_back(a);
 	j.ids.push_back(b);
@@ -293,10 +341,12 @@ void RA3ChronoUpdate::startSwap(ObjectID a, ObjectID b, UnsignedInt delay)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoUpdate::startMove(ObjectID a, const Coord3D &to, UnsignedInt delay)
+void RA3ChronoUpdate::startMove(ObjectID a, const Coord3D &to, UnsignedInt delay, const RA3ChronoSpecialPower *by)
 {
 	Job j;
 	j.kind = MOVE;
+	j.link = by ? by->linkID() : 0;
+	j.mode = by ? by->mode() : 0;
 	j.frame = TheGameLogic->getFrame() + delay;
 	j.ids.push_back(a);
 	j.to = to;
@@ -309,6 +359,30 @@ UpdateSleepTime RA3ChronoUpdate::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	std::vector<Job> later;
+	// (R6.8 (3)) what arrives now, together by the power that sends it (and whether sent or back from out of time)
+	struct Arrival
+	{
+		Int link;
+		Int mode;
+		Bool sent;
+		std::vector<ObjectID> ids;
+	};
+	std::vector<Arrival> arrivals;
+	auto arrive = [&](const Job &job, Bool sent, ObjectID id)
+	{
+		for (Arrival &a : arrivals)
+			if (a.link == job.link && a.mode == job.mode && a.sent == sent)
+			{
+				a.ids.push_back(id);
+				return;
+			}
+		Arrival a;
+		a.link = job.link;
+		a.mode = job.mode;
+		a.sent = sent;
+		a.ids.push_back(id);
+		arrivals.push_back(a);
+	};
 	for (size_t i = 0; i < m_jobs.size(); ++i)
 	{
 		Job j = m_jobs[i];
@@ -349,6 +423,7 @@ UpdateSleepTime RA3ChronoUpdate::update()
 				setOutOfTime(o, FALSE);
 				if (BodyModuleInterface *body = o->getBodyModule())
 					body->setIndestructible(k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
+				arrive(j, FALSE, j.ids[k]);
 			}
 		}
 		else if (j.kind == SWAP && j.ids.size() == 2)
@@ -376,10 +451,13 @@ UpdateSleepTime RA3ChronoUpdate::update()
 				a->setPosition(&to);
 				if (AIUpdateInterface *ai = a->getAI())
 					ai->aiIdle(CMD_FROM_AI);
+				arrive(j, TRUE, j.ids[0]);
 			}
 		}
 	}
 	m_jobs.swap(later);
+	for (const Arrival &a : arrivals)
+		arrived(a.ids, a.link, a.mode, a.sent);
 	if (m_jobs.empty())
 		return UPDATE_SLEEP_FOREVER;
 	UnsignedInt next = m_jobs.front().frame;
@@ -387,6 +465,69 @@ UpdateSleepTime RA3ChronoUpdate::update()
 		if (j.frame < next)
 			next = j.frame;
 	return next > now ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R6.8 (3)) What arrived together (sent there, or back from out of time) and what is there: what the power's
+	* InstaKillFilter takes dies on the way (sent); on something its CollidesWith takes (not one that came with it), by its
+	* Telefrag: what arrives dies, or each loses as much health as the other had */
+//-------------------------------------------------------------------------------------------------
+void RA3ChronoUpdate::arrived(const std::vector<ObjectID> &ids, Int link, Int mode, Bool sent)
+{
+	const RA3ChronoSpecialPower *by = RA3ChronoSpecialPower::find(getObject(), link, mode);
+	if (!by)
+		return;
+	const RA3ChronoSpecialPowerModuleData *d = by->data();
+	if (sent && d->m_instaKill.isSet())
+		for (ObjectID id : ids)
+		{
+			Object *o = TheGameLogic->findObjectByID(id);
+			if (o && !o->isEffectivelyDead() && d->m_instaKill.matches(o, getObject()))
+			{
+				if (logArrivals())
+					fprintf(stderr, "[ra3chrono] frame %u %s %u dies on the way\n", TheGameLogic->getFrame(),
+					        o->getTemplate()->getName().str(), (unsigned)o->getID());
+				o->kill();
+			}
+		}
+	if ((d->m_telefrag != RA3_TELEFRAG_HEALTH_SUBTRACTION && d->m_telefrag != RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY) ||
+	    !d->m_collidesWith.isSet())
+		return;
+	for (ObjectID id : ids)
+	{
+		Object *a = TheGameLogic->findObjectByID(id);
+		if (!a || a->isEffectivelyDead())
+			continue;
+		const Real reach = a->getGeometryInfo().getBoundingCircleRadius() + 250.0f;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(a->getPosition(), reach, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *b = iter->first(); b && !a->isEffectivelyDead(); b = iter->next())
+		{
+			if (b == a || b == getObject() || b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_MASKED))
+				continue;
+			if (std::find(ids.begin(), ids.end(), b->getID()) != ids.end() || !d->m_collidesWith.matches(b, getObject()))
+				continue;
+			if (!ThePartitionManager->geomCollidesWithGeom(a->getPosition(), a->getGeometryInfo(), a->getOrientation(),
+			                                               b->getPosition(), b->getGeometryInfo(), b->getOrientation()))
+				continue;
+			if (logArrivals())
+				fprintf(stderr, "[ra3chrono] frame %u %s %u at %.1f %.1f lands on %s %u at %.1f %.1f\n", TheGameLogic->getFrame(),
+				        a->getTemplate()->getName().str(), (unsigned)a->getID(), a->getPosition()->x, a->getPosition()->y,
+				        b->getTemplate()->getName().str(), (unsigned)b->getID(), b->getPosition()->x, b->getPosition()->y);
+			if (d->m_telefrag == RA3_TELEFRAG_INSTANT_DEATH_TELEPORTER_ONLY)
+			{
+				a->kill();
+				break;
+			}
+			BodyModuleInterface *ba = a->getBodyModule();
+			BodyModuleInterface *bb = b->getBodyModule();
+			if (!ba || !bb)
+				continue;
+			const Real ha = ba->getHealth(), hb = bb->getHealth();
+			hurt(a, b, hb);
+			hurt(b, a, ha);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -415,11 +556,12 @@ void RA3ChronoUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (R6.8 (3)) each job's power */
 //-------------------------------------------------------------------------------------------------
 void RA3ChronoUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -449,6 +591,11 @@ void RA3ChronoUpdate::xfer( Xfer *xfer )
 			j.wasIndestructible[k] = b;
 		}
 		xfer->xferCoord3D( &j.to );
+		if (version >= 2)
+		{
+			xfer->xferInt( &j.link );
+			xfer->xferInt( &j.mode );
+		}
 	}
 }
 

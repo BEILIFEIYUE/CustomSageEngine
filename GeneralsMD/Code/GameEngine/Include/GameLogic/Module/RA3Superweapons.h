@@ -31,9 +31,12 @@
 //   End
 //
 // RA3GatherEjectUpdate (Red Alert 3's GatherEjectUpdate: the Vacuum Imploder's effect): for Lifetime, every ScanTime
-// it takes the nearest that Filter takes within EffectDistance while it holds fewer than Slots, and draws them in,
-// faster and faster (GatherAcceleration a frame), to HeightOffGround above its middle (held, LIFTED_INTO_AIR), where they
-// are crushed (they die); when its time is up it lets the others go (they drop where they are) and is gone.
+// it takes the nearest that Filter takes within EffectDistance (held) while it has room (a group of Slots x Slots x Slots
+// cells, UnitSpacing apart, round the point HeightOffGround above its middle, turning by RotationSpeed radians a frame
+// about each axis; the nearest cells first) and draws them in, faster and faster (GatherAcceleration a frame): along the
+// ground till they are within LiftOffGroundDistance of its middle, then up into their cell (LIFTED_INTO_AIR), where they
+// stay. When its time is up the group is crushed (what was lifted into it dies, and falls), the others are let go, and
+// it is gone.
 //
 //   Behavior = RA3GatherEjectUpdate ModuleTag_RA3GatherEject
 //     Lifetime = 8000
@@ -41,16 +44,20 @@
 //     ScanTime = 200
 //     HeightOffGround = 75
 //     EffectDistance = 200
+//     LiftOffGroundDistance = 75
 //     GatherAcceleration = 0.01
+//     RotationSpeed = X:0.05 Y:0 Z:0.1
+//     UnitSpacing = X:20 Y:20 Z:20
 //     Filter = ANY +INFANTRY +AIRCRAFT +VEHICLE
 //   End
 //
 // RA3EncloseUpdate (Red Alert 3's EncloseBehavior: the Nanoswarm Hive's dome): while it is there, nothing gets through
 // the sphere of Radius round it: the damage to what Filter takes, from a source on the other side (inside to out, or
-// out to in), is not done (Object::attemptDamage).
+// out to in), is not done (Object::attemptDamage); HitFX (R6.8 (3)) where it stops, on the dome towards the outer one.
 //
 //   Behavior = RA3EncloseUpdate ModuleTag_RA3Enclose
 //     Radius = 300
+//     HitFX = FX_NanoSwarmHit
 //     Filter = ANY +STRUCTURE +INFANTRY +PROJECTILE +VEHICLE
 //   End
 //
@@ -72,6 +79,7 @@
 #include <vector>
 
 class DamageInfo;
+class FXList;
 class SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -109,7 +117,10 @@ public:
 	UnsignedInt m_scanTime = 6;
 	Real m_heightOffGround = 0.0f;
 	Real m_effectDistance = 0.0f;
+	Real m_liftOffGroundDistance = 75.0f;
 	Real m_gatherAcceleration = 0.01f;
+	Coord3D m_rotationSpeed = {0.0f, 0.0f, 0.0f};
+	Coord3D m_unitSpacing = {20.0f, 20.0f, 20.0f};
 	WeaponObjectFilter m_filter;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -130,12 +141,15 @@ public:
 	virtual void onDelete() override;
 
 private:
-	void release();
+	/// the group crushed (crush: what was lifted into it dies), the others let go
+	void release(Bool crush);
 
 	struct Held
 	{
 		ObjectID id = INVALID_ID;
 		Real speed = 0;
+		Int cell = 0;            ///< its place in the group (the nearest cells first)
+		Bool lifted = FALSE;     ///< in the air (not dragged along the ground any more)
 	};
 	std::vector<Held> m_held;
 	UnsignedInt m_end;
@@ -147,6 +161,7 @@ class RA3EncloseUpdateModuleData : public UpdateModuleData
 {
 public:
 	Real m_radius = 0.0f;
+	const FXList *m_hitFX = nullptr;
 	WeaponObjectFilter m_filter;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

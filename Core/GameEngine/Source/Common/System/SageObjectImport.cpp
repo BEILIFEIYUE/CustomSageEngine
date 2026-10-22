@@ -392,6 +392,7 @@ private:
 	std::set<uint32_t> flung;
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
+	std::string objectFilterAsset(const Asset &a);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string fxList(const Asset &fx);
 	std::string commandSet(const Asset &cs);
@@ -1339,6 +1340,57 @@ std::string Importer::objectFilter(const TokenObject &f)
 	};
 	things("IncludeThing", "+");
 	things("ExcludeThing", "-");
+	return s;
+}
+
+/// (R6.8 (3)) an ObjectFilterAsset's filter, as objectFilter: an "Xml" type (tools/sage/layout.py ObjectFilterAsset: the
+/// ObjectFilter at +4: +4 Rule, +8 Relationship, +16 Include and +52 Exclude (KindOf words), +88 and +92 StatusBitFlags
+/// and StatusBitFlagsExclude (offsets of their words), +96 IncludeThing and +104 ExcludeThing ({count, offset} of
+/// GameObject weak references))
+std::string Importer::objectFilterAsset(const Asset &a)
+{
+	const uint32_t f = 4;
+	if (!a.data || a.size < f + 112)
+		return std::string();
+	static const char *const RULES[] = {"NONE", "ALL", "ANY", "NONE"};
+	const uint32_t rule = a.u32(f + 4);
+	std::string s = RULES[rule < 4 ? rule : 3];
+	auto words = [&](uint32_t off, unsigned n)
+	{
+		std::vector<uint32_t> w(n, 0);
+		for (unsigned i = 0; i < n && off + 4 * i + 4 <= a.size; ++i)
+			w[i] = a.u32(off + 4 * i);
+		return w;
+	};
+	for (const char *sign : {"+", "-"})
+	{
+		const std::vector<uint32_t> kinds = words(f + (sign[0] == '+' ? 16 : 52), KindOfWords);
+		for (const EnumName *e = KindOfNames; e->name; ++e)
+			if (flagSet(kinds, e->value))
+				s += std::string(" ") + sign + e->name;
+	}
+	static const char *const RELATIONS[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
+	const uint32_t rel = a.u32(f + 8);
+	for (int i = 0; i < 4; ++i)
+		if (rel & (1u << i))
+			s += std::string(" ") + RELATIONS[i];
+	for (const char *sign : {"+", "-"})
+	{
+		const uint32_t at = a.u32(f + (sign[0] == '+' ? 88 : 92));
+		if (!at)
+			continue;
+		const std::vector<uint32_t> st = words(at, ObjectStatusWords);
+		for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+			if (flagSet(st, e->value))
+				s += std::string(" ") + sign + "STATUS:" + e->name;
+	}
+	for (const char *sign : {"+", "-"})
+	{
+		const uint32_t n = a.u32(f + (sign[0] == '+' ? 96 : 104)), at = a.u32(f + (sign[0] == '+' ? 100 : 108));
+		for (uint32_t i = 0; i < n && at && at + 4 * i + 4 <= a.size; ++i)
+			if (const Asset *g = opt.find ? opt.find("GameObject", a.u32(at + 4 * i)) : nullptr)
+				s += std::string(" ") + sign + "THING:" + g->instanceName();
+	}
 	return s;
 }
 
@@ -4704,11 +4756,14 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    LinkID = " + std::to_string(link) + "\n";
 			if (store && m.getFloat("Radius") > 0)
 				behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
-			if (const Asset *fa = ref(m, "CanAffectObjectFilter", "ObjectFilterAsset"))
+			// (R6.8 (3): by its id, loaded or not when the reference was resolved: the Chronosphere's, the rift's)
+			const uint32_t filterId = refId(m, "CanAffectObjectFilter", "ObjectFilterAsset");
+			if (const Asset *fa = filterId && opt.find ? opt.find("ObjectFilterAsset", filterId) : ref(m, "CanAffectObjectFilter", "ObjectFilterAsset"))
 			{
-				const TokenObject f = TokenObject::root(*fa).object("Filter");
-				if (f.valid())
-					behaviors += "    Filter = " + objectFilter(f) + "\n";
+				// (an "Xml" type: R6.8 (3), objectFilterAsset)
+				const std::string f = objectFilterAsset(*fa);
+				if (!f.empty())
+					behaviors += "    Filter = " + f + "\n";
 			}
 			if (store && rift)
 			{
@@ -4717,6 +4772,21 @@ std::string Importer::object(const Asset &go)
 			}
 			else if (!store && update.valid())
 				behaviors += "    SwapDelay = " + num(roundf(update.getFloat("DelayTime") * 1000)) + "\n";
+			// (R6.8 (3)) what the teleport does to what arrives (its TeleportStoredObjectsUpdate's): on the store that does the
+			// rift, on the teleport otherwise
+			if (update.valid() && store == rift)
+			{
+				static const char *const TELEFRAG[] = {"NONE", "HEALTH_SUBTRACTION", "INSTANT_DEATH_TELEPORTER_ONLY", "SWAP"};
+				const int tf = update.getInt("Telefrag");
+				if (tf > 0 && tf < 4)
+					behaviors += std::string("    Telefrag = ") + TELEFRAG[tf] + "\n";
+				const TokenObject ik = update.object("InstaKillObjectFilter");
+				if (ik.valid())
+					behaviors += "    InstaKillFilter = " + objectFilter(ik) + "\n";
+				const TokenObject cw = update.object("CollidesWithOnTeleport");
+				if (cw.valid())
+					behaviors += "    CollidesWith = " + objectFilter(cw) + "\n";
+			}
 			if (const Asset *o = ref(m, "OCL", "ObjectCreationList"))
 			{
 				bool oAtTarget = false;
@@ -4755,14 +4825,22 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("GatherEjectUpdate"))
 		{
-			// (R6.8) the Vacuum Imploder's effect: the engine's RA3GatherEjectUpdate (LiftOffGroundDistance: not yet)
+			// (R6.8) the Vacuum Imploder's effect: the engine's RA3GatherEjectUpdate (R6.8 (3): the group's cells, its spin,
+			// dragged along the ground till LiftOffGroundDistance)
 			behaviors += "  Behavior = RA3GatherEjectUpdate ModuleTag_RA3GatherEject\n";
-			behaviors += "    Lifetime = " + num(roundf(m.getFloat("Lifetime") * 1000)) + "\n";
-			behaviors += "    Slots = " + std::to_string(std::max(1, m.getInt("Slots", 1))) + "\n";
-			behaviors += "    ScanTime = " + num(roundf(m.getFloat("ScanTime") * 1000)) + "\n";
-			behaviors += "    HeightOffGround = " + num(m.getFloat("HeightOffGround")) + "\n";
-			behaviors += "    EffectDistance = " + num(m.getFloat("EffectDistance")) + "\n";
-			behaviors += "    GatherAcceleration = " + num(m.getFloat("GatherAcceleration")) + "\n";
+			behaviors += "    Lifetime = " + num(roundf(m.getFloat("Lifetime", 10) * 1000)) + "\n";
+			behaviors += "    Slots = " + std::to_string(std::max(1, m.getInt("Slots", 5))) + "\n";
+			behaviors += "    ScanTime = " + num(roundf(m.getFloat("ScanTime", 0.2f) * 1000)) + "\n";
+			behaviors += "    HeightOffGround = " + num(m.getFloat("HeightOffGround", 50)) + "\n";
+			behaviors += "    EffectDistance = " + num(m.getFloat("EffectDistance", 125)) + "\n";
+			behaviors += "    LiftOffGroundDistance = " + num(m.getFloat("LiftOffGroundDistance", 75)) + "\n";
+			behaviors += "    GatherAcceleration = " + num(m.getFloat("GatherAcceleration", 0.01f)) + "\n";
+			for (const char *v : {"RotationSpeed", "UnitSpacing"})
+			{
+				const TokenObject o = m.object(v);
+				if (o.valid())
+					behaviors += std::string("    ") + v + " = X:" + num(o.getFloat("x")) + " Y:" + num(o.getFloat("y")) + " Z:" + num(o.getFloat("z")) + "\n";
+			}
 			const TokenObject f = m.object("Filter");
 			if (f.valid())
 				behaviors += "    Filter = " + objectFilter(f) + "\n";
@@ -4770,9 +4848,11 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("EncloseBehavior"))
 		{
-			// (R6.8) the Nanoswarm Hive's dome: the engine's RA3EncloseUpdate (EnclosureHitFX: for the eye, not yet)
+			// (R6.8) the Nanoswarm Hive's dome: the engine's RA3EncloseUpdate (R6.8 (3): EnclosureHitFX where a shot stops)
 			behaviors += "  Behavior = RA3EncloseUpdate ModuleTag_RA3Enclose\n";
 			behaviors += "    Radius = " + num(m.getFloat("EnclosureRadius")) + "\n";
+			if (const Asset *fx = ref(m, "EnclosureHitFX", "FXList"))
+				behaviors += "    HitFX = " + fxList(*fx) + "\n";
 			const TokenObject f = m.object("Filter");
 			if (f.valid())
 				behaviors += "    Filter = " + objectFilter(f) + "\n";
