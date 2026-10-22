@@ -63,13 +63,14 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `w3danim.py` | W3DAnimation 运行时格式（Timecoded / 自适应 Delta）还原为逐帧通道 |
 | `art.py` | Texture（DDS）与 AudioFile |
 | `refpack.py` | RefPack 解压 |
-| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageObjectImport.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset` |
+| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageObjectImport.cpp`、`SageApt.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset`；`APT=<界面>[,...]` 打印界面的结构，`APT=all` 读全部界面并汇总，加 `APTOUT=<文件夹>` 时把每个界面的结构和文件写到那里（给 `apt.py check`） |
 | `decode_raw.py` | 把 `DUMPASSET` 存下的资源解码成 XML（原版游戏的资源不用解包档案就能看） |
 | `layout.py` | 打印"Xml"组类型的编译布局（每个字段的偏移），引擎按固定偏移读这类类型时用 |
 | `gen_enums.py` | 从 XSD 生成 `Core/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名） |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
+| `apt.py`、`aptxml.py` | 界面影片（APT，R7.2）：读 `.apt`、`.const`、`.dat`、`.ru`，打印结构；和转换工具的 XML、EA 的 `.tac` 对照；和引擎读到的逐行对照（见下文"APT"） |
 
 ## 格式要点
 
@@ -162,6 +163,60 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 - **OnDemandTexture**：游戏数据里只有 Type，图片本身不在资源流里。
 - **AudioFile**：运行时是 `AudioFileInfo`（字幕字符串名、采样数、采样率、8 字节 EA 音频头），声音数据在单独的 .snd 文件里，源文件路径也不保存，导出时 File 写成 `AUDIO:<id>.wav` 占位。
 - **Video**：普通"Xml"组类型，只有文件名、音量等元数据。
+
+### APT（界面影片，R7.2）
+红警 3 的每个界面是 `Apt.big`（和补丁档案）里的一个资源流 `data\aptui\<界面>.manifest`，有补丁的界面有 `.version` 和 `.12.manifest` 这样的新版本（引擎的 `AssetDatabase` 照常处理）：
+
+| 资源 | 内容 |
+|---|---|
+| `AptAptData:<界面>_apt` | 影片（`.apt` 文件） |
+| `AptConstData:<界面>_const` | 常量（`.const` 文件）：动作代码按序号取的字符串 |
+| `AptDatData:<界面>_dat` | 图片在哪（`.dat` 文本）：`<图片>-><图集>` 在一张图集里；`<图片>=左 上 右 下` 有自己的贴图（`Texture:apt_<界面>_<图片>`，四个数是用到的部分） |
+| `AptGeometryData:<界面>_<n>` | 一个形状的三角形和线（`.ru` 文本），n 是形状的 geometry |
+| `Texture:apt_<界面>_<n>` | 图集和图片自己的贴图 |
+
+前三种的实例是 12 字节的头（0、指向内容的指针、内容长度）加上原来的文件；几何是 16 字节的头（多一个 n）。原版 SDK 界面包里的 `.apt` 和游戏里最新版本的 172 个里有 170 个逐字节相同。
+
+**`.const`**：`"Apt constant file\x1a"`，`+0x14` 影片记录在 `.apt` 里的偏移，`+0x18` 常量个数，`+0x1C` 常量表的偏移；每个常量 `{类型, 值}`，类型 1 是字符串（值是它在 `.const` 里的偏移）。
+
+**`.apt`**：`"Apt Data:74\x1a"` 开头，之后全是 32 位小端的定长记录，指针是文件内的偏移，字符串以 0 结尾。每个"角色"（character）以 `{类型, 0x09876543}` 开头：
+
+| 类型 | 记录（从 +8 起） |
+|---|---|
+| 9 影片（角色 0） | 帧数、帧表、0、角色数、角色偏移表（每项 4 字节，0 = 空槽：导入的角色）、舞台宽、高、每帧毫秒数、导入数、导入表（每项 16 字节：影片路径、名字、角色、0）、导出数、导出表（每项 8 字节：名字、角色）、0 |
+| 5 影片剪辑 | 帧数、帧表、0 |
+| 1 形状 | 边界 x0 y0 x1 y1（浮点）、geometry |
+| 7 图片 | 图片号 |
+| 2 文字框 | 边界、字体、对齐（0 左 1 右 2 中）、颜色、字高、只读、多行、换行、初始文字（`$KEY` 是游戏字符串）、变量名 |
+| 3 字体 | 名字、字形数、字形表 |
+| 4 按钮 | 菜单、边界、三角形数、顶点数、顶点表（x y 浮点）、三角形表（每个 3 个 u16）、记录数、记录表（每项 68 字节：状态、角色、深度、矩阵 6 个浮点、颜色乘数 4 个、颜色加数 4 个）、动作数、动作表（每项 8 字节：条件、代码） |
+| 8 变形 | 起始形状、结束形状 |
+| 6 声音、10 静态文字 | 游戏里各只有 1 个和 3 个，没读 |
+
+帧表每项 8 字节：`{项数, 项指针表}`。帧里的项以类型开头：
+
+| 类型 | 内容 |
+|---|---|
+| 1 动作 | 代码 |
+| 2 帧标签 | 名字、标志、帧号 |
+| 3 放置（64 字节） | 标志、深度、角色、矩阵 `m00 m01 m10 m11 tx ty`、颜色、未知、ratio（浮点）、实例名、遮罩深度、剪辑事件（`{个数, 表}`，每项 12 字节：事件、按键、代码） |
+| 4 移除 | 深度 |
+| 5 背景色 | 颜色 |
+| 8 初始化动作 | 影片剪辑、代码 |
+
+- 放置的标志就是 SWF PlaceObject2 的：1 移动、2 有角色、4 有矩阵、8 有颜色、16 有 ratio、32 有名字、64 有遮罩深度、128 有剪辑事件。
+- 矩阵：`x' = m00·x + m10·y + tx`，`y' = m01·x + m11·y + ty`。
+- 颜色都是 ARGB（`0xAARRGGBB`）。apt2xml 写 XML 时把这四个字节从高到低叫作 red green blue alpha（所以它的"red"是透明度），AptEditor 写的是真的 RGBA。
+- 按钮记录的状态：1 弹起、2 悬停、4 按下、8 点击区；按钮动作的条件就是 SWF 的 BUTTONCONDACTION 位（1 进入、2 离开、4 按下、8 在按钮上松开……）。
+
+**`.ru`**（每行一条）：`c` 开始一组；`s s:R:G:B:A` 纯色填充；`s tc:R:G:B:A:图片:m00:m01:m10:m11:tx:ty` 贴图填充（颜色相乘，矩阵把形状坐标变成贴图的像素坐标）；`s l:宽:R:G:B:A` 线；`t x1:y1:x2:y2:x3:y3` 三角形；`l x1:y1:x2:y2` 线段。
+
+**对照**：
+- `apt.py compare`：和社区转换工具写的 XML 逐字段对照。SDK 界面包里有两个：`ig_libHUD`（apt2xml）242 项、`TacticalHUDSelectionDetails`（AptEditor）11779 项，全部一致。
+- `apt.py check`：引擎（`stream_test APT=all APTOUT=`）读到的 187 个界面，和 Python 再读一遍的结果逐行相同（结构、几何、图片）。
+- 和 EA 工具写的 `.tac`（列出动作代码）对照：影片大小、帧数、帧率，哪些影片剪辑的哪些帧有代码、哪些放置有剪辑事件，按钮的事件，导出。172 个界面里 171 个一致；剩下的 `igm_pausemenu`，SDK 里的 `.apt` 本身就和游戏里的不是同一版。
+- 导入：845 个，16 个找不到：都是从命令与征服 3 留下来的界面（`GameWindowGadgets`、`ShellContent`、`ShellButtons` 等），红警 3 的数据里没有。
+- 贴图填充 1641 处，4 处找不到贴图：`skins`（同上）的 3 处，和 `tacticalhudcommoncommandbar` 的图片 151（游戏运行时才给的图）。
 
 ## 版权说明
 这里只有我们自己写的格式读取代码，不含任何 EA 的代码或游戏数据。使用时需要玩家自己的正版 RA3 和 SDK。

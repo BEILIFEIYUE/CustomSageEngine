@@ -16,6 +16,7 @@
 #include "Common/SageObjectImport.h"
 #include "Common/SageAudio.h"
 #include "Common/SageGameData.h"
+#include "Common/SageApt.h"
 #include <chrono>
 #include <set>
 #include <strings.h>
@@ -766,6 +767,133 @@ int main(int argc, char **argv)
 				}
 			}
 		}
+	}
+	// APT=<screen>[,<screen>...]: screens of the interface (Common/SageApt.h) as text; APT=all: every screen, a summary.
+	// APTOUT=<folder>: also each screen's dump and files there (.apt .const .dat, and .ru: its geometry, each after a
+	// line "== <n>"), for tools/sage/apt.py check
+	if (const char *screens = getenv("APT"))
+	{
+		const char *outDir = getenv("APTOUT");
+		Sage::Apt::Screen::keepSources = outDir != nullptr;
+		Sage::AssetDatabase uiDb(files);	// (a database of their own, as the game's interface will have)
+		Sage::Apt::Library lib(uiDb);
+		std::vector<std::string> names;
+		const bool all = strcmp(screens, "all") == 0;
+		if (all)
+		{
+			for (const std::string &f : files.list("data\\aptui\\"))
+			{
+				const std::string n = f.substr(strlen("data\\aptui\\"));
+				if (n.size() > 9 && n.compare(n.size() - 9, 9, ".manifest") == 0 && n.find('.') == n.size() - 9)
+					names.push_back(n.substr(0, n.size() - 9));
+			}
+		}
+		else
+		{
+			std::string list(screens);
+			for (size_t s0 = 0; s0 <= list.size();)
+			{
+				size_t e = list.find(',', s0);
+				if (e == std::string::npos)
+					e = list.size();
+				if (e > s0)
+					names.push_back(list.substr(s0, e - s0));
+				s0 = e + 1;
+			}
+		}
+		size_t failed = 0, imports = 0, unresolved = 0, shapes = 0, noGeometry = 0, textured = 0, noAtlas = 0;
+		std::map<std::string, size_t> kinds;
+		std::vector<std::string> noAtlasExamples;
+		for (const std::string &name : names)
+		{
+			const Sage::Apt::Screen *sc = lib.screen(name);
+			if (!sc)
+			{
+				printf("FAILED %s: %s\n", name.c_str(), lib.lastError().c_str());
+				++failed;
+				continue;
+			}
+			const std::vector<std::string> dump = sc->dump();
+			if (!all)
+				for (const std::string &l : dump)
+					printf("%s\n", l.c_str());
+			if (outDir)
+			{
+				const std::string base = std::string(outDir) + "/" + name;
+				auto write = [](const std::string &path, const void *data, size_t size) {
+					FILE *f = fopen(path.c_str(), "wb");
+					if (f)
+					{
+						fwrite(data, 1, size, f);
+						fclose(f);
+					}
+				};
+				std::string text;
+				for (const std::string &l : dump)
+					text += l + "\n";
+				write(base + ".dump.txt", text.data(), text.size());
+				write(base + ".apt", sc->movie.apt.data(), sc->movie.apt.size());
+				write(base + ".const", sc->constFile.data(), sc->constFile.size());
+				write(base + ".dat", sc->datText.data(), sc->datText.size());
+				std::string ru;
+				for (const auto &g : sc->geometryText)
+					ru += "== " + std::to_string(g.first) + "\n" + g.second + "\n";
+				write(base + ".ru", ru.data(), ru.size());
+			}
+			// what the screen uses: imports, geometry, the atlases of the textured parts
+			const Sage::Apt::Movie &mv = sc->movie;
+			for (const Sage::Apt::Import &imp : mv.imports)
+			{
+				++imports;
+				const Sage::Apt::Screen *other = nullptr;
+				uint32_t c = 0;
+				if (!lib.resolve(*sc, imp.character, other, c))
+					++unresolved;
+			}
+			for (size_t id = 1; id < mv.characters.size(); ++id)
+			{
+				static const char *const kindNames[] = {"empty", "shape", "edittext", "font", "button", "sprite", "sound",
+				                                        "image", "morph", "movie", "statictext", "none", "video"};
+				const Sage::Apt::Character &ch = mv.characters[id];
+				kinds[ch.type < 13 ? kindNames[ch.type] : "other"]++;
+				if (ch.type != Sage::Apt::CHARACTER_SHAPE)
+					continue;
+				++shapes;
+				auto g = sc->geometry.find(ch.geometry);
+				if (g == sc->geometry.end())
+				{
+					++noGeometry;
+					continue;
+				}
+				for (const Sage::Apt::GeometryPart &part : g->second.parts)
+				{
+					if (part.kind != Sage::Apt::GeometryPart::TEXTURE)
+						continue;
+					++textured;
+					// the image: here, or imported from another screen; its atlas there
+					const Sage::Apt::Screen *owner = sc;
+					uint32_t image = part.image;
+					if (image < mv.characters.size() && mv.characters[image].type == Sage::Apt::CHARACTER_EMPTY)
+						lib.resolve(*sc, part.image, owner, image);
+					auto at = owner->atlasOf.find(image);
+					if (at == owner->atlasOf.end() || owner->atlases.find(at->second) == owner->atlases.end())
+					{
+						++noAtlas;
+						if (noAtlasExamples.size() < 12)
+							noAtlasExamples.push_back(name + ":" + std::to_string(id) + "->" + std::to_string(part.image));
+					}
+				}
+			}
+		}
+		printf("apt: %zu screens, %zu failed; imports %zu (%zu not found); shapes %zu (%zu without geometry); "
+		       "textured parts %zu (%zu without an atlas)\n", names.size(), failed, imports, unresolved, shapes,
+		       noGeometry, textured, noAtlas);
+		printf("apt characters:");
+		for (const auto &k : kinds)
+			printf(" %s %zu", k.first.c_str(), k.second);
+		printf("\n");
+		for (const std::string &e : noAtlasExamples)
+			printf("  without an atlas: %s\n", e.c_str());
 	}
 	return bad ? 1 : 0;
 }

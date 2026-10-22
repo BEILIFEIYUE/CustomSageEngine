@@ -1,0 +1,985 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// SageApt.cpp -- OpenCNC (Red Alert 3, R7.2): see SageApt.h. Standard library only.
+
+#include "Common/SageApt.h"
+#include "Common/SageW3D.h"
+
+#include <cctype>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace Sage
+{
+namespace Apt
+{
+
+namespace
+{
+
+const uint32_t SIGNATURE = 0x09876543;
+
+// sizes of the fixed records
+const uint32_t PLACE_SIZE = 64;
+const uint32_t BUTTON_RECORD_SIZE = 68;
+
+/// bounds-checked reading of a file whose pointers are offsets in it
+class Reader
+{
+public:
+	Reader(const uint8_t *data, size_t size) : m_data(data), m_size(size) {}
+
+	bool ok = true;
+
+	bool has(uint64_t offset, uint64_t length) const { return offset + length <= m_size; }
+	uint32_t u32(uint64_t offset)
+	{
+		if (!has(offset, 4))
+		{
+			ok = false;
+			return 0;
+		}
+		uint32_t v;
+		memcpy(&v, m_data + offset, 4);
+		return v;
+	}
+	int32_t i32(uint64_t offset) { return static_cast<int32_t>(u32(offset)); }
+	float f32(uint64_t offset)
+	{
+		const uint32_t v = u32(offset);
+		float f;
+		memcpy(&f, &v, 4);
+		return f;
+	}
+	uint16_t u16(uint64_t offset)
+	{
+		if (!has(offset, 2))
+		{
+			ok = false;
+			return 0;
+		}
+		uint16_t v;
+		memcpy(&v, m_data + offset, 2);
+		return v;
+	}
+	/// the NUL-terminated string at an offset ("" for 0)
+	std::string str(uint32_t offset)
+	{
+		if (offset == 0)
+			return std::string();
+		if (offset >= m_size)
+		{
+			ok = false;
+			return std::string();
+		}
+		const void *end = memchr(m_data + offset, 0, m_size - offset);
+		if (!end)
+		{
+			ok = false;
+			return std::string();
+		}
+		return std::string(reinterpret_cast<const char *>(m_data + offset),
+		                   static_cast<const uint8_t *>(end) - (m_data + offset));
+	}
+	/// count records of `size` bytes at offset fit in the file
+	bool fits(uint32_t offset, uint32_t count, uint32_t size)
+	{
+		if (count && !has(offset, static_cast<uint64_t>(count) * size))
+			ok = false;
+		return ok;
+	}
+	Rect rect(uint64_t o)
+	{
+		Rect r;
+		r.x0 = f32(o);
+		r.y0 = f32(o + 4);
+		r.x1 = f32(o + 8);
+		r.y1 = f32(o + 12);
+		return r;
+	}
+	Matrix matrix(uint64_t o)
+	{
+		Matrix m;
+		m.m00 = f32(o);
+		m.m01 = f32(o + 4);
+		m.m10 = f32(o + 8);
+		m.m11 = f32(o + 12);
+		m.tx = f32(o + 16);
+		m.ty = f32(o + 20);
+		return m;
+	}
+
+private:
+	const uint8_t *m_data;
+	size_t m_size;
+};
+
+bool sameNoCase(const std::string &a, const char *b)
+{
+	const size_t n = strlen(b);
+	if (a.size() != n)
+		return false;
+	for (size_t i = 0; i < n; ++i)
+		if (tolower(static_cast<unsigned char>(a[i])) != tolower(static_cast<unsigned char>(b[i])))
+			return false;
+	return true;
+}
+
+std::string lower(std::string s)
+{
+	for (char &c : s)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	return s;
+}
+
+/// a float as the dumps write it (%g, no "-0"; tools/sage/apt.py writes the same)
+std::string num(float f)
+{
+	char buf[32];
+	snprintf(buf, sizeof(buf), "%g", static_cast<double>(f));
+	return strcmp(buf, "-0") == 0 ? std::string("0") : std::string(buf);
+}
+
+std::string nums(const float *f, int n)
+{
+	std::string s;
+	for (int i = 0; i < n; ++i)
+	{
+		if (i)
+			s += ',';
+		s += num(f[i]);
+	}
+	return s;
+}
+
+std::string rectText(const Rect &r)
+{
+	const float f[4] = {r.x0, r.y0, r.x1, r.y1};
+	return nums(f, 4);
+}
+
+std::string matrixText(const Matrix &m)
+{
+	const float f[6] = {m.m00, m.m01, m.m10, m.m11, m.tx, m.ty};
+	return nums(f, 6);
+}
+
+std::string textf(const char *fmt, ...)
+{
+	char buf[1024];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, args);
+	va_end(args);
+	return buf;
+}
+
+void readFrames(Reader &r, uint32_t count, uint32_t offset, std::vector<Frame> &frames)
+{
+	if (!r.fits(offset, count, 8))
+		return;
+	frames.resize(count);
+	for (uint32_t f = 0; f < count && r.ok; ++f)
+	{
+		const uint32_t n = r.u32(offset + 8 * f);
+		const uint32_t items = r.u32(offset + 8 * f + 4);
+		if (!r.fits(items, n, 4))
+			return;
+		frames[f].items.resize(n);
+		for (uint32_t k = 0; k < n && r.ok; ++k)
+		{
+			const uint32_t o = r.u32(items + 4 * k);
+			FrameItem &it = frames[f].items[k];
+			it.type = static_cast<ItemType>(r.u32(o));
+			switch (it.type)
+			{
+				case ITEM_ACTION:
+					it.code = r.u32(o + 4);
+					break;
+				case ITEM_LABEL:
+					it.name = r.str(r.u32(o + 4));
+					it.flags = r.u32(o + 8);
+					it.frame = r.u32(o + 12);
+					break;
+				case ITEM_PLACE:
+				{
+					if (!r.fits(o, 1, PLACE_SIZE))
+						return;
+					it.flags = r.u32(o + 4);
+					it.depth = r.i32(o + 8);
+					it.character = r.i32(o + 12);
+					it.matrix = r.matrix(o + 16);
+					it.color = r.u32(o + 40);
+					it.unknown = r.u32(o + 44);
+					it.ratio = r.f32(o + 48);
+					it.name = r.str(r.u32(o + 52));
+					it.clipDepth = r.i32(o + 56);
+					const uint32_t ca = r.u32(o + 60);
+					if (ca)
+					{
+						const uint32_t events = r.u32(ca);
+						const uint32_t arr = r.u32(ca + 4);
+						if (!r.fits(arr, events, 12))
+							return;
+						it.clipEvents.resize(events);
+						for (uint32_t e = 0; e < events; ++e)
+						{
+							it.clipEvents[e].flags = r.u32(arr + 12 * e);
+							it.clipEvents[e].key = r.u32(arr + 12 * e + 4);
+							it.clipEvents[e].code = r.u32(arr + 12 * e + 8);
+						}
+					}
+					break;
+				}
+				case ITEM_REMOVE:
+					it.depth = r.i32(o + 4);
+					break;
+				case ITEM_BACKGROUND:
+					it.color = r.u32(o + 4);
+					break;
+				case ITEM_INITACTION:
+					it.sprite = r.u32(o + 4);
+					it.code = r.u32(o + 8);
+					break;
+				default:	// (sounds: their fields, as they are)
+					it.flags = r.u32(o + 4);
+					it.depth = r.i32(o + 8);
+					it.code = r.u32(o + 12);
+					break;
+			}
+		}
+	}
+}
+
+void readCharacter(Reader &r, uint32_t o, Character &ch)
+{
+	ch.type = static_cast<CharacterType>(r.u32(o));
+	if (r.u32(o + 4) != SIGNATURE)
+	{
+		r.ok = false;
+		return;
+	}
+	switch (ch.type)
+	{
+		case CHARACTER_SPRITE:
+			readFrames(r, r.u32(o + 8), r.u32(o + 12), ch.frames);
+			break;
+		case CHARACTER_SHAPE:
+			ch.bounds = r.rect(o + 8);
+			ch.geometry = r.u32(o + 24);
+			break;
+		case CHARACTER_IMAGE:
+			ch.image = r.u32(o + 8);
+			break;
+		case CHARACTER_EDITTEXT:
+			ch.bounds = r.rect(o + 8);
+			ch.font = r.u32(o + 24);
+			ch.align = r.u32(o + 28);
+			ch.color = r.u32(o + 32);
+			ch.height = r.f32(o + 36);
+			ch.readOnly = r.u32(o + 40) != 0;
+			ch.multiline = r.u32(o + 44) != 0;
+			ch.wordWrap = r.u32(o + 48) != 0;
+			ch.text = r.str(r.u32(o + 52));
+			ch.variable = r.str(r.u32(o + 56));
+			break;
+		case CHARACTER_FONT:
+		{
+			ch.text = r.str(r.u32(o + 8));
+			const uint32_t n = r.u32(o + 12);
+			const uint32_t arr = r.u32(o + 16);
+			if (!r.fits(arr, n, 4))
+				return;
+			ch.glyphs.resize(n);
+			for (uint32_t k = 0; k < n; ++k)
+				ch.glyphs[k] = r.u32(arr + 4 * k);
+			break;
+		}
+		case CHARACTER_BUTTON:
+		{
+			ch.menu = r.u32(o + 8) != 0;
+			ch.bounds = r.rect(o + 12);
+			const uint32_t triangles = r.u32(o + 28);
+			const uint32_t vertices = r.u32(o + 32);
+			const uint32_t vp = r.u32(o + 36);
+			const uint32_t tp = r.u32(o + 40);
+			const uint32_t records = r.u32(o + 44);
+			const uint32_t rp = r.u32(o + 48);
+			const uint32_t actions = r.u32(o + 52);
+			const uint32_t ap = r.u32(o + 56);
+			if (!r.fits(vp, vertices, 8) || !r.fits(tp, triangles, 6) || !r.fits(rp, records, BUTTON_RECORD_SIZE)
+			    || !r.fits(ap, actions, 8))
+				return;
+			ch.vertices.resize(vertices);
+			for (uint32_t k = 0; k < vertices; ++k)
+			{
+				ch.vertices[k].x = r.f32(vp + 8 * k);
+				ch.vertices[k].y = r.f32(vp + 8 * k + 4);
+			}
+			ch.triangles.resize(3 * triangles);
+			for (uint32_t k = 0; k < 3 * triangles; ++k)
+				ch.triangles[k] = r.u16(tp + 2 * k);
+			ch.records.resize(records);
+			for (uint32_t k = 0; k < records; ++k)
+			{
+				const uint32_t b = rp + BUTTON_RECORD_SIZE * k;
+				ButtonRecord &rec = ch.records[k];
+				rec.states = r.u32(b);
+				rec.character = r.u32(b + 4);
+				rec.depth = r.i32(b + 8);
+				rec.matrix = r.matrix(b + 12);
+				for (int q = 0; q < 4; ++q)
+				{
+					rec.multiply[q] = r.f32(b + 36 + 4 * q);
+					rec.add[q] = r.f32(b + 52 + 4 * q);
+				}
+			}
+			ch.actions.resize(actions);
+			for (uint32_t k = 0; k < actions; ++k)
+			{
+				ch.actions[k].conditions = r.u32(ap + 8 * k);
+				ch.actions[k].code = r.u32(ap + 8 * k + 4);
+			}
+			break;
+		}
+		case CHARACTER_MORPH:
+			ch.morphStart = r.u32(o + 8);
+			ch.morphEnd = r.u32(o + 12);
+			break;
+		default:
+			for (int k = 0; k < 4; ++k)
+				ch.raw[k] = r.u32(o + 8 + 4 * k);
+			break;
+	}
+}
+
+void dumpFrames(const std::vector<Frame> &frames, std::vector<std::string> &out)
+{
+	for (size_t f = 0; f < frames.size(); ++f)
+	{
+		out.push_back(textf("  frame %u", static_cast<unsigned>(f)));
+		for (const FrameItem &it : frames[f].items)
+		{
+			switch (it.type)
+			{
+				case ITEM_ACTION:
+					out.push_back("    action");
+					break;
+				case ITEM_LABEL:
+					out.push_back(textf("    label \"%s\" frame=%u flags=%x", it.name.c_str(), it.frame, it.flags));
+					break;
+				case ITEM_PLACE:
+				{
+					std::string s = textf("    place flags=%u depth=%d", it.flags, it.depth);
+					if (it.flags & PLACE_CHARACTER)
+						s += textf(" character=%d", it.character);
+					if (it.flags & PLACE_MATRIX)
+						s += " matrix=" + matrixText(it.matrix);
+					if (it.flags & PLACE_COLOR)
+						s += textf(" color=%08x", it.color);
+					if (it.flags & PLACE_RATIO)
+						s += " ratio=" + num(it.ratio);
+					if (it.flags & PLACE_NAME)
+						s += " name=\"" + it.name + "\"";
+					if (it.flags & PLACE_CLIPDEPTH)
+						s += textf(" clipdepth=%d", it.clipDepth);
+					out.push_back(s);
+					for (const ClipEvent &e : it.clipEvents)
+						out.push_back(textf("      clipaction flags=%x key=%u", e.flags, e.key));
+					break;
+				}
+				case ITEM_REMOVE:
+					out.push_back(textf("    remove depth=%d", it.depth));
+					break;
+				case ITEM_BACKGROUND:
+					out.push_back(textf("    background %08x", it.color));
+					break;
+				case ITEM_INITACTION:
+					out.push_back(textf("    initaction sprite=%u", it.sprite));
+					break;
+				default:
+				{
+					static const char *const names[] = {"", "", "", "", "", "", "sound", "stopsound"};
+					const char *n = it.type < 8 ? names[it.type] : "";
+					std::string k = *n ? std::string(n) : textf("item%u", static_cast<unsigned>(it.type));
+					out.push_back(textf("    %s %x %x %x", k.c_str(), it.flags, static_cast<uint32_t>(it.depth), it.code));
+					break;
+				}
+			}
+		}
+	}
+}
+
+/// an .ru colour "R:G:B:A" from fields[i..i+3] as ARGB
+uint32_t ruColor(const std::vector<std::string> &f, size_t i)
+{
+	const uint32_t r = static_cast<uint32_t>(atoi(f[i].c_str())) & 255;
+	const uint32_t g = static_cast<uint32_t>(atoi(f[i + 1].c_str())) & 255;
+	const uint32_t b = static_cast<uint32_t>(atoi(f[i + 2].c_str())) & 255;
+	const uint32_t a = static_cast<uint32_t>(atoi(f[i + 3].c_str())) & 255;
+	return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+std::vector<std::string> splitColons(const std::string &s)
+{
+	std::vector<std::string> out;
+	size_t start = 0;
+	for (;;)
+	{
+		const size_t c = s.find(':', start);
+		out.push_back(s.substr(start, c == std::string::npos ? std::string::npos : c - start));
+		if (c == std::string::npos)
+			break;
+		start = c + 1;
+	}
+	return out;
+}
+
+float ruFloat(const std::string &s)
+{
+	return static_cast<float>(strtod(s.c_str(), nullptr));
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+int32_t Character::labelFrame(const char *label) const
+{
+	for (const Frame &f : frames)
+		for (const FrameItem &it : f.items)
+			if (it.type == ITEM_LABEL && sameNoCase(it.name, label))
+				return static_cast<int32_t>(it.frame);
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool Movie::read(const uint8_t *aptData, size_t aptSize, const uint8_t *constData, size_t constSize, std::string &error)
+{
+	static const char aptMagic[] = "Apt Data:";
+	static const char constMagic[] = "Apt constant file\x1a";
+	if (aptSize < 16 || memcmp(aptData, aptMagic, sizeof(aptMagic) - 1) != 0)
+	{
+		error = "not an .apt";
+		return false;
+	}
+	if (constSize < 32 || memcmp(constData, constMagic, sizeof(constMagic) - 1) != 0)
+	{
+		error = "not an .apt's .const";
+		return false;
+	}
+	apt.assign(aptData, aptData + aptSize);
+
+	// the .const: where the movie is, the constants
+	Reader c(constData, constSize);
+	const uint32_t movieOffset = c.u32(0x14);
+	const uint32_t constants = c.u32(0x18);
+	const uint32_t table = c.u32(0x1c);
+	if (!c.fits(table, constants, 8))
+	{
+		error = "damaged .const";
+		return false;
+	}
+	this->constants.resize(constants);
+	for (uint32_t i = 0; i < constants; ++i)
+	{
+		Constant &k = this->constants[i];
+		k.type = c.u32(table + 8 * i);
+		k.value = c.u32(table + 8 * i + 4);
+		if (k.type == 1)
+			k.string = c.str(k.value);
+	}
+	if (!c.ok)
+	{
+		error = "damaged .const";
+		return false;
+	}
+
+	// the movie
+	Reader r(apt.data(), apt.size());
+	if (r.u32(movieOffset) != CHARACTER_MOVIE || r.u32(movieOffset + 4) != SIGNATURE)
+	{
+		error = textf("no movie at 0x%x", movieOffset);
+		return false;
+	}
+	const uint32_t m = movieOffset;
+	const uint32_t count = r.u32(m + 20);
+	const uint32_t offsets = r.u32(m + 24);
+	width = r.u32(m + 28);
+	height = r.u32(m + 32);
+	msPerFrame = r.u32(m + 36);
+	const uint32_t importCount = r.u32(m + 40);
+	const uint32_t importOffset = r.u32(m + 44);
+	const uint32_t exportCount = r.u32(m + 48);
+	const uint32_t exportOffset = r.u32(m + 52);
+	if (!r.fits(offsets, count, 4) || !r.fits(importOffset, importCount, 16) || !r.fits(exportOffset, exportCount, 8)
+	    || count == 0)
+	{
+		error = "damaged movie record";
+		return false;
+	}
+	imports.resize(importCount);
+	for (uint32_t i = 0; i < importCount; ++i)
+	{
+		imports[i].movie = r.str(r.u32(importOffset + 16 * i));
+		imports[i].name = r.str(r.u32(importOffset + 16 * i + 4));
+		imports[i].character = r.u32(importOffset + 16 * i + 8);
+	}
+	exports.resize(exportCount);
+	for (uint32_t i = 0; i < exportCount; ++i)
+	{
+		exports[i].name = r.str(r.u32(exportOffset + 8 * i));
+		exports[i].character = r.u32(exportOffset + 8 * i + 4);
+	}
+	characters.assign(count, Character());
+	characters[0].type = CHARACTER_SPRITE;	// (the movie's own timeline)
+	readFrames(r, r.u32(m + 8), r.u32(m + 12), characters[0].frames);
+	for (uint32_t i = 1; i < count && r.ok; ++i)
+	{
+		const uint32_t o = r.u32(offsets + 4 * i);
+		if (o)
+			readCharacter(r, o, characters[i]);
+		if (!r.ok)
+		{
+			error = textf("damaged character %u", i);
+			return false;
+		}
+	}
+	if (!r.ok)
+	{
+		error = "damaged movie";
+		return false;
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+int32_t Movie::exported(const std::string &name) const
+{
+	for (const Export &e : exports)
+		if (sameNoCase(e.name, name.c_str()))
+			return static_cast<int32_t>(e.character);
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+const Import *Movie::importOf(uint32_t character) const
+{
+	for (const Import &i : imports)
+		if (i.character == character)
+			return &i;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<std::string> Movie::dump() const
+{
+	std::vector<std::string> out;
+	const size_t frameCount = characters.empty() ? 0 : characters[0].frames.size();
+	out.push_back(textf("movie frames=%u size=%ux%u ms=%u characters=%u constants=%u", static_cast<unsigned>(frameCount),
+	                     width, height, msPerFrame, static_cast<unsigned>(characters.size()),
+	                     static_cast<unsigned>(constants.size())));
+	for (const Import &i : imports)
+		out.push_back(textf("import %u \"%s\" \"%s\"", i.character, i.movie.c_str(), i.name.c_str()));
+	for (const Export &e : exports)
+		out.push_back(textf("export %u \"%s\"", e.character, e.name.c_str()));
+	out.push_back("character 0 movie");
+	if (!characters.empty())
+		dumpFrames(characters[0].frames, out);
+	for (size_t id = 1; id < characters.size(); ++id)
+	{
+		const Character &ch = characters[id];
+		const unsigned cid = static_cast<unsigned>(id);
+		switch (ch.type)
+		{
+			case CHARACTER_SPRITE:
+				out.push_back(textf("character %u sprite frames=%u", cid, static_cast<unsigned>(ch.frames.size())));
+				dumpFrames(ch.frames, out);
+				break;
+			case CHARACTER_SHAPE:
+				out.push_back(textf("character %u shape bounds=%s geometry=%u", cid, rectText(ch.bounds).c_str(), ch.geometry));
+				break;
+			case CHARACTER_IMAGE:
+				out.push_back(textf("character %u image %u", cid, ch.image));
+				break;
+			case CHARACTER_EDITTEXT:
+				out.push_back(textf("character %u edittext bounds=%s font=%u align=%u color=%08x height=%s readonly=%d "
+				                     "multiline=%d wordwrap=%d text=\"%s\" variable=\"%s\"", cid, rectText(ch.bounds).c_str(),
+				                     ch.font, ch.align, ch.color, num(ch.height).c_str(), ch.readOnly ? 1 : 0,
+				                     ch.multiline ? 1 : 0, ch.wordWrap ? 1 : 0, ch.text.c_str(), ch.variable.c_str()));
+				break;
+			case CHARACTER_FONT:
+				out.push_back(textf("character %u font \"%s\" glyphs=%u", cid, ch.text.c_str(),
+				                     static_cast<unsigned>(ch.glyphs.size())));
+				break;
+			case CHARACTER_BUTTON:
+				out.push_back(textf("character %u button bounds=%s vertices=%u triangles=%u records=%u actions=%u menu=%d",
+				                     cid, rectText(ch.bounds).c_str(), static_cast<unsigned>(ch.vertices.size()),
+				                     static_cast<unsigned>(ch.triangles.size() / 3), static_cast<unsigned>(ch.records.size()),
+				                     static_cast<unsigned>(ch.actions.size()), ch.menu ? 1 : 0));
+				for (const ButtonRecord &rec : ch.records)
+					out.push_back(textf("  record flags=%u character=%u depth=%d matrix=%s mul=%s add=%s", rec.states,
+					                     rec.character, rec.depth, matrixText(rec.matrix).c_str(), nums(rec.multiply, 4).c_str(),
+					                     nums(rec.add, 4).c_str()));
+				for (const ButtonAction &a : ch.actions)
+					out.push_back(textf("  action flags=%x", a.conditions));
+				break;
+			case CHARACTER_MORPH:
+				out.push_back(textf("character %u morph %u %u", cid, ch.morphStart, ch.morphEnd));
+				break;
+			case CHARACTER_EMPTY:
+				out.push_back(textf("character %u empty", cid));
+				break;
+			default:
+			{
+				static const char *const names[] = {"", "", "", "", "", "", "sound", "", "", "", "statictext", "none", "video"};
+				const char *n = ch.type < 13 ? names[ch.type] : "";
+				std::string k = *n ? std::string(n) : textf("type%u", static_cast<unsigned>(ch.type));
+				out.push_back(textf("character %u %s %x %x %x %x", cid, k.c_str(), ch.raw[0], ch.raw[1], ch.raw[2], ch.raw[3]));
+				break;
+			}
+		}
+	}
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool Geometry::parse(const char *text, size_t size, std::string &error)
+{
+	parts.clear();
+	size_t pos = 0;
+	unsigned lineNumber = 0;
+	while (pos < size)
+	{
+		size_t end = pos;
+		while (end < size && text[end] != '\n')
+			++end;
+		std::string line(text + pos, end - pos);
+		pos = end + 1;
+		++lineNumber;
+		while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t' || line.back() == '\0'))
+			line.pop_back();
+		size_t first = 0;
+		while (first < line.size() && (line[first] == ' ' || line[first] == '\t'))
+			++first;
+		line.erase(0, first);
+		if (line.empty() || line == "c")
+			continue;
+		if (line.compare(0, 2, "s ") == 0)
+		{
+			const std::vector<std::string> f = splitColons(line.substr(2));
+			GeometryPart part;
+			if (f[0] == "s" && f.size() >= 5)
+			{
+				part.kind = GeometryPart::SOLID;
+				part.color = ruColor(f, 1);
+			}
+			else if (f[0] == "tc" && f.size() >= 12)
+			{
+				part.kind = GeometryPart::TEXTURE;
+				part.color = ruColor(f, 1);
+				part.image = static_cast<uint32_t>(atoi(f[5].c_str()));
+				part.texture.m00 = ruFloat(f[6]);
+				part.texture.m01 = ruFloat(f[7]);
+				part.texture.m10 = ruFloat(f[8]);
+				part.texture.m11 = ruFloat(f[9]);
+				part.texture.tx = ruFloat(f[10]);
+				part.texture.ty = ruFloat(f[11]);
+			}
+			else if (f[0] == "l" && f.size() >= 6)
+			{
+				part.kind = GeometryPart::LINE;
+				part.width = ruFloat(f[1]);
+				part.color = ruColor(f, 2);
+			}
+			else
+			{
+				error = textf("line %u: unknown style \"%s\"", lineNumber, line.c_str());
+				return false;
+			}
+			parts.push_back(part);
+			continue;
+		}
+		const bool triangle = line.compare(0, 2, "t ") == 0;
+		const bool segment = line.compare(0, 2, "l ") == 0;
+		if (!triangle && !segment)
+		{
+			error = textf("line %u: unknown \"%s\"", lineNumber, line.c_str());
+			return false;
+		}
+		const std::vector<std::string> f = splitColons(line.substr(2));
+		const size_t points = triangle ? 3 : 2;
+		if (f.size() < 2 * points)
+		{
+			error = textf("line %u: too few coordinates", lineNumber);
+			return false;
+		}
+		if (parts.empty())
+			parts.push_back(GeometryPart());
+		std::vector<Point> &to = triangle ? parts.back().triangles : parts.back().lines;
+		for (size_t p = 0; p < points; ++p)
+		{
+			Point pt;
+			pt.x = ruFloat(f[2 * p]);
+			pt.y = ruFloat(f[2 * p + 1]);
+			to.push_back(pt);
+		}
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<std::string> Geometry::dump() const
+{
+	std::vector<std::string> out;
+	for (const GeometryPart &p : parts)
+	{
+		std::string s;
+		switch (p.kind)
+		{
+			case GeometryPart::SOLID:
+				s = textf("  solid color=%08x", p.color);
+				break;
+			case GeometryPart::TEXTURE:
+				s = textf("  texture color=%08x image=%u matrix=%s", p.color, p.image, matrixText(p.texture).c_str());
+				break;
+			case GeometryPart::LINE:
+				s = textf("  line width=%s color=%08x", num(p.width).c_str(), p.color);
+				break;
+		}
+		s += textf(" triangles=%u lines=%u", static_cast<unsigned>(p.triangles.size() / 3),
+		            static_cast<unsigned>(p.lines.size() / 2));
+		const std::vector<Point> &pts = p.triangles.empty() ? p.lines : p.triangles;
+		if (!pts.empty())
+			s += " first=" + num(pts.front().x) + "," + num(pts.front().y) + " last=" + num(pts.back().x) + "," +
+			     num(pts.back().y);
+		out.push_back(s);
+	}
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool Screen::keepSources = false;
+
+//-------------------------------------------------------------------------------------------------
+bool Screen::load(AssetDatabase &db, const std::string &file, std::string &error)
+{
+	const std::string manifest = "data\\aptui\\" + file + ".manifest";
+	AssetStream *stream = db.loadStream(manifest);
+	if (!stream)
+	{
+		error = "no stream " + manifest;
+		return false;
+	}
+	const uint32_t aptType = hash("AptAptData");
+	const uint32_t constType = hash("AptConstData");
+	const uint32_t datType = hash("AptDatData");
+	const uint32_t geometryType = hash("AptGeometryData");
+	const uint32_t textureType = hash("Texture");
+	const Asset *aptAsset = nullptr;
+	const Asset *constAsset = nullptr;
+	for (size_t i = 0; i < stream->getAssetCount(); ++i)
+	{
+		const Asset &entry = stream->getAsset(i);
+		const Asset *a = db.find(entry.typeId, entry.instanceId);	// (the newest version, with its data)
+		if (!a || !a->data)
+			continue;
+		if (a->typeId == aptType)
+			aptAsset = a;
+		else if (a->typeId == constType)
+			constAsset = a;
+		else if (a->typeId == datType)
+		{
+			const uint8_t *p = static_cast<const uint8_t *>(a->pointer(4));
+			const uint32_t n = a->u32(8);
+			if (p && p + n <= a->data + a->size)
+				datText.assign(reinterpret_cast<const char *>(p), n);
+		}
+		else if (a->typeId == geometryType)
+		{
+			const uint8_t *p = static_cast<const uint8_t *>(a->pointer(4));
+			const uint32_t n = a->size >= 16 ? a->u32(8) : 0;
+			if (!p || p + n > a->data + a->size)
+				continue;
+			Geometry g;
+			std::string why;
+			if (!g.parse(reinterpret_cast<const char *>(p), n, why))
+			{
+				error = std::string(a->name) + ": " + why;
+				return false;
+			}
+			geometry[a->u32(12)] = g;
+			if (keepSources)
+				geometryText[a->u32(12)].assign(reinterpret_cast<const char *>(p), n);
+		}
+		else if (a->typeId == textureType)
+		{
+			// apt_<Screen>_<n>
+			const char *n = a->instanceName();
+			const char *u = strrchr(n, '_');
+			if (u && isdigit(static_cast<unsigned char>(u[1])))
+				atlases[static_cast<uint32_t>(atoi(u + 1))] = a;
+		}
+	}
+	if (!aptAsset || !constAsset)
+	{
+		error = manifest + ": no AptAptData or AptConstData";
+		return false;
+	}
+	const uint8_t *ap = static_cast<const uint8_t *>(aptAsset->pointer(4));
+	const uint32_t an = aptAsset->u32(8);
+	const uint8_t *cp = static_cast<const uint8_t *>(constAsset->pointer(4));
+	const uint32_t cn = constAsset->u32(8);
+	if (!ap || !cp || ap + an > aptAsset->data + aptAsset->size || cp + cn > constAsset->data + constAsset->size)
+	{
+		error = manifest + ": damaged AptAptData or AptConstData";
+		return false;
+	}
+	name = aptAsset->instanceName();
+	if (name.size() > 4 && sameNoCase(name.substr(name.size() - 4), "_apt"))
+		name.resize(name.size() - 4);
+	constFile.assign(cp, cp + cn);
+	if (!movie.read(ap, an, cp, cn, error))
+	{
+		error = manifest + ": " + error;
+		return false;
+	}
+	// .dat: "<image>-><atlas>" lines (and comments)
+	size_t pos = 0;
+	while (pos < datText.size())
+	{
+		size_t end = datText.find('\n', pos);
+		if (end == std::string::npos)
+			end = datText.size();
+		const std::string line = datText.substr(pos, end - pos);
+		pos = end + 1;
+		if (line.empty() || !isdigit(static_cast<unsigned char>(line[0])))
+			continue;	// (comments)
+		const uint32_t image = static_cast<uint32_t>(atoi(line.c_str()));
+		const size_t arrow = line.find("->");
+		const size_t equals = line.find('=');
+		if (arrow != std::string::npos)
+			atlasOf[image] = static_cast<uint32_t>(atoi(line.c_str() + arrow + 2));
+		else if (equals != std::string::npos)
+		{
+			Rect r;
+			if (sscanf(line.c_str() + equals + 1, "%f %f %f %f", &r.x0, &r.y0, &r.x1, &r.y1) == 4)
+			{
+				atlasOf[image] = image;
+				ownRect[image] = r;
+			}
+		}
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<std::string> Screen::dump() const
+{
+	std::vector<std::string> out = movie.dump();
+	for (std::map<uint32_t, Geometry>::const_iterator it = geometry.begin(); it != geometry.end(); ++it)
+	{
+		out.push_back(textf("geometry %u parts=%u", it->first, static_cast<unsigned>(it->second.parts.size())));
+		const std::vector<std::string> g = it->second.dump();
+		out.insert(out.end(), g.begin(), g.end());
+	}
+	for (std::map<uint32_t, uint32_t>::const_iterator it = atlasOf.begin(); it != atlasOf.end(); ++it)
+	{
+		std::map<uint32_t, Rect>::const_iterator own = ownRect.find(it->first);
+		if (own != ownRect.end())
+			out.push_back(textf("image %u own %s", it->first, rectText(own->second).c_str()));
+		else
+			out.push_back(textf("image %u atlas %u", it->first, it->second));
+	}
+	for (std::map<uint32_t, const Asset *>::const_iterator it = atlases.begin(); it != atlases.end(); ++it)
+	{
+		const uint8_t *dds = nullptr;
+		uint32_t size = 0;
+		uint32_t w = 0, h = 0;
+		if (textureDDS(*it->second, dds, size))
+		{
+			memcpy(&h, dds + 12, 4);
+			memcpy(&w, dds + 16, 4);
+		}
+		out.push_back(textf("atlas %u %s %ux%u", it->first, it->second->instanceName(), w, h));
+	}
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::string screenFileOf(const std::string &moviePath)
+{
+	const size_t slash = moviePath.find_last_of("/\\");
+	return lower(slash == std::string::npos ? moviePath : moviePath.substr(slash + 1));
+}
+
+//-------------------------------------------------------------------------------------------------
+const Screen *Library::screen(const std::string &file)
+{
+	const std::string key = lower(file);
+	std::map<std::string, std::unique_ptr<Screen>>::iterator it = m_screens.find(key);
+	if (it != m_screens.end())
+		return it->second.get();
+	std::unique_ptr<Screen> s(new Screen);
+	std::string error;
+	if (!s->load(m_db, key, error))
+	{
+		m_lastError = error;
+		s.reset();
+	}
+	const Screen *result = s.get();
+	m_screens[key] = std::move(s);
+	return result;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool Library::resolve(const Screen &from, uint32_t character, const Screen *&screenOut, uint32_t &resolved)
+{
+	const Screen *s = &from;
+	uint32_t c = character;
+	for (int hops = 0; hops < 8; ++hops)	// (an import of an import...)
+	{
+		const Import *imp = s->movie.importOf(c);
+		if (!imp)
+			return false;
+		const Screen *other = screen(screenFileOf(imp->movie));
+		if (!other)
+			return false;
+		const int32_t e = other->movie.exported(imp->name);
+		if (e <= 0 || static_cast<size_t>(e) >= other->movie.characters.size())
+		{
+			m_lastError = imp->movie + " exports no " + imp->name;
+			return false;
+		}
+		s = other;
+		c = static_cast<uint32_t>(e);
+		if (other->movie.characters[c].type != CHARACTER_EMPTY)
+		{
+			screenOut = s;
+			resolved = c;
+			return true;
+		}
+	}
+	m_lastError = "imports in a loop";
+	return false;
+}
+
+} // namespace Apt
+} // namespace Sage
