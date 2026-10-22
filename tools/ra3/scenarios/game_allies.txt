@@ -1,0 +1,88 @@
+# A whole game as the Allies (R6.10 (1)), on map_mp_2_feasel1 from the first start position against a Soviet base that
+# has no army (no AI yet: its buildings and a sentry gun). The construction yard the map gives stands in the bay, with
+# little room around it: it packs up into its MCV, drives up onto the grass and unpacks there. Then power plants, a
+# refinery (its miner goes mining by itself), barracks, war factory, airfield, the security clearance, the defense
+# bureau and the proton collider; a secret protocol bought and used; an army that takes the Soviet base; the victory.
+# (The money is topped up once: a real game would mine much longer.)
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: find ey SovietConstructionYard near start 4170 0
+0: spawn ep enemy SovietPowerPlant near ey 150 350 facing 90
+0: spawn eb enemy SovietBarracks near ey -150 400 facing 90
+0: spawn es enemy SovietBaseDefenseGround near ey -450 500 facing 180
+1: expect money = 10000
+1: protocol PlayerTech_Allied_SatelliteSweep
+2: expect protocol PlayerTech_Allied_SatelliteSweep
+# up onto the grass
+5: cy ability RA3_SpecialPower_PackReplaceSelf
+80: find mcv AlliedMCV at 1315 1278
+85: mcv move at 1515 2080
+700: expect mcv distance at 1515 2080 < 20
+700: mcv ability RA3_SpecialPower_UnpackReplaceSelf near mcv 0 0
+800: find cy AlliedConstructionYard at 1515 2080
+# the base: one queue for the main buildings (and the yard's research), one at a time
+1100: cy build AlliedPowerPlant
+1405: cy place pp1 AlliedPowerPlant at 1215 1934 facing 90
+1500: expect pp1 nostatus UNDER_CONSTRUCTION
+1500: cy build AlliedRefinery
+2105: cy place rf AlliedRefinery at 1515 1634 facing 90
+2110: cy build AlliedPowerPlant
+2415: cy place pp2 AlliedPowerPlant at 1215 2234 facing 90
+2420: cy build AlliedBarracks
+2725: cy place bk AlliedBarracks at 1215 1634 facing 90
+2730: list AlliedMiner
+2730: expect objects AlliedMiner = 1
+2730: find mn AlliedMiner near rf 0 0
+2730: expect mn mining
+2730: expect money >= 0
+2730: cy research RA3_Upgrade_AlliedTech2
+2900: money 20000
+2900: bk produce AlliedAntiInfantryInfantry 4
+3190: expect cy upgraded RA3_Upgrade_AlliedTech2
+3190: cy build AlliedWarFactory
+3795: cy place wf AlliedWarFactory at 1965 2084 facing 0
+3800: cy build AlliedPowerPlant
+3950: wf produce AlliedAntiVehicleVehicleTech1 6
+4105: cy place pp3 AlliedPowerPlant at 1065 1784 facing 90
+4110: cy build AlliedAirfield
+4565: cy place af AlliedAirfield at 1515 2384 facing 0
+4700: cy build AlliedTechStructure
+4700: af produce AlliedAntiGroundAircraft 2
+5605: cy place ts AlliedTechStructure at 1665 1934 facing 0
+5700: cy build AlliedSuperWeaponAdvanced
+6605: cy place pc AlliedSuperWeaponAdvanced at 1215 2534 facing 0
+6700: expect pc nostatus UNDER_CONSTRUCTION
+6700: expect power enough
+6700: expect objects AlliedAntiVehicleVehicleTech1 = 6
+6700: expect objects AlliedAntiInfantryInfantry = 4
+6700: expect objects AlliedAntiGroundAircraft = 2
+6700: expect money >= 0
+# the attack: the satellite sweep flies over their base (its revealers), the proton collider (its charge skipped)
+# destroys the yard, the army goes in
+6710: expect ey unseen
+6710: expect ep unseen
+6710: spellbook ability RA3_SpecialPowerSatelliteSweep near ey 0 0
+6710: pc charge RA3_SpecialPowerParticleCannon
+6710: group army AlliedAntiVehicleVehicleTech1+AlliedAntiInfantryInfantry
+6710: group air AlliedAntiGroundAircraft
+6711: pc ability RA3_SpecialPowerParticleCannon near ey 0 0
+6711: army attackmove near ey -200 300
+6711: air attack es
+every 900: report army ey ep eb
+7000: expect ey dead
+7000: expect objects AlliedSatelliteSweepShroudRevealer >= 1
+# (units do not take buildings as targets by themselves: Red Alert 3's AutoAcquireEnemiesWhenIdle has no
+# ATTACK_BUILDINGS on any of them)
+9000: army attack eb
+9000: air attack ep
+11000: army attack ep
+12700: expect eb dead
+12700: expect ep dead
+12700: expect defeated enemy
+12700: expect victorious
+12700: expect notdefeated
+12700: expect evaasked LocalPlayerVictorious = 1
+12700: expect rank >= 2
+12710: quit

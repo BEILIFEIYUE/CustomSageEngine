@@ -1,0 +1,89 @@
+# A whole game as the Empire of the Rising Sun (R6.10 (1)), on map_mp_2_feasel1 from the first start position against
+# a Soviet base without an army (no AI yet: its buildings, a sentry gun and a few soldiers). The construction yard makes
+# nanocores (JapanXxxEgg, a production queue like a factory's); each drives to its place on the grass above the bay and
+# unpacks there into its building: power plants, dojo, refinery (its miner goes mining by itself), mecha bay (and its
+# own tech level), nanotech mainframe, psionic decimator; a secret protocol bought; Tsunami tanks and Imperial warriors
+# take the Soviet base; the victory.
+# (The money is topped up once: a real game would mine much longer.)
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Japan Soviet
+0: find cy JapanConstructionYard near start 0 0
+0: find ey SovietConstructionYard near start 4170 0
+0: spawn ep enemy SovietPowerPlant near ey 150 350 facing 90
+0: spawn eb enemy SovietBarracks near ey -150 400 facing 90
+0: spawn es enemy SovietBaseDefenseGround near ey -300 650 facing 180
+0: spawn c1 enemy SovietAntiInfantryInfantry near ey 0 650 facing 180
+0: spawn c2 enemy SovietAntiInfantryInfantry near ey 30 650 facing 180
+1: expect money = 10000
+1: protocol PlayerTech_Japan_EnhancedKamikaze
+2: expect protocol PlayerTech_Japan_EnhancedKamikaze
+# nanocores: made at the yard, then they drive to their places and unpack
+5: cy produce JapanPowerPlantEgg
+every 300: report n1 n2 n3 n4 n5 n6
+200: find n1 JapanPowerPlantEgg near cy 0 0
+200: n1 ability RA3_SpecialPower_UnpackReplaceSelf at 1215 1934
+205: cy produce JapanBarracksEgg
+400: find n2 JapanBarracksEgg near cy 0 0
+400: n2 ability RA3_SpecialPower_UnpackReplaceSelf at 1215 1634
+1500: find pp1 JapanPowerPlant at 1215 1934
+1500: expect pp1 nostatus UNDER_CONSTRUCTION
+1500: find bk JapanBarracks at 1215 1634
+1500: money 30000
+1500: cy produce JapanRefineryEgg
+1510: bk produce JapanAntiInfantryInfantry 4
+1700: find n3 JapanRefineryEgg near cy 0 0
+1700: n3 ability RA3_SpecialPower_UnpackReplaceSelf at 1515 1634
+1705: cy produce JapanPowerPlantEgg
+1900: find n4 JapanPowerPlantEgg near cy 0 0
+1900: n4 ability RA3_SpecialPower_UnpackReplaceSelf at 1215 2234
+1905: cy produce JapanPowerPlantEgg
+2100: find n5 JapanPowerPlantEgg near cy 0 0
+2100: n5 ability RA3_SpecialPower_UnpackReplaceSelf at 1065 1784
+3000: find rf JapanRefinery at 1515 1634
+3000: expect rf nostatus UNDER_CONSTRUCTION
+3000: list JapanMiner
+3000: expect objects JapanMiner = 1
+3000: cy produce JapanWarFactoryEgg
+3200: find n6 JapanWarFactoryEgg near cy 0 0
+3200: n6 ability RA3_SpecialPower_UnpackReplaceSelf at 1965 2084
+3205: cy produce JapanTechStructureEgg
+3400: find n7 JapanTechStructureEgg near cy 0 0
+3400: n7 ability RA3_SpecialPower_UnpackReplaceSelf at 1665 1934
+4500: find wf JapanWarFactory at 1965 2084
+4500: expect wf nostatus UNDER_CONSTRUCTION
+4500: wf research RA3_Upgrade_JapanWarFactoryTech2
+5000: find ts JapanTechStructure at 1665 1934
+5000: expect ts nostatus UNDER_CONSTRUCTION
+5000: cy produce JapanSuperWeaponAdvancedEgg
+5200: find n8 JapanSuperWeaponAdvancedEgg near cy 0 0
+5200: n8 ability RA3_SpecialPower_UnpackReplaceSelf at 1215 2534
+5400: expect wf upgraded RA3_Upgrade_JapanWarFactoryTech2
+5400: wf produce JapanAntiVehicleVehicleTech1 6
+6800: find pd JapanSuperWeaponAdvanced at 1215 2534
+6800: expect pd nostatus UNDER_CONSTRUCTION
+6800: expect power enough
+6800: expect objects JapanAntiVehicleVehicleTech1 >= 4
+6800: expect objects JapanAntiInfantryInfantry = 4
+6800: expect money >= 0
+# the attack: the psionic decimator (its charge skipped) on their soldiers and barracks, the army goes in
+6810: pd charge RA3_SpecialPowerTelekineticProjectorDevice
+6810: group army JapanAntiVehicleVehicleTech1+JapanAntiInfantryInfantry
+6811: pd ability RA3_SpecialPowerTelekineticProjectorDevice near c1 0 0
+6811: army attackmove near ey -200 300
+every 900: report army ey ep eb es c1
+7400: expect c1 dead
+7400: expect c2 dead
+# (units do not take buildings as targets by themselves)
+9000: army attack es
+9600: army attack eb
+10500: army attack ep
+11400: army attack ey
+13300: expect eb dead
+13300: expect ep dead
+13300: expect ey dead
+13300: expect defeated enemy
+13300: expect victorious
+13300: expect notdefeated
+13300: expect evaasked LocalPlayerVictorious = 1
+13310: quit

@@ -1,0 +1,89 @@
+# A whole game as the Soviets (R6.10 (1)), on map_mp_2_feasel1 from the first start position against an Allied base
+# without an army (no AI yet: its buildings, a turret and a few soldiers). The yard packs up into its MCV and unpacks on
+# the grass above the bay (as in game_allies.txt). Soviet buildings are ready at once and unpack where they are put:
+# power plant, barracks, refinery (its miner goes mining by itself), super reactor, war factory, airfield, battle lab,
+# vacuum imploder; a secret protocol bought; Hammer tanks and conscripts take the Allied base; the victory.
+# (The money is topped up once: a real game would mine much longer.)
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+0: find cy SovietConstructionYard near start 0 0
+0: find ey AlliedConstructionYard near start 4170 0
+0: spawn ep enemy AlliedPowerPlant near ey 150 350 facing 90
+0: spawn eb enemy AlliedBarracks near ey -150 400 facing 90
+0: spawn es enemy AlliedBaseDefense near ey -450 500 facing 180
+0: spawn g1 enemy AlliedAntiInfantryInfantry near ey 0 650 facing 180
+0: spawn g2 enemy AlliedAntiInfantryInfantry near ey 30 650 facing 180
+0: spawn g3 enemy AlliedAntiInfantryInfantry near ey 60 650 facing 180
+1: expect money = 10000
+1: protocol PlayerTech_Soviet_CrushPuppies
+2: expect protocol PlayerTech_Soviet_CrushPuppies
+2: expect spellbook upgraded RA3_Upgrade_SovietCrushPuppiesPower
+# up onto the grass
+5: cy ability RA3_SpecialPower_PackReplaceSelf
+80: find mcv SovietMCV at 1315 1278
+85: mcv move at 1515 2080
+700: expect mcv distance at 1515 2080 < 20
+700: mcv ability RA3_SpecialPower_UnpackReplaceSelf near mcv 0 0
+800: find cy SovietConstructionYard at 1515 2080
+# the base: ready at once, unpacking where it is put
+900: cy build SovietPowerPlant
+902: cy place pp1 SovietPowerPlant at 1215 1934 facing 0
+905: cy build SovietBarracks
+907: cy place bk SovietBarracks at 1215 1634 facing 0
+1000: expect pp1 status UNDER_CONSTRUCTION
+1220: expect pp1 nostatus UNDER_CONSTRUCTION
+1220: cy build SovietRefinery
+1222: cy place rf SovietRefinery at 1515 1634 facing 0
+1230: bk produce SovietAntiInfantryInfantry 4
+1830: expect money >= 0
+1830: money 30000
+1830: cy build SovietPowerPlantAdvanced
+1832: cy place ppa SovietPowerPlantAdvanced at 1515 2384 facing 0
+1840: cy build SovietWarFactory
+1842: cy place wf SovietWarFactory at 1965 2084 facing 0
+2000: list SovietMiner
+2000: expect objects SovietMiner = 1
+2000: find mn SovietMiner near rf 0 0
+2000: expect mn mining
+2740: expect ppa nostatus UNDER_CONSTRUCTION
+2740: wf produce SovietAntiVehicleVehicleTech1 6
+2740: cy build SovietAirfield
+2742: cy place af SovietAirfield at 1215 2234 facing 0
+2750: cy build SovietTechStructure
+2752: cy place lab SovietTechStructure at 1665 1934 facing 0
+3650: af produce SovietAntiGroundAircraft 2
+4560: expect lab nostatus UNDER_CONSTRUCTION
+4560: cy build SovietSuperWeaponAdvanced
+4562: cy place vb SovietSuperWeaponAdvanced at 1215 2534 facing 0
+5470: expect vb nostatus UNDER_CONSTRUCTION
+5470: expect power enough
+5470: expect objects SovietAntiVehicleVehicleTech1 = 6
+5470: expect objects SovietAntiInfantryInfantry = 4
+5470: expect objects SovietAntiGroundAircraft = 2
+5470: expect money >= 0
+# the attack: the vacuum imploder (its charge skipped) on their soldiers, the army goes in
+5480: vb charge RA3_SpecialPowerVacuumBomb
+5480: group army SovietAntiVehicleVehicleTech1+SovietAntiInfantryInfantry
+5480: group air SovietAntiGroundAircraft
+5481: vb ability RA3_SpecialPowerVacuumBomb near g2 0 0
+5481: army attackmove near ey -200 300
+5481: air attack es
+every 900: report army ey ep eb es g1
+6000: expect g1 dead
+6000: expect g2 dead
+6000: expect g3 dead
+# (units do not take buildings as targets by themselves)
+7500: army attack eb
+7500: air attack ep
+9000: army attack ep
+10500: army attack ey
+12700: expect eb dead
+12700: expect ep dead
+12700: expect ey dead
+12700: expect defeated enemy
+12700: expect victorious
+12700: expect notdefeated
+12700: expect evaasked LocalPlayerVictorious = 1
+12700: expect rank >= 2
+12710: quit

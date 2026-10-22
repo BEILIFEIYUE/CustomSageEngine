@@ -50,6 +50,9 @@
 #include <cstdio>
 #include <cstdlib>
 
+// (R6.10) how near a place one that stopped going there counts as there: a pathfinding cell and a half
+static const Real ARRIVED_NEAR = 15.0f;
+
 //-------------------------------------------------------------------------------------------------
 static void parseFilter(INI *ini, void *, void *store, const void *)
 {
@@ -238,7 +241,11 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (logAbility() && now % 15 == 0)
 			fprintf(stderr, "[ra3ability] frame %u %s: %.1f from it, range %.1f, moving %d\n", now, obj->getTemplate()->getName().str(),
 				sqrtf(dx * dx + dy * dy), range, (int)m_moving);
-		if (dx * dx + dy * dy > range * range)
+		// (R6.10) at a place: one that has gone as near as the pathfinder takes it (a cell from it) and stopped is there (a
+		// nanocore told to unpack 300 away stopped 6 short of its 2 for ever)
+		const Bool stoppedNear = m_atPos && m_moving && obj->getAI() && !obj->getAI()->isMoving() &&
+		                         dx * dx + dy * dy <= ARRIVED_NEAR * ARRIVED_NEAR;
+		if (dx * dx + dy * dy > range * range && !stoppedNear)
 		{
 			// into range first
 			AIUpdateInterface *ai = obj->getAI();

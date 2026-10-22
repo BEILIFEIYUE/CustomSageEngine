@@ -36,6 +36,7 @@
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/AIPathfind.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
@@ -411,6 +412,9 @@ void report(UnsignedInt frame)
 //   measure <unit> report               (one "[ra3measure]" line: speeds, turn rate, shot intervals, damage)
 //   quit
 // <where> is "at <x> <y>" or "near <unit>|start <dx> <dy>" (start: the local player's first unit).
+//   group <name> <GameObject>[+<GameObject>...] [enemy]   (R6.10: all of them the player has now: "<name> <order>",
+//                                       "report <name>", "<name>#<n>" the n-th)
+//   cells <x0> <y0> <x1> <y1>           (R6.10: the pathfinder's cells there: clear, water, cliff, structure)
 // <unit> is a name given by spawn, or "all" (every unit the scenario spawned for the local player), or "everyone"
 // (every unit it spawned: e.g. "everyone stance HOLD_FIRE", so that only the scenario's orders fire).
 // The GameObjects named by spawn are imported at start-up (engine templates are used as they are).
@@ -431,6 +435,7 @@ struct Scenario
 	UnsignedInt start = 0;
 	std::vector<ScnCommand> commands;
 	std::map<std::string, ObjectID> units;
+	std::map<std::string, std::vector<ObjectID> > groups;   // (R6.10) "group": what a player made, by kind
 	std::map<std::string, const ThingTemplate *> kinds;  // (R5.12) what each is (its sounds, once it is gone)
 	std::map<std::string, bool> mine;
 	Int powerMark[2][2] = {};   // (R6.2) "mark power": what me / the enemy made and used then
@@ -754,6 +759,14 @@ Object *unitByName(const std::string &name)
 		Player *p = name == "spellbook" ? me : (me ? enemyOf(me) : nullptr);
 		return p ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
 	}
+	// (R6.10) "<group>#<n>": the n-th (from 1) of a group
+	const size_t hash = name.find('#');
+	if (hash != std::string::npos)
+	{
+		std::map<std::string, std::vector<ObjectID> >::const_iterator g = g_scn.groups.find(name.substr(0, hash));
+		const size_t n = (size_t)atoi(name.c_str() + hash + 1);
+		return g != g_scn.groups.end() && n >= 1 && n <= g->second.size() ? TheGameLogic->findObjectByID(g->second[n - 1]) : nullptr;
+	}
 	std::map<std::string, ObjectID>::const_iterator it = g_scn.units.find(name);
 	return it == g_scn.units.end() ? nullptr : TheGameLogic->findObjectByID(it->second);
 }
@@ -881,6 +894,20 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			{
 				char b2[96];
 				snprintf(b2, sizeof(b2), " GOAL %s #%u", goal->getTemplate()->getName().str(), (unsigned)goal->getID());
+				disabled += b2;
+			}
+			// (R6.10) what it shoots at now
+			if (const Object *victim = ai->getCurrentVictim())
+			{
+				char b2[128];
+				snprintf(b2, sizeof(b2), " VICTIM %s #%u%s", victim->getTemplate()->getName().str(), (unsigned)victim->getID(),
+				         victim->isEffectivelyDead() ? " (dead)" : "");
+				disabled += b2;
+			}
+			else if (const Coord3D *at = ai->getCurrentVictimPos())
+			{
+				char b2[96];
+				snprintf(b2, sizeof(b2), " VICTIMPOS %.0f %.0f", at->x, at->y);
 				disabled += b2;
 			}
 		}
@@ -1189,6 +1216,30 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		    best->getPosition()->x, best->getPosition()->y);
 		return;
 	}
+	if (w[0] == "group" && w.size() >= 3)
+	{
+		// (R6.10) group <name> <GameObject>[+<GameObject>...] [enemy]: names all of them the local player (or the enemy) has
+		// now, alive (what his factories made); "<name> <order>" orders them all
+		Player *who = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		std::vector<std::string> kinds;
+		for (size_t from = 0; from <= w[2].size();)
+		{
+			const size_t plus = w[2].find('+', from);
+			kinds.push_back(w[2].substr(from, plus == std::string::npos ? std::string::npos : plus - from));
+			if (plus == std::string::npos)
+				break;
+			from = plus + 1;
+		}
+		std::vector<ObjectID> &g = g_scn.groups[w[1]];
+		g.clear();
+		for (Object *x = TheGameLogic->getFirstObject(); x; x = x->getNextObject())
+			if (who && x->getControllingPlayer() == who && !x->isEffectivelyDead())
+				for (const std::string &k : kinds)
+					if (x->getTemplate()->getName().compareNoCase(k.c_str()) == 0)
+						g.push_back(x->getID());
+		scn("t=%u group %s: %u", t, w[1].c_str(), (unsigned)g.size());
+		return;
+	}
 	if (w[0] == "list" && w.size() >= 2)
 	{
 		// (R6.1) list <GameObject>: where each of them is, and whose
@@ -1227,6 +1278,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const Bool under = TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &groundZ);
 		scn("t=%u probe %.0f %.0f: ground %.1f%s", t, pos.x, pos.y, TheTerrainLogic->getGroundHeight(pos.x, pos.y),
 		    under ? (" WATER at " + std::to_string((int)waterZ)).c_str() : "");
+		return;
+	}
+	if (w[0] == "cells" && w.size() >= 5)
+	{
+		// (R6.10) cells <x0> <y0> <x1> <y1>: the pathfinder's ground cells there, a line each 10 down from y1 ('.' clear,
+		// 'w' water, '#' cliff, 'r' rubble, 'o' structure, 'x' impassable), and the zone of the first
+		Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+		if (!pf)
+			return;
+		const Int x0 = atoi(w[1].c_str()), y0 = atoi(w[2].c_str()), x1 = atoi(w[3].c_str()), y1 = atoi(w[4].c_str());
+		for (Int y = y1; y >= y0; y -= 10)
+		{
+			std::string row;
+			for (Int x = x0; x <= x1; x += 10)
+			{
+				Coord3D at = {(Real)x, (Real)y, 0};
+				const PathfindCell *cell = pf->getClippedCell(LAYER_GROUND, &at);
+				static const char TYPES[] = ".w#rob?x";
+				row += cell ? TYPES[cell->getType() & 7] : ' ';
+			}
+			scn("t=%u cells %5d %s", t, (int)y, row.c_str());
+		}
 		return;
 	}
 	if (w[0] == "legal" && w.size() >= 3)
@@ -1273,8 +1346,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "report")
 	{
+		// (a group: each of it)
 		for (size_t i = 1; i < w.size(); ++i)
-			reportUnit(w[i], t);
+			if (g_scn.groups.count(w[i]))
+				for (size_t k = 1; k <= g_scn.groups[w[i]].size(); ++k)
+					reportUnit(w[i] + "#" + std::to_string(k), t);
+			else
+				reportUnit(w[i], t);
 		return;
 	}
 	if (w[0] == "measure" && w.size() >= 2)
@@ -2072,6 +2150,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			for (std::map<std::string, ObjectID>::const_iterator it = g_scn.units.begin(); it != g_scn.units.end(); ++it)
 				if (w[0] == "everyone" || g_scn.mine[it->first])
 					if (Object *o = TheGameLogic->findObjectByID(it->second))
+						who.push_back(o);
+		}
+		else if (g_scn.groups.count(w[0]))
+		{
+			for (ObjectID id : g_scn.groups[w[0]])
+				if (Object *o = TheGameLogic->findObjectByID(id))
+					if (!o->isEffectivelyDead())
 						who.push_back(o);
 		}
 		else if (Object *o = unitByName(w[0]))
