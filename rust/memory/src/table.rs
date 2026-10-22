@@ -342,6 +342,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3SqueezeFlingUpdate", 32, 16), // Red Alert 3 the Magnetic Singularity's crushing (RA3PlayerPowers.h)
     ("RA3DestroyObjectsUpdate", 32, 16), // Red Alert 3 objects taken off the map round an object (RA3PlayerPowers.h)
     ("RA3FlingObjectNugget", 32, 32), // Red Alert 3 ObjectCreationList FlingObject (ObjectCreationList.cpp)
+    ("RA3ParabolicCurveUpdate", 32, 16), // Red Alert 3 an airstrike's bomber (RA3PlayerPowers.h)
+    ("RA3ParabolicCurveNugget", 32, 32), // Red Alert 3 ObjectCreationList ParabolicCurve (ObjectCreationList.cpp)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

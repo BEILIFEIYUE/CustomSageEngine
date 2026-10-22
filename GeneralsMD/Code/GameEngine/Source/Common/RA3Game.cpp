@@ -354,7 +354,8 @@ void report(UnsignedInt frame)
 //   <unit> enter <unit2>                (gets into a transport or building)
 //   <unit> exit                         (gets out of what it is in)        <unit> evacuate   (lets everyone out)
 //   <unit> kill
-//   <unit> ability <RA3_SpecialPower> [<unit2> | at <x> <y>]   (uses its ability, if it is ready: a toggle, ...)
+//   <unit> ability <RA3_SpecialPower> [<unit2> | <where> [facing <degrees>]]   (uses its ability, if it is ready: a
+//                                       toggle, ...; facing: the way a power at a place goes, an airstrike's)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
 //   anchor <where>                      (from now on "start" in a <where> means that point: a test's place on the map)
@@ -1908,9 +1909,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				Coord3D at;
 				if (w.size() >= 4 && (w[3] == "at" || w[3] == "near") && parseWhere(w, k, at))
 				{
-					// (R6.7) on the ground there, as a click on the map gives it
+					// (R6.7) on the ground there, as a click on the map gives it; (R6.7 (4)) "facing <degrees>": the way the
+					// power goes (an airstrike's bombers fly that way), else none (from where it is used)
 					at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
-					spm->doSpecialPowerAtLocation(&at, 0, 0);
+					Real angle = INVALID_ANGLE;
+					if (k + 1 < w.size() && w[k] == "facing")
+						angle = (Real)atof(w[k + 1].c_str()) * PI / 180.0f;
+					spm->doSpecialPowerAtLocation(&at, angle, 0);
 				}
 				else if (Object *target = w.size() >= 4 ? unitByName(w[3]) : nullptr)
 					spm->doSpecialPowerAtObject(target, 0);

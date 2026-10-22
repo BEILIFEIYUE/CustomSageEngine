@@ -607,6 +607,7 @@ void ModuleFactory::init()
 	addModule( RA3SuckUpObjectsUpdate );
 	addModule( RA3SqueezeFlingUpdate );
 	addModule( RA3DestroyObjectsUpdate );
+	addModule( RA3ParabolicCurveUpdate );
 	addModule( RA3SlaveWatcher );
 	addModule( RA3PassiveAreaEffect );
 	addModule( RA3StancesBehavior );

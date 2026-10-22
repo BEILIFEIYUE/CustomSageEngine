@@ -23,6 +23,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -612,6 +613,242 @@ void RA3DestroyObjectsUpdate::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 void RA3DestroyObjectsUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// RA3ParabolicCurveUpdate
+// ================================================================================================
+
+ObjectID RA3ParabolicCurveUpdate::s_powerTarget = INVALID_ID;
+
+//-------------------------------------------------------------------------------------------------
+RA3ParabolicCurveUpdate::RA3ParabolicCurveUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
+	m_phase(DONE), m_startFrame(0), m_speed(1), m_progress(0), m_groundZ(0), m_awayFrames(0)
+{
+	m_flight.target.zero();
+	m_flight.offset.zero();
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3ParabolicCurveUpdate::~RA3ParabolicCurveUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3ParabolicCurveUpdate *RA3ParabolicCurveUpdate::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3ParabolicCurveUpdate");
+	return obj ? static_cast<RA3ParabolicCurveUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Out of play while it waits to come in: hidden, not to be targeted or chosen, nor bumped into */
+//-------------------------------------------------------------------------------------------------
+void RA3ParabolicCurveUpdate::setOutOfPlay(Bool on)
+{
+	Object *obj = getObject();
+	obj->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
+	if (on)
+		TheGameLogic->deselectObject(obj, PLAYERMASK_ALL, TRUE);
+	if (Drawable *draw = obj->getDrawable())
+		draw->setDrawableHidden(on);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ParabolicCurveUpdate::launch(const Flight &f)
+{
+	Object *obj = getObject();
+	m_flight = f;
+	const Real len = sqrtf(f.dirX * f.dirX + f.dirY * f.dirY);
+	m_flight.dirX = len > 0.001f ? f.dirX / len : 1.0f;
+	m_flight.dirY = len > 0.001f ? f.dirY / len : 0.0f;
+	m_flight.approach = f.approach ? f.approach : 1;
+	m_speed = f.startDistance > 0 ? f.startDistance / (Real)m_flight.approach : (f.endDistance > 0 ? f.endDistance / (Real)m_flight.approach : 1.0f);
+	if (m_speed < 0.1f)
+		m_speed = 0.1f;
+	m_groundZ = groundUnder(f.target);
+	m_progress = 0;
+	m_awayFrames = 0;
+	m_phase = WAITING;
+	m_startFrame = TheGameLogic->getFrame() + f.delay;
+	// at the start of its curve, facing the way it flies; held (its AI does not fly it)
+	Coord3D start;
+	start.x = f.target.x - m_flight.dirX * f.startDistance;
+	start.y = f.target.y - m_flight.dirY * f.startDistance;
+	start.z = m_groundZ + f.cruiseHeight;
+	obj->setPosition(&start);
+	obj->setOrientation(atan2f(m_flight.dirY, m_flight.dirX));
+	obj->setDisabled(DISABLED_HELD);
+	setOutOfPlay(TRUE);
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Its height above the target's ground now: down from the cruise to the attack height as it comes, up again after */
+//-------------------------------------------------------------------------------------------------
+Real RA3ParabolicCurveUpdate::heightAt(Real groundZ) const
+{
+	const Real drop = m_flight.cruiseHeight - m_flight.attackHeight;
+	if (m_phase == APPROACHING)
+	{
+		Real p = m_flight.startDistance > 0 ? m_progress / m_flight.startDistance : 1.0f;
+		p = p < 0 ? 0 : (p > 1 ? 1 : p);
+		return groundZ + m_flight.attackHeight + drop * (1.0f - sinf(p * PI * 0.5f));
+	}
+	if (m_phase == LEAVING)
+	{
+		Real q = m_flight.endDistance > 0 ? m_progress / m_flight.endDistance : 1.0f;
+		q = q < 0 ? 0 : (q > 1 ? 1 : q);
+		return groundZ + m_flight.attackHeight + drop * (1.0f - cosf(q * PI * 0.5f));
+	}
+	return groundZ + m_flight.cruiseHeight;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ParabolicCurveUpdate::update()
+{
+	Object *obj = getObject();
+	if (m_phase == DONE || obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_phase == WAITING)
+	{
+		if (now < m_startFrame)
+			return UPDATE_SLEEP(m_startFrame - now);
+		setOutOfPlay(FALSE);
+		m_phase = APPROACHING;
+	}
+	// the object it goes for, while it lives: the target goes with it
+	Object *victim = m_flight.targetID != INVALID_ID ? TheGameLogic->findObjectByID(m_flight.targetID) : nullptr;
+	if (victim && victim->isEffectivelyDead())
+		victim = nullptr;
+	Coord3D pos = *obj->getPosition();
+	if (m_phase == APPROACHING)
+	{
+		if (victim)
+		{
+			const Coord3D &at = *victim->getPosition();
+			m_flight.target.x = at.x + m_flight.offset.x * m_flight.dirX - m_flight.offset.y * m_flight.dirY;
+			m_flight.target.y = at.y + m_flight.offset.x * m_flight.dirY + m_flight.offset.y * m_flight.dirX;
+			m_groundZ = groundUnder(m_flight.target);
+		}
+		const Real dx = m_flight.target.x - pos.x, dy = m_flight.target.y - pos.y;
+		const Real dist = sqrtf(dx * dx + dy * dy);
+		if (victim && dist > 0.01f)
+		{
+			m_flight.dirX = dx / dist;
+			m_flight.dirY = dy / dist;
+		}
+		if (dist <= m_speed)
+		{
+			// over the target: the way out
+			pos.x = m_flight.target.x;
+			pos.y = m_flight.target.y;
+			m_phase = LEAVING;
+			m_progress = 0;
+		}
+		else
+		{
+			pos.x += m_flight.dirX * m_speed;
+			pos.y += m_flight.dirY * m_speed;
+			m_progress = m_flight.startDistance - (dist - m_speed);
+		}
+	}
+	else
+	{
+		pos.x += m_flight.dirX * m_speed;
+		pos.y += m_flight.dirY * m_speed;
+		if (m_phase == LEAVING)
+		{
+			m_progress += m_speed;
+			if (m_progress >= m_flight.endDistance)
+				m_phase = AWAY;
+		}
+		else
+			++m_awayFrames;
+	}
+	pos.z = heightAt(m_groundZ);
+	obj->setPosition(&pos);
+	obj->setOrientation(atan2f(m_flight.dirY, m_flight.dirX));
+
+	// its bombs, on the target, when it is in range and they are ready
+	if (m_phase == APPROACHING || m_phase == LEAVING)
+	{
+		Weapon *w = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+		if (w && w->getStatus() == READY_TO_FIRE)
+		{
+			if (victim)
+			{
+				if (w->isWithinAttackRange(obj, victim))
+					w->fireWeapon(obj, victim);
+			}
+			else
+			{
+				Coord3D aim = m_flight.target;
+				aim.z = m_groundZ;
+				if (w->isWithinAttackRange(obj, &aim))
+					w->fireWeapon(obj, &aim);
+			}
+		}
+	}
+
+	// away: off the map, it is gone
+	if (m_phase == AWAY)
+	{
+		Region3D ext;
+		TheTerrainLogic->getExtent(&ext);
+		const Bool off = pos.x < ext.lo.x || pos.y < ext.lo.y || pos.x > ext.hi.x || pos.y > ext.hi.y;
+		if (off || m_awayFrames > 60 * LOGICFRAMES_PER_SECOND)
+		{
+			m_phase = DONE;
+			TheGameLogic->destroyObject(obj);
+			return UPDATE_SLEEP_FOREVER;
+		}
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ParabolicCurveUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version */
+//-------------------------------------------------------------------------------------------------
+void RA3ParabolicCurveUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferCoord3D( &m_flight.target );
+	xfer->xferObjectID( &m_flight.targetID );
+	xfer->xferCoord3D( &m_flight.offset );
+	xfer->xferReal( &m_flight.dirX );
+	xfer->xferReal( &m_flight.dirY );
+	xfer->xferUnsignedInt( &m_flight.delay );
+	xfer->xferUnsignedInt( &m_flight.approach );
+	xfer->xferReal( &m_flight.startDistance );
+	xfer->xferReal( &m_flight.endDistance );
+	xfer->xferReal( &m_flight.cruiseHeight );
+	xfer->xferReal( &m_flight.attackHeight );
+	xfer->xferInt( &m_phase );
+	xfer->xferUnsignedInt( &m_startFrame );
+	xfer->xferReal( &m_speed );
+	xfer->xferReal( &m_progress );
+	xfer->xferReal( &m_groundZ );
+	xfer->xferUnsignedInt( &m_awayFrames );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ParabolicCurveUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }

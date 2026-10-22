@@ -71,6 +71,18 @@
 //     Radius = 500
 //     Filter = NONE +CIVILIAN_UNIT
 //   End
+//
+// RA3ParabolicCurveUpdate (R6.7 (4): Red Alert 3's ParabolicCurveUpdate, an airstrike's bomber: the Precision Strike, the
+// Desolator Airstrike, Natasha's bombing run). An OCL's ParabolicCurve nugget (RA3ParabolicCurve) makes the bomber and
+// launches it: out of play (hidden, masked) for the InitialDelay, then it flies in a straight line, at an even speed, from
+// StartDistance before the target to EndDistance past it, coming down from CruiseHeight to AttackHeight over the target
+// (above its ground) and climbing back; it drops its primary weapon on the target when it is in range and the weapon is
+// ready (a clip that does not reload: once); then on at CruiseHeight till it is off the map, where it is taken away.
+// With TrackTarget it flies at the target object (the power's) while it lives. It is held all the while (its AI does not
+// fly it).
+//
+//   Behavior = RA3ParabolicCurveUpdate ModuleTag_RA3ParabolicCurve
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -237,4 +249,61 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3ParabolicCurveUpdateModuleData : public UpdateModuleData
+{
+public:
+	static void buildFieldParse(MultiIniFieldParse &p) { UpdateModuleData::buildFieldParse(p); }
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3ParabolicCurveUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ParabolicCurveUpdate, "RA3ParabolicCurveUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ParabolicCurveUpdate, RA3ParabolicCurveUpdateModuleData )
+
+public:
+	struct Flight
+	{
+		Coord3D target;            ///< where it strikes (the offset in)
+		ObjectID targetID = INVALID_ID;   ///< followed while it lives (TrackTarget)
+		Coord3D offset;            ///< (from the followed object: forward, to the left)
+		Real dirX = 1, dirY = 0;   ///< the way it flies
+		UnsignedInt delay = 0;     ///< frames out of play first
+		UnsignedInt approach = 1;  ///< frames from the start to the target
+		Real startDistance = 0, endDistance = 0;
+		Real cruiseHeight = 0, attackHeight = 0;
+	};
+
+	RA3ParabolicCurveUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's, if it has one
+	static RA3ParabolicCurveUpdate *of(const Object *obj);
+	/// it starts at the beginning of its curve (placed there), out of play for the delay
+	void launch(const Flight &f);
+
+	/// the object an at-object power is used on (OCLSpecialPower sets it while it makes its OCL; INVALID_ID otherwise)
+	static ObjectID powerTarget() { return s_powerTarget; }
+	static void setPowerTarget(ObjectID id) { s_powerTarget = id; }
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	enum Phase { WAITING, APPROACHING, LEAVING, AWAY, DONE };
+	void setOutOfPlay(Bool on);
+	Real heightAt(Real groundZ) const;
+
+	static ObjectID s_powerTarget;
+
+	Flight m_flight;
+	Int m_phase;
+	UnsignedInt m_startFrame;
+	Real m_speed;       ///< a frame
+	Real m_progress;    ///< APPROACHING: how far it is from the start (of StartDistance); LEAVING: past the target
+	Real m_groundZ;     ///< the target's ground
+	UnsignedInt m_awayFrames;
 };

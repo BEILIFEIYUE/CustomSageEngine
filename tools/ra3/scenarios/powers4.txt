@@ -1,0 +1,67 @@
+# Airstrikes (R6.7 (4)): an OCL's ParabolicCurve makes a bomber (RA3ParabolicCurve) that waits out of play for its
+# InitialDelay (hidden, MASKED), then flies a straight line at an even speed from StartDistance before the target to
+# EndDistance past it, down from its cruise height to its attack height over the target and up again, drops its bomb
+# (a clip that does not reload: once) when the target is in its weapon's range, and flies on till it is off the map
+# (RA3ParabolicCurveUpdate). The way it flies: the power's angle ("facing"), else from where the power is used (the
+# spell book at the player's start, Natasha) to the target.
+# - The Allies' Precision Strike (USE_SECONDARY_OBJECT_LOCATION): 1.5 s, then the supersonic bomber comes from 500 away
+#   (facing 90: from the south) and kills a Hammer tank and a conscript.
+# - The Soviets' Desolator Airstrike (rank 1): 7 s, then a bomber from 750 away (from the spell book); its Desolator bomb
+#   kills two Peacekeepers, the Guardian tank only takes a little (radiation).
+# - Natasha's bombing run (TRACK_TARGET_OBJECT): 3.5 s, then a bomber goes for the Guardian tank she pointed at, which
+#   has driven off meanwhile, and kills it.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+0: anchor at 1520 1980
+1: rankpoints 1080
+1: rankpoints 360 enemy
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+3: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+2: protocol PlayerTech_Allied_SatelliteSweep enemy
+3: protocol PlayerTech_Allied_PrecisionStrike enemy
+5: expect spellbook canuse RA3_SpecialPower_DesolatorBomb_Level1
+5: expect enemyspellbook canuse RA3_SpecialPowerPrecisionStrike
+10: spawn a1 enemy AlliedAntiInfantryInfantry near start 600 300 facing 180
+10: spawn a2 enemy AlliedAntiInfantryInfantry near start 630 300 facing 180
+10: spawn a3 enemy AlliedAntiVehicleVehicleTech1 near start 600 340 facing 180
+10: spawn b1 me SovietAntiVehicleVehicleTech1 near start 300 900 facing 0
+10: spawn b2 me SovietAntiInfantryInfantry near start 330 900 facing 0
+10: spawn n1 me SovietCommandoTech1 near start 600 600 facing 0
+10: spawn c1 enemy AlliedAntiVehicleVehicleTech1 near start 900 700 facing 180
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 near start 600 300
+20: enemyspellbook ability RA3_SpecialPowerPrecisionStrike near start 300 900 facing 90
+20: n1 ability RA3_SpecialPowerBombingRun c1
+30: c1 move near start 900 300
+# the bombers, at the start of their curves, out of play
+21: find pb AlliedSupersonicBomber near start 300 400
+21: find db SovietSupportBomber near start 0 0
+21: find nb Soviet_BombingRun near start 400 500
+21: expect pb distance at 1820 2380 < 1
+21: expect pb status MASKED
+21: expect db status MASKED
+21: expect nb status MASKED
+# the Precision Strike: in after 1.5 s, the tank and the conscript dead
+64: expect pb status MASKED
+67: expect pb nostatus MASKED
+67: expect pb height > 300
+110: expect b1 gone
+110: expect b2 dead
+# Natasha's bomber: in after 3.5 s; the tank (gone from where she pointed) dead
+124: expect nb status MASKED
+127: expect nb nostatus MASKED
+150: expect c1 alive
+150: expect c1 distance at 2420 2680 > 200
+200: expect c1 gone
+# the Desolator Airstrike: in after 7 s; the Peacekeepers dead, the tank hardly scratched
+229: expect db status MASKED
+232: expect db nostatus MASKED
+300: expect a1 alive
+340: expect a1 dead
+340: expect a2 dead
+340: expect a3 alive
+340: expect a3 health > 400
+# off the map, they are gone
+590: expect objects AlliedSupersonicBomber+Soviet_BombingRun = 0
+600: quit

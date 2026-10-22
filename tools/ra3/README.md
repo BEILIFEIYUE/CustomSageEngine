@@ -89,6 +89,11 @@
   - 磁力卫星：光束把坦克吸住（`SuckUpObjectsUpdate`，即 `RA3SuckUpObjectsUpdate`：`DISABLED_HELD`、`LIFTED_INTO_AIR`），8 秒内升到离地 450，在那里死亡。
   - 磁力奇点：把附近的单位一个个越来越快地拉到中心挤碎（`SqueezeFlingUpdate`，即 `RA3SqueezeFlingUpdate`），尸体留在地面上。
   - 时间炸弹（盟军）：种子 3 秒后变成炸弹，炸弹 7 秒后爆炸（150 以内 750：两辆锤子坦克；300 外的一辆不受影响）；炸弹出现时把 500 以内的平民移出地图（`DestroyObjectsUpdate`，即 `RA3DestroyObjectsUpdate`，`NONE +CIVILIAN_UNIT`：坦克不在其列）。
+- 场景 `powers4.txt`（R6.7（四））：轰炸机空袭，苏联对盟军。OCL 的 `ParabolicCurve`（即 `RA3ParabolicCurve`）造一架轰炸机：先隐藏等待（`MASKED`），再从目标前方匀速直线飞来，降到攻击高度投弹（只投一次），过了目标升高，飞出地图后移除（`RA3ParabolicCurveUpdate`）。方向是技能命令的角度（场景里 `facing`），没有时从施放者指向目标。
+  - 盟军精确打击：1.5 秒后超音速轰炸机从南边 500 外飞来（`facing 90`），炸死一辆锤子坦克和一个动员兵。
+  - 苏联辐射轰炸（1 级）：7 秒后轰炸机从法术书方向 750 外飞来，辐射炸弹杀死两个维和步兵，守护者坦克只受一点伤。
+  - 娜塔莎呼叫轰炸（`TRACK_TARGET_OBJECT`）：3.5 秒后轰炸机追着她指定的守护者坦克飞（坦克已经开走），把它炸毁。
+  - 场景命令 `<单位> ability ... at|near ... facing <角度>`：技能的方向（空袭的飞行方向）。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

@@ -342,6 +342,14 @@ private:
 				return flagSet(kind, e->value);
 		return false;
 	}
+	/// (R6.7 (4)) an airstrike's bomber (it has a ParabolicCurveUpdate): it flies with RA3ParabolicCurveUpdate
+	bool curved(const TokenObject &t)
+	{
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("ParabolicCurveUpdate"))
+				return true;
+		return false;
+	}
 	/// a name stored either as a string or as its hash
 	std::string nameOrHash(const TokenObject &o, const char *field)
 	{
@@ -1360,9 +1368,37 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 	auto ptr = [&](uint32_t off) { const uint32_t p = u32(off); return p < a.size ? p : 0u; };
 	static const char *const OTHER[] = {"Attack", "FireWeapon", "FlingObject", "StrafeAreaSquad", "ParabolicCurve"};
 	for (int k = 0; k < 5; ++k)
-		if (u32(16 + 8 * k) && k != 2)
+		if (u32(16 + 8 * k) && k != 2 && k != 4)
 			res.notes.push_back(std::string(a.name) + ": " + OTHER[k] + " nuggets (not yet)");
 	std::string nuggets;
+	// (R6.7 (4)) ParabolicCurve (tools/sage/layout.py ParabolicCurveNugget, 48 bytes inline): +4 Options (bit 0
+	// TRACK_TARGET_OBJECT), +8 CreateObject (a weak reference), +12 InitialDelay, +16 ApproachTime (seconds),
+	// +20 StartDistanceFromTarget, +24 EndDistanceFromTarget, +28 CruiseHeight, +32 AttackHeight, +36 ApproachRoll,
+	// +40 LeaveRoll, +44 Offset (a pointer to a Vector3): the engine's RA3ParabolicCurve (the rolls are for the eye)
+	{
+		const uint32_t CURVE_SIZE = 48;
+		const uint32_t curves = u32(48), carray = ptr(52);
+		for (uint32_t i = 0; i < curves && carray; ++i)
+		{
+			const uint32_t n = carray + i * CURVE_SIZE;
+			if (n + CURVE_SIZE > a.size)
+				break;
+			const Asset *go = opt.find ? opt.find("GameObject", u32(n + 8)) : nullptr;
+			if (!go)
+				continue;
+			std::string c = "  RA3ParabolicCurve\n    ObjectName = " + createdObject(*go) + "\n";
+			c += "    InitialDelay = " + num(roundf(f32(n + 12) * 1000)) + "\n";
+			c += "    ApproachTime = " + num(roundf(f32(n + 16) * 1000)) + "\n";
+			c += "    StartDistance = " + num(f32(n + 20)) + "\n    EndDistance = " + num(f32(n + 24)) + "\n";
+			c += "    CruiseHeight = " + num(f32(n + 28)) + "\n    AttackHeight = " + num(f32(n + 32)) + "\n";
+			if (const uint32_t off = ptr(n + 44))
+				c += "    Offset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
+			if (u32(n + 4) & 1u)
+				c += "    TrackTarget = Yes\n";
+			c += "  End\n";
+			nuggets += c;
+		}
+	}
 	// (R6.7 (3)) FlingObject (tools/sage/layout.py FlingObjectNugget, 52 bytes inline): +4 CreateObject (a weak reference),
 	// +8 Speed (a Red Alert 3 logic frame: 1/15 s), +16 Count, +24 Offset (a pointer to a Vector3), +28 DistanceFromTarget,
 	// +36 AngleAroundTarget (degrees), +44 DistanceAtTarget (a pointer to a RealRange): the engine's RA3FlingObject
@@ -2708,9 +2744,15 @@ std::string Importer::object(const Asset &go)
 	{
 		if (m.isType("WeaponSetUpdate"))
 			weaponSetUpdates.push_back(m);
-		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) && flung.count(go.instanceId))
+		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) && (flung.count(go.instanceId) || curved(t)))
 		{
-			// (R6.7 (3)) thrown by a FlingObject: it flies with RA3FlungUpdate, without physics
+			// (R6.7 (3)) thrown by a FlingObject: it flies with RA3FlungUpdate, without physics; (R6.7 (4)) an airstrike's
+			// bomber: with RA3ParabolicCurveUpdate
+		}
+		else if (m.isType("ParabolicCurveUpdate"))
+		{
+			// (R6.7 (4)) an airstrike's bomber (an OCL's ParabolicCurve launches it): the engine's RA3ParabolicCurveUpdate
+			behaviors += "  Behavior = RA3ParabolicCurveUpdate ModuleTag_RA3ParabolicCurve\n  End\n";
 		}
 		else if (m.isType("Physics") || m.isType("PhysicsBehavior"))
 		{
@@ -4384,7 +4426,8 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R6.7) a power that makes objects (the secret protocols': satellites, the ambush...): the engine's
 			// OCLSpecialPower. CreateLocation (OCLCreateLocType, in the schema's order): at the target (CREATE_AT_LOCATION);
-			// the airstrikes' ways in later. DestinationOCL: made at the target too (the beacon)
+			// (R6.7 (4)) USE_SECONDARY_OBJECT_LOCATION (the airstrikes' bombers, Natasha's: their ParabolicCurve finds its
+			// own way in) the same; the other ways in later. DestinationOCL: made at the target too (the beacon)
 			static const char *const LOCATIONS[] = {"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET",
 			    "CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION", "CREATE_AT_LOCATION", "USE_OWNER_OBJECT", "CREATE_ABOVE_LOCATION",
 			    "CREATE_AT_EDGE_FARTHEST_FROM_TARGET", "CREATE_CLOSEST_TO_SPAWN_POINT", "USE_SECONDARY_OBJECT_LOCATION",
@@ -4399,7 +4442,7 @@ std::string Importer::object(const Asset &go)
 			const std::string list = o ? ocl(*o, atTarget) : std::string();
 			if (!spId || list.empty())
 				res.skipped.push_back("Behaviors/OCLSpecialPower (no template, or nothing the engine can make)");
-			else if (strcmp(where, "CREATE_AT_LOCATION") != 0)
+			else if (strcmp(where, "CREATE_AT_LOCATION") != 0 && strcmp(where, "USE_SECONDARY_OBJECT_LOCATION") != 0)
 				res.skipped.push_back(std::string("Behaviors/OCLSpecialPower (") + where + ": not yet)");
 			else
 			{
@@ -4775,8 +4818,9 @@ std::string Importer::object(const Asset &go)
 	{
 		s += "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n";
 		s += turret;
-		// (R5.10) also while stealthed or disguised (a Mirage tank firing from where it stood as a tree)
-		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
+		// (R5.10) also while stealthed or disguised (a Mirage tank firing from where it stood as a tree); (R6.7 (4)) an
+		// airstrike's bomber keeps its bombs for its target (RA3ParabolicCurveUpdate drops them)
+		s += curved(t) ? "    AutoAcquireEnemiesWhenIdle = No\n" : "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
 		s += "  End\n";
 	}
 	if (!locoLine.empty())

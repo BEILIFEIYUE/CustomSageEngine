@@ -775,6 +775,103 @@ private:
 EMPTY_DTOR(RA3FlingObjectNugget)
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.7 (4)): Red Alert 3's ParabolicCurve: an airstrike's bomber (RA3ParabolicCurveUpdate). It
+// strikes the target (the OCL's secondary place; Offset from it: forward and to the left of the way it flies). The way
+// it flies: the power's angle when it has one, else from the object that makes it (the spell book at its player's
+// start, Natasha) to the target. TrackTarget: at the object the power was used on (Natasha's bombing run).
+class RA3ParabolicCurveNugget : public ObjectCreationNugget
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3ParabolicCurveNugget, "RA3ParabolicCurveNugget")
+public:
+
+	RA3ParabolicCurveNugget() : m_initialDelay(0), m_approachTime(1), m_startDistance(0), m_endDistance(0), m_cruiseHeight(0),
+		m_attackHeight(0), m_trackTarget(FALSE)
+	{
+		m_offset.zero();
+	}
+
+	virtual Object* create(const Object* primaryObj, const Coord3D *primary, const Coord3D* secondary, Real angle, UnsignedInt lifetimeFrames = 0 ) const override
+	{
+		const Coord3D *at = secondary ? secondary : primary;
+		if (!at)
+			return nullptr;
+		const ThingTemplate *tt = TheThingFactory->findTemplate(m_objectName);
+		if (!tt)
+			return nullptr;
+		Team *team = primaryObj && primaryObj->getControllingPlayer() ? primaryObj->getControllingPlayer()->getDefaultTeam()
+		                                                             : ThePlayerList->getNeutralPlayer()->getDefaultTeam();
+		RA3ParabolicCurveUpdate::Flight f;
+		if (angle != INVALID_ANGLE)
+		{
+			f.dirX = cosf(angle);
+			f.dirY = sinf(angle);
+		}
+		else if (primaryObj)
+		{
+			const Real dx = at->x - primaryObj->getPosition()->x, dy = at->y - primaryObj->getPosition()->y;
+			if (dx * dx + dy * dy > 1.0f)
+			{
+				f.dirX = dx;
+				f.dirY = dy;
+			}
+		}
+		const Real len = sqrtf(f.dirX * f.dirX + f.dirY * f.dirY);
+		f.dirX /= len;
+		f.dirY /= len;
+		f.offset = m_offset;
+		f.target = *at;
+		f.target.x += m_offset.x * f.dirX - m_offset.y * f.dirY;
+		f.target.y += m_offset.x * f.dirY + m_offset.y * f.dirX;
+		f.targetID = m_trackTarget ? RA3ParabolicCurveUpdate::powerTarget() : INVALID_ID;
+		f.delay = m_initialDelay;
+		f.approach = m_approachTime;
+		f.startDistance = m_startDistance;
+		f.endDistance = m_endDistance;
+		f.cruiseHeight = m_cruiseHeight;
+		f.attackHeight = m_attackHeight;
+		Object *obj = TheThingFactory->newObject(tt, team);
+		if (!obj)
+			return nullptr;
+		obj->setProducer(primaryObj);
+		if (RA3ParabolicCurveUpdate *curve = RA3ParabolicCurveUpdate::of(obj))
+			curve->launch(f);
+		else
+			obj->setPosition(&f.target);
+		return obj;
+	}
+
+	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)
+	{
+		static const FieldParse myFieldParse[] =
+		{
+			{ "ObjectName",    INI::parseAsciiString,         nullptr, offsetof(RA3ParabolicCurveNugget, m_objectName) },
+			{ "InitialDelay",  INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ParabolicCurveNugget, m_initialDelay) },
+			{ "ApproachTime",  INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ParabolicCurveNugget, m_approachTime) },
+			{ "StartDistance", INI::parseReal,                nullptr, offsetof(RA3ParabolicCurveNugget, m_startDistance) },
+			{ "EndDistance",   INI::parseReal,                nullptr, offsetof(RA3ParabolicCurveNugget, m_endDistance) },
+			{ "CruiseHeight",  INI::parseReal,                nullptr, offsetof(RA3ParabolicCurveNugget, m_cruiseHeight) },
+			{ "AttackHeight",  INI::parseReal,                nullptr, offsetof(RA3ParabolicCurveNugget, m_attackHeight) },
+			{ "Offset",        INI::parseCoord3D,             nullptr, offsetof(RA3ParabolicCurveNugget, m_offset) },
+			{ "TrackTarget",   INI::parseBool,                nullptr, offsetof(RA3ParabolicCurveNugget, m_trackTarget) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		RA3ParabolicCurveNugget* nugget = newInstance(RA3ParabolicCurveNugget);
+		ini->initFromINI(nugget, myFieldParse);
+		((ObjectCreationList*)instance)->addObjectCreationNugget(nugget);
+	}
+
+private:
+	AsciiString m_objectName;
+	UnsignedInt m_initialDelay;
+	UnsignedInt m_approachTime;
+	Real m_startDistance, m_endDistance;
+	Real m_cruiseHeight, m_attackHeight;
+	Coord3D m_offset;
+	Bool m_trackTarget;
+};
+EMPTY_DTOR(RA3ParabolicCurveNugget)
+
+//-------------------------------------------------------------------------------------------------
 enum DebrisDisposition CPP_11(: Int)
 {
 	LIKE_EXISTING						= 0x00000001,
@@ -1618,6 +1715,7 @@ static const FieldParse TheObjectCreationListFieldParse[] =
 	{ "Attack",						AttackNugget::parse, nullptr, 0},
 	{ "RA3ChooseOne",			INI::parseBool, nullptr, offsetof( ObjectCreationList, m_ra3ChooseOne ) },
 	{ "RA3FlingObject",		RA3FlingObjectNugget::parse, nullptr, 0},
+	{ "RA3ParabolicCurve",	RA3ParabolicCurveNugget::parse, nullptr, 0},
 	{ nullptr, nullptr, nullptr, 0 }
 };
 

@@ -39,6 +39,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/OCLSpecialPower.h"
+#include "GameLogic/Module/RA3PlayerPowers.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // MODULE DATA ////////////////////////////////////////////////////////////////////////////////////
@@ -236,7 +237,11 @@ void OCLSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOp
 	// convert to a location
 	if( !obj )
 		return;
+	// OpenCNC (Red Alert 3, R6.7 (4)): the object it is used on, for the OCL's nuggets that follow it (a ParabolicCurve
+	// with TRACK_TARGET_OBJECT: Natasha's bombing run)
+	RA3ParabolicCurveUpdate::setPowerTarget( obj->getID() );
 	doSpecialPowerAtLocation( obj->getPosition(), INVALID_ANGLE, commandOptions );
+	RA3ParabolicCurveUpdate::setPowerTarget( INVALID_ID );
 }
 
 // ------------------------------------------------------------------------------------------------
