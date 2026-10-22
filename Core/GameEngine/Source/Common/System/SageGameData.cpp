@@ -178,15 +178,11 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		if (!name.empty())
 			s += "  DisplayName = " + name + "\n";
 		s += "  PreferredColor = " + rgb(*pt, 116) + "\n";
+		// (its StartingMoney: the multiplayer default below; R7.7: not the faction's own, so that a skirmish's starting
+		// money, the game's, is what the players get, as in Red Alert 3)
 		const uint32_t count = pt->u32(144), at = pt->u32(148);
-		if (count && at + 8 <= pt->size)
-		{
-			char buf[32];
-			snprintf(buf, sizeof(buf), "%u", pt->u32(at + 4));
-			s += std::string("  StartMoney = ") + buf + "\n";
-			if (type == PT_PLAYABLE && !startMoney)
-				startMoney = pt->u32(at + 4);
-		}
+		if (count && at + 8 <= pt->size && type == PT_PLAYABLE && !startMoney)
+			startMoney = pt->u32(at + 4);
 		if (const uint32_t building = pt->u32(52))
 		{
 			const Asset *go = find ? find("GameObject", building) : nullptr;

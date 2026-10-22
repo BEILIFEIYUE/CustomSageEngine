@@ -126,6 +126,38 @@ public:
 		submit(tex, DRAW);
 	}
 
+	virtual void textClip(bool on, float x0, float y0, float x1, float y1) override
+	{
+		m_textClipOn = on;
+		m_textClip.lo.x = static_cast<Int>(floorf(x0));
+		m_textClip.lo.y = static_cast<Int>(floorf(y0));
+		m_textClip.hi.x = static_cast<Int>(ceilf(x1));
+		m_textClip.hi.y = static_cast<Int>(ceilf(y1));
+	}
+
+	// (R7.7) a picture file of the game's (a map's preview): its texture is made once (RA3Render::fileTexture)
+	virtual void fileTriangles(const Vertex *v, size_t count, const std::string &file) override
+	{
+		if (count < 3)
+			return;
+		const VK8_Texture tex = static_cast<VK8_Texture>(RA3Render::fileTexture(file.c_str()));
+		if (!tex)
+			return;
+		m_vertices.resize(count);
+		for (size_t k = 0; k < count; ++k)
+		{
+			GpuVertex &g = m_vertices[k];
+			g.x = v[k].x;
+			g.y = v[k].y;
+			g.z = 0;
+			g.rhw = v[k].w > 0 ? 1.0f / v[k].w : 1.0f;
+			g.color = v[k].color;
+			g.u = v[k].u;
+			g.v = v[k].v;
+		}
+		submit(tex, DRAW);
+	}
+
 	// (R7.7) a clip placed in 3D: drawn flat into a picture of the window's size, then put in the window through four
 	// corners in perspective. Into the picture, colours go with their alpha (premultiplied): ONE, INVSRCALPHA puts it
 	// in the window as it would have been drawn there.
@@ -275,6 +307,16 @@ public:
 			x = (x0 + x1 - textWidth) * 0.5f;
 		// (outlined and drop-shadowed text: a black shadow a pixel down and right)
 		const Color shadow = style ? (color & 0xff000000u) : 0;
+		// (R7.7) inside the masks' rectangle, if any (the text renderer has no stencil)
+		IRegion2D clip;
+		if (m_textClipOn)
+			clip = m_textClip;
+		else
+		{
+			clip.lo.x = clip.lo.y = -100000;
+			clip.hi.x = clip.hi.y = 100000;
+		}
+		s->setClipRegion(&clip);
 		s->draw(static_cast<Int>(floorf(x + 0.5f)), static_cast<Int>(floorf(y0 + gutter + 0.5f)), color, shadow);
 	}
 
@@ -424,6 +466,8 @@ private:
 	std::vector<GpuVertex> m_vertices;
 	std::map<const Sage::Asset *, Atlas> m_atlases;
 	std::map<std::string, Text> m_texts;
+	bool m_textClipOn = false;		///< (R7.7) texts keep inside m_textClip (masks)
+	IRegion2D m_textClip;
 };
 
 Canvas g_canvas;

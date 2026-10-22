@@ -187,7 +187,11 @@ UnicodeString textOf(const Character &ch, const RA3AptObject *o, unsigned *style
 		initial.resize(amp);
 	}
 	if (o && o->textSet)
+	{
 		text = o->text;
+		if (style && o->textOutlined)
+			*style = 1;
+	}
 	else if (!initial.empty() && initial[0] == '$' && TheGameText)
 	{
 		// (a key without a category is one of the interface's: "$TabMap" is APT:TABMAP)
@@ -250,6 +254,7 @@ void RA3AptObject::take(RA3AptObject &o)
 	buttonStates = o.buttonStates;
 	visible = o.visible;
 	textSet = o.textSet;
+	textOutlined = o.textOutlined;
 	text = o.text;
 	id = o.id;
 	player = o.player;
@@ -266,6 +271,10 @@ void RA3AptObject::take(RA3AptObject &o)
 	xrotation = o.xrotation;
 	yrotation = o.yrotation;
 	z = o.z;
+	imageFits = o.imageFits;
+	textColor = o.textColor;
+	font = std::move(o.font);
+	fontHeight = o.fontHeight;
 	o.id = 0;
 	if (id && player)
 		player->movedObject(*this);
@@ -420,6 +429,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.buttonStates = keep->buttonStates;
 			o.visible = keep->visible;
 			o.textSet = keep->textSet;
+			o.textOutlined = keep->textOutlined;
 			o.text = keep->text;
 			o.scripted = keep->scripted;
 			o.enabled = keep->enabled;
@@ -429,6 +439,9 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.xrotation = keep->xrotation;
 			o.yrotation = keep->yrotation;
 			o.z = keep->z;
+			o.textColor = keep->textColor;
+			o.font = keep->font;
+			o.fontHeight = keep->fontHeight;
 			if (keep->scripted)
 			{
 				o.matrix = keep->matrix;
@@ -443,7 +456,8 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			if (it.hidden)
 				o.visible = false;	// (R7.6: its load event hides it)
 			// (R7.7) a RenderImage clip (its construct event: _type = "RenderImage", _imageMap = an image of the
-			// game's) shows that image
+			// game's) shows that image; the game's custom renders (a _type: RenderImage, ColorSwatch, MapPreview) fill
+			// what is in them (their placeholder's rectangle)
 			if (o.params)
 			{
 				const std::string *type = nullptr, *image = nullptr;
@@ -454,6 +468,8 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 					else if (kv.first == "_imageMap")
 						image = &kv.second;
 				}
+				if (type)
+					o.imageFits = true;
 				if (type && image && *type == "RenderImage" && !image->empty())
 					o.image = *image;
 			}
@@ -903,25 +919,59 @@ const RA3AptPlayer::GameImage *RA3AptPlayer::gameImage(const std::string &name)
 	std::map<std::string, GameImage>::iterator it = m_gameImages.find(name);
 	if (it == m_gameImages.end())
 	{
-		// PackedTextureImage (36 bytes): +4 its texture (a reference), +8 width, +12 height, +16 left, +20 top (pixels of
-		// the texture), +24 and +28 the texture's size
 		GameImage g;
-		const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find("PackedTextureImage", name.c_str()) : nullptr;
-		if (a && a->data && a->size >= 32)
+		if (name.compare(0, 5, "file:") == 0 && name.size() > 5)
 		{
-			g.texture = a->reference(4);
-			g.width = static_cast<float>(a->u32(8));
-			g.height = static_cast<float>(a->u32(12));
-			g.left = static_cast<float>(a->u32(16));
-			g.top = static_cast<float>(a->u32(20));
+			// (R7.7) a picture file of the game's (a map's preview): the whole of it
+			g.file = name.substr(5);
+			g.width = g.height = 1;
+		}
+		else if (name.compare(0, 6, "color:") == 0)
+		{
+			// (R7.7) a solid colour ("color:RRGGBB": a player's colour swatch)
+			g.solid = 0xff000000u | (static_cast<uint32_t>(strtoul(name.c_str() + 6, nullptr, 16)) & 0x00ffffffu);
+		}
+		else
+		{
+			// PackedTextureImage (36 bytes): +4 its texture (a reference), +8 width, +12 height, +16 left, +20 top
+			// (pixels of the texture), +24 and +28 the texture's size; (R7.7) OnDemandTextureImage the same, its
+			// texture an OnDemandTexture (the device reads it from its cdata file)
+			const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find("PackedTextureImage", name.c_str()) : nullptr;
+			if (!a || !a->data)
+				a = TheSageAssetManager ? TheSageAssetManager->find("OnDemandTextureImage", name.c_str()) : nullptr;
+			if (a && a->data && a->size >= 32)
+			{
+				g.texture = a->reference(4);
+				g.width = static_cast<float>(a->u32(8));
+				g.height = static_cast<float>(a->u32(12));
+				g.left = static_cast<float>(a->u32(16));
+				g.top = static_cast<float>(a->u32(20));
+			}
 		}
 		it = m_gameImages.insert(std::make_pair(name, g)).first;
 	}
-	return it->second.texture ? &it->second : nullptr;
+	return it->second.valid() ? &it->second : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3AptPlayer::drawGameImage(RA3AptCanvas &canvas, const std::string &name, const Matrix &m, uint32_t color)
+void RA3AptPlayer::imageBox(const RA3AptObject &o, float box[4])
+{
+	box[0] = box[1] = 0;
+	box[2] = box[3] = 100;
+	if (!o.imageFits)
+		return;
+	float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+	bool any = false;
+	extent(o.screen, o.character, o.clip.get(), Matrix(), x0, y0, x1, y1, any, 0);
+	if (any && x1 > x0 && y1 > y0)
+	{
+		box[0] = x0, box[1] = y0, box[2] = x1, box[3] = y1;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AptPlayer::drawGameImage(RA3AptCanvas &canvas, const std::string &name, const float box[4], const Matrix &m,
+                                 uint32_t color)
 {
 	const GameImage *g = gameImage(name);
 	if (m_dumping)
@@ -929,16 +979,20 @@ void RA3AptPlayer::drawGameImage(RA3AptCanvas &canvas, const std::string &name, 
 	if (!g || (color >> 24) == 0)
 		return;
 	RA3AptCanvas::Vertex v[4];
-	const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+	const float xs[4] = {box[0], box[2], box[2], box[0]}, ys[4] = {box[1], box[1], box[3], box[3]};
+	const float us[4] = {0, 1, 1, 0}, vs[4] = {0, 0, 1, 1};
 	for (int k = 0; k < 4; ++k)
 	{
 		transform(m, xs[k], ys[k], v[k].x, v[k].y);
-		v[k].u = g->left + g->width * xs[k] / 100.0f;
-		v[k].v = g->top + g->height * ys[k] / 100.0f;
-		v[k].color = color;
+		v[k].u = g->left + g->width * us[k];
+		v[k].v = g->top + g->height * vs[k];
+		v[k].color = g->solid ? multiply(g->solid, color) : color;
 	}
 	const RA3AptCanvas::Vertex tri[6] = {v[0], v[1], v[2], v[0], v[2], v[3]};
-	canvas.triangles(tri, 6, g->texture);
+	if (!g->file.empty())
+		canvas.fileTriangles(tri, 6, g->file);
+	else
+		canvas.triangles(tri, 6, g->texture);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1032,7 +1086,9 @@ bool RA3AptPlayer::drawIn3D(RA3AptCanvas &canvas, const RA3AptObject &o, const M
 	bool any = false;
 	if (!o.image.empty() || !o.surface.empty())
 	{
-		x1 = y1 = 100;
+		float box[4];
+		imageBox(o, box);
+		x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3];
 		any = true;
 	}
 	else
@@ -1217,7 +1273,9 @@ bool RA3AptPlayer::bounds(const RA3AptObject &o, float &x0, float &y0, float &x1
 		const Matrix m = worldMatrix(o);
 		if (!o.image.empty() || !o.surface.empty())
 		{
-			const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+			float box[4];
+			imageBox(o, box);
+			const float xs[4] = {box[0], box[2], box[2], box[0]}, ys[4] = {box[1], box[1], box[3], box[3]};
 			for (int k = 0; k < 4; ++k)
 			{
 				float px, py;
@@ -1234,7 +1292,9 @@ bool RA3AptPlayer::bounds(const RA3AptObject &o, float &x0, float &y0, float &x1
 	bool local = false;
 	if (!o.image.empty() || !o.surface.empty())
 	{
-		lx1 = ly1 = 100;
+		float box[4];
+		imageBox(o, box);
+		lx0 = box[0], ly0 = box[1], lx1 = box[2], ly1 = box[3];
 		local = true;
 	}
 	else
@@ -1258,7 +1318,9 @@ bool RA3AptPlayer::localBounds(const RA3AptObject &o, float &x0, float &y0, floa
 	x0 = y0 = x1 = y1 = 0;
 	if (!o.image.empty() || !o.surface.empty())
 	{
-		const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+		float box[4];
+		imageBox(o, box);
+		const float xs[4] = {box[0], box[2], box[2], box[0]}, ys[4] = {box[1], box[1], box[3], box[3]};
 		for (int k = 0; k < 4; ++k)
 		{
 			float px, py;
@@ -1384,9 +1446,10 @@ bool RA3AptPlayer::contains(const Screen *screen, uint32_t character, const RA3A
 {
 	if (object && (!object->image.empty() || !object->surface.empty()))
 	{
+		float b[4];
+		imageBox(*object, b);
 		Rect box;
-		box.x0 = box.y0 = 0;
-		box.x1 = box.y1 = 100;
+		box.x0 = b[0], box.y0 = b[1], box.x1 = b[2], box.y1 = b[3];
 		return inRect(m, box, x, y);
 	}
 	if (!screen || character >= screen->movie.characters.size() || nesting > MAX_NESTING)
@@ -1804,6 +1867,7 @@ void RA3AptPlayer::drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const 
 		{
 			canvas.mask(masks.back().triangles.data(), masks.back().triangles.size(), false);
 			masks.pop_back();
+			popTextClip(canvas);
 		}
 		if (!o.visible || hidden(o))
 			continue;
@@ -1817,6 +1881,7 @@ void RA3AptPlayer::drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const 
 				dumpLine("mask %s:%u depth %d..%d triangles %u", o.screen ? o.screen->name.c_str() : "?", o.character,
 				         depth, o.clipDepth, static_cast<unsigned>(mask.triangles.size() / 3));
 			canvas.mask(mask.triangles.data(), mask.triangles.size(), true);
+			pushTextClip(canvas, mask.triangles);
 			masks.push_back(std::move(mask));
 			continue;
 		}
@@ -1836,15 +1901,54 @@ void RA3AptPlayer::drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const 
 	{
 		canvas.mask(masks.back().triangles.data(), masks.back().triangles.size(), false);
 		masks.pop_back();
+		popTextClip(canvas);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AptPlayer::pushTextClip(RA3AptCanvas &canvas, const std::vector<RA3AptCanvas::Vertex> &triangles)
+{
+	TextClip c;
+	bool any = false;
+	for (const RA3AptCanvas::Vertex &v : triangles)
+		grow(v.x, v.y, c.x0, c.y0, c.x1, c.y1, any);
+	if (!any)
+		c.x0 = c.y0 = c.x1 = c.y1 = 0;
+	if (!m_textClips.empty())
+	{
+		const TextClip &o = m_textClips.back();
+		c.x0 = c.x0 > o.x0 ? c.x0 : o.x0;
+		c.y0 = c.y0 > o.y0 ? c.y0 : o.y0;
+		c.x1 = c.x1 < o.x1 ? c.x1 : o.x1;
+		c.y1 = c.y1 < o.y1 ? c.y1 : o.y1;
+	}
+	if (c.x1 < c.x0)
+		c.x1 = c.x0;
+	if (c.y1 < c.y0)
+		c.y1 = c.y0;
+	m_textClips.push_back(c);
+	canvas.textClip(true, c.x0, c.y0, c.x1, c.y1);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AptPlayer::popTextClip(RA3AptCanvas &canvas)
+{
+	if (!m_textClips.empty())
+		m_textClips.pop_back();
+	if (m_textClips.empty())
+		canvas.textClip(false, 0, 0, 0, 0);
+	else
+		canvas.textClip(true, m_textClips.back().x0, m_textClips.back().y0, m_textClips.back().x1, m_textClips.back().y1);
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Matrix &m, uint32_t color)
 {
+	float box[4];
 	if (!o.image.empty())
 	{
-		drawGameImage(canvas, o.image, m, color);
+		imageBox(o, box);
+		drawGameImage(canvas, o.image, box, m, color);
 		return;
 	}
 	if (!o.surface.empty())
@@ -1852,7 +1956,8 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 		// (R7.6) what the game draws itself: in the box's rectangle on the window
 		float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 		bool any = false;
-		const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+		imageBox(o, box);
+		const float xs[4] = {box[0], box[2], box[2], box[0]}, ys[4] = {box[1], box[1], box[3], box[3]};
 		for (int k = 0; k < 4; ++k)
 		{
 			float px, py;
@@ -1932,10 +2037,13 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			AsciiString font("Arial");
 			const Screen *fs = nullptr;
 			uint32_t fc = 0;
-			if (resolve(screen, ch.font, fs, fc) && fs->movie.characters[fc].type == CHARACTER_FONT && !fs->movie.characters[fc].text.empty())
+			if (object && !object->font.empty())
+				font = object->font.c_str();	// (R7.7) a script's
+			else if (resolve(screen, ch.font, fs, fc) && fs->movie.characters[fc].type == CHARACTER_FONT && !fs->movie.characters[fc].text.empty())
 				font = fs->movie.characters[fc].text.c_str();
-			const float height = ch.height * scaleOf(m);
-			const uint32_t c = multiply(ch.color, color);
+			const float height = (object && object->fontHeight > 0 ? object->fontHeight : ch.height) * scaleOf(m);
+			// (R7.7) a script's colour for it instead of its own
+			const uint32_t c = multiply(object && object->textColor ? object->textColor : ch.color, color);
 			if (m_dumping)
 			{
 				AsciiString a;

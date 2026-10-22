@@ -295,6 +295,9 @@ unsigned long long createBuffer(const void *data, size_t bytes);
 void destroyBuffer(unsigned long long buffer);
 /// a texture from a DDS file in memory (see ddsTexture in RA3Render.cpp for the formats)
 unsigned long long createTexture(const uint8_t *dds, size_t size, const char *name);
+/// (R7.7) the texture of a picture file of the game's (path in its file system: a TGA or DDS file, RefPack or not),
+/// made once; 0 when it cannot be read
+unsigned long long fileTexture(const char *path);
 void destroyTexture(unsigned long long texture);
 
 /// clears a rectangle of the back buffer (colour and depth)

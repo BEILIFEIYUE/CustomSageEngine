@@ -23,7 +23,12 @@
 #include "GameClient/RA3UIData.h"
 
 #include "Common/BuildAssistant.h"
+#include "Common/MultiplayerSettings.h"
+#include "Common/RA3Game.h"
+#include "Common/SageAssetManager.h"
 #include "Common/Energy.h"
+#include "Common/FileSystem.h"
+#include "Common/GlobalData.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -37,7 +42,9 @@
 #include "Common/Upgrade.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -52,12 +59,15 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameNetwork/GameInfo.h"
 
 #include "lua.h"
 #include "lauxlib.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cwchar>
 #include <string>
 #include <vector>
 
@@ -636,6 +646,349 @@ int gExitGame(lua_State *L)
 	return 1;
 }
 
+// --- (R7.7) the front end: what a skirmish can be set up with, and starting one -----------------------
+
+/// a string of an asset ({length, pointer} at off); "" if none
+std::string assetString(const Sage::Asset *a, uint32_t off)
+{
+	if (!a || !a->data || off + 8 > a->size)
+		return std::string();
+	const uint32_t len = a->u32(off);
+	const char *p = static_cast<const char *>(a->pointer(off + 4));
+	if (!p || a->u32(off + 4) + len > a->size)
+		return std::string();
+	return std::string(p, len);
+}
+
+/// the newest version of an asset that has data
+const Sage::Asset *assetNamed(const char *type, const char *name)
+{
+	return TheSageAssetManager ? TheSageAssetManager->find(type, name) : nullptr;
+}
+
+/// the image a faction shows in the skirmish screen (Red Alert 3's PlayerTemplate: +16 FactionIconImageName); "Faction"
+/// before the engine's names of them
+std::string factionImage(const char *ra3Name)
+{
+	std::string image = assetString(assetNamed("PlayerTemplate", ra3Name), 16);
+	return image == "INVALID" ? std::string() : image;
+}
+
+void setUtf8(lua_State *L, const char *key, const UnicodeString &text)
+{
+	AsciiString a;
+	a.translate(text);
+	setString(L, key, a.str());
+}
+
+/// a map's short name (its file's, without .map)
+std::string mapShortName(const AsciiString &file)
+{
+	const std::string path = file.str();
+	const size_t slash = path.find_last_of("\\/");
+	std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+	if (name.size() > 4 && _stricmp(name.c_str() + name.size() - 4, ".map") == 0)
+		name.resize(name.size() - 4);
+	return name;
+}
+
+/// a map's name as the game shows it: its name tag, else Red Alert 3's MAP:<short name>, else its file's name
+UnicodeString mapTitle(const AsciiString &file, const MapMetaData &md)
+{
+	Bool exists = FALSE;
+	if (TheGameText)
+	{
+		if (md.m_nameLookupTag.isNotEmpty())
+		{
+			const UnicodeString t = TheGameText->fetch(md.m_nameLookupTag, &exists);
+			if (exists)
+				return t;
+		}
+		AsciiString key;
+		key.format("MAP:%s", mapShortName(file).c_str());
+		const UnicodeString t = TheGameText->fetch(key, &exists);
+		if (exists)
+			return t;
+	}
+	UnicodeString t;
+	t.translate(AsciiString(mapShortName(file).c_str()));
+	return t;
+}
+
+int gMaps(lua_State *L)
+{
+	// the multiplayer maps of the map cache: { file, name, title, players, official, preview, starts = { { x, y }, ...
+	// } } (starts: the start positions on the preview, 0..1 from its top left), fewer players first, then by title.
+	// (Red Alert 3's own campaign and tutorial maps have start positions too: of its official maps only the
+	// multiplayer ones, map_mp_*)
+	lua_newtable(L);
+	if (!TheMapCache)
+		return 1;
+	TheMapCache->updateCache();
+	std::vector<std::pair<const MapCache::value_type *, UnicodeString>> maps;
+	for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
+	{
+		const MapMetaData &md = it->second;
+		if (!md.m_isMultiplayer || md.m_numPlayers < 2 || !md.m_doesExist)
+			continue;
+		if (TheGlobalData->m_ra3Only && md.m_isOfficial && _strnicmp(mapShortName(it->first).c_str(), "map_mp", 6) != 0)
+			continue;
+		maps.push_back(std::make_pair(&*it, mapTitle(it->first, md)));
+	}
+	std::stable_sort(maps.begin(), maps.end(), [](const std::pair<const MapCache::value_type *, UnicodeString> &a,
+	                                               const std::pair<const MapCache::value_type *, UnicodeString> &b)
+	{
+		if (a.first->second.m_numPlayers != b.first->second.m_numPlayers)
+			return a.first->second.m_numPlayers < b.first->second.m_numPlayers;
+		return _wcsicmp(a.second.str(), b.second.str()) < 0;
+	});
+	lua_Integer n = 0;
+	for (const auto &entry : maps)
+	{
+		const MapCache::value_type *kv = entry.first;
+		const MapMetaData &md = kv->second;
+		lua_createtable(L, 0, 8);
+		setString(L, "file", kv->first.str());
+		const std::string path = kv->first.str();
+		const size_t slash = path.find_last_of("\\/");
+		const std::string shortName = mapShortName(kv->first);
+		setString(L, "name", shortName.c_str());
+		setUtf8(L, "title", entry.second);
+		setInteger(L, "players", md.m_numPlayers);
+		setBool(L, "official", md.m_isOfficial != FALSE);
+		// its picture: <map>_art.tga (Red Alert 3's), else <map>.tga (its radar's)
+		const std::string dir = slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
+		std::string preview = dir + shortName + "_art.tga";
+		if (TheFileSystem && !TheFileSystem->doesFileExist(preview.c_str()))
+			preview = dir + shortName + ".tga";
+		setString(L, "preview", preview.c_str());
+		// the start positions (Player_1_Start ..): on the map's extent, y down
+		lua_createtable(L, md.m_numPlayers, 0);
+		const float w = md.m_extent.hi.x - md.m_extent.lo.x, h = md.m_extent.hi.y - md.m_extent.lo.y;
+		for (Int i = 1; i <= md.m_numPlayers; ++i)
+		{
+			AsciiString wp;
+			wp.format("Player_%d_Start", i);
+			WaypointMap::const_iterator at = md.m_waypoints.find(wp);
+			lua_createtable(L, 0, 2);
+			if (at != md.m_waypoints.end() && w > 0 && h > 0)
+			{
+				setNumber(L, "x", (at->second.x - md.m_extent.lo.x) / w);
+				setNumber(L, "y", 1.0 - (at->second.y - md.m_extent.lo.y) / h);
+			}
+			lua_rawseti(L, -2, i);
+		}
+		lua_setfield(L, -2, "starts");
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gFactions(lua_State *L)
+{
+	// the factions a player can play: { template (the index for startSkirmish), name, side, label, image }; then the
+	// random one (template -1) and the observer (template -2), when there are images for them
+	lua_newtable(L);
+	if (!ThePlayerTemplateStore)
+		return 1;
+	lua_Integer n = 0;
+	for (Int i = 0; i < ThePlayerTemplateStore->getPlayerTemplateCount(); ++i)
+	{
+		const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate(i);
+		if (!pt || !pt->isPlayableSide() || pt->isObserver())
+			continue;
+		const AsciiString name = pt->getName();
+		lua_createtable(L, 0, 5);
+		setInteger(L, "template", i);
+		setString(L, "name", name.str());
+		setString(L, "side", pt->getSide().str());
+		setUtf8(L, "label", pt->getDisplayName());
+		const std::string image = factionImage(name.startsWith("Faction") ? name.str() + 7 : name.str());
+		if (!image.empty())
+			setString(L, "image", image.c_str());
+		lua_rawseti(L, -2, ++n);
+	}
+	struct Special
+	{
+		Int index;
+		const char *name;
+		const char *label;
+	};
+	const Special specials[] = {{PLAYERTEMPLATE_RANDOM, "Random", "GUI:RandomSide"},
+	                            {PLAYERTEMPLATE_OBSERVER, "Observer", "INI:FactionObserver"}};
+	for (const Special &sp : specials)
+	{
+		lua_createtable(L, 0, 5);
+		setInteger(L, "template", sp.index);
+		setString(L, "name", sp.name);
+		Bool exists = FALSE;
+		const UnicodeString label = TheGameText ? TheGameText->fetch(sp.label, &exists) : UnicodeString();
+		if (exists)
+			setUtf8(L, "label", label);
+		const std::string image = factionImage(sp.name);
+		if (!image.empty())
+			setString(L, "image", image.c_str());
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gColors(lua_State *L)
+{
+	// the players' colours: { color (0xRRGGBB), label }, in their order (the index for startSkirmish: from 0)
+	lua_newtable(L);
+	if (!TheMultiplayerSettings)
+		return 1;
+	for (Int i = 0; i < TheMultiplayerSettings->getNumColors(); ++i)
+	{
+		const MultiplayerColorDefinition *c = TheMultiplayerSettings->getColor(i);
+		if (!c)
+			continue;
+		lua_createtable(L, 0, 2);
+		setInteger(L, "color", static_cast<lua_Integer>(c->getColor() & 0x00ffffffu));
+		setUtf8(L, "label", c->getDisplayName());
+		lua_rawseti(L, -2, i + 1);
+	}
+	return 1;
+}
+
+int gPersonalities(lua_State *L)
+{
+	// Red Alert 3's skirmish AI personalities (AIPersonalityDefinition: +12 PersonalityUIName, +236 Side, a list of
+	// PlayerTemplate references, +508 SkirmishPersonality): { name, label (a string key), sides = { "Allies", ... } (none:
+	// any faction, the random ones) }, by name
+	lua_newtable(L);
+	if (!TheSageAssetManager)
+		return 1;
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	const uint32_t type = Sage::hash("AIPersonalityDefinition");
+	std::vector<const Sage::Asset *> found;
+	for (const Sage::Asset *listed : db.all(type))
+	{
+		const Sage::Asset *a = db.find(listed->typeId, listed->instanceId);
+		if (a && a->data && a->size >= 512 && a->data[508])
+			found.push_back(a);
+	}
+	std::sort(found.begin(), found.end(), [](const Sage::Asset *a, const Sage::Asset *b) { return strcmp(a->instanceName(), b->instanceName()) < 0; });
+	lua_Integer n = 0;
+	for (const Sage::Asset *a : found)
+	{
+		lua_createtable(L, 0, 3);
+		setString(L, "name", a->instanceName());
+		setString(L, "label", assetString(a, 12).c_str());
+		lua_newtable(L);
+		const uint32_t count = a->u32(236), at = a->u32(240);
+		lua_Integer k = 0;
+		for (uint32_t i = 0; i < count && at && at + 4 * (i + 1) <= a->size; ++i)
+			if (const Sage::Asset *side = a->reference(at + 4 * i))
+				if (strcmp(side->instanceName(), "Null") != 0)
+				{
+					lua_pushstring(L, side->instanceName());
+					lua_rawseti(L, -2, ++k);
+				}
+		lua_setfield(L, -2, "sides");
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gSkirmishRules(lua_State *L)
+{
+	// the starting money a skirmish can have (Red Alert 3's MpGameRules SkirmishStartCash: +8 LoCash, +12 HiCash, +16
+	// ChoiceStepAmount, +20 DefaultChoiceIndex, from 1): { money = { amount, ... }, defaultMoney }
+	lua_createtable(L, 0, 2);
+	lua_newtable(L);
+	lua_Integer n = 0, chosen = 0;
+	const Sage::Asset *rules = assetNamed("MpGameRules", "TheMpGameRules");
+	if (rules && rules->data && rules->size >= 24)
+	{
+		const Int lo = static_cast<Int>(rules->u32(8)), hi = static_cast<Int>(rules->u32(12));
+		const Int step = static_cast<Int>(rules->u32(16)), index = static_cast<Int>(rules->u32(20));
+		for (Int v = lo; step > 0 && v <= hi && n < 64; v += step)
+		{
+			lua_pushinteger(L, v);
+			lua_rawseti(L, -2, ++n);
+			if (n == index)
+				chosen = v;
+		}
+	}
+	if (n == 0 && TheMultiplayerSettings)
+		for (const Money &m : TheMultiplayerSettings->getStartingMoneyList())
+		{
+			lua_pushinteger(L, m.countMoney());
+			lua_rawseti(L, -2, ++n);
+		}
+	lua_setfield(L, -2, "money");
+	if (!chosen && TheMultiplayerSettings)
+		chosen = TheMultiplayerSettings->getDefaultStartingMoney().countMoney();
+	setInteger(L, "defaultMoney", chosen);
+	return 1;
+}
+
+int gStartSkirmish(lua_State *L)
+{
+	// game.startSkirmish{ map, money, slots = { { state = "player"|"easy"|"medium"|"hard"|"brutal"|"closed", faction,
+	// color, team, position, personality }, ... } } -> true, or false and why
+	luaL_checktype(L, 1, LUA_TTABLE);
+	lua_getfield(L, 1, "map");
+	const std::string map = luaL_optstring(L, -1, "");
+	lua_pop(L, 1);
+	lua_getfield(L, 1, "money");
+	const lua_Integer money = luaL_optinteger(L, -1, 10000);
+	lua_pop(L, 1);
+	std::vector<RA3Game::SkirmishSlot> slots;
+	lua_getfield(L, 1, "slots");
+	if (lua_istable(L, -1))
+		for (lua_Integer i = 1; i <= MAX_SLOTS; ++i)
+		{
+			if (lua_rawgeti(L, -1, i) != LUA_TTABLE)
+			{
+				lua_pop(L, 1);
+				break;
+			}
+			RA3Game::SkirmishSlot s;
+			lua_getfield(L, -1, "state");
+			const std::string state = luaL_optstring(L, -1, "closed");
+			lua_pop(L, 1);
+			if (state == "player")
+				s.state = SLOT_PLAYER;
+			else if (state == "easy")
+				s.state = SLOT_EASY_AI;
+			else if (state == "medium")
+				s.state = SLOT_MED_AI;
+			else if (state == "hard" || state == "brutal")
+				s.state = SLOT_BRUTAL_AI;
+			else
+				s.state = SLOT_CLOSED;
+			if (s.state != SLOT_PLAYER && s.state != SLOT_CLOSED)
+				strncpy(s.difficulty, state.c_str(), sizeof(s.difficulty) - 1);
+			auto integer = [L](const char *key, int fallback)
+			{
+				lua_getfield(L, -1, key);
+				const int v = static_cast<int>(luaL_optinteger(L, -1, fallback));
+				lua_pop(L, 1);
+				return v;
+			};
+			s.faction = integer("faction", PLAYERTEMPLATE_RANDOM);
+			s.color = integer("color", -1);
+			s.team = integer("team", -1);
+			s.position = integer("position", -1);
+			lua_getfield(L, -1, "personality");
+			if (const char *p = lua_tostring(L, -1))
+				strncpy(s.personality, p, sizeof(s.personality) - 1);
+			lua_pop(L, 1);
+			slots.push_back(s);
+			lua_pop(L, 1);
+		}
+	lua_pop(L, 1);
+	AsciiString why;
+	if (!RA3Game::startSkirmish(map.c_str(), static_cast<unsigned>(money > 0 ? money : 0), slots.data(),
+	                            static_cast<int>(slots.size()), why))
+		return fail(L, why.str());
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 int gTimers(lua_State *L)
 {
 	// (R7.6) the countdowns shown to all (the interface's timers): the powers of every built object that have one
@@ -1155,6 +1508,12 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"mode", gMode},
 	{"launch", gLaunch},
 	{"exitGame", gExitGame},
+	{"maps", gMaps},
+	{"factions", gFactions},
+	{"colors", gColors},
+	{"personalities", gPersonalities},
+	{"skirmishRules", gSkirmishRules},
+	{"startSkirmish", gStartSkirmish},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

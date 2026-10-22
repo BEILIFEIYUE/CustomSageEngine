@@ -102,6 +102,12 @@ public:
 	                  float x1, float y1, unsigned align, bool wrap, unsigned style) = 0;
 	/// (R7.6) what the game draws itself (a rendering surface: "radar") in a rectangle of the window
 	virtual void surface(const std::string &name, float x0, float y0, float x1, float y1) {}
+	/// (R7.7) triangles of a picture file of the game's (a TGA or DDS file in its archives, RefPack or not; u, v: 0..1),
+	/// its colour times the vertices'
+	virtual void fileTriangles(const Vertex *vertices, size_t count, const std::string &file) {}
+	/// (R7.7) the texts drawn from now on keep inside a rectangle of the window (masks: the text renderer has no
+	/// stencil); on false, anywhere
+	virtual void textClip(bool on, float x0, float y0, float x1, float y1) {}
 	/// (R7.7) what is drawn until endLayer goes into a picture of the window's size instead (a clip placed in 3D: drawn
 	/// flat, then put in the window in perspective); false if the device cannot (it is then drawn as it is)
 	virtual bool beginLayer() { return false; }
@@ -155,6 +161,7 @@ struct RA3AptObject
 	uint32_t buttonStates = Sage::Apt::BUTTON_UP;	///< a button: the records it shows
 	bool visible = true;
 	bool textSet = false;						///< an edit text: text replaces its initial text
+	bool textOutlined = false;					///< (R7.7) ... drawn outlined (a script's text ended with "&Outline")
 	UnicodeString text;
 
 	// (R7.4) what scripts see of it
@@ -176,6 +183,12 @@ struct RA3AptObject
 	float xrotation = 0, yrotation = 0, z = 0;	///< (R7.7) placed in 3D (degrees about its x and y axes, depth: APT's
 												///< _xrotation, _yrotation, _z), seen in perspective
 	bool in3D() const { return xrotation != 0 || yrotation != 0 || z != 0; }
+	bool imageFits = false;						///< (R7.7) its image fills what is in it (its rectangle) instead of its
+												///< 100 x 100 box (the game's custom renders: RenderImage, ColorSwatch,
+												///< MapPreview, as their construct events name them)
+	uint32_t textColor = 0;						///< (R7.7) an edit text's colour instead of its own (ARGB; 0: its own)
+	std::string font;							///< (R7.7) an edit text's font instead of its own ("": its own)
+	float fontHeight = 0;						///< (R7.7) ... and its height (0: its own)
 
 	RA3AptObject() = default;
 	RA3AptObject(RA3AptObject &&o) noexcept;
@@ -359,6 +372,15 @@ private:
 		int32_t clipDepth = 0;
 		std::vector<RA3AptCanvas::Vertex> triangles;
 	};
+	/// (R7.7) texts are drawn by the device's text renderer, without the masks' stencil: they keep inside the masks'
+	/// rectangles (the masks over what is drawn now, their bounding boxes in the window intersected)
+	struct TextClip
+	{
+		float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+	};
+	std::vector<TextClip> m_textClips;
+	void pushTextClip(RA3AptCanvas &canvas, const std::vector<RA3AptCanvas::Vertex> &triangles);
+	void popTextClip(RA3AptCanvas &canvas);
 	/// what is under a point
 	struct Hit
 	{
@@ -400,16 +422,24 @@ private:
 	/// the texture an image character of a screen is in, nullptr if none
 	const Sage::Asset *imageTexture(const Sage::Apt::Screen *screen, uint32_t image);
 
-	/// (R7.6) an image of the game's (PackedTextureImage): its texture and where in it
+	/// (R7.6) an image of the game's (PackedTextureImage; R7.7: OnDemandTextureImage, "file:<path>" a picture file of
+	/// the game's, "color:RRGGBB" a solid colour): its texture and where in it
 	struct GameImage
 	{
 		const Sage::Asset *texture = nullptr;
+		std::string file;							///< (R7.7) a picture file (u, v: 0..1)
+		uint32_t solid = 0;							///< (R7.7) a solid colour (ARGB)
 		float left = 0, top = 0, width = 0, height = 0;
+		bool valid() const { return texture || !file.empty() || solid; }
 	};
 	const GameImage *gameImage(const std::string &name);
-	/// draws it in the 100 x 100 box of an object's coordinates
-	void drawGameImage(RA3AptCanvas &canvas, const std::string &name, const Sage::Apt::Matrix &m, uint32_t color);
-	std::map<std::string, GameImage> m_gameImages;	///< (texture nullptr: none)
+	/// draws it in a rectangle of an object's coordinates
+	void drawGameImage(RA3AptCanvas &canvas, const std::string &name, const float box[4], const Sage::Apt::Matrix &m,
+	                   uint32_t color);
+	/// (R7.7) the rectangle an object's image or surface fills, in its own coordinates (x0, y0, x1, y1): its 100 x 100
+	/// box, or what is in it (imageFits)
+	void imageBox(const RA3AptObject &o, float box[4]);
+	std::map<std::string, GameImage> m_gameImages;	///< (none: !valid())
 
 	/// the mouse: what is under a point of the window
 	Hit hitAt(float x, float y);

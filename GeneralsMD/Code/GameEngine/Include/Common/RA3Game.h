@@ -60,6 +60,24 @@ void importObjects();
 void importCommands(bool all = false);
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
+
+/// (R7.7) a slot of a skirmish set up in the front end (GameClient/RA3GameAPI.h: game.startSkirmish)
+struct SkirmishSlot
+{
+	int state = 1;					///< SlotState: SLOT_PLAYER (the local player: the first slot), an AI's, SLOT_CLOSED
+	int faction = -1;				///< a player template's index (-1 random, -2 an observer)
+	int color = -1;					///< a multiplayer colour's index (-1 random)
+	int team = -1;					///< -1 none, 0..
+	int position = -1;				///< a start position (0..), -1 random
+	char difficulty[16] = {};		///< an AI's: Red Alert 3's difficulty ("easy", "medium", "hard", "brutal"; R8)
+	char personality[64] = {};		///< an AI's: an AIPersonalityDefinition ("" the faction's own; R8)
+};
+/// starts a skirmish on a map (its map cache name, or its short name: "map_mp_2_feasel1") with these slots and starting
+/// money, as the skirmish screen does (MSG_NEW_GAME); false and why if it cannot
+bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why);
+/// (R8) the difficulty and personality the front end chose for a slot's AI ("": none)
+const char *skirmishAIDifficulty(int slot);
+const char *skirmishAIPersonality(int slot);
 /// GameLogic::startNewGame, before the map is read: in Red Alert 3 mode the map's own assets
 /// (streams) are loaded
 void loadMapAssets(const AsciiString &mapName);

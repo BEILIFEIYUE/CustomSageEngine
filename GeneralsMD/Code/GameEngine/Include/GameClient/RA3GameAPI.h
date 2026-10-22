@@ -62,6 +62,14 @@
 //   game.paused() -> bool
 //   game.mode() -> "shell" (no game: the front end), "loading", "game"   (R7.7)
 //   game.launch() -> { scenario, skirmish (a map), replay, map, headless }: how the game was started (R7.7)
+//   game.maps() -> { { file, name, title, players, official, preview (its picture's file), starts = { { x, y }, ... }
+//                    (the start positions on the picture, 0..1 from its top left) }, ... }  the multiplayer maps (R7.7)
+//   game.factions() -> { { template, name, side, label, image }, ... }  the playable factions, then random (template -1)
+//                    and the observer (-2): the skirmish screen's (R7.7)
+//   game.colors() -> { { color (0xRRGGBB), label }, ... }  the players' colours (index - 1: startSkirmish's) (R7.7)
+//   game.personalities() -> { { name, label (a string key), sides = { "Allies", ... } }, ... }  the skirmish AI's
+//                    commanders (R7.7)
+//   game.skirmishRules() -> { money = { amount, ... }, defaultMoney }  (R7.7)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
@@ -81,6 +89,9 @@
 //   game.select({ ids })  game.move(x, y)  game.attackMove(x, y)  game.attack(target)  game.stop()  game.enter(target)
 //   game.evacuate()     (the orders are for what game.select chose)
 //   game.exitGame()     (R7.7) leaves the game for the front end (the pause menu's "quit")
+//   game.startSkirmish{ map (file or name), money, slots = { { state = "player"|"easy"|"medium"|"hard"|"brutal"|
+//                       "closed", faction (template), color (from 0; -1 random), team (from 0; -1 none), position
+//                       (from 0; -1 random), personality }, ... } }   (R7.7) a skirmish starts (Common/RA3Game.h)
 // ---------------------------------------------------------------------------
 
 #pragma once

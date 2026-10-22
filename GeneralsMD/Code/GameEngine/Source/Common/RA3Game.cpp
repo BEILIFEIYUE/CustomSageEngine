@@ -55,6 +55,7 @@
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
+#include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
@@ -3359,6 +3360,9 @@ void RA3Game::importGameData()
 		fprintf(stderr, "%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
 		return;
 	}
+	// (R7.7) 12 players need 12 colours: after Red Alert 3's own seven
+	if (TheMultiplayerSettings)
+		TheMultiplayerSettings->addExtraPlayerColors();
 	g_startingBuildings = gd.startingBuildings;
 	g_spellBooks = gd.spellBooks;
 	unsigned protocols = 0;
@@ -3638,16 +3642,16 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	}
 }
 
-void RA3Game::startSkirmish()
+namespace
 {
-	if (!TheGlobalData || TheGlobalData->m_ra3Skirmish.isEmpty())
-		return;
-	AsciiString map = TheGlobalData->m_ra3Skirmish;
+/// a map of the map cache by its name there or its short name ("map_mp_2_feasel1" finds
+/// data\maps\official\map_mp_2_feasel1\map_mp_2_feasel1.map); map becomes its name there
+const MapMetaData *findSkirmishMap(AsciiString &map)
+{
 	map.toLower();
 	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(map) : nullptr;
 	if (!md && TheMapCache)
 	{
-		// a short name: "map_mp_2_feasel1" finds data\maps\official\map_mp_2_feasel1\map_mp_2_feasel1.map
 		AsciiString ending;
 		ending.format("\\%s.map", map.str());
 		for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
@@ -3658,6 +3662,18 @@ void RA3Game::startSkirmish()
 				break;
 			}
 	}
+	return md;
+}
+
+AsciiString g_aiDifficulty[MAX_SLOTS], g_aiPersonality[MAX_SLOTS];	///< (R7.7) the front end's, for R8
+} // namespace
+
+void RA3Game::startSkirmish()
+{
+	if (!TheGlobalData || TheGlobalData->m_ra3Skirmish.isEmpty())
+		return;
+	AsciiString map = TheGlobalData->m_ra3Skirmish;
+	const MapMetaData *md = findSkirmishMap(map);
 	if (!md)
 	{
 		say("-ra3skirmish: map %s not found (%u maps known)", map.str(), TheMapCache ? (unsigned)TheMapCache->size() : 0u);
@@ -3724,6 +3740,126 @@ void RA3Game::startSkirmish()
 	if (!TheGlobalData->m_noFpsLimit)
 		msg->appendIntegerArgument(30);
 	say("starting a skirmish on %s", map.str());
+}
+
+bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why)
+{
+	// (R7.7) the front end's skirmish screen: as the original's %StartGame, the game it set up starts
+	AsciiString map = mapName ? mapName : "";
+	const MapMetaData *md = findSkirmishMap(map);
+	if (!md)
+	{
+		why.format("no map %s", mapName ? mapName : "");
+		return false;
+	}
+	if (!TheGameLogic || TheGameLogic->isInGame() || !TheMessageStream)
+	{
+		why = "a game is going on";
+		return false;
+	}
+	if (count < 2 || count > MAX_SLOTS || !slots || slots[0].state != SLOT_PLAYER)
+	{
+		why = "the local player plays the first slot";
+		return false;
+	}
+	Int playing = 0;
+	for (Int i = 0; i < count; ++i)
+	{
+		if (slots[i].state == SLOT_CLOSED || slots[i].state == SLOT_OPEN)
+			continue;
+		if (i > 0 && slots[i].state == SLOT_PLAYER)
+		{
+			why = "one player only";
+			return false;
+		}
+		if (slots[i].position >= md->m_numPlayers)
+		{
+			why.format("slot %d: the map has %d start positions", i + 1, md->m_numPlayers);
+			return false;
+		}
+		if (slots[i].faction != PLAYERTEMPLATE_OBSERVER)
+			++playing;
+	}
+	if (playing < 2 || playing > md->m_numPlayers)
+	{
+		why.format("%d players on a map for %d", playing, md->m_numPlayers);
+		return false;
+	}
+	if (!TheSkirmishGameInfo)
+		TheSkirmishGameInfo = NEW SkirmishGameInfo;
+	TheSkirmishGameInfo->init();
+	TheSkirmishGameInfo->clearSlotList();
+	TheSkirmishGameInfo->reset();
+	TheSkirmishGameInfo->setLocalIP(TheSkirmishGameInfo->getSlot(0)->getIP());
+	TheSkirmishGameInfo->enterGame();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		GameSlot slot;
+		g_aiDifficulty[i].clear();
+		g_aiPersonality[i].clear();
+		if (i >= count || slots[i].state == SLOT_CLOSED || slots[i].state == SLOT_OPEN)
+		{
+			slot.setState(SLOT_CLOSED);
+			TheSkirmishGameInfo->setSlot(i, slot);
+			continue;
+		}
+		const SkirmishSlot &s = slots[i];
+		if (s.state == SLOT_PLAYER)
+		{
+			slot.setName(UnicodeString(L"Player"));
+			slot.setState(SLOT_PLAYER, UnicodeString(L"Player"));
+		}
+		else
+		{
+			slot.setState(static_cast<SlotState>(s.state));
+			// (Red Alert 3's four levels: the name the game shows; the engine's AI has three, R8 its own)
+			AsciiString key;
+			key.format("GUI:%sAI", s.difficulty);
+			Bool exists = FALSE;
+			const UnicodeString name = TheGameText ? TheGameText->fetch(key, &exists) : UnicodeString();
+			if (exists)
+				slot.setName(name);
+			g_aiDifficulty[i] = s.difficulty;
+			g_aiPersonality[i] = s.personality;
+		}
+		slot.setPlayerTemplate(s.faction);
+		slot.setColor(s.color);
+		slot.setTeamNumber(s.team);
+		slot.setStartPos(s.faction == PLAYERTEMPLATE_OBSERVER ? -1 : s.position);
+		TheSkirmishGameInfo->setSlot(i, slot);
+	}
+	Money cash;
+	cash.init();
+	cash.deposit(money, FALSE, FALSE);
+	TheSkirmishGameInfo->setStartingCash(cash);
+	TheSkirmishGameInfo->setMap(map);
+	TheSkirmishGameInfo->setMapCRC(md->m_CRC);
+	TheSkirmishGameInfo->setMapSize(md->m_filesize);
+	TheSkirmishGameInfo->setSeed(GetTickCount());
+	TheSkirmishGameInfo->startGame(0);
+
+	TheWritableGlobalData->m_mapName = map;
+	TheWritableGlobalData->m_shellMapOn = FALSE;
+	TheWritableGlobalData->m_playIntro = FALSE;
+	InitRandom(TheSkirmishGameInfo->getSeed());
+	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
+	msg->appendIntegerArgument(GAME_SKIRMISH);
+	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
+	msg->appendIntegerArgument(0);
+	if (!TheGlobalData->m_noFpsLimit)
+		msg->appendIntegerArgument(30);
+	say("starting a skirmish on %s from the front end: %d players, %u to start with", map.str(), playing, money);
+	return true;
+}
+
+const char *RA3Game::skirmishAIDifficulty(int slot)
+{
+	return slot >= 0 && slot < MAX_SLOTS ? g_aiDifficulty[slot].str() : "";
+}
+
+const char *RA3Game::skirmishAIPersonality(int slot)
+{
+	return slot >= 0 && slot < MAX_SLOTS ? g_aiPersonality[slot].str() : "";
 }
 
 namespace

@@ -731,9 +731,95 @@ VK8_Texture texture(const Sage::Asset *a)
 	VK8_Texture tex = 0;
 	if (Sage::textureDDS(*a, dds, size))
 		tex = ddsTexture(dds, size, a->name);
+	else if (a->typeId == Sage::hash("OnDemandTexture") && TheSageAssetManager)
+	{
+		// (R7.7) an interface picture loaded when wanted (OnDemandTexture: its DDS file is in a cdata file)
+		std::vector<uint8_t> file;
+		std::string error;
+		if (Sage::onDemandTextureDDS(*a, TheSageAssetManager->files(), file, error))
+			tex = ddsTexture(file.data(), static_cast<uint32_t>(file.size()), a->name);
+		else
+			say("texture %s: %s", a->name, error.c_str());
+	}
 	else
 		say("texture %s: no DDS", a->name);
 	g_textures[a] = tex;
+	return tex;
+}
+
+/// (R7.7) a texture from a TGA file in memory: true colour (types 2 and 10, RLE), 16 (A1R5G5B5), 24 or 32 bits; 0 when
+/// it cannot be read
+VK8_Texture tgaTexture(const uint8_t *tga, size_t size, const char *what)
+{
+	if (size < 18)
+		return 0;
+	const unsigned idLength = tga[0], type = tga[2], bits = tga[16], descriptor = tga[17];
+	const unsigned width = tga[12] | (tga[13] << 8), height = tga[14] | (tga[15] << 8);
+	const unsigned bytes = bits / 8;
+	if ((type != 2 && type != 10) || (bytes != 2 && bytes != 3 && bytes != 4) || !width || !height || tga[1] != 0)
+	{
+		say("picture %s: not a true colour TGA (type %u, %u bits)", what, type, bits);
+		return 0;
+	}
+	const size_t pixels = (size_t)width * height;
+	std::vector<uint8_t> raw(pixels * bytes);
+	size_t at = 18 + idLength, out = 0;
+	if (type == 2)
+	{
+		if (at + raw.size() > size)
+			return 0;
+		memcpy(raw.data(), tga + at, raw.size());
+	}
+	else
+		while (out < raw.size() && at < size)
+		{
+			const unsigned c = tga[at++];
+			const size_t n = (c & 0x7f) + 1;
+			if (c & 0x80)
+			{
+				if (at + bytes > size)
+					break;
+				for (size_t k = 0; k < n && out + bytes <= raw.size(); ++k, out += bytes)
+					memcpy(raw.data() + out, tga + at, bytes);
+				at += bytes;
+			}
+			else
+			{
+				const size_t run = n * bytes;
+				if (at + run > size || out + run > raw.size())
+					break;
+				memcpy(raw.data() + out, tga + at, run);
+				at += run;
+				out += run;
+			}
+		}
+	// B, G, R, A rows from the top (a TGA's rows go up unless its descriptor says otherwise)
+	std::vector<uint8_t> px(pixels * 4);
+	const bool topDown = (descriptor & 0x20) != 0;
+	for (unsigned y = 0; y < height; ++y)
+	{
+		const uint8_t *row = raw.data() + (size_t)(topDown ? y : height - 1 - y) * width * bytes;
+		uint8_t *dst = px.data() + (size_t)y * width * 4;
+		for (unsigned x = 0; x < width; ++x)
+		{
+			if (bytes == 2)
+			{
+				const unsigned v = row[x * 2] | (row[x * 2 + 1] << 8);
+				dst[x * 4 + 0] = static_cast<uint8_t>((v & 31) * 255 / 31);
+				dst[x * 4 + 1] = static_cast<uint8_t>(((v >> 5) & 31) * 255 / 31);
+				dst[x * 4 + 2] = static_cast<uint8_t>(((v >> 10) & 31) * 255 / 31);
+				dst[x * 4 + 3] = (descriptor & 15) ? ((v & 0x8000) ? 255 : 0) : 255;
+				continue;
+			}
+			dst[x * 4 + 0] = row[x * bytes + 0];
+			dst[x * 4 + 1] = row[x * bytes + 1];
+			dst[x * 4 + 2] = row[x * bytes + 2];
+			dst[x * 4 + 3] = bytes == 4 ? row[x * bytes + 3] : 255;
+		}
+	}
+	const VK8_Texture tex = g_api->CreateTexture(width, height, 1, VK8_TEXFMT_BGRA8);
+	if (tex)
+		g_api->UploadTexture(tex, 0, px.data(), px.size());
 	return tex;
 }
 
@@ -1628,6 +1714,39 @@ void destroyBuffer(unsigned long long buffer)
 {
 	if (g_api && buffer)
 		g_api->DestroyBuffer(buffer);
+}
+
+unsigned long long fileTexture(const char *path)
+{
+	if (!ready() || !path || !*path)
+		return 0;
+	static std::map<std::string, VK8_Texture> made;
+	const std::map<std::string, VK8_Texture>::const_iterator it = made.find(path);
+	if (it != made.end())
+		return it->second;
+	VK8_Texture tex = 0;
+	std::vector<uint8_t> file;
+	const bool found = TheSageAssetManager && TheSageAssetManager->files().read(path, file) && !file.empty();
+	if (found)
+	{
+		std::string error;
+		if (Sage::isRefPack(file.data(), file.size()))
+		{
+			std::vector<uint8_t> plain;
+			if (Sage::refPackDecompress(file.data(), file.size(), plain, error))
+				file.swap(plain);
+			else
+				file.clear();
+		}
+		if (file.size() >= 4 && memcmp(file.data(), "DDS ", 4) == 0)
+			tex = ddsTexture(file.data(), static_cast<uint32_t>(file.size()), path);
+		else if (!file.empty())
+			tex = tgaTexture(file.data(), file.size(), path);
+	}
+	if (!tex)
+		say("picture %s: %s", path, found ? "not loaded (its format)" : "not found");
+	made[path] = tex;
+	return tex;
 }
 
 unsigned long long createTexture(const uint8_t *dds, size_t size, const char *name)

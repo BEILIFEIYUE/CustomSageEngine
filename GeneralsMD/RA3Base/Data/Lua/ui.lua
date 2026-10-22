@@ -29,7 +29,12 @@
 --   obj:params() -> { name = value } (R7.7: what its placement's construct event gives it, as strings: a component's
 --   m_label, m_width, ...; a RenderImage clip's _imageMap, which it then shows by itself)
 --   obj.image = "<PackedTextureImage>" (R7.6): that image of the game's drawn in its 100 x 100 box instead of what is in
---   it (RenderImage clips); nil: what is in it again
+--   it (RenderImage clips); nil: what is in it again. (R7.7) Also an OnDemandTextureImage, "file:<path>" (a picture
+--   file of the game's: TGA or DDS, a map's preview) and "color:RRGGBB" (a solid colour: a player's colour swatch).
+--   obj.imageFits (R7.7): the image fills what is in it (its rectangle) instead of the 100 x 100 box: the game's custom
+--   renders (a construct event's _type: RenderImage, ColorSwatch, MapPreview) do by themselves
+--   obj.textColor = 0xRRGGBB, obj.font = "Lucida Sans", obj.fontHeight = 16 (R7.7): a text field's colour, font and
+--   height instead of its own (nil: its own again); a text ending with "&Outline" is drawn outlined
 --   obj.surface = "radar" (R7.6): what the game draws itself in its 100 x 100 box instead of what is in it (a
 --   RenderingSurface: "radar" the radar); nil: what is in it again
 --   obj.xrotation, obj.yrotation, obj.z (R7.7): placed in 3D (APT's _xrotation, _yrotation, _z): turned about its x,
@@ -42,6 +47,8 @@
 --   Flash; buttons always do. The wheel goes to the innermost movie clip under the mouse that listens to it.
 --
 -- Time: ui.after(ms, fn) -> id    ui.every(ms, fn) -> id    ui.cancel(id)    ui.time() -> ms
+-- ui.watchPress(fn) -> id (R7.7): fn(obj) after each press of the left button (obj: what was under the mouse);
+--   ui.cancel(id) stops it
 -- Strings and sounds: ui.string("$Key" or "Category:Key") -> text or nil    ui.sound(name) -> whether it played
 -- ui.quit(): the game ends (as the main menu's quit button does)
 -- Input (the game's, or a script's own clicks): ui.input.move(x, y)  ui.input.press()  ui.input.release()
@@ -226,8 +233,23 @@ function ui.every(ms, fn)
 	return addTimer(ms, true, fn)
 end
 
+local pressWatchers = {}	-- ui.watchPress: [id] = fn
+
 function ui.cancel(id)
 	timers[id] = nil
+	pressWatchers[id] = nil
+end
+
+-- (R7.7) fn(obj) is called after each press of the left button (obj: what was under the mouse, or nil), until
+-- ui.cancel(id): a drop-down list closes when the mouse presses elsewhere
+function ui.watchPress(fn)
+	if type(fn) ~= "function" then
+		error("ui.watchPress(fn) needs a function", 2)
+	end
+	local id = nextTimer
+	nextTimer = nextTimer + 1
+	pressWatchers[id] = fn
+	return id
 end
 
 -- a frame: ms since the last one
@@ -341,6 +363,20 @@ end
 function ui.input.press()
 	local used = apt.button(true)
 	dispatch()
+	if next(pressWatchers) then
+		local over = apt.hover()
+		local ids = {}
+		for id in pairs(pressWatchers) do
+			ids[#ids + 1] = id
+		end
+		table.sort(ids)
+		for _, id in ipairs(ids) do
+			local fn = pressWatchers[id]
+			if fn then
+				call(fn, over)
+			end
+		end
+	end
 	return toWorld("press", "left", true, used)
 end
 

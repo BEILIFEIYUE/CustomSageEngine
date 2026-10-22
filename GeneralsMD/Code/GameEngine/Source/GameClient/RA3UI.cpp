@@ -289,6 +289,29 @@ int objectIndex(lua_State *L)
 		else
 			lua_pushstring(L, o->surface.c_str());
 	}
+	else if (strcmp(key, "imageFits") == 0)
+		lua_pushboolean(L, o->imageFits);
+	else if (strcmp(key, "font") == 0)
+	{
+		if (o->font.empty())
+			lua_pushnil(L);
+		else
+			lua_pushstring(L, o->font.c_str());
+	}
+	else if (strcmp(key, "fontHeight") == 0)
+	{
+		if (o->fontHeight > 0)
+			lua_pushnumber(L, o->fontHeight);
+		else
+			lua_pushnil(L);
+	}
+	else if (strcmp(key, "textColor") == 0)
+	{
+		if (o->textColor)
+			lua_pushinteger(L, static_cast<lua_Integer>(o->textColor & 0x00ffffffu));
+		else
+			lua_pushnil(L);
+	}
 	else if (strcmp(key, "text") == 0)
 	{
 		if (isText(*o))
@@ -409,11 +432,32 @@ int objectNewIndex(lua_State *L)
 		o->image = lua_isnoneornil(L, 3) ? std::string() : std::string(luaL_checkstring(L, 3));
 	else if (strcmp(key, "surface") == 0)
 		o->surface = lua_isnoneornil(L, 3) ? std::string() : std::string(luaL_checkstring(L, 3));
+	else if (strcmp(key, "imageFits") == 0)
+		o->imageFits = lua_toboolean(L, 3) != 0;
+	else if (strcmp(key, "font") == 0)
+		o->font = lua_isnoneornil(L, 3) ? std::string() : std::string(luaL_checkstring(L, 3));
+	else if (strcmp(key, "fontHeight") == 0)
+		o->fontHeight = lua_isnoneornil(L, 3) ? 0.0f : static_cast<float>(luaL_checknumber(L, 3));
+	else if (strcmp(key, "textColor") == 0)
+		o->textColor = lua_isnoneornil(L, 3) ? 0u : (0xff000000u | (static_cast<uint32_t>(luaL_checkinteger(L, 3)) & 0x00ffffffu));
 	else if (strcmp(key, "text") == 0)
 	{
 		if (!isText(*o))
 			return luaL_error(L, "%s is not a text field", o->name.c_str());
-		o->text.translate(AsciiString(luaL_checkstring(L, 3)));
+		// (R7.7) "&Outline" (or "&DropShadow") at its end: drawn outlined, as the interface's own texts
+		std::string t = luaL_checkstring(L, 3);
+		o->textOutlined = false;
+		for (const char *suffix : {"&Outline", "&DropShadow"})
+		{
+			const size_t n = strlen(suffix);
+			if (t.size() >= n && _stricmp(t.c_str() + t.size() - n, suffix) == 0)
+			{
+				t.resize(t.size() - n);
+				o->textOutlined = true;
+				break;
+			}
+		}
+		o->text.translate(AsciiString(t.c_str()));
 		o->textSet = true;
 	}
 	else

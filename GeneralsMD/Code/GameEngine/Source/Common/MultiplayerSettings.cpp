@@ -131,6 +131,8 @@ void MultiplayerSettings::addExtraPlayerColors()
 		{ "Color:OpenCNCBrown", L"Brown", L"\u68D5\u8272", 0x8C5528 },	// zong se
 		{ "Color:OpenCNCOlive", L"Olive", L"\u6A44\u6B16\u7DA0", 0x828C1E },	// gan lan lv
 		{ "Color:OpenCNCSlate", L"Slate", L"\u7070\u8272", 0x8A8A96 },	// hui se (darker greys are hard to read as text)
+		// (R7.7) Red Alert 3 has seven colours of its own: one more for 12 players
+		{ "Color:OpenCNCPink", L"Pink", L"\u7C89\u7D05\u8272", 0xF06EB4 },	// fen hong se
 	};
 	const Bool chinese = GetRegistryLanguage().compareNoCase("chinese") == 0;
 	for (Int i = 0; i < (Int)ARRAY_SIZE(kExtraColors) && getNumColors() < MAX_PLAYING_SLOTS; ++i)
