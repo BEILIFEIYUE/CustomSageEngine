@@ -1,0 +1,36 @@
+# Radar, defeat and victory (R6.9 (1)), the Allies (local) against the Soviets:
+# - every player has radar (the spell book's RadarBehavior: RA3RadarBehavior);
+# - a player is out when nothing that keeps him in the game is left (Red Alert 3's rule in VictoryConditions): his
+#   structures (but the ones marked IGNORE_FOR_VICTORY, as the outposts) and his MCVs and Japanese nanocores (the importer
+#   marks them all MP_COUNT_FOR_VICTORY); then what he has left dies (killPlayer), and the last side standing has won.
+# - the announcer: "enemy defeated", "victory" (MiscEvaEvents' EnemyDefeated, LocalPlayerVictorious).
+# killall me|enemy [structures|counted]; expect defeated|notdefeated|victorious|radar|noradar [enemy].
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn mcy me AlliedConstructionYard near start -300 0 facing 0
+5: expect radar
+5: expect radar enemy
+5: expect notdefeated
+5: expect notdefeated enemy
+10: spawn emcv enemy SovietMCV near start 900 0 facing 180
+10: spawn eo enemy SovietOutpost near start 900 400 facing 180
+10: spawn eu enemy SovietAntiVehicleVehicleTech1 near start 900 -300 facing 180
+10: everyone stance HOLD_FIRE
+# the structures gone, the MCV keeps him in
+20: killall enemy structures
+40: expect eo dead
+40: expect notdefeated enemy
+40: expect eu alive
+# an outpost does not
+50: spawn eo2 enemy SovietOutpost near start 900 700 facing 180
+60: expect notdefeated enemy
+70: emcv kill
+80: expect defeated enemy
+80: expect eu dead
+80: expect victorious
+80: expect notdefeated
+80: expect evaasked EnemyDefeated = 1
+80: expect evaasked LocalPlayerVictorious = 1
+90: quit

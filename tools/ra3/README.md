@@ -120,6 +120,11 @@
   - 超时空传送仪（它的 `TeleportStoredObjectsUpdate`）：传送的步兵在途中死亡（`InstaKillObjectFilter`）；落在建筑上的坦克死亡（`Telefrag INSTANT_DEATH_TELEPORTER_ONLY`、`CollidesWithOnTeleport`），建筑不受伤；落在空地上的没事。只传送过滤器（`AlliedChronosphereSpecialPowerObjectFilter`）接受的物体。
   - 超时空裂缝（1 级）：锤子坦克离开时间期间，在它的位置放一辆守护者；回来时双方各扣对方的血量（`Telefrag HEALTH_SUBTRACTION`）：守护者（480）死亡，锤子（550）剩下差值。
   - 真空内爆弹（`GatherEjectUpdate`）：离中心 75（`LiftOffGroundDistance`）以内的被抬进团里，各占一格（`UnitSpacing` 间隔，团按 `RotationSpeed` 转动）；更远但在 200 以内的先沿地面拖过来（被定住，不离地）；8 秒到时团被压碎（团里的死亡）；200 以外的不受影响。
+- 场景 `victory.txt`（R6.9（一））：雷达、失败和胜利，盟军（本地）对苏联。
+  - 每个玩家都有雷达（法术书的 `RadarBehavior`：`RA3RadarBehavior`）。
+  - 一方失败的条件（红警 3 的规则，`VictoryConditions`）：没有能让他留在游戏里的东西了——建筑（标了 `IGNORE_FOR_VICTORY` 的除外，比如前哨）、基地车、帝国的纳米核心（导入时都标成 `MP_COUNT_FOR_VICTORY`）；失败后剩下的东西全部死亡，最后剩下的一方胜利。
+  - 提示：“敌人已被击败”“胜利”（`MiscEvaEvents` 的 `EnemyDefeated`、`LocalPlayerVictorious`）。
+  - 场景命令 `killall me|enemy [structures|counted]`；检查 `expect defeated|notdefeated|victorious|radar|noradar [enemy]`。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

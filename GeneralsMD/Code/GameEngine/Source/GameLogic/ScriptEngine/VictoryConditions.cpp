@@ -40,6 +40,8 @@
 #include "Common/Radar.h"
 #include "Common/Recorder.h"
 
+#include "Common/GlobalData.h"
+#include "GameClient/Eva.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Diplomacy.h"
 #include "GameClient/GameText.h"
@@ -174,6 +176,8 @@ Bool VictoryConditions::multipleAlliancesExist()
 	return false;
 }
 
+static void ra3Announce( Player *player, Bool won );	// OpenCNC (Red Alert 3, R6.9 (1)): below
+
 //-------------------------------------------------------------------------------------------------
 void VictoryConditions::update()
 {
@@ -191,7 +195,10 @@ void VictoryConditions::update()
 			Player* victoriousPlayer = findFirstUndefeatedPlayer();
 
 			if (victoriousPlayer)
+			{
 				markAllianceVictorious(victoriousPlayer);
+				ra3Announce(victoriousPlayer, TRUE);
+			}
 		}
 	}
 
@@ -211,6 +218,7 @@ void VictoryConditions::update()
 				// People are boneheads. Also play a sound
 				static AudioEventRTS leftGameSound("GUIMessageReceived");
 				TheAudio->addAudioEvent(&leftGameSound);
+				ra3Announce(p, FALSE);
 			}
 
 			if (TheGameInfo)
@@ -322,10 +330,55 @@ Bool VictoryConditions::hasBeenDefeated(Player *player)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.9 (1)): an object of the player's that keeps him in the game (MP_COUNT_FOR_VICTORY: his
+	* structures but the ones IGNORE_FOR_VICTORY, his MCVs and Japanese nanocores; Common/SageObjectImport.cpp) */
+//-------------------------------------------------------------------------------------------------
+static void ra3KeepsInGame( Object *obj, void *userData )
+{
+	if (obj && !obj->isEffectivelyDead() && !obj->isDestroyed() && obj->isKindOf(KINDOF_MP_COUNT_FOR_VICTORY))
+		*(Bool *)userData = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.9 (1)): what the announcer says to the local player when a player is out (his ally, an
+	* enemy, himself) or his side has won (MiscEvaEvents) */
+//-------------------------------------------------------------------------------------------------
+static void ra3Announce( Player *player, Bool won )
+{
+	if (!TheGlobalData->m_ra3Only || !TheEva)
+		return;
+	Player *local = rts::getObservedOrLocalPlayer();
+	if (!local || !player)
+		return;
+	if (won)
+	{
+		if (local == player || local->getRelationship(player->getDefaultTeam()) == ALLIES)
+			TheEva->playRA3Misc("LocalPlayerVictorious");
+		return;
+	}
+	if (local == player)
+		TheEva->playRA3Misc("LocalPlayerDefeated");
+	else if (local->isPlayerObserver())
+		TheEva->playRA3Misc("ObservedPlayerDefeated");
+	else if (local->getRelationship(player->getDefaultTeam()) == ALLIES)
+		TheEva->playRA3Misc("AllyDefeated");
+	else
+		TheEva->playRA3Misc("EnemyDefeated");
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 {
 	if (!player)
 		return false;
+
+	// OpenCNC (Red Alert 3, R6.9 (1)): Red Alert 3's rule, out when nothing that counts is left (ra3KeepsInGame)
+	if (TheGlobalData->m_ra3Only)
+	{
+		Bool keeps = FALSE;
+		player->iterateObjects( ra3KeepsInGame, &keeps );
+		return !keeps;
+	}
 
 	KindOfMaskType mask;
 	mask.set(KINDOF_MP_COUNT_FOR_VICTORY);

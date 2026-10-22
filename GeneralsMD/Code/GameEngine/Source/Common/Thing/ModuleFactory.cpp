@@ -150,6 +150,7 @@
 #include "GameLogic/Module/RA3PlayerPowers.h"
 #include "GameLogic/Module/RA3Chrono.h"
 #include "GameLogic/Module/RA3Superweapons.h"
+#include "GameLogic/Module/RA3Intel.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
@@ -652,6 +653,7 @@ void ModuleFactory::init()
 	addModule( RA3SpiderHoleUpdate );
 	addModule( RA3MonitorSpecialPowerTimerUpdate );
 	addModule( RA3EvaAnnounceClientUpdate );
+	addModule( RA3RadarBehavior );
 
 }
 

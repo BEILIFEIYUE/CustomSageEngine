@@ -2185,16 +2185,18 @@ std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry
 			kinds += std::string(kinds.empty() ? "" : " ") + name;
 		}
 	// the engine's skirmish victory counts the structures marked MP_COUNT_FOR_VICTORY; Red Alert 3 counts
-	// every structure except the ones marked IGNORE_FOR_VICTORY (R6 has the full rule)
-	bool isStructure = false, ignored = false, counted = false;
+	// every structure except the ones marked IGNORE_FOR_VICTORY, and (R6.9 (1): VictoryConditions in Red Alert 3 mode
+	// counts what is marked so, structure or not) the MCVs and the Japanese nanocores (EGG)
+	bool isStructure = false, ignored = false, counted = false, base = false;
 	for (const EnumName *e = KindOfNames; e->name; ++e)
 		if (flagSet(kind, e->value))
 		{
 			isStructure |= !strcmp(e->name, "STRUCTURE");
 			ignored |= !strcmp(e->name, "IGNORE_FOR_VICTORY");
 			counted |= !strcmp(e->name, "MP_COUNT_FOR_VICTORY");
+			base |= !strcmp(e->name, "MCV") || !strcmp(e->name, "EGG");
 		}
-	if (isStructure && !ignored && !counted && (!opt.knowsKindOf || opt.knowsKindOf("MP_COUNT_FOR_VICTORY")))
+	if ((isStructure || base) && !ignored && !counted && (!opt.knowsKindOf || opt.knowsKindOf("MP_COUNT_FOR_VICTORY")))
 		kinds += std::string(kinds.empty() ? "" : " ") + "MP_COUNT_FOR_VICTORY";
 	return kinds;
 }
@@ -4857,6 +4859,11 @@ std::string Importer::object(const Asset &go)
 			if (f.valid())
 				behaviors += "    Filter = " + objectFilter(f) + "\n";
 			behaviors += "  End\n";
+		}
+		else if (m.isType("RadarBehavior"))
+		{
+			// (R6.9 (1)) its owner has radar while it is there: the engine's RA3RadarBehavior
+			behaviors += "  Behavior = RA3RadarBehavior ModuleTag_RA3Radar\n  End\n";
 		}
 		else if (m.isType("MonitorSpecialPowerTimerUpdate"))
 		{

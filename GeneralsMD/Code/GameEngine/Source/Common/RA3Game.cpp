@@ -80,6 +80,7 @@
 #include "GameLogic/PolygonTrigger.h"
 #include "Common/MapObject.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3WeaponSounds.h"
 #include "Common/GameEngine.h"
@@ -584,6 +585,17 @@ void importEvaEvents()
 			{
 				TheEva->setRA3Event(e.message, AsciiString(ev->instanceName()));
 				mapped += std::string(" ") + Eva::messageToName(e.message).str() + "=" + ev->instanceName();
+			}
+		// (R6.9 (1)) its other events, by their names: +20 AllyDefeated, +24 EnemyDefeated, +28 LocalPlayerDefeated,
+		// +32 LocalPlayerVictorious, +100 ObservedPlayerDefeated
+		static const struct { uint32_t off; const char *event; } MISC[] = {
+			{20, "AllyDefeated"}, {24, "EnemyDefeated"}, {28, "LocalPlayerDefeated"}, {32, "LocalPlayerVictorious"},
+			{100, "ObservedPlayerDefeated"}};
+		for (const auto &e : MISC)
+			if (const Sage::Asset *ev = m->size >= e.off + 4 ? m->reference(e.off) : nullptr)
+			{
+				TheEva->setRA3Misc(AsciiString(e.event), AsciiString(ev->instanceName()));
+				mapped += std::string(" ") + e.event + "=" + ev->instanceName();
 			}
 		break;
 	}
@@ -1400,6 +1412,43 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		char text[256];
 		snprintf(text, sizeof(text), "sounds %s %d %s %s", w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str());
 		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (R6.9 (1)) killall me|enemy [structures|counted]: that player's objects die (all of them, its structures, or what
+	// keeps it in the game: MP_COUNT_FOR_VICTORY), not its spell book
+	if (w[0] == "killall" && w.size() >= 2)
+	{
+		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *p = w[1] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		const std::string what = w.size() >= 3 ? w[2] : "all";
+		std::vector<Object *> list;
+		for (Object *o = TheGameLogic->getFirstObject(); o && p; o = o->getNextObject())
+			if (o->getControllingPlayer() == p && !o->isEffectivelyDead() && o->getID() != p->getRA3SpellBook() &&
+			    (what == "all" || (what == "structures" && o->isKindOf(KINDOF_STRUCTURE)) ||
+			     (what == "counted" && o->isKindOf(KINDOF_MP_COUNT_FOR_VICTORY))))
+				list.push_back(o);
+		for (Object *o : list)
+			o->kill();
+		scn("t=%u killall %s %s: %u objects", t, w[1].c_str(), what.c_str(), (unsigned)list.size());
+		return;
+	}
+	// (R6.9 (1)) expect defeated|notdefeated|victorious|radar|noradar [enemy]: the player (the local one, or the enemy) is
+	// out by the rule (VictoryConditions), has won, has radar
+	if (w[0] == "expect" && w.size() >= 2 && (w[1] == "defeated" || w[1] == "notdefeated" || w[1] == "victorious" ||
+	                                          w[1] == "radar" || w[1] == "noradar"))
+	{
+		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		bool v = false;
+		if (p && TheVictoryConditions && (w[1] == "defeated" || w[1] == "notdefeated"))
+			v = TheVictoryConditions->hasSinglePlayerBeenDefeated(p) == (w[1] == "defeated");
+		else if (p && TheVictoryConditions && w[1] == "victorious")
+			v = TheVictoryConditions->hasAchievedVictory(p);
+		else if (p)
+			v = p->hasRadar() == (w[1] == "radar");
+		char text[128];
+		snprintf(text, sizeof(text), "%s%s%s", w[1].c_str(), w.size() >= 3 ? " " : "", w.size() >= 3 ? w[2].c_str() : "");
+		expectResult(c, v, text);
 		return;
 	}
 	// (R6.8 (2)) expect eva|evaasked <EvaEvent> <cmp> <n>: how many times the announcement played to the local player

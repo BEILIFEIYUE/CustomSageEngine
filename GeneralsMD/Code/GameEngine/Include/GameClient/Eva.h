@@ -186,6 +186,7 @@ class Eva : public SubsystemInterface
 		// engine's messages (in Red Alert 3 mode only these play), and when something may play again after a quiet one
 		std::map<AsciiString, EvaCheckInfo *> m_ra3Events;
 		AsciiString m_ra3ForMessage[EVA_COUNT];
+		std::map<AsciiString, AsciiString> m_ra3Misc;
 		UnsignedInt m_quietUntil;
 
 		Bool m_enabled;
@@ -219,6 +220,15 @@ class Eva : public SubsystemInterface
 		/// sooner than TimeBetweenEvents after it played, it is not asked for twice
 		void playRA3(const AsciiString &name);
 		Bool hasRA3Event(const AsciiString &name) const { return m_ra3Events.find(name) != m_ra3Events.end(); }
+		/// (R6.9 (1)) ... the announcement Red Alert 3 makes for its other events, by their MiscEvaEvents names
+		/// ("EnemyDefeated", "LocalPlayerVictorious"...); and asks for it
+		void setRA3Misc(const AsciiString &event, const AsciiString &name) { m_ra3Misc[event] = name; }
+		void playRA3Misc(const char *event)
+		{
+			std::map<AsciiString, AsciiString>::const_iterator it = m_ra3Misc.find(AsciiString(event));
+			if (it != m_ra3Misc.end())
+				playRA3(it->second);
+		}
 
     // Parse EvaMessage enum name in INI
     static void parseEvaMessageFromIni( INI * ini, void *instance, void *store, const void* userData );
