@@ -21,11 +21,16 @@
 // PassengerFilter takes: the CanEnterFilter) gets in and is used up: an enemy's or a neutral building (a tech
 // building) becomes his player's; his own or an ally's, when damaged, is repaired to full (and only then may he get
 // in). The work is done the frame after he got in (update). FXForCapture / FXForRepair play on the building.
+// (R6.9 (4)) The announcer: to the engineer's player the building's own "taken" announcement (RA3Eva defectingTowards:
+// "hospital captured") or else EvaForCapture, to the one who lost it the building's defectingAway ("building stolen");
+// a repair: EvaForRepair.
 //
 //   Behavior = RA3EngineerContain ModuleTag_RA3Contain
 //     PassengerFilter = NONE +THING:AlliedEngineer +THING:SovietEngineer +THING:JapanEngineer
 //     FXForCapture = RA3FX_FX_Building_Captured
 //     FXForRepair = RA3FX_FX_Building_Repaired
+//     EvaForCapture = EnemyBuildingCaptured
+//     EvaForRepair = BuildingRepaired
 //   End
 //
 // (R6.9 (2)) And Red Alert 3's InfiltratorContain (one or more on a building): a spy (who InfiltratorFilter takes, an
@@ -70,6 +75,8 @@ class RA3EngineerContainModuleData : public OpenContainModuleData
 public:
 	const FXList *m_fxForCapture;
 	const FXList *m_fxForRepair;
+	AsciiString m_evaForCapture;   ///< (R6.9 (4))
+	AsciiString m_evaForRepair;
 
 	/// (R6.9 (2)) Red Alert 3's InfiltratorContain
 	enum InfiltrateEffect { RADAR_FREEZE, DISABLE, STEAL_MONEY, VISION, ENERGY, RESET, VISION_UNITS, PARALYZE, KILL };

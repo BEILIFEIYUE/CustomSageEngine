@@ -158,6 +158,18 @@ public:
 		Real techPoints[3] = {1, 1, 1};
 	};
 	const RA3Threat &getRA3Threat() const { return m_ra3Threat; }
+	/// (R6.9 (4)) the attribute modifiers (Red Alert 3's AttributeModifier names) his objects have at the yellow, orange
+	/// and red threat levels (empty: none)
+	const AsciiString *getRA3ThreatEffects() const { return m_ra3ThreatEffects; }
+	/// (R6.9 (4)) the red alert (RedAlertTemplate): the structures' damage a second, the damage after increaseAfter
+	/// seconds, no building (not done), all seen by everyone, its attribute modifier, the announcements
+	struct RA3RedAlert
+	{
+		Real damage = 0, laterDamage = 0, increaseAfter = 0;
+		Bool noBuilding = FALSE, showAll = FALSE;
+		AsciiString effect, evaOwner, evaAlly, evaEnemy;
+	};
+	const RA3RedAlert &getRA3RedAlert() const { return m_ra3RedAlert; }
 	/// (R6.7 (6)) a protocol's production bonuses (TechProductionBonuses): the build cost, the build time, the ore a miner
 	/// brings (changes: -0.25 a quarter less), for the player that has it and for its allies
 	struct RA3TechBonus
@@ -180,6 +192,8 @@ protected:
 	static void parseProductionVeterancyLevel( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3TechUpgrade( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3Threat( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3ThreatEffects( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3RedAlert( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3TechBonus( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 private:
@@ -235,6 +249,8 @@ private:
 	AsciiString					m_ra3SpellBook;							///< OpenCNC (Red Alert 3): getRA3SpellBook
 	std::vector<RA3TechUpgrade> m_ra3TechUpgrades;			///< OpenCNC (Red Alert 3): getRA3TechUpgrades
 	RA3Threat						m_ra3Threat;								///< OpenCNC (Red Alert 3): getRA3Threat
+	AsciiString					m_ra3ThreatEffects[3];			///< OpenCNC (Red Alert 3, R6.9 (4)): getRA3ThreatEffects
+	RA3RedAlert					m_ra3RedAlert;							///< OpenCNC (Red Alert 3, R6.9 (4)): getRA3RedAlert
 	std::vector<RA3TechBonus> m_ra3TechBonuses;				///< OpenCNC (Red Alert 3): getRA3TechBonuses
 };
 

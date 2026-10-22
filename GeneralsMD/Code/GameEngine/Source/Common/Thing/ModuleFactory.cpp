@@ -654,6 +654,7 @@ void ModuleFactory::init()
 	addModule( RA3MonitorSpecialPowerTimerUpdate );
 	addModule( RA3EvaAnnounceClientUpdate );
 	addModule( RA3RadarBehavior );
+	addModule( RA3CaptureAndGiveUpgrade );
 
 }
 

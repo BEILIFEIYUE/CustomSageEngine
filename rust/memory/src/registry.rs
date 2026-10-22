@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn table_has_expected_shape() {
-        assert_eq!(table::POOL_SIZES.len(), 687); // 619 retail pools + RA3ModelDraw, RA3LaserDraw, RA3TracerDraw, RA3FXListNugget,
+        assert_eq!(table::POOL_SIZES.len(), 688); // 619 retail pools + RA3ModelDraw, RA3LaserDraw, RA3TracerDraw, RA3FXListNugget,
                                                   // RA3ScatterUpdate, RA3FireWeaponUpdate, RA3AttributeModifierPool,
                                                   // RA3LevelUpUpgrade, RA3AttributeModifierUpgrade, RA3StatusBitsUpgrade,
                                                   // RA3StancesBehavior, RA3WeaponSetUpgrade, RA3EngineerContain,
@@ -213,7 +213,7 @@ mod tests {
                                                   // RA3ChronoUpdate, RA3AttributeModifierAuraUpdate,
                                                   // RA3GatherEjectUpdate, RA3EncloseUpdate,
                                                   // RA3MonitorSpecialPowerTimerUpdate, RA3EvaAnnounceClientUpdate,
-                                                  // RA3RadarBehavior
+                                                  // RA3RadarBehavior, RA3CaptureAndGiveUpgrade
         assert_eq!(table::DMA_POOLS.len(), 7);
     }
 }

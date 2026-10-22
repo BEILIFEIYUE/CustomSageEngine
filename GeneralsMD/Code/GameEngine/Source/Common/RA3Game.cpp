@@ -35,6 +35,7 @@
 #include "GameLogic/RankInfo.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "GameLogic/PartitionManager.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
@@ -1500,6 +1501,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
+	// (R6.9 (4)) the red alert: "redalert [enemy]" starts it (the game has no button for it); "expect redalert|noredalert
+	// [enemy]"
+	if (w[0] == "redalert")
+	{
+		Player *p = w.size() >= 2 && w[1] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		if (p)
+			p->activateRA3RedAlert();
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 2 && (w[1] == "redalert" || w[1] == "noredalert"))
+	{
+		const Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		const bool on = p && p->isRA3RedAlert();
+		char text[96];
+		snprintf(text, sizeof(text), "%s%s", w[1].c_str(), p && p != me ? " enemy" : "");
+		expectResult(c, w[1] == "redalert" ? on : !on, text);
+		return;
+	}
 	if (w[0] == "expect" && w.size() >= 3 && (w[1] == "protocol" || w[1] == "noprotocol"))
 	{
 		Player *p = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
@@ -1731,6 +1750,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s %s%s%s (in %s)", w[1].c_str(), what.c_str(), want ? " " : "", want ? w[3].c_str() : "",
 			         in ? in->getTemplate()->getName().str() : "nothing");
 			expectResult(c, what == "inside" ? in && (!want || in == want) : !in, text);
+			return;
+		}
+		if (what == "seen" || what == "unseen")
+		{
+			// (R6.9 (4)) the local player (or the enemy: "... enemy") sees where it is now (no shroud, no fog there)
+			Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			const Player *who = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+			const bool seen = who && ThePartitionManager &&
+			                  ThePartitionManager->getShroudStatusForPlayer(who->getPlayerIndex(), o->getPosition()) == CELLSHROUD_CLEAR;
+			snprintf(text, sizeof(text), "%s %s%s", w[1].c_str(), what.c_str(), who && who != me ? " enemy" : "");
+			expectResult(c, what == "seen" ? seen : !seen, text);
 			return;
 		}
 		if (what == "spied" || what == "notspied")
@@ -2931,6 +2961,16 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 			else
 				++unresolved;
 		}
+	// (R6.9 (4)) a scenario's objects that only the map's streams have (the tech buildings this map does not place)
+	if (g_scn.loaded)
+		for (const std::string &n : scenarioObjects())
+			if (!TheThingFactory->findTemplate(n.c_str(), FALSE) && TheSageAssetManager->find("GameObject", n.c_str()))
+			{
+				if (importOne(n, opt, done, true))
+					++imported;
+				else
+					++failed;
+			}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
 	g_mapPrepared = GetTickCount();

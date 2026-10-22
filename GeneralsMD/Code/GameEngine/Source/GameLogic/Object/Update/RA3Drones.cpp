@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
 #include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
@@ -35,6 +36,7 @@
 #include "GameLogic/Weapon.h"
 
 #include <algorithm>
+#include <set>
 
 namespace
 {
@@ -46,6 +48,24 @@ const UnsignedInt WATCH_FRAMES = 15;
 // how often an area effect heals, how often its FX shows
 const UnsignedInt HEAL_FRAMES = 5;
 const UnsignedInt HEAL_FX_FRAMES = 30;
+// (R6.9 (4)) how often the whole-map and the non-stacking ones heal (all on the same frames, so that the objects one
+// healed this time are known to the others)
+const UnsignedInt MAP_HEAL_FRAMES = 15;
+
+/// (R6.9 (4)) the objects a non-stacking effect healed this time, and by which (its module data)
+struct HealedNow
+{
+	UnsignedInt frame = 0;
+	std::set<std::pair<ObjectID, const void *> > healed;
+};
+HealedNow s_healedNow;
+
+/// frames from now to the next multiple of MAP_HEAL_FRAMES (at least 1)
+UnsignedInt toNextMapHeal()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return MAP_HEAL_FRAMES - now % MAP_HEAL_FRAMES;
+}
 
 void parseFilter(INI *ini, void *, void *store, const void *)
 {
@@ -371,7 +391,10 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MaxBeneficiaries", INI::parseUnsignedInt, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_maxBeneficiaries) },
 		{ "AffectAttached", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_affectAttached) },
 		{ "AffectWoundedOnly", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_woundedOnly) },
+		{ "NonStackable", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_nonStackable) },
+		{ "AffectContained", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_affectContained) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_filter) },
+		{ "ContainerFilter", parseFilter, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_containerFilter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_forbiddenStatus) },
 		{ "HealFX", INI::parseFXList, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_healFX) },
@@ -384,7 +407,8 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3PassiveAreaEffect::RA3PassiveAreaEffect( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP(HEAL_FRAMES));
+	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
+	setWakeFrame(getObject(), UPDATE_SLEEP(d->m_radius < 0 || d->m_nonStackable ? toNextMapHeal() : HEAL_FRAMES));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -399,27 +423,61 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
+	// (R6.9 (4)) the whole map's and the non-stacking ones heal on the same frames, more rarely
+	const Bool aligned = d->m_radius < 0 || d->m_nonStackable;
+	const UnsignedInt frames = aligned ? MAP_HEAL_FRAMES : HEAL_FRAMES;
+	const UpdateSleepTime again = UPDATE_SLEEP(aligned ? toNextMapHeal() : HEAL_FRAMES);
+	if (aligned && TheGameLogic->getFrame() % MAP_HEAL_FRAMES != 0)
+		return again;
 	if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
-		return UPDATE_SLEEP(HEAL_FRAMES);
+		return again;
 	for (const AsciiString &st : d->m_requiredStatus)
 		if (!RA3WeaponStatuses::isOn(obj, st.str()))
-			return UPDATE_SLEEP(HEAL_FRAMES);
+			return again;
 	for (const AsciiString &st : d->m_forbiddenStatus)
 		if (RA3WeaponStatuses::isOn(obj, st.str()))
-			return UPDATE_SLEEP(HEAL_FRAMES);
-	const Bool fx = d->m_healFX && TheGameLogic->getFrame() % HEAL_FX_FRAMES < HEAL_FRAMES;
+			return again;
+	const Bool fx = d->m_healFX && TheGameLogic->getFrame() % HEAL_FX_FRAMES < frames;
+	if (d->m_nonStackable && s_healedNow.frame != TheGameLogic->getFrame())
+	{
+		s_healedNow.frame = TheGameLogic->getFrame();
+		s_healedNow.healed.clear();
+	}
 	auto heal = [&](Object *target)
 	{
 		BodyModuleInterface *body = target->getBodyModule();
 		if (body == nullptr || target->isEffectivelyDead() || body->getHealth() >= body->getMaxHealth())
 			return;
-		const Real amount = (d->m_pointsPerSecond + d->m_percentPerSecond * body->getMaxHealth()) * (Real)HEAL_FRAMES / (Real)LOGICFRAMES_PER_SECOND;
+		const Real amount = (d->m_pointsPerSecond + d->m_percentPerSecond * body->getMaxHealth()) * (Real)frames / (Real)LOGICFRAMES_PER_SECOND;
 		if (amount <= 0)
+			return;
+		if (d->m_nonStackable && !s_healedNow.healed.insert(std::make_pair(target->getID(), (const void *)d)).second)
 			return;
 		target->attemptHealing(amount, obj);
 		if (fx)
 			FXList::doFXObj(d->m_healFX, target);
 	};
+	// (R6.9 (4)) the whole map: its player's (not the neutral one's) and his allies' that the filter takes, also inside
+	// what the container filter takes
+	if (d->m_radius < 0)
+	{
+		const Player *owner = obj->getControllingPlayer();
+		if (!owner || !owner->isPlayableSide())
+			return again;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o == obj || o->isEffectivelyDead() || (d->m_filter.isSet() && !d->m_filter.matches(o, obj)))
+				continue;
+			if (const Object *in = o->getContainedBy())
+				if (!d->m_affectContained || (d->m_containerFilter.isSet() && !d->m_containerFilter.matches(in, obj)))
+					continue;
+			const BodyModuleInterface *body = o->getBodyModule();
+			if (d->m_woundedOnly && (body == nullptr || body->getHealth() >= body->getMaxHealth()))
+				continue;
+			heal(o);
+		}
+		return again;
+	}
 	// the one it is attached to (a repair drone on its vehicle)
 	if (d->m_affectAttached)
 		if (const RA3AttachUpdate *attach = RA3AttachUpdate::of(obj))
@@ -444,7 +502,7 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 				break;
 		}
 	}
-	return UPDATE_SLEEP(HEAL_FRAMES);
+	return again;
 }
 
 //-------------------------------------------------------------------------------------------------

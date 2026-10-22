@@ -122,6 +122,8 @@
 		{ "RA3SpellBook",								INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_ra3SpellBook ) },
 		{ "RA3TechUpgrade",							PlayerTemplate::parseRA3TechUpgrade,	nullptr, 0 },
 		{ "RA3Threat",									PlayerTemplate::parseRA3Threat,				nullptr, 0 },
+		{ "RA3ThreatEffects",						PlayerTemplate::parseRA3ThreatEffects,	nullptr, 0 },
+		{ "RA3RedAlert",								PlayerTemplate::parseRA3RedAlert,			nullptr, 0 },
 		{ "RA3TechBonus",								PlayerTemplate::parseRA3TechBonus,		nullptr, 0 },
 
 		{ nullptr,											nullptr,																				nullptr, 0 },
@@ -152,6 +154,38 @@
 		&t.techPoints[0], &t.techPoints[1], &t.techPoints[2] };
 	for (Real *v : values)
 		*v = INI::scanReal( ini->getNextToken() );
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.9 (4)): RA3ThreatEffects = <AttributeModifier yellow> <orange> <red> ("-": none)
+/*static*/ void PlayerTemplate::parseRA3ThreatEffects( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	PlayerTemplate* self = (PlayerTemplate*)instance;
+	for (Int i = 0; i < 3; ++i)
+	{
+		const char *t = ini->getNextTokenOrNull();
+		self->m_ra3ThreatEffects[i] = t && strcmp(t, "-") != 0 ? t : "";
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.9 (4)): RA3RedAlert = <damage a second> <later damage a second> <later after, seconds>
+// <no building 0/1> <seen by all 0/1> <AttributeModifier> <EvaEvent owner> <allies> <enemies> ("-": none)
+/*static*/ void PlayerTemplate::parseRA3RedAlert( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	PlayerTemplate* self = (PlayerTemplate*)instance;
+	RA3RedAlert &r = self->m_ra3RedAlert;
+	r.damage = INI::scanReal( ini->getNextToken() );
+	r.laterDamage = INI::scanReal( ini->getNextToken() );
+	r.increaseAfter = INI::scanReal( ini->getNextToken() );
+	r.noBuilding = INI::scanInt( ini->getNextToken() ) != 0;
+	r.showAll = INI::scanInt( ini->getNextToken() ) != 0;
+	AsciiString *names[] = { &r.effect, &r.evaOwner, &r.evaAlly, &r.evaEnemy };
+	for (AsciiString *n : names)
+	{
+		const char *t = ini->getNextTokenOrNull();
+		*n = t && strcmp(t, "-") != 0 ? t : "";
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

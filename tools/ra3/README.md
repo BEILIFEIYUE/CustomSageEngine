@@ -139,6 +139,15 @@
   - 建造场建电厂："开始建造"，然后"建造完成"；取消："已取消"；兵营训练步兵："开始训练"（`productionStarted`）。
   - 出售建筑："建筑已出售"；维修："正在维修"。
   - 这里检查的是排队（`evaasked`）；攻击一直持续时，前一条说完或丢掉后会再排一次，所以检查"至少一次"。
+- 场景 `techbuildings.txt`（R6.9（四））：科技建筑、威胁的经验倍数、红色警报，盟军（本地）对苏联。
+  - 工程师占领中立的科技建筑，新主人听到它自己的提示（"医院已占领"等：建筑语音表里的 `voiceDefectingTowards`，引擎里是 `RA3Eva defectingTowards`）。
+  - 医院：全图治疗自己和盟友的步兵，每秒 2%（`EffectRadius` 小于 0），步兵车里的也算（`AffectContained`、`ContainerFilter`）；两座医院和一座一样快（`NonStackable`）；敌人的不治疗；没被占领的不治疗任何人。车库：载具。
+  - 老兵学院（`CaptureAndGiveUpgradeBehavior`）：1 座给玩家 `Upgrade_ProductionVeterancy_VETERAN`，2 座再给 `_ELITE`（兵营造出的步兵直接是精英）；丢掉一座，精英的升级收回。
+  - 观察哨：占领后看到周围 1250；火力基地：占领后为新主人开火（要有电）。
+  - 威胁的经验倍数：红色威胁时击杀经验 ×2（`AttributeModifier_RedAlert_Red`），橙色 ×1.5。
+  - 红色警报（游戏里没有按钮，场景命令 `redalert [enemy]`）：提示，他的东西所有人都看得到，建筑每秒掉 15，生产费用 ×1000（造不起）。
+  - 场景检查 `expect redalert|noredalert [enemy]`、`expect <单位> seen|unseen [enemy]`（本地玩家或敌人能不能看到它所在的位置）。
+  - 注意：场景的 `everyone stance HOLD_FIRE` 也会让中立的炮塔停火，占领后要把姿态改回来；这张地图东边靠近高台的几个位置步兵进不了步兵车（原因待查，R6.10），测试放在西边。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

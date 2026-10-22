@@ -24,6 +24,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
@@ -114,6 +115,8 @@ void RA3EngineerContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "FXForCapture", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForCapture) },
 		{ "FXForRepair", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForRepair) },
+		{ "EvaForCapture", INI::parseAsciiString, nullptr, offsetof(RA3EngineerContainModuleData, m_evaForCapture) },
+		{ "EvaForRepair", INI::parseAsciiString, nullptr, offsetof(RA3EngineerContainModuleData, m_evaForRepair) },
 		{ "InfiltratorFilter", parseInfiltratorFilter, nullptr, 0 },
 		{ "InfiltrateBlocked", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3EngineerContainModuleData, m_infiltrateBlocked) },
 		{ "InfiltrateFX", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_infiltrateFX) },
@@ -212,11 +215,28 @@ UpdateSleepTime RA3EngineerContain::update()
 					body->attemptHealing(&heal);
 				}
 				FXList::doFXObj(d->m_fxForRepair, us);
+				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
+					TheEva->playRA3(d->m_evaForRepair);
 			}
 			else if (Player *p = engineer->getControllingPlayer())
 			{
+				Player *was = us->getControllingPlayer();
 				us->defect(p->getDefaultTeam(), 0);
 				FXList::doFXObj(d->m_fxForCapture, us);
+				// (R6.9 (4)) the announcer: "hospital captured" to the new owner, "building stolen" to the old one
+				if (TheEva && TheGlobalData->m_ra3Only)
+				{
+					const Player *local = rts::getObservedOrLocalPlayer();
+					if (local == p)
+					{
+						if (us->getTemplate()->hasRA3Eva("defectingTowards"))
+							TheEva->playRA3Of(us->getTemplate(), "defectingTowards", nullptr);
+						else
+							TheEva->playRA3(d->m_evaForCapture);
+					}
+					else if (local == was)
+						TheEva->playRA3Of(us->getTemplate(), "defectingAway", nullptr);
+				}
 			}
 		}
 		removeFromContain(engineer);

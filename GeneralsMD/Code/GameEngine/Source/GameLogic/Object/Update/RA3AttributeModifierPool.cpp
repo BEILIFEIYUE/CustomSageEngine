@@ -184,6 +184,18 @@ Real RA3AttributeModifierPool::multiplier(Int attribute) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3AttributeModifierPool::modifierValue(const AsciiString &name, Int attribute)
+{
+	const Sage::AttributeModifierData *d = findModifier(name);
+	Real m = 1.0f;
+	if (d)
+		for (const Sage::AttributeModifierData::Modifier &mod : d->modifiers)
+			if (mod.type == attribute)
+				m *= mod.value;
+	return m;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierPool::scaleDamageFor(Real scale, UnsignedInt frames)
 {
 	m_damageScale = scale;

@@ -354,6 +354,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3MonitorSpecialPowerTimerUpdate", 32, 16), // Red Alert 3 a superweapon's look when ready (RA3Superweapons.h)
     ("RA3EvaAnnounceClientUpdate", 64, 32), // Red Alert 3 what the announcer says about an object (RA3EvaAnnounceClientUpdate.h)
     ("RA3RadarBehavior", 32, 16), // Red Alert 3 an object that gives its owner radar (RA3Intel.h)
+    ("RA3CaptureAndGiveUpgrade", 32, 16), // Red Alert 3 the tech buildings' upgrades for their player (RA3Intel.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

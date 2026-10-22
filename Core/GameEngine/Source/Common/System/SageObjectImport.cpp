@@ -125,7 +125,7 @@ const char *const MODULE_NAMES[] = {
 	"StoreObjectsSpecialPower", "DominateEnemySpecialPower", "OreNode", "AssistedPlacementInfoBehavior",
 	"CircularDamageUpdate", "MagneticEffectUpdate", "AssembleStructureSpecialAbilityUpdate", "ShieldSphereUpdate",
 	"ObjectCreationUpgrade", "SwitchLocomotorUpdate", "ReconstituteStateSpecialAbility",
-	"TeleportStoredObjectsSpecialPower", "RadarBehavior", "ChargeWeaponUpdate", "AudioLoopUpgrade",
+	"TeleportStoredObjectsSpecialPower", "RadarBehavior", "CaptureAndGiveUpgradeBehavior", "ChargeWeaponUpdate", "AudioLoopUpgrade",
 	"LinearDamageUpdate", "TeleportStoredObjectsUpdate", "DieOnProducerDeathUpdate", "GrapplingHookUpdate",
 	"StrafeAreaUpdate", "PlayerPowerManager", "PlayerUpgradeSpecialPower", "GiveProductionBonusSpecialPower",
 	"EvaAnnounceSpecialPowerReadyClientUpdate", "BombardAreaUpdate", "SqueezeFlingUpdate", "SuckUpObjectsUpdate",
@@ -3501,6 +3501,11 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    FXForCapture = " + fxList(*fx) + "\n";
 				if (const Asset *fx = ref(m, "FXForRepair", "FXList"))
 					behaviors += "    FXForRepair = " + fxList(*fx) + "\n";
+				// (R6.9 (4)) what the announcer says to the engineer's player
+				if (const Asset *ev = ref(m, "EvaEventForCapture", "EvaEvent"))
+					behaviors += std::string("    EvaForCapture = ") + ev->instanceName() + "\n";
+				if (const Asset *ev = ref(m, "EvaEventForRepair", "EvaEvent"))
+					behaviors += std::string("    EvaForRepair = ") + ev->instanceName() + "\n";
 				behaviors += infiltration;
 				behaviors += "  End\n";
 				hasContainer = true;
@@ -4308,10 +4313,23 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("PassiveAreaEffectBehavior"))
 		{
 			// (R6.6) healing around it or what it is attached to (the repair drones' welding, the Allied engineer's tent):
-			// RA3PassiveAreaEffect. Not yet: Modifier, NonStackable, the anti-categories, AffectContained
+			// RA3PassiveAreaEffect. (R6.9 (4)) A radius below 0: the whole map (the tech buildings); NonStackable,
+			// AffectContained, ContainerFilter. Not yet: Modifier, the anti-categories, AffectUnderAttack = No (all of
+			// them heal also what is under attack now)
 			behaviors += "  Behavior = RA3PassiveAreaEffect ModuleTag_RA3PassiveAreaEffect" + std::to_string(++passiveAreaEffects) + "\n";
 			if (m.getFloat("EffectRadius") > 0)
 				behaviors += "    EffectRadius = " + num(m.getFloat("EffectRadius")) + "\n";
+			else if (m.getFloat("EffectRadius") < 0)
+				behaviors += "    EffectRadius = -1\n";
+			if (m.getBool("NonStackable"))
+				behaviors += "    NonStackable = Yes\n";
+			if (m.getBool("AffectContained"))
+			{
+				behaviors += "    AffectContained = Yes\n";
+				const TokenObject cf = m.object("ContainerFilter");
+				if (cf.valid())
+					behaviors += "    ContainerFilter = " + objectFilter(cf) + "\n";
+			}
 			if (m.getFloat("HealingPointsPerSecond") > 0)
 				behaviors += "    HealingPointsPerSecond = " + num(m.getFloat("HealingPointsPerSecond")) + "\n";
 			if (m.getFloat("HealingPercentPerSecond") > 0)
@@ -4937,6 +4955,22 @@ std::string Importer::object(const Asset &go)
 			// (R6.9 (1)) its owner has radar while it is there: the engine's RA3RadarBehavior
 			behaviors += "  Behavior = RA3RadarBehavior ModuleTag_RA3Radar\n  End\n";
 		}
+		else if (m.isType("CaptureAndGiveUpgradeBehavior"))
+		{
+			// (R6.9 (4)) so many of these buildings, so many upgrades for the player (the veteran academy): the engine's
+			// RA3CaptureAndGiveUpgrade. Not yet: CaptureBehavior's GrantMoney, SlavedCaptureObject
+			std::string grants;
+			for (const TokenObject &g : m.list("UpgradeMap"))
+				if (const uint32_t up = refId(g, "ProvidedUpgrade", "UpgradeTemplate"))
+					grants += "    UpgradeMap = " + std::to_string(g.getInt("OwnershipAmount")) + " " + upgrade(up) + "\n";
+			if (grants.empty())
+				res.skipped.push_back("Behaviors/CaptureAndGiveUpgradeBehavior (no upgrades)");
+			else
+				behaviors += "  Behavior = RA3CaptureAndGiveUpgrade ModuleTag_RA3CaptureAndGiveUpgrade\n    Unification = " +
+				             std::string(m.getInt("UnificationType") == 1 ? "ALLIED_PLAYERS" : "SAME_PLAYER") + "\n" + grants + "  End\n";
+			if (m.getInt("GrantMoney") > 0 || m.getU32("SlavedCaptureObject") != 0)
+				res.notes.push_back("CaptureAndGiveUpgradeBehavior: GrantMoney / SlavedCaptureObject (not yet)");
+		}
 		else if (m.isType("MonitorSpecialPowerTimerUpdate"))
 		{
 			// (R6.8 (2)) a superweapon's look when it is ready: the engine's RA3MonitorSpecialPowerTimerUpdate
@@ -5384,6 +5418,17 @@ std::string Importer::object(const Asset &go)
 				const Asset *ev = ref(e, "EvaEvent", "EvaEvent");
 				if (ev && type >= 0 && type < (int)(sizeof(TYPES) / sizeof(TYPES[0])))
 					s += std::string("  RA3Eva = ") + TYPES[type] + " " + ev->instanceName() + "\n";
+			}
+		// (R6.9 (4)) its voices that are announcements: taken (voiceDefectingTowards, to the new owner: "hospital
+		// captured"), lost (voiceDefectingAway, to the old one: "building stolen")
+		const TokenObject voices = t.object("AudioArrayVoice");
+		if (voices.valid())
+			for (const TokenObject &e : voices.list("AudioEntry"))
+			{
+				const int type = e.getInt("AudioType", -1);
+				const Asset *ev = type == 29 || type == 30 ? ref(e, "EvaEvent", "EvaEvent") : nullptr;
+				if (ev)
+					s += std::string("  RA3Eva = ") + (type == 29 ? "defectingAway " : "defectingTowards ") + ev->instanceName() + "\n";
 			}
 	}
 	for (const char *list : {"ClientBehaviors"})

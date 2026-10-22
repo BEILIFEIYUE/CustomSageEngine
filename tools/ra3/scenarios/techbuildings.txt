@@ -1,0 +1,136 @@
+# Tech buildings, the threat's experience, the red alert (R6.9 (4)), the Allies (local) against the Soviets:
+# - an engineer takes a neutral tech building; its new owner hears its "taken" announcement (HospitalCaptured...);
+# - the hospital heals its player's and his allies' infantry everywhere 2% a second (PassiveAreaEffectBehavior with a
+#   radius below 0), also inside an IFV (AffectContained, ContainerFilter); two of them heal as much as one
+#   (NonStackable); an enemy's is not healed; a neutral (not taken) hospital heals no one. The garage: vehicles.
+# - the veteran academy (CaptureAndGiveUpgradeBehavior): one gives its player Upgrade_ProductionVeterancy_VETERAN, two
+#   and _ELITE (what his barracks make starts elite); one lost, the elite one goes;
+# - the observation post sees 1250 around it once taken; the firebase (DefensiveStructureTechStructure) fires for its
+#   new owner (while he has the power);
+# - the threat level's area effect: at red a kill gives twice the experience (AttributeModifier_RedAlert_Red), at
+#   orange 1.5 times;
+# - the red alert (no button for it in the game: "redalert"): the announcer, all of the player seen by everyone, his
+#   structures lose 15 a second, his production costs a thousand times as much.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn hp neutral HospitalTechStructure near start -400 -100 facing 0
+0: spawn h2 neutral HospitalTechStructure near start -400 -450 facing 0
+0: spawn gr neutral GarageTechStructure near start -100 -100 facing 0
+0: spawn va neutral VeterancyTechStructure near start -100 -450 facing 0
+0: spawn v2 neutral VeterancyTechStructure near start 250 -450 facing 0
+0: spawn op neutral ObservationPostTechStructure near start 0 1300 facing 0
+0: spawn e1 me AlliedEngineer near hp -170 0 facing 0
+0: spawn e2 me AlliedEngineer near h2 -170 0 facing 0
+0: spawn e3 me AlliedEngineer near gr 0 170 facing 0
+0: spawn e4 me AlliedEngineer near va 0 -170 facing 0
+0: spawn e5 me AlliedEngineer near v2 0 -170 facing 0
+0: spawn e6 me AlliedEngineer near op -170 0 facing 0
+0: spawn ex enemy SovietAntiInfantryInfantry near op 900 0 facing 180
+0: spawn bk me AlliedBarracks near start 300 300 facing 0
+0: spawn gi me AlliedAntiInfantryInfantry near start 600 0 facing 0
+0: spawn ec enemy SovietAntiInfantryInfantry near start 600 150 facing 180
+0: spawn ifv me AlliedAntiAirVehicleTech1 near start -200 500 facing 0
+0: spawn gi3 me AlliedAntiInfantryInfantry near ifv -80 -30 facing 0
+0: spawn gd me AlliedAntiVehicleVehicleTech1 near start 0 300 facing 0
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start 900 0 facing 0
+0: spawn t1 enemy SovietAntiVehicleVehicleTech1 near g1 150 30 facing 180
+0: spawn t2 enemy SovietAntiVehicleVehicleTech1 near g1 150 -100 facing 180
+0: spawn eb enemy SovietBarracks near start 2000 700 facing 180
+0: spawn df neutral DefensiveStructureTechStructure near start 800 -650 facing 0
+0: spawn e7 me AlliedEngineer near df -170 0 facing 0
+0: spawn ed enemy SovietAntiInfantryInfantry near df 250 0 facing 180
+0: spawn pp me AlliedPowerPlant near start -100 700 facing 0
+0: spawn pq me AlliedPowerPlant near start 100 700 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+5: t1 stop
+5: t2 stop
+5: expect ex unseen
+5: expect eb unseen
+8: gi health 50
+10: gi3 enter ifv
+10: e1 enter hp
+10: e2 enter h2
+10: e3 enter gr
+10: e4 enter va
+10: e6 enter op
+10: e7 enter df
+# not yet taken: no healing
+30: report gi
+30: expect gi health = 75
+150: expect hp owner me
+150: expect h2 owner me
+150: expect gr owner me
+150: expect va owner me
+150: expect op owner me
+150: expect df owner me
+150: expect evaasked FirebaseCaptured = 1
+150: expect power enough
+# (the scenario's HOLD_FIRE taken back)
+150: df stance GUARD
+150: expect evaasked HospitalCaptured >= 1
+150: expect evaasked GarageCaptured = 1
+150: expect evaasked VeteranAcademyCaptured = 1
+150: expect evaasked ObservationPostCaptured = 1
+150: expect bk upgraded RA3_Upgrade_ProductionVeterancy_VETERAN
+150: expect bk notupgraded RA3_Upgrade_ProductionVeterancy_ELITE
+150: expect ex seen
+150: expect gi3 inside ifv
+160: e5 enter v2
+300: report ed df
+300: expect ed dead
+400: expect v2 owner me
+400: expect bk upgraded RA3_Upgrade_ProductionVeterancy_ELITE
+400: money 5000
+400: bk produce AlliedAntiInfantryInfantry
+# the healing: 2% a second, from two hospitals as much as from one; inside the IFV too; not the enemy's
+500: gi health 50
+500: gi3 health 50
+500: gd health 50
+500: ec health 50
+700: find c1 AlliedAntiInfantryInfantry near bk 0 0
+700: report c1
+700: expect c1 level = 2
+720: v2 kill
+730: expect bk upgraded RA3_Upgrade_ProductionVeterancy_VETERAN
+730: expect bk notupgraded RA3_Upgrade_ProductionVeterancy_ELITE
+800: report gi gi3 gd ec
+800: expect gi health >= 103
+800: expect gi health <= 107
+800: expect gi3 health >= 103
+800: expect gi3 health <= 107
+800: expect gd health >= 331
+800: expect gd health <= 341
+800: expect ec health = 50
+# the threat's experience: a regular Hammer tank is worth 1000; at red twice that, at orange 1.5 times
+900: threat 40000
+901: expect threatlevel = 2
+901: t1 health 2
+902: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
+940: expect t1 dead
+940: expect g1 experience = 2000
+950: threat 20000
+951: expect threatlevel = 1
+951: t2 health 2
+952: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t2
+990: expect t2 dead
+990: expect g1 experience = 3500
+# the red alert of the enemy
+1000: expect noredalert enemy
+1000: expect noredalert
+1000: expect eb unseen
+1000: money 5000 enemy
+1002: redalert enemy
+1005: expect redalert enemy
+1005: expect evaasked EnemyRedAlertActivated = 1
+1010: expect eb seen
+1010: eb produce SovietAntiInfantryInfantry
+1015: expect eb queue = 0
+1015: expect money enemy = 5000
+1015: report eb
+1312: report eb
+1312: expect eb health >= 1085
+1312: expect eb health <= 1115
+1320: quit

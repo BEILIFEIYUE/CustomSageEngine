@@ -1626,6 +1626,8 @@ Int ThingTemplate::calcCostToBuild( const Player* player) const
 	const Real ra3Bonus = player->getRA3ProductionBonus( 0 );
 	if (ra3Bonus != 0.0f)
 		factionModifier *= 1 + ra3Bonus;
+	// (R6.9 (4)) the red alert's cost
+	factionModifier *= player->getRA3ProductionCostScale();
 	return getBuildCost() * factionModifier * player->getHandicap()->getHandicap(Handicap::BUILDCOST, this);
 }
 

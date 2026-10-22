@@ -51,6 +51,7 @@
 #include "Common/CRCDebug.h"
 #include "Common/DisabledTypes.h"
 #include "Common/GameState.h"
+#include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/MiscAudio.h"
@@ -80,6 +81,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AISkirmishPlayer.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Scripts.h"
@@ -97,6 +99,7 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/VictoryConditions.h"
 
 #include "GameNetwork/GameInfo.h"
@@ -359,6 +362,7 @@ void Player::init(const PlayerTemplate* pt)
 	m_ra3RankPointCarry = 0;
 	m_ra3SpellBook = INVALID_ID;
 	m_ra3RadarFrozen = 0;
+	m_ra3RedAlertFrame = 0;
 
 	m_isPreorder = FALSE;
 	m_isPlayerDead = FALSE;
@@ -761,6 +765,74 @@ void Player::updateRA3Protocols()
 	{
 		m_ra3RankPointCarry -= whole;
 		addSkillPoints(whole);
+	}
+	// (R6.9 (4)) the red alert: his structures lose health (RedAlertBuildingDamagePerSecond, after
+	// RedAlertBuildingDamageIncreaseTime RedAlertUpdatedBuildingDamagePerSecond)
+	if (m_ra3RedAlertFrame != 0)
+	{
+		const PlayerTemplate::RA3RedAlert &ra = m_playerTemplate->getRA3RedAlert();
+		const Bool later = TheGameLogic->getFrame() - m_ra3RedAlertFrame >= (UnsignedInt)REAL_TO_INT_FLOOR(ra.increaseAfter * LOGICFRAMES_PER_SECOND);
+		const Real damage = later ? ra.laterDamage : ra.damage;
+		if (damage > 0)
+		{
+			std::vector<Object *> structures;
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+				if (o->getControllingPlayer() == this && o->isKindOf(KINDOF_STRUCTURE) && !o->isEffectivelyDead() &&
+				    !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+					structures.push_back(o);
+			for (Object *o : structures)
+			{
+				DamageInfo di;
+				di.in.m_damageType = DAMAGE_UNRESISTABLE;
+				di.in.m_deathType = DEATH_NORMAL;
+				di.in.m_sourceID = INVALID_ID;
+				di.in.m_amount = damage;
+				o->attemptDamage(&di);
+			}
+		}
+	}
+}
+
+//=============================================================================
+// OpenCNC (Red Alert 3, R6.9 (4)): the threat level's area effect, the red alert
+Real Player::getRA3ThreatModifier(Int attribute) const
+{
+	if (!TheGlobalData->m_ra3Only || !m_playerTemplate)
+		return 1.0f;
+	const AsciiString &name = m_playerTemplate->getRA3ThreatEffects()[getRA3ThreatLevel()];
+	return name.isEmpty() ? 1.0f : RA3AttributeModifierPool::modifierValue(name, attribute);
+}
+
+Real Player::getRA3RedAlertModifier(Int attribute) const
+{
+	if (!TheGlobalData->m_ra3Only || !m_playerTemplate || m_ra3RedAlertFrame == 0)
+		return 1.0f;
+	const AsciiString &name = m_playerTemplate->getRA3RedAlert().effect;
+	return name.isEmpty() ? 1.0f : RA3AttributeModifierPool::modifierValue(name, attribute);
+}
+
+Real Player::getRA3ProductionCostScale() const
+{
+	return m_ra3RedAlertFrame == 0 ? 1.0f : getRA3RedAlertModifier(RA3AttributeModifierPool::PRODUCTION_COST);
+}
+
+void Player::activateRA3RedAlert()
+{
+	if (!TheGlobalData->m_ra3Only || !m_playerTemplate || m_ra3RedAlertFrame != 0 || !isPlayableSide())
+		return;
+	m_ra3RedAlertFrame = TheGameLogic->getFrame() > 0 ? TheGameLogic->getFrame() : 1;
+	// everything of his seen by everyone (Object::look reveals it to all now)
+	if (m_playerTemplate->getRA3RedAlert().showAll)
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o->getControllingPlayer() == this)
+				o->handlePartitionCellMaintenance();
+	// the announcer: to him, his allies, his enemies
+	const Player *local = rts::getObservedOrLocalPlayer();
+	if (TheEva && local)
+	{
+		const PlayerTemplate::RA3RedAlert &ra = m_playerTemplate->getRA3RedAlert();
+		const Relationship r = local->getRelationship(getDefaultTeam());
+		TheEva->playRA3(local == this ? ra.evaOwner : r == ALLIES ? ra.evaAlly : r == ENEMIES ? ra.evaEnemy : AsciiString::TheEmptyString);
 	}
 }
 
@@ -4173,9 +4245,9 @@ void Player::crc( Xfer *xfer )
 void Player::xfer( Xfer *xfer )
 {
 
-	// version (OpenCNC: in Red Alert 3 mode 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; the
-	// engine's games stay at 8)
-	const XferVersion currentVersion = TheGlobalData->m_ra3Only ? 10 : 8;
+	// version (OpenCNC: in Red Alert 3 mode 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11,
+	// R6.9 (4): the red alert; the engine's games stay at 8)
+	const XferVersion currentVersion = TheGlobalData->m_ra3Only ? 11 : 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4720,6 +4792,10 @@ void Player::xfer( Xfer *xfer )
 		xfer->xferInt(&m_ra3RadarFrozen);
 	else
 		m_ra3RadarFrozen = 0;
+	if (version >= 11)
+		xfer->xferUnsignedInt(&m_ra3RedAlertFrame);
+	else
+		m_ra3RedAlertFrame = 0;
 
 }
 

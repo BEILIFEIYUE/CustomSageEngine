@@ -54,6 +54,10 @@
 // HealingPointsPerSecond plus HealingPercentPerSecond of their full health a second the objects within EffectRadius
 // that Filter takes (AffectWoundedOnly: the damaged ones; at most MaxBeneficiaries, the nearest) and, with
 // AffectAttached, the one it is attached to (RA3AttachUpdate); HealFX on them now and then.
+// (R6.9 (4)) EffectRadius below 0: the whole map (the tech buildings: the hospital heals its owner's and his allies'
+// infantry everywhere, 2% a second), every half second and only while a player has it (not the neutral one); with
+// AffectContained also the ones inside what ContainerFilter takes (infantry in an IFV or a garrison). NonStackable: an
+// object is healed by one of them at a time (two hospitals heal as much as one).
 //
 //   Behavior = RA3PassiveAreaEffect ModuleTag_RA3PassiveAreaEffect
 //     EffectRadius = 0
@@ -62,6 +66,9 @@
 //     AffectAttached = Yes
 //     Filter = ANY ALLIES +VEHICLE +AIRCRAFT +HUGE_VEHICLE
 //     HealFX = RA3FX_FX_Repair
+//     NonStackable = No
+//     AffectContained = No
+//     ContainerFilter = ANY ALLIES +VEHICLE +STRUCTURE
 //   End
 // ---------------------------------------------------------------------------
 
@@ -179,7 +186,10 @@ public:
 	UnsignedInt m_maxBeneficiaries = 0;
 	Bool m_affectAttached = FALSE;
 	Bool m_woundedOnly = FALSE;
+	Bool m_nonStackable = FALSE;      ///< (R6.9 (4))
+	Bool m_affectContained = FALSE;   ///< (R6.9 (4))
 	WeaponObjectFilter m_filter;
+	WeaponObjectFilter m_containerFilter;   ///< (R6.9 (4))
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
 	const FXList *m_healFX = nullptr;

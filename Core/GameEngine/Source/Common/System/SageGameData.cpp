@@ -257,6 +257,31 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 					snprintf(t, sizeof(t), "  RA3Threat = %u %u %u %g %g %u %u %u %g %g %g\n", ra->u32(4), ra->u32(8), ra->u32(12),
 					         fl(16), fl(20), ra->u32(24), ra->u32(28), ra->u32(32), fl(60), fl(64), fl(68));
 					s += t;
+					// (R6.9 (4)) the attribute modifiers its objects have at each threat level (+72 yellow, +76 orange, +80 red:
+					// the experience x1, x1.5, x2), "-" for none
+					auto modifier = [&](uint32_t off) -> std::string
+					{
+						const uint32_t at = ra->size >= off + 4 ? ra->u32(off) : 0;
+						const uint32_t id = at && at + 4 <= ra->size ? refId(*ra, at, "AttributeModifier") : 0;
+						const Asset *am = id && find ? find("AttributeModifier", id) : nullptr;
+						return am ? am->instanceName() : "-";
+					};
+					s += "  RA3ThreatEffects = " + modifier(72) + " " + modifier(76) + " " + modifier(80) + "\n";
+					// (R6.9 (4)) the red alert: +36 the structures' damage a second, +40 after +44 (Time, seconds), +48..+56 the
+					// announcements (owner, allies, enemies: EvaEvent ids), +84 its attribute modifier, +89 no building,
+					// +90 everything of the player seen by all
+					auto eva = [&](uint32_t off) -> std::string
+					{
+						const uint32_t id = refId(*ra, off, "EvaEvent");
+						const Asset *ev = id && find ? find("EvaEvent", id) : nullptr;
+						return ev ? ev->instanceName() : "-";
+					};
+					if (ra->size >= 92)
+					{
+						snprintf(t, sizeof(t), "  RA3RedAlert = %u %u %g %d %d ", ra->u32(36), ra->u32(40), fl(44),
+						         (int)ra->data[89], (int)ra->data[90]);
+						s += t + modifier(84) + " " + eva(48) + " " + eva(52) + " " + eva(56) + "\n";
+					}
 				}
 				else
 					out.notes.push_back(std::string(f.engine) + ": its RedAlertTemplate is not loaded");

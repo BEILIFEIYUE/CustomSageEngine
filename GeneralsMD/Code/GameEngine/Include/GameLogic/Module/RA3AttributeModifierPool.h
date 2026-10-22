@@ -27,6 +27,7 @@
 //   SPEED                              times its locomotors' top speed (Locomotor::setSpeedMultiplier)
 //   HEALTH_MULT                        times its full health (the health in proportion)
 //   VISION, SHROUD_CLEARING            times its vision and shroud clearing range
+//   EXPERIENCE                         (R6.9 (4)) times the experience it gets for a kill (and its player's threat level's)
 //   ObjectStatusToSet                  the statuses the engine has (by name)
 //   ModelConditionsSet                 the model conditions the engine has (by name), for the eye
 //   ArmorSetType                       that armor set condition (R5.5; the engine has Red Alert 3's by name)
@@ -81,8 +82,8 @@ public:
 	/// the attribute types (Red Alert 3's AttributeType numbers)
 	enum Attribute
 	{
-		ARMOR = 1, DAMAGE_MULT = 3, RANGE = 7, SPEED = 8, HEALTH_MULT = 16, VISION = 17, SHROUD_CLEARING = 21,
-		RATE_OF_FIRE = 22, INVULNERABLE = 28
+		ARMOR = 1, DAMAGE_MULT = 3, EXPERIENCE = 6, RANGE = 7, SPEED = 8, RECHARGE_TIME = 12, PRODUCTION_COST = 14,
+		HEALTH_MULT = 16, VISION = 17, SHROUD_CLEARING = 21, RATE_OF_FIRE = 22, INVULNERABLE = 28
 	};
 
 	RA3AttributeModifierPool( Thing *thing, const ModuleData *moduleData );
@@ -98,6 +99,9 @@ public:
 	void remove(const AsciiString &name);
 	/// the product of the active modifiers' values for that attribute (1 when none)
 	Real multiplier(Int attribute) const;
+	/// (R6.9 (4)) the product of that AttributeModifier's values for that attribute (1 when none or no such modifier):
+	/// for what a player has (the threat level's area effect, the red alert)
+	static Real modifierValue(const AsciiString &name, Int attribute);
 	Bool has(Int attribute) const;
 	/// the names of the active ones, for reports
 	AsciiString describe() const;

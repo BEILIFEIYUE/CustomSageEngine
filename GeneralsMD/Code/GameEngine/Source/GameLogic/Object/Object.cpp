@@ -39,6 +39,7 @@
 #include "Common/ModuleFactory.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/SpecialPower.h"
 #include "Common/Team.h"
@@ -3148,6 +3149,15 @@ void Object::scoreTheKill( const Object *victim )
 		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		{
 			Int experienceValue = victim->getExperienceTracker()->getExperienceValue( this );
+			// OpenCNC (Red Alert 3, R6.9 (4)): its EXPERIENCE attribute modifiers and its player's threat level's (yellow x1,
+			// orange x1.5, red x2)
+			if (TheGlobalData->m_ra3Only)
+			{
+				Real scale = controller ? controller->getRA3ThreatModifier(RA3AttributeModifierPool::EXPERIENCE) : 1.0f;
+				if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
+					scale *= pool->multiplier(RA3AttributeModifierPool::EXPERIENCE);
+				experienceValue = REAL_TO_INT_FLOOR(experienceValue * scale + 0.5f);
+			}
 			getExperienceTracker()->addExperiencePoints( experienceValue );
 		}
 	}
@@ -5333,6 +5343,14 @@ void Object::look()
 			//reveal to all range can specify a different value so we can get a much smaller reveal distance.
 			// And don't reveal while under construction.  When finished, a refresh occurs, so don't worry.
 			Real shroudRevealToAllRange = getTemplate()->getShroudRevealToAllRange();
+			// OpenCNC (Red Alert 3, R6.9 (4)): in his red alert everything of a player is seen by all (just itself)
+			if( TheGlobalData->m_ra3Only && controller->isRA3RedAlert() && controller->getPlayerTemplate() &&
+			    controller->getPlayerTemplate()->getRA3RedAlert().showAll )
+			{
+				const Real itself = getGeometryInfo().getBoundingCircleRadius() + 10.0f;
+				if( itself > shroudRevealToAllRange )
+					shroudRevealToAllRange = itself;
+			}
 			if( shroudRevealToAllRange > 0.0f && !testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 			{
 				//Kris: August 20, 2003

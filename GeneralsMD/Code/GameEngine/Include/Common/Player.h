@@ -714,8 +714,20 @@ public:
 	/// OpenCNC (Red Alert 3, R6.9 (2)): a spy's radar freeze on him (counted: while any lasts he has no radar)
 	void freezeRA3Radar(Bool on) { m_ra3RadarFrozen += on ? 1 : (m_ra3RadarFrozen > 0 ? -1 : 0); }
 	void setRA3SpellBook(ObjectID id) { m_ra3SpellBook = id; }
-	/// (every frame) the rank points of the second, the threat going away
+	/// (every frame) the rank points of the second, the threat going away; (R6.9 (4)) the red alert's second
 	void updateRA3Protocols();
+	/// OpenCNC (Red Alert 3, R6.9 (4)): what his objects have at his threat level (the RedAlertTemplate's area effects: the
+	/// experience x1, x1.5, x2), the product of that attribute's values (an RA3AttributeModifierPool attribute), 1 if none
+	Real getRA3ThreatModifier(Int attribute) const;
+	/// OpenCNC (Red Alert 3, R6.9 (4)): the red alert (the game has no button for it: scripts, the scenarios). Then his
+	/// structures lose health by the second (more after a while), all he has is seen by everyone, he has the
+	/// RedAlertEffect (getRA3RedAlertModifier: what he makes costs a thousand times as much); the announcer tells
+	/// everyone.
+	void activateRA3RedAlert();
+	Bool isRA3RedAlert() const { return m_ra3RedAlertFrame != 0; }
+	Real getRA3RedAlertModifier(Int attribute) const;
+	/// (R6.9 (4)) what his production costs, times (the red alert's PRODUCTION_COST; 1 otherwise)
+	Real getRA3ProductionCostScale() const;
 	/// (R6.7 (6)) the production bonuses of the protocols it and its allies have (TechProductionBonuses): 0 the build
 	/// cost, 1 the build time, 2 the ore a miner brings; a change (-0.25: a quarter less), 0 in Generals
 	Real getRA3ProductionBonus(Int which) const;
@@ -814,6 +826,7 @@ private:
 	Real									m_ra3RankPointCarry;		///< (SAVE) OpenCNC (Red Alert 3): the part of a rank point not given yet
 	ObjectID							m_ra3SpellBook;					///< (SAVE) OpenCNC (Red Alert 3): getRA3SpellBook
 	Int										m_ra3RadarFrozen;				///< (SAVE) OpenCNC (Red Alert 3, R6.9): freezeRA3Radar
+	UnsignedInt						m_ra3RedAlertFrame;			///< (SAVE) OpenCNC (Red Alert 3, R6.9 (4)): when the red alert began (0: none)
 
 	Bool									m_listInScoreScreen;	///< should this player be listed in the score screen or not.
 	Bool									m_unitsShouldHunt;
