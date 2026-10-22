@@ -73,6 +73,8 @@ void BIGFileSystem::init() {
 	{
 		DEBUG_LOG(("BIGFileSystem::init - no Zero Hour data here: Red Alert 3 mode"));
 		TheWritableGlobalData->m_ra3Only = TRUE;
+		// (R7.6) Red Alert 3's interface is drawn over the whole view (Generals' control bar took the bottom fifth)
+		TheWritableGlobalData->m_viewportHeightScale = 1.0f;
 		return;
 	}
 

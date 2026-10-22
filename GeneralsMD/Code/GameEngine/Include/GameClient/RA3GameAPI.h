@@ -41,6 +41,7 @@
 //   game.construction(id) -> { { queue, name or nil, progress (0..1), ready, held }, ... }  a construction yard's
 //   game.protocols([player]) -> { { name, bought, canBuy, cost }, ... }  (Red Alert 3's PlayerTech sciences)
 //   game.hasUpgrade(id, upgrade) -> bool   (an object upgrade: the object's; a player upgrade: its player's)
+//   game.pick(x, y) -> { x, y, z (the ground there), object (what selectable is there) }   (R7.6: a window point)
 // Commands (true if posted, else false and why):
 //   game.build(yard, name)  game.cancelBuild(yard, name)  game.place(yard, name, x, y [, angle])
 //   game.placeWall(yard, name, x1, y1, x2, y2)  game.hold(id, name, onHold)  game.produce(factory, name [, count])

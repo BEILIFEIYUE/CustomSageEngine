@@ -34,6 +34,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
@@ -438,6 +439,26 @@ int gConstruction(lua_State *L)
 	return 1;
 }
 
+int gPick(lua_State *L)
+{
+	// a point of the window: the ground there, and what selectable is there
+	ICoord2D p;
+	p.x = static_cast<Int>(luaL_checknumber(L, 1));
+	p.y = static_cast<Int>(luaL_checknumber(L, 2));
+	lua_createtable(L, 0, 4);
+	Coord3D w;
+	if (TheTacticalView && TheTacticalView->screenToTerrain(&p, &w))
+	{
+		setNumber(L, "x", w.x);
+		setNumber(L, "y", w.y);
+		setNumber(L, "z", w.z);
+	}
+	Drawable *d = TheTacticalView ? TheTacticalView->pickDrawable(&p, FALSE, PICK_TYPE_SELECTABLE) : nullptr;
+	if (d && d->getObject())
+		setInteger(L, "object", static_cast<lua_Integer>(d->getObject()->getID()));
+	return 1;
+}
+
 int gHasUpgrade(lua_State *L)
 {
 	Object *o = objectArg(L, 1);
@@ -741,6 +762,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"construction", gConstruction},
 	{"protocols", gProtocols},
 	{"hasUpgrade", gHasUpgrade},
+	{"pick", gPick},
 	{"build", cBuild},
 	{"cancelBuild", cCancelBuild},
 	{"place", cPlace},

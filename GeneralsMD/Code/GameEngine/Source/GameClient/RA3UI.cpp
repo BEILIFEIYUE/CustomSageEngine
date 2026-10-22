@@ -256,6 +256,13 @@ int objectIndex(lua_State *L)
 		lua_pushboolean(L, o->enabled);
 	else if (strcmp(key, "dynamic") == 0)
 		lua_pushboolean(L, o->dynamic);
+	else if (strcmp(key, "image") == 0)
+	{
+		if (o->image.empty())
+			lua_pushnil(L);
+		else
+			lua_pushstring(L, o->image.c_str());
+	}
 	else if (strcmp(key, "text") == 0)
 	{
 		if (isText(*o))
@@ -358,6 +365,8 @@ int objectNewIndex(lua_State *L)
 		o->enabled = lua_toboolean(L, 3) != 0;
 	else if (strcmp(key, "name") == 0)
 		o->name = luaL_checkstring(L, 3);
+	else if (strcmp(key, "image") == 0)
+		o->image = lua_isnoneornil(L, 3) ? std::string() : std::string(luaL_checkstring(L, 3));
 	else if (strcmp(key, "text") == 0)
 	{
 		if (!isText(*o))
@@ -475,6 +484,20 @@ int mAttach(lua_State *L)
 	return 1;
 }
 
+int mLoadMovie(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	std::string error;
+	if (!playerOf(L).loadMovie(*o, luaL_checkstring(L, 2), error))
+	{
+		lua_pushnil(L);
+		lua_pushstring(L, error.c_str());
+		return 2;
+	}
+	lua_pushvalue(L, 1);
+	return 1;
+}
+
 int mRemove(lua_State *L)
 {
 	lua_pushboolean(L, playerOf(L).remove(*objectAt(L, 1)));
@@ -524,6 +547,7 @@ const luaL_Reg OBJECT_METHODS[] = {
 	{"stop", mStop},
 	{"attach", mAttach},
 	{"remove", mRemove},
+	{"loadMovie", mLoadMovie},
 	{"hitTest", mHitTest},
 	{"bounds", mBounds},
 	{"listen", mListen},

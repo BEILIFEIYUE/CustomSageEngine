@@ -1,0 +1,9 @@
+# The in-game interface in a window (R7.6): the camera on the player's construction yard, which is selected. Run with
+# -win and -ra3ui hud/show (Data/Lua/hud/show.lua); a picture: RA3SNAP.
+# Map: -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+1: camera cy
+1: select cy
+3000: quit

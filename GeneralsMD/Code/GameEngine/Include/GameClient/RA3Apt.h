@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Apt.h -- OpenCNC (Red Alert 3, R7.3, R7.4): Red Alert 3's interface movies, played and drawn.
+// RA3Apt.h -- OpenCNC (Red Alert 3, R7.3, R7.4, R7.6): Red Alert 3's interface movies, played and drawn.
 //
 // A screen (Common/SageApt.h) shown here is played as Flash plays a movie: each movie clip placed on a timeline gets a
 // timeline of its own (RA3AptClip) that runs at the movie's frame rate; a frame's placements and removals change its
@@ -36,6 +36,9 @@
 //   click, release outside, wheel) are queued with the frames entered by the clips listened to, and taken by poll().
 //   Buttons show their over and down records by themselves; a movie clip listened to goes to its "_up", "_over" and
 //   "_down" frames when it has them.
+// - (R7.6) loadMovie puts a screen's movie in place of what is in a clip (the HUD loads its parts into its stages); an
+//   object given an image (one of the game's PackedTextureImages: the command buttons' pictures, as RenderImage clips
+//   show them) draws it in its 100 x 100 box instead of what is in it.
 //
 // Drawing goes through RA3AptCanvas, which the device implements (W3DDevice/GameClient/RA3/RA3AptRender.cpp): the
 // shapes' triangles (solid, or textured from the screen's atlases) and lines, transformed and coloured down the
@@ -144,6 +147,9 @@ struct RA3AptObject
 	bool scripted = false;						///< a script moved or coloured it: the timeline does not any more
 	bool enabled = true;						///< gets mouse events
 	uint32_t events = 0;						///< what scripts listen to (RA3AptEventKind)
+	bool loaded = false;						///< (R7.6) a screen loaded into it (loadMovie): the timeline leaves it
+	std::string image;							///< (R7.6) an image of the game's drawn in its 100 x 100 box instead of
+												///< what is in it (RenderImage: PackedTextureImage)
 
 	RA3AptObject() = default;
 	RA3AptObject(RA3AptObject &&o) noexcept;
@@ -268,6 +274,8 @@ public:
 	                     std::string &error);
 	/// takes an object that a script put there off its display list; false for one of the timeline's
 	bool remove(RA3AptObject &o);
+	/// (R7.6) a screen's movie in place of what is in an object (Flash's loadMovie: it keeps its name and place)
+	bool loadMovie(RA3AptObject &o, const char *file, std::string &error);
 	/// an object's coordinates to the window's
 	Sage::Apt::Matrix worldMatrix(const RA3AptObject &o);
 	/// the rectangle (window pixels) around what an object draws; false if it draws nothing
@@ -337,6 +345,17 @@ private:
 	             const Sage::Apt::Matrix &m, std::vector<RA3AptCanvas::Vertex> &out, int depth);
 	/// the texture an image character of a screen is in, nullptr if none
 	const Sage::Asset *imageTexture(const Sage::Apt::Screen *screen, uint32_t image);
+
+	/// (R7.6) an image of the game's (PackedTextureImage): its texture and where in it
+	struct GameImage
+	{
+		const Sage::Asset *texture = nullptr;
+		float left = 0, top = 0, width = 0, height = 0;
+	};
+	const GameImage *gameImage(const std::string &name);
+	/// draws it in the 100 x 100 box of an object's coordinates
+	void drawGameImage(RA3AptCanvas &canvas, const std::string &name, const Sage::Apt::Matrix &m, uint32_t color);
+	std::map<std::string, GameImage> m_gameImages;	///< (texture nullptr: none)
 
 	/// the mouse: what is under a point of the window
 	Hit hitAt(float x, float y);

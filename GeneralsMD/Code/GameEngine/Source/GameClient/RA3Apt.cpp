@@ -236,6 +236,8 @@ void RA3AptObject::take(RA3AptObject &o)
 	scripted = o.scripted;
 	enabled = o.enabled;
 	events = o.events;
+	loaded = o.loaded;
+	image = std::move(o.image);
 	o.id = 0;
 	if (id && player)
 		player->movedObject(*this);
@@ -312,13 +314,13 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 		std::map<int32_t, RA3AptObject>::iterator there = list.find(it.depth);
 		if (it.type == ITEM_REMOVE)
 		{
-			if (there != list.end() && !there->second.dynamic)
+			if (there != list.end() && !there->second.dynamic && !there->second.loaded)
 				list.erase(there);
 			continue;
 		}
 		if (it.type != ITEM_PLACE)
 			continue;
-		if (there != list.end() && there->second.dynamic)
+		if (there != list.end() && (there->second.dynamic || there->second.loaded))
 			continue;	// (a script's: the timeline leaves it)
 		if (!(it.flags & PLACE_CHARACTER))
 		{
@@ -388,6 +390,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.scripted = keep->scripted;
 			o.enabled = keep->enabled;
 			o.events = keep->events;
+			o.image = keep->image;
 			if (keep->scripted)
 			{
 				o.matrix = keep->matrix;
@@ -417,7 +420,7 @@ void RA3AptClip::jump(uint32_t frame)
 	before.swap(m_objects);
 	for (std::map<int32_t, RA3AptObject>::iterator it = before.begin(); it != before.end();)
 	{
-		if (it->second.dynamic)
+		if (it->second.dynamic || it->second.loaded)
 		{
 			m_objects[it->first] = std::move(it->second);
 			it = before.erase(it);
@@ -808,6 +811,70 @@ bool RA3AptPlayer::remove(RA3AptObject &o)
 }
 
 //-------------------------------------------------------------------------------------------------
+bool RA3AptPlayer::loadMovie(RA3AptObject &o, const char *file, std::string &error)
+{
+	const Screen *s = m_library ? m_library->screen(file ? file : "") : nullptr;
+	if (!s)
+	{
+		error = m_library ? m_library->lastError() : std::string("no Red Alert 3 data");
+		return false;
+	}
+	o.clip.reset();
+	o.recordClips.clear();
+	o.screen = s;
+	o.character = 0;
+	o.loaded = true;
+	o.clip = newClip(s, 0);
+	if (o.clip)
+		o.clip->setOwner(o.id);
+	return o.clip != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+const RA3AptPlayer::GameImage *RA3AptPlayer::gameImage(const std::string &name)
+{
+	std::map<std::string, GameImage>::iterator it = m_gameImages.find(name);
+	if (it == m_gameImages.end())
+	{
+		// PackedTextureImage (36 bytes): +4 its texture (a reference), +8 width, +12 height, +16 left, +20 top (pixels of
+		// the texture), +24 and +28 the texture's size
+		GameImage g;
+		const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find("PackedTextureImage", name.c_str()) : nullptr;
+		if (a && a->data && a->size >= 32)
+		{
+			g.texture = a->reference(4);
+			g.width = static_cast<float>(a->u32(8));
+			g.height = static_cast<float>(a->u32(12));
+			g.left = static_cast<float>(a->u32(16));
+			g.top = static_cast<float>(a->u32(20));
+		}
+		it = m_gameImages.insert(std::make_pair(name, g)).first;
+	}
+	return it->second.texture ? &it->second : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AptPlayer::drawGameImage(RA3AptCanvas &canvas, const std::string &name, const Matrix &m, uint32_t color)
+{
+	const GameImage *g = gameImage(name);
+	if (m_dumping)
+		dumpLine("image %s \"%s\"%s", m_path.c_str(), name.c_str(), g ? "" : " (none)");
+	if (!g || (color >> 24) == 0)
+		return;
+	RA3AptCanvas::Vertex v[4];
+	const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+	for (int k = 0; k < 4; ++k)
+	{
+		transform(m, xs[k], ys[k], v[k].x, v[k].y);
+		v[k].u = g->left + g->width * xs[k] / 100.0f;
+		v[k].v = g->top + g->height * ys[k] / 100.0f;
+		v[k].color = color;
+	}
+	const RA3AptCanvas::Vertex tri[6] = {v[0], v[1], v[2], v[0], v[2], v[3]};
+	canvas.triangles(tri, 6, g->texture);
+}
+
+//-------------------------------------------------------------------------------------------------
 Matrix RA3AptPlayer::stageMatrix(const Shown &s) const
 {
 	const float stageW = s.screen->movie.width ? static_cast<float>(s.screen->movie.width) : 1024.0f;
@@ -847,7 +914,19 @@ bool RA3AptPlayer::bounds(const RA3AptObject &o, float &x0, float &y0, float &x1
 {
 	bool any = false;
 	x0 = y0 = x1 = y1 = 0;
-	extent(o.screen, o.character, o.clip.get(), worldMatrix(o), x0, y0, x1, y1, any, 0);
+	const Matrix m = worldMatrix(o);
+	if (!o.image.empty())
+	{
+		const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+		for (int k = 0; k < 4; ++k)
+		{
+			float px, py;
+			transform(m, xs[k], ys[k], px, py);
+			grow(px, py, x0, y0, x1, y1, any);
+		}
+		return any;
+	}
+	extent(o.screen, o.character, o.clip.get(), m, x0, y0, x1, y1, any, 0);
 	return any;
 }
 
@@ -947,6 +1026,13 @@ bool RA3AptPlayer::clipContains(const RA3AptClip &clip, const Matrix &m, float x
 bool RA3AptPlayer::contains(const Screen *screen, uint32_t character, const RA3AptClip *clip, const RA3AptObject *object,
                             const Matrix &m, float x, float y, int nesting)
 {
+	if (object && !object->image.empty())
+	{
+		Rect box;
+		box.x0 = box.y0 = 0;
+		box.x1 = box.y1 = 100;
+		return inRect(m, box, x, y);
+	}
 	if (!screen || character >= screen->movie.characters.size() || nesting > MAX_NESTING)
 		return false;
 	const Character &ch = screen->movie.characters[character];
@@ -1006,6 +1092,7 @@ bool RA3AptPlayer::contains(const Screen *screen, uint32_t character, const RA3A
 			return false;
 		}
 		case CHARACTER_SPRITE:
+		case CHARACTER_MOVIE:
 			return clip && clipContains(*clip, m, x, y, nesting);
 		default:
 			return false;
@@ -1038,6 +1125,7 @@ void RA3AptPlayer::extent(const Screen *screen, uint32_t character, const RA3Apt
 			break;
 		}
 		case CHARACTER_SPRITE:
+		case CHARACTER_MOVIE:
 			if (clip)
 				for (const auto &kv : clip->objects())
 					if (kv.second.visible && !hidden(kv.second) && kv.second.clipDepth <= 0)
@@ -1077,6 +1165,20 @@ bool RA3AptPlayer::hitClip(const RA3AptClip &clip, const Matrix &m, float x, flo
 		if (outside)
 			continue;
 		const Matrix mo = compose(m, o.matrix);
+		if (!o.image.empty())
+		{
+			// (an image: its box)
+			if (contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
+			{
+				hit.content = true;
+				if (o.enabled && (o.events & APT_MOUSE_TARGET))
+				{
+					hit.target = o.id;
+					return true;
+				}
+			}
+			continue;
+		}
 		switch (ch->type)
 		{
 			case CHARACTER_SHAPE:
@@ -1092,6 +1194,7 @@ bool RA3AptPlayer::hitClip(const RA3AptClip &clip, const Matrix &m, float x, flo
 				}
 				break;
 			case CHARACTER_SPRITE:
+			case CHARACTER_MOVIE:
 			{
 				if (!o.clip)
 					break;
@@ -1341,6 +1444,11 @@ void RA3AptPlayer::drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const 
 //-------------------------------------------------------------------------------------------------
 void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Matrix &m, uint32_t color)
 {
+	if (!o.image.empty())
+	{
+		drawGameImage(canvas, o.image, m, color);
+		return;
+	}
 	drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);
 }
 
@@ -1357,6 +1465,7 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			drawShape(&canvas, screen, ch, m, color, nullptr);
 			break;
 		case CHARACTER_SPRITE:
+		case CHARACTER_MOVIE:	// (a screen loaded into a clip)
 			if (clip)
 				drawClip(canvas, *clip, m, color);
 			break;
@@ -1499,6 +1608,7 @@ void RA3AptPlayer::collect(const Screen *screen, uint32_t character, const RA3Ap
 			drawShape(nullptr, screen, ch, m, 0xffffffff, &out);
 			break;
 		case CHARACTER_SPRITE:
+		case CHARACTER_MOVIE:
 			if (clip)
 				for (const auto &kv : clip->objects())
 					if (kv.second.visible && !hidden(kv.second))

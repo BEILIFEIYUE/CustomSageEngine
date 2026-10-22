@@ -22,7 +22,10 @@
 --   obj:child(name)  obj:find("a.b.c")  obj:children()  obj:gotoAndStop(frame or label)  obj:gotoAndPlay(...)
 --   obj:play()  obj:stop()  obj:attach(exportName [, instanceName [, depth]]) -> object (exportName: one of the
 --   screen's exports or imports, or "<screen>:<export>")  obj:remove() (only what attach made)  obj:hitTest(x, y)
---   obj:bounds() -> x0, y0, x1, y1 (window pixels)
+--   obj:bounds() -> x0, y0, x1, y1 (window pixels)  obj:loadMovie(screen) -> obj (R7.6: that screen's movie in
+--   place of what is in it, as the HUD fills its stages)
+--   obj.image = "<PackedTextureImage>" (R7.6): that image of the game's drawn in its 100 x 100 box instead of what is in
+--   it (RenderImage clips); nil: what is in it again
 --   obj:on(event, fn)  obj:off(event)   events: "enter", "leave", "press", "click", "releaseOutside" (fn(obj)),
 --   "wheel" (fn(obj, notches)), "frame" (fn(obj, frame): its timeline entered a frame), "gone" (fn(id)).
 --   A movie clip listened to for the mouse (enter .. releaseOutside) takes the mouse for all that is in it, as in

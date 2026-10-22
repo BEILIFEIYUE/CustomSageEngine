@@ -27,6 +27,7 @@
   - 界面脚本的接口是 `ui` 模块，说明写在 `GeneralsMD/RA3Base/Data/Lua/ui.lua` 开头；它建在引擎的原生模块 `apt` 上。
   - `-ra3luatest` 的 `tests/ui.lua` 逐项测试这些接口。
   - 窗口里的冒烟测试：`-win -xres 1280 -yres 720 -ra3ui tests/window/smoke`。显示标准按钮，按钮上是游戏字符串"CREDITS"；2 秒后脚本自己点它一下，4 秒后退出。日志里有 `[ra3lua] smoke: ...`，正常退出时退出码是 0。
+  - 游戏内界面（R7.6，施工中）：`-win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud.txt -ra3ui hud/show`，在一局遭遇战里显示战术界面（`Data/Lua/hud/tactical.lua`）。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。

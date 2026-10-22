@@ -361,3 +361,48 @@ test.case("errors in handlers are logged, not thrown", function()
     ui.hide(name)
   end
 end)
+
+test.case("a screen loaded into a stage (loadMovie)", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  ui.viewport(1365, 768)
+  local hud = test.ok(ui.show("tacticalhud"))
+  local stage = test.ok(hud:find("main.playerPowersBar"))
+  test.eq(#stage:children(), 0, "the stage is empty")
+  test.eq(stage:loadMovie("tacticalhudplayerpowersbar"), stage)
+  test.eq(stage.name, "playerPowersBar", "it keeps its name")
+  test.eq(stage.screen, "tacticalhud")
+  test.ok(#stage:children() > 0, "the bar's movie is in it")
+  test.ok(stage.frames >= 1)
+  -- the HUD's own timeline jumping leaves it
+  test.ok(hud:gotoAndPlay("_fadeIn"))
+  frames(3)
+  test.eq(hud:find("main.playerPowersBar"), stage)
+  test.ok(#stage:children() > 0)
+  local nothing, why = stage:loadMovie("no_such_screen")
+  test.eq(nothing, nil)
+  test.ok(why)
+  ui.hide("tacticalhud")
+end)
+
+test.case("an image of the game's in a clip's box", function()
+  local _, b = button()
+  frames(12)
+  local label = b:child("labelMC")
+  test.eq(label.image, nil)
+  label.x = 50
+  label.y = 20
+  label.scaleX = 0.5
+  label.scaleY = 0.25
+  label.image = "Button_JapanSuperWeapon"
+  test.eq(label.image, "Button_JapanSuperWeapon")
+  -- its 100 x 100 box, placed: 50 x 25 at the clip's place inside b (b at 0, 0)
+  local x0, y0, x1, y1 = label:bounds()
+  test.near(x1 - x0, 50, 0.01)
+  test.near(y1 - y0, 25, 0.01)
+  test.ok(label:hitTest(x0 + 1, y0 + 1))
+  test.eq(label:hitTest(x1 + 5, y0 + 1), false)
+  label.image = nil
+  test.eq(label.image, nil)
+end)

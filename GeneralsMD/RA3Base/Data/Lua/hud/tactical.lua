@@ -1,0 +1,124 @@
+-- hud/tactical.lua -- OpenCNC (R7.6): the in-game interface (TacticalHUD), the controller of the screen "tacticalhud".
+--
+-- TacticalHUD is a frame of stages; its parts are movies of their own loaded into them (as TacticalHUD.swf does):
+--   main.lowerSidebar.selectionDetails              TacticalHUDSelectionDetails
+--   upperSidebarLayer.upperSidebar.mainCommandBar   TacticalHUDMainCommandBar   (the build tabs and buttons)
+--   upperSidebarLayer.upperSidebar.radar            TacticalHUDRadar
+--   upperSidebarLayer.upperSidebar.energyMeter      TacticalHUDEnergyMeter
+--   upperSidebarLayer.upperSidebar.commandModeBar   TacticalHUDCommandModeBar
+--   main.playerPowersBar                            TacticalHUDPlayerPowersBar  (the protocols)
+--   main.specialPowerTimerDisplay                   TacticalHUDSpecialPowerTimers
+--   main.expPanel                                   TacticalHUDExperiencePanel  (rank, protocol points)
+--   main.ticker                                     HUDTickerPanel
+-- Each part goes to the frame labelled with the player's faction ("Allies", "Soviet", "Japan") where it has one.
+
+local ui = require("ui")
+
+local hud = {}
+
+local PARTS = {
+  { "main.lowerSidebar.selectionDetails", "tacticalhudselectiondetails" },
+  { "upperSidebarLayer.upperSidebar.mainCommandBar", "tacticalhudmaincommandbar" },
+  { "upperSidebarLayer.upperSidebar.radar", "tacticalhudradar" },
+  { "upperSidebarLayer.upperSidebar.energyMeter", "tacticalhudenergymeter" },
+  { "upperSidebarLayer.upperSidebar.commandModeBar", "tacticalhudcommandmodebar" },
+  { "main.playerPowersBar", "tacticalhudplayerpowersbar" },
+  { "main.specialPowerTimerDisplay", "tacticalhudspecialpowertimers" },
+  { "main.expPanel", "tacticalhudexperiencepanel" },
+  { "main.ticker", "hudtickerpanel" },
+}
+
+-- what TacticalHUD.swf hides until the game wants it
+local HIDDEN = { "shroud", "inputShield", "fadeSurface", "letterBoxLayer", "watermark", "main.voiceChatControl",
+                 "main.replayControl", "main.observerControl", "main.telestratorControl", "main.coOpAIOrderPanel" }
+
+local FACTIONS = { Allies = "Allies", Soviet = "Soviet", Japan = "Japan", FactionAllies = "Allies",
+                   FactionSoviet = "Soviet", FactionJapan = "Japan" }
+
+-- every clip down from obj that has the faction's frame goes there
+local function toFaction(obj, faction, depth)
+  if depth > 24 or obj.kind ~= "movieclip" then
+    return
+  end
+  obj:gotoAndStop(faction)
+  for _, child in ipairs(obj:children()) do
+    toFaction(child, faction, depth + 1)
+  end
+end
+
+function hud.faction()
+  local p = game.player()
+  return p and FACTIONS[p.side] or "Allies"
+end
+
+function hud.onShow(screen)
+  hud.screen = screen
+  hud.parts = {}
+  for _, name in ipairs(HIDDEN) do
+    local o = screen:find(name)
+    if o then
+      o.visible = false
+    end
+  end
+  for _, part in ipairs(PARTS) do
+    local stage = screen:find(part[1])
+    if stage then
+      local loaded, why = stage:loadMovie(part[2])
+      if loaded then
+        hud.parts[part[2]] = stage
+      else
+        print("hud: cannot load " .. part[2] .. ": " .. tostring(why))
+      end
+    else
+      print("hud: no stage " .. part[1])
+    end
+  end
+  -- seen at once (TacticalHUD fades it in)
+  local main = screen:child("main")
+  if main then
+    main.alpha = 1
+  end
+  local upper = screen:find("upperSidebarLayer")
+  if upper then
+    upper:gotoAndStop("_on")
+  end
+  local faction = hud.faction()
+  for _, stage in pairs(hud.parts) do
+    toFaction(stage, faction, 0)
+  end
+end
+
+-- the child of a clip at a depth (the parts' unnamed clips)
+local function atDepth(obj, depth)
+  for _, c in ipairs(obj:children()) do
+    if c.depth == depth then
+      return c
+    end
+  end
+  return nil
+end
+
+-- the money: the resource display's text field (TacticalHUD's own: its clip at depth 3, the field in it)
+local function showMoney(screen, money)
+  local display = screen:find("upperSidebarLayer.upperSidebar.resourceDisplay")
+  local holder = display and atDepth(display, 3)
+  local field = holder and atDepth(holder, 1)
+  if field and field.kind == "text" then
+    field.text = tostring(money)
+  end
+end
+
+function hud.onUpdate(screen, ms)
+  local p = game.player()
+  if p and p.money ~= hud.money then
+    hud.money = p.money
+    showMoney(screen, p.money)
+  end
+end
+
+function hud.onHide(screen)
+  hud.screen = nil
+  hud.parts = nil
+end
+
+return hud
