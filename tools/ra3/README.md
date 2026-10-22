@@ -13,7 +13,7 @@
     - 在游戏的界面 Lua 状态里 `require` 这个模块；没有画面时也会为它创建界面。
     - 模块返回一张按场景帧号排列的步骤表，每帧在该帧的场景命令之后调用对应的步骤。
     - 脚本通过 `game.*` 读游戏状态、发命令（`GameClient/RA3GameAPI.h`）。
-    - 脚本可用的场景接口：`scenario.unit(名字)`、`scenario.name(名字, id)`、`scenario.expect(条件, 说明)`（计入场景的检查）、`scenario.log`、`scenario.time`。
+    - 脚本可用的场景接口：`scenario.unit(名字)`、`scenario.name(名字, id)`、`scenario.expect(条件, 说明)`（计入场景的检查）、`scenario.log`、`scenario.time`、`scenario.quit()`（R7.6：脚本做完时结束场景，和 `quit` 一样打印汇总）。
   - `lua_allies.txt`（R7.5）：`game_allies` 整局由 `Data/Lua/tests/game/allies.lua` 来打，场景文件只布置敌方基地。
 - `replay.py <回放> [消息名前缀]`（R7.5）：列出回放里记下的命令，按种类和玩家计数；给了前缀时再逐条列出这些消息（帧、玩家、参数）。消息的名字和编号从 `MessageStream.h` 读出。
 - `-ra3luatest`（R7.1）：Lua 运行时和界面脚本的自测（`GameClient/RA3Lua.h`）。
@@ -27,7 +27,7 @@
   - 界面脚本的接口是 `ui` 模块，说明写在 `GeneralsMD/RA3Base/Data/Lua/ui.lua` 开头；它建在引擎的原生模块 `apt` 上。
   - `-ra3luatest` 的 `tests/ui.lua` 逐项测试这些接口。
   - 窗口里的冒烟测试：`-win -xres 1280 -yres 720 -ra3ui tests/window/smoke`。显示标准按钮，按钮上是游戏字符串"CREDITS"；2 秒后脚本自己点它一下，4 秒后退出。日志里有 `[ra3lua] smoke: ...`，正常退出时退出码是 0。
-  - 游戏内界面（R7.6，施工中）：`-win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud.txt -ra3ui hud/show`，在一局遭遇战里显示战术界面（`Data/Lua/hud/tactical.lua`）。
+  - 游戏内界面（R7.6）：`-win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud.txt -ra3ui hud/show`，在一局遭遇战里显示战术界面（`Data/Lua/hud/tactical.lua`）。
     - 建造栏（`Data/Lua/hud/commandbar.lua`）：七个分页（选择、主建筑、防御、步兵、载具、飞机、海军），每个生产建筑一个子分页，按钮显示图标、进度、排队数、READY / PAUSE。左键：建造、生产、继续、拿起建好的建筑；右键：暂停，再按一次取消。拿起建筑后左键点地面放下，右键或 Esc 放弃。
     - 协议（R7.6（三））：经验面板（`hud/experience.lua`：军衔进度、威胁、协议点；按钮打开协议商店）、协议商店（`hud/techstore.lua`：选中可买的协议，确认购买）、协议栏（`hud/powers.lua`：已买的技能，充能进度；点击使用，需要目标的再点地面，右键或 Esc 放弃）。`hud.txt` 开局送卫星扫描、一些军衔点和威胁，便于看这几部分。
     - 选择信息（R7.6（四），`hud/selection.lua`）：选中的是一个、一种还是几种；一种时显示头像和名字，一个时再显示生命条和军衔。单位技能按钮（开关型按状态换图，充能显示进度）对所有有这个技能的选中单位使用。命令：攻击移动（点按钮再点地面），展开命令面板选姿态（进攻、警戒、坚守、停火）、停止；其余命令按钮暂时禁用。需要点地面的（技能、攻击移动）共用 `hud/aim.lua`：右键或 Esc 放弃。
@@ -43,6 +43,7 @@
       - 雷达打开；点雷达，镜头移到那里；右键点雷达，选中的维和步兵走过去。
       - 界面上的按钮只在鼠标移到它中间、确实指着它时才点（影片还没播到显示它、展开的面板还挡着时不点），和玩家看到的一样。
       - 点地面要有画面，所以开窗口跑：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud_build.txt`。场景里有 Lua 时，关掉屏幕边缘滚动、丢掉真实鼠标的消息（界面和游戏都收不到），只用脚本的输入：窗口可能正好在用户的鼠标下面，被限制在窗口边上的真实鼠标会一直滚动镜头，移动时会改变界面上鼠标指着的东西。
+    - `scenarios/hud_play.txt`（R7.6 验收，开窗口：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1`）：一整局只用界面打到胜利。场景只做设置：开局资金 20000，敌人的基地和 `lua_allies.txt` 一样（电厂、兵营、哨戒炮，没有部队，没人操作）。`Data/Lua/tests/game/play.lua` 从建造栏建电厂、矿场，在建造场研究安全许可，建战车工厂；载具分页里点战车工厂的子分页，一辆一辆排六辆守护者坦克；框选它们，点攻击移动再点雷达上敌人的基地；到了以后右键逐个点敌人的建筑（哨戒炮优先），直到全部摧毁；检查胜利、结束画面 VICTORIOUS 并淡出。镜头只靠点雷达移动；做完后脚本用 `scenario.quit()` 结束场景（约 13000 帧以内）。
     - `scenarios/hud_victory.txt`、`hud_defeat.txt`（开窗口，按游戏本来的速度：结束画面按界面的时间跑）：第 90 帧敌人（或自己）的东西全部死掉；检查结束画面的状态和文字、阵营图片、背景盖满窗口，循环七次后消失、游戏继续。
     - `scenarios/hud_pause.txt`（开窗口）：Esc 打开暂停菜单，游戏停住（之后的检查按界面的时间跑），检查按钮文字和能不能点、玩家列表、战场概况，点"继续"关上、游戏继续，再用 Esc 开关一次。
     - `scenarios/hud_timers.txt`（开窗口）：本地玩家有质子对撞机和铁幕，敌人有真空内爆弹；检查两列计时器、图片、时间倒数、颜色，鼠标移上去展开、移开收起，对撞机充好后显示 READY，点它镜头移过去。

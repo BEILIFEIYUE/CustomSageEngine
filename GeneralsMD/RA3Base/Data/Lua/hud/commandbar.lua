@@ -25,6 +25,7 @@
 --
 -- bar.attach(stage, skin) when the bar is loaded; bar.update(ms) each frame; bar.key(name, down) (Esc); bar.detach().
 -- For scripts (and tests): bar.select(k), bar.selected(), bar.tab(k), bar.producers(k), bar.selectProducer(k, id),
+-- bar.subTab(k, i) -> the sub-tab of the i-th producer, bar.current(k) -> the producer whose buttons the page shows,
 -- bar.button(name) -> the button object of that unit or building on the page seen (its bounds: where to click),
 -- bar.placing() -> { yard, name } while a building is being placed.
 
@@ -226,6 +227,18 @@ end
 function bar.producers(k)
   local page = s and s.pages[k]
   return page and page.producers or {}
+end
+
+-- a page's sub-tab for its i-th producer (as bar.producers(k) has them), and the producer whose buttons it shows
+function bar.subTab(k, i)
+  local page = s and s.pages[k]
+  local t = page and page.subTabs[i]
+  return t and t.alive and t or nil
+end
+
+function bar.current(k)
+  local page = s and s.pages[k]
+  return page and page.current
 end
 
 -- the sub-tabs: one for each producer, its number in it

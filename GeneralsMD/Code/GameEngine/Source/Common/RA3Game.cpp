@@ -907,6 +907,7 @@ void expectResult(const ScnCommand &c, bool ok, const char *what)
 //   scenario.name(name, id)                names one for the scenario's lines
 //   scenario.expect(ok, text) -> ok        an expectation (counted with the scenario's)
 //   scenario.log(text)                     scenario.time() -> the scenario's frame
+//   scenario.quit()                        (R7.6) ends it as "quit" does (a test that knows when it is done)
 
 int luaScnUnit(lua_State *L)
 {
@@ -952,10 +953,24 @@ int luaScnTime(lua_State *L)
 	return 1;
 }
 
+int luaScnQuit(lua_State *L)
+{
+	if (!g_scn.finished)
+	{
+		scn("t=%u quit (lua)", g_scnNow);
+		g_scn.finished = true;
+		scn("expectations: %u passed, %u failed", g_scn.passed, g_scn.failed);
+		if (TheGameEngine)
+			TheGameEngine->setQuitting(TRUE);
+	}
+	return 0;
+}
+
 void openScenarioModule(lua_State *L)
 {
 	static const luaL_Reg FUNCTIONS[] = {
 		{"unit", luaScnUnit}, {"name", luaScnName}, {"expect", luaScnExpect}, {"log", luaScnLog}, {"time", luaScnTime},
+		{"quit", luaScnQuit},
 		{nullptr, nullptr},
 	};
 	lua_newtable(L);

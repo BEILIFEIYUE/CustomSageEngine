@@ -1,0 +1,19 @@
+# The in-game interface's acceptance (R7.6): a whole game won through the interface. Data/Lua/tests/game/play.lua plays
+# it with the mouse only, as the player plays it (ui.input; game.* only reads the game): a power plant, a refinery and a
+# war factory from the build bar, the yard's security clearance, six Guardian tanks from the vehicles tab, the tanks
+# selected with a box, an attack move to the enemy's base on the radar, a right click on each of the enemy's buildings,
+# until the game is won and the end of the game shows VICTORIOUS; then the Lua quits. This file only sets the game up:
+# 20000 to start with (a skirmish's starting money), the enemy's base (as lua_allies.txt: a power plant, barracks and a
+# sentry gun by the Soviet yard, no army; nobody plays the enemy).
+# Windowed (the clicks need the view): -win -noFPSLimit -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: find ey SovietConstructionYard near start 4170 0
+0: spawn ep enemy SovietPowerPlant near ey 150 350 facing 90
+0: spawn eb enemy SovietBarracks near ey -150 400 facing 90
+0: spawn es enemy SovietBaseDefenseGround near ey -450 500 facing 180
+0: money 20000
+0: lua tests.game.play
+every 1800: report ey ep eb es
+30000: quit
