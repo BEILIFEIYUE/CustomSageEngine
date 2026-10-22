@@ -24,6 +24,7 @@
 #include "Common/BuildAssistant.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
+#include "GameClient/Eva.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/CreateModule.h"
@@ -319,6 +320,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			if (logAbility())
 				fprintf(stderr, "[ra3ability] frame %u %s: no room for %s here\n", now, obj->getTemplate()->getName().str(),
 					d->m_replaceWith.front().str());
+			// (R6.10 (3)) the announcer: not here (its EvaEventArray: the nanocores, the MCVs)
+			if (TheEva)
+				TheEva->playRA3Of(obj->getTemplate(), "placementFailed", obj->getControllingPlayer());
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
@@ -328,6 +332,10 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			if (logAbility())
 				fprintf(stderr, "[ra3ability] frame %u %s: no room for %s there\n", now, obj->getTemplate()->getName().str(),
 					d->m_assemble.front().str());
+			// (R6.10 (3)) the announcer: not there (the building's)
+			if (TheEva)
+				if (const ThingTemplate *b = TheThingFactory->findTemplate(d->m_assemble.front()))
+					TheEva->playRA3Of(b, "placementFailed", obj->getControllingPlayer());
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}

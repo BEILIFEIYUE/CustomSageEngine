@@ -32,6 +32,8 @@
 #include "Common/AudioEventRTS.h"
 
 #include <map>
+#include <set>
+#include <vector>
 
 class Player;
 class INI;
@@ -190,6 +192,16 @@ class Eva : public SubsystemInterface
 		AsciiString m_ra3ForMessage[EVA_COUNT];
 		std::map<AsciiString, AsciiString> m_ra3Misc;
 		UnsignedInt m_quietUntil;
+		// OpenCNC (Red Alert 3, R6.10 (3)): what the local player has been told he sees and can build: the enemy objects he
+		// has seen, the enemy stealth units he sees detected now, what he could build at the last look (and the
+		// templates with an availableForProduction announcement), and when that look was and for whom
+		std::set<ObjectID> m_ra3Sighted;
+		std::set<ObjectID> m_ra3Detected;
+		std::set<const ThingTemplate *> m_ra3Available;
+		std::vector<const ThingTemplate *> m_ra3AvailableEva;
+		Bool m_ra3AvailableEvaKnown;
+		UnsignedInt m_ra3LastLook;
+		const Player *m_ra3LookedFor;
 
 		Bool m_enabled;
 
@@ -250,6 +262,11 @@ class Eva : public SubsystemInterface
 
 		void playMessage(EvaMessage messageToTest, UnsignedInt currentFrame);
 		void processPlayingMessages(UnsignedInt currentFrame);
+		/// OpenCNC (Red Alert 3, R6.10 (3)): twice a second, the objects' announcements for what the local player sees and
+		/// can build: an enemy object seen for the first time (enemyObjectSighted), an enemy stealth unit he now sees
+		/// detected (detectedEnemy), something he can build now that he could not at the last look
+		/// (availableForProduction). Nothing about what he sees and can build at the first look.
+		void updateRA3Looks(UnsignedInt currentFrame);
 
 
 };

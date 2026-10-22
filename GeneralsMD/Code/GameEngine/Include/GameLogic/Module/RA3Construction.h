@@ -148,9 +148,10 @@ public:
 	static RA3ConstructionQueue *of(const Object *obj);
 
 	/// starts building it (its queue free, a command for it, the prerequisites, the money: taken now); null when it
-	/// does, else why not
+	/// does, else why not. (R6.10 (3)) The announcer: its queue busy (cannotBuildDueToFullBuildQueue)
 	const char *start(const ThingTemplate *what);
-	/// puts the built one down there (where the player may build, the ground free); null when it does, else why not
+	/// puts the built one down there (where the player may build, the ground free); null when it does, else why not.
+	/// (R6.10 (3)) The announcer: not there (placementFailed)
 	const char *place(const ThingTemplate *what, const Coord3D &pos, Real angle, Object **placed);
 	/// (R6.4 (3)) a wall: puts the built piece down at 'from' and more of them on the way to 'to' (each paid as it is
 	/// put down); null when it does (how many: 'count'), else why not
@@ -161,6 +162,11 @@ public:
 	const char *cancel(const ThingTemplate *what);
 	/// (R6.4 (3)) stops building everything, the money back (the yard sold)
 	void cancelAll();
+	/// (R6.10 (3)) puts building it on hold (the announcer: buildOnHold), or goes on with it; null when it does, else
+	/// why not
+	const char *hold(const ThingTemplate *what, Bool onHold);
+	/// (R6.10 (3)) whether building it is on hold
+	Bool isOnHold(const ThingTemplate *what) const;
 	/// (R6.5) whether its first queue (the main buildings) is busy: an upgrade it researches (its ProductionUpdate) waits
 	/// for it, and it for the upgrade
 	Bool mainBusy() const { return m_slotCount > 0 && m_slots[0].what != nullptr; }
@@ -173,6 +179,7 @@ private:
 		AsciiString queue;
 		const ThingTemplate *what;
 		Real progress;   ///< 0..1
+		Bool held;       ///< (R6.10 (3)) on hold
 	};
 	Slot m_slots[MAX_QUEUES];
 	Int m_slotCount;

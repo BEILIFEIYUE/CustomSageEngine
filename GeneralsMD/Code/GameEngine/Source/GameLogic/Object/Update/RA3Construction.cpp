@@ -205,6 +205,7 @@ RA3ConstructionQueue::RA3ConstructionQueue( Thing *thing, const ModuleData *modu
 		m_slots[m_slotCount].queue = queues[i];
 		m_slots[m_slotCount].what = nullptr;
 		m_slots[m_slotCount].progress = 0;
+		m_slots[m_slotCount].held = FALSE;
 		++m_slotCount;
 	}
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
@@ -231,12 +232,16 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 			slot = &m_slots[i];
 	if (!slot)
 		return "no queue for it";
-	if (slot->what)
-		return "its queue is busy";
 	Object *yard = getObject();
-	// (R6.5) the first queue also researches the yard's upgrades (its ProductionUpdate: the Allied security clearance)
-	if (slot == &m_slots[0] && yard->getProductionUpdateInterface() && yard->getProductionUpdateInterface()->getProductionCount() > 0)
-		return "its queue is busy researching";
+	// (R6.10 (3)) the announcer: its queue busy
+	if (slot->what || (slot == &m_slots[0] && yard->getProductionUpdateInterface() &&
+	                   yard->getProductionUpdateInterface()->getProductionCount() > 0))
+	{
+		if (TheEva)
+			TheEva->playRA3Of(what, "cannotBuildDueToFullBuildQueue", yard->getControllingPlayer());
+		// (R6.5) the first queue also researches the yard's upgrades (its ProductionUpdate: the Allied security clearance)
+		return slot->what ? "its queue is busy" : "its queue is busy researching";
+	}
 	if (yard->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || yard->isDisabled())
 		return "the yard is not working";
 	if (!TheBuildAssistant->isPossibleToMakeUnit(yard, what))
@@ -248,6 +253,7 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	player->getMoney()->withdraw(cost);
 	slot->what = what;
 	slot->progress = 0;
+	slot->held = FALSE;
 	setWakeFrame(yard, UPDATE_SLEEP_NONE);
 	// (R6.9 (3)) the announcer: its construction started (its EvaEventArray)
 	if (TheEva)
@@ -282,9 +288,38 @@ const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
 				TheEva->playRA3Of(m_slots[i].what, "buildCancelled", player);
 			m_slots[i].what = nullptr;
 			m_slots[i].progress = 0;
+			m_slots[i].held = FALSE;
 			return nullptr;
 		}
 	return "not building it";
+}
+
+const char *RA3ConstructionQueue::hold(const ThingTemplate *what, Bool onHold)
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+		{
+			if (m_slots[i].progress >= 1.0f)
+				return "built already";
+			if (m_slots[i].held == onHold)
+				return onHold ? "on hold already" : "not on hold";
+			m_slots[i].held = onHold;
+			// (R6.10 (3)) the announcer: on hold
+			if (onHold && TheEva)
+				TheEva->playRA3Of(m_slots[i].what, "buildOnHold", getObject()->getControllingPlayer());
+			if (!onHold)
+				setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+			return nullptr;
+		}
+	return "not building it";
+}
+
+Bool RA3ConstructionQueue::isOnHold(const ThingTemplate *what) const
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+			return m_slots[i].held;
+	return FALSE;
 }
 
 void RA3ConstructionQueue::cancelAll()
@@ -301,7 +336,8 @@ UpdateSleepTime RA3ConstructionQueue::update()
 	for (Int i = 0; i < m_slotCount; ++i)
 	{
 		Slot &s = m_slots[i];
-		if (!s.what || s.progress >= 1.0f)
+		// ((R6.10 (3)) not while on hold)
+		if (!s.what || s.progress >= 1.0f || s.held)
 			continue;
 		// (its BuildTime, slower at low power: ThingTemplate::calcTimeToBuild; none: at once)
 		const Int frames = s.what->calcTimeToBuild(player);
@@ -331,12 +367,20 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		return "not built yet";
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
+	// (R6.10 (3)) the announcer: not there
+	const char *why = nullptr;
 	if (!RA3Buildability::canPlace(what, pos, player))
-		return "not where the player may build";
-	if (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
-	                                              BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
-	                                              yard, player) != LBC_OK)
-		return "the ground is not free";
+		why = "not where the player may build";
+	else if (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
+	                                                   BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+	                                                   yard, player) != LBC_OK)
+		why = "the ground is not free";
+	if (why)
+	{
+		if (TheEva)
+			TheEva->playRA3Of(what, "placementFailed", player);
+		return why;
+	}
 	// (as a dozer puts a building down: its place cleared -- shrubs gone, units told to move off --, under construction
 	// from the start, so its power and the rest come when it is finished)
 	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
@@ -448,10 +492,11 @@ void RA3ConstructionQueue::crc( Xfer *xfer )
 
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: each queue's building (its name) and how far it is */
+	* 1: Initial version: each queue's building (its name) and how far it is
+	* 2: (R6.10 (3)) whether it is on hold */
 void RA3ConstructionQueue::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -462,6 +507,11 @@ void RA3ConstructionQueue::xfer( Xfer *xfer )
 		xfer->xferAsciiString( &m_slots[i].queue );
 		xfer->xferAsciiString( &name );
 		xfer->xferReal( &m_slots[i].progress );
+		// (2: on hold)
+		if (version >= 2)
+			xfer->xferBool( &m_slots[i].held );
+		else
+			m_slots[i].held = FALSE;
 		if (xfer->getXferMode() == XFER_LOAD)
 			m_slots[i].what = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name);
 	}

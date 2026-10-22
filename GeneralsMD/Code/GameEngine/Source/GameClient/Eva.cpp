@@ -35,6 +35,9 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
+#include "Common/BuildAssistant.h"
+#include "Common/ThingFactory.h"
+#include "GameLogic/Module/RA3Construction.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -244,6 +247,9 @@ Eva::Eva() :
 		m_shouldPlay[i] = FALSE;
 	}
 	m_quietUntil = 0;
+	m_ra3AvailableEvaKnown = FALSE;
+	m_ra3LastLook = 0;
+	m_ra3LookedFor = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -286,6 +292,15 @@ void Eva::reset()
 	// If we were previously disabled, re-enable ourselves.
 	m_enabled = TRUE;
 	m_quietUntil = 0;
+
+	// OpenCNC (Red Alert 3, R6.10 (3))
+	m_ra3Sighted.clear();
+	m_ra3Detected.clear();
+	m_ra3Available.clear();
+	m_ra3AvailableEva.clear();
+	m_ra3AvailableEvaKnown = FALSE;
+	m_ra3LastLook = 0;
+	m_ra3LookedFor = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -312,6 +327,7 @@ void Eva::update()
 		}
 	}
 
+	updateRA3Looks(frame);
 	processPlayingMessages(frame);
 	m_localPlayer = nullptr;
 
@@ -587,6 +603,79 @@ EvaCheckInfo *Eva::newRA3Event(const AsciiString &name)
 	info->m_ra3Name = name;
 	m_ra3Events[name] = info;
 	return info;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.10 (3)): what the local player sees and can build (Eva.h) */
+//-------------------------------------------------------------------------------------------------
+void Eva::updateRA3Looks(UnsignedInt frame)
+{
+	const UnsignedInt LOOK_FRAMES = LOGICFRAMES_PER_SECOND / 2;
+	if (!TheGlobalData->m_ra3Only || !m_localPlayer || !TheThingFactory || frame < m_ra3LastLook + LOOK_FRAMES)
+		return;
+	m_ra3LastLook = frame;
+	// the first look (for this player: one can observe another): nothing about what he sees and can build already
+	const Bool first = m_ra3LookedFor != m_localPlayer;
+	if (first)
+	{
+		m_ra3LookedFor = m_localPlayer;
+		m_ra3Sighted.clear();
+		m_ra3Detected.clear();
+		m_ra3Available.clear();
+	}
+	// the enemy objects he sees: not in the shroud or the fog, not stealthed without being detected, not disguised (as
+	// one of his own); a stealth unit he sees detected, once each time it is
+	const Int me = m_localPlayer->getPlayerIndex();
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || !o->getControllingPlayer() || m_localPlayer->getRelationship(o->getTeam()) != ENEMIES)
+			continue;
+		const Bool stealthed = o->testStatus(OBJECT_STATUS_STEALTHED);
+		const Bool detected = stealthed && o->testStatus(OBJECT_STATUS_DETECTED);
+		if (!detected)
+			m_ra3Detected.erase(o->getID());
+		if (o->getShroudedStatus(me) != OBJECTSHROUD_CLEAR || (stealthed && !detected) || o->testStatus(OBJECT_STATUS_DISGUISED))
+			continue;
+		if (m_ra3Sighted.insert(o->getID()).second && !first)
+			playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+		if (detected && m_ra3Detected.insert(o->getID()).second && !first)
+			playRA3Of(o->getTemplate(), "detectedEnemy", nullptr);
+	}
+	// what he can build now: what one of his finished buildings that make things (a factory, a construction yard) has a
+	// command for, its prerequisites there (BuildAssistant::isPossibleToMakeUnit; not counting money or how many of it he
+	// may have)
+	if (!m_ra3AvailableEvaKnown)
+	{
+		m_ra3AvailableEvaKnown = TRUE;
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			if (tt->hasRA3Eva("availableForProduction"))
+				m_ra3AvailableEva.push_back(tt);
+	}
+	std::vector<Object *> producers;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_localPlayer && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+		    (o->getProductionUpdateInterface() || RA3ConstructionQueue::of(o)))
+			producers.push_back(o);
+	std::set<const ThingTemplate *> now;
+	for (const ThingTemplate *tt : m_ra3AvailableEva)
+		for (Object *o : producers)
+			if (TheBuildAssistant->isPossibleToMakeUnit(o, tt))
+			{
+				now.insert(tt);
+				break;
+			}
+	static const Bool log = getenv("RA3_LOG_LOOKS") != nullptr;
+	if (log && first)
+		fprintf(stderr, "[ra3looks] frame %u: %d of %d buildable\n", frame, (int)now.size(), (int)m_ra3AvailableEva.size());
+	if (!first)
+		for (const ThingTemplate *tt : now)
+			if (m_ra3Available.find(tt) == m_ra3Available.end())
+			{
+				if (log)
+					fprintf(stderr, "[ra3looks] frame %u: can build %s now\n", frame, tt->getName().str());
+				playRA3Of(tt, "availableForProduction", nullptr);
+			}
+	m_ra3Available.swap(now);
 }
 
 //-------------------------------------------------------------------------------------------------

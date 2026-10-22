@@ -1,0 +1,64 @@
+# The rest of the objects' own announcements (R6.10 (3): their EvaEventArray), the Soviets (local) against the Allies:
+# - enemyObjectSighted: an enemy object the local player sees for the first time ("enemy unit sighted", a building:
+#   "enemy camp sighted"); nothing for what he sees at the start;
+# - ambushed: his unit hurt by an enemy stealth unit not detected (a peacekeeper in a Mirage tank's field);
+# - detectedEnemy: an enemy stealth unit he sees detected (by a war bear);
+# - cannotBuildDueToFullBuildQueue: his construction yard asked to build a second power plant while the first waits to
+#   be put down; placementFailed: put down where he may not build;
+# - availableForProduction: something he can build now that he could not before ("new construction options": a
+#   barracks);
+# - buildOnHold: the barracks' conscripts put on hold (nothing made meanwhile), then going on.
+# (manuallyPoweredOff / On: Red Alert 3 1.12 has no command for it.)
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cy2 me SovietConstructionYard at 1515 2080 facing 0
+0: spawn m2 enemy AlliedAntiVehicleVehicleTech3 at 2300 1980 facing 180
+0: spawn c2 enemy AlliedAntiInfantryInfantry at 2240 1980 facing 180
+0: spawn v1 me SovietAntiInfantryInfantry at 2150 1980 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report c2 v1
+# the peacekeeper stealthed by the Mirage tank's field ambushes a conscript
+10: m2 ability RA3_SpecialPower_ToggleMirageField
+30: expect c2 status STEALTHED
+40: c2 stance GUARD
+120: expect evaasked UnitAmbushed = 1
+120: expect evaasked GenericEnemyUnitSighted = 0
+# a war bear finds it
+130: spawn wb me SovietScoutInfantry at 2150 2050 facing 0
+130: wb stance HOLD_FIRE
+230: expect c2 status DETECTED
+230: expect evaasked EnemyStealthUnitDiscovered = 1
+# an enemy soldier and building turn up where he sees them
+240: spawn ea enemy AlliedAntiInfantryInfantry at 1620 2200 facing 180
+240: ea stance HOLD_FIRE
+240: spawn eb enemy AlliedPowerPlant at 1215 2384 facing 0
+240: spawn v2 me SovietAntiInfantryInfantry at 1215 2250 facing 0
+240: v2 stance HOLD_FIRE
+300: expect evaasked GenericEnemyUnitSighted = 1
+300: expect evaasked EnemyCampSighted = 1
+# the construction yard: its queue busy, not there
+310: cy2 build SovietPowerPlant
+312: cy2 build SovietPowerPlant
+314: cy2 place pf SovietPowerPlant at 3000 2600 facing 0
+316: cy2 place pp SovietPowerPlant at 1215 1934 facing 0
+330: expect evaasked StructureCannotBuildDueToFullBuildQueue = 1
+330: expect evaasked StructurePlacementFailed = 1
+330: expect pp status UNDER_CONSTRUCTION
+# a barracks: new construction options
+400: expect evaasked NewConstructionOptions = 0
+400: spawn bk me SovietBarracks at 1215 1634 facing 0
+440: expect evaasked NewConstructionOptions = 1
+# the conscripts on hold, and going on
+450: money 5000
+450: bk produce SovietAntiInfantryInfantry 2
+480: bk hold SovietAntiInfantryInfantry
+482: expect evaasked BuildOnHold = 1
+482: report bk
+485: expect bk making SovietAntiInfantryInfantry > 0
+600: expect bk queue = 2
+600: bk resume SovietAntiInfantryInfantry
+900: expect bk queue <= 1
+910: quit

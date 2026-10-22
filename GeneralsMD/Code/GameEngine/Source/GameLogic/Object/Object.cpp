@@ -2034,8 +2034,8 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			!isKindOf( KINDOF_NO_ATTACK_WARNING ) )
 		TheRadar->tryUnderAttackEvent( this );
 
-	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): attacked -- by fire, by
-	// something its owner does not see, or else (its owner); its owner's ally
+	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): attacked -- by fire, by a
+	// stealth unit not detected (ambushed), by something its owner does not see, or else (its owner); its owner's ally
 	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->out.m_actualDamageDealt > 0.0f &&
 			damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING &&
 			getControllingPlayer() && !BitIsSet(damageInfo->in.m_sourcePlayerMask, getControllingPlayer()->getPlayerMask()) &&
@@ -2048,6 +2048,10 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 		const char *ownerType = "damagedOwner";
 		if (damageInfo->in.m_damageType == DAMAGE_FLAME && getTemplate()->hasRA3Eva("damagedByFireOwner"))
 			ownerType = "damagedByFireOwner";
+		// (R6.10 (3)) by a stealth unit not detected: ambushed
+		else if (source->testStatus(OBJECT_STATUS_STEALTHED) && !source->testStatus(OBJECT_STATUS_DETECTED) &&
+		         getTemplate()->hasRA3Eva("ambushed"))
+			ownerType = "ambushed";
 		else if (source->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED &&
 		         getTemplate()->hasRA3Eva("damagedFromShroudedSourceOwner"))
 			ownerType = "damagedFromShroudedSourceOwner";

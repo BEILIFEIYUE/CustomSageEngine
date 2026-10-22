@@ -91,6 +91,9 @@ public:
 	ExitDoorType getExitDoor() const { return m_exitDoor; }
 	void setExitDoor(ExitDoorType exitDoor) { m_exitDoor = exitDoor; }
 
+	/// OpenCNC (Red Alert 3, R6.10 (3)): whether making it is on hold (ProductionUpdate::ra3Hold)
+	Bool isRA3OnHold() const { return m_ra3OnHold; }
+
 protected:
 
 	ProductionType m_type;														///< production type
@@ -105,6 +108,7 @@ protected:
 	Int m_productionQuantityTotal;										///< it is now possible to construct multiple units simultaneously.
 	Int m_productionQuantityProduced;									///< And we need to allow pausing within an entry, so we keep track of number of sub-successes
 	ExitDoorType m_exitDoor;
+	Bool m_ra3OnHold;																	///< OpenCNC (Red Alert 3, R6.10 (3)): on hold
 
 	ProductionEntry *m_next;													///< next in list
 	ProductionEntry *m_prev;													///< prev in list
@@ -172,6 +176,10 @@ public:
 
 	virtual void setHoldDoorOpen(ExitDoorType exitDoor, Bool holdIt) = 0;
 
+	/// OpenCNC (Red Alert 3, R6.10 (3)): puts the first of that unit (or upgrade) it makes on hold -- while the first of its
+	/// queue is on hold, nothing is made (the announcer: buildOnHold) -- or goes on with it; null when it does, else why not
+	virtual const char *ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold ) { return "no hold here"; }
+
 	//These functions keep track of the special power construction of a new building via a special power instead of standard production interface.
 	//This was added for the sneak attack building functionality.
 	virtual const CommandButton* getSpecialPowerConstructionCommandButton() const = 0;
@@ -228,6 +236,7 @@ public:
 	virtual const ProductionEntry *nextProduction( const ProductionEntry *p ) const override { return p ? p->m_next : nullptr; }
 
 	virtual void setHoldDoorOpen(ExitDoorType exitDoor, Bool holdIt) override;
+	virtual const char *ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold ) override;
 
 	virtual UpdateSleepTime update() override;					///< the update
 

@@ -401,7 +401,10 @@ void report(UnsignedInt frame)
 //   expect <unit> stance GUARD|AGGRESSIVE|HOLD_POSITION|HOLD_FIRE   (R6.3: a unit's, or a factory's stance now)
 //   <yard> build <building>             (R6.4: a construction yard builds it: queue, command, prerequisites, money)
 //   <yard> place <name> <building> <where> [facing <degrees>]   (R6.4: puts the built one down: it unpacks there)
-//   expect <yard> construct <building> none|building|ready     expect <unit> constructed <|<=|=|>=|> <percent>
+//   expect <yard> construct <building> none|building|held|ready     expect <unit> constructed <|<=|=|>=|> <percent>
+//   <yard or factory> hold|resume <building, unit or upgrade>   (R6.10 (3): building or making the first of them on
+//                                       hold, or not)
+//   expect <factory> making <unit or upgrade> <|<=|=|>=|> <percent>   (R6.10 (3): how far the first of them is; -1 none)
 //   expect <unit> distance <unit2> | <where> <|<=|=|>=|> <value>   (R6.3: or from a place)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -1971,9 +1974,33 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			Real progress = 0;
 			const RA3ConstructionQueue::State st = cq && tt ? cq->stateOf(tt, &progress) : RA3ConstructionQueue::NONE;
 			static const char *const NAMES[] = {"none", "building", "ready"};
-			snprintf(text, sizeof(text), "%s construct %s %s (%s, %.0f%%)%s", w[1].c_str(), w[3].c_str(), w[4].c_str(), NAMES[st],
+			// ((R6.10 (3)) "held": building it, on hold)
+			const char *name = st == RA3ConstructionQueue::BUILDING && cq->isOnHold(tt) ? "held" : NAMES[st];
+			snprintf(text, sizeof(text), "%s construct %s %s (%s, %.0f%%)%s", w[1].c_str(), w[3].c_str(), w[4].c_str(), name,
 			         progress * 100, cq ? "" : " (not a construction yard)");
-			expectResult(c, cq && w[4] == NAMES[st], text);
+			expectResult(c, cq && w[4] == name, text);
+			return;
+		}
+		if (what == "making" && w.size() >= 6)
+		{
+			// (R6.10 (3)) expect <factory> making <unit or upgrade> <cmp> <percent>: how far the first of them in its queue is
+			// (-1: none in it), "on hold" in the log when it is
+			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const ThingTemplate *tt = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+			const UpgradeTemplate *u = tt ? nullptr : TheUpgradeCenter->findUpgrade(w[3].c_str());
+			Real v = -1;
+			Bool held = FALSE;
+			for (const ProductionEntry *e = pu ? pu->firstProduction() : nullptr; e; e = pu->nextProduction(e))
+				if ((tt && e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject()->isEquivalentTo(tt)) ||
+				    (u && e->getProductionType() == PRODUCTION_UPGRADE && e->getProductionUpgrade() == u))
+				{
+					v = e->getPercentComplete();
+					held = e->isRA3OnHold();
+					break;
+				}
+			snprintf(text, sizeof(text), "%s making %s %.1f %s %s%s%s", w[1].c_str(), w[3].c_str(), v, w[4].c_str(), w[5].c_str(),
+			         held ? " (on hold)" : "", pu ? "" : " (not a factory)");
+			expectResult(c, pu && compare(v, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
 		if (what == "constructed" && w.size() >= 5)
@@ -2265,6 +2292,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					{
 						scn("t=%u line %d: %s cannot make %s: %s", t, c.line, w[0].c_str(), w[2].c_str(),
 						    !what ? "no such object" : !pu ? "not a factory" : (unsigned)can < 7 ? CAN[can] : "?");
+						// (R6.10 (3)) asked for anyway, as a player's click: the factory says why (the announcer: queue full)
+						if (can == CANMAKE_QUEUE_FULL)
+							pu->queueCreateUnit(what, pu->requestUniqueUnitID());
 						break;
 					}
 					pu->queueCreateUnit(what, pu->requestUniqueUnitID());
@@ -2304,6 +2334,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					g_scn.mine[w[2]] = TRUE;
 					scn("t=%u wall %s: %d pieces of %s from %.1f %.1f", t, w[2].c_str(), (int)count, w[3].c_str(), from.x, from.y);
 				}
+				continue;
+			}
+			if ((w[1] == "hold" || w[1] == "resume") && w.size() >= 3)
+			{
+				// (R6.10 (3)) <yard or factory> hold|resume <building, unit or upgrade>: puts building or making it on hold (the
+				// first of them), or goes on with it
+				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				const UpgradeTemplate *u = what ? nullptr : TheUpgradeCenter->findUpgrade(w[2].c_str());
+				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+				const Bool onHold = w[1] == "hold";
+				const char *why = !what && !u ? "no such object or upgrade" :
+				                  cq && what && cq->stateOf(what) != RA3ConstructionQueue::NONE ? cq->hold(what, onHold) :
+				                  pu ? pu->ra3Hold(what, u, onHold) : "it makes nothing";
+				if (why)
+					scn("t=%u line %d: %s cannot %s %s: %s", t, c.line, w[0].c_str(), w[1].c_str(), w[2].c_str(), why);
+				else
+					scn("t=%u %s %s %s", t, w[0].c_str(), w[1].c_str(), w[2].c_str());
 				continue;
 			}
 			if (w[1] == "cancel" && w.size() >= 3)

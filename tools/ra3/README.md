@@ -157,6 +157,14 @@
   - （R6.10（二））油井（`AutoDepositUpdate`）：占领时给 500，之后每 2 秒 15。
   - 场景检查 `expect redalert|noredalert [enemy]`、`expect <单位> seen|unseen [enemy]`（本地玩家或敌人能不能看到它所在的位置）。
   - 注意：场景的 `everyone stance HOLD_FIRE` 也会让中立的炮塔停火，占领后要把姿态改回来；这张地图东边靠近高台的几个位置步兵进不了步兵车（步兵车停在悬崖边上，步兵走不到它旁边），测试放在西边。
+- 场景 `evaplayer.txt`（R6.10（三））：物体自己的其余 EVA 提示，苏联（本地）对盟军。
+  - 第一次看到敌方物体（`enemyObjectSighted`："发现敌方单位"，建筑"发现敌方基地"）；开局时已经看到的不说。
+  - 本方单位被没有被探测到的敌方隐形单位打伤（幻影坦克力场里的维和步兵）："单位遭到伏击"（`ambushed`）。
+  - 战熊探测到隐形的维和步兵："发现敌方隐形单位"（`detectedEnemy`）。
+  - 建造场的电厂造好还没放时再造一座："队列已满"（`cannotBuildDueToFullBuildQueue`）；放在不能放的地方："无法放置"（`placementFailed`）。
+  - 有了兵营："新的建造选项"（`availableForProduction`）。
+  - 兵营的动员兵暂停（`bk hold <单位>`，期间不前进）："暂停"（`buildOnHold`），然后继续（`bk resume <单位>`）。
+  - 场景命令 `<建造场或工厂> hold|resume <东西>`；检查 `expect <工厂> making <东西> <比较> <百分比>`、`expect <建造场> construct <建筑> held`。`RA3_LOG_LOOKS=1` 写出本地玩家能造的新东西。
 - 场景 `toxictrail.txt`（R6.10（二））：辐射目标的毒迹（`LineSegmentDamageUpdate`，引擎里是 `RA3LineSegmentDamageUpdate`）。被辐射的帝国鬼王坦克（`IrradiatedTargetDamageDealer` 附着在它身上）每走一段留一个节点，节点之间的线段附近的敌人每隔一段时间受一次伤：走在它后面的动员兵被毒死，旁边 150 的没事；节点活 10 秒，之后走到那里的不受伤。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。

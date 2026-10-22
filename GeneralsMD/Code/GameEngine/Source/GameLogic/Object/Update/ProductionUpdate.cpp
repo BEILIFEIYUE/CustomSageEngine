@@ -173,6 +173,7 @@ ProductionEntry::ProductionEntry()
 	m_prev = nullptr;
 	m_productionQuantityProduced = 0;
 	m_productionQuantityTotal = 0;
+	m_ra3OnHold = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -369,8 +370,14 @@ Bool ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Productio
 	const ProductionUpdateModuleData *data = getProductionUpdateModuleData();
 
 	// if we can't create the unit do nothing
-	if( TheBuildAssistant->canMakeUnit( getObject(), unitType ) != CANMAKE_OK )
+	const CanMakeType canMake = TheBuildAssistant->canMakeUnit( getObject(), unitType );
+	if( canMake != CANMAKE_OK )
+	{
+		// OpenCNC (Red Alert 3, R6.10 (3)): the announcer: the queue full (the thing's EvaEventArray)
+		if( canMake == CANMAKE_QUEUE_FULL && TheGlobalData->m_ra3Only && TheEva )
+			TheEva->playRA3Of( unitType, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer() );
 		return FALSE;
+	}
 
 	ExitDoorType exitDoor = DOOR_NONE_AVAILABLE;
 
@@ -675,6 +682,10 @@ UpdateSleepTime ProductionUpdate::update()
 		}
 
 	}
+
+	// OpenCNC (Red Alert 3, R6.10 (3)): nothing made while the first of the queue is on hold
+	if( production->m_ra3OnHold )
+		return UPDATE_SLEEP_NONE;
 
 	// increase the frames we've been under production for
 	production->m_framesUnderConstruction++;
@@ -1237,6 +1248,29 @@ void ProductionUpdate::cancelAndRefundAllProduction()
 }
 
 // ------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.10 (3)): the first of that unit or upgrade on hold, or not (ProductionUpdate.h) */
+// ------------------------------------------------------------------------------------------------
+const char *ProductionUpdate::ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold )
+{
+	for( ProductionEntry *production = m_productionQueue; production; production = production->m_next )
+	{
+		const Bool match = unitType ?
+			production->m_type == PRODUCTION_UNIT && production->m_objectToProduce->isEquivalentTo( unitType ) :
+			upgrade && production->m_type == PRODUCTION_UPGRADE && production->m_upgradeToResearch == upgrade;
+		if( !match )
+			continue;
+		if( production->m_ra3OnHold == onHold )
+			return onHold ? "on hold already" : "not on hold";
+		production->m_ra3OnHold = onHold;
+		// the announcer: on hold (the unit's EvaEventArray)
+		if( onHold && TheEva && production->m_type == PRODUCTION_UNIT )
+			TheEva->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
+		return nullptr;
+	}
+	return "not making it";
+}
+
+// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 void ProductionUpdate::setHoldDoorOpen(ExitDoorType exitDoor, Bool holdIt)
 {
@@ -1294,13 +1328,14 @@ void ProductionUpdate::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: OpenCNC (Red Alert 3 mode only, R6.10 (3)): whether each is on hold */
 // ------------------------------------------------------------------------------------------------
 void ProductionUpdate::xfer( Xfer *xfer )
 {
 
-	// version
-	XferVersion currentVersion = 1;
+	// version (OpenCNC (Red Alert 3, R6.10 (3)): 2 in Red Alert 3 mode, whether each is on hold)
+	XferVersion currentVersion = TheGlobalData->m_ra3Only ? 2 : 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1350,6 +1385,10 @@ void ProductionUpdate::xfer( Xfer *xfer )
 
 			// exit door
 			xfer->xferInt( (Int*)&production->m_exitDoor );
+
+			// (OpenCNC (Red Alert 3, R6.10 (3)): on hold)
+			if( version >= 2 )
+				xfer->xferBool( &production->m_ra3OnHold );
 
 		}
 
@@ -1439,6 +1478,10 @@ void ProductionUpdate::xfer( Xfer *xfer )
 
 			// exit door
 			xfer->xferInt( (Int*)&production->m_exitDoor );
+
+			// (OpenCNC (Red Alert 3, R6.10 (3)): on hold)
+			if( version >= 2 )
+				xfer->xferBool( &production->m_ra3OnHold );
 
 		}
 
