@@ -270,6 +270,8 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
   - 跳到某一帧：显示列表从第 0 帧重新建；同一深度放的还是同一个角色、而且是同一次放置（同一帧的放置标签，换角色的替换算原来那次）时，沿用原来的对象和时间轴。深度先被清空、后面又放进来的，和 Flash 一样是新的实例（R7.6）：选择信息的生命条第 0 帧放一个 load 事件隐藏的条，从第 1 帧起先移除再放一个新的，原来沿用了隐藏的那个，生命条一直看不见。
   - 帧代码：不执行。只跟着做它在最外层无条件地对时间轴做的事：`stop()`、`play()`，以及参数是常量的 `gotoAndStop` / `gotoAndPlay`（`Sage::Apt::frameControls`）；（R7.6）显示或隐藏时间轴上的某个剪辑（`child._visible = true / false`、`setProperty("child", 7, ...)`，名字是常量、直接在这条时间轴上的）。跳过去的帧的代码在这一帧之后接着处理。其余的事由 Lua 做（R7.4）。
   - 放置的 load 事件（R7.6）：最外层无条件地做 `this._visible = false`（`setProperty("", 7, false)`）的，放进来时就是隐藏的（`Sage::Apt::hidesItself`，`apt.py` 的 `hides_itself`）。战术界面的各个舞台、尺寸参考框都是这样，由游戏填进内容后再显示。其他事件代码同样不执行。
+  - 放置的 construct 事件（R7.7，剪辑事件标志 0x40000）：组件的参数（`m_label = '$GUI:OK'`、`_type = 'RenderImage'` …，名字 = 常量）读成表（`Sage::Apt::constructParams`，Lua 的 `obj:params()`）；`_type` 是 `RenderImage` 且 `_imageMap` 不为空的剪辑自己显示那张游戏图片（主菜单的标志 `RA3_MainMenu3D_logo` 是按需加载的 `OnDemandTextureImage`，还没画）。`aptplay.py` 没跟着画这些图片，有它们的界面 `apt.py layout` 对照会有这几处不同。
+  - 3D（R7.7）：剪辑的 `_xrotation`、`_yrotation`、`_z` 由脚本设（Lua 的 `obj.xrotation` …）：先平着画进一张图，再按透视放进窗口（`GameClient/RA3Apt.h`）。
   - 影片剪辑最多嵌套 32 层（防止数据里的循环）。
 - **绘制**：
   - 舞台按比例缩放到窗口里，居中。

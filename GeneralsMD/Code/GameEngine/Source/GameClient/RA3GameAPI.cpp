@@ -595,6 +595,47 @@ int gPaused(lua_State *L)
 	return 1;
 }
 
+int gMode(lua_State *L)
+{
+	// (R7.7) "shell" (no game: the front end), "loading" (a map being loaded), "game"
+	const char *mode = "shell";
+	if (TheGameLogic && (TheGameLogic->isLoadingMap() || TheGameLogic->isLoadingSave()))
+		mode = "loading";
+	else if (TheGameLogic && TheGameLogic->isInGame())
+		mode = "game";
+	lua_pushstring(L, mode);
+	return 1;
+}
+
+int gLaunch(lua_State *L)
+{
+	// (R7.7) how the game was started (its command line): what the front end leaves alone
+	lua_createtable(L, 0, 6);
+	const GlobalData *g = TheGlobalData;
+	lua_pushboolean(L, g && g->m_ra3Scenario.isNotEmpty());
+	lua_setfield(L, -2, "scenario");
+	if (g && g->m_ra3Skirmish.isNotEmpty())
+		setString(L, "skirmish", g->m_ra3Skirmish.str());
+	lua_pushboolean(L, g && (g->m_loadReplayGame.isNotEmpty() || !g->m_simulateReplays.empty()));
+	lua_setfield(L, -2, "replay");
+	lua_pushboolean(L, g && g->m_initialFile.isNotEmpty());
+	lua_setfield(L, -2, "map");
+	lua_pushboolean(L, g && g->m_headless);
+	lua_setfield(L, -2, "headless");
+	return 1;
+}
+
+int gExitGame(lua_State *L)
+{
+	// (R7.7) the game ends for the local player and everyone goes back to the front end (the pause menu's "quit"); the
+	// front end then shows how it went
+	if (!TheGameLogic || !TheGameLogic->isInGame())
+		return fail(L, "not in a game");
+	TheGameLogic->exitGame();
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 int gTimers(lua_State *L)
 {
 	// (R7.6) the countdowns shown to all (the interface's timers): the powers of every built object that have one
@@ -1111,6 +1152,9 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"pause", gPause},
 	{"result", gResult},
 	{"paused", gPaused},
+	{"mode", gMode},
+	{"launch", gLaunch},
+	{"exitGame", gExitGame},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

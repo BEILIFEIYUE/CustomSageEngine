@@ -24,7 +24,10 @@
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 
 #include "Common/Debug.h"
+#include "Common/File.h"
+#include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
+#include "Common/SageAssetDatabase.h"
 #include "Common/Radar.h"
 #include "Common/SageW3D.h"
 #include "GameClient/DisplayString.h"
@@ -64,6 +67,17 @@ public:
 		m_level = 0;
 		m_stencilCleared = false;
 		++m_frame;
+		m_nextLayer = 0;
+		if (m_layerWidth != width || m_layerHeight != height)
+		{
+			// (R7.7) the window changed: new layers at its size
+			for (VK8_Texture t : m_layerTargets)
+				if (t)
+					VK8_DestroyTexture(t);
+			m_layerTargets.clear();
+			m_layerWidth = width;
+			m_layerHeight = height;
+		}
 	}
 
 	void end()
@@ -104,12 +118,64 @@ public:
 			g.x = v[k].x;
 			g.y = v[k].y;
 			g.z = 0;
-			g.rhw = 1;
+			g.rhw = v[k].w > 0 ? 1.0f / v[k].w : 1.0f;
 			g.color = v[k].color;
 			g.u = v[k].u / w;
 			g.v = v[k].v / h;
 		}
 		submit(tex, DRAW);
+	}
+
+	// (R7.7) a clip placed in 3D: drawn flat into a picture of the window's size, then put in the window through four
+	// corners in perspective. Into the picture, colours go with their alpha (premultiplied): ONE, INVSRCALPHA puts it
+	// in the window as it would have been drawn there.
+	virtual bool beginLayer() override
+	{
+		if (m_inLayer || !VK8_IsReady() || m_width < 2 || m_height < 2)
+			return false;
+		if (m_nextLayer >= m_layerTargets.size())
+			m_layerTargets.push_back(VK8_CreateRenderTarget(m_width, m_height));
+		const VK8_Texture target = m_layerTargets[m_nextLayer];
+		if (!target || !VK8_SetRenderTarget(target, 0))
+			return false;
+		++m_nextLayer;
+		m_layerTexture = target;
+		VK8_Clear(GFXCLEAR_TARGET | GFXCLEAR_STENCIL | GFXCLEAR_ZBUFFER, 0x00000000, 1.0f, 0, nullptr, 0);
+		m_savedLevel = m_level;
+		m_savedStencilCleared = m_stencilCleared;
+		m_level = 0;
+		m_stencilCleared = true;
+		m_inLayer = true;
+		return true;
+	}
+
+	virtual void endLayer(const Vertex corners[4], uint32_t color) override
+	{
+		if (!m_inLayer)
+			return;
+		m_inLayer = false;
+		VK8_SetRenderTarget(0, 0);
+		m_level = m_savedLevel;
+		m_stencilCleared = m_savedStencilCleared;
+		// two triangles through the corners, the colour multiplier with its alpha (premultiplied)
+		const uint32_t a = color >> 24;
+		const uint32_t pre = (a << 24) | ((((color >> 16) & 255) * a / 255) << 16) | ((((color >> 8) & 255) * a / 255) << 8)
+		                   | ((color & 255) * a / 255);
+		const int order[6] = {0, 1, 2, 0, 2, 3};
+		m_vertices.resize(6);
+		for (int k = 0; k < 6; ++k)
+		{
+			const Vertex &c = corners[order[k]];
+			GpuVertex &g = m_vertices[k];
+			g.x = c.x;
+			g.y = c.y;
+			g.z = 0;
+			g.rhw = c.w > 0 ? 1.0f / c.w : 1.0f;
+			g.color = pre;
+			g.u = c.u / static_cast<float>(m_layerWidth);
+			g.v = c.v / static_cast<float>(m_layerHeight);
+		}
+		submit(m_layerTexture, COMPOSITE);
 	}
 
 	virtual void lines(const Vertex *v, size_t count, float width) override
@@ -172,13 +238,15 @@ public:
 	{
 		if (!TheDisplayStringManager || !TheFontLibrary || height < 1)
 			return;
+		// (R7.7) the interface's "Red Alert" is the game's Red Alert Extended (data\fonts)
+		const AsciiString face = font.compareNoCase("Red Alert") == 0 ? AsciiString("Red Alert Extended") : font;
 		// (GDI fonts: pixels = points * 96 / 72)
 		int points = static_cast<int>(height * 0.75f + 0.5f);
 		if (points < 1)
 			points = 1;
 		const int wrapWidth = wrap ? static_cast<int>(x1 - x0) : 0;
 		char key[96];
-		snprintf(key, sizeof(key), "%s|%d|%d|", font.str(), points, wrapWidth);
+		snprintf(key, sizeof(key), "%s|%d|%d|", face.str(), points, wrapWidth);
 		AsciiString a;
 		a.translate(text);
 		const std::string k = std::string(key) + a.str();
@@ -189,7 +257,7 @@ public:
 			t.string = TheDisplayStringManager->newDisplayString();
 			if (!t.string)
 				return;
-			t.string->setFont(TheFontLibrary->getFont(font, points, FALSE));
+			t.string->setFont(TheFontLibrary->getFont(face, points, FALSE));
 			if (wrapWidth > 0)
 				t.string->setWordWrap(wrapWidth);
 			t.string->setText(text);
@@ -228,6 +296,7 @@ private:
 		DRAW,
 		MASK_PUSH,
 		MASK_POP,
+		COMPOSITE,		///< (R7.7) a layer's picture (premultiplied)
 	};
 	struct Atlas
 	{
@@ -289,20 +358,26 @@ private:
 		s.zWriteEnable = 0;
 		s.zFunc = GFXCMP_ALWAYS;
 		s.alphaBlendEnable = 1;
-		s.srcBlend = GFXBLEND_SRCALPHA;
+		s.srcBlend = mode == COMPOSITE ? GFXBLEND_ONE : GFXBLEND_SRCALPHA;
 		s.destBlend = GFXBLEND_INVSRCALPHA;
 		s.blendOp = GFXBLENDOP_ADD;
+		if (m_inLayer)
+		{
+			// (into a layer: its alpha as coverage, the colours premultiplied)
+			s.srcBlendAlpha = GFXBLEND_ONE;
+			s.destBlendAlpha = GFXBLEND_INVSRCALPHA;
+		}
 		s.alphaFunc = GFXCMP_ALWAYS;
-		s.colorWriteMask = mode == DRAW ? 0xF : 0;
+		s.colorWriteMask = (mode == DRAW || mode == COMPOSITE) ? 0xF : 0;
 		s.textureFactor = 0xffffffff;
 		s.stencilFunc = GFXCMP_EQUAL;
 		s.stencilRef = m_level;
 		s.stencilMask = 0xFF;
-		s.stencilWriteMask = mode == DRAW ? 0 : 0xFF;
+		s.stencilWriteMask = (mode == DRAW || mode == COMPOSITE) ? 0 : 0xFF;
 		s.stencilFail = GFXSTENCILOP_KEEP;
 		s.stencilZFail = GFXSTENCILOP_KEEP;
 		s.stencilPass = mode == MASK_PUSH ? GFXSTENCILOP_INCRSAT : mode == MASK_POP ? GFXSTENCILOP_DECRSAT : GFXSTENCILOP_KEEP;
-		s.stencilEnable = (mode != DRAW || m_level > 0) ? 1 : 0;
+		s.stencilEnable = ((mode != DRAW && mode != COMPOSITE) || m_level > 0) ? 1 : 0;
 
 		for (int t = 0; t < VK8_MAX_STAGES; ++t)
 		{
@@ -337,6 +412,14 @@ private:
 	unsigned m_width = 0, m_height = 0;
 	unsigned m_level = 0;			///< masks over what is drawn now
 	bool m_stencilCleared = false;
+	// (R7.7) layers: render targets of the window's size, one for each clip in 3D drawn this frame
+	std::vector<VK8_Texture> m_layerTargets;
+	unsigned m_layerWidth = 0, m_layerHeight = 0;
+	size_t m_nextLayer = 0;
+	VK8_Texture m_layerTexture = 0;
+	bool m_inLayer = false;
+	unsigned m_savedLevel = 0;
+	bool m_savedStencilCleared = false;
 	unsigned m_frame = 0;
 	std::vector<GpuVertex> m_vertices;
 	std::map<const Sage::Asset *, Atlas> m_atlases;
@@ -344,6 +427,46 @@ private:
 };
 
 Canvas g_canvas;
+
+/// (R7.7) the game's fonts (Misc.big: data\fonts\*.ttf, RefPack-compressed) for this process only, so that the
+/// interface's text fields get them by name: Red Alert Extended, Lucida Sans (and Demibold, Unicode), Courier New
+void registerFonts()
+{
+	static bool done = false;
+	if (done || !TheFileSystem)
+		return;
+	done = true;
+	static const char *const FONTS[] = {
+		"data\\fonts\\red alert extended.ttf", "data\\fonts\\lsans.ttf", "data\\fonts\\lsansd.ttf",
+		"data\\fonts\\l_10646.ttf", "data\\fonts\\cour.ttf", "data\\fonts\\courbd.ttf",
+	};
+	int added = 0;
+	for (const char *name : FONTS)
+	{
+		File *f = TheFileSystem->openFile(name, File::READ | File::BINARY);
+		if (!f)
+			continue;
+		const Int size = f->size();
+		std::vector<uint8_t> data(size > 0 ? static_cast<size_t>(size) : 1);
+		const bool read = size > 0 && f->read(data.data(), size) == size;
+		f->close();
+		if (!read)
+			continue;
+		if (Sage::isRefPack(data.data(), data.size()))
+		{
+			std::vector<uint8_t> expanded;
+			std::string error;
+			if (!Sage::refPackDecompress(data.data(), data.size(), expanded, error))
+				continue;
+			data.swap(expanded);
+		}
+		DWORD fonts = 0;
+		if (AddFontMemResourceEx(data.data(), static_cast<DWORD>(data.size()), nullptr, &fonts) && fonts > 0)
+			++added;
+	}
+	DEBUG_LOG(("RA3AptRender: %d of the game's fonts added", added));
+	fprintf(stderr, "[ra3apt] %d of the game's fonts added\n", added);
+}
 
 } // namespace
 
@@ -354,6 +477,7 @@ void RA3AptRender::draw(unsigned screenWidth, unsigned screenHeight)
 	RA3UI *ui = RA3UI::instance();
 	if (!ui)
 		return;
+	registerFonts();
 	ui->update(screenWidth, screenHeight);
 	RA3AptPlayer &player = ui->player();
 	if (player.empty() || !VK8_IsReady())

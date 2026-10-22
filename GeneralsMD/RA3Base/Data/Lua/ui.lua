@@ -25,10 +25,16 @@
 --   screen's exports or imports, or "<screen>:<export>")  obj:remove() (only what attach made)  obj:hitTest(x, y)
 --   obj:bounds() -> x0, y0, x1, y1 (window pixels)  obj:loadMovie(screen) -> obj (R7.6: that screen's movie in
 --   place of what is in it, as the HUD fills its stages)
+--   obj:localBounds() -> x0, y0, x1, y1 (R7.7: in its parent's coordinates, Flash's _x .. _height)
+--   obj:params() -> { name = value } (R7.7: what its placement's construct event gives it, as strings: a component's
+--   m_label, m_width, ...; a RenderImage clip's _imageMap, which it then shows by itself)
 --   obj.image = "<PackedTextureImage>" (R7.6): that image of the game's drawn in its 100 x 100 box instead of what is in
 --   it (RenderImage clips); nil: what is in it again
 --   obj.surface = "radar" (R7.6): what the game draws itself in its 100 x 100 box instead of what is in it (a
 --   RenderingSurface: "radar" the radar); nil: what is in it again
+--   obj.xrotation, obj.yrotation, obj.z (R7.7): placed in 3D (APT's _xrotation, _yrotation, _z): turned about its x,
+--   then its y axis (degrees), z away from the view; seen in perspective (Flash's: 55 degrees across the stage, from
+--   its middle). What is in it is drawn flat, then put in the window; the mouse finds what is in it there.
 --   obj:on(event, fn)  obj:off(event)   events: "enter", "leave", "press", "click", "releaseOutside",
 --   "rightClick" (R7.6; fn(obj)),
 --   "wheel" (fn(obj, notches)), "frame" (fn(obj, frame): its timeline entered a frame), "gone" (fn(id)).

@@ -8,7 +8,7 @@
 -- colour (colorMC.colorMC), faction (factionMC at "Allies", "Soviet", "Japan" or "Random"), status (statusMC.statusTF:
 -- GUI:PlayerDead once defeated), mute button (muteButtonMC: "_disabled" for the computer's players); lines with no
 -- player hidden.
--- Here: RESUME and Esc close it; QUIT ends the game (ui.quit: the front end comes with R7.7); SETTINGS, LOAD and SAVE
+-- Here: RESUME and Esc close it; QUIT leaves the game for the front end (game.exitGame, R7.7); SETTINGS, LOAD and SAVE
 -- are disabled (the settings come with the front end; Red Alert 3's saved games are not supported). The battlefield
 -- overview is the radar (obj.surface = "radar" on missionMap, sized to its frame). Against the computer the game
 -- stops while the menu is open (game.pause).
@@ -91,7 +91,7 @@ function controller.onShow(screen)
     { "settingsButton", "GUI:TacticalPauseDialogOptionsButton" },
     { "loadButton", "GUI:TacticalPauseDialogLoadButton" },
     { "saveButton", "GUI:TacticalPauseDialogSaveButton" },
-    { "exitButton", "GUI:TacticalPauseDialogExitMissionButton", function() ui.quit() end },
+    { "exitButton", "GUI:TacticalPauseDialogExitMissionButton", function() game.exitGame() end },
   }
   for _, b in ipairs(buttons) do
     local made = cafe.make(screen:child(b[1]), b[2], b[3])

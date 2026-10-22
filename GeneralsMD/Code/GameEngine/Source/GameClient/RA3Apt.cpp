@@ -62,6 +62,23 @@ float scaleOf(const Matrix &m)
 	return sqrtf(fabsf(m.m00 * m.m11 - m.m01 * m.m10));
 }
 
+/// (R7.7) the matrix the other way; false if it has none (flattened to a line)
+bool invert(const Matrix &m, Matrix &out)
+{
+	const float det = m.m00 * m.m11 - m.m01 * m.m10;
+	if (det > -1e-12f && det < 1e-12f)
+		return false;
+	out.m00 = m.m11 / det;
+	out.m01 = -m.m01 / det;
+	out.m10 = -m.m10 / det;
+	out.m11 = m.m00 / det;
+	out.tx = -(out.m00 * m.tx + out.m10 * m.ty);
+	out.ty = -(out.m01 * m.tx + out.m11 * m.ty);
+	return true;
+}
+
+const float FIELD_OF_VIEW = 55.0f;	// (R7.7) degrees across the stage: the perspective of clips placed in 3D
+
 /// ARGB times ARGB
 uint32_t multiply(uint32_t a, uint32_t b)
 {
@@ -245,6 +262,10 @@ void RA3AptObject::take(RA3AptObject &o)
 	loaded = o.loaded;
 	image = std::move(o.image);
 	surface = std::move(o.surface);
+	params = o.params;
+	xrotation = o.xrotation;
+	yrotation = o.yrotation;
+	z = o.z;
 	o.id = 0;
 	if (id && player)
 		player->movedObject(*this);
@@ -380,6 +401,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 		}
 		o.screen = s;
 		o.character = c;
+		o.params = it.params.empty() ? nullptr : &it.params;
 		// the same character at the same depth (before a jump: placed by this same placement; or replaced by
 		// itself): its timeline goes on, and it stays the same object for the scripts. (R7.6: a placement after the
 		// depth was emptied makes a new instance, as in Flash: the one before the jump may be another's, hidden by
@@ -404,6 +426,9 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.events = keep->events;
 			o.image = keep->image;
 			o.surface = keep->surface;
+			o.xrotation = keep->xrotation;
+			o.yrotation = keep->yrotation;
+			o.z = keep->z;
 			if (keep->scripted)
 			{
 				o.matrix = keep->matrix;
@@ -413,8 +438,26 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.player = keep->player;
 			keep->id = 0;
 		}
-		else if (it.hidden)
-			o.visible = false;	// (R7.6: its load event hides it)
+		else
+		{
+			if (it.hidden)
+				o.visible = false;	// (R7.6: its load event hides it)
+			// (R7.7) a RenderImage clip (its construct event: _type = "RenderImage", _imageMap = an image of the
+			// game's) shows that image
+			if (o.params)
+			{
+				const std::string *type = nullptr, *image = nullptr;
+				for (const auto &kv : *o.params)
+				{
+					if (kv.first == "_type")
+						type = &kv.second;
+					else if (kv.first == "_imageMap")
+						image = &kv.second;
+				}
+				if (type && image && *type == "RenderImage" && !image->empty())
+					o.image = *image;
+			}
+		}
 		makeTimelines(m_player, o);
 		settle(list, it.depth, std::move(o));
 	}
@@ -912,6 +955,237 @@ Matrix RA3AptPlayer::stageMatrix(const Shown &s) const
 }
 
 //-------------------------------------------------------------------------------------------------
+// (R7.7) clips placed in 3D
+//-------------------------------------------------------------------------------------------------
+void RA3AptPlayer::setPerspective(const Shown &s)
+{
+	// as Flash's: the stage's width seen at 55 degrees, from its middle (the window's: the stage is centred in it)
+	const float stageW = s.screen && s.screen->movie.width ? static_cast<float>(s.screen->movie.width) : 1024.0f;
+	m_focal = stageW * 0.5f / tanf(FIELD_OF_VIEW * 0.5f * 3.14159265f / 180.0f) * stageMatrix(s).m00;
+}
+
+bool RA3AptPlayer::Projective::apply(float x, float y, float &ox, float &oy, float *w) const
+{
+	const double X = h[0] * x + h[1] * y + h[2], Y = h[3] * x + h[4] * y + h[5], W = h[6] * x + h[7] * y + h[8];
+	if (W < 0.02)
+		return false;	// (behind the view, or nearly)
+	ox = static_cast<float>(X / W);
+	oy = static_cast<float>(Y / W);
+	if (w)
+		*w = static_cast<float>(W);
+	return true;
+}
+
+bool RA3AptPlayer::Projective::inverse(float x, float y, float &ox, float &oy) const
+{
+	// the inverse matrix's rows times (x, y, 1)
+	const double a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7], l = h[8];
+	const double A = e * l - f * k, B = c * k - b * l, C = b * f - c * e;
+	const double D = f * g - d * l, E = a * l - c * g, F = c * d - a * f;
+	const double G = d * k - e * g, H = b * g - a * k, I = a * e - b * d;
+	const double det = a * A + b * D + c * G;
+	if (det > -1e-12 && det < 1e-12)
+		return false;
+	const double X = A * x + B * y + C, Y = D * x + E * y + F, W = G * x + H * y + I;
+	if (W > -1e-12 && W < 1e-12)
+		return false;
+	ox = static_cast<float>(X / W);
+	oy = static_cast<float>(Y / W);
+	// (a point of its plane behind the view is not on it)
+	float px, py;
+	return apply(ox, oy, px, py);
+}
+
+RA3AptPlayer::Projective RA3AptPlayer::projection(const RA3AptObject &o, const Matrix &m) const
+{
+	// its own coordinates (x, y) placed in its parent's 3D space: its matrix's scale and rotation, then turned about
+	// x, then y (as Flash: rotationX, rotationY), then moved (its x, y and z); z goes away from the view
+	const double rx = o.xrotation * 3.14159265358979 / 180.0, ry = o.yrotation * 3.14159265358979 / 180.0;
+	const double sx = sin(rx), cx = cos(rx), sy = sin(ry), cy = cos(ry);
+	const Matrix &a = o.matrix;
+	// P = (x, y, 1) times these rows
+	const double px[3] = {a.m00 * cy + a.m01 * sx * sy, a.m10 * cy + a.m11 * sx * sy, a.tx};
+	const double py[3] = {a.m01 * cx, a.m11 * cx, a.ty};
+	const double pz[3] = {-a.m00 * sy + a.m01 * sx * cy, -a.m10 * sy + a.m11 * sx * cy, o.z};
+	// into the window (its parent's matrix; depths at its scale), seen from its middle at the focal distance
+	const double sm = scaleOf(m), focal = m_focal > 1 ? m_focal : 1;
+	const double mx = m_width * 0.5, my = m_height * 0.5;
+	Projective r;
+	for (int k = 0; k < 3; ++k)
+	{
+		const double qx = m.m00 * px[k] + m.m10 * py[k] + (k == 2 ? m.tx : 0);
+		const double qy = m.m01 * px[k] + m.m11 * py[k] + (k == 2 ? m.ty : 0);
+		const double qz = sm * pz[k] / focal;
+		r.h[k] = qx + mx * qz;
+		r.h[3 + k] = qy + my * qz;
+		r.h[6 + k] = qz + (k == 2 ? 1 : 0);
+	}
+	return r;
+}
+
+bool RA3AptPlayer::drawIn3D(RA3AptCanvas &canvas, const RA3AptObject &o, const Matrix &m, uint32_t color)
+{
+	if (m_layers > 0)
+		return false;	// (in one already: drawn flat in it)
+	// what it draws, in its own coordinates
+	float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+	bool any = false;
+	if (!o.image.empty() || !o.surface.empty())
+	{
+		x1 = y1 = 100;
+		any = true;
+	}
+	else
+		extent(o.screen, o.character, o.clip.get(), Matrix(), x0, y0, x1, y1, any, 0);
+	if (!any || x1 <= x0 || y1 <= y0 || (color >> 24) == 0)
+		return true;
+	const Projective p = projection(o, m);
+	RA3AptCanvas::Vertex corners[4];
+	const float xs[4] = {x0, x1, x1, x0}, ys[4] = {y0, y0, y1, y1};
+	for (int k = 0; k < 4; ++k)
+		if (!p.apply(xs[k], ys[k], corners[k].x, corners[k].y, &corners[k].w))
+			return true;	// (partly behind the view: not drawn)
+	// drawn flat into a picture of the window's size, at about its scale in the window
+	float scale = scaleOf(m) * scaleOf(o.matrix);
+	const float room = static_cast<float>(m_width < m_height ? m_width : m_height) > 4 ? 2.0f : 0.0f;
+	if ((x1 - x0) * scale > m_width - room)
+		scale = (m_width - room) / (x1 - x0);
+	if ((y1 - y0) * scale > m_height - room)
+		scale = (m_height - room) / (y1 - y0);
+	if (scale <= 0)
+		return true;
+	Matrix flat;
+	flat.m00 = flat.m11 = scale;
+	flat.tx = 1 - x0 * scale;
+	flat.ty = 1 - y0 * scale;
+	if (!canvas.beginLayer())
+		return false;
+	if (m_dumping)
+		dumpLine("3d %s rot %g %g z %g corners %.1f,%.1f %.1f,%.1f %.1f,%.1f %.1f,%.1f", m_path.c_str(),
+		         static_cast<double>(o.xrotation), static_cast<double>(o.yrotation), static_cast<double>(o.z),
+		         corners[0].x, corners[0].y, corners[1].x, corners[1].y, corners[2].x, corners[2].y, corners[3].x, corners[3].y);
+	++m_layers;
+	drawObject(canvas, o, flat, 0xffffffff);
+	--m_layers;
+	for (int k = 0; k < 4; ++k)
+	{
+		transform(flat, xs[k], ys[k], corners[k].u, corners[k].v);
+		corners[k].color = color;
+	}
+	canvas.endLayer(corners, color);
+	return true;
+}
+
+namespace
+{
+/// (R7.7) from an object up to its screen's root: each step's matrix (its own, a button record's), the object
+struct ChainStep
+{
+	const RA3AptObject *object;	///< nullptr: a button record's matrix
+	Matrix matrix;
+};
+}
+
+static bool chainOf(RA3AptPlayer &player, const RA3AptObject &o, std::vector<ChainStep> &steps)
+{
+	const RA3AptObject *at = &o;
+	steps.push_back(ChainStep{at, at->matrix});
+	for (int n = 0; at->parent && n < 4 * MAX_NESTING; ++n)
+	{
+		const RA3AptClip *clip = at->parent;
+		const RA3AptObject *owner = player.object(clip->owner());
+		if (!owner)
+			return false;
+		if (owner->clip.get() != clip)
+			steps.push_back(ChainStep{nullptr, clip->ownerMatrix()});
+		steps.push_back(ChainStep{owner, owner->matrix});
+		at = owner;
+	}
+	return true;
+}
+
+bool RA3AptPlayer::in3D(const RA3AptObject &o)
+{
+	std::vector<ChainStep> steps;
+	if (!chainOf(*this, o, steps))
+		return false;
+	for (size_t k = 0; k + 1 < steps.size(); ++k)
+		if (steps[k].object && steps[k].object->in3D())
+			return true;
+	return false;
+}
+
+bool RA3AptPlayer::toWindow(const RA3AptObject &o, float x, float y, float &wx, float &wy)
+{
+	std::vector<ChainStep> steps;
+	if (!chainOf(*this, o, steps))
+		return false;
+	const Shown *shown = nullptr;
+	for (const Shown &s : m_shown)
+		if (&s.root == steps.back().object)
+			shown = &s;
+	Matrix above = shown ? stageMatrix(*shown) : Matrix();
+	if (shown)
+		setPerspective(*shown);
+	// down from the root: the outermost clip placed in 3D (others in it are drawn flat in it)
+	size_t k = steps.size();
+	while (k-- > 0)
+	{
+		const ChainStep &st = steps[k];
+		if (st.object && st.object->in3D() && k + 1 < steps.size())
+		{
+			Matrix below;
+			for (size_t j = k; j-- > 0;)
+				below = compose(below, steps[j].matrix);
+			float lx, ly;
+			transform(below, x, y, lx, ly);
+			return projection(*st.object, above).apply(lx, ly, wx, wy);
+		}
+		above = compose(above, st.matrix);
+	}
+	transform(above, x, y, wx, wy);
+	return true;
+}
+
+bool RA3AptPlayer::toLocal(const RA3AptObject &o, float wx, float wy, float &x, float &y)
+{
+	std::vector<ChainStep> steps;
+	if (!chainOf(*this, o, steps))
+		return false;
+	const Shown *shown = nullptr;
+	for (const Shown &s : m_shown)
+		if (&s.root == steps.back().object)
+			shown = &s;
+	Matrix above = shown ? stageMatrix(*shown) : Matrix();
+	if (shown)
+		setPerspective(*shown);
+	size_t k = steps.size();
+	while (k-- > 0)
+	{
+		const ChainStep &st = steps[k];
+		if (st.object && st.object->in3D() && k + 1 < steps.size())
+		{
+			float lx, ly;
+			if (!projection(*st.object, above).inverse(wx, wy, lx, ly))
+				return false;
+			Matrix below, back;
+			for (size_t j = k; j-- > 0;)
+				below = compose(below, steps[j].matrix);
+			if (!invert(below, back))
+				return false;
+			transform(back, lx, ly, x, y);
+			return true;
+		}
+		above = compose(above, st.matrix);
+	}
+	Matrix back;
+	if (!invert(above, back))
+		return false;
+	transform(back, wx, wy, x, y);
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
 Matrix RA3AptPlayer::worldMatrix(const RA3AptObject &o)
 {
 	Matrix m = o.matrix;
@@ -938,26 +1212,72 @@ bool RA3AptPlayer::bounds(const RA3AptObject &o, float &x0, float &y0, float &x1
 {
 	bool any = false;
 	x0 = y0 = x1 = y1 = 0;
-	const Matrix m = worldMatrix(o);
+	if (!in3D(o))
+	{
+		const Matrix m = worldMatrix(o);
+		if (!o.image.empty() || !o.surface.empty())
+		{
+			const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+			for (int k = 0; k < 4; ++k)
+			{
+				float px, py;
+				transform(m, xs[k], ys[k], px, py);
+				grow(px, py, x0, y0, x1, y1, any);
+			}
+			return any;
+		}
+		extent(o.screen, o.character, o.clip.get(), m, x0, y0, x1, y1, any, 0);
+		return any;
+	}
+	// (R7.7) in a clip placed in 3D: its own rectangle's corners into the window
+	float lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0;
+	bool local = false;
+	if (!o.image.empty() || !o.surface.empty())
+	{
+		lx1 = ly1 = 100;
+		local = true;
+	}
+	else
+		extent(o.screen, o.character, o.clip.get(), Matrix(), lx0, ly0, lx1, ly1, local, 0);
+	if (!local)
+		return false;
+	const float xs[4] = {lx0, lx1, lx1, lx0}, ys[4] = {ly0, ly0, ly1, ly1};
+	for (int k = 0; k < 4; ++k)
+	{
+		float px, py;
+		if (toWindow(o, xs[k], ys[k], px, py))
+			grow(px, py, x0, y0, x1, y1, any);
+	}
+	return any;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3AptPlayer::localBounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1)
+{
+	bool any = false;
+	x0 = y0 = x1 = y1 = 0;
 	if (!o.image.empty() || !o.surface.empty())
 	{
 		const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
 		for (int k = 0; k < 4; ++k)
 		{
 			float px, py;
-			transform(m, xs[k], ys[k], px, py);
+			transform(o.matrix, xs[k], ys[k], px, py);
 			grow(px, py, x0, y0, x1, y1, any);
 		}
 		return any;
 	}
-	extent(o.screen, o.character, o.clip.get(), m, x0, y0, x1, y1, any, 0);
+	extent(o.screen, o.character, o.clip.get(), o.matrix, x0, y0, x1, y1, any, 0);
 	return any;
 }
 
 //-------------------------------------------------------------------------------------------------
 bool RA3AptPlayer::hitTest(const RA3AptObject &o, float x, float y)
 {
-	return contains(o.screen, o.character, o.clip.get(), &o, worldMatrix(o), x, y, 0);
+	if (!in3D(o))
+		return contains(o.screen, o.character, o.clip.get(), &o, worldMatrix(o), x, y, 0);
+	float lx, ly;
+	return toLocal(o, x, y, lx, ly) && contains(o.screen, o.character, o.clip.get(), &o, Matrix(), lx, ly, 0);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1026,8 +1346,20 @@ bool RA3AptPlayer::clipContains(const RA3AptClip &clip, const Matrix &m, float x
 		const RA3AptObject &o = it->second;
 		if (!o.visible || hidden(o) || o.clipDepth > 0)
 			continue;
-		const Matrix mo = compose(m, o.matrix);
-		if (!contains(o.screen, o.character, o.clip.get(), &o, mo, x, y, nesting + 1))
+		Matrix mo = compose(m, o.matrix);
+		float px = x, py = y;
+		const bool flat3D = o.in3D() && m_layers == 0;	// (R7.7: its own coordinates)
+		if (flat3D)
+		{
+			if (!projection(o, m).inverse(x, y, px, py))
+				continue;
+			mo = Matrix();
+			++m_layers;
+		}
+		const bool inside = contains(o.screen, o.character, o.clip.get(), &o, mo, px, py, nesting + 1);
+		if (flat3D)
+			--m_layers;
+		if (!inside)
 			continue;
 		// inside the masks over it?
 		bool outside = false;
@@ -1188,66 +1520,89 @@ bool RA3AptPlayer::hitClip(const RA3AptClip &clip, const Matrix &m, float x, flo
 		}
 		if (outside)
 			continue;
-		const Matrix mo = compose(m, o.matrix);
-		if (!o.image.empty() || !o.surface.empty())
+		// (R7.7) placed in 3D: the point in its own coordinates (what is in it is flat there)
+		if (o.in3D() && m_layers == 0)
 		{
-			// (an image, a surface: its box)
-			if (contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
-			{
-				hit.content = true;
-				if (o.enabled && (o.events & APT_MOUSE_TARGET))
-				{
-					hit.target = o.id;
-					return true;
-				}
-			}
+			float px, py;
+			if (!projection(o, m).inverse(x, y, px, py))
+				continue;
+			++m_layers;
+			const bool found = hitObject(o, Matrix(), px, py, hit, nesting);
+			--m_layers;
+			if (found)
+				return true;
 			continue;
 		}
-		switch (ch->type)
+		if (hitObject(o, compose(m, o.matrix), x, y, hit, nesting))
+			return true;
+	}
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3AptPlayer::hitObject(const RA3AptObject &o, const Matrix &mo, float x, float y, Hit &hit, int nesting)
+{
+	const Character *ch = o.character_();
+	if (!ch)
+		return false;
+	if (!o.image.empty() || !o.surface.empty())
+	{
+		// (an image, a surface: its box)
+		if (contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
 		{
-			case CHARACTER_SHAPE:
-				if (!hit.content && contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
-					hit.content = true;
+			hit.content = true;
+			if (o.enabled && (o.events & APT_MOUSE_TARGET))
+			{
+				hit.target = o.id;
+				return true;
+			}
+		}
+		return false;
+	}
+	switch (ch->type)
+	{
+		case CHARACTER_SHAPE:
+			if (!hit.content && contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
+				hit.content = true;
+			break;
+		case CHARACTER_BUTTON:
+			if (o.enabled && contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
+			{
+				hit.target = o.id;
+				hit.content = true;
+				return true;
+			}
+			break;
+		case CHARACTER_SPRITE:
+		case CHARACTER_MOVIE:
+		{
+			if (!o.clip)
 				break;
-			case CHARACTER_BUTTON:
-				if (o.enabled && contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
+			const bool target = o.enabled && (o.events & APT_MOUSE_TARGET) != 0;
+			const bool wheel = (o.events & APT_EVENT_WHEEL) != 0 && !hit.wheelSettled;
+			if (target || wheel)
+			{
+				if (!clipContains(*o.clip, mo, x, y, nesting + 1))
+					break;
+				if (wheel)
+					hit.wheel = o.id;
+				if (target)
 				{
 					hit.target = o.id;
 					hit.content = true;
 					return true;
 				}
-				break;
-			case CHARACTER_SPRITE:
-			case CHARACTER_MOVIE:
-			{
-				if (!o.clip)
-					break;
-				const bool target = o.enabled && (o.events & APT_MOUSE_TARGET) != 0;
-				const bool wheel = (o.events & APT_EVENT_WHEEL) != 0 && !hit.wheelSettled;
-				if (target || wheel)
-				{
-					if (!clipContains(*o.clip, mo, x, y, nesting + 1))
-						break;
-					if (wheel)
-						hit.wheel = o.id;
-					if (target)
-					{
-						hit.target = o.id;
-						hit.content = true;
-						return true;
-					}
-				}
-				const uint32_t wheelBefore = hit.wheel;
-				const bool found = hitClip(*o.clip, mo, x, y, hit, nesting + 1);
-				if (hit.wheel && (wheel || hit.wheel != wheelBefore))
-					hit.wheelSettled = true;	// (the innermost under the mouse: a lower one does not take it)
-				if (found)
-					return true;
-				break;
 			}
-			default:
-				break;
+			const uint32_t wheelBefore = hit.wheel;
+			const bool found = hitClip(*o.clip, mo, x, y, hit, nesting + 1);
+			if (hit.wheel && (wheel || hit.wheel != wheelBefore))
+				hit.wheelSettled = true;	// (the innermost under the mouse: a lower one does not take it)
+			if (found)
+				return true;
+			break;
 		}
+		default:
+			break;
 	}
 	return false;
 }
@@ -1261,6 +1616,7 @@ RA3AptPlayer::Hit RA3AptPlayer::hitAt(float x, float y)
 		const Shown &s = m_shown[i];
 		if (!s.root.visible || !s.root.clip)
 			continue;
+		setPerspective(s);
 		if (hitClip(*s.root.clip, compose(stageMatrix(s), s.root.matrix), x, y, hit, 0))
 			break;
 	}
@@ -1428,6 +1784,7 @@ void RA3AptPlayer::draw(RA3AptCanvas &canvas, unsigned width, unsigned height)
 			continue;
 		// the stage scaled into the window, centred
 		const Matrix stage = stageMatrix(s);
+		setPerspective(s);
 		if (m_dumping)
 			dumpLine("screen %s frame %u (%s) scale %g", s.screen->name.c_str(), s.root.clip->frame(),
 			         s.root.clip->playing() ? "playing" : "stopped", static_cast<double>(stage.m00));
@@ -1470,7 +1827,9 @@ void RA3AptPlayer::drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const 
 			snprintf(part, sizeof(part), "/%s#%d", o.name.empty() ? "" : o.name.c_str(), depth);
 			m_path += part;
 		}
-		drawObject(canvas, o, mo, multiply(color, o.color));
+		// (R7.7) placed in 3D: drawn flat into a layer, put in the window in perspective
+		if (!(o.in3D() && drawIn3D(canvas, o, m, multiply(color, o.color))))
+			drawObject(canvas, o, mo, multiply(color, o.color));
 		m_path.resize(pathLength);
 	}
 	while (!masks.empty())

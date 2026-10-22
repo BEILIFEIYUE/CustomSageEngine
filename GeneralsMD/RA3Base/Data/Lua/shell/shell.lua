@@ -1,0 +1,109 @@
+-- shell/shell.lua -- OpenCNC (R7.7): the front end's screens, one shown at a time (feg_m_main's shell screen).
+--
+-- shell.go(name [, args]) goes to a screen of the front end: the one shown fades out (its alpha down 25 every 30 ms, as
+-- feg_m_main's screen transition), the next one is shown and fades in. The screens, by name: "main" (the main menu,
+-- shell/mainmenu.lua), "skirmish" (the skirmish's setup, shell/skirmish.lua), "options" (shell/options.lua),
+-- "postgame" (after a game, shell/postgame.lua). A screen whose script is not there yet cannot be gone to.
+-- shell.start() shows the main menu at once; shell.stop() hides what is shown (a game starts); shell.current() -> its
+-- name; shell.has(name) -> whether it can be gone to; shell.busy() -> whether a transition is going on.
+
+local ui = require("ui")
+
+local shell = {}
+
+local SCREENS = {
+  main = { screen = "feg_m_mainmenu3d", module = "shell.mainmenu" },
+  skirmish = { screen = "fes_m_skirmishgamesetup", module = "shell.skirmish" },
+  options = { screen = "feg_m_optionssettings", module = "shell.options" },
+  postgame = { screen = "fes_m_postgameroundup", module = "shell.postgame" },
+}
+local FADE_STEP, FADE_EVERY = 0.25, 30
+
+local s = { current = nil, args = nil, transition = nil }
+
+function shell.has(name)
+  local def = SCREENS[name]
+  return def ~= nil and apt.hasScript((def.module:gsub("%.", "/")))
+end
+
+local function show(name, args)
+  local def = SCREENS[name]
+  local controller = require(def.module)
+  local screen, why = ui.show(def.screen, args, controller)
+  if not screen then
+    print("shell: cannot show " .. def.screen .. ": " .. tostring(why))
+    return nil
+  end
+  s.current, s.args = name, args
+  return screen
+end
+
+local function hideCurrent()
+  if s.current then
+    ui.hide(SCREENS[s.current].screen)
+    s.current = nil
+  end
+end
+
+function shell.current()
+  return s.current
+end
+
+function shell.busy()
+  return s.transition ~= nil
+end
+
+function shell.start(name, args)
+  shell.stop()
+  return show(name or "main", args) ~= nil
+end
+
+function shell.stop()
+  if s.transition then
+    ui.cancel(s.transition)
+    s.transition = nil
+  end
+  hideCurrent()
+end
+
+function shell.go(name, args)
+  if not shell.has(name) or s.transition then
+    return false
+  end
+  local from = s.current and ui.screen(SCREENS[s.current].screen)
+  local alpha = 1
+  local stage = from and "out" or "change"
+  s.transition = ui.every(FADE_EVERY, function()
+    if stage == "out" then
+      alpha = alpha - FADE_STEP
+      if from and from.alive then
+        from.alpha = math.max(alpha, 0)
+      end
+      if alpha <= 0 then
+        stage = "change"
+      end
+    elseif stage == "change" then
+      hideCurrent()
+      local to = show(name, args)
+      if not to then
+        ui.cancel(s.transition)
+        s.transition = nil
+        return
+      end
+      from, alpha, stage = to, 0, "in"
+      to.alpha = 0
+    else
+      alpha = alpha + FADE_STEP
+      if from and from.alive then
+        from.alpha = math.min(alpha, 1)
+      end
+      if alpha >= 1 then
+        ui.cancel(s.transition)
+        s.transition = nil
+      end
+    end
+  end)
+  return true
+end
+
+return shell

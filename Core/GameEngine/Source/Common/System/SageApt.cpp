@@ -762,6 +762,92 @@ bool hidesItself(const std::vector<uint8_t> &apt, const std::vector<Constant> &c
 }
 
 //-------------------------------------------------------------------------------------------------
+std::vector<std::pair<std::string, std::string>> constructParams(const std::vector<uint8_t> &apt,
+                                                                 const std::vector<Constant> &constants, uint32_t code)
+{
+	// name = value, as the construct events write it: push the name, push the value, setVariable (0x1D); EA's
+	// pushssv (0xA6: a string, then setVariable) and pushzerosv (0x72: zero, then setVariable)
+	std::vector<std::pair<std::string, std::string>> out;
+	const std::vector<Instruction> code1 = topLevel(apt, code);
+	Reader r(apt.data(), apt.size());
+	std::vector<uint32_t> pool;
+	std::vector<std::string> stack;
+	auto set = [&](const std::string &name, const std::string &value) {
+		for (auto &kv : out)
+			if (kv.first == name)
+			{
+				kv.second = value;
+				return;
+			}
+		out.emplace_back(name, value);
+	};
+	auto constant = [&](uint32_t index, std::string &s) {
+		if (index >= pool.size() || pool[index] >= constants.size() || constants[pool[index]].type != 1)
+			return false;
+		s = constants[pool[index]].string;
+		return true;
+	};
+	for (const Instruction &in : code1)
+	{
+		std::string s;
+		switch (in.op)
+		{
+			case OP_CONSTANTS:
+				pool.clear();
+				if (r.fits(in.args[1], in.args[0], 4))
+					for (uint32_t k = 0; k < in.args[0]; ++k)
+						pool.push_back(r.u32(in.args[1] + 4 * k));
+				stack.clear();
+				break;
+			case OP_PUSH_STRING:
+				stack.push_back(r.str(in.args[0]));
+				break;
+			case OP_PUSH_CONSTANT:
+			case OP_PUSH_CONSTANT16:
+				if (constant(in.args[0], s))
+					stack.push_back(s);
+				else
+					stack.clear();
+				break;
+			case OP_PUSH_TRUE: stack.push_back("true"); break;
+			case OP_PUSH_FALSE: stack.push_back("false"); break;
+			case 0x59: stack.push_back("0"); break;		// pushzero
+			case 0x5A: stack.push_back("1"); break;		// pushone
+			case OP_PUSH_BYTE: stack.push_back(textf("%d", static_cast<int>(static_cast<int8_t>(in.args[0])))); break;
+			case OP_PUSH_SHORT: stack.push_back(textf("%d", static_cast<int>(static_cast<int16_t>(in.args[0])))); break;
+			case OP_PUSH_LONG: stack.push_back(textf("%d", static_cast<int32_t>(in.args[0]))); break;
+			case 0xB4:	// pushfloat
+			{
+				float f;
+				const uint32_t bits = in.args[0];
+				memcpy(&f, &bits, 4);
+				stack.push_back(textf("%g", static_cast<double>(f)));
+				break;
+			}
+			case 0x1D:	// setVariable
+				if (stack.size() >= 2)
+					set(stack[stack.size() - 2], stack.back());
+				stack.clear();
+				break;
+			case 0xA6:	// pushssv: the name below
+				if (!stack.empty())
+					set(stack.back(), r.str(in.args[0]));
+				stack.clear();
+				break;
+			case 0x72:	// pushzerosv
+				if (!stack.empty())
+					set(stack.back(), "0");
+				stack.clear();
+				break;
+			default:
+				stack.clear();
+				break;
+		}
+	}
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
 int32_t Character::labelFrame(const char *label) const
 {
 	for (const Frame &f : frames)
@@ -876,8 +962,12 @@ bool Movie::read(const uint8_t *aptData, size_t aptSize, const uint8_t *constDat
 					it.controls = frameControls(apt, this->constants, it.code);
 				else if (it.type == ITEM_PLACE)
 					for (const ClipEvent &e : it.clipEvents)
+					{
 						if ((e.flags & 1) && hidesItself(apt, this->constants, e.code))
 							it.hidden = true;	// (its load event)
+						if (e.flags & 0x40000)
+							it.params = constructParams(apt, this->constants, e.code);	// (its construct event)
+					}
 			}
 	return true;
 }

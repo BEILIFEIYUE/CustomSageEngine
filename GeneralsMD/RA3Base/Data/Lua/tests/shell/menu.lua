@@ -1,0 +1,110 @@
+-- tests/shell/menu.lua -- OpenCNC (R7.7): the main menu played with the mouse, in a window:
+--
+--   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/menu
+--
+-- starts the game's interface as main.lua does (the front end), then: the main menu is shown, the room placed in 3D;
+-- the accordion's six headings with the game's strings; a click on VERSUS opens it (its three items shown, Skirmish
+-- enabled when the skirmish's setup is there, Online and Network not); a click on CAMPAIGN opens it and closes VERSUS;
+-- a disabled item does nothing; CAMPAIGN closed again; the mouse finds the headings through the menu's perspective.
+-- Then EXIT ends the game. The log has "[ra3lua] menu: ..." lines, "menu: N passed, M failed" at the end.
+
+local ui = require("ui")
+require("main")
+local shell = require("shell.shell")
+local mainmenu = require("shell.mainmenu")
+
+local passed, failed = 0, 0
+local function expect(ok, text)
+  if ok then
+    passed = passed + 1
+  else
+    failed = failed + 1
+  end
+  print("menu: " .. (ok and "PASS " or "FAIL ") .. text)
+  return ok
+end
+
+-- a click as the player clicks: at its middle, only when the mouse there is over it
+local function click(obj)
+  if not obj or not obj.alive then
+    return false
+  end
+  local x0, y0, x1, y1 = obj:bounds()
+  if not x0 then
+    return false
+  end
+  local x, y = (x0 + x1) / 2, (y0 + y1) / 2
+  ui.input.move(x, y)
+  local h = ui.hover()
+  while h and h.id ~= obj.id do
+    h = h.parent
+  end
+  if not h then
+    local over = ui.hover()
+    print(string.format("menu: (not over %s at %.0f,%.0f: %s)", obj.name, x, y, over and over.name or "nothing"))
+    return false
+  end
+  ui.input.click(x, y)
+  return true
+end
+
+local steps = {}
+local function step(ms, fn)
+  steps[#steps + 1] = { ms = ms, fn = fn }
+end
+
+step(1500, function()
+  local screen = ui.screen("feg_m_mainmenu3d")
+  expect(shell.current() == "main" and screen ~= nil, "the main menu is shown")
+  local wall = screen and screen:child("wallMC")
+  expect(wall ~= nil and wall.yrotation == 328 and wall.z == 60, "the room in 3D (the wall turned 328, z 60)")
+  local menu = mainmenu.menu()
+  expect(menu ~= nil and #menu.cats == 6, "six headings")
+  local label = menu and menu:heading(3):find("text_underMC.labelTF")
+  expect(label ~= nil and label.text == ui.string("$Versus_MenuButton"), "VERSUS's label: " .. tostring(label and label.text))
+end)
+step(500, function()
+  local menu = mainmenu.menu()
+  expect(click(menu:hitRegion(3)), "click: VERSUS")
+end)
+step(800, function()
+  local menu = mainmenu.menu()
+  local skirmish = menu.cats[3].items[1]
+  expect(menu:isOpen(3) and menu:item(3, 1).visible and menu:item(3, 3).visible, "VERSUS open, its items shown")
+  expect(skirmish.enabled == shell.has("skirmish") and not menu.cats[3].items[2].enabled
+         and not menu.cats[3].items[3].enabled, "Skirmish " .. (shell.has("skirmish") and "enabled" or "disabled")
+         .. ", Online and Network disabled")
+  local _, y0 = menu:item(3, 1):bounds()
+  local _, yh = menu:heading(4):bounds()
+  expect(y0 ~= nil and yh ~= nil and yh > y0, "PROFILES moved down below VERSUS's items")
+end)
+step(300, function()
+  local menu = mainmenu.menu()
+  expect(click(menu:hitRegion(2)), "click: CAMPAIGN")
+end)
+step(800, function()
+  local menu = mainmenu.menu()
+  expect(menu:isOpen(2) and not menu:isOpen(3), "CAMPAIGN open, VERSUS closed")
+  expect(click(menu:hitRegion(2, 1)), "click: New (disabled)")
+end)
+step(500, function()
+  local menu = mainmenu.menu()
+  expect(shell.current() == "main" and not shell.busy(), "nothing happened")
+  expect(click(menu:hitRegion(2)), "click: CAMPAIGN again")
+end)
+step(800, function()
+  local menu = mainmenu.menu()
+  expect(not menu:isOpen(2) and not menu:item(2, 1).visible, "CAMPAIGN closed")
+  expect(click(menu:hitRegion(3)), "click: VERSUS (open for the picture)")
+end)
+step(1500, function()
+  print(string.format("menu: %d passed, %d failed", passed, failed))
+  local menu = mainmenu.menu()
+  click(menu:hitRegion(6))	-- EXIT
+end)
+
+local at = 0
+for _, st in ipairs(steps) do
+  at = at + st.ms
+  ui.after(at, st.fn)
+end

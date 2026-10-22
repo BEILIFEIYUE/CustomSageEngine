@@ -542,8 +542,12 @@ void GameClient::update()
 			delete m_intro;
 			m_intro = nullptr;
 
-			TheShell->showShellMap(TRUE);
-			TheShell->showShell();
+			// (OpenCNC, R7.7) Red Alert 3 mode: its own front end (Data\Lua\main.lua), not Zero Hour's shell
+			if (!TheGlobalData->m_ra3Only)
+			{
+				TheShell->showShellMap(TRUE);
+				TheShell->showShell();
+			}
 
 			if (TheGlobalData->m_loadSaveGame.isNotEmpty())
 			{

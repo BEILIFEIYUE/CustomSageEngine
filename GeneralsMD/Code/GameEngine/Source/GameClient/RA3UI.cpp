@@ -259,6 +259,12 @@ int objectIndex(lua_State *L)
 		lua_pushnumber(L, sqrt(static_cast<double>(m.m10) * m.m10 + static_cast<double>(m.m11) * m.m11));
 	else if (strcmp(key, "rotation") == 0)
 		lua_pushnumber(L, atan2(static_cast<double>(m.m01), static_cast<double>(m.m00)) * DEGREES);
+	else if (strcmp(key, "xrotation") == 0)
+		lua_pushnumber(L, o->xrotation);
+	else if (strcmp(key, "yrotation") == 0)
+		lua_pushnumber(L, o->yrotation);
+	else if (strcmp(key, "z") == 0)
+		lua_pushnumber(L, o->z);
 	else if (strcmp(key, "alpha") == 0)
 		lua_pushnumber(L, ((o->color >> 24) & 255) / 255.0);
 	else if (strcmp(key, "color") == 0)
@@ -370,6 +376,13 @@ int objectNewIndex(lua_State *L)
 		m.m01 = a * s + b * c;
 		m.m10 = e * c - f * s;
 		m.m11 = e * s + f * c;
+		o->scripted = true;
+	}
+	else if (strcmp(key, "xrotation") == 0 || strcmp(key, "yrotation") == 0 || strcmp(key, "z") == 0)
+	{
+		// (R7.7) placed in 3D: turned about its x or y axis (degrees), away from the view (APT's _xrotation, ...)
+		const float v = static_cast<float>(luaL_checknumber(L, 3));
+		(key[0] == 'x' ? o->xrotation : key[0] == 'y' ? o->yrotation : o->z) = v;
 		o->scripted = true;
 	}
 	else if (strcmp(key, "alpha") == 0)
@@ -558,6 +571,36 @@ int mBounds(lua_State *L)
 	return 4;
 }
 
+int mLocalBounds(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	float x0, y0, x1, y1;
+	if (!playerOf(L).localBounds(*o, x0, y0, x1, y1))
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_pushnumber(L, x0);
+	lua_pushnumber(L, y0);
+	lua_pushnumber(L, x1);
+	lua_pushnumber(L, y1);
+	return 4;
+}
+
+int mParams(lua_State *L)
+{
+	// (R7.7) its placement's construct event's parameters: { name = value (a string) }
+	RA3AptObject *o = objectAt(L, 1);
+	lua_newtable(L);
+	if (o->params)
+		for (const auto &kv : *o->params)
+		{
+			lua_pushstring(L, kv.second.c_str());
+			lua_setfield(L, -2, kv.first.c_str());
+		}
+	return 1;
+}
+
 int mListen(lua_State *L)
 {
 	RA3AptObject *o = objectAt(L, 1);
@@ -579,6 +622,8 @@ const luaL_Reg OBJECT_METHODS[] = {
 	{"loadMovie", mLoadMovie},
 	{"hitTest", mHitTest},
 	{"bounds", mBounds},
+	{"localBounds", mLocalBounds},
+	{"params", mParams},
 	{"listen", mListen},
 	{nullptr, nullptr},
 };
@@ -1237,6 +1282,14 @@ void RA3UI::start()
 		else
 			say("%s failed", TheGlobalData->m_ra3UI.str());
 	}
+	// (R7.7) else the game's interface: Data\Lua\main.lua (the front end, the game's interface in a game)
+	else if (TheGlobalData->m_ra3Apt.isEmpty())
+	{
+		if (m_lua->runScript("main"))
+			say("%s", "ran main");
+		else
+			say("%s", "main failed");
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1248,7 +1301,9 @@ RA3UI *RA3UI::instance(Bool create)
 		return nullptr;
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !TheSageAssetManager)
 		return nullptr;
-	if (!create && TheGlobalData->m_ra3Apt.isEmpty() && TheGlobalData->m_ra3UI.isEmpty())
+	// (R7.7) in a window it is the game's interface (the front end, the game's); without graphics only for what asks for
+	// it (a scenario's Lua); not for the model viewer
+	if (!create && (TheGlobalData->m_headless || TheGlobalData->m_ra3View.isNotEmpty()))
 		return nullptr;
 	g_tried = true;
 	std::unique_ptr<RA3Lua> lua(new RA3Lua);

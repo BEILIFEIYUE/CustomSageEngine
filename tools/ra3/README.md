@@ -47,6 +47,11 @@
     - `scenarios/hud_victory.txt`、`hud_defeat.txt`（开窗口，按游戏本来的速度：结束画面按界面的时间跑）：第 90 帧敌人（或自己）的东西全部死掉；检查结束画面的状态和文字、阵营图片、背景盖满窗口，循环七次后消失、游戏继续。
     - `scenarios/hud_pause.txt`（开窗口）：Esc 打开暂停菜单，游戏停住（之后的检查按界面的时间跑），检查按钮文字和能不能点、玩家列表、战场概况，点"继续"关上、游戏继续，再用 Esc 开关一次。
     - `scenarios/hud_timers.txt`（开窗口）：本地玩家有质子对撞机和铁幕，敌人有真空内爆弹；检查两列计时器、图片、时间倒数、颜色，鼠标移上去展开、移开收起，对撞机充好后显示 READY，点它镜头移过去。
+  - 前端（R7.7，施工中）：红警 3 模式开窗口启动（不带 `-ra3ui`、`-ra3apt`）时运行 `Data/Lua/main.lua`：不在游戏里时显示前端（`shell/shell.lua`，先是主菜单），游戏开始后自动显示战术界面，结束画面播完后（或暂停菜单点"退出"，`game.exitGame()`）回到前端。不再进入将军的壳（`MainMenu.wnd`、`ScoreScreen.wnd`）。场景测试（`-ra3scenario`）和无界面运行时 `main.lua` 不接管。
+    - 主菜单（`shell/mainmenu.lua`，原版 `feg_m_mainMenu3D`）：3D 的房间（城市墙、地板、自由女神像、锤子镰刀）和斜放的手风琴菜单（`cafe/accordion.lua`）：教程、战役、对战（遭遇战、在线、局域网）、档案、选项（设置、制作人员）、退出。遭遇战和设置在对应界面做好后可用（`shell.has`），其余暂时禁用；"退出"直接结束游戏（和原版一样不再询问）。
+    - 界面影片的 3D（`obj.xrotation`、`obj.yrotation`、`obj.z`，原版的 `_xrotation`、`_yrotation`、`_z`）：剪辑先平着画进一张窗口大小的图（Vulkan 渲染目标，颜色预乘透明度），再按透视（舞台横向 55 度，从窗口中间看）四角放进窗口；鼠标按透视反算到剪辑里。
+    - 原版字体：`Misc.big` 的 `data\fonts\*.ttf`（Red Alert Extended、Lucida Sans、Courier New）启动时只给本进程注册；界面的 "Red Alert" 字体用 Red Alert Extended。
+    - 窗口测试：`-win -xres 1280 -yres 720 -ra3ui tests/shell/menu`（主菜单：3D、六个标题和字符串、点开对战和战役、禁用项不响应、透视下的点击；最后点"退出"），`-ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow`（游戏里自动显示战术界面，Esc 暂停菜单点"退出"，回到主菜单）。看主菜单的 3D：`-ra3ui tests/window/menu3d`。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。

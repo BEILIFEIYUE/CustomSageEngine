@@ -184,6 +184,8 @@ struct FrameItem
 	uint32_t code = 0;				///< ACTION, INITACTION: offset of the action code in the .apt
 	std::vector<ClipEvent> clipEvents;	///< PLACE
 	bool hidden = false;			///< PLACE: (R7.6) its load event hides it (this._visible = false: hidesItself)
+	std::vector<std::pair<std::string, std::string>> params;	///< PLACE: (R7.7) its construct event's parameters
+												///< (constructParams)
 	std::vector<Control> controls;	///< ACTION: what it does to the timeline
 };
 
@@ -391,6 +393,11 @@ std::vector<Control> frameControls(const std::vector<uint8_t> &apt, const std::v
 /// (R7.6) whether the code (a placement's load event) hides what it is on: this._visible = false at its top level,
 /// unconditionally (setProperty("", 7, false)), as most of the HUD's stages do until the game fills them
 bool hidesItself(const std::vector<uint8_t> &apt, const std::vector<Constant> &constants, uint32_t code);
+/// (R7.7) a placement's construct event: the parameters it gives the clip (name = constant: a string, a number, true
+/// or false), as the components' are set (m_label = "$GUI:OK"; a RenderImage's _type and _imageMap); in order, the last
+/// of a name winning; what is not such a constant (arrays, ...) is left out
+std::vector<std::pair<std::string, std::string>> constructParams(const std::vector<uint8_t> &apt,
+                                                                 const std::vector<Constant> &constants, uint32_t code);
 
 } // namespace Apt
 } // namespace Sage

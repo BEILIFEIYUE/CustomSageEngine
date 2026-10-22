@@ -193,6 +193,7 @@ struct PipelineKey {
     uint16_t boneOffset;        // 0 = no blend index
     uint8_t  samples;           // rasterization samples of the pass (MSAA)
     uint8_t  motion;            // the pass has the motion target (temporal AA)
+    uint8_t  srcBlendAlpha, destBlendAlpha;   // (R7.7) 0: the colour's
 };
 
 struct PipelineKeyHash {

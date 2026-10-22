@@ -60,6 +60,8 @@
 //   game.pause(on) -> true, or false and why   the game stopped (or going again) while the interface shows its pause
 //                        menu: only against the computer (R7.6; the input goes on, the interface takes it)
 //   game.paused() -> bool
+//   game.mode() -> "shell" (no game: the front end), "loading", "game"   (R7.7)
+//   game.launch() -> { scenario, skirmish (a map), replay, map, headless }: how the game was started (R7.7)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
@@ -78,6 +80,7 @@
 //   game.power(source, power [, target | x, y [, angle]])  game.rally(id, x, y)  game.buyProtocol(name)
 //   game.select({ ids })  game.move(x, y)  game.attackMove(x, y)  game.attack(target)  game.stop()  game.enter(target)
 //   game.evacuate()     (the orders are for what game.select chose)
+//   game.exitGame()     (R7.7) leaves the game for the front end (the pause menu's "quit")
 // ---------------------------------------------------------------------------
 
 #pragma once

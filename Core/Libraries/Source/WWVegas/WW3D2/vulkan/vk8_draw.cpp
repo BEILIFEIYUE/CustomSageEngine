@@ -171,6 +171,8 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
         k.srcBlend  = (uint8_t)src;
         k.destBlend = (uint8_t)dst;
         k.blendOp   = (uint8_t)r.blendOp;
+        k.srcBlendAlpha  = (uint8_t)r.srcBlendAlpha;
+        k.destBlendAlpha = (uint8_t)r.destBlendAlpha;
     }
     k.colorWriteMask = (uint8_t)(r.colorWriteMask & 0xFu);
     k.stencilEnable  = (r.stencilEnable && HasStencil()) ? 1 : 0;
@@ -276,6 +278,8 @@ VkPipeline CreatePipeline(const PipelineKey& k)
     blend.blendEnable = k.blendEnable ? VK_TRUE : VK_FALSE;
     blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = BlendFactor(k.srcBlend);
     blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = BlendFactor(k.destBlend);
+    if (k.srcBlendAlpha)  blend.srcAlphaBlendFactor = BlendFactor(k.srcBlendAlpha);    // (R7.7)
+    if (k.destBlendAlpha) blend.dstAlphaBlendFactor = BlendFactor(k.destBlendAlpha);
     blend.colorBlendOp = blend.alphaBlendOp = BlendOp(k.blendOp);
     blend.colorWriteMask = k.colorWriteMask;   // GFXCOLORWRITEENABLE bits match VkColorComponentFlags
 

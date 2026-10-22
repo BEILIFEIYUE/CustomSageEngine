@@ -40,6 +40,11 @@
 //   object given an image (one of the game's PackedTextureImages: the command buttons' pictures, as RenderImage clips
 //   show them) draws it in its 100 x 100 box instead of what is in it. A placement whose load event hides it
 //   (this._visible = false: Sage::Apt::hidesItself, the HUD's stages and sizers) starts hidden, as in Flash.
+// - (R7.7) A clip placed in 3D (xrotation, yrotation, z: APT's _xrotation, _yrotation, _z, set by scripts) is drawn flat
+//   into a layer of the window's size (RA3AptCanvas::beginLayer), which is then put in the window in perspective (the
+//   stage's 55 degrees across, seen from its middle); the mouse is taken back through the perspective into it. A clip in
+//   3D inside one is drawn flat in it. A placement's construct event gives its parameters (params: the components'
+//   m_label ...); a RenderImage clip's _imageMap is the game's image it shows.
 //
 // Drawing goes through RA3AptCanvas, which the device implements (W3DDevice/GameClient/RA3/RA3AptRender.cpp): the
 // shapes' triangles (solid, or textured from the screen's atlases) and lines, transformed and coloured down the
@@ -80,6 +85,7 @@ public:
 		float x = 0, y = 0;			///< window pixels
 		float u = 0, v = 0;			///< the texture's pixels
 		uint32_t color = 0xffffffff;	///< ARGB
+		float w = 1;				///< (R7.7) its perspective (x, y already divided by it): the texture follows it
 	};
 
 	virtual ~RA3AptCanvas() {}
@@ -96,6 +102,12 @@ public:
 	                  float x1, float y1, unsigned align, bool wrap, unsigned style) = 0;
 	/// (R7.6) what the game draws itself (a rendering surface: "radar") in a rectangle of the window
 	virtual void surface(const std::string &name, float x0, float y0, float x1, float y1) {}
+	/// (R7.7) what is drawn until endLayer goes into a picture of the window's size instead (a clip placed in 3D: drawn
+	/// flat, then put in the window in perspective); false if the device cannot (it is then drawn as it is)
+	virtual bool beginLayer() { return false; }
+	/// the picture drawn since beginLayer, put in the window as a quadrilateral: its corners (top left, top right,
+	/// bottom right, bottom left; u, v: the picture's pixels; w: their perspective), its colour multiplier (ARGB)
+	virtual void endLayer(const Vertex corners[4], uint32_t color) {}
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -159,6 +171,11 @@ struct RA3AptObject
 												///< what is in it (RenderImage: PackedTextureImage)
 	std::string surface;						///< (R7.6) what the game draws itself in its 100 x 100 box instead of what is
 												///< in it (RenderingSurface: "radar", RA3AptCanvas::surface)
+	const std::vector<std::pair<std::string, std::string>> *params = nullptr;	///< (R7.7) its placement's construct
+												///< event's parameters (Sage::Apt::constructParams); nullptr: none
+	float xrotation = 0, yrotation = 0, z = 0;	///< (R7.7) placed in 3D (degrees about its x and y axes, depth: APT's
+												///< _xrotation, _yrotation, _z), seen in perspective
+	bool in3D() const { return xrotation != 0 || yrotation != 0 || z != 0; }
 
 	RA3AptObject() = default;
 	RA3AptObject(RA3AptObject &&o) noexcept;
@@ -285,10 +302,19 @@ public:
 	bool remove(RA3AptObject &o);
 	/// (R7.6) a screen's movie in place of what is in an object (Flash's loadMovie: it keeps its name and place)
 	bool loadMovie(RA3AptObject &o, const char *file, std::string &error);
-	/// an object's coordinates to the window's
+	/// an object's coordinates to the window's (in a clip placed in 3D: as if it were not)
 	Sage::Apt::Matrix worldMatrix(const RA3AptObject &o);
+	/// (R7.7) a point of an object (its coordinates) in the window, and the other way: in 3D too; false if it is not
+	/// there (behind the view, a 3D clip seen edge on)
+	bool toWindow(const RA3AptObject &o, float x, float y, float &wx, float &wy);
+	bool toLocal(const RA3AptObject &o, float wx, float wy, float &x, float &y);
+	/// whether it, or a clip it is in, is placed in 3D
+	bool in3D(const RA3AptObject &o);
 	/// the rectangle (window pixels) around what an object draws; false if it draws nothing
 	bool bounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1);
+	/// (R7.7) the rectangle around what an object draws in its parent's coordinates (Flash's _x .. _height: laying
+	/// things out); false if it draws nothing
+	bool localBounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1);
 	/// whether a point of the window is inside what an object draws
 	bool hitTest(const RA3AptObject &o, float x, float y);
 	/// a script changes what it listens to
@@ -345,6 +371,22 @@ private:
 	Sage::Apt::Matrix stageMatrix(const Shown &s) const;
 	bool hidden(const RA3AptObject &o) const;
 
+	/// (R7.7) a clip placed in 3D: its coordinates to the window's (a projective transform: x, y, 1 to x * w, y * w, w),
+	/// given its parent's (m); the perspective is the window's (its middle, focal: m_focal)
+	struct Projective
+	{
+		double h[9];		///< row-major
+		bool apply(float x, float y, float &ox, float &oy, float *w = nullptr) const;
+		bool inverse(float x, float y, float &ox, float &oy) const;
+	};
+	Projective projection(const RA3AptObject &o, const Sage::Apt::Matrix &m) const;
+	/// draws one in perspective (through a layer); false if it could not
+	bool drawIn3D(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
+	/// the screen whose stage gives the perspective (m_focal), for an object or a screen shown
+	void setPerspective(const Shown &s);
+	float m_focal = 1311;		///< window pixels (the stage's 55 degrees across, scaled)
+	int m_layers = 0;			///< layers being drawn (one at a time)
+
 	void drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawCharacter(RA3AptCanvas &canvas, const Sage::Apt::Screen *screen, uint32_t character,
@@ -372,6 +414,8 @@ private:
 	/// the mouse: what is under a point of the window
 	Hit hitAt(float x, float y);
 	bool hitClip(const RA3AptClip &clip, const Sage::Apt::Matrix &m, float x, float y, Hit &hit, int nesting);
+	/// what of an object is under the point (its matrix to the point's coordinates)
+	bool hitObject(const RA3AptObject &o, const Sage::Apt::Matrix &mo, float x, float y, Hit &hit, int nesting);
 	/// whether a point is inside what a character draws (text fields: their rectangle)
 	bool contains(const Sage::Apt::Screen *screen, uint32_t character, const RA3AptClip *clip, const RA3AptObject *object,
 	              const Sage::Apt::Matrix &m, float x, float y, int nesting);

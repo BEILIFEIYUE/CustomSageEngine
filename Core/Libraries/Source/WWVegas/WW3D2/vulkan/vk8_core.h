@@ -356,6 +356,9 @@ typedef struct VK8_RenderState {
     unsigned stencilFail, stencilZFail, stencilPass;   // GFXSTENCILOP_*
     unsigned textureFactor;         // GFXCOLOR
     unsigned specularEnable;
+    // (OpenCNC, R7.7) the alpha channel's own blend factors (GFXBLEND_*; 0: the colour's, as D3D8):
+    // drawing into a texture that is drawn again later (premultiplied alpha: ONE, INVSRCALPHA)
+    unsigned srcBlendAlpha, destBlendAlpha;
 } VK8_RenderState;
 
 typedef struct VK8_TextureStage {
