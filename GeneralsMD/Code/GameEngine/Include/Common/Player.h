@@ -721,8 +721,8 @@ public:
 	Real getRA3ThreatModifier(Int attribute) const;
 	/// OpenCNC (Red Alert 3, R6.9 (4)): the red alert (the game has no button for it: scripts, the scenarios). Then his
 	/// structures lose health by the second (more after a while), all he has is seen by everyone, he has the
-	/// RedAlertEffect (getRA3RedAlertModifier: what he makes costs a thousand times as much); the announcer tells
-	/// everyone.
+	/// RedAlertEffect (getRA3RedAlertModifier: what he makes costs a thousand times as much, (R6.10 (2)) his special
+	/// powers charge in a quarter of the time); the announcer tells everyone.
 	void activateRA3RedAlert();
 	Bool isRA3RedAlert() const { return m_ra3RedAlertFrame != 0; }
 	Real getRA3RedAlertModifier(Int attribute) const;

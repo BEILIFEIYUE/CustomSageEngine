@@ -6,7 +6,7 @@
 # drone (ObjectCreationUpgrade): it keeps within 300 of the tank and attacks what the tank attacks; when it dies the
 # tank loses the upgrade (SlaveWatcherBehavior) and can get another; it dies with the tank. The same healing as the
 # repair drones', round an object: the Allied engineer's medical tent (its toggle on) heals the damaged infantry of its
-# side within 100 by 10% a second.
+# side within 100 by 10% a second, also while under attack.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -57,6 +57,18 @@
 # the tank gone, its drone too
 471: hm kill
 480: expect objects AlliedAttackDrone_Leeched = 0
+# (R6.10 (2)) the drone fires its missiles, as it flies by (within 20 degrees of its target): it circles for its attack
+# (CirclesForAttack), when it cannot aim it flies on and comes round again. By a Hammer tank that does not fire
+500: spawn h2 me SovietAntiVehicleVehicleTech1 near start -400 0 facing 0
+500: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near start -400 -100 facing 90
+500: h2 stance HOLD_FIRE
+500: e2 stance HOLD_FIRE
+505: h2 upgrade RA3_Leech_AircraftCarrier_Upgrade
+# (one missile 150, then another pass)
+700: report e2
+700: expect e2 health = 330
+1000: report e2
+1000: expect e2 health < 330
 # the engineer's tent
 0: spawn ae me AlliedEngineer near start 400 -300 facing 0
 0: spawn gi me AlliedAntiInfantryInfantry near ae 50 0 facing 0
@@ -69,4 +81,8 @@
 150: expect g2 health = 45
 300: expect gi health = 150
 300: expect g2 health = 45
+# (R6.10 (2)) also the ones under attack (hurt in the last 3 s): the tent has AffectUnderAttack, as all of Red Alert
+# 3's healers have (without it, they would wait 3 s)
+310: gi health 50
+370: expect gi health > 95
 1061: quit

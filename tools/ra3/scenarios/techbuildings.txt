@@ -7,10 +7,12 @@
 #   and _ELITE (what his barracks make starts elite); one lost, the elite one goes;
 # - the observation post sees 1250 around it once taken; the firebase (DefensiveStructureTechStructure) fires for its
 #   new owner (while he has the power);
+# - (R6.10 (2)) the oil derrick (AutoDepositUpdate): 500 once taken (InitialCaptureBonus), then 15 every 2 s;
 # - the threat level's area effect: at red a kill gives twice the experience (AttributeModifier_RedAlert_Red), at
 #   orange 1.5 times;
 # - the red alert (no button for it in the game: "redalert"): the announcer, all of the player seen by everyone, his
-#   structures lose 15 a second, his production costs a thousand times as much.
+#   structures lose 15 a second, his production costs a thousand times as much, (R6.10 (2)) his powers charge in a
+#   quarter of the time (what is left of them too).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Allies Soviet
@@ -43,6 +45,9 @@ faction: Allies Soviet
 0: spawn ed enemy SovietAntiInfantryInfantry near df 250 0 facing 180
 0: spawn pp me AlliedPowerPlant near start -100 700 facing 0
 0: spawn pq me AlliedPowerPlant near start 100 700 facing 0
+0: spawn od neutral OilDerrick near start 0 -300 facing 0
+0: spawn e8 me AlliedEngineer near od -170 0 facing 0
+0: money 0
 0: everyone stance HOLD_FIRE
 5: all stop
 5: t1 stop
@@ -57,6 +62,7 @@ faction: Allies Soviet
 10: e4 enter va
 10: e6 enter op
 10: e7 enter df
+10: e8 enter od
 # not yet taken: no healing
 30: report gi
 30: expect gi health = 75
@@ -65,6 +71,7 @@ faction: Allies Soviet
 150: expect gr owner me
 150: expect va owner me
 150: expect op owner me
+150: expect od owner me
 150: expect df owner me
 150: expect evaasked FirebaseCaptured = 1
 150: expect power enough
@@ -79,6 +86,9 @@ faction: Allies Soviet
 150: expect ex seen
 150: expect gi3 inside ifv
 160: e5 enter v2
+# the oil derrick: 500, then 15 every 2 s
+300: expect money >= 530
+300: expect money <= 560
 300: report ed df
 300: expect ed dead
 400: expect v2 owner me
@@ -118,6 +128,13 @@ faction: Allies Soviet
 990: expect t2 dead
 990: expect g1 experience = 3500
 # the red alert of the enemy
+950: rankpoints 720 enemy
+951: protocol PlayerTech_Soviet_CrushPuppies enemy
+951: protocol PlayerTech_Soviet_ProductionKickbacks enemy
+952: protocol PlayerTech_Soviet_IrradiateTarget enemy
+960: enemyspellbook ability RA3_SpecialPower_IrradiateTarget g1
+1000: expect enemyspellbook charged RA3_SpecialPower_IrradiateTarget < 25
+1005: expect enemyspellbook charged RA3_SpecialPower_IrradiateTarget >= 75
 1000: expect noredalert enemy
 1000: expect noredalert
 1000: expect eb unseen

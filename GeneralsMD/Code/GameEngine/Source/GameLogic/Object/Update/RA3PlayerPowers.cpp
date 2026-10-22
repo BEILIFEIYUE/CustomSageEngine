@@ -20,10 +20,15 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#define DEFINE_DEATH_NAMES
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -36,6 +41,7 @@
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
+#include <set>
 
 namespace
 {
@@ -1048,6 +1054,192 @@ void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// RA3LineSegmentDamageUpdate (R6.10 (2))
+// ================================================================================================
+
+namespace
+{
+void parseDamageTypeName(INI *ini, void *, void *store, const void *)
+{
+	const Int bit = DamageTypeFlags::getSingleBitFromName(ini->getNextToken());
+	if (bit >= 0)
+		*static_cast<DamageType *>(store) = (DamageType)bit;
+}
+
+/// the distance (2D) from p to the segment a-b
+Real distanceToSegment(const Coord3D &p, const Coord3D &a, const Coord3D &b)
+{
+	const Real abx = b.x - a.x, aby = b.y - a.y;
+	const Real len2 = abx * abx + aby * aby;
+	Real t = len2 > 0 ? ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2 : 0.0f;
+	t = t < 0 ? 0 : t > 1 ? 1 : t;
+	const Real dx = a.x + abx * t - p.x, dy = a.y + aby * t - p.y;
+	return sqrtf(dx * dx + dy * dy);
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "NodeLifetime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_nodeLifetime) },
+		{ "DamageInterval", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_damageInterval) },
+		{ "Distance", INI::parseReal, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_distance) },
+		{ "Damage", INI::parseReal, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_damage) },
+		{ "DamageType", parseDamageTypeName, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_damageType) },
+		{ "DeathType", INI::parseIndexList, TheDeathNames, offsetof(RA3LineSegmentDamageUpdateModuleData, m_deathType) },
+		{ "Tolerance", INI::parseReal, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_tolerance) },
+		{ "MaxHeight", INI::parseReal, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_maxHeight) },
+		{ "ForbiddenDamageStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_forbiddenDamageStatus) },
+		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_requiredStatus) },
+		{ "Filter", parseFilter, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_filter) },
+		{ "NodeFX", INI::parseFXList, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_nodeFX) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3LineSegmentDamageUpdate::RA3LineSegmentDamageUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
+	m_nextDamage(0)
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3LineSegmentDamageUpdate::~RA3LineSegmentDamageUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3LineSegmentDamageUpdate::update()
+{
+	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// a new node: while it may leave them (its statuses, on the ground), every Distance
+	Bool may = !obj->isEffectivelyDead();
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(obj, st.str()))
+			may = FALSE;
+	const Coord3D *pos = obj->getPosition();
+	if (may && pos->z - groundUnder(*pos) <= d->m_maxHeight + 0.01f)
+	{
+		const Coord3D *last = m_nodes.empty() ? nullptr : &m_nodes.back().pos;
+		const Real dx = last ? pos->x - last->x : 0.0f, dy = last ? pos->y - last->y : 0.0f;
+		if (!last || dx * dx + dy * dy >= d->m_distance * d->m_distance)
+		{
+			Node n;
+			n.pos = *pos;
+			n.until = now + d->m_nodeLifetime;
+			m_nodes.push_back(n);
+			FXList::doFXPos(d->m_nodeFX, pos);
+		}
+	}
+	// the old ones go
+	size_t gone = 0;
+	while (gone < m_nodes.size() && m_nodes[gone].until <= now)
+		++gone;
+	if (gone > 0)
+		m_nodes.erase(m_nodes.begin(), m_nodes.begin() + gone);
+	if (!m_nodes.empty() && now >= m_nextDamage)
+	{
+		hurt();
+		m_nextDamage = now + (d->m_damageInterval > 0 ? d->m_damageInterval : 1);
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::hurt()
+{
+	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
+	Object *obj = getObject();
+	if (d->m_damage <= 0)
+		return;
+	// who is on the line (each once), in the order the partition gives them, segment by segment
+	std::set<ObjectID> done;
+	std::vector<Object *> victims;
+	const size_t segments = m_nodes.size() > 1 ? m_nodes.size() - 1 : 1;
+	for (size_t i = 0; i < segments; ++i)
+	{
+		const Coord3D &a = m_nodes[i].pos;
+		const Coord3D &b = m_nodes.size() > 1 ? m_nodes[i + 1].pos : m_nodes[i].pos;
+		Coord3D mid;
+		mid.x = (a.x + b.x) * 0.5f;
+		mid.y = (a.y + b.y) * 0.5f;
+		mid.z = (a.z + b.z) * 0.5f;
+		const Real half = sqrtf((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) * 0.5f;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&mid, half + d->m_tolerance + 50.0f, FROM_CENTER_2D,
+		                                                                          nullptr, ITER_FASTEST);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o; o = iter->next())
+		{
+			if (o == obj || o->isEffectivelyDead() || done.count(o->getID()))
+				continue;
+			if (distanceToSegment(*o->getPosition(), a, b) > d->m_tolerance + o->getGeometryInfo().getBoundingCircleRadius())
+				continue;
+			if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
+				continue;
+			Bool forbidden = FALSE;
+			for (const AsciiString &st : d->m_forbiddenDamageStatus)
+				if (RA3WeaponStatuses::isOn(o, st.str()))
+					forbidden = TRUE;
+			if (forbidden)
+				continue;
+			done.insert(o->getID());
+			victims.push_back(o);
+		}
+	}
+	for (Object *o : victims)
+	{
+		DamageInfo di;
+		di.in.m_damageType = d->m_damageType;
+		di.in.m_deathType = d->m_deathType;
+		di.in.m_sourceID = obj->getID();
+		di.in.m_amount = d->m_damage;
+		o->attemptDamage(&di);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version */
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	UnsignedShort count = (UnsignedShort)m_nodes.size();
+	xfer->xferUnsignedShort(&count);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_nodes.resize(count);
+	for (Node &n : m_nodes)
+	{
+		xfer->xferCoord3D(&n.pos);
+		xfer->xferUnsignedInt(&n.until);
+	}
+	xfer->xferUnsignedInt(&m_nextDamage);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LineSegmentDamageUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }

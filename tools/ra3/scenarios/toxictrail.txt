@@ -1,0 +1,33 @@
+# The Irradiate Target power's trail (R6.10 (2)): the damage dealer it puts on the unit (IrradiatedTargetDamageDealer,
+# its LineSegmentDamageUpdate: RA3LineSegmentDamageUpdate) leaves a node every 25 of the way while it is attached and on
+# the ground, each for 10 s; every 0.1 s whatever is on the line through them (vehicles, infantry, structures, ships;
+# not aircraft) takes 10, but not the irradiated unit itself (IRRADIATED). The Soviets irradiate a Japanese King Oni and it
+# walks east; a conscript on its way afterwards is hurt, one beside it not; 10 s later the trail is gone.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Japan
+0: anchor at 1520 1980
+1: rankpoints 720
+2: protocol PlayerTech_Soviet_CrushPuppies
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+3: protocol PlayerTech_Soviet_IrradiateTarget
+10: spawn tk enemy JapanAntiVehicleVehicleTech3 near start -300 0 facing 0
+10: spawn w1 me SovietAntiInfantryInfantry near start 0 150 facing 0
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPower_IrradiateTarget tk
+25: tk move near start 400 0
+every 60: report tk w1 w2 w3
+30: expect objects IrradiatedTargetDamageDealer = 1
+30: expect tk status IRRADIATED
+# where it went before (it is beyond 1600 then): on the trail, and 150 beside it
+200: spawn w2 me SovietAntiInfantryInfantry at 1400 1985 facing 0
+200: w2 stance HOLD_FIRE
+215: expect w2 health < 100
+240: expect w2 dead
+240: expect w1 health = 100
+240: expect tk alive
+# the trail's start (laid at frame 25) is gone 10 s later
+400: spawn w3 me SovietAntiInfantryInfantry at 1240 1981 facing 0
+400: w3 stance HOLD_FIRE
+450: expect w3 health = 100
+460: quit

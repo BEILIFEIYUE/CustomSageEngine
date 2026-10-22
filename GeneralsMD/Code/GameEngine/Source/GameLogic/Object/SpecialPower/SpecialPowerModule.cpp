@@ -452,7 +452,11 @@ void SpecialPowerModule::startPowerRecharge()
 	else
 	{
 		// set the frame we will be 100% available on now
-		m_availableOnFrame = TheGameLogic->getFrame() + getSpecialPowerTemplate()->getReloadTime();
+		UnsignedInt reload = getSpecialPowerTemplate()->getReloadTime();
+		// OpenCNC (Red Alert 3, R6.10 (2)): in the red alert a quarter of it (RedAlertEffect RECHARGE_TIME 25%)
+		if (TheGlobalData->m_ra3Only && player->isRA3RedAlert())
+			reload = (UnsignedInt)REAL_TO_INT_CEIL(reload * player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME));
+		m_availableOnFrame = TheGameLogic->getFrame() + reload;
 	}
 }
 

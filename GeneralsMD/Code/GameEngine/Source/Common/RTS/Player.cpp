@@ -821,6 +821,22 @@ void Player::activateRA3RedAlert()
 	if (!TheGlobalData->m_ra3Only || !m_playerTemplate || m_ra3RedAlertFrame != 0 || !isPlayableSide())
 		return;
 	m_ra3RedAlertFrame = TheGameLogic->getFrame() > 0 ? TheGameLogic->getFrame() : 1;
+	// (R6.10 (2)) his special powers charge in a quarter of the time from now on (RECHARGE_TIME): what is left of the
+	// ones charging now too
+	const Real recharge = getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME);
+	if (recharge != 1.0f)
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o->getControllingPlayer() == this)
+				for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
+					if (SpecialPowerModuleInterface *sp = (*m)->getSpecialPower())
+					{
+						const UnsignedInt ready = sp->getReadyFrame();
+						if (ready > now && ready != 0xFFFFFFFF)
+							sp->setReadyFrame(now + (UnsignedInt)REAL_TO_INT_CEIL((ready - now) * recharge));
+					}
+	}
 	// everything of his seen by everyone (Object::look reveals it to all now)
 	if (m_playerTemplate->getRA3RedAlert().showAll)
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())

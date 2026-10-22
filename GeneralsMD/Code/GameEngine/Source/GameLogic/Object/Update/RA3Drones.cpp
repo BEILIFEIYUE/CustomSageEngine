@@ -51,6 +51,8 @@ const UnsignedInt HEAL_FX_FRAMES = 30;
 // (R6.9 (4)) how often the whole-map and the non-stacking ones heal (all on the same frames, so that the objects one
 // healed this time are known to the others)
 const UnsignedInt MAP_HEAL_FRAMES = 15;
+// (R6.10 (2)) under attack: hurt in the last 3 s (as the units' "under fire" voices, R5.12)
+const UnsignedInt UNDER_ATTACK_FRAMES = 3 * LOGICFRAMES_PER_SECOND;
 
 /// (R6.9 (4)) the objects a non-stacking effect healed this time, and by which (its module data)
 struct HealedNow
@@ -393,6 +395,7 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "AffectWoundedOnly", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_woundedOnly) },
 		{ "NonStackable", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_nonStackable) },
 		{ "AffectContained", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_affectContained) },
+		{ "AffectUnderAttack", INI::parseBool, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_affectUnderAttack) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_filter) },
 		{ "ContainerFilter", parseFilter, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_containerFilter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_requiredStatus) },
@@ -448,6 +451,14 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 		BodyModuleInterface *body = target->getBodyModule();
 		if (body == nullptr || target->isEffectivelyDead() || body->getHealth() >= body->getMaxHealth())
 			return;
+		// (R6.10 (2)) not the ones under attack (hurt in the last 3 s)
+		if (!d->m_affectUnderAttack)
+		{
+			const UnsignedInt *hurt = body->getLastDamageTimestamp();
+			const UnsignedInt now = TheGameLogic->getFrame();
+			if (hurt && now >= *hurt && now - *hurt < UNDER_ATTACK_FRAMES)
+				return;
+		}
 		const Real amount = (d->m_pointsPerSecond + d->m_percentPerSecond * body->getMaxHealth()) * (Real)frames / (Real)LOGICFRAMES_PER_SECOND;
 		if (amount <= 0)
 			return;

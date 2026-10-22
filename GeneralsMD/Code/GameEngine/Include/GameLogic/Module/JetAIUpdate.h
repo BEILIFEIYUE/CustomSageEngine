@@ -64,6 +64,7 @@ public:
 	UnsignedInt							m_returnToBaseIdleTime;						///< if we're idle for this long, return to base
 	Bool										m_ra3ReturnToBaseWhenVictimDead;	///< OpenCNC (Red Alert 3, R6.6): back to its airfield once its victim is dead, without a runway too
 	Bool										m_ra3TransportHelicopter;	///< OpenCNC (Red Alert 3, R6.6): it lands where it is to take in and let out passengers (the Twinblade)
+	Bool										m_ra3CirclesForAttack;		///< OpenCNC (Red Alert 3, R6.10 (2)): it comes round again when it cannot aim at its target (the leeched drone)
 
 	JetAIUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -123,6 +124,7 @@ public:
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getJetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
 	Bool friend_keepsParkingSpaceWhenAirborne() const { return getJetAIUpdateModuleData()->m_keepsParkingSpaceWhenAirborne; }
 	Bool friend_needsRunway() const { return getJetAIUpdateModuleData()->m_needsRunway; }
+	Bool friend_ra3CirclesForAttack() const { return getJetAIUpdateModuleData()->m_ra3CirclesForAttack; }
 	Real friend_getTakeoffDistForMaxLift() const { return getJetAIUpdateModuleData()->m_takeoffDistForMaxLift; }
 	Real friend_getMinHeight() const { return getJetAIUpdateModuleData()->m_minHeight; }
 	Real friend_getParkingOffset() const { return getJetAIUpdateModuleData()->m_parkingOffset; }

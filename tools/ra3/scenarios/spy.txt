@@ -9,8 +9,8 @@
 # - battle lab (PARALYZE 30 s, the top units: the Kirov): their Kirov is paralyzed for 30 s.
 # The announcer: "enemy building infiltrated" (EvaEventForInfiltratingPlayer).
 # expect <unit> spied|notspied: the local player sees what it sees.
-# (The refineries' and war factories' fronts, where their ore collectors and units come out, are not the way in here:
-# the spies come from the side.)
+# (R6.10 (2)) In by the front too, where the ore collectors and the units come out: a second refinery and war factory
+# on the flat grass. (The first ones stand by a cliff, on their fronts: their spies come from the side.)
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Allies Soviet
@@ -34,6 +34,10 @@ faction: Allies Soviet
 0: spawn s4 me AlliedInfiltrationInfantry near start 850 650 facing 0
 0: spawn s5 me AlliedInfiltrationInfantry near start 450 1000 facing 0
 0: spawn s7 me AlliedInfiltrationInfantry near start 100 1400 facing 0
+0: spawn ew2 enemy SovietWarFactory at 1965 2084 facing 0
+0: spawn er2 enemy SovietRefinery at 1515 1634 facing 0
+0: spawn s8 me AlliedInfiltrationInfantry at 2165 2084 facing 180
+0: spawn s9 me AlliedInfiltrationInfantry at 1715 1634 facing 180
 0: everyone stance HOLD_FIRE
 5: expect radar enemy
 5: expect ev notspied
@@ -44,6 +48,7 @@ faction: Allies Soviet
 10: s4 enter ecy
 10: s5 enter esw
 10: s7 enter ebl
+10: s8 enter ew2
 # the refinery: 2000 stolen; the next spy does not get in
 200: expect money = 2000
 200: expect money enemy = 3000
@@ -51,6 +56,10 @@ faction: Allies Soviet
 200: s6 enter er
 300: expect s6 alive
 300: expect money = 2000
+# the other refinery, by its front (its ore collector comes out there)
+310: s9 enter er2
+500: expect s9 gone
+500: expect money = 4000
 # the power plants off for 10 s
 200: expect s2 gone
 200: expect ep disabled HACKED
@@ -59,6 +68,7 @@ faction: Allies Soviet
 700: expect ep2 enabled
 # the war factory: the vehicles and war factories seen for 30 s
 200: expect s3 gone
+200: expect s8 gone
 200: expect ev spied
 200: expect ew spied
 200: expect ecy spied

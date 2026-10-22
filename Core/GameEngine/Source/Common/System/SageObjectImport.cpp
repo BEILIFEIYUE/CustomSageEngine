@@ -4314,8 +4314,7 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R6.6) healing around it or what it is attached to (the repair drones' welding, the Allied engineer's tent):
 			// RA3PassiveAreaEffect. (R6.9 (4)) A radius below 0: the whole map (the tech buildings); NonStackable,
-			// AffectContained, ContainerFilter. Not yet: Modifier, the anti-categories, AffectUnderAttack = No (all of
-			// them heal also what is under attack now)
+			// AffectContained, ContainerFilter; (R6.10 (2)) AffectUnderAttack. Not yet: Modifier, the anti-categories
 			behaviors += "  Behavior = RA3PassiveAreaEffect ModuleTag_RA3PassiveAreaEffect" + std::to_string(++passiveAreaEffects) + "\n";
 			if (m.getFloat("EffectRadius") > 0)
 				behaviors += "    EffectRadius = " + num(m.getFloat("EffectRadius")) + "\n";
@@ -4323,6 +4322,8 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    EffectRadius = -1\n";
 			if (m.getBool("NonStackable"))
 				behaviors += "    NonStackable = Yes\n";
+			if (m.getBool("AffectUnderAttack"))
+				behaviors += "    AffectUnderAttack = Yes\n";
 			if (m.getBool("AffectContained"))
 			{
 				behaviors += "    AffectContained = Yes\n";
@@ -4745,6 +4746,36 @@ std::string Importer::object(const Asset &go)
 			const TokenObject f = m.object("ObjectFilter");
 			if (f.valid())
 				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("LineSegmentDamageUpdate"))
+		{
+			// (R6.10 (2)) the trail it leaves where it goes, hurting what is on it (the Irradiate Target power's dealer):
+			// RA3LineSegmentDamageUpdate. Not yet: its particle system along the trail (FXParticleSystemTemplate)
+			behaviors += "  Behavior = RA3LineSegmentDamageUpdate ModuleTag_RA3LineSegment\n";
+			behaviors += "    NodeLifetime = " + num(roundf(m.getFloat("NodeLifetime", 0) * 1000)) + "\n";
+			behaviors += "    DamageInterval = " + num(roundf(m.getFloat("DamageInterval", 0) * 1000)) + "\n";
+			behaviors += "    Distance = " + num(m.getFloat("Distance", 0)) + "\n";
+			behaviors += "    Damage = " + num(m.getFloat("Damage", 0)) + "\n";
+			behaviors += std::string("    DamageType = ") + damageType(m.getInt("DamageType")) + "\n";
+			behaviors += std::string("    DeathType = ") + deathType(m.getInt("DeathType")) + "\n";
+			behaviors += "    Tolerance = " + num(m.getFloat("MinDistanceTolerance", 10)) + "\n";
+			behaviors += "    MaxHeight = " + num(m.getFloat("MaxValidHeightOffGround", 0)) + "\n";
+			const std::string forbidden = flagNames(m.getFlags("ObjectStatusForbiddenForDamage", ObjectStatusWords), ObjectStatusNames);
+			if (!forbidden.empty())
+				behaviors += "    ForbiddenDamageStatus = " + forbidden + "\n";
+			const TokenObject v = m.object("ObjectStatusValidation");
+			if (v.valid())
+			{
+				const std::string required = flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+				if (!required.empty())
+					behaviors += "    RequiredStatus = " + required + "\n";
+			}
+			const TokenObject f = m.object("ObjectFilter");
+			if (f.valid())
+				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			if (const Asset *fx = ref(m, "NodeFXList", "FXList"))
+				behaviors += "    NodeFX = " + fxList(*fx) + "\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SqueezeFlingUpdate"))
@@ -5330,7 +5361,8 @@ std::string Importer::object(const Asset &go)
 		// (R6.6) an aircraft: the engine's JetAIUpdate without a runway (its helicopter state machine: up and down where it
 		// is), its parking space at its airfield kept while it flies (KeepsParkingSpaceWhenAirborne), back there when its
 		// weapons that reload there are empty (AutoReloadsClip RETURN_TO_BASE) or its victim is dead
-		// (ReturnToBaseWhenVictimDead), damage when they are empty and it has nowhere to go (OutOfAmmoDamagePerSecond)
+		// (ReturnToBaseWhenVictimDead), damage when they are empty and it has nowhere to go (OutOfAmmoDamagePerSecond),
+		// another pass when it cannot aim (CirclesForAttack)
 		s += "  Behavior = JetAIUpdate ModuleTag_RA3AI\n";
 		s += turret;
 		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
@@ -5344,6 +5376,10 @@ std::string Importer::object(const Asset &go)
 		// the Twinblade): it lands where it is for its passengers
 		if (jet.getInt("StateMachine") == 13)
 			s += "    RA3TransportHelicopter = Yes\n";
+		// (R6.10 (2)) one that comes round again when it cannot aim at its target from where it is (CirclesForAttack: the
+		// leeched drone, the Vindicator, the Century bomber)
+		if (jet.getBool("CirclesForAttack"))
+			s += "    RA3CirclesForAttack = Yes\n";
 		s += "  End\n";
 	}
 	else if (ai || !weaponSet.empty())

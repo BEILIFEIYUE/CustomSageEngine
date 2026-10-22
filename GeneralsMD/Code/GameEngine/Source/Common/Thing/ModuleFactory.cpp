@@ -655,6 +655,7 @@ void ModuleFactory::init()
 	addModule( RA3EvaAnnounceClientUpdate );
 	addModule( RA3RadarBehavior );
 	addModule( RA3CaptureAndGiveUpgrade );
+	addModule( RA3LineSegmentDamageUpdate );
 
 }
 

@@ -50,6 +50,7 @@
   - 单位名 `everyone`：场景生成的所有单位（敌我都算）。测具体伤害的场景开头用 `everyone stance HOLD_FIRE`，因为单位现在会自己选目标；
   - `expect <单位> moved|displacement <比较> <值>`：测量期间走过的路程、离起点的直线距离；
   - `RA3_REPORT_AI=1` 时，报告加上姿态（`STANCE`）、AI 状态编号和当前目标（`GOAL`）。
+  - （R6.10（二））还有当前武器的状态和弹匣里的发数（`WEAPON <名字> READY|OUT_OF_AMMO|BETWEEN_SHOTS|RELOADING|PRE_ATTACK AMMO <n>`）。
 - 场景 `sub.txt`（R5.6）：潜艇。阿库拉在水下 40，刺鳐打不了它；阿库拉攻击时浮上水面开火，停止 3 秒后下潜。
 - 场景 `transport.txt`（R5.8）：运输。激流气垫船装 5 个步兵（第 6 个装不下）、载着走、放下、车毁时乘客一起死；突击运输车里的乘客从车里开火。场景命令 `<单位> enter <单位2>`、`exit`、`evacuate`、`kill`，`expect <单位> inside <单位2>|outside`、`expect <单位> passengers <比较> <数>`。
 - 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`GGC_RA3_BONES=1` 时日志列出找到的开火点骨骼。
@@ -70,7 +71,8 @@
   - 战车工厂保持 3 架维修无人机（`SpawnBehavior`：一开始 3 架，死一架 10 秒后补一架，工厂毁掉时一起毁掉）；无人机（`SlavedUpdate`）不离开工厂 200，没事时在 50 以内。
   - 每架每 0.35 秒在工厂 200 以内找一辆己方受损的车辆（`AttachUpdate` 的 `FIND_BEST_PARENT`：先找有炸弹车附着的，再找最残的，一辆车只去一架），飞过去落在车上，每秒修 20（`PassiveAreaEffectBehavior` 的 `AffectAttached`），修满后再找下一辆；车上有 `UNDERGOING_REPAIR` 状态（附着在车上的恐怖机器人因此会死）。
   - 锤子坦克吸取航母后得到一架无人机（`ObjectCreationUpgrade`）：留在坦克 300 以内，攻击坦克攻击的目标；它死了坦克失去这个升级（`SlaveWatcherBehavior`），可以再得到；坦克死了它也死。
-  - 盟军工程师的医疗帐篷（开关打开时）每秒治疗 100 以内己方受伤步兵 10% 的血。
+  - 盟军工程师的医疗帐篷（开关打开时）每秒治疗 100 以内己方受伤步兵 10% 的血，受攻击时也治疗（原版所有治疗都有 `AffectUnderAttack`；没有的话最近 3 秒受过伤的不治疗）。
+  - （R6.10（二））吸取来的无人机打得出导弹：它的 `JetAIUpdate` 有 `CirclesForAttack`，进射程且对准（20° 以内）就开火，对不准又太近时直飞出去再转回来，每轮一发（150）。锤子坦克自己不开火。
 - 场景 `recall.txt`（R6.6（四））：回机场。飞机的返回按钮（`ReturnToProducerSpecialPower`：飞回自己的停机坪降落，一段时间内加速 `AttributeModifier_ReturnToBase`），机场的召回（`RecallUnitsSpecialPower`：它造的飞机全部飞回来）。
 - 场景 `airtransport.txt`（R6.6（四））：运输直升机的乘客。双刃直升机（AI 的 `TransportHelicopterAIStateMachine`）有步兵要上来时就地降落，都上来后再起飞；在空中命令放下乘客时先降落，乘客下去后再起飞。
 - 场景 `powers.txt`（R6.7（二））：在地点、单位上施放的玩家技能，帝国对盟军。
@@ -133,7 +135,7 @@
   - 超级武器（`RESET`）：铁幕从零开始重新充能。
   - 作战实验室（`PARALYZE` 30 秒，高级单位）：他的基洛夫瘫痪 30 秒。
   - 提示："敌方建筑已被渗透"（`EvaEventForInfiltratingPlayer`）。检查 `expect <单位> spied|notspied`（本地玩家能不能看到它看到的东西）、`expect <单位> mayenter|maynotenter <单位>`（按引擎的规则现在能不能让它进去）。
-  - 精炼厂和战车工厂的正面（矿车、单位出来的地方）这里进不去，间谍从侧面进。
+  - （R6.10（二））平地上的第二座精炼厂和战车工厂，间谍从正面（矿车、单位出来的地方）进去。第一座精炼厂和战车工厂的正面贴着悬崖，那里的间谍从侧面进。
 - 场景 `evaobj.txt`（R6.9（三））：物体自己的 EVA 提示表（`EvaEventArray`，引擎里是 `ThingTemplate` 的 `RA3Eva`），按本地玩家（盟军）和物体拥有者的关系说：
   - 自己的单位被敌人攻击："单位遭到攻击"（`damagedOwner`；被场景杀死、设血量不算）；建造场被攻击："建筑遭到攻击"和"建造场遭到攻击"（两条 `damagedOwner`）；单位损失："单位阵亡"（`dieOwner`）；升级："单位已升级"。
   - 建造场建电厂："开始建造"，然后"建造完成"；取消："已取消"；兵营训练步兵："开始训练"（`productionStarted`）。
@@ -151,9 +153,11 @@
   - 老兵学院（`CaptureAndGiveUpgradeBehavior`）：1 座给玩家 `Upgrade_ProductionVeterancy_VETERAN`，2 座再给 `_ELITE`（兵营造出的步兵直接是精英）；丢掉一座，精英的升级收回。
   - 观察哨：占领后看到周围 1250；火力基地：占领后为新主人开火（要有电）。
   - 威胁的经验倍数：红色威胁时击杀经验 ×2（`AttributeModifier_RedAlert_Red`），橙色 ×1.5。
-  - 红色警报（游戏里没有按钮，场景命令 `redalert [enemy]`）：提示，他的东西所有人都看得到，建筑每秒掉 15，生产费用 ×1000（造不起）。
+  - 红色警报（游戏里没有按钮，场景命令 `redalert [enemy]`）：提示，他的东西所有人都看得到，建筑每秒掉 15，生产费用 ×1000（造不起），技能充能时间 ×0.25（正在充能的剩下的时间也是）。
+  - （R6.10（二））油井（`AutoDepositUpdate`）：占领时给 500，之后每 2 秒 15。
   - 场景检查 `expect redalert|noredalert [enemy]`、`expect <单位> seen|unseen [enemy]`（本地玩家或敌人能不能看到它所在的位置）。
   - 注意：场景的 `everyone stance HOLD_FIRE` 也会让中立的炮塔停火，占领后要把姿态改回来；这张地图东边靠近高台的几个位置步兵进不了步兵车（步兵车停在悬崖边上，步兵走不到它旁边），测试放在西边。
+- 场景 `toxictrail.txt`（R6.10（二））：辐射目标的毒迹（`LineSegmentDamageUpdate`，引擎里是 `RA3LineSegmentDamageUpdate`）。被辐射的帝国鬼王坦克（`IrradiatedTargetDamageDealer` 附着在它身上）每走一段留一个节点，节点之间的线段附近的敌人每隔一段时间受一次伤：走在它后面的动员兵被毒死，旁边 150 的没事；节点活 10 秒，之后走到那里的不受伤。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

@@ -140,7 +140,7 @@ XSD 只给名字，数值规则如下：
 
 新样本里如果再出现枚举整体错一位，跑 `learn_enums.py` 就能找出该加的例外。游戏程序里没有这些枚举的名字表（IDA 导出的字符串里找不到），所以只能靠样本对照。
 
-**XSD 的版本**：MODSDK-X 的 Schemas 在 `DamageFX`、`ObjectStatus` 里加了几项枚举，和 test3 的编译结果对不上。解码请用原版 SDK 的 XSD（`CnC_Modding_Support` 里的版本）。
+**XSD 的版本**：MODSDK-X 的 Schemas 在 `DamageFX`、`ObjectStatus` 里加了几项枚举，和 test3 的编译结果对不上。解码请用原版 SDK 的 XSD（`CnC_Modding_Support` 里的版本）。（R6.10（二））`ObjectStatusType` 第一项多出的 `HERO_INFANTRY` 已在 `decode.py` 的 `ENUM_SKIP` 里跳过（否则所有状态错一位，比如机场科技建筑的 `AIRBORNE_TARGET` 显示成 `NO_SPECIAL_ABILITY`），用 MODSDK-X 的 XSD 时状态名也对了；`DamageFX` 的仍然对不上。
 
 ### W3D 美术资源
 W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有几处特殊：

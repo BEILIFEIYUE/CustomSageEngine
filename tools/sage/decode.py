@@ -39,10 +39,17 @@ ENUM_FIRST = {
     'FXParticleSystem_GeometryType': 0, 'FXParticleSystem_WindMotion': 0, 'FXParticleSystem_WavefrontShape': 0,
 }
 
+# items some copies of the SDK's schemas have that the game's data (1.12) does not count: ObjectStatusType's first
+# item HERO_INFANTRY (with it every status is one bit off: the engineer's tent's GENERIC_TOGGLE_STATE, the airport tech
+# building's AIRBORNE_TARGET; SageEnums.h was made without it)
+ENUM_SKIP = {
+    'ObjectStatusType': {'HERO_INFANTRY'},
+}
+
 
 def enum_values(name, restriction):
     """-> {numeric value: name} for an enumeration restriction"""
-    items = [e for e in restriction if e.tag == XS + 'enumeration']
+    items = [e for e in restriction if e.tag == XS + 'enumeration' and e.get('value') not in ENUM_SKIP.get(name, ())]
     first = ENUM_FIRST.get(name, -1 if items[0].get('value') == 'INVALID' else 0)
     out = {}
     v = first

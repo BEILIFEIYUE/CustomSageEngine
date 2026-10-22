@@ -910,6 +910,16 @@ void reportUnit(const std::string &name, UnsignedInt t)
 				snprintf(b2, sizeof(b2), " VICTIMPOS %.0f %.0f", at->x, at->y);
 				disabled += b2;
 			}
+			// (R6.10 (2)) its current weapon: ready, out of ammo, between shots, reloading, aiming; the shots in its clip
+			if (const Weapon *weapon = o->getCurrentWeapon())
+			{
+				static const char *const STATUS[] = {"READY", "OUT_OF_AMMO", "BETWEEN_SHOTS", "RELOADING", "PRE_ATTACK"};
+				const Int st = (Int)weapon->getStatus();
+				char b2[96];
+				snprintf(b2, sizeof(b2), " WEAPON %s %s AMMO %u", weapon->getName().str(),
+				         st >= 0 && st < (Int)WEAPON_STATUS_COUNT ? STATUS[st] : "?", weapon->getRemainingAmmo());
+				disabled += b2;
+			}
 		}
 	// (R5.8) in what, and how many are in it
 	if (const Object *in = o->getContainedBy())

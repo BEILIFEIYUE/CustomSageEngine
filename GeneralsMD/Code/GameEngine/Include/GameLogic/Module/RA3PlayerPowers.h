@@ -103,6 +103,27 @@
 //     ChooserFilter = ALL ENEMIES -INFANTRY
 //     RandomPositionOnOverflow = Yes
 //   End
+//
+// RA3LineSegmentDamageUpdate (R6.10 (2): Red Alert 3's LineSegmentDamageUpdate, the Irradiate Target power's damage dealer
+// on its unit): while it has RequiredStatus (ATTACHED) and is not more than MaxHeight above the ground it leaves a node
+// every Distance of the way (NodeFX there), each for NodeLifetime; every DamageInterval, Damage to each object Filter
+// takes that is within Tolerance (and its own radius) of the line through the nodes, but not one with any of
+// ForbiddenDamageStatus (IRRADIATED: the unit itself). The trail stays after the unit is dead, until its nodes are gone.
+//
+//   Behavior = RA3LineSegmentDamageUpdate ModuleTag_RA3LineSegment
+//     NodeLifetime = 10000
+//     DamageInterval = 100
+//     Distance = 25
+//     Damage = 10
+//     DamageType = RADIATION
+//     DeathType = IRRADIATED
+//     Tolerance = 10
+//     MaxHeight = 5
+//     ForbiddenDamageStatus = IRRADIATED
+//     RequiredStatus = ATTACHED
+//     Filter = ANY +VEHICLE +HUGE_VEHICLE +INFANTRY +STRUCTURE +SHIP -AIRCRAFT -SUBMARINE
+//     NodeFX = RA3FX_FX_ToxicCorrosionTrail
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -112,6 +133,7 @@
 
 #include <vector>
 
+class FXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -373,4 +395,50 @@ private:
 	Real m_speed;      ///< a frame
 	Int m_index;
 	UnsignedInt m_fleeFrames;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3LineSegmentDamageUpdateModuleData : public UpdateModuleData
+{
+public:
+	UnsignedInt m_nodeLifetime = 300;     ///< frames
+	UnsignedInt m_damageInterval = 3;     ///< frames
+	Real m_distance = 25.0f;
+	Real m_damage = 0.0f;
+	DamageType m_damageType = DAMAGE_EXPLOSION;
+	DeathType m_deathType = DEATH_NORMAL;
+	Real m_tolerance = 10.0f;
+	Real m_maxHeight = 0.0f;
+	std::vector<AsciiString> m_forbiddenDamageStatus;
+	std::vector<AsciiString> m_requiredStatus;
+	WeaponObjectFilter m_filter;
+	const FXList *m_nodeFX = nullptr;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3LineSegmentDamageUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3LineSegmentDamageUpdate, "RA3LineSegmentDamageUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3LineSegmentDamageUpdate, RA3LineSegmentDamageUpdateModuleData )
+
+public:
+	RA3LineSegmentDamageUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// (its trail goes on while it dies slowly)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	struct Node
+	{
+		Coord3D pos;
+		UnsignedInt until = 0;
+	};
+	void hurt();
+
+	std::vector<Node> m_nodes;
+	UnsignedInt m_nextDamage;
 };

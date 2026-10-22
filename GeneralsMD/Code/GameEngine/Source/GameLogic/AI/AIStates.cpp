@@ -2693,6 +2693,17 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.10 (2)): an aircraft with wings (it cannot turn where it is) that circles for its attack
+// (JetAIUpdate CirclesForAttack)
+static Bool isRA3CirclingAttacker(const Object *obj)
+{
+	const AIUpdateInterface *ai = obj->getAI();
+	const JetAIUpdate *jet = ai ? ai->getJetAIUpdate() : nullptr;
+	return jet && jet->friend_ra3CirclesForAttack() && ai->getCurLocomotor() && ai->getCurLocomotor()->getMinSpeed() > 0 &&
+	       obj->isAboveTerrain();
+}
+
+//----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackApproachTargetState::updateInternal()
 {
 	AIUpdateInterface* ai = getMachineOwner()->getAI();
@@ -2737,6 +2748,13 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 		ai->setCurrentVictim(victim);
 		// Attacking an object.
 		if (weapon && weapon->isContactWeapon() && weapon->isWithinAttackRange(source, victim))
+		{
+			return STATE_SUCCESS;
+		}
+		// OpenCNC (Red Alert 3, R6.10 (2)): an aircraft that circles for its attack fires as it passes (in range and aimed),
+		// without going on to where its path ends
+		if (TheGlobalData->m_ra3Only && weapon && isRA3CirclingAttacker(source) && weapon->isWithinAttackRange(source, victim) &&
+		    fabs(ThePartitionManager->getRelativeAngle2D(source, victim)) < max(weapon->getAimDelta(), 0.035f))
 		{
 			return STATE_SUCCESS;
 		}
@@ -5129,7 +5147,24 @@ StateReturnType AIAttackAimAtTargetState::update()
 		}
 		else
 		{
-			sourceAI->setLocomotorGoalPositionExplicit(m_isAttackingObject ? *victim->getPosition() : *getMachineGoalPosition());
+			Coord3D goal = m_isAttackingObject ? *victim->getPosition() : *getMachineGoalPosition();
+			// OpenCNC (Red Alert 3, R6.10 (2)): an aircraft that circles for its attack (JetAIUpdate CirclesForAttack: the
+			// Hammer tank's leeched drone) that cannot aim at its target and is too near it to turn onto it (twice its
+			// turning radius) flies on, and comes round again for another pass
+			if (TheGlobalData->m_ra3Only && fabs(relAngle) >= aimDelta && isRA3CirclingAttacker(source))
+			{
+				const Real turn = sourceAI->getCurLocomotor()->calcMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
+				const Real dx = goal.x - source->getPosition()->x;
+				const Real dy = goal.y - source->getPosition()->y;
+				if (turn > 0 && dx * dx + dy * dy < sqr(2 * turn))
+				{
+					const Coord3D *dir = source->getUnitDirectionVector2D();
+					goal = *source->getPosition();
+					goal.x += dir->x * 4 * turn;
+					goal.y += dir->y * 4 * turn;
+				}
+			}
+			sourceAI->setLocomotorGoalPositionExplicit(goal);
 		}
 
 		if (fabs(relAngle) < aimDelta /*&& !m_preAttackFrames*/ )
