@@ -1,0 +1,8 @@
+# The end of the game (R7.6), the local player beaten: at 90 everything of his dies; the end of the game shows DEFEATED
+# (Data/Lua/tests/game/endgame.lua, as in hud_victory.txt). Windowed, at the game's own speed: -win -ra3skirmish
+# map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: lua tests.game.endgame
+90: killall me all
+900: quit

@@ -1,0 +1,9 @@
+# The end of the game (R7.6): Data/Lua/tests/game/endgame.lua shows the in-game interface; at 90 everything of the
+# enemy's dies: the local player has won, the end of the game (TacticalEndGameDialog) shows VICTORIOUS, loops, fades
+# out and goes. Windowed, at the game's own speed (the dialog runs on the interface's time): -win -ra3skirmish
+# map_mp_2_feasel1. hud_defeat.txt: the same with the local player's things.
+
+faction: Allies Soviet
+0: lua tests.game.endgame
+90: killall enemy all
+900: quit

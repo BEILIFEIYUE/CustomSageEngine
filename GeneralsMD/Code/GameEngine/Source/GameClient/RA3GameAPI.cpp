@@ -43,6 +43,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -551,6 +552,27 @@ int gLookAt(lua_State *L)
 	at.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(at.x, at.y) : 0.0f;
 	TheTacticalView->lookAt(&at);
 	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gResult(lua_State *L)
+{
+	// (R7.6) how the game has ended for the local player: "victory" (his alliance won), "defeat" (he is out), "gameover"
+	// (an observer's, once one alliance is left); nil while it goes on
+	const char *result = nullptr;
+	if (TheVictoryConditions && TheGameLogic && TheGameLogic->isInGame())
+	{
+		if (TheVictoryConditions->amIObserver())
+			result = TheVictoryConditions->getEndFrame() > 0 ? "gameover" : nullptr;
+		else if (TheVictoryConditions->isLocalAlliedVictory())
+			result = "victory";
+		else if (TheVictoryConditions->isLocalDefeat() || TheVictoryConditions->isLocalAlliedDefeat())
+			result = "defeat";
+	}
+	if (result)
+		lua_pushstring(L, result);
+	else
+		lua_pushnil(L);
 	return 1;
 }
 
@@ -1087,6 +1109,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"radarToWorld", gRadarToWorld},
 	{"timers", gTimers},
 	{"pause", gPause},
+	{"result", gResult},
 	{"paused", gPaused},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},

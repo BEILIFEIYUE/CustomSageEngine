@@ -60,6 +60,8 @@
 //   game.pause(on) -> true, or false and why   the game stopped (or going again) while the interface shows its pause
 //                        menu: only against the computer (R7.6; the input goes on, the interface takes it)
 //   game.paused() -> bool
+//   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
+//                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
 //   game.protocolButton(protocol) -> { image, title, description, typeDescription }
 //   game.protocolStore(faction) -> { { protocol, ... }, ... }  the store's rows ("Allies", "Soviet", "Japan")

@@ -15,6 +15,7 @@
 -- panel hud/experience.lua (its button opens the protocol store, hud/techstore.lua), the selection panel
 -- hud/selection.lua, the radar hud/radar.lua, the superweapons' timers hud/timers.lua; aiming at the ground:
 -- hud/aim.lua. Esc, when nothing else takes it (placing a building, aiming), opens the pause menu, hud/pausemenu.lua.
+-- Once the game has ended for the local player, the end of the game is shown over it (hud/endgame.lua).
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -26,6 +27,7 @@ local selection = require("hud.selection")
 local radar = require("hud.radar")
 local timers = require("hud.timers")
 local pausemenu = require("hud.pausemenu")
+local endgame = require("hud.endgame")
 local aim = require("hud.aim")
 
 local hud = {}
@@ -156,6 +158,7 @@ function hud.onUpdate(screen, ms)
   selection.update(ms)
   radar.update(ms)
   timers.update(ms)
+  endgame.update(ms, hud.faction())
 end
 
 function hud.onKey(screen, key, down, repeated)
