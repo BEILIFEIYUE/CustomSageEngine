@@ -18,6 +18,10 @@ what a unit did in a scenario ("measure" commands: "[ra3measure] ..." lines).
     python units.py power   <facts.txt> [--out file]         a scenario that puts down every object that makes
                                                              or uses power, one after another, and checks the
                                                              player's power after each (R6.2)
+    python units.py upgrades <facts.txt> [--out file]        a scenario: every unit at each veterancy level and
+                                                             after each upgrade (full health, vision, range,
+                                                             attribute modifiers, speed, damage taken) (R6.10 (4))
+    python units.py summary <facts.txt> [name ...]           the values at each level and after each upgrade (R6.10 (4))
 
 The bench scenario (map_mp_2_feasel1, the flat grass north of the first start position's bay; --sea: the sea
 west of it, for ships that go only on water, against a ship):
@@ -252,6 +256,10 @@ def cmd_compare(args):
         firing = slot_weapons(u, anti)
         w = firing[0] if firing else None
         print('== %s (%s)%s' % (tmpl, side_of(u), ', %d slots fire' % len(firing) if len(firing) > 1 else ''))
+        if tmpl in FLOWN_BY_A_POWER:
+            # (R6.10 (4)) an aircraft a power sends: it flies its way and goes (the bench cannot drive it)
+            print('  (flown by a power: %s)' % FLOWN_BY_A_POWER[tmpl])
+            continue
         rows = []
         fight = ms[0]
         if w:
@@ -283,7 +291,20 @@ def cmd_compare(args):
                     elif n > 1:
                         got = None
                     fast, slow = n / cycle(w)[0], n / cycle(w)[1]
-            rows.append(('shot interval (s)', (1 / fast, 1 / slow) if fast and slow else None, got))
+            label, exp = 'shot interval (s)', (1 / fast, 1 / slow) if fast and slow else None
+            # (R6.10 (4)) a weapon that reloads at its airfield (AutoReloadsClip RETURN_TO_BASE): one clip's shots, without
+            # the reload
+            if w.get('auto_reload') == 2 and shots <= max(w['clip'], 1) * len(firing):
+                each = 1 if w.get('pre_attack_type', 'PER_SHOT') == 'PER_SHOT' else 0
+                exp = (each * w['pre_attack'][0] + w['firing'][0] + w['cooldown'][0],
+                       each * w['pre_attack'][1] + w['firing'][1] + w['cooldown'][1])
+                label = 'shot interval, one clip (s)'
+            # (R6.10 (4)) an aircraft that comes round for its passes (CirclesForAttack): it fires when it is round again,
+            # at most this often
+            elif u.get('circles_for_attack') and exp:
+                exp = (exp[0], 99.0)
+                label = 'shot interval, passes (s)'
+            rows.append((label, exp, got))
             # (the range is measured between the bounding circles of the two, as in Zero Hour, whose code
             # SAGE keeps: the centre distance less both radii)
             gap = float(fight['first_shot_distance'])
@@ -349,7 +370,13 @@ def cmd_compare(args):
                     if several:
                         least = float(-(-target['health'] // (exp * len(firing))))
                     note = ' (scatter: at least)' if scatters else ' (slots at once: at least)' if several else ''
-                    rows.append(('hits to destroy the target' + note, (least, 99.0) if note else least, float(count)))
+                    # (R6.10 (4)) the hits it took, when they were enough (a bomber's clip: its bombs on the way when the
+                    # target died), but not more than the shots, and not the tiny ones (the Dolphin's wave each shot, a
+                    # submarine's dummy now and then)
+                    sizes = [(float(a), int(c)) for a, c in (e.split(':') for e in fight.get('hits_by_amount', '').split(',') if ':' in e)]
+                    real = hits - sum(c for a, c in sizes if a < 0.1 * exp)
+                    took = float(min(real, count)) if real >= least else float(count)
+                    rows.append(('hits to destroy the target' + note, (least, 99.0) if note else least, took))
                 else:
                     rows.append(('damage per shot' + (' (scatter: at most)' if scatters else ''),
                                  (0.0, exp) if scatters and exp is not None else exp, per))
@@ -393,6 +420,15 @@ def cmd_compare(args):
             worst = max(worst, 0 if ok else 1)
             print('  %-28s expected %-10.3f measured %-10.3f %s' % (what, exp, got, 'ok' if ok else 'DIFFERS'))
     return worst
+
+
+# (R6.10 (4)) aircraft a power sends (they fly their way to the target and go: the bench cannot drive them), and the
+# scenarios that test them
+FLOWN_BY_A_POWER = {
+    'AlliedSupersonicBomber': 'the Allies\' Precision Strike, powers4',
+    'SovietSupportBomber': 'the Soviets\' Desolator Airstrike, powers4',
+    'Soviet_BombingRun': 'Natasha\'s bombing run, powers4',
+}
 
 
 # (R5.13) abilities a scenario does not use by the "ability" command: what uses them, or where they belong
@@ -576,6 +612,224 @@ def cmd_produce(args):
         sys.stdout.write(text)
 
 
+def modifiers_of(facts_list):
+    """(R6.10 (4)) {ATTRIBUTE: product} of attribute modifiers' facts ("modifiers": [[TYPE, value], ...])"""
+    out = {}
+    for m in facts_list:
+        for t, v in m.get('modifiers', []):
+            out[t] = out.get(t, 1.0) * v
+    return out
+
+
+def level_modifiers(u, rank):
+    """(R6.10 (4)) the attribute modifiers a unit has at that veterancy rank (1 regular .. 4 heroic): those of every
+    rank up to it (each level adds its own)"""
+    mods = []
+    for lv in u.get('levels', []):
+        if 1 < lv['rank'] <= rank:
+            mods += lv['modifiers']
+    return mods
+
+
+def is_sea(u):
+    """a ship or a submarine (on the sea)"""
+    kind = u.get('kind', '').split()
+    return 'SHIP' in kind or 'SUBMARINE' in kind
+
+
+# the attribute types whose effect the scenario reads off the object itself; the others as the modifier's product
+SEEN = {'HEALTH_MULT': 'maxhealth', 'VISION': 'vision'}
+
+
+def heroic_weapon(u):
+    """(R6.10 (4)) the main weapon of a heroic unit: its weapon set's entry for the statuses its heroic level's upgrades
+    give (StatusBitsUpgrade: WEAPON_UPGRADED_01, the _Veteran weapons) in the main weapon's slot, if it has one"""
+    ups = set(up for lv in u.get('levels', []) if lv['rank'] == 4 for up in lv.get('upgrades', []))
+    given = set(st for su in u.get('status_upgrades', []) if ups & set(su['upgrades']) for st in su['set'].split())
+    main = None
+    for w in u.get('weapons', []):
+        if available(w) or surfaced(u, w):
+            main = w
+            break
+    if not main:
+        return None
+    for w in u.get('weapons', []):
+        if (w['slot'], w['slot_id'], w['ordering']) == (main['slot'], main['slot_id'], main['ordering']) and \
+                w['status'] and set(w['status'].split()) <= given and not w['upgrade']:
+            return w['weapon']
+    return main['weapon']
+
+
+def upgraded_checks(name, u, mods, t, heroic=False):
+    """the expectations for an object with those modifiers' products (heroic: its heroic weapon)"""
+    out = []
+    for typ, v in sorted(mods.items()):
+        if typ in SEEN and SEEN[typ] == 'maxhealth' and u.get('health'):
+            out.append('%d: expect %s maxhealth = %.2f' % (t, name, u['health'] * v))
+        elif typ in SEEN and SEEN[typ] == 'vision' and u.get('vision'):
+            out.append('%d: expect %s vision = %.2f' % (t, name, u['vision'] * v))
+        out.append('%d: expect %s modifier %s = %.3f' % (t, name, typ, v))
+    if 'RANGE' in mods:
+        # (the main weapon's; the engine keeps a quarter cell inside it: 2.5)
+        w = heroic_weapon(u) if heroic else main_weapon(u)
+        # (not a submarine's: it is under water, its weapon a dummy till it comes up)
+        if w and w.get('range') and 'SUBMARINE' not in u.get('kind', '').split():
+            out.append('%d: expect %s range RA3_%s = %.2f' % (t, name, w['name'], max(w['range'] * mods['RANGE'] - 2.5, 0)))
+    return out
+
+
+def cmd_upgrades(args):
+    """(R6.10 (4)) a scenario: what the veterancy levels and the upgrades bring every unit (its facts' "levels" and
+    "upgrade_modifiers"): a copy of it at each level, a copy with each object upgrade, a copy after every player upgrade;
+    their full health, vision, weapon range and the attribute modifiers they have. Units on the grass north of the
+    anchor (ships on the sea west of it), 60 apart; those with a SPEED modifier also drive 300 (measured: the top
+    speed), those with an ARMOR modifier take a Guardian tank's shell (60 CANNON)."""
+    units, armors = read_facts(args.facts)
+    out = ['# What veterancy and upgrades bring (R6.10 (4)), made by tools/ra3/units.py upgrades: full health, vision,',
+           '# weapon range and the attribute modifiers of each unit at each level and after each upgrade.',
+           '# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.', '',
+           '0: anchor at 1520 1980', '0: money 1000000']
+    land = sea = 0
+    n = 0
+    t = 5
+    events = []
+
+    def place(u):
+        nonlocal land, sea
+        if is_sea(u):
+            x, y = 230 + (sea % 4) * 70, 1500 + (sea // 4) * 70
+            sea += 1
+        else:
+            x, y = 900 + (land % 20) * 60, 1450 + (land // 20) * 60
+            land += 1
+        return x, y
+
+    def spawn(u, frame):
+        nonlocal n
+        name = 'x%d' % n
+        n += 1
+        x, y = place(u)
+        events.append('%d: spawn %s me %s at %d %d facing 90' % (frame, name, u['name'], x, y))
+        events.append('%d: %s stance HOLD_FIRE' % (frame, name))
+        return name
+
+    def behaviour(name, u, mods, frame):
+        # (a speed: it drives 300 north; a damage taken: a Guardian tank's shell)
+        if 'SPEED' in mods and u.get('speed'):
+            events.append('%d: measure %s' % (frame, name))
+            events.append('%d: %s move near %s 0 300' % (frame, name, name))
+            events.append('%d: expect %s topspeed >= %.2f' % (frame + 300, name, u['speed'] * mods['SPEED'] * 0.97))
+            events.append('%d: expect %s topspeed <= %.2f' % (frame + 300, name, u['speed'] * mods['SPEED'] * 1.03))
+        if 'ARMOR' in mods and u.get('health'):
+            sc = scalar(armors, u.get('armor'), 'CANNON')
+            if sc is not None:
+                events.append('%d: g%s fire RA3_AlliedAntiVehicleVehicleTech1Cannon %s' % (frame, name, name))
+                hurt = 60 * sc * mods['ARMOR']
+                full = u['health'] * mods.get('HEALTH_MULT', 1.0)
+                events.append('%d: expect %s health = %.2f' % (frame + 60, name, full - hurt))
+                return 'g' + name
+        return None
+
+    shooters = []
+    # the levels: a copy at each
+    for name in sorted(units):
+        u = units[name]
+        if side_of(u) == '?':
+            continue
+        for rank in (2, 3, 4):
+            mods = modifiers_of(level_modifiers(u, rank))
+            if not mods:
+                continue
+            x = spawn(u, t)
+            events.append('%d: %s level %d' % (t + 1, x, rank - 1))
+            events.extend(upgraded_checks(x, u, mods, t + 3, heroic=rank == 4))
+            t += 2
+    # the object upgrades: a copy with each
+    players = set()
+    for name in sorted(units):
+        u = units[name]
+        for um in u.get('upgrade_modifiers', []):
+            mods = modifiers_of([um['modifier']])
+            if any(um.get('player', [])):
+                players.update(up for up, pl in zip(um['upgrades'], um['player']) if pl)
+                continue
+            x = spawn(u, t)
+            events.append('%d: %s upgrade RA3_%s' % (t + 1, x, um['upgrades'][0]))
+            events.extend(upgraded_checks(x, u, mods, t + 3))
+            g = behaviour(x, u, mods, t + 5)
+            if g:
+                shooters.append((g, t))
+            t += 2
+    # the player upgrades: all of them, then a copy of each unit they change
+    t += 5
+    first = None
+    for name in sorted(units):
+        u = units[name]
+        mods_list = [um['modifier'] for um in u.get('upgrade_modifiers', []) if any(um.get('player', []))]
+        if not mods_list:
+            continue
+        mods = modifiers_of(mods_list)
+        x = spawn(u, t + 2)
+        if first is None:
+            first = x
+            for up in sorted(players):
+                events.append('%d: %s upgrade RA3_%s' % (t + 3, x, up))
+        events.extend(upgraded_checks(x, u, mods, t + 6))
+        g = behaviour(x, u, mods, t + 8)
+        if g:
+            shooters.append((g, t + 2))
+        t += 2
+    # the shooters (the enemy's, holding their fire): by their targets
+    for g, frame in shooters:
+        target = g[1:]
+        events.append('%d: spawn %s enemy AlliedAntiVehicleVehicleTech1 near %s 100 0 facing 180' % (frame + 1, g, target))
+        events.append('%d: %s stance HOLD_FIRE' % (frame + 1, g))
+    last = max(int(e.split(':')[0]) for e in events)
+    events.append('%d: quit' % (last + 10))
+    events.sort(key=lambda e: int(e.split(':')[0]))
+    text = '\n'.join(out + events) + '\n'
+    if args.out:
+        with open(args.out, 'w', encoding='utf-8') as f:
+            f.write(text)
+        print('%d copies, %d player upgrades, %d frames -> %s' % (n, len(players), last + 10, args.out))
+    else:
+        sys.stdout.write(text)
+
+
+def cmd_summary(args):
+    """(R6.10 (4)) the R6 summary: every unit's values regular, veteran, elite and heroic, and after the upgrades that
+    change them (from its facts): full health, damage, shots a second, range, vision, speed; a markdown table"""
+    units, _ = read_facts(args.facts)
+    print('| unit | side | | health | damage | rate | range | vision | speed |')
+    print('|---|---|---|---|---|---|---|---|---|')
+
+    def row(name, side, label, u, mods):
+        w = main_weapon(u)
+        f = lambda key, base: ('%.0f' % (base * mods.get(key, 1.0))) if base else '-'
+        rate = None
+        if w:
+            lo, hi = cycle(w)
+            rate = max(w['clip'], 1) / ((lo + hi) / 2) if lo + hi > 0 else None
+        print('| %s | %s | %s | %s | %s | %s | %s | %s | %s |' % (
+            name, side, label, f('HEALTH_MULT', u.get('health')),
+            ('%.1f' % (w['damage'] * mods.get('DAMAGE_MULT', 1.0))) if w and 'damage' in w else '-',
+            ('%.2f' % (rate * mods.get('RATE_OF_FIRE', 1.0))) if rate else '-',
+            f('RANGE', w['range'] if w else None), f('VISION', u.get('vision')), f('SPEED', u.get('speed'))))
+
+    for name in args.names or sorted(units):
+        u = units.get(name)
+        if not u or side_of(u) == '?':
+            continue
+        row(name, side_of(u), 'regular', u, {})
+        for rank, label in ((2, 'veteran'), (3, 'elite'), (4, 'heroic')):
+            mods = modifiers_of(level_modifiers(u, rank))
+            if mods:
+                row('', '', label, u, mods)
+        for um in u.get('upgrade_modifiers', []):
+            mods = modifiers_of([um['modifier']])
+            row('', '', '+' + ' '.join(um['upgrades']), u, mods)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -605,8 +859,18 @@ def main():
     w = sub.add_parser('power', help='a scenario: every object that makes or uses power, and the player\'s power')
     w.add_argument('facts')
     w.add_argument('--out')
+    g = sub.add_parser('upgrades', help='a scenario: what veterancy and upgrades bring every unit (R6.10 (4))')
+    g.add_argument('facts')
+    g.add_argument('--out')
+    m = sub.add_parser('summary', help='every unit\'s values at each level and after its upgrades (R6.10 (4))')
+    m.add_argument('facts')
+    m.add_argument('names', nargs='*')
     args = ap.parse_args()
-    if args.cmd == 'power':
+    if args.cmd == 'upgrades':
+        cmd_upgrades(args)
+    elif args.cmd == 'summary':
+        cmd_summary(args)
+    elif args.cmd == 'power':
         cmd_power(args)
     elif args.cmd == 'produce':
         cmd_produce(args)

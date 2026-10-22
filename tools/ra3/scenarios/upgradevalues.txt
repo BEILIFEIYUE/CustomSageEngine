@@ -1,0 +1,46 @@
+# What veterancy and upgrades do (R6.10 (4)), with the units at work (tools/ra3/units.py upgrades checks every unit's
+# values; this is how they come out in a fight):
+# - veteran (Unit_Veteran: DAMAGE_MULT 125%): a Guardian tank's shell does 75 to a Hammer tank's front, not 60;
+# - elite (Unit_Elite: HEALTH_MULT 125%): its full health 600, not 480;
+# - heroic (Unit_Heroic: RANGE, VISION 125%): it sees 250, not 200, and fires from 187.5 (less the engine's 2.5);
+# - the Allied high technology protocol (AttributeMod_AlliedHighTechnologyAttribute: RECHARGE_TIME 75%): the Aircraft
+#   carrier's EMP missile charges in 45 s, not 60.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -400 0 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -400 -150 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near g1 120 0 facing 180
+0: spawn h2 enemy SovietAntiVehicleVehicleTech1 near g2 120 0 facing 180
+0: spawn cv me AlliedAntiStructureShip at 380 2560 facing 270
+0: spawn et enemy JapanAntiVehicleShip at 330 2200 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+5: h1 stop
+5: h2 stop
+# veteran: a quarter more damage
+10: g1 level 1
+11: expect g1 modifier DAMAGE_MULT = 1.25
+20: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon h1
+20: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon h2
+60: expect h1 health = 475
+60: expect h2 health = 490
+# elite: a quarter more health
+70: expect g2 maxhealth = 480
+70: g2 level 2
+75: expect g2 maxhealth = 600
+# heroic: a quarter more vision and range
+80: expect g2 vision = 200
+80: expect g2 range = 147.5
+80: g2 level 3
+85: expect g2 vision = 250
+85: expect g2 range = 185
+# the high technology: the carrier's missile in 45 s
+10: cv upgrade RA3_Upgrade_AlliedHighTechnology
+12: expect cv modifier RECHARGE_TIME = 0.75
+20: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle et
+150: expect et disabled EMP
+1300: expect cv notready RA3_SpecialPower_TriggerEMPCruiseMissle
+1460: expect cv ready RA3_SpecialPower_TriggerEMPCruiseMissle
+1470: quit

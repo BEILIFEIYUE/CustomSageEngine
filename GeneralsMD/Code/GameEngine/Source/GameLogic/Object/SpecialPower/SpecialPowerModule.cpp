@@ -119,6 +119,7 @@ SpecialPowerModule::SpecialPowerModule( Thing *thing, const ModuleData *moduleDa
 	m_pausedCount = 0;
 	m_pausedOnFrame = 0;
 	m_pausedPercent = 0.0f;
+	m_ra3ChargeFrames = 0;
 
 	// we won't be able to use the power for X number of frames now
 
@@ -382,9 +383,10 @@ Real SpecialPowerModule::getPercentReady() const
 		}
 	}
 
-	// calculate the percent
-	Real percent = 1.0f - ((readyFrame - TheGameLogic->getFrame()) /
-												 (Real)modData->m_specialPowerTemplate->getReloadTime());
+	// calculate the percent (OpenCNC (Red Alert 3, R6.10 (4)): of this charge's time, when its attribute modifiers made it
+	// another)
+	const UnsignedInt chargeFrames = m_ra3ChargeFrames ? m_ra3ChargeFrames : modData->m_specialPowerTemplate->getReloadTime();
+	Real percent = 1.0f - ((readyFrame - TheGameLogic->getFrame()) / (Real)chargeFrames);
 
 	return percent;
 }
@@ -453,9 +455,18 @@ void SpecialPowerModule::startPowerRecharge()
 	{
 		// set the frame we will be 100% available on now
 		UnsignedInt reload = getSpecialPowerTemplate()->getReloadTime();
-		// OpenCNC (Red Alert 3, R6.10 (2)): in the red alert a quarter of it (RedAlertEffect RECHARGE_TIME 25%)
-		if (TheGlobalData->m_ra3Only && player->isRA3RedAlert())
-			reload = (UnsignedInt)REAL_TO_INT_CEIL(reload * player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME));
+		// OpenCNC (Red Alert 3): its attribute modifiers' RECHARGE_TIME (R6.10 (4): the Allied high technology's 75%), and
+		// (R6.10 (2)) in the red alert a quarter of it (RedAlertEffect RECHARGE_TIME 25%)
+		if (TheGlobalData->m_ra3Only)
+		{
+			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
+			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+				scale *= pool->multiplier(RA3AttributeModifierPool::RECHARGE_TIME);
+			if (scale != 1.0f)
+				reload = (UnsignedInt)REAL_TO_INT_CEIL(reload * scale);
+			// (how far it is charged: of this time)
+			m_ra3ChargeFrames = scale != 1.0f ? reload : 0;
+		}
 		m_availableOnFrame = TheGameLogic->getFrame() + reload;
 	}
 }
@@ -972,13 +983,14 @@ void SpecialPowerModule::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: OpenCNC (Red Alert 3 mode only, R6.10 (4)): this charge's time */
 // ------------------------------------------------------------------------------------------------
 void SpecialPowerModule::xfer( Xfer *xfer )
 {
 
-	// version
-	XferVersion currentVersion = 1;
+	// version (OpenCNC (Red Alert 3, R6.10 (4)): 2 in Red Alert 3 mode, this charge's time)
+	XferVersion currentVersion = TheGlobalData->m_ra3Only ? 2 : 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -996,6 +1008,10 @@ void SpecialPowerModule::xfer( Xfer *xfer )
 
 	// paused percent
 	xfer->xferReal( &m_pausedPercent );
+
+	// (OpenCNC: this charge's time)
+	if( version >= 2 )
+		xfer->xferUnsignedInt( &m_ra3ChargeFrames );
 
 }
 

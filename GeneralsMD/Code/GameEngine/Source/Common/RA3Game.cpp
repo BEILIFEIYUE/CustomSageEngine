@@ -60,6 +60,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
+#include "Common/SageEnums.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Damage.h"
@@ -405,6 +406,10 @@ void report(UnsignedInt frame)
 //   <yard or factory> hold|resume <building, unit or upgrade>   (R6.10 (3): building or making the first of them on
 //                                       hold, or not)
 //   expect <factory> making <unit or upgrade> <|<=|=|>=|> <percent>   (R6.10 (3): how far the first of them is; -1 none)
+//   expect <unit> maxhealth|vision|shroud|range [<weapon>] <|<=|=|>=|> <value>   (R6.10 (4): full health, vision and
+//                                       shroud clearing ranges, a weapon's range, with its attribute modifiers)
+//   expect <unit> modifier <ATTRIBUTE> <|<=|=|>=|> <value>   (R6.10 (4): its active attribute modifiers' product)
+//   expect <unit> topspeed <|<=|=|>=|> <value>   (R6.10 (4): the top speed of its measurement so far)
 //   expect <unit> distance <unit2> | <where> <|<=|=|>=|> <value>   (R6.3: or from a place)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
 //   expect <unit> speed <|<=|=|>=|> <value>    (the mean speed of its measurement so far, units per second)
@@ -1028,7 +1033,8 @@ void updateMeasures()
 					// (a weapon set chosen again has new weapons, never fired: not a shot)
 					const bool fresh = wp->getLastShotFrame() < m.lastShot[k] || wp->getLastShotFrame() == 0;
 					m.lastShot[k] = wp->getLastShotFrame();
-					if (fresh)
+					// ((R6.10 (4)) not the shots after its target died: at another)
+					if (fresh || (m.target != INVALID_ID && m.targetDied >= 0))
 						continue;
 					if (m.shots.empty() && target)
 					{
@@ -2106,6 +2112,63 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real h = o->getHeightAboveTerrain();
 			snprintf(text, sizeof(text), "%s height %.1f %s %s", w[1].c_str(), h, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(h, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "topspeed" && w.size() >= 5)
+		{
+			// (R6.10 (4)) the top speed of its measurement so far (measure <unit>), units per second
+			auto it = g_measures.find(w[1]);
+			const Real v = it != g_measures.end() ? it->second.topStep * (Real)LOGICFRAMES_PER_SECOND : 0.0f;
+			snprintf(text, sizeof(text), "%s topspeed %.2f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if ((what == "maxhealth" || what == "vision" || what == "shroud" || what == "range") && w.size() >= 5)
+		{
+			// (R6.10 (4)) its full health, vision range, shroud clearing range, a weapon's range (range [<weapon>]: that
+			// one of its weapon set, else its current one; with what its attribute modifiers bring, less the engine's
+			// quarter cell)
+			Real v = -1;
+			size_t k = 3;
+			if (what == "maxhealth")
+				v = o->getBodyModule() ? o->getBodyModule()->getMaxHealth() : -1;
+			else if (what == "vision")
+				v = o->getVisionRange();
+			else if (what == "shroud")
+				v = o->getShroudClearingRange();
+			else
+			{
+				const Weapon *weapon = o->getCurrentWeapon();
+				if (w.size() >= 6)
+				{
+					k = 4;
+					weapon = nullptr;
+					for (Int i = 0; i < WEAPONSLOT_COUNT && !weapon; ++i)
+						if (const Weapon *x = o->getWeaponInWeaponSlot((WeaponSlotType)i))
+							if (x->getName().compareNoCase(w[3].c_str()) == 0)
+								weapon = x;
+				}
+				if (weapon)
+					v = weapon->getAttackRange(o);
+			}
+			snprintf(text, sizeof(text), "%s %s %.2f %s %s%s", w[1].c_str(), what.c_str(), v, w[k].c_str(), w[k + 1].c_str(),
+			         v < 0 ? " (no such weapon)" : "");
+			expectResult(c, v >= 0 && compare(v, w[k], (Real)atof(w[k + 1].c_str())), text);
+			return;
+		}
+		if (what == "modifier" && w.size() >= 6)
+		{
+			// (R6.10 (4)) expect <unit> modifier <ATTRIBUTE> <cmp> <value>: the product of its active attribute modifiers'
+			// values for that attribute (Red Alert 3's AttributeType name; 1: none)
+			const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
+			int type = -1;
+			for (const Sage::EnumName *e = Sage::AttributeTypeNames; e->name && type < 0; ++e)
+				if (w[3] == e->name)
+					type = e->value;
+			const Real v = pool && type >= 0 ? pool->multiplier(type) : 1.0f;
+			snprintf(text, sizeof(text), "%s modifier %s %.3f %s %s%s", w[1].c_str(), w[3].c_str(), v, w[4].c_str(), w[5].c_str(),
+			         type < 0 ? " (no such attribute)" : "");
+			expectResult(c, type >= 0 && compare(v, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
 		if (what == "speed" && w.size() >= 5)

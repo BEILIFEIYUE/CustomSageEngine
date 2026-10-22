@@ -5715,6 +5715,69 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 				}
 	}
 	s += ", \"weapons\": [" + weapons + "]";
+	// (R6.10 (4)) what upgrades bring it (AttributeModifierUpgrade: the upgrades that start it, whether each is a
+	// player's, and its attribute modifier) and what its veterancy levels bring (the ExperienceLevelTemplates naming it:
+	// each rank's attribute modifiers)
+	std::string upgradeModifiers;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("AttributeModifierUpgrade"))
+			continue;
+		const Asset *am = refOf(m, "AttributeModifier", "AttributeModifier", opt);
+		if (!am)
+			continue;
+		std::string ups, players;
+		for (uint32_t off : m.valueList("TriggeredBy"))
+		{
+			const Asset *u = opt.find ? opt.find("UpgradeTemplate", m.u32At(off)) : nullptr;
+			ups += std::string(ups.empty() ? "" : ", ") + jsonString(u ? u->instanceName() : hex(m.u32At(off)));
+			players += std::string(players.empty() ? "" : ", ") + (u && u->data && u->size >= 40 && u->u32(36) == 0 ? "true" : "false");
+		}
+		upgradeModifiers += std::string(upgradeModifiers.empty() ? "" : ", ") + "{\"upgrades\": [" + ups + "], \"player\": [" + players +
+		                    "], \"modifier\": " + attributeModifierFacts(*am) + "}";
+	}
+	s += ", \"upgrade_modifiers\": [" + upgradeModifiers + "]";
+	// (the statuses upgrades give it: StatusBitsUpgrade -- the heroic weapons' WEAPON_UPGRADED_01)
+	std::string statusUpgrades;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("StatusBitsUpgrade"))
+			continue;
+		std::string ups;
+		for (uint32_t off : m.valueList("TriggeredBy"))
+		{
+			const Asset *u = opt.find ? opt.find("UpgradeTemplate", m.u32At(off)) : nullptr;
+			ups += std::string(ups.empty() ? "" : ", ") + jsonString(u ? u->instanceName() : hex(m.u32At(off)));
+		}
+		statusUpgrades += std::string(statusUpgrades.empty() ? "" : ", ") + "{\"upgrades\": [" + ups + "], \"set\": " +
+		                  jsonString(flagNames(m.getFlags("StatusToSet", ObjectStatusWords), ObjectStatusNames)) + "}";
+	}
+	s += ", \"status_upgrades\": [" + statusUpgrades + "]";
+	// (an aircraft that comes round for its passes: JetAIUpdate CirclesForAttack)
+	for (const TokenObject &a : modules(t, "AI"))
+		if (a.isType("JetAIUpdate") && a.getBool("CirclesForAttack"))
+			s += ", \"circles_for_attack\": true";
+	std::string levels;
+	if (opt.all)
+		for (const Asset *el : opt.all("ExperienceLevelTemplate"))
+		{
+			ExperienceLevelData d;
+			if (!el || !readExperienceLevel(*el, d) ||
+			    std::find(d.targets.begin(), d.targets.end(), go.instanceId) == d.targets.end())
+				continue;
+			std::string mods, ups;
+			for (uint32_t id : d.modifiers)
+				if (const Asset *am = opt.find ? opt.find("AttributeModifier", id) : nullptr)
+					mods += std::string(mods.empty() ? "" : ", ") + attributeModifierFacts(*am);
+			for (uint32_t id : d.upgrades)
+			{
+				const Asset *u = opt.find ? opt.find("UpgradeTemplate", id) : nullptr;
+				ups += std::string(ups.empty() ? "" : ", ") + jsonString(u ? u->instanceName() : hex(id));
+			}
+			levels += std::string(levels.empty() ? "" : ", ") + "{\"rank\": " + std::to_string(d.rank) + ", \"modifiers\": [" + mods +
+			          "], \"upgrades\": [" + ups + "]}";
+		}
+	s += ", \"levels\": [" + levels + "]";
 	// (R5.13) its abilities (the special powers of its SpecialPower modules), for the coverage of the scenarios
 	std::string abilities;
 	for (const TokenObject &m : t.list("Behaviors"))

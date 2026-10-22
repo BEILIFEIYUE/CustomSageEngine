@@ -187,5 +187,6 @@ protected:
 	Int m_pausedCount;									///< Reference count of sources pausing me
 	UnsignedInt m_pausedOnFrame;
 	Real m_pausedPercent;
+	UnsignedInt m_ra3ChargeFrames;	///< OpenCNC (Red Alert 3, R6.10 (4)): how long this charge takes (its attribute modifiers'); 0: the template's
 
 };
