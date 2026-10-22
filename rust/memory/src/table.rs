@@ -344,6 +344,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3FlingObjectNugget", 32, 32), // Red Alert 3 ObjectCreationList FlingObject (ObjectCreationList.cpp)
     ("RA3ParabolicCurveUpdate", 32, 16), // Red Alert 3 an airstrike's bomber (RA3PlayerPowers.h)
     ("RA3ParabolicCurveNugget", 32, 32), // Red Alert 3 ObjectCreationList ParabolicCurve (ObjectCreationList.cpp)
+    ("RA3StrafeAreaUpdate", 32, 16), // Red Alert 3 a plane sent at a place (RA3PlayerPowers.h)
+    ("RA3StrafeAreaSquadNugget", 32, 32), // Red Alert 3 ObjectCreationList StrafeAreaSquad (ObjectCreationList.cpp)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

@@ -350,6 +350,22 @@ private:
 				return true;
 		return false;
 	}
+	/// (R6.7 (5)) an aircraft the engine's JetAIUpdate flies (it needs physics)
+	bool jetAI(const TokenObject &t)
+	{
+		for (const TokenObject &a : modules(t, "AI"))
+			if (a.isType("JetAIUpdate"))
+				return true;
+		return false;
+	}
+	/// (R6.7 (5)) a plane sent at a place (it has a StrafeAreaUpdate): it flies with RA3StrafeAreaUpdate
+	bool strafes(const TokenObject &t)
+	{
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("StrafeAreaUpdate"))
+				return true;
+		return false;
+	}
 	/// a name stored either as a string or as its hash
 	std::string nameOrHash(const TokenObject &o, const char *field)
 	{
@@ -1368,9 +1384,34 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 	auto ptr = [&](uint32_t off) { const uint32_t p = u32(off); return p < a.size ? p : 0u; };
 	static const char *const OTHER[] = {"Attack", "FireWeapon", "FlingObject", "StrafeAreaSquad", "ParabolicCurve"};
 	for (int k = 0; k < 5; ++k)
-		if (u32(16 + 8 * k) && k != 2 && k != 4)
+		if (u32(16 + 8 * k) && k != 2 && k != 3 && k != 4)
 			res.notes.push_back(std::string(a.name) + ": " + OTHER[k] + " nuggets (not yet)");
 	std::string nuggets;
+	// (R6.7 (5)) StrafeAreaSquad (tools/sage/layout.py StrafeAreaNugget, 32 bytes inline): +4 CreateObject (a weak
+	// reference), +8 Count, +12 Height, +16 DistanceFromTarget, +20 InterOffset, +24 IntraOffset (pointers to Vector3s),
+	// +28 MaintainOffestToTarget: the engine's RA3StrafeAreaSquad (each plane always goes for its own point)
+	{
+		const uint32_t SQUAD_SIZE = 32;
+		const uint32_t squads = u32(40), sarray = ptr(44);
+		for (uint32_t i = 0; i < squads && sarray; ++i)
+		{
+			const uint32_t n = sarray + i * SQUAD_SIZE;
+			if (n + SQUAD_SIZE > a.size)
+				break;
+			const Asset *go = opt.find ? opt.find("GameObject", u32(n + 4)) : nullptr;
+			if (!go)
+				continue;
+			std::string c = "  RA3StrafeAreaSquad\n    ObjectName = " + createdObject(*go) + "\n";
+			c += "    Count = " + std::to_string(u32(n + 8) ? u32(n + 8) : 1u) + "\n";
+			c += "    Height = " + num(f32(n + 12)) + "\n    DistanceFromTarget = " + num(f32(n + 16)) + "\n";
+			if (const uint32_t off = ptr(n + 20))
+				c += "    InterOffset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
+			if (const uint32_t off = ptr(n + 24))
+				c += "    IntraOffset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
+			c += "  End\n";
+			nuggets += c;
+		}
+	}
 	// (R6.7 (4)) ParabolicCurve (tools/sage/layout.py ParabolicCurveNugget, 48 bytes inline): +4 Options (bit 0
 	// TRACK_TARGET_OBJECT), +8 CreateObject (a weak reference), +12 InitialDelay, +16 ApproachTime (seconds),
 	// +20 StartDistanceFromTarget, +24 EndDistanceFromTarget, +28 CruiseHeight, +32 AttackHeight, +36 ApproachRoll,
@@ -1444,10 +1485,32 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		const bool attackReturn = option("ISSUE_ATTACK_AFTER_CREATION") || option("RETURN_TO_SOURCE");
 		// (R6.7) attached to the primary object (a weapon's OCL: the irradiated unit's damage dealer, the point defense drone)
 		const bool attach = option("ATTACH_TO_SOURCE");
-		if (option("ISSUE_MOVE_AFTER_CREATION") || option("FIRE_SPECIAL_POWER") || ((attackReturn || attach) && !orders))
+		// (R6.7 (5)) a move it makes with its StrafeAreaUpdate (MOVE_USES_STRAFE_UPDATE: the Surveillance Sweep, to the
+		// target: RA3StrafeMove); one where it is made at the target (the balloons') goes nowhere
+		const bool strafeMove = option("ISSUE_MOVE_AFTER_CREATION") && option("MOVE_USES_STRAFE_UPDATE");
+		const bool moveInPlace = option("ISSUE_MOVE_AFTER_CREATION") && option("CREATE_AT_TARGET") && !strafeMove;
+		if ((option("ISSUE_MOVE_AFTER_CREATION") && !strafeMove && !moveInPlace) || option("FIRE_SPECIAL_POWER") ||
+		    ((attackReturn || attach) && !orders))
 		{
 			res.notes.push_back(std::string(a.name) + ": a CreateObject that gives orders (attack, move, return, attach, special power: not yet)");
 			continue;
+		}
+		// (R6.7 (5)) FALL_TO_GROUND: it comes down straight below where it is made at its locomotor's speed (the balloon
+		// bombs: RA3FallSpeed, with RA3FlungUpdate, without physics; it dies on the ground)
+		float fallSpeed = 0;
+		if (disp("FALL_TO_GROUND"))
+		{
+			const uint32_t objects0 = u32(n + 236), list0 = ptr(n + 240);
+			for (uint32_t k = 0; k < objects0 && list0; ++k)
+				if (const Asset *go = opt.find ? opt.find("GameObject", u32(list0 + 4 * k)) : nullptr)
+				{
+					flung.insert(go->instanceId);
+					for (const TokenObject &ls : TokenObject::root(*go).list("LocomotorSet"))
+						if (fallSpeed <= 0)
+							fallSpeed = ls.getFloat("Speed", 0);
+				}
+			if (fallSpeed <= 0)
+				fallSpeed = 50;
 		}
 		if (orders)
 		{
@@ -1495,6 +1558,10 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			c += "    ContainInsideSourceObject = Yes\n";
 		if (option("REQUIRES_LIVE_PLAYER"))
 			c += "    RequiresLivePlayer = Yes\n";
+		if (strafeMove)
+			c += "    RA3StrafeMove = Yes\n";
+		if (fallSpeed > 0)
+			c += "    RA3FallSpeed = " + num(fallSpeed) + "\n";
 		// (R5.11) RANDOM_FORCE: a push of MinForceMagnitude..MaxForceMagnitude, its pitch MinForcePitch..MaxForcePitch (the
 		// collapsing wrecks)
 		if (disp("RANDOM_FORCE") && f32(n + 36) > 0)
@@ -2744,10 +2811,38 @@ std::string Importer::object(const Asset &go)
 	{
 		if (m.isType("WeaponSetUpdate"))
 			weaponSetUpdates.push_back(m);
-		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) && (flung.count(go.instanceId) || curved(t)))
+		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) &&
+		         (flung.count(go.instanceId) || ((curved(t) || strafes(t)) && !jetAI(t))))
 		{
 			// (R6.7 (3)) thrown by a FlingObject: it flies with RA3FlungUpdate, without physics; (R6.7 (4)) an airstrike's
-			// bomber: with RA3ParabolicCurveUpdate
+			// bomber: with RA3ParabolicCurveUpdate; (R6.7 (5)) a plane sent at a place: with RA3StrafeAreaUpdate. Not one
+			// that flies with the engine's JetAIUpdate too (it needs its physics: SovietSupportBomber_S07)
+		}
+		else if (m.isType("StrafeAreaUpdate"))
+		{
+			// (R6.7 (5)) a plane sent at a place (the Final Squadron's, the Surveillance Sweep): the engine's
+			// RA3StrafeAreaUpdate. Options (StrafeAreaUpdateFlagType): bit 0 FLEE_STRAIGHT_AHEAD, 1 USE_TARGET_CHOOSER,
+			// 2 DO_NOT_AVOID_TALLBUILDING, 3 CANNOT_IDLE. Its StrafeAreaTargetChooser (ObjectFilter; OverflowOptions bit 0
+			// CHOOSE_RANDOM_POSITION). The sweeping (SweepFrequency, SweepAmplitude), DivingFloor, MinRadius: not yet
+			behaviors += "  Behavior = RA3StrafeAreaUpdate ModuleTag_RA3StrafeArea\n";
+			if (const Asset *w = ref(m, "WeaponName", "WeaponTemplate"))
+				behaviors += "    Weapon = " + weapon(*w) + "\n";
+			behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+			behaviors += "    PreattackDistance = " + num(m.getFloat("PreattackDistance")) + "\n";
+			if (m.getU32("Options") & 2u)
+			{
+				behaviors += "    UseTargetChooser = Yes\n";
+				for (const TokenObject &c : t.list("Behaviors"))
+					if (c.isType("StrafeAreaTargetChooser"))
+					{
+						const TokenObject f = c.object("ObjectFilter");
+						if (f.valid())
+							behaviors += "    ChooserFilter = " + objectFilter(f) + "\n";
+						if (c.getU32("OverflowOptions") & 1u)
+							behaviors += "    RandomPositionOnOverflow = Yes\n";
+					}
+			}
+			behaviors += "  End\n";
 		}
 		else if (m.isType("ParabolicCurveUpdate"))
 		{
@@ -4427,7 +4522,10 @@ std::string Importer::object(const Asset &go)
 			// (R6.7) a power that makes objects (the secret protocols': satellites, the ambush...): the engine's
 			// OCLSpecialPower. CreateLocation (OCLCreateLocType, in the schema's order): at the target (CREATE_AT_LOCATION);
 			// (R6.7 (4)) USE_SECONDARY_OBJECT_LOCATION (the airstrikes' bombers, Natasha's: their ParabolicCurve finds its
-			// own way in) the same; the other ways in later. DestinationOCL: made at the target too (the beacon)
+			// own way in) the same; (R6.7 (5)) CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET
+			// (the Final Squadron: its StrafeAreaSquad finds its own way in) too; CREATE_AT_EDGE_ALONG_PATH_LINE (the
+			// Surveillance Sweep): the engine's RA3_CREATE_AT_EDGE_ALONG_PATH_LINE. DestinationOCL: made at the target too
+			// (the beacon)
 			static const char *const LOCATIONS[] = {"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET",
 			    "CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION", "CREATE_AT_LOCATION", "USE_OWNER_OBJECT", "CREATE_ABOVE_LOCATION",
 			    "CREATE_AT_EDGE_FARTHEST_FROM_TARGET", "CREATE_CLOSEST_TO_SPAWN_POINT", "USE_SECONDARY_OBJECT_LOCATION",
@@ -4442,14 +4540,18 @@ std::string Importer::object(const Asset &go)
 			const std::string list = o ? ocl(*o, atTarget) : std::string();
 			if (!spId || list.empty())
 				res.skipped.push_back("Behaviors/OCLSpecialPower (no template, or nothing the engine can make)");
-			else if (strcmp(where, "CREATE_AT_LOCATION") != 0 && strcmp(where, "USE_SECONDARY_OBJECT_LOCATION") != 0)
+			else if (strcmp(where, "CREATE_AT_LOCATION") != 0 && strcmp(where, "USE_SECONDARY_OBJECT_LOCATION") != 0 &&
+			         strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") != 0 &&
+			         strcmp(where, "CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET") != 0)
 				res.skipped.push_back(std::string("Behaviors/OCLSpecialPower (") + where + ": not yet)");
 			else
 			{
 				behaviors += "  Behavior = OCLSpecialPower ModuleTag_RA3OCLPower" + std::to_string(++oclPowers) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    OCL = " + list + "\n";
-				behaviors += "    CreateLocation = CREATE_AT_LOCATION\n";
+				// (R6.7 (5)) the Surveillance Sweep from the map's edge; the Final Squadron's planes find their own way in
+				behaviors += std::string("    CreateLocation = ") + (strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") == 0 ?
+				             "RA3_CREATE_AT_EDGE_ALONG_PATH_LINE" : "CREATE_AT_LOCATION") + "\n";
 				if (m.getBool("AvailableAtStart", true))
 					behaviors += "    StartsReady = Yes\n";
 				if (const Asset *d = ref(m, "DestinationOCL", "ObjectCreationList"))

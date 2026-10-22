@@ -83,6 +83,26 @@
 //
 //   Behavior = RA3ParabolicCurveUpdate ModuleTag_RA3ParabolicCurve
 //   End
+//
+// RA3StrafeAreaUpdate (R6.7 (5): Red Alert 3's StrafeAreaUpdate and StrafeAreaTargetChooser: the Final Squadron's
+// planes, the Surveillance Sweep). Sent at a place (an OCL's StrafeAreaSquad nugget, RA3StrafeAreaSquad, or a CreateObject
+// with RA3StrafeMove), it flies straight at its own point (the place, with its offset in the squad) at its locomotor's
+// speed, Height above the ground (it has no physics: its AI cannot fly it; it is not held, so that its other weapons, its
+// FireWeaponUpdate, still fire: the planes' guns, the sweep's reveals). PreattackDistance from there it attacks: Weapon at a
+// target within Radius of the place (with UseTargetChooser: one ChooserFilter takes, the squad spread over them, its
+// place in the squad deciding which; none: a random point within Radius, RandomPositionOnOverflow), a weapon that is the
+// plane itself (ProjectileSelf: the kamikaze dive, RA3SelfProjectileUpdate takes over) or one it fires there. Without a
+// weapon, or after firing one, it flies on straight ahead (FLEE_STRAIGHT_AHEAD) till it is off the map, where it is
+// taken away.
+//
+//   Behavior = RA3StrafeAreaUpdate ModuleTag_RA3StrafeArea
+//     Weapon = RA3_JapanFinalSquadronAircraftKamikazeAttack
+//     Radius = 400
+//     PreattackDistance = 500
+//     UseTargetChooser = Yes
+//     ChooserFilter = ALL ENEMIES -INFANTRY
+//     RandomPositionOnOverflow = Yes
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -306,4 +326,51 @@ private:
 	Real m_progress;    ///< APPROACHING: how far it is from the start (of StartDistance); LEAVING: past the target
 	Real m_groundZ;     ///< the target's ground
 	UnsignedInt m_awayFrames;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3StrafeAreaUpdateModuleData : public UpdateModuleData
+{
+public:
+	AsciiString m_weaponName;
+	Real m_radius = 0.0f;
+	Real m_preattackDistance = 0.0f;
+	Bool m_useTargetChooser = FALSE;
+	WeaponObjectFilter m_chooserFilter;
+	Bool m_randomPositionOnOverflow = FALSE;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3StrafeAreaUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3StrafeAreaUpdate, "RA3StrafeAreaUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3StrafeAreaUpdate, RA3StrafeAreaUpdateModuleData )
+
+public:
+	RA3StrafeAreaUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's, if it has one
+	static RA3StrafeAreaUpdate *of(const Object *obj);
+	/// it goes for `aim` (its point of the place `center`), the way dirX, dirY, `height` above the ground; `index`: its
+	/// place in its squad
+	void strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index);
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	enum Phase { IDLE, APPROACHING, ATTACKED, FLEEING, DONE };
+	void attack();
+
+	Int m_phase;
+	Coord3D m_center;
+	Coord3D m_aim;
+	Real m_dirX, m_dirY;
+	Real m_height;
+	Real m_speed;      ///< a frame
+	Int m_index;
+	UnsignedInt m_fleeFrames;
 };

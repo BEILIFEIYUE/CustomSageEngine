@@ -28,6 +28,7 @@
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
+#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -849,6 +850,204 @@ void RA3ParabolicCurveUpdate::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 void RA3ParabolicCurveUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// RA3StrafeAreaUpdate
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Weapon", INI::parseAsciiString, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_weaponName) },
+		{ "Radius", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_radius) },
+		{ "PreattackDistance", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_preattackDistance) },
+		{ "UseTargetChooser", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_useTargetChooser) },
+		{ "ChooserFilter", parseFilter, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_chooserFilter) },
+		{ "RandomPositionOnOverflow", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_randomPositionOnOverflow) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StrafeAreaUpdate::RA3StrafeAreaUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
+	m_phase(IDLE), m_dirX(1), m_dirY(0), m_height(0), m_speed(1), m_index(0), m_fleeFrames(0)
+{
+	m_center.zero();
+	m_aim.zero();
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StrafeAreaUpdate::~RA3StrafeAreaUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3StrafeAreaUpdate *RA3StrafeAreaUpdate::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3StrafeAreaUpdate");
+	return obj ? static_cast<RA3StrafeAreaUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real dirX, Real dirY, Real height, Int index)
+{
+	Object *obj = getObject();
+	m_center = center;
+	m_aim = aim;
+	const Real len = sqrtf(dirX * dirX + dirY * dirY);
+	m_dirX = len > 0.001f ? dirX / len : 1.0f;
+	m_dirY = len > 0.001f ? dirY / len : 0.0f;
+	m_height = height;
+	m_index = index;
+	m_fleeFrames = 0;
+	// its locomotor's speed (a frame)
+	m_speed = 0;
+	if (AIUpdateInterface *ai = obj->getAI())
+	{
+		if (!ai->getCurLocomotor())
+			ai->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+		m_speed = ai->getCurLocomotorSpeed();
+	}
+	if (m_speed <= 0.01f)
+		m_speed = 5.0f;
+	m_phase = APPROACHING;
+	obj->setOrientation(atan2f(m_dirY, m_dirX));
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Its attack: its weapon at a target within Radius of the place (the chooser's, spread over the squad), or a random
+	* point there; the weapon may be the plane itself (its dive) */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::attack()
+{
+	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+	Object *obj = getObject();
+	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
+	if (!w)
+	{
+		m_phase = FLEEING;
+		return;
+	}
+	// the targets: what the chooser takes (else the enemies) within Radius, nearest to the place first
+	std::vector<Object *> targets;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&m_center, d->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		if (o == obj || o->isEffectivelyDead() || o->isKindOf(KINDOF_UNATTACKABLE) || o->testStatus(OBJECT_STATUS_MASKED))
+			continue;
+		const Bool takes = d->m_useTargetChooser && d->m_chooserFilter.isSet() ? d->m_chooserFilter.matches(o, obj)
+		                                                                       : obj->getRelationship(o) == ENEMIES;
+		if (takes)
+			targets.push_back(o);
+	}
+	Object *victim = targets.empty() ? nullptr : targets[(size_t)(m_index < 0 ? 0 : m_index) % targets.size()];
+	Coord3D at = m_aim;
+	if (victim)
+		at = *victim->getPosition();
+	else if (d->m_randomPositionOnOverflow)
+	{
+		const Real a = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+		const Real r = GameLogicRandomValueReal(0.0f, d->m_radius);
+		at = m_center;
+		at.x += cosf(a) * r;
+		at.y += sinf(a) * r;
+	}
+	at.z = groundUnder(at);
+	// the plane itself (a kamikaze dive): its RA3SelfProjectileUpdate flies it there
+	RA3SelfProjectileUpdate *self = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+	if (self)
+	{
+		if (self->launch(w, victim, at))
+		{
+			m_phase = ATTACKED;
+			return;
+		}
+	}
+	else
+		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+	m_phase = FLEEING;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3StrafeAreaUpdate::update()
+{
+	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
+	Object *obj = getObject();
+	if (m_phase == IDLE || m_phase == ATTACKED || m_phase == DONE || obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	Coord3D pos = *obj->getPosition();
+	if (m_phase == APPROACHING)
+	{
+		const Real dx = m_aim.x - pos.x, dy = m_aim.y - pos.y;
+		const Real dist = sqrtf(dx * dx + dy * dy);
+		if (dist <= d->m_preattackDistance || dist <= m_speed)
+		{
+			attack();
+			if (m_phase == ATTACKED)
+				return UPDATE_SLEEP_FOREVER;
+		}
+	}
+	// straight on (at its point, then past it)
+	pos.x += m_dirX * m_speed;
+	pos.y += m_dirY * m_speed;
+	pos.z = groundUnder(pos) + m_height;
+	obj->setPosition(&pos);
+	obj->setOrientation(atan2f(m_dirY, m_dirX));
+	if (m_phase == FLEEING)
+	{
+		Region3D ext;
+		TheTerrainLogic->getExtent(&ext);
+		const Bool off = pos.x < ext.lo.x || pos.y < ext.lo.y || pos.x > ext.hi.x || pos.y > ext.hi.y;
+		if (off || ++m_fleeFrames > 60 * LOGICFRAMES_PER_SECOND)
+		{
+			m_phase = DONE;
+			TheGameLogic->destroyObject(obj);
+			return UPDATE_SLEEP_FOREVER;
+		}
+	}
+	return UPDATE_SLEEP_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version */
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferInt( &m_phase );
+	xfer->xferCoord3D( &m_center );
+	xfer->xferCoord3D( &m_aim );
+	xfer->xferReal( &m_dirX );
+	xfer->xferReal( &m_dirY );
+	xfer->xferReal( &m_height );
+	xfer->xferReal( &m_speed );
+	xfer->xferInt( &m_index );
+	xfer->xferUnsignedInt( &m_fleeFrames );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3StrafeAreaUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 }

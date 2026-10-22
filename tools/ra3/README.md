@@ -94,6 +94,10 @@
   - 苏联辐射轰炸（1 级）：7 秒后轰炸机从法术书方向 750 外飞来，辐射炸弹杀死两个维和步兵，守护者坦克只受一点伤。
   - 娜塔莎呼叫轰炸（`TRACK_TARGET_OBJECT`）：3.5 秒后轰炸机追着她指定的守护者坦克飞（坦克已经开走），把它炸毁。
   - 场景命令 `<单位> ability ... at|near ... facing <角度>`：技能的方向（空袭的飞行方向）。
+- 场景 `powers5.txt`（R6.7（五））：飞向区域的飞机和气球，帝国对盟军。
+  - 神风特攻队：OCL 的 `StrafeAreaSquad`（即 `RA3StrafeAreaSquad`）在目标前 1500、高 300 造 5 架飞机，各自飞向自己的点（`RA3StrafeAreaUpdate`，按移动器速度），离它 500 时俯冲撞向选择器选中的目标（敌方非步兵，队员分到不同目标；武器是飞机自己，`RA3SelfProjectileUpdate`）：三辆守护者坦克都被撞，维和步兵不受影响。
+  - 气球炸弹：目标处的效果物体在 50 以内投 6 个炸弹（`BombardAreaUpdate`），每个在高 350 处出现，按移动器速度直线落下（`FALL_TO_GROUND`：`RA3FallSpeed`、`RA3FlungUpdate`），落地爆炸：下面的维和步兵和坦克被炸死。
+  - 盟军卫星扫描：在目标后方的地图边缘出现（`CREATE_AT_EDGE_ALONG_PATH_LINE`，沿敌方法术书到目标的方向），飞过目标（`MOVE_USES_STRAFE_UPDATE`：`RA3StrafeMove`），每 0.5 秒留下一个侦察物体（`FireWeaponUpdate`），从另一边飞出地图后移除。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

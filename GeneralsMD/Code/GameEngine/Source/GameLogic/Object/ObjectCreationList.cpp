@@ -872,6 +872,106 @@ private:
 EMPTY_DTOR(RA3ParabolicCurveNugget)
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.7 (5)): Red Alert 3's StrafeAreaSquad: a squad of planes sent at the target (the OCL's
+// secondary place), the Final Squadron's: Count of them, made DistanceFromTarget before it, Height above the ground. The
+// squad's point is InterOffset from the target, each plane's IntraOffset times its place in the squad from that (both
+// forward and to the left of the way they fly). The way: the power's angle when it has one, else from the object that
+// makes them to the target. Each goes for its own point (MaintainOffsetToTarget) with its RA3StrafeAreaUpdate.
+class RA3StrafeAreaSquadNugget : public ObjectCreationNugget
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3StrafeAreaSquadNugget, "RA3StrafeAreaSquadNugget")
+public:
+
+	RA3StrafeAreaSquadNugget() : m_count(1), m_height(0), m_distance(0)
+	{
+		m_interOffset.zero();
+		m_intraOffset.zero();
+	}
+
+	virtual Object* create(const Object* primaryObj, const Coord3D *primary, const Coord3D* secondary, Real angle, UnsignedInt lifetimeFrames = 0 ) const override
+	{
+		const Coord3D *at = secondary ? secondary : primary;
+		if (!at)
+			return nullptr;
+		const ThingTemplate *tt = TheThingFactory->findTemplate(m_objectName);
+		if (!tt)
+			return nullptr;
+		Team *team = primaryObj && primaryObj->getControllingPlayer() ? primaryObj->getControllingPlayer()->getDefaultTeam()
+		                                                             : ThePlayerList->getNeutralPlayer()->getDefaultTeam();
+		Real dirX = 1, dirY = 0;
+		if (angle != INVALID_ANGLE)
+		{
+			dirX = cosf(angle);
+			dirY = sinf(angle);
+		}
+		else if (primaryObj)
+		{
+			const Real dx = at->x - primaryObj->getPosition()->x, dy = at->y - primaryObj->getPosition()->y;
+			const Real len = sqrtf(dx * dx + dy * dy);
+			if (len > 1.0f)
+			{
+				dirX = dx / len;
+				dirY = dy / len;
+			}
+		}
+		// forward and to the left of the way they fly
+		auto shift = [&](Coord3D &p, const Coord3D &off, Real times)
+		{
+			p.x += (off.x * dirX - off.y * dirY) * times;
+			p.y += (off.x * dirY + off.y * dirX) * times;
+		};
+		Coord3D squad = *at;
+		shift(squad, m_interOffset, 1.0f);
+		Object *first = nullptr;
+		for (Int i = 0; i < m_count; ++i)
+		{
+			Coord3D aim = squad;
+			shift(aim, m_intraOffset, (Real)i);
+			Coord3D from = aim;
+			from.x -= dirX * m_distance;
+			from.y -= dirY * m_distance;
+			from.z = TheTerrainLogic->getGroundHeight(from.x, from.y) + m_height;
+			Object *obj = TheThingFactory->newObject(tt, team);
+			if (!obj)
+				continue;
+			obj->setProducer(primaryObj);
+			obj->setPosition(&from);
+			if (RA3StrafeAreaUpdate *strafe = RA3StrafeAreaUpdate::of(obj))
+				strafe->strafe(*at, aim, dirX, dirY, m_height, i);
+			if (!first)
+				first = obj;
+		}
+		return first;
+	}
+
+	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)
+	{
+		static const FieldParse myFieldParse[] =
+		{
+			{ "ObjectName",         INI::parseAsciiString, nullptr, offsetof(RA3StrafeAreaSquadNugget, m_objectName) },
+			{ "Count",              INI::parseInt,         nullptr, offsetof(RA3StrafeAreaSquadNugget, m_count) },
+			{ "Height",             INI::parseReal,        nullptr, offsetof(RA3StrafeAreaSquadNugget, m_height) },
+			{ "DistanceFromTarget", INI::parseReal,        nullptr, offsetof(RA3StrafeAreaSquadNugget, m_distance) },
+			{ "InterOffset",        INI::parseCoord3D,     nullptr, offsetof(RA3StrafeAreaSquadNugget, m_interOffset) },
+			{ "IntraOffset",        INI::parseCoord3D,     nullptr, offsetof(RA3StrafeAreaSquadNugget, m_intraOffset) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		RA3StrafeAreaSquadNugget* nugget = newInstance(RA3StrafeAreaSquadNugget);
+		ini->initFromINI(nugget, myFieldParse);
+		((ObjectCreationList*)instance)->addObjectCreationNugget(nugget);
+	}
+
+private:
+	AsciiString m_objectName;
+	Int m_count;
+	Real m_height;
+	Real m_distance;
+	Coord3D m_interOffset;
+	Coord3D m_intraOffset;
+};
+EMPTY_DTOR(RA3StrafeAreaSquadNugget)
+
+//-------------------------------------------------------------------------------------------------
 enum DebrisDisposition CPP_11(: Int)
 {
 	LIKE_EXISTING						= 0x00000001,
@@ -959,7 +1059,9 @@ public:
 		m_shadowType(SHADOW_NONE),
 		m_fxFinal(nullptr),
 		m_preserveLayer(true),
-		m_objectCount(0)
+		m_objectCount(0),
+		m_ra3StrafeMove(FALSE),
+		m_ra3FallSpeed(0.0f)
 	{
 		m_offset.zero();
 	}
@@ -990,13 +1092,42 @@ public:
 				//Vast majority of OCL's don't care about the angle, so if it comes in invalid, default the angle to 0.
 				angle = 0.0f;
 			}
-			return reallyCreate( primary, xfrm, angle, primaryObj, lifetimeFrames );
+			Object *made = reallyCreate( primary, xfrm, angle, primaryObj, lifetimeFrames );
+			// OpenCNC (Red Alert 3, R6.7 (5)): sent on its way (the first one made)
+			if (made && (m_ra3StrafeMove || m_ra3FallSpeed > 0.0f))
+				ra3Send(made, *primary, secondary ? *secondary : *primary);
+			return made;
 		}
 		else
 		{
 			DEBUG_CRASH(("You must have a primary source for this effect"));
 		}
 		return nullptr;
+	}
+
+	/// OpenCNC (Red Alert 3, R6.7 (5)): RA3StrafeMove: it flies to the target (`to`) with its RA3StrafeAreaUpdate, from where
+	/// it was made (the Surveillance Sweep, made at the map's edge); RA3FallSpeed: it comes down straight below where it
+	/// was made at that speed (Red Alert 3's FALL_TO_GROUND: the balloon bombs), with its RA3FlungUpdate, and dies there
+	void ra3Send(Object *obj, const Coord3D &from, const Coord3D &to) const
+	{
+		if (m_ra3StrafeMove)
+		{
+			if (RA3StrafeAreaUpdate *strafe = RA3StrafeAreaUpdate::of(obj))
+			{
+				const Coord3D &at = *obj->getPosition();
+				const Real height = at.z - TheTerrainLogic->getGroundHeight(at.x, at.y);
+				strafe->strafe(to, to, to.x - from.x, to.y - from.y, height > 0 ? height : 0, 0);
+			}
+		}
+		if (m_ra3FallSpeed > 0.0f)
+		{
+			if (RA3FlungUpdate *fall = RA3FlungUpdate::of(obj))
+			{
+				Coord3D down = *obj->getPosition();
+				down.z = TheTerrainLogic->getGroundHeight(down.x, down.y);
+				fall->launch(down, m_ra3FallSpeed);
+			}
+		}
 	}
 
 	static const FieldParse* getCommonFieldParse()
@@ -1051,6 +1182,8 @@ public:
 			{ "MinHealth",					INI::parsePercentToReal, nullptr, offsetof(GenericObjectCreationNugget, m_minHealth) },
 			{ "MaxHealth",					INI::parsePercentToReal, nullptr, offsetof(GenericObjectCreationNugget, m_maxHealth) },
 			{ "RequiresLivePlayer",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_requiresLivePlayer) },
+			{ "RA3StrafeMove",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3StrafeMove) },
+			{ "RA3FallSpeed",	INI::parseVelocityReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3FallSpeed) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 
@@ -1681,6 +1814,8 @@ private:
 	Real											m_minDistanceBFormation;
 	Real											m_maxDistanceFormation;
 	Int												m_objectCount; // how many objects will there be?
+	Bool											m_ra3StrafeMove;   ///< OpenCNC (Red Alert 3, R6.7 (5)): ra3Send
+	Real											m_ra3FallSpeed;    ///< (a frame)
 	AudioEventRTS							m_bounceSound;
 	Bool											m_requiresLivePlayer;
 	Bool											m_containInsideSourceObject; ///< The created stuff will be added to the Contain module of the SourceObject
@@ -1716,6 +1851,7 @@ static const FieldParse TheObjectCreationListFieldParse[] =
 	{ "RA3ChooseOne",			INI::parseBool, nullptr, offsetof( ObjectCreationList, m_ra3ChooseOne ) },
 	{ "RA3FlingObject",		RA3FlingObjectNugget::parse, nullptr, 0},
 	{ "RA3ParabolicCurve",	RA3ParabolicCurveNugget::parse, nullptr, 0},
+	{ "RA3StrafeAreaSquad",	RA3StrafeAreaSquadNugget::parse, nullptr, 0},
 	{ nullptr, nullptr, nullptr, 0 }
 };
 

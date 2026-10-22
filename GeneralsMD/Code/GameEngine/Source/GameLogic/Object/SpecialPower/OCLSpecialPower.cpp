@@ -41,6 +41,9 @@
 #include "GameLogic/Module/OCLSpecialPower.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
 
+#include <algorithm>
+#include <cmath>
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // MODULE DATA ////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -60,6 +63,7 @@ static const char* const TheOCLCreateLocTypeNames[] =
 	"USE_OWNER_OBJECT",
 	"CREATE_ABOVE_LOCATION",
 	"CREATE_AT_EDGE_FARTHEST_FROM_TARGET",
+	"RA3_CREATE_AT_EDGE_ALONG_PATH_LINE",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheOCLCreateLocTypeNames) == OCL_CREATE_LOC_COUNT + 1, "Incorrect array size");
@@ -220,6 +224,42 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 			creationCoord.z += CREATE_ABOVE_LOCATION_HEIGHT;
 			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
+		case RA3_CREATE_AT_EDGE_ALONG_PATH_LINE:
+		{
+			// OpenCNC (Red Alert 3, R6.7 (5)): the Surveillance Sweep comes from the map's edge, along the line through the
+			// target the power goes (its angle; else from the user to the target)
+			Real dirX = 1, dirY = 0;
+			if (angle != INVALID_ANGLE)
+			{
+				dirX = cosf(angle);
+				dirY = sinf(angle);
+			}
+			else
+			{
+				const Real dx = targetCoord.x - getObject()->getPosition()->x, dy = targetCoord.y - getObject()->getPosition()->y;
+				const Real len = sqrtf(dx * dx + dy * dy);
+				if (len > 1.0f)
+				{
+					dirX = dx / len;
+					dirY = dy / len;
+				}
+			}
+			Region3D ext;
+			TheTerrainLogic->getExtent(&ext);
+			// back from the target along the line till the edge: the nearest crossing
+			Real back = 1e9f;
+			if (dirX > 0.001f) back = std::min(back, (targetCoord.x - ext.lo.x) / dirX);
+			if (dirX < -0.001f) back = std::min(back, (targetCoord.x - ext.hi.x) / dirX);
+			if (dirY > 0.001f) back = std::min(back, (targetCoord.y - ext.lo.y) / dirY);
+			if (dirY < -0.001f) back = std::min(back, (targetCoord.y - ext.hi.y) / dirY);
+			if (back > 1e8f || back < 0)
+				back = 0;
+			creationCoord.x = targetCoord.x - dirX * back;
+			creationCoord.y = targetCoord.y - dirY * back;
+			creationCoord.z = TheTerrainLogic->getGroundHeight(creationCoord.x, creationCoord.y);
+			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			break;
+		}
 	}
 
 	// OpenCNC (Red Alert 3, R6.7): DestinationOCL, always at the target (the beacon where the protocol strikes)

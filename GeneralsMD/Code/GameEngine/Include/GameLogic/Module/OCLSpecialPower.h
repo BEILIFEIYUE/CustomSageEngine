@@ -44,6 +44,8 @@ enum OCLCreateLocType CPP_11(: Int)
 	USE_OWNER_OBJECT,
 	CREATE_ABOVE_LOCATION,
 	CREATE_AT_EDGE_FARTHEST_FROM_TARGET,
+	RA3_CREATE_AT_EDGE_ALONG_PATH_LINE,	///< OpenCNC (Red Alert 3, R6.7 (5)): at the map's edge behind the target, on the line
+	                                    ///< the power goes along (its angle, else from the user to the target)
 
 	OCL_CREATE_LOC_COUNT
 };
