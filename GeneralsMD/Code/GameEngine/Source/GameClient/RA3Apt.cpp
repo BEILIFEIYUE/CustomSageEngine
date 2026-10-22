@@ -569,6 +569,10 @@ RA3AptPlayer::RA3AptPlayer()
 	{
 		m_db.reset(new Sage::AssetDatabase(TheSageAssetManager->files()));
 		m_library.reset(new Library(*m_db));
+		// (R7.8 C2) OPENCNC_APT_FOLDER=<folder>: screens of loose files too (Command & Conquer 3's, EA's build output),
+		// found under the folder by name before the streams' screens
+		if (const char *folder = getenv("OPENCNC_APT_FOLDER"))
+			dumpLine("%u screens of loose files under %s", (unsigned)m_library->addFolder(folder), folder);
 	}
 	if (const char *d = getenv("RA3_APT_DUMP"))
 		m_dumpFrame = atoi(d);

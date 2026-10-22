@@ -770,7 +770,8 @@ int main(int argc, char **argv)
 	}
 	// APT=<screen>[,<screen>...]: screens of the interface (Common/SageApt.h) as text; APT=all: every screen, a summary.
 	// APTOUT=<folder>: also each screen's dump and files there (.apt .const .dat, and .ru: its geometry, each after a
-	// line "== <n>"), for tools/sage/apt.py check
+	// line "== <n>"), for tools/sage/apt.py check. APTDIR=<folder>: screens of loose files too (EA's build output, as
+	// Command & Conquer 3's come, Library::addFolder); APT=all is then every screen found there
 	if (const char *screens = getenv("APT"))
 	{
 		const char *outDir = getenv("APTOUT");
@@ -779,7 +780,12 @@ int main(int argc, char **argv)
 		Sage::Apt::Library lib(uiDb);
 		std::vector<std::string> names;
 		const bool all = strcmp(screens, "all") == 0;
-		if (all)
+		const char *aptDir = getenv("APTDIR");
+		if (aptDir)
+			printf("apt: %zu screens of loose files under %s\n", lib.addFolder(aptDir), aptDir);
+		if (all && aptDir)
+			names = lib.folderScreens();
+		else if (all)
 		{
 			for (const std::string &f : files.list("data\\aptui\\"))
 			{

@@ -246,6 +246,13 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 - 红警 3 没用过的两条指令：`0x96 push`（对齐后两个 4 字节：个数、指针）、`0xA7 pushssm`（对齐后一个 4 字节：字符串）。按钮事件里 `keyPress` 的键码在第 9–15 位（SWF 的 CondKeyPress）。
 - `python apt.py loose <目录>`：读目录下全部界面并和 `.tac` 对照。用户提供的 71 个界面：全部读出，1531 个几何全部解析，70 个有 `.tac` 的界面 1963 帧代码全部一致。
 
+### 散文件界面的读取（R7.8 C2）
+
+- `Library::addFolder(<目录>)`：找目录下所有 `<界面>.apt`（旁边要有 `.const`），按名字先于资源流里的同名界面使用；同名出现两次时取路径排序在前的。`Screen::loadFolder` 读 `.apt/.const/.dat`、`<界面>_geometry\<n>.ru`（跳过 `.ru.o`），`.dat` 用到的图集读 `art\Textures\apt_<界面>_<n>.tga`，转成 32 位 DDS 放进界面自己的 Texture 资源，绘制代码不用改。
+- 引擎：环境变量 `OPENCNC_APT_FOLDER=<目录>`（`-ra3apt`、`-ra3ui` 都能用）。路径里不要有中文（Windows 下按 ANSI 代码页传）。
+- `stream_test`：`APTDIR=<目录>`；`APT=all` 时是目录里的全部界面。
+- 结果（用户的 CC3 界面，71 个）：全部读出，几何 1531 个全部找到；引擎读到的和 `apt.py check` 再读一遍逐行相同；图集缺 6 处（`LoadScreen` 4 处没有图集文件，`TacticalHUDCommonCommandBar` 的 97 号是 `.jpg`）；导入找不到 54 个，来自不在这批文件里的 `libHUD`（30）、`MPGameSetup`（17）、`MenuFrameAndBg`（5）、`TOWContentLoader`（2）。红警 3 的 187 个界面读法不变（同样 0 处不同）。
+
 ### APT 的播放和绘制（R7.3）
 游戏里由 `GameClient/RA3Apt.cpp`（播放）和 `W3DDevice/GameClient/RA3/RA3AptRender.cpp`（用 Vulkan 画）做；`aptplay.py` 用 Python 按同样的规则再播放一遍，两边画出来的东西逐项对照。
 

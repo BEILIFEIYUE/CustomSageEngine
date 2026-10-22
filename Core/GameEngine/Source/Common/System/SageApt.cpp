@@ -26,6 +26,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 
 namespace Sage
 {
@@ -1168,6 +1172,13 @@ bool Screen::load(AssetDatabase &db, const std::string &file, std::string &error
 		error = manifest + ": " + error;
 		return false;
 	}
+	readDat();
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Screen::readDat()
+{
 	// .dat: "<image>-><atlas>" lines (and comments)
 	size_t pos = 0;
 	while (pos < datText.size())
@@ -1193,6 +1204,197 @@ bool Screen::load(AssetDatabase &db, const std::string &file, std::string &error
 				ownRect[image] = r;
 			}
 		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+
+bool readWhole(const std::filesystem::path &path, std::vector<uint8_t> &out)
+{
+	std::ifstream f(path, std::ios::binary);
+	if (!f)
+		return false;
+	out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+	return true;
+}
+
+} // namespace
+
+bool Screen::loadFolder(const std::string &aptPath, std::string &error)
+{
+	namespace fs = std::filesystem;
+	const fs::path apt = fs::path(aptPath);
+	const fs::path dir = apt.parent_path();
+	name = apt.stem().string();
+	std::vector<uint8_t> aptFile;
+	if (!readWhole(apt, aptFile) || !readWhole(dir / (name + ".const"), constFile))
+	{
+		error = aptPath + ": cannot read it or its .const";
+		return false;
+	}
+	if (!movie.read(aptFile.data(), aptFile.size(), constFile.data(), constFile.size(), error))
+	{
+		error = aptPath + ": " + error;
+		return false;
+	}
+	std::vector<uint8_t> dat;
+	if (readWhole(dir / (name + ".dat"), dat))
+		datText.assign(dat.begin(), dat.end());
+	readDat();
+	// the geometry: <Screen>_geometry\<n>.ru (n: the shapes' geometry numbers)
+	std::error_code ec;
+	const fs::path geometryDir = dir / (name + "_geometry");
+	if (fs::is_directory(geometryDir, ec))
+		for (const fs::directory_entry &e : fs::directory_iterator(geometryDir, ec))
+		{
+			const std::string file = e.path().filename().string();
+			if (file.size() < 4 || !sameNoCase(file.substr(file.size() - 3), ".ru")
+				|| !isdigit(static_cast<unsigned char>(file[0])))
+				continue;	// (the .ru.o files EA's tools left beside them)
+			std::vector<uint8_t> text;
+			if (!readWhole(e.path(), text))
+				continue;
+			Geometry g;
+			std::string why;
+			if (!g.parse(reinterpret_cast<const char *>(text.data()), text.size(), why))
+			{
+				error = e.path().string() + ": " + why;
+				return false;
+			}
+			const uint32_t n = static_cast<uint32_t>(atoi(file.c_str()));
+			geometry[n] = g;
+			if (keepSources)
+				geometryText[n].assign(text.begin(), text.end());
+		}
+	// the atlases the .dat names: art\Textures\apt_<Screen>_<n>.tga, as DDS in assets of the screen's own
+	std::vector<uint32_t> numbers;
+	for (std::map<uint32_t, uint32_t>::const_iterator it = atlasOf.begin(); it != atlasOf.end(); ++it)
+		numbers.push_back(it->second);
+	std::sort(numbers.begin(), numbers.end());
+	numbers.erase(std::unique(numbers.begin(), numbers.end()), numbers.end());
+	const uint32_t textureType = hash("Texture");
+	for (uint32_t n : numbers)
+	{
+		const std::string base = "apt_" + name + "_" + std::to_string(n);
+		std::vector<uint8_t> tga;
+		if (!readWhole(dir / "art" / "Textures" / (base + ".tga"), tga))
+			continue;	// (left without: its images are not drawn, as with a stream's missing texture)
+		std::unique_ptr<OwnTexture> t(new OwnTexture);
+		std::vector<uint8_t> dds;
+		std::string why;
+		if (!tgaToDDS(tga, dds, why))
+		{
+			error = base + ".tga: " + why;
+			return false;
+		}
+		t->name = "Texture:" + base;
+		// (textureDDS: 0, the offset of the DDS, its size; then the DDS)
+		t->data.assign(12, 0);
+		const uint32_t offset = 12, size = static_cast<uint32_t>(dds.size());
+		memcpy(&t->data[4], &offset, 4);
+		memcpy(&t->data[8], &size, 4);
+		t->data.insert(t->data.end(), dds.begin(), dds.end());
+		t->asset.typeId = textureType;
+		t->asset.instanceId = hash(lower(base).c_str());
+		t->asset.name = t->name.c_str();
+		t->asset.data = t->data.data();
+		t->asset.size = static_cast<uint32_t>(t->data.size());
+		atlases[n] = &t->asset;
+		m_ownTextures.push_back(std::move(t));
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool tgaToDDS(const std::vector<uint8_t> &tga, std::vector<uint8_t> &dds, std::string &error)
+{
+	if (tga.size() < 18)
+	{
+		error = "too short for a TGA";
+		return false;
+	}
+	const size_t idLength = tga[0];
+	const uint8_t colorMapType = tga[1], imageType = tga[2];
+	const uint32_t width = tga[12] | (tga[13] << 8), height = tga[14] | (tga[15] << 8);
+	const uint8_t bits = tga[16];
+	const bool topFirst = (tga[17] & 0x20) != 0;
+	if (colorMapType != 0 || (imageType != 2 && imageType != 10) || (bits != 24 && bits != 32) || !width || !height)
+	{
+		error = "not a true colour TGA of 24 or 32 bits";
+		return false;
+	}
+	const size_t pixelBytes = bits / 8, total = static_cast<size_t>(width) * height;
+	std::vector<uint8_t> pixels(total * 4);	// B, G, R, A in the file's row order
+	size_t pos = 18 + idLength, n = 0;
+	auto take = [&](size_t at) {
+		uint8_t *o = &pixels[n++ * 4];
+		o[0] = tga[at];
+		o[1] = tga[at + 1];
+		o[2] = tga[at + 2];
+		o[3] = pixelBytes == 4 ? tga[at + 3] : 255;
+	};
+	while (n < total)
+	{
+		size_t count = 1;
+		bool repeat = false;
+		if (imageType == 10)
+		{
+			if (pos >= tga.size())
+				break;
+			const uint8_t packet = tga[pos++];
+			count = (packet & 0x7f) + 1;
+			repeat = (packet & 0x80) != 0;
+		}
+		if (repeat)
+		{
+			if (pos + pixelBytes > tga.size())
+				break;
+			for (size_t k = 0; k < count && n < total; ++k)
+				take(pos);
+			pos += pixelBytes;
+		}
+		else
+			for (size_t k = 0; k < count && n < total; ++k)
+			{
+				if (pos + pixelBytes > tga.size())
+				{
+					error = "the TGA's pixels end early";
+					return false;
+				}
+				take(pos);
+				pos += pixelBytes;
+			}
+	}
+	if (n < total)
+	{
+		error = "the TGA's pixels end early";
+		return false;
+	}
+	dds.assign(128, 0);
+	auto put = [&](size_t at, uint32_t v) { memcpy(&dds[at], &v, 4); };
+	memcpy(&dds[0], "DDS ", 4);
+	put(4, 124);
+	put(8, 0x100F);				// caps, height, width, pitch, pixel format
+	put(12, height);
+	put(16, width);
+	put(20, width * 4);
+	put(28, 1);					// one level
+	put(76, 32);				// the pixel format: RGB with alpha, 32 bits
+	put(80, 0x41);
+	put(88, 32);
+	put(92, 0x00ff0000);
+	put(96, 0x0000ff00);
+	put(100, 0x000000ff);
+	put(104, 0xff000000);
+	put(108, 0x1000);			// a texture
+	const size_t row = static_cast<size_t>(width) * 4;
+	dds.reserve(128 + pixels.size());
+	for (uint32_t y = 0; y < height; ++y)
+	{
+		const size_t from = (topFirst ? y : height - 1 - y) * row;
+		dds.insert(dds.end(), pixels.begin() + from, pixels.begin() + from + row);
 	}
 	return true;
 }
@@ -1247,7 +1449,8 @@ const Screen *Library::screen(const std::string &file)
 		return it->second.get();
 	std::unique_ptr<Screen> s(new Screen);
 	std::string error;
-	if (!s->load(m_db, key, error))
+	std::map<std::string, std::string>::const_iterator loose = m_folderScreens.find(key);
+	if (loose != m_folderScreens.end() ? !s->loadFolder(loose->second, error) : !s->load(m_db, key, error))
 	{
 		m_lastError = error;
 		s.reset();
@@ -1255,6 +1458,42 @@ const Screen *Library::screen(const std::string &file)
 	const Screen *result = s.get();
 	m_screens[key] = std::move(s);
 	return result;
+}
+
+//-------------------------------------------------------------------------------------------------
+size_t Library::addFolder(const std::string &folder)
+{
+	namespace fs = std::filesystem;
+	std::vector<fs::path> apts;
+	std::error_code ec;
+	for (fs::recursive_directory_iterator it(fs::path(folder), fs::directory_options::skip_permission_denied, ec), end;
+		 !ec && it != end; it.increment(ec))
+		if (it->is_regular_file(ec) && sameNoCase(it->path().extension().string(), ".apt"))
+			apts.push_back(it->path());
+	std::sort(apts.begin(), apts.end());
+	size_t found = 0;
+	for (const fs::path &p : apts)
+	{
+		std::error_code e2;
+		if (!fs::exists(p.parent_path() / (p.stem().string() + ".const"), e2))
+			continue;
+		const std::string key = lower(p.stem().string());
+		if (m_folderScreens.count(key))
+			continue;
+		m_folderScreens[key] = p.string();
+		m_screens.erase(key);	// (one loaded from a stream before)
+		++found;
+	}
+	return found;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<std::string> Library::folderScreens() const
+{
+	std::vector<std::string> out;
+	for (std::map<std::string, std::string>::const_iterator it = m_folderScreens.begin(); it != m_folderScreens.end(); ++it)
+		out.push_back(std::filesystem::path(it->second).stem().string());
+	return out;
 }
 
 //-------------------------------------------------------------------------------------------------

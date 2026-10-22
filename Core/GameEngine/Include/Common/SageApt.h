@@ -37,6 +37,10 @@
 // OpenCNC does not run the movies' ActionScript: it reads what they draw (the frames' display lists), and Lua does
 // what the scripts did (R7.4). The action code is kept as offsets into the .apt only.
 //
+// The same screens also come as loose files (EA's build output, as Command & Conquer 3's do, R7.8 C2): a folder per
+// screen with <Screen>.apt, .const, .dat, <Screen>_geometry\<n>.ru and the atlases art\Textures\apt_<Screen>_<n>.tga
+// (uncompressed or RLE true colour TGA); Library::addFolder finds them under a folder.
+//
 // Standard library only, like SageAssetStream.h (tested outside the engine by tools/sage/stream_test.cpp).
 // ---------------------------------------------------------------------------
 
@@ -324,8 +328,25 @@ public:
 
 	/// loads data\aptui\<file>.manifest (the newest version) into db and reads its assets
 	bool load(AssetDatabase &db, const std::string &file, std::string &error);
+	/// (R7.8 C2) reads a screen of loose files: its .apt (a path), the .const, .dat, geometry and atlases beside it.
+	/// The atlases become Texture assets of the screen's own (holding a 32-bit DDS, as the streams' do), so that
+	/// what draws the streams' screens draws these too
+	bool loadFolder(const std::string &aptPath, std::string &error);
 	/// the movie's dump, then the geometry's ("geometry <n>" and its parts), the images, the atlases and the name
 	std::vector<std::string> dump() const;
+
+private:
+	/// a loose screen's atlas: its DDS (after the 12-byte header textureDDS reads) and the asset that holds it
+	struct OwnTexture
+	{
+		std::string name;			///< "Texture:apt_<Screen>_<n>"
+		std::vector<uint8_t> data;
+		Asset asset = {};
+	};
+	std::vector<std::unique_ptr<OwnTexture>> m_ownTextures;
+
+	/// datText's lines into atlasOf and ownRect
+	void readDat();
 };
 
 /// the screens loaded so far; a character imported from another screen is found there
@@ -336,6 +357,12 @@ public:
 
 	/// a screen by its file name ("tacticalhud", any case), loaded the first time; nullptr if it cannot be (lastError)
 	const Screen *screen(const std::string &file);
+	/// (R7.8 C2) screens of loose files too: every <Screen>.apt anywhere under the folder (with its .const beside
+	/// it), found by its name before the streams' screens; the first in path order when a name is there twice.
+	/// Returns how many it found
+	size_t addFolder(const std::string &folder);
+	/// the names (as their files spell them) of the screens addFolder found, in order
+	std::vector<std::string> folderScreens() const;
 	/// where an imported character really is: the screen the import's movie names and the character it exports
 	/// under the import's name (following imports of imports); false if it is not an import or cannot be found
 	bool resolve(const Screen &from, uint32_t character, const Screen *&screen, uint32_t &resolved);
@@ -344,11 +371,16 @@ public:
 private:
 	AssetDatabase &m_db;
 	std::map<std::string, std::unique_ptr<Screen>> m_screens;	///< lower-case file name; nullptr: failed
+	std::map<std::string, std::string> m_folderScreens;			///< lower-case name -> its .apt (addFolder)
 	std::string m_lastError;
 };
 
 /// "a/b/C" -> "c": the screen file an import's movie names
 std::string screenFileOf(const std::string &moviePath);
+
+/// (R7.8 C2) a TGA (true colour, uncompressed or RLE, 24 or 32 bits) as a DDS file of 32-bit pixels (B, G, R, A
+/// bytes), its top row first; false (and why) for any other TGA
+bool tgaToDDS(const std::vector<uint8_t> &tga, std::vector<uint8_t> &dds, std::string &error);
 
 /// The timeline controls of the action code at an offset of an .apt (constants: the movie's, for the strings the code
 /// pushes by index). The code is EA's form of ActionScript 1/2 bytecode: one byte per instruction, those above 0x80
