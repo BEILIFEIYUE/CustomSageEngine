@@ -134,6 +134,11 @@
   - 作战实验室（`PARALYZE` 30 秒，高级单位）：他的基洛夫瘫痪 30 秒。
   - 提示："敌方建筑已被渗透"（`EvaEventForInfiltratingPlayer`）。检查 `expect <单位> spied|notspied`（本地玩家能不能看到它看到的东西）、`expect <单位> mayenter|maynotenter <单位>`（按引擎的规则现在能不能让它进去）。
   - 精炼厂和战车工厂的正面（矿车、单位出来的地方）这里进不去，间谍从侧面进。
+- 场景 `evaobj.txt`（R6.9（三））：物体自己的 EVA 提示表（`EvaEventArray`，引擎里是 `ThingTemplate` 的 `RA3Eva`），按本地玩家（盟军）和物体拥有者的关系说：
+  - 自己的单位被敌人攻击："单位遭到攻击"（`damagedOwner`；被场景杀死、设血量不算）；建造场被攻击："建筑遭到攻击"和"建造场遭到攻击"（两条 `damagedOwner`）；单位损失："单位阵亡"（`dieOwner`）；升级："单位已升级"。
+  - 建造场建电厂："开始建造"，然后"建造完成"；取消："已取消"；兵营训练步兵："开始训练"（`productionStarted`）。
+  - 出售建筑："建筑已出售"；维修："正在维修"。
+  - 这里检查的是排队（`evaasked`）；攻击一直持续时，前一条说完或丢掉后会再排一次，所以检查"至少一次"。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

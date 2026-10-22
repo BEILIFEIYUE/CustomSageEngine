@@ -29,6 +29,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -248,6 +249,9 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	slot->what = what;
 	slot->progress = 0;
 	setWakeFrame(yard, UPDATE_SLEEP_NONE);
+	// (R6.9 (3)) the announcer: its construction started (its EvaEventArray)
+	if (TheEva)
+		TheEva->playRA3Of(what, "productionStarted", player);
 	return nullptr;
 }
 
@@ -273,6 +277,9 @@ const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
 			Player *player = getObject()->getControllingPlayer();
 			if (player)
 				player->getMoney()->deposit(m_slots[i].what->calcCostToBuild(player), FALSE, FALSE);
+			// (R6.9 (3)) the announcer: cancelled
+			if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+				TheEva->playRA3Of(m_slots[i].what, "buildCancelled", player);
 			m_slots[i].what = nullptr;
 			m_slots[i].progress = 0;
 			return nullptr;
@@ -300,7 +307,12 @@ UpdateSleepTime RA3ConstructionQueue::update()
 		const Int frames = s.what->calcTimeToBuild(player);
 		s.progress = frames <= 0 ? 1.0f : s.progress + 1.0f / frames;
 		if (s.progress >= 1.0f)
+		{
 			s.progress = 1.0f;
+			// (R6.9 (3)) the announcer: construction complete
+			if (TheEva)
+				TheEva->playRA3Of(s.what, "productionComplete", player);
+		}
 		else
 			building = TRUE;
 	}
@@ -614,6 +626,9 @@ Bool RA3StructureSellUpdate::begin()
 	const RA3StructureSellUpdateModuleData *d = getRA3StructureSellUpdateModuleData();
 	Object *obj = getObject();
 	m_doneFrame = TheGameLogic->getFrame() + (d->m_sellTime > 0 ? d->m_sellTime : 1);
+	// (R6.9 (3)) the announcer: sold (its EvaEventArray)
+	if (TheEva)
+		TheEva->playRA3Of(getObject()->getTemplate(), "soldOwner", getObject()->getControllingPlayer());
 	const Int bit = d->m_activeCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_activeCondition.str());
 	if (bit >= 0)
 		obj->setModelConditionState((ModelConditionFlagType)bit);
@@ -753,6 +768,9 @@ const char *RA3RepairUpdate::toggle()
 	m_active = TRUE;
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDERGOING_REPAIR));
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	// (R6.9 (3)) the announcer: repairing (its EvaEventArray)
+	if (TheEva)
+		TheEva->playRA3Of(obj->getTemplate(), "repairingOwner", player);
 	return nullptr;
 }
 

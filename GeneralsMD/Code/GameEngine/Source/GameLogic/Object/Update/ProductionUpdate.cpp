@@ -437,6 +437,10 @@ Bool ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Productio
 	// tie to the end of the production queue
 	addToProductionQueue( production );
 
+	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): its training started
+	if( TheGlobalData->m_ra3Only && TheEva )
+		TheEva->playRA3Of( unitType, "productionStarted", player );
+
 	return TRUE;  // unit queued
 
 }
@@ -1128,6 +1132,10 @@ Bool ProductionUpdate::cancelUnitCreate( ProductionEntry *production )
 	// give the player the cost of the object back
 	Money *money = player->getMoney();
 	money->deposit( production->m_objectToProduce->calcCostToBuild( player ), TRUE, FALSE );
+
+	// OpenCNC (Red Alert 3, R6.9 (3)): the announcer: cancelled
+	if( TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
+		TheEva->playRA3Of( production->m_objectToProduce, "buildCancelled", player );
 
 	// remove from queue list
 	removeFromProductionQueue( production );

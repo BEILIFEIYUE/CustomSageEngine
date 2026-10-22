@@ -30,6 +30,8 @@
 
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/Object.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
@@ -585,6 +587,33 @@ EvaCheckInfo *Eva::newRA3Event(const AsciiString &name)
 	info->m_ra3Name = name;
 	m_ra3Events[name] = info;
 	return info;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.9 (3)): an object's own announcements of a type (Eva.h) */
+//-------------------------------------------------------------------------------------------------
+void Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner)
+{
+	if (!tt || !type || !TheGlobalData->m_ra3Only)
+		return;
+	if (owner && owner != rts::getObservedOrLocalPlayer())
+		return;
+	const std::vector<std::pair<AsciiString, AsciiString> > &eva = tt->getRA3Eva();
+	for (size_t i = 0; i < eva.size(); ++i)
+		if (eva[i].first.compareNoCase(type) == 0)
+			playRA3(eva[i].second);
+}
+
+//-------------------------------------------------------------------------------------------------
+void Eva::playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType)
+{
+	Player *local = rts::getObservedOrLocalPlayer();
+	const Player *owner = obj ? obj->getControllingPlayer() : nullptr;
+	if (!local || !owner || !TheGlobalData->m_ra3Only)
+		return;
+	const Relationship r = local->getRelationship(obj->getTeam());
+	const char *type = local == owner ? ownerType : r == ALLIES ? allyType : r == ENEMIES ? enemyType : nullptr;
+	playRA3Of(obj->getTemplate(), type, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

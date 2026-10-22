@@ -272,6 +272,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "CrusherLevel",					INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crusherLevel ) },
 	{ "CrushableLevel",				INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crushableLevel ) },
 	{ "RA3ExtraCrushLevels",	ThingTemplate::parseRA3ExtraCrush,	nullptr, 0 },
+	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1275,6 +1276,26 @@ void ThingTemplate::parseRA3ExtraCrush( INI* ini, void *instance, void * /*store
 	}
 	if (!e.conditions.empty())
 		self->m_ra3ExtraCrush.push_back(e);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.9 (3)): "RA3Eva = <type> <EvaEvent>" */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3Eva( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	const char *type = ini->getNextToken();
+	const char *event = ini->getNextToken();
+	self->m_ra3Eva.push_back(std::make_pair(AsciiString(type), AsciiString(event)));
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool ThingTemplate::hasRA3Eva( const char *type ) const
+{
+	for (size_t i = 0; i < m_ra3Eva.size(); ++i)
+		if (m_ra3Eva[i].first.compareNoCase(type) == 0)
+			return TRUE;
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

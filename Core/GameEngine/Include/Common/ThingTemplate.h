@@ -634,6 +634,11 @@ public:
 	};
 	const std::vector<RA3ExtraCrush> &getRA3ExtraCrush() const { return m_ra3ExtraCrush; }
 	static void parseRA3ExtraCrush( INI* ini, void *instance, void *store, const void* userData );
+	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
+	/// (dieOwner, damagedOwner, productionStarted...; a type may have several). "RA3Eva = <type> <EvaEvent>"
+	const std::vector<std::pair<AsciiString, AsciiString> > &getRA3Eva() const { return m_ra3Eva; }
+	Bool hasRA3Eva( const char *type ) const;
+	static void parseRA3Eva( INI* ini, void *instance, void *store, const void* userData );
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -789,6 +794,7 @@ private:
 	UnsignedByte	m_crusherLevel;							///< crusher > crushable level to actually crush
 	UnsignedByte	m_crushableLevel;						///< Specifies the level of crushability (must be hit by a crusher greater than this to crush me).
 	std::vector<RA3ExtraCrush> m_ra3ExtraCrush;	///< OpenCNC (Red Alert 3): getRA3ExtraCrush
+	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
 
 
 };

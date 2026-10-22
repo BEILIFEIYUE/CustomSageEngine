@@ -35,6 +35,8 @@
 
 class Player;
 class INI;
+class Object;
+class ThingTemplate;
 
 //------------------------------------------------------------------------------------ Eva Messages
 // Keep in sync with TheEvaMessageNames AND Eva::s_shouldPlayFuncs
@@ -229,6 +231,11 @@ class Eva : public SubsystemInterface
 			if (it != m_ra3Misc.end())
 				playRA3(it->second);
 		}
+		/// (R6.9 (3)) ... an object's own (its EvaEventArray, ThingTemplate::getRA3Eva) of a type, to the local player
+		/// when he is `owner` (nullptr: whoever)
+		void playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner);
+		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
+		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
 
     // Parse EvaMessage enum name in INI
     static void parseEvaMessageFromIni( INI * ini, void *instance, void *store, const void* userData );

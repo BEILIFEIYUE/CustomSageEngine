@@ -1,0 +1,49 @@
+# What the announcer says about the objects themselves (R6.9 (3)): their EvaEventArray (RA3Eva in the engine's
+# ThingTemplate), to the local player (the Allies) by what he is to the object's owner. Asked for (evaasked; which of them
+# play depends on their priorities and on what is being said, powers8.txt; one asked again while the attack goes on, once the
+# last one was said or dropped, so "at least once" -- in a window the speech takes its own time):
+# - his unit attacked by an enemy (not killed by the scenario, nor its health set): UnitUnderAttack (damagedOwner); his
+#   construction yard: StructureUnderAttack and ConstructionYardUnderAttack (two damagedOwner); his unit lost: UnitLost
+#   (dieOwner); promoted: UnitPromoted;
+# - his construction yard building a power plant: BuildingConstructionStarted, then BuildingConstructionComplete; another
+#   cancelled: BuildCancelled; a barracks training an infantryman: UnitConstructionStarted (productionStarted);
+# - a building of his sold: StructureSold; repaired: StructureRepairing.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: spawn ay me AlliedConstructionYard near start -300 0 facing 0
+0: spawn bk me AlliedBarracks near start -300 400 facing 0
+0: spawn pp me AlliedPowerPlant near start -600 -300 facing 0
+0: spawn gt me AlliedAntiVehicleVehicleTech1 near start 300 300 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start 300 500 facing 0
+0: spawn ht enemy SovietAntiVehicleVehicleTech1 near start 600 300 facing 180
+0: everyone stance HOLD_FIRE
+5: expect evaasked UnitUnderAttack = 0
+10: ht attack gt
+100: expect evaasked UnitUnderAttack >= 1
+100: ht stop
+100: spawn h2 enemy SovietAntiVehicleVehicleTech1 near ay 250 0 facing 180
+101: h2 attack ay
+200: expect evaasked StructureUnderAttack >= 1
+200: expect evaasked ConstructionYardUnderAttack >= 1
+200: h2 stop
+210: g2 kill
+220: expect evaasked UnitLost >= 1
+240: spawn g3 me AlliedAntiVehicleVehicleTech1 near start 300 700 facing 0
+241: g3 level 1
+250: expect evaasked UnitPromoted = 1
+260: ay build AlliedPowerPlant
+270: expect evaasked BuildingConstructionStarted = 1
+270: bk produce AlliedAntiInfantryInfantry
+280: expect evaasked UnitConstructionStarted = 1
+760: expect evaasked BuildingConstructionComplete = 1
+770: ay cancel AlliedPowerPlant
+780: expect evaasked BuildCancelled = 1
+790: pp health 50
+800: pp repair
+810: expect evaasked StructureRepairing = 1
+820: bk sell
+830: expect evaasked StructureSold = 1
+840: quit

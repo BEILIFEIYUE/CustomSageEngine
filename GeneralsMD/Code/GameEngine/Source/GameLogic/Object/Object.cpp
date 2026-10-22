@@ -2033,6 +2033,26 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			!isKindOf( KINDOF_NO_ATTACK_WARNING ) )
 		TheRadar->tryUnderAttackEvent( this );
 
+	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): attacked -- by fire, by
+	// something its owner does not see, or else (its owner); its owner's ally
+	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->out.m_actualDamageDealt > 0.0f &&
+			damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING &&
+			getControllingPlayer() && !BitIsSet(damageInfo->in.m_sourcePlayerMask, getControllingPlayer()->getPlayerMask()) &&
+			!isKindOf( KINDOF_NO_ATTACK_WARNING ))
+	if (const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+	if (source->getRelationship(this) == ENEMIES)
+	{
+		// (by an enemy: not a kill or a scenario's health)
+		Player *owner = getControllingPlayer();
+		const char *ownerType = "damagedOwner";
+		if (damageInfo->in.m_damageType == DAMAGE_FLAME && getTemplate()->hasRA3Eva("damagedByFireOwner"))
+			ownerType = "damagedByFireOwner";
+		else if (source->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED &&
+		         getTemplate()->hasRA3Eva("damagedFromShroudedSourceOwner"))
+			ownerType = "damagedFromShroudedSourceOwner";
+		TheEva->playRA3About(this, ownerType, "damagedAlly", nullptr);
+	}
+
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3293,6 +3313,10 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 #endif
 
 	updateUpgradeModules();
+
+	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it: promoted
+	if (TheGlobalData->m_ra3Only && TheEva && newLevel > oldLevel)
+		TheEva->playRA3Of(getTemplate(), "promotedOwner", getControllingPlayer());
 
 	const UpgradeTemplate* up = TheUpgradeCenter->findVeterancyUpgrade(newLevel);
 	if (up)
@@ -4846,6 +4870,10 @@ void Object::onDie( DamageInfo *damageInfo )
 #endif
 
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
+
+	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): lost
+	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
+		TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
 
 	// FIRST, call our die modules.
 	for (BehaviorModule** d = m_behaviors; *d; ++d)

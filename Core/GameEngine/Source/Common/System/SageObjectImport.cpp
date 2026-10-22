@@ -5366,6 +5366,26 @@ std::string Importer::object(const Asset &go)
 	s += soundClientBehaviors(t);
 	// (R6.8 (2)) what the announcer says about it
 	s += evaClientUpdates(t);
+	// (R6.9 (3)) and its own announcements (EvaEventArray: EvaEntry {EvaEvent, EvaType})
+	{
+		// ThingTemplateEvaEventType
+		static const char *const TYPES[] = {"dieOwner", "dieAlly", "dieEnemy", "soldOwner", "damagedOwner",
+			"damagedFromShroudedSourceOwner", "damagedByFireOwner", "secondDamageFarFromFirstOwner",
+			"secondDamageFarFromFirstScanRange", "secondDamageFarFromFirstTimeoutMS", "damagedAlly", "ambushed", "repairingOwner",
+			"enemyObjectSighted", "enemyObjectSightedAfterRespawn", "onFirstSightingEnemy", "onFirstSightingNonEnemy", "detectedEnemy",
+			"detectedAlly", "detectedOwner", "availableForProduction", "productionStarted", "productionComplete", "placementFailed",
+			"cannotBuildDueToFullBuildQueue", "buildOnHold", "buildCancelled", "promotedOwner", "manuallyPoweredOff",
+			"manuallyPoweredOn"};
+		const TokenObject arr = t.object("EvaEventArray");
+		if (arr.valid())
+			for (const TokenObject &e : arr.list("EvaEntry"))
+			{
+				const int type = e.getInt("EvaType", -1);
+				const Asset *ev = ref(e, "EvaEvent", "EvaEvent");
+				if (ev && type >= 0 && type < (int)(sizeof(TYPES) / sizeof(TYPES[0])))
+					s += std::string("  RA3Eva = ") + TYPES[type] + " " + ev->instanceName() + "\n";
+			}
+	}
 	for (const char *list : {"ClientBehaviors"})
 		for (const TokenObject &m : t.list(list))
 			if (!m.isType("ModelConditionAudioLoopClientBehavior") && !m.isType("ModelConditionSoundSelectorClientBehavior"))
