@@ -287,12 +287,14 @@ struct GeometryPart
 	enum Kind
 	{
 		SOLID,				///< "s s:R:G:B:A": filled triangles
-		TEXTURE,			///< "s tc:R:G:B:A:image:m00:m01:m10:m11:tx:ty": textured triangles (the colour multiplies)
+		TEXTURE,			///< "s tc:R:G:B:A:image:m00:m01:m10:m11:tx:ty": textured triangles (the colour multiplies);
+							///< "s tw:..." the same with the texture repeating (wrap)
 		LINE,				///< "s l:width:R:G:B:A": lines
 	};
 	Kind kind = SOLID;
 	uint32_t color = 0xffffffff;	///< ARGB
 	uint32_t image = 0;				///< TEXTURE: the image character
+	bool wrap = false;				///< TEXTURE: "s tw:..." (Kane's Wrath): the texture repeats; "tc" clamps it
 	Matrix texture;					///< TEXTURE: shape coordinates to the atlas's pixels
 	float width = 0;				///< LINE
 	std::vector<Point> triangles;	///< three points each ("t x1:y1:x2:y2:x3:y3")

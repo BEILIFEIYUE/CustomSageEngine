@@ -8,6 +8,8 @@
 //   stream_test <file.manifest>                          one stream from loose files
 //   stream_test --game <RA3 folder> [--lang english]     the game (newest patch)
 //   stream_test --game <RA3 folder> --mod <file.skudef>  a mod on top of the game
+//   stream_test --big <archive.big> [--big ...]          archives as they are, no .skudef (START= names the stream to
+//                                                        load first; e.g. Kane's Wrath's Core/1.0/Apt.big with APT=all)
 // Environment: START=data\global.manifest loads another stream; UNRESOLVED=1 lists dangling references.
 // On a case-sensitive file system the .skudef names must match their add-config lines.
 // Archives are read the way the engine mounts them: the .skudef chain, first archive wins.
@@ -159,11 +161,14 @@ private:
 int main(int argc, char **argv)
 {
 	std::string game, lang, mod, manifest;
+	std::vector<std::string> bigs;
 	for (int i = 1; i < argc; ++i)
 	{
 		std::string a = argv[i];
 		if (a == "--game" && i + 1 < argc)
 			game = argv[++i];
+		else if (a == "--big" && i + 1 < argc)
+			bigs.push_back(argv[++i]);
 		else if (a == "--lang" && i + 1 < argc)
 			lang = argv[++i];
 		else if (a == "--mod" && i + 1 < argc)
@@ -173,7 +178,19 @@ int main(int argc, char **argv)
 	}
 	BigFiles files;
 	std::string start = manifest;
-	if (manifest.empty())
+	if (!bigs.empty())
+	{
+		for (const std::string &b : bigs)
+			if (!files.mount(b))
+				printf("cannot mount %s\n", b.c_str());
+		if (!getenv("START"))
+		{
+			fprintf(stderr, "--big needs START=<the stream to load first>\n");
+			return 2;
+		}
+		start = getenv("START");
+	}
+	else if (manifest.empty())
 	{
 		std::string sku = mod.empty() ? Sage::findGameSkuDef(game, "", lang) : mod;
 		if (sku.empty())

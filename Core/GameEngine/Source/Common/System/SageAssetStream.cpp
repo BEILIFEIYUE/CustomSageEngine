@@ -84,9 +84,9 @@ uint32_t rd32(const std::vector<uint8_t> &v, size_t off)
 	return x;
 }
 
-// manifest version 6 header, 0x30 bytes
+// manifest header, 0x30 bytes; asset entries of 48 bytes (version 6, Red Alert 3) or 44 (version 5, Command & Conquer
+// 3 and Kane's Wrath: the same without the last field, which nothing reads)
 const size_t HEADER_SIZE = 0x30;
-const size_t ENTRY_SIZE = 48;
 
 std::string format(const char *fmt, const char *a, uint32_t x = 0, uint32_t y = 0)
 {
@@ -190,11 +190,12 @@ bool AssetStream::parse(uint64_t lazyBinSize, std::string &error)
 		error = "big-endian (console) stream, not supported";
 		return false;
 	}
-	if (version != 6)
+	if (version != 6 && version != 5)
 	{
 		error = format("unsupported manifest version %s%u", "", version);
 		return false;
 	}
+	const size_t ENTRY_SIZE = version == 6 ? 48 : 44;
 	m_checksum = rd32(m, 4);
 	m_allTypesHash = rd32(m, 8);
 	const uint32_t count = rd32(m, 12);

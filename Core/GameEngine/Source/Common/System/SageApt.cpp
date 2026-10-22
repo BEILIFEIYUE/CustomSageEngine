@@ -1003,9 +1003,10 @@ bool Geometry::parse(const char *text, size_t size, std::string &error)
 				part.kind = GeometryPart::SOLID;
 				part.color = ruColor(f, 1);
 			}
-			else if (f[0] == "tc" && f.size() >= 12)
+			else if ((f[0] == "tc" || f[0] == "tw") && f.size() >= 12)
 			{
 				part.kind = GeometryPart::TEXTURE;
+				part.wrap = f[0] == "tw";
 				part.color = ruColor(f, 1);
 				part.image = static_cast<uint32_t>(atoi(f[5].c_str()));
 				part.texture.m00 = ruFloat(f[6]);
@@ -1070,7 +1071,8 @@ std::vector<std::string> Geometry::dump() const
 				s = textf("  solid color=%08x", p.color);
 				break;
 			case GeometryPart::TEXTURE:
-				s = textf("  texture color=%08x image=%u matrix=%s", p.color, p.image, matrixText(p.texture).c_str());
+				s = textf("  texture color=%08x image=%u matrix=%s%s", p.color, p.image, matrixText(p.texture).c_str(),
+				          p.wrap ? " wrap" : "");
 				break;
 			case GeometryPart::LINE:
 				s = textf("  line width=%s color=%08x", num(p.width).c_str(), p.color);

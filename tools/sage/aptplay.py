@@ -254,7 +254,7 @@ class Player:
         parts = screen.geometry.get(shape['geometry'])
         if parts is None:
             return
-        for kind, pcolor, image, tmatrix, width, tris, lines in parts:
+        for kind, pcolor, image, tmatrix, width, tris, lines, wrap in parts:
             points = lines if kind == 'line' else tris
             if not points:
                 continue

@@ -512,7 +512,8 @@ def ru_color(f, i):
 
 
 def geometry_parts(text):
-    """an .ru file: [(kind, colour, image, matrix, width, triangle points, line points)], the parts in order"""
+    """an .ru file: [(kind, colour, image, matrix, width, triangle points, line points, wrap)], the parts in order
+    (wrap: a texture that repeats, "tw", Kane's Wrath; "tc" clamps)"""
     parts = []
     for line in text.replace('\r', '').split('\n'):
         line = line.strip(' \t\0')
@@ -521,11 +522,12 @@ def geometry_parts(text):
         if line.startswith('s '):
             f = line[2:].split(':')
             if f[0] == 's':
-                parts.append(['solid', ru_color(f, 1), 0, None, 0.0, [], []])
-            elif f[0] == 'tc':
-                parts.append(['texture', ru_color(f, 1), int(f[5]), [f32(float(x)) for x in f[6:12]], 0.0, [], []])
+                parts.append(['solid', ru_color(f, 1), 0, None, 0.0, [], [], False])
+            elif f[0] in ('tc', 'tw'):
+                parts.append(['texture', ru_color(f, 1), int(f[5]), [f32(float(x)) for x in f[6:12]], 0.0, [], [],
+                              f[0] == 'tw'])
             elif f[0] == 'l':
-                parts.append(['line', ru_color(f, 2), 0, None, f32(float(f[1])), [], []])
+                parts.append(['line', ru_color(f, 2), 0, None, f32(float(f[1])), [], [], False])
             else:
                 raise ValueError('unknown style %r' % line)
             continue
@@ -533,7 +535,7 @@ def geometry_parts(text):
             raise ValueError('unknown line %r' % line)
         f = [f32(float(x)) for x in line[2:].split(':')]
         if not parts:
-            parts.append(['solid', 0xffffffff, 0, None, 0.0, [], []])
+            parts.append(['solid', 0xffffffff, 0, None, 0.0, [], [], False])
         n = 3 if line[0] == 't' else 2
         (parts[-1][5] if line[0] == 't' else parts[-1][6]).extend((f[2 * k], f[2 * k + 1]) for k in range(n))
     return parts
@@ -541,11 +543,12 @@ def geometry_parts(text):
 
 def geometry_dump(text):
     out = []
-    for kind, color, image, matrix, width, tris, lines in geometry_parts(text):
+    for kind, color, image, matrix, width, tris, lines, wrap in geometry_parts(text):
         if kind == 'solid':
             s = '  solid color=%08x' % color
         elif kind == 'texture':
-            s = '  texture color=%08x image=%d matrix=%s' % (color, image, ','.join(fmt(x) for x in matrix))
+            s = '  texture color=%08x image=%d matrix=%s%s' % (color, image, ','.join(fmt(x) for x in matrix),
+                                                           ' wrap' if wrap else '')
         else:
             s = '  line width=%s color=%08x' % (fmt(width), color)
         s += ' triangles=%d lines=%d' % (len(tris) // 3, len(lines) // 2)
@@ -602,6 +605,7 @@ def check(folder, sdk=None):
             elif current is not None:
                 geometry[current] += line + '\n'
         mine = screen_dump(apt, geometry, open(base + '.dat', 'rb').read().decode('latin-1'))
+        mine = '\n'.join(mine).split('\n')     # (a text with a line break in it is two lines in the engine's file)
         engine = [l for l in open(path, 'rb').read().decode('latin-1').split('\n')
                   if l and not l.startswith('atlas ') and not l.startswith('name ')]
         if mine == engine:

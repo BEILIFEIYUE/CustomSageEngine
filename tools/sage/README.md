@@ -256,7 +256,10 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 ### 凯恩之怒的界面（R7.8，2026-10-22）
 
 - `Core\1.0\Apt.big`：155 个资源流（`data\aptui\<界面>.manifest`，其中 `aptincludeproxy` 只引用别的流，没有界面），布局和红警 3 一样，资源类型 `AptAptData`、`AptConstData`、`AptDatData`、`AptGeometryData`、`Texture`。
-- 资源流清单是第 5 版：文件头和第 6 版相同，每个资源的条目 44 字节（少最后一个字段）。`sagefiles.py` 已支持；引擎的 `SageAssetStream.cpp` 还只认第 6 版。
+- 资源流清单是第 5 版：文件头和第 6 版相同，每个资源的条目 44 字节（少最后一个字段）。`sagefiles.py` 和引擎的 `SageAssetStream.cpp` 都支持（C2b）。
+- 几何多一种样式 `s tw:...`（9 个界面，全局征服的 `MetaGame*` 和 `PhaseBar`）：和 `tc` 一样的贴图三角形，贴图重复（wrap）。`GeometryPart::wrap`，`apt.py` 的部件多一项 `wrap`，dump 里写 ` wrap`。**绘制还没用上**（还按 clamp 画）。
+- `stream_test --big <归档> START=<先载入的流>`：不经过 `.skudef` 直接挂载归档，例：`START='data\aptui\aptlevel0.manifest' APT=all APTOUT=<目录> stream_test --big <凯恩之怒>/Core/1.0/Apt.big`。
+- 引擎读凯恩之怒的 154 个界面：导入 319 个全部找到，几何全部找到；`apt.py check` 逐行相同。有 8 处贴图部件找不到图集（`.dat` 里没有这些图片，运行时才填，和红警 3 的 4 处同类）。
 - `apt.py survey <解开的 Apt.big>`：154 个界面全部读出；3847 个几何全部找到；319 个导入全部找到；`.dat` 的 2411 张图片都有贴图（285 个 Texture，都是 32 位 DDS，和红警 3 同样的头）；6721 段动作代码 186165 条指令，只有一条不认识：`0x58`（`PhaseBar`），当作无参数指令后整段读到结尾，含义未定（上下文是压入一个值再比较）。凯恩之怒的包里没有 `.tac`，代码没法逐帧对照。
 
 ### APT 的播放和绘制（R7.3）
