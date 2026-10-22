@@ -512,6 +512,12 @@ function bar.cancelPlacing()
   end
 end
 
+local function placingLost()
+  if s then
+    s.placing = nil
+  end
+end
+
 local function placingInput(event, x, y)
   local p = s and s.placing
   if not p then
@@ -541,7 +547,7 @@ end
 function bar.place(yard, name)
   bar.cancelPlacing()
   s.placing = { yard = yard, name = name, angle = 0 }
-  ui.capture(placingInput)
+  ui.capture(placingInput, placingLost)
 end
 
 -- --- clicks ----------------------------------------------------------------------------------------

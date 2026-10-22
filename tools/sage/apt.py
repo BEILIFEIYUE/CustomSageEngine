@@ -173,7 +173,8 @@ class AptFile:
 
     def controls(self, code):
         """what the code at an offset does to its timeline, unconditionally at its top level and with a constant frame
-        or label: [('stop',), ('play',), ('goto', frame from 0), ('goto', 'label')] (the engine's frameControls)"""
+        or label: [('stop',), ('play',), ('goto', frame from 0), ('goto', 'label'), (R7.6) ('visible', child, bool)]
+        (the engine's frameControls)"""
         top = [i for i in walk_code(self.d, code, functions=False) if i[2] != 'UNKNOWN']
         cond = set()
         for k, (o, op, name, args) in enumerate(top):
@@ -190,6 +191,30 @@ class AptFile:
                 pool = [self.u32(args[1] + 4 * q) for q in range(args[0])]
                 continue
             if k in cond:
+                continue
+            if name in ('setMember', 'setProperty') and k >= 3:
+                # (R7.6) child._visible = true / false; setProperty('child', 7, true / false)
+                t, p, v = top[k - 3], top[k - 2], top[k - 1]
+
+                def pushed(i):
+                    if i[2] in ('pushs', 'pushsgv'):
+                        return self.string(i[3][0]) or ''
+                    if i[2] in ('pushsdb', 'pushsdw', 'pushsdbgv'):
+                        j = i[3][0]
+                        if j < len(pool) and pool[j] < len(self.constants) and self.constants[pool[j]][0] == 'string':
+                            return self.constants[pool[j]][1]
+                    return None
+                if v[2] not in ('pushtrue', 'pushfalse'):
+                    continue
+                if name == 'setMember':
+                    if t[2] not in ('pushsgv', 'pushsdbgv') or pushed(p) != '_visible':
+                        continue
+                elif t[2] in ('pushsgv', 'pushsdbgv') or p[2] != 'pushbyte' or p[3][0] != 7:
+                    continue
+                target = pushed(t)
+                if not target or any(ch in target for ch in './:'):
+                    continue
+                out.append(('visible', target, v[2] == 'pushtrue'))
                 continue
             if name == 'stop':
                 out.append(('stop',))
@@ -384,7 +409,9 @@ def dump_frames(out, frames):
             if k == 'action':
                 s = '    action'
                 for c in it['controls']:
-                    if c[0] != 'goto':
+                    if c[0] == 'visible':
+                        s += ' %s "%s"' % ('show' if c[2] else 'hide', c[1])
+                    elif c[0] != 'goto':
                         s += ' ' + c[0]
                     elif isinstance(c[1], str):
                         s += ' goto "%s"' % c[1]

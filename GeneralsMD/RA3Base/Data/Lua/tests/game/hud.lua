@@ -11,6 +11,11 @@
 local ui = require("ui")
 local bar = require("hud.commandbar")
 local energy = require("hud.energy")
+local powers = require("hud.powers")
+local experience = require("hud.experience")
+local techstore = require("hud.techstore")
+
+local SWEEP_TECH, SWEEP = "PlayerTech_Allied_SatelliteSweep", "RA3_SpecialPowerSatelliteSweep"
 
 local me = game.localPlayer()
 local cy = nil
@@ -104,6 +109,75 @@ local steps = {
   { "the tabs: structures and defences have something to build, the rest not yet", function()
       local p = bar.producers
       return #p(1) == 1 and p(1)[1] == cy and #p(2) == 1 and #p(3) == 0 and #p(4) == 0
+    end, 60 },
+
+  -- a protocol bought in the store, its power used from the protocol bar
+  { "click: the store button; the store is open", function()
+      if not techstore.isOpen() then
+        click(experience.storeButton())
+      end
+      return techstore.isOpen() and techstore.button(SWEEP_TECH) ~= nil
+    end, 30 },
+  { "the satellite sweep is available, the cryo satellite locked", function()
+      local state, canBuy = techstore.state(SWEEP_TECH)
+      local cryo = techstore.state("PlayerTech_Allied_CryoSatellite_Rank1")
+      memo.log = "sweep " .. tostring(state) .. " " .. tostring(canBuy) .. ", cryo " .. tostring(cryo)
+      return state == "available" and canBuy and cryo == "locked"
+    end, 30 },
+  { "click: the satellite sweep (chosen)", function()
+      click(techstore.button(SWEEP_TECH))
+      return techstore.chosen() == SWEEP_TECH
+    end, 30 },
+  { "click: confirm; it is bought, the store closed", function()
+      if techstore.isOpen() then
+        click(techstore.confirmButton())
+      end
+      local bought = false
+      for _, pr in ipairs(game.protocols()) do
+        bought = bought or (pr.name == SWEEP_TECH and pr.bought)
+      end
+      return bought and not techstore.isOpen()
+    end, 60 },
+  { "the protocol bar has the satellite sweep", function()
+      scenario.name("sb", game.player().spellBook)
+      return powers.button(SWEEP) ~= nil
+    end, 60 },
+  { "it is ready (the scenario skips its charge): its button is enabled", function()
+      local b = powers.button(SWEEP)
+      return b ~= nil and b.enabled
+    end, 600 },
+  { "click: aiming it", function()
+      click(powers.button(SWEEP))
+      return powers.aiming() == SWEEP
+    end, 30 },
+  { "Esc: not now", function()
+      ui.input.key("ESC", true)
+      ui.input.key("ESC", false)
+      return powers.aiming() == nil
+    end, 30 },
+  { "aiming it again, a place in view", function()
+      if powers.aiming() ~= SWEEP then
+        click(powers.button(SWEEP))
+        return false
+      end
+      local o = game.object(cy)
+      spot.sweep = { x = o.x + 600, y = o.y }
+      return game.lookAt(spot.sweep.x, spot.sweep.y)
+    end, 30 },
+  { "click the ground there: the sweep goes, the power charges again", function()
+      if powers.aiming() then
+        local sx, sy = game.toScreen(spot.sweep.x, spot.sweep.y)
+        if sx then
+          ui.input.click(sx, sy)
+        end
+        return false
+      end
+      for _, p in ipairs(powers.list()) do
+        if p.name == SWEEP then
+          return p.ready < 1
+        end
+      end
+      return false
     end, 60 },
 
   -- the power plant
@@ -281,13 +355,13 @@ local function tick(t)
   local ok, done = pcall(step[2])
   if not ok then
     expect(false, step[1] .. ": " .. tostring(done))
-    current, since = current + 1, 0
+    current, since, memo.log = current + 1, 0, nil
   elseif done then
     expect(true, step[1])
-    current, since = current + 1, 0
+    current, since, memo.log = current + 1, 0, nil
   elseif since > step[3] then
-    expect(false, step[1] .. " (not after " .. step[3] .. " frames)")
-    current, since = current + 1, 0
+    expect(false, step[1] .. " (not after " .. step[3] .. " frames)" .. (memo.log and (": " .. memo.log) or ""))
+    current, since, memo.log = current + 1, 0, nil
   end
   if current > #steps and not memo.reported then
     memo.reported = true

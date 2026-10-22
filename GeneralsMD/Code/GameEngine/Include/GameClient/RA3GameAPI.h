@@ -29,18 +29,21 @@
 // State:
 //   game.inGame() -> bool              game.frame() -> logic frame         game.localPlayer() -> player index
 //   game.player([index]) -> { index, name, side, money, powerProduced, powerConsumed, rank, rankPoints,
-//                             rankPointsNext, protocolPoints, threat, threatLevel, radar, active, spellBook }
+//                             rankPointsNext, protocolPoints, threat, threatMax (R7.6), threatLevel, radar, active,
+//                             spellBook }
 //   game.players() -> { player, ... }  (the playable ones)
 //   game.object(id) -> { id, template, owner, x, y, z, angle, health, maxHealth, structure, infantry, vehicle,
 //                        aircraft, ship, underConstruction, constructed (0..100), selling, veterancy (0..3),
-//                        contained (how many inside), powers = { { name, ready (0..1), readyIn (frames) }, ... } }
+//                        contained (how many inside), powers = { { name, ready (0..1), readyIn (frames), usable
+//                        (R7.6: its player may use it) }, ... } }
 //   game.objects{ template =, owner =, x =, y =, radius = } -> { id, ... }   (all of them alive, filtered)
 //   game.selection() -> { id, ... }    (what the local player has selected)
 //   game.commands(id) -> { { kind = "unit"|"building"|"upgrade", name, cost, available, why, queue, image }, ... }
 //                        its command set (R7.6: a unit's or building's build queue -- its page -- and button image)
 //   game.queue(id) -> { { kind = "unit"|"upgrade", name, progress (0..1), held }, ... }  a factory's queue
 //   game.construction(id) -> { { queue, name or nil, progress (0..1), ready, held }, ... }  a construction yard's
-//   game.protocols([player]) -> { { name, bought, canBuy, cost }, ... }  (Red Alert 3's PlayerTech sciences)
+//   game.protocols([player]) -> { { name, bought, canBuy, cost, unlocked, needs = { protocol, ... } }, ... }
+//                        (Red Alert 3's PlayerTech sciences; R7.6: unlocked: the ones it needs are bought)
 //   game.hasUpgrade(id, upgrade) -> bool   (an object upgrade: the object's; a player upgrade: its player's)
 //   game.pick(x, y) -> { x, y, z (the ground there), object (what selectable is there) }   (R7.6: a window point)
 //   game.toScreen(x, y [, z]) -> wx, wy (the window point of a place; nil: not in view)   (R7.6)
@@ -49,6 +52,10 @@
 //                            aircraft, ship }   (R7.6; cost and time: the local player's)
 //   game.canPlace(yard, name, x, y [, angle]) -> true, or false and why  (R7.6: would place put it down there)
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)
+//   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
+//   game.protocolButton(protocol) -> { image, title, description, typeDescription }
+//   game.protocolStore(faction) -> { { protocol, ... }, ... }  the store's rows ("Allies", "Soviet", "Japan")
+//                        (R7.6: Red Alert 3's interface data, GameClient/RA3UIData.h; texts are string keys)
 // Commands (true if posted, else false and why):
 //   game.build(yard, name)  game.cancelBuild(yard, name)  game.place(yard, name, x, y [, angle])
 //   game.placeWall(yard, name, x1, y1, x2, y2)  game.hold(id, name, onHold)  game.produce(factory, name [, count])

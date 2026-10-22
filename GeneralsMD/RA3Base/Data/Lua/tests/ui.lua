@@ -534,3 +534,25 @@ test.case("the power meter (hud/energy.lua): its pips, marker and pulse", functi
   energy.detach()
   ui.hide("tacticalhud")
 end)
+
+test.case("a shape without area holds no point (the screens' invisible placeholders)", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  ui.viewport(1365, 768)
+  local store = test.ok(ui.show("igm_playertechstoredialog"))
+  local b = test.ok(store:find("dialog.rows.4.0"))
+  test.ok(b:gotoAndStop("locked"))
+  -- the locked content: a picture, and over it a 58 x 58 shape of one triangle of a single point
+  local shape = nil
+  for _, c in ipairs(b:child("content"):children()) do
+    if c.kind == "shape" then
+      shape = c
+    end
+  end
+  test.ok(shape)
+  local x0, y0, x1, y1 = shape:bounds()
+  test.eq(shape:hitTest((x0 + x1) / 2, (y0 + y1) / 2), false)
+  test.eq(shape:hitTest(x0, y0 - 300), false, "nor anywhere else")
+  ui.hide("igm_playertechstoredialog")
+end)

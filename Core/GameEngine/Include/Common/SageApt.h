@@ -136,9 +136,10 @@ struct Point
 	float x = 0, y = 0;
 };
 
-/// what a frame's code does to its timeline: stop(), play(), gotoAndStop / gotoAndPlay a frame or a label. Only what
-/// the code does unconditionally at its top level (no jump can skip it, not in a function) and with a constant frame
-/// or label: the rest of the code is not run (frameControls).
+/// what a frame's code does to its timeline: stop(), play(), gotoAndStop / gotoAndPlay a frame or a label; (R7.6) a
+/// clip on it shown or hidden (child._visible = true / false, setProperty("child", _visible, ...)). Only what the code
+/// does unconditionally at its top level (no jump can skip it, not in a function) and with a constant frame, label,
+/// name and value: the rest of the code is not run (frameControls).
 struct Control
 {
 	enum Kind
@@ -147,6 +148,7 @@ struct Control
 		PLAY,
 		GOTO_FRAME,		///< frame (from 0); the timeline then stops, unless a PLAY follows
 		GOTO_LABEL,		///< label (the same)
+		SET_VISIBLE,	///< label: the instance name of what is on the timeline; frame: 1 shown, 0 hidden
 	};
 	Kind kind = STOP;
 	uint32_t frame = 0;

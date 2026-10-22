@@ -39,9 +39,10 @@
 --   ui.input.click(x, y)  ui.input.rightPress()  ui.input.rightRelease()  ui.input.rightClick(x, y) (R7.6)
 --   ui.input.wheel(notches)  ui.input.key(name, down [, repeated]) -> whether the interface took it;
 --   ui.hover() -> the object under the mouse; ui.mouse() -> x, y (the last position)
--- The world (R7.6): ui.capture(fn) gives what the mouse does outside the interface to fn(event, x, y) (event "press",
---   "release", "rightPress", "rightRelease", "move"); fn returns true to take it from the game (a button's release
---   goes with its press). ui.capture(nil): the game has it again. (Placing a building: the build bar.)
+-- The world (R7.6): ui.capture(fn [, lost]) gives what the mouse does outside the interface to fn(event, x, y) (event
+--   "press", "release", "rightPress", "rightRelease", "move"); fn returns true to take it from the game (a button's
+--   release goes with its press). ui.capture(nil): the game has it again. lost(): called when another capture (or
+--   nil) takes its place. (Placing a building, aiming a power.)
 
 local apt = apt
 local ui = {}
@@ -275,14 +276,19 @@ ui.input = {}
 
 local mouseX, mouseY = -1, -1
 local capture = nil			-- ui.capture
+local captureLost = nil
 local captured = {}			-- [button] = true: its press went to capture, so does its release
 
-function ui.capture(fn)
+function ui.capture(fn, lost)
 	if fn ~= nil and type(fn) ~= "function" then
 		error("ui.capture(fn) needs a function or nil", 2)
 	end
-	capture = fn
+	local before = captureLost
+	capture, captureLost = fn, lost
 	captured = {}
+	if before then
+		call(before)
+	end
 end
 
 function ui.mouse()

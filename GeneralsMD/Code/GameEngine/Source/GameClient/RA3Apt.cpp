@@ -92,6 +92,11 @@ void dumpLine(const char *fmt, ...)
 /// whether a point is inside a triangle (either winding; on an edge counts)
 bool inTriangle(float px, float py, float ax, float ay, float bx, float by, float cx, float cy)
 {
+	// (R7.6) a triangle without area (the screens' invisible placeholder shapes: one triangle of a single point) holds
+	// nothing; the test below would take every point as inside it
+	const float area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+	if (area > -1e-6f && area < 1e-6f)
+		return false;
 	const float d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
 	const float d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
 	const float d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
@@ -464,6 +469,11 @@ void RA3AptClip::runControls(uint32_t frame)
 						break;
 					case Control::GOTO_LABEL:
 						target = m_sprite->labelFrame(c.label.c_str());
+						break;
+					case Control::SET_VISIBLE:
+						// (R7.6) a clip on it shown or hidden
+						if (RA3AptObject *o = find(c.label.c_str()))
+							o->visible = c.frame != 0;
 						break;
 				}
 				if (c.kind == Control::GOTO_FRAME || c.kind == Control::GOTO_LABEL)

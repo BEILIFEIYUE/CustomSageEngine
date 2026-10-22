@@ -409,6 +409,11 @@ class Clip:
                             self.playing = False
                         elif c[0] == 'play':
                             self.playing = True
+                        elif c[0] == 'visible':
+                            for o in self.objects.values():
+                                if (o.name or '').lower() == c[1].lower():
+                                    o.visible = c[2]
+                                    break
                         else:
                             target = c[1] if isinstance(c[1], int) else self.label_frame(c[1])
                             self.playing = False

@@ -29,7 +29,11 @@
   - 窗口里的冒烟测试：`-win -xres 1280 -yres 720 -ra3ui tests/window/smoke`。显示标准按钮，按钮上是游戏字符串"CREDITS"；2 秒后脚本自己点它一下，4 秒后退出。日志里有 `[ra3lua] smoke: ...`，正常退出时退出码是 0。
   - 游戏内界面（R7.6，施工中）：`-win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud.txt -ra3ui hud/show`，在一局遭遇战里显示战术界面（`Data/Lua/hud/tactical.lua`）。
     - 建造栏（`Data/Lua/hud/commandbar.lua`）：七个分页（选择、主建筑、防御、步兵、载具、飞机、海军），每个生产建筑一个子分页，按钮显示图标、进度、排队数、READY / PAUSE。左键：建造、生产、继续、拿起建好的建筑；右键：暂停，再按一次取消。拿起建筑后左键点地面放下，右键或 Esc 放弃。
-    - `scenarios/hud_build.txt`：全部用界面点击（`ui.input` 的鼠标和键盘，不直接调用 `game.*` 下命令）：建电厂（中途暂停、继续）并放下；开始建矿场，暂停后取消，钱退回；建兵营，拿起后按一次 Esc，再拿起放下；切到步兵分页训练两个维和步兵（按钮显示 2）。点地面要有画面，所以开窗口跑：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud_build.txt`。
+    - 协议（R7.6（三））：经验面板（`hud/experience.lua`：军衔进度、威胁、协议点；按钮打开协议商店）、协议商店（`hud/techstore.lua`：选中可买的协议，确认购买）、协议栏（`hud/powers.lua`：已买的技能，充能进度；点击使用，需要目标的再点地面，右键或 Esc 放弃）。`hud.txt` 开局送卫星扫描、一些军衔点和威胁，便于看这几部分。
+    - `scenarios/hud_build.txt`：全部用界面点击（`ui.input` 的鼠标和键盘，不直接调用 `game.*` 下命令）：
+      - 打开协议商店，选卫星扫描并确认购买；协议栏出现它，充能后点它瞄准，按 Esc 放弃，再瞄准并点地面使用（场景跳过它的充能）；
+      - 建电厂（中途暂停、继续）并放下；开始建矿场，暂停后取消，钱退回；建兵营，拿起后按一次 Esc，再拿起放下；切到步兵分页训练两个维和步兵（按钮显示 2）。
+      - 点地面要有画面，所以开窗口跑：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud_build.txt`。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。

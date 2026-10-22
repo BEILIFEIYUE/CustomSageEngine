@@ -11,11 +11,15 @@
 --   main.expPanel                                   TacticalHUDExperiencePanel  (rank, protocol points)
 --   main.ticker                                     HUDTickerPanel
 -- Each part goes to the frame labelled with the player's faction ("Allies", "Soviet", "Japan") where it has one.
--- The build bar is hud/commandbar.lua, the power meter hud/energy.lua.
+-- The build bar is hud/commandbar.lua, the power meter hud/energy.lua, the protocol bar hud/powers.lua, the experience
+-- panel hud/experience.lua (its button opens the protocol store, hud/techstore.lua).
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
 local energy = require("hud.energy")
+local powers = require("hud.powers")
+local experience = require("hud.experience")
+local techstore = require("hud.techstore")
 
 local hud = {}
 
@@ -96,6 +100,17 @@ function hud.onShow(screen)
     end)
   end
   energy.attach(hud.parts["tacticalhudenergymeter"])
+  local skin = function(obj)
+    toFaction(obj, faction, 0)
+  end
+  powers.attach(hud.parts["tacticalhudplayerpowersbar"], skin)
+  experience.attach(hud.parts["tacticalhudexperiencepanel"], function()
+    if techstore.isOpen() then
+      techstore.close()
+    else
+      techstore.open(faction, skin)
+    end
+  end)
 end
 
 -- the child of a clip at a depth (the parts' unnamed clips)
@@ -126,15 +141,22 @@ function hud.onUpdate(screen, ms)
   end
   commandbar.update(ms)
   energy.update()
+  powers.update(ms)
+  experience.update()
 end
 
 function hud.onKey(screen, key, down, repeated)
-  return commandbar.key(key, down)
+  return commandbar.key(key, down) or powers.key(key, down)
 end
 
 function hud.onHide(screen)
   commandbar.detach()
   energy.detach()
+  powers.detach()
+  experience.detach()
+  if techstore.isOpen() then
+    techstore.close()
+  end
   hud.screen = nil
   hud.parts = nil
 end

@@ -92,6 +92,9 @@ public:
 
 	Bool playerHasPrereqsForScience(const Player* player, ScienceType st) const;
 
+	/// OpenCNC (Red Alert 3, R7.6): the sciences it needs first (empty if none or no such science)
+	ScienceVec getPrerequisites(ScienceType st) const;
+
 	/**
 		this is a subtle call, and should ALMOST NEVER be called by external code...
 		this is used to determine if you have the "root" requirements for a given science,

@@ -1,0 +1,255 @@
+-- hud/powers.lua -- OpenCNC (R7.6): the protocol bar of the in-game interface, TacticalHUDPlayerPowersBar, which
+-- hud/tactical.lua loads into main.playerPowersBar: a button for each of the player's powers he may use (his spell
+-- book's, their protocols bought).
+--
+-- The movies, and what their scripts did (done here):
+--   TacticalHUDPlayerPowersBar           empty; its buttons are "LoadMovieStage"s, 61 apart, 6 to a column.
+--   TacticalPlayerPowerCommandButton     loaded into each: "bttn" goes to "_disabled", "_up", "_over", "_down";
+--                                        in it "image" ("disabledImage" while disabled) shows the power's picture
+--                                        (its PlayerPowerButtonTemplate's), "timerOverlay0/1" how far it has charged
+--                                        (frames 1..101), "RollOverTop" lights up under the mouse.
+-- A power ready: its button is enabled; a click uses it, or, when it is aimed (its button template is a targeted
+-- one), the next click on the ground does (the right button or Esc: not now).
+--
+-- powers.attach(stage, skin); powers.update(ms); powers.key(name, down); powers.detach().
+-- For scripts (and tests): powers.list() -> { { name, ready, button }, ... } the bar's powers in order;
+-- powers.button(name) -> the button object of a power; powers.aiming() -> the power being aimed (its name) or nil.
+
+local ui = require("ui")
+
+local powers = {}
+
+local ROWS, SLOT = 6, 61
+local REFRESH_EVERY = 250	-- ms between looks at what powers the player has
+
+local s = nil
+
+local function atDepth(obj, depth)
+  for _, c in ipairs(obj:children()) do
+    if c.depth == depth then
+      return c
+    end
+  end
+  return nil
+end
+
+-- the powers the bar shows: the spell book's that the player may use and that have a button
+local function current()
+  local p = game.player()
+  local book = p and p.spellBook
+  local o = book and book > 0 and game.object(book)
+  local out = {}
+  for _, pw in ipairs(o and o.powers or {}) do
+    if pw.usable then
+      local b = s.buttons[pw.name]
+      if b == nil then
+        b = game.powerButton(pw.name) or false
+        s.buttons[pw.name] = b
+      end
+      if b then
+        out[#out + 1] = { name = pw.name, ready = pw.ready, readyIn = pw.readyIn, button = b, source = book }
+      end
+    end
+  end
+  return out
+end
+
+-- --- aiming ----------------------------------------------------------------------------------------
+
+function powers.aiming()
+  return s and s.aiming and s.aiming.name
+end
+
+function powers.cancel()
+  if s and s.aiming then
+    s.aiming = nil
+    ui.capture(nil)
+  end
+end
+
+local function aimingLost()
+  if s then
+    s.aiming = nil
+  end
+end
+
+local function aimInput(event, x, y)
+  local a = s and s.aiming
+  if not a then
+    return false
+  end
+  if event == "press" or event == "rightPress" then
+    return true
+  elseif event == "rightRelease" then
+    powers.cancel()
+    return true
+  elseif event == "release" then
+    local at = game.pick(x, y)
+    if at.x then
+      game.power(a.source, a.name, at.x, at.y)
+      powers.cancel()
+    end
+    return true
+  end
+  return false
+end
+
+function powers.use(power)
+  if not s or not power or (power.ready or 0) < 1 then
+    return false
+  end
+  if (power.button.targets or 0) == 0 then
+    powers.cancel()
+    return game.power(power.source, power.name)
+  end
+  powers.cancel()
+  s.aiming = { name = power.name, source = power.source }
+  ui.capture(aimInput, aimingLost)
+  return true
+end
+
+-- --- the buttons -----------------------------------------------------------------------------------
+
+local function setCount(n)
+  while #s.slots > n do
+    local slot = table.remove(s.slots)
+    if slot.stage.alive then
+      slot.stage:remove()
+    end
+  end
+  while #s.slots < n do
+    local i = #s.slots
+    local stage = s.stage:attach("LoadMovieStage", "power" .. i)
+    if not stage or not stage:loadMovie("tacticalplayerpowercommandbutton") then
+      break
+    end
+    stage.x = math.floor(i / ROWS) * SLOT
+    stage.y = (i % ROWS) * SLOT
+    s.skin(stage)
+    local slot = { stage = stage, bttn = stage:child("bttn"), index = i + 1 }
+    for _, name in ipairs({ "quantityText", "timerOverlay0", "timerOverlay1" }) do
+      local o = slot.bttn and slot.bttn:child(name)
+      if o then
+        o.visible = false
+      end
+    end
+    if slot.bttn then
+      slot.bttn:on("click", function()
+        powers.use(slot.power)
+      end)
+      slot.bttn:on("enter", function()
+        local top = slot.bttn:child("RollOverTop")
+        if top and slot.bttn.enabled then
+          top:gotoAndPlay("_show")
+        end
+      end)
+      slot.bttn:on("leave", function()
+        local top = slot.bttn:child("RollOverTop")
+        if top then
+          top:gotoAndPlay("_hide")
+        end
+      end)
+    end
+    s.slots[#s.slots + 1] = slot
+  end
+end
+
+local function show(slot, power)
+  slot.power = power
+  local b = slot.bttn
+  if not b or not b.alive then
+    return
+  end
+  local ready = (power.ready or 0) >= 1
+  local state = ready and "_up" or "_disabled"
+  if slot.state ~= state then
+    slot.state = state
+    b:gotoAndPlay(state)
+    b.enabled = ready
+  end
+  local pic = b:child(ready and "image" or "disabledImage")
+  if pic and power.button.image and pic.image ~= power.button.image then
+    pic.image = power.button.image
+  end
+  for _, name in ipairs({ "timerOverlay0", "timerOverlay1" }) do
+    local t = b:child(name)
+    if t then
+      t.visible = not ready
+      if not ready then
+        local f = math.floor((power.ready or 0) * 100 + 0.5) + 1
+        if t.frame ~= f then
+          t:gotoAndStop(f)
+        end
+      end
+    end
+  end
+end
+
+function powers.attach(stage, skin)
+  powers.detach()
+  if not stage then
+    return false
+  end
+  s = { stage = stage, skin = skin or function() end, slots = {}, buttons = {}, since = REFRESH_EVERY, list = {} }
+  return true
+end
+
+function powers.detach()
+  powers.cancel()
+  s = nil
+end
+
+function powers.update(ms)
+  if not s then
+    return
+  end
+  if not s.stage.alive then
+    powers.detach()
+    return
+  end
+  if not game.inGame() then
+    return
+  end
+  s.list = current()
+  setCount(#s.list)
+  for i, slot in ipairs(s.slots) do
+    if s.list[i] then
+      show(slot, s.list[i])
+    end
+  end
+  -- aiming: only while the power is still ready
+  if s.aiming then
+    local still = false
+    for _, p in ipairs(s.list) do
+      still = still or (p.name == s.aiming.name and p.ready >= 1)
+    end
+    if not still then
+      powers.cancel()
+    end
+  end
+end
+
+function powers.key(name, down)
+  if s and s.aiming and name == "ESC" then
+    if down then
+      powers.cancel()
+    end
+    return true
+  end
+  return false
+end
+
+function powers.list()
+  return s and s.list or {}
+end
+
+function powers.button(name)
+  for _, slot in ipairs(s and s.slots or {}) do
+    if slot.power and slot.power.name == name then
+      return slot.bttn
+    end
+  end
+  return nil
+end
+
+return powers

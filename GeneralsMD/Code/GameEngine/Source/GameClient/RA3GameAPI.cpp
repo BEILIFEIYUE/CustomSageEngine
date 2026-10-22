@@ -20,12 +20,14 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3GameAPI.h"
+#include "GameClient/RA3UIData.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/Energy.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
@@ -155,6 +157,7 @@ void pushPlayer(lua_State *L, Player *p)
 	setInteger(L, "rankPointsNext", p->getSkillPointsLevelUp());
 	setInteger(L, "protocolPoints", p->getSciencePurchasePoints());
 	setNumber(L, "threat", p->getRA3Threat());
+	setNumber(L, "threatMax", p->getPlayerTemplate() ? p->getPlayerTemplate()->getRA3Threat().max : 0);	// (R7.6)
 	setInteger(L, "threatLevel", p->getRA3ThreatLevel());
 	setBool(L, "radar", p->hasRadar() != FALSE);
 	setBool(L, "active", p->isPlayerActive() != FALSE);
@@ -172,9 +175,11 @@ void pushPowers(lua_State *L, Object *o)
 		SpecialPowerModuleInterface *sp = (*m)->getSpecialPower();
 		if (!sp || !sp->getSpecialPowerTemplate())
 			continue;
-		lua_createtable(L, 0, 3);
+		lua_createtable(L, 0, 4);
 		setString(L, "name", sp->getSpecialPowerTemplate()->getName().str());
 		setNumber(L, "ready", sp->getPercentReady());
+		// (R7.6) whether its player may use it (its protocol bought, not a higher rank, what it needs there)
+		setBool(L, "usable", TheSpecialPowerStore && TheSpecialPowerStore->canUseSpecialPower(o, sp->getSpecialPowerTemplate()));
 		const UnsignedInt ready = sp->getReadyFrame();
 		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
 		lua_rawseti(L, -2, ++n);
@@ -529,6 +534,60 @@ int gLookAt(lua_State *L)
 	return 1;
 }
 
+void pushButton(lua_State *L, const RA3UIData::Button &b)
+{
+	lua_createtable(L, 0, 5);
+	if (!b.image.empty())
+		setString(L, "image", b.image.c_str());
+	setString(L, "title", b.title.c_str());
+	setString(L, "description", b.description.c_str());
+	setString(L, "typeDescription", b.typeDescription.c_str());
+}
+
+int gPowerButton(lua_State *L)
+{
+	// (R7.6) a player power's button: its picture and texts, how many places it needs
+	RA3UIData::Button b;
+	int targets = 0;
+	if (!RA3UIData::powerButton(luaL_checkstring(L, 1), b, &targets))
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	pushButton(L, b);
+	setInteger(L, "targets", targets);
+	return 1;
+}
+
+int gProtocolButton(lua_State *L)
+{
+	RA3UIData::Button b;
+	if (!RA3UIData::protocolButton(luaL_checkstring(L, 1), b))
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	pushButton(L, b);
+	return 1;
+}
+
+int gProtocolStore(lua_State *L)
+{
+	const std::vector<std::vector<std::string> > rows = RA3UIData::protocolStore(luaL_checkstring(L, 1));
+	lua_createtable(L, static_cast<int>(rows.size()), 0);
+	for (size_t r = 0; r < rows.size(); ++r)
+	{
+		lua_createtable(L, static_cast<int>(rows[r].size()), 0);
+		for (size_t i = 0; i < rows[r].size(); ++i)
+		{
+			lua_pushstring(L, rows[r][i].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		lua_rawseti(L, -2, static_cast<lua_Integer>(r + 1));
+	}
+	return 1;
+}
+
 int gHasUpgrade(lua_State *L)
 {
 	Object *o = objectArg(L, 1);
@@ -557,11 +616,25 @@ int gProtocols(lua_State *L)
 		const Bool canBuy = !bought && p->isCapableOfPurchasingScience(st);
 		if (!bought && !canBuy && !TheScienceStore->playerHasRootPrereqsForScience(p, st))
 			continue;	// (another faction's)
-		lua_createtable(L, 0, 4);
+		lua_createtable(L, 0, 6);
 		setString(L, "name", full.str() + 4);
 		setBool(L, "bought", bought != FALSE);
 		setBool(L, "canBuy", canBuy != FALSE);
 		setInteger(L, "cost", TheScienceStore->getSciencePurchaseCost(st));
+		// (R7.6) the protocols it needs first, and whether the player has them all (the store's "locked")
+		setBool(L, "unlocked", TheScienceStore->playerHasPrereqsForScience(p, st) != FALSE);
+		lua_newtable(L);
+		lua_Integer k = 0;
+		for (ScienceType need : TheScienceStore->getPrerequisites(st))
+		{
+			const AsciiString needName = TheScienceStore->getInternalNameForScience(need);
+			if (needName.startsWith("RA3_"))
+			{
+				lua_pushstring(L, needName.str() + 4);
+				lua_rawseti(L, -2, ++k);
+			}
+		}
+		lua_setfield(L, -2, "needs");
 		lua_rawseti(L, -2, ++n);
 	}
 	return 1;
@@ -854,6 +927,9 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"toScreen", gToScreen},
 	{"canPlace", gCanPlace},
 	{"lookAt", gLookAt},
+	{"powerButton", gPowerButton},
+	{"protocolButton", gProtocolButton},
+	{"protocolStore", gProtocolStore},
 	{"build", cBuild},
 	{"cancelBuild", cCancelBuild},
 	{"place", cPlace},

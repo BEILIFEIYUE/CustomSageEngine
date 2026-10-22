@@ -1,0 +1,173 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3UIData.cpp -- OpenCNC (Red Alert 3, R7.6): see RA3UIData.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/RA3UIData.h"
+
+#include "Common/SageAssetManager.h"
+
+#include <cstring>
+#include <map>
+
+namespace
+{
+
+using Sage::Asset;
+
+const uint32_t BUTTON_STATE = 4;			// ButtonSingleStateData: its State
+const uint32_t PURCHASE_STATE = 8;			// PurchasePlayerTechButtonTemplate: StateData
+const uint32_t POWER_DATA = 8;				// PlayerPowerButtonTemplate: Data
+const uint32_t TARGET_COUNT = 36;			// MultipleTargetsTargetedPlayerPowerButtonTemplateData: TargetCount
+
+const Asset *findAsset(const char *type, uint32_t instanceId)
+{
+	return TheSageAssetManager && instanceId ? TheSageAssetManager->find(Sage::hash(type), instanceId) : nullptr;
+}
+
+/// the instance a reference slot names (a 1-based index into the references, or a weak reference's hash), 0 if none
+uint32_t refId(const Asset &a, uint32_t slot, const char *type)
+{
+	if (!a.data || static_cast<uint64_t>(slot) + 4 > a.size)
+		return 0;
+	const uint32_t v = a.u32(slot);
+	if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == Sage::hash(type))
+		return a.refs[v - 1].instanceId;
+	return v;
+}
+
+const Asset *refAsset(const Asset &a, uint32_t slot, const char *type)
+{
+	return findAsset(type, refId(a, slot, type));
+}
+
+std::string stringAt(const Asset &a, uint32_t slot)
+{
+	if (!a.data || static_cast<uint64_t>(slot) + 8 > a.size)
+		return std::string();
+	const uint32_t len = a.u32(slot), at = a.u32(slot + 4);
+	if (!at || static_cast<uint64_t>(at) + len > a.size)
+		return std::string();
+	return std::string(reinterpret_cast<const char *>(a.data) + at, len);
+}
+
+/// a ButtonSingleStateData's state
+bool stateData(const Asset *a, RA3UIData::Button &out)
+{
+	if (!a || !a->data || a->size < BUTTON_STATE + 28)
+		return false;
+	if (const Asset *image = refAsset(*a, BUTTON_STATE, "PackedTextureImage"))
+		out.image = image->instanceName();
+	out.title = stringAt(*a, BUTTON_STATE + 4);
+	out.description = stringAt(*a, BUTTON_STATE + 12);
+	out.typeDescription = stringAt(*a, BUTTON_STATE + 20);
+	return true;
+}
+
+/// every asset of a type, by what a reference slot of it names
+const std::map<uint32_t, uint32_t> &byReference(const char *type, uint32_t slot, const char *refType,
+                                                std::map<uint32_t, uint32_t> &cache, bool &made)
+{
+	if (!made && TheSageAssetManager)
+	{
+		made = true;
+		for (const Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
+			if (a)
+				if (const uint32_t id = refId(*a, slot, refType))
+					cache[id] = a->instanceId;
+	}
+	return cache;
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::powerButton(const char *power, Button &out, int *targets)
+{
+	if (targets)
+		*targets = 0;
+	if (!power)
+		return false;
+	static std::map<uint32_t, uint32_t> buttons;	// special power -> its PlayerPowerButtonTemplate
+	static bool made = false;
+	const std::map<uint32_t, uint32_t> &all = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", buttons, made);
+	const char *name = strncmp(power, "RA3_", 4) == 0 ? power + 4 : power;
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
+	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
+	if (!button || !button->data || button->size < POWER_DATA + 4)
+		return false;
+	const uint32_t data = button->u32(POWER_DATA);
+	if (!data || static_cast<uint64_t>(data) + 8 > button->size)
+		return false;
+	if (targets)
+	{
+		const uint32_t kind = button->u32(data);
+		if (kind == Sage::hash("MultipleTargetsTargetedPlayerPowerButtonTemplateData") && data + TARGET_COUNT + 4 <= button->size)
+			*targets = static_cast<int>(button->u32(data + TARGET_COUNT));
+		else if (kind != Sage::hash("PlayerPowerButtonTemplateData"))
+			*targets = 1;
+	}
+	return stateData(refAsset(*button, data + 4, "ButtonSingleStateData"), out);
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::protocolButton(const char *playerTech, Button &out)
+{
+	if (!playerTech)
+		return false;
+	static std::map<uint32_t, uint32_t> buttons;	// PlayerTech -> its PurchasePlayerTechButtonTemplate
+	static bool made = false;
+	const std::map<uint32_t, uint32_t> &all = byReference("PurchasePlayerTechButtonTemplate", 4, "PlayerTech", buttons, made);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(playerTech));
+	const Asset *button = it != all.end() ? findAsset("PurchasePlayerTechButtonTemplate", it->second) : nullptr;
+	return button && stateData(refAsset(*button, PURCHASE_STATE, "ButtonSingleStateData"), out);
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *faction)
+{
+	std::vector<std::vector<std::string> > rows;
+	static const char *const FACTIONS[] = {"Allies", "Soviet", "Japan", "Neutral"};
+	int wanted = -1;
+	for (int i = 0; i < 4; ++i)
+		if (faction && _stricmp(faction, FACTIONS[i]) == 0)
+			wanted = i;
+	if (wanted < 0 || !TheSageAssetManager)
+		return rows;
+	for (const Asset *store : TheSageAssetManager->database().all(Sage::hash("PlayerTechStoreTemplate")))
+	{
+		if (!store || !store->data || store->size < 16 || static_cast<int>(store->u32(4)) != wanted)
+			continue;
+		const uint32_t count = store->u32(8), list = store->u32(12);
+		for (uint32_t r = 0; r < count && list && static_cast<uint64_t>(list) + 8 * (r + 1) <= store->size; ++r)
+		{
+			std::vector<std::string> row;
+			const uint32_t n = store->u32(list + 8 * r), buttons = store->u32(list + 8 * r + 4);
+			for (uint32_t b = 0; b < n && buttons && static_cast<uint64_t>(buttons) + 4 * (b + 1) <= store->size; ++b)
+			{
+				const Asset *button = refAsset(*store, buttons + 4 * b, "PurchasePlayerTechButtonTemplate");
+				const Asset *tech = button ? refAsset(*button, 4, "PlayerTech") : nullptr;
+				row.push_back(tech ? tech->instanceName() : std::string());
+			}
+			rows.push_back(row);
+		}
+		break;
+	}
+	return rows;
+}

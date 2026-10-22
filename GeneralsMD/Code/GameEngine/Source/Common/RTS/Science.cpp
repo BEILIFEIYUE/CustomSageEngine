@@ -271,6 +271,13 @@ Bool ScienceStore::getNameAndDescription(ScienceType st, UnicodeString& name, Un
 }
 
 //-----------------------------------------------------------------------------
+ScienceVec ScienceStore::getPrerequisites(ScienceType st) const
+{
+	const ScienceInfo* si = findScienceInfo(st);
+	return si ? si->m_prereqSciences : ScienceVec();
+}
+
+//-----------------------------------------------------------------------------
 Bool ScienceStore::playerHasPrereqsForScience(const Player* player, ScienceType st) const
 {
 	const ScienceInfo* si = findScienceInfo(st);

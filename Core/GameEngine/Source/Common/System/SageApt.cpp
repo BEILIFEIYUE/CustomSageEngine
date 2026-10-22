@@ -391,6 +391,7 @@ void dumpFrames(const std::vector<Frame> &frames, std::vector<std::string> &out)
 							case Control::PLAY: s += " play"; break;
 							case Control::GOTO_FRAME: s += textf(" goto %u", c.frame); break;
 							case Control::GOTO_LABEL: s += " goto \"" + c.label + "\""; break;
+							case Control::SET_VISIBLE: s += (c.frame ? " show \"" : " hide \"") + c.label + "\""; break;
 						}
 					}
 					out.push_back(s);
@@ -510,7 +511,8 @@ const char *const g_arguments[256] =
 
 enum Opcodes : uint8_t
 {
-	OP_END = 0x00, OP_PLAY = 0x06, OP_STOP = 0x07, OP_SET_PROPERTY = 0x23, OP_PUSH_FALSE = 0x74, OP_GOTO_FRAME = 0x81, OP_CONSTANTS = 0x88, OP_GOTO_LABEL = 0x8C,
+	OP_END = 0x00, OP_PLAY = 0x06, OP_STOP = 0x07, OP_SET_PROPERTY = 0x23, OP_SET_MEMBER = 0x4F, OP_PUSH_TRUE = 0x73,
+	OP_PUSH_FALSE = 0x74, OP_PUSH_STRING_GET_VARIABLE = 0xA4, OP_PUSH_CONSTANT_GET_VARIABLE = 0xAE, OP_GOTO_FRAME = 0x81, OP_CONSTANTS = 0x88, OP_GOTO_LABEL = 0x8C,
 	OP_FUNCTION2 = 0x8E, OP_JUMP = 0x99, OP_FUNCTION = 0x9B, OP_IF = 0x9D, OP_GOTO_FRAME2 = 0x9F, OP_PUSH_STRING = 0xA1,
 	OP_PUSH_CONSTANT = 0xA2, OP_PUSH_CONSTANT16 = 0xA3, OP_PUSH_BYTE = 0xB5, OP_PUSH_SHORT = 0xB6, OP_PUSH_LONG = 0xB7,
 };
@@ -614,8 +616,45 @@ std::vector<Control> frameControls(const std::vector<uint8_t> &apt, const std::v
 		if (in.conditional)
 			continue;
 		Control c;
+		// a string the instruction pushes (a literal, or a constant by its index)
+		auto pushed = [&](const Instruction &p, std::string &out) {
+			if (p.op == OP_PUSH_STRING || p.op == OP_PUSH_STRING_GET_VARIABLE)
+			{
+				out = r.str(p.args[0]);
+				return true;
+			}
+			if (p.op == OP_PUSH_CONSTANT || p.op == OP_PUSH_CONSTANT16 || p.op == OP_PUSH_CONSTANT_GET_VARIABLE)
+				return constant(p.args[0], out);
+			return false;
+		};
 		switch (in.op)
 		{
+			case OP_SET_MEMBER:
+			case OP_SET_PROPERTY:
+			{
+				// (R7.6) child._visible = true / false; setProperty("child", 7, true / false)
+				if (i < 3)
+					continue;
+				const Instruction &t = code1[i - 3], &p = code1[i - 2], &v = code1[i - 1];
+				if (v.op != OP_PUSH_TRUE && v.op != OP_PUSH_FALSE)
+					continue;
+				std::string name, property;
+				if (in.op == OP_SET_MEMBER)
+				{
+					if ((t.op != OP_PUSH_STRING_GET_VARIABLE && t.op != OP_PUSH_CONSTANT_GET_VARIABLE) || !pushed(t, name)
+					    || !pushed(p, property) || property != "_visible")
+						continue;
+				}
+				else if (t.op == OP_PUSH_STRING_GET_VARIABLE || t.op == OP_PUSH_CONSTANT_GET_VARIABLE || !pushed(t, name)
+				         || p.op != OP_PUSH_BYTE || p.args[0] != 7)
+					continue;
+				if (name.empty() || name.find_first_of("./:") != std::string::npos)
+					continue;	// (itself, or further away: the scripts' business)
+				c.kind = Control::SET_VISIBLE;
+				c.label = name;
+				c.frame = v.op == OP_PUSH_TRUE ? 1 : 0;
+				break;
+			}
 			case OP_STOP:
 				c.kind = Control::STOP;
 				break;
