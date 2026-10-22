@@ -1,0 +1,62 @@
+# The player's commands as GameMessages (R7.5): what the interface sends (GameLogic/RA3Commands.h), carried out by the
+# logic a frame later, the same in a replay and on every machine of a network game. The three whole games
+# (game_allies, game_soviet, game_japan) and the scenarios for selling and repairing, production, stances, garrisons
+# and the players' powers also pass run with RA3_SCN_MESSAGES=1; this one uses the commands they do not: building and
+# making put on hold and going on again, a wall, the last unit queued cancelled, research cancelled. The set-up
+# (spawn, money) is done directly.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+faction: Soviet Allies
+messages: on
+0: anchor at 1520 1980
+0: money 10000
+0: spawn cy me SovietConstructionYard near start 0 300 facing 270
+0: spawn ay me AlliedConstructionYard near start 700 300 facing 270
+0: spawn bk me SovietBarracks near start -300 -150 facing 270
+# an Allied power plant (800; 10 s in the yard): held, going on again
+1: ay build AlliedPowerPlant
+3: expect money = 9200
+3: expect ay construct AlliedPowerPlant building
+60: ay hold AlliedPowerPlant
+62: expect ay construct AlliedPowerPlant held
+# (held 150 frames: ready 150 frames later than the 300 it takes)
+212: ay resume AlliedPowerPlant
+214: expect ay construct AlliedPowerPlant building
+440: expect ay construct AlliedPowerPlant building
+470: expect ay construct AlliedPowerPlant ready
+475: ay place ap AlliedPowerPlant near start 950 300 facing 270
+480: expect ap status UNDER_CONSTRUCTION
+# a wall piece (10; a Soviet yard's are ready at once) put down in a line of 8 (7 more paid)
+480: cy build SovietWallPiece
+483: expect cy construct SovietWallPiece ready
+483: expect money = 9190
+484: cy wall w1 SovietWallPiece near start -100 0 to near start 110 0
+487: expect objects SovietWallPiece = 8
+487: expect money = 9120
+487: expect w1 status UNDER_CONSTRUCTION
+# conscripts (100 each): three queued, the last cancelled; the first held, going on again (each message is carried
+# out on the next frame)
+490: bk produce SovietAntiInfantryInfantry 3
+491: bk cancelproduce SovietAntiInfantryInfantry
+491: expect bk queue = 3
+491: expect money = 8820
+492: bk hold SovietAntiInfantryInfantry
+492: expect bk queue = 2
+492: expect money = 8920
+495: expect bk making SovietAntiInfantryInfantry < 5
+700: expect bk making SovietAntiInfantryInfantry < 5
+700: expect objects SovietAntiInfantryInfantry = 0
+700: bk resume SovietAntiInfantryInfantry
+# (4 s and the door's 0.66 s each)
+1050: expect objects SovietAntiInfantryInfantry = 2
+1050: expect bk queue = 0
+# the security clearance (1500) researched, then cancelled: its money back
+1060: ay research RA3_Upgrade_AlliedTech2
+1062: expect ay queue = 1
+1062: expect money = 7420
+1100: ay cancelresearch RA3_Upgrade_AlliedTech2
+1102: expect ay queue = 0
+1102: expect money = 8920
+1102: expect ay notupgraded RA3_Upgrade_AlliedTech2
+1110: quit

@@ -56,6 +56,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/ObjectIter.h"
+#include "GameLogic/RA3Commands.h"
 //#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -498,6 +499,25 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		case GameMessage::MSG_ENABLE_RETALIATION_MODE:
 		{
 			onEnableRetaliationMode(msg);
+			break;
+		}
+		// OpenCNC (Red Alert 3, R7.5): Red Alert 3's commands
+		case GameMessage::MSG_RA3_CONSTRUCT:
+		case GameMessage::MSG_RA3_CANCEL_CONSTRUCT:
+		case GameMessage::MSG_RA3_PLACE:
+		case GameMessage::MSG_RA3_PLACE_LINE:
+		case GameMessage::MSG_RA3_HOLD:
+		case GameMessage::MSG_RA3_PRODUCE:
+		case GameMessage::MSG_RA3_CANCEL_PRODUCE:
+		case GameMessage::MSG_RA3_RESEARCH:
+		case GameMessage::MSG_RA3_CANCEL_RESEARCH:
+		case GameMessage::MSG_RA3_SELL:
+		case GameMessage::MSG_RA3_REPAIR:
+		case GameMessage::MSG_RA3_STANCE:
+		case GameMessage::MSG_RA3_POWER:
+		case GameMessage::MSG_RA3_RALLY:
+		{
+			RA3Commands::execute(msg, msgPlayer);
 			break;
 		}
 		case GameMessage::MSG_DO_WEAPON_AT_LOCATION:

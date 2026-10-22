@@ -1,6 +1,15 @@
 # 红警 3 测试工具
 
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
+  - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。
+    - 本地玩家的命令改为发 GameMessage，和界面发的一样（`GameLogic/RA3Commands.h`），逻辑在下一帧执行。涉及的命令：`build`、`place`、`wall`、`cancel`、`hold`、`resume`、`produce`、`cancelproduce`、`research`、`cancelresearch`、`sell`、`repair`、`rally`、`stance`、`ability`、`protocol`，以及下令 `move`、`attackmove`、`attack`、`stop`、`enter`、`evacuate`。
+    - `place` 和 `wall` 起的名字，等建筑出现后才对上。
+    - 逻辑拒绝的命令写进日志：`t=<帧> MSG_RA3_... <对象> refused: <原因>`。
+    - 其余命令（`spawn`、`money` 等布置）和对敌方的操作仍然直接执行。
+    - 时间卡得很紧的场景（某一帧下命令、下一帧就检查）在消息模式下会差一帧，这些场景只按直接模式跑。
+  - `commands.txt`（R7.5）：消息模式专用，测三局整局场景没用到的命令：建造和生产的暂停与继续、墙、取消最后一个排队的单位、取消研究。
+  - `cancelproduce <单位>`、`cancelresearch <升级>`（R7.5）：取消工厂队列里最后一个这种单位，或者取消研究，钱退回。
+- `replay.py <回放> [消息名前缀]`（R7.5）：列出回放里记下的命令，按种类和玩家计数；给了前缀时再逐条列出这些消息（帧、玩家、参数）。消息的名字和编号从 `MessageStream.h` 读出。
 - `-ra3luatest`（R7.1）：Lua 运行时和界面脚本的自测（`GameClient/RA3Lua.h`）。
   - 运行：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。
   - 内容：运行 `Data/Lua/tests/*.lua`，再做运行时自己的检查，完成后退出。

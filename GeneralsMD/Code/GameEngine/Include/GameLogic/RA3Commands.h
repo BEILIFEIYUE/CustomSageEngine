@@ -1,0 +1,92 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3Commands.h -- OpenCNC (Red Alert 3, R7.5): a player's commands in Red Alert 3 mode, as GameMessages.
+//
+// What a player does goes to the logic as a GameMessage (as Generals' control bar sends them): the interface posts it
+// on the message stream, the logic carries it out a frame later (in a network game when every player has it), and
+// replays keep it. Red Alert 3's own commands are new messages, added after Generals' (MessageStream.h:
+// MSG_RA3_CONSTRUCT ... MSG_RA3_RALLY): the construction yard's queue (build, cancel, put down, walls, hold), a
+// factory's units (make, cancel), research, sell, the repair switch, stances, powers (a unit's ability, a building's,
+// the player's spell book: Generals' MSG_DO_SPECIAL_POWER* take only Generals' kinds of powers), rally points
+// (Generals' MSG_SET_RALLY_POINT checks the way with a locomotor Red Alert 3 has not got). Each names the object it is
+// for, and is refused unless the sender controls it. The rest are Generals' own messages, which work as they are:
+// selecting (MSG_CREATE_SELECTED_GROUP) and the orders to what is selected (move, attack-move, attack, stop, evacuate,
+// enter), protocols (MSG_PURCHASE_SCIENCE).
+//
+// post* make those messages for the local player (the interface, the scenarios' message mode); not while a replay is
+// played back (it brings them). execute() carries out the new ones (GameLogic::logicMessageDispatcher); why one was
+// refused goes to the debug log and to setLog's function.
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/GameType.h"
+#include "Lib/BaseType.h"
+
+#include <vector>
+
+class GameMessage;
+class Object;
+class Player;
+class SpecialPowerTemplate;
+class ThingTemplate;
+class UpgradeTemplate;
+
+namespace RA3Commands
+{
+
+/// (the logic) carries out a MSG_RA3_* message from a player; FALSE if it was refused
+Bool execute(GameMessage *msg, Player *player);
+/// where refusals are told too (the scenarios' log); nullptr: the debug log only
+void setLog(void (*log)(const char *text));
+
+// --- Red Alert 3's commands (the local player's) ---
+void postConstruct(const Object *yard, const ThingTemplate *what);
+void postCancelConstruct(const Object *yard, const ThingTemplate *what);
+void postPlace(const Object *yard, const ThingTemplate *what, const Coord3D &where, Real angle);
+void postPlaceLine(const Object *yard, const ThingTemplate *what, const Coord3D &from, const Coord3D &to);
+/// building it (a construction yard) or making it (a factory: a unit or an upgrade) on hold, or going on
+void postHold(const Object *o, const ThingTemplate *what, const UpgradeTemplate *upgrade, Bool onHold);
+void postProduce(const Object *factory, const ThingTemplate *what, Int count);
+void postCancelProduce(const Object *factory, const ThingTemplate *what);
+void postResearch(const Object *building, const UpgradeTemplate *upgrade);
+void postCancelResearch(const Object *building, const UpgradeTemplate *upgrade);
+void postSell(const Object *building);
+void postRepair(const Object *building);
+/// AIUpdateInterface::RA3Stance
+void postStance(const std::vector<const Object *> &objects, Int stance);
+
+/// a power (a unit's ability, a building's, the spell book's) from that object: at a place, at an object, or neither;
+/// angle: the way it goes (INVALID_ANGLE: none)
+void postPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle);
+void postRallyPoint(const Object *building, const Coord3D &where);
+
+// --- Generals' messages, as the control bar sends them ---
+/// what the following orders are for (a new selection)
+void postSelect(const std::vector<const Object *> &objects);
+void postMoveTo(const Coord3D &where);
+void postAttackMoveTo(const Coord3D &where);
+void postAttack(const Object *target);
+void postStop();
+void postEvacuate();
+void postEnter(const Object *into);
+void postPurchaseProtocol(Int science);
+
+} // namespace RA3Commands

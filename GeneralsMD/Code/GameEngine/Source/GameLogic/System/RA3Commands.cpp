@@ -1,0 +1,543 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3Commands.cpp -- OpenCNC (Red Alert 3, R7.5): see RA3Commands.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameLogic/RA3Commands.h"
+
+#include "Common/BuildAssistant.h"
+#include "Common/MessageStream.h"
+#include "Common/Player.h"
+#include "Common/Recorder.h"
+#include "Common/Science.h"
+#include "Common/SpecialPower.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
+
+#include <cstdio>
+
+namespace
+{
+
+void (*g_log)(const char *text) = nullptr;
+
+/// a command not carried out, and why
+void refused(const GameMessage *msg, const char *what, const char *why)
+{
+	char text[256];
+	snprintf(text, sizeof(text), "%s %s refused: %s", msg->getCommandAsString(), what, why);
+	DEBUG_LOG(("RA3Commands: %s", text));
+	if (g_log)
+		g_log(text);
+}
+
+/// the object an argument names, if the player controls it and it is alive
+Object *ownObject(GameMessage *msg, Int index, Player *player)
+{
+	Object *o = TheGameLogic->findObjectByID(msg->getArgument(index)->objectID);
+	return o && !o->isEffectivelyDead() && o->getControllingPlayer() == player ? o : nullptr;
+}
+
+const ThingTemplate *templateArg(GameMessage *msg, Int index)
+{
+	const Int id = msg->getArgument(index)->integer;
+	return id ? TheThingFactory->findByTemplateID(static_cast<UnsignedShort>(id)) : nullptr;
+}
+
+const UpgradeTemplate *upgradeArg(GameMessage *msg, Int index)
+{
+	const Int key = msg->getArgument(index)->integer;
+	return key ? TheUpgradeCenter->findUpgradeByKey(static_cast<NameKeyType>(key)) : nullptr;
+}
+
+const char *nameOf(const ThingTemplate *t)
+{
+	return t ? t->getName().str() : "?";
+}
+
+GameMessage *post(GameMessage::Type type)
+{
+	// (a replay being played back brings the player's commands itself)
+	if (!TheMessageStream || (TheRecorder && TheRecorder->isPlaybackMode()))
+		return nullptr;
+	return TheMessageStream->appendMessage(type);
+}
+
+ObjectID idOf(const Object *o)
+{
+	return o ? o->getID() : INVALID_ID;
+}
+
+Int templateIdOf(const ThingTemplate *t)
+{
+	return t ? static_cast<Int>(t->getTemplateID()) : 0;
+}
+
+Int upgradeKeyOf(const UpgradeTemplate *u)
+{
+	return u ? static_cast<Int>(u->getUpgradeNameKey()) : 0;
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3Commands::setLog(void (*log)(const char *text))
+{
+	g_log = log;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Commands::execute(GameMessage *msg, Player *player)
+{
+	static const Int ARGUMENTS[] = {
+		2,	// MSG_RA3_CONSTRUCT
+		2,	// MSG_RA3_CANCEL_CONSTRUCT
+		4,	// MSG_RA3_PLACE
+		4,	// MSG_RA3_PLACE_LINE
+		4,	// MSG_RA3_HOLD
+		3,	// MSG_RA3_PRODUCE
+		2,	// MSG_RA3_CANCEL_PRODUCE
+		2,	// MSG_RA3_RESEARCH
+		2,	// MSG_RA3_CANCEL_RESEARCH
+		1,	// MSG_RA3_SELL
+		1,	// MSG_RA3_REPAIR
+		1,	// MSG_RA3_STANCE
+		6,	// MSG_RA3_POWER
+		2,	// MSG_RA3_RALLY
+	};
+	const Int type = static_cast<Int>(msg->getType());
+	if (!player || type < GameMessage::MSG_RA3_CONSTRUCT || type > GameMessage::MSG_RA3_RALLY)
+		return FALSE;
+	if (msg->getArgumentCount() < ARGUMENTS[type - GameMessage::MSG_RA3_CONSTRUCT])
+	{
+		refused(msg, "", "too few arguments");
+		return FALSE;
+	}
+	if (msg->getType() == GameMessage::MSG_RA3_STANCE)
+	{
+		const Int stance = msg->getArgument(0)->integer;
+		Int set = 0;
+		for (Int i = 1; i < msg->getArgumentCount(); ++i)
+		{
+			Object *o = ownObject(msg, i, player);
+			if (!o)
+				continue;
+			RA3StancesBehavior *sb = RA3StancesBehavior::of(o);
+			if (sb ? sb->setStance(stance) : (o->getAI() != nullptr))
+			{
+				if (!sb)
+					o->getAI()->setRA3Stance(stance);
+				++set;
+			}
+		}
+		if (!set)
+			refused(msg, "", "none of them can take that stance");
+		return set > 0;
+	}
+
+	Object *o = ownObject(msg, 0, player);
+	if (!o)
+	{
+		refused(msg, "", "not an object of the player's");
+		return FALSE;
+	}
+	const char *why = nullptr;
+	const char *what = "";
+	AsciiString powerName;	// (what points into it)
+	switch (msg->getType())
+	{
+		case GameMessage::MSG_RA3_CONSTRUCT:
+		case GameMessage::MSG_RA3_CANCEL_CONSTRUCT:
+		{
+			const ThingTemplate *t = templateArg(msg, 1);
+			RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+			what = nameOf(t);
+			why = !cq ? "not a construction yard" : !t ? "no such object"
+			    : msg->getType() == GameMessage::MSG_RA3_CONSTRUCT ? cq->start(t) : cq->cancel(t);
+			break;
+		}
+		case GameMessage::MSG_RA3_PLACE:
+		{
+			const ThingTemplate *t = templateArg(msg, 1);
+			RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+			Coord3D at = msg->getArgument(2)->location;
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			Object *placed = nullptr;
+			what = nameOf(t);
+			why = !cq ? "not a construction yard" : !t ? "no such object" : cq->place(t, at, msg->getArgument(3)->real, &placed);
+			break;
+		}
+		case GameMessage::MSG_RA3_PLACE_LINE:
+		{
+			const ThingTemplate *t = templateArg(msg, 1);
+			RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+			Coord3D from = msg->getArgument(2)->location;
+			Coord3D to = msg->getArgument(3)->location;
+			from.z = TheTerrainLogic->getGroundHeight(from.x, from.y);
+			to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+			Object *first = nullptr;
+			Int count = 0;
+			what = nameOf(t);
+			why = !cq ? "not a construction yard" : !t ? "no such object" : cq->placeLine(t, from, to, &first, &count);
+			break;
+		}
+		case GameMessage::MSG_RA3_HOLD:
+		{
+			const ThingTemplate *t = templateArg(msg, 1);
+			const UpgradeTemplate *u = upgradeArg(msg, 2);
+			const Bool onHold = msg->getArgument(3)->boolean;
+			RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			what = t ? nameOf(t) : u ? u->getUpgradeName().str() : "?";
+			why = !t && !u ? "no such object or upgrade"
+			    : cq && t && cq->stateOf(t) != RA3ConstructionQueue::NONE ? cq->hold(t, onHold)
+			    : pu ? pu->ra3Hold(t, u, onHold) : "it makes nothing";
+			break;
+		}
+		case GameMessage::MSG_RA3_PRODUCE:
+		{
+			// as the unit's button: what its command set makes, the prerequisites, the money, the queue (asked for when
+			// it is full anyway: the factory says so)
+			const ThingTemplate *t = templateArg(msg, 1);
+			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const Int count = msg->getArgument(2)->integer;
+			what = nameOf(t);
+			if (!t || !pu)
+			{
+				why = !t ? "no such object" : "not a factory";
+				break;
+			}
+			for (Int k = 0; k < count && k < 99; ++k)
+			{
+				const CanMakeType can = TheBuildAssistant->canMakeUnit(o, t);
+				if (can != CANMAKE_OK)
+				{
+					static const char *const CAN[] = {"ok", "no command or prerequisite", "no money", "factory disabled",
+					                                  "queue full", "no parking place", "as many as allowed"};
+					why = static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot";
+					if (can == CANMAKE_QUEUE_FULL)
+						pu->queueCreateUnit(t, pu->requestUniqueUnitID());
+					break;
+				}
+				pu->queueCreateUnit(t, pu->requestUniqueUnitID());
+			}
+			break;
+		}
+		case GameMessage::MSG_RA3_CANCEL_PRODUCE:
+		{
+			// the last of them queued
+			const ThingTemplate *t = templateArg(msg, 1);
+			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const ProductionEntry *last = nullptr;
+			if (pu && t)
+				for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
+					if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject() == t)
+						last = e;
+			what = nameOf(t);
+			why = !pu ? "not a factory" : !t ? "no such object" : !last ? "none of them queued"
+			    : pu->cancelUnitCreate(last->getProductionID()) ? nullptr : "it cannot";
+			break;
+		}
+		case GameMessage::MSG_RA3_RESEARCH:
+		{
+			// as the upgrade's button: in its command set, the money, not had yet; a construction yard: its main queue
+			// free
+			const UpgradeTemplate *u = upgradeArg(msg, 1);
+			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+			what = u ? u->getUpgradeName().str() : "?";
+			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it"
+			    : u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
+			    : cq && cq->mainBusy() ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
+			break;
+		}
+		case GameMessage::MSG_RA3_CANCEL_RESEARCH:
+		{
+			const UpgradeTemplate *u = upgradeArg(msg, 1);
+			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			what = u ? u->getUpgradeName().str() : "?";
+			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : pu->cancelUpgrade(u) ? nullptr : "not being researched";
+			break;
+		}
+		case GameMessage::MSG_RA3_SELL:
+			what = nameOf(o->getTemplate());
+			if (!o->isKindOf(KINDOF_STRUCTURE))
+				why = "not a building";
+			else
+				TheBuildAssistant->sellObject(o);
+			break;
+		case GameMessage::MSG_RA3_REPAIR:
+		{
+			RA3RepairUpdate *ru = RA3RepairUpdate::of(o);
+			what = nameOf(o->getTemplate());
+			why = !ru ? "it cannot repair itself" : ru->toggle();
+			break;
+		}
+		case GameMessage::MSG_RA3_POWER:
+		{
+			// as its button: the protocol it needs bought, the power ready (Generals' MSG_DO_SPECIAL_POWER* take only
+			// Generals' kinds of powers)
+			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplateByID(
+				static_cast<UnsignedInt>(msg->getArgument(1)->integer));
+			const Int mode = msg->getArgument(2)->integer;
+			Coord3D at = msg->getArgument(3)->location;
+			Object *target = mode == 2 ? TheGameLogic->findObjectByID(msg->getArgument(4)->objectID) : nullptr;
+			const Real angle = msg->getArgument(5)->real;
+			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			if (sp)
+				powerName = sp->getName();
+			what = sp ? powerName.str() : "?";
+			why = !sp ? "no such power" : !spm ? "it has not got it"
+			    : sp->getRequiredScience() != SCIENCE_INVALID && !player->hasScience(sp->getRequiredScience()) ? "its protocol not bought"
+			    : !spm->isReady() ? "not ready" : mode == 2 && (!target || target->isEffectivelyDead()) ? "no such target" : nullptr;
+			if (!why)
+			{
+				if (mode == 1)
+				{
+					at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+					spm->doSpecialPowerAtLocation(&at, angle, 0);
+				}
+				else if (mode == 2)
+					spm->doSpecialPowerAtObject(target, 0);
+				else
+					spm->doSpecialPower(0);
+			}
+			break;
+		}
+		case GameMessage::MSG_RA3_RALLY:
+		{
+			// (Generals' MSG_SET_RALLY_POINT checks the way with a locomotor Red Alert 3 has not got)
+			ExitInterface *exit = o->getObjectExitInterface();
+			Coord3D at = msg->getArgument(1)->location;
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			what = nameOf(o->getTemplate());
+			if (!exit)
+				why = "it has no exit";
+			else
+				exit->setRallyPoint(&at);
+			break;
+		}
+		default:
+			why = "unknown";
+			break;
+	}
+	if (why)
+		refused(msg, what, why);
+	return why == nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Commands::postConstruct(const Object *yard, const ThingTemplate *what)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_CONSTRUCT))
+	{
+		m->appendObjectIDArgument(idOf(yard));
+		m->appendIntegerArgument(templateIdOf(what));
+	}
+}
+
+void RA3Commands::postCancelConstruct(const Object *yard, const ThingTemplate *what)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_CANCEL_CONSTRUCT))
+	{
+		m->appendObjectIDArgument(idOf(yard));
+		m->appendIntegerArgument(templateIdOf(what));
+	}
+}
+
+void RA3Commands::postPlace(const Object *yard, const ThingTemplate *what, const Coord3D &where, Real angle)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_PLACE))
+	{
+		m->appendObjectIDArgument(idOf(yard));
+		m->appendIntegerArgument(templateIdOf(what));
+		m->appendLocationArgument(where);
+		m->appendRealArgument(angle);
+	}
+}
+
+void RA3Commands::postPlaceLine(const Object *yard, const ThingTemplate *what, const Coord3D &from, const Coord3D &to)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_PLACE_LINE))
+	{
+		m->appendObjectIDArgument(idOf(yard));
+		m->appendIntegerArgument(templateIdOf(what));
+		m->appendLocationArgument(from);
+		m->appendLocationArgument(to);
+	}
+}
+
+void RA3Commands::postHold(const Object *o, const ThingTemplate *what, const UpgradeTemplate *upgrade, Bool onHold)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_HOLD))
+	{
+		m->appendObjectIDArgument(idOf(o));
+		m->appendIntegerArgument(templateIdOf(what));
+		m->appendIntegerArgument(upgradeKeyOf(upgrade));
+		m->appendBooleanArgument(onHold);
+	}
+}
+
+void RA3Commands::postProduce(const Object *factory, const ThingTemplate *what, Int count)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_PRODUCE))
+	{
+		m->appendObjectIDArgument(idOf(factory));
+		m->appendIntegerArgument(templateIdOf(what));
+		m->appendIntegerArgument(count);
+	}
+}
+
+void RA3Commands::postCancelProduce(const Object *factory, const ThingTemplate *what)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_CANCEL_PRODUCE))
+	{
+		m->appendObjectIDArgument(idOf(factory));
+		m->appendIntegerArgument(templateIdOf(what));
+	}
+}
+
+void RA3Commands::postResearch(const Object *building, const UpgradeTemplate *upgrade)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_RESEARCH))
+	{
+		m->appendObjectIDArgument(idOf(building));
+		m->appendIntegerArgument(upgradeKeyOf(upgrade));
+	}
+}
+
+void RA3Commands::postCancelResearch(const Object *building, const UpgradeTemplate *upgrade)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_CANCEL_RESEARCH))
+	{
+		m->appendObjectIDArgument(idOf(building));
+		m->appendIntegerArgument(upgradeKeyOf(upgrade));
+	}
+}
+
+void RA3Commands::postSell(const Object *building)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_SELL))
+		m->appendObjectIDArgument(idOf(building));
+}
+
+void RA3Commands::postRepair(const Object *building)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_REPAIR))
+		m->appendObjectIDArgument(idOf(building));
+}
+
+void RA3Commands::postStance(const std::vector<const Object *> &objects, Int stance)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_STANCE))
+	{
+		m->appendIntegerArgument(stance);
+		for (const Object *o : objects)
+			m->appendObjectIDArgument(idOf(o));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3Commands::postSelect(const std::vector<const Object *> &objects)
+{
+	if (GameMessage *m = post(GameMessage::MSG_CREATE_SELECTED_GROUP))
+	{
+		m->appendBooleanArgument(TRUE);	// a new selection
+		for (const Object *o : objects)
+			m->appendObjectIDArgument(idOf(o));
+	}
+}
+
+void RA3Commands::postMoveTo(const Coord3D &where)
+{
+	if (GameMessage *m = post(GameMessage::MSG_DO_MOVETO))
+		m->appendLocationArgument(where);
+}
+
+void RA3Commands::postAttackMoveTo(const Coord3D &where)
+{
+	if (GameMessage *m = post(GameMessage::MSG_DO_ATTACKMOVETO))
+		m->appendLocationArgument(where);
+}
+
+void RA3Commands::postAttack(const Object *target)
+{
+	if (GameMessage *m = post(GameMessage::MSG_DO_ATTACK_OBJECT))
+		m->appendObjectIDArgument(idOf(target));
+}
+
+void RA3Commands::postStop()
+{
+	post(GameMessage::MSG_DO_STOP);
+}
+
+void RA3Commands::postEvacuate()
+{
+	post(GameMessage::MSG_EVACUATE);
+}
+
+void RA3Commands::postEnter(const Object *into)
+{
+	if (GameMessage *m = post(GameMessage::MSG_ENTER))
+	{
+		m->appendObjectIDArgument(INVALID_ID);	// (what is selected)
+		m->appendObjectIDArgument(idOf(into));
+	}
+}
+
+void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
+                            Real angle)
+{
+	if (!power)
+		return;
+	if (GameMessage *m = post(GameMessage::MSG_RA3_POWER))
+	{
+		const Coord3D none = {0, 0, 0};
+		m->appendObjectIDArgument(idOf(source));
+		m->appendIntegerArgument(static_cast<Int>(power->getID()));
+		m->appendIntegerArgument(at ? 1 : target ? 2 : 0);
+		m->appendLocationArgument(at ? *at : none);
+		m->appendObjectIDArgument(idOf(target));
+		m->appendRealArgument(angle);
+	}
+}
+
+void RA3Commands::postPurchaseProtocol(Int science)
+{
+	if (GameMessage *m = post(GameMessage::MSG_PURCHASE_SCIENCE))
+		m->appendIntegerArgument(science);
+}
+
+void RA3Commands::postRallyPoint(const Object *building, const Coord3D &where)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_RALLY))
+	{
+		m->appendObjectIDArgument(idOf(building));
+		m->appendLocationArgument(where);
+	}
+}

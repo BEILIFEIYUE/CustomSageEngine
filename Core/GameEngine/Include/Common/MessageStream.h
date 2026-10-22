@@ -605,6 +605,23 @@ public:
 		MSG_SET_MINE_CLEARING_DETAIL,								///< CRC from the logic passed around in a network game :)
 		MSG_ENABLE_RETALIATION_MODE,								///< Turn retaliation mode on or off.
 
+		// OpenCNC (Red Alert 3, R7.5): Red Alert 3's commands (GameLogic/RA3Commands.h). Each names the object it is for
+		// (the sender must control it); added at the end, so the numbers of the messages above stay as replays have them.
+		MSG_RA3_CONSTRUCT,													///< (yard, building templateID) a construction yard starts building it
+		MSG_RA3_CANCEL_CONSTRUCT,										///< (yard, building templateID) stops building it, its money back
+		MSG_RA3_PLACE,															///< (yard, building templateID, location, Real angle) puts the built one down
+		MSG_RA3_PLACE_LINE,													///< (yard, wall templateID, location from, location to) a wall
+		MSG_RA3_HOLD,																///< (object, templateID or 0, upgrade name key or 0, Bool on hold) building or making it on hold, or going on
+		MSG_RA3_PRODUCE,														///< (factory, unit templateID, Int count) makes them, as its button
+		MSG_RA3_CANCEL_PRODUCE,											///< (factory, unit templateID) the last of them queued
+		MSG_RA3_RESEARCH,														///< (building, upgrade name key) researches it, as its button
+		MSG_RA3_CANCEL_RESEARCH,										///< (building, upgrade name key)
+		MSG_RA3_SELL,																///< (building) sells it
+		MSG_RA3_REPAIR,															///< (building) the repair switch
+		MSG_RA3_STANCE,															///< (Int stance, object, object, ...) AIUpdateInterface::RA3Stance
+		MSG_RA3_POWER,															///< (source, Int special power ID, Int 0 none / 1 at the location / 2 at the object, location, object, Real angle) a unit's ability, a building's, the spell book's
+		MSG_RA3_RALLY,															///< (building, location) where what it makes goes
+
 		MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900,		///< network messages that exist only in debug/internal builds. all grouped separately.
 
 #if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)

@@ -87,6 +87,7 @@
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3WeaponSounds.h"
+#include "GameLogic/RA3Commands.h"
 #include "Common/GameEngine.h"
 #include "GameNetwork/GameInfo.h"
 
@@ -343,6 +344,13 @@ void report(UnsignedInt frame)
 // A text file, one command per line ('#' starts a comment):
 //   <frame>: <command>        at that logic frame (counted from the scenario's start, frame 0)
 //   every <n>: <command>      every n frames
+//   faction: <mine> [<enemy>]  (R6.7) the skirmish's factions
+//   messages: on               (R7.5; or RA3_SCN_MESSAGES=1) the local player's commands (build, place, wall, cancel,
+//                              hold, resume, produce, research, sell, repair, rally, stance, ability, protocol, and the
+//                              orders move, attackmove, attack, stop, enter, evacuate) go to the logic as GameMessages,
+//                              as the interface sends them (GameLogic/RA3Commands.h), and are carried out a frame
+//                              later; what place and wall name is named once it is there. The rest, and what is done
+//                              to the enemy, stay direct (a test's set-up).
 // Commands:
 //   spawn <unit> me|enemy|neutral <GameObject or engine template> <where> [facing <degrees>]
 //   <unit> move <where>                 <unit> attack <unit2>
@@ -452,6 +460,17 @@ struct Scenario
 	Coord3D anchor = {0, 0, 0};
 	unsigned passed = 0, failed = 0;
 	std::vector<std::string> factions;   // (R6.7) "faction: <mine> [<enemy>]" (Allies, Soviet, Japan): else random
+	// (R7.5) "messages: on" (or RA3_SCN_MESSAGES=1): the local player's commands go to the logic as GameMessages
+	// (GameLogic/RA3Commands.h), as the interface sends them, and are carried out a frame later
+	bool messages = false;
+	struct Pending
+	{
+		std::string name;
+		const ThingTemplate *what = nullptr;
+		Coord3D at = {0, 0, 0};
+		UnsignedInt posted = 0;
+	};
+	std::vector<Pending> pendingNames;   // (R7.5) placed by a message: named once they are there
 };
 Scenario g_scn;
 
@@ -697,6 +716,12 @@ std::vector<std::string> splitWords(const std::string &s)
 	return out;
 }
 
+/// (R7.5) a command message the logic refused
+void commandRefused(const char *text)
+{
+	scn("t=%u %s", TheGameLogic && g_scn.started ? TheGameLogic->getFrame() - g_scn.start : 0u, text);
+}
+
 bool loadScenario(const char *path)
 {
 	FILE *f = fopen(path, "rb");
@@ -730,6 +755,13 @@ bool loadScenario(const char *path)
 			g_scn.factions = splitWords(s.substr(colon + 1));
 			continue;
 		}
+		// (R7.5) "messages: on": the player's commands as GameMessages
+		if (head.size() == 1 && head[0] == "messages")
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			g_scn.messages = !v.empty() && v[0] == "on";
+			continue;
+		}
 		if (head.size() == 2 && head[0] == "every")
 			c.every = (UnsignedInt)atoi(head[1].c_str());
 		else if (head.size() == 1)
@@ -744,7 +776,11 @@ bool loadScenario(const char *path)
 			g_scn.commands.push_back(c);
 	}
 	fclose(f);
-	scn("%s: %u commands", path, (unsigned)g_scn.commands.size());
+	if (const char *m = getenv("RA3_SCN_MESSAGES"))
+		g_scn.messages = m[0] == '1';
+	scn("%s: %u commands%s", path, (unsigned)g_scn.commands.size(), g_scn.messages ? " (the player's as GameMessages)" : "");
+	if (g_scn.messages)
+		RA3Commands::setLog(&commandRefused);
 	return true;
 }
 
@@ -1149,6 +1185,214 @@ void reportMeasure(const std::string &name, UnsignedInt t)
 	fprintf(stderr, "[ra3measure] %s%s\n", line, slots.c_str());
 	fflush(stderr);
 	scn("t=%u measured %s", t, name.c_str());
+}
+
+/// (R7.5) the scenario's message mode: an order to the local player's objects, as GameMessages (RA3Commands); false
+/// when it is not one of the player's commands (a test's cheat: done directly)
+bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> &who)
+{
+	const std::vector<std::string> &w = c.words;
+	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	for (Object *o : who)
+		if (o->getControllingPlayer() != me)
+			return false;
+	const std::string &verb = w[1];
+	std::vector<const Object *> objects(who.begin(), who.end());
+	const ThingTemplate *what = w.size() >= 3 ? TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE) : nullptr;
+	if (verb == "ability" && w.size() >= 3)
+	{
+		const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
+		if (!sp)
+		{
+			scn("t=%u line %d: no ability %s", t, c.line, w[2].c_str());
+			return true;
+		}
+		size_t k = 3;
+		Coord3D at;
+		Object *target = nullptr;
+		Real angle = INVALID_ANGLE;
+		const bool place = w.size() >= 4 && (w[3] == "at" || w[3] == "near") && parseWhere(w, k, at);
+		if (place)
+		{
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			if (k + 1 < w.size() && w[k] == "facing")
+				angle = (Real)atof(w[k + 1].c_str()) * PI / 180.0f;
+		}
+		else if (w.size() >= 4)
+			target = unitByName(w[3]);
+		for (Object *o : who)
+			RA3Commands::postPower(o, sp, place ? &at : nullptr, target, angle);
+	}
+	else if (verb == "produce" && w.size() >= 3)
+	{
+		for (Object *o : who)
+			RA3Commands::postProduce(o, what, w.size() >= 4 ? atoi(w[3].c_str()) : 1);
+	}
+	else if (verb == "build" && w.size() >= 3)
+	{
+		for (Object *o : who)
+			RA3Commands::postConstruct(o, what);
+	}
+	else if (verb == "cancel" && w.size() >= 3)
+	{
+		for (Object *o : who)
+			RA3Commands::postCancelConstruct(o, what);
+	}
+	else if ((verb == "hold" || verb == "resume") && w.size() >= 3)
+	{
+		const UpgradeTemplate *u = what ? nullptr : TheUpgradeCenter->findUpgrade(w[2].c_str());
+		for (Object *o : who)
+			RA3Commands::postHold(o, what, u, verb == "hold");
+	}
+	else if (verb == "research" && w.size() >= 3)
+	{
+		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
+		for (Object *o : who)
+			RA3Commands::postResearch(o, u);
+	}
+	else if (verb == "cancelresearch" && w.size() >= 3)
+	{
+		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
+		for (Object *o : who)
+			RA3Commands::postCancelResearch(o, u);
+	}
+	else if (verb == "cancelproduce" && w.size() >= 3)
+	{
+		for (Object *o : who)
+			RA3Commands::postCancelProduce(o, what);
+	}
+	else if (verb == "sell")
+	{
+		for (Object *o : who)
+			RA3Commands::postSell(o);
+	}
+	else if (verb == "repair")
+	{
+		for (Object *o : who)
+			RA3Commands::postRepair(o);
+	}
+	else if ((verb == "place" || verb == "wall") && w.size() >= 6)
+	{
+		// <yard> place <name> <building> <where> [facing <degrees>]; <yard> wall <name> <piece> <where> to <where>: the
+		// name is given once the building is there
+		size_t k = 4;
+		Coord3D at, to;
+		const ThingTemplate *building = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+		if (!building || !parseWhere(w, k, at))
+		{
+			scn("t=%u line %d: %s: no such object or no place", t, c.line, verb.c_str());
+			return true;
+		}
+		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+		if (verb == "wall")
+		{
+			if (!(k < w.size() && w[k] == "to" && parseWhere(w, ++k, to)))
+			{
+				scn("t=%u line %d: wall: no line", t, c.line);
+				return true;
+			}
+			to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+			RA3Commands::postPlaceLine(who[0], building, at, to);
+		}
+		else
+		{
+			Real angle = 0;
+			if (k + 1 < w.size() && w[k] == "facing")
+				angle = (Real)atof(w[k + 1].c_str()) * PI / 180;
+			RA3Commands::postPlace(who[0], building, at, angle);
+		}
+		Scenario::Pending p;
+		p.name = w[2];
+		p.what = building;
+		p.at = at;
+		p.posted = t;
+		g_scn.pendingNames.push_back(p);
+	}
+	else if (verb == "rally" && w.size() >= 4)
+	{
+		size_t k = 2;
+		Coord3D at;
+		if (!parseWhere(w, k, at))
+			return false;
+		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+		for (Object *o : who)
+			RA3Commands::postRallyPoint(o, at);
+	}
+	else if (verb == "stance" && w.size() >= 3)
+		RA3Commands::postStance(objects, AIUpdateInterface::ra3StanceByName(w[2].c_str()));
+	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "move" || verb == "attackmove")
+	{
+		// orders to what is selected: the selection first
+		Coord3D pos;
+		size_t k = 2;
+		Object *target = w.size() >= 3 ? unitByName(w[2]) : nullptr;
+		const bool place = (verb == "move" || verb == "attackmove") && parseWhere(w, k, pos);
+		if ((verb == "move" || verb == "attackmove") && !place)
+			return false;
+		if ((verb == "enter" || verb == "attack") && !target)
+		{
+			scn("t=%u line %d: %s: no such unit", t, c.line, verb.c_str());
+			return true;
+		}
+		RA3Commands::postSelect(objects);
+		if (place)
+		{
+			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			if (verb == "move")
+				RA3Commands::postMoveTo(pos);
+			else
+				RA3Commands::postAttackMoveTo(pos);
+		}
+		else if (verb == "stop")
+			RA3Commands::postStop();
+		else if (verb == "evacuate")
+			RA3Commands::postEvacuate();
+		else if (verb == "enter")
+			RA3Commands::postEnter(target);
+		else
+			RA3Commands::postAttack(target);
+	}
+	else
+		return false;
+	scn("t=%u %s %s (message)", t, w[0].c_str(), verb.c_str());
+	return true;
+}
+
+/// (R7.5) the objects placed by messages: named once they are there (the newest of that kind near where it was put)
+void namePlaced(UnsignedInt t)
+{
+	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	for (size_t i = 0; i < g_scn.pendingNames.size();)
+	{
+		const Scenario::Pending &p = g_scn.pendingNames[i];
+		Object *found = nullptr;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->getTemplate() != p.what || o->getControllingPlayer() != me || o->isEffectivelyDead())
+				continue;
+			const Real dx = o->getPosition()->x - p.at.x, dy = o->getPosition()->y - p.at.y;
+			if (dx * dx + dy * dy > 30.0f * 30.0f)
+				continue;
+			if (!found || o->getID() > found->getID())
+				found = o;
+		}
+		if (found)
+		{
+			g_scn.units[p.name] = found->getID();
+			g_scn.kinds[p.name] = found->getTemplate();
+			g_scn.mine[p.name] = TRUE;
+			scn("t=%u placed %s = %s (id %u) at %.1f %.1f", t, p.name.c_str(), p.what->getName().str(),
+			    (unsigned)found->getID(), found->getPosition()->x, found->getPosition()->y);
+			g_scn.pendingNames.erase(g_scn.pendingNames.begin() + i);
+		}
+		else if (t > p.posted + 30)
+		{
+			scn("t=%u %s was not put down", t, p.name.c_str());
+			g_scn.pendingNames.erase(g_scn.pendingNames.begin() + i);
+		}
+		else
+			++i;
+	}
 }
 
 void runCommand(const ScnCommand &c, UnsignedInt t)
@@ -1587,6 +1831,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const ScienceType st = TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()));
 			if (st == SCIENCE_INVALID)
 				scn("t=%u line %d: no protocol %s", t, c.line, name.c_str());
+			else if (g_scn.messages && p == me)
+			{
+				// (R7.5) as the protocol's button
+				RA3Commands::postPurchaseProtocol((Int)st);
+				scn("t=%u protocol %s (message)", t, name.c_str());
+			}
 			else if (!p->isCapableOfPurchasingScience(st))
 				scn("t=%u line %d: %s cannot be bought (%d points, rank %d)", t, c.line, name.c_str(), p->getSciencePurchasePoints(),
 				    p->getRankLevel());
@@ -2266,6 +2516,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			scn("t=%u line %d: %s: no such unit", t, c.line, w[0].c_str());
 			return;
 		}
+		if (g_scn.messages && postOrders(c, t, who))
+			return;
 		size_t i = 2;
 		Coord3D pos;
 		for (Object *o : who)
@@ -2458,6 +2710,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					scn("t=%u line %d: %s cannot research %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
 				else
 					scn("t=%u %s research %s", t, w[0].c_str(), w[2].c_str());
+				continue;
+			}
+			if (w[1] == "cancelresearch" && w.size() >= 3)
+			{
+				// (R7.5) <building> cancelresearch <RA3_Upgrade>: stops researching it, its money back
+				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
+				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+				if (!u || !pu || !pu->cancelUpgrade(u))
+					scn("t=%u line %d: %s cannot cancel %s", t, c.line, w[0].c_str(), w[2].c_str());
+				continue;
+			}
+			if (w[1] == "cancelproduce" && w.size() >= 3)
+			{
+				// (R7.5) <factory> cancelproduce <unit>: the last of them in its queue, its money back
+				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+				const ProductionEntry *last = nullptr;
+				for (const ProductionEntry *e = pu && what ? pu->firstProduction() : nullptr; e; e = pu->nextProduction(e))
+					if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject() == what)
+						last = e;
+				if (!last || !pu->cancelUnitCreate(last->getProductionID()))
+					scn("t=%u line %d: %s cannot cancel %s", t, c.line, w[0].c_str(), w[2].c_str());
 				continue;
 			}
 			if (w[1] == "sell")
@@ -2719,6 +2993,8 @@ void updateScenario()
 	}
 	const UnsignedInt t = frame - g_scn.start;
 	g_scnNow = t;
+	if (!g_scn.pendingNames.empty())
+		namePlaced(t);
 	for (const ScnCommand &c : g_scn.commands)
 	{
 		if (g_scn.finished)
