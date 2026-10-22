@@ -58,7 +58,7 @@ OPS = {
     0x49: ('equals', ''), 0x4A: ('toNumber', ''), 0x4B: ('toString', ''), 0x4C: ('dup', ''), 0x4D: ('swap', ''),
     0x4E: ('getMember', ''), 0x4F: ('setMember', ''), 0x50: ('increment', ''), 0x51: ('decrement', ''),
     0x52: ('callMethod', ''), 0x53: ('newMethod', ''), 0x54: ('instanceOf', ''), 0x55: ('enumerateValue', ''),
-    0x59: ('pushzero', ''), 0x5A: ('pushone', ''), 0x5B: ('callfp', ''), 0x5D: ('callmp', ''), 0x5E: ('callmsv', ''),
+    0x58: ('op58', ''), 0x59: ('pushzero', ''), 0x5A: ('pushone', ''), 0x5B: ('callfp', ''), 0x5D: ('callmp', ''), 0x5E: ('callmsv', ''),
     0x60: ('bitwiseAnd', ''), 0x61: ('bitwiseOr', ''), 0x62: ('bitwiseXor', ''), 0x63: ('shiftLeft', ''),
     0x64: ('shiftRight', ''), 0x65: ('shiftRight2', ''), 0x66: ('strictEquals', ''), 0x67: ('greaterThan', ''),
     0x68: ('stringGreater', ''), 0x69: ('extends', ''),

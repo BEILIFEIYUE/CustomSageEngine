@@ -481,6 +481,7 @@ float ruFloat(const std::string &s)
 // bytes; 0: an instruction without arguments; nullptr: unknown. The table was checked against EA's listings (.tac)
 // of 171 screens: the instructions of 2888 frames' code are the same (tools/sage/README.md). 0x96 (push) and 0xA7
 // (pushssm) only appear in Command & Conquer 3's screens: its 71 screens' 1963 frames are the same as their .tac.
+// 0x58 (no arguments, meaning unknown) appears once, in Kane's Wrath's PhaseBar; the code after it reads to its end.
 const char *const g_arguments[256] =
 {
 	// 0x00
@@ -494,7 +495,7 @@ const char *const g_arguments[256] =
 	// 0x40
 	"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
 	// 0x50
-	"", "", "", "", "", "", nullptr, nullptr, nullptr, "", "", "", nullptr, "", "", nullptr,
+	"", "", "", "", "", "", nullptr, nullptr, "", "", "", "", nullptr, "", "", nullptr,
 	// 0x60
 	"", "", "", "", "", "", "", "", "", "", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 	// 0x70

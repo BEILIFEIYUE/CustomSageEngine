@@ -1,4 +1,4 @@
-"""RA3 container formats: .skudef, BIG4/BIGF archives, asset stream manifests (version 6)."""
+"""RA3 container formats: .skudef, BIG4/BIGF archives, asset stream manifests (version 6; version 5: CC3 / Kane's Wrath)."""
 import os
 import struct
 
@@ -69,20 +69,23 @@ ASSET_FIELDS = ('typeid', 'instid', 'typehash', 'insthash', 'refoff', 'refcount'
 
 class Manifest:
     """Manifest version 6 (RA3 1.12). Header 0x30 bytes, 48-byte asset entries, then four buffers:
-    asset references (typeid, instid) * n, referenced manifest names, asset names, source file names."""
+    asset references (typeid, instid) * n, referenced manifest names, asset names, source file names.
+    Version 5 (Command & Conquer 3, Kane's Wrath): the same with 44-byte entries (no last field, 'unk' = 0)."""
 
     def __init__(self, path):
         d = _read_stream_file(path, True)
         (self.big_endian, self.linked, self.version, self.checksum, self.all_types_hash, count,
          self.instance_total, self.max_instance, self.max_relo, self.max_imp,
          refbuf, refmanbuf, namebuf, srcbuf) = struct.unpack_from('<BBHIIIIIIIIIII', d, 0)
-        if self.version != 6:
+        if self.version not in (5, 6):
             raise ValueError('%s: unsupported manifest version %d' % (path, self.version))
+        entry = 48 if self.version == 6 else 44
         o = 0x30
         self.assets = []
         for _ in range(count):
-            self.assets.append(dict(zip(ASSET_FIELDS, struct.unpack_from('<12I', d, o))))
-            o += 48
+            fields = struct.unpack_from('<%dI' % (entry // 4), d, o) + (0,) * (12 - entry // 4)
+            self.assets.append(dict(zip(ASSET_FIELDS, fields)))
+            o += entry
         self.refs = d[o:o + refbuf]; o += refbuf
         self.ref_manifests = [x[1:].decode('latin-1') for x in d[o:o + refmanbuf].split(b'\0') if x]
         o += refmanbuf

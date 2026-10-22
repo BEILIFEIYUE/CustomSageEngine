@@ -253,6 +253,12 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 - `stream_test`：`APTDIR=<目录>`；`APT=all` 时是目录里的全部界面。
 - 结果（用户的 CC3 界面，71 个）：全部读出，几何 1531 个全部找到；引擎读到的和 `apt.py check` 再读一遍逐行相同；图集缺 6 处（`LoadScreen` 4 处没有图集文件，`TacticalHUDCommonCommandBar` 的 97 号是 `.jpg`）；导入找不到 54 个，来自不在这批文件里的 `libHUD`（30）、`MPGameSetup`（17）、`MenuFrameAndBg`（5）、`TOWContentLoader`（2）。红警 3 的 187 个界面读法不变（同样 0 处不同）。
 
+### 凯恩之怒的界面（R7.8，2026-10-22）
+
+- `Core\1.0\Apt.big`：155 个资源流（`data\aptui\<界面>.manifest`，其中 `aptincludeproxy` 只引用别的流，没有界面），布局和红警 3 一样，资源类型 `AptAptData`、`AptConstData`、`AptDatData`、`AptGeometryData`、`Texture`。
+- 资源流清单是第 5 版：文件头和第 6 版相同，每个资源的条目 44 字节（少最后一个字段）。`sagefiles.py` 已支持；引擎的 `SageAssetStream.cpp` 还只认第 6 版。
+- `apt.py survey <解开的 Apt.big>`：154 个界面全部读出；3847 个几何全部找到；319 个导入全部找到；`.dat` 的 2411 张图片都有贴图（285 个 Texture，都是 32 位 DDS，和红警 3 同样的头）；6721 段动作代码 186165 条指令，只有一条不认识：`0x58`（`PhaseBar`），当作无参数指令后整段读到结尾，含义未定（上下文是压入一个值再比较）。凯恩之怒的包里没有 `.tac`，代码没法逐帧对照。
+
 ### APT 的播放和绘制（R7.3）
 游戏里由 `GameClient/RA3Apt.cpp`（播放）和 `W3DDevice/GameClient/RA3/RA3AptRender.cpp`（用 Vulkan 画）做；`aptplay.py` 用 Python 按同样的规则再播放一遍，两边画出来的东西逐项对照。
 
