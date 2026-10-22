@@ -4050,6 +4050,182 @@ void reportMap()
 }
 } // namespace
 
+// --- (R7.7) how the game went (the front end's statistics) -------------------------------------------------------------
+namespace
+{
+RA3Game::PostGame g_postGame;
+bool g_postGameLive = false;			// a game is being recorded (until RA3Game::reset)
+int g_postGameOf[MAX_PLAYER_COUNT];		// a player's (getPlayerIndex) record in g_postGame.players; -1: none
+const size_t POSTGAME_SAMPLES = 512;	// at most so many samples: then every other one goes, the interval doubles
+
+/// the record of a game starting: its players (the playable, not observers), as in its slots
+void startPostGame()
+{
+	RA3Game::PostGame &pg = g_postGame;
+	pg = RA3Game::PostGame();
+	pg.recorded = true;
+	if (TheGameInfo)
+		pg.map = TheGameInfo->getMap().str();
+	for (int &k : g_postGameOf)
+		k = -1;
+	Player *local = ThePlayerList->getLocalPlayer();
+	std::vector<std::pair<RA3Game::PostGamePlayer, Int>> found;	// (and its player's index)
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!p || !p->isPlayableSide() || p->isPlayerObserver() || p->getPlayerIndex() < 0 || p->getPlayerIndex() >= MAX_PLAYER_COUNT)
+			continue;
+		RA3Game::PostGamePlayer r;
+		// its slot: its name is "player<slot>" (GameLogic::startNewGame)
+		const AsciiString key = TheNameKeyGenerator->keyToName(p->getPlayerNameKey());
+		int slot = -1;
+		if (!key.startsWith("player") || sscanf(key.str() + 6, "%d", &slot) != 1)
+			slot = -1;
+		r.slot = slot;
+		AsciiString text;
+		text.translate(p->getPlayerDisplayName());
+		r.name = text.str();
+		r.side = p->getSide().str();
+		if (const PlayerTemplate *pt = p->getPlayerTemplate())
+		{
+			r.templateName = pt->getName().str();
+			text.translate(pt->getDisplayName());
+			r.faction = text.str();
+		}
+		r.color = static_cast<unsigned>(p->getPlayerColor()) & 0x00ffffffu;
+		const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
+		r.team = gs && gs->getTeamNumber() >= 0 ? gs->getTeamNumber() + 1 : 0;
+		r.local = p == local;
+		r.human = p->getPlayerType() == PLAYER_HUMAN;
+		found.push_back(std::make_pair(r, p->getPlayerIndex()));
+	}
+	// by slot (the load screen's order); players without one after them
+	std::stable_sort(found.begin(), found.end(), [](const std::pair<RA3Game::PostGamePlayer, Int> &a,
+	                                                 const std::pair<RA3Game::PostGamePlayer, Int> &b) {
+		return static_cast<unsigned>(a.first.slot) < static_cast<unsigned>(b.first.slot);
+	});
+	for (const std::pair<RA3Game::PostGamePlayer, Int> &f : found)
+	{
+		g_postGameOf[f.second] = static_cast<int>(pg.players.size());
+		pg.players.push_back(f.first);
+	}
+}
+
+/// a sample of the players' units and structures (alive, those that count for the score) and the money they have earned
+void samplePostGame()
+{
+	RA3Game::PostGame &pg = g_postGame;
+	std::vector<int> units(pg.players.size(), 0), structures(pg.players.size(), 0);
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_SCORE))
+			continue;
+		const Player *p = o->getControllingPlayer();
+		const int k = p && p->getPlayerIndex() >= 0 && p->getPlayerIndex() < MAX_PLAYER_COUNT ? g_postGameOf[p->getPlayerIndex()] : -1;
+		if (k < 0)
+			continue;
+		if (o->isKindOf(KINDOF_STRUCTURE))
+			++structures[k];
+		else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE) || o->isKindOf(KINDOF_AIRCRAFT) || o->isKindOf(KINDOF_BOAT))
+			++units[k];
+	}
+	for (size_t k = 0; k < pg.players.size(); ++k)
+	{
+		RA3Game::PostGamePlayer &r = pg.players[k];
+		r.units.push_back(units[k]);
+		r.structures.push_back(structures[k]);
+		r.money.push_back(r.moneyEarned);
+	}
+	pg.sampleFrames.push_back(TheGameLogic->getFrame());
+	if (pg.sampleFrames.size() >= POSTGAME_SAMPLES)
+	{
+		// every other one (the first kept)
+		for (RA3Game::PostGamePlayer &r : pg.players)
+			for (std::vector<int> *series : {&r.units, &r.structures, &r.money})
+			{
+				std::vector<int> half;
+				for (size_t i = 0; i < series->size(); i += 2)
+					half.push_back((*series)[i]);
+				series->swap(half);
+			}
+		std::vector<unsigned> half;
+		for (size_t i = 0; i < pg.sampleFrames.size(); i += 2)
+			half.push_back(pg.sampleFrames[i]);
+		pg.sampleFrames.swap(half);
+		pg.every *= 2;
+	}
+}
+
+/// each logic frame of a game (reads only): its record started on its first, what the players have done, a sample
+/// every so often
+void recordPostGame()
+{
+	if (!TheGlobalData->m_ra3Only || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame() || !ThePlayerList
+	    || !TheNameKeyGenerator)
+		return;
+	if (!g_postGameLive)
+	{
+		startPostGame();
+		g_postGameLive = true;
+	}
+	RA3Game::PostGame &pg = g_postGame;
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	pg.frames = frame;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		const int k = p && p->getPlayerIndex() >= 0 && p->getPlayerIndex() < MAX_PLAYER_COUNT ? g_postGameOf[p->getPlayerIndex()] : -1;
+		if (k < 0)
+			continue;
+		RA3Game::PostGamePlayer &r = pg.players[k];
+		ScoreKeeper *s = p->getScoreKeeper();
+		r.unitsBuilt = s->getTotalUnitsBuilt();
+		r.unitsLost = s->getTotalUnitsLost();
+		r.unitsKilled = s->getTotalUnitsDestroyed();
+		r.structuresBuilt = s->getTotalBuildingsBuilt();
+		r.structuresLost = s->getTotalBuildingsLost();
+		r.structuresKilled = s->getTotalBuildingsDestroyed();
+		r.structuresCaptured = s->getTotalTechBuildingsCaptured() + s->getTotalFactionBuildingsCaptured();
+		r.moneyEarned = s->getTotalMoneyEarned();
+		r.moneySpent = s->getTotalMoneySpent();
+		if (!r.defeated && p->isPlayerDead())
+		{
+			r.defeated = true;
+			r.defeatedAt = frame;
+		}
+		if (!r.won && TheVictoryConditions && TheVictoryConditions->hasAchievedVictory(p))
+			r.won = true;
+	}
+	if (frame % pg.every == 0)
+		samplePostGame();
+}
+
+/// the game ended: its record is kept (with its last sample) for the front end
+void endPostGame()
+{
+	if (!g_postGameLive)
+		return;
+	g_postGameLive = false;
+	RA3Game::PostGame &pg = g_postGame;
+	pg.over = true;
+	if (pg.sampleFrames.empty() || pg.sampleFrames.back() >= pg.frames)
+		return;
+	// a last sample when it ended: what the last one counted, the money as it ended
+	for (RA3Game::PostGamePlayer &r : pg.players)
+	{
+		r.units.push_back(r.units.empty() ? 0 : r.units.back());
+		r.structures.push_back(r.structures.empty() ? 0 : r.structures.back());
+		r.money.push_back(r.moneyEarned);
+	}
+	pg.sampleFrames.push_back(pg.frames);
+}
+} // namespace
+
+const RA3Game::PostGame &RA3Game::postGame()
+{
+	return g_postGame;
+}
+
 void RA3Game::update()
 {
 	// the intro leaves rendering off until the engine's main menu turns it back on; Red Alert 3 mode has
@@ -4062,6 +4238,7 @@ void RA3Game::update()
 		TheWritableGlobalData->m_breakTheMovie = FALSE;
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
+	recordPostGame();	// (R7.7)
 	// (R5.12) the weapons' firing loops that should stop
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
 		RA3WeaponSounds::update();
@@ -4233,6 +4410,7 @@ void RA3Game::update()
 
 void RA3Game::reset()
 {
+	endPostGame();
 	RA3WeaponSounds::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);

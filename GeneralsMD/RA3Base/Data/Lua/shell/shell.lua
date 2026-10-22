@@ -7,6 +7,8 @@
 -- whose script is not there yet cannot be gone to.
 -- shell.start() shows the main menu at once; shell.stop() hides what is shown (a game starts); shell.current() -> its
 -- name; shell.has(name) -> whether it can be gone to; shell.busy() -> whether a transition is going on.
+-- shell.title(screen): the screen's title bar (ScreenTitleBarSymbol) shows the title its construct event names (m_title,
+-- a string key), outlined, and its shadow.
 
 local ui = require("ui")
 
@@ -16,7 +18,7 @@ local SCREENS = {
   main = { screen = "feg_m_mainmenu3d", module = "shell.mainmenu" },
   skirmish = { screen = "fes_m_skirmishgamesetup", module = "shell.skirmish" },
   options = { screen = "feg_m_optionssettings", module = "shell.options" },
-  postgame = { screen = "fes_m_postgameroundup", module = "shell.postgame" },
+  postgame = { screen = "fem_m_postgameroundup", module = "shell.postgame" },
   loading = { screen = "fem_m_load", module = "shell.loading" },
 }
 local FADE_STEP, FADE_EVERY = 0.25, 30
@@ -44,6 +46,21 @@ local function hideCurrent()
   if s.current then
     ui.hide(SCREENS[s.current].screen)
     s.current = nil
+  end
+end
+
+function shell.title(screen)
+  for _, o in ipairs(screen:children()) do
+    local p = o.kind == "movieclip" and o:params()
+    if p and p.m_title then
+      local title = ui.string((p.m_title:gsub("^%$", ""))) or p.m_title
+      for _, name in ipairs({ "titleTF", "shadowTF" }) do
+        local field = o:child(name)
+        if field and field.kind == "text" then
+          field.text = name == "titleTF" and (title .. "&Outline") or title
+        end
+      end
+    end
   end
 end
 

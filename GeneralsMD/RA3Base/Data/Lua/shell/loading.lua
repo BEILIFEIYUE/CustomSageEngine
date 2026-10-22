@@ -106,18 +106,7 @@ end
 
 function loading.onShow(screen)
   s = { screen = screen, boxes = {}, entries = {}, shown = {} }
-  for _, o in ipairs(screen:children()) do
-    local p = o.kind == "movieclip" and o:params()
-    if p and p.m_title then
-      local title = ui.string((p.m_title:gsub("^%$", ""))) or p.m_title
-      for _, name in ipairs({ "titleTF", "shadowTF" }) do
-        local field = o:child(name)
-        if field and field.kind == "text" then
-          field.text = name == "titleTF" and (title .. "&Outline") or title
-        end
-      end
-    end
-  end
+  require("shell.shell").title(screen)
   s.preview = findPreview(screen, 0)
   s.previewFrame = s.preview and s.preview.parent
   local ranked = screen:child("rankedMultiplayerLoadingBox")

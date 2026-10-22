@@ -70,6 +70,29 @@
 
 ## 2026-10-22
 
+### 阶段 R7.7（四）：战绩
+- **目的**：一局结束（或在暂停菜单退出）后显示红警 3 的战绩画面（STATISTICS：图表、统计表、玩家），再回主菜单或遭遇战设置；12 人也能显示全。
+- **原版界面**：
+  - 遭遇战和多人游戏都用 `fem_m_postgameRoundup`（`main_mouse` 收到 `FE_SHOW_SKIRMISH_RESULTS` 等时转到 `FEM_MP_POSTGAME_ROUNDUP`；`fes_m_postgameRoundup` 是合作战役的）。计划里写的 `fes_m_postgameRoundup` 改正。
+  - 类脚本向引擎要 `POSTGAME_PLAYER_COUNT`、`POSTGAME_PLAYERNAMES`、`POSTGAME_PLAYERCOLORS`、`POSTGAME_STATS`（每行统计的字符串键，格子是引擎动态登记的 `$键_玩家号` 字符串，带玩家颜色）、`DID_LOCAL_PLAYER_WIN`（放胜利或失败的音乐）。四个页签（单选按钮）：前三个是引擎在 `_type = 'PostGame_Graph'` 的剪辑里画的折线图（`%PostGame_SetGraphMode`），第四个是统计表（`lbStats` 7 列：统计名 230 宽，6 个玩家各 115 宽，Lucida Sans 14、行高 22）和表头的玩家编号圆圈。下面 6 个玩家格（名字、编号、颜色、阵营旗帜 `RenderImage`）。按钮：主菜单、继续（回遭遇战设置）、保存录像。
+  - 统计名在字符串表里：`APT:POSTGAMEUNITSCREATED`、`...UNITSLOST`、`...UNITSKILLED`、`...UNITKILLDEATHRATIO`、`...STRUCTURESCREATED`、`...STRUCTURESLOST`、`...STRUCTURESDESTROYED`、`...STRUCTURESCAPTURED`、`...STRUCTURESSOLD`、`...ENEMYSTRUCTURESINFILTRATED`、`...RESOURCESGATHERED`、`...AVGINCOMEPERMINUTE`、`...COMMANDERPOWERSUSED`、`...UNITABILITIESUSED`、`...EFFICIENCYRATIO`、`...SESSIONLENGTH`。
+- **修改**：
+  - 对局记录（`RA3Game::postGame()`，只在红警 3 模式，只读逻辑，不影响 CRC）：每个逻辑帧从各玩家的 `ScoreKeeper` 记下造的、损失的、消灭的单位和建筑，占领的建筑，挣的和花的钱，是否胜利（`hasAchievedVictory`）、何时出局；每秒（30 帧）一个采样：活着的单位、建筑（算分的）和累计收入，采样到 512 个后隔一个删一个、间隔加倍。一局结束（`GameLogic::reset`）时补最后一个采样，记录留到下一局开始。玩家按槽位排（玩家名 `player<槽位>`）。
+  - `game.postgame()`：记录给 Lua（地图名、时长、采样时间、各玩家的名字、阵营、旗帜图片、颜色、队伍、胜负和统计、三条曲线）。
+  - 界面播放器：`obj:duplicate(name, depth)`（Flash 的 `duplicateMovieClip`：同一显示列表上的复制品，位置、颜色、图片、文字都带上）；`obj:drawLine(points, color, width)` / `obj:clearLines()`（在对象上画折线，对象自己的坐标，跟着它的变换和颜色）。时间轴跳帧保留对象时也保留 `imageFits`（以前丢了）和画的线。
+  - `Data/Lua/cafe/radio.lua`（新）：单选按钮（`std_mouseRadioButton` 和它的控制器）：内容按 `m_contentSymbol` 从所在屏幕附加，按下时选中、其他取消（`GuiShellMinorSelection`）。`cafe/listbox.lua` 的列可以指定字号。
+  - `Data/Lua/shell/postgame.lua`（新）：标题栏、四个页签（这个屏幕的页签把 `labelMC` 移到了页签上面的标题栏下，会透出来，隐藏；页签框里的字是 `checkBoxMC` 的字段）；图表：隐藏引擎画图的占位剪辑，在 `mcGraph` 上画每个玩家一条线，刻度落在网格线上（时间 5 秒 .. 3 小时、数值 1/2/5 的倍数，步长保证线在格子里）；统计表 11 行（造的、损失的、消灭的单位和比例，造的、损失的、摧毁的、占领的建筑，采矿、每分钟平均收入、对局时长），格子用玩家颜色；玩家格。按钮：主菜单、继续（遭遇战设置）、保存（录像，还没做，灰）。
+  - 超过 6 人：表的玩家列变窄（12 人每列 54），复制圆圈和列之间的竖线；玩家用屏幕导出的 `mcPlayersGrid` 再放一组，两组并排（4 列 × 3 行）缩小放下，名字字号放大一点，右边的图例（胜利/失败/超级武器）被盖住所以隐藏。
+  - `main.lua`：玩过一局回到前端时先显示战绩（`game.postgame()` 有结束的记录时），否则主菜单。`shell.lua` 的 `postgame` 改成 `fem_m_postgameRoundup`；标题栏的代码合成 `shell.title(screen)`（载入画面、遭遇战设置、战绩共用）。
+- **还没有**：图表上的事件标记（胜利、失败、超级武器的小图标）；出售、渗透、支援技能和单位技能的使用次数、效率（没有记录）；战绩音乐（`StatsWinTrack` / `StatsLoseTrack`，跟前端音乐一起做，R7.7（六））；保存录像；玩家格的 `mcPlayerIcon`（线上玩家的头像）。遭遇战 AI 还不会动（R8），所以电脑的统计都是 0。
+- **验证**：
+  - `tests/shell/skirmish.lua` 19 项通过：离开游戏后显示战绩（3 个玩家，Player 在前、有阵营旗帜，11 行，每个玩家一列），图表每个玩家一条线，点"统计"页签显示表和 3 个编号圆圈，点"主菜单"回到主菜单。
+  - `tests/shell/flow.lua` 5 项：暂停菜单"退出"后显示战绩，点"主菜单"回主菜单。
+  - `hud_build.txt` 62 项：新加一项检查对局记录：建了基地车、电厂、兵营（3 个建筑），训练了两个维和步兵且都活着（`ScoreKeeper` 在红警 3 模式下有数据）。
+  - 窗口截图：`tests/window/postgame.lua`（假的 12 个玩家，25 分钟）：单位图、资金图（刻度 0:00 .. 28:00、0 .. 35k）、统计表 12 列和 12 个圆圈、两组玩家格；`tests/window/aftergame.lua`（从主菜单开一局 4 人遭遇战，游戏时间 150 秒后离开）：4 人的战绩画面，图例在。
+  - `tests/shell/menu.lua` 15 项；Lua 自测 65 项；窗口冒烟测试；`tests/window/loading.lua`；`apt.py layout` 对照四个界面 0 处不同；将军回放开窗口画面正常；test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
+- **接下来**：选项画面（R7.7（五））。
+
 ### 阶段 R7.7（三）：载入画面（和主菜单的标志）
 - **目的**：遭遇战载入时显示红警 3 的载入画面（PREPARE FOR BATTLE：地图、玩家、进度）；主菜单的标志（按需加载的图片）显示出来。
 - **原版界面**：

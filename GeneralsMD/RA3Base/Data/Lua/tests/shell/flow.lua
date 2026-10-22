@@ -3,14 +3,16 @@
 --   generalszh.exe ... -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow
 --
 -- starts the game's interface as main.lua does: the skirmish goes on, the in-game interface is shown by itself; Esc
--- opens the pause menu, its QUIT leaves the game; the front end's main menu is shown, the in-game interface gone.
--- Then EXIT ends the game. The log has "[ra3lua] flow: ..." lines, "flow: N passed, M failed" at the end.
+-- opens the pause menu, its QUIT leaves the game; the front end shows its statistics (R7.7), the in-game interface
+-- gone; MAIN MENU: the main menu. Then EXIT ends the game. The log has "[ra3lua] flow: ..." lines, "flow: N passed,
+-- M failed" at the end.
 
 local ui = require("ui")
 require("main")
 local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
 local pausemenu = require("hud.pausemenu")
+local postgame = require("shell.postgame")
 
 local passed, failed = 0, 0
 local function expect(ok, text)
@@ -69,9 +71,18 @@ local steps = {
       end
       return true
     end },
-  { "the front end: the main menu, the in-game interface gone", 10000, function()
-      return game.mode() == "shell" and shell.current() == "main" and ui.screen("feg_m_mainmenu3d") ~= nil
-             and ui.screen("tacticalhud") == nil and mainmenu.menu() ~= nil
+  { "the front end: the game's statistics, the in-game interface gone", 10000, function()
+      local st = postgame.state()
+      return game.mode() == "shell" and shell.current() == "postgame" and ui.screen("tacticalhud") == nil
+             and st ~= nil and #st.players >= 2
+    end },
+  { "MAIN MENU: the main menu", 10000, function()
+      if shell.current() == "postgame" and not shell.busy() then
+        click(postgame.buttons().mainMenu.content)
+        return false
+      end
+      return game.mode() == "shell" and shell.current() == "main" and not shell.busy()
+             and ui.screen("feg_m_mainmenu3d") ~= nil and mainmenu.menu() ~= nil
     end },
 }
 

@@ -570,6 +570,56 @@ int mAttach(lua_State *L)
 	return 1;
 }
 
+int mDuplicate(lua_State *L)
+{
+	// (R7.7) obj:duplicate(name [, depth]): a copy of it on the same display list (Flash's duplicateMovieClip)
+	RA3AptObject *o = objectAt(L, 1);
+	const char *name = luaL_optstring(L, 2, "");
+	const lua_Integer depth = luaL_optinteger(L, 3, -1);
+	std::string error;
+	RA3AptObject *made = playerOf(L).duplicate(*o, name, static_cast<int32_t>(depth), error);
+	if (!made)
+	{
+		lua_pushnil(L);
+		lua_pushstring(L, error.c_str());
+		return 2;
+	}
+	pushObject(L, made);
+	return 1;
+}
+
+int mDrawLine(lua_State *L)
+{
+	// (R7.7) obj:drawLine({ x, y, x, y, ... }, color [, width]): a line through the points (its own coordinates) drawn
+	// over it; color 0xRRGGBB (or 0xAARRGGBB with an alpha), width in its units (1)
+	RA3AptObject *o = objectAt(L, 1);
+	luaL_checktype(L, 2, LUA_TTABLE);
+	const uint32_t c = static_cast<uint32_t>(luaL_checkinteger(L, 3));
+	RA3AptObject::Line line;
+	line.color = c > 0x00ffffffu ? c : (0xff000000u | c);
+	line.width = static_cast<float>(luaL_optnumber(L, 4, 1));
+	const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, 2));
+	for (lua_Integer k = 1; k + 1 <= n; k += 2)
+	{
+		lua_rawgeti(L, 2, k);
+		lua_rawgeti(L, 2, k + 1);
+		line.points.push_back(static_cast<float>(luaL_checknumber(L, -2)));
+		line.points.push_back(static_cast<float>(luaL_checknumber(L, -1)));
+		lua_pop(L, 2);
+	}
+	const bool drawn = line.points.size() >= 4;
+	if (drawn)
+		o->lines.push_back(std::move(line));
+	lua_pushboolean(L, drawn);
+	return 1;
+}
+
+int mClearLines(lua_State *L)
+{
+	objectAt(L, 1)->lines.clear();
+	return 0;
+}
+
 int mLoadMovie(lua_State *L)
 {
 	RA3AptObject *o = objectAt(L, 1);
@@ -662,6 +712,9 @@ const luaL_Reg OBJECT_METHODS[] = {
 	{"play", mPlay},
 	{"stop", mStop},
 	{"attach", mAttach},
+	{"duplicate", mDuplicate},
+	{"drawLine", mDrawLine},
+	{"clearLines", mClearLines},
 	{"remove", mRemove},
 	{"loadMovie", mLoadMovie},
 	{"hitTest", mHitTest},

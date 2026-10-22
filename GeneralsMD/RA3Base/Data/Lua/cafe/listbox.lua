@@ -16,7 +16,8 @@
 -- entry at a time.
 --
 -- listbox.new(clip, options) -> list, or nil and why. clip: the std_mouseScrollingListboxSymbol; options:
---   columns = { { width =, left =, right =, symbol = (the element's export name; default the text one) }, ... },
+--   columns = { { width =, left =, right =, symbol = (the element's export name; default the text one), fontSize (its
+--   texts': 16) }, ... },
 --   entryHeight, entries (visible: the list's height in entries), width, height (the list's rectangle: default the
 --   columns' width and entries * entryHeight), padding (between entries), margin (the background's), background (shown),
 --   alternate = { colour1, colour2 } (the entries' backgrounds), highlights (default true), scrollbar (cafe/scrollbar),
@@ -63,7 +64,7 @@ end
 listbox.sizeTo = sizeTo
 
 -- an element: what its column shows
-local function setElement(element, symbol, value, selected, enabled)
+local function setElement(element, symbol, value, selected, enabled, fontSize)
   if symbol == listbox.TEXT then
     local field = element:child("textClip")
     if field and field.kind == "text" then
@@ -73,7 +74,7 @@ local function setElement(element, symbol, value, selected, enabled)
       end
       field.text = text and tostring(text) or " "
       field.font = TEXT_FONT
-      field.fontHeight = TEXT_HEIGHT
+      field.fontHeight = fontSize or TEXT_HEIGHT
       if enabled == false then
         field.textColor = TEXT_DISABLED
       elseif selected then
@@ -280,7 +281,7 @@ function List:refresh()
       local element = e.elements[c]
       if element then
         local values = self.data[c] or {}
-        setElement(element, col.symbol, has and values[i] or nil, i == self.selectedIndex, self.enabled)
+        setElement(element, col.symbol, has and values[i] or nil, i == self.selectedIndex, self.enabled, col.fontSize)
       end
     end
   end
@@ -368,7 +369,7 @@ function listbox.new(clip, options)
   local width = 0
   for c, col in ipairs(options.columns or { { width = 200 } }) do
     self.columns[c] = { width = col.width or 200, left = col.left or 0, right = col.right or 0,
-                        symbol = col.symbol or listbox.TEXT }
+                        symbol = col.symbol or listbox.TEXT, fontSize = col.fontSize }
     self.data[c] = {}
     width = width + self.columns[c].width + self.columns[c].left + self.columns[c].right
   end

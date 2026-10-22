@@ -4,7 +4,9 @@
 -- Out of a game (game.mode() "shell") the front end is shown (shell/shell.lua: the main menu first); while a game
 -- loads its load screen (R7.7, shell/loading.lua); in a game the in-game interface (hud/tactical.lua). Once the game has ended for the local player and the end of the game
 -- (hud/endgame.lua) has been shown, the game is left for the front end (game.exitGame(), as TacticalEndGameDialog's
--- OnClosed does). A scenario's run (its Lua shows what it tests) and a run without graphics are left alone.
+-- OnClosed does). A game left (so, or from the pause menu) is followed by its statistics (R7.7, shell/postgame.lua: the
+-- game's record of it, game.postgame()), then the main menu or the skirmish's setup again. A scenario's run (its Lua
+-- shows what it tests) and a run without graphics are left alone.
 
 local ui = require("ui")
 
@@ -18,6 +20,7 @@ local endgame = require("hud.endgame")
 
 local mode = nil
 local left = false	-- the game left once its end was shown
+local played = false	-- (R7.7) a game was played: its statistics follow it
 
 local function check()
   local now = game.mode()
@@ -34,6 +37,7 @@ local function check()
   mode = now
   if now == "game" then
     left = false
+    played = true
     shell.stop()
     if not ui.screen("tacticalhud") then
       ui.show("tacticalhud", nil, require("hud.tactical"))
@@ -44,7 +48,11 @@ local function check()
     end
   else
     ui.hide("tacticalhud")
-    shell.start("main")
+    local record = played and game.postgame()
+    played = false
+    if not (record and record.over and shell.has("postgame") and shell.start("postgame")) then
+      shell.start("main")
+    end
   end
 end
 

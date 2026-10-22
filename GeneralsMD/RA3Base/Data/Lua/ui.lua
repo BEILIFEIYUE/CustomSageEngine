@@ -26,6 +26,10 @@
 --   obj:bounds() -> x0, y0, x1, y1 (window pixels)  obj:loadMovie(screen) -> obj (R7.6: that screen's movie in
 --   place of what is in it, as the HUD fills its stages)
 --   obj:localBounds() -> x0, y0, x1, y1 (R7.7: in its parent's coordinates, Flash's _x .. _height)
+--   obj:duplicate(instanceName [, depth]) -> object (R7.7: a copy of it on the same display list, Flash's
+--   duplicateMovieClip: its place, colour, image, text; its timeline from the start; removed as attach's are)
+--   obj:drawLine({ x, y, x, y, ... }, color [, width]) (R7.7: a line through the points, in its own coordinates, drawn
+--   over what it shows; color 0xRRGGBB or 0xAARRGGBB; width in its units)  obj:clearLines()
 --   obj:params() -> { name = value } (R7.7: what its placement's construct event gives it, as strings: a component's
 --   m_label, m_width, ...; a RenderImage clip's _imageMap, which it then shows by itself)
 --   obj.image = "<PackedTextureImage>" (R7.6): that image of the game's drawn in its 100 x 100 box instead of what is in

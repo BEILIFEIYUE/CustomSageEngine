@@ -72,6 +72,12 @@
 //   game.skirmishRules() -> { money = { amount, ... }, defaultMoney }  (R7.7)
 //   game.loadInfo() -> { map, preview, players = { { slot, name, team (0 none), faction, side, color, progress (0..100), human,
 //                    observer, local }, ... } }  the game being loaded: its load screen's (R7.7)
+//   game.postgame() -> nil (no game yet), or { over, map, length (seconds), every (seconds between samples), times
+//                    (seconds: when each sample was taken), players =
+//                    { { slot, name, faction, side, template, image, color, team, local, human, won, defeated,
+//                    defeatedAt, stats = { unitsBuilt, unitsLost, unitsKilled, structuresBuilt, structuresLost,
+//                    structuresKilled, structuresCaptured, moneyEarned, moneySpent }, units, structures, money (samples:
+//                    alive, alive, earned) }, ... } }  how the last game went: the statistics after it (R7.7)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }

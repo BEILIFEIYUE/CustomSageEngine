@@ -664,24 +664,12 @@ function skirmish.onShow(screen)
   if not setup then
     setup = defaultSetup()
   end
-  -- the title bar (its construct event names the title)
-  for _, o in ipairs(screen:children()) do
-    local p = o.kind == "movieclip" and o:params()
-    if p and p.m_title then
-      local title = str(p.m_title:gsub("^%$", ""), p.m_title)
-      for _, name in ipairs({ "titleTF", "shadowTF" }) do
-        local field = o:child(name)
-        if field and field.kind == "text" then
-          field.text = name == "titleTF" and (title .. "&Outline") or title
-        end
-      end
-    end
-  end
+  local shell = require("shell.shell")
+  shell.title(screen)
   notePanel(screen)
   local settings = screen:child("gameSettings")
   initMapPanel(settings)
   initRulesPanel(settings)
-  local shell = require("shell.shell")
   s.back = button.make(screen:child("backButton"), "$Back", function()
     shell.go("main")
   end)

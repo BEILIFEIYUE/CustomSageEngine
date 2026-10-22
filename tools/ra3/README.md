@@ -41,6 +41,7 @@
       - 建电厂（中途暂停、继续）并放下；开始建矿场，暂停后取消，钱退回；建兵营，拿起后按一次 Esc，再拿起放下；切到步兵分页训练两个维和步兵（按钮显示 2）。
       - 用游戏自己的鼠标输入（`ui.input.gameDrag` / `gameClick`，把原始鼠标消息放进游戏的消息流）框选两个维和步兵；选择信息显示他们的技能，点它举盾；展开命令面板点停火、再点进攻；右键点空地，他们走过去；点攻击移动再点地面，他们过去；再点一次攻击移动后右键放弃；单击其中一个，只选中他，显示头像、名字和满格生命条。
       - 雷达打开；点雷达，镜头移到那里；右键点雷达，选中的维和步兵走过去。
+      - （R7.7）对局记录（战绩用的 `game.postgame()`）：建了 3 个建筑（基地车算一个）、训练了两个单位，两个都活着。
       - 界面上的按钮只在鼠标移到它中间、确实指着它时才点（影片还没播到显示它、展开的面板还挡着时不点），和玩家看到的一样。
       - 点地面要有画面，所以开窗口跑：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud_build.txt`。场景里有 Lua 时，关掉屏幕边缘滚动、丢掉真实鼠标的消息（界面和游戏都收不到），只用脚本的输入：窗口可能正好在用户的鼠标下面，被限制在窗口边上的真实鼠标会一直滚动镜头，移动时会改变界面上鼠标指着的东西。
     - `scenarios/hud_play.txt`（R7.6 验收，开窗口：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1`）：一整局只用界面打到胜利。场景只做设置：开局资金 20000，敌人的基地和 `lua_allies.txt` 一样（电厂、兵营、哨戒炮，没有部队，没人操作）。`Data/Lua/tests/game/play.lua` 从建造栏建电厂、矿场，在建造场研究安全许可，建战车工厂；载具分页里点战车工厂的子分页，一辆一辆排六辆守护者坦克；框选它们，点攻击移动再点雷达上敌人的基地；到了以后右键逐个点敌人的建筑（哨戒炮优先），直到全部摧毁；检查胜利、结束画面 VICTORIOUS 并淡出。镜头只靠点雷达移动；做完后脚本用 `scenario.quit()` 结束场景（约 13000 帧以内）。
@@ -55,7 +56,7 @@
     - 载入画面（`shell/loading.lua`，原版 `fem_m_load`，R7.7（三））：PREPARE FOR BATTLE，地图图片，玩家、队伍、阵营、进度条（`game.loadInfo()`，每 100 毫秒）；超过 6 人两个框上下排开。载入时界面照常更新和绘制。主菜单墙上的标志是按需加载的图片（`OnDemandTextureImage`），现在能显示。
     - Cafe 组件（`cafe/`）：`listbox.lua`（滚动列表：遮罩、交替底色、滚轮）、`scrollbar.lua`（滚动条：箭头按住连续滚、拖动滑块）、`dropdown.lua`（下拉菜单：文字、颜色块、图片三种，点别处关上）、`checkbox.lua`、`button.lua`（R7.7：其它内容符号，如出生位置的 `startPositionButtonContent`；原版的点击和悬停音效）。
     - 游戏接口：`game.maps()`、`game.factions()`、`game.colors()`、`game.personalities()`、`game.skirmishRules()`、`game.startSkirmish{ map, money, slots }`（`GameClient/RA3GameAPI.h`）。
-    - 窗口测试：`-win -xres 1280 -yres 720 -ra3ui tests/shell/menu`（主菜单：3D、六个标题和字符串、点开对战和战役、禁用项不响应、透视下的点击；最后点"退出"），`-ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow`（游戏里自动显示战术界面，Esc 暂停菜单点"退出"，回到主菜单），`-ra3ui tests/shell/skirmish`（对战 > 遭遇战，用鼠标选地图、槽位、阵营、颜色、队伍、出生位置、资金，"开始"开局，检查玩家和资金，离开游戏回到主菜单）。看主菜单的 3D：`-ra3ui tests/window/menu3d`；看遭遇战设置（含 12 人的两列）：`-ra3ui tests/window/skirmish`；看 12 个玩家的载入画面：`-ra3ui tests/window/loading`。
+    - 窗口测试：`-win -xres 1280 -yres 720 -ra3ui tests/shell/menu`（主菜单：3D、六个标题和字符串、点开对战和战役、禁用项不响应、透视下的点击；最后点"退出"），`-ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow`（游戏里自动显示战术界面，Esc 暂停菜单点"退出"，显示战绩，点"主菜单"回到主菜单），`-ra3ui tests/shell/skirmish`（对战 > 遭遇战，用鼠标选地图、槽位、阵营、颜色、队伍、出生位置、资金，"开始"开局，检查玩家和资金，离开游戏后显示战绩，点"统计"页签，点"主菜单"回到主菜单）。看主菜单的 3D：`-ra3ui tests/window/menu3d`；看遭遇战设置（含 12 人的两列）：`-ra3ui tests/window/skirmish`；看 12 个玩家的载入画面：`-ra3ui tests/window/loading`；看 12 个玩家的战绩（图表、统计表）：`-ra3ui tests/window/postgame`；一局真实的遭遇战之后的战绩：`-noFPSLimit -ra3ui tests/window/aftergame`。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。

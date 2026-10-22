@@ -38,6 +38,9 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 class AsciiString;
 
 namespace RA3Game
@@ -84,8 +87,45 @@ void loadMapAssets(const AsciiString &mapName);
 /// GameLogic::startNewGame, right after the map is read: in Red Alert 3 mode the kinds of objects the
 /// map places are imported, so that the map objects have templates
 void prepareMap(const AsciiString &mapName);
-/// GameLogic::update, every logic frame: spawning and the test script
+/// (R7.7) a player of the last game, as the front end's statistics show it (fem_m_postgameRoundup)
+struct PostGamePlayer
+{
+	int slot = -1;							///< its slot (0..; -1: none)
+	std::string name;						///< UTF-8
+	std::string side;						///< its faction's side ("Allies", "Soviet", "Japan")
+	std::string faction;					///< its faction's name as shown (UTF-8)
+	std::string templateName;				///< its PlayerTemplate ("FactionAllies")
+	unsigned color = 0;						///< 0xRRGGBB
+	int team = 0;							///< 1.. (0: none)
+	bool local = false;
+	bool human = false;
+	bool won = false;						///< it (its alliance) won
+	bool defeated = false;					///< it was out ...
+	unsigned defeatedAt = 0;				///< ... at this logic frame
+	// what it did (its ScoreKeeper)
+	int unitsBuilt = 0, unitsLost = 0, unitsKilled = 0;
+	int structuresBuilt = 0, structuresLost = 0, structuresKilled = 0, structuresCaptured = 0;
+	int moneyEarned = 0, moneySpent = 0;
+	/// over time (a sample every PostGame::every logic frames, the last when the game ended): its units and structures
+	/// alive (those counted for the score), the money it had earned
+	std::vector<int> units, structures, money;
+};
+/// (R7.7) how the last game went: recorded while it is played (from the players' score keepers, their objects and the
+/// victory conditions: the logic is only read), kept after it until the next starts
+struct PostGame
+{
+	bool recorded = false;					///< a game has been recorded ...
+	bool over = false;						///< ... and it has ended
+	std::string map;						///< its map's file
+	unsigned frames = 0;					///< how long it went on (logic frames)
+	unsigned every = 30;					///< the samples' interval (logic frames; doubled as a long game goes on)
+	std::vector<unsigned> sampleFrames;		///< when each sample was taken (logic frames)
+	std::vector<PostGamePlayer> players;	///< by slot
+};
+/// the last game's record (recorded: false before the first)
+const PostGame &postGame();
+/// GameLogic::update, every logic frame: spawning and the test script (R7.7: the game's record)
 void update();
-/// GameLogic: a game ended or was reset
+/// GameLogic: a game ended or was reset (R7.7: its record is kept)
 void reset();
 }

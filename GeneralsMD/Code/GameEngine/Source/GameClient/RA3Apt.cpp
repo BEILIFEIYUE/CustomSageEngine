@@ -275,6 +275,7 @@ void RA3AptObject::take(RA3AptObject &o)
 	textColor = o.textColor;
 	font = std::move(o.font);
 	fontHeight = o.fontHeight;
+	lines = std::move(o.lines);
 	o.id = 0;
 	if (id && player)
 		player->movedObject(*this);
@@ -442,6 +443,8 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.textColor = keep->textColor;
 			o.font = keep->font;
 			o.fontHeight = keep->fontHeight;
+			o.imageFits = keep->imageFits;
+			o.lines = keep->lines;
 			if (keep->scripted)
 			{
 				o.matrix = keep->matrix;
@@ -882,6 +885,57 @@ RA3AptObject *RA3AptPlayer::attach(RA3AptObject &parent, const char *exportName,
 			depth = objects.rbegin()->first + 1;
 	}
 	return parent.clip->placeDynamic(s, c, instanceName ? instanceName : "", depth);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3AptObject *RA3AptPlayer::duplicate(RA3AptObject &o, const char *instanceName, int32_t depth, std::string &error)
+{
+	RA3AptClip *parent = o.parent;
+	if (!parent)
+	{
+		error = "not on a movie clip's display list";
+		return nullptr;
+	}
+	if (depth < 0)
+	{
+		depth = DYNAMIC_DEPTH;
+		const std::map<int32_t, RA3AptObject> &objects = parent->objects();
+		if (!objects.empty() && objects.rbegin()->first >= depth)
+			depth = objects.rbegin()->first + 1;
+	}
+	if (depth == o.depth)
+	{
+		error = "the object is at that depth";
+		return nullptr;
+	}
+	// (the display list is a map: the object stays where it is while the copy is put at another depth)
+	RA3AptObject *made = parent->placeDynamic(o.screen, o.character, instanceName ? instanceName : "", depth);
+	if (!made)
+	{
+		error = "not made";
+		return nullptr;
+	}
+	made->matrix = o.matrix;
+	made->color = o.color;
+	made->ratio = o.ratio;
+	made->visible = o.visible;
+	made->enabled = o.enabled;
+	made->params = o.params;
+	made->image = o.image;
+	made->surface = o.surface;
+	made->imageFits = o.imageFits;
+	made->textSet = o.textSet;
+	made->text = o.text;
+	made->textOutlined = o.textOutlined;
+	made->textColor = o.textColor;
+	made->font = o.font;
+	made->fontHeight = o.fontHeight;
+	made->xrotation = o.xrotation;
+	made->yrotation = o.yrotation;
+	made->z = o.z;
+	made->lines = o.lines;
+	made->scripted = true;
+	return made;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1949,9 +2003,8 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 	{
 		imageBox(o, box);
 		drawGameImage(canvas, o.image, box, m, color);
-		return;
 	}
-	if (!o.surface.empty())
+	else if (!o.surface.empty())
 	{
 		// (R7.6) what the game draws itself: in the box's rectangle on the window
 		float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -1968,9 +2021,39 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 			dumpLine("surface %s \"%s\" %.1f %.1f %.1f %.1f", m_path.c_str(), o.surface.c_str(), x0, y0, x1, y1);
 		if ((color >> 24) != 0)
 			canvas.surface(o.surface, x0, y0, x1, y1);
-		return;
 	}
-	drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);
+	else
+		drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);
+	if (!o.lines.empty())
+		drawLines(canvas, o, m, color);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AptPlayer::drawLines(RA3AptCanvas &canvas, const RA3AptObject &o, const Matrix &m, uint32_t color)
+{
+	std::vector<RA3AptCanvas::Vertex> v;
+	for (const RA3AptObject::Line &line : o.lines)
+	{
+		const uint32_t c = multiply(line.color, color);
+		if (line.points.size() < 4)
+			continue;
+		v.clear();
+		for (size_t k = 0; k + 3 < line.points.size(); k += 2)
+		{
+			RA3AptCanvas::Vertex a, b;
+			transform(m, line.points[k], line.points[k + 1], a.x, a.y);
+			transform(m, line.points[k + 2], line.points[k + 3], b.x, b.y);
+			a.color = b.color = c;
+			v.push_back(a);
+			v.push_back(b);
+		}
+		if (m_dumping)
+			dumpLine("lines %s n=%u from %.1f,%.1f to %.1f,%.1f color %08x", m_path.c_str(), static_cast<unsigned>(v.size() / 2),
+			         static_cast<double>(v.front().x), static_cast<double>(v.front().y), static_cast<double>(v.back().x),
+			         static_cast<double>(v.back().y), c);
+		if ((c >> 24) != 0)
+			canvas.lines(v.data(), v.size(), line.width * scaleOf(m));
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

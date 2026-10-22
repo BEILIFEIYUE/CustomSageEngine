@@ -7,7 +7,9 @@
 -- the drop-down menus: slot 2 Easy, slot 3 Hard, slot 1 Allies, slot 2 Soviets and the first colour, slots 2 and 3 in
 -- team 1; a click on the first start position gives it to slot 1; $20,000 to start with; BEGIN: the load screen (the
 -- map's picture, the three players, their armies and teams, the progress); the game starts: three players, the local
--- player's Allies with 20000, the computers' Soviets; the game is left for the main menu. Then EXIT ends the game. The log has "[ra3lua] skirmish: ..." lines, "skirmish: N passed, M failed" at the end.
+-- player's Allies with 20000, the computers' Soviets; the game is left: its statistics (R7.7: the three players, the
+-- table, a line a player on the graph; the Stats tab), MAIN MENU: the main menu. Then EXIT ends the game. The log has
+-- "[ra3lua] skirmish: ..." lines, "skirmish: N passed, M failed" at the end.
 
 local ui = require("ui")
 require("main")
@@ -15,6 +17,7 @@ local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
 local skirmish = require("shell.skirmish")
 local loading = require("shell.loading")
+local postgame = require("shell.postgame")
 
 local passed, failed = 0, 0
 local function expect(ok, text)
@@ -247,9 +250,59 @@ local steps = {
       local me = game.player()
       return #t .. " players: " .. table.concat(t, "; ") .. "; local: " .. tostring(me and me.side) .. " " .. tostring(me and me.money)
     end },
-  { "the game left: the main menu again", 20000, function()
+  { "the game left: its statistics, the three players (Player first, his faction's flag), the table's eleven rows",
+    20000, function()
       if game.mode() == "game" then
         game.exitGame()
+        return false
+      end
+      local st = postgame.state()
+      if not (game.mode() == "shell" and shell.current() == "postgame" and not shell.busy() and st) then
+        return false
+      end
+      local ok = #st.players == 3 and st.players[1].name == "Player" and st.players[1].flag ~= nil and #st.rows == 11
+                 and st.columns == 6 and #st.rows[1].values == 3
+      if ok then
+        local t = {}
+        for _, r in ipairs(st.rows) do
+          t[#t + 1] = r.label .. " " .. table.concat(r.values, "/")
+        end
+        print("skirmish: statistics: " .. table.concat(t, "; "))
+      end
+      return ok
+    end, function()
+      local st = postgame.state()
+      return tostring(shell.current()) .. " " .. (st and (#st.players .. " players, " .. #st.rows .. " rows") or "none")
+    end },
+  { "the graph (Units): a line a player, the time and the values on its ticks", 3000, function()
+      local st = postgame.state()
+      if st and st.tab == "units" and st.lines == 3 then
+        print("skirmish: graph: " .. table.concat(st.xticks, " ") .. " | " .. table.concat(st.yticks, " "))
+        return true
+      end
+      return false
+    end, function()
+      local st = postgame.state()
+      return st and (tostring(st.tab) .. " " .. tostring(st.lines)) or "none"
+    end },
+  { "a click on the Stats tab: the table, the players' numbers over it", 5000, function()
+      local st = postgame.state()
+      if st.tab ~= "stats" then
+        local tab = postgame.tabs().stats
+        click(tab and tab.content:child("hitRegion"))
+        return false
+      end
+      local circles = 0
+      for _, c in ipairs(st.circles) do
+        if c.visible then
+          circles = circles + 1
+        end
+      end
+      return circles == 3 and ui.screen(postgame.SCREEN):child("mcStats").visible
+    end },
+  { "MAIN MENU: the main menu again", 20000, function()
+      if shell.current() == "postgame" and not shell.busy() then
+        click(postgame.buttons().mainMenu.content)
         return false
       end
       return game.mode() == "shell" and shell.current() == "main" and not shell.busy()

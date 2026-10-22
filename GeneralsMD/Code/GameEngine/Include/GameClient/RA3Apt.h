@@ -44,7 +44,8 @@
 //   into a layer of the window's size (RA3AptCanvas::beginLayer), which is then put in the window in perspective (the
 //   stage's 55 degrees across, seen from its middle); the mouse is taken back through the perspective into it. A clip in
 //   3D inside one is drawn flat in it. A placement's construct event gives its parameters (params: the components'
-//   m_label ...); a RenderImage clip's _imageMap is the game's image it shows.
+//   m_label ...); a RenderImage clip's _imageMap is the game's image it shows. Scripts copy objects (duplicate: Flash's
+//   duplicateMovieClip) and draw lines over them (drawLine: the statistics' graph).
 //
 // Drawing goes through RA3AptCanvas, which the device implements (W3DDevice/GameClient/RA3/RA3AptRender.cpp): the
 // shapes' triangles (solid, or textured from the screen's atlases) and lines, transformed and coloured down the
@@ -189,6 +190,14 @@ struct RA3AptObject
 	uint32_t textColor = 0;						///< (R7.7) an edit text's colour instead of its own (ARGB; 0: its own)
 	std::string font;							///< (R7.7) an edit text's font instead of its own ("": its own)
 	float fontHeight = 0;						///< (R7.7) ... and its height (0: its own)
+	/// (R7.7) a line a script drew over what an object shows (a graph's: drawLine)
+	struct Line
+	{
+		std::vector<float> points;				///< x, y, x, y, ... in the object's coordinates: through them in turn
+		uint32_t color = 0xffffffff;			///< ARGB
+		float width = 1;						///< in the object's units
+	};
+	std::vector<Line> lines;					///< drawn over it, in their order
 
 	RA3AptObject() = default;
 	RA3AptObject(RA3AptObject &&o) noexcept;
@@ -311,6 +320,9 @@ public:
 	/// least 16384, above what the timeline places)
 	RA3AptObject *attach(RA3AptObject &parent, const char *exportName, const char *instanceName, int32_t depth,
 	                     std::string &error);
+	/// (R7.7) a copy of an object (Flash's duplicateMovieClip) on its display list, at a depth (< 0: above everything
+	/// on it): the same character and place, colour, image, text and lines; its timeline starts again
+	RA3AptObject *duplicate(RA3AptObject &o, const char *instanceName, int32_t depth, std::string &error);
 	/// takes an object that a script put there off its display list; false for one of the timeline's
 	bool remove(RA3AptObject &o);
 	/// (R7.6) a screen's movie in place of what is in an object (Flash's loadMovie: it keeps its name and place)
@@ -411,6 +423,8 @@ private:
 
 	void drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
+	/// (R7.7) the lines a script drew over an object
+	void drawLines(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawCharacter(RA3AptCanvas &canvas, const Sage::Apt::Screen *screen, uint32_t character,
 	                   const RA3AptClip *clip, const RA3AptObject *object, const Sage::Apt::Matrix &m, uint32_t color);
 	/// a shape's parts (canvas null: only its triangles into maskOut)

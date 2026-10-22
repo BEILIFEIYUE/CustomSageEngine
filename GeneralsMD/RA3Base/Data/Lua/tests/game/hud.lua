@@ -9,7 +9,8 @@
 --   the peacekeepers selected with a box (the game's own mouse input, ui.input.gameDrag), the selection panel's
 --   ability (their riot shields up), stances (hold fire, aggressive), a move with the right button, an attack move
 --   (its button, then the ground; once more, given up with the right button), one of them clicked alone (its
---   portrait); the radar: open, a click on it moves the view, a right click sends the one selected there.
+--   portrait); the radar: open, a click on it moves the view, a right click sends the one selected there;
+--   (R7.7) the game's record of what was built and trained (game.postgame: the statistics after a game).
 -- What it checks goes to scenario.expect; each step waits for the game (a step that never comes fails). A button is
 -- clicked only when the mouse at its middle is over it (as the player sees it: a movie still playing may not show it
 -- yet, an opening panel may still cover it).
@@ -583,6 +584,27 @@ local steps = {
       local o = game.object(memo.pks[1])
       return game.lookAt(o.x, o.y)
     end, 10 },
+  -- (R7.7) what the game recorded for its statistics (game.postgame: shown after it)
+  { "the game's record: the yard, the power plant and the barracks built, the two peacekeepers trained and alive",
+    function()
+      local pg = game.postgame()
+      local mine = nil
+      for _, p in ipairs(pg and pg.players or {}) do
+        if p["local"] then
+          mine = p
+        end
+      end
+      if not mine then
+        memo.log = "no record"
+        return false
+      end
+      local st = mine.stats
+      memo.log = string.format("structures built %d, units built %d, earned %d, spent %d; %d samples, units now %d, "
+                               .. "structures now %d", st.structuresBuilt, st.unitsBuilt, st.moneyEarned, st.moneySpent,
+                               #mine.units, mine.units[#mine.units] or -1, mine.structures[#mine.structures] or -1)
+      return st.structuresBuilt >= 3 and st.unitsBuilt >= 2 and #mine.units > 10 and mine.units[#mine.units] >= 2
+             and mine.structures[#mine.structures] >= 3
+    end, 60 },
 }
 
 -- --- running them --------------------------------------------------------------------------------

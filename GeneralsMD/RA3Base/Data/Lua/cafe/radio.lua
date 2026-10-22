@@ -1,0 +1,131 @@
+-- cafe/radio.lua -- OpenCNC (R7.7): Red Alert 3's radio buttons (std_mouseRadioButton and its controller,
+-- std_mouseRadioButtonController: Cafe2 components), the statistics screen's tabs.
+--
+-- The screens place a controller ("std_mouseRadioButtonControllerSymbol", empty; its construct event's m_name) and the
+-- buttons ("std_mouseRadioButtonSymbol", empty), each naming its controller (m_controller), its label (m_label: a string
+-- key) and its content (m_contentSymbol: a movie clip the screen exports), which the class attached into it at depth
+-- 100: "_disable", "_unselected", "_unselectedRollover", ...; in it "checkBoxMC" ("_unChecked", "_checked"),
+-- "labelMC.labelTF" (the label; the content's "checkBoxMC.LabelTF" shows it too: its variable is the label's) and
+-- "hitRegion". A press checks the button and unchecks the others of its controller (sound GuiShellMinorSelection); a
+-- button checked already is left alone.
+--
+-- radio.group([onChange]) -> group: onChange(group, button) after a press checked a button
+-- group:add(holder [, options]) -> button, or nil and why. options: content ("<screen>:<export>"; default the export
+--   its m_contentSymbol names, of the screen it is shown in), label (a string key or a text; default its m_label)
+-- group:check(button) (onChange not called)   group:checked() -> button   group.buttons
+-- button:enable(on)   button.content   button.holder   button.checked
+
+local ui = require("ui")
+
+local radio = {}
+local Group = {}
+Group.__index = Group
+local Button = {}
+Button.__index = Button
+
+local CONTENT_DEPTH = 100
+
+local function show(b)
+  local content = b.content
+  if not content.alive then
+    return
+  end
+  local mark = content:child("checkBoxMC")
+  if b.enabled then
+    content:gotoAndPlay(b.over and "_unselectedRollover" or "_unselected")
+    if mark then
+      mark:gotoAndPlay(b.checked and "_checked" or "_unChecked")
+    end
+  else
+    content:gotoAndPlay("_disable")
+    if mark then
+      mark:gotoAndPlay(b.checked and "_disabledChecked" or "_disabledUnChecked")
+    end
+  end
+end
+
+local function labelText(label)
+  if not label or label == "" then
+    return ""
+  end
+  return ui.string((label:gsub("^%$", ""))) or label
+end
+
+function Button:enable(on)
+  self.enabled = on and true or false
+  show(self)
+end
+
+function Group:check(b)
+  for _, other in ipairs(self.buttons) do
+    other.checked = other == b
+    show(other)
+  end
+end
+
+function Group:checked()
+  for _, b in ipairs(self.buttons) do
+    if b.checked then
+      return b
+    end
+  end
+  return nil
+end
+
+function Group:add(holder, options)
+  if not holder or not holder.alive then
+    return nil, "no radio button"
+  end
+  options = options or {}
+  local params = holder:params() or {}
+  local symbol = options.content
+  if not symbol then
+    if not params.m_contentSymbol then
+      return nil, "no content symbol"
+    end
+    symbol = holder.screen .. ":" .. params.m_contentSymbol
+  end
+  local content, why = holder:attach(symbol, "contentClip", CONTENT_DEPTH)
+  if not content then
+    return nil, why
+  end
+  local b = setmetatable({ group = self, holder = holder, content = content, enabled = true, checked = false,
+                           over = false }, Button)
+  local text = labelText(options.label or params.m_label)
+  for _, path in ipairs({ "labelMC.labelTF", "checkBoxMC.LabelTF" }) do
+    local field = content:find(path)
+    if field and field.kind == "text" then
+      field.text = text
+    end
+  end
+  local hit = content:child("hitRegion")
+  if hit then
+    hit:on("enter", function()
+      b.over = true
+      show(b)
+    end)
+    hit:on("leave", function()
+      b.over = false
+      show(b)
+    end)
+    hit:on("press", function()
+      if not b.enabled or b.checked then
+        return
+      end
+      ui.sound("GuiShellMinorSelection")
+      self:check(b)
+      if self.onChange then
+        self.onChange(self, b)
+      end
+    end)
+  end
+  self.buttons[#self.buttons + 1] = b
+  show(b)
+  return b
+end
+
+function radio.group(onChange)
+  return setmetatable({ buttons = {}, onChange = onChange }, Group)
+end
+
+return radio

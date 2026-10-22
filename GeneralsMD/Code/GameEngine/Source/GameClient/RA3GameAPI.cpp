@@ -1050,6 +1050,90 @@ int gLoadInfo(lua_State *L)
 	return 1;
 }
 
+void setSeries(lua_State *L, const char *key, const std::vector<int> &values)
+{
+	lua_createtable(L, static_cast<int>(values.size()), 0);
+	for (size_t i = 0; i < values.size(); ++i)
+	{
+		lua_pushinteger(L, values[i]);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, key);
+}
+
+int gPostGame(lua_State *L)
+{
+	// (R7.7) how the last game went (the statistics after it): nil before the first; { over (it has ended), map (its
+	// title), length (seconds), every (seconds between the samples), times (when each was taken), players = { { slot, name, faction, side, template,
+	// image (its faction's picture), color, team (0: none), local, human, won, defeated, defeatedAt (seconds),
+	// stats = { unitsBuilt, unitsLost, unitsKilled, structuresBuilt, structuresLost, structuresKilled,
+	// structuresCaptured, moneyEarned, moneySpent }, units, structures, money (the samples) }, ... } }
+	const RA3Game::PostGame &pg = RA3Game::postGame();
+	if (!pg.recorded)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	const lua_Number second = static_cast<lua_Number>(LOGICFRAMES_PER_SECOND);
+	lua_createtable(L, 0, 5);
+	setBool(L, "over", pg.over);
+	const AsciiString mapFile(pg.map.c_str());
+	const MapMetaData *md = TheMapCache && !pg.map.empty() ? TheMapCache->findMap(mapFile) : nullptr;
+	if (md)
+		setUtf8(L, "map", mapTitle(mapFile, *md));
+	else if (!pg.map.empty())
+		setString(L, "map", mapShortName(mapFile).c_str());
+	setNumber(L, "length", pg.frames / second);
+	setNumber(L, "every", pg.every / second);
+	lua_createtable(L, static_cast<int>(pg.sampleFrames.size()), 0);
+	for (size_t i = 0; i < pg.sampleFrames.size(); ++i)
+	{
+		lua_pushnumber(L, pg.sampleFrames[i] / second);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "times");
+	lua_createtable(L, static_cast<int>(pg.players.size()), 0);
+	for (size_t i = 0; i < pg.players.size(); ++i)
+	{
+		const RA3Game::PostGamePlayer &r = pg.players[i];
+		lua_createtable(L, 0, 20);
+		setInteger(L, "slot", r.slot + 1);
+		setString(L, "name", r.name.c_str());
+		setString(L, "faction", r.faction.c_str());
+		setString(L, "side", r.side.c_str());
+		setString(L, "template", r.templateName.c_str());
+		const std::string &t = r.templateName;
+		const std::string image = factionImage(t.compare(0, 7, "Faction") == 0 ? t.c_str() + 7 : t.c_str());
+		if (!image.empty())
+			setString(L, "image", image.c_str());
+		setInteger(L, "color", r.color);
+		setInteger(L, "team", r.team);
+		setBool(L, "local", r.local);
+		setBool(L, "human", r.human);
+		setBool(L, "won", r.won);
+		setBool(L, "defeated", r.defeated);
+		if (r.defeated)
+			setNumber(L, "defeatedAt", r.defeatedAt / second);
+		lua_createtable(L, 0, 9);
+		setInteger(L, "unitsBuilt", r.unitsBuilt);
+		setInteger(L, "unitsLost", r.unitsLost);
+		setInteger(L, "unitsKilled", r.unitsKilled);
+		setInteger(L, "structuresBuilt", r.structuresBuilt);
+		setInteger(L, "structuresLost", r.structuresLost);
+		setInteger(L, "structuresKilled", r.structuresKilled);
+		setInteger(L, "structuresCaptured", r.structuresCaptured);
+		setInteger(L, "moneyEarned", r.moneyEarned);
+		setInteger(L, "moneySpent", r.moneySpent);
+		lua_setfield(L, -2, "stats");
+		setSeries(L, "units", r.units);
+		setSeries(L, "structures", r.structures);
+		setSeries(L, "money", r.money);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "players");
+	return 1;
+}
+
 int gTimers(lua_State *L)
 {
 	// (R7.6) the countdowns shown to all (the interface's timers): the powers of every built object that have one
@@ -1576,6 +1660,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"skirmishRules", gSkirmishRules},
 	{"startSkirmish", gStartSkirmish},
 	{"loadInfo", gLoadInfo},
+	{"postgame", gPostGame},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},
