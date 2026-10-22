@@ -2,7 +2,8 @@
 -- hud/tactical.lua loads into upperSidebarLayer.upperSidebar.energyMeter.
 --
 -- The movie: "powerBar" (turned upright) holds "pips", an empty clip the meter fills with 38 "RA3PowerBarPip"s, 5 apart
--- (each "_off", "_red", "_yellow" or "_green"), and "marker"; the bar is at "_steady", or "_pulse" (it flashes) while
+-- (each "_off", "_red", "_yellow" or "_green"), "button" (its script fits it around the pips, 3 pixels out: as it
+-- is, a 100 x 100 square over the radar beside it) and "marker"; the bar is at "_steady", or "_pulse" (it flashes) while
 -- the base uses more power than it makes. The scale: 1000, doubled until what is made and what is used both fit;
 -- the pips up to the larger of the two are seen, green up to what is made (one fewer when the two fall on the same pip
 -- and the base is short), red above; the marker stands at what is used.
@@ -11,7 +12,7 @@
 
 local energy = {}
 
-local PIPS, PIP_WIDTH, LOWEST_RANGE = 38, 5, 1000
+local PIPS, PIP_WIDTH, PIP_HEIGHT, LOWEST_RANGE = 38, 5, 12, 1000
 
 local s = nil	-- while the meter is there
 
@@ -30,6 +31,12 @@ function energy.attach(stage)
       pip.y = 0
     end
     s.pips[i] = pip
+  end
+  local button = bar:child("button")
+  if button then
+    button.x, button.y = -3, -3
+    button.scaleX = (2 * 3 + PIPS * PIP_WIDTH) / 100
+    button.scaleY = (2 * 3 + PIP_HEIGHT) / 100
   end
   return true
 end

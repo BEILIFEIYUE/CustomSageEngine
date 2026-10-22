@@ -53,6 +53,8 @@
 //                            aircraft, ship }   (R7.6; cost and time: the local player's)
 //   game.canPlace(yard, name, x, y [, angle]) -> true, or false and why  (R7.6: would place put it down there)
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)
+//   game.radarToWorld(wx, wy, x0, y0, x1, y1) -> x, y   the place under a window point of the radar drawn in that
+//                        rectangle of the window (nil: outside the map's picture)   (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
 //   game.protocolButton(protocol) -> { image, title, description, typeDescription }
 //   game.protocolStore(faction) -> { { protocol, ... }, ... }  the store's rows ("Allies", "Soviet", "Japan")

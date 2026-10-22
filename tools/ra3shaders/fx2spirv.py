@@ -736,6 +736,10 @@ def split_semantic(sem):
     return name, idx, centroid
 
 
+# varyings with other semantics: name -> (first location, count), after TEXCOORD 0-15, COLOR 16-17, FOG 18
+VARYING_EXTRA_LOCATIONS = {'NORMAL': (20, 4), 'TANGENT': (24, 2), 'BINORMAL': (26, 2)}
+
+
 def stage_io(sem, stage, role, rows=1):
     """(new semantic text, location or None, extra modifiers) for a varying"""
     name, idx, centroid = split_semantic(sem)
@@ -760,6 +764,9 @@ def stage_io(sem, stage, role, rows=1):
         return 'FOG', 18, mods
     if name == 'PSIZE' and stage == 'vs' and role == 'out':
         return 'PSIZE', None, []
+    # SM3 lets any semantic carry a varying (CC4 terrain depth/normal passes: NORMAL, BINORMAL, TANGENT)
+    if name in VARYING_EXTRA_LOCATIONS and idx < VARYING_EXTRA_LOCATIONS[name][1]:
+        return '%s%d' % (name, idx), VARYING_EXTRA_LOCATIONS[name][0] + idx, mods
     raise ValueError('unsupported %s %s semantic %s' % (stage, role, sem))
 
 
@@ -792,6 +799,13 @@ float4 _lit(float n_dot_l, float n_dot_h, float m)
 }
 // FXC truncated vector arguments of scalar intrinsics silently
 float4 _lit(float4 n_dot_l, float4 n_dot_h, float m) { return _lit(n_dot_l.x, n_dot_h.x, m); }
+'''
+
+# only added when an effect uses tex1D (CC3 postfx depth of field), so the other effects' HLSL stays the same.
+# 1D textures are bound as 2D textures of height 1 (SAMPLER_TYPES)
+PRELUDE_1D = r'''
+float4 tex1D(_sampler2D s, float u) { return s.t.Sample(s.s, float2(u, 0.5)); }
+float4 tex1Dlod(_sampler2D s, float4 u) { return s.t.SampleLevel(s.s, float2(u.x, 0.5), u.w); }
 '''
 
 TEXTURE_TYPES = {'2D': ('Texture2D', '_sampler2D'), 'CUBE': ('TextureCube', '_samplerCUBE'),
@@ -1012,6 +1026,8 @@ class Converter:
         """the converted effect source for one stage (without entry wrapper)"""
         keep = self.reachable(entry_name) if entry_name else None
         out = [PRELUDE]
+        if re.search(r'\btex1D', self.e.src):
+            out.append(PRELUDE_1D)
         out.append('cbuffer _Registers : register(b0) { float4 _c[%d]; };' % self.register_count)
         for s in self.e.samplers:
             tex_type = TEXTURE_TYPES[s['kind']][0]
@@ -1068,6 +1084,11 @@ class Converter:
     def find_function(self, name, nargs):
         cands = [f for f in self.e.functions.get(name, [])
                  if sum(1 for p in f['params'] if 'uniform' in p['mods']) == nargs]
+        if not cands:
+            # trailing uniform parameters with default values (CC3 Terrain: uniform bool isTextureAtlasEnabled = false)
+            cands = [f for f in self.e.functions.get(name, [])
+                     if sum(1 for p in f['params'] if 'uniform' in p['mods'] and p['init'] is None) <= nargs
+                     <= sum(1 for p in f['params'] if 'uniform' in p['mods'])]
         if len(cands) != 1:
             raise ValueError('%s: %d candidates with %d uniform parameters' % (name, len(cands), nargs))
         return cands[0]
@@ -1089,7 +1110,9 @@ class Converter:
         struct_pos = None
         for p in f['params']:
             if 'uniform' in p['mods']:
-                value = next(uniforms)
+                value = next(uniforms, None)
+                if value is None:
+                    value = p['init']
                 if p['type'] in ('sampler', 'sampler1D', 'sampler2D', 'sampler3D', 'samplerCUBE'):
                     # a sampler passed at compile time (PS_Default(..., SAMPLER(BaseSamplerClamped), ...)):
                     # the combined image sampler's getter
@@ -1293,7 +1316,9 @@ PROFILE_MAP = {'vs': 'vs_6_0', 'ps': 'ps_6_0'}
 def convert(fx_path, include_dir, out_dir, preprocess, dxc, emit_only, defines):
     base = os.path.splitext(os.path.basename(fx_path))[0]
     text = preprocess(fx_path, include_dir, defines)
-    regdefs = open(os.path.join(include_dir, 'RegisterMap.fxh'), encoding='latin-1').read()
+    # RA3 and later pin some parameters to fixed registers in RegisterMap.fxh; CC3 / Kane's Wrath have no such file
+    regmap = os.path.join(include_dir, 'RegisterMap.fxh')
+    regdefs = open(regmap, encoding='latin-1').read() if os.path.exists(regmap) else ''
     # line markers would end up inside regenerated structs; errors are reported against the generated .hlsl
     text = re.sub(r'^\s*#\s*(line\b|pragma\b|\d)[^\n]*$', '', text, flags=re.M)
     effect = Effect(text)
@@ -1328,11 +1353,18 @@ def convert(fx_path, include_dir, out_dir, preprocess, dxc, emit_only, defines):
     techniques = []
     for tech in effect.techniques:
         passes = []
+        unsupported = None
         for ps in tech['passes']:
             entry = {'name': ps['name'], 'annotations': ps['annotations'], 'states': {}}
             for key, vtoks in ps['states']:
                 if key in ('VertexShader', 'PixelShader'):
                     stage = 'vs' if key == 'VertexShader' else 'ps'
+                    if vtoks and vtoks[0].text == 'asm':
+                        # D3D shader assembly (ps_1_1 in CC3 / Kane's Wrath low-detail fallbacks): not converted;
+                        # the technique is marked so the packer skips it
+                        entry[stage] = {'asm': True}
+                        unsupported = 'asm'
+                        continue
                     choice = shader_choice(conv, effect.src, vtoks, stage)
                     if choice is None:
                         entry[stage] = None
@@ -1358,7 +1390,8 @@ def convert(fx_path, include_dir, out_dir, preprocess, dxc, emit_only, defines):
                         return n
                     entry['states'][key] = re.sub(r'(?<![.\w])[A-Za-z_]\w*', const, value)
             passes.append(entry)
-        techniques.append({'name': tech['name'], 'annotations': tech['annotations'], 'passes': passes})
+        techniques.append({'name': tech['name'], 'annotations': tech['annotations'], 'passes': passes,
+                           **({'unsupported': unsupported} if unsupported else {})})
 
     params = []
     for p in conv.params:

@@ -25,6 +25,7 @@
 
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
+#include "Common/Radar.h"
 #include "Common/SageW3D.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/DisplayStringManager.h"
@@ -207,6 +208,18 @@ public:
 		// (outlined and drop-shadowed text: a black shadow a pixel down and right)
 		const Color shadow = style ? (color & 0xff000000u) : 0;
 		s->draw(static_cast<Int>(floorf(x + 0.5f)), static_cast<Int>(floorf(y0 + gutter + 0.5f)), color, shadow);
+	}
+
+	virtual void surface(const std::string &name, float x0, float y0, float x1, float y1) override
+	{
+		// (R7.6) the radar (W3DRadar: the terrain, the objects, the shroud, its events and the view's box)
+		if (name == "radar" && TheRadar)
+		{
+			const Int x = static_cast<Int>(floorf(x0 + 0.5f)), y = static_cast<Int>(floorf(y0 + 0.5f));
+			const Int w = static_cast<Int>(floorf(x1 + 0.5f)) - x, h = static_cast<Int>(floorf(y1 + 0.5f)) - y;
+			if (w > 0 && h > 0)
+				TheRadar->draw(x, y, w, h);
+		}
 	}
 
 private:

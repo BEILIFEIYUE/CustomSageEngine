@@ -10,6 +10,9 @@
                                                                what the engine draws after playing the screens
                                                                (aptplay.py), or the differences from its
                                                                RA3_APT_DUMP (with RA3_APT_STEP)
+    python apt.py loose <folder>                               every screen under a folder of loose files (EA's build
+                                                               output, as Command & Conquer 3's screens come): read,
+                                                               and checked against the .tac beside it
     python apt.py check <folder> [<screens pack>]              the screens the engine wrote (stream_test APT=all
                                                                APTOUT=<folder>): read again here and compared, and
                                                                checked against the .tac
@@ -62,10 +65,12 @@ OPS = {
     0x70: ('pushthisgv', ''), 0x71: ('pushglobalgv', ''), 0x72: ('pushzerosv', ''), 0x73: ('pushtrue', ''),
     0x74: ('pushfalse', ''), 0x75: ('pushnull', ''), 0x76: ('pushundef', ''),
     0x81: ('gotoFrame', 'ai'), 0x83: ('getURL', 'aii'), 0x87: ('setRegister', 'ai'), 0x88: ('constants', 'aii'),
-    0x8B: ('setTarget', 'ai'), 0x8C: ('gotoLabel', 'ai'), 0x99: ('jmp', 'ai'), 0x9A: ('getURL2', ''),
+    0x8B: ('setTarget', 'ai'), 0x8C: ('gotoLabel', 'ai'), 0x96: ('push', 'aii'),
+    0x99: ('jmp', 'ai'), 0x9A: ('getURL2', ''),
     0x9D: ('jnz', 'ai'), 0x9F: ('gotoFrame2', 'ai'),
     0xA1: ('pushs', 'ai'), 0xA2: ('pushsdb', 'b'), 0xA3: ('pushsdw', 'h'), 0xA4: ('pushsgv', 'ai'),
-    0xA5: ('pushsgm', 'ai'), 0xA6: ('pushssv', 'ai'), 0xAE: ('pushsdbgv', 'b'), 0xAF: ('pushsdbgm', 'b'),
+    0xA5: ('pushsgm', 'ai'), 0xA6: ('pushssv', 'ai'), 0xA7: ('pushssm', 'ai'),
+    0xAE: ('pushsdbgv', 'b'), 0xAF: ('pushsdbgm', 'b'),
     0xB0: ('dcallfp', 'b'), 0xB1: ('dcallfsv', 'b'), 0xB2: ('dcallmp', 'b'), 0xB3: ('dcallmsv', 'b'),
     0xB4: ('pushfloat', 'i'), 0xB5: ('pushbyte', 'b'), 0xB6: ('pushshort', 'h'), 0xB7: ('pushlong', 'i'),
     0xB9: ('pushregister', 'b'),
@@ -787,6 +792,9 @@ def check_tac(apt, tac_text, code_stats=None):
             bits = 0
             for name in re.findall(r'&(\w+)', t[4:]):
                 bits |= BUTTON_CONDITIONS.get(name, 0)
+            key = re.search(r"&keyPress '(.)'", t)     # (SWF's CondKeyPress: the key's code in bits 9..15)
+            if key:
+                bits |= (ord(key.group(1)) & 0x7F) << 9
             current[4].append(bits)
             continue
         if t == '&exportAssets':
@@ -894,6 +902,50 @@ def survey(folder, sdk=None):
     return 1 if failed or bad else 0
 
 
+def loose(folder):
+    """every screen under a folder of loose files (EA's build output, as Command & Conquer 3's screens come):
+    <screen>.apt and .const, read; <screen>_geometry\\*.ru, parsed; checked against the .tac beside them"""
+    import glob
+    import os
+    dirs = {}
+    for path in glob.glob(os.path.join(folder, '**', '*.apt'), recursive=True):
+        dirs.setdefault(os.path.basename(path)[:-4], os.path.dirname(path))
+    read = failed = tac_same = tac_differ = code_same = code_differ = shapes = bad_shapes = 0
+    for name in sorted(dirs):
+        d = dirs[name]
+        try:
+            apt = AptFile(open(os.path.join(d, name + '.apt'), 'rb').read(),
+                          open(os.path.join(d, name + '.const'), 'rb').read())
+        except Exception as e:      # (a report, not a stop)
+            failed += 1
+            print('%s: %s' % (name, e))
+            continue
+        read += 1
+        for ru in glob.glob(os.path.join(d, name + '_geometry', '*.ru')):
+            try:
+                geometry_parts(open(ru, 'rb').read().decode('latin-1'))
+                shapes += 1
+            except Exception as e:
+                bad_shapes += 1
+                print('%s %s: %s' % (name, os.path.basename(ru), e))
+        tacs = [t for t in os.listdir(d) if t.lower().endswith('.tac')]
+        if not tacs:
+            continue
+        stats = [0, 0, []]
+        diffs = check_tac(apt, open(os.path.join(d, tacs[0]), 'rb').read().decode('latin-1'), stats)
+        code_same += stats[0]
+        code_differ += stats[1]
+        if diffs or stats[1]:
+            tac_differ += 1
+            print('tac %s: %s' % (name, '; '.join((diffs + stats[2])[:3])))
+        else:
+            tac_same += 1
+    print('%d screens read, %d failed; %d shapes, %d failed' % (read, failed, shapes, bad_shapes))
+    print('tac: %d screens the same, %d different; the code of %d frames the same, %d different' % (
+        tac_same, tac_differ, code_same, code_differ))
+    return 1 if failed or bad_shapes or tac_differ else 0
+
+
 def main(argv):
     import os
     if len(argv) >= 3 and argv[0] == 'dump':
@@ -938,6 +990,8 @@ def main(argv):
         return 1 if diffs else 0
     if len(argv) >= 2 and argv[0] == 'check':
         return check(argv[1], argv[2] if len(argv) >= 3 else None)
+    if len(argv) >= 2 and argv[0] == 'loose':
+        return loose(argv[1])
     if len(argv) >= 2 and argv[0] == 'survey':
         return survey(argv[1], argv[2] if len(argv) >= 3 else None)
     if len(argv) >= 2 and argv[0] == 'stream':

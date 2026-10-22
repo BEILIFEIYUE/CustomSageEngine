@@ -74,3 +74,28 @@ python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default Terr
   - `f(void)` 形式的参数表；
   - 静态常量初始值里调用的函数（`fixup(...)`）不再当成死代码删掉。
 - 立方体贴图由引擎绑定（R3.3）；3D 贴图（后期的颜色查找表）还不支持。
+
+## 其他 SAGE 游戏（2026-10-22）
+
+同一个转换器也能转换 CC3、凯恩之怒、起义时刻、CC4 的 `.fx`（源码来自 `CnC_Modding_Support` 的 `Tiberium Wars`、`Kanes Wrath`、`Uprising`、`Tiberian Twilight` 的 `Shaders` 目录，`--include` 指向各自的目录）：
+
+| 游戏 | `.fx` | 通过 |
+|---|---|---|
+| 红警 3 | 89 | 89 |
+| CC3 | 59 | 59 |
+| 凯恩之怒 | 61 | 61 |
+| 起义时刻 | 95 | 95 |
+| CC4 | 125 | 125 |
+
+为此补上的写法（红警 3 用不到这些写法，补完后红警 3 的 89 个 Effect 转换结果——HLSL、SPIR-V、JSON 共 3278 个文件——和改动前逐字节相同）：
+
+- **没有 `RegisterMap.fxh`**（CC3、凯恩之怒）：按空处理，全部参数从 256 起排；
+- **uniform 参数的默认值**（CC3 `Terrain.fx`：`uniform bool isTextureAtlasEnabled = false`）：编译时没传的参数用默认值；参数个数恰好相等的函数优先；
+- **`tex1D`**（CC3 `postfx.fx` 的景深）：一维贴图按高度 1 的二维贴图绑定；只有用到 `tex1D` 的 Effect 才加这段前置代码；
+- **汇编着色器**（CC3、凯恩之怒的 `ps_1_1`，只出现在低画质备用 technique 里，如 `Default_L`、`_Default_L`）：不转换，technique 在 JSON 里标 `"unsupported": "asm"`，`pack_effects.py` 跳过；
+- **用 `NORMAL` / `TANGENT` / `BINORMAL` 传阶段间变量**（CC4 地形的深度法线 pass）：location 20–23 / 24–25 / 26–27，排在 TEXCOORD 0–15、COLOR 16–17、FOG 18 之后；
+- CC3 的 `WaterShader.FX` 扩展名是大写，脚本要一起列出。
+
+"编译通过"只说明能生成 SPIR-V。这些游戏的 Effect 还没打包进引擎，也没有接上引擎绑定的参数（灯光、阵营色、环境贴图等，各游戏的 `SasBindAddress` 不完全相同），画面要等各游戏接入时再对照。
+
+**回归检查**：改转换器之前，先用旧转换器转换红警 3 的全部 `.fx`（加 `opencnc/` 的），对所有输出文件算 md5；改完后再转换一遍逐个比较。必须用同一个 DXC：Linux 版和 Windows 版 DXC 1.8.2403 生成的 SPIR-V 内容相同，但有 220 个着色器的变量声明顺序不同。

@@ -4,6 +4,7 @@
 --
 -- aim.start(what, fn(x, y, picked))   what: a name for it (aim.what()); fn gets the map's x, y and game.pick's table
 -- aim.cancel()   aim.what() -> what is aimed, or nil   aim.key(name, down) -> whether it took the key (Esc)
+-- aim.at(x, y) -> whether something was aimed: a place picked elsewhere (the radar: a place of the map) goes to it
 
 local ui = require("ui")
 
@@ -47,6 +48,16 @@ function aim.cancel()
     current = nil
     ui.capture(nil)
   end
+end
+
+function aim.at(x, y)
+  local a = current
+  if not a then
+    return false
+  end
+  aim.cancel()
+  a.fn(x, y, { x = x, y = y })
+  return true
 end
 
 function aim.what()

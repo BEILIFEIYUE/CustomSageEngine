@@ -264,6 +264,13 @@ int objectIndex(lua_State *L)
 		else
 			lua_pushstring(L, o->image.c_str());
 	}
+	else if (strcmp(key, "surface") == 0)
+	{
+		if (o->surface.empty())
+			lua_pushnil(L);
+		else
+			lua_pushstring(L, o->surface.c_str());
+	}
 	else if (strcmp(key, "text") == 0)
 	{
 		if (isText(*o))
@@ -368,6 +375,8 @@ int objectNewIndex(lua_State *L)
 		o->name = luaL_checkstring(L, 3);
 	else if (strcmp(key, "image") == 0)
 		o->image = lua_isnoneornil(L, 3) ? std::string() : std::string(luaL_checkstring(L, 3));
+	else if (strcmp(key, "surface") == 0)
+		o->surface = lua_isnoneornil(L, 3) ? std::string() : std::string(luaL_checkstring(L, 3));
 	else if (strcmp(key, "text") == 0)
 	{
 		if (!isText(*o))

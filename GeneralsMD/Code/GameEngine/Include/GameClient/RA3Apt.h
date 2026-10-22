@@ -94,6 +94,8 @@ public:
 	/// 1 right, 2 centre), word wrap, style (1: outlined or with a drop shadow)
 	virtual void text(const UnicodeString &text, const AsciiString &font, float height, uint32_t color, float x0, float y0,
 	                  float x1, float y1, unsigned align, bool wrap, unsigned style) = 0;
+	/// (R7.6) what the game draws itself (a rendering surface: "radar") in a rectangle of the window
+	virtual void surface(const std::string &name, float x0, float y0, float x1, float y1) {}
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -155,6 +157,8 @@ struct RA3AptObject
 	bool loaded = false;						///< (R7.6) a screen loaded into it (loadMovie): the timeline leaves it
 	std::string image;							///< (R7.6) an image of the game's drawn in its 100 x 100 box instead of
 												///< what is in it (RenderImage: PackedTextureImage)
+	std::string surface;						///< (R7.6) what the game draws itself in its 100 x 100 box instead of what is
+												///< in it (RenderingSurface: "radar", RA3AptCanvas::surface)
 
 	RA3AptObject() = default;
 	RA3AptObject(RA3AptObject &&o) noexcept;

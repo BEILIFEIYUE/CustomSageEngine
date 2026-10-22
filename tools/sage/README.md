@@ -240,6 +240,12 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 
 这张表和 EA 工具写的 `.tac` 对照过：172 个界面里有代码的 2893 帧逐条相同，16 帧不同（`.tac` 把几条合并的指令展开写了）。
 
+### 命令与征服 3 的界面（R7.8 C1）
+
+- 命令与征服 3 的界面是 EA 构建输出的散文件：每个界面一个目录，`<界面>.apt/.const/.dat/.tac`、`<界面>_geometry\*.ru`、`<界面>_textures\*.tga`、`art\Textures\apt_<界面>_N.tga` 图集；按钮图片在 `Art\images\PackedImages.xml` + TGA 图集页。格式和红警 3 相同。
+- 红警 3 没用过的两条指令：`0x96 push`（对齐后两个 4 字节：个数、指针）、`0xA7 pushssm`（对齐后一个 4 字节：字符串）。按钮事件里 `keyPress` 的键码在第 9–15 位（SWF 的 CondKeyPress）。
+- `python apt.py loose <目录>`：读目录下全部界面并和 `.tac` 对照。用户提供的 71 个界面：全部读出，1531 个几何全部解析，70 个有 `.tac` 的界面 1963 帧代码全部一致。
+
 ### APT 的播放和绘制（R7.3）
 游戏里由 `GameClient/RA3Apt.cpp`（播放）和 `W3DDevice/GameClient/RA3/RA3AptRender.cpp`（用 Vulkan 画）做；`aptplay.py` 用 Python 按同样的规则再播放一遍，两边画出来的东西逐项对照。
 

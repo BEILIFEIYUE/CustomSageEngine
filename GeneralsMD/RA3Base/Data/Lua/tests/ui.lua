@@ -585,3 +585,23 @@ test.case("a jump: what is placed again after its depth was emptied is a new ins
   test.eq(test.ok(inner()).visible, false, "and hidden again at its first frame")
   ui.hide("tacticalhudselectiondetails")
 end)
+
+test.case("a rendering surface: what the game draws itself in its box", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  ui.viewport(1280, 720)
+  local radar = test.ok(ui.show("tacticalhudradar"))
+  local surface = test.ok(radar:find("panel.terrainSurface"))
+  test.eq(surface.surface, nil)
+  surface.surface = "radar"
+  test.eq(surface.surface, "radar")
+  -- its 100 x 100 box, scaled as it is placed (1.96): a square
+  local x0, y0, x1, y1 = surface:bounds()
+  test.ok(x1 - x0 > 10)
+  test.near((x1 - x0) / (y1 - y0), 1, 0.01)
+  test.eq(surface:hitTest((x0 + x1) / 2, (y0 + y1) / 2), true)
+  surface.surface = nil
+  test.eq(surface.surface, nil)
+  ui.hide("tacticalhudradar")
+end)

@@ -2742,6 +2742,16 @@ std::string Importer::object(const Asset &go)
 		};
 		image("ButtonImage", "RA3ButtonImage");
 		image("SelectPortrait", "RA3Portrait");
+		// how it shows on the radar (RadarPriorityType: NOT_ON_RADAR -2, INVALID -1, STRUCTURE 0, UNIT 1, COMMANDO 2;
+		// the engine has no commandos' own: as units)
+		switch (t.getInt("RadarPriority", -1))
+		{
+			case -2: s += "  RadarPriority = NOT_ON_RADAR\n"; break;
+			case 0: s += "  RadarPriority = STRUCTURE\n"; break;
+			case 1:
+			case 2: s += "  RadarPriority = UNIT\n"; break;
+			default: break;
+		}
 	}
 	// (R5.8) the slots it takes in a transport (infantry 1, vehicles 5; 0: none takes it)
 	// (an unsigned byte)

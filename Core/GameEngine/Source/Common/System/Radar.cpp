@@ -1049,6 +1049,11 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 	// try to create the event
 	Bool eventCreated = tryEvent( RADAR_EVENT_UNDER_ATTACK, obj->getPosition() );
 
+	// OpenCNC (Red Alert 3, R7.6): its objects are on the radar (their RadarPriority): its ping, but what its announcer
+	// says is its own (R6.9 (3): the objects' EvaEventArray), and Generals' messages and sounds are not its
+	if( TheGlobalData->m_ra3Only )
+		return;
+
 	// if event created, do some more feedback
 	if( eventCreated )
 	{
@@ -1142,6 +1147,10 @@ void Radar::tryInfiltrationEvent( const Object *obj )
 
 	// create the radar event
 	createEvent( obj->getPosition(), RADAR_EVENT_INFILTRATION );
+
+	// OpenCNC (Red Alert 3, R7.6): as for an attack (tryUnderAttackEvent)
+	if( TheGlobalData->m_ra3Only )
+		return;
 
 	//
 	///@todo Should make an INI data driven table for radar event strings, and audio events

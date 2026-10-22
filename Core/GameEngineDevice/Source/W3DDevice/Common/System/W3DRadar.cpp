@@ -292,13 +292,21 @@ void W3DRadar::drawViewBox( Int pixelX, Int pixelY, Int width, Int height )
 	// radar image area ... it's in the WHOLE window available for the radar
 	//
 	IRegion2D clipRegion;
-	ICoord2D radarWindowSize, radarWindowScreenPos;
-	m_radarWindow->winGetSize( &radarWindowSize.x, &radarWindowSize.y );
-	m_radarWindow->winGetScreenPosition( &radarWindowScreenPos.x, &radarWindowScreenPos.y );
-	clipRegion.lo.x = radarWindowScreenPos.x;
-	clipRegion.lo.y = radarWindowScreenPos.y;
-	clipRegion.hi.x = radarWindowScreenPos.x + radarWindowSize.x;
-	clipRegion.hi.y = radarWindowScreenPos.y + radarWindowSize.y;
+	if( TheGlobalData->m_ra3Only || m_radarWindow == nullptr )
+	{
+		// OpenCNC (Red Alert 3, R7.6): the interface's radar has no window of its own: where it is drawn
+		clipRegion = m_drawRegion;
+	}
+	else
+	{
+		ICoord2D radarWindowSize, radarWindowScreenPos;
+		m_radarWindow->winGetSize( &radarWindowSize.x, &radarWindowSize.y );
+		m_radarWindow->winGetScreenPosition( &radarWindowScreenPos.x, &radarWindowScreenPos.y );
+		clipRegion.lo.x = radarWindowScreenPos.x;
+		clipRegion.lo.y = radarWindowScreenPos.y;
+		clipRegion.hi.x = radarWindowScreenPos.x + radarWindowSize.x;
+		clipRegion.hi.y = radarWindowScreenPos.y + radarWindowSize.y;
+	}
 
 	// convert top left of screen into world position
 	TheTacticalView->getOrigin( &ulScreen.x, &ulScreen.y );
@@ -871,6 +879,8 @@ W3DRadar::W3DRadar()
 	{
 		m_viewBox[ i ].zero();
 	}
+	m_drawRegion.lo.zero();
+	m_drawRegion.hi.zero();
 
 }
 
@@ -1443,6 +1453,11 @@ void W3DRadar::draw( Int pixelX, Int pixelY, Int width, Int height )
 	// if the local player does not have a radar then we can't draw anything
 	if( !rts::localPlayerHasRadar() )
 		return;
+
+	m_drawRegion.lo.x = pixelX;
+	m_drawRegion.lo.y = pixelY;
+	m_drawRegion.hi.x = pixelX + width;
+	m_drawRegion.hi.y = pixelY + height;
 
 	//
 	// given a upper left corner at pixelX|Y and a width and height to draw into, figure out

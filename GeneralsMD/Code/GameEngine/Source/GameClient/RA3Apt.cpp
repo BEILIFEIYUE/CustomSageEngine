@@ -244,6 +244,7 @@ void RA3AptObject::take(RA3AptObject &o)
 	events = o.events;
 	loaded = o.loaded;
 	image = std::move(o.image);
+	surface = std::move(o.surface);
 	o.id = 0;
 	if (id && player)
 		player->movedObject(*this);
@@ -402,6 +403,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.enabled = keep->enabled;
 			o.events = keep->events;
 			o.image = keep->image;
+			o.surface = keep->surface;
 			if (keep->scripted)
 			{
 				o.matrix = keep->matrix;
@@ -933,7 +935,7 @@ bool RA3AptPlayer::bounds(const RA3AptObject &o, float &x0, float &y0, float &x1
 	bool any = false;
 	x0 = y0 = x1 = y1 = 0;
 	const Matrix m = worldMatrix(o);
-	if (!o.image.empty())
+	if (!o.image.empty() || !o.surface.empty())
 	{
 		const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
 		for (int k = 0; k < 4; ++k)
@@ -1044,7 +1046,7 @@ bool RA3AptPlayer::clipContains(const RA3AptClip &clip, const Matrix &m, float x
 bool RA3AptPlayer::contains(const Screen *screen, uint32_t character, const RA3AptClip *clip, const RA3AptObject *object,
                             const Matrix &m, float x, float y, int nesting)
 {
-	if (object && !object->image.empty())
+	if (object && (!object->image.empty() || !object->surface.empty()))
 	{
 		Rect box;
 		box.x0 = box.y0 = 0;
@@ -1183,9 +1185,9 @@ bool RA3AptPlayer::hitClip(const RA3AptClip &clip, const Matrix &m, float x, flo
 		if (outside)
 			continue;
 		const Matrix mo = compose(m, o.matrix);
-		if (!o.image.empty())
+		if (!o.image.empty() || !o.surface.empty())
 		{
-			// (an image: its box)
+			// (an image, a surface: its box)
 			if (contains(o.screen, o.character, nullptr, &o, mo, x, y, nesting + 1))
 			{
 				hit.content = true;
@@ -1480,6 +1482,24 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 	if (!o.image.empty())
 	{
 		drawGameImage(canvas, o.image, m, color);
+		return;
+	}
+	if (!o.surface.empty())
+	{
+		// (R7.6) what the game draws itself: in the box's rectangle on the window
+		float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+		bool any = false;
+		const float xs[4] = {0, 100, 100, 0}, ys[4] = {0, 0, 100, 100};
+		for (int k = 0; k < 4; ++k)
+		{
+			float px, py;
+			transform(m, xs[k], ys[k], px, py);
+			grow(px, py, x0, y0, x1, y1, any);
+		}
+		if (m_dumping)
+			dumpLine("surface %s \"%s\" %.1f %.1f %.1f %.1f", m_path.c_str(), o.surface.c_str(), x0, y0, x1, y1);
+		if ((color >> 24) != 0)
+			canvas.surface(o.surface, x0, y0, x1, y1);
 		return;
 	}
 	drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);

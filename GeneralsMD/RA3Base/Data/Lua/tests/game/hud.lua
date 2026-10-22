@@ -9,7 +9,7 @@
 --   the peacekeepers selected with a box (the game's own mouse input, ui.input.gameDrag), the selection panel's
 --   ability (their riot shields up), stances (hold fire, aggressive), a move with the right button, an attack move
 --   (its button, then the ground; once more, given up with the right button), one of them clicked alone (its
---   portrait).
+--   portrait); the radar: open, a click on it moves the view, a right click sends the one selected there.
 -- What it checks goes to scenario.expect; each step waits for the game (a step that never comes fails). A button is
 -- clicked only when the mouse at its middle is over it (as the player sees it: a movie still playing may not show it
 -- yet, an opening panel may still cover it).
@@ -21,6 +21,7 @@ local powers = require("hud.powers")
 local experience = require("hud.experience")
 local techstore = require("hud.techstore")
 local selection = require("hud.selection")
+local radar = require("hud.radar")
 local aim = require("hud.aim")
 
 local SWEEP_TECH, SWEEP = "PlayerTech_Allied_SatelliteSweep", "RA3_SpecialPowerSatelliteSweep"
@@ -60,6 +61,39 @@ local function click(obj, right)
     ui.input.click(x, y)
   end
   return true
+end
+
+-- the same at a point of it
+local function clickAt(obj, x, y, right)
+  if not obj or not obj.alive then
+    return false
+  end
+  ui.input.move(x, y)
+  local h = ui.hover()
+  while h and h.id ~= obj.id do
+    h = h.parent
+  end
+  if not h then
+    return false
+  end
+  if right then
+    ui.input.rightClick(x, y)
+  else
+    ui.input.click(x, y)
+  end
+  return true
+end
+
+-- the window point of the radar over a place of the map (its picture is the map scaled: two points of it say how)
+local function radarPoint(wx, wy)
+  local x0, y0, x1, y1 = radar.surface():bounds()
+  local cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+  local ax, ay = radar.toWorld(cx, cy)
+  local bx, by = radar.toWorld(cx + 10, cy + 10)
+  if not ax or not bx or bx == ax or by == ay then
+    return nil
+  end
+  return cx + (wx - ax) * 10 / (bx - ax), cy + (wy - ay) * 10 / (by - ay)
 end
 
 local function button(name)
@@ -507,6 +541,44 @@ local steps = {
              and selection.portrait() == t.portrait and t.displayName ~= "" and selection.name() == t.displayName
              and select(2, selection.health()) == true and selection.health() == 101
     end, 60 },
+
+  -- the radar
+  { "the radar: its cover opened, the map drawn on its surface", function()
+      local surface = radar.surface()
+      return radar.isOpen() and surface ~= nil and surface.surface == "radar" and surface.visible
+    end, 300 },
+  { "click on the radar: the view goes there", function()
+      if not memo.radarAt then
+        local x0, y0, x1, y1 = radar.surface():bounds()
+        local x, y = x0 + (x1 - x0) * 0.3, y0 + (y1 - y0) * 0.6
+        local wx, wy = radar.toWorld(x, y)
+        if not wx or not clickAt(radar.surface(), x, y) then
+          local h = ui.hover()
+          memo.log = string.format("the place there %s,%s; under the mouse %s", tostring(wx), tostring(wy),
+                                   tostring(h and h.name))
+          return false
+        end
+        memo.radarAt = { x = wx, y = wy }
+        return false
+      end
+      local c = game.pick(640, 360)
+      memo.log = string.format("view at %s,%s, wanted %.0f,%.0f", tostring(c.x), tostring(c.y), memo.radarAt.x,
+                               memo.radarAt.y)
+      return c.x ~= nil and math.abs(c.x - memo.radarAt.x) < 40 and math.abs(c.y - memo.radarAt.y) < 40
+    end, 30 },
+  { "right click on the radar: the one selected goes there", function()
+      if not memo.radarSent then
+        local x, y = radarPoint(memo.moveTo.x, memo.moveTo.y)
+        if not x or not clickAt(radar.surface(), x, y, true) then
+          return false
+        end
+        memo.radarSent = true
+        return false
+      end
+      local o = game.object(memo.pks[1])
+      memo.log = string.format("at %.0f,%.0f, wanted %.0f,%.0f", o.x, o.y, memo.moveTo.x, memo.moveTo.y)
+      return math.abs(o.x - memo.moveTo.x) < 60 and math.abs(o.y - memo.moveTo.y) < 60
+    end, 600 },
   { "the view on it (a picture of the end shows it)", function()
       local o = game.object(memo.pks[1])
       return game.lookAt(o.x, o.y)

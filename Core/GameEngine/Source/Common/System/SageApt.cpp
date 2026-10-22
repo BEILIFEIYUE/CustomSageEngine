@@ -475,7 +475,8 @@ float ruFloat(const std::string &s)
 // --- action code ---------------------------------------------------------------------------------
 // The arguments of the instructions (EA's action code): 'a' aligns to 4 bytes, 'b' a byte, 'h' 2 bytes, 'i' 4
 // bytes; 0: an instruction without arguments; nullptr: unknown. The table was checked against EA's listings (.tac)
-// of 171 screens: the instructions of 2888 frames' code are the same (tools/sage/README.md).
+// of 171 screens: the instructions of 2888 frames' code are the same (tools/sage/README.md). 0x96 (push) and 0xA7
+// (pushssm) only appear in Command & Conquer 3's screens: its 71 screens' 1963 frames are the same as their .tac.
 const char *const g_arguments[256] =
 {
 	// 0x00
@@ -497,9 +498,9 @@ const char *const g_arguments[256] =
 	// 0x80
 	nullptr, "ai", nullptr, "aii", nullptr, nullptr, nullptr, "ai", "aii", nullptr, nullptr, "ai", "ai", nullptr, nullptr, nullptr,
 	// 0x90
-	nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "ai", "", nullptr, nullptr, "ai", nullptr, "ai",
+	nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "aii", nullptr, nullptr, "ai", "", nullptr, nullptr, "ai", nullptr, "ai",
 	// 0xA0
-	nullptr, "ai", "b", "h", "ai", "ai", "ai", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "b", "b",
+	nullptr, "ai", "b", "h", "ai", "ai", "ai", "ai", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "b", "b",
 	// 0xB0
 	"b", "b", "b", "b", "i", "b", "h", "i", nullptr, "b", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 	// 0xC0..0xFF

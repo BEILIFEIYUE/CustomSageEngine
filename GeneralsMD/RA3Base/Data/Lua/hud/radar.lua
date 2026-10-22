@@ -1,0 +1,173 @@
+-- hud/radar.lua -- OpenCNC (R7.6): the radar of the in-game interface, TacticalHUDRadar, which hud/tactical.lua loads
+-- into upperSidebarLayer.upperSidebar.radar.
+--
+-- The movie, and what its scripts did (done here):
+--   "panel"          hidden until the radar opens. In it the surfaces the game draws on (ig_libHUD's
+--                    SimpleRenderingSurface, 100 x 100 boxes): terrainSurface, objectsSurface, shroudSurface,
+--                    viewBoxSurface, telestratorSurface; and stages for pings, beacons, objectives, build queues.
+--   "coverMC"        the cover: shut at its first frame; "_opening" opens it (it stops at frame 25), "_closing" shuts
+--                    it again (it stops at its last frame)
+--   "inputShield"    over it all: takes the mouse while the cover is not open
+--   "jammedMessage"  hidden (a jammed radar: not yet)
+-- Here the game draws the whole radar on terrainSurface (obj.surface = "radar": W3DRadar's terrain, objects, shroud,
+-- events and the view's box, in the map's proportions); the other surfaces and stages are empty for now, hidden. The
+-- cover opens when the player has a radar (every player has one from the start; a spy freezes it, low power turns it
+-- off) and shuts when he loses it.
+-- The mouse on it: the left button moves the view there (held down, the view follows it); aiming something
+-- (hud/aim.lua), the click picks that place; the right button sends what is selected there.
+--
+-- radar.attach(stage); radar.update(ms); radar.detach().
+-- For scripts (tests): radar.isOpen(); radar.surface() -> the object the radar is drawn on; radar.toWorld(x, y) ->
+-- the map's x, y under a window point of it (nil: outside the map's picture).
+
+local ui = require("ui")
+local aim = require("hud.aim")
+
+local radar = {}
+
+local OPENED, SHUT = 25, 48		-- the cover's frames where its opening and its shutting stop
+local EMPTY = { "objectsSurface", "shroudSurface", "viewBoxSurface", "telestratorSurface", "bridgeLayerMC",
+                "hotSpotLayer", "buildQueueStage", "objectiveStage", "coOpAITargetLayer", "beaconStage", "pingSurface" }
+
+local s = nil
+
+local function child(name)
+  local o = s and s.root.alive and s.root:find(name)
+  return o and o.alive and o or nil
+end
+
+function radar.toWorld(x, y)
+  local surface = s and child("panel.terrainSurface")
+  if not surface then
+    return nil
+  end
+  local x0, y0, x1, y1 = surface:bounds()
+  return game.radarToWorld(x, y, x0, y0, x1, y1)
+end
+
+local function lookAtMouse()
+  local x, y = radar.toWorld(ui.mouse())
+  if x then
+    game.lookAt(x, y)
+  end
+end
+
+local function setUp()
+  local surface = child("panel.terrainSurface")
+  if not surface then
+    return
+  end
+  surface.surface = "radar"
+  for _, name in ipairs(EMPTY) do
+    local o = child("panel." .. name)
+    if o then
+      o.visible = false
+    end
+  end
+  local jammed = child("jammedMessage")
+  if jammed then
+    jammed.visible = false
+  end
+  surface:on("press", function()
+    local x, y = radar.toWorld(ui.mouse())
+    if not x then
+      return
+    end
+    if aim.what() then
+      aim.at(x, y)
+      return
+    end
+    s.dragging = true
+    game.lookAt(x, y)
+  end)
+  surface:on("click", function()
+    s.dragging = false
+  end)
+  surface:on("releaseOutside", function()
+    s.dragging = false
+  end)
+  surface:on("rightClick", function()
+    local x, y = radar.toWorld(ui.mouse())
+    if not x then
+      return
+    end
+    local ids = {}
+    for _, id in ipairs(game.selection()) do
+      local o = game.object(id)
+      if o and o.owner == game.localPlayer() and not o.structure then
+        ids[#ids + 1] = id
+      end
+    end
+    if #ids > 0 then
+      game.select(ids)
+      game.move(x, y)
+    end
+  end)
+end
+
+-- the cover, and the panel and the mouse with it
+local function cover(open)
+  local panel, shield, mc = child("panel"), child("inputShield"), child("coverMC")
+  if not panel or not shield or not mc then
+    return
+  end
+  if open ~= s.open then
+    s.open = open
+    if open then
+      panel.visible = true
+      mc:gotoAndPlay("_opening")
+    else
+      shield.visible = true
+      mc:gotoAndPlay("_closing")
+    end
+  end
+  if open and shield.visible and mc.frame >= OPENED then
+    shield.visible = false
+  elseif not open and panel.visible and mc.frame >= SHUT then
+    panel.visible = false
+  end
+end
+
+function radar.attach(stage)
+  radar.detach()
+  if not stage then
+    return false
+  end
+  s = { root = stage, open = false }
+  setUp()
+  local panel = child("panel")
+  if panel then
+    panel.visible = false
+  end
+  return true
+end
+
+function radar.detach()
+  s = nil
+end
+
+function radar.update(ms)
+  if not s or not s.root.alive or not game.inGame() then
+    return
+  end
+  local p = game.player()
+  cover(p ~= nil and p.radar == true)
+  if s.dragging then
+    if s.open then
+      lookAtMouse()
+    else
+      s.dragging = false
+    end
+  end
+end
+
+function radar.isOpen()
+  local shield = child("inputShield")
+  return s ~= nil and s.open and shield ~= nil and not shield.visible
+end
+
+function radar.surface()
+  return child("panel.terrainSurface")
+end
+
+return radar

@@ -58,6 +58,8 @@ def main():
         desc = json.load(open(os.path.join(args.dir, name + '.json'), encoding='utf-8'))
         e = ident(name)
         techniques = [t for t in desc['techniques'] if not keep or t['name'] in keep]
+        # techniques fx2spirv could not convert (D3D shader assembly) are left out
+        techniques = [t for t in techniques if not t.get('unsupported')]
         used = []
         for t in techniques:
             for p in t['passes']:

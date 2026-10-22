@@ -28,6 +28,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/Radar.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
@@ -548,6 +549,34 @@ int gLookAt(lua_State *L)
 	return 1;
 }
 
+int gRadarToWorld(lua_State *L)
+{
+	// (R7.6) as the radar draws the map in a rectangle (Radar::findDrawPositions: the map's proportions, in the
+	// middle; its top is the map's far edge)
+	const lua_Number px = luaL_checknumber(L, 1), py = luaL_checknumber(L, 2);
+	const lua_Number x0 = luaL_checknumber(L, 3), y0 = luaL_checknumber(L, 4);
+	const lua_Number x1 = luaL_checknumber(L, 5), y1 = luaL_checknumber(L, 6);
+	Region3D extent;
+	if (!TheRadar || !TheTerrainLogic || x1 - x0 < 1 || y1 - y0 < 1)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	TheTerrainLogic->getExtent(&extent);
+	ICoord2D ul, lr;
+	TheRadar->findDrawPositions(static_cast<Int>(x0), static_cast<Int>(y0), static_cast<Int>(x1 - x0),
+	                            static_cast<Int>(y1 - y0), &ul, &lr);
+	if (px < ul.x || px > lr.x || py < ul.y || py > lr.y || lr.x <= ul.x || lr.y <= ul.y)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	const lua_Number fx = (px - ul.x) / (lr.x - ul.x), fy = (py - ul.y) / (lr.y - ul.y);
+	lua_pushnumber(L, fx * extent.width());
+	lua_pushnumber(L, (1 - fy) * extent.height());
+	return 2;
+}
+
 void pushButton(lua_State *L, const RA3UIData::Button &b)
 {
 	lua_createtable(L, 0, 5);
@@ -997,6 +1026,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"toScreen", gToScreen},
 	{"canPlace", gCanPlace},
 	{"lookAt", gLookAt},
+	{"radarToWorld", gRadarToWorld},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},
