@@ -1907,7 +1907,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				size_t k = 3;
 				Coord3D at;
 				if (w.size() >= 4 && (w[3] == "at" || w[3] == "near") && parseWhere(w, k, at))
+				{
+					// (R6.7) on the ground there, as a click on the map gives it
+					at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 					spm->doSpecialPowerAtLocation(&at, 0, 0);
+				}
 				else if (Object *target = w.size() >= 4 ? unitByName(w[3]) : nullptr)
 					spm->doSpecialPowerAtObject(target, 0);
 				else

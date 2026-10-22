@@ -127,7 +127,9 @@ const char *const MODULE_NAMES[] = {
 	"ObjectCreationUpgrade", "SwitchLocomotorUpdate", "ReconstituteStateSpecialAbility",
 	"TeleportStoredObjectsSpecialPower", "RadarBehavior", "ChargeWeaponUpdate", "AudioLoopUpgrade",
 	"LinearDamageUpdate", "TeleportStoredObjectsUpdate", "DieOnProducerDeathUpdate", "GrapplingHookUpdate",
-	"StrafeAreaUpdate",
+	"StrafeAreaUpdate", "PlayerPowerManager", "PlayerUpgradeSpecialPower", "GiveProductionBonusSpecialPower",
+	"EvaAnnounceSpecialPowerReadyClientUpdate", "BombardAreaUpdate", "SqueezeFlingUpdate", "SuckUpObjectsUpdate",
+	"LineSegmentDamageUpdate", "MoneyGainAttachUpdate", "HeightDieUpdate", "EncloseBehavior", "SelectiveVisibilityBehavior",
 };
 
 /// a module container: a list of modules, or a single one
@@ -359,7 +361,9 @@ private:
 	std::string createdObject(const Asset &go);
 	// (R6.6) the orders a CreateObject gives what it makes (the carrier's drones): only where they can be given (a
 	// weapon's OCL: its victim)
-	struct OclOrders { bool attack = false, returnToSource = false; };
+	// (R6.7) attach: what it makes attaches to the list's primary object (ATTACH_TO_SOURCE); ownedBySecondary: it is the
+	// other object's (OWNED_BY_SECONDARY_OBJECT: the shooter's, when the victim is the primary object)
+	struct OclOrders { bool attack = false, returnToSource = false, attach = false, ownedBySecondary = false; };
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
 	std::string nuggetFilter(const TokenObject &n);
@@ -910,6 +914,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 					effects += "    AttackVictim = Yes\n";
 				if (orders.returnToSource)
 					effects += "    ReturnToSource = Yes\n";
+				// (R6.7) the victim as the list's primary object (TargetAsPrimaryObject: made at it, its player's), what it
+				// makes attached to that (ATTACH_TO_SOURCE), and the shooter's (OWNED_BY_SECONDARY_OBJECT)
+				if (n.getBool("TargetAsPrimaryObject", false))
+					effects += "    PrimaryIsVictim = Yes\n";
+				if (orders.attach)
+					effects += "    AttachToPrimary = Yes\n";
+				if (orders.ownedBySecondary)
+					effects += "    OwnedBySecondary = Yes\n";
 				effects += "  End\n";
 			}
 			else
@@ -944,6 +956,53 @@ std::string Importer::weapon(const Asset &w, int depth)
 		}
 		else if (n.isType("InformTargetNugget"))
 			effects += "  Effect = InformTarget\n  End\n";
+		else if (n.isType("FireOnObjectsNugget"))
+		{
+			// (R6.7) another weapon fired at each object around that the filter takes (the player powers on an area: Emperor's
+			// Rage, Point Defense Drones, Production Kickbacks): FireOnObjects
+			const Asset *sub = ref(n, "Weapon", "WeaponTemplate");
+			const TokenObject f = n.object("Filter");
+			if (!sub)
+				res.skipped.push_back(std::string(w.name) + ": FireOnObjectsNugget (no weapon)");
+			else
+			{
+				effects += "  Effect = FireOnObjects\n";
+				effects += "    Weapon = " + weapon(*sub, depth + 1) + "\n";
+				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+				if (f.valid())
+				{
+					const std::string filter = objectFilter(f);
+					if (!filter.empty())
+						effects += "    Filter = " + filter + "\n";
+				}
+				if (!n.getBool("VictimMustBeAlive", true))
+					effects += "    AliveOnly = No\n";
+				effects += "  End\n";
+			}
+		}
+		else if (n.isType("DOTNugget"))
+		{
+			// (R6.7) damage over time (the Irradiate Target protocol: 10 every 0.1 s until healed or dead): DamageInterval,
+			// DamageDuration (a very long one: no end), RemoveIfHealed; kept by the victim's RA3AttributeModifierPool
+			const float duration = n.getFloat("DamageDuration");
+			effects += "  Effect = DOT\n";
+			effects += "    Damage = " + num(n.getFloat("Damage")) + "\n";
+			if (n.getFloat("Radius") > 0)
+				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			effects += "    Interval = " + num(roundf(n.getFloat("DamageInterval", 1) * 1000)) + "\n";
+			if (duration > 0 && duration < 3600)
+				effects += "    Duration = " + num(roundf(duration * 1000)) + "\n";
+			effects += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
+			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			if (n.getBool("RemoveIfHealed"))
+				effects += "    RemoveIfHealed = Yes\n";
+			effects += filterLine;
+			effects += "  End\n";
+		}
+		else if (n.isType("TintObjectsNugget"))
+		{
+			// (a colour on what it hits: drawing, R7)
+		}
 		else if (n.isType("ActivateLaserNugget"))
 		{
 			// the shooter's beam of that id (its LaserState and LaserDraw: RA3LaserDraw) for Lifetime
@@ -1317,7 +1376,9 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		// (R6.6) attack and come back: where the orders can be given (a weapon's OCL); the others (move, attach, special
 		// power: the protocols' planes, R6.7) not yet
 		const bool attackReturn = option("ISSUE_ATTACK_AFTER_CREATION") || option("RETURN_TO_SOURCE");
-		if (option("ISSUE_MOVE_AFTER_CREATION") || option("ATTACH_TO_SOURCE") || option("FIRE_SPECIAL_POWER") || (attackReturn && !orders))
+		// (R6.7) attached to the primary object (a weapon's OCL: the irradiated unit's damage dealer, the point defense drone)
+		const bool attach = option("ATTACH_TO_SOURCE");
+		if (option("ISSUE_MOVE_AFTER_CREATION") || option("FIRE_SPECIAL_POWER") || ((attackReturn || attach) && !orders))
 		{
 			res.notes.push_back(std::string(a.name) + ": a CreateObject that gives orders (attack, move, return, attach, special power: not yet)");
 			continue;
@@ -1326,6 +1387,8 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		{
 			orders->attack |= option("ISSUE_ATTACK_AFTER_CREATION");
 			orders->returnToSource |= option("RETURN_TO_SOURCE");
+			orders->attach |= attach;
+			orders->ownedBySecondary |= option("OWNED_BY_SECONDARY_OBJECT");
 		}
 		// the objects: GameObject weak references (name hashes)
 		std::string names;
@@ -2582,7 +2645,7 @@ std::string Importer::object(const Asset &go)
 	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0, commandSetUpgrades = 0, techUpgrades = 0,
 	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
-	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0;
+	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -3063,6 +3126,23 @@ std::string Importer::object(const Asset &go)
 				if (m.getBool("AttributeModifierAffectsSelf", false))
 					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
 						behaviors += std::string("    SelfAttributeModifier = ") + am->instanceName() + "\n";
+				// (R6.7) on the objects around where it goes off (AttributeModifierRange; AffectAllies: the allies, the
+				// player's own too; AffectEvil taken as the enemies: the Emperor's Rage)
+				if (!m.getBool("AttributeModifierAffectsSelf", false) && m.getFloat("AttributeModifierRange") > 0)
+					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
+					{
+						std::string affects;
+						if (m.getBool("AffectAllies", true))
+							affects += " ALLIES";
+						if (m.getBool("AffectEvil", false))
+							affects += " ENEMIES";
+						if (!affects.empty())
+						{
+							behaviors += std::string("    RA3AreaModifier = ") + am->instanceName() + "\n";
+							behaviors += "    RA3AreaModifierRange = " + num(m.getFloat("AttributeModifierRange")) + "\n";
+							behaviors += "    RA3AreaModifierAffects =" + affects + "\n";
+						}
+					}
 				if (m.getBool("StartsPaused", false))
 					behaviors += "    StartsPaused = Yes\n";
 				if (m.getBool("AvailableAtStart", true))
@@ -3736,7 +3816,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    RequiredStatus = " + required + "\n";
 			behaviors += "  End\n";
 		}
-		else if (m.isType("AttachUpdate"))
+		else if (m.isType("AttachUpdate") || m.isType("MoneyGainAttachUpdate"))
 		{
 			// (R5.9) a weapon's AttachNugget puts the object onto its target: RA3AttachUpdate (its statuses on both,
 			// its model conditions, what makes it let go or die)
@@ -3791,6 +3871,10 @@ std::string Importer::object(const Asset &go)
 			const TokenObject af = m.object("ObjectFilter");
 			if (af.valid())
 				behaviors += "    Filter = " + objectFilter(af) + "\n";
+			// (R6.7) one that pays when its parent dies (MoneyGainAttachUpdate, ON_DETACH_PARENT_DEAD: the Production
+			// Kickbacks): PurchasePricePercent of what the parent cost
+			if (m.isType("MoneyGainAttachUpdate"))
+				behaviors += "    MoneyOnParentDeath = " + num(m.getFloat("PurchasePricePercent", 1) * 100) + "%\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SlavedUpdate"))
@@ -4069,8 +4153,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
-				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile)
-				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile); (R6.7) a
+				// spell book cannot turn
+				if ((m.has("FaceTarget") && !m.getBool("FaceTarget", true)) || hasKindOf(t, "SPELL_BOOK"))
 					behaviors += "    FaceTarget = No\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
@@ -4177,8 +4262,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    Weapon = " + weapon(*wt) + "\n";
 				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
-				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile)
-				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+				// (R5.13) it turns to face its target first, unless FaceTarget is false (the carrier's EMP missile); (R6.7) a
+				// spell book cannot turn
+				if ((m.has("FaceTarget") && !m.getBool("FaceTarget", true)) || hasKindOf(t, "SPELL_BOOK"))
 					behaviors += "    FaceTarget = No\n";
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
@@ -4204,6 +4290,45 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("SecondaryObjectListenerModule"))
 		{
 			// (R5.8) with its container (PassengerUpgrade)
+		}
+		else if (m.isType("OCLSpecialPower"))
+		{
+			// (R6.7) a power that makes objects (the secret protocols': satellites, the ambush...): the engine's
+			// OCLSpecialPower. CreateLocation (OCLCreateLocType, in the schema's order): at the target (CREATE_AT_LOCATION);
+			// the airstrikes' ways in later. DestinationOCL: made at the target too (the beacon)
+			static const char *const LOCATIONS[] = {"CREATE_AT_EDGE_NEAR_SOURCE", "CREATE_AT_EDGE_NEAR_TARGET",
+			    "CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION", "CREATE_AT_LOCATION", "USE_OWNER_OBJECT", "CREATE_ABOVE_LOCATION",
+			    "CREATE_AT_EDGE_FARTHEST_FROM_TARGET", "CREATE_CLOSEST_TO_SPAWN_POINT", "USE_SECONDARY_OBJECT_LOCATION",
+			    "USE_MULTIPLE_SECONDARY_OBJECT_LOCATIONS", "CREATE_AT_EDGE_ALONG_PATH_LINE", "CREATE_AT_EDGE_NEAR_SECONDARY_TARGET",
+			    "CREATE_AT_OFFSET_FROM_TARGET", "CREATE_AT_OFFSET_FROM_TARGET_AND_MOVE_TO_TARGET",
+			    "CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET"};
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const int loc = m.getInt("CreateLocation", 3);
+			const char *where = loc >= 0 && loc < 15 ? LOCATIONS[loc] : "?";
+			bool atTarget = false;
+			const Asset *o = ref(m, "OCL", "ObjectCreationList");
+			const std::string list = o ? ocl(*o, atTarget) : std::string();
+			if (!spId || list.empty())
+				res.skipped.push_back("Behaviors/OCLSpecialPower (no template, or nothing the engine can make)");
+			else if (strcmp(where, "CREATE_AT_LOCATION") != 0)
+				res.skipped.push_back(std::string("Behaviors/OCLSpecialPower (") + where + ": not yet)");
+			else
+			{
+				behaviors += "  Behavior = OCLSpecialPower ModuleTag_RA3OCLPower" + std::to_string(++oclPowers) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    OCL = " + list + "\n";
+				behaviors += "    CreateLocation = CREATE_AT_LOCATION\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				if (const Asset *d = ref(m, "DestinationOCL", "ObjectCreationList"))
+				{
+					bool dAtTarget = false;
+					const std::string dest = ocl(*d, dAtTarget);
+					if (!dest.empty())
+						behaviors += "    RA3DestinationOCL = " + dest + "\n";
+				}
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("PlayerUpgradeSpecialPower"))
 		{
@@ -4459,7 +4584,8 @@ std::string Importer::object(const Asset &go)
 	s += weaponSet;
 
 	// --- body: every engine object needs one ---
-	// (R6.7) the player's spell book (its powers' holder) cannot be hurt: InactiveBody
+	// (R6.7) the player's spell book (its powers' holder) cannot die: ImmortalBody (an InactiveBody is dead to its modules:
+	// its powers would not go off)
 	const bool spellBook = hasKindOf(t, "SPELL_BOOK");
 	bool hasBody = false;
 	for (const TokenObject &b : modules(t, "Body"))
@@ -4489,7 +4615,9 @@ std::string Importer::object(const Asset &go)
 		hasBody = true;
 		break;
 	}
-	if (!hasBody)
+	if (spellBook)
+		s += "  Body = ImmortalBody ModuleTag_RA3Body\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n";
+	else if (!hasBody)
 		s += "  Body = InactiveBody ModuleTag_RA3Body\n  End\n";
 
 	// --- AI ---

@@ -6,7 +6,7 @@
 # threat level's multiplier (RedAlertTemplate BaseRedAlert: 1; 1.5 from 12500; 2 from 37500, at most 50000): a kill adds
 # 0.75 x what the victim cost to the killer's threat, 3 x to the loser's; it goes away by 50 / 150 / 300 a second. A
 # protocol's upgrades come with it (PlayerTechUpgradeBinding). The spell book (PlayerSpellBook, one per player, at its
-# start position, cannot be selected or hurt) holds the powers: a power needs its protocol (RequiredPlayerTech), not a
+# start position, cannot be selected, cannot die) holds the powers: a power needs its protocol (RequiredPlayerTech), not a
 # higher rank of it (ForbiddenPlayerTech), and the faction's construction yard (GameDependency).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 

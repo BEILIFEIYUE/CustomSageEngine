@@ -799,6 +799,10 @@ public:
 	Bool m_atTarget = FALSE;   ///< where the shot lands (the target's middle), not at the shooter (Red Alert 3 CREATE_AT_TARGET)
 	Bool m_attackVictim = FALSE;   ///< (R6.6) what it makes attacks the shot's victim (ISSUE_ATTACK_AFTER_CREATION)
 	Bool m_returnToSource = FALSE; ///< (R6.6) then comes back to the shooter and goes in (RETURN_TO_SOURCE: the carrier's drones)
+	/// (R6.7) the victim is the list's primary object (TargetAsPrimaryObject): the objects are its player's, made at it
+	Bool m_primaryIsVictim = FALSE;
+	Bool m_attachToPrimary = FALSE;   ///< (R6.7) what it makes attaches to the primary object (ATTACH_TO_SOURCE: its AttachUpdate)
+	Bool m_ownedBySecondary = FALSE;  ///< (R6.7) ... and is the shooter's (OWNED_BY_SECONDARY_OBJECT)
 
 	static const FieldParse *fieldParse()
 	{
@@ -808,6 +812,9 @@ public:
 			{ "AtTarget", INI::parseBool,        nullptr, offsetof( OCLEffect, m_atTarget ) },
 			{ "AttackVictim",   INI::parseBool,  nullptr, offsetof( OCLEffect, m_attackVictim ) },
 			{ "ReturnToSource", INI::parseBool,  nullptr, offsetof( OCLEffect, m_returnToSource ) },
+			{ "PrimaryIsVictim",  INI::parseBool, nullptr, offsetof( OCLEffect, m_primaryIsVictim ) },
+			{ "AttachToPrimary",  INI::parseBool, nullptr, offsetof( OCLEffect, m_attachToPrimary ) },
+			{ "OwnedBySecondary", INI::parseBool, nullptr, offsetof( OCLEffect, m_ownedBySecondary ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -823,8 +830,14 @@ public:
 		if (!m_ocl || !source)
 			return;
 		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		// (R6.7) the victim as the primary object: the objects are made at it, for its player
+		Object *primary = m_primaryIsVictim ? victim : source;
+		if (!primary)
+			return;
 		Coord3D pos;
-		if (!m_atTarget)
+		if (m_primaryIsVictim)
+			pos = *victim->getPosition();
+		else if (!m_atTarget)
 			pos = *source->getPosition();
 		else if (victim)
 			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), pos);
@@ -832,9 +845,14 @@ public:
 			pos = *hit.pos;
 		else
 			return;
-		Object *made = ObjectCreationList::create(m_ocl, source, &pos, &pos, source->getOrientation());
+		Object *made = ObjectCreationList::create(m_ocl, primary, &pos, &pos, primary->getOrientation());
 		if (!made)
 			return;
+		if (m_ownedBySecondary && primary != source && source->getControllingPlayer())
+			made->setTeam(source->getControllingPlayer()->getDefaultTeam());
+		if (m_attachToPrimary)
+			if (RA3AttachUpdate *attach = RA3AttachUpdate::of(made))
+				attach->attachTo(primary);
 		// what it makes earns its maker experience (Red Alert 3's PASS_EXPERIENCE_TO_PRODUCER)
 		if (ExperienceTracker *xp = made->getExperienceTracker())
 			xp->setExperienceSink(creditOf(source, hit.sourceID));
@@ -864,6 +882,112 @@ public:
 		if (victim)
 			if (RA3ScatterUpdate *scatter = static_cast<RA3ScatterUpdate *>(made->findUpdateModule(key)))
 				scatter->setExcluded(victim->getID());
+	}
+};
+
+// --- FireOnObjects: Red Alert 3's FireOnObjectsNugget: another weapon fired at each object around (R6.7: the player powers
+// that do something to every unit in an area: Emperor's Rage, Point Defense Drones, Production Kickbacks) ------------------
+class FireOnObjectsEffect : public WeaponEffect
+{
+public:
+	Real m_radius = 0.0f;
+	AsciiString m_weaponName;
+	mutable const WeaponTemplate *m_weapon = nullptr;
+	WeaponObjectFilter m_filter;
+	Bool m_aliveOnly = TRUE;   ///< (VictimMustBeAlive)
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Radius",    INI::parseReal,        nullptr, offsetof( FireOnObjectsEffect, m_radius ) },
+			{ "Weapon",    INI::parseAsciiString, nullptr, offsetof( FireOnObjectsEffect, m_weaponName ) },
+			{ "Filter",    parseFilter,           nullptr, offsetof( FireOnObjectsEffect, m_filter ) },
+			{ "AliveOnly", INI::parseBool,        nullptr, offsetof( FireOnObjectsEffect, m_aliveOnly ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "FireOnObjects"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (!m_weapon && TheWeaponStore)
+			m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
+		if (!m_weapon || hit.depth >= MAX_WARHEAD_DEPTH)
+			return;
+		// (the objects first: what the weapon does may make or kill some)
+		std::vector<ObjectID> victims;
+		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			if (!m_aliveOnly || !victim->isEffectivelyDead())
+				victims.push_back(victim->getID());
+		});
+		for (ObjectID id : victims)
+		{
+			const Object *victim = TheGameLogic->findObjectByID(id);
+			if (!victim)
+				continue;
+			WeaponHit inner = hit;
+			inner.weapon = m_weapon;
+			inner.victimID = id;
+			inner.pos = victim->getPosition();
+			inner.depth = hit.depth + 1;
+			inner.isProjectileDetonation = FALSE;
+			m_weapon->applyEffects(inner);
+		}
+	}
+};
+
+// --- DOT: Red Alert 3's DOTNugget: damage over time on what it hits (its RA3AttributeModifierPool keeps it, R6.7: the
+// Irradiate Target protocol) --------------------------------------------------------------------------------------
+class DOTEffect : public WeaponEffect
+{
+public:
+	Real m_damage = 0.0f;
+	Real m_radius = 0.0f;
+	UnsignedInt m_interval = 1;    ///< logic frames
+	UnsignedInt m_duration = 0;    ///< logic frames; 0: until healed or dead
+	DamageType m_damageType = DAMAGE_EXPLOSION;
+	DeathType m_deathType = DEATH_NORMAL;
+	Bool m_removeIfHealed = FALSE;
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Damage",         INI::parseReal,                          nullptr,       offsetof( DOTEffect, m_damage ) },
+			{ "Radius",         INI::parseReal,                          nullptr,       offsetof( DOTEffect, m_radius ) },
+			{ "Interval",       INI::parseDurationUnsignedInt,           nullptr,       offsetof( DOTEffect, m_interval ) },
+			{ "Duration",       INI::parseDurationUnsignedInt,           nullptr,       offsetof( DOTEffect, m_duration ) },
+			{ "DamageType",     DamageTypeFlags::parseSingleBitFromINI,  nullptr,       offsetof( DOTEffect, m_damageType ) },
+			{ "DeathType",      INI::parseIndexList,                     TheDeathNames, offsetof( DOTEffect, m_deathType ) },
+			{ "RemoveIfHealed", INI::parseBool,                          nullptr,       offsetof( DOTEffect, m_removeIfHealed ) },
+			{ "Filter",         parseFilter,                             nullptr,       offsetof( DOTEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "DOT"; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID creditID, const Coord3D *)
+		{
+			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
+				pool->addDamageOverTime(m_damage, m_interval, m_duration, creditID, (Int)m_damageType, (Int)m_deathType, m_removeIfHealed);
+		});
 	}
 };
 
@@ -1350,6 +1474,10 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<DelayedEffect>(ini);
 	if (stricmp(type, "OCL") == 0)
 		return parseInto<OCLEffect>(ini);
+	if (stricmp(type, "FireOnObjects") == 0)
+		return parseInto<FireOnObjectsEffect>(ini);
+	if (stricmp(type, "DOT") == 0)
+		return parseInto<DOTEffect>(ini);
 	if (stricmp(type, "AttributeModifier") == 0)
 		return parseInto<AttributeModifierEffect>(ini);
 	if (stricmp(type, "Shock") == 0)

@@ -25,7 +25,10 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
 #include "Common/SageObjectImport.h"
+#include "Common/Player.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Locomotor.h"
@@ -35,6 +38,7 @@
 #include "GameLogic/Object.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -250,6 +254,9 @@ UpdateSleepTime RA3AttributeModifierPool::nextWake() const
 	for (const Active &a : m_active)
 		if (a.until && (next == 0 || a.until < next))
 			next = a.until;
+	for (const Dot &d : m_dots)
+		if (next == 0 || d.next < next)
+			next = d.next;
 	if (next == 0)
 		return UPDATE_SLEEP_FOREVER;
 	return next > now ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_NONE;
@@ -270,7 +277,59 @@ UpdateSleepTime RA3AttributeModifierPool::update()
 			++i;
 	if (changed || m_speedMult != 1.0f || has(SPEED))
 		apply();
+	// (R6.7) damage over time: each when it is due; over when its time is up, or the object was healed since the last
+	Object *obj = getObject();
+	for (size_t i = 0; i < m_dots.size() && !obj->isEffectivelyDead();)
+	{
+		Dot &d = m_dots[i];
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const Real health = body ? body->getHealth() : 0.0f;
+		if ((d.until && now >= d.until) || (d.removeIfHealed && health > d.health))
+		{
+			m_dots.erase(m_dots.begin() + i);
+			continue;
+		}
+		if (now >= d.next)
+		{
+			DamageInfo info;
+			info.in.m_damageType = (DamageType)d.damageType;
+			info.in.m_deathType = (DeathType)d.deathType;
+			info.in.m_sourceID = d.source;
+			const Object *source = TheGameLogic->findObjectByID(d.source);
+			info.in.m_sourcePlayerMask = source && source->getControllingPlayer() ? source->getControllingPlayer()->getPlayerMask() : 0;
+			info.in.m_amount = d.damage;
+			obj->attemptDamage(&info);
+			// GGC_RA3_DAMAGE=1: each in the log too
+			static const bool log = getenv("GGC_RA3_DAMAGE") && getenv("GGC_RA3_DAMAGE")[0] == '1';
+			if (log)
+				fprintf(stderr, "[ra3damage] frame %u DOT on %s %u: %.2f, dealt %.2f\n", now, obj->getTemplate()->getName().str(),
+				        (unsigned)obj->getID(), d.damage, info.out.m_actualDamageDealt);
+			d.next = now + d.interval;
+			d.health = obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f;
+		}
+		++i;
+	}
+	if (obj->isEffectivelyDead())
+		m_dots.clear();
 	return nextWake();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttributeModifierPool::addDamageOverTime(Real damage, UnsignedInt interval, UnsignedInt frames, ObjectID sourceID,
+	Int damageType, Int deathType, Bool removeIfHealed)
+{
+	Dot d;
+	d.damage = damage;
+	d.interval = interval ? interval : 1;
+	d.next = TheGameLogic->getFrame();
+	d.until = frames ? TheGameLogic->getFrame() + frames : 0;
+	d.source = sourceID;
+	d.damageType = damageType;
+	d.deathType = deathType;
+	d.removeIfHealed = removeIfHealed;
+	d.health = getObject()->getBodyModule() ? getObject()->getBodyModule()->getHealth() : 0.0f;
+	m_dots.push_back(d);
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -403,7 +462,7 @@ void RA3AttributeModifierPool::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierPool::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -432,6 +491,26 @@ void RA3AttributeModifierPool::xfer( Xfer *xfer )
 	{
 		xfer->xferReal( &m_damageScale );
 		xfer->xferUnsignedInt( &m_damageScaleUntil );
+	}
+	// (R6.7) the damage over time
+	if (version >= 3)
+	{
+		UnsignedShort dots = (UnsignedShort)m_dots.size();
+		xfer->xferUnsignedShort( &dots );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_dots.resize(dots);
+		for (Dot &d : m_dots)
+		{
+			xfer->xferReal( &d.damage );
+			xfer->xferUnsignedInt( &d.interval );
+			xfer->xferUnsignedInt( &d.next );
+			xfer->xferUnsignedInt( &d.until );
+			xfer->xferObjectID( &d.source );
+			xfer->xferInt( &d.damageType );
+			xfer->xferInt( &d.deathType );
+			xfer->xferBool( &d.removeIfHealed );
+			xfer->xferReal( &d.health );
+		}
 	}
 }
 

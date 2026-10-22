@@ -67,6 +67,7 @@ public:
 
 	std::vector<Upgrades>			m_upgradeOCL;
 	const ObjectCreationList*	m_defaultOCL;
+	const ObjectCreationList*	m_ra3DestinationOCL;	///< OpenCNC (Red Alert 3, R6.7): made at the target too (DestinationOCL: a beacon)
 	OCLCreateLocType					m_createLoc;
 	Bool											m_isOCLAdjustPositionToPassable; ///< Adjust target to nearest Passable cell
 

@@ -68,6 +68,7 @@ static_assert(ARRAY_SIZE(TheOCLCreateLocTypeNames) == OCL_CREATE_LOC_COUNT + 1, 
 OCLSpecialPowerModuleData::OCLSpecialPowerModuleData()
 {
 	m_defaultOCL = nullptr;
+	m_ra3DestinationOCL = nullptr;
 	m_upgradeOCL.clear();
 	m_createLoc = CREATE_AT_EDGE_NEAR_SOURCE;
 	m_isOCLAdjustPositionToPassable = FALSE;
@@ -99,6 +100,7 @@ static void parseOCLUpgradePair( INI* ini, void * /*instance*/, void *store, con
 		{ "CreateLocation", INI::parseIndexList, TheOCLCreateLocTypeNames, offsetof( OCLSpecialPowerModuleData, m_createLoc ) },
 		{ "ReferenceObject", INI::parseAsciiString, nullptr, offsetof( OCLSpecialPowerModuleData, m_referenceThingName ) },
 		{ "OCLAdjustPositionToPassable", INI::parseBool, nullptr, offsetof( OCLSpecialPowerModuleData, m_isOCLAdjustPositionToPassable ) },
+		{ "RA3DestinationOCL", INI::parseObjectCreationList, nullptr, offsetof( OCLSpecialPowerModuleData, m_ra3DestinationOCL ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -218,6 +220,10 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 	}
+
+	// OpenCNC (Red Alert 3, R6.7): DestinationOCL, always at the target (the beacon where the protocol strikes)
+	if( modData->m_ra3DestinationOCL )
+		ObjectCreationList::create( modData->m_ra3DestinationOCL, getObject(), &targetCoord, &targetCoord, angle );
 }
 
 // ------------------------------------------------------------------------------------------------

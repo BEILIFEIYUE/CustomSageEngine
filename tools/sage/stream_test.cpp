@@ -361,8 +361,9 @@ int main(int argc, char **argv)
 			}
 		printf("animations: %zu (%zu failed)\n", anims, animFail);
 	}
-	if (const char *list = getenv("LIST"))   // LIST=Type[:prefix]: names and sources of the assets of a type
+	if (const char *list = getenv("LIST"))   // LIST=Type[:prefix]: names and sources of the assets of a type (LISTMAX=n: at most n, 200)
 	{
+		const unsigned most = getenv("LISTMAX") ? (unsigned)atoi(getenv("LISTMAX")) : 200u;
 		std::string type = list, prefix;
 		const size_t colon = type.find(':');
 		if (colon != std::string::npos)
@@ -377,7 +378,7 @@ int main(int argc, char **argv)
 			if (!prefix.empty() && strncasecmp(name, prefix.c_str(), prefix.size()) != 0)
 				continue;
 			printf("%s  %u bytes  %s\n", a->name, a->size, a->source ? a->source : "");
-			if (++n >= 200)
+			if (++n >= most)
 				break;
 		}
 	}

@@ -106,6 +106,11 @@ public:
 	/// (R5.10) its DAMAGE_MULT times scale for that many frames (the shot the Wave-force artillery's premature
 	/// discharge fires now)
 	void scaleDamageFor(Real scale, UnsignedInt frames);
+	/// (R6.7) damage over time (Red Alert 3's DOTNugget: the Irradiate Target protocol): `damage` every `interval` frames
+	/// for `frames` (0: until it ends otherwise) from `sourceID`; it stops when the object is healed (removeIfHealed)
+	void addDamageOverTime(Real damage, UnsignedInt interval, UnsignedInt frames, ObjectID sourceID, Int damageType,
+	                       Int deathType, Bool removeIfHealed);
+	Bool hasDamageOverTime() const { return !m_dots.empty(); }
 
 	virtual UpdateSleepTime update() override;
 	/// (R5.10) the modifiers run out also while the object is shut down (frozen, thrown down)
@@ -132,4 +137,17 @@ private:
 	Real m_speedMult;
 	Real m_damageScale = 1.0f;          ///< (R5.10) scaleDamageFor
 	UnsignedInt m_damageScaleUntil = 0;
+	/// (R6.7) addDamageOverTime
+	struct Dot
+	{
+		Real damage = 0;
+		UnsignedInt interval = 1;
+		UnsignedInt next = 0;          ///< the frame of the next one
+		UnsignedInt until = 0;         ///< 0: no end
+		ObjectID source = INVALID_ID;
+		Int damageType = 0, deathType = 0;
+		Bool removeIfHealed = FALSE;
+		Real health = 0;               ///< after the last one (healed: more)
+	};
+	std::vector<Dot> m_dots;
 };

@@ -73,12 +73,23 @@
   - 盟军工程师的医疗帐篷（开关打开时）每秒治疗 100 以内己方受伤步兵 10% 的血。
 - 场景 `recall.txt`（R6.6（四））：回机场。飞机的返回按钮（`ReturnToProducerSpecialPower`：飞回自己的停机坪降落，一段时间内加速 `AttributeModifier_ReturnToBase`），机场的召回（`RecallUnitsSpecialPower`：它造的飞机全部飞回来）。
 - 场景 `airtransport.txt`（R6.6（四））：运输直升机的乘客。双刃直升机（AI 的 `TransportHelicopterAIStateMachine`）有步兵要上来时就地降落，都上来后再起飞；在空中命令放下乘客时先降落，乘客下去后再起飞。
+- 场景 `powers.txt`（R6.7（二））：在地点、单位上施放的玩家技能，帝国对盟军。
+  - 伏击（`OCLSpecialPower`，`CREATE_AT_LOCATION`）：目标处立刻出现 5 个坦克杀手。
+  - 冷冻卫星：目标处先放一个生成器，3 秒后卫星每秒 4 次冷冻、持续 4 秒，下面的坦克被冻住，远处的不受影响。
+  - 点防御无人机：对目标 100 以内的每辆己方车辆开另一把武器（`FireOnObjectsNugget`），造一架附着在车上的无人机（`WeaponOCLNugget` 的 `TargetAsPrimaryObject`、`ATTACH_TO_SOURCE`）。
+  - 天皇之怒：目标 100 以内的己方单位得到属性修改（技能模块的 `AttributeModifier` 和 `AttributeModifierRange`，30 秒，慢一些、射速快）。
+  - 法术书不会转身，技能立刻发出。
+- 场景 `powers2.txt`（R6.7（二））：苏联对帝国。
+  - 辐射目标：武器的 `DOTNugget`（每 0.1 秒 10，直到被治疗或死亡，记在单位的 `RA3AttributeModifierPool` 里），外加一个附着在目标上、归目标主人的伤害源；帝国武士几秒后死亡。
+  - 生产回扣：对 100 以内每个单位开另一把武器，附着一个归苏联玩家的助手（`OWNED_BY_SECONDARY_OBJECT`）；这些单位死亡时苏联得到其造价的 25%（`MoneyGainAttachUpdate`：海啸坦克 1000，得 250），范围外的不算。
+  - 场景命令 `<单位> ability ... at|near ...` 的地点现在落在地面上（和点地图一样）。
+  - 诊断：`GGC_RA3_DAMAGE=1` 也列出持续伤害的每一下。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。
   - 军衔点每秒 1 点（`TechRankPointsPerSecond`），乘威胁等级的倍数（`RedAlertTemplate` 的 `BaseRedAlert`：黄 1、12500 起橙 1.5、37500 起红 2，最多 50000）。击杀给击杀方加对象造价 ×0.75 的威胁，给损失方加 ×3；威胁每秒在黄、橙、红时分别减 50、150、300。击杀本身不给军衔点。
   - 协议附带的升级（`PlayerTechUpgradeBinding`，如压路机 `Upgrade_SovietCrushPuppiesPower`）买下时给玩家。
-  - 每个玩家开局在出生点有一本法术书（`PlayerSpellBook`，选不中、打不坏），玩家技能在它身上：要有对应协议（`RequiredPlayerTech`），买了更高级的同名协议后不能用（`ForbiddenPlayerTech`），要有本阵营的建造场（`GameDependency`）。
+  - 每个玩家开局在出生点有一本法术书（`PlayerSpellBook`，选不中、不会死），玩家技能在它身上：要有对应协议（`RequiredPlayerTech`），买了更高级的同名协议后不能用（`ForbiddenPlayerTech`），要有本阵营的建造场（`GameDependency`）。
   - 场景开头的 `faction: <我方> <敌方>` 指定阵营（`Allies`、`Soviet`、`Japan`），不写为随机。
   - 场景命令：
     - `protocol <PlayerTech> [enemy]`：像玩家一样购买（点数、前置都要满足，否则日志说明原因）；

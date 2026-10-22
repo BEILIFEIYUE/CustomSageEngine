@@ -44,6 +44,7 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/DeletionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
@@ -70,6 +71,7 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 	m_scriptedSpecialPowerOnly = FALSE;
 	m_ra3ReturnToProducer = FALSE;
 	m_ra3RecallUnits = FALSE;
+	m_ra3AreaModifierRange = 0.0f;
 
 }
 
@@ -90,6 +92,9 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 		{ "SelfAttributeModifier",		INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_selfAttributeModifier ) },
 		{ "RA3ReturnToProducer",			INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3ReturnToProducer ) },
 		{ "RA3RecallUnits",						INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3RecallUnits ) },
+		{ "RA3AreaModifier",					INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifier ) },
+		{ "RA3AreaModifierRange",			INI::parseReal,									nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierRange ) },
+		{ "RA3AreaModifierAffects",		INI::parseAsciiStringVector,		nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierAffects ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -538,6 +543,32 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	if (selfModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(selfModifier);
+
+	// OpenCNC (Red Alert 3, R6.7): its attribute modifier on the objects around where it goes off (the Emperor's Rage on the
+	// allies there)
+	const SpecialPowerModuleData *md = getSpecialPowerModuleData();
+	if (md->m_ra3AreaModifier.isNotEmpty() && md->m_ra3AreaModifierRange > 0.0f)
+	{
+		Bool allies = FALSE, enemies = FALSE, neutral = FALSE;
+		for (const AsciiString &a : md->m_ra3AreaModifierAffects)
+		{
+			allies |= a.compareNoCase("ALLIES") == 0;
+			enemies |= a.compareNoCase("ENEMIES") == 0;
+			neutral |= a.compareNoCase("NEUTRAL") == 0;
+		}
+		const Coord3D *at = location ? location : getObject()->getPosition();
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(at, md->m_ra3AreaModifierRange, FROM_CENTER_2D);
+		MemoryPoolObjectHolder hold(iter);
+		for (Object *o = iter->first(); o; o = iter->next())
+		{
+			if (o == getObject() || o->isEffectivelyDead())
+				continue;
+			const Relationship r = getObject()->getRelationship(o);
+			if ((r == ALLIES && allies) || (r == ENEMIES && enemies) || (r == NEUTRAL && neutral))
+				if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o))
+					pool->add(md->m_ra3AreaModifier);
+		}
+	}
 
 	// OpenCNC (Red Alert 3, R6.6): back to its airfield (an aircraft's button); the airfield calling its aircraft back
 	if (getSpecialPowerModuleData()->m_ra3ReturnToProducer)

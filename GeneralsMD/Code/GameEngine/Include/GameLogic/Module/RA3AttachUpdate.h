@@ -114,6 +114,9 @@ public:
 	Real m_closeEnoughRange = 1000.0f;
 	UnsignedInt m_initialAttachDelay = 0;   ///< frames
 	UnsignedInt m_idleScanDelay = 10;       ///< frames
+	/// (R6.7) MoneyGainAttachUpdate (ON_DETACH_PARENT_DEAD: the Production Kickbacks): when the parent dies, its player gets
+	/// this part of what the parent cost (0: none)
+	Real m_moneyOnParentDeath = 0.0f;
 
 	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
 

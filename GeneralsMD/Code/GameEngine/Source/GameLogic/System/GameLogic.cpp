@@ -557,7 +557,7 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 	pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 
 	// OpenCNC (Red Alert 3, R6.7): the object that holds the player's powers (the secret protocols'), at the start
-	// position, out of reach (it cannot be selected or hurt: InactiveBody)
+	// position, out of reach (it cannot be selected; it cannot die: ImmortalBody)
 	if (TheGlobalData->m_ra3Only && pTemplate->getRA3SpellBook().isNotEmpty()
 		&& TheThingFactory->findTemplate(pTemplate->getRA3SpellBook(), FALSE))
 	{

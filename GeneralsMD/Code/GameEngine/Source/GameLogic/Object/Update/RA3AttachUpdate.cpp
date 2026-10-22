@@ -21,7 +21,10 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BitFlagsIO.h"
+#include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
@@ -142,6 +145,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "CloseEnoughRange", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_closeEnoughRange) },
 		{ "InitialAttachDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_initialAttachDelay) },
 		{ "IdleScanDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_idleScanDelay) },
+		{ "MoneyOnParentDeath", INI::parsePercentToReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyOnParentDeath) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -304,6 +308,13 @@ UpdateSleepTime RA3AttachUpdate::update()
 	}
 	if (!parent || parent->isEffectivelyDead())
 	{
+		// (R6.7) the money for the dead parent (MoneyGainAttachUpdate: the Production Kickbacks)
+		if (parent && d->m_moneyOnParentDeath > 0.0f && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
+		{
+			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parent->getTemplate()->friend_getBuildCost());
+			if (amount > 0)
+				obj->getControllingPlayer()->getMoney()->deposit(amount);
+		}
 		// of its doing: it lets go; else (DIE_WHEN_PARENT_DIES_FROM_NOT_ME) it dies with it
 		Bool mine = m_lastHitMine;
 		if (parent && parent->getBodyModule())

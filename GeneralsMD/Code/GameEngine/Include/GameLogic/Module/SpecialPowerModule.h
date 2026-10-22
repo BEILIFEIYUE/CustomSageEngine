@@ -92,6 +92,11 @@ public:
 	AsciiString				m_selfAttributeModifier;	///< OpenCNC (Red Alert 3, R5.9): an attribute modifier on the object itself when it triggers (AttributeModifierAffectsSelf)
 	Bool							m_ra3ReturnToProducer;		///< OpenCNC (Red Alert 3, R6.6): the aircraft flies back to its airfield (ReturnToProducerSpecialPower)
 	Bool							m_ra3RecallUnits;					///< OpenCNC (Red Alert 3, R6.6): the airfield's aircraft fly back to it (RecallUnitsSpecialPower)
+	/// OpenCNC (Red Alert 3, R6.7): an attribute modifier on the objects around where it goes off (AttributeModifier with
+	/// AttributeModifierRange: the Emperor's Rage), those of these relationships (AffectAllies: ALLIES, the player's own too)
+	AsciiString				m_ra3AreaModifier;
+	Real							m_ra3AreaModifierRange;
+	std::vector<AsciiString> m_ra3AreaModifierAffects;
 };
 
 //-------------------------------------------------------------------------------------------------

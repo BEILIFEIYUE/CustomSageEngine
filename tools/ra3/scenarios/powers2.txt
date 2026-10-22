@@ -1,0 +1,34 @@
+# Player powers at a unit and on an area (R6.7 (2)), the Soviets against Japan. Irradiate Target (its weapon's
+# DOTNugget: 10 every 0.1 s until the unit is healed or dead, kept by its RA3AttributeModifierPool; and a damage dealer
+# attached to it, its owner's) kills an Imperial Warrior. Production Kickbacks fires another weapon at every unit within
+# 100 (FireOnObjectsNugget), which attaches a helper to it, the Soviet player's (OWNED_BY_SECONDARY_OBJECT); when one of
+# them dies the player gets a quarter of what it cost (MoneyGainAttachUpdate, PurchasePricePercent 25%: a Tsunami tank,
+# 1000: 250).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Japan
+0: anchor at 1520 1980
+# rank 3: Crush Puppies, Production Kickbacks, Irradiate Target
+1: rankpoints 720
+2: protocol PlayerTech_Soviet_CrushPuppies
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+3: protocol PlayerTech_Soviet_IrradiateTarget
+4: expect spellbook canuse RA3_SpecialPower_IrradiateTarget
+4: expect spellbook canuse RA3_SpecialPower_ProductionKickbacks
+10: spawn w1 enemy JapanAntiInfantryInfantry near start 300 300 facing 180
+10: spawn e2 enemy JapanAntiVehicleVehicleTech1 near start 600 300 facing 180
+10: spawn e3 enemy JapanAntiVehicleVehicleTech1 near start 640 300 facing 180
+10: spawn e4 enemy JapanAntiVehicleVehicleTech1 near start 900 300 facing 180
+10: everyone stance HOLD_FIRE
+10: money 0
+20: spellbook ability RA3_SpecialPower_IrradiateTarget w1
+20: spellbook ability RA3_SpecialPower_ProductionKickbacks near start 620 300
+30: expect objects IrradiatedTargetDamageDealer = 1
+30: expect w1 alive
+30: expect objects SovietProductionKickbackHelper = 2
+60: e2 kill
+61: expect money = 250
+70: e4 kill
+71: expect money = 250
+150: expect w1 dead
+160: quit

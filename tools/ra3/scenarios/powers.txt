@@ -1,0 +1,53 @@
+# Player powers at a place or a unit (R6.7 (2)), Japan against the Allies. The spell book holds them: an OCLSpecialPower
+# makes its objects at the target (CREATE_AT_LOCATION: the ambush's five tank killers at once; the Cryo Satellite's
+# spawner, whose satellite comes 3 s later and fires its cold 4 times a second for 4 s: what is under it freezes); a
+# WeaponFireSpecialAbilityUpdate fires its weapon at once (a spell book cannot turn): Point Defense Drones fires another
+# weapon at each allied vehicle within 100 (FireOnObjectsNugget), which makes a drone attached to it (WeaponOCLNugget
+# with TargetAsPrimaryObject, ATTACH_TO_SOURCE); the Emperor's Rage puts its attribute modifier on the allies within 100
+# of the target (the SpecialPower's AttributeModifier with AttributeModifierRange: 30 s, slower, firing faster).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Japan Allies
+0: anchor at 1520 1980
+# rank 5 (4 points more): Enhanced Kamikaze, Naval Power, Ambush, Point Defense Drones, Emperor's Rage 1; the enemy's
+# rank 2: Air Power, Cryo Satellite 1
+1: rankpoints 1440
+1: rankpoints 360 enemy
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+2: protocol PlayerTech_Japan_NavalPower
+3: protocol PlayerTech_Japan_Ambush
+3: protocol PlayerTech_Japan_PointDefenseDrones
+4: protocol PlayerTech_Japan_EmperorsRage_Rank1
+4: protocol PlayerTech_Allied_AirPower enemy
+5: protocol PlayerTech_Allied_CryoSatellite_Rank1 enemy
+6: expect spellbook canuse RA3_SpecialPowerJapanAmbush
+6: expect spellbook canuse RA3_SpecialPower_PointDefenseDrones
+6: expect spellbook canuse RA3_SpecialPowerJapanEmperorsResolve_L1
+6: expect enemyspellbook canuse RA3_SpecialPowerCryoSatelliteLvl1
+10: spawn t1 me JapanAntiVehicleVehicleTech1 near start 300 300 facing 0
+10: spawn t2 me JapanAntiVehicleVehicleTech1 near start 340 300 facing 0
+10: spawn t3 me JapanAntiVehicleVehicleTech1 near start 700 300 facing 0
+10: spawn i1 me JapanAntiInfantryInfantry near start 300 -300 facing 0
+10: spawn i2 me JapanAntiInfantryInfantry near start 330 -300 facing 0
+10: spawn i3 me JapanAntiInfantryInfantry near start 600 -300 facing 0
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPowerJapanAmbush near start 0 600
+20: spellbook ability RA3_SpecialPower_PointDefenseDrones t1
+20: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 i1
+20: enemyspellbook ability RA3_SpecialPowerCryoSatelliteLvl1 near start 300 300
+# the ambush at once; a drone on each tank within 100 of t1, not on the far one
+30: expect objects JapanAntiVehicleInfantry = 5
+30: expect objects JapanPointDefenseDrone = 2
+30: expect spellbook notready RA3_SpecialPowerJapanAmbush
+# the Emperor's Rage on the infantry within 100 of i1 (30 s)
+30: expect i1 modified AttributeModifer_JapanEmperorsResolve_L1
+30: expect i2 modified AttributeModifer_JapanEmperorsResolve_L1
+30: expect i3 unmodified AttributeModifer_JapanEmperorsResolve_L1
+# the Cryo Satellite: nothing yet; from 3 s on the tanks under it freeze, the far one not
+100: expect t1 nostatus UNDER_FROZEN
+235: expect t1 status UNDER_FROZEN
+235: expect t2 status UNDER_FROZEN
+235: expect t1 disabled SUBDUED
+235: expect t3 nostatus UNDER_FROZEN
+940: expect i1 unmodified AttributeModifer_JapanEmperorsResolve_L1
+950: quit
