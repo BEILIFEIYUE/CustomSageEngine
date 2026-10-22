@@ -213,6 +213,8 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3EvaInitiateEnemy",			INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaInitiateEnemy ) },
 	{ "RA3EvaSuccess",						INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaSuccess ) },
 	{ "RA3EvaSelectingTarget",		INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaSelectingTarget ) },
+	{ "RA3PublicTimer",						INI::parseBool,										nullptr,	offsetof( SpecialPowerTemplate, m_ra3PublicTimer ) },
+	{ "RA3TimerImage",						INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3TimerImage ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -233,6 +235,7 @@ SpecialPowerTemplate::SpecialPowerTemplate()
 	m_radiusCursorRadius = 0;
 	m_shortcutPower = FALSE;
 	m_ra3Money = 0;
+	m_ra3PublicTimer = FALSE;
 
 }
 

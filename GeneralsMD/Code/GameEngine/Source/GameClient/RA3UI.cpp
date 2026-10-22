@@ -57,6 +57,16 @@ char k_methods;
 const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
 
 std::unique_ptr<RA3UI> g_instance;
+Bool g_scriptedMouse = FALSE;	///< (R7.6) RA3UI::scriptedMouse
+/// (R7.6) the last argument of what apt.inject puts on the message stream (the mouse's own have none such)
+const Int INJECTED = 0x4f434e43;	// "OCNC"
+
+/// whether a raw mouse message is a script's (apt.inject)
+Bool injected(const GameMessage *msg)
+{
+	const Int n = msg->getArgumentCount();
+	return n > 0 && msg->getArgumentDataType(n - 1) == ARGUMENTDATATYPE_INTEGER && msg->getArgument(n - 1)->integer == INJECTED;
+}
 bool g_tried = false;
 
 void say(const char *fmt, const char *arg)
@@ -251,6 +261,8 @@ int objectIndex(lua_State *L)
 		lua_pushnumber(L, atan2(static_cast<double>(m.m01), static_cast<double>(m.m00)) * DEGREES);
 	else if (strcmp(key, "alpha") == 0)
 		lua_pushnumber(L, ((o->color >> 24) & 255) / 255.0);
+	else if (strcmp(key, "color") == 0)
+		lua_pushinteger(L, static_cast<lua_Integer>(o->color & 0x00ffffffu));
 	else if (strcmp(key, "visible") == 0)
 		lua_pushboolean(L, o->visible);
 	else if (strcmp(key, "enabled") == 0)
@@ -365,6 +377,13 @@ int objectNewIndex(lua_State *L)
 		double v = luaL_checknumber(L, 3);
 		v = v < 0 ? 0 : (v > 1 ? 1 : v);
 		o->color = (o->color & 0x00ffffffu) | (static_cast<uint32_t>(v * 255.0 + 0.5) << 24);
+		o->scripted = true;
+	}
+	else if (strcmp(key, "color") == 0)
+	{
+		// (R7.6) its colour multiplier, 0xRRGGBB (white: as drawn; Flash's Color.setRGB on a white shape)
+		const uint32_t rgb = static_cast<uint32_t>(luaL_checkinteger(L, 3)) & 0x00ffffffu;
+		o->color = (o->color & 0xff000000u) | rgb;
 		o->scripted = true;
 	}
 	else if (strcmp(key, "visible") == 0)
@@ -776,6 +795,7 @@ int aInject(lua_State *L)
 		msg->appendIntegerArgument(0);	// (no modifier keys)
 		if (e.button)
 			msg->appendIntegerArgument(static_cast<Int>(timeGetTime()));
+		msg->appendIntegerArgument(INJECTED);
 		lua_pushboolean(L, 1);
 		return 1;
 	}
@@ -838,6 +858,9 @@ class RA3UITranslator : public GameMessageTranslator
 public:
 	virtual GameMessageDisposition translateGameMessage(const GameMessage *msg)
 	{
+		const GameMessage::Type type = msg->getType();
+		if (g_scriptedMouse && type > GameMessage::MSG_RAW_MOUSE_BEGIN && type < GameMessage::MSG_RAW_MOUSE_END && !injected(msg))
+			return DESTROY_MESSAGE;	// (R7.6: the mouse's own, while scripts play)
 		RA3UI *ui = g_instance.get();
 		if (!ui)
 			return KEEP_MESSAGE;
@@ -1238,6 +1261,18 @@ RA3UI *RA3UI::instance(Bool create)
 		ui->m_translator = TheMessageStream->attachTranslator(new RA3UITranslator, 5);
 	ui->start();
 	return ui;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UI::scriptedMouse(Bool on)
+{
+	g_scriptedMouse = on;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::isScriptedMouse()
+{
+	return g_scriptedMouse;
 }
 
 //-------------------------------------------------------------------------------------------------

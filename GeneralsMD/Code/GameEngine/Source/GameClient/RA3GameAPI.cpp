@@ -164,6 +164,7 @@ void pushPlayer(lua_State *L, Player *p)
 	setBool(L, "radar", p->hasRadar() != FALSE);
 	setBool(L, "active", p->isPlayerActive() != FALSE);
 	setInteger(L, "spellBook", static_cast<lua_Integer>(p->getRA3SpellBook()));
+	setInteger(L, "color", static_cast<lua_Integer>(static_cast<UnsignedInt>(p->getPlayerColor())));	// (R7.6) ARGB
 }
 
 /// an object's powers (its special power modules): name, how ready, how long until it is
@@ -546,6 +547,40 @@ int gLookAt(lua_State *L)
 	at.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(at.x, at.y) : 0.0f;
 	TheTacticalView->lookAt(&at);
 	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gTimers(lua_State *L)
+{
+	// (R7.6) the countdowns shown to all (the interface's timers): the powers of every built object that have one
+	// (their SpecialPowerTemplate's RA3PublicTimer: the superweapons)
+	lua_newtable(L);
+	lua_Integer n = 0;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	for (Object *o = TheGameLogic ? TheGameLogic->getFirstObject() : nullptr; o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !o->getControllingPlayer())
+			continue;
+		for (BehaviorModule **m = o->getBehaviorModules(); m && *m; ++m)
+		{
+			SpecialPowerModuleInterface *sp = (*m)->getSpecialPower();
+			const SpecialPowerTemplate *t = sp ? sp->getSpecialPowerTemplate() : nullptr;
+			if (!t || !t->hasRA3PublicTimer())
+				continue;
+			lua_createtable(L, 0, 7);
+			setInteger(L, "object", static_cast<lua_Integer>(o->getID()));
+			setInteger(L, "owner", o->getControllingPlayer()->getPlayerIndex());
+			setString(L, "power", t->getName().str());
+			if (!t->getRA3TimerImage().isEmpty())
+				setString(L, "image", t->getRA3TimerImage().str());
+			setNumber(L, "ready", sp->getPercentReady());
+			const UnsignedInt ready = sp->getReadyFrame();
+			const UnsignedInt left = ready > now ? ready - now : 0;
+			setInteger(L, "readyIn", static_cast<lua_Integer>(left));
+			setNumber(L, "seconds", left / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
+			lua_rawseti(L, -2, ++n);
+		}
+	}
 	return 1;
 }
 
@@ -1027,6 +1062,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"canPlace", gCanPlace},
 	{"lookAt", gLookAt},
 	{"radarToWorld", gRadarToWorld},
+	{"timers", gTimers},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

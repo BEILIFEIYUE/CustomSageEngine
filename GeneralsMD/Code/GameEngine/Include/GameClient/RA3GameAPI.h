@@ -30,7 +30,7 @@
 //   game.inGame() -> bool              game.frame() -> logic frame         game.localPlayer() -> player index
 //   game.player([index]) -> { index, name, side, money, powerProduced, powerConsumed, rank, rankPoints,
 //                             rankPointsNext, protocolPoints, threat, threatMax (R7.6), threatLevel, radar, active,
-//                             spellBook }
+//                             spellBook, color (R7.6: ARGB) }
 //   game.players() -> { player, ... }  (the playable ones)
 //   game.object(id) -> { id, template, owner, x, y, z, angle, health, maxHealth, structure, infantry, vehicle,
 //                        aircraft, ship, underConstruction, constructed (0..100), selling, veterancy (0..3),
@@ -55,6 +55,8 @@
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)
 //   game.radarToWorld(wx, wy, x0, y0, x1, y1) -> x, y   the place under a window point of the radar drawn in that
 //                        rectangle of the window (nil: outside the map's picture)   (R7.6)
+//   game.timers() -> { { object, owner, power, image, ready (0..1), readyIn (frames), seconds }, ... }  the countdowns
+//                        shown to all (the superweapons' powers), every player's   (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
 //   game.protocolButton(protocol) -> { image, title, description, typeDescription }
 //   game.protocolStore(faction) -> { { protocol, ... }, ... }  the store's rows ("Allies", "Soviet", "Japan")

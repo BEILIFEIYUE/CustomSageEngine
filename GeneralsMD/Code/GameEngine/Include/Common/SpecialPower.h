@@ -134,6 +134,10 @@ public:
 	const AsciiString &getRA3EvaInitiate(Int toWhom) const { return toWhom == 0 ? getFO()->m_ra3EvaInitiateOwner : toWhom == 1 ? getFO()->m_ra3EvaInitiateAlly : getFO()->m_ra3EvaInitiateEnemy; }
 	const AsciiString &getRA3EvaSuccess() const { return getFO()->m_ra3EvaSuccess; }
 	const AsciiString &getRA3EvaSelectingTarget() const { return getFO()->m_ra3EvaSelectingTarget; }
+	/// OpenCNC (Red Alert 3, R7.6): its countdown is shown to all (the interface's timers: Flags HAS_PUBLIC_TIMER; not
+	/// the engine's own PublicTimer, its Generals interface), with this picture (TimerImage, a PackedTextureImage)
+	Bool hasRA3PublicTimer() const { return getFO()->m_ra3PublicTimer; }
+	const AsciiString &getRA3TimerImage() const { return getFO()->m_ra3TimerImage; }
 
 private:
 
@@ -163,6 +167,8 @@ private:
 	AsciiString				m_ra3EvaInitiateEnemy;
 	AsciiString				m_ra3EvaSuccess;				///< OpenCNC (Red Alert 3): getRA3EvaSuccess
 	AsciiString				m_ra3EvaSelectingTarget;	///< OpenCNC (Red Alert 3): getRA3EvaSelectingTarget
+	Bool							m_ra3PublicTimer;			///< OpenCNC (Red Alert 3): hasRA3PublicTimer
+	AsciiString				m_ra3TimerImage;			///< OpenCNC (Red Alert 3): getRA3TimerImage
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 

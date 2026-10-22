@@ -16,9 +16,10 @@
 --   ui.viewport([width, height]) -> width, height    the window, in pixels
 --
 -- Objects (a screen is its root object): fields name, kind ("movieclip", "shape", "button", "text", ...), depth,
--- parent, screen, x, y, scaleX, scaleY (1 = 100%), rotation (degrees), alpha (0..1), visible, enabled (mouse), text
--- (text fields), frame (from 1), frames, label, playing, dynamic, id, alive. x .. alpha, visible, enabled, text and
--- name can be set; once a script has moved or faded an object, its timeline no longer does.
+-- parent, screen, x, y, scaleX, scaleY (1 = 100%), rotation (degrees), alpha (0..1), color (0xRRGGBB, its colour
+-- multiplier: R7.6), visible, enabled (mouse), text (text fields), frame (from 1), frames, label, playing, dynamic, id,
+-- alive. x .. color, visible, enabled, text and name can be set; once a script has moved, faded or coloured an object,
+-- its timeline no longer does.
 --   obj:child(name)  obj:find("a.b.c")  obj:children()  obj:gotoAndStop(frame or label)  obj:gotoAndPlay(...)
 --   obj:play()  obj:stop()  obj:attach(exportName [, instanceName [, depth]]) -> object (exportName: one of the
 --   screen's exports or imports, or "<screen>:<export>")  obj:remove() (only what attach made)  obj:hitTest(x, y)

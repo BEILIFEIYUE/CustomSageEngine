@@ -75,6 +75,11 @@ public:
 	/// (Lua's C functions) the interface a state is bound to; a Lua error if none
 	static RA3UI *of(lua_State *L);
 
+	/// (R7.6) scripts play the game with the mouse (a scenario's Lua, apt.inject): the mouse's own messages go, to the
+	/// interface and to the game alike (the window may lie under the player's mouse)
+	static void scriptedMouse(Bool on);
+	static Bool isScriptedMouse();
+
 private:
 	static void opened(RA3Lua &lua, void *self);
 	/// registers apt and loads ui

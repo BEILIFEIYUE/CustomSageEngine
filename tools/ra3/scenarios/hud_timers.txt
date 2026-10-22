@@ -1,0 +1,18 @@
+# The superweapons' timers (R7.6): Data/Lua/tests/game/timers.lua shows the in-game interface and checks its timers.
+# The local player (the Allies, with power plants) gets a Proton Collider and an Iron Curtain, the enemy a Vacuum
+# Imploder: two stacks of timers, the local player's of two. The Proton Collider's charge is skipped at 300 (once the
+# Lua has seen it count down): its timer says READY. Windowed (the interface is drawn and played only so): -win
+# -noFPSLimit -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn pp4 me AlliedPowerPlant near start -500 150 facing 0
+0: spawn pc me AlliedSuperWeaponAdvanced near start -300 0 facing 0
+0: spawn ic me SovietSuperWeapon near start -300 300 facing 0
+0: spawn vb enemy SovietSuperWeaponAdvanced near start 200 700 facing 0
+0: lua tests.game.timers
+600: pc charge RA3_SpecialPowerParticleCannon
+3000: quit

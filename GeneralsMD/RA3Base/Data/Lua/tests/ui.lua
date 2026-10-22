@@ -605,3 +605,18 @@ test.case("a rendering surface: what the game draws itself in its box", function
   test.eq(surface.surface, nil)
   ui.hide("tacticalhudradar")
 end)
+
+test.case("an object's colour multiplier (Color.setRGB on a white frame)", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  local s = test.ok(ui.show("tacticalhudspecialpowertimers"))
+  local timer = test.ok(s:attach("Timer", "t", 1))
+  local frame = test.ok(timer:find("innerFrame"))
+  test.eq(frame.color, 0xffffff)
+  frame.alpha = 0.5
+  frame.color = 0x3366cc
+  test.eq(frame.color, 0x3366cc)
+  test.near(frame.alpha, 0.5, 0.01, "the alpha stays")
+  ui.hide("tacticalhudspecialpowertimers")
+end)

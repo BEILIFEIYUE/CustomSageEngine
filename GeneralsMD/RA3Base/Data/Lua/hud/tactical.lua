@@ -13,7 +13,8 @@
 -- Each part goes to the frame labelled with the player's faction ("Allies", "Soviet", "Japan") where it has one.
 -- The build bar is hud/commandbar.lua, the power meter hud/energy.lua, the protocol bar hud/powers.lua, the experience
 -- panel hud/experience.lua (its button opens the protocol store, hud/techstore.lua), the selection panel
--- hud/selection.lua, the radar hud/radar.lua; aiming at the ground: hud/aim.lua.
+-- hud/selection.lua, the radar hud/radar.lua, the superweapons' timers hud/timers.lua; aiming at the ground:
+-- hud/aim.lua.
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -23,6 +24,7 @@ local experience = require("hud.experience")
 local techstore = require("hud.techstore")
 local selection = require("hud.selection")
 local radar = require("hud.radar")
+local timers = require("hud.timers")
 local aim = require("hud.aim")
 
 local hud = {}
@@ -110,6 +112,7 @@ function hud.onShow(screen)
   powers.attach(hud.parts["tacticalhudplayerpowersbar"], skin)
   selection.attach(hud.parts["tacticalhudselectiondetails"], skin, faction)
   radar.attach(hud.parts["tacticalhudradar"])
+  timers.attach(hud.parts["tacticalhudspecialpowertimers"])
   experience.attach(hud.parts["tacticalhudexperiencepanel"], function()
     if techstore.isOpen() then
       techstore.close()
@@ -151,6 +154,7 @@ function hud.onUpdate(screen, ms)
   experience.update()
   selection.update(ms)
   radar.update(ms)
+  timers.update(ms)
 end
 
 function hud.onKey(screen, key, down, repeated)
@@ -164,6 +168,7 @@ function hud.onHide(screen)
   experience.detach()
   selection.detach()
   radar.detach()
+  timers.detach()
   aim.cancel()
   if techstore.isOpen() then
     techstore.close()

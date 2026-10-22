@@ -1545,10 +1545,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		openScenarioModule(L);
-		// (R7.6) its clicks go by the view: the player's own mouse (the window may lie under it, held at its edge)
-		// must not scroll it
+		// (R7.6) it may play with the mouse (apt.inject) and its clicks go by the view: the player's own mouse (the
+		// window may lie under it, held at its edge) must neither scroll it nor reach the interface or the game
 		if (TheLookAtTranslator)
 			TheLookAtTranslator->setScreenEdgeScrollMode(0);
+		RA3UI::scriptedMouse(TRUE);
 		lua_getglobal(L, "require");
 		lua_pushstring(L, w[1].c_str());
 		if (!ui->lua().protectedCall(1, 1))

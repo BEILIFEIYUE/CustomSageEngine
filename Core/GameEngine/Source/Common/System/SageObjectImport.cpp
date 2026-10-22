@@ -538,6 +538,15 @@ std::string Importer::specialPower(uint32_t id)
 			if (const Asset *a = sp->reference(e.off))
 				res.specialPowerIni += std::string("  ") + e.field + " = " + a->instanceName() + "\n";
 	}
+	// (R7.6) the interface's timers: its countdown shown to all (Flags 28, HAS_PUBLIC_TIMER: bit 13), its picture
+	// (TimerImage 300, a PackedTextureImage)
+	if (sp && sp->data && sp->size >= 304)
+	{
+		if (sp->u32(28) & (1u << 13))
+			res.specialPowerIni += "  RA3PublicTimer = Yes\n";
+		if (const Asset *a = sp->reference(300))
+			res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
+	}
 	res.specialPowerIni += "End\n\n";
 	return name;
 }
