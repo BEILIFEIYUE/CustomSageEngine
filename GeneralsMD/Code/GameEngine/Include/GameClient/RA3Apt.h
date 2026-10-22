@@ -33,12 +33,13 @@
 // - Mouse: mouseMove / mouseButton / mouseWheel find what is under the mouse (window pixels) as Flash does: the
 //   topmost button, or movie clip that a script listens to for mouse events (then what is inside it gets none), inside
 //   the masks over it; what is drawn but listens to nothing does not stop the mouse. The events (enter, leave, press,
-//   click, release outside, wheel) are queued with the frames entered by the clips listened to, and taken by poll().
+//   click, release outside, wheel; R7.6: right click) are queued with the frames entered by the clips listened to, and taken by poll().
 //   Buttons show their over and down records by themselves; a movie clip listened to goes to its "_up", "_over" and
 //   "_down" frames when it has them.
 // - (R7.6) loadMovie puts a screen's movie in place of what is in a clip (the HUD loads its parts into its stages); an
 //   object given an image (one of the game's PackedTextureImages: the command buttons' pictures, as RenderImage clips
-//   show them) draws it in its 100 x 100 box instead of what is in it.
+//   show them) draws it in its 100 x 100 box instead of what is in it. A placement whose load event hides it
+//   (this._visible = false: Sage::Apt::hidesItself, the HUD's stages and sizers) starts hidden, as in Flash.
 //
 // Drawing goes through RA3AptCanvas, which the device implements (W3DDevice/GameClient/RA3/RA3AptRender.cpp): the
 // shapes' triangles (solid, or textured from the screen's atlases) and lines, transformed and coloured down the
@@ -107,8 +108,10 @@ enum RA3AptEventKind
 	APT_EVENT_WHEEL = 32,			///< the wheel turned over it (arg: notches, away from the user positive)
 	APT_EVENT_FRAME = 64,			///< its timeline entered a frame (arg: the frame, from 0)
 	APT_EVENT_GONE = 128,			///< it is no longer on a display list (only for objects listened to)
+	APT_EVENT_RIGHT_CLICK = 256,	///< (R7.6) the right button went down and up again over it
 
-	APT_MOUSE_TARGET = APT_EVENT_ENTER | APT_EVENT_LEAVE | APT_EVENT_PRESS | APT_EVENT_CLICK | APT_EVENT_RELEASE_OUTSIDE,
+	APT_MOUSE_TARGET = APT_EVENT_ENTER | APT_EVENT_LEAVE | APT_EVENT_PRESS | APT_EVENT_CLICK | APT_EVENT_RELEASE_OUTSIDE
+	                 | APT_EVENT_RIGHT_CLICK,
 };
 
 struct RA3AptEvent
@@ -294,6 +297,9 @@ public:
 	bool mouseButton(bool down);
 	/// the wheel turned (notches); true if the interface takes it
 	bool mouseWheel(int notches);
+	/// (R7.6) the right button went down or up: a right click on what it went down and up over; true if the interface
+	/// takes it (it is over what is drawn)
+	bool mouseRightButton(bool down);
 	/// what the mouse is over (an object's id, 0 if none) and what the left button is held on
 	uint32_t hover() const { return m_hover; }
 	uint32_t pressed() const { return m_pressed; }
@@ -391,4 +397,5 @@ private:
 	int m_mouseX = -1, m_mouseY = -1;
 	uint32_t m_hover = 0;
 	uint32_t m_pressed = 0;
+	uint32_t m_rightPressed = 0;
 };

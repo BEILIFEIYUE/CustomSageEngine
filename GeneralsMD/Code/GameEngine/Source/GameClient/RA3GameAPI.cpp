@@ -381,9 +381,16 @@ int gCommands(lua_State *L)
 		}
 		if (!kind)
 			continue;
-		lua_createtable(L, 0, 5);
+		lua_createtable(L, 0, 7);
 		setString(L, "kind", kind);
 		setString(L, "name", name.c_str());
+		if (t && strcmp(kind, "upgrade") != 0)	// (a building or a unit: its page, its button's image; R7.6)
+		{
+			if (!t->getRA3QueueType().isEmpty())
+				setString(L, "queue", t->getRA3QueueType().str());
+			if (!t->getRA3ButtonImage().isEmpty())
+				setString(L, "image", t->getRA3ButtonImage().str());
+		}
 		setInteger(L, "cost", cost);
 		setBool(L, "available", why == nullptr);
 		if (why)
@@ -456,6 +463,69 @@ int gPick(lua_State *L)
 	Drawable *d = TheTacticalView ? TheTacticalView->pickDrawable(&p, FALSE, PICK_TYPE_SELECTABLE) : nullptr;
 	if (d && d->getObject())
 		setInteger(L, "object", static_cast<lua_Integer>(d->getObject()->getID()));
+	return 1;
+}
+
+int gTemplate(lua_State *L)
+{
+	const ThingTemplate *t = templateArg(L, 1);
+	if (!t)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	Player *me = localPlayer();
+	lua_createtable(L, 0, 12);
+	setString(L, "name", t->getName().str());
+	AsciiString shown;
+	shown.translate(t->getDisplayName());
+	setString(L, "displayName", shown.str());
+	setInteger(L, "cost", me ? t->calcCostToBuild(me) : 0);
+	setNumber(L, "buildTime", me ? t->calcTimeToBuild(me) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND) : 0);
+	if (!t->getRA3QueueType().isEmpty())
+		setString(L, "queue", t->getRA3QueueType().str());
+	if (!t->getRA3ButtonImage().isEmpty())
+		setString(L, "image", t->getRA3ButtonImage().str());
+	if (!t->getRA3Portrait().isEmpty())
+		setString(L, "portrait", t->getRA3Portrait().str());
+	setBool(L, "structure", t->isKindOf(KINDOF_STRUCTURE) != FALSE);
+	setBool(L, "infantry", t->isKindOf(KINDOF_INFANTRY) != FALSE);
+	setBool(L, "vehicle", t->isKindOf(KINDOF_VEHICLE) != FALSE);
+	setBool(L, "aircraft", t->isKindOf(KINDOF_AIRCRAFT) != FALSE);
+	setBool(L, "ship", t->isKindOf(KINDOF_BOAT) != FALSE);
+	return 1;
+}
+
+int gToScreen(lua_State *L)
+{
+	// a point of the world: where it is in the window (nil if it is not in the view)
+	Coord3D w;
+	w.x = static_cast<Real>(luaL_checknumber(L, 1));
+	w.y = static_cast<Real>(luaL_checknumber(L, 2));
+	w.z = lua_isnoneornil(L, 3) ? (TheTerrainLogic ? TheTerrainLogic->getGroundHeight(w.x, w.y) : 0.0f)
+	                            : static_cast<Real>(luaL_checknumber(L, 3));
+	ICoord2D p;
+	if (!TheTacticalView || !TheTacticalView->worldToScreen(&w, &p))
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_pushinteger(L, p.x);
+	lua_pushinteger(L, p.y);
+	return 2;
+}
+
+int gLookAt(lua_State *L)
+{
+	// (R7.6) the camera over a place (the interface's: the radar, the scripts' clicks)
+	if (!TheTacticalView)
+		return fail(L, "no view");
+	Coord3D at;
+	at.x = static_cast<Real>(luaL_checknumber(L, 1));
+	at.y = static_cast<Real>(luaL_checknumber(L, 2));
+	at.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(at.x, at.y) : 0.0f;
+	TheTacticalView->lookAt(&at);
+	lua_pushboolean(L, 1);
 	return 1;
 }
 
@@ -542,6 +612,23 @@ int cPlace(lua_State *L)
 	const Coord3D at = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
 	RA3Commands::postPlace(yard, t, at, static_cast<Real>(luaL_optnumber(L, 5, 0) / DEGREES));
 	return posted(L);
+}
+
+int gCanPlace(lua_State *L)
+{
+	// (R7.6) whether the yard would put the building down there (once it is built): the interface's placing
+	Object *yard = objectArg(L, 1);
+	const RA3ConstructionQueue *cq = yard ? RA3ConstructionQueue::of(yard) : nullptr;
+	if (!cq)
+		return fail(L, yard ? "not a construction yard" : "no such object");
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such building");
+	const Coord3D at = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
+	if (const char *why = cq->whyNotHere(t, at, static_cast<Real>(luaL_optnumber(L, 5, 0) / DEGREES)))
+		return fail(L, why);
+	lua_pushboolean(L, 1);
+	return 1;
 }
 
 int cPlaceWall(lua_State *L)
@@ -763,6 +850,10 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"protocols", gProtocols},
 	{"hasUpgrade", gHasUpgrade},
 	{"pick", gPick},
+	{"template", gTemplate},
+	{"toScreen", gToScreen},
+	{"canPlace", gCanPlace},
+	{"lookAt", gLookAt},
 	{"build", cBuild},
 	{"cancelBuild", cCancelBuild},
 	{"place", cPlace},

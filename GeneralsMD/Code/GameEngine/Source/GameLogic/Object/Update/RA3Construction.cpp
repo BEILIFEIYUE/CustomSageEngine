@@ -391,13 +391,7 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	Object *yard = getObject();
 	Player *player = yard->getControllingPlayer();
 	// (R6.10 (3)) the announcer: not there
-	const char *why = nullptr;
-	if (!RA3Buildability::canPlace(what, pos, player))
-		why = "not where the player may build";
-	else if (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
-	                                                   BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
-	                                                   yard, player) != LBC_OK)
-		why = "the ground is not free";
+	const char *why = whyNotHere(what, pos, angle);
 	if (why)
 	{
 		if (TheEva)
@@ -426,6 +420,21 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		RA3StructureUnpackUpdate::complete(obj, yard);
 	if (placed)
 		*placed = obj;
+	return nullptr;
+}
+
+const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Coord3D &pos, Real angle) const
+{
+	const Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	if (!what || !player)
+		return "no such object";
+	if (!RA3Buildability::canPlace(what, pos, player))
+		return "not where the player may build";
+	if (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
+	                                              BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+	                                              yard, player) != LBC_OK)
+		return "the ground is not free";
 	return nullptr;
 }
 

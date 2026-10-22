@@ -1,0 +1,302 @@
+-- tests/game/hud.lua -- OpenCNC (R7.6): the build bar played by clicks, as the player plays it (ui.input: the mouse
+-- and the keyboard; never game.* commands). The scenario tools/ra3/scenarios/hud_build.txt runs it, windowed (the
+-- clicks on the ground need the view):
+--   a power plant started, held, gone on with, built and put down where the yard may build;
+--   a refinery started, held and cancelled (its money back);
+--   a barracks built, picked up, given up (Esc), picked up again and put down;
+--   the infantry tab: two peacekeepers queued (the button says 2), trained;
+--   the power meter shows the power made and used.
+-- What it checks goes to scenario.expect; each step waits for the game (a step that never comes fails).
+
+local ui = require("ui")
+local bar = require("hud.commandbar")
+local energy = require("hud.energy")
+
+local me = game.localPlayer()
+local cy = nil
+local spot = {}		-- where each building goes
+local memo = {}
+
+local function expect(ok, text)
+  return scenario.expect(ok, text)
+end
+
+local function center(obj)
+  local x0, y0, x1, y1 = obj:bounds()
+  return (x0 + x1) / 2, (y0 + y1) / 2
+end
+
+local function click(obj, right)
+  if not obj or not obj.alive then
+    return false
+  end
+  local x, y = center(obj)
+  if right then
+    ui.input.rightClick(x, y)
+  else
+    ui.input.click(x, y)
+  end
+  return true
+end
+
+local function button(name)
+  return bar.button(name)
+end
+
+-- the yard's construction of a building, or nil
+local function entry(name)
+  for _, e in ipairs(game.construction(cy)) do
+    if e.name == name then
+      return e
+    end
+  end
+  return nil
+end
+
+-- what a button's number says (nil: nothing)
+local function buttonText(name)
+  local b = button(name)
+  local number = b and b:child("numberText")
+  if not number or not number.visible then
+    return nil
+  end
+  for _, c in ipairs(number:children()) do
+    if c.kind == "text" then
+      return c.text
+    end
+  end
+  return nil
+end
+
+local function count(template)
+  return #game.objects { template = template, owner = me }
+end
+
+local function near(template, x, y, radius)
+  return #game.objects { template = template, owner = me, x = x, y = y, radius = radius or 40 } > 0
+end
+
+-- a place around the yard where it may go (as the logic would take it)
+local function findSpot(what)
+  local o = game.object(cy)
+  for r = 220, 700, 40 do
+    for a = 0, 345, 15 do
+      local x = o.x + r * math.cos(math.rad(a))
+      local y = o.y + r * math.sin(math.rad(a))
+      if game.canPlace(cy, what, x, y, 0) then
+        return x, y
+      end
+    end
+  end
+  return nil
+end
+
+-- --- the steps: { name, fn (true: done), frames it may take } ------------------------------------
+
+local steps = {
+  { "the interface is shown", function()
+      if not ui.screen("tacticalhud") then
+        ui.show("tacticalhud", nil, require("hud.tactical"))
+      end
+      cy = scenario.unit("cy")
+      return cy ~= nil and bar.selected() == 1 and button("AlliedPowerPlant") ~= nil
+    end, 300 },
+  { "the tabs: structures and defences have something to build, the rest not yet", function()
+      local p = bar.producers
+      return #p(1) == 1 and p(1)[1] == cy and #p(2) == 1 and #p(3) == 0 and #p(4) == 0
+    end, 60 },
+
+  -- the power plant
+  { "click: the power plant", function()
+      memo.money = game.player().money
+      return click(button("AlliedPowerPlant"))
+    end, 10 },
+  { "it is being built", function()
+      local e = entry("AlliedPowerPlant")
+      return e ~= nil and e.progress > 0 and game.player().money < memo.money
+    end, 120 },
+  { "right click: held", function() return click(button("AlliedPowerPlant"), true) end, 10 },
+  { "it is held (PAUSE)", function()
+      local e = entry("AlliedPowerPlant")
+      if e and e.held then
+        memo.progress = e.progress
+        return buttonText("AlliedPowerPlant") ~= nil
+      end
+      return false
+    end, 120 },
+  { "still held a while later", function()
+      memo.wait = (memo.wait or 0) + 1
+      if memo.wait < 10 then
+        return false
+      end
+      local e = entry("AlliedPowerPlant")
+      memo.wait = nil
+      return e ~= nil and e.held and e.progress == memo.progress
+    end, 60 },
+  { "left click: goes on", function() return click(button("AlliedPowerPlant")) end, 10 },
+  { "it goes on", function()
+      local e = entry("AlliedPowerPlant")
+      return e ~= nil and not e.held and e.progress > memo.progress
+    end, 120 },
+  { "it is built (READY)", function()
+      local e = entry("AlliedPowerPlant")
+      return e ~= nil and e.ready and buttonText("AlliedPowerPlant") ~= nil
+    end, 2400 },
+  { "click: picked up", function()
+      click(button("AlliedPowerPlant"))
+      return true
+    end, 10 },
+  { "placing it", function()
+      local p = bar.placing()
+      return p ~= nil and p.name == "AlliedPowerPlant" and p.yard == cy
+    end, 30 },
+  { "a place for it, in view", function()
+      local x, y = findSpot("AlliedPowerPlant")
+      if not x then
+        return false
+      end
+      spot.pp = { x = x, y = y }
+      return game.lookAt(x, y)
+    end, 30 },
+  { "click the ground there", function()
+      local sx, sy = game.toScreen(spot.pp.x, spot.pp.y)
+      if not sx then
+        return false
+      end
+      ui.input.click(sx, sy)
+      return true
+    end, 30 },
+  { "the power plant is there", function()
+      return near("AlliedPowerPlant", spot.pp.x, spot.pp.y) and bar.placing() == nil and entry("AlliedPowerPlant") == nil
+    end, 120 },
+  { "the power meter shows what the base makes and uses", function()
+      local p = game.player()
+      local st = energy.state()
+      return st ~= nil and p.powerProduced > 0 and st.seen > 0 and st.green > 0
+             and (st.alert == "_pulse") == (p.powerConsumed > p.powerProduced)
+    end, 900 },
+
+  -- the refinery: started, held, cancelled
+  { "the power plant is up: the refinery's button is enabled", function()
+      local b = button("AlliedRefinery")
+      return b ~= nil and b.enabled
+    end, 900 },
+  { "click: the refinery", function()
+      memo.money = game.player().money
+      return click(button("AlliedRefinery"))
+    end, 30 },
+  { "it is being built", function()
+      local e = entry("AlliedRefinery")
+      return e ~= nil and e.progress > 0
+    end, 120 },
+  { "right click: held", function() return click(button("AlliedRefinery"), true) end, 10 },
+  { "it is held", function()
+      local e = entry("AlliedRefinery")
+      return e ~= nil and e.held
+    end, 120 },
+  { "right click again: cancelled", function() return click(button("AlliedRefinery"), true) end, 10 },
+  { "it is gone, its money back", function()
+      return entry("AlliedRefinery") == nil and game.player().money == memo.money
+    end, 120 },
+
+  -- the barracks: Esc gives up placing it once
+  { "click: the barracks", function() return click(button("AlliedBarracks")) end, 30 },
+  { "the barracks is built", function()
+      local e = entry("AlliedBarracks")
+      return e ~= nil and e.ready
+    end, 3000 },
+  { "click: picked up", function()
+      click(button("AlliedBarracks"))
+      return bar.placing() ~= nil
+    end, 30 },
+  { "Esc: not now", function()
+      ui.input.key("ESC", true)
+      ui.input.key("ESC", false)
+      local e = entry("AlliedBarracks")
+      return bar.placing() == nil and e ~= nil and e.ready
+    end, 30 },
+  { "picked up again, a place in view", function()
+      if not bar.placing() then
+        click(button("AlliedBarracks"))
+        return false
+      end
+      local x, y = findSpot("AlliedBarracks")
+      if not x then
+        return false
+      end
+      spot.br = { x = x, y = y }
+      return game.lookAt(x, y)
+    end, 30 },
+  { "click the ground there", function()
+      local sx, sy = game.toScreen(spot.br.x, spot.br.y)
+      if not sx then
+        return false
+      end
+      ui.input.click(sx, sy)
+      return true
+    end, 30 },
+  { "the barracks is there, being put up", function()
+      return near("AlliedBarracks", spot.br.x, spot.br.y) and bar.placing() == nil
+    end, 120 },
+
+  -- the infantry tab
+  { "the infantry tab has a producer", function()
+      local p = bar.producers(3)
+      memo.barracks = p[1]
+      return #p == 1
+    end, 900 },
+  { "click: the infantry tab", function() return click(bar.tab(3)) end, 10 },
+  { "the infantry page is seen", function()
+      return bar.selected() == 3 and button("AlliedAntiInfantryInfantry") ~= nil
+    end, 60 },
+  { "click twice: two peacekeepers", function()
+      memo.infantry = count("AlliedAntiInfantryInfantry")
+      click(button("AlliedAntiInfantryInfantry"))
+      click(button("AlliedAntiInfantryInfantry"))
+      return true
+    end, 10 },
+  { "two in the queue (the button says 2)", function()
+      return #game.queue(memo.barracks) == 2 and buttonText("AlliedAntiInfantryInfantry") == "2"
+    end, 60 },
+  { "they are trained", function()
+      return count("AlliedAntiInfantryInfantry") >= memo.infantry + 2 and #game.queue(memo.barracks) == 0
+    end, 2400 },
+  { "back to the structures tab", function()
+      click(bar.tab(1))
+      return bar.selected() == 1
+    end, 30 },
+}
+
+-- --- running them --------------------------------------------------------------------------------
+
+local current, since = 1, 0
+local EVERY = 3
+
+local function tick(t)
+  local step = steps[current]
+  if not step then
+    return
+  end
+  since = since + EVERY
+  local ok, done = pcall(step[2])
+  if not ok then
+    expect(false, step[1] .. ": " .. tostring(done))
+    current, since = current + 1, 0
+  elseif done then
+    expect(true, step[1])
+    current, since = current + 1, 0
+  elseif since > step[3] then
+    expect(false, step[1] .. " (not after " .. step[3] .. " frames)")
+    current, since = current + 1, 0
+  end
+  if current > #steps and not memo.reported then
+    memo.reported = true
+    scenario.log("all steps done at frame " .. t)
+  end
+end
+
+local frames = {}
+for t = 30, 5970, EVERY do
+  frames[t] = tick
+end
+return frames

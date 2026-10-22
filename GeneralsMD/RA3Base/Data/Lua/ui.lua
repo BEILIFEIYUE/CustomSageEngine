@@ -26,7 +26,8 @@
 --   place of what is in it, as the HUD fills its stages)
 --   obj.image = "<PackedTextureImage>" (R7.6): that image of the game's drawn in its 100 x 100 box instead of what is in
 --   it (RenderImage clips); nil: what is in it again
---   obj:on(event, fn)  obj:off(event)   events: "enter", "leave", "press", "click", "releaseOutside" (fn(obj)),
+--   obj:on(event, fn)  obj:off(event)   events: "enter", "leave", "press", "click", "releaseOutside",
+--   "rightClick" (R7.6; fn(obj)),
 --   "wheel" (fn(obj, notches)), "frame" (fn(obj, frame): its timeline entered a frame), "gone" (fn(id)).
 --   A movie clip listened to for the mouse (enter .. releaseOutside) takes the mouse for all that is in it, as in
 --   Flash; buttons always do. The wheel goes to the innermost movie clip under the mouse that listens to it.
@@ -35,8 +36,12 @@
 -- Strings and sounds: ui.string("$Key" or "Category:Key") -> text or nil    ui.sound(name) -> whether it played
 -- ui.quit(): the game ends (as the main menu's quit button does)
 -- Input (the game's, or a script's own clicks): ui.input.move(x, y)  ui.input.press()  ui.input.release()
---   ui.input.click(x, y)  ui.input.wheel(notches)  ui.input.key(name, down [, repeated]) -> whether the interface
---   took it; ui.hover() -> the object under the mouse
+--   ui.input.click(x, y)  ui.input.rightPress()  ui.input.rightRelease()  ui.input.rightClick(x, y) (R7.6)
+--   ui.input.wheel(notches)  ui.input.key(name, down [, repeated]) -> whether the interface took it;
+--   ui.hover() -> the object under the mouse; ui.mouse() -> x, y (the last position)
+-- The world (R7.6): ui.capture(fn) gives what the mouse does outside the interface to fn(event, x, y) (event "press",
+--   "release", "rightPress", "rightRelease", "move"); fn returns true to take it from the game (a button's release
+--   goes with its press). ui.capture(nil): the game has it again. (Placing a building: the build bar.)
 
 local apt = apt
 local ui = {}
@@ -268,22 +273,83 @@ end
 
 ui.input = {}
 
+local mouseX, mouseY = -1, -1
+local capture = nil			-- ui.capture
+local captured = {}			-- [button] = true: its press went to capture, so does its release
+
+function ui.capture(fn)
+	if fn ~= nil and type(fn) ~= "function" then
+		error("ui.capture(fn) needs a function or nil", 2)
+	end
+	capture = fn
+	captured = {}
+end
+
+function ui.mouse()
+	return mouseX, mouseY
+end
+
+-- what the interface did not take: to the capture (true: it took it)
+local function toWorld(event, button, down, used)
+	if not down and captured[button] then
+		captured[button] = nil
+		if capture then
+			call(capture, event, mouseX, mouseY)
+		end
+		return true
+	end
+	if used or not capture then
+		return used
+	end
+	local ok, took = call(capture, event, mouseX, mouseY)
+	took = ok and took == true
+	if down and took then
+		captured[button] = true
+	end
+	return took
+end
+
 function ui.input.move(x, y)
+	mouseX, mouseY = x, y
 	local used = apt.mouse(x, y)
 	dispatch()
+	if not used and capture then
+		call(capture, "move", x, y)
+	end
 	return used
 end
 
 function ui.input.press()
 	local used = apt.button(true)
 	dispatch()
-	return used
+	return toWorld("press", "left", true, used)
 end
 
 function ui.input.release()
 	local used = apt.button(false)
 	dispatch()
-	return used
+	return toWorld("release", "left", false, used)
+end
+
+function ui.input.rightPress()
+	local used = apt.rightButton(true)
+	dispatch()
+	return toWorld("rightPress", "right", true, used)
+end
+
+function ui.input.rightRelease()
+	local used = apt.rightButton(false)
+	dispatch()
+	return toWorld("rightRelease", "right", false, used)
+end
+
+function ui.input.rightClick(x, y)
+	if x and y then
+		ui.input.move(x, y)
+	end
+	local a = ui.input.rightPress()
+	local b = ui.input.rightRelease()
+	return a or b
 end
 
 function ui.input.click(x, y)

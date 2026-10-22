@@ -224,6 +224,37 @@ class AptFile:
                 out.append(('play',) if args[0] & 1 else ('stop',))
         return out
 
+    def hides_itself(self, code):
+        """whether the code (a placement's load event) hides what it is on: this._visible = false at its top level,
+        unconditionally (setProperty('', 7, false)), as most of the HUD's stages do (the engine's hidesItself)"""
+        top = [i for i in walk_code(self.d, code, functions=False) if i[2] != 'UNKNOWN']
+        cond = set()
+        for k, (o, op, name, args) in enumerate(top):
+            if name in ('jmp', 'jnz'):
+                rel = args[0] - (1 << 32) if args[0] & 0x80000000 else args[0]
+                target = ((o + 1 + 3) & ~3) + 4 + rel
+                for q in range(k + 1, len(top)):
+                    if top[q][0] < target:
+                        cond.add(q)
+        pool = []
+        for k, (o, op, name, args) in enumerate(top):
+            if name == 'constants':
+                pool = [self.u32(args[1] + 4 * q) for q in range(args[0])]
+                continue
+            if name != 'setProperty' or k < 3 or k in cond:
+                continue
+            t, p, v = top[k - 3], top[k - 2], top[k - 1]
+            target = None
+            if t[2] == 'pushs':
+                target = self.string(t[3][0]) or ''
+            elif t[2] in ('pushsdb', 'pushsdw'):
+                i = t[3][0]
+                if i < len(pool) and pool[i] < len(self.constants) and self.constants[pool[i]][0] == 'string':
+                    target = self.constants[pool[i]][1]
+            if target == '' and p[2] == 'pushbyte' and p[3][0] == 7 and v[2] == 'pushfalse':
+                return True
+        return False
+
     # --- characters
     def bounds(self, o):
         return [self.f32(o + 4 * k) for k in range(4)]   # x0, y0, x1, y1
@@ -267,6 +298,8 @@ class AptFile:
                     events.append({'flags': self.u32(arr + 12 * e), 'key': self.u32(arr + 12 * e + 4),
                                    'code': self.u32(arr + 12 * e + 8)})
             it['clipactions'] = events
+            # (R7.6) a load event that hides it
+            it['hidden'] = any(e['flags'] & 1 and self.hides_itself(e['code']) for e in events)
         elif t == 4:
             it['depth'] = self.i32(o + 4)
         elif t == 5:

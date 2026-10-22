@@ -400,6 +400,8 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.player = keep->player;
 			keep->id = 0;
 		}
+		else if (it.hidden)
+			o.visible = false;	// (R7.6: its load event hides it)
 		makeTimelines(m_player, o);
 		settle(list, it.depth, std::move(o));
 	}
@@ -1247,8 +1249,8 @@ RA3AptPlayer::Hit RA3AptPlayer::hitAt(float x, float y)
 void RA3AptPlayer::showState(uint32_t id, uint32_t state)
 {
 	RA3AptObject *o = object(id);
-	if (!o)
-		return;
+	if (!o || !o->enabled)
+		return;	// (R7.6: a script disabled it: it shows what the script shows)
 	const Character *ch = o->character_();
 	if (ch && ch->type == CHARACTER_BUTTON)
 		o->buttonStates = state;
@@ -1335,6 +1337,21 @@ bool RA3AptPlayer::mouseButton(bool down)
 	}
 	setHover(hit.target);
 	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3AptPlayer::mouseRightButton(bool down)
+{
+	const Hit hit = hitAt(static_cast<float>(m_mouseX), static_cast<float>(m_mouseY));
+	if (down)
+		m_rightPressed = hit.target;
+	else
+	{
+		if (hit.target && hit.target == m_rightPressed)
+			queue(hit.target, APT_EVENT_RIGHT_CLICK);
+		m_rightPressed = 0;
+	}
+	return hit.target != 0 || hit.content;
 }
 
 //-------------------------------------------------------------------------------------------------

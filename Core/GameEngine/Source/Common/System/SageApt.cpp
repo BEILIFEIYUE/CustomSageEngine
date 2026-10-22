@@ -510,7 +510,7 @@ const char *const g_arguments[256] =
 
 enum Opcodes : uint8_t
 {
-	OP_END = 0x00, OP_PLAY = 0x06, OP_STOP = 0x07, OP_GOTO_FRAME = 0x81, OP_CONSTANTS = 0x88, OP_GOTO_LABEL = 0x8C,
+	OP_END = 0x00, OP_PLAY = 0x06, OP_STOP = 0x07, OP_SET_PROPERTY = 0x23, OP_PUSH_FALSE = 0x74, OP_GOTO_FRAME = 0x81, OP_CONSTANTS = 0x88, OP_GOTO_LABEL = 0x8C,
 	OP_FUNCTION2 = 0x8E, OP_JUMP = 0x99, OP_FUNCTION = 0x9B, OP_IF = 0x9D, OP_GOTO_FRAME2 = 0x9F, OP_PUSH_STRING = 0xA1,
 	OP_PUSH_CONSTANT = 0xA2, OP_PUSH_CONSTANT16 = 0xA3, OP_PUSH_BYTE = 0xB5, OP_PUSH_SHORT = 0xB6, OP_PUSH_LONG = 0xB7,
 };
@@ -684,6 +684,39 @@ std::vector<Control> frameControls(const std::vector<uint8_t> &apt, const std::v
 }
 
 //-------------------------------------------------------------------------------------------------
+bool hidesItself(const std::vector<uint8_t> &apt, const std::vector<Constant> &constants, uint32_t code)
+{
+	const std::vector<Instruction> code1 = topLevel(apt, code);
+	Reader r(apt.data(), apt.size());
+	std::vector<uint32_t> pool;
+	for (size_t i = 0; i < code1.size(); ++i)
+	{
+		const Instruction &in = code1[i];
+		if (in.op == OP_CONSTANTS)
+		{
+			pool.clear();
+			if (r.fits(in.args[1], in.args[0], 4))
+				for (uint32_t k = 0; k < in.args[0]; ++k)
+					pool.push_back(r.u32(in.args[1] + 4 * k));
+			continue;
+		}
+		if (in.op != OP_SET_PROPERTY || in.conditional || i < 3)
+			continue;
+		// the target (""), the property (7: _visible), the value (false)
+		const Instruction &t = code1[i - 3], &p = code1[i - 2], &v = code1[i - 1];
+		bool self = false;
+		if (t.op == OP_PUSH_STRING)
+			self = r.str(t.args[0]).empty();
+		else if ((t.op == OP_PUSH_CONSTANT || t.op == OP_PUSH_CONSTANT16) && t.args[0] < pool.size()
+		         && pool[t.args[0]] < constants.size() && constants[pool[t.args[0]]].type == 1)
+			self = constants[pool[t.args[0]]].string.empty();
+		if (self && p.op == OP_PUSH_BYTE && p.args[0] == 7 && v.op == OP_PUSH_FALSE)
+			return true;
+	}
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
 int32_t Character::labelFrame(const char *label) const
 {
 	for (const Frame &f : frames)
@@ -793,8 +826,14 @@ bool Movie::read(const uint8_t *aptData, size_t aptSize, const uint8_t *constDat
 	for (Character &ch : characters)
 		for (Frame &f : ch.frames)
 			for (FrameItem &it : f.items)
+			{
 				if (it.type == ITEM_ACTION)
 					it.controls = frameControls(apt, this->constants, it.code);
+				else if (it.type == ITEM_PLACE)
+					for (const ClipEvent &e : it.clipEvents)
+						if ((e.flags & 1) && hidesItself(apt, this->constants, e.code))
+							it.hidden = true;	// (its load event)
+			}
 	return true;
 }
 

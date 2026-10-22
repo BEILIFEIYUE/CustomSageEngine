@@ -63,6 +63,7 @@ public:
 	/// input in window pixels (wheel: notches; key: KeyDefType and KEY_STATE_ flags); TRUE if the interface takes it
 	Bool mouseMove(Int x, Int y);
 	Bool mouseButton(Bool down);
+	Bool mouseRightButton(Bool down);	///< (R7.6)
 	Bool mouseWheel(Int notches);
 	Bool key(Int key, Int state);
 

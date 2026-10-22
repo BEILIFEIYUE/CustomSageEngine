@@ -273,6 +273,9 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "CrushableLevel",				INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crushableLevel ) },
 	{ "RA3ExtraCrushLevels",	ThingTemplate::parseRA3ExtraCrush,	nullptr, 0 },
 	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
+	{ "RA3QueueType",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3QueueType ) },
+	{ "RA3ButtonImage",				INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3ButtonImage ) },
+	{ "RA3Portrait",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3Portrait ) },
 
 	{ nullptr, nullptr, nullptr, 0 }
 

@@ -11,8 +11,11 @@
 --   main.expPanel                                   TacticalHUDExperiencePanel  (rank, protocol points)
 --   main.ticker                                     HUDTickerPanel
 -- Each part goes to the frame labelled with the player's faction ("Allies", "Soviet", "Japan") where it has one.
+-- The build bar is hud/commandbar.lua, the power meter hud/energy.lua.
 
 local ui = require("ui")
+local commandbar = require("hud.commandbar")
+local energy = require("hud.energy")
 
 local hud = {}
 
@@ -86,6 +89,13 @@ function hud.onShow(screen)
   for _, stage in pairs(hud.parts) do
     toFaction(stage, faction, 0)
   end
+  local bar = hud.parts["tacticalhudmaincommandbar"]
+  if bar then
+    commandbar.attach(bar, function(obj)
+      toFaction(obj, faction, 0)
+    end)
+  end
+  energy.attach(hud.parts["tacticalhudenergymeter"])
 end
 
 -- the child of a clip at a depth (the parts' unnamed clips)
@@ -114,9 +124,17 @@ function hud.onUpdate(screen, ms)
     hud.money = p.money
     showMoney(screen, p.money)
   end
+  commandbar.update(ms)
+  energy.update()
+end
+
+function hud.onKey(screen, key, down, repeated)
+  return commandbar.key(key, down)
 end
 
 function hud.onHide(screen)
+  commandbar.detach()
+  energy.detach()
   hud.screen = nil
   hud.parts = nil
 end

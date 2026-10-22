@@ -406,3 +406,131 @@ test.case("an image of the game's in a clip's box", function()
   label.image = nil
   test.eq(label.image, nil)
 end)
+
+test.case("the right button: a right click; what the interface does not take goes to the capture", function()
+  local _, b = button()
+  frames(12)
+  local hit = b:child("hitRegion")
+  local x, y = center(hit)
+  local log = {}
+  hit:on("rightClick", function(obj)
+    test.eq(obj, hit)
+    log[#log + 1] = "rightClick"
+  end)
+  hit:on("click", function() log[#log + 1] = "click" end)
+  test.eq(ui.input.rightClick(x, y), true)
+  test.eq(table.concat(log, ","), "rightClick")
+  -- down over it, up elsewhere: none
+  ui.input.move(x, y)
+  ui.input.rightPress()
+  ui.input.move(-50, -50)
+  ui.input.rightRelease()
+  test.eq(table.concat(log, ","), "rightClick")
+  -- the world's mouse: only what the interface does not take; a press taken takes its release
+  local world = {}
+  ui.capture(function(event, wx, wy)
+    world[#world + 1] = event .. "@" .. wx .. "," .. wy
+    return event ~= "move" and event ~= "rightPress"
+  end)
+  test.eq(ui.input.click(x, y), true)
+  test.eq(#world, 0, "the interface took it")
+  test.eq(ui.input.click(-50, -60), true, "the capture took it")
+  test.eq(table.concat(world, " "), "move@-50,-60 press@-50,-60 release@-50,-60")
+  world = {}
+  test.eq(ui.input.rightClick(-40, -40), true, "the release was taken")
+  test.eq(table.concat(world, " "), "move@-40,-40 rightPress@-40,-40 rightRelease@-40,-40")
+  -- pressed outside, released over the interface: still the capture's
+  world = {}
+  ui.input.move(-50, -50)
+  ui.input.press()
+  ui.input.move(x, y)
+  test.eq(ui.input.release(), true)
+  test.eq(table.concat(world, " "), "move@-50,-50 press@-50,-50 release@" .. x .. "," .. y)
+  test.eq(table.concat(log, ","), "rightClick,click", "and the interface's own clicks still went to it")
+  local mx, my = ui.mouse()
+  test.eq(mx, x)
+  test.eq(my, y)
+  ui.capture(nil)
+  world = {}
+  test.eq(ui.input.click(-50, -50), false, "nobody takes it")
+  test.eq(#world, 0)
+end)
+
+test.case("a disabled clip shows no mouse states", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  ui.viewport(1365, 768)
+  local hud = test.ok(ui.show("tacticalhud"))
+  for _, name in ipairs({ "shroud", "inputShield", "fadeSurface", "letterBoxLayer" }) do
+    hud:find(name).visible = false	-- (over everything: they would take the mouse)
+  end
+  -- a command button: its "_up", "_over", "_down" and "_disabled" frames
+  local b = test.ok(hud:find("main.playerPowersBar"):loadMovie("standardcommandbutton"))
+  frames(1)
+  b:on("click", function() end)
+  test.ok(b:gotoAndStop("_up"))
+  local area = nil	-- its button (what the mouse is over)
+  for _, c in ipairs(b:children()) do
+    if c.kind == "button" then
+      area = c
+    end
+  end
+  local x, y = center(test.ok(area))
+  ui.input.move(x, y)
+  test.eq(b.label, "_over", "enabled: the mouse's states")
+  ui.input.move(-500, -500)
+  test.eq(b.label, "_up")
+  b.enabled = false
+  test.ok(b:gotoAndStop("_disabled"))
+  ui.input.move(x, y)
+  ui.input.press()
+  ui.input.release()
+  test.eq(b.label, "_disabled", "disabled: the script's frame stays")
+  ui.input.move(-500, -500)
+  test.eq(b.label, "_disabled")
+  ui.hide("tacticalhud")
+end)
+
+test.case("a placement whose load event hides it starts hidden", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  ui.viewport(1365, 768)
+  local hud = test.ok(ui.show("tacticalhud"))
+  local stage = test.ok(hud:find("upperSidebarLayer.upperSidebar.mainCommandBar"))
+  test.eq(stage:loadMovie("tacticalhudmaincommandbar"), stage)
+  -- its pages: this._visible = false when they load; its tabs: shown
+  for _, name in ipairs({ "sel", "mainStructure", "otherStructure", "infantry", "vehicles", "aircraft", "navy" }) do
+    test.eq(stage:child(name).visible, false, name)
+  end
+  test.eq(stage:child("tabs").visible, true)
+  ui.hide("tacticalhud")
+end)
+
+test.case("the power meter (hud/energy.lua): its pips, marker and pulse", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  ui.viewport(1365, 768)
+  local energy = require("hud.energy")
+  local hud = test.ok(ui.show("tacticalhud"))
+  local stage = test.ok(hud:find("upperSidebarLayer.upperSidebar.energyMeter"))
+  test.ok(stage:loadMovie("tacticalhudenergymeter"))
+  test.ok(energy.attach(stage))
+  local function shows(production, consumption, seen, green, marker, alert)
+    energy.show(production, consumption)
+    local st = energy.state()
+    test.eq(st.seen, seen, production .. "/" .. consumption .. " seen")
+    test.eq(st.green, green, production .. "/" .. consumption .. " green")
+    test.near(st.marker, marker, 0.01)
+    test.eq(st.alert, alert)
+  end
+  shows(1500, 500, 29, 29, 45, "_steady")		-- the scale 2000: made at pip 28, used at 9
+  shows(500, 1500, 29, 10, 140, "_pulse")
+  shows(1000, 1000, 38, 38, 185, "_steady")	-- the scale 1000, both at the last pip
+  shows(990, 1000, 38, 37, 185, "_pulse")		-- the same pip, short: one fewer green
+  shows(0, 0, 1, 1, 0, "_steady")
+  energy.detach()
+  ui.hide("tacticalhud")
+end)

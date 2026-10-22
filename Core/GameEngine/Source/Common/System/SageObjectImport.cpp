@@ -2727,6 +2727,22 @@ std::string Importer::object(const Asset &go)
 		}
 	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
+	// (R7.6) what the interface shows of it: the build queue it is made in (its page), its button's and portrait's
+	// images (weak references to PackedTextureImages: their names' hashes)
+	{
+		const char *queue = enumName(ProductionQueueTypeNames, t.getInt("ProductionQueueType", -1));
+		if (queue && strcmp(queue, "INVALID") != 0)
+			s += std::string("  RA3QueueType = ") + queue + "\n";
+		auto image = [&](const char *field, const char *key)
+		{
+			const uint32_t hash = t.has(field) ? t.getU32(field) : 0;
+			const Asset *a = hash && opt.find ? opt.find("PackedTextureImage", hash) : nullptr;
+			if (a)
+				s += std::string("  ") + key + " = " + a->instanceName() + "\n";
+		};
+		image("ButtonImage", "RA3ButtonImage");
+		image("SelectPortrait", "RA3Portrait");
+	}
 	// (R5.8) the slots it takes in a transport (infantry 1, vehicles 5; 0: none takes it)
 	// (an unsigned byte)
 	if (const uint32_t off = t.offset("TransportSlotCount"))

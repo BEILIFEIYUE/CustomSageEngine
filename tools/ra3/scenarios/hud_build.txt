@@ -1,0 +1,9 @@
+# The build bar played by clicks (R7.6): Data/Lua/tests/game/hud.lua shows the in-game interface and plays it with the
+# mouse and the keyboard as the player does (ui.input): a power plant built (held and gone on with on the way) and put
+# down, a refinery started and cancelled, a barracks put down (Esc once), two peacekeepers trained from the infantry
+# tab. Windowed, the clicks on the ground need the view: -win -noFPSLimit -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: lua tests.game.hud
+6000: quit

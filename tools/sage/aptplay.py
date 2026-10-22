@@ -370,6 +370,8 @@ class Clip:
             if keep is not None:
                 o.clip, o.record_clips, o.states, o.visible = keep.clip, keep.record_clips, keep.states, keep.visible
                 keep.clip, keep.record_clips = None, []
+            elif it.get('hidden'):
+                o.visible = False   # (R7.6: its load event hides it)
             kind = o.screen.kind(o.character)
             if kind == 'sprite' and o.clip is None:
                 o.clip = self.player.new_clip(o.screen, o.character)

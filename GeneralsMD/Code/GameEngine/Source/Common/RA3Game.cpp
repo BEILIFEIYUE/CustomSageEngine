@@ -932,7 +932,9 @@ int luaScnName(lua_State *L)
 int luaScnExpect(lua_State *L)
 {
 	const bool ok = lua_toboolean(L, 1) != 0;
-	expectResult(g_scn.luaCommand, ok, luaL_optstring(L, 2, "(lua)"));
+	ScnCommand c = g_scn.luaCommand;
+	c.every = 1;	// (R7.6: the frame it is checked at, not the lua line's)
+	expectResult(c, ok, luaL_optstring(L, 2, "(lua)"));
 	lua_pushboolean(L, ok);
 	return 1;
 }
@@ -987,7 +989,9 @@ void runLuaStep(UnsignedInt t)
 	{
 		char text[512];
 		snprintf(text, sizeof(text), "lua step %u: %s", t, ui->lua().lastError().str());
-		expectResult(g_scn.luaCommand, false, text);
+		ScnCommand c = g_scn.luaCommand;
+		c.every = 1;
+		expectResult(c, false, text);
 	}
 }
 

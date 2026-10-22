@@ -155,6 +155,8 @@ public:
 	/// puts the built one down there (where the player may build, the ground free); null when it does, else why not.
 	/// (R6.10 (3)) The announcer: not there (placementFailed)
 	const char *place(const ThingTemplate *what, const Coord3D &pos, Real angle, Object **placed);
+	/// (R7.6) why place would not put it down there (nullptr: it would, once it is built; the interface's placing)
+	const char *whyNotHere(const ThingTemplate *what, const Coord3D &pos, Real angle) const;
 	/// (R6.4 (3)) a wall: puts the built piece down at 'from' and more of them on the way to 'to' (each paid as it is
 	/// put down); null when it does (how many: 'count'), else why not
 	const char *placeLine(const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first, Int *count);

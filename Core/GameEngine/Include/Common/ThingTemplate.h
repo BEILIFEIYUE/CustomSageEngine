@@ -639,6 +639,12 @@ public:
 	const std::vector<std::pair<AsciiString, AsciiString> > &getRA3Eva() const { return m_ra3Eva; }
 	Bool hasRA3Eva( const char *type ) const;
 	static void parseRA3Eva( INI* ini, void *instance, void *store, const void* userData );
+	/// OpenCNC (Red Alert 3, R7.6): what the interface shows of it: the build queue it is made in (its build page:
+	/// ProductionQueueType MAIN_STRUCTURE, OTHER_STRUCTURE, INFANTRY, VEHICLE, AIRCRAFT, WATERCRAFT; "RA3QueueType"), its
+	/// button's and its portrait's images (PackedTextureImages; "RA3ButtonImage", "RA3Portrait"). Empty if none.
+	const AsciiString &getRA3QueueType() const { return m_ra3QueueType; }
+	const AsciiString &getRA3ButtonImage() const { return m_ra3ButtonImage; }
+	const AsciiString &getRA3Portrait() const { return m_ra3Portrait; }
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -795,6 +801,9 @@ private:
 	UnsignedByte	m_crushableLevel;						///< Specifies the level of crushability (must be hit by a crusher greater than this to crush me).
 	std::vector<RA3ExtraCrush> m_ra3ExtraCrush;	///< OpenCNC (Red Alert 3): getRA3ExtraCrush
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
+	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType
+	AsciiString m_ra3ButtonImage;	///< OpenCNC (Red Alert 3): getRA3ButtonImage
+	AsciiString m_ra3Portrait;		///< OpenCNC (Red Alert 3): getRA3Portrait
 
 
 };

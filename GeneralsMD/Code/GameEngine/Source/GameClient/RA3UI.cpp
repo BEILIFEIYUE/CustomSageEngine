@@ -83,6 +83,7 @@ const EventName EVENT_NAMES[] = {
 	{"wheel", APT_EVENT_WHEEL},
 	{"frame", APT_EVENT_FRAME},
 	{"gone", APT_EVENT_GONE},
+	{"rightClick", APT_EVENT_RIGHT_CLICK},
 };
 
 const char *eventName(uint32_t kind)
@@ -660,6 +661,12 @@ int aButton(lua_State *L)
 	return 1;
 }
 
+int aRightButton(lua_State *L)
+{
+	lua_pushboolean(L, playerOf(L).mouseRightButton(lua_toboolean(L, 1) != 0));
+	return 1;
+}
+
 int aWheel(lua_State *L)
 {
 	lua_pushboolean(L, playerOf(L).mouseWheel(static_cast<int>(luaL_checkinteger(L, 1))));
@@ -756,6 +763,7 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"poll", aPoll},
 	{"mouse", aMouse},
 	{"button", aButton},
+	{"rightButton", aRightButton},
 	{"wheel", aWheel},
 	{"hover", aHover},
 	{"object", aObject},
@@ -804,6 +812,14 @@ public:
 			case GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN:
 			case GameMessage::MSG_RAW_MOUSE_RIGHT_DOUBLE_CLICK:
 			case GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP:
+			{
+				// (R7.6) a right click on the interface (a build button: hold, cancel), or what a script takes
+				// (placing a building: the right button gives it up)
+				const ICoord2D p = msg->getArgument(0)->pixel;
+				ui->mouseMove(p.x, p.y);
+				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP);
+				break;
+			}
 			case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_DOWN:
 			case GameMessage::MSG_RAW_MOUSE_MIDDLE_DOUBLE_CLICK:
 			case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_UP:
@@ -1023,6 +1039,19 @@ Bool RA3UI::mouseButton(Bool down)
 	if (!ready())
 		return m_player->mouseButton(down != FALSE);
 	if (!callUi(down ? "input.press" : "input.release", 0, 1))
+		return FALSE;
+	const Bool used = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+	return used;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::mouseRightButton(Bool down)
+{
+	lua_State *L = m_lua->state();
+	if (!ready())
+		return m_player->mouseRightButton(down != FALSE);
+	if (!callUi(down ? "input.rightPress" : "input.rightRelease", 0, 1))
 		return FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);

@@ -177,6 +177,7 @@ struct FrameItem
 	uint32_t sprite = 0;			///< INITACTION: the movie clip
 	uint32_t code = 0;				///< ACTION, INITACTION: offset of the action code in the .apt
 	std::vector<ClipEvent> clipEvents;	///< PLACE
+	bool hidden = false;			///< PLACE: (R7.6) its load event hides it (this._visible = false: hidesItself)
 	std::vector<Control> controls;	///< ACTION: what it does to the timeline
 };
 
@@ -351,6 +352,9 @@ std::string screenFileOf(const std::string &moviePath);
 /// pushes by index). The code is EA's form of ActionScript 1/2 bytecode: one byte per instruction, those above 0x80
 /// with fixed arguments (the pointers among them aligned to 4 bytes), functions inline (tools/sage/README.md).
 std::vector<Control> frameControls(const std::vector<uint8_t> &apt, const std::vector<Constant> &constants, uint32_t code);
+/// (R7.6) whether the code (a placement's load event) hides what it is on: this._visible = false at its top level,
+/// unconditionally (setProperty("", 7, false)), as most of the HUD's stages do until the game fills them
+bool hidesItself(const std::vector<uint8_t> &apt, const std::vector<Constant> &constants, uint32_t code);
 
 } // namespace Apt
 } // namespace Sage
