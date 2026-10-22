@@ -221,35 +221,58 @@ RA3ConstructionQueue *RA3ConstructionQueue::of(const Object *obj)
 	return obj ? static_cast<RA3ConstructionQueue *>(obj->findUpdateModule(key)) : nullptr;
 }
 
-const char *RA3ConstructionQueue::start(const ThingTemplate *what)
+namespace
+{
+const char *const QUEUE_BUSY = "its queue is busy";
+const char *const QUEUE_BUSY_RESEARCHING = "its queue is busy researching";
+}
+
+const char *RA3ConstructionQueue::whyNot(const ThingTemplate *what, Int *slotIndex) const
 {
 	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(what);
 	if (!what || !d)
 		return "not a building";
-	Slot *slot = nullptr;
+	Int found = -1;
 	for (Int i = 0; i < m_slotCount; ++i)
 		if (m_slots[i].queue.compareNoCase(d->m_queueType) == 0)
-			slot = &m_slots[i];
-	if (!slot)
+			found = i;
+	if (found < 0)
 		return "no queue for it";
-	Object *yard = getObject();
-	// (R6.10 (3)) the announcer: its queue busy
-	if (slot->what || (slot == &m_slots[0] && yard->getProductionUpdateInterface() &&
+	if (slotIndex)
+		*slotIndex = found;
+	const Slot *slot = &m_slots[found];
+	Object *yard = const_cast<Object *>(getObject());	// (only read)
+	if (slot->what || (found == 0 && yard->getProductionUpdateInterface() &&
 	                   yard->getProductionUpdateInterface()->getProductionCount() > 0))
 	{
-		if (TheEva)
-			TheEva->playRA3Of(what, "cannotBuildDueToFullBuildQueue", yard->getControllingPlayer());
 		// (R6.5) the first queue also researches the yard's upgrades (its ProductionUpdate: the Allied security clearance)
-		return slot->what ? "its queue is busy" : "its queue is busy researching";
+		return slot->what ? QUEUE_BUSY : QUEUE_BUSY_RESEARCHING;
 	}
 	if (yard->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || yard->isDisabled())
 		return "the yard is not working";
 	if (!TheBuildAssistant->isPossibleToMakeUnit(yard, what))
 		return "no command for it or a prerequisite missing";
 	Player *player = yard->getControllingPlayer();
-	const UnsignedInt cost = what->calcCostToBuild(player);
-	if (cost > player->getMoney()->countMoney())
+	if ((UnsignedInt)what->calcCostToBuild(player) > player->getMoney()->countMoney())
 		return "not enough money";
+	return nullptr;
+}
+
+const char *RA3ConstructionQueue::start(const ThingTemplate *what)
+{
+	Int found = -1;
+	const char *why = whyNot(what, &found);
+	if (why)
+	{
+		// (R6.10 (3)) the announcer: its queue busy
+		if ((why == QUEUE_BUSY || why == QUEUE_BUSY_RESEARCHING) && TheEva)
+			TheEva->playRA3Of(what, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer());
+		return why;
+	}
+	Slot *slot = &m_slots[found];
+	Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	const UnsignedInt cost = what->calcCostToBuild(player);
 	player->getMoney()->withdraw(cost);
 	slot->what = what;
 	slot->progress = 0;

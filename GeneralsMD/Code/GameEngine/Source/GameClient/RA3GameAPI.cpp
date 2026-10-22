@@ -1,0 +1,777 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3GameAPI.cpp -- OpenCNC (Red Alert 3, R7.5): see RA3GameAPI.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/RA3GameAPI.h"
+
+#include "Common/BuildAssistant.h"
+#include "Common/Energy.h"
+#include "Common/Money.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/Science.h"
+#include "Common/SpecialPower.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
+#include "GameClient/ControlBar.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/InGameUI.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3Commands.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+
+#include "lua.h"
+#include "lauxlib.h"
+
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace
+{
+
+const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
+
+// --- helpers --------------------------------------------------------------------------------------
+
+Player *localPlayer()
+{
+	return ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+}
+
+/// a player by index (the argument), else the local one
+Player *playerArg(lua_State *L, int idx)
+{
+	if (lua_isnoneornil(L, idx))
+		return localPlayer();
+	const lua_Integer i = luaL_checkinteger(L, idx);
+	return ThePlayerList && i >= 0 && i < ThePlayerList->getPlayerCount() ? ThePlayerList->getNthPlayer(static_cast<Int>(i)) : nullptr;
+}
+
+Object *objectArg(lua_State *L, int idx)
+{
+	if (!TheGameLogic || lua_type(L, idx) != LUA_TNUMBER)
+		return nullptr;
+	Object *o = TheGameLogic->findObjectByID(static_cast<ObjectID>(lua_tointeger(L, idx)));
+	return o && !o->isEffectivelyDead() ? o : nullptr;
+}
+
+const ThingTemplate *templateArg(lua_State *L, int idx)
+{
+	const char *name = lua_tostring(L, idx);
+	return name && TheThingFactory ? TheThingFactory->findTemplate(AsciiString(name), FALSE) : nullptr;
+}
+
+const UpgradeTemplate *upgradeArg(lua_State *L, int idx)
+{
+	const char *name = lua_tostring(L, idx);
+	return name && TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(AsciiString(name)) : nullptr;
+}
+
+void setNumber(lua_State *L, const char *key, lua_Number v)
+{
+	lua_pushnumber(L, v);
+	lua_setfield(L, -2, key);
+}
+
+void setInteger(lua_State *L, const char *key, lua_Integer v)
+{
+	lua_pushinteger(L, v);
+	lua_setfield(L, -2, key);
+}
+
+void setBool(lua_State *L, const char *key, bool v)
+{
+	lua_pushboolean(L, v);
+	lua_setfield(L, -2, key);
+}
+
+void setString(lua_State *L, const char *key, const char *v)
+{
+	lua_pushstring(L, v);
+	lua_setfield(L, -2, key);
+}
+
+/// false and why
+int fail(lua_State *L, const char *why)
+{
+	lua_pushboolean(L, 0);
+	lua_pushstring(L, why);
+	return 2;
+}
+
+int posted(lua_State *L)
+{
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+void pushPlayer(lua_State *L, Player *p)
+{
+	if (!p)
+	{
+		lua_pushnil(L);
+		return;
+	}
+	lua_createtable(L, 0, 16);
+	setInteger(L, "index", p->getPlayerIndex());
+	AsciiString name;
+	name.translate(p->getPlayerDisplayName());
+	setString(L, "name", name.str());
+	setString(L, "side", p->getSide().str());
+	setInteger(L, "money", p->getMoney() ? p->getMoney()->countMoney() : 0);
+	setInteger(L, "powerProduced", p->getEnergy()->getProduction());
+	setInteger(L, "powerConsumed", p->getEnergy()->getConsumption());
+	setInteger(L, "rank", p->getRankLevel());
+	setInteger(L, "rankPoints", p->getSkillPoints());
+	setInteger(L, "rankPointsNext", p->getSkillPointsLevelUp());
+	setInteger(L, "protocolPoints", p->getSciencePurchasePoints());
+	setNumber(L, "threat", p->getRA3Threat());
+	setInteger(L, "threatLevel", p->getRA3ThreatLevel());
+	setBool(L, "radar", p->hasRadar() != FALSE);
+	setBool(L, "active", p->isPlayerActive() != FALSE);
+	setInteger(L, "spellBook", static_cast<lua_Integer>(p->getRA3SpellBook()));
+}
+
+/// an object's powers (its special power modules): name, how ready, how long until it is
+void pushPowers(lua_State *L, Object *o)
+{
+	lua_newtable(L);
+	lua_Integer n = 0;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	for (BehaviorModule **m = o->getBehaviorModules(); m && *m; ++m)
+	{
+		SpecialPowerModuleInterface *sp = (*m)->getSpecialPower();
+		if (!sp || !sp->getSpecialPowerTemplate())
+			continue;
+		lua_createtable(L, 0, 3);
+		setString(L, "name", sp->getSpecialPowerTemplate()->getName().str());
+		setNumber(L, "ready", sp->getPercentReady());
+		const UnsignedInt ready = sp->getReadyFrame();
+		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
+		lua_rawseti(L, -2, ++n);
+	}
+}
+
+// --- state ----------------------------------------------------------------------------------------
+
+int gInGame(lua_State *L)
+{
+	lua_pushboolean(L, TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame());
+	return 1;
+}
+
+int gFrame(lua_State *L)
+{
+	lua_pushinteger(L, TheGameLogic ? TheGameLogic->getFrame() : 0);
+	return 1;
+}
+
+int gLocalPlayer(lua_State *L)
+{
+	Player *p = localPlayer();
+	if (p)
+		lua_pushinteger(L, p->getPlayerIndex());
+	else
+		lua_pushnil(L);
+	return 1;
+}
+
+int gPlayer(lua_State *L)
+{
+	pushPlayer(L, playerArg(L, 1));
+	return 1;
+}
+
+int gPlayers(lua_State *L)
+{
+	lua_newtable(L);
+	lua_Integer n = 0;
+	for (Int i = 0; ThePlayerList && i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!p || !p->isPlayableSide())
+			continue;
+		pushPlayer(L, p);
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gObject(lua_State *L)
+{
+	Object *o = objectArg(L, 1);
+	if (!o)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 24);
+	setInteger(L, "id", static_cast<lua_Integer>(o->getID()));
+	setString(L, "template", o->getTemplate()->getName().str());
+	setInteger(L, "owner", o->getControllingPlayer() ? o->getControllingPlayer()->getPlayerIndex() : -1);
+	const Coord3D *at = o->getPosition();
+	setNumber(L, "x", at->x);
+	setNumber(L, "y", at->y);
+	setNumber(L, "z", at->z);
+	setNumber(L, "angle", o->getOrientation() * DEGREES);
+	BodyModuleInterface *body = o->getBodyModule();
+	setNumber(L, "health", body ? body->getHealth() : 0);
+	setNumber(L, "maxHealth", body ? body->getMaxHealth() : 0);
+	setBool(L, "structure", o->isKindOf(KINDOF_STRUCTURE) != FALSE);
+	setBool(L, "infantry", o->isKindOf(KINDOF_INFANTRY) != FALSE);
+	setBool(L, "vehicle", o->isKindOf(KINDOF_VEHICLE) != FALSE);
+	setBool(L, "aircraft", o->isKindOf(KINDOF_AIRCRAFT) != FALSE);
+	setBool(L, "ship", o->isKindOf(KINDOF_BOAT) != FALSE);
+	const Bool building = o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
+	setBool(L, "underConstruction", building != FALSE);
+	setNumber(L, "constructed", building ? o->getConstructionPercent() : 100);
+	const RA3StructureSellUpdate *sell = RA3StructureSellUpdate::of(o);
+	setBool(L, "selling", sell && sell->isSelling());
+	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
+	setInteger(L, "contained", o->getContain() ? o->getContain()->getContainCount() : 0);
+	pushPowers(L, o);
+	lua_setfield(L, -2, "powers");
+	return 1;
+}
+
+int gObjects(lua_State *L)
+{
+	const char *tname = nullptr;
+	lua_Integer owner = -1;
+	bool nearby = false;
+	lua_Number x = 0, y = 0, radius = 0;
+	if (lua_istable(L, 1))
+	{
+		if (lua_getfield(L, 1, "template") == LUA_TSTRING)
+			tname = lua_tostring(L, -1);
+		lua_pop(L, 1);
+		if (lua_getfield(L, 1, "owner") == LUA_TNUMBER)
+			owner = lua_tointeger(L, -1);
+		lua_pop(L, 1);
+		const int tx = lua_getfield(L, 1, "x");
+		const int ty = lua_getfield(L, 1, "y");
+		const int tr = lua_getfield(L, 1, "radius");
+		if (tx == LUA_TNUMBER && ty == LUA_TNUMBER && tr == LUA_TNUMBER)
+		{
+			nearby = true;
+			x = lua_tonumber(L, -3);
+			y = lua_tonumber(L, -2);
+			radius = lua_tonumber(L, -1);
+		}
+		lua_pop(L, 3);
+	}
+	const AsciiString wanted(tname ? tname : "");
+	lua_newtable(L);
+	lua_Integer n = 0;
+	for (Object *o = TheGameLogic ? TheGameLogic->getFirstObject() : nullptr; o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead())
+			continue;
+		if (tname && o->getTemplate()->getName().compareNoCase(wanted) != 0)
+			continue;
+		if (owner >= 0 && (!o->getControllingPlayer() || o->getControllingPlayer()->getPlayerIndex() != owner))
+			continue;
+		if (nearby)
+		{
+			const lua_Number dx = o->getPosition()->x - x, dy = o->getPosition()->y - y;
+			if (dx * dx + dy * dy > radius * radius)
+				continue;
+		}
+		lua_pushinteger(L, static_cast<lua_Integer>(o->getID()));
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gSelection(lua_State *L)
+{
+	lua_newtable(L);
+	lua_Integer n = 0;
+	const DrawableList *list = TheInGameUI ? TheInGameUI->getAllSelectedDrawables() : nullptr;
+	if (list)
+		for (DrawableList::const_iterator it = list->begin(); it != list->end(); ++it)
+			if (*it && (*it)->getObject())
+			{
+				lua_pushinteger(L, static_cast<lua_Integer>((*it)->getObject()->getID()));
+				lua_rawseti(L, -2, ++n);
+			}
+	return 1;
+}
+
+int gCommands(lua_State *L)
+{
+	Object *o = objectArg(L, 1);
+	lua_newtable(L);
+	if (!o || !TheControlBar)
+		return 1;
+	const CommandSet *set = TheControlBar->findCommandSet(o->getCommandSetString());
+	if (!set)
+		return 1;
+	Player *owner = o->getControllingPlayer();
+	lua_Integer n = 0;
+	for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
+	{
+		const CommandButton *b = set->getCommandButton(i);
+		if (!b)
+			continue;
+		const GUICommandType type = b->getCommandType();
+		const ThingTemplate *t = b->getThingTemplate();
+		const UpgradeTemplate *u = b->getUpgradeTemplate();
+		const char *kind = nullptr;
+		const char *why = nullptr;
+		Int cost = 0;
+		std::string name;
+		if (type == GUI_COMMAND_DOZER_CONSTRUCT && t)
+		{
+			// a construction yard's building: as RA3ConstructionQueue::start would take it now
+			kind = "building";
+			name = t->getName().str();
+			cost = owner ? t->calcCostToBuild(owner) : 0;
+			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+			why = cq ? cq->whyNot(t) : "not a construction yard";
+		}
+		else if (type == GUI_COMMAND_UNIT_BUILD && t)
+		{
+			kind = "unit";
+			name = t->getName().str();
+			cost = owner ? t->calcCostToBuild(owner) : 0;
+			static const char *const CAN[] = {nullptr, "no command or prerequisite", "no money", "factory disabled",
+			                                  "queue full", "no parking place", "as many as allowed"};
+			const CanMakeType can = TheBuildAssistant->canMakeUnit(o, t);
+			why = static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot";
+		}
+		else if ((type == GUI_COMMAND_OBJECT_UPGRADE || type == GUI_COMMAND_PLAYER_UPGRADE) && u)
+		{
+			kind = "upgrade";
+			name = u->getUpgradeName().str();
+			cost = owner ? u->calcCostToBuild(owner) : 0;
+			const Bool had = u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? (owner && owner->hasUpgradeComplete(u)) : o->hasUpgrade(u);
+			why = had ? "already had" : !o->canProduceUpgrade(u) ? "no button for it"
+			    : owner && owner->hasUpgradeInProduction(u) ? "being researched"
+			    : owner && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
+		}
+		if (!kind)
+			continue;
+		lua_createtable(L, 0, 5);
+		setString(L, "kind", kind);
+		setString(L, "name", name.c_str());
+		setInteger(L, "cost", cost);
+		setBool(L, "available", why == nullptr);
+		if (why)
+			setString(L, "why", why);
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gQueue(lua_State *L)
+{
+	Object *o = objectArg(L, 1);
+	lua_newtable(L);
+	ProductionUpdateInterface *pu = o ? o->getProductionUpdateInterface() : nullptr;
+	if (!pu)
+		return 1;
+	lua_Integer n = 0;
+	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
+	{
+		const bool unit = e->getProductionType() == PRODUCTION_UNIT;
+		lua_createtable(L, 0, 4);
+		setString(L, "kind", unit ? "unit" : "upgrade");
+		setString(L, "name", unit ? (e->getProductionObject() ? e->getProductionObject()->getName().str() : "?")
+		                          : (e->getProductionUpgrade() ? e->getProductionUpgrade()->getUpgradeName().str() : "?"));
+		setNumber(L, "progress", e->getPercentComplete() / 100.0);
+		setBool(L, "held", e->isRA3OnHold() != FALSE);
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gConstruction(lua_State *L)
+{
+	Object *o = objectArg(L, 1);
+	lua_newtable(L);
+	const RA3ConstructionQueue *cq = o ? RA3ConstructionQueue::of(o) : nullptr;
+	if (!cq)
+		return 1;
+	for (Int i = 0; i < cq->queueCount(); ++i)
+	{
+		Real progress = 0;
+		Bool held = FALSE;
+		const ThingTemplate *what = cq->queueWhat(i, &progress, &held);
+		lua_createtable(L, 0, 5);
+		setString(L, "queue", cq->queueName(i).str());
+		if (what)
+			setString(L, "name", what->getName().str());
+		setNumber(L, "progress", progress);
+		setBool(L, "ready", what && progress >= 1.0f);
+		setBool(L, "held", what && held);
+		lua_rawseti(L, -2, i + 1);
+	}
+	return 1;
+}
+
+int gHasUpgrade(lua_State *L)
+{
+	Object *o = objectArg(L, 1);
+	const UpgradeTemplate *u = upgradeArg(L, 2);
+	Player *owner = o ? o->getControllingPlayer() : nullptr;
+	lua_pushboolean(L, o && u && (u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? owner && owner->hasUpgradeComplete(u) : o->hasUpgrade(u)));
+	return 1;
+}
+
+int gProtocols(lua_State *L)
+{
+	Player *p = playerArg(L, 1);
+	lua_newtable(L);
+	if (!p || !TheScienceStore)
+		return 1;
+	lua_Integer n = 0;
+	const std::vector<AsciiString> names = TheScienceStore->friend_getScienceNames();
+	for (const AsciiString &full : names)
+	{
+		if (!full.startsWith("RA3_PlayerTech_"))
+			continue;
+		const ScienceType st = TheScienceStore->getScienceFromInternalName(full);
+		if (st == SCIENCE_INVALID)
+			continue;
+		const Bool bought = p->hasScience(st);
+		const Bool canBuy = !bought && p->isCapableOfPurchasingScience(st);
+		if (!bought && !canBuy && !TheScienceStore->playerHasRootPrereqsForScience(p, st))
+			continue;	// (another faction's)
+		lua_createtable(L, 0, 4);
+		setString(L, "name", full.str() + 4);
+		setBool(L, "bought", bought != FALSE);
+		setBool(L, "canBuy", canBuy != FALSE);
+		setInteger(L, "cost", TheScienceStore->getSciencePurchaseCost(st));
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+// --- commands -------------------------------------------------------------------------------------
+
+#define NEED_OBJECT(o, idx) \
+	Object *o = objectArg(L, idx); \
+	if (!o) \
+		return fail(L, "no such object")
+
+int cBuild(lua_State *L)
+{
+	NEED_OBJECT(yard, 1);
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such building");
+	RA3Commands::postConstruct(yard, t);
+	return posted(L);
+}
+
+int cCancelBuild(lua_State *L)
+{
+	NEED_OBJECT(yard, 1);
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such building");
+	RA3Commands::postCancelConstruct(yard, t);
+	return posted(L);
+}
+
+Coord3D ground(lua_Number x, lua_Number y)
+{
+	Coord3D c;
+	c.x = static_cast<Real>(x);
+	c.y = static_cast<Real>(y);
+	c.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(c.x, c.y) : 0.0f;
+	return c;
+}
+
+int cPlace(lua_State *L)
+{
+	NEED_OBJECT(yard, 1);
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such building");
+	const Coord3D at = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
+	RA3Commands::postPlace(yard, t, at, static_cast<Real>(luaL_optnumber(L, 5, 0) / DEGREES));
+	return posted(L);
+}
+
+int cPlaceWall(lua_State *L)
+{
+	NEED_OBJECT(yard, 1);
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such wall");
+	RA3Commands::postPlaceLine(yard, t, ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4)),
+	                           ground(luaL_checknumber(L, 5), luaL_checknumber(L, 6)));
+	return posted(L);
+}
+
+int cHold(lua_State *L)
+{
+	NEED_OBJECT(o, 1);
+	const ThingTemplate *t = templateArg(L, 2);
+	const UpgradeTemplate *u = t ? nullptr : upgradeArg(L, 2);
+	if (!t && !u)
+		return fail(L, "no such object or upgrade");
+	RA3Commands::postHold(o, t, u, lua_isnoneornil(L, 3) || lua_toboolean(L, 3));
+	return posted(L);
+}
+
+int cProduce(lua_State *L)
+{
+	NEED_OBJECT(factory, 1);
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such unit");
+	RA3Commands::postProduce(factory, t, static_cast<Int>(luaL_optinteger(L, 3, 1)));
+	return posted(L);
+}
+
+int cCancelProduce(lua_State *L)
+{
+	NEED_OBJECT(factory, 1);
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such unit");
+	RA3Commands::postCancelProduce(factory, t);
+	return posted(L);
+}
+
+int cResearch(lua_State *L)
+{
+	NEED_OBJECT(o, 1);
+	const UpgradeTemplate *u = upgradeArg(L, 2);
+	if (!u)
+		return fail(L, "no such upgrade");
+	RA3Commands::postResearch(o, u);
+	return posted(L);
+}
+
+int cCancelResearch(lua_State *L)
+{
+	NEED_OBJECT(o, 1);
+	const UpgradeTemplate *u = upgradeArg(L, 2);
+	if (!u)
+		return fail(L, "no such upgrade");
+	RA3Commands::postCancelResearch(o, u);
+	return posted(L);
+}
+
+int cSell(lua_State *L)
+{
+	NEED_OBJECT(o, 1);
+	RA3Commands::postSell(o);
+	return posted(L);
+}
+
+int cRepair(lua_State *L)
+{
+	NEED_OBJECT(o, 1);
+	RA3Commands::postRepair(o);
+	return posted(L);
+}
+
+/// an object, or a table of them
+std::vector<const Object *> objectsArg(lua_State *L, int idx)
+{
+	std::vector<const Object *> out;
+	if (lua_istable(L, idx))
+	{
+		const lua_Integer n = luaL_len(L, idx);
+		for (lua_Integer i = 1; i <= n; ++i)
+		{
+			lua_rawgeti(L, idx, i);
+			if (Object *o = objectArg(L, -1))
+				out.push_back(o);
+			lua_pop(L, 1);
+		}
+	}
+	else if (Object *o = objectArg(L, idx))
+		out.push_back(o);
+	return out;
+}
+
+int cStance(lua_State *L)
+{
+	const std::vector<const Object *> objects = objectsArg(L, 1);
+	const Int stance = AIUpdateInterface::ra3StanceByName(luaL_checkstring(L, 2));
+	if (objects.empty())
+		return fail(L, "no such object");
+	if (stance < 0)
+		return fail(L, "no such stance");
+	RA3Commands::postStance(objects, stance);
+	return posted(L);
+}
+
+int cPower(lua_State *L)
+{
+	NEED_OBJECT(source, 1);
+	const char *name = luaL_checkstring(L, 2);
+	const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
+	if (!sp)
+		return fail(L, "no such power");
+	if (lua_type(L, 3) == LUA_TNUMBER && lua_type(L, 4) == LUA_TNUMBER)
+	{
+		const Coord3D at = ground(lua_tonumber(L, 3), lua_tonumber(L, 4));
+		const Real angle = lua_isnoneornil(L, 5) ? INVALID_ANGLE : static_cast<Real>(luaL_checknumber(L, 5) / DEGREES);
+		RA3Commands::postPower(source, sp, &at, nullptr, angle);
+	}
+	else if (!lua_isnoneornil(L, 3))
+	{
+		Object *target = objectArg(L, 3);
+		if (!target)
+			return fail(L, "no such target");
+		RA3Commands::postPower(source, sp, nullptr, target, INVALID_ANGLE);
+	}
+	else
+		RA3Commands::postPower(source, sp, nullptr, nullptr, INVALID_ANGLE);
+	return posted(L);
+}
+
+int cRally(lua_State *L)
+{
+	NEED_OBJECT(o, 1);
+	RA3Commands::postRallyPoint(o, ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3)));
+	return posted(L);
+}
+
+int cBuyProtocol(lua_State *L)
+{
+	std::string name = luaL_checkstring(L, 1);
+	if (name.compare(0, 4, "RA3_") != 0)
+		name = "RA3_" + name;
+	// (getScienceFromInternalName makes a number of any name)
+	bool known = false;
+	if (TheScienceStore)
+		for (const AsciiString &n : TheScienceStore->friend_getScienceNames())
+			if (n.compareNoCase(name.c_str()) == 0)
+				known = true;
+	const ScienceType st = known ? TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str())) : SCIENCE_INVALID;
+	if (st == SCIENCE_INVALID)
+		return fail(L, "no such protocol");
+	RA3Commands::postPurchaseProtocol(static_cast<Int>(st));
+	return posted(L);
+}
+
+int cSelect(lua_State *L)
+{
+	RA3Commands::postSelect(objectsArg(L, 1));
+	return posted(L);
+}
+
+int cMove(lua_State *L)
+{
+	RA3Commands::postMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	return posted(L);
+}
+
+int cAttackMove(lua_State *L)
+{
+	RA3Commands::postAttackMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	return posted(L);
+}
+
+int cAttack(lua_State *L)
+{
+	NEED_OBJECT(target, 1);
+	RA3Commands::postAttack(target);
+	return posted(L);
+}
+
+int cStop(lua_State *L)
+{
+	RA3Commands::postStop();
+	return posted(L);
+}
+
+int cEnter(lua_State *L)
+{
+	NEED_OBJECT(target, 1);
+	RA3Commands::postEnter(target);
+	return posted(L);
+}
+
+int cEvacuate(lua_State *L)
+{
+	RA3Commands::postEvacuate();
+	return posted(L);
+}
+
+#undef NEED_OBJECT
+
+const luaL_Reg GAME_FUNCTIONS[] = {
+	{"inGame", gInGame},
+	{"frame", gFrame},
+	{"localPlayer", gLocalPlayer},
+	{"player", gPlayer},
+	{"players", gPlayers},
+	{"object", gObject},
+	{"objects", gObjects},
+	{"selection", gSelection},
+	{"commands", gCommands},
+	{"queue", gQueue},
+	{"construction", gConstruction},
+	{"protocols", gProtocols},
+	{"hasUpgrade", gHasUpgrade},
+	{"build", cBuild},
+	{"cancelBuild", cCancelBuild},
+	{"place", cPlace},
+	{"placeWall", cPlaceWall},
+	{"hold", cHold},
+	{"produce", cProduce},
+	{"cancelProduce", cCancelProduce},
+	{"research", cResearch},
+	{"cancelResearch", cCancelResearch},
+	{"sell", cSell},
+	{"repair", cRepair},
+	{"stance", cStance},
+	{"power", cPower},
+	{"rally", cRally},
+	{"buyProtocol", cBuyProtocol},
+	{"select", cSelect},
+	{"move", cMove},
+	{"attackMove", cAttackMove},
+	{"attack", cAttack},
+	{"stop", cStop},
+	{"enter", cEnter},
+	{"evacuate", cEvacuate},
+	{nullptr, nullptr},
+};
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameAPI::open(lua_State *L)
+{
+	lua_newtable(L);
+	luaL_setfuncs(L, GAME_FUNCTIONS, 0);
+	lua_setglobal(L, "game");
+}

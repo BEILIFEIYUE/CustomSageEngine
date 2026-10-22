@@ -32,6 +32,7 @@
 #include "GameClient/KeyDefs.h"
 #include "GameClient/MetaEvent.h"
 #include "GameClient/RA3Apt.h"
+#include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3Lua.h"
 
 #include "lua.h"
@@ -906,6 +907,8 @@ void RA3UI::bind()
 	lua_insert(L, -2);
 	lua_setfield(L, -2, "methods");
 	lua_setglobal(L, "apt");
+	// (R7.5) game: the game's state and the player's commands
+	RA3GameAPI::open(L);
 	// ui (Data\Lua\ui.lua)
 	lua_getglobal(L, "require");
 	lua_pushliteral(L, "ui");
@@ -1104,13 +1107,15 @@ void RA3UI::start()
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3UI *RA3UI::instance()
+RA3UI *RA3UI::instance(Bool create)
 {
-	if (g_instance || g_tried)
+	if (g_instance)
 		return g_instance.get();
+	if (g_tried && !create)
+		return nullptr;
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !TheSageAssetManager)
 		return nullptr;
-	if (TheGlobalData->m_ra3Apt.isEmpty() && TheGlobalData->m_ra3UI.isEmpty())
+	if (!create && TheGlobalData->m_ra3Apt.isEmpty() && TheGlobalData->m_ra3UI.isEmpty())
 		return nullptr;
 	g_tried = true;
 	std::unique_ptr<RA3Lua> lua(new RA3Lua);

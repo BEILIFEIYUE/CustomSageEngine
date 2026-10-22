@@ -88,6 +88,10 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3WeaponSounds.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameClient/RA3Lua.h"
+#include "GameClient/RA3UI.h"
+#include "lua.h"
+#include "lauxlib.h"
 #include "Common/GameEngine.h"
 #include "GameNetwork/GameInfo.h"
 
@@ -351,6 +355,8 @@ void report(UnsignedInt frame)
 //                              as the interface sends them (GameLogic/RA3Commands.h), and are carried out a frame
 //                              later; what place and wall name is named once it is there. The rest, and what is done
 //                              to the enemy, stay direct (a test's set-up).
+//   <frame>: lua <module>      (R7.5) Data/Lua/<module>.lua gives the player's steps by frame, in the interface's Lua
+//                              (see openScenarioModule)
 // Commands:
 //   spawn <unit> me|enemy|neutral <GameObject or engine template> <where> [facing <degrees>]
 //   <unit> move <where>                 <unit> attack <unit2>
@@ -471,6 +477,8 @@ struct Scenario
 		UnsignedInt posted = 0;
 	};
 	std::vector<Pending> pendingNames;   // (R7.5) placed by a message: named once they are there
+	int luaSteps = -2;          // (R7.5) "lua <module>": its table of steps by frame (a registry reference; -2: none)
+	ScnCommand luaCommand;      // (that line: the steps' expectations are its)
 };
 Scenario g_scn;
 
@@ -890,6 +898,99 @@ void expectResult(const ScnCommand &c, bool ok, const char *what)
 }
 
 /// (R6.1) an ore mine's dock (the engine's supply warehouse), or none
+// --- (R7.5) the scenario's Lua: "lua <module>" requires Data/Lua/<module>.lua in the interface's Lua state (the
+// game's, made for it without graphics too); the module gives a table of functions by scenario frame, each called on its
+// frame (after that frame's commands) with the frame. They play as the interface does: game.* reads the game and posts
+// the player's commands (GameClient/RA3GameAPI.h). Besides, the table `scenario`:
+//   scenario.unit(name) -> id or nil       a unit the scenario named
+//   scenario.name(name, id)                names one for the scenario's lines
+//   scenario.expect(ok, text) -> ok        an expectation (counted with the scenario's)
+//   scenario.log(text)                     scenario.time() -> the scenario's frame
+
+int luaScnUnit(lua_State *L)
+{
+	Object *o = unitByName(luaL_checkstring(L, 1));
+	if (o && !o->isEffectivelyDead())
+		lua_pushinteger(L, (lua_Integer)o->getID());
+	else
+		lua_pushnil(L);
+	return 1;
+}
+
+int luaScnName(lua_State *L)
+{
+	const std::string name = luaL_checkstring(L, 1);
+	Object *o = TheGameLogic->findObjectByID((ObjectID)luaL_checkinteger(L, 2));
+	if (!o)
+		return luaL_error(L, "scenario.name: no object %d", (int)lua_tointeger(L, 2));
+	g_scn.units[name] = o->getID();
+	g_scn.kinds[name] = o->getTemplate();
+	g_scn.mine[name] = o->getControllingPlayer() == (ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr);
+	return 0;
+}
+
+int luaScnExpect(lua_State *L)
+{
+	const bool ok = lua_toboolean(L, 1) != 0;
+	expectResult(g_scn.luaCommand, ok, luaL_optstring(L, 2, "(lua)"));
+	lua_pushboolean(L, ok);
+	return 1;
+}
+
+int luaScnLog(lua_State *L)
+{
+	scn("t=%u lua: %s", g_scnNow, luaL_checkstring(L, 1));
+	return 0;
+}
+
+int luaScnTime(lua_State *L)
+{
+	lua_pushinteger(L, g_scnNow);
+	return 1;
+}
+
+void openScenarioModule(lua_State *L)
+{
+	static const luaL_Reg FUNCTIONS[] = {
+		{"unit", luaScnUnit}, {"name", luaScnName}, {"expect", luaScnExpect}, {"log", luaScnLog}, {"time", luaScnTime},
+		{nullptr, nullptr},
+	};
+	lua_newtable(L);
+	luaL_setfuncs(L, FUNCTIONS, 0);
+	lua_setglobal(L, "scenario");
+}
+
+/// the step of the scenario's Lua for this frame, if it has one
+void runLuaStep(UnsignedInt t)
+{
+	if (g_scn.luaSteps == LUA_NOREF)
+		return;
+	RA3UI *ui = RA3UI::instance();
+	lua_State *L = ui ? ui->lua().state() : nullptr;
+	if (!L)
+		return;
+	lua_rawgeti(L, LUA_REGISTRYINDEX, g_scn.luaSteps);
+	if (!lua_istable(L, -1))
+	{
+		lua_pop(L, 1);
+		return;
+	}
+	lua_rawgeti(L, -1, (lua_Integer)t);
+	lua_remove(L, -2);
+	if (!lua_isfunction(L, -1))
+	{
+		lua_pop(L, 1);
+		return;
+	}
+	lua_pushinteger(L, (lua_Integer)t);
+	if (!ui->lua().protectedCall(1, 0))
+	{
+		char text[512];
+		snprintf(text, sizeof(text), "lua step %u: %s", t, ui->lua().lastError().str());
+		expectResult(g_scn.luaCommand, false, text);
+	}
+}
+
 SupplyWarehouseDockUpdate *oreMine(Object *o)
 {
 	static const NameKeyType key = NAMEKEY("SupplyWarehouseDockUpdate");
@@ -1426,6 +1527,37 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			o->getAI()->aiIdle(CMD_FROM_SCRIPT);   // only defends itself unless ordered
 		scn("t=%u spawned %s = %s (id %u) at %.1f %.1f", t, w[1].c_str(), w[3].c_str(), (unsigned)o->getID(),
 		    o->getPosition()->x, o->getPosition()->y);
+		return;
+	}
+	if (w[0] == "lua" && w.size() >= 2)
+	{
+		// (R7.5) the scenario's Lua (see openScenarioModule)
+		RA3UI *ui = RA3UI::instance(TRUE);
+		lua_State *L = ui && ui->lua().isOpen() ? ui->lua().state() : nullptr;
+		if (!L)
+		{
+			scn("t=%u line %d: no Lua state", t, c.line);
+			return;
+		}
+		openScenarioModule(L);
+		lua_getglobal(L, "require");
+		lua_pushstring(L, w[1].c_str());
+		if (!ui->lua().protectedCall(1, 1))
+		{
+			scn("t=%u line %d: lua %s: %s", t, c.line, w[1].c_str(), ui->lua().lastError().str());
+			return;
+		}
+		if (!lua_istable(L, -1))
+		{
+			lua_pop(L, 1);
+			scn("t=%u line %d: lua %s gives no table of steps", t, c.line, w[1].c_str());
+			return;
+		}
+		if (g_scn.luaSteps != LUA_NOREF)
+			luaL_unref(L, LUA_REGISTRYINDEX, g_scn.luaSteps);
+		g_scn.luaSteps = luaL_ref(L, LUA_REGISTRYINDEX);
+		g_scn.luaCommand = c;
+		scn("t=%u lua %s", t, w[1].c_str());
 		return;
 	}
 	if (w[0] == "quit")
@@ -3015,6 +3147,8 @@ void updateScenario()
 			}
 		}
 	}
+	if (!g_scn.finished)
+		runLuaStep(t);
 	if (!g_scn.finished)
 		updateMeasures();
 }

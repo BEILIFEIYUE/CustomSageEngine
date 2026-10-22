@@ -1,0 +1,62 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3GameAPI.h -- OpenCNC (Red Alert 3, R7.5): the game as the interface's Lua scripts see it: the native module
+// `game` (GameClient/RA3UI.h opens it with `apt`).
+//
+// What the scripts read is the game's state as it is now (nothing is changed by reading); what they do goes to the logic
+// as the local player's GameMessages (GameLogic/RA3Commands.h), carried out a frame later, so the interface never
+// changes the logic directly and replays and network games stay in step. Objects are numbers (their ObjectIDs);
+// templates, upgrades, powers and protocols are their engine names ("AlliedPowerPlant", "RA3_Upgrade_AlliedTech2",
+// "RA3_SpecialPowerSatelliteSweep", "PlayerTech_Allied_SatelliteSweep"); places are x, y of the map; angles degrees.
+//
+// State:
+//   game.inGame() -> bool              game.frame() -> logic frame         game.localPlayer() -> player index
+//   game.player([index]) -> { index, name, side, money, powerProduced, powerConsumed, rank, rankPoints,
+//                             rankPointsNext, protocolPoints, threat, threatLevel, radar, active, spellBook }
+//   game.players() -> { player, ... }  (the playable ones)
+//   game.object(id) -> { id, template, owner, x, y, z, angle, health, maxHealth, structure, infantry, vehicle,
+//                        aircraft, ship, underConstruction, constructed (0..100), selling, veterancy (0..3),
+//                        contained (how many inside), powers = { { name, ready (0..1), readyIn (frames) }, ... } }
+//   game.objects{ template =, owner =, x =, y =, radius = } -> { id, ... }   (all of them alive, filtered)
+//   game.selection() -> { id, ... }    (what the local player has selected)
+//   game.commands(id) -> { { kind = "unit"|"building"|"upgrade", name, cost, available, why }, ... }  its command set
+//   game.queue(id) -> { { kind = "unit"|"upgrade", name, progress (0..1), held }, ... }  a factory's queue
+//   game.construction(id) -> { { queue, name or nil, progress (0..1), ready, held }, ... }  a construction yard's
+//   game.protocols([player]) -> { { name, bought, canBuy, cost }, ... }  (Red Alert 3's PlayerTech sciences)
+//   game.hasUpgrade(id, upgrade) -> bool   (an object upgrade: the object's; a player upgrade: its player's)
+// Commands (true if posted, else false and why):
+//   game.build(yard, name)  game.cancelBuild(yard, name)  game.place(yard, name, x, y [, angle])
+//   game.placeWall(yard, name, x1, y1, x2, y2)  game.hold(id, name, onHold)  game.produce(factory, name [, count])
+//   game.cancelProduce(factory, name)  game.research(id, upgrade)  game.cancelResearch(id, upgrade)
+//   game.sell(id)  game.repair(id)  game.stance(id or { ids }, "AGGRESSIVE"|"GUARD"|"HOLD_POSITION"|"HOLD_FIRE")
+//   game.power(source, power [, target | x, y [, angle]])  game.rally(id, x, y)  game.buyProtocol(name)
+//   game.select({ ids })  game.move(x, y)  game.attackMove(x, y)  game.attack(target)  game.stop()  game.enter(target)
+//   game.evacuate()     (the orders are for what game.select chose)
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+struct lua_State;
+
+namespace RA3GameAPI
+{
+/// registers the global table `game` in the state
+void open(lua_State *L);
+}

@@ -1,7 +1,8 @@
 -- ui.lua -- OpenCNC (R7.4): Red Alert 3's interface as the scripts use it.
 --
 -- Built on `apt`, the native module (GameClient/RA3UI.cpp). The game calls ui.update each frame and gives the mouse
--- and the keyboard to ui.input; what ui.input takes does not reach the game.
+-- and the keyboard to ui.input; what ui.input takes does not reach the game. The game's state and the player's commands
+-- are the native module `game` (R7.5, GameClient/RA3GameAPI.h).
 --
 -- Screens (data\aptui\<name>.manifest):
 --   ui.show(name [, args [, controller]]) -> screen   shows a screen above the others (a screen shown again starts

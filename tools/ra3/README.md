@@ -9,6 +9,12 @@
     - 时间卡得很紧的场景（某一帧下命令、下一帧就检查）在消息模式下会差一帧，这些场景只按直接模式跑。
   - `commands.txt`（R7.5）：消息模式专用，测三局整局场景没用到的命令：建造和生产的暂停与继续、墙、取消最后一个排队的单位、取消研究。
   - `cancelproduce <单位>`、`cancelresearch <升级>`（R7.5）：取消工厂队列里最后一个这种单位，或者取消研究，钱退回。
+  - `lua <模块>`（R7.5）：玩家的操作交给 Lua 脚本，按界面的方式进行。
+    - 在游戏的界面 Lua 状态里 `require` 这个模块；没有画面时也会为它创建界面。
+    - 模块返回一张按场景帧号排列的步骤表，每帧在该帧的场景命令之后调用对应的步骤。
+    - 脚本通过 `game.*` 读游戏状态、发命令（`GameClient/RA3GameAPI.h`）。
+    - 脚本可用的场景接口：`scenario.unit(名字)`、`scenario.name(名字, id)`、`scenario.expect(条件, 说明)`（计入场景的检查）、`scenario.log`、`scenario.time`。
+  - `lua_allies.txt`（R7.5）：`game_allies` 整局由 `Data/Lua/tests/game/allies.lua` 来打，场景文件只布置敌方基地。
 - `replay.py <回放> [消息名前缀]`（R7.5）：列出回放里记下的命令，按种类和玩家计数；给了前缀时再逐条列出这些消息（帧、玩家、参数）。消息的名字和编号从 `MessageStream.h` 读出。
 - `-ra3luatest`（R7.1）：Lua 运行时和界面脚本的自测（`GameClient/RA3Lua.h`）。
   - 运行：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。

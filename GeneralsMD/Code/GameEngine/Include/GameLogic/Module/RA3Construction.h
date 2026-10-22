@@ -150,6 +150,8 @@ public:
 	/// starts building it (its queue free, a command for it, the prerequisites, the money: taken now); null when it
 	/// does, else why not. (R6.10 (3)) The announcer: its queue busy (cannotBuildDueToFullBuildQueue)
 	const char *start(const ThingTemplate *what);
+	/// (R7.5) why start would not build it now (nullptr: it would); slotIndex: its queue
+	const char *whyNot(const ThingTemplate *what, Int *slotIndex = nullptr) const;
 	/// puts the built one down there (where the player may build, the ground free); null when it does, else why not.
 	/// (R6.10 (3)) The announcer: not there (placementFailed)
 	const char *place(const ThingTemplate *what, const Coord3D &pos, Real angle, Object **placed);
@@ -170,6 +172,17 @@ public:
 	/// (R6.5) whether its first queue (the main buildings) is busy: an upgrade it researches (its ProductionUpdate) waits
 	/// for it, and it for the upgrade
 	Bool mainBusy() const { return m_slotCount > 0 && m_slots[0].what != nullptr; }
+	/// (R7.5) its queues (the interface): how many, and what each builds (nullptr: nothing), how far (0..1), on hold
+	Int queueCount() const { return m_slotCount; }
+	const AsciiString &queueName(Int i) const { return m_slots[i].queue; }
+	const ThingTemplate *queueWhat(Int i, Real *progress = nullptr, Bool *held = nullptr) const
+	{
+		if (progress)
+			*progress = m_slots[i].progress;
+		if (held)
+			*held = m_slots[i].held;
+		return m_slots[i].what;
+	}
 
 	virtual UpdateSleepTime update() override;
 

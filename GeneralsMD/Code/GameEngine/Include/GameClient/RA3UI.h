@@ -22,7 +22,8 @@
 // RA3UI binds a Lua state (GameClient/RA3Lua.h) to an interface player (GameClient/RA3Apt.h): the native module `apt`
 // (screens, objects, the mouse, events, strings, sounds), on which the scripts' own module `ui` (Data\Lua\ui.lua) is
 // built: the screen stack and the screens' controllers, event handlers, timers, input. The interface's API is ui's;
-// apt is what it is made of. Both are described in Data\Lua\ui.lua and tools/ra3/README.md.
+// apt is what it is made of. Both are described in Data\Lua\ui.lua and tools/ra3/README.md. (R7.5) The native module
+// `game` (GameClient/RA3GameAPI.h) is the game's state and the player's commands.
 //
 // An object of the interface is a userdata holding its id: reading a field of one that is gone is an error (`alive`
 // says whether it is still there). Frames are counted from 1, as in Flash and Lua.
@@ -65,8 +66,8 @@ public:
 	Bool mouseWheel(Int notches);
 	Bool key(Int key, Int state);
 
-	/// the game's interface (Red Alert 3 mode, with -ra3apt or -ra3ui); nullptr otherwise
-	static RA3UI *instance();
+	/// the game's interface (Red Alert 3 mode, with -ra3apt or -ra3ui, or create: the scenarios' Lua); nullptr otherwise
+	static RA3UI *instance(Bool create = FALSE);
 	/// (the engine's shutdown) the game's interface goes
 	static void shutdown();
 
