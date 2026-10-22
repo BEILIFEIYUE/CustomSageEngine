@@ -134,6 +134,8 @@ struct RA3AptObject
 	float ratio = 0;
 	std::string name;							///< instance name
 	int32_t clipDepth = -1;						///< > 0: a mask over the depths above it up to this one
+	int32_t placedAt = -1;						///< (R7.6) the frame whose placement made it (Flash: the instance is that
+												///< placement's; a jump keeps it only for that same placement)
 	std::unique_ptr<RA3AptClip> clip;			///< a movie clip's timeline
 	std::vector<std::unique_ptr<RA3AptClip>> recordClips;	///< a button's: the timelines of its records' movie clips
 	uint32_t buttonStates = Sage::Apt::BUTTON_UP;	///< a button: the records it shows

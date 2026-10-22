@@ -47,6 +47,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 
 #include "lua.h"
@@ -263,6 +264,12 @@ int gObject(lua_State *L)
 	setBool(L, "selling", sell && sell->isSelling());
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
 	setInteger(L, "contained", o->getContain() ? o->getContain()->getContainCount() : 0);
+	// (R7.6) its stance (a unit's), the name the game shows
+	if (const AIUpdateInterface *ai = o->getAI())
+		setString(L, "stance", AIUpdateInterface::ra3StanceName(ai->getRA3Stance()));
+	AsciiString shown;
+	shown.translate(o->getTemplate()->getDisplayName());
+	setString(L, "displayName", shown.str());
 	pushPowers(L, o);
 	lua_setfield(L, -2, "powers");
 	return 1;
@@ -395,6 +402,13 @@ int gCommands(lua_State *L)
 				setString(L, "queue", t->getRA3QueueType().str());
 			if (!t->getRA3ButtonImage().isEmpty())
 				setString(L, "image", t->getRA3ButtonImage().str());
+		}
+		else if (b->getName().startsWith("RA3CB_"))
+		{
+			// (an upgrade: its button's image, from its LogicCommand's button)
+			RA3UIData::Command rc;
+			if (RA3UIData::command(b->getName().str() + 6, rc) && !rc.states.empty() && !rc.states[0].image.empty())
+				setString(L, "image", rc.states[0].image.c_str());
 		}
 		setInteger(L, "cost", cost);
 		setBool(L, "available", why == nullptr);
@@ -584,6 +598,62 @@ int gProtocolStore(lua_State *L)
 			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
 		}
 		lua_rawseti(L, -2, static_cast<lua_Integer>(r + 1));
+	}
+	return 1;
+}
+
+int gAbilities(lua_State *L)
+{
+	// (R7.6) an object's abilities and other commands of its own (its Red Alert 3 command set: SPECIAL_POWER, EVACUATE,
+	// ...): their buttons, and how its special powers are
+	Object *o = objectArg(L, 1);
+	lua_newtable(L);
+	if (!o)
+		return 1;
+	lua_Integer n = 0;
+	for (const RA3UIData::Command &c : RA3UIData::commandSet(o->getTemplate()->getName().str()))
+	{
+		lua_createtable(L, 0, 12);
+		setString(L, "command", c.name.c_str());
+		setString(L, "type", c.type.c_str());
+		// the place or object it is aimed at (LogicCommandOptions: NEED_TARGET_POS 8; ENEMY, NEUTRAL, ALLY_OBJECT 0..2)
+		if (c.options & (1u << 8))
+			setString(L, "target", "position");
+		else if (c.options & 7u)
+			setString(L, "target", "object");
+		if (!c.upgrade.empty())
+			setString(L, "upgrade", (std::string("RA3_") + c.upgrade).c_str());
+		if (!c.object.empty())
+			setString(L, "object", c.object.c_str());
+		setBool(L, "toggle", c.toggle);
+		lua_createtable(L, static_cast<int>(c.states.size()), 0);
+		for (size_t k = 0; k < c.states.size(); ++k)
+		{
+			pushButton(L, c.states[k]);
+			lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+		}
+		lua_setfield(L, -2, "buttons");
+		if (!c.states.empty() && !c.states[0].image.empty())
+			setString(L, "image", c.states[0].image.c_str());
+		if (!c.power.empty())
+		{
+			const std::string engine = "RA3_" + c.power;
+			setString(L, "power", engine.c_str());
+			const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str())) : nullptr;
+			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			if (spm)
+			{
+				const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+				setNumber(L, "ready", spm->getPercentReady());
+				const UnsignedInt ready = spm->getReadyFrame();
+				setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
+				setBool(L, "usable", TheSpecialPowerStore->canUseSpecialPower(o, sp) != FALSE);
+			}
+			const Int state = RA3ToggleAbilityUpdate::stateOf(o, sp);
+			if (state >= 0)
+				setInteger(L, "state", state + 1);
+		}
+		lua_rawseti(L, -2, ++n);
 	}
 	return 1;
 }
@@ -930,6 +1000,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},
+	{"abilities", gAbilities},
 	{"build", cBuild},
 	{"cancelBuild", cCancelBuild},
 	{"place", cPlace},

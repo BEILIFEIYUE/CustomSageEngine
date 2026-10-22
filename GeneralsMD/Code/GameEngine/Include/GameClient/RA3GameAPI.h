@@ -34,8 +34,9 @@
 //   game.players() -> { player, ... }  (the playable ones)
 //   game.object(id) -> { id, template, owner, x, y, z, angle, health, maxHealth, structure, infantry, vehicle,
 //                        aircraft, ship, underConstruction, constructed (0..100), selling, veterancy (0..3),
-//                        contained (how many inside), powers = { { name, ready (0..1), readyIn (frames), usable
-//                        (R7.6: its player may use it) }, ... } }
+//                        contained (how many inside), stance (a unit's: "GUARD", "AGGRESSIVE", "HOLD_POSITION",
+//                        "HOLD_FIRE"; R7.6), displayName (R7.6), powers = { { name, ready (0..1), readyIn (frames),
+//                        usable (R7.6: its player may use it) }, ... } }
 //   game.objects{ template =, owner =, x =, y =, radius = } -> { id, ... }   (all of them alive, filtered)
 //   game.selection() -> { id, ... }    (what the local player has selected)
 //   game.commands(id) -> { { kind = "unit"|"building"|"upgrade", name, cost, available, why, queue, image }, ... }
@@ -56,6 +57,10 @@
 //   game.protocolButton(protocol) -> { image, title, description, typeDescription }
 //   game.protocolStore(faction) -> { { protocol, ... }, ... }  the store's rows ("Allies", "Soviet", "Japan")
 //                        (R7.6: Red Alert 3's interface data, GameClient/RA3UIData.h; texts are string keys)
+//   game.abilities(id) -> { { command, type ("SPECIAL_POWER", "EVACUATE", ...), target ("position", "object" or nil),
+//                        power, upgrade, object, toggle, buttons = { button, ... } (a toggle: one for each state),
+//                        image, ready (0..1), readyIn (frames), usable, state (a toggle's: 1, 2, ...) }, ... }
+//                        an object's own commands (its Red Alert 3 command set) (R7.6)
 // Commands (true if posted, else false and why):
 //   game.build(yard, name)  game.cancelBuild(yard, name)  game.place(yard, name, x, y [, angle])
 //   game.placeWall(yard, name, x1, y1, x2, y2)  game.hold(id, name, onHold)  game.produce(factory, name [, count])

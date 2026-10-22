@@ -39,6 +39,10 @@
 --   ui.input.click(x, y)  ui.input.rightPress()  ui.input.rightRelease()  ui.input.rightClick(x, y) (R7.6)
 --   ui.input.wheel(notches)  ui.input.key(name, down [, repeated]) -> whether the interface took it;
 --   ui.hover() -> the object under the mouse; ui.mouse() -> x, y (the last position)
+-- The game's own input (R7.6): ui.input.game(event, x, y [, dx, dy]) puts a raw mouse message on the game's message
+--   stream, taken next frame as if the mouse gave it: the interface first (all of the above), then the game (selecting,
+--   orders). Events: "move", "leftDown", "leftUp", "leftDrag", "rightDown", "rightUp". ui.input.gameClick(x, y [,
+--   right]), ui.input.gameDrag(x0, y0, x1, y1) (a selection box). Scripts playing the game with the mouse use these.
 -- The world (R7.6): ui.capture(fn [, lost]) gives what the mouse does outside the interface to fn(event, x, y) (event
 --   "press", "release", "rightPress", "rightRelease", "move"); fn returns true to take it from the game (a button's
 --   release goes with its press). ui.capture(nil): the game has it again. lost(): called when another capture (or
@@ -365,6 +369,31 @@ function ui.input.click(x, y)
 	local a = ui.input.press()
 	local b = ui.input.release()
 	return a or b
+end
+
+function ui.input.game(event, x, y, dx, dy)
+	return apt.inject(event, x, y, dx, dy)
+end
+
+function ui.input.gameClick(x, y, right)
+	apt.inject("move", x, y)
+	apt.inject(right and "rightDown" or "leftDown", x, y)
+	return apt.inject(right and "rightUp" or "leftUp", x, y)
+end
+
+function ui.input.gameDrag(x0, y0, x1, y1)
+	apt.inject("move", x0, y0)
+	apt.inject("leftDown", x0, y0)
+	-- (in steps, as a hand drags)
+	local px, py = x0, y0
+	for i = 1, 4 do
+		local x = math.floor(x0 + (x1 - x0) * i / 4)
+		local y = math.floor(y0 + (y1 - y0) * i / 4)
+		apt.inject("move", x, y)
+		apt.inject("leftDrag", x, y, x - px, y - py)
+		px, py = x, y
+	end
+	return apt.inject("leftUp", x1, y1)
 end
 
 function ui.input.wheel(notches)

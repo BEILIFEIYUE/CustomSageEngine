@@ -227,6 +227,7 @@ void RA3AptObject::take(RA3AptObject &o)
 	ratio = o.ratio;
 	name = std::move(o.name);
 	clipDepth = o.clipDepth;
+	placedAt = o.placedAt;
 	clip = std::move(o.clip);
 	recordClips = std::move(o.recordClips);
 	buttonStates = o.buttonStates;
@@ -348,6 +349,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 		// a character: new, or (with PLACE_MOVE) in place of the one there, keeping what is not given
 		RA3AptObject o;
 		const bool replaces = (it.flags & PLACE_MOVE) && there != list.end();
+		o.placedAt = static_cast<int32_t>(frame);
 		if (replaces)
 		{
 			o.matrix = there->second.matrix;
@@ -355,6 +357,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.ratio = there->second.ratio;
 			o.name = there->second.name;
 			o.clipDepth = there->second.clipDepth;
+			o.placedAt = there->second.placedAt;	// (the same instance, another character)
 		}
 		if (it.flags & PLACE_MATRIX)
 			o.matrix = it.matrix;
@@ -376,11 +379,14 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 		}
 		o.screen = s;
 		o.character = c;
-		// the same character at the same depth (before a jump, or replaced by itself): its timeline goes on, and it
-		// stays the same object for the scripts
+		// the same character at the same depth (before a jump: placed by this same placement; or replaced by
+		// itself): its timeline goes on, and it stays the same object for the scripts. (R7.6: a placement after the
+		// depth was emptied makes a new instance, as in Flash: the one before the jump may be another's, hidden by
+		// its own load event, say)
 		RA3AptObject *keep = nullptr;
 		std::map<int32_t, RA3AptObject>::iterator before;
-		if (reuse && (before = reuse->find(it.depth)) != reuse->end() && before->second.screen == s && before->second.character == c)
+		if (reuse && (before = reuse->find(it.depth)) != reuse->end() && before->second.screen == s && before->second.character == c &&
+		    (before->second.placedAt < 0 || before->second.placedAt == o.placedAt))
 			keep = &before->second;
 		else if (replaces && there->second.screen == s && there->second.character == c)
 			keep = &there->second;

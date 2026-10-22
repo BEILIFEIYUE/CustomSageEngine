@@ -103,6 +103,8 @@ public:
 
 	/// the state it is in (0: the first)
 	Int getState() const { return m_state; }
+	/// (R7.6) the state of an object's toggle of that power (0: the first), -1 if it has none (the interface's button)
+	static Int stateOf( const Object *obj, const SpecialPowerTemplate *sp );
 
 private:
 	void applyState( Int state, Bool on );

@@ -556,3 +556,32 @@ test.case("a shape without area holds no point (the screens' invisible placehold
   test.eq(shape:hitTest(x0, y0 - 300), false, "nor anywhere else")
   ui.hide("igm_playertechstoredialog")
 end)
+
+test.case("a jump: what is placed again after its depth was emptied is a new instance (as in Flash)", function()
+  for _, name in ipairs(ui.screens()) do
+    ui.hide(name)
+  end
+  ui.viewport(1280, 720)
+  -- the selection panel's health bar: at its frame 1 a bar its load event hides; from frame 2 on, another one put in
+  -- its place (seen), scaled to the health
+  local panel = test.ok(ui.show("tacticalhudselectiondetails"))
+  test.ok(panel:gotoAndStop("_singleUnit"))
+  local bar = test.ok(panel:child("healthBar"))
+  local function inner()
+    for _, c in ipairs(bar:children()) do
+      if c.depth == 1 then
+        return c
+      end
+    end
+    return nil
+  end
+  test.eq(bar.frame, 1)
+  test.eq(test.ok(inner()).visible, false, "hidden by its load event")
+  test.ok(bar:gotoAndStop(101))
+  test.eq(test.ok(inner()).visible, true, "the full bar, a new instance")
+  test.ok(bar:gotoAndStop(51))
+  test.eq(test.ok(inner()).visible, true, "back half way")
+  test.ok(bar:gotoAndStop(1))
+  test.eq(test.ok(inner()).visible, false, "and hidden again at its first frame")
+  ui.hide("tacticalhudselectiondetails")
+end)

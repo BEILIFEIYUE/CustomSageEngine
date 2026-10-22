@@ -22,6 +22,8 @@
 #include "GameClient/RA3UIData.h"
 
 #include "Common/SageAssetManager.h"
+#include "Common/SageEnums.h"
+#include "Common/SageTokenized.h"
 
 #include <cstring>
 #include <map>
@@ -170,4 +172,75 @@ std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *fact
 		break;
 	}
 	return rows;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::command(const char *logicCommand, Command &out)
+{
+	out = Command();
+	const Asset *cmd = logicCommand && TheSageAssetManager ? TheSageAssetManager->find("LogicCommand", logicCommand) : nullptr;
+	if (!cmd || !cmd->data || cmd->size < 24)
+		return false;
+	out.name = cmd->instanceName();
+	const char *type = Sage::enumName(Sage::LogicCommandTypeNames, static_cast<int>(cmd->u32(4)));
+	out.type = type ? type : "";
+	out.options = cmd->u32(8);
+	// (each an offset of a reference slot)
+	auto named = [&](uint32_t slot, const char *refType) {
+		const uint32_t at = cmd->u32(slot);
+		const Asset *a = at && at + 4 <= cmd->size ? refAsset(*cmd, at, refType) : nullptr;
+		return a ? std::string(a->instanceName()) : std::string();
+	};
+	out.power = named(12, "SpecialPowerTemplate");
+	out.upgrade = named(16, "UpgradeTemplate");
+	out.object = named(20, "GameObject");
+	// its button
+	static std::map<uint32_t, uint32_t> buttons;	// LogicCommand -> its UnitAbilityButtonTemplate
+	static bool made = false;
+	const std::map<uint32_t, uint32_t> &all = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", buttons, made);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(cmd->instanceId);
+	const Asset *button = it != all.end() ? findAsset("UnitAbilityButtonTemplate", it->second) : nullptr;
+	const uint32_t data = button && button->data && button->size >= 12 ? button->u32(8) : 0;
+	if (!data || static_cast<uint64_t>(data) + 8 > button->size)
+		return true;
+	if (button->u32(data) == Sage::hash("ToggleSpecialPowerUnitAbilityButtonTemplateData"))
+	{
+		out.toggle = true;
+		const uint32_t n = data + 12 <= button->size ? button->u32(data + 4) : 0, list = n ? button->u32(data + 8) : 0;
+		for (uint32_t k = 0; k < n && list && static_cast<uint64_t>(list) + 4 * (k + 1) <= button->size; ++k)
+		{
+			RA3UIData::Button b;
+			if (stateData(refAsset(*button, list + 4 * k, "ButtonSingleStateData"), b))
+				out.states.push_back(b);
+		}
+	}
+	else
+	{
+		RA3UIData::Button b;
+		if (stateData(refAsset(*button, data + 4, "ButtonSingleStateData"), b))
+			out.states.push_back(b);
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
+{
+	std::vector<Command> out;
+	const Asset *go = gameObject && TheSageAssetManager ? TheSageAssetManager->find("GameObject", gameObject) : nullptr;
+	if (!go || !go->data)
+		return out;
+	const uint32_t slot = Sage::TokenObject::root(*go).offset("CommandSet");
+	const Asset *set = slot ? refAsset(*go, slot, "LogicCommandSet") : nullptr;
+	if (!set || !set->data || set->size < 12)
+		return out;
+	const uint32_t count = set->u32(4), list = set->u32(8);
+	for (uint32_t k = 0; k < count && list && static_cast<uint64_t>(list) + 4 * (k + 1) <= set->size; ++k)
+	{
+		const Asset *cmd = refAsset(*set, list + 4 * k, "LogicCommand");
+		Command c;
+		if (cmd && command(cmd->instanceName(), c))
+			out.push_back(c);
+	}
+	return out;
 }

@@ -152,6 +152,7 @@ class Obj:
         self.ratio = 0.0
         self.name = ''
         self.clipdepth = -1
+        self.placed_at = -1     # the frame whose placement made it (a jump keeps it only for that same placement)
         self.clip = None
         self.record_clips = []
         self.states = BUTTON_UP
@@ -343,9 +344,11 @@ class Clip:
                     there.clipdepth = it['clipdepth']
                 continue
             o = Obj()
+            o.placed_at = frame
             replaces = (flags & PLACE_MOVE) and there is not None
             if replaces:
                 o.matrix, o.color, o.ratio, o.name, o.clipdepth = list(there.matrix), there.color, there.ratio, there.name, there.clipdepth
+                o.placed_at = there.placed_at   # (the same instance, another character)
             if flags & PLACE_MATRIX:
                 o.matrix = list(it['matrix'])
             if flags & PLACE_COLOR:
@@ -363,8 +366,9 @@ class Clip:
             o.screen, o.character = r
             keep = None
             if reuse is not None and it['depth'] in reuse and reuse[it['depth']].screen is o.screen \
-                    and reuse[it['depth']].character == o.character:
-                keep = reuse[it['depth']]
+                    and reuse[it['depth']].character == o.character \
+                    and reuse[it['depth']].placed_at in (-1, o.placed_at):
+                keep = reuse[it['depth']]   # (R7.6: placed again after the depth was emptied: a new instance, as in Flash)
             elif replaces and there.screen is o.screen and there.character == o.character:
                 keep = there
             if keep is not None:

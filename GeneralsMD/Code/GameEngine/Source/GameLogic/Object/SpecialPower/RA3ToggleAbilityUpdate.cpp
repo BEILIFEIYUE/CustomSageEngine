@@ -112,6 +112,23 @@ RA3ToggleAbilityUpdate::~RA3ToggleAbilityUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+Int RA3ToggleAbilityUpdate::stateOf( const Object *obj, const SpecialPowerTemplate *sp )
+{
+	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	if (!obj || !sp)
+		return -1;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		const RA3ToggleAbilityUpdate *t = static_cast<const RA3ToggleAbilityUpdate *>(*m);
+		if (t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate == sp)
+			return t->m_state;
+	}
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** A state's statuses, model conditions, armor set and attribute modifier on (entering it) or off (leaving it). */
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )

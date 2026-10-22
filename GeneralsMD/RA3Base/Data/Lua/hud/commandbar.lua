@@ -20,7 +20,8 @@
 -- What the player does: a tab shows its page, a sub-tab its producer's buttons. A building's button starts it, goes on
 -- with it when it is held (left), or holds it, then cancels it (right). A building built: its button, then the ground
 -- puts it there (the right button or Esc: not now). A unit's button queues one (right: holds the one being made, then
--- takes one off the queue). The game hears it all as the player's commands (game.*).
+-- takes one off the queue). An upgrade's starts researching it (right: holds it, then cancels it). The game hears it
+-- all as the player's commands (game.*).
 --
 -- bar.attach(stage, skin) when the bar is loaded; bar.update(ms) each frame; bar.key(name, down) (Esc); bar.detach().
 -- For scripts (and tests): bar.select(k), bar.selected(), bar.tab(k), bar.producers(k), bar.selectProducer(k, id),
@@ -145,7 +146,8 @@ local function pageOfQueue(queue)
   return nil
 end
 
--- the build queues an object's command set makes things for (by its template)
+-- the build queues an object's command set makes things for (by its template); primary: the first of them (the page
+-- its upgrades are on)
 local function queuesOf(id, template)
   local q = s.queuesOf[template]
   if not q then
@@ -153,6 +155,7 @@ local function queuesOf(id, template)
     for _, c in ipairs(game.commands(id)) do
       if c.queue and c.kind ~= "upgrade" then
         q[c.queue] = true
+        s.primary[template] = s.primary[template] or c.queue
       end
     end
     s.queuesOf[template] = q
@@ -422,7 +425,7 @@ local function showButton(slot, cmd, m)
       text = ui.string("$READY") or "READY"
     elseif m.held then
       text = ui.string("$PAUSE") or "PAUSE"
-    elseif not m.building then
+    elseif not m.building and not m.upgrade then
       text = tostring(m.count)
     end
   end
@@ -445,16 +448,14 @@ local function making(id)
     end
   end
   for i, e in ipairs(game.queue(id)) do
-    if e.kind == "unit" then
-      local m = out[e.name]
-      if not m then
-        m = { count = 0, progress = 0, held = false }
-        out[e.name] = m
-      end
-      m.count = m.count + 1
-      if i == 1 then
-        m.progress, m.held, m.first = e.progress, e.held, true
-      end
+    local m = out[e.name]
+    if not m then
+      m = { count = 0, progress = 0, held = false, upgrade = e.kind == "upgrade" }
+      out[e.name] = m
+    end
+    m.count = m.count + 1
+    if i == 1 then
+      m.progress, m.held, m.first = e.progress, e.held, true
     end
   end
   return out
@@ -473,8 +474,10 @@ local function refreshPage()
     return
   end
   local cmds = {}
+  local o = game.object(id)
+  local upgradesHere = o and s.primary[o.template] == PAGES[k].queue
   for _, c in ipairs(game.commands(id)) do
-    if c.queue == PAGES[k].queue and c.kind ~= "upgrade" then
+    if (c.queue == PAGES[k].queue and c.kind ~= "upgrade") or (c.kind == "upgrade" and upgradesHere) then
       cmds[#cmds + 1] = c
     end
   end
@@ -559,7 +562,20 @@ function bar.click(slot, right)
   if not cmd or not id then
     return
   end
-  if cmd.kind == "building" then
+  if cmd.kind == "upgrade" then
+    -- research: left starts it (or goes on with it), right holds it, then cancels it
+    if right then
+      if m and m.first and not m.held then
+        game.hold(id, cmd.name, true)
+      elseif m then
+        game.cancelResearch(id, cmd.name)
+      end
+    elseif m and m.held then
+      game.hold(id, cmd.name, false)
+    elseif not m then
+      game.research(id, cmd.name)
+    end
+  elseif cmd.kind == "building" then
     if right then
       if m and not m.ready and not m.held then
         game.hold(id, cmd.name, true)
@@ -595,7 +611,7 @@ end
 function bar.attach(stage, skin)
   bar.detach()
   s = { root = stage, skin = skin or function() end, tabs = stage:child("tabs"), selected = 1, tabStates = {},
-        pages = {}, since = PRODUCERS_EVERY, queuesOf = {} }
+        pages = {}, since = PRODUCERS_EVERY, queuesOf = {}, primary = {} }
   for k = 0, 6 do
     local page = { stage = stage:child(PAGES[k].name), producers = {}, views = {}, subTabs = {}, subTabStates = {} }
     s.pages[k] = page

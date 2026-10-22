@@ -70,6 +70,39 @@
 
 ## 2026-10-22
 
+### 阶段 R7.6（四）：选择信息、单位技能和命令
+- **目的**：选中单位后，界面右下角的选择信息显示它是谁、生命和军衔，左上的技能按钮使用它的技能（维和步兵举盾这类），下面的命令按钮下攻击移动、停止、姿态等命令。鼠标也要按红警 3 的方式：左键选择，右键下命令。
+- **修改**：
+  - `GameClient/RA3UIData`：
+    - `command(逻辑命令)`：`LogicCommand` 的种类、选项（要不要目标位置、目标物体）、用的技能 / 升级 / 物体，以及它的按钮（`UnitAbilityButtonTemplate`；开关型 `ToggleSpecialPower` 每个状态一套图片和文字）。
+    - `commandSet(物体)`：物体的命令集（`LogicCommandSet`），按顺序。
+  - `RA3ToggleAbilityUpdate::stateOf`：开关型技能当前的状态。
+  - `game` 新增 `abilities(物体)`：它的命令集里每项的命令、种类、目标（`position` / `object`）、技能、升级、按钮图片、开关状态、充能（`ready`、`readyIn`）和能不能用。`object` 加上 `stance`（姿态）和 `displayName`。`commands` 里升级按钮（`RA3CB_` 开头）的图片取自命令数据。
+  - 红警 3 模式打开将军的"另一种鼠标"（`m_useAlternateMouse`）和右键拖动滚屏：左键选择，右键下命令，右键拖动移动镜头。
+  - `apt.inject(事件, x, y [, dx, dy])`（`GameClient/RA3UI`）：把原始鼠标消息（移动、左右键按下松开、左键拖动）放进游戏的消息流，下一帧先经过界面再到游戏（选择、命令），和真实鼠标一样。Lua：`ui.input.game`、`ui.input.gameClick(x, y [, 右键])`、`ui.input.gameDrag(x0, y0, x1, y1)`（分四步拖出选择框）。脚本可以用鼠标玩游戏，测试靠这个。
+  - `Data/Lua/hud/aim.lua`（新）：点地面的瞄准，协议栏的技能、单位技能和攻击移动共用。下一次在界面外的左键点击把地面位置交给它；右键（包括经过游戏鼠标的右键）或 Esc 放弃；同时只有一个，放建筑也会结束它。`hud/powers.lua` 改用它。
+  - `Data/Lua/hud/selection.lua`（新）：选择信息（`TacticalHUDSelectionDetails`）。
+    - 状态：没选、选了一个、一种、几种（`_hide`、`_singleUnit`、`_multiUnitSingleType`、`_multiUnitMultiType`）。
+    - 一种时显示头像（模板的 `SelectPortrait`）和名字；一个时再显示生命条（101 帧）和军衔（`_1` 到 `_4`，图标按阵营）。被渗透的叠加图和矿量文字由游戏决定显示，原版脚本先隐藏，这里也隐藏。
+    - 技能按钮：第一个选中单位有按钮的技能，载入 `UnitSecondaryAbilityCommandButton`，开关型按状态换图，充能时显示进度。点击对所有有这个技能的选中单位使用；要目标的进入瞄准。
+    - 命令按钮：基本命令（攻击移动、倒车、强制攻击、单位介绍）和展开的命令面板（四种姿态、停止、强制移动、计划模式、路径点模式），图片取自影片的导出（`<名字>Normal` / `Highlighted`，当前姿态高亮）。能用的：攻击移动（点按钮再点地面）、停止、四种姿态；其余暂时禁用。展开按钮每个状态是新对象，换状态后重新监听。
+  - `hud/commandbar.lua`：升级显示在生产它的建筑的第一个分页里，点击研究、暂停、取消，按钮不显示数量。
+  - `hud/tactical.lua` 接上选择信息和瞄准（Esc）。
+  - APT 播放器（`RA3Apt`，`aptplay.py` 同步）：跳帧重建显示列表时，只有同一次放置（`placedAt`：放它的那一帧，换角色的替换算原来那次）才沿用原来的对象。深度先被清空、后面又放进来的是新实例，和 Flash 一样。生命条的第 0 帧放的条在 load 事件里隐藏，第 1 帧起先移除再放一个新的；原来跳帧时沿用了隐藏的那个，生命条一直看不见。
+  - 镜头（`Core/.../LookAtXlat.cpp`）：`setScreenEdgeScrollMode` 关掉屏幕边缘滚动时，停止正在进行的边缘滚动。原来只有"允许边缘滚动时的鼠标移动"会停止它，关掉后会一直滚下去。场景的 Lua 开始时关掉边缘滚动：开窗口测试时，窗口外的真实鼠标被限制在窗口下边，镜头一直往下滚，屏幕坐标对不上。
+  - `tests/game/hud.lua`：界面按钮只在鼠标移到它中间、确实指着它时才点（`ui.hover`），和玩家看到的一样。原来影片还没播到显示协议按钮时就点，展开中的命令面板下面点到了攻击移动，偶尔失败。
+  - 截图工具（`build/claude-snapwin.ps1`，不提交）：截图前后确认游戏窗口还在、在最前面，否则不存图（游戏已退出时原来会截到桌面）。
+- **发现的问题**：
+  - 右键点地面没有移动：点的位置正好在兵营上（维和步兵刚出兵营），右键自己的建筑不是移动。测试改为找没有物体的空地。
+  - 单击"一个维和步兵"选中了兵营：同上，改为先用 `game.pick` 确认那一点选到的是他。
+- **验证**：
+  - `hud_build.txt`（开窗口跑）58 项通过，连跑三次。新增：框选两个维和步兵，选择信息显示举盾技能，点它两人都举盾；展开命令面板点停火、再点进攻；右键点空地，他们走过去；点攻击移动再点地面，他们过去；再点攻击移动后右键放弃；单击其中一个，只选中他，头像、名字（Peacekeeper）、满格生命条。
+  - Lua 自测 63 项通过（新增：跳帧时深度被清空后又放进来的是新实例）。
+  - 窗口截图：选择信息显示"Peacekeeper"、头像、举盾技能按钮，展开的命令面板里进攻姿态高亮。
+  - 与 `apt.py layout` 对照：`feg_m_mainmenu3d`、`fes_m_skirmishgamesetup`、`tacticalhud`、`tacticalhudselectiondetails`、`unitsecondaryabilitycommandbutton`、`igm_playertechstoredialog`、`tacticalplayerpowercommandbutton`、`igm_pausemenu` 都是 0 处不同。窗口冒烟测试正常。
+  - `lua_allies` 59 项、`protocols` 48 项、`commands` 26 项、`sellrepair` 32 项、`construction` 26 项、`deploy` 35 项通过；test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
+- **接下来**：技能计时、小地图、EVA 和聊天、暂停菜单、结束对话框，然后用界面从开局打到胜利。
+
 ### 阶段 R7.6（三）：协议栏、协议商店、经验面板
 - **目的**：秘密协议是红警 3 的核心玩法之一：经验面板显示军衔进度、威胁和可用的协议点，点它打开协议商店购买协议；买到的技能出现在屏幕左侧的协议栏，充能后点击使用。
 - **修改**：

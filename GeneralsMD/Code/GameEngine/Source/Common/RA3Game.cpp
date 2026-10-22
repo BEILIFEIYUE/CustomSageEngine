@@ -56,6 +56,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/LookAtXlat.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/View.h"
@@ -1544,6 +1545,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		openScenarioModule(L);
+		// (R7.6) its clicks go by the view: the player's own mouse (the window may lie under it, held at its edge)
+		// must not scroll it
+		if (TheLookAtTranslator)
+			TheLookAtTranslator->setScreenEdgeScrollMode(0);
 		lua_getglobal(L, "require");
 		lua_pushstring(L, w[1].c_str());
 		if (!ui->lua().protectedCall(1, 1))

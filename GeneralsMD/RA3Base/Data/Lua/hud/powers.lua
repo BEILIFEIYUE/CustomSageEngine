@@ -9,13 +9,14 @@
 --                                        (its PlayerPowerButtonTemplate's), "timerOverlay0/1" how far it has charged
 --                                        (frames 1..101), "RollOverTop" lights up under the mouse.
 -- A power ready: its button is enabled; a click uses it, or, when it is aimed (its button template is a targeted
--- one), the next click on the ground does (the right button or Esc: not now).
+-- one), the next click on the ground does (hud/aim.lua: the right button or Esc, not now).
 --
--- powers.attach(stage, skin); powers.update(ms); powers.key(name, down); powers.detach().
+-- powers.attach(stage, skin); powers.update(ms); powers.detach().
 -- For scripts (and tests): powers.list() -> { { name, ready, button }, ... } the bar's powers in order;
 -- powers.button(name) -> the button object of a power; powers.aiming() -> the power being aimed (its name) or nil.
 
 local ui = require("ui")
+local aim = require("hud.aim")
 
 local powers = {}
 
@@ -54,44 +55,17 @@ local function current()
   return out
 end
 
--- --- aiming ----------------------------------------------------------------------------------------
+-- --- using one --------------------------------------------------------------------------------------
 
 function powers.aiming()
-  return s and s.aiming and s.aiming.name
+  local what = aim.what()
+  return what and s and s.aimed == what and what or nil
 end
 
 function powers.cancel()
-  if s and s.aiming then
-    s.aiming = nil
-    ui.capture(nil)
+  if powers.aiming() then
+    aim.cancel()
   end
-end
-
-local function aimingLost()
-  if s then
-    s.aiming = nil
-  end
-end
-
-local function aimInput(event, x, y)
-  local a = s and s.aiming
-  if not a then
-    return false
-  end
-  if event == "press" or event == "rightPress" then
-    return true
-  elseif event == "rightRelease" then
-    powers.cancel()
-    return true
-  elseif event == "release" then
-    local at = game.pick(x, y)
-    if at.x then
-      game.power(a.source, a.name, at.x, at.y)
-      powers.cancel()
-    end
-    return true
-  end
-  return false
 end
 
 function powers.use(power)
@@ -102,9 +76,10 @@ function powers.use(power)
     powers.cancel()
     return game.power(power.source, power.name)
   end
-  powers.cancel()
-  s.aiming = { name = power.name, source = power.source }
-  ui.capture(aimInput, aimingLost)
+  s.aimed = power.name
+  aim.start(power.name, function(x, y)
+    game.power(power.source, power.name, x, y)
+  end)
   return true
 end
 
@@ -218,25 +193,16 @@ function powers.update(ms)
     end
   end
   -- aiming: only while the power is still ready
-  if s.aiming then
+  local aimed = powers.aiming()
+  if aimed then
     local still = false
     for _, p in ipairs(s.list) do
-      still = still or (p.name == s.aiming.name and p.ready >= 1)
+      still = still or (p.name == aimed and p.ready >= 1)
     end
     if not still then
       powers.cancel()
     end
   end
-end
-
-function powers.key(name, down)
-  if s and s.aiming and name == "ESC" then
-    if down then
-      powers.cancel()
-    end
-    return true
-  end
-  return false
 end
 
 function powers.list()

@@ -30,10 +30,18 @@
 //   PurchasePlayerTechButtonTemplate   +4 PlayerTech, +8 StateData
 //   PlayerTechStoreTemplate            +4 Faction (FactionType: Allies 0, Soviet 1, Japan 2), +8 Row (a list: count,
 //                                      offset; each row 8 bytes, Button: a list of PurchasePlayerTechButtonTemplates)
+//   LogicCommandSet                    +4 Cmd (a list of LogicCommands)
+//   LogicCommand                       +4 Type (LogicCommandType), +8 Options (LogicCommandOptions bits: NEED_TARGET_
+//                                      ENEMY_OBJECT 0, _NEUTRAL_OBJECT 1, _ALLY_OBJECT 2, NEED_TARGET_POS 8), +12
+//                                      SpecialPower, +16 Upgrade, +20 Object (each the offset of a reference)
+//   UnitAbilityButtonTemplate          +4 LogicCommand, +8 Data (a block: +0 its type's hash, +4 StateData; the
+//                                      ToggleSpecialPower kind: +4 a list of StateData, one for each state)
+// A GameObject's command set: its CommandSet (a Tokenized field).
 // ---------------------------------------------------------------------------
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -60,5 +68,24 @@ bool protocolButton(const char *playerTech, Button &out);
 /// the protocol store of a faction ("Allies", "Soviet", "Japan"): its rows, each of protocols (PlayerTech names);
 /// empty if none
 std::vector<std::vector<std::string> > protocolStore(const char *faction);
+
+/// a command of an object's (a LogicCommand) and its button (UnitAbilityButtonTemplate)
+struct Command
+{
+	std::string name;				///< the LogicCommand
+	std::string type;				///< its LogicCommandType ("SPECIAL_POWER", "EVACUATE", "OBJECT_UPGRADE", ...)
+	uint32_t options = 0;			///< LogicCommandOptions bits
+	std::string power;				///< the SpecialPowerTemplate it uses (Red Alert 3's name; the engine's: RA3_<name>)
+	std::string upgrade;			///< the UpgradeTemplate
+	std::string object;				///< the GameObject
+	std::vector<Button> states;		///< its button's states (a toggle: one for each); empty: no button
+	bool toggle = false;			///< its button switches between states (ToggleSpecialPower)
+};
+
+/// a LogicCommand; false if there is none
+bool command(const char *logicCommand, Command &out);
+
+/// an object's command set (gameObject: its template's name), in order
+std::vector<Command> commandSet(const char *gameObject);
 
 }

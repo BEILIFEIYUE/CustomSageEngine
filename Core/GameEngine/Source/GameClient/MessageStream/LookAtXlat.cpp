@@ -188,6 +188,11 @@ void LookAtTranslator::setCurrentPos( const ICoord2D& pos )
 void LookAtTranslator::setScreenEdgeScrollMode(ScreenEdgeScrollMode mode)
 {
 	m_screenEdgeScrollMode = mode;
+
+	// OpenCNC: a scroll at the screen's edge that may no longer be would otherwise go on (only a mouse move that
+	// may scroll at the edge stops it)
+	if (m_isScrolling && m_scrollType == SCROLL_SCREENEDGE && !canScrollAtScreenEdge())
+		stopScrolling();
 }
 
 //-----------------------------------------------------------------------------

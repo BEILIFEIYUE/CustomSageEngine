@@ -727,6 +727,53 @@ int aHasScript(lua_State *L)
 	return 1;
 }
 
+/// (R7.6) apt.inject(event, x, y [, dx, dy]): a raw mouse message on the game's message stream, as the mouse gives it:
+/// taken next frame by the interface first, then the game (selecting, orders). Events: "move", "leftDown", "leftUp",
+/// "leftDrag" (dx, dy: how far since the last), "rightDown", "rightUp". True if it was put there.
+int aInject(lua_State *L)
+{
+	static const struct
+	{
+		const char *name;
+		GameMessage::Type type;
+		bool button;
+	} EVENTS[] = {
+		{"move", GameMessage::MSG_RAW_MOUSE_POSITION, false},
+		{"leftDown", GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN, true},
+		{"leftUp", GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, true},
+		{"leftDrag", GameMessage::MSG_RAW_MOUSE_LEFT_DRAG, false},
+		{"rightDown", GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN, true},
+		{"rightUp", GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP, true},
+	};
+	const char *event = luaL_checkstring(L, 1);
+	ICoord2D p;
+	p.x = static_cast<Int>(floor(luaL_checknumber(L, 2)));
+	p.y = static_cast<Int>(floor(luaL_checknumber(L, 3)));
+	for (const auto &e : EVENTS)
+	{
+		if (strcmp(e.name, event) != 0)
+			continue;
+		if (!TheMessageStream)
+			break;
+		GameMessage *msg = TheMessageStream->appendMessage(e.type);
+		msg->appendPixelArgument(p);
+		if (e.type == GameMessage::MSG_RAW_MOUSE_LEFT_DRAG)
+		{
+			ICoord2D d;
+			d.x = static_cast<Int>(luaL_optinteger(L, 4, 0));
+			d.y = static_cast<Int>(luaL_optinteger(L, 5, 0));
+			msg->appendPixelArgument(d);
+		}
+		msg->appendIntegerArgument(0);	// (no modifier keys)
+		if (e.button)
+			msg->appendIntegerArgument(static_cast<Int>(timeGetTime()));
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	lua_pushboolean(L, 0);
+	return 1;
+}
+
 /// apt.quit(): the game ends (the main menu's quit)
 int aQuit(lua_State *L)
 {
@@ -772,6 +819,7 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"hasScript", aHasScript},
 	{"call", aCall},
 	{"quit", aQuit},
+	{"inject", aInject},
 	{nullptr, nullptr},
 };
 

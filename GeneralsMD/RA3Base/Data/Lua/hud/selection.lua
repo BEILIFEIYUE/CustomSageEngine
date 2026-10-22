@@ -1,0 +1,400 @@
+-- hud/selection.lua -- OpenCNC (R7.6): the selection panel of the in-game interface, TacticalHUDSelectionDetails,
+-- which hud/tactical.lua loads into main.lowerSidebar.selectionDetails: what the player has selected, its ability and
+-- the orders for it.
+--
+-- The movie, and what its scripts did (done here):
+--   the root's states        "_hide" (nothing selected), "_singleUnit", "_multiUnitSingleType", "_multiUnitMultiType"
+--   "portrait"               the first selected object's portrait (its template's SelectPortrait: a RenderImage at
+--                            its depth 3); "healthBar" frames 1..101 (its health in percent + 1); "rankInd" at "_1" ..
+--                            "_4" (veterancy + 1), in it "image" at the faction's frame; the text "unitNameText" (in
+--                            the clip at the root's depth 103) its name. Portrait and name: one type selected.
+--   "infiltratedOverlay",    shown by the game for a spy's work and an ore node: hidden (their scripts hide them until
+--   "oreRemaining"           the game says otherwise)
+--   "abilities.0.stage"      the ability's button (UnitSecondaryAbilityCommandButton loaded into it: "_disabled", "_up",
+--                            "_over", "_down"; "image" / "disabledImage" its picture; a toggle's picture for its state)
+--   "basicCommands"          attackMoveButton, reverseMoveButton, forceAttackButton, unitIntroButton
+--   "advCommands"            "_closed" / "_open" (its "openAdvancedCommandsButton"); on its "panel" the stances
+--                            (aggressive, guard, hold ground, hold fire), stop, force move, planning and waypoint mode
+--   a command button         its "imageStage" takes the export "<image>Normal" ("<image>Highlighted": the stance the
+--                            selection is in), at "_up" or "_disabled"
+--
+-- What the player does: the ability's button uses it for every selected object that has it (aimed ones: the next click
+-- on the ground, hud/aim.lua); attack move: the next click on the ground; stop; a stance for all of them. The rest
+-- (reverse and force moves, force attack, planning and waypoint modes, unit intro) are not there yet: disabled.
+--
+-- selection.attach(stage, skin); selection.update(ms); selection.detach().
+-- For scripts (tests): selection.state() -> the root's state; selection.ability() -> the ability shown { command,
+-- power, ... } or nil; selection.abilityButton(); selection.commandButton(name) -> a command button's object;
+-- selection.portrait() -> the portrait's image; selection.name() -> the name shown; selection.health() -> the health
+-- bar's frame (1..101), whether its bar is seen.
+
+local aim = require("hud.aim")
+
+local selection = {}
+
+local BASIC = { attackMoveButton = "AttackMove", reverseMoveButton = "ReverseMove", forceAttackButton = "ForceAttack",
+                unitIntroButton = "" }
+local ADVANCED = { aggressiveStanceButton = "StanceAggressive", guardStanceButton = "StanceGuard",
+                   holdGroundStanceButton = "StanceHoldGround", holdFireStanceButton = "StanceHoldFire",
+                   stopButton = "Stop", forceMoveButton = "ForceMove", planningModeButton = "PlanningMode",
+                   waypointModeButton = "WaypointMode" }
+local STANCES = { aggressiveStanceButton = "AGGRESSIVE", guardStanceButton = "GUARD",
+                  holdGroundStanceButton = "HOLD_POSITION", holdFireStanceButton = "HOLD_FIRE" }
+local WORKING = { attackMoveButton = true, stopButton = true, aggressiveStanceButton = true, guardStanceButton = true,
+                  holdGroundStanceButton = true, holdFireStanceButton = true }
+
+local s = nil
+
+local function atDepth(obj, depth)
+  if not obj or not obj.alive then
+    return nil
+  end
+  for _, c in ipairs(obj:children()) do
+    if c.depth == depth then
+      return c
+    end
+  end
+  return nil
+end
+
+-- --- the orders ------------------------------------------------------------------------------------
+
+local function order(name)
+  local ids = s.ids
+  if #ids == 0 then
+    return
+  end
+  if STANCES[name] then
+    game.stance(ids, STANCES[name])
+  elseif name == "stopButton" then
+    game.select(ids)
+    game.stop()
+  elseif name == "attackMoveButton" then
+    aim.start("attackMove", function(x, y)
+      game.select(ids)
+      game.attackMove(x, y)
+    end)
+  end
+end
+
+-- a command button's picture: "<image>Normal" or "<image>Highlighted" in its imageStage, at its state
+local function showCommand(b, enabled, highlighted)
+  local want = (highlighted and "Highlighted" or "Normal") .. (enabled and "_up" or "_disabled")
+  if b.shown == want then
+    return
+  end
+  b.shown = want
+  local stage = b.clip:child("imageStage")
+  if not stage then
+    return
+  end
+  if b.content and b.content.alive then
+    b.content:remove()
+  end
+  b.content = b.image ~= "" and stage:attach(b.image .. (highlighted and "Highlighted" or "Normal"), "clip") or nil
+  if b.content then
+    b.content:gotoAndPlay(enabled and "_up" or "_disabled")
+  end
+  b.clip.enabled = enabled
+end
+
+local function setUpCommands(root)
+  s.commands = {}
+  local function add(holder, names)
+    for name, image in pairs(names) do
+      local clip = holder and holder:find(name)
+      if clip then
+        local b = { clip = clip, image = image, name = name }
+        s.commands[name] = b
+        clip:on("click", function()
+          if clip.enabled then
+            order(name)
+          end
+        end)
+        clip:on("enter", function()
+          if b.content and clip.enabled then
+            b.content:gotoAndPlay("_over")
+          end
+        end)
+        clip:on("leave", function()
+          if b.content and clip.enabled then
+            b.content:gotoAndPlay("_up")
+          end
+        end)
+        showCommand(b, false, false)
+      end
+    end
+  end
+  add(root:child("basicCommands"), BASIC)
+  local adv = root:child("advCommands")
+  s.advanced = adv
+  add(adv and adv:child("panel"), ADVANCED)
+end
+
+-- the button opening and closing the orders panel (a new one at each of its states: listened to again)
+local function listenOpenButton()
+  local open = s.advanced and s.advanced.alive and s.advanced:child("openAdvancedCommandsButton")
+  if open and open.id ~= s.openId then
+    s.openId = open.id
+    open:on("click", function()
+      s.open = not s.open
+      s.advanced:gotoAndPlay(s.open and "_open" or "_closed")
+    end)
+  end
+end
+
+-- --- the ability ------------------------------------------------------------------------------------
+
+local function useAbility()
+  local a = s.ability
+  if not a or not s.abilityReady then
+    return
+  end
+  -- every selected object that has it
+  local users = {}
+  for _, id in ipairs(s.ids) do
+    for _, other in ipairs(game.abilities(id)) do
+      if other.command == a.command and other.power and (other.ready or 0) >= 1 and other.usable ~= false then
+        users[#users + 1] = id
+      end
+    end
+  end
+  if a.target == "position" or a.target == "object" then
+    aim.start(a.power, function(x, y, at)
+      for _, id in ipairs(users) do
+        if a.target == "object" and at.object then
+          game.power(id, a.power, at.object)
+        else
+          game.power(id, a.power, x, y)
+        end
+      end
+    end)
+  else
+    for _, id in ipairs(users) do
+      game.power(id, a.power)
+    end
+  end
+end
+
+local function abilityStage()
+  return s.root:find("abilities.0.stage")
+end
+
+local function showAbility(a)
+  s.ability = a
+  local stage = abilityStage()
+  if not stage then
+    return
+  end
+  stage.visible = a ~= nil
+  if not a then
+    return
+  end
+  if not s.abilityLoaded then
+    s.abilityLoaded = stage:loadMovie("unitsecondaryabilitycommandbutton") ~= nil
+    if not s.abilityLoaded then
+      return
+    end
+    s.skin(stage)
+    for _, name in ipairs({ "timerOverlay0", "timerOverlay1" }) do
+      local t = stage:child(name)
+      if t then
+        t.visible = false
+      end
+    end
+    stage:on("click", function()
+      useAbility()
+    end)
+  end
+  local ready = (a.ready or 0) >= 1 and a.usable ~= false
+  s.abilityReady = ready
+  local state = ready and "_up" or "_disabled"
+  if s.abilityState ~= state then
+    s.abilityState = state
+    stage:gotoAndPlay(state)
+    stage.enabled = ready
+  end
+  local button = a.buttons and (a.buttons[a.state or 1] or a.buttons[1])
+  local pic = stage:child(ready and "image" or "disabledImage")
+  if pic and button and button.image and pic.image ~= button.image then
+    pic.image = button.image
+  end
+  for _, name in ipairs({ "timerOverlay0", "timerOverlay1" }) do
+    local t = stage:child(name)
+    if t then
+      t.visible = not ready and (a.ready or 0) < 1
+      if t.visible then
+        local f = math.floor((a.ready or 0) * 100 + 0.5) + 1
+        if t.frame ~= f then
+          t:gotoAndStop(f)
+        end
+      end
+    end
+  end
+end
+
+-- --- the panel -------------------------------------------------------------------------------------
+
+local function setState(state)
+  if s.state ~= state then
+    s.state = state
+    s.root:gotoAndPlay(state)
+  end
+  for _, name in ipairs({ "infiltratedOverlay", "oreRemaining" }) do
+    local o = s.root:child(name)
+    if o and o.visible then
+      o.visible = false
+    end
+  end
+end
+
+-- one type selected: its portrait and name
+local function showType(o)
+  local t = s.templates[o.template]
+  if t == nil then
+    t = game.template(o.template) or false
+    s.templates[o.template] = t
+  end
+  local portrait = atDepth(s.root:child("portrait"), 3)
+  if portrait and t and t.portrait and portrait.image ~= t.portrait then
+    portrait.image = t.portrait
+  end
+  local name = atDepth(atDepth(s.root, 103), 1)
+  if name and name.kind == "text" and o.displayName and name.text ~= o.displayName then
+    name.text = o.displayName
+  end
+end
+
+local function showSingle(o)
+  local bar = s.root:child("healthBar")
+  if bar then
+    local pct = o.maxHealth > 0 and o.health / o.maxHealth * 100 or 0
+    local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
+    if bar.frame ~= f then
+      bar:gotoAndStop(f)
+    end
+  end
+  local rank = s.root:child("rankInd")
+  if rank then
+    local want = "_" .. math.min(4, math.max(1, (o.veterancy or 0) + 1))
+    if s.rank ~= want then
+      s.rank = want
+      rank:gotoAndPlay(want)
+      local image = rank:child("image")
+      if image then
+        image:gotoAndPlay(s.faction)
+      end
+    end
+  end
+end
+
+function selection.update(ms)
+  if not s or not s.root.alive or not game.inGame() then
+    return
+  end
+  local ids = {}
+  local objects = {}
+  for _, id in ipairs(game.selection()) do
+    local o = game.object(id)
+    if o and o.owner == game.localPlayer() then
+      ids[#ids + 1] = id
+      objects[#objects + 1] = o
+    end
+  end
+  s.ids = ids
+  listenOpenButton()
+  if #ids == 0 then
+    setState("_hide")
+    showAbility(nil)
+    for _, b in pairs(s.commands) do
+      showCommand(b, false, false)
+    end
+    return
+  end
+  local first = objects[1]
+  local same = true
+  for _, o in ipairs(objects) do
+    same = same and o.template == first.template
+  end
+  setState(#ids == 1 and "_singleUnit" or same and "_multiUnitSingleType" or "_multiUnitMultiType")
+  if same then
+    showType(first)
+  end
+  if #ids == 1 then
+    showSingle(first)
+  end
+  -- the first selected object's first ability with a button and a power
+  local ability = nil
+  for _, a in ipairs(game.abilities(first.id)) do
+    if not ability and a.power and a.buttons and #a.buttons > 0 and (a.type == "SPECIAL_POWER") then
+      ability = a
+    end
+  end
+  showAbility(ability)
+  -- the orders: for units (what has a stance)
+  local stance = first.stance
+  local units = stance ~= nil and stance ~= ""
+  for name, b in pairs(s.commands) do
+    showCommand(b, units and WORKING[name] == true, units and STANCES[name] == stance)
+  end
+end
+
+function selection.attach(stage, skin, faction)
+  selection.detach()
+  if not stage then
+    return false
+  end
+  s = { root = stage, skin = skin or function() end, faction = faction or "Allies", templates = {}, ids = {} }
+  setUpCommands(stage)
+  setState("_hide")
+  return true
+end
+
+function selection.detach()
+  if s and aim.what() == "attackMove" then
+    aim.cancel()
+  end
+  s = nil
+end
+
+function selection.state()
+  return s and s.state
+end
+
+function selection.ability()
+  return s and s.ability
+end
+
+function selection.abilityButton()
+  return s and s.ability and abilityStage()
+end
+
+function selection.commandButton(name)
+  local b = s and s.commands[name]
+  return b and b.clip
+end
+
+function selection.openButton()
+  return s and s.advanced and s.advanced.alive and s.advanced:child("openAdvancedCommandsButton")
+end
+
+function selection.portrait()
+  local portrait = s and atDepth(s.root:child("portrait"), 3)
+  return portrait and portrait.image
+end
+
+function selection.health()
+  local bar = s and s.root.alive and s.root:child("healthBar")
+  if not bar then
+    return nil
+  end
+  local inner = atDepth(bar, 1)
+  return bar.frame, inner ~= nil and inner.visible
+end
+
+function selection.name()
+  local name = s and atDepth(atDepth(s.root, 103), 1)
+  return name and name.kind == "text" and name.text or nil
+end
+
+return selection

@@ -1226,6 +1226,13 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	OptionPreferences optionPref;
 	TheWritableGlobalData->m_useAlternateMouse = optionPref.getAlternateMouseModeEnabled();
 	TheWritableGlobalData->m_useRightMouseScrollWithAlternateMouse = optionPref.getRightMouseScrollWithAlternateMouseEnabled();
+	// OpenCNC (Red Alert 3, R7.6): Red Alert 3's controls: the left button selects, the right one gives orders, and dragging
+	// with it moves the view (its own settings come with its options screen, R7.7)
+	if (TheWritableGlobalData->m_ra3Only)
+	{
+		TheWritableGlobalData->m_useAlternateMouse = TRUE;
+		TheWritableGlobalData->m_useRightMouseScrollWithAlternateMouse = TRUE;
+	}
 	TheWritableGlobalData->m_clientRetaliationModeEnabled = optionPref.getRetaliationModeEnabled();
 	TheWritableGlobalData->m_doubleClickAttackMove = optionPref.getDoubleClickAttackMoveEnabled();
 	TheWritableGlobalData->m_jpegQuality = optionPref.getJpegQuality();

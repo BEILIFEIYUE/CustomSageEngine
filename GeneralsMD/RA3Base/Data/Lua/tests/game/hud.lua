@@ -5,8 +5,14 @@
 --   a refinery started, held and cancelled (its money back);
 --   a barracks built, picked up, given up (Esc), picked up again and put down;
 --   the infantry tab: two peacekeepers queued (the button says 2), trained;
---   the power meter shows the power made and used.
--- What it checks goes to scenario.expect; each step waits for the game (a step that never comes fails).
+--   the power meter shows the power made and used;
+--   the peacekeepers selected with a box (the game's own mouse input, ui.input.gameDrag), the selection panel's
+--   ability (their riot shields up), stances (hold fire, aggressive), a move with the right button, an attack move
+--   (its button, then the ground; once more, given up with the right button), one of them clicked alone (its
+--   portrait).
+-- What it checks goes to scenario.expect; each step waits for the game (a step that never comes fails). A button is
+-- clicked only when the mouse at its middle is over it (as the player sees it: a movie still playing may not show it
+-- yet, an opening panel may still cover it).
 
 local ui = require("ui")
 local bar = require("hud.commandbar")
@@ -14,6 +20,8 @@ local energy = require("hud.energy")
 local powers = require("hud.powers")
 local experience = require("hud.experience")
 local techstore = require("hud.techstore")
+local selection = require("hud.selection")
+local aim = require("hud.aim")
 
 local SWEEP_TECH, SWEEP = "PlayerTech_Allied_SatelliteSweep", "RA3_SpecialPowerSatelliteSweep"
 
@@ -31,11 +39,21 @@ local function center(obj)
   return (x0 + x1) / 2, (y0 + y1) / 2
 end
 
+-- a click on an object of the interface, as the player clicks: only when the mouse, at its middle, is over it (it is
+-- shown and nothing covers it; a movie still playing may not show it yet)
 local function click(obj, right)
   if not obj or not obj.alive then
     return false
   end
   local x, y = center(obj)
+  ui.input.move(x, y)
+  local h = ui.hover()
+  while h and h.id ~= obj.id do
+    h = h.parent
+  end
+  if not h then
+    return false
+  end
   if right then
     ui.input.rightClick(x, y)
   else
@@ -149,7 +167,7 @@ local steps = {
   { "click: aiming it", function()
       click(powers.button(SWEEP))
       return powers.aiming() == SWEEP
-    end, 30 },
+    end, 120 },
   { "Esc: not now", function()
       ui.input.key("ESC", true)
       ui.input.key("ESC", false)
@@ -217,9 +235,8 @@ local steps = {
       return e ~= nil and e.ready and buttonText("AlliedPowerPlant") ~= nil
     end, 2400 },
   { "click: picked up", function()
-      click(button("AlliedPowerPlant"))
-      return true
-    end, 10 },
+      return click(button("AlliedPowerPlant"))
+    end, 30 },
   { "placing it", function()
       local p = bar.placing()
       return p ~= nil and p.name == "AlliedPowerPlant" and p.yard == cy
@@ -325,10 +342,8 @@ local steps = {
     end, 60 },
   { "click twice: two peacekeepers", function()
       memo.infantry = count("AlliedAntiInfantryInfantry")
-      click(button("AlliedAntiInfantryInfantry"))
-      click(button("AlliedAntiInfantryInfantry"))
-      return true
-    end, 10 },
+      return click(button("AlliedAntiInfantryInfantry")) and click(button("AlliedAntiInfantryInfantry"))
+    end, 30 },
   { "two in the queue (the button says 2)", function()
       return #game.queue(memo.barracks) == 2 and buttonText("AlliedAntiInfantryInfantry") == "2"
     end, 60 },
@@ -339,6 +354,163 @@ local steps = {
       click(bar.tab(1))
       return bar.selected() == 1
     end, 30 },
+
+  -- the peacekeepers: selected with a box, their ability, a stance, an attack move, a move (the right button)
+  { "the peacekeepers in view", function()
+      memo.pks = game.objects { template = "AlliedAntiInfantryInfantry", owner = me }
+      if #memo.pks < 2 then
+        return false
+      end
+      local a, b = game.object(memo.pks[1]), game.object(memo.pks[2])
+      return game.lookAt((a.x + b.x) / 2, (a.y + b.y) / 2)
+    end, 30 },
+  { "a box around them with the mouse: both selected", function()
+      if not memo.boxed then
+        local x0, y0, x1, y1 = 1e9, 1e9, -1e9, -1e9
+        for _, id in ipairs(memo.pks) do
+          local o = game.object(id)
+          local sx, sy = game.toScreen(o.x, o.y, o.z)
+          if not sx then
+            return false
+          end
+          x0, y0, x1, y1 = math.min(x0, sx), math.min(y0, sy), math.max(x1, sx), math.max(y1, sy)
+        end
+        ui.input.gameDrag(x0 - 40, y0 - 50, x1 + 40, y1 + 30)
+        memo.boxed = true
+        return false
+      end
+      local selected = {}
+      for _, id in ipairs(game.selection()) do
+        selected[id] = true
+      end
+      return selected[memo.pks[1]] and selected[memo.pks[2]] and selection.state() == "_multiUnitSingleType"
+    end, 60 },
+  { "the selection panel shows their ability (the riot shield)", function()
+      local a = selection.ability()
+      memo.log = a and (a.command .. " " .. tostring(a.power) .. " " .. tostring(a.state)) or "none"
+      return a ~= nil and a.toggle and a.state == 1 and selection.abilityButton() ~= nil
+    end, 30 },
+  { "click: the ability; both raise their shields", function()
+      if not memo.clickedAbility then
+        memo.clickedAbility = click(selection.abilityButton())
+        return false
+      end
+      for _, id in ipairs(memo.pks) do
+        local up = false
+        for _, a in ipairs(game.abilities(id)) do
+          up = up or (a.toggle and a.state == 2)
+        end
+        if not up then
+          return false
+        end
+      end
+      return true
+    end, 120 },
+  { "open the orders panel, click: hold fire", function()
+      if not memo.opened then
+        memo.opened = click(selection.openButton())
+        return false
+      end
+      click(selection.commandButton("holdFireStanceButton"))
+      for _, id in ipairs(memo.pks) do
+        if game.object(id).stance ~= "HOLD_FIRE" then
+          return false
+        end
+      end
+      return true
+    end, 120 },
+  { "click: aggressive again", function()
+      click(selection.commandButton("aggressiveStanceButton"))
+      return game.object(memo.pks[1]).stance == "AGGRESSIVE"
+    end, 60 },
+  { "nothing aimed: a right click on the ground, they move there", function()
+      if not memo.moveTo then
+        local o = game.object(memo.pks[1])
+        local ux, uy = game.toScreen(o.x, o.y, o.z)
+        if aim.what() or not ux then
+          return false
+        end
+        -- open ground (a right click on a building of ours would not be a move)
+        for _, d in ipairs({ { 120, 40 }, { -120, 40 }, { 0, 120 }, { 160, -40 }, { -160, -40 }, { 0, -140 } }) do
+          local at = game.pick(ux + d[1], uy + d[2])
+          if at.x and not at.object then
+            memo.moveTo = { x = at.x, y = at.y }
+            ui.input.gameClick(ux + d[1], uy + d[2], true)
+            return false
+          end
+        end
+        return false
+      end
+      local o = game.object(memo.pks[1])
+      return math.abs(o.x - memo.moveTo.x) < 60 and math.abs(o.y - memo.moveTo.y) < 60
+    end, 600 },
+  { "click: attack move, then the ground; they go", function()
+      if not memo.attackTo then
+        if aim.what() ~= "attackMove" then
+          click(selection.commandButton("attackMoveButton"))
+          return false
+        end
+        local o = game.object(memo.pks[1])
+        local ux, uy = game.toScreen(o.x, o.y, o.z)
+        local at = ux and game.pick(ux - 120, uy)
+        if not at or not at.x then
+          return false
+        end
+        memo.attackTo = { x = at.x, y = at.y }
+        ui.input.click(ux - 120, uy)
+        return false
+      end
+      local o = game.object(memo.pks[1])
+      return aim.what() == nil and math.abs(o.x - memo.attackTo.x) < 60 and math.abs(o.y - memo.attackTo.y) < 60
+    end, 600 },
+  { "attack move again, a right click (the game's mouse): given up", function()
+      if not memo.givenUp then
+        if aim.what() ~= "attackMove" then
+          click(selection.commandButton("attackMoveButton"))
+          return false
+        end
+        local o = game.object(memo.pks[1])
+        local ux, uy = game.toScreen(o.x, o.y, o.z)
+        if not ux then
+          return false
+        end
+        ui.input.gameClick(ux, uy + 60, true)
+        memo.givenUp = true
+        return false
+      end
+      return aim.what() == nil
+    end, 60 },
+  { "a click on one: it alone selected, its portrait, name and health shown", function()
+      if not memo.single then
+        -- (where the game picks it: a unit is picked a little above its feet)
+        local o = game.object(memo.pks[1])
+        local sx, sy = game.toScreen(o.x, o.y, o.z)
+        if not sx then
+          return false
+        end
+        local seen = {}
+        for _, dy in ipairs({ -8, -16, 0, -24 }) do
+          local at = game.pick(sx, sy + dy)
+          if at.object == memo.pks[1] then
+            ui.input.gameClick(sx, sy + dy)
+            memo.single = true
+            return false
+          end
+          seen[#seen + 1] = tostring(at.object)
+        end
+        memo.log = string.format("at %d,%d picked %s (%d, %d)", sx, sy, table.concat(seen, " "), memo.pks[1], memo.pks[2])
+        return false
+      end
+      local sel = game.selection()
+      local t = game.template("AlliedAntiInfantryInfantry")
+      return #sel == 1 and sel[1] == memo.pks[1] and selection.state() == "_singleUnit" and t.portrait ~= nil
+             and selection.portrait() == t.portrait and t.displayName ~= "" and selection.name() == t.displayName
+             and select(2, selection.health()) == true and selection.health() == 101
+    end, 60 },
+  { "the view on it (a picture of the end shows it)", function()
+      local o = game.object(memo.pks[1])
+      return game.lookAt(o.x, o.y)
+    end, 10 },
 }
 
 -- --- running them --------------------------------------------------------------------------------
