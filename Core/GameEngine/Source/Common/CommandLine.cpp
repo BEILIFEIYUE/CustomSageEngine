@@ -1285,6 +1285,14 @@ Int parseRA3Scenario(char *args[], Int num)
 	return 1;
 }
 
+// -ra3luatest: the self-tests of the Lua runtime and scripts of the Red Alert 3 user interface (GameClient/RA3Lua.h),
+// then quit
+Int parseRA3LuaTest(char *args[], Int num)
+{
+	TheWritableGlobalData->m_ra3LuaTest = TRUE;
+	return 1;
+}
+
 // -ra3test: scripted test of the spawned units (they move, then attack a target), logged to stderr
 Int parseRA3Test(char *args[], Int num)
 {
@@ -1603,6 +1611,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3skirmish", parseRA3Skirmish },
 	{ "-ra3test", parseRA3Test },
 	{ "-ra3scenario", parseRA3Scenario },
+	{ "-ra3luatest", parseRA3LuaTest },
 	{ "-skirmish", parseTestSkirmish },
 	{ "-skirmishAI", parseTestSkirmishAI },
 	{ "-skirmishTeams", parseTestSkirmishTeams },

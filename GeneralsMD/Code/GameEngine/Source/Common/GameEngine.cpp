@@ -36,6 +36,7 @@
 #include "Common/Radar.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/RA3Game.h"
+#include "GameClient/RA3Lua.h"
 #include "Common/TestSkirmish.h"
 #include "Common/PerfStats.h"
 #include "Common/Team.h"
@@ -761,6 +762,13 @@ void GameEngine::init()
 
 		// -ra3skirmish: start a skirmish at once
 		RA3Game::startSkirmish();
+
+		// -ra3luatest: the self-tests of the Lua runtime and scripts of the Red Alert 3 user interface (R7.1), then quit
+		if (TheGlobalData->m_ra3LuaTest)
+		{
+			RA3Lua::runSelfTests();
+			m_quitting = TRUE;
+		}
 
 		// -perfReport: OpenCNC performance statistics
 		PerfStats::init();

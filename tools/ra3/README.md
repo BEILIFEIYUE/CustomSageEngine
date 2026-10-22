@@ -1,6 +1,10 @@
 # 红警 3 测试工具
 
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
+- `-ra3luatest`（R7.1）：Lua 运行时和界面脚本的自测（`GameClient/RA3Lua.h`）。
+  - 运行：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。
+  - 内容：运行 `Data/Lua/tests/*.lua`，再做运行时自己的检查，完成后退出。
+  - 结果：看 stderr 最后的 `[ra3lua] self-tests: n passed, m failed`。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。

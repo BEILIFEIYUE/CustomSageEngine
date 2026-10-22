@@ -20,5 +20,6 @@ generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> ..
 | `Data/INI/Weather.ini` | 天气（不下雪） |
 | `Data/INI/Water.ini` | 水面透明度（用引擎默认值） |
 | `Data/INI/AudioSettings.ini` | 音频引擎的设置（同时发声数、选项默认音量、麦克风位置；声音文件按名字从红警 3 的 `AudioFile` 资源打开，扩展名要是 `wav`）。没有它时设置未初始化，红警 3 模式完全没有声音（R5.12） |
+| `Data/Lua/test.lua`、`Data/Lua/tests/` | 界面脚本（R7）的自测：小测试框架和测试用例，`-ra3luatest` 运行（`GameClient/RA3Lua.h`）。界面脚本以后也放在 `Data/Lua/` 下 |
 
 阵营、多人颜色和多人设置不放在这里：启动时从红警 3 的资源转换（`Common/SageGameData.h`）。

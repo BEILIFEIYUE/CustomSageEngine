@@ -1,0 +1,3 @@
+-- tests/fixtures/named.lua -- OpenCNC (R7.1, the self-tests): gives the name it was required by.
+local name = ...
+return name
