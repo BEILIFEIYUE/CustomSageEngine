@@ -37,6 +37,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/RA3Game.h"
 #include "GameClient/RA3Lua.h"
+#include "GameClient/RA3UI.h"
 #include "Common/TestSkirmish.h"
 #include "Common/PerfStats.h"
 #include "Common/Team.h"
@@ -286,6 +287,9 @@ GameEngine::GameEngine()
 //-------------------------------------------------------------------------------------------------
 GameEngine::~GameEngine()
 {
+	// (R7.4) the Red Alert 3 interface's scripts and screens, while what they use is still there
+	RA3UI::shutdown();
+
 	//extern std::vector<std::string>	preloadTextureNamesGlobalHack;
 	//preloadTextureNamesGlobalHack.clear();
 

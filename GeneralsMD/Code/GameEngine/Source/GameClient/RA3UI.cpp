@@ -1,0 +1,1137 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3UI.cpp -- OpenCNC (Red Alert 3, R7.4): see RA3UI.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/RA3UI.h"
+
+#include "Common/AudioEventRTS.h"
+#include "Common/FileSystem.h"
+#include "Common/GameEngine.h"
+#include "Common/GameAudio.h"
+#include "Common/GlobalData.h"
+#include "Common/MessageStream.h"
+#include "Common/SageAssetManager.h"
+#include "GameClient/GameText.h"
+#include "GameClient/KeyDefs.h"
+#include "GameClient/MetaEvent.h"
+#include "GameClient/RA3Apt.h"
+#include "GameClient/RA3Lua.h"
+
+#include "lua.h"
+#include "lauxlib.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+using Sage::Apt::Character;
+using Sage::Apt::Matrix;
+
+namespace
+{
+
+const char *const OBJECT_META = "ocn.apt.object";
+char k_self;		// (registry keys: their addresses)
+char k_proxies;
+char k_methods;
+
+const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
+
+std::unique_ptr<RA3UI> g_instance;
+bool g_tried = false;
+
+void say(const char *fmt, const char *arg)
+{
+	DEBUG_LOG((fmt, arg));
+	fprintf(stderr, "[ra3ui] ");
+	fprintf(stderr, fmt, arg);
+	fprintf(stderr, "\n");
+	fflush(stderr);
+}
+
+/// the events' names in Lua
+struct EventName
+{
+	const char *name;
+	uint32_t kind;
+};
+const EventName EVENT_NAMES[] = {
+	{"enter", APT_EVENT_ENTER},
+	{"leave", APT_EVENT_LEAVE},
+	{"press", APT_EVENT_PRESS},
+	{"click", APT_EVENT_CLICK},
+	{"releaseOutside", APT_EVENT_RELEASE_OUTSIDE},
+	{"wheel", APT_EVENT_WHEEL},
+	{"frame", APT_EVENT_FRAME},
+	{"gone", APT_EVENT_GONE},
+};
+
+const char *eventName(uint32_t kind)
+{
+	for (const EventName &e : EVENT_NAMES)
+		if (e.kind == kind)
+			return e.name;
+	return "?";
+}
+
+uint32_t eventKind(lua_State *L, int idx)
+{
+	const char *name = luaL_checkstring(L, idx);
+	for (const EventName &e : EVENT_NAMES)
+		if (strcmp(e.name, name) == 0)
+			return e.kind;
+	return static_cast<uint32_t>(luaL_error(L, "no interface event \"%s\"", name));
+}
+
+RA3AptPlayer &playerOf(lua_State *L)
+{
+	return RA3UI::of(L)->player();
+}
+
+uint32_t idAt(lua_State *L, int idx)
+{
+	return *static_cast<uint32_t *>(luaL_checkudata(L, idx, OBJECT_META));
+}
+
+RA3AptObject *objectAt(lua_State *L, int idx)
+{
+	const uint32_t id = idAt(L, idx);
+	RA3AptObject *o = playerOf(L).object(id);
+	if (!o)
+		luaL_error(L, "interface object %d is gone", static_cast<int>(id));
+	return o;
+}
+
+/// the object's userdata (the same one each time, while Lua holds it), nil for none
+void pushObject(lua_State *L, const RA3AptObject *o)
+{
+	if (!o || !o->id)
+	{
+		lua_pushnil(L);
+		return;
+	}
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &k_proxies);
+	if (lua_rawgeti(L, -1, o->id) == LUA_TUSERDATA)
+	{
+		lua_remove(L, -2);
+		return;
+	}
+	lua_pop(L, 1);
+	uint32_t *id = static_cast<uint32_t *>(lua_newuserdatauv(L, sizeof(uint32_t), 0));
+	*id = o->id;
+	luaL_setmetatable(L, OBJECT_META);
+	lua_pushvalue(L, -1);
+	lua_rawseti(L, -3, o->id);
+	lua_remove(L, -2);
+}
+
+const char *kindName(const RA3AptObject &o)
+{
+	if (o.clip)
+		return "movieclip";
+	const Character *ch = o.character_();
+	switch (ch ? ch->type : Sage::Apt::CHARACTER_EMPTY)
+	{
+		case Sage::Apt::CHARACTER_SHAPE: return "shape";
+		case Sage::Apt::CHARACTER_BUTTON: return "button";
+		case Sage::Apt::CHARACTER_EDITTEXT: return "text";
+		case Sage::Apt::CHARACTER_IMAGE: return "image";
+		case Sage::Apt::CHARACTER_MORPH: return "morph";
+		case Sage::Apt::CHARACTER_SPRITE: return "movieclip";
+		default: return "other";
+	}
+}
+
+bool isText(const RA3AptObject &o)
+{
+	const Character *ch = o.character_();
+	return ch && ch->type == Sage::Apt::CHARACTER_EDITTEXT;
+}
+
+void pushUtf8(lua_State *L, const UnicodeString &text)
+{
+	AsciiString a;
+	a.translate(text);
+	lua_pushstring(L, a.str());
+}
+
+/// a string of the game's: "$Key" (the interface's, APT:KEY), "Category:Key"; nil if there is none
+void pushGameString(lua_State *L, const char *key)
+{
+	std::string k(key ? key : "");
+	if (!k.empty() && k[0] == '$')
+		k = k.substr(1);
+	if (k.find(':') == std::string::npos)
+		k = "APT:" + k;
+	Bool exists = FALSE;
+	const UnicodeString text = TheGameText && !k.empty() ? TheGameText->fetch(k.c_str(), &exists) : UnicodeString();
+	if (exists)
+		pushUtf8(L, text);
+	else
+		lua_pushnil(L);
+}
+
+/// a frame (1, 2, ...) or a label
+bool gotoFrameOrLabel(lua_State *L, RA3AptObject &o, int idx, bool play)
+{
+	if (!o.clip)
+		return false;
+	if (lua_type(L, idx) == LUA_TNUMBER)
+	{
+		const lua_Integer f = luaL_checkinteger(L, idx);
+		return f >= 1 && o.clip->gotoFrame(static_cast<uint32_t>(f - 1), play);
+	}
+	return o.clip->gotoLabel(luaL_checkstring(L, idx), play);
+}
+
+// --- objects ------------------------------------------------------------------------------------
+
+int objectIndex(lua_State *L)
+{
+	const uint32_t id = idAt(L, 1);
+	const char *key = luaL_checkstring(L, 2);
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &k_methods);
+	if (lua_getfield(L, -1, key) != LUA_TNIL)
+		return 1;
+	lua_pop(L, 2);
+	RA3AptPlayer &player = playerOf(L);
+	RA3AptObject *o = player.object(id);
+	if (strcmp(key, "id") == 0)
+	{
+		lua_pushinteger(L, id);
+		return 1;
+	}
+	if (strcmp(key, "alive") == 0)
+	{
+		lua_pushboolean(L, o != nullptr);
+		return 1;
+	}
+	if (!o)
+		return luaL_error(L, "interface object %d is gone (reading %s)", static_cast<int>(id), key);
+	const Matrix &m = o->matrix;
+	if (strcmp(key, "name") == 0)
+		lua_pushstring(L, o->name.c_str());
+	else if (strcmp(key, "kind") == 0)
+		lua_pushstring(L, kindName(*o));
+	else if (strcmp(key, "depth") == 0)
+		lua_pushinteger(L, o->depth);
+	else if (strcmp(key, "parent") == 0)
+		pushObject(L, o->parent ? player.object(o->parent->owner()) : nullptr);
+	else if (strcmp(key, "screen") == 0)
+		lua_pushstring(L, player.screenOf(*o).c_str());
+	else if (strcmp(key, "x") == 0)
+		lua_pushnumber(L, m.tx);
+	else if (strcmp(key, "y") == 0)
+		lua_pushnumber(L, m.ty);
+	else if (strcmp(key, "scaleX") == 0)
+		lua_pushnumber(L, sqrt(static_cast<double>(m.m00) * m.m00 + static_cast<double>(m.m01) * m.m01));
+	else if (strcmp(key, "scaleY") == 0)
+		lua_pushnumber(L, sqrt(static_cast<double>(m.m10) * m.m10 + static_cast<double>(m.m11) * m.m11));
+	else if (strcmp(key, "rotation") == 0)
+		lua_pushnumber(L, atan2(static_cast<double>(m.m01), static_cast<double>(m.m00)) * DEGREES);
+	else if (strcmp(key, "alpha") == 0)
+		lua_pushnumber(L, ((o->color >> 24) & 255) / 255.0);
+	else if (strcmp(key, "visible") == 0)
+		lua_pushboolean(L, o->visible);
+	else if (strcmp(key, "enabled") == 0)
+		lua_pushboolean(L, o->enabled);
+	else if (strcmp(key, "dynamic") == 0)
+		lua_pushboolean(L, o->dynamic);
+	else if (strcmp(key, "text") == 0)
+	{
+		if (isText(*o))
+			pushUtf8(L, player.text(*o));
+		else
+			lua_pushnil(L);
+	}
+	else if (strcmp(key, "frame") == 0)
+	{
+		if (o->clip)
+			lua_pushinteger(L, static_cast<lua_Integer>(o->clip->frame()) + 1);
+		else
+			lua_pushnil(L);
+	}
+	else if (strcmp(key, "frames") == 0)
+	{
+		if (o->clip)
+			lua_pushinteger(L, o->clip->frameCount());
+		else
+			lua_pushnil(L);
+	}
+	else if (strcmp(key, "label") == 0)
+	{
+		const std::string label = o->clip ? o->clip->label() : std::string();
+		if (label.empty())
+			lua_pushnil(L);
+		else
+			lua_pushstring(L, label.c_str());
+	}
+	else if (strcmp(key, "playing") == 0)
+	{
+		if (o->clip)
+			lua_pushboolean(L, o->clip->playing());
+		else
+			lua_pushnil(L);
+	}
+	else
+		lua_pushnil(L);
+	return 1;
+}
+
+int objectNewIndex(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	const char *key = luaL_checkstring(L, 2);
+	Matrix &m = o->matrix;
+	if (strcmp(key, "x") == 0 || strcmp(key, "y") == 0)
+	{
+		(key[0] == 'x' ? m.tx : m.ty) = static_cast<float>(luaL_checknumber(L, 3));
+		o->scripted = true;
+	}
+	else if (strcmp(key, "scaleX") == 0 || strcmp(key, "scaleY") == 0)
+	{
+		// (the axis keeps its direction)
+		const bool xAxis = key[5] == 'X';
+		float &a = xAxis ? m.m00 : m.m10;
+		float &b = xAxis ? m.m01 : m.m11;
+		const float want = static_cast<float>(luaL_checknumber(L, 3));
+		const float now = sqrtf(a * a + b * b);
+		if (now > 1e-6f)
+		{
+			a *= want / now;
+			b *= want / now;
+		}
+		else if (xAxis)
+		{
+			a = want;
+			b = 0;
+		}
+		else
+		{
+			a = 0;
+			b = want;
+		}
+		o->scripted = true;
+	}
+	else if (strcmp(key, "rotation") == 0)
+	{
+		// both axes turn (clockwise on the screen)
+		const double now = atan2(static_cast<double>(m.m01), static_cast<double>(m.m00));
+		const double d = luaL_checknumber(L, 3) / DEGREES - now;
+		const float c = static_cast<float>(cos(d)), s = static_cast<float>(sin(d));
+		const float a = m.m00, b = m.m01, e = m.m10, f = m.m11;
+		m.m00 = a * c - b * s;
+		m.m01 = a * s + b * c;
+		m.m10 = e * c - f * s;
+		m.m11 = e * s + f * c;
+		o->scripted = true;
+	}
+	else if (strcmp(key, "alpha") == 0)
+	{
+		double v = luaL_checknumber(L, 3);
+		v = v < 0 ? 0 : (v > 1 ? 1 : v);
+		o->color = (o->color & 0x00ffffffu) | (static_cast<uint32_t>(v * 255.0 + 0.5) << 24);
+		o->scripted = true;
+	}
+	else if (strcmp(key, "visible") == 0)
+		o->visible = lua_toboolean(L, 3) != 0;
+	else if (strcmp(key, "enabled") == 0)
+		o->enabled = lua_toboolean(L, 3) != 0;
+	else if (strcmp(key, "name") == 0)
+		o->name = luaL_checkstring(L, 3);
+	else if (strcmp(key, "text") == 0)
+	{
+		if (!isText(*o))
+			return luaL_error(L, "%s is not a text field", o->name.c_str());
+		o->text.translate(AsciiString(luaL_checkstring(L, 3)));
+		o->textSet = true;
+	}
+	else
+		return luaL_error(L, "an interface object's %s cannot be set", key);
+	return 0;
+}
+
+int objectEq(lua_State *L)
+{
+	lua_pushboolean(L, idAt(L, 1) == idAt(L, 2));
+	return 1;
+}
+
+int objectToString(lua_State *L)
+{
+	const uint32_t id = idAt(L, 1);
+	const RA3AptObject *o = playerOf(L).object(id);
+	if (o)
+		lua_pushfstring(L, "apt %s %d \"%s\"", kindName(*o), static_cast<int>(id), o->name.c_str());
+	else
+		lua_pushfstring(L, "apt object %d (gone)", static_cast<int>(id));
+	return 1;
+}
+
+int mChild(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	const char *name = luaL_checkstring(L, 2);
+	pushObject(L, o->clip ? o->clip->find(name) : nullptr);
+	return 1;
+}
+
+int mFind(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	const std::string path = luaL_checkstring(L, 2);
+	for (size_t s = 0; o && s <= path.size();)
+	{
+		size_t e = path.find('.', s);
+		if (e == std::string::npos)
+			e = path.size();
+		const std::string part = path.substr(s, e - s);
+		s = e + 1;
+		if (part.empty())
+			continue;
+		o = o->clip ? o->clip->find(part.c_str()) : nullptr;
+	}
+	pushObject(L, o);
+	return 1;
+}
+
+int mChildren(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	lua_newtable(L);
+	if (!o->clip)
+		return 1;
+	lua_Integer n = 0;
+	for (const auto &kv : o->clip->objects())
+	{
+		pushObject(L, &kv.second);
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int mGotoAndStop(lua_State *L)
+{
+	lua_pushboolean(L, gotoFrameOrLabel(L, *objectAt(L, 1), 2, false));
+	return 1;
+}
+
+int mGotoAndPlay(lua_State *L)
+{
+	lua_pushboolean(L, gotoFrameOrLabel(L, *objectAt(L, 1), 2, true));
+	return 1;
+}
+
+int mPlay(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	if (o->clip)
+		o->clip->play();
+	return 0;
+}
+
+int mStop(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	if (o->clip)
+		o->clip->stop();
+	return 0;
+}
+
+int mAttach(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	const char *exported = luaL_checkstring(L, 2);
+	const char *name = luaL_optstring(L, 3, "");
+	const lua_Integer depth = luaL_optinteger(L, 4, -1);
+	std::string error;
+	RA3AptObject *made = playerOf(L).attach(*o, exported, name, static_cast<int32_t>(depth), error);
+	if (!made)
+	{
+		lua_pushnil(L);
+		lua_pushstring(L, error.c_str());
+		return 2;
+	}
+	pushObject(L, made);
+	return 1;
+}
+
+int mRemove(lua_State *L)
+{
+	lua_pushboolean(L, playerOf(L).remove(*objectAt(L, 1)));
+	return 1;
+}
+
+int mHitTest(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	const float x = static_cast<float>(luaL_checknumber(L, 2));
+	const float y = static_cast<float>(luaL_checknumber(L, 3));
+	lua_pushboolean(L, playerOf(L).hitTest(*o, x, y));
+	return 1;
+}
+
+int mBounds(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	float x0, y0, x1, y1;
+	if (!playerOf(L).bounds(*o, x0, y0, x1, y1))
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_pushnumber(L, x0);
+	lua_pushnumber(L, y0);
+	lua_pushnumber(L, x1);
+	lua_pushnumber(L, y1);
+	return 4;
+}
+
+int mListen(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	const uint32_t kind = eventKind(L, 2);
+	playerOf(L).listen(*o, kind, lua_isnoneornil(L, 3) || lua_toboolean(L, 3));
+	return 0;
+}
+
+const luaL_Reg OBJECT_METHODS[] = {
+	{"child", mChild},
+	{"find", mFind},
+	{"children", mChildren},
+	{"gotoAndStop", mGotoAndStop},
+	{"gotoAndPlay", mGotoAndPlay},
+	{"play", mPlay},
+	{"stop", mStop},
+	{"attach", mAttach},
+	{"remove", mRemove},
+	{"hitTest", mHitTest},
+	{"bounds", mBounds},
+	{"listen", mListen},
+	{nullptr, nullptr},
+};
+
+// --- apt ----------------------------------------------------------------------------------------
+
+int aShow(lua_State *L)
+{
+	RA3AptPlayer &player = playerOf(L);
+	const char *file = luaL_checkstring(L, 1);
+	if (!player.show(file))
+	{
+		lua_pushnil(L);
+		lua_pushstring(L, player.lastError().c_str());
+		return 2;
+	}
+	pushObject(L, player.rootObject(file));
+	return 1;
+}
+
+int aHide(lua_State *L)
+{
+	playerOf(L).hide(luaL_checkstring(L, 1));
+	return 0;
+}
+
+int aHideAll(lua_State *L)
+{
+	playerOf(L).hideAll();
+	return 0;
+}
+
+int aRoot(lua_State *L)
+{
+	pushObject(L, playerOf(L).rootObject(luaL_checkstring(L, 1)));
+	return 1;
+}
+
+int aShown(lua_State *L)
+{
+	const std::vector<std::string> files = playerOf(L).shown();
+	lua_createtable(L, static_cast<int>(files.size()), 0);
+	for (size_t i = 0; i < files.size(); ++i)
+	{
+		lua_pushstring(L, files[i].c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int aViewport(lua_State *L)
+{
+	RA3AptPlayer &player = playerOf(L);
+	if (!lua_isnoneornil(L, 1))
+	{
+		const lua_Integer w = luaL_checkinteger(L, 1);
+		const lua_Integer h = luaL_checkinteger(L, 2);
+		player.setViewport(w > 0 ? static_cast<unsigned>(w) : 1u, h > 0 ? static_cast<unsigned>(h) : 1u);
+	}
+	lua_pushinteger(L, player.width());
+	lua_pushinteger(L, player.height());
+	return 2;
+}
+
+int aAdvance(lua_State *L)
+{
+	playerOf(L).update(luaL_checknumber(L, 1));
+	return 0;
+}
+
+int aPoll(lua_State *L)
+{
+	RA3AptPlayer &player = playerOf(L);
+	const std::vector<RA3AptEvent> events = player.poll();
+	if (events.empty())
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, static_cast<int>(events.size()), 0);
+	for (size_t i = 0; i < events.size(); ++i)
+	{
+		lua_createtable(L, 0, 4);
+		lua_pushinteger(L, events[i].object);
+		lua_setfield(L, -2, "id");
+		lua_pushstring(L, eventName(events[i].kind));
+		lua_setfield(L, -2, "event");
+		lua_pushinteger(L, events[i].kind == APT_EVENT_FRAME ? events[i].arg + 1 : events[i].arg);
+		lua_setfield(L, -2, "arg");
+		pushObject(L, player.object(events[i].object));
+		lua_setfield(L, -2, "object");
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int aMouse(lua_State *L)
+{
+	const lua_Number x = luaL_checknumber(L, 1);
+	const lua_Number y = luaL_checknumber(L, 2);
+	lua_pushboolean(L, playerOf(L).mouseMove(static_cast<int>(floor(x)), static_cast<int>(floor(y))));
+	return 1;
+}
+
+int aButton(lua_State *L)
+{
+	lua_pushboolean(L, playerOf(L).mouseButton(lua_toboolean(L, 1) != 0));
+	return 1;
+}
+
+int aWheel(lua_State *L)
+{
+	lua_pushboolean(L, playerOf(L).mouseWheel(static_cast<int>(luaL_checkinteger(L, 1))));
+	return 1;
+}
+
+int aHover(lua_State *L)
+{
+	RA3AptPlayer &player = playerOf(L);
+	pushObject(L, player.object(player.hover()));
+	return 1;
+}
+
+int aObject(lua_State *L)
+{
+	pushObject(L, playerOf(L).object(static_cast<uint32_t>(luaL_checkinteger(L, 1))));
+	return 1;
+}
+
+int aString(lua_State *L)
+{
+	pushGameString(L, luaL_checkstring(L, 1));
+	return 1;
+}
+
+int aSound(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	bool played = false;
+	if (TheAudio && *name)
+	{
+		AudioEventRTS ev((AsciiString(name)));
+		if (TheAudio->isValidAudioEvent(&ev))
+		{
+			TheAudio->addAudioEvent(&ev);
+			played = true;
+		}
+	}
+	lua_pushboolean(L, played);
+	return 1;
+}
+
+int aHasScript(lua_State *L)
+{
+	const std::string name = luaL_checkstring(L, 1);
+	bool ok = !name.empty() && name[0] != '/' && name.back() != '/';
+	for (size_t i = 0; ok && i < name.size(); ++i)
+	{
+		const char c = name[i];
+		ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+			|| (c == '/' && name[i + 1] != '/');
+	}
+	std::string path = "Data\\Lua\\" + name + ".lua";
+	for (char &c : path)
+		if (c == '/')
+			c = '\\';
+	lua_pushboolean(L, ok && TheFileSystem && TheFileSystem->doesFileExist(path.c_str()));
+	return 1;
+}
+
+/// apt.quit(): the game ends (the main menu's quit)
+int aQuit(lua_State *L)
+{
+	if (TheGameEngine)
+		TheGameEngine->setQuitting(TRUE);
+	return 0;
+}
+
+/// apt.call(f, ...): f(...) with the runtime's limits and error log; true and its results, or false
+int aCall(lua_State *L)
+{
+	luaL_checktype(L, 1, LUA_TFUNCTION);
+	RA3UI *ui = RA3UI::of(L);
+	const int args = lua_gettop(L) - 1;
+	if (!ui->lua().protectedCall(args, LUA_MULTRET))
+	{
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	const int results = lua_gettop(L);
+	lua_pushboolean(L, 1);
+	lua_insert(L, 1);
+	return results + 1;
+}
+
+const luaL_Reg APT_FUNCTIONS[] = {
+	{"show", aShow},
+	{"hide", aHide},
+	{"hideAll", aHideAll},
+	{"root", aRoot},
+	{"shown", aShown},
+	{"viewport", aViewport},
+	{"advance", aAdvance},
+	{"poll", aPoll},
+	{"mouse", aMouse},
+	{"button", aButton},
+	{"wheel", aWheel},
+	{"hover", aHover},
+	{"object", aObject},
+	{"string", aString},
+	{"sound", aSound},
+	{"hasScript", aHasScript},
+	{"call", aCall},
+	{"quit", aQuit},
+	{nullptr, nullptr},
+};
+
+/// the game's input, before the game's interface and the game get it
+class RA3UITranslator : public GameMessageTranslator
+{
+public:
+	virtual GameMessageDisposition translateGameMessage(const GameMessage *msg)
+	{
+		RA3UI *ui = g_instance.get();
+		if (!ui)
+			return KEEP_MESSAGE;
+		Bool used = FALSE;
+		switch (msg->getType())
+		{
+			case GameMessage::MSG_RAW_MOUSE_POSITION:
+			{
+				const ICoord2D p = msg->getArgument(0)->pixel;
+				ui->mouseMove(p.x, p.y);
+				return KEEP_MESSAGE;	// (the cursor follows it)
+			}
+			case GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN:
+			case GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK:
+			case GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP:
+			{
+				const ICoord2D p = msg->getArgument(0)->pixel;
+				ui->mouseMove(p.x, p.y);
+				used = ui->mouseButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP);
+				break;
+			}
+			case GameMessage::MSG_RAW_MOUSE_LEFT_DRAG:
+			{
+				const ICoord2D p = msg->getArgument(0)->pixel;
+				ui->mouseMove(p.x, p.y);
+				used = ui->player().pressed() != 0;
+				break;
+			}
+			case GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN:
+			case GameMessage::MSG_RAW_MOUSE_RIGHT_DOUBLE_CLICK:
+			case GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP:
+			case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_DOWN:
+			case GameMessage::MSG_RAW_MOUSE_MIDDLE_DOUBLE_CLICK:
+			case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_UP:
+			{
+				// (over the interface: not for the game)
+				const ICoord2D p = msg->getArgument(0)->pixel;
+				used = ui->mouseMove(p.x, p.y);
+				break;
+			}
+			case GameMessage::MSG_RAW_MOUSE_WHEEL:
+			{
+				const ICoord2D p = msg->getArgument(0)->pixel;
+				ui->mouseMove(p.x, p.y);
+				const Real notches = msg->getArgument(1)->real;
+				const Int n = notches > 0 ? (notches < 1 ? 1 : (Int)floor(notches + 0.5f))
+				                          : (notches > -1 ? -1 : (Int)ceil(notches - 0.5f));
+				used = notches != 0 && ui->mouseWheel(n);
+				break;
+			}
+			case GameMessage::MSG_RAW_KEY_DOWN:
+			case GameMessage::MSG_RAW_KEY_UP:
+				used = ui->key(msg->getArgument(0)->integer, msg->getArgument(1)->integer);
+				break;
+			default:
+				break;
+		}
+		return used ? DESTROY_MESSAGE : KEEP_MESSAGE;
+	}
+};
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+RA3UI::RA3UI(RA3Lua &lua) :
+	m_lua(&lua),
+	m_player(new RA3AptPlayer),
+	m_uiRef(LUA_NOREF),
+	m_lastTime(0),
+	m_translator(0),
+	m_failures(0)
+{
+	lua.setOpenHook(&RA3UI::opened, this);
+	if (lua.isOpen())
+		bind();
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3UI::~RA3UI()
+{
+	m_lua->setOpenHook(nullptr, nullptr);
+	if (lua_State *L = m_lua->state())
+	{
+		if (m_uiRef != LUA_NOREF)
+			luaL_unref(L, LUA_REGISTRYINDEX, m_uiRef);
+		lua_pushnil(L);
+		lua_rawsetp(L, LUA_REGISTRYINDEX, &k_self);
+	}
+	m_uiRef = LUA_NOREF;
+	m_player.reset();
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3UI *RA3UI::of(lua_State *L)
+{
+	lua_rawgetp(L, LUA_REGISTRYINDEX, &k_self);
+	RA3UI *ui = static_cast<RA3UI *>(lua_touserdata(L, -1));
+	lua_pop(L, 1);
+	if (!ui || !ui->m_player)
+		luaL_error(L, "the interface is not there");
+	return ui;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::ready() const
+{
+	return m_uiRef != LUA_NOREF && m_lua->isOpen();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UI::opened(RA3Lua &lua, void *self)
+{
+	RA3UI *ui = static_cast<RA3UI *>(self);
+	ui->m_uiRef = LUA_NOREF;	// (the old state's is gone)
+	ui->m_failures = 0;
+	if (ui->m_player)
+		ui->m_player->hideAll();	// (the scripts run again and show what they show)
+	ui->bind();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UI::bind()
+{
+	lua_State *L = m_lua->state();
+	if (!L)
+		return;
+	lua_pushlightuserdata(L, this);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &k_self);
+	// the objects' userdata, while Lua holds them
+	lua_newtable(L);
+	lua_newtable(L);
+	lua_pushliteral(L, "v");
+	lua_setfield(L, -2, "__mode");
+	lua_setmetatable(L, -2);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &k_proxies);
+	// their methods (ui.lua adds its own: on, off)
+	lua_newtable(L);
+	luaL_setfuncs(L, OBJECT_METHODS, 0);
+	lua_pushvalue(L, -1);
+	lua_rawsetp(L, LUA_REGISTRYINDEX, &k_methods);
+	luaL_newmetatable(L, OBJECT_META);
+	lua_pushcfunction(L, objectIndex);
+	lua_setfield(L, -2, "__index");
+	lua_pushcfunction(L, objectNewIndex);
+	lua_setfield(L, -2, "__newindex");
+	lua_pushcfunction(L, objectEq);
+	lua_setfield(L, -2, "__eq");
+	lua_pushcfunction(L, objectToString);
+	lua_setfield(L, -2, "__tostring");
+	lua_pushliteral(L, "apt object");
+	lua_setfield(L, -2, "__name");
+	lua_pop(L, 1);
+	// apt
+	lua_newtable(L);
+	luaL_setfuncs(L, APT_FUNCTIONS, 0);
+	lua_insert(L, -2);
+	lua_setfield(L, -2, "methods");
+	lua_setglobal(L, "apt");
+	// ui (Data\Lua\ui.lua)
+	lua_getglobal(L, "require");
+	lua_pushliteral(L, "ui");
+	if (m_lua->protectedCall(1, 1))
+	{
+		if (lua_istable(L, -1))
+			m_uiRef = luaL_ref(L, LUA_REGISTRYINDEX);
+		else
+			lua_pop(L, 1);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::callUi(const char *function, Int nargs, Int nresults)
+{
+	lua_State *L = m_lua->state();
+	if (!L || m_uiRef == LUA_NOREF)
+	{
+		if (L)
+			lua_pop(L, nargs);
+		return FALSE;
+	}
+	// ui.a.b: the function under the arguments
+	lua_rawgeti(L, LUA_REGISTRYINDEX, m_uiRef);
+	const std::string path(function);
+	for (size_t s = 0; s <= path.size();)
+	{
+		size_t e = path.find('.', s);
+		if (e == std::string::npos)
+			e = path.size();
+		if (lua_type(L, -1) == LUA_TTABLE)
+			lua_getfield(L, -1, path.substr(s, e - s).c_str());
+		else
+			lua_pushnil(L);
+		lua_remove(L, -2);
+		s = e + 1;
+	}
+	if (!lua_isfunction(L, -1))
+	{
+		lua_pop(L, 1 + nargs);
+		return FALSE;
+	}
+	lua_insert(L, -1 - nargs);
+	return m_lua->protectedCall(nargs, nresults);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UI::update(UnsignedInt width, UnsignedInt height)
+{
+	m_player->setViewport(width, height);
+	const UnsignedInt now = timeGetTime();
+	const double ms = m_lastTime ? static_cast<double>(now - m_lastTime) : 0.0;
+	m_lastTime = now;
+	if (ready() && m_failures < 10)
+	{
+		lua_State *L = m_lua->state();
+		lua_pushnumber(L, ms);
+		if (callUi("update", 1, 0))
+		{
+			m_failures = 0;
+			return;
+		}
+		if (++m_failures == 10)
+			say("%s", "ui.update keeps failing: the scripts' updates stop (the screens still play)");
+	}
+	m_player->update(ms);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::mouseMove(Int x, Int y)
+{
+	lua_State *L = m_lua->state();
+	if (!ready())
+		return m_player->mouseMove(x, y);
+	lua_pushinteger(L, x);
+	lua_pushinteger(L, y);
+	if (!callUi("input.move", 2, 1))
+		return FALSE;
+	const Bool used = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+	return used;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::mouseButton(Bool down)
+{
+	lua_State *L = m_lua->state();
+	if (!ready())
+		return m_player->mouseButton(down != FALSE);
+	if (!callUi(down ? "input.press" : "input.release", 0, 1))
+		return FALSE;
+	const Bool used = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+	return used;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::mouseWheel(Int notches)
+{
+	lua_State *L = m_lua->state();
+	if (!ready())
+		return m_player->mouseWheel(notches);
+	lua_pushinteger(L, notches);
+	if (!callUi("input.wheel", 1, 1))
+		return FALSE;
+	const Bool used = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+	return used;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::key(Int key, Int state)
+{
+	lua_State *L = m_lua->state();
+	if (!ready())
+		return FALSE;
+	// the key's name: KEY_ESC -> "ESC"
+	const char *name = nullptr;
+	for (const LookupListRec *k = KeyNames; k->name; ++k)
+		if (k->value == key)
+		{
+			name = k->name;
+			break;
+		}
+	char unknown[16];
+	if (!name)
+	{
+		snprintf(unknown, sizeof(unknown), "KEY_%d", key);
+		name = unknown;
+	}
+	if (strncmp(name, "KEY_", 4) == 0)
+		name += 4;
+	lua_pushstring(L, name);
+	lua_pushboolean(L, (state & KEY_STATE_DOWN) != 0);
+	lua_pushboolean(L, (state & KEY_STATE_AUTOREPEAT) != 0);
+	if (!callUi("input.key", 3, 1))
+		return FALSE;
+	const Bool used = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+	return used;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UI::start()
+{
+	// -ra3apt <screen>[@<frame or label>][,...]
+	const std::string list = TheGlobalData->m_ra3Apt.str();
+	for (size_t s = 0; s <= list.size();)
+	{
+		size_t e = list.find(',', s);
+		if (e == std::string::npos)
+			e = list.size();
+		const std::string one = list.substr(s, e - s);
+		s = e + 1;
+		if (one.empty())
+			continue;
+		const size_t at = one.find('@');
+		const std::string file = one.substr(0, at);
+		Bool shown = FALSE;
+		if (ready())
+		{
+			lua_pushstring(m_lua->state(), file.c_str());
+			if (callUi("show", 1, 1))
+			{
+				shown = !lua_isnil(m_lua->state(), -1);
+				lua_pop(m_lua->state(), 1);
+			}
+		}
+		else
+			shown = m_player->show(file.c_str());
+		if (!shown)
+		{
+			say("cannot show %s", (file + ": " + m_player->lastError()).c_str());
+			continue;
+		}
+		say("showing %s", file.c_str());
+		if (at != std::string::npos)
+		{
+			const std::string where = one.substr(at + 1);
+			RA3AptClip *root = m_player->root(file.c_str());
+			const bool ok = root && !where.empty() && where.find_first_not_of("0123456789") == std::string::npos
+				? root->gotoFrame(static_cast<uint32_t>(atoi(where.c_str())))
+				: root && root->gotoLabel(where.c_str());
+			if (!ok)
+				say("no frame %s", where.c_str());
+		}
+	}
+	// -ra3ui <script>
+	if (TheGlobalData->m_ra3UI.isNotEmpty())
+	{
+		if (m_lua->runScript(TheGlobalData->m_ra3UI.str()))
+			say("ran %s", TheGlobalData->m_ra3UI.str());
+		else
+			say("%s failed", TheGlobalData->m_ra3UI.str());
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3UI *RA3UI::instance()
+{
+	if (g_instance || g_tried)
+		return g_instance.get();
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !TheSageAssetManager)
+		return nullptr;
+	if (TheGlobalData->m_ra3Apt.isEmpty() && TheGlobalData->m_ra3UI.isEmpty())
+		return nullptr;
+	g_tried = true;
+	std::unique_ptr<RA3Lua> lua(new RA3Lua);
+	if (!lua->open())
+		say("%s", "no Lua state: the screens are shown without their scripts");
+	RA3UI *ui = new RA3UI(*lua);
+	ui->m_ownLua = std::move(lua);
+	g_instance.reset(ui);
+	if (TheMessageStream)
+		ui->m_translator = TheMessageStream->attachTranslator(new RA3UITranslator, 5);
+	ui->start();
+	return ui;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3UI::shutdown()
+{
+	g_tried = true;
+	if (!g_instance)
+		return;
+	if (g_instance->m_translator && TheMessageStream)
+		TheMessageStream->removeTranslator(g_instance->m_translator);
+	g_instance.reset();
+}

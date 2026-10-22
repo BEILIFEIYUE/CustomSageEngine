@@ -92,7 +92,12 @@ public:
 	void setMemoryLimit(size_t bytes) { m_memoryLimit = bytes; }
 	size_t memoryUsed() const { return m_memoryUsed; }
 
-	/// -ra3luatest: runs the scripts' self-tests and the runtime's checks; returns the failures
+	/// what binds itself to the state (GameClient/RA3UI.h) is called each time the state is opened (open, reload)
+	typedef void (*OpenHook)(RA3Lua &lua, void *context);
+	void setOpenHook(OpenHook hook, void *context) { m_openHook = hook; m_openContext = context; }
+
+	/// -ra3luatest: runs the scripts' self-tests and the runtime's checks; returns the failures. Each test script
+	/// has the interface's module (GameClient/RA3UI.h) with a player of its own.
 	static Int runSelfTests();
 
 private:
@@ -127,4 +132,6 @@ private:
 	size_t m_memoryLimit;
 	size_t m_memoryUsed;
 	Bool m_quiet;							///< errors are counted, not logged (the self-tests' expected ones)
+	OpenHook m_openHook;
+	void *m_openContext;
 };

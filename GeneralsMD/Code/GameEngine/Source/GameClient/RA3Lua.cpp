@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3Lua.h"
+#include "GameClient/RA3UI.h"
 
 #include "Common/FileSystem.h"
 #include "Common/file.h"
@@ -107,7 +108,9 @@ RA3Lua::RA3Lua() :
 	m_callDepth(0),
 	m_memoryLimit(DEFAULT_MEMORY_LIMIT),
 	m_memoryUsed(0),
-	m_quiet(FALSE)
+	m_quiet(FALSE),
+	m_openHook(nullptr),
+	m_openContext(nullptr)
 {
 }
 
@@ -328,6 +331,8 @@ Bool RA3Lua::open()
 		close();
 		return FALSE;
 	}
+	if (m_openHook)
+		m_openHook(*this, m_openContext);
 	return TRUE;
 }
 
@@ -572,7 +577,9 @@ Int RA3Lua::runSelfTests()
 		RA3Lua lua;
 		Int filePassed = 0;
 		Int fileFailed = 0;
-		if (lua.open() && lua.runScript(name.c_str()))
+		const Bool opened = lua.open();
+		RA3UI ui(lua);	// (the interface's module, with a player of its own)
+		if (opened && lua.runScript(name.c_str()))
 		{
 			lua_State *L = lua.state();
 			lua_getglobal(L, "require");

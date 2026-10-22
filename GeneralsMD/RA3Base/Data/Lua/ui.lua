@@ -1,0 +1,325 @@
+-- ui.lua -- OpenCNC (R7.4): Red Alert 3's interface as the scripts use it.
+--
+-- Built on `apt`, the native module (GameClient/RA3UI.cpp). The game calls ui.update each frame and gives the mouse
+-- and the keyboard to ui.input; what ui.input takes does not reach the game.
+--
+-- Screens (data\aptui\<name>.manifest):
+--   ui.show(name [, args [, controller]]) -> screen   shows a screen above the others (a screen shown again starts
+--                                                      afresh). controller: a table with any of onShow(screen, args),
+--                                                      onHide(screen), onUpdate(screen, ms), onKey(screen, key, down,
+--                                                      repeated) (true: the key is taken); without one, the module
+--                                                      Data/Lua/screens/<name>.lua when there is one. nil, why: none.
+--   ui.hide(name)                       ui.screen(name) -> screen or nil      ui.screens() -> names, bottom to top
+--   ui.push(name [, args [, controller]])   the stack: the screen on top of it is hidden, this one shown
+--   ui.pop() -> name                         ... the top one hidden, the one under it shown again (afresh)
+--   ui.viewport([width, height]) -> width, height    the window, in pixels
+--
+-- Objects (a screen is its root object): fields name, kind ("movieclip", "shape", "button", "text", ...), depth,
+-- parent, screen, x, y, scaleX, scaleY (1 = 100%), rotation (degrees), alpha (0..1), visible, enabled (mouse), text
+-- (text fields), frame (from 1), frames, label, playing, dynamic, id, alive. x .. alpha, visible, enabled, text and
+-- name can be set; once a script has moved or faded an object, its timeline no longer does.
+--   obj:child(name)  obj:find("a.b.c")  obj:children()  obj:gotoAndStop(frame or label)  obj:gotoAndPlay(...)
+--   obj:play()  obj:stop()  obj:attach(exportName [, instanceName [, depth]]) -> object (exportName: one of the
+--   screen's exports or imports, or "<screen>:<export>")  obj:remove() (only what attach made)  obj:hitTest(x, y)
+--   obj:bounds() -> x0, y0, x1, y1 (window pixels)
+--   obj:on(event, fn)  obj:off(event)   events: "enter", "leave", "press", "click", "releaseOutside" (fn(obj)),
+--   "wheel" (fn(obj, notches)), "frame" (fn(obj, frame): its timeline entered a frame), "gone" (fn(id)).
+--   A movie clip listened to for the mouse (enter .. releaseOutside) takes the mouse for all that is in it, as in
+--   Flash; buttons always do. The wheel goes to the innermost movie clip under the mouse that listens to it.
+--
+-- Time: ui.after(ms, fn) -> id    ui.every(ms, fn) -> id    ui.cancel(id)    ui.time() -> ms
+-- Strings and sounds: ui.string("$Key" or "Category:Key") -> text or nil    ui.sound(name) -> whether it played
+-- ui.quit(): the game ends (as the main menu's quit button does)
+-- Input (the game's, or a script's own clicks): ui.input.move(x, y)  ui.input.press()  ui.input.release()
+--   ui.input.click(x, y)  ui.input.wheel(notches)  ui.input.key(name, down [, repeated]) -> whether the interface
+--   took it; ui.hover() -> the object under the mouse
+
+local apt = apt
+local ui = {}
+
+local controllers = {}	-- [lower-case screen name] = { controller =, args =, screen = }
+local stack = {}		-- ui.push / ui.pop: { name =, args =, controller = }
+local handlers = {}		-- [object id] = { [event] = fn }
+local timers = {}		-- [id] = { due =, every =, fn = }
+local nextTimer = 1
+local now = 0
+
+local function call(fn, ...)
+	return apt.call(fn, ...)
+end
+
+-- the events the player has queued, to their handlers (what the handlers do can queue more)
+local function dispatch()
+	for _ = 1, 64 do
+		local events = apt.poll()
+		if not events then
+			return
+		end
+		for _, e in ipairs(events) do
+			local h = handlers[e.id]
+			if h then
+				if e.event == "gone" then
+					handlers[e.id] = nil
+					if h.gone then
+						call(h.gone, e.id)
+					end
+				elseif h[e.event] and e.object then
+					call(h[e.event], e.object, e.arg)
+				end
+			end
+		end
+	end
+end
+
+-- --- objects ---------------------------------------------------------------------------------------
+
+local methods = apt.methods
+
+function methods.on(obj, event, fn)
+	if type(fn) ~= "function" then
+		error("ui: obj:on(" .. tostring(event) .. ", fn) needs a function", 2)
+	end
+	obj:listen(event, true)
+	local h = handlers[obj.id]
+	if not h then
+		h = {}
+		handlers[obj.id] = h
+	end
+	h[event] = fn
+	return obj
+end
+
+function methods.off(obj, event)
+	local h = handlers[obj.id]
+	if h then
+		h[event] = nil
+		if next(h) == nil then
+			handlers[obj.id] = nil
+		end
+	end
+	if obj.alive then
+		obj:listen(event, false)
+	end
+	return obj
+end
+
+-- --- screens ---------------------------------------------------------------------------------------
+
+local function controllerOf(name, controller)
+	if controller then
+		return controller
+	end
+	local module = "screens/" .. string.lower(name)
+	if apt.hasScript(module) then
+		local ok, c = call(require, "screens." .. string.lower(name))
+		if ok and type(c) == "table" then
+			return c
+		end
+	end
+	return nil
+end
+
+function ui.show(name, args, controller)
+	ui.hide(name)
+	local screen, why = apt.show(name)
+	if not screen then
+		return nil, why
+	end
+	local c = controllerOf(name, controller)
+	controllers[string.lower(name)] = { controller = c, args = args, screen = screen }
+	if c and c.onShow then
+		call(c.onShow, screen, args)
+	end
+	dispatch()
+	return screen
+end
+
+function ui.hide(name)
+	local key = string.lower(name)
+	local shown = controllers[key]
+	controllers[key] = nil
+	if shown and shown.controller and shown.controller.onHide and shown.screen.alive then
+		call(shown.controller.onHide, shown.screen)
+	end
+	apt.hide(name)
+	dispatch()
+end
+
+function ui.screen(name)
+	return apt.root(name)
+end
+
+function ui.screens()
+	return apt.shown()
+end
+
+function ui.push(name, args, controller)
+	local top = stack[#stack]
+	if top then
+		ui.hide(top.name)
+	end
+	stack[#stack + 1] = { name = name, args = args, controller = controller }
+	return ui.show(name, args, controller)
+end
+
+function ui.pop()
+	local top = table.remove(stack)
+	if not top then
+		return nil
+	end
+	ui.hide(top.name)
+	local under = stack[#stack]
+	if under then
+		ui.show(under.name, under.args, under.controller)
+	end
+	return top.name
+end
+
+function ui.viewport(width, height)
+	return apt.viewport(width, height)
+end
+
+-- --- time ------------------------------------------------------------------------------------------
+
+function ui.time()
+	return now
+end
+
+local function addTimer(ms, every, fn)
+	if type(fn) ~= "function" then
+		error("ui: a timer needs a function", 3)
+	end
+	local id = nextTimer
+	nextTimer = nextTimer + 1
+	timers[id] = { due = now + ms, every = every and math.max(ms, 1) or nil, fn = fn }
+	return id
+end
+
+function ui.after(ms, fn)
+	return addTimer(ms, false, fn)
+end
+
+function ui.every(ms, fn)
+	return addTimer(ms, true, fn)
+end
+
+function ui.cancel(id)
+	timers[id] = nil
+end
+
+-- a frame: ms since the last one
+function ui.update(ms)
+	ms = ms or 0
+	now = now + ms
+	apt.advance(ms)
+	dispatch()
+	-- the timers due, earliest first (each at most once a frame)
+	local due = {}
+	for id, t in pairs(timers) do
+		if t.due <= now then
+			due[#due + 1] = id
+		end
+	end
+	table.sort(due, function(a, b)
+		if timers[a].due ~= timers[b].due then
+			return timers[a].due < timers[b].due
+		end
+		return a < b
+	end)
+	for _, id in ipairs(due) do
+		local t = timers[id]
+		if t then
+			if t.every then
+				t.due = t.due + t.every
+				if t.due <= now then
+					t.due = now + t.every
+				end
+			else
+				timers[id] = nil
+			end
+			call(t.fn)
+		end
+	end
+	-- the screens' controllers
+	for _, name in ipairs(apt.shown()) do
+		local shown = controllers[string.lower(name)]
+		if shown and shown.controller and shown.controller.onUpdate then
+			call(shown.controller.onUpdate, shown.screen, ms)
+		end
+	end
+	dispatch()
+end
+
+-- --- strings, sounds -------------------------------------------------------------------------------
+
+function ui.string(key)
+	return apt.string(key)
+end
+
+function ui.sound(name)
+	return apt.sound(name)
+end
+
+-- --- input -----------------------------------------------------------------------------------------
+
+ui.input = {}
+
+function ui.input.move(x, y)
+	local used = apt.mouse(x, y)
+	dispatch()
+	return used
+end
+
+function ui.input.press()
+	local used = apt.button(true)
+	dispatch()
+	return used
+end
+
+function ui.input.release()
+	local used = apt.button(false)
+	dispatch()
+	return used
+end
+
+function ui.input.click(x, y)
+	if x and y then
+		ui.input.move(x, y)
+	end
+	local a = ui.input.press()
+	local b = ui.input.release()
+	return a or b
+end
+
+function ui.input.wheel(notches)
+	local used = apt.wheel(notches)
+	dispatch()
+	return used
+end
+
+-- a key (its name: "ESC", "ENTER", "A", "F1", "UP", ...) to the screens' controllers, top first
+function ui.input.key(name, down, repeated)
+	local shown = apt.shown()
+	for i = #shown, 1, -1 do
+		local s = controllers[string.lower(shown[i])]
+		if s and s.controller and s.controller.onKey then
+			local ok, taken = call(s.controller.onKey, s.screen, name, down, repeated or false)
+			if ok and taken then
+				dispatch()
+				return true
+			end
+		end
+	end
+	dispatch()
+	return false
+end
+
+function ui.hover()
+	return apt.hover()
+end
+
+function ui.quit()
+	apt.quit()
+end
+
+return ui

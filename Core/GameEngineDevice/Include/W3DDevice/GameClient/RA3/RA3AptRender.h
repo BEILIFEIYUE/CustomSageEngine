@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AptRender.h -- OpenCNC (Red Alert 3, R7.3): draws Red Alert 3's interface movies (GameClient/RA3Apt.h) with the
+// RA3AptRender.h -- OpenCNC (Red Alert 3, R7.3, R7.4): draws Red Alert 3's interface movies (GameClient/RA3Apt.h) with the
 // Vulkan backend's fixed-function draws, in the window's pixels over the scene: triangles with the colour of their
 // vertices times the screen's atlas, masks in the stencil buffer, text with the engine's fonts.
 // ---------------------------------------------------------------------------
@@ -27,6 +27,7 @@
 class RA3AptRender
 {
 public:
-	/// the screens shown (and, the first time, those of -ra3apt); call after the scene, before the mouse
+	/// a frame of the interface (GameClient/RA3UI.h: its time, its scripts), then its screens; call after the scene,
+	/// before the mouse
 	static void draw(unsigned screenWidth, unsigned screenHeight);
 };

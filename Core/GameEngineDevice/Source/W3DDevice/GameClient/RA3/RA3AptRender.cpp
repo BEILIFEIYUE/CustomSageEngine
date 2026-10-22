@@ -30,6 +30,7 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/RA3Apt.h"
+#include "GameClient/RA3UI.h"
 #include "gfxprogram.h"
 #include "gfxtypes.h"
 
@@ -330,50 +331,6 @@ private:
 };
 
 Canvas g_canvas;
-bool g_started = false;
-
-void say(const char *fmt, const char *arg)
-{
-	DEBUG_LOG((fmt, arg));
-	fprintf(stderr, "[ra3apt] ");
-	fprintf(stderr, fmt, arg);
-	fprintf(stderr, "\n");
-	fflush(stderr);
-}
-
-/// -ra3apt <screen>[@<frame or label>][,...]
-void start(RA3AptPlayer &player)
-{
-	const std::string list = TheGlobalData->m_ra3Apt.str();
-	for (size_t s = 0; s <= list.size();)
-	{
-		size_t e = list.find(',', s);
-		if (e == std::string::npos)
-			e = list.size();
-		const std::string one = list.substr(s, e - s);
-		s = e + 1;
-		if (one.empty())
-			continue;
-		const size_t at = one.find('@');
-		const std::string file = one.substr(0, at);
-		if (!player.show(file.c_str()))
-		{
-			say("cannot show %s", (file + ": " + player.lastError()).c_str());
-			continue;
-		}
-		say("showing %s", file.c_str());
-		if (at != std::string::npos)
-		{
-			const std::string where = one.substr(at + 1);
-			RA3AptClip *root = player.root(file.c_str());
-			const bool ok = !where.empty() && where.find_first_not_of("0123456789") == std::string::npos
-				? root->gotoFrame(static_cast<uint32_t>(atoi(where.c_str())))
-				: root->gotoLabel(where.c_str());
-			if (!ok)
-				say("no frame %s", where.c_str());
-		}
-	}
-}
 
 } // namespace
 
@@ -381,19 +338,14 @@ void RA3AptRender::draw(unsigned screenWidth, unsigned screenHeight)
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only)
 		return;
-	if (!g_started && TheGlobalData->m_ra3Apt.isEmpty())
+	RA3UI *ui = RA3UI::instance();
+	if (!ui)
 		return;
-	RA3AptPlayer *player = RA3AptPlayer::instance();
-	if (!player)
-		return;
-	if (!g_started)
-	{
-		g_started = true;
-		start(*player);
-	}
-	if (player->empty() || !VK8_IsReady())
+	ui->update(screenWidth, screenHeight);
+	RA3AptPlayer &player = ui->player();
+	if (player.empty() || !VK8_IsReady())
 		return;
 	g_canvas.begin(screenWidth, screenHeight);
-	player->draw(g_canvas, screenWidth, screenHeight);
+	player.draw(g_canvas, screenWidth, screenHeight);
 	g_canvas.end();
 }

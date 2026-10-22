@@ -17,13 +17,25 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Apt.h -- OpenCNC (Red Alert 3, R7.3): Red Alert 3's interface movies, played and drawn.
+// RA3Apt.h -- OpenCNC (Red Alert 3, R7.3, R7.4): Red Alert 3's interface movies, played and drawn.
 //
 // A screen (Common/SageApt.h) shown here is played as Flash plays a movie: each movie clip placed on a timeline gets a
 // timeline of its own (RA3AptClip) that runs at the movie's frame rate; a frame's placements and removals change its
 // display list (SWF's PlaceObject2 / RemoveObject2). The movies' ActionScript is not run: of a frame's code only what
 // it does to its timeline unconditionally is followed (stop(), play(), gotoAndStop / gotoAndPlay with a constant,
-// Sage::Apt::frameControls); the rest is Lua's (R7.4).
+// Sage::Apt::frameControls); the rest is done by the Lua scripts (GameClient/RA3UI.h), through what this player gives
+// them (R7.4):
+//
+// - Objects: each thing on a display list (RA3AptObject) has an id while it is there (object(id)); a screen's root is
+//   one too. Scripts change their position, scale, rotation, alpha, visibility and text; once a script has moved or
+//   coloured an object, the timeline no longer does (as in Flash). attach() puts an exported movie clip on a clip's
+//   display list ("attachMovie"); such objects stay when the timeline jumps, and only they can be removed again.
+// - Mouse: mouseMove / mouseButton / mouseWheel find what is under the mouse (window pixels) as Flash does: the
+//   topmost button, or movie clip that a script listens to for mouse events (then what is inside it gets none), inside
+//   the masks over it; what is drawn but listens to nothing does not stop the mouse. The events (enter, leave, press,
+//   click, release outside, wheel) are queued with the frames entered by the clips listened to, and taken by poll().
+//   Buttons show their over and down records by themselves; a movie clip listened to goes to its "_up", "_over" and
+//   "_down" frames when it has them.
 //
 // Drawing goes through RA3AptCanvas, which the device implements (W3DDevice/GameClient/RA3/RA3AptRender.cpp): the
 // shapes' triangles (solid, or textured from the screen's atlases) and lines, transformed and coloured down the
@@ -36,8 +48,8 @@
 //   -ra3apt <screen>[@<frame or label>][,<screen>...]   shows screens (tests); @: the root timeline goes there and stops
 //   RA3_APT_DUMP=<n>   when drawing the n-th time, writes what is drawn, one line each, to stderr ("[ra3apt] ...")
 //   RA3_APT_HIDE=<name>[,<name>...]   instances with these names are not drawn (tests: what the scripts would hide)
-//   RA3_APT_STEP=1     the timelines go one frame on each time they are drawn (not by the time; tests: the dump is then
-//                      what tools/sage/apt.py layout gets, playing the same screens n - 1 frames)
+//   RA3_APT_STEP=1     the timelines go one frame on each update but the first (not by the time; tests: the dump is
+//                      then what tools/sage/apt.py layout gets, playing the same screens n - 1 frames)
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -49,6 +61,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class RA3AptPlayer;
@@ -80,9 +93,32 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
+/// what scripts listen to (RA3AptObject::events) and are told (RA3AptPlayer::poll)
+enum RA3AptEventKind
+{
+	APT_EVENT_ENTER = 1,			///< the mouse came over it
+	APT_EVENT_LEAVE = 2,			///< the mouse left it
+	APT_EVENT_PRESS = 4,			///< the left button went down over it
+	APT_EVENT_CLICK = 8,			///< ... and up again over it
+	APT_EVENT_RELEASE_OUTSIDE = 16,	///< ... and up again elsewhere
+	APT_EVENT_WHEEL = 32,			///< the wheel turned over it (arg: notches, away from the user positive)
+	APT_EVENT_FRAME = 64,			///< its timeline entered a frame (arg: the frame, from 0)
+	APT_EVENT_GONE = 128,			///< it is no longer on a display list (only for objects listened to)
+
+	APT_MOUSE_TARGET = APT_EVENT_ENTER | APT_EVENT_LEAVE | APT_EVENT_PRESS | APT_EVENT_CLICK | APT_EVENT_RELEASE_OUTSIDE,
+};
+
+struct RA3AptEvent
+{
+	uint32_t object = 0;			///< its id
+	uint32_t kind = 0;				///< RA3AptEventKind
+	int32_t arg = 0;
+};
+
+//-------------------------------------------------------------------------------------------------
 class RA3AptClip;
 
-/// what is at a depth of a timeline's display list
+/// what is at a depth of a timeline's display list (or a screen's root). Moves keep its id pointing at it.
 struct RA3AptObject
 {
 	const Sage::Apt::Screen *screen = nullptr;	///< whose character it is (an imported one: the screen exporting it)
@@ -99,7 +135,27 @@ struct RA3AptObject
 	bool textSet = false;						///< an edit text: text replaces its initial text
 	UnicodeString text;
 
+	// (R7.4) what scripts see of it
+	uint32_t id = 0;							///< while it is on a display list (RA3AptPlayer::object)
+	RA3AptPlayer *player = nullptr;
+	RA3AptClip *parent = nullptr;				///< the timeline it is on (nullptr: a screen's root)
+	int32_t depth = 0;
+	bool dynamic = false;						///< put there by a script (attach): the timeline leaves it
+	bool scripted = false;						///< a script moved or coloured it: the timeline does not any more
+	bool enabled = true;						///< gets mouse events
+	uint32_t events = 0;						///< what scripts listen to (RA3AptEventKind)
+
+	RA3AptObject() = default;
+	RA3AptObject(RA3AptObject &&o) noexcept;
+	RA3AptObject &operator=(RA3AptObject &&o) noexcept;
+	RA3AptObject(const RA3AptObject &) = delete;
+	RA3AptObject &operator=(const RA3AptObject &) = delete;
+	~RA3AptObject();
+
 	const Sage::Apt::Character *character_() const;
+
+private:
+	void take(RA3AptObject &o);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -121,19 +177,36 @@ public:
 	uint32_t frameCount() const { return m_sprite ? static_cast<uint32_t>(m_sprite->frames.size()) : 0; }
 	bool playing() const { return m_playing; }
 	const Sage::Apt::Screen *screen() const { return m_screen; }
+	const Sage::Apt::Character *sprite() const { return m_sprite; }
 	const std::map<int32_t, RA3AptObject> &objects() const { return m_objects; }
 	std::map<int32_t, RA3AptObject> &objects() { return m_objects; }
 	/// the object of a direct child with this instance name (case-insensitive), nullptr if none
 	RA3AptObject *find(const char *name);
+	/// the label of the current frame ("" if none)
+	std::string label() const;
+
+	/// whose timeline it is (an object's id; a button's record clips: the button's)
+	uint32_t owner() const { return m_owner; }
+	void setOwner(uint32_t id);
+	/// a button's record clip: the record's matrix (between the button and the clip)
+	const Sage::Apt::Matrix &ownerMatrix() const { return m_ownerMatrix; }
+	void setOwnerMatrix(const Sage::Apt::Matrix &m) { m_ownerMatrix = m; }
+
+	/// puts a character at a depth for a script (replacing what is there); nullptr if it cannot be placed
+	RA3AptObject *placeDynamic(const Sage::Apt::Screen *screen, uint32_t character, const std::string &name, int32_t depth);
 
 private:
 	/// a frame's placements and removals on a display list (reuse: objects of the list before a jump, whose
 	/// timelines go on when the same character is placed at the same depth)
 	void apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, std::map<int32_t, RA3AptObject> *reuse);
+	/// an object put at a depth of the list: its timelines, its id
+	RA3AptObject &settle(std::map<int32_t, RA3AptObject> &list, int32_t depth, RA3AptObject &&o);
 	/// jumps to a frame (its display list built again from the first frame) without running its code
 	void jump(uint32_t frame);
 	/// the frame's timeline controls, then those of the frames they go to
 	void runControls(uint32_t frame);
+	/// tells the scripts listening that a frame was entered
+	void entered();
 
 	RA3AptPlayer &m_player;
 	const Sage::Apt::Screen *m_screen;
@@ -141,6 +214,8 @@ private:
 	std::map<int32_t, RA3AptObject> m_objects;	///< by depth
 	uint32_t m_frame = 0;
 	bool m_playing = true;
+	uint32_t m_owner = 0;
+	Sage::Apt::Matrix m_ownerMatrix;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -156,12 +231,23 @@ public:
 	bool show(const char *file);
 	/// stops showing it
 	void hide(const char *file);
+	void hideAll();
 	/// the root timeline of a screen shown (nullptr if it is not)
 	RA3AptClip *root(const char *file);
+	/// its root object
+	RA3AptObject *rootObject(const char *file);
+	/// the screens shown, bottom to top
+	std::vector<std::string> shown() const;
 	bool empty() const { return m_shown.empty(); }
 
-	/// advances the timelines by the real time since the last call (at most a few frames) and draws the screens
-	/// shown into a window of this size
+	/// the window the screens are in (pixels; draw sets it too)
+	void setViewport(unsigned width, unsigned height);
+	unsigned width() const { return m_width; }
+	unsigned height() const { return m_height; }
+
+	/// advances the timelines by this much time (at most a few frames; RA3_APT_STEP: a frame each call but the first)
+	void update(double ms);
+	/// draws the screens shown into a window of this size
 	void draw(RA3AptCanvas &canvas, unsigned width, unsigned height);
 
 	/// the character a placement names: an imported one where it really is; false if it cannot be found
@@ -170,18 +256,56 @@ public:
 	/// a new timeline for a placed movie clip (at its first frame)
 	std::unique_ptr<RA3AptClip> newClip(const Sage::Apt::Screen *screen, uint32_t character);
 
-	const std::string &lastError() const { return m_lastError; }
+	// --- (R7.4) for the scripts ---
+	/// the object with this id, nullptr if it is gone
+	RA3AptObject *object(uint32_t id);
+	/// the screen shown that an object is in ("" if none)
+	std::string screenOf(const RA3AptObject &o);
+	/// puts a movie clip exported under this name ("<screen>:<name>": exported by that screen; else by the parent's
+	/// screen, or imported by it) on the display list of a movie clip; depth < 0: above everything on it (and at
+	/// least 16384, above what the timeline places)
+	RA3AptObject *attach(RA3AptObject &parent, const char *exportName, const char *instanceName, int32_t depth,
+	                     std::string &error);
+	/// takes an object that a script put there off its display list; false for one of the timeline's
+	bool remove(RA3AptObject &o);
+	/// an object's coordinates to the window's
+	Sage::Apt::Matrix worldMatrix(const RA3AptObject &o);
+	/// the rectangle (window pixels) around what an object draws; false if it draws nothing
+	bool bounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1);
+	/// whether a point of the window is inside what an object draws
+	bool hitTest(const RA3AptObject &o, float x, float y);
+	/// a script changes what it listens to
+	void listen(RA3AptObject &o, uint32_t kinds, bool on);
+	/// an edit text's text: what a script set, else its initial text ("$KEY": the game's string); style: 1 when it is
+	/// drawn outlined or with a shadow
+	UnicodeString text(const RA3AptObject &o, unsigned *style = nullptr) const;
 
-	/// the player of the game's interface (made when first asked for, in Red Alert 3 mode); nullptr without
-	/// Red Alert 3's data
-	static RA3AptPlayer *instance();
+	/// the mouse moved (window pixels); true if it is over the interface (what is drawn) or a button is held on it
+	bool mouseMove(int x, int y);
+	/// the left button went down or up; true if the interface takes it
+	bool mouseButton(bool down);
+	/// the wheel turned (notches); true if the interface takes it
+	bool mouseWheel(int notches);
+	/// what the mouse is over (an object's id, 0 if none) and what the left button is held on
+	uint32_t hover() const { return m_hover; }
+	uint32_t pressed() const { return m_pressed; }
+	/// the events since the last call
+	std::vector<RA3AptEvent> poll();
+	void queue(uint32_t object, uint32_t kind, int32_t arg = 0);
+
+	/// (RA3AptObject) ids
+	void registerObject(RA3AptObject &o);
+	void unregisterObject(RA3AptObject &o);
+	void movedObject(RA3AptObject &o);
+
+	const std::string &lastError() const { return m_lastError; }
 
 private:
 	struct Shown
 	{
 		std::string file;
 		const Sage::Apt::Screen *screen = nullptr;
-		std::unique_ptr<RA3AptClip> root;
+		RA3AptObject root;
 		double pendingMs = 0;	///< time not advanced yet
 	};
 	struct Mask
@@ -189,6 +313,17 @@ private:
 		int32_t clipDepth = 0;
 		std::vector<RA3AptCanvas::Vertex> triangles;
 	};
+	/// what is under a point
+	struct Hit
+	{
+		uint32_t target = 0;		///< the mouse target (a button, a movie clip listened to)
+		uint32_t wheel = 0;			///< the innermost movie clip listening to the wheel
+		bool wheelSettled = false;
+		bool content = false;		///< something drawn
+	};
+
+	Sage::Apt::Matrix stageMatrix(const Shown &s) const;
+	bool hidden(const RA3AptObject &o) const;
 
 	void drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);
@@ -203,15 +338,38 @@ private:
 	/// the texture an image character of a screen is in, nullptr if none
 	const Sage::Asset *imageTexture(const Sage::Apt::Screen *screen, uint32_t image);
 
+	/// the mouse: what is under a point of the window
+	Hit hitAt(float x, float y);
+	bool hitClip(const RA3AptClip &clip, const Sage::Apt::Matrix &m, float x, float y, Hit &hit, int nesting);
+	/// whether a point is inside what a character draws (text fields: their rectangle)
+	bool contains(const Sage::Apt::Screen *screen, uint32_t character, const RA3AptClip *clip, const RA3AptObject *object,
+	              const Sage::Apt::Matrix &m, float x, float y, int nesting);
+	bool clipContains(const RA3AptClip &clip, const Sage::Apt::Matrix &m, float x, float y, int nesting);
+	/// the corners of what a character draws, into the rectangle
+	void extent(const Sage::Apt::Screen *screen, uint32_t character, const RA3AptClip *clip, const Sage::Apt::Matrix &m,
+	            float &x0, float &y0, float &x1, float &y1, bool &any, int nesting);
+	/// the mouse is over this target now (0: none)
+	void setHover(uint32_t target);
+	/// a button's records, or a movie clip's "_up" / "_over" / "_down" frames
+	void showState(uint32_t id, uint32_t state);
+
 	std::unique_ptr<Sage::AssetDatabase> m_db;	///< the screens' streams (not the game's: a map's do not touch them)
 	std::unique_ptr<Sage::Apt::Library> m_library;
 	std::vector<Shown> m_shown;					///< bottom to top
 	std::string m_lastError;
-	unsigned long m_lastTime = 0;				///< ms
+	unsigned m_width = 1024, m_height = 768;
+	unsigned m_updates = 0;
 	unsigned m_drawn = 0;						///< frames drawn
 	int m_dumpFrame = -1;						///< RA3_APT_DUMP
 	bool m_dumping = false;
-	bool m_step = false;						///< RA3_APT_STEP: a frame of the timelines per frame drawn
+	bool m_step = false;						///< RA3_APT_STEP: a frame of the timelines per update
 	std::vector<std::string> m_hidden;			///< RA3_APT_HIDE: instance names not drawn
 	std::string m_path;							///< (dumping) the instance names down to what is drawn
+
+	std::unordered_map<uint32_t, RA3AptObject *> m_objects;	///< by id
+	uint32_t m_nextId = 1;
+	std::vector<RA3AptEvent> m_events;
+	int m_mouseX = -1, m_mouseY = -1;
+	uint32_t m_hover = 0;
+	uint32_t m_pressed = 0;
 };
