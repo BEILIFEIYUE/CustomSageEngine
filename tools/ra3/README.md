@@ -110,6 +110,12 @@
   - 灵能抑制器：效果 4 秒后爆炸：锤子坦克和动员兵死亡。
   - 纳米蜂巢：穹顶（半径 300，`RA3EncloseUpdate`）里外的炮击都打不穿。
   - 超时空传送仪：第一下记下位置，第二下把那里的单位按原来的相对位置传到新位置。
+- 场景 `powers8.txt`（R6.8（二））：超级武器的充能和 EVA 提示，本地玩家是盟军。
+  - 低电：电厂被毁后（两个超级武器要 150 电），超级武器被 `UNDERPOWERED` 停用，充能停住；有电后继续。提示 `LowPower`（`MiscEvaEvents` 给引擎"低电"消息配的提示）。
+  - 充满：模型状态 `SPECIALPOWER1_READY`（`RA3MonitorSpecialPowerTimerUpdate`），拥有者听到"铁幕就绪""超时空传送仪就绪"（`RA3EvaAnnounceClientUpdate`）；用掉后状态取消。
+  - 敌方的铁幕：建成时提示"侦测到铁幕"（`EvaAnnounceClientCreate`），使用时提示"铁幕已启动"（技能模板的 `EvaEventToPlayOnInitiateEnemy`）；敌方的就绪提示本地玩家听不到。
+  - 场景检查 `expect eva|evaasked <EvaEvent> <比较> <次数>`：开场以来对本地玩家播出 / 排队的次数；`expect <单位> charged <技能> <比较> <百分比>`：充能进度。诊断用环境变量：`GGC_RA3_EVA=1`（每个排队和播出的提示）。
+  - 同一时间只说一条，下一条要等这一条说完；排队超过 `ExpirationTime` 的丢掉。开窗口不限帧时一条语音要过很多帧，所以第一条之后只检查排队。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

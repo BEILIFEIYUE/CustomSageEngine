@@ -45,6 +45,8 @@ namespace RA3Game
 /// GameEngine::init, after the audio manager: Red Alert 3's AudioEvents and Multisounds become
 /// engine audio events of the same name (names the engine already has are left alone)
 void importAudio();
+/// (R6.8 (2)) Red Alert 3's announcements (EvaEvent, MiscEvaEvents) for the announcer, once it is there (GameClient::init)
+void importEva();
 /// GameEngine::init, after the player templates: in Red Alert 3 mode (no Zero Hour data) its
 /// factions, multiplayer colours and settings (Common/SageGameData.h)
 void importGameData();

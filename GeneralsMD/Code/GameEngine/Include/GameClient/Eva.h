@@ -31,6 +31,8 @@
 #include "Common/SubsystemInterface.h"
 #include "Common/AudioEventRTS.h"
 
+#include <map>
+
 class Player;
 class INI;
 
@@ -122,6 +124,12 @@ public:
 	UnsignedInt									m_priority;	// higher priority is more important, and will be played in preference to lower preference
 	std::vector<EvaSideSounds>	m_evaSideSounds;
 
+	// OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (its EvaEvent), known by name (m_message: EVA_Invalid)
+	AsciiString									m_ra3Name;
+	UnsignedInt									m_framesToWait;		///< TimeToWaitBeforePlaying: not before so long after it was asked for
+	UnsignedInt									m_framesQuiet;		///< QuietTime: nothing else plays for so long after it
+	std::vector<AsciiString>		m_ra3Blocks;			///< OtherEvaEventToBlock: these, waiting, are dropped when it plays
+
 	EvaCheckInfo();
 
 	static const FieldParse s_evaEventInfo[];		///< the parse table for INI definition
@@ -174,6 +182,12 @@ class Eva : public SubsystemInterface
 		mutable EvaMessage m_messageBeingTested;	// Used by the generic hooks so they can figure out which flag to test.
 		Bool m_shouldPlay[EVA_COUNT];	// These aren't all used, but some of them are.
 
+		// OpenCNC (Red Alert 3, R6.8 (2)): Red Alert 3's announcements by name, the one Red Alert 3 has for each of the
+		// engine's messages (in Red Alert 3 mode only these play), and when something may play again after a quiet one
+		std::map<AsciiString, EvaCheckInfo *> m_ra3Events;
+		AsciiString m_ra3ForMessage[EVA_COUNT];
+		UnsignedInt m_quietUntil;
+
 		Bool m_enabled;
 
 	public:
@@ -195,6 +209,17 @@ class Eva : public SubsystemInterface
 
 		void setEvaEnabled(Bool enabled);
 
+		/// OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (EvaEvent) defined from its data; nullptr when there
+		/// is one of that name already
+		EvaCheckInfo *newRA3Event(const AsciiString &name);
+		/// ... the announcement Red Alert 3 makes for one of the engine's messages (MiscEvaEvents: LowPower...)
+		void setRA3Event(EvaMessage message, const AsciiString &name) { if (message >= EVA_FIRST && message < EVA_COUNT) m_ra3ForMessage[message] = name; }
+		/// ... asks for one, to the local player: it plays when it is its turn (the highest priority waiting, once
+		/// nothing else is being said), unless it waited too long (ExpirationTime); asked for again while it waits or
+		/// sooner than TimeBetweenEvents after it played, it is not asked for twice
+		void playRA3(const AsciiString &name);
+		Bool hasRA3Event(const AsciiString &name) const { return m_ra3Events.find(name) != m_ra3Events.end(); }
+
     // Parse EvaMessage enum name in INI
     static void parseEvaMessageFromIni( INI * ini, void *instance, void *store, const void* userData );
 
@@ -213,3 +238,7 @@ class Eva : public SubsystemInterface
 };
 
 extern Eva *TheEva;
+
+/// OpenCNC (Red Alert 3, R6.8 (2)): the scenarios' "expect eva" -- an announcement asked for (played FALSE: it waits for
+/// its turn now; or there is no such announcement) and played
+extern void (*TheRA3EvaObserver)(const AsciiString &name, Bool played);

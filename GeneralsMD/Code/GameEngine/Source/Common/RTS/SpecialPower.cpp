@@ -208,6 +208,11 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3Money",									INI::parseInt,										nullptr,	offsetof( SpecialPowerTemplate, m_ra3Money ) },
 	{ "RA3ForbiddenSciences",			INI::parseScienceVector,					nullptr,	offsetof( SpecialPowerTemplate, m_ra3ForbiddenSciences ) },
 	{ "RA3RequiredObjects",				INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3RequiredObjects ) },
+	{ "RA3EvaInitiateOwner",			INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaInitiateOwner ) },
+	{ "RA3EvaInitiateAlly",				INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaInitiateAlly ) },
+	{ "RA3EvaInitiateEnemy",			INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaInitiateEnemy ) },
+	{ "RA3EvaSuccess",						INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaSuccess ) },
+	{ "RA3EvaSelectingTarget",		INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaSelectingTarget ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };

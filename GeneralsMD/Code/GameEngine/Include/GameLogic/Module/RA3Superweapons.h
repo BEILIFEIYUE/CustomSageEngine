@@ -53,16 +53,26 @@
 //     Radius = 300
 //     Filter = ANY +STRUCTURE +INFANTRY +PROJECTILE +VEHICLE
 //   End
+//
+// RA3MonitorSpecialPowerTimerUpdate (Red Alert 3's MonitorSpecialPowerTimerUpdate, R6.8 (2): a superweapon's look when
+// it is ready): ReadyCondition on its model while its power is ready (charged, not paused by low power), off while not.
+//
+//   Behavior = RA3MonitorSpecialPowerTimerUpdate ModuleTag_RA3MonitorTimer
+//     SpecialPowerTemplate = RA3_SpecialPowerIronCurtain
+//     ReadyCondition = SPECIALPOWER1_READY
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
 
+#include "Common/ModelState.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
 class DamageInfo;
+class SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3AttributeModifierAuraUpdateModuleData : public UpdateModuleData
@@ -157,4 +167,31 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3MonitorSpecialPowerTimerUpdateModuleData : public UpdateModuleData
+{
+public:
+	const SpecialPowerTemplate *m_specialPower = nullptr;
+	ModelConditionFlags m_readyCondition;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3MonitorSpecialPowerTimerUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MonitorSpecialPowerTimerUpdate, "RA3MonitorSpecialPowerTimerUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3MonitorSpecialPowerTimerUpdate, RA3MonitorSpecialPowerTimerUpdateModuleData )
+
+public:
+	RA3MonitorSpecialPowerTimerUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	Bool m_ready;
 };

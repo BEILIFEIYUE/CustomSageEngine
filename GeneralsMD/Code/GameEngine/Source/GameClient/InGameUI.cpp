@@ -3204,6 +3204,11 @@ void InGameUI::setGUICommand( const CommandButton *command )
 
 		m_mouseMode = MOUSEMODE_GUI_COMMAND;
 
+		// OpenCNC (Red Alert 3, R6.8 (2)): a power's announcement when its target is to be picked
+		// (EvaEventToPlayWhenSelectingTarget), when it was not being picked already
+		if( TheGlobalData->m_ra3Only && TheEva && command->getSpecialPowerTemplate() && m_pendingGUICommand != command )
+			TheEva->playRA3( command->getSpecialPowerTemplate()->getRA3EvaSelectingTarget() );
+
 	}
 	else
 	{

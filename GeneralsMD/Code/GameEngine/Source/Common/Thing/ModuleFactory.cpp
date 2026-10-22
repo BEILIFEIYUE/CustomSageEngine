@@ -311,6 +311,7 @@
 #include "GameClient/Module/AnimatedParticleSysBoneClientUpdate.h"
 #include "GameClient/Module/SwayClientUpdate.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/Module/RA3EvaAnnounceClientUpdate.h"
 #include "GameClient/Module/BeaconClientUpdate.h"
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
@@ -649,6 +650,8 @@ void ModuleFactory::init()
 	addModule( RA3LoseHealthUpdate );
 	addModule( RA3SecondaryDamageTracker );
 	addModule( RA3SpiderHoleUpdate );
+	addModule( RA3MonitorSpecialPowerTimerUpdate );
+	addModule( RA3EvaAnnounceClientUpdate );
 
 }
 

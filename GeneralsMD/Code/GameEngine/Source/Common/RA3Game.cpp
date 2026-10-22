@@ -49,6 +49,7 @@
 #include "GameClient/CommandXlat.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
@@ -499,6 +500,94 @@ void soundRequested(const AudioEventRTS *e)
 		fprintf(stderr, "[ra3sound] frame %u %s%s%s\n", frame, e->getEventName().str(), o ? " by " : "",
 		        o ? o->getTemplate()->getName().str() : "");
 	}
+}
+
+/// (R6.8 (2)) the announcements asked for (played FALSE) and played since the scenario began (expect eva / evaasked):
+/// GGC_RA3_EVA=1, each in the log
+struct EvaHeard
+{
+	UnsignedInt t;
+	AsciiString name;
+	Bool played;
+};
+std::vector<EvaHeard> g_eva;
+
+void evaHeard(const AsciiString &name, Bool played)
+{
+	static const bool log = getenv("GGC_RA3_EVA") && getenv("GGC_RA3_EVA")[0] == '1';
+	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	if (g_scn.started && !g_scn.finished && g_eva.size() < 100000)
+		g_eva.push_back({frame - g_scn.start, name, played});
+	if (log)
+		fprintf(stderr, "[ra3eva] frame %u %s %s%s\n", frame, played ? "plays" : "asked", name.str(),
+		        !played && TheEva && !TheEva->hasRA3Event(name) ? " (no such announcement)" : "");
+}
+
+/// (R6.8 (2)) Red Alert 3's announcements (EvaEvent: tools/sage/layout.py EvaEvent: +4 Priority, +8 TimeBetweenEvents,
+/// +12 ExpirationTime, +16 QuietTime, +20 TimeToWaitBeforePlaying (seconds), +24 SideSound[] (8-byte items: the sound,
+/// an AudioEventInfoRef; the side, a PlayerTemplateWeakRef), +32 OtherEvaEventToBlock[] (EvaEventWeakRefs)), and the
+/// ones Red Alert 3 makes for the engine's messages (MiscEvaEvents: +4 LowPower, +12 BuildingStolen, +48
+/// CannotBuildDueToFunds, +84 UpgradeComplete, +88 BuildingBeingStolen, +96 BeaconPlacedAlly, EvaEventRefs)
+void importEvaEvents()
+{
+	if (!TheEva || !TheSageAssetManager)
+		return;
+	TheRA3EvaObserver = &evaHeard;
+	auto frames = [](float seconds) { return (UnsignedInt)std::max(0.0f, roundf(seconds * LOGICFRAMES_PER_SECOND)); };
+	auto f32 = [](const Sage::Asset &a, uint32_t off)
+	{
+		float v = 0;
+		if (a.data && off + 4 <= a.size)
+			memcpy(&v, a.data + off, 4);
+		return v;
+	};
+	unsigned events = 0, sides = 0;
+	for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("EvaEvent")))
+	{
+		if (!a->data || a->size < 44)
+			continue;
+		EvaCheckInfo *info = TheEva->newRA3Event(AsciiString(a->instanceName()));
+		if (!info)
+			continue;
+		info->m_priority = a->u32(4) + 1;   // (the engine plays only priorities above 0)
+		info->m_framesBetweenChecks = frames(f32(*a, 8));
+		info->m_framesToExpire = std::max(1u, frames(f32(*a, 12)));
+		info->m_framesQuiet = frames(f32(*a, 16));
+		info->m_framesToWait = frames(f32(*a, 20));
+		const uint32_t count = a->u32(24), at = a->u32(28);
+		for (uint32_t i = 0; i < count && at && at + 8 * i + 8 <= a->size; ++i)
+		{
+			const Sage::Asset *sound = a->reference(at + 8 * i);
+			const Sage::Asset *side = TheSageAssetManager->find(Sage::hash("PlayerTemplate"), a->u32(at + 8 * i + 4));
+			if (!sound || !side)
+				continue;
+			EvaSideSounds ss;
+			ss.m_side = side->instanceName();
+			ss.m_soundNames.push_back(AsciiString(sound->instanceName()));
+			info->m_evaSideSounds.push_back(ss);
+			++sides;
+		}
+		const uint32_t blocks = a->u32(32), bt = a->u32(36);
+		for (uint32_t i = 0; i < blocks && bt && bt + 4 * i + 4 <= a->size; ++i)
+			if (const Sage::Asset *b = TheSageAssetManager->find(Sage::hash("EvaEvent"), a->u32(bt + 4 * i)))
+				info->m_ra3Blocks.push_back(AsciiString(b->instanceName()));
+		++events;
+	}
+	std::string mapped;
+	for (const Sage::Asset *m : TheSageAssetManager->database().all(Sage::hash("MiscEvaEvents")))
+	{
+		static const struct { uint32_t off; EvaMessage message; } MAP[] = {
+			{4, EVA_LowPower}, {12, EVA_BuildingStolen}, {48, EVA_InsufficientFunds}, {84, EVA_UpgradeComplete},
+			{88, EVA_BuildingBeingStolen}, {96, EVA_BeaconDetected}};
+		for (const auto &e : MAP)
+			if (const Sage::Asset *ev = m->size >= e.off + 4 ? m->reference(e.off) : nullptr)
+			{
+				TheEva->setRA3Event(e.message, AsciiString(ev->instanceName()));
+				mapped += std::string(" ") + Eva::messageToName(e.message).str() + "=" + ev->instanceName();
+			}
+		break;
+	}
+	say("announcements: %u (%u sounds by side); for the engine's:%s", events, sides, mapped.empty() ? " none" : mapped.c_str());
 }
 
 /// (R5.12) a unit's sound by its kind: one of its named sounds (UnitSpecificSounds: VoiceSelectUnderFire,
@@ -1313,6 +1402,21 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
 		return;
 	}
+	// (R6.8 (2)) expect eva|evaasked <EvaEvent> <cmp> <n>: how many times the announcement played to the local player
+	// (eva) or was asked for (evaasked) since the start
+	if (w[0] == "expect" && w.size() >= 5 && (w[1] == "eva" || w[1] == "evaasked"))
+	{
+		const bool played = w[1] == "eva";
+		Int n = 0;
+		for (const EvaHeard &h : g_eva)
+			if (h.played == (played ? TRUE : FALSE) && h.name.compareNoCase(w[2].c_str()) == 0)
+				++n;
+		char text[256];
+		snprintf(text, sizeof(text), "%s %s %d %s %s%s", w[1].c_str(), w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str(),
+		         TheEva && TheEva->hasRA3Event(AsciiString(w[2].c_str())) ? "" : " (no such announcement)");
+		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
 	// (R6.7) the secret protocols (of the local player, or of the enemy: "... enemy"). "protocol <PlayerTech> [enemy]": bought
 	// as a player buys it (its points, the protocols it needs); "rankpoints <n> [enemy]": rank points; "threat <n> [enemy]":
 	// the threat set. "expect protocol|noprotocol <PlayerTech> [enemy]"; "expect rank|protocolpoints|rankpoints|threat|
@@ -1577,6 +1681,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s %s%s%s (in %s)", w[1].c_str(), what.c_str(), want ? " " : "", want ? w[3].c_str() : "",
 			         in ? in->getTemplate()->getName().str() : "nothing");
 			expectResult(c, what == "inside" ? in && (!want || in == want) : !in, text);
+			return;
+		}
+		if (what == "charged" && w.size() >= 6)
+		{
+			// (R6.8 (2)) how far its power is charged, in percent (100: ready)
+			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
+			const SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			const Real pct = spm ? spm->getPercentReady() * 100.0f : -1.0f;
+			snprintf(text, sizeof(text), "%s charged %s %.1f %s %s%s", w[1].c_str(), w[3].c_str(), pct, w[4].c_str(), w[5].c_str(),
+			         spm ? "" : " (no such ability)");
+			expectResult(c, spm && compare(pct, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
 		if ((what == "ready" || what == "notready") && w.size() >= 4)
@@ -2643,6 +2758,11 @@ void RA3Game::importAudio()
 		return;
 	}
 	say("audio events: %u imported, %u names the engine already has, %u without sounds", events, kept, empty);
+}
+
+void RA3Game::importEva()
+{
+	importEvaEvents();
 }
 
 void RA3Game::importObjects()

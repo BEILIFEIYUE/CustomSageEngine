@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/NameKeyGenerator.h"
+#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -28,6 +29,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -413,4 +415,79 @@ void RA3EncloseUpdate::loadPostProcess()
 	const ObjectID id = getObject()->getID();
 	if (std::find(s_domes.begin(), s_domes.end(), id) == s_domes.end())
 		s_domes.push_back(id);
+}
+
+// ================================================================================================
+// RA3MonitorSpecialPowerTimerUpdate
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void RA3MonitorSpecialPowerTimerUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3MonitorSpecialPowerTimerUpdateModuleData, m_specialPower) },
+		{ "ReadyCondition", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3MonitorSpecialPowerTimerUpdateModuleData, m_readyCondition) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3MonitorSpecialPowerTimerUpdate::RA3MonitorSpecialPowerTimerUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
+	m_ready(FALSE)
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3MonitorSpecialPowerTimerUpdate::~RA3MonitorSpecialPowerTimerUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3MonitorSpecialPowerTimerUpdate::update()
+{
+	const RA3MonitorSpecialPowerTimerUpdateModuleData *d = getRA3MonitorSpecialPowerTimerUpdateModuleData();
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead() || !d->m_specialPower)
+		return UPDATE_SLEEP_FOREVER;
+	const SpecialPowerModuleInterface *sp = obj->getSpecialPowerModule(d->m_specialPower);
+	const Bool ready = sp && sp->isReady() && !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
+	if (ready != m_ready)
+	{
+		m_ready = ready;
+		if (ready)
+			obj->setModelConditionFlags(d->m_readyCondition);
+		else
+			obj->clearModelConditionFlags(d->m_readyCondition);
+	}
+	return UPDATE_SLEEP(3);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MonitorSpecialPowerTimerUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version */
+//-------------------------------------------------------------------------------------------------
+void RA3MonitorSpecialPowerTimerUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferBool( &m_ready );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MonitorSpecialPowerTimerUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
 }

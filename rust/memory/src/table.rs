@@ -351,6 +351,8 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3AttributeModifierAuraUpdate", 32, 16), // Red Alert 3 an aura (RA3Superweapons.h)
     ("RA3GatherEjectUpdate", 32, 16), // Red Alert 3 the Vacuum Imploder's pull (RA3Superweapons.h)
     ("RA3EncloseUpdate", 32, 16), // Red Alert 3 the Nanoswarm Hive's dome (RA3Superweapons.h)
+    ("RA3MonitorSpecialPowerTimerUpdate", 32, 16), // Red Alert 3 a superweapon's look when ready (RA3Superweapons.h)
+    ("RA3EvaAnnounceClientUpdate", 64, 32), // Red Alert 3 what the announcer says about an object (RA3EvaAnnounceClientUpdate.h)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),

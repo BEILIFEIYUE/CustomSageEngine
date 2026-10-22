@@ -201,6 +201,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"AIR_POWER_EFFECT",
 	"STRUCTURE_UNPACKING",
 	"WALL_SEGMENT",
+	"SPECIALPOWER1_READY",
 
 	nullptr
 };

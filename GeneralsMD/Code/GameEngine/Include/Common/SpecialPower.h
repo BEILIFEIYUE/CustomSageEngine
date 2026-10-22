@@ -128,6 +128,12 @@ public:
 	/// OpenCNC (Red Alert 3, R6.7): the objects the player must have to use it, every one (GameDependency's RequiredObject:
 	/// a protocol's power needs the faction's construction yard)
 	const std::vector<AsciiString> &getRA3RequiredObjects() const { return getFO()->m_ra3RequiredObjects; }
+	/// OpenCNC (Red Alert 3, R6.8 (2)): its announcements (EvaEvents): when it is used, to its owner, an ally, an enemy
+	/// (EvaEventToPlayOnInitiateOwner/Ally/Enemy); to its owner once it is done (EvaEventToPlayOnSuccess); when the
+	/// player is to pick its target (EvaEventToPlayWhenSelectingTarget)
+	const AsciiString &getRA3EvaInitiate(Int toWhom) const { return toWhom == 0 ? getFO()->m_ra3EvaInitiateOwner : toWhom == 1 ? getFO()->m_ra3EvaInitiateAlly : getFO()->m_ra3EvaInitiateEnemy; }
+	const AsciiString &getRA3EvaSuccess() const { return getFO()->m_ra3EvaSuccess; }
+	const AsciiString &getRA3EvaSelectingTarget() const { return getFO()->m_ra3EvaSelectingTarget; }
 
 private:
 
@@ -152,6 +158,11 @@ private:
 	Int								m_ra3Money;					///< OpenCNC (Red Alert 3): getRA3Money
 	std::vector<ScienceType> m_ra3ForbiddenSciences;	///< OpenCNC (Red Alert 3): getRA3ForbiddenSciences
 	std::vector<AsciiString> m_ra3RequiredObjects;	///< OpenCNC (Red Alert 3): getRA3RequiredObjects
+	AsciiString				m_ra3EvaInitiateOwner;	///< OpenCNC (Red Alert 3): getRA3EvaInitiate
+	AsciiString				m_ra3EvaInitiateAlly;
+	AsciiString				m_ra3EvaInitiateEnemy;
+	AsciiString				m_ra3EvaSuccess;				///< OpenCNC (Red Alert 3): getRA3EvaSuccess
+	AsciiString				m_ra3EvaSelectingTarget;	///< OpenCNC (Red Alert 3): getRA3EvaSelectingTarget
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 

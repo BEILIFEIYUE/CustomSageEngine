@@ -57,6 +57,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/Eva.h"
+#include "Common/RA3Game.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/GraphDraw.h"
@@ -434,6 +435,8 @@ void GameClient::init()
 	TheEva = MSGNEW("GameClientSubsystem") Eva;
 	TheEva->init();
  	TheEva->setName("TheEva");
+	// OpenCNC (Red Alert 3, R6.8 (2)): its announcements, when its data is loaded
+	RA3Game::importEva();
 
 	TheDisplayStringManager->postProcessLoad();
 

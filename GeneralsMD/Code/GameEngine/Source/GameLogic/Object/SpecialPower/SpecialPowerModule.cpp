@@ -751,6 +751,18 @@ void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
     }
 	}
 
+	// OpenCNC (Red Alert 3, R6.8 (2)): its announcements (EvaEventToPlayOnInitiateOwner/Ally/Enemy; EvaEventToPlayOnSuccess,
+	// to its owner, here too), by what the local player is to its owner
+	if (TheGlobalData->m_ra3Only && TheEva)
+	{
+		const SpecialPowerTemplate *spt = getSpecialPowerModuleData()->m_specialPowerTemplate;
+		const Int toWhom = localPlayer == getObject()->getControllingPlayer() ? 0 : relationship == ALLIES ? 1 : relationship == ENEMIES ? 2 : -1;
+		if (spt && toWhom >= 0)
+			TheEva->playRA3(spt->getRA3EvaInitiate(toWhom));
+		if (spt && toWhom == 0)
+			TheEva->playRA3(spt->getRA3EvaSuccess());
+	}
+
 	// get module data
 	const SpecialPowerModuleData *modData = getSpecialPowerModuleData();
 

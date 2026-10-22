@@ -1,0 +1,63 @@
+# The superweapons' charge and what the announcer says (R6.8 (2)), the local player the Allies:
+# - a superweapon's charge stops while its owner is low on power (the engine's DISABLED_UNDERPOWERED pauses its powers)
+#   and goes on once there is power again; "LowPower" is said (MiscEvaEvents' LowPower, for the engine's message);
+# - once charged, its model is SPECIALPOWER1_READY (MonitorSpecialPowerTimerUpdate: RA3MonitorSpecialPowerTimerUpdate)
+#   and its owner hears it ("IronCurtainReady", "ChronosphereReady": EvaAnnounceSpecialPowerReadyClientUpdate,
+#   RA3EvaAnnounceClientUpdate); used, it is no longer ready;
+# - an enemy superweapon is announced when it is there ("WarnIronCurtainDetected": EvaAnnounceClientCreate) and when he
+#   uses it ("WarnIronCurtainActivated": its SpecialPowerTemplate's EvaEventToPlayOnInitiateEnemy); that it is ready,
+#   not (only its owner hears that).
+# expect eva|evaasked <EvaEvent> <cmp> <n>: played to the local player / asked for (to wait its turn) since the start;
+# expect <unit> charged <power> <cmp> <percent>. GGC_RA3_EVA=1: each announcement asked for and played, in the log.
+# One announcement at a time: the next waits until the one being said is over (in a window without a frame limit that is
+# many frames, the speech going at its own speed), and one that waits longer than its ExpirationTime is dropped; so
+# after the first only what is asked for is expected.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn ic me SovietSuperWeapon near start -300 300 facing 0
+0: spawn cs me AlliedSuperWeapon near start -300 -300 facing 0
+0: spawn ep1 enemy SovietPowerPlant near start 1100 0 facing 180
+0: spawn eic enemy SovietSuperWeapon near start 900 300 facing 180
+# the enemy's superweapon announced; none ready yet
+10: expect eva WarnIronCurtainDetected = 1
+10: expect ic nocondition SPECIALPOWER1_READY
+10: expect ic charged RA3_SpecialPowerIronCurtain < 1
+# low on power (the plants gone, the two superweapons need 150): the charge stops
+300: pp1 kill
+300: pp2 kill
+330: expect ic disabled UNDERPOWERED
+400: expect evaasked LowPower >= 1
+1200: expect ic charged RA3_SpecialPowerIronCurtain < 7
+1200: expect cs charged RA3_SpecialPowerChronosphereObjectSelect < 7
+# power again: it goes on
+1200: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+1200: spawn pp4 me AlliedPowerPlant near start -500 150 facing 0
+1230: expect ic enabled
+2100: expect ic charged RA3_SpecialPowerIronCurtain > 15
+2100: expect ic nocondition SPECIALPOWER1_READY
+2100: expect evaasked IronCurtainReady = 0
+2100: expect eva LowPower >= 1
+# charged
+2110: ic charge RA3_SpecialPowerIronCurtain
+2130: expect ic condition SPECIALPOWER1_READY
+2130: expect ic charged RA3_SpecialPowerIronCurtain >= 100
+2130: expect cs nocondition SPECIALPOWER1_READY
+2200: expect evaasked IronCurtainReady = 1
+# used: no longer ready
+2210: ic ability RA3_SpecialPowerIronCurtain near start 0 300
+2240: expect ic nocondition SPECIALPOWER1_READY
+# the enemy uses his
+2210: eic charge RA3_SpecialPowerIronCurtain
+2220: eic ability RA3_SpecialPowerIronCurtain near start 900 600
+2300: expect evaasked WarnIronCurtainActivated = 1
+2300: expect evaasked IronCurtainReady = 1
+2300: expect eva WarnIronCurtainDetected = 1
+# the Chronosphere (one announcement at a time: each waits its turn, ExpirationTime)
+2310: cs charge RA3_SpecialPowerChronosphereObjectSelect
+2330: expect cs condition SPECIALPOWER1_READY
+2400: expect evaasked ChronosphereReady = 1
+2410: quit

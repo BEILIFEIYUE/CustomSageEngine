@@ -29,6 +29,7 @@
 #include "GameClient/Eva.h"
 
 #include "Common/GameUtility.h"
+#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
@@ -200,7 +201,9 @@ EvaCheckInfo::EvaCheckInfo() :
 	m_message(EVA_COUNT),
 	m_priority(1), // lowest of all priorities
 	m_framesBetweenChecks(900),	// 30 seconds at 30 fps
-	m_framesToExpire(150) // 5 seconds at 30 fps
+	m_framesToExpire(150), // 5 seconds at 30 fps
+	m_framesToWait(0),
+	m_framesQuiet(0)
 {
 
 
@@ -238,6 +241,7 @@ Eva::Eva() :
 	for (Int i = 0; i < EVA_COUNT; ++i) {
 		m_shouldPlay[i] = FALSE;
 	}
+	m_quietUntil = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -246,6 +250,9 @@ Eva::~Eva()
 	EvaCheckInfoPtrVecIt it;
 	for (it = m_allCheckInfos.begin(); it != m_allCheckInfos.end(); ++it) {
 		deleteInstance(*it);
+	}
+	for (std::map<AsciiString, EvaCheckInfo *>::iterator r = m_ra3Events.begin(); r != m_ra3Events.end(); ++r) {
+		deleteInstance(r->second);
 	}
 }
 
@@ -276,6 +283,7 @@ void Eva::reset()
 
 	// If we were previously disabled, re-enable ourselves.
 	m_enabled = TRUE;
+	m_quietUntil = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -443,6 +451,13 @@ Bool Eva::shouldPlayGenericHandler( Player * )
 //-------------------------------------------------------------------------------------------------
 void Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame)
 {
+	// OpenCNC (Red Alert 3, R6.8 (2)): in Red Alert 3 mode, the announcement Red Alert 3 makes for it, if any
+	if (TheGlobalData->m_ra3Only) {
+		if (m_ra3ForMessage[messageToTest].isNotEmpty())
+			playRA3(m_ra3ForMessage[messageToTest]);
+		return;
+	}
+
 	EvaCheck check;
 	check.m_evaInfo = getEvaCheckInfo(Eva::messageToName(messageToTest));
 	if (!check.m_evaInfo) {
@@ -487,12 +502,18 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 		return;
 	}
 
+	// OpenCNC (Red Alert 3, R6.8 (2)): nor while it is quiet after one (QuietTime)
+	if (m_quietUntil > currentFrame) {
+		return;
+	}
+
 	// Okay. No one is currently playing anything, so lets find an event and trigger it.
 	EvaCheckVecIt storedIt = m_checks.end();
 
 	UnsignedInt highestPriority = 0;
 	for (it = m_checks.begin(); it != m_checks.end(); ++it) {
-		if (it->m_evaInfo->m_priority > highestPriority && !it->m_alreadyPlayed) {
+		// (OpenCNC: not before its time, TimeToWaitBeforePlaying)
+		if (it->m_evaInfo->m_priority > highestPriority && !it->m_alreadyPlayed && it->m_triggeredOnFrame <= currentFrame) {
 			storedIt = it;
 			highestPriority = it->m_evaInfo->m_priority;
 		}
@@ -530,6 +551,69 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 	m_evaSpeech.setPlayerIndex(m_localPlayer->getPlayerIndex());
 
 	m_evaSpeech.setPlayingHandle(TheAudio->addAudioEvent(&m_evaSpeech));
+
+	// OpenCNC (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
+	const EvaCheckInfo *played = storedIt->m_evaInfo;
+	if (TheRA3EvaObserver)
+		TheRA3EvaObserver(played->m_ra3Name.isNotEmpty() ? played->m_ra3Name : messageToName(played->m_message), TRUE);
+	if (played->m_framesQuiet > 0)
+		m_quietUntil = currentFrame + played->m_framesQuiet;
+	if (!played->m_ra3Blocks.empty()) {
+		for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
+			Bool blocked = FALSE;
+			if (!it->m_alreadyPlayed && it->m_evaInfo->m_ra3Name.isNotEmpty())
+				for (size_t b = 0; b < played->m_ra3Blocks.size(); ++b)
+					if (played->m_ra3Blocks[b] == it->m_evaInfo->m_ra3Name)
+						blocked = TRUE;
+			if (blocked)
+				it = m_checks.erase(it);
+			else
+				++it;
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement defined from its data (RA3Game::importAudio) */
+//-------------------------------------------------------------------------------------------------
+EvaCheckInfo *Eva::newRA3Event(const AsciiString &name)
+{
+	if (name.isEmpty() || m_ra3Events.find(name) != m_ra3Events.end())
+		return nullptr;
+	EvaCheckInfo *info = newInstance(EvaCheckInfo);
+	info->m_message = EVA_Invalid;
+	info->m_ra3Name = name;
+	m_ra3Events[name] = info;
+	return info;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement asked for (Eva.h) */
+//-------------------------------------------------------------------------------------------------
+void Eva::playRA3(const AsciiString &name)
+{
+	if (!m_enabled || name.isEmpty() || !TheGameLogic)
+		return;
+	std::map<AsciiString, EvaCheckInfo *>::const_iterator found = m_ra3Events.find(name);
+	if (found == m_ra3Events.end())
+	{
+		if (TheRA3EvaObserver)
+			TheRA3EvaObserver(name, FALSE);
+		return;
+	}
+	// waiting already, or played and not to be again yet
+	for (EvaCheckVecIt it = m_checks.begin(); it != m_checks.end(); ++it)
+		if (it->m_evaInfo == found->second)
+			return;
+	if (TheRA3EvaObserver)
+		TheRA3EvaObserver(name, FALSE);
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	EvaCheck check;
+	check.m_evaInfo = found->second;
+	check.m_triggeredOnFrame = frame + found->second->m_framesToWait;
+	check.m_timeForNextCheck = check.m_triggeredOnFrame + found->second->m_framesBetweenChecks;
+	check.m_alreadyPlayed = FALSE;
+	m_checks.push_back(check);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -551,4 +635,5 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 
 //-------------------------------------------------------------------------------------------------
 Eva *TheEva = nullptr;
+void (*TheRA3EvaObserver)(const AsciiString &name, Bool played) = nullptr;
 

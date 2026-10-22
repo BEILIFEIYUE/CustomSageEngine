@@ -415,6 +415,7 @@ private:
 	void audioArrays(const TokenObject &t, std::string *fields, std::vector<std::pair<std::string, std::string>> &named);
 	std::string conditionNames(const TokenObject &m, const char *field, bool *ok);
 	std::string soundClientBehaviors(const TokenObject &t);
+	std::string evaClientUpdates(const TokenObject &t);
 	std::string abilityVoice(const TokenObject &t, uint32_t spId);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
@@ -523,6 +524,17 @@ std::string Importer::specialPower(uint32_t id)
 			res.specialPowerIni += std::string("  InitiateSound = ") + a->instanceName() + "\n";
 		if (const Asset *a = sp->reference(40))
 			res.specialPowerIni += std::string("  InitiateAtLocationSound = ") + a->instanceName() + "\n";
+	}
+	// (R6.8 (2)) its announcements, EvaEventRefs: EvaEventToPlayOnSuccess (240), ...WhenSelectingTarget (244),
+	// ...OnInitiateOwner (248), ...Ally (252), ...Enemy (256)
+	if (sp && sp->size >= 260)
+	{
+		static const struct { uint32_t off; const char *field; } EVA[] = {
+			{240, "RA3EvaSuccess"}, {244, "RA3EvaSelectingTarget"}, {248, "RA3EvaInitiateOwner"}, {252, "RA3EvaInitiateAlly"},
+			{256, "RA3EvaInitiateEnemy"}};
+		for (const auto &e : EVA)
+			if (const Asset *a = sp->reference(e.off))
+				res.specialPowerIni += std::string("  ") + e.field + " = " + a->instanceName() + "\n";
 	}
 	res.specialPowerIni += "End\n\n";
 	return name;
@@ -2355,6 +2367,43 @@ std::string Importer::soundClientBehaviors(const TokenObject &t)
 	return s;
 }
 
+// (R6.8 (2)) what the announcer says about it, its ClientUpdates: EvaAnnounceSpecialPowerReadyClientUpdate (one of its
+// powers ready: "Iron Curtain ready") and EvaAnnounceClientCreate (it is there: "Warning: Iron Curtain detected"), as
+// the engine's RA3EvaAnnounceClientUpdate; the announcements by their EvaEvent names (RA3Game::importAudio defines them)
+std::string Importer::evaClientUpdates(const TokenObject &t)
+{
+	std::string s;
+	int n = 0;
+	for (const TokenObject &m : t.list("ClientUpdates"))
+	{
+		const bool ready = m.isType("EvaAnnounceSpecialPowerReadyClientUpdate");
+		if (!ready && !m.isType("EvaAnnounceClientCreate"))
+			continue;
+		std::string e;
+		bool says = false;
+		for (const char *who : {"Owner", "Ally", "Enemy"})
+			if (const Asset *ev = ref(m, (std::string("AnnouncementEvent") + who).c_str(), "EvaEvent"))
+			{
+				e += std::string("    ") + who + " = " + ev->instanceName() + "\n";
+				says = true;
+			}
+		if (ready)
+		{
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				continue;
+			e += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+			if (m.getBool("JustMonitorPercentReady"))
+				e += "    JustMonitorPercentReady = Yes\n";
+		}
+		else if (m.getBool("OnlyIfVisible"))
+			e += "    OnlyIfVisible = Yes\n";
+		if (says)
+			s += "  ClientUpdate = RA3EvaAnnounceClientUpdate ModuleTag_RA3Eva" + std::to_string(++n) + "\n" + e + "  End\n";
+	}
+	return s;
+}
+
 // (R5.12) the voice a unit says when it is told to use an ability: the NamedEntry of its AudioArrayVoice that the
 // ability's SpecialPowerTemplate names (NameOfVoiceNameToUseAsInitiateIntendToDoVoice, a StringHash at 260); "" when none
 std::string Importer::abilityVoice(const TokenObject &t, uint32_t spId)
@@ -2837,7 +2886,7 @@ std::string Importer::object(const Asset &go)
 	int deathWeapons = 0, destroyDies = 0, slowDeaths = 0, createDies = 0, buildingDestructions = 0, commandSetUpgrades = 0, techUpgrades = 0,
 	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
-	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0;
+	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0, monitors = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -4729,6 +4778,18 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    Filter = " + objectFilter(f) + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("MonitorSpecialPowerTimerUpdate"))
+		{
+			// (R6.8 (2)) a superweapon's look when it is ready: the engine's RA3MonitorSpecialPowerTimerUpdate
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			bool ok = true;
+			const std::string ready = conditionNames(m, "ReadyCondition", &ok);
+			if (!spId || ready.empty())
+				res.skipped.push_back("Behaviors/MonitorSpecialPowerTimerUpdate (" + std::string(!spId ? "no template" : "a condition the engine does not have") + ")");
+			else
+				behaviors += "  Behavior = RA3MonitorSpecialPowerTimerUpdate ModuleTag_RA3MonitorTimer" + std::to_string(++monitors) +
+				             "\n    SpecialPowerTemplate = " + specialPower(spId) + "\n    ReadyCondition =" + ready + "\n  End\n";
+		}
 		else if (m.isType("TeleportStoredObjectsUpdate") || m.isType("GiveProductionBonusSpecialPower"))
 		{
 			// (R6.7 (6)) with the chrono powers above; the production bonuses: the faction's TechProductionBonuses
@@ -5138,6 +5199,8 @@ std::string Importer::object(const Asset &go)
 	}
 	// (R5.12) their sounds
 	s += soundClientBehaviors(t);
+	// (R6.8 (2)) what the announcer says about it
+	s += evaClientUpdates(t);
 	for (const char *list : {"ClientBehaviors"})
 		for (const TokenObject &m : t.list(list))
 			if (!m.isType("ModelConditionAudioLoopClientBehavior") && !m.isType("ModelConditionSoundSelectorClientBehavior"))

@@ -261,6 +261,7 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_AIR_POWER_EFFECT,
 	MODELCONDITION_STRUCTURE_UNPACKING,	///< OpenCNC (Red Alert 3, R6.4): a building unpacking where it was put down (its build-up
 	MODELCONDITION_WALL_SEGMENT,	///< animation); a wall piece between two others (the wall's look, not a post's)
+	MODELCONDITION_SPECIALPOWER1_READY,	///< OpenCNC (Red Alert 3, R6.8 (2)): a superweapon ready (RA3MonitorSpecialPowerTimerUpdate)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!
