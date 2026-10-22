@@ -1,0 +1,85 @@
+# Player powers that put things on the map (R6.7 (3)), the Soviets against the Allies, at rank 10 (all the protocols
+# that lead to them). Orbital Refuse (rank 1): its spawner (OrbitalRefuseSpawnerLvl1) and the meteor spawners throw
+# meteors (an OCL's FlingObject: RA3FlingObject, the meteor flies there by itself, RA3FlungUpdate, and dies, its death
+# weapon goes off), then the satellite's debris (three of them, OrbitalRefuseSatteliteDebris_Level1) and the effect that
+# bombards the place (BombardAreaUpdate: RA3BombardAreaUpdate): two Guardian tanks and a Peacekeeper die. Magnetic
+# Satellite (rank 1): the beam lifts a tank (SuckUpObjectsUpdate: RA3SuckUpObjectsUpdate, held and LIFTED_INTO_AIR) up
+# to 450 above the ground, where it dies. Magnetic Singularity: it draws in what is near, faster and faster, and crushes
+# it (SqueezeFlingUpdate: RA3SqueezeFlingUpdate); the dead lie on the ground. The Allies' Time Bomb (rank 1): a seed for
+# 3 s, then the bomb, which goes off 7 s later (750 within 150: two Hammer tanks; one 300 away is untouched); it takes
+# the civilians within 500 off the map at once (DestroyObjectsUpdate: RA3DestroyObjectsUpdate, NONE +CIVILIAN_UNIT:
+# not the tanks).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+0: anchor at 1520 1980
+1: rankpoints 3240
+1: rankpoints 3240 enemy
+2: protocol PlayerTech_Soviet_TerrorDroneEggs
+3: protocol PlayerTech_Soviet_OrbitalRefuse_Rank1
+4: protocol PlayerTech_Soviet_ProductionKickbacks
+5: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+6: protocol PlayerTech_Soviet_DesolatorBomb_Rank2
+7: protocol PlayerTech_Soviet_DesolatorBomb_Rank3
+8: protocol PlayerTech_Soviet_MagneticSingularity
+9: protocol PlayerTech_Soviet_CrushPuppies
+10: protocol PlayerTech_Soviet_IrradiateTarget
+11: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1
+2: protocol PlayerTech_Allied_HighTechnology enemy
+3: protocol PlayerTech_Allied_ChronoSwap enemy
+4: protocol PlayerTech_Allied_TimeBomb_Rank1 enemy
+12: expect rank = 10
+12: expect protocolpoints = 0
+12: expect spellbook canuse RA3_SpecialPowerOrbitalRefuse_Rank1
+12: expect spellbook canuse RA3_SpecialPowerMagneticSatelliteLvl1
+12: expect spellbook canuse RA3_SpecialPowerMagneticSingularity
+12: expect enemyspellbook canuse RA3_SpecialPowerTimeBombLvl1
+15: spawn a1 enemy AlliedAntiVehicleVehicleTech1 near start 300 600 facing 180
+15: spawn a2 enemy AlliedAntiVehicleVehicleTech1 near start 340 600 facing 180
+15: spawn a3 enemy AlliedAntiInfantryInfantry near start 300 640 facing 180
+15: spawn b1 enemy AlliedAntiVehicleVehicleTech1 near start 900 300 facing 180
+15: spawn c1 enemy AlliedAntiVehicleVehicleTech1 near start 600 900 facing 180
+15: spawn c2 enemy AlliedAntiInfantryInfantry near start 680 900 facing 180
+15: spawn c3 enemy AlliedAntiVehicleVehicleTech1 near start 600 1000 facing 180
+15: spawn d1 me SovietAntiVehicleVehicleTech1 near start 1000 900 facing 0
+15: spawn d2 me SovietAntiVehicleVehicleTech1 near start 1040 900 facing 0
+15: spawn d3 me SovietAntiVehicleVehicleTech1 near start 1300 900 facing 0
+15: everyone stance HOLD_FIRE
+30: spellbook ability RA3_SpecialPowerOrbitalRefuse_Rank1 near start 300 600
+30: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 300
+30: spellbook ability RA3_SpecialPowerMagneticSingularity near start 600 900
+30: enemyspellbook ability RA3_SpecialPowerTimeBombLvl1 near start 1060 960
+# Orbital Refuse: the spawners, the meteors thrown, then the debris and the bombarding effect
+31: expect objects OrbitalRefuseSpawnerLvl1 = 1
+31: expect objects OrbitalMeteorSpawner = 4
+60: expect objects OrbitalRefuseMeteor >= 1
+120: expect objects OrbitalRefuseSatteliteDebris_Level1 = 3
+120: expect objects OrbitalRefuseEffectLvl1 = 1
+300: expect objects OrbitalRefuseSatteliteDebris_Level1 = 0
+300: expect a1 gone
+300: expect a2 gone
+300: expect a3 dead
+# the Magnetic Satellite: held, lifted, dead at the top
+150: expect b1 disabled HELD
+150: expect b1 status LIFTED_INTO_AIR
+150: expect b1 height > 50
+300: expect b1 height > 300
+420: expect b1 gone
+# the Magnetic Singularity: drawn in and crushed; the infantryman's body on the ground
+240: expect c1 gone
+240: expect c3 gone
+240: expect c2 dead
+240: expect c2 height < 5
+# the Time Bomb: the seed, the bomb (the tanks are no civilians: still here), 7 s, the blast
+60: expect objects AlliedTimeBombLvl1Seed = 1
+125: expect objects AlliedTimeBombLvl1Seed = 0
+125: expect objects AlliedTimeBombLvl1 = 1
+125: expect d1 here
+125: expect d3 here
+325: expect d1 health = 550
+325: expect d2 health = 550
+335: expect objects AlliedTimeBombLvl1 = 0
+335: expect d1 gone
+335: expect d2 gone
+335: expect d3 health = 550
+430: quit

@@ -84,6 +84,11 @@
   - 生产回扣：对 100 以内每个单位开另一把武器，附着一个归苏联玩家的助手（`OWNED_BY_SECONDARY_OBJECT`）；这些单位死亡时苏联得到其造价的 25%（`MoneyGainAttachUpdate`：海啸坦克 1000，得 250），范围外的不算。
   - 场景命令 `<单位> ability ... at|near ...` 的地点现在落在地面上（和点地图一样）。
   - 诊断：`GGC_RA3_DAMAGE=1` 也列出持续伤害的每一下。
+- 场景 `powers3.txt`（R6.7（三））：在地图上放东西的玩家技能，苏联对盟军，双方 10 级（买下通往这些技能的全部协议）。
+  - 轨道垃圾：生成器和陨石生成器先扔陨石（OCL 的 `FlingObject`，即 `RA3FlingObject`：陨石自己飞到落点，`RA3FlungUpdate`，落地即死，死亡武器爆炸），约 3 秒后扔出 3 块卫星残骸，再造一个在周围随机打 3 发的效果物体（`BombardAreaUpdate`，即 `RA3BombardAreaUpdate`）；两辆守护者坦克和一个维和步兵死亡。
+  - 磁力卫星：光束把坦克吸住（`SuckUpObjectsUpdate`，即 `RA3SuckUpObjectsUpdate`：`DISABLED_HELD`、`LIFTED_INTO_AIR`），8 秒内升到离地 450，在那里死亡。
+  - 磁力奇点：把附近的单位一个个越来越快地拉到中心挤碎（`SqueezeFlingUpdate`，即 `RA3SqueezeFlingUpdate`），尸体留在地面上。
+  - 时间炸弹（盟军）：种子 3 秒后变成炸弹，炸弹 7 秒后爆炸（150 以内 750：两辆锤子坦克；300 外的一辆不受影响）；炸弹出现时把 500 以内的平民移出地图（`DestroyObjectsUpdate`，即 `RA3DestroyObjectsUpdate`，`NONE +CIVILIAN_UNIT`：坦克不在其列）。
 - 场景 `protocols.txt`（R6.7（一））：秘密协议的点数和协议树。
   - 每个 `PlayerTech` 是引擎的一项科学 `RA3_<PlayerTech>`：价格是 `TechPointsRequired`，前置是 `TechDependency`（全部要有）。
   - 军衔来自阵营的 `TechRank`：每级 360 点；2–10 级各给 1 个协议点和 `PlayerTech_Generic_Rank_<n>`（高一层的协议要它）。开局 1 级，有本阵营的协议（`DefaultTech`）和 1 个点（`InitialTechPoints`）。

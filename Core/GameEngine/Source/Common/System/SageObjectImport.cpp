@@ -364,6 +364,8 @@ private:
 	// (R6.7) attach: what it makes attaches to the list's primary object (ATTACH_TO_SOURCE); ownedBySecondary: it is the
 	// other object's (OWNED_BY_SECONDARY_OBJECT: the shooter's, when the victim is the primary object)
 	struct OclOrders { bool attack = false, returnToSource = false, attach = false, ownedBySecondary = false; };
+	/// (R6.7 (3)) the objects a FlingObject nugget throws: they fly with RA3FlungUpdate, without physics
+	std::set<uint32_t> flung;
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
 	std::string nuggetFilter(const TokenObject &n);
@@ -1358,9 +1360,37 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 	auto ptr = [&](uint32_t off) { const uint32_t p = u32(off); return p < a.size ? p : 0u; };
 	static const char *const OTHER[] = {"Attack", "FireWeapon", "FlingObject", "StrafeAreaSquad", "ParabolicCurve"};
 	for (int k = 0; k < 5; ++k)
-		if (u32(16 + 8 * k))
+		if (u32(16 + 8 * k) && k != 2)
 			res.notes.push_back(std::string(a.name) + ": " + OTHER[k] + " nuggets (not yet)");
 	std::string nuggets;
+	// (R6.7 (3)) FlingObject (tools/sage/layout.py FlingObjectNugget, 52 bytes inline): +4 CreateObject (a weak reference),
+	// +8 Speed (a Red Alert 3 logic frame: 1/15 s), +16 Count, +24 Offset (a pointer to a Vector3), +28 DistanceFromTarget,
+	// +36 AngleAroundTarget (degrees), +44 DistanceAtTarget (a pointer to a RealRange): the engine's RA3FlingObject
+	{
+		const uint32_t FLING_SIZE = 52;
+		const uint32_t flings = u32(32), farray = ptr(36);
+		for (uint32_t i = 0; i < flings && farray; ++i)
+		{
+			const uint32_t n = farray + i * FLING_SIZE;
+			if (n + FLING_SIZE > a.size)
+				break;
+			const Asset *go = opt.find ? opt.find("GameObject", u32(n + 4)) : nullptr;
+			if (!go)
+				continue;
+			flung.insert(go->instanceId);
+			std::string c = "  RA3FlingObject\n    ObjectName = " + createdObject(*go) + "\n";
+			c += "    Count = " + std::to_string(u32(n + 16) ? u32(n + 16) : 1u) + "\n";
+			if (const uint32_t off = ptr(n + 24))
+				c += "    Offset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
+			c += "    DistanceMin = " + num(f32(n + 28)) + "\n    DistanceMax = " + num(f32(n + 32)) + "\n";
+			c += "    AngleMin = " + num(f32(n + 36)) + "\n    AngleMax = " + num(f32(n + 40)) + "\n";
+			if (const uint32_t at = ptr(n + 44))
+				c += "    LandMin = " + num(f32(at)) + "\n    LandMax = " + num(f32(at + 4)) + "\n";
+			c += "    Speed = " + num(f32(n + 8) * 0.5f) + "\n";
+			c += "  End\n";
+			nuggets += c;
+		}
+	}
 	const uint32_t count = u32(8), array = ptr(12);
 	for (uint32_t i = 0; i < count && array; ++i)
 	{
@@ -2678,6 +2708,10 @@ std::string Importer::object(const Asset &go)
 	{
 		if (m.isType("WeaponSetUpdate"))
 			weaponSetUpdates.push_back(m);
+		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) && flung.count(go.instanceId))
+		{
+			// (R6.7 (3)) thrown by a FlingObject: it flies with RA3FlungUpdate, without physics
+		}
 		else if (m.isType("Physics") || m.isType("PhysicsBehavior"))
 		{
 			behaviors += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 50.0\n";
@@ -4291,6 +4325,61 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R5.8) with its container (PassengerUpgrade)
 		}
+		else if (m.isType("BombardAreaUpdate"))
+		{
+			// (R6.7 (3)) its weapon fired MaxShots times round it (the Orbital Refuse, the Balloon Bombs): RA3BombardAreaUpdate
+			const Asset *bw = ref(m, "WeaponName", "WeaponTemplate");
+			const TokenObject delay = m.object("TimeDelayRange"), spread = m.object("RadiusSpreadRange");
+			if (!bw)
+				res.skipped.push_back("Behaviors/BombardAreaUpdate (no weapon)");
+			else
+			{
+				behaviors += "  Behavior = RA3BombardAreaUpdate ModuleTag_RA3BombardArea\n";
+				behaviors += "    Weapon = " + weapon(*bw) + "\n";
+				behaviors += "    MaxShots = " + std::to_string(m.getInt("MaxShots", 1)) + "\n";
+				if (delay.valid())
+					behaviors += "    DelayMin = " + num(roundf(delay.getFloat("Low") * 1000)) + "\n    DelayMax = " +
+					             num(roundf(delay.getFloat("High") * 1000)) + "\n";
+				if (spread.valid())
+					behaviors += "    SpreadMin = " + num(spread.getFloat("Low")) + "\n    SpreadMax = " + num(spread.getFloat("High")) + "\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("SuckUpObjectsUpdate"))
+		{
+			// (R6.7 (3)) what comes within its Radius lifted to DeathHeight, where it dies (the Magnetic Satellite)
+			behaviors += "  Behavior = RA3SuckUpObjectsUpdate ModuleTag_RA3SuckUp\n";
+			behaviors += "    InitialDelay = " + num(roundf(m.getFloat("InitialDelay", 0.5f) * 1000)) + "\n";
+			behaviors += "    Duration = " + num(roundf(m.getFloat("Duration", 10) * 1000)) + "\n";
+			behaviors += "    Radius = " + num(m.getFloat("Radius", 10)) + "\n";
+			behaviors += "    DeathHeight = " + num(m.getFloat("DeathHeight", 420)) + "\n";
+			const TokenObject f = m.object("ObjectFilter");
+			if (f.valid())
+				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("SqueezeFlingUpdate"))
+		{
+			// (R6.7 (3)) the units round it drawn in and crushed one after another (the Magnetic Singularity)
+			behaviors += "  Behavior = RA3SqueezeFlingUpdate ModuleTag_RA3SqueezeFling\n";
+			behaviors += "    DelayBetweenVictims = " + num(roundf(m.getFloat("DelayBetweenVictimsTime", 0.3f) * 1000)) + "\n";
+			behaviors += "    EffectDistance = " + num(m.getFloat("EffectDistance", 125)) + "\n";
+			behaviors += "    GatherAcceleration = " + num(m.getFloat("GatherAcceleration", 0.01f)) + "\n";
+			behaviors += "    HeightOffGround = " + num(m.getFloat("HeightOffGround", 50)) + "\n";
+			const TokenObject f = m.object("Filter");
+			if (f.valid())
+				behaviors += "    Filter = " + objectFilter(f) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("DestroyObjectsUpdate"))
+		{
+			// (R6.7 (3)) what its filter takes within Radius taken off the map at once (the Time Bomb's)
+			behaviors += "  Behavior = RA3DestroyObjectsUpdate ModuleTag_RA3DestroyObjects\n";
+			behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+			const TokenObject f = m.object("ObjectFilter");
+			behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("NONE")) + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("OCLSpecialPower"))
 		{
 			// (R6.7) a power that makes objects (the secret protocols': satellites, the ambush...): the engine's
@@ -4476,6 +4565,9 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    Initial =" + initial + "\n";
 		behaviors += "  End\n";
 	}
+	// (R6.7 (3)) thrown by a FlingObject nugget: it flies there by itself
+	if (flung.count(go.instanceId))
+		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n  End\n";
 	// (R5.8) weapons that need an upgrade (Weapon Upgrade=...): one weapon set more for each, with the flags
 	// RA3_UPGRADE_BIT0..4 of its index (1..31) that RA3WeaponSetUpgrade sets while the object has it (the IFV's
 	// weapon by who is inside; one at a time)

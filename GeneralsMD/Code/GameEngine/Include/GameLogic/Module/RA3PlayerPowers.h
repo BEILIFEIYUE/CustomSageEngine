@@ -1,0 +1,240 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3PlayerPowers.h -- OpenCNC (Red Alert 3, R6.7 (3)): what the secret protocols' powers put on the map.
+//
+// RA3FlungUpdate (an object an OCL's FlingObject nugget throws: the Orbital Refuse's debris and meteors): it flies in a
+// straight line, at the speed it was thrown with, to where it was thrown, and dies there (its death weapons go off).
+// It has no physics of its own meanwhile.
+//
+//   Behavior = RA3FlungUpdate ModuleTag_RA3Flung
+//   End
+//
+// RA3BombardAreaUpdate (Red Alert 3's BombardAreaUpdate: the Orbital Refuse, the Balloon Bombs): it fires Weapon
+// MaxShots times at the ground round itself, between SpreadMin and SpreadMax away, DelayMin..DelayMax apart (the
+// first too after one such wait).
+//
+//   Behavior = RA3BombardAreaUpdate ModuleTag_RA3BombardArea
+//     Weapon = RA3_OrbitalRefuseSatelliteWeapon
+//     MaxShots = 3
+//     DelayMin = 200
+//     DelayMax = 1000
+//     SpreadMin = 0
+//     SpreadMax = 100
+//   End
+//
+// RA3SuckUpObjectsUpdate (Red Alert 3's SuckUpObjectsUpdate: the Magnetic Satellite): after InitialDelay, for Duration,
+// what its Filter takes within Radius of it is lifted (held, and LIFTED_INTO_AIR) up to DeathHeight above the ground,
+// where it dies; it lifts them at a pace that brings them there by the end of the Duration (LiftVelocity: Red Alert 3's
+// units are not known). When it ends or dies first, what it held falls.
+//
+//   Behavior = RA3SuckUpObjectsUpdate ModuleTag_RA3SuckUp
+//     InitialDelay = 500
+//     Duration = 8000
+//     Radius = 30
+//     DeathHeight = 450
+//     Filter = ANY +VEHICLE ...
+//   End
+//
+// RA3SqueezeFlingUpdate (Red Alert 3's SqueezeFlingUpdate: the Magnetic Singularity): every DelayBetweenVictims it takes
+// the nearest that its Filter takes within EffectDistance (not a structure: those stay) and draws it in, faster and
+// faster (GatherAcceleration a frame), to HeightOffGround above its middle, where it is crushed (it dies).
+//
+//   Behavior = RA3SqueezeFlingUpdate ModuleTag_RA3SqueezeFling
+//     DelayBetweenVictims = 300
+//     EffectDistance = 200
+//     GatherAcceleration = 0.2
+//     HeightOffGround = 50
+//     Filter = ANY +STRUCTURE +INFANTRY +VEHICLE -UNATTACKABLE
+//   End
+//
+// RA3DestroyObjectsUpdate (Red Alert 3's DestroyObjectsUpdate: the Time Bomb's): at once, what its ObjectFilter takes
+// within Radius is taken off the map (not killed).
+//
+//   Behavior = RA3DestroyObjectsUpdate ModuleTag_RA3DestroyObjects
+//     Radius = 500
+//     Filter = NONE +CIVILIAN_UNIT
+//   End
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
+
+#include <vector>
+
+class WeaponTemplate;
+
+//-------------------------------------------------------------------------------------------------
+class RA3FlungUpdateModuleData : public UpdateModuleData
+{
+public:
+	static void buildFieldParse(MultiIniFieldParse &p) { UpdateModuleData::buildFieldParse(p); }
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3FlungUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3FlungUpdate, "RA3FlungUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3FlungUpdate, RA3FlungUpdateModuleData )
+
+public:
+	RA3FlungUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's, if it has one
+	static RA3FlungUpdate *of(const Object *obj);
+	/// it flies to `to` at `speed` a logic frame, and dies there
+	void launch(const Coord3D &to, Real speed);
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	Coord3D m_to;
+	Real m_speed;
+	Bool m_flying;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3BombardAreaUpdateModuleData : public UpdateModuleData
+{
+public:
+	AsciiString m_weaponName;
+	Int m_maxShots = 1;
+	UnsignedInt m_delayMin = 0;    ///< frames
+	UnsignedInt m_delayMax = 0;
+	Real m_spreadMin = 0.0f;
+	Real m_spreadMax = 0.0f;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3BombardAreaUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3BombardAreaUpdate, "RA3BombardAreaUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3BombardAreaUpdate, RA3BombardAreaUpdateModuleData )
+
+public:
+	RA3BombardAreaUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual UpdateSleepTime update() override;
+
+private:
+	UnsignedInt nextDelay() const;
+
+	Int m_shots;
+	UnsignedInt m_nextFrame;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SuckUpObjectsUpdateModuleData : public UpdateModuleData
+{
+public:
+	UnsignedInt m_initialDelay = 0;   ///< frames
+	UnsignedInt m_duration = 0;
+	Real m_radius = 10.0f;
+	Real m_deathHeight = 420.0f;
+	WeaponObjectFilter m_filter;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SuckUpObjectsUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SuckUpObjectsUpdate, "RA3SuckUpObjectsUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SuckUpObjectsUpdate, RA3SuckUpObjectsUpdateModuleData )
+
+public:
+	RA3SuckUpObjectsUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual UpdateSleepTime update() override;
+	virtual void onDelete() override;
+
+private:
+	void release();   ///< what it holds falls
+
+	UnsignedInt m_start;
+	UnsignedInt m_end;
+	std::vector<ObjectID> m_held;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SqueezeFlingUpdateModuleData : public UpdateModuleData
+{
+public:
+	UnsignedInt m_delayBetweenVictims = 9;   ///< frames
+	Real m_effectDistance = 125.0f;
+	Real m_gatherAcceleration = 0.01f;
+	Real m_heightOffGround = 50.0f;
+	WeaponObjectFilter m_filter;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SqueezeFlingUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SqueezeFlingUpdate, "RA3SqueezeFlingUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SqueezeFlingUpdate, RA3SqueezeFlingUpdateModuleData )
+
+public:
+	RA3SqueezeFlingUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual UpdateSleepTime update() override;
+	virtual void onDelete() override;
+
+private:
+	struct Victim
+	{
+		ObjectID id = INVALID_ID;
+		Real speed = 0;
+	};
+	std::vector<Victim> m_victims;
+	UnsignedInt m_nextVictim;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3DestroyObjectsUpdateModuleData : public UpdateModuleData
+{
+public:
+	Real m_radius = 0.0f;
+	WeaponObjectFilter m_filter;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3DestroyObjectsUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DestroyObjectsUpdate, "RA3DestroyObjectsUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3DestroyObjectsUpdate, RA3DestroyObjectsUpdateModuleData )
+
+public:
+	RA3DestroyObjectsUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	virtual UpdateSleepTime update() override;
+};

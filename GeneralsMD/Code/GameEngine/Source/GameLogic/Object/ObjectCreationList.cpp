@@ -61,10 +61,13 @@
 #include "GameLogic/Module/SpecialPowerCompletionDie.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
+#include "GameLogic/Module/RA3PlayerPowers.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 
@@ -681,6 +684,95 @@ private:
 	Real											m_minPitch, m_maxPitch;
 };
 EMPTY_DTOR(ApplyRandomForceNugget)
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, R6.7 (3)): Red Alert 3's FlingObject: objects thrown from far off at the target (the Orbital
+// Refuse's debris and meteors). Each is made Offset above a point DistanceMin..DistanceMax from the target, at an angle
+// AngleMin..AngleMax (degrees, on the map), and flies to a point LandMin..LandMax from the target on the ground at Speed
+// a logic frame (its RA3FlungUpdate), where it dies.
+class RA3FlingObjectNugget : public ObjectCreationNugget
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3FlingObjectNugget, "RA3FlingObjectNugget")
+public:
+
+	RA3FlingObjectNugget() : m_count(1), m_distanceMin(0), m_distanceMax(0), m_angleMin(0), m_angleMax(0), m_landMin(0),
+		m_landMax(0), m_speed(1)
+	{
+		m_offset.zero();
+	}
+
+	virtual Object* create(const Object* primaryObj, const Coord3D *primary, const Coord3D* secondary, Real angle, UnsignedInt lifetimeFrames = 0 ) const override
+	{
+		if (!primary)
+			return nullptr;
+		const ThingTemplate *tt = TheThingFactory->findTemplate(m_objectName);
+		if (!tt)
+			return nullptr;
+		Team *team = primaryObj && primaryObj->getControllingPlayer() ? primaryObj->getControllingPlayer()->getDefaultTeam()
+		                                                             : ThePlayerList->getNeutralPlayer()->getDefaultTeam();
+		const Coord3D &target = *primary;
+		Object *first = nullptr;
+		for (Int i = 0; i < m_count; ++i)
+		{
+			const Real a = GameLogicRandomValueReal(m_angleMin, m_angleMax) * PI / 180.0f;
+			const Real d = GameLogicRandomValueReal(m_distanceMin, m_distanceMax);
+			Coord3D from;
+			from.x = target.x + cosf(a) * d + m_offset.x;
+			from.y = target.y + sinf(a) * d + m_offset.y;
+			from.z = TheTerrainLogic->getGroundHeight(target.x, target.y) + m_offset.z;
+			const Real la = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+			const Real ld = GameLogicRandomValueReal(m_landMin, m_landMax);
+			Coord3D to;
+			to.x = target.x + cosf(la) * ld;
+			to.y = target.y + sinf(la) * ld;
+			to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+			Object *obj = TheThingFactory->newObject(tt, team);
+			if (!obj)
+				continue;
+			obj->setProducer(primaryObj);
+			obj->setPosition(&from);
+			obj->setOrientation(atan2f(to.y - from.y, to.x - from.x));
+			if (RA3FlungUpdate *flung = RA3FlungUpdate::of(obj))
+				flung->launch(to, m_speed);
+			else
+				obj->setPosition(&to);
+			if (!first)
+				first = obj;
+		}
+		return first;
+	}
+
+	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)
+	{
+		static const FieldParse myFieldParse[] =
+		{
+			{ "ObjectName",  INI::parseAsciiString, nullptr, offsetof(RA3FlingObjectNugget, m_objectName) },
+			{ "Count",       INI::parseInt,         nullptr, offsetof(RA3FlingObjectNugget, m_count) },
+			{ "Offset",      INI::parseCoord3D,     nullptr, offsetof(RA3FlingObjectNugget, m_offset) },
+			{ "DistanceMin", INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_distanceMin) },
+			{ "DistanceMax", INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_distanceMax) },
+			{ "AngleMin",    INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_angleMin) },
+			{ "AngleMax",    INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_angleMax) },
+			{ "LandMin",     INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_landMin) },
+			{ "LandMax",     INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_landMax) },
+			{ "Speed",       INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_speed) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		RA3FlingObjectNugget* nugget = newInstance(RA3FlingObjectNugget);
+		ini->initFromINI(nugget, myFieldParse);
+		((ObjectCreationList*)instance)->addObjectCreationNugget(nugget);
+	}
+
+private:
+	AsciiString m_objectName;
+	Int m_count;
+	Coord3D m_offset;
+	Real m_distanceMin, m_distanceMax;
+	Real m_angleMin, m_angleMax;
+	Real m_landMin, m_landMax;
+	Real m_speed;
+};
+EMPTY_DTOR(RA3FlingObjectNugget)
 
 //-------------------------------------------------------------------------------------------------
 enum DebrisDisposition CPP_11(: Int)
@@ -1525,6 +1617,7 @@ static const FieldParse TheObjectCreationListFieldParse[] =
 	{ "FireWeapon",				FireWeaponNugget::parse, nullptr, 0},
 	{ "Attack",						AttackNugget::parse, nullptr, 0},
 	{ "RA3ChooseOne",			INI::parseBool, nullptr, offsetof( ObjectCreationList, m_ra3ChooseOne ) },
+	{ "RA3FlingObject",		RA3FlingObjectNugget::parse, nullptr, 0},
 	{ nullptr, nullptr, nullptr, 0 }
 };
 

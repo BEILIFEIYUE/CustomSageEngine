@@ -336,6 +336,12 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("RA3SlaveWatcher", 128, 32), // Red Alert 3 masters losing an upgrade with their slave (RA3Drones.h)
     ("RA3PassiveAreaEffect", 128, 32), // Red Alert 3 healing around or of what it is attached to (RA3Drones.h)
     ("RA3LandHereState", 32, 32), // Red Alert 3 transport helicopters landing where they are (JetAIUpdate.cpp)
+    ("RA3FlungUpdate", 64, 32), // Red Alert 3 objects thrown at a target (RA3PlayerPowers.h)
+    ("RA3BombardAreaUpdate", 32, 16), // Red Alert 3 weapons fired round an object (RA3PlayerPowers.h)
+    ("RA3SuckUpObjectsUpdate", 32, 16), // Red Alert 3 the Magnetic Satellite's lifting (RA3PlayerPowers.h)
+    ("RA3SqueezeFlingUpdate", 32, 16), // Red Alert 3 the Magnetic Singularity's crushing (RA3PlayerPowers.h)
+    ("RA3DestroyObjectsUpdate", 32, 16), // Red Alert 3 objects taken off the map round an object (RA3PlayerPowers.h)
+    ("RA3FlingObjectNugget", 32, 32), // Red Alert 3 ObjectCreationList FlingObject (ObjectCreationList.cpp)
     ("W3DTruckDraw", 128, 32),
     ("W3DTankTruckDraw", 32, 16),
     ("W3DTreeTextureClass", 4, 4),
