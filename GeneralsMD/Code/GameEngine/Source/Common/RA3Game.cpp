@@ -4053,11 +4053,12 @@ void reportMap()
 void RA3Game::update()
 {
 	// the intro leaves rendering off until the engine's main menu turns it back on; Red Alert 3 mode has
-	// no such menu yet (R7), so a game turns it back on (the intro may end after the game has started), and so
-	// does the interface shown without a game (-ra3apt, -ra3ui: GameClient/RA3UI.h)
+	// no such menu, so a game turns it back on (the intro may end after the game has started), and so
+	// does the interface shown without a game (-ra3apt, -ra3ui: GameClient/RA3UI.h; R7.7: in a window always, the
+	// front end is Red Alert 3's main menu)
 	if (TheGlobalData->m_ra3Only && TheGlobalData->m_breakTheMovie
 	    && ((TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()) || TheGlobalData->m_ra3Apt.isNotEmpty()
-	        || TheGlobalData->m_ra3UI.isNotEmpty()))
+	        || TheGlobalData->m_ra3UI.isNotEmpty() || !TheGlobalData->m_headless))
 		TheWritableGlobalData->m_breakTheMovie = FALSE;
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();

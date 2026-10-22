@@ -3,7 +3,8 @@
 -- shell.go(name [, args]) goes to a screen of the front end: the one shown fades out (its alpha down 25 every 30 ms, as
 -- feg_m_main's screen transition), the next one is shown and fades in. The screens, by name: "main" (the main menu,
 -- shell/mainmenu.lua), "skirmish" (the skirmish's setup, shell/skirmish.lua), "options" (shell/options.lua),
--- "postgame" (after a game, shell/postgame.lua). A screen whose script is not there yet cannot be gone to.
+-- "postgame" (after a game, shell/postgame.lua), "loading" (R7.7: a game being loaded, shell/loading.lua). A screen
+-- whose script is not there yet cannot be gone to.
 -- shell.start() shows the main menu at once; shell.stop() hides what is shown (a game starts); shell.current() -> its
 -- name; shell.has(name) -> whether it can be gone to; shell.busy() -> whether a transition is going on.
 
@@ -16,6 +17,7 @@ local SCREENS = {
   skirmish = { screen = "fes_m_skirmishgamesetup", module = "shell.skirmish" },
   options = { screen = "feg_m_optionssettings", module = "shell.options" },
   postgame = { screen = "fes_m_postgameroundup", module = "shell.postgame" },
+  loading = { screen = "fem_m_load", module = "shell.loading" },
 }
 local FADE_STEP, FADE_EVERY = 0.25, 30
 

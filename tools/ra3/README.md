@@ -52,9 +52,10 @@
     - 界面影片的 3D（`obj.xrotation`、`obj.yrotation`、`obj.z`，原版的 `_xrotation`、`_yrotation`、`_z`）：剪辑先平着画进一张窗口大小的图（Vulkan 渲染目标，颜色预乘透明度），再按透视（舞台横向 55 度，从窗口中间看）四角放进窗口；鼠标按透视反算到剪辑里。
     - 原版字体：`Misc.big` 的 `data\fonts\*.ttf`（Red Alert Extended、Lucida Sans、Courier New）启动时只给本进程注册；界面的 "Red Alert" 字体用 Red Alert Extended。
     - 遭遇战设置（`shell/skirmish.lua`，原版 `fes_m_skirmishGameSetup`，R7.7（二））：地图列表（官方的多人地图和用户地图，名字和人数；地图图片 `<地图>_art.tga`，没有时用 `<地图>.tga`），图片上的出生位置（点一下给下一个参战的槽位），规则（初始资金：`MpGameRules` 的 10000–40000；随机箱子：游戏里还没有，禁用），参与者（玩家自己；电脑：关闭 / 简单 / 中等 / 困难 / 凶残；阵营：随机、盟军、苏联、帝国，自己可以选观察者；电脑的指挥官：随机或该阵营的三个；队伍；颜色：随机和别人没选的）。超过 6 人的地图改成两列共 12 行（多人设置的槽位行，缩小放进同一块面板）。"开始"用 `game.startSkirmish` 开局，"返回"回主菜单。设置在本次运行中保留。
+    - 载入画面（`shell/loading.lua`，原版 `fem_m_load`，R7.7（三））：PREPARE FOR BATTLE，地图图片，玩家、队伍、阵营、进度条（`game.loadInfo()`，每 100 毫秒）；超过 6 人两个框上下排开。载入时界面照常更新和绘制。主菜单墙上的标志是按需加载的图片（`OnDemandTextureImage`），现在能显示。
     - Cafe 组件（`cafe/`）：`listbox.lua`（滚动列表：遮罩、交替底色、滚轮）、`scrollbar.lua`（滚动条：箭头按住连续滚、拖动滑块）、`dropdown.lua`（下拉菜单：文字、颜色块、图片三种，点别处关上）、`checkbox.lua`、`button.lua`（R7.7：其它内容符号，如出生位置的 `startPositionButtonContent`；原版的点击和悬停音效）。
     - 游戏接口：`game.maps()`、`game.factions()`、`game.colors()`、`game.personalities()`、`game.skirmishRules()`、`game.startSkirmish{ map, money, slots }`（`GameClient/RA3GameAPI.h`）。
-    - 窗口测试：`-win -xres 1280 -yres 720 -ra3ui tests/shell/menu`（主菜单：3D、六个标题和字符串、点开对战和战役、禁用项不响应、透视下的点击；最后点"退出"），`-ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow`（游戏里自动显示战术界面，Esc 暂停菜单点"退出"，回到主菜单），`-ra3ui tests/shell/skirmish`（对战 > 遭遇战，用鼠标选地图、槽位、阵营、颜色、队伍、出生位置、资金，"开始"开局，检查玩家和资金，离开游戏回到主菜单）。看主菜单的 3D：`-ra3ui tests/window/menu3d`；看遭遇战设置（含 12 人的两列）：`-ra3ui tests/window/skirmish`。
+    - 窗口测试：`-win -xres 1280 -yres 720 -ra3ui tests/shell/menu`（主菜单：3D、六个标题和字符串、点开对战和战役、禁用项不响应、透视下的点击；最后点"退出"），`-ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow`（游戏里自动显示战术界面，Esc 暂停菜单点"退出"，回到主菜单），`-ra3ui tests/shell/skirmish`（对战 > 遭遇战，用鼠标选地图、槽位、阵营、颜色、队伍、出生位置、资金，"开始"开局，检查玩家和资金，离开游戏回到主菜单）。看主菜单的 3D：`-ra3ui tests/window/menu3d`；看遭遇战设置（含 12 人的两列）：`-ra3ui tests/window/skirmish`；看 12 个玩家的载入画面：`-ra3ui tests/window/loading`。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。

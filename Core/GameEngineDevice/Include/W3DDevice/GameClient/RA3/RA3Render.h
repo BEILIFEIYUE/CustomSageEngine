@@ -265,8 +265,11 @@ private:
 
 /// a 1 x 1 texture of one colour (0xAARRGGBB), made once
 unsigned long long solidTexture(uint32_t argb);
-/// the GPU texture of a Texture asset (loaded once; 0 when it cannot be read)
+/// the GPU texture of a Texture asset (loaded once; 0 when it cannot be read); (R7.7) also an OnDemandTexture (its
+/// cdata file's)
 unsigned long long assetTexture(const Sage::Asset *texture);
+/// ... and its size in pixels
+unsigned long long assetTexture(const Sage::Asset *texture, unsigned &width, unsigned &height);
 /// an environment cube map turned into "light space" (its +Z towards the light, as Red Alert 3
 /// turns them for Objects / Water.LightSpaceEnvironmentMap); made once per light direction
 unsigned long long environmentCube(const Sage::Asset *cubeMap, const float lightDirection[3]);

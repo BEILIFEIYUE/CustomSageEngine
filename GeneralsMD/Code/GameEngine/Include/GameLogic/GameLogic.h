@@ -215,6 +215,8 @@ public:
 	Bool getInputEnabledMemory() const { return m_inputEnabledMemory; }
 
 	void processProgress(Int playerId, Int percentage);
+	/// OpenCNC (R7.7): how far a slot's player has loaded the game (0..100; the load screen's progress bars)
+	Int getLoadProgress(Int slot) const { return slot >= 0 && slot < MAX_SLOTS ? m_loadProgress[slot] : 0; }
 	void processProgressComplete(Int playerId);
 	Bool isProgressComplete();
 	void timeOutGameStart();
@@ -445,6 +447,7 @@ private:
 	Bool m_logicTimeScaleEnabledMemory;
 
 	Bool m_progressComplete[MAX_SLOTS];
+	Int m_loadProgress[MAX_SLOTS];			///< OpenCNC (R7.7): processProgress's, for Red Alert 3's load screen
 	enum { PROGRESS_COMPLETE_TIMEOUT = 60000 };							///< Timeout we wait for when we've completed our Load
 	Int m_progressCompleteTimeout[MAX_SLOTS];
 	void testTimeOut();

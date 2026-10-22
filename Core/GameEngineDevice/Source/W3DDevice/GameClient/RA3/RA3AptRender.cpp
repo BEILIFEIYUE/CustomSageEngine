@@ -357,17 +357,11 @@ private:
 		if (it != m_atlases.end())
 			return it->second;
 		Atlas at;
-		const uint8_t *dds = nullptr;
-		uint32_t size = 0;
-		if (Sage::textureDDS(*a, dds, size))
-		{
-			uint32_t w = 0, h = 0;
-			memcpy(&h, dds + 12, 4);
-			memcpy(&w, dds + 16, 4);
-			at.width = w ? static_cast<float>(w) : 1.0f;
-			at.height = h ? static_cast<float>(h) : 1.0f;
-			at.texture = RA3Render::assetTexture(a);
-		}
+		// (R7.7: an OnDemandTexture too, its DDS file from its cdata file)
+		unsigned w = 0, h = 0;
+		at.texture = RA3Render::assetTexture(a, w, h);
+		at.width = w ? static_cast<float>(w) : 1.0f;
+		at.height = h ? static_cast<float>(h) : 1.0f;
 		return m_atlases[a] = at;
 	}
 

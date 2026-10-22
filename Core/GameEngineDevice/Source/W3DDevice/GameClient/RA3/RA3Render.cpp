@@ -719,6 +719,8 @@ VK8_Texture ddsTexture(const uint8_t *dds, uint32_t size, const char *what)
 	return tex;
 }
 
+std::map<const Sage::Asset *, std::pair<unsigned, unsigned>> g_textureSizes;	///< (R7.7) their sizes (the DDS files')
+
 VK8_Texture texture(const Sage::Asset *a)
 {
 	if (!a)
@@ -729,20 +731,31 @@ VK8_Texture texture(const Sage::Asset *a)
 	const uint8_t *dds = nullptr;
 	uint32_t size = 0;
 	VK8_Texture tex = 0;
+	std::vector<uint8_t> file;
 	if (Sage::textureDDS(*a, dds, size))
 		tex = ddsTexture(dds, size, a->name);
 	else if (a->typeId == Sage::hash("OnDemandTexture") && TheSageAssetManager)
 	{
 		// (R7.7) an interface picture loaded when wanted (OnDemandTexture: its DDS file is in a cdata file)
-		std::vector<uint8_t> file;
 		std::string error;
 		if (Sage::onDemandTextureDDS(*a, TheSageAssetManager->files(), file, error))
-			tex = ddsTexture(file.data(), static_cast<uint32_t>(file.size()), a->name);
+		{
+			dds = file.data();
+			size = static_cast<uint32_t>(file.size());
+			tex = ddsTexture(dds, size, a->name);
+		}
 		else
 			say("texture %s: %s", a->name, error.c_str());
 	}
 	else
 		say("texture %s: no DDS", a->name);
+	if (tex && dds && size >= 20)
+	{
+		uint32_t w, h;
+		memcpy(&h, dds + 12, 4);
+		memcpy(&w, dds + 16, 4);
+		g_textureSizes[a] = std::make_pair(static_cast<unsigned>(w), static_cast<unsigned>(h));
+	}
 	g_textures[a] = tex;
 	return tex;
 }
@@ -1797,6 +1810,19 @@ unsigned long long solidTexture(uint32_t argb)
 unsigned long long assetTexture(const Sage::Asset *a)
 {
 	return ready() && a ? texture(a) : 0;
+}
+
+unsigned long long assetTexture(const Sage::Asset *a, unsigned &width, unsigned &height)
+{
+	width = height = 0;
+	const unsigned long long tex = assetTexture(a);
+	const auto it = g_textureSizes.find(a);
+	if (it != g_textureSizes.end())
+	{
+		width = it->second.first;
+		height = it->second.second;
+	}
+	return tex;
 }
 
 unsigned long long environmentCube(const Sage::Asset *cubeMap, const float lightDirection[3])

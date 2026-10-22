@@ -692,6 +692,19 @@ std::string mapShortName(const AsciiString &file)
 	return name;
 }
 
+/// a map's picture: <map>_art.tga (Red Alert 3's), else <map>.tga (its radar's)
+std::string mapPreview(const AsciiString &file)
+{
+	const std::string path = file.str();
+	const size_t slash = path.find_last_of("\\/");
+	const std::string dir = slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
+	const std::string name = mapShortName(file);
+	std::string preview = dir + name + "_art.tga";
+	if (TheFileSystem && !TheFileSystem->doesFileExist(preview.c_str()))
+		preview = dir + name + ".tga";
+	return preview;
+}
+
 /// a map's name as the game shows it: its name tag, else Red Alert 3's MAP:<short name>, else its file's name
 UnicodeString mapTitle(const AsciiString &file, const MapMetaData &md)
 {
@@ -749,19 +762,12 @@ int gMaps(lua_State *L)
 		const MapMetaData &md = kv->second;
 		lua_createtable(L, 0, 8);
 		setString(L, "file", kv->first.str());
-		const std::string path = kv->first.str();
-		const size_t slash = path.find_last_of("\\/");
 		const std::string shortName = mapShortName(kv->first);
 		setString(L, "name", shortName.c_str());
 		setUtf8(L, "title", entry.second);
 		setInteger(L, "players", md.m_numPlayers);
 		setBool(L, "official", md.m_isOfficial != FALSE);
-		// its picture: <map>_art.tga (Red Alert 3's), else <map>.tga (its radar's)
-		const std::string dir = slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
-		std::string preview = dir + shortName + "_art.tga";
-		if (TheFileSystem && !TheFileSystem->doesFileExist(preview.c_str()))
-			preview = dir + shortName + ".tga";
-		setString(L, "preview", preview.c_str());
+		setString(L, "preview", mapPreview(kv->first).c_str());
 		// the start positions (Player_1_Start ..): on the map's extent, y down
 		lua_createtable(L, md.m_numPlayers, 0);
 		const float w = md.m_extent.hi.x - md.m_extent.lo.x, h = md.m_extent.hi.y - md.m_extent.lo.y;
@@ -986,6 +992,61 @@ int gStartSkirmish(lua_State *L)
 	                            static_cast<int>(slots.size()), why))
 		return fail(L, why.str());
 	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gLoadInfo(lua_State *L)
+{
+	// (R7.7) the game being loaded (its load screen): { map, players = { { slot, name, team (0: none), faction, side,
+	// color, progress (0..100), human, observer, local }, ... } } (the occupied slots); nil when there is none
+	if (!TheGameInfo)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 2);
+	const AsciiString mapFile = TheGameInfo->getMap();
+	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapFile) : nullptr;
+	if (md)
+	{
+		setUtf8(L, "map", mapTitle(mapFile, *md));
+		setString(L, "preview", mapPreview(mapFile).c_str());
+	}
+	lua_newtable(L);
+	lua_Integer n = 0;
+	const Int local = TheGameInfo->getLocalSlotNum();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = TheGameInfo->getConstSlot(i);
+		if (!slot || !slot->isOccupied())
+			continue;
+		lua_createtable(L, 0, 10);
+		setInteger(L, "slot", i + 1);
+		setUtf8(L, "name", slot->getName());
+		setInteger(L, "team", slot->getTeamNumber() >= 0 ? slot->getTeamNumber() + 1 : 0);
+		const Int t = slot->getPlayerTemplate();
+		const PlayerTemplate *pt = t >= 0 && ThePlayerTemplateStore ? ThePlayerTemplateStore->getNthPlayerTemplate(t) : nullptr;
+		const bool observer = t == PLAYERTEMPLATE_OBSERVER || (pt && pt->isObserver());
+		if (pt)
+		{
+			setUtf8(L, "faction", pt->getDisplayName());
+			setString(L, "side", pt->getSide().str());
+		}
+		else if (observer && TheGameText)
+			setUtf8(L, "faction", TheGameText->fetch("INI:FactionObserver"));
+		const MultiplayerColorDefinition *c = TheMultiplayerSettings && slot->getColor() >= 0
+		                                      ? TheMultiplayerSettings->getColor(slot->getColor()) : nullptr;
+		if (c)
+			setInteger(L, "color", static_cast<lua_Integer>(c->getColor() & 0x00ffffffu));
+		// (the computers do not load: theirs is the local machine's)
+		const Int progress = TheGameLogic ? TheGameLogic->getLoadProgress(slot->isHuman() ? i : local) : 0;
+		setInteger(L, "progress", progress);
+		setBool(L, "human", slot->isHuman() != FALSE);
+		setBool(L, "observer", observer);
+		setBool(L, "local", i == local);
+		lua_rawseti(L, -2, ++n);
+	}
+	lua_setfield(L, -2, "players");
 	return 1;
 }
 
@@ -1514,6 +1575,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"personalities", gPersonalities},
 	{"skirmishRules", gSkirmishRules},
 	{"startSkirmish", gStartSkirmish},
+	{"loadInfo", gLoadInfo},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

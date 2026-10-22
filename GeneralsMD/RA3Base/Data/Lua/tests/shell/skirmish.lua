@@ -5,15 +5,16 @@
 -- starts the game's interface as main.lua does (the front end), then: VERSUS > Skirmish shows the skirmish's setup (the
 -- multiplayer maps, the chosen one's picture, the local player and a computer); a click on Rock Ridge (four players);
 -- the drop-down menus: slot 2 Easy, slot 3 Hard, slot 1 Allies, slot 2 Soviets and the first colour, slots 2 and 3 in
--- team 1; a click on the first start position gives it to slot 1; $20,000 to start with; BEGIN starts the game: three
--- players, the local player's Allies with 20000, the computers' Soviets; the game is left for the main menu. Then EXIT
--- ends the game. The log has "[ra3lua] skirmish: ..." lines, "skirmish: N passed, M failed" at the end.
+-- team 1; a click on the first start position gives it to slot 1; $20,000 to start with; BEGIN: the load screen (the
+-- map's picture, the three players, their armies and teams, the progress); the game starts: three players, the local
+-- player's Allies with 20000, the computers' Soviets; the game is left for the main menu. Then EXIT ends the game. The log has "[ra3lua] skirmish: ..." lines, "skirmish: N passed, M failed" at the end.
 
 local ui = require("ui")
 require("main")
 local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
 local skirmish = require("shell.skirmish")
+local loading = require("shell.loading")
 
 local passed, failed = 0, 0
 local function expect(ok, text)
@@ -93,6 +94,7 @@ end
 
 local opened = false
 local begun = false
+local most = 0
 
 local steps = {
   { "the main menu", 30000, function()
@@ -178,14 +180,45 @@ local steps = {
   { "$20,000 to start with", 5000, function()
       return choose(skirmish.ui().money, 20000) and skirmish.setup().money == 20000
     end },
-  { "BEGIN: the game starts", 60000, function()
-      if game.mode() == "game" then
-        return true
-      end
+  { "BEGIN: the load screen, the map's picture, the three players (Player, Easy, Hard), their armies, their teams", 30000,
+    function()
       if not begun and game.mode() == "shell" then
         begun = click(skirmish.ui().play.content)
+        return false
       end
-      return false
+      if shell.current() ~= "loading" then
+        return false
+      end
+      local rows = loading.rows()
+      if #rows ~= 3 then
+        return false
+      end
+      local preview = loading.preview()
+      local ok = rows[1].player == "Player" and rows[1].faction == "Allies" and rows[1].team == "-"
+                 and rows[2].faction == "Soviets" and rows[2].team == "1" and rows[3].team == "1"
+                 and preview ~= nil and (preview.image or ""):find(MAP, 1, true) ~= nil
+      if ok then
+        print(string.format("skirmish: load screen: %s %s %s %d%%; %s %s %s; %s %s %s", rows[1].player, rows[1].faction,
+                            rows[1].team, rows[1].progress, rows[2].player, rows[2].faction, rows[2].team, rows[3].player,
+                            tostring(rows[3].faction), rows[3].team))
+      end
+      return ok
+    end, function()
+      local t = {}
+      for _, r in ipairs(loading.rows()) do
+        t[#t + 1] = string.format("%s/%s/%s/%s", tostring(r.player), tostring(r.faction), tostring(r.team), tostring(r.progress))
+      end
+      return tostring(shell.current()) .. " " .. table.concat(t, " ")
+    end },
+  { "the game starts; the load screen showed the progress", 60000, function()
+      if shell.current() == "loading" then
+        for _, r in ipairs(loading.rows()) do
+          most = math.max(most, r.progress or 0)
+        end
+      end
+      return game.mode() == "game" and shell.current() == nil and most > 0
+    end, function()
+      return "most " .. most .. "%, mode " .. game.mode()
     end },
   { "in the game: three players, the local player's Allies with 20000, the computers' Soviets", 10000, function()
       -- (and the game's own observer of a multiplayer game, as in Zero Hour)

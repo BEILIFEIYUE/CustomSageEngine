@@ -260,6 +260,8 @@ GameLogic::GameLogic()
 	m_mouseVisibleMemory = TRUE;
 	m_logicTimeScaleEnabledMemory = FALSE;
 	m_loadScreen = nullptr;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		m_loadProgress[i] = 0;
 	m_forceGameStartByTimeOut = FALSE;
 #ifdef DUMP_PERF_STATS
 	m_overallFailedPathfinds = 0;
@@ -1361,6 +1363,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	//****************************//
 
 	// Get the m_loadScreen for this kind of game
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		m_loadProgress[i] = 0;
 	if(!m_loadScreen && !(TheRecorder && TheRecorder->getMode() == RECORDERMODETYPE_SIMULATION_PLAYBACK))
 	{
 		m_loadScreen = getLoadScreen( loadingSaveGame );
@@ -4654,6 +4658,8 @@ void GameLogic::pauseGameInput(Bool paused)
 // ------------------------------------------------------------------------------------------------
 void GameLogic::processProgress(Int playerId, Int percentage)
 {
+	if (playerId >= 0 && playerId < MAX_SLOTS)
+		m_loadProgress[playerId] = percentage < 0 ? 0 : (percentage > 100 ? 100 : percentage);
 	if(m_loadScreen)
 		m_loadScreen->processProgress(playerId, percentage);
 	lastHeardFrom(playerId);

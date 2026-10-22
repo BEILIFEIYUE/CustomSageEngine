@@ -70,6 +70,8 @@
 //   game.personalities() -> { { name, label (a string key), sides = { "Allies", ... } }, ... }  the skirmish AI's
 //                    commanders (R7.7)
 //   game.skirmishRules() -> { money = { amount, ... }, defaultMoney }  (R7.7)
+//   game.loadInfo() -> { map, preview, players = { { slot, name, team (0 none), faction, side, color, progress (0..100), human,
+//                    observer, local }, ... } }  the game being loaded: its load screen's (R7.7)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }

@@ -2310,6 +2310,8 @@ AGAIN:
 				if(TheGlobalData->m_loadScreenRender == TRUE)
 				{
 					TheInGameUI->draw();
+					// OpenCNC (R7.7): Red Alert 3's load screen is one of its interface's (only in its mode)
+					RA3AptRender::draw(getWidth(), getHeight());
 					if( TheMouse )
 						TheMouse->draw();	//keep applying the current cursor style so it remains hidden if needed.
 					WW3D::End_Render();
