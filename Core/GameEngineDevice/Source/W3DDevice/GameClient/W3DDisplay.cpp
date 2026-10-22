@@ -114,6 +114,7 @@ static void drawFramerateBar();
 
 #include "WinMain.h"
 #include "W3DDevice/GameClient/RA3/RA3ModelPreview.h"
+#include "W3DDevice/GameClient/RA3/RA3AptRender.h"
 
 
 // DEFINE AND ENUMS ///////////////////////////////////////////////////////////
@@ -2332,6 +2333,9 @@ AGAIN:
 				TheInGameUI->DRAW();
 
 				TheGameClient->DRAW();
+
+				// Red Alert 3's interface movies (R7.3)
+				RA3AptRender::draw(getWidth(), getHeight());
 
 				// draw the mouse
 				if( TheMouse )

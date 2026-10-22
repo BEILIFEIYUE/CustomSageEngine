@@ -6,6 +6,10 @@
     python apt.py stream <data/aptui/screen.manifest>          dump, from the screen's stream (an extracted Apt.big)
     python apt.py survey <folder> [<screens pack>]             every screen of an extracted Apt.big: read, counted;
                                                                with the SDK's screens pack, checked against its .tac
+    python apt.py layout <folder> <screen>[@where][,...] <frames> <width> <height> [<engine stderr>]   (RA3_APT_HIDE)
+                                                               what the engine draws after playing the screens
+                                                               (aptplay.py), or the differences from its
+                                                               RA3_APT_DUMP (with RA3_APT_STEP)
     python apt.py check <folder> [<screens pack>]              the screens the engine wrote (stream_test APT=all
                                                                APTOUT=<folder>): read again here and compared, and
                                                                checked against the .tac
@@ -29,6 +33,93 @@ def fmt(x):
     """a float as the dumps write it (also the engine's dump: %g)"""
     s = '%g' % x
     return '0' if s == '-0' else s
+
+
+# --- action code (EA's form of ActionScript bytecode) -------------------------------------------------------
+# the instructions' names and arguments: 'a' aligns to 4 bytes, 'b' a byte, 'h' 2 bytes, 'i' 4 bytes; checked against
+# EA's listings (.tac): check_tac
+OPS = {
+    0x00: ('end', ''), 0x04: ('nextFrame', ''), 0x05: ('prevFrame', ''), 0x06: ('play', ''), 0x07: ('stop', ''),
+    0x08: ('toggleQuality', ''), 0x09: ('stopSounds', ''), 0x0A: ('add', ''), 0x0B: ('subtract', ''),
+    0x0C: ('multiply', ''), 0x0D: ('divide', ''), 0x0E: ('equals', ''), 0x0F: ('lessThan', ''), 0x10: ('and', ''),
+    0x11: ('or', ''), 0x12: ('not', ''), 0x13: ('stringEq', ''), 0x14: ('stringLength', ''), 0x15: ('substring', ''),
+    0x17: ('pop', ''), 0x18: ('int', ''), 0x1C: ('getVariable', ''), 0x1D: ('setVariable', ''),
+    0x20: ('setTarget2', ''), 0x21: ('concat', ''), 0x22: ('getProperty', ''), 0x23: ('setProperty', ''),
+    0x24: ('duplicateClip', ''), 0x25: ('removeClip', ''), 0x26: ('trace', ''), 0x27: ('startDrag', ''),
+    0x28: ('stopDrag', ''), 0x29: ('stringLess', ''), 0x2A: ('throw', ''), 0x2B: ('cast', ''),
+    0x2C: ('implements', ''), 0x30: ('random', ''), 0x31: ('mbLength', ''), 0x32: ('ord', ''), 0x33: ('chr', ''),
+    0x34: ('getTimer', ''), 0x35: ('mbSubstring', ''), 0x36: ('mbOrd', ''), 0x37: ('mbChr', ''), 0x3A: ('delete', ''),
+    0x3B: ('delete2', ''), 0x3C: ('varEquals', ''), 0x3D: ('callFunction', ''), 0x3E: ('return', ''),
+    0x3F: ('modulo', ''), 0x40: ('new', ''), 0x41: ('var', ''), 0x42: ('initArray', ''), 0x43: ('initObject', ''),
+    0x44: ('typeof', ''), 0x45: ('targetPath', ''), 0x46: ('enumerate', ''), 0x47: ('add', ''), 0x48: ('lessThan', ''),
+    0x49: ('equals', ''), 0x4A: ('toNumber', ''), 0x4B: ('toString', ''), 0x4C: ('dup', ''), 0x4D: ('swap', ''),
+    0x4E: ('getMember', ''), 0x4F: ('setMember', ''), 0x50: ('increment', ''), 0x51: ('decrement', ''),
+    0x52: ('callMethod', ''), 0x53: ('newMethod', ''), 0x54: ('instanceOf', ''), 0x55: ('enumerateValue', ''),
+    0x59: ('pushzero', ''), 0x5A: ('pushone', ''), 0x5B: ('callfp', ''), 0x5D: ('callmp', ''), 0x5E: ('callmsv', ''),
+    0x60: ('bitwiseAnd', ''), 0x61: ('bitwiseOr', ''), 0x62: ('bitwiseXor', ''), 0x63: ('shiftLeft', ''),
+    0x64: ('shiftRight', ''), 0x65: ('shiftRight2', ''), 0x66: ('strictEquals', ''), 0x67: ('greaterThan', ''),
+    0x68: ('stringGreater', ''), 0x69: ('extends', ''),
+    0x70: ('pushthisgv', ''), 0x71: ('pushglobalgv', ''), 0x72: ('pushzerosv', ''), 0x73: ('pushtrue', ''),
+    0x74: ('pushfalse', ''), 0x75: ('pushnull', ''), 0x76: ('pushundef', ''),
+    0x81: ('gotoFrame', 'ai'), 0x83: ('getURL', 'aii'), 0x87: ('setRegister', 'ai'), 0x88: ('constants', 'aii'),
+    0x8B: ('setTarget', 'ai'), 0x8C: ('gotoLabel', 'ai'), 0x99: ('jmp', 'ai'), 0x9A: ('getURL2', ''),
+    0x9D: ('jnz', 'ai'), 0x9F: ('gotoFrame2', 'ai'),
+    0xA1: ('pushs', 'ai'), 0xA2: ('pushsdb', 'b'), 0xA3: ('pushsdw', 'h'), 0xA4: ('pushsgv', 'ai'),
+    0xA5: ('pushsgm', 'ai'), 0xA6: ('pushssv', 'ai'), 0xAE: ('pushsdbgv', 'b'), 0xAF: ('pushsdbgm', 'b'),
+    0xB0: ('dcallfp', 'b'), 0xB1: ('dcallfsv', 'b'), 0xB2: ('dcallmp', 'b'), 0xB3: ('dcallmsv', 'b'),
+    0xB4: ('pushfloat', 'i'), 0xB5: ('pushbyte', 'b'), 0xB6: ('pushshort', 'h'), 0xB7: ('pushlong', 'i'),
+    0xB9: ('pushregister', 'b'),
+}
+FUNCTION2 = 0x8E      # name, parameters, registers and flags, their table, the body's size, 8 bytes; the body follows
+FUNCTION = 0x9B       # name, parameters, their table, the body's size, 8 bytes; the body follows
+
+
+def walk_code(d, off, functions=True):
+    """the instructions at an offset of an .apt, in order: (offset, opcode, name, args); with functions their records
+    ('function2' / 'function') and bodies and an 'endfunction' after each, else only the code outside them. Ends at the
+    code's end (0), an unknown instruction ('UNKNOWN') or the file's end."""
+    out = []
+    ends = []
+    o = off
+    while len(out) < 100000:
+        while ends and o >= ends[-1]:
+            ends.pop()
+            if functions:
+                out.append((o, None, 'endfunction', None))
+        if o >= len(d):
+            break
+        op = d[o]
+        if op in (FUNCTION2, FUNCTION):
+            p = (o + 1 + 3) & ~3
+            size = struct.unpack_from('<I', d, p + (16 if op == FUNCTION2 else 12))[0]
+            body = p + (28 if op == FUNCTION2 else 24)
+            if functions:
+                out.append((o, op, 'function2' if op == FUNCTION2 else 'function', [size]))
+                ends.append(body + size)
+                o = body
+            else:
+                o = body + size
+            continue
+        if op not in OPS:
+            out.append((o, op, 'UNKNOWN', None))
+            break
+        name, spec = OPS[op]
+        a = o + 1
+        args = []
+        for f in spec:
+            if f == 'a':
+                a = (a + 3) & ~3
+            elif f == 'b':
+                args.append(d[a]); a += 1
+            elif f == 'h':
+                args.append(struct.unpack_from('<H', d, a)[0]); a += 2
+            else:
+                args.append(struct.unpack_from('<I', d, a)[0]); a += 4
+        out.append((o, op, name, args))
+        if op == 0 and not ends:
+            break
+        o = a
+    return out
 
 
 class AptFile:
@@ -80,6 +171,59 @@ class AptFile:
                 out.append((kind, value))
         return out
 
+    def controls(self, code):
+        """what the code at an offset does to its timeline, unconditionally at its top level and with a constant frame
+        or label: [('stop',), ('play',), ('goto', frame from 0), ('goto', 'label')] (the engine's frameControls)"""
+        top = [i for i in walk_code(self.d, code, functions=False) if i[2] != 'UNKNOWN']
+        cond = set()
+        for k, (o, op, name, args) in enumerate(top):
+            if name in ('jmp', 'jnz'):
+                rel = args[0] - (1 << 32) if args[0] & 0x80000000 else args[0]
+                target = ((o + 1 + 3) & ~3) + 4 + rel
+                for q in range(k + 1, len(top)):
+                    if top[q][0] < target:
+                        cond.add(q)
+        pool = []
+        out = []
+        for k, (o, op, name, args) in enumerate(top):
+            if name == 'constants':
+                pool = [self.u32(args[1] + 4 * q) for q in range(args[0])]
+                continue
+            if k in cond:
+                continue
+            if name == 'stop':
+                out.append(('stop',))
+            elif name == 'play':
+                out.append(('play',))
+            elif name == 'gotoFrame':
+                out.append(('goto', args[0]))
+            elif name == 'gotoLabel':
+                out.append(('goto', self.string(args[0]) or ''))
+            elif name == 'gotoFrame2' and k > 0:
+                p = top[k - 1]
+                target = None
+                if p[2] == 'pushs':
+                    target = self.string(p[3][0]) or ''
+                elif p[2] in ('pushsdb', 'pushsdw'):
+                    i = p[3][0]
+                    if i < len(pool) and pool[i] < len(self.constants) and self.constants[pool[i]][0] == 'string':
+                        target = self.constants[pool[i]][1]
+                elif p[2] in ('pushbyte', 'pushshort', 'pushlong'):
+                    bits = {'pushbyte': 8, 'pushshort': 16, 'pushlong': 32}[p[2]]
+                    v = p[3][0]
+                    if v & (1 << (bits - 1)):
+                        v -= 1 << bits
+                    if v < 1:
+                        continue
+                    target = v - 1      # (frame numbers count from 1)
+                if target is None:
+                    continue
+                if isinstance(target, str) and target and target.isdigit():
+                    target = int(target) - 1
+                out.append(('goto', target))
+                out.append(('play',) if args[0] & 1 else ('stop',))
+        return out
+
     # --- characters
     def bounds(self, o):
         return [self.f32(o + 4 * k) for k in range(4)]   # x0, y0, x1, y1
@@ -100,6 +244,7 @@ class AptFile:
         it = {'kind': kind}
         if t == 1:
             it['code'] = self.u32(o + 4)
+            it['controls'] = self.controls(it['code'])
         elif t == 2:
             it['label'] = self.string(self.u32(o + 4))
             it['flags'] = self.u32(o + 8)
@@ -204,7 +349,15 @@ def dump_frames(out, frames):
         for it in items:
             k = it['kind']
             if k == 'action':
-                out.append('    action')
+                s = '    action'
+                for c in it['controls']:
+                    if c[0] != 'goto':
+                        s += ' ' + c[0]
+                    elif isinstance(c[1], str):
+                        s += ' goto "%s"' % c[1]
+                    else:
+                        s += ' goto %d' % c[1]
+                out.append(s)
             elif k == 'label':
                 out.append('    label "%s" frame=%d flags=%x' % (it['label'] or '', it['frame'], it['flags']))
             elif k == 'place':
@@ -367,6 +520,7 @@ def check(folder, sdk=None):
     import os
     same = differ = 0
     tac_checked = tac_failed = 0
+    code_same = code_differ = 0
     folders = {}
     if sdk:
         folders = {f.lower(): os.path.join(sdk, f) for f in os.listdir(sdk) if os.path.isdir(os.path.join(sdk, f))}
@@ -383,7 +537,8 @@ def check(folder, sdk=None):
             elif current is not None:
                 geometry[current] += line + '\n'
         mine = screen_dump(apt, geometry, open(base + '.dat', 'rb').read().decode('latin-1'))
-        engine = [l for l in open(path, 'rb').read().decode('latin-1').split('\n') if l and not l.startswith('atlas ')]
+        engine = [l for l in open(path, 'rb').read().decode('latin-1').split('\n')
+                  if l and not l.startswith('atlas ') and not l.startswith('name ')]
         if mine == engine:
             same += 1
         else:
@@ -398,13 +553,19 @@ def check(folder, sdk=None):
         tacs = [t for t in os.listdir(f) if t.lower().endswith('.tac')] if f else []
         if tacs:
             tac_checked += 1
-            diffs = check_tac(apt, open(os.path.join(f, tacs[0]), 'rb').read().decode('latin-1'))
+            stats = [0, 0, []]
+            diffs = check_tac(apt, open(os.path.join(f, tacs[0]), 'rb').read().decode('latin-1'), stats)
+            code_same += stats[0]
+            code_differ += stats[1]
             if diffs:
                 tac_failed += 1
                 print('tac %s: %s' % (name, '; '.join(diffs[:3])))
+            for e in stats[2][:2]:
+                print('tac code %s: %s' % (name, e))
     print('%d screens the same as the engine read them, %d different' % (same, differ))
     if sdk:
-        print('tac: %d screens checked, %d with differences' % (tac_checked, tac_failed))
+        print('tac: %d screens checked, %d with differences; the code of %d frames the same, %d different' % (
+            tac_checked, tac_failed, code_same, code_differ))
     return 1 if differ else 0
 
 
@@ -440,7 +601,47 @@ BUTTON_CONDITIONS = {'idleToOverUp': 1, 'overUpToIdle': 2, 'overUpToOverDown': 4
                      'overDownToIdle': 256}
 
 
-def check_tac(apt, tac_text):
+def tac_code(tac_text):
+    """the instructions of each frame's code in a .tac: {(movie clip or 0, frame): [names]}"""
+    import re
+    blocks = {}
+    clip = 0
+    cur = None
+    for line in tac_text.replace('\r', '').split('\n'):
+        t = re.sub(r"'(?:[^'\\]|\\.)*'", "''", line).split('//')[0]
+        m = re.match(r'\s*&defineMovieClip (\d+)', t)
+        if m and line.startswith('  &'):
+            clip, cur = int(m.group(1)), None
+            continue
+        if line.startswith('  &end // of define'):
+            clip, cur = 0, None
+            continue
+        m = re.match(r'\s*&frame (\d+)\s*$', t)
+        if m:
+            if clip and line.startswith('    &frame'):
+                cur = blocks.setdefault((clip, int(m.group(1))), [])
+            elif line.startswith('  &frame'):
+                cur = blocks.setdefault((0, int(m.group(1))), [])
+            else:
+                cur = None
+            continue
+        if cur is None:
+            continue
+        if re.match(r'\s*&end // of frame', line):
+            cur.append('end')
+            cur = None
+            continue
+        if re.match(r'\s*&(placeMovieClip|onClipEvent|on|initMovieClip)\b', t):
+            cur = None
+            continue
+        for tok in re.findall(r'&(\w+)', t):
+            if tok == 'end' and 'of function' in line:
+                continue
+            cur.append('getURL2' if tok == 'loadVariables' else tok)
+    return blocks
+
+
+def check_tac(apt, tac_text, code_stats=None):
     """against the .tac EA's tool wrote next to the screen (the SDK's screens pack; it lists the action code): the
     movie's size, frames and rate, the movie clips that have code (their frame count, which frames have code, the
     placements with clip events), the buttons' events, the exports. Returns the differences."""
@@ -544,6 +745,30 @@ def check_tac(apt, tac_text):
         diffs.append('movie: clip events on %s (tac), %s (file)' % (sorted(top_places), clip_placements(apt.movie)))
     if sorted(exports) != sorted((e['character'], e['name']) for e in apt.movie['exports']):
         diffs.append('exports differ: tac %d, file %d' % (len(exports), len(apt.movie['exports'])))
+    # the code of each frame, instruction by instruction (code_stats: [same, different, examples])
+    if code_stats is not None:
+        chars = {0: apt.movie}
+        chars.update(apt.chars)
+        for (clip, frame), want in tac_code(tac_text).items():
+            ch = chars.get(clip)
+            if not ch or frame >= len(ch.get('frames', [])):
+                continue
+            got = []
+            for it in ch['frames'][frame]:
+                if it['kind'] == 'action':
+                    for o, op, name, args in walk_code(apt.d, it['code']):
+                        if name == 'endfunction':
+                            continue
+                        if name == 'gotoFrame2':
+                            name = 'gotoAndPlay' if args[0] & 1 else 'gotoAndStop'
+                        got.append(name)
+            if got == want:
+                code_stats[0] += 1
+            else:
+                code_stats[1] += 1
+                k = next((i for i, (x, y) in enumerate(zip(got, want)) if x != y), min(len(got), len(want)))
+                if len(code_stats[2]) < 6:
+                    code_stats[2].append('clip %d frame %d: here %s, tac %s' % (clip, frame, got[k:k + 2], want[k:k + 3]))
     return diffs
 
 
@@ -610,6 +835,7 @@ def survey(folder, sdk=None):
 
 
 def main(argv):
+    import os
     if len(argv) >= 3 and argv[0] == 'dump':
         apt = AptFile(open(argv[1], 'rb').read(), open(argv[2], 'rb').read())
         print('\n'.join(dump(apt)))
@@ -618,6 +844,38 @@ def main(argv):
         import aptxml
         apt = AptFile(open(argv[1], 'rb').read(), open(argv[2], 'rb').read())
         return aptxml.compare(apt, argv[3])
+    if len(argv) >= 6 and argv[0] == 'layout':
+        import aptplay
+        hidden = os.environ.get('RA3_APT_HIDE', '').split(',') if os.environ.get('RA3_APT_HIDE') else []
+        mine = aptplay.layout(argv[1], argv[2], int(argv[3]), int(argv[4]), int(argv[5]), hidden)
+        if len(argv) < 7:
+            print('\n'.join(mine))
+            return 0
+        # against the engine's dump (its stderr): the lines from its first "screen" line
+        import re
+        engine = []
+        for line in open(argv[6], 'rb').read().decode('latin-1').replace('\r', '').split('\n'):
+            if line.startswith('[ra3apt] '):
+                line = line[len('[ra3apt] '):]
+                if line.startswith('screen ') or engine:
+                    if not (line.startswith('showing ') or line.startswith('draw:')):
+                        engine.append(line)
+        def same(a, b):
+            if a == b:
+                return True
+            # (a text the engine looked up among the game's strings: "$KEY" here)
+            m = re.match(r'(text \S+ \S+ )"\$[^"]*"( .*)$', a)
+            return bool(m) and re.match(re.escape(m.group(1)) + r'".*"' + re.escape(m.group(2)) + '$', b) is not None
+        diffs = 0
+        for k in range(max(len(mine), len(engine))):
+            a = mine[k] if k < len(mine) else '<none>'
+            b = engine[k] if k < len(engine) else '<none>'
+            if not same(a, b):
+                diffs += 1
+                if diffs <= 10:
+                    print('line %d:\n  here   %s\n  engine %s' % (k + 1, a, b))
+        print('%d lines here, %d from the engine, %d different' % (len(mine), len(engine), diffs))
+        return 1 if diffs else 0
     if len(argv) >= 2 and argv[0] == 'check':
         return check(argv[1], argv[2] if len(argv) >= 3 else None)
     if len(argv) >= 2 and argv[0] == 'survey':

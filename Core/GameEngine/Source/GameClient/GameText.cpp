@@ -323,11 +323,16 @@ void GameTextManager::init()
 	}
 	else
 	{
+		// OpenCNC: Red Alert 3 mode has no string file of the engine's: Red Alert 3's strings alone (R7.3)
+		if ( TheSageAssetManager )
+			addStringFile( "data\\gamestrings.csf" );
 		return;
 	}
 
 	if( m_textCount == 0 )
 	{
+		if ( TheSageAssetManager )
+			addStringFile( "data\\gamestrings.csf" );
 		return;
 	}
 

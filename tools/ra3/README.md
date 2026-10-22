@@ -5,6 +5,9 @@
   - 运行：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。
   - 内容：运行 `Data/Lua/tests/*.lua`，再做运行时自己的检查，完成后退出。
   - 结果：看 stderr 最后的 `[ra3lua] self-tests: n passed, m failed`。
+- `-ra3apt <界面>[@<帧号或帧标签>][,<界面>...]`（R7.3）：在窗口里显示红警 3 的界面影片（`GameClient/RA3Apt.h`）。
+  - 运行：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -win -xres 1280 -yres 720 -ra3apt feg_m_mainmenu3d`。
+  - 环境变量 `RA3_APT_DUMP`、`RA3_APT_STEP`、`RA3_APT_HIDE`，以及和 `tools/sage/apt.py layout` 的对照方法，见 `tools/sage/README.md` 的"APT 的播放和绘制"。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。

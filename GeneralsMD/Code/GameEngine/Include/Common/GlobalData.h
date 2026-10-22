@@ -587,6 +587,7 @@ public:
 	AsciiString m_ra3Skirmish;	///< -ra3skirmish: start a skirmish on this map at once (maps\x\x.map)
 	Bool m_ra3Test;				///< -ra3test: scripted test of the spawned RA3 units (move, then attack a target)
 	AsciiString m_ra3Scenario;	///< -ra3scenario: test scenario file (RA3Game.h)
+	AsciiString m_ra3Apt;		///< -ra3apt: interface screens to show (GameClient/RA3Apt.h)
 	Bool m_ra3LuaTest;			///< -ra3luatest: run the self-tests of the Lua runtime and scripts (GameClient/RA3Lua.h), then quit
 	Bool m_ra3Only;				///< OpenCNC: Zero Hour's archives are not in the game folder: Red Alert 3's data and OpenCNC's own base data only (BIGFileSystem::init)
 

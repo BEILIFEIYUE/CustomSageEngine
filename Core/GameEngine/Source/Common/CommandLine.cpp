@@ -1285,6 +1285,17 @@ Int parseRA3Scenario(char *args[], Int num)
 	return 1;
 }
 
+// -ra3apt <screen>[@<frame or label>][,<screen>...]: shows Red Alert 3 interface screens (GameClient/RA3Apt.h)
+Int parseRA3Apt(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Apt = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // -ra3luatest: the self-tests of the Lua runtime and scripts of the Red Alert 3 user interface (GameClient/RA3Lua.h),
 // then quit
 Int parseRA3LuaTest(char *args[], Int num)
@@ -1612,6 +1623,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3test", parseRA3Test },
 	{ "-ra3scenario", parseRA3Scenario },
 	{ "-ra3luatest", parseRA3LuaTest },
+	{ "-ra3apt", parseRA3Apt },
 	{ "-skirmish", parseTestSkirmish },
 	{ "-skirmishAI", parseTestSkirmishAI },
 	{ "-skirmishTeams", parseTestSkirmishTeams },

@@ -136,6 +136,23 @@ struct Point
 	float x = 0, y = 0;
 };
 
+/// what a frame's code does to its timeline: stop(), play(), gotoAndStop / gotoAndPlay a frame or a label. Only what
+/// the code does unconditionally at its top level (no jump can skip it, not in a function) and with a constant frame
+/// or label: the rest of the code is not run (frameControls).
+struct Control
+{
+	enum Kind
+	{
+		STOP,
+		PLAY,
+		GOTO_FRAME,		///< frame (from 0); the timeline then stops, unless a PLAY follows
+		GOTO_LABEL,		///< label (the same)
+	};
+	Kind kind = STOP;
+	uint32_t frame = 0;
+	std::string label;
+};
+
 /// a placement's event handler (onClipEvent): code is the offset of its action code in the .apt
 struct ClipEvent
 {
@@ -160,6 +177,7 @@ struct FrameItem
 	uint32_t sprite = 0;			///< INITACTION: the movie clip
 	uint32_t code = 0;				///< ACTION, INITACTION: offset of the action code in the .apt
 	std::vector<ClipEvent> clipEvents;	///< PLACE
+	std::vector<Control> controls;	///< ACTION: what it does to the timeline
 };
 
 struct Frame
@@ -303,7 +321,7 @@ public:
 
 	/// loads data\aptui\<file>.manifest (the newest version) into db and reads its assets
 	bool load(AssetDatabase &db, const std::string &file, std::string &error);
-	/// the movie's dump, then the geometry's ("geometry <n>" and its parts) and the atlases
+	/// the movie's dump, then the geometry's ("geometry <n>" and its parts), the images, the atlases and the name
 	std::vector<std::string> dump() const;
 };
 
@@ -328,6 +346,11 @@ private:
 
 /// "a/b/C" -> "c": the screen file an import's movie names
 std::string screenFileOf(const std::string &moviePath);
+
+/// The timeline controls of the action code at an offset of an .apt (constants: the movie's, for the strings the code
+/// pushes by index). The code is EA's form of ActionScript 1/2 bytecode: one byte per instruction, those above 0x80
+/// with fixed arguments (the pointers among them aligned to 4 bytes), functions inline (tools/sage/README.md).
+std::vector<Control> frameControls(const std::vector<uint8_t> &apt, const std::vector<Constant> &constants, uint32_t code);
 
 } // namespace Apt
 } // namespace Sage

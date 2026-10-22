@@ -71,6 +71,7 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
 | `apt.py`、`aptxml.py` | 界面影片（APT，R7.2）：读 `.apt`、`.const`、`.dat`、`.ru`，打印结构；和转换工具的 XML、EA 的 `.tac` 对照；和引擎读到的逐行对照（见下文"APT"） |
+| `aptplay.py` | 界面影片的播放（R7.3）：和引擎同样的规则播放界面，列出画的东西，`apt.py layout` 用它和引擎的 `RA3_APT_DUMP` 逐项对照（见下文"APT 的播放和绘制"） |
 
 ## 格式要点
 
@@ -217,6 +218,50 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 - 和 EA 工具写的 `.tac`（列出动作代码）对照：影片大小、帧数、帧率，哪些影片剪辑的哪些帧有代码、哪些放置有剪辑事件，按钮的事件，导出。172 个界面里 171 个一致；剩下的 `igm_pausemenu`，SDK 里的 `.apt` 本身就和游戏里的不是同一版。
 - 导入：845 个，16 个找不到：都是从命令与征服 3 留下来的界面（`GameWindowGadgets`、`ShellContent`、`ShellButtons` 等），红警 3 的数据里没有。
 - 贴图填充 1641 处，4 处找不到贴图：`skins`（同上）的 3 处，和 `tacticalhudcommoncommandbar` 的图片 151（游戏运行时才给的图）。
+
+**动作代码**（帧的代码、剪辑事件、按钮动作）：EA 版本的 ActionScript 1/2 字节码。和 SWF 的 DoAction 不同，指令没有长度字段，长度由操作码决定：
+- 小于 0x80 的指令只有 1 个字节（SWF 原有的，加上 EA 自己的一组：0x59 `pushzero`、0x5A `pushone`、0x70–0x76 压入 this/global/true/false/null/undefined 等）。
+- 0x80 以上的指令参数是定长的；参数里的指针和 32 位数要先对齐到 4 字节（下表的 a），之后是参数：
+
+| 操作码 | 指令 | 参数 |
+|---|---|---|
+| 0x81 | gotoFrame | a + 帧号（从 0 起） |
+| 0x83 | getURL | a + 两个字符串指针 |
+| 0x87、0x8B、0x8C、0xA1、0xA4–0xA6 | setRegister、setTarget、gotoLabel、压入字符串（几种） | a + 4 字节（寄存器号或字符串指针） |
+| 0x88 | constants | a + 个数 + 指针（指向 u32 表：每项是 `.const` 的常量序号） |
+| 0x99、0x9D | jmp、jnz | a + 32 位偏移（从下一条指令算起） |
+| 0x9F | gotoFrame2 | a + 4 字节（最低位：跳过去后播放） |
+| 0x9A | getURL2 | 无 |
+| 0xA2、0xAE、0xAF、0xB0–0xB3、0xB5、0xB9 | 按常量序号压入（字节）、调用函数（几种）、pushbyte、pushregister | 1 字节 |
+| 0xA3、0xB6 | 按常量序号压入（双字节）、pushshort | 2 字节 |
+| 0xB4、0xB7 | pushfloat、pushlong | 4 字节（不对齐） |
+| 0x8E | function2 | a + 名字、参数个数、寄存器数和标志、参数表、函数体长度、8 字节；函数体紧跟在后面 |
+| 0x9B | function | a + 名字、参数个数、参数表、函数体长度、8 字节；函数体紧跟在后面 |
+
+这张表和 EA 工具写的 `.tac` 对照过：172 个界面里有代码的 2893 帧逐条相同，16 帧不同（`.tac` 把几条合并的指令展开写了）。
+
+### APT 的播放和绘制（R7.3）
+游戏里由 `GameClient/RA3Apt.cpp`（播放）和 `W3DDevice/GameClient/RA3/RA3AptRender.cpp`（用 Vulkan 画）做；`aptplay.py` 用 Python 按同样的规则再播放一遍，两边画出来的东西逐项对照。
+
+- **播放**：按 SWF 的语义。每个放进来的影片剪辑有自己的时间轴，按影片的帧率走，到最后一帧回到第一帧；父时间轴先走，子剪辑后走。
+  - 放置（PlaceObject2）：只有"有角色"是放新东西；"移动"加"有角色"是换掉角色，其余属性保留；只有"移动"是改属性。
+  - 跳到某一帧：显示列表从第 0 帧重新建；同一深度放的还是同一个角色时，剪辑沿用原来的时间轴。
+  - 帧代码：不执行。只跟着做它在最外层无条件地对时间轴做的事：`stop()`、`play()`，以及参数是常量的 `gotoAndStop` / `gotoAndPlay`（`Sage::Apt::frameControls`）。跳过去的帧的代码在这一帧之后接着处理。其余的事由 Lua 做（R7.4）。
+  - 影片剪辑最多嵌套 32 层（防止数据里的循环）。
+- **绘制**：
+  - 舞台按比例缩放到窗口里，居中。
+  - 形状：纯色和贴图三角形（贴图来自 `.dat` 指定的图集或图片自己的贴图，颜色相乘）、线（画成四边形）。
+  - 颜色乘数沿显示列表往下乘。
+  - 遮罩：有遮罩深度的放置，它上面到那个深度的东西只画在它里面（用模板缓冲，一层一层加）。
+  - 按钮画"弹起"状态的记录。
+  - 文字框画初始文字：`$KEY` 是游戏字符串（没有分类的键是界面的：`$TabMap` 即 `APT:TABMAP`），结尾的 `&Outline` / `&DropShadow` 画成带阴影的字。
+  - 变形（morph）还没画：游戏里只有一个临时界面用到 2 个。
+- **测试用的参数**：
+  - `-ra3apt <界面>[@<帧号或帧标签>][,<界面>...]`：在窗口里显示这些界面；有 @ 时根时间轴跳到那里并停住。
+  - `RA3_APT_DUMP=<n>`：第 n 次绘制时，把画的每一项写到 stderr（`[ra3apt] ...`）。
+  - `RA3_APT_STEP=1`：每画一次，时间轴走一帧（不按时间）。
+  - `RA3_APT_HIDE=<实例名>[,...]`：这些名字的实例不画（代替脚本做的隐藏，比如战术界面的 `shroud`）。
+- **对照**：`apt.py layout <文件夹> <界面> <帧数> <宽> <高> [<引擎的 stderr>]`。没有 stderr 时列出 `aptplay.py` 播放这么多帧后画的东西；有 stderr 时逐项对照引擎的 `RA3_APT_DUMP`（要加 `RA3_APT_STEP=1`，第 n 次绘制对应播放 n − 1 帧）。坐标用 32 位浮点按引擎的顺序算，所以数字逐位相同。
 
 ## 版权说明
 这里只有我们自己写的格式读取代码，不含任何 EA 的代码或游戏数据。使用时需要玩家自己的正版 RA3 和 SDK。

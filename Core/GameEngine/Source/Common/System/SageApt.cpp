@@ -381,8 +381,21 @@ void dumpFrames(const std::vector<Frame> &frames, std::vector<std::string> &out)
 			switch (it.type)
 			{
 				case ITEM_ACTION:
-					out.push_back("    action");
+				{
+					std::string s = "    action";
+					for (const Control &c : it.controls)
+					{
+						switch (c.kind)
+						{
+							case Control::STOP: s += " stop"; break;
+							case Control::PLAY: s += " play"; break;
+							case Control::GOTO_FRAME: s += textf(" goto %u", c.frame); break;
+							case Control::GOTO_LABEL: s += " goto \"" + c.label + "\""; break;
+						}
+					}
+					out.push_back(s);
 					break;
+				}
 				case ITEM_LABEL:
 					out.push_back(textf("    label \"%s\" frame=%u flags=%x", it.name.c_str(), it.frame, it.flags));
 					break;
@@ -458,7 +471,217 @@ float ruFloat(const std::string &s)
 	return static_cast<float>(strtod(s.c_str(), nullptr));
 }
 
+// --- action code ---------------------------------------------------------------------------------
+// The arguments of the instructions (EA's action code): 'a' aligns to 4 bytes, 'b' a byte, 'h' 2 bytes, 'i' 4
+// bytes; 0: an instruction without arguments; nullptr: unknown. The table was checked against EA's listings (.tac)
+// of 171 screens: the instructions of 2888 frames' code are the same (tools/sage/README.md).
+const char *const g_arguments[256] =
+{
+	// 0x00
+	"", nullptr, nullptr, nullptr, "", "", "", "", "", "", "", "", "", "", "", "",
+	// 0x10
+	"", "", "", "", "", "", nullptr, "", "", nullptr, nullptr, nullptr, "", "", nullptr, nullptr,
+	// 0x20
+	"", "", "", "", "", "", "", "", "", "", "", "", "", nullptr, nullptr, nullptr,
+	// 0x30
+	"", "", "", "", "", "", "", "", nullptr, nullptr, "", "", "", "", "", "",
+	// 0x40
+	"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+	// 0x50
+	"", "", "", "", "", "", nullptr, nullptr, nullptr, "", "", "", nullptr, "", "", nullptr,
+	// 0x60
+	"", "", "", "", "", "", "", "", "", "", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	// 0x70
+	"", "", "", "", "", "", "", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	// 0x80
+	nullptr, "ai", nullptr, "aii", nullptr, nullptr, nullptr, "ai", "aii", nullptr, nullptr, "ai", "ai", nullptr, nullptr, nullptr,
+	// 0x90
+	nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "ai", "", nullptr, nullptr, "ai", nullptr, "ai",
+	// 0xA0
+	nullptr, "ai", "b", "h", "ai", "ai", "ai", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, "b", "b",
+	// 0xB0
+	"b", "b", "b", "b", "i", "b", "h", "i", nullptr, "b", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	// 0xC0..0xFF
+	nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+	nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+};
+
+enum Opcodes : uint8_t
+{
+	OP_END = 0x00, OP_PLAY = 0x06, OP_STOP = 0x07, OP_GOTO_FRAME = 0x81, OP_CONSTANTS = 0x88, OP_GOTO_LABEL = 0x8C,
+	OP_FUNCTION2 = 0x8E, OP_JUMP = 0x99, OP_FUNCTION = 0x9B, OP_IF = 0x9D, OP_GOTO_FRAME2 = 0x9F, OP_PUSH_STRING = 0xA1,
+	OP_PUSH_CONSTANT = 0xA2, OP_PUSH_CONSTANT16 = 0xA3, OP_PUSH_BYTE = 0xB5, OP_PUSH_SHORT = 0xB6, OP_PUSH_LONG = 0xB7,
+};
+
+struct Instruction
+{
+	uint32_t offset = 0;
+	uint8_t op = 0;
+	uint32_t args[2] = {0, 0};
+	bool conditional = false;	///< a forward jump before it can skip it
+};
+
+/// the instructions of the code at its top level (functions skipped), in order; stops at its end, an unknown
+/// instruction or the end of the file
+std::vector<Instruction> topLevel(const std::vector<uint8_t> &apt, uint32_t code)
+{
+	std::vector<Instruction> out;
+	Reader r(apt.data(), apt.size());
+	uint64_t o = code;
+	while (o < apt.size() && out.size() < 100000)
+	{
+		const uint8_t op = apt[o];
+		if (op == OP_FUNCTION2 || op == OP_FUNCTION)
+		{
+			// name, parameters, (FUNCTION2: registers and flags), their table, the body's size, 8 bytes: the body follows
+			const uint64_t p = (o + 1 + 3) & ~3ull;
+			const uint32_t size = op == OP_FUNCTION2 ? r.u32(p + 16) : r.u32(p + 12);
+			o = p + (op == OP_FUNCTION2 ? 28 : 24) + size;
+			if (!r.ok)
+				break;
+			continue;
+		}
+		const char *spec = g_arguments[op];
+		if (!spec)
+			break;
+		Instruction in;
+		in.offset = static_cast<uint32_t>(o);
+		in.op = op;
+		uint64_t a = o + 1;
+		int n = 0;
+		for (const char *f = spec; *f; ++f)
+		{
+			uint32_t v = 0;
+			switch (*f)
+			{
+				case 'a': a = (a + 3) & ~3ull; continue;
+				case 'b': v = a < apt.size() ? apt[a] : 0; a += 1; break;
+				case 'h': v = r.u16(a); a += 2; break;
+				default: v = r.u32(a); a += 4; break;
+			}
+			if (n < 2)
+				in.args[n++] = v;
+		}
+		if (!r.ok)
+			break;
+		out.push_back(in);
+		if (op == OP_END)
+			break;
+		o = a;
+	}
+	// what forward jumps can skip (the offset is from the next instruction)
+	for (size_t i = 0; i < out.size(); ++i)
+	{
+		if (out[i].op != OP_JUMP && out[i].op != OP_IF)
+			continue;
+		const int64_t next = ((out[i].offset + 1 + 3) & ~3ll) + 4;
+		const int64_t target = next + static_cast<int32_t>(out[i].args[0]);
+		for (size_t k = i + 1; k < out.size() && out[k].offset < target; ++k)
+			out[k].conditional = true;
+	}
+	return out;
+}
+
 } // namespace
+
+//-------------------------------------------------------------------------------------------------
+std::vector<Control> frameControls(const std::vector<uint8_t> &apt, const std::vector<Constant> &constants, uint32_t code)
+{
+	std::vector<Control> controls;
+	const std::vector<Instruction> code1 = topLevel(apt, code);
+	Reader r(apt.data(), apt.size());
+	std::vector<uint32_t> pool;		// the constants the code pushes by index: indices into the movie's
+	auto constant = [&](uint32_t index, std::string &out) {
+		if (index >= pool.size() || pool[index] >= constants.size() || constants[pool[index]].type != 1)
+			return false;
+		out = constants[pool[index]].string;
+		return true;
+	};
+	for (size_t i = 0; i < code1.size(); ++i)
+	{
+		const Instruction &in = code1[i];
+		if (in.op == OP_CONSTANTS)
+		{
+			pool.clear();
+			const uint32_t n = in.args[0];
+			if (r.fits(in.args[1], n, 4))
+				for (uint32_t k = 0; k < n; ++k)
+					pool.push_back(r.u32(in.args[1] + 4 * k));
+			continue;
+		}
+		if (in.conditional)
+			continue;
+		Control c;
+		switch (in.op)
+		{
+			case OP_STOP:
+				c.kind = Control::STOP;
+				break;
+			case OP_PLAY:
+				c.kind = Control::PLAY;
+				break;
+			case OP_GOTO_FRAME:
+				c.kind = Control::GOTO_FRAME;
+				c.frame = in.args[0];
+				break;
+			case OP_GOTO_LABEL:
+				c.kind = Control::GOTO_LABEL;
+				c.label = r.str(in.args[0]);
+				break;
+			case OP_GOTO_FRAME2:
+			{
+				// the frame or label: what the instruction before pushed, if it is a constant
+				if (i == 0)
+					continue;
+				const Instruction &p = code1[i - 1];
+				std::string label;
+				bool number = false;
+				uint32_t frame = 0;
+				if (p.op == OP_PUSH_STRING)
+					label = r.str(p.args[0]);
+				else if ((p.op == OP_PUSH_CONSTANT || p.op == OP_PUSH_CONSTANT16) && constant(p.args[0], label))
+					;
+				else if (p.op == OP_PUSH_BYTE || p.op == OP_PUSH_SHORT || p.op == OP_PUSH_LONG)
+				{
+					number = true;
+					const int32_t v = p.op == OP_PUSH_BYTE ? static_cast<int8_t>(p.args[0])
+						: p.op == OP_PUSH_SHORT ? static_cast<int16_t>(p.args[0]) : static_cast<int32_t>(p.args[0]);
+					if (v < 1)
+						continue;
+					frame = static_cast<uint32_t>(v - 1);	// (frame numbers count from 1)
+				}
+				else
+					continue;	// (computed: the scripts' business)
+				if (!number && !label.empty() && label.find_first_not_of("0123456789") == std::string::npos)
+				{
+					number = true;
+					frame = static_cast<uint32_t>(atoi(label.c_str()) - 1);
+				}
+				if (number)
+				{
+					c.kind = Control::GOTO_FRAME;
+					c.frame = frame;
+				}
+				else
+				{
+					c.kind = Control::GOTO_LABEL;
+					c.label = label;
+				}
+				controls.push_back(c);
+				Control after;
+				after.kind = (in.args[0] & 1) ? Control::PLAY : Control::STOP;
+				controls.push_back(after);
+				continue;
+			}
+			default:
+				continue;
+		}
+		controls.push_back(c);
+	}
+	return controls;
+}
 
 //-------------------------------------------------------------------------------------------------
 int32_t Character::labelFrame(const char *label) const
@@ -567,6 +790,11 @@ bool Movie::read(const uint8_t *aptData, size_t aptSize, const uint8_t *constDat
 		error = "damaged movie";
 		return false;
 	}
+	for (Character &ch : characters)
+		for (Frame &f : ch.frames)
+			for (FrameItem &it : f.items)
+				if (it.type == ITEM_ACTION)
+					it.controls = frameControls(apt, this->constants, it.code);
 	return true;
 }
 
@@ -920,6 +1148,7 @@ std::vector<std::string> Screen::dump() const
 		}
 		out.push_back(textf("atlas %u %s %ux%u", it->first, it->second->instanceName(), w, h));
 	}
+	out.push_back("name " + name);
 	return out;
 }
 
