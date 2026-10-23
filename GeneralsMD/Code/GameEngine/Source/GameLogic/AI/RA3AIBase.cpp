@@ -75,17 +75,42 @@ const UnsignedInt ORDER_PATIENCE = LOGICFRAMES_PER_SECOND * 60;		///< an opening
 const UnsignedInt PLACE_PATIENCE = LOGICFRAMES_PER_SECOND * 20;		///< a built building that finds no place: cancelled
 const UnsignedInt EGG_RETRY = LOGICFRAMES_PER_SECOND * 3;			///< a nanocore idle that long after its order: again
 
-/// what a nanocore (an MCV, a Sputnik: a unit that unpacks into a building) becomes, and the power that does it
-struct Unpacks
+/// it has a button for the upgrade (its command set: Object::canProduceUpgrade, without one it would fail)
+Bool canResearch(Object *o, const UpgradeTemplate *u)
 {
-	const ThingTemplate *building = nullptr;
-	const SpecialPowerTemplate *power = nullptr;
-};
+	if (!o->getProductionUpdateInterface() || !TheControlBar || !TheControlBar->findCommandSet(o->getCommandSetString()))
+		return FALSE;
+	return o->canProduceUpgrade(u);
+}
+
+/// it is carrying out a special power (a nanocore on its way to unpack, unpacking)
+Bool usingPower(Object *o)
+{
+	for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
+		if (SpecialPowerUpdateInterface *sp = (*m)->getSpecialPowerUpdateInterface())
+			if (sp->isActive())
+				return TRUE;
+	return FALSE;
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+// (shared with RA3AIUnits.cpp: RA3AIPlayer.h)
+namespace RA3AI
+{
 
 const Unpacks &unpacksOf(const ThingTemplate *t)
 {
 	static std::map<const ThingTemplate *, Unpacks> cache;
+	static UnsignedInt generation = ~0u;
 	static const Unpacks none;
+	if (generation != dataGeneration())
+	{
+		// (a new game: the templates may not be the same)
+		cache.clear();
+		generation = dataGeneration();
+	}
 	if (!t)
 		return none;
 	auto it = cache.find(t);
@@ -112,7 +137,6 @@ const Unpacks &unpacksOf(const ThingTemplate *t)
 	return cache[t] = u;
 }
 
-/// the radius a building keeps round it (its footprint's larger half side)
 Real radiusOf(const ThingTemplate *t)
 {
 	const GeometryInfo &g = t->getTemplateGeometryInfo();
@@ -128,24 +152,6 @@ Real distance2(const Coord3D &a, const Coord3D &b)
 {
 	const Real dx = a.x - b.x, dy = a.y - b.y;
 	return dx * dx + dy * dy;
-}
-
-/// it has a button for the upgrade (its command set: Object::canProduceUpgrade, without one it would fail)
-Bool canResearch(Object *o, const UpgradeTemplate *u)
-{
-	if (!o->getProductionUpdateInterface() || !TheControlBar || !TheControlBar->findCommandSet(o->getCommandSetString()))
-		return FALSE;
-	return o->canProduceUpgrade(u);
-}
-
-/// it is carrying out a special power (a nanocore on its way to unpack, unpacking)
-Bool usingPower(Object *o)
-{
-	for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
-		if (SpecialPowerUpdateInterface *sp = (*m)->getSpecialPowerUpdateInterface())
-			if (sp->isActive())
-				return TRUE;
-	return FALSE;
 }
 
 /// its command set has a button that makes it (a factory's unit, a construction yard's building or nanocore)
@@ -170,7 +176,14 @@ Bool same(const ThingTemplate *a, const ThingTemplate *b)
 	return a && b && (a == b || a->isEquivalentTo(b) || b->isEquivalentTo(a));
 }
 
-} // namespace
+} // namespace RA3AI
+
+using RA3AI::Unpacks;
+using RA3AI::unpacksOf;
+using RA3AI::radiusOf;
+using RA3AI::distance2;
+using RA3AI::hasButtonFor;
+using RA3AI::same;
 
 //-------------------------------------------------------------------------------------------------
 Real RA3AIPlayer::aiSeconds() const
@@ -501,15 +514,9 @@ Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 			const Real radius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f) + 500.0f;
 			Int open = 0;
 			for (const Seen &s : m_seen)
-			{
-				if (!s.obj->isKindOf(KINDOF_SUPPLY_SOURCE) || distance2(*s.obj->getPosition(), center) > radius * radius)
-					continue;
-				Bool taken = FALSE;
-				for (const Seen &r : m_seen)
-					if (r.obj->isKindOf(KINDOF_CASH_GENERATOR) && distance2(*r.obj->getPosition(), *s.obj->getPosition()) < 400.0f * 400.0f)
-						taken = TRUE;
-				open += taken ? 0 : 1;
-			}
+				if (s.obj->isKindOf(KINDOF_SUPPLY_SOURCE) && distance2(*s.obj->getPosition(), center) <= radius * radius &&
+				    !nodeTaken(s.obj, nullptr))
+					++open;
 			// (those being built or on their way)
 			Int pending = 0;
 			for (const Seen &s : m_seen)
@@ -624,10 +631,19 @@ void RA3AIPlayer::updateBuilding()
 		}
 	}
 	if (!best)
+	{
+		m_reserve = 0.0f;
 		return;
+	}
 	const Bool started = best->upgrade ? startResearch(best->upgrade, RA3AI::ACCOUNT_TECHNOLOGY, TRUE)
 	                                   : startBuild(best->build, best->heuristic == RA3AI::B_HARVESTER ? RA3AI::ACCOUNT_INVESTMENT
 	                                                                                                   : RA3AI::ACCOUNT_SLUSH_FUND, TRUE);
+	// (R8.4) short of the money for it: saving for it, the unit builder leaves that much
+	if (!started && m_why.startsWith("costs"))
+		m_reserve = best->upgrade ? static_cast<Real>(best->upgrade->calcCostToBuild(m_player))
+		                          : static_cast<Real>(best->build->calcCostToBuild(m_player));
+	else
+		m_reserve = 0.0f;
 	if (started)
 	{
 		m_lastStructure = now;
@@ -668,8 +684,9 @@ Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, B
 Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
                              const Coord3D *avoid )
 {
-	if (t->isKindOf(KINDOF_CASH_GENERATOR) && findRefineryPlace(t, builder, atYard, pos, angle, avoid))
-		return TRUE;
+	// (a refinery: by an ore mine, else not at all)
+	if (t->isKindOf(KINDOF_CASH_GENERATOR))
+		return findRefineryPlace(t, builder, atYard, pos, angle, avoid);
 	Coord3D center;
 	const Object *yard = nullptr;
 	if (!baseCenter(center, &yard))
@@ -708,8 +725,24 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 		keep.push_back({*avoid, gap});
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
-	const Real toMiddle = atan2f((extent.lo.y + extent.hi.y) * 0.5f - center.y, (extent.lo.x + extent.hi.x) * 0.5f - center.x);
-	const Real r0 = radiusOf(t) + (yard ? radiusOf(yard) : 0.0f) + gap;
+	Real toMiddle = atan2f((extent.lo.y + extent.hi.y) * 0.5f - center.y, (extent.lo.x + extent.hi.x) * 0.5f - center.x);
+	Real r0 = radiusOf(t) + (yard ? radiusOf(yard) : 0.0f) + gap;
+	// (R8.4) a base defense: out from the buildings, towards the nearest enemy's
+	if (isDefense(t))
+	{
+		Real best = -1.0f;
+		for (const Seen &s : m_seen)
+			if (s.relation == 2 && s.obj->isKindOf(KINDOF_STRUCTURE))
+			{
+				const Real d = distance2(*s.obj->getPosition(), center);
+				if (best < 0.0f || d < best)
+				{
+					best = d;
+					toMiddle = atan2f(s.obj->getPosition()->y - center.y, s.obj->getPosition()->x - center.x);
+				}
+			}
+		r0 += 120.0f;
+	}
 	const Real mine = radiusOf(t);
 	for (Real r = r0; r <= r0 + 900.0f; r += 40.0f)
 	{
@@ -742,6 +775,46 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::nodeTaken( const Object *node, const Object *exceptEgg ) const
+{
+	// a refinery (anyone's) whose nearest ore mine it is, as near as one is put for it (RefineryPlacement*); a nanocore
+	// told to unpack one there
+	const RA3AI::Personality &p = *m_personality;
+	const Real startDelta = std::max(p.view.real("RefineryPlacementStartDistanceDelta"), 0.0f);
+	const Real tick = p.view.real("RefineryPlacementIncreaseTickAmount", 60.0f);
+	const Int ticks = p.view.integer("RefineryPlacementNumberOfIncreaseTicksBeforeGivingUp", 3);
+	const Real slack = startDelta + ticks * tick + 60.0f;
+	const Coord3D &at = *node->getPosition();
+	for (const Object *r : m_refineries)
+	{
+		const Real reach = radiusOf(node) + radiusOf(r) + slack;
+		const Real d = distance2(*r->getPosition(), at);
+		if (d > reach * reach)
+			continue;
+		Bool nearest = TRUE;
+		for (const Object *n : m_nodes)
+			if (n != node && distance2(*r->getPosition(), *n->getPosition()) < d)
+			{
+				nearest = FALSE;
+				break;
+			}
+		if (nearest)
+			return TRUE;
+	}
+	for (const EggOrder &e : m_eggs)
+	{
+		const Object *egg = TheGameLogic->findObjectByID(e.egg);
+		const ThingTemplate *b = egg && egg != exceptEgg ? unpacksOf(egg->getTemplate()).building : nullptr;
+		if (!b || !b->isKindOf(KINDOF_CASH_GENERATOR))
+			continue;
+		const Real reach = radiusOf(node) + radiusOf(b) + slack;
+		if (distance2(e.at, at) <= reach * reach)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
                                      const Coord3D *avoid )
 {
@@ -753,29 +826,18 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 	const Real startDelta = p.view.real("RefineryPlacementStartDistanceDelta");
 	const Real tick = p.view.real("RefineryPlacementIncreaseTickAmount", 60.0f);
 	const Int ticks = p.view.integer("RefineryPlacementNumberOfIncreaseTicksBeforeGivingUp", 3);
+	// (those near the base, as the build manager looks for them: the nearest few)
+	const Real radius = p.view.real("ResourceNodeSearchRadius", 500.0f) + 500.0f;
 	std::vector<const Object *> nodes;
-	for (const Seen &s : m_seen)
-	{
-		if (!s.obj->isKindOf(KINDOF_SUPPLY_SOURCE))
-			continue;
-		Bool taken = FALSE;
-		for (const Seen &r : m_seen)
-			if (r.obj->isKindOf(KINDOF_CASH_GENERATOR) && distance2(*r.obj->getPosition(), *s.obj->getPosition()) < 400.0f * 400.0f)
-				taken = TRUE;
-		for (const EggOrder &e : m_eggs)
-		{
-			const Object *egg = TheGameLogic->findObjectByID(e.egg);
-			const ThingTemplate *b = egg && egg != builder ? unpacksOf(egg->getTemplate()).building : nullptr;
-			if (b && b->isKindOf(KINDOF_CASH_GENERATOR) && distance2(e.at, *s.obj->getPosition()) < 400.0f * 400.0f)
-				taken = TRUE;
-		}
-		if (!taken)
-			nodes.push_back(s.obj);
-	}
+	for (const Object *n : m_nodes)
+		if (distance2(*n->getPosition(), center) <= radius * radius && !nodeTaken(n, builder))
+			nodes.push_back(n);
 	std::sort(nodes.begin(), nodes.end(), [&center](const Object *a, const Object *b) {
 		const Real da = distance2(*a->getPosition(), center), db = distance2(*b->getPosition(), center);
 		return da != db ? da < db : a->getID() < b->getID();
 	});
+	if (nodes.size() > 3)
+		nodes.resize(3);
 	const Real mine = radiusOf(t);
 	for (const Object *node : nodes)
 	{

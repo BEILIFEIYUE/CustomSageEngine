@@ -2,9 +2,12 @@
 # Map: -ra3skirmish map_mp_12_feasel1 (tools/maps/add_start_positions.py: the game's data, in the user data's data\maps,
 # not in the repository). Factions by turns (Allies, Soviet, Japan), each computer one of its side's personalities at
 # random, hard. RA3_AI_REPORT=<seconds>: what each is doing, to stderr ("[ra3ai] ...").
+# (R8.4) Six against six: the start positions 1-3 and 7-9 one team, 4-6 and 10-12 the other (each team two of each
+# side).
 
 players: 12
 observe: on
 ai: hard
 faction: Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan
+teams: 1 1 1 2 2 2 1 1 1 2 2 2
 3600: quit

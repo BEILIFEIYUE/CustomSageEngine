@@ -543,6 +543,31 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 	for (const Sage::XmlView &e : v.list("PowerChoice"))
 		if (const Sage::Asset *power = e.ref("PlayerPower"))
 			p->powerChoices.push_back({power, e.real("Weight", 0.2f)});
+	for (const Sage::XmlView &e : v.list("UnitModifier"))
+	{
+		if (!e.flag("Difficulty", difficulty))
+			continue;
+		const ThingTemplate *t = thingOf(e.id("Unit"));
+		if (!t)
+			continue;
+		Bool found = FALSE;
+		for (Personality::UnitModifier &u : p->unitModifiers)
+			if (u.thing == t)
+			{
+				u.offense = e.real("OffensiveModifier", 1.0f);
+				u.defense = e.real("DefensiveModifier", 1.0f);
+				found = TRUE;
+			}
+		if (!found)
+			p->unitModifiers.push_back({t, e.real("OffensiveModifier", 1.0f), e.real("DefensiveModifier", 1.0f)});
+	}
+	p->costWeight = v.real("UnitBuilderCostEffectivenessWeight", 1.0f);
+	p->moneyVersusTime = v.real("UnitBuilderMoneyVersusTimePreference", 0.5f);
+	p->offensivePreference = v.real("UnitBuilderOverallOffensivePreference", 1.0f);
+	p->defensivePreference = v.real("UnitBuilderOverallDefensivePreference", 1.0f);
+	p->towerWeight = v.real("UnitBuilderEnemyTowerWeight", 1.0f);
+	p->enemyNearbyDistance = v.real("UnitBuilderEnemyNearbyDistance", 800.0f);
+	p->enemyNearbyMultiplier = static_cast<Real>(v.integer("UnitBuilderEnemyNearbyMultiplier", 4));
 	p->usePlayerPowers = v.flag("UsePlayerPowersAtDifficulty", difficulty);
 	p->repairBuildings = v.flag("RepairBuildingsAtDifficulty", difficulty);
 	p->countAsStructure.compile(v.child("CountAsStructureForBuildPurposesFilter"));
@@ -611,8 +636,19 @@ const Army *army(const char *side)
 	return out;
 }
 
+namespace
+{
+UnsignedInt g_generation = 0;
+}
+
+UnsignedInt dataGeneration()
+{
+	return g_generation;
+}
+
 void resetData()
 {
+	++g_generation;
 	Compiled &c = compiled();
 	c.armies.clear();
 	c.things.clear();

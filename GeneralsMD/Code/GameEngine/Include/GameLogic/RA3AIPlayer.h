@@ -29,14 +29,16 @@
 // Only a slot with them makes one (a test scenario's computer players, a game recorded before R8 keep the engine's
 // AI: with Red Alert 3's factions it does nothing).
 //
-// What it does (R8.2: the skeleton; R8.3: the opening, the base (RA3AIBase.cpp); the other managers come in R8.4 ...):
+// What it does (R8.2: the skeleton; R8.3: the opening, the base (RA3AIBase.cpp); R8.4: the units (RA3AIUnits.cpp); the
+// other managers come in R8.5 ...):
 //   - the opening: chosen at the start among the personality's (their heuristics, weights);
 //   - the states: budget (the best scoring one: how the income is split), build and strategic (every one that scores
 //     above 0 is on). A state scores the product of its heuristics' values (heuristics: RA3AIData.h);
 //   - the bank: its money split into accounts (RA3AI::Account) as the budget says; the resource cheat (the income of
 //     its harvesters multiplied, Player::getRA3IncomeMultiplier);
 //   - the opening's orders, then the build manager (the base's entries of the build states that are on), and where its
-//     buildings go, where its nanocores unpack.
+//     buildings go, where its nanocores unpack;
+//   - the unit builder: the units and base defenses the build states ask for, by what is worth most against the enemy.
 //
 // RA3_AI_REPORT=<seconds>: every so often each one writes what it is doing to stderr ("[ra3ai] ..."); it is read only.
 // ---------------------------------------------------------------------------
@@ -62,6 +64,23 @@ namespace RA3AI
 UnsignedInt reportFrames();
 /// a line of the report ("[ra3ai] t=<frame> ..." on stderr)
 void say(const char *fmt, ...);
+
+// (the managers' helpers: RA3AIBase.cpp)
+/// what a nanocore (an MCV, a Sputnik: a unit that unpacks into a building) becomes, and the power that does it
+struct Unpacks
+{
+	const ThingTemplate *building = nullptr;
+	const SpecialPowerTemplate *power = nullptr;
+};
+const Unpacks &unpacksOf(const ThingTemplate *t);
+/// the radius a building keeps round it (its footprint's larger half side)
+Real radiusOf(const ThingTemplate *t);
+Real radiusOf(const Object *o);
+Real distance2(const Coord3D &a, const Coord3D &b);
+/// its command set has a button that makes it (a factory's unit, a construction yard's building or nanocore)
+Bool hasButtonFor(const Object *o, const ThingTemplate *t);
+/// the same thing (or one the engine takes for it)
+Bool same(const ThingTemplate *a, const ThingTemplate *b);
 }
 
 class RA3AIPlayer : public AIPlayer
@@ -148,10 +167,30 @@ private:
 	                const Coord3D *avoid = nullptr );
 	Bool findRefineryPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
 	                        const Coord3D *avoid = nullptr );
+	/// an ore mine someone has a refinery at (or a nanocore of one is on its way to, but that one)
+	Bool nodeTaken( const Object *node, const Object *exceptEgg ) const;
 	Bool placeAllowed( const ThingTemplate *t, const Object *builder, Bool atYard, const Coord3D &pos, Real angle ) const;
 	/// the base's middle (its first construction yard; else its first structure); FALSE: none
 	Bool baseCenter( Coord3D &pos, const Object **yard = nullptr ) const;
 	Real aiSeconds() const;
+
+	// the units (RA3AIUnits.cpp, R8.4)
+	void updateUnits();
+	/// the enemy it reckons with: a thing and how much of it (its worth)
+	struct Mix
+	{
+		std::vector<std::pair<const ThingTemplate *, Real>> things;
+		Real total = 0.0f;
+	};
+	void enemyMixes( Mix &actual, Mix &expected );
+	/// how good one more of it would be against that enemy, with its army as it is (above 0; 0: no use)
+	Real unitScore( const ThingTemplate *t, const Mix &mix, const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const;
+	/// makes it at that factory (or yard); FALSE: it cannot now
+	Bool produceAt( Object *factory, const ThingTemplate *t, Int account );
+	/// the place the factories send what they make (once each: their rally point)
+	void setRallyPoints();
+	/// a base defense (or the nanocore of one): placed towards the enemy, paid from the defense account
+	static Bool isDefense( const ThingTemplate *t );
 
 	// the choices (saved)
 	Int m_level;						///< RA3AI::Difficulty; -1 passive
@@ -183,6 +222,19 @@ private:
 		UnsignedInt since;				///< ... since then
 	};
 	std::vector<Waiting> m_waiting;		///< (not saved: begins again)
+	// the units (saved)
+	Real m_reserve;						///< the money the build manager is saving for a building (0: none): the unit builder leaves it
+	UnsignedInt m_nextUnits;			///< when the unit builder looks next
+	/// what the unit builder has chosen to make next, and saves for: a unit, a defense
+	struct Plan
+	{
+		const ThingTemplate *what = nullptr;
+		ObjectID factory = INVALID_ID;
+		UnsignedInt since = 0;
+		const char *state = "";			///< (the report: the state that chose it, how; not saved)
+		Int heuristic = 0;
+	};
+	Plan m_plans[2];
 	AsciiString m_why;					///< (the report) why startBuild could not
 	mutable Int m_placeCodes[8];		///< (the report) why placeAllowed said no (LegalBuildCode), while finding a place
 
@@ -197,6 +249,8 @@ private:
 	const RA3AI::Army *m_army;			///< its side's (ArmyDefinition)
 	std::vector<Seen> m_seen;
 	std::vector<Coord3D> m_structures;	///< its structures' positions
+	std::vector<const Object *> m_nodes;		///< the ore mines
+	std::vector<const Object *> m_refineries;	///< everyone's refineries
 	UnsignedInt m_seenFrame;
 	struct PathCheck
 	{

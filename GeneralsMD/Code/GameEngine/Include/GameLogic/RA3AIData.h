@@ -246,6 +246,20 @@ struct Personality
 	};
 	std::vector<PowerChoice> powerChoices;
 	Real buildDelay = 0.0f;					///< BuildDelay (seconds)
+	/// (R8.4) the unit builder: how a unit's worth against the enemy is reckoned (AIPersonalityDefinition's UnitBuilder*)
+	struct UnitModifier
+	{
+		const ThingTemplate *thing;
+		Real offense, defense;				///< its offense and defense taken as that many times what they seem
+	};
+	std::vector<UnitModifier> unitModifiers;	///< UnitModifier
+	Real costWeight = 1.0f;					///< UnitBuilderCostEffectivenessWeight: how much its price counts
+	Real moneyVersusTime = 0.5f;			///< UnitBuilderMoneyVersusTimePreference: its price: 1 its cost, 0 its build time
+	Real offensivePreference = 1.0f;		///< UnitBuilderOverallOffensivePreference
+	Real defensivePreference = 1.0f;		///< UnitBuilderOverallDefensivePreference
+	Real towerWeight = 1.0f;				///< UnitBuilderEnemyTowerWeight: the enemy's base defenses count that much
+	Real enemyNearbyDistance = 800.0f;		///< UnitBuilderEnemyNearbyDistance: enemies this near its buildings ...
+	Real enemyNearbyMultiplier = 4.0f;		///< ... count this many times
 	Bool usePlayerPowers = TRUE;
 	Bool repairBuildings = FALSE;
 	ObjectFilter countAsStructure;			///< CountAsStructureForBuildPurposesFilter
@@ -276,5 +290,7 @@ std::vector<const Sage::Asset *> skirmishPersonalities(const char *side);
 const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side);
 /// a new game: what was compiled for the last is dropped (the engine's templates may have changed)
 void resetData();
+/// (R8.4) counts the resetData calls: what is kept by the engine's templates elsewhere is dropped when it changes
+UnsignedInt dataGeneration();
 
 } // namespace RA3AI

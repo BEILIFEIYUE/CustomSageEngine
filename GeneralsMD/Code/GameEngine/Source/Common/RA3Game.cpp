@@ -379,6 +379,8 @@ void report(UnsignedInt frame)
 //                              "ai p<k>: ..." the k-th player only. Without it they do nothing (the test scenarios)
 //   observe: on                (R8.2) the local player only watches (an observer); "players: <n>" computers play, on
 //                              the map's first n start positions ("p<k>": the k-th of them, from p2)
+//   teams: <t1> <t2> ...       (R8.4) the players' teams, in the order of "faction:" (1, 2 ...: those of a team are
+//                              allies; 0 or none: each alone)
 //   messages: on               (R7.5; or RA3_SCN_MESSAGES=1) the local player's commands (build, place, wall, cancel,
 //                              hold, resume, produce, research, sell, repair, rally, stance, ability, protocol, and the
 //                              orders move, attackmove, attack, stop, enter, evacuate) go to the logic as GameMessages,
@@ -505,6 +507,7 @@ struct Scenario
 	// by slot (0: all)
 	std::map<int, std::pair<int, std::string> > ai;
 	bool observe = false;                // (R8.2) "observe: on": the local player watches; the players are all computers
+	std::vector<int> teams;              // (R8.4) "teams: 1 2 1 2 ...": the players' teams (none, 0: each alone)
 	// (R7.5) "messages: on" (or RA3_SCN_MESSAGES=1): the local player's commands go to the logic as GameMessages
 	// (GameLogic/RA3Commands.h), as the interface sends them, and are carried out a frame later
 	bool messages = false;
@@ -821,6 +824,14 @@ bool loadScenario(const char *path)
 				scn("line %d: ai: <easy|medium|hard|brutal> [<personality>], ai p<k>: ...", n);
 			else
 				g_scn.ai[slot] = std::make_pair(level, v.size() > 1 ? v[1] : std::string());
+			continue;
+		}
+		// (R8.4) "teams: 1 1 2 2": the players' teams, in the order of "faction:"
+		if (head.size() == 1 && head[0] == "teams")
+		{
+			g_scn.teams.clear();
+			for (const std::string &w : splitWords(s.substr(colon + 1)))
+				g_scn.teams.push_back(atoi(w.c_str()));
 			continue;
 		}
 		// (R8.2) "observe: on": the local player watches
@@ -3843,6 +3854,9 @@ void RA3Game::startSkirmish()
 	{
 		human.setPlayerTemplate(faction(0));
 		human.setStartPos(0);
+		// (R8.4) "teams:" (1, 2 ...; 0 each alone)
+		if (!g_scn.teams.empty())
+			human.setTeamNumber(g_scn.teams[0] - 1);
 	}
 	TheSkirmishGameInfo->setSlot(0, human);
 
@@ -3858,6 +3872,8 @@ void RA3Game::startSkirmish()
 		ai.setColor(i % colors);
 		ai.setPlayerTemplate(faction(i - first));
 		ai.setStartPos(i - first);
+		if (static_cast<size_t>(i - first) < g_scn.teams.size())
+			ai.setTeamNumber(g_scn.teams[i - first] - 1);
 		// (R8.2) "ai: ...": Red Alert 3's skirmish AI plays it (the engine's slot state: as the front end makes it)
 		std::map<int, std::pair<int, std::string> >::const_iterator how = g_scn.ai.find(i);
 		if (how == g_scn.ai.end())

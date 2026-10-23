@@ -455,6 +455,13 @@ public:
 	WeaponPrefireType getPrefireType() const { return m_prefireType; }
 	Bool getAutoReloadsClip() const { return m_reloadType == AUTO_RELOAD; }
 	Int getClipSize() const { return m_clipSize; }
+	/// OpenCNC (R8.4): the time between shots and a reload, on average (frames), drawing no random number (the
+	/// skirmish AI's estimates)
+	Real getAverageDelayBetweenShots() const { return 0.5f * (m_minDelayBetweenShots + m_maxDelayBetweenShots); }
+	Real getAverageClipReloadTime() const
+	{
+		return m_clipReloadTimeMax > m_clipReloadTime ? 0.5f * (m_clipReloadTime + m_clipReloadTimeMax) : static_cast<Real>(m_clipReloadTime);
+	}
 	Int getContinuousFireOneShotsNeeded() const { return m_continuousFireOneShotsNeeded; }
 	Int getContinuousFireTwoShotsNeeded() const { return m_continuousFireTwoShotsNeeded; }
 	UnsignedInt getContinuousFireCoastFrames() const { return m_continuousFireCoastFrames; }

@@ -27,6 +27,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
@@ -65,7 +66,7 @@ UnsignedInt reportFrames()
 
 void say(const char *fmt, ...)
 {
-	char buf[1024];
+	char buf[4096];
 	va_list args;
 	va_start(args, fmt);
 	vsnprintf(buf, sizeof(buf), fmt, args);
@@ -200,6 +201,8 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	m_lastExpansionFrame(0),
 	m_budget(-1),
 	m_nextStates(0),
+	m_reserve(0.0f),
+	m_nextUnits(0),
 	m_openingWait(0),
 	m_nextBuild(0),
 	m_lastStructure(0),
@@ -255,8 +258,9 @@ void RA3AIPlayer::update()
 		updateStates();
 		m_nextStates = TheGameLogic->getFrame() + STATE_FRAMES;
 	}
-	// (R8.3) the base: what to build, where it goes
+	// (R8.3) the base: what to build, where it goes; (R8.4) the units
 	updateBuilding();
+	updateUnits();
 	if ((TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
 		updatePlacement();
 	report();
@@ -450,6 +454,8 @@ void RA3AIPlayer::look()
 	m_seenFrame = now;
 	m_seen.clear();
 	m_structures.clear();
+	m_nodes.clear();
+	m_refineries.clear();
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead())
@@ -466,6 +472,10 @@ void RA3AIPlayer::look()
 		m_seen.push_back({o, relation, FAR_AWAY});
 		if (relation == 8 && o->isKindOf(KINDOF_STRUCTURE))
 			m_structures.push_back(*o->getPosition());
+		if (o->isKindOf(KINDOF_SUPPLY_SOURCE))
+			m_nodes.push_back(o);
+		else if (o->isKindOf(KINDOF_CASH_GENERATOR) && o->isKindOf(KINDOF_STRUCTURE))
+			m_refineries.push_back(o);
 	}
 	for (Seen &s : m_seen)
 	{
@@ -953,7 +963,7 @@ AsciiString RA3AIPlayer::describe() const
 		return out;
 	}
 	const RA3AI::Personality &p = *m_personality;
-	char buf[2048];
+	char buf[4096];
 	Int n = snprintf(buf, sizeof(buf), "%s/%s money %u = INV %.0f SPEC %.0f PROD %.0f DEF %.0f TECH %.0f SLUSH %.0f | opening %s%s | budget %s",
 	                 p.name, RA3AI::difficultyName(m_level), m_player->getMoney()->countMoney(),
 	                 m_account[0], m_account[1], m_account[2], m_account[3], m_account[4], m_account[5],
@@ -974,7 +984,7 @@ AsciiString RA3AIPlayer::describe() const
 	list("strategic", p.strategicStates, m_strategicOn);
 	// what it has: its power, its buildings (by kind), its units
 	const Energy *en = m_player->getEnergy();
-	std::map<std::string, Int> buildings;
+	std::map<std::string, Int> buildings, army;
 	Int units = 0;
 	for (const Seen &s : m_seen)
 	{
@@ -982,14 +992,38 @@ AsciiString RA3AIPlayer::describe() const
 			continue;
 		if (s.obj->isKindOf(KINDOF_STRUCTURE))
 			++buildings[s.obj->getTemplate()->getName().str()];
-		else if (!s.obj->isKindOf(KINDOF_PROJECTILE))
+		else if (s.obj->isKindOf(KINDOF_SELECTABLE) && !s.obj->isKindOf(KINDOF_PROJECTILE))
+		{
 			++units;
+			++army[s.obj->getTemplate()->getName().str()];
+		}
 	}
+	// (enemies that can attack within 700 of its buildings: their worth; the closest one)
+	Real threat = 0.0f;
+	const Object *closest = nullptr;
+	Real closestAt = 0.0f;
+	for (const Seen &s : m_seen)
+		if (s.relation == 2 && s.obj->isKindOf(KINDOF_CAN_ATTACK) && s.nearBase <= 700.0f)
+		{
+			threat += worth(s.obj);
+			if (!closest || s.nearBase < closestAt)
+			{
+				closest = s.obj;
+				closestAt = s.nearBase;
+			}
+		}
 	if (n > 0 && n < static_cast<Int>(sizeof(buf)))
-		n += snprintf(buf + n, sizeof(buf) - n, " | power %d/%d | units %d | base", en->getProduction(), en->getConsumption(), units);
+		n += snprintf(buf + n, sizeof(buf) - n, " | power %d/%d | income %d/min | threat %.0f%s%s | units %d | base",
+		              en->getProduction(), en->getConsumption(), static_cast<Int>(m_player->getMoney()->getCashPerMinute()), threat,
+		              closest ? " " : "", closest ? closest->getTemplate()->getName().str() : "", units);
 	for (const auto &b : buildings)
 		if (n > 0 && n < static_cast<Int>(sizeof(buf)))
 			n += snprintf(buf + n, sizeof(buf) - n, " %s%s", b.second > 1 ? (std::to_string(b.second) + "x").c_str() : "", b.first.c_str());
+	if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+		n += snprintf(buf + n, sizeof(buf) - n, " | army");
+	for (const auto &a : army)
+		if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+			n += snprintf(buf + n, sizeof(buf) - n, " %s%s", a.second > 1 ? (std::to_string(a.second) + "x").c_str() : "", a.first.c_str());
 	out = buf;
 	return out;
 }
@@ -1023,6 +1057,7 @@ void RA3AIPlayer::crc( Xfer *xfer )
 		xfer->xferReal(&m_account[a]);
 	xfer->xferInt(&m_budget);
 	xfer->xferUnsignedInt(&m_lastStructure);
+	xfer->xferReal(&m_reserve);
 	for (size_t i = 0; i < m_buildOn.size(); ++i)
 	{
 		Bool b = m_buildOn[i];
@@ -1040,10 +1075,11 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version (R8.2)
 	* 2: the base (R8.3)
+	* 3: the units (R8.4)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1087,6 +1123,20 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 			xfer->xferObjectID(&m_eggs[i].egg);
 			xfer->xferCoord3D(&m_eggs[i].at);
 			xfer->xferUnsignedInt(&m_eggs[i].frame);
+		}
+	}
+	if (version >= 3)
+	{
+		xfer->xferReal(&m_reserve);
+		xfer->xferUnsignedInt(&m_nextUnits);
+		for (Plan &plan : m_plans)
+		{
+			AsciiString what = plan.what ? plan.what->getName() : AsciiString::TheEmptyString;
+			xfer->xferAsciiString(&what);
+			if (xfer->getXferMode() == XFER_LOAD)
+				plan.what = what.isEmpty() || !TheThingFactory ? nullptr : TheThingFactory->findTemplate(what, FALSE);
+			xfer->xferObjectID(&plan.factory);
+			xfer->xferUnsignedInt(&plan.since);
 		}
 	}
 }
