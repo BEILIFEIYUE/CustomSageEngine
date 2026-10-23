@@ -218,6 +218,25 @@ Player *enemyOf(Player *me)
 	return nullptr;
 }
 
+/// (R7.8 (4)) a scenario's owner word: me, enemy, neutral, p<k> (the player of the k-th slot: p1 the local player)
+Player *ownerNamed(const std::string &word, Player *me)
+{
+	if (word == "me")
+		return me;
+	if (word == "enemy")
+		return me ? enemyOf(me) : nullptr;
+	if (word == "neutral")
+		return ThePlayerList->getNeutralPlayer();
+	if (word.size() >= 2 && word[0] == 'p' && isdigit((unsigned char)word[1]))
+	{
+		// its name is "player<slot>" (GameLogic::startNewGame)
+		AsciiString name;
+		name.format("player%d", atoi(word.c_str() + 1) - 1);
+		return ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(name));
+	}
+	return nullptr;
+}
+
 Object *create(const char *templateName, Player *owner, const Coord3D &where, Real angle)
 {
 	const ThingTemplate *tt = TheThingFactory->findTemplate(templateName, FALSE);
@@ -350,7 +369,10 @@ void report(UnsignedInt frame)
 // A text file, one command per line ('#' starts a comment):
 //   <frame>: <command>        at that logic frame (counted from the scenario's start, frame 0)
 //   every <n>: <command>      every n frames
-//   faction: <mine> [<enemy>]  (R6.7) the skirmish's factions
+//   faction: <mine> [<enemy>]  (R6.7) the skirmish's factions (with "players:", one for each: Allies Soviet ...)
+//   players: <n>               (R7.8 (4)) the skirmish's players (-ra3skirmish; default 2): the local player and n - 1
+//                              computers, on the map's first n start positions, each against all others; "p<k>" names
+//                              the k-th (p1 the local player, p2 the "enemy")
 //   messages: on               (R7.5; or RA3_SCN_MESSAGES=1) the local player's commands (build, place, wall, cancel,
 //                              hold, resume, produce, research, sell, repair, rally, stance, ability, protocol, and the
 //                              orders move, attackmove, attack, stop, enter, evacuate) go to the logic as GameMessages,
@@ -360,7 +382,10 @@ void report(UnsignedInt frame)
 //   <frame>: lua <module>      (R7.5) Data/Lua/<module>.lua gives the player's steps by frame, in the interface's Lua
 //                              (see openScenarioModule)
 // Commands:
-//   spawn <unit> me|enemy|neutral <GameObject or engine template> <where> [facing <degrees>]
+//   spawn <unit> me|enemy|neutral|p<k> <GameObject or engine template> <where> [facing <degrees>]
+//   squad <name> me|enemy|neutral|p<k> <GameObject> <count> <where> [facing <degrees>] [spacing <d>]   (R7.8 (4): that
+//                                       many in rows around <where>, <d> apart (default 40): the group <name>,
+//                                       "<name>#<n>" each)
 //   <unit> move <where>                 <unit> attack <unit2>
 //   <unit> attackmove <where>           <unit> stop
 //   <unit> heal                         (back to full health)
@@ -384,7 +409,8 @@ void report(UnsignedInt frame)
 //   anchor <where>                      (from now on "start" in a <where> means that point: a test's place on the map)
 //   fx <Red Alert 3 FXList> <where>     (its particles, sounds, view shakes: for the eye)
 //   movie <name>                        (a Red Alert 3 movie over the game)
-//   select <unit>     camera <unit>     report <unit> [<unit> ...]
+//   select <unit>     camera <unit> | <where>     report <unit> [<unit> ...]
+//   reveal                              (R7.8 (4): the local player sees the whole map from now on)
 //   expect <unit> health <|<=|=|>=|> <value>
 //   expect <unit> level <|<=|=|>=|> <0..3>       expect <unit> experience <|<=|=|>=|> <points>
 //   expect <unit> crusher | crushable <|<=|=|>=|> <level>   (now: with ExtraCrushLevels, R5.10)
@@ -468,6 +494,7 @@ struct Scenario
 	Coord3D anchor = {0, 0, 0};
 	unsigned passed = 0, failed = 0;
 	std::vector<std::string> factions;   // (R6.7) "faction: <mine> [<enemy>]" (Allies, Soviet, Japan): else random
+	int players = 0;                     // (R7.8 (4)) "players: <n>": the skirmish's (0: two)
 	// (R7.5) "messages: on" (or RA3_SCN_MESSAGES=1): the local player's commands go to the logic as GameMessages
 	// (GameLogic/RA3Commands.h), as the interface sends them, and are carried out a frame later
 	bool messages = false;
@@ -765,6 +792,13 @@ bool loadScenario(const char *path)
 			g_scn.factions = splitWords(s.substr(colon + 1));
 			continue;
 		}
+		// (R7.8 (4)) "players: 12": the skirmish's players
+		if (head.size() == 1 && head[0] == "players")
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			g_scn.players = v.empty() ? 0 : atoi(v[0].c_str());
+			continue;
+		}
 		// (R7.5) "messages: on": the player's commands as GameMessages
 		if (head.size() == 1 && head[0] == "messages")
 		{
@@ -799,7 +833,7 @@ std::vector<std::string> scenarioObjects()
 {
 	std::vector<std::string> out;
 	for (const ScnCommand &c : g_scn.commands)
-		if (c.words.size() >= 4 && c.words[0] == "spawn")
+		if (c.words.size() >= 4 && (c.words[0] == "spawn" || c.words[0] == "squad"))
 			out.push_back(c.words[3]);
 	return out;
 }
@@ -1523,8 +1557,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if (w[0] == "spawn" && w.size() >= 5)
 	{
-		// (R5.8) neutral: the map's neutral player (a civilian building)
-		Player *owner = w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : w[2] == "neutral" ? ThePlayerList->getNeutralPlayer() : me;
+		// (R5.8) neutral: the map's neutral player (a civilian building); (R7.8 (4)) p<k>: the k-th slot's
+		Player *owner = ownerNamed(w[2], me);
 		size_t i = 4;
 		Coord3D pos;
 		if (!owner || !parseWhere(w, i, pos))
@@ -1548,6 +1582,53 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			o->getAI()->aiIdle(CMD_FROM_SCRIPT);   // only defends itself unless ordered
 		scn("t=%u spawned %s = %s (id %u) at %.1f %.1f", t, w[1].c_str(), w[3].c_str(), (unsigned)o->getID(),
 		    o->getPosition()->x, o->getPosition()->y);
+		return;
+	}
+	if (w[0] == "squad" && w.size() >= 6)
+	{
+		// (R7.8 (4)) squad <name> <owner> <GameObject> <count> <where> [facing <degrees>] [spacing <d>]: that many in
+		// rows (a square) around the place, facing that way; the group <name>, "<name>#<n>" each
+		Player *owner = ownerNamed(w[2], me);
+		const int count = atoi(w[4].c_str());
+		size_t i = 5;
+		Coord3D pos;
+		if (!owner || count <= 0 || !parseWhere(w, i, pos))
+		{
+			scn("line %d: squad %s: no owner, count or position", c.line, w[1].c_str());
+			return;
+		}
+		Real angle = 0, spacing = 40;
+		for (; i + 1 < w.size(); i += 2)
+		{
+			if (w[i] == "facing")
+				angle = (Real)atof(w[i + 1].c_str()) * PI / 180;
+			else if (w[i] == "spacing")
+				spacing = (Real)atof(w[i + 1].c_str());
+		}
+		const int side = (int)ceil(sqrt((double)count));
+		std::vector<ObjectID> &g = g_scn.groups[w[1]];
+		g.clear();
+		for (int k = 0; k < count; ++k)
+		{
+			Coord3D at = pos;
+			at.x += ((k % side) - (side - 1) * 0.5f) * spacing;
+			at.y += ((k / side) - (side - 1) * 0.5f) * spacing;
+			Object *o = create(w[3].c_str(), owner, at, angle);
+			if (!o)
+			{
+				scn("line %d: squad %s: %s could not be created", c.line, w[1].c_str(), w[3].c_str());
+				return;
+			}
+			char name[96];
+			snprintf(name, sizeof(name), "%s#%d", w[1].c_str(), k + 1);
+			g.push_back(o->getID());
+			g_scn.units[name] = o->getID();
+			g_scn.kinds[name] = o->getTemplate();
+			g_scn.mine[name] = owner == me;
+			if (owner != me && o->getAI())
+				o->getAI()->aiIdle(CMD_FROM_SCRIPT);
+		}
+		scn("t=%u squad %s: %d %s around %.0f %.0f", t, w[1].c_str(), count, w[3].c_str(), pos.x, pos.y);
 		return;
 	}
 	if (w[0] == "lua" && w.size() >= 2)
@@ -1669,6 +1750,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				scn("t=%u %s (id %u) at %.1f %.1f, %s%s", t, w[1].c_str(), (unsigned)x->getID(), x->getPosition()->x,
 				    x->getPosition()->y, x->getControllingPlayer() == me ? "mine" : x->isNeutralControlled() ? "neutral" : "another's",
 				    x->isEffectivelyDead() ? ", dead" : "");
+		return;
+	}
+	if (w[0] == "reveal")
+	{
+		// (R7.8 (4)) the whole map seen (the frame rate's test: everything there is drawn)
+		if (me && ThePartitionManager)
+			ThePartitionManager->revealMapForPlayerPermanently(me->getPlayerIndex());
+		scn("t=%u the map revealed", t);
 		return;
 	}
 	if (w[0] == "anchor" && w.size() >= 2)
@@ -1808,6 +1897,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if ((w[0] == "select" || w[0] == "camera") && w.size() >= 2)
 	{
+		// (R7.8 (4)) camera <where>: a place
+		size_t k = 1;
+		Coord3D at;
+		if (w[0] == "camera" && TheTacticalView && (w[1] == "at" || w[1] == "near") && parseWhere(w, k, at))
+		{
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			TheTacticalView->lookAt(&at);
+			return;
+		}
 		Object *o = unitByName(w[1]);
 		if (!o)
 			return;
@@ -3706,14 +3804,22 @@ void RA3Game::startSkirmish()
 	human.setStartPos(0);
 	TheSkirmishGameInfo->setSlot(0, human);
 
-	GameSlot ai;
-	ai.setState(SLOT_EASY_AI);
-	ai.setColor(1);
-	ai.setPlayerTemplate(faction(1));
-	ai.setStartPos(1);
-	TheSkirmishGameInfo->setSlot(1, ai);
+	// (R7.8 (4)) "players: n": n - 1 computers (each against all the others), on the next start positions
+	const Int players = max(2, min(min((Int)MAX_SLOTS, md->m_numPlayers), g_scn.players > 0 ? (Int)g_scn.players : 2));
+	if (g_scn.players > players)
+		say("the scenario wants %d players: the map has %d start positions", g_scn.players, md->m_numPlayers);
+	const Int colors = TheMultiplayerSettings ? max(1, TheMultiplayerSettings->getNumColors()) : MAX_SLOTS;
+	for (Int i = 1; i < players; ++i)
+	{
+		GameSlot ai;
+		ai.setState(SLOT_EASY_AI);
+		ai.setColor(i % colors);
+		ai.setPlayerTemplate(faction(i));
+		ai.setStartPos(i);
+		TheSkirmishGameInfo->setSlot(i, ai);
+	}
 
-	for (Int i = 2; i < MAX_SLOTS; ++i)
+	for (Int i = players; i < MAX_SLOTS; ++i)
 	{
 		GameSlot closed;
 		closed.setState(SLOT_CLOSED);

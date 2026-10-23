@@ -458,7 +458,12 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 	// streams this one builds on (older patch, global, audio...) come first
 	for (const std::string &dep : stream->getReferencedManifests())
 	{
-		const std::string depPath = referenceRoot(dir) + dep;
+		std::string depPath = referenceRoot(dir) + dep;
+		// (R7.8 (4)) a map in the user data's folder (an absolute path: data\maps\<map> there) names the game's
+		// streams as they are under the game's "data" folder (static, the world builder's library, the official map it
+		// was made from): those not in the user data's folder are the game's, in its archives
+		if (isAbsolute(depPath) && m_files.size(depPath) < 0)
+			depPath = "data\\" + dep;
 		// static.11 -> static.manifest means the base stream itself; mod -> static.manifest means
 		// the current version of static (static.12)
 		const std::string depFile = dep.substr(folderOf(dep).size());   // (a map names its older versions with their folder)

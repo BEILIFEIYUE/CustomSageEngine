@@ -119,7 +119,12 @@ const VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
     X(CmdCopyBufferToImage) \
     X(CmdCopyBuffer) \
     X(CmdCopyImage) \
-    X(CmdCopyImageToBuffer)
+    X(CmdCopyImageToBuffer) \
+    X(CreateQueryPool) \
+    X(DestroyQueryPool) \
+    X(CmdResetQueryPool) \
+    X(CmdWriteTimestamp2) \
+    X(GetQueryPoolResults)
 
 struct Api {
     HMODULE                   module = nullptr;
@@ -491,6 +496,12 @@ void ResetProgramDescriptors();
 int  DrawProgramImpl(const VK8_ProgramDraw* draw);
 
 void PostBeginFrame(VkCommandBuffer cmd);   // vk8_post.cpp: frame start (temporal AA targets, jitter)
+// (R7.8 (4)) vk8_gputimer.cpp: the GPU's times (VK8_GpuTimerEnable): the frame's start (outside a rendering
+// scope; the last frame's times read), its end (before its command buffer ends); destroyed with the device
+void GpuTimerWaited(double ms);             // BeginFrame waited that long (the GPU, a swapchain image)
+void GpuTimerFrameBegin(VkCommandBuffer cmd);
+void GpuTimerFrameEnd(VkCommandBuffer cmd);
+void GpuTimerDestroy();
 bool PostSceneEnded(VkCommandBuffer cmd);   // scene rendering ended: temporal AA pass; true = a pass writes the swapchain
 void RecordPostProcess(VkCommandBuffer cmd);   // inside the swapchain rendering scope
 // Frame generation: the picture before the interface is drawn (hudless).

@@ -39,6 +39,11 @@
 //    object updates about 10% slower, so it is off by default.
 //  - each period and the summary also give the slowest logic frame: its sections, whether the
 //    pathfind zones were computed in it, and (with GGC_PERF_MODULES=1) its slowest module update.
+//  - (R7.8 (4)) the drawn frames: the time between two of them (50th / 99th percentile, besides the
+//    longest), and the parts of drawing one (Part below), each its CPU time ("cpu_<part>", the time
+//    the game spends recording it) and its GPU time ("gpu_<part>", timestamps on the GPU, from the
+//    display: setGpuMarker), averages per drawn frame; the GPU's whole frame ("gpu_frame"), the
+//    draw calls of a frame ("draws") and the CPU's wait for the GPU when a frame begins ("gpu_wait").
 //
 // Reads only: the game logic does not depend on it (logic CRC unaffected).  Without -perfReport
 // each measuring point costs one test of a flag.
@@ -86,6 +91,57 @@ namespace PerfStats
 		Section m_section;
 		Int64 m_start;
 	};
+
+	/// (R7.8 (4)) the parts of drawing a frame (W3DDisplay::draw); some are in others (DRAW holds the rest;
+	/// PREPARE holds SHROUD and ENGINE_PARTICLES; VIEWS the world's: SHADOWS .. PARTICLES; PARTICLES holds
+	/// PARTICLE_UPDATE; UI holds UI_SCRIPTS)
+	enum Part
+	{
+		PART_DRAW,			///< W3DDisplay::draw, whole
+		PART_PREPARE,		///< before the frame's drawing: the shroud, the engine's particle systems, render targets
+		PART_SHROUD,		///< ... the shroud's texture (W3DShroud::render)
+		PART_ENGINE_PARTICLES,	///< ... the engine's (Zero Hour's) particle systems (ParticleSystemManager::draw)
+		PART_VIEWS,			///< the views of the world (drawViews)
+		PART_SHADOWS,		///< Red Alert 3's sun shadow map (RA3Shadows::render)
+		PART_TERRAIN,		///< Red Alert 3's terrain (RA3TerrainRender::draw)
+		PART_WATER,			///< Red Alert 3's water, its reflection included (RA3WaterRender::draw)
+		PART_MODELS,		///< Red Alert 3's models, their opaque parts (RA3ModelDraw::renderPass)
+		PART_BLENDED,		///< ... their blended parts
+		PART_PARTICLES,	///< Red Alert 3's particles (RA3Particles::render; the beams and tracers)
+		PART_PARTICLE_UPDATE,	///< ... the particles moved, made and gone (on the CPU)
+		PART_SCENE_END,	///< the world finished: the sorted draws, post-processing, anti-aliasing, upscaling
+		PART_UI,				///< the interface: the in-game UI's, the game client's, Red Alert 3's movies, the mouse
+		PART_UI_SCRIPTS,	///< Red Alert 3's interface scripts (RA3UI::update: Lua)
+		PART_OVERLAY,		///< over the interface: videos, the letter box, the debug displays, the model preview
+		PART_PRESENT,		///< the frame handed to the GPU and shown (WW3D::End_Render)
+		PART_COUNT
+	};
+
+	/// marks where a part's GPU work begins and ends in the frame being recorded (set by the display with
+	/// -perfReport; nullptr: no GPU times)
+	typedef void (*GpuMarker)(Int part, Bool begin);
+	void setGpuMarker(GpuMarker marker);
+
+	/// add the CPU time of a part of the frame being drawn
+	void addPart(Part part, Int64 ticks);
+
+	/// measures a part's CPU time, and marks its GPU work (when enabled)
+	class PartScope
+	{
+	public:
+		explicit PartScope(Part part);
+		~PartScope();
+	private:
+		PartScope(const PartScope &);
+		PartScope &operator=(const PartScope &);
+		Part m_part;
+		Int64 m_start;
+	};
+
+	/// the display: what the GPU took for the last frame it finished (milliseconds; partMs[PART_COUNT], a part
+	/// < 0 when it was not marked), that frame's draw calls, and how long the CPU waited when it began (for the
+	/// GPU to finish the frame before it, for a swapchain image: in the CPU time of the part that drew first)
+	void gpuFrame(const double *partMs, double frameMs, Int draws, double waitMs);
 
 	/// GameLogic::update: the time of one update of an update module (module class name key)
 	void moduleUpdate(Int moduleNameKey, Int64 ticks);

@@ -50,6 +50,21 @@ def main(paths):
             for l in periods:
                 values = parse(l)
                 print(" ".join(fmt.format(values.get(key, "-")) for key, _, fmt in COLUMNS))
+        # (R7.8 (4)) the drawn frames: frames a second, their times, the parts' CPU and GPU times (ms a frame)
+        draws = [l for l in lines if re.search(r"\[perf\] (draw frame=|summary draw )", l)]
+        if draws:
+            parts = ["draw", "prepare", "shroud", "engine_particles", "views", "shadows", "terrain", "water", "models",
+                     "blended", "particles", "particle_update", "scene_end", "ui", "ui_scripts", "overlay", "present"]
+            print("drawn frames (ms a frame; cpu = recording it, gpu = the GPU's time):")
+            print("{:>7} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}".format("frame", "fps", "p50", "p99", "rest", "gpu", "wait",
+                                                                      "draws"),
+                  " ".join("{:>9}".format(p[:9]) for p in parts))
+            for l in draws:
+                v = parse(l)
+                print("{:>7} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}".format(
+                    v.get("frame", "all"), v.get("client_fps", "-"), v.get("client_p50", "-"), v.get("client_p99", "-"),
+                    v.get("client_rest", "-"), v.get("gpu_frame", "-"), v.get("gpu_wait", "-"), v.get("draws", "-")),
+                    " ".join("{:>9}".format(v.get("cpu_" + p, "-") + "/" + v.get("gpu_" + p, "-")) for p in parts))
         worst = [l for l in lines if re.search(r"\[perf\] worst ", l)]
         if worst:
             print("slowest logic frame of each period:")

@@ -38,6 +38,7 @@
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
+#include "Common/PerfStats.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/Object.h"
@@ -870,7 +871,10 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	SHD_FLUSH;
 
 	// Red Alert 3 models (not W3D render objects): their opaque parts with the rest of the opaque scene
-	RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_OPAQUE);
+	{
+		PerfStats::PartScope perf(PerfStats::PART_MODELS);	// (R7.8 (4) -perfReport)
+		RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_OPAQUE);
+	}
 
 	// Draw the trees last so they alpha blend onto everything correctly.
 	DoTrees(rinfo);
@@ -888,10 +892,14 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		//USE_PERF_TIMER(translucentRender)
 
 		// Red Alert 3 models' blended parts, before the sorted translucent polygons drawn over them
-		RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_BLENDED);
+		{
+			PerfStats::PartScope perf(PerfStats::PART_BLENDED);
+			RA3ModelDraw::renderPass(&rinfo.Camera, RA3ModelDraw::RENDER_BLENDED);
+		}
 		// and Red Alert 3's particles (GPU particles: client only)
 		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
 		{
+			PerfStats::PartScope perf(PerfStats::PART_PARTICLES);	// (with the beams and tracers)
 			RA3Particles::render(&rinfo.Camera);
 			// and their beams and tracers (R5.3)
 			RA3LaserDraw::renderAll(&rinfo.Camera);

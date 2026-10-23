@@ -24,6 +24,7 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
+#include "Common/PerfStats.h"
 #include "Common/SageAssetManager.h"
 #include "GameClient/FXList.h"
 #include "GameClient/View.h"
@@ -637,11 +638,19 @@ struct Vertex
 	float index;
 };
 
-void drawSystem(const System &s, const RA3Render::View &view, const RA3Render::Mat &viewMat, const RA3Render::Mat &proj,
-                const RA3Render::Mat &projInverse)
+/// (R7.8 (4)) the systems of one template in one draw: what the effect gets comes from the template (the particles
+/// are in world space), so systems of the same template can share it (a battle has hundreds of systems of a few
+/// dozen templates; each draw's set-up took more time than its particles)
+void drawSystems(const System *const *systems, size_t count, const RA3Render::View &view, const RA3Render::Mat &viewMat,
+                 const RA3Render::Mat &proj, const RA3Render::Mat &projInverse)
 {
-	const Template &t = *s.t;
-	if (s.particles.empty())
+	if (count == 0)
+		return;
+	const Template &t = *systems[0]->t;
+	size_t total = 0;
+	for (size_t i = 0; i < count; ++i)
+		total += systems[i]->particles.size();
+	if (total == 0)
 		return;
 	RA3Render::EffectDraw fx;
 	if (!fx.begin(t.effect.c_str(), "Default", view) && !fx.begin(t.effect.c_str(), "Default_M", view))
@@ -689,7 +698,10 @@ void drawSystem(const System &s, const RA3Render::View &view, const RA3Render::M
 	indices.clear();
 	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD;
 	const unsigned corners = centred ? 5 : 4;
-	for (const Particle &p : s.particles)
+	vertices.reserve(total * corners);
+	indices.reserve(total * (centred ? 12 : 6));
+	for (size_t i = 0; i < count; ++i)
+	for (const Particle &p : systems[i]->particles)
 	{
 		const uint32_t first = (uint32_t)vertices.size();
 		for (unsigned c = 0; c < corners; ++c)
@@ -962,11 +974,14 @@ void render(CameraClass *camera)
 	g.lastTick = now;
 	g.clock += dt;
 	const float clockFrame = (float)(g.clock * FRAMES_PER_SECOND), dtFrames = (float)(dt * FRAMES_PER_SECOND);
-	size_t keep = 0;
-	for (size_t i = 0; i < g.systems.size(); ++i)
-		if (update(*g.systems[i], dtFrames, clockFrame))
-			g.systems[keep++] = std::move(g.systems[i]);
-	g.systems.resize(keep);
+	{
+		PerfStats::PartScope perf(PerfStats::PART_PARTICLE_UPDATE);	// (R7.8 (4) -perfReport)
+		size_t keep = 0;
+		for (size_t i = 0; i < g.systems.size(); ++i)
+			if (update(*g.systems[i], dtFrames, clockFrame))
+				g.systems[keep++] = std::move(g.systems[i]);
+		g.systems.resize(keep);
+	}
 	if (g.systems.empty())
 		return;
 
@@ -976,15 +991,41 @@ void render(CameraClass *camera)
 	RA3Render::Mat viewMat, proj;
 	RA3TerrainRender::cameraMatrices(camera, viewMat, proj);
 	const RA3Render::Mat projInverse = inverse(proj);
-	std::vector<const System *> order;
+	static std::vector<const System *> order;
+	order.clear();
 	for (const auto &s : g.systems)
 		order.push_back(s.get());
+	// by sort level; (R7.8 (4)) in a level, a template's systems together (one draw), in the order of their first
 	std::stable_sort(order.begin(), order.end(), [](const System *a, const System *b) { return a->t->sortLevel < b->t->sortLevel; });
-	unsigned particles = 0;
-	for (const System *s : order)
 	{
-		drawSystem(*s, view, viewMat, proj, projInverse);
-		particles += (unsigned)s->particles.size();
+		std::map<const Template *, size_t> first;
+		for (size_t i = 0; i < order.size();)
+		{
+			size_t end = i;
+			while (end < order.size() && order[end]->t->sortLevel == order[i]->t->sortLevel)
+				++end;
+			if (end - i > 1)
+			{
+				first.clear();
+				for (size_t k = i; k < end; ++k)
+					first.insert(std::make_pair(order[k]->t, k));
+				std::stable_sort(order.begin() + i, order.begin() + end, [&first](const System *a, const System *b)
+				                 { return first[a->t] < first[b->t]; });
+			}
+			i = end;
+		}
+	}
+	unsigned particles = 0, draws = 0;
+	for (size_t i = 0; i < order.size();)
+	{
+		size_t end = i + 1;
+		while (end < order.size() && order[end]->t == order[i]->t)
+			++end;
+		drawSystems(&order[i], end - i, view, viewMat, proj, projInverse);
+		++draws;
+		for (size_t k = i; k < end; ++k)
+			particles += (unsigned)order[k]->particles.size();
+		i = end;
 	}
 	// GGC_RA3_PARTICLES=1: the systems, every 2 seconds
 	static const bool logSystems = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '1';
@@ -1006,7 +1047,7 @@ void render(CameraClass *camera)
 	if (g.drawnLogged < 3 && particles)
 	{
 		++g.drawnLogged;
-		fprintf(stderr, "[ra3particles] %u systems, %u particles drawn\n", (unsigned)order.size(), particles);
+		fprintf(stderr, "[ra3particles] %u systems, %u particles drawn (%u draws)\n", (unsigned)order.size(), particles, draws);
 		fflush(stderr);
 	}
 }

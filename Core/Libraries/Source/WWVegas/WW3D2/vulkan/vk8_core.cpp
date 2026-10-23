@@ -1562,6 +1562,9 @@ bool vk8::BeginFrame(void)
         RecreateSwapchain();
     }
 
+    // (R7.8 (4) -perfReport: how long the CPU waits here for the GPU and for a swapchain image)
+    LARGE_INTEGER waitStart;
+    QueryPerformanceCounter(&waitStart);
     if (!WaitFrame(g.frameSerial, 1000000000ull /* 1s in ns */)) {
         ++g.acquireFails;
         return false;
@@ -1570,6 +1573,12 @@ bool vk8::BeginFrame(void)
 
     uint32_t imageIndex = 0;
     vr = g_api.AcquireNextImageKHR(g.device, g.swapchain, 1000000000ull, g.imageAvailable, VK_NULL_HANDLE, &imageIndex);
+    {
+        LARGE_INTEGER waitEnd, freq;
+        QueryPerformanceCounter(&waitEnd);
+        QueryPerformanceFrequency(&freq);
+        GpuTimerWaited((double)(waitEnd.QuadPart - waitStart.QuadPart) * 1000.0 / (double)freq.QuadPart);
+    }
     if (vr == VK_ERROR_OUT_OF_DATE_KHR || vr == VK_ERROR_SURFACE_LOST_KHR) {
         ++g.acquireFails;
         RecreateSwapchain();
@@ -1604,6 +1613,7 @@ bool vk8::BeginFrame(void)
         return false;
     }
     PostBeginFrame(cmd);   // temporal AA: history targets, this frame's jitter
+    GpuTimerFrameBegin(cmd);   // (-perfReport: the GPU's times)
 
     // The scene target and the depth buffer start the frame with undefined
     // contents (they are cleared by the load ops).  The scene target's previous
@@ -2595,6 +2605,7 @@ static int PresentImpl(void)
                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, PresentLayout(),
                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+    GpuTimerFrameEnd(cmd);
     const unsigned frameNumber = g.presentCount + 1;
     const bool dump = DumpThisFrame(frameNumber);
     const bool capture = (g.captureRequested || dump) && g.swapchainCanCopy && RecordCapture(cmd);
@@ -2712,6 +2723,7 @@ extern "C" void VK8_Shutdown(void)
 
         DestroyDrawResources();
         DestroyTextureResources();
+        GpuTimerDestroy();
         if (g.frameTimeline != VK_NULL_HANDLE && g_api.DestroySemaphore) { g_api.DestroySemaphore(g.device, g.frameTimeline, nullptr); g.frameTimeline = VK_NULL_HANDLE; }
         if (g.commandPool != VK_NULL_HANDLE && g_api.DestroyCommandPool) {
             g_api.DestroyCommandPool(g.device, g.commandPool, nullptr);

@@ -70,6 +70,14 @@ struct Totals
 	Int zones;			///< pathfind zones computed again
 	Int clientFrames;
 	Int64 clientGapMax;
+	// (R7.8 (4)) the parts of the drawn frames: CPU ticks; GPU milliseconds and the frames they were measured in
+	Int64 partTicks[PART_COUNT];
+	double gpuPartMs[PART_COUNT];
+	Int gpuPartFrames[PART_COUNT];
+	double gpuFrameMs;
+	double gpuWaitMs;
+	Int gpuFrames;
+	Int64 draws;
 	// the slowest logic frame
 	UnsignedInt worstFrame;
 	Int64 worstSection[SECTION_COUNT];
@@ -87,6 +95,17 @@ std::vector<float> s_windowLogicMs;
 /// the logic frame times of the whole game, 0.1 ms buckets (the last one: 200 ms and more)
 const Int HIST_BUCKETS = 2000;
 Int s_hist[HIST_BUCKETS + 1];
+/// (R7.8 (4)) the times between drawn frames: the period's (milliseconds), the whole game's (as s_hist)
+std::vector<float> s_windowGapMs;
+Int s_gapHist[HIST_BUCKETS + 1];
+
+GpuMarker s_gpuMarker = nullptr;
+
+const char *const s_partNames[PART_COUNT] =
+{
+	"draw", "prepare", "shroud", "engine_particles", "views", "shadows", "terrain", "water", "models", "blended",
+	"particles", "particle_update", "scene_end", "ui", "ui_scripts", "overlay", "present"
+};
 
 /// the current logic frame
 Int64 s_frame[SECTION_COUNT];
@@ -248,6 +267,8 @@ void start(UnsignedInt frame)
 	s_game.clear();
 	s_windowLogicMs.clear();
 	memset(s_hist, 0, sizeof(s_hist));
+	s_windowGapMs.clear();
+	memset(s_gapHist, 0, sizeof(s_gapHist));
 	s_firstFrame = frame;
 	s_lastFrame = frame;
 	s_windowFirstFrame = frame;
@@ -259,6 +280,35 @@ void start(UnsignedInt frame)
 	memset(s_zonePhases, 0, sizeof(s_zonePhases));
 	say("start map=%s players=%d frame=%u every=%d", TheGlobalData->m_mapName.str(),
 		ThePlayerList ? ThePlayerList->getPlayerCount() : 0, frame, s_every);
+}
+
+/// the percentile q of sorted values (0 when none)
+double percentile(const std::vector<float> &sorted, double q)
+{
+	return sorted.empty() ? 0.0 : sorted[(size_t)(q * (sorted.size() - 1))];
+}
+
+/// (R7.8 (4)) a period's or the game's drawn frames: frames a second, the times between them, the parts' CPU
+/// and GPU times (averages per drawn frame), the GPU's frame, the draw calls
+void reportDraw(const char *what, const Totals &t, double wall, double p50, double p99)
+{
+	const double n = t.clientFrames > 0 ? t.clientFrames : 1;
+	char cpu[512], gpu[512];
+	size_t c = 0, g = 0;
+	cpu[0] = gpu[0] = 0;
+	for (Int p = 0; p < PART_COUNT; ++p)
+	{
+		c += snprintf(cpu + c, sizeof(cpu) - min(c, sizeof(cpu)), "%scpu_%s=%.2f", p ? " " : "", s_partNames[p],
+		              ms(t.partTicks[p]) / n);
+		if (t.gpuPartFrames[p] > 0)
+			g += snprintf(gpu + g, sizeof(gpu) - min(g, sizeof(gpu)), " gpu_%s=%.2f", s_partNames[p],
+			              t.gpuPartMs[p] / max(1, t.gpuFrames));
+	}
+	say("%s client_frames=%d client_fps=%.1f client_avg=%.2f client_rest=%.2f client_p50=%.2f client_p99=%.2f "
+		"client_gap_max=%.1f %s gpu_frame=%.2f gpu_wait=%.2f gpu_frames=%d%s draws=%.0f",
+		what, t.clientFrames, wall > 0 ? t.clientFrames / wall : 0.0, ms(t.section[CLIENT]) / n,
+		(ms(t.section[CLIENT]) - ms(t.partTicks[PART_DRAW])) / n, p50, p99, ms(t.clientGapMax), cpu,
+		t.gpuFrames > 0 ? t.gpuFrameMs / t.gpuFrames : 0.0, t.gpuFrames > 0 ? t.gpuWaitMs / t.gpuFrames : 0.0, t.gpuFrames, gpu, t.gpuFrames > 0 ? (double)t.draws / t.gpuFrames : 0.0);
 }
 
 void reportWindow(UnsignedInt frame)
@@ -292,25 +342,33 @@ void reportWindow(UnsignedInt frame)
 		s_window.clientFrames > 0 ? ms(s_window.section[CLIENT]) / s_window.clientFrames : 0.0,
 		ms(s_window.clientGapMax), objects, priv, poolUsed, poolTotal);
 	reportWorst("worst", s_window);
+	{
+		std::vector<float> gaps(s_windowGapMs);
+		std::sort(gaps.begin(), gaps.end());
+		char what[64];
+		snprintf(what, sizeof(what), "draw frame=%u", frame);
+		reportDraw(what, s_window, wall, percentile(gaps, 0.5), percentile(gaps, 0.99));
+	}
 
 	s_window.clear();
 	s_windowLogicMs.clear();
+	s_windowGapMs.clear();
 	s_windowFirstFrame = frame;
 	s_windowStart = t;
 }
 
-double histPercentile(double q)
+double histPercentile(double q, const Int *hist = s_hist)
 {
 	Int total = 0;
 	for (Int i = 0; i <= HIST_BUCKETS; ++i)
-		total += s_hist[i];
+		total += hist[i];
 	if (total == 0)
 		return 0;
 	const Int wanted = (Int)(q * total + 0.5);
 	Int sum = 0;
 	for (Int i = 0; i <= HIST_BUCKETS; ++i)
 	{
-		sum += s_hist[i];
+		sum += hist[i];
 		if (sum >= max(1, wanted))
 			return (i + 1) * 0.1;
 	}
@@ -382,6 +440,7 @@ void reportSummary()
 		s_game.clientFrames, wall > 0 ? s_game.clientFrames / wall : 0.0,
 		s_game.clientFrames > 0 ? ms(s_game.section[CLIENT]) / s_game.clientFrames : 0.0,
 		ms(s_game.clientGapMax), s_peakObjects, s_peakPrivateMB, s_peakPoolUsedMB);
+	reportDraw("summary draw", s_game, wall, histPercentile(0.5, s_gapHist), histPercentile(0.99, s_gapHist));
 
 	// the update modules that take the most time
 	{
@@ -471,6 +530,60 @@ void PerfStats::add(Section section, Int64 ticks)
 		return;
 	}
 	s_frame[section] += ticks;
+}
+
+void PerfStats::setGpuMarker(GpuMarker marker)
+{
+	s_gpuMarker = marker;
+}
+
+void PerfStats::addPart(Part part, Int64 ticks)
+{
+	if (!s_measuring || part < 0 || part >= PART_COUNT)
+		return;
+	s_window.partTicks[part] += ticks;
+	s_game.partTicks[part] += ticks;
+}
+
+PerfStats::PartScope::PartScope(Part part) : m_part(part), m_start(0)
+{
+	if (!g_enabled)
+		return;
+	m_start = now();
+	if (s_gpuMarker)
+		s_gpuMarker(part, TRUE);
+}
+
+PerfStats::PartScope::~PartScope()
+{
+	if (m_start == 0)
+		return;
+	if (s_gpuMarker)
+		s_gpuMarker(m_part, FALSE);
+	addPart(m_part, now() - m_start);
+}
+
+void PerfStats::gpuFrame(const double *partMs, double frameMs, Int draws, double waitMs)
+{
+	if (!g_enabled || !s_measuring)
+		return;
+	Totals *totals[2] = { &s_window, &s_game };
+	for (Totals *t : totals)
+	{
+		for (Int p = 0; p < PART_COUNT; ++p)
+			if (partMs && partMs[p] >= 0)
+			{
+				t->gpuPartMs[p] += partMs[p];
+				++t->gpuPartFrames[p];
+			}
+		if (frameMs >= 0)
+		{
+			t->gpuFrameMs += frameMs;
+			t->gpuWaitMs += waitMs;
+			++t->gpuFrames;
+			t->draws += draws;
+		}
+	}
 }
 
 void PerfStats::moduleUpdate(Int moduleNameKey, Int64 ticks)
@@ -571,6 +684,9 @@ void PerfStats::clientFrameDone()
 	const Int64 t = now();
 	const Int64 gap = t - s_lastClientFrame;
 	s_lastClientFrame = t;
+	const double gapMs = ms(gap);
+	s_windowGapMs.push_back((float)gapMs);
+	s_gapHist[min(HIST_BUCKETS, (Int)(gapMs * 10.0))]++;
 	++s_window.clientFrames;
 	++s_game.clientFrames;
 	s_window.clientGapMax = max(s_window.clientGapMax, gap);

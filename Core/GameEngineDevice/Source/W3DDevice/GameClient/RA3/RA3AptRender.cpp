@@ -27,6 +27,7 @@
 #include "Common/File.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
+#include "Common/PerfStats.h"
 #include "Common/SageAssetDatabase.h"
 #include "Common/Radar.h"
 #include "Common/SageW3D.h"
@@ -516,7 +517,10 @@ void RA3AptRender::draw(unsigned screenWidth, unsigned screenHeight)
 	if (!ui)
 		return;
 	registerFonts();
-	ui->update(screenWidth, screenHeight);
+	{
+		PerfStats::PartScope perf(PerfStats::PART_UI_SCRIPTS);	// (R7.8 (4) -perfReport)
+		ui->update(screenWidth, screenHeight);
+	}
 	RA3AptPlayer &player = ui->player();
 	if (player.empty() || !VK8_IsReady())
 		return;

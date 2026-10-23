@@ -59,6 +59,7 @@
 #include <WW3D2/camera.h>
 #include "gfxx.h"
 #include "Common/GlobalData.h"
+#include "Common/PerfStats.h"
 #include "Common/PerfTimer.h"
 
 #include "GameClient/TerrainVisual.h"
@@ -2053,12 +2054,19 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	// OpenCNC: the sun's shadows (RA3/RA3Shadows.h): the terrain and the Red Alert 3 models in view
 	// draw their depth from the sun into the shadow map before they are drawn; the effects take it
 	if (TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures && !ShaderClass::Is_Backface_Culling_Inverted())
+	{
+		PerfStats::PartScope perf(PerfStats::PART_SHADOWS);	// (R7.8 (4) -perfReport)
 		RA3Shadows::render(&rinfo.Camera, ra3GroundHeight);
+	}
 
 	// OpenCNC: a Red Alert 3 map's terrain is drawn with Red Alert 3's own terrain shader
 	// (RA3/RA3TerrainRender.h): its tiles, blends, normal maps and lights. Not in reflections.
-	const Bool ra3Terrain = TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures &&
-		!ShaderClass::Is_Backface_Culling_Inverted() && RA3TerrainRender::draw(m_map, &rinfo.Camera);
+	Bool ra3Terrain = FALSE;
+	if (TheGlobalData->m_ra3Only && !doMultiPassWireFrame && !m_disableTextures && !ShaderClass::Is_Backface_Culling_Inverted())
+	{
+		PerfStats::PartScope perf(PerfStats::PART_TERRAIN);
+		ra3Terrain = RA3TerrainRender::draw(m_map, &rinfo.Camera);
+	}
 	if (ra3Terrain)
 		devicePasses = 0;
 

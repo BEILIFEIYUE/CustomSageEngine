@@ -45,6 +45,7 @@ static void drawFramerateBar();
 #include "Common/ThingFactory.h"
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
+#include "Common/PerfStats.h"
 #include "Common/FileSystem.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/Player.h"
@@ -2129,6 +2130,15 @@ void W3DDisplay::step()
 /** Draw the entire W3D Display */
 //=============================================================================
 //DECLARE_PERF_TIMER(W3DDisplay_draw)
+namespace
+{
+/// (R7.8 (4) -perfReport) a part of the frame begins or ends on the GPU
+void markGpuPart(Int part, Bool begin)
+{
+	VK8_GpuMark(part, begin ? 1 : 0);
+}
+}
+
 void W3DDisplay::draw()
 {
 	//USE_PERF_TIMER(W3DDisplay_draw)
@@ -2140,6 +2150,24 @@ void W3DDisplay::draw()
 
 	if (TheGlobalData->m_headless)
 		return;
+
+	// OpenCNC (R7.8 (4)): -perfReport: the GPU's times of the frames (timestamps), the parts of drawing one
+	if (PerfStats::g_enabled)
+	{
+		static Bool gpuTimer = FALSE;
+		if (!gpuTimer)
+		{
+			gpuTimer = TRUE;
+			VK8_GpuTimerEnable(1);
+			PerfStats::setGpuMarker(&markGpuPart);
+		}
+		double parts[PerfStats::PART_COUNT];
+		double frameMs = -1, waitMs = 0;
+		unsigned draws = 0;
+		if (VK8_GpuTimerTake(parts, PerfStats::PART_COUNT, &frameMs, &draws, &waitMs))
+			PerfStats::gpuFrame(parts, frameMs, (Int)draws, waitMs);
+	}
+	PerfStats::PartScope perfDraw(PerfStats::PART_DRAW);
 
 	// OpenCNC: the frame's drawing begins (Reflex / DLSS frame generation markers).
 	GfxFrameMarker(VK8_MARKER_RENDER_START);
@@ -2238,6 +2266,7 @@ AGAIN:
 
 	if(TheGlobalData->m_loadScreenRender != TRUE)
 	{
+		PerfStats::PartScope perf(PerfStats::PART_PREPARE);
 		//Shroud data is needed to render all other views, so handle this first.
 		if (TheTerrainRenderObject)
 		{
@@ -2246,6 +2275,7 @@ AGAIN:
 			{
 				if (TheTerrainRenderObject->getShroud())
 				{
+					PerfStats::PartScope perfShroud(PerfStats::PART_SHROUD);
 					TheTerrainRenderObject->getShroud()->render(primaryW3DView->get3DCamera());
 				}
 			}
@@ -2271,12 +2301,16 @@ AGAIN:
 
 		if (GfxWrapper::_Get_Gfx_Device() && (GfxWrapper::_Get_Gfx_Device()->TestCooperativeLevel()) == GFX_OK)
 		{
+			PerfStats::PartScope perf(PerfStats::PART_PREPARE);
 			// TheSuperHackers @info The views are updated in W3DDisplay::update, except in the repeated passes
 			// of this loop, which keep moving the camera while the time is frozen for a camera movement.
 			if (!viewsUpdated)
 				updateViews();
 
-			TheParticleSystemManager->DRAW();
+			{
+				PerfStats::PartScope perfParticles(PerfStats::PART_ENGINE_PARTICLES);
+				TheParticleSystemManager->DRAW();
+			}
 
 			if (TheWaterRenderObj && TheGlobalData->m_waterType == 2)
 				TheWaterRenderObj->updateRenderTargetTextures(primaryW3DView->get3DCamera());	//do a render into each texture
@@ -2323,25 +2357,37 @@ AGAIN:
 					Debug_Statistics::Record_Gfx_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
 				// draw all views of the world
-				drawViews();
+				{
+					PerfStats::PartScope perf(PerfStats::PART_VIEWS);
+					drawViews();
+				}
 
 				// The world is complete: draw anything still waiting in the sorting renderer,
 				// then hand the scene to the device (post-processing, then the screen).  The
 				// interface below is drawn on top of it.
-				SortingRendererClass::Flush();
-				GfxEndScene();
+				{
+					PerfStats::PartScope perf(PerfStats::PART_SCENE_END);
+					SortingRendererClass::Flush();
+					GfxEndScene();
+				}
 
-				// draw the user interface
-				TheInGameUI->DRAW();
+				{
+					PerfStats::PartScope perf(PerfStats::PART_UI);
 
-				TheGameClient->DRAW();
+					// draw the user interface
+					TheInGameUI->DRAW();
 
-				// Red Alert 3's interface movies (R7.3)
-				RA3AptRender::draw(getWidth(), getHeight());
+					TheGameClient->DRAW();
 
-				// draw the mouse
-				if( TheMouse )
-					TheMouse->DRAW();
+					// Red Alert 3's interface movies (R7.3)
+					RA3AptRender::draw(getWidth(), getHeight());
+
+					// draw the mouse
+					if( TheMouse )
+						TheMouse->DRAW();
+				}
+				{
+				PerfStats::PartScope perfOverlay(PerfStats::PART_OVERLAY);	// (to the model preview)
 
 				if ( m_videoStream && m_videoBuffer )
 				{
@@ -2416,7 +2462,9 @@ AGAIN:
 				// Red Alert 3 model preview (-ra3view), drawn over everything else
 				RA3ModelPreview::render(getWidth(), getHeight());
 
+				}
 				// render is all done!
+				PerfStats::PartScope perf(PerfStats::PART_PRESENT);
 				WW3D::End_Render();
 			}
 			else

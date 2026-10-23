@@ -1,0 +1,112 @@
+# The frame rate's test (R7.8 (4)): twelve players, 360 units fighting in the middle of a twelve-player map.
+# Map: -ra3skirmish map_mp_12_feasel1 (tools/maps/add_start_positions.py: map_mp_6_feasel1 with six start positions more;
+# the game's data, in the user data's data\maps, not in the repository). Each player (factions by turns: Allies, Soviet,
+# Japan) gets 10 tier 1 tanks, 2 tier 3 tanks, 12 anti-infantry and 6 anti-vehicle infantry on a ring around the
+# open ground at 3100 2650, about 850 from it, towards his start position; at frame 30 all of them attack-move there.
+# The map is revealed (everything there is drawn), the view looks at that ground, the in-game interface is shown with
+# the local player's tanks selected (Data/Lua/tests/game/battle.lua). Measured windowed with -perfReport
+# (tools/ra3/README.md, R7.8 (4)).
+
+players: 12
+faction: Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan
+0: squad p1t p1 AlliedAntiVehicleVehicleTech1 10 at 3235 1811 facing 99 spacing 45
+0: squad p1h p1 AlliedAntiVehicleVehicleTech3 2 at 3256 1683 facing 99 spacing 70
+0: squad p1i p1 AlliedAntiInfantryInfantry 12 at 3094 1809 facing 99 spacing 22
+0: squad p1a p1 AlliedAntiVehicleInfantry 6 at 3370 1853 facing 99 spacing 22
+0: squad p2t p2 SovietAntiVehicleVehicleTech1 10 at 2388 2185 facing 33 spacing 45
+0: squad p2h p2 SovietAntiVehicleVehicleTech3 2 at 2279 2114 facing 33 spacing 70
+0: squad p2i p2 SovietAntiInfantryInfantry 12 at 2328 2313 facing 33 spacing 22
+0: squad p2a p2 SovietAntiVehicleInfantry 6 at 2481 2079 facing 33 spacing 22
+0: squad p3t p3 JapanAntiVehicleVehicleTech1 10 at 4137 2488 facing 171 spacing 45
+0: squad p3h p3 JapanAntiVehicleVehicleTech3 2 at 4265 2468 facing 171 spacing 70
+0: squad p3i p3 JapanAntiInfantryInfantry 12 at 4096 2353 facing 171 spacing 22
+0: squad p3a p3 JapanAntiVehicleInfantry 6 at 4139 2629 facing 171 spacing 22
+0: squad p4t p4 AlliedAntiVehicleVehicleTech1 10 at 2261 2515 facing 9 spacing 45
+0: squad p4h p4 AlliedAntiVehicleVehicleTech3 2 at 2133 2494 facing 9 spacing 70
+0: squad p4i p4 AlliedAntiInfantryInfantry 12 at 2259 2656 facing 9 spacing 22
+0: squad p4a p4 AlliedAntiVehicleInfantry 6 at 2303 2380 facing 9 spacing 22
+0: squad p5t p5 SovietAntiVehicleVehicleTech1 10 at 4034 3129 facing -153 spacing 45
+0: squad p5h p5 SovietAntiVehicleVehicleTech3 2 at 4150 3188 facing -153 spacing 70
+0: squad p5i p5 SovietAntiInfantryInfantry 12 at 4080 2995 facing -153 spacing 22
+0: squad p5a p5 SovietAntiVehicleInfantry 6 at 3952 3244 facing -153 spacing 22
+0: squad p6t p6 JapanAntiVehicleVehicleTech1 10 at 2550 3600 facing -60 spacing 45
+0: squad p6h p6 JapanAntiVehicleVehicleTech3 2 at 2485 3713 facing -60 spacing 70
+0: squad p6i p6 JapanAntiInfantryInfantry 12 at 2681 3653 facing -60 spacing 22
+0: squad p6a p6 JapanAntiVehicleInfantry 6 at 2439 3513 facing -60 spacing 22
+0: squad p7t p7 AlliedAntiVehicleVehicleTech1 10 at 2306 2953 facing -21 spacing 45
+0: squad p7h p7 AlliedAntiVehicleVehicleTech3 2 at 2185 2999 facing -21 spacing 70
+0: squad p7i p7 AlliedAntiInfantryInfantry 12 at 2375 3077 facing -21 spacing 22
+0: squad p7a p7 AlliedAntiVehicleInfantry 6 at 2275 2815 facing -21 spacing 22
+0: squad p8t p8 SovietAntiVehicleVehicleTech1 10 at 3939 2785 facing -171 spacing 45
+0: squad p8h p8 SovietAntiVehicleVehicleTech3 2 at 4067 2806 facing -171 spacing 70
+0: squad p8i p8 SovietAntiInfantryInfantry 12 at 3941 2644 facing -171 spacing 22
+0: squad p8a p8 SovietAntiVehicleInfantry 6 at 3897 2920 facing -171 spacing 22
+0: squad p9t p9 JapanAntiVehicleVehicleTech1 10 at 3637 1991 facing 129 spacing 45
+0: squad p9h p9 JapanAntiVehicleVehicleTech3 2 at 3719 1890 facing 129 spacing 70
+0: squad p9i p9 JapanAntiInfantryInfantry 12 at 3516 1918 facing 129 spacing 22
+0: squad p9a p9 JapanAntiVehicleInfantry 6 at 3733 2095 facing 129 spacing 22
+0: squad p10t p10 AlliedAntiVehicleVehicleTech1 10 at 2497 3249 facing -45 spacing 45
+0: squad p10h p10 AlliedAntiVehicleVehicleTech3 2 at 2405 3341 facing -45 spacing 70
+0: squad p10i p10 AlliedAntiInfantryInfantry 12 at 2610 3334 facing -45 spacing 22
+0: squad p10a p10 AlliedAntiVehicleInfantry 6 at 2413 3136 facing -45 spacing 22
+0: squad p11t p11 SovietAntiVehicleVehicleTech1 10 at 2857 1732 facing 75 spacing 45
+0: squad p11h p11 SovietAntiVehicleVehicleTech3 2 at 2824 1606 facing 75 spacing 70
+0: squad p11i p11 SovietAntiInfantryInfantry 12 at 2727 1787 facing 75 spacing 22
+0: squad p11a p11 SovietAntiVehicleInfantry 6 at 2997 1716 facing 75 spacing 22
+0: squad p12t p12 JapanAntiVehicleVehicleTech1 10 at 3800 3650 facing -125 spacing 45
+0: squad p12h p12 JapanAntiVehicleVehicleTech3 2 at 3875 3757 facing -125 spacing 70
+0: squad p12i p12 JapanAntiInfantryInfantry 12 at 3903 3553 facing -125 spacing 22
+0: squad p12a p12 JapanAntiVehicleInfantry 6 at 3674 3714 facing -125 spacing 22
+0: reveal
+0: lua tests.game.battle
+1: camera at 3100 2650
+30: p1t attackmove at 3111 2583
+30: p1h attackmove at 3111 2583
+30: p1i attackmove at 3111 2583
+30: p1a attackmove at 3111 2583
+30: p2t attackmove at 3043 2613
+30: p2h attackmove at 3043 2613
+30: p2i attackmove at 3043 2613
+30: p2a attackmove at 3043 2613
+30: p3t attackmove at 3183 2637
+30: p3h attackmove at 3183 2637
+30: p3i attackmove at 3183 2637
+30: p3a attackmove at 3183 2637
+30: p4t attackmove at 3033 2639
+30: p4h attackmove at 3033 2639
+30: p4i attackmove at 3033 2639
+30: p4a attackmove at 3033 2639
+30: p5t attackmove at 3175 2688
+30: p5h attackmove at 3175 2688
+30: p5i attackmove at 3175 2688
+30: p5a attackmove at 3175 2688
+30: p6t attackmove at 3056 2726
+30: p6h attackmove at 3056 2726
+30: p6i attackmove at 3056 2726
+30: p6a attackmove at 3056 2726
+30: p7t attackmove at 3036 2674
+30: p7h attackmove at 3036 2674
+30: p7i attackmove at 3036 2674
+30: p7a attackmove at 3036 2674
+30: p8t attackmove at 3167 2661
+30: p8h attackmove at 3167 2661
+30: p8i attackmove at 3167 2661
+30: p8a attackmove at 3167 2661
+30: p9t attackmove at 3143 2597
+30: p9h attackmove at 3143 2597
+30: p9i attackmove at 3143 2597
+30: p9a attackmove at 3143 2597
+30: p10t attackmove at 3052 2698
+30: p10h attackmove at 3052 2698
+30: p10i attackmove at 3052 2698
+30: p10a attackmove at 3052 2698
+30: p11t attackmove at 3081 2577
+30: p11h attackmove at 3081 2577
+30: p11i attackmove at 3081 2577
+30: p11a attackmove at 3081 2577
+30: p12t attackmove at 3156 2730
+30: p12h attackmove at 3156 2730
+30: p12i attackmove at 3156 2730
+30: p12a attackmove at 3156 2730
+every 900: camera at 3100 2650
+4500: quit

@@ -569,6 +569,14 @@ int  VK8_CaptureSize(unsigned* width, unsigned* height);    // 0 if nothing capt
 int  VK8_ReadCapturedPixel(unsigned x, unsigned y, unsigned* argb);
 
 // --- statistics -----------------------------------------------------------
+// (R7.8 (4)) the GPU's time of frames and of their parts (timestamps; for -perfReport): off until enabled.
+// VK8_GpuMark: a part (0..31) begins or ends in the frame being recorded (outside a frame: nothing).
+// VK8_GpuTimerTake: the last finished frame's times, once (0: none new): partMs[part] in milliseconds (< 0:
+// not marked), the whole frame's, its draw calls, and how long the CPU waited when it opened (for the frame
+// before it on the GPU, for a swapchain image).
+void VK8_GpuTimerEnable(int on);
+void VK8_GpuMark(int part, int begin);
+int  VK8_GpuTimerTake(double* partMs, int parts, double* frameMs, unsigned* draws, double* waitMs);
 unsigned VK8_PresentCount(void);
 unsigned VK8_AcquireFailCount(void);
 unsigned VK8_RecreateCount(void);

@@ -53,6 +53,7 @@
 #include "Common/FramePacer.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/PerfStats.h"
 #include "Common/PerfTimer.h"
 #include "Common/Xfer.h"
 #include "Common/GameLOD.h"
@@ -1566,8 +1567,12 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 	}
 
 	// OpenCNC: the water areas of a Red Alert 3 map, with Red Alert 3's water effect
-	if (TheGlobalData->m_ra3Only && RA3WaterRender::draw(&rinfo.Camera))
-		return;
+	if (TheGlobalData->m_ra3Only)
+	{
+		PerfStats::PartScope perf(PerfStats::PART_WATER);	// (R7.8 (4) -perfReport)
+		if (RA3WaterRender::draw(&rinfo.Camera))
+			return;
+	}
 
 	switch(m_waterType)
 	{

@@ -79,6 +79,7 @@ W3DShroud::W3DShroud()
 	m_dstTextureHeight=m_numMaxVisibleCellsY=0;
 	m_boderShroudLevel = (W3DShroudLevel)TheGlobalData->m_shroudAlpha;	//assume border is black
 	m_clearDstTexture = TRUE;	//force clearing of destination texture;
+	m_dataChanged = TRUE;
 
 	m_cellWidth=DEFAULT_SHROUD_CELL_SIZE;
 	m_cellHeight=DEFAULT_SHROUD_CELL_SIZE;
@@ -156,6 +157,7 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
 
 		//clear entire texture to black
 		memset(m_shroudData,0,srcWidth*srcHeight*sizeof(UnsignedShort));
+		m_dataChanged = TRUE;
 	}
 
 #if defined(RTS_DEBUG)
@@ -284,7 +286,11 @@ void W3DShroud::setShroudLevel(Int x, Int y, W3DShroudLevel level, Bool textureO
 			Int alphaVal = 255 - level;
 
 			UnsignedShort pixel=((blueVal>>4)&0xf) | (((greenVal>>4)&0xf)<<4) | (((redVal>>4)&0xf)<<8) | (((alphaVal>>4)&0xf)<<12);
-			m_shroudData[x + y*m_numCellsX]=pixel;
+			if (m_shroudData[x + y*m_numCellsX] != pixel)
+			{
+				m_shroudData[x + y*m_numCellsX]=pixel;
+				m_dataChanged = TRUE;
+			}
 		}
 		else
 #endif
@@ -320,7 +326,13 @@ void W3DShroud::setShroudLevel(Int x, Int y, W3DShroudLevel level, Bool textureO
 //				bluepixel -= redpixel;
 //			}
 
-			*texel = ( ((bluepixel&0xf8) >> 3) | ((greenpixel&0xfc)<<3) | ((redpixel&0xf8)<<8));
+			const UnsignedShort pixel = ( ((bluepixel&0xf8) >> 3) | ((greenpixel&0xfc)<<3) | ((redpixel&0xf8)<<8));
+			// OpenCNC (R7.8 (4)): only a change is copied into the texture again (W3DShroud::render)
+			if (*texel != pixel)
+			{
+				*texel = pixel;
+				m_dataChanged = TRUE;
+			}
 		}
 		return;
 	}
@@ -377,6 +389,7 @@ void W3DShroud::fillShroudData(W3DShroudLevel level)
 		for (x=0; x<m_numCellsX; x++)
 			*ptr++=pixel;
 	}
+	m_dataChanged = TRUE;
 
 #ifdef DO_FOG_INTERPOLATION
 	//Set the final shroud state.  May differe from current state because of time interpolation.
@@ -596,6 +609,13 @@ void W3DShroud::render(CameraClass *cam)
 		m_pDstTexture->Get_Filter().Set_Mag_Filter(m_shroudFilter);
 		m_pDstTexture->Get_Filter().Set_Min_Filter(m_shroudFilter);
 	}
+
+	// OpenCNC (R7.8 (4)): the texture keeps what was copied into it; it is copied again only when the shroud has changed
+	// since (setShroudLevel, fillShroudData) or the texture is new (in a big Red Alert 3 map the copy of the whole shroud
+	// every drawn frame took 1-3 ms)
+	if (!m_dataChanged && !m_clearDstTexture)
+		return;
+	m_dataChanged = FALSE;
 
 	//Update video memory texture with sysmem copy
 	SurfaceClass* pDestSurface;
