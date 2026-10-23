@@ -19,7 +19,8 @@
 --
 -- What the player does: a tab shows its page, a sub-tab its producer's buttons. A building's button starts it, goes on
 -- with it when it is held (left), or holds it, then cancels it (right). A building built: its button, then the ground
--- puts it there (the right button or Esc: not now). A unit's button queues one (right: holds the one being made, then
+-- puts it there (the right button or Esc: not now); until then it is drawn see-through under the mouse, red where it
+-- cannot be put down (R7.8). A unit's button queues one (right: holds the one being made, then
 -- takes one off the queue). An upgrade's starts researching it (right: holds it, then cancels it). The game hears it
 -- all as the player's commands (game.*).
 --
@@ -27,7 +28,8 @@
 -- For scripts (and tests): bar.select(k), bar.selected(), bar.tab(k), bar.producers(k), bar.selectProducer(k, id),
 -- bar.subTab(k, i) -> the sub-tab of the i-th producer, bar.current(k) -> the producer whose buttons the page shows,
 -- bar.button(name) -> the button object of that unit or building on the page seen (its bounds: where to click),
--- bar.placing() -> { yard, name } while a building is being placed.
+-- bar.placing() -> { yard, name, ghost = { x, y, ok } } while a building is being placed (R7.8: ghost, what is drawn
+-- under the mouse: game.ghost).
 
 local ui = require("ui")
 
@@ -526,12 +528,28 @@ function bar.cancelPlacing()
     s.placing = nil
     ui.capture(nil)
   end
+  game.ghost()
 end
 
 local function placingLost()
   if s then
     s.placing = nil
   end
+  game.ghost()
+end
+
+-- (R7.8) what is being placed, under the mouse: see-through, red where it cannot be put down (p.ghost: where, and
+-- whether it can)
+local function showGhost(p, x, y)
+  local at = x and x >= 0 and game.pick(x, y) or {}
+  if not at.x then
+    game.ghost()
+    p.ghost = nil
+    return
+  end
+  local ok = game.canPlace(p.yard, p.name, at.x, at.y, p.angle) == true
+  game.ghost(p.name, at.x, at.y, p.angle, ok)
+  p.ghost = { x = at.x, y = at.y, ok = ok }
 end
 
 local function placingInput(event, x, y)
@@ -539,7 +557,10 @@ local function placingInput(event, x, y)
   if not p then
     return false
   end
-  if event == "press" or event == "rightPress" then
+  if event == "move" then
+    showGhost(p, x, y)
+    return false
+  elseif event == "press" or event == "rightPress" then
     return true
   elseif event == "rightRelease" then
     bar.cancelPlacing()
@@ -564,6 +585,9 @@ function bar.place(yard, name)
   bar.cancelPlacing()
   s.placing = { yard = yard, name = name, angle = 0 }
   ui.capture(placingInput, placingLost)
+  if ui.hover() == nil then
+    showGhost(s.placing, ui.mouse())
+  end
 end
 
 -- --- clicks ----------------------------------------------------------------------------------------

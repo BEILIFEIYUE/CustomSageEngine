@@ -44,6 +44,7 @@
 #include "Common/Upgrade.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/MapUtil.h"
@@ -1566,6 +1567,65 @@ int gCanPlace(lua_State *L)
 	return 1;
 }
 
+// (R7.8) what is being placed, under the mouse, as Zero Hour's InGameUI draws it: a drawable of no object (the game's
+// logic does not know of it), see-through, red where it cannot be put down
+DrawableID gGhostId = INVALID_DRAWABLE_ID;
+const Drawable *gGhostDrawable = nullptr;
+const ThingTemplate *gGhostOf = nullptr;
+const RGBColor GHOST_REFUSED = {1.0f, 0.0f, 0.0f};
+
+Drawable *ghost()
+{
+	Drawable *d = TheGameClient && gGhostId != INVALID_DRAWABLE_ID ? TheGameClient->findDrawableByID(gGhostId) : nullptr;
+	// (the drawables go with the game: one of the same number in the next is not it)
+	return d && d == gGhostDrawable && !d->getObject() && d->getTemplate() == gGhostOf ? d : nullptr;
+}
+
+void dropGhost()
+{
+	if (Drawable *d = ghost())
+		TheGameClient->destroyDrawable(d);
+	gGhostId = INVALID_DRAWABLE_ID;
+	gGhostDrawable = nullptr;
+	gGhostOf = nullptr;
+}
+
+int gGhost(lua_State *L)
+{
+	if (lua_isnoneornil(L, 1))
+	{
+		dropGhost();
+		return 0;
+	}
+	const ThingTemplate *t = templateArg(L, 1);
+	if (!t)
+		return fail(L, "no such building");
+	if (!TheGameClient || !TheThingFactory || !TheGameLogic || !TheGameLogic->isInGame())
+		return fail(L, "not in a game");
+	Drawable *d = ghost();
+	if (d && gGhostOf != t)
+	{
+		dropGhost();
+		d = nullptr;
+	}
+	if (!d)
+	{
+		d = TheThingFactory->newDrawable(t, DRAWABLE_STATUS_NO_STATE_PARTICLES);
+		if (!d)
+			return fail(L, "it cannot be drawn");
+		d->setDrawableOpacity(TheGlobalData->m_objectPlacementOpacity);
+		gGhostId = d->getID();
+		gGhostDrawable = d;
+		gGhostOf = t;
+	}
+	const Coord3D at = ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3));
+	d->setPosition(&at);
+	d->setOrientation(static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES));
+	d->colorTint(lua_isnoneornil(L, 5) || lua_toboolean(L, 5) ? nullptr : &GHOST_REFUSED);
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 int cPlaceWall(lua_State *L)
 {
 	NEED_OBJECT(yard, 1);
@@ -1788,6 +1848,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"template", gTemplate},
 	{"toScreen", gToScreen},
 	{"canPlace", gCanPlace},
+	{"ghost", gGhost},
 	{"lookAt", gLookAt},
 	{"radarToWorld", gRadarToWorld},
 	{"timers", gTimers},

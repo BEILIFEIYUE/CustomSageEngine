@@ -1316,8 +1316,9 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 }
 
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
-              unsigned teamRGB, const std::vector<TextureSwap> *swaps)
+              unsigned teamRGB, const DrawOptions *options)
 {
+	const std::vector<TextureSwap> *swaps = options ? options->textures : nullptr;
 	const RA3FX::Effect &e = *part.effect;
 	const RA3FX::Pass &pass = technique.passes[0];
 	const bool skinned = part.mesh.element('i') != nullptr;
@@ -1331,6 +1332,11 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	const float team[3] = {((teamRGB >> 16) & 255) / 255.0f, ((teamRGB >> 8) & 255) / 255.0f, (teamRGB & 255) / 255.0f};
 	regs.set(findParam(e, nullptr, "WW3D.RecolorColor[0]", nullptr), team, 3);
 	regs.setScalar(findParam(e, nullptr, "WW3D.HasRecolorColors", nullptr), 1);
+	// (R7.8) tinted (the effects' own TintColor; their OpacityOverride is left alone: some of their shaders mix the
+	// damaged texture in by it)
+	const bool seeThrough = options && options->opacity < 0.999f;
+	if (options)
+		regs.set(findParam(e, "TintColor", nullptr, nullptr), options->tint, 3);
 
 	// transforms: a non-skinned mesh uses the pivot it hangs off (World); a skinned mesh
 	// picks a pivot per vertex through its bone palette, each one uploaded as
@@ -1394,6 +1400,16 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	// render state
 	passStates(e, pass, regs, d.state);
+	if (seeThrough && !d.state.alphaBlendEnable)
+	{
+		// (R7.8) an opaque part of a see-through model: over what is behind it by a constant (the parts that blend
+		// already stay as they are)
+		const unsigned a = (unsigned)(options->opacity * 255.0f + 0.5f);
+		d.state.alphaBlendEnable = true;
+		d.state.srcBlend = 14;    // D3DBLEND_BLENDFACTOR
+		d.state.destBlend = 15;   // D3DBLEND_INVBLENDFACTOR
+		d.state.textureFactor = (a > 255 ? 255u : a) << 24 | 0xFFFFFFu;
+	}
 
 	// shaders
 	const unsigned vs = pick(pass.vs, regs), ps = pick(pass.ps, regs);
@@ -2151,27 +2167,31 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
 	const std::vector<uint8_t> *hidden = options ? options->hiddenParts : nullptr;
+	const bool seeThrough = options && options->opacity < 0.999f;
 	if (pass & SHADOW_CASTERS)
 	{
+		if (seeThrough)
+			return;
 		for (size_t i = 0; i < m.impl->parts.size(); ++i)
 		{
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
 			if (!isHidden && !p.flash && p.shadowTechnique)
-				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options ? options->textures : nullptr);
+				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options);
 		}
 		return;
 	}
 	for (int blended = 0; blended < 2; ++blended)   // opaque parts first
 	{
-		if (!(pass & (blended ? BLENDED_PARTS : OPAQUE_PARTS)))
+		// (a see-through model: all of it with the blended parts, its opaque parts first)
+		if (!(pass & (seeThrough ? BLENDED_PARTS : blended ? BLENDED_PARTS : OPAQUE_PARTS)))
 			continue;
 		for (size_t i = 0; i < m.impl->parts.size(); ++i)
 		{
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
 			if (!isHidden && (p.blended || p.flash) == (blended != 0) && (!p.flash || showFlashes))
-				drawPart(p, *p.technique, pivots, view, teamRGB, options ? options->textures : nullptr);
+				drawPart(p, *p.technique, pivots, view, teamRGB, options);
 		}
 	}
 }

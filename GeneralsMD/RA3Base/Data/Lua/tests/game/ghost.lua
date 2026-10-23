@@ -1,0 +1,187 @@
+-- tests/game/ghost.lua -- OpenCNC (R7.8): what is being placed, drawn under the mouse (hud/commandbar.lua, game.ghost),
+-- as the scenario tools/ra3/scenarios/hud_ghost.txt sets it up (windowed, 30 frames a second: the window's snapshots
+-- are taken by the time):
+--   the yard builds a power plant (its button on the build bar); once it is READY its button picks it up;
+--   the mouse over a place where it may go: drawn there, see-through, as it can go ("fine"), for 8 seconds;
+--   the mouse over a place where it cannot go and nothing is (the sea by the yard): red, for 8 seconds;
+--   a right click: not placed after all; nothing is drawn any more.
+-- The log says when each is shown ("ghost: ... from frame N").
+
+local ui = require("ui")
+local bar = require("hud.commandbar")
+
+local NAME = "AlliedPowerPlant"
+local HOLD = 240		-- frames each is shown
+
+local me = game.localPlayer()
+local cy = nil
+local memo = {}
+
+local function expect(ok, text)
+  return scenario.expect(ok, text)
+end
+
+-- the mouse over a point of the window, when the interface is not there
+local function overGround(x, y)
+  ui.input.move(x, y)
+  return ui.hover() == nil
+end
+
+local function click(obj)
+  if not obj or not obj.alive then
+    return false
+  end
+  local x0, y0, x1, y1 = obj:bounds()
+  local x, y = (x0 + x1) / 2, (y0 + y1) / 2
+  ui.input.move(x, y)
+  local h = ui.hover()
+  while h and h.id ~= obj.id do
+    h = h.parent
+  end
+  if not h then
+    return false
+  end
+  ui.input.click(x, y)
+  return true
+end
+
+local function entry()
+  for _, q in ipairs(game.construction(cy) or {}) do
+    if q.name == NAME then
+      return q
+    end
+  end
+end
+
+-- a place near the yard where it may go, in view
+local function findSpot()
+  local o = game.object(cy)
+  for r = 220, 600, 40 do
+    for a = 0, 345, 15 do
+      local x = o.x + r * math.cos(math.rad(a))
+      local y = o.y + r * math.sin(math.rad(a))
+      local sx, sy = game.toScreen(x, y)
+      if sx and game.canPlace(cy, NAME, x, y, 0) and overGround(sx, sy) then
+        return x, y, sx, sy
+      end
+    end
+  end
+end
+
+-- a place near the yard where it cannot go and nothing stands (the sea), in view
+local function findRefused()
+  local o = game.object(cy)
+  for r = 300, 700, 50 do
+    for a = 0, 345, 15 do
+      local x = o.x + r * math.cos(math.rad(a))
+      local y = o.y + r * math.sin(math.rad(a))
+      local sx, sy = game.toScreen(x, y)
+      if sx and not game.canPlace(cy, NAME, x, y, 0) and #game.objects { x = x, y = y, radius = 200 } == 0
+         and overGround(sx, sy) then
+        return x, y, sx, sy
+      end
+    end
+  end
+end
+
+local steps = {
+  { "the interface is shown, the yard there", function()
+      if not ui.screen("tacticalhud") then
+        ui.show("tacticalhud", nil, require("hud.tactical"))
+      end
+      cy = scenario.unit("cy")
+      return cy ~= nil and bar.button(NAME) ~= nil
+    end, 300 },
+  { "click: the power plant is built", function()
+      local e = entry()
+      if not e then
+        click(bar.button(NAME))
+        return false
+      end
+      return e.ready
+    end, 1200 },
+  { "click: picked up; nothing drawn while the mouse is over the interface", function()
+      if not bar.placing() then
+        click(bar.button(NAME))
+        return false
+      end
+      return bar.placing().ghost == nil
+    end, 60 },
+  { "the mouse over a place where it may go: drawn there, as it can go", function()
+      if not memo.spot then
+        local x, y, sx, sy = findSpot()
+        if not x then
+          return false
+        end
+        memo.spot = { x = x, y = y, sx = sx, sy = sy }
+        memo.from = game.frame()
+        scenario.log("ghost: fine from frame " .. memo.from)
+      end
+      ui.input.move(memo.spot.sx, memo.spot.sy)
+      local g = bar.placing() and bar.placing().ghost
+      if not (g and g.ok and math.abs(g.x - memo.spot.x) < 30 and math.abs(g.y - memo.spot.y) < 30) then
+        memo.log = g and string.format("at %.0f,%.0f ok %s", g.x, g.y, tostring(g.ok)) or "none"
+        return false
+      end
+      return game.frame() - memo.from >= HOLD
+    end, HOLD + 60 },
+  { "the mouse over a place where it cannot go (the sea): red", function()
+      if not memo.refused then
+        local x, y, sx, sy = findRefused()
+        if not x then
+          memo.log = "no such place in view"
+          return false
+        end
+        memo.refused = { sx = sx, sy = sy }
+        memo.red = game.frame()
+        scenario.log(string.format("ghost: red from frame %d (at %.0f, %.0f)", memo.red, x, y))
+      end
+      ui.input.move(memo.refused.sx, memo.refused.sy)
+      local g = bar.placing() and bar.placing().ghost
+      if not (g and not g.ok) then
+        return false
+      end
+      return game.frame() - memo.red >= HOLD
+    end, HOLD + 60 },
+  { "a right click: not placed; nothing drawn", function()
+      if bar.placing() then
+        ui.input.rightClick(ui.mouse())
+        return false
+      end
+      scenario.log("ghost: gone at frame " .. game.frame())
+      return entry() ~= nil and entry().ready and #game.objects { template = NAME, owner = me } == 0
+    end, 60 },
+}
+
+local current, since = 1, 0
+local EVERY = 3
+
+local function tick(t)
+  local step = steps[current]
+  if not step then
+    return
+  end
+  since = since + EVERY
+  local ok, done = pcall(step[2])
+  if not ok then
+    expect(false, step[1] .. ": " .. tostring(done))
+    current, since, memo.log = current + 1, 0, nil
+  elseif done then
+    expect(true, step[1])
+    current, since, memo.log = current + 1, 0, nil
+  elseif since > step[3] then
+    expect(false, step[1] .. " (not after " .. step[3] .. " frames)" .. (memo.log and (": " .. memo.log) or ""))
+    current, since, memo.log = current + 1, 0, nil
+  end
+  if current > #steps and not memo.reported then
+    memo.reported = true
+    scenario.log("all steps done at frame " .. t)
+    scenario.quit()
+  end
+end
+
+local frames = {}
+for t = 30, 2970, EVERY do
+  frames[t] = tick
+end
+return frames

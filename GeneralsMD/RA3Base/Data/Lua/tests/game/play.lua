@@ -28,6 +28,7 @@ local me = game.localPlayer()
 local cy = nil
 local spot = {}			-- where each building goes
 local memo = {}
+local ghost = {}		-- (R7.8) what was drawn under the mouse while placing: red over the yard, then fine there
 
 local function expect(ok, text)
   return scenario.expect(ok, text)
@@ -211,7 +212,8 @@ local function building(name, key, rmin, frames)
         local e = entry(name)
         return e ~= nil and e.ready and buttonText(name) ~= nil
       end, frames },
-    { "click: picked up; a place for it in view; click the ground there", function()
+    { "click: picked up; a place for it in view; drawn see-through under the mouse (red over the yard); click the "
+      .. "ground there", function()
         if not bar.placing() then
           click(bar.button(name))
           return false
@@ -228,12 +230,28 @@ local function building(name, key, rmin, frames)
         end
         local sx, sy = game.toScreen(spot[key].x, spot[key].y)
         if sx and over(nil, sx, sy) then
+          -- (R7.8) the mouse over the yard first (it cannot go there: red), then over the place (it can)
+          local yard = game.object(cy)
+          local yx, yy = game.toScreen(yard.x, yard.y, yard.z)
+          if yx and over(nil, yx, yy) then
+            ui.input.move(yx, yy)
+            local g = bar.placing().ghost
+            ghost[key] = { refused = g ~= nil and not g.ok }
+          end
+          ui.input.move(sx, sy)
+          local g = bar.placing().ghost
+          ghost[key] = ghost[key] or {}
+          ghost[key].fine = g ~= nil and g.ok and math.abs(g.x - spot[key].x) < 30 and math.abs(g.y - spot[key].y) < 30
           ui.input.click(sx, sy)
           return true
         end
         return false
       end, 300 },
-    { "the " .. key .. " is there", function()
+    { "the " .. key .. " is there (and was drawn under the mouse: red over the yard, then fine)", function()
+        -- (the yard out of view: not looked at)
+        if not (ghost[key] and ghost[key].refused ~= false and ghost[key].fine) then
+          return false
+        end
         local at = game.objects { template = name, owner = me, x = spot[key].x, y = spot[key].y, radius = 40 }
         if #at > 0 and bar.placing() == nil and entry(name) == nil then
           memo[key] = at[1]
@@ -476,11 +494,17 @@ add({
       local st = endgame.state()
       return st ~= nil and st.closed and not ui.screen("tacticalendgamedialog") and game.inGame()
     end, 4500 },
-  { "what it took: the tanks left, the money", function()
+  { "what it took: the tanks left, the money; a building drawn red over the yard", function()
       local p = game.player()
-      scenario.log(string.format("won at frame %d: %d tanks left, %d buildings attacked, money %d", game.frame(),
-                                 #mine(TANK), memo.attacked or 0, p.money))
-      return p.active and not p.defeated
+      local red = 0
+      for _, g in pairs(ghost) do
+        if g.refused then
+          red = red + 1
+        end
+      end
+      scenario.log(string.format("won at frame %d: %d tanks left, %d buildings attacked, money %d, %d drawn red",
+                                 game.frame(), #mine(TANK), memo.attacked or 0, p.money, red))
+      return p.active and not p.defeated and red > 0
     end, 10 },
 })
 

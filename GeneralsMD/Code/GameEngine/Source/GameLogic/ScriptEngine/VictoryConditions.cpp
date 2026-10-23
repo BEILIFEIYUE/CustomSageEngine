@@ -214,10 +214,14 @@ void VictoryConditions::update()
 				ThePartitionManager->revealMapForPlayerPermanently( p->getPlayerIndex() );
 				TheGameClient->updateFakeDrawables();
 
-				TheInGameUI->message("GUI:PlayerHasBeenDefeated", p->getPlayerDisplayName().str() );
-				// People are boneheads. Also play a sound
-				static AudioEventRTS leftGameSound("GUIMessageReceived");
-				TheAudio->addAudioEvent(&leftGameSound);
+				// (OpenCNC, R7.8: Red Alert 3 has no such message, only its announcement)
+				if (!TheGlobalData->m_ra3Only)
+				{
+					TheInGameUI->message("GUI:PlayerHasBeenDefeated", p->getPlayerDisplayName().str() );
+					// People are boneheads. Also play a sound
+					static AudioEventRTS leftGameSound("GUIMessageReceived");
+					TheAudio->addAudioEvent(&leftGameSound);
+				}
 				ra3Announce(p, FALSE);
 			}
 

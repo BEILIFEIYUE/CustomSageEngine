@@ -2764,7 +2764,8 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 
 					//Object:Prop is a blank string... but we don't want to show
 					//any popup box at all if that is the case!
-					if( displayName.compare( TheGameText->fetch( "OBJECT:Prop" ) ) )
+					// OpenCNC (R7.8): Red Alert 3 shows no box over the things in the world
+					if( !TheGlobalData->m_ra3Only && displayName.compare( TheGameText->fetch( "OBJECT:Prop" ) ) )
 					{
 	  				TheMouse->setCursorTooltip(tooltip, -1, &rgb );
 					}
@@ -3779,7 +3780,8 @@ void InGameUI::postWindowDraw()
 		drawGameTime();
 	}
 
-	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn())
+	// (OpenCNC, R7.8: not in Red Alert 3, whose observers have a panel of their own)
+	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn() && !TheGlobalData->m_ra3Only)
 	{
 		drawPlayerInfoList();
 	}

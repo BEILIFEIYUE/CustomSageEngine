@@ -26,6 +26,8 @@
 #include "Common/GameCommon.h"
 #include "Common/Geometry.h"
 #include "Common/GlobalData.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
 #include "Common/ModelState.h"
 #include "Common/SageAssetStream.h"
@@ -609,6 +611,32 @@ struct Runtime
 	}
 };
 
+/// (R7.8) how see-through and tinted the drawable is: its opacity (a building being placed, stealth); a tint only
+/// for a drawable of no object (what is being placed: red where it cannot be)
+void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
+{
+	if (!draw)
+		return;
+	const Real opacity = draw->getEffectiveOpacity();
+	options.opacity = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
+	const Vector3 *tint = draw->getObject() ? nullptr : draw->getTintColor();
+	if (tint)
+	{
+		// (Zero Hour adds its tint to the lights; here it is multiplied in: the tint's colour brighter, the others
+		// darkened)
+		const Real c[3] = {tint->X, tint->Y, tint->Z};
+		Real most = c[0];
+		for (int k = 1; k < 3; ++k)
+			if (c[k] > most)
+				most = c[k];
+		for (int k = 0; k < 3; ++k)
+		{
+			const Real v = 1.0f + c[k] - 0.8f * most;
+			options.tint[k] = v > 0.0f ? v : 0.0f;
+		}
+	}
+}
+
 const ModelState *currentModelState(const Runtime &r)
 {
 	return r.states && r.modelState >= 0 ? &r.states->models[r.modelState] : nullptr;
@@ -988,6 +1016,7 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			options.hiddenParts = &r.hidden;
 			const ModelState *ms = currentModelState(r);
 			options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
+			lookOf(draw, options);
 			RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
 		}
 		return;
@@ -1073,7 +1102,10 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	const ModelConditionFlags &cond = draw->getModelConditionFlags();
 	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
 	updateParticles(r);
-	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF) : 0x2060FF;
+	// (R7.8: a drawable of no object, what is being placed, in the local player's colour)
+	const Player *local = obj || !ThePlayerList ? nullptr : ThePlayerList->getLocalPlayer();
+	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF)
+	            : local ? ((unsigned)local->getPlayerColor() & 0xFFFFFF) : 0x2060FF;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);
 	// GGC_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)
@@ -1083,6 +1115,7 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	options.hiddenParts = &r.hidden;
 	const ModelState *ms = currentModelState(r);
 	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
+	lookOf(draw, options);
 	RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
 }
 

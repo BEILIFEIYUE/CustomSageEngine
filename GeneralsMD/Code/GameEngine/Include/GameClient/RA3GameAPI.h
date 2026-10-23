@@ -52,6 +52,8 @@
 //                            INFANTRY, VEHICLE, AIRCRAFT, WATERCRAFT), image, portrait, structure, infantry, vehicle,
 //                            aircraft, ship }   (R7.6; cost and time: the local player's)
 //   game.canPlace(yard, name, x, y [, angle]) -> true, or false and why  (R7.6: would place put it down there)
+//   game.ghost(name, x, y [, angle [, placeable]]) -> true, or false and why   what is being placed, drawn there
+//                        see-through (red when not placeable); game.ghost() takes it away   (R7.8; not the game's)
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)
 //   game.radarToWorld(wx, wy, x0, y0, x1, y1) -> x, y   the place under a window point of the radar drawn in that
 //                        rectangle of the window (nil: outside the map's picture)   (R7.6)

@@ -58,8 +58,17 @@ VkBlendFactor BlendFactor(unsigned b)
         case 9:  return VK_BLEND_FACTOR_DST_COLOR;
         case 10: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
         case 11: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+        // (OpenCNC, R7.8) D3D9's BLENDFACTOR / INVBLENDFACTOR, the factor being textureFactor's alpha: a model drawn
+        // see-through whatever its shader writes as alpha (RA3Render: a building being placed)
+        case 14: return VK_BLEND_FACTOR_CONSTANT_ALPHA;
+        case 15: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
         default: return VK_BLEND_FACTOR_ONE;
     }
+}
+
+bool UsesBlendFactor(const VK8_RenderState& r)
+{
+    return r.alphaBlendEnable && (r.srcBlend == 14 || r.srcBlend == 15 || r.destBlend == 14 || r.destBlend == 15);
 }
 
 VkBlendOp BlendOp(unsigned op)
@@ -116,6 +125,8 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
     h = Mix(h, r.cullMode | r.fillMode << 4 | r.zEnable << 8 | r.zWriteEnable << 12 | r.zFunc << 16 | (uint64_t)r.colorWriteMask << 24);
     h = Mix(h, r.alphaBlendEnable | r.srcBlend << 4 | r.destBlend << 12 | r.blendOp << 20);
     h = Mix(h, 0x300000000ull | (uint64_t)(uint32_t)r.zBias);
+    if (UsesBlendFactor(r))
+        h = Mix(h, 0x400000000ull | r.textureFactor);
     // the colour attachment's format (a render target may differ from the scene: an R32F shadow map)
     h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(InScenePass() && g.motionPass) << 8 |
                (uint64_t)(g.rtColor && g.rtColor->format != g.swapchainFormat) << 9 |
@@ -219,6 +230,13 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
     cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     cb.attachmentCount = (InScenePass() && g.motionPass) ? 2u : 1u;
     cb.pAttachments    = attachments;
+    if (UsesBlendFactor(r)) {
+        // (the constant: textureFactor, ARGB)
+        cb.blendConstants[0] = ((r.textureFactor >> 16) & 255) / 255.0f;
+        cb.blendConstants[1] = ((r.textureFactor >> 8) & 255) / 255.0f;
+        cb.blendConstants[2] = (r.textureFactor & 255) / 255.0f;
+        cb.blendConstants[3] = ((r.textureFactor >> 24) & 255) / 255.0f;
+    }
 
     const VkDynamicState dynamics[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo ds = {};

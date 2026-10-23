@@ -155,6 +155,11 @@ struct DrawOptions
 {
 	const std::vector<uint8_t> *hiddenParts = nullptr;
 	const std::vector<TextureSwap> *textures = nullptr;
+	/// (R7.8) below 1: the whole model see-through: its opaque parts blended over what is behind by
+	/// this much (a constant blend factor), in the blended pass; it casts no shadow
+	float opacity = 1.0f;
+	/// (R7.8) the effects' TintColor: multiplied into the colour (a building being placed where it cannot be)
+	float tint[3] = {1.0f, 1.0f, 1.0f};
 };
 /// draws the model with the pivots from pose(); opaque parts first unless `blendedOnly`;
 /// SHADOW_CASTERS: every shown part except muzzle flashes, with the effect's _CreateShadowMap

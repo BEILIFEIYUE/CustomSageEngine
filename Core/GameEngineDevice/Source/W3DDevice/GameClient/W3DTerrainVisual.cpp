@@ -940,6 +940,9 @@ Int W3DTerrainVisual::getRawMapHeight(const ICoord2D *gridPos)
 // ------------------------------------------------------------------------------------------------
 void W3DTerrainVisual::addFactionBibDrawable(Drawable *factionBuilding, Bool highlight, Real extra)
 {
+	// OpenCNC (R7.8): Red Alert 3 draws no bibs (Zero Hour's TBBib / TBRedBib are not in its data)
+	if (TheGlobalData->m_ra3Only)
+		return;
 #ifdef DO_SEISMIC_SIMULATIONS
 	if (m_clientHeightMap)
 #else
@@ -982,6 +985,9 @@ void W3DTerrainVisual::addFactionBibDrawable(Drawable *factionBuilding, Bool hig
 // ------------------------------------------------------------------------------------------------
 void W3DTerrainVisual::addFactionBib(Object *factionBuilding, Bool highlight, Real extra)
 {
+	// OpenCNC (R7.8): none in Red Alert 3 (the obstacles of a building's place, BuildAssistant)
+	if (TheGlobalData->m_ra3Only)
+		return;
 #ifdef DO_SEISMIC_SIMULATIONS
 	if (m_clientHeightMap)
 #else
