@@ -78,6 +78,10 @@
 //                    defeatedAt, stats = { unitsBuilt, unitsLost, unitsKilled, structuresBuilt, structuresLost,
 //                    structuresKilled, structuresCaptured, moneyEarned, moneySpent }, units, structures, money (samples:
 //                    alive, alive, earned) }, ... } }  how the last game went: the statistics after it (R7.7)
+//   game.options([begin]) -> { [id] = { id, group, kind ("list", "slider", "check"), labels, value (a list's entry from
+//                    1), saved, min, max, step, enabled, afterRestart }, ... }  Red Alert 3's settings (its options screen,
+//                    GameClient/RA3Options.h); begin: as saved again  game.setOption(id, value)  game.saveOptions()
+//                    game.cancelOptions()  game.defaultOptions(group)  game.version() (R7.7)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }

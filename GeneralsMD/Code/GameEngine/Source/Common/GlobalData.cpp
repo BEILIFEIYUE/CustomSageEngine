@@ -1227,12 +1227,17 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_useAlternateMouse = optionPref.getAlternateMouseModeEnabled();
 	TheWritableGlobalData->m_useRightMouseScrollWithAlternateMouse = optionPref.getRightMouseScrollWithAlternateMouseEnabled();
 	// OpenCNC (Red Alert 3, R7.6): Red Alert 3's controls: the left button selects, the right one gives orders, and dragging
-	// with it moves the view (its own settings come with its options screen, R7.7)
+	// with it moves the view; (R7.7) its options screen's "alternate mouse setup" (Options.ini RA3ClassicMouse = yes):
+	// the left button gives orders, as Zero Hour's does
 	if (TheWritableGlobalData->m_ra3Only)
 	{
-		TheWritableGlobalData->m_useAlternateMouse = TRUE;
+		TheWritableGlobalData->m_useAlternateMouse = optionPref["RA3ClassicMouse"].compareNoCase("yes") != 0;
 		TheWritableGlobalData->m_useRightMouseScrollWithAlternateMouse = TRUE;
 	}
+	// OpenCNC (R7.7): Options.ini VSync = no (Red Alert 3's options screen): the device presents without waiting for the
+	// display (it reads VK8_PRESENT_MODE when it makes its swap chain), unless the environment says how
+	if (optionPref["VSync"].compareNoCase("no") == 0 && !getenv("VK8_PRESENT_MODE"))
+		_putenv("VK8_PRESENT_MODE=mailbox");
 	TheWritableGlobalData->m_clientRetaliationModeEnabled = optionPref.getRetaliationModeEnabled();
 	TheWritableGlobalData->m_doubleClickAttackMove = optionPref.getDoubleClickAttackMoveEnabled();
 	TheWritableGlobalData->m_jpegQuality = optionPref.getJpegQuality();

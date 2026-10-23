@@ -9,10 +9,16 @@
 -- buttonContentSymbol GuiShellStandardButtonClick (pressed), GuiShellStandardButtonRollOver; startPositionButtonContent
 -- GuiStartPositionClick.
 --
+-- (R7.7) Contents with the class's own states ("_unselected", "_unselectedRollover", "_selected", "_selectedRollover",
+-- "_downState", "_disable": the options screen's tabs, tabButtonContentClip): options.selectable; b:setSelected(on)
+-- shows it chosen (std_Mousebutton_visual's doSelect); the label's colour as the class set it (0xFF8300, rolled over
+-- 0xFFFFCB, disabled 0xB6B6B6).
+--
 -- button.make(holder, label, onClick [, options]) -> b, or nil and why. label: a string key ("GUI:...", "$GUI:...") or a
 --   text. options: content ("<screen>:<export>": default "std_mousebutton:buttonContentSymbol"), states (false: one frame
---   only), click, rollover (sounds; "" none)
---   b:enable(on)   b:setLabel(label)   b.content: the content (an interface object)   b.enabled
+--   only), selectable (the class's states), click, rollover (sounds; "" none)
+--   b:enable(on)   b:setLabel(label)   b:setSelected(on)   b.content: the content (an interface object)   b.enabled
+--   b.selected
 
 local ui = require("ui")
 
@@ -24,6 +30,8 @@ local SOUNDS = {
   startpositionbuttoncontent = { click = "GuiStartPositionClick", rollover = "" },
   tabbuttoncontentclip = { click = "GuiShellMinorSelection", rollover = "" },
 }
+
+local LABEL_COLOR, LABEL_ROLLOVER, LABEL_DISABLED = 0xFF8300, 0xFFFFCB, 0xB6B6B6
 
 local function text(label)
   if not label then
@@ -54,6 +62,9 @@ function button.make(holder, label, onClick, options)
     enabled = true,
     onClick = onClick,
     states = options.states ~= false,
+    selectable = options.selectable and true or false,
+    selected = false,
+    over = false,
     click = options.click or sounds.click,
     rollover = options.rollover or sounds.rollover,
   }, button)
@@ -63,18 +74,37 @@ function button.make(holder, label, onClick, options)
       content:gotoAndStop(name)
     end
   end
-  frame("default")
+  b.show = function()
+    if not content.alive then
+      return
+    end
+    if not b.selectable then
+      frame(b.enabled and (b.over and "roll over" or "default") or "_disable")
+      return
+    end
+    if not b.enabled then
+      frame("_disable")
+    elseif b.selected then
+      frame(b.over and "_selectedRollover" or "_selected")
+    else
+      frame(b.over and "_unselectedRollover" or "_unselected")
+    end
+    b:labelColor(not b.enabled and LABEL_DISABLED or (b.over and LABEL_ROLLOVER or LABEL_COLOR))
+  end
+  b.show()
   content:on("enter", function()
     if b.enabled then
-      frame("roll over")
+      b.over = true
+      b.show()
       if b.rollover ~= "" then
         ui.sound(b.rollover)
       end
     end
   end)
   content:on("leave", function()
+    b.over = false
     if b.enabled then
-      frame("default")
+      b.show()
     end
   end)
   content:on("press", function()
@@ -87,7 +117,7 @@ function button.make(holder, label, onClick, options)
   end)
   content:on("click", function()
     if b.enabled then
-      frame("roll over")
+      b.show()
       if b.onClick then
         b.onClick(b)
       end
@@ -96,9 +126,22 @@ function button.make(holder, label, onClick, options)
   return b
 end
 
+function button:labelColor(color)
+  local field = self.content.alive and self.content:find("labelMC.labelTF")
+  if field and field.kind == "text" then
+    field.textColor = color
+  end
+end
+
+function button:setSelected(on)
+  self.selected = on and true or false
+  self.show()
+end
+
 function button:setLabel(label)
   local t = text(label)
-  for _, path in ipairs({ "labelMC.labelTF", "labelShadowTF.labelTF" }) do
+  -- (the shadow: a clip with its field, or the field itself)
+  for _, path in ipairs({ "labelMC.labelTF", "labelShadowTF.labelTF", "labelShadowTF" }) do
     local field = self.content.alive and self.content:find(path)
     if field and field.kind == "text" then
       field.text = t ~= "" and (t .. "&Outline") or t
@@ -109,9 +152,10 @@ end
 function button:enable(on)
   self.enabled = on and true or false
   if self.content.alive then
-    if self.states then
-      self.content:gotoAndStop(self.enabled and "default" or "_disable")
+    if not self.enabled then
+      self.over = false
     end
+    self.show()
     self.content.enabled = self.enabled
   end
 end

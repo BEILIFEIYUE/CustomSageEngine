@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3UIData.h"
+#include "GameClient/RA3Options.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/MultiplayerSettings.h"
@@ -1134,6 +1135,98 @@ int gPostGame(lua_State *L)
 	return 1;
 }
 
+// --- (R7.7) the options screen: Red Alert 3's settings on the engine's (GameClient/RA3Options.h) -----------------------
+
+void pushSetting(lua_State *L, const RA3Options::Setting &st)
+{
+	lua_createtable(L, 0, 12);
+	setString(L, "id", st.id.c_str());
+	setString(L, "group", st.group.c_str());
+	setString(L, "kind", st.kind == RA3Options::KIND_LIST ? "list" : (st.kind == RA3Options::KIND_SLIDER ? "slider" : "check"));
+	if (st.kind == RA3Options::KIND_LIST)
+	{
+		lua_createtable(L, static_cast<int>(st.labels.size()), 0);
+		for (size_t i = 0; i < st.labels.size(); ++i)
+		{
+			lua_pushstring(L, st.labels[i].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		lua_setfield(L, -2, "labels");
+		setInteger(L, "value", st.value + 1);
+		setInteger(L, "saved", st.saved + 1);
+	}
+	else
+	{
+		setInteger(L, "value", st.value);
+		setInteger(L, "saved", st.saved);
+	}
+	setInteger(L, "min", st.min);
+	setInteger(L, "max", st.max);
+	setInteger(L, "step", st.step);
+	setBool(L, "enabled", st.enabled);
+	setBool(L, "afterRestart", st.afterRestart);
+}
+
+int gOptions(lua_State *L)
+{
+	// game.options([begin]) -> { [id] = { id, group, kind ("list", "slider", "check"), labels (a list's: string keys or
+	// texts), value (a list's entry from 1, a slider's, a check box's 0 / 1), saved, min, max, step, enabled,
+	// afterRestart }, ... }; begin: the settings as saved again (the options screen opens)
+	if (lua_toboolean(L, 1))
+		RA3Options::begin();
+	const std::vector<RA3Options::Setting> &all = RA3Options::settings();
+	lua_createtable(L, 0, static_cast<int>(all.size()));
+	for (const RA3Options::Setting &st : all)
+	{
+		pushSetting(L, st);
+		lua_setfield(L, -2, st.id.c_str());
+	}
+	return 1;
+}
+
+int gSetOption(lua_State *L)
+{
+	// game.setOption(id, value): a list's entry (from 1), a slider's value, a check box's (true / false or 1 / 0)
+	const std::string id = luaL_checkstring(L, 1);
+	int value = 0;
+	if (lua_isboolean(L, 2))
+		value = lua_toboolean(L, 2) ? 1 : 0;
+	else
+		value = static_cast<int>(luaL_checkinteger(L, 2));
+	for (const RA3Options::Setting &st : RA3Options::settings())
+		if (st.id == id && st.kind == RA3Options::KIND_LIST)
+			--value;
+	lua_pushboolean(L, RA3Options::set(id, value));
+	return 1;
+}
+
+int gSaveOptions(lua_State *L)
+{
+	RA3Options::save();
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gCancelOptions(lua_State *L)
+{
+	RA3Options::cancel();
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gDefaultOptions(lua_State *L)
+{
+	RA3Options::defaults(luaL_checkstring(L, 1));
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gVersion(lua_State *L)
+{
+	lua_pushstring(L, RA3Options::version().c_str());
+	return 1;
+}
+
 int gTimers(lua_State *L)
 {
 	// (R7.6) the countdowns shown to all (the interface's timers): the powers of every built object that have one
@@ -1661,6 +1754,12 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"startSkirmish", gStartSkirmish},
 	{"loadInfo", gLoadInfo},
 	{"postgame", gPostGame},
+	{"options", gOptions},
+	{"setOption", gSetOption},
+	{"saveOptions", gSaveOptions},
+	{"cancelOptions", gCancelOptions},
+	{"defaultOptions", gDefaultOptions},
+	{"version", gVersion},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

@@ -70,6 +70,23 @@
 
 ## 2026-10-22
 
+### 阶段 R7.7（五）：选项
+- **目的**：主菜单"选项 > 设置"进入红警 3 的选项画面（SETTINGS），改画面、声音、操作的设置，确认后存下来并生效。
+- **原版界面**（`feg_m_optionsSettings`）：全部在 `screenMC` 里。五个页签（`std_MouseButton`，内容是本屏导出的 `tabButtonContentClip`：`_selected` / `_unselected` 等帧）：图形、音频、热键、网络、常规，各对应一个面板。类脚本向引擎要 `GFX_SETTING?Setting=...`、`AUDIO_SETTING?...`、`GAME_SETTING?...`（下拉菜单 `DATA_LABELS` / `DATA_VALUES`，滑块 `DATA` = 最小,最大,当前，复选框 0 / 1），改动时发 `%SetGraphicsSetting` 等，确认时 `%Save...Settings`，返回时先问（`%ConfirmCancelAllSettings`）再 `%Cancel...Settings`；"默认"只重置当前页签。音量拖动时就听得到（`%SetAudioSettingDragUpdate`）。图形面板：分辨率、画质预设、抗锯齿、地形、水面、模型、贴图、着色器、特效、阴影、垂直同步（下拉），亮度（滑块）；动画细节在类里有但屏幕上没有这个控件。常规面板的"鼠标"其实是滚屏速度，"经典鼠标"是"左键下令"。
+- **修改**：
+  - `GameClient/RA3Options.h/.cpp`（新）：红警 3 的设置名对应到引擎的 `Options.ini`（`OptionPreferences`，零点行动的选项菜单写的同一个文件）和它们管的东西：分辨率（`setDisplayMode`，最后做）、抗锯齿（OpenCNC 的几种）、静态细节等级（预设 低 / 中 / 高 / 极高 / 自定义；选预设时细节跟着变，改细节时预设变自定义）、贴图、阴影（关 / 贴花 / 体积）、水面、着色器（热效果）、特效（粒子上限取各等级的值）、动画、亮度（伽马，只在全屏时有效）、垂直同步（下次启动生效）、音乐 / 音效 / 语音音量（音效按引擎的相对 2D 音量分成 2D、3D 两个）、滚屏速度、经典鼠标、提示延迟、字幕。引擎没有对应的（地形、模型细节，环境音、影片音量，高品质音频，语音聊天）显示但禁用。
+  - 只写改过的项：`Options.ini` 和零点行动共用，没改的设置不重写（一开始全写时把零点行动的 2D 音效音量 71 写成了 79，已改回）。红警 3 模式的细节等级用自己的键 `RA3StaticGameLOD`（没有时用最高的"极高"；以前用的是零点行动的 `StaticGameLOD`，这台机器上是 Low），自定义细节用 `RA3TextureQuality`、`RA3ShadowDetail` 等，`GameLOD.cpp` 启动时读；经典鼠标 `RA3ClassicMouse`（`GlobalData` 在红警 3 模式下读：勾上时左键下令，否则右键下令，R7.6 起的默认）；`VSync = no` 时启动前设 `VK8_PRESENT_MODE=mailbox`（环境变量已设时不管）。
+  - `Data/INI/GameLOD.ini`（新，OpenCNC 自己写的）：红警 3 模式的低、中、高三档（以前没有这个文件，三档都是代码里的默认值，预设没有区别）。
+  - `game.options([begin])`、`game.setOption`、`game.saveOptions`、`game.cancelOptions`、`game.defaultOptions(group)`、`game.version()`。
+  - `Data/Lua/cafe/slider.lua`（新）：滑块（`std_mouseSlider`）：23 格亮到当前值，滑块头在最后一格；箭头加减一步，点轨道走一半（不到一步时直接到鼠标处），拖动滑块头，滚轮。`cafe/button.lua`：可选中的按钮（`selectable`：`_selected` / `_unselected` / 悬停帧，文字颜色按类脚本的三种），阴影字段直接是文字时也设。
+  - `Data/Lua/shell/options.lua`（新）：页签切换面板（热键和网络还没有，页签禁用，原版公测版也这样禁过热键）；各控件按设置初始化，改动即 `game.setOption`，图形的改动后刷新整页；返回（不保存，原版先问一句：还没做）、默认（当前页签）、确认（保存）后回主菜单；语音聊天的单选、校准按钮禁用；常规页显示版本号，SecuROM 的按钮和说明隐藏。
+- **还没有**：返回时的确认对话框（消息框）；热键、网络页；提示延迟和字幕现在只存不用（界面还没有提示框、字幕）；滑块格子按原版数据画（中间那层格子乘了黑色，亮暗差别很小，没有原版截图对照）。
+- **验证**：
+  - `tests/shell/options.lua` 11 项：主菜单"选项 > 设置"进入，图形页显示、其他面板隐藏，热键和网络页签禁用；26 个控件，没有对应的禁用；预设选"低"后水面低、阴影低、贴图中；水面改高后预设变自定义；音频页点音乐的右箭头加 5（未保存）；常规页勾经典鼠标；返回后什么都没存；再进来加 5 后确认，重新读 `Options.ini` 是加过的值，再改回原值保存（测试不留改动）。`Options.ini` 前后对比只有音乐音量重写了同一个值。
+  - 窗口截图（`tests/window/options.lua`）：图形页（1280x720、极高、关、两个灰的）、常规页（滚屏速度、提示延迟滑块，经典鼠标说明"左键下令"，版本 1.4）。
+  - `tests/shell/skirmish.lua` 19 项、`flow.lua` 5 项、`menu.lua` 15 项；`hud_build.txt` 62 项；Lua 自测 65 项；窗口冒烟测试；`tests/window/postgame.lua`；`apt.py layout` 对照四个界面 0 处不同；将军回放开窗口画面正常；test1.rep、ocn_6v6_base.rep 的 CRC 与基线一致。
+- **接下来**：前端音乐和主菜单的飞艇、炸弹动画（R7.7（六））。
+
 ### 阶段 R7.7（四）：战绩
 - **目的**：一局结束（或在暂停菜单退出）后显示红警 3 的战绩画面（STATISTICS：图表、统计表、玩家），再回主菜单或遭遇战设置；12 人也能显示全。
 - **原版界面**：

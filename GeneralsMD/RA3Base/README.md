@@ -19,6 +19,7 @@ generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> ..
 | `Data/INI/GameData.ini` | 全局常量（分区格大小、重力、损伤阈值、建造与经济参数、镜头、渲染开关）。红警 3 自己有的值（`UnitAISettings` 等）直接采用，其余是引擎能用的值，后续阶段再调 |
 | `Data/INI/Weather.ini` | 天气（不下雪） |
 | `Data/INI/Water.ini` | 水面透明度（用引擎默认值） |
+| `Data/INI/GameLOD.ini` | 静态细节等级低、中、高三档（选项画面的画质预设，R7.7；极高在代码里）。云影和地面噪点在红警 3 模式下不管写什么都关着 |
 | `Data/INI/AudioSettings.ini` | 音频引擎的设置（同时发声数、选项默认音量、麦克风位置；声音文件按名字从红警 3 的 `AudioFile` 资源打开，扩展名要是 `wav`）。没有它时设置未初始化，红警 3 模式完全没有声音（R5.12） |
 | `Data/Lua/test.lua`、`Data/Lua/tests/` | 界面脚本（R7）的自测：小测试框架和测试用例，`-ra3luatest` 运行（`GameClient/RA3Lua.h`）。界面脚本以后也放在 `Data/Lua/` 下 |
 
