@@ -601,6 +601,7 @@ const StateDef *stateOf(const Sage::Asset *asset)
 	}
 	// (R8.5) a strategic state's: its targets, its tactics
 	s->maxTargets = v.integer("MaxTargets", 1);
+	s->maxCopies = v.has("MaxRunningCopies") ? v.integer("MaxRunningCopies") : -1;
 	for (const Sage::XmlView &t : v.list("TargetHeuristic"))
 		if (const TargetDef *def = targetOf(t.ref("TargetHeuristic")))
 			s->targets.push_back({def, t.integer("Priority", 10)});

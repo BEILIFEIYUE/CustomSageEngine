@@ -375,6 +375,7 @@ struct StateDef
 	std::vector<BuildEntry> entries;		///< a build state's
 	// (R8.5) a strategic state's
 	Int maxTargets = 1;
+	Int maxCopies = -1;						///< (R8.7) MaxRunningCopies (-1: no limit but MaxTargets)
 	struct Target
 	{
 		const TargetDef *def;

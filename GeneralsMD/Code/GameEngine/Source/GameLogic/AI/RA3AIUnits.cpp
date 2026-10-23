@@ -24,7 +24,7 @@
 //     and the slush fund; what the build manager saves for a building is left to it); bought, the next is chosen
 //     (a few a second, each at a factory that is idle). A choice not bought in a minute is made again.
 //   - The candidates: the entries of the build states that are on, of the kinds that make units (BEST_UNIT_*,
-//     FEWEST_UNIT, RANDOM_UNIT, WORST_UNIT, CONSTANT; NEEDED_UNIT: what the teams ask for, R8.5) whose thing an idle
+//     FEWEST_UNIT, RANDOM_UNIT, WORST_UNIT, CONSTANT; NEEDED_UNIT: for the teams, makeFor) whose thing an idle
 //     factory makes (its button, the prerequisites; the money may be missing), past their MinTime, under the caps
 //     (UnitCap: the units it has; SpecificUnitCap: of that kind, the ones being made too; a thing and its "_Ground" /
 //     "_Naval" twin count as one), not blocked by an enemy near the factory (BlockIfThingNearFactory).
@@ -379,11 +379,12 @@ Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int account )
+Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int account, Bool forTeam )
 {
-	// (what the build manager saves for a building is left)
+	// (what the build manager saves for a building is left; R8.7: and what is kept for the teams, but by them)
 	const Real cost = static_cast<Real>(t->calcCostToBuild(m_player));
-	if (cost > affordable(account, FALSE) + 0.5f || cost > static_cast<Real>(m_player->getMoney()->countMoney()) - m_reserve)
+	const Real kept = forTeam ? 0.0f : m_teamReserve;
+	if (cost > affordable(account, FALSE) - kept + 0.5f || cost > static_cast<Real>(m_player->getMoney()->countMoney()) - m_reserve)
 		return FALSE;
 	if (RA3Buildability::dataOf(t))
 	{
@@ -402,10 +403,27 @@ Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int accoun
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AIPlayer::makeFor( const ThingTemplate *t )
+Bool RA3AIPlayer::needed( const ThingTemplate *t ) const
 {
-	// (paid as what it is: a harvester from the investments, the rest from the production)
-	const Int account = t->isKindOf(KINDOF_HARVESTER) ? RA3AI::ACCOUNT_INVESTMENT : RA3AI::ACCOUNT_PRODUCTION;
+	// (R8.7) a NEEDED_UNIT entry of a build state that is on names it (past its MinTime)
+	const RA3AI::Personality &p = *m_personality;
+	const Real seconds = aiSeconds();
+	for (size_t i = 0; i < p.buildStates.size() && i < m_buildOn.size(); ++i)
+		if (m_buildOn[i])
+			for (const RA3AI::BuildEntry &e : p.buildStates[i]->entries)
+				if (e.heuristic == RA3AI::B_NEEDED_UNIT && e.build && sameKind(e.build, t) && seconds >= e.minTime)
+					return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3AIPlayer::makeFor( const ThingTemplate *t )
+{
+	// (paid from the production, as the units its NEEDED_UNIT build entries name; R8.7: only those)
+	const Int account = RA3AI::ACCOUNT_PRODUCTION;
+	if (!needed(t))
+		return 0;
+	Bool could = FALSE;
 	for (const Seen &s : m_seen)
 	{
 		Object *f = s.obj;
@@ -414,22 +432,26 @@ Bool RA3AIPlayer::makeFor( const ThingTemplate *t )
 			continue;
 		// (a team's: before the next of what the factory makes, not behind a long queue)
 		ProductionUpdateInterface *pu = f->getProductionUpdateInterface();
-		if (!pu || pu->getProductionCount() > 1 || TheBuildAssistant->canMakeUnit(f, t) != CANMAKE_OK)
+		const CanMakeType can = TheBuildAssistant->canMakeUnit(f, t);
+		if (!pu || pu->getProductionCount() > 1 || (can != CANMAKE_OK && can != CANMAKE_NO_MONEY))
 			continue;
-		if (produceAt(f, t, account))
+		could = TRUE;
+		if (can == CANMAKE_OK && produceAt(f, t, account, TRUE))
 		{
 			if (reportFrames())
 				say("%s: makes %s at %s (for a team)", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
 				    t->getName().str(), f->getTemplate()->getName().str());
-			return TRUE;
+			return 1;
 		}
 	}
-	return FALSE;
+	return could ? -1 : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::canMake( const ThingTemplate *t ) const
 {
+	if (!needed(t))
+		return FALSE;
 	for (const Seen &s : m_seen)
 	{
 		Object *f = s.obj;
@@ -731,7 +753,7 @@ void RA3AIPlayer::updateUnits()
 								v = e.score;
 								break;
 							default:
-								// (NEEDED_UNIT: what the teams ask for, R8.5)
+								// (NEEDED_UNIT: what the teams ask for, made for them: makeFor)
 								break;
 						}
 						// (ForceTime: from then on it is made if there is none)

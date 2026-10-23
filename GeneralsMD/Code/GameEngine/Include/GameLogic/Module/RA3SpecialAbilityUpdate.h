@@ -158,4 +158,7 @@ private:
 	UnsignedInt m_stateEnd;     ///< frame the unpacking or packing ends
 	Bool m_heldForReplace;      ///< (R6.4) held while it packs to be replaced
 	ObjectID m_assembled;       ///< (R6.4 (3)) the building it is putting up
+	Bool m_offWork;             ///< (R8.7) a miner kept from its work while it does it (to go back to it after)
+	Real m_bestDistance;        ///< (R8.7) at a place: the nearest it has got to it ...
+	UnsignedInt m_bestFrame;    ///< ... when
 };

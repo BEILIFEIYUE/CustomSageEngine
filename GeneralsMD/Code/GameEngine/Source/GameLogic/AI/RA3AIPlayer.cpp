@@ -89,6 +89,7 @@ void say(const char *fmt, ...)
 
 using RA3AI::reportFrames;
 using RA3AI::say;
+using RA3AI::distance2;
 
 namespace
 {
@@ -276,6 +277,7 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	m_budget(-1),
 	m_nextStates(0),
 	m_reserve(0.0f),
+	m_teamReserve(0.0f),
 	m_primaryEnemies(0),
 	m_nextStrategy(0),
 	m_nextEnemySort(0),
@@ -288,6 +290,7 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	m_personality(nullptr),
 	m_army(nullptr),
 	m_seenFrame(~0u),
+	m_basesFrame(~0u),
 	m_nextReport(0)
 {
 	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
@@ -593,9 +596,9 @@ void RA3AIPlayer::look()
 		m_seen.push_back({o, relation, FAR_AWAY});
 		if (relation == 8 && o->isKindOf(KINDOF_STRUCTURE))
 			m_structures.push_back(*o->getPosition());
-		if (o->isKindOf(KINDOF_SUPPLY_SOURCE))
+		if (RA3AI::isOreNode(o))
 			m_nodes.push_back(o);
-		else if (o->isKindOf(KINDOF_CASH_GENERATOR) && o->isKindOf(KINDOF_STRUCTURE))
+		else if (o->isKindOf(KINDOF_CASH_GENERATOR) && o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_TECH_BUILDING))
 			m_refineries.push_back(o);
 	}
 	for (const Seen &s : m_seen)
@@ -895,7 +898,7 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 			for (const Seen &s : m_seen)
 			{
 				const Object *o = s.obj;
-				if (nodes ? !o->isKindOf(KINDOF_SUPPLY_SOURCE) : !isTechBuilding(o))
+				if (nodes ? !RA3AI::isOreNode(o) : !isTechBuilding(o))
 					continue;
 				++total;
 				if (!nodes)
@@ -903,12 +906,12 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 					mine += s.relation == 8 ? 1 : 0;
 					continue;
 				}
-				for (const Seen &r : m_seen)
+				for (const Object *r : m_refineries)
 				{
-					if (r.relation != 8 || !r.obj->isKindOf(KINDOF_CASH_GENERATOR))
+					if (r->getControllingPlayer() != m_player)
 						continue;
-					const Real dx = r.obj->getPosition()->x - o->getPosition()->x;
-					const Real dy = r.obj->getPosition()->y - o->getPosition()->y;
+					const Real dx = r->getPosition()->x - o->getPosition()->x;
+					const Real dy = r->getPosition()->y - o->getPosition()->y;
 					if (dx * dx + dy * dy <= radius * radius)
 					{
 						++mine;
@@ -973,7 +976,7 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 			for (const Seen &s : m_seen)
 			{
 				const Object *o = s.obj;
-				if (!o->isKindOf(KINDOF_SUPPLY_SOURCE))
+				if (!RA3AI::isOreNode(o))
 					continue;
 				Bool close = h.kind == RA3AI::H_OPEN_NODE;
 				for (const Coord3D &c : m_structures)
@@ -985,16 +988,11 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 					continue;
 				anyNear = TRUE;
 				Bool taken = FALSE, enemyClose = FALSE;
-				for (const Seen &r : m_seen)
-				{
-					const Real dx = r.obj->getPosition()->x - o->getPosition()->x;
-					const Real dy = r.obj->getPosition()->y - o->getPosition()->y;
-					const Real d2 = dx * dx + dy * dy;
-					if (r.obj->isKindOf(KINDOF_CASH_GENERATOR) && d2 <= radius * radius)
-						taken = TRUE;
-					if (fromEnemy > 0.0f && r.relation == 2 && r.obj->isKindOf(KINDOF_STRUCTURE) && d2 < fromEnemy * fromEnemy)
-						enemyClose = TRUE;
-				}
+				for (size_t k = 0; k < m_refineries.size() && !taken; ++k)
+					taken = distance2(*m_refineries[k]->getPosition(), *o->getPosition()) <= radius * radius;
+				for (size_t k = 0; k < m_foes.size() && fromEnemy > 0.0f && !enemyClose; ++k)
+					enemyClose = m_foes[k]->obj->isKindOf(KINDOF_STRUCTURE) &&
+					             distance2(*m_foes[k]->obj->getPosition(), *o->getPosition()) < fromEnemy * fromEnemy;
 				if (!taken && !enemyClose)
 					anyOpen = TRUE;
 			}
@@ -1225,6 +1223,8 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	xfer->xferInt(&m_budget);
 	xfer->xferUnsignedInt(&m_lastStructure);
 	xfer->xferReal(&m_reserve);
+	xfer->xferReal(&m_teamReserve);
+	xfer->xferUnsignedInt(&m_lastExpansionFrame);
 	// (R8.5) its operations and their teams' sizes
 	UnsignedInt ops = static_cast<UnsignedInt>(m_ops.size());
 	xfer->xferUnsignedInt(&ops);
@@ -1261,10 +1261,11 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 3: the units (R8.4)
 	* 4: the strategy (R8.5)
 	* 5: the micromanagers (R8.6)
+	* 6: the expansions, the money kept for the teams (R8.7)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 5;
+	XferVersion currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1380,6 +1381,8 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 		}
 		xfer->xferUnsignedInt(&m_nextMicro);
 	}
+	if (version >= 6)
+		xfer->xferReal(&m_teamReserve);
 }
 
 //-------------------------------------------------------------------------------------------------

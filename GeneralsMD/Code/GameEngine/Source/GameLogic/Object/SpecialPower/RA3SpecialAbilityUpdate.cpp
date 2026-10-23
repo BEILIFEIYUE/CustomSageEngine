@@ -40,6 +40,7 @@
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/Player.h"
@@ -53,6 +54,11 @@
 
 // (R6.10) how near a place one that stopped going there counts as there: a pathfinding cell and a half
 static const Real ARRIVED_NEAR = 15.0f;
+// (R8.7) one going to a place that gets no nearer for APPROACH_PATIENCE within APPROACH_NEAR of it is there when
+// SETTLE_NEAR (else it gives up)
+static const Real SETTLE_NEAR = 60.0f;
+static const Real APPROACH_NEAR = 200.0f;
+static const UnsignedInt APPROACH_PATIENCE = LOGICFRAMES_PER_SECOND * 10;
 
 //-------------------------------------------------------------------------------------------------
 static void parseFilter(INI *ini, void *, void *store, const void *)
@@ -131,7 +137,8 @@ static void setStatus(Object *obj, const AsciiString &status, Bool on)
 //-------------------------------------------------------------------------------------------------
 RA3SpecialAbilityUpdate::RA3SpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_atPos(FALSE),
-	  m_moving(FALSE), m_stateEnd(0), m_heldForReplace(FALSE), m_assembled(INVALID_ID)
+	  m_moving(FALSE), m_stateEnd(0), m_heldForReplace(FALSE), m_assembled(INVALID_ID), m_offWork(FALSE),
+	  m_bestDistance(1.0e9f), m_bestFrame(0)
 {
 	m_targetPos.zero();
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
@@ -157,6 +164,17 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 		m_targetPos = *targetPos;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
+	m_bestDistance = 1.0e9f;
+	m_bestFrame = TheGameLogic->getFrame();
+	// (R8.7) a miner that turns into a building (the Prospector, an outpost): off work meanwhile (else its supply truck
+	// AI takes it back to the ore mine); back to work after when it did not
+	if (!d->m_replaceWith.empty() && !m_offWork)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			if (SupplyTruckAIInterface *st = ai->getSupplyTruckAIInterface())
+			{
+				st->setForceBusyState(TRUE);
+				m_offWork = TRUE;
+			}
 	if (logAbility())
 		fprintf(stderr, "[ra3ability] frame %u %s %s: at %s\n", TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(),
 			specialPowerTemplate->getName().str(), targetObj ? targetObj->getTemplate()->getName().str() : m_atPos ? "a place" : "none");
@@ -207,6 +225,16 @@ void RA3SpecialAbilityUpdate::finish()
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
 	m_moving = FALSE;
+	if (m_offWork)
+	{
+		m_offWork = FALSE;
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			if (SupplyTruckAIInterface *st = ai->getSupplyTruckAIInterface())
+			{
+				st->setForceBusyState(FALSE);
+				st->setForceWantingState(TRUE);
+			}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -244,8 +272,34 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				sqrtf(dx * dx + dy * dy), range, (int)m_moving);
 		// (R6.10) at a place: one that has gone as near as the pathfinder takes it (a cell from it) and stopped is there (a
 		// nanocore told to unpack 300 away stopped 6 short of its 2 for ever)
-		const Bool stoppedNear = m_atPos && m_moving && obj->getAI() && !obj->getAI()->isMoving() &&
-		                         dx * dx + dy * dy <= ARRIVED_NEAR * ARRIVED_NEAR;
+		Bool stoppedNear = m_atPos && m_moving && obj->getAI() && !obj->getAI()->isMoving() &&
+		                   dx * dx + dy * dy <= ARRIVED_NEAR * ARRIVED_NEAR;
+		// (R8.7) near a place (APPROACH_NEAR), getting no nearer for APPROACH_PATIENCE (a nanocore going round and round
+		// 40 short of it): there when that near (SETTLE_NEAR), else it gives up; farther off it goes on (a long way round)
+		const Real dist = sqrtf(dx * dx + dy * dy);
+		if (m_atPos && m_moving && !stoppedNear && dist <= APPROACH_NEAR)
+		{
+			if (dist < m_bestDistance - 10.0f)
+			{
+				m_bestDistance = dist;
+				m_bestFrame = now;
+			}
+			else if (now > m_bestFrame + APPROACH_PATIENCE)
+			{
+				if (dist <= SETTLE_NEAR)
+					stoppedNear = TRUE;
+				else
+				{
+					if (logAbility())
+						fprintf(stderr, "[ra3ability] frame %u %s: gets no nearer (%.1f): gives up\n", now,
+							obj->getTemplate()->getName().str(), dist);
+					if (obj->getAI())
+						obj->getAI()->aiIdle(CMD_FROM_AI);
+					finish();
+					return UPDATE_SLEEP_FOREVER;
+				}
+			}
+		}
 		if (dx * dx + dy * dy > range * range && !stoppedNear)
 		{
 			// into range first
@@ -259,6 +313,10 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			if (!m_moving || (!ai->isMoving() && now >= m_stateEnd))
 			{
 				aim.z = TheTerrainLogic->getGroundHeight(aim.x, aim.y);
+				// (R8.7) a miner at work (docking): stopped first, else the move would be a passing one (the AI's own
+				// move while it is busy) and the dock would take it back
+				if (m_offWork && !ai->isIdle())
+					ai->aiIdle(CMD_FROM_AI);
 				ai->aiMoveToPosition(&aim, CMD_FROM_AI);
 				m_moving = TRUE;
 				m_stateEnd = now + LOGICFRAMES_PER_SECOND;
@@ -597,11 +655,12 @@ void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: the state, the target, the end of the unpacking or packing
 	* 2: (R6.4) held while it packs to be replaced
-	* 3: (R6.4 (3)) the building it is putting up */
+	* 3: (R6.4 (3)) the building it is putting up
+	* 4: (R8.7) a miner kept from its work; how near it got to the place, when */
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -615,6 +674,12 @@ void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_heldForReplace );
 	if( version >= 3 )
 		xfer->xferObjectID( &m_assembled );
+	if( version >= 4 )
+	{
+		xfer->xferBool( &m_offWork );
+		xfer->xferReal( &m_bestDistance );
+		xfer->xferUnsignedInt( &m_bestFrame );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

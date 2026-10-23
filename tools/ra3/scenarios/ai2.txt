@@ -1,0 +1,14 @@
+# Red Alert 3's skirmish AI one against one (R8.7): a Soviet and an Allied computer, hard, on map_mp_2_feasel1 (the
+# game's data), the local player watching. Each takes an oil derrick with an engineer (AlliedCapturePriorityTech,
+# SovietCapturePriorityTech: ClosestMoneyTechHeuristic) and, its ore mines near home all taken, expands: its expander
+# (the Sputnik, the Prospector: CreateUnits) unpacks into an outpost by a free ore mine (SimpleExpansion), where a
+# refinery is built. Without graphics: -headless -noFPSLimit; RA3_AI_REPORT=<seconds>: what each is doing.
+
+players: 2
+observe: on
+ai: hard
+faction: Soviet Allies
+12000: expect objects SovietOutpost >= 1
+12000: expect objects AlliedOutpost >= 1
+12000: expect objects SovietRefinery >= 3
+12010: quit

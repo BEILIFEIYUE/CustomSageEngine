@@ -22,6 +22,8 @@
   - 环境变量 `RA3_AI_PROFILE=1`（R8.6）：报告时写出 AI 各部分（`look`、`states`、`building`、`units`、`strategy`、`micro`、`placement`）每帧的耗时和整帧的耗时（墙上时间，不影响逻辑）。
   - `scenarios/aitransport.txt`（R8.6）：岛图 `map_mp_2_feasel3`（2 人图里还有 `map_mp_2_feasel7` 是岛图）上苏联电脑坐牛蛙渡海进攻、撤退时坐牛蛙回家。
   - `scenarios/aiwalls.txt`（R8.6）：`map_mp_2_feasel1` 上苏联电脑打穿围住盟军建造场的墙。
+  - R8.7 起报告里还有：占领科技建筑（`状态 has X`）；扩张（`状态: X to unpack at`、`expanded at`、`lost its expander`、`the ore mine at ... is someone else's`）。
+  - `scenarios/ai2.txt`（R8.7）：`map_mp_2_feasel1` 上苏联对盟军两个困难电脑，各自占油井、扩张出前哨。
   - `scenarios/ai12.txt`：`map_mp_12_feasel1` 上 12 个困难电脑，阵营轮流，本地玩家观战；R8.4 起是 6v6（出生点 1–3、7–9 一队，4–6、10–12 一队）。无界面运行：`-headless -noFPSLimit -ra3skirmish map_mp_12_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/ai12.txt`。
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
   - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。

@@ -85,6 +85,10 @@ Bool hasButtonFor(const Object *o, const ThingTemplate *t);
 Bool same(const ThingTemplate *a, const ThingTemplate *b);
 /// what an object is worth: its cost, as much of it as it has health
 Real worthOf(const Object *o);
+/// (R8.7) an ore mine (a supply source that is not a tech building: an oil derrick)
+Bool isOreNode(const Object *o);
+/// it is carrying out a special power (a nanocore on its way to unpack, unpacking)
+Bool usingPower(const Object *o);
 }
 
 class RA3AIPlayer : public AIPlayer
@@ -174,9 +178,17 @@ private:
 	                        const Coord3D *avoid = nullptr );
 	/// an ore mine someone has a refinery at (or a nanocore of one is on its way to, but that one)
 	Bool nodeTaken( const Object *node, const Object *exceptEgg ) const;
+	/// (R8.7) where an expander unpacks by that ore mine: its building within 'reach' of the mine's edge (an outpost, the
+	/// mine in its build radius; a refinery, as one is put by a mine); FALSE: nowhere
+	Bool findExpansionPlace( const ThingTemplate *building, const Object *egg, const Object *node, Real reach, Coord3D &pos );
 	Bool placeAllowed( const ThingTemplate *t, const Object *builder, Bool atYard, const Coord3D &pos, Real angle ) const;
 	/// the base's middle (its first construction yard; else its first structure); FALSE: none
 	Bool baseCenter( Coord3D &pos, const Object **yard = nullptr ) const;
+	/// (R8.7) its bases: what builds its buildings (its construction yards first, then its outposts, cranes), the oldest
+	/// first; held for the frame
+	const std::vector<Object *> &bases() const;
+	/// (R8.7) the ore mines near its bases (or near that one) that no one has a refinery at, the nearest to it first
+	void openNodes( std::vector<const Object *> &out, const Object *base, const Object *exceptEgg ) const;
 	Real aiSeconds() const;
 
 	// the units (RA3AIUnits.cpp, R8.4)
@@ -191,11 +203,14 @@ private:
 	/// how good one more of it would be against that enemy, with its army as it is (above 0; 0: no use)
 	Real unitScore( const ThingTemplate *t, const Mix &mix, const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const;
 	/// makes it at that factory (or yard); FALSE: it cannot now
-	Bool produceAt( Object *factory, const ThingTemplate *t, Int account );
-	/// (R8.6) makes one for a team (CreateUnits) at a factory that can; FALSE: none can now
-	Bool makeFor( const ThingTemplate *t );
+	Bool produceAt( Object *factory, const ThingTemplate *t, Int account, Bool forTeam = FALSE );
+	/// (R8.6) makes one for a team (CreateUnits) at a factory that can: 1 made, 0 none can, -1 short of money (R8.7:
+	/// then it is kept for it: m_teamReserve)
+	Int makeFor( const ThingTemplate *t );
 	/// (R8.6) a factory of its could make it (now or once the money is there)
 	Bool canMake( const ThingTemplate *t ) const;
+	/// (R8.7) its build states may make it for a team (a NEEDED_UNIT entry of one that is on)
+	Bool needed( const ThingTemplate *t ) const;
 	/// (R8.6) how many it is making (in its factories' queues)
 	Int making( const ThingTemplate *t ) const;
 	/// the place the factories send what they make (once each: their rally point)
@@ -208,7 +223,8 @@ private:
 	/// the enemies in their order (EnemySorting*), the ones it goes for first at the front
 	void sortEnemies();
 	/// a target heuristic's targets now, the best first (at most 'want'; none of 'used')
-	void findTargets( const RA3AI::TargetDef &def, std::vector<Object *> &out, size_t want, const std::vector<ObjectID> &used );
+	void findTargets( const RA3AI::TargetDef &def, std::vector<Object *> &out, size_t want, const std::vector<ObjectID> &used,
+	                  Bool expansion = FALSE );
 	/// a unit a team of that template may have (for that target)
 	Bool teamTakes( const RA3AI::TeamDef &team, const Object *unit, const Object *target ) const;
 	/// an operation's end: its units are free again (home: sent back to the base first)
@@ -221,6 +237,13 @@ private:
 	void updateLift( size_t i );
 	/// (R8.6) a unit that carries others (not a building: a garrison is R8.7's)
 	static Bool isTransport( const Object *o );
+	/// (R8.7) a team of an operation has it
+	Bool inOperation( ObjectID id ) const;
+	/// (R8.7) an expansion: its expander told where to unpack by the ore mine, once near it
+	void updateExpansion( size_t i );
+	/// (R8.7) an expansion that is over: done (a base, a refinery of its by the mine), or its expander gone, or the mine
+	/// someone else's
+	Bool expansionOver( size_t i );
 	/// (R8.6) a retreat by transport (begin: whether it is one; then: TRUE while they get in)
 	Bool retreatLift( size_t i, const Coord3D &home, Bool begin );
 	/// an enemy player's base (its first construction yard; else its first structure); FALSE: none
@@ -270,6 +293,7 @@ private:
 	std::vector<Waiting> m_waiting;		///< (not saved: begins again)
 	// the units (saved)
 	Real m_reserve;						///< the money the build manager is saving for a building (0: none): the unit builder leaves it
+	Real m_teamReserve;					///< (R8.7) the production money kept for what its teams lack (CreateUnits): the unit builder leaves it
 	UnsignedInt m_nextUnits;			///< when the unit builder looks next
 	/// what the unit builder has chosen to make next, and saves for: a unit, a defense
 	struct Plan
@@ -354,6 +378,8 @@ private:
 	std::vector<Object *> m_garrisons;			///< (R8.6) the buildings its infantry may get into (no one's, its, its allies')
 	std::vector<const Object *> m_refineries;	///< everyone's refineries
 	UnsignedInt m_seenFrame;
+	mutable std::vector<Object *> m_bases;		///< (R8.7) bases(), of ...
+	mutable UnsignedInt m_basesFrame;			///< ... this frame
 	struct PathCheck
 	{
 		const ThingTemplate *tester;

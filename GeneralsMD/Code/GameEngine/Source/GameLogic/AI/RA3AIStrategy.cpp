@@ -35,7 +35,11 @@
 //   - The tactics: the attacks (SimpleAttack, DefenseAvoidanceAttack, FlankAttack, SimpleSiege) move to the target
 //     fighting what they meet, then attack it; the defenses (StaticDefense, SimpleDefense) guard the target (a building
 //     of its own: Distance); ReactiveDefense, RoamingDefense go for the enemies near its buildings; Hunt hunts; NullTactic
-//     only keeps its units (the harvesters'). Engineer, the expansions, GarrisonBuilding: R8.7.
+//     only keeps its units (the harvesters'). (R8.7) Engineer: its engineers get into the target (a tech building: taken),
+//     the others guard it; SimpleExpansion, ExactExpansion: its expander (a Sputnik, a Prospector, a refinery's
+//     nanocore) is told to unpack by the target ore mine (an outpost within Distance of it, a refinery as one is put by a
+//     mine), the others guard it; GarrisonBuilding: its infantry get into the target. Each is over when that is done
+//     (or cannot be): the building taken, the expander unpacked (TimeSinceLastExpansion from then) or lost, all in.
 //   - (R8.6) CreateUnits: a team's units of those kinds, counted in its MinUnits and MaxUnits (room is kept for those it
 //     lacks); it takes them whatever its template says, and has them made (one at a time of each, at a factory that can)
 //     when it lacks them; a free one of a kind a team lacks is that team's. It does without those no factory of its could
@@ -51,6 +55,9 @@
 //     ...: the enemies that can attack within ThreatFinderRange: the safest first), at random, or (its own) the nearest
 //     to the enemy. HighestPriorityEnemyPlayersOnly: only the enemies it goes for first (EnemySorting<difficulty>: the
 //     nearest, all alike, or the strongest; again every EnemyResortingTime), else the others too when they have none.
+//     (R8.7) TechBuilding: no one's tech buildings; Expansion (and an expansion's UnpackBuildingPlacement): ore mines no one
+//     has a refinery at, with no building of its or its allies' within ResourceNodeSearchRadius; NeutralGarrison,
+//     EnemyGarrison, Husk; within SearchRange of home, MinDistanceFromEnemy from the enemies. Not walls. MaxRunningCopies.
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -72,6 +79,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
 
 #include <algorithm>
 #include <cmath>
@@ -132,11 +140,29 @@ Bool isAttack(Int kind)
 }
 
 /// a tactic carried out here (the others: R8.7)
+Bool isExpansion(Int kind)
+{
+	return kind == RA3AI::TK_SIMPLE_EXPANSION || kind == RA3AI::TK_EXACT_EXPANSION;
+}
+
 Bool isDone(Int kind)
 {
 	return isAttack(kind) || kind == RA3AI::TK_STATIC_DEFENSE || kind == RA3AI::TK_SIMPLE_DEFENSE ||
 	       kind == RA3AI::TK_REACTIVE_DEFENSE || kind == RA3AI::TK_ROAMING_DEFENSE || kind == RA3AI::TK_HUNT ||
-	       kind == RA3AI::TK_NULL;
+	       kind == RA3AI::TK_NULL || kind == RA3AI::TK_ENGINEER || isExpansion(kind) || kind == RA3AI::TK_GARRISON_BUILDING;
+}
+
+/// (R8.7) a target no one has (a tech building, a building no one is in, a husk: neutral)
+Bool neutralKind(Int kind)
+{
+	return kind == RA3AI::T_TECH_BUILDING || kind == RA3AI::T_NEUTRAL_GARRISON || kind == RA3AI::T_HUSK;
+}
+
+/// (R8.7) an engineer for that building: one it takes to capture it (RA3EngineerContain)
+Bool capturesIt(const Object *unit, const Object *target)
+{
+	const ContainModuleInterface *c = target ? target->getContain() : nullptr;
+	return c && c->isRA3EngineerContain() && c->isValidContainerFor(unit, TRUE);
 }
 
 } // namespace
@@ -215,8 +241,11 @@ void RA3AIPlayer::sortEnemies()
 
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *> &out, size_t want,
-                               const std::vector<ObjectID> &used )
+                               const std::vector<ObjectID> &used, Bool expansion )
 {
+	// (R8.7) an expansion's UnpackBuildingPlacement (the Japanese refinery's nanocore: RefineryPlacementHeuristic): an
+	// ore mine to expand to (the base's nanocores are told where by the build manager: RA3AIBase.cpp)
+	const Int kind = def.kind == RA3AI::T_UNPACK_PLACEMENT && expansion ? static_cast<Int>(RA3AI::T_EXPANSION) : def.kind;
 	out.clear();
 	Coord3D home;
 	if (def.impossible || !baseCenter(home))
@@ -224,8 +253,10 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 	const Bool enemy = def.kind == RA3AI::T_ENEMY_STRUCTURE || def.kind == RA3AI::T_ENEMY_UNIT || def.kind == RA3AI::T_UNDER_ATTACK_BY ||
 	                   def.kind == RA3AI::T_ENEMY_UNIT_SHORE || def.kind == RA3AI::T_ENEMY_STRUCTURE_SHORE;
 	const Bool friendly = def.kind == RA3AI::T_FRIENDLY_STRUCTURE || def.kind == RA3AI::T_FRIENDLY_UNIT;
-	if (!enemy && !friendly)
-		return;		// (the others: R8.7, or none in a skirmish)
+	// (R8.7) tech buildings, ore mines to expand to, garrisons, husks
+	const Bool special = neutralKind(kind) || kind == RA3AI::T_EXPANSION || kind == RA3AI::T_ENEMY_GARRISON;
+	if (!enemy && !friendly && !special)
+		return;		// (the others: none in a skirmish, or no such things in the game: crates)
 	const Bool structures = def.kind == RA3AI::T_ENEMY_STRUCTURE || def.kind == RA3AI::T_FRIENDLY_STRUCTURE ||
 	                        def.kind == RA3AI::T_ENEMY_STRUCTURE_SHORE;
 	const Bool units = def.kind == RA3AI::T_ENEMY_UNIT || def.kind == RA3AI::T_FRIENDLY_UNIT || def.kind == RA3AI::T_ENEMY_UNIT_SHORE;
@@ -282,8 +313,81 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 			found.push_back({o, 0.0f, distance2(*o->getPosition(), home)});
 		}
 	};
+	// (R8.7) the special ones: within SearchRange of home, MinDistanceFromEnemy from the enemies (their structures and
+	// what can attack)
+	auto searchSpecial = [&](std::vector<Found> &found)
+	{
+		const Real nodeRadius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f);
+		std::vector<Coord3D> ours;		// (its and its allies' structures)
+		if (kind == RA3AI::T_EXPANSION)
+			for (const Seen &s : m_seen)
+				if ((s.relation == 8 || s.relation == 1) && s.obj->isKindOf(KINDOF_STRUCTURE))
+					ours.push_back(*s.obj->getPosition());
+		for (const Seen &s : m_seen)
+		{
+			Object *o = s.obj;
+			if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE))
+				continue;
+			const ContainModuleInterface *c = o->getContain();
+			switch (kind)
+			{
+				case RA3AI::T_TECH_BUILDING:
+					if (s.relation != 4 || !o->isKindOf(KINDOF_TECH_BUILDING) || !o->isKindOf(KINDOF_STRUCTURE))
+						continue;
+					break;
+				case RA3AI::T_NEUTRAL_GARRISON:
+					if (s.relation != 4 || !o->isKindOf(KINDOF_STRUCTURE) || !c || !c->isGarrisonable() ||
+					    static_cast<Int>(c->getContainCount()) >= c->getContainMax())
+						continue;
+					break;
+				case RA3AI::T_ENEMY_GARRISON:
+					if (s.relation != 2 || !o->isKindOf(KINDOF_STRUCTURE) || !c || !c->isGarrisonable() || c->getContainCount() == 0)
+						continue;
+					break;
+				case RA3AI::T_HUSK:
+					if (s.relation != 4 || !o->isKindOf(KINDOF_HULK) || !c)
+						continue;
+					break;
+				case RA3AI::T_EXPANSION:
+				{
+					// an ore mine no one has a refinery at (nor a nanocore on its way to), no building of its or its
+					// allies near (ResourceNodeSearchRadius: a base's, an outpost's, being built too)
+					if (!RA3AI::isOreNode(o) || nodeTaken(o, nullptr))
+						continue;
+					Bool byBase = FALSE;
+					for (size_t k = 0; k < ours.size() && !byBase; ++k)
+						byBase = distance2(ours[k], *o->getPosition()) <= nodeRadius * nodeRadius;
+					if (byBase)
+						continue;
+					break;
+				}
+				default:
+					continue;
+			}
+			if (!o->getTemplate()->isKindOfMulti(def.vital, def.forbidden))
+				continue;
+			if ((def.location & (onWater(*o->getPosition()) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)) == 0)
+				continue;
+			const Real d = distance2(*o->getPosition(), home);
+			if (d > def.searchRange * def.searchRange || std::find(used.begin(), used.end(), o->getID()) != used.end())
+				continue;
+			Bool enemyNear = FALSE;
+			const Real keep = def.minDistanceFromEnemy;
+			for (size_t k = 0; k < m_foes.size() && keep > 0.0f && !enemyNear; ++k)
+			{
+				const Object *e = m_foes[k]->obj;
+				enemyNear = e != o && (e->isKindOf(KINDOF_STRUCTURE) || e->isKindOf(KINDOF_CAN_ATTACK)) && !RA3WallPiece::of(e) &&
+				            distance2(*e->getPosition(), *o->getPosition()) < keep * keep;
+			}
+			if (!enemyNear)
+				found.push_back({o, 0.0f, d});
+		}
+	};
 	std::vector<Found> found;
-	search(enemy && def.primaryEnemiesOnly && m_primaryEnemies > 0, found);
+	if (special)
+		searchSpecial(found);
+	else
+		search(enemy && def.primaryEnemiesOnly && m_primaryEnemies > 0, found);
 	if (found.empty() && enemy && !def.primaryEnemiesOnly && m_primaryEnemies > 0)
 		search(FALSE, found);
 	if (found.empty())
@@ -297,9 +401,11 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 		{
 			// the worth of what can attack (for the target's side) round it: the safest first
 			const Real r2 = def.threatRange * def.threatRange;
+			// (the enemies' threat to it; a target of its own: its own units' strength there)
+			const Bool theirs = enemy || special;
 			auto add = [&](Found &f, const Seen &s)
 			{
-				if (s.relation == (enemy ? 2 : 8) && s.obj->isKindOf(KINDOF_CAN_ATTACK) && distance2(*s.obj->getPosition(), *f.obj->getPosition()) <= r2)
+				if (s.relation == (theirs ? 2 : 8) && s.obj->isKindOf(KINDOF_CAN_ATTACK) && distance2(*s.obj->getPosition(), *f.obj->getPosition()) <= r2)
 				{
 					const Bool air = s.obj->isKindOf(KINDOF_AIRCRAFT);
 					if (def.sort == RA3AI::SORT_THREAT_TO_AIR || !air || def.sort == RA3AI::SORT_THREAT_TO_GROUND)
@@ -308,7 +414,7 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 			};
 			for (Found &f : found)
 			{
-				if (enemy)
+				if (theirs)
 					for (const Seen *t : m_threats)
 						add(f, *t);
 				else
@@ -443,21 +549,52 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		home = *unit->getPosition();
 	Object *target = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
 	const Coord3D &at = target ? *target->getPosition() : op.at;
+	// (waiting for the team: between the base and the target)
+	auto gather = [&]()
+	{
+		Coord3D place = home;
+		const Real dx = at.x - home.x, dy = at.y - home.y, d = sqrtf(dx * dx + dy * dy);
+		if (d > GATHER_DISTANCE)
+		{
+			place.x += dx / d * GATHER_DISTANCE;
+			place.y += dy / d * GATHER_DISTANCE;
+		}
+		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
+		if (distance2(*unit->getPosition(), place) > 150.0f * 150.0f)
+			ai->aiMoveToPosition(&place, CMD_FROM_AI);
+	};
+	// (near the target, fighting what comes: within Distance of it)
+	auto guard = [&]()
+	{
+		Coord3D place = at;
+		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
+		if (distance2(*unit->getPosition(), place) > tac.distance * tac.distance)
+			ai->aiAttackMoveToPosition(&place, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		else
+			ai->aiGuardPosition(&place, GUARDMODE_NORMAL, CMD_FROM_AI);
+	};
+	// (R8.7) an engineer's team, an expansion's, a garrison's: together first, then the engineers capture the target, the
+	// expander goes there (updateExpansion: it unpacks by it), the infantry get in; the others guard it
+	if (tac.kind == RA3AI::TK_ENGINEER || isExpansion(tac.kind) || tac.kind == RA3AI::TK_GARRISON_BUILDING)
+	{
+		if (!started)
+			gather();
+		else if (tac.kind == RA3AI::TK_ENGINEER && capturesIt(unit, target))
+			ai->aiEnter(target, CMD_FROM_AI);
+		else if (tac.kind == RA3AI::TK_GARRISON_BUILDING && target && target->getContain() &&
+		         target->getContain()->isValidContainerFor(unit, TRUE))
+			ai->aiEnter(target, CMD_FROM_AI);
+		else if (isExpansion(tac.kind) && RA3AI::unpacksOf(unit->getTemplate()).building)
+			;	// (updateExpansion's: its ability takes it there)
+		else
+			guard();
+		return;
+	}
 	if (isAttack(tac.kind))
 	{
 		if (!started)
 		{
-			// (waiting for the team: between the base and the target)
-			Coord3D gather = home;
-			const Real dx = at.x - home.x, dy = at.y - home.y, d = sqrtf(dx * dx + dy * dy);
-			if (d > GATHER_DISTANCE)
-			{
-				gather.x += dx / d * GATHER_DISTANCE;
-				gather.y += dy / d * GATHER_DISTANCE;
-			}
-			gather.z = TheTerrainLogic->getGroundHeight(gather.x, gather.y);
-			if (distance2(*unit->getPosition(), gather) > 150.0f * 150.0f)
-				ai->aiMoveToPosition(&gather, CMD_FROM_AI);
+			gather();
 			return;
 		}
 		// there: the target itself (the units do not go for a building that does not fight back by themselves)
@@ -477,18 +614,9 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	{
 		case RA3AI::TK_STATIC_DEFENSE:
 		case RA3AI::TK_SIMPLE_DEFENSE:
-		{
 			// near the target (its own building, unit): within Distance of it
-			Coord3D guard = at;
-			if (distance2(*unit->getPosition(), guard) > tac.distance * tac.distance)
-			{
-				guard.z = TheTerrainLogic->getGroundHeight(guard.x, guard.y);
-				ai->aiAttackMoveToPosition(&guard, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
-			}
-			else
-				ai->aiGuardPosition(&guard, GUARDMODE_NORMAL, CMD_FROM_AI);
+			guard();
 			break;
-		}
 		case RA3AI::TK_REACTIVE_DEFENSE:
 		case RA3AI::TK_ROAMING_DEFENSE:
 		{
@@ -553,10 +681,19 @@ void RA3AIPlayer::updateStrategy()
 	auto newTarget = [&](Int state) -> Object *
 	{
 		const RA3AI::StateDef &st = *p.strategicStates[state];
+		// (R8.7) an expansion (its tactic for the difficulty, one with an expander to make)
+		Bool expansion = FALSE;
+		for (const RA3AI::TacticDef &tac : st.tactics)
+			if ((tac.difficulties & (1 << m_level)) && isExpansion(tac.kind))
+			{
+				for (const RA3AI::TeamDef &team : tac.teams)
+					expansion = expansion || !team.create.empty();
+				break;
+			}
 		std::vector<Object *> found;
 		for (const RA3AI::StateDef::Target &t : st.targets)
 		{
-			findTargets(*t.def, found, 1, targetsUsed(state, t.def->unique));
+			findTargets(*t.def, found, 1, targetsUsed(state, t.def->unique), expansion);
 			if (!found.empty())
 				return found.front();
 		}
@@ -589,18 +726,46 @@ void RA3AIPlayer::updateStrategy()
 			continue;
 		const Object *target = TheGameLogic->findObjectByID(op.target);
 		Bool gone = !target || target->isEffectivelyDead();
+		const RA3AI::StateDef &st = *p.strategicStates[op.state];
+		const Int kind = st.targets.empty() ? RA3AI::T_COUNT : st.targets.front().def->kind;
 		if (!gone && !tac.targetless)
 		{
-			// (an enemy's that is not an enemy's any more: a building captured, sold)
-			const RA3AI::StateDef &st = *p.strategicStates[op.state];
-			const Bool enemyTarget = !st.targets.empty() && st.targets.front().def->kind != RA3AI::T_FRIENDLY_STRUCTURE &&
-			                         st.targets.front().def->kind != RA3AI::T_FRIENDLY_UNIT;
-			const Bool isEnemy = target->getTeam() && m_player->getRelationship(target->getTeam()) == ENEMIES;
-			gone = enemyTarget ? !isEnemy : target->getControllingPlayer() != m_player && !(target->getTeam() &&
-			       m_player->getRelationship(target->getTeam()) == ALLIES);
+			// (an enemy's that is not an enemy's any more: a building captured, sold; R8.7: no one's that is someone's,
+			// an ore mine someone has a refinery at)
+			const Relationship r = target->getTeam() ? m_player->getRelationship(target->getTeam()) : NEUTRAL;
+			if (isExpansion(tac.kind))
+				gone = op.started ? expansionOver(i) : nodeTaken(target, nullptr);
+			else if (neutralKind(kind))
+				gone = r != NEUTRAL || target->getControllingPlayer() == m_player;
+			else if (kind == RA3AI::T_EXPANSION)
+				gone = nodeTaken(target, nullptr);
+			else if (kind != RA3AI::T_FRIENDLY_STRUCTURE && kind != RA3AI::T_FRIENDLY_UNIT)
+				gone = r != ENEMIES;
+			else
+				gone = target->getControllingPlayer() != m_player && r != ALLIES;
+		}
+		// (R8.7) an engineers' team without an engineer for it, a garrison's all in (or none can get in): over
+		if (!gone && op.started && (tac.kind == RA3AI::TK_ENGINEER || tac.kind == RA3AI::TK_GARRISON_BUILDING))
+		{
+			Bool waiting = FALSE;
+			for (const Team &t : op.teams)
+				for (ObjectID id : t.members)
+					if (const Object *o = TheGameLogic->findObjectByID(id))
+						waiting = waiting || (tac.kind == RA3AI::TK_ENGINEER ? capturesIt(o, target)
+						                      : o->getContainedBy() != target && target->getContain() &&
+						                        target->getContain()->isValidContainerFor(o, TRUE));
+			gone = !waiting;
 		}
 		if (!gone)
 			continue;
+		// (R8.7) the ones that do one thing: over when it is done (or cannot be)
+		if (tac.kind == RA3AI::TK_ENGINEER || isExpansion(tac.kind) || tac.kind == RA3AI::TK_GARRISON_BUILDING)
+		{
+			if (target && target->getControllingPlayer() == m_player && reportFrames())
+				say("%s: %s has %s", me, st.name, target->getTemplate()->getName().str());
+			endOperation(i, FALSE);
+			continue;
+		}
 		if (tac.end == RA3AI::TE_RAMPAGE || tac.end == RA3AI::TE_PICK_NEW_TARGET)
 		{
 			op.target = INVALID_ID;
@@ -636,7 +801,9 @@ void RA3AIPlayer::updateStrategy()
 		for (const Operation &op : m_ops)
 			count += op.state == static_cast<Int>(i) ? 1 : 0;
 		const Bool targetless = tac.targetless || st.targets.empty();
-		const Int most = targetless ? 1 : std::max(st.maxTargets, 1);
+		Int most = targetless ? 1 : std::max(st.maxTargets, 1);
+		if (st.maxCopies >= 0)
+			most = std::min(most, st.maxCopies);
 		while (count < most)
 		{
 			Operation op;
@@ -722,6 +889,7 @@ void RA3AIPlayer::updateStrategy()
 		return owed;
 	};
 	std::vector<const ThingTemplate *> lacked;
+	Real teamReserve = 0.0f;
 	for (const std::pair<Int, Int> &ot : order)
 	{
 		const Operation &op = m_ops[ot.first];
@@ -809,12 +977,15 @@ void RA3AIPlayer::updateStrategy()
 			// (its orders: at once)
 			orderMember(u, static_cast<size_t>(ot.first), op.started);
 		}
-		// (R8.6) what it lacks of its CreateUnits: made for it (one at a time of each, not more than it lacks)
+		// (R8.6) what it lacks of its CreateUnits: made for it (one at a time of each, not more than it lacks); R8.7: short
+		// of money, kept for it from the production
 		if (!op.started)
 			for (size_t e = 0; e < def.create.size(); ++e)
-				if (created[e] < def.create[e].minUnits && created[e] + making(def.create[e].thing) < def.create[e].minUnits)
-					makeFor(def.create[e].thing);
+				if (created[e] < def.create[e].minUnits && created[e] + making(def.create[e].thing) < def.create[e].minUnits &&
+				    makeFor(def.create[e].thing) < 0)
+					teamReserve += static_cast<Real>(def.create[e].thing->calcCostToBuild(m_player));
 	}
+	m_teamReserve = teamReserve;
 
 	// the tactics
 	for (size_t i = 0; i < m_ops.size(); ++i)
@@ -844,6 +1015,15 @@ void RA3AIPlayer::updateStrategy()
 							++created[e];
 					}
 				ready = ready && static_cast<Int>(t.members.size()) >= def.minUnits;
+				// (R8.7) an expansion: not without an expander
+				if (isExpansion(tac.kind))
+				{
+					Bool expander = FALSE;
+					for (ObjectID id : t.members)
+						if (const Object *o = TheGameLogic->findObjectByID(id))
+							expander = expander || RA3AI::unpacksOf(o->getTemplate()).building != nullptr;
+					ready = ready && expander;
+				}
 				for (size_t e = 0; e < def.create.size() && ready; ++e)
 					ready = created[e] >= def.create[e].minUnits || !canMake(def.create[e].thing);
 				if (def.minPowerAdvantage >= 0.0f)
@@ -873,6 +1053,9 @@ void RA3AIPlayer::updateStrategy()
 		}
 		// (R8.6) by transport
 		updateLift(i);
+		// (R8.7) the expander: where it unpacks
+		if (op.started && isExpansion(tac.kind))
+			updateExpansion(i);
 		// the orders: to those that are idle (the others are doing them)
 		for (const Team &t : op.teams)
 			for (ObjectID id : t.members)
@@ -882,6 +1065,16 @@ void RA3AIPlayer::updateStrategy()
 					orderMember(o, i, op.started);
 			}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::inOperation( ObjectID id ) const
+{
+	for (const Operation &op : m_ops)
+		for (const Team &t : op.teams)
+			if (std::find(t.members.begin(), t.members.end(), id) != t.members.end())
+				return TRUE;
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1105,4 +1298,99 @@ void RA3AIPlayer::updateLift( size_t i )
 	for (Object *o : members)
 		if (!isTransport(o) || o->getContain()->getContainCount() == 0)
 			orderMember(o, i, TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updateExpansion( size_t i )
+{
+	Operation &op = m_ops[i];
+	const RA3AI::TacticDef &tac = m_personality->strategicStates[op.state]->tactics[op.tactic];
+	const Object *node = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
+	if (!node)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const RA3AI::Personality &p = *m_personality;
+	for (const Team &t : op.teams)
+		for (ObjectID id : t.members)
+		{
+			Object *u = TheGameLogic->findObjectByID(id);
+			if (!u)
+				continue;
+			const RA3AI::Unpacks &un = RA3AI::unpacksOf(u->getTemplate());
+			if (!un.building || u->isDisabled() || RA3AI::usingPower(u) || !u->getAI())
+				continue;
+			SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(un.power);
+			if (!spm || !spm->isReady())
+				continue;
+			// by the mine (told from where it is: its ability takes it there; a miner off work meanwhile): an outpost within Distance of it (the mine in its build radius); a refinery (ExactExpansion,
+			// a nanocore) as one is put by a mine
+			const Real reach = tac.kind == RA3AI::TK_EXACT_EXPANSION || un.building->isKindOf(KINDOF_CASH_GENERATOR)
+			                   ? std::max(p.view.real("RefineryPlacementStartDistanceDelta"), 0.0f) +
+			                     p.view.integer("RefineryPlacementNumberOfIncreaseTicksBeforeGivingUp", 3) *
+			                     p.view.real("RefineryPlacementIncreaseTickAmount", 60.0f)
+			                   : tac.distance;
+			Coord3D pos;
+			if (!findExpansionPlace(un.building, u, node, reach, pos))
+			{
+				if (reportFrames() && now % 300 < 30)
+					say("%s: %s: no place for %s by the ore mine at %.0f %.0f",
+					    TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), p.strategicStates[op.state]->name,
+					    un.building->getName().str(), node->getPosition()->x, node->getPosition()->y);
+				continue;
+			}
+			spm->doSpecialPowerAtLocation(&pos, INVALID_ANGLE, 0);
+			if (reportFrames())
+				say("%s: %s: %s to unpack at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+				    p.strategicStates[op.state]->name, u->getTemplate()->getName().str(), pos.x, pos.y);
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::expansionOver( size_t i )
+{
+	Operation &op = m_ops[i];
+	const Object *node = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
+	const Coord3D &at = node ? *node->getPosition() : op.at;
+	Bool expander = FALSE;
+	for (const Team &t : op.teams)
+		for (ObjectID id : t.members)
+			if (const Object *o = TheGameLogic->findObjectByID(id))
+				if (RA3AI::unpacksOf(o->getTemplate()).building)
+				{
+					// (unpacking, or just now its building: not yet; what it saw has not got the building yet)
+					if (RA3AI::usingPower(o) || o->isDestroyed() || o->isEffectivelyDead())
+						return FALSE;
+					expander = TRUE;
+				}
+	const char *me = TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str();
+	const char *name = m_personality->strategicStates[op.state]->name;
+	if (expander)
+	{
+		if (!node || !nodeTaken(node, nullptr))
+			return FALSE;
+		if (reportFrames())
+			say("%s: %s: the ore mine at %.0f %.0f is someone else's", me, name, at.x, at.y);
+		return TRUE;
+	}
+	// done: a building of its by the mine (there was none when it was chosen: ResourceNodeSearchRadius)
+	const Real radius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f);
+	Bool done = FALSE;
+	for (size_t k = 0; k < m_structures.size() && !done; ++k)
+		done = distance2(m_structures[k], at) <= radius * radius;
+	if (done)
+		m_lastExpansionFrame = TheGameLogic->getFrame();
+	if (reportFrames())
+	{
+		AsciiString members;
+		for (const Team &t : op.teams)
+			for (ObjectID id : t.members)
+				if (const Object *o = TheGameLogic->findObjectByID(id))
+				{
+					members.concat(" ");
+					members.concat(o->getTemplate()->getName());
+				}
+		say(done ? "%s: %s: expanded at %.0f %.0f" : "%s: %s: lost its expander (at %.0f %.0f; left:%s)", me, name, at.x, at.y,
+		    members.str());
+	}
+	return TRUE;
 }

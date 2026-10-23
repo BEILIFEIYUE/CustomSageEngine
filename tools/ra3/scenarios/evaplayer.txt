@@ -29,7 +29,8 @@ every 30: report c2 v1
 # a war bear finds it
 130: spawn wb me SovietScoutInfantry at 2150 2050 facing 0
 130: wb stance HOLD_FIRE
-230: expect c2 status DETECTED
+# (the field and the bear both pulse: stealthed, detected now and then; R8.7: looked at where it is so)
+240: expect c2 status DETECTED
 230: expect evaasked EnemyStealthUnitDiscovered = 1
 # an enemy soldier and building turn up where he sees them
 240: spawn ea enemy AlliedAntiInfantryInfantry at 1620 2200 facing 180

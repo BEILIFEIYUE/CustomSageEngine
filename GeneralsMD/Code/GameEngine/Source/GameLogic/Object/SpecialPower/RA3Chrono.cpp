@@ -507,7 +507,10 @@ void RA3ChronoUpdate::arrived(const std::vector<ObjectID> &ids, Int link, Int mo
 				continue;
 			if (std::find(ids.begin(), ids.end(), b->getID()) != ids.end() || !d->m_collidesWith.matches(b, getObject()))
 				continue;
-			if (!ThePartitionManager->geomCollidesWithGeom(a->getPosition(), a->getGeometryInfo(), a->getOrientation(),
+			// (R8.7) on its footprint, whatever the heights (a building's ground levelled under it, the unit's not)
+			Coord3D at = *a->getPosition();
+			at.z = b->getPosition()->z;
+			if (!ThePartitionManager->geomCollidesWithGeom(&at, a->getGeometryInfo(), a->getOrientation(),
 			                                               b->getPosition(), b->getGeometryInfo(), b->getOrientation()))
 				continue;
 			if (logArrivals())

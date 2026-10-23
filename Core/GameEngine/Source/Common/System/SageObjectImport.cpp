@@ -2185,8 +2185,9 @@ std::string Importer::kindOf(const TokenObject &t, bool *vehicle, bool *infantry
 			if (vehicle && !strcmp(e->name, "VEHICLE")) *vehicle = true;
 			if (infantry && !strcmp(e->name, "INFANTRY")) *infantry = true;
 			if (structure && !strcmp(e->name, "STRUCTURE")) *structure = true;
-			// (R6.6) the same kind under another name: an airfield (FS_AIR_FIELD), where the aircraft land
-			const char *name = !strcmp(e->name, "FS_AIR_FIELD") ? "FS_AIRFIELD" : e->name;
+			// (R6.6) the same kind under another name: an airfield (FS_AIR_FIELD), where the aircraft land; (R8.7) a
+			// neutral tech building (NEUTRAL_TECH: the skirmish AI's TechBuilding targets, its share of them)
+			const char *name = !strcmp(e->name, "FS_AIR_FIELD") ? "FS_AIRFIELD" : !strcmp(e->name, "NEUTRAL_TECH") ? "TECH_BUILDING" : e->name;
 			if (opt.knowsKindOf && !opt.knowsKindOf(name))
 			{
 				res.skipped.push_back(std::string("KindOf ") + e->name);
