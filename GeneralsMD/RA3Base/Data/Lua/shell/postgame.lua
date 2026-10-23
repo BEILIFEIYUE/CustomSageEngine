@@ -17,8 +17,8 @@
 --   number ("tfPlayerNumber" on "mcPlayerColor", in the player's colour) and faction's flag ("mcPlayerFlag", a RenderImage:
 --   the faction's picture); "mcPlayerIcon" (an online player's picture) is not shown. The players' radio buttons only
 --   traced in the original: left out.
--- - MAIN MENU ("btnMainMenu"), CONTINUE ("btnNext": back to the skirmish's setup), SAVE ("btnSaveReplay": a replay;
---   not yet, disabled).
+-- - MAIN MENU ("btnMainMenu"), CONTINUE ("btnNext": back to the skirmish's setup), SAVE ("btnSaveReplay", R7.8: the
+--   last game's replay kept under a name, shell/saveload.lua).
 -- More than six players (R7.7: twelve): the table's player columns narrower, numbers over all of them (copies of the
 -- first circle), its lines between them (copies); the players in two grids side by side (the screen's export
 -- "mcPlayersGrid" again: four columns of three), scaled to fit; the graph's legend (Victory, Defeat, Superweapon) under
@@ -521,9 +521,12 @@ local function initButtons()
   s.buttons.next = button.make(screen:child("btnNext"), "$NEXT", function()
     shell.go("skirmish")
   end)
-  s.buttons.save = button.make(screen:child("btnSaveReplay"), "$SAVE")
+  -- (R7.8) the last game's replay kept under a name
+  s.buttons.save = button.make(screen:child("btnSaveReplay"), "$SAVE", function()
+    shell.go("saveload", { mode = "save", from = "postgame" })
+  end)
   if s.buttons.save then
-    s.buttons.save:enable(false)
+    s.buttons.save:enable(shell.has("saveload"))
   end
 end
 

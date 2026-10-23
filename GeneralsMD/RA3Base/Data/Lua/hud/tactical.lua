@@ -16,6 +16,7 @@
 -- hud/selection.lua, the radar hud/radar.lua, the superweapons' timers hud/timers.lua; aiming at the ground:
 -- hud/aim.lua. Esc, when nothing else takes it (placing a building, aiming), opens the pause menu, hud/pausemenu.lua.
 -- Once the game has ended for the local player, the end of the game is shown over it (hud/endgame.lua).
+-- (R7.8) A replay played back: the replay control panel, igm_replayControlPanel, in main.replayControl (hud/replay.lua).
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -29,6 +30,7 @@ local timers = require("hud.timers")
 local pausemenu = require("hud.pausemenu")
 local endgame = require("hud.endgame")
 local aim = require("hud.aim")
+local replay = require("hud.replay")
 
 local hud = {}
 
@@ -74,6 +76,13 @@ function hud.onShow(screen)
     local o = screen:find(name)
     if o then
       o.visible = false
+    end
+  end
+  -- (R7.8) a replay: its control panel
+  if game.replay() then
+    local stage = screen:find("main.replayControl")
+    if stage and stage:loadMovie("igm_replaycontrolpanel") then
+      replay.attach(stage)
     end
   end
   for _, part in ipairs(PARTS) do
@@ -158,6 +167,7 @@ function hud.onUpdate(screen, ms)
   selection.update(ms)
   radar.update(ms)
   timers.update(ms)
+  replay.update()
   endgame.update(ms, hud.faction())
 end
 
@@ -182,6 +192,7 @@ function hud.onHide(screen)
   selection.detach()
   radar.detach()
   timers.detach()
+  replay.detach()
   pausemenu.close()
   aim.cancel()
   if techstore.isOpen() then

@@ -6,8 +6,10 @@
 -- With the mouse: VERSUS > Skirmish, map_mp_2_feasel1, the player Allies, the other slot a computer; BEGIN. In the game
 -- the player's commands (game.*: the logic's messages, so they are in the replay): a power plant built and put down, then
 -- barracks, three Peacekeepers made there, sent off together (a move, then an attack move towards the enemy); after
--- PLAY_FRAMES the game is left (the pause menu's way); its statistics; the last game's replay kept as REPLAY
--- (game.saveReplay; it is in the list of game.replays(), playable); MAIN MENU, EXIT. With GGC_CRC_LOG=1 the game's
+-- PLAY_FRAMES the game is left (the pause menu's way); its statistics; SAVE: the replays (shell/saveload.lua, its save
+-- mode), the name REPLAY typed into the field (the keys, as the player types them), SAVE (when a file of that name is
+-- there already: the question, YES); back to the statistics; the replay in game.replays(), playable; MAIN MENU, EXIT.
+-- With GGC_CRC_LOG=1 the game's
 -- logic CRCs go to stdout: a run of -replay REPLAY.rep must show the same (tools/ra3/README.md). The log has
 -- "[ra3lua] replay: ..." lines, "replay: N passed, M failed" at the end.
 
@@ -17,6 +19,8 @@ local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
 local skirmish = require("shell.skirmish")
 local postgame = require("shell.postgame")
+local saveload = require("shell.saveload")
+local messagebox = require("shell.messagebox")
 
 local MAP = "map_mp_2_feasel1"
 local REPLAY = "ocn_ra3_replay_test"
@@ -160,7 +164,25 @@ local function building(name, memo)
   return false
 end
 
-local opened, begun, left, saved = false, false, false, false
+-- a text typed with the keys ("_": shift and minus)
+local function typeText(text)
+  for c in text:gmatch(".") do
+    local name, shift = c:upper(), false
+    if c == "_" then
+      name, shift = "MINUS", true
+    elseif c == "-" then
+      name = "MINUS"
+    elseif c == " " then
+      name = "SPACE"
+    elseif c:match("%u") then
+      shift = true
+    end
+    ui.input.key(name, true, false, shift, false)
+    ui.input.key(name, false, false, shift, false)
+  end
+end
+
+local opened, begun, left, typed, asked = false, false, false, false, false
 local plantMemo, barracksMemo, orders = {}, {}, {}
 
 local steps = {
@@ -258,15 +280,36 @@ local steps = {
       end
       return game.mode() == "shell" and shell.current() == "postgame" and not shell.busy()
     end },
-  { "the replay kept as " .. REPLAY .. ": in the list, playable, its map", 10000, function()
-      if not saved then
-        local ok, why = game.saveReplay(REPLAY)
-        saved = true
-        if not ok then
-          print("replay: not saved: " .. tostring(why))
+  { "SAVE: the replays, to save; the name typed; SAVE (YES when it is there already); back to the statistics", 30000,
+    function()
+      local cur = shell.current()
+      if cur == "postgame" and not shell.busy() and not typed then
+        click(postgame.buttons().save.content)
+        return false
+      end
+      if cur == "saveload" and not shell.busy() then
+        local st, u = saveload.state(), saveload.ui()
+        if not typed then
+          if st.mode ~= "save" or not u.field then
+            return false
+          end
+          click(u.field.content:child("hitRegion"))
+          typeText(REPLAY)
+          typed = saveload.state().name == REPLAY
           return false
         end
+        if messagebox.isOpen() then
+          asked = true
+          click(messagebox.buttons()[1].content)
+          return false
+        end
+        click(u.action.content)
+        return false
       end
+      return typed and cur == "postgame" and not shell.busy()
+    end },
+  { "the replay kept as " .. REPLAY .. ": in the list, playable, its map", 10000, function()
+      print("replay: " .. (asked and "it was there already: replaced" or "a new file"))
       for _, r in ipairs(game.replays()) do
         if r.file == REPLAY then
           print(string.format("replay: %s: %s, %s %s, %.0f s, %d players", r.file, tostring(r.mapName), r.date, r.time,

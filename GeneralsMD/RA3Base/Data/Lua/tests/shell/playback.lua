@@ -3,15 +3,17 @@
 --   generalszh.exe ... -win -xres 1280 -yres 720 -replay ocn_ra3_replay_test.rep -ra3ui tests/shell/playback
 --
 -- (the replay tests/shell/replay.lua keeps). The game plays the replay: game.replay() says so (its file, the frame, how
--- many it has); the in-game interface is shown; the game goes on to the replay's end, by itself; then the front end
--- (the game's statistics or the main menu); EXIT. With GGC_CRC_LOG=1 the replay's CRCs and the game's go to stdout
+-- many it has); the in-game interface is shown, with the replay control panel (hud/replay.lua); the game goes on to the
+-- replay's end, by itself (not left when the end of the game is shown); then the replays on file (shell/saveload.lua);
+-- BACK: the main menu; EXIT. With GGC_CRC_LOG=1 the replay's CRCs and the game's go to stdout
 -- ("crc frame N game X replay Y"). The log has "[ra3lua] playback: ..." lines, "playback: N passed, M failed".
 
 local ui = require("ui")
 require("main")
 local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
-local postgame = require("shell.postgame")
+local saveload = require("shell.saveload")
+local replay = require("hud.replay")
 
 local passed, failed = 0, 0
 local function expect(ok, text)
@@ -55,7 +57,7 @@ local steps = {
       end
       memo.file, memo.frames = r.file, r.frames
       print(string.format("playback: %s, %d frames", r.file, r.frames))
-      return game.mode() == "game" and ui.screen("tacticalhud") ~= nil and r.frames > 0
+      return game.mode() == "game" and ui.screen("tacticalhud") ~= nil and r.frames > 0 and replay.button() ~= nil
     end },
   { "it goes on to its end by itself", 300000, function()
       local r = game.replay()
@@ -66,15 +68,16 @@ local steps = {
       print(string.format("playback: ended after frame %s of %s", tostring(memo.last), tostring(memo.frames)))
       return memo.last ~= nil and memo.frames ~= nil and memo.last >= memo.frames - 2
     end },
-  { "then the front end", 30000, function()
+  { "then the replays on file; BACK: the main menu", 30000, function()
       if game.mode() ~= "shell" or shell.busy() then
         return false
       end
-      if shell.current() == "postgame" then
-        click(postgame.buttons().mainMenu.content)
+      if shell.current() == "saveload" then
+        memo.theater = saveload.state().mode == "load"
+        click(saveload.ui().back.content)
         return false
       end
-      return shell.current() == "main" and mainmenu.menu() ~= nil
+      return memo.theater and shell.current() == "main" and mainmenu.menu() ~= nil
     end },
 }
 

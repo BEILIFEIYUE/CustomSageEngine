@@ -5,7 +5,8 @@
 -- loads its load screen (R7.7, shell/loading.lua); in a game the in-game interface (hud/tactical.lua). Once the game has ended for the local player and the end of the game
 -- (hud/endgame.lua) has been shown, the game is left for the front end (game.exitGame(), as TacticalEndGameDialog's
 -- OnClosed does). A game left (so, or from the pause menu) is followed by its statistics (R7.7, shell/postgame.lua: the
--- game's record of it, game.postgame()), then the main menu or the skirmish's setup again. A scenario's run (its Lua
+-- game's record of it, game.postgame()), then the main menu or the skirmish's setup again; (R7.8) a replay played back
+-- is followed by the replays on file (shell/saveload.lua). A scenario's run (its Lua
 -- shows what it tests) and a run without graphics are left alone.
 
 local ui = require("ui")
@@ -21,13 +22,15 @@ local endgame = require("hud.endgame")
 local mode = nil
 local left = false	-- the game left once its end was shown
 local played = false	-- (R7.7) a game was played: its statistics follow it
+local replaying = false	-- (R7.8) it was a replay played back: the replays on file follow it
 
 local function check()
   local now = game.mode()
   if now == mode then
     if now == "game" and not left then
       local st = endgame.state()
-      if st and st.closed then
+      -- (R7.8: a replay goes on to its end)
+      if st and st.closed and not game.replay() then
         left = true
         game.exitGame()
       end
@@ -38,6 +41,7 @@ local function check()
   if now == "game" then
     left = false
     played = true
+    replaying = game.replay() ~= nil
     shell.stop()
     if not ui.screen("tacticalhud") then
       ui.show("tacticalhud", nil, require("hud.tactical"))
@@ -48,8 +52,12 @@ local function check()
     end
   else
     ui.hide("tacticalhud")
-    local record = played and game.postgame()
-    played = false
+    local record = played and not replaying and game.postgame()
+    local fromReplay = played and replaying
+    played, replaying = false, false
+    if fromReplay and shell.has("saveload") and shell.start("saveload", { mode = "load" }) then
+      return
+    end
     if not (record and record.over and shell.has("postgame") and shell.start("postgame")) then
       shell.start("main")
     end

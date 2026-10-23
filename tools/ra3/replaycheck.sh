@@ -6,7 +6,8 @@
 #   <recorded stdout>  the recording game's stdout, run with GGC_CRC_LOG=1 ("logic crc frame N CRC" lines)
 # REPLAYCHECK_WINDOWED=1: played back in a window (muted, at the game's own pace) instead of without graphics.
 # Output: build/replaycheck/{out,err}.txt; prints "CRC SAME" when every CRC of the replay is the recorded one, in the
-# same order, and the replay's own check ("crc frame N game X replay Y") found no difference.
+# same order, and the replay's own check ("crc frame N game X replay Y") found no difference. (The game's last CRC may
+# not be in the replay: left on a checkpoint's frame, the recording stops before it is written.)
 REP="$1"
 REC="$2"
 MODE="-headless"
@@ -26,9 +27,10 @@ cat $D/exit.txt 2>/dev/null
 played=$(grep -a "^crc frame" $D/out.txt | tr -d '\r')
 recorded=$(grep -a "^logic crc frame" "$REC" | tr -d '\r' | awk '{print $5}')
 n=$(echo "$recorded" | grep -c .)
+m=$(echo "$played" | grep -c .)
 bad=$(echo "$played" | awk '$5 != $7' | grep -c .)
-if [ "$n" -gt 0 ] && [ "$(echo "$played" | awk '{print $5}')" = "$recorded" ] && [ "$bad" = 0 ]; then
-  echo "CRC SAME ($n checkpoints)"
+if [ "$m" -gt 0 ] && [ "$m" -ge $((n - 1)) ] && [ "$(echo "$played" | awk '{print $5}')" = "$(echo "$recorded" | head -$m)" ] && [ "$bad" = 0 ]; then
+  echo "CRC SAME ($m checkpoints of $n recorded)"
 else
-  echo "CRC DIFFERS ($n recorded, $(echo "$played" | grep -c .) played, $bad not as the replay has them)"
+  echo "CRC DIFFERS ($n recorded, $m played, $bad not as the replay has them)"
 fi

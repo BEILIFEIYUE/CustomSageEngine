@@ -1204,6 +1204,18 @@ int gReplay(lua_State *L)
 	setString(L, "file", file.str());
 	setInteger(L, "frame", TheGameLogic->getFrame());
 	setInteger(L, "frames", TheRecorder->getPlaybackFrameCount());
+	setBool(L, "fastForward", TheGlobalData->m_TiVOFastMode != FALSE);
+	return 1;
+}
+
+int gFastForward(lua_State *L)
+{
+	// game.fastForward(on) -> true, or false and why: a replay played back as fast as the machine can (the replay
+	// control panel's button; Zero Hour's TiVO mode)
+	if (!TheRecorder || !TheRecorder->isPlaybackMode() || !TheGameLogic || !TheGameLogic->isInGame())
+		return fail(L, "no replay is being played back");
+	TheWritableGlobalData->m_TiVOFastMode = lua_toboolean(L, 1) ? TRUE : FALSE;
+	lua_pushboolean(L, 1);
 	return 1;
 }
 
@@ -2085,6 +2097,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"saveReplay", gSaveReplay},
 	{"deleteReplay", gDeleteReplay},
 	{"replay", gReplay},
+	{"fastForward", gFastForward},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

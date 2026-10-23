@@ -97,8 +97,8 @@
 //   Replays (R7.8; the user's Replays folder, as Zero Hour's replay menu): game.replays() -> { { file (without .rep),
 //                    last (the last game's), name, map, mapName, date, time, seconds, players, playable }, ... }
 //                    game.playReplay(file), game.saveReplay(name) (the last game's kept as <name>.rep),
-//                    game.deleteReplay(file) -> true, or false and why; game.replay() -> { file, frame, frames } while
-//                    one is played back, else nil
+//                    game.deleteReplay(file) -> true, or false and why; game.replay() -> { file, frame, frames,
+//                    fastForward } while one is played back, else nil; game.fastForward(on) (played as fast as it can)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }

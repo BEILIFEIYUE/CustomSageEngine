@@ -1323,7 +1323,10 @@ Bool RA3UI::key(Int key, Int state)
 	lua_pushstring(L, name);
 	lua_pushboolean(L, (state & KEY_STATE_DOWN) != 0);
 	lua_pushboolean(L, (state & KEY_STATE_AUTOREPEAT) != 0);
-	if (!callUi("input.key", 3, 1))
+	// (R7.8) shift held, caps lock on: what a text field types
+	lua_pushboolean(L, (state & KEY_STATE_SHIFT) != 0);
+	lua_pushboolean(L, (state & KEY_STATE_CAPSLOCK) != 0);
+	if (!callUi("input.key", 5, 1))
 		return FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
