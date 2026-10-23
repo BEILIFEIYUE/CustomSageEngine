@@ -70,6 +70,14 @@
 
 ## 2026-10-23
 
+### 合并 PR #1：内存池改为 C++（shiguangWilliam）
+- **内容**：内存池从 Rust 改为 C++ 实现（`GgcMemory.cpp`，690 个命名内存池的表 `GgcPoolTable.inl`，每个池一把锁、一条空闲链），自带测试 `ggc_memory_test`；Rust 源码移到 `rust/memory/archive`，不再编译，编译不再需要 Rust。合并提交 `e6ac8cdec`（与 main 无冲突）。
+- **验证**（合并后的 main）：编译通过；`ggc_memory_test` 通过；test1、6v6、红警 3 基线一致；Lua 自测 65 项、遭遇战界面 21 项通过；12 个电脑的 6v6 打满 30 分钟，54000 帧 CRC 与合并前相同（`CE745E1E`），逻辑帧平均 2.44 ms（合并前 2.47）、内存峰值相同。
+- **顺带清理**：
+  - PR 把编译留下的 `vc140.pdb` 提交到了仓库根目录：从仓库里去掉（本机文件保留），并加进 `.gitignore`。
+  - Rust 库的 `.gitignore` 随源码移进了 `archive`，原来被它忽略的 `rust/memory/target/`（旧的 Rust 编译输出）就显示成了未跟踪文件：在根目录 `.gitignore` 里忽略它。这个目录已经没有用了，可以删掉。
+- **提交**：（见下）
+
 ### 阶段 R9.6：红警 3 6v6 的验收
 - **测试** `tests/shell/lan12.lua`（`lan.sh` 的 `LAN_12=1`），12 个实例在一台机器上：
   - 房主开窗口，从主菜单用界面操作：对战 > 局域网，创建，在地图列表里选 `map_mp_12_feasel1`（两列 12 行），自己选盟军、第 1 队。

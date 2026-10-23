@@ -73,3 +73,10 @@ __pycache__/
 # Prebuilt FFmpeg, fetched by scripts/win64/fetch-ffmpeg.py
 /Dependencies/x64-deps/ffmpeg/
 /Dependencies/x64-deps/upscalers/
+
+# Rust build output of the archived memory library (rust/memory/archive is not built any more; its own .gitignore moved
+# there with it)
+/rust/memory/target/
+
+# MSVC compiler program database left at the root by a build
+/vc140.pdb
