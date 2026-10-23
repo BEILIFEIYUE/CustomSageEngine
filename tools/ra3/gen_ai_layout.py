@@ -20,7 +20,7 @@ from sagehash import sage_hash  # noqa: E402
 
 ROOTS = ['AIPersonalityDefinition', 'AIStrategicStateDefinition', 'AIBuildStateDefinition', 'AIBudgetStateDefinition',
          'AIStrategicStateName', 'AIMicroManagerData', 'AITargetingHeuristic', 'SkirmishOpeningMove', 'ArmyDefinition',
-         'AIData']
+         'AIData', 'LogicCommand', 'LogicCommandSet']
 
 # simple value kinds (decode.py SimpleTypes) -> Sage::XmlValue
 VALUE = {'real': 'XV_REAL', 'velocity': 'XV_VELOCITY', 'angle': 'XV_ANGLE', 'time': 'XV_TIME', 'percent': 'XV_PERCENT',

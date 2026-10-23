@@ -16,6 +16,12 @@
     - R8.3 起，事件随时写：开局造了什么（`opening: builds` / `researches`）、建造管理造了什么（`builds X (启发式)`）、建筑放在哪（`puts down`）、核心开去哪展开（`to unpack at`）；开局某项等了一分钟没造成（`passed over`，后面是每个能造它的建筑为什么不行）；找不到地方（`no place yet for` / `no place for ...`，后面是各种不合法的次数）。R8.4 起还有出兵（`makes X at 工厂 (状态, 启发式)`）；定时那行加上每分钟收入、基地附近敌人的价值（`threat`）和部队组成（`army`）。R8.5 起还有行动：开始（`状态 (战术) against 目标`）、出发（`goes (n units, worth v)`）、结束（`ends`）；定时那行加上有部队的行动（`ops 状态>目标 人数`，`!` 表示已出发）。
   - `teams: <队伍号>...`（R8.4）：按 `faction:` 的顺序给出各玩家的队伍，同队是盟友；0 或不写是各自为战。
   - 环境变量 `RA3_AI_SCORES=1`（R8.4）：出兵每次选择时，各候选单位的分数（预期/实际），以及有按钮却不能造的原因（前置、上限、工厂旁有敌人），写进报告。
+  - R8.6 起报告里还有：开局时步兵有没有陆路到敌人（`a way on land to an enemy`）；撤退（`retreats`、`is home`）；运输（`gets in`、`goes by transport`、`is out of its transports`、`goes home by transport`、`none got in`）；为队伍的 `CreateUnits` 造单位（`makes X at 工厂 (for a team)`）；卡住破墙（`is stuck: ... breaks a wall`）。
+  - 环境变量 `RA3_AI_POWERS=1`（R8.6）：技能的每一次使用和切换（`uses`、`on`/`off`），以及进驻（`gets into`）、清驻军（`clears`）、躲避（`gets out of the way of`），写进报告。
+  - 环境变量 `RA3_AI_ABILITIES=1`（R8.6）：每种单位第一次用到时，从命令集读出的 AI 技能（和读不出的原因），写到 stderr（`[ra3abilities] ...`）。
+  - 环境变量 `RA3_AI_PROFILE=1`（R8.6）：报告时写出 AI 各部分（`look`、`states`、`building`、`units`、`strategy`、`micro`、`placement`）每帧的耗时和整帧的耗时（墙上时间，不影响逻辑）。
+  - `scenarios/aitransport.txt`（R8.6）：岛图 `map_mp_2_feasel3`（2 人图里还有 `map_mp_2_feasel7` 是岛图）上苏联电脑坐牛蛙渡海进攻、撤退时坐牛蛙回家。
+  - `scenarios/aiwalls.txt`（R8.6）：`map_mp_2_feasel1` 上苏联电脑打穿围住盟军建造场的墙。
   - `scenarios/ai12.txt`：`map_mp_12_feasel1` 上 12 个困难电脑，阵营轮流，本地玩家观战；R8.4 起是 6v6（出生点 1–3、7–9 一队，4–6、10–12 一队）。无界面运行：`-headless -noFPSLimit -ra3skirmish map_mp_12_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/ai12.txt`。
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
   - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。

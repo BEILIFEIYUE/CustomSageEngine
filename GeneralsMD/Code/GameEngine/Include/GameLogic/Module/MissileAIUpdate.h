@@ -96,6 +96,12 @@ public:
 	virtual ObjectID projectileGetLauncherID() const override { return m_launcherID; }
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) override; ///< Number of frames till missile diverts to countermeasures.
 	virtual void projectileNowJammed() override;///< We lose our Object target and scatter to the ground
+	/// OpenCNC (Red Alert 3, R8.6): a missile at a place (not one that follows a unit)
+	virtual Bool projectileGetImpactPosition( Coord3D *pos ) const override
+	{
+		*pos = m_originalTargetPos;
+		return m_victimID == INVALID_ID && m_state >= LAUNCH && m_state <= ATTACK;
+	}
 
 	virtual Bool processCollision(PhysicsBehavior *physics, Object *other) override; ///< Returns true if the physics collide should apply the force.  Normally not.  jba.
 

@@ -101,6 +101,7 @@ public:
 	ObjectID getVictimID() const { return m_victimID; }
 	/// OpenCNC (Red Alert 3, R5.11): where its flight ends (a FireWeaponWhenDead's RA3AtDestination)
 	const Coord3D &getRA3Destination() const { return m_flightPathEnd; }
+	virtual Bool projectileGetImpactPosition( Coord3D *pos ) const override { *pos = m_flightPathEnd; return m_launcherID != INVALID_ID; }
 	virtual Bool projectileIsArmed() const override { return true; }
 	virtual ObjectID projectileGetLauncherID() const override { return m_launcherID; }
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) override {}

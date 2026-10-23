@@ -43,6 +43,7 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameNetwork/GameInfo.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -96,6 +97,74 @@ const UnsignedInt STATE_FRAMES = LOGICFRAMES_PER_SECOND / 2;	///< how often the 
 const UnsignedInt PLACE_FRAMES = LOGICFRAMES_PER_SECOND / 3;	///< how often built buildings, nanocores are put down
 const UnsignedInt PATH_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< how long a path check holds
 const Real FAR_AWAY = 1.0e9f;
+
+/// (RA3_AI_PROFILE=1: the wall time the AIs take, by part, with the reports; not the game's logic)
+struct Profile
+{
+	enum { LOOK, STATES, BUILDING, UNITS, STRATEGY, MICRO, PLACEMENT, PARTS };
+	double ms[PARTS] = {};
+	UnsignedInt firstFrame = 0, lastPrinted = 0;
+	std::chrono::steady_clock::time_point since;
+	Bool started = FALSE;
+};
+Profile g_profile;
+const bool g_profiling = getenv("RA3_AI_PROFILE") != nullptr;
+
+/// times a part of the update
+class ProfilePart
+{
+public:
+	explicit ProfilePart(Int part) : m_part(part)
+	{
+		if (g_profiling)
+			m_start = std::chrono::steady_clock::now();
+	}
+	~ProfilePart()
+	{
+		if (g_profiling)
+			g_profile.ms[m_part] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count();
+	}
+private:
+	Int m_part;
+	std::chrono::steady_clock::time_point m_start;
+};
+
+/// the profile so far (once per report period, by whichever AI reports first), then from zero again
+void printProfile()
+{
+	if (!g_profiling)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const auto t = std::chrono::steady_clock::now();
+	if (!g_profile.started)
+	{
+		g_profile.started = TRUE;
+		g_profile.firstFrame = g_profile.lastPrinted = now;
+		g_profile.since = t;
+		return;
+	}
+	if (now == g_profile.lastPrinted || now <= g_profile.firstFrame)
+		return;
+	g_profile.lastPrinted = now;
+	const double frames = static_cast<double>(now - g_profile.firstFrame);
+	const double all = std::chrono::duration<double, std::milli>(t - g_profile.since).count();
+	static const char *const NAMES[] = {"look", "states", "building", "units", "strategy", "micro", "placement"};
+	char buf[512];
+	Int n = snprintf(buf, sizeof(buf), "profile, ms a frame over %.0f frames: all %.2f, AIs", frames, all / frames);
+	double ai = 0.0;
+	for (Int i = 0; i < Profile::PARTS; ++i)
+		ai += g_profile.ms[i];
+	n += snprintf(buf + n, sizeof(buf) - n, " %.2f (", ai / frames);
+	for (Int i = 0; i < Profile::PARTS && n > 0 && n < static_cast<Int>(sizeof(buf)); ++i)
+		n += snprintf(buf + n, sizeof(buf) - n, "%s%s %.2f", i ? ", " : "", NAMES[i], g_profile.ms[i] / frames);
+	if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+		snprintf(buf + n, sizeof(buf) - n, ")");
+	say("%s", buf);
+	for (Int i = 0; i < Profile::PARTS; ++i)
+		g_profile.ms[i] = 0.0;
+	g_profile.firstFrame = now;
+	g_profile.since = t;
+}
 
 /// the slot a skirmish or network player plays ("player<n>": the game's slot n; -1 none)
 Int slotOf(const Player *p)
@@ -210,6 +279,8 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	m_primaryEnemies(0),
 	m_nextStrategy(0),
 	m_nextEnemySort(0),
+	m_nextMicro(0),
+	m_nextDodge(0),
 	m_nextUnits(0),
 	m_openingWait(0),
 	m_nextBuild(0),
@@ -261,19 +332,42 @@ void RA3AIPlayer::update()
 	if (!m_personality)
 		return;
 	updateBank();
+	{
+		// (what it sees: once a frame, whichever part asks first; here, to time it apart)
+		ProfilePart pp(Profile::LOOK);
+		look();
+	}
 	if (TheGameLogic->getFrame() >= m_nextStates)
 	{
+		ProfilePart pp(Profile::STATES);
 		updateStates();
 		m_nextStates = TheGameLogic->getFrame() + STATE_FRAMES;
 	}
 	// (R8.3) the base: what to build, where it goes; (R8.4) the units
-	updateBuilding();
-	updateUnits();
+	{
+		ProfilePart pp(Profile::BUILDING);
+		updateBuilding();
+	}
+	{
+		ProfilePart pp(Profile::UNITS);
+		updateUnits();
+	}
 	// (R8.5) the strategy: operations, teams, tactics
 	if (m_openingDone || TheGameLogic->getFrame() >= m_startFrame + 60 * LOGICFRAMES_PER_SECOND)
-		updateStrategy();
+	{
+		{
+			ProfilePart pp(Profile::STRATEGY);
+			updateStrategy();
+		}
+		// (R8.6) the micromanagers: retreat, the hurt, the abilities
+		ProfilePart pp(Profile::MICRO);
+		updateMicro();
+	}
 	if ((TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
+	{
+		ProfilePart pp(Profile::PLACEMENT);
 		updatePlacement();
+	}
 	report();
 }
 
@@ -314,6 +408,16 @@ void RA3AIPlayer::start()
 		    RA3AI::difficultyName(m_level), m_opening >= 0 ? p.openings[m_opening].name : "none",
 		    static_cast<Int>(p.openings.size()), p.resourceMultiplier, static_cast<Int>(p.budgetStates.size()),
 		    static_cast<Int>(p.buildStates.size()), static_cast<Int>(p.strategicStates.size()));
+		// (an island map or not: its side's soldiers' way to an enemy, for the eye; not held, so it changes nothing)
+		static const char *const SOLDIERS[] = {"AlliedAntiInfantryInfantry", "SovietAntiInfantryInfantry", "JapanAntiInfantryInfantry"};
+		for (const char *name : SOLDIERS)
+			if (strncmp(name, m_player->getSide().str(), 5) == 0)
+				if (const ThingTemplate *soldier = TheThingFactory->findTemplate(name))
+				{
+					say("%s: a way on land to an enemy (%s): %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+					    name, findPath(soldier) ? "yes" : "no");
+					break;
+				}
 	}
 }
 
@@ -467,6 +571,12 @@ void RA3AIPlayer::look()
 	m_structures.clear();
 	m_nodes.clear();
 	m_refineries.clear();
+	m_foes.clear();
+	m_threats.clear();
+	m_friends.clear();
+	m_mine.clear();
+	m_shots.clear();
+	m_garrisons.clear();
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead())
@@ -487,6 +597,29 @@ void RA3AIPlayer::look()
 			m_nodes.push_back(o);
 		else if (o->isKindOf(KINDOF_CASH_GENERATOR) && o->isKindOf(KINDOF_STRUCTURE))
 			m_refineries.push_back(o);
+	}
+	for (const Seen &s : m_seen)
+	{
+		const Object *o = s.obj;
+		if (o->isKindOf(KINDOF_PROJECTILE))
+		{
+			if (s.relation == 2)
+				m_shots.push_back(s.obj);
+			continue;
+		}
+		if (s.relation != 2 && o->isKindOf(KINDOF_STRUCTURE) && o->getContain() && o->getContain()->isGarrisonable() &&
+		    !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+			m_garrisons.push_back(s.obj);
+		if (s.relation == 2)
+		{
+			m_foes.push_back(&s);
+			if (o->isKindOf(KINDOF_CAN_ATTACK))
+				m_threats.push_back(&s);
+		}
+		else if ((s.relation == 8 || s.relation == 1) && o->isKindOf(KINDOF_CAN_ATTACK) && !o->isKindOf(KINDOF_STRUCTURE))
+			m_friends.push_back(&s);
+		if (s.relation == 8 && !o->isKindOf(KINDOF_STRUCTURE) && o->getAI())
+			m_mine.push_back(s.obj);
 	}
 	for (Seen &s : m_seen)
 	{
@@ -571,6 +704,22 @@ Bool RA3AIPlayer::pathExists( const ThingTemplate *tester, Bool water )
 	for (const PathCheck &c : m_paths)
 		if (c.tester == tester && c.water == water && now < c.frame + PATH_FRAMES)
 			return c.exists;
+	const Bool exists = findPath(tester);
+	(void)water;
+	for (PathCheck &c : m_paths)
+		if (c.tester == tester && c.water == water)
+		{
+			c.exists = exists;
+			c.frame = now;
+			return exists;
+		}
+	m_paths.push_back({tester, water, exists, now});
+	return exists;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
+{
 	Bool exists = FALSE;
 	AIUpdateModuleData *ai = tester ? const_cast<ThingTemplate *>(tester)->friend_getAIModuleInfo() : nullptr;
 	const LocomotorTemplateVector *locos = ai ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
@@ -601,15 +750,6 @@ Bool RA3AIPlayer::pathExists( const ThingTemplate *tester, Bool water )
 			}
 		}
 	}
-	(void)water;
-	for (PathCheck &c : m_paths)
-		if (c.tester == tester && c.water == water)
-		{
-			c.exists = exists;
-			c.frame = now;
-			return exists;
-		}
-	m_paths.push_back({tester, water, exists, now});
 	return exists;
 }
 
@@ -1064,6 +1204,7 @@ void RA3AIPlayer::report()
 	if (now < m_nextReport)
 		return;
 	m_nextReport = now + every;
+	printProfile();
 	say("%s: %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), describe().str());
 }
 
@@ -1092,6 +1233,8 @@ void RA3AIPlayer::crc( Xfer *xfer )
 		xfer->xferInt(&op.state);
 		xfer->xferObjectID(&op.target);
 		xfer->xferBool(&op.started);
+		xfer->xferBool(&op.retreating);
+		xfer->xferInt(&op.lift);
 		for (Team &t : op.teams)
 		{
 			UnsignedInt n = static_cast<UnsignedInt>(t.members.size());
@@ -1117,10 +1260,11 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 2: the base (R8.3)
 	* 3: the units (R8.4)
 	* 4: the strategy (R8.5)
+	* 5: the micromanagers (R8.6)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1219,6 +1363,22 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 		xfer->xferInt(&m_primaryEnemies);
 		xfer->xferUnsignedInt(&m_nextStrategy);
 		xfer->xferUnsignedInt(&m_nextEnemySort);
+	}
+	if (version >= 5)
+	{
+		for (Operation &op : m_ops)
+		{
+			xfer->xferBool(&op.retreating);
+			xfer->xferInt(&op.lift);
+			xfer->xferUnsignedInt(&op.liftSince);
+			UnsignedShort lifted = static_cast<UnsignedShort>(op.lifted.size());
+			xfer->xferUnsignedShort(&lifted);
+			if (xfer->getXferMode() == XFER_LOAD)
+				op.lifted.assign(lifted, INVALID_ID);
+			for (ObjectID &id : op.lifted)
+				xfer->xferObjectID(&id);
+		}
+		xfer->xferUnsignedInt(&m_nextMicro);
 	}
 }
 

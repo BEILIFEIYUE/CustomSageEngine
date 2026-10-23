@@ -57,6 +57,7 @@ class Waypoint;
 #include "GameLogic/AIPlayer.h"
 #include "GameLogic/RA3AIData.h"
 
+#include <map>
 #include <vector>
 
 namespace RA3AI
@@ -147,6 +148,7 @@ private:
 	Real secondsSince( Int countFrom ) const;
 	Real power( Bool own, const RA3AI::Heuristic &h ) const;
 	Bool pathExists( const ThingTemplate *tester, Bool water );
+	Bool findPath( const ThingTemplate *tester ) const;	///< (pathExists, not held: from near its base to an enemy's)
 	void report();
 
 	// the base (RA3AIBase.cpp, R8.3)
@@ -190,6 +192,12 @@ private:
 	Real unitScore( const ThingTemplate *t, const Mix &mix, const std::vector<std::pair<const ThingTemplate *, Int>> &army ) const;
 	/// makes it at that factory (or yard); FALSE: it cannot now
 	Bool produceAt( Object *factory, const ThingTemplate *t, Int account );
+	/// (R8.6) makes one for a team (CreateUnits) at a factory that can; FALSE: none can now
+	Bool makeFor( const ThingTemplate *t );
+	/// (R8.6) a factory of its could make it (now or once the money is there)
+	Bool canMake( const ThingTemplate *t ) const;
+	/// (R8.6) how many it is making (in its factories' queues)
+	Int making( const ThingTemplate *t ) const;
 	/// the place the factories send what they make (once each: their rally point)
 	void setRallyPoints();
 	/// a base defense (or the nanocore of one): placed towards the enemy, paid from the defense account
@@ -207,8 +215,28 @@ private:
 	void endOperation( size_t i, Bool home );
 	/// the tactic's orders to a member
 	void orderMember( Object *unit, size_t op, Bool started );
+	/// (R8.6) a team's CreateUnits entry the unit is one of (-1: none)
+	static Int createdAs( const RA3AI::TeamDef &team, const Object *unit );
+	/// (R8.6) an attack by transport: the passengers get in, the transports take them there and let them out
+	void updateLift( size_t i );
+	/// (R8.6) a unit that carries others (not a building: a garrison is R8.7's)
+	static Bool isTransport( const Object *o );
+	/// (R8.6) a retreat by transport (begin: whether it is one; then: TRUE while they get in)
+	Bool retreatLift( size_t i, const Coord3D &home, Bool begin );
 	/// an enemy player's base (its first construction yard; else its first structure); FALSE: none
 	Bool baseOf( const Player *p, Coord3D &pos ) const;
+
+	// the micromanagers (RA3AIMicro.cpp, R8.6)
+	void updateMicro();
+	/// its abilities: used when the AI's hints say so
+	void useAbilities( Object *unit, size_t op, Real advantage, const std::vector<const Seen *> &foes );
+	/// the worth of its units and of the enemies that can attack round a place
+	void strengthAt( const Coord3D &at, Real radius, Real &mine, Real &theirs ) const;
+	/// crush, garrisons, the stuck (walls): a team's units, with the enemies near the team
+	void handleUnits( size_t op, const RA3AI::MicroDef &micro, const std::vector<Object *> &members,
+	                  const std::vector<const Seen *> &foes );
+	/// out of where the enemies' shots come down (DodgeThreats)
+	void updateDodge();
 
 	// the choices (saved)
 	Int m_level;						///< RA3AI::Difficulty; -1 passive
@@ -267,15 +295,41 @@ private:
 		ObjectID target;					///< (INVALID_ID: targetless, or a place)
 		Coord3D at;							///< where it goes (the target's place when it was chosen)
 		Bool started;						///< its teams got together: the tactic is carried out
+		Bool retreating;					///< (R8.6) going home: too weak where it is
+		Int lift;							///< (R8.6) by transport: 0 not yet looked at, 1 getting in, 2 on the way, 3 there
+											///< (or on foot), 4 back in (retreating), 5 home by transport
+		UnsignedInt liftSince;				///< (R8.6) when that began
+		std::vector<ObjectID> lifted;		///< (R8.6) the transports and the passengers
 		UnsignedInt since;					///< when it began
 		UnsignedInt next;					///< when its orders are looked at next
 		std::vector<Team> teams;
 	};
 	std::vector<Operation> m_ops;
+	/// (R8.6) an operation's transports and passengers (by transport) still there
+	void liftedOf( const Operation &op, std::vector<Object *> &transports, std::vector<Object *> &passengers ) const;
+	/// (R8.6) the passengers get in: TRUE while some still are to (at most BOARD_FRAMES from liftSince)
+	Bool boardLifted( Operation &op );
 	std::vector<Int> m_enemies;			///< the enemy players (indexes), the first the ones it goes for first
 	Int m_primaryEnemies;				///< how many of them are first
 	UnsignedInt m_nextStrategy;			///< when the strategy is looked at next
 	UnsignedInt m_nextEnemySort;
+	UnsignedInt m_nextMicro;			///< (R8.6) when the micromanagers look next
+	std::map<ObjectID, UnsignedInt> m_powerUsed;	///< (R8.6) a unit's last ability (not saved: begins again)
+	struct Track
+	{
+		Coord3D pos;
+		UnsignedInt frame;		///< since when it is there (a unit), when it was seen first (a shot)
+	};
+	std::map<ObjectID, Track> m_still;			///< (R8.6) its teams' units: where each was last, since when (not saved)
+	struct Shot
+	{
+		Coord3D pos;			///< where it was last seen ...
+		UnsignedInt last;		///< ... then
+		UnsignedInt first;		///< when it was seen first
+	};
+	std::map<ObjectID, Shot> m_shotSeen;		///< (R8.6) the enemies' shots it has seen (not saved)
+	std::map<ObjectID, UnsignedInt> m_dodging;	///< (R8.6) its units getting out of the way, until when (not saved)
+	UnsignedInt m_nextDodge;					///< (R8.6) (not saved)
 	AsciiString m_why;					///< (the report) why startBuild could not
 	mutable Int m_placeCodes[8];		///< (the report) why placeAllowed said no (LegalBuildCode), while finding a place
 
@@ -291,6 +345,13 @@ private:
 	std::vector<Seen> m_seen;
 	std::vector<Coord3D> m_structures;	///< its structures' positions
 	std::vector<const Object *> m_nodes;		///< the ore mines
+	// (R8.6: parts of m_seen, made with it)
+	std::vector<const Seen *> m_foes;			///< the enemies (not projectiles)
+	std::vector<const Seen *> m_threats;		///< ... those that can attack
+	std::vector<const Seen *> m_friends;		///< its and its allies' units that can attack
+	std::vector<Object *> m_mine;				///< its units (not buildings, not projectiles; with an AI)
+	std::vector<Object *> m_shots;				///< (R8.6) the enemies' projectiles
+	std::vector<Object *> m_garrisons;			///< (R8.6) the buildings its infantry may get into (no one's, its, its allies')
 	std::vector<const Object *> m_refineries;	///< everyone's refineries
 	UnsignedInt m_seenFrame;
 	struct PathCheck

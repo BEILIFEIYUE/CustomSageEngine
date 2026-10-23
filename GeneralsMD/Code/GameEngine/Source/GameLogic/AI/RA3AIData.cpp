@@ -28,10 +28,14 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
+#include "Common/SageTokenized.h"
+#include "GameLogic/Weapon.h"
+#include "Common/SpecialPower.h"
 #include "GameLogic/Object.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -215,6 +219,8 @@ struct Compiled
 	std::map<UnsignedInt, const UpgradeTemplate *> upgrades;
 	std::map<const Sage::Asset *, std::unique_ptr<StateDef>> states;
 	std::map<const Sage::Asset *, std::unique_ptr<TargetDef>> targets;
+	std::map<const Sage::Asset *, std::unique_ptr<MicroDef>> micros;
+	std::map<const ThingTemplate *, std::vector<AbilityDef>> abilities;
 	std::map<std::pair<const Sage::Asset *, Int>, std::unique_ptr<Personality>> personalities;
 	std::map<std::string, std::unique_ptr<Army>> armies;
 };
@@ -309,6 +315,30 @@ const char *tacticName(Int k)
 	};
 	static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == TK_COUNT, "a name for each tactic");
 	return k >= 0 && k < TK_COUNT ? NAMES[k] : "?";
+}
+
+const char *powerUseName(Int u)
+{
+	static const char *const NAMES[] = {
+		"MOVEMENT", "CAPTURE", "UNPACK", "PACK", "AOE_ATTACK", "TOGGLE", "TIME_WARP", "DOMINATE", "DISGUISE", "JUMP", "DEPLOY",
+		"SPEED_BOOST", "DUMB_FIRE", "UPGRADE", "INSTAKILL", "INVULNERABILITY", "ATTACHED_BOMB", "RUSH_ATTACK", "DISCHARGE",
+		"PLAYER_AOE_ATTACK", "PLAYER_AOE_DEBUFF", "PLAYER_AOE_BUFF", "PLAYER_AOE_SHROUD_CLEAR", "PLAYER_POSITION_SWAP",
+		"PLAYER_POWER_MAGNETIC_SATELLITE",
+	};
+	static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == PU_COUNT, "a name for each power use");
+	return u >= 0 && u < PU_COUNT ? NAMES[u] : "?";
+}
+
+const char *toggleHintName(Int h)
+{
+	static const char *const NAMES[] = {
+		"TOGGLE_DEFAULT", "TOGGLE_ALWAYS", "TOGGLE_ONE_PER_TARGET", "TOGGLE_DEFENSE_PROTECT_OTHERS", "TOGGLE_DEFENSE_SELF_ONLY",
+		"TOGGLE_WEAPON", "TOGGLE_TRANSFORM", "TOGGLE_SHORT_RANGE_WEAPON", "TOGGLE_IMMOBILIZE", "TOGGLE_LOCKDOWN",
+		"TOGGLE_NO_HINT", "TOGGLE_AOE_ATTACK", "TOGGLE_LEECH_HEALTH_AND_WEAPON", "TOGGLE_STEALTH_OTHERS", "TOGGLE_SHIELD",
+		"TOGGLE_HARPOON",
+	};
+	static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == TH_COUNT, "a name for each toggle hint");
+	return h >= 0 && h < TH_COUNT ? NAMES[h] : "?";
 }
 
 void ObjectFilter::compile(const Sage::XmlView &filter)
@@ -423,6 +453,37 @@ Int enumIndex(const char *name, const char *(*names)(Int), Int count, Int def)
 		if (strcmp(name, names(k)) == 0)
 			return k;
 	return def;
+}
+
+/// (R8.6) the instance id a tokenized object's reference field names (a strong reference: an index into the asset's
+/// references; a weak one: the id itself)
+UnsignedInt tokenRefId(const Sage::TokenObject &o, const char *field, const char *type)
+{
+	const uint32_t off = o.offset(field);
+	if (!off || !o.asset())
+		return 0;
+	const uint32_t v = o.u32At(off);
+	const Sage::Asset &a = *o.asset();
+	if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == Sage::hash(type))
+		return a.refs[v - 1].instanceId;
+	return v;
+}
+
+/// the asset a tokenized object's reference field names (its newest version)
+const Sage::Asset *tokenRef(const Sage::TokenObject &o, const char *field, const char *type)
+{
+	const UnsignedInt id = tokenRefId(o, field, type);
+	return id && TheSageAssetManager ? newest(TheSageAssetManager->find(Sage::hash(type), id)) : nullptr;
+}
+
+/// (R8.6) a weapon (the engine's name: RA3_<its name>)
+const WeaponTemplate *weaponOf(const Sage::Asset *asset)
+{
+	if (!asset || !TheWeaponStore)
+		return nullptr;
+	AsciiString name;
+	name.format("RA3_%s", asset->instanceName());
+	return TheWeaponStore->findWeaponTemplate(name);
 }
 
 /// (R8.5) a target heuristic, compiled once a game
@@ -590,6 +651,7 @@ const StateDef *stateOf(const Sage::Asset *asset)
 			team.sortByDistance = tt.boolean("SortByDistance", true);
 			team.sortFromHome = strcmp(tt.enumName("DistanceSortPoint"), "HOME_BASE") == 0;
 			team.microManager = tt.ref("MicroManager");
+			team.micro = microOf(team.microManager);
 			if (tt.has("AllowedLocomotorTypes"))
 			{
 				const std::vector<uint32_t> w = tt.flagWords("AllowedLocomotorTypes");
@@ -597,6 +659,15 @@ const StateDef *stateOf(const Sage::Asset *asset)
 			}
 			team.filter.compile(tt.child("ObjectFilter"));
 			team.baseDefenseTeam = tt.boolean("IsBaseDefenseTeam");
+			for (const Sage::XmlView &cu : tt.list("CreateUnits"))
+			{
+				TeamDef::Create c;
+				c.thing = thingOf(cu.id("UnitName"));
+				c.minUnits = cu.integer("MinUnits", 1);
+				c.maxUnits = std::max(cu.integer("MaxUnits", 1), c.minUnits);
+				if (c.thing)
+					team.create.push_back(c);
+			}
 			tactic.teams.push_back(team);
 		}
 		s->tactics.push_back(tactic);
@@ -795,6 +866,167 @@ const Army *army(const char *side)
 	return out;
 }
 
+const MicroDef *microOf(const Sage::Asset *asset)
+{
+	if (!asset)
+		return nullptr;
+	Compiled &c = compiled();
+	auto it = c.micros.find(asset);
+	if (it != c.micros.end())
+		return it->second.get();
+	Sage::XmlView v = Sage::XmlView::of(asset, layout());
+	if (!v.valid())
+	{
+		c.micros[asset] = nullptr;
+		return nullptr;
+	}
+	std::unique_ptr<MicroDef> m(new MicroDef);
+	m->name = asset->instanceName();
+	m->retreatPowerAdvantage = v.real("RetreatPowerAdvantage", 0.25f);
+	m->retreatMinDistanceFromBase = v.real("RetreatMinDistanceFromBase", 900.0f);
+	m->pullbackInjured = v.boolean("PullbackInjured", true);
+	m->pullbackHealth = v.real("PullbackInjuredHealthPct", 0.2f);
+	m->useSpecialPowers = v.boolean("UseSpecialPowers", true);
+	m->powerDelayMin = v.real("SpecialPowerDelayMinimum");
+	m->powerDelayMax = v.real("SpecialPowerDelayMaximum");
+	m->harvesterManager = v.boolean("IsHarvesterManager");
+	m->crush = v.boolean("Crush");
+	m->crushPreference = v.real("CrushPreference", 1.0f);
+	m->enterGarrisons = v.boolean("EnterGarrisons", true);
+	m->garrisonDistance = v.real("EnterGarrisonableStructureDistance", 150.0f);
+	m->clearGarrisons = v.boolean("ClearGarrisons", true);
+	m->dodgeThreats = v.boolean("DodgeThreats", true);
+	m->dodgeReaction = 0.5f * (v.real("DodgeThreatsReactionTimeMin") + v.real("DodgeThreatsReactionTimeMax"));
+	m->unitIdleTime = v.real("MaxUnitIdleTime", 10.0f);
+	m->unitIdleDistance = v.real("MaxUnitIdleDistanceChange", 50.0f);
+	m->blockedToDestroyWalls = v.real("FractionBlockedToDestroyWalls", 0.5f);
+	const MicroDef *out = m.get();
+	c.micros[asset] = std::move(m);
+	return out;
+}
+
+const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
+{
+	static const std::vector<AbilityDef> none;
+	if (!t || !TheSageAssetManager)
+		return none;
+	Compiled &c = compiled();
+	auto it = c.abilities.find(t);
+	if (it != c.abilities.end())
+		return it->second;
+	std::vector<AbilityDef> &out = c.abilities[t];
+	// (RA3_AI_ABILITIES=1: what is found, to stderr)
+	static const bool tell = getenv("RA3_AI_ABILITIES") != nullptr;
+	// its Red Alert 3 GameObject: its command set, its toggles' states
+	const Sage::Asset *go = newest(TheSageAssetManager->find("GameObject", t->getName().str()));
+	if (!go || !go->data)
+	{
+		if (tell)
+			fprintf(stderr, "[ra3abilities] %s: no GameObject\n", t->getName().str());
+		return out;
+	}
+	const Sage::TokenObject root = Sage::TokenObject::root(*go);
+	const Sage::Asset *set = tokenRef(root, "CommandSet", "LogicCommandSet");
+	const Sage::XmlView sv = set ? Sage::XmlView::of(set, layout()) : Sage::XmlView();
+	if (!sv.valid())
+	{
+		if (tell)
+			fprintf(stderr, "[ra3abilities] %s: no command set (%s)\n", t->getName().str(), set ? set->instanceName() : "none");
+		return out;
+	}
+	if (tell)
+		fprintf(stderr, "[ra3abilities] %s: command set %s, %d commands\n", t->getName().str(), set->instanceName(),
+		        static_cast<int>(sv.ids("Cmd").size()));
+	const std::vector<Sage::TokenObject> behaviors = root.list("Behaviors");
+	for (uint32_t id : sv.ids("Cmd"))
+	{
+		const Sage::Asset *cmd = newest(TheSageAssetManager->find(Sage::hash("LogicCommand"), id));
+		const Sage::XmlView cv = cmd ? Sage::XmlView::of(cmd, layout()) : Sage::XmlView();
+		const Sage::XmlView info = cv.valid() ? cv.child("AISpecialPowerInfo") : Sage::XmlView();
+		const Sage::Asset *sp = cv.valid() ? cv.ref("SpecialPower") : nullptr;
+		if (tell)
+			fprintf(stderr, "[ra3abilities]   command %08X: %s, info %d, power %s\n", id, cmd ? cmd->instanceName() : "?",
+			        info.valid() ? 1 : 0, sp ? sp->instanceName() : "-");
+		if (!info.valid() || !sp || !TheSpecialPowerStore)
+			continue;
+		AbilityDef a;
+		AsciiString name;
+		name.format("RA3_%s", sp->instanceName());
+		a.power = TheSpecialPowerStore->findSpecialPowerTemplate(name);
+		if (!a.power)
+			continue;
+		a.command = cmd->instanceName();
+		a.use = enumIndex(info.enumName("Heuristic"), powerUseName, PU_COUNT, PU_COUNT);
+		static const char *const MANAGERS[] = {"SKIRMISH_AI", "TACTIC", "MICRO_MANAGER", "BUILDER"};
+		for (Int k = 0; k < 4; ++k)
+			if (strcmp(info.enumName("Manager"), MANAGERS[k]) == 0)
+				a.manager = k;
+		// (LogicCommandOptions: NEED_TARGET_ENEMY_OBJECT, _NEUTRAL_, _ALLY_ 0..2; NEED_TARGET_POS 8)
+		a.atObject = cv.flag("Options", 0) || cv.flag("Options", 1) || cv.flag("Options", 2);
+		a.atPosition = cv.flag("Options", 8);
+		a.distance = info.real("Distance", 100.0f);
+		a.healthFraction = info.real("HealthFraction");
+		namedBits(info, "TargetObjectInclude", a.include);
+		namedBits(info, "TargetObjectExclude", a.exclude);
+		if (info.has("UseOnlyWhenPowerAdvantageIsAbove"))
+			a.powerAdvantageAbove = info.real("UseOnlyWhenPowerAdvantageIsAbove");
+		a.notWhileRetreating = info.boolean("NeverUseWhileRetreating");
+		const Sage::XmlView w = info.child("SpecialPowerWeapon");
+		if (w.valid())
+		{
+			a.weapon = weaponOf(w.ref("Weapon"));
+			a.totalValue = w.integer("TotalValueGreaterThan");
+			a.affectsFriendlies = w.boolean("AffectsFriendlies");
+		}
+		if (info.has("Location"))
+		{
+			const std::vector<uint32_t> words = info.flagWords("Location");
+			a.location = words.empty() ? 0 : static_cast<Int>(words[0] & 3);
+		}
+		// a toggle: its states (the ToggleStatusSpecialAbilityUpdate of that power)
+		if (a.use == PU_TOGGLE)
+			for (const Sage::TokenObject &m : behaviors)
+			{
+				if (!m.isType("ToggleStatusSpecialAbilityUpdate") ||
+				    tokenRefId(m, "SpecialPowerTemplate", "SpecialPowerTemplate") != sp->instanceId)
+					continue;
+				for (const Sage::TokenObject &ts : m.list("ToggleState"))
+				{
+					ToggleStateDef state;
+					const Sage::TokenObject ai = ts.object("SkirmishAiInfo");
+					if (ai.valid())
+					{
+						state.hint = ai.getInt("ToggleHint", TH_DEFAULT);
+						const Sage::TokenObject sw = ai.object("StateWeapon");
+						if (sw.valid())
+						{
+							state.weapon = weaponOf(tokenRef(sw, "Weapon", "WeaponTemplate"));
+							state.totalValue = sw.getInt("TotalValueGreaterThan");
+							state.hysteresis = sw.getFloat("ToggleRangeHysteresis");
+						}
+						state.otherAttackers = ai.getInt("NumOtherAttackersOnTarget", 1);
+						state.leechOn = ai.getNumber("LeechHealthActivatePowerAdvantage", 1.7f);
+						state.leechOff = ai.getNumber("LeechHealthDeactivatePowerAdvantage", 1.2f);
+						state.dontUseIfInRange = ai.getBool("DontUseIfInRange");
+						state.onlyWithTarget = ai.getBool("OnlyUseWhenHaveTarget");
+						if (ai.has("Location"))
+						{
+							const std::vector<uint32_t> words = ai.getFlags("Location", 1);
+							state.location = words.empty() ? 0 : static_cast<Int>(words[0] & 3);
+						}
+					}
+					a.states.push_back(state);
+				}
+				break;
+			}
+		if (tell)
+			fprintf(stderr, "[ra3abilities]   %s: %s %s, %d states\n", a.command, powerUseName(a.use), a.power->getName().str(),
+			        static_cast<int>(a.states.size()));
+		out.push_back(a);
+	}
+	return out;
+}
+
 namespace
 {
 UnsignedInt g_generation = 0;
@@ -814,6 +1046,8 @@ void resetData()
 	c.upgrades.clear();
 	c.states.clear();
 	c.targets.clear();
+	c.micros.clear();
+	c.abilities.clear();
 	c.personalities.clear();
 }
 

@@ -402,6 +402,61 @@ Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int accoun
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::makeFor( const ThingTemplate *t )
+{
+	// (paid as what it is: a harvester from the investments, the rest from the production)
+	const Int account = t->isKindOf(KINDOF_HARVESTER) ? RA3AI::ACCOUNT_INVESTMENT : RA3AI::ACCOUNT_PRODUCTION;
+	for (const Seen &s : m_seen)
+	{
+		Object *f = s.obj;
+		if (s.relation != 8 || !f->isKindOf(KINDOF_STRUCTURE) || f->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
+		    f->isDisabled() || !hasButtonFor(f, t))
+			continue;
+		// (a team's: before the next of what the factory makes, not behind a long queue)
+		ProductionUpdateInterface *pu = f->getProductionUpdateInterface();
+		if (!pu || pu->getProductionCount() > 1 || TheBuildAssistant->canMakeUnit(f, t) != CANMAKE_OK)
+			continue;
+		if (produceAt(f, t, account))
+		{
+			if (reportFrames())
+				say("%s: makes %s at %s (for a team)", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+				    t->getName().str(), f->getTemplate()->getName().str());
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::canMake( const ThingTemplate *t ) const
+{
+	for (const Seen &s : m_seen)
+	{
+		Object *f = s.obj;
+		if (s.relation != 8 || !f->isKindOf(KINDOF_STRUCTURE) || f->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
+		    !f->getProductionUpdateInterface() || !hasButtonFor(f, t))
+			continue;
+		const CanMakeType can = TheBuildAssistant->canMakeUnit(f, t);
+		if (can == CANMAKE_OK || can == CANMAKE_NO_MONEY || can == CANMAKE_QUEUE_FULL || can == CANMAKE_FACTORY_IS_DISABLED)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3AIPlayer::making( const ThingTemplate *t ) const
+{
+	Int n = 0;
+	for (const Seen &s : m_seen)
+		if (s.relation == 8 && s.obj->isKindOf(KINDOF_STRUCTURE))
+			if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
+				for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
+					if (e->getProductionType() == PRODUCTION_UNIT && sameKind(e->getProductionObject(), t))
+						++n;
+	return n;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::setRallyPoints()
 {
 	Coord3D center;
@@ -481,7 +536,6 @@ void RA3AIPlayer::updateUnits()
 		}
 		return n;
 	};
-	// the factory can make it now (and it may: the caps, no enemy near the factory that blocks it)
 	// the factory can make it now (and it may: the caps, no enemy near the factory that blocks it); why not
 	auto whyNotAt = [&](Object *factory, const RA3AI::BuildEntry &e) -> const char *
 	{

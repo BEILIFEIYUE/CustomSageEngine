@@ -36,6 +36,14 @@
 //     fighting what they meet, then attack it; the defenses (StaticDefense, SimpleDefense) guard the target (a building
 //     of its own: Distance); ReactiveDefense, RoamingDefense go for the enemies near its buildings; Hunt hunts; NullTactic
 //     only keeps its units (the harvesters'). Engineer, the expansions, GarrisonBuilding: R8.7.
+//   - (R8.6) CreateUnits: a team's units of those kinds, counted in its MinUnits and MaxUnits (room is kept for those it
+//     lacks); it takes them whatever its template says, and has them made (one at a time of each, at a factory that can)
+//     when it lacks them; a free one of a kind a team lacks is that team's. It does without those no factory of its could
+//     make.
+//   - (R8.6) Transports (UseTransports): an attack whose team has transports and units that can get in, made to have
+//     them (CreateUnits) or with no way on land to the enemy (an island map): the transports come to the passengers (on
+//     land), they get in (at most BOARD_FRAMES), the transports take them to the target and let them out there (at most
+//     CARRY_FRAMES), then the tactic as for the others.
 //   - The targets: the enemies' (or its own, its allies') structures or units with a vital kind or no forbidden one
 //     (VitalKindOf, ForbiddenKindOf; the statuses likewise), on land or on the water (Location), not one another
 //     operation has (RequireUniqueTarget: of any state; else of the same); UnderAttackBy: enemies near its buildings
@@ -61,6 +69,8 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3Construction.h"
 
 #include <algorithm>
@@ -80,6 +90,8 @@ const UnsignedInt STRATEGY_FRAMES = LOGICFRAMES_PER_SECOND;	///< how often the s
 const Real GATHER_DISTANCE = 450.0f;		///< a team gets together this far from its base, towards the target
 const Real ARRIVED = 250.0f;				///< an attack is at its target this near (and the target's size)
 const Real THREAT_RANGE = 800.0f;			///< the enemies a team's strength is held against: this near the target
+const UnsignedInt BOARD_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< (R8.6) the passengers get in for at most this long
+const UnsignedInt CARRY_FRAMES = LOGICFRAMES_PER_SECOND * 150;	///< (R8.6) the transports let them out by this time at the latest
 
 /// how a unit moves (AITeamTemplate's AllowedLocomotorTypes): in the air, on land and water, on the water, on land
 Int movesOf(const Object *o)
@@ -227,12 +239,20 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 	};
 	auto search = [&](Bool primaryOnly, std::vector<Found> &found)
 	{
-		for (const Seen &s : m_seen)
+		// enemies only (the usual case): just the enemy list
+		const Bool foesOnly = relationships == 2;
+		const size_t count = foesOnly ? m_foes.size() : m_seen.size();
+		for (size_t i = 0; i < count; ++i)
 		{
+			const Seen &s = foesOnly ? *m_foes[i] : m_seen[i];
 			if (!(s.relation & relationships))
 				continue;
 			Object *o = s.obj;
 			if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE) || !o->isKindOf(KINDOF_SELECTABLE))
+				continue;
+			// (R8.6) not a wall (Red Alert 3's WALL_PIECE, NOT_AUTOACQUIRABLE: the engine has no such kinds): those are
+			// broken only when they are in the way (the micromanagers)
+			if (RA3WallPiece::of(o))
 				continue;
 			if ((structures && !o->isKindOf(KINDOF_STRUCTURE)) || (units && o->isKindOf(KINDOF_STRUCTURE)))
 				continue;
@@ -277,14 +297,24 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 		{
 			// the worth of what can attack (for the target's side) round it: the safest first
 			const Real r2 = def.threatRange * def.threatRange;
+			auto add = [&](Found &f, const Seen &s)
+			{
+				if (s.relation == (enemy ? 2 : 8) && s.obj->isKindOf(KINDOF_CAN_ATTACK) && distance2(*s.obj->getPosition(), *f.obj->getPosition()) <= r2)
+				{
+					const Bool air = s.obj->isKindOf(KINDOF_AIRCRAFT);
+					if (def.sort == RA3AI::SORT_THREAT_TO_AIR || !air || def.sort == RA3AI::SORT_THREAT_TO_GROUND)
+						f.key += worthOf(s.obj);
+				}
+			};
 			for (Found &f : found)
-				for (const Seen &s : m_seen)
-					if (s.relation == (enemy ? 2 : 8) && s.obj->isKindOf(KINDOF_CAN_ATTACK) && distance2(*s.obj->getPosition(), *f.obj->getPosition()) <= r2)
-					{
-						const Bool air = s.obj->isKindOf(KINDOF_AIRCRAFT);
-						if (def.sort == RA3AI::SORT_THREAT_TO_AIR || !air || def.sort == RA3AI::SORT_THREAT_TO_GROUND)
-							f.key += worthOf(s.obj);
-					}
+			{
+				if (enemy)
+					for (const Seen *t : m_threats)
+						add(f, *t);
+				else
+					for (const Seen &t : m_seen)
+						add(f, t);
+			}
 			break;
 		}
 		case RA3AI::SORT_RANDOM:
@@ -296,13 +326,16 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 			for (Found &f : found)
 			{
 				Real best = -1.0f;
-				for (const Seen &s : m_seen)
-					if (s.relation == 2 && (s.obj->isKindOf(KINDOF_STRUCTURE) || s.obj->isKindOf(KINDOF_CAN_ATTACK)))
+				for (const Seen *t : m_foes)
+				{
+					const Seen &s = *t;
+					if (s.obj->isKindOf(KINDOF_STRUCTURE) || s.obj->isKindOf(KINDOF_CAN_ATTACK))
 					{
 						const Real d = distance2(*s.obj->getPosition(), *f.obj->getPosition());
 						if (best < 0.0f || d < best)
 							best = d;
 					}
+				}
 				f.key = best < 0.0f ? f.distance : best;
 			}
 			break;
@@ -340,10 +373,26 @@ Bool RA3AIPlayer::teamTakes( const RA3AI::TeamDef &team, const Object *unit, con
 		return FALSE;
 	if (!(team.moves & movesOf(unit)))
 		return FALSE;
+	// (R8.6) a team that sends its hurt home takes none hurt below twice that
+	if (team.micro && team.micro->pullbackInjured)
+	{
+		const BodyModuleInterface *body = unit->getBodyModule();
+		if (body && body->getMaxHealth() > 0.0f && body->getHealth() < 2.0f * team.micro->pullbackHealth * body->getMaxHealth())
+			return FALSE;
+	}
 	if (team.requireCanAttack && target &&
 	    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_AI) == ATTACKRESULT_NOT_POSSIBLE)
 		return FALSE;
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3AIPlayer::createdAs( const RA3AI::TeamDef &team, const Object *unit )
+{
+	for (size_t e = 0; e < team.create.size(); ++e)
+		if (RA3AI::same(unit->getTemplate(), team.create[e].thing))
+			return static_cast<Int>(e);
+	return -1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -359,7 +408,17 @@ void RA3AIPlayer::endOperation( size_t i, Bool home )
 			AIUpdateInterface *ai = o ? o->getAI() : nullptr;
 			if (!ai)
 				continue;
-			if (home && haveBase)
+			// (R8.6) in a building: out (free again); in a transport: its
+			if (Object *in = o->getContainedBy())
+			{
+				if (!isTransport(in) && in->getContain() && in->getContain()->isGarrisonable())
+					ai->aiExit(in, CMD_FROM_AI);
+				continue;
+			}
+			// (R8.6) a transport with passengers: lets them out at home
+			if (isTransport(o) && o->getContain()->getContainCount() > 0 && haveBase)
+				ai->aiMoveToAndEvacuate(&base, CMD_FROM_AI);
+			else if (home && haveBase)
 				ai->aiMoveToPosition(&base, CMD_FROM_AI);
 		}
 	if (reportFrames())
@@ -374,7 +433,10 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	const Operation &op = m_ops[i];
 	const RA3AI::TacticDef &tac = m_personality->strategicStates[op.state]->tactics[op.tactic];
 	AIUpdateInterface *ai = unit->getAI();
-	if (!ai || tac.kind == RA3AI::TK_NULL)
+	if (!ai || tac.kind == RA3AI::TK_NULL || unit->getContainedBy())
+		return;
+	// (R8.6) the transports and passengers on their way: updateLift's
+	if ((op.lift == 1 || op.lift == 2) && std::find(op.lifted.begin(), op.lifted.end(), unit->getID()) != op.lifted.end())
 		return;
 	Coord3D home;
 	if (!baseCenter(home))
@@ -434,8 +496,10 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 			const Real reactive = m_personality->view.real("ReactiveDefenseRadius", 1200.0f);
 			const Object *best = nullptr;
 			Real bestD = 0.0f;
-			for (const Seen &s : m_seen)
-				if (s.relation == 2 && s.obj->isKindOf(KINDOF_CAN_ATTACK) && s.nearBase <= reactive)
+			for (const Seen *t : m_threats)
+			{
+				const Seen &s = *t;
+				if (s.nearBase <= reactive)
 				{
 					const Real d = distance2(*s.obj->getPosition(), *unit->getPosition());
 					if (!best || d < bestD)
@@ -444,6 +508,7 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 						bestD = d;
 					}
 				}
+			}
 			Coord3D go = best ? *best->getPosition() : home;
 			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
 			ai->aiAttackMoveToPosition(&go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
@@ -580,6 +645,9 @@ void RA3AIPlayer::updateStrategy()
 			op.target = INVALID_ID;
 			op.at = home;
 			op.started = FALSE;
+			op.retreating = FALSE;
+			op.lift = 0;
+			op.liftSince = 0;
 			op.since = now;
 			op.next = now;
 			if (!targetless)
@@ -631,18 +699,49 @@ void RA3AIPlayer::updateStrategy()
 			return pa > pb;
 		return m_ops[a.first].since < m_ops[b.first].since;
 	});
-	std::vector<Object *> units;
-	for (const Seen &s : m_seen)
-		if (s.relation == 8 && !s.obj->isKindOf(KINDOF_STRUCTURE) && s.obj->getAI() && !s.obj->isKindOf(KINDOF_PROJECTILE))
-			units.push_back(s.obj);
+	const std::vector<Object *> &units = m_mine;
+	// (R8.6) its CreateUnits: so many of those (counted in its MinUnits, MaxUnits; the room for those it lacks kept for
+	// them); a free one of a kind a team lacks is that team's
+	auto createdOf = [&](const RA3AI::TeamDef &def, const Team &team)
+	{
+		std::vector<Int> created(def.create.size(), 0);
+		for (ObjectID id : team.members)
+			if (const Object *o = TheGameLogic->findObjectByID(id))
+			{
+				const Int e = createdAs(def, o);
+				if (e >= 0)
+					++created[e];
+			}
+		return created;
+	};
+	auto owedOf = [](const RA3AI::TeamDef &def, const std::vector<Int> &created)
+	{
+		Int owed = 0;
+		for (size_t e = 0; e < def.create.size(); ++e)
+			owed += std::max(def.create[e].minUnits - created[e], 0);
+		return owed;
+	};
+	std::vector<const ThingTemplate *> lacked;
+	for (const std::pair<Int, Int> &ot : order)
+	{
+		const Operation &op = m_ops[ot.first];
+		const RA3AI::TeamDef &def = teamDef(ot.first, ot.second);
+		if (def.create.empty() || (op.started && !def.alwaysRecruit) || op.retreating)
+			continue;
+		const std::vector<Int> created = createdOf(def, op.teams[ot.second]);
+		for (size_t e = 0; e < def.create.size(); ++e)
+			if (created[e] < def.create[e].minUnits)
+				lacked.push_back(def.create[e].thing);
+	}
 	for (const std::pair<Int, Int> &ot : order)
 	{
 		Operation &op = m_ops[ot.first];
 		Team &team = op.teams[ot.second];
 		const RA3AI::TeamDef &def = teamDef(ot.first, ot.second);
-		if (op.started && !def.alwaysRecruit)
+		if ((op.started && !def.alwaysRecruit) || op.retreating)
 			continue;
-		const Int room = def.maxUnits < 0 ? 9999 : def.maxUnits - static_cast<Int>(team.members.size());
+		std::vector<Int> created = createdOf(def, team);
+		Int room = (def.maxUnits < 0 ? 9999 : def.maxUnits) - static_cast<Int>(team.members.size());
 		if (room <= 0)
 			continue;
 		Object *target = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
@@ -664,16 +763,41 @@ void RA3AIPlayer::updateStrategy()
 			// (fighting: only for a team that takes those)
 			if (!def.recruitInCombat && u->getAI()->isAttacking())
 				continue;
-			if (!teamTakes(def, u, target))
-				continue;
+			const Int e = createdAs(def, u);
+			if (e >= 0)
+			{
+				// (one of its CreateUnits: as many as it may have, whatever the template takes)
+				if (created[e] >= def.create[e].maxUnits || u->isEffectivelyDead() || u->isDisabled() || u->getContainedBy())
+					continue;
+			}
+			else
+			{
+				if (room <= owedOf(def, created) || !teamTakes(def, u, target))
+					continue;
+				// (a free one of a kind another team lacks: that team's)
+				if (m == membership.end())
+				{
+					Bool other = FALSE;
+					for (const ThingTemplate *t : lacked)
+						other = other || RA3AI::same(u->getTemplate(), t);
+					if (other)
+						continue;
+				}
+			}
 			candidates.push_back({def.sortByDistance ? distance2(*u->getPosition(), from) : 0.0f, u});
 		}
 		std::stable_sort(candidates.begin(), candidates.end(), [](const std::pair<Real, Object *> &a, const std::pair<Real, Object *> &b) {
 			return a.first != b.first ? a.first < b.first : a.second->getID() < b.second->getID();
 		});
-		for (Int k = 0; k < room && k < static_cast<Int>(candidates.size()); ++k)
+		for (const std::pair<Real, Object *> &c : candidates)
 		{
-			Object *u = candidates[k].second;
+			Object *u = c.second;
+			const Int e = createdAs(def, u);
+			if (room <= 0 || (e >= 0 ? created[e] >= def.create[e].maxUnits : room <= owedOf(def, created)))
+				continue;
+			if (e >= 0)
+				++created[e];
+			--room;
 			auto m = membership.find(u->getID());
 			if (m != membership.end())
 			{
@@ -685,6 +809,11 @@ void RA3AIPlayer::updateStrategy()
 			// (its orders: at once)
 			orderMember(u, static_cast<size_t>(ot.first), op.started);
 		}
+		// (R8.6) what it lacks of its CreateUnits: made for it (one at a time of each, not more than it lacks)
+		if (!op.started)
+			for (size_t e = 0; e < def.create.size(); ++e)
+				if (created[e] < def.create[e].minUnits && created[e] + making(def.create[e].thing) < def.create[e].minUnits)
+					makeFor(def.create[e].thing);
 	}
 
 	// the tactics
@@ -692,7 +821,7 @@ void RA3AIPlayer::updateStrategy()
 	{
 		Operation &op = m_ops[i];
 		const RA3AI::TacticDef &tac = p.strategicStates[op.state]->tactics[op.tactic];
-		if (tac.kind == RA3AI::TK_NULL || now < op.next)
+		if (tac.kind == RA3AI::TK_NULL || now < op.next || op.retreating)
 			continue;
 		op.next = now + std::max(static_cast<UnsignedInt>(tac.updateTime * LOGICFRAMES_PER_SECOND), STRATEGY_FRAMES);
 		if (!op.started)
@@ -704,19 +833,28 @@ void RA3AIPlayer::updateStrategy()
 			for (const Team &t : op.teams)
 			{
 				const RA3AI::TeamDef &def = tac.teams[t.def];
-				ready = ready && static_cast<Int>(t.members.size()) >= def.minUnits;
+				// MinUnits, and its CreateUnits' (those it could make: else it does without them)
+				std::vector<Int> created(def.create.size(), 0);
 				for (ObjectID id : t.members)
 					if (const Object *o = TheGameLogic->findObjectByID(id))
+					{
 						mine += worthOf(o);
+						const Int e = createdAs(def, o);
+						if (e >= 0)
+							++created[e];
+					}
+				ready = ready && static_cast<Int>(t.members.size()) >= def.minUnits;
+				for (size_t e = 0; e < def.create.size() && ready; ++e)
+					ready = created[e] >= def.create[e].minUnits || !canMake(def.create[e].thing);
 				if (def.minPowerAdvantage >= 0.0f)
 					least = std::max(least, def.minPowerAdvantage);
 			}
 			if (ready && least >= 0.0f)
 			{
 				Real theirs = 0.0f;
-				for (const Seen &s : m_seen)
-					if (s.relation == 2 && s.obj->isKindOf(KINDOF_CAN_ATTACK) && distance2(*s.obj->getPosition(), op.at) <= THREAT_RANGE * THREAT_RANGE)
-						theirs += worthOf(s.obj);
+				for (const Seen *t : m_threats)
+					if (distance2(*t->obj->getPosition(), op.at) <= THREAT_RANGE * THREAT_RANGE)
+						theirs += worthOf(t->obj);
 				ready = theirs <= 0.0f || mine / theirs >= least;
 			}
 			if (ready)
@@ -733,6 +871,8 @@ void RA3AIPlayer::updateStrategy()
 				}
 			}
 		}
+		// (R8.6) by transport
+		updateLift(i);
 		// the orders: to those that are idle (the others are doing them)
 		for (const Team &t : op.teams)
 			for (ObjectID id : t.members)
@@ -742,4 +882,227 @@ void RA3AIPlayer::updateStrategy()
 					orderMember(o, i, op.started);
 			}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::isTransport( const Object *o )
+{
+	const ContainModuleInterface *c = o->getContain();
+	return c && !o->isKindOf(KINDOF_STRUCTURE) && !c->isGarrisonable() && c->getContainMax() > 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::liftedOf( const Operation &op, std::vector<Object *> &transports, std::vector<Object *> &passengers ) const
+{
+	transports.clear();
+	passengers.clear();
+	for (const Team &t : op.teams)
+		for (ObjectID id : t.members)
+			if (std::find(op.lifted.begin(), op.lifted.end(), id) != op.lifted.end())
+				if (Object *o = TheGameLogic->findObjectByID(id))
+					(isTransport(o) && !o->getContainedBy() ? transports : passengers).push_back(o);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::boardLifted( Operation &op )
+{
+	// each into one with room (again when it stands about); the transports come to them on land (the passengers'
+	// middle: they cannot get in on the water)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::vector<Object *> transports, passengers;
+	liftedOf(op, transports, passengers);
+	Coord3D spot = {0.0f, 0.0f, 0.0f};
+	Int outside = 0;
+	for (Object *p : passengers)
+	{
+		if (p->getContainedBy() || !p->getAI())
+			continue;
+		Object *room = nullptr;
+		for (size_t k = 0; k < transports.size() && !room; ++k)
+			if (transports[k]->getContain()->isValidContainerFor(p, TRUE))
+				room = transports[k];
+		if (!room)
+			continue;
+		spot.x += p->getPosition()->x;
+		spot.y += p->getPosition()->y;
+		++outside;
+		if (now == op.liftSince || p->getAI()->isIdle())
+			p->getAI()->aiEnter(room, CMD_FROM_AI);
+	}
+	if (outside == 0)
+		return FALSE;
+	spot.x /= outside;
+	spot.y /= outside;
+	if (onWater(spot))
+		for (Object *p : passengers)
+			if (!p->getContainedBy() && !onWater(*p->getPosition()))
+			{
+				spot = *p->getPosition();
+				break;
+			}
+	spot.z = TheTerrainLogic->getGroundHeight(spot.x, spot.y);
+	for (Object *t : transports)
+		if (t->getContain()->getContainCount() < static_cast<UnsignedInt>(std::max(t->getContain()->getContainMax(), 0)) &&
+		    (now == op.liftSince || t->getAI()->isIdle()) && distance2(*t->getPosition(), spot) > 100.0f * 100.0f)
+			t->getAI()->aiMoveToPosition(&spot, CMD_FROM_AI);
+	return now < op.liftSince + BOARD_FRAMES;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::retreatLift( size_t i, const Coord3D &home, Bool begin )
+{
+	Operation &op = m_ops[i];
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::vector<Object *> transports, passengers;
+	liftedOf(op, transports, passengers);
+	if (begin)
+	{
+		// (landed: back in, home by transport)
+		if (op.lift != 3 || transports.empty() || passengers.empty())
+			return FALSE;
+		op.lift = 4;
+		op.liftSince = now;
+		boardLifted(op);
+		return TRUE;
+	}
+	if (op.lift == 4)
+	{
+		if (boardLifted(op))
+			return TRUE;
+		op.lift = 5;
+		for (Object *t : transports)
+			if (t->getContain()->getContainCount() > 0)
+				t->getAI()->aiMoveToAndEvacuate(&home, CMD_FROM_AI);
+			else
+				t->getAI()->aiMoveToPosition(&home, CMD_FROM_AI);
+		for (Object *p : passengers)
+			if (!p->getContainedBy() && p->getAI())
+				p->getAI()->aiMoveToPosition(&home, CMD_FROM_AI);
+		if (reportFrames())
+			say("%s: %s goes home by transport", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+			    m_personality->strategicStates[op.state]->name);
+		return TRUE;
+	}
+	if (op.lift == 5)
+		for (Object *t : transports)
+			if (t->getContain()->getContainCount() > 0 && t->getAI()->isIdle())
+				t->getAI()->aiMoveToAndEvacuate(&home, CMD_FROM_AI);
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updateLift( size_t i )
+{
+	Operation &op = m_ops[i];
+	const RA3AI::TacticDef &tac = m_personality->strategicStates[op.state]->tactics[op.tactic];
+	if (!op.started || op.lift >= 3 || !isAttack(tac.kind))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const char *me = TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str();
+	const char *name = m_personality->strategicStates[op.state]->name;
+	std::vector<Object *> members;
+	for (const Team &t : op.teams)
+		for (ObjectID id : t.members)
+			if (Object *o = TheGameLogic->findObjectByID(id))
+				members.push_back(o);
+	if (op.lift == 0)
+	{
+		// by transport (UseTransports): a team with transports and units that can get in, made to have them (its
+		// CreateUnits) or with no way on land to the enemy
+		op.lift = 3;
+		op.lifted.clear();
+		if (!tac.useTransports)
+			return;
+		std::vector<Object *> transports, passengers;
+		Bool made = FALSE;
+		for (const Team &t : op.teams)
+			for (ObjectID id : t.members)
+				if (Object *o = TheGameLogic->findObjectByID(id))
+					if (isTransport(o) && !o->getContainedBy())
+					{
+						transports.push_back(o);
+						made = made || createdAs(tac.teams[t.def], o) >= 0;
+					}
+		if (transports.empty())
+			return;
+		for (Object *o : members)
+		{
+			if (std::find(transports.begin(), transports.end(), o) != transports.end())
+				continue;
+			Bool fits = o->getContainedBy() && std::find(transports.begin(), transports.end(), o->getContainedBy()) != transports.end();
+			for (size_t k = 0; k < transports.size() && !fits; ++k)
+				fits = transports[k]->getContain()->isValidContainerFor(o, FALSE);
+			if (fits)
+				passengers.push_back(o);
+		}
+		if (passengers.empty() || (!made && pathExists(passengers.front()->getTemplate(), FALSE)))
+			return;
+		op.lift = 1;
+		op.liftSince = now;
+		for (Object *o : transports)
+			op.lifted.push_back(o->getID());
+		for (Object *o : passengers)
+			op.lifted.push_back(o->getID());
+		if (reportFrames())
+			say("%s: %s gets in (%d units, %d transports)", me, name, static_cast<Int>(passengers.size()),
+			    static_cast<Int>(transports.size()));
+	}
+	std::vector<Object *> transports, passengers;
+	liftedOf(op, transports, passengers);
+	const Object *target = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
+	Coord3D at = target ? *target->getPosition() : op.at;
+	at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+	if (transports.empty())
+		op.lift = 3;
+	else if (op.lift == 1)
+	{
+		if (boardLifted(op))
+			return;
+		// in (or as many as could): to the target, out there; none: on foot
+		Int inside = 0;
+		for (Object *t : transports)
+			inside += static_cast<Int>(t->getContain()->getContainCount());
+		if (inside > 0)
+		{
+			op.lift = 2;
+			op.liftSince = now;
+			for (Object *t : transports)
+			{
+				if (t->getContain()->getContainCount() > 0)
+					t->getAI()->aiMoveToAndEvacuate(&at, CMD_FROM_AI);
+				else
+					t->getAI()->aiAttackMoveToPosition(&at, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			}
+			if (reportFrames())
+				say("%s: %s goes by transport (%d inside)", me, name, inside);
+			return;
+		}
+		op.lift = 3;
+		if (reportFrames())
+			say("%s: %s: none got in", me, name);
+	}
+	else if (op.lift == 2)
+	{
+		// on the way: until they are all out (at the latest: let out where they are)
+		Bool loaded = FALSE;
+		for (Object *t : transports)
+		{
+			if (t->getContain()->getContainCount() == 0)
+				continue;
+			loaded = TRUE;
+			if (now >= op.liftSince + CARRY_FRAMES)
+				t->getAI()->aiEvacuate(FALSE, CMD_FROM_AI);
+			else if (t->getAI()->isIdle())
+				t->getAI()->aiMoveToAndEvacuate(&at, CMD_FROM_AI);
+		}
+		if (loaded && now < op.liftSince + CARRY_FRAMES)
+			return;
+		op.lift = 3;
+		if (reportFrames())
+			say("%s: %s is out of its transports", me, name);
+	}
+	// there: the tactic as for the others (not a transport still letting them out)
+	for (Object *o : members)
+		if (!isTransport(o) || o->getContain()->getContainCount() == 0)
+			orderMember(o, i, TRUE);
 }

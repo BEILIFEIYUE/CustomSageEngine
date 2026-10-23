@@ -1,0 +1,31 @@
+# The skirmish AI's transports (R8.6): on an island map (map_mp_2_feasel3: no way on land between the two start
+# positions) a Soviet computer with conscripts and a Bullfrog sends them over by transport (SovietTransportAttack: its
+# CreateUnits): they get in, it takes them to the target and lets them out there.
+# Map: -ra3skirmish map_mp_2_feasel3 (the game's data); without graphics: -headless -noFPSLimit.
+# RA3_AI_REPORT=<seconds>: the computers' report ("gets in", "goes by transport", "is out of its transports").
+
+players: 2
+observe: on
+ai: hard
+faction: Soviet Allies
+0: spawn c1 p2 SovietAntiInfantryInfantry at 2220 1220
+0: spawn c2 p2 SovietAntiInfantryInfantry at 2250 1220
+0: spawn c3 p2 SovietAntiInfantryInfantry at 2280 1220
+0: spawn c4 p2 SovietAntiInfantryInfantry at 2220 1250
+0: spawn c5 p2 SovietAntiInfantryInfantry at 2250 1250
+0: spawn bf p2 SovietAntiAirShip at 2350 1250
+every 300: report bf c1 c5
+# (an attack: ShockSpecialist_HitAndRun_Land takes them, at 60 s; in, over the sea, out near the Allied base)
+1900: expect c1 inside bf
+1900: expect bf passengers = 5
+2950: expect c1 outside
+2950: expect c5 outside
+2950: expect c1 land
+2950: expect c1 distance at 3407 4314 < 800
+# (too weak there: back in, home by transport, out at home)
+3700: expect c1 inside bf
+3700: expect bf passengers = 5
+4650: expect c1 outside
+4650: expect c1 distance at 2007 1054 < 600
+4650: expect bf passengers = 0
+4700: quit

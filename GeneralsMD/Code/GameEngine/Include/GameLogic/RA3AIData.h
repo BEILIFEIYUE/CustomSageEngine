@@ -51,7 +51,9 @@
 
 class Object;
 class Player;
+class SpecialPowerTemplate;
 class ThingTemplate;
+class WeaponTemplate;
 class UpgradeTemplate;
 
 namespace RA3AI
@@ -224,6 +226,85 @@ struct TargetDef
 };
 const char *targetKindName(Int k);
 
+/// (R8.6) how a team's units are handled while it fights (AIMicroManagerData)
+struct MicroDef
+{
+	const char *name = "";
+	Real retreatPowerAdvantage = 0.25f;		///< it retreats below this strength against the enemies round it ...
+	Real retreatMinDistanceFromBase = 900.0f;	///< ... when it is this far from home
+	Bool pullbackInjured = TRUE;			///< a unit hurt below PullbackInjuredHealthPct goes home
+	Real pullbackHealth = 0.2f;
+	Bool useSpecialPowers = TRUE;
+	Real powerDelayMin = 0.0f, powerDelayMax = 0.0f;	///< (seconds) SpecialPowerDelayMinimum, ...Maximum
+	Bool harvesterManager = FALSE;
+	Bool crush = FALSE;						///< a crusher runs over the infantry near (Crush, CrushPreference: how near)
+	Real crushPreference = 1.0f;
+	Bool enterGarrisons = FALSE;			///< infantry in a fight get into a building near (EnterGarrisonableStructureDistance)
+	Real garrisonDistance = 0.0f;
+	Bool clearGarrisons = FALSE;			///< the enemies' garrisons near are attacked
+	Bool dodgeThreats = FALSE;				///< out of where an enemy shot comes down (DodgeThreatsReactionTime*: after that long)
+	Real dodgeReaction = 0.0f;				///< (seconds)
+	Real unitIdleTime = 10.0f;				///< (seconds) MaxUnitIdleTime: a unit that moved less than ...
+	Real unitIdleDistance = 30.0f;			///< ... MaxUnitIdleDistanceChange in that time is stuck
+	Real blockedToDestroyWalls = 0.5f;		///< FractionBlockedToDestroyWalls: that much of a team stuck: it breaks the walls near
+};
+/// a micromanager, compiled once a game (nullptr: none)
+const MicroDef *microOf(const Sage::Asset *asset);
+
+/// (R8.6) how the AI uses one of a unit's abilities: its command set's LogicCommand's AISpecialPowerInfo (and, for a
+/// toggle, its states' SkirmishAiInfo: ToggleStatusSpecialAbilityUpdate)
+enum PowerUse
+{
+	PU_MOVEMENT, PU_CAPTURE, PU_UNPACK, PU_PACK, PU_AOE_ATTACK, PU_TOGGLE, PU_TIME_WARP, PU_DOMINATE, PU_DISGUISE, PU_JUMP,
+	PU_DEPLOY, PU_SPEED_BOOST, PU_DUMB_FIRE, PU_UPGRADE, PU_INSTAKILL, PU_INVULNERABILITY, PU_ATTACHED_BOMB, PU_RUSH_ATTACK,
+	PU_DISCHARGE, PU_PLAYER_AOE_ATTACK, PU_PLAYER_AOE_DEBUFF, PU_PLAYER_AOE_BUFF, PU_PLAYER_AOE_SHROUD_CLEAR,
+	PU_PLAYER_POSITION_SWAP, PU_PLAYER_POWER_MAGNETIC_SATELLITE,
+	PU_COUNT
+};
+const char *powerUseName(Int u);
+enum ToggleHint
+{
+	TH_DEFAULT, TH_ALWAYS, TH_ONE_PER_TARGET, TH_DEFENSE_PROTECT_OTHERS, TH_DEFENSE_SELF_ONLY, TH_WEAPON, TH_TRANSFORM,
+	TH_SHORT_RANGE_WEAPON, TH_IMMOBILIZE, TH_LOCKDOWN, TH_NO_HINT, TH_AOE_ATTACK, TH_LEECH_HEALTH_AND_WEAPON,
+	TH_STEALTH_OTHERS, TH_SHIELD, TH_HARPOON,
+	TH_COUNT
+};
+const char *toggleHintName(Int h);
+enum { PM_SKIRMISH_AI, PM_TACTIC, PM_MICRO_MANAGER, PM_BUILDER };
+struct ToggleStateDef
+{
+	Int hint = TH_DEFAULT;
+	const WeaponTemplate *weapon = nullptr;	///< StateWeapon's (TOGGLE_WEAPON ...)
+	Int totalValue = 0;						///< (its TotalValueGreaterThan)
+	Real hysteresis = 0.0f;					///< ToggleRangeHysteresis
+	Int otherAttackers = 1;					///< NumOtherAttackersOnTarget
+	Real leechOn = 1.7f, leechOff = 1.2f;	///< LeechHealth(De)ActivatePowerAdvantage
+	Bool dontUseIfInRange = FALSE;
+	Int location = LOCATION_WATER | LOCATION_LAND;
+	Bool onlyWithTarget = FALSE;			///< OnlyUseWhenHaveTarget
+};
+struct AbilityDef
+{
+	const SpecialPowerTemplate *power = nullptr;
+	const char *command = "";				///< (its LogicCommand's name: the report)
+	Int use = PU_COUNT;
+	Int manager = PM_MICRO_MANAGER;
+	Bool atObject = FALSE;					///< (the command's Options) at an object ...
+	Bool atPosition = FALSE;				///< ... at a place; neither: none
+	Real distance = 100.0f;
+	Real healthFraction = 0.0f;
+	KindOfMaskType include, exclude;		///< TargetObjectInclude, TargetObjectExclude
+	Real powerAdvantageAbove = -1.0f;		///< UseOnlyWhenPowerAdvantageIsAbove (-1: none)
+	Bool notWhileRetreating = FALSE;
+	const WeaponTemplate *weapon = nullptr;	///< SpecialPowerWeapon's
+	Int totalValue = 0;
+	Bool affectsFriendlies = FALSE;
+	Int location = LOCATION_WATER | LOCATION_LAND;
+	std::vector<ToggleStateDef> states;		///< a toggle's (TOGGLE): its states, the first the one it starts in
+};
+/// the abilities of a thing the AI knows how to use (its command set's), compiled once a game
+const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t);
+
 /// (R8.5) a team a tactic gets together (AITeamTemplate)
 enum TeamPriority { TP_DEFAULT, TP_DEFENSE, TP_LOW, TP_STANDARD, TP_DEFENSE_HIGH, TP_HIGH, TP_COOP, TP_SCRIPTED, TP_HOTSPOT };
 enum TeamRelease { TR_ALWAYS, TR_TO_PRIORITY, TR_NEVER };
@@ -243,9 +324,18 @@ struct TeamDef
 	Bool sortByDistance = TRUE;
 	Bool sortFromHome = FALSE;				///< DistanceSortPoint HOME_BASE (else TARGET_POINT)
 	const Sage::Asset *microManager = nullptr;
+	const MicroDef *micro = nullptr;		///< (R8.6) it, compiled
 	Int moves = MOVES_LAND | MOVES_WATER | MOVES_AMPHIBIOUS | MOVES_AIR;	///< AllowedLocomotorTypes
 	ObjectFilter filter;
 	Bool baseDefenseTeam = FALSE;
+	/// (R8.6) CreateUnits: units of a kind it has besides (made for it when there are none to take): a transport, ...
+	struct Create
+	{
+		const ThingTemplate *thing = nullptr;
+		Int minUnits = 1;
+		Int maxUnits = 1;
+	};
+	std::vector<Create> create;
 };
 
 /// (R8.5) a strategic state's tactic (AIStateTactic)

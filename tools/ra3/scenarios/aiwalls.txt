@@ -1,0 +1,144 @@
+# The skirmish AI and walls (R8.6): a Soviet computer (16 Hammer tanks given) attacks an enemy whose construction
+# yard is walled in all round (map_mp_2_feasel1, 109 Allied wall pieces 450 from it; the enemy does nothing). The walls
+# are not its targets (Red Alert 3's WALL_PIECE); its units break through them (they shoot at them by themselves: the
+# engine has no NOT_AUTOACQUIRABLE; the micromanagers' stuck units, MaxUnitIdleTime and FractionBlockedToDestroyWalls,
+# break the walls near them when they are not) and destroy the yard.
+# Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
+# RA3_AI_REPORT=<seconds>: the computer's report ("is stuck: ... breaks a wall").
+
+players: 2
+observe: on
+ai p2: hard
+faction: Soviet Allies
+0: spawn h1 p2 SovietAntiVehicleVehicleTech1 at 1600 1200
+0: spawn h2 p2 SovietAntiVehicleVehicleTech1 at 1660 1200
+0: spawn h3 p2 SovietAntiVehicleVehicleTech1 at 1720 1200
+0: spawn h4 p2 SovietAntiVehicleVehicleTech1 at 1780 1200
+0: spawn h5 p2 SovietAntiVehicleVehicleTech1 at 1600 1260
+0: spawn h6 p2 SovietAntiVehicleVehicleTech1 at 1660 1260
+0: spawn h7 p2 SovietAntiVehicleVehicleTech1 at 1720 1260
+0: spawn h8 p2 SovietAntiVehicleVehicleTech1 at 1780 1260
+0: spawn h9 p2 SovietAntiVehicleVehicleTech1 at 1600 1320
+0: spawn h10 p2 SovietAntiVehicleVehicleTech1 at 1660 1320
+0: spawn h11 p2 SovietAntiVehicleVehicleTech1 at 1720 1320
+0: spawn h12 p2 SovietAntiVehicleVehicleTech1 at 1780 1320
+0: spawn h13 p2 SovietAntiVehicleVehicleTech1 at 1600 1380
+0: spawn h14 p2 SovietAntiVehicleVehicleTech1 at 1660 1380
+0: spawn h15 p2 SovietAntiVehicleVehicleTech1 at 1720 1380
+0: spawn h16 p2 SovietAntiVehicleVehicleTech1 at 1780 1380
+0: spawn w1 p3 AlliedWallPiece at 5934 1276
+0: spawn w2 p3 AlliedWallPiece at 5933 1302
+0: spawn w3 p3 AlliedWallPiece at 5931 1328
+0: spawn w4 p3 AlliedWallPiece at 5927 1353
+0: spawn w5 p3 AlliedWallPiece at 5922 1379
+0: spawn w6 p3 AlliedWallPiece at 5915 1404
+0: spawn w7 p3 AlliedWallPiece at 5907 1429
+0: spawn w8 p3 AlliedWallPiece at 5898 1453
+0: spawn w9 p3 AlliedWallPiece at 5887 1476
+0: spawn w10 p3 AlliedWallPiece at 5875 1499
+0: spawn w11 p3 AlliedWallPiece at 5861 1521
+0: spawn w12 p3 AlliedWallPiece at 5847 1543
+0: spawn w13 p3 AlliedWallPiece at 5831 1563
+0: spawn w14 p3 AlliedWallPiece at 5813 1583
+0: spawn w15 p3 AlliedWallPiece at 5795 1601
+0: spawn w16 p3 AlliedWallPiece at 5776 1618
+0: spawn w17 p3 AlliedWallPiece at 5756 1635
+0: spawn w18 p3 AlliedWallPiece at 5735 1650
+0: spawn w19 p3 AlliedWallPiece at 5713 1664
+0: spawn w20 p3 AlliedWallPiece at 5690 1676
+0: spawn w21 p3 AlliedWallPiece at 5667 1687
+0: spawn w22 p3 AlliedWallPiece at 5643 1697
+0: spawn w23 p3 AlliedWallPiece at 5618 1706
+0: spawn w24 p3 AlliedWallPiece at 5593 1713
+0: spawn w25 p3 AlliedWallPiece at 5568 1718
+0: spawn w26 p3 AlliedWallPiece at 5542 1722
+0: spawn w27 p3 AlliedWallPiece at 5516 1725
+0: spawn w28 p3 AlliedWallPiece at 5490 1726
+0: spawn w29 p3 AlliedWallPiece at 5465 1726
+0: spawn w30 p3 AlliedWallPiece at 5439 1724
+0: spawn w31 p3 AlliedWallPiece at 5413 1720
+0: spawn w32 p3 AlliedWallPiece at 5387 1716
+0: spawn w33 p3 AlliedWallPiece at 5362 1709
+0: spawn w34 p3 AlliedWallPiece at 5338 1702
+0: spawn w35 p3 AlliedWallPiece at 5313 1692
+0: spawn w36 p3 AlliedWallPiece at 5290 1682
+0: spawn w37 p3 AlliedWallPiece at 5267 1670
+0: spawn w38 p3 AlliedWallPiece at 5244 1657
+0: spawn w39 p3 AlliedWallPiece at 5223 1642
+0: spawn w40 p3 AlliedWallPiece at 5202 1627
+0: spawn w41 p3 AlliedWallPiece at 5182 1610
+0: spawn w42 p3 AlliedWallPiece at 5164 1592
+0: spawn w43 p3 AlliedWallPiece at 5146 1573
+0: spawn w44 p3 AlliedWallPiece at 5129 1553
+0: spawn w45 p3 AlliedWallPiece at 5114 1532
+0: spawn w46 p3 AlliedWallPiece at 5100 1510
+0: spawn w47 p3 AlliedWallPiece at 5087 1488
+0: spawn w48 p3 AlliedWallPiece at 5075 1465
+0: spawn w49 p3 AlliedWallPiece at 5065 1441
+0: spawn w50 p3 AlliedWallPiece at 5056 1416
+0: spawn w51 p3 AlliedWallPiece at 5049 1391
+0: spawn w52 p3 AlliedWallPiece at 5043 1366
+0: spawn w53 p3 AlliedWallPiece at 5039 1341
+0: spawn w54 p3 AlliedWallPiece at 5036 1315
+0: spawn w55 p3 AlliedWallPiece at 5034 1289
+0: spawn w56 p3 AlliedWallPiece at 5034 1263
+0: spawn w57 p3 AlliedWallPiece at 5036 1237
+0: spawn w58 p3 AlliedWallPiece at 5039 1211
+0: spawn w59 p3 AlliedWallPiece at 5043 1186
+0: spawn w60 p3 AlliedWallPiece at 5049 1161
+0: spawn w61 p3 AlliedWallPiece at 5056 1136
+0: spawn w62 p3 AlliedWallPiece at 5065 1111
+0: spawn w63 p3 AlliedWallPiece at 5075 1087
+0: spawn w64 p3 AlliedWallPiece at 5087 1064
+0: spawn w65 p3 AlliedWallPiece at 5100 1042
+0: spawn w66 p3 AlliedWallPiece at 5114 1020
+0: spawn w67 p3 AlliedWallPiece at 5129 999
+0: spawn w68 p3 AlliedWallPiece at 5146 979
+0: spawn w69 p3 AlliedWallPiece at 5164 960
+0: spawn w70 p3 AlliedWallPiece at 5182 942
+0: spawn w71 p3 AlliedWallPiece at 5202 925
+0: spawn w72 p3 AlliedWallPiece at 5223 910
+0: spawn w73 p3 AlliedWallPiece at 5244 895
+0: spawn w74 p3 AlliedWallPiece at 5267 882
+0: spawn w75 p3 AlliedWallPiece at 5290 870
+0: spawn w76 p3 AlliedWallPiece at 5313 860
+0: spawn w77 p3 AlliedWallPiece at 5338 850
+0: spawn w78 p3 AlliedWallPiece at 5362 843
+0: spawn w79 p3 AlliedWallPiece at 5387 836
+0: spawn w80 p3 AlliedWallPiece at 5413 832
+0: spawn w81 p3 AlliedWallPiece at 5439 828
+0: spawn w82 p3 AlliedWallPiece at 5465 826
+0: spawn w83 p3 AlliedWallPiece at 5490 826
+0: spawn w84 p3 AlliedWallPiece at 5516 827
+0: spawn w85 p3 AlliedWallPiece at 5542 830
+0: spawn w86 p3 AlliedWallPiece at 5568 834
+0: spawn w87 p3 AlliedWallPiece at 5593 839
+0: spawn w88 p3 AlliedWallPiece at 5618 846
+0: spawn w89 p3 AlliedWallPiece at 5643 855
+0: spawn w90 p3 AlliedWallPiece at 5667 865
+0: spawn w91 p3 AlliedWallPiece at 5690 876
+0: spawn w92 p3 AlliedWallPiece at 5713 888
+0: spawn w93 p3 AlliedWallPiece at 5735 902
+0: spawn w94 p3 AlliedWallPiece at 5756 917
+0: spawn w95 p3 AlliedWallPiece at 5776 934
+0: spawn w96 p3 AlliedWallPiece at 5795 951
+0: spawn w97 p3 AlliedWallPiece at 5813 969
+0: spawn w98 p3 AlliedWallPiece at 5831 989
+0: spawn w99 p3 AlliedWallPiece at 5847 1009
+0: spawn w100 p3 AlliedWallPiece at 5861 1031
+0: spawn w101 p3 AlliedWallPiece at 5875 1053
+0: spawn w102 p3 AlliedWallPiece at 5887 1076
+0: spawn w103 p3 AlliedWallPiece at 5898 1099
+0: spawn w104 p3 AlliedWallPiece at 5907 1123
+0: spawn w105 p3 AlliedWallPiece at 5915 1148
+0: spawn w106 p3 AlliedWallPiece at 5922 1173
+0: spawn w107 p3 AlliedWallPiece at 5927 1199
+0: spawn w108 p3 AlliedWallPiece at 5931 1224
+0: spawn w109 p3 AlliedWallPiece at 5933 1250
+0: find yd AlliedConstructionYard at 5484 1276
+every 1200: report h1 yd
+6000: expect yd alive
+6000: expect objects AlliedWallPiece = 109
+10800: expect yd dead
+10800: expect objects AlliedWallPiece < 109
+10800: quit

@@ -263,6 +263,9 @@ public:
 	virtual Bool projectileHandleCollision(Object *other) = 0;
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) = 0; ///< Number of frames till missile diverts to countermeasures.
 	virtual void projectileNowJammed() = 0;
+	/// OpenCNC (Red Alert 3, R8.6): where it comes down (a dumb projectile's flight end, a missile's target place: what
+	/// the skirmish AI's units get out of the way of); FALSE: not known, or it follows a unit
+	virtual Bool projectileGetImpactPosition( Coord3D *pos ) const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------
