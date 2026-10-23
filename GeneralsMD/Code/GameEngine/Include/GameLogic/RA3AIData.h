@@ -52,6 +52,7 @@
 class Object;
 class Player;
 class ThingTemplate;
+class UpgradeTemplate;
 
 namespace RA3AI
 {
@@ -159,6 +160,36 @@ struct Heuristic
 /// the heuristics of a choice list (a state's Heuristic, an opening's)
 std::vector<Heuristic> heuristicsOf(const std::vector<Sage::XmlView> &items);
 
+/// the engine's upgrade of an UpgradeTemplate the data names (its instance id: RA3_<name>); nullptr: not in the game
+const UpgradeTemplate *upgradeOf(UnsignedInt instanceId);
+
+/// how a build state's entry decides whether to build (AIBuildHeuristics)
+enum BuildHeuristic
+{
+	B_CONSTANT, B_BEST_UNIT_EXPECTED, B_BEST_UNIT_ACTUAL, B_BEST_UNIT_WEIGHTED, B_FEWEST_UNIT, B_RANDOM_UNIT,
+	B_WORST_UNIT, B_NEEDED_UNIT, B_FACTORY, B_TECH, B_POWER, B_REFINERY, B_HARVESTER, B_UNIQUE, B_UPGRADE,
+	B_UPGRADE_TECH, B_BUILD_TEST, B_UPGRADE_TEST,
+	B_COUNT
+};
+const char *buildHeuristicName(Int h);
+
+/// a build state's entry: what (an object or an upgrade), how it is chosen, when
+struct BuildEntry
+{
+	const ThingTemplate *build = nullptr;
+	const UpgradeTemplate *upgrade = nullptr;
+	Int heuristic = B_CONSTANT;
+	Real percentLow = 0.0f, percentHigh = 0.0f;			///< RANDOM_UNIT: its part of 0..100
+	Real expectedWeight = 0.4f, actualWeight = 0.6f;	///< BEST_UNIT_WEIGHTED
+	Int sampleSize = 10000;
+	Real minTime = 0.0f;								///< not before (seconds since the AI began)
+	Real forceTime = 99999.0f;							///< built after it whatever the heuristic says
+	ObjectFilter blockNear;								///< not while such a thing is near the factory ...
+	Real blockDistance = 150.0f;						///< ... this near
+	Real countModifier = 1.0f;							///< FEWEST_UNIT
+	Real score = 0.0f;									///< CONSTANT
+};
+
 /// a state (budget, build or strategic): when it is on
 struct StateDef
 {
@@ -167,6 +198,18 @@ struct StateDef
 	const char *name = "";
 	std::vector<Heuristic> heuristics;
 	Real share[ACCOUNT_COUNT] = {};			///< a budget state's: the accounts' shares of the income
+	std::vector<BuildEntry> entries;		///< a build state's
+};
+
+/// an opening's order (SkirmishOpeningMoveOrder): not before its time; then builds something, puts money into an account
+struct OpeningOrder
+{
+	Real time = 0.0f;						///< seconds since the AI began
+	const ThingTemplate *build = nullptr;
+	const UpgradeTemplate *upgrade = nullptr;	///< (Build names an upgrade: researched)
+	AsciiString buildName;					///< (what the data names, found or not)
+	Int account = ACCOUNT_SLUSH_FUND;
+	UnsignedInt deposit = 0;
 };
 
 /// an opening: the orders (SkirmishOpeningMove), when it may be chosen and how likely
@@ -176,6 +219,7 @@ struct Opening
 	const char *name = "";
 	Real weight = 1.0f;
 	std::vector<Heuristic> heuristics;
+	std::vector<OpeningOrder> orders;
 };
 
 /// a personality as it is played at a difficulty
@@ -206,6 +250,23 @@ struct Personality
 	Bool repairBuildings = FALSE;
 	ObjectFilter countAsStructure;			///< CountAsStructureForBuildPurposesFilter
 };
+
+/// a side's things the AI asks for by their part (ArmyDefinition)
+struct Army
+{
+	const ThingTemplate *mcv = nullptr;
+	const ThingTemplate *gatherer = nullptr;
+	const ThingTemplate *expander = nullptr;
+	const ThingTemplate *energyProducer = nullptr;
+	const ThingTemplate *primaryCollector = nullptr;	///< what it needs to have an income
+	const ThingTemplate *primaryThingToBuild = nullptr;	///< what it builds to get one again
+	const ThingTemplate *vehicleRepair = nullptr;
+	const ThingTemplate *navalRepair = nullptr;
+	const ThingTemplate *aircraftRepair = nullptr;
+	const ThingTemplate *wall = nullptr;
+};
+/// a side's ("Allies", ...); nullptr: none
+const Army *army(const char *side);
 
 /// a personality for a difficulty (compiled once a game; nullptr: no such personality)
 const Personality *personality(const Sage::Asset *asset, Int difficulty);

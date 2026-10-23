@@ -27,6 +27,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
 #include "GameLogic/Object.h"
 
 #include <algorithm>
@@ -211,8 +212,10 @@ namespace
 struct Compiled
 {
 	std::map<UnsignedInt, const ThingTemplate *> things;
+	std::map<UnsignedInt, const UpgradeTemplate *> upgrades;
 	std::map<const Sage::Asset *, std::unique_ptr<StateDef>> states;
 	std::map<std::pair<const Sage::Asset *, Int>, std::unique_ptr<Personality>> personalities;
+	std::map<std::string, std::unique_ptr<Army>> armies;
 };
 Compiled &compiled()
 {
@@ -253,6 +256,34 @@ const ThingTemplate *thingOf(UnsignedInt instanceId)
 	const ThingTemplate *t = a ? TheThingFactory->findTemplate(AsciiString(a->instanceName()), FALSE) : nullptr;
 	c.things[instanceId] = t;
 	return t;
+}
+
+const UpgradeTemplate *upgradeOf(UnsignedInt instanceId)
+{
+	if (!instanceId || !TheSageAssetManager || !TheUpgradeCenter)
+		return nullptr;
+	Compiled &c = compiled();
+	auto it = c.upgrades.find(instanceId);
+	if (it != c.upgrades.end())
+		return it->second;
+	const Sage::Asset *a = TheSageAssetManager->find(Sage::hash("UpgradeTemplate"), instanceId);
+	AsciiString name;
+	if (a)
+		name.format("RA3_%s", a->instanceName());
+	const UpgradeTemplate *u = a ? TheUpgradeCenter->findUpgrade(name) : nullptr;
+	c.upgrades[instanceId] = u;
+	return u;
+}
+
+const char *buildHeuristicName(Int h)
+{
+	static const char *const NAMES[] = {
+		"CONSTANT", "BEST_UNIT_EXPECTED", "BEST_UNIT_ACTUAL", "BEST_UNIT_WEIGHTED", "FEWEST_UNIT", "RANDOM_UNIT",
+		"WORST_UNIT", "NEEDED_UNIT", "FACTORY", "TECH", "POWER", "REFINERY", "HARVESTER", "UNIQUE", "UPGRADE",
+		"UPGRADE_TECH", "BUILD_TEST", "UPGRADE_TEST",
+	};
+	static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == B_COUNT, "a name for each build heuristic");
+	return h >= 0 && h < B_COUNT ? NAMES[h] : "?";
 }
 
 void ObjectFilter::compile(const Sage::XmlView &filter)
@@ -385,6 +416,32 @@ const StateDef *stateOf(const Sage::Asset *asset)
 		if (account >= 0 && account < ACCOUNT_COUNT)
 			s->share[account] = share.real("Percent");
 	}
+	for (const Sage::XmlView &e : v.list("BuildEntry"))
+	{
+		BuildEntry b;
+		b.build = thingOf(e.id("Build"));
+		b.upgrade = upgradeOf(e.id("Upgrade"));
+		// (the data's numbering is the names' order: the layout has them)
+		const char *h = e.enumName("Heuristic");
+		b.heuristic = B_COUNT;
+		for (Int k = 0; k < B_COUNT; ++k)
+			if (strcmp(h, buildHeuristicName(k)) == 0)
+				b.heuristic = k;
+		b.percentLow = e.real("PercentLow");
+		b.percentHigh = e.real("PercentHigh");
+		b.expectedWeight = e.real("ExpectedEfficiencyWeight", 0.4f);
+		b.actualWeight = e.real("ActualEfficiencyWeight", 0.6f);
+		b.sampleSize = e.integer("SampleSizeForFullWeight", 10000);
+		b.minTime = e.real("MinTime");
+		b.forceTime = e.real("ForceTime", 99999.0f);
+		b.blockNear.compile(e.child("BlockIfThingNearFactory"));
+		b.blockDistance = e.real("BlockIfThingNearFactoryDistance", 150.0f);
+		b.countModifier = e.real("CountModifier", 1.0f);
+		b.score = e.real("Score");
+		// (an entry for something the game has not got: left out)
+		if ((b.build || b.upgrade) && b.heuristic < B_COUNT)
+			s->entries.push_back(b);
+	}
 	const StateDef *out = s.get();
 	c.states[asset] = std::move(s);
 	return out;
@@ -437,6 +494,23 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 		op.name = op.move.asset()->instanceName();
 		op.weight = o.real("Weight", 1.0f);
 		op.heuristics = heuristicsOf(o.list("Heuristic"));
+		for (const Sage::XmlView &order : op.move.list("Order"))
+		{
+			OpeningOrder oo;
+			oo.time = order.real("Time");
+			oo.buildName = order.string("Build").c_str();
+			if (!oo.buildName.isEmpty() && TheThingFactory)
+				oo.build = TheThingFactory->findTemplate(oo.buildName, FALSE);
+			if (!oo.buildName.isEmpty() && !oo.build && TheUpgradeCenter)
+			{
+				AsciiString up;
+				up.format("RA3_%s", oo.buildName.str());
+				oo.upgrade = TheUpgradeCenter->findUpgrade(up);
+			}
+			oo.account = order.integer("Account", ACCOUNT_SLUSH_FUND);
+			oo.deposit = static_cast<UnsignedInt>(order.integer("Deposit"));
+			op.orders.push_back(oo);
+		}
 		p->openings.push_back(op);
 	}
 	// (lists the personality inherits come first: the last one for the difficulty is its own)
@@ -506,10 +580,43 @@ const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side
 	return asset;
 }
 
+const Army *army(const char *side)
+{
+	Compiled &c = compiled();
+	const std::string key = side ? side : "";
+	auto it = c.armies.find(key);
+	if (it != c.armies.end())
+		return it->second.get();
+	std::unique_ptr<Army> a;
+	const std::string want = "PlayerTemplate:" + key;
+	for (const Sage::XmlView &v : all("ArmyDefinition"))
+	{
+		if (_stricmp(v.string("Side").c_str(), want.c_str()) != 0)
+			continue;
+		a.reset(new Army);
+		a->mcv = thingOf(v.id("MCVTemplate"));
+		a->gatherer = thingOf(v.id("GathererTemplate"));
+		a->expander = thingOf(v.id("ExpanderTemplate"));
+		a->energyProducer = thingOf(v.id("EnergyProducer"));
+		a->primaryCollector = thingOf(v.id("PrimaryResourceNodeCollector"));
+		a->primaryThingToBuild = thingOf(v.id("PrimaryResourceThingToBuild"));
+		a->vehicleRepair = thingOf(v.id("VehicleRepairFacility"));
+		a->navalRepair = thingOf(v.id("NavalRepairFacility"));
+		a->aircraftRepair = thingOf(v.id("AircraftRepairFacility"));
+		a->wall = thingOf(v.id("WallPiece"));
+		break;
+	}
+	const Army *out = a.get();
+	c.armies[key] = std::move(a);
+	return out;
+}
+
 void resetData()
 {
 	Compiled &c = compiled();
+	c.armies.clear();
 	c.things.clear();
+	c.upgrades.clear();
 	c.states.clear();
 	c.personalities.clear();
 }

@@ -29,12 +29,14 @@
 // Only a slot with them makes one (a test scenario's computer players, a game recorded before R8 keep the engine's
 // AI: with Red Alert 3's factions it does nothing).
 //
-// What it does (R8.2: the skeleton; the managers' actions come in R8.3 ...):
+// What it does (R8.2: the skeleton; R8.3: the opening, the base (RA3AIBase.cpp); the other managers come in R8.4 ...):
 //   - the opening: chosen at the start among the personality's (their heuristics, weights);
 //   - the states: budget (the best scoring one: how the income is split), build and strategic (every one that scores
 //     above 0 is on). A state scores the product of its heuristics' values (heuristics: RA3AIData.h);
 //   - the bank: its money split into accounts (RA3AI::Account) as the budget says; the resource cheat (the income of
-//     its harvesters multiplied, Player::getRA3IncomeMultiplier).
+//     its harvesters multiplied, Player::getRA3IncomeMultiplier);
+//   - the opening's orders, then the build manager (the base's entries of the build states that are on), and where its
+//     buildings go, where its nanocores unpack.
 //
 // RA3_AI_REPORT=<seconds>: every so often each one writes what it is doing to stderr ("[ra3ai] ..."); it is read only.
 // ---------------------------------------------------------------------------
@@ -53,6 +55,14 @@ class Waypoint;
 #include "GameLogic/RA3AIData.h"
 
 #include <vector>
+
+namespace RA3AI
+{
+/// RA3_AI_REPORT=<seconds>: the report's interval in logic frames (0: no reports)
+UnsignedInt reportFrames();
+/// a line of the report ("[ra3ai] t=<frame> ..." on stderr)
+void say(const char *fmt, ...);
+}
 
 class RA3AIPlayer : public AIPlayer
 {
@@ -117,6 +127,32 @@ private:
 	Bool pathExists( const ThingTemplate *tester, Bool water );
 	void report();
 
+	// the base (RA3AIBase.cpp, R8.3)
+	void updateOpening();
+	void updateBuilding();
+	void updatePlacement();
+	/// what an entry asks for now (0: nothing; more: more urgent)
+	Real structureNeed( const RA3AI::BuildEntry &e, Real seconds );
+	/// starts making it (a construction yard's building, or a unit, a nanocore, at a factory), paid from that account
+	/// (any: from all, as the base's buildings are); FALSE: it cannot now (no builder free, no money)
+	Bool startBuild( const ThingTemplate *t, Int account, Bool any );
+	Bool startResearch( const UpgradeTemplate *u, Int account, Bool any );
+	/// what the accounts let it spend, and paying
+	Real affordable( Int account, Bool any ) const;
+	void spend( Real cost, Int account, Bool any );
+	/// how many of it it has, or is building (a nanocore counts as its building)
+	Int countHave( const ThingTemplate *t ) const;
+	/// where to put it down (a building built at a yard: whyNotHere; a nanocore's building: where it may stand, turned
+	/// any way); not near 'avoid' (where a nanocore could not unpack)
+	Bool findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
+	                const Coord3D *avoid = nullptr );
+	Bool findRefineryPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
+	                        const Coord3D *avoid = nullptr );
+	Bool placeAllowed( const ThingTemplate *t, const Object *builder, Bool atYard, const Coord3D &pos, Real angle ) const;
+	/// the base's middle (its first construction yard; else its first structure); FALSE: none
+	Bool baseCenter( Coord3D &pos, const Object **yard = nullptr ) const;
+	Real aiSeconds() const;
+
 	// the choices (saved)
 	Int m_level;						///< RA3AI::Difficulty; -1 passive
 	AsciiString m_personalityName;		///< the AIPersonalityDefinition chosen ("": not yet)
@@ -130,6 +166,26 @@ private:
 	// the bank (saved)
 	Real m_account[RA3AI::ACCOUNT_COUNT];
 
+	// the base (saved)
+	UnsignedInt m_openingWait;			///< when its next order became due (0: not yet)
+	UnsignedInt m_nextBuild;			///< when the build manager looks next
+	UnsignedInt m_lastStructure;		///< when it last began a building
+	struct EggOrder
+	{
+		ObjectID egg;
+		Coord3D at;
+		UnsignedInt frame;
+	};
+	std::vector<EggOrder> m_eggs;		///< nanocores (and the like) told where to unpack
+	struct Waiting
+	{
+		const ThingTemplate *what;		///< a building at a yard, built, that it could not put down ...
+		UnsignedInt since;				///< ... since then
+	};
+	std::vector<Waiting> m_waiting;		///< (not saved: begins again)
+	AsciiString m_why;					///< (the report) why startBuild could not
+	mutable Int m_placeCodes[8];		///< (the report) why placeAllowed said no (LegalBuildCode), while finding a place
+
 	// the states (saved)
 	Int m_budget;						///< in the personality's budget states (-1: none)
 	std::vector<Bool> m_buildOn;		///< by the personality's build states
@@ -138,6 +194,7 @@ private:
 
 	// (not saved: found again)
 	const RA3AI::Personality *m_personality;
+	const RA3AI::Army *m_army;			///< its side's (ArmyDefinition)
 	std::vector<Seen> m_seen;
 	std::vector<Coord3D> m_structures;	///< its structures' positions
 	UnsignedInt m_seenFrame;

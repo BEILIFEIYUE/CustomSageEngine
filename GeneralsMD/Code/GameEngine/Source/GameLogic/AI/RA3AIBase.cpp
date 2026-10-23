@@ -1,0 +1,926 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3AIBase.cpp -- OpenCNC (R8.3): Red Alert 3's skirmish AI, its base: the opening, the buildings its build states
+// ask for, where they go.
+//
+//   - The opening (SkirmishOpeningMove): its orders one after the other; an order waits for its time (since the AI
+//     began), then builds (waits until something can build it, paid from all accounts) and puts money into an account
+//     (from the slush fund). An order that cannot be carried out for a minute is passed over. After the last the
+//     opening is done (OpeningMoveHeuristic).
+//   - Then the build manager, every second: of the entries of the build states that are on, the ones for the base
+//     (POWER, REFINERY, HARVESTER, FACTORY, TECH, UNIQUE, UPGRADE, UPGRADE_TECH) say how much they want their thing (0:
+//     not now); the one that wants it most (times its state's score) is begun when something can build it and the
+//     money is there. MinTime: not before; ForceTime: from then on whatever the heuristic says. The units' entries come
+//     in R8.4.
+//   - Where: a building built at a construction yard (Allies, Soviets; the crane too), once built, is put down on rings
+//     round the base's middle, the first place the yard allows (its build radius, free ground) that keeps clear of the
+//     other buildings (a gap: BaseCompactness) and of the doors of the yards and factories; starting towards the map's
+//     middle. A refinery: by the nearest ore mine no one has a refinery at (RefineryPlacement*). A nanocore (and an
+//     MCV, a Sputnik: what unpacks into a building) is told to unpack at such a place (where its building may stand);
+//     told again when it stands idle, not unpacked.
+// ---------------------------------------------------------------------------
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameLogic/RA3AIPlayer.h"
+
+#include "Common/BuildAssistant.h"
+#include "Common/Energy.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/SpecialPower.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
+#include "GameClient/ControlBar.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+
+using RA3AI::reportFrames;
+using RA3AI::say;
+
+namespace
+{
+
+const UnsignedInt BUILD_FRAMES = LOGICFRAMES_PER_SECOND;			///< how often the build manager looks
+const UnsignedInt ORDER_PATIENCE = LOGICFRAMES_PER_SECOND * 60;		///< an opening order waits this long at most
+const UnsignedInt PLACE_PATIENCE = LOGICFRAMES_PER_SECOND * 20;		///< a built building that finds no place: cancelled
+const UnsignedInt EGG_RETRY = LOGICFRAMES_PER_SECOND * 3;			///< a nanocore idle that long after its order: again
+
+/// what a nanocore (an MCV, a Sputnik: a unit that unpacks into a building) becomes, and the power that does it
+struct Unpacks
+{
+	const ThingTemplate *building = nullptr;
+	const SpecialPowerTemplate *power = nullptr;
+};
+
+const Unpacks &unpacksOf(const ThingTemplate *t)
+{
+	static std::map<const ThingTemplate *, Unpacks> cache;
+	static const Unpacks none;
+	if (!t)
+		return none;
+	auto it = cache.find(t);
+	if (it != cache.end())
+		return it->second;
+	Unpacks u;
+	if (!t->isKindOf(KINDOF_STRUCTURE))
+	{
+		const ModuleInfo &mi = t->getBehaviorModuleInfo();
+		for (Int i = 0; i < mi.getCount() && !u.building; ++i)
+		{
+			const RA3SpecialAbilityUpdateModuleData *d = dynamic_cast<const RA3SpecialAbilityUpdateModuleData *>(mi.getNthData(i));
+			if (d && !d->m_replaceWith.empty() && d->m_specialPowerTemplate)
+			{
+				const ThingTemplate *b = TheThingFactory->findTemplate(d->m_replaceWith.front(), FALSE);
+				if (b && b->isKindOf(KINDOF_STRUCTURE))
+				{
+					u.building = b;
+					u.power = d->m_specialPowerTemplate;
+				}
+			}
+		}
+	}
+	return cache[t] = u;
+}
+
+/// the radius a building keeps round it (its footprint's larger half side)
+Real radiusOf(const ThingTemplate *t)
+{
+	const GeometryInfo &g = t->getTemplateGeometryInfo();
+	return g.getMajorRadius() > g.getMinorRadius() ? g.getMajorRadius() : g.getMinorRadius();
+}
+
+Real radiusOf(const Object *o)
+{
+	return radiusOf(o->getTemplate());
+}
+
+Real distance2(const Coord3D &a, const Coord3D &b)
+{
+	const Real dx = a.x - b.x, dy = a.y - b.y;
+	return dx * dx + dy * dy;
+}
+
+/// it has a button for the upgrade (its command set: Object::canProduceUpgrade, without one it would fail)
+Bool canResearch(Object *o, const UpgradeTemplate *u)
+{
+	if (!o->getProductionUpdateInterface() || !TheControlBar || !TheControlBar->findCommandSet(o->getCommandSetString()))
+		return FALSE;
+	return o->canProduceUpgrade(u);
+}
+
+/// it is carrying out a special power (a nanocore on its way to unpack, unpacking)
+Bool usingPower(Object *o)
+{
+	for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
+		if (SpecialPowerUpdateInterface *sp = (*m)->getSpecialPowerUpdateInterface())
+			if (sp->isActive())
+				return TRUE;
+	return FALSE;
+}
+
+/// its command set has a button that makes it (a factory's unit, a construction yard's building or nanocore)
+Bool hasButtonFor(const Object *o, const ThingTemplate *t)
+{
+	const CommandSet *set = TheControlBar ? TheControlBar->findCommandSet(o->getCommandSetString()) : nullptr;
+	if (!set)
+		return FALSE;
+	for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
+	{
+		const CommandButton *b = set->getCommandButton(i);
+		if (b && (b->getCommandType() == GUI_COMMAND_UNIT_BUILD || b->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT) &&
+		    b->getThingTemplate() && b->getThingTemplate()->isEquivalentTo(t))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// the things the base's buildings are of (a thing and the one it is the same as count as one)
+Bool same(const ThingTemplate *a, const ThingTemplate *b)
+{
+	return a && b && (a == b || a->isEquivalentTo(b) || b->isEquivalentTo(a));
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::aiSeconds() const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return now > m_startFrame ? static_cast<Real>(now - m_startFrame) / LOGICFRAMES_PER_SECOND : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
+{
+	const Object *first = nullptr;
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8)
+			continue;
+		if (RA3ConstructionQueue::of(s.obj) && s.obj->isKindOf(KINDOF_STRUCTURE))
+		{
+			pos = *s.obj->getPosition();
+			if (yard)
+				*yard = s.obj;
+			return TRUE;
+		}
+		if (!first && s.obj->isKindOf(KINDOF_STRUCTURE))
+			first = s.obj;
+	}
+	if (yard)
+		*yard = nullptr;
+	if (!first)
+		return FALSE;
+	pos = *first->getPosition();
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::affordable( Int account, Bool any ) const
+{
+	if (any)
+	{
+		Real sum = 0.0f;
+		for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+			sum += m_account[a];
+		return sum;
+	}
+	Real sum = m_account[RA3AI::ACCOUNT_SLUSH_FUND];
+	if (account >= 0 && account < RA3AI::ACCOUNT_COUNT && account != RA3AI::ACCOUNT_SLUSH_FUND)
+		sum += m_account[account];
+	return sum;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::spend( Real cost, Int account, Bool any )
+{
+	// from its own account, then the slush fund, then (any) the others in their order
+	auto take = [&](Int a)
+	{
+		const Real t = cost < m_account[a] ? cost : m_account[a];
+		m_account[a] -= t;
+		cost -= t;
+	};
+	if (account >= 0 && account < RA3AI::ACCOUNT_COUNT)
+		take(account);
+	if (cost > 0.0f)
+		take(RA3AI::ACCOUNT_SLUSH_FUND);
+	for (Int a = 0; any && cost > 0.0f && a < RA3AI::ACCOUNT_COUNT; ++a)
+		take(a);
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3AIPlayer::countHave( const ThingTemplate *t ) const
+{
+	// (a nanocore: what it becomes counts too, and the other way round)
+	const ThingTemplate *building = unpacksOf(t).building ? unpacksOf(t).building : t;
+	Int n = 0;
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8)
+			continue;
+		const ThingTemplate *ot = s.obj->getTemplate();
+		if (same(ot, t) || same(ot, building) || same(unpacksOf(ot).building, building))
+			++n;
+		if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj))
+			for (Int q = 0; q < cq->queueCount(); ++q)
+				if (same(cq->queueWhat(q), t) || same(cq->queueWhat(q), building))
+					++n;
+		if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
+			if (!RA3ConstructionQueue::of(s.obj) || unpacksOf(t).building || !t->isKindOf(KINDOF_STRUCTURE))
+				n += static_cast<Int>(pu->countUnitTypeInQueue(t));
+	}
+	return n;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
+{
+	m_why.clear();
+	if (!t)
+		return FALSE;
+	const Real cost = static_cast<Real>(t->calcCostToBuild(m_player));
+	if (cost > affordable(account, any) + 0.5f || cost > static_cast<Real>(m_player->getMoney()->countMoney()))
+	{
+		m_why.format("costs %.0f, %.0f to spend", cost, affordable(account, any));
+		return FALSE;
+	}
+	// (the report: why each one that could build it does not)
+	auto note = [this](const Object *o, const char *why)
+	{
+		if (m_why.getLength() > 240)
+			return;
+		AsciiString line;
+		line.format("%s%s: %s", m_why.isEmpty() ? "" : "; ", o->getTemplate()->getName().str(), why);
+		m_why.concat(line);
+	};
+	// a building a construction yard (or crane) builds, then puts down: only there (its button, a DOZER_CONSTRUCT, is one
+	// the yard's ProductionUpdate would take for a unit's)
+	if (RA3Buildability::dataOf(t))
+	{
+		for (const Seen &s : m_seen)
+		{
+			if (s.relation != 8)
+				continue;
+			RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj);
+			if (!cq || s.obj->isEffectivelyDead() || s.obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				continue;
+			if (const char *why = cq->whyNot(t))
+			{
+				note(s.obj, why);
+				continue;
+			}
+			if (const char *why = cq->start(t))
+			{
+				note(s.obj, why);
+				continue;
+			}
+			spend(cost, account, any);
+			return TRUE;
+		}
+		if (m_why.isEmpty())
+			m_why = "no construction yard";
+		return FALSE;
+	}
+	// a unit (a nanocore too): a factory with its button, an idle one
+	static const char *const CAN[] = {"ok", "no command or prerequisite", "no money", "factory disabled", "queue full",
+	                                  "no parking place", "as many as allowed"};
+	Object *best = nullptr;
+	UnsignedInt bestQueue = 0;
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8)
+			continue;
+		ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface();
+		if (!pu || s.obj->isEffectivelyDead() || s.obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !hasButtonFor(s.obj, t))
+			continue;
+		const CanMakeType can = TheBuildAssistant->canMakeUnit(s.obj, t);
+		if (can != CANMAKE_OK)
+		{
+			note(s.obj, static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot");
+			continue;
+		}
+		const UnsignedInt queued = pu->getProductionCount();
+		if (!best || queued < bestQueue)
+		{
+			best = s.obj;
+			bestQueue = queued;
+		}
+	}
+	if (!best)
+	{
+		if (m_why.isEmpty())
+			m_why = "nothing makes it";
+		return FALSE;
+	}
+	if (bestQueue > 0)
+	{
+		note(best, "busy");
+		return FALSE;
+	}
+	ProductionUpdateInterface *pu = best->getProductionUpdateInterface();
+	if (!pu->queueCreateUnit(t, pu->requestUniqueUnitID()))
+	{
+		note(best, "would not queue it");
+		return FALSE;
+	}
+	spend(cost, account, any);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::startResearch( const UpgradeTemplate *u, Int account, Bool any )
+{
+	m_why.clear();
+	if (!u)
+		return FALSE;
+	const Real cost = static_cast<Real>(u->calcCostToBuild(m_player));
+	if (cost > affordable(account, any) + 0.5f || cost > static_cast<Real>(m_player->getMoney()->countMoney()))
+	{
+		m_why.format("costs %.0f, %.0f to spend", cost, affordable(account, any));
+		return FALSE;
+	}
+	m_why = "nothing free researches it";
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8)
+			continue;
+		Object *o = s.obj;
+		ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+		if (!pu || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !canResearch(o, u))
+			continue;
+		if (u->getUpgradeType() != UPGRADE_TYPE_PLAYER && o->hasUpgrade(u))
+			continue;
+		const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
+		if ((cq && cq->mainBusy()) || pu->getProductionCount() > 0)
+			continue;
+		if (!pu->queueUpgrade(u))
+			continue;
+		spend(cost, account, any);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updateOpening()
+{
+	const RA3AI::Opening &op = m_personality->openings[m_opening];
+	const UnsignedInt now = TheGameLogic->getFrame();
+	while (!m_openingDone && m_openingStep < static_cast<Int>(op.orders.size()))
+	{
+		const RA3AI::OpeningOrder &o = op.orders[m_openingStep];
+		if (aiSeconds() < o.time)
+			return;
+		if (!m_openingWait)
+			m_openingWait = now;
+		Bool done = TRUE;
+		if (o.upgrade)
+		{
+			done = startResearch(o.upgrade, RA3AI::ACCOUNT_SLUSH_FUND, TRUE);
+			if (done && reportFrames())
+				say("%s: opening: researches %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+				    o.buildName.str());
+		}
+		else if (!o.buildName.isEmpty())
+		{
+			if (!o.build)
+				say("%s: opening %s: %s is not in the game", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+				    op.name, o.buildName.str());
+			else
+			{
+				done = startBuild(o.build, RA3AI::ACCOUNT_SLUSH_FUND, TRUE);
+				if (done && reportFrames())
+					say("%s: opening: builds %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+					    o.buildName.str());
+			}
+		}
+		if (!done)
+		{
+			if (now < m_openingWait + ORDER_PATIENCE)
+				return;
+			if (reportFrames())
+				say("%s: opening %s: %s passed over (nothing could build it for a minute: %s)",
+				    TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), op.name, o.buildName.str(), m_why.str());
+		}
+		if (o.deposit > 0 && o.account >= 0 && o.account < RA3AI::ACCOUNT_COUNT)
+		{
+			Real d = static_cast<Real>(o.deposit);
+			if (d > m_account[RA3AI::ACCOUNT_SLUSH_FUND])
+				d = m_account[RA3AI::ACCOUNT_SLUSH_FUND];
+			m_account[RA3AI::ACCOUNT_SLUSH_FUND] -= d;
+			m_account[o.account] += d;
+		}
+		++m_openingStep;
+		m_openingWait = 0;
+	}
+	if (m_openingStep >= static_cast<Int>(op.orders.size()) && !m_openingDone)
+	{
+		m_openingDone = TRUE;
+		if (reportFrames())
+			say("%s: opening %s done", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), op.name);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
+{
+	(void)seconds;
+	const ThingTemplate *t = e.build;
+	switch (e.heuristic)
+	{
+		case RA3AI::B_POWER:
+		{
+			// short of power (the excess below DesiredExcessPowerBuffer), counting what is on its way (a power plant being
+			// built, a nanocore for one; EnergyProduction: above 0 produces)
+			const ThingTemplate *plant = unpacksOf(t).building ? unpacksOf(t).building : t;
+			if (!plant || plant->getEnergyProduction() <= 0)
+				return 0.0f;
+			const Energy *en = m_player->getEnergy();
+			const Int excess = en->getProduction() - en->getConsumption();
+			const Int buffer = m_personality->view.integer("DesiredExcessPowerBuffer");
+			if (excess >= buffer)
+				return 0.0f;
+			Int coming = 0;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8)
+					continue;
+				const ThingTemplate *b = unpacksOf(s.obj->getTemplate()).building;
+				if (b && b->getEnergyProduction() > 0)
+					coming += b->getEnergyProduction();
+				if (s.obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && s.obj->getTemplate()->getEnergyProduction() > 0)
+					coming += s.obj->getTemplate()->getEnergyProduction();
+				if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj))
+					for (Int q = 0; q < cq->queueCount(); ++q)
+						if (cq->queueWhat(q) && cq->queueWhat(q)->getEnergyProduction() > 0)
+							coming += cq->queueWhat(q)->getEnergyProduction();
+				if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
+					coming += static_cast<Int>(pu->countUnitTypeInQueue(t)) * plant->getEnergyProduction();
+			}
+			if (excess + coming >= buffer)
+				return 0.0f;
+			return 10.0f;
+		}
+		case RA3AI::B_REFINERY:
+		{
+			// an ore mine near the base that no one has a refinery at
+			Coord3D center;
+			if (!t || !baseCenter(center))
+				return 0.0f;
+			const Real radius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f) + 500.0f;
+			Int open = 0;
+			for (const Seen &s : m_seen)
+			{
+				if (!s.obj->isKindOf(KINDOF_SUPPLY_SOURCE) || distance2(*s.obj->getPosition(), center) > radius * radius)
+					continue;
+				Bool taken = FALSE;
+				for (const Seen &r : m_seen)
+					if (r.obj->isKindOf(KINDOF_CASH_GENERATOR) && distance2(*r.obj->getPosition(), *s.obj->getPosition()) < 400.0f * 400.0f)
+						taken = TRUE;
+				open += taken ? 0 : 1;
+			}
+			// (those being built or on their way)
+			Int pending = 0;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8)
+					continue;
+				const ThingTemplate *b = unpacksOf(s.obj->getTemplate()).building;
+				if (b && b->isKindOf(KINDOF_CASH_GENERATOR))
+					++pending;
+				if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj))
+					for (Int q = 0; q < cq->queueCount(); ++q)
+						pending += cq->queueWhat(q) && cq->queueWhat(q)->isKindOf(KINDOF_CASH_GENERATOR) ? 1 : 0;
+				if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
+					pending += static_cast<Int>(pu->countUnitTypeInQueue(t));
+			}
+			return open > pending ? 8.0f : 0.0f;
+		}
+		case RA3AI::B_HARVESTER:
+		{
+			// one for each refinery (and MinHarvesters)
+			Int refineries = 0, harvesters = 0;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8)
+					continue;
+				if (s.obj->isKindOf(KINDOF_CASH_GENERATOR) && !s.obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+					++refineries;
+				if (s.obj->isKindOf(KINDOF_HARVESTER))
+					++harvesters;
+			}
+			const Int least = m_personality->view.integer("MinHarvesters");
+			const Int want = refineries > least ? refineries : least;
+			Int queued = 0;
+			for (const Seen &s : m_seen)
+				if (s.relation == 8)
+					if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
+						queued += static_cast<Int>(pu->countUnitTypeInQueue(t));
+			return t && harvesters + queued < want ? 7.0f : 0.0f;
+		}
+		case RA3AI::B_FACTORY:
+			return t && countHave(t) == 0 ? 6.0f : 0.0f;
+		case RA3AI::B_TECH:
+			return t && countHave(t) == 0 ? 4.0f : 0.0f;
+		case RA3AI::B_UNIQUE:
+			return t && countHave(t) == 0 ? 3.0f : 0.0f;
+		case RA3AI::B_UPGRADE:
+		case RA3AI::B_UPGRADE_TECH:
+		{
+			// not had, not being researched, something that can research it
+			const UpgradeTemplate *u = e.upgrade;
+			if (!u)
+				return 0.0f;
+			if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && m_player->hasUpgradeComplete(u))
+				return 0.0f;
+			Bool can = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8 || !canResearch(s.obj, u))
+					continue;
+				ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface();
+				if ((u->getUpgradeType() != UPGRADE_TYPE_PLAYER && s.obj->hasUpgrade(u)) || (pu && pu->isUpgradeInQueue(u)))
+					return 0.0f;
+				can = TRUE;
+			}
+			return can ? (e.heuristic == RA3AI::B_UPGRADE_TECH ? 3.0f : 2.0f) : 0.0f;
+		}
+		default:
+			return 0.0f;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updateBuilding()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_nextBuild)
+		return;
+	m_nextBuild = now + BUILD_FRAMES;
+	look();
+	if (!m_openingDone)
+	{
+		updateOpening();
+		return;
+	}
+	// BuildDelay: between two buildings
+	const Real seconds = aiSeconds();
+	if (m_lastStructure && static_cast<Real>(now - m_lastStructure) / LOGICFRAMES_PER_SECOND < m_personality->buildDelay)
+		return;
+	const RA3AI::Personality &p = *m_personality;
+	const RA3AI::BuildEntry *best = nullptr;
+	Real bestScore = 0.0f;
+	for (size_t i = 0; i < p.buildStates.size(); ++i)
+	{
+		if (!m_buildOn[i])
+			continue;
+		const Real stateScore = score(p.buildStates[i]->heuristics);
+		if (stateScore <= 0.0f)
+			continue;
+		for (const RA3AI::BuildEntry &e : p.buildStates[i]->entries)
+		{
+			if (seconds < e.minTime)
+				continue;
+			Real need = structureNeed(e, seconds);
+			// (ForceTime: from then on it is built if it is not there)
+			if (need <= 0.0f && seconds >= e.forceTime && e.build && countHave(e.build) == 0)
+				need = 1.0f;
+			if (need * stateScore > bestScore)
+			{
+				best = &e;
+				bestScore = need * stateScore;
+			}
+		}
+	}
+	if (!best)
+		return;
+	const Bool started = best->upgrade ? startResearch(best->upgrade, RA3AI::ACCOUNT_TECHNOLOGY, TRUE)
+	                                   : startBuild(best->build, best->heuristic == RA3AI::B_HARVESTER ? RA3AI::ACCOUNT_INVESTMENT
+	                                                                                                   : RA3AI::ACCOUNT_SLUSH_FUND, TRUE);
+	if (started)
+	{
+		m_lastStructure = now;
+		if (reportFrames())
+			say("%s: builds %s (%s)", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+			    best->upgrade ? best->upgrade->getUpgradeName().str() : best->build->getName().str(),
+			    RA3AI::buildHeuristicName(best->heuristic));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, Bool atYard, const Coord3D &pos,
+                                Real angle ) const
+{
+	if (atYard)
+	{
+		const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(builder);
+		return cq && cq->whyNotHere(t, pos, angle) == nullptr;
+	}
+	// (a nanocore unpacks where it stops, facing the way it came: its building turned any way must fit)
+	(void)angle;
+	Coord3D at = pos;
+	at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+	for (Int k = 0; k < 4; ++k)
+	{
+		const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&at, t, k * PI / 4,
+			BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER, builder, m_player);
+		if (code != LBC_OK)
+		{
+			++m_placeCodes[static_cast<unsigned>(code) < 8 ? code : 7];
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
+                             const Coord3D *avoid )
+{
+	if (t->isKindOf(KINDOF_CASH_GENERATOR) && findRefineryPlace(t, builder, atYard, pos, angle, avoid))
+		return TRUE;
+	Coord3D center;
+	const Object *yard = nullptr;
+	if (!baseCenter(center, &yard))
+		return FALSE;
+	angle = yard ? yard->getOrientation() : 0.0f;
+	// keep clear of the other buildings (and the places nanocores were sent to) and of the doors of what makes things
+	const Real gap = 20.0f + 60.0f * (1.0f - m_personality->view.real("BaseCompactness", 0.5f));
+	struct Keep
+	{
+		Coord3D at;
+		Real radius;
+	};
+	std::vector<Keep> keep;
+	for (const Seen &s : m_seen)
+	{
+		if (!s.obj->isKindOf(KINDOF_STRUCTURE) || s.obj == builder)
+			continue;
+		const Real r = radiusOf(s.obj);
+		keep.push_back({*s.obj->getPosition(), r + gap});
+		if (s.relation == 8 && s.obj->getProductionUpdateInterface())
+		{
+			Coord3D door = *s.obj->getPosition();
+			door.x += cosf(s.obj->getOrientation()) * (r + 80.0f);
+			door.y += sinf(s.obj->getOrientation()) * (r + 80.0f);
+			keep.push_back({door, 100.0f});
+		}
+	}
+	for (const EggOrder &e : m_eggs)
+	{
+		const Object *egg = TheGameLogic->findObjectByID(e.egg);
+		const ThingTemplate *b = egg ? unpacksOf(egg->getTemplate()).building : nullptr;
+		if (b && egg != builder)
+			keep.push_back({e.at, radiusOf(b) + gap});
+	}
+	if (avoid)
+		keep.push_back({*avoid, gap});
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	const Real toMiddle = atan2f((extent.lo.y + extent.hi.y) * 0.5f - center.y, (extent.lo.x + extent.hi.x) * 0.5f - center.x);
+	const Real r0 = radiusOf(t) + (yard ? radiusOf(yard) : 0.0f) + gap;
+	const Real mine = radiusOf(t);
+	for (Real r = r0; r <= r0 + 900.0f; r += 40.0f)
+	{
+		const Int steps = 24;
+		for (Int i = 0; i < steps; ++i)
+		{
+			// (from the map's middle's way, both ways round)
+			const Int k = (i + 1) / 2;
+			const Real a = toMiddle + (i % 2 ? 1.0f : -1.0f) * (2.0f * PI * k) / steps;
+			Coord3D c = center;
+			c.x += r * cosf(a);
+			c.y += r * sinf(a);
+			if (c.x < extent.lo.x + mine || c.y < extent.lo.y + mine || c.x > extent.hi.x - mine || c.y > extent.hi.y - mine)
+				continue;
+			c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
+			Bool clear = TRUE;
+			for (const Keep &kp : keep)
+				if (distance2(kp.at, c) < (kp.radius + mine) * (kp.radius + mine))
+				{
+					clear = FALSE;
+					break;
+				}
+			if (!clear || !placeAllowed(t, builder, atYard, c, angle))
+				continue;
+			pos = c;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
+                                     const Coord3D *avoid )
+{
+	// by the nearest ore mine no one has a refinery at (nor is sending a nanocore to)
+	Coord3D center;
+	if (!baseCenter(center))
+		return FALSE;
+	const RA3AI::Personality &p = *m_personality;
+	const Real startDelta = p.view.real("RefineryPlacementStartDistanceDelta");
+	const Real tick = p.view.real("RefineryPlacementIncreaseTickAmount", 60.0f);
+	const Int ticks = p.view.integer("RefineryPlacementNumberOfIncreaseTicksBeforeGivingUp", 3);
+	std::vector<const Object *> nodes;
+	for (const Seen &s : m_seen)
+	{
+		if (!s.obj->isKindOf(KINDOF_SUPPLY_SOURCE))
+			continue;
+		Bool taken = FALSE;
+		for (const Seen &r : m_seen)
+			if (r.obj->isKindOf(KINDOF_CASH_GENERATOR) && distance2(*r.obj->getPosition(), *s.obj->getPosition()) < 400.0f * 400.0f)
+				taken = TRUE;
+		for (const EggOrder &e : m_eggs)
+		{
+			const Object *egg = TheGameLogic->findObjectByID(e.egg);
+			const ThingTemplate *b = egg && egg != builder ? unpacksOf(egg->getTemplate()).building : nullptr;
+			if (b && b->isKindOf(KINDOF_CASH_GENERATOR) && distance2(e.at, *s.obj->getPosition()) < 400.0f * 400.0f)
+				taken = TRUE;
+		}
+		if (!taken)
+			nodes.push_back(s.obj);
+	}
+	std::sort(nodes.begin(), nodes.end(), [&center](const Object *a, const Object *b) {
+		const Real da = distance2(*a->getPosition(), center), db = distance2(*b->getPosition(), center);
+		return da != db ? da < db : a->getID() < b->getID();
+	});
+	const Real mine = radiusOf(t);
+	for (const Object *node : nodes)
+	{
+		const Coord3D &np = *node->getPosition();
+		const Real toBase = atan2f(center.y - np.y, center.x - np.x);
+		angle = toBase;
+		for (Int k = 0; k <= ticks; ++k)
+		{
+			const Real d = radiusOf(node) + mine + startDelta + k * tick;
+			for (Int i = 0; i < 16; ++i)
+			{
+				const Int j = (i + 1) / 2;
+				const Real a = toBase + (i % 2 ? 1.0f : -1.0f) * (2.0f * PI * j) / 16;
+				Coord3D c = np;
+				c.x += d * cosf(a);
+				c.y += d * sinf(a);
+				c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
+				if (avoid && distance2(c, *avoid) < mine * mine)
+					continue;
+				if (placeAllowed(t, builder, atYard, c, angle))
+				{
+					pos = c;
+					return TRUE;
+				}
+			}
+		}
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updatePlacement()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	look();
+	// buildings built at a yard: put down
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8)
+			continue;
+		RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj);
+		if (!cq)
+			continue;
+		for (Int q = 0; q < cq->queueCount(); ++q)
+		{
+			const ThingTemplate *what = cq->queueWhat(q);
+			if (!what || cq->stateOf(what) != RA3ConstructionQueue::READY)
+				continue;
+			Coord3D pos;
+			Real angle = 0.0f;
+			Object *placed = nullptr;
+			if (findPlace(what, s.obj, TRUE, pos, angle) && cq->place(what, pos, angle, &placed) == nullptr)
+			{
+				for (size_t w = 0; w < m_waiting.size(); ++w)
+					if (m_waiting[w].what == what)
+					{
+						m_waiting.erase(m_waiting.begin() + w);
+						break;
+					}
+				if (reportFrames())
+					say("%s: puts down %s at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+					    what->getName().str(), pos.x, pos.y);
+				continue;
+			}
+			// (no place for a long time: given up, its money back)
+			Bool known = FALSE;
+			for (size_t w = 0; w < m_waiting.size(); ++w)
+			{
+				if (m_waiting[w].what != what)
+					continue;
+				known = TRUE;
+				if (now > m_waiting[w].since + PLACE_PATIENCE)
+				{
+					cq->cancel(what);
+					m_waiting.erase(m_waiting.begin() + w);
+					say("%s: no place for %s: cancelled", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+					    what->getName().str());
+				}
+				break;
+			}
+			if (!known)
+			{
+				m_waiting.push_back({what, now});
+				if (reportFrames())
+					say("%s: no place yet for %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+					    what->getName().str());
+			}
+		}
+	}
+	// nanocores (what unpacks into a building): told where
+	for (size_t i = 0; i < m_eggs.size();)
+	{
+		const Object *egg = TheGameLogic->findObjectByID(m_eggs[i].egg);
+		if (!egg || egg->isEffectivelyDead())
+			m_eggs.erase(m_eggs.begin() + i);
+		else
+			++i;
+	}
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8)
+			continue;
+		Object *egg = s.obj;
+		const Unpacks &u = unpacksOf(egg->getTemplate());
+		// (an MCV, an expander (a Sputnik: an outpost) are told by the expansion and the emergency managers: R8.7, R8.8;
+		// the Japanese expander is the refinery's nanocore, the base's refinery's too)
+		if (!u.building || egg->isKindOf(KINDOF_STRUCTURE) || RA3ConstructionQueue::of(egg) ||
+		    (m_army && (same(egg->getTemplate(), m_army->mcv) ||
+		                (same(egg->getTemplate(), m_army->expander) && !u.building->isKindOf(KINDOF_CASH_GENERATOR)))))
+			continue;
+		EggOrder *order = nullptr;
+		for (EggOrder &e : m_eggs)
+			if (e.egg == egg->getID())
+				order = &e;
+		AIUpdateInterface *ai = egg->getAI();
+		if (order && (now < order->frame + EGG_RETRY || (ai && !ai->isIdle()) || usingPower(egg)))
+			continue;
+		SpecialPowerModuleInterface *spm = egg->getSpecialPowerModule(u.power);
+		if (!spm || !spm->isReady())
+			continue;
+		Coord3D pos;
+		Real angle = 0.0f;
+		// (told before and idle, not unpacked: it could not there; somewhere else)
+		for (Int c = 0; c < 8; ++c)
+			m_placeCodes[c] = 0;
+		if (!findPlace(u.building, egg, FALSE, pos, angle, order ? &order->at : nullptr))
+		{
+			if (reportFrames() && now % 300 < 10)
+				say("%s: no place for %s (terrain %d, not flat %d, objects %d, shroud %d, supplies %d, other %d)",
+				    TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), u.building->getName().str(),
+				    m_placeCodes[LBC_RESTRICTED_TERRAIN], m_placeCodes[LBC_NOT_FLAT_ENOUGH], m_placeCodes[LBC_OBJECTS_IN_THE_WAY],
+				    m_placeCodes[LBC_SHROUD], m_placeCodes[LBC_TOO_CLOSE_TO_SUPPLIES],
+				    m_placeCodes[LBC_NO_CLEAR_PATH] + m_placeCodes[LBC_GENERIC_FAILURE]);
+			continue;
+		}
+		spm->doSpecialPowerAtLocation(&pos, INVALID_ANGLE, 0);
+		if (order)
+		{
+			order->at = pos;
+			order->frame = now;
+		}
+		else
+			m_eggs.push_back({egg->getID(), pos, now});
+		if (reportFrames())
+			say("%s: %s to unpack at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+			    egg->getTemplate()->getName().str(), pos.x, pos.y);
+	}
+}

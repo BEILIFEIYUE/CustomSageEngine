@@ -22,6 +22,7 @@
 
 #include "GameLogic/RA3AIPlayer.h"
 
+#include "Common/Energy.h"
 #include "Common/GameState.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
@@ -46,15 +47,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <string>
 
-namespace
+namespace RA3AI
 {
 
-const UnsignedInt STATE_FRAMES = LOGICFRAMES_PER_SECOND / 2;	///< how often the states are scored
-const UnsignedInt PATH_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< how long a path check holds
-const Real FAR_AWAY = 1.0e9f;
-
-/// RA3_AI_REPORT=<seconds>: the report's interval (0: none)
 UnsignedInt reportFrames()
 {
 	static const UnsignedInt frames = []() -> UnsignedInt {
@@ -75,6 +73,19 @@ void say(const char *fmt, ...)
 	fprintf(stderr, "[ra3ai] t=%u %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, buf);
 	DEBUG_LOG(("[ra3ai] %s", buf));
 }
+
+} // namespace RA3AI
+
+using RA3AI::reportFrames;
+using RA3AI::say;
+
+namespace
+{
+
+const UnsignedInt STATE_FRAMES = LOGICFRAMES_PER_SECOND / 2;	///< how often the states are scored
+const UnsignedInt PLACE_FRAMES = LOGICFRAMES_PER_SECOND / 3;	///< how often built buildings, nanocores are put down
+const UnsignedInt PATH_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< how long a path check holds
+const Real FAR_AWAY = 1.0e9f;
 
 /// the slot a skirmish or network player plays ("player<n>": the game's slot n; -1 none)
 Int slotOf(const Player *p)
@@ -189,12 +200,21 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	m_lastExpansionFrame(0),
 	m_budget(-1),
 	m_nextStates(0),
+	m_openingWait(0),
+	m_nextBuild(0),
+	m_lastStructure(0),
 	m_personality(nullptr),
+	m_army(nullptr),
 	m_seenFrame(~0u),
 	m_nextReport(0)
 {
 	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
 		m_account[a] = 0.0f;
+	for (Int c = 0; c < 8; ++c)
+		m_placeCodes[c] = 0;
+	// (AIPlayer turns the player's unit production off, for Zero Hour's scripts to turn on; this one makes its units
+	// itself, as AISkirmishPlayer)
+	p->setCanBuildUnits(true);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -235,6 +255,10 @@ void RA3AIPlayer::update()
 		updateStates();
 		m_nextStates = TheGameLogic->getFrame() + STATE_FRAMES;
 	}
+	// (R8.3) the base: what to build, where it goes
+	updateBuilding();
+	if ((TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
+		updatePlacement();
 	report();
 }
 
@@ -312,6 +336,7 @@ void RA3AIPlayer::choosePersonality()
 		return;
 	}
 	m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+	m_army = RA3AI::army(side.str());
 	m_buildOn.resize(m_personality->buildStates.size(), FALSE);
 	m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
 }
@@ -947,6 +972,24 @@ AsciiString RA3AIPlayer::describe() const
 	};
 	list("build", p.buildStates, m_buildOn);
 	list("strategic", p.strategicStates, m_strategicOn);
+	// what it has: its power, its buildings (by kind), its units
+	const Energy *en = m_player->getEnergy();
+	std::map<std::string, Int> buildings;
+	Int units = 0;
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != 8)
+			continue;
+		if (s.obj->isKindOf(KINDOF_STRUCTURE))
+			++buildings[s.obj->getTemplate()->getName().str()];
+		else if (!s.obj->isKindOf(KINDOF_PROJECTILE))
+			++units;
+	}
+	if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+		n += snprintf(buf + n, sizeof(buf) - n, " | power %d/%d | units %d | base", en->getProduction(), en->getConsumption(), units);
+	for (const auto &b : buildings)
+		if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+			n += snprintf(buf + n, sizeof(buf) - n, " %s%s", b.second > 1 ? (std::to_string(b.second) + "x").c_str() : "", b.first.c_str());
 	out = buf;
 	return out;
 }
@@ -979,6 +1022,7 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
 		xfer->xferReal(&m_account[a]);
 	xfer->xferInt(&m_budget);
+	xfer->xferUnsignedInt(&m_lastStructure);
 	for (size_t i = 0; i < m_buildOn.size(); ++i)
 	{
 		Bool b = m_buildOn[i];
@@ -995,10 +1039,11 @@ void RA3AIPlayer::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version (R8.2)
+	* 2: the base (R8.3)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1028,6 +1073,22 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 	bools(m_buildOn);
 	bools(m_strategicOn);
 	xfer->xferUnsignedInt(&m_nextStates);
+	if (version >= 2)
+	{
+		xfer->xferUnsignedInt(&m_openingWait);
+		xfer->xferUnsignedInt(&m_nextBuild);
+		xfer->xferUnsignedInt(&m_lastStructure);
+		UnsignedShort n = static_cast<UnsignedShort>(m_eggs.size());
+		xfer->xferUnsignedShort(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_eggs.assign(n, EggOrder{INVALID_ID, {0, 0, 0}, 0});
+		for (UnsignedShort i = 0; i < n; ++i)
+		{
+			xfer->xferObjectID(&m_eggs[i].egg);
+			xfer->xferCoord3D(&m_eggs[i].at);
+			xfer->xferUnsignedInt(&m_eggs[i].frame);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1041,6 +1102,7 @@ void RA3AIPlayer::loadPostProcess()
 		if (m_personality)
 		{
 			m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+			m_army = RA3AI::army(m_player->getSide().str());
 			m_buildOn.resize(m_personality->buildStates.size(), FALSE);
 			m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
 			if (m_opening >= static_cast<Int>(m_personality->openings.size()))
@@ -1051,4 +1113,5 @@ void RA3AIPlayer::loadPostProcess()
 	}
 	m_seenFrame = ~0u;
 	m_paths.clear();
+	m_waiting.clear();
 }
