@@ -389,6 +389,11 @@ public:  // ********************************************************************
 	void freeMessageResources();				///< free resources for the ui messages
 	void freeCustomUiResources();				///< free resources for custom ui elements
 	Color getMessageColor(Bool altColor) { return (altColor)?m_messageColor2:m_messageColor1; }
+	/// OpenCNC (R9.3): the messages shown now (0 the newest; "" none there), their colours, the frames they came on
+	const UnicodeString &getUIMessageText(Int i) const { return m_uiMessages[i].fullText; }
+	Color getUIMessageColor(Int i) const { return m_uiMessages[i].color; }
+	UnsignedInt getUIMessageFrame(Int i) const { return m_uiMessages[i].timestamp; }
+	static Int getUIMessageCount() { return MAX_UI_MESSAGES; }
 
 	// interface for military style messages
 	virtual void militarySubtitle( const AsciiString& label, Int duration );			// time in milliseconds

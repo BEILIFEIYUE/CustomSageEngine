@@ -17,6 +17,8 @@
 -- hud/aim.lua. Esc, when nothing else takes it (placing a building, aiming), opens the pause menu, hud/pausemenu.lua.
 -- Once the game has ended for the local player, the end of the game is shown over it (hud/endgame.lua).
 -- (R7.8) A replay played back: the replay control panel, igm_replayControlPanel, in main.replayControl (hud/replay.lua).
+-- (R9.3) A network game: ENTER opens the chat (hud/chat.lua); while a player is not heard from, the disconnect screen
+-- (hud/disconnect.lua).
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -31,6 +33,8 @@ local pausemenu = require("hud.pausemenu")
 local endgame = require("hud.endgame")
 local aim = require("hud.aim")
 local replay = require("hud.replay")
+local chat = require("hud.chat")
+local disconnect = require("hud.disconnect")
 
 local hud = {}
 
@@ -169,9 +173,18 @@ function hud.onUpdate(screen, ms)
   timers.update(ms)
   replay.update()
   endgame.update(ms, hud.faction())
+  disconnect.update(ms)		-- (R9.3)
 end
 
-function hud.onKey(screen, key, down, repeated)
+function hud.onKey(screen, key, down, repeated, shift, caps)
+  -- (R9.3) a network game's chat: ENTER opens it (SHIFT: to the allies), its keys are its own while it is open
+  if chat.key(key, down, repeated, shift, caps) then
+    return true
+  end
+  if key == "ENTER" and down and not repeated and game.network() and not game.replay() then
+    chat.open(shift)
+    return true
+  end
   if commandbar.key(key, down) or aim.key(key, down) then
     return true
   end
@@ -194,6 +207,8 @@ function hud.onHide(screen)
   timers.detach()
   replay.detach()
   pausemenu.close()
+  chat.close()
+  disconnect.close()
   aim.cancel()
   if techstore.isOpen() then
     techstore.close()

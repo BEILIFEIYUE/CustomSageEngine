@@ -66,6 +66,9 @@
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameNetwork/GameInfo.h"
+#include "GameNetwork/NetworkInterface.h"
+#include "GameClient/DisconnectMenu.h"
+#include "GameClient/LanguageFilter.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -675,9 +678,120 @@ int gExitGame(lua_State *L)
 	// front end then shows how it went
 	if (!TheGameLogic || !TheGameLogic->isInGame())
 		return fail(L, "not in a game");
+	// (R9.3) a network game: the others see the local player give up (its things destroyed), as Zero Hour's quit menu
+	// did (GameLogic::quit, without its menu); its replay ends here
+	if (TheNetwork && TheGameLogic->isInInteractiveGame() && TheGameLogic->isInMultiplayerGame()
+		&& !TheGameLogic->isInSkirmishGame() && TheGameInfo && !TheGameInfo->isSandbox())
+	{
+		GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_SELF_DESTRUCT);
+		msg->appendBooleanArgument(TRUE);
+		if (TheRecorder && TheRecorder->getMode() == RECORDERMODETYPE_RECORD)
+			TheRecorder->stopRecording();
+	}
 	TheGameLogic->exitGame();
 	lua_pushboolean(L, 1);
 	return 1;
+}
+
+void setUtf8(lua_State *L, const char *key, const UnicodeString &text);
+
+// (R9.3) a network game: who is not heard from (Zero Hour's disconnect screen's data, DisconnectMenu)
+int gNetwork(lua_State *L)
+{
+	if (!TheNetwork || !TheGameLogic || !TheGameLogic->isInGame())
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 3);
+	setBool(L, "disconnect", TheDisconnectMenu && TheDisconnectMenu->isScreenVisible());
+	lua_newtable(L);
+	lua_Integer n = 0;
+	for (Int i = 0; TheDisconnectMenu && i < MAX_SLOTS; ++i)
+	{
+		const DisconnectMenu::Row &r = TheDisconnectMenu->row(i);
+		if (!r.shown || r.name.isEmpty())
+			continue;
+		lua_createtable(L, 0, 4);
+		setInteger(L, "row", i + 1);
+		setUtf8(L, "name", r.name);
+		setInteger(L, "seconds", r.seconds < 0 ? -1 : (r.seconds + 999) / 1000);
+		setInteger(L, "votes", r.votes);
+		lua_rawseti(L, -2, ++n);
+	}
+	lua_setfield(L, -2, "players");
+	if (TheDisconnectMenu && TheDisconnectMenu->packetRouterSeconds() >= 0)
+		setInteger(L, "router", (TheDisconnectMenu->packetRouterSeconds() + 999) / 1000);
+	return 1;
+}
+
+// (R9.3) game.messages(): the game's messages shown now, newest first (the chat's lines, what the game says)
+int gMessages(lua_State *L)
+{
+	lua_newtable(L);
+	if (!TheInGameUI)
+		return 1;
+	lua_Integer n = 0;
+	for (Int i = 0; i < InGameUI::getUIMessageCount(); ++i)
+	{
+		const UnicodeString &t = TheInGameUI->getUIMessageText(i);
+		if (t.isEmpty())
+			continue;
+		lua_createtable(L, 0, 3);
+		setUtf8(L, "text", t);
+		setInteger(L, "color", TheInGameUI->getUIMessageColor(i) & 0xFFFFFF);
+		setInteger(L, "frame", TheInGameUI->getUIMessageFrame(i));
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+// (R9.3) the disconnect screen's quit: out of the network game (the others go on)
+int gNetworkQuit(lua_State *L)
+{
+	if (!TheNetwork || !TheDisconnectMenu)
+		return fail(L, "not a network game");
+	TheDisconnectMenu->quitGame();
+	return posted(L);
+}
+
+// (R9.3) game.chat(text [, allies]): said to everyone in the network game (or to the allies only), as Zero Hour's in-game
+// chat (InGameChat.cpp); the lines come back as the game's messages
+int gChat(lua_State *L)
+{
+	if (!TheNetwork || !TheGameLogic || !TheGameLogic->isInGame() || !ThePlayerList || !TheGameInfo)
+		return fail(L, "not a network game");
+	const char *text = luaL_checkstring(L, 1);
+	const bool allies = lua_toboolean(L, 2) != 0;
+	const int n = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
+	if (n <= 1)
+		return fail(L, "nothing to say");
+	std::vector<wchar_t> w(static_cast<size_t>(n));
+	MultiByteToWideChar(CP_UTF8, 0, text, -1, w.data(), n);
+	UnicodeString line;
+	line.set(w.data());
+	line.trim();
+	if (line.isEmpty())
+		return fail(L, "nothing to say");
+	const Player *me = ThePlayerList->getLocalPlayer();
+	Int mask = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const Player *p = ThePlayerList->getPlayerFromSlotIndex(i);
+		if (!p || !me)
+			continue;
+		if (!allies)
+		{
+			if (!TheGameInfo->getConstSlot(i)->isMuted())
+				mask |= (1 << i);
+		}
+		else if ((p->getRelationship(me->getDefaultTeam()) == ALLIES && me->getRelationship(p->getDefaultTeam()) == ALLIES)
+			|| p == me)
+			mask |= (1 << i);
+	}
+	TheLanguageFilter->filterLine(line);
+	TheNetwork->sendChat(line, mask);
+	return posted(L);
 }
 
 int gTestDefeatEnemies(lua_State *L)
@@ -2391,6 +2505,10 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"mode", gMode},
 	{"launch", gLaunch},
 	{"exitGame", gExitGame},
+	{"network", gNetwork},
+	{"networkQuit", gNetworkQuit},
+	{"chat", gChat},
+	{"messages", gMessages},
 	{"maps", gMaps},
 	{"factions", gFactions},
 	{"colors", gColors},

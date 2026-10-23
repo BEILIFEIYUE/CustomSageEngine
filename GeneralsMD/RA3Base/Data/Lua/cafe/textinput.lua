@@ -44,6 +44,9 @@ local function typed(name, shift, caps)
   return nil
 end
 
+-- (R9.3) the character a key types, for other fields (the in-game chat's)
+textinput.typed = typed
+
 function textinput.new(holder, options)
   if not holder or not holder.alive then
     return nil, "no holder"

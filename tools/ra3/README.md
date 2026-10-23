@@ -4,6 +4,7 @@
   - `lan.sh N <地图> <秒> ["房主参数"] ["所有实例的参数"]`：在设备上开 N 个红警 3 模式的实例联机（`-multiInstance`，地址 127.0.0.1..N），由 `-lanTest` 自动建局、加入、接受、开局；默认无界面（`LAN_WINDOWED=1` 开窗口），静音，`GGC_CRC_LOG=1`。输出在 `build/multirun`，最后报告每个实例的槽位、CRC 检查点数和是否与第一个实例一致。超过一次命令的时限时先报 "(still running)"，用 `~/tools/longwait.sh` 等完后 `lan.sh report N` 看结果。
     - 例：`lan.sh 4 map_mp_12_feasel1 330 "-lanTestAI 4" "-skirmishTeams 2 -testQuitAtFrame 6000"`：4 个玩家加 4 个电脑，两队，6000 帧。
   - `LAN_UI=1 lan.sh 2 - 165 "" "-testQuitAtFrame 900"`（R9.2）：不用 `-lanTest`，用界面：开窗口，第一个实例跑 `-ra3ui tests/shell/lanhost`，其他的跑 `tests/shell/lanjoin`（从主菜单进大厅、建局、加入、选阵营、准备、开始），截图存在 `build/multirun`。
+  - `LAN_PLAY=1 LAN_WAIT=172 lan.sh 3 map_mp_4_feasel2 260 "-lanTestAI 1" ""`（R9.3）：三个实例开窗口、用 `-lanTest` 开局，第一个跑 `tests/shell/lanplayhost`、第二个跑 `lanplayjoin`，第三个在第 600 帧停止回应（`-testHangAtFrame`）：局内聊天、断线窗口、放弃掉线的玩家、认输退出、回到大厅。`LAN_EXTRA_<i>` 给第 i 个实例加参数。之后可以用 `replaycheck.sh 00000000.rep <第一个实例的 out1.txt 的拷贝>` 检查联机录像。
   - 红警 3 模式的 `-lanTest`：地图可以写文件、名字（`map_mp_2_feasel1`）或人数；电脑困难、凶残轮流；槽位 i 的阵营按盟军、苏联、帝国轮流，`-skirmishTeams k` 时在第 i % k 队；种子用 `-skirmishSeed`（默认 1234）。
 - 遭遇战 AI 的数据（R8.1）：
   - `gen_ai_layout.py --schemas <SDK 的 Schemas> --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl`：从 SDK 的 XSD 生成 AI 资产的编译布局表（`Sage::XmlView` 用）。只在 XSD 或要读的类型变了时重跑。

@@ -136,7 +136,14 @@
 //   game.power(source, power [, target | x, y [, angle]])  game.rally(id, x, y)  game.buyProtocol(name)
 //   game.select({ ids })  game.move(x, y)  game.attackMove(x, y)  game.attack(target)  game.stop()  game.enter(target)
 //   game.evacuate()     (the orders are for what game.select chose)
-//   game.exitGame()     (R7.7) leaves the game for the front end (the pause menu's "quit")
+//   game.exitGame()     (R7.7) leaves the game for the front end (the pause menu's "quit"; R9.3: in a network game the
+//                       local player gives up first, its things destroyed, and the others go on)
+//   game.network() -> nil (not a network game), or { disconnect (the disconnect screen is wanted: someone is not heard
+//                       from), players = { { row, name, seconds (until dropped), votes }, ... }, router (seconds: waiting
+//                       for a new packet router) }  (R9.3)
+//   game.networkQuit()  (R9.3) the disconnect screen's quit: out of the network game
+//   game.chat(text [, allies])  (R9.3) said to everyone in the network game (or the allies); the lines come back as
+//                       the game's messages: game.messages() -> { { text, color, frame }, ... } (shown now, newest first)
 //   game.startSkirmish{ map (file or name), money, slots = { { state = "player"|"easy"|"medium"|"hard"|"brutal"|
 //                       "closed", faction (template), color (from 0; -1 random), team (from 0; -1 none), position
 //                       (from 0; -1 random), personality }, ... } }   (R7.7) a skirmish starts (Common/RA3Game.h)

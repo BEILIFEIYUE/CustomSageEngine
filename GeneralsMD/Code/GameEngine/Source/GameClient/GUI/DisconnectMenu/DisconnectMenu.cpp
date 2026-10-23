@@ -149,6 +149,7 @@ DisconnectMenu *TheDisconnectMenu = nullptr;
 
 DisconnectMenu::DisconnectMenu() {
 	m_disconnectManager = nullptr;
+	m_routerSeconds = -1;
 }
 
 DisconnectMenu::~DisconnectMenu() {
@@ -156,6 +157,9 @@ DisconnectMenu::~DisconnectMenu() {
 
 void DisconnectMenu::init() {
 	m_disconnectManager = nullptr;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		m_rows[i] = Row();
+	m_routerSeconds = -1;
 	HideDisconnectWindow();
 	m_menuState = DISCONNECTMENUSTATETYPE_SCREENOFF;
 }
@@ -179,6 +183,11 @@ void DisconnectMenu::hideScreen() {
 }
 
 void DisconnectMenu::setPlayerName(Int playerNum, UnicodeString name) {
+	if (playerNum >= 0 && playerNum < MAX_SLOTS)
+	{
+		m_rows[playerNum].name = name;
+		m_rows[playerNum].seconds = -1;
+	}
 	GameWindow *control = getPlayerControl(m_playerNameTextControlNames, playerNum);
 
 	if (control != nullptr) {
@@ -205,6 +214,8 @@ void DisconnectMenu::setPlayerName(Int playerNum, UnicodeString name) {
 }
 
 void DisconnectMenu::setPlayerTimeoutTime(Int playerNum, time_t newTime) {
+	if (playerNum >= 0 && playerNum < MAX_SLOTS)
+		m_rows[playerNum].seconds = static_cast<Int>(newTime);
 	GameWindow *control = getPlayerControl(m_playerTimeoutTextControlNames, playerNum);
 
 	char str[33]; // itoa uses a max of 33 bytes.
@@ -219,6 +230,8 @@ void DisconnectMenu::setPlayerTimeoutTime(Int playerNum, time_t newTime) {
 }
 
 void DisconnectMenu::showPlayerControls(Int slot) {
+	if (slot >= 0 && slot < MAX_SLOTS)
+		m_rows[slot].shown = TRUE;
 	GameWindow *control = getPlayerControl(m_playerNameTextControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(FALSE);
@@ -242,6 +255,8 @@ void DisconnectMenu::showPlayerControls(Int slot) {
 }
 
 void DisconnectMenu::hidePlayerControls(Int slot) {
+	if (slot >= 0 && slot < MAX_SLOTS)
+		m_rows[slot].shown = FALSE;
 	GameWindow *control = getPlayerControl(m_playerNameTextControlNames, slot);
 	if (control != nullptr) {
 		control->winHide(TRUE);
@@ -265,6 +280,7 @@ void DisconnectMenu::hidePlayerControls(Int slot) {
 }
 
 void DisconnectMenu::showPacketRouterTimeout() {
+	m_routerSeconds = 0;
 	NameKeyType id = TheNameKeyGenerator->nameToKey(m_packetRouterTimeoutLabelControlName);
 	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
 
@@ -282,6 +298,7 @@ void DisconnectMenu::showPacketRouterTimeout() {
 }
 
 void DisconnectMenu::hidePacketRouterTimeout() {
+	m_routerSeconds = -1;
 	NameKeyType id = TheNameKeyGenerator->nameToKey(m_packetRouterTimeoutLabelControlName);
 	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
 
@@ -298,6 +315,7 @@ void DisconnectMenu::hidePacketRouterTimeout() {
 }
 
 void DisconnectMenu::setPacketRouterTimeoutTime(time_t newTime) {
+	m_routerSeconds = static_cast<Int>(newTime);
 	NameKeyType id = TheNameKeyGenerator->nameToKey(m_packetRouterTimeoutControlName);
 	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
 
@@ -351,6 +369,8 @@ void DisconnectMenu::voteForPlayer(Int slot) {
 }
 
 void DisconnectMenu::updateVotes(Int slot, Int votes) {
+	if (slot >= 0 && slot < MAX_SLOTS)
+		m_rows[slot].votes = votes;
 	GameWindow *control = getPlayerControl(m_playerVoteCountControlNames, slot);
 
 	if (control != nullptr) {

@@ -8,6 +8,8 @@
 # Output: build/replaycheck/{out,err}.txt; prints "CRC SAME" when every CRC of the replay is the recorded one, in the
 # same order, and the replay's own check ("crc frame N game X replay Y") found no difference. (The game's last CRC may
 # not be in the replay: left on a checkpoint's frame, the recording stops before it is written.)
+# (R9.3) A network game's replay (the players' CRCs, checked at the frames the network chose) has no frame 0: the recorded
+# game's first checkpoint is then left out.
 # (R8.9) A long replay (the thirty minutes of ocn_ra3_ai12.rep): REPLAYCHECK_TIMEOUT=<seconds> for the game (default 160);
 # when it has not finished within the wait (REPLAYCHECK_WAIT, default 175 seconds) the job goes on: "(still running)",
 # and the same command with REPLAYCHECK_RESUME=1 waits for it again (it does not start it again) and compares.
@@ -40,6 +42,11 @@ D=$HOME/mnt/GeneralsGameCode/build/replaycheck
 cat $D/exit.txt 2>/dev/null
 played=$(grep -a "^crc frame" $D/out.txt | tr -d '\r')
 recorded=$(grep -a "^logic crc frame" "$REC" | tr -d '\r' | awk '{print $5}')
+# (R9.3) a network game's replay has the checkpoints its players compared, from frame 100: not the first one, frame 0
+first=$(echo "$played" | head -1 | awk '{print $5}')
+if [ -n "$first" ] && [ "$first" != "$(echo "$recorded" | head -1)" ] && [ "$first" = "$(echo "$recorded" | sed -n 2p)" ]; then
+  recorded=$(echo "$recorded" | tail -n +2)
+fi
 n=$(echo "$recorded" | grep -c .)
 m=$(echo "$played" | grep -c .)
 bad=$(echo "$played" | awk '$5 != $7' | grep -c .)
