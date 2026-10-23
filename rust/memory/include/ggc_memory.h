@@ -17,7 +17,8 @@
 */
 
 /*
-	C interface of the Rust memory pool library (rust/memory, crate ggc-memory).
+	C interface of the memory pool library (Core/GameEngine/Source/Common/System/GgcMemory.cpp).
+	The previous Rust implementation is archived under rust/memory/archive and is not built.
 
 	- All functions are thread safe and may be called before main().
 	- The library initialises itself on first use: it builds the pool size table,
@@ -55,6 +56,9 @@ void ggc_mem_init(void);
    registered. Returns NULL if the name has no table entry or memory runs out. */
 const GgcPool *ggc_pool_create(const char *name, int blockSize, int initial, int overflow);
 const GgcPool *ggc_pool_find(const char *name);
+/* Destroys a named pool and frees its blobs. The handle must not be used
+   afterwards, and no block of the pool may still be in use. DMA sub-pools
+   (ggc_dma_pool_at) are silently kept alive. */
 void ggc_pool_destroy(const GgcPool *pool);
 int ggc_pool_count(void);
 const GgcPool *ggc_pool_at(int index);
@@ -70,7 +74,14 @@ int ggc_pool_owns(const GgcPool *pool, const void *p);
 int ggc_pool_release_empties(const GgcPool *pool);   /* returns bytes released */
 void ggc_pool_reset(const GgcPool *pool);            /* invalidates every block of the pool */
 
-/* Dynamic memory allocator (general allocation by size). */
+/* Dynamic memory allocator (general allocation by size).
+
+   OWNERSHIP CONTRACT: the allocator does not track ownership. It enforces
+   the header magic, which rejects immediate double frees and foreign
+   pointers, but it cannot tell a stale pointer from a live one after the
+   block has been freed and reallocated. Callers own reclamation discipline:
+   free each pointer exactly once, from the thread that owns it, and never
+   use the memory afterwards. */
 void *ggc_dma_alloc(size_t size, int zero);
 void ggc_dma_free(void *p);
 size_t ggc_dma_actual_size(size_t size);
@@ -78,6 +89,11 @@ void ggc_dma_reset(void);
 int ggc_dma_pool_count(void);
 const GgcPool *ggc_dma_pool_at(int index);
 int ggc_dma_raw_blocks(void);
+
+/* Debug-only: install a recorder for allocator-misuse detection (double free,
+   invalid free, corrupt header) so tests can verify detection without dying.
+   NULL restores print + debug-break behaviour. */
+void ggc_debug_set_fault_hook(void (*hook)(const char *reason));
 
 #ifdef __cplusplus
 }

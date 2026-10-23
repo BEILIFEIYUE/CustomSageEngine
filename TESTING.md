@@ -1,7 +1,7 @@
 > **OpenCNC note:** the unit tests and benchmarks below were part of the upstream
 > CMake build, which OpenCNC replaced with xmake. They have no xmake target yet, so
-> the CMake commands in this file no longer apply. The Rust memory library has its
-> own tests: `cargo test --manifest-path rust/memory/Cargo.toml`.
+> the CMake commands in this file no longer apply. The memory pool tests are
+> `build/xmake/Core/ggc_memory_test.exe` (xmake target `ggc_memory_test`).
 
 # Test Replays
 

@@ -3,19 +3,22 @@ name: CI
 # Builds OpenCNC (Zero Hour x64) with xmake on Windows and checks that every
 # produced binary is a 64-bit image. The Vulkan smoke test needs a GPU, which
 # hosted runners do not have, so it is not run here.
+#
+# Triggers: pushes to main and manual dispatch only. Pull requests do not run
+# CI (to save runner minutes); use a manual dispatch on the PR branch when a
+# PR needs a build check.
 
 permissions:
   contents: read
+  actions: write # the last step deletes this run's artifacts
 
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -32,13 +35,6 @@ jobs:
         with:
           xmake-version: latest
 
-      - name: Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
-          rustup default stable
-          cargo --version
-
       - name: Cache FFmpeg
         id: ffmpeg-cache
         uses: actions/cache@v4
@@ -50,13 +46,13 @@ jobs:
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: python scripts/win64/fetch-ffmpeg.py
 
-      - name: Rust unit tests (memory library)
-        shell: bash
-        run: cargo test --release --manifest-path rust/memory/Cargo.toml
-
       - name: Build and verify
         shell: bash
         run: ./scripts/win64/build-all.sh
+
+      - name: Memory pool tests
+        shell: bash
+        run: ./build/xmake/Core/ggc_memory_test.exe
 
       - name: Upload binaries
         uses: actions/upload-artifact@v4
@@ -67,4 +63,18 @@ jobs:
             build/xmake/GeneralsMD/*.dll
             build/xmake/GeneralsMD/*.pdb
             build/xmake/Core/*.dll
-          retention-days: 14
+          retention-days: 1 # fallback in case the delete step below never runs
+
+      # Reclaim this run's artifacts as soon as the job ends, success or not,
+      # so nothing accumulates in Actions storage.
+      - name: Delete this run's artifacts
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq '.artifacts[].id')
+          for id in $ids; do
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}"
+            echo "deleted artifact ${id}"
+          done

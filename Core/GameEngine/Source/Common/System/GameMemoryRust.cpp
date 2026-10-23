@@ -16,13 +16,13 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The C++ side of the Rust memory pool library (rust/memory). It replaces the old
-// GameMemory.cpp and GameMemoryInit.cpp:
+// Lifecycle, global operator new/delete, and reports on top of the C++ pools
+// in GgcMemory.cpp. It replaces the old GameMemory.cpp and GameMemoryInit.cpp:
 //   - the two singletons and the memory manager lifecycle functions,
 //   - the global operator new / delete (routed to the Rust DMA, memory zeroed),
 //   - STLSpecialAlloc and the WW3D pool hooks used by W3DMPO_CODE,
 //   - the usage and debug reports.
-// The pool table, the MemoryPools.ini override, the pools and the DMA live in Rust.
+// The pool table, the MemoryPools.ini override, the pools and the DMA live in GgcMemory.cpp.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -50,7 +50,7 @@ static inline void *dmaAllocate(size_t size, int zero)
 //-----------------------------------------------------------------------------
 void initMemoryManager()
 {
-	// The Rust side initialises itself on first use (often before main, from the first
+	// The pool library initialises itself on first use (often before main, from the first
 	// operator new); this just makes sure it has happened.
 	ggc_mem_init();
 	theMainInitFlag = true;
@@ -77,8 +77,8 @@ void shutdownMemoryManager()
 }
 
 //-----------------------------------------------------------------------------
-// global operator new / delete: all routed to the DMA. new returns zeroed memory, as
-// the old memory manager did; some old code relies on it.
+// global operator new / delete: all routed to the DMA in GgcMemory.cpp. new returns
+// zeroed memory, as the old memory manager did; some old code relies on it.
 //-----------------------------------------------------------------------------
 void *operator new(size_t size)																	{ return dmaAllocate(size, 1); }
 void *operator new[](size_t size)																{ return dmaAllocate(size, 1); }
