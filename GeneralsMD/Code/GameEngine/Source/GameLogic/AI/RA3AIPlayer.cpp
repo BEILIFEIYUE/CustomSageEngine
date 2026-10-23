@@ -64,6 +64,15 @@ UnsignedInt reportFrames()
 	return frames;
 }
 
+Real worthOf(const Object *o)
+{
+	Real cost = static_cast<Real>(o->getTemplate()->friend_getBuildCost());
+	const BodyModuleInterface *body = o->getBodyModule();
+	if (body && body->getMaxHealth() > 0.0f)
+		cost *= body->getHealth() / body->getMaxHealth();
+	return cost;
+}
+
 void say(const char *fmt, ...)
 {
 	char buf[4096];
@@ -103,11 +112,7 @@ Int slotOf(const Player *p)
 /// what an object is worth: its cost, as much of it as it has health
 Real worth(const Object *o)
 {
-	Real cost = static_cast<Real>(o->getTemplate()->friend_getBuildCost());
-	const BodyModuleInterface *body = o->getBodyModule();
-	if (body && body->getMaxHealth() > 0.0f)
-		cost *= body->getHealth() / body->getMaxHealth();
-	return cost;
+	return RA3AI::worthOf(o);
 }
 
 KindOfType kindNamed(const char *name)
@@ -202,6 +207,9 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	m_budget(-1),
 	m_nextStates(0),
 	m_reserve(0.0f),
+	m_primaryEnemies(0),
+	m_nextStrategy(0),
+	m_nextEnemySort(0),
 	m_nextUnits(0),
 	m_openingWait(0),
 	m_nextBuild(0),
@@ -261,6 +269,9 @@ void RA3AIPlayer::update()
 	// (R8.3) the base: what to build, where it goes; (R8.4) the units
 	updateBuilding();
 	updateUnits();
+	// (R8.5) the strategy: operations, teams, tactics
+	if (m_openingDone || TheGameLogic->getFrame() >= m_startFrame + 60 * LOGICFRAMES_PER_SECOND)
+		updateStrategy();
 	if ((TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
 		updatePlacement();
 	report();
@@ -1019,6 +1030,21 @@ AsciiString RA3AIPlayer::describe() const
 	for (const auto &b : buildings)
 		if (n > 0 && n < static_cast<Int>(sizeof(buf)))
 			n += snprintf(buf + n, sizeof(buf) - n, " %s%s", b.second > 1 ? (std::to_string(b.second) + "x").c_str() : "", b.first.c_str());
+	// (R8.5) the operations that have units: state>target units[started]
+	if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+		n += snprintf(buf + n, sizeof(buf) - n, " | ops");
+	for (const Operation &op : m_ops)
+	{
+		Int members = 0;
+		for (const Team &t : op.teams)
+			members += static_cast<Int>(t.members.size());
+		if (!members)
+			continue;
+		const Object *t = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
+		if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+			n += snprintf(buf + n, sizeof(buf) - n, " %s>%s %d%s", m_personality->strategicStates[op.state]->name,
+			              t ? t->getTemplate()->getName().str() : "-", members, op.started ? "!" : "");
+	}
 	if (n > 0 && n < static_cast<Int>(sizeof(buf)))
 		n += snprintf(buf + n, sizeof(buf) - n, " | army");
 	for (const auto &a : army)
@@ -1058,6 +1084,20 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	xfer->xferInt(&m_budget);
 	xfer->xferUnsignedInt(&m_lastStructure);
 	xfer->xferReal(&m_reserve);
+	// (R8.5) its operations and their teams' sizes
+	UnsignedInt ops = static_cast<UnsignedInt>(m_ops.size());
+	xfer->xferUnsignedInt(&ops);
+	for (Operation &op : m_ops)
+	{
+		xfer->xferInt(&op.state);
+		xfer->xferObjectID(&op.target);
+		xfer->xferBool(&op.started);
+		for (Team &t : op.teams)
+		{
+			UnsignedInt n = static_cast<UnsignedInt>(t.members.size());
+			xfer->xferUnsignedInt(&n);
+		}
+	}
 	for (size_t i = 0; i < m_buildOn.size(); ++i)
 	{
 		Bool b = m_buildOn[i];
@@ -1076,10 +1116,11 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 1: Initial version (R8.2)
 	* 2: the base (R8.3)
 	* 3: the units (R8.4)
+	* 4: the strategy (R8.5)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1138,6 +1179,46 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 			xfer->xferObjectID(&plan.factory);
 			xfer->xferUnsignedInt(&plan.since);
 		}
+	}
+	if (version >= 4)
+	{
+		UnsignedShort n = static_cast<UnsignedShort>(m_ops.size());
+		xfer->xferUnsignedShort(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ops.assign(n, Operation());
+		for (Operation &op : m_ops)
+		{
+			xfer->xferInt(&op.state);
+			xfer->xferInt(&op.tactic);
+			xfer->xferObjectID(&op.target);
+			xfer->xferCoord3D(&op.at);
+			xfer->xferBool(&op.started);
+			xfer->xferUnsignedInt(&op.since);
+			xfer->xferUnsignedInt(&op.next);
+			UnsignedShort teams = static_cast<UnsignedShort>(op.teams.size());
+			xfer->xferUnsignedShort(&teams);
+			if (xfer->getXferMode() == XFER_LOAD)
+				op.teams.assign(teams, Team());
+			for (Team &t : op.teams)
+			{
+				xfer->xferInt(&t.def);
+				UnsignedShort members = static_cast<UnsignedShort>(t.members.size());
+				xfer->xferUnsignedShort(&members);
+				if (xfer->getXferMode() == XFER_LOAD)
+					t.members.assign(members, INVALID_ID);
+				for (ObjectID &id : t.members)
+					xfer->xferObjectID(&id);
+			}
+		}
+		UnsignedShort enemies = static_cast<UnsignedShort>(m_enemies.size());
+		xfer->xferUnsignedShort(&enemies);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_enemies.assign(enemies, 0);
+		for (Int &e : m_enemies)
+			xfer->xferInt(&e);
+		xfer->xferInt(&m_primaryEnemies);
+		xfer->xferUnsignedInt(&m_nextStrategy);
+		xfer->xferUnsignedInt(&m_nextEnemySort);
 	}
 }
 

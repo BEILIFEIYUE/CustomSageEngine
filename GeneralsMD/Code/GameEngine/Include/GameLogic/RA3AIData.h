@@ -190,6 +190,90 @@ struct BuildEntry
 	Real score = 0.0f;									///< CONSTANT
 };
 
+/// (R8.5) a target heuristic (AITargetingHeuristic): what a strategic state's operations are aimed at
+enum TargetKind
+{
+	T_ENEMY_STRUCTURE, T_FRIENDLY_STRUCTURE, T_ENEMY_UNIT, T_FRIENDLY_UNIT, T_UNDER_ATTACK_BY, T_ENEMY_UNIT_SHORE,
+	T_ENEMY_STRUCTURE_SHORE, T_NEUTRAL_GARRISON, T_ENEMY_GARRISON, T_EXPANSION, T_TECH_BUILDING, T_BRIDGE, T_BEACON,
+	T_CRATE, T_HELP, T_HUSK, T_POINT, T_UNPACK_PLACEMENT, T_NAMED_OBJECT, T_WAYPOINT, T_TEAM,
+	T_COUNT
+};
+enum TargetSort { SORT_DISTANCE, SORT_THREAT_TO_GROUND, SORT_THREAT_TO_AIR, SORT_THREAT_TO_WATER, SORT_RANDOM, SORT_CLOSEST_TO_ENEMY,
+                  SORT_COUNT };
+enum { LOCATION_WATER = 1, LOCATION_LAND = 2 };
+struct TargetDef
+{
+	const Sage::Asset *asset = nullptr;
+	const char *name = "";
+	Int kind = T_COUNT;
+	Int sort = SORT_DISTANCE;
+	KindOfMaskType vital, forbidden;		///< an object is one with all the vital kinds, none of the forbidden ones
+	ObjectStatusMaskType vitalStatus, forbiddenStatus;	///< (likewise)
+	Bool vitalMCV = FALSE;					///< (vital kinds the engine has not) an MCV (an ArmyDefinition's) ...
+	Bool vitalExpander = FALSE;				///< ... an expander (a Sputnik)
+	Bool impossible = FALSE;				///< a vital kind the engine has not: nothing is one
+	Bool primaryEnemiesOnly = TRUE;			///< HighestPriorityEnemyPlayersOnly
+	Real threatRange = 400.0f;				///< ThreatFinderRange (the threat sorts)
+	Real searchRange = 1500.0f;
+	Int location = LOCATION_WATER | LOCATION_LAND;
+	Real maxDistanceToShore = 1000.0f;
+	Int relationships = 0;					///< ObjectFilter's bits (0: as the kind says)
+	Bool underAttack = FALSE;
+	Bool unique = FALSE;					///< RequireUniqueTarget
+	Real minDistanceFromEnemy = 0.0f;
+};
+const char *targetKindName(Int k);
+
+/// (R8.5) a team a tactic gets together (AITeamTemplate)
+enum TeamPriority { TP_DEFAULT, TP_DEFENSE, TP_LOW, TP_STANDARD, TP_DEFENSE_HIGH, TP_HIGH, TP_COOP, TP_SCRIPTED, TP_HOTSPOT };
+enum TeamRelease { TR_ALWAYS, TR_TO_PRIORITY, TR_NEVER };
+enum { MOVES_LAND = 1, MOVES_WATER = 2, MOVES_AMPHIBIOUS = 4, MOVES_AIR = 8 };
+struct TeamDef
+{
+	Int minUnits = 1;
+	Int maxUnits = -1;						///< (-1: no limit)
+	Real minPowerAdvantage = -1.0f;			///< (-1: none)
+	Int maxTypes = -1;
+	KindOfMaskType include, exclude;		///< IncludeKindOf (any of them), ExcludeKindOf
+	Int priority = TP_STANDARD;
+	Int release = TR_TO_PRIORITY;
+	Bool alwaysRecruit = FALSE;
+	Bool recruitInCombat = FALSE;
+	Bool requireCanAttack = FALSE;
+	Bool sortByDistance = TRUE;
+	Bool sortFromHome = FALSE;				///< DistanceSortPoint HOME_BASE (else TARGET_POINT)
+	const Sage::Asset *microManager = nullptr;
+	Int moves = MOVES_LAND | MOVES_WATER | MOVES_AMPHIBIOUS | MOVES_AIR;	///< AllowedLocomotorTypes
+	ObjectFilter filter;
+	Bool baseDefenseTeam = FALSE;
+};
+
+/// (R8.5) a strategic state's tactic (AIStateTactic)
+enum TacticKind
+{
+	TK_SIMPLE_ATTACK, TK_FLANK_ATTACK, TK_DEFENSE_AVOIDANCE_ATTACK, TK_SIMPLE_SIEGE, TK_ENGINEER, TK_SIMPLE_DEFENSE,
+	TK_STATIC_DEFENSE, TK_REACTIVE_DEFENSE, TK_SIMPLE_EXPANSION, TK_EXACT_EXPANSION, TK_HUNT, TK_ROAMING_DEFENSE,
+	TK_GARRISON_BUILDING, TK_SCRIPTED, TK_NULL,
+	TK_COUNT
+};
+enum TacticEnd { TE_RAMPAGE, TE_DISBAND, TE_RETURN_HOME_AND_DISBAND, TE_PICK_NEW_TARGET };
+const char *tacticName(Int k);
+struct TacticDef
+{
+	const char *name = "";					///< (its kind's name)
+	Int kind = TK_NULL;
+	Bool targetless = FALSE;
+	Int end = TE_RAMPAGE;
+	Int disbandAfterRetreat = 0;			///< DisbandAfterRetreatTeamSize (R8.6)
+	Bool endIfStateTurnsOff = FALSE;
+	Int difficulties = 0xF;					///< bit n: Difficulty n
+	Real distance = 400.0f;
+	Real leashSlack = 1.5f;					///< CombatLeashSlack
+	Real updateTime = 1.0f;					///< seconds
+	Bool useTransports = TRUE;
+	std::vector<TeamDef> teams;
+};
+
 /// a state (budget, build or strategic): when it is on
 struct StateDef
 {
@@ -199,6 +283,15 @@ struct StateDef
 	std::vector<Heuristic> heuristics;
 	Real share[ACCOUNT_COUNT] = {};			///< a budget state's: the accounts' shares of the income
 	std::vector<BuildEntry> entries;		///< a build state's
+	// (R8.5) a strategic state's
+	Int maxTargets = 1;
+	struct Target
+	{
+		const TargetDef *def;
+		Int priority;						///< (checked first: the higher)
+	};
+	std::vector<Target> targets;			///< by priority, the highest first
+	std::vector<TacticDef> tactics;
 };
 
 /// an opening's order (SkirmishOpeningMoveOrder): not before its time; then builds something, puts money into an account

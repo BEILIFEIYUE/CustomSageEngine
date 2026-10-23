@@ -29,8 +29,8 @@
 // Only a slot with them makes one (a test scenario's computer players, a game recorded before R8 keep the engine's
 // AI: with Red Alert 3's factions it does nothing).
 //
-// What it does (R8.2: the skeleton; R8.3: the opening, the base (RA3AIBase.cpp); R8.4: the units (RA3AIUnits.cpp); the
-// other managers come in R8.5 ...):
+// What it does (R8.2: the skeleton; R8.3: the opening, the base (RA3AIBase.cpp); R8.4: the units (RA3AIUnits.cpp); R8.5:
+// the strategy (RA3AIStrategy.cpp); the other managers come in R8.6 ...):
 //   - the opening: chosen at the start among the personality's (their heuristics, weights);
 //   - the states: budget (the best scoring one: how the income is split), build and strategic (every one that scores
 //     above 0 is on). A state scores the product of its heuristics' values (heuristics: RA3AIData.h);
@@ -38,7 +38,8 @@
 //     its harvesters multiplied, Player::getRA3IncomeMultiplier);
 //   - the opening's orders, then the build manager (the base's entries of the build states that are on), and where its
 //     buildings go, where its nanocores unpack;
-//   - the unit builder: the units and base defenses the build states ask for, by what is worth most against the enemy.
+//   - the unit builder: the units and base defenses the build states ask for, by what is worth most against the enemy;
+//   - the strategy: the strategic states' operations against their targets, their teams, their tactics.
 //
 // RA3_AI_REPORT=<seconds>: every so often each one writes what it is doing to stderr ("[ra3ai] ..."); it is read only.
 // ---------------------------------------------------------------------------
@@ -81,6 +82,8 @@ Real distance2(const Coord3D &a, const Coord3D &b);
 Bool hasButtonFor(const Object *o, const ThingTemplate *t);
 /// the same thing (or one the engine takes for it)
 Bool same(const ThingTemplate *a, const ThingTemplate *b);
+/// what an object is worth: its cost, as much of it as it has health
+Real worthOf(const Object *o);
 }
 
 class RA3AIPlayer : public AIPlayer
@@ -192,6 +195,21 @@ private:
 	/// a base defense (or the nanocore of one): placed towards the enemy, paid from the defense account
 	static Bool isDefense( const ThingTemplate *t );
 
+	// the strategy (RA3AIStrategy.cpp, R8.5)
+	void updateStrategy();
+	/// the enemies in their order (EnemySorting*), the ones it goes for first at the front
+	void sortEnemies();
+	/// a target heuristic's targets now, the best first (at most 'want'; none of 'used')
+	void findTargets( const RA3AI::TargetDef &def, std::vector<Object *> &out, size_t want, const std::vector<ObjectID> &used );
+	/// a unit a team of that template may have (for that target)
+	Bool teamTakes( const RA3AI::TeamDef &team, const Object *unit, const Object *target ) const;
+	/// an operation's end: its units are free again (home: sent back to the base first)
+	void endOperation( size_t i, Bool home );
+	/// the tactic's orders to a member
+	void orderMember( Object *unit, size_t op, Bool started );
+	/// an enemy player's base (its first construction yard; else its first structure); FALSE: none
+	Bool baseOf( const Player *p, Coord3D &pos ) const;
+
 	// the choices (saved)
 	Int m_level;						///< RA3AI::Difficulty; -1 passive
 	AsciiString m_personalityName;		///< the AIPersonalityDefinition chosen ("": not yet)
@@ -235,6 +253,29 @@ private:
 		Int heuristic = 0;
 	};
 	Plan m_plans[2];
+
+	// the strategy (saved)
+	struct Team
+	{
+		Int def;							///< the tactic's team template
+		std::vector<ObjectID> members;
+	};
+	struct Operation
+	{
+		Int state;							///< in the personality's strategic states
+		Int tactic;							///< in the state's tactics
+		ObjectID target;					///< (INVALID_ID: targetless, or a place)
+		Coord3D at;							///< where it goes (the target's place when it was chosen)
+		Bool started;						///< its teams got together: the tactic is carried out
+		UnsignedInt since;					///< when it began
+		UnsignedInt next;					///< when its orders are looked at next
+		std::vector<Team> teams;
+	};
+	std::vector<Operation> m_ops;
+	std::vector<Int> m_enemies;			///< the enemy players (indexes), the first the ones it goes for first
+	Int m_primaryEnemies;				///< how many of them are first
+	UnsignedInt m_nextStrategy;			///< when the strategy is looked at next
+	UnsignedInt m_nextEnemySort;
 	AsciiString m_why;					///< (the report) why startBuild could not
 	mutable Int m_placeCodes[8];		///< (the report) why placeAllowed said no (LegalBuildCode), while finding a place
 

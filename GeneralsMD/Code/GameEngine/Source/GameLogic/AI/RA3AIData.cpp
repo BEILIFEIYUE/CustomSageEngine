@@ -214,6 +214,7 @@ struct Compiled
 	std::map<UnsignedInt, const ThingTemplate *> things;
 	std::map<UnsignedInt, const UpgradeTemplate *> upgrades;
 	std::map<const Sage::Asset *, std::unique_ptr<StateDef>> states;
+	std::map<const Sage::Asset *, std::unique_ptr<TargetDef>> targets;
 	std::map<std::pair<const Sage::Asset *, Int>, std::unique_ptr<Personality>> personalities;
 	std::map<std::string, std::unique_ptr<Army>> armies;
 };
@@ -225,7 +226,7 @@ Compiled &compiled()
 
 /// a flag set's bits (by the data's numbering) as the names the layout has for them
 template <class Mask>
-void namedBits(const Sage::XmlView &v, const char *field, Mask &out)
+void namedBits(const Sage::XmlView &v, const char *field, Mask &out, std::vector<std::string> *unknown = nullptr)
 {
 	const Sage::XmlField *f = v.field(field);
 	if (!f || !v.has(field))
@@ -239,6 +240,8 @@ void namedBits(const Sage::XmlView &v, const char *field, Mask &out)
 					const Int bit = Mask::getSingleBitFromName(name);
 					if (bit >= 0)
 						out.set(bit);
+					else if (unknown)
+						unknown->push_back(name);
 				}
 }
 
@@ -284,6 +287,28 @@ const char *buildHeuristicName(Int h)
 	};
 	static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == B_COUNT, "a name for each build heuristic");
 	return h >= 0 && h < B_COUNT ? NAMES[h] : "?";
+}
+
+const char *targetKindName(Int k)
+{
+	static const char *const NAMES[] = {
+		"EnemyStructure", "FriendlyStructure", "EnemyUnit", "FriendlyUnit", "UnderAttackBy", "EnemyUnitCloseToShore",
+		"EnemyStructureCloseToShore", "NeutralGarrison", "EnemyGarrison", "Expansion", "TechBuilding", "Bridge", "Beacon",
+		"Crate", "Help", "Husk", "Point", "UnpackBuildingPlacement", "NamedObject", "Waypoint", "Team",
+	};
+	static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == T_COUNT, "a name for each target heuristic");
+	return k >= 0 && k < T_COUNT ? NAMES[k] : "?";
+}
+
+const char *tacticName(Int k)
+{
+	static const char *const NAMES[] = {
+		"SimpleAttack", "FlankAttack", "DefenseAvoidanceAttack", "SimpleSiege", "Engineer", "SimpleDefense", "StaticDefense",
+		"ReactiveDefense", "SimpleExpansion", "ExactExpansion", "Hunt", "RoamingDefense", "GarrisonBuilding", "Scripted",
+		"NullTactic",
+	};
+	static_assert(sizeof(NAMES) / sizeof(NAMES[0]) == TK_COUNT, "a name for each tactic");
+	return k >= 0 && k < TK_COUNT ? NAMES[k] : "?";
 }
 
 void ObjectFilter::compile(const Sage::XmlView &filter)
@@ -391,6 +416,77 @@ std::vector<Heuristic> heuristicsOf(const std::vector<Sage::XmlView> &items)
 namespace
 {
 
+/// the index of a name in a names function's (def: not there)
+Int enumIndex(const char *name, const char *(*names)(Int), Int count, Int def)
+{
+	for (Int k = 0; name && k < count; ++k)
+		if (strcmp(name, names(k)) == 0)
+			return k;
+	return def;
+}
+
+/// (R8.5) a target heuristic, compiled once a game
+const TargetDef *targetOf(const Sage::Asset *asset)
+{
+	if (!asset)
+		return nullptr;
+	Compiled &c = compiled();
+	auto it = c.targets.find(asset);
+	if (it != c.targets.end())
+		return it->second.get();
+	Sage::XmlView v = Sage::XmlView::of(asset, layout());
+	if (!v.valid())
+	{
+		c.targets[asset] = nullptr;
+		return nullptr;
+	}
+	std::unique_ptr<TargetDef> t(new TargetDef);
+	t->asset = asset;
+	t->name = asset->instanceName();
+	t->kind = enumIndex(v.enumName("HeuristicType"), targetKindName, T_COUNT, T_COUNT);
+	static const char *const SORTS[] = {"Distance", "ThreatToGround", "ThreatToAir", "ThreatToWater", "Random", "ClosestToEnemy"};
+	for (Int k = 0; k < SORT_COUNT; ++k)
+		if (strcmp(v.enumName("SortType"), SORTS[k]) == 0)
+			t->sort = k;
+	std::vector<std::string> unknown;
+	namedBits(v, "VitalKindOf", t->vital, &unknown);
+	// (Red Alert 3's kinds the engine has not: an MCV, an expander (ArmyDefinition's); another: nothing is one)
+	for (const std::string &u : unknown)
+	{
+		if (u == "MCV")
+			t->vitalMCV = TRUE;
+		else if (u == "EXPANSION_UNIT")
+			t->vitalExpander = TRUE;
+		else
+			t->impossible = TRUE;
+	}
+	namedBits(v, "ForbiddenKindOf", t->forbidden);
+	namedBits(v, "VitalObjectStatus", t->vitalStatus);
+	namedBits(v, "ForbiddenObjectStatus", t->forbiddenStatus);
+	t->primaryEnemiesOnly = v.boolean("HighestPriorityEnemyPlayersOnly", true);
+	if (v.has("ThreatFinderRange"))
+		t->threatRange = v.real("ThreatFinderRange");
+	t->searchRange = v.real("SearchRange", 1500.0f);
+	if (v.has("Location"))
+	{
+		// (AITargetLocationType: Water, Land)
+		const std::vector<uint32_t> w = v.flagWords("Location");
+		t->location = w.empty() ? 0 : static_cast<Int>(w[0] & 3);
+	}
+	t->maxDistanceToShore = v.real("MaxDistanceToShore", 1000.0f);
+	if (v.has("Relationship"))
+	{
+		const std::vector<uint32_t> w = v.flagWords("Relationship");
+		t->relationships = w.empty() ? 0 : static_cast<Int>(w[0] & 0xF);
+	}
+	t->underAttack = v.boolean("UnderAttack");
+	t->unique = v.boolean("RequireUniqueTarget");
+	t->minDistanceFromEnemy = v.real("MinDistanceFromEnemy");
+	const TargetDef *out = t.get();
+	c.targets[asset] = std::move(t);
+	return out;
+}
+
 const StateDef *stateOf(const Sage::Asset *asset)
 {
 	if (!asset)
@@ -441,6 +537,69 @@ const StateDef *stateOf(const Sage::Asset *asset)
 		// (an entry for something the game has not got: left out)
 		if ((b.build || b.upgrade) && b.heuristic < B_COUNT)
 			s->entries.push_back(b);
+	}
+	// (R8.5) a strategic state's: its targets, its tactics
+	s->maxTargets = v.integer("MaxTargets", 1);
+	for (const Sage::XmlView &t : v.list("TargetHeuristic"))
+		if (const TargetDef *def = targetOf(t.ref("TargetHeuristic")))
+			s->targets.push_back({def, t.integer("Priority", 10)});
+	std::stable_sort(s->targets.begin(), s->targets.end(),
+	                 [](const StateDef::Target &a, const StateDef::Target &b) { return a.priority > b.priority; });
+	for (const Sage::XmlView &t : v.list("Tactic"))
+	{
+		TacticDef tactic;
+		tactic.kind = enumIndex(t.enumName("Tactic"), tacticName, TK_COUNT, TK_NULL);
+		tactic.name = tacticName(tactic.kind);
+		tactic.targetless = t.boolean("Targetless");
+		static const char *const ENDS[] = {"RAMPAGE", "DISBAND", "RETURN_HOME_AND_DISBAND", "PICK_NEW_TARGET"};
+		tactic.end = TE_RAMPAGE;
+		for (Int k = 0; k < 4; ++k)
+			if (strcmp(t.enumName("EndBehavior"), ENDS[k]) == 0)
+				tactic.end = k;
+		tactic.disbandAfterRetreat = t.integer("DisbandAfterRetreatTeamSize");
+		tactic.endIfStateTurnsOff = t.boolean("EndIfStateTurnsOff");
+		tactic.difficulties = 0;
+		for (Int d = 0; d < DIFFICULTY_COUNT; ++d)
+			if (t.flag("Difficulty", d))
+				tactic.difficulties |= 1 << d;
+		tactic.distance = t.real("Distance", 400.0f);
+		tactic.leashSlack = t.real("CombatLeashSlack", 1.5f);
+		tactic.updateTime = t.real("UpdateTime", 1.0f);
+		tactic.useTransports = t.boolean("UseTransports", true);
+		for (const Sage::XmlView &tt : t.list("TeamTemplate"))
+		{
+			TeamDef team;
+			team.minUnits = tt.integer("MinUnits", 1);
+			team.maxUnits = tt.has("MaxUnits") ? tt.integer("MaxUnits") : -1;
+			team.minPowerAdvantage = tt.has("MinPowerAdvantage") ? tt.real("MinPowerAdvantage") : -1.0f;
+			team.maxTypes = tt.has("MaxTypesOfUnits") ? tt.integer("MaxTypesOfUnits") : -1;
+			namedBits(tt, "IncludeKindOf", team.include);
+			namedBits(tt, "ExcludeKindOf", team.exclude);
+			static const char *const PRIORITIES[] = {"DEFAULT", "DEFENSE", "LOW", "STANDARD", "DEFENSE_HIGH", "HIGH", "COOP",
+			                                         "SCRIPTED", "HOTSPOT"};
+			for (Int k = 0; k < 9; ++k)
+				if (strcmp(tt.enumName("Priority"), PRIORITIES[k]) == 0)
+					team.priority = k;
+			static const char *const RELEASES[] = {"ALWAYS_RELEASE", "RELEASE_TO_PRIORITY", "NEVER_RELEASE"};
+			for (Int k = 0; k < 3; ++k)
+				if (strcmp(tt.enumName("ReleaseType"), RELEASES[k]) == 0)
+					team.release = k;
+			team.alwaysRecruit = tt.boolean("AlwaysRecruit");
+			team.recruitInCombat = tt.boolean("AllowRecruitUnitsInCombat");
+			team.requireCanAttack = tt.boolean("RequireCanAttackTarget");
+			team.sortByDistance = tt.boolean("SortByDistance", true);
+			team.sortFromHome = strcmp(tt.enumName("DistanceSortPoint"), "HOME_BASE") == 0;
+			team.microManager = tt.ref("MicroManager");
+			if (tt.has("AllowedLocomotorTypes"))
+			{
+				const std::vector<uint32_t> w = tt.flagWords("AllowedLocomotorTypes");
+				team.moves = w.empty() ? 0 : static_cast<Int>(w[0] & 0xF);
+			}
+			team.filter.compile(tt.child("ObjectFilter"));
+			team.baseDefenseTeam = tt.boolean("IsBaseDefenseTeam");
+			tactic.teams.push_back(team);
+		}
+		s->tactics.push_back(tactic);
 	}
 	const StateDef *out = s.get();
 	c.states[asset] = std::move(s);
@@ -654,6 +813,7 @@ void resetData()
 	c.things.clear();
 	c.upgrades.clear();
 	c.states.clear();
+	c.targets.clear();
 	c.personalities.clear();
 }
 
