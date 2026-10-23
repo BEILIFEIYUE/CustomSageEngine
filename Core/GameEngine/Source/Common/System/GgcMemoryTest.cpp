@@ -341,6 +341,23 @@ static void checkDetection()
 	CHECK(std::strcmp(g_lastFault, "invalid or double free") == 0);
 #endif
 
+	// --- wrong-pool free: skipped in debug, documented degradation in release ---
+	const GgcPool *poolA = ggc_pool_create("poolA", 64, 4, 4);
+	const GgcPool *poolB = ggc_pool_create("poolB", 64, 4, 4);
+	void *fromA = ggc_pool_alloc(poolA, 0);
+	CHECK(fromA != nullptr);
+#ifndef NDEBUG
+	const LONG beforeWrongPool = g_faultRecorded;
+#endif
+	ggc_pool_free(poolB, fromA);	// wrong pool
+#ifndef NDEBUG
+	CHECK(g_faultRecorded > beforeWrongPool);
+	CHECK(std::strcmp(g_lastFault, "block is not from this pool") == 0);
+	CHECK(ggc_pool_used(poolB) == 0);	// not linked into B's free list
+#endif
+	ggc_pool_free(poolA, fromA);	// correct pool: works after the rejection
+	CHECK(ggc_pool_used(poolA) == 0);
+
 	// --- DMA stale free after reallocation: outside the contract ---
 	// (ownership is not tracked by design; callers must free exactly once.
 	// This documents the actual behaviour when the contract is broken.)

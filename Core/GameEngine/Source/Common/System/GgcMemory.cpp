@@ -659,6 +659,8 @@ static bool poolOwns(GgcPool *pool, const void *p)
 
 static void poolStats(const GgcPool *pool, GgcPoolStats *out)
 {
+	if (out == nullptr)
+		return;
 	ExclusiveLock guard(const_cast<SRWLOCK *>(&pool->lock));
 	out->blockSize = (int)pool->blockSize;
 	out->initial = pool->initial;
@@ -920,7 +922,15 @@ void ggc_pool_free(const GgcPool *pool, void *p)
 {
 	if (p == nullptr)
 		return;
-	assert(poolOwns((GgcPool *)pool, p));
+#ifndef NDEBUG
+	// wrong-pool free: pushing a foreign block onto this pool's free list
+	// would hand the same address to two owners. Skip (leak, not corrupt).
+	if (!poolOwns((GgcPool *)pool, p))
+	{
+		ggcFault("ggc-memory: block is not from this pool");
+		return;
+	}
+#endif
 	poolFree((GgcPool *)pool, p);
 }
 

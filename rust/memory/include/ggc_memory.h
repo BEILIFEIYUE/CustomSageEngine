@@ -56,6 +56,9 @@ void ggc_mem_init(void);
    registered. Returns NULL if the name has no table entry or memory runs out. */
 const GgcPool *ggc_pool_create(const char *name, int blockSize, int initial, int overflow);
 const GgcPool *ggc_pool_find(const char *name);
+/* Destroys a named pool and frees its blobs. The handle must not be used
+   afterwards, and no block of the pool may still be in use. DMA sub-pools
+   (ggc_dma_pool_at) are silently kept alive. */
 void ggc_pool_destroy(const GgcPool *pool);
 int ggc_pool_count(void);
 const GgcPool *ggc_pool_at(int index);
