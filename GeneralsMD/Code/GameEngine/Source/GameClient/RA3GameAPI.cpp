@@ -32,6 +32,7 @@
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/Money.h"
+#include "Common/PerfStats.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
@@ -1219,6 +1220,38 @@ int gFastForward(lua_State *L)
 	return 1;
 }
 
+int gResources(lua_State *L)
+{
+	// (R7.8 (5)) game.resources() -> { privateMB, handles, gdi, user, textures, buffers, gpuUsedMB, gpuMB, pipelines }
+	Real privateMB = 0;
+	Int handles = 0, gdi = 0, user = 0;
+	PerfStats::processStats(privateMB, handles, gdi, user);
+	lua_createtable(L, 0, 9);
+	lua_pushnumber(L, privateMB);
+	lua_setfield(L, -2, "privateMB");
+	lua_pushinteger(L, handles);
+	lua_setfield(L, -2, "handles");
+	lua_pushinteger(L, gdi);
+	lua_setfield(L, -2, "gdi");
+	lua_pushinteger(L, user);
+	lua_setfield(L, -2, "user");
+	PerfStats::DeviceStats dev;
+	if (PerfStats::deviceStats(dev))
+	{
+		lua_pushinteger(L, dev.textures);
+		lua_setfield(L, -2, "textures");
+		lua_pushinteger(L, dev.buffers);
+		lua_setfield(L, -2, "buffers");
+		lua_pushnumber(L, dev.gpuUsedMB);
+		lua_setfield(L, -2, "gpuUsedMB");
+		lua_pushnumber(L, dev.gpuMB);
+		lua_setfield(L, -2, "gpuMB");
+		lua_pushinteger(L, dev.pipelines);
+		lua_setfield(L, -2, "pipelines");
+	}
+	return 1;
+}
+
 int gLoadInfo(lua_State *L)
 {
 	// (R7.7) the game being loaded (its load screen): { map, players = { { slot, name, team (0: none), faction, side,
@@ -2098,6 +2131,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"deleteReplay", gDeleteReplay},
 	{"replay", gReplay},
 	{"fastForward", gFastForward},
+	{"resources", gResources},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

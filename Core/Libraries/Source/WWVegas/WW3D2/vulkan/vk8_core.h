@@ -569,6 +569,20 @@ int  VK8_CaptureSize(unsigned* width, unsigned* height);    // 0 if nothing capt
 int  VK8_ReadCapturedPixel(unsigned x, unsigned y, unsigned* argb);
 
 // --- statistics -----------------------------------------------------------
+// (R7.8 (5)) what the renderer holds now, to see that it does not grow (long runs)
+typedef struct VK8_MemoryStats {
+    unsigned           textures;          // live textures (render targets included)
+    unsigned           retiredTextures;   // released, waiting for the GPU to finish with them
+    unsigned           buffers;           // vertex / index buffers
+    unsigned           blocks;            // device memory blocks of the texture and buffer allocator
+    unsigned long long blockBytes;        // their size
+    unsigned long long usedBytes;         // what is in use in them
+    unsigned           pipelines;         // pipelines of the fixed-function draws
+    unsigned           programs;          // shader programs
+    unsigned           programPipelines;  // their pipelines
+    unsigned           descriptorPools;   // of both
+} VK8_MemoryStats;
+int VK8_GetMemoryStats(VK8_MemoryStats* out);   // 1 when filled
 // (R7.8 (4)) the GPU's time of frames and of their parts (timestamps; for -perfReport): off until enabled.
 // VK8_GpuMark: a part (0..31) begins or ends in the frame being recorded (outside a frame: nothing).
 // VK8_GpuTimerTake: the last finished frame's times, once (0: none new): partMs[part] in milliseconds (< 0:

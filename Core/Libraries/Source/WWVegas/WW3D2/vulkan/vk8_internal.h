@@ -490,6 +490,7 @@ void DestroyPipelines();
 void ResetFrameDescriptors();
 int  DrawImpl(const VK8_DrawCall* call);
 
+void ProgramStats(unsigned* programs, unsigned* pipelines, unsigned* pools);   // vk8_program.cpp (R7.8 (5))
 void DestroyPrograms();                     // vk8_program.cpp
 void DestroyProgramPipelines();
 void ResetProgramDescriptors();

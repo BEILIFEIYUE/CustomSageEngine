@@ -100,6 +100,7 @@ std::vector<float> s_windowGapMs;
 Int s_gapHist[HIST_BUCKETS + 1];
 
 GpuMarker s_gpuMarker = nullptr;
+DeviceStatsFn s_deviceStats = nullptr;
 
 const char *const s_partNames[PART_COUNT] =
 {
@@ -180,6 +181,14 @@ Real privateMB()
 	if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&pmc, sizeof(pmc)))
 		return (Real)((double)pmc.PrivateUsage / (1024.0 * 1024.0));
 	return 0;
+}
+
+DWORD handleCount()
+{
+	DWORD n = 0;
+	if (!GetProcessHandleCount(GetCurrentProcess(), &n))
+		n = 0;
+	return n;
 }
 
 void poolMB(Real &usedMB, Real &totalMB)
@@ -304,11 +313,16 @@ void reportDraw(const char *what, const Totals &t, double wall, double p50, doub
 			g += snprintf(gpu + g, sizeof(gpu) - min(g, sizeof(gpu)), " gpu_%s=%.2f", s_partNames[p],
 			              t.gpuPartMs[p] / max(1, t.gpuFrames));
 	}
+	DeviceStats dev;
+	if (!deviceStats(dev))
+		memset(&dev, 0, sizeof(dev));
 	say("%s client_frames=%d client_fps=%.1f client_avg=%.2f client_rest=%.2f client_p50=%.2f client_p99=%.2f "
-		"client_gap_max=%.1f %s gpu_frame=%.2f gpu_wait=%.2f gpu_frames=%d%s draws=%.0f",
+		"client_gap_max=%.1f %s gpu_frame=%.2f gpu_wait=%.2f gpu_frames=%d%s draws=%.0f textures=%d buffers=%d "
+		"gpu_used_mb=%.0f gpu_mb=%.0f pipelines=%d",
 		what, t.clientFrames, wall > 0 ? t.clientFrames / wall : 0.0, ms(t.section[CLIENT]) / n,
 		(ms(t.section[CLIENT]) - ms(t.partTicks[PART_DRAW])) / n, p50, p99, ms(t.clientGapMax), cpu,
-		t.gpuFrames > 0 ? t.gpuFrameMs / t.gpuFrames : 0.0, t.gpuFrames > 0 ? t.gpuWaitMs / t.gpuFrames : 0.0, t.gpuFrames, gpu, t.gpuFrames > 0 ? (double)t.draws / t.gpuFrames : 0.0);
+		t.gpuFrames > 0 ? t.gpuFrameMs / t.gpuFrames : 0.0, t.gpuFrames > 0 ? t.gpuWaitMs / t.gpuFrames : 0.0, t.gpuFrames, gpu, t.gpuFrames > 0 ? (double)t.draws / t.gpuFrames : 0.0,
+		dev.textures, dev.buffers, dev.gpuUsedMB, dev.gpuMB, dev.pipelines);
 }
 
 void reportWindow(UnsignedInt frame)
@@ -333,14 +347,15 @@ void reportWindow(UnsignedInt frame)
 	sectionAverages(s_window, sections, sizeof(sections));
 	say("frame=%u frames=%d wall_s=%.1f logic_fps=%.1f logic_avg=%.2f logic_p99=%.2f logic_max=%.2f %s "
 		"pathfind_max=%.2f paths=%d cells_avg=%.0f queue_avg=%.1f queue_max=%d queue_wait=%d queue_full=%d zones=%d "
-		"client_frames=%d client_fps=%.1f client_avg=%.2f client_gap_max=%.1f objs=%u private_mb=%.0f pool_used_mb=%.0f pool_mb=%.0f",
+		"client_frames=%d client_fps=%.1f client_avg=%.2f client_gap_max=%.1f objs=%u private_mb=%.0f pool_used_mb=%.0f pool_mb=%.0f "
+		"handles=%d",
 		frame, s_window.frames, wall, wall > 0 ? s_window.frames / wall : 0.0,
 		ms(s_window.section[LOGIC]) / n, p99, ms(s_window.logicMax), sections,
 		ms(s_window.pathfindMax), s_window.paths, (double)s_window.cells / n, (double)s_window.queueSum / n,
 		s_window.queueMax, s_window.queueWaitFrames, s_window.queueFull, s_window.zones,
 		s_window.clientFrames, wall > 0 ? s_window.clientFrames / wall : 0.0,
 		s_window.clientFrames > 0 ? ms(s_window.section[CLIENT]) / s_window.clientFrames : 0.0,
-		ms(s_window.clientGapMax), objects, priv, poolUsed, poolTotal);
+		ms(s_window.clientGapMax), objects, priv, poolUsed, poolTotal, (Int)handleCount());
 	reportWorst("worst", s_window);
 	{
 		std::vector<float> gaps(s_windowGapMs);
@@ -530,6 +545,24 @@ void PerfStats::add(Section section, Int64 ticks)
 		return;
 	}
 	s_frame[section] += ticks;
+}
+
+void PerfStats::setDeviceStats(DeviceStatsFn fn)
+{
+	s_deviceStats = fn;
+}
+
+Bool PerfStats::deviceStats(DeviceStats &out)
+{
+	return s_deviceStats && s_deviceStats(out);
+}
+
+void PerfStats::processStats(Real &privateMB_, Int &handles, Int &gdiObjects, Int &userObjects)
+{
+	privateMB_ = privateMB();
+	handles = (Int)handleCount();
+	gdiObjects = (Int)GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+	userObjects = (Int)GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
 }
 
 void PerfStats::setGpuMarker(GpuMarker marker)

@@ -544,6 +544,15 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
 // ---------------------------------------------------------------------------
 // C API
 // ---------------------------------------------------------------------------
+void vk8::ProgramStats(unsigned* programs, unsigned* pipelines, unsigned* pools)
+{
+    unsigned p = 0;
+    for (const auto& kv : g_programs) p += (unsigned)kv.second->pipelines.size();
+    if (programs) *programs = (unsigned)g_programs.size();
+    if (pipelines) *pipelines = p;
+    if (pools) *pools = (unsigned)g_pools.size();
+}
+
 extern "C" VK8_Program VK8_CreateProgram(const void* vs, size_t vsBytes, const void* fs, size_t fsBytes,
                                          unsigned samplerCount, const unsigned* samplerKinds)
 {

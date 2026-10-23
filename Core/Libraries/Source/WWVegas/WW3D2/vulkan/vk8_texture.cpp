@@ -662,6 +662,27 @@ VkSampler vk8::GetSampler(const VK8_TextureStage& s)
 // ---------------------------------------------------------------------------
 // public C API
 // ---------------------------------------------------------------------------
+extern "C" int VK8_GetMemoryStats(VK8_MemoryStats* out)
+{
+    if (!out) return 0;
+    memset(out, 0, sizeof(*out));
+    out->textures = (unsigned)g.textures.size();
+    out->retiredTextures = (unsigned)g.retired.size();
+    out->buffers = (unsigned)g.buffers.size();
+    out->blocks = (unsigned)g.blocks.size();
+    for (const State::MemoryBlock& b : g.blocks) {
+        VkDeviceSize free = 0;
+        for (const State::MemoryBlock::Range& r : b.free) free += r.size;
+        out->blockBytes += b.size;
+        out->usedBytes += b.size - (free < b.size ? free : b.size);
+    }
+    out->pipelines = (unsigned)g.pipelines.size();
+    unsigned programPools = 0;
+    ProgramStats(&out->programs, &out->programPipelines, &programPools);
+    out->descriptorPools = (unsigned)g.descriptorPools.size() + programPools;
+    return 1;
+}
+
 extern "C" int VK8_SupportsBC(void)
 {
     return g.bcSupported ? 1 : 0;

@@ -44,6 +44,8 @@
 //    the game spends recording it) and its GPU time ("gpu_<part>", timestamps on the GPU, from the
 //    display: setGpuMarker), averages per drawn frame; the GPU's whole frame ("gpu_frame"), the
 //    draw calls of a frame ("draws") and the CPU's wait for the GPU when a frame begins ("gpu_wait").
+//  - (R7.8 (5)) the process's handles ("handles"); what the renderer holds ("textures", "buffers", "gpu_used_mb",
+//    "gpu_mb", "pipelines"): for long runs.
 //
 // Reads only: the game logic does not depend on it (logic CRC unaffected).  Without -perfReport
 // each measuring point costs one test of a flag.
@@ -142,6 +144,22 @@ namespace PerfStats
 	/// < 0 when it was not marked), that frame's draw calls, and how long the CPU waited when it began (for the
 	/// GPU to finish the frame before it, for a swapchain image: in the CPU time of the part that drew first)
 	void gpuFrame(const double *partMs, double frameMs, Int draws, double waitMs);
+
+	/// (R7.8 (5)) what the renderer holds now (from the display; long runs: it must not grow): live textures and
+	/// buffers, GPU memory of the allocator in use and allocated (MB), pipelines (both kinds)
+	struct DeviceStats
+	{
+		Int textures;
+		Int buffers;
+		Real gpuUsedMB;
+		Real gpuMB;
+		Int pipelines;
+	};
+	typedef Bool (*DeviceStatsFn)(DeviceStats &out);
+	void setDeviceStats(DeviceStatsFn fn);
+	Bool deviceStats(DeviceStats &out);		///< FALSE: no renderer
+	/// (R7.8 (5)) the process now: private bytes (MB), kernel handles, GDI and USER objects
+	void processStats(Real &privateMB, Int &handles, Int &gdiObjects, Int &userObjects);
 
 	/// GameLogic::update: the time of one update of an update module (module class name key)
 	void moduleUpdate(Int moduleNameKey, Int64 ticks);

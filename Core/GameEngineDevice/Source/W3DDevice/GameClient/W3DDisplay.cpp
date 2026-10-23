@@ -2137,6 +2137,20 @@ void markGpuPart(Int part, Bool begin)
 {
 	VK8_GpuMark(part, begin ? 1 : 0);
 }
+
+/// (R7.8 (5)) what the renderer holds now
+Bool rendererStats(PerfStats::DeviceStats &out)
+{
+	VK8_MemoryStats m;
+	if (!VK8_IsReady() || !VK8_GetMemoryStats(&m))
+		return FALSE;
+	out.textures = (Int)m.textures;
+	out.buffers = (Int)m.buffers;
+	out.gpuUsedMB = (Real)(m.usedBytes / (1024.0 * 1024.0));
+	out.gpuMB = (Real)(m.blockBytes / (1024.0 * 1024.0));
+	out.pipelines = (Int)(m.pipelines + m.programPipelines);
+	return TRUE;
+}
 }
 
 void W3DDisplay::draw()
@@ -2151,6 +2165,8 @@ void W3DDisplay::draw()
 	if (TheGlobalData->m_headless)
 		return;
 
+	// OpenCNC (R7.8 (5)): what the renderer holds, for -perfReport and the interface's tests (game.resources)
+	PerfStats::setDeviceStats(&rendererStats);
 	// OpenCNC (R7.8 (4)): -perfReport: the GPU's times of the frames (timestamps), the parts of drawing one
 	if (PerfStats::g_enabled)
 	{

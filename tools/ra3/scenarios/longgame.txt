@@ -1,0 +1,61 @@
+# The long game (R7.8 (5)): battle12.txt's twelve players and ring, for 30 minutes of the game: every 2700 frames each
+# player gets 6 tier 1 tanks and 6 anti-infantry infantry more (144 a wave), which attack-move to the middle, where the
+# waves before them are still fighting. Run windowed and accelerated (-noFPSLimit: the logic as fast as it can) with
+# -perfReport 1800: the objects level off, and what the process and the renderer hold (private_mb, handles, textures,
+# gpu_used_mb, pipelines) must level off with them (tools/ra3/README.md, R7.8 (5)). Map: -ra3skirmish map_mp_12_feasel1.
+
+players: 12
+faction: Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan
+0: reveal
+0: lua tests.game.battle
+1: camera at 3100 2650
+every 2700: squad p1t p1 AlliedAntiVehicleVehicleTech1 6 at 3235 1811 facing 99 spacing 45
+every 2700: squad p1i p1 AlliedAntiInfantryInfantry 6 at 3103 1810 facing 99 spacing 22
+every 2700: squad p2t p2 SovietAntiVehicleVehicleTech1 6 at 2388 2185 facing 33 spacing 45
+every 2700: squad p2i p2 SovietAntiInfantryInfantry 6 at 2334 2305 facing 33 spacing 22
+every 2700: squad p3t p3 JapanAntiVehicleVehicleTech1 6 at 4137 2488 facing 171 spacing 45
+every 2700: squad p3i p3 JapanAntiInfantryInfantry 6 at 4097 2363 facing 171 spacing 22
+every 2700: squad p4t p4 AlliedAntiVehicleVehicleTech1 6 at 2261 2515 facing 9 spacing 45
+every 2700: squad p4i p4 AlliedAntiInfantryInfantry 6 at 2260 2647 facing 9 spacing 22
+every 2700: squad p5t p5 SovietAntiVehicleVehicleTech1 6 at 4034 3129 facing -153 spacing 45
+every 2700: squad p5i p5 SovietAntiInfantryInfantry 6 at 4076 3004 facing -153 spacing 22
+every 2700: squad p6t p6 JapanAntiVehicleVehicleTech1 6 at 2550 3600 facing -60 spacing 45
+every 2700: squad p6i p6 JapanAntiInfantryInfantry 6 at 2673 3648 facing -60 spacing 22
+every 2700: squad p7t p7 AlliedAntiVehicleVehicleTech1 6 at 2306 2953 facing -21 spacing 45
+every 2700: squad p7i p7 AlliedAntiInfantryInfantry 6 at 2371 3067 facing -21 spacing 22
+every 2700: squad p8t p8 SovietAntiVehicleVehicleTech1 6 at 3939 2785 facing -171 spacing 45
+every 2700: squad p8i p8 SovietAntiInfantryInfantry 6 at 3940 2653 facing -171 spacing 22
+every 2700: squad p9t p9 JapanAntiVehicleVehicleTech1 6 at 3637 1991 facing 129 spacing 45
+every 2700: squad p9i p9 JapanAntiInfantryInfantry 6 at 3524 1924 facing 129 spacing 22
+every 2700: squad p10t p10 AlliedAntiVehicleVehicleTech1 6 at 2497 3249 facing -45 spacing 45
+every 2700: squad p10i p10 AlliedAntiInfantryInfantry 6 at 2603 3327 facing -45 spacing 22
+every 2700: squad p11t p11 SovietAntiVehicleVehicleTech1 6 at 2857 1732 facing 75 spacing 45
+every 2700: squad p11i p11 SovietAntiInfantryInfantry 6 at 2736 1785 facing 75 spacing 22
+every 2700: squad p12t p12 JapanAntiVehicleVehicleTech1 6 at 3800 3650 facing -125 spacing 45
+every 2700: squad p12i p12 JapanAntiInfantryInfantry 6 at 3895 3559 facing -125 spacing 22
+every 2700: p1t attackmove at 3111 2583
+every 2700: p1i attackmove at 3111 2583
+every 2700: p2t attackmove at 3043 2613
+every 2700: p2i attackmove at 3043 2613
+every 2700: p3t attackmove at 3183 2637
+every 2700: p3i attackmove at 3183 2637
+every 2700: p4t attackmove at 3033 2639
+every 2700: p4i attackmove at 3033 2639
+every 2700: p5t attackmove at 3175 2688
+every 2700: p5i attackmove at 3175 2688
+every 2700: p6t attackmove at 3056 2726
+every 2700: p6i attackmove at 3056 2726
+every 2700: p7t attackmove at 3036 2674
+every 2700: p7i attackmove at 3036 2674
+every 2700: p8t attackmove at 3167 2661
+every 2700: p8i attackmove at 3167 2661
+every 2700: p9t attackmove at 3143 2597
+every 2700: p9i attackmove at 3143 2597
+every 2700: p10t attackmove at 3052 2698
+every 2700: p10i attackmove at 3052 2698
+every 2700: p11t attackmove at 3081 2577
+every 2700: p11i attackmove at 3081 2577
+every 2700: p12t attackmove at 3156 2730
+every 2700: p12i attackmove at 3156 2730
+every 900: camera at 3100 2650
+54000: quit
