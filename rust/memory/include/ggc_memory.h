@@ -71,7 +71,14 @@ int ggc_pool_owns(const GgcPool *pool, const void *p);
 int ggc_pool_release_empties(const GgcPool *pool);   /* returns bytes released */
 void ggc_pool_reset(const GgcPool *pool);            /* invalidates every block of the pool */
 
-/* Dynamic memory allocator (general allocation by size). */
+/* Dynamic memory allocator (general allocation by size).
+
+   OWNERSHIP CONTRACT: the allocator does not track ownership. It enforces
+   the header magic, which rejects immediate double frees and foreign
+   pointers, but it cannot tell a stale pointer from a live one after the
+   block has been freed and reallocated. Callers own reclamation discipline:
+   free each pointer exactly once, from the thread that owns it, and never
+   use the memory afterwards. */
 void *ggc_dma_alloc(size_t size, int zero);
 void ggc_dma_free(void *p);
 size_t ggc_dma_actual_size(size_t size);

@@ -263,10 +263,10 @@ static void checkConcurrent()
 //  - DMA immediate double free: caught unconditionally by the header magic,
 //    because a freed block's first 8 bytes (the free-list link, 16-byte
 //    aligned, low 4 bits zero) can never equal the magic (low 4 bits 0x4).
-//  - DMA stale free after reallocation: NOT detectable at fault time with
-//    the 16-byte header (the owner-token scheme is SHELVED - see note in
-//    GgcMemory.cpp); the next free of that block hits the magic check and
-//    the block is leaked rather than returned twice.
+//  - DMA stale free after reallocation: outside the allocator's contract -
+//    ownership is not tracked (see the ownership contract note in
+//    GgcMemory.cpp and ggc_memory.h); the next free of that block hits the
+//    magic check and the block is leaked rather than returned twice.
 // The fault hook (debug builds) records faults so these run without dying.
 
 static LONG g_faultRecorded = 0;
@@ -335,9 +335,9 @@ static void checkDetection()
 	CHECK(std::strcmp(g_lastFault, "invalid or double free") == 0);
 #endif
 
-	// --- DMA stale free after reallocation: not detectable at fault time ---
-	// (the owner-token scheme that would catch this is SHELVED; see the note
-	// in GgcMemory.cpp)
+	// --- DMA stale free after reallocation: outside the contract ---
+	// (ownership is not tracked by design; callers must free exactly once.
+	// This documents the actual behaviour when the contract is broken.)
 	void *q1 = ggc_dma_alloc(48, 0);
 	CHECK(q1 != nullptr);
 	ggc_dma_free(q1);

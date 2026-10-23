@@ -81,8 +81,8 @@ struct DmaHeader
 	uint32_t magic;
 	uint32_t clazz;
 	size_t rawSize;	// raw path (>1024 bytes): the allocation size, needed by free.
-	                  // size-class path: unused, stays 0 (slot reserved for an
-	                  // anti-stale-free scheme; see the SHELVED note below).
+	                  // size-class path: unused, stays 0 - deliberately not an
+	                  // ownership token; see the ownership contract note below.
 };
 
 static_assert(sizeof(DmaHeader) == kDmaHeaderBytes, "DMA header must be 16 bytes on x64");
@@ -154,30 +154,26 @@ struct ExclusiveLock
 	ExclusiveLock &operator=(const ExclusiveLock &) = delete;
 };
 
-// SHELVED (design flaw found during review): the plan was to stamp the DMA
-// header's rawSize (unused on the size-class path) with the allocation call
-// site via _ReturnAddress() and verify it on free, catching stale pointers
-// freed after their block was reallocated to a new owner. Two problems:
+// DMA ownership contract (final decision, not a TODO): ggc_dma_alloc /
+// ggc_dma_free do NOT track ownership. Reclamation relies on the caller:
+// free exactly once, never touch the memory afterwards. Users of this
+// allocator must respect that contract.
 //
-//  1. Capture-point mismatch. ggc_dma_alloc and ggc_dma_free are separate
-//     functions, so the token written at alloc and the token compared at free
-//     would be two different constant addresses - every legitimate free would
-//     be flagged in a debug build. The token would have to be captured one
-//     level up, at the engine's operator new/delete - but those are also two
-//     different functions, and the engine funnels ALL allocations through
-//     operator new and ALL frees through operator delete, so "free site ==
-//     alloc site" is false even for perfectly paired uses. The scheme only
-//     works where allocation and deallocation are balanced in the same
-//     function pair (e.g. a per-class deallocator that knows its allocating
-//     counterpart) - which this engine's call pattern does not provide.
+// Why no ownership token in the header (considered and rejected): the token
+// would have to be the allocation call site (_ReturnAddress()), but the
+// engine funnels every allocation through operator new and every free
+// through operator delete - two different functions - so "free site ==
+// alloc site" can never hold; capture points inside ggc_dma_alloc /
+// ggc_dma_free are likewise two different fixed addresses, so any token
+// check here would flag every legitimate free.
 //
-//  2. Even with balanced capture sites, a same-site alloc/free/free of the
-//     same address passes the token check (the magic check catches that only
-//     after the block has been reallocated and rewritten).
-//
-// The 16-byte header keeps the size_t slot free for a future scheme (e.g. an
-// allocation serial number checked against a per-pool freelist epoch, which
-// does not depend on call sites). rawSize stays 0 on the size-class path.
+// What the allocator enforces: the header magic rejects immediate double
+// frees and foreign pointers outright (a freed size-class block's first 8
+// bytes become the free-list link, 16-byte aligned, which can never equal
+// the magic). What it does not: freeing a stale pointer whose block was
+// reallocated puts the new owner's block back on the free list while it is
+// still in use - that is a caller-side contract violation. The size-class
+// path keeps rawSize = 0.
 
 // Debug-build fault reporting. Detection of allocator misuse (double free,
 // stale free, corrupt header) prints the reason and breaks into the debugger
