@@ -8,7 +8,8 @@
 -- team 1; a click on the first start position gives it to slot 1; $20,000 to start with; BEGIN: the load screen (the
 -- map's picture, the three players, their armies and teams, the progress); the game starts: three players, the local
 -- player's Allies with 20000, the computers' Soviets; the game is left: its statistics (R7.7: the three players, the
--- table, a line a player on the graph; the Stats tab), MAIN MENU: the main menu. Then EXIT ends the game. The log has
+-- table, a line a player on the graph; the Stats tab; the music: the menu's stopped when the game started, then the
+-- Allies' StatsLoseTrack), MAIN MENU: the main menu. Then EXIT ends the game. The log has
 -- "[ra3lua] skirmish: ..." lines, "skirmish: N passed, M failed" at the end.
 
 local ui = require("ui")
@@ -250,6 +251,9 @@ local steps = {
       local me = game.player()
       return #t .. " players: " .. table.concat(t, "; ") .. "; local: " .. tostring(me and me.side) .. " " .. tostring(me and me.money)
     end },
+  { "the menu's music stopped when the game started", 3000, function()
+      return game.musicState().event == ""
+    end },
   { "the game left: its statistics, the three players (Player first, his faction's flag), the table's eleven rows",
     20000, function()
       if game.mode() == "game" then
@@ -299,6 +303,13 @@ local steps = {
         end
       end
       return circles == 3 and ui.screen(postgame.SCREEN):child("mcStats").visible
+    end },
+  { "the statistics' music: StatsLoseTrack, the Allies' (from node 71)", 15000, function()
+      local m = game.musicState()
+      return m.event == "StatsLoseTrack" and m.output and (m.node == 71 or m.node == 72) and m.seconds > 0.2
+    end, function()
+      local m = game.musicState()
+      return string.format("%s node %d sample %d %.1f s", m.event, m.node, m.sample, m.seconds)
     end },
   { "MAIN MENU: the main menu again", 20000, function()
       if shell.current() == "postgame" and not shell.busy() then

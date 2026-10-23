@@ -109,6 +109,7 @@ MilesAudioManager::~MilesAudioManager()
 {
 	DEBUG_ASSERTCRASH(m_binkHandle == nullptr, ("Leaked a Bink handle. Chuybregts"));
 	releaseHandleForBink();
+	Sage::setMusicOutput(nullptr);
 	closeDevice();
 	delete m_audioCache;
 
@@ -441,6 +442,34 @@ void MilesAudioManager::init()
 
 	// OpenCNC: Red Alert 3's EALayer3 sounds are decoded as MPEG audio (Common/SageAudio.h)
 	Sage::setMpegDecoder(&MilesEmu::decodeMp3);
+	// and its music plays in the emulation's music sink (GameClient/RA3Music.cpp)
+	struct Music
+	{
+		static void *open() { return MilesEmu::musicOpen(); }
+		static void queue(void *sink, Sage::PlayableSound &&sound, int tag)
+		{
+			MilesEmu::MusicSound s;
+			s.data.swap(sound.data);
+			s.prefix.assign(sound.prefix.begin(), sound.prefix.end());
+			s.channels = sound.channels;
+			s.sampleRate = sound.sampleRate;
+			s.skip = sound.skip;
+			s.frames = sound.frames;
+			s.tag = tag;
+			MilesEmu::musicQueue(static_cast<MilesEmu::MusicSink *>(sink), std::move(s));
+		}
+		static void clear(void *sink) { MilesEmu::musicClear(static_cast<MilesEmu::MusicSink *>(sink)); }
+		static void state(void *sink, int *playing, int *waiting, unsigned *playedMs)
+		{
+			MilesEmu::musicState(static_cast<MilesEmu::MusicSink *>(sink), playing, waiting, playedMs);
+		}
+		static void volume(void *sink, float v) { MilesEmu::musicSetVolume(static_cast<MilesEmu::MusicSink *>(sink), v); }
+		static void fade(void *sink, float v, unsigned ms) { MilesEmu::musicFade(static_cast<MilesEmu::MusicSink *>(sink), v, ms); }
+		static void close(void *sink) { MilesEmu::musicClose(static_cast<MilesEmu::MusicSink *>(sink)); }
+	};
+	static const Sage::MusicOutput music = {&Music::open, &Music::queue, &Music::clear, &Music::state, &Music::volume,
+	                                        &Music::fade, &Music::close};
+	Sage::setMusicOutput(&music);
 }
 
 //-------------------------------------------------------------------------------------------------

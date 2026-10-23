@@ -28,7 +28,7 @@
 //     rate, sample count; kept in the asset instead for streamed files), then
 //     blocks of [flags+size, samples, codec data].
 //   * Codecs in RA3 1.12: EA-XAS v1 (ADPCM, 82 %) and EALayer3 (MPEG layer III
-//     granules in EA's own framing, used for speech and music).
+//     granules in EA's own framing, used for speech; version 1 for the music).
 // Sound definitions:
 //   * AudioEvent assets (global stream) are close to the engine's AudioEvent
 //     INI blocks; audioEventIni() writes one. A Multisound plays several events
@@ -82,6 +82,41 @@ bool decodeAudioFile(const Asset &audioFile, FileSource &files, DecodedAudio &ou
 
 /// a RIFF WAVE file (16-bit PCM)
 void makeWav(const DecodedAudio &audio, std::vector<uint8_t> &out);
+
+/// A sound made ready to play while it decodes (the samples of a Pathfinder music track, which play one
+/// after another without gaps): EALayer3 version 1 as standard MPEG frames, of which the decoder's
+/// first `skip` frames of output are dropped and the `prefix` samples (carried as PCM) play instead;
+/// anything else decoded whole into a WAV file (no skip, no prefix). `frames` in all, prefix included.
+struct PlayableSound
+{
+	std::vector<uint8_t> data;     ///< MPEG frames, or a WAV file
+	bool mpeg = false;
+	std::vector<int16_t> prefix;   ///< interleaved
+	unsigned skip = 0;
+	unsigned frames = 0;
+	unsigned channels = 0;
+	unsigned sampleRate = 0;
+};
+/// header: the codec header (EAAC layout: 8 bytes and more); data: the blocks
+bool makePlayable(const uint8_t *header, size_t headerSize, const uint8_t *data, size_t size, PlayableSound &out,
+                  std::string &error);
+
+/// where such sounds play one after another without gaps (provided by the audio device; nullptr when
+/// there is none): a sink plays what is queued, silent in between, until closed. queue may be called
+/// from any thread; state gives the tag of the sound playing (-1: none), how many wait, and the
+/// milliseconds of it played.
+struct MusicOutput
+{
+	void *(*open)();
+	void (*queue)(void *sink, PlayableSound &&sound, int tag);
+	void (*clear)(void *sink);
+	void (*state)(void *sink, int *playing, int *waiting, unsigned *playedMs);
+	void (*volume)(void *sink, float volume);
+	void (*fade)(void *sink, float volume, unsigned milliseconds);
+	void (*close)(void *sink);
+};
+void setMusicOutput(const MusicOutput *output);
+const MusicOutput *musicOutput();
 
 /// the engine's AudioEvent INI block for an AudioEvent or Multisound asset
 /// ("AudioEvent <name> ... End"); empty when the asset has no sound to play

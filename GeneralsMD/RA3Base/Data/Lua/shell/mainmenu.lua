@@ -11,12 +11,14 @@
 -- Stats, Transmission Log, Replay Theater); OPTIONS (Settings, Credits); EXIT. Here VERSUS > Skirmish goes to the
 -- skirmish's setup (shell.go("skirmish")), OPTIONS > Settings to the options (shell.go("options")) and EXIT ends the
 -- game (as the original: no question); the campaign, the tutorial, online and network games, profiles and credits are
--- not there (their items disabled).
+-- not there (their items disabled). The wall's bombs and airships move (shell/wall.lua); the music is MenuTrack
+-- (game.music: the next of its four tracks each time it starts, nothing new while it plays).
 --
 -- For scripts (tests): mainmenu.menu() -> the accordion (cafe/accordion.lua); mainmenu.HEADINGS.
 
 local ui = require("ui")
 local accordion = require("cafe.accordion")
+local wall = require("shell.wall")
 
 local mainmenu = {}
 
@@ -85,9 +87,13 @@ function mainmenu.onShow(screen)
   if holder then
     s.menu = accordion.new(holder, mainmenu.HEADINGS, clicked)
   end
+  -- the wall's bombs and airships; the music (_global.PlayShellMusic(SOUND.SHELL_MAIN))
+  wall.start(screen)
+  game.music("MenuTrack")
 end
 
 function mainmenu.onHide(screen)
+  wall.stop()
   s = nil
 end
 

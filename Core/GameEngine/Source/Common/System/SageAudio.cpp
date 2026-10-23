@@ -20,6 +20,7 @@
 
 #include "Common/SageAudio.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -183,6 +184,11 @@ bool decodeXas(const std::vector<Block> &blocks, unsigned channels, std::vector<
 // in 8 bits of their own); the main data follows without a bit reservoir. Version 2 frames start
 // with a 16-bit size (and 32 more bits when "extended": PCM samples that replace the decoded
 // output of that granule, used for the first two granules, where an MPEG decoder starts up).
+// Version 1 frames (Pathfinder music) start with 8 bits: 0x00, or 0xEE when PCM samples follow
+// the granule (byte-aligned): a 16-bit offset (0), a 16-bit count, 32 bits (0), then the samples
+// (16-bit, big-endian), channel after channel. The second granule of a sound has them: the sound
+// starts with them, and they stand for the decoder's output just before the end of that MPEG frame
+// (where a decoder is still starting up); the decoded output goes on from there.
 // The granules are written back into standard MPEG frames (two granules per MPEG-1 frame) at the
 // highest standard bit rate, using the bit reservoir for the rare larger frames, and decoded by
 // the MPEG decoder the audio device provides.
@@ -190,8 +196,22 @@ class BitReader
 {
 public:
 	BitReader(const uint8_t *p, size_t n, size_t bytePos) : m_p(p), m_bits(n * 8), m_pos(bytePos * 8) {}
+	/// up to 32 bits
 	uint32_t read(unsigned n)
 	{
+		if (n == 0)
+			return 0;
+		if (m_pos + n + 64 <= m_bits)
+		{
+			// (8 bytes at once)
+			const uint8_t *q = m_p + (m_pos >> 3);
+			uint64_t w = 0;
+			for (int i = 0; i < 8; ++i)
+				w = (w << 8) | q[i];
+			const uint32_t v = static_cast<uint32_t>((w << (m_pos & 7)) >> (64 - n));
+			m_pos += n;
+			return v;
+		}
 		uint32_t v = 0;
 		for (unsigned i = 0; i < n; ++i)
 		{
@@ -219,15 +239,33 @@ private:
 class BitWriter
 {
 public:
+	/// up to 32 bits
 	void write(unsigned n, uint32_t v)
 	{
-		for (unsigned i = n; i-- > 0;)
+		if (n == 0)
+			return;
+		if (n < 32)
+			v &= (1u << n) - 1;
+		// the free bits of the last byte first, then whole bytes, then the rest
+		unsigned used = m_bits & 7;
+		if (used)
 		{
-			if ((m_bits & 7) == 0)
-				m_bytes.push_back(0);
-			if ((v >> i) & 1)
-				m_bytes.back() |= static_cast<uint8_t>(0x80 >> (m_bits & 7));
-			++m_bits;
+			const unsigned room = 8 - used;
+			const unsigned take = n < room ? n : room;
+			m_bytes.back() |= static_cast<uint8_t>(((v >> (n - take)) & ((1u << take) - 1)) << (room - take));
+			n -= take;
+			m_bits += take;
+		}
+		while (n >= 8)
+		{
+			n -= 8;
+			m_bytes.push_back(static_cast<uint8_t>(v >> n));
+			m_bits += 8;
+		}
+		if (n)
+		{
+			m_bytes.push_back(static_cast<uint8_t>((v & ((1u << n) - 1)) << (8 - n)));
+			m_bits += n;
 		}
 	}
 	void copy(BitReader &r, size_t n)
@@ -257,14 +295,101 @@ struct Granule
 	uint32_t side2[2] = {0, 0};          // ... then 15 (MPEG-1) or 19 (MPEG-2) bits
 	std::vector<uint8_t> mainData;       // the main data bits, byte-padded
 	std::vector<int16_t> pcm;            // replacement samples (interleaved), may be empty
+	unsigned pcmOffset = 0;              // version 1: the offset given with them
 };
+
+/// the granule after the frame's own header: common header, side information, main data
+bool readGranule(BitReader &r, Granule &g, std::string &error)
+{
+	g.versionIndex = r.read(2);
+	g.rateIndex = r.read(2);
+	g.channelMode = r.read(2);
+	g.modeExtension = r.read(2);
+	g.index = r.read(1);
+	if (g.versionIndex == 1 || g.rateIndex == 3)
+	{
+		error = "EALayer3 frame with a bad MPEG header";
+		return false;
+	}
+	g.mpeg1 = g.versionIndex == 3;
+	g.channels = g.channelMode == 3 ? 1 : 2;
+	if (g.mpeg1 && g.index == 1)
+		for (unsigned c = 0; c < g.channels; ++c)
+			g.scfsi[c] = r.read(4);
+	for (unsigned c = 0; c < g.channels; ++c)
+	{
+		g.partLength[c] = r.read(12);
+		g.side1[c] = r.read(32);
+		g.side2[c] = r.read(g.mpeg1 ? 15 : 19);
+	}
+	BitWriter w;
+	for (unsigned c = 0; c < g.channels; ++c)
+		w.copy(r, g.partLength[c]);
+	g.mainData.swap(w.bytes());
+	if (r.overrun())
+	{
+		error = "EALayer3 frame runs past its block";
+		return false;
+	}
+	return true;
+}
+
+/// version 1 frames of one block
+bool parseEaLayer3V1(const Block &b, std::vector<Granule> &out, std::string &error)
+{
+	size_t pos = 0;
+	while (pos + 2 <= b.size)
+	{
+		if (b.data[pos] == 0 && b.data[pos + 1] == 0)   // padding at the end of a block
+			break;
+		BitReader r(b.data, b.size, pos);
+		const unsigned flag = r.read(8);
+		if (flag != 0x00 && flag != 0xEE)
+		{
+			error = "EALayer3 version 1 frame with a bad flag";
+			return false;
+		}
+		Granule g;
+		if (!readGranule(r, g, error))
+			return false;
+		pos = (r.pos() + 7) / 8;
+		if (flag == 0xEE)
+		{
+			if (pos + 8 > b.size)
+			{
+				error = "EALayer3 PCM samples run past the block";
+				return false;
+			}
+			g.pcmOffset = (b.data[pos] << 8) | b.data[pos + 1];
+			const size_t count = size_t((b.data[pos + 2] << 8) | b.data[pos + 3]);
+			pos += 8;
+			if (pos + count * g.channels * 2 > b.size)
+			{
+				error = "EALayer3 PCM samples run past the block";
+				return false;
+			}
+			g.pcm.resize(count * g.channels);
+			for (unsigned c = 0; c < g.channels; ++c)
+				for (size_t i = 0; i < count; ++i)
+				{
+					const uint8_t *q = b.data + pos + (c * count + i) * 2;
+					g.pcm[i * g.channels + c] = static_cast<int16_t>((q[0] << 8) | q[1]);
+				}
+			pos += count * g.channels * 2;
+		}
+		out.push_back(std::move(g));
+	}
+	return true;
+}
 
 bool parseEaLayer3(const std::vector<Block> &blocks, unsigned codec, std::vector<Granule> &out, std::string &error)
 {
-	if (codec != CODEC_EALAYER3_V2_PCM && codec != CODEC_EALAYER3_V2_SPIKE)
+	if (codec == CODEC_EALAYER3_V1)
 	{
-		error = "EALayer3 version 1 is not supported";
-		return false;
+		for (const Block &b : blocks)
+			if (!parseEaLayer3V1(b, out, error))
+				return false;
+		return !out.empty();
 	}
 	for (const Block &b : blocks)
 	{
@@ -291,31 +416,8 @@ bool parseEaLayer3(const std::vector<Block> &blocks, unsigned codec, std::vector
 			Granule g;
 			if (commonSize)
 			{
-				g.versionIndex = r.read(2);
-				g.rateIndex = r.read(2);
-				g.channelMode = r.read(2);
-				g.modeExtension = r.read(2);
-				g.index = r.read(1);
-				if (g.versionIndex == 1 || g.rateIndex == 3)
-				{
-					error = "EALayer3 frame with a bad MPEG header";
+				if (!readGranule(r, g, error))
 					return false;
-				}
-				g.mpeg1 = g.versionIndex == 3;
-				g.channels = g.channelMode == 3 ? 1 : 2;
-				if (g.mpeg1 && g.index == 1)
-					for (unsigned c = 0; c < g.channels; ++c)
-						g.scfsi[c] = r.read(4);
-				for (unsigned c = 0; c < g.channels; ++c)
-				{
-					g.partLength[c] = r.read(12);
-					g.side1[c] = r.read(32);
-					g.side2[c] = r.read(g.mpeg1 ? 15 : 19);
-				}
-				BitWriter w;
-				for (unsigned c = 0; c < g.channels; ++c)
-					w.copy(r, g.partLength[c]);
-				g.mainData.swap(w.bytes());
 			}
 			else
 				g.channels = stereo ? 2 : 1;
@@ -453,6 +555,28 @@ bool rebuildMpeg(const std::vector<Granule> &granules, std::vector<uint8_t> &out
 	return true;
 }
 
+/// version 1: where the sound starts in the decoder's output (its first samples, carried as PCM, stand
+/// for the output just before the end of the MPEG frame that has them); false when they are not in
+/// the first frames or do not fit
+bool v1Start(const std::vector<Granule> &granules, unsigned channels, size_t &start)
+{
+	start = 0;
+	for (size_t i = 0; i < granules.size(); ++i)
+	{
+		const Granule &g = granules[i];
+		if (g.pcm.empty())
+			continue;
+		const size_t perFrame = g.mpeg1 ? 2 : 1;
+		const size_t frameEnd = (i / perFrame + 1) * perFrame * 576;
+		const size_t count = g.pcm.size() / (channels ? channels : 1);
+		if (g.channels != channels || count > frameEnd || i >= 4)
+			return false;
+		start = frameEnd - count;
+		return true;
+	}
+	return true;
+}
+
 bool decodeEaLayer3(const std::vector<Block> &blocks, const EaacHeader &h, std::vector<int16_t> &pcm, unsigned &channels,
                     std::string &error)
 {
@@ -474,6 +598,26 @@ bool decodeEaLayer3(const std::vector<Block> &blocks, const EaacHeader &h, std::
 		error = "the MPEG decoder failed";
 		return false;
 	}
+	if (h.codec == CODEC_EALAYER3_V1)
+	{
+		size_t start = 0;
+		if (!v1Start(granules, channels, start))
+		{
+			error = "EALayer3 version 1 PCM samples in the wrong place";
+			return false;
+		}
+		for (size_t i = 0; i < granules.size(); ++i)
+			if (!granules[i].pcm.empty())
+			{
+				const std::vector<int16_t> &p = granules[i].pcm;
+				if (pcm.size() < start * channels + p.size())
+					pcm.resize(start * channels + p.size(), 0);
+				memcpy(&pcm[start * channels], p.data(), p.size() * sizeof(int16_t));
+				break;
+			}
+		pcm.erase(pcm.begin(), pcm.begin() + std::min(pcm.size(), start * channels));
+		return true;
+	}
 	// one granule = 576 samples; PCM carried by a granule replaces its decoded output
 	for (size_t i = 0; i < granules.size(); ++i)
 	{
@@ -493,6 +637,21 @@ bool decodeEaLayer3(const std::vector<Block> &blocks, const EaacHeader &h, std::
 void setMpegDecoder(MpegDecoder decoder)
 {
 	g_mpegDecoder = decoder;
+}
+
+namespace
+{
+const MusicOutput *g_musicOutput = nullptr;
+}
+
+void setMusicOutput(const MusicOutput *output)
+{
+	g_musicOutput = output;
+}
+
+const MusicOutput *musicOutput()
+{
+	return g_musicOutput;
 }
 
 // AudioFile (runtime layout): +4 subtitle {length, pointer}, +12 sample count, +16 sample rate,
@@ -520,50 +679,12 @@ std::string audioDataPath(const Asset &a)
 	return cdataPath(a);
 }
 
-bool decodeAudioFile(const Asset &audioFile, FileSource &files, DecodedAudio &out, std::string &error)
+namespace
 {
-	AudioFileInfo info;
-	if (!readAudioFileInfo(audioFile, info))
-	{
-		error = "not an AudioFile";
-		return false;
-	}
-	const std::string path = audioDataPath(audioFile);
-	std::vector<uint8_t> raw;
-	if (!files.read(path, raw))
-	{
-		error = "missing " + path;
-		return false;
-	}
-	if (isRefPack(raw.data(), raw.size()))
-	{
-		std::vector<uint8_t> plain;
-		if (!refPackDecompress(raw.data(), raw.size(), plain, error))
-			return false;
-		raw.swap(plain);
-	}
-
-	// the codec header: kept in the asset for streamed files, else at the start of the data
-	EaacHeader h;
-	size_t dataStart = 0;
-	if (info.header)
-	{
-		if (!parseEaac(info.header, info.headerSize, h))
-		{
-			error = "bad codec header in the asset";
-			return false;
-		}
-	}
-	else
-	{
-		if (!parseEaac(raw.data(), raw.size(), h))
-		{
-			error = "bad codec header";
-			return false;
-		}
-		dataStart = h.size;
-	}
-	const std::vector<Block> blocks = splitBlocks(raw.data() + dataStart, raw.size() - dataStart);
+/// the blocks of a sound in the EAAC layout, decoded
+bool decodeBlocks(const EaacHeader &h, const uint8_t *data, size_t size, DecodedAudio &out, std::string &error)
+{
+	const std::vector<Block> blocks = splitBlocks(data, size);
 	if (blocks.empty())
 	{
 		error = "no audio blocks";
@@ -620,6 +741,54 @@ bool decodeAudioFile(const Asset &audioFile, FileSource &files, DecodedAudio &ou
 	return true;
 }
 
+} // namespace
+
+bool decodeAudioFile(const Asset &audioFile, FileSource &files, DecodedAudio &out, std::string &error)
+{
+	AudioFileInfo info;
+	if (!readAudioFileInfo(audioFile, info))
+	{
+		error = "not an AudioFile";
+		return false;
+	}
+	const std::string path = audioDataPath(audioFile);
+	std::vector<uint8_t> raw;
+	if (!files.read(path, raw))
+	{
+		error = "missing " + path;
+		return false;
+	}
+	if (isRefPack(raw.data(), raw.size()))
+	{
+		std::vector<uint8_t> plain;
+		if (!refPackDecompress(raw.data(), raw.size(), plain, error))
+			return false;
+		raw.swap(plain);
+	}
+
+	// the codec header: kept in the asset for streamed files, else at the start of the data
+	EaacHeader h;
+	size_t dataStart = 0;
+	if (info.header)
+	{
+		if (!parseEaac(info.header, info.headerSize, h))
+		{
+			error = "bad codec header in the asset";
+			return false;
+		}
+	}
+	else
+	{
+		if (!parseEaac(raw.data(), raw.size(), h))
+		{
+			error = "bad codec header";
+			return false;
+		}
+		dataStart = h.size;
+	}
+	return decodeBlocks(h, raw.data() + dataStart, raw.size() - dataStart, out, error);
+}
+
 void makeWav(const DecodedAudio &a, std::vector<uint8_t> &out)
 {
 	const uint32_t dataBytes = static_cast<uint32_t>(a.pcm.size() * 2);
@@ -649,6 +818,54 @@ void makeWav(const DecodedAudio &a, std::vector<uint8_t> &out)
 	put32(40, dataBytes);
 	for (size_t i = 0; i < a.pcm.size(); ++i)
 		put16(44 + i * 2, static_cast<uint16_t>(a.pcm[i]));
+}
+
+bool makePlayable(const uint8_t *header, size_t headerSize, const uint8_t *data, size_t size, PlayableSound &out,
+                  std::string &error)
+{
+	out = PlayableSound();
+	EaacHeader h;
+	if (!parseEaac(header, headerSize, h))
+	{
+		error = "bad codec header";
+		return false;
+	}
+	out.frames = h.samples;
+	if (h.codec == CODEC_EALAYER3_V1)
+	{
+		// MPEG frames, decoded as they play
+		const std::vector<Block> blocks = splitBlocks(data, size);
+		std::vector<Granule> granules;
+		size_t start = 0;
+		if (!blocks.empty() && parseEaLayer3(blocks, h.codec, granules, error) && granules.front().channels <= 2
+		    && v1Start(granules, granules.front().channels, start) && rebuildMpeg(granules, out.data, error))
+		{
+			const Granule &first = granules.front();
+			out.mpeg = true;
+			out.channels = first.channels;
+			out.sampleRate = kMpegRates[first.versionIndex][first.rateIndex];
+			for (const Granule &g : granules)
+				if (!g.pcm.empty())
+				{
+					out.prefix = g.pcm;
+					break;
+				}
+			out.skip = static_cast<unsigned>(start + out.prefix.size() / out.channels);
+			return true;
+		}
+		out.data.clear();
+	}
+	// anything else: decoded whole
+	DecodedAudio a;
+	if (!decodeBlocks(h, data, size, a, error))
+		return false;
+	makeWav(a, out.data);
+	out.mpeg = false;
+	out.channels = a.channels;
+	out.sampleRate = a.sampleRate;
+	out.prefix.clear();
+	out.skip = 0;
+	return true;
 }
 
 // --- AudioEvent / Multisound -------------------------------------------------------------------

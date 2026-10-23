@@ -138,6 +138,31 @@ void videoAudioPush(VideoAudio *audio, const float *interleaved, unsigned frames
 void videoAudioSetVolume(VideoAudio *audio, float volume);
 void videoAudioClose(VideoAudio *audio);
 
+// Music sink (not part of Miles): sounds played one after another without gaps (Red Alert 3's
+// Pathfinder music queues the samples of its path here). Each is MPEG frames or a WAV file in
+// memory, decoded on the audio thread as it plays: the decoder's first `skip` frames are dropped
+// and the `prefix` samples play instead, `frames` in all (prefix included, at sampleRate).
+// Between and after the sounds it is silent; it never ends by itself.
+struct MusicSink;
+struct MusicSound
+{
+	std::vector<unsigned char> data;
+	std::vector<short> prefix;      // interleaved, `channels` of them
+	unsigned channels = 2;
+	unsigned sampleRate = 44100;
+	unsigned skip = 0;
+	unsigned frames = 0;
+	int tag = 0;                    // reported while it plays
+};
+MusicSink *musicOpen();
+void musicQueue(MusicSink *sink, MusicSound &&sound);   // (from any thread)
+void musicClear(MusicSink *sink);                       // the sounds waiting are dropped
+// the tag of the sound playing (-1: none), how many wait, milliseconds of it played
+void musicState(MusicSink *sink, int *playing, int *waiting, unsigned *playedMs);
+void musicSetVolume(MusicSink *sink, float volume);
+void musicFade(MusicSink *sink, float volume, unsigned milliseconds);
+void musicClose(MusicSink *sink);
+
 // MPEG audio (not part of Miles): decodes MP3 frames to interleaved 16-bit samples; the engine
 // uses it for Red Alert 3's EALayer3 sounds (Common/SageAudio.h)
 bool decodeMp3(const uint8_t *data, size_t size, std::vector<int16_t> &pcm, unsigned &channels, unsigned &sampleRate);

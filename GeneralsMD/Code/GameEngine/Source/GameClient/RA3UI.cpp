@@ -34,6 +34,7 @@
 #include "GameClient/RA3Apt.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3Lua.h"
+#include "GameClient/RA3Music.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -1220,6 +1221,8 @@ Bool RA3UI::callUi(const char *function, Int nargs, Int nresults)
 //-------------------------------------------------------------------------------------------------
 void RA3UI::update(UnsignedInt width, UnsignedInt height)
 {
+	// (R7.7) the music's next samples made ready, its volume
+	RA3Music::update();
 	m_player->setViewport(width, height);
 	const UnsignedInt now = timeGetTime();
 	const double ms = m_lastTime ? static_cast<double>(now - m_lastTime) : 0.0;
@@ -1430,6 +1433,7 @@ Bool RA3UI::isScriptedMouse()
 //-------------------------------------------------------------------------------------------------
 void RA3UI::shutdown()
 {
+	RA3Music::shutdown();
 	g_tried = true;
 	if (!g_instance)
 		return;

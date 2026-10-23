@@ -82,6 +82,10 @@
 //                    1), saved, min, max, step, enabled, afterRestart }, ... }  Red Alert 3's settings (its options screen,
 //                    GameClient/RA3Options.h); begin: as saved again  game.setOption(id, value)  game.saveOptions()
 //                    game.cancelOptions()  game.defaultOptions(group)  game.version() (R7.7)
+//   game.music(event) -> true / false  the shell's music (Shell_PlayMusic: MenuTrack, StatsWinTrack ...; nothing when it
+//                    plays already; "" stops it)  game.musicEvent(event) runs an event whatever plays (SetPlayerSoviet ...)
+//                    game.musicState() -> { event, node, sample, seconds, queued, played, output }  (R7.7,
+//                    GameClient/RA3Music.h)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }

@@ -820,10 +820,16 @@ S32 AIL_startup(void)
 	return 1;
 }
 
+namespace
+{
+void closeAllMusic();   // (music sink, below)
+}
+
 void AIL_shutdown(void)
 {
 	{
 		Lock lock(mutex());
+		closeAllMusic();
 		std::vector<Voice *> voices = g_voices;
 		for (Voice *v : voices)
 			closeVoice(v);
@@ -1666,6 +1672,264 @@ void videoAudioClose(VideoAudio *a)
 	ma_pcm_rb_uninit(&a->rb);
 	ma_data_source_uninit(&a->ds);
 	delete a;
+}
+
+// =====================================================================================
+// music sink
+// =====================================================================================
+struct MusicSink
+{
+	ma_data_source_base ds;          // must be first: this struct is the data source
+	ma_sound sound;
+	bool soundInit = false;
+	ma_uint32 sampleRate = 44100;
+	std::mutex lock;                 // guards waiting, done
+	std::vector<MusicSound *> waiting;
+	std::vector<MusicSound *> done;  // played; freed on the game's side
+	// the audio thread's
+	MusicSound *current = nullptr;
+	ma_decoder decoder;
+	bool decoderInit = false;
+	ma_uint64 position = 0;          // frames of the current sound played (at the output rate)
+	ma_uint64 length = 0;            // its frames at the output rate
+	ma_uint64 prefixFrames = 0;      // its prefix at the output rate
+	std::atomic<int> playing{-1};
+	std::atomic<unsigned> playedMs{0};
+};
+
+namespace
+{
+void musicFinish(MusicSink *m)
+{
+	if (m->decoderInit) {
+		ma_decoder_uninit(&m->decoder);
+		m->decoderInit = false;
+	}
+	if (m->current != nullptr) {
+		std::lock_guard<std::mutex> g(m->lock);
+		m->done.push_back(m->current);
+	}
+	m->current = nullptr;
+	m->playing = -1;
+	m->playedMs = 0;
+}
+
+// the next sound waiting, its decoder set up; false when none waits
+bool musicNext(MusicSink *m)
+{
+	for (;;) {
+		MusicSound *s = nullptr;
+		{
+			std::lock_guard<std::mutex> g(m->lock);
+			if (m->waiting.empty())
+				return false;
+			s = m->waiting.front();
+			m->waiting.erase(m->waiting.begin());
+		}
+		m->current = s;
+		const double ratio = s->sampleRate ? double(m->sampleRate) / double(s->sampleRate) : 1.0;
+		m->position = 0;
+		m->length = ma_uint64(double(s->frames) * ratio + 0.5);
+		m->prefixFrames = s->channels ? ma_uint64(double(s->prefix.size() / s->channels) * ratio + 0.5) : 0;
+		ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, m->sampleRate);
+		if (!s->data.empty() && ma_decoder_init_memory(s->data.data(), s->data.size(), &cfg, &m->decoder) == MA_SUCCESS) {
+			m->decoderInit = true;
+			const ma_uint64 skip = ma_uint64(double(s->skip) * ratio + 0.5);
+			if (skip > 0)
+				ma_decoder_seek_to_pcm_frame(&m->decoder, skip);
+			m->playing = s->tag;
+			return true;
+		}
+		trace("music: a sound could not be decoded");
+		musicFinish(m);
+	}
+}
+
+ma_result musicRead(ma_data_source *src, void *out, ma_uint64 frameCount, ma_uint64 *framesRead)
+{
+	MusicSink *m = static_cast<MusicSink *>(src);
+	float *dst = static_cast<float *>(out);
+	ma_uint64 done = 0;
+	while (done < frameCount) {
+		if (m->current == nullptr && !musicNext(m))
+			break;
+		MusicSound *s = m->current;
+		ma_uint64 want = std::min<ma_uint64>(frameCount - done, m->length - std::min(m->position, m->length));
+		if (want == 0) {
+			musicFinish(m);
+			continue;
+		}
+		if (m->position < m->prefixFrames) {
+			// the prefix (nearest sample when the rates differ)
+			want = std::min<ma_uint64>(want, m->prefixFrames - m->position);
+			const size_t have = s->prefix.size() / s->channels;
+			for (ma_uint64 i = 0; i < want; ++i) {
+				size_t at = size_t(double(m->position + i) * double(have) / double(m->prefixFrames));
+				at = std::min(at, have - 1);
+				const short *p = &s->prefix[at * s->channels];
+				dst[(done + i) * 2] = p[0] / 32768.0f;
+				dst[(done + i) * 2 + 1] = (s->channels > 1 ? p[1] : p[0]) / 32768.0f;
+			}
+		} else {
+			ma_uint64 got = 0;
+			if (m->decoderInit)
+				ma_decoder_read_pcm_frames(&m->decoder, dst + done * 2, want, &got);
+			if (got < want) {
+				// (the decoder ran out early: silence for the rest of the sound's length)
+				std::memset(dst + (done + got) * 2, 0, size_t(want - got) * 2 * sizeof(float));
+			}
+		}
+		done += want;
+		m->position += want;
+		m->playedMs = unsigned(m->position * 1000 / m->sampleRate);
+	}
+	if (done < frameCount)
+		std::memset(dst + done * 2, 0, size_t(frameCount - done) * 2 * sizeof(float));
+	if (framesRead != nullptr)
+		*framesRead = frameCount;
+	return MA_SUCCESS;
+}
+
+ma_result musicSeek(ma_data_source *, ma_uint64) { return MA_NOT_IMPLEMENTED; }
+
+ma_result musicFormat(ma_data_source *src, ma_format *format, ma_uint32 *channels, ma_uint32 *sampleRate, ma_channel *channelMap, size_t channelMapCap)
+{
+	MusicSink *m = static_cast<MusicSink *>(src);
+	if (format != nullptr) *format = ma_format_f32;
+	if (channels != nullptr) *channels = 2;
+	if (sampleRate != nullptr) *sampleRate = m->sampleRate;
+	if (channelMap != nullptr)
+		ma_channel_map_init_standard(ma_standard_channel_map_default, channelMap, channelMapCap, 2);
+	return MA_SUCCESS;
+}
+
+ma_result musicCursor(ma_data_source *, ma_uint64 *cursor) { *cursor = 0; return MA_SUCCESS; }
+ma_result musicLength(ma_data_source *, ma_uint64 *length) { *length = 0; return MA_SUCCESS; }
+
+const ma_data_source_vtable g_musicVtable = {
+	musicRead, musicSeek, musicFormat, musicCursor, musicLength, nullptr, 0
+};
+
+void musicFree(std::vector<MusicSound *> &list)
+{
+	for (MusicSound *s : list)
+		delete s;
+	list.clear();
+}
+
+std::vector<MusicSink *> g_musicSinks;   // open (guarded by mutex())
+
+void closeAllMusic()
+{
+	std::vector<MusicSink *> open = g_musicSinks;
+	for (MusicSink *m : open)
+		musicClose(m);
+}
+} // namespace
+
+MusicSink *musicOpen()
+{
+	Lock lock(mutex());
+	if (!g_engineInit)
+		return nullptr;
+	MusicSink *m = new MusicSink;
+	ma_data_source_config cfg = ma_data_source_config_init();
+	cfg.vtable = &g_musicVtable;
+	if (ma_data_source_init(&cfg, &m->ds) != MA_SUCCESS) {
+		delete m;
+		return nullptr;
+	}
+	if (ma_sound_init_from_data_source(&g_engine, &m->ds, MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &m->sound) != MA_SUCCESS) {
+		ma_data_source_uninit(&m->ds);
+		delete m;
+		return nullptr;
+	}
+	m->soundInit = true;
+	ma_sound_start(&m->sound);
+	g_musicSinks.push_back(m);
+	trace("music: sink opened");
+	return m;
+}
+
+void musicQueue(MusicSink *m, MusicSound &&sound)
+{
+	if (m == nullptr)
+		return;
+	MusicSound *s = new MusicSound(std::move(sound));
+	if (s->channels == 0 || s->channels > 2)
+		s->prefix.clear();
+	std::vector<MusicSound *> played;
+	{
+		std::lock_guard<std::mutex> g(m->lock);
+		m->waiting.push_back(s);
+		played.swap(m->done);
+	}
+	musicFree(played);
+}
+
+void musicClear(MusicSink *m)
+{
+	if (m == nullptr)
+		return;
+	std::vector<MusicSound *> dropped;
+	{
+		std::lock_guard<std::mutex> g(m->lock);
+		dropped.swap(m->waiting);
+		dropped.insert(dropped.end(), m->done.begin(), m->done.end());
+		m->done.clear();
+	}
+	musicFree(dropped);
+}
+
+void musicState(MusicSink *m, int *playing, int *waiting, unsigned *playedMs)
+{
+	if (m == nullptr) {
+		if (playing != nullptr) *playing = -1;
+		if (waiting != nullptr) *waiting = 0;
+		if (playedMs != nullptr) *playedMs = 0;
+		return;
+	}
+	std::vector<MusicSound *> played;
+	{
+		std::lock_guard<std::mutex> g(m->lock);
+		if (waiting != nullptr) *waiting = int(m->waiting.size());
+		played.swap(m->done);
+	}
+	musicFree(played);
+	if (playing != nullptr) *playing = m->playing;
+	if (playedMs != nullptr) *playedMs = m->playedMs;
+}
+
+void musicSetVolume(MusicSink *m, float volume)
+{
+	if (m != nullptr && m->soundInit)
+		ma_sound_set_volume(&m->sound, clamp01(volume));
+}
+
+void musicFade(MusicSink *m, float volume, unsigned milliseconds)
+{
+	if (m != nullptr && m->soundInit)
+		ma_sound_set_fade_in_milliseconds(&m->sound, -1.0f, clamp01(volume), milliseconds);
+}
+
+void musicClose(MusicSink *m)
+{
+	if (m == nullptr)
+		return;
+	Lock lock(mutex());
+	g_musicSinks.erase(std::remove(g_musicSinks.begin(), g_musicSinks.end(), m), g_musicSinks.end());
+	if (m->soundInit) {
+		ma_sound_stop(&m->sound);
+		ma_sound_uninit(&m->sound);
+	}
+	// (the audio thread no longer reads it)
+	if (m->decoderInit)
+		ma_decoder_uninit(&m->decoder);
+	delete m->current;
+	ma_data_source_uninit(&m->ds);
+	musicFree(m->waiting);
+	musicFree(m->done);
+	delete m;
 }
 
 // =====================================================================================

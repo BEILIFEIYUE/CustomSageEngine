@@ -6,12 +6,18 @@
 -- the accordion's six headings with the game's strings; a click on VERSUS opens it (its three items shown, Skirmish
 -- enabled when the skirmish's setup is there, Online and Network not); a click on CAMPAIGN opens it and closes VERSUS;
 -- a disabled item does nothing; CAMPAIGN closed again; the mouse finds the headings through the menu's perspective.
--- Then EXIT ends the game. The log has "[ra3lua] menu: ..." lines, "menu: N passed, M failed" at the end.
+-- The wall: its six factories, an airship from each of the three of airships, bombs falling, more of them later; the
+-- music: MenuTrack, one of its four tracks playing. Then EXIT ends the game. The log has "[ra3lua] menu: ..." lines, "menu: N passed, M failed" at the end.
 
 local ui = require("ui")
 require("main")
 local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
+local wallAnim = require("shell.wall")
+
+-- the nodes MenuTrack's four tracks start at, and those of its path (the music's map)
+local MENU_NODES = { [0] = true, [9] = true, [18] = true, [27] = true }
+local bombsAtFirst = 0
 
 local passed, failed = 0, 0
 local function expect(ok, text)
@@ -62,6 +68,10 @@ step(1500, function()
   expect(menu ~= nil and #menu.cats == 6, "six headings")
   local label = menu and menu:heading(3):find("text_underMC.labelTF")
   expect(label ~= nil and label.text == ui.string("$Versus_MenuButton"), "VERSUS's label: " .. tostring(label and label.text))
+  local w = wallAnim.state() or {}
+  bombsAtFirst = w.bombs or 0
+  expect(w.factories == 6 and w.blimps == 3 and (w.bombs or 0) >= 3, string.format(
+    "the wall: %s factories, %s airships, %s bombs", tostring(w.factories), tostring(w.blimps), tostring(w.bombs)))
 end)
 step(500, function()
   local menu = mainmenu.menu()
@@ -98,6 +108,17 @@ step(800, function()
   expect(click(menu:hitRegion(3)), "click: VERSUS (open for the picture)")
 end)
 step(1500, function()
+  local w = wallAnim.state() or {}
+  expect((w.bombs or 0) > bombsAtFirst, string.format("more bombs: %s (%d at first), %s exploded", tostring(w.bombs),
+                                                      bombsAtFirst, tostring(w.exploded)))
+  local m = game.musicState()
+  print(string.format("menu: music %s, node %d, sample %d, %.1f s, %d queued, output %s", m.event, m.node, m.sample,
+                      m.seconds, m.queued, tostring(m.output)))
+  -- (its first sample, or the next when the first is short)
+  expect(m.event == "MenuTrack" and m.output and m.node >= 0 and m.node <= 32 and m.seconds > 0, string.format(
+    "the music: MenuTrack (node %d, sample %d, %.1f s)", m.node, m.sample, m.seconds))
+end)
+step(100, function()
   print(string.format("menu: %d passed, %d failed", passed, failed))
   local menu = mainmenu.menu()
   click(menu:hitRegion(6))	-- EXIT

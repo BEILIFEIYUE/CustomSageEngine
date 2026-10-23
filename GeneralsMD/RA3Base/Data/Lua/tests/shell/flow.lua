@@ -4,7 +4,8 @@
 --
 -- starts the game's interface as main.lua does: the skirmish goes on, the in-game interface is shown by itself; Esc
 -- opens the pause menu, its QUIT leaves the game; the front end shows its statistics (R7.7), the in-game interface
--- gone; MAIN MENU: the main menu. Then EXIT ends the game. The log has "[ra3lua] flow: ..." lines, "flow: N passed,
+-- gone, the music StatsLoseTrack (the game was left); MAIN MENU: the main menu, its music MenuTrack. No front end music
+-- in the game. Then EXIT ends the game. The log has "[ra3lua] flow: ..." lines, "flow: N passed,
 -- M failed" at the end.
 
 local ui = require("ui")
@@ -53,6 +54,9 @@ local steps = {
   { "the game: the in-game interface shown by itself", 30000, function()
       return game.mode() == "game" and ui.screen("tacticalhud") ~= nil and shell.current() == nil
     end },
+  { "no front end music in the game", 1000, function()
+      return game.musicState().event == ""
+    end },
   { "Esc: the pause menu", 5000, function()
       if not pausemenu.isOpen() then
         ui.input.key("ESC", true)
@@ -76,6 +80,10 @@ local steps = {
       return game.mode() == "shell" and shell.current() == "postgame" and ui.screen("tacticalhud") == nil
              and st ~= nil and #st.players >= 2
     end },
+  { "the statistics' music: StatsLoseTrack, playing", 15000, function()
+      local m = game.musicState()
+      return postgame.music() == "StatsLoseTrack" and m.event == "StatsLoseTrack" and m.output and m.seconds > 0.2
+    end },
   { "MAIN MENU: the main menu", 10000, function()
       if shell.current() == "postgame" and not shell.busy() then
         click(postgame.buttons().mainMenu.content)
@@ -83,6 +91,9 @@ local steps = {
       end
       return game.mode() == "shell" and shell.current() == "main" and not shell.busy()
              and ui.screen("feg_m_mainmenu3d") ~= nil and mainmenu.menu() ~= nil
+    end },
+  { "the main menu's music: MenuTrack", 3000, function()
+      return game.musicState().event == "MenuTrack"
     end },
 }
 

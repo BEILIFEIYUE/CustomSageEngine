@@ -25,14 +25,14 @@
 -- them hidden.
 -- The statistics: units created, lost, enemy units killed, their ratio, structures created, lost, destroyed, captured,
 -- ore collected, the average income a minute, the session's length (what Red Alert 3 showed besides, structures sold,
--- infiltrated, powers and abilities used, the efficiency, is not recorded). The stats music (StatsWinTrack,
--- StatsLoseTrack) comes with the front end's music (R7.7 (6)).
+-- infiltrated, powers and abilities used, the efficiency, is not recorded). The music: StatsWinTrack when the local
+-- player won, else StatsLoseTrack, by the local player's faction (game.musicEvent("SetPlayerSoviet") ... first).
 --
 -- For scripts (tests): postgame.state() -> { tab ("units", "structures", "money", "stats"), players = { { name,
 -- number, color, flag, visible } }, rows = { { label, values = { ... } } }, columns (the table's player columns),
 -- circles = { { number, color, visible } }, lines (drawn on the graph), xticks, yticks (their texts) };
 -- postgame.tab(name) checks a tab as a press does; postgame.tabs() -> { name = radio button }; postgame.buttons() ->
--- { mainMenu, next, save }.
+-- { mainMenu, next, save }; postgame.music() -> the music it asked for.
 
 local ui = require("ui")
 local button = require("cafe.button")
@@ -527,6 +527,25 @@ local function initButtons()
   end
 end
 
+-- the music (playStatsMusic): StatsWinTrack or StatsLoseTrack (DID_LOCAL_PLAYER_WIN), by the local player's faction
+-- (the music's SetPlayerAllied, SetPlayerSoviet, SetPlayerJapan first, as the game did when it started)
+local FACTION_MUSIC = { Allies = "SetPlayerAllied", Soviet = "SetPlayerSoviet", Japan = "SetPlayerJapan" }
+
+local function playStatsMusic()
+  local me = nil
+  for _, p in ipairs(s.players) do
+    if p["local"] then
+      me = p
+    end
+  end
+  local faction = me and FACTION_MUSIC[me.side or ""]
+  if faction then
+    game.musicEvent(faction)
+  end
+  s.music = (me and me.won) and "StatsWinTrack" or "StatsLoseTrack"
+  game.music(s.music)
+end
+
 function postgame.onShow(screen)
   local data = game.postgame() or {}
   s = { screen = screen, data = data, players = data.players or {}, shown = { players = {}, rows = {}, circles = {} } }
@@ -536,6 +555,7 @@ function postgame.onShow(screen)
   initGraph()
   initTabs()
   initButtons()
+  playStatsMusic()
 end
 
 function postgame.onHide(screen)
@@ -544,6 +564,11 @@ end
 
 function postgame.state()
   return s and s.shown
+end
+
+-- the music it asked for
+function postgame.music()
+  return s and s.music
 end
 
 function postgame.tab(name)

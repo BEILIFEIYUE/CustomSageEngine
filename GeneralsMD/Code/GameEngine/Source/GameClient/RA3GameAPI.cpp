@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3UIData.h"
+#include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
 
 #include "Common/BuildAssistant.h"
@@ -1227,6 +1228,32 @@ int gVersion(lua_State *L)
 	return 1;
 }
 
+int gMusic(lua_State *L)
+{
+	lua_pushboolean(L, RA3Music::play(luaL_optstring(L, 1, "")));
+	return 1;
+}
+
+int gMusicEvent(lua_State *L)
+{
+	lua_pushboolean(L, RA3Music::event(luaL_checkstring(L, 1)));
+	return 1;
+}
+
+int gMusicState(lua_State *L)
+{
+	const RA3Music::Status s = RA3Music::status();
+	lua_newtable(L);
+	setString(L, "event", s.event.c_str());
+	setInteger(L, "node", s.node);
+	setInteger(L, "sample", s.sample);
+	setNumber(L, "seconds", s.seconds);
+	setInteger(L, "queued", s.queued);
+	setInteger(L, "played", s.played);
+	setBool(L, "output", s.output);
+	return 1;
+}
+
 int gTimers(lua_State *L)
 {
 	// (R7.6) the countdowns shown to all (the interface's timers): the powers of every built object that have one
@@ -1760,6 +1787,9 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"cancelOptions", gCancelOptions},
 	{"defaultOptions", gDefaultOptions},
 	{"version", gVersion},
+	{"music", gMusic},
+	{"musicEvent", gMusicEvent},
+	{"musicState", gMusicState},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},
