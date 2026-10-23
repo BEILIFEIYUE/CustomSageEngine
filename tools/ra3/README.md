@@ -24,6 +24,9 @@
   - `scenarios/aiwalls.txt`（R8.6）：`map_mp_2_feasel1` 上苏联电脑打穿围住盟军建造场的墙。
   - R8.7 起报告里还有：占领科技建筑（`状态 has X`）；扩张（`状态: X to unpack at`、`expanded at`、`lost its expander`、`the ore mine at ... is someone else's`）。
   - `scenarios/ai2.txt`（R8.7）：`map_mp_2_feasel1` 上苏联对盟军两个困难电脑，各自占油井、扩张出前哨。
+  - R8.8 起报告里还有：买协议（`buys the protocol X`）、用技能（`uses X (PLAYER_...) at x y, worth n`）、紧急情况（`emergency: no construction yard`、`no income`，结束时 `: over`；`its construction yard in danger (...): packs it up`；`no construction yard: makes X at Y`；`X to unpack at`；`X under attack: n idle units go there`）、红色警报（`red alert (...)`）。`RA3_AI_POWERS=1` 另外报告躲开技能的单位（`gets out of the way of a power at`）和维修。
+  - `scenarios/aipowers.txt`（R8.8）：本地玩家（盟军，不动）对苏联困难电脑：电脑买协议，用真空内爆弹打 16 辆挤在一起的守护者，躲开本地玩家的时间炸弹。
+  - `scenarios/aiemergency.txt`（R8.8）：电脑的建造场打到 60% 后收起，基地车在别处展开；建造场炸掉后造新的基地车。
   - `scenarios/ai12.txt`：`map_mp_12_feasel1` 上 12 个困难电脑，阵营轮流，本地玩家观战；R8.4 起是 6v6（出生点 1–3、7–9 一队，4–6、10–12 一队）。无界面运行：`-headless -noFPSLimit -ra3skirmish map_mp_12_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/ai12.txt`。
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
   - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。

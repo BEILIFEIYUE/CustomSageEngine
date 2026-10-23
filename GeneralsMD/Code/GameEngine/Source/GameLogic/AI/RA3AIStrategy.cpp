@@ -472,9 +472,19 @@ Bool RA3AIPlayer::teamTakes( const RA3AI::TeamDef &team, const Object *unit, con
 		return FALSE;
 	if (team.exclude.any() && unit->isAnyKindOf(team.exclude))
 		return FALSE;
-	// (an MCV, a nanocore, a contained unit: not a team's)
-	if (RA3AI::unpacksOf(unit->getTemplate()).building || unit->getContainedBy())
+	// (an MCV, a nanocore, a contained unit: not a team's; R8.8: but an MCV a team names, RetreatMCVToLand's ..., when it is
+	// not on its way to unpack)
+	if (unit->getContainedBy())
 		return FALSE;
+	if (RA3AI::unpacksOf(unit->getTemplate()).building)
+	{
+		Bool named = FALSE;
+		if (team.filter.isSet())
+			for (const ThingTemplate *t : team.filter.includeThings())
+				named = named || RA3AI::same(unit->getTemplate(), t);
+		if (!named || RA3AI::usingPower(unit))
+			return FALSE;
+	}
 	if (team.filter.isSet() && !team.filter.matches(unit, m_player))
 		return FALSE;
 	if (!(team.moves & movesOf(unit)))
@@ -540,6 +550,9 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	const RA3AI::TacticDef &tac = m_personality->strategicStates[op.state]->tactics[op.tactic];
 	AIUpdateInterface *ai = unit->getAI();
 	if (!ai || tac.kind == RA3AI::TK_NULL || unit->getContainedBy())
+		return;
+	// (R8.8) out of the way of a shot, of an enemy's power, for now
+	if (m_dodging.count(unit->getID()))
 		return;
 	// (R8.6) the transports and passengers on their way: updateLift's
 	if ((op.lift == 1 || op.lift == 2) && std::find(op.lifted.begin(), op.lifted.end(), unit->getID()) != op.lifted.end())

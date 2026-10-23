@@ -1,0 +1,47 @@
+# Red Alert 3's skirmish AI and the player's powers (R8.8), on map_mp_2_feasel1 (the game's data): the local player (the
+# Allies, doing nothing but what is written here) against a hard Soviet computer (p2).
+# - Given rank points (rank 10: 10 protocol points), the computer buys its protocols (its personality's PowerChoices,
+#   one at a time by their weights, as their prerequisites and its points allow).
+# - Given a vacuum imploder (charged at once), it uses it where ten of the enemy's units stand together
+#   (Command_VacuumBomb: PLAYER_AOE_ATTACK, MinTargetsHit 10): at the local player's sixteen Guardian tanks.
+# - Where the local player's Time Bomb comes down (a player's power that harms), its units there get out of the way
+#   (RA3AI::noticePower) and keep out of it.
+# Without graphics: -headless -noFPSLimit; RA3_AI_REPORT=<seconds>: what the computer does ("buys the protocol",
+# "uses ..."); RA3_AI_POWERS=1: who gets out of the way.
+
+players: 2
+ai p2: hard
+faction: Allies Soviet
+0: find cy SovietConstructionYard at 0 0
+0: rankpoints 3600 enemy
+0: money 30000 enemy
+0: spawn vb p2 SovietSuperWeaponAdvanced near cy 0 -500
+0: spawn pp1 p2 SovietPowerPlant near cy -350 -350
+0: spawn pp2 p2 SovietPowerPlant near cy 350 -350
+0: squad gt me AlliedAntiVehicleVehicleTech1 16 near start 600 0 spacing 30
+# the local player's Time Bomb, later: at four of the computer's tanks
+0: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_TimeBomb_Rank1
+10: vb charge RA3_SpecialPowerVacuumBomb
+# (it plays from a minute on, or when its opening is done)
+1700: expect vb charged RA3_SpecialPowerVacuumBomb > 90
+2400: expect vb charged RA3_SpecialPowerVacuumBomb < 50
+2400: expect protocolpoints enemy < 6
+3600: expect protocolpoints enemy < 3
+3600: expect objects AlliedAntiVehicleVehicleTech1 < 16
+# four tanks of the computer's where the Time Bomb comes down, there till then; out of it a few seconds later
+3690: spawn s1 p2 SovietAntiVehicleVehicleTech1 near cy -30 700
+3690: spawn s2 p2 SovietAntiVehicleVehicleTech1 near cy 30 700
+3690: spawn s3 p2 SovietAntiVehicleVehicleTech1 near cy 0 670
+3690: spawn s4 p2 SovietAntiVehicleVehicleTech1 near cy 0 730
+3695: spellbook charge RA3_SpecialPowerTimeBombLvl1
+3700: expect s1 distance near cy 0 700 < 60
+3700: expect s4 distance near cy 0 700 < 60
+3700: spellbook ability RA3_SpecialPowerTimeBombLvl1 near cy 0 700
+3850: expect s1 distance near cy 0 700 > 150
+3850: expect s2 distance near cy 0 700 > 150
+3850: expect s3 distance near cy 0 700 > 150
+3850: expect s4 distance near cy 0 700 > 150
+3999: quit

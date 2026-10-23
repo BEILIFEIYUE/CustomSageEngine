@@ -301,6 +301,13 @@ struct AbilityDef
 	Bool affectsFriendlies = FALSE;
 	Int location = LOCATION_WATER | LOCATION_LAND;
 	std::vector<ToggleStateDef> states;		///< a toggle's (TOGGLE): its states, the first the one it starts in
+	// (R8.8) a player's power's (the skirmish AI's: PLAYER_*)
+	Real maxTargetSpeed = 99999.0f;			///< MaxTargetSpeed: not at what moves faster (0: what stands still)
+	Bool requireKill = TRUE;				///< RequireKillTargets: what it hits counts when it kills it ...
+	Real minKillValue = 0.0f;				///< ... MinKillValue of the enemies' worth at least
+	Int minTargetsHit = 1;					///< MinTargetsHit
+	Int minEnemiesNearby = 1;				///< MinEnemiesNearby (a buff: the enemies its units fight)
+	Real searchRadius = 150.0f;				///< SearchRadius (what it takes in round where it goes, at least)
 };
 /// the abilities of a thing the AI knows how to use (its command set's), compiled once a game
 const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t);

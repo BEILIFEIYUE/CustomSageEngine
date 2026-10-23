@@ -972,6 +972,13 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		if (info.has("UseOnlyWhenPowerAdvantageIsAbove"))
 			a.powerAdvantageAbove = info.real("UseOnlyWhenPowerAdvantageIsAbove");
 		a.notWhileRetreating = info.boolean("NeverUseWhileRetreating");
+		// (R8.8) the player's powers
+		a.maxTargetSpeed = info.real("MaxTargetSpeed", 99999.0f);
+		a.requireKill = info.boolean("RequireKillTargets", TRUE);
+		a.minKillValue = info.real("MinKillValue");
+		a.minTargetsHit = info.integer("MinTargetsHit", 1);
+		a.minEnemiesNearby = info.integer("MinEnemiesNearby", 1);
+		a.searchRadius = info.real("SearchRadius", 150.0f);
 		const Sage::XmlView w = info.child("SpecialPowerWeapon");
 		if (w.valid())
 		{

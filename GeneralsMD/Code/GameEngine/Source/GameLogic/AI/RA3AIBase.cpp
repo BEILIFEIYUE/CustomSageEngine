@@ -686,6 +686,9 @@ void RA3AIPlayer::updateBuilding()
 		{
 			if (seconds < e.minTime)
 				continue;
+			// (R8.8) no income: only what it builds then (power, refineries, miners, the MCV)
+			if ((m_emergency & EM_NO_INCOME) && (!e.build || !buildsWithoutIncome(e.build)))
+				continue;
 			Real need = structureNeed(e, seconds);
 			// (ForceTime: from then on it is built if it is not there)
 			if (need <= 0.0f && seconds >= e.forceTime && e.build && countHave(e.build) == 0)
@@ -749,14 +752,16 @@ Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, B
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
-                             const Coord3D *avoid )
+                             const Coord3D *avoid, const Coord3D *around )
 {
 	// (a refinery: by an ore mine, else not at all)
 	if (t->isKindOf(KINDOF_CASH_GENERATOR))
 		return findRefineryPlace(t, builder, atYard, pos, angle, avoid);
 	Coord3D center;
 	const Object *yard = nullptr;
-	if (!baseCenter(center, &yard))
+	if (around)
+		center = *around;
+	else if (!baseCenter(center, &yard))
 		return FALSE;
 	angle = yard ? yard->getOrientation() : 0.0f;
 	// keep clear of the other buildings (and the places nanocores were sent to) and of the doors of what makes things

@@ -30,7 +30,8 @@
 // AI: with Red Alert 3's factions it does nothing).
 //
 // What it does (R8.2: the skeleton; R8.3: the opening, the base (RA3AIBase.cpp); R8.4: the units (RA3AIUnits.cpp); R8.5:
-// the strategy (RA3AIStrategy.cpp); the other managers come in R8.6 ...):
+// the strategy (RA3AIStrategy.cpp); R8.6: the micromanagers (RA3AIMicro.cpp); R8.7: expansions, tech buildings; R8.8:
+// the protocols, the player's powers, the red alert (RA3AIPowers.cpp), the emergencies (RA3AIEmergency.cpp)):
 //   - the opening: chosen at the start among the personality's (their heuristics, weights);
 //   - the states: budget (the best scoring one: how the income is split), build and strategic (every one that scores
 //     above 0 is on). A state scores the product of its heuristics' values (heuristics: RA3AIData.h);
@@ -40,6 +41,7 @@
 //     buildings go, where its nanocores unpack;
 //   - the unit builder: the units and base defenses the build states ask for, by what is worth most against the enemy;
 //   - the strategy: the strategic states' operations against their targets, their teams, their tactics.
+//   - the micromanagers: how the teams' units fight; the protocols it buys, the powers it uses; its emergencies.
 //
 // RA3_AI_REPORT=<seconds>: every so often each one writes what it is doing to stderr ("[ra3ai] ..."); it is read only.
 // ---------------------------------------------------------------------------
@@ -89,6 +91,15 @@ Real worthOf(const Object *o);
 Bool isOreNode(const Object *o);
 /// it is carrying out a special power (a nanocore on its way to unpack, unpacking)
 Bool usingPower(const Object *o);
+/// (R8.8) what a building packs into (a construction yard: its MCV), and the power that does it
+const Unpacks &packsOf(const ThingTemplate *t);
+/// (R8.8) a power was used at a place (SpecialPowerModule, any player's): the skirmish AIs that are that player's enemies
+/// keep their units out of where a player's power that harms comes down
+void noticePower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at);
+/// (R8.8) a player's power's AI hints (the command sets of what has it, of its player's spell book; nullptr: none)
+const AbilityDef *playerPowerOf(const Object *source, const SpecialPowerTemplate *power);
+/// (R8.8) how far round where it goes a player's power reaches (its weapon's damage radius, SearchRadius)
+Real reachOf(const AbilityDef &a);
 }
 
 class RA3AIPlayer : public AIPlayer
@@ -126,6 +137,12 @@ public:
 	Int getLevel() const { return m_level; }
 	/// what it is doing, one line (the report)
 	AsciiString describe() const;
+	/// (R8.8) the ones there are, in the order they were made (the players')
+	static std::vector<RA3AIPlayer *> &livePlayers();
+	/// (R8.8) the player it plays
+	const Player *ownerPlayer() const { return m_player; }
+	/// (R8.8) an enemy's power comes down there (RA3AI::noticePower)
+	void noticeStrikeFrom( const Coord3D &at, Real radius );
 
 protected:
 	virtual void crc( Xfer *xfer ) override;
@@ -171,9 +188,9 @@ private:
 	/// how many of it it has, or is building (a nanocore counts as its building)
 	Int countHave( const ThingTemplate *t ) const;
 	/// where to put it down (a building built at a yard: whyNotHere; a nanocore's building: where it may stand, turned
-	/// any way); not near 'avoid' (where a nanocore could not unpack)
+	/// any way); not near 'avoid' (where a nanocore could not unpack); (R8.8) round 'around' (else the base's middle)
 	Bool findPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
-	                const Coord3D *avoid = nullptr );
+	                const Coord3D *avoid = nullptr, const Coord3D *around = nullptr );
 	Bool findRefineryPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
 	                        const Coord3D *avoid = nullptr );
 	/// an ore mine someone has a refinery at (or a nanocore of one is on its way to, but that one)
@@ -258,8 +275,31 @@ private:
 	/// crush, garrisons, the stuck (walls): a team's units, with the enemies near the team
 	void handleUnits( size_t op, const RA3AI::MicroDef &micro, const std::vector<Object *> &members,
 	                  const std::vector<const Seen *> &foes );
-	/// out of where the enemies' shots come down (DodgeThreats)
+	/// out of where the enemies' shots come down (DodgeThreats); (R8.8) and their powers
 	void updateDodge();
+
+	// the protocols, the player's powers, the red alert (RA3AIPowers.cpp, R8.8)
+	void updatePowers();
+	void buyProtocols();
+	void usePlayerPowers();
+	/// where a player's power goes (at a place; at an object: target), worth how much; FALSE: nowhere worth it (not
+	/// within 'reach' of the places in 'taken')
+	Bool aimPower( const RA3AI::AbilityDef &a, const Object *source, const std::vector<Coord3D> &taken, Coord3D &at,
+	               Object *&target, Real &value );
+	void updateRedAlert();
+	/// an enemy's power comes down there (RA3AI::noticePower): its units get out of the way
+	void noticeStrike( const Coord3D &at, Real radius );
+
+	// the emergencies (RA3AIEmergency.cpp, R8.8: AIEmergencyManager)
+	void updateEmergencies();
+	/// what it builds while it has no income (Red Alert 3's SKIRMISH_AI_CAN_BUILD_DURING_EMERGENCY_NO_INCOME: power
+	/// plants, refineries and their nanocores, miners, the MCV)
+	Bool buildsWithoutIncome( const ThingTemplate *t ) const;
+	/// an MCV of its (one that unpacks into a construction yard) told where to unpack, away from the enemy
+	void deployMCV( Object *mcv );
+	/// its things that are construction yards (its MCV's building)
+	Bool isYard( const Object *o ) const;
+	enum { EM_NO_YARD = 1, EM_NO_INCOME = 2, EM_YARD_IN_DANGER = 4, EM_UNDER_ATTACK = 8 };
 
 	// the choices (saved)
 	Int m_level;						///< RA3AI::Difficulty; -1 passive
@@ -354,6 +394,25 @@ private:
 	std::map<ObjectID, Shot> m_shotSeen;		///< (R8.6) the enemies' shots it has seen (not saved)
 	std::map<ObjectID, UnsignedInt> m_dodging;	///< (R8.6) its units getting out of the way, until when (not saved)
 	UnsignedInt m_nextDodge;					///< (R8.6) (not saved)
+	// (R8.8) the powers, the emergencies (saved)
+	UnsignedInt m_nextPowers;			///< when the player's powers are looked at next
+	UnsignedInt m_nextProtocols;		///< ... the protocols
+	UnsignedInt m_nextEmergencies;		///< ... the emergencies
+	UnsignedInt m_nextRedAlert;			///< ... the red alert
+	UnsignedInt m_redAlertFrame;		///< when it called its red alert (0: it has not)
+	Int m_emergency;					///< the emergencies it is in (EM_*)
+	UnsignedInt m_packedFrame;			///< when it last packed a construction yard up (in danger; 0: never)
+	UnsignedInt m_nextDefend;			///< when its idle units are sent to its buildings under attack next
+	std::map<ObjectID, UnsignedInt> m_mcvSeen;	///< its MCVs, since when (one no operation takes is the emergency manager's)
+	struct Strike
+	{
+		Coord3D at;
+		Real radius;
+		UnsignedInt until;
+	};
+	std::vector<Strike> m_strikes;		///< (R8.8) where the enemies' powers come down (not saved: begins again)
+	std::vector<std::pair<Int, Real>> m_protocols;	///< (R8.8) its PowerChoices: the sciences, their weights (found again)
+	Bool m_protocolsFound;
 	AsciiString m_why;					///< (the report) why startBuild could not
 	mutable Int m_placeCodes[8];		///< (the report) why placeAllowed said no (LegalBuildCode), while finding a place
 

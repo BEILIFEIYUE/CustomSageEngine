@@ -43,6 +43,7 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameNetwork/GameInfo.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -102,7 +103,7 @@ const Real FAR_AWAY = 1.0e9f;
 /// (RA3_AI_PROFILE=1: the wall time the AIs take, by part, with the reports; not the game's logic)
 struct Profile
 {
-	enum { LOOK, STATES, BUILDING, UNITS, STRATEGY, MICRO, PLACEMENT, PARTS };
+	enum { LOOK, STATES, BUILDING, UNITS, STRATEGY, MICRO, PLACEMENT, POWERS, PARTS };
 	double ms[PARTS] = {};
 	UnsignedInt firstFrame = 0, lastPrinted = 0;
 	std::chrono::steady_clock::time_point since;
@@ -149,7 +150,7 @@ void printProfile()
 	g_profile.lastPrinted = now;
 	const double frames = static_cast<double>(now - g_profile.firstFrame);
 	const double all = std::chrono::duration<double, std::milli>(t - g_profile.since).count();
-	static const char *const NAMES[] = {"look", "states", "building", "units", "strategy", "micro", "placement"};
+	static const char *const NAMES[] = {"look", "states", "building", "units", "strategy", "micro", "placement", "powers"};
 	char buf[512];
 	Int n = snprintf(buf, sizeof(buf), "profile, ms a frame over %.0f frames: all %.2f, AIs", frames, all / frames);
 	double ai = 0.0;
@@ -287,6 +288,15 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	m_openingWait(0),
 	m_nextBuild(0),
 	m_lastStructure(0),
+	m_nextPowers(0),
+	m_nextProtocols(0),
+	m_nextEmergencies(0),
+	m_nextRedAlert(0),
+	m_redAlertFrame(0),
+	m_emergency(0),
+	m_packedFrame(0),
+	m_nextDefend(0),
+	m_protocolsFound(FALSE),
 	m_personality(nullptr),
 	m_army(nullptr),
 	m_seenFrame(~0u),
@@ -300,11 +310,22 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	// (AIPlayer turns the player's unit production off, for Zero Hour's scripts to turn on; this one makes its units
 	// itself, as AISkirmishPlayer)
 	p->setCanBuildUnits(true);
+	// (R8.8) the ones there are (RA3AI::noticePower tells them of the powers used)
+	livePlayers().push_back(this);
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3AIPlayer::~RA3AIPlayer()
 {
+	std::vector<RA3AIPlayer *> &live = livePlayers();
+	live.erase(std::remove(live.begin(), live.end(), this), live.end());
+}
+
+//-------------------------------------------------------------------------------------------------
+std::vector<RA3AIPlayer *> &RA3AIPlayer::livePlayers()
+{
+	static std::vector<RA3AIPlayer *> live;
+	return live;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -362,9 +383,15 @@ void RA3AIPlayer::update()
 			ProfilePart pp(Profile::STRATEGY);
 			updateStrategy();
 		}
-		// (R8.6) the micromanagers: retreat, the hurt, the abilities
-		ProfilePart pp(Profile::MICRO);
-		updateMicro();
+		{
+			// (R8.6) the micromanagers: retreat, the hurt, the abilities
+			ProfilePart pp(Profile::MICRO);
+			updateMicro();
+		}
+		// (R8.8) the protocols, the player's powers, the red alert; the emergencies
+		ProfilePart pp(Profile::POWERS);
+		updatePowers();
+		updateEmergencies();
 	}
 	if ((TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
 	{
@@ -1225,6 +1252,9 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	xfer->xferReal(&m_reserve);
 	xfer->xferReal(&m_teamReserve);
 	xfer->xferUnsignedInt(&m_lastExpansionFrame);
+	// (R8.8) its emergencies, its red alert
+	xfer->xferInt(&m_emergency);
+	xfer->xferUnsignedInt(&m_redAlertFrame);
 	// (R8.5) its operations and their teams' sizes
 	UnsignedInt ops = static_cast<UnsignedInt>(m_ops.size());
 	xfer->xferUnsignedInt(&ops);
@@ -1262,10 +1292,11 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 4: the strategy (R8.5)
 	* 5: the micromanagers (R8.6)
 	* 6: the expansions, the money kept for the teams (R8.7)
+	* 7: the powers, the emergencies, the red alert (R8.8)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 6;
+	XferVersion currentVersion = 7;
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1383,6 +1414,38 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 	}
 	if (version >= 6)
 		xfer->xferReal(&m_teamReserve);
+	if (version >= 7)
+	{
+		xfer->xferUnsignedInt(&m_nextPowers);
+		xfer->xferUnsignedInt(&m_nextProtocols);
+		xfer->xferUnsignedInt(&m_nextEmergencies);
+		xfer->xferUnsignedInt(&m_nextRedAlert);
+		xfer->xferUnsignedInt(&m_redAlertFrame);
+		xfer->xferInt(&m_emergency);
+		xfer->xferUnsignedInt(&m_packedFrame);
+		xfer->xferUnsignedInt(&m_nextDefend);
+		UnsignedShort n = static_cast<UnsignedShort>(m_mcvSeen.size());
+		xfer->xferUnsignedShort(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_mcvSeen.clear();
+			for (UnsignedShort i = 0; i < n; ++i)
+			{
+				ObjectID id = INVALID_ID;
+				UnsignedInt since = 0;
+				xfer->xferObjectID(&id);
+				xfer->xferUnsignedInt(&since);
+				m_mcvSeen[id] = since;
+			}
+		}
+		else
+			for (auto &m : m_mcvSeen)
+			{
+				ObjectID id = m.first;
+				xfer->xferObjectID(&id);
+				xfer->xferUnsignedInt(&m.second);
+			}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1408,4 +1471,7 @@ void RA3AIPlayer::loadPostProcess()
 	m_seenFrame = ~0u;
 	m_paths.clear();
 	m_waiting.clear();
+	m_strikes.clear();
+	m_protocols.clear();
+	m_protocolsFound = FALSE;
 }

@@ -52,6 +52,8 @@
 //     end, a missile's at a place: ProjectileUpdateInterface::projectileGetImpactPosition), DODGE_SOON to DODGE_LATE
 //     from it at their speed: its teams' units within DODGE_RADIUS of it get out of the way (DodgeThreatsReactionTime
 //     after the shot was first seen).
+//     (R8.8) And where an enemy's player power that harms comes down (RA3AI::noticePower: RA3AIPowers.cpp): all its units
+//     within its reach get out of it, held out (no orders from their operations) while it lasts.
 //   The units in a transport are left to it (no orders, no abilities). What is seen (the enemies, their units that can
 //   attack, its own units) is listed once a frame (RA3AIPlayer::look: m_foes, m_threats, m_friends, m_mine); a team's
 //   units look at the enemies near the team only.
@@ -781,12 +783,49 @@ void RA3AIPlayer::updateDodge()
 	}
 	for (auto it = m_dodging.begin(); it != m_dodging.end();)
 		it = now < it->second ? std::next(it) : m_dodging.erase(it);
+	static const Bool tell = getenv("RA3_AI_POWERS") != nullptr;
+	// (R8.8) where the enemies' powers come down (RA3AI::noticePower): all its units out of it, held out till then
+	for (size_t i = m_strikes.size(); i-- > 0;)
+		if (now >= m_strikes[i].until)
+			m_strikes.erase(m_strikes.begin() + i);
+	for (const Strike &st : m_strikes)
+		for (Object *u : m_mine)
+		{
+			AIUpdateInterface *ai = u->getAI();
+			if (!ai || u->getContainedBy() || u->isKindOf(KINDOF_AIRCRAFT) || u->isKindOf(KINDOF_IMMOBILE) || u->isDisabled() ||
+			    RA3AI::usingPower(u) || m_dodging.count(u->getID()))
+				continue;
+			const Real r = st.radius + radiusOf(u);
+			Real ux = u->getPosition()->x - st.at.x, uy = u->getPosition()->y - st.at.y;
+			const Real d2 = ux * ux + uy * uy;
+			if (d2 > r * r)
+				continue;
+			Real len = sqrtf(d2);
+			if (len < 1.0f)
+			{
+				ux = 1.0f;
+				uy = 0.0f;
+				len = 1.0f;
+			}
+			Coord3D go = st.at;
+			go.x += ux / len * (r + 40.0f);
+			go.y += uy / len * (r + 40.0f);
+			Region3D extent;
+			TheTerrainLogic->getExtent(&extent);
+			go.x = std::min(std::max(go.x, extent.lo.x + 20.0f), extent.hi.x - 20.0f);
+			go.y = std::min(std::max(go.y, extent.lo.y + 20.0f), extent.hi.y - 20.0f);
+			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
+			ai->aiMoveToPosition(&go, CMD_FROM_AI);
+			m_dodging[u->getID()] = st.until;
+			if (tell && reportFrames())
+				say("%s: %s gets out of the way of a power at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+				    u->getTemplate()->getName().str(), st.at.x, st.at.y);
+		}
 	if (dodgers.empty() || m_shots.empty())
 	{
 		m_shotSeen.clear();
 		return;
 	}
-	static const Bool tell = getenv("RA3_AI_POWERS") != nullptr;
 	std::map<ObjectID, Shot> seen;
 	for (Object *shot : m_shots)
 	{

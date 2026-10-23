@@ -1,0 +1,24 @@
+# Red Alert 3's skirmish AI's emergencies (R8.8: AIEmergencyManager), on map_mp_2_feasel1 (the game's data): the local
+# player (the Allies, doing nothing) against a hard Soviet computer (p2) with money.
+# - Its construction yard in danger (hurt below ConyardInDangerEmergencyHealthPercent, 70%, within
+#   ConyardInDangerEmergencyUnderAttackTime): it is packed up; the MCV goes where the RetreatMCVToWater state sends it
+#   (a free ore mine far from the enemy) and unpacks there.
+# - No construction yard and no MCV (EmergencyManagerHandleNoConyard): it makes an MCV at its war factory, which
+#   unpacks by its base.
+# Without graphics: -headless -noFPSLimit; RA3_AI_REPORT=<seconds>: what the computer does ("packs it up", "no
+# construction yard: makes SovietMCV", "SovietMCV to unpack at").
+
+players: 2
+ai p2: hard
+faction: Allies Soviet
+0: find cy SovietConstructionYard at 0 0
+0: money 30000 enemy
+9000: cy health 60
+9090: expect objects SovietMCV >= 1
+9090: expect objects SovietConstructionYard = 0
+12600: expect objects SovietConstructionYard >= 1
+12601: find cy2 SovietConstructionYard at 0 0
+12602: cy2 kill
+12700: expect objects SovietConstructionYard = 0
+18000: expect objects SovietConstructionYard >= 1
+18010: quit

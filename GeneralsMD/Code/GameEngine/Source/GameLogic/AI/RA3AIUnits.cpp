@@ -514,6 +514,9 @@ void RA3AIPlayer::updateUnits()
 	if (!m_openingDone || now < m_nextUnits)
 		return;
 	m_nextUnits = now + UNIT_FRAMES;
+	// (R8.8) no income, or saving for an MCV (no construction yard): no units, no defenses (RA3AIEmergency.cpp)
+	if (m_emergency & (EM_NO_INCOME | EM_NO_YARD))
+		return;
 	look();
 	setRallyPoints();
 	const RA3AI::Personality &p = *m_personality;

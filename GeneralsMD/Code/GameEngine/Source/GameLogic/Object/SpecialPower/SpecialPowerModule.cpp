@@ -50,6 +50,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/ScriptEngine.h"
 
@@ -851,6 +852,10 @@ void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt comman
 		return;
 	}
 
+	// OpenCNC (Red Alert 3, R8.8): the skirmish AIs that are its owner's enemies keep out of where it comes down
+	if (TheGlobalData->m_ra3Only && obj)
+		RA3AI::noticePower(getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, obj->getPosition());
+
 	//This tells the update module that we want to do our special power. The update modules
 	//will then start processing each frame.
 	initiateIntentToDoSpecialPower( obj, nullptr, nullptr, commandOptions );
@@ -872,6 +877,10 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
 		return;
 	}
+
+	// OpenCNC (Red Alert 3, R8.8): the skirmish AIs that are its owner's enemies keep out of where it comes down
+	if (TheGlobalData->m_ra3Only)
+		RA3AI::noticePower(getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate, loc);
 
 	//This tells the update module that we want to do our special power. The update modules
 	//will then start processing each frame.

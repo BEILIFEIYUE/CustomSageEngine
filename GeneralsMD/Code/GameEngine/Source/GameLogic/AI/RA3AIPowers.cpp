@@ -1,0 +1,596 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3AIPowers.cpp -- OpenCNC (R8.8): Red Alert 3's skirmish AI, its secret protocols, its player's powers and its red
+// alert (our own rules, from the data's parameters):
+//   - The protocols (the personality's PowerChoices): every PROTOCOL_FRAMES, while it has the points for one of them it
+//     may buy now (Player::isCapableOfPurchasingScience: the protocols before it, its rank), it buys one of those at
+//     random by their weights (one listed more than once: the weights added).
+//   - The player's powers (UsePlayerPowersAtDifficulty): the LogicCommands with AISpecialPowerInfo for the SKIRMISH_AI
+//     manager in the command sets of its spell book and of its buildings (the protocols' powers, the superweapons'),
+//     carried out by what has the power (the spell book; a superweapon: its building) when it is ready and may be used
+//     (SpecialPowerStore::canUseSpecialPower: its protocol bought, the building it needs). A power of several ranks
+//     ("...Lvl2", "..._L2", "...Rank_2", "..._Level2"): only the highest it may use. Every POWER_FRAMES, where:
+//       PLAYER_AOE_ATTACK: round the enemy (one it may aim at: TargetObjectInclude, all of them, TargetObjectExclude, its
+//         Location, not faster than MaxTargetSpeed) with the most of the enemies' worth within its reach (reachOf: its
+//         weapon's damage radius; SearchRadius when the data gives a larger one): with RequireKillTargets the worth of
+//         what its weapon would kill (one shot: its damage against their armor, their health) at least MinKillValue and
+//         MinTargetsHit of them; without, MinTargetsHit of them hit. A weapon that harms its own (AffectsFriendlies): not
+//         where its and its allies' worth is more than a quarter of that.
+//       PLAYER_AOE_DEBUFF, PLAYER_POWER_MAGNETIC_SATELLITE: the same, what is hit counting (MinKillValue: its worth).
+//       PLAYER_AOE_BUFF: round its own units (those it may aim at) that fight: MinTargetsHit of them within its reach, at
+//         least MinEnemiesNearby enemies that can attack within BUFF_FIGHT of there.
+//       PLAYER_AOE_SHROUD_CLEAR: at the base of the enemy it goes for first.
+//       PLAYER_POSITION_SWAP (the Chrono Swap, two commands): not used.
+//     A power at an object (the Irradiate Target): at the target worth most there. Another power in the same look does
+//     not go within the first one's reach.
+//   - The enemies' powers (RA3AI::noticePower, from SpecialPowerModule, any player's): where a player's power that harms
+//     (PLAYER_AOE_ATTACK, PLAYER_AOE_DEBUFF, PLAYER_POWER_MAGNETIC_SATELLITE) comes down, its units within its reach (and
+//     DODGE_MARGIN) get out of the way and are held out for STRIKE_FRAMES (RA3AIMicro.cpp: updateDodge).
+//   - The red alert (AIRedAlertManager): once the opening is done, every RED_ALERT_FRAMES: its strength against the
+//     enemies' (on average) below RedAlertPowerAdvantage, its income below RedAlertIncome a minute and fewer production
+//     buildings (factories, construction yards) than RedAlertProductionBuildings: it calls its red alert
+//     (Player::activateRA3RedAlert: its powers charge faster, its structures wear away, it is seen by all); from
+//     RedAlertAttackTime later its units go for the enemy (hunt), the ones that stand idle again every RED_ALERT_FRAMES.
+// ---------------------------------------------------------------------------
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameLogic/RA3AIPlayer.h"
+
+#include "Common/Money.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/Science.h"
+#include "Common/SpecialPower.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+using RA3AI::reportFrames;
+using RA3AI::say;
+using RA3AI::distance2;
+using RA3AI::worthOf;
+
+namespace
+{
+
+const UnsignedInt POWER_FRAMES = LOGICFRAMES_PER_SECOND * 2;		///< how often the player's powers are looked at
+const UnsignedInt PROTOCOL_FRAMES = LOGICFRAMES_PER_SECOND * 5;		///< ... the protocols
+const UnsignedInt RED_ALERT_FRAMES = LOGICFRAMES_PER_SECOND * 5;	///< ... the red alert
+const UnsignedInt STRIKE_FRAMES = LOGICFRAMES_PER_SECOND * 12;		///< its units keep out of where an enemy's power came down this long
+const Real BUFF_FIGHT = 400.0f;		///< a buff's units fight the enemies this near
+const Real DODGE_MARGIN = 80.0f;	///< its units keep this much farther out than an enemy's power reaches
+
+/// a power of several ranks: its name without the rank; the rank (0: none)
+Int rankOf(const char *name, std::string &base)
+{
+	base = name ? name : "";
+	size_t d = base.size();
+	while (d > 0 && isdigit(static_cast<unsigned char>(base[d - 1])))
+		--d;
+	if (d == base.size())
+		return 0;
+	const Int rank = atoi(base.c_str() + d);
+	base.erase(d);
+	static const char *const MARKS[] = {"Lvl", "LVl", "Level", "Rank", "_L"};
+	for (const char *m : MARKS)
+	{
+		const size_t n = strlen(m);
+		if (base.size() >= n && base.compare(base.size() - n, n, m) == 0)
+		{
+			base.erase(base.size() - n);
+			break;
+		}
+	}
+	while (!base.empty() && base.back() == '_')
+		base.pop_back();
+	return rank;
+}
+
+Bool onWater(const Coord3D &at)
+{
+	return TheTerrainLogic && TheTerrainLogic->isUnderwater(at.x, at.y);
+}
+
+Real speedOf(const Object *o)
+{
+	const PhysicsBehavior *p = o->getPhysics();
+	return p ? p->getVelocityMagnitude() : 0.0f;
+}
+
+/// one a player's power may be aimed at (its kinds: all of the included, none of the excluded; where it is; how fast)
+Bool aimable(const RA3AI::AbilityDef &a, const Object *o)
+{
+	if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE) || o->getContainedBy() || !o->isKindOf(KINDOF_SELECTABLE))
+		return FALSE;
+	if (!o->getTemplate()->isKindOfMulti(a.include, a.exclude))
+		return FALSE;
+	if (!(a.location & (onWater(*o->getPosition()) ? RA3AI::LOCATION_WATER : RA3AI::LOCATION_LAND)))
+		return FALSE;
+	return a.maxTargetSpeed >= 99999.0f || speedOf(o) <= a.maxTargetSpeed + 0.01f;
+}
+
+const char *nameOf(const Player *p)
+{
+	return TheNameKeyGenerator->keyToName(p->getPlayerNameKey()).str();
+}
+
+} // namespace
+
+namespace RA3AI
+{
+
+Real reachOf(const AbilityDef &a)
+{
+	// its weapon's damage radius (SearchRadius when the data gives one larger: the area it takes in); without a weapon
+	// (or a buff, a debuff: an area): SearchRadius
+	const Real weapon = a.weapon ? a.weapon->getPrimaryDamageRadius(WeaponBonus()) : 0.0f;
+	const Bool area = a.use == PU_PLAYER_AOE_DEBUFF || a.use == PU_PLAYER_AOE_BUFF || a.use == PU_PLAYER_POWER_MAGNETIC_SATELLITE;
+	if (weapon < 1.0f)
+		return a.searchRadius;
+	if (area || (a.searchRadius != 150.0f && a.searchRadius > weapon))
+		return std::max(weapon, a.searchRadius);
+	return weapon;
+}
+
+const AbilityDef *playerPowerOf(const Object *source, const SpecialPowerTemplate *power)
+{
+	if (!source || !power)
+		return nullptr;
+	for (const AbilityDef &a : abilitiesOf(source->getTemplate()))
+		if (a.power == power)
+			return &a;
+	// (a superweapon's: in its player's spell book's command set)
+	const Player *p = source->getControllingPlayer();
+	const Object *book = p ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	if (book && book != source)
+		for (const AbilityDef &a : abilitiesOf(book->getTemplate()))
+			if (a.power == power)
+				return &a;
+	return nullptr;
+}
+
+void noticePower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at)
+{
+	if (!source || !power || !at || RA3AIPlayer::livePlayers().empty())
+		return;
+	const AbilityDef *a = playerPowerOf(source, power);
+	if (!a || a->manager != PM_SKIRMISH_AI ||
+	    (a->use != PU_PLAYER_AOE_ATTACK && a->use != PU_PLAYER_AOE_DEBUFF && a->use != PU_PLAYER_POWER_MAGNETIC_SATELLITE))
+		return;
+	const Player *owner = source->getControllingPlayer();
+	if (!owner || !owner->getDefaultTeam())
+		return;
+	const Real reach = reachOf(*a);
+	for (RA3AIPlayer *ai : RA3AIPlayer::livePlayers())
+		if (ai->ownerPlayer() && ai->ownerPlayer() != owner &&
+		    ai->ownerPlayer()->getRelationship(owner->getDefaultTeam()) == ENEMIES)
+			ai->noticeStrikeFrom(*at, reach);
+}
+
+} // namespace RA3AI
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::noticeStrikeFrom( const Coord3D &at, Real radius )
+{
+	if (isActive())
+		noticeStrike(at, radius);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::noticeStrike( const Coord3D &at, Real radius )
+{
+	m_strikes.push_back({at, radius + DODGE_MARGIN, TheGameLogic->getFrame() + STRIKE_FRAMES});
+	// (at once: before the next look)
+	m_nextDodge = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updatePowers()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now >= m_nextProtocols)
+	{
+		m_nextProtocols = now + PROTOCOL_FRAMES;
+		buyProtocols();
+	}
+	if (now >= m_nextPowers)
+	{
+		m_nextPowers = now + POWER_FRAMES;
+		if (m_personality->usePlayerPowers)
+			usePlayerPowers();
+	}
+	if (now >= m_nextRedAlert)
+	{
+		m_nextRedAlert = now + RED_ALERT_FRAMES;
+		updateRedAlert();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::buyProtocols()
+{
+	if (!TheScienceStore)
+		return;
+	if (!m_protocolsFound)
+	{
+		// its PowerChoices as the engine's sciences ("RA3_<PlayerTech>"), the weights of one listed twice added
+		m_protocolsFound = TRUE;
+		m_protocols.clear();
+		const std::vector<AsciiString> names = TheScienceStore->friend_getScienceNames();
+		for (const RA3AI::Personality::PowerChoice &c : m_personality->powerChoices)
+		{
+			if (!c.power || c.weight <= 0.0f)
+				continue;
+			AsciiString name;
+			name.format("RA3_%s", c.power->instanceName());
+			if (std::find(names.begin(), names.end(), name) == names.end())
+				continue;
+			const Int st = static_cast<Int>(TheScienceStore->getScienceFromInternalName(name));
+			if (st == static_cast<Int>(SCIENCE_INVALID))
+				continue;
+			Bool known = FALSE;
+			for (auto &p : m_protocols)
+				if (p.first == st)
+				{
+					p.second += c.weight;
+					known = TRUE;
+				}
+			if (!known)
+				m_protocols.push_back({st, c.weight});
+		}
+	}
+	// (one a look: the points for the next are there the next time)
+	Real total = 0.0f;
+	std::vector<std::pair<Int, Real>> can;
+	for (const auto &p : m_protocols)
+	{
+		const ScienceType st = static_cast<ScienceType>(p.first);
+		if (!m_player->hasScience(st) && m_player->isCapableOfPurchasingScience(st))
+		{
+			can.push_back(p);
+			total += p.second;
+		}
+	}
+	if (can.empty() || total <= 0.0f)
+		return;
+	Real pick = GameLogicRandomValueReal(0.0f, total);
+	size_t chosen = can.size() - 1;
+	for (size_t i = 0; i < can.size(); ++i)
+	{
+		pick -= can[i].second;
+		if (pick <= 0.0f)
+		{
+			chosen = i;
+			break;
+		}
+	}
+	const ScienceType st = static_cast<ScienceType>(can[chosen].first);
+	if (m_player->attemptToPurchaseScience(st) && reportFrames())
+		say("%s: buys the protocol %s", nameOf(m_player), TheScienceStore->getInternalNameForScience(st).str());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::aimPower( const RA3AI::AbilityDef &a, const Object *source, const std::vector<Coord3D> &taken,
+                            Coord3D &at, Object *&target, Real &value )
+{
+	target = nullptr;
+	value = 0.0f;
+	const Real reach = RA3AI::reachOf(a);
+	auto away = [&](const Coord3D &c)
+	{
+		for (const Coord3D &t : taken)
+			if (distance2(t, c) < reach * reach)
+				return FALSE;
+		return TRUE;
+	};
+	if (a.use == RA3AI::PU_PLAYER_AOE_SHROUD_CLEAR)
+	{
+		// (at the base of the enemy it goes for first)
+		const Player *enemy = !m_enemies.empty() ? ThePlayerList->getNthPlayer(m_enemies.front()) : nullptr;
+		if (!enemy || !baseOf(enemy, at) || !away(at))
+			return FALSE;
+		value = 1.0f;
+		return TRUE;
+	}
+	if (a.use == RA3AI::PU_PLAYER_AOE_BUFF)
+	{
+		// its units that fight: enough of them within its reach, enough enemies near them
+		std::vector<Object *> units;
+		for (Object *u : m_mine)
+			if (aimable(a, u))
+				units.push_back(u);
+		Real best = 0.0f;
+		for (Object *c : units)
+		{
+			const Coord3D &cp = *c->getPosition();
+			if (!away(cp))
+				continue;
+			Int count = 0;
+			Real worth = 0.0f;
+			for (Object *u : units)
+				if (distance2(*u->getPosition(), cp) <= reach * reach)
+				{
+					++count;
+					worth += worthOf(u);
+				}
+			if (count < a.minTargetsHit || worth <= best)
+				continue;
+			const Real fight = reach + BUFF_FIGHT;
+			Int enemies = 0;
+			for (const Seen *t : m_threats)
+				if (!t->obj->isKindOf(KINDOF_STRUCTURE) || t->obj->isKindOf(KINDOF_CAN_ATTACK))
+					if (distance2(*t->obj->getPosition(), cp) <= fight * fight)
+						++enemies;
+			if (enemies < a.minEnemiesNearby)
+				continue;
+			best = worth;
+			at = cp;
+		}
+		value = best;
+		return best > 0.0f;
+	}
+	if (a.use != RA3AI::PU_PLAYER_AOE_ATTACK && a.use != RA3AI::PU_PLAYER_AOE_DEBUFF &&
+	    a.use != RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE)
+		return FALSE;
+	// what it may aim at, and whether its weapon would kill it (one shot)
+	struct Aim
+	{
+		Object *obj;
+		Real worth;
+		Bool kills;
+	};
+	std::vector<Aim> aims;
+	const Bool kill = a.use == RA3AI::PU_PLAYER_AOE_ATTACK && a.requireKill && a.weapon;
+	for (const Seen *s : m_foes)
+	{
+		Object *o = s->obj;
+		if (!aimable(a, o) || RA3AI::isOreNode(o))
+			continue;
+		Bool kills = FALSE;
+		if (kill)
+		{
+			const BodyModuleInterface *body = o->getBodyModule();
+			const Real damage = a.weapon->estimateWeaponTemplateDamage(source, o, nullptr, WeaponBonus());
+			kills = body && damage >= body->getHealth();
+		}
+		aims.push_back({o, worthOf(o), kills});
+	}
+	// (at an object: the one worth most)
+	if (a.atObject && !a.atPosition)
+	{
+		for (const Aim &t : aims)
+			if (t.worth > value && t.worth >= a.minKillValue && away(*t.obj->getPosition()))
+			{
+				value = t.worth;
+				target = t.obj;
+			}
+		if (target)
+			at = *target->getPosition();
+		return target != nullptr;
+	}
+	Real best = 0.0f;
+	for (const Aim &c : aims)
+	{
+		const Coord3D &cp = *c.obj->getPosition();
+		if (!away(cp))
+			continue;
+		Int hits = 0, kills = 0;
+		Real worth = 0.0f, killed = 0.0f;
+		for (const Aim &t : aims)
+			if (distance2(*t.obj->getPosition(), cp) <= reach * reach)
+			{
+				++hits;
+				worth += t.worth;
+				if (t.kills)
+				{
+					++kills;
+					killed += t.worth;
+				}
+			}
+		Real score;
+		if (kill)
+		{
+			if (kills < a.minTargetsHit || killed < a.minKillValue)
+				continue;
+			score = killed;
+		}
+		else
+		{
+			if (hits < a.minTargetsHit || (a.use != RA3AI::PU_PLAYER_AOE_ATTACK && worth < a.minKillValue))
+				continue;
+			score = worth;
+		}
+		if (score <= best)
+			continue;
+		if (a.affectsFriendlies)
+		{
+			Real ours = 0.0f;
+			for (const Seen &s : m_seen)
+				if ((s.relation == 8 || s.relation == 1) && distance2(*s.obj->getPosition(), cp) <= reach * reach &&
+				    s.obj->isKindOf(KINDOF_SELECTABLE))
+					ours += worthOf(s.obj);
+			if (ours > score * 0.25f)
+				continue;
+		}
+		best = score;
+		at = cp;
+	}
+	value = best;
+	return best > 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::usePlayerPowers()
+{
+	look();
+	Object *book = TheGameLogic->findObjectByID(m_player->getRA3SpellBook());
+	// what may carry out its powers: its spell book, its buildings (a superweapon's)
+	std::vector<Object *> sources;
+	if (book)
+		sources.push_back(book);
+	for (const Seen &s : m_seen)
+		if (s.relation == 8 && s.obj != book && s.obj->isKindOf(KINDOF_STRUCTURE) &&
+		    !s.obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+			sources.push_back(s.obj);
+	// the powers (the skirmish AI's), each with what has it (one that may use it)
+	struct Have
+	{
+		const RA3AI::AbilityDef *a;
+		Object *source;
+		std::string base;
+		Int rank;
+	};
+	std::vector<Have> have;
+	for (Object *from : sources)
+		for (const RA3AI::AbilityDef &a : RA3AI::abilitiesOf(from->getTemplate()))
+		{
+			if (a.manager != RA3AI::PM_SKIRMISH_AI || !a.power)
+				continue;
+			Bool known = FALSE;
+			for (const Have &h : have)
+				known = known || h.a->power == a.power;
+			if (known)
+				continue;
+			// (what has it: this one, else a building of its: the spell book's superweapons)
+			Object *by = from->getSpecialPowerModule(a.power) ? from : nullptr;
+			for (size_t k = 0; !by && k < sources.size(); ++k)
+				if (sources[k]->getSpecialPowerModule(a.power))
+					by = sources[k];
+			if (!by || !TheSpecialPowerStore->canUseSpecialPower(by, a.power))
+				continue;
+			Have h{&a, by, std::string(), 0};
+			h.rank = rankOf(a.power->getName().str(), h.base);
+			have.push_back(h);
+		}
+	if (have.empty())
+		return;
+	std::vector<Coord3D> taken;
+	for (size_t i = 0; i < have.size(); ++i)
+	{
+		const Have &h = have[i];
+		// (of several ranks: the highest)
+		Bool higher = FALSE;
+		for (const Have &o : have)
+			higher = higher || (o.rank > h.rank && h.rank > 0 && o.base == h.base);
+		if (higher)
+			continue;
+		SpecialPowerModuleInterface *spm = h.source->getSpecialPowerModule(h.a->power);
+		if (!spm || !spm->isReady() || h.a->use == RA3AI::PU_PLAYER_POSITION_SWAP)
+			continue;
+		// (a superweapon carrying out the last one: it is ready till it fires)
+		if (h.source != book && RA3AI::usingPower(h.source))
+			continue;
+		Coord3D at;
+		Object *target = nullptr;
+		Real value = 0.0f;
+		if (!aimPower(*h.a, h.source, taken, at, target, value))
+			continue;
+		if (target)
+			spm->doSpecialPowerAtObject(target, 0);
+		else if (h.a->atPosition)
+		{
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			spm->doSpecialPowerAtLocation(&at, INVALID_ANGLE, 0);
+		}
+		else
+			spm->doSpecialPower(0);
+		taken.push_back(at);
+		if (reportFrames())
+			say("%s: uses %s (%s) at %.0f %.0f%s%s, worth %.0f", nameOf(m_player), h.a->power->getName().str(),
+			    RA3AI::powerUseName(h.a->use), at.x, at.y, target ? " on " : "", target ? target->getTemplate()->getName().str() : "",
+			    value);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updateRedAlert()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const RA3AI::Personality &p = *m_personality;
+	look();
+	if (m_redAlertFrame == 0)
+	{
+		if (!m_openingDone || m_player->isRA3RedAlert())
+			return;
+		// weak, no income, (almost) nothing to make anything with
+		RA3AI::Heuristic all;
+		const Real mine = power(TRUE, all), theirs = power(FALSE, all);
+		const Real advantage = theirs > 0.0f ? mine / theirs : 1.0e9f;
+		const Real income = static_cast<Real>(m_player->getMoney()->getCashPerMinute());
+		// (its factories, construction yards, and its MCVs: yards to be)
+		const ThingTemplate *yard = m_army ? RA3AI::unpacksOf(m_army->mcv).building : nullptr;
+		Int production = 0;
+		for (const Seen &s : m_seen)
+		{
+			if (s.relation != 8)
+				continue;
+			Object *o = s.obj;
+			if (o->isKindOf(KINDOF_STRUCTURE) ? !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+			                                    (o->isKindOf(KINDOF_FS_FACTORY) || RA3ConstructionQueue::of(o) ||
+			                                     o->getProductionUpdateInterface())
+			                                  : yard && RA3AI::same(RA3AI::unpacksOf(o->getTemplate()).building, yard))
+				++production;
+		}
+		if (advantage >= p.view.real("RedAlertPowerAdvantage", 0.5f) || income >= p.view.real("RedAlertIncome", 50.0f) ||
+		    production >= p.view.integer("RedAlertProductionBuildings", 2))
+			return;
+		m_player->activateRA3RedAlert();
+		if (!m_player->isRA3RedAlert())
+			return;
+		m_redAlertFrame = now;
+		if (reportFrames())
+			say("%s: red alert (strength %.2f of the enemies', income %.0f a minute, %d production buildings)", nameOf(m_player),
+			    advantage, income, production);
+		return;
+	}
+	// RedAlertAttackTime on: everything goes for the enemy
+	if (now < m_redAlertFrame + static_cast<UnsignedInt>(p.view.real("RedAlertAttackTime", 15.0f) * LOGICFRAMES_PER_SECOND))
+		return;
+	Int sent = 0;
+	for (Object *u : m_mine)
+	{
+		AIUpdateInterface *ai = u->getAI();
+		if (!ai || !u->isKindOf(KINDOF_CAN_ATTACK) || u->isKindOf(KINDOF_HARVESTER) || u->getContainedBy() || !ai->isIdle() ||
+		    RA3AI::unpacksOf(u->getTemplate()).building)
+			continue;
+		ai->aiHunt(CMD_FROM_AI);
+		++sent;
+	}
+	if (sent && reportFrames())
+		say("%s: red alert: %d units go for the enemy", nameOf(m_player), sent);
+}
