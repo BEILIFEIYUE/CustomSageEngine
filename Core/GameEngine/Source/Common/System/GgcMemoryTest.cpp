@@ -1,4 +1,6 @@
-// Behaviour checks for the C++ memory pools. Built with NDEBUG, same as the game.
+// Behaviour checks for the C++ memory pools. Built and run in two
+// configurations: NDEBUG (like the game's release build) and debug (with the
+// allocator-misuse detections active; see ggc_debug_set_fault_hook).
 
 #define WIN32_LEAN_AND_MEAN
 #define _CRT_SECURE_NO_WARNINGS
@@ -52,7 +54,8 @@ static bool writeIni()
 		" weapon 7x 0\n"
 		"bogus 1\n"
 		";Weapon 9 9\n"
-		"WEAPONBONUSUPGRADE 10 10\n";
+		"WEAPONBONUSUPGRADE 10 10\n"
+		"PARTITIONCONTACTLISTNODE 2147483647 3\n";
 	std::fputs(text, fp);
 	std::fclose(fp);
 	return true;
@@ -89,6 +92,15 @@ static void checkTableAndIni()
 	ggc_pool_stats(sell, &stats);
 	CHECK(stats.initial == 16);
 	CHECK(stats.overflow == 16);
+
+	// INT_MAX initial count in the INI: the round-up must clamp instead of
+	// overflowing to a negative count (signed overflow is UB; a negative
+	// count used to be rejected by the initial<=0 check, a positive clamped
+	// count is rejected cleanly by the blob allocation). Either way the pool
+	// cannot exist - 2 billion blocks will not fit in memory - so the
+	// observable contract is: fail fast and cleanly, no crash, no hang.
+	const GgcPool *clamp = ggc_pool_create("PartitionContactListNode", 32, -1, -1);
+	CHECK(clamp == nullptr);
 
 	const GgcPool *dma = ggc_dma_pool_at(0);
 	ggc_pool_destroy(dma);
@@ -243,6 +255,103 @@ static void checkConcurrent()
 	CHECK(ggc_pool_used(pool) == 0);
 }
 
+// Allocator-misuse detection checks.
+//
+// What is actually detectable (see GgcMemory.cpp):
+//  - Named-pool double free: caught in debug builds by the free-list walk;
+//    the free is skipped (leak, not corruption).
+//  - DMA immediate double free: caught unconditionally by the header magic,
+//    because a freed block's first 8 bytes (the free-list link, 16-byte
+//    aligned, low 4 bits zero) can never equal the magic (low 4 bits 0x4).
+//  - DMA stale free after reallocation: NOT detectable at fault time with
+//    the 16-byte header (the owner-token scheme is SHELVED - see note in
+//    GgcMemory.cpp); the next free of that block hits the magic check and
+//    the block is leaked rather than returned twice.
+// The fault hook (debug builds) records faults so these run without dying.
+
+static LONG g_faultRecorded = 0;
+static char g_lastFault[64];
+
+// Runs only from the faulting thread; checkDetection is single-threaded, so
+// plain stores are fine (the InterlockedIncrement keeps the counter usable
+// even if a fault ever fires from a worker thread).
+static void faultRecorder(const char *reason)
+{
+	InterlockedIncrement(&g_faultRecorded);
+	const char *needle = nullptr;
+	for (const char *s = reason; *s != '\0'; ++s)
+	{
+		if (s[0] == ':' && s[1] == ' ')
+		{
+			needle = s + 2;
+			break;
+		}
+	}
+	if (needle == nullptr)
+		needle = reason;
+	const char *src = needle;
+	char *dst = g_lastFault;
+	while (*src != '\0' && dst < g_lastFault + sizeof(g_lastFault) - 1)
+		*dst++ = *src++;
+	*dst = '\0';
+}
+
+static void checkDetection()
+{
+	// named pool double free
+	const GgcPool *pool = ggc_pool_create("doublefree", 64, 4, 4);
+	void *a = ggc_pool_alloc(pool, 0);
+	CHECK(a != nullptr);
+	ggc_pool_free(pool, a);
+	ggc_pool_free(pool, a);	// double free: debug skips it, release re-links
+	GgcPoolStats stats;
+	ggc_pool_stats(pool, &stats);
+#ifndef NDEBUG
+	CHECK(stats.used == 0);	// second free skipped: the free list stays sound
+	CHECK(g_faultRecorded >= 1);
+	CHECK(std::strcmp(g_lastFault, "double free in named pool") == 0);
+#else
+	// release: known limitation, block re-links (self-loop); require survival
+	CHECK(stats.used == -1);
+#endif
+
+	// --- DMA immediate double free: caught by magic in both configs ---
+	// (a freed class block's first 8 bytes become the free-list link, whose
+	// low 4 bits are zero; the magic's low nibble is 4, so a freed block can
+	// never pass the magic check again)
+	const GgcPool *slot64 = ggc_dma_pool_at(2);	// 40 bytes -> 64-byte class
+	void *p1 = ggc_dma_alloc(40, 0);
+	CHECK(p1 != nullptr);
+	CHECK(ggc_pool_used(slot64) == 1);
+	ggc_dma_free(p1);
+	CHECK(ggc_pool_used(slot64) == 0);
+#ifndef NDEBUG
+	const LONG before = g_faultRecorded;
+#endif
+	ggc_dma_free(p1);	// immediate double free: skipped, magic is gone
+	CHECK(ggc_pool_used(slot64) == 0);	// skipped in BOTH configs
+#ifndef NDEBUG
+	CHECK(g_faultRecorded > before);
+	CHECK(std::strcmp(g_lastFault, "invalid or double free") == 0);
+#endif
+
+	// --- DMA stale free after reallocation: not detectable at fault time ---
+	// (the owner-token scheme that would catch this is SHELVED; see the note
+	// in GgcMemory.cpp)
+	void *q1 = ggc_dma_alloc(48, 0);
+	CHECK(q1 != nullptr);
+	ggc_dma_free(q1);
+	void *q2 = ggc_dma_alloc(48, 0);	// same block, new allocation
+	CHECK(q2 == q1);	// LIFO free list hands the same block back
+	ggc_dma_free(q1);	// stale: frees q2's block back to the pool (undetected)
+	// q2 now refers to a block on the free list: this free is an immediate
+	// double free and IS caught by the magic check
+	ggc_dma_free(q2);
+	CHECK(ggc_dma_raw_blocks() == 0);
+
+	ggc_debug_set_fault_hook(nullptr);
+}
+
 int main()
 {
 	if (!writeIni())
@@ -250,10 +359,14 @@ int main()
 		std::fprintf(stderr, "FAIL could not write MemoryPools.ini\n");
 		return 1;
 	}
+	// install first: checkDma deliberately double-frees a pointer, which in
+	// a debug build trips the magic check before checkDetection runs
+	ggc_debug_set_fault_hook(faultRecorder);
 	checkTableAndIni();
 	checkPoolBehaviour();
 	checkDma();
 	checkConcurrent();
+	checkDetection();
 	if (g_fails != 0)
 	{
 		std::fprintf(stderr, "%d check(s) failed\n", g_fails);

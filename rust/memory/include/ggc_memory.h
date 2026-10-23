@@ -80,6 +80,11 @@ int ggc_dma_pool_count(void);
 const GgcPool *ggc_dma_pool_at(int index);
 int ggc_dma_raw_blocks(void);
 
+/* Debug-only: install a recorder for allocator-misuse detection (double free,
+   invalid free, corrupt header) so tests can verify detection without dying.
+   NULL restores print + debug-break behaviour. */
+void ggc_debug_set_fault_hook(void (*hook)(const char *reason));
+
 #ifdef __cplusplus
 }
 #endif

@@ -80,7 +80,9 @@ struct DmaHeader
 {
 	uint32_t magic;
 	uint32_t clazz;
-	size_t rawSize;
+	size_t rawSize;	// raw path (>1024 bytes): the allocation size, needed by free.
+	                  // size-class path: unused, stays 0 (slot reserved for an
+	                  // anti-stale-free scheme; see the SHELVED note below).
 };
 
 static_assert(sizeof(DmaHeader) == kDmaHeaderBytes, "DMA header must be 16 bytes on x64");
@@ -152,18 +154,62 @@ struct ExclusiveLock
 	ExclusiveLock &operator=(const ExclusiveLock &) = delete;
 };
 
-static void *mustMalloc(size_t bytes)
+// SHELVED (design flaw found during review): the plan was to stamp the DMA
+// header's rawSize (unused on the size-class path) with the allocation call
+// site via _ReturnAddress() and verify it on free, catching stale pointers
+// freed after their block was reallocated to a new owner. Two problems:
+//
+//  1. Capture-point mismatch. ggc_dma_alloc and ggc_dma_free are separate
+//     functions, so the token written at alloc and the token compared at free
+//     would be two different constant addresses - every legitimate free would
+//     be flagged in a debug build. The token would have to be captured one
+//     level up, at the engine's operator new/delete - but those are also two
+//     different functions, and the engine funnels ALL allocations through
+//     operator new and ALL frees through operator delete, so "free site ==
+//     alloc site" is false even for perfectly paired uses. The scheme only
+//     works where allocation and deallocation are balanced in the same
+//     function pair (e.g. a per-class deallocator that knows its allocating
+//     counterpart) - which this engine's call pattern does not provide.
+//
+//  2. Even with balanced capture sites, a same-site alloc/free/free of the
+//     same address passes the token check (the magic check catches that only
+//     after the block has been reallocated and rewritten).
+//
+// The 16-byte header keeps the size_t slot free for a future scheme (e.g. an
+// allocation serial number checked against a per-pool freelist epoch, which
+// does not depend on call sites). rawSize stays 0 on the size-class path.
+
+// Debug-build fault reporting. Detection of allocator misuse (double free,
+// stale free, corrupt header) prints the reason and breaks into the debugger
+// (or raises a breakpoint exception if none is attached), stopping a debug
+// build at the fault. Tests install a recorder via ggc_debug_set_fault_hook
+// to verify detection without dying. Release builds degrade to skipping the
+// faulty free - leak instead of corrupt.
+#ifndef NDEBUG
+static void (*g_faultHook)(const char *reason);
+
+static void ggcFault(const char *reason)
 {
-	void *p = malloc(bytes == 0 ? 1 : bytes);
-	if (p == nullptr)
-		abort();
-	return p;
+	if (g_faultHook != nullptr)
+	{
+		g_faultHook(reason);
+		return;
+	}
+	fprintf(stderr, "%s\n", reason);
+	__debugbreak();
 }
+#else
+static void ggcFault(const char *)
+{
+}
+#endif
 
 static int roundUpMemBound(int i)
 {
 	if (i < 4)
 		return 4;
+	if (i > INT_MAX - 3)
+		return INT_MAX & ~3;	// clamp instead of overflowing: INT_MAX + 3 wraps negative
 	return (i + 3) & ~3;
 }
 
@@ -297,7 +343,7 @@ static void loadIni(SizeRec *sizes, int count)
 	if (text == nullptr)
 	{
 		fclose(fp);
-		abort();
+		return;	// optional data: fall back to the compiled-in table defaults
 	}
 	size_t got = fread(text, 1, (size_t)len, fp);
 	fclose(fp);
@@ -427,6 +473,27 @@ static void *poolAllocRaw(GgcPool *pool, bool zero)
 static void poolFreeRaw(GgcPool *pool, void *p)
 {
 	ExclusiveLock guard(&pool->lock);
+#ifndef NDEBUG
+	// Double-free detection: a block already on the free list would appear
+	// twice (or as a self-loop) and be handed to two owners later. Walk the
+	// list; this is O(pool size) and only compiled in debug builds.
+	{
+		const FreeNode *n = pool->freeList;
+		const FreeNode *incoming = (const FreeNode *)p;
+		int steps = 0;
+		while (n != nullptr)
+		{
+			if (n == incoming)
+			{
+				ggcFault("ggc-memory: double free in named pool");
+				return;
+			}
+			if (++steps > pool->total + 1)
+				break;	// corrupt list; bail out rather than loop forever
+			n = n->next;
+		}
+	}
+#endif
 	FreeNode *node = (FreeNode *)p;
 	node->next = pool->freeList;
 	pool->freeList = node;
@@ -455,9 +522,18 @@ static int poolReleaseEmpties(GgcPool *pool)
 	if (nblobs == 0)
 		return 0;
 
-	size_t *order = (size_t *)mustMalloc(nblobs * sizeof(size_t));
-	size_t *freeCount = (size_t *)mustMalloc(nblobs * sizeof(size_t));
-	unsigned char *empty = (unsigned char *)mustMalloc(nblobs);
+	// Maintenance path: a failed scratch allocation just means we skip this
+	// round of reclamation (returns 0); it is not worth killing the process.
+	size_t *order = (size_t *)malloc(nblobs * sizeof(size_t));
+	size_t *freeCount = (size_t *)malloc(nblobs * sizeof(size_t));
+	unsigned char *empty = (unsigned char *)malloc(nblobs);
+	if (order == nullptr || freeCount == nullptr || empty == nullptr)
+	{
+		free(order);
+		free(freeCount);
+		free(empty);
+		return 0;
+	}
 	memset(freeCount, 0, nblobs * sizeof(size_t));
 	for (size_t i = 0; i < nblobs; ++i)
 		order[i] = i;
@@ -661,7 +737,9 @@ static void registryInit(Registry *reg)
 {
 	InitializeSRWLock(&reg->lock);
 	reg->sizeCount = kPoolSizeCount;
-	reg->sizes = (SizeRec *)mustMalloc((size_t)kPoolSizeCount * sizeof(SizeRec));
+	reg->sizes = (SizeRec *)malloc((size_t)kPoolSizeCount * sizeof(SizeRec));
+	if (reg->sizes == nullptr)
+		abort();	// one-time startup: 690 * 16 bytes; without it nothing works
 	for (int i = 0; i < kPoolSizeCount; ++i)
 	{
 		reg->sizes[i].name = kPoolSizes[i].name;
@@ -741,7 +819,7 @@ static void dmaFree(Registry *reg, void *p)
 	DmaHeader *header = (DmaHeader *)base;
 	if (header->magic != kDmaMagic)
 	{
-		assert(false && "ggc-memory: invalid or double free");
+		ggcFault("ggc-memory: invalid or double free");
 		return;
 	}
 	if (header->clazz == kDmaRawClass)
@@ -752,9 +830,11 @@ static void dmaFree(Registry *reg, void *p)
 		return;
 	}
 	if (header->clazz < (uint32_t)kDmaCount)
+	{
 		poolFreeRaw(reg->dma[header->clazz], base);
+	}
 	else
-		assert(false && "ggc-memory: corrupt DMA header");
+		ggcFault("ggc-memory: corrupt DMA header");
 }
 
 extern "C"
@@ -921,6 +1001,20 @@ const GgcPool *ggc_dma_pool_at(int index)
 int ggc_dma_raw_blocks(void)
 {
 	return (int)registry()->rawBlocks;
+}
+
+/* Debug-only: install a fault recorder to observe allocator-misuse detection
+   (double free, invalid free, corrupt header) without aborting. Passing NULL
+   restores the default behaviour (print + break into the debugger). Only the
+   first hook call races with nothing: it is meant to be installed once, from
+   the test main, before worker threads start. */
+void ggc_debug_set_fault_hook(void (*hook)(const char *reason))
+{
+#ifndef NDEBUG
+	g_faultHook = hook;
+#else
+	(void)hook;
+#endif
 }
 
 } // extern "C"
