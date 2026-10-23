@@ -51,6 +51,8 @@
 using Sage::Apt::Character;
 using Sage::Apt::Matrix;
 
+extern HWND ApplicationHWnd;	///< (R10.1) the game's window (WinMain): apt.win32
+
 namespace
 {
 
@@ -977,6 +979,42 @@ int aInject(lua_State *L)
 	return 1;
 }
 
+/// (R10.1) apt.win32(event, x, y): a mouse message as Windows sends it, posted to the game's window: the window's own
+/// handling, the mouse's own timing and its translation into the game's messages (apt.inject skips all that: its press
+/// and release come at the same millisecond). Events: "move", "leftDown", "leftUp", "rightDown", "rightUp"; x, y in the
+/// window's client area. The test of the real mouse uses it: from then on the mouse is the game's own again (no
+/// scriptedMouse), so the player's (over the window) would reach the game too
+int aWin32(lua_State *L)
+{
+	static const struct
+	{
+		const char *name;
+		UINT message;
+		WPARAM buttons;
+	} EVENTS[] = {
+		{"move", WM_MOUSEMOVE, 0},
+		{"leftDown", WM_LBUTTONDOWN, MK_LBUTTON},
+		{"leftUp", WM_LBUTTONUP, 0},
+		{"rightDown", WM_RBUTTONDOWN, MK_RBUTTON},
+		{"rightUp", WM_RBUTTONUP, 0},
+	};
+	const char *event = luaL_checkstring(L, 1);
+	const Int x = static_cast<Int>(floor(luaL_checknumber(L, 2)));
+	const Int y = static_cast<Int>(floor(luaL_checknumber(L, 3)));
+	for (const auto &e : EVENTS)
+	{
+		if (strcmp(e.name, event) != 0)
+			continue;
+		if (!ApplicationHWnd || x < 0 || y < 0 || x > 0x7fff || y > 0x7fff)
+			break;
+		g_scriptedMouse = FALSE;
+		lua_pushboolean(L, PostMessage(ApplicationHWnd, e.message, e.buttons, MAKELPARAM(x, y)) != 0);
+		return 1;
+	}
+	lua_pushboolean(L, 0);
+	return 1;
+}
+
 /// apt.quit(): the game ends (the main menu's quit)
 int aQuit(lua_State *L)
 {
@@ -1023,6 +1061,7 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"call", aCall},
 	{"quit", aQuit},
 	{"inject", aInject},
+	{"win32", aWin32},
 	{nullptr, nullptr},
 };
 

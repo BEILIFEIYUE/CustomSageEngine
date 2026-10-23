@@ -75,6 +75,10 @@ struct GameDataIni
 	std::string sciences;
 	std::string ranks;
 	std::vector<std::string> spellBooks;          ///< GameObjects that hold the players' powers (SpellBookMP)
+	/// (R10.1) the mouse: a "Mouse" block (how far a click may move: Red Alert 3's Mouse DragTolerance) and Red Alert 3's
+	/// MouseCursors as the engine's "MouseCursor" blocks (Texture: the .ani file's name, the files are loose in Red Alert 3's
+	/// Data\Cursors; Win32Mouse::initCursorResources)
+	std::string mouse;
 	std::vector<std::string> notes;
 };
 

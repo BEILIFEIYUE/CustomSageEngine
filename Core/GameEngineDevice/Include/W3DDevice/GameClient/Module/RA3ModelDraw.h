@@ -121,8 +121,10 @@ public:
 	static void renderShadowCasters(const void *view);
 	/// the frame is drawn: the next doDrawModule calls collect the next one (from W3DView::draw)
 	static void endFrame();
-	/// the RA3-drawn drawable hit by a ray (start..end), nearest first; fraction along the ray
-	static Drawable *pick(const Vector3 &start, const Vector3 &end, Real *fraction);
+	/// the RA3-drawn drawable hit by a ray (start..end), nearest first; fraction along the ray. (R10.1) Only those a pick
+	/// of that type (View.h PickType) may hit, as a W3D model's collision type says (W3DModelDraw: KindOf SELECTABLE,
+	/// SHRUBBERY, MINE, FORCEATTACKABLE, none CLICK_THROUGH or dead): not the trees, the rocks, the cliffs
+	static Drawable *pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType);
 	/// where a weapon's bone of a drawable's RA3 model is now in the world: its WeaponFireFXBone, else its
 	/// WeaponLaunchBone (beams, tracers: client only); false when it has none
 	static Bool weaponBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out);

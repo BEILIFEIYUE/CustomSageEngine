@@ -64,6 +64,8 @@
 --   stream, taken next frame as if the mouse gave it: the interface first (all of the above), then the game (selecting,
 --   orders). Events: "move", "leftDown", "leftUp", "leftDrag", "rightDown", "rightUp". ui.input.gameClick(x, y [,
 --   right]), ui.input.gameDrag(x0, y0, x1, y1) (a selection box). Scripts playing the game with the mouse use these.
+--   (R10.1) ui.input.win32(event, x, y): the same events (but "leftDrag") as Windows sends them to the game's window, a
+--   press and its release as far apart as the frames between them (the test of the real mouse: tests/game/mouse.lua)
 -- The world (R7.6): ui.capture(fn [, lost]) gives what the mouse does outside the interface to fn(event, x, y) (event
 --   "press", "release", "rightPress", "rightRelease", "move"); fn returns true to take it from the game (a button's
 --   release goes with its press). ui.capture(nil): the game has it again. lost(): called when another capture (or
@@ -429,6 +431,10 @@ function ui.input.gameClick(x, y, right)
 	apt.inject("move", x, y)
 	apt.inject(right and "rightDown" or "leftDown", x, y)
 	return apt.inject(right and "rightUp" or "leftUp", x, y)
+end
+
+function ui.input.win32(event, x, y)
+	return apt.win32(event, x, y)
 end
 
 function ui.input.gameDrag(x0, y0, x1, y1)

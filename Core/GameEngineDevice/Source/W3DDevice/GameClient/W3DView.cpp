@@ -2640,7 +2640,7 @@ Drawable *W3DView::pickDrawable( const ICoord2D *screen, Bool forceAttack, PickT
 	// Red Alert 3 models are not W3D render objects: test their geometry, nearest hit wins
 	{
 		Real ra3Fraction = 1.0f;
-		Drawable *ra3 = RA3ModelDraw::pick( rayStart, rayEnd, &ra3Fraction );
+		Drawable *ra3 = RA3ModelDraw::pick( rayStart, rayEnd, &ra3Fraction, (UnsignedInt)pickType );
 		if( ra3 && (renderObj == nullptr || ra3Fraction < result.Fraction) )
 			return ra3;
 	}

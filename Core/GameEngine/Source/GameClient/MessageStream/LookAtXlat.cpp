@@ -134,6 +134,7 @@ Bool LookAtTranslator::canScrollAtScreenEdge() const
 //-----------------------------------------------------------------------------
 LookAtTranslator::LookAtTranslator() :
 	m_isScrolling(false),
+	m_rmbPending(false),
 	m_isRotating(false),
 	m_isPitching(false),
 	m_isPitchingToDefault(false),
@@ -270,7 +271,13 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 
 			if (userWantsRMBScroll && !TheInGameUI->isSelecting() && !m_isScrolling)
 			{
-				setScrolling(SCROLL_RMB);
+				// OpenCNC (R10.1): in Red Alert 3 mode the view is dragged once the mouse moves further than a click may
+				// (the mouse's DragTolerance), as Red Alert 3's: a right click (an order) does not move the view first.
+				// (Its view moves much further for a pixel than Zero Hour's: the click went to some other place.)
+				if (TheGlobalData->m_ra3Only)
+					m_rmbPending = true;
+				else
+					setScrolling(SCROLL_RMB);
 			}
 			break;
 		}
@@ -279,6 +286,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 		case GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP:
 		{
 			m_lastMouseMoveTimeMsec = timeGetTime();
+			m_rmbPending = false;
 
 			if (m_scrollType == SCROLL_RMB)
 			{
@@ -338,6 +346,23 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				m_lastMouseMoveTimeMsec = timeGetTime();
 
 			m_currentPos = msg->getArgument( 0 )->pixel;
+
+			// OpenCNC (R10.1): the right button held and the mouse moved further than a click may: the view is dragged from
+			// here on (from here: it starts slowly)
+			if (m_rmbPending)
+			{
+				const Int dx = m_currentPos.x - m_anchor.x, dy = m_currentPos.y - m_anchor.y;
+				const Int tolerance = TheMouse ? (Int)TheMouse->m_dragTolerance : 0;
+				if (dx * dx + dy * dy > tolerance * tolerance)
+				{
+					m_rmbPending = false;
+					if (!m_isScrolling && !TheInGameUI->isSelecting())
+					{
+						m_anchor = m_currentPos;
+						setScrolling(SCROLL_RMB);
+					}
+				}
+			}
 
 			UnsignedInt height = TheDisplay->getHeight();
 			UnsignedInt width  = TheDisplay->getWidth();
@@ -777,6 +802,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 void LookAtTranslator::resetModes()
 {
 	m_isScrolling = FALSE;
+	m_rmbPending = FALSE;
 	m_isRotating = FALSE;
 	m_isPitching = FALSE;
 	m_isPitchingToDefault = FALSE;

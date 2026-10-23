@@ -29,6 +29,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "stdlib.h"				// VC++ wants this here, or gives compile error...
+#include <cstdio>
 
 #include "Common/AudioAffect.h"
 #include "Common/ActionManager.h"
@@ -2487,7 +2488,11 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		// to do. Therefore, lets not issue a move command, and instead we'll return that there
 		// wasn't a command for us to perform.
 
-		if ( draw == nullptr )
+		// OpenCNC (R10.1): in Red Alert 3 mode an order on what nothing else is done with and is not one's own (an ore
+		// node, a neutral building, an enemy's that cannot be attacked) is a move there, as Red Alert 3's
+		const Object *other = draw ? draw->getObject() : nullptr;
+		const Bool ra3Place = other && TheGlobalData->m_ra3Only && !other->isLocallyControlled();
+		if ( draw == nullptr || ra3Place )
 			msgType = issueMoveToLocationCommand( pos, drawableInWay, type );
 	}
 	else
@@ -4148,6 +4153,16 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		}
 		case GameMessage::MSG_MOUSE_RIGHT_CLICK:
 		{
+			// OpenCNC (R10.1): GGC_CLICK_LOG=1: each right click as the orders see it
+			static const Bool s_clickLog = getenv("GGC_CLICK_LOG") != nullptr;
+			if (s_clickLog)
+				fprintf(stderr, "[click] right at %d,%d: %ums, moved %d,%d; alternate mouse %d, a click %d; region %dx%d; %d selected\n",
+				        msg->getArgument(0)->pixel.x, msg->getArgument(0)->pixel.y, m_rightMouseUpTimeMs - m_rightMouseDownTimeMs,
+				        m_rightMouseUpAnchor.x - m_rightMouseDownAnchor.x, m_rightMouseUpAnchor.y - m_rightMouseDownAnchor.y,
+				        (Int)TheGlobalData->m_useAlternateMouse,
+				        (Int)TheMouse->isClick(m_rightMouseDownTimeMs, m_rightMouseUpTimeMs, m_rightMouseDownAnchor, m_rightMouseUpAnchor),
+				        msg->getArgument(0)->pixelRegion.width(), msg->getArgument(0)->pixelRegion.height(),
+				        TheInGameUI->getSelectCount());
 			// right click is only actioned here if we're in alternate mouse mode
 			if (TheGlobalData->m_useAlternateMouse &&
 				TheMouse->isClick(
@@ -4185,15 +4200,21 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 						draw = nullptr;
 					}
 
+					GameMessage::Type done;
 					if (TheInGameUI->isInForceAttackMode()) {
-						evaluateForceAttack( draw, &pos, DO_COMMAND );
+						done = evaluateForceAttack( draw, &pos, DO_COMMAND );
 					} else {
-						evaluateContextCommand( draw, &pos, DO_COMMAND );
+						done = evaluateContextCommand( draw, &pos, DO_COMMAND );
 					}
+					if (s_clickLog)
+						fprintf(stderr, "[click]   at %.0f,%.0f on %s: %s\n", pos.x, pos.y,
+						        draw ? draw->getTemplate()->getName().str() : "the ground", GameMessage::getCommandTypeAsString(done));
 
 					disp = DESTROY_MESSAGE;
 					TheInGameUI->clearAttackMoveToMode();
 				}
+				else if (s_clickLog)
+					fprintf(stderr, "[click]   not a point (%d) or not controllable (%d)\n", (Int)isPoint, (Int)controllable);
 			}
 
 			break;

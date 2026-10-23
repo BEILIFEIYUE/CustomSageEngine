@@ -55,6 +55,9 @@ void importEva();
 void importGameData();
 /// GameEngine::init, after TheAI: in Red Alert 3 mode its AIData (what importGameData read; R5.7)
 void importAIData();
+/// (R10.1) GameClient::init, after TheMouse read its INI: in Red Alert 3 mode the mouse's settings (how far a click may
+/// move) and its cursors (what importGameData read)
+void importMouse();
 /// GameEngine::init, after the thing factory: import the -ra3spawn objects (and in Red Alert 3
 /// mode the buildings the factions start with)
 void importObjects();

@@ -328,6 +328,7 @@ void GameClient::init()
 	// create the mouse
 	TheMouse = TheGlobalData->m_headless ? NEW MouseDummy : createMouse();
 	TheMouse->parseIni();
+	RA3Game::importMouse();	// OpenCNC (R10.1): in Red Alert 3 mode its cursors
 	TheMouse->initCursorResources();
  	TheMouse->setName("TheMouse");
 

@@ -60,6 +60,7 @@
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/Mouse.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
 #include "Common/SageEnums.h"
@@ -3323,6 +3324,7 @@ void updateScenario()
 static std::vector<std::string> g_startingBuildings;   // Red Alert 3 mode: imported with the scenario's objects
 static std::vector<std::string> g_spellBooks;          // (R6.7) the objects that hold the players' powers, imported too
 static std::string g_aiData;                            // Red Alert 3 mode: its AIData block (importAIData)
+static std::string g_mouseIni;                          // (R10.1) Red Alert 3 mode: the mouse and its cursors (importMouse)
 static DWORD g_mapPrepared = 0;   // when the map's objects were imported (GetTickCount)
 
 static Sage::ImportOptions importOptions()
@@ -3511,6 +3513,7 @@ void RA3Game::importGameData()
 	say("game data: %u secret protocols, %d ranks, %u spell books", protocols,
 	    TheRankInfoStore ? TheRankInfoStore->getRankLevelCount() : 0, (unsigned)g_spellBooks.size());
 	g_aiData = gd.aiData;
+	g_mouseIni = gd.mouse;
 	// the view: Red Alert 3 starts zoomed out (at the maximum height)
 	if (gd.camera.valid)
 	{
@@ -3578,6 +3581,21 @@ void RA3Game::importAIData()
 	{
 		say("AI data: the engine did not accept it");
 		fprintf(stderr, "%s", g_aiData.c_str());
+	}
+}
+
+void RA3Game::importMouse()
+{
+	if (!TheMouse || !TheGlobalData->m_ra3Only || g_mouseIni.empty())
+		return;
+	try
+	{
+		loadIni("RA3:mouse", g_mouseIni);
+	}
+	catch (...)
+	{
+		say("mouse: the engine did not accept its settings and cursors");
+		fprintf(stderr, "%s", g_mouseIni.c_str());
 	}
 }
 

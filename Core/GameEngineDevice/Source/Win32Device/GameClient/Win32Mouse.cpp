@@ -28,6 +28,8 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include <windows.h>
+#include <cstdio>
+#include <cstdlib>
 
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
@@ -396,12 +398,50 @@ void Win32Mouse::initCursorResources()
 					}
 				}
 
+				// OpenCNC (R10.1): Red Alert 3's cursors are loose files in its Data\Data\Cursors (Data\Cursors from its
+				// Data folder, where it runs)
+				if (!loaded && TheGlobalData->m_ra3Only && TheGlobalData->m_ra3GameDir.isNotEmpty())
+				{
+					for (const char *folder : { "\\Data\\Data\\Cursors\\", "\\Data\\Cursors\\" })
+					{
+						AsciiString fname;
+						if (m_cursorInfo[cursor].numDirections > 1)
+							fname.format("%s%s%s%d.ani", TheGlobalData->m_ra3GameDir.str(), folder, m_cursorInfo[cursor].textureName.str(), direction);
+						else
+							fname.format("%s%s%s.ani", TheGlobalData->m_ra3GameDir.str(), folder, m_cursorInfo[cursor].textureName.str());
+						char path[_MAX_PATH];
+						strlcpy(path, fname.str(), ARRAY_SIZE(path));
+						for (char *c = path; *c; ++c)
+							if (*c == '/')
+								*c = '\\';
+						if (TheLocalFileSystem->doesFileExist(path))
+						{
+							cursorResources[cursor][direction] = LoadCursorFromFile(path);
+							loaded = cursorResources[cursor][direction] != nullptr;
+							break;
+						}
+					}
+				}
+
 				if (!loaded)
 					cursorResources[cursor][direction]=LoadCursorFromFile(resourcePath);
 				DEBUG_ASSERTCRASH(cursorResources[cursor][direction], ("MissingCursor %s",resourcePath));
 			}
 		}
 //		SetCursor(cursorResources[cursor][m_directionFrame]);
+	}
+	// OpenCNC (R10.1): what Red Alert 3 mode found
+	if (TheGlobalData->m_ra3Only)
+	{
+		Int wanted = 0, loaded = 0;
+		for (Int cursor = FIRST_CURSOR; cursor < NUM_MOUSE_CURSORS; cursor++)
+			for (Int direction = 0; direction < m_cursorInfo[cursor].numDirections; direction++)
+				if (!m_cursorInfo[cursor].textureName.isEmpty())
+				{
+					++wanted;
+					loaded += cursorResources[cursor][direction] != nullptr;
+				}
+		fprintf(stderr, "[ra3game] cursors: %d of %d loaded\n", loaded, wanted);
 	}
 }
 
@@ -422,6 +462,13 @@ void Win32Mouse::setCursor( MouseCursor cursor )
 	{
 		SetCursor(cursorResources[cursor][m_directionFrame]);
 	}
+
+	// OpenCNC (R10.1): GGC_CURSOR_LOG=1: each change of the cursor, and whether Windows shows ours
+	static const Bool s_log = getenv("GGC_CURSOR_LOG") != nullptr;
+	if (s_log && cursor != m_currentWin32Cursor)
+		fprintf(stderr, "[cursor] %d %s (%s)\n", (Int)cursor, m_cursorInfo[cursor].textureName.str(),
+		        cursor == NONE || !m_visible ? "hidden"
+		        : GetCursor() && GetCursor() == cursorResources[cursor][m_directionFrame] ? "shown" : "not loaded");
 
 	// save current cursor
 	m_currentWin32Cursor=m_currentCursor = cursor;

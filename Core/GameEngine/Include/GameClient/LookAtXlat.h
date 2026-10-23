@@ -73,6 +73,7 @@ private:
 	ICoord2D m_currentPos;
 	Real m_anchorAngle;
 	Bool m_isScrolling;				// set to true if we are in the act of RMB scrolling
+	Bool m_rmbPending;				// OpenCNC (R10.1): Red Alert 3 mode: the right button is down, the view not yet dragged
 	Bool m_isRotating;					// set to true if we are in the act of MMB rotating
 	Bool m_isPitching;					// set to true if we are in the act of pitch rotation
 	Bool m_isPitchingToDefault; // set to true if we are in the act of default pitch rotation

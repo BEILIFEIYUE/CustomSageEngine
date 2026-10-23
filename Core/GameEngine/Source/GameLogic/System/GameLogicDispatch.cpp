@@ -30,6 +30,8 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include <cstdio>
+
 #include "Common/CRCDebug.h"
 #include "Common/FramePacer.h"
 #include "Common/GameAudio.h"
@@ -368,6 +370,12 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		DEBUG_CRASH(("logicMessageDispatcher: Processing message from unknown player (player index '%d')", msg->getPlayerIndex()));
 		return;
 	}
+
+	// OpenCNC (R10.1): GGC_MSG_LOG=1: the players' commands as the logic gets them (not the frame ticks), in the log
+	static const Bool s_logMessages = getenv("GGC_MSG_LOG") != nullptr;
+	if (s_logMessages && msg->getType() != GameMessage::MSG_FRAME_TICK && msg->getType() != GameMessage::MSG_LOGIC_CRC)
+		fprintf(stderr, "[msg] frame %u player %d %s (%d arguments)\n", getFrame(), msgPlayer->getPlayerIndex(),
+		        msg->getCommandAsString(), (Int)msg->getArgumentCount());
 
 	AIGroupPtr currentlySelectedGroup = nullptr;
 

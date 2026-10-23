@@ -425,6 +425,82 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			out.aiData = buf;
 		}
 
+	// --- (R10.1) the mouse (Mouse, AssetTypeMouse.xsd: +4 DragTolerance, +8 DragThreshold): without a "Mouse" block the
+	// engine's drag tolerances are 0 and no real click is a click (every press that lasts a millisecond or moves a pixel is
+	// a drag: no orders). How far a click may move is Red Alert 3's; how long it may last is the engine's own (250 ms, as Zero
+	// Hour: Red Alert 3's DragThreshold, 100 ms, would turn ordinary clicks into drags), the camera's tolerance too
+	{
+		int tolerance = 0;
+		for (const Asset *listed : db.all(hash("Mouse")))
+			if (const Asset *a = db.find(listed->typeId, listed->instanceId))
+				if (a->data && a->size >= 8)
+				{
+					tolerance = (int)a->u32(4);
+					break;
+				}
+		const bool own = tolerance > 0 && tolerance <= 200;
+		char buf[192];
+		snprintf(buf, sizeof(buf), "Mouse\n  DragTolerance = %d\n  DragTolerance3D = 25\n  DragToleranceMS = 250\nEnd\n\n",
+		         own ? tolerance : 25);
+		out.mouse += buf;
+		snprintf(buf, sizeof(buf), "mouse: a click moves at most %d pixels%s", own ? tolerance : 25,
+		         own ? " (Red Alert 3's)" : " (no Mouse asset: the engine's own)");
+		out.notes.push_back(buf);
+	}
+
+	// --- (R10.1) the cursors (MouseCursor, AssetTypeMouseCursor.xsd: +4 File, +12 NumDirections) for the engine's: which
+	// Red Alert 3 cursor each of the engine's is. The engine's that Red Alert 3 has none for take its Normal one
+	{
+		struct Cursor
+		{
+			const char *engine;
+			const char *ra3;
+		};
+		static const Cursor cursors[] = {
+			{"Normal", "Normal"}, {"Arrow", "Arrow"}, {"Scroll", "Scroll"}, {"Target", "TargetAbility"},
+			{"Move", "MoveTo"}, {"AttackMove", "AttackMoveTo"}, {"AttackObj", "AttackObject"},
+			{"ForceAttackObj", "ForceAttackObject"}, {"ForceAttackGround", "ForceAttackGround"}, {"Build", "Normal"},
+			{"InvalidBuild", "Invalid"}, {"GenericInvalid", "Invalid"}, {"Select", "Selecting"},
+			{"EnterFriendly", "Enter"}, {"EnterAggressive", "Enter"}, {"SetRallyPoint", "SetRallyPoint"},
+			{"GetRepaired", "ToggleRepair"}, {"GetHealed", "ToggleRepair"}, {"DoRepair", "ToggleRepair"},
+			{"ResumeConstruction", "Normal"}, {"CaptureBuilding", "CaptureBuilding"}, {"SnipeVehicle", "TargetAbility"},
+			{"LaserGuidedMissiles", "TargetAbility"}, {"TankHunterTNTAttack", "ExplosiveCharge"},
+			{"StabAttack", "TargetAbility"}, {"PlaceRemoteCharge", "ExplosiveCharge"}, {"PlaceTimedCharge", "ExplosiveCharge"},
+			{"Defector", "TargetAbility"}, {"Dock", "Dock"}, {"FireFlame", "TargetAbility"}, {"FireBomb", "TargetAbility"},
+			{"PlaceBeacon", "PlaceMpBeacon"}, {"DisguiseAsVehicle", "Disguise"}, {"Waypoint", "Waypoint"},
+			{"OutRange", "Invalid"}, {"StabAttackInvalid", "Invalid"}, {"PlaceChargeInvalid", "Invalid"},
+			{"Hack", "TargetAbility"}, {"ParticleUplinkCannon", "TargetAbility"},
+		};
+		auto file = [&db](const char *ra3, unsigned &directions) {
+			directions = 1;
+			const Asset *a = db.find("MouseCursor", ra3);
+			if (!a || !a->data || a->size < 16)
+				return std::string();
+			directions = std::max(1u, std::min(8u, a->u32(12)));
+			return str(*a, 4);
+		};
+		unsigned normalDirections = 1, own = 0;
+		const std::string normal = file("Normal", normalDirections);
+		for (const Cursor &c : cursors)
+		{
+			unsigned directions = 1;
+			std::string f = file(c.ra3, directions);
+			if (f.empty())
+				f = normal, directions = normalDirections;
+			else
+				++own;
+			if (f.empty())
+				continue;
+			char buf[160];
+			snprintf(buf, sizeof(buf), "MouseCursor %s\n  Texture = %s\n  Directions = %u\nEnd\n\n", c.engine, f.c_str(), directions);
+			out.mouse += buf;
+		}
+		char note[96];
+		snprintf(note, sizeof(note), "cursors: %u of the engine's %u from Red Alert 3's own%s", own,
+		         (unsigned)(sizeof(cursors) / sizeof(cursors[0])), normal.empty() ? " (no Normal cursor)" : "");
+		out.notes.push_back(note);
+	}
+
 	// --- the starting money of the factions is the default choice
 	if (startMoney)
 	{

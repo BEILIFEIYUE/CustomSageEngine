@@ -38,6 +38,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/View.h"
 #include "GameClient/FXList.h"
 #include "Common/INI.h"
 #include "GameLogic/Object.h"
@@ -1241,7 +1242,30 @@ void RA3ModelDraw::renderShadowCasters(const void *view)
 }
 
 //-------------------------------------------------------------------------------------------------
-Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fraction)
+/// (R10.1) the pick types a drawable answers to: what W3DModelDraw makes a W3D model's collision type (its KindOf, in that
+/// order; selectable as it is now, setSelectable; nothing for the dead and rubble, but bridges)
+static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
+{
+	const ThingTemplate *t = draw->getTemplate();
+	UnsignedInt type = 0;
+	if (obj->isSelectable())
+		type = PICK_TYPE_SELECTABLE;
+	if (t->isKindOf(KINDOF_SHRUBBERY))
+		type = PICK_TYPE_SHRUBBERY;
+	if (t->isKindOf(KINDOF_MINE))
+		type = PICK_TYPE_MINES;
+	if (t->isKindOf(KINDOF_FORCEATTACKABLE))
+		type = PICK_TYPE_FORCEATTACKABLE;
+	if (t->isKindOf(KINDOF_CLICK_THROUGH))
+		type = 0;
+	if (!obj->isKindOf(KINDOF_BRIDGE) && !obj->isKindOf(KINDOF_BRIDGE_TOWER) &&
+	    (obj->isEffectivelyDead() || (obj->isKindOf(KINDOF_STRUCTURE) && draw->getModelConditionFlags().test(MODELCONDITION_RUBBLE))))
+		type = 0;
+	return type;
+}
+
+//-------------------------------------------------------------------------------------------------
+Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType)
 {
 	Drawable *best = nullptr;
 	Real bestT = 2;
@@ -1255,7 +1279,7 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 			continue;
 		Drawable *draw = d->getDrawable();
 		const Object *obj = draw ? draw->getObject() : nullptr;
-		if (!draw || !obj || draw->isDrawableEffectivelyHidden())
+		if (!draw || !obj || draw->isDrawableEffectivelyHidden() || !(pickTypes(draw, obj) & pickType))
 			continue;
 		const GeometryInfo &g = obj->getGeometryInfo();
 		const Coord3D *pos = obj->getPosition();
