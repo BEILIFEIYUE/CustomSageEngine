@@ -8,7 +8,6 @@
 |---|---|
 | Visual Studio 2022 或 Build Tools | 勾选"使用 C++ 的桌面开发" |
 | xmake | `winget install xmake` |
-| Rust | 安装 rustup，默认目标 `x86_64-pc-windows-msvc` |
 | Python 3 | 运行检查脚本和下载脚本 |
 | FFmpeg（过场视频） | `python scripts/win64/fetch-ffmpeg.py` |
 
@@ -77,5 +76,4 @@ MFC 工具（WorldBuilder、W3DView、wdump、ParticleEditor、DebugWindow）开
 - **`xmake not found`**：`winget install xmake`，然后重开终端。
 - **`FFmpeg not found ... run: python scripts/win64/fetch-ffmpeg.py`**：照提示运行下载脚本。
 - **`cannot open file 'mfc140.lib'`**：ATL/MFC 快照不完整，运行 `python scripts/win64/fetch-atlmfc-x64.py`。
-- **找不到 cargo**：安装 rustup；脚本会自动使用 `%USERPROFILE%\.cargo\bin`。
 - **VS 升级后编译器找不到**：`xmake global --clean` 清掉缓存的 VS 环境。

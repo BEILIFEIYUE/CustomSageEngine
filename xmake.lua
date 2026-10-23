@@ -6,7 +6,7 @@
 --   xmake project -k compile_commands         compile_commands.json for VS Code / clangd
 --
 -- Outputs: build/xmake/GeneralsMD (game, tools, FFmpeg DLLs) and build/xmake/Core.
--- Prerequisites: Visual Studio 2022 (C++ workload), Rust (rustup, x86_64-pc-windows-msvc),
+-- Prerequisites: Visual Studio 2022 (C++ workload)
 -- and the prebuilt FFmpeg: python scripts/win64/fetch-ffmpeg.py
 
 set_project("GeneralsGameCode")
@@ -73,26 +73,25 @@ rule("ggc.gitinfo")
 rule_end()
 
 -- ---------------------------------------------------------------------------
--- Rust memory pool library (rust/memory) built with cargo.
+-- Memory pools. C++ implementation of the ggc_* interface. The old Rust
+-- sources are kept in rust/memory/archive and are not built.
 -- ---------------------------------------------------------------------------
 target("ggc_memory")
-    set_kind("phony")
-    local rust_dir = path.join(GGC_OUT, "rust-target", "x86_64-pc-windows-msvc", "release")
-    add_linkdirs(rust_dir, {public = true})
-    add_links("ggc_memory", {public = true})
-    add_syslinks("kernel32", "advapi32", "ntdll", "userenv", "ws2_32", "bcrypt", "synchronization", {public = true})
-    on_build(function (target)
-        local root = os.projectdir()
-        local cargo = "cargo"
-        local home = os.getenv("CARGO_HOME") or path.join(os.getenv("USERPROFILE") or "", ".cargo")
-        if os.isfile(path.join(home, "bin", "cargo.exe")) then
-            cargo = path.join(home, "bin", "cargo.exe")
-        end
-        os.vrunv(cargo, {"build", "--release", "--offline", "--locked",
-            "--manifest-path", path.join(root, "rust", "memory", "Cargo.toml"),
-            "--target-dir", path.join(root, "build", "xmake", "rust-target"),
-            "--target", "x86_64-pc-windows-msvc"})
-    end)
+    set_kind("static")
+    set_basename("ggc_memory")
+    set_targetdir(path.join(GGC_OUT, "Core"))
+    add_files(path.join(GGC_ROOT, "Core/GameEngine/Source/Common/System/GgcMemory.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "Core/GameEngine/Include"))
+    add_includedirs(path.join(GGC_ROOT, "rust/memory/include"), {public = true})
+target_end()
+
+target("ggc_memory_test")
+    set_kind("binary")
+    set_basename("ggc_memory_test")
+    set_targetdir(path.join(GGC_OUT, "Core"))
+    add_files(path.join(GGC_ROOT, "Core/GameEngine/Source/Common/System/GgcMemoryTest.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "rust/memory/include"))
+    add_deps("ggc_memory")
 target_end()
 
 -- ---------------------------------------------------------------------------

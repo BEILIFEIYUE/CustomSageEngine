@@ -17,7 +17,7 @@ anything to do with DirectX, so:
 Names already starting with GFX (gfxtypes.h, generated) and the bare words DX8,
 D3D, D3D8, D3D9, D3DX are left alone.  Also renames the dx8*.cpp/.h files and the
 #includes that name them (FILES), and the class names in the memory pool table
-(rust/memory/src/table.rs), which must match the C++ class names.  Run it on upstream code before merging it.
+(Core/GameEngine/Include/Common/GgcPoolTable.inl), which must match the C++ class names.  Run it on upstream code before merging it.
 """
 import os
 import re
@@ -139,7 +139,7 @@ def main():
                 open(p, 'wb').write(new.encode(enc))
     print('%d file(s) %s' % (changed, 'would change' if check else 'changed'), file=sys.stderr)
     # The memory pool table names pooled classes by string.
-    table = 'rust/memory/src/table.rs'
+    table = 'Core/GameEngine/Include/Common/GgcPoolTable.inl'
     if os.path.exists(table):
         text, enc = read(table)
         new = re.sub(r'"(\w+)"', lambda m: '"%s"' % rename(m.group(1)), text)

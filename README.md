@@ -18,7 +18,7 @@ to bring the game to 64-bit Windows:
 - 64-bit build of the Zero Hour engine (`GeneralsMD`) and its libraries (`Core`),
   with every build artifact verified to be x64.
 - DirectX 8/9 replaced by a Vulkan backend behind the engine's Direct3D 8 interface.
-- Memory pool subsystem rewritten in Rust (`rust/memory`).
+- Memory pools are C++ (`GgcMemory.cpp`), one lock and one free list per pool. The earlier Rust sources are archived in `rust/memory/archive` and are not built.
 - Build system: xmake instead of CMake.
 - All in-line x86 assembly replaced with portable C++.
 - A vendored ATL/MFC x64 snapshot (including the MBCS libraries that VS 2022 no
@@ -31,7 +31,7 @@ played through FFmpeg). See the repository docs below for progress notes.
 
 ## Building
 
-Windows, Visual Studio 2022 (C++ workload), [xmake](https://xmake.io), Rust (rustup)
+Windows, Visual Studio 2022 (C++ workload), [xmake](https://xmake.io),
 and Python 3. Everything else is vendored in the repository except FFmpeg, which is
 downloaded once:
 

@@ -226,9 +226,10 @@ class DynamicMemoryAllocator;
 // TYPE DEFINES ///////////////////////////////////////////////////////////////
 
 /*
-	TheSuperHackers @refactor 2026-10-17 The memory pool subsystem is implemented in Rust
-	(rust/memory, crate ggc-memory; C interface in ggc_memory.h). The classes below are
-	thin, data-free views over the Rust objects, so the engine keeps its old API:
+	TheSuperHackers @refactor 2026-10-17 The memory pool subsystem lives behind ggc_memory.h.
+	As of the C++ pool, the implementation is GgcMemory.cpp (one lock and one free list
+	per pool). The classes below are thin, data-free views over those pools, so the
+	engine keeps its old API:
 
 	- A MemoryPool* is the Rust pool handle itself. MemoryPool objects are never
 	  constructed in C++; only pointers handed out by the factory exist.
@@ -414,7 +415,7 @@ public:
 		const GgcPool *pool = ggc_pool_create(poolName, allocationSize, initialAllocationCount, overflowAllocationCount);
 		if (pool == nullptr)
 		{
-			DEBUG_CRASH(("Initial size for pool %s not found -- add it to rust/memory/src/table.rs", poolName));
+			DEBUG_CRASH(("Initial size for pool %s not found -- add it to Common/GgcPoolTable.inl", poolName));
 			throw ERROR_OUT_OF_MEMORY;
 		}
 		return (MemoryPool *)pool;

@@ -28,8 +28,6 @@ XMAKE="$(find_tool xmake "/c/Program Files/xmake/xmake.exe" "${LOCALAPPDATA:-}/x
     echo "[build] ERROR: xmake not found. Install it with: winget install xmake" >&2; exit 1; }
 PYTHON="$(find_tool python "${LOCALAPPDATA:-}/Programs/Python/Python315/python.exe" || find_tool python3 || find_tool py)" || {
     echo "[build] ERROR: python not found (needed by verify-pe.py)." >&2; exit 1; }
-# cargo (Rust memory library) from the default rustup location.
-[ -d "${USERPROFILE:-}/.cargo/bin" ] && export PATH="$(cygpath -u "$USERPROFILE" 2>/dev/null || echo "$USERPROFILE")/.cargo/bin:$PATH"
 
 echo "=============================================================="
 echo " OpenCNC (Zero Hour x64) - xmake build"

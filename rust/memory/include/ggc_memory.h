@@ -17,7 +17,8 @@
 */
 
 /*
-	C interface of the Rust memory pool library (rust/memory, crate ggc-memory).
+	C interface of the memory pool library (Core/GameEngine/Source/Common/System/GgcMemory.cpp).
+	The previous Rust implementation is archived under rust/memory/archive and is not built.
 
 	- All functions are thread safe and may be called before main().
 	- The library initialises itself on first use: it builds the pool size table,
