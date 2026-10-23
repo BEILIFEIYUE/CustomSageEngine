@@ -89,6 +89,9 @@ Bool same(const ThingTemplate *a, const ThingTemplate *b);
 Real worthOf(const Object *o);
 /// (R8.7) an ore mine (a supply source that is not a tech building: an oil derrick)
 Bool isOreNode(const Object *o);
+/// (R8.9) what is left in an ore mine (its trips times what a trip brings; an empty one brings a little still, without
+/// end: 0); a large number for one that is not a Red Alert 3 ore mine
+Int oreLeft(const Object *node);
 /// it is carrying out a special power (a nanocore on its way to unpack, unpacking)
 Bool usingPower(const Object *o);
 /// (R8.8) what a building packs into (a construction yard: its MCV), and the power that does it
@@ -204,8 +207,11 @@ private:
 	/// (R8.7) its bases: what builds its buildings (its construction yards first, then its outposts, cranes), the oldest
 	/// first; held for the frame
 	const std::vector<Object *> &bases() const;
-	/// (R8.7) the ore mines near its bases (or near that one) that no one has a refinery at, the nearest to it first
+	/// (R8.7) the ore mines near its bases (or near that one) that no one has a refinery at (R8.9: not empty), the nearest
+	/// to it first
 	void openNodes( std::vector<const Object *> &out, const Object *base, const Object *exceptEgg ) const;
+	/// (R8.9) the ore mine a refinery is at (its nearest, as near as one is put for it); nullptr: none
+	const Object *nodeOf( const Object *refinery ) const;
 	Real aiSeconds() const;
 
 	// the units (RA3AIUnits.cpp, R8.4)

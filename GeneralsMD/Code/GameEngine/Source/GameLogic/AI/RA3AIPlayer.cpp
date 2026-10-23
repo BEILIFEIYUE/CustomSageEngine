@@ -438,16 +438,8 @@ void RA3AIPlayer::start()
 		    RA3AI::difficultyName(m_level), m_opening >= 0 ? p.openings[m_opening].name : "none",
 		    static_cast<Int>(p.openings.size()), p.resourceMultiplier, static_cast<Int>(p.budgetStates.size()),
 		    static_cast<Int>(p.buildStates.size()), static_cast<Int>(p.strategicStates.size()));
-		// (an island map or not: its side's soldiers' way to an enemy, for the eye; not held, so it changes nothing)
-		static const char *const SOLDIERS[] = {"AlliedAntiInfantryInfantry", "SovietAntiInfantryInfantry", "JapanAntiInfantryInfantry"};
-		for (const char *name : SOLDIERS)
-			if (strncmp(name, m_player->getSide().str(), 5) == 0)
-				if (const ThingTemplate *soldier = TheThingFactory->findTemplate(name))
-				{
-					say("%s: a way on land to an enemy (%s): %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
-					    name, findPath(soldier) ? "yes" : "no");
-					break;
-				}
+		// (R8.9: whether there is a way on land to an enemy is no longer looked at here: the report must not change what the
+		// game does, and the pathfinder's look at it did (the CRCs of a game with reports were not those of one without))
 	}
 }
 

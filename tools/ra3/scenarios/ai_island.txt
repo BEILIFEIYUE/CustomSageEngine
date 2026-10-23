@@ -1,0 +1,10 @@
+# Red Alert 3's skirmish AI's acceptance (R8.9): on an island map (map_mp_2_feasel7: no way on land between the start
+# positions), a Japanese (hard) against an Allied computer (brutal), the local player watching, twenty minutes: they
+# build navies, cross by transport and by air. Without graphics: -headless -noFPSLimit; RA3_AI_REPORT=<seconds>.
+
+players: 2
+observe: on
+ai: hard
+ai p3: brutal
+faction: Japan Allies
+36000: quit

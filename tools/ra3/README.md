@@ -27,6 +27,13 @@
   - R8.8 起报告里还有：买协议（`buys the protocol X`）、用技能（`uses X (PLAYER_...) at x y, worth n`）、紧急情况（`emergency: no construction yard`、`no income`，结束时 `: over`；`its construction yard in danger (...): packs it up`；`no construction yard: makes X at Y`；`X to unpack at`；`X under attack: n idle units go there`）、红色警报（`red alert (...)`）。`RA3_AI_POWERS=1` 另外报告躲开技能的单位（`gets out of the way of a power at`）和维修。
   - `scenarios/aipowers.txt`（R8.8）：本地玩家（盟军，不动）对苏联困难电脑：电脑买协议，用真空内爆弹打 16 辆挤在一起的守护者，躲开本地玩家的时间炸弹。
   - `scenarios/aiemergency.txt`（R8.8）：电脑的建造场打到 60% 后收起，基地车在别处展开；建造场炸掉后造新的基地车。
+  - R8.9 的验收场景（都是本地玩家观战、无界面）：
+    - `scenarios/ai6v6.txt`：12 个电脑 6v6（每队三个困难、三个凶残），`map_mp_12_feasel1`，54000 帧（30 分钟）。它的录像 `ocn_ra3_ai12.rep` 是红警 3 的 CRC 基线（录制时的输出存在设备的 `~/tools/crc_base_ra3ai12.out`，`crccheck.sh ra3` 回放比较）。
+    - `scenarios/ai1v1_allies_soviet.txt`、`ai1v1_allies_japan.txt`、`ai1v1_soviet_japan.txt`：`map_mp_2_feasel1` 上困难对凶残，30 分钟。
+    - `scenarios/ai_island.txt`：岛屿图 `map_mp_2_feasel7`，帝国对盟军，20 分钟。
+    - `scenarios/ai3v3.txt`：`map_mp_6_feasel2`，3v3，20 分钟。
+  - 报告（`RA3_AI_REPORT`）只读，不改变逻辑：开着和不开的游戏 CRC 相同（R8.9 起）。
+- `replaycheck.sh` 放长录像（R8.9）：`REPLAYCHECK_TIMEOUT=<秒>` 是游戏的时限（默认 160）；等 `REPLAYCHECK_WAIT` 秒（默认 175）还没放完时打印 "(still running)"，作业继续，再用同一条命令加 `REPLAYCHECK_RESUME=1` 等它并比较。
   - `scenarios/ai12.txt`：`map_mp_12_feasel1` 上 12 个困难电脑，阵营轮流，本地玩家观战；R8.4 起是 6v6（出生点 1–3、7–9 一队，4–6、10–12 一队）。无界面运行：`-headless -noFPSLimit -ra3skirmish map_mp_12_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/ai12.txt`。
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
   - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。

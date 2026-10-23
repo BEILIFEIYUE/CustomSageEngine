@@ -1,0 +1,20 @@
+# Red Alert 3's skirmish AI's acceptance (R8.9): twelve computers six against six on map_mp_12_feasel1 (the game's data
+# with twelve start positions: tools/maps/add_start_positions.py, in the user data's data\maps), the local player
+# watching, thirty minutes. Four of each side; each team an Allied, a Soviet and a Japanese computer hard (start
+# positions 1-3, 4-6) and one of each brutal (7-9, 10-12); each one of its side's personalities at random.
+# Run twice without graphics (-headless -noFPSLimit): the same CRCs. Its replay, played back, has them too: it is Red
+# Alert 3's CRC baseline (ocn_ra3_ai12.rep in the user data's Replays, like ocn_6v6_base.rep for Generals).
+# RA3_AI_REPORT=<seconds>: what each computer is doing; RA3_AI_PROFILE=1: the time the AIs take.
+
+players: 12
+observe: on
+ai: hard
+ai p8: brutal
+ai p9: brutal
+ai p10: brutal
+ai p11: brutal
+ai p12: brutal
+ai p13: brutal
+faction: Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan
+teams: 1 1 1 2 2 2 1 1 1 2 2 2
+54000: quit

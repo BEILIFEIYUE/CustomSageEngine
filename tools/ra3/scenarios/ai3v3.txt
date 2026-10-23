@@ -1,0 +1,10 @@
+# Red Alert 3's skirmish AI's acceptance (R8.9): three against three on map_mp_6_feasel2 (the game's data), one of
+# each side on each team (hard), the local player watching, twenty minutes. Without graphics: -headless -noFPSLimit;
+# RA3_AI_REPORT=<seconds>.
+
+players: 6
+observe: on
+ai: hard
+faction: Allies Soviet Japan Allies Soviet Japan
+teams: 1 1 1 2 2 2
+36000: quit

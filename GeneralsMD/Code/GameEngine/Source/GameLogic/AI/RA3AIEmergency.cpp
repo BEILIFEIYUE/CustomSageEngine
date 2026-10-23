@@ -37,6 +37,8 @@
 //   EmergencyManagerHandleNoPowerAtDifficulty is set for none of the game's personalities: not done.
 //   And (RepairBuildingsAtDifficulty) its buildings below REPAIR_BELOW of their health are repaired (their repair switch),
 //   not while it has no income.
+//   (R8.9: CleanupRefineries) Its refineries at empty ore mines are sold (every CLEANUP_FRAMES); no refinery is built at
+//   one (RA3AIBase.cpp: openNodes), no expansion goes to one with less than ResourceNodeValueRemainingForExpansion left.
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -86,6 +88,7 @@ const UnsignedInt DEFEND_FRAMES = LOGICFRAMES_PER_SECOND * 5;		///< idle units a
 const Real SAFE_RADIUS = 800.0f;		///< an MCV unpacks where no enemy that can attack is this near
 const Real ATTACKER_RADIUS = 500.0f;	///< a building under attack: an enemy that can attack this near it
 const Real REPAIR_BELOW = 0.9f;			///< a building of its below this much of its health is repaired
+const UnsignedInt CLEANUP_FRAMES = LOGICFRAMES_PER_SECOND * 10;	///< (R8.9) how often its refineries at empty ore mines are looked for
 
 const char *nameOf(const Player *p)
 {
@@ -491,6 +494,28 @@ void RA3AIPlayer::updateEmergencies()
 			}
 			if (sent && reportFrames())
 				say("%s: %s under attack: %d idle units go there", nameOf(m_player), attacked->getTemplate()->getName().str(), sent);
+		}
+	}
+
+	// (R8.9: CleanupRefineries) its refineries at empty ore mines sold (another refinery is not built there: openNodes)
+	if (p.view.boolean("CleanupRefineries") && now % CLEANUP_FRAMES < EMERGENCY_FRAMES)
+	{
+		for (const Seen &s : m_seen)
+		{
+			Object *o = s.obj;
+			if (s.relation != 8 || !o->isKindOf(KINDOF_CASH_GENERATOR) || !o->isKindOf(KINDOF_STRUCTURE) ||
+			    o->isKindOf(KINDOF_TECH_BUILDING) || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->testStatus(OBJECT_STATUS_SOLD))
+				continue;
+			const Object *node = nodeOf(o);
+			if (!node || RA3AI::oreLeft(node) > 0)
+				continue;
+			RA3StructureSellUpdate *su = RA3StructureSellUpdate::of(o);
+			if (su && !su->isSelling() && TheBuildAssistant)
+			{
+				TheBuildAssistant->sellObject(o);
+				if (reportFrames())
+					say("%s: sells %s (its ore mine is empty)", nameOf(m_player), o->getTemplate()->getName().str());
+			}
 		}
 	}
 

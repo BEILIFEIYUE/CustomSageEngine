@@ -24,7 +24,8 @@
 //     most MaxTargets of them at once; a targetless one (or one without target heuristics) one, at home.
 //   - Every second: the operations whose state turned off (EndIfStateTurnsOff) end; those whose target is gone go on
 //     against another (EndBehavior RAMPAGE, PICK_NEW_TARGET) or end (DISBAND; RETURN_HOME_AND_DISBAND: its units sent
-//     home first); new ones begin.
+//     home first); new ones begin. (R8.9) A RAMPAGE attack goes on at the enemy nearest its units first (within
+//     RAMPAGE_RADIUS, a building or one that can attack, that one of them can attack); none: by its heuristics.
 //   - The teams recruit (AITeamTemplate): its units that the template takes (IncludeKindOf, ExcludeKindOf, its
 //     ObjectFilter, the kinds of movement it allows, RequireCanAttackTarget), free or from a team of a lower priority
 //     that releases them (ReleaseType: RELEASE_TO_PRIORITY to a higher one, ALWAYS_RELEASE to any, NEVER_RELEASE
@@ -100,6 +101,7 @@ const Real ARRIVED = 250.0f;				///< an attack is at its target this near (and t
 const Real THREAT_RANGE = 800.0f;			///< the enemies a team's strength is held against: this near the target
 const UnsignedInt BOARD_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< (R8.6) the passengers get in for at most this long
 const UnsignedInt CARRY_FRAMES = LOGICFRAMES_PER_SECOND * 150;	///< (R8.6) the transports let them out by this time at the latest
+const Real RAMPAGE_RADIUS = 800.0f;			///< (R8.9) a rampage goes on at the enemy this near its units
 
 /// how a unit moves (AITeamTemplate's AllowedLocomotorTypes): in the air, on land and water, on the water, on land
 Int movesOf(const Object *o)
@@ -318,6 +320,7 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 	auto searchSpecial = [&](std::vector<Found> &found)
 	{
 		const Real nodeRadius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f);
+		const Int valueLeft = m_personality->view.integer("ResourceNodeValueRemainingForExpansion", 3000);
 		std::vector<Coord3D> ours;		// (its and its allies' structures)
 		if (kind == RA3AI::T_EXPANSION)
 			for (const Seen &s : m_seen)
@@ -352,7 +355,8 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 				{
 					// an ore mine no one has a refinery at (nor a nanocore on its way to), no building of its or its
 					// allies near (ResourceNodeSearchRadius: a base's, an outpost's, being built too)
-					if (!RA3AI::isOreNode(o) || nodeTaken(o, nullptr))
+					// (R8.9) with ResourceNodeValueRemainingForExpansion of ore left at least
+					if (!RA3AI::isOreNode(o) || nodeTaken(o, nullptr) || RA3AI::oreLeft(o) < valueLeft)
 						continue;
 					Bool byBase = FALSE;
 					for (size_t k = 0; k < ours.size() && !byBase; ++k)
@@ -712,6 +716,45 @@ void RA3AIPlayer::updateStrategy()
 		}
 		return nullptr;
 	};
+	// (R8.9) a rampage's next target: the enemy (a building, not a wall; or one that can attack) nearest the middle of its
+	// units, within RAMPAGE_RADIUS, that one of them can attack
+	auto rampageTarget = [&](const Operation &op) -> Object *
+	{
+		std::vector<Object *> units;
+		Coord3D mid = {0.0f, 0.0f, 0.0f};
+		for (const Team &t : op.teams)
+			for (ObjectID id : t.members)
+				if (Object *o = TheGameLogic->findObjectByID(id))
+					if (!o->isEffectivelyDead())
+					{
+						units.push_back(o);
+						mid.x += o->getPosition()->x;
+						mid.y += o->getPosition()->y;
+					}
+		if (units.empty())
+			return nullptr;
+		mid.x /= static_cast<Real>(units.size());
+		mid.y /= static_cast<Real>(units.size());
+		std::vector<std::pair<Real, Object *>> around;
+		for (const Seen *f : m_foes)
+		{
+			Object *e = f->obj;
+			if (e->isEffectivelyDead() || !e->isKindOf(KINDOF_SELECTABLE) || RA3WallPiece::of(e) ||
+			    (!e->isKindOf(KINDOF_STRUCTURE) && !e->isKindOf(KINDOF_CAN_ATTACK)))
+				continue;
+			const Real d2 = distance2(*e->getPosition(), mid);
+			if (d2 <= RAMPAGE_RADIUS * RAMPAGE_RADIUS)
+				around.push_back({d2, e});
+		}
+		std::stable_sort(around.begin(), around.end(), [](const std::pair<Real, Object *> &a, const std::pair<Real, Object *> &b) {
+			return a.first != b.first ? a.first < b.first : a.second->getID() < b.second->getID();
+		});
+		for (size_t k = 0; k < around.size() && k < 12; ++k)
+			for (Object *u : units)
+				if (u->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, around[k].second, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
+					return around[k].second;
+		return nullptr;
+	};
 	for (size_t i = m_ops.size(); i-- > 0;)
 	{
 		Operation &op = m_ops[i];
@@ -782,7 +825,12 @@ void RA3AIPlayer::updateStrategy()
 		if (tac.end == RA3AI::TE_RAMPAGE || tac.end == RA3AI::TE_PICK_NEW_TARGET)
 		{
 			op.target = INVALID_ID;
-			if (Object *next = newTarget(op.state))
+			// (R8.9) a rampage: an attack that has destroyed its target goes on at the enemy nearest round there; else (as
+			// PICK_NEW_TARGET) a new target by its target heuristics
+			Object *next = tac.end == RA3AI::TE_RAMPAGE && op.started && isAttack(tac.kind) ? rampageTarget(op) : nullptr;
+			if (!next)
+				next = newTarget(op.state);
+			if (next)
 			{
 				op.target = next->getID();
 				op.at = *next->getPosition();

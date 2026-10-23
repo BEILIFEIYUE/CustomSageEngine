@@ -8,20 +8,34 @@
 # Output: build/replaycheck/{out,err}.txt; prints "CRC SAME" when every CRC of the replay is the recorded one, in the
 # same order, and the replay's own check ("crc frame N game X replay Y") found no difference. (The game's last CRC may
 # not be in the replay: left on a checkpoint's frame, the recording stops before it is written.)
+# (R8.9) A long replay (the thirty minutes of ocn_ra3_ai12.rep): REPLAYCHECK_TIMEOUT=<seconds> for the game (default 160);
+# when it has not finished within the wait (REPLAYCHECK_WAIT, default 175 seconds) the job goes on: "(still running)",
+# and the same command with REPLAYCHECK_RESUME=1 waits for it again (it does not start it again) and compares.
 REP="$1"
 REC="$2"
 MODE="-headless"
 [ -n "$REPLAYCHECK_WINDOWED" ] && MODE="-win -xres 1024 -yres 576"
 JOB=$HOME/tools/replaycheck_job.sh
+B=$HOME/mnt/GeneralsGameCode/build
+if [ -z "$REPLAYCHECK_RESUME" ]; then
 cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
 EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
 OUT="\$REPO/build/replaycheck"; rm -rf "\$OUT"; mkdir -p "\$OUT"
-MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 160 "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
+MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 ${REPLAYCHECK_TIMEOUT:-160} "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
   -quickstart -nologo -noshellmap $MODE -ra3game C:/personal/56134 -ra3lang english -replay '$REP' > "\$OUT/out.txt" 2> "\$OUT/err.txt"
 echo "exit \$?" > "\$OUT/exit.txt"
 EOS
-$HOME/runwin.sh $JOB 175 > /dev/null
+$HOME/runwin.sh $JOB ${REPLAYCHECK_WAIT:-175} > /dev/null
+else
+  # (as runwin.sh does once its job is done)
+  for i in $(seq 1 ${REPLAYCHECK_WAIT:-175}); do [ -f $B/claude-build.done ] && break; sleep 1; done
+  [ -f $B/claude-build.done ] && { cp $B/claude-cmd.sh.orig $B/claude-cmd.sh; echo rungame > $B/claude-mode.txt; }
+fi
+if [ ! -f $B/claude-build.done ]; then
+  echo "(still running)"
+  exit 0
+fi
 D=$HOME/mnt/GeneralsGameCode/build/replaycheck
 cat $D/exit.txt 2>/dev/null
 played=$(grep -a "^crc frame" $D/out.txt | tr -d '\r')

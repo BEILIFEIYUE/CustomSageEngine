@@ -1,0 +1,10 @@
+# Red Alert 3's skirmish AI's acceptance (R8.9): one against one, Allies (hard) against Soviet (brutal), on map_mp_2_feasel1
+# (the game's data), the local player watching, thirty minutes (or till one of them is defeated: then the other plays
+# on alone). Without graphics: -headless -noFPSLimit; RA3_AI_REPORT=<seconds>: what each computer is doing.
+
+players: 2
+observe: on
+ai: hard
+ai p3: brutal
+faction: Allies Soviet
+54000: quit

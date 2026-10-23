@@ -60,6 +60,7 @@
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -177,6 +178,21 @@ Bool isOreNode(const Object *o)
 	return o->isKindOf(KINDOF_SUPPLY_SOURCE) && !o->isKindOf(KINDOF_TECH_BUILDING);
 }
 
+Int oreLeft(const Object *node)
+{
+	// (the live module's trips; what a trip brings: its template's module data)
+	const SupplyWarehouseDockUpdate *sw = nullptr;
+	for (BehaviorModule **m = node->getBehaviorModules(); *m && !sw; ++m)
+		sw = dynamic_cast<const SupplyWarehouseDockUpdate *>(*m);
+	if (!sw)
+		return 0x7FFFFFFF;
+	const ModuleInfo &mi = node->getTemplate()->getBehaviorModuleInfo();
+	for (Int i = 0; i < mi.getCount(); ++i)
+		if (const SupplyWarehouseDockUpdateModuleData *d = dynamic_cast<const SupplyWarehouseDockUpdateModuleData *>(mi.getNthData(i)))
+			return d->m_ra3DeliveryAmount > 0 ? sw->getBoxesStored() * d->m_ra3DeliveryAmount : 0x7FFFFFFF;
+	return 0x7FFFFFFF;
+}
+
 Bool same(const ThingTemplate *a, const ThingTemplate *b)
 {
 	return a && b && (a == b || a->isEquivalentTo(b) || b->isEquivalentTo(a));
@@ -268,7 +284,8 @@ void RA3AIPlayer::openNodes( std::vector<const Object *> &out, const Object *bas
 		else
 			for (size_t k = 0; k < all.size() && !close; ++k)
 				close = distance2(*n->getPosition(), *all[k]->getPosition()) <= radius * radius;
-		if (close && !nodeTaken(n, exceptEgg))
+		// (R8.9) not an empty one (it brings a little still: not worth a refinery)
+		if (close && !nodeTaken(n, exceptEgg) && RA3AI::oreLeft(n) > 0)
 			out.push_back(n);
 	}
 	std::sort(out.begin(), out.end(), [&from](const Object *a, const Object *b) {
@@ -844,6 +861,31 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 		}
 	}
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+const Object *RA3AIPlayer::nodeOf( const Object *refinery ) const
+{
+	// (as nodeTaken: the nearest ore mine, within reach)
+	const RA3AI::Personality &p = *m_personality;
+	const Real slack = std::max(p.view.real("RefineryPlacementStartDistanceDelta"), 0.0f) +
+	                   p.view.integer("RefineryPlacementNumberOfIncreaseTicksBeforeGivingUp", 3) *
+	                   p.view.real("RefineryPlacementIncreaseTickAmount", 60.0f) + 60.0f;
+	const Object *best = nullptr;
+	Real bestD = 0.0f;
+	for (const Object *n : m_nodes)
+	{
+		const Real d = distance2(*refinery->getPosition(), *n->getPosition());
+		if (!best || d < bestD)
+		{
+			best = n;
+			bestD = d;
+		}
+	}
+	if (!best)
+		return nullptr;
+	const Real reach = radiusOf(best) + radiusOf(refinery) + slack;
+	return bestD <= reach * reach ? best : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
