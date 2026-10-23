@@ -4,7 +4,8 @@
 -- feg_m_main's screen transition), the next one is shown and fades in. The screens, by name: "main" (the main menu,
 -- shell/mainmenu.lua), "skirmish" (the skirmish's setup, shell/skirmish.lua), "options" (shell/options.lua),
 -- "postgame" (after a game, shell/postgame.lua), "loading" (R7.7: a game being loaded, shell/loading.lua), "saveload"
--- (R7.8: the replays, shell/saveload.lua). A screen whose script is not there yet cannot be gone to.
+-- (R7.8: the replays, shell/saveload.lua), "lanlobby" and "lansetup" (R9.2: the network games' lobby and a game's setup,
+-- shell/lanlobby.lua, shell/lansetup.lua). A screen whose script is not there yet cannot be gone to.
 -- shell.start() shows the main menu at once; shell.stop() hides what is shown (a game starts); shell.current() -> its
 -- name; shell.has(name) -> whether it can be gone to; shell.busy() -> whether a transition is going on.
 -- shell.title(screen): the screen's title bar (ScreenTitleBarSymbol) shows the title its construct event names (m_title,
@@ -21,6 +22,8 @@ local SCREENS = {
   postgame = { screen = "fem_m_postgameroundup", module = "shell.postgame" },
   loading = { screen = "fem_m_load", module = "shell.loading" },
   saveload = { screen = "feg_m_saveloadmenu", module = "shell.saveload" },
+  lanlobby = { screen = "fem_m_lanlobby", module = "shell.lanlobby" },
+  lansetup = { screen = "fem_m_langamesetup", module = "shell.lansetup" },
 }
 local FADE_STEP, FADE_EVERY = 0.25, 30
 

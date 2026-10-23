@@ -1050,10 +1050,33 @@ void RA3AptPlayer::drawGameImage(RA3AptCanvas &canvas, const std::string &name, 
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (R9.2) a screen's stage: its movie's size, but the front end's few screens made 1280 x 720 (the network lobby, the
+/// credits, the old main menu, the battlecast's) are laid out as all its others, on 1365 x 768 (their title bar, panels
+/// and lower button bar where the others have them: as 1280 x 720, the lobby's buttons were cut off at the bottom)
+static void stageSize(const std::string &file, const Sage::Apt::Screen *screen, float &w, float &h)
+{
+	w = screen && screen->movie.width ? static_cast<float>(screen->movie.width) : 1024.0f;
+	h = screen && screen->movie.height ? static_cast<float>(screen->movie.height) : 768.0f;
+	if (w == 1280.0f && h == 720.0f)
+	{
+		std::string name = file;
+		for (char &c : name)
+			c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+		const size_t slash = name.find_last_of("\\/");
+		if (slash != std::string::npos)
+			name = name.substr(slash + 1);
+		if (name.compare(0, 4, "fem_") == 0 || name.compare(0, 4, "feg_") == 0)
+		{
+			w = 1365.0f;
+			h = 768.0f;
+		}
+	}
+}
+
 Matrix RA3AptPlayer::stageMatrix(const Shown &s) const
 {
-	const float stageW = s.screen->movie.width ? static_cast<float>(s.screen->movie.width) : 1024.0f;
-	const float stageH = s.screen->movie.height ? static_cast<float>(s.screen->movie.height) : 768.0f;
+	float stageW, stageH;
+	stageSize(s.file, s.screen, stageW, stageH);
 	const float scale = m_width / stageW < m_height / stageH ? m_width / stageW : m_height / stageH;
 	Matrix m;
 	m.m00 = m.m11 = scale;
@@ -1068,7 +1091,8 @@ Matrix RA3AptPlayer::stageMatrix(const Shown &s) const
 void RA3AptPlayer::setPerspective(const Shown &s)
 {
 	// as Flash's: the stage's width seen at 55 degrees, from its middle (the window's: the stage is centred in it)
-	const float stageW = s.screen && s.screen->movie.width ? static_cast<float>(s.screen->movie.width) : 1024.0f;
+	float stageW, stageH;
+	stageSize(s.file, s.screen, stageW, stageH);
 	m_focal = stageW * 0.5f / tanf(FIELD_OF_VIEW * 0.5f * 3.14159265f / 180.0f) * stageMatrix(s).m00;
 }
 

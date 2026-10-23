@@ -9,10 +9,10 @@
 -- credits (creditMC), the ComLink's prompt, the new profile's prompt, the button guard.
 -- The menu: TUTORIAL; CAMPAIGN (New, Load, Continue, Chapters); VERSUS (Skirmish, Online, Network); PROFILES (Manage,
 -- Stats, Transmission Log, Replay Theater); OPTIONS (Settings, Credits); EXIT. Here VERSUS > Skirmish goes to the
--- skirmish's setup (shell.go("skirmish")), OPTIONS > Settings to the options (shell.go("options")), PROFILES > Replay
--- Theater (R7.8) to the replays on file (shell.go("saveload", { mode = "load" })) and EXIT ends the game (as the
--- original: no question); the campaign, the tutorial, online and network games, profiles and credits are
--- not there (their items disabled). The wall's bombs and airships move (shell/wall.lua); the music is MenuTrack
+-- skirmish's setup (shell.go("skirmish")), VERSUS > Network (R9.2) to the network games' lobby (shell.go("lanlobby")),
+-- OPTIONS > Settings to the options (shell.go("options")), PROFILES > Replay Theater (R7.8) to the replays on file
+-- (shell.go("saveload", { mode = "load" })) and EXIT ends the game (as the original: no question); the campaign, the
+-- tutorial, online games, profiles and credits are not there (their items disabled). The wall's bombs and airships move (shell/wall.lua); the music is MenuTrack
 -- (game.music: the next of its four tracks each time it starts, nothing new while it plays).
 --
 -- For scripts (tests): mainmenu.menu() -> the accordion (cafe/accordion.lua); mainmenu.HEADINGS.
@@ -33,7 +33,7 @@ local ROOM = {
 }
 local HIDDEN = { "newLoadContinueMenuUI", "creditMC", "comLinkPrompt", "newProfileMC", "buttonGuard" }
 
-local SKIRMISH, SETTINGS, REPLAYS = { 3, 1 }, { 5, 1 }, { 4, 4 }
+local SKIRMISH, NETWORK, SETTINGS, REPLAYS = { 3, 1 }, { 3, 3 }, { 5, 1 }, { 4, 4 }
 mainmenu.HEADINGS = {
   { label = "$Tutorial_MenuButton" },
   { label = "$Campaign_MenuButton", items = {
@@ -59,6 +59,8 @@ local function clicked(heading, item)
     ui.quit()
   elseif heading == SKIRMISH[1] and item == SKIRMISH[2] then
     shell.go("skirmish")
+  elseif heading == NETWORK[1] and item == NETWORK[2] then
+    shell.go("lanlobby")
   elseif heading == SETTINGS[1] and item == SETTINGS[2] then
     shell.go("options")
   elseif heading == REPLAYS[1] and item == REPLAYS[2] then
@@ -85,6 +87,7 @@ function mainmenu.onShow(screen)
   -- (what is not there yet: disabled)
   local shell = require("shell.shell")
   mainmenu.HEADINGS[SKIRMISH[1]].items[SKIRMISH[2]].enabled = shell.has("skirmish")
+  mainmenu.HEADINGS[NETWORK[1]].items[NETWORK[2]].enabled = shell.has("lanlobby")
   mainmenu.HEADINGS[SETTINGS[1]].items[SETTINGS[2]].enabled = shell.has("options")
   mainmenu.HEADINGS[REPLAYS[1]].items[REPLAYS[2]].enabled = shell.has("saveload")
   local holder = screen:child("mainMenuUI")

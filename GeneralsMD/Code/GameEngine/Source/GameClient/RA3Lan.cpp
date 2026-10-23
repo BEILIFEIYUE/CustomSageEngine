@@ -166,6 +166,9 @@ public:
 	virtual void lanChat(const UnicodeString &player, UnsignedInt ip, const UnicodeString &message,
 		LANAPIInterface::ChatType type) override
 	{
+		// (Zero Hour's texts the game says that Red Alert 3's string table does not have: the front end says its own)
+		if (type == LANAPIInterface::LANCHAT_SYSTEM && message.startsWith(L"MISSING:"))
+			return;
 		RA3Lan::Event e;
 		e.kind = "chat";
 		e.player = utf8(player);
@@ -340,8 +343,9 @@ void setUpHostedGame()
 	game->setStartingCash(cash);
 	game->setSuperweaponRestriction(0);
 	TheMapCache->updateCache();
+	// (the last game's map, else the skirmish's first: Cabana Republic)
 	AsciiString file;
-	if (g_lastMap.isEmpty() || !findMap(g_lastMap.str(), file))
+	if ((g_lastMap.isEmpty() || !findMap(g_lastMap.str(), file)) && !findMap("map_mp_2_feasel1", file))
 		findMap("2", file);
 	if (file.isNotEmpty())
 		applyMap(game, file);

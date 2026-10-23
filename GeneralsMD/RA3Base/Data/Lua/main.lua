@@ -59,7 +59,12 @@ local function check()
       return
     end
     if not (record and record.over and shell.has("postgame") and shell.start("postgame")) then
-      shell.start("main")
+      -- (R9.2) after a network game: its lobby again
+      if game.lan.isOpen() and shell.has("lanlobby") then
+        shell.start("lanlobby")
+      else
+        shell.start("main")
+      end
     end
   end
 end

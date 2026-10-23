@@ -112,6 +112,22 @@
 //                        power, upgrade, object, toggle, buttons = { button, ... } (a toggle: one for each state),
 //                        image, ready (0..1), readyIn (frames), usable, state (a toggle's: 1, 2, ...) }, ... }
 //                        an object's own commands (its Red Alert 3 command set) (R7.6)
+// The local network (R9.2; GameClient/RA3Lan.h: Zero Hour's LAN protocol; true, or false and why):
+//   game.lan.open() (into the lobby)  game.lan.close()  game.lan.isOpen()  game.lan.name()  game.lan.setName(name)
+//   game.lan.players() -> { { name, ip }, ... }  (the lobby's)
+//   game.lan.games() -> { { name (its host's), map (file), ip, players, open, inProgress }, ... }
+//   game.lan.host()  game.lan.join(index (of games()))  game.lan.chat(text)  game.lan.leave()
+//   game.lan.setup() -> nil (not in a game's setup), or { name, map, money, host (we are its host), localSlot, starting
+//                    (the host's countdown runs), slots = { { state ("open", "closed", "player", "easy" .. "brutal"), name,
+//                    personality, faction, color, team, position (as startSkirmish's: -1 random / none), local, accepted,
+//                    hasMap, ip }, ... (16) } }
+//   the host's: game.lan.setMap(map)  game.lan.setMoney(n)  game.lan.setSlot(slot, state [, personality])
+//               game.lan.setSlotOptions(slot, { faction, color, team, position })  (its own, a computer's; missing:
+//               unchanged)  game.lan.start()  game.lan.setSeed(n) (tests)
+//   the others': game.lan.setMine{ faction, color, team, position } (asked of the host)  game.lan.accept()
+//   game.lan.events() -> { { kind ("lobby", "created", "joined", "joinFailed", "changed", "left", "hostLeft", "chat",
+//                    "timer", "start", "error"), player, text, chatType ("normal", "emote", "system"), seconds }, ... }
+//                    what happened since the last call
 // Commands (true if posted, else false and why):
 //   game.build(yard, name)  game.cancelBuild(yard, name)  game.place(yard, name, x, y [, angle])
 //   game.placeWall(yard, name, x1, y1, x2, y2)  game.hold(id, name, onHold)  game.produce(factory, name [, count])

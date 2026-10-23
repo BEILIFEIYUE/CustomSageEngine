@@ -17,8 +17,8 @@
 --   number ("tfPlayerNumber" on "mcPlayerColor", in the player's colour) and faction's flag ("mcPlayerFlag", a RenderImage:
 --   the faction's picture); "mcPlayerIcon" (an online player's picture) is not shown. The players' radio buttons only
 --   traced in the original: left out.
--- - MAIN MENU ("btnMainMenu"), CONTINUE ("btnNext": back to the skirmish's setup), SAVE ("btnSaveReplay", R7.8: the
---   last game's replay kept under a name, shell/saveload.lua).
+-- - MAIN MENU ("btnMainMenu"), CONTINUE ("btnNext": back to the skirmish's setup; R9.2: after a network game, its
+--   lobby), SAVE ("btnSaveReplay", R7.8: the last game's replay kept under a name, shell/saveload.lua).
 -- More than six players (R7.7: twelve): the table's player columns narrower, numbers over all of them (copies of the
 -- first circle), its lines between them (copies); the players in two grids side by side (the screen's export
 -- "mcPlayersGrid" again: four columns of three), scaled to fit; the graph's legend (Victory, Defeat, Superweapon) under
@@ -515,11 +515,16 @@ local function initButtons()
   local shell = require("shell.shell")
   local screen = s.screen
   s.buttons = {}
+  -- (R9.2) after a network game: CONTINUE back to its lobby; MAIN MENU leaves the lobby
+  local lan = game.lan.isOpen()
   s.buttons.mainMenu = button.make(screen:child("btnMainMenu"), "$MAIN_MENU", function()
+    if lan then
+      game.lan.close()
+    end
     shell.go("main")
   end)
   s.buttons.next = button.make(screen:child("btnNext"), "$NEXT", function()
-    shell.go("skirmish")
+    shell.go(lan and "lanlobby" or "skirmish")
   end)
   -- (R7.8) the last game's replay kept under a name
   s.buttons.save = button.make(screen:child("btnSaveReplay"), "$SAVE", function()

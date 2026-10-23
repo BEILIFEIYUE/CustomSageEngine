@@ -50,6 +50,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/RA3Lan.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -2089,6 +2090,278 @@ int cEvacuate(lua_State *L)
 
 #undef NEED_OBJECT
 
+// --- (R9.2) game.lan: the local network's lobby and a game's setup (GameClient/RA3Lan.h) -----------------------------
+
+int lanResult(lua_State *L, bool ok, const AsciiString &why)
+{
+	if (!ok)
+		return fail(L, why.str());
+	return posted(L);
+}
+
+std::string ipText(unsigned ip)
+{
+	char buf[32];
+	snprintf(buf, sizeof(buf), "%u.%u.%u.%u", (ip >> 24) & 0xff, (ip >> 16) & 0xff, (ip >> 8) & 0xff, ip & 0xff);
+	return buf;
+}
+
+int lOpen(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::open(why);
+	return lanResult(L, ok, why);
+}
+
+int lClose(lua_State *L)
+{
+	RA3Lan::close();
+	return posted(L);
+}
+
+int lIsOpen(lua_State *L)
+{
+	lua_pushboolean(L, RA3Lan::isOpen());
+	return 1;
+}
+
+int lName(lua_State *L)
+{
+	lua_pushstring(L, RA3Lan::localName().c_str());
+	return 1;
+}
+
+int lSetName(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::setName(luaL_checkstring(L, 1), why);
+	return lanResult(L, ok, why);
+}
+
+int lPlayers(lua_State *L)
+{
+	const std::vector<RA3Lan::Player> players = RA3Lan::lobbyPlayers();
+	lua_createtable(L, static_cast<int>(players.size()), 0);
+	for (size_t i = 0; i < players.size(); ++i)
+	{
+		lua_createtable(L, 0, 2);
+		setString(L, "name", players[i].name.c_str());
+		setString(L, "ip", ipText(players[i].ip).c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int lGames(lua_State *L)
+{
+	const std::vector<RA3Lan::Game> games = RA3Lan::games();
+	lua_createtable(L, static_cast<int>(games.size()), 0);
+	for (size_t i = 0; i < games.size(); ++i)
+	{
+		const RA3Lan::Game &g = games[i];
+		lua_createtable(L, 0, 6);
+		setString(L, "name", g.name.c_str());
+		setString(L, "map", g.map.c_str());
+		setString(L, "ip", ipText(g.ip).c_str());
+		setInteger(L, "players", g.players);
+		setInteger(L, "open", g.open);
+		setBool(L, "inProgress", g.inProgress);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int lHost(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::host(why);
+	return lanResult(L, ok, why);
+}
+
+int lJoin(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::join(static_cast<int>(luaL_checkinteger(L, 1)) - 1, why);
+	return lanResult(L, ok, why);
+}
+
+int lChat(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::chat(luaL_checkstring(L, 1), why);
+	return lanResult(L, ok, why);
+}
+
+int lSetup(lua_State *L)
+{
+	RA3Lan::Setup setup;
+	if (!RA3Lan::setup(setup))
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 7);
+	setString(L, "name", setup.name.c_str());
+	setString(L, "map", setup.map.c_str());
+	setInteger(L, "money", setup.money);
+	setBool(L, "host", setup.host);
+	setInteger(L, "localSlot", setup.localSlot + 1);
+	setBool(L, "starting", setup.starting);
+	lua_createtable(L, static_cast<int>(setup.slots.size()), 0);
+	for (size_t i = 0; i < setup.slots.size(); ++i)
+	{
+		const RA3Lan::Slot &sl = setup.slots[i];
+		lua_createtable(L, 0, 11);
+		setString(L, "state", sl.state.c_str());
+		setString(L, "name", sl.name.c_str());
+		setString(L, "personality", sl.personality.c_str());
+		setInteger(L, "faction", sl.faction);
+		setInteger(L, "color", sl.color);
+		setInteger(L, "team", sl.team);
+		setInteger(L, "position", sl.position);
+		setBool(L, "local", sl.local);
+		setBool(L, "accepted", sl.accepted);
+		setBool(L, "hasMap", sl.hasMap);
+		setString(L, "ip", ipText(sl.ip).c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "slots");
+	return 1;
+}
+
+int lLeave(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::leave(why);
+	return lanResult(L, ok, why);
+}
+
+int lSetMap(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::setMap(luaL_checkstring(L, 1), why);
+	return lanResult(L, ok, why);
+}
+
+int lSetMoney(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::setMoney(static_cast<unsigned>(luaL_checkinteger(L, 1)), why);
+	return lanResult(L, ok, why);
+}
+
+int lSetSlot(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::setSlot(static_cast<int>(luaL_checkinteger(L, 1)) - 1, luaL_checkstring(L, 2),
+		luaL_optstring(L, 3, ""), why);
+	return lanResult(L, ok, why);
+}
+
+/// a table's faction, color, team, position (-3: not there: unchanged)
+void slotOptionsArg(lua_State *L, int idx, int &faction, int &color, int &team, int &position)
+{
+	luaL_checktype(L, idx, LUA_TTABLE);
+	auto field = [&](const char *key) -> int
+	{
+		lua_getfield(L, idx, key);
+		const int v = lua_isinteger(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : -3;
+		lua_pop(L, 1);
+		return v;
+	};
+	faction = field("faction");
+	color = field("color");
+	team = field("team");
+	position = field("position");
+}
+
+int lSetSlotOptions(lua_State *L)
+{
+	int faction, color, team, position;
+	slotOptionsArg(L, 2, faction, color, team, position);
+	AsciiString why;
+	const bool ok = RA3Lan::setSlotOptions(static_cast<int>(luaL_checkinteger(L, 1)) - 1, faction, color, team,
+		position, why);
+	return lanResult(L, ok, why);
+}
+
+int lSetMine(lua_State *L)
+{
+	int faction, color, team, position;
+	slotOptionsArg(L, 1, faction, color, team, position);
+	AsciiString why;
+	const bool ok = RA3Lan::setMine(faction, color, team, position, why);
+	return lanResult(L, ok, why);
+}
+
+int lSetSeed(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::setSeed(static_cast<int>(luaL_checkinteger(L, 1)), why);
+	return lanResult(L, ok, why);
+}
+
+int lAccept(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::accept(why);
+	return lanResult(L, ok, why);
+}
+
+int lStart(lua_State *L)
+{
+	AsciiString why;
+	const bool ok = RA3Lan::start(why);
+	return lanResult(L, ok, why);
+}
+
+int lEvents(lua_State *L)
+{
+	const std::vector<RA3Lan::Event> events = RA3Lan::events();
+	lua_createtable(L, static_cast<int>(events.size()), 0);
+	for (size_t i = 0; i < events.size(); ++i)
+	{
+		const RA3Lan::Event &e = events[i];
+		lua_createtable(L, 0, 5);
+		setString(L, "kind", e.kind.c_str());
+		if (!e.player.empty())
+			setString(L, "player", e.player.c_str());
+		if (!e.text.empty())
+			setString(L, "text", e.text.c_str());
+		if (!e.chatType.empty())
+			setString(L, "chatType", e.chatType.c_str());
+		if (e.kind == "timer")
+			setInteger(L, "seconds", e.seconds);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+const luaL_Reg LAN_FUNCTIONS[] = {
+	{"open", lOpen},
+	{"close", lClose},
+	{"isOpen", lIsOpen},
+	{"name", lName},
+	{"setName", lSetName},
+	{"players", lPlayers},
+	{"games", lGames},
+	{"host", lHost},
+	{"join", lJoin},
+	{"chat", lChat},
+	{"setup", lSetup},
+	{"leave", lLeave},
+	{"setMap", lSetMap},
+	{"setMoney", lSetMoney},
+	{"setSlot", lSetSlot},
+	{"setSlotOptions", lSetSlotOptions},
+	{"setMine", lSetMine},
+	{"setSeed", lSetSeed},
+	{"accept", lAccept},
+	{"start", lStart},
+	{"events", lEvents},
+	{nullptr, nullptr},
+};
+
 const luaL_Reg GAME_FUNCTIONS[] = {
 	{"inGame", gInGame},
 	{"frame", gFrame},
@@ -2180,5 +2453,8 @@ void RA3GameAPI::open(lua_State *L)
 {
 	lua_newtable(L);
 	luaL_setfuncs(L, GAME_FUNCTIONS, 0);
+	lua_newtable(L);
+	luaL_setfuncs(L, LAN_FUNCTIONS, 0);
+	lua_setfield(L, -2, "lan");
 	lua_setglobal(L, "game");
 }

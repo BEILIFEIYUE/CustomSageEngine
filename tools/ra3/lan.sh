@@ -5,10 +5,12 @@
 # others have joined and accepted. Without graphics unless LAN_WINDOWED=1; muted; GGC_CRC_LOG=1. Each instance is
 # killed after <seconds>. Run on Windows through ~/runwin.sh; LAN_WAIT: how long to wait for it (default 172 s; for
 # longer runs ~/tools/longwait.sh, then "lan.sh report N").
-# Output: build/multirun/{out,err}<i>.txt; prints each instance's slot, its logic CRC checkpoints and whether they are
+# Output: build/multirun/{out,err}<i>.txt (and the pictures scripts take); prints each instance's slot, its logic CRC checkpoints and whether they are
 # those of the first instance.
 #   e.g. lan.sh 4 map_mp_12_feasel1 330 "-lanTestAI 4" "-skirmishTeams 2 -testQuitAtFrame 6000"
 #   (4 players and 4 computers in two teams on the 12 players' map, 6000 frames)
+# LAN_UI=1 (R9.2): set up with the interface instead: in windows, the first instance runs -ra3ui tests/shell/lanhost,
+# the others -ra3ui tests/shell/lanjoin (the map is the scripts'); e.g. LAN_UI=1 lan.sh 2 - 150 "" "-testQuitAtFrame 900"
 report()
 {
   cd $HOME/mnt/GeneralsGameCode/build/multirun || exit 1
@@ -25,16 +27,18 @@ report()
 if [ "$1" = report ]; then report $2; exit 0; fi
 N=$1; MAP=$2; SECS=$3; HOST="$4"; ALL="$5"
 VIEW="-headless"
-[ -n "$LAN_WINDOWED" ] && VIEW="-win -xres 800 -yres 600"
+[ -n "$LAN_WINDOWED$LAN_UI" ] && VIEW="-win -xres 1280 -yres 720"
+HOSTROLE="-lanTest host $N $MAP $HOST"; JOINROLE="-lanTest join"
+[ -n "$LAN_UI" ] && { HOSTROLE="-ra3ui tests/shell/lanhost $HOST"; JOINROLE="-ra3ui tests/shell/lanjoin"; }
 JOB=$HOME/tools/lan_job.sh
 cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
 EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
 OUT="\$REPO/build/multirun"; rm -rf "\$OUT"; mkdir -p "\$OUT"
-export GGC_CRC_LOG=1 MILES_EMU_MUTE=1
+export GGC_CRC_LOG=1 MILES_EMU_MUTE=1 VK8_DUMP_DIR="\$(cygpath -w "\$OUT")"
 start=\$(date +%s)
 for i in \$(seq 1 $N); do
-  if [ \$i = 1 ]; then ROLE="-lanTest host $N $MAP $HOST"; else ROLE="-lanTest join"; fi
+  if [ \$i = 1 ]; then ROLE="$HOSTROLE"; else ROLE="$JOINROLE"; fi
   timeout -k 5 $SECS "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -ra3game C:/personal/56134 \\
     -ra3lang english -multiInstance -quickstart -nologo -noshellmap $VIEW \$ROLE $ALL > "\$OUT/out\$i.txt" 2> "\$OUT/err\$i.txt" &
   sleep 4
