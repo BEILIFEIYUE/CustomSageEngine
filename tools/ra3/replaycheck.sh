@@ -1,0 +1,34 @@
+#!/bin/bash
+# replaycheck.sh <replay> <recorded stdout>: on the device, plays a Red Alert 3 replay back (Windows, through
+# ~/runwin.sh) and compares its CRCs with the ones the game printed while it was recorded (R7.8 (3)).
+#   <replay>           its file in the user's Replays folder, e.g. ocn_ra3_replay_test.rep (tests/shell/replay.lua
+#                      keeps one)
+#   <recorded stdout>  the recording game's stdout, run with GGC_CRC_LOG=1 ("logic crc frame N CRC" lines)
+# REPLAYCHECK_WINDOWED=1: played back in a window (muted, at the game's own pace) instead of without graphics.
+# Output: build/replaycheck/{out,err}.txt; prints "CRC SAME" when every CRC of the replay is the recorded one, in the
+# same order, and the replay's own check ("crc frame N game X replay Y") found no difference.
+REP="$1"
+REC="$2"
+MODE="-headless"
+[ -n "$REPLAYCHECK_WINDOWED" ] && MODE="-win -xres 1024 -yres 576"
+JOB=$HOME/tools/replaycheck_job.sh
+cat > $JOB <<EOS
+REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
+EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
+OUT="\$REPO/build/replaycheck"; rm -rf "\$OUT"; mkdir -p "\$OUT"
+MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 160 "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
+  -quickstart -nologo -noshellmap $MODE -ra3game C:/personal/56134 -ra3lang english -replay '$REP' > "\$OUT/out.txt" 2> "\$OUT/err.txt"
+echo "exit \$?" > "\$OUT/exit.txt"
+EOS
+$HOME/runwin.sh $JOB 175 > /dev/null
+D=$HOME/mnt/GeneralsGameCode/build/replaycheck
+cat $D/exit.txt 2>/dev/null
+played=$(grep -a "^crc frame" $D/out.txt | tr -d '\r')
+recorded=$(grep -a "^logic crc frame" "$REC" | tr -d '\r' | awk '{print $5}')
+n=$(echo "$recorded" | grep -c .)
+bad=$(echo "$played" | awk '$5 != $7' | grep -c .)
+if [ "$n" -gt 0 ] && [ "$(echo "$played" | awk '{print $5}')" = "$recorded" ] && [ "$bad" = 0 ]; then
+  echo "CRC SAME ($n checkpoints)"
+else
+  echo "CRC DIFFERS ($n recorded, $(echo "$played" | grep -c .) played, $bad not as the replay has them)"
+fi

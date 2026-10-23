@@ -1050,6 +1050,163 @@ int gStartSkirmish(lua_State *L)
 	return 1;
 }
 
+// --- (R7.8 (3)) replays ---------------------------------------------------------------------------------------------
+
+AsciiString replayFileOf(const char *name)
+{
+	AsciiString f = name ? name : "";
+	f.concat(TheRecorder->getReplayExtention());
+	return f;
+}
+
+/// a replay's name is a file name of the Replays folder: no folders, nothing Windows does not take
+bool replayNameOK(const char *name)
+{
+	if (!name || !*name || strlen(name) > 120)
+		return false;
+	for (const char *c = name; *c; ++c)
+		if (strchr("\\/:*?\"<>|", *c) || static_cast<unsigned char>(*c) < 32)
+			return false;
+	return strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
+}
+
+int gReplays(lua_State *L)
+{
+	// the replays in the user's Replays folder: { { file (without .rep), last (the last game's), name, map, mapName,
+	// date ("YYYY-MM-DD"), time ("HH:MM"), seconds, players, playable (its map is here) }, ... }
+	lua_newtable(L);
+	if (!TheRecorder || !TheFileSystem)
+		return 1;
+	const AsciiString ext = TheRecorder->getReplayExtention();
+	AsciiString search = "*";
+	search.concat(ext);
+	FilenameList files;
+	TheFileSystem->getFileListInDirectory(TheRecorder->getReplayDir(), search, files, FALSE);
+	AsciiString last = TheRecorder->getLastReplayFileName();
+	last.concat(ext);
+	lua_Integer n = 0;
+	for (FilenameListIter it = files.begin(); it != files.end(); ++it)
+	{
+		const char *slash = (*it).reverseFind('\\');
+		AsciiString file = slash ? slash + 1 : (*it).str();
+		RecorderClass::ReplayHeader header;
+		ReplayGameInfo info;
+		if (!TheRecorder->readReplayHeader(header, file, FALSE) || !ParseAsciiStringToGameInfo(&info, header.gameOptions))
+			continue;
+		const MapMetaData *md = TheMapCache ? TheMapCache->findMap(info.getMap()) : nullptr;
+		lua_createtable(L, 0, 10);
+		AsciiString bare = file;
+		bare.truncateBy(ext.getLength());
+		setString(L, "file", bare.str());
+		setBool(L, "last", file.compareNoCase(last) == 0);
+		setUtf8(L, "name", header.replayName);
+		setString(L, "map", info.getMap().str());
+		if (md)
+			setUtf8(L, "mapName", mapTitle(info.getMap(), *md));
+		char text[32];
+		snprintf(text, sizeof(text), "%04u-%02u-%02u", header.timeVal.wYear, header.timeVal.wMonth, header.timeVal.wDay);
+		setString(L, "date", text);
+		snprintf(text, sizeof(text), "%02u:%02u", header.timeVal.wHour, header.timeVal.wMinute);
+		setString(L, "time", text);
+		setNumber(L, "seconds", header.frameCount / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
+		Int players = 0;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const GameSlot *slot = info.getConstSlot(i);
+			if (slot && slot->isOccupied() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
+				++players;
+		}
+		setInteger(L, "players", players);
+		setBool(L, "playable", md != nullptr);
+		lua_rawseti(L, -2, ++n);
+	}
+	return 1;
+}
+
+int gPlayReplay(lua_State *L)
+{
+	// game.playReplay(file) -> true, or false and why: plays a replay back (from the front end)
+	const char *name = luaL_checkstring(L, 1);
+	if (!TheRecorder || !TheGameLogic)
+		return fail(L, "no recorder");
+	if (TheGameLogic->isInGame() || TheGameLogic->isLoadingMap())
+		return fail(L, "a game is going on");
+	if (!replayNameOK(name))
+		return fail(L, "not a replay's name");
+	const AsciiString file = replayFileOf(name);
+	RecorderClass::ReplayHeader header;
+	ReplayGameInfo info;
+	if (!TheRecorder->readReplayHeader(header, file, FALSE) || !ParseAsciiStringToGameInfo(&info, header.gameOptions))
+		return fail(L, "it cannot be read");
+	if (!TheMapCache || !TheMapCache->findMap(info.getMap()))
+		return fail(L, "its map is not here");
+	if (!TheRecorder->playbackFile(file))
+		return fail(L, "it cannot be played");
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gSaveReplay(lua_State *L)
+{
+	// game.saveReplay(name) -> true, or false and why: the last game's replay kept as <name>.rep (an existing one of
+	// that name replaced, as the original asks first)
+	const char *name = luaL_checkstring(L, 1);
+	if (!TheRecorder)
+		return fail(L, "no recorder");
+	if (!replayNameOK(name))
+		return fail(L, "not a name a replay can have");
+	if (TheGameLogic && TheGameLogic->isInGame() && TheRecorder->getMode() == RECORDERMODETYPE_RECORD)
+		return fail(L, "the game is still being recorded");
+	AsciiString from = TheRecorder->getReplayDir();
+	from.concat(TheRecorder->getLastReplayFileName());
+	from.concat(TheRecorder->getReplayExtention());
+	AsciiString to = TheRecorder->getReplayDir();
+	to.concat(replayFileOf(name));
+	if (from.compareNoCase(to) == 0)
+		return fail(L, "that is the last game's replay");
+	if (!CopyFileA(from.str(), to.str(), FALSE))
+		return fail(L, "it cannot be written");
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gDeleteReplay(lua_State *L)
+{
+	// game.deleteReplay(file) -> true, or false and why (the Replay Theater's DELETE)
+	const char *name = luaL_checkstring(L, 1);
+	if (!TheRecorder)
+		return fail(L, "no recorder");
+	if (!replayNameOK(name))
+		return fail(L, "not a replay's name");
+	if (TheRecorder->isPlaybackInProgress() && TheRecorder->getCurrentReplayFilename().compareNoCase(replayFileOf(name)) == 0)
+		return fail(L, "it is being played");
+	AsciiString path = TheRecorder->getReplayDir();
+	path.concat(replayFileOf(name));
+	if (!DeleteFileA(path.str()))
+		return fail(L, "it cannot be deleted");
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gReplay(lua_State *L)
+{
+	// game.replay() -> { file, frame, frames } while a replay is played back, else nil
+	if (!TheRecorder || !TheRecorder->isPlaybackMode() || !TheGameLogic || !TheGameLogic->isInGame())
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 3);
+	AsciiString file = TheRecorder->getCurrentReplayFilename();
+	const AsciiString ext = TheRecorder->getReplayExtention();
+	if (file.getLength() > ext.getLength())
+		file.truncateBy(ext.getLength());
+	setString(L, "file", file.str());
+	setInteger(L, "frame", TheGameLogic->getFrame());
+	setInteger(L, "frames", TheRecorder->getPlaybackFrameCount());
+	return 1;
+}
+
 int gLoadInfo(lua_State *L)
 {
 	// (R7.7) the game being loaded (its load screen): { map, players = { { slot, name, team (0: none), faction, side,
@@ -1923,6 +2080,11 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"musicEvent", gMusicEvent},
 	{"musicState", gMusicState},
 	{"testDefeatEnemies", gTestDefeatEnemies},
+	{"replays", gReplays},
+	{"playReplay", gPlayReplay},
+	{"saveReplay", gSaveReplay},
+	{"deleteReplay", gDeleteReplay},
+	{"replay", gReplay},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},
