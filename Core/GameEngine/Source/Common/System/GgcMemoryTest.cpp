@@ -188,8 +188,16 @@ static void checkPoolBehaviour()
 	CHECK(ggc_pool_count() == before - 1);
 	CHECK(ggc_pool_find(dn) == nullptr);	// gone from the registry
 	const GgcPool *d2 = ggc_pool_create(dn, 32, 4, 4);
-	CHECK(d2 != nullptr && d2 != d1);	// a fresh pool, not the dead handle
+	// The new pool may legitimately land on the same address as the destroyed
+	// one (the heap often reuses the just-freed GgcPool-sized block); the old
+	// handle is logically dead either way. Assert behaviour, not addresses:
+	// a fresh, empty, usable pool comes back.
+	CHECK(d2 != nullptr);
 	CHECK(ggc_pool_used(d2) == 0);
+	void *d2b = ggc_pool_alloc(d2, 0);
+	CHECK(d2b != nullptr);
+	CHECK(ggc_pool_owns(d2, d2b) == 1);
+	ggc_pool_free(d2, d2b);
 	ggc_pool_destroy(d2);	// destroy with the pool idle is the documented use
 
 	// --- pool_at bounds ---
@@ -206,15 +214,18 @@ static void checkPoolBehaviour()
 	CHECK(ggc_pool_used(ggc_pool_at(0)) == 0);
 
 	// --- dma_reset returns every class pool to empty ---
-	void *d1p = ggc_dma_alloc(40, 0);
-	void *d2p = ggc_dma_alloc(3000, 0);
+	void *d1p = ggc_dma_alloc(40, 0);	// class-64 block
+	void *d2p = ggc_dma_alloc(3000, 0);	// raw block
 	CHECK(d1p != nullptr && d2p != nullptr);
 	ggc_dma_reset();
 	for (int i = 0; i < ggc_dma_pool_count(); ++i)
 		CHECK(ggc_pool_used(ggc_dma_pool_at(i)) == 0);
-	// raw blocks are NOT tracked by dma_reset (only class pools); free it
+	// dma_reset invalidates every class block: d1p is dead now, and freeing
+	// it would both read freed memory and link a dangling pointer into the
+	// new free list - a contract violation, not something to test here.
+	// Raw blocks are owned by the system allocator and survive dma_reset,
+	// so d2p is still live and must be freed normally.
 	ggc_dma_free(d2p);
-	ggc_dma_free(d1p);
 	CHECK(ggc_dma_raw_blocks() == 0);
 }
 
