@@ -1,0 +1,10 @@
+# Buildings on water (R7.8 (2)): Data/Lua/tests/game/water.lua checks the Allies' construction yard at the start (on the
+# sea by the shore of map_mp_2_feasel1) floats, where a power plant, a naval yard and a war factory may go (on the sea,
+# on land), then builds a power plant and puts it down on the sea. Windowed, at 30 frames a second (the snapshots by the
+# time show the platforms): -win -ra3skirmish map_mp_2_feasel1; headless works too (-headless, no snapshots).
+
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: money 20000
+0: lua tests.game.water
+3600: quit

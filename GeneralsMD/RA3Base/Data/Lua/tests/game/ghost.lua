@@ -3,7 +3,7 @@
 -- are taken by the time):
 --   the yard builds a power plant (its button on the build bar); once it is READY its button picks it up;
 --   the mouse over a place where it may go: drawn there, see-through, as it can go ("fine"), for 8 seconds;
---   the mouse over a place where it cannot go and nothing is (the sea by the yard): red, for 8 seconds;
+--   the mouse over a place near the yard where it cannot go and nothing stands: red, for 8 seconds;
 --   a right click: not placed after all; nothing is drawn any more.
 -- The log says when each is shown ("ghost: ... from frame N").
 
@@ -68,7 +68,7 @@ local function findSpot()
   end
 end
 
--- a place near the yard where it cannot go and nothing stands (the sea), in view
+-- a place near the yard where it cannot go and nothing stands, in view
 local function findRefused()
   local o = game.object(cy)
   for r = 300, 700, 50 do
@@ -125,7 +125,7 @@ local steps = {
       end
       return game.frame() - memo.from >= HOLD
     end, HOLD + 60 },
-  { "the mouse over a place where it cannot go (the sea): red", function()
+  { "the mouse over a place where it cannot go: red", function()
       if not memo.refused then
         local x, y, sx, sy = findRefused()
         if not x then
@@ -134,7 +134,8 @@ local steps = {
         end
         memo.refused = { sx = sx, sy = sy }
         memo.red = game.frame()
-        scenario.log(string.format("ghost: red from frame %d (at %.0f, %.0f)", memo.red, x, y))
+        local _, why = game.canPlace(cy, NAME, x, y, 0)
+        scenario.log(string.format("ghost: red from frame %d (at %.0f, %.0f: %s)", memo.red, x, y, tostring(why)))
       end
       ui.input.move(memo.refused.sx, memo.refused.sy)
       local g = bar.placing() and bar.placing().ghost

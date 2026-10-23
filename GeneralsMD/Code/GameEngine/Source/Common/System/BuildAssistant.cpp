@@ -478,6 +478,7 @@ struct SampleBuildData
 	Bool terrainRestricted; ///< one of the terrain tiles prevents building
 	Real hiZ;								///< highest sample point used
 	Real loZ;								///< lowest sample point used
+	UnsignedInt ra3BuildOn;	///< OpenCNC (Red Alert 3, R7.8 (2)): where the building may stand (RA3Buildability::buildOnOf); 0: Zero Hour's rules
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -503,8 +504,24 @@ static void checkSampleBuildLocation( const Coord3D *samplePoint, void *userData
 	Int cellY = REAL_TO_INT_FLOOR( samplePoint->y / PATHFIND_CELL_SIZE );
 
 	PathfindCell* cell = TheAI->pathfinder()->getCell( LAYER_GROUND, cellX, cellY );
+	Real sampleZ = samplePoint->z;
 	if (!cell) {
 		sampleData->terrainRestricted = TRUE;
+	}	else if (sampleData->ra3BuildOn) {
+		// OpenCNC (Red Alert 3, R7.8 (2)): on land, on water (the sea over the ground) or on deep water (where the ground
+		// units cannot go), as the building may stand; on water at the sea's height (it floats there)
+		enum PathfindCell::CellType type = cell->getType();
+		Real waterZ;
+		if (TheTerrainLogic->isUnderwater(samplePoint->x, samplePoint->y, &waterZ) && waterZ > samplePoint->z) {
+			const UnsignedInt need = type == PathfindCell::CELL_WATER ? RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER
+			                                                          : RA3BuildabilityModuleData::BUILD_ON_WATER;
+			if (!(sampleData->ra3BuildOn & need))
+				sampleData->terrainRestricted = TRUE;
+			sampleZ = waterZ;
+		} else if (!(sampleData->ra3BuildOn & RA3BuildabilityModuleData::BUILD_ON_LAND) ||
+		           type == PathfindCell::CELL_WATER || type == PathfindCell::CELL_CLIFF || type == PathfindCell::CELL_IMPASSABLE) {
+			sampleData->terrainRestricted = TRUE;
+		}
 	}	else {
 		enum PathfindCell::CellType type = cell->getType();
 		if ( (type == PathfindCell::CELL_WATER) || (type == PathfindCell::CELL_CLIFF) ||
@@ -517,10 +534,10 @@ static void checkSampleBuildLocation( const Coord3D *samplePoint, void *userData
 	// record the highest and lowest Z points from all the samples and do not allow
 	// building when the difference between them is too great
 	//
-	if( samplePoint->z < sampleData->loZ )
-		sampleData->loZ = samplePoint->z;
-	if( samplePoint->z > sampleData->hiZ )
-		sampleData->hiZ = samplePoint->z;
+	if( sampleZ < sampleData->loZ )
+		sampleData->loZ = sampleZ;
+	if( sampleZ > sampleData->hiZ )
+		sampleData->hiZ = sampleZ;
 
 	// too close to edge of map?
 	if (TheGlobalData->m_MinDistFromEdgeOfMapForBuild > 0.0f)
@@ -932,6 +949,20 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		return LBC_RESTRICTED_TERRAIN;
 	}
 
+	// OpenCNC (Red Alert 3, R7.8 (2)): where the sea is over the ground a building floats on it: what it would overlap is
+	// looked for there (a building on the sea is at the sea's height)
+	Coord3D onSea;
+	if (TheGlobalData->m_ra3Only)
+	{
+		Real seaZ;
+		if (TheTerrainLogic->isUnderwater(worldPos->x, worldPos->y, &seaZ) && seaZ > worldPos->z)
+		{
+			onSea = *worldPos;
+			onSea.z = seaZ;
+			worldPos = &onSea;
+		}
+	}
+
 	// check shroud level
 	// This should be the first check, since returning other errors for shrouded areas could be used to game the system
 	if( BitIsSet( options, SHROUD_REVEALED ) )
@@ -1053,6 +1084,11 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		sampleData.terrainRestricted = FALSE;
 		sampleData.hiZ = terrainExtent.lo.z;  // note we set hi point to lowest point
 		sampleData.loZ = terrainExtent.hi.z;  // note we set lo point to highest point
+		// (OpenCNC, R7.8 (2): Red Alert 3's buildings may stand on water; at the sea's height there, which may be above
+		// the highest ground)
+		sampleData.ra3BuildOn = TheGlobalData->m_ra3Only && build ? RA3Buildability::buildOnOf(build) : 0;
+		if (sampleData.ra3BuildOn)
+			sampleData.loZ = 1.0e9f;
 
 		// quick check at triple res.
 		iterateFootprint( build, angle, worldPos, 3*sampleResolution,

@@ -33,7 +33,8 @@
 //                             spellBook, color (R7.6: ARGB), defeated, human, observer }
 //   game.players() -> { player, ... }  (the playable ones)
 //   game.object(id) -> { id, template, owner, x, y, z, angle, health, maxHealth, structure, infantry, vehicle,
-//                        aircraft, ship, underConstruction, constructed (0..100), selling, veterancy (0..3),
+//                        aircraft, ship, underConstruction, constructed (0..100), selling, onWater (R7.8: its
+//                        OVER_WATER condition: a building floating on the sea), veterancy (0..3),
 //                        contained (how many inside), stance (a unit's: "GUARD", "AGGRESSIVE", "HOLD_POSITION",
 //                        "HOLD_FIRE"; R7.6), displayName (R7.6), powers = { { name, ready (0..1), readyIn (frames),
 //                        usable (R7.6: its player may use it) }, ... } }
@@ -46,12 +47,15 @@
 //   game.protocols([player]) -> { { name, bought, canBuy, cost, unlocked, needs = { protocol, ... } }, ... }
 //                        (Red Alert 3's PlayerTech sciences; R7.6: unlocked: the ones it needs are bought)
 //   game.hasUpgrade(id, upgrade) -> bool   (an object upgrade: the object's; a player upgrade: its player's)
-//   game.pick(x, y) -> { x, y, z (the ground there), object (what selectable is there) }   (R7.6: a window point)
-//   game.toScreen(x, y [, z]) -> wx, wy (the window point of a place; nil: not in view)   (R7.6)
+//   game.pick(x, y) -> { x, y, z (the ground there), object (what selectable is there) }   (R7.6: a window point;
+//                        R7.8: on the sea where it is over the ground: z its height, water = true)
+//   game.toScreen(x, y [, z]) -> wx, wy (the window point of a place; nil: not in view)   (R7.6; no z: the ground's
+//                        height, R7.8: the sea's where it is over the ground)
 //   game.template(name) -> { name, displayName, cost, buildTime (seconds), queue (MAIN_STRUCTURE, OTHER_STRUCTURE,
 //                            INFANTRY, VEHICLE, AIRCRAFT, WATERCRAFT), image, portrait, structure, infantry, vehicle,
 //                            aircraft, ship }   (R7.6; cost and time: the local player's)
 //   game.canPlace(yard, name, x, y [, angle]) -> true, or false and why  (R7.6: would place put it down there)
+//   game.ground(x, y) -> z, waterZ   the ground's height there, the sea's when there is water over it (else nil) (R7.8)
 //   game.ghost(name, x, y [, angle [, placeable]]) -> true, or false and why   what is being placed, drawn there
 //                        see-through (red when not placeable); game.ghost() takes it away   (R7.8; not the game's)
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)

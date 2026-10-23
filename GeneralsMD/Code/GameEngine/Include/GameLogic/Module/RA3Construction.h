@@ -29,7 +29,14 @@
 //     Area = 600 600 MAIN_STRUCTURE OTHER_STRUCTURE [EXCEPT <objects> | ONLY <objects>]
 //                                           ; where it lets its player put buildings (ProjectedBuildabilityInfo:
 //                                           ; Radius, RadiusY in its own frame; AllowedObjectFilter)
+//     BuildOn = LAND WATER DEEP_WATER       ; (R7.8 (2)) where it may stand (KindOf CAN_NOT_BUILD_ON_LAND,
+//                                           ; CAN_BUILD_ON_WATER, CAN_BUILD_ON_DEEP_WATER); default LAND
 //   End
+// (R7.8 (2)) On water: a building that may stand on water and is put there (its middle under the sea) floats -- at the
+// sea's height, OVER_WATER (its model condition: the platform its draw modules show; and Red Alert 3's status: what
+// dies of it), the sea bed under it left as it is. Where it may go: each point of its footprint on land, water (the
+// sea over the ground there) or deep water (water the ground units cannot go through) as BuildOn lets it
+// (BuildAssistant::isLocationLegalToBuild, Red Alert 3 mode).
 //   Behavior = RA3ConstructionQueue ModuleTag_RA3Construction  ; on a construction yard
 //     Queues = MAIN_STRUCTURE OTHER_STRUCTURE   ; one building at a time in each
 //   End
@@ -97,12 +104,15 @@ public:
 		std::vector<AsciiString> objects;    ///< EXCEPT / ONLY these objects
 		Bool only = FALSE;
 	};
+	enum { BUILD_ON_LAND = 1, BUILD_ON_WATER = 2, BUILD_ON_DEEP_WATER = 4 };
 	AsciiString m_placementType;
 	AsciiString m_queueType;
 	std::vector<Area> m_areas;
+	UnsignedInt m_buildOn = BUILD_ON_LAND;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseArea(INI *ini, void *instance, void *store, const void *userData);
+	static void parseBuildOn(INI *ini, void *instance, void *store, const void *userData);
 };
 
 class RA3Buildability : public UpdateModule
@@ -120,8 +130,14 @@ public:
 	static Bool canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player);
 	/// whether this building's areas take that building there
 	Bool allows(const ThingTemplate *what, const AsciiString &placementType, const Coord3D &pos) const;
+	/// (R7.8 (2)) where a template may stand (BUILD_ON_* bits; LAND when it has no RA3Buildability)
+	static UnsignedInt buildOnOf(const ThingTemplate *t);
+	/// (R7.8 (2)) a building put down where the sea is over the ground: at the sea's height, OVER_WATER; FALSE when
+	/// it is not on water
+	static Bool settleOnWater(Object *obj);
 
-	virtual UpdateSleepTime update() override { return UPDATE_SLEEP_FOREVER; }
+	/// (once, after it was put down, when it may stand on water: settleOnWater)
+	virtual UpdateSleepTime update() override;
 };
 
 //-------------------------------------------------------------------------------------------------

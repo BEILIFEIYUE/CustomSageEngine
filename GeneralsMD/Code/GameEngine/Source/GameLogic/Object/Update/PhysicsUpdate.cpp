@@ -45,6 +45,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CrushDie.h"		// for CrushEnum
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
@@ -779,6 +780,10 @@ UpdateSleepTime PhysicsBehavior::update()
 			Real seaZ;
 			if (loco && loco->getSeaLevelZ(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && seaZ > groundZ)
 				groundZ = min(seaZ, max(oldPosZ, groundZ));
+			// (R7.8 (2)) a building floating on the sea (RA3Buildability::settleOnWater) stays on it
+			else if (!loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
+			         TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && seaZ > groundZ)
+				groundZ = seaZ;
 		}
 		gotBounceForce = handleBounce(oldPosZ, mtx.Get_Z_Translation(), groundZ, &bounceForce);
 

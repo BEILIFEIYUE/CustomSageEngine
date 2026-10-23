@@ -282,6 +282,8 @@ int gObject(lua_State *L)
 	setNumber(L, "constructed", building ? o->getConstructionPercent() : 100);
 	const RA3StructureSellUpdate *sell = RA3StructureSellUpdate::of(o);
 	setBool(L, "selling", sell && sell->isSelling());
+	// (R7.8 (2)) on water (a building floating on the sea, a ship): its OVER_WATER condition
+	setBool(L, "onWater", o->getDrawable() && o->getDrawable()->getModelConditionFlags().test(MODELCONDITION_OVER_WATER));
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
 	setInteger(L, "contained", o->getContain() ? o->getContain()->getContainCount() : 0);
 	// (R7.6) its stance (a unit's), the name the game shows
@@ -485,19 +487,46 @@ int gConstruction(lua_State *L)
 	return 1;
 }
 
+/// (R7.8 (2)) the height of what is seen there: the sea where it is over the ground, else the ground
+Real surface(Real x, Real y)
+{
+	if (!TheTerrainLogic)
+		return 0.0f;
+	const Real g = TheTerrainLogic->getGroundHeight(x, y);
+	Real seaZ = 0;
+	return TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > g ? seaZ : g;
+}
+
 int gPick(lua_State *L)
 {
 	// a point of the window: the ground there, and what selectable is there
 	ICoord2D p;
 	p.x = static_cast<Int>(luaL_checknumber(L, 1));
 	p.y = static_cast<Int>(luaL_checknumber(L, 2));
-	lua_createtable(L, 0, 4);
+	lua_createtable(L, 0, 5);
 	Coord3D w;
 	if (TheTacticalView && TheTacticalView->screenToTerrain(&p, &w))
 	{
+		// (R7.8 (2)) where the sea is over the ground the point is on the sea, as the player sees it: where the view's
+		// ray crosses it
+		Real seaZ = 0;
+		Bool sea = FALSE;
+		if (TheTerrainLogic && TheTerrainLogic->isUnderwater(w.x, w.y, &seaZ) && seaZ > w.z)
+		{
+			Coord3D s;
+			Real there = 0;
+			if (TheTacticalView->screenToWorldAtZ(&p, &s, seaZ) != PlaneClass::NO_INTERSECTION &&
+			    TheTerrainLogic->isUnderwater(s.x, s.y, &there) && there > TheTerrainLogic->getGroundHeight(s.x, s.y))
+			{
+				w = s;
+				w.z = there;
+				sea = TRUE;
+			}
+		}
 		setNumber(L, "x", w.x);
 		setNumber(L, "y", w.y);
 		setNumber(L, "z", w.z);
+		setBool(L, "water", sea != FALSE);
 	}
 	Drawable *d = TheTacticalView ? TheTacticalView->pickDrawable(&p, FALSE, PICK_TYPE_SELECTABLE) : nullptr;
 	if (d && d->getObject())
@@ -541,8 +570,7 @@ int gToScreen(lua_State *L)
 	Coord3D w;
 	w.x = static_cast<Real>(luaL_checknumber(L, 1));
 	w.y = static_cast<Real>(luaL_checknumber(L, 2));
-	w.z = lua_isnoneornil(L, 3) ? (TheTerrainLogic ? TheTerrainLogic->getGroundHeight(w.x, w.y) : 0.0f)
-	                            : static_cast<Real>(luaL_checknumber(L, 3));
+	w.z = lua_isnoneornil(L, 3) ? surface(w.x, w.y) : static_cast<Real>(luaL_checknumber(L, 3));
 	ICoord2D p;
 	if (!TheTacticalView || !TheTacticalView->worldToScreen(&w, &p))
 	{
@@ -1539,6 +1567,7 @@ Coord3D ground(lua_Number x, lua_Number y)
 	return c;
 }
 
+
 int cPlace(lua_State *L)
 {
 	NEED_OBJECT(yard, 1);
@@ -1548,6 +1577,22 @@ int cPlace(lua_State *L)
 	const Coord3D at = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
 	RA3Commands::postPlace(yard, t, at, static_cast<Real>(luaL_optnumber(L, 5, 0) / DEGREES));
 	return posted(L);
+}
+
+int gGround(lua_State *L)
+{
+	// (R7.8 (2)) the ground's height at a place, and the sea's when there is water over it
+	if (!TheTerrainLogic)
+		return fail(L, "no map");
+	const Real x = static_cast<Real>(luaL_checknumber(L, 1)), y = static_cast<Real>(luaL_checknumber(L, 2));
+	const Real ground = TheTerrainLogic->getGroundHeight(x, y);
+	lua_pushnumber(L, ground);
+	Real waterZ = 0;
+	if (TheTerrainLogic->isUnderwater(x, y, &waterZ) && waterZ > ground)
+		lua_pushnumber(L, waterZ);
+	else
+		lua_pushnil(L);
+	return 2;
 }
 
 int gCanPlace(lua_State *L)
@@ -1618,7 +1663,8 @@ int gGhost(lua_State *L)
 		gGhostDrawable = d;
 		gGhostOf = t;
 	}
-	const Coord3D at = ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3));
+	Coord3D at = ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3));
+	at.z = surface(at.x, at.y);   // (on the sea: on it, as it will float there)
 	d->setPosition(&at);
 	d->setOrientation(static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES));
 	d->colorTint(lua_isnoneornil(L, 5) || lua_toboolean(L, 5) ? nullptr : &GHOST_REFUSED);
@@ -1848,6 +1894,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"template", gTemplate},
 	{"toScreen", gToScreen},
 	{"canPlace", gCanPlace},
+	{"ground", gGround},
 	{"ghost", gGhost},
 	{"lookAt", gLookAt},
 	{"radarToWorld", gRadarToWorld},

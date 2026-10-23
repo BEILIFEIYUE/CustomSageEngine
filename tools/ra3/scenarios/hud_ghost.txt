@@ -1,7 +1,8 @@
 # What is being placed, drawn under the mouse (R7.8): Data/Lua/tests/game/ghost.lua builds a power plant from the build
-# bar, picks it up and holds the mouse over a place where it may go (drawn see-through there), then over the yard (red),
-# 8 seconds each (the log says from which frame), then a right click puts it back. Windowed, at 30 frames a second, so
-# that the window's snapshots by the time show them: -win -ra3skirmish map_mp_2_feasel1.
+# bar, picks it up and holds the mouse over a place where it may go (drawn see-through there), then over a place near
+# the yard where it cannot go (red), 8 seconds each (the log says from which frame), then a right click puts it back.
+# Windowed, at 30 frames a second, so that the window's snapshots by the time show them: -win -ra3skirmish
+# map_mp_2_feasel1.
 
 faction: Allies Soviet
 0: find cy AlliedConstructionYard near start 0 0

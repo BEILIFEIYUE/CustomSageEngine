@@ -57,6 +57,7 @@ void RA3BuildabilityModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PlacementType", INI::parseAsciiString, nullptr, offsetof(RA3BuildabilityModuleData, m_placementType) },
 		{ "QueueType", INI::parseAsciiString, nullptr, offsetof(RA3BuildabilityModuleData, m_queueType) },
 		{ "Area", RA3BuildabilityModuleData::parseArea, nullptr, offsetof(RA3BuildabilityModuleData, m_areas) },
+		{ "BuildOn", RA3BuildabilityModuleData::parseBuildOn, nullptr, offsetof(RA3BuildabilityModuleData, m_buildOn) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -83,9 +84,60 @@ void RA3BuildabilityModuleData::parseArea(INI *ini, void * /*instance*/, void *s
 	areas->push_back(a);
 }
 
+/// BuildOn = LAND WATER DEEP_WATER (NOWHERE: none of them)
+void RA3BuildabilityModuleData::parseBuildOn(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+{
+	UnsignedInt on = 0;
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		if (stricmp(token, "LAND") == 0)
+			on |= BUILD_ON_LAND;
+		else if (stricmp(token, "WATER") == 0)
+			on |= BUILD_ON_WATER;
+		else if (stricmp(token, "DEEP_WATER") == 0)
+			on |= BUILD_ON_DEEP_WATER;
+		else if (stricmp(token, "NOWHERE") != 0)
+			throw INI_INVALID_DATA;
+	}
+	*static_cast<UnsignedInt *>(store) = on;
+}
+
 RA3Buildability::RA3Buildability( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	// (R7.8 (2)) one that may stand on water looks, once it is put down, whether it is on water
+	const UnsignedInt water = RA3BuildabilityModuleData::BUILD_ON_WATER | RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER;
+	setWakeFrame(getObject(), TheGlobalData->m_ra3Only && (getRA3BuildabilityModuleData()->m_buildOn & water)
+	                                ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER);
+}
+
+UpdateSleepTime RA3Buildability::update()
+{
+	settleOnWater(getObject());
+	return UPDATE_SLEEP_FOREVER;
+}
+
+UnsignedInt RA3Buildability::buildOnOf(const ThingTemplate *t)
+{
+	const RA3BuildabilityModuleData *d = dataOf(t);
+	return d ? d->m_buildOn : RA3BuildabilityModuleData::BUILD_ON_LAND;
+}
+
+Bool RA3Buildability::settleOnWater(Object *obj)
+{
+	if (!obj || !TheTerrainLogic)
+		return FALSE;
+	Coord3D pos = *obj->getPosition();
+	Real waterZ = 0;
+	if (!TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) || waterZ <= TheTerrainLogic->getGroundHeight(pos.x, pos.y))
+		return FALSE;
+	if (pos.z != waterZ)
+	{
+		pos.z = waterZ;
+		obj->setPosition(&pos);
+	}
+	obj->setModelConditionState(MODELCONDITION_OVER_WATER);
+	RA3WeaponStatuses::set(obj, "OVER_WATER", TRUE);
+	return TRUE;
 }
 
 RA3Buildability::~RA3Buildability()
@@ -431,11 +483,22 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		return "no such object";
 	if (!RA3Buildability::canPlace(what, pos, player))
 		return "not where the player may build";
-	if (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
-	                                              BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
-	                                              yard, player) != LBC_OK)
-		return "the ground is not free";
-	return nullptr;
+	switch (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
+	                                                  BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+	                                                  yard, player))
+	{
+		case LBC_OK:
+			return nullptr;
+		// (R7.8 (2)) why, for the interface and the tests
+		case LBC_RESTRICTED_TERRAIN:
+			return "the ground is not free: it may not stand there (land, water, a cliff, the map's edge)";
+		case LBC_NOT_FLAT_ENOUGH:
+			return "the ground is not free: not flat enough";
+		case LBC_OBJECTS_IN_THE_WAY:
+			return "the ground is not free: something is in the way";
+		default:
+			return "the ground is not free";
+	}
 }
 
 const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first,

@@ -2863,6 +2863,20 @@ std::string Importer::object(const Asset &go)
 				s += std::string("    PlacementType = ") + placement + "\n";
 			if (queue && strcmp(queue, "INVALID") != 0)
 				s += std::string("    QueueType = ") + queue + "\n";
+			// (R7.8 (2)) where it may be put down: on land (not CAN_NOT_BUILD_ON_LAND: a naval yard), on water
+			// (CAN_BUILD_ON_WATER), on deep water (CAN_BUILD_ON_DEEP_WATER); BaseStructure has both water kinds, the
+			// barracks and the war factories take them away
+			{
+				std::string on;
+				if (!hasKindOf(t, "CAN_NOT_BUILD_ON_LAND"))
+					on += " LAND";
+				if (hasKindOf(t, "CAN_BUILD_ON_WATER"))
+					on += " WATER";
+				if (hasKindOf(t, "CAN_BUILD_ON_DEEP_WATER"))
+					on += " DEEP_WATER";
+				if (on != " LAND")
+					s += "    BuildOn =" + (on.empty() ? std::string(" NOWHERE") : on) + "\n";
+			}
 			s += areas + "  End\n";
 		}
 	}

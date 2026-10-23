@@ -242,6 +242,8 @@ local function building(name, key, rmin, frames)
           local g = bar.placing().ghost
           ghost[key] = ghost[key] or {}
           ghost[key].fine = g ~= nil and g.ok and math.abs(g.x - spot[key].x) < 30 and math.abs(g.y - spot[key].y) < 30
+          ghost[key].at = g and string.format("%.0f,%.0f %s for %.0f,%.0f", g.x, g.y, tostring(g.ok), spot[key].x,
+                                              spot[key].y)
           ui.input.click(sx, sy)
           return true
         end
@@ -250,6 +252,8 @@ local function building(name, key, rmin, frames)
     { "the " .. key .. " is there (and was drawn under the mouse: red over the yard, then fine)", function()
         -- (the yard out of view: not looked at)
         if not (ghost[key] and ghost[key].refused ~= false and ghost[key].fine) then
+          memo.log = ghost[key] and string.format("refused over the yard %s, fine there %s (%s)", tostring(ghost[key].refused),
+                                                  tostring(ghost[key].fine), tostring(ghost[key].at)) or "no ghost"
           return false
         end
         local at = game.objects { template = name, owner = me, x = spot[key].x, y = spot[key].y, radius = 40 }

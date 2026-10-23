@@ -32,6 +32,7 @@
 
 #include "Common/DataChunk.h"
 #include "Common/GameState.h"
+#include "Common/GlobalData.h"
 #include "Common/MapObject.h"
 #include "Common/Radar.h"
 #include "Common/ThingFactory.h"
@@ -2623,6 +2624,12 @@ void TerrainLogic::flattenTerrain(Object *obj)
 	}
 
 	const Coord3D *pos = obj->getPosition();
+	// OpenCNC (Red Alert 3, R7.8 (2)): a building put down on water floats on it; the sea bed stays as it is
+	{
+		Real waterZ;
+		if (TheGlobalData->m_ra3Only && isUnderwater(pos->x, pos->y, &waterZ) && waterZ > getGroundHeight(pos->x, pos->y))
+			return;
+	}
 	switch(obj->getGeometryInfo().getGeomType())
 	{
 		case GEOMETRY_BOX:
