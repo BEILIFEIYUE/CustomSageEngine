@@ -175,6 +175,47 @@ static void checkPoolBehaviour()
 	CHECK(ggc_pool_owns(own, p) == 1);
 	CHECK(ggc_pool_owns(own, (unsigned char *)p + 1) == 0);
 	ggc_pool_free(own, p);
+
+	// --- destroy / recreate lifecycle ---
+	const char *dn = "destroyMe";
+	const GgcPool *d1 = ggc_pool_create(dn, 32, 4, 4);
+	CHECK(d1 != nullptr);
+	void *db = ggc_pool_alloc(d1, 0);
+	CHECK(db != nullptr);
+	ggc_pool_free(d1, db);
+	const int before = ggc_pool_count();
+	ggc_pool_destroy(d1);
+	CHECK(ggc_pool_count() == before - 1);
+	CHECK(ggc_pool_find(dn) == nullptr);	// gone from the registry
+	const GgcPool *d2 = ggc_pool_create(dn, 32, 4, 4);
+	CHECK(d2 != nullptr && d2 != d1);	// a fresh pool, not the dead handle
+	CHECK(ggc_pool_used(d2) == 0);
+	ggc_pool_destroy(d2);	// destroy with the pool idle is the documented use
+
+	// --- pool_at bounds ---
+	CHECK(ggc_pool_at(ggc_pool_count()) == nullptr);
+	CHECK(ggc_pool_at(-1) == nullptr);
+	CHECK(ggc_pool_at(0) != nullptr);
+
+	// --- reset_all resets blocks but keeps the registry ---
+	void *rb = ggc_pool_alloc(ggc_pool_at(0), 0);
+	CHECK(rb != nullptr);
+	const int poolsBefore = ggc_pool_count();
+	ggc_pools_reset_all();
+	CHECK(ggc_pool_count() == poolsBefore);
+	CHECK(ggc_pool_used(ggc_pool_at(0)) == 0);
+
+	// --- dma_reset returns every class pool to empty ---
+	void *d1p = ggc_dma_alloc(40, 0);
+	void *d2p = ggc_dma_alloc(3000, 0);
+	CHECK(d1p != nullptr && d2p != nullptr);
+	ggc_dma_reset();
+	for (int i = 0; i < ggc_dma_pool_count(); ++i)
+		CHECK(ggc_pool_used(ggc_dma_pool_at(i)) == 0);
+	// raw blocks are NOT tracked by dma_reset (only class pools); free it
+	ggc_dma_free(d2p);
+	ggc_dma_free(d1p);
+	CHECK(ggc_dma_raw_blocks() == 0);
 }
 
 static void checkDma()
