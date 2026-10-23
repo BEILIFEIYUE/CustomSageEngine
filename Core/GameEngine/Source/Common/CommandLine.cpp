@@ -1315,6 +1315,18 @@ Int parseRA3LuaTest(char *args[], Int num)
 	return 1;
 }
 
+// -ra3aidump <file>: the skirmish AI's data (Red Alert 3's AI assets) written to a file as XML, then quit
+// (GameLogic/RA3AIData.h; tools/ra3/aicheck.py checks it)
+Int parseRA3AIDump(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3AIDump = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // -ra3test: scripted test of the spawned units (they move, then attack a target), logged to stderr
 Int parseRA3Test(char *args[], Int num)
 {
@@ -1634,6 +1646,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3test", parseRA3Test },
 	{ "-ra3scenario", parseRA3Scenario },
 	{ "-ra3luatest", parseRA3LuaTest },
+	{ "-ra3aidump", parseRA3AIDump },
 	{ "-ra3apt", parseRA3Apt },
 	{ "-ra3ui", parseRA3UI },
 	{ "-skirmish", parseTestSkirmish },

@@ -640,6 +640,7 @@ GlobalData::GlobalData()
 	m_headless = FALSE;
 	m_ra3Test = FALSE;
 	m_ra3LuaTest = FALSE;
+	m_ra3AIDump.clear();
 	m_ra3Only = FALSE;
 	m_testSkirmishAI = 1;
 	m_testSkirmishTeams = 0;

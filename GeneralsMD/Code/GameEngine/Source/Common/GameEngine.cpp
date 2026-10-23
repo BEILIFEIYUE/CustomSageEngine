@@ -38,6 +38,7 @@
 #include "Common/RA3Game.h"
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
+#include "GameLogic/RA3AIData.h"
 #include "Common/TestSkirmish.h"
 #include "Common/PerfStats.h"
 #include "Common/Team.h"
@@ -775,6 +776,10 @@ void GameEngine::init()
 			RA3Lua::runSelfTests();
 			m_quitting = TRUE;
 		}
+
+		// -ra3aidump: the skirmish AI's data written to a file (R8.1), then quit
+		if (RA3AI::runDump())
+			m_quitting = TRUE;
 
 		// -perfReport: OpenCNC performance statistics
 		PerfStats::init();

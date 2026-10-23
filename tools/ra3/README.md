@@ -1,5 +1,14 @@
 # 红警 3 测试工具
 
+- 遭遇战 AI 的数据（R8.1）：
+  - `gen_ai_layout.py --schemas <SDK 的 Schemas> --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl`：从 SDK 的 XSD 生成 AI 资产的编译布局表（`Sage::XmlView` 用）。只在 XSD 或要读的类型变了时重跑。
+  - `-ra3aidump <文件>`：引擎把全部 AI 资产（人格、战略、建造、预算状态，微操，目标启发式，开局，阵营定义，AIData）写成 XML，然后退出。例：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3aidump C:/temp/ai.xml`。
+  - `aicheck.py ref --data <目录> --schemas <Schemas> --out ref.xml [--names <SDK 的 SageXml/SkirmishAI>] [--sdk <同上>]`：用 tools/sage 解出参照。
+    - `<目录>/data/` 下要有 global 资源流的各个版本：`global.manifest/.bin/.relo/.imp` 从 `GlobalStream.big` 取，`global.N.*` 从 `CoreN.big` 取。
+    - 每个资产取最新的、有数据的版本。
+    - `--sdk`：再和 SDK 的源 XML 比较源文件写出的字段。
+  - `aicheck.py check --ref ref.xml --dump <引擎的输出>`：逐项比较，结果写在最后一行。
+  - `aiview_test.cpp`：不带引擎的同一套读法（读散放的资源流文件），编译方法写在文件开头。
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
   - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。
     - 本地玩家的命令改为发 GameMessage，和界面发的一样（`GameLogic/RA3Commands.h`），逻辑在下一帧执行。涉及的命令：`build`、`place`、`wall`、`cancel`、`hold`、`resume`、`produce`、`cancelproduce`、`research`、`cancelresearch`、`sell`、`repair`、`rally`、`stance`、`ability`、`protocol`，以及下令 `move`、`attackmove`、`attack`、`stop`、`enter`、`evacuate`。
