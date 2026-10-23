@@ -36,6 +36,7 @@
 #include "Common/FramePacer.h"
 #include "Common/GameEngine.h"
 #include "Common/TestSkirmish.h"
+#include "GameClient/RA3Lan.h"
 #include "Common/GameState.h"
 #include "Common/Recorder.h"
 #include "Common/GameUtility.h"
@@ -559,6 +560,10 @@ void GameClient::update()
 			}
 		}
 	}
+
+	// OpenCNC (R9.1) Red Alert 3 mode: the local network's lobby and game setup (GameClient/RA3Lan.h)
+	if (TheGlobalData->m_ra3Only)
+		RA3Lan::update();
 
 	// OpenCNC test hooks (-testSaveAtFrame, -testResaveAfterLoad, -testQuitAtFrame)
 	TestSkirmish::clientUpdate();

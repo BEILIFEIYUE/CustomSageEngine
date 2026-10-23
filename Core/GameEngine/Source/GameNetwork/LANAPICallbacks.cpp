@@ -64,6 +64,17 @@ const Color acceptTrueColor =  GameMakeColor(0,255,0,255);
 const Color acceptFalseColor =  GameMakeColor(255,0,0,255);
 
 
+LANFrontEnd *TheLANFrontEnd = nullptr;
+
+// OpenCNC (R9.1): the setup's slots or options changed: the front end shows them (the WND screen, or TheLANFrontEnd)
+void LANSlotListChanged()
+{
+	if (TheLANFrontEnd)
+		TheLANFrontEnd->lanGameChanged();
+	else
+		lanUpdateSlotList();
+}
+
 UnicodeString LANAPIInterface::getErrorStringFromReturnType( ReturnType ret )
 {
 	switch (ret)
@@ -126,7 +137,7 @@ void LANAPI::OnAccept( UnsignedInt playerIP, Bool status )
 		if (i != MAX_SLOTS )
 		{
 			RequestGameOptions( GenerateGameOptionsString(), false );
-			lanUpdateSlotList();
+			LANSlotListChanged();
 		}
 	}
 	else
@@ -179,7 +190,7 @@ void LANAPI::OnHasMap( UnsignedInt playerIP, Bool status )
 					text.format(TheGameText->fetch("GUI:PlayerNoMap"), m_currentGame->getLANSlot(i)->getName().str(), mapDisplayName.str());
 				OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
 			}
-			lanUpdateSlotList();
+			LANSlotListChanged();
 		}
 	}
 }
@@ -192,6 +203,8 @@ void LANAPI::OnGameStartTimer( Int seconds )
 	else
 		text.format(TheGameText->fetch("LAN:GameStartTimerPlural"), seconds);
 	OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
+	if (TheLANFrontEnd)
+		TheLANFrontEnd->lanStartTimer(seconds);
 }
 
 void LANAPI::OnGameStart()
@@ -201,6 +214,9 @@ void LANAPI::OnGameStart()
 
 	if (m_currentGame)
 	{
+		// OpenCNC (R9.1): another front end keeps its own choices (Red Alert 3's factions are not Zero Hour's)
+		if (!TheLANFrontEnd)
+		{
 		LANPreferences pref;
 		AsciiString option;
 		option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getPlayerTemplate());
@@ -214,6 +230,7 @@ void LANAPI::OnGameStart()
       pref.setStartingCash( m_currentGame->getStartingCash() );
     }
 		pref.write();
+		}
 
 		m_isInLANMenu = FALSE;
 
@@ -262,6 +279,8 @@ void LANAPI::OnGameStart()
 		//TheShell->hideShell();
 		// setup the Global Data with the Map and Seed
 		TheWritableGlobalData->m_pendingFile = m_currentGame->getMap();
+		if (TheLANFrontEnd)
+			TheLANFrontEnd->lanGameStart();
 
 		// send a message to the logic for a new game
 		GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_NEW_GAME );
@@ -293,8 +312,13 @@ void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString op
 		AsciiString oldOptions = GameInfoToAsciiString(m_currentGame); // save these off for if we get booted
 		if(ParseGameOptionsString(m_currentGame,options))
 		{
-			lanUpdateSlotList();
-			updateGameOptions();
+			if (TheLANFrontEnd)
+				TheLANFrontEnd->lanGameChanged();
+			else
+			{
+				lanUpdateSlotList();
+				updateGameOptions();
+			}
 		}
 		Bool booted = true;
 		for(Int player = 1; player< MAX_SLOTS; player++)
@@ -463,7 +487,7 @@ void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString op
 					if (shouldUnaccept)
 						m_currentGame->resetAccepted();
 					RequestGameOptions(GenerateGameOptionsString(), true);
-					lanUpdateSlotList();
+					LANSlotListChanged();
 					DEBUG_LOG(("Slot value is color=%d, PlayerTemplate=%d, startPos=%d, team=%d",
 						slot->getColor(), slot->getPlayerTemplate(), slot->getStartPos(), slot->getTeamNumber()));
 					DEBUG_LOG(("Slot list updated to %s", GenerateGameOptionsString().str()));
@@ -511,7 +535,7 @@ void LANAPI::OnPlayerJoin( Int slot, UnicodeString playerName )
 		RequestGameOptions(GenerateGameOptionsString(), true);
 	}
 
-	lanUpdateSlotList();
+	LANSlotListChanged();
 }
 
 void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
@@ -519,21 +543,33 @@ void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
 	if (ret == RET_OK)
 	{
 		LANbuttonPushed = true;
+		AsciiString options;
+		if (TheLANFrontEnd)
+		{
+			// OpenCNC (R9.1): it asks for its faction and colour itself
+			TheLANFrontEnd->lanGameJoined(ret);
+		}
+		else
+		{
 		TheShell->push( "Menus/LanGameOptionsMenu.wnd" );
 		//lanUpdateSlotList();
 
 		LANPreferences pref;
-		AsciiString options;
 		options.format("PlayerTemplate=%d", pref.getPreferredFaction());
 		RequestGameOptions(options, true);
 		options.format("Color=%d", pref.getPreferredColor());
 		RequestGameOptions(options, true);
+		}
 		options.format("User=%s", m_userName.str());
 		RequestGameOptions( options, true );
 		options.format("Host=%s", m_hostName.str());
 		RequestGameOptions( options, true );
 		options.format("NAT=%d", FirewallHelperClass::FIREWALL_TYPE_SIMPLE); // BGC: This is a LAN game, so there is no firewall.
 		RequestGameOptions( options, true );
+	}
+	else if (TheLANFrontEnd)
+	{
+		TheLANFrontEnd->lanGameJoined(ret);
 	}
 	else if (ret != RET_BUSY)
 	{
@@ -552,7 +588,10 @@ void LANAPI::OnHostLeave()
 		return;
 	LANbuttonPushed = true;
 	DEBUG_LOG(("Host left - popping to lobby"));
-	TheShell->pop();
+	if (TheLANFrontEnd)
+		TheLANFrontEnd->lanGameLeft(TRUE);
+	else
+		TheShell->pop();
 }
 
 void LANAPI::OnPlayerLeave( UnicodeString player )
@@ -565,7 +604,7 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 	{
 		// We're leaving.  Save options and Pop the shell up a screen.
 		//DEBUG_CRASH(("Slot is %d", m_currentGame->getLocalSlotNum()));
-		if (m_currentGame && m_currentGame->isInGame() && m_currentGame->getLocalSlotNum() >= 0)
+		if (!TheLANFrontEnd && m_currentGame && m_currentGame->isInGame() && m_currentGame->getLocalSlotNum() >= 0)
 		{
 			LANPreferences pref;
 			AsciiString option;
@@ -579,7 +618,10 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 		}
 		LANbuttonPushed = true;
 		DEBUG_LOG(("OnPlayerLeave says we're leaving!  pop away!"));
-		TheShell->pop();
+		if (TheLANFrontEnd)
+			TheLANFrontEnd->lanGameLeft(FALSE);
+		else
+			TheShell->pop();
 	}
 	else
 	{
@@ -588,7 +630,7 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 			// Force a new slotlist send
 			m_lastResendTime = 0;
 
-			lanUpdateSlotList();
+			LANSlotListChanged();
 			RequestGameOptions( GenerateGameOptionsString(), true );
 
 		}
@@ -597,6 +639,11 @@ void LANAPI::OnPlayerLeave( UnicodeString player )
 
 void LANAPI::OnGameList( LANGameInfo *gameList )
 {
+	if (TheLANFrontEnd)
+	{
+		TheLANFrontEnd->lanLobbyChanged();
+		return;
+	}
 
 	if (m_inLobby)
 	{
@@ -610,10 +657,17 @@ void LANAPI::OnGameCreate( ReturnType ret )
 	{
 
 		LANbuttonPushed = true;
-		TheShell->push( "Menus/LanGameOptionsMenu.wnd" );
+		if (TheLANFrontEnd)
+			TheLANFrontEnd->lanGameCreated(ret);
+		else
+			TheShell->push( "Menus/LanGameOptionsMenu.wnd" );
 
 		RequestLobbyLeave( false );
 		//RequestGameAnnounce(); // can't do this here, since we don't have a map set
+	}
+	else if (TheLANFrontEnd)
+	{
+		TheLANFrontEnd->lanGameCreated(ret);
 	}
 	else
 	{
@@ -637,6 +691,12 @@ void LANAPI::OnGameCreate( ReturnType ret )
 
 void LANAPI::OnPlayerList( LANPlayer *playerList )
 {
+	if (TheLANFrontEnd)
+	{
+		TheLANFrontEnd->lanLobbyChanged();
+		return;
+	}
+
 	if (m_inLobby)
 	{
 
@@ -678,6 +738,14 @@ void LANAPI::OnInActive(UnsignedInt IP) {
 
 void LANAPI::OnChat( UnicodeString player, UnsignedInt ip, UnicodeString message, ChatType format )
 {
+	if (TheLANFrontEnd)
+	{
+		if (format == LANCHAT_NORMAL)
+			TheLanguageFilter->filterLine(message);
+		TheLANFrontEnd->lanChat(player, ip, message, format);
+		return;
+	}
+
 	GameWindow *chatWindow = nullptr;
 
 	if (m_inLobby)

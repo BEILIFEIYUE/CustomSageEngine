@@ -185,7 +185,8 @@ void LANGameInfo::resetAccepted()
 	if (TheLAN)
 	{
 		TheLAN->ResetGameStartTimer();
-		if (TheLAN->GetMyGame() == this && TheLAN->AmIHost())
+		// (OpenCNC, R9.1: another front end has no such button)
+		if (TheLAN->GetMyGame() == this && TheLAN->AmIHost() && !TheLANFrontEnd)
 			LANEnableStartButton(true);
 	}
 	for(int i = 0; i< MAX_SLOTS; i++)

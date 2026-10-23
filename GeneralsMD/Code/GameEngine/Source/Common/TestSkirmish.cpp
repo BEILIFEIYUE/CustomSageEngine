@@ -39,6 +39,7 @@
 #include "GameClient/Gadget.h"
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/RA3Lan.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -139,6 +140,159 @@ void lanTestStep(LanTestStep step, UnsignedInt frame)
 	g_lanStepFrame = frame;
 }
 
+/// (R9.1) -lanTest in Red Alert 3 mode: a slot's faction (Allies, Soviet, Japan by turns) and team (-skirmishTeams k:
+/// slot i in team i % k)
+void ra3LanTestOptions(Int slot, Int &faction, Int &team)
+{
+	static const char *const FACTIONS[] = { "FactionAllies", "FactionSoviet", "FactionJapan" };
+	faction = ThePlayerTemplateStore ? ThePlayerTemplateStore->getTemplateNumByName(AsciiString(FACTIONS[slot % 3])) : -1;
+	if (faction < 0)
+		faction = PLAYERTEMPLATE_RANDOM;
+	team = TheGlobalData->m_testSkirmishTeams > 0 ? slot % TheGlobalData->m_testSkirmishTeams : -1;
+}
+
+Bool g_lanMineSet = FALSE;	///< (R9.1) a player joining has asked for its faction and team
+
+/// (R9.1) -lanTest in Red Alert 3 mode: no WND screens there; RA3Lan does what their buttons did
+void ra3LanTestUpdate(Bool host, UnsignedInt frame)
+{
+	AsciiString why;
+	switch (g_lanStep)
+	{
+	case LANTEST_START:
+		if (frame >= 30 && !(TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()))
+		{
+			if (RA3Lan::open(why))
+			{
+				say("lan test: in the lobby as %s (%s)", host ? "host" : "join", RA3Lan::localName().c_str());
+				lanTestStep(LANTEST_LOBBY, frame);
+			}
+			else
+			{
+				say("lan test: no lobby: %s", why.str());
+				lanTestStep(LANTEST_DONE, frame);
+			}
+		}
+		break;
+
+	case LANTEST_LOBBY:
+	{
+		if (frame < g_lanStepFrame + 60)
+			break;
+		RA3Lan::Setup setup;
+		if (RA3Lan::setup(setup))
+		{
+			say("lan test: in the game setup, slot %d", setup.localSlot);
+			g_lanMineSet = FALSE;
+			lanTestStep(LANTEST_SETUP, frame);
+			break;
+		}
+		if (frame < g_lanLastTry + 90)
+			break;
+		g_lanLastTry = frame;
+		if (host)
+		{
+			if (RA3Lan::host(why))
+				say("lan test: hosting a game");
+		}
+		else
+		{
+			const std::vector<RA3Lan::Game> games = RA3Lan::games();
+			if (!games.empty() && RA3Lan::join(0, why))
+				say("lan test: joining %s's game", games[0].name.c_str());
+		}
+		break;
+	}
+
+	case LANTEST_SETUP:
+	{
+		RA3Lan::Setup setup;
+		if (!RA3Lan::setup(setup))
+		{
+			// (the game starting: GameLogic has it a frame later)
+			if (!RA3Lan::isOpen() || (TheLAN && TheLAN->GetMyGame() && TheLAN->GetMyGame()->isGameInProgress()))
+				break;
+			say("lan test: back in the lobby");
+			g_lanMapSet = FALSE;
+			lanTestStep(LANTEST_LOBBY, frame);
+			break;
+		}
+		if (host)
+		{
+			if (!g_lanMapSet && frame >= g_lanStepFrame + 30)
+			{
+				g_lanMapSet = TRUE;
+				if (!RA3Lan::setMap(TheGlobalData->m_lanTestMap.str(), why))
+					say("lan test: no map %s: %s", TheGlobalData->m_lanTestMap.str(), why.str());
+				RA3Lan::setSeed(TheGlobalData->m_testSkirmishSeed, why);
+				Int faction, team;
+				ra3LanTestOptions(0, faction, team);
+				RA3Lan::setSlotOptions(0, faction, -3, team, -3, why);
+				// computers (hard and brutal by turns) in the first open slots: the players joining get the later slots
+				RA3Lan::setup(setup);
+				Int ai = 0;
+				for (Int i = 1; i < (Int)setup.slots.size() && ai < TheGlobalData->m_lanTestAI; ++i)
+				{
+					if (setup.slots[i].state != "open")
+						continue;
+					if (!RA3Lan::setSlot(i, ai % 2 ? "brutal" : "hard", "", why))
+					{
+						say("lan test: no computer in slot %d: %s", i, why.str());
+						break;
+					}
+					ra3LanTestOptions(i, faction, team);
+					RA3Lan::setSlotOptions(i, faction, -3, team, -3, why);
+					++ai;
+				}
+				RA3Lan::setup(setup);
+				say("lan test: map %s, %d computers", setup.map.c_str(), ai);
+			}
+			Int humans = 0;
+			Bool ready = TRUE;
+			for (size_t i = 0; i < setup.slots.size(); ++i)
+			{
+				const RA3Lan::Slot &slot = setup.slots[i];
+				if (slot.state != "player")
+					continue;
+				++humans;
+				if (i != 0 && (!slot.accepted || !slot.hasMap))
+					ready = FALSE;
+			}
+			if (g_lanMapSet && ready && humans >= TheGlobalData->m_lanTestPlayers && !setup.starting
+				&& frame >= g_lanLastTry + 150)
+			{
+				g_lanLastTry = frame;
+				if (RA3Lan::start(why))
+					say("lan test: %d players ready, starting", humans);
+				else
+					say("lan test: cannot start: %s", why.str());
+			}
+		}
+		else
+		{
+			if (!g_lanMineSet && frame >= g_lanStepFrame + 30)
+			{
+				g_lanMineSet = TRUE;
+				Int faction, team;
+				ra3LanTestOptions(setup.localSlot, faction, team);
+				RA3Lan::setMine(faction, -3, team, -3, why);
+			}
+			const RA3Lan::Slot *mine = setup.localSlot >= 0 ? &setup.slots[setup.localSlot] : nullptr;
+			if (g_lanMineSet && mine && mine->hasMap && !mine->accepted && frame >= g_lanLastTry + 60)
+			{
+				g_lanLastTry = frame;
+				if (RA3Lan::accept(why))
+					say("lan test: accepted the game's setup");
+			}
+		}
+		break;
+	}
+
+	default:
+		break;
+	}
+}
+
 /// -lanTest, every client frame until the game starts
 void lanTestUpdate(UnsignedInt frame)
 {
@@ -152,6 +306,12 @@ void lanTestUpdate(UnsignedInt frame)
 		say("lan test: the game started (%s, slot %d)", host ? "host" : "join",
 			TheGameInfo ? TheGameInfo->getLocalSlotNum() : -1);
 		lanTestStep(LANTEST_DONE, frame);
+		return;
+	}
+
+	if (TheGlobalData->m_ra3Only)
+	{
+		ra3LanTestUpdate(host, frame);
 		return;
 	}
 

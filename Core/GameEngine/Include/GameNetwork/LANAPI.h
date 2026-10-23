@@ -339,6 +339,10 @@ public:
 	virtual UnicodeString GetMyName() override { return m_name; }                 ///< What's my name?
 	virtual LANGameInfo* GetMyGame() override { return m_currentGame; }					      ///< What's my Game?
 	virtual UnsignedInt GetLocalIP() { return m_localIP; }								///< What's my IP?
+	LANPlayer *GetLobbyPlayers() { return m_lobbyPlayers; }						///< OpenCNC (R9.1): the players in the lobby (a list)
+	LANGameInfo *GetGames() { return m_games; }												///< OpenCNC (R9.1): the games we know about (a list)
+	Bool IsInLobby() const { return m_inLobby; }											///< OpenCNC (R9.1): in the lobby (not in a game's setup)
+	Bool IsStartTimerRunning() const { return m_gameStartTime != 0; }				///< OpenCNC (R9.1): the host's countdown to the start runs
 	virtual void fillInLANMessage( LANMessage *msg ) override;																	///< Fill in default params
 	virtual void checkMOTD() override;
 protected:
@@ -412,3 +416,25 @@ protected:
 	void handleInActive( LANMessage *msg, UnsignedInt senderIP );
 
 };
+
+
+// OpenCNC (R9.1): a front end that is not Zero Hour's WND screens (Red Alert 3 mode's, GameClient/RA3Lan.h).  While
+// TheLANFrontEnd is set, the callbacks (LANAPICallbacks.cpp) tell it what happened instead of updating those screens;
+// the protocol and the start of the game stay the same.  As with the screens, LANbuttonPushed is set when the front end
+// has to change what it shows (in a game's setup, back in the lobby): TheLAN reads no more messages until the front end
+// has done so and cleared it.
+class LANFrontEnd
+{
+public:
+	virtual ~LANFrontEnd() {}
+	virtual void lanLobbyChanged() = 0;																						///< players or games in the lobby came, went or changed
+	virtual void lanGameCreated( LANAPIInterface::ReturnType ret ) = 0;						///< RET_OK: in the setup of our own game
+	virtual void lanGameJoined( LANAPIInterface::ReturnType ret ) = 0;						///< RET_OK: in the setup of the game joined
+	virtual void lanGameChanged() = 0;																						///< the setup's slots or options changed
+	virtual void lanGameLeft( Bool hostLeft ) = 0;																///< out of the setup: back to the lobby
+	virtual void lanChat( const UnicodeString &player, UnsignedInt ip, const UnicodeString &message,
+		LANAPIInterface::ChatType type ) = 0;																				///< a line for the chat
+	virtual void lanStartTimer( Int seconds ) = 0;																///< the game starts in that many seconds
+	virtual void lanGameStart() = 0;																							///< the game starts (before MSG_NEW_GAME is sent)
+};
+extern LANFrontEnd *TheLANFrontEnd;

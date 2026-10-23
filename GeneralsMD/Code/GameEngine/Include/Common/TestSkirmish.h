@@ -60,6 +60,10 @@
 //   -lanTestAI <n>             with -lanTest host: also n hard AI players, in the first slots (so
 //                              with 8 AI players, the players joining get slots 10-16)
 //   -lanTest join              open the LAN lobby, join the first game listed, accept its options
+//                              (R9.1) In Red Alert 3 mode the same through GameClient/RA3Lan.h (no WND screens): the
+//                              map a file, a name (map_mp_2_feasel1) or a number; the computers hard and brutal by
+//                              turns; slot i's faction Allies, Soviet, Japan by turns, with -skirmishTeams k its team
+//                              i % k; the game's seed -skirmishSeed's
 //   GGC_CRC_LOG=1              also print the logic CRCs of a game being played ("logic crc frame")
 //   GGC_CRC_SECTIONS=1         print the CRC after each part of the logic CRC (objects, partition,
 //                              every player, AI pathfinder/data/groups), to find the part that

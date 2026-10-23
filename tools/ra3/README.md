@@ -1,5 +1,9 @@
 # 红警 3 测试工具
 
+- 局域网（R9.1 起，`GameClient/RA3Lan.h`）：
+  - `lan.sh N <地图> <秒> ["房主参数"] ["所有实例的参数"]`：在设备上开 N 个红警 3 模式的实例联机（`-multiInstance`，地址 127.0.0.1..N），由 `-lanTest` 自动建局、加入、接受、开局；默认无界面（`LAN_WINDOWED=1` 开窗口），静音，`GGC_CRC_LOG=1`。输出在 `build/multirun`，最后报告每个实例的槽位、CRC 检查点数和是否与第一个实例一致。超过一次命令的时限时先报 "(still running)"，用 `~/tools/longwait.sh` 等完后 `lan.sh report N` 看结果。
+    - 例：`lan.sh 4 map_mp_12_feasel1 330 "-lanTestAI 4" "-skirmishTeams 2 -testQuitAtFrame 6000"`：4 个玩家加 4 个电脑，两队，6000 帧。
+  - 红警 3 模式的 `-lanTest`：地图可以写文件、名字（`map_mp_2_feasel1`）或人数；电脑困难、凶残轮流；槽位 i 的阵营按盟军、苏联、帝国轮流，`-skirmishTeams k` 时在第 i % k 队；种子用 `-skirmishSeed`（默认 1234）。
 - 遭遇战 AI 的数据（R8.1）：
   - `gen_ai_layout.py --schemas <SDK 的 Schemas> --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl`：从 SDK 的 XSD 生成 AI 资产的编译布局表（`Sage::XmlView` 用）。只在 XSD 或要读的类型变了时重跑。
   - `-ra3aidump <文件>`：引擎把全部 AI 资产（人格、战略、建造、预算状态，微操，目标启发式，开局，阵营定义，AIData）写成 XML，然后退出。例：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3aidump C:/temp/ai.xml`。

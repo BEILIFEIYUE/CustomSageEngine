@@ -738,5 +738,5 @@ void LANAPI::handleInActive(LANMessage *msg, UnsignedInt senderIP) {
 	slot->unAccept();
 	AsciiString options = GenerateGameOptionsString();
 	RequestGameOptions(options, FALSE);
-	lanUpdateSlotList();
+	LANSlotListChanged();
 }
