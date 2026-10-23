@@ -76,6 +76,8 @@ void GameSlot::reset()
 	m_origPlayerTemplate = -1;
 	m_origStartPos = -1;
 	m_origColor = -1;
+	m_ra3AILevel = -1;
+	m_ra3AIPersonality.clear();
 }
 
 void GameSlot::saveOriginalSetup()
@@ -1110,9 +1112,17 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 				c = 'M';
 			else
 				c = 'H';
-			str.format("C%c,%d,%d,%d,%d:", c,
+			str.format("C%c,%d,%d,%d,%d", c,
 				slot->getColor(), slot->getPlayerTemplate(),
 				slot->getStartPos(), slot->getTeamNumber());
+			// OpenCNC (R8.2): a Red Alert 3 AI's difficulty and personality, only when it has them
+			if (slot->getRA3AILevel() >= 0)
+			{
+				AsciiString ra3;
+				ra3.format(",%d/%s", slot->getRA3AILevel(), slot->getRA3AIPersonality().str());
+				str.concat(ra3);
+			}
+			str.concat(':');
 		}
 		else if (slot && slot->getState() == SLOT_OPEN)
 		{
@@ -1643,6 +1653,20 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 							newSlot[i].setTeamNumber(team);
 							//DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is %d", team));
 
+							// OpenCNC (R8.2): a Red Alert 3 AI's "<level>/<personality>"
+							const char *ra3 = strtok_r(nullptr,",",&slotPos);
+							if (ra3 && *ra3)
+							{
+								const Int level = atoi(ra3);
+								const char *slash = strchr(ra3, '/');
+								if (level < 0 || level > 3 || !slash)
+								{
+									optionsOk = false;
+									DEBUG_LOG(("ParseAsciiStringToGameInfo - Red Alert 3 AI is invalid, quitting"));
+									break;
+								}
+								newSlot[i].setRA3AI(level, AsciiString(slash + 1));
+							}
 						}
 						break;
 						case 'O':
@@ -1739,9 +1763,13 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	XferVersion version = currentVersion;
 #else
 	// OpenCNC: version 5 adds the rules version.  Games by the original rules still write version 4,
-	// so their saves keep the original bytes.
-	const XferVersion currentVersion = 5;
+	// so their saves keep the original bytes.  (R8.2) Version 6 adds the Red Alert 3 AIs' difficulties and
+	// personalities, only written when a slot has one.
+	const XferVersion currentVersion = 6;
 	XferVersion version = getRulesVersion() != RULES_RETAIL ? 5 : 4;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		if (m_slot[i] && m_slot[i]->getRA3AILevel() >= 0)
+			version = 6;
 #endif
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1809,6 +1837,15 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
  		Int origPlayerTemplate=m_slot[slot]->getOriginalPlayerTemplate();
 		xfer->xferInt(&origPlayerTemplate);
 
+		// OpenCNC (R8.2)
+		Int ra3AILevel = m_slot[slot]->getRA3AILevel();
+		AsciiString ra3AIPersonality = m_slot[slot]->getRA3AIPersonality();
+		if (version >= 6)
+		{
+			xfer->xferInt(&ra3AILevel);
+			xfer->xferAsciiString(&ra3AIPersonality);
+		}
+
 		if( xfer->getXferMode() == XFER_LOAD ) {
 			m_slot[slot]->setState((SlotState)state, name);
 			if (isAccepted) m_slot[slot]->setAccept();
@@ -1822,6 +1859,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 			m_slot[slot]->setColor(color);
 			m_slot[slot]->setStartPos(startPos);
 			m_slot[slot]->setPlayerTemplate(playerTemplate);
+			m_slot[slot]->setRA3AI(version >= 6 ? ra3AILevel : -1, version >= 6 ? ra3AIPersonality : AsciiString::TheEmptyString);
 		}
 	}
 

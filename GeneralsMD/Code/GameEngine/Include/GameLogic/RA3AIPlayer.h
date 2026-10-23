@@ -1,0 +1,153 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3AIPlayer.h -- OpenCNC (R8): Red Alert 3's skirmish AI, a computer player that plays by the game's own AI data
+// (GameLogic/RA3AIData.h).
+//
+// In Red Alert 3 mode every computer player is one (Player::setPlayerType). It is part of the logic: it reads the
+// game's state and acts on the logic directly, the same on every machine (its random choices are the logic's), so a
+// network game or a replay needs nothing from it. What it plays by comes from its slot (GameSlot::getRA3AILevel,
+// getRA3AIPersonality, in the game's slot list: replays have it):
+//   - the difficulty (easy, medium, hard, brutal): which of the personality's states, openings, caps ... it uses;
+//   - the personality (AIPersonalityDefinition; none: one of its side's skirmish personalities, at random).
+// Only a slot with them makes one (a test scenario's computer players, a game recorded before R8 keep the engine's
+// AI: with Red Alert 3's factions it does nothing).
+//
+// What it does (R8.2: the skeleton; the managers' actions come in R8.3 ...):
+//   - the opening: chosen at the start among the personality's (their heuristics, weights);
+//   - the states: budget (the best scoring one: how the income is split), build and strategic (every one that scores
+//     above 0 is on). A state scores the product of its heuristics' values (heuristics: RA3AIData.h);
+//   - the bank: its money split into accounts (RA3AI::Account) as the budget says; the resource cheat (the income of
+//     its harvesters multiplied, Player::getRA3IncomeMultiplier).
+//
+// RA3_AI_REPORT=<seconds>: every so often each one writes what it is doing to stderr ("[ra3ai] ..."); it is read only.
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+class Object;
+class Player;
+class SpecialPowerTemplate;
+class Team;
+class TeamPrototype;
+class ThingTemplate;
+class Waypoint;
+
+#include "GameLogic/AIPlayer.h"
+#include "GameLogic/RA3AIData.h"
+
+#include <vector>
+
+class RA3AIPlayer : public AIPlayer
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AIPlayer, "RA3AIPlayer" )
+
+public:
+	RA3AIPlayer( Player *p );
+
+	/// a player whose slot has a Red Alert 3 AI's difficulty (GameSlot::getRA3AILevel): Player::setPlayerType makes it
+	/// one of these (the others keep the engine's AI, which does nothing with Red Alert 3's factions)
+	static Bool wantedFor( const Player *p );
+
+	// AIPlayer
+	virtual void update() override;
+	virtual void newMap() override;
+	virtual void onUnitProduced( Object *factory, Object *unit ) override;
+	virtual void onStructureProduced( Object *factory, Object *structure ) override;
+	virtual Bool isSkirmishAI() override { return TRUE; }
+	virtual Player *getAiEnemy() override { return nullptr; }
+	// (Zero Hour's scripted AI: not for Red Alert 3's)
+	virtual void buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild ) override {}
+	virtual void buildAIBaseDefense( Bool flank ) override {}
+	virtual void buildAIBaseDefenseStructure( const AsciiString &thingName, Bool flank ) override {}
+	virtual void buildSpecificAIBuilding( const AsciiString &thingName ) override {}
+	virtual void recruitSpecificAITeam( TeamPrototype *teamProto, Real recruitRadius ) override {}
+	virtual Bool checkBridges( Object *unit, Waypoint *way ) override { return FALSE; }
+	virtual void repairStructure( ObjectID structure ) override {}
+	virtual void selectSkillset( Int skillset ) override {}
+
+	/// it plays (FALSE: a passive player, or not started yet)
+	Bool isActive() const { return m_personality != nullptr; }
+	const RA3AI::Personality *getPersonality() const { return m_personality; }
+	/// RA3AI::Difficulty (-1: passive)
+	Int getLevel() const { return m_level; }
+	/// what it is doing, one line (the report)
+	AsciiString describe() const;
+
+protected:
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	/// what it knows of the game while its states are scored (rebuilt each time)
+	struct Seen
+	{
+		Object *obj;
+		Int relation;			///< RA3AI::ObjectFilter's relationship bits: 1 ally, 2 enemy, 4 neutral, 8 its own
+		Real nearBase;			///< (enemies) the distance to its nearest structure
+	};
+
+	void start();
+	void choosePersonality();
+	void chooseOpening();
+	void updateBank();
+	void updateStates();
+	void look();
+	Real score( const std::vector<RA3AI::Heuristic> &heuristics );
+	Real value( const RA3AI::Heuristic &h );
+	Real secondsSince( Int countFrom ) const;
+	Real power( Bool own, const RA3AI::Heuristic &h ) const;
+	Bool pathExists( const ThingTemplate *tester, Bool water );
+	void report();
+
+	// the choices (saved)
+	Int m_level;						///< RA3AI::Difficulty; -1 passive
+	AsciiString m_personalityName;		///< the AIPersonalityDefinition chosen ("": not yet)
+	Bool m_started;
+	UnsignedInt m_startFrame;
+	Int m_opening;						///< in the personality's openings (-1: none)
+	Int m_openingStep;					///< its next order
+	Bool m_openingDone;
+	UnsignedInt m_lastExpansionFrame;
+
+	// the bank (saved)
+	Real m_account[RA3AI::ACCOUNT_COUNT];
+
+	// the states (saved)
+	Int m_budget;						///< in the personality's budget states (-1: none)
+	std::vector<Bool> m_buildOn;		///< by the personality's build states
+	std::vector<Bool> m_strategicOn;	///< by its strategic states
+	UnsignedInt m_nextStates;			///< when they are scored next
+
+	// (not saved: found again)
+	const RA3AI::Personality *m_personality;
+	std::vector<Seen> m_seen;
+	std::vector<Coord3D> m_structures;	///< its structures' positions
+	UnsignedInt m_seenFrame;
+	struct PathCheck
+	{
+		const ThingTemplate *tester;
+		Bool water;
+		Bool exists;
+		UnsignedInt frame;
+	};
+	std::vector<PathCheck> m_paths;
+	UnsignedInt m_nextReport;
+};

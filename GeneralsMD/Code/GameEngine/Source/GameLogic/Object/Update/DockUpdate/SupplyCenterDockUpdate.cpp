@@ -124,7 +124,9 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 			;
 		// (R6.7 (6)) more with the protocols' harvester bonus (Free Trade)
 		const Real bonus = ownerPlayer->getRA3ProductionBonus( 2 );
-		value += bonus != 0.0f ? (UnsignedInt)floorf( ra3Cargo * (1.0f + bonus) ) : (UnsignedInt)ra3Cargo;
+		// (R8.2) and a skirmish AI's resource cheat
+		const Real cheat = ownerPlayer->getRA3IncomeMultiplier();
+		value += bonus != 0.0f || cheat != 1.0f ? (UnsignedInt)floorf( ra3Cargo * (1.0f + bonus) * cheat ) : (UnsignedInt)ra3Cargo;
 	}
 	while( supplyTruckAI->loseOneBox() )
 		value += ownerPlayer->getSupplyBoxValue();

@@ -1,0 +1,1054 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3AIPlayer.cpp -- OpenCNC (R8): Red Alert 3's skirmish AI. See RA3AIPlayer.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameLogic/RA3AIPlayer.h"
+
+#include "Common/GameState.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3Construction.h"
+#include "GameNetwork/GameInfo.h"
+
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace
+{
+
+const UnsignedInt STATE_FRAMES = LOGICFRAMES_PER_SECOND / 2;	///< how often the states are scored
+const UnsignedInt PATH_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< how long a path check holds
+const Real FAR_AWAY = 1.0e9f;
+
+/// RA3_AI_REPORT=<seconds>: the report's interval (0: none)
+UnsignedInt reportFrames()
+{
+	static const UnsignedInt frames = []() -> UnsignedInt {
+		const char *s = getenv("RA3_AI_REPORT");
+		const Real seconds = s ? static_cast<Real>(atof(s)) : 0.0f;
+		return seconds > 0.0f ? static_cast<UnsignedInt>(seconds * LOGICFRAMES_PER_SECOND + 0.5f) : 0u;
+	}();
+	return frames;
+}
+
+void say(const char *fmt, ...)
+{
+	char buf[1024];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, args);
+	va_end(args);
+	fprintf(stderr, "[ra3ai] t=%u %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, buf);
+	DEBUG_LOG(("[ra3ai] %s", buf));
+}
+
+/// the slot a skirmish or network player plays ("player<n>": the game's slot n; -1 none)
+Int slotOf(const Player *p)
+{
+	const AsciiString name = TheNameKeyGenerator->keyToName(p->getPlayerNameKey());
+	if (name.getLength() <= 6 || strncmp(name.str(), "player", 6) != 0)
+		return -1;
+	for (const char *c = name.str() + 6; *c; ++c)
+		if (*c < '0' || *c > '9')
+			return -1;
+	return atoi(name.str() + 6);
+}
+
+/// what an object is worth: its cost, as much of it as it has health
+Real worth(const Object *o)
+{
+	Real cost = static_cast<Real>(o->getTemplate()->friend_getBuildCost());
+	const BodyModuleInterface *body = o->getBodyModule();
+	if (body && body->getMaxHealth() > 0.0f)
+		cost *= body->getHealth() / body->getMaxHealth();
+	return cost;
+}
+
+KindOfType kindNamed(const char *name)
+{
+	const Int bit = KindOfMaskType::getSingleBitFromName(name);
+	return bit >= 0 ? static_cast<KindOfType>(bit) : KINDOF_INVALID;
+}
+
+Bool isTechBuilding(const Object *o)
+{
+	static const KindOfType ra3Tech = kindNamed("NEUTRAL_TECH");
+	return o->isKindOf(KINDOF_TECH_BUILDING) || (ra3Tech != KINDOF_INVALID && o->isKindOf(ra3Tech));
+}
+
+/// a flag set of a heuristic's data, as the engine's KindOf
+KindOfMaskType kindsOf(const Sage::XmlView &v, const char *field)
+{
+	KindOfMaskType out;
+	const Sage::XmlField *f = v.field(field);
+	if (!f)
+		return out;
+	const std::vector<uint32_t> words = v.flagWords(field);
+	for (size_t w = 0; w < words.size(); ++w)
+		for (Int b = 0; b < 32; ++b)
+			if ((words[w] >> b) & 1)
+				if (const char *name = RA3AI::layout().enumName(f->enumIndex, static_cast<Int>(w * 32 + b)))
+				{
+					const Int bit = KindOfMaskType::getSingleBitFromName(name);
+					if (bit >= 0)
+						out.set(bit);
+				}
+	return out;
+}
+
+/// whether the data's surface flags (AITargetLocationBitFlags: bit 0 Water, bit 1 Land) take a place
+Bool onSurface(UnsignedInt flags, const Coord3D &pos)
+{
+	if ((flags & 3) == 3 || flags == 0)
+		return TRUE;
+	const Bool water = TheTerrainLogic->isUnderwater(pos.x, pos.y);
+	return water ? (flags & 1) != 0 : (flags & 2) != 0;
+}
+
+/// a place near pos where a unit with that locomotor set can be (rings out to maxRadius); FALSE: none
+Bool nearestValid(const LocomotorSet &set, const Coord3D &pos, Real maxRadius, Coord3D &out)
+{
+	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	if (!pf)
+		return FALSE;
+	for (Real r = 0.0f; r <= maxRadius; r += 40.0f)
+	{
+		const Int steps = r <= 0.0f ? 1 : 16;
+		for (Int i = 0; i < steps; ++i)
+		{
+			const Real a = (2.0f * PI * i) / steps;
+			Coord3D p = pos;
+			p.x += r * cosf(a);
+			p.y += r * sinf(a);
+			if (p.x < 0.0f || p.y < 0.0f)
+				continue;
+			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+			if (pf->validMovementPosition(FALSE, LAYER_GROUND, set, &p))
+			{
+				out = p;
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::wantedFor( const Player *p )
+{
+	const Int slot = p ? slotOf(p) : -1;
+	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
+	return gs && gs->isAI() && gs->getRA3AILevel() >= 0 && gs->getRA3AILevel() < RA3AI::DIFFICULTY_COUNT;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3AIPlayer::RA3AIPlayer( Player *p ) :
+	AIPlayer(p),
+	m_level(-1),
+	m_started(FALSE),
+	m_startFrame(0),
+	m_opening(-1),
+	m_openingStep(0),
+	m_openingDone(FALSE),
+	m_lastExpansionFrame(0),
+	m_budget(-1),
+	m_nextStates(0),
+	m_personality(nullptr),
+	m_seenFrame(~0u),
+	m_nextReport(0)
+{
+	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+		m_account[a] = 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3AIPlayer::~RA3AIPlayer()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::newMap()
+{
+	// (what it plays by is read from its slot at its first update: the game's objects are there then)
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::onUnitProduced( Object *factory, Object *unit )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::update()
+{
+	if (!m_started)
+	{
+		start();
+		if (!m_started)
+			return;
+	}
+	if (!m_personality)
+		return;
+	updateBank();
+	if (TheGameLogic->getFrame() >= m_nextStates)
+	{
+		updateStates();
+		m_nextStates = TheGameLogic->getFrame() + STATE_FRAMES;
+	}
+	report();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::start()
+{
+	// (the players' starting buildings are there from the first frame)
+	if (TheGameLogic->getFrame() < 1)
+		return;
+	m_started = TRUE;
+	m_startFrame = TheGameLogic->getFrame();
+	m_lastExpansionFrame = m_startFrame;
+	const Int slot = slotOf(m_player);
+	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
+	m_level = gs && gs->isAI() ? gs->getRA3AILevel() : -1;
+	if (m_level < 0 || m_level >= RA3AI::DIFFICULTY_COUNT)
+	{
+		// (a test scenario's player, or a game from before R8: it does nothing)
+		m_level = -1;
+		if (reportFrames())
+			say("%s: passive (no AI level in its slot)", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str());
+		return;
+	}
+	choosePersonality();
+	if (!m_personality)
+	{
+		m_level = -1;
+		return;
+	}
+	m_account[RA3AI::ACCOUNT_SLUSH_FUND] = static_cast<Real>(m_player->getMoney()->countMoney());
+	chooseOpening();
+	m_nextStates = m_startFrame;
+	if (reportFrames())
+	{
+		const RA3AI::Personality &p = *m_personality;
+		say("%s (%s): %s at %s, opening %s (of %d), resources x%.2f; states: %d budget, %d build, %d strategic",
+		    TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), m_player->getSide().str(), p.name,
+		    RA3AI::difficultyName(m_level), m_opening >= 0 ? p.openings[m_opening].name : "none",
+		    static_cast<Int>(p.openings.size()), p.resourceMultiplier, static_cast<Int>(p.budgetStates.size()),
+		    static_cast<Int>(p.buildStates.size()), static_cast<Int>(p.strategicStates.size()));
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::choosePersonality()
+{
+	const Int slot = slotOf(m_player);
+	const GameSlot *gs = TheGameInfo && slot >= 0 ? TheGameInfo->getConstSlot(slot) : nullptr;
+	const AsciiString side = m_player->getSide();
+	const Sage::Asset *asset = nullptr;
+	if (m_personalityName.isEmpty())
+	{
+		const AsciiString wanted = gs ? gs->getRA3AIPersonality() : AsciiString::TheEmptyString;
+		if (!wanted.isEmpty())
+			asset = RA3AI::find("AIPersonalityDefinition", wanted.str()).asset();
+		if (asset)
+			asset = RA3AI::personalityForSide(asset, side.str());
+		else
+		{
+			// one of the side's, at random (the logic's random numbers: the same on every machine)
+			const std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
+			if (!mine.empty())
+				asset = mine[GameLogicRandomValue(0, static_cast<Int>(mine.size()) - 1)];
+		}
+		if (asset)
+			m_personalityName = asset->instanceName();
+	}
+	else
+		asset = RA3AI::find("AIPersonalityDefinition", m_personalityName.str()).asset();
+	m_personality = RA3AI::personality(asset, m_level);
+	if (!m_personality)
+	{
+		say("%s (%s): no personality for it", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+		    side.str());
+		return;
+	}
+	m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+	m_buildOn.resize(m_personality->buildStates.size(), FALSE);
+	m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::chooseOpening()
+{
+	// among those whose heuristics pass, by their weights
+	const std::vector<RA3AI::Opening> &openings = m_personality->openings;
+	std::vector<Real> weights(openings.size(), 0.0f);
+	Real total = 0.0f;
+	look();
+	for (size_t i = 0; i < openings.size(); ++i)
+	{
+		const Real s = openings[i].heuristics.empty() ? 1.0f : score(openings[i].heuristics);
+		weights[i] = s > 0.0f ? s * openings[i].weight : 0.0f;
+		total += weights[i];
+	}
+	m_opening = -1;
+	if (total > 0.0f)
+	{
+		Real r = GameLogicRandomValueReal(0.0f, total);
+		for (size_t i = 0; i < openings.size() && m_opening < 0; ++i)
+		{
+			if (weights[i] <= 0.0f)
+				continue;
+			if (r <= weights[i])
+				m_opening = static_cast<Int>(i);
+			r -= weights[i];
+		}
+		for (size_t i = openings.size(); i-- > 0 && m_opening < 0;)
+			if (weights[i] > 0.0f)
+				m_opening = static_cast<Int>(i);
+	}
+	m_openingStep = 0;
+	m_openingDone = m_opening < 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updateBank()
+{
+	// the money as the accounts say; what came in goes to them by the budget's shares, what went out (not through the
+	// bank) is taken from the slush fund first, then from all as much as they have
+	const Real money = static_cast<Real>(m_player->getMoney()->countMoney());
+	Real sum = 0.0f;
+	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+		sum += m_account[a];
+	const Real diff = money - sum;
+	if (diff > 0.5f)
+	{
+		const RA3AI::StateDef *budget = m_budget >= 0 ? m_personality->budgetStates[m_budget] : nullptr;
+		Real shares = 0.0f;
+		for (Int a = 0; budget && a < RA3AI::ACCOUNT_COUNT; ++a)
+			shares += budget->share[a];
+		if (shares > 0.0f)
+			for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+				m_account[a] += diff * budget->share[a] / shares;
+		else
+			m_account[RA3AI::ACCOUNT_SLUSH_FUND] += diff;
+	}
+	else if (diff < -0.5f)
+	{
+		Real owed = -diff;
+		const Real fromSlush = owed < m_account[RA3AI::ACCOUNT_SLUSH_FUND] ? owed : m_account[RA3AI::ACCOUNT_SLUSH_FUND];
+		m_account[RA3AI::ACCOUNT_SLUSH_FUND] -= fromSlush;
+		owed -= fromSlush;
+		if (owed > 0.0f && sum - fromSlush > 0.0f)
+		{
+			const Real rest = sum - fromSlush;
+			for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+				if (a != RA3AI::ACCOUNT_SLUSH_FUND)
+					m_account[a] -= owed * (m_account[a] / rest);
+		}
+		for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+			if (m_account[a] < 0.0f)
+				m_account[a] = 0.0f;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::updateStates()
+{
+	look();
+	const RA3AI::Personality &p = *m_personality;
+	// the budget: the best scoring one
+	Int best = -1;
+	Real bestScore = 0.0f;
+	for (size_t i = 0; i < p.budgetStates.size(); ++i)
+	{
+		const Real s = score(p.budgetStates[i]->heuristics);
+		if (s > bestScore)
+		{
+			best = static_cast<Int>(i);
+			bestScore = s;
+		}
+	}
+	m_budget = best;
+	// build and strategic states: every one that scores
+	for (size_t i = 0; i < p.buildStates.size(); ++i)
+		m_buildOn[i] = score(p.buildStates[i]->heuristics) > 0.0f;
+	for (size_t i = 0; i < p.strategicStates.size(); ++i)
+		m_strategicOn[i] = score(p.strategicStates[i]->heuristics) > 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::look()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_seenFrame == now)
+		return;
+	m_seenFrame = now;
+	m_seen.clear();
+	m_structures.clear();
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead())
+			continue;
+		const Player *owner = o->getControllingPlayer();
+		Int relation = 4;
+		if (owner == m_player)
+			relation = 8;
+		else if (o->getTeam())
+		{
+			const Relationship r = m_player->getRelationship(o->getTeam());
+			relation = r == ALLIES ? 1 : r == ENEMIES ? 2 : 4;
+		}
+		m_seen.push_back({o, relation, FAR_AWAY});
+		if (relation == 8 && o->isKindOf(KINDOF_STRUCTURE))
+			m_structures.push_back(*o->getPosition());
+	}
+	for (Seen &s : m_seen)
+	{
+		if (s.relation != 2)
+			continue;
+		const Coord3D *pos = s.obj->getPosition();
+		Real best = FAR_AWAY;
+		for (const Coord3D &c : m_structures)
+		{
+			const Real dx = pos->x - c.x, dy = pos->y - c.y;
+			const Real d2 = dx * dx + dy * dy;
+			if (d2 < best)
+				best = d2;
+		}
+		s.nearBase = best < FAR_AWAY ? sqrtf(best) : FAR_AWAY;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::score( const std::vector<RA3AI::Heuristic> &heuristics )
+{
+	Real s = 1.0f;
+	for (const RA3AI::Heuristic &h : heuristics)
+	{
+		s *= value(h);
+		if (s <= 0.0f)
+			return 0.0f;
+	}
+	return s;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::secondsSince( Int countFrom ) const
+{
+	// AITimerType: MAP_START (0), AI_START (1)
+	const UnsignedInt from = countFrom == 1 ? m_startFrame : 0u;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return now > from ? static_cast<Real>(now - from) / LOGICFRAMES_PER_SECOND : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::power( Bool own, const RA3AI::Heuristic &h ) const
+{
+	// the worth of the units of the kinds it asks for (and of the defenses: structures that attack, when asked for);
+	// the enemies': on average, of those still in the game
+	const KindOfMaskType kinds = kindsOf(h.data, own ? "OwnKindOf" : "EnemyKindOf");
+	const Bool defenses = h.data.boolean(own ? "IncludeOwnDefenses" : "IncludeEnemyDefenses", TRUE);
+	Real total = 0.0f;
+	std::vector<const Player *> players;
+	for (const Seen &s : m_seen)
+	{
+		if (s.relation != (own ? 8 : 2))
+			continue;
+		const Object *o = s.obj;
+		if (o->isKindOf(KINDOF_STRUCTURE))
+		{
+			if (!defenses || !o->isKindOf(KINDOF_CAN_ATTACK))
+				continue;
+		}
+		else if (kinds.any() && !o->isAnyKindOf(kinds))
+			continue;
+		total += worth(o);
+		if (!own)
+		{
+			const Player *p = o->getControllingPlayer();
+			Bool known = FALSE;
+			for (const Player *q : players)
+				known = known || q == p;
+			if (!known)
+				players.push_back(p);
+		}
+	}
+	return own || players.empty() ? total : total / static_cast<Real>(players.size());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::pathExists( const ThingTemplate *tester, Bool water )
+{
+	// from near its base to near an enemy's (any of them); the pathfinder's zones (as for a unit of that kind: its
+	// normal locomotors); held for a while
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (const PathCheck &c : m_paths)
+		if (c.tester == tester && c.water == water && now < c.frame + PATH_FRAMES)
+			return c.exists;
+	Bool exists = FALSE;
+	AIUpdateModuleData *ai = tester ? const_cast<ThingTemplate *>(tester)->friend_getAIModuleInfo() : nullptr;
+	const LocomotorTemplateVector *locos = ai ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
+	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	if (locos && pf && !m_structures.empty())
+	{
+		LocomotorSet set;
+		for (const LocomotorTemplate *lt : *locos)
+			set.addLocomotor(lt);
+		Coord3D from;
+		if (nearestValid(set, m_structures.front(), 1500.0f, from))
+		{
+			std::vector<const Player *> tried;
+			for (const Seen &s : m_seen)
+			{
+				if (exists || s.relation != 2 || !s.obj->isKindOf(KINDOF_STRUCTURE))
+					continue;
+				const Player *p = s.obj->getControllingPlayer();
+				Bool known = FALSE;
+				for (const Player *q : tried)
+					known = known || q == p;
+				if (known)
+					continue;
+				tried.push_back(p);
+				Coord3D to;
+				if (nearestValid(set, *s.obj->getPosition(), 1500.0f, to))
+					exists = pf->clientSafeQuickDoesPathExist(set, &from, &to);
+			}
+		}
+	}
+	(void)water;
+	for (PathCheck &c : m_paths)
+		if (c.tester == tester && c.water == water)
+		{
+			c.exists = exists;
+			c.frame = now;
+			return exists;
+		}
+	m_paths.push_back({tester, water, exists, now});
+	return exists;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
+{
+	const Sage::XmlView &d = h.data;
+	switch (h.kind)
+	{
+		case RA3AI::H_CONSTANT:
+			return d.real("Weight", 1.0f);
+		case RA3AI::H_TIMER:
+		{
+			const Real t = secondsSince(d.integer("CountFrom"));
+			const Real end = d.real("EndTime", -1.0f);
+			return t >= d.real("StartTime") && (end < 0.0f || t <= end) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_INTERVAL:
+		{
+			// off for IntervalTime, then on for ActiveTime, over and over
+			const Real interval = d.real("IntervalTime", 60.0f), active = d.real("ActiveTime", 30.0f);
+			if (interval + active <= 0.0f)
+				return 1.0f;
+			const Real phase = fmodf(secondsSince(d.integer("CountFrom")), interval + active);
+			return phase >= interval ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_POWER_ADVANTAGE:
+		{
+			const Real mine = power(TRUE, h), theirs = power(FALSE, h);
+			const Real ratio = theirs > 0.0f ? mine / theirs : (mine > 0.0f ? FAR_AWAY : 1.0f);
+			const Bool above = d.boolean("Above", TRUE);
+			return (above ? ratio >= d.real("Value", 1.0f) : ratio < d.real("Value", 1.0f)) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_INCOME_ADVANTAGE:
+		case RA3AI::H_OPPONENT_FUNDS:
+		{
+			// its income (money a minute) against its enemies' (on average); OpponentFunds: their money against its
+			Real theirs = 0.0f;
+			Int n = 0;
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+			{
+				Player *p = ThePlayerList->getNthPlayer(i);
+				if (!p || p == m_player || !p->isPlayerActive() || m_player->getRelationship(p->getDefaultTeam()) != ENEMIES)
+					continue;
+				theirs += h.kind == RA3AI::H_OPPONENT_FUNDS ? static_cast<Real>(p->getMoney()->countMoney())
+				                                             : static_cast<Real>(p->getMoney()->getCashPerMinute());
+				++n;
+			}
+			if (n > 0)
+				theirs /= static_cast<Real>(n);
+			const Real mine = h.kind == RA3AI::H_OPPONENT_FUNDS ? static_cast<Real>(m_player->getMoney()->countMoney())
+			                                                     : static_cast<Real>(m_player->getMoney()->getCashPerMinute());
+			if (h.kind == RA3AI::H_OPPONENT_FUNDS)
+				return mine > 0.0f ? theirs / mine : (theirs > 0.0f ? 2.0f : 1.0f);
+			const Real ratio = theirs > 0.0f ? mine / theirs : (mine > 0.0f ? FAR_AWAY : 1.0f);
+			const Bool above = d.boolean("Above", TRUE);
+			return (above ? ratio >= d.real("Value", 1.0f) : ratio < d.real("Value", 1.0f)) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_ENEMY_NEARBY:
+		{
+			// enemies (of the filter's kinds; none given: those that can attack) near its structures, worth enough
+			const Real distance = d.real("Distance", 1000.0f);
+			const Real minValue = static_cast<Real>(d.integer("MinEnemyValue"));
+			Real found = 0.0f;
+			Bool any = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 2 || s.nearBase > distance)
+					continue;
+				if (h.filter.isSet() ? !h.filter.matches(s.obj, m_player) : !s.obj->isKindOf(KINDOF_CAN_ATTACK))
+					continue;
+				any = TRUE;
+				found += worth(s.obj);
+				if (found >= minValue)
+					break;
+			}
+			const Bool nearby = any && found >= minValue;
+			return nearby == d.boolean("EnemyNearby", TRUE) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_UNDER_ATTACK:
+		{
+			// one of its structures or harvesters hit lately
+			const UnsignedInt since = static_cast<UnsignedInt>(d.real("TimeSinceAttacked", 4.0f) * LOGICFRAMES_PER_SECOND);
+			const UnsignedInt now = TheGameLogic->getFrame();
+			Bool attacked = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8 || !(s.obj->isKindOf(KINDOF_STRUCTURE) || s.obj->isKindOf(KINDOF_HARVESTER)))
+					continue;
+				const BodyModuleInterface *body = s.obj->getBodyModule();
+				const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
+				if (hit && *hit > 0 && now <= *hit + since)
+				{
+					attacked = TRUE;
+					break;
+				}
+			}
+			return attacked == d.boolean("UnderAttack", TRUE) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_PRODUCTION_ADVANTAGE:
+		{
+			// its factories against its enemies' (on average)
+			Real mine = 0.0f, theirs = 0.0f;
+			std::vector<const Player *> players;
+			for (const Seen &s : m_seen)
+			{
+				if ((s.relation != 8 && s.relation != 2) || !s.obj->isKindOf(KINDOF_STRUCTURE) || !s.obj->getProductionUpdateInterface())
+					continue;
+				if (s.relation == 8)
+				{
+					mine += 1.0f;
+					continue;
+				}
+				theirs += 1.0f;
+				Bool known = FALSE;
+				for (const Player *q : players)
+					known = known || q == s.obj->getControllingPlayer();
+				if (!known)
+					players.push_back(s.obj->getControllingPlayer());
+			}
+			if (!players.empty())
+				theirs /= static_cast<Real>(players.size());
+			return theirs > 0.0f ? mine / theirs : (mine > 0.0f ? 2.0f : 1.0f);
+		}
+		case RA3AI::H_OPENING_MOVE:
+			return m_openingDone == d.boolean("Complete", TRUE) ? 1.0f : 0.0f;
+		case RA3AI::H_HARVESTER_CAP:
+		{
+			Int harvesters = 0;
+			for (const Seen &s : m_seen)
+				if (s.relation == 8 && s.obj->isKindOf(KINDOF_HARVESTER))
+					++harvesters;
+			return harvesters < d.integer("MaxHarvesters", 5) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_RESOURCE_NODE_SHARE:
+		case RA3AI::H_TECH_BUILDING_SHARE:
+		{
+			// its share of the map's ore mines (one is its when a refinery of its is near it) or tech buildings,
+			// against a fair share (all of them / the players in the game)
+			const Bool nodes = h.kind == RA3AI::H_RESOURCE_NODE_SHARE;
+			const Real radius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f);
+			Int total = 0, mine = 0;
+			for (const Seen &s : m_seen)
+			{
+				const Object *o = s.obj;
+				if (nodes ? !o->isKindOf(KINDOF_SUPPLY_SOURCE) : !isTechBuilding(o))
+					continue;
+				++total;
+				if (!nodes)
+				{
+					mine += s.relation == 8 ? 1 : 0;
+					continue;
+				}
+				for (const Seen &r : m_seen)
+				{
+					if (r.relation != 8 || !r.obj->isKindOf(KINDOF_CASH_GENERATOR))
+						continue;
+					const Real dx = r.obj->getPosition()->x - o->getPosition()->x;
+					const Real dy = r.obj->getPosition()->y - o->getPosition()->y;
+					if (dx * dx + dy * dy <= radius * radius)
+					{
+						++mine;
+						break;
+					}
+				}
+			}
+			Int players = 0;
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+			{
+				const Player *p = ThePlayerList->getNthPlayer(i);
+				if (p && p->isPlayerActive() && p->isPlayableSide())
+					++players;
+			}
+			const Real fair = players > 0 ? static_cast<Real>(total) / players : 0.0f;
+			const Real share = fair > 0.0f ? static_cast<Real>(mine) / fair : 1.0f;
+			const Bool above = d.boolean("Above", FALSE);
+			const Real want = d.real("PercentOfFairShare", 1.0f);
+			return (above ? share >= want : share < want) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_MONEY:
+		{
+			const Real money = static_cast<Real>(m_player->getMoney()->countMoney());
+			const Bool above = d.boolean("Above", TRUE);
+			const Real want = static_cast<Real>(d.integer("Money", 1000));
+			return (above ? money >= want : money < want) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_TIME_SINCE_EXPANSION:
+		{
+			const UnsignedInt now = TheGameLogic->getFrame();
+			const Real t = now > m_lastExpansionFrame ? static_cast<Real>(now - m_lastExpansionFrame) / LOGICFRAMES_PER_SECOND : 0.0f;
+			return (t >= d.real("Time", 60.0f)) == d.boolean("Past", TRUE) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_IS_BUILDING:
+		{
+			// one of its construction yards builds (or has built, to put down) something of those kinds (none given: anything)
+			const KindOfMaskType kinds = kindsOf(d, "KindOf");
+			Bool building = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8)
+					continue;
+				const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj);
+				for (Int q = 0; cq && q < cq->queueCount() && !building; ++q)
+				{
+					const ThingTemplate *t = cq->queueWhat(q);
+					building = t && (!kinds.any() || t->isAnyKindOf(kinds));
+				}
+				if (building)
+					break;
+			}
+			return building == d.boolean("PassIfBuilding", TRUE) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_ALL_NEARBY_NODES_FULL:
+		case RA3AI::H_OPEN_NODE:
+		{
+			// ore mines near its structures (ResourceNodeSearchRadius), each taken when anyone's refinery is near it;
+			// OpenNode: one not taken, far enough from the enemies' structures
+			const Real radius = m_personality->view.real("ResourceNodeSearchRadius", 500.0f);
+			const Real fromEnemy = h.kind == RA3AI::H_OPEN_NODE ? d.real("MinDistanceFromEnemy", 400.0f) : 0.0f;
+			Bool anyNear = FALSE, anyOpen = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				const Object *o = s.obj;
+				if (!o->isKindOf(KINDOF_SUPPLY_SOURCE))
+					continue;
+				Bool close = h.kind == RA3AI::H_OPEN_NODE;
+				for (const Coord3D &c : m_structures)
+				{
+					const Real dx = c.x - o->getPosition()->x, dy = c.y - o->getPosition()->y;
+					close = close || dx * dx + dy * dy <= radius * radius;
+				}
+				if (!close)
+					continue;
+				anyNear = TRUE;
+				Bool taken = FALSE, enemyClose = FALSE;
+				for (const Seen &r : m_seen)
+				{
+					const Real dx = r.obj->getPosition()->x - o->getPosition()->x;
+					const Real dy = r.obj->getPosition()->y - o->getPosition()->y;
+					const Real d2 = dx * dx + dy * dy;
+					if (r.obj->isKindOf(KINDOF_CASH_GENERATOR) && d2 <= radius * radius)
+						taken = TRUE;
+					if (fromEnemy > 0.0f && r.relation == 2 && r.obj->isKindOf(KINDOF_STRUCTURE) && d2 < fromEnemy * fromEnemy)
+						enemyClose = TRUE;
+				}
+				if (!taken && !enemyClose)
+					anyOpen = TRUE;
+			}
+			if (h.kind == RA3AI::H_ALL_NEARBY_NODES_FULL)
+				return anyNear && !anyOpen ? 1.0f : 0.0f;
+			return anyOpen == d.boolean("Exists", TRUE) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_GARRISON:
+		{
+			// buildings with someone inside, the occupants' owner of that relationship to it (ObjectFilterRelationship:
+			// ALLIES, ENEMIES, NEUTRAL, SAME_PLAYER)
+			static const Int BITS[] = {1, 2, 4, 8};
+			const Int rel = d.integer("Relationship", 3);
+			const Int want = rel >= 0 && rel < 4 ? BITS[rel] : 8;
+			Int count = 0;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != want || !s.obj->isKindOf(KINDOF_STRUCTURE))
+					continue;
+				const ContainModuleInterface *c = s.obj->getContain();
+				if (c && c->isGarrisonable() && c->getContainCount() > 0)
+					++count;
+			}
+			const Int num = d.integer("NumGarrisons");
+			return (d.boolean("Above", TRUE) ? count > num : count <= num) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_PATH_TO_TARGET:
+		{
+			// (AITargetLocationType: Water 0, Land 1)
+			const Bool water = d.integer("Surface", 1) == 0;
+			const Bool exists = pathExists(RA3AI::thingOf(d.id("ObjectTypeToUseForTest")), water);
+			return exists == d.boolean("PathExists", TRUE) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_BRIDGE_EXISTS:
+		{
+			const Real lo = d.real("BridgeHealthMinimumPercentage", 0.5f), hi = d.real("BridgeHealthMaximumPercentage", 1.0f);
+			for (const Seen &s : m_seen)
+			{
+				if (!s.obj->isKindOf(KINDOF_BRIDGE))
+					continue;
+				const BodyModuleInterface *body = s.obj->getBodyModule();
+				const Real f = body && body->getMaxHealth() > 0.0f ? body->getHealth() / body->getMaxHealth() : 1.0f;
+				if (f >= lo && f <= hi)
+					return 1.0f;
+			}
+			return 0.0f;
+		}
+		case RA3AI::H_OBJECT_EXISTS:
+		{
+			// an object the filter takes (its relationships to this player), on the surfaces asked for
+			const std::vector<uint32_t> loc = d.flagWords("Location");
+			const UnsignedInt flags = loc.empty() ? 3u : loc[0];
+			Bool found = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				if (!h.filter.matches(s.obj, m_player) || !onSurface(flags, *s.obj->getPosition()))
+					continue;
+				found = TRUE;
+				break;
+			}
+			return found == d.boolean("PassIfExists", TRUE) ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_CAN_BUILD_ON_SURFACE:
+		{
+			// places of those surfaces near its structures (BuildingPlacementSurfaceBitFlags: LAND 0, WATER 1,
+			// DEEP_WATER 2), a grid of cells around each, as many as asked for
+			const std::vector<uint32_t> sf = d.flagWords("Surfaces");
+			const UnsignedInt surfaces = sf.empty() ? 1u : sf[0];
+			const Int lo = d.integer("MinPlacementGridCells", 1);
+			const Int hi = d.has("MaxPlacementGridCells") ? d.integer("MaxPlacementGridCells") : 0x7FFFFFFF;
+			Int cells = 0;
+			if (!m_structures.empty())
+			{
+				const Coord3D &c = m_structures.front();
+				for (Int y = -10; y <= 10; ++y)
+					for (Int x = -10; x <= 10; ++x)
+					{
+						const Real px = c.x + x * 60.0f, py = c.y + y * 60.0f;
+						if (px < 0.0f || py < 0.0f)
+							continue;
+						Real waterZ = 0.0f, groundZ = 0.0f;
+						const Bool water = TheTerrainLogic->isUnderwater(px, py, &waterZ, &groundZ);
+						const Bool deep = water && waterZ - groundZ > 20.0f;
+						if ((!water && (surfaces & 1)) || (water && !deep && (surfaces & 2)) || (deep && (surfaces & 4)))
+							++cells;
+					}
+			}
+			return cells >= lo && cells <= hi ? 1.0f : 0.0f;
+		}
+		case RA3AI::H_SCRIPTED_FLAG:
+			return 0.0f;	// (no scripts set flags for the skirmish AI)
+		case RA3AI::H_BEACON_EXISTS:
+			return d.boolean("Exists", TRUE) ? 0.0f : 1.0f;	// (no beacons: no allied player asks it for anything)
+		case RA3AI::H_STRATEGIC_DIRECTIVE:
+			return d.boolean("On", TRUE) ? 0.0f : 1.0f;		// (no directives)
+		case RA3AI::H_RED_ALERT:
+			return m_player->isRA3RedAlert() == d.boolean("On", TRUE) ? 1.0f : 0.0f;
+		case RA3AI::H_LINEAR_COMBINATION:
+		{
+			Real sum = 0.0f;
+			for (size_t i = 0; i < h.parts.size(); ++i)
+				sum += h.weights[i] * value(h.parts[i]);
+			return sum;
+		}
+		default:
+			return 0.0f;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+AsciiString RA3AIPlayer::describe() const
+{
+	AsciiString out;
+	if (!m_personality)
+	{
+		out = "passive";
+		return out;
+	}
+	const RA3AI::Personality &p = *m_personality;
+	char buf[2048];
+	Int n = snprintf(buf, sizeof(buf), "%s/%s money %u = INV %.0f SPEC %.0f PROD %.0f DEF %.0f TECH %.0f SLUSH %.0f | opening %s%s | budget %s",
+	                 p.name, RA3AI::difficultyName(m_level), m_player->getMoney()->countMoney(),
+	                 m_account[0], m_account[1], m_account[2], m_account[3], m_account[4], m_account[5],
+	                 m_opening >= 0 ? p.openings[m_opening].name : "none", m_openingDone ? " (done)" : "",
+	                 m_budget >= 0 ? p.budgetStates[m_budget]->name : "none");
+	auto list = [&](const char *what, const std::vector<const RA3AI::StateDef *> &states, const std::vector<Bool> &on)
+	{
+		Int count = 0;
+		for (Bool b : on)
+			count += b ? 1 : 0;
+		if (n > 0 && n < static_cast<Int>(sizeof(buf)))
+			n += snprintf(buf + n, sizeof(buf) - n, " | %s %d/%d:", what, count, static_cast<Int>(states.size()));
+		for (size_t i = 0; i < states.size(); ++i)
+			if (on[i] && n > 0 && n < static_cast<Int>(sizeof(buf)))
+				n += snprintf(buf + n, sizeof(buf) - n, " %s", states[i]->name);
+	};
+	list("build", p.buildStates, m_buildOn);
+	list("strategic", p.strategicStates, m_strategicOn);
+	out = buf;
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::report()
+{
+	const UnsignedInt every = reportFrames();
+	if (!every)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_nextReport)
+		return;
+	m_nextReport = now + every;
+	say("%s: %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(), describe().str());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::crc( Xfer *xfer )
+{
+	// (in Red Alert 3 mode a player's CRC has its AI's: a difference shows where it began; a passive one adds nothing,
+	// so the games recorded before R8 keep their CRCs)
+	if (m_level < 0)
+		return;
+	xfer->xferInt(&m_level);
+	xfer->xferBool(&m_started);
+	xfer->xferInt(&m_opening);
+	xfer->xferInt(&m_openingStep);
+	xfer->xferBool(&m_openingDone);
+	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+		xfer->xferReal(&m_account[a]);
+	xfer->xferInt(&m_budget);
+	for (size_t i = 0; i < m_buildOn.size(); ++i)
+	{
+		Bool b = m_buildOn[i];
+		xfer->xferBool(&b);
+	}
+	for (size_t i = 0; i < m_strategicOn.size(); ++i)
+	{
+		Bool b = m_strategicOn[i];
+		xfer->xferBool(&b);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (R8.2)
+*/
+void RA3AIPlayer::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion(&version, currentVersion);
+	xfer->xferInt(&m_level);
+	xfer->xferAsciiString(&m_personalityName);
+	xfer->xferBool(&m_started);
+	xfer->xferUnsignedInt(&m_startFrame);
+	xfer->xferInt(&m_opening);
+	xfer->xferInt(&m_openingStep);
+	xfer->xferBool(&m_openingDone);
+	xfer->xferUnsignedInt(&m_lastExpansionFrame);
+	for (Int a = 0; a < RA3AI::ACCOUNT_COUNT; ++a)
+		xfer->xferReal(&m_account[a]);
+	xfer->xferInt(&m_budget);
+	auto bools = [xfer](std::vector<Bool> &v)
+	{
+		UnsignedShort n = static_cast<UnsignedShort>(v.size());
+		xfer->xferUnsignedShort(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+			v.assign(n, FALSE);
+		for (UnsignedShort i = 0; i < n; ++i)
+		{
+			Bool b = v[i];
+			xfer->xferBool(&b);
+			v[i] = b;
+		}
+	};
+	bools(m_buildOn);
+	bools(m_strategicOn);
+	xfer->xferUnsignedInt(&m_nextStates);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIPlayer::loadPostProcess()
+{
+	m_personality = nullptr;
+	if (m_level >= 0 && !m_personalityName.isEmpty())
+	{
+		const Sage::Asset *asset = RA3AI::find("AIPersonalityDefinition", m_personalityName.str()).asset();
+		m_personality = RA3AI::personality(asset, m_level);
+		if (m_personality)
+		{
+			m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+			m_buildOn.resize(m_personality->buildStates.size(), FALSE);
+			m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
+			if (m_opening >= static_cast<Int>(m_personality->openings.size()))
+				m_opening = -1;
+			if (m_budget >= static_cast<Int>(m_personality->budgetStates.size()))
+				m_budget = -1;
+		}
+	}
+	m_seenFrame = ~0u;
+	m_paths.clear();
+}

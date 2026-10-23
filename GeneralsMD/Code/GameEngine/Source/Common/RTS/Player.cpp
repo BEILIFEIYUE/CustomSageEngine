@@ -81,6 +81,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AISkirmishPlayer.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Object.h"
@@ -363,6 +364,7 @@ void Player::init(const PlayerTemplate* pt)
 	m_ra3SpellBook = INVALID_ID;
 	m_ra3RadarFrozen = 0;
 	m_ra3RedAlertFrame = 0;
+	m_ra3IncomeMultiplier = 1.0f;
 
 	m_isPreorder = FALSE;
 	m_isPlayerDead = FALSE;
@@ -917,7 +919,11 @@ void Player::setPlayerType(PlayerType t, Bool skirmish)
 
 	if (t == PLAYER_COMPUTER)
 	{
-		if (skirmish || TheAI->getAiData()->m_forceSkirmishAI) {
+		// OpenCNC (R8.2): in Red Alert 3 mode Red Alert 3's skirmish AI, for a slot that says how it is to play (the
+		// others as before: test scenarios' players, games from before R8)
+		if (TheGlobalData->m_ra3Only && RA3AIPlayer::wantedFor(this)) {
+			m_ai = newInstance(RA3AIPlayer)( this );
+		} else if (skirmish || TheAI->getAiData()->m_forceSkirmishAI) {
 			// create AIPlayer and attach to this Player
 			m_ai = newInstance(AISkirmishPlayer)( this );
 		} else {
@@ -4243,6 +4249,9 @@ void Player::crc( Xfer *xfer )
 	xfer->xferInt( &m_skillPoints );
 	xfer->xferInt( &m_sciencePurchasePoints );
 
+	// OpenCNC (R8.2): in Red Alert 3 mode its AI's state too (its money's accounts, states)
+	if( TheGlobalData->m_ra3Only && m_ai )
+		xfer->xferSnapshot( m_ai );
 }
 
 // ------------------------------------------------------------------------------------------------

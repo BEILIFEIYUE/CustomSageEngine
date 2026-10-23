@@ -1,0 +1,10 @@
+# Red Alert 3's skirmish AI (R8): twelve computers on a twelve-player map, the local player watching.
+# Map: -ra3skirmish map_mp_12_feasel1 (tools/maps/add_start_positions.py: the game's data, in the user data's data\maps,
+# not in the repository). Factions by turns (Allies, Soviet, Japan), each computer one of its side's personalities at
+# random, hard. RA3_AI_REPORT=<seconds>: what each is doing, to stderr ("[ra3ai] ...").
+
+players: 12
+observe: on
+ai: hard
+faction: Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan Allies Soviet Japan
+3600: quit

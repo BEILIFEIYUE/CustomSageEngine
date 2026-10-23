@@ -9,6 +9,11 @@
     - `--sdk`：再和 SDK 的源 XML 比较源文件写出的字段。
   - `aicheck.py check --ref ref.xml --dump <引擎的输出>`：逐项比较，结果写在最后一行。
   - `aiview_test.cpp`：不带引擎的同一套读法（读散放的资源流文件），编译方法写在文件开头。
+- 遭遇战 AI（R8.2 起，`GameLogic/RA3AIPlayer.h`）：
+  - 场景开头的 `ai: <easy|medium|hard|brutal> [<人格>]`：电脑由红警 3 的 AI 来玩。`ai p<k>: ...` 只设第 k 个玩家。不写时电脑什么都不做，和以前的场景一样。
+  - `observe: on`：本地玩家只观战，参战的全是电脑，`players: <n>` 个，占地图的前 n 个出生点。
+  - 环境变量 `RA3_AI_REPORT=<秒>`：每个 AI 定时往 stderr 写一行 `[ra3ai] ...`。
+  - `scenarios/ai12.txt`：`map_mp_12_feasel1` 上 12 个困难电脑，阵营轮流，本地玩家观战。无界面运行：`-headless -noFPSLimit -ra3skirmish map_mp_12_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/ai12.txt`。
 - `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
   - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。
     - 本地玩家的命令改为发 GameMessage，和界面发的一样（`GameLogic/RA3Commands.h`），逻辑在下一帧执行。涉及的命令：`build`、`place`、`wall`、`cancel`、`hold`、`resume`、`produce`、`cancelproduce`、`research`、`cancelresearch`、`sell`、`repair`、`rally`、`stance`、`ability`、`protocol`，以及下令 `move`、`attackmove`、`attack`、`stop`、`enter`、`evacuate`。

@@ -52,6 +52,7 @@ pub static POOL_SIZES: &[(&str, i32, i32)] = &[
     ("TeamInQueue", 32, 32),
     ("AIPlayer", 12, 4),
     ("AISkirmishPlayer", 8, 8),
+    ("RA3AIPlayer", 16, 16), // Red Alert 3's skirmish AI (RA3AIPlayer.h, R8)
     ("AIStateMachine", 600, 32),
     ("JetAIStateMachine", 64, 32),
     ("HeliAIStateMachine", 64, 32),

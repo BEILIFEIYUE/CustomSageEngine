@@ -43,9 +43,15 @@
 
 #pragma once
 
+#include "Common/KindOf.h"
+#include "Common/ObjectStatusTypes.h"
 #include "Common/SageXmlView.h"
 
 #include <vector>
+
+class Object;
+class Player;
+class ThingTemplate;
 
 namespace RA3AI
 {
@@ -68,5 +74,146 @@ Int dump(const char *path);
 
 /// GameEngine::init: -ra3aidump given: dumps; TRUE when the program is to quit
 Bool runDump();
+
+// --- the data as the AI plays by it (R8.2) ------------------------------------------------------------------------
+
+/// the four difficulties (bit n of the data's AIDifficultyBitFlags)
+enum Difficulty
+{
+	DIFFICULTY_EASY,
+	DIFFICULTY_MEDIUM,
+	DIFFICULTY_HARD,
+	DIFFICULTY_BRUTAL,
+	DIFFICULTY_COUNT
+};
+/// "easy", "medium", "hard", "brutal"
+const char *difficultyName(Int difficulty);
+/// -1: none of them
+Int difficultyByName(const char *name);
+
+/// the bank's accounts (AIBankAccountType)
+enum Account
+{
+	ACCOUNT_INVESTMENT,			///< refineries, harvesters, expansions
+	ACCOUNT_SPECIAL_OPERATIONS,	///< engineers and such, powers
+	ACCOUNT_PRODUCTION,			///< combat units
+	ACCOUNT_DEFENSE,			///< base defenses
+	ACCOUNT_TECHNOLOGY,			///< tech buildings and upgrades
+	ACCOUNT_SLUSH_FUND,			///< the rest
+	ACCOUNT_COUNT
+};
+const char *accountName(Int account);
+
+/// an ObjectFilter of the data, against the game's objects: the things it names, the kinds of object it includes and
+/// excludes (the engine's KindOf, by name: Red Alert 3's kinds the engine has not got are left out, as by the import),
+/// the statuses, the relationships to the player it is for, and its rule (ALL: everything not excluded; ANY, NONE: the
+/// things it names and the kinds it includes, not excluded)
+class ObjectFilter
+{
+public:
+	ObjectFilter() {}
+	explicit ObjectFilter(const Sage::XmlView &filter) { compile(filter); }
+	void compile(const Sage::XmlView &filter);
+	Bool isSet() const { return m_set; }
+	/// the object passes, for that player (the relationships: the object's owner's to him; none: not checked)
+	Bool matches(const Object *obj, const Player *forPlayer) const;
+	/// the kind of object passes (the things and kinds only)
+	Bool matchesTemplate(const ThingTemplate *t) const;
+	/// the relationships it asks for: bits ALLIES 1, ENEMIES 2, NEUTRAL 4, SAME_PLAYER 8 (0: any)
+	Int relationships() const { return m_relationships; }
+	/// the things it names to include
+	const std::vector<const ThingTemplate *> &includeThings() const { return m_include; }
+
+private:
+	Bool m_set = FALSE;
+	Int m_rule = 0;			///< 0 unparsed, 1 ALL, 2 ANY, 3 NONE
+	Int m_relationships = 0;
+	KindOfMaskType m_kindInclude, m_kindExclude;
+	ObjectStatusMaskType m_status, m_statusExclude;
+	std::vector<const ThingTemplate *> m_include, m_exclude;
+};
+
+/// the engine's template of a GameObject the data names (a weak reference: its instance id); nullptr: not in the game
+const ThingTemplate *thingOf(UnsignedInt instanceId);
+
+/// a heuristic: what a state's being on depends on (its kind: the element's name)
+enum HeuristicKind
+{
+	H_CONSTANT, H_TIMER, H_INTERVAL, H_POWER_ADVANTAGE, H_INCOME_ADVANTAGE, H_ENEMY_NEARBY, H_UNDER_ATTACK,
+	H_PRODUCTION_ADVANTAGE, H_OPENING_MOVE, H_HARVESTER_CAP, H_RESOURCE_NODE_SHARE, H_TECH_BUILDING_SHARE, H_MONEY,
+	H_TIME_SINCE_EXPANSION, H_IS_BUILDING, H_ALL_NEARBY_NODES_FULL, H_OPEN_NODE, H_GARRISON, H_PATH_TO_TARGET,
+	H_BRIDGE_EXISTS, H_OBJECT_EXISTS, H_CAN_BUILD_ON_SURFACE, H_SCRIPTED_FLAG, H_BEACON_EXISTS, H_STRATEGIC_DIRECTIVE,
+	H_RED_ALERT, H_OPPONENT_FUNDS, H_LINEAR_COMBINATION,
+	H_COUNT
+};
+const char *heuristicName(Int kind);
+
+struct Heuristic
+{
+	HeuristicKind kind = H_CONSTANT;
+	Sage::XmlView data;						///< its attributes
+	ObjectFilter filter;					///< EnemyNearby's EnemyFilter, ObjectOfTypeExists' ObjectFilter
+	std::vector<Real> weights;				///< LinearCombination: each one's weight ...
+	std::vector<Heuristic> parts;			///< ... and the heuristics
+};
+/// the heuristics of a choice list (a state's Heuristic, an opening's)
+std::vector<Heuristic> heuristicsOf(const std::vector<Sage::XmlView> &items);
+
+/// a state (budget, build or strategic): when it is on
+struct StateDef
+{
+	const Sage::Asset *asset = nullptr;
+	Sage::XmlView view;
+	const char *name = "";
+	std::vector<Heuristic> heuristics;
+	Real share[ACCOUNT_COUNT] = {};			///< a budget state's: the accounts' shares of the income
+};
+
+/// an opening: the orders (SkirmishOpeningMove), when it may be chosen and how likely
+struct Opening
+{
+	Sage::XmlView move;
+	const char *name = "";
+	Real weight = 1.0f;
+	std::vector<Heuristic> heuristics;
+};
+
+/// a personality as it is played at a difficulty
+struct Personality
+{
+	const Sage::Asset *asset = nullptr;
+	Sage::XmlView view;
+	const char *name = "";
+	Int difficulty = DIFFICULTY_HARD;
+	std::vector<const StateDef *> budgetStates, buildStates, strategicStates;
+	std::vector<Opening> openings;
+	Real resourceMultiplier = 1.0f;			///< ResourceMultiplierCheat: the income is multiplied by it
+	Int unitCap = -1;						///< UnitCap (-1: none)
+	struct UnitCap
+	{
+		const ThingTemplate *thing;
+		Int cap;
+	};
+	std::vector<UnitCap> specificUnitCaps;	///< SpecificUnitCap
+	struct PowerChoice
+	{
+		const Sage::Asset *power;			///< a PlayerTech
+		Real weight;
+	};
+	std::vector<PowerChoice> powerChoices;
+	Real buildDelay = 0.0f;					///< BuildDelay (seconds)
+	Bool usePlayerPowers = TRUE;
+	Bool repairBuildings = FALSE;
+	ObjectFilter countAsStructure;			///< CountAsStructureForBuildPurposesFilter
+};
+
+/// a personality for a difficulty (compiled once a game; nullptr: no such personality)
+const Personality *personality(const Sage::Asset *asset, Int difficulty);
+/// the skirmish personalities for a side ("Allies", ...): those that list it (not the random one), by name
+std::vector<const Sage::Asset *> skirmishPersonalities(const char *side);
+/// a personality that plays any side (PersonalityMap, the random one's): the one for this side, else itself
+const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side);
+/// a new game: what was compiled for the last is dropped (the engine's templates may have changed)
+void resetData();
 
 } // namespace RA3AI

@@ -90,6 +90,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/RA3WeaponSounds.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameLogic/RA3AIData.h"
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
 #include "lua.h"
@@ -373,6 +374,11 @@ void report(UnsignedInt frame)
 //   players: <n>               (R7.8 (4)) the skirmish's players (-ra3skirmish; default 2): the local player and n - 1
 //                              computers, on the map's first n start positions, each against all others; "p<k>" names
 //                              the k-th (p1 the local player, p2 the "enemy")
+//   ai: <difficulty> [<personality>]   (R8.2) the computers play (Red Alert 3's skirmish AI: easy, medium, hard,
+//                              brutal; the personality an AIPersonalityDefinition, none: one of the side's at random);
+//                              "ai p<k>: ..." the k-th player only. Without it they do nothing (the test scenarios)
+//   observe: on                (R8.2) the local player only watches (an observer); "players: <n>" computers play, on
+//                              the map's first n start positions ("p<k>": the k-th of them, from p2)
 //   messages: on               (R7.5; or RA3_SCN_MESSAGES=1) the local player's commands (build, place, wall, cancel,
 //                              hold, resume, produce, research, sell, repair, rally, stance, ability, protocol, and the
 //                              orders move, attackmove, attack, stop, enter, evacuate) go to the logic as GameMessages,
@@ -495,6 +501,10 @@ struct Scenario
 	unsigned passed = 0, failed = 0;
 	std::vector<std::string> factions;   // (R6.7) "faction: <mine> [<enemy>]" (Allies, Soviet, Japan): else random
 	int players = 0;                     // (R7.8 (4)) "players: <n>": the skirmish's (0: two)
+	// (R8.2) "ai: <difficulty> [<personality>]", "ai p<k>: ...": how the computers play (none: passive, as before);
+	// by slot (0: all)
+	std::map<int, std::pair<int, std::string> > ai;
+	bool observe = false;                // (R8.2) "observe: on": the local player watches; the players are all computers
 	// (R7.5) "messages: on" (or RA3_SCN_MESSAGES=1): the local player's commands go to the logic as GameMessages
 	// (GameLogic/RA3Commands.h), as the interface sends them, and are carried out a frame later
 	bool messages = false;
@@ -797,6 +807,27 @@ bool loadScenario(const char *path)
 		{
 			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
 			g_scn.players = v.empty() ? 0 : atoi(v[0].c_str());
+			continue;
+		}
+		// (R8.2) "ai: hard [1SovietBalanced]", "ai p3: brutal": how the computers play
+		if (!head.empty() && head[0] == "ai" && head.size() <= 2)
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			const int level = v.empty() ? -1 : RA3AI::difficultyByName(v[0].c_str());
+			int slot = 0;
+			if (head.size() == 2)
+				slot = head[1].size() > 1 && head[1][0] == 'p' ? atoi(head[1].c_str() + 1) - 1 : -1;
+			if (level < 0 || slot < 0)
+				scn("line %d: ai: <easy|medium|hard|brutal> [<personality>], ai p<k>: ...", n);
+			else
+				g_scn.ai[slot] = std::make_pair(level, v.size() > 1 ? v[1] : std::string());
+			continue;
+		}
+		// (R8.2) "observe: on": the local player watches
+		if (head.size() == 1 && head[0] == "observe")
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			g_scn.observe = !v.empty() && v[0] == "on";
 			continue;
 		}
 		// (R7.5) "messages: on": the player's commands as GameMessages
@@ -3800,26 +3831,53 @@ void RA3Game::startSkirmish()
 		const Int n = ThePlayerTemplateStore->getTemplateNumByName(AsciiString(("Faction" + g_scn.factions[i]).c_str()));
 		return n >= 0 ? n : PLAYERTEMPLATE_RANDOM;
 	};
-	human.setPlayerTemplate(faction(0));
-	human.setStartPos(0);
+	// (R8.2) "observe: on": the local player watches, the players are all computers (from slot 1, on start positions
+	// 0..; p<k> the k-th of them, from p2: the slots' players)
+	const Int first = g_scn.observe ? 1 : 0;
+	if (g_scn.observe)
+	{
+		human.setPlayerTemplate(PLAYERTEMPLATE_OBSERVER);
+		human.setStartPos(-1);
+	}
+	else
+	{
+		human.setPlayerTemplate(faction(0));
+		human.setStartPos(0);
+	}
 	TheSkirmishGameInfo->setSlot(0, human);
 
 	// (R7.8 (4)) "players: n": n - 1 computers (each against all the others), on the next start positions
-	const Int players = max(2, min(min((Int)MAX_SLOTS, md->m_numPlayers), g_scn.players > 0 ? (Int)g_scn.players : 2));
+	const Int players = max(2, min(min((Int)MAX_SLOTS - first, md->m_numPlayers), g_scn.players > 0 ? (Int)g_scn.players : 2));
 	if (g_scn.players > players)
 		say("the scenario wants %d players: the map has %d start positions", g_scn.players, md->m_numPlayers);
 	const Int colors = TheMultiplayerSettings ? max(1, TheMultiplayerSettings->getNumColors()) : MAX_SLOTS;
-	for (Int i = 1; i < players; ++i)
+	for (Int i = 1; i < players + first; ++i)
 	{
 		GameSlot ai;
 		ai.setState(SLOT_EASY_AI);
 		ai.setColor(i % colors);
-		ai.setPlayerTemplate(faction(i));
-		ai.setStartPos(i);
+		ai.setPlayerTemplate(faction(i - first));
+		ai.setStartPos(i - first);
+		// (R8.2) "ai: ...": Red Alert 3's skirmish AI plays it (the engine's slot state: as the front end makes it)
+		std::map<int, std::pair<int, std::string> >::const_iterator how = g_scn.ai.find(i);
+		if (how == g_scn.ai.end())
+			how = g_scn.ai.find(0);
+		if (how != g_scn.ai.end())
+		{
+			static const SlotState STATES[] = {SLOT_EASY_AI, SLOT_MED_AI, SLOT_BRUTAL_AI, SLOT_BRUTAL_AI};
+			ai.setState(STATES[how->second.first]);
+			ai.setRA3AI(how->second.first, AsciiString(how->second.second.c_str()));
+			AsciiString key;
+			key.format("GUI:%sAI", RA3AI::difficultyName(how->second.first));
+			Bool exists = FALSE;
+			const UnicodeString name = TheGameText ? TheGameText->fetch(key, &exists) : UnicodeString();
+			if (exists)
+				ai.setName(name);
+		}
 		TheSkirmishGameInfo->setSlot(i, ai);
 	}
 
-	for (Int i = players; i < MAX_SLOTS; ++i)
+	for (Int i = players + first; i < MAX_SLOTS; ++i)
 	{
 		GameSlot closed;
 		closed.setState(SLOT_CLOSED);
@@ -3927,6 +3985,8 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 				slot.setName(name);
 			g_aiDifficulty[i] = s.difficulty;
 			g_aiPersonality[i] = s.personality;
+			// (R8.2) Red Alert 3's skirmish AI plays it
+			slot.setRA3AI(RA3AI::difficultyByName(s.difficulty), AsciiString(s.personality));
 		}
 		slot.setPlayerTemplate(s.faction);
 		slot.setColor(s.color);
@@ -4516,6 +4576,7 @@ void RA3Game::update()
 
 void RA3Game::reset()
 {
+	RA3AI::resetData();
 	endPostGame();
 	RA3WeaponSounds::reset();
 	if (g_scn.started && !g_scn.finished)

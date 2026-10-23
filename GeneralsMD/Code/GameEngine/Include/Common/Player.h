@@ -731,6 +731,10 @@ public:
 	/// (R6.7 (6)) the production bonuses of the protocols it and its allies have (TechProductionBonuses): 0 the build
 	/// cost, 1 the build time, 2 the ore a miner brings; a change (-0.25: a quarter less), 0 in Generals
 	Real getRA3ProductionBonus(Int which) const;
+	/// OpenCNC (Red Alert 3, R8.2): what the ore his miners bring is multiplied by (a skirmish AI's ResourceMultiplierCheat;
+	/// 1 otherwise). Not saved: his AI sets it again (RA3AIPlayer)
+	Real getRA3IncomeMultiplier() const { return m_ra3IncomeMultiplier; }
+	void setRA3IncomeMultiplier(Real m) { m_ra3IncomeMultiplier = m; }
 
 	/// reset the sciences to just the intrinsic ones from the playertemplate, if any.
 	void resetSciences();
@@ -827,6 +831,7 @@ private:
 	ObjectID							m_ra3SpellBook;					///< (SAVE) OpenCNC (Red Alert 3): getRA3SpellBook
 	Int										m_ra3RadarFrozen;				///< (SAVE) OpenCNC (Red Alert 3, R6.9): freezeRA3Radar
 	UnsignedInt						m_ra3RedAlertFrame;			///< (SAVE) OpenCNC (Red Alert 3, R6.9 (4)): when the red alert began (0: none)
+	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
 
 	Bool									m_listInScoreScreen;	///< should this player be listed in the score screen or not.
 	Bool									m_unitsShouldHunt;
