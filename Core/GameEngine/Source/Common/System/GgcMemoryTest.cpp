@@ -194,6 +194,12 @@ static void checkDma()
 	}
 	CHECK(ggc_dma_actual_size(17) == 32);
 	CHECK(ggc_dma_actual_size(5000) == 5000);
+
+	// raw-path overflow guards: every size whose aligned total would wrap
+	// SIZE_MAX must fail cleanly (Rust's Layout check rejected these too)
+	for (size_t bad : { (size_t)-1, (size_t)-2, (size_t)-15, (size_t)-16, (size_t)-17, (size_t)-31, (size_t)-32 })
+		CHECK(ggc_dma_alloc(bad, 1) == nullptr);
+
 	for (int i = 0; i < 8; ++i)
 		ggc_dma_free(ptrs[i]);
 	CHECK(ggc_dma_raw_blocks() == 0);

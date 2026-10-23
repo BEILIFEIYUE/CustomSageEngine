@@ -363,6 +363,10 @@ static bool poolAddBlob(GgcPool *pool, size_t blocks)
 	}
 
 	size_t bytes = pool->stride * blocks;
+	// defensive: blocks is int-derived (<= INT_MAX) so this cannot fire today,
+	// but keep the rounding below wrap-proof if that ever changes
+	if (bytes > SIZE_MAX - (kBlobAlign - 1))
+		return false;
 	size_t allocBytes = (bytes + (kBlobAlign - 1)) & ~(kBlobAlign - 1);
 	unsigned char *base = (unsigned char *)_aligned_malloc(allocBytes, kBlobAlign);
 	if (base == nullptr)
@@ -790,7 +794,11 @@ static void *dmaAlloc(Registry *reg, size_t n, bool zero)
 		return base + kDmaHeaderBytes;
 	}
 
-	if (n > SIZE_MAX - kDmaHeaderBytes)
+	// SIZE_MAX guard: total + (kBlobAlign - 1) below must not wrap. Rust's
+	// Layout::from_size_align rejected these sizes (size must fit isize::MAX);
+	// without this check a request in [SIZE_MAX-30, SIZE_MAX-16] rounds down
+	// to a tiny allocation and the memset/write below corrupt the heap.
+	if (n > SIZE_MAX - kDmaHeaderBytes - (kBlobAlign - 1))
 		return nullptr;
 	size_t total = n + kDmaHeaderBytes;
 	size_t allocBytes = (total + (kBlobAlign - 1)) & ~(kBlobAlign - 1);
