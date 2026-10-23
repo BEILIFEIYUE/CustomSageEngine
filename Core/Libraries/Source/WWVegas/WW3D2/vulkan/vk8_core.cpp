@@ -2104,6 +2104,7 @@ static bool RecordCapture(VkCommandBuffer cmd)
 // those presented frames as BMPs into VK8_DUMP_DIR (default: current directory).
 static std::vector<unsigned> g_dumpFrames;
 static char g_dumpDir[MAX_PATH] = ".";
+static char g_dumpName[96] = "";   // (R7.8 (6)) VK8_DumpNextFrame: the next presented frame, by this name
 
 static void LoadDumpSettings(void)
 {
@@ -2132,8 +2133,13 @@ static bool DumpThisFrame(unsigned frame)
 
 static void WriteCaptureBmp(unsigned frame)
 {
-    char path[MAX_PATH + 32];
-    std::snprintf(path, sizeof(path), "%s\\vk8_frame_%05u.bmp", g_dumpDir, frame);
+    char path[MAX_PATH + 128];
+    if (g_dumpName[0]) {
+        std::snprintf(path, sizeof(path), "%s\\%s.bmp", g_dumpDir, g_dumpName);
+        g_dumpName[0] = 0;
+    } else {
+        std::snprintf(path, sizeof(path), "%s\\vk8_frame_%05u.bmp", g_dumpDir, frame);
+    }
     FILE* f = std::fopen(path, "wb");
     if (!f) { Trace("dump: cannot write %s", path); return; }
     BITMAPFILEHEADER fh = {};
@@ -2607,7 +2613,7 @@ static int PresentImpl(void)
                  VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
     GpuTimerFrameEnd(cmd);
     const unsigned frameNumber = g.presentCount + 1;
-    const bool dump = DumpThisFrame(frameNumber);
+    const bool dump = DumpThisFrame(frameNumber) || g_dumpName[0] != 0;
     const bool capture = (g.captureRequested || dump) && g.swapchainCanCopy && RecordCapture(cmd);
     if (g_api.EndCommandBuffer(cmd) != VK_SUCCESS) {
         SetError("vkEndCommandBuffer failed");
@@ -2686,6 +2692,16 @@ static int PresentImpl(void)
     if (g.presentCount <= 3)
         Trace("  present #%u (draws %u, dropped %u, MSAA %ux)", g.presentCount, g.drawCount, g.droppedDraws, g.msaaSamples);
     return 1;
+}
+
+extern "C" void VK8_DumpNextFrame(const char* name)
+{
+    // (R7.8 (6)) a test's picture of the next presented frame: VK8_DUMP_DIR\<name>.bmp (letters, digits, - _ . only)
+    LoadDumpSettings();
+    size_t n = 0;
+    for (const char* c = name; c && *c && n + 1 < sizeof(g_dumpName); ++c)
+        g_dumpName[n++] = (isalnum((unsigned char)*c) || *c == '-' || *c == '_' || *c == '.') ? *c : '_';
+    g_dumpName[n] = 0;
 }
 
 extern "C" void VK8_RequestCapture(void)

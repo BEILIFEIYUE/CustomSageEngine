@@ -69,6 +69,15 @@
   - `scenarios/longgame.txt`：`battle12.txt` 的 12 个玩家，30 分钟游戏时间，每 2700 帧每人再来 6 辆坦克和 6 个步兵（每波 144 个），攻击移动到中间。
     - 运行：开窗口加速，`-noFPSLimit -perfReport 1800 -ra3skirmish map_mp_12_feasel1`，约 9 分钟。
     - 物体数稳定后，`[perf]` 行的 `private_mb`、`handles`、`pool_used_mb` 和 `[perf] draw` 行的 `textures`、`gpu_used_mb`、`pipelines` 也要稳定。
+- 截图对照（R7.8（六））：
+  - `game.snapshot(名字)`：下一帧画面存为 `<VK8_DUMP_DIR>\<名字>.bmp`（`VK8_DumpNextFrame`，窗口大小，不受桌面大小限制）。
+  - 环境变量 `RA3_SNAPSHOTS="<毫秒>:<名字>,..."`：`-ra3ui` 的脚本开始后到了这些时间各存一张。窗口测试（`tests/window/*`）不用改就能在任何分辨率下截图。
+  - `scenarios/shots.txt`（开窗口，`-ra3skirmish map_mp_2_feasel1`）：`Data/Lua/tests/game/shots.lua` 依次截下：
+    - `hud_selection`：选中本方 8 个单位；
+    - `hud_techstore`：协议商店；
+    - `hud_pause`：暂停菜单；
+    - `hud_victory`：胜利画面。
+  - 布局对照：`-ra3apt <界面>` 加 `RA3_APT_DUMP=100`，把引擎的绘制列表和 `tools/sage/apt.py layout <aptout> <界面> 99 <宽> <高> <stderr>` 比较，各种分辨率都可以。
 - `replaycheck.sh <回放> <录制时的输出>`（R7.8（三））：在设备上播放一个红警 3 回放（默认无界面，`REPLAYCHECK_WINDOWED=1` 开窗口），把每个检查点的 CRC 和录制时 `GGC_CRC_LOG=1` 打出的 `logic crc frame` 行比较，输出 "CRC SAME" / "CRC DIFFERS"。录一个：`-win -ra3ui tests/shell/replay`（`GGC_CRC_LOG=1`，标准输出存下来），它从战绩画面的"保存"把回放存为 `ocn_ra3_replay_test.rep`；开窗口播放并检查界面：`-win -replay ocn_ra3_replay_test.rep -ra3ui tests/shell/playback`；从前端的回放剧场播放、快进、删除：`-win -ra3ui tests/shell/theater`。录制的最后一个检查点如果在离开游戏的那一帧，它不在回放里，比较时允许少这一个。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。

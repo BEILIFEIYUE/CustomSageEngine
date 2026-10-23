@@ -565,6 +565,8 @@ const VK8_ProgramApi* VK8_GetProgramApi(void);
 // Requests a copy of the next presented frame.  After that Present returns,
 // VK8_ReadCapturedPixel reads it back as 0xAARRGGBB.
 void VK8_RequestCapture(void);
+// (R7.8 (6)) the next presented frame saved as VK8_DUMP_DIR\<name>.bmp (default: the current directory)
+void VK8_DumpNextFrame(const char* name);
 int  VK8_CaptureSize(unsigned* width, unsigned* height);    // 0 if nothing captured
 int  VK8_ReadCapturedPixel(unsigned x, unsigned y, unsigned* argb);
 

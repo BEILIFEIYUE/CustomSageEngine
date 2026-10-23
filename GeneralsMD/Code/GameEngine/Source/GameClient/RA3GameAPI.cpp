@@ -44,6 +44,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Display.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
@@ -1252,6 +1253,16 @@ int gResources(lua_State *L)
 	return 1;
 }
 
+int gSnapshot(lua_State *L)
+{
+	// (R7.8 (6)) game.snapshot(name): the next frame shown, saved as <VK8_DUMP_DIR>\<name>.bmp (a test's picture)
+	const char *name = luaL_checkstring(L, 1);
+	if (TheDisplay)
+		TheDisplay->dumpNextFrame(name);
+	lua_pushboolean(L, TheDisplay != nullptr);
+	return 1;
+}
+
 int gLoadInfo(lua_State *L)
 {
 	// (R7.7) the game being loaded (its load screen): { map, players = { { slot, name, team (0: none), faction, side,
@@ -2132,6 +2143,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"replay", gReplay},
 	{"fastForward", gFastForward},
 	{"resources", gResources},
+	{"snapshot", gSnapshot},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

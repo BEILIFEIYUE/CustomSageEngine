@@ -1,0 +1,18 @@
+# The in-game interface's pictures (R7.8 (6)), at the window's size: Data/Lua/tests/game/shots.lua takes them
+# (game.snapshot: VK8_DUMP_DIR\<name>.bmp): the local player's units selected, the protocols' store, the pause menu,
+# VICTORIOUS. Windowed at the game's own speed: -win -xres <w> -yres <h> -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start -60 -200 facing 0
+0: spawn t2 me AlliedAntiVehicleVehicleTech1 near start 0 -200 facing 0
+0: spawn t3 me AlliedAntiVehicleVehicleTech1 near start 60 -200 facing 0
+0: spawn t4 me AlliedAntiVehicleVehicleTech3 near start 0 -290 facing 0
+0: spawn i1 me AlliedAntiInfantryInfantry near start -60 -120 facing 0
+0: spawn i2 me AlliedAntiInfantryInfantry near start -20 -120 facing 0
+0: spawn i3 me AlliedAntiInfantryInfantry near start 20 -120 facing 0
+0: spawn i4 me AlliedAntiVehicleInfantry near start 60 -120 facing 0
+0: lua tests.game.shots
+1: camera t2
+420: killall enemy all
+900: quit

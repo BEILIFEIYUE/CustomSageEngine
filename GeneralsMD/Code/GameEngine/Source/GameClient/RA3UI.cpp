@@ -28,6 +28,7 @@
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/SageAssetManager.h"
+#include "GameClient/Display.h"
 #include "GameClient/GameText.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/LookAtXlat.h"
@@ -42,8 +43,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 using Sage::Apt::Character;
 using Sage::Apt::Matrix;
@@ -60,6 +63,33 @@ const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
 
 std::unique_ptr<RA3UI> g_instance;
 Bool g_scriptedMouse = FALSE;	///< (R7.6) RA3UI::scriptedMouse
+
+/// (R7.8 (6)) RA3_SNAPSHOTS="<ms>:<name>,...": the window's picture (VK8_DUMP_DIR\<name>.bmp) at those times after the
+/// -ra3ui script started (the window tests' screens, at each resolution)
+struct Snapshot
+{
+	UnsignedInt ms;
+	std::string name;
+};
+std::vector<Snapshot> g_snapshots;
+size_t g_nextSnapshot = 0;
+UnsignedInt g_scriptStart = 0;
+
+void loadSnapshots()
+{
+	g_snapshots.clear();
+	g_nextSnapshot = 0;
+	const char *env = getenv("RA3_SNAPSHOTS");
+	for (const char *p = env; p && *p;)
+	{
+		const char *end = strchr(p, ',');
+		const std::string one(p, end ? (size_t)(end - p) : strlen(p));
+		const size_t colon = one.find(':');
+		if (colon != std::string::npos && colon + 1 < one.size())
+			g_snapshots.push_back(Snapshot{(UnsignedInt)atoi(one.substr(0, colon).c_str()), one.substr(colon + 1)});
+		p = end ? end + 1 : nullptr;
+	}
+}
 /// (R7.6) the last argument of what apt.inject puts on the message stream (the mouse's own have none such)
 const Int INJECTED = 0x4f434e43;	// "OCNC"
 
@@ -1228,6 +1258,13 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 	const UnsignedInt now = timeGetTime();
 	const double ms = m_lastTime ? static_cast<double>(now - m_lastTime) : 0.0;
 	m_lastTime = now;
+	// (R7.8 (6)) RA3_SNAPSHOTS: the next picture due
+	if (g_scriptStart && g_nextSnapshot < g_snapshots.size() && now - g_scriptStart >= g_snapshots[g_nextSnapshot].ms && TheDisplay)
+	{
+		TheDisplay->dumpNextFrame(g_snapshots[g_nextSnapshot].name.c_str());
+		say("snapshot %s", g_snapshots[g_nextSnapshot].name.c_str());
+		++g_nextSnapshot;
+	}
 	if (ready() && m_failures < 10)
 	{
 		lua_State *L = m_lua->state();
@@ -1385,6 +1422,8 @@ void RA3UI::start()
 		// view (a game's start showed the bottom of the map instead of the player's base)
 		if (TheLookAtTranslator)
 			TheLookAtTranslator->setScreenEdgeScrollMode(0);
+		loadSnapshots();
+		g_scriptStart = timeGetTime();
 		if (m_lua->runScript(TheGlobalData->m_ra3UI.str()))
 			say("ran %s", TheGlobalData->m_ra3UI.str());
 		else
