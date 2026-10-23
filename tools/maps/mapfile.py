@@ -1,4 +1,4 @@
-"""Generals / Zero Hour .map files: decompression and the chunk structure.
+"""Generals / Zero Hour (and Red Alert 3) .map files: decompression and the chunk structure.
 
 A map is a "data chunk" file (GeneralsMD DataChunk.cpp):
 
@@ -7,7 +7,8 @@ A map is a "data chunk" file (GeneralsMD DataChunk.cpp):
 
 Maps shipped in the .big archives are usually compressed: "EAR\\0" + UInt32 size + RefPack data,
 or "ZLn\\0" + UInt32 size + zlib data.  The game reads uncompressed maps as well, so this module
-writes them uncompressed.
+writes them uncompressed.  Red Alert 3's archives compress the whole entry once more (RefPack), and
+its property lists have a sixth type (5: an asset reference, written as an ASCII string).
 
 Only the chunks needed for editing waypoints are parsed (ObjectsList and its Object chunks); all
 other chunks are kept as raw bytes and written back unchanged.
@@ -21,15 +22,22 @@ import zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sage'))
 import refpack  # noqa: E402
 
-DICT_BOOL, DICT_INT, DICT_REAL, DICT_ASCIISTRING, DICT_UNICODESTRING = range(5)
+DICT_BOOL, DICT_INT, DICT_REAL, DICT_ASCIISTRING, DICT_UNICODESTRING, DICT_ASSETREF = range(6)
 
 
 def decompress(data):
-    tag = data[:4]
-    if tag == b'EAR\0':
-        return refpack.decompress(data[8:])
-    if tag[:2] == b'ZL' and tag[3:4] == b'\0':
-        return zlib.decompress(data[8:])
+    for _ in range(3):
+        tag = data[:4]
+        if tag == b'CkMp':
+            break
+        if tag == b'EAR\0':
+            data = refpack.decompress(data[8:])
+        elif tag[:2] == b'ZL' and tag[3:4] == b'\0':
+            data = zlib.decompress(data[8:])
+        elif refpack.is_refpack(data):
+            data = refpack.decompress(data)
+        else:
+            break
     return data
 
 
@@ -215,6 +223,8 @@ class MapFile:
                 v = r.astr()
             elif typ == DICT_UNICODESTRING:
                 v = r.ustr()
+            elif typ == DICT_ASSETREF:
+                v = r.astr()
             else:
                 raise ValueError('bad property type %d' % typ)
             o.props.append((key, typ, v))
@@ -243,6 +253,8 @@ class MapFile:
                 w.astr(v)
             elif typ == DICT_UNICODESTRING:
                 w.ustr(v)
+            elif typ == DICT_ASSETREF:
+                w.astr(v)
         return Chunk('Object', version, data=w.bytes())
 
     def waypoints(self):

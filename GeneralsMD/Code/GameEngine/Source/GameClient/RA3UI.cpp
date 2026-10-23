@@ -30,6 +30,7 @@
 #include "Common/SageAssetManager.h"
 #include "GameClient/GameText.h"
 #include "GameClient/KeyDefs.h"
+#include "GameClient/LookAtXlat.h"
 #include "GameClient/MetaEvent.h"
 #include "GameClient/RA3Apt.h"
 #include "GameClient/RA3GameAPI.h"
@@ -1377,6 +1378,10 @@ void RA3UI::start()
 	// -ra3ui <script>
 	if (TheGlobalData->m_ra3UI.isNotEmpty())
 	{
+		// (R7.7) a test's: the tester's own mouse (held at the edge of the window wherever it was) does not scroll the
+		// view (a game's start showed the bottom of the map instead of the player's base)
+		if (TheLookAtTranslator)
+			TheLookAtTranslator->setScreenEdgeScrollMode(0);
 		if (m_lua->runScript(TheGlobalData->m_ra3UI.str()))
 			say("ran %s", TheGlobalData->m_ra3UI.str());
 		else

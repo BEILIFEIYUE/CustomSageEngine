@@ -648,6 +648,30 @@ int gExitGame(lua_State *L)
 	return 1;
 }
 
+int gTestDefeatEnemies(lua_State *L)
+{
+	// (R7.7, tests only: a script given with -ra3ui) what keeps the local player's enemies in the game
+	// (MP_COUNT_FOR_VICTORY) dies at once, so a test can end a game it has played (the computer players do not play
+	// yet): not through the logic's messages, so never in a real game
+	if (!TheGlobalData || TheGlobalData->m_ra3UI.isEmpty())
+		return fail(L, "only for tests (-ra3ui)");
+	if (!TheGameLogic || !TheGameLogic->isInGame() || !ThePlayerList)
+		return fail(L, "not in a game");
+	Player *me = ThePlayerList->getLocalPlayer();
+	std::vector<Object *> list;
+	for (Object *o = TheGameLogic->getFirstObject(); o && me; o = o->getNextObject())
+	{
+		Player *p = o->getControllingPlayer();
+		if (p && p != me && p->isPlayableSide() && me->getRelationship(p->getDefaultTeam()) == ENEMIES &&
+		    !o->isEffectivelyDead() && o->isKindOf(KINDOF_MP_COUNT_FOR_VICTORY))
+			list.push_back(o);
+	}
+	for (Object *o : list)
+		o->kill();
+	lua_pushinteger(L, static_cast<lua_Integer>(list.size()));
+	return 1;
+}
+
 // --- (R7.7) the front end: what a skirmish can be set up with, and starting one -----------------------
 
 /// a string of an asset ({length, pointer} at off); "" if none
@@ -1790,6 +1814,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"music", gMusic},
 	{"musicEvent", gMusicEvent},
 	{"musicState", gMusicState},
+	{"testDefeatEnemies", gTestDefeatEnemies},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

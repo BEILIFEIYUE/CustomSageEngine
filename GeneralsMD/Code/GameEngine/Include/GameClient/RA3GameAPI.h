@@ -86,6 +86,8 @@
 //                    plays already; "" stops it)  game.musicEvent(event) runs an event whatever plays (SetPlayerSoviet ...)
 //                    game.musicState() -> { event, node, sample, seconds, queued, played, output }  (R7.7,
 //                    GameClient/RA3Music.h)
+//   game.testDefeatEnemies() -> n  (tests only: a script given with -ra3ui) what keeps the local player's enemies in the
+//                    game dies at once (the computer players do not play yet); not a command: never in a real game (R7.7)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }
