@@ -37,6 +37,9 @@ typedef UnsignedShort zoneStorageType;
  */
 class PathfindCell
 {
+#if RETAIL_COMPATIBLE_PATHFINDING
+	friend class PathfindOpenIndex;
+#endif
 public:
 
 	enum CellType
@@ -92,6 +95,9 @@ public:
 #if RETAIL_COMPATIBLE_PATHFINDING
 	// Forward insertion sort that is 100% retail compatible
 	void forwardInsertionSortRetailCompatible(PathfindCellList& list);
+
+	/// OpenCNC (R9.5): PathfindCellList::reset: the open list's index starts again (with the list's new head, if any)
+	static void resetOpenIndex(PathfindCellList& list, PathfindCell* newHead);
 #endif
 
 	// Forward insertion sort, in ascending cost order
@@ -117,6 +123,13 @@ public:
 
 	/// remove all cells from closed list.
 	static Int releaseOpenList( PathfindCellList &list );
+
+	/// OpenCNC (R9.5): this cell passed the checks of the straight line to the goal (Pathfinder::examineCellsCallback) in
+	/// this search; they depend only on the search (its object, locomotor, radius, ...) and the cell, which do not change
+	/// while it lasts: a search starts (startPathfind) with none passed
+	Bool isLineChecked() const { return m_info != nullptr && m_info->m_lineStamp == s_lineStamp; }
+	void setLineChecked() { m_info->m_lineStamp = s_lineStamp; }
+	static void newLineSearch() { ++s_lineStamp; }
 
 	PathfindCell *getNextOpen() {return m_info->m_nextOpen?m_info->m_nextOpen->m_cell: nullptr;}
 	PathfindCell *getPrevOpen() {return m_info->m_prevOpen?m_info->m_prevOpen->m_cell: nullptr;}
@@ -174,6 +187,8 @@ public:
 	static Bool groundCliff(const PathfindCell& targetCell, const PathfindCell& sourceCell);
 
 private:
+	static UnsignedInt s_lineStamp;	///< OpenCNC (R9.5): the current search, for isLineChecked
+
 	PathfindCellInfo *m_info;
 	ObjectID m_obstacleID;	                  ///< the object ID who overlaps this cell
 	UnsignedInt m_blockedByAlly : 1;          ///< True if this cell is blocked by an allied unit.

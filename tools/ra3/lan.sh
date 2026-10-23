@@ -11,18 +11,30 @@
 #   (4 players and 4 computers in two teams on the 12 players' map, 6000 frames)
 # LAN_UI=1 (R9.2): set up with the interface instead: in windows, the first instance runs -ra3ui tests/shell/lanhost,
 # the others -ra3ui tests/shell/lanjoin (the map is the scripts'); e.g. LAN_UI=1 lan.sh 2 - 150 "" "-testQuitAtFrame 900"
+# LAN_ENV: more environment for all (e.g. LAN_ENV="GGC_HANG_DUMP=60": a hung instance dumps its threads' stacks).
 # LAN_EXTRA_<i>: more arguments for instance i (e.g. LAN_EXTRA_3="-testHangAtFrame 600": it stops answering then).
 # LAN_PLAY=1 (R9.3): tests/shell/lanplay.lua, three instances in windows: LAN_PLAY=1 LAN_WAIT=60 lan.sh 3 map_mp_4_feasel2
 #   400 "-lanTestAI 1" "" (then ~/tools/longwait.sh and lan.sh report 3)
+# LAN_12=1 (R9.6, the acceptance): tests/shell/lan12.lua: the first instance in a window sets up the twelve players' game
+#   with the interface, the eleven others without graphics join (-lanTest join); the second team gives up at frame 900
+#   (GGC_LAN_TEST_QUIT_TEAM, LAN_QUIT_TEAM to change it), the first wins; e.g. LAN_12=1 LAN_WAIT=60 lan.sh 12 - 900 ""
+#   "-skirmishTeams 2" (then ~/tools/longwait.sh and lan.sh report 12)
+# (R9.6) an instance that left the network game ("leaving the game at frame F": GGC_LAN_TEST_QUIT_TEAM) is compared up
+# to that frame (what it ran after leaving, by itself, is not the game's)
+crcs()
+{
+  leave=$(grep -a -o 'leaving the game at frame [0-9]*' err$1.txt | grep -o '[0-9]*$')
+  grep -a "logic crc frame" out$1.txt | awk -v L="${leave:-999999999}" '$4 <= L'
+}
 report()
 {
   cd $HOME/mnt/GeneralsGameCode/build/multirun || exit 1
   for i in $(seq 1 $1); do
     slot=$(grep -a -o 'game started ([a-z]*, slot [0-9]*' err$i.txt | grep -o '[0-9]*$')
-    n=$(grep -a -c "logic crc frame" out$i.txt)
-    first=$(grep -a -c "logic crc frame" out1.txt)
+    n=$(crcs $i | wc -l)
+    first=$(crcs 1 | wc -l)
     common=$(( n < first ? n : first ))
-    if diff <(grep -a "logic crc frame" out1.txt | head -$common) <(grep -a "logic crc frame" out$i.txt | head -$common) >/dev/null
+    if diff <(crcs 1 | head -$common) <(crcs $i | head -$common) >/dev/null
     then m=match; else m=DIFFER; fi
     printf "inst %2d slot %-3s crc %3d %s %s\n" $i "$slot" $n $m "$(grep -a 'quitting\|disconnect\|mismatch' err$i.txt | tail -1)"
   done
@@ -33,6 +45,12 @@ VIEW="-headless"
 [ -n "$LAN_WINDOWED$LAN_UI" ] && VIEW="-win -xres 1280 -yres 720"
 HOSTROLE="-lanTest host $N $MAP $HOST"; JOINROLE="-lanTest join"
 [ -n "$LAN_UI" ] && { HOSTROLE="-ra3ui tests/shell/lanhost $HOST"; JOINROLE="-ra3ui tests/shell/lanjoin"; }
+HOSTVIEW=""; QUIT=""
+if [ -n "$LAN_12" ]; then
+  VIEW="-headless"; HOSTVIEW="-win -xres 1280 -yres 720"
+  HOSTROLE="-ra3ui tests/shell/lan12 $HOST"; JOINROLE="-lanTest join -testQuitAtFrame ${LAN_12_LAST:-2700}"
+  QUIT="export GGC_LAN_TEST_QUIT_TEAM=${LAN_QUIT_TEAM:-1:900}"
+fi
 if [ -n "$LAN_PLAY" ]; then
   VIEW="-win -xres 1280 -yres 720"
   LAN_EXTRA_1="-ra3ui tests/shell/lanplayhost $LAN_EXTRA_1"; LAN_EXTRA_2="-ra3ui tests/shell/lanplayjoin $LAN_EXTRA_2"
@@ -45,14 +63,15 @@ cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
 EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
 OUT="\$REPO/build/multirun"; rm -rf "\$OUT"; mkdir -p "\$OUT"
-export GGC_CRC_LOG=1 MILES_EMU_MUTE=1 VK8_DUMP_DIR="\$(cygpath -w "\$OUT")"
+export GGC_CRC_LOG=1 MILES_EMU_MUTE=1 VK8_DUMP_DIR="\$(cygpath -w "\$OUT")" $LAN_ENV
+$QUIT
 start=\$(date +%s)
 $EXTRAS
 for i in \$(seq 1 $N); do
-  if [ \$i = 1 ]; then ROLE="$HOSTROLE"; else ROLE="$JOINROLE"; fi
+  if [ \$i = 1 ]; then ROLE="$HOSTROLE"; V="${HOSTVIEW:-$VIEW}"; else ROLE="$JOINROLE"; V="$VIEW"; fi
   E="EXTRA_\$i"; ROLE="\$ROLE \${!E}"
   timeout -k 5 $SECS "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -ra3game C:/personal/56134 \\
-    -ra3lang english -multiInstance -quickstart -nologo -noshellmap $VIEW \$ROLE $ALL > "\$OUT/out\$i.txt" 2> "\$OUT/err\$i.txt" &
+    -ra3lang english -multiInstance -quickstart -nologo -noshellmap \$V \$ROLE $ALL > "\$OUT/out\$i.txt" 2> "\$OUT/err\$i.txt" &
   sleep 4
 done
 wait

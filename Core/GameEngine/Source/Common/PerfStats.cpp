@@ -45,6 +45,8 @@ namespace PerfStats
 {
 	Bool g_enabled = FALSE;
 	Bool g_modules = FALSE;
+	Int64 g_openListSteps = 0;
+	Int64 g_pathPartTicks[PP_COUNT];
 }
 
 namespace
@@ -84,6 +86,14 @@ struct Totals
 	Int worstZones;
 	Int worstModuleKey;
 	Int64 worstModuleTicks;
+	// (R9.5) its pathfinding: paths, cells, open list steps; its slowest request
+	Int worstPaths;
+	Int worstCells;
+	Int64 worstSteps;
+	Int64 worstRequestTicks;
+	Int worstRequestCells;
+	Int64 worstRequestSteps;
+	Int64 worstRequestParts[PP_COUNT];
 
 	void clear() { memset(this, 0, sizeof(*this)); }
 };
@@ -116,6 +126,11 @@ Int s_frameQueue = 0;
 Int s_frameZones = 0;
 Int s_frameModuleKey = 0;			///< the slowest module update of the frame
 Int64 s_frameModuleTicks = 0;
+Int64 s_frameStepsStart = 0;		///< (R9.5) g_openListSteps when the frame began
+Int64 s_frameRequestTicks = 0;		///< (R9.5) the slowest pathfind request of the frame
+Int s_frameRequestCells = 0;
+Int64 s_frameRequestSteps = 0;
+Int64 s_frameRequestParts[PP_COUNT];
 
 Bool s_measuring = FALSE;
 UnsignedInt s_firstFrame = 0;
@@ -171,6 +186,10 @@ void clearFrame()
 	s_frameZones = 0;
 	s_frameModuleKey = 0;
 	s_frameModuleTicks = 0;
+	s_frameStepsStart = g_openListSteps;
+	s_frameRequestTicks = 0;
+	s_frameRequestCells = 0;
+	s_frameRequestSteps = 0;
 }
 
 Real privateMB()
@@ -226,6 +245,13 @@ void addFrame(Totals &t, Int64 logic)
 		t.worstZones = s_frameZones;
 		t.worstModuleKey = s_frameModuleKey;
 		t.worstModuleTicks = s_frameModuleTicks;
+		t.worstPaths = s_framePaths;
+		t.worstCells = s_frameCells;
+		t.worstSteps = g_openListSteps - s_frameStepsStart;
+		t.worstRequestTicks = s_frameRequestTicks;
+		t.worstRequestCells = s_frameRequestCells;
+		t.worstRequestSteps = s_frameRequestSteps;
+		memcpy(t.worstRequestParts, s_frameRequestParts, sizeof(t.worstRequestParts));
 	}
 	t.pathfindMax = max(t.pathfindMax, s_frame[PATHFIND]);
 	t.paths += s_framePaths;
@@ -249,9 +275,21 @@ void reportWorst(const char *what, const Totals &t)
 		len += snprintf(buf + len, sizeof(buf) - min(len, sizeof(buf)), "%s=%.2f ", s_sectionNames[s], ms(t.worstSection[s]));
 	}
 	snprintf(buf + min(len, sizeof(buf)), sizeof(buf) - min(len, sizeof(buf)), "other=%.2f", ms(t.worstSection[LOGIC] - parts));
-	say("%s frame=%u logic=%.2f %s zones=%d module=%s module_ms=%.2f", what, t.worstFrame, ms(t.logicMax), buf,
+	say("%s frame=%u logic=%.2f %s zones=%d module=%s module_ms=%.2f paths=%d cells=%d open_steps=%lld request_ms=%.2f "
+		"request_cells=%d request_steps=%lld", what, t.worstFrame, ms(t.logicMax), buf,
 		t.worstZones, t.worstModuleKey && TheNameKeyGenerator ? TheNameKeyGenerator->keyToName((NameKeyType)t.worstModuleKey).str() : "-",
-		ms(t.worstModuleTicks));
+		ms(t.worstModuleTicks), t.worstPaths, t.worstCells, (long long)t.worstSteps, ms(t.worstRequestTicks),
+		t.worstRequestCells, (long long)t.worstRequestSteps);
+	static const char *const partNames[PP_COUNT] =
+		{ "find", "closest", "ground", "hier", "attack", "safe", "patch", "away", "clean", "build", "adjust" };
+	char parts2[512];
+	size_t len2 = 0;
+	parts2[0] = 0;
+	for (Int i = 0; i < PP_COUNT; ++i)
+		if (t.worstRequestParts[i] != 0)
+			len2 += snprintf(parts2 + len2, sizeof(parts2) - min(len2, sizeof(parts2)), "%s=%.2f ", partNames[i], ms(t.worstRequestParts[i]));
+	if (parts2[0])
+		say("%s request_parts %s", what, parts2);
 }
 
 /// "scripts=0.41 objects=..." averages per logic frame
@@ -642,6 +680,16 @@ void PerfStats::pathfindQueue(Int pathsFound, Int cellsExamined, Int stillQueued
 	s_framePaths += pathsFound;
 	s_frameCells += cellsExamined;
 	s_frameQueue = stillQueued;
+}
+
+void PerfStats::pathfindRequest(Int64 ticks, Int cells, Int64 steps, const Int64 *partTicks)
+{
+	if (!g_enabled || ticks <= s_frameRequestTicks)
+		return;
+	s_frameRequestTicks = ticks;
+	s_frameRequestCells = cells;
+	s_frameRequestSteps = steps;
+	memcpy(s_frameRequestParts, partTicks, sizeof(s_frameRequestParts));
 }
 
 void PerfStats::pathfindQueueFull()

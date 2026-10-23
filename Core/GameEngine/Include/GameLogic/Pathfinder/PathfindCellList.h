@@ -24,12 +24,16 @@ class PathfindCell;
 class PathfindCellList
 {
 	friend class PathfindCell;
+#if RETAIL_COMPATIBLE_PATHFINDING
+	friend class PathfindOpenIndex;
+#endif
 
 public:
 	PathfindCellList() : m_head(nullptr), m_tail(nullptr) {}
 
 #if RETAIL_COMPATIBLE_PATHFINDING
-	void reset(PathfindCell* newHead = nullptr) { m_head = newHead; m_tail = nullptr; }
+	// OpenCNC (R9.5): out of line: the open list's index (PathfindCell.cpp) starts again with the list
+	void reset(PathfindCell* newHead = nullptr);
 #else
 	void reset() { m_head = nullptr; m_tail = nullptr; }
 #endif

@@ -5,6 +5,9 @@
     - 例：`lan.sh 4 map_mp_12_feasel1 330 "-lanTestAI 4" "-skirmishTeams 2 -testQuitAtFrame 6000"`：4 个玩家加 4 个电脑，两队，6000 帧。
   - `LAN_UI=1 lan.sh 2 - 165 "" "-testQuitAtFrame 900"`（R9.2）：不用 `-lanTest`，用界面：开窗口，第一个实例跑 `-ra3ui tests/shell/lanhost`，其他的跑 `tests/shell/lanjoin`（从主菜单进大厅、建局、加入、选阵营、准备、开始），截图存在 `build/multirun`。
   - `LAN_PLAY=1 LAN_WAIT=172 lan.sh 3 map_mp_4_feasel2 260 "-lanTestAI 1" ""`（R9.3）：三个实例开窗口、用 `-lanTest` 开局，第一个跑 `tests/shell/lanplayhost`、第二个跑 `lanplayjoin`，第三个在第 600 帧停止回应（`-testHangAtFrame`）：局内聊天、断线窗口、放弃掉线的玩家、认输退出、回到大厅。`LAN_EXTRA_<i>` 给第 i 个实例加参数。之后可以用 `replaycheck.sh 00000000.rep <第一个实例的 out1.txt 的拷贝>` 检查联机录像。
+  - `LAN_12=1 LAN_WAIT=165 lan.sh 12 - 900 "" "-skirmishTeams 2"`（R9.6，红警 3 6v6 的验收）：第一个实例开窗口跑 `tests/shell/lan12`，从主菜单用界面建 12 人局（`map_mp_12_feasel1`，两列 12 行），其他 11 个无界面 `-lanTest join` 加入（槽位 i 在第 i % 2 队）并接受；开局后第二队在第 900 帧认输（`GGC_LAN_TEST_QUIT_TEAM=1:900`，`LAN_QUIT_TEAM` 可改），三秒后离开网络游戏（其他人收到离开消息，不弹断线窗口）再退出；第一队的其他人在第 2700 帧退出（`LAN_12_LAST`）。房主看到胜利、战绩（12 个玩家）、"继续"回到大厅；截图 `lan12_setup`、`lan12_game`、`lan12_victory`、`lan12_postgame`。报告里离开了网络游戏的实例只比较到它离开的那一帧（之后它自己跑的不算这一局）。
+  - `LAN_ENV="变量=值 ..."`：给所有实例加环境变量，例如 `GGC_HANG_DUMP=45`：一个实例的客户端帧停了 45 秒时，在崩溃转储目录写一个小转储（各线程的栈），只写一次，用来查卡死。
+  - `-lanTest` 的等待按毫秒计（R9.4）：加上 `-noFPSLimit` 时前端一帧不到一毫秒，按帧等会让加入、接受、开始被反复发送（大量数据包，加入的人被踢掉）。
   - 红警 3 模式的 `-lanTest`：地图可以写文件、名字（`map_mp_2_feasel1`）或人数；电脑困难、凶残轮流；槽位 i 的阵营按盟军、苏联、帝国轮流，`-skirmishTeams k` 时在第 i % k 队；种子用 `-skirmishSeed`（默认 1234）。
 - 遭遇战 AI 的数据（R8.1）：
   - `gen_ai_layout.py --schemas <SDK 的 Schemas> --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl`：从 SDK 的 XSD 生成 AI 资产的编译布局表（`Sage::XmlView` 用）。只在 XSD 或要读的类型变了时重跑。

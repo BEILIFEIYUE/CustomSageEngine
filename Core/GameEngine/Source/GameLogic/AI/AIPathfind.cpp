@@ -1104,6 +1104,7 @@ Bool Pathfinder::validMovementTerrain( PathfindLayerEnum layer, const Locomotor*
 // Releases the cells on the open & closed lists.
 //
 void Pathfinder::cleanOpenAndClosedLists() {
+	PerfStats::PathScope perfScope(PerfStats::PP_CLEAN);	// -perfReport (R9.5): reads only
 	Int count = 0;
 	if (!m_openList.empty()) {
 		count += PathfindCell::releaseOpenList(m_openList);
@@ -1624,6 +1625,7 @@ Bool Pathfinder::adjustToLandingDestination(Object *obj, Coord3D *dest)
  */
 Bool Pathfinder::adjustDestination(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, const Coord3D *groupDest)
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_ADJUST);	// -perfReport (R9.5): reads only
 	if( obj->isKindOf(KINDOF_PROJECTILE) )
 	{
 		return true; // missiles can go wherever they want to. jba.
@@ -2199,8 +2201,21 @@ void Pathfinder::processPathfindQueue()
 		if (obj) {
 			AIUpdateInterface *ai = obj->getAIUpdateInterface();
 			if (ai) {
+				// -perfReport (R9.5): the slowest request of the frame (reads only)
+				const Int64 requestStart = PerfStats::g_enabled ? PerfStats::now() : 0;
+				const Int cellsBefore = m_cumulativeCellsAllocated;
+				const Int64 stepsBefore = PerfStats::g_openListSteps;
+				Int64 partsBefore[PerfStats::PP_COUNT];
+				memcpy(partsBefore, PerfStats::g_pathPartTicks, sizeof(partsBefore));
 				ai->doPathfind(this);
 				pathsFound++;
+				if (requestStart != 0)
+				{
+					for (Int i = 0; i < PerfStats::PP_COUNT; ++i)
+						partsBefore[i] = PerfStats::g_pathPartTicks[i] - partsBefore[i];
+					PerfStats::pathfindRequest(PerfStats::now() - requestStart, m_cumulativeCellsAllocated - cellsBefore,
+						PerfStats::g_openListSteps - stepsBefore, partsBefore);
+				}
 			}
 		}
 		m_queuePRHead = m_queuePRHead+1;
@@ -2292,6 +2307,13 @@ struct ExamineCellsStruct
 	ExamineCellsStruct* d = (ExamineCellsStruct*)userData;
 	if (d->thePathfinder->m_isTunneling) return 1; // abort.
 	if (from && to) {
+		// OpenCNC (R9.5): the lines from the cells examined to the goal cross the same cells again and again (on Red Alert
+		// 3's big maps a search of 29000 cells walked 2.3 million line cells, 140 ms); the checks up to the cliff below
+		// read only the cell and the search's settings (and its layer: on the ground only), so a cell that passed them
+		// once in this search passes again without them
+		const Bool lineMemo = from->getLayer() == LAYER_GROUND && to->getLayer() == LAYER_GROUND;
+		if (!lineMemo || !to->isLineChecked())
+		{
 			if (!d->thePathfinder->validMovementPosition( d->isCrusher, d->theLoco->getValidSurfaces(), to, from )) {
 				return 1;
 			}
@@ -2329,22 +2351,27 @@ struct ExamineCellsStruct
 				return 1; //abort.
 			}
 
-			UnsignedInt newCostSoFar = from->getCostSoFar() + 0.5f*COST_ORTHOGONAL;
 			if (to->getType() == PathfindCell::CELL_CLIFF ) {
 				return 1;
 			}
+		}
+			// (OpenCNC R9.5: in integers: a cost so far is 16 bits, exact in a float, plus 0.5f * COST_ORTHOGONAL is plus 5)
+			static_assert(COST_ORTHOGONAL == 10, "0.5f * COST_ORTHOGONAL");
+			UnsignedInt newCostSoFar = from->getCostSoFar() + COST_ORTHOGONAL/2;
 
-			ICoord2D newCellCoord;
-			newCellCoord.x = to_x;
-			newCellCoord.y = to_y;
+			if (!to->hasInfo()) {
+				ICoord2D newCellCoord;
+				newCellCoord.x = to_x;
+				newCellCoord.y = to_y;
 
-			if (!to->allocateInfo(newCellCoord)) {
-				// Out of cells for pathing...
- 				return 1;
+				if (!to->allocateInfo(newCellCoord)) {
+					// Out of cells for pathing...
+ 					return 1;
+				}
 			}
+			if (lineMemo)
+				to->setLineChecked();	// OpenCNC (R9.5): passed
 			to->setBlockedByAlly(false);
-			Int costRemaining = 0;
-			costRemaining = to->costToGoal( d->goalCell );
 
 			// check if this neighbor cell is already on the open (waiting to be tried)
 			// or closed (already tried) lists
@@ -2355,6 +2382,10 @@ struct ExamineCellsStruct
 				if (to->getCostSoFar() <= newCostSoFar)
 					return 0; // keep going.
 			}
+
+			// (OpenCNC R9.5: computed only when needed)
+			Int costRemaining = 0;
+			costRemaining = to->costToGoal( d->goalCell );
 
 			to->setCostSoFar(newCostSoFar);
 			// keep track of path we're building - point back to cell we moved here from
@@ -2386,6 +2417,31 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			canPathThroughUnits = obj->getAIUpdateInterface()->canPathThroughUnits();
 		}
 		Bool isCrusher = obj ? obj->getCrusherLevel() > 0 : false;
+		{
+			// OpenCNC (R9.5): the line checks passed (PathfindCell::isLineChecked) count for these settings only
+			static const Object *s_lineObj = nullptr;
+			static LocomotorSurfaceTypeMask s_lineSurfaces = 0;
+			static Int s_lineRadius = -1;
+			static Bool s_lineCenter = FALSE, s_lineHuman = FALSE, s_lineCrusher = FALSE;
+			static ObjectID s_lineIgnore = INVALID_ID;
+			static IRegion2D s_lineExtent = { { 0, 0 }, { 0, 0 } };
+			const LocomotorSurfaceTypeMask surfaces = locomotorSet.getValidSurfaces();
+			if (obj != s_lineObj || surfaces != s_lineSurfaces || radius != s_lineRadius || centerInCell != s_lineCenter
+				|| isHuman != s_lineHuman || isCrusher != s_lineCrusher || m_ignoreObstacleID != s_lineIgnore
+				|| m_logicalExtent.lo.x != s_lineExtent.lo.x || m_logicalExtent.lo.y != s_lineExtent.lo.y
+				|| m_logicalExtent.hi.x != s_lineExtent.hi.x || m_logicalExtent.hi.y != s_lineExtent.hi.y)
+			{
+				s_lineObj = obj;
+				s_lineSurfaces = surfaces;
+				s_lineRadius = radius;
+				s_lineCenter = centerInCell;
+				s_lineHuman = isHuman;
+				s_lineCrusher = isCrusher;
+				s_lineIgnore = m_ignoreObstacleID;
+				s_lineExtent = m_logicalExtent;
+				PathfindCell::newLineSearch();
+			}
+		}
 		if (attackDistance==NO_ATTACK && !m_isTunneling && !locomotorSet.isDownhillOnly() && goalCell) {
 			ExamineCellsStruct info;
 			info.thePathfinder = this;
@@ -2429,7 +2485,15 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 		Coord3D fromPos;
 		fromPos.x = parentCell->getXIndex() * PATHFIND_CELL_SIZE_F ;
 		fromPos.y = parentCell->getYIndex() * PATHFIND_CELL_SIZE_F ;
-		fromPos.z = TheTerrainLogic->getGroundHeight(fromPos.x , fromPos.y);
+		// OpenCNC (R9.5): its height only when needed (the downhill and cliff checks)
+		Bool haveFromZ = false;
+		auto fromZ = [&]() -> Real {
+			if (!haveFromZ) {
+				fromPos.z = TheTerrainLogic->getGroundHeight(fromPos.x , fromPos.y);
+				haveFromZ = true;
+			}
+			return fromPos.z;
+		};
 
 		for( int i=0; i<numNeighbors; i++ )
 		{
@@ -2445,11 +2509,6 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			if (!newCell)
 				continue;
 
-			Bool notZonePassable = false;
-			if ((newCell->getLayer()==LAYER_GROUND) && !m_zoneManager.isPassable(newCellCoord.x, newCellCoord.y)) {
-				notZonePassable = true;
-			}
-
 			// check if new cell is in logical map.	(computer can move off logical map)
 			if (isHuman && checkCellOutsideExtents(newCellCoord))
 				continue;
@@ -2458,6 +2517,12 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			// or closed (already tried) lists
 			if ( newCell->hasInfo() && (newCell->getOpen() || newCell->getClosed()) )
 				continue;
+
+			// (OpenCNC R9.5: after the cells already looked at, which most neighbors are)
+			Bool notZonePassable = false;
+			if ((newCell->getLayer()==LAYER_GROUND) && !m_zoneManager.isPassable(newCellCoord.x, newCellCoord.y)) {
+				notZonePassable = true;
+			}
 
 			if (i>=firstDiagonal) {
 				// make sure one of the adjacent sides is open.
@@ -2474,7 +2539,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 				toPos.y = newCellCoord.y * PATHFIND_CELL_SIZE_F ;
 				toPos.z = TheTerrainLogic->getGroundHeight(toPos.x , toPos.y);
 
-				if ( fromPos.z < toPos.z )
+				if ( fromZ() < toPos.z )
 					continue;
 			}
 
@@ -2539,7 +2604,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 				toPos.y = newCellCoord.y * PATHFIND_CELL_SIZE_F ;
 				toPos.z = TheTerrainLogic->getGroundHeight(toPos.x , toPos.y);
 
-				if ( fabs(fromPos.z - toPos.z)<PATHFIND_CELL_SIZE_F) {
+				if ( fabs(fromZ() - toPos.z)<PATHFIND_CELL_SIZE_F) {
 					newCostSoFar += 7*COST_DIAGONAL;
 				}
 			} else if (newCell->getPinched()) {
@@ -2653,6 +2718,7 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 													 const Coord3D *rawTo)
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_FIND);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findPath()"));
 #ifdef INTENSE_DEBUG
 	DEBUG_LOG(("internal find path..."));
@@ -3233,6 +3299,7 @@ struct GroundCellsStruct
 Path *Pathfinder::findGroundPath( const Coord3D *from,
 													 const Coord3D *rawTo, Int pathDiameter, Bool crusher)
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_GROUND);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findGroundPath()"));
 #ifdef DEBUG_LOGGING
 	Int startTimeMS = ::GetTickCount();
@@ -3750,6 +3817,7 @@ Path *Pathfinder::findClosestHierarchicalPath( Bool isHuman, const LocomotorSet&
 Path *Pathfinder::internal_findHierarchicalPath( Bool isHuman, const LocomotorSurfaceTypeMask locomotorSurface, const Coord3D *from,
 													 const Coord3D *rawTo, Bool crusher, Bool closestOK)
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_HIER);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findGroundPath()"));
 #ifdef DEBUG_LOGGING
 	Int startTimeMS = ::GetTickCount();
@@ -4853,6 +4921,7 @@ Int Pathfinder::checkPathCost(Object *obj, const LocomotorSet& locomotorSet, con
 Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 																	Coord3D *rawTo, Bool blocked, Real pathCostMultiplier, Bool moveAllies)
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_CLOSEST);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findClosestPath()"));
 #ifdef DEBUG_LOGGING
 	Int startTimeMS = ::GetTickCount();
@@ -5218,6 +5287,7 @@ void Pathfinder::adjustCoordToCell(Int cellX, Int cellY, Bool centerInCell, Coor
 Path *Pathfinder::buildActualPath( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Coord3D *fromPos,
 																	PathfindCell *goalCell, Bool center, Bool blocked )
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_BUILD);	// -perfReport (R9.5): reads only
 	DEBUG_ASSERTCRASH( goalCell, ("Pathfinder::buildActualPath: goalCell == nullptr") );
 
 	Path *path = newInstance(Path);
@@ -6485,6 +6555,7 @@ if (g_UT_startTiming) return false;
 Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 											Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2)
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_AWAY);	// -perfReport (R9.5): reads only
 	if (!m_isMapReady)
 		return nullptr; // Should always be ok.
 
@@ -6674,6 +6745,7 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet,
 		Path *originalPath, Bool blocked )
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_PATCH);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::patchPath()"));
 #ifdef DEBUG_LOGGING
 	Int startTimeMS = ::GetTickCount();
@@ -6903,6 +6975,7 @@ Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet
 Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 		const Object *victim, const Coord3D* victimPos, const Weapon *weapon )
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_ATTACK);	// -perfReport (R9.5): reads only
 	if (!m_isMapReady)
 		return nullptr; // Should always be ok.
 
@@ -7262,6 +7335,7 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 Path *Pathfinder::findSafePath( const Object *obj, const LocomotorSet& locomotorSet,
 		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius)
 {
+	PerfStats::PathScope perfScope(PerfStats::PP_SAFE);	// -perfReport (R9.5): reads only
 	//CRCDEBUG_LOG(("Pathfinder::findSafePath()"));
 	if (m_isMapReady == false) return nullptr; // Should always be ok.
 #if defined(RTS_DEBUG)

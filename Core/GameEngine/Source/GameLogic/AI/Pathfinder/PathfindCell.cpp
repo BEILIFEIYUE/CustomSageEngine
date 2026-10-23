@@ -22,6 +22,12 @@
 #include "GameLogic/Pathfinder/PathfindCellList.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "Common/PerfStats.h"
+
+#include <deque>
+#include <vector>
+
+UnsignedInt PathfindCell::s_lineStamp = 1;
 
 /**
  * Constructor
@@ -76,6 +82,7 @@ void PathfindCell::reset()
 Bool PathfindCell::startPathfind( PathfindCell *goalCell  )
 {
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
+	newLineSearch();	// OpenCNC (R9.5): a search begins
 	m_info->m_nextOpen = nullptr;
 	m_info->m_prevOpen = nullptr;
 	m_info->m_pathParent = nullptr;
@@ -481,6 +488,307 @@ Bool PathfindCell::removeObstacle( Object *obstacle )
 }
 
 #if RETAIL_COMPATIBLE_PATHFINDING
+// ---------------------------------------------------------------------------------------------------------------------
+// OpenCNC (R9.5): an index of the retail compatible open list, to find where a cell goes without walking the list.
+//
+// The retail insertion walks the open list from its head past the cells costing no more than the new one, at most
+// PATHFIND_CELLS_PER_FRAME of them, and puts the new cell there; beyond that limit the list is no longer in cost order,
+// so the place is "the first cell costing more, or the limit", in list order. On Red Alert 3's big maps a search of
+// 25000 - 29000 cells walked 5 million cells this way: 100 - 200 ms in one logic frame.
+//
+// The index cuts the list into blocks of consecutive cells (up to OPEN_BLOCK_SPLIT, then split in two), each knowing its
+// first and last cell, how many and a bound of their highest cost. A block whose bound is no more than the new cost and
+// that does not reach the limit is passed in one step; the others are walked cell by cell exactly as the retail loop
+// (its crash guard included). The cells are linked as before: the list, and what everything else reads of it, is the
+// same; so are the paths (the logic's CRC).
+//
+// The index holds while every cell of the list from its head is in it, in order. Anything else (a cell inserted twice,
+// one removed that is not in it, the crash guard cutting the list, a cell of it put on the closed list, the fixed
+// pathfinding) turns it off; the retail walk then does the rest, until the list starts again (reset, or a cell put on it
+// empty). A block's bound is raised as cells come and computed again (marked) when its highest one goes; a cell's cost
+// changed while on the list is changed just before it is taken off (so the bound stays a bound).
+// ---------------------------------------------------------------------------------------------------------------------
+
+struct PathfindOpenBlock
+{
+	PathfindOpenBlock *m_prev;
+	PathfindOpenBlock *m_next;
+	PathfindCellInfo *m_first;
+	PathfindCellInfo *m_last;
+	Int m_count;
+	UnsignedInt m_maxCost;		///< no less than the highest total cost of its cells
+	Bool m_dirty;							///< m_maxCost to be computed again
+};
+
+class PathfindOpenIndex
+{
+public:
+	static Bool isOn(const PathfindCellList &list) { return s_list == &list; }
+
+	/// in the index (its block counts)
+	static Bool holds(const PathfindCellInfo *info) { return info->m_openBlock != nullptr && info->m_openEpoch == s_epoch; }
+
+	/// no index: its blocks free, the cells' blocks no longer count
+	static void off()
+	{
+		for (PathfindOpenBlock *b = s_first; b != nullptr; )
+		{
+			PathfindOpenBlock *next = b->m_next;
+			s_free.push_back(b);
+			b = next;
+		}
+		s_first = nullptr;
+		s_list = nullptr;
+		++s_epoch;
+	}
+
+	/// the list starts again: holding only head (linked to nothing) or nothing
+	static void start(PathfindCellList &list, PathfindCell *head)
+	{
+		off();
+		s_list = &list;
+		if (head != nullptr)
+		{
+			PathfindCellInfo *info = head->m_info;
+			PathfindOpenBlock *b = newBlock();
+			b->m_prev = nullptr;
+			b->m_next = nullptr;
+			b->m_first = info;
+			b->m_last = info;
+			b->m_count = 1;
+			b->m_maxCost = info->m_totalCost;
+			b->m_dirty = FALSE;
+			s_first = b;
+			info->m_openBlock = b;
+			info->m_openEpoch = s_epoch;
+		}
+	}
+
+	/// cell (not in it) put on the list (on, not empty) where the retail insertion puts it
+	static void insert(PathfindCellList &list, PathfindCell *cell)
+	{
+		PathfindCellInfo *x = cell->m_info;
+		const UnsignedInt cost = x->m_totalCost;
+		UnsignedInt passed = 0;
+		Int64 steps = 0;
+		PathfindCell *prev = nullptr;
+		PathfindCell *cur = list.m_head;
+		Bool cut = FALSE;
+		PathfindOpenBlock *b = s_first;
+		while (b != nullptr)
+		{
+			++steps;
+			if (b->m_dirty)
+				recompute(b);
+			if (b->m_maxCost <= cost && passed + (UnsignedInt)b->m_count <= PATHFIND_CELLS_PER_FRAME)
+			{
+				// all of it passed
+				passed += b->m_count;
+				prev = b->m_last->m_cell;
+				b = b->m_next;
+				cur = b != nullptr ? b->m_first->m_cell : nullptr;
+				continue;
+			}
+			// its cells one by one, as the retail loop
+			cur = b->m_first->m_cell;
+			Bool stop = FALSE;
+			for (Int n = 0; n < b->m_count; ++n)
+			{
+				if (!(passed < PATHFIND_CELLS_PER_FRAME && cur->m_info->m_totalCost <= cost))
+				{
+					stop = TRUE;
+					break;
+				}
+				++steps;
+				// (the retail crash guard of the walk: a cell whose next one has no info ends the list)
+				if (cur->m_info->m_nextOpen && !cur->m_info->m_nextOpen->m_cell->m_info)
+				{
+					cur->m_info->m_nextOpen->m_cell = nullptr;
+					cur->m_info->m_nextOpen = nullptr;
+					cut = TRUE;
+				}
+				++passed;
+				prev = cur;
+				cur = cur->getNextOpen();
+				if (cut)
+				{
+					stop = TRUE;
+					break;
+				}
+			}
+			if (stop)
+				break;
+			// all passed (its bound was above its cells): on to the next
+			b = b->m_next;
+		}
+		PerfStats::g_openListSteps += steps;	// -perfReport: reads only
+
+		// linked as the retail insertion links it
+		if (cur)
+		{
+			if (cur->m_info->m_prevOpen)
+				cur->m_info->m_prevOpen->m_nextOpen = x;
+			else
+				list.m_head = cell;
+			x->m_prevOpen = cur->m_info->m_prevOpen;
+			cur->m_info->m_prevOpen = x;
+			x->m_nextOpen = cur->m_info;
+		}
+		else
+		{
+			prev->m_info->m_nextOpen = x;
+			x->m_prevOpen = prev->m_info;
+			x->m_nextOpen = nullptr;
+		}
+
+		if (cut)
+		{
+			// the list was cut: the index no longer holds
+			off();
+			return;
+		}
+		PathfindOpenBlock *nb;
+		if (prev != nullptr)
+		{
+			nb = prev->m_info->m_openBlock;
+			if (nb->m_last == prev->m_info)
+				nb->m_last = x;
+		}
+		else
+		{
+			nb = cur->m_info->m_openBlock;
+			nb->m_first = x;
+		}
+		++nb->m_count;
+		if (cost > nb->m_maxCost)
+			nb->m_maxCost = cost;
+		x->m_openBlock = nb;
+		x->m_openEpoch = s_epoch;
+		if (nb->m_count > OPEN_BLOCK_SPLIT)
+			split(nb);
+	}
+
+	/// before info is taken off the list
+	static void remove(PathfindCellList &list, PathfindCellInfo *info)
+	{
+		if (!holds(info))
+		{
+			if (isOn(list))
+				off();	// a cell not in it: the index no longer holds
+			return;
+		}
+		if (!isOn(list))
+		{
+			off();
+			return;
+		}
+		PathfindOpenBlock *b = info->m_openBlock;
+		info->m_openBlock = nullptr;
+		if (b->m_count == 1)
+		{
+			if (b->m_prev)
+				b->m_prev->m_next = b->m_next;
+			else
+				s_first = b->m_next;
+			if (b->m_next)
+				b->m_next->m_prev = b->m_prev;
+			s_free.push_back(b);
+			return;
+		}
+		if (b->m_first == info)
+			b->m_first = info->m_nextOpen;
+		if (b->m_last == info)
+			b->m_last = info->m_prevOpen;
+		--b->m_count;
+		if (info->m_totalCost >= b->m_maxCost)
+			b->m_dirty = TRUE;
+	}
+
+private:
+	static const Int OPEN_BLOCK_SPLIT = 64;
+
+	static PathfindOpenBlock *newBlock()
+	{
+		if (!s_free.empty())
+		{
+			PathfindOpenBlock *b = s_free.back();
+			s_free.pop_back();
+			return b;
+		}
+		s_store.emplace_back();
+		return &s_store.back();
+	}
+
+	static void recompute(PathfindOpenBlock *b)
+	{
+		UnsignedInt m = 0;
+		PathfindCellInfo *info = b->m_first;
+		for (Int n = 0; n < b->m_count; ++n, info = info->m_nextOpen)
+			if (info->m_totalCost > m)
+				m = info->m_totalCost;
+		b->m_maxCost = m;
+		b->m_dirty = FALSE;
+	}
+
+	/// in two halves
+	static void split(PathfindOpenBlock *b)
+	{
+		const Int half = b->m_count / 2;
+		PathfindOpenBlock *nb = newBlock();
+		UnsignedInt m1 = 0, m2 = 0;
+		PathfindCellInfo *info = b->m_first;
+		PathfindCellInfo *last1 = nullptr;
+		for (Int n = 0; n < half; ++n, info = info->m_nextOpen)
+		{
+			if (info->m_totalCost > m1)
+				m1 = info->m_totalCost;
+			last1 = info;
+		}
+		nb->m_first = info;
+		nb->m_last = b->m_last;
+		nb->m_count = b->m_count - half;
+		for (Int n = 0; n < nb->m_count; ++n, info = info->m_nextOpen)
+		{
+			if (info->m_totalCost > m2)
+				m2 = info->m_totalCost;
+			info->m_openBlock = nb;
+		}
+		b->m_last = last1;
+		b->m_count = half;
+		b->m_maxCost = m1;
+		b->m_dirty = FALSE;
+		nb->m_maxCost = m2;
+		nb->m_dirty = FALSE;
+		nb->m_prev = b;
+		nb->m_next = b->m_next;
+		if (b->m_next)
+			b->m_next->m_prev = nb;
+		b->m_next = nb;
+	}
+
+	static PathfindCellList *s_list;	///< the list indexed (the pathfinder's open list), or none
+	static UnsignedInt s_epoch;			///< the index's generation: a cell's block counts only with it
+	static PathfindOpenBlock *s_first;
+	static std::deque<PathfindOpenBlock> s_store;
+	static std::vector<PathfindOpenBlock *> s_free;
+};
+
+PathfindCellList *PathfindOpenIndex::s_list = nullptr;
+UnsignedInt PathfindOpenIndex::s_epoch = 1;
+PathfindOpenBlock *PathfindOpenIndex::s_first = nullptr;
+std::deque<PathfindOpenBlock> PathfindOpenIndex::s_store;
+std::vector<PathfindOpenBlock *> PathfindOpenIndex::s_free;
+
+void PathfindCell::resetOpenIndex(PathfindCellList& list, PathfindCell* newHead)
+{
+	if (PathfindOpenIndex::isOn(list))
+		PathfindOpenIndex::off();
+	// (the retail open list starts as its first cell: indexed when it is linked to nothing)
+	if (newHead != nullptr && !s_useFixedPathfinding && newHead->m_info != nullptr && newHead->m_info->m_nextOpen == nullptr
+		&& newHead->m_info->m_prevOpen == nullptr && !PathfindOpenIndex::holds(newHead->m_info))
+		PathfindOpenIndex::start(list, newHead);
+}
+
 // Retail compatible insertion sort
 void PathfindCell::forwardInsertionSortRetailCompatible(PathfindCellList& list)
 {
@@ -496,7 +804,19 @@ void PathfindCell::forwardInsertionSortRetailCompatible(PathfindCellList& list)
 		list.m_head = this;
 		m_info->m_prevOpen = nullptr;
 		m_info->m_nextOpen = nullptr;
+		PathfindOpenIndex::start(list, this);	// OpenCNC (R9.5): a list starting: indexed
 		return;
+	}
+
+	// OpenCNC (R9.5): the place found by the index (the same as the walk below)
+	if (PathfindOpenIndex::isOn(list))
+	{
+		if (!PathfindOpenIndex::holds(m_info))
+		{
+			PathfindOpenIndex::insert(list, this);
+			return;
+		}
+		PathfindOpenIndex::off();	// put on it twice: as retail, without the index
 	}
 
 	// insertion sort
@@ -516,6 +836,7 @@ void PathfindCell::forwardInsertionSortRetailCompatible(PathfindCellList& list)
 		previousCell = currentCell;
 		currentCell = currentCell->getNextOpen();
 	}
+	PerfStats::g_openListSteps += cellCount;	// -perfReport (R9.5): reads only
 
 	if (currentCell)
 	{
@@ -544,6 +865,10 @@ void PathfindCell::forwardInsertionSortRetailCompatible(PathfindCellList& list)
 // Forward insertion sort, returns early if the list is being initialized or we are prepending the list
 void PathfindCell::forwardInsertionSort(PathfindCellList& list)
 {
+#if RETAIL_COMPATIBLE_PATHFINDING
+	if (PathfindOpenIndex::isOn(list))
+		PathfindOpenIndex::off();	// OpenCNC (R9.5): the fixed pathfinding has no index
+#endif
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed == FALSE && m_info->m_open == FALSE, ("Serious error - Invalid flags. jba"));
 
@@ -590,6 +915,10 @@ void PathfindCell::forwardInsertionSort(PathfindCellList& list)
 // Reverse insertion sort, returns early if the list is being initialized or we are appending the list
 void PathfindCell::reverseInsertionSort(PathfindCellList& list)
 {
+#if RETAIL_COMPATIBLE_PATHFINDING
+	if (PathfindOpenIndex::isOn(list))
+		PathfindOpenIndex::off();	// OpenCNC (R9.5): the fixed pathfinding has no index
+#endif
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed == FALSE && m_info->m_open == FALSE, ("Serious error - Invalid flags. jba"));
 
@@ -659,6 +988,9 @@ void PathfindCell::removeFromOpenList( PathfindCellList &list )
 {
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed==FALSE && m_info->m_open==TRUE, ("Serious error - Invalid flags. jba"));
+#if RETAIL_COMPATIBLE_PATHFINDING
+	PathfindOpenIndex::remove(list, m_info);	// OpenCNC (R9.5)
+#endif
 	if (m_info->m_nextOpen)
 		m_info->m_nextOpen->m_prevOpen = m_info->m_prevOpen;
 	else {
@@ -680,6 +1012,10 @@ void PathfindCell::removeFromOpenList( PathfindCellList &list )
 Int PathfindCell::releaseOpenList( PathfindCellList &list )
 {
 	Int count = 0;
+#if RETAIL_COMPATIBLE_PATHFINDING
+	if (PathfindOpenIndex::isOn(list))
+		PathfindOpenIndex::off();	// OpenCNC (R9.5): the list goes
+#endif
 	while (list.m_head) {
 		count++;
 		DEBUG_ASSERTCRASH(list.m_head->m_info, ("Has to have info."));
@@ -752,6 +1088,10 @@ void PathfindCell::putOnClosedList( PathfindCellList &list )
 {
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed==FALSE && m_info->m_open==FALSE, ("Serious error - Invalid flags. jba"));
+#if RETAIL_COMPATIBLE_PATHFINDING
+	if (m_info && PathfindOpenIndex::holds(m_info))
+		PathfindOpenIndex::off();	// OpenCNC (R9.5): a cell of the open list relinked: the index no longer holds
+#endif
 	// only put on list if not already on it
 	if (m_info->m_closed == FALSE)
 	{
@@ -785,6 +1125,10 @@ void PathfindCell::removeFromClosedList( PathfindCellList &list )
 {
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed==TRUE && m_info->m_open==FALSE, ("Serious error - Invalid flags. jba"));
+#if RETAIL_COMPATIBLE_PATHFINDING
+	if (m_info && PathfindOpenIndex::holds(m_info))
+		PathfindOpenIndex::off();	// OpenCNC (R9.5): as putOnClosedList
+#endif
 	if (m_info->m_nextOpen)
 		m_info->m_nextOpen->m_prevOpen = m_info->m_prevOpen;
 

@@ -166,6 +166,31 @@ namespace PerfStats
 
 	/// Pathfinder::processPathfindQueue: what it did this frame
 	void pathfindQueue(Int pathsFound, Int cellsExamined, Int stillQueued);
+
+	/// (R9.5) one request of the pathfind queue: its time, the cells it examined, the open list cells walked over to
+	/// insert into it (g_openListSteps), the time of its searches (g_pathPartTicks, during it)
+	void pathfindRequest(Int64 ticks, Int cells, Int64 steps, const Int64 *partTicks);
+
+	/// (R9.5) open list cells walked over by the insertions into the pathfinder's sorted open list (always counted: one
+	/// addition an insertion; read by the worst frame's report)
+	extern Int64 g_openListSteps;
+
+	/// (R9.5) the searches of the pathfinder (inclusive times of its functions, ticks), for the slowest request: what it was
+	enum PathPart
+	{
+		PP_FIND, PP_CLOSEST, PP_GROUND, PP_HIER, PP_ATTACK, PP_SAFE, PP_PATCH, PP_AWAY, PP_CLEAN, PP_BUILD, PP_ADJUST,
+		PP_COUNT
+	};
+	extern Int64 g_pathPartTicks[PP_COUNT];
+	class PathScope
+	{
+	public:
+		explicit PathScope(PathPart part) : m_part(part), m_start(g_enabled ? now() : 0) {}
+		~PathScope() { if (m_start != 0) g_pathPartTicks[m_part] += now() - m_start; }
+	private:
+		PathPart m_part;
+		Int64 m_start;
+	};
 	/// Pathfinder::queueForPath: the queue was full, the request is dropped
 	void pathfindQueueFull();
 	/// Pathfinder::processPathfindQueue: the zones were computed again (instead of paths)

@@ -31,6 +31,7 @@ void PathfindCellInfo::forceCleanPathFindCellInfos()
 		s_infoArray[i].m_prevOpen = nullptr;
 		s_infoArray[i].m_open = FALSE;
 		s_infoArray[i].m_closed = FALSE;
+		s_infoArray[i].m_openBlock = nullptr;
 	}
 }
 #endif
@@ -91,6 +92,11 @@ PathfindCellInfo *PathfindCellInfo::getACellInfo(PathfindCell *cell,const ICoord
 		info->m_totalCost = 0;
 		info->m_open = 0;
 		info->m_closed = 0;
+		info->m_lineStamp = 0;	// (OpenCNC R9.5) no line checks passed
+#if RETAIL_COMPATIBLE_PATHFINDING
+		info->m_openBlock = nullptr;	// (OpenCNC R9.5) in no block of the open list's index
+		info->m_openEpoch = 0;
+#endif
 		info->m_obstacleID = INVALID_ID;
 		info->m_goalUnitID = INVALID_ID;
 		info->m_posUnitID = INVALID_ID;

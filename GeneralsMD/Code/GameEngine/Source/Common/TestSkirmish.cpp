@@ -44,12 +44,17 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameNetwork/GameInfo.h"
+#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/LANAPI.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/LANGameInfo.h"
 
+#include "MiniDumper/MiniDumper.h"
+
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <thread>
 
 namespace
 {
@@ -152,11 +157,28 @@ void ra3LanTestOptions(Int slot, Int &faction, Int &team)
 }
 
 Bool g_lanMineSet = FALSE;	///< (R9.1) a player joining has asked for its faction and team
+Bool g_quitOutOfGame = FALSE;	///< (R9.6) GGC_LAN_TEST_QUIT_TEAM: left the game, quit once out of it
 
-/// (R9.1) -lanTest in Red Alert 3 mode: no WND screens there; RA3Lan does what their buttons did
+/// (R9.1) -lanTest in Red Alert 3 mode: no WND screens there; RA3Lan does what their buttons did. (R9.4) The waits are
+/// in milliseconds, not client frames: with -noFPSLimit the front end's frames are a fraction of a millisecond, and the
+/// LAN's own actions (a join: 5 seconds) are timed by the clock
+UnsignedInt g_ra3StepMs = 0;		///< when the step began (timeGetTime)
+UnsignedInt g_ra3LastTryMs = 0;	///< the last join / start / accept
+
+void ra3LanTestStep(LanTestStep step)
+{
+	lanTestStep(step, 0);
+	g_ra3StepMs = timeGetTime();
+}
+
 void ra3LanTestUpdate(Bool host, UnsignedInt frame)
 {
 	AsciiString why;
+	const UnsignedInt now = timeGetTime();
+	// what went wrong (the joins refused, ...)
+	for (const RA3Lan::Event &e : RA3Lan::events())
+		if (e.kind == "joinFailed" || e.kind == "error" || e.kind == "hostLeft")
+			say("lan test: %s %s", e.kind.c_str(), e.text.c_str());
 	switch (g_lanStep)
 	{
 	case LANTEST_START:
@@ -165,31 +187,32 @@ void ra3LanTestUpdate(Bool host, UnsignedInt frame)
 			if (RA3Lan::open(why))
 			{
 				say("lan test: in the lobby as %s (%s)", host ? "host" : "join", RA3Lan::localName().c_str());
-				lanTestStep(LANTEST_LOBBY, frame);
+				ra3LanTestStep(LANTEST_LOBBY);
 			}
 			else
 			{
 				say("lan test: no lobby: %s", why.str());
-				lanTestStep(LANTEST_DONE, frame);
+				ra3LanTestStep(LANTEST_DONE);
 			}
 		}
 		break;
 
 	case LANTEST_LOBBY:
 	{
-		if (frame < g_lanStepFrame + 60)
+		if (now < g_ra3StepMs + 2000)
 			break;
 		RA3Lan::Setup setup;
 		if (RA3Lan::setup(setup))
 		{
 			say("lan test: in the game setup, slot %d", setup.localSlot);
 			g_lanMineSet = FALSE;
-			lanTestStep(LANTEST_SETUP, frame);
+			ra3LanTestStep(LANTEST_SETUP);
 			break;
 		}
-		if (frame < g_lanLastTry + 90)
+		// (a join waits for its answer: 5 seconds at most)
+		if (g_ra3LastTryMs != 0 && now < g_ra3LastTryMs + 6000)
 			break;
-		g_lanLastTry = frame;
+		g_ra3LastTryMs = now;
 		if (host)
 		{
 			if (RA3Lan::host(why))
@@ -214,12 +237,13 @@ void ra3LanTestUpdate(Bool host, UnsignedInt frame)
 				break;
 			say("lan test: back in the lobby");
 			g_lanMapSet = FALSE;
-			lanTestStep(LANTEST_LOBBY, frame);
+			g_ra3LastTryMs = 0;
+			ra3LanTestStep(LANTEST_LOBBY);
 			break;
 		}
 		if (host)
 		{
-			if (!g_lanMapSet && frame >= g_lanStepFrame + 30)
+			if (!g_lanMapSet && now >= g_ra3StepMs + 1000)
 			{
 				g_lanMapSet = TRUE;
 				if (!RA3Lan::setMap(TheGlobalData->m_lanTestMap.str(), why))
@@ -246,6 +270,7 @@ void ra3LanTestUpdate(Bool host, UnsignedInt frame)
 				}
 				RA3Lan::setup(setup);
 				say("lan test: map %s, %d computers", setup.map.c_str(), ai);
+				g_ra3LastTryMs = now;
 			}
 			Int humans = 0;
 			Bool ready = TRUE;
@@ -259,9 +284,9 @@ void ra3LanTestUpdate(Bool host, UnsignedInt frame)
 					ready = FALSE;
 			}
 			if (g_lanMapSet && ready && humans >= TheGlobalData->m_lanTestPlayers && !setup.starting
-				&& frame >= g_lanLastTry + 150)
+				&& now >= g_ra3LastTryMs + 5000)
 			{
-				g_lanLastTry = frame;
+				g_ra3LastTryMs = now;
 				if (RA3Lan::start(why))
 					say("lan test: %d players ready, starting", humans);
 				else
@@ -270,17 +295,18 @@ void ra3LanTestUpdate(Bool host, UnsignedInt frame)
 		}
 		else
 		{
-			if (!g_lanMineSet && frame >= g_lanStepFrame + 30)
+			if (!g_lanMineSet && now >= g_ra3StepMs + 1000)
 			{
 				g_lanMineSet = TRUE;
 				Int faction, team;
 				ra3LanTestOptions(setup.localSlot, faction, team);
 				RA3Lan::setMine(faction, -3, team, -3, why);
+				g_ra3LastTryMs = now;
 			}
 			const RA3Lan::Slot *mine = setup.localSlot >= 0 ? &setup.slots[setup.localSlot] : nullptr;
-			if (g_lanMineSet && mine && mine->hasMap && !mine->accepted && frame >= g_lanLastTry + 60)
+			if (g_lanMineSet && mine && mine->hasMap && !mine->accepted && now >= g_ra3LastTryMs + 2000)
 			{
-				g_lanLastTry = frame;
+				g_ra3LastTryMs = now;
 				if (RA3Lan::accept(why))
 					say("lan test: accepted the game's setup");
 			}
@@ -627,8 +653,56 @@ void TestSkirmish::reset()
 	g_reported = FALSE;
 }
 
+namespace
+{
+std::atomic<UnsignedInt> g_hangBeat{0};	///< (R9.6) client frames, for GGC_HANG_DUMP
+
+/// (R9.6) GGC_HANG_DUMP=<seconds>: when the client's frames stop that long, a minimal dump (every thread's stack) in the
+/// crash dumps' folder, once: where a hung instance is
+void hangWatch()
+{
+	static Bool started = FALSE;
+	g_hangBeat.fetch_add(1, std::memory_order_relaxed);
+	if (started)
+		return;
+	started = TRUE;
+	const char *v = getenv("GGC_HANG_DUMP");
+	const Int secs = v ? atoi(v) : 0;
+	if (secs <= 0)
+		return;
+	std::thread([secs]()
+	{
+		UnsignedInt last = g_hangBeat.load();
+		Int still = 0;
+		for (;;)
+		{
+			::Sleep(1000);
+			const UnsignedInt beat = g_hangBeat.load();
+			if (beat != last)
+			{
+				last = beat;
+				still = 0;
+				continue;
+			}
+			if (++still >= secs)
+			{
+				fprintf(stderr, "[hang] no client frame for %d seconds: a dump\n", secs);
+				fflush(stderr);
+				if (TheMiniDumper && TheMiniDumper->IsInitialized())
+					TheMiniDumper->TriggerMiniDump(DumpType_Minimal);
+				fprintf(stderr, "[hang] dumped\n");
+				fflush(stderr);
+				return;
+			}
+		}
+	}).detach();
+}
+} // namespace
+
 void TestSkirmish::clientUpdate()
 {
+	hangWatch();
+
 	// -testScreen, -testClick: shell screens (counted in client frames, the shell has no logic frames)
 	static UnsignedInt s_clientFrame = 0;
 	static Bool s_screenPushed = FALSE;
@@ -660,7 +734,16 @@ void TestSkirmish::clientUpdate()
 
 	if (!TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame()
 		|| TheGameLogic->isLoadingMap() || TheGameLogic->isLoadingSave())
+	{
+		// (R9.6) out of the game GGC_LAN_TEST_QUIT_TEAM left
+		if (g_quitOutOfGame && TheGameLogic && !TheGameLogic->isInGame())
+		{
+			say("quitting after leaving the game");
+			TheGameEngine->setQuitting(TRUE);
+			g_quitOutOfGame = FALSE;
+		}
 		return;
+	}
 	const UnsignedInt frame = TheGameLogic->getFrame();
 
 	if (g_resaveName.isNotEmpty())
@@ -722,5 +805,43 @@ void TestSkirmish::clientUpdate()
 	{
 		say("quitting at frame %u", frame);
 		TheGameEngine->setQuitting(TRUE);
+	}
+
+	// (R9.6) GGC_LAN_TEST_QUIT_TEAM=<team>:<frame>: in a network game, the players of that team (from 0, as the slots
+	// have it) give up at that frame (MSG_SELF_DESTRUCT, as the pause menu's quit: their things destroyed, the other team
+	// wins), leave the game three seconds later (the others told: no disconnect screen) and then quit
+	static Int quitTeam = -2, quitFrame = 0;
+	static UnsignedInt gaveUp = 0;
+	if (quitTeam == -2)
+	{
+		quitTeam = -1;
+		if (const char *q = getenv("GGC_LAN_TEST_QUIT_TEAM"))
+			sscanf(q, "%d:%d", &quitTeam, &quitFrame);
+	}
+	if (quitTeam >= 0 && TheNetwork && TheGameInfo && frame >= (UnsignedInt)quitFrame)
+	{
+		const Int local = TheGameInfo->getLocalSlotNum();
+		const GameSlot *slot = local >= 0 ? TheGameInfo->getConstSlot(local) : nullptr;
+		if (slot && slot->getTeamNumber() == quitTeam)
+		{
+			if (!gaveUp)
+			{
+				gaveUp = frame;
+				GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_SELF_DESTRUCT);
+				msg->appendBooleanArgument(TRUE);
+				say("giving up at frame %u (team %d)", frame, quitTeam + 1);
+			}
+			else if (frame >= gaveUp + 90)
+			{
+				say("leaving the game at frame %u (team %d)", frame, quitTeam + 1);
+				if (TheRecorder && TheRecorder->getMode() == RECORDERMODETYPE_RECORD)
+					TheRecorder->stopRecording();
+				TheGameLogic->exitGame();
+				g_quitOutOfGame = TRUE;
+				quitTeam = -1;
+			}
+		}
+		else
+			quitTeam = -1;
 	}
 }

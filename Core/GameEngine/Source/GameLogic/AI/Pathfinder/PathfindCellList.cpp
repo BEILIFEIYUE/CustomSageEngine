@@ -19,6 +19,15 @@
 #include "GameLogic/Pathfinder/PathfindCell.h"
 #include "GameLogic/Pathfinder/PathfindCellList.h"
 
+#if RETAIL_COMPATIBLE_PATHFINDING
+void PathfindCellList::reset(PathfindCell* newHead)
+{
+	m_head = newHead;
+	m_tail = nullptr;
+	PathfindCell::resetOpenIndex(*this, newHead);
+}
+#endif
+
 Bool PathfindCellList::canReverseSort(PathfindCell& currentCell) const
 {
 	if (m_head && m_tail)
