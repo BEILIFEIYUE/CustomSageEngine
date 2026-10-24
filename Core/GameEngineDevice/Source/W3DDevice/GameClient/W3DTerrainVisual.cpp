@@ -32,6 +32,7 @@
 
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/ThingFactory.h"
 #include "Common/PerfTimer.h"
 #include "Common/MapReaderWriterInfo.h"
 #include "Common/ThingTemplate.h"
@@ -1101,6 +1102,18 @@ void W3DTerrainVisual::addProp(const ThingTemplate *tTemplate, const Coord3D *po
 	}
 	if (m_terrainRenderObject && modelName.isNotEmpty()) {
 		m_terrainRenderObject->addProp(1, *pos, angle, scale, modelName);
+	}
+	// OpenCNC (Red Alert 3, R10.3): its props (the palms, the shrubs, the small rocks: KindOf PROP) are drawn by its
+	// models, not W3D ones the prop buffer could draw: a drawable of the client's for each (no logic object, as the prop
+	// buffer's props have none)
+	else if (TheGlobalData->m_ra3Only && modelName.isEmpty() && TheThingFactory)
+	{
+		Drawable *draw = TheThingFactory->newDrawable(tTemplate);
+		if (draw)
+		{
+			draw->setOrientation(angle);
+			draw->setPosition(pos);
+		}
 	}
 }
 

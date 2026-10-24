@@ -2135,6 +2135,19 @@ std::string Importer::modelDraw(const TokenObject &t)
 			out += "  End\n";
 			continue;
 		}
+		// (R10.3) a prop's model (PropDraw, W3DPropDrawModuleData: the shrubs, the coral, the small rocks, the crates): no states, the one model
+		if (d.isType("W3DPropDraw") || d.isType("PropDraw"))
+		{
+			if (const Asset *c = ref(d, "Model", "W3DContainer"))
+			{
+				out += "  Draw = RA3ModelDraw ModuleTag_RA3Draw" + std::to_string(i) + "\n";
+				out += "    Model = " + hex(c->instanceId) + "\n";
+				out += "  End\n";
+			}
+			else
+				res.skipped.push_back("Draws/PropDraw (no model)");
+			continue;
+		}
 		const std::vector<TokenObject> states = d.list("ModelConditionState");
 		if (states.empty())
 		{

@@ -2489,7 +2489,10 @@ void GameLogic::createOptimizedTree(const ThingTemplate *thingTemplate, Coord3D 
 	if (draw) {
 		draw->setOrientation(angle);
 		draw->setPosition(pos);
-		TheGameClient->destroyDrawable(draw);
+		// OpenCNC (Red Alert 3, R10.3): its trees are drawn by its models, not the tree buffer: the drawable stays
+		// (the client's only, as the tree buffer's trees)
+		if (!TheGlobalData->m_ra3Only)
+			TheGameClient->destroyDrawable(draw);
 	}
 }
 
