@@ -435,6 +435,7 @@
 - `shots.sh`（R3.11）：逐张地图开一局窗口遭遇战，镜头停在出生点，截图并拼成每页 8 张的总览（`build/ra3shots/`，不提交）。测试用环境变量：`RA3_HOLD_CAMERA=1` 镜头停在出生点，`RA3_HOLD_CAMERA=x,y[,缩放]` 停在某一点（不经过镜头限制），`RA3_SCROLL_CAMERA=dx,dy` 每帧按玩家滚动的方式移动镜头（经过镜头限制，用来截地图边缘）。
 - 场景 `shadows.txt`（R3.10）：两辆守护者坦克和一座电厂放在 `map_mp_2_feasel1` 的空地上，截图检查阴影。`GGC_RA3_SHADOWS=0` 关掉阴影，用来对比。
 - 场景 `fx.txt`、`combat.txt`（R3.9）：前者每 1.5 秒在镜头旁播放坦克开火、坦克被毁、建筑被毁的 FXList（场景命令 `fx <FXList> <位置>`）；后者是两辆守护者对两辆锤子坦克。设置 `GGC_RA3_PARTICLES=1` 时，日志每 2 秒列出所有粒子系统。
+- 场景 `cc3_combat.txt`（多游戏接入 0.2.5）：命令与征服 3 的第一场战斗。`-cncgame <CC3 目录> -ra3skirmish map_mp_2_bass1 -headless -noFPSLimit`，地图中间两辆掠食者、一辆猛犸对两辆蝎子坦克（`NODRaiderTank`）、一辆火焰坦克，相距 200；另一辆掠食者往西开 300。GDI 赢，两次运行的 CRC 相同，它的 CRC 是 CC3 的基线（设备的 `~/tools/crc_base_cc3combat.txt`，1000 帧）。
 - 场景 `modelstates.txt`（R3.8）：在 `map_mp_2_feasel1` 上摆出建到一半的电厂、不同血量的守护者坦克、正在展开的建造场，配合 `VK8_DUMP_FRAMES` 截图检查模型状态。设置 `GGC_RA3_STATES=1` 时，日志里会记录每次模型状态和动画状态的切换。
 
 例子（在绝命时刻目录里运行，R2 之前还需要绝命时刻的数据）：

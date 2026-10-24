@@ -64,6 +64,7 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `art.py` | Texture（DDS）与 AudioFile |
 | `refpack.py` | RefPack 解压 |
 | `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageXmlView.cpp`、`SageObjectImport.cpp`、`SageApt.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`IMPORTDUMP=1` 全部单位的导入结果（`IMPORTSCIENCE=1`：当作引擎有全部科技，协议技能的那部分也走到），`FACTSDUMP=1` 全部单位、装甲、属性修正、老兵等级的数值（两版对照用）；`XMLDUMP=<文件>` 按当前游戏的布局表读出全部"Xml"组资源写成 XML（给 `xmlcheck.py check`）；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset`；`APT=<界面>[,...]` 打印界面的结构，`APT=all` 读全部界面并汇总，加 `APTOUT=<文件夹>` 时把每个界面的结构和文件写到那里（给 `apt.py check`）。读散文件时 `GAME=uprising / cc3 / kw / cc4` 选游戏，`ALSO=<manifest>,...` 再叠加几个流 |
+| `ra3map.py` | 地图文件（`.map`）：块树（`chunks`）、高度图、混合贴图（`blend`：各版本的平面，见下文"只装 CC3 也能启动"）、物体、水面；`scan2 <档案>...` 检查每张图的混合贴图都正好读到块尾 |
 | `decode_raw.py` | 把 `DUMPASSET` 存下的资源解码成 XML（原版游戏的资源不用解包档案就能看） |
 | `layout.py` | 打印"Xml"组类型的编译布局（每个字段的偏移），引擎按固定偏移读这类类型时用 |
 | `gen_enums.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名，每个游戏一套） |
@@ -339,6 +340,30 @@ python xmlcheck.py check --ref ref.xml --dump cpp.xml
 ```
 
 2026-10-24 的结果：红警 3 16453 个资源（232 类）、起义时刻 17302（239 类）、CC3 10910（90 类）、凯恩之怒 15592（97 类）、CC4 19850（251 类），共 80107 个，引擎读的和 Python 逐个相同（只有名字大小写不同：同一个名字在不同补丁里大小写不一样，或不同类型的两个资源同名）。Python 一侧的重定位检查也全部通过（0 个警告）。凯恩之怒的 metagame 流（全局征服）没有拿来对照；CC4 的 3 个 Tokenized 类型不在表里，还是 `TokenObject` 按字段表读。
+
+## 只装 CC3 也能启动（多游戏接入 0.2，2026-10-24）
+
+引擎用 `-cncgame <游戏目录>`（和 `-ra3game` 相同，游戏由 SkuDef 决定）。启动时：
+
+- **字符串表**：CC3 / 凯恩之怒是档案里的 `cnc3.csf`，其余游戏是 `data\gamestrings.csf`（`Sage::stringFileName`）。
+- **INI**：CC3 / 凯恩之怒的档案里有它们自己的 `data\ini\*.ini`（格式和引擎的不同），引擎不读（`SageAssetManager::isGameFile`）。阵营来自 `data\ini\playertemplate.ini`（RefPack 压缩、引擎格式），由 `SageGameData` 翻译成引擎的 PlayerTemplate。
+- `stream_test`：`GAMEDATA=1` 打印游戏数据（阵营、颜色、多人设置、协议、军衔、AI 数据、鼠标、镜头、单位 AI、起始建筑）；`AUDIODUMP=1` 打印全部声音事件的引擎定义。
+
+**地图**：五个游戏的块版本（`ra3map.py chunks`）：
+
+| 块 | CC3 / 凯恩之怒 | 红警 3 | 起义时刻 | CC4 |
+|---|---|---|---|---|
+| BlendTileData | 24 | 27 | 27（3 张库地图是 24、25） | 27 |
+| GlobalLighting | 9 | 11 | 11（2 张库地图是 9、10） | 12（2 张是 11） |
+| EnvironmentData | 4 | 5（2 张是 4） | 6（9 张是 4、5） | 6 |
+| SidesList | 6 | 6 | 6 | 7（6 张是 6） |
+| StandingWaveAreas | 3 | 4 | 4 | 4 |
+
+BlendTileData 在四个索引数组之后是平面：位平面每行 `(宽+7)/8` 字节，字节平面每个顶点一字节。顺序（`blend_planes`）：不可通行、玩家不可通行、通道宽度、可污染（24）、额外通行、可燃（24，字节）、可见、可建造、飞机不可通行、泰伯利亚生长、灌木密度（25 起，字节）。CC3 96 张、凯恩之怒 90 张、红警 3 117 张、起义时刻 94 张、CC4 69 张地图（各档案里最新的那份），按这个顺序都正好读到块尾。
+
+GlobalLighting 第 9 版是绝命时刻的第 3 版的布局（每个时段：地面的太阳、物体的太阳和两个辅助光、地面的两个辅助光），后面再加步兵的太阳和两个辅助光（引擎没有，跳过），最后 5 个值（其中有阴影颜色）没读。
+
+引擎（`WorldHeightMap.cpp`）读 BlendTileData 24、25、27 和 GlobalLighting 9。CC3 的 25 张官方多人地图都能开局（`-cncgame <CC3 目录> -ra3skirmish <地图> -headless`）：地图自己的资源流载入，地图上的物体按 CC3 的 GameObject 导入（找不到的是道路、路面标线、焦痕这些不是 GameObject 的名字，还有几个原版也没有的旧名字），两个玩家各有建造场。
 
 ## 版权说明
 这里只有我们自己写的格式读取代码，不含任何 EA 的代码或游戏数据。使用时需要玩家自己的正版 RA3 和 SDK。

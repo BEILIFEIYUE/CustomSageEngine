@@ -189,45 +189,78 @@ def world_info(m):
     return Reader(m, m.data, c.start).dict()
 
 
+def blend_planes(version):
+    """the planes after the four index arrays of BlendTileData, in their order: (name, 'bits' or 'bytes'). A bit plane
+    has a row of ceil(width/8) bytes per line (least significant bit first), a byte plane a byte per vertex. Generals
+    (version 8) has the first only; Command & Conquer 3 (version 24) taintability and a byte of flammability that Red
+    Alert 3 (version 27) dropped for the shrubbery density. (Version 7, Generals: a shorter row, not read here.)"""
+    planes = []
+    if version > 6:
+        planes.append(('impassable', 'bits'))
+    if version >= 10:
+        planes.append(('impassable_to_players', 'bits'))
+    if version >= 11:
+        planes.append(('passage_widths', 'bits'))
+    if 14 <= version < 25:
+        planes.append(('taintability', 'bits'))
+    if version >= 15:
+        planes.append(('extra_passability', 'bits'))
+    if 16 <= version < 25:
+        planes.append(('flammability', 'bytes'))
+    if version >= 18:
+        planes.append(('visibility', 'bits'))
+    if version >= 24:
+        planes += [('buildability', 'bits'), ('impassable_to_air', 'bits'), ('tiberium_growability', 'bits')]
+    if version >= 25:
+        planes.append(('shrubbery', 'bytes'))
+    return planes
+
+
 def blend_tiles(m):
-    """BlendTileData version 27 (Red Alert 3): per-vertex u16 arrays (tile, blend, three-way blend, cliff
-    texture), bit planes (a row of ceil(width/8) bytes per line, least significant bit first), a byte plane,
-    then the texture list, the blends and the cliff texture mappings"""
+    """BlendTileData (Command & Conquer 3: version 24, Red Alert 3: 27): per-vertex u16 arrays (tile, blend, three-way
+    blend, cliff texture), the planes (blend_planes), then the texture list, the edge textures, the blends and the cliff
+    texture mappings. 'end' is where the reading stopped: the chunk's size when every field was read."""
     c = m.chunk('BlendTileData')
     hm = heightmap(m.chunk('HeightMapData'))
     w, h = hm['width'], hm['height']
-    d = c.data
-    o = 0
-    n = struct.unpack_from('<I', d, o)[0]
-    o += 4
+    d, v = c.data, c.version
+    r = Reader(m, d)
+    n = r.i32()
     assert n == w * h, (n, w, h)
-    out = dict(version=c.version, width=w, height=h)
+    out = dict(version=v, width=w, height=h)
     for name in ('tiles', 'blends', 'three_way', 'cliff_textures'):
-        out[name] = struct.unpack_from('<%dH' % n, d, o)
-        o += 2 * n
+        out[name] = struct.unpack_from('<%dH' % n, d, r.o)
+        r.o += 2 * n
     row = (w + 7) // 8
-    planes = ['impassable', 'impassable_to_players', 'passage_widths', 'extra_passability', 'visibility',
-              'buildability', 'impassable_to_air', 'tiberium_growability']
-    for name in planes:
-        out[name] = d[o:o + row * h]
-        o += row * h
-    out['shrubbery'] = d[o:o + w * h]
-    o += w * h
-    cells, blends, cliffs, textures = struct.unpack_from('<4I', d, o)
-    o += 16
+    out['planes'] = [p for p, _ in blend_planes(v)]
+    for name, kind in blend_planes(v):
+        size = row * h if kind == 'bits' else w * h
+        out[name] = d[r.o:r.o + size]
+        r.o += size
+    cells, blends, cliffs, textures = r.i32(), r.i32(), r.i32(), r.i32()
     out.update(texture_cells=cells, blend_count=blends, cliff_count=cliffs)
     tex = []
     for _ in range(textures):
-        start, count, size, magic = struct.unpack_from('<4I', d, o)
-        o += 16
-        ln = struct.unpack_from('<H', d, o)[0]
-        name = d[o + 2:o + 2 + ln].decode('latin-1')
-        o += 2 + ln
-        tex.append(dict(start=start, count=count, size=size, magic=magic, name=name))
+        start, count, size, magic = r.i32(), r.i32(), r.i32(), r.i32()
+        tex.append(dict(start=start, count=count, size=size, magic=magic, name=r.astr()))
     out['textures'] = tex
-    out['magic'] = struct.unpack_from('<2I', d, o)
-    o += 8
-    out['rest_at'] = o
+    out['magic'] = (r.i32(), r.i32())       # the edge tiles and edge texture classes (none in the maps seen)
+    out['rest_at'] = r.o
+    edges = []
+    for _ in range(out['magic'][1]):
+        start, count, size = r.i32(), r.i32(), r.i32()
+        edges.append(dict(start=start, count=count, size=size, name=r.astr()))
+    out['edges'] = edges
+    bad_flags = 0
+    for _ in range(1, blends):
+        r.i32()
+        r.o += 6                            # horizontal, vertical, right / left diagonal, inverted, long diagonal
+        r.i32()                             # custom blend edge class
+        if r.i32() != 0x7ADA0000:           # (WorldHeightMap's FLAG_VAL)
+            bad_flags += 1
+    out['bad_flags'] = bad_flags
+    r.o += max(0, cliffs - 1) * (4 + 8 * 4 + 2)
+    out['end'] = r.o
     out['size'] = len(d)
     return out
 
@@ -332,10 +365,13 @@ def main(argv):
                   'cliffs', b['cliff_count'], 'magic', b['magic'], 'rest at', b['rest_at'], 'of', b['size'])
             for t in b['textures']:
                 print('   texture', t)
-            for name in ('impassable', 'impassable_to_players', 'passage_widths', 'extra_passability', 'visibility',
-                         'buildability', 'impassable_to_air', 'tiberium_growability'):
-                ones = sum(bin(x).count('1') for x in b[name])
-                print('   %-24s %6.2f%% set' % (name, 100.0 * ones / (w * h)))
+            print('   end', b['end'], 'bad blend flags', b['bad_flags'])
+            for name, kind in blend_planes(b['version']):
+                if kind == 'bits':
+                    ones = sum(bin(x).count('1') for x in b[name])
+                    print('   %-24s %6.2f%% set' % (name, 100.0 * ones / (w * h)))
+                else:
+                    print('   %-24s values %s' % (name, sorted(set(b[name]))[:16]))
             print('   tiles max', max(b['tiles']), 'blends max', max(b['blends']), 'three_way max', max(b['three_way']),
                   'cliff max', max(b['cliff_textures']))
             if len(argv) > 4:
@@ -360,9 +396,11 @@ def main(argv):
                         if c is not None:
                             cnt = struct.unpack_from('<I', c.data, 0)[0] if len(c.data) >= 4 else -1
                             extra.append('%s v%d n%d' % (cn[:8], c.version, cnt))
-                    print('%-60s cells %4d blends %5d cliffs %4d tex %3d tiles %5d  %s' % (
-                        n.split('\\')[-1], b['texture_cells'], b['blend_count'], b['cliff_count'], len(b['textures']),
-                        max(b['tiles']), ' '.join(extra)))
+                    print('%-60s v%d cells %4d blends %5d cliffs %4d tex %3d tiles %5d end %s  %s' % (
+                        n.split('\\')[-1], b['version'], b['texture_cells'], b['blend_count'], b['cliff_count'],
+                        len(b['textures']), max(b['tiles']),
+                        'ok' if b['end'] == b['size'] and not b['bad_flags'] else '%d/%d flags %d' % (
+                            b['end'], b['size'], b['bad_flags']), ' '.join(extra)))
                 except Exception as e:  # noqa: BLE001 - a survey
                     print('%-60s ERROR %s' % (n, e))
     elif cmd == 'scan':

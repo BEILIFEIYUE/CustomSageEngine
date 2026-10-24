@@ -3336,6 +3336,8 @@ static Sage::ImportOptions importOptions()
 	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
 	if (TheGlobalData->m_ra3Only && TheScienceStore)
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
+	// (0.2.4) a weapon the engine has already (a map's object shares it with a starting building) is not written again
+	opt.knowsWeapon = [](const char *n) { return TheWeaponStore && TheWeaponStore->findWeaponTemplate(AsciiString(n)) != nullptr; };
 	opt.all = [](const char *type)
 	{
 		std::vector<const Sage::Asset *> out;
@@ -3396,20 +3398,27 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		say("%s: not imported", name.c_str());
 		return false;
 	}
+	// (which part the engine did not accept, for the message)
+	const char *part = "";
+	auto load = [&name, &part](const char *what, const std::string &text) {
+		part = what;
+		loadIni("RA3:" + name + "." + what, text);
+	};
 	try
 	{
-		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
-		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
-		loadIni("RA3:" + name + ".fx", r.fxListIni);
-		loadIni("RA3:" + name + ".armor", r.armorIni);
-		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
-		loadIni("RA3:" + name + ".weapon", r.weaponIni);
-		loadIni("RA3:" + name + ".projectile", r.projectileIni);
+		load("upgrade", r.upgradeIni);
+		load("specialpower", r.specialPowerIni);
+		load("fx", r.fxListIni);
+		load("armor", r.armorIni);
+		load("locomotor", r.locomotorIni);
+		load("weapon", r.weaponIni);
+		load("projectile", r.projectileIni);
 		// (R5.11: the OCLs before the objects they make, which may use them in turn when they die: a falling aircraft's wreck;
 		// an OCL names its objects, found when it runs)
-		loadIni("RA3:" + name + ".ocl", r.oclIni);
-		loadIni("RA3:" + name + ".created", r.createdIni);
-		loadIni("RA3:" + name + ".object", r.objectIni);
+		load("ocl", r.oclIni);
+		load("created", r.createdIni);
+		load("object", r.objectIni);
+		part = "command";
 		// (R6.3: the command buttons name objects, which must be there; the control bar holds them, there once the game
 		// client is: RA3Game::importCommands)
 		if (!r.commandIni.empty())
@@ -3421,14 +3430,14 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	}
 	catch (INIException &e)
 	{
-		say("%s: the engine did not accept the imported definition: %s", name.c_str(),
+		say("%s: the engine did not accept the imported definition (%s): %s", name.c_str(), part,
 		    e.mFailureMessage ? e.mFailureMessage : "?");
 		dump(r);
 		return false;
 	}
 	catch (...)
 	{
-		say("%s: the engine did not accept the imported definition", name.c_str());
+		say("%s: the engine did not accept the imported definition (%s)", name.c_str(), part);
 		dump(r);
 		return false;
 	}

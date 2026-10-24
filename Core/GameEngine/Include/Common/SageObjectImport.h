@@ -114,6 +114,9 @@ struct ImportOptions
 	/// whether the engine has a science of that name (R6.7: a secret protocol, RA3_<PlayerTech>, that a player power
 	/// needs); nullptr = none (the powers then need no protocol)
 	std::function<bool(const char *)> knowsScience;
+	/// whether the engine has a weapon of that (engine) name already: it is not written again (a Weapon block for a
+	/// name the engine has is not read: one a map's object shares with a starting building, 0.2.4); nullptr = none
+	std::function<bool(const char *)> knowsWeapon;
 	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes)
 	std::string prefix = "RA3_";
 };

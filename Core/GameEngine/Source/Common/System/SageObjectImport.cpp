@@ -66,6 +66,13 @@ bool flagSet(const std::vector<uint32_t> &words, int bit)
 	return bit >= 0 && (size_t)(bit / 32) < words.size() && (words[bit / 32] >> (bit % 32) & 1) != 0;
 }
 
+/// what a weapon can target: its RequiredAntiMask (Command & Conquer 3 and Kane's Wrath name it AntiMask)
+std::vector<uint32_t> antiMask(const TokenObject &weapon)
+{
+	const bool own = weapon.has("RequiredAntiMask") || !weapon.has("AntiMask");
+	return weapon.getFlags(own ? "RequiredAntiMask" : "AntiMask", WeaponAntiWords);
+}
+
 /// a value of one of the current game's enumerations in Red Alert 3's numbering (the tables written out here are
 /// in it), by its name; -1 when Red Alert 3 has no such value (Uprising's sound slots soundRotateStart...)
 int ra3Value(const EnumName *current, const EnumName *ra3, int value)
@@ -647,6 +654,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (done.count("W:" + name) || depth > 4)
 		return name;
 	done.insert("W:" + name);
+	if (opt.knowsWeapon && opt.knowsWeapon(name.c_str()))
+		return name;
 	const TokenObject t = TokenObject::root(w);
 	float damage = 0, radius = 0;
 	int dtype = -1, death = 1;
@@ -1322,7 +1331,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			{"ANTI_BALLISTIC_MISSILE", "AntiBallisticMissile"}, {"ANTI_MINE", "AntiMine"}, {"ANTI_PARACHUTE", "AntiParachute"},
 			{"ANTI_LIFTED_GROUND_UNIT", "AntiLiftedGroundUnit"}, {"ANTI_INFANTRY", "AntiInfantry"}, {"ANTI_VEHICLE", "AntiVehicle"},
 		};
-		const std::vector<uint32_t> anti = t.getFlags("RequiredAntiMask", WeaponAntiWords);
+		const std::vector<uint32_t> anti = antiMask(t);
 		s += "  AntiGround = No\n";
 		for (const auto &a : ANTI)
 			if (flagSet(anti, enumValue(WeaponAntiNames, a.ra3)))
@@ -5702,7 +5711,7 @@ std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
 	s += ", \"firing\": " + duration(t, "FiringDuration");
 	s += ", \"cooldown\": " + duration(t, "CoolDownDelayBetweenShots");
 	s += ", \"reload\": " + duration(t, "ClipReloadTime");
-	s += ", \"anti\": " + jsonString(flagNames(t.getFlags("RequiredAntiMask", WeaponAntiWords), WeaponAntiNames));
+	s += ", \"anti\": " + jsonString(flagNames(antiMask(t), WeaponAntiNames));
 	s += ", \"fire_while_moving\": " + std::string(t.getBool("CanFireWhileMoving") ? "true" : "false");
 	s += ", \"speed\": " + num(t.getFloat("WeaponSpeed"));
 	// (R5.13) the damage comes from the shooter (a shotgun: it tapers off over the distance to the target)

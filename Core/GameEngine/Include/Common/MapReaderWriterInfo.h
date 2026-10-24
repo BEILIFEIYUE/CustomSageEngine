@@ -42,6 +42,7 @@
 #define K_BLEND_TILE_VERSION_6	6	// Added extra blend layer for 3 textures in cell.
 #define K_BLEND_TILE_VERSION_7	7	// Added flag for painting passable/impassable to cells.
 #define K_BLEND_TILE_VERSION_8	8	// Added flag for painting passable/impassable to cells. Added in Zero Hour.
+#define K_BLEND_TILE_VERSION_CNC3	24	// (Command & Conquer 3, Kane's Wrath) more passability planes; see WorldHeightMap::ParseBlendTileData
 #define K_BLEND_TILE_VERSION_RA3	27	// (Red Alert 3) more passability planes; see WorldHeightMap::ParseBlendTileData
 #define K_OBJECTS_VERSION_1			1	// no dict
 #define K_OBJECTS_VERSION_2			2	// includes dict
@@ -56,6 +57,7 @@
 #define K_LIGHTING_VERSION_1	1
 #define K_LIGHTING_VERSION_2	2	// Added 2 additional global lights for objects.
 #define K_LIGHTING_VERSION_3	3	// Added 2 additional global lights for terrain.
+#define K_LIGHTING_VERSION_CNC3	9	// (Command & Conquer 3, Kane's Wrath) 3 lights for the infantry; see WorldHeightMap::ParseLightingDataChunk
 #define K_WORLDDICT_VERSION_1 1
 #define K_MAPPREVIEW_VERSION_1 1
 

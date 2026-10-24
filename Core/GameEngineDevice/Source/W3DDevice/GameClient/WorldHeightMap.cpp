@@ -863,7 +863,7 @@ static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *in
 */
 Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
-	if (info->version > K_LIGHTING_VERSION_3) {
+	if (info->version > K_LIGHTING_VERSION_3 && info->version != K_LIGHTING_VERSION_CNC3) {
 		// OpenCNC: Red Alert 3 (version 11): the time of day, then for each of the four times of day (morning,
 		// afternoon, evening, night) three lights -- the sun and two accent lights, each an ambient and a diffuse
 		// colour and the direction it shines in -- for the ground and the objects alike; then a shadow colour and more.
@@ -954,14 +954,21 @@ Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo 
 					TheWritableGlobalData->m_terrainLighting[i+TIME_OF_DAY_FIRST][j].lightPos.z = file.readReal();
 				}
 			}
+			// OpenCNC: Command & Conquer 3 and Kane's Wrath (version 9): then a sun and two accent lights for the infantry
+			// (the engine has no lights of their own for them: skipped)
+			if (info->version == K_LIGHTING_VERSION_CNC3) {
+				for (Int k = 0; k < 3*9; k++)
+					file.readReal();
+			}
 		}
-		if (!file.atEndOfChunk()) {
+		// (Command & Conquer 3: five more values, a shadow colour among them; not read)
+		if (!file.atEndOfChunk() && info->version <= K_LIGHTING_VERSION_3) {
 			UnsignedInt shadowColor = file.readInt();
 			if (TheW3DShadowManager) {
 				TheW3DShadowManager->setShadowColor(shadowColor);
 			}
 		}
-	DEBUG_ASSERTCRASH(file.atEndOfChunk(), ("Unexpected data left over."));
+	DEBUG_ASSERTCRASH(info->version > K_LIGHTING_VERSION_3 || file.atEndOfChunk(), ("Unexpected data left over."));
 	return true;
 }
 
@@ -1309,19 +1316,24 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 		file.readArrayOfBytes((char*)m_cliffInfoNdxes, m_dataSize*sizeof(Short));
 	}
 	if (info->version > K_BLEND_TILE_VERSION_8) {
-		// OpenCNC: Red Alert 3 (version 27). After the four index arrays come bit planes, a row of
-		// (width+7)/8 bytes per line like the engine's cliff flags: impassable (taken as the cliff
-		// flags: impassable to ground units), impassable to players, passage widths, extra passability,
-		// visibility, buildability, impassable to aircraft, tiberium growth; then a byte per vertex
-		// (shrubbery density). The rest has the layout of version 8.
-		if (info->version != K_BLEND_TILE_VERSION_RA3) {
+		// OpenCNC: the later SAGE games: Command & Conquer 3 and Kane's Wrath (version 24), Red Alert 3 and
+		// Tiberian Twilight (27). After the four index arrays come planes: bit planes, a row of (width+7)/8
+		// bytes per line like the engine's cliff flags, and byte planes, a byte per vertex. Impassable comes
+		// first (taken as the cliff flags: impassable to ground units), then impassable to players, passage
+		// widths, taintability (24), extra passability, flammability (24, bytes), visibility, buildability,
+		// impassable to aircraft, tiberium growth, shrubbery density (from 25, bytes): after the first, 8 more
+		// bit planes and a byte plane in version 24, 7 and one in 25 (a few of Uprising's library maps) and 27
+		// (tools/sage/ra3map.py blend_planes; every map of the five games reads to the chunk's end so). The
+		// rest has the layout of version 8.
+		if (info->version != K_BLEND_TILE_VERSION_CNC3 && info->version != 25 && info->version != K_BLEND_TILE_VERSION_RA3) {
 			DEBUG_LOG(("BlendTileData version %d is not supported", info->version));
 			throw ERROR_CORRUPT_FILE_FORMAT;
 		}
 		const Int planeSize = m_height*m_flipStateWidth;
 		file.readArrayOfBytes((char*)m_cellCliffState, planeSize);
+		const Int moreBitPlanes = info->version == K_BLEND_TILE_VERSION_CNC3 ? 8 : 7;
 		std::vector<char> skipped(m_dataSize > planeSize ? m_dataSize : planeSize);
-		for (i = 0; i < 7; i++)
+		for (i = 0; i < moreBitPlanes; i++)
 			file.readArrayOfBytes(skipped.data(), planeSize);
 		file.readArrayOfBytes(skipped.data(), m_dataSize);
 	} else
