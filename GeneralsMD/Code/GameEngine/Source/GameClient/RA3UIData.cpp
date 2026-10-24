@@ -145,11 +145,11 @@ bool RA3UIData::protocolButton(const char *playerTech, Button &out)
 std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *faction)
 {
 	std::vector<std::vector<std::string> > rows;
-	static const char *const FACTIONS[] = {"Allies", "Soviet", "Japan", "Neutral"};
+	// FactionType (by name: Uprising inserts Yuriko before Neutral); RANDOM (-1) has no store
 	int wanted = -1;
-	for (int i = 0; i < 4; ++i)
-		if (faction && _stricmp(faction, FACTIONS[i]) == 0)
-			wanted = i;
+	for (const Sage::EnumName *e = Sage::FactionNames; e->name; ++e)
+		if (faction && _stricmp(faction, e->name) == 0)
+			wanted = e->value;
 	if (wanted < 0 || !TheSageAssetManager)
 		return rows;
 	for (const Asset *store : TheSageAssetManager->database().all(Sage::hash("PlayerTechStoreTemplate")))

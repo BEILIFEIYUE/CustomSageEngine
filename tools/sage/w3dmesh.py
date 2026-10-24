@@ -33,7 +33,36 @@ def parse_declaration(s):
     return out
 
 
+# CC3 / Kane's Wrath store the declaration as a binary D3DVERTEXELEMENT9 array instead of text:
+# u16 stream, u16 offset, u8 type, u8 method, u8 usage, u8 usage index; ends with stream 0xFF
+D3D_USAGE = {0: 'p', 1: 'w', 2: 'i', 3: 'n', 5: 't', 6: 'g', 7: 'b', 10: 'c'}
+D3D_TYPE = {0: (1, 'f32'), 1: (2, 'f32'), 2: (3, 'f32'), 3: (4, 'f32'), 4: (4, 'bgra'), 5: (4, 'u8'),
+            8: (4, 'u8n'), 15: (2, 'f16'), 16: (4, 'f16')}
+
+
+def parse_d3d_declaration(b):
+    out = []
+    for o in range(0, len(b) - 7, 8):
+        stream, off, typ, method, usage, idx = struct.unpack_from('<HHBBBB', b, o)
+        if stream == 0xFF:
+            break
+        if usage not in D3D_USAGE or typ not in D3D_TYPE:
+            raise ValueError('vertex element usage %d type %d' % (usage, typ))
+        count, kind = D3D_TYPE[typ]
+        if usage == 2 and kind == 'bgra':
+            # bone indices packed as D3DCOLOR: the shader undoes the swizzle (D3DCOLORtoUBYTE4),
+            # so the bytes are the indices in memory order
+            kind = 'u8'
+        out.append((D3D_USAGE[usage], idx, off, count, kind))
+    return out
+
+
 def read(d, at, count, kind):
+    if kind == 'bgra':   # D3DCOLOR in memory: B, G, R, A
+        b, g, r, a = d[at:at + 4]
+        return (r, g, b, a)
+    if kind == 'f16':
+        return struct.unpack_from('<%de' % count, d, at)
     if kind == 'f32':
         return struct.unpack_from('<%df' % count, d, at)
     if kind in ('u8', 'u8n'):
@@ -45,7 +74,11 @@ def decode_vertex_data(d, p, mesh):
     """append the vertex elements decoded from the block at p to the <W3DMesh> element"""
     n, stride, vb, dlen, dptr, npal, ppal = struct.unpack_from('<7I', d, p)
     palette = struct.unpack_from('<%dH' % npal, d, ppal) if npal else ()
-    decl = parse_declaration(d[dptr:dptr + dlen].decode('latin-1'))
+    raw = d[dptr:dptr + dlen]
+    if raw and all(32 <= c < 127 for c in raw.rstrip(b'\0')):
+        decl = parse_declaration(raw.decode('latin-1'))
+    else:
+        decl = parse_d3d_declaration(raw)
     by = {}
     for usage, idx, off, count, kind in decl:
         by[(usage, idx)] = [read(d, vb + i * stride + off, count, kind) for i in range(n)]
@@ -78,7 +111,12 @@ def decode_vertex_data(d, p, mesh):
         for s in range(slots):
             e = ET.SubElement(mesh, 'BoneInfluences')
             for v in range(n):
-                w = weights[v][s] / 255 if weights else 1.0
+                if not weights:
+                    w = 1.0
+                elif isinstance(weights[v][s], float):   # CC3 / Kane's Wrath: float weights
+                    w = weights[v][s]
+                else:
+                    w = weights[v][s] / 255
                 b = bones[v][s]
                 b = palette[b] if b < len(palette) else b  # indices into the mesh's bone palette
                 ET.SubElement(e, 'I', {'Bone': str(b), 'Weight': fmt(w)})

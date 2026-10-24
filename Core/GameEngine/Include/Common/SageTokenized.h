@@ -20,7 +20,7 @@
 // SageTokenized.h -- reading the "Tokenized" Red Alert 3 asset types
 // (GameObject, WeaponTemplate, ArmorTemplate) by field name.
 //
-// These instances describe themselves (tools/sage/README.md, "Tokenized 类型的实例"):
+// These instances describe themselves (tools/sage/README.md, the section on Tokenized instances):
 //
 //   table      entries of 12 bytes {field name hash, field type hash, value offset},
 //              ended by an all-zero entry; offset 0 = not set. A type with a base
@@ -68,6 +68,9 @@ public:
 
 	/// offset of the field's value inside the instance, 0 when absent or not set
 	uint32_t offset(const char *field) const;
+	/// hash of the field's type name (its table entry's), 0 when absent: a field can change type between games
+	/// (ExtraCrushLevels ModelConditionMatch: ModelConditionFlagType in Red Alert 3, ModelConditionBitFlags in Uprising)
+	uint32_t fieldType(const char *field) const;
 	bool has(const char *field) const { return offset(field) != 0; }
 
 	float getFloat(const char *field, float fallback = 0) const;
@@ -99,7 +102,7 @@ public:
 	uint32_t u32At(uint32_t off) const;
 
 private:
-	uint32_t find(uint32_t table, uint32_t fieldHash, int depth) const;
+	uint32_t find(uint32_t table, uint32_t fieldHash, int depth, uint32_t *type = nullptr) const;
 	TokenObject itemAt(uint32_t off) const;
 	bool inside(uint32_t off, uint32_t bytes) const { return m_asset && off + bytes <= m_asset->size && off + bytes >= off; }
 

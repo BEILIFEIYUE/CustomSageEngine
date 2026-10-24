@@ -10,7 +10,8 @@
 //   stream_test --game <RA3 folder> --mod <file.skudef>  a mod on top of the game
 //   stream_test --big <archive.big> [--big ...]          archives as they are, no .skudef (START= names the stream to
 //                                                        load first; e.g. Kane's Wrath's Core/1.0/Apt.big with APT=all)
-// Environment: START=data\global.manifest loads another stream; UNRESOLVED=1 lists dangling references.
+// Environment: START=data\global.manifest loads another stream; UNRESOLVED=1 lists dangling references;
+// GAME=uprising reads loose files as Uprising's (with --game the .skudef says which game it is).
 // On a case-sensitive file system the .skudef names must match their add-config lines.
 // Archives are read the way the engine mounts them: the .skudef chain, first archive wins.
 #include "Common/SageAssetDatabase.h"
@@ -19,6 +20,7 @@
 #include "Common/SageAudio.h"
 #include "Common/SageGameData.h"
 #include "Common/SageApt.h"
+#include "Common/SageEnums.h"
 #include <chrono>
 #include <set>
 #include <strings.h>
@@ -201,6 +203,8 @@ int main(int argc, char **argv)
 		Sage::SkuDefResult r = Sage::expandSkuDef(sku, game, lang);
 		for (const std::string &m : r.messages)
 			printf("%s\n", m.c_str());
+		Sage::selectGame(r.game);
+		printf("data of %s\n", Sage::gameName(r.game));
 		printf("%s: %zu archives%s\n", sku.c_str(), r.archives.size(), r.ok ? "" : " (chain incomplete)");
 		for (std::string a : r.archives)
 		{
@@ -215,7 +219,12 @@ int main(int argc, char **argv)
 			start = getenv("START");
 	}
 	else
+	{
 		files.m_loose = true;
+		if (const char *g = getenv("GAME"))
+			if (strcasecmp(g, "uprising") == 0)
+				Sage::selectGame(Sage::Game::Uprising);
+	}
 
 	Sage::AssetDatabase db(files);
 	if (!db.loadStream(start))
@@ -673,6 +682,32 @@ int main(int argc, char **argv)
 			Sage::importGameObject(*a, opt, done, r);
 			printf("%s%s%s%s%s%s%s%s%s", r.upgradeIni.c_str(), r.fxListIni.c_str(), r.objectIni.c_str(), r.weaponIni.c_str(), r.projectileIni.c_str(),
 			       r.createdIni.c_str(), r.oclIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str());
+			for (const std::string &s : r.skipped)
+				printf("skipped: %s\n", s.c_str());
+			for (const std::string &s : r.notes)
+				printf("note: %s\n", s.c_str());
+		}
+	}
+	if (getenv("IMPORTDUMP"))   // IMPORTDUMP=1: every GameObject's engine definitions in full, in asset order (comparing two builds)
+	{
+		Sage::ImportOptions opt;
+		opt.find = [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); };
+		opt.all = [&](const char *type)
+		{
+			std::vector<const Sage::Asset *> out;
+			for (const Sage::Asset *x : db.all(Sage::hash(type)))
+				out.push_back(db.find(x->typeId, x->instanceId));
+			return out;
+		};
+		for (const Sage::Asset *a : db.all(Sage::hash("GameObject")))
+		{
+			std::set<std::string> done;
+			Sage::ImportResult r;
+			Sage::importGameObject(*a, opt, done, r);
+			printf("==== %s %s\n", a->instanceName(), r.ok ? "ok" : "not imported");
+			printf("%s%s%s%s%s%s%s%s%s%s%s", r.upgradeIni.c_str(), r.fxListIni.c_str(), r.objectIni.c_str(), r.weaponIni.c_str(),
+			       r.projectileIni.c_str(), r.createdIni.c_str(), r.oclIni.c_str(), r.armorIni.c_str(), r.locomotorIni.c_str(),
+			       r.specialPowerIni.c_str(), r.commandIni.c_str());
 			for (const std::string &s : r.skipped)
 				printf("skipped: %s\n", s.c_str());
 			for (const std::string &s : r.notes)

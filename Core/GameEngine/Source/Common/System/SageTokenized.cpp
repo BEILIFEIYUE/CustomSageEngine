@@ -34,7 +34,7 @@ uint32_t countHash()
 }
 } // namespace
 
-uint32_t TokenObject::find(uint32_t table, uint32_t fieldHash, int depth) const
+uint32_t TokenObject::find(uint32_t table, uint32_t fieldHash, int depth, uint32_t *type) const
 {
 	if (depth > 16)
 		return 0;
@@ -47,12 +47,16 @@ uint32_t TokenObject::find(uint32_t table, uint32_t fieldHash, int depth) const
 		if (f == 1 && p == table && t != 0 && off != 0 && off != table)
 		{
 			// base type header: its fields first
-			const uint32_t r = find(off, fieldHash, depth + 1);
+			const uint32_t r = find(off, fieldHash, depth + 1, type);
 			if (r)
 				return r;
 		}
 		else if (f == fieldHash)
+		{
+			if (type)
+				*type = t;
 			return off;
+		}
 		p += 12;
 	}
 	return 0;
@@ -63,6 +67,14 @@ uint32_t TokenObject::offset(const char *field) const
 	if (!m_asset)
 		return 0;
 	return find(m_table, hash(field), 0);
+}
+
+uint32_t TokenObject::fieldType(const char *field) const
+{
+	uint32_t type = 0;
+	if (m_asset)
+		find(m_table, hash(field), 0, &type);
+	return type;
 }
 
 void TokenObject::fields(std::vector<std::pair<uint32_t, uint32_t>> &out) const

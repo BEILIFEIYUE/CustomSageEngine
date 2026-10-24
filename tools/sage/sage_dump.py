@@ -55,7 +55,11 @@ def make_decoder(args):
         names += glob.glob(os.path.join(n, '**', '*.xml'), recursive=True) if os.path.isdir(n) else [n]
     if getattr(args, 'source', None):
         names += glob.glob(os.path.join(args.source, '**', '*.xml'), recursive=True)
-    return AssetDecoder(Schema(args.schemas), Stream(args.manifest), load_names(names))
+    stream = Stream(args.manifest)
+    import decode as _decode
+    _decode.GAME_VERSION['manifest'] = stream.manifest.version   # enum numbering differs (see decode.enum_values)
+    _decode.GAME_VERSION['game'] = getattr(args, 'game', None)    # cc4: decode.RULES_CC4
+    return AssetDecoder(Schema(args.schemas), stream, load_names(names))
 
 
 ART = ()  # every asset type can be decoded now
@@ -170,6 +174,7 @@ def main():
         s.add_argument('manifest')
         s.add_argument('asset', nargs='?', default='tokenized')
         s.add_argument('--schemas', required=True)
+        s.add_argument('--game', choices=('cc4',), help="Tiberian Twilight's data (manifest version 7, like Uprising)")
         s.add_argument('--names', nargs='*', help='XML files or folders used to turn hashes back into names')
         if name == 'decode':
             s.add_argument('--out')

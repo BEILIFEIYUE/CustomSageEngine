@@ -254,6 +254,7 @@ bool expandInto(const std::string &path, const std::string &gameDir, const std::
 			else
 			{
 				r.gameSkuDef = game;
+				r.game = gameOfSkuDef(game);
 				ok = expandInto(game, gameDir, language, r, seen, depth + 1) && ok;
 			}
 		}
@@ -281,6 +282,8 @@ std::string findGameSkuDef(const std::string &gameDir, const std::string &versio
 	std::string dir = gameDir;
 	if (dir.back() != '\\' && dir.back() != '/')
 		dir += '/';
+	static const char *const RA3_PREFIXES[] = {"RA3_", "ra3_"};
+	static const char *const UPRISING_PREFIXES[] = {"RA3EP1_", "ra3ep1_"};
 	// languages of the RA3 releases; an explicit one is tried alone
 	static const char *const LANGS[] = {"english", "chinese_t", "chinese_s", "german", "french", "spanish",
 	                                    "italian", "polish", "russian", "korean", "brazilian", "czech", "dutch",
@@ -296,20 +299,44 @@ std::string findGameSkuDef(const std::string &gameDir, const std::string &versio
 	else
 		for (int v = 30; v >= 0; --v) // newest first
 			versions.push_back("1." + std::to_string(v));
-	for (const std::string &v : versions)
-		for (const std::string &l : langs)
-			for (const char *prefix : {"RA3_", "ra3_"})
-			{
-				std::string p = dir + prefix + l + "_" + v + ".SkuDef";
-				if (chainComplete(p))
-					return p;
-			}
+	// Red Alert 3 first; Uprising (a stand-alone game, RA3EP1_<language>_1.0.SkuDef) when there is none
+	for (const char *const *prefixes : {RA3_PREFIXES, UPRISING_PREFIXES})
+		for (const std::string &v : versions)
+			for (const std::string &l : langs)
+				for (int k = 0; k < 2; ++k)
+				{
+					std::string p = dir + prefixes[k] + l + "_" + v + ".SkuDef";
+					if (chainComplete(p))
+						return p;
+				}
 	return std::string();
+}
+
+Game gameOfSkuDef(const std::string &skuDefPath)
+{
+	const size_t slash = skuDefPath.find_last_of("\\/");
+	std::string file = skuDefPath.substr(slash == std::string::npos ? 0 : slash + 1);
+	for (char &c : file)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	if (file.compare(0, 7, "ra3ep1_") == 0)
+		return Game::Uprising;
+	// (a renamed one: its executable's settings, "set-exe Data\ra3ep1_1.0.game")
+	for (const auto &c : readCommands(skuDefPath))
+		if (c.first == "set-exe")
+		{
+			std::string exe = c.second;
+			for (char &ch : exe)
+				ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
+			if (exe.find("ra3ep1") != std::string::npos)
+				return Game::Uprising;
+		}
+	return Game::RedAlert3;
 }
 
 SkuDefResult expandSkuDef(const std::string &skuDefPath, const std::string &gameDir, const std::string &language)
 {
 	SkuDefResult r;
+	r.game = gameOfSkuDef(skuDefPath);   // (a mod's: its mod-game line's game, set while expanding)
 	std::set<std::string> seen;
 	r.ok = expandInto(skuDefPath, gameDir, language, r, seen, 0);
 	// an archive named twice keeps its first (highest-priority) place
@@ -425,16 +452,19 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 		m_loading.erase(name);
 		return nullptr;
 	}
-	uint32_t checksum;
-	memcpy(&checksum, manifest.data() + 4, 4);
+	ManifestLayout lay;
+	manifestLayout(manifest, lay);
+	const uint32_t checksum = lay.checksum;   // (version 7, Uprising: 4 bytes later)
 	// a .bin too big to keep in memory (the world builder's art library, 1.2 GB) is read an instance
-	// at a time when its assets are needed; that needs it uncompressed in the archive
+	// at a time when its assets are needed; that needs it uncompressed in the archive (it starts with
+	// the checksum; version 7: after a 4-byte mark)
 	const int64_t binSize = m_files.size(base + ".bin");
 	bool lazy = false;
-	if (binSize > static_cast<int64_t>(LAZY_BIN_BYTES))
+	if (binSize > static_cast<int64_t>(LAZY_BIN_BYTES) && lay.dataStart >= 4)
 	{
 		std::vector<uint8_t> head;
-		lazy = m_files.readRange(base + ".bin", 0, 4, head) && head.size() == 4 && memcmp(head.data(), &checksum, 4) == 0;
+		lazy = m_files.readRange(base + ".bin", 0, lay.dataStart, head) && head.size() == lay.dataStart &&
+		       memcmp(head.data() + lay.dataStart - 4, &checksum, 4) == 0;
 	}
 	if ((!lazy && !readStreamFile(base + ".bin", checksum, false, bin)) || !readStreamFile(base + ".relo", checksum, false, relo) ||
 	    !readStreamFile(base + ".imp", checksum, false, imp))

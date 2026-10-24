@@ -84,8 +84,9 @@ uint32_t rd32(const std::vector<uint8_t> &v, size_t off)
 	return x;
 }
 
-// manifest header, 0x30 bytes; asset entries of 48 bytes (version 6, Red Alert 3) or 44 (version 5, Command & Conquer
-// 3 and Kane's Wrath: the same without the last field, which nothing reads)
+// manifest header, 0x30 bytes (version 7, Uprising: 4 more in front, see ManifestLayout); asset entries of 48 bytes
+// (versions 6 and 7) or 44 (version 5, Command & Conquer 3 and Kane's Wrath: the same without the last field, which
+// nothing reads)
 const size_t HEADER_SIZE = 0x30;
 
 std::string format(const char *fmt, const char *a, uint32_t x = 0, uint32_t y = 0)
@@ -95,6 +96,26 @@ std::string format(const char *fmt, const char *a, uint32_t x = 0, uint32_t y = 
 	return buf;
 }
 } // namespace
+
+bool manifestLayout(const std::vector<uint8_t> &m, ManifestLayout &out)
+{
+	out = ManifestLayout();
+	if (m.size() < HEADER_SIZE)
+		return false;
+	out.bigEndian = m[0] != 0;
+	out.linked = m[1] != 0;
+	out.version = static_cast<uint16_t>(m[2] | (m[3] << 8));
+	if (out.version == 0 && m.size() >= HEADER_SIZE + 4 && (m[4] | (m[5] << 8)) == 7)
+	{
+		out.version = 7;
+		out.prefix = 4;
+	}
+	out.header = HEADER_SIZE + out.prefix;
+	out.entry = out.version == 5 ? 44 : 48;
+	out.dataStart = out.version == 7 ? 8 : 4;
+	out.checksum = rd32(m, 4 + out.prefix);
+	return true;
+}
 
 bool AssetStream::load(const std::string &name, std::vector<uint8_t> &manifest, std::vector<uint8_t> &bin,
                        std::vector<uint8_t> &relo, std::vector<uint8_t> &imp, std::string &error)
@@ -177,34 +198,35 @@ bool AssetStream::parse(uint64_t lazyBinSize, std::string &error)
 	m_fetchedBytes = 0;
 
 	const std::vector<uint8_t> &m = m_manifest;
-	if (m.size() < HEADER_SIZE)
+	ManifestLayout lay;
+	if (!manifestLayout(m, lay))
 	{
 		error = "manifest too short";
 		return false;
 	}
-	const bool bigEndian = m[0] != 0;
-	m_linked = m[1] != 0;
-	const uint16_t version = static_cast<uint16_t>(m[2] | (m[3] << 8));
-	if (bigEndian)
+	m_linked = lay.linked;
+	if (lay.bigEndian)
 	{
 		error = "big-endian (console) stream, not supported";
 		return false;
 	}
-	if (version != 6 && version != 5)
+	if (lay.version != 7 && lay.version != 6 && lay.version != 5)
 	{
-		error = format("unsupported manifest version %s%u", "", version);
+		error = format("unsupported manifest version %s%u", "", lay.version);
 		return false;
 	}
-	const size_t ENTRY_SIZE = version == 6 ? 48 : 44;
-	m_checksum = rd32(m, 4);
-	m_allTypesHash = rd32(m, 8);
-	const uint32_t count = rd32(m, 12);
-	const uint32_t refBufSize = rd32(m, 32);
-	const uint32_t refManBufSize = rd32(m, 36);
-	const uint32_t nameBufSize = rd32(m, 40);
-	const uint32_t srcBufSize = rd32(m, 44);
+	const size_t P = lay.prefix;
+	const size_t HEADER = lay.header;
+	const size_t ENTRY_SIZE = lay.entry;
+	m_checksum = lay.checksum;
+	m_allTypesHash = rd32(m, P + 8);
+	const uint32_t count = rd32(m, P + 12);
+	const uint32_t refBufSize = rd32(m, P + 32);
+	const uint32_t refManBufSize = rd32(m, P + 36);
+	const uint32_t nameBufSize = rd32(m, P + 40);
+	const uint32_t srcBufSize = rd32(m, P + 44);
 
-	const uint64_t refBuf = HEADER_SIZE + static_cast<uint64_t>(count) * ENTRY_SIZE;
+	const uint64_t refBuf = HEADER + static_cast<uint64_t>(count) * ENTRY_SIZE;
 	const uint64_t refManBuf = refBuf + refBufSize;
 	const uint64_t nameBuf = refManBuf + refManBufSize;
 	const uint64_t srcBuf = nameBuf + nameBufSize;
@@ -240,7 +262,7 @@ bool AssetStream::parse(uint64_t lazyBinSize, std::string &error)
 	{
 		if (m_lazy && s.data == &m_bin)
 			continue;   // (the caller checked the .bin's checksum)
-		if (s.data->size() < 4 || rd32(*s.data, 0) != m_checksum)
+		if (s.data->size() < lay.dataStart || rd32(*s.data, lay.dataStart - 4) != m_checksum)
 		{
 			error = format("%s file is not in sync with the manifest", s.what);
 			return false;
@@ -251,11 +273,11 @@ bool AssetStream::parse(uint64_t lazyBinSize, std::string &error)
 	if (m_lazy)
 		m_binOffset.resize(count);
 	const uint64_t binSize = m_lazy ? lazyBinSize : m_bin.size();
-	uint64_t binOff = 4, reloOff = 4, impOff = 4;
+	uint64_t binOff = lay.dataStart, reloOff = lay.dataStart, impOff = lay.dataStart;
 	uint64_t totalRefs = 0;
 	for (uint32_t i = 0; i < count; ++i)
 	{
-		const size_t e = HEADER_SIZE + static_cast<size_t>(i) * ENTRY_SIZE;
+		const size_t e = HEADER + static_cast<size_t>(i) * ENTRY_SIZE;
 		Asset &a = m_assets[i];
 		a.typeId = rd32(m, e + 0);
 		a.instanceId = rd32(m, e + 4);

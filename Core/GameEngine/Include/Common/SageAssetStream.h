@@ -20,11 +20,13 @@
 // SageAssetStream.h -- compiled asset streams of Red Alert 3 (SAGE engine).
 //
 // A stream is four files with the same base name:
-//   .manifest  asset table (version 6): ids, names, references to other assets
+//   .manifest  asset table (version 6; 5: Command & Conquer 3, Kane's Wrath; 7: Uprising): ids,
+//              names, references to other assets
 //   .bin       instance data of every asset, concatenated
 //   .relo      per asset: offsets of pointer slots inside its instance
 //   .imp       per asset: offsets of asset-reference slots inside its instance
-// Each of .bin/.relo/.imp starts with the stream checksum from the manifest.
+// Each of .bin/.relo/.imp starts with the stream checksum from the manifest (version 7: after a
+// 4-byte mark, 00 00 BB BA / BE BA / B1 BA).
 // The format is documented in tools/sage/README.md.
 //
 // Pointer slots are 32-bit offsets relative to the start of the instance.
@@ -116,6 +118,24 @@ struct Asset
 };
 
 class FileSource;
+
+/// where the parts of a manifest are: version 5 and 6 have a 0x30-byte header, version 7 (Uprising)
+/// starts with 4 more bytes (00 00 00 00 07 00 00 01: the endianness and linked bytes, 0, then the
+/// version) and the rest is the same as version 6; its .bin/.relo/.imp have a 4-byte mark before the
+/// checksum
+struct ManifestLayout
+{
+	uint16_t version = 0;
+	bool bigEndian = false;
+	bool linked = false;
+	size_t prefix = 0;       ///< bytes before the version 6 header fields (version 7: 4)
+	size_t header = 0;       ///< header size
+	size_t entry = 0;        ///< size of an asset entry (version 5: 44, else 48)
+	size_t dataStart = 0;    ///< where the first instance starts in .bin/.relo/.imp (after the checksum)
+	uint32_t checksum = 0;
+};
+/// false when the buffer is too short for a manifest header (any version number is reported)
+bool manifestLayout(const std::vector<uint8_t> &manifest, ManifestLayout &out);
 
 class AssetStream
 {

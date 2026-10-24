@@ -47,10 +47,60 @@ ENUM_SKIP = {
 }
 
 
+# CC3 / Kane's Wrath (manifest version 5): enums count from 0 even when the first item is INVALID;
+# the exceptions below were found by comparing compiled data with source XML (set by Decoder for version 5)
+ENUM_FIRST_V5 = {
+    'FactionType': -1, 'DamageFXType': -1, 'ProductionQueueType': -1, 'MetagameOperationsEnums': -1,
+    'LocomotorSetType': -1, 'UnitCategory': -1, 'ModelConditionFlagType': -1, 'WeaponCategory': -1,
+    'TerrainScorchType': -1, 'VeterancyLevel': -1, 'UIFixedElementId': -1,
+}
+# CC4 (Tiberian Twilight) numbers enums as Red Alert 3 does except these (learned from its data, 220 + 47 enums)
+ENUM_FIRST_CC4 = {'GameLODType': -1, 'AudioLODType': -1, 'TimeOfDayType': 0, 'AIUpgradeHeuristicType': 0}
+GAME_VERSION = {'manifest': 6, 'game': None}
+
+# Format rules that differ from Red Alert 3 / Uprising. CC3 / Kane's Wrath (manifest version 5) use all of them;
+# Tiberian Twilight (CC4: manifest version 7 like Uprising, so it is told apart by GAME_VERSION['game'] = 'cc4')
+# uses the subset in RULES_CC4, found by checking its data against the relocation tables and source XML.
+RULES_V5 = {
+    'ref0',               # references: 0-based index, every one listed in the .imp section
+    'enum0',              # enums count from 0 (exceptions in ENUM_FIRST_V5)
+    'simple_v5',          # SIMPLE_BASE_V5 (SageDurationUnsignedInt, anyURI)
+    'optional_inline',    # optional attributes with a default or xas:byValue are stored inline
+    'pipeline_elements',  # pipeline-only child elements are not compiled
+    'level_pad',          # a derived class starts after its base's size padded to the base's alignment
+    'color',              # Color3 / Color4 compile to a D3DCOLOR
+    'choice_split',       # a repeated choice of non-polymorphic types: one list per alternative
+    'poly_byvalue',       # a polymorphic list whose array is not a relocation is stored by value
+    'poly_root0',         # an object of the polymorphic root type itself has 0 in its type slot
+    # (CC4 only)
+    # 'poly_asset_levels': an asset type that is also polymorphic has a 0 word in front of every class level,
+    #                      and a derived class re-declaring a base attribute only changes the default
+    # 'merge_choice':      a repeated choice added by a derived class extends the base's repeated choice list
+    # 'list_byvalue':      Tokenized types: a list of a by-value struct (Vector3...) holds the plain structs
+    # 'embedded_file':     AudioMixer / PathMusicMap hold the whole file (xmldecode.EMBEDDED_FILE_TYPES)
+    # 'armor_percent':     ArmorTemplate's per-lethality DamageSetting list is compiled to one Percent
+}
+RULES_CC4 = {'optional_inline', 'simple_v5', 'poly_asset_levels', 'poly_byvalue', 'merge_choice', 'list_byvalue', 'embedded_file', 'armor_percent'}
+
+
+def rule(name):
+    """does the current game's data follow format rule <name> (see RULES_V5)?"""
+    if GAME_VERSION['manifest'] == 5:
+        return name in RULES_V5
+    if GAME_VERSION.get('game') == 'cc4':
+        return name in RULES_CC4
+    return False
+
+
 def enum_values(name, restriction):
     """-> {numeric value: name} for an enumeration restriction"""
     items = [e for e in restriction if e.tag == XS + 'enumeration' and e.get('value') not in ENUM_SKIP.get(name, ())]
-    first = ENUM_FIRST.get(name, -1 if items[0].get('value') == 'INVALID' else 0)
+    if rule('enum0'):
+        first = ENUM_FIRST_V5.get(name, 0)
+    elif GAME_VERSION.get('game') == 'cc4' and name in ENUM_FIRST_CC4:
+        first = ENUM_FIRST_CC4[name]
+    else:
+        first = ENUM_FIRST.get(name, -1 if items[0].get('value') == 'INVALID' else 0)
     out = {}
     v = first
     for e in items:
@@ -70,6 +120,9 @@ SIMPLE_BASE = {
     'unsignedByte': 'byte', 'byte': 'byte', 'float': 'real', 'double': 'real', 'boolean': 'bool',
     'string': 'string', 'token': 'string', 'normalizedString': 'string', 'AsciiString': 'string',
 }
+# CC3 / Kane's Wrath only (not checked against RA3 data): SageDurationUnsignedInt is declared as a string but
+# compiled as an unsigned 32-bit count; FileReference (anyURI) is a string
+SIMPLE_BASE_V5 = {'SageDurationUnsignedInt': 'uint', 'anyURI': 'string'}
 SIZES = {'real': 4, 'velocity': 4, 'angle': 4, 'time': 4, 'percent': 4, 'int': 4, 'uint': 4, 'enum': 4,
          'ref': 4, 'weakref': 4, 'hash': 4, 'string': 8, 'bool': 1, 'byte': 1, 'ushort': 2, 'short': 2}
 
@@ -87,6 +140,8 @@ class SimpleTypes:
         return self.cache[name]
 
     def _kind(self, name, depth):
+        if rule('simple_v5') and name in SIMPLE_BASE_V5:
+            return SIMPLE_BASE_V5[name], None
         if name in SIMPLE_BASE:
             return SIMPLE_BASE[name], None
         st = self.S.simple.get(name)
@@ -112,6 +167,15 @@ class SimpleTypes:
 
 
 class Decoder:
+    def imports_of(self, a):
+        """instance offsets listed in the asset's .imp section (version 5 streams)"""
+        key = a['name']
+        if getattr(self, '_imp_key', None) != key:
+            r = self.st.imp[a['imp_off']:a['imp_off'] + a['impsize']]
+            self._imp = {v for v in struct.unpack('<%dI' % (len(r) // 4), r) if v != 0xFFFFFFFF}
+            self._imp_key = key
+        return self._imp
+
     def __init__(self, schema: Schema, stream, names=None):
         self.S = schema
         self.T = SimpleTypes(schema)
@@ -135,6 +199,10 @@ class Decoder:
                             out[sage_hash(e.get('name'))] = ('element', e.get('name'), local(e.get('type')), e)
                     elif n:
                         out[sage_hash(n)] = (kind, n, t, node)
+            if ctype == 'ArmorListType' and rule('armor_percent'):
+                # (CC4: the DamageSetting list (per lethality) is compiled down to one Percent per damage
+                # type, as in Red Alert 3: the IsDefault setting, else MEDIUM, else the only one)
+                out[sage_hash('Percent')] = ('attribute', 'Percent', 'Percentage', None)
             self._fields[ctype] = out
         return self._fields[ctype]
 
@@ -166,6 +234,8 @@ class Decoder:
 
     @staticmethod
     def fmt(v):
+        if v != v or v in (float('inf'), float('-inf')):
+            return repr(v)   # inf: a default like 99e99 stored as float32; nan: usually a misread field
         if abs(v - round(v)) < 1e-4:
             return '%d' % round(v)
         return ('%.6f' % v).rstrip('0').rstrip('.')
@@ -192,7 +262,13 @@ class Decoder:
             return None if v == 0 else self.name_of(v)
         if kind == 'ref':
             idx = self.u32(d, off)  # 1-based index into the asset's reference list
-            if idx == 0:
+            if rule('ref0'):
+                # CC3 / Kane's Wrath: 0-based index, and every reference is listed in the .imp section
+                # (the loader patches it into a pointer); a slot not listed there is empty
+                if off not in self.imports_of(a):
+                    return None
+                idx += 1
+            elif idx == 0:
                 return None
             refs = self.m.refs_of(a)
             if idx > len(refs):
@@ -344,6 +420,11 @@ class Decoder:
                     ET.SubElement(cont, name).text = v
             elif th == 0 and self.is_descriptor(d, ioff, typ):
                 self.polymorphic(d, a, ioff, typ, name, cont)
+            elif rule('list_byvalue') and self.S.complex[typ].get(XAS + 'tag') in ('VectorHack', 'ColorTag') \
+                    and self.u32(d, ioff) not in self.fields(typ):
+                # (CC4: a list of a by-value struct, e.g. WeaponTemplate's TargetOffset Vector3 list, has the
+                # plain struct behind each item entry, not a field table)
+                self.plain(d, a, ioff, typ, ET.SubElement(cont, name))
             else:
                 self.table(d, a, ioff, typ, ET.SubElement(cont, name))
 
@@ -383,6 +464,8 @@ def load_names(paths):
     for p in paths:
         for m in re.finditer(r'(?:id|Text)="([^"]+)"', open(p, encoding='utf-8', errors='ignore').read()):
             s = m.group(1)
+            if not all(ord(c) < 256 for c in s):
+                continue   # (CC4's XML has a few ids with broken characters; a hash name is latin-1)
             names.setdefault(sage_hash(s.lower()), s)
             names.setdefault(sage_hash(s), s)  # StringHash fields use the case-sensitive hash
     return names

@@ -20,6 +20,7 @@
 
 #include "Common/SageObjectImport.h"
 #include "Common/SageEnums.h"
+#include "Common/SageLayout.h"
 #include "Common/SageTokenized.h"
 
 #include <algorithm>
@@ -64,6 +65,19 @@ std::string hex(uint32_t h)
 bool flagSet(const std::vector<uint32_t> &words, int bit)
 {
 	return bit >= 0 && (size_t)(bit / 32) < words.size() && (words[bit / 32] >> (bit % 32) & 1) != 0;
+}
+
+/// a value of one of the current game's enumerations in Red Alert 3's numbering (the tables written out here are
+/// in it), by its name; -1 when Red Alert 3 has no such value (Uprising's sound slots soundRotateStart...)
+int ra3Value(const EnumName *current, const EnumName *ra3, int value)
+{
+	const char *name = enumName(current, value);
+	if (!name)
+		return -1;
+	for (; ra3->name; ++ra3)
+		if (strcmp(ra3->name, name) == 0)
+			return ra3->value;
+	return -1;
 }
 
 /// the names of the bits set (bit flags), space separated
@@ -200,11 +214,42 @@ void fillWeaponSlots(std::string &s, const std::string &line)
 		s.replace(at, key.size(), line);
 }
 
-/// RA3 damage types are engine damage types (Damage.h): the same name
+/// what the engine uses for a damage type it has not got (Uprising's NEUTRON, the Future Tank X-1's neutron weapon:
+/// RADIATION for now; the engine's DamageType list is not changed, Generals' replays depend on it); nullptr when it has it
+const char *engineDamageStandIn(const char *name)
+{
+	return name && strcmp(name, "NEUTRON") == 0 ? "RADIATION" : nullptr;
+}
+
+/// RA3 damage types are engine damage types (Damage.h): the same name (engineDamageStandIn for the others)
 const char *damageType(int ra3)
 {
 	const char *n = enumName(DamageTypeNames, ra3);
+	if (const char *standIn = engineDamageStandIn(n))
+		return standIn;
 	return n && strcmp(n, "ALL") != 0 ? n : "EXPLOSION";
+}
+
+/// a space separated list of damage type names (flagNames) with the stand-ins of those the engine has not got, each once
+std::string engineDamageNames(const std::string &names)
+{
+	std::string out;
+	size_t p = 0;
+	while (p < names.size())
+	{
+		size_t e = names.find(' ', p);
+		if (e == std::string::npos)
+			e = names.size();
+		std::string n = names.substr(p, e - p);
+		p = e + 1;
+		if (n.empty())
+			continue;
+		if (const char *standIn = engineDamageStandIn(n.c_str()))
+			n = standIn;
+		if ((" " + out + " ").find(" " + n + " ") == std::string::npos)
+			out += (out.empty() ? "" : " ") + n;
+	}
+	return out;
 }
 
 /// Red Alert 3's deaths the engine has by the same name (Damage.h: R5.11 added Red Alert 3's own, but MAULED and
@@ -290,6 +335,9 @@ std::string dieMux(const TokenObject &mux)
 	}
 	return s;
 }
+
+// (defined with the reports, below)
+bool firstDamage(const Asset &w, const ImportOptions &opt, TokenObject &out, int depth);
 
 class Importer
 {
@@ -459,7 +507,8 @@ std::string Importer::upgrade(uint32_t id)
 }
 
 // (R5.9) a SpecialPowerTemplate (an ability's: its reload time) as an engine SpecialPower. An "Xml" type:
-// tools/sage/layout.py SpecialPowerTemplate (ReloadTime 32, seconds)
+// tools/sage/layout.py SpecialPowerTemplate (ReloadTime 32, seconds); the offsets are the game's (Common/SageLayout.h:
+// Uprising's are longer from PreventConditions on, its ObjectStatus sets being a word longer)
 std::string Importer::specialPower(uint32_t id)
 {
 	const Asset *sp = id && opt.find ? opt.find("SpecialPowerTemplate", id) : nullptr;
@@ -467,13 +516,14 @@ std::string Importer::specialPower(uint32_t id)
 	if (done.count("S:" + name))
 		return name;
 	done.insert("S:" + name);
+	namespace SP = Layout::SpecialPowerTemplate;
 	float reload = 0;
-	if (sp && sp->data && sp->size >= 36)
-		memcpy(&reload, sp->data + 32, 4);
+	if (sp && sp->data && sp->size >= SP::ReloadTime() + 4)
+		memcpy(&reload, sp->data + SP::ReloadTime(), 4);
 	// (R5.9) Money: what using it gives, < 0 costs (the spy's bribe: -1000)
 	int32_t money = 0;
-	if (sp && sp->data && sp->size >= 300)
-		memcpy(&money, sp->data + 296, 4);
+	if (sp && sp->data && sp->size >= SP::Money() + 4)
+		memcpy(&money, sp->data + SP::Money(), 4);
 	res.specialPowerIni += "SpecialPower " + name + "\n";
 	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
 	if (money != 0)
@@ -482,7 +532,7 @@ std::string Importer::specialPower(uint32_t id)
 	// science RA3_<PlayerTech>, Common/SageGameData.h), not once a higher rank of it is bought (ForbiddenPlayerTech list
 	// 540), only with the objects the player must have (GameDependency 536, a pointer to tools/sage/layout.py
 	// GameDependencyType: RequiredObject list at +12 of GameObjectWeakRefs; the faction's construction yard)
-	if (sp && sp->data && sp->size >= 548 && opt.knowsScience)
+	if (sp && sp->data && sp->size >= SP::ForbiddenPlayerTech() + 8 && opt.knowsScience)
 	{
 		auto techAt = [&](uint32_t slot) -> std::string
 		{
@@ -492,12 +542,12 @@ std::string Importer::specialPower(uint32_t id)
 			const std::string n = t ? std::string("RA3_") + t->instanceName() : std::string();
 			return !n.empty() && opt.knowsScience(n.c_str()) ? n : std::string();
 		};
-		const std::string required = techAt(308);
+		const std::string required = techAt(SP::RequiredPlayerTech());
 		if (!required.empty())
 		{
 			res.specialPowerIni += "  RequiredScience = " + required + "\n";
 			std::string forbidden;
-			const uint32_t n = sp->u32(540), at = sp->u32(544);
+			const uint32_t n = sp->u32(SP::ForbiddenPlayerTech()), at = sp->u32(SP::ForbiddenPlayerTech() + 4);
 			for (uint32_t i = 0; i < n && at && at + 4 * i + 4 <= sp->size; ++i)
 			{
 				const std::string f = techAt(at + 4 * i);
@@ -507,7 +557,7 @@ std::string Importer::specialPower(uint32_t id)
 			if (!forbidden.empty())
 				res.specialPowerIni += "  RA3ForbiddenSciences =" + forbidden + "\n";
 			std::string objects;
-			const uint32_t gd = sp->u32(536);
+			const uint32_t gd = sp->u32(SP::GameDependency());
 			if (gd && gd + 40 <= sp->size)
 			{
 				const uint32_t count = sp->u32(gd + 12), list = sp->u32(gd + 16);
@@ -520,31 +570,32 @@ std::string Importer::specialPower(uint32_t id)
 		}
 	}
 	// (R5.12) its sounds when it is used: InitiateSound (36), InitiateAtLocationSound (40), AudioEventInfoRefs
-	if (sp && sp->size >= 44)
+	if (sp && sp->size >= SP::InitiateAtLocationSound() + 4)
 	{
-		if (const Asset *a = sp->reference(36))
+		if (const Asset *a = sp->reference(SP::InitiateSound()))
 			res.specialPowerIni += std::string("  InitiateSound = ") + a->instanceName() + "\n";
-		if (const Asset *a = sp->reference(40))
+		if (const Asset *a = sp->reference(SP::InitiateAtLocationSound()))
 			res.specialPowerIni += std::string("  InitiateAtLocationSound = ") + a->instanceName() + "\n";
 	}
 	// (R6.8 (2)) its announcements, EvaEventRefs: EvaEventToPlayOnSuccess (240), ...WhenSelectingTarget (244),
 	// ...OnInitiateOwner (248), ...Ally (252), ...Enemy (256)
-	if (sp && sp->size >= 260)
+	if (sp && sp->size >= SP::EvaEventToPlayOnInitiateEnemy() + 4)
 	{
-		static const struct { uint32_t off; const char *field; } EVA[] = {
-			{240, "RA3EvaSuccess"}, {244, "RA3EvaSelectingTarget"}, {248, "RA3EvaInitiateOwner"}, {252, "RA3EvaInitiateAlly"},
-			{256, "RA3EvaInitiateEnemy"}};
+		static const struct { const Layout::Offset *off; const char *field; } EVA[] = {
+			{&SP::EvaEventToPlayOnSuccess, "RA3EvaSuccess"}, {&SP::EvaEventToPlayWhenSelectingTarget, "RA3EvaSelectingTarget"},
+			{&SP::EvaEventToPlayOnInitiateOwner, "RA3EvaInitiateOwner"}, {&SP::EvaEventToPlayOnInitiateAlly, "RA3EvaInitiateAlly"},
+			{&SP::EvaEventToPlayOnInitiateEnemy, "RA3EvaInitiateEnemy"}};
 		for (const auto &e : EVA)
-			if (const Asset *a = sp->reference(e.off))
+			if (const Asset *a = sp->reference((*e.off)()))
 				res.specialPowerIni += std::string("  ") + e.field + " = " + a->instanceName() + "\n";
 	}
 	// (R7.6) the interface's timers: its countdown shown to all (Flags 28, HAS_PUBLIC_TIMER: bit 13), its picture
 	// (TimerImage 300, a PackedTextureImage)
-	if (sp && sp->data && sp->size >= 304)
+	if (sp && sp->data && sp->size >= SP::TimerImage() + 4)
 	{
-		if (sp->u32(28) & (1u << 13))
+		if (sp->u32(SP::Flags()) & (1u << 13))
 			res.specialPowerIni += "  RA3PublicTimer = Yes\n";
-		if (const Asset *a = sp->reference(300))
+		if (const Asset *a = sp->reference(SP::TimerImage()))
 			res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
 	}
 	res.specialPowerIni += "End\n\n";
@@ -556,10 +607,11 @@ std::string Importer::specialPower(uint32_t id)
 std::string Importer::specialPowerPrevent(uint32_t id)
 {
 	const Asset *sp = id && opt.find ? opt.find("SpecialPowerTemplate", id) : nullptr;
-	if (!sp || !sp->data || sp->size < 56 + ObjectStatusWords * 4)
+	const uint32_t at = Layout::SpecialPowerTemplate::PreventConditions();
+	if (!sp || !sp->data || sp->size < at + ObjectStatusWords * 4)
 		return std::string();
 	std::vector<uint32_t> words(ObjectStatusWords, 0);
-	memcpy(words.data(), sp->data + 56, ObjectStatusWords * 4);
+	memcpy(words.data(), sp->data + at, ObjectStatusWords * 4);
 	return flagNames(words, ObjectStatusNames);
 }
 
@@ -1011,10 +1063,23 @@ std::string Importer::weapon(const Asset &w, int depth)
 		}
 		else if (n.isType("ParalyzeNugget"))
 		{
-			// (R5.4) disabled for a while, or no longer (RemoveParalyzeType). ParalyzeEffectType: EMP, USER_PARALYZE,
-			// UNMANNED, HELD, NONE
-			static const char *const PARALYZE[] = {"EMP", "PARALYZED", "UNMANNED", "HELD", "NONE"};
-			auto type = [&](const char *field) { const int t = n.getInt(field, 4); return PARALYZE[t >= 0 && t < 5 ? t : 4]; };
+			// (R5.4) disabled for a while, or no longer (RemoveParalyzeType). ParalyzeEffectType (by name: Uprising
+			// inserts FROZEN and TEMPORARILY_BUSY before NONE): EMP, USER_PARALYZE (the engine's PARALYZED), UNMANNED,
+			// HELD, NONE. Uprising's FROZEN is a PARALYZED here; its TEMPORARILY_BUSY has no engine counterpart yet
+			auto type = [&](const char *field) -> const char *
+			{
+				const char *t = n.has(field) ? enumName(ParalyzeEffectNames, n.getInt(field)) : nullptr;
+				if (!t)
+					return "NONE";
+				if (strcmp(t, "USER_PARALYZE") == 0 || strcmp(t, "FROZEN") == 0)
+					return "PARALYZED";
+				if (strcmp(t, "TEMPORARILY_BUSY") == 0)
+				{
+					res.notes.push_back(std::string(w.name) + ": ParalyzeNugget " + field + " TEMPORARILY_BUSY (not yet: NONE)");
+					return "NONE";
+				}
+				return t;
+			};
 			effects += "  Effect = Paralyze\n";
 			if (n.getFloat("Radius") > 0)
 				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
@@ -1359,11 +1424,13 @@ std::string Importer::objectFilter(const TokenObject &f)
 /// GameObject weak references))
 std::string Importer::objectFilterAsset(const Asset &a)
 {
-	const uint32_t f = 4;
-	if (!a.data || a.size < f + 112)
+	// (the offsets are the game's, Common/SageLayout.h: Uprising's KindOf sets are a word longer)
+	namespace OF = Layout::ObjectFilter;
+	const uint32_t f = Layout::ObjectFilterAsset::Filter();
+	if (!a.data || a.size < f + OF::StructSize())
 		return std::string();
 	static const char *const RULES[] = {"NONE", "ALL", "ANY", "NONE"};
-	const uint32_t rule = a.u32(f + 4);
+	const uint32_t rule = a.u32(f + OF::Rule());
 	std::string s = RULES[rule < 4 ? rule : 3];
 	auto words = [&](uint32_t off, unsigned n)
 	{
@@ -1374,19 +1441,19 @@ std::string Importer::objectFilterAsset(const Asset &a)
 	};
 	for (const char *sign : {"+", "-"})
 	{
-		const std::vector<uint32_t> kinds = words(f + (sign[0] == '+' ? 16 : 52), KindOfWords);
+		const std::vector<uint32_t> kinds = words(f + (sign[0] == '+' ? OF::Include() : OF::Exclude()), KindOfWords);
 		for (const EnumName *e = KindOfNames; e->name; ++e)
 			if (flagSet(kinds, e->value))
 				s += std::string(" ") + sign + e->name;
 	}
 	static const char *const RELATIONS[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
-	const uint32_t rel = a.u32(f + 8);
+	const uint32_t rel = a.u32(f + OF::Relationship());
 	for (int i = 0; i < 4; ++i)
 		if (rel & (1u << i))
 			s += std::string(" ") + RELATIONS[i];
 	for (const char *sign : {"+", "-"})
 	{
-		const uint32_t at = a.u32(f + (sign[0] == '+' ? 88 : 92));
+		const uint32_t at = a.u32(f + (sign[0] == '+' ? OF::StatusBitFlags() : OF::StatusBitFlagsExclude()));
 		if (!at)
 			continue;
 		const std::vector<uint32_t> st = words(at, ObjectStatusWords);
@@ -1396,7 +1463,8 @@ std::string Importer::objectFilterAsset(const Asset &a)
 	}
 	for (const char *sign : {"+", "-"})
 	{
-		const uint32_t n = a.u32(f + (sign[0] == '+' ? 96 : 104)), at = a.u32(f + (sign[0] == '+' ? 100 : 108));
+		const uint32_t list = f + (sign[0] == '+' ? OF::IncludeThing() : OF::ExcludeThing());
+		const uint32_t n = a.u32(list), at = a.u32(list + 4);
 		for (uint32_t i = 0; i < n && at && at + 4 * i + 4 <= a.size; ++i)
 			if (const Asset *g = opt.find ? opt.find("GameObject", a.u32(at + 4 * i)) : nullptr)
 				s += std::string(" ") + sign + "THING:" + g->instanceName();
@@ -1960,7 +2028,12 @@ std::string Importer::armor(const Asset &a)
 	std::string s = "Armor " + name + "\n";
 	s += "  Armor = DEFAULT " + num(t.getFloat("Default", 1) * 100) + "%\n";
 	for (const TokenObject &e : t.list("Armor"))
+	{
+		// (a value for a damage type the engine has not got would overwrite its stand-in's own: left out)
+		if (engineDamageStandIn(enumName(DamageTypeNames, e.getInt("Damage"))))
+			continue;
 		s += std::string("  Armor = ") + damageType(e.getInt("Damage")) + " " + num(e.getFloat("Percent", 1) * 100) + "%\n";
+	}
 	if (t.getFloat("DamageScalar", 1) != 1)
 		s += "  DamageScalar = " + num(t.getFloat("DamageScalar", 1) * 100) + "%\n";
 	if (t.getFloat("SideDamageScalar", 1) != 1)
@@ -2088,7 +2161,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 	// (R5.9) EasingTakeOffAndLanding (the Japanese transformers, flying or walking): up to its height or down to the
 	// ground at TakeOffAndLandingSpeed (units per Red Alert 3 logic frame, as SEA_LEVEL_SMOOTH_Z's), slower near the end
 	// (EasingPercentage), whatever its lift
-	if (b(392) && f(308) > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
+	if (b(Layout::LocomotorTemplate::EasingTakeOffAndLanding()) && f(308) > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
 	{
 		s += "  TakeOffAndLandingSpeed = " + num(f(308) * 15) + "\n";
 		if (f(320) > 0)
@@ -2293,7 +2366,11 @@ void Importer::audioArrays(const TokenObject &t, std::string *fields, std::vecto
 		for (const TokenObject &e : a.list("AudioEntry"))
 		{
 			const Asset *ev = e.getRef("Sound");
-			const int type = e.getInt("AudioType", -1);
+			int type = e.getInt("AudioType", -1);
+			// (the sound slots above are in Red Alert 3's numbering of ThingTemplateSoundType; Uprising inserts
+			// soundRotateStart and soundRotateStartDamaged at 4)
+			if (arr.fields == soundTypes)
+				type = ra3Value(ThingTemplateSoundNames, Enums::RedAlert3::ThingTemplateSoundNames, type);
 			const Field *field = nullptr;
 			for (const Field *f = arr.fields; f->name; ++f)
 				if (f->type == type)
@@ -2549,7 +2626,8 @@ std::string Importer::evaClientUpdates(const TokenObject &t)
 std::string Importer::abilityVoice(const TokenObject &t, uint32_t spId)
 {
 	const Asset *sp = spId && opt.find ? opt.find("SpecialPowerTemplate", spId) : nullptr;
-	const void *p = sp && sp->size >= 264 ? sp->pointer(260) : nullptr;
+	const uint32_t at = Layout::SpecialPowerTemplate::NameOfVoiceNameToUseAsInitiateIntendToDoVoice();
+	const void *p = sp && sp->size >= at + 4 ? sp->pointer(at) : nullptr;
 	if (!p)
 		return std::string();
 	uint32_t want = 0;
@@ -2739,9 +2817,23 @@ std::string Importer::object(const Asset &go)
 				const uint32_t off = ex.offset(field);
 				return off ? (int)(int8_t)ex.asset()->data[off] : fallback;
 			};
-			// (ModelConditionMatch: one model condition, an enumeration value)
+			// (ModelConditionMatch: one model condition, an enumeration value; Uprising's is a set of them,
+			// ModelConditionBitFlags: its first one)
 			std::string conditions;
-			const char *match = ex.has("ModelConditionMatch") ? enumName(ModelConditionNames, (int)ex.getU32("ModelConditionMatch")) : nullptr;
+			const char *match = nullptr;
+			if (ex.has("ModelConditionMatch"))
+			{
+				static const uint32_t FLAGS = hash("ModelConditionBitFlags");
+				if (ex.fieldType("ModelConditionMatch") == FLAGS)
+				{
+					const std::vector<uint32_t> set = ex.getFlags("ModelConditionMatch", ModelConditionWords);
+					for (const EnumName *e = ModelConditionNames; e->name && !match; ++e)
+						if (flagSet(set, e->value))
+							match = e->name;
+				}
+				else
+					match = enumName(ModelConditionNames, (int)ex.getU32("ModelConditionMatch"));
+			}
 			if (match && (!opt.knowsModelCondition || opt.knowsModelCondition(match)))
 				conditions = std::string(" ") + match;
 			if (!conditions.empty())
@@ -3843,7 +3935,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    RadiusMax = " + num(m.getFloat("RadiusMax", 40)) + "\n";
 				behaviors += "    Duration = " + num(roundf(m.getFloat("Duration", 10) * 1000)) + "\n";
 				behaviors += "    MaxDamage = " + num(m.getFloat("MaxDamage", 0)) + "\n";
-				const std::string notAbsorbed = flagNames(m.getFlags("DamageTypesNotToAbsorb", 4), DamageTypeNames);
+				const std::string notAbsorbed = engineDamageNames(flagNames(m.getFlags("DamageTypesNotToAbsorb", 4), DamageTypeNames));
 				if (!notAbsorbed.empty())
 					behaviors += "    NotAbsorbed = " + notAbsorbed + "\n";
 				const std::string status = flagNames(m.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames);
@@ -4819,9 +4911,25 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    NodeLifetime = " + num(roundf(m.getFloat("NodeLifetime", 0) * 1000)) + "\n";
 			behaviors += "    DamageInterval = " + num(roundf(m.getFloat("DamageInterval", 0) * 1000)) + "\n";
 			behaviors += "    Distance = " + num(m.getFloat("Distance", 0)) + "\n";
-			behaviors += "    Damage = " + num(m.getFloat("Damage", 0)) + "\n";
-			behaviors += std::string("    DamageType = ") + damageType(m.getInt("DamageType")) + "\n";
-			behaviors += std::string("    DeathType = ") + deathType(m.getInt("DeathType")) + "\n";
+			float damage = m.getFloat("Damage", 0);
+			int dtype = m.getInt("DamageType"), death = m.getInt("DeathType");
+			// (Uprising: no Damage of its own, a weapon's, WeaponName: its first damage nugget's)
+			if (!m.has("Damage"))
+				if (const Asset *weaponAsset = ref(m, "WeaponName", "WeaponTemplate"))
+				{
+					TokenObject d;
+					if (firstDamage(*weaponAsset, opt, d, 0))
+					{
+						damage = d.getFloat("Damage");
+						dtype = d.getInt("DamageType");
+						death = d.getInt("DeathType", 1);
+					}
+					else
+						res.notes.push_back(std::string(weaponAsset->instanceName()) + ": LineSegmentDamageUpdate's weapon has no damage");
+				}
+			behaviors += "    Damage = " + num(damage) + "\n";
+			behaviors += std::string("    DamageType = ") + damageType(dtype) + "\n";
+			behaviors += std::string("    DeathType = ") + deathType(death) + "\n";
 			behaviors += "    Tolerance = " + num(m.getFloat("MinDistanceTolerance", 10)) + "\n";
 			behaviors += "    MaxHeight = " + num(m.getFloat("MaxValidHeightOffGround", 0)) + "\n";
 			const std::string forbidden = flagNames(m.getFlags("ObjectStatusForbiddenForDamage", ObjectStatusWords), ObjectStatusNames);
@@ -5962,11 +6070,13 @@ std::string armorFacts(const Asset &a)
 // --- AttributeModifier (R5.4) ------------------------------------------------------------------
 bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 {
-	// tools/sage/layout.py AttributeModifier (60 bytes): Category 4, Duration 8, RemoveWhenDisabledByTypes 12,
+	// tools/sage/layout.py AttributeModifier (Red Alert 3, 60 bytes): Category 4, Duration 8, RemoveWhenDisabledByTypes 12,
 	// StartFX 16, EndFX 20, ModelConditionsSet 24 / ModelConditionsClear 28 / ObjectStatusToSet 32 (pointers to
 	// flag words), StackingLimit 36, ArmorSetType 40, Modifier list 48 ({count, array} of {Type, Value}),
-	// ReplaceInCategoryIfLongest 56, IgnoreIfAnticategoryActive 57
-	if (!a.data || a.size < 58)
+	// ReplaceInCategoryIfLongest 56, IgnoreIfAnticategoryActive 57. Uprising has no RemoveWhenDisabledByTypes: the
+	// rest is 4 bytes earlier (the game's offsets: Common/SageLayout.h)
+	namespace AM = Layout::AttributeModifier;
+	if (!a.data || a.size < AM::IgnoreIfAnticategoryActive() + 1)
 		return false;
 	auto u32 = [&](uint32_t off) { return off + 4 <= a.size ? a.u32(off) : 0u; };
 	auto f32 = [&](uint32_t off) { float v = 0; if (off + 4 <= a.size) memcpy(&v, a.data + off, 4); return v; };
@@ -5980,19 +6090,19 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 		return w;
 	};
 	out = AttributeModifierData();
-	out.category = (int)u32(4);
-	out.duration = f32(8);
-	out.removeWhenDisabled = u32(12);
-	out.startFX = a.reference(16);
-	out.endFX = a.reference(20);
-	out.modelConditionsSet = words(24, ModelConditionWords);
-	out.modelConditionsClear = words(28, ModelConditionWords);
-	out.statusToSet = words(32, ObjectStatusWords);
-	out.stackingLimit = u32(36);
-	out.armorSetType = (int)u32(40);
-	out.replaceInCategoryIfLongest = a.data[56] != 0;
-	out.ignoreIfAnticategoryActive = a.data[57] != 0;
-	const uint32_t n = u32(48), list = u32(52);
+	out.category = (int)u32(AM::Category());
+	out.duration = f32(AM::Duration());
+	out.removeWhenDisabled = AM::RemoveWhenDisabledByTypes.has() ? u32(AM::RemoveWhenDisabledByTypes()) : 0;
+	out.startFX = a.reference(AM::StartFX());
+	out.endFX = a.reference(AM::EndFX());
+	out.modelConditionsSet = words(AM::ModelConditionsSet(), ModelConditionWords);
+	out.modelConditionsClear = words(AM::ModelConditionsClear(), ModelConditionWords);
+	out.statusToSet = words(AM::ObjectStatusToSet(), ObjectStatusWords);
+	out.stackingLimit = u32(AM::StackingLimit());
+	out.armorSetType = (int)u32(AM::ArmorSetType());
+	out.replaceInCategoryIfLongest = a.data[AM::ReplaceInCategoryIfLongest()] != 0;
+	out.ignoreIfAnticategoryActive = a.data[AM::IgnoreIfAnticategoryActive()] != 0;
+	const uint32_t n = u32(AM::Modifier()), list = u32(AM::Modifier() + 4);
 	for (uint32_t i = 0; i < n && list && list + 8 * i + 8 <= a.size; ++i)
 	{
 		AttributeModifierData::Modifier m;

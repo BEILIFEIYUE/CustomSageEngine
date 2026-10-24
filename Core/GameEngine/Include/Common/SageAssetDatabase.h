@@ -43,6 +43,7 @@
 #pragma once
 
 #include "Common/SageAssetStream.h"
+#include "Common/SageGame.h"
 
 #include <map>
 #include <set>
@@ -93,12 +94,18 @@ struct SkuDefResult
 	std::vector<std::string> archives;
 	std::vector<std::string> messages;
 	std::string gameSkuDef;   ///< the game .skudef used for mod-game, if any
+	Game game = Game::RedAlert3;   ///< the game the data is for (gameOfSkuDef of the game's .skudef)
 	bool ok = false;
 };
 SkuDefResult expandSkuDef(const std::string &skuDefPath, const std::string &gameDir, const std::string &language);
 
-/// the newest RA3_<language>_<version>.SkuDef in gameDir with a complete chain ("" if none)
+/// the newest RA3_<language>_<version>.SkuDef in gameDir with a complete chain ("" if none); Uprising's
+/// (RA3EP1_<language>_<version>.SkuDef) when there is no Red Alert 3 one
 std::string findGameSkuDef(const std::string &gameDir, const std::string &version, const std::string &language);
+
+/// the game a game .skudef is for: Uprising for RA3EP1_*.SkuDef (or one whose set-exe names
+/// ra3ep1_*.game), else Red Alert 3
+Game gameOfSkuDef(const std::string &skuDefPath);
 
 class AssetDatabase
 {

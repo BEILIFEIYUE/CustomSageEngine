@@ -19,6 +19,7 @@
 // SageGameData.cpp -- Red Alert 3's global game data as engine INI blocks. See SageGameData.h.
 
 #include "Common/SageGameData.h"
+#include "Common/SageLayout.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -108,7 +109,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 	unsigned startMoney = 0;
 
 	// --- (R6.7) the secret protocols: PlayerTech (tools/sage/layout.py PlayerTech: +4 TechPointsRequired, +8 TechDependency
-	// list of PlayerTechRefs) as the engine's sciences, named RA3_<PlayerTech>, each after the ones it needs (all of them):
+	// list of PlayerTechRefs; Uprising's at +12, after GrantFX: Common/SageLayout.h) as the engine's sciences, named RA3_<PlayerTech>, each after the ones it needs (all of them):
 	// a protocol costs its points (0: not bought, the factions' own and the ones the ranks give)
 	std::map<uint32_t, const Asset *> techs;
 	{
@@ -116,7 +117,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		for (const Asset *listed : db.all(hash("PlayerTech")))
 		{
 			const Asset *a = db.find(listed->typeId, listed->instanceId);
-			if (a && a->data && a->size >= 16)
+			if (a && a->data && a->size >= Layout::PlayerTech::TechDependency() + 8)
 			{
 				techs[a->instanceId] = a;
 				sorted.push_back(a);
@@ -129,7 +130,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			if (written.count(t.instanceId) || !visiting.insert(t.instanceId).second)
 				return;
 			std::string needs;
-			for (uint32_t off : listItems(t, 8, 4))
+			for (uint32_t off : listItems(t, Layout::PlayerTech::TechDependency(), 4))
 			{
 				const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(refId(t, off, "PlayerTech"));
 				if (it == techs.end())
@@ -141,7 +142,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 				needs += std::string(" RA3_") + it->second->instanceName();
 			}
 			char buf[64];
-			snprintf(buf, sizeof(buf), "  SciencePurchasePointCost = %u\n", t.u32(4));
+			snprintf(buf, sizeof(buf), "  SciencePurchasePointCost = %u\n", t.u32(Layout::PlayerTech::TechPointsRequired()));
 			std::string block = std::string("Science RA3_") + t.instanceName() + "\n";
 			if (!needs.empty())
 				block += "  PrerequisiteSciences =" + needs + "\n";
@@ -246,12 +247,18 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 				uint32_t h;
 				memcpy(&h, p, 4);
 				const Asset *ra = db.find(hash("RedAlertTemplate"), h);
-				if (ra && ra->data && ra->size >= 72)
+				// (the game's offsets, Common/SageLayout.h: Uprising's from YellowAreaEffect on are 4 bytes later)
+				namespace RA = Layout::RedAlertTemplate;
+				if (ra && ra->data && ra->size >= RA::RedAlertTechPointMultiplier() + 4)
 				{
 					auto fl = [ra](uint32_t off) { float v; memcpy(&v, ra->data + off, 4); return v; };
 					char t[256];
-					snprintf(t, sizeof(t), "  RA3Threat = %u %u %u %g %g %u %u %u %g %g %g\n", ra->u32(4), ra->u32(8), ra->u32(12),
-					         fl(16), fl(20), ra->u32(24), ra->u32(28), ra->u32(32), fl(60), fl(64), fl(68));
+					snprintf(t, sizeof(t), "  RA3Threat = %u %u %u %g %g %u %u %u %g %g %g\n", ra->u32(RA::OrangeAreaThreatThreshold()),
+					         ra->u32(RA::RedAreaThreatThreshold()), ra->u32(RA::MaxAllowedThreat()), fl(RA::KillThreatMultiplier()),
+					         fl(RA::DeathThreatMultiplier()), ra->u32(RA::YellowAreaThreatDecayPerSecond()),
+					         ra->u32(RA::OrangeAreaThreatDecayPerSecond()), ra->u32(RA::RedAreaThreatDecayPerSecond()),
+					         fl(RA::YellowAlertTechPointMultiplier()), fl(RA::OrangeAlertTechPointMultiplier()),
+					         fl(RA::RedAlertTechPointMultiplier()));
 					s += t;
 					// (R6.9 (4)) the attribute modifiers its objects have at each threat level (+72 yellow, +76 orange, +80 red:
 					// the experience x1, x1.5, x2), "-" for none
@@ -262,7 +269,8 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 						const Asset *am = id && find ? find("AttributeModifier", id) : nullptr;
 						return am ? am->instanceName() : "-";
 					};
-					s += "  RA3ThreatEffects = " + modifier(72) + " " + modifier(76) + " " + modifier(80) + "\n";
+					s += "  RA3ThreatEffects = " + modifier(RA::YellowAreaEffect()) + " " + modifier(RA::OrangeAreaEffect()) + " " +
+					     modifier(RA::RedAreaEffect()) + "\n";
 					// (R6.9 (4)) the red alert: +36 the structures' damage a second, +40 after +44 (Time, seconds), +48..+56 the
 					// announcements (owner, allies, enemies: EvaEvent ids), +84 its attribute modifier, +89 no building,
 					// +90 everything of the player seen by all
@@ -272,11 +280,13 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 						const Asset *ev = id && find ? find("EvaEvent", id) : nullptr;
 						return ev ? ev->instanceName() : "-";
 					};
-					if (ra->size >= 92)
+					if (ra->size >= RA::RedAlertShowAllUnitsAndStructures() + 2)
 					{
-						snprintf(t, sizeof(t), "  RA3RedAlert = %u %u %g %d %d ", ra->u32(36), ra->u32(40), fl(44),
-						         (int)ra->data[89], (int)ra->data[90]);
-						s += t + modifier(84) + " " + eva(48) + " " + eva(52) + " " + eva(56) + "\n";
+						snprintf(t, sizeof(t), "  RA3RedAlert = %u %u %g %d %d ", ra->u32(RA::RedAlertBuildingDamagePerSecond()),
+						         ra->u32(RA::RedAlertUpdatedBuildingDamagePerSecond()), fl(RA::RedAlertBuildingDamageIncreaseTime()),
+						         (int)ra->data[RA::RedAlertDisableStructureBuilding()], (int)ra->data[RA::RedAlertShowAllUnitsAndStructures()]);
+						s += t + modifier(RA::RedAlertEffect()) + " " + eva(RA::EvaEventToPlayOnRedAlertInitiateOwner()) + " " +
+						     eva(RA::EvaEventToPlayOnRedAlertInitiateAlly()) + " " + eva(RA::EvaEventToPlayOnRedAlertInitiateEnemy()) + "\n";
 					}
 				}
 				else

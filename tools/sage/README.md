@@ -66,7 +66,8 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageObjectImport.cpp`、`SageApt.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset`；`APT=<界面>[,...]` 打印界面的结构，`APT=all` 读全部界面并汇总，加 `APTOUT=<文件夹>` 时把每个界面的结构和文件写到那里（给 `apt.py check`） |
 | `decode_raw.py` | 把 `DUMPASSET` 存下的资源解码成 XML（原版游戏的资源不用解包档案就能看） |
 | `layout.py` | 打印"Xml"组类型的编译布局（每个字段的偏移），引擎按固定偏移读这类类型时用 |
-| `gen_enums.py` | 从 XSD 生成 `Core/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名） |
+| `gen_enums.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名，每个游戏一套） |
+| `gen_layout.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageLayout.h`（引擎按固定偏移读的字段，每个游戏一栏） |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
@@ -287,6 +288,28 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
   - `RA3_APT_STEP=1`：每画一次，时间轴走一帧（不按时间）。
   - `RA3_APT_HIDE=<实例名>[,...]`：这些名字的实例不画（代替脚本做的隐藏，比如战术界面的 `shroud`）。
 - **对照**：`apt.py layout <文件夹> <界面> <帧数> <宽> <高> [<引擎的 stderr>]`。没有 stderr 时列出 `aptplay.py` 播放这么多帧后画的东西；有 stderr 时逐项对照引擎的 `RA3_APT_DUMP`（要加 `RA3_APT_STEP=1`，第 n 次绘制对应播放 n − 1 帧）。坐标用 32 位浮点按引擎的顺序算，所以数字逐位相同。
+
+## 起义时刻（2026-10-22）
+
+起义时刻是独立游戏（`RA3EP1_<语言>_1.0.SkuDef`），资源流和红警 3 基本相同，差异见项目文档 `claude/起义时刻数据读取检查.md`。
+
+**资源流第 7 版**：manifest 开头 8 字节 `00 00 00 00 07 00 00 01`（大端、linked、0、版本 7），之后和第 6 版相同（文件头共 0x34 字节，资源条目 48 字节）；`.bin` / `.relo` / `.imp` 在校验和之前多 4 字节标记 `00 00 BB BA` / `00 00 BE BA` / `00 00 B1 BA`。`sagefiles.py` 和引擎（`ManifestLayout`）都已支持。
+
+**按游戏切换**：游戏由 SkuDef 决定（`gameOfSkuDef`），载入时 `Sage::selectGame`（`Common/SageGame.h`）。之后：
+- 枚举名用当前游戏的表。起义时刻在 KindOf、ObjectStatus、DamageType、FireWeaponFlags、OCNuggetOption、声音槽（ThingTemplateSoundType）、ParalyzeEffectType、FactionType 中间插入了值，KindOf 和 ObjectStatus 各多一个字。
+- 固定偏移用当前游戏的那一栏（AttributeModifier、SpecialPowerTemplate、ObjectFilter、RedAlertTemplate、PlayerTech、LocomotorTemplate 有差异）。
+- 字段类型不同的（ExtraCrushLevels 的 ModelConditionMatch：红警 3 是枚举，起义时刻是标志位）按字段表里的类型哈希读（`TokenObject::fieldType`）。
+
+重新生成两个头文件：
+
+```
+python gen_enums.py  --schemas "<RA3 SDK>/Schemas" --uprising-schemas "<Uprising>/Schemas" --out Core/GameEngine/Include/Common/SageEnums.h
+python gen_layout.py --schemas "<RA3 SDK>/Schemas" --uprising-schemas "<Uprising>/Schemas" --out Core/GameEngine/Include/Common/SageLayout.h
+```
+
+XSD 用 `C:\personal\ModBaseDataforClaude\CnC_Modding_Support-main` 里的 `Red Alert 3/Schemas`、`Uprising/Schemas`。用红警 3 的 XSD 生成的表和原来的 `SageEnums.h` 逐项相同；起义时刻的 XSD 解码起义时刻全部单位、武器、装甲，和源 XML 对照一致率 99.7%。
+
+`stream_test --game <起义时刻目录>` 会按 SkuDef 选游戏；读散文件时用环境变量 `GAME=uprising`。
 
 ## 版权说明
 这里只有我们自己写的格式读取代码，不含任何 EA 的代码或游戏数据。使用时需要玩家自己的正版 RA3 和 SDK。
