@@ -53,6 +53,46 @@
 #include "WW3D2/assetmgr.h"
 #include "WW3D2/render2dsentence.h"
 #include "GameClient/GlobalLanguage.h"
+#include "Common/GlobalData.h"
+
+#include <windows.h>
+#include <map>
+#include <string>
+
+namespace
+{
+/// (R10.7) whether a font (as GDI makes it from its name) has its own glyphs for Chinese, Japanese and Korean text:
+/// then the font draws them itself, not the language's Unicode font
+bool hasOwnCJK(const char *face, bool bold)
+{
+	static std::map<std::string, bool> known;
+	const std::string key = std::string(face) + (bold ? "|b" : "|");
+	const std::map<std::string, bool>::const_iterator it = known.find(key);
+	if (it != known.end())
+		return it->second;
+	bool has = false;
+	HDC dc = CreateCompatibleDC(nullptr);
+	HFONT f = CreateFontA(-16, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+	                      CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH, face);
+	if (dc && f)
+	{
+		HGDIOBJ old = SelectObject(dc, f);
+		WORD glyph = 0xFFFF;
+		const WCHAR zhong = 0x4E2D;	// (CJK: U+4E2D)
+		// (a font GDI has no glyph for it in -- the font itself, or whatever stands in for it -- keeps the Unicode font;
+		// the face's name is not compared: GDI gives a Chinese font's own name in Chinese on a Chinese system)
+		if (GetGlyphIndicesW(dc, &zhong, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) != GDI_ERROR)
+			has = glyph != 0xFFFF;
+		SelectObject(dc, old);
+	}
+	if (f)
+		DeleteObject(f);
+	if (dc)
+		DeleteDC(dc);
+	known[key] = has;
+	return has;
+}
+} // namespace
 
 // DEFINES ////////////////////////////////////////////////////////////////////
 
@@ -95,6 +135,10 @@ Bool W3DFontLibrary::loadFontData( GameFont *font )
 	font->height = fontChar->Get_Char_Height();
 
 	// load Unicode of same point size
+	// (R10.7) not in Red Alert 3 mode for a font with Chinese of its own (the Chinese data's AR Heiti, which its
+	// FontSubstitution puts for the interface's fonts: RA3AptRender)
+	if (TheGlobalData && TheGlobalData->m_ra3Only && hasOwnCJK(name, bold != FALSE))
+		return TRUE;
 	name = TheGlobalLanguageData ? TheGlobalLanguageData->m_unicodeFontName.str() : "Arial Unicode MS";
 	fontChar->AlternateUnicodeFont = WW3DAssetManager::Get_Instance()->Get_FontChars( name, size, bold );
 

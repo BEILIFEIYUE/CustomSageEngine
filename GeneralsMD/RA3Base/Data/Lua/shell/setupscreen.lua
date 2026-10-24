@@ -64,10 +64,9 @@ local function hide(obj)
   end
 end
 
+-- (R10.7) the starting money as the original's list shows it: the number alone ("40000")
 function setupscreen.money(amount)
-  local t = tostring(math.floor(amount))
-  local out = t:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-  return "$" .. out:gsub("^,", "")
+  return tostring(math.floor(amount))
 end
 
 local function indexOf(values, v)
@@ -197,13 +196,20 @@ local function refreshSlot(self, slots, i)
     row.status:enable(enabled)
   end
   local open = occupied(slot)
-  local function fill(menu, shown, values, value, enabled)
+  -- (R10.7) a closed slot's team and colour show their first entry ("-" and the random colour's question mark),
+  -- disabled, as the original's; its other menus nothing
+  local function fill(menu, shown, values, value, enabled, closedShows)
     if not menu then
       return
     end
     if not open then
-      menu:setData({}, {})
-      menu:select(nil)
+      if closedShows then
+        menu:setData({ shown[1] }, { values[1] })
+        menu:select(1)
+      else
+        menu:setData({}, {})
+        menu:select(nil)
+      end
       menu:enable(false)
       return
     end
@@ -224,10 +230,10 @@ local function refreshSlot(self, slots, i)
     fill(row.personality, ps, pv, value, #ps > 1 and model.editable(i, "personality"))
   end
   local ts, tv = teamChoices(capacity)
-  fill(row.team, ts, tv, slot.team, slot.faction ~= -2 and model.editable(i, "team"))
+  fill(row.team, ts, tv, slot.team, slot.faction ~= -2 and model.editable(i, "team"), true)
   local cs, cv = colorChoices(self, slots, i)
   local color = indexOf(cv, slot.color) and slot.color or -1
-  fill(row.color, cs, cv, color, slot.faction ~= -2 and model.editable(i, "color"))
+  fill(row.color, cs, cv, color, slot.faction ~= -2 and model.editable(i, "color"), true)
   if row.ready then
     local checked, enabled = nil, false
     if model.ready then

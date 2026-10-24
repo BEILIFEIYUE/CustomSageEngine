@@ -4,7 +4,7 @@
 --
 -- starts the game's interface as main.lua does (the front end), then: the main menu is shown, the room placed in 3D;
 -- the accordion's six headings with the game's strings; a click on VERSUS opens it (its three items shown, Skirmish
--- enabled when the skirmish's setup is there, Online and Network not); a click on CAMPAIGN opens it and closes VERSUS;
+-- and Network enabled when their screens are there, Online not); a click on CAMPAIGN opens it and closes VERSUS;
 -- a disabled item does nothing; CAMPAIGN closed again; the mouse finds the headings through the menu's perspective.
 -- The wall: its six factories, an airship from each of the three of airships, bombs falling, more of them later; the
 -- music: MenuTrack, one of its four tracks playing. Then EXIT ends the game. The log has "[ra3lua] menu: ..." lines, "menu: N passed, M failed" at the end.
@@ -81,9 +81,11 @@ step(800, function()
   local menu = mainmenu.menu()
   local skirmish = menu.cats[3].items[1]
   expect(menu:isOpen(3) and menu:item(3, 1).visible and menu:item(3, 3).visible, "VERSUS open, its items shown")
+  -- (R9.2: Network goes to the network games' lobby; R10.7: the test caught up with it)
   expect(skirmish.enabled == shell.has("skirmish") and not menu.cats[3].items[2].enabled
-         and not menu.cats[3].items[3].enabled, "Skirmish " .. (shell.has("skirmish") and "enabled" or "disabled")
-         .. ", Online and Network disabled")
+         and menu.cats[3].items[3].enabled == shell.has("lanlobby"),
+         "Skirmish " .. (shell.has("skirmish") and "enabled" or "disabled") .. ", Online disabled, Network "
+         .. (shell.has("lanlobby") and "enabled" or "disabled"))
   local _, y0 = menu:item(3, 1):bounds()
   local _, yh = menu:heading(4):bounds()
   expect(y0 ~= nil and yh ~= nil and yh > y0, "PROFILES moved down below VERSUS's items")

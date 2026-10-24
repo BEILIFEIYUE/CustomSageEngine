@@ -136,6 +136,28 @@ SageAssetManager::~SageAssetManager()
 {
 }
 
+AsciiString SageAssetManager::installedLanguage(const AsciiString &gameDir)
+{
+	static const char *const KEYS[] = {"Software\\Electronic Arts\\Electronic Arts\\Red Alert 3",
+	                                   "Software\\Electronic Arts\\Electronic Arts\\Red Alert 3 Uprising"};
+	for (const char *key : KEYS)
+	{
+		HKEY h = nullptr;
+		if (RegOpenKeyExA(HKEY_CURRENT_USER, key, 0, KEY_READ, &h) != ERROR_SUCCESS)
+			continue;
+		char value[64] = {};
+		DWORD size = sizeof(value) - 1, type = 0;
+		const LONG got = RegQueryValueExA(h, "Language", nullptr, &type, reinterpret_cast<BYTE *>(value), &size);
+		RegCloseKey(h);
+		if (got != ERROR_SUCCESS || type != REG_SZ || !value[0])
+			continue;
+		// (the data must be there in that language: its .skudef chain)
+		if (!Sage::findGameSkuDef(gameDir.str(), "", value).empty())
+			return AsciiString(value);
+	}
+	return AsciiString::TheEmptyString;
+}
+
 Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language)
 {
 	std::string skuDef = modSkuDef.str();

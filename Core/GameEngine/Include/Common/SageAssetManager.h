@@ -53,6 +53,11 @@ public:
 	/// mounts the archives and loads the streams; false when nothing could be loaded
 	Bool load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language);
 
+	/// (R10.7) the language the game's launcher chose for this user (HKEY_CURRENT_USER\Software\Electronic
+	/// Arts\Electronic Arts\Red Alert 3 or ...\Red Alert 3 Uprising, "Language": "chinese_t", "english"...), when
+	/// the game in gameDir has its data in that language; empty when there is none
+	static AsciiString installedLanguage(const AsciiString &gameDir);
+
 	const Sage::Asset *find(UnsignedInt typeId, UnsignedInt instanceId) const { return m_db.find(typeId, instanceId); }
 	const Sage::Asset *find(const char *typeName, const char *instanceName) const { return m_db.find(typeName, instanceName); }
 	Sage::AssetDatabase &database() { return m_db; }

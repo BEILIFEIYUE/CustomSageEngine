@@ -29,7 +29,9 @@
 #include "Common/GlobalData.h"
 #include "Common/PerfStats.h"
 #include "Common/SageAssetDatabase.h"
+#include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
+#include "Common/SageXmlView.h"
 #include "Common/Radar.h"
 #include "Common/SageW3D.h"
 #include "GameClient/DisplayString.h"
@@ -40,6 +42,7 @@
 #include "gfxprogram.h"
 #include "gfxtypes.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -58,6 +61,94 @@ struct GpuVertex
 	uint32_t color;
 	float u, v;
 };
+
+/// (R10.7) the language's font substitutions (FontSubstitution: the locale stream's, e.g. the Chinese data's
+/// globaldata/fontsubstitution.xml: Red Alert, Red Alert Extended -> AR Heiti Bold B5; Lucida Sans, Arial... -> AR
+/// Heiti2 Medium B5): a font name, then by size (Substitute Size, ascending) the font to use and its size
+struct FontSubstitute
+{
+	float size;				///< the size asked for (the breakpoint)
+	std::string font;
+	float fontSize;			///< ... the size given the font there (between two breakpoints: in proportion)
+	bool bold;
+};
+
+const std::map<std::string, std::vector<FontSubstitute>> &fontSubstitutions()
+{
+	static std::map<std::string, std::vector<FontSubstitute>> table;
+	static bool read = false;
+	if (read || !TheSageAssetManager)
+		return table;
+	read = true;
+	const Sage::XmlLayout *layout = Sage::structLayout();
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	for (const Sage::Asset *listed : layout ? db.all(Sage::hash("FontSubstitution")) : std::vector<const Sage::Asset *>())
+	{
+		const Sage::Asset *a = db.find(listed->typeId, listed->instanceId);
+		if (!a || !db.ensureData(a))
+			continue;
+		const Sage::XmlView v = Sage::XmlView::of(a, *layout);
+		std::string name = v.valid() ? v.string("Name") : std::string();
+		if (name.empty())
+			continue;
+		std::vector<FontSubstitute> subs;
+		for (const Sage::XmlView &item : v.list("Substitute"))
+		{
+			const Sage::XmlView f = item.child("Font");
+			if (!f.valid() || f.string("Name").empty())
+				continue;
+			FontSubstitute sub;
+			sub.size = static_cast<float>(item.integer("Size"));
+			sub.font = f.string("Name");
+			sub.fontSize = static_cast<float>(f.integer("Size"));
+			sub.bold = f.boolean("Bold");
+			subs.push_back(sub);
+		}
+		std::sort(subs.begin(), subs.end(), [](const FontSubstitute &x, const FontSubstitute &y) { return x.size < y.size; });
+		if (subs.empty())
+			continue;
+		for (char &c : name)
+			c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+		std::string sizes;
+		for (const FontSubstitute &sub : subs)
+		{
+			char one[64];
+			snprintf(one, sizeof(one), " %g->%g%s", sub.size, sub.fontSize, sub.bold ? "b" : "");
+			sizes += one;
+		}
+		fprintf(stderr, "[ra3apt] font %s: %s (size%s)\n", v.string("Name").c_str(), subs.front().font.c_str(), sizes.c_str());
+		table[name] = subs;
+	}
+	return table;
+}
+
+/// the font the language puts for a font of the interface (empty: none), its size (size: asked for, then given) and
+/// whether bold
+AsciiString substituteFont(const AsciiString &font, float &size, Bool &bold)
+{
+	std::string name = font.str();
+	for (char &c : name)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	const std::map<std::string, std::vector<FontSubstitute>> &table = fontSubstitutions();
+	const auto it = table.find(name);
+	if (it == table.end())
+		return AsciiString::TheEmptyString;
+	const std::vector<FontSubstitute> &subs = it->second;
+	size_t k = 0;
+	while (k + 1 < subs.size() && subs[k].size < size)
+		++k;
+	const FontSubstitute &hi = subs[k];
+	float given = hi.size > 0 ? size * hi.fontSize / hi.size : size;
+	if (k > 0 && subs[k].size > subs[k - 1].size && size > subs[k - 1].size)
+	{
+		const FontSubstitute &lo = subs[k - 1];
+		const float t = (size - lo.size) / (hi.size - lo.size);
+		given = lo.fontSize + (hi.fontSize - lo.fontSize) * t;
+	}
+	size = given > 0 ? given : size;
+	bold = hi.bold ? TRUE : FALSE;
+	return AsciiString(hi.font.c_str());
+}
 
 class Canvas : public RA3AptCanvas
 {
@@ -183,7 +274,7 @@ public:
 		return true;
 	}
 
-	virtual void endLayer(const Vertex corners[4], uint32_t color) override
+	virtual void endLayer(const Vertex *corners, size_t count, uint32_t color) override
 	{
 		if (!m_inLayer)
 			return;
@@ -191,15 +282,17 @@ public:
 		VK8_SetRenderTarget(0, 0);
 		m_level = m_savedLevel;
 		m_stencilCleared = m_savedStencilCleared;
-		// two triangles through the corners, the colour multiplier with its alpha (premultiplied)
+		// a fan of triangles through the corners, the colour multiplier with its alpha (premultiplied)
+		if (count < 3)
+			return;
 		const uint32_t a = color >> 24;
 		const uint32_t pre = (a << 24) | ((((color >> 16) & 255) * a / 255) << 16) | ((((color >> 8) & 255) * a / 255) << 8)
 		                   | ((color & 255) * a / 255);
-		const int order[6] = {0, 1, 2, 0, 2, 3};
-		m_vertices.resize(6);
-		for (int k = 0; k < 6; ++k)
+		m_vertices.resize(3 * (count - 2));
+		for (size_t k = 0; k < m_vertices.size(); ++k)
 		{
-			const Vertex &c = corners[order[k]];
+			const size_t t = k / 3, corner = k % 3 == 0 ? 0 : t + k % 3;
+			const Vertex &c = corners[corner];
 			GpuVertex &g = m_vertices[k];
 			g.x = c.x;
 			g.y = c.y;
@@ -272,15 +365,29 @@ public:
 	{
 		if (!TheDisplayStringManager || !TheFontLibrary || height < 1)
 			return;
-		// (R7.7) the interface's "Red Alert" is the game's Red Alert Extended (data\fonts)
-		const AsciiString face = font.compareNoCase("Red Alert") == 0 ? AsciiString("Red Alert Extended") : font;
+		// (R10.7) the language's fonts for the interface's (the locale stream's FontSubstitution: the Chinese data's
+		// Heiti for Red Alert, Lucida Sans...); (R7.7) else the interface's "Red Alert" is the game's Red Alert Extended
+		// (data\fonts)
+		float size = height;
+		Bool bold = FALSE;
+		AsciiString face = substituteFont(font, size, bold);
+		if (face.isEmpty())
+			face = font.compareNoCase("Red Alert") == 0 ? AsciiString("Red Alert Extended") : font;
+		{
+			static std::map<std::string, int> logged;
+			char sizes[48];
+			snprintf(sizes, sizeof(sizes), " (%g -> %g)", height, size);
+			const std::string pair = std::string(font.str()) + " -> " + face.str() + sizes;
+			if (logged.size() < 64 && ++logged[pair] == 1)
+				fprintf(stderr, "[ra3apt] text font %s\n", pair.c_str());
+		}
 		// (GDI fonts: pixels = points * 96 / 72)
-		int points = static_cast<int>(height * 0.75f + 0.5f);
+		int points = static_cast<int>(size * 0.75f + 0.5f);
 		if (points < 1)
 			points = 1;
 		const int wrapWidth = wrap ? static_cast<int>(x1 - x0) : 0;
-		char key[96];
-		snprintf(key, sizeof(key), "%s|%d|%d|", face.str(), points, wrapWidth);
+		char key[128];
+		snprintf(key, sizeof(key), "%s|%d|%d|%d|", face.str(), points, bold ? 1 : 0, wrapWidth);
 		AsciiString a;
 		a.translate(text);
 		const std::string k = std::string(key) + a.str();
@@ -291,7 +398,7 @@ public:
 			t.string = TheDisplayStringManager->newDisplayString();
 			if (!t.string)
 				return;
-			t.string->setFont(TheFontLibrary->getFont(face, points, FALSE));
+			t.string->setFont(TheFontLibrary->getFont(face, points, bold));
 			if (wrapWidth > 0)
 				t.string->setWordWrap(wrapWidth);
 			t.string->setText(text);
@@ -299,12 +406,11 @@ public:
 		}
 		it->second.used = m_frame;
 		DisplayString *s = it->second.string;
-		// (Flash's text fields keep 2 pixels of their font's 12 free around the text)
-		const float gutter = height / 6.0f;
-		float x = x0 + gutter;
+		// (R10.7: the rectangle is inside the field's gutter already)
+		float x = x0;
 		const float textWidth = static_cast<float>(s->getWidth());
 		if (align == 1)
-			x = x1 - gutter - textWidth;
+			x = x1 - textWidth;
 		else if (align == 2)
 			x = (x0 + x1 - textWidth) * 0.5f;
 		// (outlined and drop-shadowed text: a black shadow a pixel down and right)
@@ -319,7 +425,7 @@ public:
 			clip.hi.x = clip.hi.y = 100000;
 		}
 		s->setClipRegion(&clip);
-		s->draw(static_cast<Int>(floorf(x + 0.5f)), static_cast<Int>(floorf(y0 + gutter + 0.5f)), color, shadow);
+		s->draw(static_cast<Int>(floorf(x + 0.5f)), static_cast<Int>(floorf(y0 + 0.5f)), color, shadow);
 	}
 
 	virtual void surface(const std::string &name, float x0, float y0, float x1, float y1) override
@@ -490,8 +596,23 @@ void registerFonts()
 			fonts.push_back(it->str());
 	}
 	else
+	{
 		fonts = {"data\\fonts\\red alert extended.ttf", "data\\fonts\\lsans.ttf", "data\\fonts\\lsansd.ttf",
 		         "data\\fonts\\l_10646.ttf", "data\\fonts\\cour.ttf", "data\\fonts\\courbd.ttf"};
+		// (R10.7) and the language's (the Chinese data's AR Heiti: data\fonts\bhei00m.ttf, bhei01b.ttf)
+		FilenameList list;
+		TheFileSystem->getFileListInDirectory("data\\fonts\\", "*.ttf", list, FALSE);
+		for (FilenameList::const_iterator it = list.begin(); it != list.end(); ++it)
+		{
+			AsciiString lower = *it;
+			lower.toLower();
+			bool known = false;
+			for (const std::string &f : fonts)
+				known = known || lower.endsWith(f.c_str() + strlen("data\\fonts\\"));
+			if (!known)
+				fonts.push_back(it->str());
+		}
+	}
 	int added = 0;
 	for (const std::string &name : fonts)
 	{

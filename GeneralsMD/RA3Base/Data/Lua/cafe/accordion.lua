@@ -4,7 +4,8 @@
 -- The movies, and what their component classes did (done here):
 --   std_AccordionMenuSymbol           empty: a std_MouseAccordionButtonSymbol attached for each heading, at depth 100 +
 --                                     its index, stacked down (each as high as it shows: its heading, its items when
---                                     open).
+--                                     open; a heading or an item is as high as Flash's _height of its clip: what it
+--                                     draws, its shadow under it, not its invisible hitRegion).
 --   menuButtonContentClipSymbol       the heading, attached into it at depth 100: "_highlight" / "_unhighlight" (the
 --                                     mouse over it while closed), "_open" / "_close" (its bar slides, its arrow
 --                                     turns); its text twice: text_underMC.labelTF (orange, 0xFF8300) with
@@ -39,8 +40,9 @@ local function setText(field, text)
   end
 end
 
+-- (R10.7) Flash's _height: what it shows (buttons, the hit regions, add nothing)
 local function lineHeight(obj)
-  local x0, y0, x1, y1 = obj:localBounds()
+  local x0, y0, x1, y1 = obj:localBounds(true)
   return x0 and (y1 - y0) or 0
 end
 
@@ -144,7 +146,7 @@ local function newHeading(menu, i, def)
   setText(cat.head:find("menuItemName.labelTF"), label)
   labelColor(cat, false)
   cat.head:gotoAndStop("_unhighlight")
-  cat.height = lineHeight(cat.head:child("hitRegion") or cat.head)
+  cat.height = lineHeight(cat.head)
   local headX = cat.head.x
   local y = cat.height
   for k, itemDef in ipairs(def.items or {}) do
@@ -161,7 +163,7 @@ local function newHeading(menu, i, def)
       if mc then
         mc:gotoAndStop(it.enabled and "_unhighlight" or "_disable")
       end
-      it.height = lineHeight(it.clip:find("menuItemMC.hitRegion") or it.clip)
+      it.height = lineHeight(it.clip)
       y = y + it.height
       it.clip.visible = false
       it.clip:gotoAndStop("_hide")

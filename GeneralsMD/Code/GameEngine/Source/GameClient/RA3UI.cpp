@@ -704,7 +704,7 @@ int mLocalBounds(lua_State *L)
 {
 	RA3AptObject *o = objectAt(L, 1);
 	float x0, y0, x1, y1;
-	if (!playerOf(L).localBounds(*o, x0, y0, x1, y1))
+	if (!playerOf(L).localBounds(*o, x0, y0, x1, y1, lua_toboolean(L, 2) != 0))
 	{
 		lua_pushnil(L);
 		return 1;

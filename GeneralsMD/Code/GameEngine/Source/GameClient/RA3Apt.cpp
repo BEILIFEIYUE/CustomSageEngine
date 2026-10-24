@@ -29,6 +29,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 using namespace Sage::Apt;
 
@@ -78,6 +79,21 @@ bool invert(const Matrix &m, Matrix &out)
 }
 
 const float FIELD_OF_VIEW = 55.0f;	// (R7.7) degrees across the stage: the perspective of clips placed in 3D
+
+/// (R10.7) a placement's colour: EA's records keep Flash's colour transform as a multiply (ARGB) and, in the next
+/// field, an add (ARGB, its alpha 0: Flash's tint and brightness, e.g. the slider's ticks: multiply 0, add 0x65; a tint:
+/// multiply 0x65, add 0.6 of the colour). Red Alert 3 draws the pictures times the two summed (its screenshots: the
+/// ticks at 0.4 of their pictures, not grey), so here too
+uint32_t placeColor(const FrameItem &it)
+{
+	uint32_t out = 0;
+	for (int shift = 0; shift < 32; shift += 8)
+	{
+		const uint32_t v = ((it.color >> shift) & 0xff) + ((it.unknown >> shift) & 0xff);
+		out |= (v > 0xff ? 0xffu : v) << shift;
+	}
+	return out;
+}
 
 /// ARGB times ARGB
 uint32_t multiply(uint32_t a, uint32_t b)
@@ -369,7 +385,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			if ((it.flags & PLACE_MATRIX) && !o.scripted)
 				o.matrix = it.matrix;
 			if ((it.flags & PLACE_COLOR) && !o.scripted)
-				o.color = it.color;
+				o.color = placeColor(it);
 			if (it.flags & PLACE_RATIO)
 				o.ratio = it.ratio;
 			if (it.flags & PLACE_NAME)
@@ -394,7 +410,7 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 		if (it.flags & PLACE_MATRIX)
 			o.matrix = it.matrix;
 		if (it.flags & PLACE_COLOR)
-			o.color = it.color;
+			o.color = placeColor(it);
 		if (it.flags & PLACE_RATIO)
 			o.ratio = it.ratio;
 		if (it.flags & PLACE_NAME)
@@ -1174,11 +1190,30 @@ bool RA3AptPlayer::drawIn3D(RA3AptCanvas &canvas, const RA3AptObject &o, const M
 	if (!any || x1 <= x0 || y1 <= y0 || (color >> 24) == 0)
 		return true;
 	const Projective p = projection(o, m);
-	RA3AptCanvas::Vertex corners[4];
+	// (R10.7) the part in front of the view: the rectangle cut where its perspective (W, linear in x and y) comes near
+	// the view (the main menu's floor, laid flat, reaches out behind it; that part was not drawn, and with it the floor)
+	const double closest = 0.05;
 	const float xs[4] = {x0, x1, x1, x0}, ys[4] = {y0, y0, y1, y1};
+	std::vector<std::pair<float, float>> cut;
 	for (int k = 0; k < 4; ++k)
-		if (!p.apply(xs[k], ys[k], corners[k].x, corners[k].y, &corners[k].w))
-			return true;	// (partly behind the view: not drawn)
+	{
+		const int n = (k + 1) % 4;
+		const double wa = p.h[6] * xs[k] + p.h[7] * ys[k] + p.h[8] - closest;
+		const double wb = p.h[6] * xs[n] + p.h[7] * ys[n] + p.h[8] - closest;
+		if (wa >= 0)
+			cut.push_back(std::make_pair(xs[k], ys[k]));
+		if ((wa >= 0) != (wb >= 0))
+		{
+			const double t = wa / (wa - wb);
+			cut.push_back(std::make_pair(static_cast<float>(xs[k] + (xs[n] - xs[k]) * t), static_cast<float>(ys[k] + (ys[n] - ys[k]) * t)));
+		}
+	}
+	if (cut.size() < 3)
+		return true;	// (all behind the view)
+	std::vector<RA3AptCanvas::Vertex> corners(cut.size());
+	for (size_t k = 0; k < cut.size(); ++k)
+		if (!p.apply(cut[k].first, cut[k].second, corners[k].x, corners[k].y, &corners[k].w))
+			return true;
 	// drawn flat into a picture of the window's size, at about its scale in the window
 	float scale = scaleOf(m) * scaleOf(o.matrix);
 	const float room = static_cast<float>(m_width < m_height ? m_width : m_height) > 4 ? 2.0f : 0.0f;
@@ -1201,12 +1236,12 @@ bool RA3AptPlayer::drawIn3D(RA3AptCanvas &canvas, const RA3AptObject &o, const M
 	++m_layers;
 	drawObject(canvas, o, flat, 0xffffffff);
 	--m_layers;
-	for (int k = 0; k < 4; ++k)
+	for (size_t k = 0; k < cut.size(); ++k)
 	{
-		transform(flat, xs[k], ys[k], corners[k].u, corners[k].v);
+		transform(flat, cut[k].first, cut[k].second, corners[k].u, corners[k].v);
 		corners[k].color = color;
 	}
-	canvas.endLayer(corners, color);
+	canvas.endLayer(corners.data(), corners.size(), color);
 	return true;
 }
 
@@ -1390,7 +1425,7 @@ bool RA3AptPlayer::bounds(const RA3AptObject &o, float &x0, float &y0, float &x1
 }
 
 //-------------------------------------------------------------------------------------------------
-bool RA3AptPlayer::localBounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1)
+bool RA3AptPlayer::localBounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1, bool shown)
 {
 	bool any = false;
 	x0 = y0 = x1 = y1 = 0;
@@ -1407,7 +1442,9 @@ bool RA3AptPlayer::localBounds(const RA3AptObject &o, float &x0, float &y0, floa
 		}
 		return any;
 	}
-	extent(o.screen, o.character, o.clip.get(), o.matrix, x0, y0, x1, y1, any, 0);
+	m_shownExtent = shown;
+	extent(o.screen, o.character, o.clip.get(), o.matrix, x0, y0, x1, y1, any, 0, &o);
+	m_shownExtent = false;
 	return any;
 }
 
@@ -1598,12 +1635,28 @@ bool RA3AptPlayer::contains(const Screen *screen, uint32_t character, const RA3A
 
 //-------------------------------------------------------------------------------------------------
 void RA3AptPlayer::extent(const Screen *screen, uint32_t character, const RA3AptClip *clip, const Matrix &m, float &x0,
-                          float &y0, float &x1, float &y1, bool &any, int nesting)
+                          float &y0, float &x1, float &y1, bool &any, int nesting, const RA3AptObject *object)
 {
 	if (!screen || character >= screen->movie.characters.size() || nesting > MAX_NESTING)
 		return;
 	const Character &ch = screen->movie.characters[character];
 	float px, py;
+	if (ch.type == CHARACTER_BUTTON && m_shownExtent)
+	{
+		// (R10.7) as Flash: what the button shows now (its hit area is not drawn)
+		const uint32_t states = object ? object->buttonStates : BUTTON_UP;
+		for (size_t k = 0; k < ch.records.size(); ++k)
+		{
+			const ButtonRecord &rec = ch.records[k];
+			const Screen *rs = nullptr;
+			uint32_t rc = 0;
+			if (!(rec.states & states) || !resolve(screen, rec.character, rs, rc))
+				continue;
+			const RA3AptClip *recordClip = object && k < object->recordClips.size() ? object->recordClips[k].get() : nullptr;
+			extent(rs, rc, recordClip, compose(m, rec.matrix), x0, y0, x1, y1, any, nesting + 1);
+		}
+		return;
+	}
 	switch (ch.type)
 	{
 		case CHARACTER_SHAPE:
@@ -1627,7 +1680,7 @@ void RA3AptPlayer::extent(const Screen *screen, uint32_t character, const RA3Apt
 				for (const auto &kv : clip->objects())
 					if (kv.second.visible && !hidden(kv.second) && kv.second.clipDepth <= 0)
 						extent(kv.second.screen, kv.second.character, kv.second.clip.get(), compose(m, kv.second.matrix), x0,
-						       y0, x1, y1, any, nesting + 1);
+						       y0, x1, y1, any, nesting + 1, &kv.second);
 			break;
 		default:
 			break;
@@ -2160,8 +2213,13 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 				         a.str(), font.str(), static_cast<double>(height), c, static_cast<double>(x0), static_cast<double>(y0),
 				         static_cast<double>(x1), static_cast<double>(y1), ch.align);
 			}
+			// (R10.7) inside Flash's gutter: 2 units of the field's all round (the window's pixels: times its scale)
+			float gutter = 2.0f * scaleOf(m);
+			if (x1 - x0 <= 2 * gutter || y1 - y0 <= 2 * gutter)
+				gutter = 0;
 			if ((c >> 24) != 0)
-				canvas.text(text, font, height, c, x0, y0, x1, y1, ch.align, ch.wordWrap || ch.multiline, style);
+				canvas.text(text, font, height, c, x0 + gutter, y0 + gutter, x1 - gutter, y1 - gutter, ch.align,
+				            ch.wordWrap || ch.multiline, style);
 			break;
 		}
 		default:

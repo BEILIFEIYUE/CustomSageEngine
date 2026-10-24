@@ -25,7 +25,8 @@
 --   screen's exports or imports, or "<screen>:<export>")  obj:remove() (only what attach made)  obj:hitTest(x, y)
 --   obj:bounds() -> x0, y0, x1, y1 (window pixels)  obj:loadMovie(screen) -> obj (R7.6: that screen's movie in
 --   place of what is in it, as the HUD fills its stages)
---   obj:localBounds() -> x0, y0, x1, y1 (R7.7: in its parent's coordinates, Flash's _x .. _height)
+--   obj:localBounds([shown]) -> x0, y0, x1, y1 (R7.7: in its parent's coordinates, Flash's _x .. _height; buttons
+--     count with their hit area, R10.7: shown, as Flash itself, with what they show)
 --   obj:duplicate(instanceName [, depth]) -> object (R7.7: a copy of it on the same display list, Flash's
 --   duplicateMovieClip: its place, colour, image, text; its timeline from the start; removed as attach's are)
 --   obj:drawLine({ x, y, x, y, ... }, color [, width]) (R7.7: a line through the points, in its own coordinates, drawn

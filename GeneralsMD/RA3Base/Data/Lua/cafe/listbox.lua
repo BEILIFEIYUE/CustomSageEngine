@@ -38,9 +38,15 @@ listbox.TEXT = "std_mouseListboxEntryTextElementSymbol"
 listbox.COLOR = "std_mouseListboxEntryColorSwatchElementSymbol"
 listbox.IMAGE = "std_mouseListboxEntryRenderImageElementSymbol"
 
-local TEXT_COLOR, TEXT_SELECTED, TEXT_DISABLED = 0xFF8300, 0xFFFFFF, 0xB6B6B6
+-- (R10.7) a disabled list or drop-down menu keeps its colours: std_config's listbox_textColor_disable (0xB6B6B6) is
+-- set, but nothing in the original uses it (a disabled menu only greys its button)
+local TEXT_COLOR, TEXT_SELECTED = 0xFF8300, 0xFFFFFF
 local TEXT_FONT, TEXT_HEIGHT = "Lucida Sans", 16
-local RANDOM_COLOR = 0x5A5A5A
+-- (R10.7) a random colour: the game's question mark (Red Alert 3's ColorSwatch custom render draws colour index -1 so,
+-- the same picture as a random faction's), as high as the swatch and as wide as the picture is (the flags' pictures:
+-- twice as wide as high), about the swatch's middle
+local RANDOM_IMAGE, RANDOM_ASPECT = "GameSetup_flag_Random", 2
+local swatchPlaces = {}	-- swatch's id -> its own x, scale and width
 local ENTRY_DEPTH, ELEMENT_DEPTH = 500, 500
 
 local function sizeTo(obj, width, height)
@@ -75,9 +81,7 @@ local function setElement(element, symbol, value, selected, enabled, fontSize)
       field.text = text and tostring(text) or " "
       field.font = TEXT_FONT
       field.fontHeight = fontSize or TEXT_HEIGHT
-      if enabled == false then
-        field.textColor = TEXT_DISABLED
-      elseif selected then
+      if selected then
         field.textColor = TEXT_SELECTED
       else
         field.textColor = color or TEXT_COLOR
@@ -87,12 +91,24 @@ local function setElement(element, symbol, value, selected, enabled, fontSize)
     local swatch = element:child("colorSwatchCustomRender")
     if swatch then
       local c = type(value) == "table" and value.color or value
+      local own = swatchPlaces[swatch.id]
+      if not own then
+        own = { x = swatch.x, scaleX = swatch.scaleX }
+        local x0, _, x1 = swatch:localBounds()
+        own.width = x0 and (x1 - x0) or 0
+        swatchPlaces[swatch.id] = own
+      end
+      swatch.x, swatch.scaleX = own.x, own.scaleX
       if c == nil then
         swatch.image = nil
         swatch.visible = false
       else
         swatch.visible = true
-        swatch.image = string.format("color:%06x", c == "random" and RANDOM_COLOR or c)
+        swatch.image = c == "random" and RANDOM_IMAGE or string.format("color:%06x", c)
+        if c == "random" and own.width > 0 then
+          swatch.scaleX = own.scaleX * RANDOM_ASPECT
+          swatch.x = own.x - own.width * (RANDOM_ASPECT - 1) / 2
+        end
       end
     end
   elseif symbol == listbox.IMAGE then

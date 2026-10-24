@@ -10,6 +10,7 @@
 -- name; shell.has(name) -> whether it can be gone to; shell.busy() -> whether a transition is going on.
 -- shell.title(screen): the screen's title bar (ScreenTitleBarSymbol) shows the title its construct event names (m_title,
 -- a string key), outlined, and its shadow.
+-- (R10.7) Over the screens shown (not the load screen) the ComLink's button, as Red Alert 3's (shell/comlink.lua).
 
 local ui = require("ui")
 
@@ -26,12 +27,23 @@ local SCREENS = {
   lansetup = { screen = "fem_m_langamesetup", module = "shell.lansetup" },
 }
 local FADE_STEP, FADE_EVERY = 0.25, 30
+-- (R10.7) over the front end's screens (not the load screen): the ComLink's button (shell/comlink.lua)
+local OVERLAY = { screen = "feg_m_comlink", module = "shell.comlink", hiddenOn = { loading = true } }
 
 local s = { current = nil, args = nil, transition = nil }
 
 function shell.has(name)
   local def = SCREENS[name]
   return def ~= nil and apt.hasScript((def.module:gsub("%.", "/")))
+end
+
+local function overlay(on)
+  if on and apt.hasScript((OVERLAY.module:gsub("%.", "/"))) then
+    -- (shown again: above the screen just shown)
+    ui.show(OVERLAY.screen, nil, require(OVERLAY.module))
+  elseif ui.screen(OVERLAY.screen) then
+    ui.hide(OVERLAY.screen)
+  end
 end
 
 local function show(name, args)
@@ -43,6 +55,7 @@ local function show(name, args)
     return nil
   end
   s.current, s.args = name, args
+  overlay(not OVERLAY.hiddenOn[name])
   return screen
 end
 
@@ -87,6 +100,7 @@ function shell.stop()
     s.transition = nil
   end
   hideCurrent()
+  overlay(false)
 end
 
 function shell.go(name, args)

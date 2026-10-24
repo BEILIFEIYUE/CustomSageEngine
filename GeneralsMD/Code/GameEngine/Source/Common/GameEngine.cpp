@@ -514,6 +514,13 @@ void GameEngine::init()
 		if (TheGlobalData->m_ra3GameDir.isNotEmpty() || TheGlobalData->m_ra3ModSkuDef.isNotEmpty())
 		{
 			// Red Alert 3 data: mount the archives and load the asset streams (nothing uses them yet)
+			// (R10.7) in the language the game's launcher chose, when the command line names none (-ra3lang)
+			if (TheGlobalData->m_ra3Language.isEmpty() && TheGlobalData->m_ra3GameDir.isNotEmpty())
+			{
+				TheWritableGlobalData->m_ra3Language = SageAssetManager::installedLanguage(TheGlobalData->m_ra3GameDir);
+				if (TheGlobalData->m_ra3Language.isNotEmpty())
+					fprintf(stderr, "[sage] language %s (the game's own setting)\n", TheGlobalData->m_ra3Language.str());
+			}
 			TheSageAssetManager = new SageAssetManager;
 			TheSageAssetManager->load(TheGlobalData->m_ra3GameDir, TheGlobalData->m_ra3ModSkuDef, TheGlobalData->m_ra3Language);
 		}

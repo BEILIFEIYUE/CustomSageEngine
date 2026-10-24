@@ -58,17 +58,32 @@ struct AntiAliasing
 	const char *label;		// a string key or a text
 };
 const AntiAliasing ANTI_ALIASING[] = {
-	{"0", "APT:OFF"}, {"FXAA", "FXAA"}, {"SMAA", "SMAA"}, {"TAA", "TAA"},
-	{"2", "MSAA 2x"}, {"4", "MSAA 4x"}, {"8", "MSAA 8x"},
+	{"0", "APT:ADVANCEDOPTION_ANTIALIASINGLOD_0"}, {"FXAA", "FXAA"}, {"SMAA", "SMAA"}, {"TAA", "TAA"},
+	{"2", "APT:ADVANCEDOPTION_ANTIALIASINGLOD_2X"}, {"4", "APT:ADVANCEDOPTION_ANTIALIASINGLOD_4X"},
+	{"8", "APT:ADVANCEDOPTION_ANTIALIASINGLOD_8X"},
 };
 
-// the levels of the details (their entries' labels)
-const char *const LOW_HIGH[] = {"APT:LOW", "APT:HIGH"};
-const char *const LOW_MEDIUM_HIGH[] = {"APT:LOW", "APT:MEDIUM", "APT:HIGH"};
-const char *const SHADOWS[] = {"APT:OFF", "APT:LOW", "APT:HIGH"};
+// the levels of the details (their entries' labels). (R10.7) Red Alert 3's own words for each setting's levels
+// (APT:ADVANCEDOPTION_<setting>LOD_<level>, the preset's APT:MASTEROPTION_<level>): the engine's top level of a detail
+// is the one this engine draws Red Alert 3 at (its effects' high quality techniques), so it is shown as Red Alert 3's
+// top one (Ultra High; textures and models: High, as Red Alert 3's Ultra High preset has them)
+const char *const TERRAIN[] = {"APT:ADVANCEDOPTION_TERRAINLOD_LOW", "APT:ADVANCEDOPTION_TERRAINLOD_MEDIUM",
+                               "APT:ADVANCEDOPTION_TERRAINLOD_ULTRAHIGH"};
+const char *const WATER[] = {"APT:ADVANCEDOPTION_WATERLOD_LOW", "APT:ADVANCEDOPTION_WATERLOD_ULTRAHIGH"};
+const char *const MODEL[] = {"APT:ADVANCEDOPTION_MODELLOD_LOW", "APT:ADVANCEDOPTION_MODELLOD_MEDIUM",
+                             "APT:ADVANCEDOPTION_MODELLOD_HIGH"};
+const char *const TEXTURE[] = {"APT:ADVANCEDOPTION_TEXTUREQUALITYLOD_LOW", "APT:ADVANCEDOPTION_TEXTUREQUALITYLOD_MEDIUM",
+                               "APT:ADVANCEDOPTION_TEXTUREQUALITYLOD_HIGH"};
+const char *const SHADER[] = {"APT:ADVANCEDOPTION_SHADERLOD_LOW", "APT:ADVANCEDOPTION_SHADERLOD_ULTRAHIGH"};
+const char *const EFFECTS[] = {"APT:ADVANCEDOPTION_EFFECTSLOD_LOW", "APT:ADVANCEDOPTION_EFFECTSLOD_MEDIUM",
+                               "APT:ADVANCEDOPTION_EFFECTSLOD_ULTRAHIGH"};
+const char *const SHADOWS[] = {"APT:ADVANCEDOPTION_SHADOWLOD_OFF", "APT:ADVANCEDOPTION_SHADOWLOD_MEDIUM",
+                               "APT:ADVANCEDOPTION_SHADOWLOD_ULTRAHIGH"};
+const char *const ANIMATION[] = {"APT:ADVANCEDOPTION_ANIMATIONLOD_LOW", "APT:ADVANCEDOPTION_ANIMATIONLOD_ULTRAHIGH"};
 const char *const OFF_ON[] = {"APT:OFF", "APT:ON"};
-// GFX_PRESET's entries: the static detail levels (StaticGameLODLevel's order)
-const char *const PRESETS[] = {"APT:LOW", "APT:MEDIUM", "APT:HIGH", "GUI:ULTRAHIGH", "GUI:CUSTOM"};
+// GFX_PRESET's entries: the static detail levels (StaticGameLODLevel's order; Very High: Red Alert 3's Ultra High)
+const char *const PRESETS[] = {"APT:MASTEROPTION_LOW", "APT:MASTEROPTION_MEDIUM", "APT:MASTEROPTION_HIGH",
+                               "APT:MASTEROPTION_ULTRAHIGH", "APT:MASTEROPTION_CUSTOM"};
 
 Setting *find(const std::string &id)
 {
@@ -275,7 +290,7 @@ void RA3Options::begin()
 		for (const Mode &m : g_modes)
 		{
 			char text[32];
-			snprintf(text, sizeof(text), "%dx%d", m.x, m.y);
+			snprintf(text, sizeof(text), "%d x %d", m.x, m.y);	// (R10.7: as Red Alert 3 writes it)
 			s.labels.push_back(text);
 			snprintf(text, sizeof(text), "%d %d", m.x, m.y);
 			s.values.push_back(text);
@@ -298,15 +313,15 @@ void RA3Options::begin()
 		}
 		s.value = s.saved = current;
 	}
-	addList("GFX_TERRAIN_DETAIL", "graphics", LOW_MEDIUM_HIGH, 3, 2).enabled = false;
-	addList("GFX_WATER_DETAIL", "graphics", LOW_HIGH, 2, g && g->m_showSoftWaterEdge ? 1 : 0);
-	addList("GFX_MODEL_DETAIL", "graphics", LOW_MEDIUM_HIGH, 3, 2).enabled = false;
-	addList("GFX_TEXTURE_QUALITY", "graphics", LOW_MEDIUM_HIGH, 3, 2 - (g ? g->m_textureReductionFactor : 0));
+	addList("GFX_TERRAIN_DETAIL", "graphics", TERRAIN, 3, 2).enabled = false;
+	addList("GFX_WATER_DETAIL", "graphics", WATER, 2, g && g->m_showSoftWaterEdge ? 1 : 0);
+	addList("GFX_MODEL_DETAIL", "graphics", MODEL, 3, 2).enabled = false;
+	addList("GFX_TEXTURE_QUALITY", "graphics", TEXTURE, 3, 2 - (g ? g->m_textureReductionFactor : 0));
 	addSlider("GFX_BRIGHTNESS_LEVEL", "graphics", percent(pref.getGammaValue()));
-	addList("GFX_SHADER_DETAIL", "graphics", LOW_HIGH, 2, g && g->m_useHeatEffects ? 1 : 0);
-	addList("GFX_VFX_DETAIL", "graphics", LOW_MEDIUM_HIGH, 3, vfxLevelOf(g ? g->m_maxParticleCount : 2500));
+	addList("GFX_SHADER_DETAIL", "graphics", SHADER, 2, g && g->m_useHeatEffects ? 1 : 0);
+	addList("GFX_VFX_DETAIL", "graphics", EFFECTS, 3, vfxLevelOf(g ? g->m_maxParticleCount : 2500));
 	addList("GFX_SHADOW_DETAIL", "graphics", SHADOWS, 3, g && g->m_useShadowVolumes ? 2 : (g && g->m_useShadowDecals ? 1 : 0));
-	addList("GFX_ANIMATION_DETAIL", "graphics", LOW_HIGH, 2, g && !g->m_useDrawModuleLOD ? 1 : 0);
+	addList("GFX_ANIMATION_DETAIL", "graphics", ANIMATION, 2, g && !g->m_useDrawModuleLOD ? 1 : 0);
 	addList("GFX_CONTROL_VSYNC", "graphics", OFF_ON, 2, yes(pref, "VSync", true) ? 1 : 0).afterRestart = true;
 
 	// --- audio

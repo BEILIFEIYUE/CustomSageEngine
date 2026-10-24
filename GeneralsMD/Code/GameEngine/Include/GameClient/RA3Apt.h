@@ -42,7 +42,8 @@
 //   (this._visible = false: Sage::Apt::hidesItself, the HUD's stages and sizers) starts hidden, as in Flash.
 // - (R7.7) A clip placed in 3D (xrotation, yrotation, z: APT's _xrotation, _yrotation, _z, set by scripts) is drawn flat
 //   into a layer of the window's size (RA3AptCanvas::beginLayer), which is then put in the window in perspective (the
-//   stage's 55 degrees across, seen from its middle); the mouse is taken back through the perspective into it. A clip in
+//   stage's 55 degrees across, seen from its middle; (R10.7) what of it lies behind the view cut off, as the main menu's
+//   floor laid flat towards the viewer); the mouse is taken back through the perspective into it. A clip in
 //   3D inside one is drawn flat in it. A placement's construct event gives its parameters (params: the components'
 //   m_label ...); a RenderImage clip's _imageMap is the game's image it shows. Scripts copy objects (duplicate: Flash's
 //   duplicateMovieClip) and draw lines over them (drawLine: the statistics' graph).
@@ -97,8 +98,8 @@ public:
 	/// a mask's triangles: push draws them into the stencil one level up (what is drawn after is drawn only inside
 	/// them, and inside the masks below), pop takes them out again
 	virtual void mask(const Vertex *vertices, size_t count, bool push) = 0;
-	/// a text field's text in a rectangle of the window: font and height (in window pixels), ARGB, alignment (0 left,
-	/// 1 right, 2 centre), word wrap, style (1: outlined or with a drop shadow)
+	/// a text field's text in a rectangle of the window (R10.7: inside the field's gutter): font and height (in window
+	/// pixels), ARGB, alignment (0 left, 1 right, 2 centre), word wrap, style (1: outlined or with a drop shadow)
 	virtual void text(const UnicodeString &text, const AsciiString &font, float height, uint32_t color, float x0, float y0,
 	                  float x1, float y1, unsigned align, bool wrap, unsigned style) = 0;
 	/// (R7.6) what the game draws itself (a rendering surface: "radar") in a rectangle of the window
@@ -112,9 +113,10 @@ public:
 	/// (R7.7) what is drawn until endLayer goes into a picture of the window's size instead (a clip placed in 3D: drawn
 	/// flat, then put in the window in perspective); false if the device cannot (it is then drawn as it is)
 	virtual bool beginLayer() { return false; }
-	/// the picture drawn since beginLayer, put in the window as a quadrilateral: its corners (top left, top right,
-	/// bottom right, bottom left; u, v: the picture's pixels; w: their perspective), its colour multiplier (ARGB)
-	virtual void endLayer(const Vertex corners[4], uint32_t color) {}
+	/// the picture drawn since beginLayer, put in the window as a convex polygon: its corners in order (a quadrilateral:
+	/// top left, top right, bottom right, bottom left; (R10.7) fewer or more where the view cuts it; u, v: the picture's
+	/// pixels; w: their perspective), its colour multiplier (ARGB)
+	virtual void endLayer(const Vertex *corners, size_t count, uint32_t color) {}
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -338,8 +340,9 @@ public:
 	/// the rectangle (window pixels) around what an object draws; false if it draws nothing
 	bool bounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1);
 	/// (R7.7) the rectangle around what an object draws in its parent's coordinates (Flash's _x .. _height: laying
-	/// things out); false if it draws nothing
-	bool localBounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1);
+	/// things out); false if it draws nothing. Buttons count with their hit area; (R10.7) shown: as Flash's own _height,
+	/// buttons count with the records they show (an invisible button, only its hit area, adds nothing)
+	bool localBounds(const RA3AptObject &o, float &x0, float &y0, float &x1, float &y1, bool shown = false);
 	/// whether a point of the window is inside what an object draws
 	bool hitTest(const RA3AptObject &o, float x, float y);
 	/// a script changes what it listens to
@@ -464,9 +467,10 @@ private:
 	bool contains(const Sage::Apt::Screen *screen, uint32_t character, const RA3AptClip *clip, const RA3AptObject *object,
 	              const Sage::Apt::Matrix &m, float x, float y, int nesting);
 	bool clipContains(const RA3AptClip &clip, const Sage::Apt::Matrix &m, float x, float y, int nesting);
-	/// the corners of what a character draws, into the rectangle
+	/// the corners of what a character draws, into the rectangle (object: the one placed, for a button's records)
 	void extent(const Sage::Apt::Screen *screen, uint32_t character, const RA3AptClip *clip, const Sage::Apt::Matrix &m,
-	            float &x0, float &y0, float &x1, float &y1, bool &any, int nesting);
+	            float &x0, float &y0, float &x1, float &y1, bool &any, int nesting, const RA3AptObject *object = nullptr);
+	bool m_shownExtent = false;	///< (R10.7) extent: buttons by the records they show, not their hit area
 	/// the mouse is over this target now (0: none)
 	void setHover(uint32_t target);
 	/// a button's records, or a movie clip's "_up" / "_over" / "_down" frames
