@@ -3618,7 +3618,8 @@ Bool Object::isUsingAirborneLocomotor() const
 void Object::getHealthBoxPosition(Coord3D& pos) const
 {
 	pos = *getPosition();
-	pos.z += getGeometryInfo().getMaxHeightAbovePosition() + 10;
+	// OpenCNC (R10.2): a Red Alert 3 object's over the highest of its shapes (the client's only)
+	pos.z += MAX(getGeometryInfo().getMaxHeightAbovePosition(), getTemplate()->getRA3HealthBoxHeight()) + 10;
 	pos.add(m_healthBoxOffset);
 
 	// this needs to get moved to the mobspawnerupdate
@@ -3682,6 +3683,13 @@ Bool Object::getHealthBoxDimensions(Real &healthBoxHeight, Real &healthBoxWidth)
 	Real size = MAX(20.0f, MIN(150.0f, (getGeometryInfo().getMajorRadius() + getGeometryInfo().getMinorRadius())) );
 	healthBoxHeight = 3.0f;
 	healthBoxWidth = MAX(20.0f, size * 2.0f);
+	// OpenCNC (R10.2): Red Alert 3's are a little shorter (a construction yard's, 60 by 60: 197 pixels) and taller (a
+	// pixel of black around two of colour)
+	if (TheGlobalData->m_ra3Only)
+	{
+		healthBoxHeight = 4.0f;
+		healthBoxWidth = MAX(20.0f, size * 1.64f);
+	}
 	return TRUE;
 
 #endif

@@ -374,7 +374,9 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			cam.valid = true;
 			cam.minHeight = f(4);
 			cam.maxHeight = f(8);
-			cam.pitch = f(12);
+			// (R10.2) Red Alert 3's DefaultPitchAngle (52.5) is the view's angle from straight down: the engine's pitch is
+			// from the ground (52.5 as the engine's looked nearly straight down; 37.5 gives Red Alert 3's own pictures)
+			cam.pitch = 90.0f - f(12);
 			cam.yaw = f(16);
 			cam.scrollAmountCutoff = f(28);
 			cam.adjustSpeed = f(36);
@@ -470,6 +472,10 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			{"PlaceBeacon", "PlaceMpBeacon"}, {"DisguiseAsVehicle", "Disguise"}, {"Waypoint", "Waypoint"},
 			{"OutRange", "Invalid"}, {"StabAttackInvalid", "Invalid"}, {"PlaceChargeInvalid", "Invalid"},
 			{"Hack", "TargetAbility"}, {"ParticleUplinkCannon", "TargetAbility"},
+			// (R10.2) the command modes
+			{"SellAllies", "SellAllies"}, {"SellSoviet", "SellSoviet"}, {"SellJapan", "SellJapan"},
+			{"CantSellAllies", "CantSellAllies"}, {"CantSellSoviet", "CantSellSoviet"}, {"CantSellJapan", "CantSellJapan"},
+			{"CantRepair", "CantToggleRepair"},
 		};
 		auto file = [&db](const char *ra3, unsigned &directions) {
 			directions = 1;

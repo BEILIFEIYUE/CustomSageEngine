@@ -473,6 +473,7 @@ Mouse::Mouse()
 	m_dragTolerance = 0;
 	m_dragTolerance3D = 0;
 	m_dragToleranceMS = 0;
+	m_cursorOverride = INVALID_MOUSE_CURSOR;
 	//m_tooltipString.clear();	// redundant
 	m_displayTooltip = FALSE;
 	m_tooltipDisplayString = nullptr;
@@ -1322,6 +1323,13 @@ Int Mouse::getCursorIndex(const AsciiString& name)
 		"PlaceChargeInvalid",
 		"Hack",
 		"ParticleUplinkCannon",
+		"SellAllies",
+		"SellSoviet",
+		"SellJapan",
+		"CantSellAllies",
+		"CantSellSoviet",
+		"CantSellJapan",
+		"CantRepair",
 
 	};
 

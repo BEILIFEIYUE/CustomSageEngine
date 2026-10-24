@@ -2802,7 +2802,8 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 
 	// do this so health bar doesn't get too skinny or fat after scaling
 	//healthBoxHeight = max(3.0f, healthBoxHeight);
-	healthBoxHeight = 3.0f;
+	// OpenCNC (R10.2): Red Alert 3's are taller (getHealthBoxDimensions)
+	healthBoxHeight = TheGlobalData->m_ra3Only ? healthBoxHeight : 3.0f;
 
 	// figure out the final region for the health box
 	region.lo.x = screenCenter.x - healthBoxWidth * 0.45f;
@@ -3985,6 +3986,9 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 
 			color =        GameMakeColor( 255.0 * inColor.red, 255.0 * inColor.green, 255.0 * inColor.blue, 255);
 			outlineColor = GameMakeColor( 255.0 * outColor.red, 255.0 * outColor.green, 255.0 * outColor.blue, 255);
+			// OpenCNC (R10.2): Red Alert 3's has a black edge
+			if (TheGlobalData->m_ra3Only)
+				outlineColor = GameMakeColor( 0, 0, 0, 255 );
 
 
 		}

@@ -1,0 +1,269 @@
+-- hud/commandmodebar.lua -- OpenCNC (R10.2): the command mode bar of the in-game interface, TacticalHUDCommandModeBar,
+-- which hud/tactical.lua loads into upperSidebar.commandModeBar: the three buttons under the radar.
+--
+-- The movie, and what its scripts did (done here): each of "repairButton", "sellButton", "pauseButton" has three stages,
+-- "buttonStage" (the export "RA3CommandModeButtonClip": the button, at "_up", "_over", "_down", "_disabled"),
+-- "backgroundStage" (nothing) and "imageStage" (the export <image>Normal, or <image>Highlighted while its mode is on:
+-- RepairButton, SellButton, ObjectivesButton; at the same state label; the faction's frame inside). A click calls the
+-- game (OnClicked).
+-- Here: repair and sell are modes of the interface's (as Red Alert 3's): the mouse over the world shows the mode's
+-- cursor (the faction's sell cursor; "can't" over what cannot be sold or repaired), a left click on one's own building
+-- sells it or turns its repair on or off (game.sell, game.repair), the mode stays on; the right button, Esc or the
+-- button again end it. The third button (objectives) opens the pause menu, which shows the objectives in a skirmish.
+--
+-- commandmodebar.attach(stage, skin, faction, onObjectives); commandmodebar.update(); commandmodebar.detach();
+-- commandmodebar.mode() -> "sell", "repair" or nil; commandmodebar.setMode(mode); commandmodebar.key(name, down);
+-- commandmodebar.button(name) -> the button clip (tests).
+
+local ui = require("ui")
+
+local commandmodebar = {}
+
+local BUTTONS = {
+  { name = "repairButton", image = "RepairButton", mode = "repair" },
+  { name = "sellButton", image = "SellButton", mode = "sell" },
+  { name = "pauseButton", image = "ObjectivesButton" },
+}
+
+local s = nil
+
+local function state(b)
+  if not b.enabled then
+    return "_disabled"
+  end
+  if b.down and b.over then
+    return "_down"
+  end
+  if b.over then
+    return "_over"
+  end
+  return "_up"
+end
+
+-- the button's image for its state and whether its mode is on
+local function show(b)
+  local selected = b.def.mode ~= nil and s.mode == b.def.mode
+  local want = b.def.image .. (selected and "Highlighted" or "Normal")
+  if b.imageName ~= want then
+    if b.image and b.image.alive then
+      b.image:remove()
+    end
+    b.image = b.imageStage:attach(want, "clip")
+    b.imageName = want
+    if b.image and s.skin then
+      s.skin(b.image)
+    end
+  end
+  local label = state(b)
+  if b.label ~= label then
+    b.label = label
+    if b.hit then
+      b.hit:gotoAndStop(label)
+    end
+    if b.image then
+      b.image:gotoAndStop(label)
+      -- (the faction's frame inside the state's: the state label went back to its own frames)
+      if s.skin then
+        s.skin(b.image)
+      end
+      b.image:gotoAndStop(label)
+    end
+  end
+end
+
+local function showAll()
+  for _, b in ipairs(s.buttons) do
+    b.label = nil
+    show(b)
+  end
+end
+
+-- what the mode can be done to at a window point: the object, and whether it can
+local function target(x, y)
+  local at = game.pick(x, y)
+  local o = at.object and game.object(at.object)
+  if not o or o.owner ~= game.localPlayer() or not o.structure then
+    return o, false
+  end
+  if s.mode == "sell" then
+    return o, not o.underConstruction and not o.selling
+  end
+  return o, not o.selling and o.health < o.maxHealth
+end
+
+local CURSORS = {
+  sell = { Allies = "SellAllies", Soviet = "SellSoviet", Japan = "SellJapan" },
+  cantSell = { Allies = "CantSellAllies", Soviet = "CantSellSoviet", Japan = "CantSellJapan" },
+}
+
+local function cursorAt(x, y)
+  local _, can = target(x, y)
+  if s.mode == "sell" then
+    ui.cursor((can and CURSORS.sell or CURSORS.cantSell)[s.faction] or "SellAllies")
+  else
+    ui.cursor(can and "DoRepair" or "CantRepair")
+  end
+end
+
+local function input(event, x, y)
+  if not s or not s.mode then
+    return false
+  end
+  if event == "move" then
+    cursorAt(x, y)
+    return false
+  elseif event == "press" or event == "rightPress" then
+    return true
+  elseif event == "rightRelease" then
+    commandmodebar.setMode(nil)
+    return true
+  elseif event == "release" then
+    local o, can = target(x, y)
+    if o and can then
+      if s.mode == "sell" then
+        game.sell(o.id)
+      else
+        game.repair(o.id)
+      end
+    else
+      ui.sound("GuiDisabledCommandButtonClick")
+    end
+    cursorAt(x, y)
+    return true
+  end
+  return false
+end
+
+local function lost()
+  if s then
+    s.mode = nil
+    ui.cursor(nil)
+    showAll()
+  end
+end
+
+function commandmodebar.setMode(mode)
+  if not s then
+    return
+  end
+  if mode == s.mode then
+    return
+  end
+  if mode then
+    s.mode = mode
+    ui.capture(input, lost)
+    local x, y = ui.mouse()
+    cursorAt(x, y)
+  else
+    s.mode = nil
+    ui.capture(nil)
+    ui.cursor(nil)
+  end
+  showAll()
+end
+
+function commandmodebar.mode()
+  return s and s.mode
+end
+
+function commandmodebar.attach(stage, skin, faction, onObjectives)
+  commandmodebar.detach()
+  if not stage then
+    return false
+  end
+  s = { stage = stage, skin = skin, faction = faction or "Allies", buttons = {}, onObjectives = onObjectives }
+  for _, def in ipairs(BUTTONS) do
+    local clip = stage:child(def.name)
+    local buttonStage = clip and clip:child("buttonStage")
+    local imageStage = clip and clip:child("imageStage")
+    if buttonStage and imageStage then
+      local b = { def = def, clip = clip, imageStage = imageStage, enabled = true }
+      b.hit = buttonStage:attach("RA3CommandModeButtonClip", "clip")
+      local listen = b.hit or clip
+      listen:on("enter", function()
+        b.over = true
+        show(b)
+      end)
+      listen:on("leave", function()
+        b.over = false
+        show(b)
+      end)
+      listen:on("press", function()
+        b.down = true
+        show(b)
+      end)
+      listen:on("releaseOutside", function()
+        b.down = false
+        show(b)
+      end)
+      listen:on("click", function()
+        b.down = false
+        show(b)
+        if not b.enabled then
+          return
+        end
+        ui.sound("GuiFixedButtonClick")
+        if def.mode then
+          commandmodebar.setMode(s.mode ~= def.mode and def.mode or nil)
+        elseif s.onObjectives then
+          commandmodebar.setMode(nil)
+          s.onObjectives()
+        end
+      end)
+      s.buttons[#s.buttons + 1] = b
+      show(b)
+    end
+  end
+  return true
+end
+
+function commandmodebar.update()
+  if not s or not s.stage.alive then
+    return
+  end
+  -- (an observer or a replay gives no orders)
+  local p = game.player()
+  local enabled = p ~= nil and not p.observer and not game.replay()
+  for _, b in ipairs(s.buttons) do
+    local want = enabled or b.def.mode == nil
+    if b.enabled ~= want then
+      b.enabled = want
+      show(b)
+    end
+  end
+  if not enabled and s.mode then
+    commandmodebar.setMode(nil)
+  end
+end
+
+function commandmodebar.key(name, down)
+  if s and s.mode and name == "ESC" then
+    if down then
+      commandmodebar.setMode(nil)
+    end
+    return true
+  end
+  return false
+end
+
+function commandmodebar.button(name)
+  if not s then
+    return nil
+  end
+  for _, b in ipairs(s.buttons) do
+    if b.def.name == name then
+      return b.hit or b.clip
+    end
+  end
+  return nil
+end
+
+function commandmodebar.detach()
+  if s and s.mode then
+    ui.capture(nil)
+    ui.cursor(nil)
+  end
+  s = nil
+end
+
+return commandmodebar

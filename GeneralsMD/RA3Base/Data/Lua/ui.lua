@@ -55,6 +55,8 @@
 --   ui.cancel(id) stops it
 -- Strings and sounds: ui.string("$Key" or "Category:Key") -> text or nil    ui.sound(name) -> whether it played
 -- ui.quit(): the game ends (as the main menu's quit button does)
+-- ui.cursor(name or nil) (R10.2): that cursor of the game's ("SellAllies", "CantSellSoviet", "DoRepair", "CantRepair",
+--   ...: the Mouse INI's names) instead of the one the game picks, for a mode of the interface's own; nil: the game's
 -- Input (the game's, or a script's own clicks): ui.input.move(x, y)  ui.input.press()  ui.input.release()
 --   ui.input.click(x, y)  ui.input.rightPress()  ui.input.rightRelease()  ui.input.rightClick(x, y) (R7.6)
 --   ui.input.wheel(notches)  ui.input.key(name, down [, repeated [, shift [, caps]]]) -> whether the interface took it
@@ -481,6 +483,10 @@ end
 
 function ui.quit()
 	apt.quit()
+end
+
+function ui.cursor(name)
+	return apt.cursor(name)
 end
 
 return ui

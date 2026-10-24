@@ -5480,6 +5480,15 @@ std::string Importer::object(const Asset &go)
 			s += "  GeometryMinorRadius = " + num(sh.getFloat("MinorRadius", 10)) + "\n";
 			s += "  GeometryHeight = " + num(sh.getFloat("Height", 10)) + "\n";
 			s += std::string("  GeometryIsSmall = ") + (geo.getBool("IsSmall") ? "Yes" : "No") + "\n";
+			// (R10.2) the health bar over the highest of the shapes (the engine's geometry is the first one only)
+			float top = 0;
+			for (const TokenObject &other : shapes)
+			{
+				const TokenObject offset = other.object("Offset");
+				top = std::max(top, other.getFloat("Height", 0) + (offset.valid() ? offset.getFloat("z", 0) : 0.0f));
+			}
+			if (top > sh.getFloat("Height", 10) + 1)
+				s += "  RA3HealthBoxHeight = " + num(top) + "\n";
 		}
 	}
 	// (R5.12) their sounds

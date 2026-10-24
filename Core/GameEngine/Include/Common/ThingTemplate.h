@@ -645,6 +645,9 @@ public:
 	const AsciiString &getRA3QueueType() const { return m_ra3QueueType; }
 	const AsciiString &getRA3ButtonImage() const { return m_ra3ButtonImage; }
 	const AsciiString &getRA3Portrait() const { return m_ra3Portrait; }
+	/// OpenCNC (Red Alert 3, R10.2): how high its health bar is (the top of the highest of its geometry's shapes, the
+	/// engine's geometry being only the first: a construction yard's is its 5-high deck); 0: the geometry's
+	Real getRA3HealthBoxHeight() const { return m_ra3HealthBoxHeight; }
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -804,6 +807,7 @@ private:
 	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType
 	AsciiString m_ra3ButtonImage;	///< OpenCNC (Red Alert 3): getRA3ButtonImage
 	AsciiString m_ra3Portrait;		///< OpenCNC (Red Alert 3): getRA3Portrait
+	Real m_ra3HealthBoxHeight;		///< OpenCNC (Red Alert 3, R10.2): getRA3HealthBoxHeight
 
 
 };

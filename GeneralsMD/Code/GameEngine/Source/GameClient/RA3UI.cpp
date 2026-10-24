@@ -33,6 +33,7 @@
 #include "GameClient/KeyDefs.h"
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/MetaEvent.h"
+#include "GameClient/Mouse.h"
 #include "GameClient/RA3Apt.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3Lua.h"
@@ -1015,6 +1016,33 @@ int aWin32(lua_State *L)
 	return 1;
 }
 
+/// (R10.2) apt.cursor(name or nil): that cursor of the game's (Mouse.ini's names: "SellAllies", "CantRepair", ...)
+/// instead of the one the game picks, while the interface is in a mode of its own (selling, repairing); nil: the game's
+/// again. true if it is one
+int aCursor(lua_State *L)
+{
+	if (!TheMouse)
+	{
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	if (lua_isnoneornil(L, 1))
+	{
+		TheMouse->setCursorOverride(Mouse::INVALID_MOUSE_CURSOR);
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	const Int index = TheMouse->getCursorIndex(AsciiString(luaL_checkstring(L, 1)));
+	if (index <= Mouse::NONE || index >= Mouse::NUM_MOUSE_CURSORS)
+	{
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	TheMouse->setCursorOverride(static_cast<Mouse::MouseCursor>(index));
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 /// apt.quit(): the game ends (the main menu's quit)
 int aQuit(lua_State *L)
 {
@@ -1062,6 +1090,7 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"quit", aQuit},
 	{"inject", aInject},
 	{"win32", aWin32},
+	{"cursor", aCursor},
 	{nullptr, nullptr},
 };
 

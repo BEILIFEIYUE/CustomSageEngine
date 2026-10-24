@@ -450,6 +450,10 @@ void Win32Mouse::initCursorResources()
 //-------------------------------------------------------------------------------------------------
 void Win32Mouse::setCursor( MouseCursor cursor )
 {
+	// OpenCNC (R10.2): the interface's command mode shows its own cursor
+	if (getCursorOverride() != INVALID_MOUSE_CURSOR && cursor != NONE)
+		cursor = getCursorOverride();
+
 	// extend
 	Mouse::setCursor( cursor );
 

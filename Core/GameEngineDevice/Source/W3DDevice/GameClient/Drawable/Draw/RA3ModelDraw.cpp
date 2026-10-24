@@ -53,6 +53,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <set>
@@ -1156,8 +1157,8 @@ static void updateEnvironment()
 	    TheGlobalData->m_timeOfDay < TIME_OF_DAY_COUNT)
 	{
 		// the map's lights (GlobalLighting): gamma colours, made linear the way the engine does
-		// (Common.fxh's default lights are pow(colour, 2.2) too); the map gives the direction the
-		// light travels, the shaders want the direction towards it
+		// (Common.fxh's default lights are pow(colour, 2.2) too); the shaders want the direction towards
+		// the light
 		auto lights = [](const GlobalData::TerrainLighting *l, RA3Render::Lights &out)
 		{
 			auto linear = [](Real c) { return c > 0 ? powf(c, 2.2f) : 0.0f; };
@@ -1169,7 +1170,11 @@ static void updateEnvironment()
 				out.color[i][0] = linear(l[i].diffuse.red);
 				out.color[i][1] = linear(l[i].diffuse.green);
 				out.color[i][2] = linear(l[i].diffuse.blue);
-				const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
+				// (R10.2) across the ground the map's direction already points at the light: Red Alert 3's own
+				// pictures have the sun on that side (its shadows fall away from it, the lit faces are those), and
+				// the models look as there (turned the other way, light 0 lit their backs and the shadow map blacked
+				// out their fronts); up and down it is the way the light travels
+				const Real x = l[i].lightPos.x, y = l[i].lightPos.y, z = -l[i].lightPos.z;
 				const Real len = sqrtf(x * x + y * y + z * z);
 				out.direction[i][0] = len > 0 ? x / len : 0;
 				out.direction[i][1] = len > 0 ? y / len : 0;
@@ -1179,6 +1184,24 @@ static void updateEnvironment()
 		};
 		lights(TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay], env.objects);
 		lights(TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay], env.terrain);
+		// (R10.2) the lights in the log, once they change
+		static float s_seen[2][12] = {};
+		const RA3Render::Lights *both[2] = {&env.objects, &env.terrain};
+		for (int k = 0; k < 2; ++k)
+		{
+			const RA3Render::Lights &l = *both[k];
+			const float now[12] = {l.ambient[0], l.ambient[1], l.ambient[2], l.color[0][0], l.color[0][1], l.color[0][2],
+			                       l.direction[0][0], l.direction[0][1], l.direction[0][2], l.color[1][0], l.color[1][1], l.color[1][2]};
+			if (memcmp(now, s_seen[k], sizeof(now)) != 0)
+			{
+				memcpy(s_seen[k], now, sizeof(now));
+				fprintf(stderr, "[ra3draw] %s lights (linear): ambient %.3f %.3f %.3f; sun %.3f %.3f %.3f towards %.2f %.2f %.2f; "
+				        "2: %.3f %.3f %.3f; 3: %.3f %.3f %.3f\n", k ? "terrain" : "objects", l.ambient[0], l.ambient[1], l.ambient[2],
+				        l.color[0][0], l.color[0][1], l.color[0][2], l.direction[0][0], l.direction[0][1], l.direction[0][2],
+				        l.color[1][0], l.color[1][1], l.color[1][2], l.color[2][0], l.color[2][1], l.color[2][2]);
+				fflush(stderr);
+			}
+		}
 	}
 	RA3Render::setEnvironment(env);
 }

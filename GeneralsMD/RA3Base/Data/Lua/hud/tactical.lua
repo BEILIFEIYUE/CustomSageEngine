@@ -35,6 +35,7 @@ local aim = require("hud.aim")
 local replay = require("hud.replay")
 local chat = require("hud.chat")
 local disconnect = require("hud.disconnect")
+local commandmodebar = require("hud.commandmodebar")
 
 local hud = {}
 
@@ -128,6 +129,9 @@ function hud.onShow(screen)
   powers.attach(hud.parts["tacticalhudplayerpowersbar"], skin)
   selection.attach(hud.parts["tacticalhudselectiondetails"], skin, faction)
   radar.attach(hud.parts["tacticalhudradar"])
+  commandmodebar.attach(hud.parts["tacticalhudcommandmodebar"], skin, faction, function()
+    pausemenu.open()
+  end)
   timers.attach(hud.parts["tacticalhudspecialpowertimers"])
   experience.attach(hud.parts["tacticalhudexperiencepanel"], function()
     if techstore.isOpen() then
@@ -170,6 +174,7 @@ function hud.onUpdate(screen, ms)
   experience.update()
   selection.update(ms)
   radar.update(ms)
+  commandmodebar.update()
   timers.update(ms)
   replay.update()
   endgame.update(ms, hud.faction())
@@ -185,7 +190,7 @@ function hud.onKey(screen, key, down, repeated, shift, caps)
     chat.open(shift)
     return true
   end
-  if commandbar.key(key, down) or aim.key(key, down) then
+  if commandbar.key(key, down) or aim.key(key, down) or commandmodebar.key(key, down) then
     return true
   end
   if key == "ESC" then
@@ -204,6 +209,7 @@ function hud.onHide(screen)
   experience.detach()
   selection.detach()
   radar.detach()
+  commandmodebar.detach()
   timers.detach()
   replay.detach()
   pausemenu.close()

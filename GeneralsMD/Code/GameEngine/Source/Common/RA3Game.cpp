@@ -3534,6 +3534,20 @@ void RA3Game::importGameData()
 		g.m_maxShakeIntensity = gd.camera.maxShakeIntensity;
 		g.m_maxShakeRange = gd.camera.maxShakeRange;
 	}
+	// (R10.2) RA3_CAMERA=<pitch>,<max height>: the view's settings instead of Red Alert 3's (for comparing pictures)
+	if (const char *cam = getenv("RA3_CAMERA"))
+	{
+		float pitch = 0, height = 0;
+		if (sscanf(cam, "%f,%f", &pitch, &height) >= 1)
+		{
+			GlobalData &g = *TheWritableGlobalData;
+			if (pitch > 0)
+				g.m_cameraPitch = pitch;
+			if (height > 0)
+				g.m_maxCameraHeight = g.m_cameraHeight = height;
+			say("camera (RA3_CAMERA): pitch %.1f, height %.0f", g.m_cameraPitch, g.m_maxCameraHeight);
+		}
+	}
 	// (R6.2) the factories at low power, and what selling gives back (UnitAISettings)
 	if (gd.unitAI.valid)
 	{

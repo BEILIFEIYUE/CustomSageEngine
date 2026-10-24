@@ -242,6 +242,14 @@ public:
 		PLACE_CHARGE_INVALID,
 		HACK,
 		PARTICLE_UPLINK_CANNON,
+		// OpenCNC (R10.2): Red Alert 3's command modes (the command mode bar's sell and repair), by faction
+		SELL_ALLIES,
+		SELL_SOVIET,
+		SELL_JAPAN,
+		CANT_SELL_ALLIES,
+		CANT_SELL_SOVIET,
+		CANT_SELL_JAPAN,
+		CANT_REPAIR,
 
 
 		// ***** dont forget to update CursorININames[] *****
@@ -300,6 +308,10 @@ public:
 	void setMouseText( UnicodeString text, const RGBAColorInt *color, const RGBAColorInt *dropColor );					///< set the cursor text, *NOT* the tooltip text
 	virtual void setMouseLimits();					///< update the limit extents the mouse can move in
 	MouseCursor getMouseCursor() { return m_currentCursor; }	///< get the current mouse cursor image type
+	/// OpenCNC (R10.2): a cursor shown instead of the one the game picks (the interface's command modes: selling,
+	/// repairing); INVALID_MOUSE_CURSOR: the game's again
+	void setCursorOverride(MouseCursor cursor) { m_cursorOverride = cursor; }
+	MouseCursor getCursorOverride() const { return m_cursorOverride; }
 	virtual void setRedrawMode(RedrawMode mode)	{m_currentRedrawMode=mode;} ///<set cursor drawing method.
 	virtual RedrawMode getRedrawMode() { return m_currentRedrawMode; } //get cursor drawing method
 	virtual void setVisibility(Bool visible) { m_visible = visible; } // set visibility for load screens, etc
@@ -414,6 +426,7 @@ protected:
 	Bool m_isCursorCaptured;
 
 	MouseCursor m_currentCursor;		///< current mouse cursor
+	MouseCursor m_cursorOverride;		///< OpenCNC (R10.2): setCursorOverride
 
 	DisplayString *m_cursorTextDisplayString;		///< text to display on the cursor (if specified)
 	RGBAColorInt m_cursorTextColor;							///< color of the cursor text
