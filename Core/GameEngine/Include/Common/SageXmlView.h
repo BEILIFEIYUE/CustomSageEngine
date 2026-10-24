@@ -17,8 +17,8 @@
 */
 
 // ---------------------------------------------------------------------------
-// SageXmlView.h -- OpenCNC (R8.1): reads Red Alert 3's "Xml"-group assets by
-// field name, through a table of their compiled layout.
+// SageXmlView.h -- OpenCNC (R8.1): reads the "Xml"-group assets of the SAGE
+// games by field name, through a table of their compiled layout.
 //
 // An "Xml"-group asset is a plain structure laid out from the XSD (the rules:
 // tools/sage/xmldecode.py). A layout table (XmlLayout: made by a generator from
@@ -33,7 +33,8 @@
 //   XF_STRUCT_LIST   repeated: {count, pointer to the packed structures}
 //   XF_POLY_PTR      a pointer to an object of a polymorphic type (it starts with its concrete type's hash)
 //   XF_POLY_WRAPPED  ... of a choice: the element holds the chosen one
-//   XF_POLY_LIST     repeated: {count, pointer to pointers}
+//   XF_POLY_LIST     repeated: {count, pointer to pointers}; with a declared type (XmlField::type, version 5
+//                    layouts) an array that is not a pointer slot holds the items by value
 //   XF_CHOICE        a repeated choice inside the type: {count, pointer to pointers}, each item named by its choice
 //   XF_CHOICELIST(_PTR)  an element whose type is a repeated choice: the same, inside the element (behind a pointer)
 //   XF_REFCHOICE     a choice between references: one reference; its asset's type tells which
@@ -42,12 +43,17 @@
 // children as views. Nothing is copied. dump() writes it as XML the way tools/sage/xmldecode.py does, so the two can
 // be compared (tools/ra3/aicheck.py).
 //
-// Only the standard library and SageAssetStream.h are used.
+// Command & Conquer 3 and Kane's Wrath compile every asset type this way (GameObject and the weapons too); Red Alert
+// 3, Uprising and Tiberian Twilight all but GameObject, WeaponTemplate and ArmorTemplate (Tokenized:
+// Common/SageTokenized.h). structLayout() is the current game's compiled layout of those types (SageXmlLayouts.cpp).
+//
+// Only the standard library, SageAssetStream.h and SageGame.h are used.
 // ---------------------------------------------------------------------------
 
 #pragma once
 
 #include "Common/SageAssetStream.h"
+#include "Common/SageGame.h"
 
 #include <cstdint>
 #include <functional>
@@ -118,7 +124,8 @@ struct XmlEnum
 
 struct XmlOption
 {
-	uint32_t typeHash;		///< the concrete type's hash (XF_REFCHOICE: the referenced asset's type id)
+	uint32_t typeHash;		///< the concrete type's hash (XF_REFCHOICE: the referenced asset's type id); 0: the
+							///< polymorphic root type itself (version 5 writes no hash for it)
 	int type;				///< in XmlLayout::types (XF_REFCHOICE: -1)
 	const char *element;	///< the element's name
 };
@@ -130,7 +137,7 @@ struct XmlField
 	XmlFieldKind kind;
 	XmlValueKind value;		///< simple fields
 	int16_t enumIndex;		///< XV_ENUM, XV_FLAGS; XV_LIST of enums: the items'
-	int16_t type;			///< XF_STRUCT*: in XmlLayout::types
+	int16_t type;			///< XF_STRUCT*: in XmlLayout::types; XF_POLY_LIST: the declared type (-1: none)
 	uint16_t itemSize;		///< XV_LIST, XF_SIMPLE_LIST: the size of an item
 	XmlValueKind itemValue;	///< XV_LIST: the items' kind
 	uint16_t firstOption, optionCount;	///< XF_POLY*, XF_CHOICE*, XF_REFCHOICE
@@ -162,6 +169,12 @@ struct XmlLayout
 	int enumValue(const char *enumeration, const char *name) const;
 };
 
+/// the compiled layout of a game's "Xml"-group asset types: all of Command & Conquer 3's and Kane's Wrath's
+/// (Common/SageGame.h structuredGame), all but the Tokenized ones of the others
+const XmlLayout *structLayout(Game game);
+/// the current game's (Common/SageGame.h currentGame)
+const XmlLayout *structLayout();
+
 class XmlView
 {
 public:
@@ -176,6 +189,7 @@ public:
 	const Asset *asset() const { return m_asset; }
 	uint32_t offset() const { return m_offset; }
 	const XmlType *type() const { return m_type; }
+	const XmlLayout *layout() const { return m_layout; }
 	const char *typeName() const { return m_type ? m_type->name : ""; }
 	/// the element's name (a polymorphic item's: the one of its choice)
 	const char *element() const { return m_element ? m_element : typeName(); }
@@ -198,6 +212,11 @@ public:
 	const char *enumName(const char *name) const;
 	/// XV_LIST, XF_SIMPLE_LIST of numbers / ids: the values (as integers: ids, enums, ints; reals cast)
 	std::vector<uint32_t> ids(const char *name) const;
+	/// where a field's value is in the instance: a simple value (0: not set), a structure (inline or behind a pointer),
+	/// a list's {count, pointer} (0: empty); 0 when there is no such field
+	uint32_t valueOffset(const char *name) const;
+	/// XV_LIST, XF_SIMPLE_LIST: where each item's value is
+	std::vector<uint32_t> itemOffsets(const char *name) const;
 
 	/// XF_STRUCT, XF_STRUCT_PTR, XF_POLY_PTR, XF_POLY_WRAPPED: the child (invalid when none)
 	XmlView child(const char *name) const;

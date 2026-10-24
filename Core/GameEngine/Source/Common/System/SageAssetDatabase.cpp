@@ -370,6 +370,20 @@ std::string lower(std::string s)
 		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 	return s;
 }
+
+/// the stream a file name is a version of: "static.12" -> "static"; Command & Conquer 3 and Kane's Wrath number
+/// their patches "static_common_9", "worldbuilder_5" ("static_common", "worldbuilder": a patch that names its base
+/// means that base, not the current version its .version file names)
+std::string streamFamily(const std::string &fileName)
+{
+	std::string f = lower(fileName.substr(0, fileName.find('.')));
+	size_t d = f.size();
+	while (d > 0 && f[d - 1] >= '0' && f[d - 1] <= '9')
+		--d;
+	if (d < f.size() && d > 1 && f[d - 1] == '_')
+		f.erase(d - 1);
+	return f;
+}
 } // namespace
 
 AssetDatabase::~AssetDatabase()
@@ -497,8 +511,8 @@ AssetStream *AssetDatabase::loadStream(const std::string &requested, bool follow
 		// static.11 -> static.manifest means the base stream itself; mod -> static.manifest means
 		// the current version of static (static.12)
 		const std::string depFile = dep.substr(folderOf(dep).size());   // (a map names its older versions with their folder)
-		const std::string depFamily = lower(depFile.substr(0, depFile.find('.')));
-		const std::string ownFamily = lower(fileName.substr(0, fileName.find('.')));
+		const std::string depFamily = streamFamily(depFile);
+		const std::string ownFamily = streamFamily(fileName);
 		if (loadStream(depPath, depFamily != ownFamily) == nullptr)
 		{
 			bool known = false;

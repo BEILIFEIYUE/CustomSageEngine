@@ -63,11 +63,13 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `w3danim.py` | W3DAnimation 运行时格式（Timecoded / 自适应 Delta）还原为逐帧通道 |
 | `art.py` | Texture（DDS）与 AudioFile |
 | `refpack.py` | RefPack 解压 |
-| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageObjectImport.cpp`、`SageApt.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset`；`APT=<界面>[,...]` 打印界面的结构，`APT=all` 读全部界面并汇总，加 `APTOUT=<文件夹>` 时把每个界面的结构和文件写到那里（给 `apt.py check`） |
+| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageXmlView.cpp`、`SageObjectImport.cpp`、`SageApt.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`IMPORTDUMP=1` 全部单位的导入结果（`IMPORTSCIENCE=1`：当作引擎有全部科技，协议技能的那部分也走到），`FACTSDUMP=1` 全部单位、装甲、属性修正、老兵等级的数值（两版对照用）；`XMLDUMP=<文件>` 按当前游戏的布局表读出全部"Xml"组资源写成 XML（给 `xmlcheck.py check`）；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset`；`APT=<界面>[,...]` 打印界面的结构，`APT=all` 读全部界面并汇总，加 `APTOUT=<文件夹>` 时把每个界面的结构和文件写到那里（给 `apt.py check`）。读散文件时 `GAME=uprising / cc3 / kw / cc4` 选游戏，`ALSO=<manifest>,...` 再叠加几个流 |
 | `decode_raw.py` | 把 `DUMPASSET` 存下的资源解码成 XML（原版游戏的资源不用解包档案就能看） |
 | `layout.py` | 打印"Xml"组类型的编译布局（每个字段的偏移），引擎按固定偏移读这类类型时用 |
 | `gen_enums.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名，每个游戏一套） |
 | `gen_layout.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageLayout.h`（引擎按固定偏移读的字段，每个游戏一栏） |
+| `gen_xml_layout.py` | 从一个游戏的 XSD 生成它全部"Xml"组类型的编译布局表 `Core/GameEngine/Source/Common/System/SageXmlLayout_<游戏>.inl`（`Sage::XmlView` 按字段名读，见下文"五个游戏的统一读取"） |
+| `xmlcheck.py` | 引擎按布局表读出的每个"Xml"组资源（`stream_test` 的 `XMLDUMP`）和 `xmldecode.py` 逐个对照 |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
@@ -122,7 +124,7 @@ GameObject、WeaponTemplate、ArmorTemplate 这 3 种（XSD 中 `xas:typeGroup="
   - bool、byte 1 字节；位标志每 32 个值占 4 字节。
   - 字符串 {长度, 指针} 8 字节；简单值列表 {数量, 指针} 8 字节。
   - Color3/Color4（`ColorTag`）是一个 32 位 D3DCOLOR，字节顺序 B、G、R、A。
-- **可选属性**（`use="optional"`）放在结构外，字段本身是指针（空 = 未设置）。
+- **可选属性**（`use="optional"`）放在结构外，字段本身是指针（空 = 未设置）；带默认值（或 `xas:byValue`）的可选属性内联（五个游戏都是，见下文"格式规则"）。
 - **子元素**：
   - 可重复（maxOccurs > 1）：{数量, 指向数组的指针}。
   - 只有一个 choice 的类型（模块等）：指针，指向的多态对象以类型哈希开头。
@@ -300,16 +302,43 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 - 固定偏移用当前游戏的那一栏（AttributeModifier、SpecialPowerTemplate、ObjectFilter、RedAlertTemplate、PlayerTech、LocomotorTemplate 有差异）。
 - 字段类型不同的（ExtraCrushLevels 的 ModelConditionMatch：红警 3 是枚举，起义时刻是标志位）按字段表里的类型哈希读（`TokenObject::fieldType`）。
 
-重新生成两个头文件：
+重新生成两个头文件（五个游戏各一栏，见下一节）：
 
 ```
-python gen_enums.py  --schemas "<RA3 SDK>/Schemas" --uprising-schemas "<Uprising>/Schemas" --out Core/GameEngine/Include/Common/SageEnums.h
-python gen_layout.py --schemas "<RA3 SDK>/Schemas" --uprising-schemas "<Uprising>/Schemas" --out Core/GameEngine/Include/Common/SageLayout.h
+python gen_enums.py  --schemas "<RA3 SDK>/Schemas" --uprising-schemas "<Uprising>/Schemas" --cc3-schemas "<Tiberium Wars>/Schemas" \
+                     --kw-schemas "<Kanes Wrath>/Schemas" --cc4-schemas "<Tiberian Twilight>/Schemas" --out Core/GameEngine/Include/Common/SageEnums.h
+python gen_layout.py （参数同上） --out Core/GameEngine/Include/Common/SageLayout.h
 ```
 
-XSD 用 `C:\personal\ModBaseDataforClaude\CnC_Modding_Support-main` 里的 `Red Alert 3/Schemas`、`Uprising/Schemas`。用红警 3 的 XSD 生成的表和原来的 `SageEnums.h` 逐项相同；起义时刻的 XSD 解码起义时刻全部单位、武器、装甲，和源 XML 对照一致率 99.7%。
+XSD 用 `C:\personal\ModBaseDataforClaude\CnC_Modding_Support-main` 里各游戏的 `Schemas`。用红警 3 的 XSD 生成的表和原来的 `SageEnums.h` 逐项相同；起义时刻的 XSD 解码起义时刻全部单位、武器、装甲，和源 XML 对照一致率 99.7%。
 
 `stream_test --game <起义时刻目录>` 会按 SkuDef 选游戏；读散文件时用环境变量 `GAME=uprising`。
+
+## 五个游戏的统一读取（多游戏接入 0.3，2026-10-24）
+
+`Common/SageGame.h` 的 `Game` 有五个：红警 3、起义时刻、命令与征服 3（`TiberiumWars`）、凯恩之怒、泰伯利亚的黄昏（CC4，`TiberianTwilight`）。`SageEnums.h`、`SageLayout.h` 每个游戏一栏；某个游戏没有的枚举是空表。
+
+**格式规则**（`decode.rule`）：CC3 / 凯恩之怒（第 5 版 manifest）用 `RULES_V5` 全部，CC4 用 `RULES_CC4`，红警 3 / 起义时刻用 `RULES_RA3`。红警 3 那几条是这次用全部"Xml"组资源的重定位表查出来的：可选带默认值的属性内联（AITargetingHeuristic、UpgradeTemplate）、pipeline 专用的元素不编译（MissionTemplate）、多态根类型写 0（起义时刻的 PlayerPowerButtonTemplate）、多态列表可以按值存（起义时刻的 UIConfigList）、`anyURI` 是字符串、PathMusicMap 内嵌整个文件。这些都不影响 Tokenized 类型，已生成的红警 3 枚举表、偏移表、AI 布局表逐字节不变。
+
+**引用**：第 5 版的引用槽存 0 起的序号（只有 `.imp` 列出的槽是引用，其余为 0）。引擎载入时（`AssetStream::parse`、`fetch`）把它们加 1，之后所有读的代码都按 1 起处理。
+
+**布局表**：`gen_xml_layout.py --game ra3 / uprising / cc3 / kw / cc4` 给每个游戏生成全部"Xml"组类型的布局表（红警 3、起义时刻、CC4 不含 3 个 Tokenized 类型）。`Sage::structLayout()` 是当前游戏的表（`SageXmlLayouts.cpp`）。规则都在表里：多态根类型的选项类型哈希为 0；多态列表带声明类型，数组不是指针槽时按值读。
+
+**统一接口**：`TokenObject::root(asset)` 在当前游戏的布局表有这个资源的类型时给出结构体视图（`XmlView`），否则是 Tokenized 字段表。两种的值存法相同（数、标志字、1 起的引用序号、{长度, 偏移} 字符串），所以 `offset()` 和按偏移读的函数通用；`list`、`object` 走布局表；`getId`、`ids` 读引用的实例 ID（强引用按引用表）；`flagNamed` 按名字查结构体的标志位（各游戏位号不同，比如 HAS_PUBLIC_TIMER 红警 3 是 13、CC3 是 14）。导入代码（`SageObjectImport.cpp`）读"Xml"组类型（升级、技能、OCL、移动方式、属性修正、老兵、命令集、过滤器、姿态）全部改成按字段名，不再有写死的偏移。
+
+**XSD 里重名的类型**：有几个类型定义了两次，一份在被别的文件包含的文件里，一份在没人包含的旧文件里（CC3 的 `Includes/CrowdResponse.xsd`、`Includes/LargeGroupAudioKeyList.xsd`，各游戏的 `Modules/UpdateModule.xsd`）。`xsd.Schema` 现在取被包含的那份，和文件的读取顺序无关。
+
+**补丁流的命名**：CC3 / 凯恩之怒的补丁流叫 `static_common_9`、`worldbuilder_5`，它们引用的 `worldbuilder.manifest` 指基础流本身，不再按 `.version` 跳到最新版（以前 worldbuilder 会成环、基础流没载入）。
+
+**对照**（`xmlcheck.py`）：
+
+```
+GAME=cc3 ALSO=data/static_l.manifest,data/worldbuilder.manifest XMLDUMP=cpp.xml stream_test data/static.manifest
+python xmlcheck.py ref --game cc3 --data <含 data/ 的文件夹> --schemas <CC3 Schemas> --start static static_l worldbuilder --out ref.xml
+python xmlcheck.py check --ref ref.xml --dump cpp.xml
+```
+
+2026-10-24 的结果：红警 3 16453 个资源（232 类）、起义时刻 17302（239 类）、CC3 10910（90 类）、凯恩之怒 15592（97 类）、CC4 19850（251 类），共 80107 个，引擎读的和 Python 逐个相同（只有名字大小写不同：同一个名字在不同补丁里大小写不一样，或不同类型的两个资源同名）。Python 一侧的重定位检查也全部通过（0 个警告）。凯恩之怒的 metagame 流（全局征服）没有拿来对照；CC4 的 3 个 Tokenized 类型不在表里，还是 `TokenObject` 按字段表读。
 
 ## 版权说明
 这里只有我们自己写的格式读取代码，不含任何 EA 的代码或游戏数据。使用时需要玩家自己的正版 RA3 和 SDK。

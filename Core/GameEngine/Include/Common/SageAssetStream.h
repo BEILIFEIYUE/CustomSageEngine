@@ -33,7 +33,8 @@
 // The original game patches them into absolute pointers; that cannot be done
 // in place in a 64-bit build, so the slots are left as offsets and resolved on
 // access (Asset::pointer). Reference slots hold a 1-based index into the
-// asset's reference list (Asset::reference).
+// asset's reference list (Asset::reference); version 5 streams store it
+// 0-based and are made 1-based when they are loaded.
 //
 // This file depends only on the C++ standard library, so the parser can be
 // tested outside the engine (tools/sage/stream_test.cpp).
@@ -109,6 +110,14 @@ struct Asset
 		uint32_t v = u32(slotOffset);
 		return (v >= 1 && v <= refCount) ? resolved[v - 1] : nullptr;
 	}
+	/// whether the slot at offset is one of the instance's pointer slots (its relocations, in no order)
+	bool isPointerSlot(uint32_t offset) const
+	{
+		for (uint32_t i = 0; i < relocationCount; ++i)
+			if (relocations[i] == offset)
+				return true;
+		return false;
+	}
 	/// the part of the name after "Type:"
 	const char *instanceName() const
 	{
@@ -159,6 +168,8 @@ public:
 	uint32_t getChecksum() const { return m_checksum; }
 	uint32_t getAllTypesHash() const { return m_allTypesHash; }
 	bool isLinked() const { return m_linked; }
+	/// the manifest's version (5: Command & Conquer 3, Kane's Wrath; 6: Red Alert 3; 7: Uprising, Tiberian Twilight)
+	uint16_t getVersion() const { return m_version; }
 	size_t getAssetCount() const { return m_assets.size(); }
 	Asset &getAsset(size_t i) { return m_assets[i]; }
 	const Asset &getAsset(size_t i) const { return m_assets[i]; }
@@ -182,6 +193,7 @@ private:
 	uint32_t m_checksum = 0;
 	uint32_t m_allTypesHash = 0;
 	bool m_linked = false;
+	uint16_t m_version = 0;
 };
 
 } // namespace Sage

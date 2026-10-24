@@ -77,7 +77,7 @@ std::string nameOf(uint32_t id, const XmlView::Names &names)
 	return n ? std::string(n) : hex(id);
 }
 
-/// XML-escaped, latin-1 to UTF-8
+/// XML-escaped, latin-1 to UTF-8; a control character (not allowed in XML, a misread string) as \xNN
 void escape(std::string &out, const std::string &s, bool attribute)
 {
 	for (unsigned char c : s)
@@ -108,7 +108,7 @@ void escape(std::string &out, const std::string &s, bool attribute)
 			else if (c < 0x20 && c != '\t' && c != '\r')
 			{
 				char buf[8];
-				snprintf(buf, sizeof(buf), "&#%u;", c);
+				snprintf(buf, sizeof(buf), "\\x%02X", c);
 				out += buf;
 			}
 			else
@@ -443,6 +443,60 @@ std::vector<uint32_t> XmlView::ids(const char *name) const
 	return out;
 }
 
+uint32_t XmlView::valueOffset(const char *name) const
+{
+	const XmlField *f = field(name);
+	if (!f)
+		return 0;
+	const uint32_t at = m_offset + f->offset;
+	switch (f->kind)
+	{
+	case XF_ATTR:
+	case XF_TEXT:
+	case XF_SIMPLE:
+		return f->value == XV_LIST && !u32(at) ? 0 : at;
+	case XF_ATTR_PTR:
+	case XF_SIMPLE_PTR:
+	{
+		const uint32_t p = ptr(at);
+		return p && f->value == XV_LIST && !u32(p) ? 0 : p;
+	}
+	case XF_STRUCT:
+		return at;
+	case XF_STRUCT_PTR:
+	case XF_POLY_PTR:
+	case XF_POLY_WRAPPED:
+	case XF_CHOICELIST_PTR:
+		return ptr(at);
+	default:	// lists, a reference choice
+		return u32(at) ? at : 0;
+	}
+}
+
+std::vector<uint32_t> XmlView::itemOffsets(const char *name) const
+{
+	std::vector<uint32_t> out;
+	const XmlField *f = field(name);
+	if (!f)
+		return out;
+	uint32_t n = 0, p = 0;
+	if (f->kind == XF_SIMPLE_LIST)
+	{
+		n = u32(m_offset + f->offset);
+		p = ptr(m_offset + f->offset + 4);
+	}
+	else if (f->value == XV_LIST)
+	{
+		const uint32_t v = valueAt(f);
+		if (!v)
+			return out;
+		n = u32(v);
+		p = ptr(v + 4);
+	}
+	for (uint32_t i = 0; p && i < n; ++i)
+		out.push_back(p + i * f->itemSize);
+	return out;
+}
 
 XmlView XmlView::poly(uint32_t at, const XmlField &f, std::vector<std::string> *warnings) const
 {
@@ -523,6 +577,14 @@ void XmlView::items(const XmlField &f, std::vector<XmlView> &out, std::vector<st
 	case XF_POLY_LIST:
 	{
 		const uint32_t n = u32(at), p = ptr(at + 4);
+		if (p && f.type >= 0 && !m_asset->isPointerSlot(p))
+		{
+			// (version 5) an array that holds no pointers holds the items themselves, of the declared type
+			const XmlType &t = m_layout->types[f.type];
+			for (uint32_t i = 0; i < n; ++i)
+				out.push_back(XmlView(m_asset, p + i * t.size, &t, m_layout, f.name));
+			break;
+		}
 		for (uint32_t i = 0; p && i < n; ++i)
 		{
 			XmlView v = poly(ptr(p + 4 * i), f, warnings);

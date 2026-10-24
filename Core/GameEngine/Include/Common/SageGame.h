@@ -26,6 +26,11 @@
 // current game's tables: SageEnums.h (enumeration names, switched by selectGame) and SageLayout.h
 // (field offsets). See the project notes on reading Uprising's data.
 //
+// Command & Conquer 3 (Tiberium Wars) and Kane's Wrath (manifest version 5) compile every asset
+// type as a plain structure, GameObject and the weapons included: those are read by field name
+// through the game's compiled layout (structLayout, Common/SageXmlView.h). Tiberian Twilight
+// (version 7) has Red Alert 3's Tokenized types and its own layouts for the others.
+//
 // The game is set once, when its .skudef is known (SageAssetManager::load, stream_test), with
 // selectGame (SageEnums.h). It is Red Alert 3 until then, so nothing changes for Red Alert 3.
 //
@@ -42,8 +47,11 @@ enum class Game : unsigned
 {
 	RedAlert3 = 0,
 	Uprising = 1,
+	TiberiumWars = 2,		///< Command & Conquer 3
+	KanesWrath = 3,
+	TiberianTwilight = 4,	///< Command & Conquer 4
 };
-const unsigned GameCount = 2;
+const unsigned GameCount = 5;
 
 namespace detail
 {
@@ -62,7 +70,20 @@ inline unsigned gameIndex()
 
 inline const char *gameName(Game g)
 {
-	return g == Game::Uprising ? "Uprising" : "Red Alert 3";
+	switch (g)
+	{
+	case Game::Uprising: return "Uprising";
+	case Game::TiberiumWars: return "Command & Conquer 3";
+	case Game::KanesWrath: return "Kane's Wrath";
+	case Game::TiberianTwilight: return "Tiberian Twilight";
+	default: return "Red Alert 3";
+	}
+}
+
+/// whether the game compiles every asset type as a plain structure (manifest version 5: no Tokenized types)
+inline bool structuredGame(Game g)
+{
+	return g == Game::TiberiumWars || g == Game::KanesWrath;
 }
 
 } // namespace Sage

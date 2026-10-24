@@ -349,7 +349,11 @@ class XmlDecoder:
             if t in self.S.complex:
                 if self.by_pointer(t) and not (rule('poly_byvalue') and p not in self.relo):
                     for i in range(n):
-                        self.poly(self.ptr(p + 4 * i), t, f.name, parent)
+                        q = self.ptr(p + 4 * i)
+                        if q == 0:
+                            self.warn.append('%s: null list item' % f.name)   # (a misread list; Sage::XmlView skips it)
+                            continue
+                        self.poly(q, t, f.name, parent)
                 else:
                     _, size, _ = self.layout(t)
                     for i in range(n):

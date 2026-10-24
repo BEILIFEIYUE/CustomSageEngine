@@ -1,22 +1,26 @@
 """Generate SageLayout.h: the offsets of the fields the engine reads from "Xml"-group asset types, per game.
 
   python gen_layout.py --schemas <RA3 SDK Schemas dir> --uprising-schemas <Uprising Schemas dir> \\
-                       --out Core/GameEngine/Include/Common/SageLayout.h
+                       --cc3-schemas <Tiberium Wars Schemas> --kw-schemas <Kanes Wrath Schemas> \\
+                       --cc4-schemas <Tiberian Twilight Schemas> --out Core/GameEngine/Include/Common/SageLayout.h
 
 These types are plain structures (layout.py prints them), so the engine reads them at fixed offsets.
 Uprising lays some of them out differently (a field inserted or removed: AttributeModifier,
 SpecialPowerTemplate, RedAlertTemplate, PlayerTech, LocomotorTemplate; ObjectFilter's KindOf sets
 are a word longer). The header has each field's offset in every game (Common/SageGame.h's order);
 the code reads the current game's: Layout::AttributeModifier::StartFX(); StructSize is the
-structure's size, Absent marks a field the game has not got.
+structure's size, Absent marks a field the game has not got (or a type: StructSize 0). Command & Conquer 3,
+Kane's Wrath and Tiberian Twilight are laid out by their rules (decode.rule).
 
 Only the fields listed in FIELDS are written: add one when the engine starts reading it.
 """
 import argparse
 import sys
 
+import decode
 from xsd import Schema
 from xmldecode import XmlDecoder
+from gen_enums import GAMES, OPTION, VERSION
 
 # type -> the fields the engine reads (top-level fields of the structure)
 FIELDS = [
@@ -44,8 +48,6 @@ FIELDS = [
     ('LocomotorTemplate', ['EasingTakeOffAndLanding']),
 ]
 
-# the column order of Common/SageGame.h (Game)
-GAMES = ['RedAlert3', 'Uprising']
 NONE = 0xFFFF
 
 
@@ -54,14 +56,19 @@ class _NoStream:
     names = {}
 
 
-def layouts(schemas):
+def layouts(schemas, game):
+    decode.GAME_VERSION['manifest'], decode.GAME_VERSION['game'] = VERSION[game]
     dec = XmlDecoder(Schema(schemas), _NoStream())
     out = {}
     for t, names in FIELDS:
+        if t not in dec.S.complex:
+            out[t] = (0, {n: NONE for n in names}, {n: None for n in names})
+            continue
         fields, size, align = dec.layout(t)
         by = {f.name: f for f in fields}
         out[t] = (size, {n: (by[n].offset if n in by else NONE) for n in names},
                   {n: (by[n].type if n in by else None) for n in names})
+    decode.GAME_VERSION['manifest'], decode.GAME_VERSION['game'] = 6, None
     return out
 
 
@@ -69,14 +76,20 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--schemas', required=True, help="Red Alert 3's SDK Schemas folder")
     ap.add_argument('--uprising-schemas', help="Uprising's Schemas folder")
+    ap.add_argument('--cc3-schemas', help="Command & Conquer 3's (Tiberium Wars) Schemas folder")
+    ap.add_argument('--kw-schemas', help="Kane's Wrath's Schemas folder")
+    ap.add_argument('--cc4-schemas', help="Tiberian Twilight's Schemas folder")
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
-    per_game = {'RedAlert3': layouts(args.schemas)}
-    if args.uprising_schemas:
-        per_game['Uprising'] = layouts(args.uprising_schemas)
-    else:
-        print('warning: no --uprising-schemas: Uprising gets the Red Alert 3 offsets', file=sys.stderr)
-        per_game['Uprising'] = per_game['RedAlert3']
+    per_game = {'RedAlert3': layouts(args.schemas, 'RedAlert3')}
+    for game in GAMES[1:]:
+        schemas = getattr(args, OPTION[game])
+        if schemas:
+            per_game[game] = layouts(schemas, game)
+        else:
+            print('warning: no --%s: %s gets the Red Alert 3 offsets' % (OPTION[game].replace('_', '-'), game),
+                  file=sys.stderr)
+            per_game[game] = per_game['RedAlert3']
     for t, names in FIELDS:
         if per_game['RedAlert3'][t][1][names[0]] == NONE and all(per_game[g][t][1][n] == NONE for g in GAMES for n in names):
             raise SystemExit('%s: none of its fields found' % t)

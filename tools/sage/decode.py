@@ -80,7 +80,16 @@ RULES_V5 = {
     # 'embedded_file':     AudioMixer / PathMusicMap hold the whole file (xmldecode.EMBEDDED_FILE_TYPES)
     # 'armor_percent':     ArmorTemplate's per-lethality DamageSetting list is compiled to one Percent
 }
-RULES_CC4 = {'optional_inline', 'simple_v5', 'poly_asset_levels', 'poly_byvalue', 'merge_choice', 'list_byvalue', 'embedded_file', 'armor_percent'}
+# (poly_root0: CC4's PlayerPowerButtonTemplate Data / Power, the root type PlayerPowerButtonTemplateData, has 0 too)
+RULES_CC4 = {'optional_inline', 'simple_v5', 'poly_asset_levels', 'poly_byvalue', 'poly_root0', 'merge_choice',
+             'list_byvalue', 'embedded_file', 'armor_percent'}
+# Red Alert 3 and Uprising follow some of them too, as the relocation tables of every "Xml"-group asset say: an optional
+# attribute with a default is stored inline (AITargetingHeuristic's SortType, UpgradeTemplate's), pipeline-only elements
+# are not compiled (MissionTemplate's PrerequisiteTemplate), the root polymorphic type has 0 (Uprising's
+# PlayerPowerButtonTemplate Data / Power), a polymorphic list can hold its items by value (Uprising's UIConfigList
+# GeneralMovie); a FileReference (anyURI) is a string, and PathMusicMap holds its file ('anyuri_string':
+# SageDurationUnsignedInt stays as it was, unlike simple_v5). None of them changes a Tokenized type.
+RULES_RA3 = {'optional_inline', 'pipeline_elements', 'poly_root0', 'poly_byvalue', 'anyuri_string', 'embedded_file'}
 
 
 def rule(name):
@@ -89,7 +98,7 @@ def rule(name):
         return name in RULES_V5
     if GAME_VERSION.get('game') == 'cc4':
         return name in RULES_CC4
-    return False
+    return name in RULES_RA3
 
 
 def enum_values(name, restriction):
@@ -142,6 +151,8 @@ class SimpleTypes:
     def _kind(self, name, depth):
         if rule('simple_v5') and name in SIMPLE_BASE_V5:
             return SIMPLE_BASE_V5[name], None
+        if rule('anyuri_string') and name == 'anyURI':
+            return 'string', None
         if name in SIMPLE_BASE:
             return SIMPLE_BASE[name], None
         st = self.S.simple.get(name)

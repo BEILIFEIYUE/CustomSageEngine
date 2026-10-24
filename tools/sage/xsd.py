@@ -14,23 +14,41 @@ def local(qname):
 
 
 class Schema:
+    """Every type of every .xsd file under root. A few types are defined twice, in a file the others include and in
+    a stale copy nobody includes (CC3's Includes/CrowdResponse.xsd, Includes/LargeGroupAudioKeyList.xsd; every
+    game's Modules/UpdateModule.xsd): the included file's definition is the one the game was compiled with, whatever
+    order the files are found in."""
+
     def __init__(self, root):
         self.complex = {}
         self.simple = {}
         files = glob.glob(os.path.join(root, '**', '*.xsd'), recursive=True)
         if not files:
             raise FileNotFoundError('no .xsd files under %s' % root)
+        tops = []
+        included = set()
         for f in files:
             try:
                 top = ET.parse(f).getroot()
             except ET.ParseError as e:
                 print('warning: %s: %s' % (f, e), file=sys.stderr)
                 continue
+            tops.append((f, top))
             for c in top:
-                if c.tag == XS + 'complexType':
-                    self.complex[c.get('name')] = c
-                elif c.tag == XS + 'simpleType':
-                    self.simple[c.get('name')] = c
+                if c.tag in (XS + 'include', XS + 'import') and c.get('schemaLocation'):
+                    included.add(os.path.basename(c.get('schemaLocation').replace('\\', '/')).lower())
+        from_included = {}
+        for f, top in tops:
+            inc = os.path.basename(f).lower() in included
+            for c in top:
+                if c.tag not in (XS + 'complexType', XS + 'simpleType'):
+                    continue
+                table = self.complex if c.tag == XS + 'complexType' else self.simple
+                key = (c.tag, c.get('name'))
+                if key in from_included and from_included[key] and not inc:
+                    continue    # (an included file's definition is not replaced by a stale copy's)
+                table[c.get('name')] = c
+                from_included[key] = inc
         self._members = {}
 
     def members(self, name):

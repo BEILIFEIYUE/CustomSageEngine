@@ -10,8 +10,12 @@
 //   stream_test --game <RA3 folder> --mod <file.skudef>  a mod on top of the game
 //   stream_test --big <archive.big> [--big ...]          archives as they are, no .skudef (START= names the stream to
 //                                                        load first; e.g. Kane's Wrath's Core/1.0/Apt.big with APT=all)
-// Environment: START=data\global.manifest loads another stream; UNRESOLVED=1 lists dangling references;
-// GAME=uprising reads loose files as Uprising's (with --game the .skudef says which game it is).
+// Environment: START=data\global.manifest loads another stream (ALSO=a,b: more after it); UNRESOLVED=1 lists dangling
+// references;
+// GAME=uprising (cc3, kw, cc4) reads loose files as Uprising's (Command & Conquer 3's, Kane's Wrath's, Tiberian
+// Twilight's); with --game the .skudef says which game it is.
+// XMLDUMP=<out.xml>: every "Xml"-group asset (all but the Tokenized types) read through the game's compiled layout
+// (Common/SageXmlView.h) and written as XML, for tools/sage/xmlcheck.py check.
 // On a case-sensitive file system the .skudef names must match their add-config lines.
 // Archives are read the way the engine mounts them: the .skudef chain, first archive wins.
 #include "Common/SageAssetDatabase.h"
@@ -21,6 +25,7 @@
 #include "Common/SageGameData.h"
 #include "Common/SageApt.h"
 #include "Common/SageEnums.h"
+#include "Common/SageXmlView.h"
 #include <chrono>
 #include <set>
 #include <strings.h>
@@ -30,6 +35,7 @@
 #include <cstdlib>
 #include <map>
 #include <string>
+#include <unordered_map>
 
 #ifdef STREAM_TEST_MP3
 // EALayer3 needs an MPEG decoder; the engine takes miniaudio's (Dependencies/Miles). Build with
@@ -222,8 +228,17 @@ int main(int argc, char **argv)
 	{
 		files.m_loose = true;
 		if (const char *g = getenv("GAME"))
+		{
 			if (strcasecmp(g, "uprising") == 0)
 				Sage::selectGame(Sage::Game::Uprising);
+			else if (strcasecmp(g, "cc3") == 0)
+				Sage::selectGame(Sage::Game::TiberiumWars);
+			else if (strcasecmp(g, "kw") == 0)
+				Sage::selectGame(Sage::Game::KanesWrath);
+			else if (strcasecmp(g, "cc4") == 0)
+				Sage::selectGame(Sage::Game::TiberianTwilight);
+			printf("data of %s\n", Sage::gameName(Sage::currentGame()));
+		}
 	}
 
 	Sage::AssetDatabase db(files);
@@ -236,6 +251,19 @@ int main(int argc, char **argv)
 	}
 	if (manifest.empty() && mod.empty())
 		db.loadStream("data\\global.manifest"), db.loadStream("data\\audio.manifest"), db.loadStream("data\\locale.manifest");
+	if (const char *also = getenv("ALSO"))   // ALSO=<manifest>[,<manifest>...]: more streams on top (e.g. static_l, worldbuilder)
+	{
+		std::string list(also);
+		for (size_t s = 0; s < list.size();)
+		{
+			size_t e = list.find(',', s);
+			if (e == std::string::npos)
+				e = list.size();
+			if (e > s && !db.loadStream(list.substr(s, e - s)))
+				printf("cannot load %s\n", list.substr(s, e - s).c_str());
+			s = e + 1;
+		}
+	}
 	db.resolveReferences();
 	for (const std::string &m : db.messages())
 		printf("%s\n", m.c_str());
@@ -692,6 +720,8 @@ int main(int argc, char **argv)
 	{
 		Sage::ImportOptions opt;
 		opt.find = [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); };
+		if (getenv("IMPORTSCIENCE"))   // (IMPORTSCIENCE=1: as if the engine had every science: the protocols' powers)
+			opt.knowsScience = [](const char *) { return true; };
 		opt.all = [&](const char *type)
 		{
 			std::vector<const Sage::Asset *> out;
@@ -712,6 +742,100 @@ int main(int argc, char **argv)
 				printf("skipped: %s\n", s.c_str());
 			for (const std::string &s : r.notes)
 				printf("note: %s\n", s.c_str());
+		}
+	}
+	if (const char *xmlOut = getenv("XMLDUMP"))   // XMLDUMP=<out.xml>: every asset of the game's structure layout as XML
+	{
+		const Sage::XmlLayout *layout = Sage::structLayout();
+		if (!layout)
+		{
+			fprintf(stderr, "XMLDUMP: %s has no structure layout\n", Sage::gameName(Sage::currentGame()));
+			return 1;
+		}
+		std::unordered_map<uint32_t, const char *> names;
+		std::set<uint32_t> types;
+		for (const Sage::AssetStream *s : db.streams())
+			for (size_t i = 0; i < s->getAssetCount(); ++i)
+			{
+				const Sage::Asset &a = s->getAsset(i);
+				names.emplace(a.instanceId, a.instanceName());
+				types.insert(a.typeId);
+			}
+		const Sage::XmlView::Names nameOf = [&names](uint32_t id) -> const char * {
+			auto it = names.find(id);
+			return it == names.end() ? nullptr : it->second;
+		};
+		std::string out = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<XmlDump>\n";
+		size_t count = 0, noData = 0, warnings = 0, otherTypes = 0;
+		for (uint32_t t : types)
+		{
+			if (!layout->typeByHash(t))
+			{
+				++otherTypes;
+				continue;
+			}
+			for (const Sage::Asset *listed : db.all(t))
+			{
+				const Sage::Asset *a = db.find(listed->typeId, listed->instanceId);
+				Sage::XmlView v = Sage::XmlView::of(a, *layout);
+				if (!v.valid())
+				{
+					++noData;
+					continue;
+				}
+				std::vector<std::string> w;
+				v.dump(out, nameOf, &w);
+				for (const std::string &s : w)
+					fprintf(stderr, "warning: %s: %s\n", a->name, s.c_str());
+				warnings += w.size();
+				++count;
+			}
+		}
+		out += "</XmlDump>\n";
+		FILE *f = fopen(xmlOut, "wb");
+		if (!f)
+			return 1;
+		fwrite(out.data(), 1, out.size(), f);
+		fclose(f);
+		printf("XMLDUMP: %zu assets (%zu without data), %zu warnings, %zu types not in the layout -> %s\n", count, noData,
+		       warnings, otherTypes, xmlOut);
+	}
+	if (getenv("FACTSDUMP"))   // FACTSDUMP=1: unitFacts / armorFacts / attributeModifierFacts and the veterancy levels of all
+	{                          // (comparing two builds)
+		Sage::ImportOptions opt;
+		opt.find = [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); };
+		opt.all = [&](const char *type)
+		{
+			std::vector<const Sage::Asset *> out;
+			for (const Sage::Asset *x : db.all(Sage::hash(type)))
+				out.push_back(db.find(x->typeId, x->instanceId));
+			return out;
+		};
+		std::vector<const Sage::Asset *> armors;
+		for (const Sage::Asset *a : db.all(Sage::hash("GameObject")))
+			printf("unit %s\n", Sage::unitFacts(*db.find(a->typeId, a->instanceId), opt, armors).c_str());
+		for (const Sage::Asset *a : armors)
+			printf("armor %s\n", Sage::armorFacts(*a).c_str());
+		for (const Sage::Asset *a : db.all(Sage::hash("AttributeModifier")))
+			printf("modifier %s\n", Sage::attributeModifierFacts(*db.find(a->typeId, a->instanceId)).c_str());
+		for (const Sage::Asset *a : db.all(Sage::hash("ExperienceLevelTemplate")))
+		{
+			Sage::ExperienceLevelData e;
+			if (!Sage::readExperienceLevel(*db.find(a->typeId, a->instanceId), e))
+			{
+				printf("level %s: not read\n", a->instanceName());
+				continue;
+			}
+			printf("level %s: rank %d, required %d, award %d, upgrades", a->instanceName(), e.rank, e.requiredExperience, e.experienceAward);
+			for (uint32_t u : e.upgrades)
+				printf(" %08X", u);
+			printf(", targets");
+			for (uint32_t u : e.targets)
+				printf(" %08X", u);
+			printf(", modifiers");
+			for (uint32_t u : e.modifiers)
+				printf(" %08X", u);
+			printf("\n");
 		}
 	}
 	if (const char *dump = getenv("DUMPASSET"))   // DUMPASSET=Type:Name[,Type:Name...] -> <Type>_<Name>.asset (decode_raw.py)

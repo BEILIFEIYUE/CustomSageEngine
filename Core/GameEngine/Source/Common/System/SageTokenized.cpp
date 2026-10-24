@@ -20,6 +20,8 @@
 
 #include "Common/SageTokenized.h"
 
+#include <cstring>
+
 namespace Sage
 {
 
@@ -33,6 +35,23 @@ uint32_t countHash()
 	return h;
 }
 } // namespace
+
+TokenObject::TokenObject(const XmlView &view)
+	: m_asset(view.valid() ? view.asset() : nullptr), m_table(view.offset()), m_type(view.type() ? view.type()->hash : 0),
+	  m_view(view)
+{
+}
+
+TokenObject TokenObject::root(const Asset &asset)
+{
+	if (const XmlLayout *layout = structLayout())
+	{
+		const XmlView v = XmlView::of(&asset, *layout);
+		if (v.valid())
+			return TokenObject(v);
+	}
+	return TokenObject(asset, 0, asset.typeId);
+}
 
 uint32_t TokenObject::find(uint32_t table, uint32_t fieldHash, int depth, uint32_t *type) const
 {
@@ -66,12 +85,22 @@ uint32_t TokenObject::offset(const char *field) const
 {
 	if (!m_asset)
 		return 0;
+	if (m_view.valid())
+		return m_view.valueOffset(field);
 	return find(m_table, hash(field), 0);
 }
 
 uint32_t TokenObject::fieldType(const char *field) const
 {
 	uint32_t type = 0;
+	if (m_view.valid())
+	{
+		// (a structure: the enumeration's or flag set's type name, the only ones asked for)
+		const XmlField *f = m_view.field(field);
+		if (f && f->enumIndex >= 0 && (f->value == XV_ENUM || f->value == XV_FLAGS))
+			type = hash(m_view.layout()->enums[f->enumIndex].name);
+		return type;
+	}
 	if (m_asset)
 		find(m_table, hash(field), 0, &type);
 	return type;
@@ -81,6 +110,16 @@ void TokenObject::fields(std::vector<std::pair<uint32_t, uint32_t>> &out) const
 {
 	if (!m_asset)
 		return;
+	if (m_view.valid())
+	{
+		const XmlType *t = m_view.type();
+		for (uint16_t i = 0; i < t->fieldCount; ++i)
+		{
+			const char *name = m_view.layout()->fields[t->firstField + i].name;
+			out.push_back(std::make_pair(hash(name), m_view.valueOffset(name)));
+		}
+		return;
+	}
 	uint32_t p = m_table;
 	while (inside(p, 12))
 	{
@@ -115,11 +154,13 @@ bool TokenObject::isType(const char *typeName) const
 	for (const char *suffix : {"", "ModuleData", "Type", "Data"})
 		if (m_type == hash((std::string(typeName) + suffix).c_str()))
 			return true;
-	return false;
+	return m_view.valid() && strcmp(m_view.element(), typeName) == 0;
 }
 
 float TokenObject::getNumber(const char *field, float fallback) const
 {
+	if (m_view.valid())
+		return m_view.real(field, fallback);	// (the layout says whether it is an integer)
 	const uint32_t o = offset(field);
 	if (!o || !inside(o, 4))
 		return fallback;
@@ -180,6 +221,28 @@ const Asset *TokenObject::getRef(const char *field) const
 	return o && inside(o, 4) ? m_asset->reference(o) : nullptr;
 }
 
+uint32_t TokenObject::getId(const char *field) const
+{
+	if (m_view.valid())
+		return m_view.id(field);
+	return getU32(field);
+}
+
+bool TokenObject::flagNamed(const char *field, const char *flag) const
+{
+	if (!m_view.valid())
+		return false;
+	const XmlField *f = m_view.field(field);
+	if (!f || f->value != XV_FLAGS || f->enumIndex < 0)
+		return false;
+	const XmlLayout &l = *m_view.layout();
+	const XmlEnum &e = l.enums[f->enumIndex];
+	for (int i = 0; i < e.count; ++i)
+		if (strcmp(l.enumNames[e.first + i].name, flag) == 0)
+			return m_view.flag(field, l.enumNames[e.first + i].value);
+	return false;
+}
+
 std::vector<uint32_t> TokenObject::getFlags(const char *field, unsigned words) const
 {
 	std::vector<uint32_t> out(words, 0);
@@ -208,6 +271,11 @@ TokenObject TokenObject::itemAt(uint32_t off) const
 
 TokenObject TokenObject::object(const char *field) const
 {
+	if (m_view.valid())
+	{
+		const XmlView c = m_view.child(field);
+		return c.valid() ? TokenObject(c) : TokenObject();
+	}
 	const uint32_t o = offset(field);
 	if (!o || !inside(o, 12))
 		return TokenObject();
@@ -222,6 +290,12 @@ TokenObject TokenObject::object(const char *field) const
 std::vector<TokenObject> TokenObject::list(const char *field) const
 {
 	std::vector<TokenObject> out;
+	if (m_view.valid())
+	{
+		for (const XmlView &v : m_view.list(field))
+			out.push_back(TokenObject(v));
+		return out;
+	}
 	const uint32_t o = offset(field);
 	if (!o || !inside(o, 12) || m_asset->u32(o) != countHash())
 		return out;
@@ -240,9 +314,21 @@ std::vector<TokenObject> TokenObject::list(const char *field) const
 	return out;
 }
 
+std::vector<uint32_t> TokenObject::ids(const char *field) const
+{
+	if (m_view.valid())
+		return m_view.ids(field);
+	std::vector<uint32_t> out;
+	for (uint32_t off : valueList(field))
+		out.push_back(u32At(off));
+	return out;
+}
+
 std::vector<uint32_t> TokenObject::valueList(const char *field) const
 {
 	std::vector<uint32_t> out;
+	if (m_view.valid())
+		return m_view.itemOffsets(field);
 	const uint32_t o = offset(field);
 	if (!o || !inside(o, 12) || m_asset->u32(o) != countHash())
 		return out;

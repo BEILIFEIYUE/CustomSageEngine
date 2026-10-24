@@ -37,12 +37,20 @@
 //   units      Angle in radians, Time in seconds, Percentage as a fraction,
 //              Velocity per logic frame (source value / 5).
 //
+// The same interface reads the assets that are plain structures ("Xml" group: every asset type of
+// Command & Conquer 3 and Kane's Wrath, the others of Tiberian Twilight) through the game's compiled
+// layout (Common/SageXmlView.h): root() gives a view of the structure when the current game's layout
+// has the asset's type. The values are stored the same way in both (numbers, flag words, 1-based
+// reference indices, {length, offset} strings), so offset() and the readers at an offset work alike;
+// lists and objects come from the layout. type() is then the structure's type hash.
+//
 // Only the standard library is used (tools/sage/stream_test.cpp links it too).
 // ---------------------------------------------------------------------------
 
 #pragma once
 
 #include "Common/SageAssetStream.h"
+#include "Common/SageXmlView.h"
 
 #include <string>
 #include <vector>
@@ -55,11 +63,17 @@ class TokenObject
 public:
 	TokenObject() = default;
 	TokenObject(const Asset &asset, uint32_t table, uint32_t type = 0) : m_asset(&asset), m_table(table), m_type(type) {}
+	/// a structure read through a compiled layout
+	explicit TokenObject(const XmlView &view);
 
-	/// the whole instance of a Tokenized asset
-	static TokenObject root(const Asset &asset) { return TokenObject(asset, 0, asset.typeId); }
+	/// the whole instance of an asset: a Tokenized one's table, or a view of a structure when the current game's
+	/// compiled layout has its type (Common/SageXmlView.h structLayout)
+	static TokenObject root(const Asset &asset);
 
 	bool valid() const { return m_asset != nullptr; }
+	/// read through a compiled layout (a structure), not a Tokenized table
+	bool isStructure() const { return m_view.valid(); }
+	const XmlView &view() const { return m_view; }
 	const Asset *asset() const { return m_asset; }
 	/// hash of the concrete type name for polymorphic values (modules, nuggets), else 0
 	uint32_t type() const { return m_type; }
@@ -84,6 +98,12 @@ public:
 	std::string stringAt(uint32_t off) const;
 	/// strong reference: the referenced asset (nullptr when not set or not loaded)
 	const Asset *getRef(const char *field) const;
+	/// the instance id a reference names: a weak one or a string hash as it is, a strong one's (a structure's: by its
+	/// kind in the layout; a Tokenized value as it is, as getU32)
+	uint32_t getId(const char *field) const;
+	/// a structure's flag set: whether the flag of that name is set (false when there is no such flag, and for a
+	/// Tokenized value, whose flags have no names here)
+	bool flagNamed(const char *field, const char *flag) const;
 	/// flag words (bit n of the enumeration = bit n%32 of word n/32)
 	std::vector<uint32_t> getFlags(const char *field, unsigned words) const;
 
@@ -93,6 +113,9 @@ public:
 	std::vector<TokenObject> list(const char *field) const;
 	/// a list of simple values: the offset of each item's value
 	std::vector<uint32_t> valueList(const char *field) const;
+	/// a list of references (strong: indices into the asset's references; weak, string hashes: the hash): the
+	/// instance ids they name (a Tokenized list: the values as they are)
+	std::vector<uint32_t> ids(const char *field) const;
 
 	/// every field: name hash and value offset (debugging)
 	void fields(std::vector<std::pair<uint32_t, uint32_t>> &out) const;
@@ -109,6 +132,7 @@ private:
 	const Asset *m_asset = nullptr;
 	uint32_t m_table = 0;
 	uint32_t m_type = 0;
+	XmlView m_view;		///< valid: a structure (m_table is its offset)
 };
 
 } // namespace Sage

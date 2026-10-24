@@ -95,6 +95,22 @@ std::string format(const char *fmt, const char *a, uint32_t x = 0, uint32_t y = 
 	snprintf(buf, sizeof(buf), fmt, a, x, y);
 	return buf;
 }
+
+/// a reference slot holds a 1-based index into the asset's reference list (0: none); version 5 (Command & Conquer 3,
+/// Kane's Wrath) a 0-based one, in the slots its .imp list names (the others are 0)
+bool referenceInRange(uint32_t index, uint32_t refCount, uint16_t version)
+{
+	return version == 5 ? index < refCount : index <= refCount;
+}
+
+/// version 5: the 0-based index made 1-based, as the other versions store it, so every reader sees the same
+void bumpReference(uint8_t *slot)
+{
+	uint32_t v;
+	memcpy(&v, slot, 4);
+	++v;
+	memcpy(slot, &v, 4);
+}
 } // namespace
 
 bool manifestLayout(const std::vector<uint8_t> &m, ManifestLayout &out)
@@ -176,13 +192,15 @@ bool AssetStream::fetch(const Asset &a, FileSource &files, std::string &error)
 	for (uint32_t r = 0; r < w.importCount; ++r)
 	{
 		const uint32_t slot = w.imports[r];
-		if (static_cast<uint64_t>(slot) + 4 > w.size || w.u32(slot) > w.refCount)
+		if (static_cast<uint64_t>(slot) + 4 > w.size || !referenceInRange(w.u32(slot), w.refCount, m_version))
 		{
 			error = format("%s: reference slot %u out of range", w.name, slot);
 			w.data = nullptr;
 			m_fetched.erase(index);
 			return false;
 		}
+		if (m_version == 5)
+			bumpReference(buf.data() + slot);
 	}
 	m_fetchedBytes += w.size;
 	return true;
@@ -205,6 +223,7 @@ bool AssetStream::parse(uint64_t lazyBinSize, std::string &error)
 		return false;
 	}
 	m_linked = lay.linked;
+	m_version = lay.version;
 	if (lay.bigEndian)
 	{
 		error = "big-endian (console) stream, not supported";
@@ -338,16 +357,19 @@ bool AssetStream::parse(uint64_t lazyBinSize, std::string &error)
 				return false;
 			}
 		}
-		// every reference slot must hold an index into the reference list
+		// every reference slot must hold an index into the reference list (version 5: 0-based, made
+		// 1-based here like the other versions')
 		for (uint32_t r = 0; r < (a.data ? a.importCount : 0); ++r)
 		{
 			const uint32_t slot = rd32(m_imp, impOff + r * 4);
-			if (static_cast<uint64_t>(slot) + 4 > a.size || a.u32(slot) > a.refCount)
+			if (static_cast<uint64_t>(slot) + 4 > a.size || !referenceInRange(a.u32(slot), a.refCount, m_version))
 			{
 				error = format("%s: reference slot %u out of range (index %u)", a.name, slot,
 				               static_cast<uint64_t>(slot) + 4 > a.size ? 0 : a.u32(slot));
 				return false;
 			}
+			if (m_version == 5)
+				bumpReference(&m_bin[binOff + slot]);
 		}
 		binOff += a.size;
 		reloOff += reloSize;

@@ -20,7 +20,6 @@
 
 #include "Common/SageObjectImport.h"
 #include "Common/SageEnums.h"
-#include "Common/SageLayout.h"
 #include "Common/SageTokenized.h"
 
 #include <algorithm>
@@ -480,8 +479,9 @@ private:
 
 // (R5.7) an UpgradeTemplate the object's modules wait for (TriggeredBy) or a veterancy level gives, as an engine
 // Upgrade: its type (PLAYER, OBJECT: the same numbers), time and cost. One the data does not have (not loaded): an
-// object upgrade under its hash, so the modules naming it are still accepted. UpgradeTemplate is an "Xml" type:
-// tools/sage/layout.py UpgradeTemplate (Type 36, BuildTime 40, BuildCost 44)
+// object upgrade under its hash, so the modules naming it are still accepted. UpgradeTemplate is an "Xml" type, read
+// by field name through the game's compiled layout (Common/SageXmlView.h; Red Alert 3: Type 36, BuildTime 40,
+// BuildCost 44)
 std::string Importer::upgrade(uint32_t id)
 {
 	const Asset *u = id && opt.find ? opt.find("UpgradeTemplate", id) : nullptr;
@@ -492,11 +492,12 @@ std::string Importer::upgrade(uint32_t id)
 	uint32_t type = 1;
 	float buildTime = 0;
 	int32_t cost = 0;
-	if (u && u->data && u->size >= 48)
+	if (u && u->data)
 	{
-		type = u->u32(36);
-		memcpy(&buildTime, u->data + 40, 4);
-		cost = (int32_t)u->u32(44);
+		const TokenObject t = TokenObject::root(*u);
+		type = t.getU32("Type", 1);
+		buildTime = t.getFloat("BuildTime");
+		cost = t.getInt("BuildCost");
 	}
 	res.upgradeIni += "Upgrade " + name + "\n";
 	res.upgradeIni += std::string("  Type = ") + (type == 0 ? "PLAYER" : "OBJECT") + "\n";
@@ -506,9 +507,9 @@ std::string Importer::upgrade(uint32_t id)
 	return name;
 }
 
-// (R5.9) a SpecialPowerTemplate (an ability's: its reload time) as an engine SpecialPower. An "Xml" type:
-// tools/sage/layout.py SpecialPowerTemplate (ReloadTime 32, seconds); the offsets are the game's (Common/SageLayout.h:
-// Uprising's are longer from PreventConditions on, its ObjectStatus sets being a word longer)
+// (R5.9) a SpecialPowerTemplate (an ability's: its reload time) as an engine SpecialPower. An "Xml" type, read by
+// field name (the game's layout: Uprising's is longer from PreventConditions on, its ObjectStatus sets being a word
+// longer; Command & Conquer 3's has no PlayerTech)
 std::string Importer::specialPower(uint32_t id)
 {
 	const Asset *sp = id && opt.find ? opt.find("SpecialPowerTemplate", id) : nullptr;
@@ -516,103 +517,81 @@ std::string Importer::specialPower(uint32_t id)
 	if (done.count("S:" + name))
 		return name;
 	done.insert("S:" + name);
-	namespace SP = Layout::SpecialPowerTemplate;
-	float reload = 0;
-	if (sp && sp->data && sp->size >= SP::ReloadTime() + 4)
-		memcpy(&reload, sp->data + SP::ReloadTime(), 4);
+	const TokenObject t = sp && sp->data ? TokenObject::root(*sp) : TokenObject();
+	const float reload = t.getFloat("ReloadTime");
 	// (R5.9) Money: what using it gives, < 0 costs (the spy's bribe: -1000)
-	int32_t money = 0;
-	if (sp && sp->data && sp->size >= SP::Money() + 4)
-		memcpy(&money, sp->data + SP::Money(), 4);
+	const int32_t money = t.getInt("Money");
 	res.specialPowerIni += "SpecialPower " + name + "\n";
 	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
 	if (money != 0)
 		res.specialPowerIni += "  RA3Money = " + std::to_string(money) + "\n";
-	// (R6.7) a secret protocol's power: the protocol it needs (RequiredPlayerTech 308, a PlayerTechRef: the engine's
-	// science RA3_<PlayerTech>, Common/SageGameData.h), not once a higher rank of it is bought (ForbiddenPlayerTech list
-	// 540), only with the objects the player must have (GameDependency 536, a pointer to tools/sage/layout.py
-	// GameDependencyType: RequiredObject list at +12 of GameObjectWeakRefs; the faction's construction yard)
-	if (sp && sp->data && sp->size >= SP::ForbiddenPlayerTech() + 8 && opt.knowsScience)
+	// (R6.7) a secret protocol's power: the protocol it needs (RequiredPlayerTech, a PlayerTechRef: the engine's science
+	// RA3_<PlayerTech>, Common/SageGameData.h), not once a higher rank of it is bought (the ForbiddenPlayerTech list),
+	// only with the objects the player must have (GameDependency: its RequiredObject list of GameObjectWeakRefs; the
+	// faction's construction yard)
+	if (t.valid() && opt.knowsScience)
 	{
-		auto techAt = [&](uint32_t slot) -> std::string
+		auto tech = [&](uint32_t id) -> std::string
 		{
-			const uint32_t v = sp->u32(slot);
-			const uint32_t id = v >= 1 && v <= sp->refCount && sp->refs && sp->refs[v - 1].typeId == hash("PlayerTech") ? sp->refs[v - 1].instanceId : v;
-			const Asset *t = id && opt.find ? opt.find("PlayerTech", id) : nullptr;
-			const std::string n = t ? std::string("RA3_") + t->instanceName() : std::string();
+			const Asset *pt = id && opt.find ? opt.find("PlayerTech", id) : nullptr;
+			const std::string n = pt ? std::string("RA3_") + pt->instanceName() : std::string();
 			return !n.empty() && opt.knowsScience(n.c_str()) ? n : std::string();
 		};
-		const std::string required = techAt(SP::RequiredPlayerTech());
+		const std::string required = tech(refId(t, "RequiredPlayerTech", "PlayerTech"));
 		if (!required.empty())
 		{
 			res.specialPowerIni += "  RequiredScience = " + required + "\n";
 			std::string forbidden;
-			const uint32_t n = sp->u32(SP::ForbiddenPlayerTech()), at = sp->u32(SP::ForbiddenPlayerTech() + 4);
-			for (uint32_t i = 0; i < n && at && at + 4 * i + 4 <= sp->size; ++i)
+			for (uint32_t off : t.valueList("ForbiddenPlayerTech"))
 			{
-				const std::string f = techAt(at + 4 * i);
+				const std::string f = tech(refIdAt(t, off, "PlayerTech"));
 				if (!f.empty())
 					forbidden += " " + f;
 			}
 			if (!forbidden.empty())
 				res.specialPowerIni += "  RA3ForbiddenSciences =" + forbidden + "\n";
 			std::string objects;
-			const uint32_t gd = sp->u32(SP::GameDependency());
-			if (gd && gd + 40 <= sp->size)
-			{
-				const uint32_t count = sp->u32(gd + 12), list = sp->u32(gd + 16);
-				for (uint32_t i = 0; i < count && list && list + 4 * i + 4 <= sp->size; ++i)
-					if (const Asset *go = opt.find ? opt.find("GameObject", sp->u32(list + 4 * i)) : nullptr)
-						objects += std::string(" ") + go->instanceName();
-			}
+			for (uint32_t id : t.object("GameDependency").ids("RequiredObject"))
+				if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
+					objects += std::string(" ") + go->instanceName();
 			if (!objects.empty())
 				res.specialPowerIni += "  RA3RequiredObjects =" + objects + "\n";
 		}
 	}
-	// (R5.12) its sounds when it is used: InitiateSound (36), InitiateAtLocationSound (40), AudioEventInfoRefs
-	if (sp && sp->size >= SP::InitiateAtLocationSound() + 4)
-	{
-		if (const Asset *a = sp->reference(SP::InitiateSound()))
-			res.specialPowerIni += std::string("  InitiateSound = ") + a->instanceName() + "\n";
-		if (const Asset *a = sp->reference(SP::InitiateAtLocationSound()))
-			res.specialPowerIni += std::string("  InitiateAtLocationSound = ") + a->instanceName() + "\n";
-	}
-	// (R6.8 (2)) its announcements, EvaEventRefs: EvaEventToPlayOnSuccess (240), ...WhenSelectingTarget (244),
-	// ...OnInitiateOwner (248), ...Ally (252), ...Enemy (256)
-	if (sp && sp->size >= SP::EvaEventToPlayOnInitiateEnemy() + 4)
-	{
-		static const struct { const Layout::Offset *off; const char *field; } EVA[] = {
-			{&SP::EvaEventToPlayOnSuccess, "RA3EvaSuccess"}, {&SP::EvaEventToPlayWhenSelectingTarget, "RA3EvaSelectingTarget"},
-			{&SP::EvaEventToPlayOnInitiateOwner, "RA3EvaInitiateOwner"}, {&SP::EvaEventToPlayOnInitiateAlly, "RA3EvaInitiateAlly"},
-			{&SP::EvaEventToPlayOnInitiateEnemy, "RA3EvaInitiateEnemy"}};
-		for (const auto &e : EVA)
-			if (const Asset *a = sp->reference((*e.off)()))
-				res.specialPowerIni += std::string("  ") + e.field + " = " + a->instanceName() + "\n";
-	}
-	// (R7.6) the interface's timers: its countdown shown to all (Flags 28, HAS_PUBLIC_TIMER: bit 13), its picture
-	// (TimerImage 300, a PackedTextureImage)
-	if (sp && sp->data && sp->size >= SP::TimerImage() + 4)
-	{
-		if (sp->u32(SP::Flags()) & (1u << 13))
-			res.specialPowerIni += "  RA3PublicTimer = Yes\n";
-		if (const Asset *a = sp->reference(SP::TimerImage()))
-			res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
-	}
+	// (R5.12) its sounds when it is used: InitiateSound, InitiateAtLocationSound (AudioEventInfoRefs)
+	if (const Asset *a = t.getRef("InitiateSound"))
+		res.specialPowerIni += std::string("  InitiateSound = ") + a->instanceName() + "\n";
+	if (const Asset *a = t.getRef("InitiateAtLocationSound"))
+		res.specialPowerIni += std::string("  InitiateAtLocationSound = ") + a->instanceName() + "\n";
+	// (R6.8 (2)) its announcements, EvaEventRefs
+	static const struct { const char *field, *engine; } EVA[] = {
+		{"EvaEventToPlayOnSuccess", "RA3EvaSuccess"}, {"EvaEventToPlayWhenSelectingTarget", "RA3EvaSelectingTarget"},
+		{"EvaEventToPlayOnInitiateOwner", "RA3EvaInitiateOwner"}, {"EvaEventToPlayOnInitiateAlly", "RA3EvaInitiateAlly"},
+		{"EvaEventToPlayOnInitiateEnemy", "RA3EvaInitiateEnemy"}};
+	for (const auto &e : EVA)
+		if (const Asset *a = t.getRef(e.field))
+			res.specialPowerIni += std::string("  ") + e.engine + " = " + a->instanceName() + "\n";
+	// (R7.6) the interface's timers: its countdown shown to all (Flags HAS_PUBLIC_TIMER), its picture (TimerImage, a
+	// PackedTextureImage)
+	if (t.flagNamed("Flags", "HAS_PUBLIC_TIMER"))
+		res.specialPowerIni += "  RA3PublicTimer = Yes\n";
+	if (const Asset *a = t.getRef("TimerImage"))
+		res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
 	res.specialPowerIni += "End\n\n";
 	return name;
 }
 
-// (R5.10) a SpecialPowerTemplate's PreventConditions (ObjectStatusBitFlags at 56, 7 words): the statuses it cannot be
-// used in, by name (empty: none)
+// (R5.10) a SpecialPowerTemplate's PreventConditions (ObjectStatusBitFlags): the statuses it cannot be used in, by
+// name (empty: none)
 std::string Importer::specialPowerPrevent(uint32_t id)
 {
 	const Asset *sp = id && opt.find ? opt.find("SpecialPowerTemplate", id) : nullptr;
-	const uint32_t at = Layout::SpecialPowerTemplate::PreventConditions();
-	if (!sp || !sp->data || sp->size < at + ObjectStatusWords * 4)
+	if (!sp || !sp->data)
 		return std::string();
-	std::vector<uint32_t> words(ObjectStatusWords, 0);
-	memcpy(words.data(), sp->data + at, ObjectStatusWords * 4);
-	return flagNames(words, ObjectStatusNames);
+	const TokenObject t = TokenObject::root(*sp);
+	if (!t.has("PreventConditions"))
+		return std::string();
+	return flagNames(t.getFlags("PreventConditions", ObjectStatusWords), ObjectStatusNames);
 }
 
 // (R5.7) the upgrade conditions of an upgrade module (Red Alert 3's and the engine's alike): the upgrades that start
@@ -1418,57 +1397,43 @@ std::string Importer::objectFilter(const TokenObject &f)
 	return s;
 }
 
-/// (R6.8 (3)) an ObjectFilterAsset's filter, as objectFilter: an "Xml" type (tools/sage/layout.py ObjectFilterAsset: the
-/// ObjectFilter at +4: +4 Rule, +8 Relationship, +16 Include and +52 Exclude (KindOf words), +88 and +92 StatusBitFlags
-/// and StatusBitFlagsExclude (offsets of their words), +96 IncludeThing and +104 ExcludeThing ({count, offset} of
-/// GameObject weak references))
+/// (R6.8 (3)) an ObjectFilterAsset's filter, as objectFilter: an "Xml" type, read by field name (its Filter: Rule,
+/// Relationship, Include and Exclude (KindOf sets), StatusBitFlags and StatusBitFlagsExclude, IncludeThing and
+/// ExcludeThing (GameObject weak references); the game's layout: Uprising's KindOf sets are a word longer)
 std::string Importer::objectFilterAsset(const Asset &a)
 {
-	// (the offsets are the game's, Common/SageLayout.h: Uprising's KindOf sets are a word longer)
-	namespace OF = Layout::ObjectFilter;
-	const uint32_t f = Layout::ObjectFilterAsset::Filter();
-	if (!a.data || a.size < f + OF::StructSize())
+	const TokenObject f = a.data ? TokenObject::root(a).object("Filter") : TokenObject();
+	if (!f.valid())
 		return std::string();
 	static const char *const RULES[] = {"NONE", "ALL", "ANY", "NONE"};
-	const uint32_t rule = a.u32(f + OF::Rule());
+	const uint32_t rule = f.getU32("Rule");
 	std::string s = RULES[rule < 4 ? rule : 3];
-	auto words = [&](uint32_t off, unsigned n)
-	{
-		std::vector<uint32_t> w(n, 0);
-		for (unsigned i = 0; i < n && off + 4 * i + 4 <= a.size; ++i)
-			w[i] = a.u32(off + 4 * i);
-		return w;
-	};
 	for (const char *sign : {"+", "-"})
 	{
-		const std::vector<uint32_t> kinds = words(f + (sign[0] == '+' ? OF::Include() : OF::Exclude()), KindOfWords);
+		const std::vector<uint32_t> kinds = f.getFlags(sign[0] == '+' ? "Include" : "Exclude", KindOfWords);
 		for (const EnumName *e = KindOfNames; e->name; ++e)
 			if (flagSet(kinds, e->value))
 				s += std::string(" ") + sign + e->name;
 	}
 	static const char *const RELATIONS[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
-	const uint32_t rel = a.u32(f + OF::Relationship());
+	const uint32_t rel = f.getU32("Relationship");
 	for (int i = 0; i < 4; ++i)
 		if (rel & (1u << i))
 			s += std::string(" ") + RELATIONS[i];
 	for (const char *sign : {"+", "-"})
 	{
-		const uint32_t at = a.u32(f + (sign[0] == '+' ? OF::StatusBitFlags() : OF::StatusBitFlagsExclude()));
-		if (!at)
+		const char *field = sign[0] == '+' ? "StatusBitFlags" : "StatusBitFlagsExclude";
+		if (!f.has(field))
 			continue;
-		const std::vector<uint32_t> st = words(at, ObjectStatusWords);
+		const std::vector<uint32_t> st = f.getFlags(field, ObjectStatusWords);
 		for (const EnumName *e = ObjectStatusNames; e->name; ++e)
 			if (flagSet(st, e->value))
 				s += std::string(" ") + sign + "STATUS:" + e->name;
 	}
 	for (const char *sign : {"+", "-"})
-	{
-		const uint32_t list = f + (sign[0] == '+' ? OF::IncludeThing() : OF::ExcludeThing());
-		const uint32_t n = a.u32(list), at = a.u32(list + 4);
-		for (uint32_t i = 0; i < n && at && at + 4 * i + 4 <= a.size; ++i)
-			if (const Asset *g = opt.find ? opt.find("GameObject", a.u32(at + 4 * i)) : nullptr)
+		for (uint32_t id : f.ids(sign[0] == '+' ? "IncludeThing" : "ExcludeThing"))
+			if (const Asset *g = opt.find ? opt.find("GameObject", id) : nullptr)
 				s += std::string(" ") + sign + "THING:" + g->instanceName();
-	}
 	return s;
 }
 
@@ -1486,37 +1451,38 @@ std::string Importer::nuggetFilter(const TokenObject &n)
 
 /// (R6.3) a Red Alert 3 LogicCommandSet as the engine's CommandSet (named RA3CS_<name>): its UNIT_BUILD commands (a
 /// factory's units, imported too) as CommandButtons (RA3CB_<command>); the others (construction, upgrades,
-/// abilities, stances...): later (R6.4, R6.5, R6.7). "Xml" types (tools/sage/layout.py): LogicCommandSet +4 Cmd
-/// ({count, offset of the array of references}); LogicCommand +4 Type, +20 Object (offset of a reference)
+/// abilities, stances...): later (R6.4, R6.5, R6.7). "Xml" types, read by field name: LogicCommandSet Cmd (the
+/// commands' references); LogicCommand Type, Upgrade, Object (optional references)
 std::string Importer::commandSet(const Asset &cs)
 {
 	const std::string name = "RA3CS_" + std::string(cs.instanceName());
 	if (done.count("C:" + name))
 		return name;
 	done.insert("C:" + name);
-	if (!cs.data || cs.size < 12)
+	if (!cs.data)
 		return std::string();
+	const TokenObject t = TokenObject::root(cs);
 	const int UNIT_BUILD = enumValue(LogicCommandTypeNames, "UNIT_BUILD");
 	const int YARD_CONSTRUCT = enumValue(LogicCommandTypeNames, "CONSTRUCTION_YARD_CONSTRUCT");
 	const int OBJECT_UPGRADE = enumValue(LogicCommandTypeNames, "OBJECT_UPGRADE");
 	const int PLAYER_UPGRADE = enumValue(LogicCommandTypeNames, "PLAYER_UPGRADE");
-	const uint32_t count = cs.u32(4), list = cs.u32(8);
 	std::string set;
 	int slot = 0;
-	for (uint32_t k = 0; k < count && list && list + 4 * k + 4 <= cs.size; ++k)
+	for (uint32_t off : t.valueList("Cmd"))
 	{
-		const Asset *cmd = refAt(cs, list + 4 * k, "LogicCommand");
-		if (!cmd || !cmd->data || cmd->size < 28)
+		const Asset *cmd = refAt(cs, off, "LogicCommand");
+		if (!cmd || !cmd->data)
 			continue;
+		const TokenObject c = TokenObject::root(*cmd);
 		++slot;   // (the slot it has in Red Alert 3's set, used or not)
 		// (R6.4) a construction yard's building (built, then put down: RA3ConstructionQueue) as the engine's
 		// DOZER_CONSTRUCT, which BuildAssistant::isPossibleToMakeUnit takes for a building
-		const int type = (int)cmd->u32(4);
+		const int type = c.getInt("Type");
 		// (R6.5) an upgrade to research: the engine's OBJECT_UPGRADE / PLAYER_UPGRADE (the Allied security clearance, a
 		// Japanese factory's tech); those of a special power (the protocols): R6.7
 		if (type == OBJECT_UPGRADE || type == PLAYER_UPGRADE)
 		{
-			const uint32_t upSlot = cmd->u32(16);
+			const uint32_t upSlot = c.offset("Upgrade");
 			const Asset *up = upSlot ? refAt(*cmd, upSlot, "UpgradeTemplate") : nullptr;
 			if (!up)
 				continue;
@@ -1532,7 +1498,7 @@ std::string Importer::commandSet(const Asset &cs)
 		}
 		if (type != UNIT_BUILD && type != YARD_CONSTRUCT)
 			continue;
-		const uint32_t objSlot = cmd->u32(20);
+		const uint32_t objSlot = c.offset("Object");
 		const Asset *what = objSlot ? refAt(*cmd, objSlot, "GameObject") : nullptr;
 		if (!what)
 			continue;
@@ -1575,112 +1541,95 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 {
 	const std::string name = "RA3OCL_" + std::string(a.instanceName());
 	atTarget = false;
-	// an "Xml" type: fixed offsets (tools/sage/layout.py ObjectCreationList, CreateObjectNugget): the nugget lists are
-	// {count, offset of the array}; CreateObject nuggets inline, 248 bytes
-	const uint32_t OCL_SIZE = 56, NUGGET_SIZE = 248;
-	if (!a.data || a.size < OCL_SIZE)
+	// an "Xml" type, read by field name: its nugget lists; the nuggets are stored inline
+	if (!a.data)
 		return std::string();
-	auto u32 = [&](uint32_t off) { return off + 4 <= a.size ? a.u32(off) : 0u; };
-	auto f32 = [&](uint32_t off) { float v = 0; if (off + 4 <= a.size) memcpy(&v, a.data + off, 4); return v; };
-	auto ptr = [&](uint32_t off) { const uint32_t p = u32(off); return p < a.size ? p : 0u; };
-	static const char *const OTHER[] = {"Attack", "FireWeapon", "FlingObject", "StrafeAreaSquad", "ParabolicCurve"};
-	for (int k = 0; k < 5; ++k)
-		if (u32(16 + 8 * k) && k != 2 && k != 3 && k != 4)
-			res.notes.push_back(std::string(a.name) + ": " + OTHER[k] + " nuggets (not yet)");
+	const TokenObject t = TokenObject::root(a);
+	// a Vector3's X, Y and Z (inline, or behind a pointer when optional)
+	auto xyz = [&](const TokenObject &n, const char *field) -> std::string
+	{
+		const uint32_t off = n.offset(field);
+		return off ? "X:" + num(n.floatAt(off)) + " Y:" + num(n.floatAt(off + 4)) + " Z:" + num(n.floatAt(off + 8)) : std::string();
+	};
+	static const char *const OTHER[] = {"Attack", "FireWeapon"};
+	for (const char *other : OTHER)
+		if (t.has(other))
+			res.notes.push_back(std::string(a.name) + ": " + other + " nuggets (not yet)");
 	std::string nuggets;
-	// (R6.7 (5)) StrafeAreaSquad (tools/sage/layout.py StrafeAreaNugget, 32 bytes inline): +4 CreateObject (a weak
-	// reference), +8 Count, +12 Height, +16 DistanceFromTarget, +20 InterOffset, +24 IntraOffset (pointers to Vector3s),
-	// +28 MaintainOffestToTarget: the engine's RA3StrafeAreaSquad (each plane always goes for its own point)
+	// (R6.7 (5)) StrafeAreaSquad (StrafeAreaNugget): CreateObject (a weak reference), Count, Height, DistanceFromTarget,
+	// InterOffset, IntraOffset (Vector3s), MaintainOffestToTarget: the engine's RA3StrafeAreaSquad (each plane always goes
+	// for its own point)
+	for (const TokenObject &n : t.list("StrafeAreaSquad"))
 	{
-		const uint32_t SQUAD_SIZE = 32;
-		const uint32_t squads = u32(40), sarray = ptr(44);
-		for (uint32_t i = 0; i < squads && sarray; ++i)
-		{
-			const uint32_t n = sarray + i * SQUAD_SIZE;
-			if (n + SQUAD_SIZE > a.size)
-				break;
-			const Asset *go = opt.find ? opt.find("GameObject", u32(n + 4)) : nullptr;
-			if (!go)
-				continue;
-			std::string c = "  RA3StrafeAreaSquad\n    ObjectName = " + createdObject(*go) + "\n";
-			c += "    Count = " + std::to_string(u32(n + 8) ? u32(n + 8) : 1u) + "\n";
-			c += "    Height = " + num(f32(n + 12)) + "\n    DistanceFromTarget = " + num(f32(n + 16)) + "\n";
-			if (const uint32_t off = ptr(n + 20))
-				c += "    InterOffset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
-			if (const uint32_t off = ptr(n + 24))
-				c += "    IntraOffset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
-			c += "  End\n";
-			nuggets += c;
-		}
+		const Asset *go = opt.find ? opt.find("GameObject", n.getId("CreateObject")) : nullptr;
+		if (!go)
+			continue;
+		std::string c = "  RA3StrafeAreaSquad\n    ObjectName = " + createdObject(*go) + "\n";
+		c += "    Count = " + std::to_string(n.getU32("Count") ? n.getU32("Count") : 1u) + "\n";
+		c += "    Height = " + num(n.getFloat("Height")) + "\n    DistanceFromTarget = " + num(n.getFloat("DistanceFromTarget")) + "\n";
+		const std::string inter = xyz(n, "InterOffset"), intra = xyz(n, "IntraOffset");
+		if (!inter.empty())
+			c += "    InterOffset = " + inter + "\n";
+		if (!intra.empty())
+			c += "    IntraOffset = " + intra + "\n";
+		c += "  End\n";
+		nuggets += c;
 	}
-	// (R6.7 (4)) ParabolicCurve (tools/sage/layout.py ParabolicCurveNugget, 48 bytes inline): +4 Options (bit 0
-	// TRACK_TARGET_OBJECT), +8 CreateObject (a weak reference), +12 InitialDelay, +16 ApproachTime (seconds),
-	// +20 StartDistanceFromTarget, +24 EndDistanceFromTarget, +28 CruiseHeight, +32 AttackHeight, +36 ApproachRoll,
-	// +40 LeaveRoll, +44 Offset (a pointer to a Vector3): the engine's RA3ParabolicCurve (the rolls are for the eye)
+	// (R6.7 (4)) ParabolicCurve (ParabolicCurveNugget): Options (TRACK_TARGET_OBJECT), CreateObject (a weak reference),
+	// InitialDelay, ApproachTime (seconds), Start- and EndDistanceFromTarget, CruiseHeight, AttackHeight, ApproachRoll,
+	// LeaveRoll, Offset (a Vector3): the engine's RA3ParabolicCurve (the rolls are for the eye)
+	for (const TokenObject &n : t.list("ParabolicCurve"))
 	{
-		const uint32_t CURVE_SIZE = 48;
-		const uint32_t curves = u32(48), carray = ptr(52);
-		for (uint32_t i = 0; i < curves && carray; ++i)
-		{
-			const uint32_t n = carray + i * CURVE_SIZE;
-			if (n + CURVE_SIZE > a.size)
-				break;
-			const Asset *go = opt.find ? opt.find("GameObject", u32(n + 8)) : nullptr;
-			if (!go)
-				continue;
-			std::string c = "  RA3ParabolicCurve\n    ObjectName = " + createdObject(*go) + "\n";
-			c += "    InitialDelay = " + num(roundf(f32(n + 12) * 1000)) + "\n";
-			c += "    ApproachTime = " + num(roundf(f32(n + 16) * 1000)) + "\n";
-			c += "    StartDistance = " + num(f32(n + 20)) + "\n    EndDistance = " + num(f32(n + 24)) + "\n";
-			c += "    CruiseHeight = " + num(f32(n + 28)) + "\n    AttackHeight = " + num(f32(n + 32)) + "\n";
-			if (const uint32_t off = ptr(n + 44))
-				c += "    Offset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
-			if (u32(n + 4) & 1u)
-				c += "    TrackTarget = Yes\n";
-			c += "  End\n";
-			nuggets += c;
-		}
+		const Asset *go = opt.find ? opt.find("GameObject", n.getId("CreateObject")) : nullptr;
+		if (!go)
+			continue;
+		std::string c = "  RA3ParabolicCurve\n    ObjectName = " + createdObject(*go) + "\n";
+		c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
+		c += "    ApproachTime = " + num(roundf(n.getFloat("ApproachTime") * 1000)) + "\n";
+		c += "    StartDistance = " + num(n.getFloat("StartDistanceFromTarget")) + "\n    EndDistance = " +
+		     num(n.getFloat("EndDistanceFromTarget")) + "\n";
+		c += "    CruiseHeight = " + num(n.getFloat("CruiseHeight")) + "\n    AttackHeight = " + num(n.getFloat("AttackHeight")) + "\n";
+		const std::string offset = xyz(n, "Offset");
+		if (!offset.empty())
+			c += "    Offset = " + offset + "\n";
+		if (n.flagNamed("Options", "TRACK_TARGET_OBJECT"))
+			c += "    TrackTarget = Yes\n";
+		c += "  End\n";
+		nuggets += c;
 	}
-	// (R6.7 (3)) FlingObject (tools/sage/layout.py FlingObjectNugget, 52 bytes inline): +4 CreateObject (a weak reference),
-	// +8 Speed (a Red Alert 3 logic frame: 1/15 s), +16 Count, +24 Offset (a pointer to a Vector3), +28 DistanceFromTarget,
-	// +36 AngleAroundTarget (degrees), +44 DistanceAtTarget (a pointer to a RealRange): the engine's RA3FlingObject
+	// (R6.7 (3)) FlingObject (FlingObjectNugget): CreateObject (a weak reference), Speed (a Red Alert 3 logic frame: 1/15
+	// s), Count, Offset (a Vector3), DistanceFromTarget and AngleAroundTarget (RealRanges; degrees), DistanceAtTarget (a
+	// RealRange): the engine's RA3FlingObject
+	for (const TokenObject &n : t.list("FlingObject"))
 	{
-		const uint32_t FLING_SIZE = 52;
-		const uint32_t flings = u32(32), farray = ptr(36);
-		for (uint32_t i = 0; i < flings && farray; ++i)
-		{
-			const uint32_t n = farray + i * FLING_SIZE;
-			if (n + FLING_SIZE > a.size)
-				break;
-			const Asset *go = opt.find ? opt.find("GameObject", u32(n + 4)) : nullptr;
-			if (!go)
-				continue;
-			flung.insert(go->instanceId);
-			std::string c = "  RA3FlingObject\n    ObjectName = " + createdObject(*go) + "\n";
-			c += "    Count = " + std::to_string(u32(n + 16) ? u32(n + 16) : 1u) + "\n";
-			if (const uint32_t off = ptr(n + 24))
-				c += "    Offset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
-			c += "    DistanceMin = " + num(f32(n + 28)) + "\n    DistanceMax = " + num(f32(n + 32)) + "\n";
-			c += "    AngleMin = " + num(f32(n + 36)) + "\n    AngleMax = " + num(f32(n + 40)) + "\n";
-			if (const uint32_t at = ptr(n + 44))
-				c += "    LandMin = " + num(f32(at)) + "\n    LandMax = " + num(f32(at + 4)) + "\n";
-			c += "    Speed = " + num(f32(n + 8) * 0.5f) + "\n";
-			c += "  End\n";
-			nuggets += c;
-		}
+		const Asset *go = opt.find ? opt.find("GameObject", n.getId("CreateObject")) : nullptr;
+		if (!go)
+			continue;
+		flung.insert(go->instanceId);
+		std::string c = "  RA3FlingObject\n    ObjectName = " + createdObject(*go) + "\n";
+		c += "    Count = " + std::to_string(n.getU32("Count") ? n.getU32("Count") : 1u) + "\n";
+		const std::string offset = xyz(n, "Offset");
+		if (!offset.empty())
+			c += "    Offset = " + offset + "\n";
+		const uint32_t dist = n.offset("DistanceFromTarget"), angle = n.offset("AngleAroundTarget");
+		c += "    DistanceMin = " + num(n.floatAt(dist)) + "\n    DistanceMax = " + num(n.floatAt(dist + 4)) + "\n";
+		c += "    AngleMin = " + num(n.floatAt(angle)) + "\n    AngleMax = " + num(n.floatAt(angle + 4)) + "\n";
+		if (const uint32_t at = n.offset("DistanceAtTarget"))
+			c += "    LandMin = " + num(n.floatAt(at)) + "\n    LandMax = " + num(n.floatAt(at + 4)) + "\n";
+		c += "    Speed = " + num(n.getFloat("Speed") * 0.5f) + "\n";
+		c += "  End\n";
+		nuggets += c;
 	}
-	const uint32_t count = u32(8), array = ptr(12);
-	for (uint32_t i = 0; i < count && array; ++i)
+	bool first = true;
+	for (const TokenObject &n : t.list("CreateObject"))
 	{
-		const uint32_t n = array + i * NUGGET_SIZE;
-		if (n + NUGGET_SIZE > a.size)
-			break;
-		const std::vector<uint32_t> options = {u32(n + 16), u32(n + 20)};
-		const std::vector<uint32_t> disposition = {u32(n + 24)};
+		const std::vector<uint32_t> options = n.getFlags("Options", OCNuggetOptionWords);
+		const std::vector<uint32_t> disposition = n.getFlags("Disposition", DispositionWords);
 		auto option = [&](const char *o) { return flagSet(options, enumValue(OCNuggetOptionNames, o)); };
 		auto disp = [&](const char *d) { return flagSet(disposition, enumValue(DispositionNames, d)); };
-		if (i == 0)
+		if (first)
 			atTarget = option("CREATE_AT_TARGET");
+		first = false;
 		// (R6.6) attack and come back: where the orders can be given (a weapon's OCL); the others (move, attach, special
 		// power: the protocols' planes, R6.7) not yet
 		const bool attackReturn = option("ISSUE_ATTACK_AFTER_CREATION") || option("RETURN_TO_SOURCE");
@@ -1696,14 +1645,15 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			res.notes.push_back(std::string(a.name) + ": a CreateObject that gives orders (attack, move, return, attach, special power: not yet)");
 			continue;
 		}
+		// the objects: GameObject weak references (name hashes)
+		const std::vector<uint32_t> objects = n.ids("CreateObject");
 		// (R6.7 (5)) FALL_TO_GROUND: it comes down straight below where it is made at its locomotor's speed (the balloon
 		// bombs: RA3FallSpeed, with RA3FlungUpdate, without physics; it dies on the ground)
 		float fallSpeed = 0;
 		if (disp("FALL_TO_GROUND"))
 		{
-			const uint32_t objects0 = u32(n + 236), list0 = ptr(n + 240);
-			for (uint32_t k = 0; k < objects0 && list0; ++k)
-				if (const Asset *go = opt.find ? opt.find("GameObject", u32(list0 + 4 * k)) : nullptr)
+			for (uint32_t id : objects)
+				if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
 				{
 					flung.insert(go->instanceId);
 					for (const TokenObject &ls : TokenObject::root(*go).list("LocomotorSet"))
@@ -1720,18 +1670,17 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			orders->attach |= attach;
 			orders->ownedBySecondary |= option("OWNED_BY_SECONDARY_OBJECT");
 		}
-		// the objects: GameObject weak references (name hashes)
 		std::string names;
-		const uint32_t objects = u32(n + 236), list = ptr(n + 240);
-		for (uint32_t k = 0; k < objects && list; ++k)
-			if (const Asset *go = opt.find ? opt.find("GameObject", u32(list + 4 * k)) : nullptr)
+		for (uint32_t id : objects)
+			if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
 				names += " " + createdObject(*go);
 		if (names.empty())
 			continue;
 		std::string c = "  CreateObject\n    ObjectNames =" + names + "\n";
-		c += "    Count = " + std::to_string(u32(n + 12) ? u32(n + 12) : 1u) + "\n";
-		if (const uint32_t off = ptr(n + 216))
-			c += "    Offset = X:" + num(f32(off)) + " Y:" + num(f32(off + 4)) + " Z:" + num(f32(off + 8)) + "\n";
+		c += "    Count = " + std::to_string(n.getU32("Count") ? n.getU32("Count") : 1u) + "\n";
+		const std::string offset = xyz(n, "Offset");
+		if (!offset.empty())
+			c += "    Offset = " + offset + "\n";
 		// where it goes: the engine's dispositions; none (DISPOSITION_NONE): just there
 		std::string d;
 		for (const char *e : {"LIKE_EXISTING", "ON_GROUND_ALIGNED", "SEND_IT_FLYING", "SEND_IT_UP", "SEND_IT_OUT", "RANDOM_FORCE",
@@ -1739,19 +1688,20 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			if (disp(e))
 				d += std::string(d.empty() ? "" : " ") + e;
 		c += "    Disposition = " + (d.empty() ? std::string("LIKE_EXISTING") : d) + "\n";
-		if (f32(n + 44) > 0)
+		if (n.getFloat("MaxLifetime") > 0)
 		{
-			c += "    MinLifetime = " + num(roundf(f32(n + 40) * 1000)) + "\n";
-			c += "    MaxLifetime = " + num(roundf(f32(n + 44) * 1000)) + "\n";
+			c += "    MinLifetime = " + num(roundf(n.getFloat("MinLifetime") * 1000)) + "\n";
+			c += "    MaxLifetime = " + num(roundf(n.getFloat("MaxLifetime") * 1000)) + "\n";
 		}
-		if (f32(n + 192) > 0)
-			c += "    InvulnerableTime = " + num(roundf(f32(n + 192) * 1000)) + "\n";
+		if (n.getFloat("InvulnerableTime") > 0)
+			c += "    InvulnerableTime = " + num(roundf(n.getFloat("InvulnerableTime") * 1000)) + "\n";
 		// (R6.4) its health on coming out, a random fraction MinHealth..MaxHealth of the full (a building's survivor:
 		// 0.3..0.75)
-		if ((f32(n + 184) > 0 && f32(n + 184) < 1) || (f32(n + 188) > 0 && f32(n + 188) < 1))
+		const float minHealth = n.getFloat("MinHealth"), maxHealth = n.getFloat("MaxHealth");
+		if ((minHealth > 0 && minHealth < 1) || (maxHealth > 0 && maxHealth < 1))
 		{
-			c += "    MinHealth = " + num(f32(n + 184) * 100) + "%\n";
-			c += "    MaxHealth = " + num(f32(n + 188) * 100) + "%\n";
+			c += "    MinHealth = " + num(minHealth * 100) + "%\n";
+			c += "    MaxHealth = " + num(maxHealth * 100) + "%\n";
 		}
 		if (option("SKIP_IF_SIGNIFICANTLY_AIRBORNE"))
 			c += "    SkipIfSignificantlyAirborne = Yes\n";
@@ -1765,20 +1715,20 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			c += "    RA3FallSpeed = " + num(fallSpeed) + "\n";
 		// (R5.11) RANDOM_FORCE: a push of MinForceMagnitude..MaxForceMagnitude, its pitch MinForcePitch..MaxForcePitch (the
 		// collapsing wrecks)
-		if (disp("RANDOM_FORCE") && f32(n + 36) > 0)
+		if (disp("RANDOM_FORCE") && n.getFloat("MaxForceMagnitude") > 0)
 		{
-			c += "    MinForceMagnitude = " + num(f32(n + 32)) + "\n";
-			c += "    MaxForceMagnitude = " + num(f32(n + 36)) + "\n";
-			c += "    MinForcePitch = " + num(f32(n + 152) * 180.0f / kPi) + "\n";
-			c += "    MaxForcePitch = " + num(f32(n + 156) * 180.0f / kPi) + "\n";
+			c += "    MinForceMagnitude = " + num(n.getFloat("MinForceMagnitude")) + "\n";
+			c += "    MaxForceMagnitude = " + num(n.getFloat("MaxForceMagnitude")) + "\n";
+			c += "    MinForcePitch = " + num(n.getFloat("MinForcePitch") * 180.0f / kPi) + "\n";
+			c += "    MaxForcePitch = " + num(n.getFloat("MaxForcePitch") * 180.0f / kPi) + "\n";
 		}
 		c += "  End\n";
 		nuggets += c;
 	}
 	if (nuggets.empty())
 		return std::string();
-	// (R5.11) CHOOSE_ONE_CREATE_NUGGET_FROM_LIST (Flags, bit 1): one of them at random (the engine's RA3ChooseOne)
-	if (u32(4) & 2u)
+	// (R5.11) CHOOSE_ONE_CREATE_NUGGET_FROM_LIST (Flags): one of them at random (the engine's RA3ChooseOne)
+	if (t.flagNamed("Flags", "CHOOSE_ONE_CREATE_NUGGET_FROM_LIST"))
 		nuggets = "  RA3ChooseOne = Yes\n" + nuggets;
 	if (done.insert("C:" + name).second)
 		res.oclIni += "ObjectCreationList " + name + "\n" + nuggets + "End\n\n";
@@ -2045,8 +1995,7 @@ std::string Importer::armor(const Asset &a)
 	return name;
 }
 
-// LocomotorTemplate is an "Xml"-group type (plain structure): fixed offsets, see
-// tools/sage/layout.py LocomotorTemplate
+// LocomotorTemplate is an "Xml"-group type (plain structure), read by field name (the game's compiled layout)
 std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 {
 	char suffix[48];
@@ -2058,11 +2007,13 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 	if (done.count("L:" + name))
 		return name;
 	done.insert("L:" + name);
-	auto f = [&](uint32_t off) { float v = 0; if (off + 4 <= l.size) memcpy(&v, l.data + off, 4); return v; };
-	auto b = [&](uint32_t off) { return off < l.size && l.data[off] != 0; };
-	const uint32_t surfaces = l.size >= 8 ? l.u32(4) : 1;
-	const int appearance = l.size >= 104 ? (int)l.u32(100) : 1;
-	const float damagedPct = f(12), turnTime = f(20), turnTimeDamaged = f(24), accelS = f(52), brakeS = f(64);
+	const TokenObject t = l.data ? TokenObject::root(l) : TokenObject();
+	auto f = [&](const char *field) { return t.getFloat(field); };
+	auto b = [&](const char *field) { return t.getBool(field); };
+	const uint32_t surfaces = t.getU32("Surfaces", 1);
+	const int appearance = t.getInt("Appearance", 1);
+	const float damagedPct = f("MaxSpeedDamaged"), turnTime = f("TurnTimeSeconds"), turnTimeDamaged = f("TurnTimeDamagedSeconds"),
+	            accelS = f("AccelerationSeconds"), brakeS = f("BrakingSeconds");
 	// LocomotorSurface: GROUND, WATER, CLIFF, AIR, RUBBLE as the engine's; DEEP_WATER (the ships': R5.6) is water to the
 	// engine too
 	std::string surf;
@@ -2074,7 +2025,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 		surf = "GROUND";
 	// BehaviorZ: the ships keep to the sea's surface (SEA_LEVEL, SEA_LEVEL_SMOOTH_Z); what flies (an AIR surface) keeps
 	// to its preferred height over the ground or the sea, as the engine's (R5.6); the rest has no height of its own
-	const int behaviorZ = l.size >= 100 ? (int)l.u32(96) : 0;
+	const int behaviorZ = t.getInt("BehaviorZ");
 	const char *zName = enumName(LocoZNames, behaviorZ);
 	const bool seaLevel = zName && (!strcmp(zName, "SEA_LEVEL") || !strcmp(zName, "SEA_LEVEL_SMOOTH_Z"));
 	const bool air = (surfaces >> enumValue(LocomotorSurfaceNames, "AIR") & 1) != 0;
@@ -2118,21 +2069,21 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 	s += "  Acceleration = " + num(accel) + "\n";
 	s += "  AccelerationDamaged = " + num(accel) + "\n";
 	s += "  Braking = " + num(brake) + "\n";
-	s += "  MinTurnSpeed = " + num(speed * f(68)) + "\n";
+	s += "  MinTurnSpeed = " + num(speed * f("MinTurnSpeed")) + "\n";
 	s += std::string("  ZAxisBehavior = ") + engineZ + "\n";
 	// on the sea: the height under (the submarines) or over the water's surface (Locomotor::getSeaLevelZ)
-	if (seaLevel && f(72) != 0)
-		s += "  PreferredHeight = " + num(f(72)) + "\n";
+	if (seaLevel && f("PreferredHeight") != 0)
+		s += "  PreferredHeight = " + num(f("PreferredHeight")) + "\n";
 	if (seaLevel)
 	{
 		// (R5.6) SEA_LEVEL_SMOOTH_Z: it goes up or down to that height at TakeOffAndLandingSpeed, taken as units per
 		// Red Alert 3 logic frame (15 a second: a submarine comes up from 40 down in about 1.8 s); 0, at once. And how
 		// long after its last shot it stays up (ResubmergeDelay, its ATTACKING locomotor set)
-		const float takeOffAndLanding = f(308);
+		const float takeOffAndLanding = f("TakeOffAndLandingSpeed");
 		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z") && takeOffAndLanding > 0)
 			s += "  SeaLevelZSpeed = " + num(takeOffAndLanding * 15) + "\n";
-		if (l.size >= 348)
-			s += "  ResubmergeDelay = " + num(f(344) * 1000) + "\n";
+		if (t.has("ResubmergeDelay"))
+			s += "  ResubmergeDelay = " + num(f("ResubmergeDelay") * 1000) + "\n";
 	}
 	if (air)
 	{
@@ -2142,44 +2093,44 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 		// flies under its own power, without sliding sideways in the turns; the winged ones (WINGS) keep their speed
 		// (MinSpeed, in parts of its speed: Red Alert 3's are above 1) and circle
 		const float RA3_GRAVITY = 64.0f * gravityMult;
-		const float lift = f(56), liftDamaged = f(60);
-		if (f(72) != 0)
-			s += "  PreferredHeight = " + num(f(72)) + "\n";
-		if (f(80) > 0)
-			s += "  PreferredHeightDamping = " + num(f(80)) + "\n";
+		const float lift = f("Lift"), liftDamaged = f("LiftDamaged");
+		if (f("PreferredHeight") != 0)
+			s += "  PreferredHeight = " + num(f("PreferredHeight")) + "\n";
+		if (f("PreferredHeightDamping") > 0)
+			s += "  PreferredHeightDamping = " + num(f("PreferredHeightDamping")) + "\n";
 		s += "  Lift = " + num(lift * RA3_GRAVITY) + "\n";
 		s += "  LiftDamaged = " + num((liftDamaged > 0 ? liftDamaged : lift) * RA3_GRAVITY) + "\n";
 		s += "  AllowAirborneMotiveForce = Yes\n";
 		s += "  Apply2DFrictionWhenAirborne = Yes\n";
-		if (l.size >= 204)
-			s += "  AirborneTargetingHeight = " + std::to_string((int)l.u32(200)) + "\n";
-		if (f(16) > 0)
-			s += "  MinSpeed = " + num(speed * std::min(f(16), 1.0f)) + "\n";
-		if (f(88) != 0)
-			s += "  CirclingRadius = " + num(f(88)) + "\n";
+		if (t.has("AirborneTargetingHeight"))
+			s += "  AirborneTargetingHeight = " + std::to_string(t.getInt("AirborneTargetingHeight")) + "\n";
+		if (f("MinSpeed") > 0)
+			s += "  MinSpeed = " + num(speed * std::min(f("MinSpeed"), 1.0f)) + "\n";
+		if (f("CirclingRadius") != 0)
+			s += "  CirclingRadius = " + num(f("CirclingRadius")) + "\n";
 	}
 	// (R5.9) EasingTakeOffAndLanding (the Japanese transformers, flying or walking): up to its height or down to the
 	// ground at TakeOffAndLandingSpeed (units per Red Alert 3 logic frame, as SEA_LEVEL_SMOOTH_Z's), slower near the end
 	// (EasingPercentage), whatever its lift
-	if (b(Layout::LocomotorTemplate::EasingTakeOffAndLanding()) && f(308) > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
+	if (b("EasingTakeOffAndLanding") && f("TakeOffAndLandingSpeed") > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
 	{
-		s += "  TakeOffAndLandingSpeed = " + num(f(308) * 15) + "\n";
-		if (f(320) > 0)
-			s += "  TakeOffAndLandingEasing = " + num(f(320) * 100) + "%\n";
+		s += "  TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
+		if (f("EasingPercentage") > 0)
+			s += "  TakeOffAndLandingEasing = " + num(f("EasingPercentage") * 100) + "%\n";
 	}
 	s += std::string("  Appearance = ") + engineApp + "\n";
-	s += "  AccelerationPitchLimit = " + num(f(136) * 180.0f / kPi) + "\n";
-	s += "  PitchStiffness = " + num(f(144)) + "\n";
-	s += "  RollStiffness = " + num(f(148)) + "\n";
-	s += "  PitchDamping = " + num(f(152)) + "\n";
-	s += "  RollDamping = " + num(f(156)) + "\n";
-	s += "  ForwardAccelerationPitchFactor = " + num(f(184)) + "\n";
-	s += "  LateralAccelerationRollFactor = " + num(f(188)) + "\n";
+	s += "  AccelerationPitchLimit = " + num(f("AccelPitchLimit") * 180.0f / kPi) + "\n";
+	s += "  PitchStiffness = " + num(f("PitchStiffness")) + "\n";
+	s += "  RollStiffness = " + num(f("RollStiffness")) + "\n";
+	s += "  PitchDamping = " + num(f("PitchDamping")) + "\n";
+	s += "  RollDamping = " + num(f("RollDamping")) + "\n";
+	s += "  ForwardAccelerationPitchFactor = " + num(f("ForwardAccelerationPitchFactor")) + "\n";
+	s += "  LateralAccelerationRollFactor = " + num(f("LateralAccelerationRollFactor")) + "\n";
 	// (R5.13) a part of the bounding radius, from -1 (the rear) to 1 (the front); the Bullfrog's water locomotor says -25
 	// (it swung round a point 750 behind it, 45 a frame): the rear
-	s += "  TurnPivotOffset = " + num(std::max(-1.0f, std::min(1.0f, f(196)))) + "\n";
-	s += std::string("  HasSuspension = ") + (b(379) ? "Yes" : "No") + "\n";
-	s += std::string("  CanMoveBackwards = ") + (b(376) ? "Yes" : "No") + "\n";
+	s += "  TurnPivotOffset = " + num(std::max(-1.0f, std::min(1.0f, f("TurnPivotOffset")))) + "\n";
+	s += std::string("  HasSuspension = ") + (b("HasSuspension") ? "Yes" : "No") + "\n";
+	s += std::string("  CanMoveBackwards = ") + (b("CanMoveBackward") ? "Yes" : "No") + "\n";
 	s += "End\n\n";
 	res.locomotorIni += s;
 	return name;
@@ -2622,16 +2573,14 @@ std::string Importer::evaClientUpdates(const TokenObject &t)
 }
 
 // (R5.12) the voice a unit says when it is told to use an ability: the NamedEntry of its AudioArrayVoice that the
-// ability's SpecialPowerTemplate names (NameOfVoiceNameToUseAsInitiateIntendToDoVoice, a StringHash at 260); "" when none
+// ability's SpecialPowerTemplate names (NameOfVoiceNameToUseAsInitiateIntendToDoVoice, an optional StringHash); ""
+// when none
 std::string Importer::abilityVoice(const TokenObject &t, uint32_t spId)
 {
 	const Asset *sp = spId && opt.find ? opt.find("SpecialPowerTemplate", spId) : nullptr;
-	const uint32_t at = Layout::SpecialPowerTemplate::NameOfVoiceNameToUseAsInitiateIntendToDoVoice();
-	const void *p = sp && sp->size >= at + 4 ? sp->pointer(at) : nullptr;
-	if (!p)
+	if (!sp || !sp->data)
 		return std::string();
-	uint32_t want = 0;
-	memcpy(&want, p, 4);
+	const uint32_t want = TokenObject::root(*sp).getU32("NameOfVoiceNameToUseAsInitiateIntendToDoVoice");
 	const TokenObject a = t.object("AudioArrayVoice");
 	if (!want || !a.valid())
 		return std::string();
@@ -5200,21 +5149,18 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("StancesBehavior"))
 		{
-			// (R5.7) the stances it may be put on: its StanceTemplate's ({count, array} at 4 of StanceDefinitions
-			// {Type, AttributeModifier}; none of Red Alert 3's has a modifier): RA3StancesBehavior
+			// (R5.7) the stances it may be put on: its StanceTemplate's StanceDefinitions {Type, AttributeModifier} (none
+			// of Red Alert 3's has a modifier): RA3StancesBehavior
 			static const char *const STANCES[] = {"GUARD", "AGGRESSIVE", "HOLD_POSITION", "HOLD_FIRE"};
 			const Asset *st = ref(m, "StanceTemplate", "StanceTemplate");
 			std::string list;
-			if (st && st->size >= 12)
-			{
-				const uint32_t n = st->u32(4), at = st->u32(8);
-				for (uint32_t i = 0; i < n && at && at + 8 * i + 8 <= st->size; ++i)
+			if (st && st->data)
+				for (const TokenObject &d : TokenObject::root(*st).list("StanceDefinition"))
 				{
-					const uint32_t t = st->u32(at + 8 * i);
-					if (t < 4)
-						list += std::string(list.empty() ? "" : " ") + STANCES[t];
+					const uint32_t type = d.getU32("Type");
+					if (type < 4)
+						list += std::string(list.empty() ? "" : " ") + STANCES[type];
 				}
-			}
 			if (list.empty())
 				res.skipped.push_back("Behaviors/StancesBehavior (no StanceTemplate)");
 			else
@@ -5843,9 +5789,7 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 			speeds += std::string(speeds.empty() ? "" : ", ") + num(ls.getFloat("Speed"));
 			if (const Asset *l = refOf(ls, "Locomotor", "LocomotorTemplate", opt))
 			{
-				float v = 0;
-				if (24 <= l->size)
-					memcpy(&v, l->data + 20, 4);
+				const float v = l->data ? TokenObject::root(*l).getFloat("TurnTimeSeconds") : 0.0f;
 				turns += std::string(turns.empty() ? "" : ", ") + num(v);
 			}
 		}
@@ -5911,7 +5855,7 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 		{
 			const Asset *u = opt.find ? opt.find("UpgradeTemplate", m.u32At(off)) : nullptr;
 			ups += std::string(ups.empty() ? "" : ", ") + jsonString(u ? u->instanceName() : hex(m.u32At(off)));
-			players += std::string(players.empty() ? "" : ", ") + (u && u->data && u->size >= 40 && u->u32(36) == 0 ? "true" : "false");
+			players += std::string(players.empty() ? "" : ", ") + (u && u->data && TokenObject::root(*u).getU32("Type", 1) == 0 ? "true" : "false");
 		}
 		upgradeModifiers += std::string(upgradeModifiers.empty() ? "" : ", ") + "{\"upgrades\": [" + ups + "], \"player\": [" + players +
 		                    "], \"modifier\": " + attributeModifierFacts(*am) + "}";
@@ -5981,13 +5925,16 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 		std::string builds;
 		const Asset *cs = refOf(t, "CommandSet", "LogicCommandSet", opt);
 		const int UNIT_BUILD = enumValue(LogicCommandTypeNames, "UNIT_BUILD");
-		if (cs && cs->data && cs->size >= 12)
-			for (uint32_t k = 0, count = cs->u32(4), list = cs->u32(8); k < count && list && list + 4 * k + 4 <= cs->size; ++k)
+		if (cs && cs->data)
+			for (uint32_t off : TokenObject::root(*cs).valueList("Cmd"))
 			{
-				const Asset *cmd = slotRef(*cs, list + 4 * k, "LogicCommand");
-				if (!cmd || !cmd->data || cmd->size < 28 || (int)cmd->u32(4) != UNIT_BUILD || !cmd->u32(20))
+				const Asset *cmd = slotRef(*cs, off, "LogicCommand");
+				if (!cmd || !cmd->data)
 					continue;
-				if (const Asset *what = slotRef(*cmd, cmd->u32(20), "GameObject"))
+				const TokenObject c = TokenObject::root(*cmd);
+				if (c.getInt("Type") != UNIT_BUILD || !c.offset("Object"))
+					continue;
+				if (const Asset *what = slotRef(*cmd, c.offset("Object"), "GameObject"))
 					builds += std::string(builds.empty() ? "" : ", ") + jsonString(what->instanceName());
 			}
 		s += ", \"builds\": [" + builds + "]";
@@ -6070,78 +6017,56 @@ std::string armorFacts(const Asset &a)
 // --- AttributeModifier (R5.4) ------------------------------------------------------------------
 bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 {
-	// tools/sage/layout.py AttributeModifier (Red Alert 3, 60 bytes): Category 4, Duration 8, RemoveWhenDisabledByTypes 12,
-	// StartFX 16, EndFX 20, ModelConditionsSet 24 / ModelConditionsClear 28 / ObjectStatusToSet 32 (pointers to
-	// flag words), StackingLimit 36, ArmorSetType 40, Modifier list 48 ({count, array} of {Type, Value}),
-	// ReplaceInCategoryIfLongest 56, IgnoreIfAnticategoryActive 57. Uprising has no RemoveWhenDisabledByTypes: the
-	// rest is 4 bytes earlier (the game's offsets: Common/SageLayout.h)
-	namespace AM = Layout::AttributeModifier;
-	if (!a.data || a.size < AM::IgnoreIfAnticategoryActive() + 1)
+	// an "Xml" type, read by field name (the game's compiled layout: Uprising has no RemoveWhenDisabledByTypes, Command
+	// & Conquer 3 keeps the flag sets inline and has no ArmorSetType): Category, Duration, RemoveWhenDisabledByTypes,
+	// StartFX, EndFX, ModelConditionsSet / ModelConditionsClear / ObjectStatusToSet (empty when not set), StackingLimit,
+	// ArmorSetType, the Modifier list ({Type, Value}), ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive
+	const TokenObject t = a.data ? TokenObject::root(a) : TokenObject();
+	if (!t.isStructure())
 		return false;
-	auto u32 = [&](uint32_t off) { return off + 4 <= a.size ? a.u32(off) : 0u; };
-	auto f32 = [&](uint32_t off) { float v = 0; if (off + 4 <= a.size) memcpy(&v, a.data + off, 4); return v; };
-	auto words = [&](uint32_t slot, unsigned count)
+	auto words = [&](const char *field, unsigned count)
 	{
-		std::vector<uint32_t> w;
-		const uint32_t p = u32(slot);
-		if (p && p + 4 * count <= a.size)
-			for (unsigned i = 0; i < count; ++i)
-				w.push_back(a.u32(p + 4 * i));
-		return w;
+		return t.has(field) ? t.getFlags(field, count) : std::vector<uint32_t>();
 	};
 	out = AttributeModifierData();
-	out.category = (int)u32(AM::Category());
-	out.duration = f32(AM::Duration());
-	out.removeWhenDisabled = AM::RemoveWhenDisabledByTypes.has() ? u32(AM::RemoveWhenDisabledByTypes()) : 0;
-	out.startFX = a.reference(AM::StartFX());
-	out.endFX = a.reference(AM::EndFX());
-	out.modelConditionsSet = words(AM::ModelConditionsSet(), ModelConditionWords);
-	out.modelConditionsClear = words(AM::ModelConditionsClear(), ModelConditionWords);
-	out.statusToSet = words(AM::ObjectStatusToSet(), ObjectStatusWords);
-	out.stackingLimit = u32(AM::StackingLimit());
-	out.armorSetType = (int)u32(AM::ArmorSetType());
-	out.replaceInCategoryIfLongest = a.data[AM::ReplaceInCategoryIfLongest()] != 0;
-	out.ignoreIfAnticategoryActive = a.data[AM::IgnoreIfAnticategoryActive()] != 0;
-	const uint32_t n = u32(AM::Modifier()), list = u32(AM::Modifier() + 4);
-	for (uint32_t i = 0; i < n && list && list + 8 * i + 8 <= a.size; ++i)
+	out.category = t.getInt("Category");
+	out.duration = t.getFloat("Duration");
+	out.removeWhenDisabled = t.getU32("RemoveWhenDisabledByTypes");
+	out.startFX = t.getRef("StartFX");
+	out.endFX = t.getRef("EndFX");
+	out.modelConditionsSet = words("ModelConditionsSet", ModelConditionWords);
+	out.modelConditionsClear = words("ModelConditionsClear", ModelConditionWords);
+	out.statusToSet = words("ObjectStatusToSet", ObjectStatusWords);
+	out.stackingLimit = t.getU32("StackingLimit");
+	out.armorSetType = t.getInt("ArmorSetType");
+	out.replaceInCategoryIfLongest = t.getBool("ReplaceInCategoryIfLongest");
+	out.ignoreIfAnticategoryActive = t.getBool("IgnoreIfAnticategoryActive");
+	for (const TokenObject &m : t.list("Modifier"))
 	{
-		AttributeModifierData::Modifier m;
-		m.type = (int)a.u32(list + 8 * i);
-		m.value = f32(list + 8 * i + 4);
-		out.modifiers.push_back(m);
+		AttributeModifierData::Modifier mod;
+		mod.type = m.getInt("Type");
+		mod.value = m.getFloat("Value");
+		out.modifiers.push_back(mod);
 	}
 	return true;
 }
 
 bool readExperienceLevel(const Asset &a, ExperienceLevelData &out)
 {
-	// tools/sage/layout.py ExperienceLevelTemplate (108 bytes): Rank 4, RequiredExperience 8, ExperienceAward 12;
-	// lists ({count, array}): Upgrade 68 (weak references: instance ids), Target 84 (weak), AttributeModifier 92
-	// (strong: an index into the asset's references)
-	if (!a.data || a.size < 100)
+	// an "Xml" type, read by field name: Rank, RequiredExperience, ExperienceAward; the lists Upgrade, Target (weak
+	// references in Red Alert 3: instance ids) and AttributeModifier (strong: those not loaded are left out)
+	const TokenObject t = a.data ? TokenObject::root(a) : TokenObject();
+	if (!t.isStructure())
 		return false;
-	auto u32 = [&](uint32_t off) { return off + 4 <= a.size ? a.u32(off) : 0u; };
-	auto list = [&](uint32_t slot, bool strong)
-	{
-		std::vector<uint32_t> ids;
-		const uint32_t n = u32(slot), p = u32(slot + 4);
-		for (uint32_t i = 0; i < n && p && p + 4 * i + 4 <= a.size; ++i)
-		{
-			const uint32_t v = a.u32(p + 4 * i);
-			if (!strong)
-				ids.push_back(v);
-			else if (v >= 1 && v <= a.refCount && a.refs)
-				ids.push_back(a.refs[v - 1].instanceId);
-		}
-		return ids;
-	};
 	out = ExperienceLevelData();
-	out.rank = (int)u32(4);
-	out.requiredExperience = (int)u32(8);
-	out.experienceAward = (int)u32(12);
-	out.upgrades = list(68, false);
-	out.targets = list(84, false);
-	out.modifiers = list(92, true);
+	out.rank = t.getInt("Rank");
+	out.requiredExperience = t.getInt("RequiredExperience");
+	out.experienceAward = t.getInt("ExperienceAward");
+	out.upgrades = t.ids("Upgrade");
+	out.targets = t.ids("Target");
+	for (uint32_t id : t.ids("AttributeModifier"))
+		if (id)
+			out.modifiers.push_back(id);
 	return true;
 }
 

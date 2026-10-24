@@ -26,101 +26,101 @@ struct Offset
 
 namespace AttributeModifier
 {
-inline constexpr Offset StructSize = {{60, 56}};
-inline constexpr Offset Category = {{4, 4}};   // AttributeModifierCategoryType
-inline constexpr Offset Duration = {{8, 8}};   // Time
-inline constexpr Offset RemoveWhenDisabledByTypes = {{12, Absent}};   // DisabledBitFlags   // differs
-inline constexpr Offset StartFX = {{16, 12}};   // FXListRef   // differs
-inline constexpr Offset EndFX = {{20, 16}};   // FXListRef   // differs
-inline constexpr Offset ModelConditionsSet = {{24, 20}};   // ModelConditionBitFlags   // differs
-inline constexpr Offset ModelConditionsClear = {{28, 24}};   // ModelConditionBitFlags   // differs
-inline constexpr Offset ObjectStatusToSet = {{32, 28}};   // ObjectStatusBitFlags   // differs
-inline constexpr Offset StackingLimit = {{36, 32}};   // SageUnsignedInt   // differs
-inline constexpr Offset ArmorSetType = {{40, 36}};   // ArmorSetType   // differs
-inline constexpr Offset Modifier = {{48, 44}};   // AttributeModifierListType   // differs
-inline constexpr Offset ReplaceInCategoryIfLongest = {{56, 52}};   // SageBool   // differs
-inline constexpr Offset IgnoreIfAnticategoryActive = {{57, 53}};   // SageBool   // differs
+inline constexpr Offset StructSize = {{60, 56, 72, 80, 68}};
+inline constexpr Offset Category = {{4, 4, 4, 4, 4}};   // AttributeModifierCategoryType
+inline constexpr Offset Duration = {{8, 8, 8, 8, 8}};   // Time
+inline constexpr Offset RemoveWhenDisabledByTypes = {{12, Absent, Absent, Absent, Absent}};   // DisabledBitFlags   // differs
+inline constexpr Offset StartFX = {{16, 12, 12, 16, 12}};   // FXListRef   // differs
+inline constexpr Offset EndFX = {{20, 16, 16, 20, 16}};   // FXListRef   // differs
+inline constexpr Offset ModelConditionsSet = {{24, 20, 20, 24, 20}};   // ModelConditionBitFlags   // differs
+inline constexpr Offset ModelConditionsClear = {{28, 24, 28, 32, 24}};   // ModelConditionBitFlags   // differs
+inline constexpr Offset ObjectStatusToSet = {{32, 28, 36, 40, 28}};   // ObjectStatusBitFlags   // differs
+inline constexpr Offset StackingLimit = {{36, 32, 56, 64, 32}};   // SageUnsignedInt   // differs
+inline constexpr Offset ArmorSetType = {{40, 36, Absent, Absent, 36}};   // ArmorSetType   // differs
+inline constexpr Offset Modifier = {{48, 44, 60, 68, 56}};   // AttributeModifierListType   // differs
+inline constexpr Offset ReplaceInCategoryIfLongest = {{56, 52, 68, 76, 64}};   // SageBool   // differs
+inline constexpr Offset IgnoreIfAnticategoryActive = {{57, 53, 69, 77, 65}};   // SageBool   // differs
 } // namespace AttributeModifier
 
 namespace SpecialPowerTemplate
 {
-inline constexpr Offset StructSize = {{552, 584}};
-inline constexpr Offset Flags = {{28, 28}};   // SpecialPowerTemplateBitFlag
-inline constexpr Offset ReloadTime = {{32, 32}};   // Time
-inline constexpr Offset InitiateSound = {{36, 36}};   // AudioEventInfoRef
-inline constexpr Offset InitiateAtLocationSound = {{40, 40}};   // AudioEventInfoRef
-inline constexpr Offset PreventConditions = {{56, 56}};   // ObjectStatusBitFlags
-inline constexpr Offset EvaEventToPlayOnSuccess = {{240, 256}};   // EvaEventRef   // differs
-inline constexpr Offset EvaEventToPlayWhenSelectingTarget = {{244, 260}};   // EvaEventRef   // differs
-inline constexpr Offset EvaEventToPlayOnInitiateOwner = {{248, 264}};   // EvaEventRef   // differs
-inline constexpr Offset EvaEventToPlayOnInitiateAlly = {{252, 268}};   // EvaEventRef   // differs
-inline constexpr Offset EvaEventToPlayOnInitiateEnemy = {{256, 272}};   // EvaEventRef   // differs
-inline constexpr Offset NameOfVoiceNameToUseAsInitiateIntendToDoVoice = {{260, 276}};   // StringHash   // differs
-inline constexpr Offset Money = {{296, 312}};   // SageInt   // differs
-inline constexpr Offset TimerImage = {{300, 316}};   // ImageRef   // differs
-inline constexpr Offset RequiredPlayerTech = {{308, 324}};   // PlayerTechRef   // differs
-inline constexpr Offset GameDependency = {{536, 568}};   // GameDependencyType   // differs
-inline constexpr Offset ForbiddenPlayerTech = {{540, 572}};   // PlayerTechRef   // differs
+inline constexpr Offset StructSize = {{552, 584, 532, 1020, 536}};
+inline constexpr Offset Flags = {{28, 28, 24, 24, 32}};   // SpecialPowerTemplateBitFlag   // differs
+inline constexpr Offset ReloadTime = {{32, 32, 28, 28, 40}};   // Time   // differs
+inline constexpr Offset InitiateSound = {{36, 36, 32, 32, 44}};   // AudioEventInfoRef   // differs
+inline constexpr Offset InitiateAtLocationSound = {{40, 40, 36, 36, 48}};   // AudioEventInfoRef   // differs
+inline constexpr Offset PreventConditions = {{56, 56, 52, 52, 64}};   // ObjectStatusBitFlags   // differs
+inline constexpr Offset EvaEventToPlayOnSuccess = {{240, 256, 228, 244, 288}};   // EvaEventRef   // differs
+inline constexpr Offset EvaEventToPlayWhenSelectingTarget = {{244, 260, 236, 252, 292}};   // EvaEventRef   // differs
+inline constexpr Offset EvaEventToPlayOnInitiateOwner = {{248, 264, 244, 260, 296}};   // EvaEventRef   // differs
+inline constexpr Offset EvaEventToPlayOnInitiateAlly = {{252, 268, 252, 268, 300}};   // EvaEventRef   // differs
+inline constexpr Offset EvaEventToPlayOnInitiateEnemy = {{256, 272, 260, 276, 304}};   // EvaEventRef   // differs
+inline constexpr Offset NameOfVoiceNameToUseAsInitiateIntendToDoVoice = {{260, 276, 268, 284, 308}};   // StringHash   // differs
+inline constexpr Offset Money = {{296, 312, 304, 320, 344}};   // SageInt   // differs
+inline constexpr Offset TimerImage = {{300, 316, 308, 324, 348}};   // ImageRef   // differs
+inline constexpr Offset RequiredPlayerTech = {{308, 324, Absent, Absent, 8}};   // PlayerTechRef   // differs
+inline constexpr Offset GameDependency = {{536, 568, 524, 1004, 512}};   // GameDependencyType   // differs
+inline constexpr Offset ForbiddenPlayerTech = {{540, 572, Absent, Absent, 516}};   // PlayerTechRef   // differs
 } // namespace SpecialPowerTemplate
 
 namespace ObjectFilterAsset
 {
-inline constexpr Offset StructSize = {{116, 124}};
-inline constexpr Offset Filter = {{4, 4}};   // ObjectFilter
+inline constexpr Offset StructSize = {{116, 124, 108, 324, 132}};
+inline constexpr Offset Filter = {{4, 4, 4, 4, 4}};   // ObjectFilter
 } // namespace ObjectFilterAsset
 
 namespace ObjectFilter
 {
-inline constexpr Offset StructSize = {{112, 120}};
-inline constexpr Offset Rule = {{4, 4}};   // ObjectFilterRule
-inline constexpr Offset Relationship = {{8, 8}};   // ObjectFilterRelationshipBitMask
-inline constexpr Offset Include = {{16, 16}};   // KindOfBitFlags
-inline constexpr Offset Exclude = {{52, 56}};   // KindOfBitFlags   // differs
-inline constexpr Offset StatusBitFlags = {{88, 96}};   // ObjectStatusBitFlags   // differs
-inline constexpr Offset StatusBitFlagsExclude = {{92, 100}};   // ObjectStatusBitFlags   // differs
-inline constexpr Offset IncludeThing = {{96, 104}};   // WeakReference   // differs
-inline constexpr Offset ExcludeThing = {{104, 112}};   // WeakReference   // differs
+inline constexpr Offset StructSize = {{112, 120, 104, 320, 128}};
+inline constexpr Offset Rule = {{4, 4, 4, 4, 4}};   // ObjectFilterRule
+inline constexpr Offset Relationship = {{8, 8, 8, 8, 8}};   // ObjectFilterRelationshipBitMask
+inline constexpr Offset Include = {{16, 16, 16, 16, 16}};   // KindOfBitFlags
+inline constexpr Offset Exclude = {{52, 56, 52, 52, 60}};   // KindOfBitFlags   // differs
+inline constexpr Offset StatusBitFlags = {{88, 96, Absent, 88, 104}};   // ObjectStatusBitFlags   // differs
+inline constexpr Offset StatusBitFlagsExclude = {{92, 100, Absent, Absent, 108}};   // ObjectStatusBitFlags   // differs
+inline constexpr Offset IncludeThing = {{96, 104, 88, 304, 112}};   // WeakReference   // differs
+inline constexpr Offset ExcludeThing = {{104, 112, 96, 312, 120}};   // WeakReference   // differs
 } // namespace ObjectFilter
 
 namespace RedAlertTemplate
 {
-inline constexpr Offset StructSize = {{92, 96}};
-inline constexpr Offset OrangeAreaThreatThreshold = {{4, 4}};   // SageUnsignedInt
-inline constexpr Offset RedAreaThreatThreshold = {{8, 8}};   // SageUnsignedInt
-inline constexpr Offset MaxAllowedThreat = {{12, 12}};   // SageUnsignedInt
-inline constexpr Offset KillThreatMultiplier = {{16, 16}};   // SageReal
-inline constexpr Offset DeathThreatMultiplier = {{20, 20}};   // SageReal
-inline constexpr Offset YellowAreaThreatDecayPerSecond = {{24, 24}};   // SageUnsignedInt
-inline constexpr Offset OrangeAreaThreatDecayPerSecond = {{28, 28}};   // SageUnsignedInt
-inline constexpr Offset RedAreaThreatDecayPerSecond = {{32, 32}};   // SageUnsignedInt
-inline constexpr Offset RedAlertBuildingDamagePerSecond = {{36, 36}};   // SageUnsignedInt
-inline constexpr Offset RedAlertUpdatedBuildingDamagePerSecond = {{40, 40}};   // SageUnsignedInt
-inline constexpr Offset RedAlertBuildingDamageIncreaseTime = {{44, 44}};   // Time
-inline constexpr Offset EvaEventToPlayOnRedAlertInitiateOwner = {{48, 48}};   // EvaEventRef
-inline constexpr Offset EvaEventToPlayOnRedAlertInitiateAlly = {{52, 52}};   // EvaEventRef
-inline constexpr Offset EvaEventToPlayOnRedAlertInitiateEnemy = {{56, 56}};   // EvaEventRef
-inline constexpr Offset YellowAlertTechPointMultiplier = {{60, 60}};   // SageReal
-inline constexpr Offset OrangeAlertTechPointMultiplier = {{64, 64}};   // SageReal
-inline constexpr Offset RedAlertTechPointMultiplier = {{68, 68}};   // SageReal
-inline constexpr Offset YellowAreaEffect = {{72, 76}};   // AttributeModifierRef   // differs
-inline constexpr Offset OrangeAreaEffect = {{76, 80}};   // AttributeModifierRef   // differs
-inline constexpr Offset RedAreaEffect = {{80, 84}};   // AttributeModifierRef   // differs
-inline constexpr Offset RedAlertEffect = {{84, 88}};   // AttributeModifierRef   // differs
-inline constexpr Offset RedAlertDisableStructureBuilding = {{89, 93}};   // SageBool   // differs
-inline constexpr Offset RedAlertShowAllUnitsAndStructures = {{90, 94}};   // SageBool   // differs
+inline constexpr Offset StructSize = {{92, 96, 0, 0, 0}};
+inline constexpr Offset OrangeAreaThreatThreshold = {{4, 4, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset RedAreaThreatThreshold = {{8, 8, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset MaxAllowedThreat = {{12, 12, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset KillThreatMultiplier = {{16, 16, Absent, Absent, Absent}};   // SageReal   // differs
+inline constexpr Offset DeathThreatMultiplier = {{20, 20, Absent, Absent, Absent}};   // SageReal   // differs
+inline constexpr Offset YellowAreaThreatDecayPerSecond = {{24, 24, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset OrangeAreaThreatDecayPerSecond = {{28, 28, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset RedAreaThreatDecayPerSecond = {{32, 32, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset RedAlertBuildingDamagePerSecond = {{36, 36, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset RedAlertUpdatedBuildingDamagePerSecond = {{40, 40, Absent, Absent, Absent}};   // SageUnsignedInt   // differs
+inline constexpr Offset RedAlertBuildingDamageIncreaseTime = {{44, 44, Absent, Absent, Absent}};   // Time   // differs
+inline constexpr Offset EvaEventToPlayOnRedAlertInitiateOwner = {{48, 48, Absent, Absent, Absent}};   // EvaEventRef   // differs
+inline constexpr Offset EvaEventToPlayOnRedAlertInitiateAlly = {{52, 52, Absent, Absent, Absent}};   // EvaEventRef   // differs
+inline constexpr Offset EvaEventToPlayOnRedAlertInitiateEnemy = {{56, 56, Absent, Absent, Absent}};   // EvaEventRef   // differs
+inline constexpr Offset YellowAlertTechPointMultiplier = {{60, 60, Absent, Absent, Absent}};   // SageReal   // differs
+inline constexpr Offset OrangeAlertTechPointMultiplier = {{64, 64, Absent, Absent, Absent}};   // SageReal   // differs
+inline constexpr Offset RedAlertTechPointMultiplier = {{68, 68, Absent, Absent, Absent}};   // SageReal   // differs
+inline constexpr Offset YellowAreaEffect = {{72, 76, Absent, Absent, Absent}};   // AttributeModifierRef   // differs
+inline constexpr Offset OrangeAreaEffect = {{76, 80, Absent, Absent, Absent}};   // AttributeModifierRef   // differs
+inline constexpr Offset RedAreaEffect = {{80, 84, Absent, Absent, Absent}};   // AttributeModifierRef   // differs
+inline constexpr Offset RedAlertEffect = {{84, 88, Absent, Absent, Absent}};   // AttributeModifierRef   // differs
+inline constexpr Offset RedAlertDisableStructureBuilding = {{89, 93, Absent, Absent, Absent}};   // SageBool   // differs
+inline constexpr Offset RedAlertShowAllUnitsAndStructures = {{90, 94, Absent, Absent, Absent}};   // SageBool   // differs
 } // namespace RedAlertTemplate
 
 namespace PlayerTech
 {
-inline constexpr Offset StructSize = {{16, 20}};
-inline constexpr Offset TechPointsRequired = {{4, 4}};   // SageUnsignedInt
-inline constexpr Offset TechDependency = {{8, 12}};   // PlayerTechRef   // differs
+inline constexpr Offset StructSize = {{16, 20, 0, 0, 16}};
+inline constexpr Offset TechPointsRequired = {{4, 4, Absent, Absent, 4}};   // SageUnsignedInt   // differs
+inline constexpr Offset TechDependency = {{8, 12, Absent, Absent, 8}};   // PlayerTechRef   // differs
 } // namespace PlayerTech
 
 namespace LocomotorTemplate
 {
-inline constexpr Offset StructSize = {{396, 396}};
-inline constexpr Offset EasingTakeOffAndLanding = {{392, 393}};   // SageBool   // differs
+inline constexpr Offset StructSize = {{396, 396, 336, 348, 396}};
+inline constexpr Offset EasingTakeOffAndLanding = {{392, 393, Absent, Absent, 392}};   // SageBool   // differs
 } // namespace LocomotorTemplate
 
 } // namespace Layout
