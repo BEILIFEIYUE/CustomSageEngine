@@ -1090,6 +1090,9 @@ struct Model::Impl
 	std::vector<Part> parts;
 	std::vector<Sage::W3DPivot> hierarchy;      // base pose of every pivot
 	const Sage::Asset *hierarchyAsset = nullptr;
+	/// (1.1.6) for animations made for another skeleton: its pivot i is the model's pivot remaps[skeleton][i] (by name;
+	/// -1: the model has none of that name)
+	std::map<const Sage::Asset *, std::vector<int>> remaps;
 };
 
 namespace
@@ -1193,9 +1196,26 @@ Model *loadModel(const Sage::Asset &c)
 				hi[j] = q > hi[j] ? q : hi[j];
 			}
 		}
-		say("part %s: %s/%s, %u vertices, %u triangles, bone %u%s%s", s.object->name, part.effect->name,
+		// (1.1) the effect's textures the mesh does not give (none, or one not in the data) and the engine does not bind
+		std::string untextured;
+		for (unsigned t = 0; t < part.effect->samplerCount; ++t)
+		{
+			const RA3FX::Sampler &sm = part.effect->samplers[t];
+			if (sm.bind || !sm.texture)
+				continue;
+			const Sage::ShaderConstant *k = nullptr;
+			for (const Sage::ShaderConstant &c : part.mesh.constants)
+				if (_stricmp(c.name.c_str(), sm.texture) == 0)
+					k = &c;
+			if (!k || k->kind != Sage::ShaderConstant::TEXTURE)
+				untextured += std::string(" ") + sm.texture + " (none)";
+			else if (!k->texture)
+				untextured += std::string(" ") + sm.texture + " (not in the data)";
+		}
+		say("part %s: %s/%s, %u vertices, %u triangles, bone %u%s%s%s%s", s.object->name, part.effect->name,
 		    part.technique->name, part.mesh.vertexCount, (unsigned)part.indices.size() / 3, part.bone,
-		    part.mesh.element('i') ? ", skinned" : "", part.flash ? ", muzzle flash" : "");
+		    part.mesh.element('i') ? ", skinned" : "", part.flash ? ", muzzle flash" : "",
+		    untextured.empty() ? "" : "; no texture:", untextured.c_str());
 		im.parts.push_back(part);
 	}
 	if (im.parts.empty())
@@ -1452,6 +1472,25 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		// textures the engine binds
 		if (const VK8_Texture t = environmentTexture(e.samplers[s].bind, cloudOn, false))
 			ps.texture = t;
+		// (1.1) one the mesh does not give, or one not in the data (Kane's Wrath has some): no house colour, a flat
+		// normal, no specular; any other white (the default)
+		if (!ps.texture && !e.samplers[s].bind && e.samplers[s].texture)
+		{
+			const char *name = e.samplers[s].texture;
+			auto has = [name](const char *what)
+			{
+				for (const char *p = name; *p; ++p)
+					if (_strnicmp(p, what, strlen(what)) == 0)
+						return true;
+				return false;
+			};
+			if (has("Recolor") || _strnicmp(name, "HC", 2) == 0)
+				ps.texture = solidTexture(0xFF000000u);
+			else if (has("Normal") || has("Bump"))
+				ps.texture = solidTexture(0xFF8080FFu);
+			else if (has("Spec"))
+				ps.texture = solidTexture(0xFF000000u);
+		}
 		ps.addressU = e.samplers[s].addressU;
 		ps.addressV = e.samplers[s].addressV;
 		ps.addressW = e.samplers[s].addressW;
@@ -2176,6 +2215,44 @@ std::vector<const Sage::W3DAnimationData *> animationsFor(const Model &m)
 	return out;
 }
 
+/// (1.1.6) an animation made for another skeleton: which of the model's pivots each of its pivots is (by name); nullptr
+/// when it is made for the model's (or either has no skeleton)
+const std::vector<int> *remapFor(const Model &m, const Sage::W3DAnimationData *anim)
+{
+	if (!m.impl || !anim || !anim->hierarchy || !m.impl->hierarchyAsset || anim->hierarchy == m.impl->hierarchyAsset ||
+	    anim->hierarchy->instanceId == m.impl->hierarchyAsset->instanceId)
+		return nullptr;
+	std::map<const Sage::Asset *, std::vector<int>>::const_iterator it = m.impl->remaps.find(anim->hierarchy);
+	if (it == m.impl->remaps.end())
+	{
+		std::vector<Sage::W3DPivot> other;
+		std::string err;
+		std::vector<int> byName;
+		if (Sage::readHierarchy(*anim->hierarchy, other, err))
+			for (const Sage::W3DPivot &p : other)
+			{
+				int found = -1;
+				for (size_t j = 0; j < m.impl->hierarchy.size() && found < 0; ++j)
+					if (p.name && m.impl->hierarchy[j].name == p.name)
+						found = (int)j;
+				byName.push_back(found);
+			}
+		it = m.impl->remaps.insert(std::make_pair(anim->hierarchy, byName)).first;
+	}
+	return &it->second;
+}
+
+bool canPlay(const Model &m, const Sage::W3DAnimationData *anim)
+{
+	const std::vector<int> *remap = remapFor(m, anim);
+	if (!remap)
+		return true;
+	for (const Sage::W3DAnimChannel &c : anim->channels)
+		if (c.pivot > 0 && (c.pivot >= remap->size() || (*remap)[c.pivot] <= 0))
+			return false;
+	return true;
+}
+
 void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim, float frame,
           const BoneControl *controls, unsigned controlCount, std::vector<Xform> &out)
 {
@@ -2190,17 +2267,21 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 	{
 		const unsigned f0 = (unsigned)frame % anim->frameCount, f1 = (f0 + 1) % anim->frameCount;
 		const float u = frame - floorf(frame);
+		const std::vector<int> *remap = remapFor(m, anim);
 		for (const Sage::W3DAnimChannel &c : anim->channels)
 		{
-			if (c.pivot >= n)
+			// (1.1.6: an animation of another skeleton moves the model's pivot of the same name)
+			const int target = !remap ? (int)c.pivot : c.pivot < remap->size() ? (*remap)[c.pivot] : -1;
+			if (target < 0 || (size_t)target >= n)
 				continue;
+			const size_t p = (size_t)target;
 			const float *a = &c.values[(size_t)f0 * c.vectorLen], *b = &c.values[(size_t)f1 * c.vectorLen];
 			switch (c.type)
 			{
 			case Sage::W3DAnimChannel::X_TRANSLATION:
 			case Sage::W3DAnimChannel::Y_TRANSLATION:
 			case Sage::W3DAnimChannel::Z_TRANSLATION:
-				at[c.pivot * 3 + c.type] = a[0] + (b[0] - a[0]) * u;
+				at[p * 3 + c.type] = a[0] + (b[0] - a[0]) * u;
 				break;
 			case Sage::W3DAnimChannel::ORIENTATION:
 			{
@@ -2213,11 +2294,11 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 				}
 				len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
 				for (int k = 0; k < 4; ++k)
-					aq[c.pivot * 4 + k] = q[k] * len;
+					aq[p * 4 + k] = q[k] * len;
 				break;
 			}
 			case Sage::W3DAnimChannel::VISIBILITY:
-				vis[c.pivot] = u < 0.5f ? a[0] : b[0];
+				vis[p] = u < 0.5f ? a[0] : b[0];
 				break;
 			}
 		}

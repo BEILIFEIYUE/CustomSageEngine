@@ -63,7 +63,7 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `w3danim.py` | W3DAnimation 运行时格式（Timecoded / 自适应 Delta）还原为逐帧通道 |
 | `art.py` | Texture（DDS）与 AudioFile |
 | `refpack.py` | RefPack 解压 |
-| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageXmlView.cpp`、`SageObjectImport.cpp`、`SageApt.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`IMPORTDUMP=1` 全部单位的导入结果（`IMPORTSCIENCE=1`：当作引擎有全部科技，协议技能的那部分也走到），`FACTSDUMP=1` 全部单位、装甲、属性修正、老兵等级的数值（两版对照用）；`XMLDUMP=<文件>` 按当前游戏的布局表读出全部"Xml"组资源写成 XML（给 `xmlcheck.py check`）；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset`；`MESHCHECK=1` 把全部网格交给 `readMesh`，列出读不了的、顶点格式的种类和每个 Effect 有几个网格（0.6），`MODEL=W3DContainer:<名字>` 打印模型的骨架（父骨骼、位移、旋转）和每个子物体网格的顶点格式、Effect、材质常量，`MAPS=<文件夹>` 逐张载入地图自己的流（加 `SHADERS=1` 统计地图网格用到的 Effect）；`APT=<界面>[,...]` 打印界面的结构，`APT=all` 读全部界面并汇总，加 `APTOUT=<文件夹>` 时把每个界面的结构和文件写到那里（给 `apt.py check`）。读散文件时 `GAME=uprising / cc3 / kw / cc4` 选游戏，`ALSO=<manifest>,...` 再叠加几个流 |
+| `stream_test.cpp` | 脱离引擎测试引擎里的加载代码（`SageAssetStream.cpp`、`SageAssetDatabase.cpp`、`SageW3D.cpp`、`SageTokenized.cpp`、`SageXmlView.cpp`、`SageObjectImport.cpp`、`SageApt.cpp`）。环境变量：`IMPORT=<GameObject>` 打印导入成引擎对象后的定义和略去的模块；`IMPORTDUMP=1` 全部单位的导入结果（`IMPORTSCIENCE=1`：当作引擎有全部科技，协议技能的那部分也走到），`FACTSDUMP=1` 全部单位、装甲、属性修正、老兵等级的数值（两版对照用）；`XMLDUMP=<文件>` 按当前游戏的布局表读出全部"Xml"组资源写成 XML（给 `xmlcheck.py check`）；`DUMPASSET=Type:Name,...` 把资源原样存成 `.asset`；`MESHCHECK=1` 把全部网格交给 `readMesh`，列出读不了的、顶点格式的种类和每个 Effect 有几个网格（0.6），`MODEL=W3DContainer:<名字>` 打印模型的骨架（父骨骼、位移、旋转）和每个子物体网格的顶点格式、Effect、材质常量，`MAPS=<文件夹>` 逐张载入地图自己的流（加 `SHADERS=1` 统计地图网格用到的 Effect）；`APT=<界面>[,...]` 打印界面的结构，`APT=all` 读全部界面并汇总，加 `APTOUT=<文件夹>` 时把每个界面的结构和文件写到那里（给 `apt.py check`）；`DRAWCHECK=all|<阵营>[,...]`（多游戏接入 1.1）每个有造价的物体的模型要的东西：默认状态的模型、网格的 Effect、数据里没有的贴图、动画在不在、动画的骨架和模型的按骨骼名对不对得上（`ok by name` 引擎会放，`SKELETON` 不放），给 `drawcheck.py --offline`；`EVA=1`（多游戏接入 1.1）列出引擎拿到的全部 EVA 事件（EvaEvent 资源，CC3 / 凯恩之怒是 `data\ini\eva.ini`）：优先级、时间、按阵营的语音，语音在数据里找不到的标 `(missing)`。读散文件时 `GAME=uprising / cc3 / kw / cc4` 选游戏，`ALSO=<manifest>,...` 再叠加几个流 |
 | `ra3map.py` | 地图文件（`.map`）：块树（`chunks`）、高度图、混合贴图（`blend`：各版本的平面，见下文"只装 CC3 也能启动"）、物体、水面；`scan2 <档案>...` 检查每张图的混合贴图都正好读到块尾 |
 | `decode_raw.py` | 把 `DUMPASSET` 存下的资源解码成 XML（原版游戏的资源不用解包档案就能看） |
 | `layout.py` | 打印"Xml"组类型的编译布局（每个字段的偏移），引擎按固定偏移读这类类型时用 |
@@ -72,6 +72,7 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `gen_xml_layout.py` | 从一个游戏的 XSD 生成它全部"Xml"组类型的编译布局表 `Core/GameEngine/Source/Common/System/SageXmlLayout_<游戏>.inl`（`Sage::XmlView` 按字段名读，见下文"五个游戏的统一读取"） |
 | `xmlcheck.py` | 引擎按布局表读出的每个"Xml"组资源（`stream_test` 的 `XMLDUMP`）和 `xmldecode.py` 逐个对照 |
 | `unitcheck.py` | （多游戏接入 0.4）导入后的单位（`stream_test` 的 `IMPORTDUMP`）和 SDK 的原版 XML 对数值：血量、造价、建造时间、视野、速度、护甲、武器的射程 / 弹夹 / 伤害。`python unitcheck.py --xml "<SDK>/Tiberium Wars/Xml" --dump <IMPORTDUMP 的输出> --game cc3 [--cmp <离线测试的 cmp_cc3.txt>] [--known unitcheck_known.txt]`。对不上的分成"导入的问题"和"源数据说不清的"（数据是补丁后的版本、SDK 里有两份、值来自常量、`unitcheck_known.txt` 写明原因的）。引擎名字的前缀（0.5：红警 3 的物体不带、定义带 `RA3_`；CC3 / 凯恩之怒 / CC4 都带 `CC3_` / `KW_` / `CC4_`）按 `--game` 认 |
+| `drawcheck.py` | （多游戏接入 1.1）`lineup` 场景（`tools/ra3/scenarios/cc3_all_*.txt`）带 `GGC_RA3_DRAWREPORT=1` 跑出的日志：每个摆出的物体画的是什么模型、第几个模型状态和动画状态，没画出来的原因（没有绘制模块、没有模型、从没画过），缺的 Effect，引擎没有的模型条件。`python drawcheck.py <日志>`。不开游戏时：`python drawcheck.py --offline <stream_test DRAWCHECK=all 的输出> --effects <Sage<游戏>EffectData.cpp> [--xml <XMLDUMP 的输出> --bitflags GeneralsMD/Code/GameEngine/Source/Common/BitFlags.cpp]`，汇总没有模型的物体（小队另算）、没打包的 Effect、数据里没有的贴图、数据里没有的动画、别的骨架做的动画，以及数据里有、引擎没有的模型条件 |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
@@ -347,7 +348,7 @@ python xmlcheck.py check --ref ref.xml --dump cpp.xml
 引擎用 `-cncgame <游戏目录>`（和 `-ra3game` 相同，游戏由 SkuDef 决定）。启动时：
 
 - **字符串表**：CC3 / 凯恩之怒是档案里的 `cnc3.csf`，其余游戏是 `data\gamestrings.csf`（`Sage::stringFileName`）。
-- **INI**：CC3 / 凯恩之怒的档案里有它们自己的 `data\ini\*.ini`（格式和引擎的不同），引擎不读（`SageAssetManager::isGameFile`）。阵营来自 `data\ini\playertemplate.ini`（RefPack 压缩、引擎格式），由 `SageGameData` 翻译成引擎的 PlayerTemplate。
+- **INI**：CC3 / 凯恩之怒的档案里有它们自己的 `data\ini\*.ini`（格式和引擎的不同），引擎不读（`SageAssetManager::isGameFile`）。阵营来自 `data\ini\playertemplate.ini`（RefPack 压缩、引擎格式），由 `SageGameData` 翻译成引擎的 PlayerTemplate。（1.1）镜头来自 `data\ini\gamedata.ini` 的 `GameData`（`DefaultCameraMinHeight` 等），EVA 来自 `data\ini\eva.ini`（`Sage::readEvaIni`，没写的值取 `default\eva.ini` 的 `DefaultEvaEvent`）。引擎读这几个文件只找档案（`Sage::readGameIni` 配 `RA3Game.cpp` 的 `GameArchiveFiles`）：RA3Base 自己的 `Data\INI\GameData.ini` 和档案里的同名，文件系统会先找到散文件。
 - `stream_test`：`GAMEDATA=1` 打印游戏数据（阵营、颜色、多人设置、协议、军衔、AI 数据、鼠标、镜头、单位 AI、起始建筑）；`AUDIODUMP=1` 打印全部声音事件的引擎定义。
 
 **地图**：五个游戏的块版本（`ra3map.py chunks`）：

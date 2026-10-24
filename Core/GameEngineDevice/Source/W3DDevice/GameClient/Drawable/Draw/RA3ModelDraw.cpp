@@ -857,8 +857,7 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 			        r.states->name.c_str(), r.modelState, r.model && r.model->container ? r.model->container->name : "no model",
 			        r.animState, e && e->anim && e->anim->asset ? e->anim->asset->name : "-", e && e->anim ? e->anim->frameCount : 0u,
 			        e && e->anim ? e->anim->frameRate : 0u, e ? e->mode : -1, r.speed, r.startFrame,
-			        e && e->anim && e->anim->hierarchy && r.model && r.model->hierarchy() &&
-			                e->anim->hierarchy->instanceId != r.model->hierarchy()->instanceId ? " (another skeleton: not played)" : "");
+			        e && e->anim && r.model && !RA3Render::canPlay(*r.model, e->anim) ? " (another skeleton: not played)" : "");
 			fflush(stderr);
 		}
 		r.temporary.clear();
@@ -1102,7 +1101,23 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 
 	const Object *obj = draw ? draw->getObject() : nullptr;
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
-	updateStates(r, d, stateConditions(draw->getModelConditionFlags()));
+	// (1.1: with the conditions only the drawing uses; the launch bones below are chosen without them)
+	updateStates(r, d, stateConditions(draw->getDrawConditions()));
+	// (1.1) GGC_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit
+	// and building has its model: tools/ra3/scenarios/cc3_all_*.txt)
+	static const bool drawReport = getenv("GGC_RA3_DRAWREPORT") && getenv("GGC_RA3_DRAWREPORT")[0] == '1';
+	if (drawReport && draw->getTemplate())
+	{
+		static std::set<std::string> reported;
+		const std::string key = std::string(draw->getTemplate()->getName().str()) + "/" + std::to_string(d->m_drawModule);
+		if (reported.insert(key).second)
+		{
+			fprintf(stderr, "[ra3report] %s: %s, model state %d of %u, animation state %d of %u\n", key.c_str(),
+			        r.model && r.model->container ? r.model->container->name : "no model", r.modelState,
+			        (unsigned)r.states->models.size(), r.animState, (unsigned)r.states->anims.size());
+			fflush(stderr);
+		}
+	}
 
 	// animation clock
 	const UnsignedInt nowMs = GetTickCount();
@@ -1150,8 +1165,8 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 		return;
 	}
 	const Sage::W3DAnimationData *anim = as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr;
-	if (anim && anim->hierarchy && r.model->hierarchy() && anim->hierarchy->instanceId != r.model->hierarchy()->instanceId)
-		anim = nullptr;     // made for another skeleton
+	if (anim && !RA3Render::canPlay(*r.model, anim))
+		anim = nullptr;     // made for another skeleton (1.1.6: one whose pivots the model has by name is played)
 
 	// turret
 	BoneControl controls[2];

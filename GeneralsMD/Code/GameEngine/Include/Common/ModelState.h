@@ -262,6 +262,22 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_STRUCTURE_UNPACKING,	///< OpenCNC (Red Alert 3, R6.4): a building unpacking where it was put down (its build-up
 	MODELCONDITION_WALL_SEGMENT,	///< animation); a wall piece between two others (the wall's look, not a post's)
 	MODELCONDITION_SPECIALPOWER1_READY,	///< OpenCNC (Red Alert 3, R6.8 (2)): a superweapon ready (RA3MonitorSpecialPowerTimerUpdate)
+	MODELCONDITION_TURN_LEFT,	///< OpenCNC (1.1): only for the SAGE games' model states (RA3ModelDraw), never set by the logic
+	MODELCONDITION_TURN_RIGHT,	///< (drawConditions works them out from the object): turning, at speed or not; speeding up,
+	MODELCONDITION_TURN_LEFT_HIGH_SPEED,	///< slowing down, backing up; selected; attacking; aiming at something in the
+	MODELCONDITION_TURN_RIGHT_HIGH_SPEED,	///< air; firing or pre-attacking / firing or reloading with a weapon
+	MODELCONDITION_ACCELERATE,
+	MODELCONDITION_DECELERATE,
+	MODELCONDITION_BACKING_UP,
+	MODELCONDITION_SELECTED,
+	MODELCONDITION_ENGAGED,
+	MODELCONDITION_AIM_HIGH,
+	MODELCONDITION_FIRING_OR_PREATTACK_A,
+	MODELCONDITION_FIRING_OR_PREATTACK_B,
+	MODELCONDITION_FIRING_OR_PREATTACK_C,
+	MODELCONDITION_FIRING_OR_RELOADING_A,
+	MODELCONDITION_FIRING_OR_RELOADING_B,
+	MODELCONDITION_FIRING_OR_RELOADING_C,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

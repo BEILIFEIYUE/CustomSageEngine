@@ -1,0 +1,37 @@
+# Command & Conquer 3 (1.1): every ALIEN unit and building with a build cost, in rows (lineup), all the local player's;
+# the camera goes from row to row and each row is saved (shot: <VK8_DUMP_DIR>\cc3_scrin_u<row>.bmp, _s<row>). Map: -cncgame <CC3>
+# -ra3skirmish map_mp_2_bass1, windowed, RA3_CAMERA=55,480; GGC_RA3_DRAWREPORT=1 writes what each one draws
+# (~/tools/allshots.sh on the device, tools/sage/drawcheck.py).
+0: anchor at 1200 1000
+0: reveal
+0: lineup u me ALIEN units at 1000 1000 columns 8 spacing 80
+0: lineup s me ALIEN structures at 1000 1560 columns 4 spacing 240
+30: camera u.1
+55: shot cc3_scrin_u1 u.1
+75: camera u.2
+100: shot cc3_scrin_u2 u.2
+120: camera u.3
+145: shot cc3_scrin_u3 u.3
+165: camera u.4
+190: shot cc3_scrin_u4 u.4
+210: camera u.5
+235: shot cc3_scrin_u5 u.5
+255: camera u.6
+280: shot cc3_scrin_u6 u.6
+300: camera s.1
+325: shot cc3_scrin_s1 s.1
+345: camera s.2
+370: shot cc3_scrin_s2 s.2
+390: camera s.3
+415: shot cc3_scrin_s3 s.3
+435: camera s.4
+460: shot cc3_scrin_s4 s.4
+480: camera s.5
+505: shot cc3_scrin_s5 s.5
+525: camera s.6
+550: shot cc3_scrin_s6 s.6
+570: camera s.7
+595: shot cc3_scrin_s7 s.7
+615: camera s.8
+640: shot cc3_scrin_s8 s.8
+675: quit

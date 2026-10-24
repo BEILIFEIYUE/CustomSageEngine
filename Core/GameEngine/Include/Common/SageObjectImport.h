@@ -118,6 +118,9 @@ struct ImportOptions
 	/// whether the engine has a weapon of that (engine) name already: it is not written again (a Weapon block for a
 	/// name the engine has is not read: one a map's object shares with a starting building, 0.2.4); nullptr = none
 	std::function<bool(const char *)> knowsWeapon;
+	/// (1.1) the same for a special power (the engine does not accept a SpecialPower block for a name it has: one an
+	/// object imported before shares, the Command & Conquer 3 engineer's capture); nullptr = none
+	std::function<bool(const char *)> knowsSpecialPower;
 	/// (0.4) whether a label of the string table has a text: the engine does not accept a DisplayName whose text is
 	/// empty (Tiberian Twilight's NAME:GDIConquerVehicle), it is left out then; nullptr = every label has
 	std::function<bool(const char *)> hasText;
@@ -155,6 +158,16 @@ bool importGameObject(const Asset &gameObject, const ImportOptions &options, std
 std::string unitFacts(const Asset &gameObject, const ImportOptions &options, std::vector<const Asset *> &armors);
 /// an armor template as one JSON object: the scalar for each damage type, default, front / side / rear
 std::string armorFacts(const Asset &armor);
+
+/// (1.1) a GameObject's side, build cost and whether it is a building, read as unitFacts reads them (a scenario's
+/// lineup: every unit or building of a side)
+struct ObjectSummary
+{
+	std::string side;
+	float cost = 0;
+	bool structure = false;
+};
+ObjectSummary objectSummary(const Asset &gameObject);
 
 /// A Red Alert 3 AttributeModifier (R5.4): what a weapon, an upgrade, a veterancy level or an aura changes on an
 /// object for a while. An "Xml" type: read with the offsets tools/sage/layout.py gives.

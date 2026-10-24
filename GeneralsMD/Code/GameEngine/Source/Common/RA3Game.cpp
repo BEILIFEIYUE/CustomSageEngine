@@ -23,6 +23,8 @@
 #include "Common/RA3Game.h"
 
 #include "Common/ActionManager.h"
+#include "Common/ArchiveFileSystem.h"
+#include "Common/file.h"
 #include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
@@ -51,6 +53,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Display.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
@@ -632,57 +635,94 @@ void evaHeard(const AsciiString &name, Bool played)
 		        !played && TheEva && !TheEva->hasRA3Event(name) ? " (no such announcement)" : "");
 }
 
-/// (R6.8 (2)) Red Alert 3's announcements (EvaEvent: tools/sage/layout.py EvaEvent: +4 Priority, +8 TimeBetweenEvents,
-/// +12 ExpirationTime, +16 QuietTime, +20 TimeToWaitBeforePlaying (seconds), +24 SideSound[] (8-byte items: the sound,
-/// an AudioEventInfoRef; the side, a PlayerTemplateWeakRef), +32 OtherEvaEventToBlock[] (EvaEventWeakRefs)), and the
-/// ones Red Alert 3 makes for the engine's messages (MiscEvaEvents: +4 LowPower, +12 BuildingStolen, +48
-/// CannotBuildDueToFunds, +84 UpgradeComplete, +88 BuildingBeingStolen, +96 BeaconPlacedAlly, EvaEventRefs)
+/// (1.1.5) the game's INI files (Command & Conquer 3's, Kane's Wrath's data\ini\...) from its archives only: RA3Base's
+/// own Data\INI (the engine's GameData.ini...) are loose files of the same names, which the file system finds first
+struct GameArchiveFiles : public Sage::FileSource
+{
+	bool read(const std::string &path, std::vector<uint8_t> &out) override
+	{
+		File *f = TheArchiveFileSystem ? TheArchiveFileSystem->openFile(path.c_str(), File::READ | File::BINARY, 0) : nullptr;
+		if (f == nullptr)
+			return false;
+		const Int size = f->size();
+		out.resize(size > 0 ? static_cast<size_t>(size) : 0);
+		const bool ok = size <= 0 || f->read(out.data(), size) == size;
+		f->close();
+		return ok;
+	}
+};
+
+/// (R6.8 (2)) Red Alert 3's announcements (EvaEvent, Sage::readEvaEvents: Priority, TimeBetweenEvents, ExpirationTime,
+/// QuietTime, TimeToWaitBeforePlaying (seconds), SideSound {Sound, Side}, OtherEvaEventToBlock), and the ones Red Alert 3
+/// makes for the engine's messages (MiscEvaEvents: +4 LowPower, +12 BuildingStolen, +48 CannotBuildDueToFunds, +84
+/// UpgradeComplete, +88 BuildingBeingStolen, +96 BeaconPlacedAlly, EvaEventRefs; the same in Tiberian Twilight).
+/// (1.1.5) Command & Conquer 3's and Kane's Wrath's are in data\ini\eva.ini (Sage::readEvaIni)
 void importEvaEvents()
 {
 	if (!TheEva || !TheSageAssetManager)
 		return;
 	TheRA3EvaObserver = &evaHeard;
 	auto frames = [](float seconds) { return (UnsignedInt)std::max(0.0f, roundf(seconds * LOGICFRAMES_PER_SECOND)); };
-	auto f32 = [](const Sage::Asset &a, uint32_t off)
+	std::vector<std::string> notes;
+	std::vector<Sage::EvaEventData> defs = Sage::readEvaEvents(TheSageAssetManager->database(),
+		[](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, &notes);
+	const bool iniGame = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
+	const bool fromIni = iniGame && defs.empty();
+	if (fromIni)
 	{
-		float v = 0;
-		if (a.data && off + 4 <= a.size)
-			memcpy(&v, a.data + off, 4);
-		return v;
-	};
+		std::string defaults, text;
+		GameArchiveFiles files;
+		Sage::readGameIni(files, "data\\ini\\default\\eva.ini", defaults);
+		if (!Sage::readGameIni(files, "data\\ini\\eva.ini", text))
+			say("announcements: %s has no data\\ini\\eva.ini", Sage::gameName(Sage::currentGame()));
+		defs = Sage::readEvaIni(defaults, text, &notes);
+	}
+	for (const std::string &n : notes)
+		say("announcements: %s", n.c_str());
 	unsigned events = 0, sides = 0;
-	for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("EvaEvent")))
+	for (const Sage::EvaEventData &e : defs)
 	{
-		if (!a->data || a->size < 44)
-			continue;
-		EvaCheckInfo *info = TheEva->newRA3Event(AsciiString(a->instanceName()));
+		EvaCheckInfo *info = TheEva->newRA3Event(AsciiString(e.name.c_str()));
 		if (!info)
 			continue;
-		info->m_priority = a->u32(4) + 1;   // (the engine plays only priorities above 0)
-		info->m_framesBetweenChecks = frames(f32(*a, 8));
-		info->m_framesToExpire = std::max(1u, frames(f32(*a, 12)));
-		info->m_framesQuiet = frames(f32(*a, 16));
-		info->m_framesToWait = frames(f32(*a, 20));
-		const uint32_t count = a->u32(24), at = a->u32(28);
-		for (uint32_t i = 0; i < count && at && at + 8 * i + 8 <= a->size; ++i)
+		info->m_priority = std::max(0, e.priority) + 1;   // (the engine plays only priorities above 0)
+		info->m_framesBetweenChecks = frames(e.timeBetween);
+		info->m_framesToExpire = std::max(1u, frames(e.expiration));
+		info->m_framesQuiet = frames(e.quiet);
+		info->m_framesToWait = frames(e.wait);
+		for (const auto &ss : e.sideSounds)
 		{
-			const Sage::Asset *sound = a->reference(at + 8 * i);
-			const Sage::Asset *side = TheSageAssetManager->find(Sage::hash("PlayerTemplate"), a->u32(at + 8 * i + 4));
-			if (!sound || !side)
-				continue;
-			EvaSideSounds ss;
-			ss.m_side = side->instanceName();
-			ss.m_soundNames.push_back(AsciiString(sound->instanceName()));
-			info->m_evaSideSounds.push_back(ss);
+			EvaSideSounds side;
+			side.m_side = ss.first.c_str();
+			side.m_soundNames.push_back(AsciiString(ss.second.c_str()));
+			info->m_evaSideSounds.push_back(side);
 			++sides;
 		}
-		const uint32_t blocks = a->u32(32), bt = a->u32(36);
-		for (uint32_t i = 0; i < blocks && bt && bt + 4 * i + 4 <= a->size; ++i)
-			if (const Sage::Asset *b = TheSageAssetManager->find(Sage::hash("EvaEvent"), a->u32(bt + 4 * i)))
-				info->m_ra3Blocks.push_back(AsciiString(b->instanceName()));
+		for (const std::string &b : e.blocks)
+			info->m_ra3Blocks.push_back(AsciiString(b.c_str()));
 		++events;
 	}
 	std::string mapped;
+	if (fromIni)
+	{
+		// (1.1.5) the engine's messages: the events of the same names (as Red Alert 3's MiscEvaEvents names its fields)
+		static const struct { const char *event; EvaMessage message; } MAP[] = {
+			{"LowPower", EVA_LowPower}, {"BuildingStolen", EVA_BuildingStolen}, {"CannotBuildDueToFunds", EVA_InsufficientFunds},
+			{"UpgradeComplete", EVA_UpgradeComplete}, {"BuildingBeingStolen", EVA_BuildingBeingStolen},
+			{"BeaconPlacedAlly", EVA_BeaconDetected}};
+		for (const auto &e : MAP)
+			if (TheEva->hasRA3Event(AsciiString(e.event)))
+			{
+				TheEva->setRA3Event(e.message, AsciiString(e.event));
+				mapped += std::string(" ") + Eva::messageToName(e.message).str() + "=" + e.event;
+			}
+		for (const char *e : {"AllyDefeated", "EnemyDefeated", "LocalPlayerDefeated", "LocalPlayerVictorious", "ObservedPlayerDefeated"})
+			if (TheEva->hasRA3Event(AsciiString(e)))
+			{
+				TheEva->setRA3Misc(AsciiString(e), AsciiString(e));
+				mapped += std::string(" ") + e;
+			}
+	}
 	for (const Sage::Asset *m : TheSageAssetManager->database().all(Sage::hash("MiscEvaEvents")))
 	{
 		static const struct { uint32_t off; EvaMessage message; } MAP[] = {
@@ -895,12 +935,38 @@ bool loadScenario(const char *path)
 }
 
 /// GameObject names the scenario spawns
+/// (1.1) the GameObjects a lineup puts out: the side's (as the data names it: GDI, NOD, ALIEN...) with a build cost,
+/// its units or its buildings, by name
+std::vector<std::string> lineupObjects(const std::string &side, bool structures)
+{
+	std::vector<std::string> out;
+	if (!TheSageAssetManager)
+		return out;
+	for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("GameObject")))
+		if (a->data && a->name && strncmp(a->name, "GameObject:", 11) == 0)
+		{
+			const Sage::ObjectSummary s = Sage::objectSummary(*a);
+			if (s.cost > 0 && _stricmp(s.side.c_str(), side.c_str()) == 0 && s.structure == structures)
+				out.push_back(a->name + 11);
+		}
+	std::sort(out.begin(), out.end(), [](const std::string &a, const std::string &b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+	out.erase(std::unique(out.begin(), out.end(), [](const std::string &a, const std::string &b) { return _stricmp(a.c_str(), b.c_str()) == 0; }),
+	          out.end());
+	return out;
+}
+
 std::vector<std::string> scenarioObjects()
 {
 	std::vector<std::string> out;
 	for (const ScnCommand &c : g_scn.commands)
+	{
 		if (c.words.size() >= 4 && (c.words[0] == "spawn" || c.words[0] == "squad"))
 			out.push_back(c.words[3]);
+		// (1.1) lineup <prefix> <owner> <side> units|structures ...
+		if (c.words.size() >= 5 && c.words[0] == "lineup")
+			for (const std::string &n : lineupObjects(c.words[3], c.words[4] == "structures"))
+				out.push_back(n);
+	}
 	return out;
 }
 
@@ -923,6 +989,32 @@ Object *unitByName(const std::string &name)
 	}
 	std::map<std::string, ObjectID>::const_iterator it = g_scn.units.find(name);
 	return it == g_scn.units.end() ? nullptr : TheGameLogic->findObjectByID(it->second);
+}
+
+/// (1.1) the middle of a scenario group's objects that are still there (false: none)
+bool groupCentre(const std::string &name, Coord3D &out)
+{
+	std::map<std::string, std::vector<ObjectID> >::const_iterator g = g_scn.groups.find(name);
+	if (g == g_scn.groups.end())
+		return false;
+	Real lo[2] = {0, 0}, hi[2] = {0, 0};
+	unsigned n = 0;
+	for (ObjectID id : g->second)
+		if (const Object *o = TheGameLogic->findObjectByID(id))
+		{
+			const Coord3D *p = o->getPosition();
+			if (n == 0 || p->x < lo[0]) lo[0] = p->x;
+			if (n == 0 || p->y < lo[1]) lo[1] = p->y;
+			if (n == 0 || p->x > hi[0]) hi[0] = p->x;
+			if (n == 0 || p->y > hi[1]) hi[1] = p->y;
+			++n;
+		}
+	if (!n)
+		return false;
+	out.x = (lo[0] + hi[0]) * 0.5f;
+	out.y = (lo[1] + hi[1]) * 0.5f;
+	out.z = 0;
+	return true;
 }
 
 /// "at x y" or "near <unit>|start dx dy" from words[i]; i moves past it
@@ -1961,12 +2053,86 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u measuring %s%s%s", t, w[1].c_str(), m.target != INVALID_ID ? " vs " : "", m.target != INVALID_ID ? w[3].c_str() : "");
 		return;
 	}
+	if (w[0] == "lineup" && w.size() >= 6)
+	{
+		// (1.1) lineup <prefix> <owner> <side> units|structures <where> [columns <n>] [spacing <d>] [facing <degrees>]:
+		// every kind of object of that side with a build cost (its units, or its buildings), by name, in rows from the
+		// place (the next rows further along y); each "<prefix><k>", the group "<prefix>" and each row's "<prefix>.<row>"
+		// (camera, shot)
+		Player *owner = ownerNamed(w[2], me);
+		const bool structures = w[4] == "structures";
+		size_t i = 5;
+		Coord3D pos;
+		if (!owner || (!structures && w[4] != "units") || !parseWhere(w, i, pos))
+		{
+			scn("line %d: lineup %s: no owner, kind or position", c.line, w[1].c_str());
+			return;
+		}
+		int columns = 10;
+		Real spacing = structures ? 250.0f : 80.0f, angle = 0;
+		for (; i + 1 < w.size(); i += 2)
+		{
+			if (w[i] == "columns")
+				columns = std::max(1, atoi(w[i + 1].c_str()));
+			else if (w[i] == "spacing")
+				spacing = (Real)atof(w[i + 1].c_str());
+			else if (w[i] == "facing")
+				angle = (Real)atof(w[i + 1].c_str()) * PI / 180;
+		}
+		const std::vector<std::string> kinds = lineupObjects(w[3], structures);
+		std::vector<ObjectID> &all = g_scn.groups[w[1]];
+		all.clear();
+		for (size_t k = 0; k < kinds.size(); ++k)
+		{
+			const int row = (int)k / columns + 1;
+			Coord3D at = pos;
+			at.x += (Real)((int)k % columns) * spacing;
+			at.y += (Real)(row - 1) * spacing;
+			const std::string name = w[1] + std::to_string(k + 1);
+			Object *o = create(kinds[k].c_str(), owner, at, angle);
+			if (!o)
+			{
+				scn("t=%u lineup %s: %s could not be created", t, name.c_str(), kinds[k].c_str());
+				continue;
+			}
+			g_scn.units[name] = o->getID();
+			g_scn.kinds[name] = o->getTemplate();
+			g_scn.mine[name] = owner == me;
+			if (owner != me && o->getAI())
+				o->getAI()->aiIdle(CMD_FROM_SCRIPT);
+			all.push_back(o->getID());
+			g_scn.groups[w[1] + "." + std::to_string(row)].push_back(o->getID());
+			scn("t=%u lineup %s = %s (row %d) at %.0f %.0f", t, name.c_str(), kinds[k].c_str(), row, at.x, at.y);
+		}
+		scn("t=%u lineup %s: %u %s of side %s in %d rows", t, w[1].c_str(), (unsigned)all.size(), w[4].c_str(), w[3].c_str(),
+		    (int)(kinds.size() + columns - 1) / columns);
+		return;
+	}
+	// (1.1) shot <name> [<group>]: the next frame shown saved as <VK8_DUMP_DIR>\<name>.bmp (with a group: only when it
+	// has something left)
+	if (w[0] == "shot" && w.size() >= 2)
+	{
+		Coord3D centre;
+		if (w.size() >= 3 && !groupCentre(w[2], centre))
+			return;
+		if (TheDisplay)
+			TheDisplay->dumpNextFrame(w[1].c_str());
+		scn("t=%u shot %s", t, w[1].c_str());
+		return;
+	}
 	if ((w[0] == "select" || w[0] == "camera") && w.size() >= 2)
 	{
 		// (R7.8 (4)) camera <where>: a place
 		size_t k = 1;
 		Coord3D at;
 		if (w[0] == "camera" && TheTacticalView && (w[1] == "at" || w[1] == "near") && parseWhere(w, k, at))
+		{
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			TheTacticalView->lookAt(&at);
+			return;
+		}
+		// (1.1) camera <group>: the middle of what is left of it
+		if (w[0] == "camera" && TheTacticalView && !unitByName(w[1]) && groupCentre(w[1], at))
 		{
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
 			TheTacticalView->lookAt(&at);
@@ -3361,6 +3527,8 @@ static Sage::ImportOptions importOptions()
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
 	// (0.2.4) a weapon the engine has already (a map's object shares it with a starting building) is not written again
 	opt.knowsWeapon = [](const char *n) { return TheWeaponStore && TheWeaponStore->findWeaponTemplate(AsciiString(n)) != nullptr; };
+	opt.knowsSpecialPower = [](const char *n)
+	{ return TheSpecialPowerStore && TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(n)) != nullptr; };
 	// (0.4) a DisplayName whose text is empty is not accepted (INI::parseAndTranslateLabel): left out (a label the string
 	// table has not got is: its text says so)
 	opt.hasText = [](const char *label) { return !TheGameText || !TheGameText->fetch(label).isEmpty(); };
@@ -3521,24 +3689,24 @@ void RA3Game::importGameData()
 	// (multi-game 0.2) Command & Conquer 3 and Kane's Wrath keep their factions in an INI file of the engine's own format,
 	// RefPack-compressed in the archives
 	const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
-	std::string playerTemplateIni;
+	std::string playerTemplateIni, gameDataIni;
 	if (iniFactions)
 	{
-		std::vector<uint8_t> raw, text;
-		std::string error;
-		if (TheSageAssetManager->files().read("data\\ini\\playertemplate.ini", raw))
-		{
-			if (Sage::isRefPack(raw.data(), raw.size()) && Sage::refPackDecompress(raw.data(), raw.size(), text, error))
-				raw.swap(text);
-			playerTemplateIni.assign(raw.begin(), raw.end());
-		}
-		else
+		GameArchiveFiles files;
+		if (!Sage::readGameIni(files, "data\\ini\\playertemplate.ini", playerTemplateIni))
 			say("game data: %s has no data\\ini\\playertemplate.ini (no factions)", Sage::gameName(Sage::currentGame()));
+		// (1.1.5) and their camera in the GameData block of gamedata.ini (default\gamedata.ini's first; the archives' only:
+		// RA3Base has a GameData.ini of the engine's)
+		std::string text;
+		if (Sage::readGameIni(files, "data\\ini\\default\\gamedata.ini", text))
+			gameDataIni = text + "\n";
+		if (Sage::readGameIni(files, "data\\ini\\gamedata.ini", text))
+			gameDataIni += text;
 	}
 	Sage::GameDataIni gd;
 	Sage::writeGameDataIni(TheSageAssetManager->database(),
 	                       [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, gd,
-	                       iniFactions ? &playerTemplateIni : nullptr);
+	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
 	const char *part = "multiplayer";
@@ -3586,16 +3754,20 @@ void RA3Game::importGameData()
 		g.m_cameraHeight = gd.camera.maxHeight;
 		g.m_cameraPitch = gd.camera.pitch;
 		g.m_cameraYaw = gd.camera.yaw;
-		g.m_scrollAmountCutoff = gd.camera.scrollAmountCutoff;
-		g.m_cameraAdjustSpeed = gd.camera.adjustSpeed;
-		g.m_shakeSubtleIntensity = gd.camera.shake[0];
-		g.m_shakeNormalIntensity = gd.camera.shake[1];
-		g.m_shakeStrongIntensity = gd.camera.shake[2];
-		g.m_shakeSevereIntensity = gd.camera.shake[3];
-		g.m_shakeCineExtremeIntensity = gd.camera.shake[4];
-		g.m_shakeCineInsaneIntensity = gd.camera.shake[5];
-		g.m_maxShakeIntensity = gd.camera.maxShakeIntensity;
-		g.m_maxShakeRange = gd.camera.maxShakeRange;
+		// (1.1.5: from gamedata.ini, a value it has not got is -1: the engine's stays)
+		auto set = [](Real &to, float v) { if (v >= 0) to = v; };
+		set(g.m_scrollAmountCutoff, gd.camera.scrollAmountCutoff);
+		set(g.m_cameraAdjustSpeed, gd.camera.adjustSpeed);
+		set(g.m_shakeSubtleIntensity, gd.camera.shake[0]);
+		set(g.m_shakeNormalIntensity, gd.camera.shake[1]);
+		set(g.m_shakeStrongIntensity, gd.camera.shake[2]);
+		set(g.m_shakeSevereIntensity, gd.camera.shake[3]);
+		set(g.m_shakeCineExtremeIntensity, gd.camera.shake[4]);
+		set(g.m_shakeCineInsaneIntensity, gd.camera.shake[5]);
+		set(g.m_maxShakeIntensity, gd.camera.maxShakeIntensity);
+		set(g.m_maxShakeRange, gd.camera.maxShakeRange);
+		say("game data: camera: height %.0f..%.0f, pitch %.1f, yaw %.1f, adjust speed %.2f", g.m_minCameraHeight,
+		    g.m_maxCameraHeight, g.m_cameraPitch, g.m_cameraYaw, g.m_cameraAdjustSpeed);
 	}
 	// (R10.2) RA3_CAMERA=<pitch>,<max height>: the view's settings instead of Red Alert 3's (for comparing pictures)
 	if (const char *cam = getenv("RA3_CAMERA"))

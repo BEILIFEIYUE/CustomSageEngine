@@ -18,7 +18,9 @@
 
 #pragma once
 
+#include <cstddef>
 #include <deque>
+#include <vector>
 
 #include "WWMath/vector3.h"
 #include "Common/GameType.h"
@@ -26,6 +28,7 @@
 struct VertexFormatXYZDUV1;
 typedef unsigned int GfxIndex;	// WW3D2/gfxindexbuffer.h
 class TextureClass;
+class CameraClass;
 class GfxIndexBufferClass;
 class GfxVertexBufferClass;
 class WorldHeightMap;
@@ -41,7 +44,8 @@ public:
 	virtual void invalidateBuffers() = 0;
 	virtual void invalidateTexture() = 0;
 	virtual void addScorch(Vector3 location, Real radius, Scorches type) = 0;
-	virtual void drawScorches(WorldHeightMap& map) = 0;
+	/// camera: the view, for the SAGE games' scorches (OpenCNC 1.1); nullptr: the engine's way only
+	virtual void drawScorches(WorldHeightMap& map, CameraClass* camera = nullptr) = 0;
 };
 
 class W3DScorch : public W3DScorchInterface
@@ -56,7 +60,7 @@ public:
 	virtual void invalidateBuffers() override;
 	virtual void invalidateTexture() override;
 	virtual void addScorch(Vector3 location, Real radius, Scorches type) override;
-	virtual void drawScorches(WorldHeightMap& map) override;    ///< Draws the scorch mark polygons in m_vertexScorch.
+	virtual void drawScorches(WorldHeightMap& map, CameraClass* camera = nullptr) override;    ///< Draws the scorch mark polygons in m_vertexScorch.
 
 private:
 	typedef struct
@@ -83,6 +87,7 @@ private:
 	};
 
 	Bool isDuplicate(const TScorch& scorch) const;
+	void drawSageScorches(WorldHeightMap& map, CameraClass* camera);
 	void updateScorches(WorldHeightMap& map);    ///< Update m_vertexScorch and m_indexScorch so all scorches will be drawn.
 	WriteScorchResult writeScorchToBuffer(const TScorch& scorch, WorldHeightMap& map, UnsignedInt diffuse,
 	                                      VertexFormatXYZDUV1* curVb, GfxIndex* curIb);
@@ -95,6 +100,17 @@ private:
 	std::deque<TScorch> m_scorches;
 	Bool m_needBufferRecompute;
 	Bool m_deduplicateScorches;
+	// OpenCNC (1.1): the SAGE games' scorches (drawSageScorches), rebuilt when the scorches change
+	struct SageVertex
+	{
+		float x, y, z;
+		unsigned normal, color;
+		float u, v;
+		unsigned tangent, binormal;
+	};
+	std::vector<SageVertex> m_sageVertices;
+	std::vector<unsigned short> m_sageIndices;
+	Bool m_sageDirty = true;
 };
 
 class W3DScorchDummy : public W3DScorchInterface
@@ -106,5 +122,5 @@ public:
 	virtual void invalidateBuffers() override {}
 	virtual void invalidateTexture() override {}
 	virtual void addScorch(Vector3, Real, Scorches) override {}
-	virtual void drawScorches(WorldHeightMap&) override {}
+	virtual void drawScorches(WorldHeightMap&, CameraClass*) override {}
 };

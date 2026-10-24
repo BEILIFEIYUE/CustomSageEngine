@@ -175,7 +175,8 @@ void RA3AudioLoopClientUpdate::clientUpdate()
 	if (!draw || !TheAudio)
 		return;
 	const RA3AudioLoopClientUpdateModuleData *d = getRA3AudioLoopClientUpdateModuleData();
-	const ModelConditionFlags &now = draw->getModelConditionFlags();
+	// (1.1: with the conditions only the drawing uses: turning, firing or pre-attacking ...)
+	const ModelConditionFlags now = draw->getDrawConditions();
 	Int which = -1;
 	for (size_t i = 0; i < d->m_entries.size(); ++i)
 		if (now.testSetAndClear(d->m_entries[i].required, d->m_entries[i].excluded))

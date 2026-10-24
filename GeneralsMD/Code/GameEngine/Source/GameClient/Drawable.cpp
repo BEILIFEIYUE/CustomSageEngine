@@ -4175,6 +4175,67 @@ const GeometryInfo& Drawable::getDrawableGeometryInfo() const
 // ------------------------------------------------------------------------------------------------
 /** Set the id for this drawable */
 // ------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+ModelConditionFlags Drawable::getDrawConditions() const
+{
+	ModelConditionFlags now = m_conditionState;
+	const Object *obj = getObject();
+	const Bool moving = now.test(MODELCONDITION_MOVING);
+	if (const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr)
+	{
+		const Real speed = phys->getForwardSpeed2D();
+		if (moving && speed < -0.01f)
+			now.set(MODELCONDITION_BACKING_UP);
+		// at speed: three quarters of the locomotor's top speed or more (both the turn and its fast version are set: the
+		// state with the most conditions is the one)
+		Real top = 0;
+		if (const AIUpdateInterface *ai = obj->getAI())
+			if (const Locomotor *loco = ai->getCurLocomotor())
+				top = loco->getMaxSpeedForCondition(BODY_PRISTINE);
+		const Bool fast = top > 0 && fabs(speed) >= 0.75f * top;
+		if (moving && phys->getTurning() != TURN_NONE)
+		{
+			const Bool left = phys->getTurning() == TURN_POSITIVE;	// (the angle grows anticlockwise)
+			now.set(left ? MODELCONDITION_TURN_LEFT : MODELCONDITION_TURN_RIGHT);
+			if (fast)
+				now.set(left ? MODELCONDITION_TURN_LEFT_HIGH_SPEED : MODELCONDITION_TURN_RIGHT_HIGH_SPEED);
+		}
+		const Coord3D *a = phys->getAcceleration();
+		const Coord3D *dir = obj->getUnitDirectionVector2D();
+		const Real along = a->x * dir->x + a->y * dir->y;
+		if (moving && along > 0.001f)
+			now.set(MODELCONDITION_ACCELERATE);
+		else if (moving && along < -0.001f)
+			now.set(MODELCONDITION_DECELERATE);
+	}
+	if (isSelected())
+		now.set(MODELCONDITION_SELECTED);
+	if (now.test(MODELCONDITION_ATTACKING))
+		now.set(MODELCONDITION_ENGAGED);
+	if (const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr)
+		if (const Object *victim = ai->getCurrentVictim())
+			if (victim->isAirborneTarget())
+				now.set(MODELCONDITION_AIM_HIGH);
+	static const ModelConditionFlagType FIRING[3] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C};
+	static const ModelConditionFlagType PREATTACK[3] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C};
+	static const ModelConditionFlagType BETWEEN[3] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
+	                                             MODELCONDITION_BETWEEN_FIRING_SHOTS_C};
+	static const ModelConditionFlagType RELOADING[3] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C};
+	static const ModelConditionFlagType OR_PREATTACK[3] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
+	                                                  MODELCONDITION_FIRING_OR_PREATTACK_C};
+	static const ModelConditionFlagType OR_RELOADING[3] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
+	                                                  MODELCONDITION_FIRING_OR_RELOADING_C};
+	for (Int k = 0; k < 3; ++k)
+	{
+		if (now.test(FIRING[k]) || now.test(PREATTACK[k]))
+			now.set(OR_PREATTACK[k]);
+		if (now.test(FIRING[k]) || now.test(BETWEEN[k]) || now.test(RELOADING[k]))
+			now.set(OR_RELOADING[k]);
+	}
+	return now;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Drawable::setID( DrawableID id )
 {
 

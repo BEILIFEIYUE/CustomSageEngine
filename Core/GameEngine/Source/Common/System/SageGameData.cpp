@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -94,7 +95,8 @@ const Asset *single(AssetDatabase &db, const char *type, const char *name)
 	return nullptr;
 }
 
-/// "PlayerTemplate <name>" ... "End" blocks of an INI text: name, then key = value (comments and #defines left out)
+/// "PlayerTemplate <name>" ... "End" blocks of an INI text: name, then key = value (comments and #defines left out; 1.1.5:
+/// a block with no name, "GameData", too)
 struct IniBlock
 {
 	std::string name;
@@ -138,7 +140,7 @@ std::vector<IniBlock> iniBlocks(const std::string &text, const char *kind)
 		if (!cur)
 		{
 			const size_t n = strlen(kind);
-			if (line.compare(0, n, kind) == 0 && line.size() > n && (line[n] == ' ' || line[n] == '\t'))
+			if (line.compare(0, n, kind) == 0 && (line.size() == n || line[n] == ' ' || line[n] == '\t'))
 			{
 				out.push_back(IniBlock());
 				cur = &out.back();
@@ -160,7 +162,8 @@ std::vector<IniBlock> iniBlocks(const std::string &text, const char *kind)
 
 } // namespace
 
-void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni)
+void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni,
+                      const std::string *gameDataIni)
 {
 	// --- factions: the engine knows a few by name (FactionCivilian, FactionObserver)
 	struct Faction
@@ -519,6 +522,48 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		cam.maxShakeIntensity = cs.getFloat("MaxShakeIntensity");
 		cam.maxShakeRange = cs.getFloat("MaxShakeRange");
 	}
+	else if (gameDataIni)
+	{
+		// (1.1.5) Command & Conquer 3, Kane's Wrath: the GameData block of data\ini\gamedata.ini (after default\gamedata.ini's):
+		// DefaultCameraMinHeight, DefaultCameraMaxHeight, DefaultCameraPitchAngle (from straight down, as Red Alert 3's),
+		// DefaultCameraYawAngle, CameraAdjustSpeed, the shake intensities, MaxShakeIntensity, MaxShakeRange; no
+		// ScrollAmountCutoff (the engine's stays: -1)
+		std::map<std::string, float> v;
+		for (const IniBlock &b : iniBlocks(*gameDataIni, "GameData"))
+			for (const auto &f : b.fields)
+			{
+				char *end = nullptr;
+				const float x = strtof(f.second.c_str(), &end);
+				if (end != f.second.c_str())
+					v[f.first] = x;
+			}
+		static const char *const NEEDED[] = {"DefaultCameraMinHeight", "DefaultCameraMaxHeight", "DefaultCameraPitchAngle"};
+		bool all = true;
+		for (const char *k : NEEDED)
+			all = all && v.count(k);
+		if (all)
+		{
+			GameDataIni::Camera &cam = out.camera;
+			auto get = [&v](const char *k, float def) { const auto it = v.find(k); return it == v.end() ? def : it->second; };
+			cam.valid = true;
+			cam.minHeight = v["DefaultCameraMinHeight"];
+			cam.maxHeight = v["DefaultCameraMaxHeight"];
+			cam.pitch = 90.0f - v["DefaultCameraPitchAngle"];
+			cam.yaw = get("DefaultCameraYawAngle", 0);
+			cam.scrollAmountCutoff = get("ScrollAmountCutoff", -1);
+			cam.adjustSpeed = get("CameraAdjustSpeed", -1);
+			static const char *const SHAKES[6] = {"ShakeSubtleIntensity", "ShakeNormalIntensity", "ShakeStrongIntensity",
+			                                      "ShakeSevereIntensity", "ShakeCineExtremeIntensity", "ShakeCineInsaneIntensity"};
+			for (int i = 0; i < 6; ++i)
+				cam.shake[i] = get(SHAKES[i], -1);
+			cam.maxShakeIntensity = get("MaxShakeIntensity", -1);
+			cam.maxShakeRange = get("MaxShakeRange", -1);
+			out.notes.push_back("camera: from data\\ini\\gamedata.ini");
+		}
+		else
+			out.notes.push_back(gameDataIni->empty() ? "camera: no data\\ini\\gamedata.ini"
+			                                          : "camera: gamedata.ini has no DefaultCameraMinHeight/MaxHeight/PitchAngle");
+	}
 
 	// --- UnitAISettings: MinLowEnergyProductionSpeed, MaxLowEnergyProductionSpeed, LowEnergyPenaltyModifier,
 	// SellPercentage (a fraction)
@@ -664,6 +709,262 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		snprintf(buf, sizeof(buf), "MultiplayerStartingMoneyChoice\n  Value = %u\n  Default = Yes\nEnd\n\n", startMoney);
 		out.multiplayer += buf;
 	}
+}
+
+bool readGameIni(FileSource &files, const char *path, std::string &text)
+{
+	std::vector<uint8_t> raw, plain;
+	std::string error;
+	if (!files.read(path, raw))
+	{
+		// (a folder of loose files: forward slashes)
+		std::string p = path;
+		std::replace(p.begin(), p.end(), '\\', '/');
+		if (!files.read(p, raw))
+			return false;
+	}
+	if (isRefPack(raw.data(), raw.size()) && refPackDecompress(raw.data(), raw.size(), plain, error))
+		raw.swap(plain);
+	text.assign(raw.begin(), raw.end());
+	return true;
+}
+
+namespace
+{
+
+/// the lines of an INI text without comments (";", "//") and blanks, trimmed; #define NAME value lines become macros, and
+/// a value that is a macro's name is its value
+struct IniLines
+{
+	std::vector<std::string> lines;
+	std::map<std::string, std::string> macros;
+
+	static std::string trim(const std::string &s)
+	{
+		const size_t a = s.find_first_not_of(" \t\r");
+		const size_t b = s.find_last_not_of(" \t\r");
+		return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+	}
+	void add(const std::string &text)
+	{
+		size_t pos = 0;
+		while (pos < text.size())
+		{
+			size_t eol = text.find('\n', pos);
+			if (eol == std::string::npos)
+				eol = text.size();
+			std::string line = text.substr(pos, eol - pos);
+			pos = eol + 1;
+			const size_t comment = line.find(';');
+			if (comment != std::string::npos)
+				line.erase(comment);
+			const size_t slashes = line.find("//");
+			if (slashes != std::string::npos)
+				line.erase(slashes);
+			line = trim(line);
+			if (line.empty())
+				continue;
+			if (line.compare(0, 8, "#define ") == 0 || line.compare(0, 8, "#define\t") == 0)
+			{
+				const std::string rest = trim(line.substr(8));
+				const size_t sp = rest.find_first_of(" \t");
+				if (sp != std::string::npos)
+					macros[rest.substr(0, sp)] = trim(rest.substr(sp));
+				continue;
+			}
+			if (line[0] == '#')
+				continue;
+			lines.push_back(line);
+		}
+	}
+	std::string value(const std::string &v) const
+	{
+		const std::map<std::string, std::string>::const_iterator it = macros.find(v);
+		return it == macros.end() ? v : it->second;
+	}
+};
+
+/// "Key = value" (false when the line is not one)
+bool keyValue(const std::string &line, std::string &key, std::string &value)
+{
+	const size_t eq = line.find('=');
+	if (eq == std::string::npos)
+		return false;
+	key = IniLines::trim(line.substr(0, eq));
+	value = IniLines::trim(line.substr(eq + 1));
+	return true;
+}
+
+/// the first word of a line, and the rest
+void firstWord(const std::string &line, std::string &word, std::string &rest)
+{
+	const size_t sp = line.find_first_of(" \t");
+	word = sp == std::string::npos ? line : line.substr(0, sp);
+	rest = sp == std::string::npos ? std::string() : IniLines::trim(line.substr(sp));
+}
+
+} // namespace
+
+std::vector<EvaEventData> readEvaIni(const std::string &defaults, const std::string &text, std::vector<std::string> *notes)
+{
+	IniLines in;
+	in.add(defaults);
+	const size_t defaultLines = in.lines.size();
+	in.add(text);
+	EvaEventData base;              // DefaultEvaEvent's values
+	base.priority = 5;
+	base.timeBetween = 20;
+	base.expiration = 1.5f;
+	std::vector<EvaEventData> out;
+	std::map<std::string, size_t> index;
+	unsigned unknown = 0;
+	for (size_t i = 0; i < in.lines.size(); ++i)
+	{
+		std::string word, name;
+		firstWord(in.lines[i], word, name);
+		const bool predefined = word == "PredefinedEvaEvent";
+		if ((!predefined && word != "NewEvaEvent") || name.empty())
+			continue;   // (MiscEvaData, EvaEventForwardReference...: below, their lines are skipped as the blocks' are not)
+		EvaEventData e = base;
+		e.name = name;
+		e.predefined = predefined;
+		e.sideSounds.clear();
+		e.blocks.clear();
+		int depth = 1;
+		std::string side, sound;
+		for (++i; i < in.lines.size() && depth > 0; ++i)
+		{
+			const std::string &line = in.lines[i];
+			std::string key, value;
+			if (line == "End" || line == "END")
+			{
+				if (--depth == 1 && !side.empty())
+				{
+					// (a SideSound: its sound for each of its sides)
+					if (!sound.empty())
+						e.sideSounds.push_back(std::make_pair(side, sound));
+					side.clear();
+					sound.clear();
+				}
+				continue;
+			}
+			if (line == "SideSound")
+			{
+				++depth;
+				side = "?";
+				sound.clear();
+				continue;
+			}
+			if (!keyValue(line, key, value))
+				continue;
+			value = in.value(value);
+			if (depth == 2)
+			{
+				if (key == "Side")
+					side = value;
+				else if (key == "Sound")
+					sound = value;
+				continue;
+			}
+			if (key == "Priority")
+				e.priority = atoi(value.c_str());
+			else if (key == "TimeBetweenEventsMS")
+				e.timeBetween = (float)atof(value.c_str()) / 1000;
+			else if (key == "ExpirationTimeMS")
+				e.expiration = (float)atof(value.c_str()) / 1000;
+			else if (key == "QuietTimeMS")
+				e.quiet = (float)atof(value.c_str()) / 1000;
+			else if (key == "OtherEvaEventsToBlock")
+			{
+				std::string w, rest = value;
+				while (!rest.empty())
+				{
+					firstWord(rest, w, rest);
+					if (!w.empty())
+						e.blocks.push_back(w);
+				}
+			}
+			else if (key != "CountAsJumpToLocation" && key != "AlwaysPlayFromHomeBase" && key != "SuppressOnPC" &&
+			         key != "SuppressOn360")
+				++unknown;
+		}
+		--i;
+		if (i < defaultLines || e.name == "DefaultEvaEvent")
+		{
+			// (default\eva.ini: the values the others start with)
+			if (e.name == "DefaultEvaEvent")
+			{
+				base = e;
+				base.name.clear();
+				base.sideSounds.clear();
+			}
+			continue;
+		}
+		const std::map<std::string, size_t>::const_iterator it = index.find(e.name);
+		if (it != index.end())
+			out[it->second] = e;
+		else
+		{
+			index[e.name] = out.size();
+			out.push_back(e);
+		}
+	}
+	if (notes && unknown)
+		notes->push_back("eva.ini: " + std::to_string(unknown) + " settings the engine has no use for");
+	return out;
+}
+
+std::vector<EvaEventData> readEvaEvents(AssetDatabase &db, const AssetFinder &find, std::vector<std::string> *notes)
+{
+	std::vector<EvaEventData> out;
+	unsigned noSide = 0, silent = 0;
+	for (const Asset *a : db.all(hash("EvaEvent")))
+	{
+		const TokenObject e = a->data && a->size >= 44 ? TokenObject::root(*a) : TokenObject();
+		if (!e.isStructure())
+			continue;
+		EvaEventData d;
+		d.name = a->instanceName();
+		d.priority = (int)e.getU32("Priority");
+		d.timeBetween = e.getFloat("TimeBetweenEvents");
+		d.expiration = e.getFloat("ExpirationTime");
+		d.quiet = e.getFloat("QuietTime");
+		d.wait = e.getFloat("TimeToWaitBeforePlaying");
+		for (const TokenObject &ss : e.list("SideSound"))
+		{
+			const Asset *sound = ss.getRef("Sound");
+			if (!ss.getId("Sound"))
+			{
+				++silent;   // (no sound for that side in the data: Tiberian Twilight's Alien, often)
+				continue;
+			}
+			std::string side;
+			const XmlField *f = ss.view().field("Side");
+			if (f && f->value == XV_ENUM)
+			{
+				// (Tiberian Twilight: a FactionType)
+				const char *n = ss.view().enumName("Side");
+				side = n ? n : "";
+			}
+			else if (const Asset *pt = find ? find("PlayerTemplate", ss.getId("Side")) : nullptr)
+				side = pt->instanceName();
+			if (!sound || side.empty())
+			{
+				++noSide;
+				continue;
+			}
+			d.sideSounds.push_back(std::make_pair(side, std::string(sound->instanceName())));
+		}
+		for (uint32_t id : e.ids("OtherEvaEventToBlock"))
+			if (const Asset *b = find ? find("EvaEvent", id) : nullptr)
+				d.blocks.push_back(b->instanceName());
+		out.push_back(d);
+	}
+	if (notes && silent)
+		notes->push_back("EvaEvent: " + std::to_string(silent) + " sides with no sound in the data");
+	if (notes && noSide)
+		notes->push_back("EvaEvent: " + std::to_string(noSide) + " sounds by side whose sound or side is not loaded");
+	return out;
 }
 
 } // namespace Sage

@@ -140,6 +140,10 @@ const Model *model(const char *name);
 const Sage::W3DAnimationData *animation(uint32_t animationId);
 std::vector<const Sage::W3DAnimationData *> animationsFor(const Model &m);
 
+/// whether an animation can be played on the model: made for its skeleton, or (1.1.6) for another one whose every pivot
+/// it moves (but the root) the model has by name: Command & Conquer 3's stealth Vertigo plays the Vertigo's, Kane's
+/// Wrath's heavy harvester the harvester's (pose() then moves the model's pivots of those names)
+bool canPlay(const Model &m, const Sage::W3DAnimationData *anim);
 /// pivot transforms in world space; anim may be null (rest pose)
 void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim, float frame,
           const BoneControl *controls, unsigned controlCount, std::vector<Xform> &out);

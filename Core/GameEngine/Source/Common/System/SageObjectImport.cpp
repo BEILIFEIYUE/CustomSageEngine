@@ -364,6 +364,19 @@ private:
 		const uint32_t h = o.getU32(field);
 		return h && opt.find ? opt.find(type, h) : nullptr;
 	}
+	/// (1.1.5) an announcement a field names: Red Alert 3's, an EvaEvent reference (its name); Command & Conquer 3's and
+	/// Kane's Wrath's, its name (a string: their announcements are in data\ini\eva.ini, RA3Game::importEvaEvents)
+	std::string evaName(const TokenObject &o, const char *field)
+	{
+		if (o.isStructure())
+		{
+			const XmlField *f = o.view().field(field);
+			if (f && f->value == XV_STRING)
+				return o.getString(field);
+		}
+		const Asset *a = ref(o, field, "EvaEvent");
+		return a ? std::string(a->instanceName()) : std::string();
+	}
 	/// the instance id (name hash) a reference field names, strong (an index into the asset's references) or weak (the
 	/// hash), loaded or not; 0 when not set
 	uint32_t refId(const TokenObject &o, const char *field, const char *type)
@@ -524,6 +537,8 @@ std::string Importer::specialPower(uint32_t id)
 	if (done.count("S:" + name))
 		return name;
 	done.insert("S:" + name);
+	if (opt.knowsSpecialPower && opt.knowsSpecialPower(name.c_str()))
+		return name;
 	const TokenObject t = sp && sp->data ? TokenObject::root(*sp) : TokenObject();
 	const float reload = t.getFloat("ReloadTime");
 	// (R5.9) Money: what using it gives, < 0 costs (the spy's bribe: -1000)
@@ -576,8 +591,11 @@ std::string Importer::specialPower(uint32_t id)
 		{"EvaEventToPlayOnInitiateOwner", "RA3EvaInitiateOwner"}, {"EvaEventToPlayOnInitiateAlly", "RA3EvaInitiateAlly"},
 		{"EvaEventToPlayOnInitiateEnemy", "RA3EvaInitiateEnemy"}};
 	for (const auto &e : EVA)
-		if (const Asset *a = t.getRef(e.field))
-			res.specialPowerIni += std::string("  ") + e.engine + " = " + a->instanceName() + "\n";
+	{
+		const std::string ev = evaName(t, e.field);
+		if (!ev.empty())
+			res.specialPowerIni += std::string("  ") + e.engine + " = " + ev + "\n";
+	}
 	// (R7.6) the interface's timers: its countdown shown to all (Flags HAS_PUBLIC_TIMER), its picture (TimerImage, a
 	// PackedTextureImage)
 	if (t.flagNamed("Flags", "HAS_PUBLIC_TIMER"))
@@ -2561,11 +2579,14 @@ std::string Importer::evaClientUpdates(const TokenObject &t)
 		std::string e;
 		bool says = false;
 		for (const char *who : {"Owner", "Ally", "Enemy"})
-			if (const Asset *ev = ref(m, (std::string("AnnouncementEvent") + who).c_str(), "EvaEvent"))
+		{
+			const std::string ev = evaName(m, (std::string("AnnouncementEvent") + who).c_str());
+			if (!ev.empty())
 			{
-				e += std::string("    ") + who + " = " + ev->instanceName() + "\n";
+				e += std::string("    ") + who + " = " + ev + "\n";
 				says = true;
 			}
+		}
 		if (ready)
 		{
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
@@ -3656,10 +3677,11 @@ std::string Importer::object(const Asset &go)
 				if (const Asset *fx = ref(m, "FXForRepair", "FXList"))
 					behaviors += "    FXForRepair = " + fxList(*fx) + "\n";
 				// (R6.9 (4)) what the announcer says to the engineer's player
-				if (const Asset *ev = ref(m, "EvaEventForCapture", "EvaEvent"))
-					behaviors += std::string("    EvaForCapture = ") + ev->instanceName() + "\n";
-				if (const Asset *ev = ref(m, "EvaEventForRepair", "EvaEvent"))
-					behaviors += std::string("    EvaForRepair = ") + ev->instanceName() + "\n";
+				const std::string capture = evaName(m, "EvaEventForCapture"), repair = evaName(m, "EvaEventForRepair");
+				if (!capture.empty())
+					behaviors += "    EvaForCapture = " + capture + "\n";
+				if (!repair.empty())
+					behaviors += "    EvaForRepair = " + repair + "\n";
 				behaviors += infiltration;
 				behaviors += "  End\n";
 				hasContainer = true;
@@ -5637,6 +5659,34 @@ std::string Importer::object(const Asset &go)
 				if (ev && type >= 0 && type < (int)(sizeof(TYPES) / sizeof(TYPES[0])))
 					s += std::string("  RA3Eva = ") + TYPES[type] + " " + ev->instanceName() + "\n";
 			}
+		// (1.1.5) Command & Conquer 3's and Kane's Wrath's: EvaEvents (GameObjectEvaEvents: EvaEvent<Type>, the same types
+		// but damagedAlly; the announcements by name)
+		const TokenObject named = t.object("EvaEvents");
+		if (named.isStructure())
+		{
+			static const struct { const char *field, *type; } FIELDS[] = {
+				{"EvaEventDieOwner", "dieOwner"}, {"EvaEventDieAlly", "dieAlly"}, {"EvaEventDieEnemy", "dieEnemy"},
+				{"EvaEventSoldOwner", "soldOwner"}, {"EvaEventDamagedOwner", "damagedOwner"},
+				{"EvaEventDamagedFromShroudedSourceOwner", "damagedFromShroudedSourceOwner"},
+				{"EvaEventDamagedByFireOwner", "damagedByFireOwner"},
+				{"EvaEventSecondDamageFarFromFirstOwner", "secondDamageFarFromFirstOwner"}, {"EvaEventAmbushed", "ambushed"},
+				{"EvaEventRepairingOwner", "repairingOwner"}, {"EvaEnemyObjectSightedEvent", "enemyObjectSighted"},
+				{"EvaEnemyObjectSightedAfterRespawnEvent", "enemyObjectSightedAfterRespawn"},
+				{"EvaOnFirstSightingEventEnemy", "onFirstSightingEnemy"}, {"EvaOnFirstSightingEventNonEnemy", "onFirstSightingNonEnemy"},
+				{"EvaEventDetectedEnemy", "detectedEnemy"}, {"EvaEventDetectedAlly", "detectedAlly"},
+				{"EvaEventDetectedOwner", "detectedOwner"}, {"EvaEventAvailableForProduction", "availableForProduction"},
+				{"EvaEventProductionStarted", "productionStarted"}, {"EvaEventProductionComplete", "productionComplete"},
+				{"EvaEventPlacementFailed", "placementFailed"},
+				{"EvaEventCannotBuildDueToFullBuildQueue", "cannotBuildDueToFullBuildQueue"}, {"EvaEventBuildOnHold", "buildOnHold"},
+				{"EvaEventBuildCancelled", "buildCancelled"}, {"EvaEventPromotedOwner", "promotedOwner"},
+				{"EvaEventManuallyPoweredOff", "manuallyPoweredOff"}, {"EvaEventManuallyPoweredOn", "manuallyPoweredOn"}};
+			for (const auto &f : FIELDS)
+			{
+				const std::string ev = named.getString(f.field);
+				if (!ev.empty())
+					s += std::string("  RA3Eva = ") + f.type + " " + ev + "\n";
+			}
+		}
 		// (R6.9 (4)) its voices that are announcements: taken (voiceDefectingTowards, to the new owner: "hospital
 		// captured"), lost (voiceDefectingAway, to the old one: "building stolen")
 		const TokenObject voices = t.object("AudioArrayVoice");
@@ -5791,6 +5841,23 @@ std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
 }
 
 } // namespace
+
+ObjectSummary objectSummary(const Asset &go)
+{
+	ObjectSummary out;
+	const TokenObject t = go.data ? TokenObject::root(go) : TokenObject();
+	if (!t.valid())
+		return out;
+	out.side = t.getString("Side");
+	const TokenObject resInfo = t.object("ObjectResourceInfo");
+	const std::vector<TokenObject> costs = resInfo.valid() ? resInfo.list("BuildCost") : std::vector<TokenObject>();
+	out.cost = !costs.empty() ? costs[0].getNumber("Amount") : !resInfo.valid() ? t.getNumber("BuildCost") : 0;
+	const std::vector<uint32_t> kinds = t.getFlags("KindOf", KindOfWords);
+	for (const EnumName *e = KindOfNames; e->name; ++e)
+		if (strcmp(e->name, "STRUCTURE") == 0 && e->value >= 0 && (size_t)e->value / 32 < kinds.size())
+			out.structure = (kinds[e->value / 32] >> (e->value % 32) & 1) != 0;
+	return out;
+}
 
 std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<const Asset *> &armors)
 {

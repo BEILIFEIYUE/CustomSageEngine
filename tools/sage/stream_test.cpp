@@ -26,6 +26,7 @@
 #include "Common/SageApt.h"
 #include "Common/SageEnums.h"
 #include "Common/SageXmlView.h"
+#include "Common/SageTokenized.h"
 #include <chrono>
 #include <set>
 #include <strings.h>
@@ -528,24 +529,22 @@ int main(int argc, char **argv)
 	if (getenv("GAMEDATA"))   // GAMEDATA=1: the factions, colours, multiplayer settings, protocols, ranks, AIData, mouse,
 	{                         // camera and unit AI settings as the engine gets them (Red Alert 3 mode)
 		Sage::GameDataIni gd;
-		std::string ptIni;
+		std::string ptIni, gdIni;
 		const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
 		if (iniFactions)
 		{
-			// (Command & Conquer 3, Kane's Wrath: the factions are in an INI file, RefPack-compressed)
-			std::vector<uint8_t> raw, text;
-			std::string error;
-			if (files.read("data\\ini\\playertemplate.ini", raw) || files.read("data/ini/playertemplate.ini", raw))
-			{
-				if (Sage::isRefPack(raw.data(), raw.size()) && Sage::refPackDecompress(raw.data(), raw.size(), text, error))
-					raw.swap(text);
-				ptIni.assign(raw.begin(), raw.end());
-			}
-			else
+			// (Command & Conquer 3, Kane's Wrath: the factions are in an INI file, RefPack-compressed; 1.1.5: the camera in
+			// gamedata.ini's GameData block)
+			if (!Sage::readGameIni(files, "data\\ini\\playertemplate.ini", ptIni))
 				printf("note: no data\\ini\\playertemplate.ini\n");
+			std::string text;
+			if (Sage::readGameIni(files, "data\\ini\\default\\gamedata.ini", text))
+				gdIni = text + "\n";
+			if (Sage::readGameIni(files, "data\\ini\\gamedata.ini", text))
+				gdIni += text;
 		}
 		Sage::writeGameDataIni(db, [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); }, gd,
-		                       iniFactions ? &ptIni : nullptr);
+		                       iniFactions ? &ptIni : nullptr, iniFactions ? &gdIni : nullptr);
 		printf("%s%s%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str(),
 		       gd.aiData.c_str(), gd.mouse.c_str());
 		const Sage::GameDataIni::Camera &c = gd.camera;
@@ -561,6 +560,228 @@ int main(int argc, char **argv)
 			printf("spell book: %s\n", b.c_str());
 		for (const std::string &n : gd.notes)
 			printf("note: %s\n", n.c_str());
+	}
+	if (getenv("EVA"))   // EVA=1 (1.1.5): the announcements as the engine gets them (EvaEvent assets; Command & Conquer 3's and
+	{                    // Kane's Wrath's data\ini\eva.ini), whether each sound is in the data
+		std::vector<std::string> notes;
+		std::vector<Sage::EvaEventData> events =
+			Sage::readEvaEvents(db, [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); }, &notes);
+		const bool iniGame = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
+		if (iniGame && events.empty())
+		{
+			std::string defaults, text;
+			Sage::readGameIni(files, "data\\ini\\default\\eva.ini", defaults);
+			if (!Sage::readGameIni(files, "data\\ini\\eva.ini", text))
+				printf("note: no data\\ini\\eva.ini\n");
+			events = Sage::readEvaIni(defaults, text, &notes);
+		}
+		unsigned sides = 0, missing = 0;
+		for (const Sage::EvaEventData &e : events)
+		{
+			printf("eva %s%s: priority %d, between %g s, expires %g s, quiet %g s, wait %g s,", e.name.c_str(),
+			       e.predefined ? " (predefined)" : "", e.priority, e.timeBetween, e.expiration, e.quiet, e.wait);
+			for (const auto &ss : e.sideSounds)
+			{
+				const bool known = db.find("AudioEvent", ss.second.c_str()) || db.find("Multisound", ss.second.c_str());
+				printf(" %s=%s%s", ss.first.c_str(), ss.second.c_str(), known ? "" : "(missing)");
+				++sides;
+				missing += !known;
+			}
+			for (const std::string &b : e.blocks)
+				printf(" blocks %s", b.c_str());
+			printf("\n");
+		}
+		for (const std::string &n : notes)
+			printf("note: %s\n", n.c_str());
+		printf("eva: %u announcements, %u sounds by side, %u not in the data\n", (unsigned)events.size(), sides, missing);
+	}
+	if (const char *dc = getenv("DRAWCHECK"))   // DRAWCHECK=all|<side>[,<side>...] (multi-game 2.x): what the models of every
+	{                                            // object with a build cost need (tools/sage/drawcheck.py offline)
+		// one line per object: "drawcheck <name> <side> unit|structure draws <n>", then per draw module "  draw <k>: default
+		// <container|NONE|NO STATE>", "  mesh <name> <effect>[/<technique>] [missing texture <constant> ...]", "  anim
+		// <name> <ok|MISSING|BAD: ...|SKELETON: ...>"; a mesh that cannot be read: "  mesh <name> BAD: <error>"
+		std::set<std::string> want;
+		for (std::string rest = dc; !rest.empty();)
+		{
+			const size_t comma = rest.find(',');
+			std::string w = rest.substr(0, comma);
+			for (char &ch : w)
+				ch = (char)toupper((unsigned char)ch);
+			want.insert(w);
+			rest = comma == std::string::npos ? std::string() : rest.substr(comma + 1);
+		}
+		const bool all = want.count("ALL") != 0;
+		std::string err;
+		std::map<const Sage::Asset *, std::vector<uint32_t>> pivots;   // a hierarchy's pivot names (hashes)
+		auto pivotNames = [&](const Sage::Asset *h) -> const std::vector<uint32_t> &
+		{
+			auto it = pivots.find(h);
+			if (it != pivots.end())
+				return it->second;
+			std::vector<Sage::W3DPivot> pv;
+			std::string e;
+			std::vector<uint32_t> names;
+			if (h && Sage::readHierarchy(*h, pv, e))
+				for (const Sage::W3DPivot &p : pv)
+					names.push_back(p.name);
+			return pivots[h] = names;
+		};
+		auto pivotCount = [&](const Sage::Asset *h) { return pivotNames(h).size(); };
+		auto defaultState = [](const Sage::TokenObject &st)
+		{
+			if (st.isStructure())
+			{
+				std::string c = st.getString("ConditionsYes");
+				for (char &ch : c)
+					ch = (char)toupper((unsigned char)ch);
+				const size_t a = c.find_first_not_of(" \t"), b = c.find_last_not_of(" \t");
+				c = a == std::string::npos ? std::string() : c.substr(a, b - a + 1);
+				return c.empty() || c == "NONE";
+			}
+			for (uint32_t w : st.getFlags("ConditionsYes", Sage::ModelConditionWords))
+				if (w)
+					return false;
+			return true;
+		};
+		auto refOf = [&](const Sage::TokenObject &o, const char *field, const char *type) -> const Sage::Asset *
+		{
+			if (const Sage::Asset *a = o.getRef(field))
+				return a;
+			const uint32_t h = o.getU32(field);
+			return h ? db.find(Sage::hash(type), h) : nullptr;
+		};
+		unsigned objects = 0, noModel = 0;
+		for (const Sage::Asset *listed : db.all(Sage::hash("GameObject")))
+		{
+			const Sage::Asset *go = db.find(listed->typeId, listed->instanceId);
+			if (!go || go != listed || !go->data)
+				continue;
+			const Sage::ObjectSummary sum = Sage::objectSummary(*go);
+			std::string side = sum.side;
+			for (char &ch : side)
+				ch = (char)toupper((unsigned char)ch);
+			if (sum.cost <= 0 || (!all && !want.count(side)))
+				continue;
+			++objects;
+			const Sage::TokenObject root = Sage::TokenObject::root(*go);
+			const std::vector<Sage::TokenObject> draws = root.list("Draws");
+			printf("drawcheck %s %s %s draws %zu\n", go->instanceName(), sum.side.empty() ? "-" : sum.side.c_str(),
+			       sum.structure ? "structure" : "unit", draws.size());
+			bool anyModel = false;
+			for (size_t k = 0; k < draws.size(); ++k)
+			{
+				const Sage::TokenObject &d = draws[k];
+				const Sage::Asset *container = nullptr;
+				bool haveDefault = false;
+				std::set<const Sage::Asset *> skeletons;   // the hierarchies of all its states' models
+				for (const Sage::TokenObject &st : d.list("ModelConditionState"))
+				{
+					Sage::TokenObject model = st.object("Model");
+					if (!model.valid() && st.isStructure())
+					{
+						const std::vector<Sage::TokenObject> l = st.list("Model");
+						if (!l.empty())
+							model = l[0];
+					}
+					const Sage::Asset *sc = model.valid() ? refOf(model, "Name", "W3DContainer") : nullptr;
+					Sage::W3DContainerData scd;
+					if (sc && Sage::readContainer(*sc, scd, err) && scd.hierarchy)
+						skeletons.insert(scd.hierarchy);
+					if (haveDefault || !defaultState(st))
+						continue;
+					container = sc;
+					haveDefault = true;
+				}
+				printf("  draw %zu: default %s\n", k, container ? container->name : haveDefault ? "NONE" : "NO STATE");
+				if (!container)
+					continue;
+				Sage::W3DContainerData c;
+				if (strncmp(container->name, "W3DMesh:", 8) == 0)
+				{
+					// a model that is a single mesh (as RA3Render::loadModel draws it)
+					Sage::W3DSubObject so;
+					so.id = container->instanceName();
+					so.object = container;
+					c.subObjects.push_back(so);
+				}
+				else if (!Sage::readContainer(*container, c, err))
+				{
+					printf("  container BAD: %s\n", err.c_str());
+					continue;
+				}
+				anyModel = true;
+				const size_t modelPivots = pivotCount(c.hierarchy);
+				for (const Sage::W3DSubObject &so : c.subObjects)
+				{
+					if (!so.object)
+					{
+						printf("  mesh %s MISSING\n", so.id.c_str());
+						continue;
+					}
+					if (strncmp(so.object->name, "W3DMesh:", 8) != 0)
+						continue;
+					Sage::W3DMeshData m;
+					if (!Sage::readMesh(*so.object, m, err))
+					{
+						printf("  mesh %s BAD: %s\n", so.object->name, err.c_str());
+						continue;
+					}
+					printf("  mesh %s %s/%s", so.object->name, m.shaderName.c_str(), m.techniqueName.c_str());
+					for (const Sage::ShaderConstant &sc : m.constants)
+						if (sc.kind == Sage::ShaderConstant::TEXTURE && !sc.texture)
+							printf(" missing texture %s", sc.name.c_str());
+					printf("\n");
+				}
+				std::set<const Sage::Asset *> seen;
+				for (const Sage::TokenObject &st : d.list("AnimationState"))
+					for (const Sage::TokenObject &an : st.list("Animation"))
+					{
+						const Sage::Asset *aa = refOf(an, "AnimationName", "W3DAnimation");
+						if (!aa)
+						{
+							const uint32_t h = an.getId("AnimationName");
+							if (h)
+								printf("  anim #%08X MISSING\n", h);
+							continue;
+						}
+						if (!seen.insert(aa).second)
+							continue;
+						Sage::W3DAnimationData ad;
+						if (!Sage::readAnimation(*aa, ad, err))
+						{
+							printf("  anim %s BAD: %s\n", aa->name, err.c_str());
+							continue;
+						}
+						unsigned top = 0;
+						for (const Sage::W3DAnimChannel &ch : ad.channels)
+							top = std::max(top, ch.pivot);
+						// (another skeleton than the default model's: as RA3Render::canPlay, played when the model has every pivot
+						// it moves, the root left out, by name)
+						if (ad.hierarchy && c.hierarchy && ad.hierarchy != c.hierarchy)
+						{
+							const std::vector<uint32_t> &an = pivotNames(ad.hierarchy), &mn = pivotNames(c.hierarchy);
+							std::set<unsigned> used;
+							for (const Sage::W3DAnimChannel &ch : ad.channels)
+								if (ch.pivot > 0)
+									used.insert(ch.pivot);
+							unsigned named = 0;
+							for (unsigned u : used)
+								named += u < an.size() && std::find(mn.begin() + 1, mn.end(), an[u]) != mn.end();
+							if (named == used.size())
+								printf("  anim %s ok by name: %s (%zu pivots) on %s (%zu)\n", aa->name, ad.hierarchy->name,
+								       pivotCount(ad.hierarchy), c.hierarchy->name, modelPivots);
+							else
+								printf("  anim %s SKELETON: %s (%zu pivots, %u used) on %s (%zu), %u of %zu animated pivots by name%s\n",
+								       aa->name, ad.hierarchy->name, pivotCount(ad.hierarchy), top + 1, c.hierarchy->name, modelPivots,
+								       named, used.size(), skeletons.count(ad.hierarchy) ? " (another state's model)" : "");
+						}
+						else
+							printf("  anim %s ok\n", aa->name);
+					}
+			}
+			noModel += !anyModel;
+		}
+		printf("drawcheck: %u objects with a build cost, %u without a model\n", objects, noModel);
 	}
 	if (getenv("ONDEMAND"))   // ONDEMAND=1: every OnDemandTexture's DDS file; ONDEMAND=<name> also writes <name>.dds
 	{

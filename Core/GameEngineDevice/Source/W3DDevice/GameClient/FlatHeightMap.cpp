@@ -609,7 +609,7 @@ void FlatHeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 	GfxWrapper::Set_Texture(1,nullptr);
 	m_stageTwoTexture->restore();
 
-	drawScorches();
+	drawScorches(&rinfo.Camera);
 
 	GfxWrapper::Set_Texture(0,nullptr);
 	GfxWrapper::Set_Texture(1,nullptr);

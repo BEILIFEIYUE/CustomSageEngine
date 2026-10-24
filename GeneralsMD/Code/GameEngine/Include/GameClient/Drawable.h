@@ -428,6 +428,11 @@ public:
 	void setID( DrawableID id );											///< set this drawable's unique ID
 
 	const ModelConditionFlags& getModelConditionFlags() const { return m_conditionState; }
+	/// OpenCNC (1.1): the conditions and those only the drawing (the SAGE games' model states and sound loops) uses,
+	/// worked out from the object now: turning, speeding up or slowing down, backing up, selected, attacking, aiming at
+	/// something in the air, firing or pre-attacking / firing or reloading. Never for the logic (selection is this
+	/// player's own).
+	ModelConditionFlags getDrawConditions() const;
 
 	//
 	// NOTE: avoid repeated calls to the set and clear for the condition state as they

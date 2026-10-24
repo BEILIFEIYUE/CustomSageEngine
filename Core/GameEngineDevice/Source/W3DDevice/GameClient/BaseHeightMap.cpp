@@ -167,12 +167,12 @@ Int BaseHeightMapRenderObjClass::freeMapResources()
 //=============================================================================
 /** Draws the scorch marks. */
 //=============================================================================
-void BaseHeightMapRenderObjClass::drawScorches()
+void BaseHeightMapRenderObjClass::drawScorches(CameraClass *camera)
 {
 	ShaderClass::Invalidate();
 	if (m_map && Is_Hidden() == 0 && !ShaderClass::Is_Backface_Culling_Inverted()) {
-		m_staticScorches->drawScorches(*m_map);
-		m_scorches->drawScorches(*m_map);
+		m_staticScorches->drawScorches(*m_map, camera);
+		m_scorches->drawScorches(*m_map, camera);
 	}
 }
 

@@ -37,7 +37,10 @@
 // factions are in data\ini\playertemplate.ini, an INI file of the engine's own
 // format (FactionGDI, FactionNOD, FactionAlien...), which the caller reads and
 // passes in; they have no secret protocols, CameraSettings, UnitAISettings,
-// AIData or MouseCursor assets either (those parts are left out).
+// AIData or MouseCursor assets either (those parts are left out; 1.1.5: the
+// camera is in the GameData block of their data\ini\gamedata.ini, which the
+// caller passes in too). Their announcements are in data\ini\eva.ini
+// (readEvaIni).
 //
 // Only the standard library is used (tools/sage/stream_test.cpp links it too).
 // ---------------------------------------------------------------------------
@@ -59,7 +62,8 @@ struct GameDataIni
 	std::string multiplayer;                ///< "MultiplayerColor", "MultiplayerSettings", "MultiplayerStartingMoneyChoice" blocks
 	std::string aiData;                     ///< an "AIData" block (loaded once TheAI is there)
 	/// CameraSettings (not an INI block: a GameData block would also reset the user's preferences, such
-	/// as the resolution, as GlobalData::parseGameDataDefinition does)
+	/// as the resolution, as GlobalData::parseGameDataDefinition does). From gamedata.ini (1.1.5), a value it has not
+	/// got is -1 (the engine's stays)
 	struct Camera
 	{
 		bool valid = false;
@@ -92,7 +96,36 @@ struct GameDataIni
 typedef std::function<const Asset *(const char *type, uint32_t instanceId)> AssetFinder;
 
 /// playerTemplateIni: the text of the game's data\ini\playertemplate.ini (Command & Conquer 3, Kane's Wrath); nullptr:
-/// the PlayerTemplate assets (Red Alert 3, Uprising)
-void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni = nullptr);
+/// the PlayerTemplate assets (Red Alert 3, Uprising). gameDataIni (1.1.5): the text of its data\ini\default\gamedata.ini
+/// and data\ini\gamedata.ini, for the camera when the game has no CameraSettings asset (Command & Conquer 3, Kane's Wrath)
+void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni = nullptr,
+                      const std::string *gameDataIni = nullptr);
+
+/// (1.1.5) an INI file of the game's archives (Command & Conquer 3, Kane's Wrath keep theirs RefPack-compressed there):
+/// false when there is none
+bool readGameIni(FileSource &files, const char *path, std::string &text);
+
+/// (1.1.5) an announcement as the engine gets it: Red Alert 3's, Uprising's and Tiberian Twilight's EvaEvent assets
+/// (readEvaEvents), Command & Conquer 3's and Kane's Wrath's data\ini\eva.ini (readEvaIni: PredefinedEvaEvent,
+/// NewEvaEvent; the values of data\ini\default\eva.ini's DefaultEvaEvent unless it sets them)
+struct EvaEventData
+{
+	std::string name;
+	bool predefined = false;
+	int priority = 0;
+	float timeBetween = 0, expiration = 0, quiet = 0, wait = 0;   ///< seconds
+	std::vector<std::pair<std::string, std::string>> sideSounds;   ///< side (GDI, Nod, Allies...), its sound (an audio event)
+	std::vector<std::string> blocks;   ///< OtherEvaEventsToBlock
+};
+
+/// the announcements of an eva.ini (its #defines replaced), each once (the last definition); defaults: the text of
+/// default\eva.ini (may be empty)
+std::vector<EvaEventData> readEvaIni(const std::string &defaults, const std::string &text, std::vector<std::string> *notes = nullptr);
+
+/// the EvaEvent assets, by field name (Priority, TimeBetweenEvents, ExpirationTime, QuietTime, TimeToWaitBeforePlaying,
+/// SideSound: {Sound, Side}, OtherEvaEventToBlock); a side is a PlayerTemplate (Red Alert 3, Uprising: its name) or a
+/// FactionType (Tiberian Twilight: GDI, NOD, Alien; its FirstOccurrenceSound, said the first time instead, is left out),
+/// in the order the database lists them
+std::vector<EvaEventData> readEvaEvents(AssetDatabase &db, const AssetFinder &find, std::vector<std::string> *notes = nullptr);
 
 } // namespace Sage
