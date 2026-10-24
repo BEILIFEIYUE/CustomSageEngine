@@ -120,7 +120,7 @@ const char *const MODULE_NAMES[] = {
 	"FireWeaponWhenDead", "AutoHealBehavior", "StancesBehavior", "LevelUpUpgrade", "SecondaryDamageTracker",
 	"RunOffMapBehavior", "WeaponSetUpdate", "LaserState", "Physics", "PhysicsBehavior", "CreateObjectDie",
 	"DestroyDie", "FXListBehavior", "SpecialPower", "ToggleStatusSpecialAbilityUpdate", "AttributeModifierUpgrade",
-	"StatusBitsUpgrade", "AIUpdate", "ActiveBody", "ModelConditionAudioLoopClientBehavior",
+	"StatusBitsUpgrade", "AIUpdate", "ActiveBody", "ShieldBody", "ModelConditionAudioLoopClientBehavior",
 	"ModelConditionSoundSelectorClientBehavior", "SlowDeathBehavior", "ExperienceLevelCreate", "HordeContain",
 	"TransportContain", "GarrisonContain", "AnimationSoundClientBehavior", "BezierProjectileBehavior",
 	"InfantryDeathBehavior", "VeterancyGainCreate", "ProjectileUpdate", "PropBody", "LifetimeUpdate", "FireWeaponUpdate",
@@ -2716,8 +2716,20 @@ std::string Importer::object(const Asset &go)
 	const std::string id = go.instanceName();
 	done.insert("O:" + id);
 	std::string s = "Object " + id + "\n";
-	// the name the game shows: RA3's string file has NAME:<object> (GameText adds it)
-	s += "  DisplayName = NAME:" + id + "\n";
+	// the name the game shows: Red Alert 3's and Uprising's string file has NAME:<object> (GameText adds it); (0.4) the
+	// other games' objects name their own label (DisplayName: Command & Conquer 3's Name:GDIPredatorTank), and a
+	// label without text is left out (the engine does not accept it)
+	std::string label = "NAME:" + id;
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+	{
+		const std::string own = t.getString("DisplayName");
+		if (!own.empty())
+			label = own;
+	}
+	if (!opt.hasText || opt.hasText(label.c_str()))
+		s += "  DisplayName = " + label + "\n";
+	else
+		res.notes.push_back(id + ": its name " + label + " has no text (no DisplayName)");
 
 	// --- draw ---
 	const std::string draw = modelDraw(t);
@@ -2865,6 +2877,9 @@ std::string Importer::object(const Asset &go)
 		if (!costs.empty())
 			s += "  BuildCost = " + num(costs[0].getNumber("Amount")) + "\n";
 	}
+	// (0.4) Command & Conquer 3's and Kane's Wrath's cost is the object's own field
+	else if (t.has("BuildCost"))
+		s += "  BuildCost = " + num(t.getNumber("BuildCost")) + "\n";
 	// (R6.3) what it can make (its LogicCommandSet: the engine's CommandSet)
 	if (const uint32_t setId = refId(t, "CommandSet", "LogicCommandSet"))
 		if (const Asset *cs = opt.find ? opt.find("LogicCommandSet", setId) : nullptr)
@@ -3043,6 +3058,11 @@ std::string Importer::object(const Asset &go)
 		                    condition == TAXIING ? &taxiLocoLine : nullptr;
 		if (!line)
 			continue;
+		// (0.4) Command & Conquer 3 and Kane's Wrath have no amphibious sets: a second one of a condition is an object's
+		// own after the one it inherits (xai:joinAction Overwrite: the Tiberium rock's 800 after the Stormrider's 175),
+		// and replaces it
+		if (structuredGame(currentGame()))
+			line->clear();
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
 			*line += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult);
 	}
@@ -5435,10 +5455,16 @@ std::string Importer::object(const Asset &go)
 		if (spellBook)
 			break;
 		// the bodies that can be hurt become the engine's ActiveBody (StructureBody and PropBody are
-		// ActiveBody with a few more fields in RA3); immortal and highlander bodies keep their names
+		// ActiveBody with a few more fields in RA3); immortal and highlander bodies keep their names. (0.4) The shield of
+		// the Scrin's and Tiberian Twilight's ShieldBody (ShieldAmount...) not yet: its health only
 		const char *engineBody = nullptr;
 		if (b.isType("ActiveBody") || b.isType("StructureBody") || b.isType("PropBody"))
 			engineBody = "ActiveBody";
+		else if (b.isType("ShieldBody"))
+		{
+			engineBody = "ActiveBody";
+			res.skipped.push_back("Body/ShieldBody shield (ShieldAmount " + num(b.getFloat("ShieldAmount")) + ": not yet)");
+		}
 		else if (b.isType("HighlanderBody"))
 			engineBody = "HighlanderBody";
 		else if (b.isType("ImmortalBody"))
@@ -5772,11 +5798,12 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 	s += ", \"kind\": " + jsonString(flagNames(t.getFlags("KindOf", KindOfWords), KindOfNames));
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	const std::vector<TokenObject> costs = resInfo.valid() ? resInfo.list("BuildCost") : std::vector<TokenObject>();
-	s += ", \"cost\": " + num(costs.empty() ? 0 : costs[0].getNumber("Amount"));
+	// (0.4: Command & Conquer 3's and Kane's Wrath's cost and vision are the object's own fields)
+	s += ", \"cost\": " + num(!costs.empty() ? costs[0].getNumber("Amount") : !resInfo.valid() ? t.getNumber("BuildCost") : 0);
 	s += ", \"build_time\": " + num(t.getFloat("BuildTime"));
 	s += ", \"energy\": " + std::to_string(t.getInt("EnergyProduction")) + ", \"energy_bonus\": " + std::to_string(t.getInt("EnergyBonus"));
 	const TokenObject vision = t.object("VisionInfo");
-	s += ", \"vision\": " + num(vision.valid() ? vision.getFloat("VisionRange") : 0);
+	s += ", \"vision\": " + num(vision.valid() ? vision.getFloat("VisionRange") : t.getFloat("VisionRange"));
 	float health = 0;
 	for (const TokenObject &b : modules(t, "Body"))
 		if ((health = b.getFloat("MaxHealth")) > 0)

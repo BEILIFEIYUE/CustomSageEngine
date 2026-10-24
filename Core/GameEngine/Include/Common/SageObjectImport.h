@@ -117,6 +117,9 @@ struct ImportOptions
 	/// whether the engine has a weapon of that (engine) name already: it is not written again (a Weapon block for a
 	/// name the engine has is not read: one a map's object shares with a starting building, 0.2.4); nullptr = none
 	std::function<bool(const char *)> knowsWeapon;
+	/// (0.4) whether a label of the string table has a text: the engine does not accept a DisplayName whose text is
+	/// empty (Tiberian Twilight's NAME:GDIConquerVehicle), it is left out then; nullptr = every label has
+	std::function<bool(const char *)> hasText;
 	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes)
 	std::string prefix = "RA3_";
 };

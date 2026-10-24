@@ -170,26 +170,55 @@ float TokenObject::getNumber(const char *field, float fallback) const
 	return floatAt(o);
 }
 
+// (0.4) a structure's numbers by the layout's type (a byte, a short, an integer where a Tokenized type has a float:
+// Command & Conquer 3's and Kane's Wrath's times in milliseconds); a Tokenized value as it is
 float TokenObject::getFloat(const char *field, float fallback) const
 {
+	if (m_view.valid())
+		return m_view.real(field, fallback);
 	const uint32_t o = offset(field);
 	return o && inside(o, 4) ? floatAt(o) : fallback;
 }
 
 int32_t TokenObject::getInt(const char *field, int32_t fallback) const
 {
+	if (m_view.valid())
+		return m_view.integer(field, fallback);
 	const uint32_t o = offset(field);
 	return o && inside(o, 4) ? (int32_t)m_asset->u32(o) : fallback;
 }
 
 uint32_t TokenObject::getU32(const char *field, uint32_t fallback) const
 {
+	// (a structure's number by its type; its ids, hashes, flag words and the like as they are)
+	if (m_view.valid())
+		if (const XmlField *f = m_view.field(field))
+			switch (f->value)
+			{
+			case XV_INT:
+			case XV_UINT:
+			case XV_ENUM:
+			case XV_BOOL:
+			case XV_BYTE:
+			case XV_USHORT:
+			case XV_SHORT:
+			case XV_REAL:
+			case XV_VELOCITY:
+			case XV_ANGLE:
+			case XV_TIME:
+			case XV_PERCENT:
+				return static_cast<uint32_t>(m_view.integer(field, static_cast<int32_t>(fallback)));
+			default:
+				break;
+			}
 	const uint32_t o = offset(field);
 	return o && inside(o, 4) ? m_asset->u32(o) : fallback;
 }
 
 bool TokenObject::getBool(const char *field, bool fallback) const
 {
+	if (m_view.valid())
+		return m_view.boolean(field, fallback);
 	const uint32_t o = offset(field);
 	return o && inside(o, 1) ? m_asset->data[o] != 0 : fallback;
 }

@@ -274,6 +274,12 @@ float XmlView::real(const char *name, float def) const
 		return static_cast<float>(static_cast<int32_t>(u32(at)));
 	case XV_UINT:
 		return static_cast<float>(u32(at));
+	case XV_BOOL:
+	case XV_BYTE:
+	case XV_USHORT:
+	case XV_SHORT:
+		// (0.4: a small integer: Command & Conquer 3's BuildCost is an unsigned short)
+		return static_cast<float>(integer(name, static_cast<int32_t>(def)));
 	default:
 		return def;
 	}

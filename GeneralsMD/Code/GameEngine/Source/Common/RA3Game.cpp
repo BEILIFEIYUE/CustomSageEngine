@@ -151,9 +151,14 @@ std::vector<ObjectID> g_units;
 ObjectID g_target = INVALID_ID;
 UnsignedInt g_startFrame = 0;
 
+/// (0.4) RA3_IMPORT_ALL: the definitions the engine does not accept are not written out (only with RA3_IMPORT_ALL=dump)
+bool g_quietImportFailures = false;
+
 /// the generated text with line numbers (INI errors give a line number per block)
 void dump(const Sage::ImportResult &r)
 {
+	if (g_quietImportFailures)
+		return;
 	for (const std::string *t : {&r.upgradeIni, &r.specialPowerIni, &r.fxListIni, &r.armorIni, &r.locomotorIni, &r.weaponIni, &r.projectileIni, &r.createdIni, &r.oclIni, &r.objectIni})
 	{
 		unsigned n = 0;
@@ -3338,6 +3343,9 @@ static Sage::ImportOptions importOptions()
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
 	// (0.2.4) a weapon the engine has already (a map's object shares it with a starting building) is not written again
 	opt.knowsWeapon = [](const char *n) { return TheWeaponStore && TheWeaponStore->findWeaponTemplate(AsciiString(n)) != nullptr; };
+	// (0.4) a DisplayName whose text is empty is not accepted (INI::parseAndTranslateLabel): left out (a label the string
+	// table has not got is: its text says so)
+	opt.hasText = [](const char *label) { return !TheGameText || !TheGameText->fetch(label).isEmpty(); };
 	opt.all = [](const char *type)
 	{
 		std::vector<const Sage::Asset *> out;
@@ -3734,7 +3742,8 @@ void RA3Game::importObjects()
 			    std::find(names.begin(), names.end(), n) == names.end())
 				names.push_back(n);
 	}
-	if (names.empty())
+	const char *all = getenv("RA3_IMPORT_ALL");
+	if (names.empty() && !all)
 		return;
 	if (!TheSageAssetManager)
 	{
@@ -3746,6 +3755,32 @@ void RA3Game::importObjects()
 	for (const std::string &name : names)
 		if (importOne(name, opt, done, true))
 			g_imported.push_back(name);
+	// (0.4) RA3_IMPORT_ALL=1 (=dump: with the definitions not accepted): every GameObject of the game through the importer
+	// and the engine's INI, in name order; the ones the engine does not accept are reported with the part; then a
+	// summary (tests: with -ra3aidump <file>, the engine quits after it)
+	if (all)
+	{
+		std::vector<std::string> every;
+		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("GameObject")))
+			if (a->name && strncmp(a->name, "GameObject:", 11) == 0)
+				every.push_back(a->name + 11);
+		std::sort(every.begin(), every.end(), [](const std::string &a, const std::string &b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+		every.erase(std::unique(every.begin(), every.end(), [](const std::string &a, const std::string &b) { return _stricmp(a.c_str(), b.c_str()) == 0; }),
+		            every.end());
+		g_quietImportFailures = strcmp(all, "dump") != 0;
+		unsigned ok = 0, failed = 0, there = 0;
+		for (const std::string &n : every)
+		{
+			if (TheThingFactory->findTemplate(n.c_str(), FALSE))
+				++there;
+			else if (importOne(n, opt, done, false))
+				++ok;
+			else
+				++failed;
+		}
+		g_quietImportFailures = false;
+		say("import all: %u GameObjects, %u imported, %u not accepted, %u there already", (unsigned)every.size(), ok, failed, there);
+	}
 }
 
 void RA3Game::loadMapAssets(const AsciiString &mapName)

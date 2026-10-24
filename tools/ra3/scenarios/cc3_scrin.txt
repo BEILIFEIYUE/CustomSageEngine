@@ -1,0 +1,17 @@
+# Command & Conquer 3 (0.4): the Scrin's ShieldBody is the engine's ActiveBody (its health; the shield not yet). Map:
+# -cncgame <CC3> -ra3skirmish map_mp_2_bass1. Two Mammoths against an Annihilator Tripod (7500), 200 apart, in the
+# middle of the map: the Tripod is hurt and dies (before 0.4 it had no body that could be hurt); a Mammoth dies too.
+0: anchor at 1760 2250
+0: spawn g1 me GDIMammoth near start -60 -100 facing 90
+0: spawn g2 me GDIMammoth near start 60 -100 facing 90
+0: spawn t1 enemy AlienAnnihilatorTripod near start 0 100 facing 270
+10: expect t1 maxhealth = 7500
+30: g1 attack t1
+30: g2 attack t1
+30: t1 attack g1
+every 150: report g1 g2 t1
+300: expect t1 health < 7500
+600: expect t1 dead
+600: expect g1 dead
+600: expect g2 alive
+1800: quit

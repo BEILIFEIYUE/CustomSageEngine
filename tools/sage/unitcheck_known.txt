@@ -1,0 +1,18 @@
+# unitcheck.py --known: the differences between the engine's definitions and the SDK's XML that are the importer's
+# choice or a limit of the engine for now, with the reason (OpenCNC 0.4). Lines: <game|*> <field> <regex of the item>.
+
+# the player's spell book (its powers' holder) cannot die: ImmortalBody, 100 (R6.7)
+*    health          ^PlayerSpellBook$
+
+# an AI module the importer does not know yet (harvesters: HarvesterAIUpdate; the Armageddon bomber's): no AI, so no
+# locomotor (1.x)
+*    speed           Harvester$
+*    speed           ^NODArmageddonBomber$
+
+# the engine has three weapon slots: a fourth slot's weapon, or an alternative in a later slot, is left out (the
+# importer lists it as skipped; 1.x)
+*    weapons         .
+
+# the warhead's first DamageNugget is the one it inherits (1 damage, only against the Holy Water effects); its effects
+# carry both, PrimaryDamage is the first's
+cc4  weapon damage   ^NODStructureF NODStructureFBombLauncher$

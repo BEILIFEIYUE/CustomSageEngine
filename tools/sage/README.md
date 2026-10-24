@@ -71,6 +71,7 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `gen_layout.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageLayout.h`（引擎按固定偏移读的字段，每个游戏一栏） |
 | `gen_xml_layout.py` | 从一个游戏的 XSD 生成它全部"Xml"组类型的编译布局表 `Core/GameEngine/Source/Common/System/SageXmlLayout_<游戏>.inl`（`Sage::XmlView` 按字段名读，见下文"五个游戏的统一读取"） |
 | `xmlcheck.py` | 引擎按布局表读出的每个"Xml"组资源（`stream_test` 的 `XMLDUMP`）和 `xmldecode.py` 逐个对照 |
+| `unitcheck.py` | （多游戏接入 0.4）导入后的单位（`stream_test` 的 `IMPORTDUMP`）和 SDK 的原版 XML 对数值：血量、造价、建造时间、视野、速度、护甲、武器的射程 / 弹夹 / 伤害。`python unitcheck.py --xml "<SDK>/Tiberium Wars/Xml" --dump <IMPORTDUMP 的输出> --game cc3 [--cmp <离线测试的 cmp_cc3.txt>] [--known unitcheck_known.txt]`。对不上的分成"导入的问题"和"源数据说不清的"（数据是补丁后的版本、SDK 里有两份、值来自常量、`unitcheck_known.txt` 写明原因的） |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
