@@ -1,0 +1,158 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// CC3Horde.h -- OpenCNC (Command & Conquer 3, Kane's Wrath: multi-game 1.3): infantry squads.
+//
+// A squad is an object nobody sees (the engine's mob nexus: KindOf MOB_NEXUS), with the build cost, the commands, the
+// portrait and a weapon that only says how close it goes (it does no damage); its members are infantry of their own
+// (KindOf IGNORED_IN_GUI), with their own models, weapons and health. New modules, not the Angry Mob's (SpawnBehavior,
+// MobMemberSlavedUpdate): Zero Hour's replays use those.
+//
+// CC3HordeContain (the games' HordeContain, on the squad): at its first update it makes its members (Member: what, how
+// many), each at a place of a rank (Rank: its id, what stands in it, then the places, x forward and y to the left of
+// the squad's middle, turned as the squad faces); where the ranks have no place left for one, around the middle. When
+// the last of them dies the squad goes too (its killer scores it). ReleaseRanks: the ranks that pick their own targets
+// once the squad fights; SlowHordeMovement: the squad goes as fast as its slowest member (1.3.2, 1.3.3).
+//
+//   Behavior = CC3HordeContain ModuleTag_CC3Horde
+//     Member = CC3_GDIRifleSoldier 6
+//     Rank = 1 CC3_GDIRifleSoldier 0 10 10 0 10 -10
+//     Rank = 2 CC3_GDIRifleSoldier -10 -10 -10 0 0 -20
+//     ReleaseRanks = 1 2
+//     SlowHordeMovement = Yes
+//   End
+//
+// CC3HordeMemberUpdate (on a member): the squad it is in (SlavedUpdateInterface: the pathfinder lets it through its
+// squad); it dies when its squad is gone, and tells its squad when it dies.
+//
+//   Behavior = CC3HordeMemberUpdate ModuleTag_CC3HordeMember
+//   End
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "GameLogic/Module/DieModule.h"
+#include "GameLogic/Module/UpdateModule.h"
+
+#include <vector>
+
+//-------------------------------------------------------------------------------------------------
+class CC3HordeContainModuleData : public UpdateModuleData
+{
+public:
+	struct Member
+	{
+		AsciiString thing;
+		Int count = 0;
+	};
+	struct Rank
+	{
+		Int id = 0;
+		AsciiString thing;
+		std::vector<Coord2D> places;
+	};
+	std::vector<Member> m_members;
+	std::vector<Rank> m_ranks;
+	std::vector<Int> m_releaseRanks;
+	Bool m_slowHordeMovement = FALSE;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseMember(INI *ini, void *instance, void *store, const void *userData);
+	static void parseRank(INI *ini, void *instance, void *store, const void *userData);
+	static void parseInts(INI *ini, void *instance, void *store, const void *userData);
+};
+
+//-------------------------------------------------------------------------------------------------
+class CC3HordeContain : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3HordeContain, "CC3HordeContain" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3HordeContain, CC3HordeContainModuleData )
+
+public:
+	CC3HordeContain( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// the object's squad module, if it has one
+	static CC3HordeContain *of(const Object *obj);
+
+	/// a member of it died (its CC3HordeMemberUpdate tells it)
+	void onMemberDeath(ObjectID member, const DamageInfo *damageInfo);
+	/// whether its members are made
+	Bool hasMembers() const { return m_made; }
+	/// how many of its members are alive
+	Int getMemberCount() const { return (Int)m_members.size(); }
+	/// the i-th member (0 .. getMemberCount() - 1)
+	ObjectID getMember(Int i) const { return m_members[i].id; }
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	/// a member and its place (x forward, y to the left of the squad's middle) in its rank
+	struct Slot
+	{
+		ObjectID id = INVALID_ID;
+		Int rank = 0;
+		Coord2D place = {0, 0};
+	};
+
+	void makeMembers();
+
+	std::vector<Slot> m_members;
+	Bool m_made;		///< its members are made (once)
+};
+
+//-------------------------------------------------------------------------------------------------
+class CC3HordeMemberUpdateModuleData : public UpdateModuleData
+{
+public:
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class CC3HordeMemberUpdate : public UpdateModule, public SlavedUpdateInterface, public DieModuleInterface
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3HordeMemberUpdate, "CC3HordeMemberUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3HordeMemberUpdate, CC3HordeMemberUpdateModuleData )
+
+public:
+	CC3HordeMemberUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DIE); }
+
+	/// the object's member module, if it has one
+	static CC3HordeMemberUpdate *of(const Object *obj);
+
+	virtual SlavedUpdateInterface* getSlavedUpdateInterface() override { return this; }
+	virtual ObjectID getSlaverID() const override { return m_squad; }
+	virtual void onEnslave( const Object *slaver ) override;
+	virtual void onSlaverDie( const DamageInfo *info ) override {}
+	virtual void onSlaverDamage( const DamageInfo *info ) override {}
+	virtual Bool isSelfTasking() const override { return FALSE; }
+
+	virtual DieModuleInterface* getDie() override { return this; }
+	virtual void onDie( const DamageInfo *damageInfo ) override;
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual UpdateSleepTime update() override;
+
+private:
+	ObjectID m_squad;
+};

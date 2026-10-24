@@ -96,6 +96,11 @@ reports = collections.defaultdict(list)
 for l in log:
     m = re.match(r'\[ra3report\] (\S+)/(-?\d+): (.*?), model state (-?\d+) of (\d+), animation state (-?\d+) of (\d+)', l)
     if m: reports[m.group(1).lower()].append((int(m.group(2)), m.group(3), int(m.group(4)), int(m.group(5)), int(m.group(6)), int(m.group(7))))
+# (1.3.1) a squad (Command & Conquer 3, Kane's Wrath: CC3HordeContain) draws nothing itself: what it is made of
+squads = {}
+for l in log:
+    m = re.match(r'\[ra3horde\] (\S+): \d+ members?:(.*)', l)
+    if m: squads[m.group(1).lower()] = re.findall(r'(\S+) x(\d+)', m.group(2))
 notes = {}
 for l in log:
     m = re.search(r'note: (\S+): no draw module with model states', l)
@@ -110,6 +115,17 @@ for name, tmpl, row in objs:
     keys = [k for k in reports if k == ('cc3_' + short).lower() or k == ('kw_' + short).lower() or k == ('cc4_' + short).lower() or k == short.lower()]
     r = reports[keys[0]] if keys else []
     models = [x for x in r if x[1] != 'no model']
+    members = squads.get(keys[0]) if keys else None
+    if not models and members:
+        drawn = [(t, n) for t, n in members if any(x[1] != 'no model' for x in reports.get(t.lower(), []))]
+        if drawn and len(drawn) == len(members):
+            ok += 1
+            status = 'ok (squad): ' + ', '.join('%s x%s' % (t, n) for t, n in members)
+        else:
+            bad += 1
+            status = 'NO MODEL (squad): ' + ', '.join('%s x%s%s' % (t, n, '' if (t, n) in drawn else ' not drawn') for t, n in members)
+        rows.append('%-5s %-40s %s' % (name, tmpl, status))
+        continue
     if models:
         ok += 1
         status = 'ok: ' + ', '.join('%d:%s' % (x[0], x[1].split(':')[-1]) for x in sorted(r))
@@ -119,6 +135,7 @@ for name, tmpl, row in objs:
     rows.append('%-5s %-40s %s' % (name, tmpl, status))
 print('\n'.join(rows))
 print('\n%d objects: %d with a model, %d without; %d not created' % (len(objs), ok, bad, len(failed)))
+if squads: print('squads (drawn by their members): %d kinds' % len(squads))
 for l in failed: print('  ' + l)
 print('effects missing: %d' % len(missing_fx))
 for l in sorted(set(missing_fx))[:20]: print('  ' + l)

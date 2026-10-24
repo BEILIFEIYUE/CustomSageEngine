@@ -355,6 +355,8 @@
 { "RA3RadarBehavior", 32, 16 }, // Red Alert 3 an object that gives its owner radar (RA3Intel.h)
 { "RA3CaptureAndGiveUpgrade", 32, 16 }, // Red Alert 3 the tech buildings' upgrades for their player (RA3Intel.h)
 { "RA3LineSegmentDamageUpdate", 32, 16 }, // Red Alert 3 the trail an irradiated unit leaves (RA3PlayerPowers.h)
+{ "CC3HordeContain", 64, 32 }, // Command & Conquer 3, Kane's Wrath an infantry squad (CC3Horde.h)
+{ "CC3HordeMemberUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath a squad's member (CC3Horde.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },

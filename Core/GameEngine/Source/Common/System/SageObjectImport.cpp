@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -344,6 +345,40 @@ std::string dieMux(const TokenObject &mux)
 
 // (defined with the reports, below)
 bool firstDamage(const Asset &w, const ImportOptions &opt, TokenObject &out, int depth);
+
+/// (1.3.1) the GameObjects squads are made of (Command & Conquer 3, Kane's Wrath: what the HordeContain of any object
+/// names in its InitialPayload), by instance id; none in the other games. Found once (the game's data do not change).
+const std::set<uint32_t> &hordeMembers(const ImportOptions &opt)
+{
+	static const std::set<uint32_t> none;
+	static std::set<uint32_t> members;
+	static int foundFor = -1;
+	if ((currentGame() != Game::TiberiumWars && currentGame() != Game::KanesWrath) || !opt.all)
+		return none;
+	if (foundFor == (int)currentGame())
+		return members;
+	foundFor = (int)currentGame();
+	members.clear();
+	for (const Asset *a : opt.all("GameObject"))
+		if (a)
+			for (const TokenObject &m : TokenObject::root(*a).list("Behaviors"))
+				if (m.isType("HordeContain"))
+					for (const TokenObject &p : m.list("InitialPayload"))
+						if (const uint32_t id = p.getId("Name"))
+							members.insert(id);
+	return members;
+}
+
+/// (1.3.1) a squad: a HordeContain with members (Kane's Wrath's Mechapedes have none: they grow by a power, 2.2)
+bool hasHordeMembers(const TokenObject &t)
+{
+	for (const TokenObject &m : t.list("Behaviors"))
+		if (m.isType("HordeContain"))
+			for (const TokenObject &p : m.list("InitialPayload"))
+				if (p.getId("Name") && p.getInt("Count") > 0)
+					return true;
+	return false;
+}
 
 class Importer
 {
@@ -2785,6 +2820,13 @@ std::string Importer::object(const Asset &go)
 	for (const TokenObject &a : modules(t, "AI"))
 		if (a.isType("JetAIUpdate") && !a.getBool("KeepsParkingSpaceWhenAirborne"))
 			kinds += std::string(kinds.empty() ? "" : " ") + "PRODUCED_AT_HELIPAD";
+	// (1.3.1) a squad (Command & Conquer 3, Kane's Wrath) is the engine's mob nexus (nobody sees it; it is what is
+	// selected and given orders); its members are ignored by the GUI
+	if (hasHordeMembers(t))
+		kinds += std::string(kinds.empty() ? "" : " ") + "MOB_NEXUS";
+	const bool hordeMember = hordeMembers(opt).count(go.instanceId) != 0;
+	if (hordeMember)
+		kinds += std::string(kinds.empty() ? "" : " ") + "IGNORED_IN_GUI";
 	if (!kinds.empty())
 		s += "  KindOf = " + kinds + "\n";
 	// (the engine has no "UNIT" sorting: everything else is filed as man-made)
@@ -4130,6 +4172,37 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    AllowAirborneCreation = Yes\n";
 			if (m.getInt("InitialBurst") > 0)
 				behaviors += "    InitialBurst = " + std::to_string(m.getInt("InitialBurst")) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("HordeContain") && hasHordeMembers(t))
+		{
+			// (1.3.1) a squad's members (Command & Conquer 3, Kane's Wrath): CC3HordeContain makes them, InitialPayload's
+			// objects and counts, at the places of their ranks (RankInfo: x forward, y to the left of the squad's
+			// middle); the ranks that pick their own targets when the squad fights (RankToReleaseWhenAttacking), and
+			// whether it goes as fast as its slowest member. Not yet: the banner carrier, flanking, melee, the formation
+			// preview, MinimumHordeSize, KillIfEmptyTime (0 in all the data), transports and garrisons by squad (1.3)
+			behaviors += "  Behavior = CC3HordeContain ModuleTag_CC3Horde\n";
+			for (const TokenObject &p : m.list("InitialPayload"))
+				if (const Asset *mg = opt.find && p.getInt("Count") > 0 ? opt.find("GameObject", p.getId("Name")) : nullptr)
+					behaviors += "    Member = " + createdObject(*mg) + " " + std::to_string(p.getInt("Count")) + "\n";
+			for (const TokenObject &r : m.list("RankInfo"))
+			{
+				const Asset *ut = opt.find ? opt.find("GameObject", r.getId("UnitType")) : nullptr;
+				const std::vector<TokenObject> places = r.list("Position");
+				if (!ut || places.empty())
+					continue;
+				std::string line = "    Rank = " + std::to_string(r.getInt("RankID")) + " " + objectName(ut->instanceName());
+				for (const TokenObject &pl : places)
+					line += " " + num(pl.getFloat("X")) + " " + num(pl.getFloat("Y"));
+				behaviors += line + "\n";
+			}
+			std::string release;
+			for (const uint32_t off : m.valueList("RankToReleaseWhenAttacking"))
+				release += " " + std::to_string((int)m.u32At(off));
+			if (!release.empty())
+				behaviors += "    ReleaseRanks =" + release + "\n";
+			if (m.getBool("UseSlowHordeMovement"))
+				behaviors += "    SlowHordeMovement = Yes\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SpawnBehavior") && !m.getBool("IsOneShotData"))
@@ -5609,6 +5682,9 @@ std::string Importer::object(const Asset &go)
 			behaviors += "  End\n";
 		}
 	}
+	// (1.3.1) a squad's member: CC3HordeMemberUpdate (its squad; it dies when its squad is gone)
+	if (hordeMember)
+		behaviors += "  Behavior = CC3HordeMemberUpdate ModuleTag_CC3HordeMember\n  End\n";
 	s += behaviors;
 
 	// --- geometry ---

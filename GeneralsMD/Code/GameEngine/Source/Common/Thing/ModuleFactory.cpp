@@ -175,6 +175,7 @@
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -656,6 +657,10 @@ void ModuleFactory::init()
 	addModule( RA3RadarBehavior );
 	addModule( RA3CaptureAndGiveUpgrade );
 	addModule( RA3LineSegmentDamageUpdate );
+
+	// Command & Conquer 3, Kane's Wrath (multi-game 1.3; after the rest, as the Red Alert 3 ones)
+	addModule( CC3HordeContain );
+	addModule( CC3HordeMemberUpdate );
 
 }
 
