@@ -365,5 +365,7 @@ GlobalLighting 第 9 版是绝命时刻的第 3 版的布局（每个时段：�
 
 引擎（`WorldHeightMap.cpp`）读 BlendTileData 24、25、27 和 GlobalLighting 9。CC3 的 25 张官方多人地图都能开局（`-cncgame <CC3 目录> -ra3skirmish <地图> -headless`）：地图自己的资源流载入，地图上的物体按 CC3 的 GameObject 导入（找不到的是道路、路面标线、焦痕这些不是 GameObject 的名字，还有几个原版也没有的旧名字），两个玩家各有建造场。
 
+**界面**（0.2.6）：`-cncgame <CC3 目录> -win -ra3apt <界面>` 用安装目录的 `Core\1.0\Apt.big` 和补丁链里的界面流（`data\aptui\<界面>.manifest`，按 `.version` 取最新）；字体是 `Misc.big` 顶层的 `russellsquare.ttf`，中文是 `cnc3.csf` 的文字。主菜单、选项、遭遇战、战术界面四个界面，引擎画的和 `apt.py layout` 逐项相同（CC3 的运行里第 n 次绘制对应播放 n − 2 帧，比红警 3 多一次，原因没查）。按钮文字（"LabelLabel"）、标题、遭遇战的内容、战术界面的各部分都要脚本填，等 C3–C5。`stream_test` 取一个界面和它导入的界面：`APT=mainmenu,gamewindowgadgets,shellcontent,shellbuttons APTOUT=<文件夹> stream_test --game <CC3 目录>`。
+
 ## 版权说明
 这里只有我们自己写的格式读取代码，不含任何 EA 的代码或游戏数据。使用时需要玩家自己的正版 RA3 和 SDK。

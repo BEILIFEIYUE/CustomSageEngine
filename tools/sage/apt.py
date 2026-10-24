@@ -970,7 +970,8 @@ def main(argv):
         # against the engine's dump (its stderr): the lines from its first "screen" line
         import re
         engine = []
-        for line in open(argv[6], 'rb').read().decode('latin-1').replace('\r', '').split('\n'):
+        # (the line ends only: a text's own carriage return stays, "Label\rLabel" in Command & Conquer 3's buttons)
+        for line in open(argv[6], 'rb').read().decode('latin-1').replace('\r\n', '\n').split('\n'):
             if line.startswith('[ra3apt] '):
                 line = line[len('[ra3apt] '):]
                 if line.startswith('screen ') or engine:

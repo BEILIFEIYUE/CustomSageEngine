@@ -29,6 +29,7 @@
 #include "Common/GlobalData.h"
 #include "Common/PerfStats.h"
 #include "Common/SageAssetDatabase.h"
+#include "Common/SageGame.h"
 #include "Common/Radar.h"
 #include "Common/SageW3D.h"
 #include "GameClient/DisplayString.h"
@@ -468,21 +469,33 @@ private:
 Canvas g_canvas;
 
 /// (R7.7) the game's fonts (Misc.big: data\fonts\*.ttf, RefPack-compressed) for this process only, so that the
-/// interface's text fields get them by name: Red Alert Extended, Lucida Sans (and Demibold, Unicode), Courier New
+/// interface's text fields get them by name: Red Alert Extended, Lucida Sans (and Demibold, Unicode), Courier New.
+/// (0.2.6) Command & Conquer 3's and Kane's Wrath's: Russell Square (russellsquare.ttf, at the top of Misc.big);
+/// Tiberian Twilight's: every data\fonts\*.ttf.
 void registerFonts()
 {
 	static bool done = false;
 	if (done || !TheFileSystem)
 		return;
 	done = true;
-	static const char *const FONTS[] = {
-		"data\\fonts\\red alert extended.ttf", "data\\fonts\\lsans.ttf", "data\\fonts\\lsansd.ttf",
-		"data\\fonts\\l_10646.ttf", "data\\fonts\\cour.ttf", "data\\fonts\\courbd.ttf",
-	};
-	int added = 0;
-	for (const char *name : FONTS)
+	std::vector<std::string> fonts;
+	const Sage::Game game = Sage::currentGame();
+	if (game == Sage::Game::TiberiumWars || game == Sage::Game::KanesWrath)
+		fonts.push_back("russellsquare.ttf");
+	else if (game == Sage::Game::TiberianTwilight)
 	{
-		File *f = TheFileSystem->openFile(name, File::READ | File::BINARY);
+		FilenameList list;
+		TheFileSystem->getFileListInDirectory("data\\fonts\\", "*.ttf", list, FALSE);
+		for (FilenameList::const_iterator it = list.begin(); it != list.end(); ++it)
+			fonts.push_back(it->str());
+	}
+	else
+		fonts = {"data\\fonts\\red alert extended.ttf", "data\\fonts\\lsans.ttf", "data\\fonts\\lsansd.ttf",
+		         "data\\fonts\\l_10646.ttf", "data\\fonts\\cour.ttf", "data\\fonts\\courbd.ttf"};
+	int added = 0;
+	for (const std::string &name : fonts)
+	{
+		File *f = TheFileSystem->openFile(name.c_str(), File::READ | File::BINARY);
 		if (!f)
 			continue;
 		const Int size = f->size();
