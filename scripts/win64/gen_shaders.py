@@ -37,6 +37,8 @@ SHADERS = [
     ("post_smaa_blend.frag", "kVk8_post_smaa_blend_frag"),
     ("post_velocity.frag", "kVk8_post_velocity_frag"),
     ("post_velocity_view.frag", "kVk8_post_velocity_view_frag"),
+    ("post_outline_blur.frag", "kVk8_post_outline_blur_frag"),
+    ("post_outline.frag", "kVk8_post_outline_frag"),
 ]
 
 glslang = sys.argv[1] if len(sys.argv) > 1 else (shutil.which("glslangValidator") or "glslangValidator")

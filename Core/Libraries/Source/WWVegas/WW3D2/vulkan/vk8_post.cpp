@@ -36,6 +36,10 @@
 // depth and the full motion vectors and write a window-sized storage image,
 // which the resolve pass puts on the screen.  With FSR the jitter follows FSR's
 // sequence; DLSS uses ours.
+//
+// Selection outlines (R10.4, VK8_SetOutlines): before all that, when the scene's
+// draws marked selected or hovered objects in the stencil buffer, two passes put
+// Red Alert 3's glow around them onto the scene image (PostOutlines).
 // ---------------------------------------------------------------------------
 #include <algorithm>
 #include <cmath>
@@ -69,6 +73,15 @@ const VkImageUsageFlags kSceneUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_I
 const VkImageUsageFlags kDepthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 const float    kDlssSharpen       = 0.0f;    // the resolve pass's sharpening after DLSS (0..1)
 const float    kFsrSharpness      = 0.75f;   // FSR's own sharpening (RCAS), 0..1: closest to the full-size picture (DEVLOG 4.3)
+// (R10.4) Selection outlines, as Red Alert 3's look: the marks blurred into an image this many times smaller than the
+// window, by four samples this many window pixels away (diagonally), this many times stronger; the sizes at a window
+// this high, in proportion at others (fitted to Red Alert 3's own outlines at 2048 x 1152: the glow fades over about
+// five pixels).
+const VkFormat kOutlineFormat     = VK_FORMAT_R8G8B8A8_UNORM;
+const float    kOutlineScale      = 3.5f;
+const float    kOutlineDistance   = 3.5f;
+const float    kOutlineStrength   = 5.0f;
+const float    kOutlineHeight     = 1152.0f;
 
 enum PostMode { kPostNone, kPostCopy, kPostFxaa, kPostTaa, kPostSmaa };
 
@@ -92,6 +105,8 @@ struct PostState {
     VkShaderModule        smaaBlend = VK_NULL_HANDLE;
     VkShaderModule        velocityFrag = VK_NULL_HANDLE;
     VkShaderModule        velocityViewFrag = VK_NULL_HANDLE;
+    VkShaderModule        outlineBlurFrag = VK_NULL_HANDLE;
+    VkShaderModule        outlineFrag = VK_NULL_HANDLE;
     VkDescriptorSetLayout set2Layout = VK_NULL_HANDLE;     // two sampled images (SMAA blending)
     VkPipelineLayout      layout2 = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;      // one sampled image
@@ -108,6 +123,8 @@ struct PostState {
     VkDescriptorSet       velocitySet = VK_NULL_HANDLE;    // as taaSet (depth, motion)
     VkDescriptorSet       velocityViewSet = VK_NULL_HANDLE;   // velocity, scene (debug view)
     VkDescriptorSet       upscaleSet = VK_NULL_HANDLE;     // the upscaler's output (resolve)
+    VkDescriptorSet       outlineBlurSet = VK_NULL_HANDLE; // the stencil (outlines: blur)
+    VkDescriptorSet       outlineSet = VK_NULL_HANDLE;     // the blurred image, the stencil (outlines: over the scene)
     VkSampler             linear = VK_NULL_HANDLE;
     VkSampler             nearest = VK_NULL_HANDLE;
     VkImageView           boundView = VK_NULL_HANDLE;      // scene view sceneSet points at
@@ -119,6 +136,16 @@ struct PostState {
     VkPipeline            smaaBlendPipeline = VK_NULL_HANDLE;
     VkPipeline            velocityPipeline = VK_NULL_HANDLE;
     VkPipeline            velocityViewPipeline = VK_NULL_HANDLE;
+    VkPipeline            outlineBlurPipeline = VK_NULL_HANDLE;
+    VkPipeline            outlinePipeline = VK_NULL_HANDLE;
+
+    // --- selection outlines ---
+    VkImage               outlineImage = VK_NULL_HANDLE;   // the blurred marks (window-sized; a third of it used)
+    VkImageView           outlineView = VK_NULL_HANDLE;
+    VkDeviceMemory        outlineMemory = VK_NULL_HANDLE;
+    VkExtent2D            outlineExtent = { 0, 0 };        // of the image; 0 = none
+    VkImageView           outlineStencil = VK_NULL_HANDLE; // the stencil view the sets point at
+    bool                  outlineTraced = false;
 
     // --- full motion vectors ---
     VkImage               velocityImage = VK_NULL_HANDLE;
@@ -399,7 +426,9 @@ bool InitPost()
         !CreateModule(kVk8_post_smaa_weights_frag, sizeof(kVk8_post_smaa_weights_frag), &p.smaaWeights) ||
         !CreateModule(kVk8_post_smaa_blend_frag, sizeof(kVk8_post_smaa_blend_frag), &p.smaaBlend) ||
         !CreateModule(kVk8_post_velocity_frag, sizeof(kVk8_post_velocity_frag), &p.velocityFrag) ||
-        !CreateModule(kVk8_post_velocity_view_frag, sizeof(kVk8_post_velocity_view_frag), &p.velocityViewFrag)) {
+        !CreateModule(kVk8_post_velocity_view_frag, sizeof(kVk8_post_velocity_view_frag), &p.velocityViewFrag) ||
+        !CreateModule(kVk8_post_outline_blur_frag, sizeof(kVk8_post_outline_blur_frag), &p.outlineBlurFrag) ||
+        !CreateModule(kVk8_post_outline_frag, sizeof(kVk8_post_outline_frag), &p.outlineFrag)) {
         SetError("post: vkCreateShaderModule failed");
         return false;
     }
@@ -416,13 +445,14 @@ bool InitPost()
     }
 
     // Sets: the scene, two resolves, two TAA passes (4 images each), SMAA edges,
-    // weights and blending (1 + 1 + 2 images), motion vectors (4) and their view (2).
+    // weights and blending (1 + 1 + 2 images), motion vectors (4) and their view (2),
+    // the upscaler's output (1), the outlines' passes (1 + 2).
     VkDescriptorPoolSize size = {};
     size.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = 1 + 2 + 2 * 4 + 4 + 4 + 2 + 1;
+    size.descriptorCount = 1 + 2 + 2 * 4 + 4 + 4 + 2 + 1 + 3;
     VkDescriptorPoolCreateInfo dpci = {};
     dpci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpci.maxSets       = 11;
+    dpci.maxSets       = 13;
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes    = &size;
     if (g_api.CreateDescriptorPool(g.device, &dpci, nullptr, &p.pool) != VK_SUCCESS) {
@@ -431,14 +461,14 @@ bool InitPost()
         p.layout = VK_NULL_HANDLE;
         return false;
     }
-    const VkDescriptorSetLayout layouts[11] = { p.setLayout, p.setLayout, p.setLayout, p.taaSetLayout, p.taaSetLayout,
+    const VkDescriptorSetLayout layouts[13] = { p.setLayout, p.setLayout, p.setLayout, p.taaSetLayout, p.taaSetLayout,
                                                 p.setLayout, p.setLayout, p.set2Layout, p.taaSetLayout, p.set2Layout,
-                                                p.setLayout };
-    VkDescriptorSet sets[11] = {};
+                                                p.setLayout, p.setLayout, p.set2Layout };
+    VkDescriptorSet sets[13] = {};
     VkDescriptorSetAllocateInfo dsai = {};
     dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dsai.descriptorPool     = p.pool;
-    dsai.descriptorSetCount = 11;
+    dsai.descriptorSetCount = 13;
     dsai.pSetLayouts        = layouts;
     if (g_api.AllocateDescriptorSets(g.device, &dsai, sets) != VK_SUCCESS) {
         SetError("post: descriptor set allocation failed");
@@ -456,6 +486,8 @@ bool InitPost()
     p.velocitySet   = sets[8];
     p.velocityViewSet = sets[9];
     p.upscaleSet        = sets[10];
+    p.outlineBlurSet    = sets[11];
+    p.outlineSet        = sets[12];
 
     if (!CreateSampler(VK_FILTER_LINEAR, &p.linear) || !CreateSampler(VK_FILTER_NEAREST, &p.nearest)) {
         SetError("post: vkCreateSampler failed");
@@ -469,8 +501,10 @@ bool InitPost()
 }
 
 // A full-screen pass drawing into one colour attachment; 'withDepth' when the
-// rendering scope also has the depth buffer (the interface's scope does).
-VkPipeline CreatePostPipeline(VkShaderModule fragment, VkPipelineLayout layout, VkFormat colorFormat, bool withDepth)
+// rendering scope also has the depth buffer (the interface's scope does); 'blend':
+// over what is there, premultiplied by the source's alpha (the alpha channel kept).
+VkPipeline CreatePostPipeline(VkShaderModule fragment, VkPipelineLayout layout, VkFormat colorFormat, bool withDepth,
+                              bool blend = false)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -503,13 +537,22 @@ VkPipeline CreatePostPipeline(VkShaderModule fragment, VkPipelineLayout layout, 
     dss.sType          = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     dss.depthCompareOp = VK_COMPARE_OP_ALWAYS;
     dss.maxDepthBounds = 1.0f;
-    VkPipelineColorBlendAttachmentState blend = {};
-    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState over = {};
+    over.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if (blend) {
+        over.blendEnable         = VK_TRUE;
+        over.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        over.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        over.colorBlendOp        = VK_BLEND_OP_ADD;
+        over.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        over.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        over.alphaBlendOp        = VK_BLEND_OP_ADD;
+    }
     VkPipelineColorBlendStateCreateInfo cb = {};
     cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     cb.attachmentCount = 1;
-    cb.pAttachments    = &blend;
+    cb.pAttachments    = &over;
     const VkDynamicState dynamics[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo ds = {};
     ds.sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
@@ -1005,7 +1048,137 @@ bool RecordTaa(VkCommandBuffer cmd)
     return true;
 }
 
+// (R10.4) The outlines' image (window-sized, the blurred marks in its top left) and the sets reading it and the
+// stencil; made again when the window's size changes.
+bool EnsureOutlineTarget()
+{
+    if (p.outlineImage != VK_NULL_HANDLE && p.outlineExtent.width == g.extent.width &&
+        p.outlineExtent.height == g.extent.height && p.outlineStencil == g.stencilSampleView) {
+        return true;
+    }
+    // The sets may still be in use by the previous frame.
+    if (g.frameSerial) WaitFrame(g.frameSerial, 2000000000ull);
+    if (p.outlineExtent.width != g.extent.width || p.outlineExtent.height != g.extent.height || p.outlineImage == VK_NULL_HANDLE) {
+        DestroyTarget(p.outlineImage, p.outlineView, p.outlineMemory);
+        p.outlineExtent = { 0, 0 };
+        if (!CreateTarget(kOutlineFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                          p.outlineImage, p.outlineView, p.outlineMemory)) {
+            SetError("post: creating the outlines' image (%ux%u) failed", g.extent.width, g.extent.height);
+            return false;
+        }
+        p.outlineExtent = g.extent;
+    }
+    VkDescriptorImageInfo infos[3];
+    VkWriteDescriptorSet  writes[3];
+    WriteImage(p.outlineBlurSet, 0, g.stencilSampleView, p.nearest, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, infos[0], writes[0]);
+    WriteImage(p.outlineSet, 0, p.outlineView, p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, infos[1], writes[1]);
+    WriteImage(p.outlineSet, 1, g.stencilSampleView, p.nearest, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, infos[2], writes[2]);
+    g_api.UpdateDescriptorSets(g.device, 3, writes, 0, nullptr);
+    p.outlineStencil = g.stencilSampleView;
+    return true;
+}
+
+bool IsSrgb(VkFormat f)
+{
+    return f == VK_FORMAT_B8G8R8A8_SRGB || f == VK_FORMAT_R8G8B8A8_SRGB || f == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
+}
+
 } // namespace
+
+// (R10.4) The scene's rendering scope has ended and the stencil holds the outlines' marks (VK8_SetOutlines): the
+// marks blurred into the outlines' image, that blended over the scene image outside them (post_outline_blur.frag,
+// post_outline.frag).  Before the anti-aliasing passes, which take the scene with its outlines.
+void vk8::PostOutlines(VkCommandBuffer cmd)
+{
+    if (!g.outlineMarks || g.depthFormat == VK_FORMAT_D32_SFLOAT || g.stencilSampleView == VK_NULL_HANDLE || !InitPost())
+        return;
+    if (!EnsureOutlineTarget()) return;
+    if (p.outlineBlurPipeline == VK_NULL_HANDLE)
+        p.outlineBlurPipeline = CreatePostPipeline(p.outlineBlurFrag, p.layout, kOutlineFormat, false);
+    if (p.outlinePipeline == VK_NULL_HANDLE)
+        p.outlinePipeline = CreatePostPipeline(p.outlineFrag, p.layout2, g.sceneFormat, false, true);
+    if (p.outlineBlurPipeline == VK_NULL_HANDLE || p.outlinePipeline == VK_NULL_HANDLE) return;
+
+    const VkExtent2D scene = g.frameScaled ? g.renderExtent : g.extent;
+    // the blurred image's part (in window pixels, whatever the render scale)
+    const float k = (float)g.extent.height / kOutlineHeight;
+    const float scale = std::max(1.5f, kOutlineScale * k), distance = std::max(1.5f, kOutlineDistance * k);
+    VkExtent2D area;
+    area.width  = std::max(1u, std::min(g.extent.width, (uint32_t)std::ceil((float)g.extent.width / scale)));
+    area.height = std::max(1u, std::min(g.extent.height, (uint32_t)std::ceil((float)g.extent.height / scale)));
+    const float rs = (float)scene.width / (float)g.extent.width;
+    if (!p.outlineTraced) {
+        p.outlineTraced = true;
+        Trace("  outlines: marks 0x%02x, scene %ux%u, blurred %ux%u, samples %.2f px away", g.outlineMarks, scene.width,
+              scene.height, area.width, area.height, distance);
+    }
+
+    // the stencil read by both passes
+    const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+    ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+
+    // 1. the marks blurred
+    float blur[8] = {};
+    blur[0] = (float)scene.width / (float)area.width;
+    blur[1] = (float)scene.height / (float)area.height;
+    blur[2] = (float)scene.width;
+    blur[3] = (float)scene.height;
+    blur[4] = distance * rs;
+    blur[5] = kOutlineStrength;
+    RecordPass(cmd, p.outlineImage, p.outlineView, p.outlineBlurPipeline, p.layout, p.outlineBlurSet, blur, sizeof(blur), area);
+
+    // 2. over the scene image, which the scene's scope has just written
+    ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderingAttachmentInfo color = {};
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = g.sceneView;
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_LOAD;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.extent    = scene;
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments    = &color;
+    g_api.CmdBeginRendering(cmd, &ri);
+    g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.outlinePipeline);
+    g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout2, 0, 1, &p.outlineSet, 0, nullptr);
+    VkViewport vp = {};
+    vp.width = (float)scene.width; vp.height = (float)scene.height; vp.maxDepth = 1.0f;
+    g_api.CmdSetViewport(cmd, 0, 1, &vp);
+    VkRect2D sc = {};
+    sc.extent = scene;
+    g_api.CmdSetScissor(cmd, 0, 1, &sc);
+    float over[8] = {};
+    over[0] = (float)area.width / (float)scene.width;
+    over[1] = (float)area.height / (float)scene.height;
+    over[2] = 1.0f / (float)p.outlineExtent.width;
+    over[3] = 1.0f / (float)p.outlineExtent.height;
+    over[4] = (float)area.width;
+    over[5] = (float)area.height;
+    over[6] = IsSrgb(g.sceneFormat) ? 0.0f : 1.0f;
+    g_api.CmdPushConstants(cmd, p.layout2, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(over), over);
+    g_api.CmdDraw(cmd, 3, 1, 0, 0);
+    g_api.CmdEndRendering(cmd);
+    g.boundPipeline = VK_NULL_HANDLE;
+    g.boundSet      = VK_NULL_HANDLE;
+
+    // the depth buffer back as the passes after this take it (temporal AA, the interface's scope)
+    ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+}
 
 // Frame start (command buffer begun, scene rendering not yet): temporal AA
 // targets and this frame's jitter.
@@ -1245,7 +1418,7 @@ void vk8::DestroyPostPipelines()
     if (g.device == VK_NULL_HANDLE || !g_api.DestroyPipeline) return;
     VkPipeline* all[] = { &p.fxaaPipeline, &p.resolvePipeline, &p.taaPipeline,
                           &p.smaaEdgePipeline, &p.smaaWeightPipeline, &p.smaaBlendPipeline,
-                          &p.velocityPipeline, &p.velocityViewPipeline };
+                          &p.velocityPipeline, &p.velocityViewPipeline, &p.outlineBlurPipeline, &p.outlinePipeline };
     for (VkPipeline* pl : all) {
         if (*pl != VK_NULL_HANDLE) { g_api.DestroyPipeline(g.device, *pl, nullptr); *pl = VK_NULL_HANDLE; }
     }
@@ -1261,6 +1434,9 @@ void vk8::DestroyPostTargets()
     FsrDestroy();
     DlssRelease();
     DestroyHudless();
+    DestroyTarget(p.outlineImage, p.outlineView, p.outlineMemory);
+    p.outlineExtent  = { 0, 0 };
+    p.outlineStencil = VK_NULL_HANDLE;   // the depth buffer is recreated too
     p.boundView = VK_NULL_HANDLE;   // the scene image may be recreated as well
 }
 
@@ -1279,7 +1455,7 @@ void vk8::DestroyPostResources()
     if (p.layout2 != VK_NULL_HANDLE) g_api.DestroyPipelineLayout(g.device, p.layout2, nullptr);
     if (p.set2Layout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.set2Layout, nullptr);
     VkShaderModule* modules[] = { &p.vertex, &p.fxaa, &p.taa, &p.resolve, &p.smaaEdges, &p.smaaWeights, &p.smaaBlend,
-                                  &p.velocityFrag, &p.velocityViewFrag };
+                                  &p.velocityFrag, &p.velocityViewFrag, &p.outlineBlurFrag, &p.outlineFrag };
     for (VkShaderModule* m : modules) {
         if (*m != VK_NULL_HANDLE) g_api.DestroyShaderModule(g.device, *m, nullptr);
     }

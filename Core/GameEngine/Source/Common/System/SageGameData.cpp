@@ -470,7 +470,9 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			{"StabAttack", "TargetAbility"}, {"PlaceRemoteCharge", "ExplosiveCharge"}, {"PlaceTimedCharge", "ExplosiveCharge"},
 			{"Defector", "TargetAbility"}, {"Dock", "Dock"}, {"FireFlame", "TargetAbility"}, {"FireBomb", "TargetAbility"},
 			{"PlaceBeacon", "PlaceMpBeacon"}, {"DisguiseAsVehicle", "Disguise"}, {"Waypoint", "Waypoint"},
-			{"OutRange", "Invalid"}, {"StabAttackInvalid", "Invalid"}, {"PlaceChargeInvalid", "Invalid"},
+			// (R10.4) "OutRange": what is out of reach is attacked after moving (the engine's own look for it); Red Alert 3
+			// shows its attack cursor for that too
+			{"OutRange", "AttackObject"}, {"StabAttackInvalid", "Invalid"}, {"PlaceChargeInvalid", "Invalid"},
 			{"Hack", "TargetAbility"}, {"ParticleUplinkCannon", "TargetAbility"},
 			// (R10.2) the command modes
 			{"SellAllies", "SellAllies"}, {"SellSoviet", "SellSoviet"}, {"SellJapan", "SellJapan"},

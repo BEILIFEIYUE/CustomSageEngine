@@ -245,6 +245,7 @@ struct State {
     VkImageView    depthView = VK_NULL_HANDLE;
     VkDeviceMemory depthMemory = VK_NULL_HANDLE;
     VkImageView    depthSampleView = VK_NULL_HANDLE;   // depth aspect only, for sampling (temporal AA)
+    VkImageView    stencilSampleView = VK_NULL_HANDLE; // (R10.4) stencil aspect only, for sampling (the outlines' marks)
     bool           depthSampleable = false;            // the depth format can be sampled
     // Off-screen scene colour target (swapchain format and size).
     VkImage        sceneImage = VK_NULL_HANDLE;
@@ -278,6 +279,7 @@ struct State {
     // --- current frame --------------------------------------------------------
     bool            frameOpen = false;
     bool            frameInScene = false;   // the scene is not finished (before VK8_EndScene)
+    unsigned        outlineMarks = 0;       // (R10.4) VK8_SetOutlines this frame: the VK8_OUTLINE_* kinds marked
     // Render to texture (VK8_SetRenderTarget): while set, draws and clears go into
     // this texture and depth buffer instead of the scene / the window.
     Texture*        rtColor = nullptr;
@@ -503,6 +505,7 @@ void GpuTimerWaited(double ms);             // BeginFrame waited that long (the 
 void GpuTimerFrameBegin(VkCommandBuffer cmd);
 void GpuTimerFrameEnd(VkCommandBuffer cmd);
 void GpuTimerDestroy();
+void PostOutlines(VkCommandBuffer cmd);     // (R10.4) scene rendering ended, before PostSceneEnded: the outlines (VK8_SetOutlines)
 bool PostSceneEnded(VkCommandBuffer cmd);   // scene rendering ended: temporal AA pass; true = a pass writes the swapchain
 void RecordPostProcess(VkCommandBuffer cmd);   // inside the swapchain rendering scope
 // Frame generation: the picture before the interface is drawn (hudless).

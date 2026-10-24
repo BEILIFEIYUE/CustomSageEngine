@@ -38,6 +38,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/InGameUI.h"
+#include "GameClient/Mouse.h"
 #include "GameClient/View.h"
 #include "GameClient/FXList.h"
 #include "Common/INI.h"
@@ -1009,7 +1011,11 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 		}
 	}
 	const RA3Render::Pass parts = pass == RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS
-	                            : pass == RENDER_SHADOW ? RA3Render::SHADOW_CASTERS : RA3Render::BLENDED_PARTS;
+	                            : pass == RENDER_SHADOW ? RA3Render::SHADOW_CASTERS
+	                            : pass == RENDER_OUTLINE ? RA3Render::OUTLINE_MARKS : RA3Render::BLENDED_PARTS;
+	// (R10.4) the outlines' marks go over what was drawn this frame, as it was drawn
+	if (pass == RENDER_OUTLINE && r.poseFrame != s_frame)
+		return;
 	if (r.poseFrame == s_frame)
 	{
 		if (r.model)
@@ -1207,13 +1213,9 @@ static void updateEnvironment()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
+/// the RA3Render view of a camera: its transform, eye, viewport and depth range
+static void viewOf(CameraClass *camera, RA3Render::View &view)
 {
-	const UnsignedInt frame = s_frame;
-	if (!camera || !s_first || !RA3Render::ready())
-		return;
-	updateEnvironment();
-	RA3Render::View view;
 	Matrix3D v;
 	camera->Get_View_Matrix(&v);
 	Matrix4x4 p;
@@ -1236,7 +1238,26 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 	view.width = (unsigned)((vmax.X - vmin.X) * width);
 	view.height = (unsigned)((vmax.Y - vmin.Y) * height);
 	camera->Get_Zbuffer_Range(view.minZ, view.maxZ);
-	view.time = GetTickCount() / 1000.0f;
+	// (R10.4) one time for all the passes of a frame: the outlines' marks go over the parts exactly as they were drawn
+	static UnsignedInt s_timeFrame = 0;
+	static float s_time = 0;
+	if (s_timeFrame != s_frame || s_time == 0)
+	{
+		s_timeFrame = s_frame;
+		s_time = GetTickCount() / 1000.0f;
+	}
+	view.time = s_time;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
+{
+	const UnsignedInt frame = s_frame;
+	if (!camera || !s_first || !RA3Render::ready())
+		return;
+	updateEnvironment();
+	RA3Render::View view;
+	viewOf(camera, view);
 	static int logged = 0;
 	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
 		if (d->m_visibleFrame == frame && !d->m_obscured)
@@ -1250,6 +1271,62 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 			}
 			d->render(&view, pass);
 		}
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (R10.4) the outline a drawable has now (RA3Render::OutlineMark), as Red Alert 3's: under the mouse with the cursor
+/// for an attack (red; also one after moving, out of reach), under the mouse and one's own to select (white), selected
+/// (orange-yellow); none for what is hidden or dead
+static unsigned outlineOf(const Drawable *draw)
+{
+	if (!draw || draw->isDrawableEffectivelyHidden())
+		return RA3Render::OUTLINE_NONE;
+	const Object *obj = draw->getObject();
+	if (obj && obj->isEffectivelyDead())
+		return RA3Render::OUTLINE_NONE;
+	if (TheInGameUI && TheMouse && TheInGameUI->getMousedOverDrawableID() == draw->getID())
+	{
+		const Mouse::MouseCursor cursor = TheMouse->getMouseCursor();
+		if (cursor == Mouse::ATTACK_OBJECT || cursor == Mouse::FORCE_ATTACK_OBJECT || cursor == Mouse::OUTRANGE)
+			return RA3Render::OUTLINE_ATTACK;
+		if (obj && obj->isSelectable() && obj->isLocallyControlled())
+			return RA3Render::OUTLINE_HOVER;
+	}
+	return draw->isSelected() ? RA3Render::OUTLINE_SELECTED : RA3Render::OUTLINE_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::renderOutlines(CameraClass *camera)
+{
+	const UnsignedInt frame = s_frame;
+	// GGC_RA3_OUTLINES=0: none (to compare)
+	static const bool outlines = !getenv("GGC_RA3_OUTLINES") || getenv("GGC_RA3_OUTLINES")[0] != '0';
+	if (!outlines || !camera || !s_first || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Render::ready())
+		return;
+	struct Outlined
+	{
+		RA3ModelDraw *draw;
+		unsigned mark;
+	};
+	static std::vector<Outlined> outlined;
+	outlined.clear();
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+		if (d->m_visibleFrame == frame && !d->m_obscured)
+			if (const unsigned mark = outlineOf(d->getDrawable()))
+				outlined.push_back({d, mark});
+	if (outlined.empty())
+		return;
+	RA3Render::View view;
+	viewOf(camera, view);
+	RA3Render::beginOutlines(view);
+	unsigned marked = 0;
+	for (const Outlined &o : outlined)
+	{
+		RA3Render::setOutlineMark(o.mark);
+		o.draw->render(&view, RENDER_OUTLINE);
+		marked |= o.mark;
+	}
+	RA3Render::endOutlines(marked);
 }
 
 //-------------------------------------------------------------------------------------------------

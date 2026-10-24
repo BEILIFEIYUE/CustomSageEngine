@@ -264,6 +264,22 @@ int         VK8_CopySceneColor(VK8_Texture dst, const VK8_Rect* windowRect);
 // a render scale is set), for a target that VK8_CopySceneColor fills.  1 on success.
 int         VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height);
 
+// --- selection outlines (OpenCNC, R10.4) -----------------------------------------
+// Red Alert 3 outlines what is selected and what the mouse is over with a glow around
+// it (not over it).  The scene's draws mark those pixels in the stencil buffer, in the
+// bits of VK8_OUTLINE_MASK (a shader program draw with stencilRef one of the values
+// below, stencilPass REPLACE, stencilWriteMask VK8_OUTLINE_MASK); VK8_SetOutlines says
+// this frame has some.  At VK8_EndScene, before anti-aliasing, the marked pixels are
+// filled with their colours (selected: orange-yellow, under the mouse: white, under
+// the mouse to be attacked: red), blurred into an image a few times smaller than the
+// window and that blended over the scene where nothing is marked (vk8_post.cpp).
+// Nothing happens without a stencil buffer.
+#define VK8_OUTLINE_SELECTED 0x40u
+#define VK8_OUTLINE_HOVER    0x80u
+#define VK8_OUTLINE_ATTACK   0xC0u
+#define VK8_OUTLINE_MASK     0xC0u
+void        VK8_SetOutlines(unsigned marked);
+
 // --- drawing ----------------------------------------------------------------
 // The D3D8 layer resolves FVF codes, primitive types and handles into these
 // plain values.  Render-state and texture-stage values keep their D3D8
@@ -557,6 +573,7 @@ typedef struct VK8_ProgramApi {
     int         (*CopySceneColor)(VK8_Texture dst, const VK8_Rect* windowRect);
     int         (*GetSceneSize)(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height);
     VK8_Texture (*CreateRenderTargetFormat)(unsigned width, unsigned height, unsigned format);
+    void        (*SetOutlines)(unsigned marked);    // (R10.4)
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

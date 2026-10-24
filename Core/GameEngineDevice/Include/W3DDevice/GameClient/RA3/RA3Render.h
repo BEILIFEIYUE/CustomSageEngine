@@ -163,8 +163,10 @@ struct DrawOptions
 };
 /// draws the model with the pivots from pose(); opaque parts first unless `blendedOnly`;
 /// SHADOW_CASTERS: every shown part except muzzle flashes, with the effect's _CreateShadowMap
-/// technique (depth from the view into a shadow map; additive parts leave themselves out)
-enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3, SHADOW_CASTERS = 4 };
+/// technique (depth from the view into a shadow map; additive parts leave themselves out);
+/// (R10.4) OUTLINE_MARKS: the shown opaque parts again over themselves (drawn already this frame: depth test
+/// less or equal), writing nothing but the outline mark (setOutlineMark) into the stencil buffer
+enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3, SHADOW_CASTERS = 4, OUTLINE_MARKS = 8 };
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes,
           Pass pass = ALL_PARTS, const DrawOptions *options = nullptr);
 /// A set of lights as the shaders take them (Sas.AmbientLight[0], Sas.DirectionalLight[*]): linear
@@ -267,6 +269,15 @@ private:
 	EffectDraw(const EffectDraw &) = delete;
 	EffectDraw &operator=(const EffectDraw &) = delete;
 };
+
+/// (R10.4) Red Alert 3's selection outlines: a glow of their colour around what is selected (OUTLINE_SELECTED), under
+/// the mouse (OUTLINE_HOVER), under the mouse to be attacked (OUTLINE_ATTACK). The models to outline are drawn again with
+/// OUTLINE_MARKS between beginOutlines (the view's stencil cleared) and endOutlines (the kinds marked: the Vulkan
+/// backend draws the glow when the scene ends, VK8_SetOutlines); setOutlineMark: the kind of the next draws.
+enum OutlineMark { OUTLINE_NONE = 0, OUTLINE_SELECTED = 0x40, OUTLINE_HOVER = 0x80, OUTLINE_ATTACK = 0xC0 };
+void beginOutlines(const View &view);
+void setOutlineMark(unsigned mark);
+void endOutlines(unsigned marked);
 
 /// a 1 x 1 texture of one colour (0xAARRGGBB), made once
 unsigned long long solidTexture(uint32_t argb);

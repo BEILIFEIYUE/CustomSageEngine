@@ -293,6 +293,7 @@ float g_shroud[4] = {1, 1, 0, 0};
 Shadow g_shadow;                // setShadow
 bool g_shadowOn = false;
 std::set<VK8_Texture> g_depthTargets;   // render targets of floats (createRenderTarget, createFloatTarget)
+unsigned g_outlineMark = 0;              // (R10.4) OUTLINE_MARKS: the stencil mark written (setOutlineMark)
 bool g_intoDepthTarget = false;         // beginTarget with one of them: values stay as they are
 std::set<VK8_Texture> g_linearTargets;  // render targets that keep linear colours (createLinearTarget)
 bool g_intoLinearTarget = false;        // beginTarget with one of them: the effects' colours stay linear
@@ -1411,6 +1412,24 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		d.state.textureFactor = (a > 255 ? 255u : a) << 24 | 0xFFFFFFu;
 	}
 
+	// (R10.4) the outlines' marks: over the part's own pixels (as it was drawn: the same shaders, the same depth), the
+	// stencil only
+	if (g_outlineMark)
+	{
+		d.state.colorWriteMask = 0;
+		d.state.alphaBlendEnable = 0;
+		d.state.zEnable = 1;
+		d.state.zWriteEnable = 0;
+		d.state.zFunc = 4;            // D3DCMP_LESSEQUAL
+		d.state.stencilEnable = 1;
+		d.state.stencilFunc = 8;      // D3DCMP_ALWAYS
+		d.state.stencilFail = d.state.stencilZFail = 1;   // D3DSTENCILOP_KEEP
+		d.state.stencilPass = 3;      // D3DSTENCILOP_REPLACE
+		d.state.stencilRef = g_outlineMark;
+		d.state.stencilMask = 0xFF;
+		d.state.stencilWriteMask = VK8_OUTLINE_MASK;
+	}
+
 	// shaders
 	const unsigned vs = pick(pass.vs, regs), ps = pick(pass.ps, regs);
 	if (vs >= e.shaderCount || ps >= e.shaderCount)
@@ -2168,6 +2187,20 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 		return;
 	const std::vector<uint8_t> *hidden = options ? options->hiddenParts : nullptr;
 	const bool seeThrough = options && options->opacity < 0.999f;
+	if (pass & OUTLINE_MARKS)
+	{
+		// (R10.4) the opaque parts shown (as OPAQUE_PARTS draws them), not a see-through model
+		if (seeThrough || !g_outlineMark)
+			return;
+		for (size_t i = 0; i < m.impl->parts.size(); ++i)
+		{
+			const Part &p = m.impl->parts[i];
+			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
+			if (!isHidden && !p.blended && !p.flash)
+				drawPart(p, *p.technique, pivots, view, teamRGB, options);
+		}
+		return;
+	}
 	if (pass & SHADOW_CASTERS)
 	{
 		if (seeThrough)
@@ -2194,6 +2227,27 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 				drawPart(p, *p.technique, pivots, view, teamRGB, options);
 		}
 	}
+}
+
+void beginOutlines(const View &view)
+{
+	g_outlineMark = 0;
+	if (!ready())
+		return;
+	VK8_Rect rect = {(int)view.x, (int)view.y, view.width, view.height};
+	g_api->Clear(VK8_CLEAR_STENCIL, 0, 1.0f, 0, &rect, 1);
+}
+
+void setOutlineMark(unsigned mark)
+{
+	g_outlineMark = mark & VK8_OUTLINE_MASK;
+}
+
+void endOutlines(unsigned marked)
+{
+	g_outlineMark = 0;
+	if (ready() && marked && g_api->size >= sizeof(VK8_ProgramApi) && g_api->SetOutlines)
+		g_api->SetOutlines(marked & VK8_OUTLINE_MASK);
 }
 
 void clear(unsigned x, unsigned y, unsigned width, unsigned height, uint32_t argb)

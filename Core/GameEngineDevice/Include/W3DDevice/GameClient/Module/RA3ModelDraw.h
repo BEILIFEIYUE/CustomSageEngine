@@ -43,7 +43,8 @@
 // and particles in front of a model are drawn over it.  Before both, the models
 // that cast shadows draw their depth into the sun's shadow map
 // (renderShadowCasters, from RA3Shadows).  They are picked with their geometry
-// (pick).
+// (pick).  (R10.4) After the scene, what is selected or under the mouse is drawn
+// again into the stencil buffer for Red Alert 3's outlines (renderOutlines).
 //
 // The weapons' bones (R5.3): a state's WeaponLaunchBone is where the weapon's
 // projectiles start (getProjectileLaunchOffset, read by the logic: from the
@@ -113,9 +114,13 @@ public:
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
 
-	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4 };
+	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4, RENDER_OUTLINE = 8 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)
 	static void renderPass(CameraClass *camera, RenderPass pass);
+	/// (R10.4) Red Alert 3 mode: the outlines of the models in view this frame that are selected or under the mouse,
+	/// marked for the glow the Vulkan backend draws around them (RA3Render::beginOutlines); after the scene's opaque
+	/// parts are drawn, before endFrame (from W3DView::draw)
+	static void renderOutlines(CameraClass *camera);
 	/// the models in view this frame that cast shadows, into the shadow map: `view` is an
 	/// RA3Render::View from the sun (RA3Shadows, before the terrain and the models are drawn)
 	static void renderShadowCasters(const void *view);

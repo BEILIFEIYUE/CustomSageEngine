@@ -44,6 +44,19 @@ VkCompareOp CompareOp(unsigned d3dcmp)
     return (d3dcmp >= 1 && d3dcmp <= 8) ? (VkCompareOp)(d3dcmp - 1) : VK_COMPARE_OP_ALWAYS;
 }
 
+// D3DSTENCILOP_* (KEEP 1 .. DECR 8) -> VkStencilOp (KEEP 0 .. DECREMENT_AND_WRAP 7)
+VkStencilOp StencilOp(unsigned op)
+{
+    return (op >= 1 && op <= 8) ? (VkStencilOp)(op - 1) : VK_STENCIL_OP_KEEP;
+}
+
+// (R10.4) Program draws test and write the stencil only in the scene (the outlines' marks): render
+// targets have depth buffers of their own, which may have no stencil.
+bool UsesStencil(const VK8_RenderState& r)
+{
+    return r.stencilEnable && g.depthFormat != VK_FORMAT_D32_SFLOAT && InScenePass();
+}
+
 VkBlendFactor BlendFactor(unsigned b)
 {
     switch (b) {
@@ -127,6 +140,10 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
     h = Mix(h, 0x300000000ull | (uint64_t)(uint32_t)r.zBias);
     if (UsesBlendFactor(r))
         h = Mix(h, 0x400000000ull | r.textureFactor);
+    if (UsesStencil(r)) {
+        h = Mix(h, 0x500000000ull | r.stencilFunc | r.stencilFail << 4 | r.stencilZFail << 8 | r.stencilPass << 12);
+        h = Mix(h, 0x600000000ull | (r.stencilRef & 255u) | (r.stencilMask & 255u) << 8 | (r.stencilWriteMask & 255u) << 16);
+    }
     // the colour attachment's format (a render target may differ from the scene: an R32F shadow map)
     h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(InScenePass() && g.motionPass) << 8 |
                (uint64_t)(g.rtColor && g.rtColor->format != g.swapchainFormat) << 9 |
@@ -215,6 +232,18 @@ VkPipeline CreateProgramPipeline(const Program& p, const VK8_ProgramDraw& d)
     dss.depthWriteEnable = r.zWriteEnable ? VK_TRUE : VK_FALSE;
     dss.depthCompareOp   = r.zEnable ? CompareOp(r.zFunc) : VK_COMPARE_OP_ALWAYS;
     dss.maxDepthBounds   = 1.0f;
+    if (UsesStencil(r)) {
+        // (the reference and masks are part of the pipeline: few values, the outlines' marks)
+        dss.stencilTestEnable = VK_TRUE;
+        dss.front.failOp      = StencilOp(r.stencilFail);
+        dss.front.passOp      = StencilOp(r.stencilPass);
+        dss.front.depthFailOp = StencilOp(r.stencilZFail);
+        dss.front.compareOp   = CompareOp(r.stencilFunc);
+        dss.front.compareMask = r.stencilMask & 255u;
+        dss.front.writeMask   = r.stencilWriteMask & 255u;
+        dss.front.reference   = r.stencilRef & 255u;
+        dss.back = dss.front;
+    }
 
     VkPipelineColorBlendAttachmentState blend = {};
     blend.blendEnable = r.alphaBlendEnable ? VK_TRUE : VK_FALSE;
@@ -600,6 +629,7 @@ extern "C" const VK8_ProgramApi* VK8_GetProgramApi(void)
         api.CopySceneColor     = VK8_CopySceneColor;
         api.GetSceneSize       = VK8_GetSceneSize;
         api.CreateRenderTargetFormat = VK8_CreateRenderTargetFormat;
+        api.SetOutlines        = VK8_SetOutlines;
         api.size           = sizeof(api);
     }
     return &api;

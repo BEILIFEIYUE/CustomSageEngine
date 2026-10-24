@@ -966,6 +966,7 @@ void DestroySwapchainResources(void)
     }
     DestroyPostTargets();
     if (g.depthSampleView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.depthSampleView, nullptr); g.depthSampleView = VK_NULL_HANDLE; }
+    if (g.stencilSampleView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.stencilSampleView, nullptr); g.stencilSampleView = VK_NULL_HANDLE; }
     if (g.depthView != VK_NULL_HANDLE) { g_api.DestroyImageView(g.device, g.depthView, nullptr); g.depthView = VK_NULL_HANDLE; }
     if (g.depthImage != VK_NULL_HANDLE) { g_api.DestroyImage(g.device, g.depthImage, nullptr); g.depthImage = VK_NULL_HANDLE; }
     if (g.depthMemory != VK_NULL_HANDLE) { g_api.FreeMemory(g.device, g.depthMemory, nullptr); g.depthMemory = VK_NULL_HANDLE; }
@@ -1200,6 +1201,12 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
             vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
             if (g_api.CreateImageView(g.device, &vci, nullptr, &g.depthSampleView) != VK_SUCCESS) {
                 g.depthSampleView = VK_NULL_HANDLE;   // temporal AA stays off
+            }
+            // (R10.4) the stencil, read by the outlines' passes
+            vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+            if (g.depthFormat == VK_FORMAT_D32_SFLOAT ||
+                g_api.CreateImageView(g.device, &vci, nullptr, &g.stencilSampleView) != VK_SUCCESS) {
+                g.stencilSampleView = VK_NULL_HANDLE;   // no outlines
             }
         }
     }
@@ -1660,6 +1667,7 @@ bool vk8::BeginFrame(void)
 
     g.frameOpen     = true;
     g.frameInScene  = true;
+    g.outlineMarks  = 0;
     g.rtColor       = nullptr;
     g.rtDepth       = nullptr;
     g.frameImage    = imageIndex;
@@ -1691,6 +1699,9 @@ static void CompositeScene(void)
                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
     }
     g.passSamples = 1;
+
+    // (R10.4) Red Alert 3's selection outlines, onto the scene before its anti-aliasing.
+    if (g.outlineMarks) PostOutlines(cmd);
 
     // Post-processing (anti-aliasing) leaves its result readable and draws it
     // onto the swapchain image in the interface's rendering scope below.
@@ -2017,6 +2028,11 @@ extern "C" int VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, uns
     *width = (unsigned)((float)windowWidth * (float)e.width / (float)g.extent.width + 0.5f);
     *height = (unsigned)((float)windowHeight * (float)e.height / (float)g.extent.height + 0.5f);
     return 1;
+}
+
+extern "C" void VK8_SetOutlines(unsigned marked)
+{
+    if (g.ready && g.frameOpen && g.frameInScene) g.outlineMarks |= marked & VK8_OUTLINE_MASK;
 }
 
 extern "C" void VK8_EndScene(void)

@@ -4,7 +4,8 @@
 --
 -- the main menu (compare_menu), then a skirmish on map_mp_2_feasel1 as a player sets it up (40000 to start with, the
 -- local player Allies on the second start position, yellow; a medium Soviet computer on the first): the view as the
--- game starts (compare_start), the construction yard selected with a click of the real mouse (compare_selected).
+-- game starts (compare_start), the construction yard selected with a click of the real mouse, the mouse still over it
+-- (compare_hover: R10.4, its outline white), then moved away (compare_selected: the outline of what is selected).
 -- Then it quits. The log has "[ra3lua] compare: ..." lines.
 
 local ui = require("ui")
@@ -78,13 +79,18 @@ local function poll()
     end
   elseif shots == 1 and game.frame() >= started + 150 then
     shots = 2
-    game.snapshot("compare_selected")
+    game.snapshot("compare_hover")
     say("%d selected", #game.selection())
+    -- the mouse off the yard, onto the water
+    ui.input.win32("move", 300, 650)
+  elseif shots == 2 and game.frame() >= started + 180 then
+    shots = 3
+    game.snapshot("compare_selected")
     ui.after(1000, function()
       ui.quit()
     end)
   end
-  if shots < 2 then
+  if shots < 3 then
     ui.after(100, poll)
   end
 end
