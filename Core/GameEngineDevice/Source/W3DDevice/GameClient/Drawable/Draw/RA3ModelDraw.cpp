@@ -177,30 +177,91 @@ Int engineCondition(const char *ra3Name)
 	return ModelConditionFlags::getSingleBitFromName(ra3Name);
 }
 
+/// a flag set's names: its set bits named from the game's enumeration ("" for a bit it does not name); CC3 and KW write
+/// some as a string of names (a model condition or animation state's ConditionsYes, an animation state's Flags)
+std::vector<std::string> flagNames(const Sage::TokenObject &t, const char *field, const Sage::EnumName *names, unsigned words)
+{
+	std::vector<std::string> out;
+	const std::string s = t.isStructure() ? t.getString(field) : std::string();
+	if (!s.empty())
+	{
+		size_t i = 0;
+		while (i < s.size())
+		{
+			while (i < s.size() && isspace((unsigned char)s[i]))
+				++i;
+			size_t j = i;
+			while (j < s.size() && !isspace((unsigned char)s[j]))
+				++j;
+			if (j > i && upperCase(s.substr(i, j - i)) != "NONE")   // ("NONE": no flag)
+				out.push_back(upperCase(s.substr(i, j - i)));
+			i = j;
+		}
+		return out;
+	}
+	const std::vector<uint32_t> bits = t.getFlags(field, words);
+	for (size_t w = 0; w < bits.size(); ++w)
+		for (int b = 0; b < 32; ++b)
+			if (bits[w] >> b & 1)
+			{
+				const char *name = Sage::enumName(names, (int)(w * 32 + b));
+				out.push_back(name ? name : "");
+			}
+	return out;
+}
+
+/// a value of a Red Alert 3 enumeration by its name (-1: none); the draw module's enumerations are read as Red Alert 3's
+int ra3Value(const Sage::EnumName *table, const std::string &name)
+{
+	for (; table->name; ++table)
+		if (name == table->name)
+			return table->value;
+	return -1;
+}
+
+/// (0.6) a model condition the engine does not have: in the log once
+void logMissingCondition(const std::string &name)
+{
+	static std::set<std::string> logged;
+	if (logged.insert(name).second)
+		fprintf(stderr, "[ra3draw] model condition %s: the engine does not have it (its states are not drawn)\n",
+		        name.empty() ? "(a bit with no name)" : name.c_str());
+}
+
 Conditions readConditions(const Sage::TokenObject &t)
 {
 	Conditions c;
-	const std::vector<uint32_t> words = t.getFlags("ConditionsYes", Sage::ModelConditionWords);
-	for (size_t w = 0; w < words.size(); ++w)
-		for (int b = 0; b < 32; ++b)
-			if (words[w] >> b & 1)
-			{
-				const char *name = Sage::enumName(Sage::ModelConditionNames, (int)(w * 32 + b));
-				const Int bit = name ? engineCondition(name) : -1;
-				if (bit < 0)
-				{
-					c.reachable = false;
-					continue;
-				}
-				if (!strcmp(name, "STRUCTURE_UNPACKING"))
-					c.unpacking = true;
-				if (!c.yes.test(bit))
-				{
-					c.yes.set(bit);
-					++c.count;
-				}
-			}
+	for (const std::string &name : flagNames(t, "ConditionsYes", Sage::ModelConditionNames, Sage::ModelConditionWords))
+	{
+		const Int bit = name.empty() ? -1 : engineCondition(name.c_str());
+		if (bit < 0)
+		{
+			logMissingCondition(name);
+			c.reachable = false;
+			continue;
+		}
+		if (name == "STRUCTURE_UNPACKING")
+			c.unpacking = true;
+		if (!c.yes.test(bit))
+		{
+			c.yes.set(bit);
+			++c.count;
+		}
+	}
 	return c;
+}
+
+/// a structure field; CC3 and KW have a list of some (a model condition state's Model, Turret): the first
+Sage::TokenObject single(const Sage::TokenObject &t, const char *field)
+{
+	Sage::TokenObject o = t.object(field);
+	if (!o.valid() && t.isStructure())
+	{
+		const std::vector<Sage::TokenObject> l = t.list(field);
+		if (!l.empty())
+			o = l[0];
+	}
+	return o;
 }
 
 /// a name stored either as a string or as its hash ("#XXXXXXXX")
@@ -313,7 +374,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			m.cond = readConditions(st);
 			if (st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_TRANSITION)
 				m.cond.reachable = false;
-			const Sage::TokenObject model = st.object("Model");
+			const Sage::TokenObject model = single(st, "Model");
 			bool inherit = !model.valid();
 			if (model.valid())
 				if (const Sage::Asset *c = reference(model, "Name", "W3DContainer"))
@@ -321,7 +382,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.container = c->instanceId;
 					m.model = RA3Render::model(c->instanceId);
 				}
-			const Sage::TokenObject tu = st.object("Turret");
+			const Sage::TokenObject tu = single(st, "Turret");
 			if (tu.valid())
 			{
 				m.turret = nameOrHash(tu, "TurretNameKey");
@@ -370,14 +431,25 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			// a transition (played between two named states by the scripts) is not chosen by conditions
 			if (st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_TRANSITION)
 				a.cond.reachable = false;
-			const std::vector<uint32_t> flags = st.getFlags("Flags", Sage::AnimationStateFlagWords);
-			a.flags = flags.empty() ? 0 : flags[0];
+			for (const std::string &name : flagNames(st, "Flags", Sage::AnimationStateFlagNames, Sage::AnimationStateFlagWords))
+			{
+				const int bit = ra3Value(Sage::Enums::RedAlert3::AnimationStateFlagNames, name);
+				if (bit >= 0 && bit < 32)
+					a.flags |= 1u << bit;
+			}
 			for (const Sage::TokenObject &an : st.list("Animation"))
 			{
 				AnimEntry e;
 				if (const Sage::Asset *aa = reference(an, "AnimationName", "W3DAnimation"))
 					e.anim = RA3Render::animation(aa->instanceId);
 				e.mode = an.has("AnimationMode") ? an.getInt("AnimationMode", MODE_LOOP) : MODE_LOOP;
+				// (CC3, KW: the mode's name)
+				const std::string mode = an.isStructure() ? an.getString("AnimationMode") : std::string();
+				if (!mode.empty())
+				{
+					const int v = ra3Value(Sage::Enums::RedAlert3::AnimationModeNames, upperCase(mode));
+					e.mode = v >= 0 ? v : MODE_LOOP;
+				}
 				e.absoluteTime = an.getFloat("AnimationAbsoluteTime", 0);
 				e.speedMin = an.getFloat("AnimationSpeedFactorMin", 1);
 				e.speedMax = an.getFloat("AnimationSpeedFactorMax", 1);
@@ -406,18 +478,15 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				bool reachable = true;
 				for (int k = 0; k < 2; ++k)
 				{
-					const std::vector<uint32_t> words = snd.getFlags(k == 0 ? "RequiredMC" : "ExcludedMC", Sage::ModelConditionWords);
-					for (size_t w = 0; w < words.size(); ++w)
-						for (int b = 0; b < 32; ++b)
-							if (words[w] >> b & 1)
-							{
-								const char *name = Sage::enumName(Sage::ModelConditionNames, (int)(w * 32 + b));
-								const Int bit = name ? engineCondition(name) : -1;
-								if (bit < 0)
-									reachable = reachable && k == 1;
-								else
-									(k == 0 ? a.required : a.excluded).set(bit);
-							}
+					for (const std::string &name : flagNames(snd, k == 0 ? "RequiredMC" : "ExcludedMC", Sage::ModelConditionNames,
+					                                         Sage::ModelConditionWords))
+					{
+						const Int bit = name.empty() ? -1 : engineCondition(name.c_str());
+						if (bit < 0)
+							reachable = reachable && k == 1;
+						else
+							(k == 0 ? a.required : a.excluded).set(bit);
+					}
 				}
 				for (uint32_t off : snd.valueList("Frame"))
 					a.frames.push_back((int)snd.u32At(off));

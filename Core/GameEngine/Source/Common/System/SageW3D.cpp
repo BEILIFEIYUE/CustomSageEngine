@@ -21,6 +21,7 @@
 #include "Common/SageW3D.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace Sage
@@ -119,6 +120,39 @@ bool readMesh(const Asset &a, W3DMeshData &m, std::string &error)
 	}
 	m.vertices = a.data + vb;
 	m.declaration.assign(reinterpret_cast<const char *>(a.data + declPtr), strnlen(reinterpret_cast<const char *>(a.data + declPtr), declLen));
+	// (0.6) Command & Conquer 3 and Kane's Wrath store it as a binary Direct3D 9 D3DVERTEXELEMENT9 array (u16 stream,
+	// u16 offset, u8 type, u8 method, u8 usage, u8 usage index; it ends with stream 0xFF): written here as the text
+	// declaration Red Alert 3 has, read below the same way
+	const bool binary = declLen >= 8 && a.data[declPtr] == 0 && a.data[declPtr + 1] == 0;
+	if (binary)
+	{
+		static const char USAGES[16] = {'p', 'w', 'i', 'n', 0, 't', 'g', 'b', 0, 0, 'c', 0, 0, 0, 0, 0};
+		m.declaration.clear();
+		for (uint32_t o = 0; o + 8 <= declLen; o += 8)
+		{
+			const uint8_t *el = a.data + declPtr + o;
+			const unsigned stream = el[0] | el[1] << 8, offset = el[2] | el[3] << 8, type = el[4], usage = el[6], index = el[7];
+			if (stream == 0xFF)
+				break;
+			// D3DDECLTYPE: FLOAT1..4 0..3, D3DCOLOR 4, UBYTE4 5, UBYTE4N 8
+			const char *format = type <= 3 ? nullptr : type == 4 ? "4bgra" : type == 5 ? "4u8" : type == 8 ? "4u8n" : "";
+			char floats[8];
+			if (type <= 3)
+			{
+				snprintf(floats, sizeof(floats), "%uf32", type + 1);
+				format = floats;
+			}
+			if (stream != 0 || usage >= 16 || !USAGES[usage] || !*format)
+			{
+				error = std::string(a.name) + ": vertex element stream " + std::to_string(stream) + " type " + std::to_string(type) +
+				        " usage " + std::to_string(usage) + " is not read";
+				return false;
+			}
+			char item[32];
+			snprintf(item, sizeof(item), "%s%c%u:%02X:%s", m.declaration.empty() ? "" : " ", USAGES[usage], index, offset, format);
+			m.declaration += item;
+		}
+	}
 	for (uint32_t k = 0; k < palCount; ++k)
 	{
 		uint16_t v;
@@ -154,6 +188,8 @@ bool readMesh(const Asset &a, W3DMeshData &m, std::string &error)
 			e.kind = VertexElement::U8N;
 		else if (kind == "u8")
 			e.kind = VertexElement::U8;
+		else if (kind == "bgra")
+			e.kind = VertexElement::D3DCOLOR;
 		else
 		{
 			error = std::string(a.name) + ": unknown vertex format " + kind;
@@ -260,23 +296,27 @@ bool readHierarchy(const Asset &a, std::vector<W3DPivot> &out, std::string &erro
 	Reader r(a);
 	out.clear();
 	const uint32_t n = r.u32(4), p = r.u32(8);
-	if (!r.has(p, n * 100ull))
+	// a pivot: {name, parent, translation, rotation, fixup}; Command & Conquer 3 and Kane's Wrath name it by a string
+	// {length, pointer} (104 bytes; its pointer is relocated), the others by the name's hash (100 bytes)
+	const bool named = n && a.isPointerSlot(p + 4);
+	const uint32_t stride = named ? 104 : 100, at = named ? 8 : 4;
+	if (!r.has(p, (uint64_t)n * stride))
 	{
 		error = std::string(a.name) + ": pivots out of range";
 		return false;
 	}
 	for (uint32_t k = 0; k < n; ++k)
 	{
-		const uint32_t b = p + 100 * k;
+		const uint32_t b = p + stride * k;
 		W3DPivot v;
-		v.name = r.u32(b);
-		v.parent = (int)r.u32(b + 4);
+		v.name = named ? hash(r.str(b).c_str()) : r.u32(b);
+		v.parent = (int)r.u32(b + at);
 		for (int i = 0; i < 3; ++i)
-			v.translation[i] = r.f32(b + 8 + 4 * i);
+			v.translation[i] = r.f32(b + at + 4 + 4 * i);
 		for (int i = 0; i < 4; ++i)
-			v.rotation[i] = r.f32(b + 20 + 4 * i);
+			v.rotation[i] = r.f32(b + at + 16 + 4 * i);
 		for (int i = 0; i < 16; ++i)
-			v.fixup[i] = r.f32(b + 36 + 4 * i);
+			v.fixup[i] = r.f32(b + at + 32 + 4 * i);
 		out.push_back(v);
 	}
 	return r.ok;

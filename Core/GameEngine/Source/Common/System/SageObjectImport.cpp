@@ -2190,7 +2190,8 @@ std::string Importer::modelDraw(const TokenObject &t)
 		std::string model, turretBone, pitchBone;
 		for (const TokenObject &st : states)
 		{
-			if (!allZero(st.getFlags("ConditionsYes", ModelConditionWords)))
+			// (CC3, KW: the conditions are a string of names)
+			if (!allZero(st.getFlags("ConditionsYes", ModelConditionWords)) || !st.getString("ConditionsYes").empty())
 				continue;
 			const TokenObject m = st.object("Model");
 			if (m.valid())
@@ -6080,9 +6081,9 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 	const TokenObject t = a.data ? TokenObject::root(a) : TokenObject();
 	if (!t.isStructure())
 		return false;
-	auto words = [&](const char *field, unsigned count)
+	auto words = [&](const char *field, unsigned count, const EnumName *names)
 	{
-		return t.has(field) ? t.getFlags(field, count) : std::vector<uint32_t>();
+		return t.has(field) ? t.getFlags(field, count, names) : std::vector<uint32_t>();
 	};
 	out = AttributeModifierData();
 	out.category = t.getInt("Category");
@@ -6090,9 +6091,9 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 	out.removeWhenDisabled = t.getU32("RemoveWhenDisabledByTypes");
 	out.startFX = t.getRef("StartFX");
 	out.endFX = t.getRef("EndFX");
-	out.modelConditionsSet = words("ModelConditionsSet", ModelConditionWords);
-	out.modelConditionsClear = words("ModelConditionsClear", ModelConditionWords);
-	out.statusToSet = words("ObjectStatusToSet", ObjectStatusWords);
+	out.modelConditionsSet = words("ModelConditionsSet", ModelConditionWords, ModelConditionNames);
+	out.modelConditionsClear = words("ModelConditionsClear", ModelConditionWords, ModelConditionNames);
+	out.statusToSet = words("ObjectStatusToSet", ObjectStatusWords, ObjectStatusNames);
 	out.stackingLimit = t.getU32("StackingLimit");
 	out.armorSetType = t.getInt("ArmorSetType");
 	out.replaceInCategoryIfLongest = t.getBool("ReplaceInCategoryIfLongest");

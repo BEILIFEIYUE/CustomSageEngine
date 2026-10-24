@@ -609,6 +609,8 @@ int main(int argc, char **argv)
 		}
 		const size_t base = db.streamCount();
 		unsigned loaded = 0, clean = 0, none = 0;
+		// (0.6) SHADERS=1: the effects the maps' own meshes use (how many meshes, in how many maps)
+		std::map<std::string, std::pair<unsigned, unsigned>> mapShaders;
 		for (const std::string &folder : folders)
 		{
 			const size_t messages = db.messages().size();
@@ -636,9 +638,33 @@ int main(int argc, char **argv)
 				printf("    %s\n", un[i].c_str());
 			++loaded;
 			clean += un.empty();
+			if (getenv("SHADERS"))
+			{
+				std::set<std::string> here;
+				for (size_t i = base; i < db.streams().size(); ++i)
+					for (size_t k = 0; k < db.streams()[i]->getAssetCount(); ++k)
+					{
+						const Sage::Asset &a = db.streams()[i]->getAsset(k);
+						if (a.typeId != Sage::hash("W3DMesh"))
+							continue;
+						Sage::W3DMeshData m;
+						std::string err;
+						if (!Sage::readMesh(*db.find(a.typeId, a.instanceId), m, err))
+							continue;
+						std::string fx = m.shaderName;
+						for (char &c : fx)
+							c = (char)tolower((unsigned char)c);
+						++mapShaders[fx].first;
+						here.insert(fx);
+					}
+				for (const std::string &fx : here)
+					++mapShaders[fx].second;
+			}
 			db.unloadStreamsAfter(base);
 		}
 		printf("maps: %u with a stream (%u without unresolved references), %u without\n", loaded, clean, none);
+		for (const auto &fx : mapShaders)
+			printf("  map effect %-32s %6u meshes in %3u maps\n", fx.first.c_str(), fx.second.first, fx.second.second);
 		Sage::AssetDatabase::Stats after = db.stats();
 		printf("after unloading: %zu streams, %zu assets, %zu unresolved\n", after.streams, after.assets, after.unresolved);
 	}
@@ -925,6 +951,42 @@ int main(int argc, char **argv)
 			}
 			fclose(f);
 		}
+	}
+	if (getenv("MESHCHECK"))   // MESHCHECK=1 (0.6): every W3DMesh through readMesh; the failures, the vertex element kinds
+	{
+		std::map<std::string, unsigned> kinds, failures, effects;
+		unsigned ok = 0, failed = 0;
+		for (const Sage::Asset *a : db.all(Sage::hash("W3DMesh")))
+		{
+			Sage::W3DMeshData m;
+			std::string err;
+			if (!Sage::readMesh(*db.find(a->typeId, a->instanceId), m, err))
+			{
+				++failed;
+				if (failures.size() < 20)
+					++failures[err];
+				continue;
+			}
+			++ok;
+			std::string fx = m.shaderName;
+			for (char &c : fx)
+				c = (char)tolower((unsigned char)c);
+			++effects[fx];
+			std::string d;
+			for (const Sage::VertexElement &e : m.elements)
+			{
+				static const char *const K[] = {"f32", "u8n", "u8", "bgra"};
+				d = std::string(1, e.usage) + std::to_string(e.count) + K[e.kind];
+				++kinds[d];
+			}
+		}
+		printf("MESHCHECK: %u meshes read, %u not\n", ok, failed);
+		for (const auto &f : failures)
+			printf("  not read: %s\n", f.first.c_str());
+		for (const auto &k : kinds)
+			printf("  element %s: %u\n", k.first.c_str(), k.second);
+		for (const auto &k : effects)
+			printf("  effect %s: %u\n", k.first.c_str(), k.second);
 	}
 	if (const char *model = getenv("MODEL"))
 	{

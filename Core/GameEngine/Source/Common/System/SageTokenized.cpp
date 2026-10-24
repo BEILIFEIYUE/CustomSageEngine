@@ -19,7 +19,9 @@
 // SageTokenized.cpp -- see SageTokenized.h.
 
 #include "Common/SageTokenized.h"
+#include "Common/SageEnums.h"
 
+#include <cctype>
 #include <cstring>
 
 namespace Sage
@@ -33,6 +35,15 @@ uint32_t countHash()
 {
 	static const uint32_t h = hash("Count");
 	return h;
+}
+
+/// the first n characters equal, ignoring case
+bool sameIgnoringCase(const char *a, const char *b, size_t n)
+{
+	for (size_t i = 0; i < n; ++i)
+		if (toupper((unsigned char)a[i]) != toupper((unsigned char)b[i]))
+			return false;
+	return true;
 }
 } // namespace
 
@@ -225,6 +236,8 @@ bool TokenObject::getBool(const char *field, bool fallback) const
 
 std::string TokenObject::getString(const char *field) const
 {
+	if (m_view.valid())
+		return m_view.string(field);
 	const uint32_t o = offset(field);
 	if (!o || !inside(o, 8))
 		return std::string();
@@ -274,11 +287,45 @@ bool TokenObject::flagNamed(const char *field, const char *flag) const
 
 std::vector<uint32_t> TokenObject::getFlags(const char *field, unsigned words) const
 {
+	if (m_view.valid())
+	{
+		// (a structure: the words its flag set has; a field of another kind has none)
+		std::vector<uint32_t> w = m_view.flagWords(field);
+		w.resize(words, 0);
+		return w;
+	}
 	std::vector<uint32_t> out(words, 0);
 	const uint32_t o = offset(field);
 	if (o && inside(o, words * 4))
 		for (unsigned w = 0; w < words; ++w)
 			out[w] = m_asset->u32(o + 4 * w);
+	return out;
+}
+
+std::vector<uint32_t> TokenObject::getFlags(const char *field, unsigned words, const EnumName *names) const
+{
+	const XmlField *f = m_view.valid() && names ? m_view.field(field) : nullptr;
+	if (!f || f->value != XV_STRING)
+		return getFlags(field, words);
+	std::vector<uint32_t> out(words, 0);
+	const std::string s = m_view.string(field);
+	for (size_t i = 0; i < s.size();)
+	{
+		while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n'))
+			++i;
+		size_t j = i;
+		while (j < s.size() && !(s[j] == ' ' || s[j] == '\t' || s[j] == '\r' || s[j] == '\n'))
+			++j;
+		if (j > i)
+			for (const EnumName *e = names; e->name; ++e)
+				if (strlen(e->name) == j - i && sameIgnoringCase(e->name, s.data() + i, j - i))
+				{
+					if (e->value >= 0 && (unsigned)e->value < words * 32)
+						out[e->value / 32] |= 1u << (e->value % 32);
+					break;
+				}
+		i = j;
+	}
 	return out;
 }
 

@@ -497,7 +497,8 @@ int VK8_WantsMotion(void);
 // Clip space is D3D's: the vertex shader must flip Y (DXC -fvk-invert-y).
 typedef unsigned long long VK8_Program;
 
-#define VK8_MAX_PROGRAM_SAMPLERS   16
+// (0.6: 32; CC4's object effects have up to 19)
+#define VK8_MAX_PROGRAM_SAMPLERS   32
 #define VK8_MAX_PROGRAM_ATTRIBUTES 16
 #define VK8_MAX_PROGRAM_CONSTANTS  8
 
@@ -510,7 +511,8 @@ typedef enum VK8_SamplerKind {
 typedef enum VK8_AttributeFormat {
     VK8_ATTR_FLOAT1 = 1, VK8_ATTR_FLOAT2 = 2, VK8_ATTR_FLOAT3 = 3, VK8_ATTR_FLOAT4 = 4,
     VK8_ATTR_UBYTE4N = 5,       // 4 bytes, 0..255 -> 0..1 (in memory order)
-    VK8_ATTR_UBYTE4  = 6        // 4 bytes, 0..255 as floats (GFXDECLTYPE_UBYTE4)
+    VK8_ATTR_UBYTE4  = 6,       // 4 bytes, 0..255 as floats (GFXDECLTYPE_UBYTE4)
+    VK8_ATTR_D3DCOLOR = 7       // 4 bytes B, G, R, A in memory -> R, G, B, A 0..1 (D3DDECLTYPE_D3DCOLOR)
 } VK8_AttributeFormat;
 
 typedef struct VK8_ProgramAttribute {

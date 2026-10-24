@@ -116,6 +116,7 @@ VkFormat AttributeFormat(unsigned f)
         case VK8_ATTR_FLOAT4:  return VK_FORMAT_R32G32B32A32_SFLOAT;
         case VK8_ATTR_UBYTE4N: return VK_FORMAT_R8G8B8A8_UNORM;
         case VK8_ATTR_UBYTE4:  return VK_FORMAT_R8G8B8A8_USCALED;
+        case VK8_ATTR_D3DCOLOR: return VK_FORMAT_B8G8R8A8_UNORM;   // (vertex fetch support is required by Vulkan)
         default:               return VK_FORMAT_UNDEFINED;
     }
 }
@@ -350,7 +351,11 @@ void DestroyProgramNow(Program* p)
 VK8_Program CreateProgramImpl(const void* vsCode, size_t vsBytes, const void* fsCode, size_t fsBytes,
                               unsigned samplerCount, const unsigned* kinds)
 {
-    if (!g.ready || !vsCode || !fsCode || (vsBytes & 3) || (fsBytes & 3) || samplerCount > VK8_MAX_PROGRAM_SAMPLERS) return 0;
+    if (!g.ready || !vsCode || !fsCode || (vsBytes & 3) || (fsBytes & 3)) return 0;
+    if (samplerCount > VK8_MAX_PROGRAM_SAMPLERS) {
+        SetError("%u samplers (at most %u)", samplerCount, (unsigned)VK8_MAX_PROGRAM_SAMPLERS);
+        return 0;
+    }
     Program* p = new Program();
     p->samplerCount = samplerCount;
     for (unsigned i = 0; i < samplerCount; ++i) p->samplerKinds[i] = kinds ? kinds[i] : VK8_SAMPLER_2D;

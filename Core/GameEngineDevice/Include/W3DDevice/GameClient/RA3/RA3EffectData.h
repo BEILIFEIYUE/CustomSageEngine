@@ -138,4 +138,14 @@ struct Effect
 extern const Effect *const effects[];
 extern const unsigned effectCount;
 
+// (0.6) the other games' effects, each its own file of the same structures (Sage<Game>EffectData.cpp, pack_effects.py
+// --table): Command & Conquer 3's, Kane's Wrath's and Tiberian Twilight's .fx of the same name differ from Red Alert
+// 3's. Uprising draws with Red Alert 3's.
+extern const Effect *const effectsCC3[];
+extern const unsigned effectCountCC3;
+extern const Effect *const effectsKW[];
+extern const unsigned effectCountKW;
+extern const Effect *const effectsCC4[];
+extern const unsigned effectCountCC4;
+
 } // namespace RA3FX

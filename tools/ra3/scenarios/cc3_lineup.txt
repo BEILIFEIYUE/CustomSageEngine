@@ -1,0 +1,26 @@
+# Command & Conquer 3 (0.6): rows of GDI, Nod and Scrin units for screenshots, all the local player's (they do not fight). Map: -cncgame <CC3>
+# -ra3skirmish map_mp_2_bass1, with a window (VK8_DUMP_FRAMES; RA3_CAMERA=50,330): the camera is on them, the map revealed.
+0: anchor at 1760 2250
+0: reveal
+0: spawn a1 me GDIPredator near start -240 -60 facing 270
+0: spawn a2 me GDIMammoth near start -160 -60 facing 270
+0: spawn a3 me GDIPitbull near start -80 -60 facing 270
+0: spawn a4 me GDIJuggernaught near start 0 -60 facing 270
+0: spawn a5 me GDIAPC near start 80 -60 facing 270
+0: spawn a6 me GDIOrca near start 160 -60 facing 270
+0: spawn a7 me GDIHarvester near start 240 -60 facing 270
+0: spawn b1 me NODRaiderTank near start -240 60 facing 90
+0: spawn b2 me NODFlameTank near start -160 60 facing 90
+0: spawn b3 me NODStealthTank near start -80 60 facing 90
+0: spawn b4 me NODAvatar near start 0 60 facing 90
+0: spawn b5 me NODAttackBike near start 80 60 facing 90
+0: spawn b6 me NODScorpionBuggy near start 160 60 facing 90
+0: spawn b7 me NODHarvester near start 240 60 facing 90
+0: spawn c1 me AlienAnnihilatorTripod near start -200 180 facing 90
+0: spawn c2 me AlienDevourerTank near start -80 180 facing 90
+0: spawn c3 me AlienSeekerTank near start 0 180 facing 90
+0: spawn c4 me AlienGunWalker near start 80 180 facing 90
+0: spawn c5 me AlienHarvester near start 200 180 facing 90
+1: camera at 1760 2330
+every 60: camera at 1760 2330
+600: quit

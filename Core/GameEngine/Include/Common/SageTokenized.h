@@ -58,6 +58,8 @@
 namespace Sage
 {
 
+struct EnumName;
+
 class TokenObject
 {
 public:
@@ -106,6 +108,9 @@ public:
 	bool flagNamed(const char *field, const char *flag) const;
 	/// flag words (bit n of the enumeration = bit n%32 of word n/32)
 	std::vector<uint32_t> getFlags(const char *field, unsigned words) const;
+	/// the same; a structure whose flag set is a string of names (CC3, KW: ConditionsYes, ModelConditionsSet...): the
+	/// bits of those names in `names` (Common/SageEnums.h; a name not in it is left out)
+	std::vector<uint32_t> getFlags(const char *field, unsigned words, const EnumName *names) const;
 
 	/// a complex value: its table
 	TokenObject object(const char *field) const;

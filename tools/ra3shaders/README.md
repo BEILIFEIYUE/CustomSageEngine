@@ -96,6 +96,35 @@ python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default Terr
 - **用 `NORMAL` / `TANGENT` / `BINORMAL` 传阶段间变量**（CC4 地形的深度法线 pass）：location 20–23 / 24–25 / 26–27，排在 TEXCOORD 0–15、COLOR 16–17、FOG 18 之后；
 - CC3 的 `WaterShader.FX` 扩展名是大写，脚本要一起列出。
 
-"编译通过"只说明能生成 SPIR-V。这些游戏的 Effect 还没打包进引擎，也没有接上引擎绑定的参数（灯光、阵营色、环境贴图等，各游戏的 `SasBindAddress` 不完全相同），画面要等各游戏接入时再对照。
+"编译通过"只说明能生成 SPIR-V。
+
+### 打包进引擎（多游戏接入 0.6）
+
+CC3、凯恩之怒、CC4 各打包一份：`Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/Sage{CC3,KW,CC4}EffectData.cpp`，表名是 `effectsCC3` / `effectCountCC3` 这样。网格的 Effect 由 `RA3Render` 按当前游戏取（起义时刻用红警 3 的）；引擎自己画的地形、水面、粒子、光束（`EffectDraw`）在每个游戏里都用红警 3 的 Effect，它们设的是红警 3 的参数。
+
+- 收哪些 Effect：这个游戏的网格用到的全部 Effect，CC3 24 个、凯恩之怒 25 个、CC4 31 个。清单用 `stream_test` 的 `MESHCHECK=1` 列（每个 Effect 有几个网格）；CC3 / 凯恩之怒要加上 `ALSO=data\static_l.manifest,data\worldbuilder.manifest`，地图物体（`NormalMapped`、`Tree` 这类）的网格在 worldbuilder 流里。CC4 地图自带的网格（`CNC4_Tree`、`CNC4_Terrain_Object`、`ObjectsTerrain`）是截图时日志里 "is not converted" 查出来的。
+- 收哪些 technique：网格写明的（`MuzzleFlash` 的 `Additive_M`、`Tiberium` 的 `Default_U`），加上 `Default` 和 `_CreateShadowMap`。网格写的低画质 `_Default_L` 这类按 `Default` 画。
+- CC4 物体的 Effect 有 17–19 个贴图采样器，程序的上限（`vk8_core.h` 的 `VK8_MAX_PROGRAM_SAMPLERS`）因此从 16 改为 32。
+
+```
+python tools/ra3shaders/pack_effects.py <CC3 的转换输出> --table CC3 --game "the Command & Conquer 3" \
+    --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageCC3EffectData.cpp \
+    AlienShield:Default_M BasicW3D:Default,_CreateShadowMap DefaultW3D:Default,_CreateShadowMap DefaultW3DNoFogNoCloud:Default DistortingObject:Default_M Infantry:Default,_CreateShadowMap MuzzleFlash:Additive_M,Multiply_M NormalMapped:Default,Default_U,_CreateShadowMap NormalMapped_spec:Default Normal_env2:Default ObjectsAlien:Default,_CreateShadowMap ObjectsAlienBuildup:Default,_CreateShadowMap ObjectsAlienIonHull:Default,_CreateShadowMap ObjectsGDI:Default,_CreateShadowMap ObjectsGeneric:Default,_CreateShadowMap ObjectsGenericEnvMap:Default,_CreateShadowMap ObjectsNOD:Default,_CreateShadowMap PhaseMask:Default Phong:Default ShieldDistortion:Default_M Simple:Default Tiberium:Default_U,_CreateShadowMap Tree:Default,_CreateShadowMap WaterShader:Default
+python tools/ra3shaders/pack_effects.py <凯恩之怒的转换输出> --table KW --game "the Kane's Wrath" \
+    --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageKWEffectData.cpp \
+    AlienShield:Default_M BasicW3D:Default,_CreateShadowMap DefaultW3D:Default,_CreateShadowMap DefaultW3DNoFogNoCloud:Default DistortingObject:Default_M FXGlobe:Default Infantry:Default,_CreateShadowMap MuzzleFlash:Additive_M,Multiply_M,MultiplyAlpha_M NormalMapped:Default,Default_U,_CreateShadowMap NormalMapped_spec:Default ObjectsAlien:Default,_CreateShadowMap ObjectsAlienBuildup:Default,_CreateShadowMap ObjectsAlienIonHull:Default,_CreateShadowMap ObjectsGDI:Default,_CreateShadowMap ObjectsGDI2:Default,_CreateShadowMap ObjectsGeneric:Default,_CreateShadowMap ObjectsGenericEnvMap:Default,_CreateShadowMap ObjectsNOD:Default,_CreateShadowMap PhaseMask:Default Phong:Default ShieldDistortion:Default_M Simple:Default Tiberium:Default_U,_CreateShadowMap Tree:Default,_CreateShadowMap WaterShader:Default
+python tools/ra3shaders/pack_effects.py <CC4 的转换输出> --table CC4 --game "the Tiberian Twilight" \
+    --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageCC4EffectData.cpp \
+    BasicW3D:Default,_CreateShadowMap CNC4_Burrowing:Default,_CreateShadowMap CNC4_Debris_Fadeoff:Default CNC4_DeployZone:SpawnZoneEffect CNC4_Object:Default,_CreateShadowMap CNC4_Object_GDI:Default,_CreateShadowMap CNC4_Object_GDI_Infantry:Default,_CreateShadowMap CNC4_Object_GDI_MirrorPlating:Default,_CreateShadowMap CNC4_Object_GDI_ProceduralDamage:Default,_CreateShadowMap CNC4_Object_NOD:Default,_CreateShadowMap CNC4_Object_NOD_Infantry:Default,_CreateShadowMap CNC4_Object_NOD_ProceduralDamage:Default,_CreateShadowMap CNC4_Object_ProceduralDamage:Default,_CreateShadowMap CNC4_Object_Tread_GDI:Default,_CreateShadowMap CNC4_Object_Tread_NOD:Default,_CreateShadowMap CNC4_Terrain_Object:Default,_CreateShadowMap CNC4_Tree:Default,_CreateShadowMap CNC4_UpgradeCrate:Default,_CreateShadowMap CNC4_VFX:Default,_CreateShadowMap DefaultW3D:Default,_CreateShadowMap Defaultw3dNoFogNoCloud:Default DistortingObject:Default_M FXLightning:Default FXProtonCollider:Default infantryhuman:Default,_CreateShadowMap MuzzleFlash:Additive ObjectsAllied:Default,_CreateShadowMap ObjectsGeneric:Default,_CreateShadowMap ObjectsHuman:Default,_CreateShadowMap ObjectsTerrain:Default,_CreateShadowMap Ocean:Default
+```
+
+引擎绑定的参数，和红警 3 不同的（`RA3Render.cpp`）：
+
+| 游戏 | 参数 |
+|---|---|
+| CC3、凯恩之怒 | `Sas.NumShadows`、`Sas.Shadow[0]`（整个 `ShadowSetup` 结构）、语义为 `Ambient` 的环境光、`WW3D.NumRecolorColors`、`Terrain.Shroud.ObjectShroudStatus`（有迷雾贴图时为 2，由着色器逐像素查）、`WW3D.AlienPulseFactor`（`4 (sin(2 Time) + 1.5)`，它们自己预览用的公式）；有骨骼权重的网格每个顶点两根骨骼 |
+| CC4 | `Sas.AmbientLight`、`Sas.DirectionalLight_<n>_Color` / `_Direction`、`WW3D.RecolorSecondaryColor[0]`（先和阵营色相同） |
+
+其余用各 Effect 的默认值：雾 `WW3D.Fog` 关闭；CC4 的部署区、闪烁、隐形、软阴影参数等。
 
 **回归检查**：改转换器之前，先用旧转换器转换红警 3 的全部 `.fx`（加 `opencnc/` 的），对所有输出文件算 md5；改完后再转换一遍逐个比较。必须用同一个 DXC：Linux 版和 Windows 版 DXC 1.8.2403 生成的 SPIR-V 内容相同，但有 220 个着色器的变量声明顺序不同。

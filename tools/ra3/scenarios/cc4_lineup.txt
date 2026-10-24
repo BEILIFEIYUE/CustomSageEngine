@@ -1,0 +1,21 @@
+# Tiberian Twilight (0.6): rows of GDI and Nod units for screenshots, all the local player's (they do not fight). Map:
+# -cncgame <CC4> -ra3skirmish map_mp_10_arctic_feasel_2, with a window (VK8_DUMP_FRAMES; RA3_CAMERA=50,330): the camera is on them, the map revealed.
+0: anchor at 3500 3000
+0: reveal
+0: spawn a1 me GDIVehicleA near start -240 -60 facing 270
+0: spawn a2 me GDIVehicleD near start -160 -60 facing 270
+0: spawn a3 me GDIVehicleG near start -80 -60 facing 270
+0: spawn a4 me GDIVehicleH near start 0 -60 facing 270
+0: spawn a5 me GDIVehicleL near start 80 -60 facing 270
+0: spawn a6 me GDIInfantryJ near start 160 -60 facing 270
+0: spawn a7 me GDIAircraftA near start 240 -60 facing 270
+0: spawn b1 me NODVehicleA near start -240 60 facing 90
+0: spawn b2 me NODVehicleB near start -160 60 facing 90
+0: spawn b3 me NODVehicleC near start -80 60 facing 90
+0: spawn b4 me NODVehicleE near start 0 60 facing 90
+0: spawn b5 me NODVehicleF near start 80 60 facing 90
+0: spawn b6 me NODInfantryB near start 160 60 facing 90
+0: spawn b7 me NODAircraftC near start 240 60 facing 90
+1: camera at 3500 3020
+every 60: camera at 3500 3020
+600: quit

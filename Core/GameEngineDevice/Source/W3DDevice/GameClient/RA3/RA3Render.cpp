@@ -26,6 +26,7 @@
 
 #include "Common/Debug.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/SageW3D.h"
 
 #include "gfxprogram.h"
@@ -311,14 +312,33 @@ void say(const char *fmt, ...)
 }
 
 // --- effects ---------------------------------------------------------------------------
-const RA3FX::Effect *findEffect(const std::string &shaderName)
+/// (0.6) whether the data is another game's than Red Alert 3 (and Uprising): its own effects, its meshes' techniques,
+/// the parameters its effects name differently
+bool otherGame()
+{
+	return Sage::currentGame() != Sage::Game::RedAlert3 && Sage::currentGame() != Sage::Game::Uprising;
+}
+
+/// an effect by name; a mesh's (`mesh`): the current game's (0.6, RA3EffectData.h), the engine's own drawing (terrain,
+/// water, particles, beams: EffectDraw): Red Alert 3's, whose parameters it sets, in every game
+const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false)
 {
 	std::string n = shaderName;
 	if (n.size() > 3 && _stricmp(n.c_str() + n.size() - 3, ".fx") == 0)
 		n.resize(n.size() - 3);
-	for (unsigned i = 0; i < RA3FX::effectCount; ++i)
-		if (_stricmp(RA3FX::effects[i]->name, n.c_str()) == 0)
-			return RA3FX::effects[i];
+	const RA3FX::Effect *const *table = RA3FX::effects;
+	unsigned count = RA3FX::effectCount;
+	if (mesh)
+		switch (Sage::currentGame())
+		{
+		case Sage::Game::TiberiumWars: table = RA3FX::effectsCC3; count = RA3FX::effectCountCC3; break;
+		case Sage::Game::KanesWrath: table = RA3FX::effectsKW; count = RA3FX::effectCountKW; break;
+		case Sage::Game::TiberianTwilight: table = RA3FX::effectsCC4; count = RA3FX::effectCountCC4; break;
+		default: break;
+		}
+	for (unsigned i = 0; i < count; ++i)
+		if (_stricmp(table[i]->name, n.c_str()) == 0)
+			return table[i];
 	return nullptr;
 }
 
@@ -1034,7 +1054,8 @@ VK8_Program program(const RA3FX::Effect &e, unsigned vs, unsigned ps)
 		return it->second;
 	unsigned kinds[VK8_MAX_PROGRAM_SAMPLERS] = {};
 	for (unsigned i = 0; i < e.samplerCount && i < VK8_MAX_PROGRAM_SAMPLERS; ++i)
-		kinds[e.samplers[i].binding - 1] = e.samplers[i].kind;
+		if (e.samplers[i].binding >= 1 && e.samplers[i].binding <= VK8_MAX_PROGRAM_SAMPLERS)
+			kinds[e.samplers[i].binding - 1] = e.samplers[i].kind;
 	const RA3FX::Shader &v = e.shaders[vs], &p = e.shaders[ps];
 	VK8_Program prog = g_api->CreateProgram(v.code, v.words * 4, p.code, p.words * 4, e.samplerCount, kinds);
 	if (!prog)
@@ -1132,12 +1153,18 @@ Model *loadModel(const Sage::Asset &c)
 		             (id.find("WEAPON") != std::string::npos && id.find("FX") != std::string::npos);
 		const Sage::ShaderConstant *blendMode = part.mesh.constant("BlendMode");
 		part.blended = blendMode && blendMode->kind == Sage::ShaderConstant::INT && blendMode->intValue != 0;
-		part.effect = findEffect(part.mesh.shaderName);
+		part.effect = findEffect(part.mesh.shaderName, true);
 		if (!part.effect)
 		{
 			say("%s: effect %s is not converted, skipped", s.object->name, part.mesh.shaderName.c_str());
 			continue;
 		}
+		// (0.6) the other games' meshes name their technique (MuzzleFlash's Additive_M); the lower qualities they may
+		// name (_Default_L) are drawn with Default, as all of Red Alert 3's are
+		if (otherGame() && !part.mesh.techniqueName.empty() && part.mesh.techniqueName[0] != '_')
+			for (unsigned t = 0; t < part.effect->techniqueCount && !part.technique; ++t)
+				if (_stricmp(part.effect->techniques[t].name, part.mesh.techniqueName.c_str()) == 0)
+					part.technique = &part.effect->techniques[t];
 		for (unsigned t = 0; t < part.effect->techniqueCount && !part.technique; ++t)
 			if (_stricmp(part.effect->techniques[t].name, "Default") == 0)
 				part.technique = &part.effect->techniques[t];
@@ -1224,13 +1251,39 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 		const float texel = 1.0f / (float)g_shadow.size;
 		const float step[4] = {0, 0, texel, texel};
 		regs.set(findParam(e, nullptr, "Sas.Shadow[0].Zero_Zero_OneOverMapSize_OneOverMapSize", nullptr), step, 4);
+		// (0.6) Command & Conquer 3 / Kane's Wrath: the ShadowSetup struct as a whole (WorldToShadow, then the texel
+		// step), NumShadows
+		if (const RA3FX::Param *setup = findParam(e, nullptr, "Sas.Shadow[0]", nullptr))
+		{
+			regs.setMatrix(setup, g_shadow.worldToShadow, 4);
+			if (setup->regs > 4)
+				if (float *r = regs.at(setup->reg + 4))
+					memcpy(r, step, 16);
+		}
 	}
+	regs.setScalar(findParam(e, nullptr, "Sas.NumShadows", nullptr), g_shadowOn ? 1.0f : 0.0f);
 	regs.setScalar(findParam(e, nullptr, "Sas.NumPointLights", nullptr), 0);
 	const Environment &env = g_environment;
 	const Lights &lights = terrainLights ? env.terrain : env.objects;
 	if (lights.count)
 	{
 		regs.set(findParam(e, nullptr, "Sas.AmbientLight[0].Color", nullptr), lights.ambient, 3);
+		// (0.6) Command & Conquer 3 / Kane's Wrath: AmbientLightColor : Ambient (by its semantic); Tiberian Twilight: the
+		// lights one by one (Sas.AmbientLight, Sas.DirectionalLight_<n>_Color / _Direction)
+		regs.set(findParam(e, nullptr, nullptr, "Ambient"), lights.ambient, 3);
+		regs.set(findParam(e, nullptr, "Sas.AmbientLight", nullptr), lights.ambient, 3);
+		for (unsigned i = 0; i < 3; ++i)
+		{
+			const bool on = i < lights.count;
+			char name[48];
+			snprintf(name, sizeof(name), "Sas.DirectionalLight_%u_Color", i);
+			const float color[4] = {on ? lights.color[i][0] : 0.0f, on ? lights.color[i][1] : 0.0f, on ? lights.color[i][2] : 0.0f, 1.0f};
+			regs.set(findParam(e, nullptr, name, nullptr), color, 4);
+			snprintf(name, sizeof(name), "Sas.DirectionalLight_%u_Direction", i);
+			const float direction[4] = {on ? lights.direction[i][0] : 0.0f, on ? lights.direction[i][1] : 0.0f,
+			                            on ? lights.direction[i][2] : 1.0f, 0.0f};
+			regs.set(findParam(e, nullptr, name, nullptr), direction, 4);
+		}
 		if (const RA3FX::Param *dl = findParam(e, nullptr, "Sas.DirectionalLight[*]", nullptr))
 		{
 			// SasDirectionalLight { float3 Color; float3 Direction; }: a register each
@@ -1249,6 +1302,11 @@ bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view,
 	}
 	if (g_shroudTexture)
 		regs.set(findParam(e, nullptr, "Terrain.Shroud", nullptr), g_shroud, 4);
+	// (0.6) Command & Conquer 3 / Kane's Wrath: whether an object is under the shroud is the shader's to look up per
+	// pixel (OBJECTSHROUD_PARTIAL_CLEAR 2: the shroud texture; OBJECTSHROUD_CLEAR 1 without one); the Scrin's pulse
+	// (their effects' own preview formula: 4 (sin(2 Time) + 1.5))
+	regs.setScalar(findParam(e, nullptr, "Terrain.Shroud.ObjectShroudStatus", nullptr), g_shroudTexture ? 2.0f : 1.0f);
+	regs.setScalar(findParam(e, nullptr, "WW3D.AlienPulseFactor", nullptr), 4.0f * (sinf(view.time * 2.0f) + 1.5f));
 	const bool cloudOn = env.cloudTexture && lights.count && lights.direction[0][2] > 0.05f;
 	if (cloudOn)
 		if (const RA3FX::Param *cloud = findParam(e, nullptr, "Terrain.Cloud", nullptr))
@@ -1326,13 +1384,17 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	Registers regs;
 	regs.reset(e);
-	regs.setScalar(findParam(e, nullptr, "Sas.Skeleton.NumJointsPerVertex", nullptr), skinned ? 1.0f : 0.0f);
+	// (0.6: the other games' meshes with bone weights have two bones a vertex)
+	regs.setScalar(findParam(e, nullptr, "Sas.Skeleton.NumJointsPerVertex", nullptr),
+	               !skinned ? 0.0f : otherGame() && part.mesh.element('w') ? 2.0f : 1.0f);
 	const bool cloudOn = applyEnvironment(regs, e, view, false);
 
 	// team colour
 	const float team[3] = {((teamRGB >> 16) & 255) / 255.0f, ((teamRGB >> 8) & 255) / 255.0f, (teamRGB & 255) / 255.0f};
 	regs.set(findParam(e, nullptr, "WW3D.RecolorColor[0]", nullptr), team, 3);
 	regs.setScalar(findParam(e, nullptr, "WW3D.HasRecolorColors", nullptr), 1);
+	regs.setScalar(findParam(e, nullptr, "WW3D.NumRecolorColors", nullptr), 1);   // (0.6: Command & Conquer 3's)
+	regs.set(findParam(e, nullptr, "WW3D.RecolorSecondaryColor[0]", nullptr), team, 3);   // (Tiberian Twilight's: the same)
 	// (R7.8) tinted (the effects' own TintColor; their OpacityOverride is left alone: some of their shaders mix the
 	// damaged texture in by it)
 	const bool seeThrough = options && options->opacity < 0.999f;
@@ -1451,7 +1513,8 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 			a.location = v.inputs[i].location;
 			a.offset = el->offset;
 			a.format = el->kind == Sage::VertexElement::F32 ? el->count
-			         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N : VK8_ATTR_UBYTE4;
+			         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N
+			         : el->kind == Sage::VertexElement::D3DCOLOR ? VK8_ATTR_D3DCOLOR : VK8_ATTR_UBYTE4;
 		}
 		else if (d.constantCount < VK8_MAX_PROGRAM_CONSTANTS)
 		{

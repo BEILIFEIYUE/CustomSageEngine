@@ -67,7 +67,10 @@ struct VertexElement
 	unsigned index;     ///< usage index (t1 = second texture coordinate set)
 	unsigned offset;    ///< byte offset inside a vertex
 	unsigned count;     ///< components
-	enum Kind { F32, U8N, U8 } kind;
+	/// F32: count floats; U8N: 4 bytes 0..255 -> 0..1 in memory order; U8: 4 bytes as numbers; D3DCOLOR (0.6, Command &
+	/// Conquer 3 / Kane's Wrath): 4 bytes B, G, R, A in memory, read as R, G, B, A 0..1 (as Direct3D 9 does: the bone
+	/// indices of these games are stored so, their shaders undo it with D3DCOLORtoUBYTE4)
+	enum Kind { F32, U8N, U8, D3DCOLOR } kind;
 };
 
 struct ShaderConstant
