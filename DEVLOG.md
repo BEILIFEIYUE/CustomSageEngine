@@ -78,6 +78,18 @@
 
 ## 2026-10-23
 
+### 修复：CI #37（R8.8 那次推送）失败
+- **现象**：GitHub 上推送 R7.8（二）到 R8.8 这 14 个提交后，CI #37（`4c15128`）失败；前一次 CI #36（`bbe8a21`，R7.8（一））通过。
+- **原因**：失败的不是编译，而是编译之前的"Rust unit tests (memory library)"这一步。R8 往内存池表 `rust/memory/src/table.rs` 加了 `RA3AIPlayer`，命名内存池从 689 个变成 690 个，但单元测试 `registry::tests::table_has_expected_shape` 还断言 689。本机编译不跑 `cargo test`，所以没发现。在云端取 `4c15128` 的 `rust/memory` 跑 `cargo test --release` 复现：11 项里这一项失败（`left: 690, right: 689`）。
+- **现状**：PR #1 已把内存池改成 C++，CI 不再跑 Rust 测试，改跑 `ggc_memory_test`，所以 PR 合并后的 main 不会再挂在这一步。但断言还留在归档的 Rust 源码里，谁手动跑归档的测试还会失败。
+- **修改**：`rust/memory/archive/src/registry.rs` 的断言改为 690，注释里补上 `RA3AIPlayer`（R8）。游戏不编译这部分代码，程序不变。
+- **提交**：（见下）
+- **验证**：
+  - 归档的 Rust 库 `cargo test --release`：11 项全部通过。
+  - `GgcPoolTable.inl` 与 `table.rs` 的 690 个命名池逐项一致（名字、初始数、溢出数）。
+  - 本机 `ggc_memory_test.exe`（当前 CI 跑的测试）：`ggc_memory_test: ok`。
+  - 游戏程序没有变化，回放 CRC 不受影响，没有重跑。
+
 ### 阶段 R10.5：对照原版截图（四）：光照、调色和泛光
 - **现象**：原版画面颜色饱和、对比强，是傍晚的暖光，影子很长（建造场的影子一直拖到左边的海面上）；我们的画面发灰、发白，沙滩几乎是白的，影子短。按区域量：原版沙滩 (200, 155, 114)、草地 (61, 52, 7)，我们 (189, 170, 124)、(95, 94, 50)。
 - **原因一：用错了一组光**：
