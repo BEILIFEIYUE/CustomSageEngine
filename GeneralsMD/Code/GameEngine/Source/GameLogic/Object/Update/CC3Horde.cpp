@@ -32,6 +32,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -141,6 +142,8 @@ CC3HordeContain::CC3HordeContain( Thing *thing, const ModuleData *moduleData ) :
 	m_made(FALSE), m_goalSent(FALSE)
 {
 	m_goal.zero();
+	// (1.3.3) nobody sees it and it cannot be hurt: the AI takes its members for targets, not it
+	getObject()->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_ATTACK_FROM_AI));
 	// (its first update: once the factory has let it out, or a script has put it down, where it stands is known)
 	setWakeFrame(getObject(), UPDATE_SLEEP(1));
 }
@@ -246,6 +249,33 @@ Bool CC3HordeContain::formUp()
 	AIUpdateInterface *ai = squad->getAI();
 	if (ai == nullptr)
 		return FALSE;
+	// (1.3.3) fighting: its members on its target (an enemy squad's: the nearest of its members); the ones of the
+	// released ranks keep a target of their own, the others go on to the squad's
+	if (Object *victim = ai->getCurrentVictim())
+		if (!victim->isEffectivelyDead())
+		{
+			m_goalSent = FALSE;
+			const CC3HordeContain *enemySquad = CC3HordeContain::of(victim);
+			for (const Slot &slot : m_members)
+			{
+				Object *member = TheGameLogic->findObjectByID(slot.id);
+				AIUpdateInterface *mai = member ? member->getAI() : nullptr;
+				if (mai == nullptr || member->isEffectivelyDead())
+					continue;
+				const Object *mine = mai->getCurrentVictim();
+				const Bool fighting = mine != nullptr && !mine->isEffectivelyDead();
+				const CC3HordeMemberUpdate *mineAsMember = fighting ? CC3HordeMemberUpdate::of(mine) : nullptr;
+				const Bool onSquadsTarget = fighting &&
+					(mine == victim || (enemySquad && mineAsMember && mineAsMember->getSlaverID() == victim->getID()));
+				const Bool released = std::find(d->m_releaseRanks.begin(), d->m_releaseRanks.end(), slot.rank) != d->m_releaseRanks.end();
+				if (onSquadsTarget || (fighting && released))
+					continue;
+				Object *target = enemySquad ? enemySquad->getNearestMember(member) : victim;
+				if (target != nullptr)
+					mai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			}
+			return TRUE;
+		}
 	const Bool moving = ai->isMoving();
 	// (SlowHordeMovement) as fast as its slowest member (a move sets the speed it wants anew: kept while it moves)
 	if (moving && d->m_slowHordeMovement)
@@ -313,6 +343,26 @@ Real CC3HordeContain::getFarthestFromPlace() const
 		if (const Object *member = TheGameLogic->findObjectByID(slot.id))
 			farthest = std::max(farthest, distance2D(*member->getPosition(), placeAt(*squad->getPosition(), slot.place, squad->getOrientation())));
 	return farthest;
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeContain::getNearestMember(const Object *from) const
+{
+	Object *best = nullptr;
+	Real bestDist = 0;
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead())
+			continue;
+		const Real dist = from ? distance2D(*member->getPosition(), *from->getPosition()) : 0;
+		if (best == nullptr || dist < bestDist)
+		{
+			best = member;
+			bestDist = dist;
+		}
+	}
+	return best;
 }
 
 //-------------------------------------------------------------------------------------------------

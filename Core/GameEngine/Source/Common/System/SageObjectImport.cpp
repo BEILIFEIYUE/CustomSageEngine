@@ -1286,7 +1286,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (minRange > 0)
 		s += "  MinimumAttackRange = " + num(minRange) + "\n";
 	s += "  AcceptableAimDelta = " + num(aim) + "\n";
-	s += std::string("  DamageType = ") + damageType(dtype) + "\n";
+	// (1.3.3) a Command & Conquer 3 / Kane's Wrath squad's rangefinder (LeechRangeWeapon with nothing in it): it only
+	// says how close the squad goes, its members do the shooting. The engine picks no weapon that does no damage, except
+	// an unresistable one (Weapon::chooseBestWeaponForTarget): so it is that, and still does nothing
+	const bool rangefinder = (currentGame() == Game::TiberiumWars || currentGame() == Game::KanesWrath) &&
+	                         t.getBool("LeechRangeWeapon") && damage <= 0;
+	s += std::string("  DamageType = ") + (rangefinder ? std::string("UNRESISTABLE") : damageType(dtype)) + "\n";
 	s += std::string("  DeathType = ") + deathType(death) + "\n";
 	// the projectile's speed (R5.3): WeaponSpeed, or when it is 0 a speed between MinWeaponSpeed and
 	// MaxWeaponSpeed (here the middle); a projectile that moves itself (ProjectileUpdate) flies at its own speed

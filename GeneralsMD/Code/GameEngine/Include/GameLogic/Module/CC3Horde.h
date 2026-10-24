@@ -30,7 +30,10 @@
 // the last of them dies the squad goes too (its killer scores it). (1.3.2) The members keep their places: when the squad
 // sets off for somewhere, each goes to its place there (turned as the squad heads); when it stands, each that is idle
 // goes back to its place and faces as the squad does. SlowHordeMovement: the squad goes as fast as its slowest member.
-// ReleaseRanks: the ranks that pick their own targets once the squad fights (1.3.3).
+// (1.3.3) Fighting: the squad itself is no one's target by the AI (OBJECT_STATUS_NO_ATTACK_FROM_AI: it cannot be hurt;
+// an order may still name it); its members attack what it attacks (an enemy squad: each the nearest of its members).
+// ReleaseRanks: the members of those ranks keep a target of their own once they have one (one they picked themselves
+// after theirs died); the others go on to the squad's.
 //
 //   Behavior = CC3HordeContain ModuleTag_CC3Horde
 //     Member = CC3_GDIRifleSoldier 6
@@ -103,6 +106,8 @@ public:
 	ObjectID getMember(Int i) const { return m_members[i].id; }
 	/// (1.3.2) how far the member farthest from its place (around the squad as it stands, turned as it faces) is
 	Real getFarthestFromPlace() const;
+	/// (1.3.3) its member nearest that object (nullptr: none alive)
+	Object *getNearestMember(const Object *from) const;
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
