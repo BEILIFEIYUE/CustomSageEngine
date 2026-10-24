@@ -160,14 +160,17 @@ std::string unitFacts(const Asset &gameObject, const ImportOptions &options, std
 std::string armorFacts(const Asset &armor);
 
 /// (1.1) a GameObject's side, build cost and whether it is a building, read as unitFacts reads them (a scenario's
-/// lineup: every unit or building of a side)
+/// lineup: every unit or building of a side). 3.1a: Tiberian Twilight's (and Red Alert 3's) side is a PlayerTemplate
+/// reference, named with `find` when given; Tiberian Twilight's units cost command points, not money
 struct ObjectSummary
 {
 	std::string side;
 	float cost = 0;
+	int commandPoints = 0;
 	bool structure = false;
 };
-ObjectSummary objectSummary(const Asset &gameObject);
+ObjectSummary objectSummary(const Asset &gameObject,
+                            const std::function<const Asset *(const char *type, uint32_t id)> &find = nullptr);
 
 /// A Red Alert 3 AttributeModifier (R5.4): what a weapon, an upgrade, a veterancy level or an aura changes on an
 /// object for a while. An "Xml" type: read with the offsets tools/sage/layout.py gives.

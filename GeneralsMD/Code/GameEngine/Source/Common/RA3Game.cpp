@@ -945,8 +945,11 @@ std::vector<std::string> lineupObjects(const std::string &side, bool structures)
 	for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash("GameObject")))
 		if (a->data && a->name && strncmp(a->name, "GameObject:", 11) == 0)
 		{
-			const Sage::ObjectSummary s = Sage::objectSummary(*a);
-			if (s.cost > 0 && _stricmp(s.side.c_str(), side.c_str()) == 0 && s.structure == structures)
+			// (3.1a: Tiberian Twilight's units cost command points; Red Alert 3's powers' bombers have some too, not built)
+			const Sage::ObjectSummary s = Sage::objectSummary(*a,
+				[](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); });
+			const bool built = s.cost > 0 || (s.commandPoints > 0 && Sage::currentGame() == Sage::Game::TiberianTwilight);
+			if (built && _stricmp(s.side.c_str(), side.c_str()) == 0 && s.structure == structures)
 				out.push_back(a->name + 11);
 		}
 	std::sort(out.begin(), out.end(), [](const std::string &a, const std::string &b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
@@ -2125,6 +2128,20 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// (R7.8 (4)) camera <where>: a place
 		size_t k = 1;
 		Coord3D at;
+		// (3.1a) a scenario that moves the view has it: the screen's edge no longer scrolls it (with the cursor left at
+		// the desktop's edge and edge scrolling in a window allowed, the view slid off the map before a shot)
+		if (w[0] == "camera" && TheLookAtTranslator)
+			TheLookAtTranslator->setScreenEdgeScrollMode(0);
+		// (3.1a) camera where: where the view looks (and whether it is being scrolled)
+		if (w[0] == "camera" && TheTacticalView && w[1] == "where")
+		{
+			const Coord3D &p = TheTacticalView->getPosition();
+			const Coord2D s = TheInGameUI ? TheInGameUI->getScrollAmount() : Coord2D{0, 0};
+			scn("t=%u camera at %.1f %.1f %.1f, zoom %.3f, angle %.1f, pitch %.1f%s %.1f %.1f", t, p.x, p.y, p.z,
+			    TheTacticalView->getZoom(), TheTacticalView->getAngle() * 180 / PI, TheTacticalView->getPitch() * 180 / PI,
+			    TheInGameUI && TheInGameUI->isScrolling() ? ", scrolling" : ", scroll", s.x, s.y);
+			return;
+		}
 		if (w[0] == "camera" && TheTacticalView && (w[1] == "at" || w[1] == "near") && parseWhere(w, k, at))
 		{
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
@@ -2243,6 +2260,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		char text[256];
 		snprintf(text, sizeof(text), "sounds %s %d %s %s", w[2].c_str(), (int)n, w[3].c_str(), w[4].c_str());
 		expectResult(c, compare((Real)n, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (3.1a) remove <unit>|<group>|<GameObject>: taken out of the game at once, not killed (a lineup's object that hides
+	// the next rows, as the stratospheric transport that climbs to the camera)
+	if (w[0] == "remove" && w.size() >= 2)
+	{
+		std::vector<Object *> list;
+		if (Object *o = unitByName(w[1]))
+			list.push_back(o);
+		else if (g_scn.groups.count(w[1]))
+		{
+			for (ObjectID id : g_scn.groups[w[1]])
+				if (Object *g = TheGameLogic->findObjectByID(id))
+					list.push_back(g);
+		}
+		else
+			for (Object *x = TheGameLogic->getFirstObject(); x; x = x->getNextObject())
+				if (x->getTemplate()->getName().compareNoCase(w[1].c_str()) == 0)
+					list.push_back(x);
+		for (Object *o : list)
+			TheGameLogic->destroyObject(o);
+		scn("t=%u remove %s: %u objects", t, w[1].c_str(), (unsigned)list.size());
 		return;
 	}
 	// (R6.9 (1)) killall me|enemy [structures|counted]: that player's objects die (all of them, its structures, or what

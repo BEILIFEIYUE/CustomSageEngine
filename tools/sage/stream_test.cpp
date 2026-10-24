@@ -656,11 +656,14 @@ int main(int argc, char **argv)
 			const Sage::Asset *go = db.find(listed->typeId, listed->instanceId);
 			if (!go || go != listed || !go->data)
 				continue;
-			const Sage::ObjectSummary sum = Sage::objectSummary(*go);
+			const Sage::ObjectSummary sum =
+				Sage::objectSummary(*go, [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); });
 			std::string side = sum.side;
 			for (char &ch : side)
 				ch = (char)toupper((unsigned char)ch);
-			if (sum.cost <= 0 || (!all && !want.count(side)))
+			// (Tiberian Twilight's units cost command points; Red Alert 3's powers' bombers have some too, not built)
+			const bool built = sum.cost > 0 || (sum.commandPoints > 0 && Sage::currentGame() == Sage::Game::TiberianTwilight);
+			if (!built || (!all && !want.count(side)))
 				continue;
 			++objects;
 			const Sage::TokenObject root = Sage::TokenObject::root(*go);

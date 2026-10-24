@@ -5842,13 +5842,19 @@ std::string weaponFacts(const Asset &w, const ImportOptions &opt, int depth)
 
 } // namespace
 
-ObjectSummary objectSummary(const Asset &go)
+ObjectSummary objectSummary(const Asset &go, const std::function<const Asset *(const char *type, uint32_t id)> &find)
 {
 	ObjectSummary out;
 	const TokenObject t = go.data ? TokenObject::root(go) : TokenObject();
 	if (!t.valid())
 		return out;
 	out.side = t.getString("Side");
+	// (3.1a: a PlayerTemplate reference, Tiberian Twilight's and Red Alert 3's)
+	if (out.side.empty() && find)
+		if (const uint32_t id = t.getId("Side"))
+			if (const Asset *pt = find("PlayerTemplate", id))
+				out.side = pt->instanceName();
+	out.commandPoints = t.getInt("CommandPoints");
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	const std::vector<TokenObject> costs = resInfo.valid() ? resInfo.list("BuildCost") : std::vector<TokenObject>();
 	out.cost = !costs.empty() ? costs[0].getNumber("Amount") : !resInfo.valid() ? t.getNumber("BuildCost") : 0;
