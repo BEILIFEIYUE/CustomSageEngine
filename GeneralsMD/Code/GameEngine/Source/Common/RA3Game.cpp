@@ -74,6 +74,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -463,6 +464,9 @@ void report(UnsignedInt frame)
 //   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
 //   expect <unit> locomotorset <SET_NORMAL | SET_NORMAL_UPGRADED | ...>   (the set it moves with now)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
+//   expect <squad> members <|<=|=|>=|> <n>               (1.3.2: how many members of an infantry squad are alive)
+//   expect <squad> formed [<distance>]                   (1.3.2: each member within that (15) of its place in the
+//                                                        formation, around the squad as it stands)
 //   money <amount> [enemy]              (R6.1: the local player's money, or the enemy's, set to that)
 //   expect money [enemy] <|<=|=|>=|> <value>
 //   mark power [enemy]                  (R6.2: from now on "expect power" counts from here)
@@ -1282,6 +1286,13 @@ void reportUnit(const std::string &name, UnsignedInt t)
 				disabled += b2;
 			}
 		}
+	// (1.3.2) an infantry squad: its members, how far the farthest is from its place in the formation
+	if (const CC3HordeContain *horde = CC3HordeContain::of(o))
+	{
+		char b2[96];
+		snprintf(b2, sizeof(b2), " SQUAD %d members, farthest %.1f from its place", (int)horde->getMemberCount(), horde->getFarthestFromPlace());
+		disabled += b2;
+	}
 	// (R5.8) in what, and how many are in it
 	if (const Object *in = o->getContainedBy())
 		disabled += std::string(" IN ") + in->getTemplate()->getName().str();
@@ -2724,6 +2735,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real n = ci ? (Real)ci->getContainCount() : 0;
 			snprintf(text, sizeof(text), "%s passengers %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		// (1.3.2) an infantry squad (Command & Conquer 3, Kane's Wrath): how many members, whether they stand in formation
+		if (what == "members" && w.size() >= 5)
+		{
+			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const Real n = horde ? (Real)horde->getMemberCount() : 0;
+			snprintf(text, sizeof(text), "%s members %.0f %s %s", w[1].c_str(), n, w[3].c_str(), w[4].c_str());
+			expectResult(c, horde && compare(n, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "formed")
+		{
+			const CC3HordeContain *horde = CC3HordeContain::of(o);
+			const Real most = w.size() >= 4 ? (Real)atof(w[3].c_str()) : 15.0f;
+			const Real farthest = horde ? horde->getFarthestFromPlace() : 0;
+			snprintf(text, sizeof(text), "%s formed (farthest from its place %.1f, at most %.1f)", w[1].c_str(), farthest, most);
+			expectResult(c, horde && horde->getMemberCount() > 0 && farthest <= most, text);
 			return;
 		}
 		if (what == "moving" || what == "still")

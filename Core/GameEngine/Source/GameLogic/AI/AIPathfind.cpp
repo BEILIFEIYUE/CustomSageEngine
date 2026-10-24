@@ -1165,6 +1165,21 @@ Bool Pathfinder::validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask
 	return true;
 }
 
+static ObjectID getSlaverID(const Object* o);
+
+/** OpenCNC (multi-game 1.3.2): a Command & Conquer 3 / Kane's Wrath infantry squad and its members (KindOf
+	IGNORED_IN_GUI, slaved to it: CC3HordeMemberUpdate) do not keep one another from their places. The members stand
+	closer than goal cells allow (10 apart, each taking 2 x 2 cells; the squad 5 x 5). Only in the SAGE games' rules, where
+	only those members are IGNORED_IN_GUI (no game's data has it). */
+static Bool sameSquad(const Object *a, const Object *b)
+{
+	if (!TheGlobalData->m_ra3Only || a == nullptr || b == nullptr)
+		return FALSE;
+	const ObjectID sa = a->isKindOf(KINDOF_IGNORED_IN_GUI) ? getSlaverID(a) : INVALID_ID;
+	const ObjectID sb = b->isKindOf(KINDOF_IGNORED_IN_GUI) ? getSlaverID(b) : INVALID_ID;
+	return (sa != INVALID_ID && (sa == sb || sa == b->getID())) || (sb != INVALID_ID && sb == a->getID());
+}
+
 /**
  * Checks to see if obj can occupy the pathfind cell at x,y.
  * Returns false if there is another unit's goal already there.
@@ -1235,6 +1250,11 @@ Bool Pathfinder::checkDestination(const Object *obj, Int cellX, Int cellY, Pathf
 			}
 			Object *unit = TheGameLogic->findObjectByID(goalUnitID);
 			if (!unit) {
+				continue;
+			}
+
+			// OpenCNC (1.3.2): a squad's members and the squad share their places
+			if (sameSquad(obj, unit)) {
 				continue;
 			}
 

@@ -26,6 +26,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
@@ -39,11 +41,45 @@
 
 namespace
 {
-// how often a squad looks at its members, a member at its squad
+// how often a squad looks at its members (more often while it moves), a member at its squad
 const UnsignedInt SQUAD_FRAMES = 15;
+const UnsignedInt MOVING_FRAMES = 5;
 const UnsignedInt MEMBER_FRAMES = 15;
 // where the ones the ranks have no place for stand: on a ring this far from the middle
 const Real SPARE_RADIUS = 15.0f;
+// (1.3.2) how far from its place a standing member may be, how far from the squad's way it may face, before it goes back
+// or turns; how far the squad's goal may move before its members are sent again
+const Real PLACE_TOLERANCE = 6.0f;
+const Real FACING_TOLERANCE = 0.45f;		// (radians, about 25 degrees)
+const Real GOAL_TOLERANCE = 5.0f;
+
+/// a place (x forward, y to the left) around a middle, turned to a heading
+Coord3D placeAt(const Coord3D &middle, const Coord2D &place, Real heading)
+{
+	const Real c = Cos(heading), s = Sin(heading);
+	Coord3D pos = middle;
+	pos.x += place.x * c - place.y * s;
+	pos.y += place.x * s + place.y * c;
+	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	return pos;
+}
+
+Real distance2D(const Coord3D &a, const Coord3D &b)
+{
+	const Real dx = a.x - b.x, dy = a.y - b.y;
+	return sqrtf(dx * dx + dy * dy);
+}
+
+/// the difference of two angles, in -PI..PI
+Real angleBetween(Real a, Real b)
+{
+	Real d = a - b;
+	while (d > PI)
+		d -= 2 * PI;
+	while (d < -PI)
+		d += 2 * PI;
+	return d;
+}
 } // namespace
 
 // ================================================================================================
@@ -102,8 +138,9 @@ void CC3HordeContainModuleData::parseInts(INI *ini, void * /*instance*/, void *s
 
 //-------------------------------------------------------------------------------------------------
 CC3HordeContain::CC3HordeContain( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
-	m_made(FALSE)
+	m_made(FALSE), m_goalSent(FALSE)
 {
+	m_goal.zero();
 	// (its first update: once the factory has let it out, or a script has put it down, where it stands is known)
 	setWakeFrame(getObject(), UPDATE_SLEEP(1));
 }
@@ -153,7 +190,6 @@ void CC3HordeContain::makeMembers()
 	for (const CC3HordeContainModuleData::Member &m : d->m_members)
 		total += m.count;
 	const Real angle = squad->getOrientation();
-	const Real c = Cos(angle), s = Sin(angle);
 	Int spare = 0;
 	std::string made;	// (the report below)
 	for (const CC3HordeContainModuleData::Member &m : d->m_members)
@@ -179,10 +215,7 @@ void CC3HordeContain::makeMembers()
 			Object *member = TheThingFactory->newObject(tt, squad->getTeam());
 			if (member == nullptr)
 				continue;
-			Coord3D pos = *squad->getPosition();
-			pos.x += slot.place.x * c - slot.place.y * s;
-			pos.y += slot.place.x * s + slot.place.y * c;
-			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			const Coord3D pos = placeAt(*squad->getPosition(), slot.place, angle);
 			member->setOrientation(angle);
 			member->setPosition(&pos);
 			member->setProducer(squad);
@@ -203,6 +236,83 @@ void CC3HordeContain::makeMembers()
 	static std::set<const ThingTemplate *> told;
 	if (report && told.insert(squad->getTemplate()).second)
 		fprintf(stderr, "[ra3horde] %s: %d members:%s\n", squad->getTemplate()->getName().str(), (int)m_members.size(), made.c_str());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::formUp()
+{
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	Object *squad = getObject();
+	AIUpdateInterface *ai = squad->getAI();
+	if (ai == nullptr)
+		return FALSE;
+	const Bool moving = ai->isMoving();
+	// (SlowHordeMovement) as fast as its slowest member (a move sets the speed it wants anew: kept while it moves)
+	if (moving && d->m_slowHordeMovement)
+	{
+		Real slowest = FAST_AS_POSSIBLE;
+		for (const Slot &slot : m_members)
+			if (const Object *member = TheGameLogic->findObjectByID(slot.id))
+				if (const AIUpdateInterface *mai = member->getAI())
+					if (mai->getCurLocomotor() != nullptr)
+						slowest = std::min(slowest, mai->getCurLocomotorSpeed());
+		if (slowest < FAST_AS_POSSIBLE)
+			ai->setDesiredSpeed(slowest);
+	}
+	if (moving)
+	{
+		// where it is going: each member to its place there, turned as the squad heads (sent again only for a new goal)
+		const Coord3D *goal = ai->getGoalPosition();
+		if (goal == nullptr || (m_goalSent && distance2D(*goal, m_goal) < GOAL_TOLERANCE))
+			return TRUE;
+		m_goal = *goal;
+		m_goalSent = TRUE;
+		const Coord3D *pos = squad->getPosition();
+		const Real dx = goal->x - pos->x, dy = goal->y - pos->y;
+		const Real heading = dx * dx + dy * dy > 1.0f ? atan2f(dy, dx) : squad->getOrientation();
+		for (const Slot &slot : m_members)
+		{
+			Object *member = TheGameLogic->findObjectByID(slot.id);
+			AIUpdateInterface *mai = member ? member->getAI() : nullptr;
+			if (mai == nullptr || member->isEffectivelyDead())
+				continue;
+			const Coord3D place = placeAt(*goal, slot.place, heading);
+			mai->aiMoveToPosition(&place, CMD_FROM_AI);
+		}
+		return TRUE;
+	}
+	// standing: each idle member back to its place, then facing as the squad does
+	m_goalSent = FALSE;
+	const Real heading = squad->getOrientation();
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		AIUpdateInterface *mai = member ? member->getAI() : nullptr;
+		if (mai == nullptr || member->isEffectivelyDead() || !mai->isIdle())
+			continue;
+		const Coord3D place = placeAt(*squad->getPosition(), slot.place, heading);
+		if (distance2D(*member->getPosition(), place) > PLACE_TOLERANCE)
+			mai->aiMoveToPosition(&place, CMD_FROM_AI);
+		else if (fabs(angleBetween(member->getOrientation(), heading)) > FACING_TOLERANCE)
+		{
+			Coord3D ahead = *member->getPosition();
+			ahead.x += 50.0f * Cos(heading);
+			ahead.y += 50.0f * Sin(heading);
+			mai->aiFacePosition(&ahead, CMD_FROM_AI);
+		}
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real CC3HordeContain::getFarthestFromPlace() const
+{
+	const Object *squad = getObject();
+	Real farthest = 0;
+	for (const Slot &slot : m_members)
+		if (const Object *member = TheGameLogic->findObjectByID(slot.id))
+			farthest = std::max(farthest, distance2D(*member->getPosition(), placeAt(*squad->getPosition(), slot.place, squad->getOrientation())));
+	return farthest;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -246,7 +356,7 @@ UpdateSleepTime CC3HordeContain::update()
 		TheGameLogic->destroyObject(squad);
 		return UPDATE_SLEEP_FOREVER;
 	}
-	return UPDATE_SLEEP(SQUAD_FRAMES);
+	return UPDATE_SLEEP(formUp() ? MOVING_FRAMES : SQUAD_FRAMES);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -254,6 +364,7 @@ void CC3HordeContain::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
 	xfer->xferBool( &m_made );
+	xfer->xferBool( &m_goalSent );
 	Int count = (Int)m_members.size();
 	xfer->xferInt( &count );
 	for (Slot &slot : m_members)
@@ -263,11 +374,12 @@ void CC3HordeContain::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: whether its members are made; each member, its rank and place */
+	* 1: Initial version: whether its members are made; each member, its rank and place
+	* 2: (1.3.2) where it is going, whether its members were sent there */
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -282,6 +394,11 @@ void CC3HordeContain::xfer( Xfer *xfer )
 		xfer->xferInt( &slot.rank );
 		xfer->xferReal( &slot.place.x );
 		xfer->xferReal( &slot.place.y );
+	}
+	if (version >= 2)
+	{
+		xfer->xferBool( &m_goalSent );
+		xfer->xferCoord3D( &m_goal );
 	}
 }
 

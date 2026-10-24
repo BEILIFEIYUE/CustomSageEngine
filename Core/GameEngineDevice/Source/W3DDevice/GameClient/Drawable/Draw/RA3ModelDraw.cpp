@@ -132,6 +132,7 @@ struct AnimEntry
 	int mode = MODE_LOOP;
 	float absoluteTime = 0;         // seconds for the whole animation (0: its own rate)
 	float speedMin = 1, speedMax = 1;
+	float priority = 1;             // (1.3.2) how likely it is picked among the state's (AnimationPriority: a weight)
 };
 
 struct SubObjectCommand
@@ -453,6 +454,9 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				e.absoluteTime = an.getFloat("AnimationAbsoluteTime", 0);
 				e.speedMin = an.getFloat("AnimationSpeedFactorMin", 1);
 				e.speedMax = an.getFloat("AnimationSpeedFactorMax", 1);
+				e.priority = an.getNumber("AnimationPriority", 1);
+				if (e.priority < 0)
+					e.priority = 0;
 				a.anims.push_back(e);
 			}
 			readScript(st.getString("Script"), a.script);
@@ -727,7 +731,28 @@ void startAnimation(Runtime &r, bool keepTime)
 	r.anim = -1;
 	if (!as || as->anims.empty())
 		return;
-	r.anim = as->anims.size() > 1 ? (int)(r.rand01() * as->anims.size()) % (int)as->anims.size() : 0;
+	// (1.3.2) picked by AnimationPriority, a weight: Command & Conquer 3's idle rifleman does his long fidgets (lying
+	// down, priority 1) now and then, not as often as looking about (80)
+	r.anim = 0;
+	if (as->anims.size() > 1)
+	{
+		float total = 0;
+		for (const AnimEntry &x : as->anims)
+			total += x.priority;
+		if (total > 0)
+		{
+			float pick = r.rand01() * total;
+			for (size_t i = 0; i < as->anims.size(); ++i)
+			{
+				r.anim = (int)i;
+				if (pick < as->anims[i].priority)
+					break;
+				pick -= as->anims[i].priority;
+			}
+		}
+		else
+			r.anim = (int)(r.rand01() * as->anims.size()) % (int)as->anims.size();
+	}
 	const AnimEntry &e = as->anims[r.anim];
 	const Sage::W3DAnimationData *an = e.anim;
 	const float frames = an && an->frameCount ? (float)an->frameCount : 1.0f;

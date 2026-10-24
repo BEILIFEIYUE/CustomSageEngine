@@ -27,8 +27,10 @@
 // CC3HordeContain (the games' HordeContain, on the squad): at its first update it makes its members (Member: what, how
 // many), each at a place of a rank (Rank: its id, what stands in it, then the places, x forward and y to the left of
 // the squad's middle, turned as the squad faces); where the ranks have no place left for one, around the middle. When
-// the last of them dies the squad goes too (its killer scores it). ReleaseRanks: the ranks that pick their own targets
-// once the squad fights; SlowHordeMovement: the squad goes as fast as its slowest member (1.3.2, 1.3.3).
+// the last of them dies the squad goes too (its killer scores it). (1.3.2) The members keep their places: when the squad
+// sets off for somewhere, each goes to its place there (turned as the squad heads); when it stands, each that is idle
+// goes back to its place and faces as the squad does. SlowHordeMovement: the squad goes as fast as its slowest member.
+// ReleaseRanks: the ranks that pick their own targets once the squad fights (1.3.3).
 //
 //   Behavior = CC3HordeContain ModuleTag_CC3Horde
 //     Member = CC3_GDIRifleSoldier 6
@@ -99,6 +101,8 @@ public:
 	Int getMemberCount() const { return (Int)m_members.size(); }
 	/// the i-th member (0 .. getMemberCount() - 1)
 	ObjectID getMember(Int i) const { return m_members[i].id; }
+	/// (1.3.2) how far the member farthest from its place (around the squad as it stands, turned as it faces) is
+	Real getFarthestFromPlace() const;
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -113,9 +117,13 @@ private:
 	};
 
 	void makeMembers();
+	/// (1.3.2) the members to their places, the squad as fast as its slowest; whether it is moving
+	Bool formUp();
 
 	std::vector<Slot> m_members;
 	Bool m_made;		///< its members are made (once)
+	Bool m_goalSent;	///< (1.3.2) its members were sent to their places at m_goal (where it is going)
+	Coord3D m_goal;
 };
 
 //-------------------------------------------------------------------------------------------------
