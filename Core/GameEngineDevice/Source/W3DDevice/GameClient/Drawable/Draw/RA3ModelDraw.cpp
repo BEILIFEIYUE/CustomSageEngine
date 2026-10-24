@@ -1176,11 +1176,11 @@ static void updateEnvironment()
 				out.color[i][0] = linear(l[i].diffuse.red);
 				out.color[i][1] = linear(l[i].diffuse.green);
 				out.color[i][2] = linear(l[i].diffuse.blue);
-				// (R10.2) across the ground the map's direction already points at the light: Red Alert 3's own
-				// pictures have the sun on that side (its shadows fall away from it, the lit faces are those), and
-				// the models look as there (turned the other way, light 0 lit their backs and the shadow map blacked
-				// out their fronts); up and down it is the way the light travels
-				const Real x = l[i].lightPos.x, y = l[i].lightPos.y, z = -l[i].lightPos.z;
+				// the map's direction is the way the light travels. (R10.5: R10.2 kept its horizontal part as the way
+				// to the light, which matched Red Alert 3's pictures only with the wrong set of lights, the morning's
+				// for the ground and the afternoon's for the objects, see WorldHeightMap::ParseLightingDataChunk;
+				// with the map's own time of day the sun is where its pictures have it)
+				const Real x = -l[i].lightPos.x, y = -l[i].lightPos.y, z = -l[i].lightPos.z;
 				const Real len = sqrtf(x * x + y * y + z * z);
 				out.direction[i][0] = len > 0 ? x / len : 0;
 				out.direction[i][1] = len > 0 ? y / len : 0;
@@ -1247,6 +1247,36 @@ static void viewOf(CameraClass *camera, RA3Render::View &view)
 		s_time = GetTickCount() / 1000.0f;
 	}
 	view.time = s_time;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::applyPostEffects()
+{
+	// GGC_RA3_GRADE=0: none (the scene's own gamma curve, to compare)
+	static const bool grade = !getenv("GGC_RA3_GRADE") || getenv("GGC_RA3_GRADE")[0] != '0';
+	if (!grade || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Render::ready())
+		return;
+	const RA3Terrain::MapPostEffects &fx = RA3Terrain::mapPostEffects();
+	static std::string s_lookupName = "?";
+	static const Sage::Asset *s_lookup = nullptr;
+	const std::string name = fx.valid && fx.lookupTable ? fx.lookupTexture : std::string();
+	if (name != s_lookupName)
+	{
+		s_lookupName = name;
+		s_lookup = name.empty() || !TheSageAssetManager ? nullptr : TheSageAssetManager->find("Texture", name.c_str());
+		fprintf(stderr, "[ra3draw] post effects: lookup table %s %s at %.2f, bloom %.2f\n", name.empty() ? "-" : name.c_str(),
+		        s_lookup ? "found" : "-", fx.lookupBlend, fx.bloom ? fx.bloomIntensity : 0.0f);
+		fflush(stderr);
+	}
+	// GGC_RA3_CURVE=resolve / linear / gamma: from linear colours to the screen's (to compare)
+	static const unsigned curve = !getenv("GGC_RA3_CURVE") ? RA3Render::CURVE_RESOLVE
+	                            : strcmp(getenv("GGC_RA3_CURVE"), "linear") == 0 ? RA3Render::CURVE_LINEAR
+	                            : strcmp(getenv("GGC_RA3_CURVE"), "gamma") == 0 ? RA3Render::CURVE_GAMMA
+	                            : RA3Render::CURVE_RESOLVE;
+	// GGC_RA3_EXPOSURE=<f>: the linear colours times it first (to compare)
+	static const float exposure = getenv("GGC_RA3_EXPOSURE") ? (float)atof(getenv("GGC_RA3_EXPOSURE")) : 1.0f;
+	RA3Render::setSceneGrade(s_lookup, fx.valid && fx.lookupTable ? fx.lookupBlend : 0.0f,
+	                         fx.valid && fx.bloom ? fx.bloomIntensity : 0.0f, curve, exposure);
 }
 
 //-------------------------------------------------------------------------------------------------

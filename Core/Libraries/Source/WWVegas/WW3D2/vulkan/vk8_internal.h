@@ -280,6 +280,8 @@ struct State {
     bool            frameOpen = false;
     bool            frameInScene = false;   // the scene is not finished (before VK8_EndScene)
     unsigned        outlineMarks = 0;       // (R10.4) VK8_SetOutlines this frame: the VK8_OUTLINE_* kinds marked
+    bool            gradeFrame = false;     // (R10.5) VK8_SetSceneGrade this frame
+    VK8_SceneGrade  grade = {};
     // Render to texture (VK8_SetRenderTarget): while set, draws and clears go into
     // this texture and depth buffer instead of the scene / the window.
     Texture*        rtColor = nullptr;
@@ -506,6 +508,7 @@ void GpuTimerFrameBegin(VkCommandBuffer cmd);
 void GpuTimerFrameEnd(VkCommandBuffer cmd);
 void GpuTimerDestroy();
 void PostOutlines(VkCommandBuffer cmd);     // (R10.4) scene rendering ended, before PostSceneEnded: the outlines (VK8_SetOutlines)
+void PostGrade(VkCommandBuffer cmd);        // (R10.5) after PostOutlines: the scene's grade (VK8_SetSceneGrade)
 bool PostSceneEnded(VkCommandBuffer cmd);   // scene rendering ended: temporal AA pass; true = a pass writes the swapchain
 void RecordPostProcess(VkCommandBuffer cmd);   // inside the swapchain rendering scope
 // Frame generation: the picture before the interface is drawn (hudless).

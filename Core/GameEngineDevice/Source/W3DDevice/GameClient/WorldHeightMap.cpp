@@ -62,6 +62,7 @@
 
 // (OpenCNC: Red Alert 3's EnvironmentData chunk, below)
 static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
+static Bool ParseRA3PostEffectsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData);
 
 
 #define K_OBSOLETE_HEIGHT_MAP_VERSION 8
@@ -526,6 +527,7 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		RA3WaterRender::reset();
 		RA3Shadows::reset();
 		file.registerParser( "EnvironmentData", AsciiString::TheEmptyString, ParseRA3EnvironmentDataChunk );
+		file.registerParser( "PostEffectsChunk", AsciiString::TheEmptyString, ParseRA3PostEffectsChunk );
 	}
 	if (!file.parse(this)) {
 
@@ -779,6 +781,61 @@ Bool WorldHeightMap::ParseWorldDictDataChunk(DataChunkInput &file, DataChunkInfo
 * and deep water alpha (version 3 on), a "macro texture stretched" flag (before version 5), the macro
 * and cloud texture names, then the environment cube map's name (version 4 on).
 */
+/// (R10.5) A Red Alert 3 map's PostEffectsChunk (version 2): a count, then each effect: its name, a count of parameters,
+/// each a name, a type name ("Float", "Float4", "Texture", ...) and its value. The engine takes "LookupTable"
+/// (BlendFactor, LookupTexture) and "Bloom" (Intensity); the others (Distortion) are skipped.
+static Bool ParseRA3PostEffectsChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
+{
+	RA3Terrain::MapPostEffects fx;
+	if (info->version < 2)
+		return true;	// (an older layout; none of Red Alert 3's maps)
+	const Int effects = file.readInt();
+	for (Int e = 0; e < effects && e < 64 && !file.atEndOfChunk(); ++e)
+	{
+		const AsciiString effect = file.readAsciiString();
+		const Int params = file.readInt();
+		if (effect.compareNoCase("LookupTable") == 0)
+			fx.lookupTable = true;
+		else if (effect.compareNoCase("Bloom") == 0)
+			fx.bloom = true;
+		for (Int i = 0; i < params && i < 64; ++i)
+		{
+			const AsciiString name = file.readAsciiString();
+			const AsciiString type = file.readAsciiString();
+			Real values[4] = {0, 0, 0, 0};
+			AsciiString text;
+			if (type.compareNoCase("Float") == 0 || type.compareNoCase("Float2") == 0 || type.compareNoCase("Float3") == 0 ||
+			    type.compareNoCase("Float4") == 0)
+			{
+				const Int n = type.getLength() > 5 ? type.getCharAt(5) - '0' : 1;
+				for (Int k = 0; k < n && k < 4; ++k)
+					values[k] = file.readReal();
+			}
+			else if (type.compareNoCase("Int") == 0)
+				values[0] = (Real)file.readInt();
+			else if (type.compareNoCase("Bool") == 0)
+				values[0] = file.readByte() ? 1.0f : 0.0f;
+			else if (type.compareNoCase("Texture") == 0)
+				text = file.readAsciiString();
+			else
+			{
+				DEBUG_LOG(("PostEffectsChunk: %s.%s of type %s is not known; the rest is skipped", effect.str(), name.str(), type.str()));
+				RA3Terrain::mapPostEffects() = fx;
+				return true;
+			}
+			if (effect.compareNoCase("LookupTable") == 0 && name.compareNoCase("BlendFactor") == 0)
+				fx.lookupBlend = values[0];
+			else if (effect.compareNoCase("LookupTable") == 0 && name.compareNoCase("LookupTexture") == 0)
+				fx.lookupTexture = text.str();
+			else if (effect.compareNoCase("Bloom") == 0 && name.compareNoCase("Intensity") == 0)
+				fx.bloomIntensity = values[0];
+		}
+	}
+	fx.valid = true;
+	RA3Terrain::mapPostEffects() = fx;
+	return true;
+}
+
 static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	RA3Terrain::MapEnvironment env;
@@ -807,18 +864,18 @@ static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *in
 Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	if (info->version > K_LIGHTING_VERSION_3) {
-		// OpenCNC: Red Alert 3 (version 11): the time of day, then one set of lights (no set per time of
-		// day): three terrain lights, three object lights, and six more (not used here), each an ambient
-		// and a diffuse colour and a direction, as the engine has them; then a shadow colour and more.
+		// OpenCNC: Red Alert 3 (version 11): the time of day, then for each of the four times of day (morning,
+		// afternoon, evening, night) three lights -- the sun and two accent lights, each an ambient and a diffuse
+		// colour and the direction it shines in -- for the ground and the objects alike; then a shadow colour and more.
+		// (R10.5: read before as one set of three terrain and three object lights: the morning's for the ground, the
+		// afternoon's for the objects, whatever the map's time of day.)
 		Int timeOfDay = file.readInt();
 		if (timeOfDay < TIME_OF_DAY_FIRST || timeOfDay >= TIME_OF_DAY_COUNT)
 			timeOfDay = TIME_OF_DAY_AFTERNOON;
 		TheWritableGlobalData->m_timeOfDay = (TimeOfDay)timeOfDay;
-		GlobalData::TerrainLighting terrain[3], objects[3];
-		GlobalData::TerrainLighting *sets[2] = { terrain, objects };
-		for (Int k = 0; k < 2; k++) {
+		for (Int i = TIME_OF_DAY_FIRST; i < TIME_OF_DAY_COUNT; i++) {
 			for (Int j = 0; j < 3; j++) {
-				GlobalData::TerrainLighting &l = sets[k][j];
+				GlobalData::TerrainLighting l;
 				l.ambient.red = file.readReal();
 				l.ambient.green = file.readReal();
 				l.ambient.blue = file.readReal();
@@ -828,12 +885,10 @@ Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo 
 				l.lightPos.x = file.readReal();
 				l.lightPos.y = file.readReal();
 				l.lightPos.z = file.readReal();
-			}
-		}
-		for (Int i = TIME_OF_DAY_FIRST; i < TIME_OF_DAY_COUNT; i++) {
-			for (Int j = 0; j < MAX_GLOBAL_LIGHTS && j < 3; j++) {
-				TheWritableGlobalData->m_terrainLighting[i][j] = terrain[j];
-				TheWritableGlobalData->m_terrainObjectsLighting[i][j] = objects[j];
+				if (j < MAX_GLOBAL_LIGHTS) {
+					TheWritableGlobalData->m_terrainLighting[i][j] = l;
+					TheWritableGlobalData->m_terrainObjectsLighting[i][j] = l;
+				}
 			}
 		}
 		return true;

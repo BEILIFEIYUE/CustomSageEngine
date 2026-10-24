@@ -40,6 +40,12 @@
 // Selection outlines (R10.4, VK8_SetOutlines): before all that, when the scene's
 // draws marked selected or hovered objects in the stencil buffer, two passes put
 // Red Alert 3's glow around them onto the scene image (PostOutlines).
+//
+// The scene's grade (R10.5, VK8_SetSceneGrade): after the outlines, Red Alert 3's
+// post effects -- the bloom chain (the bright parts downsampled to three sizes,
+// blurred, summed) and the resolve pass (linear colours plus the bloom, its curve
+// to the screen's colours, a colour lookup table) -- rewrite the scene image
+// (PostGrade).
 // ---------------------------------------------------------------------------
 #include <algorithm>
 #include <cmath>
@@ -82,6 +88,10 @@ const float    kOutlineScale      = 3.5f;
 const float    kOutlineDistance   = 3.5f;
 const float    kOutlineStrength   = 5.0f;
 const float    kOutlineHeight     = 1152.0f;
+// (R10.5) The scene's grade: the bloom's largest image is this many pixels wide (Red Alert 3's PC sizes: 256 x 144
+// for 16:9, the next two each a quarter of it), its images keep more than 8 bits.
+const unsigned kBloomWidth        = 256;
+const VkFormat kBloomFormat       = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 enum PostMode { kPostNone, kPostCopy, kPostFxaa, kPostTaa, kPostSmaa };
 
@@ -138,6 +148,32 @@ struct PostState {
     VkPipeline            velocityViewPipeline = VK_NULL_HANDLE;
     VkPipeline            outlineBlurPipeline = VK_NULL_HANDLE;
     VkPipeline            outlinePipeline = VK_NULL_HANDLE;
+
+    // --- the scene's grade (R10.5) ---
+    bool                  gradeFailed = false;
+    VkShaderModule        bloomDownFrag = VK_NULL_HANDLE, bloomBlurFrag = VK_NULL_HANDLE, bloomAddFrag = VK_NULL_HANDLE;
+    VkShaderModule        gradeFrag = VK_NULL_HANDLE;
+    VkDescriptorSetLayout set3Layout = VK_NULL_HANDLE;     // three sampled images (the grade)
+    VkPipelineLayout      gradeLayout = VK_NULL_HANDLE;
+    VkDescriptorPool      gradePool = VK_NULL_HANDLE;
+    VkPipeline            bloomDownPipeline = VK_NULL_HANDLE, bloomBlurPipeline = VK_NULL_HANDLE, bloomAddPipeline = VK_NULL_HANDLE;
+    VkPipeline            gradePipeline = VK_NULL_HANDLE;
+    enum { kBloomH0, kBloomH1, kBloomM0, kBloomM1, kBloomL0, kBloomL1, kBloomCount };
+    VkImage               bloom[kBloomCount] = {};         // high, medium, low: two of each
+    VkImageView           bloomView[kBloomCount] = {};
+    VkDeviceMemory        bloomMemory[kBloomCount] = {};
+    VkExtent2D            bloomExtent[kBloomCount] = {};
+    VkDescriptorSet       bloomSet[kBloomCount] = {};      // reading that image
+    VkImage               gradeSource = VK_NULL_HANDLE;    // the scene copied (window-sized)
+    VkImageView           gradeSourceView = VK_NULL_HANDLE;
+    VkDeviceMemory        gradeSourceMemory = VK_NULL_HANDLE;
+    VkDescriptorSet       gradeSourceSet = VK_NULL_HANDLE; // reading the copy
+    VkDescriptorSet       bloomAddSet[2] = {};             // M0 + L0, H0 + M1
+    VkDescriptorSet       gradeSet = VK_NULL_HANDLE;       // the copy, H1, the lookup table
+    VkExtent2D            gradeWindow = { 0, 0 }, gradeScene = { 0, 0 };   // what the images were made for
+    VkFormat              gradeFormat = VK_FORMAT_UNDEFINED;
+    VkImageView           gradeLutView = VK_NULL_HANDLE;   // the table the set points at
+    bool                  gradeTraced = false;
 
     // --- selection outlines ---
     VkImage               outlineImage = VK_NULL_HANDLE;   // the blurred marks (window-sized; a third of it used)
@@ -373,6 +409,7 @@ bool CreateModule(const uint32_t* code, size_t bytes, VkShaderModule* out)
 bool CreateSetLayout(unsigned bindings, VkDescriptorSetLayout* out)
 {
     VkDescriptorSetLayoutBinding b[4] = {};
+    if (bindings > 4) return false;
     for (unsigned i = 0; i < bindings; ++i) {
         b[i].binding         = i;
         b[i].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -1083,6 +1120,195 @@ bool IsSrgb(VkFormat f)
     return f == VK_FORMAT_B8G8R8A8_SRGB || f == VK_FORMAT_R8G8B8A8_SRGB || f == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
 }
 
+// --- the scene's grade (R10.5) -------------------------------------------------------
+// A colour image of its own size (single sample, one level).
+bool CreateSizedTarget(VkFormat format, VkImageUsageFlags usage, VkExtent2D extent, VkImage& image, VkImageView& view,
+                       VkDeviceMemory& memory)
+{
+    VkImageCreateInfo ici = {};
+    ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType     = VK_IMAGE_TYPE_2D;
+    ici.format        = format;
+    ici.extent        = { extent.width, extent.height, 1 };
+    ici.mipLevels     = 1;
+    ici.arrayLayers   = 1;
+    ici.samples       = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling        = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage         = usage;
+    ici.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (g_api.CreateImage(g.device, &ici, nullptr, &image) != VK_SUCCESS) { image = VK_NULL_HANDLE; return false; }
+    VkMemoryRequirements req = {};
+    g_api.GetImageMemoryRequirements(g.device, image, &req);
+    const int type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkMemoryAllocateInfo mai = {};
+    mai.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize  = req.size;
+    mai.memoryTypeIndex = type < 0 ? 0u : (uint32_t)type;
+    if (type < 0 || g_api.AllocateMemory(g.device, &mai, nullptr, &memory) != VK_SUCCESS ||
+        g_api.BindImageMemory(g.device, image, memory, 0) != VK_SUCCESS) {
+        DestroyTarget(image, view, memory);
+        return false;
+    }
+    VkImageViewCreateInfo vci = {};
+    vci.sType    = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vci.image    = image;
+    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vci.format   = format;
+    vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vci.subresourceRange.levelCount = 1;
+    vci.subresourceRange.layerCount = 1;
+    if (g_api.CreateImageView(g.device, &vci, nullptr, &view) != VK_SUCCESS) {
+        view = VK_NULL_HANDLE;
+        DestroyTarget(image, view, memory);
+        return false;
+    }
+    return true;
+}
+
+void DestroyGradeTargets()
+{
+    for (int i = 0; i < PostState::kBloomCount; ++i) {
+        DestroyTarget(p.bloom[i], p.bloomView[i], p.bloomMemory[i]);
+        p.bloomExtent[i] = { 0, 0 };
+    }
+    DestroyTarget(p.gradeSource, p.gradeSourceView, p.gradeSourceMemory);
+    p.gradeWindow = p.gradeScene = { 0, 0 };
+    p.gradeFormat  = VK_FORMAT_UNDEFINED;
+    p.gradeLutView = VK_NULL_HANDLE;
+}
+
+bool InitGrade()
+{
+    if (p.gradeLayout != VK_NULL_HANDLE) return true;
+    if (p.gradeFailed) return false;
+    p.gradeFailed = true;   // until everything below succeeded
+    if (!CreateModule(kVk8_post_bloom_down_frag, sizeof(kVk8_post_bloom_down_frag), &p.bloomDownFrag) ||
+        !CreateModule(kVk8_post_bloom_blur_frag, sizeof(kVk8_post_bloom_blur_frag), &p.bloomBlurFrag) ||
+        !CreateModule(kVk8_post_bloom_add_frag, sizeof(kVk8_post_bloom_add_frag), &p.bloomAddFrag) ||
+        !CreateModule(kVk8_post_grade_frag, sizeof(kVk8_post_grade_frag), &p.gradeFrag)) {
+        SetError("post: the grade's shader modules failed");
+        return false;
+    }
+    if (!CreateSetLayout(3, &p.set3Layout) || !CreateLayout(p.set3Layout, 64, &p.gradeLayout)) {
+        SetError("post: the grade's layouts failed");
+        p.gradeLayout = VK_NULL_HANDLE;
+        return false;
+    }
+    // Sets: each bloom image and the copy (one image each), two sums (two), the grade (three).
+    const unsigned singles = PostState::kBloomCount + 1;
+    VkDescriptorPoolSize size = {};
+    size.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    size.descriptorCount = singles + 2 * 2 + 3;
+    VkDescriptorPoolCreateInfo dpci = {};
+    dpci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    dpci.maxSets       = singles + 2 + 1;
+    dpci.poolSizeCount = 1;
+    dpci.pPoolSizes    = &size;
+    if (g_api.CreateDescriptorPool(g.device, &dpci, nullptr, &p.gradePool) != VK_SUCCESS) {
+        SetError("post: the grade's descriptor pool failed");
+        p.gradePool = VK_NULL_HANDLE;
+        g_api.DestroyPipelineLayout(g.device, p.gradeLayout, nullptr);
+        p.gradeLayout = VK_NULL_HANDLE;
+        return false;
+    }
+    VkDescriptorSetLayout layouts[PostState::kBloomCount + 4];
+    for (unsigned i = 0; i < singles; ++i) layouts[i] = p.setLayout;
+    layouts[singles] = layouts[singles + 1] = p.set2Layout;
+    layouts[singles + 2] = p.set3Layout;
+    VkDescriptorSet sets[PostState::kBloomCount + 4] = {};
+    VkDescriptorSetAllocateInfo dsai = {};
+    dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    dsai.descriptorPool     = p.gradePool;
+    dsai.descriptorSetCount = singles + 3;
+    dsai.pSetLayouts        = layouts;
+    if (g_api.AllocateDescriptorSets(g.device, &dsai, sets) != VK_SUCCESS) {
+        SetError("post: the grade's descriptor sets failed");
+        g_api.DestroyPipelineLayout(g.device, p.gradeLayout, nullptr);
+        p.gradeLayout = VK_NULL_HANDLE;
+        return false;
+    }
+    for (int i = 0; i < PostState::kBloomCount; ++i) p.bloomSet[i] = sets[i];
+    p.gradeSourceSet = sets[PostState::kBloomCount];
+    p.bloomAddSet[0] = sets[singles];
+    p.bloomAddSet[1] = sets[singles + 1];
+    p.gradeSet       = sets[singles + 2];
+    p.gradeFailed = false;
+    return true;
+}
+
+// The bloom's images for this scene size and the copy of the scene for the window's; the sets reading them.
+bool EnsureGradeTargets(VkCommandBuffer cmd, VkExtent2D scene)
+{
+    if (p.gradeSource != VK_NULL_HANDLE && p.gradeWindow.width == g.extent.width && p.gradeWindow.height == g.extent.height &&
+        p.gradeScene.width == scene.width && p.gradeScene.height == scene.height && p.gradeFormat == g.sceneFormat) {
+        return true;
+    }
+    if (g.frameSerial) WaitFrame(g.frameSerial, 2000000000ull);   // (the sets may be in use)
+    DestroyGradeTargets();
+    VkExtent2D e[PostState::kBloomCount];
+    e[0].width  = std::max(1u, std::min(kBloomWidth, scene.width));
+    e[0].height = std::max(1u, (uint32_t)((float)e[0].width * (float)scene.height / (float)scene.width + 0.5f));
+    e[2] = { std::max(1u, e[0].width / 4), std::max(1u, e[0].height / 4) };
+    e[4] = { std::max(1u, e[2].width / 4), std::max(1u, e[2].height / 4) };
+    e[1] = e[0]; e[3] = e[2]; e[5] = e[4];
+    for (int i = 0; i < PostState::kBloomCount; ++i) {
+        if (!CreateSizedTarget(kBloomFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, e[i],
+                               p.bloom[i], p.bloomView[i], p.bloomMemory[i])) {
+            SetError("post: creating the bloom's images failed");
+            DestroyGradeTargets();
+            return false;
+        }
+        p.bloomExtent[i] = e[i];
+    }
+    if (!CreateTarget(g.sceneFormat, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                      p.gradeSource, p.gradeSourceView, p.gradeSourceMemory)) {
+        SetError("post: creating the grade's copy of the scene failed");
+        DestroyGradeTargets();
+        return false;
+    }
+    // all readable from now on (contents undefined until written)
+    for (int i = 0; i < PostState::kBloomCount; ++i) {
+        ImageBarrier(cmd, p.bloom[i], VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }
+    ImageBarrier(cmd, p.gradeSource, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    VkDescriptorImageInfo infos[16];
+    VkWriteDescriptorSet  writes[16];
+    unsigned n = 0;
+    const VkImageLayout ro = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    for (int i = 0; i < PostState::kBloomCount; ++i, ++n)
+        WriteImage(p.bloomSet[i], 0, p.bloomView[i], p.linear, ro, infos[n], writes[n]);
+    WriteImage(p.gradeSourceSet, 0, p.gradeSourceView, p.linear, ro, infos[n], writes[n]); ++n;
+    WriteImage(p.bloomAddSet[0], 0, p.bloomView[PostState::kBloomM0], p.nearest, ro, infos[n], writes[n]); ++n;
+    WriteImage(p.bloomAddSet[0], 1, p.bloomView[PostState::kBloomL0], p.linear, ro, infos[n], writes[n]); ++n;
+    WriteImage(p.bloomAddSet[1], 0, p.bloomView[PostState::kBloomH0], p.nearest, ro, infos[n], writes[n]); ++n;
+    WriteImage(p.bloomAddSet[1], 1, p.bloomView[PostState::kBloomM1], p.linear, ro, infos[n], writes[n]); ++n;
+    WriteImage(p.gradeSet, 0, p.gradeSourceView, p.nearest, ro, infos[n], writes[n]); ++n;
+    WriteImage(p.gradeSet, 1, p.bloomView[PostState::kBloomH1], p.linear, ro, infos[n], writes[n]); ++n;
+    WriteImage(p.gradeSet, 2, p.gradeSourceView, p.linear, ro, infos[n], writes[n]); ++n;   // (no table yet)
+    g_api.UpdateDescriptorSets(g.device, n, writes, 0, nullptr);
+    p.gradeLutView = p.gradeSourceView;
+    p.gradeWindow  = g.extent;
+    p.gradeScene   = scene;
+    p.gradeFormat  = g.sceneFormat;
+    Trace("  grade: bloom %ux%u, %ux%u, %ux%u for a scene of %ux%u", e[0].width, e[0].height, e[2].width, e[2].height,
+          e[4].width, e[4].height, scene.width, scene.height);
+    return true;
+}
+
+// One bloom pass: from the image the set reads into bloom image `to` (all of it).
+void BloomPass(VkCommandBuffer cmd, VkPipeline pipeline, VkPipelineLayout layout, VkDescriptorSet set, int to,
+               const float push[8])
+{
+    RecordPass(cmd, p.bloom[to], p.bloomView[to], pipeline, layout, set, push, 32, p.bloomExtent[to]);
+}
+
 } // namespace
 
 // (R10.4) The scene's rendering scope has ended and the stencil holds the outlines' marks (VK8_SetOutlines): the
@@ -1178,6 +1404,136 @@ void vk8::PostOutlines(VkCommandBuffer cmd)
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+}
+
+// (R10.5) The scene's grade (VK8_SetSceneGrade): the bloom from a copy of the scene, then the scene image written
+// again from the copy -- linear, plus the bloom, Red Alert 3's resolve curve, the lookup table.
+void vk8::PostGrade(VkCommandBuffer cmd)
+{
+    if (!g.gradeFrame || !InitPost() || !InitGrade()) return;
+    const VkExtent2D scene = g.frameScaled ? g.renderExtent : g.extent;
+    if (!EnsureGradeTargets(cmd, scene)) return;
+    // the lookup table (any texture of the device: an RA3 asset made into one by the caller)
+    Texture* lut = g.grade.lut && g.grade.lutSize >= 2 ? SampledTexture(TextureFromHandle(g.grade.lut)) : nullptr;
+    if (lut && lut->height != lut->width * lut->width) lut = nullptr;
+    const VkImageView lutView = lut ? lut->view : p.gradeSourceView;
+    if (lutView != p.gradeLutView) {
+        if (g.frameSerial) WaitFrame(g.frameSerial, 2000000000ull);
+        VkDescriptorImageInfo ii;
+        VkWriteDescriptorSet w;
+        WriteImage(p.gradeSet, 2, lutView, p.linear, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, ii, w);
+        g_api.UpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+        p.gradeLutView = lutView;
+    }
+    if (p.bloomDownPipeline == VK_NULL_HANDLE) p.bloomDownPipeline = CreatePostPipeline(p.bloomDownFrag, p.layout, kBloomFormat, false);
+    if (p.bloomBlurPipeline == VK_NULL_HANDLE) p.bloomBlurPipeline = CreatePostPipeline(p.bloomBlurFrag, p.layout, kBloomFormat, false);
+    if (p.bloomAddPipeline == VK_NULL_HANDLE) p.bloomAddPipeline = CreatePostPipeline(p.bloomAddFrag, p.layout2, kBloomFormat, false);
+    if (p.gradePipeline == VK_NULL_HANDLE) p.gradePipeline = CreatePostPipeline(p.gradeFrag, p.gradeLayout, g.sceneFormat, false);
+    if (!p.bloomDownPipeline || !p.bloomBlurPipeline || !p.bloomAddPipeline || !p.gradePipeline) return;
+    const bool srgb = IsSrgb(g.sceneFormat);
+    const bool bloom = g.grade.bloomIntensity > 0.0f;
+    if (!p.gradeTraced) {
+        p.gradeTraced = true;
+        Trace("  grade: exposure %.2f, bloom %.2f, lookup table %s (%u) at %.2f, curve %u", g.grade.exposure, g.grade.bloomIntensity,
+              lut ? "yes" : "no", g.grade.lutSize, g.grade.lutBlend, g.grade.curve);
+    }
+
+    // the scene copied (its part of the image)
+    ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    ImageBarrier(cmd, p.gradeSource, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageCopy region = {};
+    region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.srcSubresource.layerCount = 1;
+    region.dstSubresource = region.srcSubresource;
+    region.extent = { scene.width, scene.height, 1 };
+    g_api.CmdCopyImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       p.gradeSource, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    ImageBarrier(cmd, p.gradeSource, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    ImageBarrier(cmd, g.sceneImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    using S = PostState;
+    if (bloom) {
+        auto down = [&](VkDescriptorSet set, VkExtent2D from, VkExtent2D fromImage, int to, float halfKernel, float mode) {
+            const VkExtent2D t = p.bloomExtent[to];
+            const float push[8] = { (float)from.width / (float)t.width, (float)from.height / (float)t.height,
+                                    1.0f / (float)fromImage.width, 1.0f / (float)fromImage.height,
+                                    halfKernel, mode, (float)from.width, (float)from.height };
+            BloomPass(cmd, p.bloomDownPipeline, p.layout, set, to, push);
+        };
+        auto blur = [&](int from, int to, bool vertical) {
+            const VkExtent2D e = p.bloomExtent[from];
+            const float push[8] = { 1.0f, 1.0f, 1.0f / (float)e.width, 1.0f / (float)e.height,
+                                    vertical ? 0.0f : 1.0f, vertical ? 1.0f : 0.0f, (float)e.width, (float)e.height };
+            BloomPass(cmd, p.bloomBlurPipeline, p.layout, p.bloomSet[from], to, push);
+        };
+        auto add = [&](int sum, int level, int smaller, int to) {
+            const VkExtent2D a = p.bloomExtent[level], b = p.bloomExtent[smaller];
+            const float push[8] = { (float)b.width / (float)a.width, (float)b.height / (float)a.height,
+                                    1.0f / (float)b.width, 1.0f / (float)b.height, (float)b.width, (float)b.height, 0, 0 };
+            BloomPass(cmd, p.bloomAddPipeline, p.layout2, p.bloomAddSet[sum], to, push);
+        };
+        // the bright parts at the largest size: a box over as many scene pixels as one of its pixels covers
+        // (Red Alert 3's DownsampleInitial: half the kernel 1..5)
+        const float ratio = (float)scene.width / (float)p.bloomExtent[S::kBloomH0].width;
+        const float halfKernel = (float)(std::max(0, std::min(4, (int)(ratio / 2.0f - 0.5f))) + 1);
+        down(p.gradeSourceSet, scene, g.extent, S::kBloomH0, halfKernel, srgb ? 2.0f : 1.0f);
+        down(p.bloomSet[S::kBloomH0], p.bloomExtent[S::kBloomH0], p.bloomExtent[S::kBloomH0], S::kBloomM0, 2.0f, 0.0f);
+        down(p.bloomSet[S::kBloomM0], p.bloomExtent[S::kBloomM0], p.bloomExtent[S::kBloomM0], S::kBloomL0, 2.0f, 0.0f);
+        blur(S::kBloomL0, S::kBloomL1, false);
+        blur(S::kBloomL1, S::kBloomL0, true);
+        add(0, S::kBloomM0, S::kBloomL0, S::kBloomM1);
+        blur(S::kBloomM1, S::kBloomM0, false);
+        blur(S::kBloomM0, S::kBloomM1, true);
+        add(1, S::kBloomH0, S::kBloomM1, S::kBloomH1);
+        blur(S::kBloomH1, S::kBloomH0, false);
+        blur(S::kBloomH0, S::kBloomH1, true);
+    }
+
+    // the scene image written again
+    VkRenderingAttachmentInfo color = {};
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = g.sceneView;
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo ri = {};
+    ri.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    ri.renderArea.extent    = scene;
+    ri.layerCount           = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments    = &color;
+    g_api.CmdBeginRendering(cmd, &ri);
+    g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.gradePipeline);
+    g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.gradeLayout, 0, 1, &p.gradeSet, 0, nullptr);
+    VkViewport vp = {};
+    vp.width = (float)scene.width; vp.height = (float)scene.height; vp.maxDepth = 1.0f;
+    g_api.CmdSetViewport(cmd, 0, 1, &vp);
+    VkRect2D sc = {};
+    sc.extent = scene;
+    g_api.CmdSetScissor(cmd, 0, 1, &sc);
+    const VkExtent2D h = p.bloomExtent[S::kBloomH1];
+    const float push[16] = {
+        (float)h.width / (float)scene.width, (float)h.height / (float)scene.height, 1.0f / (float)h.width, 1.0f / (float)h.height,
+        (float)h.width, (float)h.height, bloom ? g.grade.bloomIntensity : 0.0f, g.grade.exposure > 0.0f ? g.grade.exposure : 1.0f,
+        lut ? (float)g.grade.lutSize : 0.0f, std::max(0.0f, std::min(1.0f, g.grade.lutBlend)), (float)std::min(2u, g.grade.curve), 0.0f,
+        srgb ? 0.0f : 1.0f, srgb ? 1.0f : 0.0f, 0.0f, 0.0f };
+    g_api.CmdPushConstants(cmd, p.gradeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
+    g_api.CmdDraw(cmd, 3, 1, 0, 0);
+    g_api.CmdEndRendering(cmd);
+    g.boundPipeline = VK_NULL_HANDLE;
+    g.boundSet      = VK_NULL_HANDLE;
 }
 
 // Frame start (command buffer begun, scene rendering not yet): temporal AA
@@ -1418,7 +1774,8 @@ void vk8::DestroyPostPipelines()
     if (g.device == VK_NULL_HANDLE || !g_api.DestroyPipeline) return;
     VkPipeline* all[] = { &p.fxaaPipeline, &p.resolvePipeline, &p.taaPipeline,
                           &p.smaaEdgePipeline, &p.smaaWeightPipeline, &p.smaaBlendPipeline,
-                          &p.velocityPipeline, &p.velocityViewPipeline, &p.outlineBlurPipeline, &p.outlinePipeline };
+                          &p.velocityPipeline, &p.velocityViewPipeline, &p.outlineBlurPipeline, &p.outlinePipeline,
+                          &p.bloomDownPipeline, &p.bloomBlurPipeline, &p.bloomAddPipeline, &p.gradePipeline };
     for (VkPipeline* pl : all) {
         if (*pl != VK_NULL_HANDLE) { g_api.DestroyPipeline(g.device, *pl, nullptr); *pl = VK_NULL_HANDLE; }
     }
@@ -1437,6 +1794,7 @@ void vk8::DestroyPostTargets()
     DestroyTarget(p.outlineImage, p.outlineView, p.outlineMemory);
     p.outlineExtent  = { 0, 0 };
     p.outlineStencil = VK_NULL_HANDLE;   // the depth buffer is recreated too
+    DestroyGradeTargets();
     p.boundView = VK_NULL_HANDLE;   // the scene image may be recreated as well
 }
 
@@ -1454,8 +1812,12 @@ void vk8::DestroyPostResources()
     if (p.taaSetLayout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.taaSetLayout, nullptr);
     if (p.layout2 != VK_NULL_HANDLE) g_api.DestroyPipelineLayout(g.device, p.layout2, nullptr);
     if (p.set2Layout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.set2Layout, nullptr);
+    if (p.gradePool != VK_NULL_HANDLE) g_api.DestroyDescriptorPool(g.device, p.gradePool, nullptr);
+    if (p.gradeLayout != VK_NULL_HANDLE) g_api.DestroyPipelineLayout(g.device, p.gradeLayout, nullptr);
+    if (p.set3Layout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.set3Layout, nullptr);
     VkShaderModule* modules[] = { &p.vertex, &p.fxaa, &p.taa, &p.resolve, &p.smaaEdges, &p.smaaWeights, &p.smaaBlend,
-                                  &p.velocityFrag, &p.velocityViewFrag, &p.outlineBlurFrag, &p.outlineFrag };
+                                  &p.velocityFrag, &p.velocityViewFrag, &p.outlineBlurFrag, &p.outlineFrag,
+                                  &p.bloomDownFrag, &p.bloomBlurFrag, &p.bloomAddFrag, &p.gradeFrag };
     for (VkShaderModule* m : modules) {
         if (*m != VK_NULL_HANDLE) g_api.DestroyShaderModule(g.device, *m, nullptr);
     }

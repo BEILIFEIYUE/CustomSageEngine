@@ -2229,6 +2229,67 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 	}
 }
 
+namespace
+{
+/// (R10.5) colour lookup tables: a volume Texture asset as a 2D texture of its slices one under the other, and its size
+std::map<const Sage::Asset *, std::pair<VK8_Texture, unsigned>> g_lookupTables;
+
+std::pair<VK8_Texture, unsigned> lookupTable(const Sage::Asset *a)
+{
+	auto it = g_lookupTables.find(a);
+	if (it != g_lookupTables.end())
+		return it->second;
+	std::pair<VK8_Texture, unsigned> made(0, 0);
+	const uint8_t *dds = nullptr;
+	uint32_t size = 0;
+	if (Sage::textureDDS(*a, dds, size))
+	{
+		auto u32 = [&](uint32_t off) { uint32_t v; memcpy(&v, dds + off, 4); return v; };
+		const unsigned height = u32(12), width = u32(16), depth = u32(24);
+		const uint32_t pfFlags = u32(80), bits = u32(88), caps2 = u32(112);
+		const size_t bytes = (size_t)width * height * depth * 4;
+		// DDSCAPS2_VOLUME, uncompressed 32-bit (A8R8G8B8 / X8R8G8B8: B, G, R, A in memory), a cube of 2..64
+		if ((caps2 & 0x200000) && !(pfFlags & 4) && bits == 32 && width == height && width == depth && width >= 2 &&
+		    width <= 64 && size >= 128 + bytes)
+		{
+			std::vector<uint8_t> px(dds + 128, dds + 128 + bytes);
+			if (!(pfFlags & 1))
+				for (size_t k = 3; k < px.size(); k += 4)
+					px[k] = 255;
+			const VK8_Texture tex = g_api->CreateTexture(width, height * depth, 1, VK8_TEXFMT_BGRA8);
+			if (tex && g_api->UploadTexture(tex, 0, px.data(), px.size()))
+				made = std::make_pair(tex, width);
+			else if (tex)
+				g_api->DestroyTexture(tex);
+		}
+		say("lookup table %s: %s (%ux%ux%u, %u bits, flags %x, caps2 %x)", a->name, made.first ? "loaded" : "not usable",
+		    width, height, depth, bits, pfFlags, caps2);
+	}
+	else
+		say("lookup table %s: no DDS", a->name);
+	g_lookupTables[a] = made;
+	return made;
+}
+} // namespace
+
+void setSceneGrade(const Sage::Asset *lookup, float lutBlend, float bloomIntensity, unsigned curve, float exposure)
+{
+	if (!ready() || g_api->size < sizeof(VK8_ProgramApi) || !g_api->SetSceneGrade)
+		return;
+	VK8_SceneGrade grade = {};
+	grade.exposure = exposure > 0 ? exposure : 1.0f;
+	grade.curve = curve;
+	grade.bloomIntensity = bloomIntensity > 0 ? bloomIntensity : 0.0f;
+	if (lookup && lutBlend > 0)
+	{
+		const std::pair<VK8_Texture, unsigned> t = lookupTable(lookup);
+		grade.lut = t.first;
+		grade.lutSize = t.second;
+		grade.lutBlend = lutBlend;
+	}
+	g_api->SetSceneGrade(&grade);
+}
+
 void beginOutlines(const View &view)
 {
 	g_outlineMark = 0;
@@ -2268,6 +2329,9 @@ void shutdown()
 		for (auto &kv : g_textures)
 			if (kv.second)
 				g_api->DestroyTexture(kv.second);
+		for (auto &kv : g_lookupTables)
+			if (kv.second.first)
+				g_api->DestroyTexture(kv.second.first);
 		for (auto &kv : g_programs)
 			if (kv.second)
 				g_api->DestroyProgram(kv.second);
@@ -2281,6 +2345,7 @@ void shutdown()
 	}
 	g_lightSpaceCubes.clear();
 	g_textures.clear();
+	g_lookupTables.clear();
 	g_programs.clear();
 	for (auto &kv : g_models)
 		if (kv.second)

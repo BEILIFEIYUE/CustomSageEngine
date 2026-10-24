@@ -205,6 +205,19 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 	toTexture.m[1][1] = -0.5f;
 	toTexture.m[3][0] = 0.5f - 0.5f / SIZE;
 	toTexture.m[3][1] = 0.5f - 0.5f / SIZE;
+	// (R10.5) a low sun (an evening's, 12 degrees): across the texels shadow() compares the ground with, its depth
+	// in the map changes more than the effects' own bias (0.0015 of the depth range: ShadowMap.fxh), and the ground
+	// shadows itself in dots and stripes. The ground is moved towards the light by the rest of what it changes
+	// over one and a half texels.
+	{
+		const float range = back + radius + 200 - 1;
+		const float texel = 2 * radius / SIZE;
+		const float horizontal = sqrtf(sun[0] * sun[0] + sun[1] * sun[1]);
+		const float needed = 1.5f * texel * horizontal / sun[2];       // world units (cot of the elevation)
+		const float extra = needed - 0.0015f * range;
+		if (extra > 0)
+			toTexture.m[3][2] = -extra / range;
+	}
 	RA3Render::Shadow shadow;
 	shadow.map = g_map;
 	shadow.size = SIZE;

@@ -630,6 +630,7 @@ extern "C" const VK8_ProgramApi* VK8_GetProgramApi(void)
         api.GetSceneSize       = VK8_GetSceneSize;
         api.CreateRenderTargetFormat = VK8_CreateRenderTargetFormat;
         api.SetOutlines        = VK8_SetOutlines;
+        api.SetSceneGrade      = VK8_SetSceneGrade;
         api.size           = sizeof(api);
     }
     return &api;

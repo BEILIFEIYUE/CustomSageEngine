@@ -280,6 +280,28 @@ int         VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, unsign
 #define VK8_OUTLINE_MASK     0xC0u
 void        VK8_SetOutlines(unsigned marked);
 
+// --- the scene's grade (OpenCNC, R10.5) --------------------------------------------
+// Red Alert 3's picture goes through its post effects before it reaches the screen
+// (its PostFX_Bloom and PostFX_LookupTable, as its maps set them): a glow of the bright
+// parts added (bloom), its resolve curve from linear colours to the screen's in place
+// of the plain gamma curve (6c (1 + c / 6) / (1 + 6c), after the exposure), and a
+// colour lookup table blended in.  At VK8_EndScene, after the outlines, before the
+// anti-aliasing.  Set every frame it applies (before VK8_EndScene); null: none.
+typedef struct VK8_SceneGrade {
+    float       exposure;       // the linear colours are multiplied by it first (1)
+    float       bloomIntensity; // 0: no bloom
+    VK8_Texture lut;            // 0: none; a 2D BGRA texture of size x size*size: the slices of a size^3
+                                // table one under the other (red across, green down a slice, blue the slice)
+    unsigned    lutSize;
+    float       lutBlend;       // 0..1
+    unsigned    curve;          // from linear colours to the screen's: VK8_GRADE_RESOLVE (Red Alert 3's resolve
+                                // curve), VK8_GRADE_LINEAR (none: linear colours shown as they are), VK8_GRADE_GAMMA
+} VK8_SceneGrade;
+#define VK8_GRADE_RESOLVE 0u
+#define VK8_GRADE_LINEAR  1u
+#define VK8_GRADE_GAMMA   2u
+void        VK8_SetSceneGrade(const VK8_SceneGrade* grade);
+
 // --- drawing ----------------------------------------------------------------
 // The D3D8 layer resolves FVF codes, primitive types and handles into these
 // plain values.  Render-state and texture-stage values keep their D3D8
@@ -574,6 +596,7 @@ typedef struct VK8_ProgramApi {
     int         (*GetSceneSize)(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height);
     VK8_Texture (*CreateRenderTargetFormat)(unsigned width, unsigned height, unsigned format);
     void        (*SetOutlines)(unsigned marked);    // (R10.4)
+    void        (*SetSceneGrade)(const VK8_SceneGrade* grade);   // (R10.5)
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

@@ -279,6 +279,14 @@ void beginOutlines(const View &view);
 void setOutlineMark(unsigned mark);
 void endOutlines(unsigned marked);
 
+/// (R10.5) Red Alert 3's post effects on this frame's scene (a map's PostEffectsChunk; VK8_SetSceneGrade): its resolve
+/// curve in place of the gamma curve, a bloom of this intensity (0: none), a colour lookup table (a volume Texture asset,
+/// 32-bit, size^3; null: none) blended in by `lutBlend`. Call while the scene is drawn, every frame it applies.
+/// `curve`: from linear colours to the screen's (VK8_GRADE_*: Red Alert 3's resolve curve, none, gamma)
+enum GradeCurve { CURVE_RESOLVE = 0, CURVE_LINEAR = 1, CURVE_GAMMA = 2 };
+void setSceneGrade(const Sage::Asset *lookupTable, float lutBlend, float bloomIntensity, unsigned curve = CURVE_RESOLVE,
+                   float exposure = 1.0f);
+
 /// a 1 x 1 texture of one colour (0xAARRGGBB), made once
 unsigned long long solidTexture(uint32_t argb);
 /// the GPU texture of a Texture asset (loaded once; 0 when it cannot be read); (R7.7) also an OnDemandTexture (its

@@ -121,6 +121,10 @@ public:
 	/// marked for the glow the Vulkan backend draws around them (RA3Render::beginOutlines); after the scene's opaque
 	/// parts are drawn, before endFrame (from W3DView::draw)
 	static void renderOutlines(CameraClass *camera);
+	/// (R10.5) Red Alert 3 mode: the loaded map's post effects (its PostEffectsChunk: bloom, colour lookup table; Red
+	/// Alert 3's resolve curve always) on this frame's scene (RA3Render::setSceneGrade); from W3DView::draw with the
+	/// outlines
+	static void applyPostEffects();
 	/// the models in view this frame that cast shadows, into the shadow map: `view` is an
 	/// RA3Render::View from the sun (RA3Shadows, before the terrain and the models are drawn)
 	static void renderShadowCasters(const void *view);

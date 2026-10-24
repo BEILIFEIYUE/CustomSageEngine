@@ -237,9 +237,16 @@ MapEnvironment &mapEnvironment()
 	return env;
 }
 
+MapPostEffects &mapPostEffects()
+{
+	static MapPostEffects effects;
+	return effects;
+}
+
 void reset()
 {
 	mapEnvironment() = MapEnvironment();
+	mapPostEffects() = MapPostEffects();
 }
 
 } // namespace RA3Terrain

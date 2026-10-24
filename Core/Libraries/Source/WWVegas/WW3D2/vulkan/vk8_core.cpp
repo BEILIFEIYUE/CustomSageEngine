@@ -1668,6 +1668,7 @@ bool vk8::BeginFrame(void)
     g.frameOpen     = true;
     g.frameInScene  = true;
     g.outlineMarks  = 0;
+    g.gradeFrame    = false;
     g.rtColor       = nullptr;
     g.rtDepth       = nullptr;
     g.frameImage    = imageIndex;
@@ -1702,6 +1703,8 @@ static void CompositeScene(void)
 
     // (R10.4) Red Alert 3's selection outlines, onto the scene before its anti-aliasing.
     if (g.outlineMarks) PostOutlines(cmd);
+    // (R10.5) and its post effects (bloom, resolve curve, lookup table)
+    if (g.gradeFrame) PostGrade(cmd);
 
     // Post-processing (anti-aliasing) leaves its result readable and draws it
     // onto the swapchain image in the interface's rendering scope below.
@@ -2033,6 +2036,13 @@ extern "C" int VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, uns
 extern "C" void VK8_SetOutlines(unsigned marked)
 {
     if (g.ready && g.frameOpen && g.frameInScene) g.outlineMarks |= marked & VK8_OUTLINE_MASK;
+}
+
+extern "C" void VK8_SetSceneGrade(const VK8_SceneGrade* grade)
+{
+    if (!g.ready || !g.frameOpen || !g.frameInScene) return;
+    g.gradeFrame = grade != nullptr;
+    if (grade) g.grade = *grade;
 }
 
 extern "C" void VK8_EndScene(void)

@@ -54,6 +54,19 @@ struct MapEnvironment
 };
 MapEnvironment &mapEnvironment();
 
+/// (R10.5) a Red Alert 3 map's PostEffectsChunk: the post-processing of its picture (the ones the engine does; Red
+/// Alert 3's maps also name "Distortion", which has no settings)
+struct MapPostEffects
+{
+	bool valid = false;
+	bool lookupTable = false;       ///< "LookupTable": a colour lookup table (a 3D texture) blended in
+	std::string lookupTexture;      ///< its LookupTexture, e.g. "LUSaturateColors_Vol"
+	float lookupBlend = 0;          ///< its BlendFactor (x)
+	bool bloom = false;             ///< "Bloom": a glow of the bright parts
+	float bloomIntensity = 0;       ///< its Intensity
+};
+MapPostEffects &mapPostEffects();
+
 /// the picture of a terrain texture of the loaded map, size x size pixels, BGRA, rows from the
 /// bottom (the order of TileData); false when the map's atlas does not have it
 bool texturePixels(const char *name, int size, std::vector<uint8_t> &bgra);
