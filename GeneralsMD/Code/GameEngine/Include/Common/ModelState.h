@@ -278,6 +278,13 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_FIRING_OR_RELOADING_A,
 	MODELCONDITION_FIRING_OR_RELOADING_B,
 	MODELCONDITION_FIRING_OR_RELOADING_C,
+	MODELCONDITION_USER_11,	///< OpenCNC (2.1a): Command & Conquer 3's and Kane's Wrath's (their upgrades set them: Kane's Wrath's
+	MODELCONDITION_USER_12,	///< MARVs, power plants, Tiberium crystals...)
+	MODELCONDITION_USER_13,
+	MODELCONDITION_USER_14,
+	MODELCONDITION_USER_15,
+	MODELCONDITION_USER_16,
+	MODELCONDITION_USER_17,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

@@ -218,6 +218,13 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"FIRING_OR_RELOADING_A",
 	"FIRING_OR_RELOADING_B",
 	"FIRING_OR_RELOADING_C",
+	"USER_11",
+	"USER_12",
+	"USER_13",
+	"USER_14",
+	"USER_15",
+	"USER_16",
+	"USER_17",
 
 	nullptr
 };
