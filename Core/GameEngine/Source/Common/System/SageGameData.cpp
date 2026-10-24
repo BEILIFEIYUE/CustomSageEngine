@@ -220,11 +220,12 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 					continue;
 				}
 				write(*it->second);
-				needs += std::string(" RA3_") + it->second->instanceName();
+				needs += " " + definitionPrefix() + it->second->instanceName();
 			}
 			char buf[64];
 			snprintf(buf, sizeof(buf), "  SciencePurchasePointCost = %u\n", v.getU32("TechPointsRequired"));
-			std::string block = std::string("Science RA3_") + t.instanceName() + "\n";
+			// (0.5: the current game's prefix, Common/SageGame.h)
+			std::string block = "Science " + definitionPrefix() + t.instanceName() + "\n";
 			if (!needs.empty())
 				block += "  PrerequisiteSciences =" + needs + "\n";
 			block += buf;
@@ -238,7 +239,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 	auto techName = [&](uint32_t id) -> std::string
 	{
 		const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(id);
-		return it == techs.end() ? std::string() : std::string("RA3_") + it->second->instanceName();
+		return it == techs.end() ? std::string() : definitionPrefix() + it->second->instanceName();
 	};
 	TokenObject firstPlayable;
 
@@ -274,7 +275,8 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			const Asset *go = find ? find("GameObject", building) : nullptr;
 			if (go)
 			{
-				s += std::string("  StartingBuilding = ") + go->instanceName() + "\n";
+				// (the engine's name, 0.5; startingBuildings has the game's, which the import takes)
+				s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
 				out.startingBuildings.push_back(go->instanceName());
 			}
 			else
@@ -287,7 +289,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			const std::string crawler = std::string(f.ra3) + "CrawlerAVehicle";
 			if (const Asset *go = find("GameObject", instanceHash(crawler.c_str())))
 			{
-				s += std::string("  StartingBuilding = ") + go->instanceName() + "\n";
+				s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
 				out.startingBuildings.push_back(go->instanceName());
 				out.notes.push_back(std::string(f.engine) + ": starts with " + go->instanceName() + " (the offense crawler)");
 			}
@@ -320,7 +322,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			{
 				if (const Asset *go = find ? find("GameObject", book) : nullptr)
 				{
-					s += std::string("  RA3SpellBook = ") + go->instanceName() + "\n";
+					s += "  RA3SpellBook = " + objectName(go->instanceName()) + "\n";
 					if (std::find(out.spellBooks.begin(), out.spellBooks.end(), go->instanceName()) == out.spellBooks.end())
 						out.spellBooks.push_back(go->instanceName());
 				}
@@ -335,7 +337,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 					if (tech.empty() || !up)
 						out.notes.push_back(std::string(f.engine) + ": a protocol's upgrade is not loaded");
 					else
-						s += "  RA3TechUpgrade = " + tech + " RA3_" + up->instanceName() + "\n";
+						s += "  RA3TechUpgrade = " + tech + " " + definitionPrefix() + up->instanceName() + "\n";
 				}
 			// RedAlertTemplate: the threat thresholds, the decays a second (yellow, orange, red), the tech point multipliers
 			if (pt.has("RedAlertTemplate"))
@@ -418,7 +420,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			{
 				if (find && find("GameObject", instanceHash(building.c_str())))
 				{
-					s += "  StartingBuilding = " + building + "\n";
+					s += "  StartingBuilding = " + objectName(building) + "\n";
 					out.startingBuildings.push_back(building);
 				}
 				else

@@ -39,6 +39,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace Sage
 {
 
@@ -90,6 +92,64 @@ inline bool structuredGame(Game g)
 inline const char *stringFileName(Game g)
 {
 	return g == Game::TiberiumWars || g == Game::KanesWrath ? "cnc3.csf" : "data\\gamestrings.csf";
+}
+
+// (0.5) The engine names of a game's definitions. Red Alert 3's and Uprising's are as they were: objects (units,
+// buildings, projectiles, map objects) by their own name; RA3_<name> weapons, armors, locomotors, upgrades, special
+// powers and sciences; RA3FX_ FXLists, RA3OCL_ object creation lists, RA3CS_ / RA3CB_ command sets and buttons. The
+// other games' carry their tag instead: CC3_GDIPredator, CC3_GDIPredatorTankCannon, CC3FX_..., KW_..., CC4_... The data
+// (maps, scenarios, the games' own references) names them as the game does: objectName gives the engine's name.
+// Not prefixed yet: audio events, particle systems, attribute modifiers, models and textures, factions (one game's data
+// at a time cannot clash; several games at once is the extra project, E1-E3).
+
+/// "RA3" (Red Alert 3 and Uprising), "CC3", "KW", "CC4"
+inline const char *nameTag(Game g)
+{
+	switch (g)
+	{
+	case Game::TiberiumWars: return "CC3";
+	case Game::KanesWrath: return "KW";
+	case Game::TiberianTwilight: return "CC4";
+	default: return "RA3";
+	}
+}
+inline const char *nameTag()
+{
+	return nameTag(currentGame());
+}
+/// the prefix of the weapons, armors, locomotors, upgrades, special powers and sciences: "RA3_", "CC3_"...
+inline std::string definitionPrefix()
+{
+	return std::string(nameTag()) + "_";
+}
+/// whether the current game's objects carry the prefix (all but Red Alert 3's and Uprising's)
+inline bool prefixedObjects()
+{
+	return currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising;
+}
+/// the engine's name of one of the current game's objects
+inline std::string objectName(const char *dataName)
+{
+	return prefixedObjects() ? definitionPrefix() + dataName : std::string(dataName);
+}
+inline std::string objectName(const std::string &dataName)
+{
+	return objectName(dataName.c_str());
+}
+/// the game's own name of an object the engine names (the prefix taken off; a name without it as it is)
+inline std::string dataObjectName(const char *engineName)
+{
+	if (prefixedObjects())
+	{
+		const std::string p = definitionPrefix();
+		size_t i = 0;
+		for (; i < p.size() && engineName[i]; ++i)
+			if ((engineName[i] | 0x20) != (p[i] | 0x20))   // (letters in any case; the prefix is letters, digits and _)
+				break;
+		if (i == p.size())
+			return std::string(engineName + p.size());
+	}
+	return std::string(engineName);
 }
 
 } // namespace Sage

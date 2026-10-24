@@ -57,6 +57,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageGame.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
@@ -257,7 +258,7 @@ void RA3AIPlayer::buyProtocols()
 			if (!c.power || c.weight <= 0.0f)
 				continue;
 			AsciiString name;
-			name.format("RA3_%s", c.power->instanceName());
+			name.format("%s%s", Sage::definitionPrefix().c_str(), c.power->instanceName());
 			if (std::find(names.begin(), names.end(), name) == names.end())
 				continue;
 			const Int st = static_cast<Int>(TheScienceStore->getScienceFromInternalName(name));

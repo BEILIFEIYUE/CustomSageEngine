@@ -92,6 +92,7 @@
 #pragma once
 
 #include "Common/SageAssetStream.h"
+#include "Common/SageGame.h"
 
 #include <functional>
 #include <set>
@@ -120,8 +121,9 @@ struct ImportOptions
 	/// (0.4) whether a label of the string table has a text: the engine does not accept a DisplayName whose text is
 	/// empty (Tiberian Twilight's NAME:GDIConquerVehicle), it is left out then; nullptr = every label has
 	std::function<bool(const char *)> hasText;
-	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes)
-	std::string prefix = "RA3_";
+	/// prefix for the engine names of imported weapons/armors/locomotors (avoids clashes): the current game's (0.5:
+	/// RA3_, CC3_..., Common/SageGame.h definitionPrefix)
+	std::string prefix = definitionPrefix();
 };
 
 struct ImportResult

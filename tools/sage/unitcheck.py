@@ -395,10 +395,14 @@ def main():
     ap.add_argument('--cmp', help="the offline tests' cmp_<game>.txt: assets whose data differs from the XML")
     ap.add_argument('--known', help='known differences: lines "<game|*> <field> <regex of the item>  # why" '
                     '(unitcheck_known.txt)')
-    ap.add_argument('--prefix', default='RA3_', help='the prefix the importer gives weapons, armors, locomotors')
+    ap.add_argument('--prefix', help="the prefix the importer gives the game's definitions (0.5: RA3_ for Red Alert 3 and "
+                    "Uprising, whose objects have none; CC3_, KW_, CC4_ for objects and definitions alike)")
     ap.add_argument('--only', help='regex of the object names to check')
     ap.add_argument('--list', type=int, default=40, help='differences listed per field')
     a = ap.parse_args()
+    if a.prefix is None:
+        a.prefix = {'cc3': 'CC3_', 'kw': 'KW_', 'cc4': 'CC4_'}.get(a.game, 'RA3_')
+    object_prefix = '' if a.game in ('ra3', 'uprising') else a.prefix
 
     src = Source(a.xml)
     sections = read_dump(a.dump)
@@ -442,7 +446,7 @@ def main():
         if a.only and not re.search(a.only, name):
             continue
         go = src.get('GameObject', name)
-        eng = engine_object(sec, name)
+        eng = engine_object(sec, object_prefix + name)
         if go is None or eng is None:
             continue
         objects += 1

@@ -28,6 +28,7 @@
 #include "Common/MultiplayerSettings.h"
 #include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/Energy.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
@@ -431,7 +432,7 @@ int gCommands(lua_State *L)
 			if (!t->getRA3ButtonImage().isEmpty())
 				setString(L, "image", t->getRA3ButtonImage().str());
 		}
-		else if (b->getName().startsWith("RA3CB_"))
+		else if (b->getName().startsWith((std::string(Sage::nameTag()) + "CB_").c_str()))
 		{
 			// (an upgrade: its button's image, from its LogicCommand's button)
 			RA3UIData::Command rc;
@@ -1771,7 +1772,7 @@ int gAbilities(lua_State *L)
 		else if (c.options & 7u)
 			setString(L, "target", "object");
 		if (!c.upgrade.empty())
-			setString(L, "upgrade", (std::string("RA3_") + c.upgrade).c_str());
+			setString(L, "upgrade", (Sage::definitionPrefix() + c.upgrade).c_str());
 		if (!c.object.empty())
 			setString(L, "object", c.object.c_str());
 		setBool(L, "toggle", c.toggle);
@@ -1786,7 +1787,7 @@ int gAbilities(lua_State *L)
 			setString(L, "image", c.states[0].image.c_str());
 		if (!c.power.empty())
 		{
-			const std::string engine = "RA3_" + c.power;
+			const std::string engine = Sage::definitionPrefix() + c.power;
 			setString(L, "power", engine.c_str());
 			const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str())) : nullptr;
 			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
@@ -1826,7 +1827,7 @@ int gProtocols(lua_State *L)
 	const std::vector<AsciiString> names = TheScienceStore->friend_getScienceNames();
 	for (const AsciiString &full : names)
 	{
-		if (!full.startsWith("RA3_PlayerTech_"))
+		if (!full.startsWith((Sage::definitionPrefix() + "PlayerTech_").c_str()))
 			continue;
 		const ScienceType st = TheScienceStore->getScienceFromInternalName(full);
 		if (st == SCIENCE_INVALID)
@@ -1847,9 +1848,10 @@ int gProtocols(lua_State *L)
 		for (ScienceType need : TheScienceStore->getPrerequisites(st))
 		{
 			const AsciiString needName = TheScienceStore->getInternalNameForScience(need);
-			if (needName.startsWith("RA3_"))
+			const std::string prefix = Sage::definitionPrefix();
+			if (needName.startsWith(prefix.c_str()))
 			{
-				lua_pushstring(L, needName.str() + 4);
+				lua_pushstring(L, needName.str() + prefix.size());
 				lua_rawseti(L, -2, ++k);
 			}
 		}
@@ -2143,8 +2145,9 @@ int cRally(lua_State *L)
 int cBuyProtocol(lua_State *L)
 {
 	std::string name = luaL_checkstring(L, 1);
-	if (name.compare(0, 4, "RA3_") != 0)
-		name = "RA3_" + name;
+	const std::string prefix = Sage::definitionPrefix();
+	if (name.compare(0, prefix.size(), prefix) != 0)
+		name = prefix + name;
 	// (getScienceFromInternalName makes a number of any name)
 	bool known = false;
 	if (TheScienceStore)

@@ -541,7 +541,7 @@ std::string Importer::specialPower(uint32_t id)
 		auto tech = [&](uint32_t id) -> std::string
 		{
 			const Asset *pt = id && opt.find ? opt.find("PlayerTech", id) : nullptr;
-			const std::string n = pt ? std::string("RA3_") + pt->instanceName() : std::string();
+			const std::string n = pt ? opt.prefix + pt->instanceName() : std::string();
 			return !n.empty() && opt.knowsScience(n.c_str()) ? n : std::string();
 		};
 		const std::string required = tech(refId(t, "RequiredPlayerTech", "PlayerTech"));
@@ -560,7 +560,7 @@ std::string Importer::specialPower(uint32_t id)
 			std::string objects;
 			for (uint32_t id : t.object("GameDependency").ids("RequiredObject"))
 				if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
-					objects += std::string(" ") + go->instanceName();
+					objects += std::string(" ") + objectName(go->instanceName());
 			if (!objects.empty())
 				res.specialPowerIni += "  RA3RequiredObjects =" + objects + "\n";
 		}
@@ -1398,7 +1398,7 @@ std::string Importer::objectFilter(const TokenObject &f)
 			if (!a && opt.find)
 				a = opt.find("GameObject", f.u32At(off));
 			if (a)
-				s += std::string(" ") + sign + "THING:" + a->instanceName();
+				s += std::string(" ") + sign + "THING:" + objectName(a->instanceName());
 		}
 	};
 	things("IncludeThing", "+");
@@ -1442,7 +1442,7 @@ std::string Importer::objectFilterAsset(const Asset &a)
 	for (const char *sign : {"+", "-"})
 		for (uint32_t id : f.ids(sign[0] == '+' ? "IncludeThing" : "ExcludeThing"))
 			if (const Asset *g = opt.find ? opt.find("GameObject", id) : nullptr)
-				s += std::string(" ") + sign + "THING:" + g->instanceName();
+				s += std::string(" ") + sign + "THING:" + objectName(g->instanceName());
 	return s;
 }
 
@@ -1464,7 +1464,7 @@ std::string Importer::nuggetFilter(const TokenObject &n)
 /// commands' references); LogicCommand Type, Upgrade, Object (optional references)
 std::string Importer::commandSet(const Asset &cs)
 {
-	const std::string name = "RA3CS_" + std::string(cs.instanceName());
+	const std::string name = std::string(nameTag()) + "CS_" + cs.instanceName();
 	if (done.count("C:" + name))
 		return name;
 	done.insert("C:" + name);
@@ -1495,7 +1495,7 @@ std::string Importer::commandSet(const Asset &cs)
 			const Asset *up = upSlot ? refAt(*cmd, upSlot, "UpgradeTemplate") : nullptr;
 			if (!up)
 				continue;
-			const std::string button = "RA3CB_" + std::string(cmd->instanceName());
+			const std::string button = std::string(nameTag()) + "CB_" + cmd->instanceName();
 			if (!done.count("B:" + button))
 			{
 				done.insert("B:" + button);
@@ -1511,7 +1511,7 @@ std::string Importer::commandSet(const Asset &cs)
 		const Asset *what = objSlot ? refAt(*cmd, objSlot, "GameObject") : nullptr;
 		if (!what)
 			continue;
-		const std::string button = "RA3CB_" + std::string(cmd->instanceName());
+		const std::string button = std::string(nameTag()) + "CB_" + cmd->instanceName();
 		const std::string unit = createdObject(*what);
 		// (each button where it is first defined: a set imported meanwhile with the objects -- a construction yard's
 		// crane -- may name it)
@@ -1535,7 +1535,7 @@ std::string Importer::commandSet(const Asset &cs)
 /// plays it (its particle systems, sounds, view shakes)
 std::string Importer::fxList(const Asset &fx)
 {
-	const std::string name = "RA3FX_" + std::string(fx.instanceName());
+	const std::string name = std::string(nameTag()) + "FX_" + fx.instanceName();
 	if (done.count("F:" + name))
 		return name;
 	done.insert("F:" + name);
@@ -1548,7 +1548,7 @@ std::string Importer::fxList(const Asset &fx)
 /// its first nugget makes its objects where the shot lands (CREATE_AT_TARGET). Empty: nothing the engine can make.
 std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 {
-	const std::string name = "RA3OCL_" + std::string(a.instanceName());
+	const std::string name = std::string(nameTag()) + "OCL_" + a.instanceName();
 	atTarget = false;
 	// an "Xml" type, read by field name: its nugget lists; the nuggets are stored inline
 	if (!a.data)
@@ -1802,7 +1802,7 @@ float Importer::projectileSpeed(const Asset &go, float distance)
 // FIRE_STRAIGHT_THEN_CURVE (torpedoes), DETONATE_ON_APEX (the MIRV), GroundHitFX, the bounces.
 std::string Importer::projectile(const Asset &go)
 {
-	const std::string name = go.instanceName();
+	const std::string name = objectName(go.instanceName());
 	if (done.count("P:" + name))
 		return name;
 	done.insert("P:" + name);
@@ -2358,7 +2358,8 @@ void Importer::audioArrays(const TokenObject &t, std::string *fields, std::vecto
 			const char *kind = type == 0 ? "VoiceAttackUnit_" : type == 2 ? "VoiceEnterUnit_" : type == 4 ? "VoiceCreatedFrom_" : nullptr;
 			if (!ev || !target || !kind)
 				continue;
-			const std::string name = kind + std::string(target->instanceName());
+			// (the engine looks the voice up by the target's template name)
+			const std::string name = kind + objectName(target->instanceName());
 			if (written.insert(name).second)
 				named.push_back(std::make_pair(name, std::string(ev->instanceName())));
 		}
@@ -2616,8 +2617,9 @@ bool Importer::run(const Asset &go)
 /// its block in createdIni
 std::string Importer::createdObject(const Asset &go)
 {
-	const std::string name = go.instanceName();
-	if (done.count("O:" + name))
+	// (the engine's name: Common/SageGame.h objectName; done has the game's)
+	const std::string name = objectName(go.instanceName());
+	if (done.count(std::string("O:") + go.instanceName()))
 		return name;
 	res.createdIni += object(go);
 	return name;
@@ -2715,7 +2717,7 @@ std::string Importer::object(const Asset &go)
 	const TokenObject t = TokenObject::root(go);
 	const std::string id = go.instanceName();
 	done.insert("O:" + id);
-	std::string s = "Object " + id + "\n";
+	std::string s = "Object " + objectName(id) + "\n";
 	// the name the game shows: Red Alert 3's and Uprising's string file has NAME:<object> (GameText adds it); (0.4) the
 	// other games' objects name their own label (DisplayName: Command & Conquer 3's Name:GDIPredatorTank), and a
 	// label without text is left out (the engine does not accept it)
@@ -2928,7 +2930,7 @@ std::string Importer::object(const Asset &go)
 					if (!a && opt.find)
 						a = opt.find("GameObject", f.u32At(off));
 					if (a)
-						things += std::string(" ") + a->instanceName();
+						things += std::string(" ") + objectName(a->instanceName());
 				}
 			}
 			areas += "    Area = " + num(rx) + " " + num(ry) + types +
@@ -2969,14 +2971,14 @@ std::string Importer::object(const Asset &go)
 		{
 			for (const uint32_t off : dep.valueList("RequiredObject"))
 				if (const Asset *o = opt.find ? opt.find("GameObject", dep.u32At(off)) : nullptr)
-					pre += "    Object = " + std::string(o->instanceName()) + "\n";
+					pre += "    Object = " + objectName(o->instanceName()) + "\n";
 			const TokenObject filter = dep.object("ObjectFilter");
 			if (filter.valid())
 			{
 				std::string any;
 				for (const uint32_t off : filter.valueList("IncludeThing"))
 					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
-						any += " " + std::string(o->instanceName());
+						any += " " + objectName(o->instanceName());
 				if (!any.empty())
 					pre += "    Object =" + any + "\n";
 			}
@@ -4020,7 +4022,7 @@ std::string Importer::object(const Asset &go)
 			if (filter.valid())
 				for (const uint32_t off : filter.valueList("IncludeThing"))
 					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
-						connects += " " + std::string(o->instanceName());
+						connects += " " + objectName(o->instanceName());
 			std::string cond = flagNames(m.getFlags("SecondaryModelConditions", ModelConditionWords), ModelConditionNames);
 			std::string status = flagNames(m.getFlags("SecondaryObjectStatus", ObjectStatusWords), ObjectStatusNames);
 			cond = cond.substr(0, cond.find(' '));
@@ -4224,7 +4226,7 @@ std::string Importer::object(const Asset &go)
 			if (filter.valid())
 				for (const uint32_t off : filter.valueList("IncludeThing"))
 					if (const Asset *o = opt.find ? opt.find("GameObject", filter.u32At(off)) : nullptr)
-						names += " " + std::string(o->instanceName());
+						names += " " + objectName(o->instanceName());
 			const std::vector<uint32_t> triggers = m.valueList("TriggeredBy");
 			if (names.empty() || triggers.empty())
 				res.skipped.push_back(std::string("Behaviors/") + (receiver ? "TechUpgradeReceiver" : "TechUpgrade") + " (no filter or upgrade)");
@@ -4545,7 +4547,7 @@ std::string Importer::object(const Asset &go)
 			else if (const Asset *go = opt.find && m.getU32("ThingToSpawn") ? opt.find("GameObject", m.getU32("ThingToSpawn")) : nullptr)
 			{
 				const std::string thing = createdObject(*go);
-				oclName = "RA3OCL_Spawn_" + thing;
+				oclName = std::string(nameTag()) + "OCL_Spawn_" + thing;
 				if (done.insert("C:" + oclName).second)
 				{
 					std::string c = "ObjectCreationList " + oclName + "\n  CreateObject\n    ObjectNames = " + thing +

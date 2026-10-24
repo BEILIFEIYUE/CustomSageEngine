@@ -25,6 +25,7 @@
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
@@ -268,7 +269,8 @@ const ThingTemplate *thingOf(UnsignedInt instanceId)
 	if (it != c.things.end())
 		return it->second;
 	const Sage::Asset *a = TheSageAssetManager->find(Sage::hash("GameObject"), instanceId);
-	const ThingTemplate *t = a ? TheThingFactory->findTemplate(AsciiString(a->instanceName()), FALSE) : nullptr;
+	// (0.5: the engine's name of the game's object, Common/SageGame.h)
+	const ThingTemplate *t = a ? TheThingFactory->findTemplate(AsciiString(Sage::objectName(a->instanceName()).c_str()), FALSE) : nullptr;
 	c.things[instanceId] = t;
 	return t;
 }
@@ -284,7 +286,7 @@ const UpgradeTemplate *upgradeOf(UnsignedInt instanceId)
 	const Sage::Asset *a = TheSageAssetManager->find(Sage::hash("UpgradeTemplate"), instanceId);
 	AsciiString name;
 	if (a)
-		name.format("RA3_%s", a->instanceName());
+		name.format("%s%s", Sage::definitionPrefix().c_str(), a->instanceName());
 	const UpgradeTemplate *u = a ? TheUpgradeCenter->findUpgrade(name) : nullptr;
 	c.upgrades[instanceId] = u;
 	return u;
@@ -488,7 +490,7 @@ const WeaponTemplate *weaponOf(const Sage::Asset *asset)
 	if (!asset || !TheWeaponStore)
 		return nullptr;
 	AsciiString name;
-	name.format("RA3_%s", asset->instanceName());
+	name.format("%s%s", Sage::definitionPrefix().c_str(), asset->instanceName());
 	return TheWeaponStore->findWeaponTemplate(name);
 }
 
@@ -737,11 +739,11 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 			oo.time = order.real("Time");
 			oo.buildName = order.string("Build").c_str();
 			if (!oo.buildName.isEmpty() && TheThingFactory)
-				oo.build = TheThingFactory->findTemplate(oo.buildName, FALSE);
+				oo.build = TheThingFactory->findTemplate(AsciiString(Sage::objectName(oo.buildName.str()).c_str()), FALSE);
 			if (!oo.buildName.isEmpty() && !oo.build && TheUpgradeCenter)
 			{
 				AsciiString up;
-				up.format("RA3_%s", oo.buildName.str());
+				up.format("%s%s", Sage::definitionPrefix().c_str(), oo.buildName.str());
 				oo.upgrade = TheUpgradeCenter->findUpgrade(up);
 			}
 			oo.account = order.integer("Account", ACCOUNT_SLUSH_FUND);
@@ -958,7 +960,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 			continue;
 		AbilityDef a;
 		AsciiString name;
-		name.format("RA3_%s", sp->instanceName());
+		name.format("%s%s", Sage::definitionPrefix().c_str(), sp->instanceName());
 		a.power = TheSpecialPowerStore->findSpecialPowerTemplate(name);
 		if (!a.power)
 			continue;

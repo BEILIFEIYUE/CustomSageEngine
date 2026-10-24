@@ -23,6 +23,7 @@
 
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 
 #include <cstring>
@@ -109,7 +110,8 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets)
 	static std::map<uint32_t, uint32_t> buttons;	// special power -> its PlayerPowerButtonTemplate
 	static bool made = false;
 	const std::map<uint32_t, uint32_t> &all = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", buttons, made);
-	const char *name = strncmp(power, "RA3_", 4) == 0 ? power + 4 : power;
+	const std::string prefix = Sage::definitionPrefix();
+	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
 	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
 	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
 	if (!button || !button->data || button->size < POWER_DATA + 4)

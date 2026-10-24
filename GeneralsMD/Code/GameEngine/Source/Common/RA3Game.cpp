@@ -244,9 +244,27 @@ Player *ownerNamed(const std::string &word, Player *me)
 	return nullptr;
 }
 
+/// (0.5) a template by the name a scenario gives it: the engine's (CC3_GDIPredator) or the game's own (GDIPredator: the
+/// engine names the other games' objects with their prefix, Common/SageGame.h objectName)
+const ThingTemplate *findThing(const char *name)
+{
+	if (!name || !TheThingFactory)
+		return nullptr;
+	if (const ThingTemplate *tt = TheThingFactory->findTemplate(AsciiString(name), FALSE))
+		return tt;
+	return Sage::prefixedObjects() ? TheThingFactory->findTemplate(AsciiString(Sage::objectName(name).c_str()), FALSE) : nullptr;
+}
+
+/// (0.5) a science (protocol) by the name a scenario gives it, with or without the current game's prefix (RA3_...)
+std::string scienceName(const std::string &name)
+{
+	const std::string prefix = Sage::definitionPrefix();
+	return name.compare(0, prefix.size(), prefix) == 0 ? name : prefix + name;
+}
+
 Object *create(const char *templateName, Player *owner, const Coord3D &where, Real angle)
 {
-	const ThingTemplate *tt = TheThingFactory->findTemplate(templateName, FALSE);
+	const ThingTemplate *tt = findThing(templateName);
 	if (!tt || !owner)
 		return nullptr;
 	Object *obj = TheThingFactory->newObject(tt, owner->getDefaultTeam());
@@ -1402,7 +1420,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 			return false;
 	const std::string &verb = w[1];
 	std::vector<const Object *> objects(who.begin(), who.end());
-	const ThingTemplate *what = w.size() >= 3 ? TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE) : nullptr;
+	const ThingTemplate *what = w.size() >= 3 ? findThing(w[2].c_str()) : nullptr;
 	if (verb == "ability" && w.size() >= 3)
 	{
 		const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
@@ -1481,7 +1499,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		// name is given once the building is there
 		size_t k = 4;
 		Coord3D at, to;
-		const ThingTemplate *building = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+		const ThingTemplate *building = findThing(w[3].c_str());
 		if (!building || !parseWhere(w, k, at))
 		{
 			scn("t=%u line %d: %s: no such object or no place", t, c.line, verb.c_str());
@@ -1866,7 +1884,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// 0 yes, 1 the terrain, 2 not flat, 3 something in the way, ...), not asking where the player may build
 		size_t i = 2;
 		Coord3D pos;
-		const ThingTemplate *tt = TheThingFactory->findTemplate(AsciiString(w[1].c_str()), FALSE);
+		const ThingTemplate *tt = findThing(w[1].c_str());
 		if (!tt || !parseWhere(w, i, pos))
 		{
 			scn("line %d: legal %s: no such object or place", c.line, w[1].c_str());
@@ -2131,7 +2149,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		else
 		{
-			const std::string name = w[1].compare(0, 4, "RA3_") == 0 ? w[1] : "RA3_" + w[1];
+			const std::string name = scienceName(w[1]);
 			const ScienceType st = TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()));
 			if (st == SCIENCE_INVALID)
 				scn("t=%u line %d: no protocol %s", t, c.line, name.c_str());
@@ -2173,7 +2191,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "expect" && w.size() >= 3 && (w[1] == "protocol" || w[1] == "noprotocol"))
 	{
 		Player *p = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
-		const std::string name = w[2].compare(0, 4, "RA3_") == 0 ? w[2] : "RA3_" + w[2];
+		const std::string name = scienceName(w[2]);
 		const ScienceType st = TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()));
 		const bool has = p && st != SCIENCE_INVALID && p->hasScience(st);
 		char text[192];
@@ -2530,7 +2548,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R6.4) expect <yard> construct <building> none|building|ready
 			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
-			const ThingTemplate *tt = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+			const ThingTemplate *tt = findThing(w[3].c_str());
 			Real progress = 0;
 			const RA3ConstructionQueue::State st = cq && tt ? cq->stateOf(tt, &progress) : RA3ConstructionQueue::NONE;
 			static const char *const NAMES[] = {"none", "building", "ready"};
@@ -2546,7 +2564,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			// (R6.10 (3)) expect <factory> making <unit or upgrade> <cmp> <percent>: how far the first of them in its queue is
 			// (-1: none in it), "on hold" in the log when it is
 			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
-			const ThingTemplate *tt = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+			const ThingTemplate *tt = findThing(w[3].c_str());
 			const UpgradeTemplate *u = tt ? nullptr : TheUpgradeCenter->findUpgrade(w[3].c_str());
 			Real v = -1;
 			Bool held = FALSE;
@@ -2899,7 +2917,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R6.3) <factory> produce <GameObject> [count]: queued as a player would (what its command set makes, the
 				// prerequisites, the money)
-				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				const ThingTemplate *what = findThing(w[2].c_str());
 				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 				const Int count = w.size() >= 4 ? atoi(w[3].c_str()) : 1;
 				for (Int k = 0; k < count; ++k)
@@ -2924,7 +2942,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R6.4) <yard> build <building>: a construction yard starts building it (its queue, command, prerequisites,
 				// money)
-				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				const ThingTemplate *what = findThing(w[2].c_str());
 				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : cq->start(what);
 				if (why)
@@ -2937,7 +2955,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				// along the line (the first named)
 				size_t k = 4;
 				Coord3D from, to;
-				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+				const ThingTemplate *what = findThing(w[3].c_str());
 				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				const bool where = parseWhere(w, k, from) && k < w.size() && w[k] == "to" && parseWhere(w, ++k, to);
 				Object *first = nullptr;
@@ -2959,7 +2977,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R6.10 (3)) <yard or factory> hold|resume <building, unit or upgrade>: puts building or making it on hold (the
 				// first of them), or goes on with it
-				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				const ThingTemplate *what = findThing(w[2].c_str());
 				const UpgradeTemplate *u = what ? nullptr : TheUpgradeCenter->findUpgrade(w[2].c_str());
 				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
@@ -2976,7 +2994,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "cancel" && w.size() >= 3)
 			{
 				// (R6.4 (3)) <yard> cancel <building>: stops building it, the money back
-				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				const ThingTemplate *what = findThing(w[2].c_str());
 				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				const char *why = !cq ? "not a construction yard" : !what ? "no such object" : cq->cancel(what);
 				if (why)
@@ -3028,7 +3046,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "cancelproduce" && w.size() >= 3)
 			{
 				// (R7.5) <factory> cancelproduce <unit>: the last of them in its queue, its money back
-				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[2].c_str()), FALSE);
+				const ThingTemplate *what = findThing(w[2].c_str());
 				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 				const ProductionEntry *last = nullptr;
 				for (const ProductionEntry *e = pu && what ? pu->firstProduction() : nullptr; e; e = pu->nextProduction(e))
@@ -3061,7 +3079,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				// (R6.4) <yard> place <name> <building> <where> [facing <degrees>]: puts the built one down there
 				size_t k = 4;
 				Coord3D at;
-				const ThingTemplate *what = TheThingFactory->findTemplate(AsciiString(w[3].c_str()), FALSE);
+				const ThingTemplate *what = findThing(w[3].c_str());
 				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				const bool where = parseWhere(w, k, at);
 				Real angle = 0;
@@ -3738,8 +3756,7 @@ void RA3Game::importObjects()
 	{
 		g_scn.loaded = loadScenario(TheGlobalData->m_ra3Scenario.str());
 		for (const std::string &n : scenarioObjects())
-			if (!TheThingFactory->findTemplate(n.c_str(), FALSE) &&
-			    std::find(names.begin(), names.end(), n) == names.end())
+			if (!findThing(n.c_str()) && std::find(names.begin(), names.end(), n) == names.end())
 				names.push_back(n);
 	}
 	const char *all = getenv("RA3_IMPORT_ALL");
@@ -3771,7 +3788,7 @@ void RA3Game::importObjects()
 		unsigned ok = 0, failed = 0, there = 0;
 		for (const std::string &n : every)
 		{
-			if (TheThingFactory->findTemplate(n.c_str(), FALSE))
+			if (TheThingFactory->findTemplate(Sage::objectName(n).c_str(), FALSE))
 				++there;
 			else if (importOne(n, opt, done, false))
 				++ok;
@@ -3828,7 +3845,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		}
 		const std::string own = a->instanceName();
 		spelling[name] = own;
-		if (TheThingFactory->findTemplate(own.c_str(), FALSE))
+		if (TheThingFactory->findTemplate(Sage::objectName(own).c_str(), FALSE))
 			continue;
 		if (importOne(own, opt, done, false))
 			++imported;
@@ -3841,7 +3858,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		if (!m->isWaypoint() && !m->getThingTemplate() && m->getName().isNotEmpty())
 		{
 			std::map<std::string, std::string>::const_iterator sp = spelling.find(m->getName().str());
-			const ThingTemplate *t = sp != spelling.end() ? TheThingFactory->findTemplate(sp->second.c_str(), FALSE) : nullptr;
+			// (0.5: the engine's name of the game's object)
+			const ThingTemplate *t = sp != spelling.end() ? TheThingFactory->findTemplate(Sage::objectName(sp->second).c_str(), FALSE) : nullptr;
 			if (t)
 			{
 				m->setThingTemplate(t);
@@ -3853,7 +3871,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	// (R6.9 (4)) a scenario's objects that only the map's streams have (the tech buildings this map does not place)
 	if (g_scn.loaded)
 		for (const std::string &n : scenarioObjects())
-			if (!TheThingFactory->findTemplate(n.c_str(), FALSE) && TheSageAssetManager->find("GameObject", n.c_str()))
+			if (!TheThingFactory->findTemplate(Sage::objectName(n).c_str(), FALSE) && TheSageAssetManager->find("GameObject", n.c_str()))
 			{
 				if (importOne(n, opt, done, true))
 					++imported;
