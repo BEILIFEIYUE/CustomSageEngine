@@ -19,6 +19,7 @@
 // SageAudio.cpp -- Red Alert 3 audio: AudioFile decoding and AudioEvent definitions. See SageAudio.h.
 
 #include "Common/SageAudio.h"
+#include "Common/SageTokenized.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -879,13 +880,6 @@ namespace
 {
 const char *const kAudioPriority[] = {"LOWEST", "LOW", "NORMAL", "HIGH", "HIGH" /* HIGHEST */, "CRITICAL"};
 const char *const kAudioType[] = {"UI", "WORLD", "SHROUDED", "VOICE", "PLAYER", "ALLIES", "ENEMIES", "EVERYONE"};
-enum
-{
-	RA3_LOOP = 1 << 0,
-	RA3_SEQUENTIAL = 1 << 1,
-	RA3_INTERRUPT = 1 << 3,
-};
-
 std::string num(float v)
 {
 	char buf[32];
@@ -893,23 +887,12 @@ std::string num(float v)
 	return buf;
 }
 
-float f32(const Asset &a, uint32_t off)
-{
-	float v;
-	memcpy(&v, a.data + off, 4);
-	return v;
-}
-
-/// names of the assets referenced by a list of {reference, ...} items
-std::string refList(const Asset &a, uint32_t listOffset, uint32_t itemSize)
+/// names of the assets a list of {reference (the element's text), weight...} items names
+std::string refNames(const TokenObject &t, const char *field)
 {
 	std::string out;
-	const uint32_t count = a.u32(listOffset);
-	const uint32_t at = a.u32(listOffset + 4);
-	if (count == 0 || at == 0 || at + count * itemSize > a.size)
-		return out;
-	for (uint32_t i = 0; i < count; ++i)
-		if (const Asset *r = a.reference(at + i * itemSize))
+	for (const TokenObject &item : t.list(field))
+		if (const Asset *r = item.getRef("<text>"))
 		{
 			if (!out.empty())
 				out += ' ';
@@ -919,78 +902,71 @@ std::string refList(const Asset &a, uint32_t listOffset, uint32_t itemSize)
 }
 } // namespace
 
+// AudioEvent, Multisound and AmbientStream are "Xml" types, read by field name (the game's compiled layout: Command &
+// Conquer 3's have no Shrunken* fields and shorter list items than Red Alert 3's)
 std::string audioEventIni(const Asset &a)
 {
 	if (a.data == nullptr)
 		return std::string();
+	const TokenObject t = TokenObject::root(a);
+	if (!t.isStructure())
+		return std::string();
 	std::string s = std::string("AudioEvent ") + a.instanceName() + "\n";
 	if (a.typeId == hash("Multisound"))
 	{
-		if (a.size < 16)
-			return std::string();
-		const std::string subs = refList(a, 8, 28);
+		const std::string subs = refNames(t, "Subsound");
 		if (subs.empty())
 			return std::string();
 		s += "  Subsounds = " + subs + "\nEnd\n";
 		return s;
 	}
-	// (R5.12) AmbientStream: the same fields up to +124, then +128 Filename (a pointer to one AudioFile reference): the
-	// map's ambient streams
+	// (R5.12) AmbientStream: the same fields, then Filename (one AudioFile reference): the map's ambient streams
 	const bool stream = a.typeId == hash("AmbientStream");
 	std::string sounds;
 	if (stream)
 	{
-		if (a.size < 132)
-			return std::string();
-		const uint32_t p = a.u32(128);
-		if (p && p + 4 <= a.size)
-			if (const Asset *r = a.reference(p))
-				sounds = r->instanceName();
+		if (const Asset *r = t.getRef("Filename"))
+			sounds = r->instanceName();
 	}
 	else
-	{
-		if (a.size < 152)
-			return std::string();
-		sounds = refList(a, 136, 12);
-	}
+		sounds = refNames(t, "Sound");
 	if (sounds.empty())
 		return std::string();
-	s += "  Volume = " + num(f32(a, 4) * 100) + "\n";
-	s += "  VolumeShift = " + num(f32(a, 8) * 100) + "\n";
-	s += "  MinVolume = " + num(f32(a, 16) * 100) + "\n";
-	s += "  Limit = " + std::to_string(a.u32(32)) + "\n";
-	const uint32_t priority = a.u32(36);
+	s += "  Volume = " + num(t.getFloat("Volume") * 100) + "\n";
+	s += "  VolumeShift = " + num(t.getFloat("VolumeShift") * 100) + "\n";
+	s += "  MinVolume = " + num(t.getFloat("MinVolume") * 100) + "\n";
+	s += "  Limit = " + std::to_string(t.getU32("Limit")) + "\n";
+	const uint32_t priority = t.getU32("Priority");
 	s += std::string("  Priority = ") + (priority < 6 ? kAudioPriority[priority] : "NORMAL") + "\n";
 	std::string type;
+	const uint32_t types = t.getU32("Type");
 	for (unsigned b = 0; b < 8; ++b)
-		if (a.u32(40) & (1u << b))
+		if (types & (1u << b))
 			type += std::string(type.empty() ? "" : " ") + kAudioType[b];
 	if (!type.empty())
 		s += "  Type = " + type + "\n";
-	const uint32_t control = a.u32(44);
+	const bool loop = t.flagNamed("Control", "LOOP");
 	std::string ctl;
-	if (control & RA3_LOOP)
+	if (loop)
 		ctl += "LOOP ";
-	if (!(control & RA3_SEQUENTIAL))
+	if (!t.flagNamed("Control", "SEQUENTIAL"))
 		ctl += "RANDOM ";
-	if (control & RA3_INTERRUPT)
+	if (t.flagNamed("Control", "INTERRUPT"))
 		ctl += "INTERRUPT ";
 	if (!ctl.empty())
 		s += "  Control = " + ctl.substr(0, ctl.size() - 1) + "\n";
-	if (control & RA3_LOOP)
+	if (loop)
 		s += "  LoopCount = 0\n";
-	s += "  MinRange = " + num(f32(a, 48)) + "\n";
-	s += "  MaxRange = " + num(f32(a, 52)) + "\n";
-	if (f32(a, 56) > 0)
-		s += "  LowPassCutoff = " + num(f32(a, 56) * 100) + "\n";
-	if (const uint32_t p = a.u32(84))
-		if (p + 8 <= a.size)
-			s += "  PitchShift = " + num(f32(a, p)) + " " + num(f32(a, p + 4)) + "\n";
-	if (const uint32_t p = a.u32(92))
-		if (p + 8 <= a.size)
-			s += "  Delay = " + std::to_string(a.u32(p)) + " " + std::to_string(a.u32(p + 4)) + "\n";
+	s += "  MinRange = " + num(t.getFloat("MinRange")) + "\n";
+	s += "  MaxRange = " + num(t.getFloat("MaxRange")) + "\n";
+	if (t.getFloat("LowPassCutoff") > 0)
+		s += "  LowPassCutoff = " + num(t.getFloat("LowPassCutoff") * 100) + "\n";
+	if (const uint32_t p = t.offset("PitchShift"))
+		s += "  PitchShift = " + num(t.floatAt(p)) + " " + num(t.floatAt(p + 4)) + "\n";
+	if (const uint32_t p = t.offset("Delay"))
+		s += "  Delay = " + std::to_string(t.u32At(p)) + " " + std::to_string(t.u32At(p + 4)) + "\n";
 	s += "  Sounds = " + sounds + "\n";
-	const std::string attack = stream ? std::string() : refList(a, 128, 12), decay = stream ? std::string() : refList(a, 144, 12);
+	const std::string attack = stream ? std::string() : refNames(t, "Attack"), decay = stream ? std::string() : refNames(t, "Decay");
 	if (!attack.empty())
 		s += "  Attack = " + attack + "\n";
 	if (!decay.empty())

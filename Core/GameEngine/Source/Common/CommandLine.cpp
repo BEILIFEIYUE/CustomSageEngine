@@ -1198,6 +1198,8 @@ Int parseMod(char *args[], Int num)
 
 // Red Alert 3 data, loaded through SageAssetManager:
 //   -ra3game <folder>   the RA3 installation
+//   -cncgame <folder>   the same for any SAGE game: Red Alert 3, Uprising, Command & Conquer 3, Kane's Wrath, Tiberian
+//                       Twilight (its .skudef says which: Sage::findGameSkuDef)
 //   -ra3mod <.skudef>   a mod on top of it
 //   -ra3lang <name>     language of the RA3 .skudef files (english, chinese_t, ...)
 Int parseRA3Game(char *args[], Int num)
@@ -1636,6 +1638,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-playStats", parsePlayStats },
 	{ "-mod", parseMod },
 	{ "-ra3game", parseRA3Game },
+	{ "-cncgame", parseRA3Game },
 	{ "-ra3mod", parseRA3Mod },
 	{ "-ra3lang", parseRA3Lang },
 	{ "-ra3view", parseRA3View },

@@ -48,6 +48,7 @@
 #include "GameClient/GameText.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAssetDatabase.h"
+#include "Common/SageGame.h"
 #include "Common/RAMFile.h"
 
 #include <vector>
@@ -323,16 +324,16 @@ void GameTextManager::init()
 	}
 	else
 	{
-		// OpenCNC: Red Alert 3 mode has no string file of the engine's: Red Alert 3's strings alone (R7.3)
+		// OpenCNC: Red Alert 3 mode has no string file of the engine's: the SAGE game's strings alone (R7.3)
 		if ( TheSageAssetManager )
-			addStringFile( "data\\gamestrings.csf" );
+			addStringFile( Sage::stringFileName( Sage::currentGame() ) );
 		return;
 	}
 
 	if( m_textCount == 0 )
 	{
 		if ( TheSageAssetManager )
-			addStringFile( "data\\gamestrings.csf" );
+			addStringFile( Sage::stringFileName( Sage::currentGame() ) );
 		return;
 	}
 
@@ -378,9 +379,9 @@ void GameTextManager::init()
 
 	qsort( m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT  );
 
-	// OpenCNC: Red Alert 3's strings, when its data is mounted (Common/SageAssetManager.h)
+	// OpenCNC: the SAGE game's strings, when its data is mounted (Common/SageAssetManager.h, SageGame.h stringFileName)
 	if ( TheSageAssetManager )
-		addStringFile( "data\\gamestrings.csf" );
+		addStringFile( Sage::stringFileName( Sage::currentGame() ) );
 }
 
 //============================================================================
@@ -1065,7 +1066,7 @@ quit:
 
 //============================================================================
 // GameTextManager::addStringFile -- OpenCNC: the labels of another CSF file
-// (Red Alert 3's data\gamestrings.csf) join the table; labels already there
+// (a SAGE game's: Red Alert 3's data\gamestrings.csf, Command & Conquer 3's cnc3.csf) join the table; labels already there
 // keep their text.
 //============================================================================
 

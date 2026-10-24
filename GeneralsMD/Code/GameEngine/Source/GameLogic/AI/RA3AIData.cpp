@@ -56,6 +56,12 @@ const int ROOT_TYPE_COUNT = sizeof(ROOT_TYPES) / sizeof(ROOT_TYPES[0]);
 
 const Sage::XmlLayout &layout()
 {
+	// Red Alert 3's and Uprising's AI types as R8.1 compiled them; the other games' (Command & Conquer 3, Kane's Wrath,
+	// Tiberian Twilight: other layouts) from the game's own compiled layout (Common/SageXmlView.h structLayout)
+	const Sage::Game game = Sage::currentGame();
+	if (game != Sage::Game::RedAlert3 && game != Sage::Game::Uprising)
+		if (const Sage::XmlLayout *own = Sage::structLayout(game))
+			return *own;
 	return RA3AILayout::s_layout;
 }
 

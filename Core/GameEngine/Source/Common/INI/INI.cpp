@@ -39,6 +39,7 @@
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
+#include "Common/SageAssetManager.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
@@ -386,6 +387,12 @@ static INIFieldParseProc findFieldParse(const FieldParse* parseTable, const char
 //-------------------------------------------------------------------------------------------------
 UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 {
+	// OpenCNC: a SAGE game's own INI file (Command & Conquer 3's and Kane's Wrath's data\ini, in their archives) is in
+	// another dialect, and its settings are not the engine's: what the engine needs for such a game is in its base
+	// folder (GeneralsMD/RA3Base) or imported from the game's assets (Common/SageAssetManager.h)
+	if ( TheSageAssetManager && TheSageAssetManager->isGameFile( filename ) )
+		return 0;
+
 	setFPMode(); // so we have consistent Real values for GameLogic -MDC
 
 	s_xfer = pXfer;

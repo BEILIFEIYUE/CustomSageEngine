@@ -17,10 +17,11 @@
 */
 
 // ---------------------------------------------------------------------------
-// SageGameData.h -- Red Alert 3's global game data as the engine's INI blocks.
+// SageGameData.h -- a SAGE game's global game data as the engine's INI blocks.
 //
 // In Red Alert 3 mode (no Zero Hour data) the engine still wants its global
-// definitions; the ones Red Alert 3 has are written from its assets:
+// definitions; the ones the game has are written from its assets, read by
+// field name (the game's compiled layout, Common/SageXmlView.h). Red Alert 3:
 //   * PlayerTemplate (system/playertemplates.xml): the playable factions
 //     (Allies, Soviet, Japan) and the civilian and observer sides, named the
 //     way the engine looks for them (FactionAllies, FactionCivilian,
@@ -32,6 +33,11 @@
 //   * AIData (skirmishai/aidata.xml, R5.7): the AI settings the engine has
 //     too (guard chase time and scan rates, retaliation distances, the
 //     skirmish AI's money and timing), as an AIData block.
+// Command & Conquer 3 and Kane's Wrath have no PlayerTemplate assets: their
+// factions are in data\ini\playertemplate.ini, an INI file of the engine's own
+// format (FactionGDI, FactionNOD, FactionAlien...), which the caller reads and
+// passes in; they have no secret protocols, CameraSettings, UnitAISettings,
+// AIData or MouseCursor assets either (those parts are left out).
 //
 // Only the standard library is used (tools/sage/stream_test.cpp links it too).
 // ---------------------------------------------------------------------------
@@ -85,6 +91,8 @@ struct GameDataIni
 /// finds an asset by type name and instance id (name hash), for weak references
 typedef std::function<const Asset *(const char *type, uint32_t instanceId)> AssetFinder;
 
-void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out);
+/// playerTemplateIni: the text of the game's data\ini\playertemplate.ini (Command & Conquer 3, Kane's Wrath); nullptr:
+/// the PlayerTemplate assets (Red Alert 3, Uprising)
+void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni = nullptr);
 
 } // namespace Sage

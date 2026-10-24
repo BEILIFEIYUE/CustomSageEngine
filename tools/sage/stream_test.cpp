@@ -513,6 +513,10 @@ int main(int argc, char **argv)
 			a = db.find("Multisound", ev);
 		printf("%s", a ? Sage::audioEventIni(*a).c_str() : "not found\n");
 	}
+	if (getenv("AUDIODUMP"))   // AUDIODUMP=1: every audio event's engine definition (comparing two builds)
+		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream"})
+			for (const Sage::Asset *a : db.all(Sage::hash(type)))
+				printf("== %s\n%s", a->name, Sage::audioEventIni(*db.find(a->typeId, a->instanceId)).c_str());
 	if (getenv("AUDIOEVENTS"))   // AUDIOEVENTS=1: how many audio events have a definition
 	{
 		unsigned ok = 0, empty = 0;
@@ -521,11 +525,40 @@ int main(int argc, char **argv)
 				(Sage::audioEventIni(*a).empty() ? empty : ok)++;
 		printf("audio events: %u written, %u without sounds\n", ok, empty);
 	}
-	if (getenv("GAMEDATA"))   // GAMEDATA=1: the factions, colours, multiplayer settings and AIData as engine INI (Red Alert 3 mode)
-	{
+	if (getenv("GAMEDATA"))   // GAMEDATA=1: the factions, colours, multiplayer settings, protocols, ranks, AIData, mouse,
+	{                         // camera and unit AI settings as the engine gets them (Red Alert 3 mode)
 		Sage::GameDataIni gd;
-		Sage::writeGameDataIni(db, [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); }, gd);
-		printf("%s%s%s", gd.multiplayer.c_str(), gd.playerTemplates.c_str(), gd.aiData.c_str());
+		std::string ptIni;
+		const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
+		if (iniFactions)
+		{
+			// (Command & Conquer 3, Kane's Wrath: the factions are in an INI file, RefPack-compressed)
+			std::vector<uint8_t> raw, text;
+			std::string error;
+			if (files.read("data\\ini\\playertemplate.ini", raw) || files.read("data/ini/playertemplate.ini", raw))
+			{
+				if (Sage::isRefPack(raw.data(), raw.size()) && Sage::refPackDecompress(raw.data(), raw.size(), text, error))
+					raw.swap(text);
+				ptIni.assign(raw.begin(), raw.end());
+			}
+			else
+				printf("note: no data\\ini\\playertemplate.ini\n");
+		}
+		Sage::writeGameDataIni(db, [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); }, gd,
+		                       iniFactions ? &ptIni : nullptr);
+		printf("%s%s%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str(),
+		       gd.aiData.c_str(), gd.mouse.c_str());
+		const Sage::GameDataIni::Camera &c = gd.camera;
+		printf("camera %d: %g %g %g %g %g %g, shake %g %g %g %g %g %g, %g %g\n", c.valid, c.minHeight, c.maxHeight, c.pitch, c.yaw,
+		       c.scrollAmountCutoff, c.adjustSpeed, c.shake[0], c.shake[1], c.shake[2], c.shake[3], c.shake[4], c.shake[5],
+		       c.maxShakeIntensity, c.maxShakeRange);
+		const Sage::GameDataIni::UnitAI &u = gd.unitAI;
+		printf("unit AI %d: %g %g %g %g\n", u.valid, u.minLowEnergyProductionSpeed, u.maxLowEnergyProductionSpeed,
+		       u.lowEnergyPenaltyModifier, u.sellPercentage);
+		for (const std::string &b : gd.startingBuildings)
+			printf("starting building: %s\n", b.c_str());
+		for (const std::string &b : gd.spellBooks)
+			printf("spell book: %s\n", b.c_str());
 		for (const std::string &n : gd.notes)
 			printf("note: %s\n", n.c_str());
 	}

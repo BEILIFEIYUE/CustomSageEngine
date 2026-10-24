@@ -100,11 +100,13 @@ struct SkuDefResult
 SkuDefResult expandSkuDef(const std::string &skuDefPath, const std::string &gameDir, const std::string &language);
 
 /// the newest RA3_<language>_<version>.SkuDef in gameDir with a complete chain ("" if none); Uprising's
-/// (RA3EP1_<language>_<version>.SkuDef) when there is no Red Alert 3 one
+/// (RA3EP1_<language>_<version>.SkuDef) when there is no Red Alert 3 one, then Command & Conquer 3's (CNC3_),
+/// Kane's Wrath's (CNC3EP1_) and Tiberian Twilight's (CNC4_<language>.SkuDef, no version). Add-config lines of
+/// third-party patches (Kane's Wrath's community Patch102+ / Patch103, n4u) are left out of the chain.
 std::string findGameSkuDef(const std::string &gameDir, const std::string &version, const std::string &language);
 
-/// the game a game .skudef is for: Uprising for RA3EP1_*.SkuDef (or one whose set-exe names
-/// ra3ep1_*.game), else Red Alert 3
+/// the game a game .skudef is for, by its name (RA3EP1_, CNC3_, CNC3EP1_, CNC4_) or its set-exe line
+/// (ra3ep1_*.game, cnc3game.dat, cnc3ep1.dat, CNC4.game); else Red Alert 3
 Game gameOfSkuDef(const std::string &skuDefPath);
 
 class AssetDatabase

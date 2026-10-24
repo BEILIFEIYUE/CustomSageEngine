@@ -25,6 +25,7 @@
 #include "Common/ArchiveFileSystem.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/LocalFileSystem.h"
 #include "Common/RAMFile.h"
 #include "Common/SageAudio.h"
 #include "Common/SageEnums.h"
@@ -143,8 +144,8 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		skuDef = Sage::findGameSkuDef(gameDir.str(), "", language.str());
 		if (skuDef.empty())
 		{
-			say("no complete Red Alert 3 or Uprising installation (RA3_ / RA3EP1_<language>_<version>.SkuDef chain) in \"%s\"",
-			    gameDir.str());
+			say("no complete installation of a SAGE game (an RA3_, RA3EP1_, CNC3_ or CNC3EP1_<language>_<version>.SkuDef or "
+			    "a CNC4_<language>.SkuDef chain) in \"%s\"", gameDir.str());
 			return FALSE;
 		}
 	}
@@ -154,7 +155,7 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		say("%s", m.c_str());
 	if (!sku.gameSkuDef.empty())
 		say("game: %s", sku.gameSkuDef.c_str());
-	// the game's enumeration numbers and asset layouts (Uprising's differ: Common/SageGame.h)
+	// the game's enumeration numbers and asset layouts (Common/SageGame.h)
 	Sage::selectGame(sku.game);
 	say("data of %s", Sage::gameName(sku.game));
 
@@ -162,7 +163,10 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 	for (const std::string &a : sku.archives)
 	{
 		if (TheArchiveFileSystem->loadArchive(a.c_str(), FALSE))
+		{
 			++m_mounted;
+			m_archives.insert(a);
+		}
 		else
 			say("could not mount %s", a.c_str());
 	}
@@ -222,6 +226,15 @@ void SageAssetManager::unloadMapStreams()
 {
 	if (m_db.streamCount() > m_gameStreams)
 		m_db.unloadStreamsAfter(m_gameStreams);
+}
+
+Bool SageAssetManager::isGameFile(const AsciiString &path) const
+{
+	if (m_archives.empty() || TheArchiveFileSystem == nullptr || TheLocalFileSystem == nullptr ||
+	    TheLocalFileSystem->doesFileExist(path.str()))
+		return FALSE;
+	const AsciiString archive = TheArchiveFileSystem->getArchivePathForFile(path);
+	return !archive.isEmpty() && m_archives.count(archive.str()) != 0;
 }
 
 File *SageAssetManager::openAudioFile(const Char *path)

@@ -3483,9 +3483,27 @@ void RA3Game::importGameData()
 {
 	if (!TheSageAssetManager || !TheGlobalData->m_ra3Only)
 		return;
+	// (multi-game 0.2) Command & Conquer 3 and Kane's Wrath keep their factions in an INI file of the engine's own format,
+	// RefPack-compressed in the archives
+	const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
+	std::string playerTemplateIni;
+	if (iniFactions)
+	{
+		std::vector<uint8_t> raw, text;
+		std::string error;
+		if (TheSageAssetManager->files().read("data\\ini\\playertemplate.ini", raw))
+		{
+			if (Sage::isRefPack(raw.data(), raw.size()) && Sage::refPackDecompress(raw.data(), raw.size(), text, error))
+				raw.swap(text);
+			playerTemplateIni.assign(raw.begin(), raw.end());
+		}
+		else
+			say("game data: %s has no data\\ini\\playertemplate.ini (no factions)", Sage::gameName(Sage::currentGame()));
+	}
 	Sage::GameDataIni gd;
 	Sage::writeGameDataIni(TheSageAssetManager->database(),
-	                       [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, gd);
+	                       [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, gd,
+	                       iniFactions ? &playerTemplateIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
 	try
@@ -3557,8 +3575,8 @@ void RA3Game::importGameData()
 		g.m_LowEnergyPenaltyModifier = gd.unitAI.lowEnergyPenaltyModifier;
 		g.m_sellPercentage = gd.unitAI.sellPercentage;
 	}
-	say("game data: factions, colours, multiplayer and camera settings from Red Alert 3 (%u starting buildings%s); low power"
-	    " production speed %.2f..%.2f, sell %.0f%%",
+	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
+	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
 	    TheGlobalData->m_MinLowEnergyProductionSpeed, TheGlobalData->m_MaxLowEnergyProductionSpeed, TheGlobalData->m_sellPercentage * 100);
 	// RA3_ATTRIBUTE_REPORT: every AttributeModifier, one "[ra3attribute] <JSON>" line each (R5.4)

@@ -22,8 +22,13 @@
 
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <set>
+#ifndef _WIN32
+#include <dirent.h>
+#include <strings.h>
+#endif
 
 namespace Sage
 {
@@ -183,19 +188,73 @@ bool isAbsolute(const std::string &p)
 	return (p.size() > 1 && p[1] == ':') || (!p.empty() && (p[0] == '\\' || p[0] == '/'));
 }
 
+/// a path of a .skudef or config.txt line as this system takes it: Windows takes '\' and any case; elsewhere (the test
+/// harness, tools/sage/stream_test) '\' becomes '/', and a file whose name differs only in case is found
+/// ("CNC3EP1_english_1.2.skudef", "CNC4_Chinese_t.SkuDef")
+std::string localPath(const std::string &path)
+{
+#ifdef _WIN32
+	return path;
+#else
+	std::string p = path;
+	for (char &c : p)
+		if (c == '\\')
+			c = '/';
+	FILE *f = fopen(p.c_str(), "rb");
+	if (f)
+	{
+		fclose(f);
+		return p;
+	}
+	const size_t slash = p.find_last_of('/');
+	const std::string dir = slash == std::string::npos ? std::string(".") : p.substr(0, slash);
+	const std::string name = p.substr(slash == std::string::npos ? 0 : slash + 1);
+	if (DIR *d = opendir(dir.c_str()))
+	{
+		while (dirent *e = readdir(d))
+			if (strcasecmp(e->d_name, name.c_str()) == 0)
+			{
+				p = (slash == std::string::npos ? std::string() : dir + "/") + e->d_name;
+				break;
+			}
+		closedir(d);
+	}
+	return p;
+#endif
+}
+
 bool fileExists(const std::string &path)
 {
-	FILE *f = fopen(path.c_str(), "rb");
+	FILE *f = fopen(localPath(path).c_str(), "rb");
 	if (f)
 		fclose(f);
 	return f != nullptr;
+}
+
+/// add-config lines of third-party patches some installations of Kane's Wrath carry (the community's 1.02+ and 1.03,
+/// the n4u mod): not the game's own data, so they are left out (only the official patches are read)
+bool thirdPartyConfig(const std::string &arg)
+{
+	for (const char *p : {"patch102+", "patch103", "n4u"})
+	{
+		const size_t n = strlen(p);
+		if (arg.size() > n && (arg[n] == '\\' || arg[n] == '/'))
+		{
+			bool same = true;
+			for (size_t i = 0; i < n && same; ++i)
+				same = tolower(static_cast<unsigned char>(arg[i])) == p[i];
+			if (same)
+				return true;
+		}
+	}
+	return false;
 }
 
 std::vector<std::pair<std::string, std::string>> readCommands(const std::string &path)
 {
 	std::vector<std::pair<std::string, std::string>> cmds;
 	std::vector<uint8_t> data;
-	if (!readLocalFile(path, data))
+	if (!readLocalFile(localPath(path), data))
 		return cmds;
 	std::string text(data.begin(), data.end());
 	size_t pos = 0;
@@ -240,6 +299,8 @@ bool expandInto(const std::string &path, const std::string &gameDir, const std::
 	{
 		if (c.first == "add-big")
 			r.archives.push_back(isAbsolute(c.second) ? c.second : dir + c.second);
+		else if (c.first == "add-config" && thirdPartyConfig(c.second))
+			r.messages.push_back("skudef: leaving out the third-party " + c.second + " (" + path + ")");
 		else if (c.first == "add-config")
 			ok = expandInto(isAbsolute(c.second) ? c.second : dir + c.second, gameDir, language, r, seen, depth + 1) && ok;
 		else if (c.first == "mod-game")
@@ -258,7 +319,7 @@ bool expandInto(const std::string &path, const std::string &gameDir, const std::
 				ok = expandInto(game, gameDir, language, r, seen, depth + 1) && ok;
 			}
 		}
-		else if (c.first != "set-exe" && c.first != "set-search-path")
+		else if (c.first != "set-exe" && c.first != "set-search-path" && c.first != "add-search-path")
 			r.messages.push_back("skudef: ignoring \"" + c.first + " " + c.second + "\" in " + path);
 	}
 	return ok;
@@ -269,7 +330,8 @@ bool chainComplete(const std::string &path, int depth = 0)
 	if (depth > 64 || !fileExists(path))
 		return false;
 	for (const auto &c : readCommands(path))
-		if (c.first == "add-config" && !chainComplete(isAbsolute(c.second) ? c.second : folderOf(path) + c.second, depth + 1))
+		if (c.first == "add-config" && !thirdPartyConfig(c.second) &&
+		    !chainComplete(isAbsolute(c.second) ? c.second : folderOf(path) + c.second, depth + 1))
 			return false;
 	return true;
 }
@@ -282,8 +344,13 @@ std::string findGameSkuDef(const std::string &gameDir, const std::string &versio
 	std::string dir = gameDir;
 	if (dir.back() != '\\' && dir.back() != '/')
 		dir += '/';
-	static const char *const RA3_PREFIXES[] = {"RA3_", "ra3_"};
-	static const char *const UPRISING_PREFIXES[] = {"RA3EP1_", "ra3ep1_"};
+	// the games' .skudef names: <prefix><language>_<version>.SkuDef; Tiberian Twilight's has no version
+	struct Family
+	{
+		const char *prefix;
+		bool versioned;
+	};
+	static const Family FAMILIES[] = {{"RA3_", true}, {"RA3EP1_", true}, {"CNC3_", true}, {"CNC3EP1_", true}, {"CNC4_", false}};
 	// languages of the RA3 releases; an explicit one is tried alone
 	static const char *const LANGS[] = {"english", "chinese_t", "chinese_s", "german", "french", "spanish",
 	                                    "italian", "polish", "russian", "korean", "brazilian", "czech", "dutch",
@@ -299,16 +366,25 @@ std::string findGameSkuDef(const std::string &gameDir, const std::string &versio
 	else
 		for (int v = 30; v >= 0; --v) // newest first
 			versions.push_back("1." + std::to_string(v));
-	// Red Alert 3 first; Uprising (a stand-alone game, RA3EP1_<language>_1.0.SkuDef) when there is none
-	for (const char *const *prefixes : {RA3_PREFIXES, UPRISING_PREFIXES})
+	// Red Alert 3 first; Uprising (a stand-alone game, RA3EP1_<language>_1.0.SkuDef) when there is none; then
+	// Command & Conquer 3 (CNC3_), Kane's Wrath (CNC3EP1_), Tiberian Twilight (CNC4_<language>.SkuDef)
+	for (const Family &f : FAMILIES)
 		for (const std::string &v : versions)
+		{
+			if (!f.versioned && &v != &versions.front())
+				break;
 			for (const std::string &l : langs)
 				for (int k = 0; k < 2; ++k)
 				{
-					std::string p = dir + prefixes[k] + l + "_" + v + ".SkuDef";
+					std::string prefix = f.prefix;
+					if (k)
+						for (char &c : prefix)
+							c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+					const std::string p = dir + prefix + l + (f.versioned ? "_" + v : std::string()) + ".SkuDef";
 					if (chainComplete(p))
-						return p;
+						return localPath(p);
 				}
+		}
 	return std::string();
 }
 
@@ -320,7 +396,14 @@ Game gameOfSkuDef(const std::string &skuDefPath)
 		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 	if (file.compare(0, 7, "ra3ep1_") == 0)
 		return Game::Uprising;
-	// (a renamed one: its executable's settings, "set-exe Data\ra3ep1_1.0.game")
+	if (file.compare(0, 8, "cnc3ep1_") == 0)
+		return Game::KanesWrath;
+	if (file.compare(0, 5, "cnc3_") == 0)
+		return Game::TiberiumWars;
+	if (file.compare(0, 5, "cnc4_") == 0)
+		return Game::TiberianTwilight;
+	// (a renamed one: its executable's settings, "set-exe Data\ra3ep1_1.0.game", "RetailExe\1.9\cnc3game.dat",
+	// "RetailExe\1.2\cnc3ep1.dat", "Data\CNC4.game")
 	for (const auto &c : readCommands(skuDefPath))
 		if (c.first == "set-exe")
 		{
@@ -329,6 +412,12 @@ Game gameOfSkuDef(const std::string &skuDefPath)
 				ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
 			if (exe.find("ra3ep1") != std::string::npos)
 				return Game::Uprising;
+			if (exe.find("cnc3ep1") != std::string::npos)
+				return Game::KanesWrath;
+			if (exe.find("cnc3game") != std::string::npos)
+				return Game::TiberiumWars;
+			if (exe.find("cnc4") != std::string::npos)
+				return Game::TiberianTwilight;
 		}
 	return Game::RedAlert3;
 }

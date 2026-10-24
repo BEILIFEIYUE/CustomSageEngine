@@ -85,5 +85,11 @@ inline bool structuredGame(Game g)
 {
 	return g == Game::TiberiumWars || g == Game::KanesWrath;
 }
+/// the game's string table in its archives: Command & Conquer 3's and Kane's Wrath's cnc3.csf (Kane's Wrath kept
+/// the name), the others' data\gamestrings.csf
+inline const char *stringFileName(Game g)
+{
+	return g == Game::TiberiumWars || g == Game::KanesWrath ? "cnc3.csf" : "data\\gamestrings.csf";
+}
 
 } // namespace Sage

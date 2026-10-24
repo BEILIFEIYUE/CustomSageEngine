@@ -16,10 +16,15 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// SageGameData.cpp -- Red Alert 3's global game data as engine INI blocks. See SageGameData.h.
+
+// SageGameData.cpp -- the global game data of a SAGE game as engine INI blocks. See SageGameData.h.
+//
+// The assets are read by field name, through the current game's compiled layout (TokenObject::root,
+// Common/SageXmlView.h), so the same code reads Red Alert 3's, Uprising's and Command & Conquer 3's.
 
 #include "Common/SageGameData.h"
-#include "Common/SageLayout.h"
+#include "Common/SageGame.h"
+#include "Common/SageTokenized.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -34,29 +39,25 @@ namespace Sage
 namespace
 {
 
-std::string str(const Asset &a, uint32_t off)
+/// an asset as a structure of the current game's layout; invalid when it is not loaded
+TokenObject view(const Asset *a)
 {
-	if (off + 8 > a.size)
-		return std::string();
-	const uint32_t len = a.u32(off);
-	const char *p = static_cast<const char *>(a.pointer(off + 4));
-	if (!p || a.u32(off + 4) + len > a.size)
-		return std::string();
-	return std::string(p, len);
+	return a && a->data ? TokenObject::root(*a) : TokenObject();
 }
 
 /// Color3 / Color4 values are stored as bytes B, G, R(, A)
-std::string rgb(const Asset &a, uint32_t off)
+std::string rgb(const TokenObject &t, const char *field)
 {
+	const uint32_t off = t.offset(field);
+	const Asset *a = t.asset();
 	char buf[48];
-	snprintf(buf, sizeof(buf), "R:%u G:%u B:%u", a.data[off + 2], a.data[off + 1], a.data[off + 0]);
+	if (!off || !a || off + 3 > a->size)
+		return "R:0 G:0 B:0";
+	snprintf(buf, sizeof(buf), "R:%u G:%u B:%u", a->data[off + 2], a->data[off + 1], a->data[off + 0]);
 	return buf;
 }
 
-// PlayerTemplate (runtime layout from the SDK schema): +4 Type (PlayerTemplateType: NONPLAYABLE,
-// PLAYABLE, OBSERVER, RANDOM, COMMENTATOR, NULL), +8 DisplayNameToken, +48 Side (FactionType:
-// RANDOM = -1, Allies, Soviet, Japan, Neutral), +52 StartingBuilding (GameObject name hash),
-// +116 PreferredColor, +144 StartingMoney[] ({account, amount}).
+// PlayerTemplate Type (PlayerTemplateType: NONPLAYABLE, PLAYABLE, OBSERVER, RANDOM, COMMENTATOR, NULL)
 enum
 {
 	PT_NONPLAYABLE = 0,
@@ -68,7 +69,7 @@ enum
 /// a weak one (the hash); 0 when not set
 uint32_t refId(const Asset &a, uint32_t slot, const char *type)
 {
-	if (!a.data || slot + 4 > a.size)
+	if (!a.data || !slot || slot + 4 > a.size)
 		return 0;
 	const uint32_t v = a.u32(slot);
 	if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash(type))
@@ -76,21 +77,90 @@ uint32_t refId(const Asset &a, uint32_t slot, const char *type)
 	return v;
 }
 
-/// the offsets of the items of a list ({count, offset} at off), itemSize bytes each
-std::vector<uint32_t> listItems(const Asset &a, uint32_t off, uint32_t itemSize)
+/// the same for a field
+uint32_t refId(const TokenObject &t, const char *field, const char *type)
 {
-	std::vector<uint32_t> out;
-	if (!a.data || off + 8 > a.size)
-		return out;
-	const uint32_t n = a.u32(off), at = a.u32(off + 4);
-	for (uint32_t i = 0; i < n && at && (uint64_t)at + itemSize * (i + 1) <= a.size; ++i)
-		out.push_back(at + itemSize * i);
+	return t.asset() ? refId(*t.asset(), t.offset(field), type) : 0;
+}
+
+/// the asset of a type the game has one of: by its usual name, else the first there is
+const Asset *single(AssetDatabase &db, const char *type, const char *name)
+{
+	if (const Asset *a = db.find(type, name))
+		return a;
+	for (const Asset *listed : db.all(hash(type)))
+		if (const Asset *a = db.find(listed->typeId, listed->instanceId))
+			return a;
+	return nullptr;
+}
+
+/// "PlayerTemplate <name>" ... "End" blocks of an INI text: name, then key = value (comments and #defines left out)
+struct IniBlock
+{
+	std::string name;
+	std::vector<std::pair<std::string, std::string>> fields;
+	std::string get(const char *key) const
+	{
+		for (const auto &f : fields)
+			if (strcmp(f.first.c_str(), key) == 0)
+				return f.second;
+		return std::string();
+	}
+};
+
+std::vector<IniBlock> iniBlocks(const std::string &text, const char *kind)
+{
+	std::vector<IniBlock> out;
+	IniBlock *cur = nullptr;
+	size_t pos = 0;
+	auto trim = [](std::string s)
+	{
+		const size_t a = s.find_first_not_of(" \t\r");
+		const size_t b = s.find_last_not_of(" \t\r");
+		return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+	};
+	while (pos < text.size())
+	{
+		size_t eol = text.find('\n', pos);
+		if (eol == std::string::npos)
+			eol = text.size();
+		std::string line = text.substr(pos, eol - pos);
+		pos = eol + 1;
+		const size_t comment = line.find_first_of(";");
+		if (comment != std::string::npos)
+			line.erase(comment);
+		const size_t slashes = line.find("//");
+		if (slashes != std::string::npos)
+			line.erase(slashes);
+		line = trim(line);
+		if (line.empty() || line[0] == '#')
+			continue;
+		if (!cur)
+		{
+			const size_t n = strlen(kind);
+			if (line.compare(0, n, kind) == 0 && line.size() > n && (line[n] == ' ' || line[n] == '\t'))
+			{
+				out.push_back(IniBlock());
+				cur = &out.back();
+				cur->name = trim(line.substr(n));
+			}
+			continue;
+		}
+		if (line == "End" || line == "END")
+		{
+			cur = nullptr;
+			continue;
+		}
+		const size_t eq = line.find('=');
+		if (eq != std::string::npos)
+			cur->fields.push_back(std::make_pair(trim(line.substr(0, eq)), trim(line.substr(eq + 1))));
+	}
 	return out;
 }
 
 } // namespace
 
-void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out)
+void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni)
 {
 	// --- factions: the engine knows a few by name (FactionCivilian, FactionObserver)
 	struct Faction
@@ -108,16 +178,16 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 	};
 	unsigned startMoney = 0;
 
-	// --- (R6.7) the secret protocols: PlayerTech (tools/sage/layout.py PlayerTech: +4 TechPointsRequired, +8 TechDependency
-	// list of PlayerTechRefs; Uprising's at +12, after GrantFX: Common/SageLayout.h) as the engine's sciences, named RA3_<PlayerTech>, each after the ones it needs (all of them):
-	// a protocol costs its points (0: not bought, the factions' own and the ones the ranks give)
+	// --- (R6.7) the secret protocols: PlayerTech (TechPointsRequired; TechDependency, a list of PlayerTechRefs) as the
+	// engine's sciences, named RA3_<PlayerTech>, each after the ones it needs (all of them): a protocol costs its points
+	// (0: not bought, the factions' own and the ones the ranks give). Only Red Alert 3 and Uprising have them.
 	std::map<uint32_t, const Asset *> techs;
 	{
 		std::vector<const Asset *> sorted;
 		for (const Asset *listed : db.all(hash("PlayerTech")))
 		{
 			const Asset *a = db.find(listed->typeId, listed->instanceId);
-			if (a && a->data && a->size >= Layout::PlayerTech::TechDependency() + 8)
+			if (a && a->data)
 			{
 				techs[a->instanceId] = a;
 				sorted.push_back(a);
@@ -129,8 +199,9 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		{
 			if (written.count(t.instanceId) || !visiting.insert(t.instanceId).second)
 				return;
+			const TokenObject v = view(&t);
 			std::string needs;
-			for (uint32_t off : listItems(t, Layout::PlayerTech::TechDependency(), 4))
+			for (uint32_t off : v.valueList("TechDependency"))
 			{
 				const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(refId(t, off, "PlayerTech"));
 				if (it == techs.end())
@@ -142,7 +213,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 				needs += std::string(" RA3_") + it->second->instanceName();
 			}
 			char buf[64];
-			snprintf(buf, sizeof(buf), "  SciencePurchasePointCost = %u\n", t.u32(Layout::PlayerTech::TechPointsRequired()));
+			snprintf(buf, sizeof(buf), "  SciencePurchasePointCost = %u\n", v.getU32("TechPointsRequired"));
 			std::string block = std::string("Science RA3_") + t.instanceName() + "\n";
 			if (!needs.empty())
 				block += "  PrerequisiteSciences =" + needs + "\n";
@@ -159,32 +230,35 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(id);
 		return it == techs.end() ? std::string() : std::string("RA3_") + it->second->instanceName();
 	};
-	const Asset *firstPlayable = nullptr;
+	TokenObject firstPlayable;
 
 	for (const Faction &f : factions)
 	{
-		const Asset *pt = db.find("PlayerTemplate", f.ra3);
-		if (!pt || pt->size < 152)
+		if (playerTemplateIni)
+			break;   // (the factions of Command & Conquer 3 and Kane's Wrath: below)
+		const Asset *pa = db.find("PlayerTemplate", f.ra3);
+		const TokenObject pt = view(pa);
+		if (!pt.isStructure())
 		{
 			out.notes.push_back(std::string("PlayerTemplate:") + f.ra3 + " not found");
 			continue;
 		}
-		const uint32_t type = pt->u32(4);
+		const uint32_t type = pt.getU32("Type");
 		std::string s = std::string("PlayerTemplate ") + f.engine + "\n";
 		s += std::string("  Side = ") + f.side + "\n";
 		s += std::string("  PlayableSide = ") + (type == PT_PLAYABLE || type == PT_OBSERVER ? "Yes" : "No") + "\n";
 		if (type == PT_OBSERVER)
 			s += "  IsObserver = Yes\n";
-		const std::string name = str(*pt, 8);
+		const std::string name = pt.getString("DisplayNameToken");
 		if (!name.empty())
 			s += "  DisplayName = " + name + "\n";
-		s += "  PreferredColor = " + rgb(*pt, 116) + "\n";
+		s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
 		// (its StartingMoney: the multiplayer default below; R7.7: not the faction's own, so that a skirmish's starting
 		// money, the game's, is what the players get, as in Red Alert 3)
-		const uint32_t count = pt->u32(144), at = pt->u32(148);
-		if (count && at + 8 <= pt->size && type == PT_PLAYABLE && !startMoney)
-			startMoney = pt->u32(at + 4);
-		if (const uint32_t building = pt->u32(52))
+		const std::vector<TokenObject> money = pt.list("StartingMoney");
+		if (!money.empty() && type == PT_PLAYABLE && !startMoney)
+			startMoney = money.front().getU32("Amount");
+		if (const uint32_t building = pt.getId("StartingBuilding"))
 		{
 			const Asset *go = find ? find("GameObject", building) : nullptr;
 			if (go)
@@ -195,30 +269,29 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			else
 				out.notes.push_back(std::string(f.engine) + ": its starting building is not loaded");
 		}
-		// (R6.7) the secret protocols (tools/sage/layout.py PlayerTemplate): +60 SpellBookMP (GameObjectWeakRef: the object
-		// that holds the player's powers), +96 DefaultTech (the faction's own protocol), +100 PlayerTechUpgradeBinding
-		// (Binding list at +4 of {TechDependency, UpgradeToGrant}: the upgrades that come with a protocol), +104
-		// TechRankPointsPerSecond, +108 InitialTechPoints (the protocol points at the start), +112 RedAlertTemplate (a
-		// pointer to its hash: the threat)
-		if (pt->size >= 188)
+		// (R6.7) the secret protocols: SpellBookMP (GameObjectWeakRef: the object that holds the player's powers),
+		// DefaultTech (the faction's own protocol), PlayerTechUpgradeBinding (its Binding list of {TechDependency,
+		// UpgradeToGrant}: the upgrades that come with a protocol), TechRankPointsPerSecond, InitialTechPoints (the protocol
+		// points at the start), RedAlertTemplate (an optional hash: the threat)
+		if (pt.has("DefaultTech"))
 		{
-			if (type == PT_PLAYABLE && !firstPlayable)
+			if (type == PT_PLAYABLE && !firstPlayable.valid())
 				firstPlayable = pt;
-			const std::string own = techName(refId(*pt, 96, "PlayerTech"));
+			const std::string own = techName(refId(pt, "DefaultTech", "PlayerTech"));
 			if (!own.empty())
 				s += "  IntrinsicSciences = " + own + "\n";
 			char buf[96];
-			if (pt->u32(108))
+			if (pt.getU32("InitialTechPoints"))
 			{
-				snprintf(buf, sizeof(buf), "  IntrinsicSciencePurchasePoints = %u\n", pt->u32(108));
+				snprintf(buf, sizeof(buf), "  IntrinsicSciencePurchasePoints = %u\n", pt.getU32("InitialTechPoints"));
 				s += buf;
 			}
-			if (pt->u32(104))
+			if (pt.getU32("TechRankPointsPerSecond"))
 			{
-				snprintf(buf, sizeof(buf), "  RA3TechPointsPerSecond = %u\n", pt->u32(104));
+				snprintf(buf, sizeof(buf), "  RA3TechPointsPerSecond = %u\n", pt.getU32("TechRankPointsPerSecond"));
 				s += buf;
 			}
-			if (const uint32_t book = pt->u32(60))
+			if (const uint32_t book = pt.getId("SpellBookMP"))
 			{
 				if (const Asset *go = find ? find("GameObject", book) : nullptr)
 				{
@@ -229,80 +302,70 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 				else
 					out.notes.push_back(std::string(f.engine) + ": its spell book is not loaded");
 			}
-			if (const Asset *bind = db.find(hash("PlayerTechUpgradeBinding"), refId(*pt, 100, "PlayerTechUpgradeBinding")))
-				for (uint32_t b : listItems(*bind, 4, 8))
+			if (const Asset *bind = db.find(hash("PlayerTechUpgradeBinding"), refId(pt, "PlayerTechUpgradeBinding", "PlayerTechUpgradeBinding")))
+				for (const TokenObject &b : view(bind).list("Binding"))
 				{
-					const std::string tech = techName(refId(*bind, b, "PlayerTech"));
-					const Asset *up = find ? find("UpgradeTemplate", refId(*bind, b + 4, "UpgradeTemplate")) : nullptr;
+					const std::string tech = techName(refId(b, "TechDependency", "PlayerTech"));
+					const Asset *up = find ? find("UpgradeTemplate", refId(b, "UpgradeToGrant", "UpgradeTemplate")) : nullptr;
 					if (tech.empty() || !up)
 						out.notes.push_back(std::string(f.engine) + ": a protocol's upgrade is not loaded");
 					else
 						s += "  RA3TechUpgrade = " + tech + " RA3_" + up->instanceName() + "\n";
 				}
-			// RedAlertTemplate (tools/sage/layout.py RedAlertTemplate): +4 OrangeAreaThreatThreshold, +8 RedAreaThreatThreshold,
-			// +12 MaxAllowedThreat, +16 KillThreatMultiplier, +20 DeathThreatMultiplier, +24..+32 the decays a second
-			// (yellow, orange, red), +60..+68 the tech point multipliers
-			if (const void *p = pt->pointer(112))
+			// RedAlertTemplate: the threat thresholds, the decays a second (yellow, orange, red), the tech point multipliers
+			if (pt.has("RedAlertTemplate"))
 			{
-				uint32_t h;
-				memcpy(&h, p, 4);
-				const Asset *ra = db.find(hash("RedAlertTemplate"), h);
-				// (the game's offsets, Common/SageLayout.h: Uprising's from YellowAreaEffect on are 4 bytes later)
-				namespace RA = Layout::RedAlertTemplate;
-				if (ra && ra->data && ra->size >= RA::RedAlertTechPointMultiplier() + 4)
+				const Asset *raa = db.find(hash("RedAlertTemplate"), pt.getU32("RedAlertTemplate"));
+				const TokenObject ra = view(raa);
+				if (ra.isStructure())
 				{
-					auto fl = [ra](uint32_t off) { float v; memcpy(&v, ra->data + off, 4); return v; };
 					char t[256];
-					snprintf(t, sizeof(t), "  RA3Threat = %u %u %u %g %g %u %u %u %g %g %g\n", ra->u32(RA::OrangeAreaThreatThreshold()),
-					         ra->u32(RA::RedAreaThreatThreshold()), ra->u32(RA::MaxAllowedThreat()), fl(RA::KillThreatMultiplier()),
-					         fl(RA::DeathThreatMultiplier()), ra->u32(RA::YellowAreaThreatDecayPerSecond()),
-					         ra->u32(RA::OrangeAreaThreatDecayPerSecond()), ra->u32(RA::RedAreaThreatDecayPerSecond()),
-					         fl(RA::YellowAlertTechPointMultiplier()), fl(RA::OrangeAlertTechPointMultiplier()),
-					         fl(RA::RedAlertTechPointMultiplier()));
+					snprintf(t, sizeof(t), "  RA3Threat = %u %u %u %g %g %u %u %u %g %g %g\n", ra.getU32("OrangeAreaThreatThreshold"),
+					         ra.getU32("RedAreaThreatThreshold"), ra.getU32("MaxAllowedThreat"), ra.getFloat("KillThreatMultiplier"),
+					         ra.getFloat("DeathThreatMultiplier"), ra.getU32("YellowAreaThreatDecayPerSecond"),
+					         ra.getU32("OrangeAreaThreatDecayPerSecond"), ra.getU32("RedAreaThreatDecayPerSecond"),
+					         ra.getFloat("YellowAlertTechPointMultiplier"), ra.getFloat("OrangeAlertTechPointMultiplier"),
+					         ra.getFloat("RedAlertTechPointMultiplier"));
 					s += t;
-					// (R6.9 (4)) the attribute modifiers its objects have at each threat level (+72 yellow, +76 orange, +80 red:
-					// the experience x1, x1.5, x2), "-" for none
-					auto modifier = [&](uint32_t off) -> std::string
+					// (R6.9 (4)) the attribute modifiers its objects have at each threat level (yellow, orange, red: the
+					// experience x1, x1.5, x2; optional references), "-" for none
+					auto modifier = [&](const char *field) -> std::string
 					{
-						const uint32_t at = ra->size >= off + 4 ? ra->u32(off) : 0;
-						const uint32_t id = at && at + 4 <= ra->size ? refId(*ra, at, "AttributeModifier") : 0;
+						const uint32_t id = refId(ra, field, "AttributeModifier");
 						const Asset *am = id && find ? find("AttributeModifier", id) : nullptr;
 						return am ? am->instanceName() : "-";
 					};
-					s += "  RA3ThreatEffects = " + modifier(RA::YellowAreaEffect()) + " " + modifier(RA::OrangeAreaEffect()) + " " +
-					     modifier(RA::RedAreaEffect()) + "\n";
-					// (R6.9 (4)) the red alert: +36 the structures' damage a second, +40 after +44 (Time, seconds), +48..+56 the
-					// announcements (owner, allies, enemies: EvaEvent ids), +84 its attribute modifier, +89 no building,
-					// +90 everything of the player seen by all
-					auto eva = [&](uint32_t off) -> std::string
+					s += "  RA3ThreatEffects = " + modifier("YellowAreaEffect") + " " + modifier("OrangeAreaEffect") + " " +
+					     modifier("RedAreaEffect") + "\n";
+					// (R6.9 (4)) the red alert: the structures' damage a second, the one after a time (seconds), the
+					// announcements (owner, allies, enemies: EvaEvent ids), its attribute modifier, no building, everything of
+					// the player seen by all
+					auto eva = [&](const char *field) -> std::string
 					{
-						const uint32_t id = refId(*ra, off, "EvaEvent");
+						const uint32_t id = refId(ra, field, "EvaEvent");
 						const Asset *ev = id && find ? find("EvaEvent", id) : nullptr;
 						return ev ? ev->instanceName() : "-";
 					};
-					if (ra->size >= RA::RedAlertShowAllUnitsAndStructures() + 2)
-					{
-						snprintf(t, sizeof(t), "  RA3RedAlert = %u %u %g %d %d ", ra->u32(RA::RedAlertBuildingDamagePerSecond()),
-						         ra->u32(RA::RedAlertUpdatedBuildingDamagePerSecond()), fl(RA::RedAlertBuildingDamageIncreaseTime()),
-						         (int)ra->data[RA::RedAlertDisableStructureBuilding()], (int)ra->data[RA::RedAlertShowAllUnitsAndStructures()]);
-						s += t + modifier(RA::RedAlertEffect()) + " " + eva(RA::EvaEventToPlayOnRedAlertInitiateOwner()) + " " +
-						     eva(RA::EvaEventToPlayOnRedAlertInitiateAlly()) + " " + eva(RA::EvaEventToPlayOnRedAlertInitiateEnemy()) + "\n";
-					}
+					snprintf(t, sizeof(t), "  RA3RedAlert = %u %u %g %d %d ", ra.getU32("RedAlertBuildingDamagePerSecond"),
+					         ra.getU32("RedAlertUpdatedBuildingDamagePerSecond"), ra.getFloat("RedAlertBuildingDamageIncreaseTime"),
+					         (int)ra.getBool("RedAlertDisableStructureBuilding"), (int)ra.getBool("RedAlertShowAllUnitsAndStructures"));
+					s += t + modifier("RedAlertEffect") + " " + eva("EvaEventToPlayOnRedAlertInitiateOwner") + " " +
+					     eva("EvaEventToPlayOnRedAlertInitiateAlly") + " " + eva("EvaEventToPlayOnRedAlertInitiateEnemy") + "\n";
 				}
 				else
 					out.notes.push_back(std::string(f.engine) + ": its RedAlertTemplate is not loaded");
 			}
-			// (R6.7 (6)) TechProductionBonuses (+176, a list of TechProductionBonusInfo, 28 bytes: +0 RequiredTech, then the
-			// build cost, build time and harvester bonuses, each for the player and for its allies, as fractions)
-			for (uint32_t b : listItems(*pt, 176, 28))
+			// (R6.7 (6)) TechProductionBonuses (TechProductionBonusInfo: RequiredTech, then the build cost, build time and
+			// harvester bonuses, each for the player and for its allies, as fractions)
+			for (const TokenObject &b : pt.list("TechProductionBonuses"))
 			{
-				const std::string tech = techName(refId(*pt, b, "PlayerTech"));
+				const std::string tech = techName(refId(b, "RequiredTech", "PlayerTech"));
 				if (tech.empty())
 					continue;
-				auto fl = [pt](uint32_t off) { float v = 0; if (off + 4 <= pt->size) memcpy(&v, pt->data + off, 4); return v; };
 				char t[256];
-				snprintf(t, sizeof(t), "  RA3TechBonus = %s %g %g %g %g %g %g\n", tech.c_str(), fl(b + 4), fl(b + 8), fl(b + 12),
-				         fl(b + 16), fl(b + 20), fl(b + 24));
+				snprintf(t, sizeof(t), "  RA3TechBonus = %s %g %g %g %g %g %g\n", tech.c_str(), b.getFloat("BuildCostBonus"),
+				         b.getFloat("BuildCostBonusAllies"), b.getFloat("BuildTimeBonus"), b.getFloat("BuildTimeBonusAllies"),
+				         b.getFloat("HarvesterBonus"), b.getFloat("HarvesterBonusAllies"));
 				s += t;
 			}
 		}
@@ -310,25 +373,56 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		out.playerTemplates += s;
 	}
 
-	// --- (R6.7) the ranks: the first playable faction's TechRank (+168, PlayerTechRankRefs; tools/sage/layout.py
-	// PlayerTechRank: +4 ExperiencePointsToNextRank, +8 TechPointsGranted, +12 TechGranted list): the rank points they
-	// need (added up), the protocol points and protocols they give
-	if (firstPlayable)
+	// --- Command & Conquer 3 and Kane's Wrath keep their factions in an INI file (data\ini\playertemplate.ini, the
+	// engine's own format): the fields the engine has, its starting building when that is loaded (FactionRandom is the
+	// engine's own choice)
+	if (playerTemplateIni)
+		for (const IniBlock &b : iniBlocks(*playerTemplateIni, "PlayerTemplate"))
+		{
+			if (b.get("IsRandom") == "Yes")
+				continue;
+			std::string s = "PlayerTemplate " + b.name + "\n";
+			for (const char *key : {"Side", "PlayableSide", "IsObserver", "DisplayName", "PreferredColor"})
+			{
+				const std::string v = b.get(key);
+				if (!v.empty())
+					s += std::string("  ") + key + " = " + v + "\n";
+			}
+			const std::string building = b.get("StartingBuilding");
+			if (!building.empty())
+			{
+				if (find && find("GameObject", instanceHash(building.c_str())))
+				{
+					s += "  StartingBuilding = " + building + "\n";
+					out.startingBuildings.push_back(building);
+				}
+				else
+					out.notes.push_back(b.name + ": its starting building " + building + " is not loaded");
+			}
+			s += "End\n\n";
+			out.playerTemplates += s;
+		}
+
+	// --- (R6.7) the ranks: the first playable faction's TechRank (PlayerTechRankRefs; PlayerTechRank:
+	// ExperiencePointsToNextRank, TechPointsGranted, the TechGranted list): the rank points they need (added up), the
+	// protocol points and protocols they give
+	if (firstPlayable.valid())
 	{
 		uint32_t needed = 0;
 		int rank = 0;
-		for (uint32_t off : listItems(*firstPlayable, 168, 4))
+		for (uint32_t off : firstPlayable.valueList("TechRank"))
 		{
-			const Asset *r = db.find(hash("PlayerTechRank"), refId(*firstPlayable, off, "PlayerTechRank"));
-			if (!r || !r->data || r->size < 20)
+			const Asset *ra = db.find(hash("PlayerTechRank"), refId(*firstPlayable.asset(), off, "PlayerTechRank"));
+			const TokenObject r = view(ra);
+			if (!r.isStructure())
 			{
 				out.notes.push_back("a TechRank is not loaded");
 				break;
 			}
 			std::string granted;
-			for (uint32_t g : listItems(*r, 12, 4))
+			for (uint32_t g : r.valueList("TechGranted"))
 			{
-				const std::string n = techName(refId(*r, g, "PlayerTech"));
+				const std::string n = techName(refId(*ra, g, "PlayerTech"));
 				if (!n.empty())
 					granted += " " + n;
 			}
@@ -337,131 +431,144 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			std::string block = buf;
 			if (!granted.empty())
 				block += "  SciencesGranted =" + granted + "\n";
-			snprintf(buf, sizeof(buf), "  SciencePurchasePointsGranted = %u\nEnd\n\n", r->u32(8));
+			snprintf(buf, sizeof(buf), "  SciencePurchasePointsGranted = %u\nEnd\n\n", r.getU32("TechPointsGranted"));
 			block += buf;
 			out.ranks += block;
-			needed += r->u32(4);
+			needed += r.getU32("ExperiencePointsToNextRank");
 		}
 	}
 
-	// --- colours: MultiplayerColor: +4 RGBColor, +8 RGBColorT, +12 RGBNightColor, +16 TooltipName
-	for (const Asset *c : db.all(hash("MultiplayerColor")))
+	// --- colours: MultiplayerColor (RGBColor, RGBNightColor, TooltipName)
+	for (const Asset *listed : db.all(hash("MultiplayerColor")))
 	{
-		if (c->size < 24)
+		const TokenObject c = view(listed);
+		if (!c.isStructure())
 			continue;
-		std::string s = std::string("MultiplayerColor ") + c->instanceName() + "\n";
-		s += "  RGBColor = " + rgb(*c, 4) + "\n";
-		s += "  RGBNightColor = " + rgb(*c, 12) + "\n";
-		const std::string tip = str(*c, 16);
+		std::string s = std::string("MultiplayerColor ") + listed->instanceName() + "\n";
+		s += "  RGBColor = " + rgb(c, "RGBColor") + "\n";
+		s += "  RGBNightColor = " + rgb(c, "RGBNightColor") + "\n";
+		const std::string tip = c.getString("TooltipName");
 		if (!tip.empty())
 			s += "  TooltipName = " + tip + "\n";
 		s += "End\n\n";
 		out.multiplayer += s;
 	}
 
-	// --- MultiplayerSettings: +24 StartCountdownTimer, +28 MaxBeaconsPerPlayer, +40 UseShroud,
-	// +41 ShowRandomPlayerTemplate, +42 ShowRandomStartPos, +43 ShowRandomColor
-	if (const Asset *m = db.find("MultiplayerSettings", "MultiplayerSettings"))
-		if (m->size >= 44)
-		{
-			char buf[256];
-			snprintf(buf, sizeof(buf),
-			         "MultiplayerSettings\n  StartCountdownTimer = %u\n  MaxBeaconsPerPlayer = %u\n  UseShroud = %s\n"
-			         "  ShowRandomPlayerTemplate = %s\n  ShowRandomStartPos = %s\n  ShowRandomColor = %s\nEnd\n\n",
-			         m->u32(24), m->u32(28), m->data[40] ? "Yes" : "No", m->data[41] ? "Yes" : "No",
-			         m->data[42] ? "Yes" : "No", m->data[43] ? "Yes" : "No");
-			out.multiplayer += buf;
-		}
+	// --- MultiplayerSettings: StartCountdownTimer, MaxBeaconsPerPlayer, UseShroud, ShowRandomPlayerTemplate,
+	// ShowRandomStartPos, ShowRandomColor
+	const TokenObject mp = view(single(db, "MultiplayerSettings", "MultiplayerSettings"));
+	if (mp.isStructure())
+	{
+		char buf[256];
+		snprintf(buf, sizeof(buf),
+		         "MultiplayerSettings\n  StartCountdownTimer = %u\n  MaxBeaconsPerPlayer = %u\n  UseShroud = %s\n"
+		         "  ShowRandomPlayerTemplate = %s\n  ShowRandomStartPos = %s\n  ShowRandomColor = %s\nEnd\n\n",
+		         mp.getU32("StartCountdownTimer"), mp.getU32("MaxBeaconsPerPlayer"), mp.getBool("UseShroud") ? "Yes" : "No",
+		         mp.getBool("ShowRandomPlayerTemplate") ? "Yes" : "No", mp.getBool("ShowRandomStartPos") ? "Yes" : "No",
+		         mp.getBool("ShowRandomColor") ? "Yes" : "No");
+		out.multiplayer += buf;
+	}
 
-	// --- CameraSettings: +4 DefaultMinHeight, +8 DefaultMaxHeight, +12 DefaultPitchAngle, +16 DefaultYawAngle,
-	// +28 ScrollAmountCutoff, +36 CameraAdjustSpeed, +40..+60 the shake intensities (subtle, normal, strong,
-	// severe, cine extreme, cine insane), +64 MaxShakeIntensity, +68 MaxShakeRange
-	if (const Asset *c = db.find("CameraSettings", "Settings_Camera"))
-		if (c->size >= 72)
-		{
-			auto f = [c](uint32_t off) { float v; memcpy(&v, c->data + off, 4); return v; };
-			GameDataIni::Camera &cam = out.camera;
-			cam.valid = true;
-			cam.minHeight = f(4);
-			cam.maxHeight = f(8);
-			// (R10.2) Red Alert 3's DefaultPitchAngle (52.5) is the view's angle from straight down: the engine's pitch is
-			// from the ground (52.5 as the engine's looked nearly straight down; 37.5 gives Red Alert 3's own pictures)
-			cam.pitch = 90.0f - f(12);
-			cam.yaw = f(16);
-			cam.scrollAmountCutoff = f(28);
-			cam.adjustSpeed = f(36);
-			for (int i = 0; i < 6; ++i)
-				cam.shake[i] = f(40 + 4 * i);
-			cam.maxShakeIntensity = f(64);
-			cam.maxShakeRange = f(68);
-		}
+	// --- CameraSettings: DefaultMinHeight, DefaultMaxHeight, DefaultPitchAngle, DefaultYawAngle, ScrollAmountCutoff,
+	// CameraAdjustSpeed, the shake intensities (subtle, normal, strong, severe, cine extreme, cine insane),
+	// MaxShakeIntensity, MaxShakeRange
+	const TokenObject cs = view(db.find("CameraSettings", "Settings_Camera"));
+	if (cs.isStructure())
+	{
+		GameDataIni::Camera &cam = out.camera;
+		cam.valid = true;
+		cam.minHeight = cs.getFloat("DefaultMinHeight");
+		cam.maxHeight = cs.getFloat("DefaultMaxHeight");
+		// (R10.2) Red Alert 3's DefaultPitchAngle (52.5) is the view's angle from straight down: the engine's pitch is
+		// from the ground (52.5 as the engine's looked nearly straight down; 37.5 gives Red Alert 3's own pictures)
+		cam.pitch = 90.0f - cs.getFloat("DefaultPitchAngle");
+		cam.yaw = cs.getFloat("DefaultYawAngle");
+		cam.scrollAmountCutoff = cs.getFloat("ScrollAmountCutoff");
+		cam.adjustSpeed = cs.getFloat("CameraAdjustSpeed");
+		static const char *const SHAKES[6] = {"ShakeSubtleIntensity", "ShakeNormalIntensity", "ShakeStrongIntensity",
+		                                      "ShakeSevereIntensity", "ShakeCineExtremeIntensity", "ShakeCineInsaneIntensity"};
+		for (int i = 0; i < 6; ++i)
+			cam.shake[i] = cs.getFloat(SHAKES[i]);
+		cam.maxShakeIntensity = cs.getFloat("MaxShakeIntensity");
+		cam.maxShakeRange = cs.getFloat("MaxShakeRange");
+	}
 
-	// --- UnitAISettings (tools/sage/layout.py UnitAISettings): +28 MinLowEnergyProductionSpeed,
-	// +32 MaxLowEnergyProductionSpeed, +36 LowEnergyPenaltyModifier, +44 SellPercentage (a fraction)
-	if (const Asset *u = db.find("UnitAISettings", "Settings_UnitAI"))
-		if (u->size >= 48)
-		{
-			auto f = [u](uint32_t off) { float v; memcpy(&v, u->data + off, 4); return v; };
-			GameDataIni::UnitAI &ai = out.unitAI;
-			ai.valid = true;
-			ai.minLowEnergyProductionSpeed = f(28);
-			ai.maxLowEnergyProductionSpeed = f(32);
-			ai.lowEnergyPenaltyModifier = f(36);
-			ai.sellPercentage = f(44);
-		}
+	// --- UnitAISettings: MinLowEnergyProductionSpeed, MaxLowEnergyProductionSpeed, LowEnergyPenaltyModifier,
+	// SellPercentage (a fraction)
+	const TokenObject ua = view(db.find("UnitAISettings", "Settings_UnitAI"));
+	if (ua.isStructure())
+	{
+		GameDataIni::UnitAI &ai = out.unitAI;
+		ai.valid = true;
+		ai.minLowEnergyProductionSpeed = ua.getFloat("MinLowEnergyProductionSpeed");
+		ai.maxLowEnergyProductionSpeed = ua.getFloat("MaxLowEnergyProductionSpeed");
+		ai.lowEnergyPenaltyModifier = ua.getFloat("LowEnergyPenaltyModifier");
+		ai.sellPercentage = ua.getFloat("SellPercentage");
+	}
 
-	// --- AIData (tools/sage/layout.py AIData): the fields the engine's AIData has too. Times are milliseconds (the
-	// engine's durations), GuardChaseUnitFrames too (15000: as Red Alert 3's own scan rates, 500 and 1000)
-	if (const Asset *a = db.find("AIData", "AIData"))
-		if (a->size >= 212)
-		{
-			auto f = [a](uint32_t off) { float v; memcpy(&v, a->data + off, 4); return v; };
-			auto yes = [a](uint32_t off) { return a->data[off] ? "Yes" : "No"; };
-			char buf[2048];
-			snprintf(buf, sizeof(buf),
-			         "AIData\n"
-			         "  StructureSeconds = %g\n  TeamSeconds = %g\n  Wealthy = %u\n  Poor = %u\n"
-			         "  StructuresWealthyRate = %g\n  TeamsWealthyRate = %g\n  StructuresPoorRate = %g\n  TeamsPoorRate = %g\n"
-			         "  TeamResourcesToStart = %g\n"
-			         "  GuardChaseUnitsDuration = %u\n  GuardEnemyScanRate = %u\n  GuardEnemyReturnScanRate = %u\n"
-			         "  WallHeight = %g\n  SkirmishGroupFudgeDistance = %g\n  MaxRecruitRadius = %g\n  RepulsedDistance = %g\n"
-			         "  MinDistanceForGroup = %g\n  RebuildDelayTimeSeconds = %d\n  SupplyCenterSafeRadius = %g\n"
-			         "  AIDozerBoredRadiusModifier = %g\n  MaxRetaliationDistance = %g\n  RetaliationFriendsRadius = %g\n"
-			         "  EnableRepulsors = %s\n  ForceSkirmishAI = %s\n  RotateSkirmishBases = %s\n  AttackUsesLineOfSight = %s\n"
-			         "  AICrushesInfantry = %s\n"
-			         "End\n\n",
-			         f(4), f(8), a->u32(12), a->u32(16), f(20), f(24), f(28), f(32), f(36),
-			         a->u32(40), a->u32(44), a->u32(48),
-			         f(52), f(56), f(60), f(64), f(68), (int)a->u32(76), f(80), f(84), f(132), f(136),
-			         yes(204), yes(205), yes(206), yes(207), yes(208));
-			out.aiData = buf;
-		}
+	// --- AIData: the fields the engine's AIData has too. Times are milliseconds (the engine's durations),
+	// GuardChaseUnitFrames too (15000: as Red Alert 3's own scan rates, 500 and 1000)
+	const TokenObject ad = view(db.find("AIData", "AIData"));
+	if (ad.isStructure())
+	{
+		auto f = [&ad](const char *field) { return ad.getFloat(field); };
+		auto u = [&ad](const char *field) { return ad.getU32(field); };
+		auto yes = [&ad](const char *field) { return ad.getBool(field) ? "Yes" : "No"; };
+		char buf[2048];
+		snprintf(buf, sizeof(buf),
+		         "AIData\n"
+		         "  StructureSeconds = %g\n  TeamSeconds = %g\n  Wealthy = %u\n  Poor = %u\n"
+		         "  StructuresWealthyRate = %g\n  TeamsWealthyRate = %g\n  StructuresPoorRate = %g\n  TeamsPoorRate = %g\n"
+		         "  TeamResourcesToStart = %g\n"
+		         "  GuardChaseUnitsDuration = %u\n  GuardEnemyScanRate = %u\n  GuardEnemyReturnScanRate = %u\n"
+		         "  WallHeight = %g\n  SkirmishGroupFudgeDistance = %g\n  MaxRecruitRadius = %g\n  RepulsedDistance = %g\n"
+		         "  MinDistanceForGroup = %g\n  RebuildDelayTimeSeconds = %d\n  SupplyCenterSafeRadius = %g\n"
+		         "  AIDozerBoredRadiusModifier = %g\n  MaxRetaliationDistance = %g\n  RetaliationFriendsRadius = %g\n"
+		         "  EnableRepulsors = %s\n  ForceSkirmishAI = %s\n  RotateSkirmishBases = %s\n  AttackUsesLineOfSight = %s\n"
+		         "  AICrushesInfantry = %s\n"
+		         "End\n\n",
+		         f("StructureSeconds"), f("TeamSeconds"), u("ResourcesWealthy"), u("ResourcesPoor"), f("StructuresWealthyMod"),
+		         f("TeamWealthyMod"), f("StructuresPoorMod"), f("TeamPoorMod"), f("TeamResourcesToBuild"),
+		         u("GuardChaseUnitFrames"), u("GuardEnemyScanRate"), u("GuardEnemyReturnScanRate"),
+		         f("WallHeight"), f("SkirmishGroupFudgeValue"), f("MaxRecruitDistance"), f("RepulsedDistance"), f("MinDistanceForGroup"),
+		         ad.getInt("RebuildDelaySeconds"), f("SupplyCenterSafeRadius"), f("AIDozerBoredRadiusModifier"),
+		         f("MaxRetaliateDistance"), f("RetaliateFriendsRadius"),
+		         yes("EnableRepulsors"), yes("ForceSkirmishAI"), yes("RotateSkirmishBases"), yes("AttackUsesLineOfSight"),
+		         yes("AICrushesInfantry"));
+		out.aiData = buf;
+	}
 
-	// --- (R10.1) the mouse (Mouse, AssetTypeMouse.xsd: +4 DragTolerance, +8 DragThreshold): without a "Mouse" block the
-	// engine's drag tolerances are 0 and no real click is a click (every press that lasts a millisecond or moves a pixel is
-	// a drag: no orders). How far a click may move is Red Alert 3's; how long it may last is the engine's own (250 ms, as Zero
-	// Hour: Red Alert 3's DragThreshold, 100 ms, would turn ordinary clicks into drags), the camera's tolerance too
+	// --- (R10.1) the mouse (Mouse: DragTolerance): without a "Mouse" block the engine's drag tolerances are 0 and no real
+	// click is a click (every press that lasts a millisecond or moves a pixel is a drag: no orders). How far a click may
+	// move is the game's; how long it may last is the engine's own (250 ms, as Zero Hour: Red Alert 3's DragThreshold,
+	// 100 ms, would turn ordinary clicks into drags), the camera's tolerance too
 	{
 		int tolerance = 0;
 		for (const Asset *listed : db.all(hash("Mouse")))
-			if (const Asset *a = db.find(listed->typeId, listed->instanceId))
-				if (a->data && a->size >= 8)
-				{
-					tolerance = (int)a->u32(4);
-					break;
-				}
+		{
+			const TokenObject m = view(db.find(listed->typeId, listed->instanceId));
+			if (m.isStructure())
+			{
+				tolerance = (int)m.getU32("DragTolerance");
+				break;
+			}
+		}
 		const bool own = tolerance > 0 && tolerance <= 200;
 		char buf[192];
 		snprintf(buf, sizeof(buf), "Mouse\n  DragTolerance = %d\n  DragTolerance3D = 25\n  DragToleranceMS = 250\nEnd\n\n",
 		         own ? tolerance : 25);
 		out.mouse += buf;
+		char whose[64];
+		snprintf(whose, sizeof(whose), " (%s's)", gameName(currentGame()));
 		snprintf(buf, sizeof(buf), "mouse: a click moves at most %d pixels%s", own ? tolerance : 25,
-		         own ? " (Red Alert 3's)" : " (no Mouse asset: the engine's own)");
+		         own ? whose : " (no Mouse asset: the engine's own)");
 		out.notes.push_back(buf);
 	}
 
-	// --- (R10.1) the cursors (MouseCursor, AssetTypeMouseCursor.xsd: +4 File, +12 NumDirections) for the engine's: which
-	// Red Alert 3 cursor each of the engine's is. The engine's that Red Alert 3 has none for take its Normal one
+	// --- (R10.1) the cursors (MouseCursor: File, NumDirections) for the engine's: which of the game's cursors each of the
+	// engine's is. The engine's that the game has none for take its Normal one (Command & Conquer 3 has no MouseCursor
+	// assets: none)
+	if (!db.all(hash("MouseCursor")).empty())
 	{
 		struct Cursor
 		{
@@ -491,11 +598,11 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		};
 		auto file = [&db](const char *ra3, unsigned &directions) {
 			directions = 1;
-			const Asset *a = db.find("MouseCursor", ra3);
-			if (!a || !a->data || a->size < 16)
+			const TokenObject c = view(db.find("MouseCursor", ra3));
+			if (!c.isStructure())
 				return std::string();
-			directions = std::max(1u, std::min(8u, a->u32(12)));
-			return str(*a, 4);
+			directions = std::max(1u, std::min(8u, c.getU32("NumDirections")));
+			return c.getString("File");
 		};
 		unsigned normalDirections = 1, own = 0;
 		const std::string normal = file("Normal", normalDirections);
@@ -513,13 +620,17 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			snprintf(buf, sizeof(buf), "MouseCursor %s\n  Texture = %s\n  Directions = %u\nEnd\n\n", c.engine, f.c_str(), directions);
 			out.mouse += buf;
 		}
-		char note[96];
-		snprintf(note, sizeof(note), "cursors: %u of the engine's %u from Red Alert 3's own%s", own,
-		         (unsigned)(sizeof(cursors) / sizeof(cursors[0])), normal.empty() ? " (no Normal cursor)" : "");
+		char note[128];
+		snprintf(note, sizeof(note), "cursors: %u of the engine's %u from %s's own%s", own,
+		         (unsigned)(sizeof(cursors) / sizeof(cursors[0])), gameName(currentGame()),
+		         normal.empty() ? " (no Normal cursor)" : "");
 		out.notes.push_back(note);
 	}
 
-	// --- the starting money of the factions is the default choice
+	// --- the starting money of the factions is the default choice; Command & Conquer 3's factions have none: its
+	// MultiplayerSettings' InitialCreditsMedium
+	if (!startMoney && playerTemplateIni && mp.isStructure())
+		startMoney = mp.getU32("InitialCreditsMedium");
 	if (startMoney)
 	{
 		char buf[96];

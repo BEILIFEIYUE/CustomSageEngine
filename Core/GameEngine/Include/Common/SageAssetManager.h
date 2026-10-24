@@ -17,10 +17,12 @@
 */
 
 // ---------------------------------------------------------------------------
-// SageAssetManager.h -- loading layer for Red Alert 3 data (engine side).
+// SageAssetManager.h -- loading layer for the data of a SAGE game (engine side).
 //
 // Command line:
 //   -ra3game <RA3 folder>      the original game (newest patch found there)
+//   -cncgame <folder>          the same for any SAGE game (Red Alert 3, Uprising, Command & Conquer 3,
+//                              Kane's Wrath, Tiberian Twilight: its .skudef says which)
 //   -ra3mod  <file.skudef>     a mod; its "mod-game" line pulls in the game from -ra3game
 //   -ra3lang <language>        e.g. english, chinese_t (default: first complete one)
 // The archives of the .skudef chain are mounted into the normal archive file
@@ -38,6 +40,9 @@
 #include "Common/AsciiString.h"
 #include "Common/file.h"
 #include "Common/SageAssetDatabase.h"
+
+#include <set>
+#include <string>
 
 class SageAssetManager
 {
@@ -68,6 +73,11 @@ public:
 	/// writes a summary to the debug log and stderr
 	void report() const;
 
+	/// whether a file is read from one of the game's archives (no loose file of that name). The INI files of
+	/// Command & Conquer 3 and Kane's Wrath (their data\ini) are such files: the game's own, not in the engine's
+	/// dialect, so INI::load leaves them out (the engine's settings for these games are in its base folder)
+	Bool isGameFile(const AsciiString &path) const;
+
 private:
 	class Files : public Sage::FileSource
 	{
@@ -86,6 +96,7 @@ private:
 	Sage::AssetDatabase m_db;
 	size_t m_mounted;
 	size_t m_gameStreams;   ///< streams loaded before any map's
+	std::set<std::string> m_archives;   ///< the archives mounted, as the archive file system names them
 };
 
 extern SageAssetManager *TheSageAssetManager;
