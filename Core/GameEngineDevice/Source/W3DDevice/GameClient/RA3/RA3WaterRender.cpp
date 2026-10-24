@@ -75,6 +75,8 @@ struct State
 	unsigned long long waves[2] = {};    // the wave displacement and the blur's other half (updateWaves)
 	bool wavesFailed = false;
 	bool reflectionDrawable = false;     // (made at the reflection's size)
+	unsigned long long depthColors = 0;  // (R10.6) the colours below the water by depth
+	bool depthColorsLooked = false;
 	unsigned refractionWidth = 0, refractionHeight = 0;
 	bool logged = false;
 };
@@ -433,8 +435,24 @@ bool draw(CameraClass *camera)
 		RA3Render::endTarget();
 	}
 
-	// 1. below the water: darker with depth, caustics
-	RA3TerrainRender::drawUnderwater(view, textureNamed("FXDepthLut"), textureNamed("FXCaustics"));
+	// 1. below the water: darker and bluer with depth, caustics. (R10.6) The depth colours are the water area's own (its
+	// LUTDepthTint.tga, a picture of the terrain's: Art\Terrain\); the effect's FXDepthLut only when it names none
+	if (!g.depthColorsLooked)
+	{
+		g.depthColorsLooked = true;
+		std::string name;
+		for (PolygonTrigger *t = PolygonTrigger::getFirstPolygonTrigger(); t && name.empty(); t = t->getNext())
+			if (t->isWaterArea() && t->getRA3WaterLook().depthColors.isNotEmpty())
+				name = t->getRA3WaterLook().depthColors.str();
+		if (!name.empty())
+			g.depthColors = RA3Render::fileTexture(("Art\\Terrain\\" + name).c_str());
+		if (!g.depthColors)
+			g.depthColors = textureNamed("FXDepthLut");
+		fprintf(stderr, "[ra3water] depth colours: %s%s\n", name.empty() ? "(none named)" : name.c_str(),
+		        g.depthColors ? "" : " (not found)");
+		fflush(stderr);
+	}
+	RA3TerrainRender::drawUnderwater(view, g.depthColors, textureNamed("FXCaustics"));
 
 	// 2. what the water shows through: the scene so far
 	unsigned width = 0, height = 0;
@@ -447,7 +465,7 @@ bool draw(CameraClass *camera)
 	}
 	const bool copied = RA3Render::copyScene(view, g.refraction);
 
-	// 3. the areas (GGC_RA3_WATERDBG: 4 no reflection, 8 no environment map, 16 no water surface, 64 no waves)
+	// 3. the areas (GGC_RA3_WATERDBG: 4 no reflection, 16 no water surface, 32 no foam, 64 no waves, 128 no sun)
 	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
 	unsigned drawn = 0;
 	if (dbg & 16)
@@ -475,8 +493,15 @@ bool draw(CameraClass *camera)
 			fx.texture("Water.StaticDisplacementTexture", octave3);   // (what Red Alert 3 binds there: OceanDisplacement.scrapeh)
 		const RA3Render::Lights &lights = RA3Render::environment().terrain;
 		const float up[3] = {0, 0, 1};
+		// (R10.6) The sky in the water (Ocean.fx: the light-space FXOceanCubeMap x the sun x Fresnel x 2): none. Red Alert 3's
+		// own pictures show nothing of it -- with it the water under the evening sun is hazed over in orange-grey, without it
+		// the water is the original's colour everywhere, its foam (also the sun's colour) still on the crests. Whatever
+		// leaves it empty in Red Alert 3 (its light-space cube for water black, or the term shadowed off), a black cube
+		// here; GGC_RA3_WATERENV=1: the effect's formula as written
+		static const bool waterEnv = getenv("GGC_RA3_WATERENV") && atoi(getenv("GGC_RA3_WATERENV")) != 0;
 		fx.texture("Water.LightSpaceEnvironmentMap",
-		           (dbg & 8) ? 0 : RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up));
+		           waterEnv ? RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up)
+		                    : RA3Render::blackCube());
 		fx.texture("Water.ReflectionTexture", g.reflection && !(dbg & 4) ? g.reflection : g.displacement);   // (black when there is none)
 		fx.texture("Water.RefractionTexture", g.refraction);
 		fx.texture("Water.DisplacementTexture", waves ? g.waves[0] : g.displacement);

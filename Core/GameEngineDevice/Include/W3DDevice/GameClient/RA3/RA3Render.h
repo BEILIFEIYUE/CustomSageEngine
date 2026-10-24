@@ -301,6 +301,8 @@ unsigned long long assetTexture(const Sage::Asset *texture, unsigned &width, uns
 /// an environment cube map turned into "light space" (its +Z towards the light, as Red Alert 3
 /// turns them for Objects / Water.LightSpaceEnvironmentMap); made once per light direction
 unsigned long long environmentCube(const Sage::Asset *cubeMap, const float lightDirection[3]);
+/// a 1 x 1 cube map, black on every face
+unsigned long long blackCube();
 /// a texture that can be drawn into and sampled (the scene's format), transparent black at first;
 /// `depth32`: one 32-bit float per texel instead (a shadow map; only effects draw into it)
 unsigned long long createRenderTarget(unsigned width, unsigned height, bool depth32 = false);

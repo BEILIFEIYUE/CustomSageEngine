@@ -932,6 +932,20 @@ void cubeLookup(const float v[3], unsigned &face, float &u, float &w)
 }
 
 std::map<std::pair<const Sage::Asset *, std::string>, VK8_Texture> g_lightSpaceCubes;
+VK8_Texture g_blackCube = 0;
+
+/// a 1 x 1 cube map, black on every face
+VK8_Texture blackCubeTexture()
+{
+	if (!g_blackCube && g_api)
+	{
+		g_blackCube = g_api->CreateCubeTexture(1, 1, VK8_TEXFMT_RGBA16F);
+		const uint16_t black[4] = {0, 0, 0, 0x3C00};   // (half floats: 0, 0, 0, 1)
+		for (unsigned f = 0; g_blackCube && f < 6; ++f)
+			g_api->UploadTextureFace(g_blackCube, f, 0, black, sizeof(black));
+	}
+	return g_blackCube;
+}
 
 VK8_Texture lightSpaceCube(const Sage::Asset *a, const float lightDirection[3])
 {
@@ -1962,6 +1976,11 @@ unsigned long long assetTexture(const Sage::Asset *a, unsigned &width, unsigned 
 	return tex;
 }
 
+unsigned long long blackCube()
+{
+	return ready() ? blackCubeTexture() : 0;
+}
+
 unsigned long long environmentCube(const Sage::Asset *cubeMap, const float lightDirection[3])
 {
 	return ready() && cubeMap ? lightSpaceCube(cubeMap, lightDirection) : 0;
@@ -2476,6 +2495,8 @@ void shutdown()
 		for (auto &kv : g_lookupTables)
 			if (kv.second.first)
 				g_api->DestroyTexture(kv.second.first);
+		if (g_blackCube)
+			g_api->DestroyTexture(g_blackCube);
 		for (auto &kv : g_programs)
 			if (kv.second)
 				g_api->DestroyProgram(kv.second);
@@ -2488,6 +2509,7 @@ void shutdown()
 				}
 	}
 	g_lightSpaceCubes.clear();
+	g_blackCube = 0;
 	g_textures.clear();
 	g_lookupTables.clear();
 	g_programs.clear();
