@@ -3327,7 +3327,10 @@ std::string Importer::object(const Asset &go)
 				for (const Asset *o : refs(ph, "OCL", "ObjectCreationList"))
 				{
 					bool atTarget = false;
-					names += " " + ocl(*o, atTarget);
+					// (an OCL not imported has no name: Tiberian Twilight's, 0.2.7)
+					const std::string one = ocl(*o, atTarget);
+					if (!one.empty())
+						names += " " + one;
 				}
 				if (phase >= 0 && phase < 3 && !names.empty())
 					e += std::string("    OCL = ") + PHASES[phase] + names + "\n";
@@ -3411,6 +3414,21 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("LaserState") || m.isType("ConvergingLaserState") || m.isType("SweepingLaserState"))
 			;   // a beam's ends: read by the LaserDraw's RA3LaserDraw (the sweeps of the last two: not yet)
 		// (R5.4) what effect objects (made by OCLs) do
+		// (0.2.7) a lifetime that waits (WaitForWakeUp) to be woken by the object's own power -- a RecycleLifetimeUpdate (the
+		// self-destruct button), a LifetimeUpdate a WakeupLifetimeSpecialPower names (LifetimeUpdateModuleId): Tiberian
+		// Twilight's crawlers -- does not count down from the start: left out (not yet). (Red Alert 3's lifetimes that wait,
+		// VisionObserver's, EnergyDisabler's..., are woken by what makes them: counted from the start, below)
+		else if ((m.isType("RecycleLifetimeUpdate") || m.isType("LifetimeUpdate")) && m.getBool("WaitForWakeUp") &&
+		         [&]() {
+			         if (m.isType("RecycleLifetimeUpdate"))
+				         return true;
+			         for (const TokenObject &w : t.list("Behaviors"))
+				         if (w.isType("WakeupLifetimeSpecialPower") && m.getU32("id") != 0 &&
+				             w.getU32("LifetimeUpdateModuleId") == m.getU32("id"))
+					         return true;
+			         return false;
+		         }())
+			res.skipped.push_back("Behaviors/LifetimeUpdate (woken by a power of its own: not yet)");
 		else if (m.isType("LifetimeUpdate"))
 		{
 			behaviors += "  Behavior = LifetimeUpdate ModuleTag_RA3Lifetime\n";

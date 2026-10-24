@@ -169,13 +169,23 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		const char *engine;
 		const char *side;
 	};
-	static const Faction factions[] = {
+	static const Faction ra3Factions[] = {
 		{"Allies", "FactionAllies", "Allies"},
 		{"Soviet", "FactionSoviet", "Soviet"},
 		{"Japan", "FactionJapan", "Japan"},
 		{"Civilian", "FactionCivilian", "Civilian"},
 		{"Observer", "FactionObserver", "Observer"},
 	};
+	// (0.2.7) Tiberian Twilight's PlayerTemplates (Alien is not playable there)
+	static const Faction cc4Factions[] = {
+		{"GDI", "FactionGDI", "GDI"},
+		{"NOD", "FactionNOD", "NOD"},
+		{"Alien", "FactionAlien", "Alien"},
+		{"Civilian", "FactionCivilian", "Civilian"},
+		{"Observer", "FactionObserver", "Observer"},
+	};
+	const bool cc4 = currentGame() == Game::TiberianTwilight;
+	const Faction (&factions)[5] = cc4 ? cc4Factions : ra3Factions;
 	unsigned startMoney = 0;
 
 	// --- (R6.7) the secret protocols: PlayerTech (TechPointsRequired; TechDependency, a list of PlayerTechRefs) as the
@@ -250,7 +260,8 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		if (type == PT_OBSERVER)
 			s += "  IsObserver = Yes\n";
 		const std::string name = pt.getString("DisplayNameToken");
-		if (!name.empty())
+		// (Tiberian Twilight: INI:FactionAlien, of a faction not played there, is not among its strings)
+		if (!name.empty() && !(cc4 && type == PT_NONPLAYABLE))
 			s += "  DisplayName = " + name + "\n";
 		s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
 		// (its StartingMoney: the multiplayer default below; R7.7: not the faction's own, so that a skirmish's starting
@@ -268,6 +279,20 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			}
 			else
 				out.notes.push_back(std::string(f.engine) + ": its starting building is not loaded");
+		}
+		else if (cc4 && type == PT_PLAYABLE && find)
+		{
+			// (Tiberian Twilight: a player starts with the crawler of the class chosen before the game, not a
+			// PlayerTemplate's; until that choice is there, the offense class's: <Side>CrawlerAVehicle)
+			const std::string crawler = std::string(f.ra3) + "CrawlerAVehicle";
+			if (const Asset *go = find("GameObject", instanceHash(crawler.c_str())))
+			{
+				s += std::string("  StartingBuilding = ") + go->instanceName() + "\n";
+				out.startingBuildings.push_back(go->instanceName());
+				out.notes.push_back(std::string(f.engine) + ": starts with " + go->instanceName() + " (the offense crawler)");
+			}
+			else
+				out.notes.push_back(std::string(f.engine) + ": no " + crawler);
 		}
 		// (R6.7) the secret protocols: SpellBookMP (GameObjectWeakRef: the object that holds the player's powers),
 		// DefaultTech (the faction's own protocol), PlayerTechUpgradeBinding (its Binding list of {TechDependency,

@@ -1,0 +1,20 @@
+# Tiberian Twilight (0.2.7): the first fight. Map: -cncgame <CC4> -ra3skirmish map_mp_10_arctic_feasel_2
+# In the middle of the map, away from the crawlers: two Pitbulls (GDIVehicleA) and a Mammoth (GDIVehicleD) against two
+# NODVehicleA and an attack bike (NODVehicleB), 200 apart; another Pitbull drives 300 away.
+0: anchor at 3500 3500
+0: spawn g1 me GDIVehicleA near start -80 300 facing 90
+0: spawn g2 me GDIVehicleA near start 0 300 facing 90
+0: spawn g3 me GDIVehicleD near start 80 300 facing 90
+0: spawn n1 enemy NODVehicleA near start -80 500 facing 270
+0: spawn n2 enemy NODVehicleA near start 0 500 facing 270
+0: spawn n3 enemy NODVehicleB near start 80 500 facing 270
+0: spawn m1 me GDIVehicleA near start 300 0 facing 180
+30: g1 attack n1
+30: g2 attack n2
+30: g3 attack n3
+30: n1 attack g1
+30: n2 attack g2
+30: n3 attack g3
+30: m1 move near start 0 0
+every 150: report g1 g2 g3 n1 n2 n3 m1
+1800: quit

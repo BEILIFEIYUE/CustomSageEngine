@@ -3515,17 +3515,27 @@ void RA3Game::importGameData()
 	                       iniFactions ? &playerTemplateIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
+	const char *part = "multiplayer";
 	try
 	{
 		loadIni("RA3:multiplayer", gd.multiplayer);
 		// (R6.7) the secret protocols and the ranks, before the factions that name them
+		part = "sciences";
 		loadIni("RA3:sciences", gd.sciences);
+		part = "ranks";
 		loadIni("RA3:ranks", gd.ranks);
+		part = "playertemplates";
 		loadIni("RA3:playertemplates", gd.playerTemplates);
+	}
+	catch (INIException &e)
+	{
+		say("game data: the engine did not accept the definitions (%s): %s", part, e.mFailureMessage ? e.mFailureMessage : "?");
+		fprintf(stderr, "%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
+		return;
 	}
 	catch (...)
 	{
-		say("game data: the engine did not accept the definitions");
+		say("game data: the engine did not accept the definitions (%s)", part);
 		fprintf(stderr, "%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
 		return;
 	}

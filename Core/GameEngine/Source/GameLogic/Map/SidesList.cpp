@@ -63,7 +63,8 @@ static const Int K_SIDES_DATA_VERSION_6 = 6;	// (Red Alert 3) a flag before the 
 /** OpenCNC: a Red Alert 3 map names a side's faction as an asset reference to its PlayerTemplate
 	("PlayerTemplate:Allies"); the engine's player templates are named the way the Red Alert 3 ones are
 	imported (Common/SageGameData.h). The neutral and civilian sides become civilians, the commentator
-	an observer; the rest (Null, Random) are left without a faction. */
+	an observer; the rest (Null, Random; Tiberian Twilight's Manager) are left without a faction. (Command &
+	Conquer 3's and Kane's Wrath's maps name the engine's templates themselves: "FactionGDI".) */
 static void convertRA3SideDict(Dict &d)
 {
 	AsciiString faction = d.getAsciiString(TheKey_playerFaction);
@@ -77,6 +78,13 @@ static void convertRA3SideDict(Dict &d)
 	else if (name.compareNoCase("Allies") == 0 || name.compareNoCase("Soviet") == 0 || name.compareNoCase("Japan") == 0
 	         || name.compareNoCase("Civilian") == 0 || name.compareNoCase("Observer") == 0)
 		engineName.format("Faction%s", name.str());
+	// (0.2.7) Tiberian Twilight's ("PlayerTemplate:Nod"), imported as FactionGDI, FactionNOD, FactionAlien
+	else if (name.compareNoCase("GDI") == 0)
+		engineName = "FactionGDI";
+	else if (name.compareNoCase("NOD") == 0)
+		engineName = "FactionNOD";
+	else if (name.compareNoCase("Alien") == 0)
+		engineName = "FactionAlien";
 	else if (name.compareNoCase("Neutral") == 0)
 		engineName = "FactionCivilian";
 	else if (name.compareNoCase("Commentator") == 0)

@@ -864,7 +864,7 @@ static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *in
 Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	if (info->version > K_LIGHTING_VERSION_3 && info->version != K_LIGHTING_VERSION_CNC3) {
-		// OpenCNC: Red Alert 3 (version 11): the time of day, then for each of the four times of day (morning,
+		// OpenCNC: Red Alert 3 (version 11; Tiberian Twilight: 12): the time of day, then for each of the four times of day (morning,
 		// afternoon, evening, night) three lights -- the sun and two accent lights, each an ambient and a diffuse
 		// colour and the direction it shines in -- for the ground and the objects alike; then a shadow colour and more.
 		// (R10.5: read before as one set of three terrain and three object lights: the morning's for the ground, the
@@ -874,6 +874,9 @@ Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo 
 			timeOfDay = TIME_OF_DAY_AFTERNOON;
 		TheWritableGlobalData->m_timeOfDay = (TimeOfDay)timeOfDay;
 		for (Int i = TIME_OF_DAY_FIRST; i < TIME_OF_DAY_COUNT; i++) {
+			// (0.2.7: Tiberian Twilight, version 12: a value before each time of day's lights; not read)
+			if (info->version >= 12)
+				file.readReal();
 			for (Int j = 0; j < 3; j++) {
 				GlobalData::TerrainLighting l;
 				l.ambient.red = file.readReal();
