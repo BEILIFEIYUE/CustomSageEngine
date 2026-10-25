@@ -13,6 +13,7 @@
 # (R8.9) A long replay (the thirty minutes of ocn_ra3_ai12.rep): REPLAYCHECK_TIMEOUT=<seconds> for the game (default 160);
 # when it has not finished within the wait (REPLAYCHECK_WAIT, default 175 seconds) the job goes on: "(still running)",
 # and the same command with REPLAYCHECK_RESUME=1 waits for it again (it does not start it again) and compares.
+# (R10.11) REPLAYCHECK_ENV="VAR=value ...": more variables for the game (a change turned off, to see what changed the CRCs).
 REP="$1"
 REC="$2"
 MODE="-headless"
@@ -24,7 +25,7 @@ cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
 EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
 OUT="\$REPO/build/replaycheck"; rm -rf "\$OUT"; mkdir -p "\$OUT"
-MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 ${REPLAYCHECK_TIMEOUT:-160} "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
+${REPLAYCHECK_ENV} MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 ${REPLAYCHECK_TIMEOUT:-160} "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
   -quickstart -nologo -noshellmap $MODE -ra3game C:/personal/56134 -ra3lang english -replay '$REP' > "\$OUT/out.txt" 2> "\$OUT/err.txt"
 echo "exit \$?" > "\$OUT/exit.txt"
 EOS

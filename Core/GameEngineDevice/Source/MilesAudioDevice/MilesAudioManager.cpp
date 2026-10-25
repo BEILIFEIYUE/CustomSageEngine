@@ -2355,6 +2355,27 @@ void MilesAudioManager::processPlayingList()
 		}
 	}
 
+	// OpenCNC (R10.11): GGC_AUDIO_LOG=1: each world sound stopped here and why; every 2 s the world sounds playing
+	// (their distance from the microphone and volume)
+	static const Bool audioLog = getenv("GGC_AUDIO_LOG") != nullptr;
+	static UnsignedInt audioLogCount = 0;
+	const Bool audioLogNow = audioLog && (++audioLogCount % 60) == 0;
+	auto audioLogLine = [&](PlayingAudio *pa, const char *what, const Coord3D *at) {
+		AudioEventRTS *ev = pa->m_audioEventRTS.Peek();
+		const AudioEventInfo *info = ev ? ev->getAudioEventInfo() : nullptr;
+		Real dist = -1;
+		if (at)
+		{
+			Coord3D d = m_listenerPosition;
+			d.sub(*at);
+			dist = d.length();
+		}
+		fprintf(stderr, "[audio] %s %s: %.0f from the microphone (range %.0f..%.0f), volume %.3f\n", what,
+		        ev ? ev->getEventName().str() : "?", dist, info ? info->m_minDistance : 0.0f, info ? info->m_maxDistance : 0.0f,
+		        ev ? getEffectiveVolume(ev) : 0.0f);
+		fflush(stderr);
+	};
+
 	for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ++it) {
 		playing = (*it);
 
@@ -2374,10 +2395,14 @@ void MilesAudioManager::processPlayingList()
 		}
 
 		const Coord3D *pos = getCurrentPositionFromEvent(playing->m_audioEventRTS.Peek());
+		if (audioLogNow)
+			audioLogLine(playing, "playing", pos);
 		if (pos)
 		{
 			if( playing->m_audioEventRTS->isDead() )
 			{
+				if (audioLog)
+					audioLogLine(playing, "stopped (its object gone)", pos);
 				stopAudioEvent( playing->m_audioEventRTS->getPlayingHandle() );
 			}
 			else
@@ -2388,6 +2413,8 @@ void MilesAudioManager::processPlayingList()
 					playing->m_audioEventRTS->getAudioEventInfo()->m_priority == AP_CRITICAL;
 				if( volForConsideration < m_audioSettings->m_minVolume && !playAnyways )
 				{
+					if (audioLog)
+						audioLogLine(playing, "stopped (too quiet)", pos);
 					stopPlayingAudio(playing);
 				}
 				else
@@ -2402,6 +2429,8 @@ void MilesAudioManager::processPlayingList()
 		}
 		else
 		{
+			if (audioLog)
+				audioLogLine(playing, "stopped (no position)", nullptr);
 			stopPlayingAudio(playing);
 		}
 	}
@@ -2840,11 +2869,24 @@ void *MilesAudioManager::playSample3D( AudioEventRTS *event, H3DSAMPLE sample3D 
 			AIL_register_3D_EOS_callback(sample3D, set3DSampleCompleted);
 
 			// Set the position values of the sample here
+			// OpenCNC (R10.11): Miles takes the maximum distance first (AIL_set_3D_sample_distances(sample, max, min): full
+			// volume within the minimum, 1/r beyond it, silent beyond the maximum). Zero Hour passes its ranges the other
+			// way round, so (in Miles and in its emulation) its 3D sounds go silent beyond their MinRange; it is left so. In
+			// Red Alert 3 mode (its units' sounds: a tank's move loop 100..700, its idle loop 100..300) the ranges go in
+			// Miles' order: a sound fades from its MinRange to its MaxRange (with the engine's fade, getEffectiveVolume)
+			// and still plays off the screen, instead of stopping at once a little way from the middle of the view.
+			// GGC_RA3_MILES_ORDER=0: as Zero Hour's (to compare).
+			static const Bool ra3Order = !getenv("GGC_RA3_MILES_ORDER") || getenv("GGC_RA3_MILES_ORDER")[0] != '0';
+			const Bool milesOrder = TheGlobalData->m_ra3Only && ra3Order;
+			Real minRange = event->getAudioEventInfo()->m_minDistance, maxRange = event->getAudioEventInfo()->m_maxDistance;
 			if (event->getAudioEventInfo()->m_type & ST_GLOBAL) {
-				AIL_set_3D_sample_distances(sample3D, TheAudio->getAudioSettings()->m_globalMinRange, TheAudio->getAudioSettings()->m_globalMaxRange );
-			} else {
-				AIL_set_3D_sample_distances(sample3D, event->getAudioEventInfo()->m_minDistance, event->getAudioEventInfo()->m_maxDistance );
+				minRange = TheAudio->getAudioSettings()->m_globalMinRange;
+				maxRange = TheAudio->getAudioSettings()->m_globalMaxRange;
 			}
+			if (milesOrder)
+				AIL_set_3D_sample_distances(sample3D, maxRange, minRange);
+			else
+				AIL_set_3D_sample_distances(sample3D, minRange, maxRange);
 
 			// Set the position of the sample here
 			Real x = pos->x;

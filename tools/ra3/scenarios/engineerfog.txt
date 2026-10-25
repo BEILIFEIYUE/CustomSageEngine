@@ -1,0 +1,17 @@
+# An engineer sent with the real mouse to a tech building in the fog (R10.11, the user's issue 4: the fogged neutral
+# buildings are drawn since R10.10, but they could not be clicked): Data/Lua/tests/game/engineerfog.lua selects the
+# engineer, right-clicks the map's observation post (in the fog: nobody has seen it) and sees him go and take it; a
+# second engineer is sent to an oil derrick in the fog by a right click on the radar. Windowed, the frame rate limited:
+# -win -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find op ObservationPostTechStructure at 2898 3310
+0: spawn e1 me AlliedEngineer near op -450 -100 facing 0
+0: find od OilDerrick at 3005 2926
+0: spawn e2 me AlliedEngineer near od -450 -60 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+0: lua tests.game.engineerfog
+60: select e2
+every 60: report op e1 od e2
+1500: quit

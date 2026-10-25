@@ -101,9 +101,21 @@
 
 #include "W3DDevice/GameClient/CameraShakeSystem.h"
 
+#include <map>
+#include <string>
+
 // 30 fps
 Real TheW3DFrameLengthInMsec = MSEC_PER_LOGICFRAME_REAL; // default is 33msec/frame == 30fps. but we may change it depending on sys config.
 static const Real DRAWABLE_OVERSCAN = 75.0f;  ///< 3D world coords of how much to overscan in the 3D screen region
+/// OpenCNC (R10.11): Red Alert 3's (W3DView::getAxisAlignedViewRegion; GGC_RA3_OVERSCAN: another, for tests)
+static Real ra3DrawableOverscan()
+{
+	static const Real overscan = [] {
+		const char *e = getenv("GGC_RA3_OVERSCAN");
+		return e ? (Real)atof(e) : 150.0f;
+	}();
+	return overscan;
+}
 
 constexpr const Real NearZ = MAP_XY_FACTOR; ///< Set the near to MAP_XY_FACTOR. Improves z buffer resolution.
 
@@ -1032,11 +1044,27 @@ void W3DView::reset()
 	m_recalcCameraConstraintsAfterScrolling = false;
 }
 
+/// OpenCNC (R10.11): Red Alert 3's view region beyond Zero Hour's (W3DView::getAxisAlignedViewRegion): a drawable
+/// there is drawn when its models may show in the camera's view
+struct RA3ViewRing
+{
+	Region3D inner;
+	const CameraClass *camera;
+};
+
 //-------------------------------------------------------------------------------------------------
 /** draw worker for drawables in the view region */
 //-------------------------------------------------------------------------------------------------
 static void drawDrawable( Drawable *draw, void *userData )
 {
+	if (userData)
+	{
+		const RA3ViewRing &ring = *static_cast<const RA3ViewRing *>(userData);
+		const Coord3D &p = *draw->getPosition();
+		const Bool inner = p.x >= ring.inner.lo.x && p.x <= ring.inner.hi.x && p.y >= ring.inner.lo.y && p.y <= ring.inner.hi.y;
+		if (!inner && !RA3ModelDraw::mayShow(draw, *ring.camera))
+			return;
+	}
 
 	draw->draw();
 
@@ -1782,9 +1810,18 @@ void W3DView::update()
 	Region3D axisAlignedRegion;
 	getAxisAlignedViewRegion(axisAlignedRegion);
 
+	// OpenCNC (R10.11): Red Alert 3's region is wider: beyond Zero Hour's, what may show in the view
+	RA3ViewRing ring;
+	const Bool useRing = TheGlobalData->m_ra3Only && ra3ViewRegionWanted() && m_3DCamera;
+	if (useRing)
+	{
+		ring.inner = m_ra3InnerRegion;
+		ring.camera = m_3DCamera;
+	}
+
 	// render all of the visible Drawables
 	/// @todo this needs to use a real region partition or something
-	TheGameClient->iterateDrawablesInRegion( &axisAlignedRegion, drawDrawable, nullptr );
+	TheGameClient->iterateDrawablesInRegion( &axisAlignedRegion, drawDrawable, useRing ? &ring : nullptr );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1837,6 +1874,81 @@ void W3DView::getAxisAlignedViewRegion(Region3D &axisAlignedRegion)
 	axisAlignedRegion.hi.x += (DRAWABLE_OVERSCAN + m_guardBandBias.x);
 	axisAlignedRegion.hi.y += (DRAWABLE_OVERSCAN + m_guardBandBias.y);
 
+	// OpenCNC (R10.11): Red Alert 3's ground is far from z = 0 (plateaus hundreds of units high) and its scenery is
+	// large (the cliffs' rock faces are models placed at their foot, as wide as a few cells): what the view shows of
+	// a plateau at its lower edge lies nearer than the screen's corners at z = 0, and a rock face whose foot is a
+	// little off the screen covers what is on it. So the corners at the lowest and at the highest ground both count,
+	// and the overscan is wider (ra3DrawableOverscan, 150: the rock faces' bounds reach 118 from their middle). Of
+	// what lies in it beyond Zero Hour's region (m_ra3InnerRegion), W3DView::update draws what may show in the view
+	// (RA3ModelDraw::mayShow: the models' bounds). GGC_RA3_VIEWREGION=0: as Zero Hour's (tools/ra3/scenarios/cliffs.txt
+	// with GGC_RA3_VIEWREGION_LOG=1 counts the models in the view that were left out: RA3ModelDraw::renderPass).
+	m_ra3InnerRegion = axisAlignedRegion;
+	if (TheGlobalData->m_ra3Only && ra3ViewRegionWanted())
+	{
+		Coord3D low[4], high[4];
+		if (getScreenCornerWorldPointsAtZ(&low[0], &low[1], &low[2], &low[3], mapExtent.lo.z) == PlaneClass::INSIDE_SEGMENT &&
+		    getScreenCornerWorldPointsAtZ(&high[0], &high[1], &high[2], &high[3], mapExtent.hi.z) == PlaneClass::INSIDE_SEGMENT)
+		{
+			Coord3D all[8];
+			for (Int i = 0; i < 4; ++i)
+			{
+				all[i] = low[i];
+				all[4 + i] = high[i];
+			}
+			const Region3D zeroHour = axisAlignedRegion;
+			m_ra3InnerRegion = zeroHour;
+			axisAlignedRegion.setXYFromPoints(all, ARRAY_SIZE(all));
+			axisAlignedRegion.lo.x = std::min(axisAlignedRegion.lo.x - ra3DrawableOverscan(), zeroHour.lo.x);
+			axisAlignedRegion.lo.y = std::min(axisAlignedRegion.lo.y - ra3DrawableOverscan(), zeroHour.lo.y);
+			axisAlignedRegion.hi.x = std::max(axisAlignedRegion.hi.x + ra3DrawableOverscan(), zeroHour.hi.x);
+			axisAlignedRegion.hi.y = std::max(axisAlignedRegion.hi.y + ra3DrawableOverscan(), zeroHour.hi.y);
+			axisAlignedRegion.lo.z = zeroHour.lo.z;
+			axisAlignedRegion.hi.z = zeroHour.hi.z;
+			logRA3ViewRegion(zeroHour, axisAlignedRegion);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (R10.11): GGC_RA3_VIEWREGION (default on) */
+//-------------------------------------------------------------------------------------------------
+Bool W3DView::ra3ViewRegionWanted()
+{
+	static const Int wanted = [] {
+		const char *e = getenv("GGC_RA3_VIEWREGION");
+		return (e && e[0] == '0') ? 0 : 1;
+	}();
+	return wanted != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (R10.11): GGC_RA3_VIEWREGION_LOG=1: the drawables the Red Alert 3 view region draws that Zero Hour's
+	would not (each template once, with how far outside the old region it was) */
+//-------------------------------------------------------------------------------------------------
+void W3DView::logRA3ViewRegion(const Region3D &zeroHour, const Region3D &region)
+{
+	static const Bool wanted = getenv("GGC_RA3_VIEWREGION_LOG") != nullptr;
+	if (!wanted || !TheGameClient)
+		return;
+	static std::map<std::string, Real> seen;
+	for (Drawable *d = TheGameClient->firstDrawable(); d; d = d->getNextDrawable())
+	{
+		const Coord3D &p = *d->getPosition();
+		const Bool inNew = p.x >= region.lo.x && p.x <= region.hi.x && p.y >= region.lo.y && p.y <= region.hi.y;
+		const Bool inOld = p.x >= zeroHour.lo.x && p.x <= zeroHour.hi.x && p.y >= zeroHour.lo.y && p.y <= zeroHour.hi.y;
+		if (!inNew || inOld)
+			continue;
+		const Real out = std::max(std::max(zeroHour.lo.x - p.x, p.x - zeroHour.hi.x), std::max(zeroHour.lo.y - p.y, p.y - zeroHour.hi.y));
+		const std::string name = d->getTemplate()->getName().str();
+		auto it = seen.find(name);
+		if (it != seen.end() && it->second >= out - 1)
+			continue;
+		seen[name] = out;
+		fprintf(stderr, "[ra3view] %s at %.0f %.0f %.0f: %.0f outside (view %.0f..%.0f x %.0f..%.0f, was %.0f..%.0f x %.0f..%.0f)\n",
+		        name.c_str(), p.x, p.y, p.z, out, region.lo.x, region.hi.x, region.lo.y, region.hi.y,
+		        zeroHour.lo.x, zeroHour.hi.x, zeroHour.lo.y, zeroHour.hi.y);
+		fflush(stderr);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

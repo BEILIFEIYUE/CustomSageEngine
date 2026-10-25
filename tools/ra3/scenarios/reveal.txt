@@ -1,0 +1,5 @@
+# The map seen, nothing else (R10.11): for pictures of a place with RA3_HOLD_CAMERA=x,y (VK8_DUMP_FRAMES). Map: any.
+
+faction: Allies Soviet
+0: reveal
+600: quit

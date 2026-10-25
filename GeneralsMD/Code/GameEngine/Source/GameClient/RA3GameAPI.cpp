@@ -24,11 +24,14 @@
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
 
+#include "Common/ActionManager.h"
 #include "Common/BuildAssistant.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageEnums.h"
 #include "Common/SageGame.h"
+#include "Common/SageTokenized.h"
 #include "Common/Energy.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
@@ -79,6 +82,7 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -86,6 +90,8 @@ namespace
 {
 
 const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
+
+bool gameKindOf(const ThingTemplate *t, const char *kind);
 
 // --- helpers --------------------------------------------------------------------------------------
 
@@ -285,6 +291,14 @@ int gObject(lua_State *L)
 	setBool(L, "vehicle", o->isKindOf(KINDOF_VEHICLE) != FALSE);
 	setBool(L, "aircraft", o->isKindOf(KINDOF_AIRCRAFT) != FALSE);
 	setBool(L, "ship", o->isKindOf(KINDOF_BOAT) != FALSE);
+	// (R10.11) a refinery (the game's KindOf REFINERY): its ore collector is made from its own panel, not the build bar
+	setBool(L, "refinery", gameKindOf(o->getTemplate(), "REFINERY"));
+	// (R10.11) what the local player sees of it: "clear", "fogged" (seen once, or never: drawn darkened) or "shrouded"
+	if (const Player *me = localPlayer())
+	{
+		const ObjectShroudStatus ss = o->getShroudedStatus(me->getPlayerIndex());
+		setString(L, "shroud", ss <= OBJECTSHROUD_PARTIAL_CLEAR ? "clear" : ss == OBJECTSHROUD_SHROUDED ? "shrouded" : "fogged");
+	}
 	const Bool building = o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
 	setBool(L, "underConstruction", building != FALSE);
 	setNumber(L, "constructed", building ? o->getConstructionPercent() : 100);
@@ -376,6 +390,17 @@ int gObjects(lua_State *L)
 		lua_pushinteger(L, static_cast<lua_Integer>(o->getID()));
 		lua_rawseti(L, -2, ++n);
 	}
+	return 1;
+}
+
+/// (R10.11) game.canEnter(unit, target) -> whether the unit may get into it now as the player orders it (an engineer:
+/// a tech building to take, a building to repair; infantry: a house to garrison; a transport)
+int gCanEnter(lua_State *L)
+{
+	Object *unit = objectArg(L, 1);
+	Object *target = objectArg(L, 2);
+	lua_pushboolean(L, unit && target && TheActionManager &&
+	                   TheActionManager->canEnterObject(unit, target, CMD_FROM_PLAYER, CHECK_CAPACITY));
 	return 1;
 }
 
@@ -863,6 +888,32 @@ std::string assetString(const Sage::Asset *a, uint32_t off)
 const Sage::Asset *assetNamed(const char *type, const char *name)
 {
 	return TheSageAssetManager ? TheSageAssetManager->find(type, name) : nullptr;
+}
+
+/// (R10.11) whether an object's GameObject has a KindOf by the game's name (one the engine has not got: REFINERY),
+/// per template once
+bool gameKindOf(const ThingTemplate *t, const char *kind)
+{
+	if (!t)
+		return false;
+	static std::map<std::pair<const ThingTemplate *, std::string>, bool> known;
+	const auto key = std::make_pair(t, std::string(kind));
+	auto it = known.find(key);
+	if (it != known.end())
+		return it->second;
+	bool has = false;
+	const Sage::Asset *go = assetNamed("GameObject", Sage::dataObjectName(t->getName().str()).c_str());
+	int bit = -1;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
+		if (strcmp(e->name, kind) == 0)
+			bit = e->value;
+	if (go && bit >= 0)
+	{
+		const std::vector<uint32_t> kinds = Sage::TokenObject::root(*go).getFlags("KindOf", Sage::KindOfWords);
+		has = (size_t)(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
+	}
+	known[key] = has;
+	return has;
 }
 
 /// the image a faction shows in the skirmish screen (Red Alert 3's PlayerTemplate: +16 FactionIconImageName); "Faction"
@@ -2513,6 +2564,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"players", gPlayers},
 	{"object", gObject},
 	{"objects", gObjects},
+	{"canEnter", gCanEnter},
 	{"selection", gSelection},
 	{"mousedOver", gMousedOver},
 	{"commands", gCommands},

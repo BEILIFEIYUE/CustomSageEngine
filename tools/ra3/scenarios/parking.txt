@@ -1,0 +1,31 @@
+# Where an airfield's aircraft park, and which way they face (R10.11, the user's issue 7: of two Vindicators in the
+# right-hand hangars one faced the runway, the other along it; the original's face the runway): the airfield at 0 makes
+# four, they come out into the hangars; they fly out to bomb an enemy power plant and land again; the log has each
+# one's facing (report) after they came out and after they landed. Map: -ra3skirmish
+# map_mp_2_feasel1, windowed; screenshots: VK8_DUMP_FRAMES.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 40000
+0: spawn af me AlliedAirfield near start 0 300 facing 0
+0: spawn p1 me AlliedPowerPlant near start 360 250 facing 315
+0: spawn p2 me AlliedPowerPlant near start 360 450 facing 315
+0: spawn p3 me AlliedPowerPlant near start 360 650 facing 315
+0: everyone stance HOLD_FIRE
+1: camera near start 0 300
+2: af produce AlliedAntiGroundAircraft
+2: af produce AlliedAntiGroundAircraft
+2: af produce AlliedAntiGroundAircraft
+2: af produce AlliedAntiGroundAircraft
+0: spawn ep enemy SovietPowerPlant near start 900 300 facing 0
+900: group planes AlliedAntiGroundAircraft
+900: report af
+900: report planes
+900: expect planes#1 facing = -90
+# (out to bomb the enemy's plant, and back to land)
+910: planes attack ep
+2400: report planes
+# (down again in its hangar, facing as when it came out: toward the runway)
+2400: expect planes#1 facing = -90
+2700: report planes
+2750: quit

@@ -241,9 +241,10 @@ local function showAbility(a)
   for _, name in ipairs({ "timerOverlay0", "timerOverlay1" }) do
     local t = stage:child(name)
     if t then
-      t.visible = not ready and (a.ready or 0) < 1
+      -- (R10.11) a unit being made (UNIT_BUILD: the refinery's ore collector): how far it is, the button still usable
+      t.visible = a.progress ~= nil or (not ready and (a.ready or 0) < 1)
       if t.visible then
-        local f = math.floor((a.ready or 0) * 100 + 0.5) + 1
+        local f = math.floor((a.progress or a.ready or 0) * 100 + 0.5) + 1
         if t.frame ~= f then
           t:gotoAndStop(f)
         end
@@ -365,6 +366,12 @@ function selection.update(ms)
           if not ability and c.kind == "unit" and c.name == a.object and c.image then
             ability = { type = "UNIT_BUILD", command = a.command, object = a.object, buttons = { { image = c.image } },
                         ready = c.available and 1 or 0 }
+            -- (R10.11) the one being made (the build bar has no page for a refinery: commandbar.lua)
+            for _, e in ipairs(game.queue(first.id)) do
+              if not ability.progress and e.name == a.object then
+                ability.progress = e.progress or 0
+              end
+            end
           end
         end
       end

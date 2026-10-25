@@ -415,7 +415,7 @@ void report(UnsignedInt frame)
 
 
 // --- test scenarios (-ra3scenario) -------------------------------------------------------
-// A text file, one command per line ('#' starts a comment):
+// A text file, one command per line ('#' at the start of a line or after a space starts a comment):
 //   <frame>: <command>        at that logic frame (counted from the scenario's start, frame 0)
 //   every <n>: <command>      every n frames
 //   faction: <mine> [<enemy>]  (R6.7) the skirmish's factions (with "players:", one for each: Allies Soviet ...)
@@ -468,6 +468,7 @@ void report(UnsignedInt frame)
 //   select <unit>     camera <unit> | <where>     report <unit> [<unit> ...]
 //   reveal                              (R7.8 (4): the local player sees the whole map from now on)
 //   expect <unit> health <|<=|=|>=|> <value>
+//   expect <unit> facing = <degrees>             (R10.11: within 2 degrees)
 //   expect <unit> level <|<=|=|>=|> <0..3>       expect <unit> experience <|<=|=|>=|> <points>
 //   expect <unit> crusher | crushable <|<=|=|>=|> <level>   (now: with ExtraCrushLevels, R5.10)
 //   expect <unit> weapon | noweapon <RA3_WeaponTemplate>    (one of its slots has it now, or none)
@@ -874,7 +875,10 @@ bool loadScenario(const char *path)
 	{
 		++n;
 		std::string s = line;
-		const size_t hash = s.find('#');
+		// (R10.11) a comment's '#' starts the line or follows a space: "<group>#<n>" is a unit
+		size_t hash = s.find('#');
+		while (hash != std::string::npos && hash > 0 && s[hash - 1] != ' ' && s[hash - 1] != '\t')
+			hash = s.find('#', hash + 1);
 		if (hash != std::string::npos)
 			s.erase(hash);
 		const size_t colon = s.find(':');
@@ -2938,6 +2942,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Real v = (Real)o->getExperienceTracker()->getVeterancyLevel();
 			snprintf(text, sizeof(text), "%s level %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "facing" && w.size() >= 5)
+		{
+			// (R10.11) facing = <degrees>: its facing within 2 degrees of that (the way round counted: -180 = 180)
+			const Real now = o->getOrientation() * 180 / PI;
+			Real d = (Real)fmod(now - (Real)atof(w[4].c_str()) + 540.0, 360.0) - 180;
+			snprintf(text, sizeof(text), "%s facing %.1f %s %s", w[1].c_str(), now, w[3].c_str(), w[4].c_str());
+			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "health" && w.size() >= 5 && o->getBodyModule())

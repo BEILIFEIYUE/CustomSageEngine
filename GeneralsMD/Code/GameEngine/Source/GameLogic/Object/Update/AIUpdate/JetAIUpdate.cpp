@@ -32,6 +32,7 @@
 #include "Common/GlobalData.h"
 #include "Common/MiscAudio.h"
 #include "Common/ThingFactory.h"
+#include <map>
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
@@ -1308,10 +1309,26 @@ public:
 
 		jetAI->ignoreObstacleID(INVALID_ID);
 		ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
+		static const Bool parkLog = getenv("GGC_RA3_PARKLOG") != nullptr;
+		if (parkLog)
+			fprintf(stderr, "[park] %u %s %u: %s, orient %.1f (parking %.1f)\n", TheGameLogic->getFrame(),
+			        jet->getTemplate()->getName().str(), (unsigned)jet->getID(), m_landing ? "landed" : "took off",
+			        jet->getOrientation() * 180 / PI, m_parkingOrientation * 180 / PI);
 		if (m_landing)
 		{
 			jetAI->friend_setAllowAirLoco(false);
 			jetAI->chooseLocomotorSet(LOCOMOTORSET_TAXIING);
+			// OpenCNC (R10.11): a Red Alert 3 aircraft down in its hangar faces as the hangar says (the original: toward
+			// the runway; the user's issue 7). It turned there in the air (JetOrHeliParkOrientState), drifted on the way
+			// down, and on its taxiing locomotor then turned to face its goal, its own place: always 0
+			// (GGC_RA3_PARKFACE=0: as before, to compare)
+			static const Bool parkFace = !getenv("GGC_RA3_PARKFACE") || getenv("GGC_RA3_PARKFACE")[0] != '0';
+			if (parkFace && TheGlobalData->m_ra3Only && status == EXIT_NORMAL && !jet->isEffectivelyDead() &&
+			    !jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
+			{
+				jet->setOrientation(m_parkingOrientation);
+				jetAI->setLocomotorGoalOrientation(m_parkingOrientation);
+			}
 		}
 		else
 		{
@@ -1376,6 +1393,12 @@ public:
 			return STATE_FAILURE;
 
 		const Real THRESH = 0.001f;
+		// (R10.11) GGC_RA3_PARKLOG=1: how it turns before it lands
+		static const Bool parkLog = getenv("GGC_RA3_PARKLOG") != nullptr;
+		if (parkLog)
+			fprintf(stderr, "[park] %u %s %u: orient %.1f, wanted %.1f\n", TheGameLogic->getFrame(),
+			        jet->getTemplate()->getName().str(), (unsigned)jet->getID(), jet->getOrientation() * 180 / PI,
+			        ppinfo.parkingOrientation * 180 / PI);
 		if (fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH)
 			return STATE_SUCCESS;
 
@@ -2183,6 +2206,22 @@ UpdateSleepTime JetAIUpdate::update()
 	// have to call our parent's isIdle, because we override it to never return true
 	// when we have a pending command...
 	UnsignedInt now = TheGameLogic->getFrame();
+
+	// (R10.11) GGC_RA3_PARKLOG=1: a parked one's facing when it changes, and its state
+	{
+		static const Bool parkLog = getenv("GGC_RA3_PARKLOG") != nullptr;
+		if (parkLog && pp && !getFlag(ALLOW_AIR_LOCO))
+		{
+			static std::map<ObjectID, Real> lastOrient;
+			Real &last = lastOrient[jet->getID()];
+			if (fabs(last - jet->getOrientation()) > 0.01f)
+			{
+				fprintf(stderr, "[park] %u %s %u: on the ground, orient %.1f, state %u\n", now, jet->getTemplate()->getName().str(),
+				        (unsigned)jet->getID(), jet->getOrientation() * 180 / PI, (unsigned)getStateMachine()->getCurrentStateID());
+				last = jet->getOrientation();
+			}
+		}
+	}
 
 	// OpenCNC (Red Alert 3, R6.6): made to attack (the carrier's drones: their weapons are there now)
 	if (m_ra3AttackPending)

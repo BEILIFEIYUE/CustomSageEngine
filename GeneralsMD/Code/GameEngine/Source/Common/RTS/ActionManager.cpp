@@ -108,11 +108,17 @@ static Bool isObjectShroudedForAction ( const Object *source, const Object *targ
 	// the asking impetus is not from a script
 	// and the target object is Fogged or worse
 
+	// OpenCNC (R10.11): Red Alert 3's player sees the buildings in the fog (they are drawn there: GameClient, R10.10) and
+	// may send his units to them (an engineer to a tech building: the user's issue 4, nothing happened): only the
+	// shroud keeps a target out of reach. (Units in the fog are not drawn: nothing to click.)
+	// GGC_RA3_FOGACTIONS=0: as Zero Hour's (to compare).
+	static const Bool fogActions = !getenv("GGC_RA3_FOGACTIONS") || getenv("GGC_RA3_FOGACTIONS")[0] != '0';
+	const ObjectShroudStatus outOfReach = TheGlobalData->m_ra3Only && fogActions ? OBJECTSHROUD_SHROUDED : OBJECTSHROUD_FOGGED;
 	if( source && target && source->getControllingPlayer() )
 	{
 		if( source->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN &&
 			commandSource != CMD_FROM_SCRIPT &&
-			target->getShroudedStatus( source->getControllingPlayer()->getPlayerIndex() ) >= OBJECTSHROUD_FOGGED
+			target->getShroudedStatus( source->getControllingPlayer()->getPlayerIndex() ) >= outOfReach
 			)
 		{
 			return TRUE;

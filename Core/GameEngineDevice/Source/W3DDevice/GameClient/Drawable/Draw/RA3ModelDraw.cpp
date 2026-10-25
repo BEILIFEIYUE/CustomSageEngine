@@ -53,6 +53,7 @@
 #include "WW3D2/camera.h"
 #include "WW3D2/ww3d.h"
 #include "WWMath/matrix4.h"
+#include "WWMath/sphere.h"
 
 #include <cmath>
 #include <cstdio>
@@ -693,6 +694,39 @@ struct Runtime
 	}
 };
 
+/// (R10.11) whether a model at this place may show in the view: its rest pose's bounding sphere (grown by half and
+/// 10 units: animations, the parts that blend) against the planes of the view's frustum (viewProj: world -> clip, row
+/// vectors, z in 0..1). Red Alert 3's view draws the drawables of a wider region than Zero Hour's (W3DView::
+/// getAxisAlignedViewRegion: the cliffs' rock faces at the screen's edge); what of it is off the screen is posed as
+/// before and not drawn. The shadows' view (the sun's) by its sides only: what casts a shadow may stand nearer to the
+/// sun than its near plane. GGC_RA3_MODELCULL=0: every one drawn.
+bool modelInView(const RA3Render::View &view, const RA3Render::Model &model, const Matrix3D &m, bool sidesOnly)
+{
+	static const bool cull = !getenv("GGC_RA3_MODELCULL") || getenv("GGC_RA3_MODELCULL")[0] != '0';
+	if (!cull)
+		return true;
+	Vector3 c;
+	Matrix3D::Transform_Vector(m, Vector3(model.center[0], model.center[1], model.center[2]), &c);
+	const float scale = std::max(m.Get_X_Vector().Length(), std::max(m.Get_Y_Vector().Length(), m.Get_Z_Vector().Length()));
+	const float radius = model.radius * scale * 1.5f + 10.0f;
+	const float (&v)[4][4] = view.viewProj.m;
+	// the planes: w + x, w - x, w + y, w - y, z, w - z (each column k of the matrix: v[0..3][k])
+	static const int A[6] = {3, 3, 3, 3, 2, 3}, B[6] = {0, 0, 1, 1, -1, 2};
+	static const float S[6] = {1, -1, 1, -1, 0, -1};
+	for (int i = 0; i < (sidesOnly ? 4 : 6); ++i)
+	{
+		float p[4];
+		for (int r = 0; r < 4; ++r)
+			p[r] = v[r][A[i]] + (B[i] >= 0 ? S[i] * v[r][B[i]] : 0.0f);
+		const float len = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+		if (len <= 0)
+			continue;
+		if ((p[0] * c.X + p[1] * c.Y + p[2] * c.Z + p[3]) / len < -radius)
+			return false;
+	}
+	return true;
+}
+
 /// (R7.8) how see-through and tinted the drawable is: its opacity (a building being placed, stealth); a tint only
 /// for a drawable of no object (what is being placed: red where it cannot be)
 void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
@@ -1142,7 +1176,8 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			const ModelState *ms = currentModelState(r);
 			options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
 			lookOf(draw, options);
-			RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+			if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
+				RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
 		}
 		return;
 	}
@@ -1292,7 +1327,33 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	const ModelState *ms = currentModelState(r);
 	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
 	lookOf(draw, options);
-	RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
+		RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ModelDraw::mayShow(const Drawable *draw, const CameraClass &camera)
+{
+	if (!draw)
+		return FALSE;
+	const Matrix3D *m = draw->getTransformMatrix();
+	if (!m)
+		return TRUE;
+	const float scale = std::max(m->Get_X_Vector().Length(), std::max(m->Get_Y_Vector().Length(), m->Get_Z_Vector().Length()));
+	for (const DrawModule *const *dm = draw->getDrawModules(); *dm; ++dm)
+	{
+		const RA3ModelDraw *md = dynamic_cast<const RA3ModelDraw *>(*dm);
+		if (!md)
+			return TRUE;
+		const Runtime *r = static_cast<const Runtime *>(md->m_runtime);
+		if (!r || !r->resolved || !r->model)
+			return TRUE;
+		Vector3 c;
+		Matrix3D::Transform_Vector(*m, Vector3(r->model->center[0], r->model->center[1], r->model->center[2]), &c);
+		if (!camera.Cull_Sphere(SphereClass(c, r->model->radius * scale * 1.5f + 10.0f)))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1456,6 +1517,40 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 	updateEnvironment();
 	RA3Render::View view;
 	viewOf(camera, view);
+	// (R10.11) GGC_RA3_VIEWREGION_LOG=1: a model in the view (its bounds at its last place) that the view's region of
+	// drawables left out this frame (W3DView::getAxisAlignedViewRegion); each template once, and how many there were
+	static const bool logMissed = getenv("GGC_RA3_VIEWREGION_LOG") != nullptr;
+	if (logMissed && pass == RENDER_OPAQUE)
+	{
+		static std::set<std::string> missed;
+		static unsigned total = 0;
+		for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+		{
+			const Runtime *r = static_cast<const Runtime *>(d->m_runtime);
+			if (d->m_visibleFrame == frame || d->m_obscured || !r || !r->model || !d->getDrawable())
+				continue;
+			const Matrix3D &m = d->m_transform;
+			const RA3Render::Model *model = r->model;
+			Vector3 c;
+			Matrix3D::Transform_Vector(m, Vector3(model->center[0], model->center[1], model->center[2]), &c);
+			const float scale = std::max(m.Get_X_Vector().Length(), std::max(m.Get_Y_Vector().Length(), m.Get_Z_Vector().Length()));
+			if (camera->Cull_Sphere(SphereClass(c, model->radius * scale)))
+				continue;
+			++total;
+			const std::string name = d->getDrawable()->getTemplate()->getName().str();
+			if (missed.insert(name).second)
+			{
+				fprintf(stderr, "[ra3view] missed %s at %.0f %.0f %.0f (radius %.0f; %u so far)\n", name.c_str(), c.X, c.Y, c.Z,
+				        model->radius * scale, total);
+				fflush(stderr);
+			}
+		}
+		if (frame % 300 == 0)
+		{
+			fprintf(stderr, "[ra3view] frame %u: %u missed so far\n", frame, total);
+			fflush(stderr);
+		}
+	}
 	static int logged = 0;
 	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
 		if (d->m_visibleFrame == frame && !d->m_obscured)
@@ -1492,6 +1587,12 @@ static unsigned outlineOf(const Drawable *draw)
 		if (cursor == Mouse::ATTACK_OBJECT || cursor == Mouse::FORCE_ATTACK_OBJECT || cursor == Mouse::OUTRANGE)
 			return RA3Render::OUTLINE_ATTACK;
 		if (obj && obj->isSelectable() && obj->isLocallyControlled())
+			return RA3Render::OUTLINE_HOVER;
+		// (R10.11) with the cursor for an order on it (an engineer's capture, a garrison, a repair, a dock): white, as the
+		// original's (a tech building in the fog under an engineer's capture cursor)
+		if (cursor == Mouse::ENTER_FRIENDLY || cursor == Mouse::ENTER_AGGRESSIVELY || cursor == Mouse::CAPTUREBUILDING ||
+		    cursor == Mouse::DO_REPAIR || cursor == Mouse::GET_REPAIRED || cursor == Mouse::GET_HEALED ||
+		    cursor == Mouse::RESUME_CONSTRUCTION || cursor == Mouse::DOCK || cursor == Mouse::HACK)
 			return RA3Render::OUTLINE_HOVER;
 	}
 	return self->isSelected() ? RA3Render::OUTLINE_SELECTED : RA3Render::OUTLINE_NONE;

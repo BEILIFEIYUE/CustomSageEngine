@@ -279,8 +279,11 @@ function dropdown.new(holder, options)
     entryHeight = entryHeight,
     entries = self.entries,
     padding = 0,
-    background = lp.m_BgVisible == "true",
-    margin = tonumber(lp.m_backgroundMargin) or 3,
+    -- (R10.11) the faction and colour menus' lists (RenderImageDropdownContentSymbol, ColorSwatchDropdownContentSymbol)
+    -- set neither m_BgVisible nor m_backgroundMargin (their construct events are the component's older ones): their
+    -- lists have the plate behind them as the text menus' do, with the text menus' margin
+    background = lp.m_BgVisible ~= "false",
+    margin = tonumber(lp.m_backgroundMargin) or 2,
     highlights = lp.m_useHighlights ~= "false",
     scrollbar = self.bar,
     onSelect = function(_, index, before)

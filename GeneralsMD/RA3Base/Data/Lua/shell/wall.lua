@@ -14,7 +14,7 @@
 -- first at once, the next 600 frames later once the one before is two of its widths across; each frame they move
 -- m_stepSize to the right, back to where they started past x 2400.
 --
--- wall.start(screen) -> the number of factories found   wall.stop()   wall.state() -> { bombs, blimps, exploded }
+-- wall.start(screen) -> the number of factories found   wall.stop()   wall.state() -> { bombs, blimps, exploded, fronts }
 
 local ui = require("ui")
 
@@ -22,7 +22,8 @@ local wall = {}
 
 local FRAME_MS = 33		-- (30 frames a second, the screens' rate)
 
-local BOMB = { CYCLES = 10, MAX_Y = 860, ANGLE = 45, WIDTH = 1365, LAST_FRAME = 8, FIRE_FRAMES = 15 }
+local BOMB = { CYCLES = 10, MAX_Y = 860, ANGLE = 45, WIDTH = 1365, FIRE_FRAMES = 15 }
+local FIRE_FIRST = 3	-- (the front bomb's timeline: frames 1-3 the bomb, 4-8 its explosion, "_fire")
 local BLIMP = { CYCLES = 600, MAX_X = 2400, Y_RANGE = 200, LEVEL = 10 }
 local BLIMP_TEMPLATES = { [0] = "frontBlimpMC", [1] = "midBlimpMC", [2] = "farBlimpMC" }
 
@@ -85,6 +86,10 @@ end
 
 -- bombs -------------------------------------------------------------------------------------------------------------
 
+-- (R10.10: declared before addBomb, whose explosion's last frame calls it: it was a global there, nil, so a bomb that had
+-- exploded lay on the ground, level, until the fallback below put it above again)
+local resetBomb
+
 local function addBomb(f)
   local index = #f.items
   local copy = f.template:duplicate("bomb" .. index, 100 - index)
@@ -94,10 +99,15 @@ local function addBomb(f)
   end
   local b = { clip = copy, state = "ready" }
   if f.exploding then
-    -- (the explosion's last frame: _parent.reset(this.mID))
+    -- (the explosion's last frame: _parent.reset(this.mID); R10.10: its last frame goes back to "_reset" itself, so the
+    -- frame entered after it is the first: the explosion's frames seen, then one of the bomb's)
     copy:on("frame", function(_, n)
-      if n == BOMB.LAST_FRAME and b.state == "fire" then
-        resetBomb(b)
+      if b.state == "fire" then
+        if n > FIRE_FIRST then
+          b.burning = true
+        elseif b.burning then
+          resetBomb(b)
+        end
       end
     end)
   end
@@ -108,7 +118,8 @@ local function addBomb(f)
   f.items[#f.items + 1] = b
 end
 
-local function resetBomb(b)
+resetBomb = function(b)
+  b.burning = nil
   b.state = "ready"
   b.fired = nil
   b.clip.x = newX()
@@ -138,10 +149,20 @@ local function bombFrame(f)
           c:gotoAndPlay("_fire")
           s.exploded = s.exploded + 1
         elseif b.state == "fire" then
-          -- (should its last frame pass unseen)
-          b.fired = b.fired + 1
-          if b.fired > BOMB.FIRE_FRAMES then
+          -- (R10.10) its explosion over: the timeline back at "_reset" (its frames 1-3, the bomb itself; "_fire" is 4-8,
+          -- its last frame going back there) -- above again at once, not lying on the ground, level, until the fallback
+          local fr = c.frame
+          if fr and fr > FIRE_FIRST then
+            b.burning = true
+          elseif b.burning then
             resetBomb(b)
+          end
+          -- (should its last frame pass unseen)
+          if b.state == "fire" then
+            b.fired = b.fired + 1
+            if b.fired > BOMB.FIRE_FRAMES then
+              resetBomb(b)
+            end
           end
         end
       elseif y < BOMB.MAX_Y then
@@ -265,7 +286,20 @@ function wall.state()
       blimps = blimps + #f.items
     end
   end
-  return { factories = #s.factories, bombs = bombs, blimps = blimps, exploded = s.exploded }
+  -- (R10.10) the front (exploding) bombs: their state, timeline frame and place on the screen (tests/window/bombs.lua)
+  local fronts = {}
+  for _, f in ipairs(s.factories) do
+    if f.bombs and f.exploding then
+      for _, b in ipairs(f.items) do
+        if b.clip.alive then
+          local x0, y0, x1, y1 = b.clip:bounds()
+          fronts[#fronts + 1] = { state = b.state, frame = b.clip.frame, x0 = x0, y0 = y0, x1 = x1, y1 = y1,
+                                  y = b.clip.y, rotation = b.clip.rotation }
+        end
+      end
+    end
+  end
+  return { factories = #s.factories, bombs = bombs, blimps = blimps, exploded = s.exploded, fronts = fronts }
 end
 
 return wall

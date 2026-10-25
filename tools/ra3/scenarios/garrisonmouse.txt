@@ -1,0 +1,14 @@
+# A civilian house of the map garrisoned with the real mouse (R10.11, the user's issue 15: getting into one crashed the
+# game): Data/Lua/tests/game/garrison.lua selects a peacekeeper, right-clicks the house next to it and sees it get in.
+# The house: the map's bungalow nearest the first start position (YU_Bungalow01, neutral). Windowed, the frame rate
+# limited: -win -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find hs YU_Bungalow01 near start 0 0
+0: spawn p1 me AlliedAntiInfantryInfantry near hs -150 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+9: expect p1 canenter hs
+0: lua tests.game.garrison
+every 60: report hs p1
+600: quit

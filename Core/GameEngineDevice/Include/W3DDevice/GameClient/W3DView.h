@@ -330,6 +330,9 @@ private:
 	void zoomCameraOneFrame();							///< Do one frame of a zoom camera movement.
 	void pitchCameraOneFrame();							///< Do one frame of a pitch camera movement.
 	void getAxisAlignedViewRegion(Region3D &axisAlignedRegion);	///< Find 3D Region enclosing all possible drawables.
+	static Bool ra3ViewRegionWanted();	///< OpenCNC (R10.11): Red Alert 3's region (GGC_RA3_VIEWREGION)
+	static void logRA3ViewRegion(const Region3D &zeroHour, const Region3D &region);	///< OpenCNC (R10.11): GGC_RA3_VIEWREGION_LOG
+	Region3D m_ra3InnerRegion;	///< OpenCNC (R10.11): Zero Hour's part of the last region (getAxisAlignedViewRegion)
 	void calcDeltaScroll(Coord2D &screenDelta);
 	bool getDesiredTerrainDrawSize(ICoord2D &dimensions) const;
 	void updateTerrain();

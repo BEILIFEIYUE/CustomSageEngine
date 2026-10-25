@@ -37,8 +37,10 @@
 //                        OVER_WATER condition: a building floating on the sea), veterancy (0..3),
 //                        contained (how many inside), stance (a unit's: "GUARD", "AGGRESSIVE", "HOLD_POSITION",
 //                        "HOLD_FIRE"; R7.6), displayName (R7.6), powers = { { name, ready (0..1), readyIn (frames),
-//                        usable (R7.6: its player may use it) }, ... } }
+//                        usable (R7.6: its player may use it) }, ... }, refinery (R10.11: the game's KindOf REFINERY),
+//                        shroud (R10.11: "clear", "fogged", "shrouded" for the local player) }
 //   game.objects{ template =, owner =, x =, y =, radius = } -> { id, ... }   (all of them alive, filtered)
+//   game.canEnter(unit, target) -> bool   (R10.11: whether the unit may get into it now, as the player orders it)
 //   game.selection() -> { id, ... }    (what the local player has selected)
 //   game.commands(id) -> { { kind = "unit"|"building"|"upgrade", name, cost, available, why, queue, image }, ... }
 //                        its command set (R7.6: a unit's or building's build queue -- its page -- and button image)

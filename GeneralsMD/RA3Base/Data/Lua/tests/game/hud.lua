@@ -564,8 +564,11 @@ local steps = {
         return false
       end
       local c = game.pick(640, 360)
-      memo.log = string.format("view at %s,%s, wanted %.0f,%.0f", tostring(c.x), tostring(c.y), memo.radarAt.x,
-                               memo.radarAt.y)
+      local mx, my = ui.mouse()
+      local rx, ry = radar.toWorld(mx, my)
+      memo.log = string.format("view at %s,%s, wanted %.0f,%.0f (aiming %s; the mouse at %s,%s: %s,%s on the radar)",
+                               tostring(c.x), tostring(c.y), memo.radarAt.x, memo.radarAt.y, tostring(aim.what()),
+                               tostring(mx), tostring(my), tostring(rx), tostring(ry))
       return c.x ~= nil and math.abs(c.x - memo.radarAt.x) < 40 and math.abs(c.y - memo.radarAt.y) < 40
     end, 30 },
   { "right click on the radar: the one selected goes there", function()

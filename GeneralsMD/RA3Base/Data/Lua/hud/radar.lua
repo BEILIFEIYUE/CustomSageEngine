@@ -14,11 +14,13 @@
 -- cover opens when the player has a radar (every player has one from the start; a spy freezes it, low power turns it
 -- off) and shuts when he loses it.
 -- The mouse on it: the left button moves the view there (held down, the view follows it); aiming something
--- (hud/aim.lua), the click picks that place; the right button sends what is selected there.
+-- (hud/aim.lua), the click picks that place; the right button sends what is selected there (R10.11: on a building's
+-- mark they may get into, into it: an engineer to a tech building in the fog).
 --
 -- radar.attach(stage); radar.update(ms); radar.detach().
 -- For scripts (tests): radar.isOpen(); radar.surface() -> the object the radar is drawn on; radar.toWorld(x, y) ->
--- the map's x, y under a window point of it (nil: outside the map's picture).
+-- the map's x, y under a window point of it (nil: outside the map's picture); radar.enterable(ids, x, y) -> the
+-- building there that one of the units may get into (R10.11).
 
 local ui = require("ui")
 local aim = require("hud.aim")
@@ -43,6 +45,28 @@ function radar.toWorld(x, y)
   end
   local x0, y0, x1, y1 = surface:bounds()
   return game.radarToWorld(x, y, x0, y0, x1, y1)
+end
+
+-- (R10.11) the structure nearest a place of the map, within MARK (the radar's mark of a building: a few of its pixels)
+-- of it, that one of the units may get into; nil when none
+local MARK = 90
+function radar.enterable(ids, x, y)
+  local best, bestD = nil, nil
+  for _, id in ipairs(game.objects { x = x, y = y, radius = MARK }) do
+    local o = game.object(id)
+    if o and o.structure and o.shroud ~= "shrouded" then
+      local d = (o.x - x) ^ 2 + (o.y - y) ^ 2
+      if not bestD or d < bestD then
+        for _, u in ipairs(ids) do
+          if game.canEnter(u, id) then
+            best, bestD = id, d
+            break
+          end
+        end
+      end
+    end
+  end
+  return best
 end
 
 local function lookAtMouse()
@@ -98,10 +122,25 @@ local function setUp()
         ids[#ids + 1] = id
       end
     end
-    if #ids > 0 then
-      game.select(ids)
-      game.move(x, y)
+    if #ids == 0 then
+      return
     end
+    -- (R10.11) on a building's mark that they may get into (an engineer: a tech building to take, in the fog too;
+    -- infantry: a house to garrison), as the original: they go into it; else they go there
+    local target = radar.enterable(ids, x, y)
+    if target then
+      local enter = {}
+      for _, id in ipairs(ids) do
+        if game.canEnter(id, target) then
+          enter[#enter + 1] = id
+        end
+      end
+      game.select(enter)
+      game.enter(target)
+      return
+    end
+    game.select(ids)
+    game.move(x, y)
   end)
 end
 

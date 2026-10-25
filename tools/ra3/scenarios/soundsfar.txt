@@ -1,0 +1,15 @@
+# Sounds of units going off the screen (R10.11): a Hammer tank and a conscript drive and walk away from the view
+# (which stays where it is), far beyond the screen's edge. GGC_AUDIO_LOG=1 logs the world sounds playing every 2 s
+# (their distance from the microphone, their volume) and each one stopped and why. Map: -ra3skirmish map_mp_2_feasel1,
+# windowed (what is drawn makes its animations' sounds), muted.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start 0 -200 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start 60 -200 facing 0
+0: everyone stance HOLD_FIRE
+1: camera near start 0 -200
+30: hm move near start 1800 -200
+30: c1 move near start 1800 -100
+every 60: report hm c1
+900: quit

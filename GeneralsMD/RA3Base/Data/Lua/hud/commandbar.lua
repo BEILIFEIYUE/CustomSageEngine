@@ -331,7 +331,9 @@ local function findProducers()
   end
   for _, id in ipairs(game.objects { owner = game.localPlayer() }) do
     local o = game.object(id)
-    if o and o.structure and not o.underConstruction and not o.selling then
+    -- (R10.11) not a refinery (KindOf REFINERY): its ore collector is made from its own panel (hud/selection.lua), as in
+    -- the original, where the build bar has no page for it
+    if o and o.structure and not o.underConstruction and not o.selling and not o.refinery then
       for queue in pairs(queuesOf(id, o.template)) do
         local k = pageOfQueue(queue)
         if k then

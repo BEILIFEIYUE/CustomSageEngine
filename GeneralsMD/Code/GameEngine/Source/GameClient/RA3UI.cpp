@@ -1142,6 +1142,14 @@ public:
 				const ICoord2D p = msg->getArgument(0)->pixel;
 				ui->mouseMove(p.x, p.y);
 				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP);
+				// (R10.11) GGC_CLICK_LOG=1: the right button the interface takes
+				static const Bool clickLog = getenv("GGC_CLICK_LOG") != nullptr;
+				if (clickLog && used)
+				{
+					fprintf(stderr, "[click] right %s at %d,%d taken by the interface\n",
+					        msg->getType() == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP ? "release" : "press", p.x, p.y);
+					fflush(stderr);
+				}
 				break;
 			}
 			case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_DOWN:

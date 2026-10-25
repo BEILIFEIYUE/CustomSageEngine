@@ -1,0 +1,12 @@
+# A production building's rally point with the real mouse (R10.11, the user's issue 14: a right click to set it crashed
+# the game): Data/Lua/tests/game/rally.lua selects the barracks, right-clicks open ground by it, has a peacekeeper made
+# and sees it go there. Windowed, the frame rate limited: -win -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: spawn rax me AlliedBarracks near start -300 -350 facing 315
+0: spawn pp me AlliedPowerPlant near start -550 -350 facing 315
+0: lua tests.game.rally
+every 300: report rax
+800: quit

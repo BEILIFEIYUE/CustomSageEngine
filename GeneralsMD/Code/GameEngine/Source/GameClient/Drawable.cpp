@@ -3045,6 +3045,11 @@ void Drawable::drawContained( const IRegion2D *healthBarRegion )
 	if (numFull == 0)
 		return;
 
+	// OpenCNC (R10.11): Red Alert 3's data has no SCPPipFull / SCPPipEmpty (as drawAmmo: none drawn; the user's issue 15,
+	// a garrisoned civilian house selected or under the mouse crashed the game)
+	if (!s_fullContainer || !s_emptyContainer || !healthBarRegion)
+		return;
+
 	Int numInfantry = 0;
 	const ContainedItemsList* contained = container->getContainedItemsList();
 	if (contained)

@@ -154,8 +154,13 @@ static void doSetRallyPoint( Object *obj, const Coord3D& pos )
 	//
 	NameKeyType key = NAMEKEY( "BasicHumanLocomotor" );
 	LocomotorSet locomotorSet;
-	locomotorSet.addLocomotor( TheLocomotorStore->findLocomotorTemplate( key ) );
-	if( TheAI->pathfinder()->clientSafeQuickDoesPathExist( locomotorSet, obj->getPosition(), &pos ) == FALSE )
+	// OpenCNC (R10.11): Red Alert 3's data has no BasicHumanLocomotor (the user's issue 14: a Locomotor made of none
+	// crashed the game at every rally point); without it the point is set wherever it is put (Zero Hour's has it: as
+	// before)
+	const LocomotorTemplate *human = TheLocomotorStore->findLocomotorTemplate( key );
+	if( human )
+		locomotorSet.addLocomotor( human );
+	if( human && TheAI->pathfinder()->clientSafeQuickDoesPathExist( locomotorSet, obj->getPosition(), &pos ) == FALSE )
 	{
 
 		// user feedback
