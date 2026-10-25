@@ -531,7 +531,8 @@ local steps = {
             memo.single = true
             return false
           end
-          seen[#seen + 1] = tostring(at.object)
+          local what = at.object and game.object(at.object)
+          seen[#seen + 1] = tostring(at.object) .. (what and ("=" .. tostring(what.template)) or "")
         end
         memo.log = string.format("at %d,%d picked %s (%d, %d)", sx, sy, table.concat(seen, " "), memo.pks[1], memo.pks[2])
         return false

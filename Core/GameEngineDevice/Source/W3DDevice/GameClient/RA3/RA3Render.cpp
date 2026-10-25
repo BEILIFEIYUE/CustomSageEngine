@@ -1243,7 +1243,10 @@ Model *loadModel(const Sage::Asset &c)
 		for (int j = 0; j < 3; ++j)
 			lo[j] = hi[j] = 0;
 	for (int j = 0; j < 3; ++j)
+	{
 		m->center[j] = (lo[j] + hi[j]) / 2;
+		m->extent[j] = (hi[j] - lo[j]) / 2 > 0.5f ? (hi[j] - lo[j]) / 2 : 0.5f;
+	}
 	m->radius = 0.5f * sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
 	if (m->radius < 1)
 		m->radius = 1;

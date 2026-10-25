@@ -1504,10 +1504,57 @@ static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (R10.9) where a segment (start + t dir, t 0..1) first meets a box (centre c, half sizes e) in the space of a drawable's
+/// transform (its rotation and position, as the model is drawn: scale ignored); false: it does not
+static bool segmentHitsBox(const Matrix3D &m, const float c[3], const float e[3], const Vector3 &start, const Vector3 &dir,
+                           Real &t)
+{
+	// the segment in the box's space: each axis of the rotation (a column, normalised) . (p - position)
+	float o[3], d[3];
+	const float p[3] = {start.X - m[0][3], start.Y - m[1][3], start.Z - m[2][3]};
+	const float v[3] = {dir.X, dir.Y, dir.Z};
+	for (int i = 0; i < 3; ++i)
+	{
+		float axis[3] = {m[0][i], m[1][i], m[2][i]};
+		const float len = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+		const float inv = len > 0 ? 1.0f / len : 1.0f;
+		o[i] = (axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2]) * inv - c[i];
+		d[i] = (axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2]) * inv;
+	}
+	float t0 = 0, t1 = 1;
+	for (int i = 0; i < 3; ++i)
+	{
+		if (fabsf(d[i]) < 1e-9f)
+		{
+			if (o[i] < -e[i] || o[i] > e[i])
+				return false;
+			continue;
+		}
+		float a = (-e[i] - o[i]) / d[i], b = (e[i] - o[i]) / d[i];
+		if (a > b)
+		{
+			const float s = a;
+			a = b;
+			b = s;
+		}
+		t0 = a > t0 ? a : t0;
+		t1 = b < t1 ? b : t1;
+		if (t0 > t1)
+			return false;
+	}
+	t = t0;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// What a ray from the view meets first. (R10.9) Each drawable is the box of its model's rest pose where it is drawn
+/// (without a model: its geometry's bounding sphere); and a unit met by the ray wins over a structure in front of it:
+/// a structure's footprint is wide (Red Alert 3's geometry: a box 5 units high, its bounding sphere as wide as the
+/// building and as high), and with spheres a peacekeeper by the barracks' corner was picked as the barracks
 Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType)
 {
-	Drawable *best = nullptr;
-	Real bestT = 2;
+	Drawable *best = nullptr, *bestUnit = nullptr;
+	Real bestT = 2, bestUnitT = 2;
 	const Vector3 dir = end - start;
 	const Real dd = dir * dir;
 	if (dd <= 0)
@@ -1520,24 +1567,48 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 		const Object *obj = draw ? draw->getObject() : nullptr;
 		if (!draw || !obj || draw->isDrawableEffectivelyHidden() || !(pickTypes(draw, obj) & pickType))
 			continue;
-		const GeometryInfo &g = obj->getGeometryInfo();
-		const Coord3D *pos = obj->getPosition();
-		const Real height = g.getMaxHeightAbovePosition();
-		const Vector3 c(pos->x, pos->y, pos->z + height / 2);
-		Real r = g.getBoundingSphereRadius();
-		if (r < 1)
-			r = 1;
-		// |start + t dir - c| = r
-		const Vector3 oc = start - c;
-		const Real b = oc * dir, cc = oc * oc - r * r;
-		const Real disc = b * b - dd * cc;
-		if (disc < 0)
-			continue;
-		const Real t = (-b - sqrtf(disc)) / dd;
-		if (t < 0 || t > 1 || t >= bestT)
-			continue;
-		bestT = t;
-		best = draw;
+		const Runtime *rt = static_cast<const Runtime *>(d->m_runtime);
+		const RA3Render::Model *model = rt ? rt->model : nullptr;
+		Real t = 2;
+		if (model)
+		{
+			if (!segmentHitsBox(d->m_transform, model->center, model->extent, start, dir, t))
+				continue;
+		}
+		else
+		{
+			const GeometryInfo &g = obj->getGeometryInfo();
+			const Coord3D *pos = obj->getPosition();
+			const Real height = g.getMaxHeightAbovePosition();
+			const Vector3 c(pos->x, pos->y, pos->z + height / 2);
+			Real r = g.getBoundingSphereRadius();
+			if (r < 1)
+				r = 1;
+			// |start + t dir - c| = r
+			const Vector3 oc = start - c;
+			const Real b = oc * dir, cc = oc * oc - r * r;
+			const Real disc = b * b - dd * cc;
+			if (disc < 0)
+				continue;
+			t = (-b - sqrtf(disc)) / dd;
+			if (t < 0 || t > 1)
+				continue;
+		}
+		if (t < bestT)
+		{
+			bestT = t;
+			best = draw;
+		}
+		if (!obj->isKindOf(KINDOF_STRUCTURE) && t < bestUnitT)
+		{
+			bestUnitT = t;
+			bestUnit = draw;
+		}
+	}
+	if (bestUnit)
+	{
+		best = bestUnit;
+		bestT = bestUnitT;
 	}
 	if (best && fraction)
 		*fraction = bestT;
