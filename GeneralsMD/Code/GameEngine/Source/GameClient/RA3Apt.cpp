@@ -22,6 +22,7 @@
 #include "GameClient/RA3Apt.h"
 
 #include "Common/GlobalData.h"
+#include "Common/Radar.h"
 #include "Common/SageAssetManager.h"
 #include "GameClient/GameText.h"
 
@@ -2097,7 +2098,19 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 		if (m_dumping)
 			dumpLine("surface %s \"%s\" %.1f %.1f %.1f %.1f", m_path.c_str(), o.surface.c_str(), x0, y0, x1, y1);
 		if ((color >> 24) != 0)
+		{
 			canvas.surface(o.surface, x0, y0, x1, y1);
+			// (R10.8) what the radar leaves to the interface: its special icons (images of the interface's), each at its
+			// own size, its top left where the radar says
+			if (o.surface == "radar" && TheRadar)
+				if (const std::vector<Radar::Picture> *pictures = TheRadar->pictures())
+					for (const Radar::Picture &p : *pictures)
+						if (const GameImage *g = gameImage(p.image.str()))
+						{
+							const float at[4] = {p.x, p.y, p.x + g->width, p.y + g->height};
+							drawGameImage(canvas, p.image.str(), at, Matrix(), multiply(p.color, color));
+						}
+		}
 	}
 	else
 		drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);
