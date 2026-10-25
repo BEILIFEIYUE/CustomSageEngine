@@ -188,6 +188,9 @@ public:
 
 	/// sell an object
 	virtual void sellObject( Object *obj );
+	/// (OpenCNC, Red Alert 3, R10.14) whether a structure can be sold at all: not what the game marks NOT_SELLABLE (its
+	/// tech buildings, civilian buildings, ore nodes, capture points); GGC_RA3_SELLALL=1: all, as before (to compare)
+	static Bool isSellable( const Object *obj );
 
 	void xferTheSellList(Xfer *xfer );
 

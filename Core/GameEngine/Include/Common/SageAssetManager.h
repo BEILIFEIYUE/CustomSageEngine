@@ -41,6 +41,7 @@
 #include "Common/file.h"
 #include "Common/SageAssetDatabase.h"
 
+#include <map>
 #include <set>
 #include <string>
 
@@ -75,6 +76,11 @@ public:
 	/// back to the game's streams only
 	void unloadMapStreams();
 
+	/// (R10.14) whether the game's GameObject an engine object (its template's name) is made from has a KindOf, by the
+	/// game's name of it (also one the engine has not got: NOT_SELLABLE, REFINERY); false when there is no such object or
+	/// KindOf. Per name and KindOf once (till the map's streams change); the data only, the same on every machine
+	Bool gameObjectKindOf(const char *engineObjectName, const char *kind) const;
+
 	/// writes a summary to the debug log and stderr
 	void report() const;
 
@@ -102,6 +108,7 @@ private:
 	size_t m_mounted;
 	size_t m_gameStreams;   ///< streams loaded before any map's
 	std::set<std::string> m_archives;   ///< the archives mounted, as the archive file system names them
+	mutable std::map<std::string, bool> m_kindOfs;   ///< gameObjectKindOf's answers, "<name>|<KindOf>"
 };
 
 extern SageAssetManager *TheSageAssetManager;

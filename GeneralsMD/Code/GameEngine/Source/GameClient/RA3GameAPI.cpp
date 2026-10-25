@@ -326,6 +326,9 @@ int gObject(lua_State *L)
 	setNumber(L, "constructed", building ? o->getConstructionPercent() : 100);
 	const RA3StructureSellUpdate *sell = RA3StructureSellUpdate::of(o);
 	setBool(L, "selling", sell && sell->isSelling());
+	// (R10.14) whether it can be sold at all: not what the game marks NOT_SELLABLE (its tech buildings, civilian
+	// buildings...: BuildAssistant::isSellable)
+	setBool(L, "sellable", BuildAssistant::isSellable(o) != FALSE);
 	// (R7.8 (2)) on water (a building floating on the sea, a ship): its OVER_WATER condition
 	setBool(L, "onWater", o->getDrawable() && o->getDrawable()->getModelConditionFlags().test(MODELCONDITION_OVER_WATER));
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
@@ -913,30 +916,11 @@ const Sage::Asset *assetNamed(const char *type, const char *name)
 	return TheSageAssetManager ? TheSageAssetManager->find(type, name) : nullptr;
 }
 
-/// (R10.11) whether an object's GameObject has a KindOf by the game's name (one the engine has not got: REFINERY),
-/// per template once
+/// (R10.11) whether an object's GameObject has a KindOf by the game's name (one the engine has not got: REFINERY;
+/// R10.14: SageAssetManager::gameObjectKindOf)
 bool gameKindOf(const ThingTemplate *t, const char *kind)
 {
-	if (!t)
-		return false;
-	static std::map<std::pair<const ThingTemplate *, std::string>, bool> known;
-	const auto key = std::make_pair(t, std::string(kind));
-	auto it = known.find(key);
-	if (it != known.end())
-		return it->second;
-	bool has = false;
-	const Sage::Asset *go = assetNamed("GameObject", Sage::dataObjectName(t->getName().str()).c_str());
-	int bit = -1;
-	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
-		if (strcmp(e->name, kind) == 0)
-			bit = e->value;
-	if (go && bit >= 0)
-	{
-		const std::vector<uint32_t> kinds = Sage::TokenObject::root(*go).getFlags("KindOf", Sage::KindOfWords);
-		has = (size_t)(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
-	}
-	known[key] = has;
-	return has;
+	return t && TheSageAssetManager && TheSageAssetManager->gameObjectKindOf(t->getName().str(), kind);
 }
 
 /// the image a faction shows in the skirmish screen (Red Alert 3's PlayerTemplate: +16 FactionIconImageName); "Faction"

@@ -1,0 +1,14 @@
+# A Mirage tank disguised as a tree, selected by its own player with the real mouse (R10.14, the user's issue 25: once
+# it was a tree, a click did not select it: its drawable is the tree's, picked as shrubbery). Data/Lua/tests/game/
+# mirageclick.lua clicks it once it is disguised: it is selected, still disguised. Windowed, the frame rate limited:
+# -win -ra3skirmish map_mp_2_feasel1.
+
+0: anchor at 1520 1980
+0: spawn mt me AlliedAntiVehicleVehicleTech3 near start -420 -30 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+80: expect mt status DISGUISED
+0: lua tests.game.mirageclick
+every 60: report mt
+260: expect mt status DISGUISED
+300: quit

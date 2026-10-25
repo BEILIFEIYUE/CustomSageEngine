@@ -29,6 +29,8 @@
 #include "Common/RAMFile.h"
 #include "Common/SageAudio.h"
 #include "Common/SageEnums.h"
+#include "Common/SageGame.h"
+#include "Common/SageTokenized.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -256,8 +258,32 @@ Bool SageAssetManager::loadMapStreams(const AsciiString &mapFolder)
 
 void SageAssetManager::unloadMapStreams()
 {
+	m_kindOfs.clear();
 	if (m_db.streamCount() > m_gameStreams)
 		m_db.unloadStreamsAfter(m_gameStreams);
+}
+
+Bool SageAssetManager::gameObjectKindOf(const char *engineObjectName, const char *kind) const
+{
+	if (!engineObjectName || !kind)
+		return FALSE;
+	const std::string key = std::string(engineObjectName) + "|" + kind;
+	const auto it = m_kindOfs.find(key);
+	if (it != m_kindOfs.end())
+		return it->second ? TRUE : FALSE;
+	int bit = -1;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
+		if (strcmp(e->name, kind) == 0)
+			bit = static_cast<int>(e->value);
+	bool has = false;
+	const Sage::Asset *go = bit >= 0 ? find("GameObject", Sage::dataObjectName(engineObjectName).c_str()) : nullptr;
+	if (go)
+	{
+		const std::vector<uint32_t> kinds = Sage::TokenObject::root(*go).getFlags("KindOf", Sage::KindOfWords);
+		has = static_cast<size_t>(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
+	}
+	m_kindOfs[key] = has;
+	return has ? TRUE : FALSE;
 }
 
 Bool SageAssetManager::isGameFile(const AsciiString &path) const

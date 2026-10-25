@@ -33,7 +33,7 @@
 //                             spellBook, color (R7.6: ARGB), defeated, human, observer }
 //   game.players() -> { player, ... }  (the playable ones)
 //   game.object(id) -> { id, template, owner, x, y, z, angle, health, maxHealth, structure, infantry, vehicle,
-//                        aircraft, ship, underConstruction, constructed (0..100), selling, onWater (R7.8: its
+//                        aircraft, ship, underConstruction, constructed (0..100), selling, sellable (R10.14: not NOT_SELLABLE), onWater (R7.8: its
 //                        OVER_WATER condition: a building floating on the sea), veterancy (0..3),
 //                        contained (how many inside), stance (a unit's: "GUARD", "AGGRESSIVE", "HOLD_POSITION",
 //                        "HOLD_FIRE"; R7.6), displayName (R7.6), powers = { { name, ready (0..1), readyIn (frames),

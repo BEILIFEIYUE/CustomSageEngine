@@ -1234,15 +1234,22 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 					break;
 		}
 		// OpenCNC (Red Alert 3, R5.12): a unit that goes on water (an amphibious one, a ship) shows whether it is over
-		// it (OVER_WATER: its looks, sounds, crush levels), as the engine's hover locomotors do
-		if (TheGlobalData->m_ra3Only && m_template->m_appearance != LOCO_HOVER &&
-		    (m_template->m_surfaces & LOCOMOTORSURFACE_WATER) != 0)
+		// it (OVER_WATER: its looks, sounds, crush levels), as the engine's hover locomotors do. (R10.14, the user's
+		// issue 17) One that has a locomotor of its own for the water (the attack dog: AlliedScoutInfantryLocomotorWater)
+		// goes on land with another that has none: on land, with that one, it is not over the water any more (it swam on)
+		if (TheGlobalData->m_ra3Only && m_template->m_appearance != LOCO_HOVER)
 		{
 			const Coord3D *at = obj->getPosition();
-			if (TheTerrainLogic->isUnderwater(at->x, at->y))
-				obj->setModelConditionState(MODELCONDITION_OVER_WATER);
-			else
-				obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
+			const Bool underwater = TheTerrainLogic->isUnderwater(at->x, at->y);
+			if ((m_template->m_surfaces & LOCOMOTORSURFACE_WATER) != 0)
+			{
+				if (underwater)
+					obj->setModelConditionState(MODELCONDITION_OVER_WATER);
+				else
+					obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
+			}
+			else if (!underwater)
+				obj->clearModelConditionState(MODELCONDITION_OVER_WATER);	// (nothing when it is not set)
 		}
 	}
 

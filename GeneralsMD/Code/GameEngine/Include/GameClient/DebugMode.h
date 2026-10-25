@@ -50,6 +50,10 @@ void enableAtStart();
 void update();
 /// over the view, under the interface (W3DInGameUI::draw)
 void drawOverlay();
+/// GGC_WATCH=<part>[,<part>...]: each change of the objects whose template's name has one of those in it (owner,
+/// alive, health, status, model condition, drawable hidden, shroud), and when one is gone, with the logic frame; from
+/// the logic's update too (GameLogic::update: a replay played back headless has no client updates); reads only
+void watch();
 
 bool enabled();
 void setEnabled(bool on);

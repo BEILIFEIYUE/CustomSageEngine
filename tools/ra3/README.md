@@ -449,6 +449,10 @@
 - 场景 `cc3_squadselect.txt`（多游戏接入 1.3.4，开窗口、不解除帧率限制：`-win -cncgame <CC3 或凯恩之怒目录> -ra3skirmish map_mp_2_bass1`）：真实鼠标选小队、下命令。`Data/Lua/tests/game/squads.lua` 照 `mouse.lua` 的做法投递鼠标消息，检查鼠标指着走出队形的成员时界面指着小队、点成员和框选只选中小队（框里还有坦克）、双击成员选中屏幕上同类的小队、右键点空地小队按队形走、右键点敌方小队小队攻击整个敌方小队，共 15 项；截图 `ss_1`–`ss_5`。加 `RA3_REPORT_AI=1` 时报告里有小队在打什么。场景命令（1.3.4）：`expect <单位> attacking <单位>`（它的 AI 现在打的就是那个）。Lua（1.3.4）：`game.object()` 对小队多给 `members`（成员的编号），对成员多给 `squad`；`game.mousedOver()`（界面当作鼠标指着的物体，成员算它的小队）；`ui.input.win32("leftDouble", x, y)`（双击的第二下，Windows 的顺序是按下、松开、双击、松开）。
 - 场景 `cc3_squadmsg.txt`（多游戏接入 1.3.5，无窗口，`messages: on`）：给小队的成员下命令（选择里的成员在逻辑里换成小队，攻击别的小队的成员就是攻击那个小队），`~/tools/scencrc.sh cc3squadmsg`。场景命令（1.3.5）：`member <名字> <小队> <n>`（小队的第 n 个成员）。放回放时可以带上同一个场景：它放下同样的单位，命令来自回放（场景这时以玩家身份发的命令被丢掉）；场景里的 `me` 在放回放时是录像的那个玩家（本地玩家是观战者）。设备上 `~/tools/sagereplaycheck.sh <scencrc.sh 的场景名>`：按消息录一次、带场景放一次，逐个检查点比较，输出 `REPLAY SAME` / `REPLAY DIFFERS`。
 - 场景 `cc3_squadvet.txt`（多游戏接入 1.3.6，无窗口）：小队的老兵等级。步枪小队打掉民兵小队，成员挣的经验归小队（每个民兵 22 点，共 198），成员自己 0 点；再给小队 1000 点，小队和成员都是 1 级。`~/tools/scencrc.sh cc3squadvet`，基线 `crc_base_cc3squadvet.txt`。
+- 场景 `captureai.txt`（R10.14，无窗口，用户的问题 21）：敌方工程师占了观察哨和油井，两座都留着、归敌方、不被卖掉；玩家自己的油井下出售命令也不卖（红警 3 的 `NOT_SELLABLE`，`BuildAssistant::isSellable`）。`GGC_RA3_SELLALL=1`（以前的规则）时失败。
+- 场景 `dogwater.txt`（R10.14，`tests/game/dogwater.lua`，用户的问题 17）：警犬走进水里有 `OVER_WATER`，走回岸上就没有了。
+- 场景 `mirageclick.txt`（R10.14，开窗口，`tests/game/mirageclick.lua`，用户的问题 25）：幻影坦克停下变成树后，用真实鼠标左键点树，选中幻影坦克，它还在伪装。
+- `GGC_WATCH=<名字>,<名字>`（R10.14）：模板名含这些字的物体每次变化（所属、血量、状态、模型状态、隐藏、迷雾）写一行 `[watch] frame ...`，物体没了也写。逻辑更新里也调用，无窗口回放用户的录像时也能看（`REPLAYCHECK_ENV="GGC_WATCH=OilDerrick"`）。
 - 场景 `cc3_squadtank.txt`（多游戏接入 1.3.7，无窗口）：保持火力的突袭者四驱车被命令攻击民兵小队的一个成员，打死后接着打离自己最近的下一个，直到小队没了。`~/tools/scencrc.sh cc3squadtank`，基线 `crc_base_cc3squadtank.txt`。
 - 场景 `cc3_squadapc.txt`（多游戏接入 1.3.8，无窗口）：步枪小队上下 GDI 装甲运兵车（成员跟着上下，车上按小队算 1 位，第二个小队进不去），下车后站好队形；车里的成员向外开火打掉民兵小队；车被打掉时小队跟着没了。`~/tools/scencrc.sh cc3squadapc`，基线 `crc_base_cc3squadapc.txt`。
 - `dbgcrash.py <报告文件> <程序> [参数...]`（多游戏接入 1.3.5）：在一个最小的调试器下运行程序，第一次访问违例（和任何没人处理的异常）时把那个线程的栈写进报告文件（Windows SDK 的 x64 `dbghelp.dll`，程序旁边的 .pdb）。游戏自己的崩溃报告没写下来的时候用。

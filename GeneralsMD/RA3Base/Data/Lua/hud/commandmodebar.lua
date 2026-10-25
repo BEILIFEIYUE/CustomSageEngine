@@ -86,7 +86,7 @@ local function target(x, y)
     return o, false
   end
   if s.mode == "sell" then
-    return o, not o.underConstruction and not o.selling
+    return o, o.sellable and not o.underConstruction and not o.selling   -- (R10.14) not a tech building (NOT_SELLABLE)
   end
   return o, not o.selling and o.health < o.maxHealth
 end

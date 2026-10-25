@@ -58,6 +58,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
+#include "GameClient/DebugMode.h"
 #include "GameClient/Water.h"
 #include "GameClient/Snow.h"
 #include "Common/WellKnownKeys.h"
@@ -4011,6 +4012,11 @@ void GameLogic::update()
 	// -skirmish: report the game (reads only)
 	if (!m_startNewGame)
 		TestSkirmish::update();
+
+	// (R10.13) GGC_WATCH: what happens to the objects named there (reads only; also in a replay played back headless,
+	// where the client is not updated)
+	if (!m_startNewGame)
+		DebugMode::watch();
 
 	// increment world time
 	if (!m_startNewGame)

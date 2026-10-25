@@ -1,0 +1,30 @@
+# Tech buildings are sold by no one (R10.14, the user's issue 21; Red Alert 3 marks them NOT_SELLABLE, as its civilian
+# buildings, ore nodes and capture points: BuildAssistant::sellObject). Zero Hour's rule had the computer sell a faction
+# building it captured at once (Object::onCapture), and the tech buildings its engineers took were gone as soon as they
+# were taken: here the computer's engineers take the observation post and the oil derrick south of the first start;
+# both stay there, the computer's, not sold. And an oil derrick of the player's own: the player's sell order (as the
+# sell mode's click sends it) does not sell it. GGC_RA3_SELLALL=1 (sold as before) makes it fail. Map:
+# -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+0: find op ObservationPostTechStructure at 2898 3310
+0: find od OilDerrick at 3005 2926
+0: spawn e1 enemy SovietEngineer near op -200 -100 facing 0
+0: spawn e2 enemy SovietEngineer near od -200 -60 facing 0
+0: spawn mine me OilDerrick near start -520 320 facing 0
+0: everyone stance HOLD_FIRE
+10: e1 enter op
+10: e2 enter od
+40: mine sell
+every 120: report op od e1 e2 mine
+400: expect mine here
+400: expect mine owner me
+400: expect mine nostatus SOLD
+900: expect op owner enemy
+900: expect od owner enemy
+900: expect op nostatus SOLD
+900: expect od nostatus SOLD
+1300: expect op here
+1300: expect od here
+1300: expect op owner enemy
+1300: expect od owner enemy
+1310: quit

@@ -48,6 +48,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -644,6 +645,92 @@ void buildingCells(const Object *o, Real width)
 		}
 }
 
+// --- GGC_WATCH ------------------------------------------------------------------------------------
+
+/// GGC_WATCH=<part>[,<part>...]: each change of the objects whose template's name has one of those in it (owner, alive,
+/// health, object status, model condition, its drawable hidden, the shroud for the local player), and when one is gone,
+/// written with the logic frame (what happened to an object in a replay played back)
+void watchObjects()
+{
+	static std::vector<std::string> parts;
+	static bool read = false;
+	if (!read)
+	{
+		read = true;
+		if (const char *w = getenv("GGC_WATCH"))
+		{
+			std::string list = w;
+			size_t at = 0;
+			while (at <= list.size())
+			{
+				const size_t comma = list.find(',', at);
+				const std::string part = list.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+				if (!part.empty())
+					parts.push_back(part);
+				if (comma == std::string::npos)
+					break;
+				at = comma + 1;
+			}
+		}
+	}
+	if (parts.empty() || !TheGameLogic || !TheGameLogic->isInGame())
+		return;
+	static std::map<ObjectID, std::string> seen;
+	static UnsignedInt lastFrame = ~0u;
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (frame == lastFrame)
+		return;
+	if (frame < lastFrame && lastFrame != ~0u)
+		seen.clear();	// (another game)
+	lastFrame = frame;
+	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	std::set<ObjectID> alive;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		const std::string name = o->getTemplate()->getName().str();
+		bool wanted = false;
+		for (const std::string &part : parts)
+			wanted = wanted || name.find(part) != std::string::npos;
+		if (!wanted)
+			continue;
+		alive.insert(o->getID());
+		char line[1024];
+		const BodyModuleInterface *body = o->getBodyModule();
+		const Drawable *d = o->getDrawable();
+		std::string status, model;
+		for (Int i = 0; i < OBJECT_STATUS_COUNT; ++i)
+			if (o->getStatusBits().test(i) && ObjectStatusMaskType::getNameFromSingleBit(i))
+				status += std::string(" ") + ObjectStatusMaskType::getNameFromSingleBit(i);
+		if (d)
+			for (Int i = 0; i < MODELCONDITION_COUNT; ++i)
+				if (d->getModelConditionFlags().test(i) && ModelConditionFlags::getNameFromSingleBit(i))
+					model += std::string(" ") + ModelConditionFlags::getNameFromSingleBit(i);
+		snprintf(line, sizeof(line), "owner %d%s, health %.0f, %s, status%s, model%s, drawable %s, shroud %d",
+		         o->getControllingPlayer() ? static_cast<int>(o->getControllingPlayer()->getPlayerIndex()) : -1,
+		         o->isEffectivelyDead() ? " (dead)" : "", body ? body->getHealth() : 0.0f,
+		         o->getName().isNotEmpty() ? o->getName().str() : "-", status.c_str(), model.c_str(),
+		         !d ? "none" : d->isDrawableEffectivelyHidden() ? "hidden" : "shown",
+		         me ? static_cast<int>(o->getShroudedStatus(me->getPlayerIndex())) : -1);
+		std::string &was = seen[o->getID()];
+		if (was != line)
+		{
+			fprintf(stderr, "[watch] frame %u %s %u at %.0f %.0f: %s\n", static_cast<unsigned>(frame), name.c_str(),
+			        static_cast<unsigned>(o->getID()), o->getPosition()->x, o->getPosition()->y, line);
+			fflush(stderr);
+			was = line;
+		}
+	}
+	for (std::map<ObjectID, std::string>::iterator it = seen.begin(); it != seen.end();)
+		if (!alive.count(it->first))
+		{
+			fprintf(stderr, "[watch] frame %u object %u gone\n", static_cast<unsigned>(frame), static_cast<unsigned>(it->first));
+			fflush(stderr);
+			it = seen.erase(it);
+		}
+		else
+			++it;
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -720,8 +807,14 @@ DebugMode::Drawn DebugMode::lastDrawn()
 	return s_drawn;
 }
 
+void DebugMode::watch()
+{
+	watchObjects();
+}
+
 void DebugMode::update()
 {
+	watchObjects();
 	// Ctrl+Shift+D in the game's window (or this one): on, off
 	const bool down = (GetAsyncKeyState('D') & 0x8000) && (GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
 	                  (GetAsyncKeyState(VK_SHIFT) & 0x8000);

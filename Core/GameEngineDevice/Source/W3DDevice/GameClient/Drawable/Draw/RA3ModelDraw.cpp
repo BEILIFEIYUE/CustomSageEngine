@@ -41,6 +41,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/RA3GameAPI.h"
+#include "GameClient/SelectionInfo.h"
 #include "GameClient/View.h"
 #include "GameClient/FXList.h"
 #include "Common/INI.h"
@@ -1754,7 +1755,9 @@ void RA3ModelDraw::renderShadowCasters(const void *view)
 /// order; selectable as it is now, setSelectable; nothing for the dead and rubble, but bridges)
 static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 {
-	const ThingTemplate *t = draw->getTemplate();
+	// (R10.14, the user's issue 25) disguised (a Mirage tank as a tree: its drawable is the tree's, StealthUpdate), its
+	// own player still picks it as what it is: by its own template's KindOf (the others, as what it looks like)
+	const ThingTemplate *t = getSelectionTemplate(draw);   // GameClient/SelectionInfo.h
 	UnsignedInt type = 0;
 	if (obj->isSelectable())
 		type = PICK_TYPE_SELECTABLE;

@@ -1,0 +1,17 @@
+# The attack dog into the water and out again (R10.14, the user's issue 17: back on land it went on with its swimming
+# animation). It has a locomotor of its own for the water (AlliedScoutInfantryLocomotorWater): on land, with the
+# other, OVER_WATER was never cleared. Data/Lua/tests/game/dogwater.lua sends it to the water nearest it, then back to
+# where it was. Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start's bay); without graphics:
+# -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn dg me AlliedScoutInfantry near start -420 -100 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+0: lua tests.game.dogwater
+every 120: report dg
+690: expect dg water
+690: expect dg condition OVER_WATER
+1390: expect dg land
+1390: expect dg nocondition OVER_WATER
+1400: quit

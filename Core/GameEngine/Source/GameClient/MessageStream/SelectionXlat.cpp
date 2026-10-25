@@ -711,7 +711,7 @@ GameMessageDisposition SelectionTranslator::onMouseoverDrawableHint(MAYBE_UNUSED
 			ignoreCommand = TRUE;
 		}
 	}
-	if( !ignoreCommand && !draw->getTemplate()->isKindOf( KINDOF_SHRUBBERY ) )
+	if( !ignoreCommand && !getSelectionTemplate( draw )->isKindOf( KINDOF_SHRUBBERY ) )	// (R10.14) a disguised unit of mine: its own
 	{
 		if( CanSelectDrawable( draw, FALSE ) )
 		{

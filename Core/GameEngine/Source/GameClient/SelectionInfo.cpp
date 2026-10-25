@@ -27,6 +27,8 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/WeaponSetType.h"
+#include "GameLogic/Module/StealthUpdate.h"
 
 #include "Common/ActionManager.h"
 #include "Common/ThingTemplate.h"
@@ -333,6 +335,20 @@ void translatePickTypesToKindof(UnsignedInt pickTypes, KindOfMaskType& outMask)
 }
 
 //-------------------------------------------------------------------------------------------------
+// (R10.14) GameClient/SelectionInfo.h
+const ThingTemplate *getSelectionTemplate(const Drawable *draw)
+{
+	const Object *obj = draw->getObject();
+	if (TheGlobalData->m_ra3Only && obj && obj->isLocallyControlled())
+	{
+		const StealthUpdate *stealth = obj->getStealth();
+		if (stealth && stealth->isDisguised())
+			return obj->getTemplate();
+	}
+	return draw->getTemplate();
+}
+
+//-------------------------------------------------------------------------------------------------
 // Given a drawable, add it to an stl list specified by userData.
 // Useful for iterateDrawablesInRegion.
 Bool addDrawableToList( Drawable *draw, void *userData )
@@ -378,7 +394,7 @@ Bool addDrawableToList( Drawable *draw, void *userData )
 		return FALSE;
 #endif
 
-	if (!draw->getTemplate()->isAnyKindOf(pds->kindofsToMatch))
+	if (!getSelectionTemplate(draw)->isAnyKindOf(pds->kindofsToMatch))	// (R10.14) a disguised unit of mine: its own
 		return FALSE;
 
 	if (!draw->isSelectable())

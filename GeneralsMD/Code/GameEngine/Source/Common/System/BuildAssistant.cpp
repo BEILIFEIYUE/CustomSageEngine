@@ -34,6 +34,7 @@
 #include "Common/BuildAssistant.h"
 #include "Common/ProductionPrerequisite.h"
 #include "Common/GlobalData.h"
+#include "Common/SageAssetManager.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GameAudio.h"
@@ -1565,6 +1566,16 @@ Bool BuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, con
 // ------------------------------------------------------------------------------------------------
 /** Start the process for selling the object in question */
 // ------------------------------------------------------------------------------------------------
+Bool BuildAssistant::isSellable( const Object *obj )
+{
+	if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
+		return FALSE;
+	static const Bool sellAll = getenv( "GGC_RA3_SELLALL" ) && getenv( "GGC_RA3_SELLALL" )[0] == '1';
+	return !( TheGlobalData->m_ra3Only && !sellAll && TheSageAssetManager &&
+	          TheSageAssetManager->gameObjectKindOf( obj->getTemplate()->getName().str(), "NOT_SELLABLE" ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 void BuildAssistant::sellObject( Object *obj )
 {
 
@@ -1574,6 +1585,12 @@ void BuildAssistant::sellObject( Object *obj )
 
 	// we can only sell structures ... sanity check this
 	if( obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
+		return;
+
+	// OpenCNC (Red Alert 3, R10.14; the user's issue 21): what the game marks NOT_SELLABLE is sold by no one: not by the
+	// player who has it, not by a computer player that has just captured it (Object::onCapture: Zero Hour's skirmish AI
+	// sells the faction buildings it captures, and the tech buildings its engineers took were gone)
+	if( !isSellable( obj ) )
 		return;
 
 	// if object already has an entry in the sell list, we shouldn't try to sell it again

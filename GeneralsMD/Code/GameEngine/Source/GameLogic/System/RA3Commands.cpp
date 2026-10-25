@@ -288,6 +288,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			what = nameOf(o->getTemplate());
 			if (!o->isKindOf(KINDOF_STRUCTURE))
 				why = "not a building";
+			else if (!BuildAssistant::isSellable(o))
+				why = "not to be sold (NOT_SELLABLE: BuildAssistant::isSellable)";
 			else
 				TheBuildAssistant->sellObject(o);
 			break;
