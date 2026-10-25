@@ -88,6 +88,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/MobMemberSlavedUpdate.h"//ML
+#include "GameLogic/Module/CC3Horde.h"
 
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
@@ -2604,6 +2605,13 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
  							// if this fails, not to worry... it has already defaulted to INVALID_DRAWABLE_ID, above
  					}
  				}
+				// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is its squad
+				else if ( TheGlobalData->m_ra3Only )
+				{
+					const Drawable *squadDraw = CC3HordeMemberUpdate::standIn( draw );
+					if ( squadDraw != draw )
+						m_mousedOverDrawableID = squadDraw->getID();
+				}
  			}
  			else
  				m_mousedOverDrawableID = draw->getID();
@@ -3490,6 +3498,10 @@ Real InGameUI::getPlacementAngle()
 void InGameUI::selectDrawable( Drawable *draw )
 {
 
+	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad (whatever selects it)
+	if( TheGlobalData->m_ra3Only )
+		draw = CC3HordeMemberUpdate::standIn( draw );
+
 	if( draw->isSelected() == FALSE )
 	{
 
@@ -3520,6 +3532,8 @@ void InGameUI::selectDrawable( Drawable *draw )
 void InGameUI::deselectDrawable( Drawable *draw )
 {
 
+	// (multi-game 1.3.4: not a member's squad, as selectDrawable has it: a member is deselected as it goes away, dies or
+	// hides; its squad stays selected)
 	if( draw->isSelected() )
 	{
 

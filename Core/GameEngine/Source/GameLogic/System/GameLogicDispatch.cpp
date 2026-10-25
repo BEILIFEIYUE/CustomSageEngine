@@ -30,7 +30,9 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 
 #include "Common/CRCDebug.h"
 #include "Common/FramePacer.h"
@@ -62,6 +64,7 @@
 //#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -2059,11 +2062,28 @@ bool GameLogic::onCreateSelectedGroup(MAYBE_UNUSED GameMessage *msg)
 	Player *msgPlayer = getMessagePlayer(msg);
 	Bool createNewGroup = msg->getArgument( 0 )->boolean;
 	Bool firstObject = TRUE;
+	std::vector<ObjectID> squads;	///< (1.3.4) the squads selected by this message
 
 	for (Int i = 1; i < msg->getArgumentCount(); ++i) {
 		Object *obj = findObjectByID( msg->getArgument( i )->objectID );
 		if (!obj) {
 			continue;
+		}
+
+		// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad, each squad once
+		// (an order to a member alone would take it out of its squad's formation). The interface sends the squads; this
+		// is for whatever else names a member (a script, a scenario's messages). Only these games' squads have the
+		// modules: nothing else changes.
+		if (TheGlobalData->m_ra3Only)
+		{
+			if (Object *squad = CC3HordeMemberUpdate::squadOf(obj))
+				obj = squad;
+			if (CC3HordeContain::of(obj))
+			{
+				if (std::find(squads.begin(), squads.end(), obj->getID()) != squads.end())
+					continue;
+				squads.push_back(obj->getID());
+			}
 		}
 
 		selectObject(obj, createNewGroup && firstObject, msgPlayer->getPlayerMask());
@@ -2083,6 +2103,11 @@ bool GameLogic::onRemoveFromSelectedGroup(MAYBE_UNUSED GameMessage *msg)
 		if (!objToRemove) {
 			continue;
 		}
+
+		// OpenCNC (multi-game 1.3.4): a squad's member: its squad
+		if (TheGlobalData->m_ra3Only)
+			if (Object *squad = CC3HordeMemberUpdate::squadOf(objToRemove))
+				objToRemove = squad;
 
 		deselectObject(objToRemove, msgPlayer->getPlayerMask());
 	}

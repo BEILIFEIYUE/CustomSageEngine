@@ -48,6 +48,12 @@
 //
 //   Behavior = CC3HordeMemberUpdate ModuleTag_CC3HordeMember
 //   End
+//
+// (1.3.4) Selection and orders: a member stands for its squad. The interface takes a member under the mouse, clicked,
+// in a dragged box or double-clicked for its squad (each squad once), and shows the squad selected or under the mouse
+// on its members (their outlines, their own health bars; the squad itself has none); a selection message that names a
+// member selects its squad. An order to attack another squad's member is one to attack that squad. A squad answers
+// with one of its members' voices.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -56,6 +62,8 @@
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
+
+class Drawable;
 
 //-------------------------------------------------------------------------------------------------
 class CC3HordeContainModuleData : public UpdateModuleData
@@ -108,6 +116,8 @@ public:
 	Real getFarthestFromPlace() const;
 	/// (1.3.3) its member nearest that object (nullptr: none alive)
 	Object *getNearestMember(const Object *from) const;
+	/// (1.3.4) its member nearest that place (nullptr: none alive)
+	Object *getNearestMemberTo(const Coord3D &pos) const;
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -152,6 +162,12 @@ public:
 
 	/// the object's member module, if it has one
 	static CC3HordeMemberUpdate *of(const Object *obj);
+	/// (1.3.4) the squad the object is a member of, which stands for it in the interface and in a selection (nullptr:
+	/// none: not a member, or its squad is gone)
+	static Object *squadOf(const Object *obj);
+	/// (1.3.4) the drawable that stands for this one in the interface: a member's squad's, else the drawable itself
+	static Drawable *standIn(Drawable *draw);
+	static const Drawable *standIn(const Drawable *draw);
 
 	virtual SlavedUpdateInterface* getSlavedUpdateInterface() override { return this; }
 	virtual ObjectID getSlaverID() const override { return m_squad; }

@@ -72,6 +72,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -589,6 +590,13 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 
 		if (obj->isKindOf( KINDOF_IGNORED_IN_GUI ))
 			continue;
+
+		// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad answers with a member's voice (its voices are its
+		// members': the squad has none), from where that member is
+		if (TheGlobalData->m_ra3Only)
+			if (const CC3HordeContain *horde = CC3HordeContain::of(obj))
+				if (Object *member = horde->getNearestMember(nullptr))
+					obj = member;
 
 		// Use the object instead of the drawable to get the thing template from. This way, we get the
 		// sounds even if the thing is disguised as something else. (Ala bomb truck.)
@@ -2540,6 +2548,19 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 	Object *obj = draw ? draw->getObject() : nullptr;
 	Drawable *drawableInWay = draw;
 	resolveContextTarget( draw, obj, drawableInWay );
+
+	// OpenCNC (multi-game 1.3.4): another player's Command & Conquer 3 squad (its box under the mouse): its member nearest
+	// the point stands for it (the orders go to members: a unit shoots that one; a squad told to attack a member attacks
+	// the whole squad, CC3HordeContain)
+	if( obj && pos && TheGlobalData->m_ra3Only && !obj->isLocallyControlled() )
+		if( const CC3HordeContain *horde = CC3HordeContain::of( obj ) )
+			if( Object *member = horde->getNearestMemberTo( *pos ) )
+				if( member->getDrawable() )
+				{
+					obj = member;
+					draw = member->getDrawable();
+					drawableInWay = draw;
+				}
 
 	// Then we should determine if the game currently prefers selection events. If it does, then return
 	// the invalid message.

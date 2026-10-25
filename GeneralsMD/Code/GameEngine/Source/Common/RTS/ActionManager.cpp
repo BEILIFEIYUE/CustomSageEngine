@@ -50,6 +50,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
@@ -740,6 +741,27 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 	{
 		return ATTACKRESULT_NOT_POSSIBLE;
 	}
+
+	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad attacks with its members (its own weapon only says how near
+	// it goes, doing no damage): it can attack what one of them can; another squad: one of that squad's members
+	if( TheGlobalData->m_ra3Only )
+		if( const CC3HordeContain *horde = CC3HordeContain::of( obj ) )
+		{
+			const Object *target = objectToAttack;
+			if( const CC3HordeContain *enemy = CC3HordeContain::of( objectToAttack ) )
+				target = enemy->getNearestMember( obj );
+			CanAttackResult best = ATTACKRESULT_NOT_POSSIBLE;
+			for( Int i = 0; target && i < horde->getMemberCount(); ++i )
+			{
+				const Object *member = TheGameLogic->findObjectByID( horde->getMember( i ) );
+				const CanAttackResult r = member ? getCanAttackObject( member, target, commandSource, attackType ) : ATTACKRESULT_NOT_POSSIBLE;
+				if( r == ATTACKRESULT_POSSIBLE )
+					return r;
+				if( r == ATTACKRESULT_POSSIBLE_AFTER_MOVING || (r == ATTACKRESULT_INVALID_SHOT && best == ATTACKRESULT_NOT_POSSIBLE) )
+					best = r;
+			}
+			return best;
+		}
 
 	//has any weapons that are capable of inflicting damage. Special damage types are rejected
 	//such as hack weapons... others can be added.

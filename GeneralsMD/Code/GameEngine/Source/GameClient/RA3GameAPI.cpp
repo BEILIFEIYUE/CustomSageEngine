@@ -61,6 +61,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
@@ -301,6 +302,31 @@ int gObject(lua_State *L)
 	setString(L, "displayName", shown.str());
 	pushPowers(L, o);
 	lua_setfield(L, -2, "powers");
+	// (multi-game 1.3.4) a Command & Conquer 3 squad: its members (IDs); a member: its squad
+	if (const CC3HordeContain *horde = CC3HordeContain::of(o))
+	{
+		lua_createtable(L, horde->getMemberCount(), 0);
+		for (Int i = 0; i < horde->getMemberCount(); ++i)
+		{
+			lua_pushinteger(L, static_cast<lua_Integer>(horde->getMember(i)));
+			lua_rawseti(L, -2, i + 1);
+		}
+		lua_setfield(L, -2, "members");
+	}
+	if (const Object *squad = CC3HordeMemberUpdate::squadOf(o))
+		setInteger(L, "squad", static_cast<lua_Integer>(squad->getID()));
+	return 1;
+}
+
+/// (multi-game 1.3.4) game.mousedOver(): the object the interface takes to be under the mouse (a squad's member's: the
+/// squad), nil for none
+int gMousedOver(lua_State *L)
+{
+	const Drawable *d = TheInGameUI && TheGameClient ? TheGameClient->findDrawableByID(TheInGameUI->getMousedOverDrawableID()) : nullptr;
+	if (d && d->getObject())
+		lua_pushinteger(L, static_cast<lua_Integer>(d->getObject()->getID()));
+	else
+		lua_pushnil(L);
 	return 1;
 }
 
@@ -2488,6 +2514,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"object", gObject},
 	{"objects", gObjects},
 	{"selection", gSelection},
+	{"mousedOver", gMousedOver},
 	{"commands", gCommands},
 	{"queue", gQueue},
 	{"construction", gConstruction},

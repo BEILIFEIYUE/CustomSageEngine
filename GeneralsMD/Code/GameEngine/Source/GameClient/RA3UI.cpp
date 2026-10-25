@@ -982,8 +982,9 @@ int aInject(lua_State *L)
 
 /// (R10.1) apt.win32(event, x, y): a mouse message as Windows sends it, posted to the game's window: the window's own
 /// handling, the mouse's own timing and its translation into the game's messages (apt.inject skips all that: its press
-/// and release come at the same millisecond). Events: "move", "leftDown", "leftUp", "rightDown", "rightUp"; x, y in the
-/// window's client area. The test of the real mouse uses it: from then on the mouse is the game's own again (no
+/// and release come at the same millisecond). Events: "move", "leftDown", "leftUp", "rightDown", "rightUp",
+/// "leftDouble" (multi-game 1.3.4: the second press of a double click, as Windows sends it: down, up, double, up); x, y in
+/// the window's client area. The test of the real mouse uses it: from then on the mouse is the game's own again (no
 /// scriptedMouse), so the player's (over the window) would reach the game too
 int aWin32(lua_State *L)
 {
@@ -996,6 +997,7 @@ int aWin32(lua_State *L)
 		{"move", WM_MOUSEMOVE, 0},
 		{"leftDown", WM_LBUTTONDOWN, MK_LBUTTON},
 		{"leftUp", WM_LBUTTONUP, 0},
+		{"leftDouble", WM_LBUTTONDBLCLK, MK_LBUTTON},
 		{"rightDown", WM_RBUTTONDOWN, MK_RBUTTON},
 		{"rightUp", WM_RBUTTONUP, 0},
 	};

@@ -56,6 +56,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -3899,8 +3900,10 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 	// only draw health for selected drawables and drawables that have been moused over
 	// by the cursor
 	//
+	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member, while its squad is selected or under the mouse
+	const Drawable *self = TheGlobalData->m_ra3Only ? CC3HordeMemberUpdate::standIn(this) : this;
 	if( TheGlobalData->m_showObjectHealth &&
-			(isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == getID()))) )
+			(self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID()))) )
 	{
 		Object *obj = getObject();
 

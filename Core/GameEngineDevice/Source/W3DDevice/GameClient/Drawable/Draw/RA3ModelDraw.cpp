@@ -45,6 +45,7 @@
 #include "Common/INI.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -1481,7 +1482,11 @@ static unsigned outlineOf(const Drawable *draw)
 	const Object *obj = draw->getObject();
 	if (obj && obj->isEffectivelyDead())
 		return RA3Render::OUTLINE_NONE;
-	if (TheInGameUI && TheMouse && TheInGameUI->getMousedOverDrawableID() == draw->getID())
+	// (multi-game 1.3.4) a Command & Conquer 3 squad's member: as its squad is (nobody sees the squad itself)
+	const Drawable *self = CC3HordeMemberUpdate::standIn(draw);
+	if (self != draw)
+		obj = self->getObject();
+	if (TheInGameUI && TheMouse && TheInGameUI->getMousedOverDrawableID() == self->getID())
 	{
 		const Mouse::MouseCursor cursor = TheMouse->getMouseCursor();
 		if (cursor == Mouse::ATTACK_OBJECT || cursor == Mouse::FORCE_ATTACK_OBJECT || cursor == Mouse::OUTRANGE)
@@ -1489,7 +1494,7 @@ static unsigned outlineOf(const Drawable *draw)
 		if (obj && obj->isSelectable() && obj->isLocallyControlled())
 			return RA3Render::OUTLINE_HOVER;
 	}
-	return draw->isSelected() ? RA3Render::OUTLINE_SELECTED : RA3Render::OUTLINE_NONE;
+	return self->isSelected() ? RA3Render::OUTLINE_SELECTED : RA3Render::OUTLINE_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------

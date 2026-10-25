@@ -72,6 +72,7 @@
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -3683,7 +3684,11 @@ Bool Object::getHealthBoxDimensions(Real &healthBoxHeight, Real &healthBoxWidth)
 	}
 #else
 
-	if ( isKindOf( KINDOF_IGNORED_IN_GUI ) )
+	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's members have their own (shown while their squad is
+	// selected or under the mouse); the squad itself (nobody sees it, it cannot be hurt) has none
+	const Bool squadMember = TheGlobalData->m_ra3Only && CC3HordeMemberUpdate::squadOf(this) != nullptr;
+	if ( (isKindOf( KINDOF_IGNORED_IN_GUI ) && !squadMember) ||
+			 (TheGlobalData->m_ra3Only && isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of(this)) )
 	{
 		healthBoxHeight = 0;
 		healthBoxWidth = 0;

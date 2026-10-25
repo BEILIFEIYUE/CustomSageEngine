@@ -254,6 +254,17 @@ Bool CC3HordeContain::formUp()
 	if (Object *victim = ai->getCurrentVictim())
 		if (!victim->isEffectivelyDead())
 		{
+			// (1.3.4) one of another squad's members: that squad is the target (the interface shows the squad under the
+			// mouse; the AI picks members, the squads being nobody's target by the AI). An order (the player's, a
+			// script's) is turned on the squad itself, so that it goes on until the squad is gone; a target the AI
+			// picked stays (an AI attack on a squad is refused), its members on the whole squad all the same
+			if (Object *victimSquad = CC3HordeMemberUpdate::squadOf(victim))
+				if (victimSquad != squad && !victimSquad->isEffectivelyDead() && CC3HordeContain::of(victimSquad))
+				{
+					if (ai->getLastCommandSource() != CMD_FROM_AI)
+						ai->aiAttackObject(victimSquad, NO_MAX_SHOTS_LIMIT, ai->getLastCommandSource());
+					victim = victimSquad;
+				}
 			m_goalSent = FALSE;
 			const CC3HordeContain *enemySquad = CC3HordeContain::of(victim);
 			for (const Slot &slot : m_members)
@@ -356,6 +367,26 @@ Object *CC3HordeContain::getNearestMember(const Object *from) const
 		if (member == nullptr || member->isEffectivelyDead())
 			continue;
 		const Real dist = from ? distance2D(*member->getPosition(), *from->getPosition()) : 0;
+		if (best == nullptr || dist < bestDist)
+		{
+			best = member;
+			bestDist = dist;
+		}
+	}
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeContain::getNearestMemberTo(const Coord3D &pos) const
+{
+	Object *best = nullptr;
+	Real bestDist = 0;
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead())
+			continue;
+		const Real dist = distance2D(*member->getPosition(), pos);
 		if (best == nullptr || dist < bestDist)
 		{
 			best = member;
@@ -486,6 +517,30 @@ CC3HordeMemberUpdate *CC3HordeMemberUpdate::of(const Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("CC3HordeMemberUpdate");
 	return obj ? static_cast<CC3HordeMemberUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *CC3HordeMemberUpdate::squadOf(const Object *obj)
+{
+	// (only members are IGNORED_IN_GUI in these games' data: the module is looked for on those alone)
+	if (obj == nullptr || !obj->isKindOf(KINDOF_IGNORED_IN_GUI) || TheGameLogic == nullptr)
+		return nullptr;
+	const CC3HordeMemberUpdate *m = of(obj);
+	Object *squad = m && m->m_squad != INVALID_ID ? TheGameLogic->findObjectByID(m->m_squad) : nullptr;
+	return squad && !squad->isDestroyed() ? squad : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Drawable *CC3HordeMemberUpdate::standIn(Drawable *draw)
+{
+	const Object *squad = draw ? squadOf(draw->getObject()) : nullptr;
+	return squad && squad->getDrawable() ? squad->getDrawable() : draw;
+}
+
+//-------------------------------------------------------------------------------------------------
+const Drawable *CC3HordeMemberUpdate::standIn(const Drawable *draw)
+{
+	return standIn(const_cast<Drawable *>(draw));
 }
 
 //-------------------------------------------------------------------------------------------------

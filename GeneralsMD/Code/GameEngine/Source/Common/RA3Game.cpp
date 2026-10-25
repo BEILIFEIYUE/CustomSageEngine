@@ -2755,6 +2755,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, horde && horde->getMemberCount() > 0 && farthest <= most, text);
 			return;
 		}
+		// (1.3.4) expect <unit> attacking <unit>: what its AI attacks now is that one
+		if (what == "attacking" && w.size() >= 4)
+		{
+			const AIUpdateInterface *ai = o->getAI();
+			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+			const Object *want = unitByName(w[3]);
+			snprintf(text, sizeof(text), "%s attacking %s (attacks %s)", w[1].c_str(), w[3].c_str(),
+			         victim ? victim->getTemplate()->getName().str() : "nothing");
+			expectResult(c, want != nullptr && victim == want, text);
+			return;
+		}
 		if (what == "moving" || what == "still")
 		{
 			const Drawable *d = o->getDrawable();

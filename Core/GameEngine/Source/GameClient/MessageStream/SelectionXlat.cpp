@@ -42,6 +42,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
@@ -621,6 +622,10 @@ GameMessageDisposition SelectionTranslator::onMouseLeftDoubleClick(MAYBE_UNUSED 
 	// If there wasn't anyone to pick, then we want to propagate this double click.
 	if (picked == nullptr)
 		return KEEP_MESSAGE;
+
+	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member: its squad (and the squads like it)
+	if (TheGlobalData->m_ra3Only)
+		picked = CC3HordeMemberUpdate::standIn(picked);
 
 	if (!picked->isMassSelectable())
 		return KEEP_MESSAGE;
