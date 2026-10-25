@@ -26,7 +26,9 @@
 
 #include "Common/Debug.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageAssetStream.h"
 #include "Common/SageGame.h"
+#include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
 
 #include "gfxprogram.h"
@@ -1381,6 +1383,24 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 		return g_shroudTexture;
 	if (strcmp(bind, "Sas.Shadow[0].ShadowMap") == 0)
 		return g_shadowOn ? g_shadow.map : 0;
+	// (R10.15) the effects' own textures the engine binds (WW3D.FX...: the frozen look's ice normals FXDistortionFractal,
+	// the Iron Curtain's FXIronCurtain, the Chronal Rift's FXChronoRift, the Tesla look's FXLightningTeslaHit, the
+	// Japanese build-up's FXJapanBuildMask): the game's Texture of that name, or of that name and 01
+	if (strncmp(bind, "WW3D.FX", 7) == 0)
+	{
+		static std::map<std::string, const Sage::Asset *> found;
+		auto it = found.find(bind);
+		if (it == found.end())
+		{
+			const std::string name = bind + 5;
+			const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find("Texture", name.c_str()) : nullptr;
+			if (!a && TheSageAssetManager)
+				a = TheSageAssetManager->find("Texture", (name + "01").c_str());
+			say("%s: %s", bind, a ? a->name : "no such texture");
+			it = found.emplace(bind, a).first;
+		}
+		return it->second ? texture(it->second) : 0;
+	}
 	return strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? texture(env.cloudTexture) : 0)
 	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? texture(env.macroTexture) : 0;
 }
@@ -1412,11 +1432,13 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 }
 
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
-              unsigned teamRGB, const DrawOptions *options)
+              unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0)
 {
 	const std::vector<TextureSwap> *swaps = options ? options->textures : nullptr;
-	const RA3FX::Effect &e = *part.effect;
-	const RA3FX::Pass &pass = technique.passes[0];
+	const RA3FX::Effect &e = effect ? *effect : *part.effect;
+	if (passIndex >= technique.passCount)
+		return;
+	const RA3FX::Pass &pass = technique.passes[passIndex];
 	const bool skinned = part.mesh.element('i') != nullptr;
 
 	Registers regs;
@@ -1550,6 +1572,16 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	// shaders
 	const unsigned vs = pick(pass.vs, regs), ps = pick(pass.ps, regs);
+	// (R10.15) GGC_RA3_OVERRIDE_LOG=1: what an override draws a part with, once each
+	static const bool overrideLog = getenv("GGC_RA3_OVERRIDE_LOG") && getenv("GGC_RA3_OVERRIDE_LOG")[0] == '1';
+	if (overrideLog && effect)
+	{
+		static std::set<std::string> logged;
+		const std::string key = part.subObject + "/" + e.name + "/" + std::to_string(passIndex);
+		if (logged.insert(key).second)
+			say("override: %s drawn with %s %s pass %u: shaders %u %u of %u%s", part.subObject.c_str(), e.name, technique.name,
+			    passIndex, vs, ps, e.shaderCount, vs < e.shaderCount && ps < e.shaderCount && !program(e, vs, ps) ? ", no program" : "");
+	}
 	if (vs >= e.shaderCount || ps >= e.shaderCount)
 		return;
 	d.program = program(e, vs, ps);
@@ -2346,9 +2378,128 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 	}
 }
 
+struct ShaderOverride
+{
+	struct Rule
+	{
+		uint32_t ifOriginal = 0;                    ///< the hash of an effect's file name ("ObjectsAllied.fx"); 0: any
+		const RA3FX::Effect *effect = nullptr;      ///< null: not drawn (Null.fx, or one not converted)
+		const RA3FX::Technique *technique = nullptr;
+	};
+	std::vector<Rule> rules;
+	int priority = 0;
+	std::string name;
+	/// per part: the rule's effect and technique (first: not drawn)
+	mutable std::map<const Part *, std::pair<const RA3FX::Effect *, const RA3FX::Technique *>> chosen;
+};
+
+namespace
+{
+std::map<const Sage::Asset *, std::unique_ptr<ShaderOverride>> g_overrides;
+
+/// whether an effect's file name ("<name>.fx") has this hash (a string hash of it as the XML spells it, or lower case)
+bool effectNameHas(const char *name, uint32_t h)
+{
+	std::string n = std::string(name) + ".fx";
+	if (Sage::hash(n.c_str()) == h)
+		return true;
+	for (char &c : n)
+		c = (char)tolower((unsigned char)c);
+	return Sage::hash(n.c_str()) == h;
+}
+
+/// the packed effect whose file name has this hash
+const RA3FX::Effect *effectByHash(uint32_t h)
+{
+	for (unsigned i = 0; i < RA3FX::effectCount; ++i)
+		if (effectNameHas(RA3FX::effects[i]->name, h))
+			return RA3FX::effects[i];
+	return nullptr;
+}
+
+/// the effect of a part as the override draws it; false: not drawn
+bool overridden(const ShaderOverride &o, const Part &p, const RA3FX::Effect *&effect, const RA3FX::Technique *&technique)
+{
+	auto it = o.chosen.find(&p);
+	if (it == o.chosen.end())
+	{
+		std::pair<const RA3FX::Effect *, const RA3FX::Technique *> c(nullptr, nullptr);
+		for (const ShaderOverride::Rule &r : o.rules)
+			if (!r.ifOriginal || (p.effect && effectNameHas(p.effect->name, r.ifOriginal)))
+			{
+				c = std::make_pair(r.effect, r.technique);
+				break;
+			}
+		it = o.chosen.emplace(&p, c).first;
+	}
+	effect = it->second.first;
+	technique = it->second.second;
+	return effect && technique && technique->passCount;
+}
+} // namespace
+
+const ShaderOverride *shaderOverride(const Sage::Asset *asset)
+{
+	if (!asset || !asset->data)
+		return nullptr;
+	auto it = g_overrides.find(asset);
+	if (it != g_overrides.end())
+		return it->second.get();
+	std::unique_ptr<ShaderOverride> o(new ShaderOverride);
+	o->name = asset->instanceName();
+	const Sage::TokenObject t = Sage::TokenObject::root(*asset);
+	o->priority = t.getInt("Priority");
+	std::string notes, unknown;
+	for (const Sage::TokenObject &r : t.list("Rule"))
+	{
+		ShaderOverride::Rule rule;
+		rule.ifOriginal = r.getU32("IfOriginalShaderIs");
+		rule.effect = effectByHash(r.getU32("ReplaceShaderName"));
+		if (!rule.effect)
+			unknown += std::string(unknown.empty() ? "" : " ") + std::to_string(r.getU32("ReplaceShaderName"));
+		if (rule.effect)
+		{
+			const std::string tech = r.getString("ReplaceTechniqueName");
+			for (unsigned k = 0; k < rule.effect->techniqueCount && !rule.technique; ++k)
+				if (_stricmp(rule.effect->techniques[k].name, tech.empty() ? "Default" : tech.c_str()) == 0)
+					rule.technique = &rule.effect->techniques[k];
+			if (!rule.technique && rule.effect->techniqueCount)
+				rule.technique = &rule.effect->techniques[0];
+		}
+		notes += std::string(notes.empty() ? "" : ", ") + (rule.effect ? rule.effect->name : "none");
+		o->rules.push_back(rule);
+	}
+	say("shader override %s: priority %d, %u rules (%s)%s%s", o->name.c_str(), o->priority, (unsigned)o->rules.size(),
+	    notes.c_str(), unknown.empty() ? "" : "; not converted (Null.fx: not drawn): ", unknown.c_str());
+	const ShaderOverride *made = o.get();
+	g_overrides[asset] = std::move(o);
+	return made;
+}
+
+int shaderOverridePriority(const ShaderOverride *o)
+{
+	return o ? o->priority : -1;
+}
+
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes, Pass pass,
           const DrawOptions *options)
 {
+	const ShaderOverride *over = options ? options->shaderOverride : nullptr;
+	// (R10.15) a part as the override draws it (or as it is)
+	auto drawShown = [&](const Part &p)
+	{
+		if (!over)
+		{
+			drawPart(p, *p.technique, pivots, view, teamRGB, options);
+			return;
+		}
+		const RA3FX::Effect *e = nullptr;
+		const RA3FX::Technique *t = nullptr;
+		// (its every pass: the frozen look is the object, then the ice added over it)
+		if (overridden(*over, p, e, t))
+			for (unsigned k = 0; k < t->passCount; ++k)
+				drawPart(p, *t, pivots, view, teamRGB, options, e, k);
+	};
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
 	const std::vector<uint8_t> *hidden = options ? options->hiddenParts : nullptr;
@@ -2363,7 +2514,7 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
 			if (!isHidden && !p.blended && !p.flash)
-				drawPart(p, *p.technique, pivots, view, teamRGB, options);
+				drawShown(p);
 		}
 		return;
 	}
@@ -2390,7 +2541,7 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
 			if (!isHidden && (p.blended || p.flash) == (blended != 0) && (!p.flash || showFlashes))
-				drawPart(p, *p.technique, pivots, view, teamRGB, options);
+				drawShown(p);
 		}
 	}
 }

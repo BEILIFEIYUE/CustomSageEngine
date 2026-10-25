@@ -31,9 +31,12 @@
 //   ObjectStatusToSet                  the statuses the engine has (by name)
 //   ModelConditionsSet                 the model conditions the engine has (by name), for the eye
 //   ArmorSetType                       that armor set condition (R5.5; the engine has Red Alert 3's by name)
+//   StartFX, EndFX                     (R10.15) played at the object when the first of it starts, the last ends
+//   Shader                             (R10.15) a ShaderOverride: the object drawn with other effects (frozen, the Iron
+//                                      Curtain, the Chronal Rift: the highest Priority of those it has; shaderOverride)
 //
 // A modifier's values multiply (two at 1.5 make 2.25). Read but not acted on yet: the other attribute types,
-// Category rules (ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive), RemoveWhenDisabledByTypes, FX.
+// Category rules (ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive), RemoveWhenDisabledByTypes.
 //
 // (R5.7) The veterancy levels' (Red Alert 3's ExperienceLevelTemplates): at each level the object has the modifiers
 // of that level and those below (veteran damage, elite health, heroic range and rate of fire) and gets their
@@ -54,7 +57,7 @@
 
 #include <vector>
 
-namespace Sage { struct AttributeModifierData; }
+namespace Sage { struct AttributeModifierData; struct Asset; }
 
 //-------------------------------------------------------------------------------------------------
 class RA3AttributeModifierPoolModuleData : public UpdateModuleData
@@ -105,6 +108,8 @@ public:
 	Bool has(Int attribute) const;
 	/// the names of the active ones, for reports
 	AsciiString describe() const;
+	/// (R10.15) the ShaderOverride asset of the active ones with the highest Priority (null: none); for the eye
+	const Sage::Asset *shaderOverride() const;
 	/// (R5.7) the object's veterancy level changed: the levels' modifiers and upgrades
 	void onVeterancyLevelChanged(Int newLevel);
 	/// (R5.10) its DAMAGE_MULT times scale for that many frames (the shot the Wave-force artillery's premature
@@ -128,6 +133,7 @@ private:
 		UnsignedInt until = 0;      ///< 0: until taken away
 	};
 	void apply();                   ///< brings statuses, health, vision, speed in line with the active ones
+	void playFX(const Sage::Asset *fx) const;   ///< (R10.15) an FXList at the object (for the eye)
 	UpdateSleepTime nextWake() const;
 
 	std::vector<Active> m_active;

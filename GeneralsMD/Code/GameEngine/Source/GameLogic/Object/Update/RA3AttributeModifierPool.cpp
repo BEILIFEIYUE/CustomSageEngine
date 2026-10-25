@@ -25,11 +25,13 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
 #include "Common/SageObjectImport.h"
+#include "Common/SageTokenized.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
+#include "GameClient/FXList.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -152,6 +154,8 @@ Bool RA3AttributeModifierPool::add(const AsciiString &name)
 		a.data = d;
 		a.until = until;
 		m_active.push_back(a);
+		if (have == 0)
+			playFX(d->startFX);
 	}
 	apply();
 	setWakeFrame(getObject(), nextWake());
@@ -161,13 +165,47 @@ Bool RA3AttributeModifierPool::add(const AsciiString &name)
 //-------------------------------------------------------------------------------------------------
 void RA3AttributeModifierPool::remove(const AsciiString &name)
 {
+	const Sage::AttributeModifierData *ended = nullptr;
 	for (size_t i = 0; i < m_active.size();)
 		if (m_active[i].name == name)
+		{
+			ended = m_active[i].data;
 			m_active.erase(m_active.begin() + i);
+		}
 		else
 			++i;
+	if (ended)
+		playFX(ended->endFX);
 	apply();
 	setWakeFrame(getObject(), nextWake());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttributeModifierPool::playFX(const Sage::Asset *fx) const
+{
+	const Object *obj = getObject();
+	if (fx && obj && TheRA3FXListPlayer)
+		TheRA3FXListPlayer(fx->instanceId, obj->getPosition(), obj->getTransformMatrix(), obj);
+}
+
+//-------------------------------------------------------------------------------------------------
+const Sage::Asset *RA3AttributeModifierPool::shaderOverride() const
+{
+	const Sage::Asset *best = nullptr;
+	Int bestPriority = 0;
+	for (const Active &a : m_active)
+	{
+		const Sage::Asset *s = a.data ? a.data->shader : nullptr;
+		if (!s || !s->data)
+			continue;
+		const Int priority = Sage::TokenObject::root(*s).getInt("Priority");
+		if (!best || priority > bestPriority)
+		{
+			best = s;
+			bestPriority = priority;
+		}
+	}
+	return best;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -282,8 +320,15 @@ UpdateSleepTime RA3AttributeModifierPool::update()
 	for (size_t i = 0; i < m_active.size();)
 		if (m_active[i].until && m_active[i].until <= now)
 		{
+			// (R10.15) the last of its name: its EndFX
+			const Active ended = m_active[i];
 			m_active.erase(m_active.begin() + i);
 			changed = TRUE;
+			Bool more = FALSE;
+			for (const Active &a : m_active)
+				more = more || a.name == ended.name;
+			if (!more && ended.data)
+				playFX(ended.data->endFX);
 		}
 		else
 			++i;

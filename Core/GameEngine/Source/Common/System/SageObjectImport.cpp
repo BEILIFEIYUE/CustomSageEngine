@@ -582,6 +582,10 @@ std::string Importer::specialPower(uint32_t id)
 	res.specialPowerIni += "  ReloadTime = " + num(roundf(reload * 1000)) + "\n";
 	if (money != 0)
 		res.specialPowerIni += "  RA3Money = " + std::to_string(money) + "\n";
+	// (R10.15) the size of its radius cursor (the interface's: RA3UIData::powerRadiusCursor)
+	const float cursorRadius = t.getFloat("RadiusCursorRadius");
+	if (cursorRadius > 0)
+		res.specialPowerIni += "  RadiusCursorRadius = " + num(cursorRadius) + "\n";
 	// (R6.7) a secret protocol's power: the protocol it needs (RequiredPlayerTech, a PlayerTechRef: the engine's science
 	// RA3_<PlayerTech>, Common/SageGameData.h), not once a higher rank of it is bought (the ForbiddenPlayerTech list),
 	// only with the objects the player must have (GameDependency: its RequiredObject list of GameObjectWeakRefs; the
@@ -6248,7 +6252,7 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 {
 	// an "Xml" type, read by field name (the game's compiled layout: Uprising has no RemoveWhenDisabledByTypes, Command
 	// & Conquer 3 keeps the flag sets inline and has no ArmorSetType): Category, Duration, RemoveWhenDisabledByTypes,
-	// StartFX, EndFX, ModelConditionsSet / ModelConditionsClear / ObjectStatusToSet (empty when not set), StackingLimit,
+	// StartFX, EndFX, (R10.15) Shader, ModelConditionsSet / ModelConditionsClear / ObjectStatusToSet (empty when not set), StackingLimit,
 	// ArmorSetType, the Modifier list ({Type, Value}), ReplaceInCategoryIfLongest, IgnoreIfAnticategoryActive
 	const TokenObject t = a.data ? TokenObject::root(a) : TokenObject();
 	if (!t.isStructure())
@@ -6263,6 +6267,7 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 	out.removeWhenDisabled = t.getU32("RemoveWhenDisabledByTypes");
 	out.startFX = t.getRef("StartFX");
 	out.endFX = t.getRef("EndFX");
+	out.shader = t.has("Shader") ? t.getRef("Shader") : nullptr;
 	out.modelConditionsSet = words("ModelConditionsSet", ModelConditionWords, ModelConditionNames);
 	out.modelConditionsClear = words("ModelConditionsClear", ModelConditionWords, ModelConditionNames);
 	out.statusToSet = words("ObjectStatusToSet", ObjectStatusWords, ObjectStatusNames);

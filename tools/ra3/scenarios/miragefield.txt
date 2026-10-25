@@ -1,0 +1,21 @@
+# The Mirage tank's field and its disguise as its own player sees them (R10.15, the user's issues 27 and 25): m2 turns
+# its field on (USER_6: the shield draw's EXCloakingField model, the bubble around it); mt, standing still, becomes a
+# tree, and is selected. Pictures mirage_field and mirage_owner in VK8_DUMP_DIR. Windowed:
+# -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn m2 me AlliedAntiVehicleVehicleTech3 near start -420 -30 facing 0
+0: spawn mt me AlliedAntiVehicleVehicleTech3 near start -300 60 facing 0
+0: spawn c1 me AlliedAntiInfantryInfantry near m2 80 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: camera m2
+20: m2 ability RA3_SpecialPower_ToggleMirageField
+120: expect m2 condition USER_6
+150: shot mirage_field
+160: select mt
+170: expect mt status DISGUISED
+200: camera mt
+210: shot mirage_owner
+240: quit

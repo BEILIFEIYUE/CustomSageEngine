@@ -129,6 +129,8 @@ public:
 	/// with Red Alert 3's Decal effect (technique Alpha) and texture DecalBuildableSegment in UIDecalGrid's colours; from
 	/// the scene's flush after the water, before the blended parts (the building being placed is drawn over it)
 	static void renderPlacementGrid(CameraClass *camera);
+	/// (R10.15) the radius cursor of what is aimed (RA3AimCursor) on the ground under the mouse
+	static void renderRadiusCursor(CameraClass *camera);
 	/// the models in view this frame that cast shadows, into the shadow map: `view` is an
 	/// RA3Render::View from the sun (RA3Shadows, before the terrain and the models are drawn)
 	static void renderShadowCasters(const void *view);

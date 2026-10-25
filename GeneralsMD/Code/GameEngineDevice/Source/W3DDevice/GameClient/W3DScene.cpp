@@ -892,8 +892,12 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		//USE_PERF_TIMER(translucentRender)
 
 		// (R10.12) Red Alert 3's placement grid on the ground and the sea, under the building being placed
+		// (R10.15) and the radius cursor of a power being aimed, under the mouse
 		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
+		{
 			RA3ModelDraw::renderPlacementGrid(&rinfo.Camera);
+			RA3ModelDraw::renderRadiusCursor(&rinfo.Camera);
+		}
 		// Red Alert 3 models' blended parts, before the sorted translucent polygons drawn over them
 		{
 			PerfStats::PartScope perf(PerfStats::PART_BLENDED);

@@ -28,6 +28,8 @@
 
 #include <cstring>
 #include <map>
+#include <set>
+#include <cstdio>
 
 namespace
 {
@@ -128,6 +130,62 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets)
 			*targets = 1;
 	}
 	return stateData(refAsset(*button, data + 4, "ButtonSingleStateData"), out);
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::powerRadiusCursor(const char *power, std::vector<DecalComponent> &out)
+{
+	out.clear();
+	if (!power)
+		return false;
+	static std::map<uint32_t, uint32_t> buttons;	// special power -> its PlayerPowerButtonTemplate
+	static bool made = false;
+	const std::map<uint32_t, uint32_t> &all = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", buttons, made);
+	const std::string prefix = Sage::definitionPrefix();
+	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
+	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
+	if (!button || !button->data)
+		return false;
+	const Sage::TokenObject data = Sage::TokenObject::root(*button).object("Data");
+	const Asset *cursor = data.valid() && data.has("RadiusCursor") ? data.getRef("RadiusCursor") : nullptr;
+	if (!cursor || !cursor->data)
+	{
+		static std::set<std::string> told;
+		if (told.insert(power).second)
+			fprintf(stderr, "[ra3ui] radius cursor of %s: its button %s, data %s, RadiusCursor %s (%08x)\n", power, button->name,
+			        data.valid() ? "read" : "not read", cursor ? "not loaded" : "none",
+			        data.valid() ? data.getId("RadiusCursor") : 0u);
+		return false;
+	}
+	const Sage::TokenObject decal = Sage::TokenObject::root(*cursor).object("DecalTemplate");
+	for (const Sage::TokenObject &c : decal.valid() ? decal.list("Component") : std::vector<Sage::TokenObject>())
+	{
+		DecalComponent d;
+		d.texture = c.getRef("Texture");
+		const int style = c.getInt("Style");
+		d.additive = style == 3 || style == 5;		// ADDITIVE_DECAL, ADDITIVE_DECAL_DYNAMIC (2, 4: ALPHA_DECAL...)
+		d.opacityMin = c.getFloat("OpacityMin", 1);
+		d.opacityMax = c.getFloat("OpacityMax", 1);
+		d.opacityPulses = c.getFloat("OpacityPulsesPerSecond");
+		d.rotationPerSecond = c.getFloat("RotationDegreesPerSecond");
+		d.radiusMin = c.getFloat("MinRadius");
+		d.radiusMax = c.getFloat("MaxRadius");
+		d.radiusPulses = c.getFloat("RadiusPulsesPerSecond");
+		if (d.radiusMin <= 0 && d.radiusMax <= 0)
+			d.radiusMin = d.radiusMax = 1;
+		const Sage::TokenObject color = c.object("Color");
+		if (color.valid())
+		{
+			d.color[0] = color.getInt("R", 255) / 255.0f;
+			d.color[1] = color.getInt("G", 255) / 255.0f;
+			d.color[2] = color.getInt("B", 255) / 255.0f;
+			d.color[3] = color.getInt("A", 255) / 255.0f;
+		}
+		if (d.texture)
+			out.push_back(d);
+	}
+	return !out.empty();
 }
 
 //-------------------------------------------------------------------------------------------------

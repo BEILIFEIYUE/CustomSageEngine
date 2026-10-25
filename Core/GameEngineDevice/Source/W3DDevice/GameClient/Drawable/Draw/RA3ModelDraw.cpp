@@ -49,6 +49,8 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/StealthUpdate.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -174,6 +176,7 @@ struct DrawStates
 	std::vector<AnimSound> sounds;
 	std::string name;               // for the log: "AlliedConstructionYard/1"
 	std::string attachBone;         // (R10.10) AttachToBoneInAnotherModule: drawn at that bone of another draw module
+	bool disguise = false;          // (R10.15) InvertStealthOpacity: the disguise draw (what the object is disguised as)
 };
 
 std::map<std::pair<uint32_t, Int>, std::unique_ptr<DrawStates>> s_states;
@@ -377,6 +380,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		const Sage::TokenObject &d = draws[index];
 		// (R10.10) a tech building's flag: at its main model's BoneFlag01
 		ds->attachBone = d.getString("AttachToBoneInAnotherModule");
+		// (R10.15) the Mirage tank's disguise draw: no model of its own, the disguise's (showDisguise)
+		ds->disguise = d.getBool("InvertStealthOpacity");
 		int defaultModel = -1;
 		unsigned unreachable = 0;
 		for (const Sage::TokenObject &st : d.list("ModelConditionState"))
@@ -738,6 +743,9 @@ void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
 {
 	if (!draw)
 		return;
+	// (R10.15, the user's issue 18) frozen, the Iron Curtain, the Chronal Rift: its attribute modifiers' Shader
+	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(draw->getObject()))
+		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
 	const Real opacity = draw->getEffectiveOpacity();
 	options.opacity = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
 	const Vector3 *tint = draw->getObject() ? nullptr : draw->getTintColor();
@@ -958,6 +966,58 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 		r.hiddenDirty = true;
 	}
 	(void)d;
+}
+
+/// (R10.15) the model a template is drawn with: its first draw module's default model (a prop's PropDraw model; a
+/// unit's default model state); per template once
+const RA3Render::Model *defaultModelOf(const ThingTemplate *t)
+{
+	static std::map<const ThingTemplate *, const RA3Render::Model *> known;
+	if (!t)
+		return nullptr;
+	const auto it = known.find(t);
+	if (it != known.end())
+		return it->second;
+	const RA3Render::Model *found = nullptr;
+	const ModuleInfo &info = t->getDrawModuleInfo();
+	for (Int i = 0; i < info.getCount() && !found; ++i)
+	{
+		const RA3ModelDrawModuleData *md = dynamic_cast<const RA3ModelDrawModuleData *>(info.getNthData(i));
+		if (!md)
+			continue;
+		if (md->m_gameObject.isNotEmpty() && md->m_drawModule >= 0)
+			if (const DrawStates *ds = drawStates(idOf(md->m_gameObject), md->m_drawModule))
+				for (const ModelState &m : ds->models)
+					if (m.cond.count == 0 && m.model)
+					{
+						found = m.model;
+						break;
+					}
+		if (!found && md->m_model.isNotEmpty())
+			found = RA3Render::model(idOf(md->m_model));
+	}
+	known[t] = found;
+	return found;
+}
+
+/// (R10.15, the user's issue 25) a disguise draw (InvertStealthOpacity: the Mirage tank's): while its object is
+/// disguised and keeps its own drawable (its own player's and its allies' view: StealthUpdate::changeVisualDisguise),
+/// what it is disguised as (the tree's model), with the object's other draws; else its states' model (none)
+void showDisguise(Runtime &r, const Drawable *draw, const Object *obj)
+{
+	const ModelState *m = currentModelState(r);
+	const RA3Render::Model *want = m ? m->model : nullptr;
+	if (obj && draw && draw->getTemplate() == obj->getTemplate() && obj->testStatus(OBJECT_STATUS_DISGUISED))
+		if (StealthUpdate *st = obj->getStealth())
+			if (st->isDisguised())
+				want = defaultModelOf(st->getDisguisedTemplate());
+	if (want != r.model)
+	{
+		r.model = want;
+		r.hiddenDirty = true;
+		r.particlesDirty = true;
+		r.turretPivot = r.pitchPivot = -1;
+	}
 }
 
 void stopParticles(Runtime &r)
@@ -1192,6 +1252,8 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
 	// (1.1: with the conditions only the drawing uses; the launch bones below are chosen without them)
 	updateStates(r, d, stateConditions(draw->getDrawConditions()));
+	if (r.states->disguise)
+		showDisguise(r, draw, obj);
 	// (1.1) GGC_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit
 	// and building has its model: tools/ra3/scenarios/cc3_all_*.txt)
 	static const bool drawReport = getenv("GGC_RA3_DRAWREPORT") && getenv("GGC_RA3_DRAWREPORT")[0] == '1';
@@ -1736,6 +1798,80 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	};
 	fx.drawClient(ATTRIBUTES, 3, sizeof(GridVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
 	              (unsigned)indices.size(), 2);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
+{
+	const std::vector<RA3UIData::DecalComponent> &parts = RA3AimCursor::components();
+	const float radius = RA3AimCursor::radius();
+	if (parts.empty() || radius <= 0 || !camera || !TheTacticalView || !TheMouse || !TheTerrainLogic || !RA3Render::ready())
+		return;
+	// where the mouse points on the ground
+	const MouseIO *io = TheMouse->getMouseStatus();
+	Coord3D at;
+	if (!io || !TheTacticalView->screenToTerrain(&io->pos, &at))
+		return;
+	const float seconds = GetTickCount() / 1000.0f;
+	RA3Render::View view;
+	viewOf(camera, view);
+	// each part a disc of squares lying on the ground (STEPS x STEPS), its texture over it
+	const int STEPS = 12;
+	static std::vector<GridVertex> vertices;
+	static std::vector<uint16_t> indices;
+	for (const RA3UIData::DecalComponent &p : parts)
+	{
+		const float pulse = p.opacityPulses > 0 ? 0.5f + 0.5f * sinf(seconds * p.opacityPulses * 6.2831853f) : 1.0f;
+		const float opacity = p.opacityMin + (p.opacityMax - p.opacityMin) * pulse;
+		const float grow = p.radiusPulses > 0 ? 0.5f + 0.5f * sinf(seconds * p.radiusPulses * 6.2831853f) : 1.0f;
+		const float r = radius * (p.radiusMin + (p.radiusMax - p.radiusMin) * grow);
+		const float turn = p.rotationPerSecond * seconds * 0.0174532925f;
+		const float c = cosf(turn), s = sinf(turn);
+		vertices.clear();
+		indices.clear();
+		for (int j = 0; j <= STEPS; ++j)
+			for (int i = 0; i <= STEPS; ++i)
+			{
+				GridVertex v;
+				const float u = (float)i / STEPS, w = (float)j / STEPS;
+				const float dx = (u * 2 - 1) * r, dy = (w * 2 - 1) * r;
+				const Real x = at.x + dx * c - dy * s, y = at.y + dx * s + dy * c;
+				Real z = TheTerrainLogic->getGroundHeight(x, y), seaZ = 0;
+				if (TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > z)
+					z = seaZ;
+				v.position[0] = x;
+				v.position[1] = y;
+				v.position[2] = z + 0.6f;
+				v.uv[0] = u;
+				v.uv[1] = 1 - w;
+				for (int k = 0; k < 3; ++k)
+					v.color[k] = powf(p.color[k], 2.2f);
+				v.color[3] = p.color[3] * opacity;
+				vertices.push_back(v);
+			}
+		for (int j = 0; j < STEPS; ++j)
+			for (int i = 0; i < STEPS; ++i)
+			{
+				const uint16_t a = (uint16_t)(j * (STEPS + 1) + i), b = (uint16_t)(a + 1);
+				const uint16_t d = (uint16_t)(a + STEPS + 1), e = (uint16_t)(d + 1);
+				const uint16_t quad[6] = {a, b, e, a, e, d};
+				indices.insert(indices.end(), quad, quad + 6);
+			}
+		RA3Render::EffectDraw fx;
+		if (!fx.begin("Decal", p.additive ? "Add" : "Alpha", view))
+			continue;
+		fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+		fx.setMatrix("WorldViewProjection", view.viewProj, 4);
+		const unsigned long long t = RA3Render::assetTexture(p.texture);
+		fx.texture("BaseSampler", t ? t : RA3Render::solidTexture(0xFFFFFFFF));
+		static const RA3Render::Attribute ATTRIBUTES[] = {
+			{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+			{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+			{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+		};
+		fx.drawClient(ATTRIBUTES, 3, sizeof(GridVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+		              (unsigned)indices.size(), 2);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

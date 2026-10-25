@@ -1,0 +1,30 @@
+# What the powers look like (R10.15, the user's issues 18 and 19): the Cryo Satellite at two Hammer tanks (its
+# TriggerFX: FX_AlliedCryoSatelliteLvl1; the beam; the frozen look: ShaderOverride_ObjectsFrozen) and the Iron
+# Curtain on a Guardian tank (ShaderOverride_ObjectsIronCurtain). Pictures look_cryo1 (just after the power: its
+# TriggerFX), look_cryo2 (the beam), look_cryo3 (frozen), look_iron in VK8_DUMP_DIR; before it, its radius cursor under
+# the mouse (Data/Lua/tests/game/lookaim.lua: look_aim). Windowed:
+# -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: reveal
+0: protocol PlayerTech_Allied_CryoSatellite_Rank1
+0: spawn ic me SovietSuperWeapon near start -300 450 facing 0
+0: spawn h1 enemy SovietAntiVehicleVehicleTech1 near start -470 -30 facing 180
+0: spawn h2 enemy SovietAntiVehicleVehicleTech1 near h1 50 30 facing 180
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -470 250 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: camera h1
+0: lua tests.game.lookaim
+20: spellbook ability RA3_SpecialPowerCryoSatelliteLvl1 near h1 20 15
+24: shot look_cryo1
+70: shot look_cryo2
+200: expect h1 status UNDER_FROZEN
+205: shot look_cryo3
+220: ic charge RA3_SpecialPowerIronCurtain
+222: ic ability RA3_SpecialPowerIronCurtain near g1 0 0
+225: camera g1
+300: expect g1 modified AttributeModifier_IronCurtain
+305: shot look_iron
+330: quit

@@ -154,10 +154,19 @@ struct TextureSwap
 	uint32_t original = 0;                      ///< Texture instance id
 	const Sage::Asset *replacement = nullptr;
 };
+/// (R10.15) Red Alert 3's ShaderOverride (an attribute modifier's Shader: frozen, the Iron Curtain, the Chronal Rift):
+/// each part drawn with the first rule's effect whose IfOriginalShaderIs is the part's (or that names none), with the
+/// part's own textures and constants; Null.fx: the part is not drawn. shaderOverride() reads one once; null: none
+struct ShaderOverride;
+const ShaderOverride *shaderOverride(const Sage::Asset *asset);
+/// its Priority (the highest of an object's wins)
+int shaderOverridePriority(const ShaderOverride *o);
 /// what a model condition state changes in a model: which parts are hidden (by part index; parts
 /// past the end keep their default) and which textures are swapped
 struct DrawOptions
 {
+	/// (R10.15) the effects replaced (not in the shadow pass)
+	const ShaderOverride *shaderOverride = nullptr;
 	const std::vector<uint8_t> *hiddenParts = nullptr;
 	const std::vector<TextureSwap> *textures = nullptr;
 	/// (R7.8) below 1: the whole model see-through: its opaque parts blended over what is behind by

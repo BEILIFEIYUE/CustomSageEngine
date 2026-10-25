@@ -186,6 +186,7 @@ struct AttributeModifierData
 	uint32_t removeWhenDisabled = 0;   ///< DisabledTypeNames bits
 	const Asset *startFX = nullptr;
 	const Asset *endFX = nullptr;
+	const Asset *shader = nullptr;   ///< (R10.15) a ShaderOverride: the object drawn with other effects (frozen...)
 	std::vector<uint32_t> modelConditionsSet, modelConditionsClear, statusToSet;   ///< flag words (empty: none)
 	unsigned stackingLimit = 1;
 	int armorSetType = 0;

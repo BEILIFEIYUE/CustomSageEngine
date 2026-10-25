@@ -87,8 +87,32 @@
 #include <cstring>
 #include <cwchar>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
+
+// (R10.15) the radius cursor (RA3GameAPI.h): set by game.aimCursor
+namespace RA3AimCursor
+{
+namespace
+{
+std::vector<RA3UIData::DecalComponent> s_components;
+float s_radius = 0;
+}
+const std::vector<RA3UIData::DecalComponent> &components()
+{
+	return s_components;
+}
+float radius()
+{
+	return s_radius;
+}
+void set(const std::vector<RA3UIData::DecalComponent> &c, float r)
+{
+	s_components = c;
+	s_radius = r;
+}
+}
 
 // (R10.12) the placement grid (RA3GameAPI.h): set by game.grid
 namespace RA3PlacementGrid
@@ -2390,6 +2414,32 @@ void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Pl
 	++RA3PlacementGrid::s_version;
 }
 
+/// (R10.15) game.aimCursor(power) -> whether it has one: its radius cursor under the mouse (RA3AimCursor); game.aimCursor():
+/// none
+int gAimCursor(lua_State *L)
+{
+	std::vector<RA3UIData::DecalComponent> c;
+	float radius = 0;
+	if (!lua_isnoneornil(L, 1))
+	{
+		const char *power = luaL_checkstring(L, 1);
+		const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(power) : nullptr;
+		if (!sp && TheSpecialPowerStore)
+			sp = TheSpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
+		radius = sp ? sp->getRadiusCursorRadius() : 0.0f;
+		const bool has = RA3UIData::powerRadiusCursor(power, c);
+		static std::set<std::string> told;
+		if (told.insert(power).second)
+			fprintf(stderr, "[ra3ui] radius cursor of %s: %s, radius %.0f, %u parts\n", power, sp ? "a power" : "no such power",
+			        radius, (unsigned)c.size());
+		if (radius <= 0 || !has)
+			c.clear();
+	}
+	RA3AimCursor::set(c, c.empty() ? 0.0f : radius);
+	lua_pushboolean(L, !c.empty());
+	return 1;
+}
+
 int gGrid(lua_State *L)
 {
 	if (lua_isnoneornil(L, 1))
@@ -2934,6 +2984,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"ghost", gGhost},
 	{"snap", gSnap},
 	{"grid", gGrid},
+	{"aimCursor", gAimCursor},
 	{"lookAt", gLookAt},
 	{"radarToWorld", gRadarToWorld},
 	{"timers", gTimers},

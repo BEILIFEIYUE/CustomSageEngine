@@ -45,6 +45,8 @@
 #include <string>
 #include <vector>
 
+namespace Sage { struct Asset; }
+
 namespace RA3UIData
 {
 
@@ -61,6 +63,22 @@ struct Button
 /// the template's own name; targets: how many places the player picks for it (0: none, it goes off at once). False
 /// if it has no button.
 bool powerButton(const char *power, Button &out, int *targets = nullptr);
+
+/// (R10.15, the user's issue 19) one part of a radius cursor (Red Alert 3's RadiusDecalComponent): a texture laid on the
+/// ground around the place aimed at, added or blended, its opacity pulsing between two values (OpacityMin/Max, so many
+/// times a second), turning, its size pulsing (MinRadius/MaxRadius: of the power's RadiusCursorRadius), tinted
+struct DecalComponent
+{
+	const Sage::Asset *texture = nullptr;
+	bool additive = false;			///< ADDITIVE_DECAL(_DYNAMIC); else blended by its alpha
+	float opacityMin = 1, opacityMax = 1, opacityPulses = 0;
+	float rotationPerSecond = 0;	///< degrees
+	float radiusMin = 1, radiusMax = 1, radiusPulses = 0;
+	float color[4] = {1, 1, 1, 1};
+};
+/// a player power's radius cursor (its PlayerPowerButtonTemplate's targeted data's RadiusCursor, RadiusCursors.xml): the
+/// decal drawn on the ground under the mouse while the power is aimed; false if it has none
+bool powerRadiusCursor(const char *power, std::vector<DecalComponent> &out);
 
 /// a protocol's button in the store (playerTech: "PlayerTech_Allied_SatelliteSweep"); false if it has none
 bool protocolButton(const char *playerTech, Button &out);

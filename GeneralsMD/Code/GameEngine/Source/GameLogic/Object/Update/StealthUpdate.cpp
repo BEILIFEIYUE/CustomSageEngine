@@ -1025,6 +1025,22 @@ void StealthUpdate::changeVisualDisguise()
 
 		ModelConditionFlags flags = draw->getModelConditionFlags();
 
+		// OpenCNC (Red Alert 3, R10.15; the user's issue 25): disguised as a prop (the Mirage tank as a tree: a
+		// GameObject of no KindOf, PrimageDisguise_Tree01; the spy's and the Sudden transport's are units), it keeps
+		// its own drawable for its own player and its allies (and the observers): its disguise draw (RA3ModelDraw,
+		// InvertStealthOpacity) shows the tree with it, as in Red Alert 3; the others see the tree only. What reaches
+		// the logic (its physics reset) is done either way
+		const Player *viewer = ThePlayerList->getLocalPlayer();
+		const Bool keepOwn = TheGlobalData->m_ra3Only && !m_disguiseAsTemplate->isKindOf( KINDOF_SELECTABLE ) && viewer &&
+			!( self->getControllingPlayer()->getRelationship( viewer->getDefaultTeam() ) != ALLIES && viewer->isPlayerActive() );
+		if( keepOwn )
+		{
+			if( self->getPhysics() )
+				self->getPhysics()->resetDynamicPhysics();
+		}
+		else
+		{
+
 		//Get rid of the old instance!
 		TheGameClient->destroyDrawable( draw );
 
@@ -1060,6 +1076,7 @@ void StealthUpdate::changeVisualDisguise()
 					draw->setIndicatorColor( self->getIndicatorColor() );
 			}
 		}
+		}
 
 		//Play a disguise sound!
 		AudioEventRTS sound = *self->getTemplate()->getPerUnitSound( "DisguiseStarted" );
@@ -1080,10 +1097,20 @@ void StealthUpdate::changeVisualDisguise()
 		m_disguiseAsPlayerIndex = -1;
 		ModelConditionFlags flags = draw->getModelConditionFlags();
 
+		const ThingTemplate *tTemplate = self->getTemplate();
+
+		// (R10.15) its own drawable kept (above): the same again; only what reaches the logic
+		if( TheGlobalData->m_ra3Only && draw->getTemplate() == tTemplate )
+		{
+			if( self->getPhysics() )
+				self->getPhysics()->resetDynamicPhysics();
+			self->forceRefreshSubObjectUpgradeStatus();
+		}
+		else
+		{
+
 		//Get rid of the old instance!
 		TheGameClient->destroyDrawable( draw );
-
-		const ThingTemplate *tTemplate = self->getTemplate();
 
 		// TheSuperHackers @fix helmutbuhler 13/04/2025 Fixes missing pointer assignment for the new drawable.
 		// This originally caused no runtime crash because the new drawable is allocated at the same address as the previously deleted drawable via the MemoryPoolBlob.
@@ -1112,6 +1139,7 @@ void StealthUpdate::changeVisualDisguise()
 			//stored in W3DDrawModule. When we revert back to the original bomb truck, we call this function to
 			//recalculate those upgraded subobjects.
 			self->forceRefreshSubObjectUpgradeStatus();
+		}
 		}
 
 		Bool successfulReveal = false;

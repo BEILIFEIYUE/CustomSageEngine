@@ -1,6 +1,7 @@
 -- hud/aim.lua -- OpenCNC (R7.6): aiming something of the interface's at the ground (a power, a unit's ability, an
 -- attack move): the next left click on the ground (outside the interface) gives the place to the aim's function; the
 -- right button or Esc gives it up. One aim at a time; placing a building (hud/commandbar.lua) ends it too (ui.capture).
+-- (R10.15) A player power's radius cursor lies on the ground under the mouse meanwhile (game.aimCursor).
 --
 -- aim.start(what, fn(x, y, picked))   what: a name for it (aim.what()); fn gets the map's x, y and game.pick's table
 -- aim.cancel()   aim.what() -> what is aimed, or nil   aim.key(name, down) -> whether it took the key (Esc)
@@ -12,8 +13,16 @@ local aim = {}
 
 local current = nil
 
+-- (R10.15) a player power's radius cursor under the mouse while it is aimed (game.aimCursor; none for the rest)
+local function cursor(what)
+  if game and game.aimCursor then
+    game.aimCursor(what)
+  end
+end
+
 local function lost()
   current = nil
+  cursor(nil)
 end
 
 local function input(event, x, y)
@@ -41,12 +50,14 @@ function aim.start(what, fn)
   aim.cancel()
   current = { what = what, fn = fn }
   ui.capture(input, lost)
+  cursor(what)
 end
 
 function aim.cancel()
   if current then
     current = nil
     ui.capture(nil)
+    cursor(nil)
   end
 end
 

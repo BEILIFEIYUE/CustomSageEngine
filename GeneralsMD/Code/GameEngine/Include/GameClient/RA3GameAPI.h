@@ -68,6 +68,9 @@
 //                        Red Alert 3's placement grid shown on the ground around the building there (as snapped):
 //                        how many cells, how many under it, how many of those around it and of those under it may not
 //                        be built on; game.grid() (and game.ghost()) take it away
+//   game.aimCursor(power) -> whether it has one   (R10.15) a player power's radius cursor on the ground under the
+//                        mouse while it is aimed (RA3AimCursor: its PlayerPowerButtonTemplate's RadiusCursor, the power's
+//                        RadiusCursorRadius); game.aimCursor() takes it away
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)
 //   game.radarToWorld(wx, wy, x0, y0, x1, y1) -> x, y   the place under a window point of the radar drawn in that
 //                        rectangle of the window (nil: outside the map's picture)   (R7.6)
@@ -166,6 +169,8 @@
 
 #pragma once
 
+#include "GameClient/RA3UIData.h"
+
 #include <vector>
 
 struct lua_State;
@@ -182,6 +187,15 @@ void open(lua_State *L);
 /// not (SecondarySettings). The cells are squares of CELL units along the grid's axes, the map's turned by ANGLE (as the
 /// buildings stand: PlacementViewAngle 315, 225, -45 degrees; the original's grid runs along their sides); a building's
 /// footprint covers whole cells (game.snap). Set by game.grid (the interface only: nothing of the game's logic).
+/// (R10.15, the user's issue 19) the radius cursor of what is aimed now (a player power's: RA3UIData::powerRadiusCursor),
+/// drawn on the ground under the mouse (RA3ModelDraw::renderRadiusCursor); set by game.aimCursor(power), none again by
+/// game.aimCursor()
+namespace RA3AimCursor
+{
+const std::vector<RA3UIData::DecalComponent> &components();
+float radius();     ///< the power's RadiusCursorRadius
+}
+
 namespace RA3PlacementGrid
 {
 const float CELL = 30.0f;

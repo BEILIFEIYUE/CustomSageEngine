@@ -1,0 +1,19 @@
+# What a frozen unit looks like (R10.15, the user's issue 18): a Cryocopter freezes an enemy Guardian tank next to
+# another one; once it is frozen (AttributeModifer_CryoBeam_10: UNDER_FROZEN, its Shader ShaderOverride_ObjectsFrozen:
+# ObjectsAllied.fx drawn as ObjectsFactionFrozen.fx) the picture look_frozen in VK8_DUMP_DIR. Windowed:
+# -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+0: anchor at 1520 1980
+0: spawn cc me AlliedSupportAircraft near start -560 -30 facing 0
+0: spawn g1 enemy AlliedAntiVehicleVehicleTech1 near cc 140 0 facing 180
+0: spawn g2 enemy AlliedAntiVehicleVehicleTech1 near g1 70 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: g1 stop
+6: g2 stop
+10: cc attack g1
+10: camera g1
+400: expect g1 status UNDER_FROZEN
+400: expect g2 nostatus UNDER_FROZEN
+410: shot look_frozen
+430: quit

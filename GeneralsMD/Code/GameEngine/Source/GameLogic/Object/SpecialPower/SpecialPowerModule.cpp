@@ -34,6 +34,10 @@
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageAssetStream.h"
+#include "Common/SageGame.h"
+#include "Common/SageTokenized.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Science.h"
@@ -55,8 +59,12 @@
 #include "GameLogic/ScriptEngine.h"
 
 #include "GameClient/Eva.h"
+#include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ControlBar.h"
+
+#include <map>
+#include <string>
 
 
 
@@ -538,9 +546,61 @@ Bool SpecialPowerModule::ra3CanAfford() const
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, R10.15; the user's issue 19): a power's TriggerFX (Red Alert 3's special power modules': the Cryo
+/// Satellite's frost and snow where it comes down), from the game's data: the module of that power in the object's
+/// GameObject (for the player's powers, its spell book's); per object kind and power once. For the eye only
+static UnsignedInt ra3TriggerFX(const Object *obj, const SpecialPowerTemplate *sp)
+{
+	if (!obj || !sp || !TheSageAssetManager)
+		return 0;
+	static std::map<std::pair<const ThingTemplate *, const SpecialPowerTemplate *>, UnsignedInt> known;
+	const auto key = std::make_pair(obj->getTemplate(), sp);
+	const auto it = known.find(key);
+	if (it != known.end())
+		return it->second;
+	UnsignedInt fx = 0;
+	// the power's instance id: its name as the game's (the engine's has the definitions' prefix), lower case
+	std::string name = sp->getName().str();
+	const std::string prefix = Sage::definitionPrefix();
+	if (name.size() > prefix.size() && _strnicmp(name.c_str(), prefix.c_str(), prefix.size()) == 0)
+		name = name.substr(prefix.size());
+	const uint32_t spId = Sage::instanceHash(name.c_str());
+	// a reference field's instance id (a module's fields are a Tokenized table: a strong reference is an index into the
+	// GameObject's references, a weak one the hash)
+	auto refId = [](const Sage::TokenObject &m, const char *field, const char *type) -> uint32_t
+	{
+		const uint32_t off = m.offset(field);
+		if (!off || !m.asset())
+			return 0;
+		const uint32_t v = m.u32At(off);
+		const Sage::Asset &a = *m.asset();
+		if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == Sage::hash(type))
+			return a.refs[v - 1].instanceId;
+		return v;
+	};
+	const Sage::Asset *go = TheSageAssetManager->find("GameObject", Sage::dataObjectName(obj->getTemplate()->getName().str()).c_str());
+	if (go && go->data)
+		for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+			if (refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate") == spId)
+			{
+				fx = refId(m, "TriggerFX", "FXList");
+				if (fx)
+					break;
+			}
+	known[key] = fx;
+	fprintf(stderr, "[ra3power] %s's %s: TriggerFX %s (%08x)\n", obj->getTemplate()->getName().str(), sp->getName().str(),
+	        !go ? "(no GameObject)" : fx ? "found" : "none", fx);
+	return fx;
+}
+
 void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 {
 	aboutToDoSpecialPower( location );	// do BEFORE recharge
+
+	// OpenCNC (Red Alert 3, R10.15): its TriggerFX where it goes off
+	if (TheGlobalData->m_ra3Only && TheRA3FXListPlayer)
+		if (const UnsignedInt fx = ra3TriggerFX(getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate))
+			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), nullptr, getObject());
 
 	// OpenCNC (Red Alert 3, R5.9): what it costs (the spy's bribe)
 	const Int money = getSpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();
