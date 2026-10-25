@@ -55,11 +55,19 @@
 //                        height, R7.8: the sea's where it is over the ground)
 //   game.template(name) -> { name, displayName, cost, buildTime (seconds), queue (MAIN_STRUCTURE, OTHER_STRUCTURE,
 //                            INFANTRY, VEHICLE, AIRCRAFT, WATERCRAFT), image, portrait, structure, infantry, vehicle,
-//                            aircraft, ship }   (R7.6; cost and time: the local player's)
+//                            aircraft, ship, placementAngle (R10.12: degrees, how it stands when it is put down:
+//                            PlacementViewAngle) }   (R7.6; cost and time: the local player's)
 //   game.canPlace(yard, name, x, y [, angle]) -> true, or false and why  (R7.6: would place put it down there)
 //   game.ground(x, y) -> z, waterZ   the ground's height there, the sea's when there is water over it (else nil) (R7.8)
 //   game.ghost(name, x, y [, angle [, placeable]]) -> true, or false and why   what is being placed, drawn there
 //                        see-through (red when not placeable); game.ghost() takes it away   (R7.8; not the game's)
+//   game.snap(name, x, y [, angle]) -> x, y   (R10.12) where a building put down there goes: on Red Alert 3's grid,
+//                        its footprint over whole cells (RA3PlacementGrid; turned as it stands, PlacementViewAngle:
+//                        game.template(name).placementAngle)
+//   game.grid(yard, name, x, y [, angle [, placeable]]) -> { cells, footprint, blocked, footprintBlocked }   (R10.12)
+//                        Red Alert 3's placement grid shown on the ground around the building there (as snapped):
+//                        how many cells, how many under it, how many of those around it and of those under it may not
+//                        be built on; game.grid() (and game.ghost()) take it away
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)
 //   game.radarToWorld(wx, wy, x0, y0, x1, y1) -> x, y   the place under a window point of the radar drawn in that
 //                        rectangle of the window (nil: outside the map's picture)   (R7.6)
@@ -153,10 +161,35 @@
 
 #pragma once
 
+#include <vector>
+
 struct lua_State;
 
 namespace RA3GameAPI
 {
 /// registers the global table `game` in the state
 void open(lua_State *L);
+}
+
+/// (R10.12) Red Alert 3's placement grid (its UIDecalGrid): while a building is being placed, the cells of the ground
+/// around it, each drawn with the texture DecalBuildableSegment (RA3ModelDraw::renderPlacementGrid): under it green
+/// where it may be put down, red where not (PrimarySettings), around it grey where the player may build, dark red where
+/// not (SecondarySettings). The cells are squares of CELL units along the grid's axes, the map's turned by ANGLE (as the
+/// buildings stand: PlacementViewAngle 315, 225, -45 degrees; the original's grid runs along their sides); a building's
+/// footprint covers whole cells (game.snap). Set by game.grid (the interface only: nothing of the game's logic).
+namespace RA3PlacementGrid
+{
+const float CELL = 30.0f;
+const float ANGLE = 0.785398163f;   ///< 45 degrees
+enum Kind { NEAR_FREE = 0, NEAR_BLOCKED = 1, FOOT_FREE = 2, FOOT_BLOCKED = 3 };
+struct Cell
+{
+	float u, v;              ///< its corner nearest the origin, along the grid's axes (multiples of CELL): in the map
+	                         ///< x = u cos ANGLE - v sin ANGLE, y = u sin ANGLE + v cos ANGLE
+	unsigned char kind;      ///< Kind
+};
+/// the cells shown now (none: no grid)
+const std::vector<Cell> &cells();
+/// changes whenever the cells are set again
+unsigned version();
 }

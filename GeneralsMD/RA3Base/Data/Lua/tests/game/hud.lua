@@ -141,7 +141,10 @@ local function findSpot(what)
     for a = 0, 345, 15 do
       local x = o.x + r * math.cos(math.rad(a))
       local y = o.y + r * math.sin(math.rad(a))
-      if game.canPlace(cy, what, x, y, 0) then
+      -- (R10.12: where the bar puts it, on the grid, turned as it stands)
+      local angle = game.template(what).placementAngle
+      x, y = game.snap(what, x, y, angle)
+      if game.canPlace(cy, what, x, y, angle) then
         return x, y
       end
     end
@@ -465,10 +468,16 @@ local steps = {
         if aim.what() or not ux then
           return false
         end
-        -- open ground (a right click on a building of ours would not be a move)
+        -- open ground (a right click on a building of ours would not be a move; R10.12: nothing near it, the buildings
+        -- standing turned, their footprints reach past what is drawn of them)
         for _, d in ipairs({ { 120, 40 }, { -120, 40 }, { 0, 120 }, { 160, -40 }, { -160, -40 }, { 0, -140 } }) do
           local at = game.pick(ux + d[1], uy + d[2])
-          if at.x and not at.object then
+          local clear = true
+          for _, id in ipairs(at.x and game.objects { x = at.x, y = at.y, radius = 90 } or {}) do
+            local near = game.object(id)
+            clear = clear and not (near and near.structure)
+          end
+          if at.x and not at.object and clear then
             memo.moveTo = { x = at.x, y = at.y }
             ui.input.gameClick(ux + d[1], uy + d[2], true)
             return false
@@ -477,6 +486,7 @@ local steps = {
         return false
       end
       local o = game.object(memo.pks[1])
+      memo.log = string.format("at %.0f,%.0f, wanted %.0f,%.0f", o.x, o.y, memo.moveTo.x, memo.moveTo.y)
       return math.abs(o.x - memo.moveTo.x) < 60 and math.abs(o.y - memo.moveTo.y) < 60
     end, 600 },
   { "click: attack move, then the ground; they go", function()

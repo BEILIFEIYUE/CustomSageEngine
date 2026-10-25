@@ -56,8 +56,11 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/RA3Lan.h"
 #include "GameClient/View.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
@@ -85,6 +88,24 @@
 #include <map>
 #include <string>
 #include <vector>
+
+// (R10.12) the placement grid (RA3GameAPI.h): set by game.grid
+namespace RA3PlacementGrid
+{
+namespace
+{
+std::vector<Cell> s_cells;
+unsigned s_version = 0;
+}
+const std::vector<Cell> &cells()
+{
+	return s_cells;
+}
+unsigned version()
+{
+	return s_version;
+}
+}
 
 namespace
 {
@@ -619,6 +640,7 @@ int gTemplate(lua_State *L)
 	setBool(L, "vehicle", t->isKindOf(KINDOF_VEHICLE) != FALSE);
 	setBool(L, "aircraft", t->isKindOf(KINDOF_AIRCRAFT) != FALSE);
 	setBool(L, "ship", t->isKindOf(KINDOF_BOAT) != FALSE);
+	setNumber(L, "placementAngle", t->getPlacementViewAngle() * DEGREES);	// (R10.12)
 	return 1;
 }
 
@@ -2033,6 +2055,8 @@ Drawable *ghost()
 	return d && d == gGhostDrawable && !d->getObject() && d->getTemplate() == gGhostOf ? d : nullptr;
 }
 
+void dropGrid();
+
 void dropGhost()
 {
 	if (Drawable *d = ghost())
@@ -2040,6 +2064,7 @@ void dropGhost()
 	gGhostId = INVALID_DRAWABLE_ID;
 	gGhostDrawable = nullptr;
 	gGhostOf = nullptr;
+	dropGrid();
 }
 
 int gGhost(lua_State *L)
@@ -2076,6 +2101,265 @@ int gGhost(lua_State *L)
 	d->setOrientation(static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES));
 	d->colorTint(lua_isnoneornil(L, 5) || lua_toboolean(L, 5) ? nullptr : &GHOST_REFUSED);
 	lua_pushboolean(L, 1);
+	return 1;
+}
+
+// --- (R10.12) Red Alert 3's placement grid (RA3PlacementGrid, RA3GameAPI.h) -------------------------------------------
+
+const Real GRID = RA3PlacementGrid::CELL;
+const Real QUARTER_TURN = static_cast<Real>(3.14159265358979323846 / 2);
+const Real GRID_COS = cosf(RA3PlacementGrid::ANGLE), GRID_SIN = sinf(RA3PlacementGrid::ANGLE);
+
+/// a place of the map along the grid's axes (u, v), and back
+void toGrid(Real x, Real y, Real &u, Real &v)
+{
+	u = x * GRID_COS + y * GRID_SIN;
+	v = -x * GRID_SIN + y * GRID_COS;
+}
+void fromGrid(Real u, Real v, Real &x, Real &y)
+{
+	x = u * GRID_COS - v * GRID_SIN;
+	y = u * GRID_SIN + v * GRID_COS;
+}
+
+/// a coordinate on the grid for a side of a footprint half this long: on a line of the grid when the side is an even
+/// number of cells long (rounded), in the middle of a cell when it is an odd one
+Real snapAxis(Real v, Real half)
+{
+	const Int cells = std::max(1, static_cast<Int>(floorf(2 * half / GRID + 0.5f)));
+	return cells % 2 == 0 ? floorf(v / GRID + 0.5f) * GRID : (floorf(v / GRID) + 0.5f) * GRID;
+}
+
+/// where a building put down at (x, y) goes: its footprint over whole cells; turned other than by quarters against the
+/// grid (its footprint then does not lie along it), its middle in the middle of a cell. GGC_RA3_GRIDSNAP=0: where it is
+void snapToGrid(const ThingTemplate *t, Real angle, Real &x, Real &y)
+{
+	static const bool snap = !getenv("GGC_RA3_GRIDSNAP") || getenv("GGC_RA3_GRIDSNAP")[0] != '0';
+	if (!snap)
+		return;
+	const GeometryInfo &g = t->getTemplateGeometryInfo();
+	Real hu = g.getMajorRadius();
+	Real hv = g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius();
+	const Real quarters = (angle - RA3PlacementGrid::ANGLE) / QUARTER_TURN;
+	const Real nearest = floorf(quarters + 0.5f);
+	if (fabsf(quarters - nearest) > 0.01f)
+		hu = hv = 0;
+	else if (static_cast<Int>(nearest) & 1)
+		std::swap(hu, hv);	// (a quarter turn: its sides the other way)
+	Real u, v;
+	toGrid(x, y, u, v);
+	fromGrid(snapAxis(u, hu), snapAxis(v, hv), x, y);
+}
+
+int gSnap(lua_State *L)
+{
+	const ThingTemplate *t = templateArg(L, 1);
+	if (!t)
+		return fail(L, "no such building");
+	Real x = static_cast<Real>(luaL_checknumber(L, 2)), y = static_cast<Real>(luaL_checknumber(L, 3));
+	snapToGrid(t, static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES), x, y);
+	lua_pushnumber(L, x);
+	lua_pushnumber(L, y);
+	return 2;
+}
+
+/// whether the ground at a point takes a building that may stand where BuildOn says, as BuildAssistant's samples of a
+/// footprint (Red Alert 3 mode): land (not cliffs, not impassable), the sea over the ground, deep water; not the edge
+bool groundTakes(Real x, Real y, UnsignedInt buildOn, const Region3D &extent)
+{
+	const Real edge = TheGlobalData->m_MinDistFromEdgeOfMapForBuild;
+	if (x < extent.lo.x + edge || x > extent.hi.x - edge || y < extent.lo.y + edge || y > extent.hi.y - edge)
+		return false;
+	PathfindCell *cell = TheAI->pathfinder()->getCell(LAYER_GROUND, REAL_TO_INT_FLOOR(x / PATHFIND_CELL_SIZE_F),
+	                                                  REAL_TO_INT_FLOOR(y / PATHFIND_CELL_SIZE_F));
+	if (!cell)
+		return false;
+	const PathfindCell::CellType type = cell->getType();
+	Real waterZ = 0;
+	if (TheTerrainLogic->isUnderwater(x, y, &waterZ) && waterZ > TheTerrainLogic->getGroundHeight(x, y))
+		return (buildOn & (type == PathfindCell::CELL_WATER ? RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER
+		                                                    : RA3BuildabilityModuleData::BUILD_ON_WATER)) != 0;
+	return (buildOn & RA3BuildabilityModuleData::BUILD_ON_LAND) && type != PathfindCell::CELL_WATER &&
+	       type != PathfindCell::CELL_CLIFF && type != PathfindCell::CELL_IMPASSABLE;
+}
+
+/// what is in the way of building near a place, as BuildAssistant::isLocationClearOfObjects has it: what does not move
+/// or cannot (but what building clears away: shrubs, the dead, mines, inert things), the enemy's (not the stealthed
+/// that are not seen); on the ground
+void blockersNear(const Coord3D &center, Real radius, const Player *player, std::vector<const Object *> &out)
+{
+	out.clear();
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&center, radius, FROM_BOUNDINGSPHERE_2D);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		// (in the air: not in the way; its height over the ground or the sea worked out here, not the object's cached one)
+		const Coord3D *p = o->getPosition();
+		if (o->isEffectivelyDead() || o->isKindOf(KINDOF_SHRUBBERY) || o->isKindOf(KINDOF_CLEARED_BY_BUILD) ||
+		    o->isKindOf(KINDOF_MINE) || o->isKindOf(KINDOF_INERT) || p->z - surface(p->x, p->y) > 10.0f)
+			continue;
+		const Relationship rel = player ? player->getRelationship(o->getTeam()) : NEUTRAL;
+		if (rel != ALLIES && o->testStatus(OBJECT_STATUS_STEALTHED) && !o->testStatus(OBJECT_STATUS_DETECTED) &&
+		    !o->testStatus(OBJECT_STATUS_DISGUISED))
+			continue;
+		if (o->isKindOf(KINDOF_IMMOBILE) || o->isDisabled() || rel == ENEMIES)
+			out.push_back(o);
+	}
+}
+
+/// whether a cell (its corner u0, v0 along the grid) may be built on: the ground under it all, nothing in the way
+bool cellFree(Real u0, Real v0, UnsignedInt buildOn, const Region3D &extent, const std::vector<const Object *> &blockers)
+{
+	for (int i = 0; i < 3; ++i)
+		for (int j = 0; j < 3; ++j)
+		{
+			Real x, y;
+			fromGrid(u0 + GRID * (2 * i + 1) / 6, v0 + GRID * (2 * j + 1) / 6, x, y);
+			if (!groundTakes(x, y, buildOn, extent))
+				return false;
+		}
+	static const GeometryInfo cellGeometry(GEOMETRY_BOX, FALSE, 1.0f, GRID / 2 - 1, GRID / 2 - 1);
+	Coord3D c;
+	fromGrid(u0 + GRID / 2, v0 + GRID / 2, c.x, c.y);
+	for (const Object *o : blockers)
+	{
+		c.z = o->getPosition()->z;
+		if (ThePartitionManager->geomCollidesWithGeom(&c, cellGeometry, RA3PlacementGrid::ANGLE, o->getPosition(),
+		                                              o->getGeometryInfo(), o->getOrientation()))
+			return false;
+	}
+	return true;
+}
+
+struct GridKey
+{
+	const ThingTemplate *what = nullptr;
+	ObjectID yard = INVALID_ID;
+	Real x = 0, y = 0, angle = 0;
+	bool ok = false;
+	UnsignedInt frame = 0;
+};
+GridKey gGridKey;
+Int gGridCounts[4] = {0, 0, 0, 0};	// cells, footprint, blocked, footprint blocked
+
+void dropGrid()
+{
+	if (!RA3PlacementGrid::s_cells.empty())
+	{
+		RA3PlacementGrid::s_cells.clear();
+		++RA3PlacementGrid::s_version;
+	}
+	gGridKey = GridKey();
+	for (Int &n : gGridCounts)
+		n = 0;
+}
+
+/// the cells around a building there: those whose middles are under its footprint, or no further from it than
+/// GGC_RA3_GRID_MARGIN cells (5: as the original's, a power plant's grid twelve cells across)
+void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Player *player)
+{
+	static const Real margin = (getenv("GGC_RA3_GRID_MARGIN") ? static_cast<Real>(atof(getenv("GGC_RA3_GRID_MARGIN"))) : 5.0f) * GRID;
+	const GeometryInfo &g = t->getTemplateGeometryInfo();
+	const bool box = g.getGeomType() == GEOMETRY_BOX;
+	const Real hx = g.getMajorRadius(), hy = box ? g.getMinorRadius() : g.getMajorRadius();
+	const Real reach = sqrtf(hx * hx + hy * hy) + margin + GRID;
+	const UnsignedInt buildOn = RA3Buildability::buildOnOf(t);
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	static std::vector<const Object *> blockers;
+	blockersNear(at, reach + GRID, player, blockers);
+	const Real c = cosf(-angle), s = sinf(-angle);
+	std::vector<RA3PlacementGrid::Cell> &cells = RA3PlacementGrid::s_cells;
+	cells.clear();
+	for (Int &n : gGridCounts)
+		n = 0;
+	Real au, av;
+	toGrid(at.x, at.y, au, av);
+	const Int i0 = static_cast<Int>(floorf((au - reach) / GRID)), i1 = static_cast<Int>(floorf((au + reach) / GRID));
+	const Int j0 = static_cast<Int>(floorf((av - reach) / GRID)), j1 = static_cast<Int>(floorf((av + reach) / GRID));
+	for (Int j = j0; j <= j1; ++j)
+		for (Int i = i0; i <= i1; ++i)
+		{
+			const Real u0 = i * GRID, v0 = j * GRID;
+			// the middle of the cell in the building's own frame (its major radius along x)
+			Real mx, my;
+			fromGrid(u0 + GRID / 2, v0 + GRID / 2, mx, my);
+			const Real dx = mx - at.x, dy = my - at.y;
+			const Real lx = dx * c - dy * s, ly = dx * s + dy * c;
+			bool under;
+			Real away;
+			if (box)
+			{
+				under = fabsf(lx) <= hx + 0.01f && fabsf(ly) <= hy + 0.01f;
+				const Real ox = std::max(fabsf(lx) - hx, 0.0f), oy = std::max(fabsf(ly) - hy, 0.0f);
+				away = sqrtf(ox * ox + oy * oy);
+			}
+			else
+			{
+				const Real r = sqrtf(lx * lx + ly * ly);
+				under = r <= hx + 0.01f;
+				away = std::max(r - hx, 0.0f);
+			}
+			if (!under && away > margin)
+				continue;
+			bool free = cellFree(u0, v0, buildOn, extent, blockers);
+			if (free && !under)
+				free = RA3Buildability::canPlace(t, ground(mx, my), player) == TRUE;	// (where the player may build)
+			RA3PlacementGrid::Cell cell;
+			cell.u = u0;
+			cell.v = v0;
+			cell.kind = static_cast<unsigned char>(under ? (ok ? RA3PlacementGrid::FOOT_FREE : RA3PlacementGrid::FOOT_BLOCKED)
+			                                             : (free ? RA3PlacementGrid::NEAR_FREE : RA3PlacementGrid::NEAR_BLOCKED));
+			cells.push_back(cell);
+			++gGridCounts[0];
+			if (under)
+				++gGridCounts[1];
+			if (!free)
+				++gGridCounts[under ? 3 : 2];
+		}
+	++RA3PlacementGrid::s_version;
+}
+
+int gGrid(lua_State *L)
+{
+	if (lua_isnoneornil(L, 1))
+	{
+		dropGrid();
+		return 0;
+	}
+	Object *yard = objectArg(L, 1);
+	const RA3ConstructionQueue *cq = yard ? RA3ConstructionQueue::of(yard) : nullptr;
+	if (!cq)
+		return fail(L, yard ? "not a construction yard" : "no such object");
+	const ThingTemplate *t = templateArg(L, 2);
+	if (!t)
+		return fail(L, "no such building");
+	Player *player = yard->getControllingPlayer();
+	if (!player || !TheTerrainLogic || !ThePartitionManager || !TheAI || !TheAI->pathfinder() || !TheGameLogic)
+		return fail(L, "not in a game");
+	const Coord3D at = ground(luaL_checknumber(L, 3), luaL_checknumber(L, 4));
+	const Real angle = static_cast<Real>(luaL_optnumber(L, 5, 0) / DEGREES);
+	const bool ok = lua_isnoneornil(L, 6) ? cq->whyNotHere(t, at, angle) == nullptr : lua_toboolean(L, 6) != 0;
+	// (the same building at the same place, less than a quarter of a second since: the cells as they were)
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	const GridKey &k = gGridKey;
+	if (!(k.what == t && k.yard == yard->getID() && k.x == at.x && k.y == at.y && k.angle == angle && k.ok == ok &&
+	      frame >= k.frame && frame - k.frame < LOGICFRAMES_PER_SECOND / 4))
+	{
+		makeGrid(t, at, angle, ok, player);
+		gGridKey.what = t;
+		gGridKey.yard = yard->getID();
+		gGridKey.x = at.x;
+		gGridKey.y = at.y;
+		gGridKey.angle = angle;
+		gGridKey.ok = ok;
+		gGridKey.frame = frame;
+	}
+	lua_newtable(L);
+	setNumber(L, "cells", gGridCounts[0]);
+	setNumber(L, "footprint", gGridCounts[1]);
+	setNumber(L, "blocked", gGridCounts[2]);
+	setNumber(L, "footprintBlocked", gGridCounts[3]);
 	return 1;
 }
 
@@ -2578,6 +2862,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"canPlace", gCanPlace},
 	{"ground", gGround},
 	{"ghost", gGhost},
+	{"snap", gSnap},
+	{"grid", gGrid},
 	{"lookAt", gLookAt},
 	{"radarToWorld", gRadarToWorld},
 	{"timers", gTimers},

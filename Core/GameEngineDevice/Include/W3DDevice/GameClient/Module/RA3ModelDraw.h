@@ -125,6 +125,10 @@ public:
 	/// Alert 3's resolve curve always) on this frame's scene (RA3Render::setSceneGrade); from W3DView::draw with the
 	/// outlines
 	static void applyPostEffects();
+	/// (R10.12) Red Alert 3 mode: the placement grid (GameClient/RA3GameAPI.h RA3PlacementGrid) on the ground and the sea,
+	/// with Red Alert 3's Decal effect (technique Alpha) and texture DecalBuildableSegment in UIDecalGrid's colours; from
+	/// the scene's flush after the water, before the blended parts (the building being placed is drawn over it)
+	static void renderPlacementGrid(CameraClass *camera);
 	/// the models in view this frame that cast shadows, into the shadow map: `view` is an
 	/// RA3Render::View from the sun (RA3Shadows, before the terrain and the models are drawn)
 	static void renderShadowCasters(const void *view);

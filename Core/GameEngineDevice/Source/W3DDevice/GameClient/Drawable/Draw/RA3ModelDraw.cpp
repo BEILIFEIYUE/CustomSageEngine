@@ -40,10 +40,12 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/RA3GameAPI.h"
 #include "GameClient/View.h"
 #include "GameClient/FXList.h"
 #include "Common/INI.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
@@ -54,8 +56,10 @@
 #include "WW3D2/ww3d.h"
 #include "WWMath/matrix4.h"
 #include "WWMath/sphere.h"
+#include "gfxprogram.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -1630,6 +1634,107 @@ void RA3ModelDraw::renderOutlines(CameraClass *camera)
 		marked |= o.mark;
 	}
 	RA3Render::endOutlines(marked);
+}
+
+//-------------------------------------------------------------------------------------------------
+/// (R10.12) a vertex of the placement grid: Decal.fx's (position, the texture's place, colour with its opacity)
+struct GridVertex
+{
+	float position[3];
+	float uv[2];
+	float color[4];
+};
+
+/// UIDecalGrid (SettingsCommon.xml): PrimarySettings under the building (LegalColor 0 255 0, InvalidColor 255 0 0),
+/// SecondarySettings around it (155 155 155, 155 0 0), each at Opacity 0.5; by RA3PlacementGrid::Kind. Gamma colours: the
+/// scene's are linear (raised to 2.2 here, as the lights are)
+static const unsigned char GRID_COLORS[4][3] = {{155, 155, 155}, {155, 0, 0}, {0, 255, 0}, {255, 0, 0}};
+static const float GRID_OPACITY = 0.5f;
+
+void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
+{
+	// GGC_RA3_GRID=0: none (to compare)
+	static const bool wanted = !getenv("GGC_RA3_GRID") || getenv("GGC_RA3_GRID")[0] != '0';
+	const std::vector<RA3PlacementGrid::Cell> &cells = RA3PlacementGrid::cells();
+	if (!wanted || cells.empty() || !camera || !TheGlobalData || !TheGlobalData->m_ra3Only || !TheTerrainLogic ||
+	    !RA3Render::ready())
+		return;
+	// each cell three by three squares (about the ground's own: its heights every 10 units), on the ground or the sea
+	// there; the cells along the grid's axes (turned by RA3PlacementGrid::ANGLE)
+	const int STEPS = 3;
+	static std::vector<GridVertex> vertices;
+	static std::vector<uint16_t> indices;
+	static unsigned built = ~0u;
+	if (built != RA3PlacementGrid::version())
+	{
+		built = RA3PlacementGrid::version();
+		vertices.clear();
+		indices.clear();
+		const float step = RA3PlacementGrid::CELL / STEPS;
+		const float gc = cosf(RA3PlacementGrid::ANGLE), gs = sinf(RA3PlacementGrid::ANGLE);
+		for (const RA3PlacementGrid::Cell &c : cells)
+		{
+			if (vertices.size() + (STEPS + 1) * (STEPS + 1) > 65535)
+				break;
+			const uint16_t first = (uint16_t)vertices.size();
+			float color[4];
+			for (int k = 0; k < 3; ++k)
+				color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
+			color[3] = GRID_OPACITY;
+			for (int j = 0; j <= STEPS; ++j)
+				for (int i = 0; i <= STEPS; ++i)
+				{
+					GridVertex v;
+					const float u = c.u + i * step, w = c.v + j * step;
+					const Real x = u * gc - w * gs, y = u * gs + w * gc;
+					Real z = TheTerrainLogic->getGroundHeight(x, y), seaZ = 0;
+					if (TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > z)
+						z = seaZ;
+					v.position[0] = x;
+					v.position[1] = y;
+					v.position[2] = z + 0.5f;
+					v.uv[0] = (float)i / STEPS;
+					v.uv[1] = (float)j / STEPS;
+					memcpy(v.color, color, sizeof(v.color));
+					vertices.push_back(v);
+				}
+			for (int j = 0; j < STEPS; ++j)
+				for (int i = 0; i < STEPS; ++i)
+				{
+					const uint16_t a = (uint16_t)(first + j * (STEPS + 1) + i), b = (uint16_t)(a + 1);
+					const uint16_t d = (uint16_t)(a + STEPS + 1), e = (uint16_t)(d + 1);
+					const uint16_t quad[6] = {a, b, e, a, e, d};
+					indices.insert(indices.end(), quad, quad + 6);
+				}
+		}
+	}
+	if (indices.empty())
+		return;
+	static const Sage::Asset *texture = TheSageAssetManager ? TheSageAssetManager->find("Texture", "DecalBuildableSegment") : nullptr;
+	static bool logged = false;
+	if (!logged)
+	{
+		logged = true;
+		fprintf(stderr, "[ra3draw] placement grid: %u cells, texture DecalBuildableSegment %s\n", (unsigned)cells.size(),
+		        texture ? "found" : "not found (white)");
+		fflush(stderr);
+	}
+	RA3Render::View view;
+	viewOf(camera, view);
+	RA3Render::EffectDraw fx;
+	if (!fx.begin("Decal", "Alpha", view))
+		return;
+	fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
+	const unsigned long long t = texture ? RA3Render::assetTexture(texture) : 0;
+	fx.texture("BaseSampler", t ? t : RA3Render::solidTexture(0xFFFFFFFF));
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+		{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+	};
+	fx.drawClient(ATTRIBUTES, 3, sizeof(GridVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+	              (unsigned)indices.size(), 2);
 }
 
 //-------------------------------------------------------------------------------------------------

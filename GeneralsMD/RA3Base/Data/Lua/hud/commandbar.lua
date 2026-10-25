@@ -20,7 +20,10 @@
 -- What the player does: a tab shows its page, a sub-tab its producer's buttons. A building's button starts it, goes on
 -- with it when it is held (left), or holds it, then cancels it (right). A building built: its button, then the ground
 -- puts it there (the right button or Esc: not now); until then it is drawn see-through under the mouse, red where it
--- cannot be put down (R7.8). A unit's button queues one (right: holds the one being made, then
+-- cannot be put down (R7.8). (R10.12) Built, its button is outlined (selectedOverlay) and shows 1, the page's tab and the
+-- yard's sub-tab flash (their flashClip); placed, it goes on Red Alert 3's grid (game.snap), the grid shown around it on
+-- the ground (game.grid: green or red under it, grey where the player may build, dark red where not). A unit's button
+-- queues one (right: holds the one being made, then
 -- takes one off the queue). An upgrade's starts researching it (right: holds it, then cancels it). The game hears it
 -- all as the player's commands (game.*).
 --
@@ -28,8 +31,8 @@
 -- For scripts (and tests): bar.select(k), bar.selected(), bar.tab(k), bar.producers(k), bar.selectProducer(k, id),
 -- bar.subTab(k, i) -> the sub-tab of the i-th producer, bar.current(k) -> the producer whose buttons the page shows,
 -- bar.button(name) -> the button object of that unit or building on the page seen (its bounds: where to click),
--- bar.placing() -> { yard, name, ghost = { x, y, ok } } while a building is being placed (R7.8: ghost, what is drawn
--- under the mouse: game.ghost).
+-- bar.placing() -> { yard, name, ghost = { x, y, ok, grid } } while a building is being placed (R7.8: ghost, what is
+-- drawn under the mouse: game.ghost; R10.12: x, y on the grid, grid what game.grid said of the cells around it).
 
 local ui = require("ui")
 
@@ -92,6 +95,43 @@ local function setState(clip, states, key, want, enabled)
   end
 end
 
+-- (R10.12) a tab's flashClip to "_on" (it pulses) or "_off", once; again when the tab's frame has made it anew (what the
+-- original's SetTabFlashing did)
+local function setFlashing(tab, store, key, on)
+  local f = tab and tab.alive and tab:child("flashClip")
+  if not f then
+    store[key] = nil
+    return
+  end
+  local st = store[key]
+  if st and st.id == f.id and st.on == on then
+    return
+  end
+  store[key] = { id = f.id, on = on }
+  f:gotoAndPlay(on and "_on" or "_off")
+end
+
+-- (R10.12) what is built and waiting to be put down, by page: [k] = { [producer] = true, any = true } (the original
+-- flashes the page's tab and the producer's sub-tab: SetBuildQueueTypeTabFlashing, the page's SetTabFlashing)
+local function readyToPlace()
+  local out = {}
+  for k = 1, 6 do
+    out[k] = {}
+    if PAGES[k].queue == "MAIN_STRUCTURE" or PAGES[k].queue == "OTHER_STRUCTURE" then
+      for _, id in ipairs(s.pages[k].producers) do
+        local list = game.construction(id)
+        for _, e in ipairs(type(list) == "table" and list or {}) do
+          if e.ready and e.queue == PAGES[k].queue then
+            out[k][id] = true
+            out[k].any = true
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
 -- --- the tabs --------------------------------------------------------------------------------------
 
 local function refreshTabs()
@@ -109,6 +149,7 @@ local function refreshTabs()
       end
       setState(tab, s.tabStates, k, want, want == "_up")
       icons(tab, PAGES[k].icon)
+      setFlashing(tab, s.tabFlash, k, k ~= 0 and s.ready ~= nil and s.ready[k].any == true)
     end
   end
 end
@@ -252,6 +293,7 @@ local function setSubTabs(page)
   end
   page.subTabs = {}
   page.subTabStates = {}
+  page.subTabFlash = {}
   local row = page.stage:find("subTabs.buttons")
   if not row then
     return
@@ -284,6 +326,7 @@ local function refreshSubTabs(page, k)
       end
       setState(t, page.subTabStates, i, selected and "_selected" or "_up", not selected)
       icons(t, PAGES[k].icon)
+      setFlashing(t, page.subTabFlash, i, s.ready ~= nil and s.ready[k][page.producers[i]] == true)
     end
   end
   if outline and page.outlined ~= current then
@@ -415,12 +458,10 @@ local function showButton(slot, cmd, m)
   slot.cmd, slot.making = cmd, m
   local enabled = cmd.available or m ~= nil
   setState(b, slot.states, "state", enabled and "_up" or "_disabled", enabled)
+  -- (R10.12) disabledImage is a RenderImageDisabled clip: the game draws its picture in grey (not faded any more)
   local pic = b:child(enabled and "image" or "disabledImage")
   if pic and cmd.image and pic.image ~= cmd.image then
     pic.image = cmd.image
-    if not enabled then
-      pic.alpha = 0.45
-    end
   end
   -- the clock over it: what is still to do
   local timer = m ~= nil and not m.ready
@@ -436,10 +477,21 @@ local function showButton(slot, cmd, m)
       end
     end
   end
+  -- (R10.12) built and waiting to be put down: outlined (its selectedOverlay: white, the button blue), with how many,
+  -- as the original's
+  local selected = m ~= nil and m.ready == true
+  local overlay = b:child("selectedOverlay")
+  if overlay and (slot.selected ~= selected or slot.overlay ~= overlay.id) then
+    slot.selected, slot.overlay = selected, overlay.id
+    overlay.visible = selected
+    if selected then
+      overlay:gotoAndPlay("_show")
+    end
+  end
   local text = nil
   if m then
     if m.ready then
-      text = ui.string("$READY") or "READY"
+      text = tostring(m.count or 1)
     elseif m.held then
       text = ui.string("$PAUSE") or "PAUSE"
     elseif not m.building and not m.upgrade then
@@ -541,7 +593,8 @@ local function placingLost()
 end
 
 -- (R7.8) what is being placed, under the mouse: see-through, red where it cannot be put down (p.ghost: where, and
--- whether it can)
+-- whether it can). (R10.12) On Red Alert 3's grid (game.snap: its footprint over whole cells), the grid shown around it
+-- (game.grid: p.ghost.grid, how many cells, how many of them may not be built on)
 local function showGhost(p, x, y)
   local at = x and x >= 0 and game.pick(x, y) or {}
   if not at.x then
@@ -549,9 +602,12 @@ local function showGhost(p, x, y)
     p.ghost = nil
     return
   end
-  local ok = game.canPlace(p.yard, p.name, at.x, at.y, p.angle) == true
-  game.ghost(p.name, at.x, at.y, p.angle, ok)
-  p.ghost = { x = at.x, y = at.y, ok = ok }
+  p.mouse = { x = x, y = y }
+  local gx, gy = game.snap(p.name, at.x, at.y, p.angle)
+  gx, gy = gx or at.x, gy or at.y
+  local ok = game.canPlace(p.yard, p.name, gx, gy, p.angle) == true
+  game.ghost(p.name, gx, gy, p.angle, ok)
+  p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard, p.name, gx, gy, p.angle, ok) }
 end
 
 local function placingInput(event, x, y)
@@ -570,9 +626,11 @@ local function placingInput(event, x, y)
   elseif event == "release" then
     local at = game.pick(x, y)
     if at.x then
-      local ok, why = game.canPlace(p.yard, p.name, at.x, at.y, p.angle)
+      local gx, gy = game.snap(p.name, at.x, at.y, p.angle)
+      gx, gy = gx or at.x, gy or at.y
+      local ok, why = game.canPlace(p.yard, p.name, gx, gy, p.angle)
       if ok then
-        game.place(p.yard, p.name, at.x, at.y, p.angle)
+        game.place(p.yard, p.name, gx, gy, p.angle)
         bar.cancelPlacing()
       else
         p.refused = why
@@ -585,7 +643,9 @@ end
 
 function bar.place(yard, name)
   bar.cancelPlacing()
-  s.placing = { yard = yard, name = name, angle = 0 }
+  -- (R10.12) turned as it stands when it is put down (PlacementViewAngle: along the grid)
+  local t = game.template(name)
+  s.placing = { yard = yard, name = name, angle = t and t.placementAngle or 0 }
   ui.capture(placingInput, placingLost)
   if ui.hover() == nil then
     showGhost(s.placing, ui.mouse())
@@ -650,9 +710,10 @@ end
 function bar.attach(stage, skin)
   bar.detach()
   s = { root = stage, skin = skin or function() end, tabs = stage:child("tabs"), selected = 1, tabStates = {},
-        pages = {}, since = PRODUCERS_EVERY, queuesOf = {}, primary = {} }
+        tabFlash = {}, pages = {}, since = PRODUCERS_EVERY, queuesOf = {}, primary = {} }
   for k = 0, 6 do
-    local page = { stage = stage:child(PAGES[k].name), producers = {}, views = {}, subTabs = {}, subTabStates = {} }
+    local page = { stage = stage:child(PAGES[k].name), producers = {}, views = {}, subTabs = {}, subTabStates = {},
+                   subTabFlash = {} }
     s.pages[k] = page
     if page.stage then
       local movie = k == 0 and "tacticalhudselectionrefinementpage" or "tacticalhudbuildqueuepage"
@@ -703,9 +764,11 @@ function bar.update(ms)
     s.since = 0
     findProducers()
   end
+  s.ready = readyToPlace()
   refreshTabs()
   refreshPage()
-  -- placing: only while it is still built and waiting
+  -- placing: only while it is still built and waiting; (R10.12) the ghost and the grid again where the mouse was last
+  -- (what is around it changes: what is built, what moves in the way)
   local p = s.placing
   if p then
     local ready = false
@@ -714,6 +777,8 @@ function bar.update(ms)
     end
     if not ready then
       bar.cancelPlacing()
+    elseif p.mouse then
+      showGhost(p, p.mouse.x, p.mouse.y)
     end
   end
 end

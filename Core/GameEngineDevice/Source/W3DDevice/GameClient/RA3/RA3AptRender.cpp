@@ -219,6 +219,11 @@ public:
 		submit(tex, DRAW);
 	}
 
+	virtual void grayscale(bool on) override
+	{
+		m_gray = on;
+	}
+
 	virtual void textClip(bool on, float x0, float y0, float x1, float y1) override
 	{
 		m_textClipOn = on;
@@ -538,7 +543,36 @@ private:
 			st.maxAnisotropy = 1;
 		}
 		VK8_TextureStage &st = call.stages[0];
-		if (texture)
+		if (texture && m_gray && mode == DRAW)
+		{
+			// (R10.12) in shades of grey, as Render2DClass's grayscale images: 0.5 + texture / 2 (into the temporary
+			// register, with the texture's alpha times the vertices'), its dot product with the texture factor (whose
+			// colour is 0.5 + the brightness weights / 4: 0.299, 0.587, 0.114), times the vertices' colour, the alpha
+			// kept
+			s.textureFactor = 0x80A5CA8E;
+			st.texture = texture;
+			st.colorOp = GFXTOP_MULTIPLYADD;
+			st.colorArg0 = GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE;
+			st.colorArg1 = GFXTA_TEXTURE;
+			st.colorArg2 = GFXTA_TFACTOR | GFXTA_ALPHAREPLICATE;
+			st.alphaOp = GFXTOP_MODULATE;
+			st.alphaArg1 = GFXTA_TEXTURE;
+			st.alphaArg2 = GFXTA_DIFFUSE;
+			st.resultArg = GFXTA_TEMP;
+			VK8_TextureStage &dot = call.stages[1];
+			dot.colorOp = GFXTOP_DOTPRODUCT3;
+			dot.colorArg1 = GFXTA_TEMP;
+			dot.colorArg2 = GFXTA_TFACTOR;
+			dot.alphaOp = GFXTOP_SELECTARG1;
+			dot.alphaArg1 = GFXTA_TEMP;
+			VK8_TextureStage &tint = call.stages[2];
+			tint.colorOp = GFXTOP_MODULATE;
+			tint.colorArg1 = GFXTA_CURRENT;
+			tint.colorArg2 = GFXTA_DIFFUSE;
+			tint.alphaOp = GFXTOP_SELECTARG1;
+			tint.alphaArg1 = GFXTA_TEMP;
+		}
+		else if (texture)
 		{
 			st.texture = texture;
 			st.colorOp = st.alphaOp = GFXTOP_MODULATE;
@@ -562,6 +596,7 @@ private:
 	size_t m_nextLayer = 0;
 	VK8_Texture m_layerTexture = 0;
 	bool m_inLayer = false;
+	bool m_gray = false;		///< (R10.12) the textured triangles in shades of grey (grayscale)
 	unsigned m_savedLevel = 0;
 	bool m_savedStencilCleared = false;
 	unsigned m_frame = 0;

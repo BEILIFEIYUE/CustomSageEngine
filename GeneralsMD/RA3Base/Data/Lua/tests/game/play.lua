@@ -150,7 +150,10 @@ local function findSpot(what, rmin)
     for a = 0, 345, 15 do
       local x = o.x + r * math.cos(math.rad(a))
       local y = o.y + r * math.sin(math.rad(a))
-      if game.canPlace(cy, what, x, y, 0) then
+      -- (R10.12: where the bar puts it, on the grid, turned as it stands)
+      local angle = game.template(what).placementAngle
+      x, y = game.snap(what, x, y, angle)
+      if game.canPlace(cy, what, x, y, angle) then
         return x, y
       end
     end

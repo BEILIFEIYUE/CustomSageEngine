@@ -2081,7 +2081,16 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 	if (!o.image.empty())
 	{
 		imageBox(o, box);
+		// (R10.12) a RenderImageDisabled clip (a command button's disabledImage): its image in shades of grey
+		bool gray = false;
+		if (o.params)
+			for (const auto &kv : *o.params)
+				gray = gray || (kv.first == "_type" && kv.second == "RenderImageDisabled");
+		if (gray)
+			canvas.grayscale(true);
 		drawGameImage(canvas, o.image, box, m, color);
+		if (gray)
+			canvas.grayscale(false);
 	}
 	else if (!o.surface.empty())
 	{

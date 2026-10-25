@@ -110,6 +110,9 @@ public:
 	/// (R7.7) the texts drawn from now on keep inside a rectangle of the window (masks: the text renderer has no
 	/// stencil); on false, anywhere
 	virtual void textClip(bool on, float x0, float y0, float x1, float y1) {}
+	/// (R10.12) the textured triangles drawn from now on in shades of grey (their brightness), on false in their colours
+	/// again: the game's images in a RenderImageDisabled clip (a command button that cannot be used)
+	virtual void grayscale(bool on) {}
 	/// (R7.7) what is drawn until endLayer goes into a picture of the window's size instead (a clip placed in 3D: drawn
 	/// flat, then put in the window in perspective); false if the device cannot (it is then drawn as it is)
 	virtual bool beginLayer() { return false; }

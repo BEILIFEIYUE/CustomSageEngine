@@ -6,6 +6,10 @@
 --   the mouse over a place near the yard where it cannot go and nothing stands: red, for 8 seconds;
 --   a right click: not placed after all; nothing is drawn any more.
 -- The log says when each is shown ("ghost: ... from frame N").
+-- (R10.12) Built, its button is outlined (selectedOverlay) with 1 on it, and the page's tab and the yard's sub-tab flash;
+-- where it may go it is on Red Alert 3's grid (its 2 by 3 cells whole, turned as it stands: PlacementViewAngle) and the
+-- grid is shown around it; over the yard
+-- the cells under the yard may not be built on. Snapshots (VK8_DUMP_DIR): flash_a, flash_b, grid_fine, grid_yard.
 
 local ui = require("ui")
 local bar = require("hud.commandbar")
@@ -60,8 +64,10 @@ local function findSpot()
     for a = 0, 345, 15 do
       local x = o.x + r * math.cos(math.rad(a))
       local y = o.y + r * math.sin(math.rad(a))
+      local angle = game.template(NAME).placementAngle   -- (R10.12: where the bar puts it, on the grid, turned so)
+      x, y = game.snap(NAME, x, y, angle)
       local sx, sy = game.toScreen(x, y)
-      if sx and game.canPlace(cy, NAME, x, y, 0) and overGround(sx, sy) then
+      if sx and game.canPlace(cy, NAME, x, y, angle) and overGround(sx, sy) then
         return x, y, sx, sy
       end
     end
@@ -71,12 +77,14 @@ end
 -- a place near the yard where it cannot go and nothing stands, in view
 local function findRefused()
   local o = game.object(cy)
-  for r = 300, 700, 50 do
-    for a = 0, 345, 15 do
+  for r = 300, 1000, 25 do
+    for a = 0, 350, 10 do
       local x = o.x + r * math.cos(math.rad(a))
       local y = o.y + r * math.sin(math.rad(a))
+      local angle = game.template(NAME).placementAngle
+      x, y = game.snap(NAME, x, y, angle)
       local sx, sy = game.toScreen(x, y)
-      if sx and not game.canPlace(cy, NAME, x, y, 0) and #game.objects { x = x, y = y, radius = 200 } == 0
+      if sx and not game.canPlace(cy, NAME, x, y, angle) and #game.objects { x = x, y = y, radius = 150 } == 0
          and overGround(sx, sy) then
         return x, y, sx, sy
       end
@@ -100,6 +108,37 @@ local steps = {
       end
       return e.ready
     end, 1200 },
+  { "built: its button outlined, 1 on it; its page's tab and the yard's sub-tab flash", function()
+      local b = bar.button(NAME)
+      local overlay = b and b:child("selectedOverlay")
+      local number = b and b:child("numberText")
+      local text = nil
+      for _, c in ipairs(number and number:children() or {}) do
+        if c.kind == "text" then
+          text = c.text
+        end
+      end
+      local tab, sub = bar.tab(1), bar.subTab(1, 1)
+      local flash, subFlash = tab and tab:child("flashClip"), sub and sub:child("flashClip")
+      local function on(f)
+        return f ~= nil and f.frame > 5
+      end
+      memo.log = string.format("outlined %s, number %s, tab flashing %s, sub-tab %s", tostring(overlay and overlay.visible),
+                               tostring(number and number.visible and text), tostring(on(flash)), tostring(on(subFlash)))
+      return overlay ~= nil and overlay.visible and number.visible and text == "1" and on(flash) and on(subFlash)
+    end, 60 },
+  { "the tabs flashing: two snapshots a third of a second apart (flash_a, flash_b)", function()
+      memo.flash = memo.flash or game.frame()
+      if not memo.flashA then
+        memo.flashA = true
+        game.snapshot("flash_a")
+      end
+      if game.frame() - memo.flash < 10 then
+        return false
+      end
+      game.snapshot("flash_b")
+      return true
+    end, 30 },
   { "click: picked up; nothing drawn while the mouse is over the interface", function()
       if not bar.placing() then
         click(bar.button(NAME))
@@ -123,8 +162,47 @@ local steps = {
         memo.log = g and string.format("at %.0f,%.0f ok %s", g.x, g.y, tostring(g.ok)) or "none"
         return false
       end
+      -- (R10.12) on the grid (the map's axes turned by 45 degrees): 2 cells one way (on a line of the grid), 3 the other
+      -- (through the middle of a cell); the grid around it
+      local gr = g.grid
+      local u, v = (g.x + g.y) * math.sqrt(0.5), (g.y - g.x) * math.sqrt(0.5)
+      local function at(a, r)
+        local m = a % 30
+        return math.abs(m - r) < 0.05 or math.abs(m - r - 30) < 0.05 or math.abs(m - r + 30) < 0.05
+      end
+      local onGrid = (at(u, 0) and at(v, 15)) or (at(u, 15) and at(v, 0))
+      if not (gr and gr.footprint == 6 and gr.footprintBlocked == 0 and gr.cells > 60 and onGrid) then
+        memo.log = string.format("at %.1f,%.1f (%.1f, %.1f on the grid): grid %s", g.x, g.y, u, v, gr and string.format("%d cells, %d under it (%d blocked), %d blocked",
+                                 gr.cells, gr.footprint, gr.footprintBlocked, gr.blocked) or "none")
+        return false
+      end
+      if not memo.shot and game.frame() - memo.from >= 60 then
+        memo.shot = true
+        game.snapshot("grid_fine")
+        scenario.log(string.format("grid: %d cells, %d under it, %d around it blocked", gr.cells, gr.footprint, gr.blocked))
+      end
       return game.frame() - memo.from >= HOLD
     end, HOLD + 60 },
+  { "the mouse over the yard: red, the cells under the yard may not be built on", function()
+      local o = game.object(cy)
+      local sx, sy = game.toScreen(o.x, o.y)
+      if not sx or not overGround(sx, sy) then
+        memo.log = "the yard not in view"
+        return false
+      end
+      memo.yardFrom = memo.yardFrom or game.frame()
+      local g = bar.placing() and bar.placing().ghost
+      local gr = g and g.grid
+      memo.log = gr and string.format("ok %s, %d cells, %d blocked around it", tostring(g.ok), gr.cells, gr.blocked) or "none"
+      if not (g and not g.ok and gr and gr.blocked > 10) then
+        return false
+      end
+      if game.frame() - memo.yardFrom < 60 then
+        return false
+      end
+      game.snapshot("grid_yard")
+      return true
+    end, 150 },
   { "the mouse over a place where it cannot go: red", function()
       if not memo.refused then
         local x, y, sx, sy = findRefused()
@@ -134,7 +212,7 @@ local steps = {
         end
         memo.refused = { sx = sx, sy = sy }
         memo.red = game.frame()
-        local _, why = game.canPlace(cy, NAME, x, y, 0)
+        local _, why = game.canPlace(cy, NAME, x, y, game.template(NAME).placementAngle)
         scenario.log(string.format("ghost: red from frame %d (at %.0f, %.0f: %s)", memo.red, x, y, tostring(why)))
       end
       ui.input.move(memo.refused.sx, memo.refused.sy)
