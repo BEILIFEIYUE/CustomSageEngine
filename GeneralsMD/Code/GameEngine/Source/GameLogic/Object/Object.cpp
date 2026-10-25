@@ -3130,13 +3130,19 @@ void Object::scoreTheKill( const Object *victim )
 	}
 
 
-	if ( victim->isKindOf( KINDOF_IGNORED_IN_GUI ) )
+	// OpenCNC (multi-game 1.3.6): a Command & Conquer 3 squad's member is worth its experience to its killer; the rest (the
+	// players' tallies, ranks, bounties) is the squad's, scored when its last member dies (CC3HordeContain), which gives
+	// no experience of its own (its members gave theirs)
+	const Bool squadMember = TheGlobalData->m_ra3Only && CC3HordeMemberUpdate::squadOf(victim) != nullptr;
+	const Bool squad = TheGlobalData->m_ra3Only && victim->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of(victim) != nullptr;
+
+	if ( victim->isKindOf( KINDOF_IGNORED_IN_GUI ) && !squadMember )
 		return;
 
 
 	Player* controller = getControllingPlayer();
 
-	if (victimController)
+	if (victimController && !squadMember)
 	{
 		victimController->getScoreKeeper()->addObjectLost(victim);
 	}
@@ -3151,7 +3157,7 @@ void Object::scoreTheKill( const Object *victim )
 		return;
 	}
 
-	if (controller)
+	if (controller && !squadMember)
 	{
 		controller->getScoreKeeper()->addObjectDestroyed(victim);
 		controller->addSkillPointsForKill(this, victim);
@@ -3159,7 +3165,7 @@ void Object::scoreTheKill( const Object *victim )
 	}
 
 	// Now handle experience, if we can gain any
-	if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints())
+	if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints() && !squad)
 	{
 		// srj sez: per dustin, no experience (et al) for killing things under construction.
 		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))

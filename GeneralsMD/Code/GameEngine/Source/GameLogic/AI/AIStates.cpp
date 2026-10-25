@@ -66,6 +66,7 @@
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -5674,6 +5675,21 @@ StateReturnType AIAttackState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
+/// OpenCNC (multi-game 1.3.7): a Command & Conquer 3 squad's member dead under an attack: the member of its squad nearest
+/// the attacker (who attacks a squad's member attacks the squad: on to the next until the squad is gone); nullptr when
+/// there is none left, or the attacker is a squad or a squad's member (a squad does its fighting through its members, and
+/// they get their targets from it, CC3HordeContain)
+static Object *nextSquadMember(const Object *source, const Object *dead)
+{
+	if (!TheGlobalData->m_ra3Only || dead == nullptr || CC3HordeContain::of(source) != nullptr
+		|| CC3HordeMemberUpdate::of(source) != nullptr)
+		return nullptr;
+	const Object *squad = CC3HordeMemberUpdate::squadOf(dead);
+	const CC3HordeContain *horde = squad ? CC3HordeContain::of(squad) : nullptr;
+	return horde ? horde->getNearestMember(source) : nullptr;
+}
+
+//----------------------------------------------------------------------------------------------------------
 /**
  * Execute one frame of "attack enemy" behavior.
  */
@@ -5702,6 +5718,14 @@ StateReturnType AIAttackState::update()
 
 		if (victim == nullptr || victim->isEffectivelyDead())
 		{
+			// OpenCNC (multi-game 1.3.7): a squad's member: on to the next of its squad
+			if (Object *next = nextSquadMember(source, victim))
+			{
+				getMachine()->setGoalObject(next);
+				source->getAI()->setCurrentVictim(next);
+				m_attackMachine->setGoalObject(next);
+				return STATE_CONTINUE;
+			}
 			source->getAI()->notifyVictimIsDead();
 			return STATE_SUCCESS;	// my, that was easy
 		}

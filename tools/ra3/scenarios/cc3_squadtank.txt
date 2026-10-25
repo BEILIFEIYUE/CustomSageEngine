@@ -1,0 +1,17 @@
+# Command & Conquer 3 (multi-game 1.3.7): a unit told to attack a squad's member attacks the squad: when its victim dies
+# it goes on to the member of that squad nearest to it, until the squad is gone. Headless (~/tools/scencrc.sh
+# cc3squadtank on the device). A Nod raider buggy (its gatling is for infantry) that takes no targets by itself (hold
+# fire) is told to attack one Nod militant of the enemy's squad; without going on to the next it would stop after the
+# first. Each militant it kills is worth 22 to it (the squad itself nothing: 1.3.6), the 9 of them 198.
+0: anchor at 1200 1000
+0: reveal
+0: spawn t me NODScorpionBuggy at 1200 1000 facing 0
+0: spawn n enemy NODMilitantSquad at 1420 1000 facing 180
+2: t stance HOLD_FIRE
+5: member n1 n 1
+20: t attack n1
+every 60: report t n
+600: expect n gone
+600: expect t here
+600: expect t experience = 198
+610: quit

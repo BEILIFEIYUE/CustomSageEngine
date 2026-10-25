@@ -27,6 +27,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CreateModule.h"
@@ -224,6 +225,13 @@ void CC3HordeContain::makeMembers()
 			member->setProducer(squad);
 			if (CC3HordeMemberUpdate *mu = CC3HordeMemberUpdate::of(member))
 				mu->onEnslave(squad);
+			// (1.3.6) what it earns is its squad's (as a stinger soldier's is its site's); it is at least as seasoned as
+			// its squad
+			if (ExperienceTracker *xp = member->getExperienceTracker())
+			{
+				xp->setExperienceSink(squad->getID());
+				xp->setMinVeterancyLevel(squad->getVeterancyLevel(), FALSE);
+			}
 			// (as a factory's unit: its create modules' build-complete work)
 			for (BehaviorModule **bm = member->getBehaviorModules(); *bm; ++bm)
 				if (CreateModuleInterface *create = (*bm)->getCreate())
@@ -437,6 +445,14 @@ UpdateSleepTime CC3HordeContain::update()
 		TheGameLogic->destroyObject(squad);
 		return UPDATE_SLEEP_FOREVER;
 	}
+	// (1.3.6) its members at least at its level (it gets what they earn; a member a level of its own ahead keeps it)
+	const VeterancyLevel level = squad->getVeterancyLevel();
+	if (level > LEVEL_REGULAR)
+		for (const Slot &slot : m_members)
+			if (Object *member = TheGameLogic->findObjectByID(slot.id))
+				if (ExperienceTracker *xp = member->getExperienceTracker())
+					if (xp->getVeterancyLevel() < level)
+						xp->setMinVeterancyLevel(level, TRUE);
 	return UPDATE_SLEEP(formUp() ? MOVING_FRAMES : SQUAD_FRAMES);
 }
 

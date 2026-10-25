@@ -54,6 +54,12 @@
 // on its members (their outlines, their own health bars; the squad itself has none); a selection message that names a
 // member selects its squad. An order to attack another squad's member is one to attack that squad. A squad answers
 // with one of its members' voices.
+//
+// (1.3.6) Veterancy: what a member earns goes to its squad (the member's experience sink); the members are at least at
+// their squad's level (so they get the level's attribute modifiers and weapon bonuses), a new one from the start.
+//
+// (1.3.7) A unit that is neither a squad nor a member, attacking a squad's member, goes on when that dies to the member of
+// the same squad nearest to it, until the squad is gone (AIAttackState).
 // ---------------------------------------------------------------------------
 
 #pragma once
