@@ -123,7 +123,7 @@ const char *const MODULE_NAMES[] = {
 	"DestroyDie", "FXListBehavior", "SpecialPower", "ToggleStatusSpecialAbilityUpdate", "AttributeModifierUpgrade",
 	"StatusBitsUpgrade", "AIUpdate", "ActiveBody", "ShieldBody", "ModelConditionAudioLoopClientBehavior",
 	"ModelConditionSoundSelectorClientBehavior", "SlowDeathBehavior", "ExperienceLevelCreate", "HordeContain",
-	"TransportContain", "GarrisonContain", "AnimationSoundClientBehavior", "BezierProjectileBehavior",
+	"TransportContain", "HordeTransportContain", "GarrisonContain", "AnimationSoundClientBehavior", "BezierProjectileBehavior",
 	"InfantryDeathBehavior", "VeterancyGainCreate", "ProjectileUpdate", "PropBody", "LifetimeUpdate", "FireWeaponUpdate",
 	"WeaponScatterEffectUpdate", "LaserScatterUpdate", "DestroyObjectsUpdate", "ScriptedModelDraw", "AutoHealBehavior",
 	"ProductionUpdate", "AttributeModifierAuraUpdate", "ContestableGarrisonContain", "BuildingBehavior", "InvisibilityBehavior",
@@ -3217,7 +3217,8 @@ std::string Importer::object(const Asset &go)
 	std::string passengerUpgrades;
 	bool hasContainer = false, hasListener = false, otherContainer = false;
 	for (const TokenObject &m : t.list("Behaviors"))
-		otherContainer |= m.isType("TransportContain") || m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain");
+		otherContainer |= m.isType("TransportContain") || m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain") ||
+		                  m.isType("HordeTransportContain");
 	// (R6.9 (2)) its InfiltratorContains (one or more), for its RA3EngineerContain
 	const std::string infiltration = otherContainer ? std::string() : infiltratorLines(t);
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -3695,6 +3696,13 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R5.8) a transport: the engine's TransportContain
 			behaviors += container(m, id, "TransportContain", true, passengerUpgrades);
+			hasContainer = true;
+		}
+		else if (m.isType("HordeTransportContain"))
+		{
+			// (multi-game 1.3.8) Command & Conquer 3, Kane's Wrath: a transport that takes infantry squads (their members
+			// with them): TransportContain's fields, CC3HordeTransportContain
+			behaviors += container(m, id, "CC3HordeTransportContain", true, passengerUpgrades);
 			hasContainer = true;
 		}
 		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))

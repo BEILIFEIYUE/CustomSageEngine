@@ -30,6 +30,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -372,7 +373,8 @@ Object *CC3HordeContain::getNearestMember(const Object *from) const
 	for (const Slot &slot : m_members)
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
-		if (member == nullptr || member->isEffectivelyDead())
+		// ((1.3.8) one in a transport cannot be got at)
+		if (member == nullptr || member->isEffectivelyDead() || member->getContainedBy() != nullptr)
 			continue;
 		const Real dist = from ? distance2D(*member->getPosition(), *from->getPosition()) : 0;
 		if (best == nullptr || dist < bestDist)
@@ -392,7 +394,7 @@ Object *CC3HordeContain::getNearestMemberTo(const Coord3D &pos) const
 	for (const Slot &slot : m_members)
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
-		if (member == nullptr || member->isEffectivelyDead())
+		if (member == nullptr || member->isEffectivelyDead() || member->getContainedBy() != nullptr)
 			continue;
 		const Real dist = distance2D(*member->getPosition(), pos);
 		if (best == nullptr || dist < bestDist)
@@ -402,6 +404,58 @@ Object *CC3HordeContain::getNearestMemberTo(const Coord3D &pos) const
 		}
 	}
 	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::takesSquads(const Object *container)
+{
+	return CC3HordeTransportContain::of(container) != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::membersIn(Object *container)
+{
+	ContainModuleInterface *contain = container ? container->getContain() : nullptr;
+	if (contain == nullptr || container->isEffectivelyDead())
+		return;
+	// (one sound for the squad: not one for each of them)
+	contain->enableLoadSounds(FALSE);
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead() || member->isDestroyed() || member->getContainedBy() != nullptr)
+			continue;
+		if (AIUpdateInterface *mai = member->getAI())
+			mai->aiIdle(CMD_FROM_AI);
+		contain->addToContain(member);
+	}
+	contain->enableLoadSounds(TRUE);
+	m_goalSent = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::membersOut(Object *container)
+{
+	ContainModuleInterface *contain = container ? container->getContain() : nullptr;
+	if (contain == nullptr)
+		return;
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->getContainedBy() != container)
+			continue;
+		// (where the container is; one that died scatters them, TransportContain)
+		contain->removeFromContain(member);
+		AIUpdateInterface *mai = member->getAI();
+		if (mai == nullptr || member->isEffectivelyDead() || container->isEffectivelyDead())
+			continue;
+		// out of it as from a door (OpenContain::exitObjectViaDoor), then idle: its squad sends it to its place
+		mai->ignoreObstacle(container);
+		mai->setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND);
+		mai->aiIdle(CMD_FROM_AI);
+	}
+	m_goalSent = FALSE;
+	setWakeFrame(getObject(), UPDATE_SLEEP(1));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -453,6 +507,12 @@ UpdateSleepTime CC3HordeContain::update()
 				if (ExperienceTracker *xp = member->getExperienceTracker())
 					if (xp->getVeterancyLevel() < level)
 						xp->setMinVeterancyLevel(level, TRUE);
+	// (1.3.8) in a transport: its members in it too (one made there, one left out), no formation, no targets of its giving
+	if (Object *container = squad->getContainedBy())
+	{
+		membersIn(container);
+		return UPDATE_SLEEP(SQUAD_FRAMES);
+	}
 	return UPDATE_SLEEP(formUp() ? MOVING_FRAMES : SQUAD_FRAMES);
 }
 
@@ -617,4 +677,107 @@ void CC3HordeMemberUpdate::xfer( Xfer *xfer )
 void CC3HordeMemberUpdate::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+}
+
+// ================================================================================================
+// CC3HordeTransportContain (1.3.8)
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeTransportContain::CC3HordeTransportContain( Thing *thing, const ModuleData *moduleData ) :
+	TransportContain( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeTransportContain::~CC3HordeTransportContain()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeTransportContain *CC3HordeTransportContain::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("CC3HordeTransportContain");
+	return obj ? static_cast<CC3HordeTransportContain *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeTransportContain::isSquadMember(const Object *obj)
+{
+	if (obj == nullptr || !obj->isKindOf(KINDOF_IGNORED_IN_GUI))
+		return FALSE;
+	const CC3HordeMemberUpdate *m = CC3HordeMemberUpdate::of(obj);
+	return m != nullptr && m->getSlaverID() != INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt CC3HordeTransportContain::getContainCount() const
+{
+	UnsignedInt count = 0;
+	for (const Object *rider : getContainList())
+		if (!isSquadMember(rider))
+			++count;
+	return count;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeTransportContain::onContaining( Object *obj, Bool wasSelected )
+{
+	// (a member takes TransportSlotCount - 1 = 0 extra slots, and is not counted: its squad takes the slots)
+	TransportContain::onContaining( obj, wasSelected );
+	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+		horde->membersIn(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeTransportContain::onRemoving( Object *obj )
+{
+	TransportContain::onRemoving( obj );
+	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+		horde->membersOut(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeTransportContain::orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly )
+{
+	// (as OpenContain's, the members left out; who first: a squad that goes out at once takes its members out of the list)
+	std::vector<ObjectID> riders;
+	for (const Object *rider : getContainList())
+		if (!isSquadMember(rider))
+			riders.push_back(rider->getID());
+	for (ObjectID id : riders)
+	{
+		Object *rider = TheGameLogic->findObjectByID(id);
+		if (rider == nullptr || rider->getContainedBy() != getObject() || rider->getAI() == nullptr)
+			continue;
+		if (instantly)
+			rider->getAI()->aiExitInstantly( getObject(), commandSource );
+		else
+			rider->getAI()->aiExit( getObject(), commandSource );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeTransportContain::crc( Xfer *xfer )
+{
+	TransportContain::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (nothing of its own: TransportContain's) */
+//-------------------------------------------------------------------------------------------------
+void CC3HordeTransportContain::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	TransportContain::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeTransportContain::loadPostProcess()
+{
+	TransportContain::loadPostProcess();
 }

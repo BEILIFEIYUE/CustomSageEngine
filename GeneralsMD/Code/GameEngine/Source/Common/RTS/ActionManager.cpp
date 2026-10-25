@@ -568,8 +568,11 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	// Can't enter something being sold
 	if( objectToEnter->testStatus(OBJECT_STATUS_SOLD) )
 		return FALSE;
+	// (OpenCNC, multi-game 1.3.8: a Command & Conquer 3 squad gets into what takes squads, its members with it)
+	const Bool cc3Squad = TheGlobalData->m_ra3Only && obj->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of( obj ) &&
+		CC3HordeContain::takesSquads( objectToEnter );
 	if ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
-		obj->isKindOf( KINDOF_MOB_NEXUS ) ||
+		( obj->isKindOf( KINDOF_MOB_NEXUS ) && !cc3Squad ) ||
 		objectToEnter->isKindOf( KINDOF_IGNORED_IN_GUI ) )  // As in Cargo Planes
 	{
 

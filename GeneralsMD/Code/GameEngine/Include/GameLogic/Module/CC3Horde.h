@@ -60,6 +60,9 @@
 //
 // (1.3.7) A unit that is neither a squad nor a member, attacking a squad's member, goes on when that dies to the member of
 // the same squad nearest to it, until the squad is gone (AIAttackState).
+//
+// (1.3.8) Transports (CC3HordeTransportContain.h): a squad may be told to get into one; its members get in with it and out
+// with it, and inside it they keep no formation.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -124,6 +127,12 @@ public:
 	Object *getNearestMember(const Object *from) const;
 	/// (1.3.4) its member nearest that place (nullptr: none alive)
 	Object *getNearestMemberTo(const Coord3D &pos) const;
+	/// (1.3.8) whether a squad may get into that object (one that takes squads: CC3HordeTransportContain)
+	static Bool takesSquads(const Object *container);
+	/// (1.3.8) its members into the container it is in (each stops what it does), out of the one it left (each where the
+	/// container is, then back to its place)
+	void membersIn(Object *container);
+	void membersOut(Object *container);
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;

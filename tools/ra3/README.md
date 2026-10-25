@@ -450,6 +450,7 @@
 - 场景 `cc3_squadmsg.txt`（多游戏接入 1.3.5，无窗口，`messages: on`）：给小队的成员下命令（选择里的成员在逻辑里换成小队，攻击别的小队的成员就是攻击那个小队），`~/tools/scencrc.sh cc3squadmsg`。场景命令（1.3.5）：`member <名字> <小队> <n>`（小队的第 n 个成员）。放回放时可以带上同一个场景：它放下同样的单位，命令来自回放（场景这时以玩家身份发的命令被丢掉）；场景里的 `me` 在放回放时是录像的那个玩家（本地玩家是观战者）。设备上 `~/tools/sagereplaycheck.sh <scencrc.sh 的场景名>`：按消息录一次、带场景放一次，逐个检查点比较，输出 `REPLAY SAME` / `REPLAY DIFFERS`。
 - 场景 `cc3_squadvet.txt`（多游戏接入 1.3.6，无窗口）：小队的老兵等级。步枪小队打掉民兵小队，成员挣的经验归小队（每个民兵 22 点，共 198），成员自己 0 点；再给小队 1000 点，小队和成员都是 1 级。`~/tools/scencrc.sh cc3squadvet`，基线 `crc_base_cc3squadvet.txt`。
 - 场景 `cc3_squadtank.txt`（多游戏接入 1.3.7，无窗口）：保持火力的突袭者四驱车被命令攻击民兵小队的一个成员，打死后接着打离自己最近的下一个，直到小队没了。`~/tools/scencrc.sh cc3squadtank`，基线 `crc_base_cc3squadtank.txt`。
+- 场景 `cc3_squadapc.txt`（多游戏接入 1.3.8，无窗口）：步枪小队上下 GDI 装甲运兵车（成员跟着上下，车上按小队算 1 位，第二个小队进不去），下车后站好队形；车里的成员向外开火打掉民兵小队；车被打掉时小队跟着没了。`~/tools/scencrc.sh cc3squadapc`，基线 `crc_base_cc3squadapc.txt`。
 - `dbgcrash.py <报告文件> <程序> [参数...]`（多游戏接入 1.3.5）：在一个最小的调试器下运行程序，第一次访问违例（和任何没人处理的异常）时把那个线程的栈写进报告文件（Windows SDK 的 x64 `dbghelp.dll`，程序旁边的 .pdb）。游戏自己的崩溃报告没写下来的时候用。
 - `stacks.py <Windows 进程号> [次数] [间隔秒]`（多游戏接入 1.3.4 之前）：卡住的进程每个线程的栈和 CPU 时间（Windows 上运行，用 Windows SDK 的 x64 `dbghelp.dll` 和 exe 旁边的 .pdb；没有公开符号的函数显示成它前面那个公开符号的名字）。游戏在后台运行时取它的进程号（MSYS 的 `/proc/<pid>/winpid`），`python stacks.py <进程号> 3 3`。
 - （多游戏接入 1.3.4 之前）没给 `-ra3lang` 时，只有红警 3、起义时刻按注册表里游戏自己的语言读数据（R10.7）；CC3、凯恩之怒、CC4 照旧读最新版本的数据和它的语言（CC3 是 chinese_s 1.9，凯恩之怒 english 1.2）。
