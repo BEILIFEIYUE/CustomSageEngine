@@ -84,6 +84,7 @@
 #include "GameClient/View.h"
 #include "GameClient/VideoPlayer.h"
 #include "GameClient/WindowXlat.h"
+#include "GameClient/DebugMode.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/Object.h"
@@ -568,6 +569,9 @@ void GameClient::update()
 
 	// OpenCNC test hooks (-testSaveAtFrame, -testResaveAfterLoad, -testQuitAtFrame)
 	TestSkirmish::clientUpdate();
+
+	// OpenCNC (R10.13) the debug mode: its window, Ctrl+Shift+D (GameClient/DebugMode.h)
+	DebugMode::update();
 
 	//Update snow particles.
 	if (TheSnowManager)

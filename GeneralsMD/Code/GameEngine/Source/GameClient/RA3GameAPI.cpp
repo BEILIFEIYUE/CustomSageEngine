@@ -48,6 +48,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/DebugMode.h"
 #include "GameClient/Display.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
@@ -1478,6 +1479,91 @@ int gSnapshot(lua_State *L)
 	return 1;
 }
 
+// --- (R10.13) the debug mode (GameClient/DebugMode.h) ------------------------------------------------------------------
+
+int gDebugMode(lua_State *L)
+{
+	if (!lua_isnoneornil(L, 1))
+		DebugMode::setEnabled(lua_toboolean(L, 1) != 0);
+	lua_pushboolean(L, DebugMode::enabled());
+	return 1;
+}
+
+int gDebugOptions(lua_State *L)
+{
+	DebugMode::Options o = DebugMode::options();
+	if (lua_istable(L, 1))
+	{
+		lua_getfield(L, 1, "cells");
+		if (!lua_isnil(L, -1))
+			o.cells = lua_toboolean(L, -1) != 0;
+		lua_getfield(L, 1, "paths");
+		if (!lua_isnil(L, -1))
+			o.paths = lua_toboolean(L, -1) != 0;
+		lua_getfield(L, 1, "buildings");
+		if (!lua_isnil(L, -1))
+			o.buildings = lua_toboolean(L, -1) != 0;
+		lua_getfield(L, 1, "selectedOnly");
+		if (!lua_isnil(L, -1))
+			o.selectedOnly = lua_toboolean(L, -1) != 0;
+		lua_pop(L, 4);
+		DebugMode::setOptions(o);
+	}
+	lua_createtable(L, 0, 4);
+	setBool(L, "cells", o.cells);
+	setBool(L, "paths", o.paths);
+	setBool(L, "buildings", o.buildings);
+	setBool(L, "selectedOnly", o.selectedOnly);
+	return 1;
+}
+
+int gDebugPause(lua_State *L)
+{
+	const char *why = nullptr;
+	if (!DebugMode::pause(lua_toboolean(L, 1) != 0, &why))
+		return fail(L, why ? why : "it cannot");
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gDebugStep(lua_State *L)
+{
+	const char *why = nullptr;
+	if (!DebugMode::step(static_cast<int>(luaL_optinteger(L, 1, 1)), &why))
+		return fail(L, why ? why : "it cannot");
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gDebugText(lua_State *L)
+{
+	const std::string text = DebugMode::text();
+	lua_pushlstring(L, text.data(), text.size());
+	return 1;
+}
+
+int gDebugDrawn(lua_State *L)
+{
+	const DebugMode::Drawn d = DebugMode::lastDrawn();
+	lua_createtable(L, 0, 5);
+	setNumber(L, "objects", d.objects);
+	setNumber(L, "cells", d.cells);
+	setNumber(L, "goalCells", d.goalCells);
+	setNumber(L, "pathPoints", d.pathPoints);
+	setNumber(L, "buildingCells", d.buildingCells);
+	return 1;
+}
+
+int gDebugWindowShot(lua_State *L)
+{
+	// <VK8_DUMP_DIR>\<name>.bmp, as game.snapshot's
+	const char *name = luaL_checkstring(L, 1);
+	const char *dir = getenv("VK8_DUMP_DIR");
+	const std::string path = std::string(dir && *dir ? dir : ".") + "\\" + name + ".bmp";
+	lua_pushboolean(L, DebugMode::saveWindow(path.c_str()));
+	return 1;
+}
+
 int gLoadInfo(lua_State *L)
 {
 	// (R7.7) the game being loaded (its load screen): { map, players = { { slot, name, team (0: none), faction, side,
@@ -2903,6 +2989,13 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"fastForward", gFastForward},
 	{"resources", gResources},
 	{"snapshot", gSnapshot},
+	{"debugMode", gDebugMode},
+	{"debugOptions", gDebugOptions},
+	{"debugPause", gDebugPause},
+	{"debugStep", gDebugStep},
+	{"debugText", gDebugText},
+	{"debugDrawn", gDebugDrawn},
+	{"debugWindowShot", gDebugWindowShot},
 	{"powerButton", gPowerButton},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},

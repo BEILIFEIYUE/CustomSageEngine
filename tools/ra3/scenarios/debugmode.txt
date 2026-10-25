@@ -1,0 +1,18 @@
+# The debug mode (R10.13, GameClient/DebugMode.h): Data/Lua/tests/game/debugmode.lua checks its window's text, what
+# its overlay draws (the units' pathfinding cells, goal cells, paths; the buildings' cells), the pause and the frame
+# steps, and its switch. A Guardian tank and two peacekeepers sent off, the tank selected. Snapshots debug_overlay
+# (the view) and debug_window (its window) in VK8_DUMP_DIR. Windowed, with the debug mode on from the start:
+# -win -xres 1280 -yres 720 -debugMode -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start -420 -400 facing 0
+0: spawn p1 me AlliedAntiInfantryInfantry near start -380 -330 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near start -460 -330 facing 0
+0: everyone stance HOLD_FIRE
+30: t1 move near t1 0 -600
+30: p1 move near p1 60 -600
+30: p2 move near p2 -60 -600
+40: select t1
+0: lua tests.game.debugmode
+3000: quit

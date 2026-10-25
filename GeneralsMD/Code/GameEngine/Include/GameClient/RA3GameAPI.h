@@ -112,6 +112,11 @@
 //   game.resources() -> { privateMB, handles, gdi, user (the process's), textures, buffers, gpuUsedMB, gpuMB,
 //                    pipelines (the renderer's; nil without one) }  what is held now: long runs must not grow (R7.8 (5))
 //   game.snapshot(name)  (tests, R7.8 (6)) the next frame shown is saved as <VK8_DUMP_DIR>\<name>.bmp
+//   The debug mode (R10.13, GameClient/DebugMode.h): game.debugMode([on]) -> on   game.debugOptions([{ cells, paths,
+//                    buildings, selectedOnly }]) -> the options   game.debugPause(on), game.debugStep([frames]) -> true, or
+//                    false and why   game.debugText() -> what its window shows   game.debugDrawn() -> { objects, cells,
+//                    goalCells, pathPoints, buildingCells } (what the overlay drew last)   game.debugWindowShot(name) (its
+//                    window saved as <VK8_DUMP_DIR>\<name>.bmp)
 //   game.result() -> "victory", "defeat", "gameover" (an observer's) or nil: how the game has ended for the local player
 //                        (R7.6)
 //   game.powerButton(power) -> { image, title, description, typeDescription, targets (places to pick: 0 none) }

@@ -15,6 +15,20 @@ test.case("the module is there", function()
   end
 end)
 
+test.case("(R10.13) the debug mode outside a game", function()
+  test.eq(game.debugMode(), false)
+  local ok, why = game.debugPause(true)
+  test.eq(ok, false)
+  test.eq(why, "not in a game")
+  test.eq(game.debugStep(1), false)
+  test.eq(game.debugText():find("不在游戏中", 1, true) ~= nil, true)
+  local o = game.debugOptions { buildings = true }
+  test.eq(o.buildings, true)
+  test.eq(o.cells, true)
+  test.eq(game.debugOptions { buildings = false }.buildings, false)
+  test.eq(game.debugDrawn().objects, 0)
+end)
+
 test.case("no game: nothing to see", function()
   test.eq(game.inGame(), false)
   test.eq(game.object(1), nil)

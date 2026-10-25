@@ -41,6 +41,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetSlider.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/DebugMode.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGUICallbacks.h"
 #include "W3DDevice/GameClient/W3DInGameUI.h"
@@ -393,6 +394,9 @@ void W3DInGameUI::draw()
 	// draw selection region if drag selecting
 	if( m_isDragSelecting )
 		drawSelectionRegion();
+
+	// OpenCNC (R10.13) the debug mode's overlay: the units' pathfinding cells, geometry and paths (GameClient/DebugMode.h)
+	DebugMode::drawOverlay();
 
 	// for each view draw hints
 	/// @todo should the UI be iterating through views like this?

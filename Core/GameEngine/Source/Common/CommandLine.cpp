@@ -32,6 +32,7 @@
 #include "Common/version.h"
 #include "Common/WorkingDirectory.h"
 #include "GameClient/ClientInstance.h"
+#include "GameClient/DebugMode.h"
 #include "GameClient/TerrainVisual.h" // for TERRAIN_LOD_MIN definition
 #include "GameClient/GameText.h"
 #include "GameNetwork/NetworkDefs.h"
@@ -1265,6 +1266,14 @@ Int parseRA3Spawn(char *args[], Int num)
 	return 1;
 }
 
+// (R10.13) -debugMode: the debug mode on from the start (GameClient/DebugMode.h: the units' pathfinding cells and paths
+// over the view, a window with the selected objects, pause and frame steps)
+Int parseDebugMode(char *args[], Int num)
+{
+	DebugMode::enableAtStart();
+	return 1;
+}
+
 // -ra3skirmish <maps\name\name.map>: start a skirmish on that map (local player and one idle AI)
 Int parseRA3Skirmish(char *args[], Int num)
 {
@@ -1646,6 +1655,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-ra3anim", parseRA3Anim },
 	{ "-ra3spawn", parseRA3Spawn },
 	{ "-ra3skirmish", parseRA3Skirmish },
+	{ "-debugMode", parseDebugMode },
 	{ "-ra3test", parseRA3Test },
 	{ "-ra3scenario", parseRA3Scenario },
 	{ "-ra3luatest", parseRA3LuaTest },
