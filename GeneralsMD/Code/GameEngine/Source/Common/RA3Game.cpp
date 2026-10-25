@@ -102,6 +102,7 @@
 #include "lauxlib.h"
 #include "Common/GameEngine.h"
 #include "GameNetwork/GameInfo.h"
+#include "Common/Recorder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -218,6 +219,25 @@ void loadIni(const std::string &name, const std::string &textIn)
 	ini.loadFromMemory(AsciiString(name.c_str()), text.c_str(), text.size(), INI_LOAD_OVERWRITE, nullptr);
 }
 
+/// (multi-game 1.3.5) the scenario's "me": the local player; while a replay plays (its viewer is an observer) the player
+/// who recorded it, the replay's local slot, so that a scenario puts its units down for the same players as when the
+/// replay was recorded (the replay has the orders: what the scenario posts as the player's then is dropped)
+Player *scenarioPlayer()
+{
+	if (!ThePlayerList)
+		return nullptr;
+	if (TheRecorder && TheRecorder->isPlaybackMode())
+		if (const GameInfo *info = TheRecorder->getGameInfo())
+			if (info->getLocalSlotNum() >= 0)
+			{
+				AsciiString name;
+				name.format("player%d", info->getLocalSlotNum());
+				if (Player *p = ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(name)))
+					return p;
+			}
+	return ThePlayerList->getLocalPlayer();
+}
+
 Player *enemyOf(Player *me)
 {
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
@@ -289,7 +309,7 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 void spawn()
 {
 	g_spawned = true;
-	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	Player *me = scenarioPlayer();
 	if (!me || g_imported.empty())
 		return;
 	// next to the local player's first unit (the command centre or dozer at the start position)
@@ -982,7 +1002,7 @@ Object *unitByName(const std::string &name)
 	// (R6.7) the players' spell books (their powers): "spellbook", "enemyspellbook"
 	if (name == "spellbook" || name == "enemyspellbook")
 	{
-		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *me = scenarioPlayer();
 		Player *p = name == "spellbook" ? me : (me ? enemyOf(me) : nullptr);
 		return p ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
 	}
@@ -1042,7 +1062,7 @@ bool parseWhere(const std::vector<std::string> &w, size_t &i, Coord3D &out)
 			base = g_scn.anchor;
 		else if (w[i + 1] == "start")
 		{
-			Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			Player *me = scenarioPlayer();
 			bool found = false;
 			for (Object *o = TheGameLogic->getFirstObject(); o && me; o = o->getNextObject())
 				if (o->getControllingPlayer() == me)
@@ -1127,7 +1147,7 @@ int luaScnName(lua_State *L)
 		return luaL_error(L, "scenario.name: no object %d", (int)lua_tointeger(L, 2));
 	g_scn.units[name] = o->getID();
 	g_scn.kinds[name] = o->getTemplate();
-	g_scn.mine[name] = o->getControllingPlayer() == (ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr);
+	g_scn.mine[name] = o->getControllingPlayer() == (scenarioPlayer());
 	return 0;
 }
 
@@ -1520,7 +1540,7 @@ void reportMeasure(const std::string &name, UnsignedInt t)
 bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> &who)
 {
 	const std::vector<std::string> &w = c.words;
-	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	Player *me = scenarioPlayer();
 	for (Object *o : who)
 		if (o->getControllingPlayer() != me)
 			return false;
@@ -1689,7 +1709,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 /// (R7.5) the objects placed by messages: named once they are there (the newest of that kind near where it was put)
 void namePlaced(UnsignedInt t)
 {
-	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	Player *me = scenarioPlayer();
 	for (size_t i = 0; i < g_scn.pendingNames.size();)
 	{
 		const Scenario::Pending &p = g_scn.pendingNames[i];
@@ -1726,7 +1746,7 @@ void namePlaced(UnsignedInt t)
 void runCommand(const ScnCommand &c, UnsignedInt t)
 {
 	const std::vector<std::string> &w = c.words;
-	Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	Player *me = scenarioPlayer();
 	if (w[0] == "spawn" && w.size() >= 5)
 	{
 		// (R5.8) neutral: the map's neutral player (a civilian building); (R7.8 (4)) p<k>: the k-th slot's
@@ -1888,6 +1908,26 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		g_scn.mine[w[1]] = best->getControllingPlayer() == me;
 		scn("t=%u found %s = %s (id %u) at %.1f %.1f", t, w[1].c_str(), w[2].c_str(), (unsigned)best->getID(),
 		    best->getPosition()->x, best->getPosition()->y);
+		return;
+	}
+	if (w[0] == "member" && w.size() >= 4)
+	{
+		// (multi-game 1.3.5) member <unit> <squad> <n>: the name for the squad's n-th member (from 1; an order to it is
+		// one for its squad: a selection names the squad, an attack on another squad's member is one on that squad)
+		Object *sq = unitByName(w[2]);
+		const CC3HordeContain *horde = sq ? CC3HordeContain::of(sq) : nullptr;
+		const Int k = atoi(w[3].c_str());
+		Object *m = horde && k >= 1 && k <= horde->getMemberCount() ? TheGameLogic->findObjectByID(horde->getMember(k - 1)) : nullptr;
+		if (!m)
+		{
+			scn("t=%u line %d: member %s: %s has no member %s", t, c.line, w[1].c_str(), w[2].c_str(), w[3].c_str());
+			return;
+		}
+		g_scn.units[w[1]] = m->getID();
+		g_scn.kinds[w[1]] = m->getTemplate();
+		g_scn.mine[w[1]] = m->getControllingPlayer() == scenarioPlayer();
+		scn("t=%u named %s = member %d of %s (%s, id %u)", t, w[1].c_str(), k, w[2].c_str(), m->getTemplate()->getName().str(),
+		    (unsigned)m->getID());
 		return;
 	}
 	if (w[0] == "group" && w.size() >= 3)
@@ -2299,7 +2339,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	// keeps it in the game: MP_COUNT_FOR_VICTORY), not its spell book
 	if (w[0] == "killall" && w.size() >= 2)
 	{
-		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *me = scenarioPlayer();
 		Player *p = w[1] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
 		const std::string what = w.size() >= 3 ? w[2] : "all";
 		std::vector<Object *> list;
@@ -2318,7 +2358,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "expect" && w.size() >= 2 && (w[1] == "defeated" || w[1] == "notdefeated" || w[1] == "victorious" ||
 	                                          w[1] == "radar" || w[1] == "noradar"))
 	{
-		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *me = scenarioPlayer();
 		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
 		bool v = false;
 		if (p && TheVictoryConditions && (w[1] == "defeated" || w[1] == "notdefeated"))
@@ -2446,7 +2486,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	// (R6.1) the money of the local player (or the enemy: "expect money enemy > 5000"); "money <amount> [enemy]" sets it
 	if (w[0] == "money" && w.size() >= 2)
 	{
-		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *me = scenarioPlayer();
 		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
 		if (p && p->getMoney())
 		{
@@ -2459,7 +2499,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "expect" && w.size() >= 4 && w[1] == "money")
 	{
 		const bool enemy = w.size() >= 5 && w[2] == "enemy";
-		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *me = scenarioPlayer();
 		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
 		const Real money = p && p->getMoney() ? (Real)p->getMoney()->countMoney() : -1.0f;
 		const std::string &op = w[enemy ? 3 : 2], &value = w[enemy ? 4 : 3];
@@ -2640,7 +2680,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "seen" || what == "unseen")
 		{
 			// (R6.9 (4)) the local player (or the enemy: "... enemy") sees where it is now (no shroud, no fog there)
-			Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			Player *me = scenarioPlayer();
 			const Player *who = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
 			const bool seen = who && ThePartitionManager &&
 			                  ThePartitionManager->getShroudStatusForPlayer(who->getPlayerIndex(), o->getPosition()) == CELLSHROUD_CLEAR;
@@ -2651,7 +2691,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "spied" || what == "notspied")
 		{
 			// (R6.9 (2)) the local player sees what it sees (a spy's vision: Object::setVisionSpied)
-			const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			const Player *me = scenarioPlayer();
 			const bool spied = me && (o->getVisionSpiedMask() & (1 << me->getPlayerIndex())) != 0;
 			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
 			expectResult(c, what == "spied" ? spied : !spied, text);
@@ -2722,7 +2762,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "owner" && w.size() >= 4)
 		{
 			// (R5.8) whose it is now (a garrisoned civilian building is its garrison's)
-			Player *me = ThePlayerList->getLocalPlayer();
+			Player *me = scenarioPlayer();
 			const Player *p = o->getControllingPlayer();
 			const char *who = p == me ? "me" : p == ThePlayerList->getNeutralPlayer() ? "neutral" : me && p == enemyOf(me) ? "enemy" : "other";
 			snprintf(text, sizeof(text), "%s owner %s (%s)", w[1].c_str(), w[3].c_str(), who);
