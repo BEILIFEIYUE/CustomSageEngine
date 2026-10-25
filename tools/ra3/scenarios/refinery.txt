@@ -1,0 +1,12 @@
+# The selection panel of a refinery (R10.10): its name centred on the name bar, and its command set's button (build an
+# ore collector, UNIT_BUILD) in the ability's place. Map: -ra3skirmish map_mp_2_feasel1, windowed; screenshots:
+# VK8_DUMP_FRAMES.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: spawn rf me AlliedRefinery near start 0 250 facing 315
+0: spawn p1 me AlliedPowerPlant near start 330 250 facing 315
+1: camera near start 0 250
+30: select rf
+900: quit

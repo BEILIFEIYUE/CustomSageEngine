@@ -11,7 +11,8 @@
 --   "infiltratedOverlay",    shown by the game for a spy's work and an ore node: hidden (their scripts hide them until
 --   "oreRemaining"           the game says otherwise)
 --   "abilities.0.stage"      the ability's button (UnitSecondaryAbilityCommandButton loaded into it: "_disabled", "_up",
---                            "_over", "_down"; "image" / "disabledImage" its picture; a toggle's picture for its state)
+--                            "_over", "_down"; "image" / "disabledImage" its picture; a toggle's picture for its state);
+--                            (R10.10) without one, the unit the building makes itself (UNIT_BUILD: the refinery's)
 --   "basicCommands"          attackMoveButton, reverseMoveButton, forceAttackButton, unitIntroButton
 --   "advCommands"            "_closed" / "_open" (its "openAdvancedCommandsButton"); on its "panel" the stances
 --                            (aggressive, guard, hold ground, hold fire), stop, force move, planning and waypoint mode
@@ -44,6 +45,7 @@ local WORKING = { attackMoveButton = true, stopButton = true, aggressiveStanceBu
                   holdGroundStanceButton = true, holdFireStanceButton = true }
 
 local s = nil
+local NAME_DROP = 3     -- (R10.10) the name's text, lower by this much (the movie's units): in the bar's middle
 
 local function atDepth(obj, depth)
   if not obj or not obj.alive then
@@ -150,6 +152,11 @@ local function useAbility()
   if not a or not s.abilityReady then
     return
   end
+  -- (R10.10) a building's own unit (UNIT_BUILD: the refinery's ore collector): made by the first selected one
+  if a.type == "UNIT_BUILD" then
+    game.produce(s.ids[1], a.object)
+    return
+  end
   -- every selected object that has it
   local users = {}
   for _, id in ipairs(s.ids) do
@@ -192,6 +199,18 @@ local function showAbility(a)
   end
   if not s.abilityLoaded then
     s.abilityLoaded = stage:loadMovie("unitsecondaryabilitycommandbutton") ~= nil
+    -- (R10.10) the button fills the slot, as the original's: the slot's white rectangle (hidden, at depth 1 beside the
+    -- stage) is its size; the movie's own is smaller (45 of 75 pixels)
+    local slot = s.abilityLoaded and atDepth(stage.parent, 1)
+    if slot then
+      local px0, py0, px1, py1 = slot:bounds()
+      local bx0, by0, bx1, by1 = stage:bounds()
+      if px1 > px0 and py1 > py0 and bx1 > bx0 and by1 > by0 then
+        local k = math.min((px1 - px0) / (bx1 - bx0), (py1 - py0) / (by1 - by0))
+        stage.scaleX = stage.scaleX * k
+        stage.scaleY = stage.scaleY * k
+      end
+    end
     if not s.abilityLoaded then
       return
     end
@@ -263,6 +282,13 @@ local function showType(o)
   if name and name.kind == "text" and o.displayName and name.text ~= o.displayName then
     name.text = o.displayName
   end
+  -- (R10.10) the name in the middle of its bar (the movie's field puts the line's glyphs in its upper part: 0.2 of the
+  -- bar's height above its middle; the original's too, a little less); once for each field (a new one each time the
+  -- panel's state places it again)
+  if name and name.kind == "text" and name.id ~= s.nameId then
+    s.nameId = name.id
+    name.y = name.y + NAME_DROP
+  end
 end
 
 local function showSingle(o)
@@ -323,11 +349,25 @@ function selection.update(ms)
   if #ids == 1 then
     showSingle(first)
   end
-  -- the first selected object's first ability with a button and a power
+  -- the first selected object's first ability with a button and a power; (R10.10) else the unit it makes itself
+  -- (UNIT_BUILD: the refinery's ore collector, the original's button there)
   local ability = nil
   for _, a in ipairs(game.abilities(first.id)) do
     if not ability and a.power and a.buttons and #a.buttons > 0 and (a.type == "SPECIAL_POWER") then
       ability = a
+    end
+  end
+  if not ability then
+    for _, a in ipairs(game.abilities(first.id)) do
+      if not ability and a.type == "UNIT_BUILD" and a.object then
+        -- (its button: the unit's own picture, BuildUnit; ready when the building can make one now)
+        for _, c in ipairs(game.commands(first.id)) do
+          if not ability and c.kind == "unit" and c.name == a.object and c.image then
+            ability = { type = "UNIT_BUILD", command = a.command, object = a.object, buttons = { { image = c.image } },
+                        ready = c.available and 1 or 0 }
+          end
+        end
+      end
     end
   end
   showAbility(ability)

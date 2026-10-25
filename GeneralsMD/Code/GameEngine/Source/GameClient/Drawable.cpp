@@ -4210,6 +4210,34 @@ ModelConditionFlags Drawable::getDrawConditions() const
 	}
 	if (isSelected())
 		now.set(MODELCONDITION_SELECTED);
+	// OpenCNC (Red Alert 3, R10.10): an airfield's hangar doors (PARKINGPLACE_<n>_DOOR_*): opening and closing as its doors
+	// do (DOOR_<n>_*: an aircraft coming out), open while the place has an aircraft, else closed (the original: one
+	// aircraft, three hangars shut)
+	if (obj && TheGlobalData->m_ra3Only)
+		for (BehaviorModule **b = obj->getBehaviorModules(); b && *b; ++b)
+			if (const ParkingPlaceBehaviorInterface *pp = (*b)->getParkingPlaceBehaviorInterface())
+			{
+				static const ModelConditionFlagType DOOR_OPENING[4] = {MODELCONDITION_DOOR_1_OPENING, MODELCONDITION_DOOR_2_OPENING,
+				                                                       MODELCONDITION_DOOR_3_OPENING, MODELCONDITION_DOOR_4_OPENING};
+				static const ModelConditionFlagType DOOR_CLOSING[4] = {MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_2_CLOSING,
+				                                                       MODELCONDITION_DOOR_3_CLOSING, MODELCONDITION_DOOR_4_CLOSING};
+				static const ModelConditionFlagType DOOR_OPEN[4] = {MODELCONDITION_DOOR_1_WAITING_OPEN, MODELCONDITION_DOOR_2_WAITING_OPEN,
+				                                                    MODELCONDITION_DOOR_3_WAITING_OPEN, MODELCONDITION_DOOR_4_WAITING_OPEN};
+				for (Int i = 0; i < pp->getSpaceCount() && i < 4; ++i)
+				{
+					Int st;	// 0 opening, 1 open, 2 closing, 3 closed: PARKINGPLACE_1_DOOR_OPENING + 4 * st + i
+					if (now.test(DOOR_OPENING[i]))
+						st = 0;
+					else if (now.test(DOOR_CLOSING[i]))
+						st = 2;
+					else if (now.test(DOOR_OPEN[i]) || pp->getSpaceOccupant(i) != INVALID_ID)
+						st = 1;
+					else
+						st = 3;
+					now.set((ModelConditionFlagType)(MODELCONDITION_PARKINGPLACE_1_DOOR_OPENING + 4 * st + i));
+				}
+				break;
+			}
 	if (now.test(MODELCONDITION_ATTACKING))
 		now.set(MODELCONDITION_ENGAGED);
 	if (const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr)

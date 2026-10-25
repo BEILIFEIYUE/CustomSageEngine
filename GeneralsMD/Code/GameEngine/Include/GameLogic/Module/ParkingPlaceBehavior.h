@@ -156,6 +156,14 @@ public:
 	virtual Bool calcBestParkingAssignment( ObjectID id, Coord3D *pos, Int *oldIndex = nullptr, Int *newIndex = nullptr ) override { return FALSE; }
 	virtual const std::vector<Coord3D>* getTaxiLocations( ObjectID id ) const override { return nullptr; }
 	virtual const std::vector<Coord3D>* getCreationLocations( ObjectID id ) const override { return nullptr; }
+	virtual Int getSpaceCount() const override
+	{
+		return getParkingPlaceBehaviorModuleData()->m_numRows * getParkingPlaceBehaviorModuleData()->m_numCols;
+	}
+	virtual ObjectID getSpaceOccupant( Int index ) const override
+	{
+		return index >= 0 && index < (Int)m_spaces.size() ? m_spaces[index].m_objectInSpace : INVALID_ID;
+	}
 
 private:
 

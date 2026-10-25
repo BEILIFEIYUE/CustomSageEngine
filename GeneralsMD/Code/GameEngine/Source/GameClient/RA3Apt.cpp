@@ -79,7 +79,8 @@ bool invert(const Matrix &m, Matrix &out)
 	return true;
 }
 
-const float FIELD_OF_VIEW = 55.0f;	// (R7.7) degrees across the stage: the perspective of clips placed in 3D
+const float FIELD_OF_VIEW = 63.5f;	// (R7.7) degrees across the stage: the perspective of clips placed in 3D (R10.10: measured
+									// against the original main menu: at 55, Flash's default, its walls end inside the window)
 
 /// (R10.7) a placement's colour: EA's records keep Flash's colour transform as a multiply (ARGB) and, in the next
 /// field, an add (ARGB, its alpha 0: Flash's tint and brightness, e.g. the slider's ticks: multiply 0, add 0x65; a tint:
@@ -1107,7 +1108,7 @@ Matrix RA3AptPlayer::stageMatrix(const Shown &s) const
 //-------------------------------------------------------------------------------------------------
 void RA3AptPlayer::setPerspective(const Shown &s)
 {
-	// as Flash's: the stage's width seen at 55 degrees, from its middle (the window's: the stage is centred in it)
+	// the stage's width seen at FIELD_OF_VIEW degrees, from its middle (the window's: the stage is centred in it)
 	float stageW, stageH;
 	stageSize(s.file, s.screen, stageW, stageH);
 	m_focal = stageW * 0.5f / tanf(FIELD_OF_VIEW * 0.5f * 3.14159265f / 180.0f) * stageMatrix(s).m00;

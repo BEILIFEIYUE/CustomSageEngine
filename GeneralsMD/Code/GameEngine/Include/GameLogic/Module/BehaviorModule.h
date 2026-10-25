@@ -256,6 +256,9 @@ public:
 
 	virtual const std::vector<Coord3D>* getTaxiLocations( ObjectID id ) const = 0;
 	virtual const std::vector<Coord3D>* getCreationLocations( ObjectID id ) const = 0;
+	/// OpenCNC (Red Alert 3, R10.10): its places (rows times columns) and what is in one (INVALID_ID: none), for the drawing
+	virtual Int getSpaceCount() const { return 0; }
+	virtual ObjectID getSpaceOccupant( Int index ) const { return INVALID_ID; }
 };
 
 //-------------------------------------------------------------------------------------------------

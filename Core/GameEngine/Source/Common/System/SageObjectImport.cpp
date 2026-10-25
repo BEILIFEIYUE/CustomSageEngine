@@ -2883,6 +2883,10 @@ std::string Importer::object(const Asset &go)
 		}
 	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
+	// (R10.10) the angle it is placed at (the construction yard 315 degrees, the barracks and the airfield 225: the
+	// buildings stand at 45 degrees to the view); the field is in radians, the engine's INI in degrees
+	if (t.has("PlacementViewAngle"))
+		s += "  PlacementViewAngle = " + num(t.getFloat("PlacementViewAngle") * 180.0f / kPi) + "\n";
 	// (R7.6) what the interface shows of it: the build queue it is made in (its page), its button's and portrait's
 	// images (weak references to PackedTextureImages: their names' hashes)
 	{
@@ -4904,6 +4908,12 @@ std::string Importer::object(const Asset &go)
 						state += std::string(" MODIFIER:") + am->instanceName();
 					if (const Asset *snd = ts.getRef("EnterStateSound"))
 						state += std::string(" SOUND:") + snd->instanceName();
+					// (R10.10) the object scripts' OnGenericEvent on entering it (the Javelin soldier's laser_on, laser_off)
+					{
+						const std::string lua = ts.getString("GenericLuaEventParameter");
+						if (!lua.empty() && lua.find_first_of(" \t\r\n") == std::string::npos)
+							state += " LUA:" + lua;
+					}
 					// (R5.13) disabled while in it (DisabledType: HELD, the engineer's medical tent)
 					// (one value: DisabledType, DEFAULT none)
 					if (ts.has("DisabledType"))

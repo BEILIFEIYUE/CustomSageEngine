@@ -707,6 +707,12 @@ void GameClient::update()
 							ss = OBJECTSHROUD_CLEAR;
 						}
 					}
+					// OpenCNC (Red Alert 3, R10.10): a building the fog shows (a neutral one, or one seen before: the logic gave it
+					// a ghost object and left it fogged) is drawn itself, darkened by the fog, and can be picked (the original's
+					// tech buildings and the city in the fog from the start): Red Alert 3's models are no render objects a
+					// ghost object can copy
+					if (TheGlobalData->m_ra3Only && ss == OBJECTSHROUD_FOGGED && object->hasGhostObject())
+						ss = OBJECTSHROUD_CLEAR;
 					draw->setFullyObscuredByShroud(ss >= OBJECTSHROUD_FOGGED);
 				}
 			}

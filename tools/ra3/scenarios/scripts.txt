@@ -1,0 +1,19 @@
+# The game's object scripts (R10.10, GameClient/RA3ObjectScripts.h): data\scripts\scripts.lua through
+# scriptevents.xml. Two Javelin soldiers: their laser hidden (their toggle's first state sends laser_off), then j2's
+# radar lock on (laser_on: the beam shown); an IFV and a Hammer tank with their upgrades' parts hidden (OnCreated), a
+# barracks without its tech levels' parts (Upgrade_02, Upgrade_03).
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RA3_SCRIPTS=1 logs each call; screenshots: VK8_DUMP_FRAMES.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn j1 me AlliedAntiVehicleInfantry near start -30 -200 facing 0
+0: spawn j2 me AlliedAntiVehicleInfantry near start 30 -200 facing 0
+0: spawn ifv me AlliedAntiAirVehicleTech1 near start -110 -260 facing 0
+0: spawn hm me SovietAntiVehicleVehicleTech1 near start 110 -260 facing 0
+0: spawn rax me AlliedBarracks near start 0 -420 facing 0
+0: everyone stance HOLD_FIRE
+1: all stop
+1: camera j1
+60: j2 ability RA3_SpecialPower_RadarLock
+90: report j1 j2
+900: quit

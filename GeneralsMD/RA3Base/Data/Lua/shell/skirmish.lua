@@ -191,8 +191,9 @@ function model.status(i, capacity)
   for k, st in ipairs(STATES) do
     shown[k] = str(STATE_LABELS[st], st)
   end
+  -- (R10.10) beyond the map's players: closed, the menu still open (the original's arrow is lit; its list: Closed)
   if i > capacity then
-    return { shown[1] }, { "closed" }, "closed", false
+    return { shown[1] }, { "closed" }, "closed", true
   end
   return shown, STATES, setup.slots[i].state, true
 end

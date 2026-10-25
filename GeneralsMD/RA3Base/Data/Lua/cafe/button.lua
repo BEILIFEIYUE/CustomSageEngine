@@ -11,8 +11,9 @@
 --
 -- (R7.7) Contents with the class's own states ("_unselected", "_unselectedRollover", "_selected", "_selectedRollover",
 -- "_downState", "_disable": the options screen's tabs, tabButtonContentClip): options.selectable; b:setSelected(on)
--- shows it chosen (std_Mousebutton_visual's doSelect); the label's colour as the class set it (0xFF8300, rolled over
--- 0xFFFFCB, disabled 0xB6B6B6).
+-- shows it chosen (std_Mousebutton_visual's doSelect). The label's colour as the class set it, (R10.10) on every button
+-- (its doUnselect, doUnselectedRollover, doDisable, visual_mouseDownEvent: the skirmish's Back / Load / Begin were
+-- white, the field's own colour): 0xFF8300, rolled over 0xFFFFCB, disabled or pressed 0xB6B6B6; its shadow black.
 --
 -- button.make(holder, label, onClick [, options]) -> b, or nil and why. label: a string key ("GUI:...", "$GUI:...") or a
 --   text. options: content ("<screen>:<export>": default "std_mousebutton:buttonContentSymbol"), states (false: one frame
@@ -80,6 +81,7 @@ function button.make(holder, label, onClick, options)
     end
     if not b.selectable then
       frame(b.enabled and (b.over and "roll over" or "default") or "_disable")
+      b:labelColor(not b.enabled and LABEL_DISABLED or (b.over and LABEL_ROLLOVER or LABEL_COLOR))
       return
     end
     if not b.enabled then
@@ -110,6 +112,7 @@ function button.make(holder, label, onClick, options)
   content:on("press", function()
     if b.enabled then
       frame("_downState")
+      b:labelColor(LABEL_DISABLED)
       if b.click ~= "" then
         ui.sound(b.click)
       end
@@ -130,6 +133,11 @@ function button:labelColor(color)
   local field = self.content.alive and self.content:find("labelMC.labelTF")
   if field and field.kind == "text" then
     field.textColor = color
+  end
+  -- (std_Mousebutton_labelShadow_textColor: black)
+  local shadow = self.content.alive and self.content:find("labelShadowTF.labelTF")
+  if shadow and shadow.kind == "text" then
+    shadow.textColor = 0x000000
   end
 end
 

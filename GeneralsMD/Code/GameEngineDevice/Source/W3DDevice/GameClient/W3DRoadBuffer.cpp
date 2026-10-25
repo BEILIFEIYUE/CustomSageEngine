@@ -3493,8 +3493,13 @@ void W3DRoadBuffer::setupRA3Roads()
 	Int firstSlot = 0;
 	for (TerrainRoadType *road = TheTerrainRoads->firstRoad(); road; road = TheTerrainRoads->nextRoad(road))
 		firstSlot++;
+	// GGC_RA3_ROADS=1: each road's ends (name, flags, where) in the log
+	static const bool logEnds = getenv("GGC_RA3_ROADS") && getenv("GGC_RA3_ROADS")[0] == '1';
 	for (MapObject *o = MapObject::getFirstMapObject(); o; o = o->getNext())
 	{
+		if (logEnds && (o->getFlag(FLAG_ROAD_POINT1) || o->getFlag(FLAG_ROAD_POINT2)))
+			fprintf(stderr, "[ra3roads] end %s flags %08X at %.0f %.0f\n", o->getName().str(), (unsigned)o->getFlags(),
+			        o->getLocation()->x, o->getLocation()->y);
 		if (!o->getFlag(FLAG_ROAD_POINT1) || TheTerrainRoads->findRoad(o->getName()) || findRA3Road(o->getName()))
 			continue;
 		if (firstSlot + (Int)m_ra3Roads.size() >= m_maxRoadTypes)

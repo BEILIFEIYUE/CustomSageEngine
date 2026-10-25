@@ -28,11 +28,14 @@
 // trooper's short circuit: it stays where it is). UnpackTime: switching to a state but the first takes that long (the
 // model UNPACKING), PackTime: back to the first (PACKING); the old state holds until then, and the ability cannot be
 // used meanwhile.
+// (R10.10) LUA:<data>: entering the state sends the object's scripts OnGenericEvent(self, data) (GenericLuaEventParameter:
+// the Javelin soldier's laser_on / laser_off; GameClient/RA3ObjectScripts.h), the first state's when the object is made.
 //
 //   Behavior = RA3ToggleAbilityUpdate ModuleTag_RA3Toggle1
 //     SpecialPowerTemplate = RA3_SpecialPower_ToggleRiotShield
 //     State = SOUND:ALL_Peacekeeper_GunModeMS
 //     State = STATUS:GENERIC_TOGGLE_STATE CONDITION:USER_6 ARMOR:PLAYER_UPGRADE MODIFIER:AttributeModifier_RiotShield
+//     (State = ... LUA:laser_on)
 //     (LOCOMOTOR:NORMAL_UPGRADED ...)
 //     (TriggerModifier = AttributeModifier_JapanAntiAirVehicleTransformation)
 //     (UnpackTime = 1000)  (PackTime = 1000)  (State = ... DISABLED:HELD)
@@ -61,6 +64,7 @@ public:
 		AsciiString sound;
 		Int locomotorSet = -1;     ///< LocomotorSetType, -1 none
 		std::vector<Int> disabled; ///< (R5.13) DisabledType, while in it
+		AsciiString luaEvent;      ///< (R10.10) the scripts' OnGenericEvent on entering it
 	};
 
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
@@ -105,6 +109,8 @@ public:
 	Int getState() const { return m_state; }
 	/// (R7.6) the state of an object's toggle of that power (0: the first), -1 if it has none (the interface's button)
 	static Int stateOf( const Object *obj, const SpecialPowerTemplate *sp );
+	/// (R10.10) the scripts' events of the states an object's toggle abilities are in (LUA:)
+	static void luaEventsOf( const Object *obj, std::vector<AsciiString> &out );
 
 private:
 	void applyState( Int state, Bool on );

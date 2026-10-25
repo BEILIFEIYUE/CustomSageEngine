@@ -1,0 +1,10 @@
+# Looks at places of the map (R10.10): the map seen (reveal), the camera at one place after another, 5 s each;
+# screenshots by VK8_DUMP_FRAMES. map_mp_2_feasel1: 3450 2350 is the city's crossroads by the hospital, 3200 1900
+# the original's screenshot of issue 5 (the street segments, HV_StreetSegment*).
+
+faction: Allies Soviet
+0: reveal
+1: list HV_StreetSegment09
+1: list HV_StreetSegment10
+1: camera at 3200 1900
+900: quit

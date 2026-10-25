@@ -1,0 +1,9 @@
+# The fog's neutral buildings (R10.10): the tech buildings and the city in the fog from the start, drawn there darkened
+# (the logic leaves them fogged with a ghost object; the client draws the drawable itself) and pickable; units in the fog
+# stay hidden. Map: -ra3skirmish map_mp_2_feasel1, windowed; screenshots: VK8_DUMP_FRAMES (the observation post at
+# 2898 3310, then the hospital's crossroads).
+
+faction: Allies Soviet
+1: camera at 2898 3310
+300: camera at 3450 2350
+600: quit

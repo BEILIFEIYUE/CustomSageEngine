@@ -34,12 +34,13 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameClient/RA3ObjectScripts.h"
 
 #include <cstring>
 
 namespace
 {
-// State = NONE | STATUS:<name> CONDITION:<name> ARMOR:<name> MODIFIER:<name> SOUND:<name> ...
+// State = NONE | STATUS:<name> CONDITION:<name> ARMOR:<name> MODIFIER:<name> SOUND:<name> LUA:<data> ...
 void parseState(INI *ini, void *, void *store, const void *)
 {
 	RA3ToggleAbilityUpdateModuleData::State st;
@@ -59,6 +60,8 @@ void parseState(INI *ini, void *, void *store, const void *)
 			st.modifier = token + 9;
 		else if (strnicmp(token, "SOUND:", 6) == 0)
 			st.sound = token + 6;
+		else if (strnicmp(token, "LUA:", 4) == 0)
+			st.luaEvent = token + 4;
 		else if (strnicmp(token, "DISABLED:", 9) == 0)
 		{
 			// (Red Alert 3's names: HELD; the engine's: DISABLED_HELD)
@@ -129,6 +132,23 @@ Int RA3ToggleAbilityUpdate::stateOf( const Object *obj, const SpecialPowerTempla
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3ToggleAbilityUpdate::luaEventsOf( const Object *obj, std::vector<AsciiString> &out )
+{
+	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
+	if (!obj)
+		return;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		const RA3ToggleAbilityUpdate *t = static_cast<const RA3ToggleAbilityUpdate *>(*m);
+		const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = t->getRA3ToggleAbilityUpdateModuleData()->m_states;
+		if (t->m_state >= 0 && t->m_state < (Int)states.size() && states[t->m_state].luaEvent.isNotEmpty())
+			out.push_back(states[t->m_state].luaEvent);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** A state's statuses, model conditions, armor set and attribute modifier on (entering it) or off (leaving it). */
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::applyState( Int state, Bool on )
@@ -193,6 +213,8 @@ void RA3ToggleAbilityUpdate::switchTo( Int next )
 	applyState(m_state, FALSE);
 	m_state = next;
 	applyState(m_state, TRUE);
+	// (R10.10) the game's object scripts (what they do is drawn only)
+	RA3ObjectScripts::genericEvent(getObject(), d->m_states[m_state].luaEvent);
 	const AsciiString &sound = d->m_states[m_state].sound;
 	if (sound.isNotEmpty() && TheAudio)
 	{
@@ -298,4 +320,8 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 void RA3ToggleAbilityUpdate::loadPostProcess()
 {
 	SpecialPowerUpdateModule::loadPostProcess();
+	// (R10.10) the loaded state's script event (the drawable was made in the first state)
+	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
+	if (m_state > 0 && m_state < (Int)states.size())
+		RA3ObjectScripts::genericEvent(getObject(), states[m_state].luaEvent);
 }

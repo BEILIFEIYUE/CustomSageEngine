@@ -1483,6 +1483,13 @@ void RA3UI::start()
 				say("no frame %s", where.c_str());
 		}
 	}
+	// (R10.10) the mouse shown: the engine starts with it hidden and Generals' main menu shows it; with Red Alert 3's
+	// front end nothing did until the first game's load screen ended (no cursor in the front end before a first game)
+	if (TheMouse && TheGlobalData->m_ra3Apt.isEmpty())
+	{
+		TheMouse->setVisibility(TRUE);
+		TheMouse->setCursor(Mouse::ARROW);
+	}
 	// -ra3ui <script>
 	if (TheGlobalData->m_ra3UI.isNotEmpty())
 	{

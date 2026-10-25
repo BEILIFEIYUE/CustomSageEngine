@@ -166,6 +166,7 @@ struct DrawStates
 	std::vector<AnimState> anims;
 	std::vector<AnimSound> sounds;
 	std::string name;               // for the log: "AlliedConstructionYard/1"
+	std::string attachBone;         // (R10.10) AttachToBoneInAnotherModule: drawn at that bone of another draw module
 };
 
 std::map<std::pair<uint32_t, Int>, std::unique_ptr<DrawStates>> s_states;
@@ -367,6 +368,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		ds.reset(new DrawStates);
 		ds->name = std::string(go->instanceName()) + "/" + std::to_string(index);
 		const Sage::TokenObject &d = draws[index];
+		// (R10.10) a tech building's flag: at its main model's BoneFlag01
+		ds->attachBone = d.getString("AttachToBoneInAnotherModule");
 		int defaultModel = -1;
 		unsigned unreachable = 0;
 		for (const Sage::TokenObject &st : d.list("ModelConditionState"))
@@ -657,6 +660,7 @@ struct Runtime
 	float speed = 1;
 	float startFrame = 0;
 	std::map<std::string, bool> permanent;      // sub-object -> shown
+	bool terrainLike = false;                   // (R10.10) a TERRAIN_LIKE_GROUND_OBJECT: lifted over the ground
 	std::vector<SubObjectCommand> temporary;    // the animation state's, until it ends
 	std::vector<uint8_t> hidden;    // per part of the model
 	bool hiddenDirty = true;
@@ -817,6 +821,23 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done)
 		done = f >= last;
 		return f >= last ? last : f;
 	}
+}
+
+/// (R10.10) whether the GameObject is a TERRAIN_LIKE_GROUND_OBJECT (the city's street segments: flat meshes a little
+/// below their place, which the ground would hide)
+bool terrainLikeObject(uint32_t gameObjectId)
+{
+	const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+	if (!go)
+		return false;
+	int bit = -1;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
+		if (strcmp(e->name, "TERRAIN_LIKE_GROUND_OBJECT") == 0)
+			bit = e->value;
+	if (bit < 0)
+		return false;
+	const std::vector<uint32_t> kinds = Sage::TokenObject::root(*go).getFlags("KindOf", Sage::KindOfWords);
+	return (size_t)(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
 }
 
 void updateHidden(Runtime &r)
@@ -1074,6 +1095,8 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 		r.random = 2654435761u * (draw ? (uint32_t)draw->getID() : 1u) + 12345u;
 		if (d->m_gameObject.isNotEmpty() && d->m_drawModule >= 0)
 			r.states = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+		if (d->m_gameObject.isNotEmpty())
+			r.terrainLike = terrainLikeObject(idOf(d->m_gameObject));
 		if (!r.states)
 		{
 			// the INI's model, turret and animations (no GameObject to read the states from)
@@ -1181,6 +1204,41 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	world.t[0] = t[0][3];
 	world.t[1] = t[1][3];
 	world.t[2] = t[2][3];
+	// (R10.10) a module drawn at a bone of another (AttachToBoneInAnotherModule: the tech buildings' flag on its pole)
+	if (!r.states->attachBone.empty() && draw)
+		for (const DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		{
+			const WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface();
+			const RA3ModelDraw *other = wi ? static_cast<const RA3ModelDraw *>(wi) : nullptr;
+			Matrix3D bone;
+			if (!other || other == this || !other->namedBone(r.states->attachBone.c_str(), bone))
+				continue;
+			float b[3][3];
+			for (int i = 0; i < 3; ++i)
+			{
+				float len = 0;
+				for (int k = 0; k < 3; ++k)
+				{
+					b[i][k] = bone[k][i];
+					len += b[i][k] * b[i][k];
+				}
+				len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+				for (int k = 0; k < 3; ++k)
+					b[i][k] *= len;
+			}
+			quatFromRows(b, world.q);
+			world.t[0] = bone[0][3];
+			world.t[1] = bone[1][3];
+			world.t[2] = bone[2][3];
+			break;
+		}
+	// (R10.10) the street segments lie on the ground: their meshes are a little below their place (0.3), the ground
+	// over them where it is not quite flat; lifted (GGC_RA3_GROUND_LIFT, default 1)
+	if (r.terrainLike)
+	{
+		static const float lift = getenv("GGC_RA3_GROUND_LIFT") ? (float)atof(getenv("GGC_RA3_GROUND_LIFT")) : 1.0f;
+		world.t[2] += lift;
+	}
 
 	if (!r.model)
 	{
@@ -1872,8 +1930,11 @@ struct InstallSubObjectShower
 
 void RA3ModelDraw::showPart(const char *name, Bool show)
 {
-	if (!m_runtime || !name)
+	if (!name)
 		return;
+	// (R10.10) before its first drawing too (the object scripts' OnCreated: the drawable just made)
+	if (!m_runtime)
+		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
 	r.permanent[name] = show != FALSE;
 	r.hiddenDirty = true;

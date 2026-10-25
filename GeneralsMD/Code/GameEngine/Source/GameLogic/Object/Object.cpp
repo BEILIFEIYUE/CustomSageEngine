@@ -106,6 +106,7 @@
 #include "GameLogic/Module/UpgradeModule.h"
 
 #include "GameLogic/Object.h"
+#include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
@@ -510,6 +511,9 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	// emit message announcing object's creation
 	TheGameLogic->sendObjectCreated( this );
 
+	// OpenCNC (Red Alert 3, R10.10): the game's object scripts' OnCreated (what they do is drawn only: the drawable is made)
+	if (TheGlobalData->m_ra3Only)
+		RA3ObjectScripts::created( this );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2292,8 +2296,12 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		if ( type != DISABLED_HELD && !isDisabledByType( type ) )
 			pauseAllSpecialPowers( TRUE );
 
+		const Bool wasUnderpowered = type == DISABLED_UNDERPOWERED && isDisabledByType( type );
 		m_disabledTillFrame[ type ] = frame;
 		m_disabledMask.set( type, frame > TheGameLogic->getFrame() );
+		// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerOutage (drawn only: the lights off)
+		if( type == DISABLED_UNDERPOWERED && !wasUnderpowered && isDisabledByType( type ) && TheGlobalData->m_ra3Only )
+			RA3ObjectScripts::powerChanged( this, FALSE );
 
 		if( m_drawable )
 		{
@@ -2483,6 +2491,9 @@ Bool Object::clearDisabled( DisabledType type )
 
 	m_disabledTillFrame[ type ] = NEVER;
 	m_disabledMask.set( type, 0 );
+	// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
+	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only )
+		RA3ObjectScripts::powerChanged( this, TRUE );
 
 	DisabledMaskType exceptions;
 	exceptions.set(DISABLED_HELD);

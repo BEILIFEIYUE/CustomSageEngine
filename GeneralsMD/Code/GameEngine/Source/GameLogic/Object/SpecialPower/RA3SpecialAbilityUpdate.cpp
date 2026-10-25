@@ -598,13 +598,16 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	const Bool structure = tt->isKindOf(KINDOF_STRUCTURE);
 	Coord3D pos = *obj->getPosition();
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	// (R10.10) a building stands at its PlacementViewAngle (the MCV's construction yard: 315 degrees), whichever way
+	// what it was faced; else as that
+	const Real angle = structure && tt->getPlacementViewAngle() != 0.0f ? tt->getPlacementViewAngle() : obj->getOrientation();
 	// (its place cleared: shrubs gone, units told to move off)
 	if (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CLEAR_LOCATION)
-		TheBuildAssistant->clearForConstruction(tt, &pos, obj->getOrientation(), player, obj);
+		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
 	Object *n = TheThingFactory->newObject(tt, obj->getTeam(),
 	                                       structure ? MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION) : ObjectStatusMaskType());
 	n->setProducer(obj);
-	n->setOrientation(obj->getOrientation());
+	n->setOrientation(angle);
 	n->setPosition(&pos);
 	if (structure)
 	{

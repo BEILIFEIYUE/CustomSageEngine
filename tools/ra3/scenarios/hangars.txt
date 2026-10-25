@@ -1,0 +1,19 @@
+# An airfield's hangars and a tech building's flag (R10.10): the airfield at its PlacementViewAngle (225) makes one
+# Vindicator: its hangar opens (PARKINGPLACE_<n>_DOOR_OPEN), the three others stay shut (_CLOSED: the original's); an
+# engineer takes an oil derrick: its flag at the top of its pole (AttachToBoneInAnotherModule BoneFlag01), in the
+# player's colour. Map: -ra3skirmish map_mp_2_feasel1, windowed; screenshots: VK8_DUMP_FRAMES.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: spawn af me AlliedAirfield near start 0 250 facing 225
+0: spawn p1 me AlliedPowerPlant near start 330 250 facing 315
+0: spawn p2 me AlliedPowerPlant near start 330 450 facing 315
+0: spawn od neutral OilDerrick near start -330 250 facing 0
+0: spawn e1 me AlliedEngineer near od -150 0 facing 0
+0: everyone stance HOLD_FIRE
+1: camera near start 0 250
+2: af produce AlliedAntiGroundAircraft
+5: e1 enter od
+600: report af od
+1800: quit
