@@ -78,6 +78,20 @@
 
 ---
 
+## 2026-10-25
+
+### 多游戏接入 1.3.4 之前：CC3 无窗口运行卡住，场景基线重录
+- **现象**：合入主线 R10.6–R10.10 后重跑全部检查。CC3 的四个场景（`cc3_combat`、`cc3_scrin`、`cc3_squads`、`cc3_squadfight`）无窗口运行全部超时（160 秒），一个 CRC 也没有；凯恩之怒的 `cc3_combat` 和基线不同；CC4 的 `cc4_combat`、回放 `test1`、`6v6` 和基线相同。
+- **原因**：
+  - 卡住：取了卡住时各线程的栈（新工具 `tools/ra3/stacks.py`，见下）。主线程一直在 `GameEngine::init` → `RA3Game::importObjects` → `Sage::importGameObject` 里，45 秒、48 秒、50 秒的 CPU 时间，还在算。
+  - 日志第二行是 `[sage] language chinese_t (the game's own setting)`。R10.7 起，没给 `-ra3lang` 时读红警 3 注册表里的语言，这台机器上是 `chinese_t`。CC3 的目录里 chinese_s 有 1.0–1.9 的 .SkuDef，chinese_t 只有一个 1.0 的，于是 CC3 改读了 1.0 的数据（17 个档案，1.9 是 44 个）；凯恩之怒也从 english 1.2 换成了 chinese_t 1.0。1.0 数据上启动时的导入 160 秒没做完（是死循环还是太慢没有再查：1.0 的数据本来就不该读）。
+  - 修好后 CRC 仍然不同：R10.10 的 `PlacementViewAngle`（建造场摆成 315°，主线有意的改动）。临时让导入不写这个字段（只在测试构建里，已删）时，五个场景都和旧基线逐行相同，所以没有别的变化。
+- **修改**（`SageAssetManager::installedLanguage`）：注册表的两个键是红警 3 和起义时刻的，只对这两个游戏用。其他游戏照旧取最新版本的数据和它的语言（`findGameSkuDef`）：CC3 回到 chinese_s 1.9，凯恩之怒回到 english 1.2。红警 3、起义时刻不变。
+- **基线重录**：五个场景各跑两次，CRC 相同，作为新基线（设备的 `~/tools/crc_base_<名字>.txt`，旧的改名为 `crc_base_<名字>_133.txt`）。场景检查：`cc3_squads` 11 项、`cc3_squadfight` 5 项、`cc3_scrin` 5 项全过。
+- **红警 3 的 AI 12 人回放**：R10.10 重录了录像 `ocn_ra3_ai12.rep`，新的录制输出在主线那台虚拟机的 `~/tools` 里，这边的还是旧的，所以这边报 "CRC DIFFERS"（541 个检查点都和录像里存的相同）。这边按回放的输出（每个检查点录像里存的 CRC）重写了 `~/tools/crc_base_ra3ai12.out`，旧的改名为 `crc_base_ra3ai12_r109.out`。
+- **新工具** `tools/ra3/stacks.py <Windows 进程号> [次数] [间隔秒]`：在 Windows 上用 Windows SDK 的 x64 `dbghelp.dll` 和 exe 旁边的 .pdb，取一个正在运行的进程的每个线程的栈和 CPU 时间，取几次。没有公开符号的函数（static、匿名命名空间里的）显示成它前面那个公开符号的名字。用法：游戏在后台运行，等一会儿取它的进程号（MSYS 的 `/proc/<pid>/winpid`），运行 `python stacks.py <进程号> 3 3`。
+- **验证**：回放 CRC `test1` 100、`6v6` 180 个检查点和基线相同，红警 3 AI 12 人 541 个和录像相同；`cc4_combat` 和基线相同；五个 CC3 / 凯恩之怒场景两次相同；MSVC 增量编译、冒烟测试通过。
+
 ## 2026-10-24
 
 ### 阶段 R10.10：用户提的 8 个问题（对照原版截图）

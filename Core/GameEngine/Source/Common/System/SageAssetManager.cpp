@@ -138,6 +138,16 @@ SageAssetManager::~SageAssetManager()
 
 AsciiString SageAssetManager::installedLanguage(const AsciiString &gameDir)
 {
+	// (1.3.4) the keys are Red Alert 3's and Uprising's: the other games keep their newest data in the language it is
+	// in (findGameSkuDef). Command & Conquer 3 here has chinese_s up to 1.9 and a chinese_t 1.0 only, Kane's Wrath
+	// english 1.2 and a chinese_t 1.0: Red Alert 3's chinese_t took them back to their 1.0 data.
+	const std::string newest = Sage::findGameSkuDef(gameDir.str(), "", "");
+	if (!newest.empty())
+	{
+		const Sage::Game game = Sage::gameOfSkuDef(newest);
+		if (game != Sage::Game::RedAlert3 && game != Sage::Game::Uprising)
+			return AsciiString::TheEmptyString;
+	}
 	static const char *const KEYS[] = {"Software\\Electronic Arts\\Electronic Arts\\Red Alert 3",
 	                                   "Software\\Electronic Arts\\Electronic Arts\\Red Alert 3 Uprising"};
 	for (const char *key : KEYS)
