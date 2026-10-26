@@ -128,7 +128,7 @@ const char *const MODULE_NAMES[] = {
 	"WeaponScatterEffectUpdate", "LaserScatterUpdate", "DestroyObjectsUpdate", "ScriptedModelDraw", "AutoHealBehavior",
 	"ProductionUpdate", "AttributeModifierAuraUpdate", "ContestableGarrisonContain", "BuildingBehavior", "InvisibilityBehavior",
 	"BuildingDestruction", "StructureUnpackUpdate", "AutoDepositUpdate", "EngineerContain", "RepairUpdate", "LUAEventListBehavior",
-	"FireWeaponWhenDeadBehavior", "CrushDie", "SuppressionUpdate", "FreefallUpdate", "EmotionTrackerUpdate",
+	"FireWeaponWhenDeadBehavior", "CrushDie", "SuppressionUpdate", "FindCoverBehavior", "FreefallUpdate", "EmotionTrackerUpdate",
 	"PassiveAreaEffectBehavior", "CaptureSpecialAbilityUpdate", "InfiltratorContain", "SlaughterHordeContain", "JetAIUpdate",
 	"TransportAIUpdate", "SecondaryObjectListenerModule", "SubObjectsUpgrade",
 	"StructureSellUpdate", "QueueProductionExitUpdate", "WeaponFireSpecialAbilityUpdate", "ReplaceSelfSpecialAbility",
@@ -1159,6 +1159,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 			effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
 			effects += "    Amount = " + num(n.getFloat("Suppression")) + "\n";
 			effects += "    Duration = " + num(n.getFloat("DurationSeconds")) + "\n";
+			// (1.3.14) who it reaches: Command & Conquer 3's and Kane's Wrath's (CC3SuppressionUpdate; Red Alert 3's
+			// and Uprising's reach no one)
+			if (structuredGame(currentGame()))
+				effects += filterLine;
 			effects += "  End\n";
 		}
 		else if (n.isType("InformTargetNugget"))
@@ -4606,6 +4610,52 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SlavedCaptureObject = " + objectName(slaved->instanceName()) + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("SuppressionUpdate") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.14) infantry pinned down by fire (the weapons' Suppression effects): CC3SuppressionUpdate; its
+			// IgnoreSuppressionObjectStatus: the statuses the engine has of those names
+			auto ms = [&](float s) { return num(roundf(std::max(s, 0.034f) * 1000)); };
+			auto modifier = [&](const char *field) -> std::string
+			{
+				if (const Asset *am = ref(m, field, "AttributeModifier"))
+					return am->instanceName();
+				const uint32_t h = refId(m, field, "AttributeModifier");
+				return h ? hex(h) : std::string();
+			};
+			behaviors += "  Behavior = CC3SuppressionUpdate ModuleTag_CC3Suppression\n";
+			behaviors += "    Suppressability = " + num(m.getFloat("Suppressability", 0)) + "\n";
+			behaviors += "    UpdateDelay = " + ms(m.getFloat("UpdateDelay", 1)) + "\n";
+			behaviors += "    SuppressionDuration = " + ms(m.getFloat("SuppressionDuration", 3)) + "\n";
+			const std::string suppressed = modifier("AttributeModifierSuppressed"), forceMove = modifier("AttributeModifierForceMove");
+			if (!suppressed.empty())
+				behaviors += "    AttributeModifierSuppressed = " + suppressed + "\n";
+			if (!forceMove.empty())
+				behaviors += "    AttributeModifierForceMove = " + forceMove + "\n";
+			static const char *const KNOWN_STATUS[] = {"AIRBORNE_TARGET", "STEALTHED", "DETECTED", "UNDER_CONSTRUCTION", "SOLD",
+				"IS_FIRING_WEAPON", "IS_ATTACKING", "IS_AIMING_WEAPON", "USING_ABILITY", "PARACHUTING", "DISGUISED", "DEPLOYED"};
+			const std::string ignore = " " + flagNames(m.getFlags("IgnoreSuppressionObjectStatus", ObjectStatusWords), ObjectStatusNames) + " ";
+			std::string known;
+			for (const char *k : KNOWN_STATUS)
+				if (ignore.find(std::string(" ") + k + " ") != std::string::npos)
+					known += std::string(known.empty() ? "" : " ") + k;
+			if (!known.empty())
+				behaviors += "    IgnoreSuppressionObjectStatus = " + known + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("FindCoverBehavior") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.14) infantry in cover (by what is marked COVER): CC3FindCoverBehavior
+			std::string modifier;
+			if (const Asset *am = ref(m, "AttributeModifierInCover", "AttributeModifier"))
+				modifier = am->instanceName();
+			else if (const uint32_t h = refId(m, "AttributeModifierInCover", "AttributeModifier"))
+				modifier = hex(h);
+			behaviors += "  Behavior = CC3FindCoverBehavior ModuleTag_CC3FindCover\n";
+			behaviors += "    CoverScanRange = " + num(m.getFloat("CoverScanRange", 0)) + "\n";
+			if (!modifier.empty())
+				behaviors += "    AttributeModifierInCover = " + modifier + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("InvisibilityUpdate") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.12) Command & Conquer 3's and Kane's Wrath's stealth. Options: STARTS_ACTIVE (its own: the
@@ -6495,6 +6545,23 @@ std::string armorFacts(const Asset &a)
 }
 
 // --- AttributeModifier (R5.4) ------------------------------------------------------------------
+/// (1.3.14) the game's AttributeType as Red Alert 3's number, which the attribute modifier pool goes by: Command & Conquer 3,
+/// Kane's Wrath and Tiberian Twilight have no PRODUCTION_COST after PRODUCTION (Tiberian Twilight's comes later), so from
+/// HEALTH on theirs are one lower (their VISION was Red Alert 3's HEALTH_MULT); by name (Tiberian Twilight's
+/// KNOCKBACK_RESISTANCE is RESIST_KNOCKBACK); those Red Alert 3 has not got keep their number (all above Red Alert 3's)
+static int ra3AttributeType(int gameType)
+{
+	if (AttributeTypeNames == Enums::RedAlert3::AttributeTypeNames)
+		return gameType;
+	const char *name = enumName(AttributeTypeNames, gameType);
+	if (!name)
+		return gameType;
+	if (!strcmp(name, "KNOCKBACK_RESISTANCE"))
+		name = "RESIST_KNOCKBACK";
+	const int ra3 = enumValue(Enums::RedAlert3::AttributeTypeNames, name);
+	return ra3 >= 0 ? ra3 : gameType;
+}
+
 bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 {
 	// an "Xml" type, read by field name (the game's compiled layout: Uprising has no RemoveWhenDisabledByTypes, Command
@@ -6525,7 +6592,8 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 	for (const TokenObject &m : t.list("Modifier"))
 	{
 		AttributeModifierData::Modifier mod;
-		mod.type = m.getInt("Type");
+		mod.gameType = m.getInt("Type");
+		mod.type = ra3AttributeType(mod.gameType);
 		mod.value = m.getFloat("Value");
 		out.modifiers.push_back(mod);
 	}
@@ -6583,7 +6651,7 @@ std::string attributeModifierFacts(const Asset &a)
 	std::string mods;
 	for (const AttributeModifierData::Modifier &m : d.modifiers)
 	{
-		const char *t = enumName(AttributeTypeNames, m.type);
+		const char *t = enumName(AttributeTypeNames, m.gameType);
 		mods += std::string(mods.empty() ? "" : ", ") + "[" + jsonString(t ? t : "?") + ", " + num(m.value) + "]";
 	}
 	s += ", \"modifiers\": [" + mods + "]";

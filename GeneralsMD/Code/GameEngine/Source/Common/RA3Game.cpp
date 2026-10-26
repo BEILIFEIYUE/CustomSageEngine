@@ -3029,10 +3029,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "modifier" && w.size() >= 6)
 		{
 			// (R6.10 (4)) expect <unit> modifier <ATTRIBUTE> <cmp> <value>: the product of its active attribute modifiers'
-			// values for that attribute (Red Alert 3's AttributeType name; 1: none)
+			// values for that attribute (Red Alert 3's AttributeType name, as the pool numbers them, 1.3.14; 1: none)
 			const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
 			int type = -1;
-			for (const Sage::EnumName *e = Sage::AttributeTypeNames; e->name && type < 0; ++e)
+			for (const Sage::EnumName *e = Sage::Enums::RedAlert3::AttributeTypeNames; e->name && type < 0; ++e)
 				if (w[3] == e->name)
 					type = e->value;
 			const Real v = pool && type >= 0 ? pool->multiplier(type) : 1.0f;

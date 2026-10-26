@@ -36,6 +36,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -1227,13 +1228,19 @@ public:
 	}
 };
 
-// --- read but not acted on yet --------------------------------------------------------------------
+// --- Suppression: the SuppressionNugget: fire that pins infantry down (multi-game 1.3.14) ----------------
 class SuppressionEffect : public WeaponEffect
 {
 public:
 	Real m_radius = 0;
 	Real m_amount = 0;
-	Real m_duration = 0;
+	Real m_duration = 0;            ///< seconds
+	WeaponObjectFilter m_filter;
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
 
 	static const FieldParse *fieldParse()
 	{
@@ -1242,13 +1249,28 @@ public:
 			{ "Radius",   INI::parseReal, nullptr, offsetof( SuppressionEffect, m_radius ) },
 			{ "Amount",   INI::parseReal, nullptr, offsetof( SuppressionEffect, m_amount ) },
 			{ "Duration", INI::parseReal, nullptr, offsetof( SuppressionEffect, m_duration ) },
+			{ "Filter",   parseFilter,    nullptr, offsetof( SuppressionEffect, m_filter ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "Suppression"; }
-	virtual void apply(const WeaponHit &) const override {}   // the engine has no suppression yet
+	// Amount for Duration to the CC3SuppressionUpdate of each one it reaches (those without one: nothing)
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (m_amount <= 0.0f || m_duration <= 0.0f)
+			return;
+		const Int f = (Int)ceilf(m_duration * LOGICFRAMES_PER_SECOND - 0.001f);
+		const UnsignedInt frames = f > 0 ? (UnsignedInt)f : 1u;
+		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			if (CC3SuppressionUpdate *s = CC3SuppressionUpdate::of(victim))
+				s->suppress(m_amount, frames);
+		});
+	}
 };
+
+// --- read but not acted on yet --------------------------------------------------------------------
 
 class InformTargetEffect : public WeaponEffect
 {

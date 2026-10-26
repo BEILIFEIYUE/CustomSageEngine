@@ -52,7 +52,8 @@
 //                 place, if the shooter (or its player) has one of the upgrades (Upgrade = names), R6.7 (6)
 //   Warhead       Red Alert 3 ProjectileNugget's warhead: runs another weapon's effects
 //                 at the same place (Weapon = name); Filter: only against a targeted object it takes
-//   Suppression   Red Alert 3 SuppressionNugget (read; the engine has no suppression yet)
+//   Suppression   Command & Conquer 3 SuppressionNugget: Amount for Duration seconds to the CC3SuppressionUpdate of each
+//                 object within Radius (or the target) that Filter takes (multi-game 1.3.14)
 //   InformTarget  Red Alert 3 InformTargetNugget (read; nothing uses it yet)
 //   FX            an FXList where the shot lands (Red Alert 3: the warhead's FireFX, the impact);
 //                 for the eye only (FXList = name)

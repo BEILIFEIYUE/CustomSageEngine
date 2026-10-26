@@ -1,0 +1,63 @@
+# Command & Conquer 3 (multi-game 1.3.14): suppression and cover. Headless (~/tools/scencrc.sh cc3suppression on the
+# device). A Nod militant holding its fire is made to fire its minigun (25 suppression for 5 s within 10 of the hit; the
+# targets within its range, 250) four times at a GDI missile squad's member and at two lone missile soldiers
+# (Suppressability 75); a third is hit twice. A barrier (KindOf COVER) is beside one of them: that one is in cover
+# (Modifier_Cover: 75% of the damage, a hundred times as hard to suppress) and stays up; the member and the one in the
+# open are suppressed (Modifier_Test_Suppression: 75% of the damage, 25% of the speed) at the next look (every second),
+# the one hit twice is not. The squad told to move: its suppressed member is up and running
+# (Modifier_Test_Suppression_ForceMove as well: 125%). The hits count for 5 s (to frame 206), the last look over the
+# limit is at 171: suppressed to 321 (SuppressionDuration, 5 s, from then), then neither. The one in cover moved away
+# from the barrier: out of cover.
+0: anchor at 1200 1000
+0: reveal
+0: spawn m me GDIMissileSoldierSquad at 1200 1000 facing 0
+0: spawn x enemy NODMilitant at 1380 850 facing 180
+0: spawn k neutral DCBBarri01 at 1200 700 facing 0
+0: spawn c1 me GDIMissileSoldier at 1225 700 facing 0
+0: spawn c2 me GDIMissileSoldier at 1400 700 facing 0
+0: spawn c3 me GDIMissileSoldier at 1550 700 facing 0
+2: everyone stance HOLD_FIRE
+5: member m1 m 1
+every 30: report m1 c1 c2 c3
+40: expect c1 modified Modifier_Cover
+40: expect c1 modifier ARMOR = 0.75
+40: expect c1 modifier SUPPRESSABILITY > 99
+40: expect c2 unmodified Modifier_Cover
+40: expect m1 unmodified Modifier_Cover
+50: x fire CC3_NODMilitantMinigun m1
+50: x fire CC3_NODMilitantMinigun c1
+50: x fire CC3_NODMilitantMinigun c2
+50: x fire CC3_NODMilitantMinigun c3
+52: x fire CC3_NODMilitantMinigun m1
+52: x fire CC3_NODMilitantMinigun c1
+52: x fire CC3_NODMilitantMinigun c2
+52: x fire CC3_NODMilitantMinigun c3
+54: x fire CC3_NODMilitantMinigun m1
+54: x fire CC3_NODMilitantMinigun c1
+54: x fire CC3_NODMilitantMinigun c2
+56: x fire CC3_NODMilitantMinigun m1
+56: x fire CC3_NODMilitantMinigun c1
+56: x fire CC3_NODMilitantMinigun c2
+60: expect m1 unmodified Modifier_Test_Suppression
+90: expect m1 modified Modifier_Test_Suppression
+90: expect m1 modifier SPEED = 0.25
+90: expect m1 modifier ARMOR = 0.75
+90: expect c2 modified Modifier_Test_Suppression
+90: expect c1 unmodified Modifier_Test_Suppression
+90: expect c3 unmodified Modifier_Test_Suppression
+90: expect m1 unmodified Modifier_Test_Suppression_ForceMove
+100: m move at 1200 1150
+120: expect m1 modified Modifier_Test_Suppression_ForceMove
+120: expect m1 modifier ARMOR = 0.9375
+240: expect m1 modified Modifier_Test_Suppression
+240: expect c2 modified Modifier_Test_Suppression
+250: c1 move at 1225 850
+315: expect c2 modified Modifier_Test_Suppression
+330: expect m1 unmodified Modifier_Test_Suppression
+330: expect m1 unmodified Modifier_Test_Suppression_ForceMove
+330: expect m1 modifier SPEED = 1
+330: expect c2 unmodified Modifier_Test_Suppression
+340: expect c1 distance at 1200 700 > 60
+340: expect c1 unmodified Modifier_Cover
+340: expect c1 modifier ARMOR = 1
+370: quit

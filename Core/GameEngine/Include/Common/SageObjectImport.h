@@ -178,7 +178,9 @@ struct AttributeModifierData
 {
 	struct Modifier
 	{
-		int type = 0;           ///< AttributeTypeNames (SageEnums.h)
+		int type = 0;           ///< Red Alert 3's number (Enums::RedAlert3::AttributeTypeNames, the attribute modifier pool's): (1.3.14) the
+		                        ///< other games' mapped by name, those Red Alert 3 has not got keep theirs (above Red Alert 3's)
+		int gameType = 0;       ///< (1.3.14) the game's own (AttributeTypeNames, SageEnums.h): for reports
 		float value = 0;        ///< Percentage as a fraction
 	};
 	int category = 0;           ///< AttributeModifierCategoryNames

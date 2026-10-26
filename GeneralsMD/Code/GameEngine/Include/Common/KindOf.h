@@ -175,6 +175,10 @@ enum KindOfType CPP_11(: Int)
 
 	KINDOF_NO_ATTACK_WARNING,				///< does not trigger the under attack radar/EVA warning when taking damage
 
+	// OpenCNC (multi-game 1.3.14)
+
+	KINDOF_COVER,							///< Command & Conquer 3: infantry next to it are in cover (CC3FindCoverBehavior)
+
 	KINDOF_COUNT,										// total number of kindofs
 	KINDOF_FIRST = 0,
 };

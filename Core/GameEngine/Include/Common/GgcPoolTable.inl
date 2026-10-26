@@ -362,6 +362,8 @@
 { "CC3DispatchSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a power that uses others (CC3DispatchSpecialPower.h)
 { "CC3HordeDispatchSpecialPower", 128, 64 }, // Command & Conquer 3, Kane's Wrath a squad's power its members use (CC3DispatchSpecialPower.h)
 { "CC3CaptureBehavior", 16, 16 }, // Command & Conquer 3, Kane's Wrath what a building does for whoever takes it (CC3CaptureBehavior.h)
+{ "CC3SuppressionUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath infantry pinned down by fire (CC3SuppressionUpdate.h)
+{ "CC3FindCoverBehavior", 256, 64 }, // Command & Conquer 3, Kane's Wrath infantry in cover (CC3FindCoverBehavior.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },
