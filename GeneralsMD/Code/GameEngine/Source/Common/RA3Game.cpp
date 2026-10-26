@@ -1851,6 +1851,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		openScenarioModule(L);
+		// (R11.3) the words after the module's name: scenario.args (the sweep's units, what to leave out)
+		lua_getglobal(L, "scenario");
+		lua_createtable(L, (int)(w.size() > 2 ? w.size() - 2 : 0), 0);
+		for (size_t i = 2; i < w.size(); ++i)
+		{
+			lua_pushstring(L, w[i].c_str());
+			lua_rawseti(L, -2, (lua_Integer)(i - 1));
+		}
+		lua_setfield(L, -2, "args");
+		lua_pop(L, 1);
 		// (R7.6) it may play with the mouse (apt.inject) and its clicks go by the view: the player's own mouse (the
 		// window may lie under it, held at its edge) must neither scroll it nor reach the interface or the game
 		if (TheLookAtTranslator)

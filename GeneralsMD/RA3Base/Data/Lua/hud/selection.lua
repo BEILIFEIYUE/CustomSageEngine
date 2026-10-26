@@ -518,6 +518,11 @@ function selection.waypointMode()
   return s ~= nil and s.waypoints == true
 end
 
+-- (R11.3) whether the advanced orders' panel is open
+function selection.advancedOpen()
+  return s ~= nil and s.open == true
+end
+
 -- (R11.3) how many rally point flags it shows now
 function selection.rallyFlags()
   return s and s.flagCount or 0
