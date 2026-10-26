@@ -28,6 +28,7 @@
 -- all as the player's commands (game.*).
 --
 -- bar.attach(stage, skin) when the bar is loaded; bar.update(ms) each frame; bar.key(name, down) (Esc); bar.detach().
+-- (R10.17) A production building selected shows its page and its sub-tab.
 -- For scripts (and tests): bar.select(k), bar.selected(), bar.tab(k), bar.producers(k), bar.selectProducer(k, id),
 -- bar.subTab(k, i) -> the sub-tab of the i-th producer, bar.current(k) -> the producer whose buttons the page shows,
 -- bar.button(name) -> the button object of that unit or building on the page seen (its bounds: where to click),
@@ -389,6 +390,43 @@ local function findProducers()
     table.sort(found[k])
     if s.pages[k].stage then
       setProducers(s.pages[k], found[k])
+    end
+  end
+end
+
+-- (R10.17, the user's issue 28) a production building selected (one of the player's, a page's producer): its page (its
+-- first queue's, as for its upgrades) and its sub-tab, as in the original; once for each new selection (then the
+-- player's own tab stays), the first producer of the selection
+local function followSelection()
+  local sel = game.selection()
+  local key = table.concat(sel, ",")
+  if key == s.selectionKey then
+    return
+  end
+  s.selectionKey = key
+  for _, id in ipairs(sel) do
+    local o = game.object(id)
+    if o and o.structure then
+      local queues = queuesOf(id, o.template)
+      local k = pageOfQueue(s.primary[o.template])
+      if not (k and s.pages[k].views[id]) then
+        -- a producer found since the last look (findProducers every PRODUCERS_EVERY)
+        findProducers()
+      end
+      if not (k and s.pages[k].views[id]) then
+        k = nil
+        for queue in pairs(queues) do
+          local q = pageOfQueue(queue)
+          if q and s.pages[q].views[id] and (not k or q < k) then
+            k = q
+          end
+        end
+      end
+      if k and s.pages[k].views[id] then
+        bar.select(k)
+        selectProducer(s.pages[k], id)
+        return
+      end
     end
   end
 end
@@ -764,6 +802,7 @@ function bar.update(ms)
     s.since = 0
     findProducers()
   end
+  followSelection()
   s.ready = readyToPlace()
   refreshTabs()
   refreshPage()

@@ -2,8 +2,8 @@
 # the keyboard as the player does (ui.input): the satellite sweep bought in the protocol store and used from the
 # protocol bar (its charge skipped here once the Lua has named the spell book "sb"); a power plant built (held and gone
 # on with on the way) and put down, a refinery started and cancelled, a barracks put down (Esc once), two peacekeepers
-# trained from the infantry tab. Windowed, the clicks on the ground need the view: -win -noFPSLimit -ra3skirmish
-# map_mp_2_feasel1.
+# trained from the infantry tab. Windowed, the clicks on the ground need the view, 1280 x 720 (the view's middle is
+# looked for at 640, 360): -win -xres 1280 -yres 720 -noFPSLimit -ra3skirmish map_mp_2_feasel1.
 
 faction: Allies Soviet
 0: find cy AlliedConstructionYard near start 0 0

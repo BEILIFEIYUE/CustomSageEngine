@@ -1,0 +1,13 @@
+# The build bar follows the selection (R10.17, the user's issue 28): a production building selected, the bar shows its
+# page and its sub-tab. Data/Lua/tests/game/barfollow.lua clicks two war factories, a barracks, the construction yard, a
+# unit (the real mouse); the player's own tab stays while the selection does. Windowed, the frame rate limited:
+# -win -ra3skirmish map_mp_2_feasel1.
+
+0: anchor at 1520 1980
+0: spawn wf me AlliedWarFactory near start -100 -380 facing 0
+0: spawn wf2 me AlliedWarFactory near start 150 -380 facing 0
+0: spawn bk me AlliedBarracks near start -300 400 facing 0
+0: spawn gt me AlliedAntiVehicleVehicleTech1 near start -470 250 facing 0
+0: everyone stance HOLD_FIRE
+0: lua tests.game.barfollow
+300: quit
