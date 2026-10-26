@@ -1546,6 +1546,20 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 			for (int c = 0; c < 3; ++c)
 				world.m[r][c] *= scale;
 	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), world, 3);
+	// (multi-game 1.3.15) Command & Conquer 3's, Kane's Wrath's and Tiberian Twilight's effects that take the whole
+	// transform (WorldViewProjection: the Scrin's force field, AlienShield.fx) and the camera's place (ViewInverse: its
+	// last row); Red Alert 3's and Uprising's meshes as they were
+	const Sage::Game game = Sage::currentGame();
+	const bool tiberium = game != Sage::Game::RedAlert3 && game != Sage::Game::Uprising;
+	if (const RA3FX::Param *wvp = tiberium ? findParam(e, nullptr, nullptr, "WorldViewProjection") : nullptr)
+		regs.setMatrix(wvp, world * view.viewProj, 4);
+	if (const RA3FX::Param *vi = tiberium ? findParam(e, nullptr, nullptr, "ViewInverse") : nullptr)
+	{
+		Mat camera = Mat::identity();
+		for (int k = 0; k < 3; ++k)
+			camera.m[3][k] = view.eye[k];
+		regs.setMatrix(vi, camera, 3);
+	}
 	if (const RA3FX::Param *bones = findParam(e, nullptr, "Sas.Skeleton.MeshToJointToWorld[*]", nullptr))
 	{
 		for (unsigned b = 0; b + 1 < bones->regs && b / 2 < part.mesh.palette.size(); b += 2)

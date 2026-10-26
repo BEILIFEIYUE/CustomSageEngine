@@ -364,6 +364,8 @@
 { "CC3CaptureBehavior", 16, 16 }, // Command & Conquer 3, Kane's Wrath what a building does for whoever takes it (CC3CaptureBehavior.h)
 { "CC3SuppressionUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath infantry pinned down by fire (CC3SuppressionUpdate.h)
 { "CC3FindCoverBehavior", 256, 64 }, // Command & Conquer 3, Kane's Wrath infantry in cover (CC3FindCoverBehavior.h)
+{ "CC3ShieldBody", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Scrin's force field (CC3ShieldBody.h)
+{ "CC3ShieldBodyUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath the force field's status and recharge (CC3ShieldBody.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },

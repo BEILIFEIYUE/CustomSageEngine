@@ -4610,6 +4610,11 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SlavedCaptureObject = " + objectName(slaved->instanceName()) + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("ShieldBodyUpdate") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.15) the force field's status and recharge (CC3ShieldBody.h)
+			behaviors += "  Behavior = CC3ShieldBodyUpdate ModuleTag_CC3ShieldUpdate\n  End\n";
+		}
 		else if (m.isType("SuppressionUpdate") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.14) infantry pinned down by fire (the weapons' Suppression effects): CC3SuppressionUpdate; its
@@ -5881,6 +5886,8 @@ std::string Importer::object(const Asset &go)
 		const char *engineBody = nullptr;
 		if (b.isType("ActiveBody") || b.isType("StructureBody") || b.isType("PropBody"))
 			engineBody = "ActiveBody";
+		else if (b.isType("ShieldBody") && structuredGame(currentGame()))
+			engineBody = "CC3ShieldBody";   // (multi-game 1.3.15) the Scrin's force field: below
 		else if (b.isType("ShieldBody"))
 		{
 			engineBody = "ActiveBody";
@@ -5900,7 +5907,22 @@ std::string Importer::object(const Asset &go)
 		if (initial <= 0)
 			initial = maxHealth;
 		s += std::string("  Body = ") + engineBody + " ModuleTag_RA3Body\n";
-		s += "    MaxHealth = " + num(maxHealth) + "\n    InitialHealth = " + num(initial) + "\n  End\n";
+		s += "    MaxHealth = " + num(maxHealth) + "\n    InitialHealth = " + num(initial) + "\n";
+		if (!strcmp(engineBody, "CC3ShieldBody"))
+		{
+			// (multi-game 1.3.15) the shield: its amount, armor, recharge, model condition and effects (CC3ShieldBody.h)
+			s += "    ShieldAmount = " + num(b.getFloat("ShieldAmount")) + "\n";
+			if (const Asset *a = ref(b, "ShieldArmor", "ArmorTemplate"))
+				s += "    ShieldArmor = " + armor(*a) + "\n";
+			s += "    ShieldRechargeIdleTime = " + num(roundf(b.getFloat("ShieldRechargeIdleTime") * 1000)) + "\n";
+			if (const char *c = b.has("ShieldActiveModelCondition") ? enumName(ModelConditionNames, b.getInt("ShieldActiveModelCondition", -1)) : nullptr)
+				if (strcmp(c, "INVALID") != 0)
+					s += std::string("    ShieldActiveModelCondition = ") + c + "\n";
+			for (const char *f : {"ShieldEnabledFX", "ShieldDepleteFX", "ShieldRechargeEndFX", "ShieldTakeDamageFX"})
+				if (const Asset *fx = ref(b, f, "FXList"))
+					s += std::string("    ") + f + " = " + fxList(*fx) + "\n";
+		}
+		s += "  End\n";
 		hasBody = true;
 		break;
 	}

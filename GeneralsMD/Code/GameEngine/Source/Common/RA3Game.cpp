@@ -75,6 +75,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -511,6 +512,7 @@ void report(UnsignedInt frame)
 //   expect <unit> maxhealth|vision|shroud|range [<weapon>] <|<=|=|>=|> <value>   (R6.10 (4): full health, vision and
 //                                       shroud clearing ranges, a weapon's range, with its attribute modifiers)
 //   expect <unit> modifier <ATTRIBUTE> <|<=|=|>=|> <value>   (R6.10 (4): its active attribute modifiers' product)
+//   expect <unit> shield <|<=|=|>=|> <value>   (multi-game 1.3.15: what its force field has now; -1: it has none)
 //   expect <unit> topspeed <|<=|=|>=|> <value>   (R6.10 (4): the top speed of its measurement so far)
 //   expect <unit> distance <unit2> | <where> <|<=|=|>=|> <value>   (R6.3: or from a place)
 //   expect <unit> height <|<=|=|>=|> <value>   (above the ground, or the sea where there is water)
@@ -1336,6 +1338,14 @@ void reportUnit(const std::string &name, UnsignedInt t)
 		{
 			char b2[64];
 			snprintf(b2, sizeof(b2), " LEVEL %d XP %d", (int)xp->getVeterancyLevel(), (int)xp->getCurrentExperience());
+			disabled += b2;
+		}
+	// (multi-game 1.3.15) a force field
+	if (const CC3ShieldBody *sb = CC3ShieldBody::of(o))
+		if (sb->isShieldEnabled())
+		{
+			char b2[64];
+			snprintf(b2, sizeof(b2), " SHIELD %.1f", sb->getShield());
 			disabled += b2;
 		}
 	// attribute modifiers (R5.4)
@@ -2951,6 +2961,15 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			Real d = (Real)fmod(now - (Real)atof(w[4].c_str()) + 540.0, 360.0) - 180;
 			snprintf(text, sizeof(text), "%s facing %.1f %s %s", w[1].c_str(), now, w[3].c_str(), w[4].c_str());
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "shield" && w.size() >= 5)
+		{
+			// (multi-game 1.3.15) what its force field has now (CC3ShieldBody; -1: it has none)
+			const CC3ShieldBody *sb = CC3ShieldBody::of(o);
+			const Real v = sb ? sb->getShield() : -1.0f;
+			snprintf(text, sizeof(text), "%s shield %.1f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
 		if (what == "health" && w.size() >= 5 && o->getBodyModule())

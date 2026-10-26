@@ -1520,6 +1520,20 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 		}
 	}
 
+	// (1.3.15) GGC_RA3_STATEREPORT=1: each kind of object's draw module, every model state it comes to the first time
+	static const bool stateReport = getenv("GGC_RA3_STATEREPORT") && getenv("GGC_RA3_STATEREPORT")[0] == '1';
+	if (stateReport && draw->getTemplate())
+	{
+		static std::set<std::string> reported;
+		const std::string key = std::string(draw->getTemplate()->getName().str()) + "/" + std::to_string(d->m_drawModule) + " state " +
+		                        std::to_string(r.modelState);
+		if (reported.insert(key).second)
+		{
+			fprintf(stderr, "[ra3state] %s: %s\n", key.c_str(), r.model && r.model->container ? r.model->container->name : "no model");
+			fflush(stderr);
+		}
+	}
+
 	// animation clock
 	const UnsignedInt nowMs = GetTickCount();
 	const Real dt = r.lastRenderTime ? (nowMs - r.lastRenderTime) / 1000.0f : 0.0f;
