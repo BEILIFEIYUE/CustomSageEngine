@@ -32,6 +32,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 
@@ -127,6 +128,8 @@ void RA3EngineerContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "InfiltrateAmount", parseInfiltrateAmount, nullptr, 0 },
 		{ "InfiltrateUnits", parseInfiltrateFilter, nullptr, 0 },
 		{ "InfiltrateStructures", parseInfiltrateFilter, (const void *)1, 0 },
+		{ "CaptureStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3EngineerContainModuleData, m_captureStatus) },
+		{ "InfiltrateStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3EngineerContainModuleData, m_infiltrateStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -223,6 +226,10 @@ UpdateSleepTime RA3EngineerContain::update()
 				Player *was = us->getControllingPlayer();
 				us->defect(p->getDefaultTeam(), 0);
 				FXList::doFXObj(d->m_fxForCapture, us);
+				// (R11.1 (2)) its ObjectStatusToSet (NO_REFUND)
+				if (RA3WeaponStatuses::engineStatuses())
+					for (const AsciiString &st : d->m_captureStatus)
+						RA3WeaponStatuses::set(us, st.str(), TRUE);
 				// (R6.9 (4)) the announcer: "hospital captured" to the new owner, "building stolen" to the old one
 				if (TheEva && TheGlobalData->m_ra3Only)
 				{
@@ -261,6 +268,10 @@ void RA3EngineerContain::infiltrate( Object *spy )
 	const UnsignedInt now = TheGameLogic->getFrame();
 	m_blockedUntil = now + d->m_infiltrateBlocked;
 	FXList::doFXObj(d->m_infiltrateFX, us);
+	// (R11.1 (2)) its ObjectStatusToSet (NO_REFUND)
+	if (RA3WeaponStatuses::engineStatuses())
+		for (const AsciiString &st : d->m_infiltrateStatus)
+			RA3WeaponStatuses::set(us, st.str(), TRUE);
 	if (TheEva && TheGlobalData->m_ra3Only)
 	{
 		Player *local = rts::getObservedOrLocalPlayer();

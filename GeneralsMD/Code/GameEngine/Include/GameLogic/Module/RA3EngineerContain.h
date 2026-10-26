@@ -58,6 +58,12 @@
 //     InfiltrateAmount = 0
 //     InfiltrateUnits = NONE +INFANTRY
 //     InfiltrateStructures = NONE +THING:AlliedBarracks
+//
+// (R11.1 (2)) Captured, the building gets CaptureStatus; infiltrated, InfiltrateStatus (Red Alert 3's statuses: their
+// ObjectStatusToSet, NO_REFUND).
+//
+//     CaptureStatus = NO_REFUND
+//     InfiltrateStatus = NO_REFUND
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -96,6 +102,10 @@ public:
 	const FXList *m_infiltrateFX;
 	AsciiString m_evaInfiltrating;
 	AsciiString m_evaInfiltrated;
+	/// (R11.1 (2)) Red Alert 3's statuses the building gets when captured (EngineerContain ObjectStatusToSet) or
+	/// infiltrated (InfiltratorContain's): NO_REFUND (the Production Kickbacks pay nothing for it)
+	std::vector<AsciiString> m_captureStatus;
+	std::vector<AsciiString> m_infiltrateStatus;
 
 	RA3EngineerContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse &p);

@@ -26,6 +26,13 @@
 // (R5.9 (4)) It also keeps every Red Alert 3 status the object has (any of Red Alert 3's 223, whether its weapons depend
 // on it or not: the attribute modifiers', the abilities'), for what checks them (an AutoHealBehavior that needs
 // GENERIC_TOGGLE_STATE: the Tsunami tank's nano armor). Every Red Alert 3 object has one.
+// (R11.1 (2)) And the statuses the original engine sets by itself (no data sets them): where the engine does the same
+// (setByEngine: NOT_IN_WORLD out of the world in a container, INSIDE_GARRISON in a garrison, IS_BEING_DRAGGED and
+// GRAPPLE_UPDATE_ACTIVE on the Apocalypse tank's harpoon, HAS_SECONDARY_DAMAGE while cold is in it), or from the state
+// the engine keeps (isOn: PARKED_AT_AIRFIELD an aircraft in its place at its airfield, IN_NANOHIVE inside a Nanoswarm
+// Hive's dome, REALLYDAMAGED its body, INVISIBLE_DETECTED the engine's DETECTED, SURFACED_IMMOBILE an immobile thing at
+// the water's surface); and a status the engine has by the same name (AIRBORNE_TARGET, SOLD...) is on when the
+// engine's is. GGC_RA3_ENGINESTATUS_OLD=1: none of these, as before.
 //
 //   Behavior = RA3WeaponStatuses ModuleTag_RA3WeaponStatuses
 //     Statuses = GENERIC_TOGGLE_STATE WEAPON_UPGRADED_01
@@ -62,8 +69,13 @@ public:
 	/// a status (Red Alert 3's name) on or off: kept, and for the object's weapons its weapon set flag; FALSE when the
 	/// object has none of these modules or the name is not one of Red Alert 3's
 	static Bool set(Object *obj, const char *status, Bool on);
-	/// whether the status (Red Alert 3's name) is on
+	/// whether the status (Red Alert 3's name) is on: set, (R11.1 (2)) the engine's of the same name, or from the
+	/// engine's state (the header)
 	static Bool isOn(const Object *obj, const char *status);
+	/// (R11.1 (2)) a status the original engine sets by itself, on or off (set), unless GGC_RA3_ENGINESTATUS_OLD=1
+	static void setByEngine(Object *obj, const char *status, Bool on);
+	/// (R11.1 (2)) whether the statuses the original engine sets are on (not GGC_RA3_ENGINESTATUS_OLD=1)
+	static Bool engineStatuses();
 	/// Red Alert 3's index of a status name (Sage::ObjectStatusNames), -1 when unknown
 	static Int statusIndex(const char *status);
 

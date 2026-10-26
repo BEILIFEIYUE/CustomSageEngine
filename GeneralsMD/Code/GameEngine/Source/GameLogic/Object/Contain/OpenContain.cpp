@@ -131,6 +131,7 @@ void parsePassengerUpgrade(INI *ini, void *, void *store, const void *)
 		{ "AllowOwnPlayerInsideOverride",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowOwnPlayerInside ) },
 		{ "FirePointBone",						INI::parseAsciiString,	nullptr, offsetof( OpenContainModuleData, m_firePointBone ) },
 		{ "PassengerUpgrade",					parsePassengerUpgrade,	nullptr, offsetof( OpenContainModuleData, m_passengerUpgrades ) },
+		{ "RA3StatusWhileContaining",	INI::parseAsciiStringVector,	nullptr, offsetof( OpenContainModuleData, m_ra3StatusWhileContaining ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -247,6 +248,10 @@ UpdateSleepTime OpenContain::update()
 //-------------------------------------------------------------------------------------------------
 void OpenContain::addOrRemoveObjFromWorld(Object* obj, Bool add)
 {
+	// OpenCNC (Red Alert 3, R11.1 (2)): out of the world, it has Red Alert 3's NOT_IN_WORLD (what acts on what is in the
+	// world leaves it alone: the repair drones, the attaching weapons, the damage)
+	if (TheGlobalData->m_ra3Only)
+		RA3WeaponStatuses::setByEngine(obj, "NOT_IN_WORLD", !add);
 
 	//
 	// it's expensive to add and remove structures from the pathfinder, but we really shouldn't
@@ -852,9 +857,18 @@ void OpenContain::ra3PassengersChanged( Object *rider, Bool entered )
 	if (!TheGlobalData->m_ra3Only)
 		return;
 	Object *us = getObject();
-	RA3WeaponStatuses::set(us, "CONTAINER_OCCUPIED", getContainCount() > 0);
+	// (R11.1 (2)) its ObjectStatusWhileContaining (the Twinblade's CANNOT_LAND_AT_AIRFIELD too)
+	const std::vector<AsciiString> &whileContaining = getOpenContainModuleData()->m_ra3StatusWhileContaining;
+	if (whileContaining.empty() || !RA3WeaponStatuses::engineStatuses())
+		RA3WeaponStatuses::set(us, "CONTAINER_OCCUPIED", getContainCount() > 0);
+	else
+		for (const AsciiString &st : whileContaining)
+			RA3WeaponStatuses::set(us, st.str(), getContainCount() > 0);
 	if (!rider)
 		return;
+	// (R11.1 (2)) in a garrison: INSIDE_GARRISON (the Shinobi throws his shuriken from there, not his sword)
+	if (isGarrisonable())
+		RA3WeaponStatuses::setByEngine(rider, "INSIDE_GARRISON", entered);
 	for (const OpenContainModuleData::PassengerUpgrade &pu : getOpenContainModuleData()->m_passengerUpgrades)
 	{
 		if (!pu.filter.matches(rider, us))

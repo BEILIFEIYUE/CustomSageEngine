@@ -146,6 +146,8 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "InitialAttachDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_initialAttachDelay) },
 		{ "IdleScanDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_idleScanDelay) },
 		{ "MoneyOnParentDeath", INI::parsePercentToReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyOnParentDeath) },
+		{ "MoneyRequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyRequiredStatus) },
+		{ "MoneyForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyForbiddenStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -309,7 +311,23 @@ UpdateSleepTime RA3AttachUpdate::update()
 	if (!parent || parent->isEffectivelyDead())
 	{
 		// (R6.7) the money for the dead parent (MoneyGainAttachUpdate: the Production Kickbacks)
-		if (parent && d->m_moneyOnParentDeath > 0.0f && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
+		// (R11.1 (2)) not for a parent the validation turns down (NO_REFUND: Required any one, none set passes;
+		// Forbidden any one)
+		Bool pays = TRUE;
+		if (parent && RA3WeaponStatuses::engineStatuses())
+		{
+			for (const AsciiString &st : d->m_moneyForbiddenStatus)
+				if (hasStatus(parent, st))
+					pays = FALSE;
+			if (!d->m_moneyRequiredStatus.empty())
+			{
+				Bool any = FALSE;
+				for (const AsciiString &st : d->m_moneyRequiredStatus)
+					any = any || hasStatus(parent, st);
+				pays = pays && any;
+			}
+		}
+		if (pays && parent && d->m_moneyOnParentDeath > 0.0f && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
 		{
 			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parent->getTemplate()->friend_getBuildCost());
 			if (amount > 0)

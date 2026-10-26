@@ -117,6 +117,10 @@ public:
 	/// (R6.7) MoneyGainAttachUpdate (ON_DETACH_PARENT_DEAD: the Production Kickbacks): when the parent dies, its player gets
 	/// this part of what the parent cost (0: none)
 	Real m_moneyOnParentDeath = 0.0f;
+	/// (R11.1 (2)) its MoneyGainObjectStatusValidation: no money for a parent with one of MoneyForbiddenStatus (NO_REFUND:
+	/// a captured building), or without one of MoneyRequiredStatus when that is set
+	std::vector<AsciiString> m_moneyRequiredStatus;
+	std::vector<AsciiString> m_moneyForbiddenStatus;
 
 	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
 

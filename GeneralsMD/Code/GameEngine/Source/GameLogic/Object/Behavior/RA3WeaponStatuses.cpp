@@ -24,8 +24,101 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponSet.h"
+
+namespace
+{
+
+// (R11.1 (2)) the statuses isOn works out from the engine's state, by Red Alert 3's index
+enum DerivedStatus
+{
+	DERIVED_NONE,
+	DERIVED_PARKED_AT_AIRFIELD,
+	DERIVED_IN_NANOHIVE,
+	DERIVED_REALLYDAMAGED,
+	DERIVED_INVISIBLE_DETECTED,
+	DERIVED_SURFACED_IMMOBILE,
+};
+
+const Int MAX_STATUSES = 256;
+
+struct StatusTables
+{
+	Int engineBit[MAX_STATUSES];       ///< the engine's status of the same name, -1 when none
+	UnsignedByte derived[MAX_STATUSES];
+
+	StatusTables()
+	{
+		for (Int i = 0; i < MAX_STATUSES; ++i)
+		{
+			engineBit[i] = -1;
+			derived[i] = DERIVED_NONE;
+		}
+		for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+			if (e->value >= 0 && e->value < MAX_STATUSES)
+				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
+		static const struct { const char *name; DerivedStatus kind; } DERIVED[] =
+		{
+			{ "PARKED_AT_AIRFIELD", DERIVED_PARKED_AT_AIRFIELD },
+			{ "IN_NANOHIVE", DERIVED_IN_NANOHIVE },
+			{ "REALLYDAMAGED", DERIVED_REALLYDAMAGED },
+			{ "INVISIBLE_DETECTED", DERIVED_INVISIBLE_DETECTED },
+			{ "SURFACED_IMMOBILE", DERIVED_SURFACED_IMMOBILE },
+		};
+		for (const auto &d : DERIVED)
+		{
+			const Int index = RA3WeaponStatuses::statusIndex(d.name);
+			if (index >= 0 && index < MAX_STATUSES)
+				derived[index] = (UnsignedByte)d.kind;
+		}
+	}
+};
+
+const StatusTables &tables()
+{
+	static const StatusTables s_tables;
+	return s_tables;
+}
+
+Bool derivedOn(const Object *obj, Int kind)
+{
+	switch (kind)
+	{
+		case DERIVED_PARKED_AT_AIRFIELD:
+		{
+			// in its place at its airfield (the original's parked state: an aircraft there dies where it is)
+			const AIUpdateInterface *ai = obj->getAI();
+			const JetAIUpdate *jet = ai ? ai->getJetAIUpdate() : nullptr;
+			return jet && jet->ra3ParkedAtAirfield();
+		}
+		case DERIVED_IN_NANOHIVE:
+			return RA3EncloseUpdate::encloses(obj);
+		case DERIVED_REALLYDAMAGED:
+		{
+			const BodyModuleInterface *body = obj->getBodyModule();
+			return body && body->getDamageState() >= BODY_REALLYDAMAGED;
+		}
+		case DERIVED_INVISIBLE_DETECTED:
+			return obj->testStatus(OBJECT_STATUS_DETECTED);
+		case DERIVED_SURFACED_IMMOBILE:
+		{
+			// an immobile thing standing at the water's surface (the original: its height is the water's there)
+			if (!obj->isKindOf(KINDOF_IMMOBILE) || !TheTerrainLogic)
+				return FALSE;
+			const Coord3D *pos = obj->getPosition();
+			Real waterZ = 0.0f;
+			return TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ) && fabs(pos->z - waterZ) <= 1.0f;
+		}
+	}
+	return FALSE;
+}
+
+} // namespace
 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -98,16 +191,41 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::engineStatuses()
+{
+	// GGC_RA3_ENGINESTATUS_OLD=1: not the statuses the original engine sets by itself (R11.1 (2)), as before
+	static const Bool on = !(getenv("GGC_RA3_ENGINESTATUS_OLD") && getenv("GGC_RA3_ENGINESTATUS_OLD")[0] == '1');
+	return on;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponStatuses::setByEngine(Object *obj, const char *status, Bool on)
+{
+	if (engineStatuses())
+		set(obj, status, on);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 {
 	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
 	if (!ws)
 		return FALSE;
 	const Int index = statusIndex(status);
-	if (index >= 0 && index < STATUS_WORDS * 32)
-		return (ws->m_on[index >> 5] >> (index & 31) & 1) != 0;
-	const Int slot = ws->slotOf(status);
-	return slot >= 0 && obj->testWeaponSetFlag((WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot));
+	if (index < 0 || index >= STATUS_WORDS * 32)
+	{
+		const Int slot = ws->slotOf(status);
+		return slot >= 0 && obj->testWeaponSetFlag((WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot));
+	}
+	if ((ws->m_on[index >> 5] >> (index & 31) & 1) != 0)
+		return TRUE;
+	if (!engineStatuses() || index >= MAX_STATUSES)
+		return FALSE;
+	// (R11.1 (2)) the engine's of the same name, or the engine's state
+	const StatusTables &t = tables();
+	if (t.engineBit[index] >= 0 && obj->getStatusBits().test((ObjectStatusTypes)t.engineBit[index]))
+		return TRUE;
+	return t.derived[index] != DERIVED_NONE && derivedOn(obj, t.derived[index]);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -2646,6 +2646,10 @@ std::string Importer::infiltratorLines(const TokenObject &t)
 			const Asset *b = ref(m, "EvaEventForInfiltratedPlayer", "EvaEvent");
 			if (a || b)
 				head += std::string("    InfiltrateEva = ") + (a ? a->instanceName() : "-") + " " + (b ? b->instanceName() : "-") + "\n";
+			// (R11.1 (2)) the building's status once infiltrated (ObjectStatusToSet: NO_REFUND)
+			const std::string status = flagNames(m.getFlags("ObjectStatusToSet", ObjectStatusWords), ObjectStatusNames);
+			if (!status.empty())
+				head += "    InfiltrateStatus = " + status + "\n";
 		}
 		blocked = std::max(blocked, m.getFloat("BlockedDuration", 2));
 		float duration = m.getFloat("Duration");
@@ -2778,6 +2782,11 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	const int canAttack = enumValue(ObjectStatusNames, "CAN_ATTACK");
 	if (flagSet(st, canAttack))
 		s += "    PassengersAllowedToFire = Yes\n";
+	// (R11.1 (2)) its statuses while anyone is inside (ObjectStatusWhileContaining, CONTAINER_OCCUPIED unless the data
+	// says otherwise: the Twinblade's CANNOT_LAND_AT_AIRFIELD too)
+	const std::string whileContaining = flagNames(m.getFlags("ObjectStatusWhileContaining", ObjectStatusWords), ObjectStatusNames);
+	if (!whileContaining.empty() && whileContaining != "CONTAINER_OCCUPIED")
+		s += "    RA3StatusWhileContaining = " + whileContaining + "\n";
 	if (m.getBool("PassengersInTurret", false))
 		s += "    PassengersInTurret = Yes\n";
 	// where they sit to fire: PassengerData's BonePrefix (BONEGARRISON: <prefix>01, 02...) for those its Filter takes
@@ -3872,6 +3881,10 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    EvaForCapture = " + capture + "\n";
 				if (!repair.empty())
 					behaviors += "    EvaForRepair = " + repair + "\n";
+				// (R11.1 (2)) the building's status once captured (ObjectStatusToSet: NO_REFUND)
+				const std::string captureStatus = flagNames(m.getFlags("ObjectStatusToSet", ObjectStatusWords), ObjectStatusNames);
+				if (!captureStatus.empty())
+					behaviors += "    CaptureStatus = " + captureStatus + "\n";
 				behaviors += infiltration;
 				behaviors += "  End\n";
 				hasContainer = true;
@@ -4870,7 +4883,20 @@ std::string Importer::object(const Asset &go)
 			// (R6.7) one that pays when its parent dies (MoneyGainAttachUpdate, ON_DETACH_PARENT_DEAD: the Production
 			// Kickbacks): PurchasePricePercent of what the parent cost
 			if (m.isType("MoneyGainAttachUpdate"))
+			{
 				behaviors += "    MoneyOnParentDeath = " + num(m.getFloat("PurchasePricePercent", 1) * 100) + "%\n";
+				// (R11.1 (2)) its MoneyGainObjectStatusValidation (no money for a NO_REFUND parent)
+				const TokenObject v = m.object("MoneyGainObjectStatusValidation");
+				if (v.valid())
+				{
+					const std::string required = flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+					const std::string forbidden = flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+					if (!required.empty())
+						behaviors += "    MoneyRequiredStatus = " + required + "\n";
+					if (!forbidden.empty())
+						behaviors += "    MoneyForbiddenStatus = " + forbidden + "\n";
+				}
+			}
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SlavedUpdate"))
@@ -5807,8 +5833,9 @@ std::string Importer::object(const Asset &go)
 	// the surface its torpedoes), RA3StatusBitsUpgrade WEAPON_UPGRADED_* (a heroic Apocalypse tank's cannon), OpenContain
 	// CONTAINER_OCCUPIED (the IFV), its toggle abilities their states' statuses (GENERIC_TOGGLE_STATE: the Hammer tank's
 	// cannon or leech beam). The other statuses: as the object starts
+	// (R11.1 (2)) OpenContain INSIDE_GARRISON (the Shinobi's sword not from a garrison)
 	std::vector<std::string> dynamicNames = {"SUBMERGED", "SURFACED", "WEAPON_UPGRADED_01", "WEAPON_UPGRADED_02",
-	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED", "ATTACHED"};
+	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED", "ATTACHED", "INSIDE_GARRISON"};
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("ToggleStatusSpecialAbilityUpdate"))
 			for (const TokenObject &ts : m.list("ToggleState"))

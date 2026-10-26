@@ -124,6 +124,8 @@ public:
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getJetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
 	Bool friend_keepsParkingSpaceWhenAirborne() const { return getJetAIUpdateModuleData()->m_keepsParkingSpaceWhenAirborne; }
 	Bool friend_needsRunway() const { return getJetAIUpdateModuleData()->m_needsRunway; }
+	/// OpenCNC (R11.1 (2)): in its place at its airfield, not taking off or landing (Red Alert 3's PARKED_AT_AIRFIELD)
+	Bool ra3ParkedAtAirfield() const;
 	Bool friend_ra3CirclesForAttack() const { return getJetAIUpdateModuleData()->m_ra3CirclesForAttack; }
 	Real friend_getTakeoffDistForMaxLift() const { return getJetAIUpdateModuleData()->m_takeoffDistForMaxLift; }
 	Real friend_getMinHeight() const { return getJetAIUpdateModuleData()->m_minHeight; }

@@ -86,6 +86,9 @@ public:
 		WeaponObjectFilter filter;
 	};
 	std::vector<PassengerUpgrade> m_passengerUpgrades;
+	/// (R11.1 (2)) Red Alert 3's statuses it has while anyone is inside (ObjectStatusWhileContaining: the Twinblade's
+	/// CANNOT_LAND_AT_AIRFIELD); unset: CONTAINER_OCCUPIED
+	std::vector<AsciiString> m_ra3StatusWhileContaining;
 
 	OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

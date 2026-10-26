@@ -91,6 +91,10 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	m_victim = victim->getID();
 	m_arrived = FALSE;
 	victim->setDisabled(DISABLED_HELD);
+	// (R11.1 (2)) Red Alert 3's statuses for it: the vehicle IS_BEING_DRAGGED (it cannot pack or unpack), the tank
+	// GRAPPLE_UPDATE_ACTIVE
+	RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", TRUE);
+	RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", TRUE);
 	if (AIUpdateInterface *ai = victim->getAI())
 		ai->aiIdle(CMD_FROM_AI);
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
@@ -100,7 +104,12 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 void RA3GrapplingHookUpdate::release( Object *victim )
 {
 	if (victim)
+	{
 		victim->clearDisabled(DISABLED_HELD);
+		RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", FALSE);
+	}
+	if (m_victim != INVALID_ID)
+		RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", FALSE);
 	m_victim = INVALID_ID;
 	m_arrived = FALSE;
 }

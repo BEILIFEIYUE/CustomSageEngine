@@ -179,6 +179,8 @@ public:
 
 	/// whether a dome keeps this damage off the victim (Object::attemptDamage): then it is not done
 	static Bool blocks(const Object *victim, const DamageInfo *damage);
+	/// (R11.1 (2)) whether the object is inside a dome that takes it (Red Alert 3's IN_NANOHIVE)
+	static Bool encloses(const Object *obj);
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;

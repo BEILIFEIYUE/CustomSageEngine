@@ -1,0 +1,85 @@
+# The statuses the original engine sets by itself and those the data sets that were not read (R11.1 (2)): the Shinobi in
+# a garrison is INSIDE_GARRISON and NOT_IN_WORLD and has only its shuriken there (its sword: ForbiddenObjectStatus
+# INSIDE_GARRISON), neither once out; a Twinblade with a conscript in it has CANNOT_LAND_AT_AIRFIELD (its
+# ObjectStatusWhileContaining) and CONTAINER_OCCUPIED, the conscript NOT_IN_WORLD; the Apocalypse tank's harpoon: the
+# Guardian tank it pulls IS_BEING_DRAGGED, the tank GRAPPLE_UPDATE_ACTIVE, neither once it is dead; the Cryocopter's
+# cold: HAS_SECONDARY_DAMAGE while there is any; a tank at a fifth of its health REALLYDAMAGED; an oil derrick an
+# engineer captured NO_REFUND (EngineerContain's ObjectStatusToSet); a Vindicator on its pad PARKED_AT_AIRFIELD.
+# GGC_RA3_ENGINESTATUS_OLD=1: as before (none of these).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: money 20000
+0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0
+0: spawn sh me JapanInfiltrationInfantry near h1 -160 0 facing 0
+0: spawn tb me SovietAntiGroundAircraft near start 0 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start 100 0 facing 0
+0: spawn ap me SovietAntiVehicleVehicleTech3 near start -420 -400 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near ap 220 0 facing 180
+0: spawn cc me AlliedSupportAircraft near start 50 -420 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near cc 120 0 facing 180
+0: spawn rd me SovietAntiVehicleVehicleTech1 near start 400 300 facing 0
+0: spawn ok me SovietAntiVehicleVehicleTech1 near start 400 450 facing 0
+0: spawn od neutral OilDerrick near start 300 -650 facing 0
+0: spawn en me AlliedEngineer near od -150 0 facing 0
+0: spawn af me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start -20 650 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+6: gt stop
+6: e1 stop
+every 30: report sh h1 tb c1 ap gt e1 rd od
+# the garrison
+10: sh enter h1
+150: expect h1 passengers = 1
+150: expect sh status INSIDE_GARRISON
+150: expect sh status NOT_IN_WORLD
+150: expect sh weapon RA3_JapanInfiltrationShiruken
+150: expect sh noweapon RA3_JapanInfiltrationNinjaSword
+151: sh exit
+250: expect sh outside
+250: expect sh nostatus INSIDE_GARRISON
+250: expect sh nostatus NOT_IN_WORLD
+250: expect sh weapon RA3_JapanInfiltrationNinjaSword
+# the Twinblade
+5: c1 enter tb
+150: expect tb passengers = 1
+150: expect tb status CANNOT_LAND_AT_AIRFIELD
+150: expect tb status CONTAINER_OCCUPIED
+150: expect c1 status NOT_IN_WORLD
+300: tb evacuate
+500: expect tb passengers = 0
+500: expect tb nostatus CANNOT_LAND_AT_AIRFIELD
+500: expect c1 outside
+500: expect c1 nostatus NOT_IN_WORLD
+# the harpoon
+10: ap ability RA3_SpecialPower_Harpoon
+12: ap attack gt
+60: expect gt disabled HELD
+60: expect gt status IS_BEING_DRAGGED
+60: expect ap status GRAPPLE_UPDATE_ACTIVE
+330: expect gt dead
+335: expect ap nostatus GRAPPLE_UPDATE_ACTIVE
+# the cold: on while any is in it (75 a second for 3 s, 25 a second goes: none left about 6 s after the beam stops)
+9: expect e1 nostatus HAS_SECONDARY_DAMAGE
+10: cc attack e1
+60: expect e1 status HAS_SECONDARY_DAMAGE
+100: cc stop
+101: cc move near cc -300 0
+480: expect e1 nostatus HAS_SECONDARY_DAMAGE
+# really damaged
+5: rd health 20
+10: expect rd status REALLYDAMAGED
+10: expect ok nostatus REALLYDAMAGED
+# captured
+6: expect od nostatus NO_REFUND
+6: en enter od
+200: expect od owner me
+200: expect od status NO_REFUND
+# a Vindicator (15 s) on its pad
+2: af produce AlliedAntiGroundAircraft
+480: find vi AlliedAntiGroundAircraft near af 0 0
+480: expect vi height < 3
+480: expect vi status PARKED_AT_AIRFIELD
+600: quit

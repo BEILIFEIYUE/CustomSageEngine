@@ -8,10 +8,13 @@ r"""audit.py -- OpenCNC R11.1: what Red Alert 3's data asks for, against what Op
         attribute the code never names is never read: what the data asks for there does not happen in the game.
         Writes fields.tsv (all of them) and unread.tsv (the ones not named, the most used first).
 
-    python audit.py statuses --xml <SageXml> --src <repository> --names <ObjectStatus names> [--out <folder>]
+    python audit.py statuses --xml <SageXml> --src <repository> --names <ObjectStatus names> [--xsd <Schemas/xsd>]
+                             [--out <folder>]
         Every ObjectStatus the data uses, where it uses it (as a condition or setting it), and whether OpenCNC sets
         it (a RA3WeaponStatuses::set with the name in the code, or data that sets it through a field OpenCNC reads).
-        --names: a file with the 223 names, one per line or "bit,name" lines.
+        --names: a file with the 223 names, one per line or "bit,name" lines. --xsd <Schemas/xsd>: also what a
+        module sets by its schema's default (a field it leaves out: every EngineerContain's NO_REFUND). A setter
+        counts as read where the code names the field near where it names the element.
 
     python audit.py names    --xml <SageXml> --game <RA3 folder> [--lang english|chinese_t] [--out <folder>]
         Every GameObject of the three factions, Neutral and Civilian: the label the importer gives it (NAME:<object>),
@@ -156,10 +159,91 @@ def cmd_fields(args):
     print("written: %s" % args.out)
 
 
-# Attributes that set statuses (the object gets them), the rest that name statuses are conditions on them
+# Attributes that set statuses (the object, or the one it acts on, gets them), the rest that name statuses are
+# conditions on them. From the ObjectStatusBitFlags attributes of the SDK's schemas (Schemas/xsd): "attr" in any
+# element, "attr@Element" in that element only.
 SETTERS = {"StatusToSet", "ObjectStatusToSet", "ActiveObjectStatus", "ObjectStatusOfContained",
            "ObjectStatusWhileContaining", "AttachedObjectStatus", "ParentStatusAttached", "ObjectStatus@ToggleState",
-           "ObjectStatus@MovementSpecialPower", "ObjectStatus@ShieldSphereUpdate", "StatusToClear"}
+           "ObjectStatus@MovementSpecialPower", "ObjectStatus@ShieldSphereUpdate", "StatusToClear",
+           # (R11.1 (2)) the ones the first pass missed: the attach modules' mark on the parent, the wall builder's
+           # segments, the assist responses (a Tesla trooper charging a Tesla coil), the abilities' and the
+           # nuggets' statuses
+           "ParentStatus@AttachUpdate", "ParentStatus@MoneyGainAttachUpdate", "ParentStatusToCopy",
+           "SecondaryObjectStatus", "ObjectStatus@AttackAssistResponseBehavior",
+           "ObjectStatus@SpecialPowerAssistResponseBehavior", "SetObjectStatusOnTrigger", "ClearObjectStatusOnExit",
+           "Status1", "Status2", "ObjectStatusWhileActive", "SlaveStatus", "DeathObjectStatusBits",
+           "TargetObjectStatusAdd", "PreventEnteringSetStatusOnParent", "ObjectStatusWhenNotEmpty",
+           "ObjectStatus@ToggleStatusNugget", "ObjectStatus@DamageState", "VictimStatusToSet"}
+
+
+def is_setter(tag, attr):
+    return attr in SETTERS or ("%s@%s" % (attr, tag)) in SETTERS
+
+
+def xsd_status_defaults(xsd):
+    """(R11.1 (2)) type -> {attribute: default} of the schemas' ObjectStatus attributes with a default (with
+    the ones the type inherits): a module that leaves such a setter out still sets its default (every EngineerContain
+    sets NO_REFUND on what it captures, every WallBuilderBehavior WALL_SEGMENT on its segments)"""
+    own, base = {}, {}
+    ctype = re.compile(r'<xs:complexType\s+name="(\w+)"')
+    ext = re.compile(r'<xs:extension\s+base="(\w+)"')
+    attr = re.compile(r'<xs:attribute\s+name="(\w+)"\s+type="ObjectStatus(?:BitFlags|Type)"[^>]*?default="([^"]*)"')
+    for root, subdirs, files in os.walk(xsd):
+        for f in files:
+            if not f.lower().endswith(".xsd"):
+                continue
+            cur = None
+            for line in open(os.path.join(root, f), encoding="utf-8", errors="replace"):
+                m = ctype.search(line)
+                if m:
+                    cur = m.group(1)
+                    own.setdefault(cur, {})
+                m = ext.search(line)
+                if m and cur and cur not in base:
+                    base[cur] = m.group(1)
+                m = attr.search(line)
+                if m and cur and m.group(2).split():
+                    own[cur][m.group(1)] = m.group(2)
+    def resolved(t, depth=0):
+        out = dict(resolved(base[t], depth + 1)) if t in base and depth < 20 else {}
+        out.update(own.get(t, {}))
+        return out
+    return {t: resolved(t) for t in own}
+
+
+def source_index(src):
+    """quoted identifier -> [(file, line)] in OpenCNC's code (as source_names): whether a field is read for an
+    element is whether the code names the field near where it names the element"""
+    index = collections.defaultdict(list)
+    for r in (os.path.join(src, "Core"), os.path.join(src, "GeneralsMD")):
+        for root, subdirs, files in os.walk(r):
+            for f in files:
+                low = f.lower()
+                if not f.endswith((".cpp", ".h", ".inl", ".hpp")) or "layout" in low or low == "sageenums.h":
+                    continue
+                path = os.path.join(root, f)
+                try:
+                    lines = open(path, encoding="utf-8", errors="replace").read().split("\n")
+                except OSError:
+                    continue
+                for i, line in enumerate(lines):
+                    qs = QUOTED.findall(line)
+                    for q in qs:
+                        index[q].append((path, i, len(qs)))
+    return index
+
+
+def read_for(index, tag, attr, before=80, after=10):
+    """whether the code names attr within a few lines after (or just before) naming tag (not in a list of names: a
+    line naming more than two)"""
+    tags = collections.defaultdict(list)
+    for path, line, n in index.get(tag, ()):
+        if n <= 2:
+            tags[path].append(line)
+    for path, line, n in index.get(attr, ()):
+        if any(line - before <= t <= line + after for t in tags.get(path, ())):
+            return True
+    return False
 
 
 def read_names(path):
@@ -196,50 +280,87 @@ def cmd_statuses(args):
             for f in files:
                 if f.endswith(".cpp"):
                     text = open(os.path.join(root, f), encoding="utf-8", errors="replace").read()
-                    for m in re.finditer(r'RA3WeaponStatuses::set\([^,]+,\s*"([A-Z0-9_]+)"', text):
+                    # (R11.1 (2)) setByEngine too, and the statuses RA3WeaponStatuses works out from the engine's
+                    # state (its DERIVED table)
+                    for m in re.finditer(r'RA3WeaponStatuses::set(?:ByEngine)?\([^,]+,\s*"([A-Z0-9_]+)"', text):
                         code_sets[m.group(1)] += 1
-    uses = collections.defaultdict(collections.Counter)    # status -> {(element.attribute, setter?): n}
+                    for m in re.finditer(r'\{\s*"([A-Z0-9_]+)",\s*DERIVED_', text):
+                        code_sets[m.group(1)] += 1
+    index = source_index(args.src)
+    defaults = xsd_status_defaults(args.xsd) if args.xsd else {}
+    raw = collections.defaultdict(collections.Counter)     # status -> {(tag, attr, setter?, top level?, default?): n}
     for scope in ("faction", "other"):
         for path in xml_files(args.xml, scope):
             for asset, parent, tag, attrs in walk(path):
+                top = parent == "AssetDeclaration"
                 for a, v in attrs.items():
                     toks = v.split()
                     if not is_status_attr(a) or not toks or not all(t in names for t in toks):
                         continue
-                    setter = a in SETTERS or ("%s@%s" % (a, tag)) in SETTERS
                     for t in toks:
-                        uses[t][("%s.%s" % (tag, a), setter, a in named)] += 1
+                        raw[t][(tag, a, is_setter(tag, a), top, False)] += 1
+                # (R11.1 (2)) a setter left out sets its default
+                for a, v in defaults.get(tag + "ModuleData", defaults.get(tag, {})).items():
+                    if a in attrs or not is_setter(tag, a):
+                        continue
+                    for t in v.split():
+                        if t in names:
+                            raw[t][(tag, a, True, top, True)] += 1
+    # Whether a setter is read: a field only one kind of element sets (or a top-level asset's: the code reads those in
+    # helpers away from the asset's name) is read when the code names it; one several kinds of module set
+    # (ObjectStatusToSet: an attribute modifier's, an EngineerContain's) where the code names it near the module's name
+    tags_of = collections.defaultdict(set)
+    for u in raw.values():
+        for (tag, a, setter, top, dflt) in u:
+            if setter and not top:
+                tags_of[a].add(tag)
+    read_cache = {}
+    def setter_read(tag, a, top):
+        """1 read, 0 not, 2 named but not near the element (a shared reader: check by hand)"""
+        if top or len(tags_of[a]) <= 1:
+            return 1 if a in named else 0
+        if (tag, a) not in read_cache:
+            read_cache[(tag, a)] = 1 if read_for(index, tag, a) else (2 if a in named else 0)
+        return read_cache[(tag, a)]
+    uses = collections.defaultdict(collections.Counter)    # status -> {(element.attribute, setter?, read?): n}
+    for t, u in raw.items():
+        for (tag, a, setter, top, dflt), n in u.items():
+            read = setter_read(tag, a, top) if setter else (1 if a in named else 0)
+            uses[t][("%s.%s%s" % (tag, a, " (default)" if dflt else ""), setter, read)] += n
     os.makedirs(args.out, exist_ok=True)
     rows = []
     for st, u in uses.items():
         conds = sorted(((k[0], n) for k, n in u.items() if not k[1]), key=lambda x: -x[1])
         sets_data = sorted(((k[0], n, k[2]) for k, n in u.items() if k[1]), key=lambda x: -x[1])
-        read_set = [s for s in sets_data if s[2]]
+        read_set = [s for s in sets_data if s[2] == 1]
         set_by = []
         if code_sets.get(st):
             set_by.append("code")
         if read_set:
             set_by.append("data (read)")
-        unread_set = [s for s in sets_data if not s[2]]
+        unread_set = [s for s in sets_data if s[2] != 1]
         if st in engine:
             set_by.append("engine's own status of that name")
-        verdict = "set" if set_by else ("set only by data OpenCNC does not read" if unread_set else
+        check_set = [s for s in sets_data if s[2] == 2]
+        verdict = "set" if set_by else ("set by data a shared reader may read: check by hand" if check_set else
+                                        "set only by data OpenCNC does not read" if unread_set else
                                         "never set by data: the original engine sets it")
         if set_by == ["engine's own status of that name"]:
             verdict = "the engine's own (only where the check falls back to it)"
         rows.append((st, sum(n for _, n in conds), verdict, ", ".join(set_by),
                      "; ".join("%s %d" % c for c in conds[:6]),
-                     "; ".join("%s %d%s" % (s[0], s[1], "" if s[2] else " (not read)") for s in sets_data[:6])))
+                     "; ".join("%s %d%s" % (s[0], s[1], {1: "", 0: " (not read)", 2: " (named, not near it: check)"}[s[2]])
+                               for s in sets_data[:6])))
     rows.sort(key=lambda r: (r[2] == "set", r[2].startswith("the engine"), -r[1]))
     with open(os.path.join(args.out, "statuses.tsv"), "w", encoding="utf-8") as fp:
         fp.write("status\tconditions\tverdict\tset by\tused as a condition in\tset in the data by\n")
         for r in rows:
             fp.write("\t".join(str(x) for x in r) + "\n")
-    print("statuses used by the data: %d; set: %d; the engine's own: %d; set only by unread data: %d; set by the "
-          "original engine alone: %d" % (len(rows), sum(1 for r in rows if r[2] == "set"),
-                                        sum(1 for r in rows if r[2].startswith("the engine")),
-                                        sum(1 for r in rows if r[2].startswith("set only")),
-                                        sum(1 for r in rows if r[2].startswith("never"))))
+    print("statuses used by the data: %d; set: %d; the engine's own: %d; set by data to check by hand: %d; set only "
+          "by unread data: %d; set by the original engine alone: %d"
+          % (len(rows), sum(1 for r in rows if r[2] == "set"), sum(1 for r in rows if r[2].startswith("the engine")),
+             sum(1 for r in rows if r[2].startswith("set by data")), sum(1 for r in rows if r[2].startswith("set only")),
+             sum(1 for r in rows if r[2].startswith("never"))))
     print("written: %s" % os.path.join(args.out, "statuses.tsv"))
 
 
@@ -439,6 +560,7 @@ def main():
     s.add_argument("--xml", required=True)
     s.add_argument("--src", required=True)
     s.add_argument("--names", required=True)
+    s.add_argument("--xsd", default=None, help="the SDK's Schemas/xsd: the setters' defaults")
     s.add_argument("--out", default="build/ra3audit")
     s.set_defaults(func=cmd_statuses)
     n = sub.add_parser("names")

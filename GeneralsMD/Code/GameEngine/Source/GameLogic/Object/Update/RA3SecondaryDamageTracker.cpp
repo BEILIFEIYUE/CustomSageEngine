@@ -170,7 +170,11 @@ void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 	t->setLevel(t->levelFor(t->m_amount));
 	// (the first going down a whole UpdateDuration later)
 	if (!wasCold)
+	{
 		t->setWakeFrame(obj, UPDATE_SLEEP(std::max(1u, d->m_updateFrames)));
+		// (R11.1 (2)) Red Alert 3's HAS_SECONDARY_DAMAGE while there is any
+		RA3WeaponStatuses::setByEngine(obj, "HAS_SECONDARY_DAMAGE", t->m_amount > 0.0f);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -183,6 +187,8 @@ UpdateSleepTime RA3SecondaryDamageTracker::update()
 		return UPDATE_SLEEP_FOREVER;
 	m_amount = std::max(0.0f, m_amount - d->m_dissipate);
 	setLevel(levelFor(m_amount));
+	if (m_amount <= 0.0f)
+		RA3WeaponStatuses::setByEngine(getObject(), "HAS_SECONDARY_DAMAGE", FALSE);
 	if (m_amount <= 0.0f || d->m_dissipate <= 0.0f)
 		return UPDATE_SLEEP_FOREVER;
 	return UPDATE_SLEEP(std::max(1u, d->m_updateFrames));

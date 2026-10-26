@@ -437,6 +437,27 @@ void RA3EncloseUpdate::onDelete()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3EncloseUpdate::encloses(const Object *obj)
+{
+	if (s_domes.empty() || !obj)
+		return FALSE;
+	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
+	for (ObjectID id : s_domes)
+	{
+		const Object *dome = TheGameLogic->findObjectByID(id);
+		const RA3EncloseUpdate *e = dome && dome != obj && !dome->isEffectivelyDead() ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
+		if (!e)
+			continue;
+		const RA3EncloseUpdateModuleData *d = e->getRA3EncloseUpdateModuleData();
+		if (d->m_filter.isSet() && !d->m_filter.matches(obj, dome))
+			continue;
+		if (distance2D(*obj->getPosition(), *dome->getPosition()) <= d->m_radius)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 {
 	if (s_domes.empty() || !victim || !damage || damage->in.m_amount <= 0.0f)

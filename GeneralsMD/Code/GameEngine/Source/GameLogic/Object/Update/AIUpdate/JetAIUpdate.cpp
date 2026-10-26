@@ -2823,6 +2823,15 @@ Bool JetAIUpdate::isParkedAt(const Object* obj) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool JetAIUpdate::ra3ParkedAtAirfield() const
+{
+	if (getFlag(ALLOW_AIR_LOCO) || getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS))
+		return false;
+	const Object *airfield = TheGameLogic->findObjectByID(getObject()->getProducerID());
+	return airfield != nullptr && isParkedAt(airfield);
+}
+
+//-------------------------------------------------------------------------------------------------
 void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 {
 	// call this from aiDoCommand as well as update, because this can
