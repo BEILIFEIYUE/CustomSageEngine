@@ -27,6 +27,7 @@
 #include "Common/INI.h"
 #include "Common/DrawModule.h"
 #include "Common/GlobalData.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Upgrade.h"
@@ -77,6 +78,8 @@ void WeaponObjectFilter::parse(INI *ini)
 			m_rule = RULE_ANY;
 		else if (stricmp(token, "NONE") == 0)
 			m_rule = RULE_NONE;
+		else if (stricmp(token, "UNPARSED") == 0)
+			m_rule = RULE_UNPARSED;
 		else if (stricmp(token, "ALLIES") == 0)
 			m_relationships |= 1;
 		else if (stricmp(token, "ENEMIES") == 0)
@@ -116,27 +119,106 @@ void WeaponObjectFilter::parse(INI *ini)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::relationshipAllows(const Object *victim, const Object *source) const
+{
+	if (!m_relationships || !source)
+		return TRUE;
+	const Relationship r = source->getRelationship(victim);
+	UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
+	if (source->getControllingPlayer() && source->getControllingPlayer() == victim->getControllingPlayer())
+		bits |= 8u;
+	return (m_relationships & bits) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::conditionsAllow(const Object *victim) const
+{
+	if (m_conditions.empty() && m_conditionsExclude.empty())
+		return TRUE;
+	// (without a drawable it shows none)
+	const Drawable *d = victim->getDrawable();
+	if (!d)
+		return m_conditions.empty();
+	const ModelConditionFlags &flags = d->getModelConditionFlags();
+	for (Int bit : m_conditions)
+		if (!flags.test(bit))
+			return FALSE;
+	for (Int bit : m_conditionsExclude)
+		if (flags.test(bit))
+			return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R11.2 (1)) The original's seven steps (WeaponEffect.h) */
+//-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) const
+{
+	// 1 the relationships
+	if (!relationshipAllows(victim, source))
+		return FALSE;
+	// 2 +THING accepts, 3 -THING rejects
+	const AsciiString &name = victim->getTemplate()->getName();
+	for (const AsciiString &t : m_includeThings)
+		if (t.compareNoCase(name) == 0)
+			return TRUE;
+	for (const AsciiString &t : m_excludeThings)
+		if (t.compareNoCase(name) == 0)
+			return FALSE;
+	// 4 an excluded KindOf rejects
+	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
+		return FALSE;
+	// 5 the included KindOfs by the rule
+	switch (m_rule)
+	{
+		case RULE_ALL:
+			break;
+		case RULE_UNPARSED:
+			return FALSE;
+		case RULE_ANY:
+		case RULE_NONE:
+		default:
+			if (!m_include.any() || !victim->isAnyKindOf(m_include))
+				return FALSE;
+			break;
+	}
+	// 6 +STATUS: one of them (the engine's or Red Alert 3's)
+	if (m_status.any() || !m_ra3Status.empty())
+	{
+		Bool any = m_status.any() && victim->getStatusBits().testForAny(m_status);
+		for (size_t i = 0; !any && i < m_ra3Status.size(); ++i)
+			any = RA3WeaponStatuses::isOn(victim, m_ra3Status[i].str());
+		if (!any)
+			return FALSE;
+	}
+	// 7 -STATUS: any rejects
+	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
+		return FALSE;
+	for (const AsciiString &st : m_ra3StatusExclude)
+		if (RA3WeaponStatuses::isOn(victim, st.str()))
+			return FALSE;
+	return conditionsAllow(victim);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) const
 {
 	if (!m_set)
 		return TRUE;
 	if (!victim)
 		return FALSE;
+	// (R11.2 (1)) Red Alert 3 and Uprising: the original's seven steps; GGC_RA3_FILTER_OLD=1: as before
+	static const Bool old = getenv("GGC_RA3_FILTER_OLD") && getenv("GGC_RA3_FILTER_OLD")[0] == '1';
+	if (!old && TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
+		return matchesRA3(victim, source);
 	const AsciiString &name = victim->getTemplate()->getName();
 	for (const AsciiString &t : m_excludeThings)
 		if (t.compareNoCase(name) == 0)
 			return FALSE;
 	// (R5.8) the relationships first: +THING takes those things among them (a base defense's RepairAllies
 	// EngineerContain: the allies' engineers, not the enemy's)
-	if (m_relationships && source)
-	{
-		const Relationship r = source->getRelationship(victim);
-		UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
-		if (source->getControllingPlayer() && source->getControllingPlayer() == victim->getControllingPlayer())
-			bits |= 8u;
-		if ((m_relationships & bits) == 0)
-			return FALSE;
-	}
+	if (!relationshipAllows(victim, source))
+		return FALSE;
 	for (const AsciiString &t : m_includeThings)
 		if (t.compareNoCase(name) == 0)
 			return TRUE;
@@ -150,28 +232,13 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 	for (const AsciiString &st : m_ra3StatusExclude)
 		if (RA3WeaponStatuses::isOn(victim, st.str()))
 			return FALSE;
-	if (!m_conditions.empty() || !m_conditionsExclude.empty())
-	{
-		// (without a drawable it shows none)
-		const Drawable *d = victim->getDrawable();
-		if (!d && !m_conditions.empty())
-			return FALSE;
-		if (d)
-		{
-			const ModelConditionFlags &flags = d->getModelConditionFlags();
-			for (Int bit : m_conditions)
-				if (!flags.test(bit))
-					return FALSE;
-			for (Int bit : m_conditionsExclude)
-				if (flags.test(bit))
-					return FALSE;
-		}
-	}
+	if (!conditionsAllow(victim))
+		return FALSE;
 	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
 		return FALSE;
 	if (m_include.any())
 		return victim->isAnyKindOf(m_include);
-	return m_rule != RULE_NONE;
+	return m_rule != RULE_NONE && m_rule != RULE_UNPARSED;
 }
 
 namespace

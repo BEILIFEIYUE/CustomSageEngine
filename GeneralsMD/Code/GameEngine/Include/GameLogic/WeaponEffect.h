@@ -121,11 +121,18 @@ struct WeaponHit
 	* among them +THING always accepts; +STATUS must all be set. Names the engine does not know are left out, but
 	* for statuses: those are Red Alert 3's (RA3WeaponStatuses: VEHICLE_ATTACHED...), R5.9. +CONDITION: model conditions
 	* the object's drawable must all show, -CONDITION: any rejects (R5.13: ScatterRadiusVsType's RequiredModelConditions,
-	* the shrunk targets of the Shrink ray). */
+	* the shrunk targets of the Shrink ray).
+	* (R11.2 (1)) Red Alert 3 and Uprising: the original's seven steps (the user's ObjectFilter notes, O-I05). 1 the
+	* relationships (when any is given) reject the others; 2 +THING accepts; 3 -THING rejects; 4 an excluded KindOf
+	* rejects; 5 by the rule: ALL goes on whatever the KindOfs, ANY needs one of the included KindOfs (none included:
+	* rejects), UNPARSED rejects, NONE needs one of the included KindOfs too (none included: rejects; the original's
+	* "the same KindOfs" would leave its 57 filters with included KindOfs, the dogs' bark's INFANTRY among them, taking
+	* nothing: kept as before until the original's code shows what they do); 6 +STATUS: one of them is enough;
+	* 7 -STATUS: any rejects; then +CONDITION / -CONDITION. GGC_RA3_FILTER_OLD=1, and the other games: as before. */
 class WeaponObjectFilter
 {
 public:
-	enum Rule { RULE_ALL, RULE_ANY, RULE_NONE };
+	enum Rule { RULE_ALL, RULE_ANY, RULE_NONE, RULE_UNPARSED };
 
 	WeaponObjectFilter();
 	/// reads the rest of the INI line
@@ -135,6 +142,13 @@ public:
 	Bool isSet() const { return m_set; }
 
 private:
+	/// (R11.2 (1)) the original's seven steps (Red Alert 3, Uprising)
+	Bool matchesRA3(const Object *victim, const Object *source) const;
+	/// the relationships from the source's player (step 1)
+	Bool relationshipAllows(const Object *victim, const Object *source) const;
+	/// +CONDITION / -CONDITION on its drawable
+	Bool conditionsAllow(const Object *victim) const;
+
 	Bool m_set;
 	Rule m_rule;
 	KindOfMaskType m_include;
@@ -144,7 +158,7 @@ private:
 	UnsignedInt m_relationships;            ///< 1 allies, 2 enemies, 4 neutral, 8 same player
 	std::vector<AsciiString> m_includeThings;
 	std::vector<AsciiString> m_excludeThings;
-	std::vector<AsciiString> m_ra3Status;          ///< (R5.9) Red Alert 3's statuses the engine does not have: all needed
+	std::vector<AsciiString> m_ra3Status;          ///< (R5.9) Red Alert 3's statuses the engine does not have: all needed (R11.2 (1): one of them or of m_status)
 	std::vector<AsciiString> m_ra3StatusExclude;   ///< any rejects
 	std::vector<Int> m_conditions;                 ///< (R5.13) model conditions: all needed
 	std::vector<Int> m_conditionsExclude;          ///< any rejects

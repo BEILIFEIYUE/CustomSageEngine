@@ -1449,8 +1449,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 /// not know
 std::string Importer::objectFilter(const TokenObject &f)
 {
-	// ObjectFilterRule: UNPARSED, ALL, ANY, NONE (the default)
-	static const char *const RULES[] = {"NONE", "ALL", "ANY", "NONE"};
+	// ObjectFilterRule: UNPARSED, ALL, ANY, NONE (the default). (R11.2 (1)) UNPARSED as itself (no object passes the
+	// KindOf step; before: NONE, the same without included KindOfs)
+	static const char *const RULES[] = {"UNPARSED", "ALL", "ANY", "NONE"};
 	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
 	std::string s = RULES[rule >= 0 && rule < 4 ? rule : 3];
 	auto kinds = [&](const char *field, const char *sign)
@@ -1501,8 +1502,8 @@ std::string Importer::objectFilterAsset(const Asset &a)
 	const TokenObject f = a.data ? TokenObject::root(a).object("Filter") : TokenObject();
 	if (!f.valid())
 		return std::string();
-	static const char *const RULES[] = {"NONE", "ALL", "ANY", "NONE"};
-	const uint32_t rule = f.getU32("Rule");
+	static const char *const RULES[] = {"UNPARSED", "ALL", "ANY", "NONE"};
+	const uint32_t rule = f.has("Rule") ? f.getU32("Rule") : 3;
 	std::string s = RULES[rule < 4 ? rule : 3];
 	for (const char *sign : {"+", "-"})
 	{
@@ -4638,7 +4639,7 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    UpdatePeriod = " + num(roundf(std::max(m.getFloat("UpdatePeriod", 1), 0.034f) * 1000)) + "\n";
 			behaviors += std::string("    AffectsSelf = ") + (m.getBool("AffectsSelf", true) ? "Yes" : "No") + "\n";
 			const TokenObject f = m.object("BroadcastObjectFilter");
-			behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("ANY ALLIES")) + "\n";
+			behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("ALL ALLIES")) + "\n";
 			const TokenObject validation = m.object("ObjectStatusValidation");
 			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			if (!required.empty())
@@ -4762,7 +4763,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    UpdatePeriod = " + ms(m.getFloat("UpdatePeriod", 1)) + "\n";
 				behaviors += "    AffectsSelf = No\n";
 				const TokenObject f = m.object("BroadcastObjectFilter");
-				behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("ANY ALLIES")) + "\n";
+				behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("ALL ALLIES")) + "\n";
 				behaviors += "  End\n";
 			}
 			else if (!inverse && !stealthWritten && (active || !hasOwnStealth))
@@ -5095,7 +5096,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    DominateRadius = " + num(m.getFloat("DominateRadius")) + "\n";
 				const TokenObject f = m.object("AttributeModifierAffects");
-				behaviors += "    DominateFilter = " + (f.valid() ? objectFilter(f) : std::string("ANY ENEMIES")) + "\n";
+				behaviors += "    DominateFilter = " + (f.valid() ? objectFilter(f) : std::string("ALL ENEMIES")) + "\n";
 				if (const Asset *fx = ref(m, "DominatedFX", "FXList"))
 					behaviors += "    DominatedFX = " + fxList(*fx) + "\n";
 				behaviors += "  End\n";

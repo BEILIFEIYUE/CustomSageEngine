@@ -22,9 +22,12 @@ every 60: report v4 bk h1 h2 h3
 60: expect v4 status GENERIC_TOGGLE_STATE
 60: expect v4 weapon RA3_SovietAntiStructureVehicleMIRVRocket
 65: v4 attack bk
-# one rocket, gone at the top of its flight; ten small ones on to the barracks, which is destroyed
+# one rocket, gone at the top of its flight; ten small ones on to the barracks, which is (nearly) destroyed. (R11.2
+# (1)) Its ScatterRadiusVsType (Radius 0.1, Rule ALL Include INFANTRY VEHICLE) is for every target by the original's
+# rule (ALL leaves out the KindOf step): the rocket goes straight at the barracks, the small ones come down close
+# together and one more of them takes another's blast on the way (about 100 each against its 1000: nine are 990)
 122: expect objects SovietAntiStructureVehicleMIRVProjectile = 0
 122: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
 230: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 0
-230: expect bk dead
+230: expect bk health < 150
 235: quit
