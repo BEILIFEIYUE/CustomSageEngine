@@ -108,6 +108,11 @@ struct Template
 	int geometry = GEOMETRY_SIMPLE_QUAD;
 	std::string effect = "GpuParticle";
 	std::string unknownEffect;      // an effect not converted (for the log)
+	// (R10.19) Draw LightSource (FXParticleDrawLightSource: the "...Light" systems of the muzzle flashes, explosions,
+	// burning wrecks): each particle is a point light, its colour and size, full out to MaximumIntensityRadiusRatio of
+	// it; nothing of it is drawn
+	bool lightSource = false;
+	float lightRatio = 0;
 	// (R10.16) Particle.Update RenderObject (FXParticleUpdateRenderObject): the geometry particles' (two quads lying along
 	// the velocity: GpuParticlePerpendicularBottom/Center) size in three directions, turning, rotation
 	bool renderObject = false;
@@ -382,6 +387,13 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 		}
 	bool gpuDraw = false;
 	if (const uint32_t d = follow(a, T_DRAW))
+	{
+		if (u32(a, d) == Sage::hash("FXParticleDrawLightSource"))
+		{
+			t->lightSource = true;
+			const float ratio = f32(a, d + 4);
+			t->lightRatio = ratio >= 0.0f && ratio < 1.0f ? ratio : 0.0f;
+		}
 		if (u32(a, d) == Sage::hash("FXParticleDrawGpu"))
 		{
 			gpuDraw = true;
@@ -412,6 +424,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			for (int k = 0; k < 4; ++k)
 				t->misc[k] = f32(a, d + 40 + 4 * k);
 		}
+	}
 	if (const uint32_t v = follow(a, T_VOLUME))
 	{
 		const uint32_t h = u32(a, v);
@@ -656,6 +669,51 @@ RA3Render::Mat inverse(const RA3Render::Mat &m)
 		for (int j = 0; j < 4; ++j)
 			out.m[i][j] = a[i][4 + j];
 	return out;
+}
+
+/// (R10.19) the damping integral of the shaders (CalculateDampingIntegral): how far a rate damped by `damping` a frame
+/// goes in `age` frames
+float dampedIntegral(float damping, float age)
+{
+	if (fabsf(damping - 1.0f) < 1e-4f || damping <= 0.0f)
+		return age;
+	return (powf(damping, age) - 1.0f) / logf(damping);
+}
+
+/// (R10.19) a LightSource system's particles as point lights (as GpuParticle.fx would colour and size them: its colour
+/// keys, the middle of its ColorScale, its size, rate and damping); the colour from the shader's gamma to the scene's
+/// linear light
+void addLights(const System &s, float clockFrame, std::vector<RA3Render::PointLight> &out)
+{
+	const Template &t = *s.t;
+	const float scale = 0.5f * (t.colorScale.low + t.colorScale.high);
+	for (const Particle &p : s.particles)
+	{
+		if (out.size() >= 512)
+			return;
+		const float age = clockFrame - p.created;
+		if (age < 0 || p.life <= 0)
+			continue;
+		const float rel = age / p.life;
+		const int seg = rel < t.timeKeys[1] ? 0 : rel < t.timeKeys[2] ? 1 : 2;
+		RA3Render::PointLight l;
+		float strongest = 0;
+		for (int c = 0; c < 3; ++c)
+		{
+			const float g = std::max(0.0f, t.colorFunctions[seg * 2][c] * rel + t.colorFunctions[seg * 2 + 1][c]);
+			l.color[c] = powf(g, 2.2f) * scale;
+			strongest = std::max(strongest, l.color[c]);
+		}
+		const float size = 0.5f * (t.size.low + t.size.high) +
+		                   0.5f * (t.sizeRate.low + t.sizeRate.high) * dampedIntegral(0.5f * (t.sizeDamping.low + t.sizeDamping.high), age);
+		if (strongest < 0.01f || size < 1.0f)
+			continue;
+		for (int k = 0; k < 3; ++k)
+			l.position[k] = p.position[k] + p.velocity[k] * age;
+		l.outer = size;
+		l.inner = size * t.lightRatio;
+		out.push_back(l);
+	}
 }
 
 struct Vertex
@@ -1077,7 +1135,10 @@ void render(CameraClass *camera)
 		g.systems.resize(keep);
 	}
 	if (g.systems.empty())
+	{
+		RA3Render::setPointLights(std::vector<RA3Render::PointLight>());
 		return;
+	}
 
 	RA3Render::View view;
 	RA3TerrainRender::makeView(camera, view);
@@ -1110,17 +1171,33 @@ void render(CameraClass *camera)
 		}
 	}
 	unsigned particles = 0, draws = 0;
+	// (R10.19) the light sources: point lights for the models and the ground (the next frame's: they are drawn before the
+	// particles), not drawn; GGC_RA3_LIGHTSOURCE=sprite: drawn as their sprites instead (as before, to compare), =off:
+	// neither
+	static const char *lightMode = getenv("GGC_RA3_LIGHTSOURCE") ? getenv("GGC_RA3_LIGHTSOURCE") : "";
+	static const bool lightSprites = _stricmp(lightMode, "sprite") == 0, lightsOff = _stricmp(lightMode, "off") == 0;
+	static std::vector<RA3Render::PointLight> lights;
+	lights.clear();
 	for (size_t i = 0; i < order.size();)
 	{
 		size_t end = i + 1;
 		while (end < order.size() && order[end]->t == order[i]->t)
 			++end;
+		if (order[i]->t->lightSource && !lightSprites)
+		{
+			if (!lightsOff)
+				for (size_t k = i; k < end; ++k)
+					addLights(*order[k], clockFrame, lights);
+			i = end;
+			continue;
+		}
 		drawSystems(&order[i], end - i, view, viewMat, proj, projInverse);
 		++draws;
 		for (size_t k = i; k < end; ++k)
 			particles += (unsigned)order[k]->particles.size();
 		i = end;
 	}
+	RA3Render::setPointLights(lights);
 	// GGC_RA3_PARTICLES=1: the systems, every 2 seconds
 	static const bool logSystems = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '1';
 	static double lastLog = 0;

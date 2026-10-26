@@ -245,11 +245,26 @@ struct Attribute
 /// registers start at the effect's defaults with the camera and the Environment set as for
 /// models, then the caller's values; the pass's shaders and render states follow from them.
 /// Textures the caller does not give: the engine-bound ones (Environment), else white.
+/// (R10.19) a point light: Red Alert 3's LightSource particles (the glow of muzzle flashes, explosions, fires on the
+/// ground and the units near them); linear colour, full to `inner`, nothing beyond `outer`
+struct PointLight
+{
+	float position[3] = {0, 0, 0};
+	float color[3] = {0, 0, 0};
+	float inner = 0, outer = 0;
+};
+/// this frame's point lights (RA3Particles: the ones of its LightSource systems); each model and piece of ground drawn
+/// takes those that reach it, the strongest first, as many as its effect has (Sas.PointLight[*]: 8, the terrain's 6).
+/// GGC_RA3_POINTLIGHTS=0: none taken
+void setPointLights(const std::vector<PointLight> &lights);
+
 class EffectDraw
 {
 public:
 	EffectDraw();
 	~EffectDraw();
+	/// (R10.19) the point lights that reach a sphere (setPointLights), for what is drawn next
+	void pointLightsAt(const float center[3], float radius);
 	/// false when the effect or the technique is not there (or the backend cannot draw);
 	/// `terrainLights`: the map's lights for the ground instead of those for objects
 	bool begin(const char *effect, const char *technique, const View &view, bool terrainLights = false);

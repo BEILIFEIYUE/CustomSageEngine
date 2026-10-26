@@ -624,6 +624,19 @@ void drawReflection(const RA3Render::View &view)
 namespace
 {
 
+/// (R10.19) the point lights that reach a chunk (its box's sphere): the glow of muzzle flashes and fires on the ground
+void pointLightsOf(RA3Render::EffectDraw &fx, const Chunk &c)
+{
+	float center[3], r2 = 0;
+	for (int k = 0; k < 3; ++k)
+	{
+		center[k] = 0.5f * (c.lo[k] + c.hi[k]);
+		const float h = 0.5f * (c.hi[k] - c.lo[k]);
+		r2 += h * h;
+	}
+	fx.pointLightsAt(center, sqrtf(r2));
+}
+
 bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 {
 	static const float WATER_LEVEL = 200;
@@ -654,6 +667,7 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 			const Chunk *c = seenChunk(map, cx, cy, view.viewProj, built);
 			if (!c || (reflection && c->hi[2] < WATER_LEVEL))
 				continue;
+			pointLightsOf(fx, *c);
 			if (fx.draw(ATTRIBUTES, 5, sizeof(Vertex), c->vertexBuffer, c->vertexCount, c->indexBuffer, c->indexCount, 2))
 				++drawn;
 			if (!c->cliffs.empty())
@@ -675,6 +689,7 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 			for (const CliffPart &part : c->cliffs)
 			{
 				const CliffTexture &t = g.cliffTextures[part.textureClass];
+				pointLightsOf(cliff, *c);
 				cliff.texture("Terrain.BaseTexture", t.base);
 				cliff.texture("Terrain.NormalTexture", t.normal);
 				cliff.draw(CLIFF_ATTRIBUTES, 3, sizeof(CliffVertex), part.vertexBuffer, part.vertexCount, part.indexBuffer,

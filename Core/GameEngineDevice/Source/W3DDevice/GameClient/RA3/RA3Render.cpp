@@ -1275,6 +1275,75 @@ const char *semanticUsage(const char *sem, unsigned &index)
 	return nullptr;
 }
 
+// (R10.19) the point lights of this frame (setPointLights); the model being drawn: its sphere (draw)
+std::vector<PointLight> g_pointLights;
+float g_lightFocus[3] = {0, 0, 0};
+float g_lightFocusRadius = 0;
+unsigned g_litDraws = 0, g_litMost = 0, g_lightableDraws = 0;    // (GGC_RA3_POINTLIGHTS=log)
+
+/// the point lights that reach the sphere, the strongest there first, into Sas.PointLight[*] (SasPointLight: Color,
+/// Position, Range_Inner_Outer, a register each) and Sas.NumPointLights
+void applyPointLights(Registers &regs, const RA3FX::Effect &e, const float center[3], float radius)
+{
+	static const bool off = getenv("GGC_RA3_POINTLIGHTS") && getenv("GGC_RA3_POINTLIGHTS")[0] == '0';
+	const RA3FX::Param *array = findParam(e, nullptr, "Sas.PointLight[*]", nullptr);
+	const RA3FX::Param *count = findParam(e, nullptr, "Sas.NumPointLights", nullptr);
+	if (!array || !count)
+		return;
+	++g_lightableDraws;
+	unsigned most = array->array ? array->array : 1;
+	most = std::min(most, array->regs / 3);
+	unsigned n = 0;
+	if (!off && most && !g_pointLights.empty())
+	{
+		struct Pick
+		{
+			float score;
+			const PointLight *light;
+		};
+		Pick picks[16];
+		unsigned picked = 0;
+		most = std::min(most, 16u);
+		for (const PointLight &l : g_pointLights)
+		{
+			const float dx = l.position[0] - center[0], dy = l.position[1] - center[1], dz = l.position[2] - center[2];
+			const float d = sqrtf(dx * dx + dy * dy + dz * dz), reach = l.outer + radius;
+			if (d >= reach)
+				continue;
+			const float score = (l.color[0] + l.color[1] + l.color[2]) * (1.0f - d / reach);
+			if (picked < most)
+				picks[picked++] = {score, &l};
+			else
+			{
+				unsigned weakest = 0;
+				for (unsigned k = 1; k < picked; ++k)
+					if (picks[k].score < picks[weakest].score)
+						weakest = k;
+				if (score > picks[weakest].score)
+					picks[weakest] = {score, &l};
+			}
+		}
+		for (unsigned k = 0; k < picked; ++k)
+		{
+			const PointLight &l = *picks[k].light;
+			const float range[4] = {l.inner, std::max(l.outer, l.inner + 0.01f), 0, 0};
+			if (float *c = regs.at(array->reg + 3 * k))
+				memcpy(c, l.color, 12);
+			if (float *p = regs.at(array->reg + 3 * k + 1))
+				memcpy(p, l.position, 12);
+			if (float *r = regs.at(array->reg + 3 * k + 2))
+				memcpy(r, range, 8);
+		}
+		n = picked;
+	}
+	if (n)
+	{
+		++g_litDraws;
+		g_litMost = std::max(g_litMost, n);
+	}
+	regs.setScalar(count, (float)n);
+}
+
 // The camera, the time, and the map's lights and cloud layer (Environment): the parameters every
 // effect gets from the engine. Returns whether the cloud layer is on (its texture is then bound).
 bool applyEnvironment(Registers &regs, const RA3FX::Effect &e, const View &view, bool terrainLights)
@@ -1448,6 +1517,9 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	regs.setScalar(findParam(e, nullptr, "Sas.Skeleton.NumJointsPerVertex", nullptr),
 	               !skinned ? 0.0f : otherGame() && part.mesh.element('w') ? 2.0f : 1.0f);
 	const bool cloudOn = applyEnvironment(regs, e, view, false);
+	// (R10.19) the point lights that reach the model
+	if (!g_pointLights.empty())
+		applyPointLights(regs, e, g_lightFocus, g_lightFocusRadius);
 
 	// team colour
 	const float team[3] = {((teamRGB >> 16) & 255) / 255.0f, ((teamRGB >> 8) & 255) / 255.0f, (teamRGB & 255) / 255.0f};
@@ -1678,8 +1750,32 @@ struct EffectDraw::Impl
 	std::vector<std::pair<std::string, std::array<float, 4>>> inputs;   // values for inputs the vertices lack
 };
 
+void setPointLights(const std::vector<PointLight> &lights)
+{
+	// GGC_RA3_POINTLIGHTS=log: every 60 frames, how many lights there were and how many draws they lit
+	static const bool log = getenv("GGC_RA3_POINTLIGHTS") && _stricmp(getenv("GGC_RA3_POINTLIGHTS"), "log") == 0;
+	static unsigned frames = 0;
+	if (log && ++frames % 60 == 0)
+	{
+		const PointLight *l = lights.empty() ? nullptr : &lights[0];
+		say("point lights: %u now; the last 60 frames %u of %u draws that take them lit (at most %u)%s", (unsigned)lights.size(),
+		    g_litDraws, g_lightableDraws, g_litMost, "");
+		if (l)
+			say("  the first: at %.0f %.0f %.0f, colour %.2f %.2f %.2f, range %.0f..%.0f", l->position[0], l->position[1], l->position[2],
+			    l->color[0], l->color[1], l->color[2], l->inner, l->outer);
+		g_litDraws = g_litMost = g_lightableDraws = 0;
+	}
+	g_pointLights = lights;
+}
+
 EffectDraw::EffectDraw() : m_impl(new Impl)
 {
+}
+
+void EffectDraw::pointLightsAt(const float center[3], float radius)
+{
+	if (m_impl->effect)
+		applyPointLights(m_impl->regs, *m_impl->effect, center, radius);
 }
 
 EffectDraw::~EffectDraw()
@@ -2535,6 +2631,12 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 	};
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
+	// (R10.19) what lights reach it: about its root, its size
+	if (!pivots.empty())
+	{
+		memcpy(g_lightFocus, pivots[0].t, sizeof(g_lightFocus));
+		g_lightFocusRadius = m.radius + 10.0f;
+	}
 	const std::vector<uint8_t> *hidden = options ? options->hiddenParts : nullptr;
 	const bool seeThrough = options && options->opacity < 0.999f;
 	if (pass & OUTLINE_MARKS)
