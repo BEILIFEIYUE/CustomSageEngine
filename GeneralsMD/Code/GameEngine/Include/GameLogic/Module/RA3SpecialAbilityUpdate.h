@@ -63,6 +63,15 @@
 // then has its own set again (then it packs: its ExitClearStatus off).
 //     SwitchLocomotors = LAND
 //     LandingRange = 320
+// (OpenCNC, multi-game 1.3.17a: Command & Conquer 3's TeleportSpecialAbilityUpdate, the Shock Troopers' blink packs, the
+// Firehawk's stratofighter booster) Teleport: once it triggers it is at the place (at most TeleportMaxDistance away
+// along the way there; TeleportHeight above the ground: an aircraft), SourceWeapon fired where it was and
+// DestinationWeapon where it is; a squad's members there too, each at its place (CC3HordeContain::membersTeleport).
+//     Teleport = Yes
+//     TeleportMaxDistance = 750
+//     TeleportHeight = 0
+//     SourceWeapon = CC3_AlienShockTrooperBlinkWeapon
+//     DestinationWeapon = CC3_AlienShockTrooperBlinkWeapon2
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -102,6 +111,11 @@ public:
 	const SpecialPowerTemplate *m_chainedPower = nullptr;	///< (multi-game 1.3.10) used next, at the same target
 	Int m_switchLocomotors = SWITCH_NONE;	///< (multi-game 1.3.10b) SWITCH_*
 	Real m_landingRange = 0.0f;		///< (multi-game 1.3.10b) it glides down from there
+	Bool m_teleport = FALSE;			///< (multi-game 1.3.17a) it is at the place once it triggers
+	Real m_teleportMaxDistance = 0.0f;	///< (0: any distance)
+	Real m_teleportHeight = 0.0f;		///< above the ground there
+	const WeaponTemplate *m_sourceWeapon = nullptr;		///< fired where it was
+	const WeaponTemplate *m_destinationWeapon = nullptr;	///< fired where it is
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -164,6 +178,8 @@ private:
 	Bool canAssembleThere() const;
 	/// (R6.4 (3)) puts it up there (under construction); null when it cannot
 	Object *assemble();
+	/// (multi-game 1.3.17a) Teleport: there at once (a squad's members with it)
+	void teleportTo( const Coord3D &aim );
 
 	Int m_state;
 	ObjectID m_target;

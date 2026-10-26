@@ -464,6 +464,26 @@ Bool CC3HordeContain::takesSquads(const Object *container)
 }
 
 //-------------------------------------------------------------------------------------------------
+void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
+{
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead() || member->getContainedBy() != nullptr)
+			continue;
+		Coord3D place = placeAt(to, slot.place, heading);
+		AIUpdateInterface *mai = member->getAI();
+		if (mai != nullptr)
+			TheAI->pathfinder()->adjustToPossibleDestination(member, mai->getLocomotorSet(), &place);
+		member->setPosition(&place);
+		member->setOrientation(heading);
+		if (mai != nullptr)
+			mai->aiIdle(CMD_FROM_AI);
+	}
+	m_goalSent = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void CC3HordeContain::membersIn(Object *container)
 {
 	ContainModuleInterface *contain = container ? container->getContain() : nullptr;

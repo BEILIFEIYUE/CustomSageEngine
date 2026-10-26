@@ -37,6 +37,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -104,6 +105,11 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ChainedPower", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_chainedPower) },
 		{ "SwitchLocomotors", INI::parseIndexList, SwitchLocomotorsNames, offsetof(RA3SpecialAbilityUpdateModuleData, m_switchLocomotors) },
 		{ "LandingRange", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_landingRange) },
+		{ "Teleport", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_teleport) },
+		{ "TeleportMaxDistance", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_teleportMaxDistance) },
+		{ "TeleportHeight", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_teleportHeight) },
+		{ "SourceWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_sourceWeapon) },
+		{ "DestinationWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_destinationWeapon) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -480,6 +486,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				else
 					next->doSpecialPower(0);
 			}
+		// (multi-game 1.3.17a) a teleport: there now
+		if (d->m_teleport)
+			teleportTo(aim);
 		// (multi-game 1.3.10b) the gliders: up (its upgraded locomotor set: the flying one), or down (to the ground, then its
 		// own set again: STATE_LAND)
 		if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_FLY)
@@ -566,6 +575,44 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			replaceSelf();
 	}
 	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
+{
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	Object *obj = getObject();
+	const Coord3D from = *obj->getPosition();
+	Coord3D to = aim;
+	Real dx = to.x - from.x, dy = to.y - from.y;
+	const Real dist = sqrtf(dx * dx + dy * dy);
+	// (no farther than TeleportMaxDistance: that far along the way there)
+	if (d->m_teleportMaxDistance > 0.0f && dist > d->m_teleportMaxDistance)
+	{
+		to.x = from.x + dx * d->m_teleportMaxDistance / dist;
+		to.y = from.y + dy * d->m_teleportMaxDistance / dist;
+	}
+	const Real heading = dist > 1.0f ? atan2f(dy, dx) : obj->getOrientation();
+	AIUpdateInterface *ai = obj->getAI();
+	to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+	if (d->m_teleportHeight > 0.0f)
+		to.z += d->m_teleportHeight;
+	else if (ai != nullptr)
+		TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getLocomotorSet(), &to);
+	if (d->m_sourceWeapon)
+		TheWeaponStore->createAndFireTempWeapon(d->m_sourceWeapon, obj, &from);
+	obj->setPosition(&to);
+	obj->setOrientation(heading);
+	if (ai != nullptr)
+		ai->aiIdle(CMD_FROM_AI);
+	// (a squad: its members there with it, each at its place)
+	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+		horde->membersTeleport(to, heading);
+	if (d->m_destinationWeapon)
+		TheWeaponStore->createAndFireTempWeapon(d->m_destinationWeapon, obj, &to);
+	if (logAbility())
+		fprintf(stderr, "[ra3ability] frame %u %s: teleported %.1f %.1f -> %.1f %.1f\n", TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), from.x, from.y, to.x, to.y);
 }
 
 //-------------------------------------------------------------------------------------------------

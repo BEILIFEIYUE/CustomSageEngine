@@ -3297,7 +3297,7 @@ std::string Importer::object(const Asset &go)
 	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0, monitors = 0;
-	int dispatchPowers = 0;
+	int dispatchPowers = 0, unpauseUpgrades = 0;
 	// (multi-game 1.3.12) Command & Conquer 3's stealth (InvisibilityUpdate): the engine's StealthUpdate, one an object (the
 	// one of its own, STARTS_ACTIVE, before one it is given)
 	bool stealthWritten = false, hasOwnStealth = false;
@@ -3759,6 +3759,21 @@ std::string Importer::object(const Asset &go)
 			if (!clear.empty())
 				behaviors += "    StatusToClear = " + clear + "\n";
 			behaviors += "  End\n";
+		}
+		else if (m.isType("UnpauseSpecialPowerUpgrade") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.17a) Command & Conquer 3, Kane's Wrath: a power of its own usable from when an upgrade comes
+			// (StartsPaused till then: the Shock Troopers' blink packs, the Firehawk's stratofighter booster, the Venom's
+			// signature generator): the engine's UnpauseSpecialPowerUpgrade
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/UnpauseSpecialPowerUpgrade (no template)");
+			else
+			{
+				behaviors += "  Behavior = UnpauseSpecialPowerUpgrade ModuleTag_CC3Unpause" + std::to_string(++unpauseUpgrades) + "\n" + upgradeMux(m);
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("ModelConditionUpgrade"))
 		{
@@ -5177,6 +5192,38 @@ std::string Importer::object(const Asset &go)
 					if (!m.getBool("TriggersFlight") && m.getFloat("LandingRange") > 0.0f)
 						behaviors += "    LandingRange = " + num(m.getFloat("LandingRange")) + "\n";
 				}
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("TeleportSpecialAbilityUpdate") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.17a) Command & Conquer 3, Kane's Wrath: a teleport (the Shock Troopers' blink packs, within
+			// MaxDistance; the Firehawk's stratofighter booster, HeightToTeleportTo above the ground there), its weapons
+			// fired where it was and where it is: RA3SpecialAbilityUpdate's Teleport. (FadeInTime: not yet)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/TeleportSpecialAbilityUpdate (no template)");
+			else
+			{
+				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+					behaviors += "    FaceTarget = No\n";
+				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				behaviors += "    BusyTime = " + ms("BusyDuration") + "\n";
+				behaviors += "    Teleport = Yes\n";
+				if (m.getFloat("MaxDistance") > 0.0f)
+					behaviors += "    TeleportMaxDistance = " + num(m.getFloat("MaxDistance")) + "\n";
+				if (m.getFloat("HeightToTeleportTo") > 0.0f)
+					behaviors += "    TeleportHeight = " + num(m.getFloat("HeightToTeleportTo")) + "\n";
+				if (const Asset *w = ref(m, "SourceWeapon", "WeaponTemplate"))
+					behaviors += "    SourceWeapon = " + weapon(*w) + "\n";
+				if (const Asset *w = ref(m, "DestinationWeapon", "WeaponTemplate"))
+					behaviors += "    DestinationWeapon = " + weapon(*w) + "\n";
+				behaviors += chainedPower(m);
 				behaviors += "  End\n";
 			}
 		}
