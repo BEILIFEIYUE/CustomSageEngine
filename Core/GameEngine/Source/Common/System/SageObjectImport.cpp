@@ -535,7 +535,7 @@ private:
 	std::string infiltratorLines(const TokenObject &t);
 	std::string abilityVoice(const TokenObject &t, uint32_t spId);
 	std::string armor(const Asset &a);
-	std::string locomotor(const Asset &l, float speed, float gravityMult = 1);
+	std::string locomotor(const Asset &l, float speed, float gravityMult = 1, bool squad = false);
 	std::string upgrade(uint32_t id);
 	std::string specialPower(uint32_t id);
 	std::string specialPowerPrevent(uint32_t id);
@@ -2082,22 +2082,28 @@ std::string Importer::armor(const Asset &a)
 }
 
 // LocomotorTemplate is an "Xml"-group type (plain structure), read by field name (the game's compiled layout)
-std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
+std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, bool squad)
 {
-	char suffix[48];
-	snprintf(suffix, sizeof(suffix), "_%d", (int)roundf(speed));
-	// (for an object with its own gravity: the lift is in parts of it)
-	if (gravityMult != 1)
-		snprintf(suffix + strlen(suffix), sizeof(suffix) - strlen(suffix), "_g%g", gravityMult);
-	const std::string name = opt.prefix + l.instanceName() + suffix;
-	if (done.count("L:" + name))
-		return name;
-	done.insert("L:" + name);
 	const TokenObject t = l.data ? TokenObject::root(l) : TokenObject();
 	auto f = [&](const char *field) { return t.getFloat(field); };
 	auto b = [&](const char *field) { return t.getBool(field); };
 	const uint32_t surfaces = t.getU32("Surfaces", 1);
 	const int appearance = t.getInt("Appearance", 1);
+	// (multi-game 1.3.10b) a squad's (the invisible centre of Command & Conquer 3's and Kane's Wrath's infantry squads)
+	// winged one (the Shadow squad's gliders) hovers: it does not circle (its members, hovering, would chase it round)
+	const char *appName = enumName(AppearanceNames, appearance);
+	const bool squadHovers = squad && structuredGame(currentGame()) && appName && !strcmp(appName, "WINGS");
+	char suffix[48];
+	snprintf(suffix, sizeof(suffix), "_%d", (int)roundf(speed));
+	// (for an object with its own gravity: the lift is in parts of it)
+	if (gravityMult != 1)
+		snprintf(suffix + strlen(suffix), sizeof(suffix) - strlen(suffix), "_g%g", gravityMult);
+	if (squadHovers)
+		snprintf(suffix + strlen(suffix), sizeof(suffix) - strlen(suffix), "_squad");
+	const std::string name = opt.prefix + l.instanceName() + suffix;
+	if (done.count("L:" + name))
+		return name;
+	done.insert("L:" + name);
 	const float damagedPct = f("MaxSpeedDamaged"), turnTime = f("TurnTimeSeconds"), turnTimeDamaged = f("TurnTimeDamagedSeconds"),
 	            accelS = f("AccelerationSeconds"), brakeS = f("BrakingSeconds");
 	// LocomotorSurface: GROUND, WATER, CLIFF, AIR, RUBBLE as the engine's; DEEP_WATER (the ships': R5.6) is water to the
@@ -2138,7 +2144,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 		if (!strcmp(app, "TWO_LEGS") || !strcmp(app, "HUGE_TWO_LEGS") || !strcmp(app, "HORDE")) engineApp = "TWO_LEGS";
 		else if (!strcmp(app, "FOUR_WHEELS")) engineApp = "FOUR_WHEELS";
 		else if (!strcmp(app, "HOVER") || !strcmp(app, "HOVER_TANK") || !strcmp(app, "SHIP")) engineApp = "HOVER";
-		else if (!strcmp(app, "WINGS")) engineApp = "WINGS";
+		else if (!strcmp(app, "WINGS")) engineApp = squadHovers ? "HOVER" : "WINGS";
 		else if (!strcmp(app, "OTHER")) engineApp = "OTHER";
 	}
 	// RA3 gives the time for a half turn; the engine wants degrees per second
@@ -2190,15 +2196,20 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 		s += "  Apply2DFrictionWhenAirborne = Yes\n";
 		if (t.has("AirborneTargetingHeight"))
 			s += "  AirborneTargetingHeight = " + std::to_string(t.getInt("AirborneTargetingHeight")) + "\n";
-		if (f("MinSpeed") > 0)
+		if (f("MinSpeed") > 0 && !squadHovers)
 			s += "  MinSpeed = " + num(speed * std::min(f("MinSpeed"), 1.0f)) + "\n";
-		if (f("CirclingRadius") != 0)
+		if (f("CirclingRadius") != 0 && !squadHovers)
 			s += "  CirclingRadius = " + num(f("CirclingRadius")) + "\n";
 	}
 	// (R5.9) EasingTakeOffAndLanding (the Japanese transformers, flying or walking): up to its height or down to the
 	// ground at TakeOffAndLandingSpeed (units per Red Alert 3 logic frame, as SEA_LEVEL_SMOOTH_Z's), slower near the end
 	// (EasingPercentage), whatever its lift
-	if (b("EasingTakeOffAndLanding") && f("TakeOffAndLandingSpeed") > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
+	// (multi-game 1.3.10b) and Command & Conquer 3's and Kane's Wrath's flying one whose lift only holds it up (100%: the
+	// Shadows' gliders; their aircraft's is more): up and down at TakeOffAndLandingSpeed too (on its lift it would not
+	// climb)
+	const bool liftOnly = air && structuredGame(currentGame()) && f("Lift") <= 1.0f && zName &&
+	                      !strcmp(zName, "SURFACE_RELATIVE_HEIGHT");
+	if ((b("EasingTakeOffAndLanding") || liftOnly) && f("TakeOffAndLandingSpeed") > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
 	{
 		s += "  TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
 		if (f("EasingPercentage") > 0)
@@ -3203,7 +3214,7 @@ std::string Importer::object(const Asset &go)
 		if (structuredGame(currentGame()))
 			line->clear();
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
-			*line += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult);
+			*line += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult, hasHordeMembers(t));
 	}
 	if (!locoLine.empty())
 		locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
@@ -4910,12 +4921,17 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("SpecialAbilityUpdate"))
+		else if (m.isType("SpecialAbilityUpdate") ||
+		         (m.isType("SwitchLocomotorsSpecialAbilityUpdate") && structuredGame(currentGame()) &&
+		          (m.getBool("TriggersFlight") || m.getBool("TriggersLanding"))))
 		{
 			// (R5.9 (4)) an ability that only triggers its power (the attribute modifier on itself: SpecialPowerModule) once
 			// in range and unpacked, with statuses on from then (SetObjectStatusOnTrigger) till it has packed
 			// (ClearObjectStatusOnExit): RA3SpecialAbilityUpdate without a weapon (the Imperial Warrior's banzai, the
-			// Shinobi's smoke bomb, the Tsunami tank's nano armor)
+			// Shinobi's smoke bomb, the Tsunami tank's nano armor). (Multi-game 1.3.10b) Command & Conquer 3's and Kane's
+			// Wrath's SwitchLocomotorsSpecialAbilityUpdate that takes off (TriggersFlight: its upgraded locomotor set) or
+			// lands (TriggersLanding, gliding down from LandingRange): the Shadows' gliders. (The battleship's that only
+			// takes its locomotor away, in the campaign, is not.)
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			if (!spId)
 				res.skipped.push_back("Behaviors/SpecialAbilityUpdate (no template)");
@@ -4940,6 +4956,15 @@ std::string Importer::object(const Asset &go)
 				if (const Asset *snd = m.getRef("TriggerSound"))
 					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
 				behaviors += chainedPower(m);
+				if (m.isType("SwitchLocomotorsSpecialAbilityUpdate"))
+				{
+					// (the model condition SAGE's abilities have while they unpack: the Shadows open their gliders)
+					if (m.getFloat("UnpackTime") > 0 && (!opt.knowsModelCondition || opt.knowsModelCondition("UNPACKING")))
+						behaviors += "    UnpackConditions = UNPACKING\n";
+					behaviors += std::string("    SwitchLocomotors = ") + (m.getBool("TriggersFlight") ? "FLY" : "LAND") + "\n";
+					if (!m.getBool("TriggersFlight") && m.getFloat("LandingRange") > 0.0f)
+						behaviors += "    LandingRange = " + num(m.getFloat("LandingRange")) + "\n";
+				}
 				behaviors += "  End\n";
 			}
 		}

@@ -1,0 +1,49 @@
+# Command & Conquer 3 (multi-game 1.3.10b): the Nod Shadow squad's gliders. Headless (~/tools/scencrc.sh cc3squadglide on
+# the device). A Shadow squad takes off (SpecialPower_GliderLiftOffDispatch: the squad and its 4 members switch to their
+# flying locomotor set and climb to 130 over the ground, where they hold their fire: NO_ATTACK), flies 600 east faster
+# than it walks, then lands at a place (SpecialPower_GliderLandDispatch: within LandingRange they glide down, each near
+# its place there). On the ground it walks again, stands in formation and fights: it shoots up a GDI rifle squad (holding
+# its fire) that comes near, till it is gone.
+0: anchor at 1200 1000
+0: reveal
+0: spawn s me NODShadowSquad at 900 1000 facing 0
+5: member s1 s 1
+5: member s3 s 3
+10: s ability CC3_SpecialPower_GliderLiftOffDispatch
+every 60: report s s1 s3
+20: expect s1 locomotorset SET_NORMAL
+140: expect s locomotorset SET_NORMAL_UPGRADED
+140: expect s1 locomotorset SET_NORMAL_UPGRADED
+140: expect s1 height > 100
+140: expect s3 height > 100
+140: expect s1 airborne
+140: expect s1 status NO_ATTACK
+150: s move at 1500 1000
+345: expect s distance at 1500 1000 < 20
+345: expect s1 height > 100
+400: s ability CC3_SpecialPower_GliderLandDispatch at 1700 1100
+650: expect s distance at 1700 1100 < 5
+650: expect s locomotorset SET_NORMAL
+650: expect s1 locomotorset SET_NORMAL
+650: expect s3 locomotorset SET_NORMAL
+650: expect s1 height < 1
+650: expect s1 grounded
+650: expect s1 nostatus NO_ATTACK
+650: expect s members = 4
+650: expect s formed
+660: spawn r enemy GDIRifleSoldierSquad at 1850 1150 facing 180
+662: member r1 r 1
+662: member r2 r 2
+662: member r3 r 3
+662: member r4 r 4
+662: member r5 r 5
+662: member r6 r 6
+663: r1 stance HOLD_FIRE
+663: r2 stance HOLD_FIRE
+663: r3 stance HOLD_FIRE
+663: r4 stance HOLD_FIRE
+663: r5 stance HOLD_FIRE
+663: r6 stance HOLD_FIRE
+1000: expect r gone
+1000: expect s members = 4
+1010: quit

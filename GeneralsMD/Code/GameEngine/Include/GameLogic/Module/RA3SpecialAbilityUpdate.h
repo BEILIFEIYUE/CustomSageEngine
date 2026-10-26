@@ -57,6 +57,12 @@
 // that power of its own at the same target (the unit, the place, or none): the Zone Troopers walk within jump range
 // (SpecialPowerGetToJumpJetRange), then jump (SpecialPowerJumpJetDispatch).
 //     ChainedPower = CC3_SpecialPowerJumpJetDispatch
+// (OpenCNC, multi-game 1.3.10b: Command & Conquer 3's SwitchLocomotorsSpecialAbilityUpdate, the Shadows' gliders)
+// SwitchLocomotors = FLY: once it triggers, its upgraded locomotor set (the flying one: it rises to the locomotor's
+// height); LAND: it glides down within LandingRange of the place (lower the nearer), lands once it triggers there and
+// then has its own set again (then it packs: its ExitClearStatus off).
+//     SwitchLocomotors = LAND
+//     LandingRange = 320
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -94,6 +100,8 @@ public:
 	AsciiString m_assemblyCondition;	///< its model condition meanwhile
 	Bool m_busyDuringAssembly = FALSE;	///< held meanwhile
 	const SpecialPowerTemplate *m_chainedPower = nullptr;	///< (multi-game 1.3.10) used next, at the same target
+	Int m_switchLocomotors = SWITCH_NONE;	///< (multi-game 1.3.10b) SWITCH_*
+	Real m_landingRange = 0.0f;		///< (multi-game 1.3.10b) it glides down from there
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
@@ -107,6 +115,7 @@ public:
 		REPLACE_IGNORE_TERRAIN_RESTRICTIONS = 0x10,
 		REPLACE_CLEAR_LOCATION = 0x20,
 	};
+	enum { SWITCH_NONE, SWITCH_FLY, SWITCH_LAND };
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseReplaceOptions(INI *ini, void *instance, void *store, const void *userData);
@@ -141,7 +150,8 @@ public:
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
 private:
-	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE };
+	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
+	             STATE_LAND };	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;

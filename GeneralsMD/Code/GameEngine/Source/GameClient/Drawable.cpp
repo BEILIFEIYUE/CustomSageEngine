@@ -42,6 +42,7 @@
 #include "Common/GameState.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
+#include "Common/SageGame.h"
 #include "Common/ModuleFactory.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
@@ -4248,6 +4249,17 @@ ModelConditionFlags Drawable::getDrawConditions() const
 			}
 	if (now.test(MODELCONDITION_ATTACKING))
 		now.set(MODELCONDITION_ENGAGED);
+	// OpenCNC (multi-game 1.3.10b): Command & Conquer 3's and Kane's Wrath's FLYING: in the air (an airborne target: the
+	// Shadows on their gliders, the Orcas); LOCOMOTOR_NORMAL_UPGRADED: with its upgraded locomotor set (the Shadows'
+	// gliders open)
+	if (obj && TheGlobalData->m_ra3Only && Sage::structuredGame(Sage::currentGame()))
+	{
+		if (obj->isAirborneTarget())
+			now.set(MODELCONDITION_FLYING);
+		if (const AIUpdateInterface *ai = obj->getAI())
+			if (ai->getCurLocomotorSetType() == LOCOMOTORSET_NORMAL_UPGRADED)
+				now.set(MODELCONDITION_LOCOMOTOR_NORMAL_UPGRADED);
+	}
 	if (const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr)
 		if (const Object *victim = ai->getCurrentVictim())
 			if (victim->isAirborneTarget())

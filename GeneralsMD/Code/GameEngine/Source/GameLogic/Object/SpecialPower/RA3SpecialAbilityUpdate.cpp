@@ -35,6 +35,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
@@ -67,6 +68,13 @@ static void parseFilter(INI *ini, void *, void *store, const void *)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (multi-game 1.3.10b) SwitchLocomotors (RA3SpecialAbilityUpdateModuleData::SWITCH_*)
+static const char *const SwitchLocomotorsNames[] = { "NONE", "FLY", "LAND", nullptr };
+/// (multi-game 1.3.10b) landed: this near the ground
+static const Real LANDED_HEIGHT = 1.0f;
+/// (multi-game 1.3.10b) at most this long coming down (then its own locomotor set all the same)
+static const UnsignedInt LAND_PATIENCE = 10 * LOGICFRAMES_PER_SECOND;
+
 void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -94,6 +102,8 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "AssemblyCondition", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyCondition) },
 		{ "BusyDuringAssembly", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringAssembly) },
 		{ "ChainedPower", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_chainedPower) },
+		{ "SwitchLocomotors", INI::parseIndexList, SwitchLocomotorsNames, offsetof(RA3SpecialAbilityUpdateModuleData, m_switchLocomotors) },
+		{ "LandingRange", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_landingRange) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -301,6 +311,17 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				}
 			}
 		}
+		// (multi-game 1.3.10b) landing (the Shadows' gliders): within LandingRange it glides down towards the place, at its
+		// start range at the ground
+		if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && d->m_landingRange > range)
+			if (AIUpdateInterface *ai = obj->getAI())
+				if (Locomotor *loco = ai->getCurLocomotor())
+				{
+					loco->restorePreferredHeightFromTemplate();
+					const Real full = loco->getPreferredHeight();
+					const Real k = dist >= d->m_landingRange ? 1.0f : (dist <= range ? 0.0f : (dist - range) / (d->m_landingRange - range));
+					loco->setPreferredHeight(full * k);
+				}
 		if (dx * dx + dy * dy > range * range && !stoppedNear)
 		{
 			// into range first
@@ -459,6 +480,22 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				else
 					next->doSpecialPower(0);
 			}
+		// (multi-game 1.3.10b) the gliders: up (its upgraded locomotor set: the flying one), or down (to the ground, then its
+		// own set again: STATE_LAND)
+		if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_FLY)
+		{
+			if (AIUpdateInterface *ai = obj->getAI())
+				ai->setLocomotorUpgrade(TRUE);
+		}
+		else if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND)
+		{
+			if (AIUpdateInterface *ai = obj->getAI())
+				if (Locomotor *loco = ai->getCurLocomotor())
+					loco->setPreferredHeight(0.0f);
+			m_state = STATE_LAND;
+			m_stateEnd = now + LAND_PATIENCE;
+			return UPDATE_SLEEP_NONE;
+		}
 		// (R6.4 (3)) the building it puts up: there under construction, it busy till it is finished
 		if (!d->m_assemble.empty())
 		{
@@ -492,6 +529,20 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			obj->setDisabled(DISABLED_HELD);
 			m_heldForReplace = TRUE;
 		}
+	}
+	if (m_state == STATE_LAND)
+	{
+		// (multi-game 1.3.10b) on the ground (or after LAND_PATIENCE): its own locomotor set again; then it packs (its
+		// ExitClearStatus off)
+		if (obj->getHeightAboveTerrain() > LANDED_HEIGHT && now < m_stateEnd)
+			return UPDATE_SLEEP_NONE;
+		if (AIUpdateInterface *ai = obj->getAI())
+			ai->setLocomotorUpgrade(FALSE);
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: landed at %.1f %.1f (%.1f above the ground)\n", now, obj->getTemplate()->getName().str(),
+				obj->getPosition()->x, obj->getPosition()->y, obj->getHeightAboveTerrain());
+		m_state = STATE_PACK;
+		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
 	}
 	if (m_state == STATE_ASSEMBLE)
 	{
