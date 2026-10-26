@@ -465,11 +465,17 @@ private:
 				return true;
 		return false;
 	}
+	/// (multi-game 1.3.16) Command & Conquer 3's and Kane's Wrath's transport helicopter AI (the Ox, the Nod transport):
+	/// the engine's JetAIUpdate as a transport helicopter (as Red Alert 3's Twinblade)
+	bool transportHelicopterAI(const TokenObject &a)
+	{
+		return structuredGame(currentGame()) && a.isType("TransportHelicopterAIUpdate");
+	}
 	/// (R6.7 (5)) an aircraft the engine's JetAIUpdate flies (it needs physics)
 	bool jetAI(const TokenObject &t)
 	{
 		for (const TokenObject &a : modules(t, "AI"))
-			if (a.isType("JetAIUpdate"))
+			if (a.isType("JetAIUpdate") || transportHelicopterAI(a))
 				return true;
 		return false;
 	}
@@ -2898,7 +2904,7 @@ std::string Importer::object(const Asset &go)
 	// (R6.6) an aircraft that keeps no parking space (JetAIUpdate without KeepsParkingSpaceWhenAirborne: the Twinblade,
 	// the Kirov, the Cryocopter) comes out at the airfield's helipad and lands there for nothing
 	for (const TokenObject &a : modules(t, "AI"))
-		if (a.isType("JetAIUpdate") && !a.getBool("KeepsParkingSpaceWhenAirborne"))
+		if ((a.isType("JetAIUpdate") || transportHelicopterAI(a)) && !a.getBool("KeepsParkingSpaceWhenAirborne"))
 			kinds += std::string(kinds.empty() ? "" : " ") + "PRODUCED_AT_HELIPAD";
 	// (1.3.1) a squad (Command & Conquer 3, Kane's Wrath) is the engine's mob nexus (nobody sees it; it is what is
 	// selected and given orders); its members are ignored by the GUI
@@ -3388,7 +3394,7 @@ std::string Importer::object(const Asset &go)
 			// (R6.6) Red Alert 3's physics hurts nothing that comes down: an aircraft (its gravity 30 times the world's)
 			// set down on its pad, or made on it, takes no falling damage
 			for (const TokenObject &a : modules(t, "AI"))
-				if (a.isType("JetAIUpdate"))
+				if (a.isType("JetAIUpdate") || transportHelicopterAI(a))
 					behaviors += "    MinFallHeightForDamage = 100000\n";
 			behaviors += "  End\n";
 		}
@@ -4609,6 +4615,43 @@ std::string Importer::object(const Asset &go)
 			if (const Asset *slaved = ref(m, "SlavedCaptureObject", "GameObject"))
 				behaviors += "    SlavedCaptureObject = " + objectName(slaved->instanceName()) + "\n";
 			behaviors += "  End\n";
+		}
+		else if (m.isType("CreateAndEnterObjectSpecialPower") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.16) made and got into: the foxhole at the target (digging in), a transport above itself (calling
+			// for one): CC3CreateAndEnterSpecialPower (an OCLSpecialPower)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const int loc = m.getInt("CreateLocation", 3);
+			bool atTarget = false;
+			const Asset *o = ref(m, "OCL", "ObjectCreationList");
+			const std::string list = o ? ocl(*o, atTarget) : std::string();
+			if (!spId || list.empty() || (loc != 3 && loc != 5))
+				res.skipped.push_back("Behaviors/CreateAndEnterObjectSpecialPower (no template, nothing to make, or made elsewhere)");
+			else
+			{
+				behaviors += "  Behavior = CC3CreateAndEnterSpecialPower ModuleTag_CC3CreateAndEnter" + std::to_string(++oclPowers) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    OCL = " + list + "\n";
+				behaviors += std::string("    CreateLocation = ") + (loc == 5 ? "CREATE_ABOVE_LOCATION" : "CREATE_AT_LOCATION") + "\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("MoveToPositionAndEvacuateSpecialPower") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.16) a transport to the target, then everyone out: CC3MoveAndEvacuateSpecialPower
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				res.skipped.push_back("Behaviors/MoveToPositionAndEvacuateSpecialPower (no template)");
+			else
+			{
+				behaviors += "  Behavior = CC3MoveAndEvacuateSpecialPower ModuleTag_CC3MoveAndEvacuate\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("ShieldBodyUpdate") && structuredGame(currentGame()))
 		{
@@ -5936,8 +5979,8 @@ std::string Importer::object(const Asset &go)
 	TokenObject jet;
 	for (const TokenObject &a : modules(t, "AI"))
 	{
-		// (R6.6) an aircraft's: the engine's JetAIUpdate (below)
-		if (a.isType("JetAIUpdate"))
+		// (R6.6) an aircraft's: the engine's JetAIUpdate (below); (multi-game 1.3.16) Command & Conquer 3's transport helicopters
+		if (a.isType("JetAIUpdate") || transportHelicopterAI(a))
 			jet = a;
 		else if (!a.isType("AIUpdate"))
 		{
@@ -5987,13 +6030,16 @@ std::string Importer::object(const Asset &go)
 			s += "    RA3ReturnToBaseWhenVictimDead = Yes\n";
 		// (R6.6) a transport helicopter (StateMachine TransportHelicopterAIStateMachine, 13 in the schema's StateMachineType:
 		// the Twinblade): it lands where it is for its passengers
-		if (jet.getInt("StateMachine") == 13)
+		if (jet.getInt("StateMachine") == 13 || transportHelicopterAI(jet))
 			s += "    RA3TransportHelicopter = Yes\n";
 		// (R6.10 (2)) one that comes round again when it cannot aim at its target from where it is (CirclesForAttack: the
 		// leeched drone, the Vindicator, the Century bomber)
 		if (jet.getBool("CirclesForAttack"))
 			s += "    RA3CirclesForAttack = Yes\n";
 		s += "  End\n";
+		// (multi-game 1.3.16) one called for (the Ox): gone once it has let its passengers out (FlyOffMapOnUnload)
+		if (transportHelicopterAI(jet) && jet.getBool("FlyOffMapOnUnload"))
+			s += "  Behavior = CC3FlyOffAfterUnloadUpdate ModuleTag_CC3FlyOff\n  End\n";
 	}
 	else if (ai || !weaponSet.empty())
 	{

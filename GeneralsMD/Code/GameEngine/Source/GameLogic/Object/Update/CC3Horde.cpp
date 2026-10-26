@@ -475,6 +475,12 @@ void CC3HordeContain::membersOut(Object *container)
 	ContainModuleInterface *contain = container ? container->getContain() : nullptr;
 	if (contain == nullptr)
 		return;
+	// (1.3.16) a container being destroyed (removed from the game, the game's end) takes its squad out as its last
+	// cleanup goes through what is inside (OpenContain::onDelete: it destroys them one after another, its loop already
+	// on the next one): its members stay in for it to destroy them too. Taking them out of its list then would take the
+	// one its loop is on from under it (with a squad in a player's own building, the dig-in, the game never ended).
+	if (container->isDestroyed())
+		return;
 	ExitInterface *exit = contain->getContainExitInterface();
 	Bool sent = FALSE;
 	for (const Slot &slot : m_members)

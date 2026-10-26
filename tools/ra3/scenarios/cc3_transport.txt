@@ -1,0 +1,45 @@
+# Command & Conquer 3 (multi-game 1.3.16): the transport powers. Headless (~/tools/scencrc.sh cc3transport on the device).
+# A GDI rifle squad digs in (SpecialPowerInfantryDigIn at a place: a foxhole made there, the squad and its members go
+# in; 100). Another calls for a transport (SpecialPowerCallForTransportGDI: an Ox made above it comes down, the squad
+# and its members get in; 500); the Ox moves and evacuates (SpecialPowerMoveToPositionAndEvacuate) 600 away: it lands,
+# lets them out, then flies off the map and is gone. An APC with a third squad inside moves and evacuates too, and stays.
+# The first squad is still in its foxhole when the game ends: a building of its owner's own with a squad inside, being
+# destroyed at the end, used to hang the game there (CC3HordeContain::membersOut).
+0: anchor at 1200 1000
+0: reveal
+0: money 3000
+0: spawn r me GDIRifleSoldierSquad at 1200 1000 facing 0
+0: spawn r2 me GDIRifleSoldierSquad at 1200 800 facing 0
+0: spawn r3 me GDIRifleSoldierSquad at 1000 1200 facing 0
+0: spawn a me GDIAPC at 1060 1260 facing 0
+5: member r1 r 1
+5: member q1 r2 1
+5: member s1 r3 1
+every 60: report r r2 r3 a
+10: r ability CC3_SpecialPowerInfantryDigIn at 1300 1000
+12: expect money = 2900
+20: find h CC3_GDIDigInBuilding near r 0 0
+20: r3 enter a
+240: expect r inside h
+240: expect r1 inside h
+240: expect r3 inside a
+240: expect s1 inside a
+250: r2 ability CC3_SpecialPowerCallForTransportGDI
+252: expect money = 2400
+260: find ox CC3_GDIV35Ox_Summoned near r2 0 0
+260: report ox
+260: a ability CC3_SpecialPowerMoveToPositionAndEvacuate at 1000 1600
+700: expect r2 inside ox
+700: expect q1 inside ox
+700: expect r3 outside
+700: expect s1 outside
+700: expect a distance at 1000 1600 < 100
+700: expect a here
+710: ox ability CC3_SpecialPowerMoveToPositionAndEvacuate at 1800 800
+every 60: report ox
+1300: expect r2 outside
+1300: expect q1 outside
+1300: expect r2 distance at 1800 800 < 150
+2300: expect ox gone
+2300: expect r2 formed 20
+2310: quit

@@ -182,6 +182,7 @@
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
+#include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
@@ -677,6 +678,9 @@ void ModuleFactory::init()
 	addModule( CC3FindCoverBehavior );
 	addModule( CC3ShieldBody );
 	addModule( CC3ShieldBodyUpdate );
+	addModule( CC3CreateAndEnterSpecialPower );
+	addModule( CC3MoveAndEvacuateSpecialPower );
+	addModule( CC3FlyOffAfterUnloadUpdate );
 
 }
 
