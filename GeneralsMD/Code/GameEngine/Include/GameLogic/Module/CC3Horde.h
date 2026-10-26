@@ -62,7 +62,7 @@
 // the same squad nearest to it, until the squad is gone (AIAttackState).
 //
 // (1.3.8) Transports (CC3HordeTransportContain.h): a squad may be told to get into one; its members get in with it and out
-// with it, and inside it they keep no formation.
+// with it, and inside it they keep no formation. (1.3.9) Garrisons (CC3HordeGarrisonContain.h): the same.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -127,7 +127,8 @@ public:
 	Object *getNearestMember(const Object *from) const;
 	/// (1.3.4) its member nearest that place (nullptr: none alive)
 	Object *getNearestMemberTo(const Coord3D &pos) const;
-	/// (1.3.8) whether a squad may get into that object (one that takes squads: CC3HordeTransportContain)
+	/// (1.3.8) whether a squad may get into that object (one that takes squads: CC3HordeTransportContain, (1.3.9)
+	/// CC3HordeGarrisonContain)
 	static Bool takesSquads(const Object *container);
 	/// (1.3.8) its members into the container it is in (each stops what it does), out of the one it left (each where the
 	/// container is, then back to its place)
@@ -154,6 +155,7 @@ private:
 	Bool m_made;		///< its members are made (once)
 	Bool m_goalSent;	///< (1.3.2) its members were sent to their places at m_goal (where it is going)
 	Coord3D m_goal;
+	UnsignedInt m_outUntil;	///< (1.3.9) its members are on their way out of a container (as through its door) until then
 };
 
 //-------------------------------------------------------------------------------------------------

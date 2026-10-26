@@ -2747,7 +2747,8 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	if (m.getBool("PassengersInTurret", false))
 		s += "    PassengersInTurret = Yes\n";
 	// where they sit to fire: PassengerData's BonePrefix (BONEGARRISON: <prefix>01, 02...) for those its Filter takes
-	// (ANY / ALL; NONE: nobody, the transports that hide them)
+	// (ANY / ALL; NONE: nobody, the transports that hide them). (multi-game 1.3.9) Command & Conquer 3, Kane's Wrath: NONE
+	// with what it includes takes those (their garrisons' NONE +INFANTRY)
 	{
 		std::vector<TokenObject> pds = m.list("PassengerData");
 		if (pds.empty() && m.object("PassengerData").valid())
@@ -2757,7 +2758,9 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 			const std::string prefix = nameOrHash(pd, "BonePrefix");
 			const TokenObject f = pd.object("Filter");
 			const int rule = f.valid() && f.has("Rule") ? f.getInt("Rule", 3) : 3;
-			if (!prefix.empty() && prefix != "NONE" && prefix[0] != '#' && (rule == 1 || rule == 2))
+			const bool includes = rule == 3 && f.valid() && structuredGame(currentGame()) &&
+			                      objectFilter(f).find('+') != std::string::npos;
+			if (!prefix.empty() && prefix != "NONE" && prefix[0] != '#' && (rule == 1 || rule == 2 || includes))
 			{
 				s += "    FirePointBone = " + prefix + "\n";
 				break;
@@ -3266,7 +3269,7 @@ std::string Importer::object(const Asset &go)
 	bool hasContainer = false, hasListener = false, otherContainer = false;
 	for (const TokenObject &m : t.list("Behaviors"))
 		otherContainer |= m.isType("TransportContain") || m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain") ||
-		                  m.isType("HordeTransportContain");
+		                  m.isType("HordeTransportContain") || m.isType("HordeGarrisonContain");
 	// (R6.9 (2)) its InfiltratorContains (one or more), for its RA3EngineerContain
 	const std::string infiltration = otherContainer ? std::string() : infiltratorLines(t);
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -3751,6 +3754,14 @@ std::string Importer::object(const Asset &go)
 			// (multi-game 1.3.8) Command & Conquer 3, Kane's Wrath: a transport that takes infantry squads (their members
 			// with them): TransportContain's fields, CC3HordeTransportContain
 			behaviors += container(m, id, "CC3HordeTransportContain", true, passengerUpgrades);
+			hasContainer = true;
+		}
+		else if (m.isType("HordeGarrisonContain") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.9) Command & Conquer 3, Kane's Wrath: a building infantry squads garrison (their members
+			// with them; the civilian buildings, the bunkers): GarrisonContain's fields, CC3HordeGarrisonContain.
+			// (Command & Conquer 4's few: with its rules, 3.2)
+			behaviors += container(m, id, "CC3HordeGarrisonContain", false, passengerUpgrades);
 			hasContainer = true;
 		}
 		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))

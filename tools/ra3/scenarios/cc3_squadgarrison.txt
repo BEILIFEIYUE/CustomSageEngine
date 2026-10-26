@@ -1,0 +1,44 @@
+# Command & Conquer 3 (multi-game 1.3.9): infantry squads garrison a civilian building. Headless (~/tools/scencrc.sh
+# cc3squadgarrison on the device). The building is neutral: three GDI rifle squads get in (a squad takes one of its
+# three places; its members get in with it) and it is theirs; a fourth cannot (full). A Nod militant squad comes near:
+# the members fire from the building's fire points until it is gone. Everyone out: the building is neutral again and
+# the squads come out with their members and stand in formation. One squad in again, the building destroyed: the squad
+# and its members come out alive (EjectPassengersOnDeath, KillPassengersOnDeath No). GGC_RA3_BONES=1 logs the fire
+# points found.
+0: anchor at 1200 1000
+0: reveal
+0: spawn h neutral Eastern_Europe_Apartment_Building_01 at 1320 1000 facing 0
+0: spawn r1 me GDIRifleSoldierSquad at 1100 900 facing 0
+0: spawn r2 me GDIRifleSoldierSquad at 1100 1000 facing 0
+0: spawn r3 me GDIRifleSoldierSquad at 1100 1100 facing 0
+0: spawn r4 me GDIRifleSoldierSquad at 1000 1000 facing 0
+5: member a1 r1 1
+5: expect r1 canenter h
+10: r1 enter h
+10: r2 enter h
+10: r3 enter h
+every 60: report h r1 a1 n
+240: expect h passengers = 3
+240: expect h owner me
+240: expect r1 inside h
+240: expect a1 inside h
+240: expect r2 inside h
+240: expect r3 inside h
+240: expect r4 cannotenter h
+250: spawn n enemy NODMilitantSquad at 1500 1000 facing 180
+800: expect n gone
+800: expect h owner me
+810: h evacuate
+1000: expect h passengers = 0
+1000: expect h owner neutral
+1000: expect r1 outside
+1000: expect a1 outside
+1000: expect r1 members = 6
+1000: expect r1 formed
+1010: r1 enter h
+1200: expect r1 inside h
+1210: h kill
+1250: expect r1 outside
+1250: expect a1 alive
+1250: expect r1 members = 6
+1260: quit

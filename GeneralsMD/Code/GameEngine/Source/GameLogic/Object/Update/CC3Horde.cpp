@@ -30,6 +30,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
@@ -82,6 +83,36 @@ Real angleBetween(Real a, Real b)
 	while (d < -PI)
 		d += 2 * PI;
 	return d;
+}
+
+/// (1.3.8, 1.3.9) what is inside a container that takes squads, as it counts it: the squads' members left out
+UnsignedInt countWithoutMembers(const ContainedItemsList &list)
+{
+	UnsignedInt count = 0;
+	for (const Object *rider : list)
+		if (!CC3HordeTransportContain::isSquadMember(rider))
+			++count;
+	return count;
+}
+
+/// (1.3.8, 1.3.9) everyone out of a container that takes squads (as OpenContain's, the members left out: they go with
+/// their squads; who first: a squad that goes out at once takes its members out of the list)
+void orderOutWithoutMembers(Object *container, const ContainedItemsList &list, CommandSourceType commandSource, Bool instantly)
+{
+	std::vector<ObjectID> riders;
+	for (const Object *rider : list)
+		if (!CC3HordeTransportContain::isSquadMember(rider))
+			riders.push_back(rider->getID());
+	for (ObjectID id : riders)
+	{
+		Object *rider = TheGameLogic->findObjectByID(id);
+		if (rider == nullptr || rider->getContainedBy() != container || rider->getAI() == nullptr)
+			continue;
+		if (instantly)
+			rider->getAI()->aiExitInstantly( container, commandSource );
+		else
+			rider->getAI()->aiExit( container, commandSource );
+	}
 }
 } // namespace
 
@@ -141,7 +172,7 @@ void CC3HordeContainModuleData::parseInts(INI *ini, void * /*instance*/, void *s
 
 //-------------------------------------------------------------------------------------------------
 CC3HordeContain::CC3HordeContain( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
-	m_made(FALSE), m_goalSent(FALSE)
+	m_made(FALSE), m_goalSent(FALSE), m_outUntil(0)
 {
 	m_goal.zero();
 	// (1.3.3) nobody sees it and it cannot be hurt: the AI takes its members for targets, not it
@@ -409,7 +440,7 @@ Object *CC3HordeContain::getNearestMemberTo(const Coord3D &pos) const
 //-------------------------------------------------------------------------------------------------
 Bool CC3HordeContain::takesSquads(const Object *container)
 {
-	return CC3HordeTransportContain::of(container) != nullptr;
+	return CC3HordeTransportContain::of(container) != nullptr || CC3HordeGarrisonContain::of(container) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -439,23 +470,27 @@ void CC3HordeContain::membersOut(Object *container)
 	ContainModuleInterface *contain = container ? container->getContain() : nullptr;
 	if (contain == nullptr)
 		return;
+	ExitInterface *exit = contain->getContainExitInterface();
+	Bool sent = FALSE;
 	for (const Slot &slot : m_members)
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
 		if (member == nullptr || member->getContainedBy() != container)
 			continue;
+		if (exit != nullptr && member->getAI() != nullptr && !member->isEffectivelyDead() && !container->isEffectivelyDead())
+		{
+			// out through its door as its squad went (a transport's exit bones, a building's way out of its middle:
+			// OpenContain / GarrisonContain::exitObjectViaDoor); its squad sends it to its place once it is out
+			exit->exitObjectViaDoor(member, DOOR_1);
+			sent = TRUE;
+			continue;
+		}
 		// (where the container is; one that died scatters them, TransportContain)
 		contain->removeFromContain(member);
-		AIUpdateInterface *mai = member->getAI();
-		if (mai == nullptr || member->isEffectivelyDead() || container->isEffectivelyDead())
-			continue;
-		// out of it as from a door (OpenContain::exitObjectViaDoor), then idle: its squad sends it to its place
-		mai->ignoreObstacle(container);
-		mai->setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND);
-		mai->aiIdle(CMD_FROM_AI);
 	}
 	m_goalSent = FALSE;
-	setWakeFrame(getObject(), UPDATE_SLEEP(1));
+	m_outUntil = sent ? TheGameLogic->getFrame() + LOGICFRAMES_PER_SECOND : 0;
+	setWakeFrame(getObject(), UPDATE_SLEEP(sent ? LOGICFRAMES_PER_SECOND : 1));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -513,6 +548,10 @@ UpdateSleepTime CC3HordeContain::update()
 		membersIn(container);
 		return UPDATE_SLEEP(SQUAD_FRAMES);
 	}
+	// (1.3.9) its members on their way out of one (each its own way out of the middle of a building): not yet to their places
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_outUntil)
+		return UPDATE_SLEEP(m_outUntil - now);
 	return UPDATE_SLEEP(formUp() ? MOVING_FRAMES : SQUAD_FRAMES);
 }
 
@@ -532,11 +571,12 @@ void CC3HordeContain::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: whether its members are made; each member, its rank and place
-	* 2: (1.3.2) where it is going, whether its members were sent there */
+	* 2: (1.3.2) where it is going, whether its members were sent there
+	* 3: (1.3.9) until when its members are on their way out of a container */
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -557,6 +597,8 @@ void CC3HordeContain::xfer( Xfer *xfer )
 		xfer->xferBool( &m_goalSent );
 		xfer->xferCoord3D( &m_goal );
 	}
+	if (version >= 3)
+		xfer->xferUnsignedInt( &m_outUntil );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -713,11 +755,7 @@ Bool CC3HordeTransportContain::isSquadMember(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 UnsignedInt CC3HordeTransportContain::getContainCount() const
 {
-	UnsignedInt count = 0;
-	for (const Object *rider : getContainList())
-		if (!isSquadMember(rider))
-			++count;
-	return count;
+	return countWithoutMembers(getContainList());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -740,21 +778,7 @@ void CC3HordeTransportContain::onRemoving( Object *obj )
 //-------------------------------------------------------------------------------------------------
 void CC3HordeTransportContain::orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly )
 {
-	// (as OpenContain's, the members left out; who first: a squad that goes out at once takes its members out of the list)
-	std::vector<ObjectID> riders;
-	for (const Object *rider : getContainList())
-		if (!isSquadMember(rider))
-			riders.push_back(rider->getID());
-	for (ObjectID id : riders)
-	{
-		Object *rider = TheGameLogic->findObjectByID(id);
-		if (rider == nullptr || rider->getContainedBy() != getObject() || rider->getAI() == nullptr)
-			continue;
-		if (instantly)
-			rider->getAI()->aiExitInstantly( getObject(), commandSource );
-		else
-			rider->getAI()->aiExit( getObject(), commandSource );
-	}
+	orderOutWithoutMembers(getObject(), getContainList(), commandSource, instantly);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -780,4 +804,82 @@ void CC3HordeTransportContain::xfer( Xfer *xfer )
 void CC3HordeTransportContain::loadPostProcess()
 {
 	TransportContain::loadPostProcess();
+}
+
+// ================================================================================================
+// CC3HordeGarrisonContain (1.3.9)
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeGarrisonContain::CC3HordeGarrisonContain( Thing *thing, const ModuleData *moduleData ) :
+	GarrisonContain( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeGarrisonContain::~CC3HordeGarrisonContain()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeGarrisonContain *CC3HordeGarrisonContain::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("CC3HordeGarrisonContain");
+	return obj ? static_cast<CC3HordeGarrisonContain *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt CC3HordeGarrisonContain::getContainCount() const
+{
+	// (how full it is, whose it is: GarrisonContain counts with this)
+	return countWithoutMembers(getContainList());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeGarrisonContain::onContaining( Object *obj, Bool wasSelected )
+{
+	GarrisonContain::onContaining( obj, wasSelected );
+	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+		horde->membersIn(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeGarrisonContain::onRemoving( Object *obj )
+{
+	// (a squad out: the building is empty by its count already; its members out after it, each one leaving it empty
+	// again: GarrisonContain gives it back to its own team each time, the one it noted again, no harm)
+	GarrisonContain::onRemoving( obj );
+	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+		horde->membersOut(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeGarrisonContain::orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly )
+{
+	orderOutWithoutMembers(getObject(), getContainList(), commandSource, instantly);
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeGarrisonContain::crc( Xfer *xfer )
+{
+	GarrisonContain::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (nothing of its own: GarrisonContain's) */
+//-------------------------------------------------------------------------------------------------
+void CC3HordeGarrisonContain::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	GarrisonContain::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeGarrisonContain::loadPostProcess()
+{
+	GarrisonContain::loadPostProcess();
 }

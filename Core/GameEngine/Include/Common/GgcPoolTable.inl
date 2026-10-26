@@ -358,6 +358,7 @@
 { "CC3HordeContain", 64, 32 }, // Command & Conquer 3, Kane's Wrath an infantry squad (CC3Horde.h)
 { "CC3HordeMemberUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath a squad's member (CC3Horde.h)
 { "CC3HordeTransportContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a transport that takes squads (CC3HordeTransportContain.h)
+{ "CC3HordeGarrisonContain", 64, 32 }, // Command & Conquer 3, Kane's Wrath a building squads garrison (CC3HordeGarrisonContain.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },

@@ -176,6 +176,7 @@
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
@@ -663,6 +664,7 @@ void ModuleFactory::init()
 	addModule( CC3HordeContain );
 	addModule( CC3HordeMemberUpdate );
 	addModule( CC3HordeTransportContain );
+	addModule( CC3HordeGarrisonContain );
 
 }
 
