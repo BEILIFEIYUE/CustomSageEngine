@@ -445,12 +445,32 @@ static Int getZeroHourVictimAntiMask(const Object* victim);
 static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 {
 	Int mask = getZeroHourVictimAntiMask(victim);
-	if (!ra3 || victim->isAirborneTarget() || victim->isKindOf(KINDOF_PROJECTILE) || victim->isKindOf(KINDOF_SMALL_MISSILE) ||
+	if (!ra3 || victim->isKindOf(KINDOF_PROJECTILE) || victim->isKindOf(KINDOF_SMALL_MISSILE) ||
 		victim->isKindOf(KINDOF_BALLISTIC_MISSILE))
 		return mask;
+	// (R11.2 (3)) Red Alert 3's classes, as its data uses them: a building on land is ANTI_GROUND too (the Riptide's and
+	// the dolphin's torpedoes forbid ANTI_GROUND to keep off buildings on land), one on the water ANTI_WATER; a vehicle in
+	// the air is ANTI_VEHICLE too (the terror drone forbids ANTI_AIRBORNE_VEHICLE to keep off aircraft), infantry
+	// ANTI_INFANTRY. GGC_RA3_ANTI_OLD=1: as before (a building only ANTI_STRUCTURE, the air nothing more)
+	const Bool old = WeaponSet::ra3AntiOld();
+	if (victim->isAirborneTarget())
+	{
+		if (!old)
+		{
+			if (victim->isKindOf(KINDOF_INFANTRY))
+				mask |= WEAPON_ANTI_INFANTRY;
+			if (victim->isKindOf(KINDOF_VEHICLE))
+				mask |= WEAPON_ANTI_VEHICLE;
+		}
+		return mask;
+	}
 	const Coord3D *pos = victim->getPosition();
 	if (victim->isKindOf(KINDOF_STRUCTURE))
+	{
 		mask |= WEAPON_ANTI_STRUCTURE;
+		if (!old)
+			mask |= TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
+	}
 	else if (TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y))
 	{
 		// (R5.6) under the surface (a submarine down at its depth: Object's height is above the sea), else on it
@@ -513,15 +533,52 @@ static Int getZeroHourVictimAntiMask(const Object* victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool WeaponSet::antiMaskTakes(Int antiMask, const Object *victim)
+Bool WeaponSet::antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask)
 {
-	return victim && (antiMask & getVictimAntiMask(victim, (antiMask & WEAPON_ANTI_RA3_SURFACE) != 0)) != 0;
+	if (ra3AntiOld())
+		forbiddenMask = 0;
+	return victim && antiAllows(antiMask, forbiddenMask,
+	                            getVictimAntiMask(victim, ((antiMask | forbiddenMask) & WEAPON_ANTI_RA3_SURFACE) != 0));
 }
 
 //-------------------------------------------------------------------------------------------------
 Int WeaponSet::victimAntiMask(const Object *victim, Bool ra3)
 {
 	return victim ? getVictimAntiMask(victim, ra3) : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponSet::ra3AntiOld()
+{
+	static const Bool old = getenv("GGC_RA3_ANTI_OLD") && getenv("GGC_RA3_ANTI_OLD")[0] == '1';
+	return old;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponSet::ra3ReachOld()
+{
+	static const Bool old = getenv("GGC_RA3_REACH_OLD") && getenv("GGC_RA3_REACH_OLD")[0] == '1';
+	return old;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponSet::antiAllows(Int antiMask, Int forbiddenMask, Int victimMask)
+{
+	if (ra3AntiOld())
+		forbiddenMask = 0;
+	return (antiMask & victimMask) != 0 && (forbiddenMask & victimMask) == 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R11.2 (3)) whether a weapon may target the victim: one of its RequiredAntiMask classes, none of its ForbiddenAntiMask
+	ones (Red Alert 3), and, for Red Alert 3's weapons, not every one of its effects refusing it */
+static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim)
+{
+	const Int anti = weapon->getAntiMask(), forbidden = WeaponSet::ra3AntiOld() ? 0 : weapon->getForbiddenAntiMask();
+	const Int mask = getVictimAntiMask(victim, ((anti | forbidden) & WEAPON_ANTI_RA3_SURFACE) != 0);
+	if (!WeaponSet::antiAllows(anti, forbidden, mask))
+		return false;
+	return !weapon->getTemplate()->ra3EffectsRefuse(victim, source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -549,8 +606,7 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 			continue;
 		if (weapon->getStatus() != READY_TO_FIRE)
 			continue;
-		const Int anti = weapon->getAntiMask();
-		if (!(anti & getVictimAntiMask(victim, (anti & WEAPON_ANTI_RA3_SURFACE) != 0)))
+		if (!weaponTakes(weapon, source, victim))
 			continue;
 		if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
 			continue;
@@ -870,9 +926,15 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 		}
 
 		//Check each weapon, until we find one that can do damage (or fail)
+		// OpenCNC (R11.2 (3)): of a Red Alert 3 weapon set, one that may target it (the aggregate mask above is not enough
+		// with ForbiddenAntiMask)
+		// (GGC_RA3_ANTI_OLD=1: as before)
+		const Bool ra3Set = (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE) != 0 && !ra3AntiOld();
 		for( Int i = first; i >= last ; --i )
 		{
 			Weapon *weapon = m_weapons[ i ];
+			if (weapon && ra3Set && !weaponTakes(weapon, source, victim))
+				continue;
 			if (weapon && weapon->estimateWeaponDamage( source, victim ))
 			{
 				//Kris: Aug 22, 2003
@@ -1010,7 +1072,8 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 			continue;
 
 		// weapon not allowed to target this kind of thing.
-		if (!(weapon->getAntiMask() & getVictimAntiMask(victim, (weapon->getAntiMask() & WEAPON_ANTI_RA3_SURFACE) != 0)))
+		// OpenCNC (R11.2 (3)): nor one Red Alert 3 forbids it (ForbiddenAntiMask), nor one whose effects all refuse it
+		if (!weaponTakes(weapon, obj, victim))
 			continue;
 
 		if (!weapon->isWithinTargetPitch(obj, victim))

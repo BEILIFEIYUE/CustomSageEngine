@@ -240,6 +240,21 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "AntiLiftedGroundUnit",			INI::parseBitInInt32,										(void*)WEAPON_ANTI_LIFTED_GROUND_UNIT, offsetof(WeaponTemplate, m_antiMask) },
 	{ "AntiInfantry",							INI::parseBitInInt32,										(void*)WEAPON_ANTI_INFANTRY,					offsetof(WeaponTemplate, m_antiMask) },
 	{ "AntiVehicle",							INI::parseBitInInt32,										(void*)WEAPON_ANTI_VEHICLE,						offsetof(WeaponTemplate, m_antiMask) },
+	// OpenCNC (R11.2 (3)): Red Alert 3's ForbiddenAntiMask
+	{ "ForbiddenAntiAirborneVehicle",	INI::parseBitInInt32,									(void*)WEAPON_ANTI_AIRBORNE_VEHICLE,	offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiAirborneInfantry",	INI::parseBitInInt32,								(void*)WEAPON_ANTI_AIRBORNE_INFANTRY, offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiProjectile",			INI::parseBitInInt32,									(void*)WEAPON_ANTI_PROJECTILE,				offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiSmallMissile",		INI::parseBitInInt32,									(void*)WEAPON_ANTI_SMALL_MISSILE,			offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiMine",						INI::parseBitInInt32,									(void*)WEAPON_ANTI_MINE,							offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiParachute",				INI::parseBitInInt32,									(void*)WEAPON_ANTI_PARACHUTE,					offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiBallisticMissile",	INI::parseBitInInt32,								(void*)WEAPON_ANTI_BALLISTIC_MISSILE, offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiLand",						INI::parseBitInInt32,									(void*)WEAPON_ANTI_LAND,							offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiWater",						INI::parseBitInInt32,									(void*)WEAPON_ANTI_WATER,							offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiSubmerged",				INI::parseBitInInt32,									(void*)WEAPON_ANTI_SUBMERGED,					offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiStructure",				INI::parseBitInInt32,									(void*)WEAPON_ANTI_STRUCTURE,					offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiLiftedGroundUnit",	INI::parseBitInInt32,								(void*)WEAPON_ANTI_LIFTED_GROUND_UNIT, offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiInfantry",				INI::parseBitInInt32,									(void*)WEAPON_ANTI_INFANTRY,					offsetof(WeaponTemplate, m_forbiddenAntiMask) },
+	{ "ForbiddenAntiVehicle",					INI::parseBitInInt32,									(void*)WEAPON_ANTI_VEHICLE,						offsetof(WeaponTemplate, m_forbiddenAntiMask) },
 	{ "AutoReloadsClip",					INI::parseIndexList,										TheWeaponReloadNames,							offsetof(WeaponTemplate, m_reloadType) },
 	{ "ProjectileStreamName",			INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_projectileStreamName) },
 	{ "LaserName",								INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_laserName) },
@@ -330,6 +345,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_extraBonus										= nullptr;
 	m_shotsPerBarrel								= 1;
 	m_antiMask											= WEAPON_ANTI_GROUND;	// but not air or projectile.
+	m_forbiddenAntiMask							= 0;
 	m_projectileStreamName.clear();
 	m_laserName.clear();
 	m_laserBoneName.clear();
@@ -2748,6 +2764,10 @@ Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimO
 	// if the weapon is just reloading, it's ok. if it's out of ammo
 	// (and won't autoreload), then we aren't gonna do any damage.
 	if (getStatus() == OUT_OF_AMMO && !m_template->getAutoReloadsClip())
+		return 0.0f;
+
+	// (R11.2 (3)) Red Alert 3: nothing against what all of its effects refuse
+	if (victimObj && m_template->ra3EffectsRefuse(victimObj, sourceObj))
 		return 0.0f;
 
 	WeaponBonus bonus;

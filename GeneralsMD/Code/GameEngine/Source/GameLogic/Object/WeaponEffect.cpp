@@ -52,6 +52,7 @@
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponSet.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
@@ -243,6 +244,34 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 	if (m_include.any())
 		return victim->isAnyKindOf(m_include);
 	return m_rule != RULE_NONE && m_rule != RULE_UNPARSED;
+}
+
+//-------------------------------------------------------------------------------------------------
+WeaponEffect::Say WeaponEffect::byFilter(const WeaponObjectFilter &filter, const Object *victim, const Object *source)
+{
+	return filter.isSet() && !filter.matches(victim, source) ? SAY_REFUSES : SAY_ACCEPTS;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R11.2 (3)) Red Alert 3 (and Uprising): a weapon cannot target what all of its effects that have a say refuse (the
+	dogs' bite at a vehicle or a building, Tanya's pistols at a building, the sniper's rifle at a vehicle); an effect that
+	acts on it, or has no filter, is enough. GGC_RA3_REACH_OLD=1, and the other games: never refused (as before) */
+Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source, Int depth) const
+{
+	if (!victim || m_effects.empty() || depth > 8 || WeaponSet::ra3ReachOld())
+		return FALSE;
+	if (!TheGlobalData->m_ra3Only || Sage::prefixedObjects())
+		return FALSE;
+	Bool refused = FALSE;
+	for (const WeaponEffect *e : m_effects)
+	{
+		const WeaponEffect::Say say = e->sayAbout(victim, source, depth);
+		if (say == WeaponEffect::SAY_ACCEPTS)
+			return FALSE;
+		if (say == WeaponEffect::SAY_REFUSES)
+			refused = TRUE;
+	}
+	return refused;
 }
 
 namespace
@@ -487,6 +516,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return m_line ? "LineDamage" : "Damage"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID) const
 	{
@@ -662,6 +692,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "Shock"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -779,6 +810,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "Paralyze"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -846,6 +878,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "AttributeModifier"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -997,6 +1030,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "FireOnObjects"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -1063,6 +1097,7 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "DOT"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -1094,6 +1129,12 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "Delayed"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const override
+	{
+		if (!m_weapon && TheWeaponStore)
+			m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
+		return m_weapon && m_weapon->ra3EffectsRefuse(victim, source, depth + 1) ? SAY_REFUSES : SAY_ACCEPTS;
+	}
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -1138,6 +1179,15 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "Warhead"; }
+	// (its filter, then the warhead weapon's effects)
+	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const override
+	{
+		if (byFilter(m_filter, victim, source) == SAY_REFUSES)
+			return SAY_REFUSES;
+		if (!m_weapon && TheWeaponStore)
+			m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
+		return m_weapon && m_weapon->ra3EffectsRefuse(victim, source, depth + 1) ? SAY_REFUSES : SAY_ACCEPTS;
+	}
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -1189,6 +1239,8 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "Upgraded"; }
+	// (only with an upgrade: no say)
+	virtual Say sayAbout(const Object *, const Object *, Int) const override { return SAY_NEUTRAL; }
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -1236,6 +1288,8 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "FX"; }
+	// (for the eye, or a notice: no say in what it can target)
+	virtual Say sayAbout(const Object *, const Object *, Int) const override { return SAY_NEUTRAL; }
 
 	// (an effect for the eye: no game state changes)
 	virtual void apply(const WeaponHit &hit) const override
@@ -1266,6 +1320,8 @@ public:
 	}
 
 	virtual const char *getTypeName() const override { return "Laser"; }
+	// (for the eye, or a notice: no say in what it can target)
+	virtual Say sayAbout(const Object *, const Object *, Int) const override { return SAY_NEUTRAL; }
 
 	// (an effect for the eye: the shooter's draw modules show the beam; no game state changes)
 	virtual void apply(const WeaponHit &hit) const override
@@ -1326,6 +1382,7 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "Suppression"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	// Amount for Duration to the CC3SuppressionUpdate of each one it reaches (those without one: nothing)
 	virtual void apply(const WeaponHit &hit) const override
 	{
@@ -1352,6 +1409,8 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "InformTarget"; }
+	// (for the eye, or a notice: no say in what it can target)
+	virtual Say sayAbout(const Object *, const Object *, Int) const override { return SAY_NEUTRAL; }
 	virtual void apply(const WeaponHit &) const override {}   // nothing reacts to incoming shots yet
 };
 
@@ -1387,6 +1446,7 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "DamageContained"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *container, Real, Object *source, ObjectID creditID, const Coord3D *)
@@ -1435,6 +1495,7 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "LiftObject"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		RA3LiftObjectUpdate *lift = RA3LiftObjectUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));
@@ -1467,6 +1528,7 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "GrapplingHook"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		RA3GrapplingHookUpdate *hook = RA3GrapplingHookUpdate::of(TheGameLogic->findObjectByID(hit.sourceID));
@@ -1485,10 +1547,15 @@ class ActivateSweepEffect : public WeaponEffect
 public:
 	UnsignedInt m_lifetime = 30;
 	Bool m_circle = FALSE;
+	WeaponObjectFilter m_filter;   ///< (R11.2 (3)) only at a targeted object it takes (GGC_RA3_REACH_OLD=1: at any)
 
 	static void parseShape(INI *ini, void *, void *store, const void *)
 	{
 		*static_cast<Bool *>(store) = stricmp(ini->getNextToken(), "CIRCLE") == 0;
+	}
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
 	}
 	static const FieldParse *fieldParse()
 	{
@@ -1496,13 +1563,21 @@ public:
 		{
 			{ "Lifetime", INI::parseDurationUnsignedInt, nullptr, offsetof( ActivateSweepEffect, m_lifetime ) },
 			{ "Shape",    parseShape,                    nullptr, offsetof( ActivateSweepEffect, m_circle ) },
+			{ "Filter",   parseFilter,                   nullptr, offsetof( ActivateSweepEffect, m_filter ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "ActivateSweep"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
+		if (m_filter.isSet() && hit.victimID != INVALID_ID && !WeaponSet::ra3ReachOld())
+		{
+			const Object *victim = TheGameLogic->findObjectByID(hit.victimID);
+			if (victim && !m_filter.matches(victim, TheGameLogic->findObjectByID(hit.sourceID)))
+				return;
+		}
 		RA3SweepDamageUpdate::activate(TheGameLogic->findObjectByID(hit.sourceID), m_circle, hit.pos, m_lifetime);
 	}
 };
@@ -1529,6 +1604,7 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "Attach"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
@@ -1593,6 +1669,7 @@ public:
 		return table;
 	}
 	virtual const char *getTypeName() const override { return "SecondaryDamage"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real dist, Object *, ObjectID, const Coord3D *)

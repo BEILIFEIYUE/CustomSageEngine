@@ -32,7 +32,9 @@
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 
+#include <algorithm>
 #include <cstdarg>
+#include <vector>
 #include <cstdio>
 #include <string>
 
@@ -218,10 +220,74 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		m_db.loadStream("data\\audio.manifest");
 		m_db.loadStream("data\\locale.manifest");   // the interface images of the language
 	}
+	if (ok && sku.game == Sage::Game::RedAlert3)
+		loadAdditionalMaps();
 	m_db.resolveReferences();
 	m_gameStreams = m_db.streamCount();
 	report();
 	return ok;
+}
+
+/** (R11.1 (4)) Red Alert 3 loads every data\\additionalmaps\\mapmetadata_*.manifest when it starts (its stream setup
+	at 0x60B5D0: mapmetadata.manifest, then these, then audio, global and locale). 1.12's own archives have none: they
+	come with a mod (EVA events, camera, game rules, its maps' data, campaign...), or with a later patch built as a mod
+	(Core13.big, not named by 1.12's skudefs: "patchfinal", nine AI personalities, UnitAISettings, the health bars, the
+	targeting comparisons, the credits). They are meant to replace the global stream's assets of the same names: loaded
+	after them here, the newest of a name being the one found. A mod's archives come first, so its own
+	mapmetadata_mod.manifest stands in for another's. GGC_RA3_ADDMAPS_OLD=1: not loaded (as before). */
+void SageAssetManager::loadAdditionalMaps()
+{
+	static const Bool old = getenv("GGC_RA3_ADDMAPS_OLD") && getenv("GGC_RA3_ADDMAPS_OLD")[0] == '1';
+	if (old || !TheFileSystem)
+		return;
+	// (the archives' search takes "*.<extension>" patterns only)
+	FilenameList list;
+	TheFileSystem->getFileListInDirectory("data\\additionalmaps\\", "*.manifest", list, FALSE);
+	std::vector<std::string> paths;
+	for (FilenameList::const_iterator it = list.begin(); it != list.end(); ++it)
+	{
+		std::string p = it->str();
+		for (char &c : p)
+			if (c == '/')
+				c = '\\';
+		// (the manifest of a stream, not one of its versions: "mapmetadata_mod.12.manifest" is not loaded on its own)
+		const size_t slash = p.rfind('\\');
+		const std::string file = slash == std::string::npos ? p : p.substr(slash + 1);
+		if (std::count(file.begin(), file.end(), '.') != 1 || _strnicmp(file.c_str(), "mapmetadata_", 12) != 0)
+			continue;
+		bool known = false;
+		for (const std::string &q : paths)
+			known = known || _stricmp(q.c_str(), p.c_str()) == 0;
+		if (!known)
+			paths.push_back(p);
+	}
+	std::sort(paths.begin(), paths.end(), [](const std::string &a, const std::string &b) { return _stricmp(a.c_str(), b.c_str()) < 0; });
+	for (const std::string &p : paths)
+	{
+		const size_t before = m_db.streamCount();
+		Sage::AssetStream *stream = m_db.loadStream(p);
+		if (!stream)
+		{
+			say("%s: could not be loaded", p.c_str());
+			continue;
+		}
+		// what it replaces (an asset of the same type and name in a stream loaded before)
+		size_t replaced = 0;
+		std::string names;
+		for (size_t i = 0; i < stream->getAssetCount(); ++i)
+		{
+			const Sage::Asset &a = stream->getAsset(i);
+			if (a.data && m_db.replacesOlder(a))
+			{
+				++replaced;
+				if (names.size() < 600)
+					names += std::string(names.empty() ? "" : ", ") + a.name;
+			}
+		}
+		say("%s: %u assets in %u streams, %u replace older ones%s%s", p.c_str(), static_cast<unsigned>(stream->getAssetCount()),
+		    static_cast<unsigned>(m_db.streamCount() - before), static_cast<unsigned>(replaced), names.empty() ? "" : ": ",
+		    names.c_str());
+	}
 }
 
 Bool SageAssetManager::loadMapStreams(const AsciiString &mapFolder)

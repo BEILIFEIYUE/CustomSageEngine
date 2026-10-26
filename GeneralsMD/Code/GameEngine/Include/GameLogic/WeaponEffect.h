@@ -171,6 +171,14 @@ public:
 	virtual void apply(const WeaponHit &hit) const = 0;
 	virtual const char *getTypeName() const = 0;
 
+	/// (R11.2 (3)) what the effect says of a targeted object, for choosing targets (Red Alert 3: a weapon whose effects
+	/// all refuse an object cannot target it): ACCEPTS (it acts on it: its filter takes it, or it has none), REFUSES (its
+	/// filter, or its warhead's, rejects it), NEUTRAL (an effect for the eye or a notice: it does not say)
+	enum Say { SAY_NEUTRAL, SAY_ACCEPTS, SAY_REFUSES };
+	virtual Say sayAbout(const Object *victim, const Object *source, Int depth) const { return SAY_ACCEPTS; }
+	/// by a filter: REFUSES when it is set and rejects the object
+	static Say byFilter(const class WeaponObjectFilter &filter, const Object *victim, const Object *source);
+
 	/// parses "Effect = <type>" ... "End"; the new effect is kept until deleteAll()
 	static WeaponEffect *parse(INI *ini);
 	/// the effect every weapon without Effect blocks runs (its standard fields)

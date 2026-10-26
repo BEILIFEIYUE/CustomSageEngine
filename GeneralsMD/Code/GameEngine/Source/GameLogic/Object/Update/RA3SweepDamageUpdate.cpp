@@ -156,7 +156,7 @@ void RA3SweepDamageUpdate::hit(Object *victim)
 {
 	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
-	if (d->m_sweepWeapon && WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim))
+	if (d->m_sweepWeapon && WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, d->m_sweepWeapon->getForbiddenAntiMask()))
 		TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }
 

@@ -118,11 +118,24 @@ const ThingTemplate *fighterTemplate(const ThingTemplate *t)
 /// ships on the water)
 Int victimMaskOf(const ThingTemplate *t)
 {
+	// (R11.2 (3)) a building on land as well, infantry and vehicles in the air as well, unless GGC_RA3_ANTI_OLD=1
+	const Bool old = WeaponSet::ra3AntiOld();
 	if (t->isKindOf(KINDOF_AIRCRAFT))
-		return t->isKindOf(KINDOF_INFANTRY) ? WEAPON_ANTI_AIRBORNE_INFANTRY : WEAPON_ANTI_AIRBORNE_VEHICLE;
+	{
+		Int air = t->isKindOf(KINDOF_INFANTRY) ? WEAPON_ANTI_AIRBORNE_INFANTRY : WEAPON_ANTI_AIRBORNE_VEHICLE;
+		if (!old && t->isKindOf(KINDOF_INFANTRY))
+			air |= WEAPON_ANTI_INFANTRY;
+		if (!old && t->isKindOf(KINDOF_VEHICLE))
+			air |= WEAPON_ANTI_VEHICLE;
+		return air;
+	}
 	Int mask = WEAPON_ANTI_GROUND;
 	if (t->isKindOf(KINDOF_STRUCTURE))
+	{
 		mask |= WEAPON_ANTI_STRUCTURE;
+		if (!old)
+			mask |= WEAPON_ANTI_LAND;
+	}
 	else
 	{
 		// on the water: what moves only there (its normal locomotors)
@@ -203,7 +216,7 @@ Real killRate(const ThingTemplate *a, const ThingTemplate *v)
 		const WeaponBonus none;
 		for (const WeaponTemplate *w : fa.weapons)
 		{
-			if (!w || !(w->getAntiMask() & fv.victimMask))
+			if (!w || !WeaponSet::antiAllows(w->getAntiMask(), w->getForbiddenAntiMask(), fv.victimMask))
 				continue;
 			Real damage = w->getPrimaryDamage(none);
 			if (fv.armor)

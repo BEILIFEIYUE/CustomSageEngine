@@ -84,6 +84,10 @@ public:
 	/// writes a summary to the debug log and stderr
 	void report() const;
 
+	/// (R11.1 (4)) the streams data\\additionalmaps\\mapmetadata_*.manifest (Red Alert 3's last patch, a mod's), on top
+	/// of the game's
+	void loadAdditionalMaps();
+
 	/// whether a file is read from one of the game's archives (no loose file of that name). The INI files of
 	/// Command & Conquer 3 and Kane's Wrath (their data\ini) are such files: the game's own, not in the engine's
 	/// dialect, so INI::load leaves them out (the engine's settings for these games are in its base folder)

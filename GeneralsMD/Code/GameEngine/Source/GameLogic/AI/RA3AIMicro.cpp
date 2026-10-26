@@ -72,6 +72,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -131,17 +132,31 @@ Bool hitLately(const Object *o, UnsignedInt frames)
 	return last && *last > 0 && now <= *last + frames;
 }
 
-/// what a weapon must be able to hit to hit it (WeaponSet.cpp's victim masks, Red Alert 3's classes)
+/// what a weapon must be able to hit to hit it (WeaponSet.cpp's victim masks, Red Alert 3's classes; R11.2 (3): a
+/// building on land or the water as well, infantry and vehicles in the air as well, unless GGC_RA3_ANTI_OLD=1)
 Int victimMaskOf(const Object *o)
 {
+	const Bool old = WeaponSet::ra3AntiOld();
 	if (o->isAirborneTarget())
-		return o->isKindOf(KINDOF_INFANTRY) ? WEAPON_ANTI_AIRBORNE_INFANTRY : WEAPON_ANTI_AIRBORNE_VEHICLE;
+	{
+		Int air = o->isKindOf(KINDOF_INFANTRY) ? WEAPON_ANTI_AIRBORNE_INFANTRY : WEAPON_ANTI_AIRBORNE_VEHICLE;
+		if (!old && o->isKindOf(KINDOF_INFANTRY))
+			air |= WEAPON_ANTI_INFANTRY;
+		if (!old && o->isKindOf(KINDOF_VEHICLE))
+			air |= WEAPON_ANTI_VEHICLE;
+		return air;
+	}
 	Int mask = WEAPON_ANTI_GROUND;
 	const Coord3D *at = o->getPosition();
+	const Bool water = TheTerrainLogic && TheTerrainLogic->isUnderwater(at->x, at->y);
 	if (o->isKindOf(KINDOF_STRUCTURE))
+	{
 		mask |= WEAPON_ANTI_STRUCTURE;
+		if (!old)
+			mask |= water ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
+	}
 	else
-		mask |= TheTerrainLogic && TheTerrainLogic->isUnderwater(at->x, at->y) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
+		mask |= water ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
 	if (o->isKindOf(KINDOF_INFANTRY))
 		mask |= WEAPON_ANTI_INFANTRY;
 	if (o->isKindOf(KINDOF_VEHICLE))
@@ -276,7 +291,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 					const Real range = w->getUnmodifiedAttackRange() + (state == 1 ? on.hysteresis : -on.hysteresis);
 					Bool any = FALSE;
 					for (const Near &n : enemies)
-						if (n.d2 <= range * range && (w->getAntiMask() & victimMaskOf(n.obj)))
+						if (n.d2 <= range * range && WeaponSet::antiAllows(w->getAntiMask(), w->getForbiddenAntiMask(), victimMaskOf(n.obj)))
 						{
 							any = on.hint != RA3AI::TH_AOE_ATTACK || on.totalValue <= 0 ||
 							      worthAround(*n.obj->getPosition(), std::max(w->getPrimaryDamageRadius(WeaponBonus()), 50.0f)) > on.totalValue;
@@ -385,7 +400,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 						continue;
 					if (a.healthFraction > 0.0f && healthOf(t) < a.healthFraction)
 						continue;
-					if (a.weapon && !(a.weapon->getAntiMask() & victimMaskOf(t)))
+					if (a.weapon && !WeaponSet::antiAllows(a.weapon->getAntiMask(), a.weapon->getForbiddenAntiMask(), victimMaskOf(t)))
 						continue;
 					const Real value = a.use == RA3AI::PU_AOE_ATTACK ? worthAround(*t->getPosition(), radius) : worthOf(t);
 					if (value > bestValue)

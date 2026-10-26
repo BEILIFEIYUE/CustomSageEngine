@@ -253,7 +253,14 @@ public:
 	UnsignedInt getIndependentSlots() const;
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
-	static Bool antiMaskTakes(Int antiMask, const Object *victim);
+	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
+	/// (R11.2 (3)) one of the wanted classes and none of the forbidden ones (Red Alert 3's RequiredAntiMask and
+	/// ForbiddenAntiMask); GGC_RA3_ANTI_OLD=1: the forbidden ones are not looked at
+	static Bool antiAllows(Int antiMask, Int forbiddenMask, Int victimMask);
+	/// GGC_RA3_ANTI_OLD=1 (the target classes and ForbiddenAntiMask as before R11.2 (3)), GGC_RA3_REACH_OLD=1 (the effects'
+	/// filters not looked at when choosing a target)
+	static Bool ra3AntiOld();
+	static Bool ra3ReachOld();
 	/// (R11.2) what a weapon must be able to target to target the victim (ra3: with Red Alert 3's classes)
 	static Int victimAntiMask(const Object *victim, Bool ra3);
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;

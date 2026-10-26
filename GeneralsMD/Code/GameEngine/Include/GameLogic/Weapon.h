@@ -485,6 +485,11 @@ public:
 	const WeaponBonusSet* getExtraBonus() const { return m_extraBonus; }
 	Int getShotsPerBarrel() const { return m_shotsPerBarrel; }
 	Int getAntiMask() const { return m_antiMask; }
+	/// OpenCNC (R11.2 (3)): Red Alert 3's ForbiddenAntiMask: a target with any of these classes is not for it
+	Int getForbiddenAntiMask() const { return m_forbiddenAntiMask; }
+	/// OpenCNC (R11.2 (3)): Red Alert 3's weapons: whether every effect that says (a filter, the warhead's) refuses the
+	/// targeted object (a dog's bite at a tank: each of its nuggets excludes VEHICLE); then it cannot target it
+	Bool ra3EffectsRefuse(const Object *victim, const Object *source, Int depth = 0) const;
 	Bool isLeechRangeWeapon() const { return m_leechRangeWeapon; }
 	Bool isCapableOfFollowingWaypoint() const { return m_capableOfFollowingWaypoint; }
 	Bool isShowsAmmoPips() const { return m_isShowsAmmoPips; }
@@ -579,6 +584,7 @@ private:
  	UnsignedInt m_autoReloadWhenIdleFrames;	///< How long we have to wait after our last shot to force a reload
 	Int m_shotsPerBarrel;										///< If non zero, don't cycle through your launch points every shot, mod the shot by this to get even chucks of firing
 	Int m_antiMask;													///< what we can target
+	Int m_forbiddenAntiMask;								///< OpenCNC (R11.2 (3)): Red Alert 3's ForbiddenAntiMask
 	Int m_affectsMask;											///< what we can affect
 	Int m_collideMask;											///< what we can collide with (projectiles only)
 	Bool m_damageDealtAtSelfPosition;				///< if T, weapon damage is done at source's position, not victim's pos. (useful for suicide weapons.)
@@ -772,6 +778,7 @@ public:
 	Real getScatterRadius() const { return m_template->getScatterRadius(); }
 	Real getScatterTargetScalar() const { return m_template->getScatterTargetScalar(); }
 	Int getAntiMask() const { return m_template->getAntiMask(); }
+	Int getForbiddenAntiMask() const { return m_template->getForbiddenAntiMask(); }
 	Bool isCapableOfFollowingWaypoint() const { return m_template->isCapableOfFollowingWaypoint(); }
 	Int getContinuousFireOneShotsNeeded() const { return m_template->getContinuousFireOneShotsNeeded(); }
 	Int getContinuousFireTwoShotsNeeded() const { return m_template->getContinuousFireTwoShotsNeeded(); }

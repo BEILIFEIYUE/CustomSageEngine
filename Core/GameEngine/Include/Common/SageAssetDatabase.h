@@ -144,6 +144,8 @@ public:
 	void fetchAfter(size_t count);
 	/// every asset of a type (the newest version of each), in instance-id order
 	std::vector<const Asset *> all(uint32_t typeId) const;
+	/// (R11.1 (4)) whether a stream loaded before the asset's has a version of it with data (it replaces that one)
+	bool replacesOlder(const Asset &a) const;
 
 	struct Stats
 	{

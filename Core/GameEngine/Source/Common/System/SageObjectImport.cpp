@@ -1012,7 +1012,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// (R5.10) the shooter's LinearDamageUpdate / CircularDamageUpdate (RA3SweepDamageUpdate): the Dolphin's sonar,
 			// the Stingray's Tesla nova
 			effects += std::string("  Effect = ActivateSweep\n    Shape = ") + (n.isType("ActivateCircularDamageNugget") ? "CIRCLE" : "LINE") + "\n";
-			effects += "    Lifetime = " + num(roundf(n.getFloat("Lifetime", 1) * 1000)) + "\n  End\n";
+			// (R11.2 (3)) and its filter: the dolphin's sonar for bridges starts its sweep only at a bridge
+			effects += "    Lifetime = " + num(roundf(n.getFloat("Lifetime", 1) * 1000)) + "\n" + filterLine + "  End\n";
 		}
 		else if (n.isType("GrapplingHookNugget"))
 		{
@@ -1436,6 +1437,15 @@ std::string Importer::weapon(const Asset &w, int depth)
 		for (const auto &a : ANTI)
 			if (flagSet(anti, enumValue(WeaponAntiNames, a.ra3)))
 				s += std::string("  ") + a.engine + " = Yes\n";
+		// (R11.2 (3)) what it must not target (ForbiddenAntiMask: the dolphin's sonar and the Naginata's torpedoes
+		// at what is on land), Red Alert 3 and Uprising
+		if (!Sage::prefixedObjects() && t.has("ForbiddenAntiMask"))
+		{
+			const std::vector<uint32_t> forbidden = t.getFlags("ForbiddenAntiMask", WeaponAntiWords);
+			for (const auto &a : ANTI)
+				if (flagSet(forbidden, enumValue(WeaponAntiNames, a.ra3)))
+					s += std::string("  Forbidden") + a.engine + " = Yes\n";
+		}
 	}
 	// RA3 audio events become engine audio events of the same name (Common/SageAudio.h)
 	if (const Asset *fire = t.getRef("FireSound"))

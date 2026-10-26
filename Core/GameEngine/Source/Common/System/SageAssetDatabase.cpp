@@ -754,6 +754,17 @@ std::vector<const Asset *> AssetDatabase::all(uint32_t typeId) const
 	return out;
 }
 
+bool AssetDatabase::replacesOlder(const Asset &a) const
+{
+	std::map<uint64_t, std::vector<const Asset *>>::const_iterator it = m_withData.find(key(a.typeId, a.instanceId));
+	if (it == m_withData.end())
+		return false;
+	for (const Asset *v : it->second)
+		if (v != &a && v->stream != a.stream)
+			return true;
+	return false;
+}
+
 std::string cdataPath(const Asset &a)
 {
 	std::string dir = a.stream ? a.stream->getName() : std::string("data\\static.manifest");

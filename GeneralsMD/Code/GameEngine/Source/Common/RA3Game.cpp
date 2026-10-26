@@ -2062,7 +2062,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				char one[256];
 				snprintf(one, sizeof(one), "%s%d:%s:%d:%.1f:%.0f:%.0f", slots.empty() ? "" : ",", (int)s, wp->getName().str(),
-				         WeaponSet::antiMaskTakes(wp->getAntiMask(), v) ? 1 : 0, wp->estimateWeaponDamage(a, v),
+				         WeaponSet::antiMaskTakes(wp->getAntiMask(), v, wp->getForbiddenAntiMask()) ? 1 : 0, wp->estimateWeaponDamage(a, v),
 				         wp->getAttackRange(a), wp->getTemplate()->getMinimumAttackRange());
 				slots += one;
 			}
