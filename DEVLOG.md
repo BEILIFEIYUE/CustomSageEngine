@@ -113,12 +113,13 @@
   - 新模块 `CC3SuppressionUpdate`：记下挨到的压制量，各自到时作废；每 `UpdateDelay` 看一次，还有效的加起来超过 `Suppressability`（乘自己的 `SUPPRESSABILITY` 修改）就被压制到 `SuppressionDuration` 之后；被压制时加上压制修改器，玩家或脚本命令它（成员看它的小队）移动时再加强行移动修改器；有 `IgnoreSuppressionObjectStatus`（暗影滑翔时的 `AIRBORNE_TARGET`）时不算。没挨打时睡着。存档和 CRC 都有。
   - 新模块 `CC3FindCoverBehavior`：每秒看一次 `CoverScanRange` 内（两边的外接圆之间）有没有活着的 `COVER` 物体，不在车里、不在空中时加掩护修改器，离开后去掉。
   - 导入：两个模块只对 CC3、凯恩之怒；内存池表多两行（699）；xmake 加两个源文件。
-- **新场景** `tools/ra3/scenarios/cc3_suppression.txt`（无窗口，`~/tools/scencrc.sh cc3suppression`），25 项检查全过：
+- **新场景** `tools/ra3/scenarios/cc3_suppression.txt`（无窗口，`~/tools/scencrc.sh cc3suppression`），31 项检查全过：
   1. 路障旁边的导弹兵在掩护里（护甲 0.75、压制上限乘 99.99），空地上的、小队成员不在；
   2. 民兵的机枪各打四枪（每枪 25，5 秒）：小队成员和空地上的被压制（速度 0.25、护甲 0.75），掩护里的没有，只挨两枪的没有；
   3. 小队被命令移动：被压制的成员加上强行移动（护甲 0.9375）；
   4. 最后一次超过上限（第 171 帧）后 5 秒解除，速度回到 1；
   5. 掩护里的导弹兵走开后掩护去掉。
+  6. 属性编号：只挨两枪的那个升到老兵（`Unit_Veteran`：生命倍数 1.1，满血 330；以前 CC3 的生命倍数被当成红警 3 的 `HEALTH`，不起作用），再升到英雄（射速 2、压制上限 3）。
   - 两次运行 CRC 相同；回放重放 4 个检查点相同（回放里移动命令来自玩家，强行移动同样生效）。
 - **基线重录**（旧的改名 `*_1313.txt`）：`cc3_squadfight`、`cc3_squadmsg`、`cc3_squadvet`、`cc3_squadtank`、`cc3_squadapc`、`cc3_squadgarrison`、`cc3_squadglide` 的 CRC 变了。
   - 查原因：编了一个不导入这两个模块、其余照旧的程序（属性编号、KindOf、过滤都在），这 7 个场景和 `cc3_squads`、`cc3_combat` 都和旧基线逐行相同，所以差别只来自两个新模块（步兵战斗里的压制、地图建筑旁的掩护）。
@@ -128,6 +129,7 @@
   - 压制、掩护的画面（趴下、蹲下的动画按模型条件，没有逐个看过）和 `FX_VoiceSuppressed` 的语音；
   - 掩护只看附近有没有，不会自己找掩护点走过去；
   - 凯恩之怒的数据同样导入，没单独做场景。
+  - CC3 的等级修改器（`Unit_Veteran` / `Unit_Elite` / `Unit_Heroic`）照红警 3 的做法逐级累加（英雄时生命倍数 1.1 × 1.2 × 1.5 = 1.98）。CC3、凯恩之怒的数值看着像逐级替换（精英、英雄的伤害都是 120%），没有原版对照，待查。
 
 ### 多游戏接入 1.3.13：占领
 - **目标**：大纲第四十四节。

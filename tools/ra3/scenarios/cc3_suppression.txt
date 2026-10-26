@@ -7,7 +7,8 @@
 # the one hit twice is not. The squad told to move: its suppressed member is up and running
 # (Modifier_Test_Suppression_ForceMove as well: 125%). The hits count for 5 s (to frame 206), the last look over the
 # limit is at 171: suppressed to 321 (SuppressionDuration, 5 s, from then), then neither. The one in cover moved away
-# from the barrier: out of cover.
+# from the barrier: out of cover. The attribute types by Red Alert 3's numbers: the one hit twice made a veteran
+# (Unit_Veteran: HEALTH_MULT 1.1, full health 330), then heroic (Unit_Heroic: RATE_OF_FIRE 2, SUPPRESSABILITY 3).
 0: anchor at 1200 1000
 0: reveal
 0: spawn m me GDIMissileSoldierSquad at 1200 1000 facing 0
@@ -60,4 +61,12 @@ every 30: report m1 c1 c2 c3
 340: expect c1 distance at 1200 700 > 60
 340: expect c1 unmodified Modifier_Cover
 340: expect c1 modifier ARMOR = 1
+345: c3 level 1
+350: expect c3 modified Unit_Veteran
+350: expect c3 modifier HEALTH_MULT = 1.1
+350: expect c3 maxhealth = 330
+352: c3 level 3
+360: expect c3 modified Unit_Heroic
+360: expect c3 modifier RATE_OF_FIRE = 2
+360: expect c3 modifier SUPPRESSABILITY = 3
 370: quit
