@@ -40,6 +40,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GameLOD.h"
 #include "Common/GameState.h"
+#include "Common/RA3Game.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/SageGame.h"
@@ -4105,6 +4106,9 @@ void Drawable::clearAndSetModelConditionFlags(const ModelConditionFlags& clr, co
 
 	if (m_conditionState == oldFlags)
 		return;
+	// OpenCNC (R11.1): the model conditions drawables have had, for the gap log
+	if (RA3Game::gapLogging())
+		RA3Game::gapConditionsSet(m_conditionState);
 
 #ifdef DIRTY_CONDITION_FLAGS
 	m_isModelDirty = true;
@@ -4127,6 +4131,9 @@ void Drawable::replaceModelConditionFlags( const ModelConditionFlags &flags, Boo
 		return;
 
 	m_conditionState = flags;
+	// OpenCNC (R11.1): the model conditions drawables have had, for the gap log
+	if (RA3Game::gapLogging())
+		RA3Game::gapConditionsSet(m_conditionState);
 #ifdef DIRTY_CONDITION_FLAGS
 	// when forcing a replace we won't use dirty flags, we will immediately do an update now
 	if( forceReplace == TRUE )

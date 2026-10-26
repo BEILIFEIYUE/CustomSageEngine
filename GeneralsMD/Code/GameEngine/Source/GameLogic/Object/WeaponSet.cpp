@@ -42,6 +42,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/BitFlagsIO.h"
+#include "Common/RA3Game.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/Object.h"
@@ -515,6 +516,12 @@ static Int getZeroHourVictimAntiMask(const Object* victim)
 Bool WeaponSet::antiMaskTakes(Int antiMask, const Object *victim)
 {
 	return victim && (antiMask & getVictimAntiMask(victim, (antiMask & WEAPON_ANTI_RA3_SURFACE) != 0)) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int WeaponSet::victimAntiMask(const Object *victim, Bool ra3)
+{
+	return victim ? getVictimAntiMask(victim, ra3) : 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1026,6 +1033,9 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 		// exception: 'unresistable' weapons are allowed to do zero damage.
 		if (damage <= 0.0f && weapon->getDamageType() != DAMAGE_UNRESISTABLE)
 			continue;
+		// OpenCNC (R11.1): a Red Alert 3 weapon kept by Zero Hour's exception (the dogs' bite at a tank: issue 34)
+		if (damage <= 0.0f && RA3Game::gapLogging() && (weapon->getAntiMask() & WEAPON_ANTI_RA3_SURFACE) != 0)
+			RA3Game::gapNote("rule", "zero damage estimate kept (UNRESISTABLE: Zero Hour's exception)", weapon->getName().str());
 
 		/*
 			now that we've eliminated the impossible ones, let's decide which

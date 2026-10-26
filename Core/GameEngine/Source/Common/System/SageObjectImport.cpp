@@ -388,6 +388,19 @@ public:
 	bool run(const Asset &go);
 
 private:
+	/// (R11.1) while an object's definition is made, what is left out is its (ImportResult::skippedOwners)
+	struct SkippedOwner
+	{
+		ImportResult &res;
+		std::string previous;
+		SkippedOwner(ImportResult &r, const std::string &name) : res(r)
+		{
+			previous = res.skippedOwners.empty() ? std::string() : res.skippedOwners.back().second;
+			res.skippedOwners.push_back(std::make_pair(res.skipped.size(), name));
+		}
+		~SkippedOwner() { res.skippedOwners.push_back(std::make_pair(res.skipped.size(), previous)); }
+	};
+
 	const ImportOptions &opt;
 	std::set<std::string> &done;
 	ImportResult &res;
@@ -1894,6 +1907,7 @@ std::string Importer::projectile(const Asset &go)
 	if (done.count("P:" + name))
 		return name;
 	done.insert("P:" + name);
+	const SkippedOwner owner(res, name);
 	const TokenObject t = TokenObject::root(go);
 	std::string s = "Object " + name + "\n";
 	s += modelDraw(t);
@@ -2859,6 +2873,7 @@ std::string Importer::object(const Asset &go)
 	const TokenObject t = TokenObject::root(go);
 	const std::string id = go.instanceName();
 	done.insert("O:" + id);
+	const SkippedOwner owner(res, objectName(id));
 	std::string s = "Object " + objectName(id) + "\n";
 	// the name the game shows: Red Alert 3's and Uprising's string file has NAME:<object> (GameText adds it); (0.4) the
 	// other games' objects name their own label (DisplayName: Command & Conquer 3's Name:GDIPredatorTank), and a

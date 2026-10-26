@@ -31,6 +31,7 @@
 #include "Common/Player.h"
 #include "Common/GlobalData.h"
 #include "Common/GameEngine.h"
+#include "Common/RA3Game.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/MessageBox.h"
@@ -452,6 +453,9 @@ void RecorderClass::updatePlayback() {
  * reaching the end of the playback file.
  */
 void RecorderClass::stopPlayback() {
+	// OpenCNC (R11.1): the gap log of the replay that ends
+	if (m_file != nullptr && !m_doingAnalysis)
+		RA3Game::gapReport("replay end");
 	if (m_file != nullptr) {
 		m_file->close();
 		m_file = nullptr;

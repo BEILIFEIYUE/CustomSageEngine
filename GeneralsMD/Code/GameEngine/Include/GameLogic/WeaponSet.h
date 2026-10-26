@@ -254,6 +254,8 @@ public:
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim);
+	/// (R11.2) what a weapon must be able to target to target the victim (ra3: with Red Alert 3's classes)
+	static Int victimAntiMask(const Object *victim, Bool ra3);
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
 	inline UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
 

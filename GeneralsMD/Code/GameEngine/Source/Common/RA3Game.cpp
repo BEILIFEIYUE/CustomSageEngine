@@ -463,6 +463,8 @@ void report(UnsignedInt frame)
 //                                       toggle, ...; facing: the way a power at a place goes, an airstrike's)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
+//   query <unit> <unit2> [<tag>]        (R11.2: a "[ra3matrix]" line: can it attack the other, by the player's order and
+//                                       by its AI, the weapon it would choose, its estimate and range, ... (matrix.py))
 //   anchor <where>                      (from now on "start" in a <where> means that point: a test's place on the map)
 //   fx <Red Alert 3 FXList> <where>     (its particles, sounds, view shakes: for the eye)
 //   movie <name>                        (a Red Alert 3 movie over the game)
@@ -1186,6 +1188,7 @@ int luaScnQuit(lua_State *L)
 		scn("t=%u quit (lua)", g_scnNow);
 		g_scn.finished = true;
 		scn("expectations: %u passed, %u failed", g_scn.passed, g_scn.failed);
+		RA3Game::gapReport("scenario quit");
 		if (TheGameEngine)
 			TheGameEngine->setQuitting(TRUE);
 	}
@@ -1878,6 +1881,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u quit", t);
 		g_scn.finished = true;
 		scn("expectations: %u passed, %u failed", g_scn.passed, g_scn.failed);
+		RA3Game::gapReport("scenario quit");
 		TheGameEngine->setQuitting(TRUE);
 		return;
 	}
@@ -2014,6 +2018,65 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const Bool under = TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &groundZ);
 		scn("t=%u probe %.0f %.0f: ground %.1f%s", t, pos.x, pos.y, TheTerrainLogic->getGroundHeight(pos.x, pos.y),
 		    under ? (" WATER at " + std::to_string((int)waterZ)).c_str() : "");
+		return;
+	}
+	if (w[0] == "query" && w.size() >= 3)
+	{
+		// (R11.2) query <unit> <unit2> [<tag>]: what the engine says about the first attacking the second, one
+		// "[ra3matrix]" line (tools/ra3/matrix.py): whether it can (by the player's order, by its own AI), the weapon
+		// it would choose and that weapon's damage estimate and range, how far they are, the second's health, whether
+		// the first is attacking it now, the second's anti mask (what a weapon must be able to hit, with Red Alert 3's
+		// classes), each weapon of the first
+		Object *a = unitByName(w[1]);
+		Object *v = unitByName(w[2]);
+		const char *tag = w.size() >= 4 ? w[3].c_str() : "-";
+		if (!a || !v)
+		{
+			scn("t=%u line %d: query: %s or %s is not there", t, c.line, w[1].c_str(), w[2].c_str());
+			fprintf(stderr, "[ra3matrix] %s gone a=%s t=%s\n", tag, a ? a->getTemplate()->getName().str() : w[1].c_str(),
+			        v ? v->getTemplate()->getName().str() : w[2].c_str());
+			return;
+		}
+		static const char *const RESULTS[] = {"no", "invalid", "aftermoving", "yes"};
+		auto result = [](CanAttackResult r) { return (Int)r >= 0 && (Int)r < 4 ? RESULTS[(Int)r] : "?"; };
+		const CanAttackResult byPlayer = a->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, v, CMD_FROM_PLAYER);
+		const CanAttackResult byAI = a->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, v, CMD_FROM_AI);
+		std::string weapon = "none";
+		Real estimate = 0, range = 0;
+		Int slot = -1;
+		if (!a->isEffectivelyDead() && a->chooseBestWeaponForTarget(v, PREFER_MOST_DAMAGE, CMD_FROM_PLAYER))
+		{
+			WeaponSlotType ws = PRIMARY_WEAPON;
+			if (Weapon *wp = a->getCurrentWeapon(&ws))
+			{
+				weapon = wp->getName().str();
+				estimate = wp->estimateWeaponDamage(a, v);
+				range = wp->getAttackRange(a);
+				slot = (Int)ws;
+			}
+		}
+		// each weapon of the first: its slot, whether it may target the second, its estimate, range and minimum range
+		std::string slots;
+		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+			if (Weapon *wp = a->getWeaponInWeaponSlot((WeaponSlotType)s))
+			{
+				char one[256];
+				snprintf(one, sizeof(one), "%s%d:%s:%d:%.1f:%.0f:%.0f", slots.empty() ? "" : ",", (int)s, wp->getName().str(),
+				         WeaponSet::antiMaskTakes(wp->getAntiMask(), v) ? 1 : 0, wp->estimateWeaponDamage(a, v),
+				         wp->getAttackRange(a), wp->getTemplate()->getMinimumAttackRange());
+				slots += one;
+			}
+		const AIUpdateInterface *ai = a->getAI();
+		const Bool attacking = ai && ai->getCurrentVictim() == v;
+		const BodyModuleInterface *body = v->getBodyModule();
+		const Real dx = a->getPosition()->x - v->getPosition()->x, dy = a->getPosition()->y - v->getPosition()->y;
+		fprintf(stderr, "[ra3matrix] %s t=%u a=%s v=%s player=%s ai=%s weapon=%s slot=%d estimate=%.1f range=%.0f dist=%.0f "
+		        "health=%.0f/%.0f attacking=%d vairborne=%d vwater=%d dead=%d vmask=0x%x slots=%s\n", tag, t, a->getTemplate()->getName().str(),
+		        v->getTemplate()->getName().str(), result(byPlayer), result(byAI), weapon.c_str(), slot, estimate, range,
+		        sqrtf(dx * dx + dy * dy), body ? body->getHealth() : -1.0f, body ? body->getMaxHealth() : -1.0f, attacking ? 1 : 0,
+		        v->isAirborneTarget() ? 1 : 0,
+		        TheTerrainLogic && TheTerrainLogic->isUnderwater(v->getPosition()->x, v->getPosition()->y) ? 1 : 0,
+		        v->isEffectivelyDead() ? 1 : 0, (unsigned)WeaponSet::victimAntiMask(v, TRUE), slots.empty() ? "-" : slots.c_str());
 		return;
 	}
 	if (w[0] == "cells" && w.size() >= 5)
@@ -3793,6 +3856,24 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		dump(r);
 		return false;
 	}
+	// (R11.1) what it left out, for the gap log: each item its object's (the main one's, a projectile's, a made one's)
+	if (RA3Game::gapLogging())
+	{
+		std::map<std::string, std::vector<std::string> > byOwner;
+		size_t mark = 0;
+		std::string owner = Sage::objectName(name);
+		for (size_t i = 0; i < r.skipped.size(); ++i)
+		{
+			while (mark < r.skippedOwners.size() && r.skippedOwners[mark].first <= i)
+			{
+				owner = r.skippedOwners[mark].second.empty() ? Sage::objectName(name) : r.skippedOwners[mark].second;
+				++mark;
+			}
+			byOwner[owner].push_back(r.skipped[i]);
+		}
+		for (const auto &e : byOwner)
+			RA3Game::gapTemplate(e.first, e.second);
+	}
 	if (!verbose && !TheGlobalData->m_ra3Test)
 		return true;
 	say("imported %s (%u modules and fields left out)", a->name, (unsigned)r.skipped.size());
@@ -5049,6 +5130,8 @@ void RA3Game::reset()
 	RA3WeaponSounds::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
+	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)
+	RA3Game::gapReport("game ended");
 	g_scn.started = false;
 	g_scn.finished = false;
 	g_scn.units.clear();
@@ -5061,4 +5144,212 @@ void RA3Game::reset()
 	g_units.clear();
 	g_target = INVALID_ID;
 	g_mapReported = false;
+}
+
+// --- (R11.1) the gap log ([ra3gap], RA3Game.h) ---------------------------------------------------------------------
+namespace
+{
+
+struct GapCount
+{
+	unsigned count = 0;
+	std::string first;      ///< the first object or definition it came with
+};
+
+struct GapLog
+{
+	std::map<std::string, std::vector<std::string> > templates;   ///< engine template -> what the importer left out
+	std::map<std::string, GapCount> imported;                      ///< item -> objects made with it
+	std::set<std::string> seenTemplates;                           ///< (counted once per template's first object)
+	enum { STATUSES = 256 };
+	GapCount statusChecked[STATUSES];
+	bool statusSet[STATUSES] = {};
+	std::map<int, GapCount> conditionsNeeded;                      ///< model condition bit -> the models needing it
+	ModelConditionFlags conditionsSeen;
+	std::map<std::string, GapCount> unknownConditions;
+	std::map<std::string, GapCount> notes;                         ///< "<kind>\t<what>" -> where
+	std::set<std::string> firsts;                                  ///< what "first" was written for
+};
+
+GapLog &gapLog()
+{
+	static GapLog s_log;
+	return s_log;
+}
+
+void gapFirst(const std::string &key, const char *fmt, ...)
+{
+	if (!gapLog().firsts.insert(key).second)
+		return;
+	char text[1024];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(text, sizeof(text), fmt, args);
+	va_end(args);
+	fprintf(stderr, "[ra3gap] first (frame %u): %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, text);
+}
+
+const char *statusName(int index)
+{
+	for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+		if (e->value == index)
+			return e->name;
+	return "?";
+}
+
+} // namespace
+
+bool RA3Game::gapLogging()
+{
+	static const bool on = getenv("GGC_RA3_GAP") && getenv("GGC_RA3_GAP")[0] == '1';
+	return on;
+}
+
+void RA3Game::gapTemplate(const std::string &templateName, const std::vector<std::string> &items)
+{
+	if (!gapLogging())
+		return;
+	GapLog &g = gapLog();
+	for (const std::string &item : items)
+	{
+		// an item of an object the definition made too ("<name>: Behaviors/..."): that object's
+		const size_t colon = item.find(": ");
+		std::string owner = templateName, what = item;
+		if (colon != std::string::npos && colon > 0 && item.find_first_of(" /(", 0) > colon)
+		{
+			owner = Sage::objectName(item.substr(0, colon));
+			what = item.substr(colon + 2);
+		}
+		std::vector<std::string> &list = g.templates[owner];
+		if (std::find(list.begin(), list.end(), what) == list.end())
+			list.push_back(what);
+	}
+}
+
+void RA3Game::gapObjectCreated(const Object *obj)
+{
+	if (!gapLogging() || !obj)
+		return;
+	GapLog &g = gapLog();
+	const std::string name = obj->getTemplate()->getName().str();
+	auto it = g.templates.find(name);
+	if (it == g.templates.end())
+		return;
+	const bool firstOfTemplate = g.seenTemplates.insert(name).second;
+	for (const std::string &item : it->second)
+	{
+		GapCount &c = g.imported[item];
+		++c.count;
+		if (c.first.empty())
+			c.first = name;
+		if (firstOfTemplate)
+			gapFirst("import\t" + item, "import %s (%s)", item.c_str(), name.c_str());
+	}
+}
+
+void RA3Game::gapStatusChecked(int index, const Object *obj)
+{
+	if (!gapLogging() || index < 0 || index >= GapLog::STATUSES)
+		return;
+	GapLog &g = gapLog();
+	if (g.statusSet[index])
+		return;
+	GapCount &c = g.statusChecked[index];
+	++c.count;
+	if (c.first.empty() && obj)
+		c.first = obj->getTemplate()->getName().str();
+}
+
+void RA3Game::gapStatusSet(int index)
+{
+	if (gapLogging() && index >= 0 && index < GapLog::STATUSES)
+		gapLog().statusSet[index] = true;
+}
+
+void RA3Game::gapConditionNeeded(int bit, const char *where)
+{
+	if (!gapLogging() || bit < 0)
+		return;
+	GapCount &c = gapLog().conditionsNeeded[bit];
+	++c.count;
+	if (c.first.empty() && where)
+		c.first = where;
+}
+
+void RA3Game::gapConditionUnknown(const std::string &name)
+{
+	if (!gapLogging())
+		return;
+	GapCount &c = gapLog().unknownConditions[name.empty() ? std::string("(a bit with no name)") : name];
+	++c.count;
+}
+
+void RA3Game::gapConditionsSet(const ModelConditionFlags &flags)
+{
+	if (gapLogging())
+		gapLog().conditionsSeen.set(flags);
+}
+
+void RA3Game::gapNote(const char *kind, const char *what, const char *where)
+{
+	if (!gapLogging())
+		return;
+	const std::string key = std::string(kind ? kind : "rule") + "\t" + (what ? what : "?");
+	GapCount &c = gapLog().notes[key];
+	++c.count;
+	if (c.first.empty() && where)
+		c.first = where;
+	gapFirst(key, "%s %s (%s)", kind ? kind : "rule", what ? what : "?", where ? where : "?");
+}
+
+void RA3Game::gapReport(const char *when)
+{
+	if (!gapLogging())
+		return;
+	GapLog &g = gapLog();
+	// (nothing happened since the last one: nothing to write)
+	bool any = !g.imported.empty() || !g.notes.empty();
+	for (int i = 0; !any && i < GapLog::STATUSES; ++i)
+		any = g.statusChecked[i].count && !g.statusSet[i];
+	if (!any && !g.conditionsSeen.any())
+		return;
+	fprintf(stderr, "[ra3gap] summary (%s, frame %u)\n", when ? when : "", TheGameLogic ? TheGameLogic->getFrame() : 0u);
+	for (const auto &e : g.imported)
+		fprintf(stderr, "[ra3gap] import\t%s\t%u\t%s\n", e.first.c_str(), e.second.count, e.second.first.c_str());
+	for (int i = 0; i < GapLog::STATUSES; ++i)
+		if (g.statusChecked[i].count && !g.statusSet[i])
+			fprintf(stderr, "[ra3gap] status\t%s\t%u\t%s\n", statusName(i), g.statusChecked[i].count,
+			        g.statusChecked[i].first.c_str());
+	for (const auto &e : g.conditionsNeeded)
+		if (!g.conditionsSeen.test(e.first))
+			fprintf(stderr, "[ra3gap] condition\t%s\t%u\t%s\n", ModelConditionFlags::getNameFromSingleBit(e.first), e.second.count,
+			        e.second.first.c_str());
+	for (const auto &e : g.unknownConditions)
+		fprintf(stderr, "[ra3gap] condition-unknown\t%s\t%u\t\n", e.first.c_str(), e.second.count);
+	for (const auto &e : g.notes)
+		fprintf(stderr, "[ra3gap] %s\t%u\t%s\n", e.first.c_str(), e.second.count, e.second.first.c_str());
+	// (what was set and seen in this game: a status or condition missing from one game's log may be in another's)
+	std::string set, seen;
+	for (int i = 0; i < GapLog::STATUSES; ++i)
+		if (g.statusSet[i])
+			set += std::string(set.empty() ? "" : " ") + statusName(i);
+	for (Int bit = 0; bit < ModelConditionFlags::NumBits; ++bit)
+		if (g.conditionsSeen.test(bit))
+			if (const char *n = ModelConditionFlags::getNameFromSingleBit(bit))
+				seen += std::string(seen.empty() ? "" : " ") + n;
+	fprintf(stderr, "[ra3gap] set-statuses\t%s\n", set.c_str());
+	fprintf(stderr, "[ra3gap] seen-conditions\t%s\n", seen.c_str());
+	fprintf(stderr, "[ra3gap] end\n");
+	fflush(stderr);
+	// (forgotten: the next game counts afresh; what was imported stays)
+	g.imported.clear();
+	g.seenTemplates.clear();
+	for (int i = 0; i < GapLog::STATUSES; ++i)
+	{
+		g.statusChecked[i] = GapCount();
+		g.statusSet[i] = false;
+	}
+	g.conditionsSeen.clear();
+	g.notes.clear();
+	g.firsts.clear();
 }

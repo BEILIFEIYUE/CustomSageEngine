@@ -30,6 +30,7 @@
 #include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Game.h"
 #include "Common/Upgrade.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
@@ -180,6 +181,9 @@ Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) 
 		default:
 			if (!m_include.any() || !victim->isAnyKindOf(m_include))
 				return FALSE;
+			// (R11.1) Rule NONE with included KindOfs: kept as "one of them" until the original's code shows its rule
+			if (m_rule == RULE_NONE && RA3Game::gapLogging())
+				RA3Game::gapNote("rule", "ObjectFilter Rule=NONE with Include taken as any of them", victim->getTemplate()->getName().str());
 			break;
 	}
 	// 6 +STATUS: one of them (the engine's or Red Alert 3's)

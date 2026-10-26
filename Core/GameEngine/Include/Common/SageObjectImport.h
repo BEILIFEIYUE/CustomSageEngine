@@ -143,6 +143,9 @@ struct ImportResult
 	std::string specialPowerIni;    ///< "SpecialPower ..." blocks: its abilities' templates (R5.9)
 	std::string commandIni;         ///< "CommandButton ..." and "CommandSet ..." blocks (R6.3), after the objects they name
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
+	/// (R11.1) whose they are: from this index of skipped on, the items are this engine template's (the object's own,
+	/// a projectile's or a made object's, imported with it); before the first, the object's
+	std::vector<std::pair<size_t, std::string> > skippedOwners;
 	std::vector<std::string> notes;
 	bool ok = false;
 };

@@ -28,6 +28,7 @@
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
 #include "Common/ModelState.h"
 #include "Common/SageAssetStream.h"
@@ -251,6 +252,7 @@ void logMissingCondition(const std::string &name)
 	if (logged.insert(name).second)
 		fprintf(stderr, "[ra3draw] model condition %s: the engine does not have it (its states are not drawn)\n",
 		        name.empty() ? "(a bit with no name)" : name.c_str());
+	RA3Game::gapConditionUnknown(name);
 }
 
 Conditions readConditions(const Sage::TokenObject &t)
@@ -563,6 +565,18 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		fprintf(stderr, "[ra3draw] %s: %u model states, %u animation states, %u unreachable, %u animation sounds\n", ds->name.c_str(),
 		        (unsigned)ds->models.size(), (unsigned)ds->anims.size(), unreachable, (unsigned)ds->sounds.size());
 		fflush(stderr);
+		// (R11.1) the model conditions its states need, for the gap log (needed, never set)
+		if (RA3Game::gapLogging())
+		{
+			for (const ModelState &m : ds->models)
+				for (Int bit = 0; bit < ModelConditionFlags::NumBits; ++bit)
+					if (m.cond.reachable && m.cond.yes.test(bit))
+						RA3Game::gapConditionNeeded(bit, go->instanceName());
+			for (const AnimState &a : ds->anims)
+				for (Int bit = 0; bit < ModelConditionFlags::NumBits; ++bit)
+					if (a.cond.reachable && a.cond.yes.test(bit))
+						RA3Game::gapConditionNeeded(bit, go->instanceName());
+		}
 	}
 	const DrawStates *r = ds.get();
 	s_states[key] = std::move(ds);

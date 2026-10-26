@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/RA3Game.h"
 #include "Common/SageEnums.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -179,6 +180,8 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	const Int index = statusIndex(status);
 	if (index >= 0 && index < STATUS_WORDS * 32)
 	{
+		if (on && RA3Game::gapLogging())
+			RA3Game::gapStatusSet(index);
 		if (on)
 			ws->m_on[index >> 5] |= 1u << (index & 31);
 		else
@@ -225,13 +228,20 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 	const StatusTables &t = tables();
 	if (t.engineBit[index] >= 0 && obj->getStatusBits().test((ObjectStatusTypes)t.engineBit[index]))
 		return TRUE;
-	return t.derived[index] != DERIVED_NONE && derivedOn(obj, t.derived[index]);
+	if (t.derived[index] != DERIVED_NONE)
+		return derivedOn(obj, t.derived[index]);
+	// (R11.1) off, and nothing but set() turns it on: for the gap log (asked for, never set)
+	if (t.engineBit[index] < 0 && RA3Game::gapLogging())
+		RA3Game::gapStatusChecked(index, obj);
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::onObjectCreated()
 {
 	getObject()->setRA3WeaponStatuses(this);
+	// (R11.1) what the importer left out of its kind, counted for the gap log
+	RA3Game::gapObjectCreated(getObject());
 	for (const AsciiString &s : getRA3WeaponStatusesModuleData()->m_initial)
 		set(getObject(), s.str(), TRUE);
 	// (R11.1) its locomotor's statuses (a water locomotor's WATER_LOCOMOTOR_ACTIVE), if its AI chose one before this

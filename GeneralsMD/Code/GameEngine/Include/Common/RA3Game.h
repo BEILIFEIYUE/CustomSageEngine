@@ -41,10 +41,46 @@
 #include <string>
 #include <vector>
 
+#include "Common/ModelState.h"
+
 class AsciiString;
+class Object;
 
 namespace RA3Game
 {
+// --- (R11.1) the gap log ("[ra3gap]", GGC_RA3_GAP=1): where Red Alert 3's objects meet what the engine does not do,
+// as a game goes. It only writes to the log (the logic is the same with it on: the CRCs do not change).
+//   import     what the importer left out of an object's definition (its "left out" list): each item counted by the
+//              objects made with it;
+//   status     a Red Alert 3 status a check asked for that nothing set during the game (and that neither the engine's
+//              own status of that name nor the engine's state stands for: RA3WeaponStatuses);
+//   condition  a model condition the Red Alert 3 models' states need that no drawable had during the game; one the
+//              engine does not have at all;
+//   rule       a place where the engine went by Zero Hour's rule for a Red Alert 3 object (note()).
+// The first of each is written as it happens ("[ra3gap] first ..."), the summary when the scenario quits or the game
+// ends ("[ra3gap] <kind> ..."). tools/ra3/gapsum.py adds up the logs of many runs.
+/// whether the gap log is on (GGC_RA3_GAP=1)
+bool gapLogging();
+/// the importer left these out of the definition of this engine template (and its own objects', "<name>: ..." items)
+void gapTemplate(const std::string &templateName, const std::vector<std::string> &items);
+/// an object of an imported template was made (RA3WeaponStatuses::onObjectCreated)
+void gapObjectCreated(const Object *obj);
+/// a Red Alert 3 status was asked for and is off (index: Sage::ObjectStatusNames' value)
+void gapStatusChecked(int index, const Object *obj);
+/// a Red Alert 3 status was set
+void gapStatusSet(int index);
+/// a Red Alert 3 model's state needs this model condition (where: the GameObject)
+void gapConditionNeeded(int bit, const char *where);
+/// a model condition of Red Alert 3's data the engine does not have
+void gapConditionUnknown(const std::string &name);
+/// a drawable's model conditions now (Drawable: whenever they change)
+void gapConditionsSet(const ModelConditionFlags &flags);
+/// the engine went by Zero Hour's rule here for a Red Alert 3 object (kind: "rule"; what: the rule; where: the
+/// object or definition)
+void gapNote(const char *kind, const char *what, const char *where);
+/// the summary so far ("[ra3gap] ..." lines), then all of it is forgotten (when: why it is written now)
+void gapReport(const char *when);
+
 /// GameEngine::init, after the audio manager: Red Alert 3's AudioEvents and Multisounds become
 /// engine audio events of the same name (names the engine already has are left alone)
 void importAudio();
