@@ -7,15 +7,25 @@ name: CI
 # Triggers: pushes to main and manual dispatch only. Pull requests do not run
 # CI (to save runner minutes); use a manual dispatch on the PR branch when a
 # PR needs a build check.
+#
+# Binaries are not uploaded by default: the account's artifact storage quota
+# was hit (CI #48 failed in "Upload binaries" after a good build), and storage
+# usage is only recalculated every 6-12 hours, so even artifacts deleted at
+# once kept counting. A manual dispatch with "upload_binaries" uploads them
+# (kept 1 day); a failed upload never fails the build.
 
 permissions:
   contents: read
-  actions: write # the last step deletes this run's artifacts
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      upload_binaries:
+        description: Upload the built binaries as an artifact (kept 1 day)
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -55,6 +65,8 @@ jobs:
         run: ./build/xmake/Core/ggc_memory_test.exe
 
       - name: Upload binaries
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_binaries
+        continue-on-error: true # a full artifact storage quota must not fail a good build
         uses: actions/upload-artifact@v4
         with:
           name: opencnc-win64
@@ -63,18 +75,4 @@ jobs:
             build/xmake/GeneralsMD/*.dll
             build/xmake/GeneralsMD/*.pdb
             build/xmake/Core/*.dll
-          retention-days: 1 # fallback in case the delete step below never runs
-
-      # Reclaim this run's artifacts as soon as the job ends, success or not,
-      # so nothing accumulates in Actions storage.
-      - name: Delete this run's artifacts
-        if: always()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ids=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq '.artifacts[].id')
-          for id in $ids; do
-            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}"
-            echo "deleted artifact ${id}"
-          done
+          retention-days: 1
