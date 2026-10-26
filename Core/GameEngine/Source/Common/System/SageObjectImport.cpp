@@ -130,7 +130,7 @@ const char *const MODULE_NAMES[] = {
 	"BuildingDestruction", "StructureUnpackUpdate", "AutoDepositUpdate", "EngineerContain", "RepairUpdate", "LUAEventListBehavior",
 	"FireWeaponWhenDeadBehavior", "CrushDie", "SuppressionUpdate", "FindCoverBehavior", "FreefallUpdate", "EmotionTrackerUpdate",
 	"PassiveAreaEffectBehavior", "CaptureSpecialAbilityUpdate", "InfiltratorContain", "SlaughterHordeContain", "JetAIUpdate",
-	"TransportAIUpdate", "SecondaryObjectListenerModule", "SubObjectsUpgrade",
+	"TransportAIUpdate", "SecondaryObjectListenerModule", "SubObjectsUpgrade", "TunnelContain",
 	"StructureSellUpdate", "QueueProductionExitUpdate", "WeaponFireSpecialAbilityUpdate", "ReplaceSelfSpecialAbility",
 	"AttachUpdate", "ProductionUpdateInfo", "SpawnBehavior", "TrackDamage", "TrackIncomingWeaponFireBehavior",
 	"SlavedUpdate", "WallBuilderBehavior", "OreMiner", "MonitorSpecialPowerTimerUpdate", "SubStructureStorageBehavior",
@@ -3807,6 +3807,18 @@ std::string Importer::object(const Asset &go)
 			// with them; the civilian buildings, the bunkers): GarrisonContain's fields, CC3HordeGarrisonContain.
 			// (Command & Conquer 4's few: with its rules, 3.2)
 			behaviors += container(m, id, "CC3HordeGarrisonContain", false, passengerUpgrades);
+			hasContainer = true;
+		}
+		else if (m.isType("TunnelContain") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.16b) Command & Conquer 3, Kane's Wrath: a subway station (all of a player's stations one
+			// network: in at one, out at any): the engine's tunnels the games' way, CC3TunnelContain; where they come out,
+			// ExitOffset. (TunnelMasterObject, DeleteRemoved, EntryPosition: not yet)
+			std::string c = container(m, id, "CC3TunnelContain", false, passengerUpgrades);
+			if (const uint32_t off = m.offset("ExitOffset"))
+				c.insert(c.size() - std::string("  End\n").size(), "    ExitOffset = X:" + num(m.floatAt(off)) + " Y:" +
+				         num(m.floatAt(off + 4)) + " Z:" + num(m.floatAt(off + 8)) + "\n");
+			behaviors += c;
 			hasContainer = true;
 		}
 		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))

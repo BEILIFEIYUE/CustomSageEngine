@@ -369,6 +369,7 @@
 { "CC3CreateAndEnterSpecialPower", 128, 64 }, // Command & Conquer 3, Kane's Wrath digging in, calling for a transport (CC3TransportPowers.h)
 { "CC3MoveAndEvacuateSpecialPower", 32, 16 }, // Command & Conquer 3, Kane's Wrath a transport's move and evacuate (CC3TransportPowers.h)
 { "CC3FlyOffAfterUnloadUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath a called transport leaving (CC3TransportPowers.h)
+{ "CC3TunnelContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a subway station (CC3TunnelContain.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },

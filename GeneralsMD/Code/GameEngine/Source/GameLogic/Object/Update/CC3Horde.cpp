@@ -22,17 +22,21 @@
 
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
+#include "Common/TunnelTracker.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
+#include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -96,6 +100,16 @@ UnsignedInt countWithoutMembers(const ContainedItemsList &list)
 	return count;
 }
 
+/// (1.3.16b) whether it is inside a container: in it, or (a subway station) anywhere in the network it is one of (one
+/// list for all of a player's stations: in at one, out at another; the one it got in at is the one it is in)
+Bool insideOf(const Object *container, const Object *obj)
+{
+	if (obj->getContainedBy() == container)
+		return TRUE;
+	const ContainModuleInterface *contain = container->getContain();
+	return contain != nullptr && CC3TunnelContain::of(container) != nullptr && contain->isContained(obj);
+}
+
 /// (1.3.8, 1.3.9) everyone out of a container that takes squads (as OpenContain's, the members left out: they go with
 /// their squads; who first: a squad that goes out at once takes its members out of the list)
 void orderOutWithoutMembers(Object *container, const ContainedItemsList &list, CommandSourceType commandSource, Bool instantly)
@@ -107,7 +121,7 @@ void orderOutWithoutMembers(Object *container, const ContainedItemsList &list, C
 	for (ObjectID id : riders)
 	{
 		Object *rider = TheGameLogic->findObjectByID(id);
-		if (rider == nullptr || rider->getContainedBy() != container || rider->getAI() == nullptr)
+		if (rider == nullptr || !insideOf(container, rider) || rider->getAI() == nullptr)
 			continue;
 		if (instantly)
 			rider->getAI()->aiExitInstantly( container, commandSource );
@@ -445,7 +459,8 @@ Object *CC3HordeContain::getNearestMemberTo(const Coord3D &pos) const
 //-------------------------------------------------------------------------------------------------
 Bool CC3HordeContain::takesSquads(const Object *container)
 {
-	return CC3HordeTransportContain::of(container) != nullptr || CC3HordeGarrisonContain::of(container) != nullptr;
+	return CC3HordeTransportContain::of(container) != nullptr || CC3HordeGarrisonContain::of(container) != nullptr ||
+	       CC3TunnelContain::of(container) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -486,7 +501,7 @@ void CC3HordeContain::membersOut(Object *container)
 	for (const Slot &slot : m_members)
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
-		if (member == nullptr || member->getContainedBy() != container)
+		if (member == nullptr || !insideOf(container, member))
 			continue;
 		if (exit != nullptr && member->getAI() != nullptr && !member->isEffectivelyDead() && !container->isEffectivelyDead())
 		{
@@ -926,6 +941,206 @@ void CC3HordeGarrisonContain::xfer( Xfer *xfer )
 void CC3HordeGarrisonContain::loadPostProcess()
 {
 	GarrisonContain::loadPostProcess();
+}
+
+// ================================================================================================
+// CC3TunnelContain (1.3.16b)
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+CC3TunnelContain::CC3TunnelContain( Thing *thing, const ModuleData *moduleData ) :
+	TunnelContain( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3TunnelContain::~CC3TunnelContain()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3TunnelContain *CC3TunnelContain::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("CC3TunnelContain");
+	return obj ? static_cast<CC3TunnelContain *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3TunnelContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
+{
+	// (who: its filter and who owns it, as OpenContain has them; the engine's tunnels take every unit but aircraft)
+	Player *owner = getObject()->getControllingPlayer();
+	if (obj == nullptr || owner == nullptr || owner->getTunnelSystem() == nullptr || obj->isKindOf(KINDOF_AIRCRAFT))
+		return FALSE;
+	if (!OpenContain::isValidContainerFor( obj, FALSE ))
+		return FALSE;
+	// (how many: its own ContainMax, the squads' members not counted: they get in with their squads)
+	if (checkCapacity && !CC3HordeTransportContain::isSquadMember(obj) && (Int)getContainCount() >= getContainMax())
+		return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt CC3TunnelContain::getContainCount() const
+{
+	const ContainedItemsList *list = getContainedItemsList();
+	return list ? countWithoutMembers(*list) : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int CC3TunnelContain::getContainMax() const
+{
+	return getCC3TunnelContainModuleData()->m_containMax;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::onContaining( Object *obj, Bool wasSelected )
+{
+	TunnelContain::onContaining( obj, wasSelected );
+	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+		horde->membersIn(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::onRemoving( Object *obj )
+{
+	// (a squad out of this station: its members, in the network wherever they got in, out of this one after it)
+	TunnelContain::onRemoving( obj );
+	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
+		horde->membersOut(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly )
+{
+	const ContainedItemsList *list = getContainedItemsList();
+	if (list != nullptr)
+		orderOutWithoutMembers(getObject(), *list, commandSource, instantly);
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::walkOut( Object *obj )
+{
+	const Object *me = getObject();
+	const Coord3D &offset = getCC3TunnelContainModuleData()->m_exitOffset;
+	const Real c = Cos(me->getOrientation()), s = Sin(me->getOrientation());
+	Coord3D out = *me->getPosition();
+	out.x += offset.x * c - offset.y * s;
+	out.y += offset.x * s + offset.y * c;
+	out.z = TheTerrainLogic->getGroundHeight(out.x, out.y);
+	AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+	{
+		obj->setPosition(&out);
+		return;
+	}
+	// (from its middle through the building, as TunnelContain::scatterToNearbyPosition: one after another, each to a
+	// place of its own there)
+	ai->ignoreObstacle(me);
+	ai->setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND);
+	TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getLocomotorSet(), &out);
+	ai->aiMoveToPosition(&out, CMD_FROM_AI);
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
+{
+	(void)exitDoor;
+	// (in the world at its middle: TunnelContain::onRemoving)
+	removeFromContain( exitObj );
+	TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
+	walkOut( exitObj );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::ejectAll( Player *owner )
+{
+	TunnelTracker *tracker = owner ? owner->getTunnelSystem() : nullptr;
+	if (tracker == nullptr)
+		return;
+	// (the network's list emptied first, as TunnelContain::removeAllContained: a squad going out then takes nothing out
+	// of it under this loop; its members come out after it, each in its turn)
+	ContainedItemsList list;
+	tracker->swapContainedItemsList(list);
+	for (ContainedItemsList::iterator it = list.begin(); it != list.end(); )
+	{
+		Object *rider = *it++;
+		removeFromContain( rider, FALSE );
+		walkOut( rider );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::onDie( const DamageInfo *damageInfo )
+{
+	// (the last station of the network destroyed: those inside come out of it alive, EjectPassengersOnDeath; the engine's
+	// tunnels cave in on them. Not the last one: they are still in the network)
+	if (m_isCurrentlyRegistered && getDamagePercentageToUnits() < 1.0f &&
+	    getCC3TunnelContainModuleData()->m_dieMuxData.isDieApplicable(getObject(), damageInfo))
+	{
+		Player *owner = getObject()->getControllingPlayer();
+		TunnelTracker *tracker = owner ? owner->getTunnelSystem() : nullptr;
+		if (tracker != nullptr && tracker->friend_getTunnelCount() == 1)
+			ejectAll(owner);
+	}
+	TunnelContain::onDie( damageInfo );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::onCapture( Player *oldOwner, Player *newOwner )
+{
+	// (taken, the subway hub taken with its stations: the last station of the old owner's network lets those inside out
+	// of it, alive; the engine's would cave in on them)
+	if (m_isCurrentlyRegistered && oldOwner != nullptr && oldOwner != newOwner)
+	{
+		TunnelTracker *tracker = oldOwner->getTunnelSystem();
+		if (tracker != nullptr && tracker->friend_getTunnelCount() == 1 && tracker->getContainCount() > 0)
+			ejectAll(oldOwner);
+	}
+	const Bool wasRegistered = m_isCurrentlyRegistered;
+	TunnelContain::onCapture( oldOwner, newOwner );
+	// (the map's stations are neutral, and the neutral player has no network (Player::init): one joins its owner's when
+	// it is taken (TunnelContain moves only one that was in a network); one given to the neutral player is in none)
+	TunnelTracker *tracker = newOwner ? newOwner->getTunnelSystem() : nullptr;
+	if (!wasRegistered && tracker != nullptr)
+	{
+		tracker->onTunnelCreated( getObject() );
+		m_isCurrentlyRegistered = TRUE;
+	}
+	else if (wasRegistered && tracker == nullptr)
+		m_isCurrentlyRegistered = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime CC3TunnelContain::update()
+{
+	// (OpenContain's: not TunnelContain's healing of those inside, nor its nemesis for a tunnel's own guns)
+	return OpenContain::update();
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::crc( Xfer *xfer )
+{
+	TunnelContain::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (nothing of its own: TunnelContain's) */
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	TunnelContain::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TunnelContain::loadPostProcess()
+{
+	TunnelContain::loadPostProcess();
 }
 
 // ================================================================================================

@@ -1,0 +1,82 @@
+# Command & Conquer 3 (multi-game 1.3.16b): the subway. Headless (~/tools/scencrc.sh cc3subway on the device). A GDI
+# engineer takes the neutral subway hub: the three stations go with it. Three rifle squads get in at the first (all of a
+# player's stations one network; its members not counted: three squads fill it), a fourth cannot, nor an APC; everyone
+# comes out at the second, the members with their squads. A squad gets in at the third: the third and the first
+# destroyed, it is still in the network; the last one destroyed, it comes out of it alive with its members (no cave-in).
+# Two new stations of mine, a squad in; a Nod saboteur takes the hub, the stations with it: the squad comes out alive.
+# A last station of mine, a squad in it when the game ends (it has to end).
+0: anchor at 1200 1000
+0: reveal
+0: money 1000
+0: money 1000 enemy
+0: spawn hub neutral SubwayHub at 1400 1300 facing 0
+0: spawn n1 neutral SubwayNode at 800 850 facing 0
+0: spawn n2 neutral SubwayNode at 1650 850 facing 0
+0: spawn n3 neutral SubwayNode at 1500 600 facing 0
+0: spawn e1 me GDIEngineer at 1280 1300 facing 0
+0: spawn r1 me GDIRifleSoldierSquad at 900 1000 facing 0
+0: spawn r2 me GDIRifleSoldierSquad at 1000 1000 facing 0
+0: spawn r3 me GDIRifleSoldierSquad at 900 1100 facing 0
+0: spawn r4 me GDIRifleSoldierSquad at 1000 1100 facing 0
+0: spawn t me GDIAPC at 1100 850 facing 0
+5: member a1 r1 1
+5: member a2 r2 1
+5: expect r1 cannotenter n1
+10: e1 enter hub
+every 60: report n1 n2 n3 r1 r2 r3
+200: expect hub owner me
+200: expect n1 owner me
+200: expect n2 owner me
+200: expect n3 owner me
+200: expect t cannotenter n1
+200: expect r1 canenter n1
+210: r1 enter n1
+210: r2 enter n1
+210: r3 enter n1
+450: expect r1 inside n1
+450: expect a1 inside n1
+450: expect r2 inside n1
+450: expect r3 inside n1
+450: expect n1 passengers = 3
+450: expect n2 passengers = 3
+450: expect r4 cannotenter n1
+460: n2 evacuate
+700: expect r1 outside
+700: expect a1 outside
+700: expect r2 outside
+700: expect r3 outside
+700: expect n2 passengers = 0
+700: expect r1 distance at 1650 850 < 250
+900: expect r1 members = 6
+900: expect r1 formed 20
+900: expect r2 formed 20
+910: r1 enter n3
+1250: expect r1 inside n3
+1250: expect a1 inside n3
+1260: n3 kill
+1300: expect r1 inside
+1300: expect a1 inside
+1310: n1 kill
+1350: expect r1 inside
+1360: n2 kill
+1420: expect r1 outside
+1420: expect a1 outside
+1420: expect r1 members = 6
+1420: expect r1 distance at 1650 850 < 250
+1430: spawn n4 me SubwayNode at 1850 1100 facing 0
+1430: spawn n5 me SubwayNode at 1100 1300 facing 0
+1440: r2 enter n4
+1700: expect r2 inside n4
+1700: expect a2 inside n4
+1710: spawn x enemy NODSaboteur at 1500 1450 facing 0
+1715: x enter hub
+1950: expect hub owner enemy
+1950: expect n4 owner enemy
+1950: expect n5 owner enemy
+1950: expect r2 outside
+1950: expect a2 outside
+1950: expect r2 members = 6
+1960: spawn n6 me SubwayNode at 1950 700 facing 0
+1970: r3 enter n6
+2250: expect r3 inside n6
+2260: quit
