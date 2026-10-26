@@ -412,6 +412,19 @@ private:
 		const Asset *a = ref(o, field, "EvaEvent");
 		return a ? std::string(a->instanceName()) : std::string();
 	}
+	/// (multi-game 1.3.10) Command & Conquer 3's ChainedButton (a SpecialAbilityUpdate's): the line naming the special power
+	/// of the button it chains to (RA3SpecialAbilityUpdate ChainedPower), "" when none
+	std::string chainedPower(const TokenObject &m)
+	{
+		// (Command & Conquer 4's few: with its rules, 3.2)
+		if (!structuredGame(currentGame()))
+			return std::string();
+		const Asset *cmd = ref(m, "ChainedButton", "LogicCommand");
+		if (!cmd || !cmd->data)
+			return std::string();
+		const uint32_t sp = refId(TokenObject::root(*cmd), "SpecialPower", "SpecialPowerTemplate");
+		return sp ? "    ChainedPower = " + specialPower(sp) + "\n" : std::string();
+	}
 	/// the instance id (name hash) a reference field names, strong (an index into the asset's references) or weak (the
 	/// hash), loaded or not; 0 when not set
 	uint32_t refId(const TokenObject &o, const char *field, const char *type)
@@ -3263,6 +3276,7 @@ std::string Importer::object(const Asset &go)
 	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0, monitors = 0;
+	int dispatchPowers = 0;
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -4925,6 +4939,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    ExitClearStatus = " + off + "\n";
 				if (const Asset *snd = m.getRef("TriggerSound"))
 					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
+				behaviors += chainedPower(m);
 				behaviors += "  End\n";
 			}
 		}
@@ -5048,6 +5063,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    UnpackConditions =" + conditions + "\n";
 				if (const Asset *snd = m.getRef("TriggerSound"))
 					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
+				behaviors += chainedPower(m);
 				behaviors += "  End\n";
 			}
 		}
@@ -5155,6 +5171,34 @@ std::string Importer::object(const Asset &go)
 			const TokenObject f = m.object("ObjectFilter");
 			behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("NONE")) + "\n";
 			behaviors += "  End\n";
+		}
+		else if ((m.isType("SpecialPowerDispatchSpecialPower") || m.isType("HordeDispatchSpecialPower")) && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.10) Command & Conquer 3, Kane's Wrath: a power that uses others: on the object itself, each
+			// of its SpecialPower list at the same target (CC3DispatchSpecialPower); on each member of the squad, its power
+			// of the same name, a place each member's own place there (CC3HordeDispatchSpecialPower: the Zone Troopers'
+			// jump jets)
+			const bool horde = m.isType("HordeDispatchSpecialPower");
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			std::string powers;
+			if (!horde)
+				for (const TokenObject &e : m.list("SpecialPower"))
+					if (const uint32_t p = refId(e, "SpecialPowerTemplate", "SpecialPowerTemplate"))
+						powers += "    Power = " + specialPower(p) + "\n";
+			if (!spId || (!horde && powers.empty()))
+				res.skipped.push_back(std::string("Behaviors/") + (horde ? "HordeDispatchSpecialPower" : "SpecialPowerDispatchSpecialPower") +
+				                      " (no template or power)");
+			else
+			{
+				behaviors += std::string("  Behavior = ") + (horde ? "CC3HordeDispatchSpecialPower" : "CC3DispatchSpecialPower") +
+				             " ModuleTag_CC3Dispatch" + std::to_string(++dispatchPowers) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += std::string("    UpdateModuleStartsAttack = ") + (m.getBool("UpdateModuleStartsAttack", false) ? "Yes" : "No") + "\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				behaviors += powers;
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("OCLSpecialPower"))
 		{

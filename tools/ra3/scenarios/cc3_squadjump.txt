@@ -1,0 +1,38 @@
+# Command & Conquer 3 (multi-game 1.3.10): a squad's power its members use (the Zone Troopers' jump jets). Headless
+# (~/tools/scencrc.sh cc3squadjump on the device). A GDI Zone Trooper squad is told to jump (SpecialPowerGetToJumpJetRange)
+# to a place 700 away: it walks till it is within 420 (StartAbilityRange), then jumps (ChainedButton:
+# SpecialPowerJumpJetDispatch): the squad itself and each of its 4 members (HordeDispatchSpecialPower), each to its place
+# in the formation there; in the air they are held (the squad sends them nowhere), and they come down in formation. The
+# power reloads (10 s): told again meanwhile, it does nothing; once ready, a jump within range goes at once.
+0: anchor at 1200 1000
+0: reveal
+0: spawn z me GDIZoneTrooperSquad at 900 1000 facing 0
+5: member z1 z 1
+5: member z4 z 4
+10: z ability CC3_SpecialPowerGetToJumpJetRange at 1600 1000
+every 60: report z z1 z4
+100: expect z moving
+100: expect z1 height < 5
+100: expect z ready CC3_SpecialPowerGetToJumpJetRange
+220: expect z height > 20
+220: expect z1 height > 20
+220: expect z4 height > 20
+220: expect z1 disabled HELD
+220: expect z notready CC3_SpecialPowerGetToJumpJetRange
+220: expect z1 notready CC3_SpecialPowerTriggerJumpJets
+300: expect z distance at 1600 1000 < 5
+300: expect z1 distance at 1590 980 < 5
+300: expect z4 distance at 1590 1020 < 5
+300: expect z1 enabled
+300: expect z members = 4
+300: expect z formed
+310: z ability CC3_SpecialPowerGetToJumpJetRange at 1300 1000
+400: expect z distance at 1600 1000 < 5
+500: expect z ready CC3_SpecialPowerGetToJumpJetRange
+500: expect z1 ready CC3_SpecialPowerTriggerJumpJets
+510: z ability CC3_SpecialPowerGetToJumpJetRange at 1800 1150
+570: expect z1 height > 20
+620: expect z distance at 1800 1150 < 5
+620: expect z members = 4
+620: expect z formed
+630: quit

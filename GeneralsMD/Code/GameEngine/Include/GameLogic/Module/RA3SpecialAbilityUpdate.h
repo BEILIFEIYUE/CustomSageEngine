@@ -53,6 +53,10 @@
 // which unpacks under construction (RA3StructureUnpackUpdate); CHECK_BUILD_ASSISTANT: only on free ground it may build
 // on (else nothing happens); a construction yard packs into its MCV (held while it "unpacks":
 // DISABLE_NEW_OBJECT_DURING_UNPACK); COPY_UPGRADES: its object upgrades go with it.
+// (OpenCNC, multi-game 1.3.10: Command & Conquer 3's ChainedButton) ChainedPower: once it has triggered, the object uses
+// that power of its own at the same target (the unit, the place, or none): the Zone Troopers walk within jump range
+// (SpecialPowerGetToJumpJetRange), then jump (SpecialPowerJumpJetDispatch).
+//     ChainedPower = CC3_SpecialPowerJumpJetDispatch
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -89,6 +93,7 @@ public:
 	UnsignedInt m_assemblyTime = 0;		///< frames it is under construction
 	AsciiString m_assemblyCondition;	///< its model condition meanwhile
 	Bool m_busyDuringAssembly = FALSE;	///< held meanwhile
+	const SpecialPowerTemplate *m_chainedPower = nullptr;	///< (multi-game 1.3.10) used next, at the same target
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;

@@ -471,6 +471,7 @@
 - 场景 `cc3_squadtank.txt`（多游戏接入 1.3.7，无窗口）：保持火力的突袭者四驱车被命令攻击民兵小队的一个成员，打死后接着打离自己最近的下一个，直到小队没了。`~/tools/scencrc.sh cc3squadtank`，基线 `crc_base_cc3squadtank.txt`。
 - 场景 `cc3_squadapc.txt`（多游戏接入 1.3.8，无窗口）：步枪小队上下 GDI 装甲运兵车（成员跟着上下，车上按小队算 1 位，第二个小队进不去），下车后站好队形；车里的成员向外开火打掉民兵小队；车被打掉时小队跟着没了。`~/tools/scencrc.sh cc3squadapc`，基线 `crc_base_cc3squadapc.txt`。
 - 场景 `cc3_squadgarrison.txt`（多游戏接入 1.3.9，无窗口）：三个步枪小队进驻中立的公寓楼（成员跟着进，按小队算容量，第四个进不去），从开火点打掉靠近的民兵小队；全部撤出后变回中立、小队站好队形；建筑被毁时小队活着出来。`~/tools/scencrc.sh cc3squadgarrison`，基线 `crc_base_cc3squadgarrison.txt`；加 `GGC_RA3_BONES=1` 写出找到的开火点。
+- 场景 `cc3_squadjump.txt`（多游戏接入 1.3.10，无窗口）：重装机兵小队用跳跃背包：走到 420 以内后小队和 4 个成员一起起跳，各落到队形里的位置；冷却时再下命令什么也不做，冷却完在距离内马上跳。`~/tools/scencrc.sh cc3squadjump`，基线 `crc_base_cc3squadjump.txt`；加 `GGC_RA3_ABILITY=1` 写出每个技能的经过。
 - `dbgcrash.py <报告文件> <程序> [参数...]`（多游戏接入 1.3.5）：在一个最小的调试器下运行程序，第一次访问违例（和任何没人处理的异常）时把那个线程的栈写进报告文件（Windows SDK 的 x64 `dbghelp.dll`，程序旁边的 .pdb）。游戏自己的崩溃报告没写下来的时候用。
 - `stacks.py <Windows 进程号> [次数] [间隔秒]`（多游戏接入 1.3.4 之前）：卡住的进程每个线程的栈和 CPU 时间（Windows 上运行，用 Windows SDK 的 x64 `dbghelp.dll` 和 exe 旁边的 .pdb；没有公开符号的函数显示成它前面那个公开符号的名字）。游戏在后台运行时取它的进程号（MSYS 的 `/proc/<pid>/winpid`），`python stacks.py <进程号> 3 3`。
 - （多游戏接入 1.3.4 之前）没给 `-ra3lang` 时，只有红警 3、起义时刻按注册表里游戏自己的语言读数据（R10.7）；CC3、凯恩之怒、CC4 照旧读最新版本的数据和它的语言（CC3 是 chinese_s 1.9，凯恩之怒 english 1.2）。

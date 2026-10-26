@@ -359,6 +359,8 @@
 { "CC3HordeMemberUpdate", 256, 64 }, // Command & Conquer 3, Kane's Wrath a squad's member (CC3Horde.h)
 { "CC3HordeTransportContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a transport that takes squads (CC3HordeTransportContain.h)
 { "CC3HordeGarrisonContain", 64, 32 }, // Command & Conquer 3, Kane's Wrath a building squads garrison (CC3HordeGarrisonContain.h)
+{ "CC3DispatchSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a power that uses others (CC3DispatchSpecialPower.h)
+{ "CC3HordeDispatchSpecialPower", 128, 64 }, // Command & Conquer 3, Kane's Wrath a squad's power its members use (CC3DispatchSpecialPower.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },

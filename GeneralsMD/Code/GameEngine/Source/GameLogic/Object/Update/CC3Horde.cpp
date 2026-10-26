@@ -29,6 +29,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/CC3DispatchSpecialPower.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
@@ -311,7 +312,8 @@ Bool CC3HordeContain::formUp()
 			{
 				Object *member = TheGameLogic->findObjectByID(slot.id);
 				AIUpdateInterface *mai = member ? member->getAI() : nullptr;
-				if (mai == nullptr || member->isEffectivelyDead())
+				// ((1.3.10) one held: in the air with its jump jets)
+				if (mai == nullptr || member->isEffectivelyDead() || member->isDisabledByType(DISABLED_HELD))
 					continue;
 				const Object *mine = mai->getCurrentVictim();
 				const Bool fighting = mine != nullptr && !mine->isEffectivelyDead();
@@ -355,7 +357,7 @@ Bool CC3HordeContain::formUp()
 		{
 			Object *member = TheGameLogic->findObjectByID(slot.id);
 			AIUpdateInterface *mai = member ? member->getAI() : nullptr;
-			if (mai == nullptr || member->isEffectivelyDead())
+			if (mai == nullptr || member->isEffectivelyDead() || member->isDisabledByType(DISABLED_HELD))
 				continue;
 			const Coord3D place = placeAt(*goal, slot.place, heading);
 			mai->aiMoveToPosition(&place, CMD_FROM_AI);
@@ -369,7 +371,7 @@ Bool CC3HordeContain::formUp()
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
 		AIUpdateInterface *mai = member ? member->getAI() : nullptr;
-		if (mai == nullptr || member->isEffectivelyDead() || !mai->isIdle())
+		if (mai == nullptr || member->isEffectivelyDead() || !mai->isIdle() || member->isDisabledByType(DISABLED_HELD))
 			continue;
 		const Coord3D place = placeAt(*squad->getPosition(), slot.place, heading);
 		if (distance2D(*member->getPosition(), place) > PLACE_TOLERANCE)
@@ -491,6 +493,39 @@ void CC3HordeContain::membersOut(Object *container)
 	m_goalSent = FALSE;
 	m_outUntil = sent ? TheGameLogic->getFrame() + LOGICFRAMES_PER_SECOND : 0;
 	setWakeFrame(getObject(), UPDATE_SLEEP(sent ? LOGICFRAMES_PER_SECOND : 1));
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::membersUsePower(const SpecialPowerTemplate *power, Object *target, const Coord3D *place, Real angle,
+                                      UnsignedInt commandOptions)
+{
+	const Object *squad = getObject();
+	Real heading = squad->getOrientation();
+	if (place != nullptr)
+	{
+		const Real dx = place->x - squad->getPosition()->x, dy = place->y - squad->getPosition()->y;
+		if (dx * dx + dy * dy > 1.0f)
+			heading = atan2f(dy, dx);
+	}
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead() || member->getContainedBy() != nullptr)
+			continue;
+		SpecialPowerModuleInterface *spm = member->getSpecialPowerModule(power);
+		if (spm == nullptr)
+			continue;
+		if (target != nullptr)
+			spm->doSpecialPowerAtObject(target, commandOptions);
+		else if (place != nullptr)
+		{
+			const Coord3D at = placeAt(*place, slot.place, heading);
+			spm->doSpecialPowerAtLocation(&at, angle, commandOptions);
+		}
+		else
+			spm->doSpecialPower(commandOptions);
+	}
+	m_goalSent = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -882,4 +917,172 @@ void CC3HordeGarrisonContain::xfer( Xfer *xfer )
 void CC3HordeGarrisonContain::loadPostProcess()
 {
 	GarrisonContain::loadPostProcess();
+}
+
+// ================================================================================================
+// CC3DispatchSpecialPower, CC3HordeDispatchSpecialPower (1.3.10)
+// ================================================================================================
+
+//-------------------------------------------------------------------------------------------------
+void CC3DispatchSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	SpecialPowerModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Power", CC3DispatchSpecialPowerModuleData::parsePower, nullptr, offsetof(CC3DispatchSpecialPowerModuleData, m_powers) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** "<SpecialPowerTemplate>" (one per line, in order) */
+void CC3DispatchSpecialPowerModuleData::parsePower(INI *ini, void *instance, void *store, const void *userData)
+{
+	const SpecialPowerTemplate *sp = nullptr;
+	INI::parseSpecialPowerTemplate(ini, instance, &sp, userData);
+	if (sp != nullptr)
+		static_cast<std::vector<const SpecialPowerTemplate *> *>(store)->push_back(sp);
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3DispatchSpecialPower::CC3DispatchSpecialPower( Thing *thing, const ModuleData *moduleData ) :
+	SpecialPowerModule( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3DispatchSpecialPower::~CC3DispatchSpecialPower()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3DispatchSpecialPower::doSpecialPower( UnsignedInt commandOptions )
+{
+	// (only when it goes off itself: SpecialPowerModule)
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+		return;
+	SpecialPowerModule::doSpecialPower( commandOptions );
+	for (const SpecialPowerTemplate *sp : getCC3DispatchSpecialPowerModuleData()->m_powers)
+		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(sp))
+			if (spm != this)
+				spm->doSpecialPower( commandOptions );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3DispatchSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
+{
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+		return;
+	SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
+	for (const SpecialPowerTemplate *sp : getCC3DispatchSpecialPowerModuleData()->m_powers)
+		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(sp))
+			if (spm != this)
+				spm->doSpecialPowerAtObject( obj, commandOptions );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3DispatchSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
+{
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+		return;
+	// (a copy: what it is given may be another power's)
+	const Coord3D at = *loc;
+	SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );
+	for (const SpecialPowerTemplate *sp : getCC3DispatchSpecialPowerModuleData()->m_powers)
+		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(sp))
+			if (spm != this)
+				spm->doSpecialPowerAtLocation( &at, angle, commandOptions );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3DispatchSpecialPower::crc( Xfer *xfer )
+{
+	SpecialPowerModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (nothing of its own: SpecialPowerModule's) */
+//-------------------------------------------------------------------------------------------------
+void CC3DispatchSpecialPower::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SpecialPowerModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3DispatchSpecialPower::loadPostProcess()
+{
+	SpecialPowerModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeDispatchSpecialPower::CC3HordeDispatchSpecialPower( Thing *thing, const ModuleData *moduleData ) :
+	SpecialPowerModule( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+CC3HordeDispatchSpecialPower::~CC3HordeDispatchSpecialPower()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPower::doSpecialPower( UnsignedInt commandOptions )
+{
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+		return;
+	SpecialPowerModule::doSpecialPower( commandOptions );
+	if (CC3HordeContain *horde = CC3HordeContain::of(getObject()))
+		horde->membersUsePower(getSpecialPowerTemplate(), nullptr, nullptr, INVALID_ANGLE, commandOptions);
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
+{
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+		return;
+	SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
+	if (CC3HordeContain *horde = CC3HordeContain::of(getObject()))
+		horde->membersUsePower(getSpecialPowerTemplate(), obj, nullptr, INVALID_ANGLE, commandOptions);
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
+{
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+		return;
+	const Coord3D at = *loc;
+	SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );
+	if (CC3HordeContain *horde = CC3HordeContain::of(getObject()))
+		horde->membersUsePower(getSpecialPowerTemplate(), nullptr, &at, angle, commandOptions);
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPower::crc( Xfer *xfer )
+{
+	SpecialPowerModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (nothing of its own: SpecialPowerModule's) */
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPower::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SpecialPowerModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeDispatchSpecialPower::loadPostProcess()
+{
+	SpecialPowerModule::loadPostProcess();
 }

@@ -93,6 +93,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "AssemblyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyTime) },
 		{ "AssemblyCondition", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyCondition) },
 		{ "BusyDuringAssembly", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringAssembly) },
+		{ "ChainedPower", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_chainedPower) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -447,6 +448,17 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			ev.setObjectID(obj->getID());
 			TheAudio->addAudioEvent(&ev);
 		}
+		// (multi-game 1.3.10) the power it chains to (ChainedButton), at the same target
+		if (d->m_chainedPower)
+			if (SpecialPowerModuleInterface *next = obj->getSpecialPowerModule(d->m_chainedPower))
+			{
+				if (target)
+					next->doSpecialPowerAtObject(target, 0);
+				else if (m_atPos)
+					next->doSpecialPowerAtLocation(&aim, INVALID_ANGLE, 0);
+				else
+					next->doSpecialPower(0);
+			}
 		// (R6.4 (3)) the building it puts up: there under construction, it busy till it is finished
 		if (!d->m_assemble.empty())
 		{

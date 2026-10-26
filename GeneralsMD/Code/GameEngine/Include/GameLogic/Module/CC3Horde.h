@@ -63,6 +63,9 @@
 //
 // (1.3.8) Transports (CC3HordeTransportContain.h): a squad may be told to get into one; its members get in with it and out
 // with it, and inside it they keep no formation. (1.3.9) Garrisons (CC3HordeGarrisonContain.h): the same.
+//
+// (1.3.10) Powers (CC3DispatchSpecialPower.h): a squad's power can be used by each of its members (each at its own place
+// at the target: the Zone Troopers' jump jets); a member held (in the air, inside something) is not sent to its place.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -73,6 +76,7 @@
 #include <vector>
 
 class Drawable;
+class SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class CC3HordeContainModuleData : public UpdateModuleData
@@ -134,6 +138,9 @@ public:
 	/// container is, then back to its place)
 	void membersIn(Object *container);
 	void membersOut(Object *container);
+	/// (1.3.10) each member uses its own power of that name: at a place, each at its place there (turned the way the squad
+	/// goes to it); at a unit, or none, as given
+	void membersUsePower(const SpecialPowerTemplate *power, Object *target, const Coord3D *place, Real angle, UnsignedInt commandOptions);
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
