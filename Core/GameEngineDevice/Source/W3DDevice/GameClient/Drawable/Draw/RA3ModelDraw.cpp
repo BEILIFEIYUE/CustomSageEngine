@@ -31,6 +31,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/ModelState.h"
 #include "Common/SageAssetStream.h"
+#include "Common/SageGame.h"
 #include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
@@ -51,6 +52,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Weapon.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -428,7 +430,10 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.launchBones = def.launchBones;
 				if (m.fireFXBones.empty())
 					m.fireFXBones = def.fireFXBones;
-				if (!tu.valid())
+				// (R10.16, the user's issue 20: the Guardian tank's painter states, USER_1, name no turret: the default's
+				// turned with the logic's turret)
+				static const bool before = getenv("GGC_RA3_WEAPONBONES_OLD") && getenv("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
+				if (!before && (!tu.valid() || m.turret.empty()))
 				{
 					m.turret = def.turret;
 					m.pitch = def.pitch;
@@ -2024,9 +2029,65 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (R10.16) the game's weapon slot (WeaponSetUpdate: its slot ID and the weapon's Ordering) of one of a GameObject's
+/// weapons, by the engine's weapon (RA3_<WeaponTemplate>); false: none of its slots has it. Per object kind and weapon once
+static bool ra3SlotOfWeapon(uint32_t gameObjectId, const WeaponTemplate *wt, Int &slotId, Int &ordering)
+{
+	static std::map<std::pair<uint32_t, const WeaponTemplate *>, std::pair<Int, Int>> known;
+	const auto key = std::make_pair(gameObjectId, wt);
+	auto it = known.find(key);
+	if (it == known.end())
+	{
+		std::pair<Int, Int> found(-1, -1);
+		std::string name = wt ? wt->getName().str() : "";
+		const std::string prefix = Sage::definitionPrefix();
+		if (name.size() > prefix.size() && _strnicmp(name.c_str(), prefix.c_str(), prefix.size()) == 0)
+			name = name.substr(prefix.size());
+		const uint32_t want = Sage::instanceHash(name.c_str());
+		const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+		auto refId = [](const Sage::TokenObject &m, const char *field, const char *type) -> uint32_t
+		{
+			const uint32_t off = m.offset(field);
+			if (!off || !m.asset())
+				return 0;
+			const uint32_t v = m.u32At(off);
+			const Sage::Asset &a = *m.asset();
+			if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == Sage::hash(type))
+				return a.refs[v - 1].instanceId;
+			return v;
+		};
+		if (go && go->data && wt)
+			for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+			{
+				if (!m.isType("WeaponSetUpdate"))
+					continue;
+				for (const char *kind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+					for (const Sage::TokenObject &slot : m.list(kind))
+						for (const Sage::TokenObject &w : slot.list("Weapon"))
+							if (found.first < 0 && refId(w, "Template", "WeaponTemplate") == want)
+								found = std::make_pair((Int)slot.getU32("ID"), (Int)w.getInt("Ordering"));
+			}
+		it = known.emplace(key, found).first;
+	}
+	slotId = it->second.first;
+	ordering = it->second.second;
+	return slotId >= 0;
+}
+
 void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const
 {
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	// (R10.16, the user's issue 20) the weapon in that engine slot now, where the game's weapon set has it: a weapon set
+	// of another status puts another weapon in an engine slot (the Guardian tank's painter, the game's SECONDARY_WEAPON,
+	// is the engine's PRIMARY while it paints: from its FX_Laser bone, not the cannon's muzzle)
+	// GGC_RA3_WEAPONBONES_OLD=1: the bones as before R10.16 (the engine slot's weapon of the default set; a state with
+	// no turret of its own has none), to compare
+	static const bool before = getenv("GGC_RA3_WEAPONBONES_OLD") && getenv("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
+	const Object *obj = getDrawable() && !before ? getDrawable()->getObject() : nullptr;
+	if (obj && TheGlobalData->m_ra3Only && d->m_gameObject.isNotEmpty())
+		if (const Weapon *w = obj->getWeaponInWeaponSlot(wslot))
+			if (ra3SlotOfWeapon(idOf(d->m_gameObject), w->getTemplate(), slotId, ordering))
+				return;
 	if ((Int)wslot >= 0 && (Int)wslot < d->m_weaponSlotCount)
 	{
 		slotId = d->m_weaponSlotId[wslot];

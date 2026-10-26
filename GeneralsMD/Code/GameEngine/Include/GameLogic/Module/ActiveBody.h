@@ -152,6 +152,8 @@ private:
 	BodyDamageType				m_curDamageState;				///< last known damage state
 	UnsignedInt						m_nextDamageFXTime;
 	DamageType						m_lastDamageFXDone;
+	UnsignedInt						m_ra3NextDamageFXFrame;	///< (OpenCNC, Red Alert 3, R10.16) its DamageFX's throttle (not saved: what is seen)
+	Int										m_ra3LastDamageFXType;
 	DamageInfo						m_lastDamageInfo;				///< store the last DamageInfo object that we received
 	UnsignedInt						m_lastDamageTimestamp; 	///< frame of last damage dealt
 	UnsignedInt						m_lastHealingTimestamp; ///< frame of last healing dealt

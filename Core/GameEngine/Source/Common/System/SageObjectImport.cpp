@@ -879,6 +879,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			}
 			e += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			e += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			// (R10.16) the effects the victim's DamageFX has for it (ActiveBody::doDamageFX); Red Alert 3's enumeration's value
+			e += "    DamageFXType = " + std::to_string(n.getInt("DamageFXType")) + "\n";
 			e += filterLine;
 			// (R5.10) the Hammer tank's leech beam: the shooter heals by what it takes away, and hears of what it kills
 			if (n.isType("LeechHealthDamageNugget"))
@@ -3108,7 +3110,11 @@ std::string Importer::object(const Asset &go)
 			}
 			if (!written.insert(names).second)
 				continue;
-			s += "  ArmorSet\n    Conditions = " + (names.empty() ? std::string("None") : names.substr(1)) + "\n    Armor = " + armor(*a) + "\n  End\n";
+			s += "  ArmorSet\n    Conditions = " + (names.empty() ? std::string("None") : names.substr(1)) + "\n    Armor = " + armor(*a) + "\n";
+			// (R10.16) its DamageFX: the effects of the hits it takes (ActiveBody::doDamageFX)
+			if (const uint32_t fx = refId(as, "DamageFX", "DamageFX"))
+				s += "    RA3DamageFX = " + std::to_string(fx) + "\n";
+			s += "  End\n";
 		}
 	}
 

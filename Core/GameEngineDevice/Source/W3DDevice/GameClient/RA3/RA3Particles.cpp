@@ -28,6 +28,7 @@
 #include "Common/SageAssetManager.h"
 #include "GameClient/FXList.h"
 #include "GameClient/View.h"
+#include "GameLogic/GameLogic.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
@@ -40,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -106,6 +108,11 @@ struct Template
 	int geometry = GEOMETRY_SIMPLE_QUAD;
 	std::string effect = "GpuParticle";
 	std::string unknownEffect;      // an effect not converted (for the log)
+	// (R10.16) Particle.Update RenderObject (FXParticleUpdateRenderObject): the geometry particles' (two quads lying along
+	// the velocity: GpuParticlePerpendicularBottom/Center) size in three directions, turning, rotation
+	bool renderObject = false;
+	int rotationType = 1;           // FXParticleSystem_RotationType: 1 ROTATION_OFF, 2 ROTATE_AROUND_VELOCITY ...
+	RandomValue angle3[3], angularRate3[3], angularDamping, startSize3[3], sizeRate3[3], sizeDamping3[3];
 	// Particle.Physics
 	float gravity = 0;
 	RandomValue damping;
@@ -174,6 +181,8 @@ struct State
 	SystemId nextId = 1;
 	double clock = 0;               // seconds of particle time
 	DWORD lastTick = 0;
+	UnsignedInt lastLogicFrame = 0;
+	bool logicFrameKnown = false;
 	bool logged = false;
 	unsigned drawnLogged = 0;
 };
@@ -343,7 +352,24 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 				t->drift[k] = f32(a, p + 20 + 4 * k);
 		}
 	if (const uint32_t u = follow(a, T_UPDATE))
-		if (u32(a, u) == Sage::hash("FXParticleUpdateDefault"))
+		if (u32(a, u) == Sage::hash("FXParticleUpdateRenderObject"))
+		{
+			// its type, Rotation, then AngleX, AngularRateX, AngleY, AngularRateY, AngleZ, AngularRateZ, AngularDamping,
+			// StartSize, SizeRate, SizeDamping (RandCoord3Ds: x, y, z), all by value
+			t->renderObject = true;
+			t->rotationType = (int)u32(a, u + 4);
+			for (int k = 0; k < 3; ++k)
+			{
+				t->angle3[k] = randomAt(a, u + 8 + 24 * k);
+				t->angularRate3[k] = randomAt(a, u + 20 + 24 * k);
+			}
+			t->angularDamping = randomAt(a, u + 80);
+			RandomValue *const sizes[3] = {t->startSize3, t->sizeRate3, t->sizeDamping3};
+			for (int v = 0; v < 3; ++v)
+				for (int k = 0; k < 3; ++k)
+					sizes[v][k] = randomAt(a, u + 92 + 36 * v + 12 * k);
+		}
+		else if (u32(a, u) == Sage::hash("FXParticleUpdateDefault"))
 		{
 			t->sizeRate = randomAt(a, u + 8);
 			t->sizeDamping = randomAt(a, u + 20);
@@ -543,6 +569,10 @@ void emit(System &s, float createdFrame)
 		p.velocity[k] = wv[k];
 	}
 	p.life = std::max(1.0f, s.sample(t.lifetime));
+	// (R10.16) GGC_RA3_PARTICLE_LIFE=<factor>: every particle lives that many times longer (to look at short ones)
+	static const float lifeFactor = getenv("GGC_RA3_PARTICLE_LIFE") ? (float)atof(getenv("GGC_RA3_PARTICLE_LIFE")) : 1.0f;
+	if (lifeFactor > 0)
+		p.life *= lifeFactor;
 	p.created = createdFrame;
 	p.seed = s.rand01() * 16.0f;
 	s.particles.push_back(p);
@@ -680,6 +710,38 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 		t.angleZ.low, t.rateZ.low, t.dampingZ.low, 0,
 		t.angleZ.high - t.angleZ.low, t.rateZ.high - t.rateZ.low, t.dampingZ.high - t.dampingZ.low, 0};
 	fx.set("Particle.Update", update, 24);
+	// (R10.16) the geometry particles' (a register each: minimums, spreads)
+	const bool geometryParticles = t.effect.find("Perpendicular") != std::string::npos;
+	if (geometryParticles)
+	{
+		float g[12 * 4] = {};
+		const RandomValue *const rows[5] = {t.startSize3, t.sizeRate3, t.sizeDamping3, t.angle3, t.angularRate3};
+		for (int r = 0; r < 5; ++r)
+			for (int k = 0; k < 3; ++k)
+			{
+				g[(r * 2) * 4 + k] = rows[r][k].low;
+				g[(r * 2 + 1) * 4 + k] = rows[r][k].high - rows[r][k].low;
+			}
+		g[10 * 4 + 0] = t.angularDamping.low;
+		g[10 * 4 + 1] = t.angularDamping.high - t.angularDamping.low;
+		g[11 * 4 + 0] = (float)t.rotationType;
+		fx.set("Particle.GeometryUpdate", g, 48);
+		static std::set<const Template *> shown;
+		if (getenv("GGC_RA3_PARTICLES") && shown.insert(&t).second)
+		{
+			std::string v;
+			char b[32];
+			for (int k = 0; k < 48; ++k)
+			{
+				snprintf(b, sizeof(b), "%s%.3g", k % 4 ? " " : " |", g[k]);
+				v += b;
+			}
+			fprintf(stderr, "[ra3particles] %s: geometry update%s; colour keys %.3f %.3f %.3f %.3f, scale %.2f..%.2f\n", t.name.c_str(),
+			        v.c_str(), t.timeKeys[0], t.timeKeys[1], t.timeKeys[2], t.timeKeys[3], t.colorScale.low, t.colorScale.high);
+			fflush(stderr);
+		}
+		fx.define("GeometryUpdate.RotationType", (float)t.rotationType);
+	}
 	fx.set("Particle.Draw.MiscValues", t.misc, 4);
 	fx.setMatrix("World", RA3Render::Mat::identity(), 3);     // (GPUParticleLit turns its normals by it)
 	fx.setMatrix("WorldView", viewMat, 4);
@@ -696,10 +758,11 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	static std::vector<uint32_t> indices;
 	vertices.clear();
 	indices.clear();
-	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD;
-	const unsigned corners = centred ? 5 : 4;
+	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD && !geometryParticles;
+	// (R10.16) a geometry particle: its two quads (corners 0-3, 4-7)
+	const unsigned corners = geometryParticles ? 8 : centred ? 5 : 4;
 	vertices.reserve(total * corners);
-	indices.reserve(total * (centred ? 12 : 6));
+	indices.reserve(total * (centred || geometryParticles ? 12 : 6));
 	for (size_t i = 0; i < count; ++i)
 	for (const Particle &p : systems[i]->particles)
 	{
@@ -715,7 +778,13 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 			v.index = (float)c;
 			vertices.push_back(v);
 		}
-		if (centred)
+		if (geometryParticles)
+		{
+			static const uint32_t QUADS[12] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+			for (uint32_t k : QUADS)
+				indices.push_back(first + k);
+		}
+		else if (centred)
 		{
 			static const uint32_t FAN[12] = {0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4};
 			for (uint32_t k : FAN)
@@ -751,6 +820,13 @@ const Template *findTemplate(uint32_t instanceId)
 	if (a)
 	{
 		t = readTemplate(*a);
+		if (t->renderObject)
+			fprintf(stderr, "[ra3particles] %s: render object, rotation %d, start size %.1f..%.1f %.1f..%.1f %.1f..%.1f, rate x %.1f..%.1f, "
+			        "gravity %.3f, drift %.2f %.2f %.2f, velocity %d %.3f..%.3f, damping %.3f..%.3f\n",
+			        t->name.c_str(), t->rotationType, t->startSize3[0].low, t->startSize3[0].high, t->startSize3[1].low,
+			        t->startSize3[1].high, t->startSize3[2].low, t->startSize3[2].high, t->sizeRate3[0].low, t->sizeRate3[0].high,
+			        t->gravity, t->drift[0], t->drift[1], t->drift[2], t->velocity, t->velocityValues[0].low,
+			        t->velocityValues[0].high, t->damping.low, t->damping.high);
 		fprintf(stderr, "[ra3particles] %s: %s, effect %s, %s, lifetime %.0f..%.0f, size %.1f..%.1f, burst %.0f every %.0f%s\n",
 		        t->name.c_str(), t->drawn ? "drawn" : "not drawn", t->effect.empty() ? t->unknownEffect.c_str() : t->effect.c_str(),
 		        t->texture ? t->texture->instanceName() : "no texture", t->lifetime.low, t->lifetime.high, t->size.low,
@@ -786,6 +862,14 @@ SystemId create(const Template *t, const RA3Render::Xform &where, float delayFra
 	s->start = s->nextBurst = std::max(0.0f, s->sample(t->initialDelay)) + std::max(0.0f, delayFrames);
 	s->lifeLimit = lifeFrames;
 	const SystemId id = s->id;
+	// (R10.16) GGC_RA3_PARTICLES=2: every system made, where
+	static const bool logMade = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '2';
+	if (logMade)
+	{
+		fprintf(stderr, "[ra3particles] t=%.1f made %s #%u at %.0f %.0f %.0f\n", g.clock, t->name.c_str(), (unsigned)id, where.t[0],
+		        where.t[1], where.t[2]);
+		fflush(stderr);
+	}
 	g.systems.push_back(std::move(s));
 	return id;
 }
@@ -970,8 +1054,18 @@ void render(CameraClass *camera)
 		return;
 	// the particle clock: client time, at most a quarter second a frame
 	const DWORD now = GetTickCount();
-	const double dt = g.lastTick ? std::min(0.25, (now - g.lastTick) / 1000.0) : 0.0;
+	double dt = g.lastTick ? std::min(0.25, (now - g.lastTick) / 1000.0) : 0.0;
 	g.lastTick = now;
+	// (R10.16) GGC_RA3_LOGIC_CLOCK=1: the logic's frames instead (pictures of a scenario, each taken a logic frame on,
+	// however long taking one takes: a muzzle flash of 8 frames is in 8 of them)
+	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	if (logicClock && TheGameLogic)
+	{
+		const UnsignedInt frame = TheGameLogic->getFrame();
+		dt = g.logicFrameKnown && frame >= g.lastLogicFrame ? (frame - g.lastLogicFrame) / (double)LOGICFRAMES_PER_SECOND : 0.0;
+		g.lastLogicFrame = frame;
+		g.logicFrameKnown = true;
+	}
 	g.clock += dt;
 	const float clockFrame = (float)(g.clock * FRAMES_PER_SECOND), dtFrames = (float)(dt * FRAMES_PER_SECOND);
 	{

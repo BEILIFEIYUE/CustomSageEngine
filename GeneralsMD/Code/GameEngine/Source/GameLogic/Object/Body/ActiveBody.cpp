@@ -59,6 +59,9 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/DieModule.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageXmlView.h"
+#include "GameClient/FXList.h"
 
 
 
@@ -176,6 +179,8 @@ ActiveBody::ActiveBody( Thing *thing, const ModuleData* moduleData ) :
 	m_prevHealth = getActiveBodyModuleData()->m_initialHealth;
 	m_maxHealth = getActiveBodyModuleData()->m_maxHealth;
 	m_initialHealth = getActiveBodyModuleData()->m_initialHealth;
+	m_ra3NextDamageFXFrame = 0;
+	m_ra3LastDamageFXType = -1;
 
 	// force an initially-valid armor setup
 	validateArmorAndDamageFX();
@@ -314,9 +319,122 @@ Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (OpenCNC, Red Alert 3, R10.16) A hit's effects as the victim's DamageFX has them for the hit's DamageFXType (its
+	* group of that type, else its DEFAULT one): MajorFX for at least its Amount of damage, MinorFX for less; RearFX from
+	* behind, SideFX from a side, TopFX from above when it has them; the Veteran ones from a veteran (or better) shooter
+	* when it has them. Not again within its ThrottleTime for the same type. Where the hit is: on the victim's side
+	* towards the shooter, half its height up, turned towards the shooter. GGC_RA3_DAMAGEFX=1: each in the log */
+//-------------------------------------------------------------------------------------------------
+static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Object *source, const Object *victim,
+	UnsignedInt &nextFrame, Int &lastType)
+{
+	if (!TheSageAssetManager || !TheRA3FXListPlayer || !victim)
+		return;
+	const Sage::XmlLayout *layout = Sage::structLayout();
+	if (!layout)
+		return;
+	const Sage::XmlView fx = Sage::XmlView::of(TheSageAssetManager->find(Sage::hash("DamageFX"), damageFX), *layout);
+	if (!fx.valid())
+		return;
+	Sage::XmlView group, fallback;
+	for (const Sage::XmlView &g : fx.list("FXGroup"))
+	{
+		const Int type = g.integer("Type");
+		if (type == fxType && !group.valid())
+			group = g;
+		if (type == 0 && !fallback.valid())
+			fallback = g;
+	}
+	if (!group.valid())
+		group = fallback;
+	if (!group.valid())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (fxType == lastType && now < nextFrame)
+		return;
+	lastType = fxType;
+	nextFrame = now + (UnsignedInt)ceilf(group.real("ThrottleTime") * LOGICFRAMES_PER_SECOND);
+
+	// from where: in the victim's space
+	const Coord3D *at = victim->getPosition();
+	Real dx = 0, dy = 0, dz = 0;
+	if (source && source != victim)
+	{
+		dx = source->getPosition()->x - at->x;
+		dy = source->getPosition()->y - at->y;
+		dz = source->getPosition()->z - at->z;
+	}
+	const Real flat = sqrtf(dx * dx + dy * dy);
+	const char *side = nullptr;
+	if (flat > 0.01f)
+	{
+		const Real facing = victim->getOrientation();
+		const Real ahead = (dx * cosf(facing) + dy * sinf(facing)) / flat;   // cos of the angle from the victim's front
+		if (dz > flat)
+			side = "TopFX";
+		else if (ahead < -0.7071f)
+			side = "RearFX";
+		else if (ahead < 0.7071f)
+			side = "SideFX";
+	}
+	const Bool veteran = source && source->getVeterancyLevel() >= LEVEL_VETERAN;
+	auto pick = [&](const char *field) -> UnsignedInt
+	{
+		if (veteran)
+		{
+			const std::string v = std::string("Veteran") + field;
+			if (const UnsignedInt id = group.id(v.c_str()))
+				return id;
+		}
+		return group.id(field);
+	};
+	UnsignedInt id = side ? pick(side) : 0;
+	const char *which = side;
+	if (!id)
+	{
+		which = amount >= group.real("Amount") ? "MajorFX" : "MinorFX";
+		id = pick(which);
+	}
+	static const Bool log = getenv("GGC_RA3_DAMAGEFX") != nullptr;
+	if (log)
+	{
+		const Sage::Asset *list = TheSageAssetManager->find(Sage::hash("FXList"), id);
+		fprintf(stderr, "[ra3damagefx] frame %u %s hit (type %d, %.0f) from %s: %s %s\n", now, victim->getTemplate()->getName().str(),
+			(int)fxType, amount, source ? source->getTemplate()->getName().str() : "-", which, list ? list->instanceName() : "-");
+		fflush(stderr);
+	}
+	if (!id)
+		return;
+	// on its side towards the shooter, half its height up
+	const GeometryInfo &geom = victim->getGeometryInfo();
+	Coord3D pos = *at;
+	Real angle = victim->getOrientation();
+	if (flat > 0.01f)
+	{
+		const Real r = geom.getBoundingCircleRadius() * 0.6f;
+		pos.x += dx / flat * r;
+		pos.y += dy / flat * r;
+		angle = atan2f(dy, dx);
+	}
+	pos.z += geom.getMaxHeightAbovePosition() * 0.5f;
+	Matrix3D mtx(true);
+	mtx.Rotate_Z(angle);
+	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
+	TheRA3FXListPlayer(id, &pos, &mtx, victim);
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void ActiveBody::doDamageFX( const DamageInfo *damageInfo )
 {
+	// (OpenCNC, Red Alert 3, R10.16) the DamageFX of its armor set (it has no engine DamageFX)
+	if (TheGlobalData->m_ra3Only && damageInfo->in.m_ra3DamageFXType >= 0 && m_curArmorSet && m_curArmorSet->getRA3DamageFX())
+	{
+		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		ra3DamageFX(m_curArmorSet->getRA3DamageFX(), damageInfo->in.m_ra3DamageFXType, damageInfo->out.m_actualDamageDealt, source,
+			getObject(), m_ra3NextDamageFXFrame, m_ra3LastDamageFXType);
+	}
+
 	DamageType damageTypeToUse = damageInfo->in.m_damageType;
 	if (damageInfo->in.m_damageFXOverride != DAMAGE_UNRESISTABLE )
 	{

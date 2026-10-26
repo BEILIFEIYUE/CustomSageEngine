@@ -66,6 +66,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Weapon.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -337,6 +338,21 @@ int gObject(lua_State *L)
 	setBool(L, "vehicle", o->isKindOf(KINDOF_VEHICLE) != FALSE);
 	setBool(L, "aircraft", o->isKindOf(KINDOF_AIRCRAFT) != FALSE);
 	setBool(L, "ship", o->isKindOf(KINDOF_BOAT) != FALSE);
+	// (R10.16) its main turret's angle to the hull and pitch (degrees; none: no turret), the weapon it uses now
+	if (AIUpdateInterface *ai = o->getAI())
+	{
+		Real turn = 0, pitch = 0;
+		if (ai->getTurretRotAndPitch(TURRET_MAIN, &turn, &pitch))
+		{
+			setNumber(L, "turretAngle", turn * DEGREES);
+			setNumber(L, "turretPitch", pitch * DEGREES);
+		}
+	}
+	if (const Weapon *w = o->getCurrentWeapon())
+	{
+		setString(L, "weapon", w->getName().str());
+		setInteger(L, "weaponSlot", static_cast<lua_Integer>(w->getWeaponSlot()));
+	}
 	// (R10.11) a refinery (the game's KindOf REFINERY): its ore collector is made from its own panel, not the build bar
 	setBool(L, "refinery", gameKindOf(o->getTemplate(), "REFINERY"));
 	// (R10.11) what the local player sees of it: "clear", "fogged" (seen once, or never: drawn darkened) or "shrouded"

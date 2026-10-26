@@ -933,6 +933,7 @@ void ArmorTemplateSet::parseArmorTemplateSet( INI* ini )
 		{ "Conditions", ArmorSetFlags::parseFromINI, nullptr, offsetof( ArmorTemplateSet, m_types ) },
 		{ "Armor", INI::parseArmorTemplate,	nullptr, offsetof( ArmorTemplateSet, m_template ) },
 		{ "DamageFX",	INI::parseDamageFX,	nullptr, offsetof( ArmorTemplateSet, m_fx ) },
+		{ "RA3DamageFX", INI::parseUnsignedInt, nullptr, offsetof( ArmorTemplateSet, m_ra3DamageFX ) },	// OpenCNC (R10.16)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

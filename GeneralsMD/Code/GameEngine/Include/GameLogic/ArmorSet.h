@@ -72,6 +72,7 @@ private:
 	ArmorSetFlags m_types;
 	const ArmorTemplate* m_template;
 	const DamageFX* m_fx;
+	UnsignedInt m_ra3DamageFX;	///< (OpenCNC, Red Alert 3, R10.16) the set's DamageFX asset (its instance id; 0: none)
 
 public:
 	ArmorTemplateSet()
@@ -84,10 +85,12 @@ public:
 		m_types.clear();
 		m_template = nullptr;
 		m_fx = nullptr;
+		m_ra3DamageFX = 0;
 	}
 
 	const ArmorTemplate* getArmorTemplate() const { return m_template; }
 	const DamageFX* getDamageFX() const { return m_fx; }
+	UnsignedInt getRA3DamageFX() const { return m_ra3DamageFX; }
 
 	Int getConditionsYesCount() const { return 1; }
 	const ArmorSetFlags& getNthConditionsYes(Int i) const { return m_types; }

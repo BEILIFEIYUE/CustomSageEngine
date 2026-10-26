@@ -356,6 +356,7 @@ public:
 	Bool m_arcInverted = FALSE;
 	DamageType m_damageType = DAMAGE_EXPLOSION;
 	DeathType m_deathType = DEATH_NORMAL;
+	Int m_damageFXType = -1;        ///< (R10.16) Red Alert 3's DamageFXType: the victim's DamageFX shows it (ActiveBody::doDamageFX)
 	WeaponObjectFilter m_filter;
 	std::vector<DamageScalar> m_scalars;
 	Real m_maxHealthFraction = 0;   ///< (R5.10, StripMaxHealthPercentNugget) a part of the victim's full health instead of Amount
@@ -395,6 +396,7 @@ public:
 			{ "ArcInverted", INI::parseBool,                          nullptr,       offsetof( DamageEffect, m_arcInverted ) },
 			{ "DamageType",  DamageTypeFlags::parseSingleBitFromINI,  nullptr,       offsetof( DamageEffect, m_damageType ) },
 			{ "DeathType",   INI::parseIndexList,                     TheDeathNames, offsetof( DamageEffect, m_deathType ) },
+			{ "DamageFXType", INI::parseInt,                          nullptr,       offsetof( DamageEffect, m_damageFXType ) },
 			{ "Filter",      parseFilter,                             nullptr,       offsetof( DamageEffect, m_filter ) },
 			{ "Scalar",      parseScalar,                             nullptr,       offsetof( DamageEffect, m_scalars ) },
 			{ "Width",       INI::parseReal,                          nullptr,       offsetof( DamageEffect, m_width ) },
@@ -429,6 +431,7 @@ public:
 		DamageInfo damageInfo;
 		damageInfo.in.m_damageType = m_damageType;
 		damageInfo.in.m_deathType = m_deathType;
+		damageInfo.in.m_ra3DamageFXType = m_damageFXType;
 		damageInfo.in.m_sourceID = creditID;
 		damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 		damageInfo.in.m_amount = amount;

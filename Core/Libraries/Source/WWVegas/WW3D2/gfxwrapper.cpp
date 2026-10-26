@@ -86,6 +86,7 @@
 #include "DbgHelpGuard.h"
 
 #include "shdlib.h"
+#include <cstdio>
 
 const int DEFAULT_RESOLUTION_WIDTH = 640;
 const int DEFAULT_RESOLUTION_HEIGHT = 480;
@@ -1033,8 +1034,17 @@ bool GfxWrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 		/*
 		** Try to find a mode that matches the user's desired bit-depth.
 		*/
-		Find_Color_And_Z_Mode(ResolutionWidth,ResolutionHeight,BitDepth,&DisplayFormat,
-			&_PresentParameters.BackBufferFormat,&_PresentParameters.AutoDepthStencilFormat);
+		// OpenCNC (R10.16): with no such mode, fail as Direct3D 8's CreateDevice did (the display then tries the desktop's
+		// mode): the Vulkan device is made whatever the size, and without a display format no texture format is supported
+		if (!Find_Color_And_Z_Mode(ResolutionWidth,ResolutionHeight,BitDepth,&DisplayFormat,
+			&_PresentParameters.BackBufferFormat,&_PresentParameters.AutoDepthStencilFormat) &&
+			DisplayFormat == GFXFMT_UNKNOWN)
+		{
+			fprintf(stderr, "[gfx] no %dx%d %d-bit full-screen mode (the desktop's is the only one)\n", ResolutionWidth, ResolutionHeight,
+				BitDepth);
+			fflush(stderr);
+			return false;
+		}
 	}
 
 	/*

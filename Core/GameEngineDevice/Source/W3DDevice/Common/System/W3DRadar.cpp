@@ -957,6 +957,15 @@ void W3DRadar::init()
 	DEBUG_ASSERTCRASH( m_shroudTexture, ("W3DRadar: Unable to allocate shroud texture") );
 	m_shroudTexture->Get_Filter().Set_Min_Filter( TextureFilterClass::FILTER_TYPE_DEFAULT );
 	m_shroudTexture->Get_Filter().Set_Mag_Filter( TextureFilterClass::FILTER_TYPE_DEFAULT );
+	// OpenCNC (R10.16): a radar texture the device did not make (its format not found: the device's caps not there yet)
+	if (!m_terrainTexture->Peek_Gfx_Texture() || !m_overlayTexture->Peek_Gfx_Texture() || !m_shroudTexture->Peek_Gfx_Texture())
+	{
+		fprintf(stderr, "[radar] textures %dx%d not made: terrain %s (format %d), overlay %s (%d), shroud %s (%d)\n", m_textureWidth,
+		        m_textureHeight, m_terrainTexture->Peek_Gfx_Texture() ? "ok" : "none", (int)m_terrainTextureFormat,
+		        m_overlayTexture->Peek_Gfx_Texture() ? "ok" : "none", (int)m_overlayTextureFormat,
+		        m_shroudTexture->Peek_Gfx_Texture() ? "ok" : "none", (int)m_shroudTextureFormat);
+		fflush(stderr);
+	}
 
 	//
 	// create images used for rendering and set them up with the textures
@@ -1329,7 +1338,9 @@ void W3DRadar::clearShroud()
 		return;
 #endif
 
-	SurfaceClass *surface = m_shroudTexture->Get_Surface_Level();
+	SurfaceClass *surface = m_shroudTexture ? m_shroudTexture->Get_Surface_Level() : nullptr;
+	if (!surface)
+		return;	// OpenCNC (R10.16): no texture (see init)
 
 	// fill to clear, shroud will make black.  Don't want to make something black that logic can't clear
 
