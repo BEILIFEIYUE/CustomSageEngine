@@ -1,0 +1,22 @@
+# Command & Conquer 3 (multi-game 1.3.11): a squad on its way to attack; the Nod fanatics. Headless
+# (~/tools/scencrc.sh cc3squadfanatic on the device). A fanatic squad is told to attack a GDI Predator tank 400 away
+# (holding its fire): its members go after it with the squad (they used to stand where they were till the target was in
+# their range: their orders came from the AI, and a human player's units do not go after what the AI gives them), run
+# up to the tank and blow themselves up (their bombs: a melee weapon). The tank is destroyed; the squad is gone with its
+# last member.
+0: anchor at 1200 1000
+0: reveal
+0: spawn f me NODFanaticSquad at 1000 1000 facing 0
+0: spawn t enemy GDIPredator at 1400 1000 facing 180
+2: t stance HOLD_FIRE
+5: member f1 f 1
+5: expect f members = 5
+10: f attack t
+every 30: report f f1 t
+60: expect f1 moving
+60: expect f1 distance at 1020 1000 > 50
+120: expect f members = 5
+120: expect f formed 30
+240: expect t dead
+240: expect f gone
+250: quit

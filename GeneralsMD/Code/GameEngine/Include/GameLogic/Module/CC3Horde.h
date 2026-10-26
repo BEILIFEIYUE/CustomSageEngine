@@ -66,6 +66,8 @@
 //
 // (1.3.10) Powers (CC3DispatchSpecialPower.h): a squad's power can be used by each of its members (each at its own place
 // at the target: the Zone Troopers' jump jets); a member held (in the air, inside something) is not sent to its place.
+// (1.3.11) Its members attack with the source of its order (the player's: they go after the target; the fanatics run up
+// to it with their bombs).
 // ---------------------------------------------------------------------------
 
 #pragma once

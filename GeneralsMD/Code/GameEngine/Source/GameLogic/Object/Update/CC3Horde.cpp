@@ -324,8 +324,11 @@ Bool CC3HordeContain::formUp()
 				if (onSquadsTarget || (fighting && released))
 					continue;
 				Object *target = enemySquad ? enemySquad->getNearestMember(member) : victim;
+				// (1.3.11) with the source of the squad's order: one the player or a script gave sends them after the
+				// target (a human player's unit does not go after a target the AI gave it: they stood where they were
+				// till the target was in their range; the fanatics 330 behind their squad)
 				if (target != nullptr)
-					mai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+					mai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, ai->getLastCommandSource());
 			}
 			return TRUE;
 		}
