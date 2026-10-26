@@ -4595,6 +4595,17 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    RequiredStatus = " + required + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("CaptureBehavior") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.13) what a building does for the player who takes it: CC3CaptureBehavior (money: the Tiberium
+			// silo's; the objects that go with it: the subway hub's stations)
+			behaviors += "  Behavior = CC3CaptureBehavior ModuleTag_CC3Capture\n";
+			behaviors += "    GrantMoney = " + std::to_string(m.getU32("GrantMoney", 0)) + "\n";
+			behaviors += std::string("    GrantMoneyOneTime = ") + (m.getBool("GrantMoneyOneTime") ? "Yes" : "No") + "\n";
+			if (const Asset *slaved = ref(m, "SlavedCaptureObject", "GameObject"))
+				behaviors += "    SlavedCaptureObject = " + objectName(slaved->instanceName()) + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("InvisibilityUpdate") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.12) Command & Conquer 3's and Kane's Wrath's stealth. Options: STARTS_ACTIVE (its own: the

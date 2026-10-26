@@ -1,0 +1,38 @@
+# Command & Conquer 3 (multi-game 1.3.13): taking buildings. Headless (~/tools/scencrc.sh cc3capture on the device). GDI
+# engineers take a neutral Tiberium silo (CaptureBehavior: 5000, once), the neutral subway hub (its stations on the map go
+# with it: SlavedCaptureObject) and an enemy Nod power plant (EngineerContain). A Nod saboteur takes the silo back: no
+# money for it (given once); a GDI engineer takes it again: no money either.
+0: anchor at 1200 1000
+0: reveal
+0: money 1000
+0: money 1000 enemy
+0: spawn sil neutral TiberiumSilo at 1000 1300 facing 0
+0: spawn hub neutral SubwayHub at 1400 1300 facing 0
+0: spawn n1 neutral SubwayNode at 800 850 facing 0
+0: spawn n2 neutral SubwayNode at 1650 850 facing 0
+0: spawn pp enemy NODPowerPlant at 1250 1000 facing 180
+0: spawn e1 me GDIEngineer at 880 1300 facing 0
+0: spawn e2 me GDIEngineer at 1280 1300 facing 0
+0: spawn e3 me GDIEngineer at 1000 1000 facing 0
+0: spawn x enemy NODSaboteur at 1100 1480 facing 0
+5: expect sil owner neutral
+5: expect n1 owner neutral
+5: expect n2 owner neutral
+10: e1 enter sil
+10: e2 enter hub
+10: e3 enter pp
+every 60: report sil hub n1 pp
+240: expect sil owner me
+240: expect money = 6000
+240: expect hub owner me
+240: expect n1 owner me
+240: expect n2 owner me
+240: expect pp owner me
+250: x enter sil
+450: expect sil owner enemy
+450: expect money enemy = 1000
+460: spawn e4 me GDIEngineer at 880 1300 facing 0
+465: e4 enter sil
+650: expect sil owner me
+650: expect money = 6000
+660: quit

@@ -6379,8 +6379,10 @@ SpecialAbilityUpdate* Object::findSpecialAbilityUpdate( SpecialPowerType type ) 
 		SpecialPowerUpdateInterface *spInterface = (*u)->getSpecialPowerUpdateInterface();
 		if( spInterface && spInterface->isSpecialAbility() )
 		{
-			SpecialAbilityUpdate *spUpdate = (SpecialAbilityUpdate*)spInterface;
-			if( spUpdate->getSpecialPowerType() == type )
+			// OpenCNC (multi-game 1.3.13): only the engine's SpecialAbilityUpdate (Red Alert 3's RA3SpecialAbilityUpdate is a
+			// special ability too, and not one of these: a Command & Conquer 3 saboteur bumped into crashed here)
+			SpecialAbilityUpdate *spUpdate = dynamic_cast<SpecialAbilityUpdate*>( spInterface );
+			if( spUpdate && spUpdate->getSpecialPowerType() == type )
 			{
 				return spUpdate;
 			}

@@ -178,6 +178,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "GameLogic/Module/CC3CaptureBehavior.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
@@ -668,6 +669,7 @@ void ModuleFactory::init()
 	addModule( CC3HordeGarrisonContain );
 	addModule( CC3DispatchSpecialPower );
 	addModule( CC3HordeDispatchSpecialPower );
+	addModule( CC3CaptureBehavior );
 
 }
 
