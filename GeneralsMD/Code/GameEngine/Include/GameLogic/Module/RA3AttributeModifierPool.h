@@ -86,7 +86,8 @@ public:
 	enum Attribute
 	{
 		ARMOR = 1, DAMAGE_MULT = 3, EXPERIENCE = 6, RANGE = 7, SPEED = 8, RECHARGE_TIME = 12, PRODUCTION_COST = 14,
-		HEALTH_MULT = 16, VISION = 17, SHROUD_CLEARING = 21, RATE_OF_FIRE = 22, INVULNERABLE = 28
+		HEALTH_MULT = 16, VISION = 17, SHROUD_CLEARING = 21, RATE_OF_FIRE = 22, INVULNERABLE = 28,
+		COLLISION_GEOMETRY_SIZE_MULT = 33	///< (R10.18) the Shrink ray's 50%: drawn that size (RA3ModelDraw)
 	};
 
 	RA3AttributeModifierPool( Thing *thing, const ModuleData *moduleData );

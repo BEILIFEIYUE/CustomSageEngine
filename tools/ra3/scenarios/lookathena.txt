@@ -1,0 +1,26 @@
+# The Athena cannon (R10.18, the user's issues 23 and 24): its targeting lasers (ConvergingLaserState 301-304 while it
+# shows FIRING_OR_PREATTACK_A: four faint red beams from it to points 100 off the target, turning and closing on it in
+# 1.9 s), then its shield. Pictures look_ath0..7 (the lasers, frames 30-100) and look_shield (the shield up) in
+# VK8_DUMP_DIR; GGC_RA3_BEAMS=1 logs the beams. Windowed, the particles on the logic's clock:
+# -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+0: anchor at 1520 1980
+0: spawn at me AlliedAntiStructureVehicle near start -420 -420 facing 0
+0: spawn pp enemy SovietPowerPlant near at 300 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+10: camera at
+20: at attack pp
+30: shot look_ath0
+40: shot look_ath1
+50: shot look_ath2
+60: shot look_ath3
+70: shot look_ath4
+80: shot look_ath5
+90: shot look_ath6
+100: shot look_ath7
+150: at stop
+160: at ability RA3_SpecialPower_ToggleShieldSphere
+165: expect at status GENERIC_TOGGLE_STATE
+200: shot look_shield
+220: quit

@@ -458,6 +458,9 @@
 - 场景 `lookpowers.txt`（R10.15，开窗口，`tests/game/lookaim.lua`，用户的问题 19、18）：冷冻卫星的瞄准圈（`game.aimCursor`）、`TriggerFX`、光束、冻住的锤子坦克，铁幕下的守护者；截图 `look_aim`、`look_cryo1`–`3`、`look_iron`。
 - 场景 `lookguardian.txt`（R10.16，开窗口，`tests/game/lookguardian.lua`，用户的问题 20）：守护者坦克 g1 开标记激光照锤子坦克（炮塔对着目标、激光从 `FX_Laser` 骨骼射出），g2 用主炮打另一辆（炮口火焰，目标上的 `DamageFX` 火光）；截图 `look_guard1`、`look_gc00`–`09`。`-win -xres 1280 -yres 720`，加 `GGC_RA3_LOGIC_CLOCK=1`（粒子按逻辑帧走，每张图隔一帧），`GGC_RA3_DAMAGEFX=1` 时日志写出命中的特效。
 - 场景 `barfollow.txt`（R10.17，开窗口，`tests/game/barfollow.lua`，用户的问题 28）：用真实鼠标点两座战车工厂、兵营、建造场、坦克，建造栏跟着切到生产建筑的页和子页签，玩家自己点的页签在选择不变时不动，15 项。
+- 场景 `lookshrink.txt`（R10.18，开窗口，用户的问题 22）：冷冻直升机的缩小射线打中一辆多功能步兵车，它画成一半大（`COLLISION_GEOMETRY_SIZE_MULT`）；截图 `look_shrink0`、`look_shrink1`。
+- 场景 `lookathena.txt`（R10.18，开窗口，用户的问题 23、24）：雅典娜攻击电厂（四道收拢的淡红激光，`ConvergingLaserState`），再开护盾（`LOCOMOTOR_NORMAL_UPGRADED` 下的罩子，跟着护盾半径变大）；截图 `look_ath0`–`7`、`look_shield`。`GGC_RA3_BEAMS=1` 时日志写出激光。
+- 场景 `lookwreck.txt`（R10.18，开窗口，用户的问题 26）：打死一辆守护者坦克，残骸（`DynamicsDraw` 的 `BoneVolumes`）炸开、落地；截图 `look_wreck_before`、`look_wreck0`–`5`。加 `GGC_RA3_LOGIC_CLOCK=1`。
 - 场景 `cc3_squadtank.txt`（多游戏接入 1.3.7，无窗口）：保持火力的突袭者四驱车被命令攻击民兵小队的一个成员，打死后接着打离自己最近的下一个，直到小队没了。`~/tools/scencrc.sh cc3squadtank`，基线 `crc_base_cc3squadtank.txt`。
 - 场景 `cc3_squadapc.txt`（多游戏接入 1.3.8，无窗口）：步枪小队上下 GDI 装甲运兵车（成员跟着上下，车上按小队算 1 位，第二个小队进不去），下车后站好队形；车里的成员向外开火打掉民兵小队；车被打掉时小队跟着没了。`~/tools/scencrc.sh cc3squadapc`，基线 `crc_base_cc3squadapc.txt`。
 - `dbgcrash.py <报告文件> <程序> [参数...]`（多游戏接入 1.3.5）：在一个最小的调试器下运行程序，第一次访问违例（和任何没人处理的异常）时把那个线程的栈写进报告文件（Windows SDK 的 x64 `dbghelp.dll`，程序旁边的 .pdb）。游戏自己的崩溃报告没写下来的时候用。

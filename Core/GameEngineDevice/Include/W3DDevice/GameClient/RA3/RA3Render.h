@@ -117,6 +117,8 @@ public:
 	/// pivot by name ("Bone_Turret", any case) or by hash ("#A1B2C3D4"); -1 when absent
 	int pivotIndex(const std::string &nameOrHash) const;
 	size_t pivotCount() const;
+	/// (R10.18) a pivot's parent (-1: the root's, or no such pivot)
+	int pivotParent(size_t i) const;
 	/// a sub-object id contains one of these: shown only while firing (muzzle flashes)
 	bool hasFlashes() const;
 	/// the parts (meshes) in drawing order; whether part i is the sub-object named ("FX_Lights": the
@@ -124,6 +126,8 @@ public:
 	/// hidden until shown (the mesh's Hidden flag)
 	size_t partCount() const;
 	bool partIs(size_t i, const char *subObject) const;
+	/// (R10.18) whether part i hangs off that pivot or one under it
+	bool partUnder(size_t i, int pivot) const;
 	bool partHidden(size_t i) const;
 	/// the W3DHierarchy the model is skinned to (animations made for it fit)
 	const Sage::Asset *hierarchy() const;
@@ -174,6 +178,8 @@ struct DrawOptions
 	float opacity = 1.0f;
 	/// (R7.8) the effects' TintColor: multiplied into the colour (a building being placed where it cannot be)
 	float tint[3] = {1.0f, 1.0f, 1.0f};
+	/// (R10.18) per part: drawn that many times its size about its pivot (a part that is not skinned; 1 or none: as it is)
+	const std::vector<float> *partScales = nullptr;
 };
 /// draws the model with the pivots from pose(); opaque parts first unless `blendedOnly`;
 /// SHADOW_CASTERS: every shown part except muzzle flashes, with the effect's _CreateShadowMap

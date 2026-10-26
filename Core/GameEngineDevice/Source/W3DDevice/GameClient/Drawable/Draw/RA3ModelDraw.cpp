@@ -46,11 +46,13 @@
 #include "GameClient/View.h"
 #include "GameClient/FXList.h"
 #include "Common/INI.h"
+#include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Weapon.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
@@ -179,6 +181,15 @@ struct DrawStates
 	std::string name;               // for the log: "AlliedConstructionYard/1"
 	std::string attachBone;         // (R10.10) AttachToBoneInAnotherModule: drawn at that bone of another draw module
 	bool disguise = false;          // (R10.15) InvertStealthOpacity: the disguise draw (what the object is disguised as)
+	// (R10.18, the user's issue 26) a DynamicsDraw (a wreck's): its BoneVolumes fly apart (runDynamics)
+	struct DynamicsBone
+	{
+		std::string bone;
+		float mass = 0, spin = 2, bounce = 0.3f, friction = 0.5f, half = 2;
+	};
+	bool dynamics = false;
+	std::vector<DynamicsBone> dynamicsBones;
+	float explodiness = 0, fling = 0, sapDelay = 0, sapTime = 0;
 };
 
 std::map<std::pair<uint32_t, Int>, std::unique_ptr<DrawStates>> s_states;
@@ -384,6 +395,37 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		ds->attachBone = d.getString("AttachToBoneInAnotherModule");
 		// (R10.15) the Mirage tank's disguise draw: no model of its own, the disguise's (showDisguise)
 		ds->disguise = d.getBool("InvertStealthOpacity");
+		// (R10.18) a wreck's pieces
+		if (d.isType("DynamicsDraw") || d.isType("W3DDynamicsDraw"))
+		{
+			ds->dynamics = true;
+			ds->explodiness = d.getFloat("Explodiness");
+			ds->fling = d.getFloat("FlingPerturbation");
+			const Sage::TokenObject life = d.object("Lifetime");
+			if (life.valid())
+			{
+				ds->sapDelay = life.getFloat("Delay");
+				ds->sapTime = life.getFloat("FadeTime");
+			}
+			const Sage::TokenObject set = d.object("BoneVolumes");
+			for (const Sage::TokenObject &bv : set.valid() ? set.list("BoneVolume") : d.list("BoneVolume"))
+			{
+				DrawStates::DynamicsBone b;
+				b.bone = nameOrHash(bv, "BoneName");
+				if (b.bone.empty())
+					continue;
+				b.mass = bv.getFloat("Mass");
+				b.spin = bv.getFloat("Spinniness", 2);
+				b.bounce = bv.getFloat("Bounciness", 0.3f);
+				b.friction = bv.getFloat("KineticFriction", 0.5f);
+				const Sage::TokenObject box = bv.object("Box"), sphere = bv.object("Sphere");
+				if (box.valid())
+					b.half = std::max(0.5f, std::min(box.getFloat("HalfSizeX"), std::min(box.getFloat("HalfSizeY"), box.getFloat("HalfSizeZ"))));
+				else if (sphere.valid())
+					b.half = std::max(0.5f, sphere.getFloat("Radius"));
+				ds->dynamicsBones.push_back(b);
+			}
+		}
 		int defaultModel = -1;
 		unsigned unreachable = 0;
 		for (const Sage::TokenObject &st : d.list("ModelConditionState"))
@@ -697,6 +739,28 @@ struct Runtime
 	std::vector<RA3Render::Xform> pivots;
 	unsigned rgb = 0;
 	bool flashes = false;
+	// (R10.18, the user's issue 22) the size it is drawn at (shrunk: its COLLISION_GEOMETRY_SIZE_MULT), going there
+	// in a few frames; about where it stands
+	float scale = 1;
+	float scaleOrigin[3] = {0, 0, 0};
+	// (R10.18, the user's issue 24) per part: the Athena's shield dome drawn the shield's size
+	std::vector<float> partScales;
+	// (R10.18, the user's issue 26) a wreck's pieces in flight (runDynamics): each BoneVolume's pivot; the other pivots
+	// go with the piece they hang off
+	struct Body
+	{
+		int pivot = -1;
+		RA3Render::Xform start;       // where it was when the wreck appeared
+		float p[3] = {0, 0, 0}, v[3] = {0, 0, 0}, q[4] = {0, 0, 0, 1}, w[3] = {0, 0, 0};
+		float half = 2, bounce = 0.3f, friction = 0.5f;
+	};
+	bool dynamicsStarted = false;
+	std::vector<Body> bodies;
+	std::vector<int> pivotBody;       // per pivot: the body it goes with (-1: none)
+	float dynamicsAge = 0;
+	float dynamicsOrigin[3] = {0, 0, 0};    // the object's place then (it sinks: the pieces with it)
+	DWORD dynamicsTick = 0;
+	UnsignedInt dynamicsFrame = 0;
 	// (R5.12) the animation sounds: the animation and frame they were last checked at
 	const Sage::W3DAnimationData *soundAnim = nullptr;
 	int soundAnimState = -1;
@@ -740,6 +804,32 @@ bool modelInView(const RA3Render::View &view, const RA3Render::Model &model, con
 			return false;
 	}
 	return true;
+}
+
+/// (R10.18, the user's issue 22) the size an object is drawn at: its attribute modifiers' COLLISION_GEOMETRY_SIZE_MULT
+/// (the Shrink ray: 50%; Red Alert 3 draws a shrunk unit that much smaller, its data has nothing else for it).
+/// GGC_RA3_SHRINK=0: drawn at its size (to compare)
+static float drawnScaleOf(const Object *obj)
+{
+	static const bool off = getenv("GGC_RA3_SHRINK") && getenv("GGC_RA3_SHRINK")[0] == '0';
+	const RA3AttributeModifierPool *pool = off ? nullptr : RA3AttributeModifierPool::of(obj);
+	const Real s = pool ? pool->multiplier(RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT) : 1.0f;
+	return s > 0.05f && s < 20.0f ? (float)s : 1.0f;
+}
+
+/// the view with what is drawn made `scale` times its size about `origin` (in the world: clip = p M viewProj); the
+/// lighting, the fog and the shadow lookup still see the unscaled places, near enough for a unit
+static RA3Render::View scaledView(const RA3Render::View &view, float scale, const float origin[3])
+{
+	RA3Render::Mat m = RA3Render::Mat::identity();
+	for (int k = 0; k < 3; ++k)
+	{
+		m.m[k][k] = scale;
+		m.m[3][k] = origin[k] * (1.0f - scale);
+	}
+	RA3Render::View out = view;
+	out.viewProj = m * view.viewProj;
+	return out;
 }
 
 /// (R7.8) how see-through and tinted the drawable is: its opacity (a building being placed, stealth); a tint only
@@ -891,6 +981,155 @@ bool terrainLikeObject(uint32_t gameObjectId)
 		return false;
 	const std::vector<uint32_t> kinds = Sage::TokenObject::root(*go).getFlags("KindOf", Sage::KindOfWords);
 	return (size_t)(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
+}
+
+/// (R10.18, the user's issue 26) a wreck (its draw a DynamicsDraw: AlliedAntiVehicleVehicleTech1_Collapse...) flying
+/// apart, for the eye: each BoneVolume's pivot a piece thrown out from the object's middle (Explodiness), up and with
+/// some randomness (FlingPerturbation), heavier ones less (Mass), spinning (Spinniness), falling, bouncing on the
+/// ground (Bounciness) and sliding (KineticFriction) to a stop; after Lifetime's Delay its motion dies away over
+/// FadeTime. The pieces do not hit each other (as their Collision says: NONINTERCOLLIDING). Client time (or the logic's
+/// frames, GGC_RA3_LOGIC_CLOCK=1); GGC_RA3_DYNAMICS=0: the wreck as it is modelled (to compare)
+void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos)
+{
+	static const bool off = getenv("GGC_RA3_DYNAMICS") && getenv("GGC_RA3_DYNAMICS")[0] == '0';
+	if (off || !ds.dynamics || !r.model || r.pivots.empty())
+		return;
+	const size_t pivots = r.pivots.size();
+	if (!r.dynamicsStarted)
+	{
+		r.dynamicsStarted = true;
+		r.dynamicsOrigin[0] = objectPos.x;
+		r.dynamicsOrigin[1] = objectPos.y;
+		r.dynamicsOrigin[2] = objectPos.z;
+		r.dynamicsTick = GetTickCount();
+		r.dynamicsFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+		for (const DrawStates::DynamicsBone &b : ds.dynamicsBones)
+		{
+			const int pivot = r.model->pivotIndex(b.bone);
+			if (pivot < 0 || (size_t)pivot >= pivots)
+				continue;
+			Runtime::Body body;
+			body.pivot = pivot;
+			body.start = r.pivots[pivot];
+			memcpy(body.p, body.start.t, sizeof(body.p));
+			memcpy(body.q, body.start.q, sizeof(body.q));
+			body.half = b.half;
+			body.bounce = b.bounce;
+			body.friction = b.friction;
+			// outwards from the middle, up; the heavy ones less
+			const float k = std::max(0.3f, std::min(1.6f, sqrtf(1000.0f / std::max(b.mass, 1.0f))));
+			float dx = body.p[0] - objectPos.x, dy = body.p[1] - objectPos.y;
+			float len = sqrtf(dx * dx + dy * dy);
+			if (len < 0.5f)
+			{
+				const float a = 6.2831853f * r.rand01();
+				dx = cosf(a);
+				dy = sinf(a);
+				len = 1;
+			}
+			const float out = ds.explodiness * 6.0f * k;
+			body.v[0] = dx / len * out + (r.rand01() * 2 - 1) * ds.fling * 1.5f * k;
+			body.v[1] = dy / len * out + (r.rand01() * 2 - 1) * ds.fling * 1.5f * k;
+			body.v[2] = (ds.explodiness * 9.0f + r.rand01() * ds.explodiness * 6.0f) * k;
+			for (int c = 0; c < 3; ++c)
+				body.w[c] = (r.rand01() * 2 - 1) * b.spin * 2.0f * k;
+			r.bodies.push_back(body);
+		}
+		// which piece each pivot goes with: itself or the nearest one above it
+		r.pivotBody.assign(pivots, -1);
+		for (size_t i = 0; i < pivots; ++i)
+		{
+			int at = (int)i;
+			for (int guard = 0; at >= 0 && guard < 256 && r.pivotBody[i] < 0; ++guard)
+			{
+				for (size_t b = 0; b < r.bodies.size(); ++b)
+					if (r.bodies[b].pivot == at)
+						r.pivotBody[i] = (int)b;
+				at = r.model->pivotParent((size_t)at);
+			}
+		}
+	}
+	// the time since the last frame
+	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	float dt;
+	if (logicClock && TheGameLogic)
+	{
+		const UnsignedInt f = TheGameLogic->getFrame();
+		dt = f >= r.dynamicsFrame ? (f - r.dynamicsFrame) / (float)LOGICFRAMES_PER_SECOND : 0.0f;
+		r.dynamicsFrame = f;
+	}
+	else
+	{
+		const DWORD now = GetTickCount();
+		dt = (now - r.dynamicsTick) / 1000.0f;
+		r.dynamicsTick = now;
+	}
+	dt = std::max(0.0f, std::min(dt, 0.1f));
+	r.dynamicsAge += dt;
+	float sap = 1;
+	if (r.dynamicsAge > ds.sapDelay)
+		sap = ds.sapTime > 0 ? std::max(0.0f, 1.0f - (r.dynamicsAge - ds.sapDelay) / ds.sapTime) : 0.0f;
+	const float GRAVITY = 400.0f;
+	for (Runtime::Body &b : r.bodies)
+	{
+		if (sap <= 0 || dt <= 0)
+			break;
+		const float step = dt * sap;
+		b.v[2] -= GRAVITY * step;
+		for (int c = 0; c < 3; ++c)
+			b.p[c] += b.v[c] * step;
+		const float ground = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(b.p[0], b.p[1]) : b.start.t[2];
+		if (b.p[2] < ground + b.half)
+		{
+			b.p[2] = ground + b.half;
+			if (b.v[2] < 0)
+				b.v[2] = -b.v[2] * b.bounce;
+			if (b.v[2] < 20)
+				b.v[2] = 0;
+			const float keep = std::max(0.0f, 1.0f - b.friction * 0.6f);
+			b.v[0] *= keep;
+			b.v[1] *= keep;
+			for (int c = 0; c < 3; ++c)
+				b.w[c] *= keep;
+		}
+		// turning: about its spin axis (in the world)
+		const float rate = sqrtf(b.w[0] * b.w[0] + b.w[1] * b.w[1] + b.w[2] * b.w[2]);
+		if (rate > 1e-4f)
+		{
+			float dq[4];
+			RA3Render::qaxis(b.w[0] / rate, b.w[1] / rate, b.w[2] / rate, rate * step, dq);
+			float q[4];
+			RA3Render::qmul(dq, b.q, q);
+			const float n = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+			for (int c = 0; c < 4; ++c)
+				b.q[c] = n > 0 ? q[c] / n : q[c];
+		}
+	}
+	// each pivot where its piece took it (and down with the object, sinking)
+	const float sink[3] = {objectPos.x - r.dynamicsOrigin[0], objectPos.y - r.dynamicsOrigin[1], objectPos.z - r.dynamicsOrigin[2]};
+	for (size_t i = 0; i < pivots && i < r.pivotBody.size(); ++i)
+	{
+		if (r.pivotBody[i] < 0)
+			continue;
+		const Runtime::Body &b = r.bodies[r.pivotBody[i]];
+		// the pivot relative to its piece's start, then the piece now
+		RA3Render::Xform inv;
+		inv.q[0] = -b.start.q[0];
+		inv.q[1] = -b.start.q[1];
+		inv.q[2] = -b.start.q[2];
+		inv.q[3] = b.start.q[3];
+		float t[3];
+		RA3Render::qrot(inv.q, b.start.t, t);
+		for (int c = 0; c < 3; ++c)
+			inv.t[c] = -t[c];
+		RA3Render::Xform now;
+		memcpy(now.q, b.q, sizeof(now.q));
+		for (int c = 0; c < 3; ++c)
+			now.t[c] = b.p[c] + sink[c];
+		const float visibility = r.pivots[i].visibility;
+		r.pivots[i] = RA3Render::compose(now, RA3Render::compose(inv, r.pivots[i]));
+		r.pivots[i].visibility = visibility;
+	}
 }
 
 void updateHidden(Runtime &r)
@@ -1246,8 +1485,14 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			const ModelState *ms = currentModelState(r);
 			options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
 			lookOf(draw, options);
+			options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
 			if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
-				RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+			{
+				if (r.scale != 1.0f)
+					RA3Render::draw(*r.model, r.pivots, scaledView(view, r.scale, r.scaleOrigin), r.rgb, r.flashes, parts, &options);
+				else
+					RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+			}
 		}
 		return;
 	}
@@ -1384,6 +1629,14 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 
 	const ModelConditionFlags &cond = draw->getModelConditionFlags();
 	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
+	// (R10.18) a wreck's pieces flying apart
+	if (r.states && r.states->dynamics)
+	{
+		const Vector3 at = m_transform.Get_Translation();
+		Coord3D pos;
+		pos.set(at.X, at.Y, at.Z);
+		runDynamics(r, *r.states, pos);
+	}
 	updateParticles(r);
 	// (R7.8: a drawable of no object, what is being placed, in the local player's colour)
 	const Player *local = obj || !ThePlayerList ? nullptr : ThePlayerList->getLocalPlayer();
@@ -1399,8 +1652,43 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	const ModelState *ms = currentModelState(r);
 	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
 	lookOf(draw, options);
+	// (R10.18) shrunk: drawn smaller about where it stands, a fifth of the way there a frame (it shrinks and grows back)
+	{
+		const float want = drawnScaleOf(obj);
+		r.scale += (want - r.scale) * 0.2f;
+		if (fabsf(r.scale - want) < 0.01f)
+			r.scale = want;
+		const Vector3 at = m_transform.Get_Translation();
+		r.scaleOrigin[0] = at.X;
+		r.scaleOrigin[1] = at.Y;
+		r.scaleOrigin[2] = at.Z;
+	}
+	// (R10.18, the user's issue 24) the Athena's shield up: its dome (what hangs off the shield's bone) drawn the
+	// shield's size, growing with it
+	r.partScales.clear();
+	if (obj && r.model)
+		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+			if (const RA3ShieldSphereUpdate *shield = dynamic_cast<const RA3ShieldSphereUpdate *>(*m))
+			{
+				const Real size = shield->getDrawnSize();
+				const int pivot = size > 0.0f && shield->getShieldBone().isNotEmpty() ? r.model->pivotIndex(shield->getShieldBone().str()) : -1;
+				if (pivot >= 0)
+				{
+					r.partScales.assign(r.model->partCount(), 1.0f);
+					for (size_t i = 0; i < r.partScales.size(); ++i)
+						if (r.model->partUnder(i, pivot))
+							r.partScales[i] = (float)size;
+				}
+				break;
+			}
+	options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
 	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
-		RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+	{
+		if (r.scale != 1.0f)
+			RA3Render::draw(*r.model, r.pivots, scaledView(view, r.scale, r.scaleOrigin), r.rgb, r.flashes, parts, &options);
+		else
+			RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2269,7 +2557,17 @@ Bool RA3ModelDraw::weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) c
 	const Runtime *r = static_cast<const Runtime *>(m_runtime);
 	if (r && r->poseFrame + 2 >= s_frame && r->model && r->model->container && r->model->container->instanceId == ms.container &&
 	    pivot < (int)r->pivots.size())
+	{
 		out = toMatrix3D(r->pivots[pivot]);
+		// (R10.18) where it is drawn when shrunk
+		if (r->scale != 1.0f)
+		{
+			const Vector3 p = out.Get_Translation();
+			out.Set_Translation(Vector3(r->scaleOrigin[0] + (p.X - r->scaleOrigin[0]) * r->scale,
+			                            r->scaleOrigin[1] + (p.Y - r->scaleOrigin[1]) * r->scale,
+			                            r->scaleOrigin[2] + (p.Z - r->scaleOrigin[2]) * r->scale));
+		}
+	}
 	else
 		out.mul(*draw->getTransformMatrix(), toMatrix3D(rp->pivots[pivot]));
 	return TRUE;

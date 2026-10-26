@@ -63,6 +63,9 @@ void RA3ShieldSphereUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MaxDamage", INI::parseReal, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_maxDamage) },
 		{ "NotAbsorbed", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_notAbsorbed) },
 		{ "Status", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_status) },
+		{ "ModelCondition", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_modelConditions) },
+		{ "ShieldBone", INI::parseAsciiString, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_shieldBone) },
+		{ "ShieldSize", INI::parseReal, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_shieldSize) },
 		{ "AlliesPass", INI::parseBool, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_alliesPass) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_filter) },
 		{ "InsideFilter", parseFilter, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_insideFilter) },
@@ -94,7 +97,16 @@ Real RA3ShieldSphereUpdate::getRadius() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Its statuses on or off: Red Alert 3's (RA3WeaponStatuses), and the engine's of that name */
+Real RA3ShieldSphereUpdate::getDrawnSize() const
+{
+	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
+	const Real radius = getRadius();
+	return radius > 0.0f && d->m_radiusMax > 0.0f ? d->m_shieldSize * radius / d->m_radiusMax : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Its statuses on or off: Red Alert 3's (RA3WeaponStatuses), and the engine's of that name; (R10.18, the user's issue 24)
+	* its ModelCondition with them (the Athena's animation state for it shows its dome, ATHENASHIELD) */
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::setStatus(Bool on)
 {
@@ -106,6 +118,16 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 		const Int bit = ObjectStatusMaskType::getSingleBitFromName(st.str());
 		if (bit >= 0)
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+	}
+	for (const AsciiString &mc : getRA3ShieldSphereUpdateModuleData()->m_modelConditions)
+	{
+		const Int bit = ModelConditionFlags::getSingleBitFromName(mc.str());
+		if (bit < 0)
+			continue;
+		if (on)
+			obj->setModelConditionState((ModelConditionFlagType)bit);
+		else
+			obj->clearModelConditionState((ModelConditionFlagType)bit);
 	}
 }
 

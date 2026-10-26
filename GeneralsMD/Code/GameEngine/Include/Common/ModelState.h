@@ -301,6 +301,8 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_PARKINGPLACE_2_DOOR_CLOSED,
 	MODELCONDITION_PARKINGPLACE_3_DOOR_CLOSED,
 	MODELCONDITION_PARKINGPLACE_4_DOOR_CLOSED,
+	MODELCONDITION_LOCOMOTOR_NORMAL_UPGRADED,	///< OpenCNC (Red Alert 3, R10.18): what a ShieldSphereUpdate sets while it is up (the
+	                                         	///< Athena's animation state for it shows its dome)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

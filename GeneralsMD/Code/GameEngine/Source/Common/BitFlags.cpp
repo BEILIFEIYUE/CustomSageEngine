@@ -241,6 +241,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"PARKINGPLACE_2_DOOR_CLOSED",
 	"PARKINGPLACE_3_DOOR_CLOSED",
 	"PARKINGPLACE_4_DOOR_CLOSED",
+	"LOCOMOTOR_NORMAL_UPGRADED",
 
 	nullptr
 };

@@ -1,0 +1,20 @@
+# A shrunk unit (R10.18, the user's issue 22): a Cryocopter's shrink ray at an enemy IFV next to another one; shrunk
+# (AttributeMod_AlliedSupportAircraftShrinkRay: SHRINK_EFFECT, COLLISION_GEOMETRY_SIZE_MULT 50%) it is drawn half its
+# size about where it stands. Pictures look_shrink0 (before), look_shrink1 (shrunk) in VK8_DUMP_DIR. Windowed:
+# -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+0: anchor at 1520 1980
+0: spawn cc me AlliedSupportAircraft near start -560 -30 facing 0
+0: spawn v1 enemy AlliedAntiAirVehicleTech1 near cc 140 0 facing 180
+0: spawn v2 enemy AlliedAntiAirVehicleTech1 near v1 0 60 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: v1 stop
+6: v2 stop
+10: camera v1
+30: shot look_shrink0
+40: cc ability RA3_SpecialPower_ShrinkRay v1
+100: expect v1 modified AttributeMod_AlliedSupportAircraftShrinkRay
+100: expect v1 condition SHRINK_EFFECT
+110: shot look_shrink1
+130: quit

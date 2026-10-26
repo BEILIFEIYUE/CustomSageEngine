@@ -4031,6 +4031,15 @@ std::string Importer::object(const Asset &go)
 				const std::string status = flagNames(m.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames);
 				if (!status.empty())
 					behaviors += "    Status = " + status + "\n";
+				// (R10.18) the model condition while it is up (the Athena's dome)
+				const std::string conditions = flagNames(m.getFlags("ModelCondition", ModelConditionWords), ModelConditionNames);
+				if (!conditions.empty())
+					behaviors += "    ModelCondition = " + conditions + "\n";
+				// (R10.18) what of the model is the dome (what hangs off this bone), and its size
+				const std::string bone = m.getString("ShieldBoneName");
+				if (!bone.empty())
+					behaviors += "    ShieldBone = " + bone + "\n";
+				behaviors += "    ShieldSize = " + num(m.getFloat("ShieldSizeMultiplier", 1)) + "\n";
 				// (ShieldSphereUpdateOptionFlag: ALLOW_ALLIES_PROJECTTILE_GOTHROUGH, its only one)
 				if (flagSet(m.getFlags("Options", 1), 0))
 					behaviors += "    AlliesPass = Yes\n";

@@ -256,6 +256,12 @@ struct LaserLook
 	// the LaserState of that id
 	std::string originBone;
 	std::vector<const RA3Particles::Template *> endSystems, startSystems;
+	// (R10.18, the user's issue 23) a ConvergingLaserState: lit by itself while the object shows its ModelConditions,
+	// for Lifetime; its end goes from Radius off the target (at ConvergingAngle from the line to it, turning by
+	// AngleRotation) to the target
+	bool converging = false;
+	ModelConditionFlags conditions;
+	float radius = 0, angle = 0, rotation = 0, lifetime = 0;    // angles in radians, the lifetime in seconds
 };
 
 struct Beam
@@ -267,12 +273,14 @@ struct Beam
 	Coord3D target;
 	UnsignedInt start = 0, end = 0;         // logic frames
 	Real overShoot = 0;
+	bool converging = false;                // (R10.18) a ConvergingLaserState's
 	std::vector<RA3Particles::SystemId> endSystems, startSystems;
 };
 
 struct LaserRuntime
 {
 	bool resolved = false;
+	bool conditionsShown = false;           // (R10.18) a converging one: the object showed its conditions last frame
 	LaserLook look;
 	std::vector<Beam> beams;    // a weapon's one; a Prism node's several (RA3ScatterUpdate)
 };
@@ -354,6 +362,22 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		look.originBone = nameOrHash(b, "OriginBoneName");
 		particleList(b, "LaserEndParticleSystem", look.endSystems);
 		particleList(b, "LaserStartParticleSystem", look.startSystems);
+		if (b.isType("ConvergingLaserState"))
+		{
+			look.converging = true;
+			look.radius = b.getFloat("Radius");
+			look.angle = b.getFloat("ConvergingAngle");
+			look.rotation = b.getFloat("AngleRotation");
+			look.lifetime = b.getFloat("Lifetime", 1);
+			const std::vector<uint32_t> bits = b.getFlags("ModelConditions", Sage::ModelConditionWords);
+			for (const Sage::EnumName *e = Sage::ModelConditionNames; e->name; ++e)
+				if (e->value >= 0 && (unsigned)e->value / 32 < bits.size() && (bits[e->value / 32] >> (e->value % 32)) & 1)
+				{
+					const Int bit = ModelConditionFlags::getSingleBitFromName(e->name);
+					if (bit >= 0)
+						look.conditions.set(bit);
+				}
+		}
 		break;
 	}
 	// GGC_RA3_TEXTURE_DUMP=<folder>: the beams' textures written there as .dds (to look at them)
@@ -688,9 +712,53 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 	const UnsignedInt now = TheGameLogic->getFrame();
 	for (RA3LaserDraw *d = s_firstLaser; d; d = d->m_next)
 	{
+		// (R10.18) a converging beam lights by itself: read what it is first
+		if (!d->m_state && d->getDrawable() && d->getDrawable()->getObject())
+		{
+			LaserRuntime *nr = new LaserRuntime;
+			nr->resolved = true;
+			readLaser(d->getRA3ModelDrawModuleData(), nr->look);
+			d->m_state = nr;
+		}
 		LaserRuntime *r = static_cast<LaserRuntime *>(d->m_state);
 		if (!r)
 			continue;
+		if (r->look.valid && r->look.converging)
+		{
+			const Drawable *draw = d->getDrawable();
+			const Object *obj = draw ? draw->getObject() : nullptr;
+			const Bool shown = obj && r->look.conditions.any() &&
+			                   draw->getDrawConditions().testSetAndClear(r->look.conditions, ModelConditionFlags());
+			if (shown && !r->conditionsShown)
+			{
+				// at what it attacks
+				const AIUpdateInterface *ai = obj->getAI();
+				const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+				const Coord3D *at = victim ? victim->getPosition() : ai ? ai->getCurrentVictimPos() : nullptr;
+				if (at)
+				{
+					for (Beam &old : r->beams)
+						stopBeamSystems(old);
+					r->beams.clear();
+					r->beams.push_back(Beam());
+					Beam &b = r->beams.back();
+					b.on = true;
+					b.converging = true;
+					b.wslot = PRIMARY_WEAPON;
+					b.victim = victim ? victim->getID() : INVALID_ID;
+					b.target = *at;
+					b.start = now;
+					b.end = now + std::max(1u, (UnsignedInt)(r->look.lifetime * LOGICFRAMES_PER_SECOND + 0.5f));
+					if (logBeams())
+					{
+						fprintf(stderr, "[ra3beams] converging laser %d of %s lit for %.1f s at %.0f %.0f %.0f\n", r->look.laserStateId,
+						        draw->getTemplate()->getName().str(), r->look.lifetime, at->x, at->y, at->z);
+						fflush(stderr);
+					}
+				}
+			}
+			r->conditionsShown = shown;
+		}
 		for (size_t bi = 0; bi < r->beams.size();)
 		{
 			Beam &b = r->beams[bi];
@@ -707,6 +775,15 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			Coord3D to = b.target;
 			if (const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr)
 				victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+			// (R10.18) a converging beam: Radius off it at first, at its angle from the line to it, turning, to it at the end
+			if (b.converging)
+			{
+				const float frac = std::min(1.0f, (now - b.start) / std::max(1.0f, (float)(b.end - b.start)));
+				const float base = atan2f(to.y - from.y, to.x - from.x);
+				const float a = base + r->look.angle + r->look.rotation * frac, off = r->look.radius * (1.0f - frac);
+				to.x += cosf(a) * off;
+				to.y += sinf(a) * off;
+			}
 			float f[3] = {from.x, from.y, from.z}, t[3] = {to.x, to.y, to.z};
 			const float dx = t[0] - f[0], dy = t[1] - f[1], dz = t[2] - f[2];
 			const float length = sqrtf(dx * dx + dy * dy + dz * dz);

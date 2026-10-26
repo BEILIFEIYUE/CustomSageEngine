@@ -1432,7 +1432,8 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 }
 
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
-              unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0)
+              unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0,
+              float scale = 1.0f)
 {
 	const std::vector<TextureSwap> *swaps = options ? options->textures : nullptr;
 	const RA3FX::Effect &e = effect ? *effect : *part.effect;
@@ -1466,7 +1467,13 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	const Xform &own = part.bone < pivots.size() ? pivots[part.bone] : pivots[0];
 	if (!skinned && own.visibility < 0.5f)
 		return;
-	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), toMat(own), 3);
+	Mat world = toMat(own);
+	// (R10.18) a part drawn bigger or smaller about its pivot (the Athena's shield dome, its size the shield's)
+	if (scale != 1.0f && !skinned)
+		for (int r = 0; r < 3; ++r)
+			for (int c = 0; c < 3; ++c)
+				world.m[r][c] *= scale;
+	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), world, 3);
 	if (const RA3FX::Param *bones = findParam(e, nullptr, "Sas.Skeleton.MeshToJointToWorld[*]", nullptr))
 	{
 		for (unsigned b = 0; b + 1 < bones->regs && b / 2 < part.mesh.palette.size(); b += 2)
@@ -2165,6 +2172,25 @@ bool Model::partIs(size_t i, const char *subObject) const
 	return dot != std::string::npos && id.compare(dot + 1, std::string::npos, want) == 0;
 }
 
+int Model::pivotParent(size_t i) const
+{
+	return impl && i < impl->hierarchy.size() ? impl->hierarchy[i].parent : -1;
+}
+
+bool Model::partUnder(size_t i, int pivot) const
+{
+	if (!impl || i >= impl->parts.size() || pivot < 0)
+		return false;
+	int at = (int)impl->parts[i].bone;
+	for (int guard = 0; at >= 0 && guard < 256; ++guard)
+	{
+		if (at == pivot)
+			return true;
+		at = (size_t)at < impl->hierarchy.size() ? impl->hierarchy[at].parent : -1;
+	}
+	return false;
+}
+
 bool Model::partHidden(size_t i) const
 {
 	return impl && i < impl->parts.size() && impl->parts[i].hidden;
@@ -2485,12 +2511,19 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
           const DrawOptions *options)
 {
 	const ShaderOverride *over = options ? options->shaderOverride : nullptr;
+	// (R10.18) a part's size
+	const std::vector<float> *scales = options ? options->partScales : nullptr;
+	auto scaleOf = [&](const Part &p) -> float
+	{
+		const size_t i = (size_t)(&p - m.impl->parts.data());
+		return scales && i < scales->size() && (*scales)[i] > 0.0f ? (*scales)[i] : 1.0f;
+	};
 	// (R10.15) a part as the override draws it (or as it is)
 	auto drawShown = [&](const Part &p)
 	{
 		if (!over)
 		{
-			drawPart(p, *p.technique, pivots, view, teamRGB, options);
+			drawPart(p, *p.technique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
 			return;
 		}
 		const RA3FX::Effect *e = nullptr;
@@ -2498,7 +2531,7 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 		// (its every pass: the frozen look is the object, then the ice added over it)
 		if (overridden(*over, p, e, t))
 			for (unsigned k = 0; k < t->passCount; ++k)
-				drawPart(p, *t, pivots, view, teamRGB, options, e, k);
+				drawPart(p, *t, pivots, view, teamRGB, options, e, k, scaleOf(p));
 	};
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
@@ -2527,7 +2560,7 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
 			if (!isHidden && !p.flash && p.shadowTechnique)
-				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options);
+				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
 		}
 		return;
 	}

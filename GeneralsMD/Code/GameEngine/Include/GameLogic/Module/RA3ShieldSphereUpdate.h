@@ -61,6 +61,9 @@ public:
 	Real m_maxDamage = 0.0f;
 	std::vector<AsciiString> m_notAbsorbed;
 	std::vector<AsciiString> m_status;
+	std::vector<AsciiString> m_modelConditions;	///< (R10.18) set while it is up (the Athena's LOCOMOTOR_NORMAL_UPGRADED: its dome shown)
+	AsciiString m_shieldBone;           ///< (R10.18) what of the model is the dome: what hangs off this bone (for the eye)
+	Real m_shieldSize = 1.0f;           ///< the dome drawn this many times its size at RadiusMax (for the eye)
 	Bool m_alliesPass = FALSE;
 	WeaponObjectFilter m_filter;
 	WeaponObjectFilter m_insideFilter;
@@ -100,6 +103,9 @@ public:
 
 	Real getRadius() const;
 	Real getAbsorbed() const { return m_absorbed; }
+	/// (R10.18) how big its dome is drawn now: ShieldSize at RadiusMax, as the radius grows (0: down); for the eye
+	Real getDrawnSize() const;
+	const AsciiString &getShieldBone() const { return getRA3ShieldSphereUpdateModuleData()->m_shieldBone; }
 
 private:
 	Bool takes(const Object *victim, const DamageInfo *damage) const;
