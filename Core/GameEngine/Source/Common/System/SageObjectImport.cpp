@@ -2204,6 +2204,33 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult)
 	s += "  TurnPivotOffset = " + num(std::max(-1.0f, std::min(1.0f, f("TurnPivotOffset")))) + "\n";
 	s += std::string("  HasSuspension = ") + (b("HasSuspension") ? "Yes" : "No") + "\n";
 	s += std::string("  CanMoveBackwards = ") + (b("CanMoveBackward") ? "Yes" : "No") + "\n";
+	// (R11.1) what its object is while this is its locomotor (ActiveObjectStatus, ActiveModelConditions; the engine's
+	// AIUpdateInterface::applyRA3LocomotorState): a water locomotor's WATER_LOCOMOTOR_ACTIVE (the Riptide ACV's torpedoes
+	// need it) and OVER_WATER. Not SUBMERGED / SURFACED (a submarine's, kept by AIUpdateInterface: R5.6) nor the model
+	// condition OVER_WATER (kept by the locomotor where it goes: R5.12, R10.14)
+	{
+		std::string status;
+		const std::string all = flagNames(t.getFlags("ActiveObjectStatus", ObjectStatusWords), ObjectStatusNames);
+		size_t from = 0;
+		while (from < all.size())
+		{
+			size_t to = all.find(' ', from);
+			if (to == std::string::npos)
+				to = all.size();
+			const std::string st = all.substr(from, to - from);
+			from = to + 1;
+			if (!st.empty() && st != "SUBMERGED" && st != "SURFACED")
+				status += " " + st;
+		}
+		if (!status.empty())
+			s += "  RA3ActiveStatus =" + status + "\n";
+		std::string mc = conditionNames(t, "ActiveModelConditions", nullptr);
+		const size_t ow = (mc + " ").find(" OVER_WATER ");
+		if (ow != std::string::npos)
+			mc.erase(ow, strlen(" OVER_WATER"));
+		if (!mc.empty())
+			s += "  RA3ActiveModelConditions =" + mc + "\n";
+	}
 	s += "End\n\n";
 	res.locomotorIni += s;
 	return name;
@@ -2794,6 +2821,17 @@ std::string Importer::object(const Asset &go)
 	{
 		const std::string own = t.getString("DisplayName");
 		if (!own.empty())
+			label = own;
+	}
+	else
+	{
+		// (R11.1, the user's issue 30) Red Alert 3's objects name their label too, and it is often another's: an object's
+		// copy (the Riptide ACV the war factory makes, AlliedAntiInfantryVehicle_Ground: Name:AlliedAntiInfantryVehicle;
+		// the naval MCVs and ore collectors), the tech buildings (OilDerrick: Name:TechBuildingOilDerrick), the ore nodes,
+		// the walls, the civilian buildings; the Mecha Tengu's (Name:JapanAntiInfantryVehicle_ground) is its land form's.
+		// NAME:<object> when it names none, or one without text
+		const std::string own = t.getString("DisplayName");
+		if (!own.empty() && (!opt.hasText || opt.hasText(own.c_str())))
 			label = own;
 	}
 	if (!opt.hasText || opt.hasText(label.c_str()))
@@ -5437,6 +5475,17 @@ std::string Importer::object(const Asset &go)
 			for (const TokenObject &ts : m.list("ToggleState"))
 			{
 				const std::vector<uint32_t> f = ts.getFlags("ObjectStatus", ObjectStatusWords);
+				for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+					if (flagSet(f, e->value) && std::find(dynamicNames.begin(), dynamicNames.end(), e->name) == dynamicNames.end())
+						dynamicNames.push_back(e->name);
+			}
+	// (R11.1) and its locomotors' (ActiveObjectStatus: a water locomotor's WATER_LOCOMOTOR_ACTIVE, OVER_WATER, on while it
+	// is the one: AIUpdateInterface::applyRA3LocomotorState; the Riptide ACV's torpedoes on the sea)
+	for (const TokenObject &ls : t.list("LocomotorSet"))
+		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
+			if (l->data)
+			{
+				const std::vector<uint32_t> f = TokenObject::root(*l).getFlags("ActiveObjectStatus", ObjectStatusWords);
 				for (const EnumName *e = ObjectStatusNames; e->name; ++e)
 					if (flagSet(f, e->value) && std::find(dynamicNames.begin(), dynamicNames.end(), e->name) == dynamicNames.end())
 						dynamicNames.push_back(e->name);

@@ -3663,7 +3663,14 @@ static Sage::ImportOptions importOptions()
 	{ return TheSpecialPowerStore && TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(n)) != nullptr; };
 	// (0.4) a DisplayName whose text is empty is not accepted (INI::parseAndTranslateLabel): left out (a label the string
 	// table has not got is: its text says so)
-	opt.hasText = [](const char *label) { return !TheGameText || !TheGameText->fetch(label).isEmpty(); };
+	// (R11.1) whether the string file has the label (fetch gives "MISSING: ..." for one it has not: not empty)
+	opt.hasText = [](const char *label) {
+		if (!TheGameText)
+			return true;
+		Bool exists = FALSE;
+		TheGameText->fetch(label, &exists);
+		return exists != FALSE;
+	};
 	opt.all = [](const char *type)
 	{
 		std::vector<const Sage::Asset *> out;

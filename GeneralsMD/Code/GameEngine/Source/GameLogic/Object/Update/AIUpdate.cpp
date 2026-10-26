@@ -247,6 +247,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_moveOutOfWay2 = INVALID_ID;
 	m_locomotorSet.clear();
 	m_curLocomotor = nullptr;
+	m_ra3LocomotorApplied = nullptr;
 	m_curLocomotorSet = LOCOMOTORSET_INVALID;
 	m_locomotorGoalType = NONE;
 	m_locomotorGoalData.zero();
@@ -631,6 +632,7 @@ void AIUpdateInterface::onObjectCreated()
 		m_stateMachine = makeStateMachine();
 		m_stateMachine->initDefaultState();
 	}
+	applyRA3LocomotorState();	// (R11.1)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -907,6 +909,43 @@ void AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 		// ditto for ultra-accuracy.
 		m_curLocomotor->setUltraAccurate(FALSE);
 	}
+	applyRA3LocomotorState();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R11.1): what the object is while it has its current locomotor: Red Alert 3's
+	ActiveObjectStatus and ActiveModelConditions (a water locomotor's WATER_LOCOMOTOR_ACTIVE and OVER_WATER: the Riptide
+	ACV's torpedoes need the first, the user's issue 32). The last locomotor's off, this one's on. The engine's own
+	locomotors have none: nothing changes for them */
+void AIUpdateInterface::applyRA3LocomotorState()
+{
+	const LocomotorTemplate *now = m_curLocomotor ? m_curLocomotor->getLocomotorTemplate() : nullptr;
+	if (!now || now == m_ra3LocomotorApplied)
+		return;
+	const LocomotorTemplate *was = m_ra3LocomotorApplied;
+	static const Bool OLD = getenv("GGC_RA3_LOCOSTATUS_OLD") != nullptr;	// (as before R11.1: none of it; to compare)
+	if (OLD || (!now->hasRA3ActiveState() && !(was && was->hasRA3ActiveState())))
+	{
+		m_ra3LocomotorApplied = now;
+		return;
+	}
+	Object *obj = getObject();
+	// not yet when the object's statuses are not there yet (RA3WeaponStatuses, made after this module when the object is
+	// made: it asks again once it is)
+	if (!obj->getRA3WeaponStatuses())
+		return;
+	m_ra3LocomotorApplied = now;
+	if (was)
+	{
+		for (const AsciiString &s : was->getRA3ActiveStatus())
+			RA3WeaponStatuses::set(obj, s.str(), FALSE);
+		if (was->getRA3ActiveModelConditions().any())
+			obj->clearModelConditionFlags(was->getRA3ActiveModelConditions());
+	}
+	for (const AsciiString &s : now->getRA3ActiveStatus())
+		RA3WeaponStatuses::set(obj, s.str(), TRUE);
+	if (now->getRA3ActiveModelConditions().any())
+		obj->setModelConditionFlags(now->getRA3ActiveModelConditions());
 }
 
 //----------------------------------------------------------------------------------------------------------

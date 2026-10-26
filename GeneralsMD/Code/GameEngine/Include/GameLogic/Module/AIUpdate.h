@@ -574,6 +574,9 @@ public:
 	Bool setRA3Stance(const char *stance);	///< by name; FALSE for an unknown one
 	void setRA3Stance(Int stance);
 	Int getRA3Stance() const { return m_ra3Stance; }
+	/// OpenCNC (Red Alert 3, R11.1): the current locomotor's statuses and model conditions on, the last one's off
+	/// (Red Alert 3's ActiveObjectStatus, ActiveModelConditions)
+	void applyRA3LocomotorState();
 	Bool isRA3HoldFire() const { return m_ra3Stance == RA3_STANCE_HOLD_FIRE; }	///< on the HOLD_FIRE stance
 
 	// Common AI "status" effects -------------------------------------------------------------------
@@ -769,6 +772,7 @@ private:
 	};
 	LocomotorSet			m_locomotorSet;
 	Locomotor*				m_curLocomotor;
+	const LocomotorTemplate*	m_ra3LocomotorApplied;	///< OpenCNC (R11.1): the locomotor whose statuses and model conditions the object has (applyRA3LocomotorState)
 	LocomotorSetType	m_curLocomotorSet;
 	LocoGoalType			m_locomotorGoalType;
 	Coord3D						m_locomotorGoalData;

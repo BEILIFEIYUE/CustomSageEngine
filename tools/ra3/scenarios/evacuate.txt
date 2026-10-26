@@ -1,0 +1,17 @@
+# A transport's evacuate button and its name (R11.1, the user's issue 30): the war factory's Riptide ACV
+# (AlliedAntiInfantryVehicle_Ground: its DisplayName is the Riptide's, Name:AlliedAntiInfantryVehicle) on land with two
+# peacekeepers in it, selected (the real mouse); its panel shows its name and its evacuate (EVACUATE: UnitAbilityButtonTemplate's
+# Evacuate), which lets them out: Data/Lua/tests/game/evacuate.lua (the interface's mouse). Map: -ra3skirmish
+# map_mp_2_feasel1, windowed (-win -xres 1280 -yres 720 -noFPSLimit).
+
+0: anchor at 1520 1980
+0: spawn rt me AlliedAntiInfantryVehicle_Ground near start -400 -150 facing 90
+0: spawn p1 me AlliedAntiInfantryInfantry near rt -80 -40 facing 0
+0: spawn p2 me AlliedAntiInfantryInfantry near rt -80 40 facing 0
+0: everyone stance HOLD_FIRE
+0: lua tests.game.evacuate
+1: camera near start -400 -150
+5: all stop
+10: p1 enter rt
+10: p2 enter rt
+900: quit

@@ -35,6 +35,9 @@
 #include "Common/Snapshot.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/LocomotorSet.h"
+#include "Common/ModelState.h"
+
+#include <vector>
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Locomotor;
@@ -137,6 +140,11 @@ public:
 
 	void friend_setName(const AsciiString& n) { m_name = n; }
 
+	/// OpenCNC (Red Alert 3, R11.1): what its object is while this is its locomotor (AIUpdateInterface applies it)
+	const std::vector<AsciiString>& getRA3ActiveStatus() const { return m_ra3ActiveStatus; }
+	const ModelConditionFlags& getRA3ActiveModelConditions() const { return m_ra3ActiveModelConditions; }
+	Bool hasRA3ActiveState() const { return !m_ra3ActiveStatus.empty() || m_ra3ActiveModelConditions.any(); }
+
 	void validate();
 
 	/// OpenCNC (Red Alert 3, R5.9): the surfaces it can use (can a transformer land here)
@@ -216,6 +224,8 @@ private:
 	UnsignedInt								m_resubmergeDelay;			///< OpenCNC (Red Alert 3): frames after its last shot it keeps its ATTACKING locomotor set (a submarine stays up)
 	Real											m_takeOffAndLandingSpeed;	///< OpenCNC (Red Alert 3's EasingTakeOffAndLanding, the Japanese transformers): up to its height or down to the ground at most this fast, per frame, whatever its lift (0: not so)
 	Real											m_takeOffAndLandingEasing;	///< OpenCNC (Red Alert 3's EasingPercentage): slower near the end; the more, the slower (0: at full speed)
+	std::vector<AsciiString>	m_ra3ActiveStatus;				///< OpenCNC (Red Alert 3's ActiveObjectStatus, R11.1): Red Alert 3 statuses its object has while this is its locomotor (a water one's WATER_LOCOMOTOR_ACTIVE: the Riptide ACV's torpedoes need it)
+	ModelConditionFlags				m_ra3ActiveModelConditions;	///< OpenCNC (Red Alert 3's ActiveModelConditions, R11.1): model conditions it has while this is (the Century bomber's FLYING)
 
 	Bool											m_locomotorWorksWhenDead;	///< should locomotor continue working even when object is "dead"?
 	Bool											m_allowMotiveForceWhileAirborne;	///< can we apply motive when airborne?
@@ -278,6 +288,7 @@ public:
 	LocomotorSurfaceTypeMask getLegalSurfaces() const { return m_template->m_surfaces; }
 
 	AsciiString getTemplateName() const { return m_template->m_name;}
+	const LocomotorTemplate* getLocomotorTemplate() const { return m_template; }	///< OpenCNC (R11.1)
 	Real getMinSpeed() const;
 	Real getMinTurnSpeed() const;
 	Real getAccelPitchLimit() const { return m_template->m_accelPitchLimit;}	///< Maximum amount we will pitch up or down under acceleration (including recoil.)

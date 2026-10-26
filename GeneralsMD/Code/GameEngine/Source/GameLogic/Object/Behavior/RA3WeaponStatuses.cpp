@@ -23,6 +23,7 @@
 #include "Common/SageEnums.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/WeaponSet.h"
 
@@ -115,6 +116,9 @@ void RA3WeaponStatuses::onObjectCreated()
 	getObject()->setRA3WeaponStatuses(this);
 	for (const AsciiString &s : getRA3WeaponStatusesModuleData()->m_initial)
 		set(getObject(), s.str(), TRUE);
+	// (R11.1) its locomotor's statuses (a water locomotor's WATER_LOCOMOTOR_ACTIVE), if its AI chose one before this
+	if (AIUpdateInterface *ai = getObject()->getAI())
+		ai->applyRA3LocomotorState();
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -1,0 +1,23 @@
+# A locomotor's statuses (R11.1, the user's issue 32): while a water locomotor is a unit's (the Riptide ACV on the sea,
+# AlliedAntiInfantryWaterLocomotor), the unit has its ActiveObjectStatus (WATER_LOCOMOTOR_ACTIVE OVER_WATER), and the
+# Riptide's torpedo launcher (its second slot: ObjectStatus WATER_LOCOMOTOR_ACTIVE) is its weapon there: it torpedoes a
+# ship. On land (its land locomotor) it has neither and the slot has none. The war factory's copy
+# (AlliedAntiInfantryVehicle_Ground) the same. GGC_RA3_LOCOSTATUS_OLD=1: as before (no status, no torpedoes).
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, the land north of its bay, as
+#   naval.txt); without graphics: -headless -noFPSLimit.
+
+0: spawn rw me AlliedAntiInfantryVehicle near start -1100 0 facing 90
+0: spawn rl me AlliedAntiInfantryVehicle_Ground at 1250 1500 facing 0
+0: spawn sh enemy JapanAntiVehicleShip near rw 260 0 facing 270
+0: everyone stance HOLD_FIRE
+5: all stop
+40: expect rw status WATER_LOCOMOTOR_ACTIVE
+40: expect rw status OVER_WATER
+40: expect rl nostatus WATER_LOCOMOTOR_ACTIVE
+40: expect rw weapon RA3_AlliedAntiInfantryVehicleTorpedoLauncher
+40: expect rl noweapon RA3_AlliedAntiInfantryVehicleTorpedoLauncher
+40: report rw rl sh
+41: rw attack sh
+400: report rw sh
+400: expect sh health < 1200
+400: quit

@@ -584,6 +584,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "ResubmergeDelay",		INI::parseDurationUnsignedInt, nullptr, offsetof(LocomotorTemplate, m_resubmergeDelay) },
 		{ "TakeOffAndLandingSpeed",		INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingSpeed) },
 		{ "TakeOffAndLandingEasing",		INI::parsePercentToReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingEasing) },
+		{ "RA3ActiveStatus",		INI::parseAsciiStringVector, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveStatus) },
+		{ "RA3ActiveModelConditions",		ModelConditionFlags::parseFromINI, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveModelConditions) },
 
 		{ "WanderWidthFactor", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderWidthFactor) },
 		{ "WanderLengthFactor",				 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_wanderLengthFactor) },

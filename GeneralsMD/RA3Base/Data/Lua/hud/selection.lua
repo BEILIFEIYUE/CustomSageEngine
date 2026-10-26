@@ -12,7 +12,8 @@
 --   "oreRemaining"           the game says otherwise)
 --   "abilities.0.stage"      the ability's button (UnitSecondaryAbilityCommandButton loaded into it: "_disabled", "_up",
 --                            "_over", "_down"; "image" / "disabledImage" its picture; a toggle's picture for its state);
---                            (R10.10) without one, the unit the building makes itself (UNIT_BUILD: the refinery's)
+--                            (R10.10) without one, the unit the building makes itself (UNIT_BUILD: the refinery's);
+--                            (R11.1) or a transport's evacuate (EVACUATE: the Riptide ACV's, the IFV's, the bunker's)
 --   "basicCommands"          attackMoveButton, reverseMoveButton, forceAttackButton, unitIntroButton
 --   "advCommands"            "_closed" / "_open" (its "openAdvancedCommandsButton"); on its "panel" the stances
 --                            (aggressive, guard, hold ground, hold fire), stop, force move, planning and waypoint mode
@@ -155,6 +156,11 @@ local function useAbility()
   -- (R10.10) a building's own unit (UNIT_BUILD: the refinery's ore collector): made by the first selected one
   if a.type == "UNIT_BUILD" then
     game.produce(s.ids[1], a.object)
+    return
+  end
+  -- (R11.1) a transport's evacuate: the selected ones let their passengers out (the game's evacuate order)
+  if a.type == "EVACUATE" then
+    game.evacuate()
     return
   end
   -- every selected object that has it
@@ -356,6 +362,23 @@ function selection.update(ms)
   for _, a in ipairs(game.abilities(first.id)) do
     if not ability and a.power and a.buttons and #a.buttons > 0 and (a.type == "SPECIAL_POWER") then
       ability = a
+    end
+  end
+  -- (R11.1) a transport's evacuate (EVACUATE, with its button): usable when one of the selected ones that has it
+  -- carries someone and is not on the water (the Riptide ACV's description: on land only)
+  if not ability then
+    for _, a in ipairs(game.abilities(first.id)) do
+      if not ability and a.type == "EVACUATE" and a.buttons and #a.buttons > 0 then
+        local loaded = false
+        for _, o in ipairs(objects) do
+          if (o.contained or 0) > 0 and not o.onWater then
+            for _, other in ipairs(game.abilities(o.id)) do
+              loaded = loaded or other.command == a.command
+            end
+          end
+        end
+        ability = { type = "EVACUATE", command = a.command, buttons = a.buttons, ready = loaded and 1 or 0 }
+      end
     end
   end
   if not ability then
