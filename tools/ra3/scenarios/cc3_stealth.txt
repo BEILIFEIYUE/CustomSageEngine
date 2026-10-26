@@ -1,0 +1,37 @@
+# Command & Conquer 3 (multi-game 1.3.12): stealth. Headless (~/tools/scencrc.sh cc3stealth on the device). A Nod stealth
+# tank (its own stealth, InvisibilityUpdate STARTS_ACTIVE) beside a GDI Predator: the Predator does not see it; ordered to
+# attack, it shows while it fires and is hit back; told to stop, it hides again. A GDI Pitbull (a detector) next to it:
+# detected. Really damaged (REALLYDAMAGED): it shows. A Nod Disruption Tower hides a Nod buggy in its 450 (BROADCAST);
+# driven out of it, the buggy shows.
+0: anchor at 1200 1000
+0: reveal
+0: spawn s me NODStealthTank at 1000 1000 facing 0
+0: spawn p enemy GDIPredator at 1250 1000 facing 180
+0: spawn pp me NODPowerPlant at 700 1450 facing 0
+0: spawn d me NODDisruptionTower at 1000 1400 facing 0
+0: spawn b me NODScorpionBuggy at 1000 1550 facing 0
+2: s stance HOLD_FIRE
+2: b stance HOLD_FIRE
+every 30: report s p b
+30: expect s status STEALTHED
+60: expect b status STEALTHED
+30: expect d nostatus STEALTHED
+150: expect s status STEALTHED
+150: expect s health = 1875
+160: s attack p
+250: expect s health < 1875
+250: expect p health < 3400
+260: s stop
+340: expect s status STEALTHED
+345: p stance HOLD_FIRE
+350: spawn pb enemy GDIPitbull at 1100 1050 facing 180
+351: pb stance HOLD_FIRE
+400: expect s status DETECTED
+410: remove pb
+450: s health 9
+470: expect s nostatus STEALTHED
+470: expect b status STEALTHED
+480: b move at 1500 1550
+700: expect b distance at 1000 1400 > 450
+700: expect b nostatus STEALTHED
+710: quit

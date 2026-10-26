@@ -333,6 +333,11 @@ Bool StealthUpdate::allowedToStealth( Object *stealthOwner ) const
 		}
 	}
 
+	// OpenCNC (multi-game 1.3.12): not while really damaged (Command & Conquer 3's stealth tank: REALLYDAMAGED); its body's
+	// damage state, not its model
+	if( (flags & STEALTH_NOT_WHILE_REALLY_DAMAGED) && self->getBodyModule()->getDamageState() >= BODY_REALLYDAMAGED )
+		return FALSE;
+
 	//We need all required status or else we fail
 	if( !self->getStatusBits().testForAll( data->m_requiredStatus ) )
 		return FALSE;

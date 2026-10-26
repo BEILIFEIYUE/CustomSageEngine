@@ -474,6 +474,7 @@
 - 场景 `cc3_squadjump.txt`（多游戏接入 1.3.10，无窗口）：重装机兵小队用跳跃背包：走到 420 以内后小队和 4 个成员一起起跳，各落到队形里的位置；冷却时再下命令什么也不做，冷却完在距离内马上跳。`~/tools/scencrc.sh cc3squadjump`，基线 `crc_base_cc3squadjump.txt`；加 `GGC_RA3_ABILITY=1` 写出每个技能的经过。
 - 场景 `cc3_squadglide.txt`（多游戏接入 1.3.10b，无窗口）：暗影小队起飞（滑翔翼：换成飞行的移动方式组，升到 130，不开火），飞 600，降落到指定地点；落地后站好队形，打掉靠近的 GDI 步枪小队。`~/tools/scencrc.sh cc3squadglide`，基线 `crc_base_cc3squadglide.txt`；加 `GGC_RA3_ABILITY=1` 写出起飞、降落的经过。
 - 场景 `cc3_squadfanatic.txt`（多游戏接入 1.3.11，无窗口）：狂热者小队攻击 400 外保持火力的掠食者坦克，成员和小队一起出发，冲到坦克边自爆，坦克被炸毁，小队随最后一个成员消失。`~/tools/scencrc.sh cc3squadfanatic`，基线 `crc_base_cc3squadfanatic.txt`。
+- 场景 `cc3_stealth.txt`（多游戏接入 1.3.12，无窗口）：Nod 隐形坦克隐形、开火时现形、停下重新隐形，被斗牛犬侦测到，重伤时现形；干扰塔给范围里的 Nod 蝎子车隐形，开出范围后现形。`~/tools/scencrc.sh cc3stealth`，基线 `crc_base_cc3stealth.txt`。1.3.12 起地图建筑和单位多了隐形模块，CC3 / 凯恩之怒场景的基线重录过（旧的 `*_1311.txt`）。
 - `dbgcrash.py <报告文件> <程序> [参数...]`（多游戏接入 1.3.5）：在一个最小的调试器下运行程序，第一次访问违例（和任何没人处理的异常）时把那个线程的栈写进报告文件（Windows SDK 的 x64 `dbghelp.dll`，程序旁边的 .pdb）。游戏自己的崩溃报告没写下来的时候用。
 - `stacks.py <Windows 进程号> [次数] [间隔秒]`（多游戏接入 1.3.4 之前）：卡住的进程每个线程的栈和 CPU 时间（Windows 上运行，用 Windows SDK 的 x64 `dbghelp.dll` 和 exe 旁边的 .pdb；没有公开符号的函数显示成它前面那个公开符号的名字）。游戏在后台运行时取它的进程号（MSYS 的 `/proc/<pid>/winpid`），`python stacks.py <进程号> 3 3`。
 - （多游戏接入 1.3.4 之前）没给 `-ra3lang` 时，只有红警 3、起义时刻按注册表里游戏自己的语言读数据（R10.7）；CC3、凯恩之怒、CC4 照旧读最新版本的数据和它的语言（CC3 是 chinese_s 1.9，凯恩之怒 english 1.2）。

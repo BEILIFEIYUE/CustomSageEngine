@@ -3288,6 +3288,16 @@ std::string Importer::object(const Asset &go)
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0, monitors = 0;
 	int dispatchPowers = 0;
+	// (multi-game 1.3.12) Command & Conquer 3's stealth (InvisibilityUpdate): the engine's StealthUpdate, one an object (the
+	// one of its own, STARTS_ACTIVE, before one it is given)
+	bool stealthWritten = false, hasOwnStealth = false;
+	if (structuredGame(currentGame()))
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("InvisibilityUpdate"))
+			{
+				const std::vector<uint32_t> o = m.getFlags("Options", 1);
+				hasOwnStealth |= flagSet(o, 0) && !flagSet(o, 1) && !flagSet(o, 2);
+			}
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
@@ -4585,6 +4595,87 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    RequiredStatus = " + required + "\n";
 			behaviors += "  End\n";
 		}
+		else if (m.isType("InvisibilityUpdate") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.12) Command & Conquer 3's and Kane's Wrath's stealth. Options: STARTS_ACTIVE (its own: the
+			// stealth tank, the snipers, the mines), BROADCAST (the Disruption Tower's field: RA3InvisibilityBroadcastUpdate,
+			// as the Mirage tank's), BROADCAST_INVERSE (in Tiberium: not yet). Without STARTS_ACTIVE it is given (by a
+			// field; the ones with RequiresUpgrade by the Operations Center's cloaking field too: not yet). When it shows:
+			// its nugget's ForbiddenConditions (model conditions: firing, aiming, reloading with a weapon; MOVING;
+			// REALLYDAMAGED) and ForbiddenStatus (the engine's statuses of those names)
+			const std::vector<uint32_t> o = m.getFlags("Options", 1);
+			const bool active = flagSet(o, 0), broadcast = flagSet(o, 1), inverse = flagSet(o, 2);
+			auto ms = [&](float s) { return num(roundf(std::max(s, 0.034f) * 1000)); };
+			if (broadcast)
+			{
+				behaviors += "  Behavior = RA3InvisibilityBroadcastUpdate ModuleTag_CC3InvisibilityBroadcast\n";
+				behaviors += "    BroadcastRange = " + num(m.getFloat("BroadcastRange", 0)) + "\n";
+				behaviors += "    UpdatePeriod = " + ms(m.getFloat("UpdatePeriod", 1)) + "\n";
+				behaviors += "    AffectsSelf = No\n";
+				const TokenObject f = m.object("BroadcastObjectFilter");
+				behaviors += "    Filter = " + (f.valid() ? objectFilter(f) : std::string("ANY ALLIES")) + "\n";
+				behaviors += "  End\n";
+			}
+			else if (!inverse && !stealthWritten && (active || !hasOwnStealth))
+			{
+				stealthWritten = true;
+				const TokenObject n = m.object("InvisibilityNugget");
+				std::set<std::string> levels;
+				std::string status, hint;
+				if (n.valid())
+				{
+					const std::string conditions = flagNames(n.getFlags("ForbiddenConditions", ModelConditionWords), ModelConditionNames);
+					size_t from = 0;
+					while (from < conditions.size())
+					{
+						size_t to = conditions.find(' ', from);
+						if (to == std::string::npos)
+							to = conditions.size();
+						const std::string c = conditions.substr(from, to - from);
+						from = to + 1;
+						const bool weaponCondition = c.rfind("PREATTACK_", 0) == 0 || c.rfind("FIRING_", 0) == 0 ||
+						                             c.rfind("RELOADING_", 0) == 0 || c.rfind("USING_WEAPON_", 0) == 0;
+						if (weaponCondition && c.size() > 2 && c[c.size() - 2] == '_')
+							levels.insert(c.back() == 'A' ? "FIRING_PRIMARY" : c.back() == 'B' ? "FIRING_SECONDARY" : "FIRING_TERTIARY");
+						else if (c == "ATTACKING" || c == "MOVING")
+							levels.insert(c);
+						else if (c == "REALLYDAMAGED")
+							levels.insert("REALLY_DAMAGED");
+					}
+					// (the statuses the engine has of those names)
+					static const char *const KNOWN_STATUS[] = {"IS_FIRING_WEAPON", "IS_AIMING_WEAPON", "USING_ABILITY", "IS_ATTACKING"};
+					auto known = [&](const std::string &names) {
+						std::string out;
+						for (const char *k : KNOWN_STATUS)
+							if ((" " + names + " ").find(std::string(" ") + k + " ") != std::string::npos)
+								out += std::string(out.empty() ? "" : " ") + k;
+						return out;
+					};
+					status = known(flagNames(n.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames));
+					hint = known(flagNames(n.getFlags("HintDetectableStates", ObjectStatusWords), ObjectStatusNames));
+				}
+				behaviors += "  Behavior = StealthUpdate ModuleTag_CC3Stealth\n";
+				behaviors += "    StealthDelay = " + ms(m.getFloat("UpdatePeriod", 1)) + "\n";
+				if (active)
+					behaviors += "    InnateStealth = Yes\n";
+				else
+					behaviors += "    InnateStealth = No\n    GrantedBySpecialPower = Yes\n    GrantKeptOnCommands = Yes\n";
+				if (!levels.empty())
+				{
+					std::string l;
+					for (const std::string &x : levels)
+						l += std::string(l.empty() ? "" : " ") + x;
+					behaviors += "    StealthForbiddenConditions = " + l + "\n";
+				}
+				if (!status.empty())
+					behaviors += "    ForbiddenStatus = " + status + "\n";
+				if (!hint.empty())
+					behaviors += "    HintDetectableConditions = " + hint + "\n";
+				behaviors += "    FriendlyOpacityMin = " + num(roundf(m.getFloat("OpacityMin", 0.4f) * 100)) + "%\n";
+				behaviors += "    FriendlyOpacityMax = " + num(roundf(m.getFloat("OpacityMax", 1.0f) * 100)) + "%\n";
+				behaviors += "  End\n";
+			}
+		}
 		else if (m.isType("AttachUpdate") || m.isType("MoneyGainAttachUpdate"))
 		{
 			// (R5.9) a weapon's AttachNugget puts the object onto its target: RA3AttachUpdate (its statuses on both,
@@ -5840,7 +5931,8 @@ std::string Importer::object(const Asset &go)
 	// (R5.10) a Mirage tank's field (RA3InvisibilityBroadcastUpdate) stealths the infantry and vehicles around it: every
 	// one of them can be (the engine's StealthUpdate, given for a while; not while it fires), but for the ones that
 	// disguise (their StealthUpdate is that)
-	if (vehicle || infantry)
+	// (multi-game 1.3.12: not Command & Conquer 3's, Kane's Wrath's: only those with stealth of their own can be given it)
+	if ((vehicle || infantry) && !structuredGame(currentGame()))
 	{
 		bool disguises = false;
 		for (const TokenObject &m : t.list("Behaviors"))
