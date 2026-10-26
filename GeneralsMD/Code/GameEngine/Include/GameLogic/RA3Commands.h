@@ -84,6 +84,16 @@ void postSelect(const std::vector<const Object *> &objects);
 void postMoveTo(const Coord3D &where);
 void postAttackMoveTo(const Coord3D &where);
 void postAttack(const Object *target);
+/// (R11.3) the orders of the selection panel's buttons and their keys: force attack (an object, the ground), force move,
+/// a waypoint (Generals' messages), reverse move (MSG_RA3_REVERSE_MOVE)
+void postForceAttack(const Object *target);
+void postForceAttackGround(const Coord3D &where);
+void postForceMoveTo(const Coord3D &where);
+void postAddWaypoint(const Coord3D &where);
+void postReverseMoveTo(const Coord3D &where);
+/// (the logic, after the selection was sent where the reverse move order says) the ones whose locomotor can drive backwards
+/// do so (AIUpdateInterface::setRA3ReverseMove)
+void startReverseMoves(const std::vector<ObjectID> &ids);
 void postStop();
 void postEvacuate();
 void postEnter(const Object *into);

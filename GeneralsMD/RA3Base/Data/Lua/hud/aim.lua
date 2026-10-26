@@ -3,7 +3,9 @@
 -- right button or Esc gives it up. One aim at a time; placing a building (hud/commandbar.lua) ends it too (ui.capture).
 -- (R10.15) A player power's radius cursor lies on the ground under the mouse meanwhile (game.aimCursor).
 --
--- aim.start(what, fn(x, y, picked))   what: a name for it (aim.what()); fn gets the map's x, y and game.pick's table
+-- aim.start(what, fn(x, y, picked) [, mode])   what: a name for it (aim.what()); fn gets the map's x, y and game.pick's
+--   table; (R11.3) mode: one of game.commandMode's ("forceAttack", "forceMove"), on while it is aimed (the cursor and the
+--   hints over what is under the mouse are that mode's)
 -- aim.cancel()   aim.what() -> what is aimed, or nil   aim.key(name, down) -> whether it took the key (Esc)
 -- aim.at(x, y) -> whether something was aimed: a place picked elsewhere (the radar: a place of the map) goes to it
 
@@ -20,7 +22,15 @@ local function cursor(what)
   end
 end
 
+-- (R11.3) the aim's click mode on or off
+local function mode(a, on)
+  if a and a.mode and game and game.commandMode then
+    game.commandMode(a.mode, on)
+  end
+end
+
 local function lost()
+  mode(current, false)
   current = nil
   cursor(nil)
 end
@@ -46,15 +56,17 @@ local function input(event, x, y)
   return false
 end
 
-function aim.start(what, fn)
+function aim.start(what, fn, clickMode)
   aim.cancel()
-  current = { what = what, fn = fn }
+  current = { what = what, fn = fn, mode = clickMode }
   ui.capture(input, lost)
   cursor(what)
+  mode(current, true)
 end
 
 function aim.cancel()
   if current then
+    mode(current, false)
     current = nil
     ui.capture(nil)
     cursor(nil)

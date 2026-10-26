@@ -537,6 +537,19 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			RA3Commands::execute(msg, msgPlayer);
 			break;
 		}
+		// OpenCNC (Red Alert 3, R11.3): the reverse move order: what is selected moves there, as MSG_DO_MOVETO; the ones whose
+		// locomotor can (CanReverseMove) drive backwards all the way
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
+		{
+			Coord3D dest = msg->getArgument( 0 )->location;
+			if( currentlySelectedGroup )
+			{
+				currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
+				currentlySelectedGroup->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
+				RA3Commands::startReverseMoves( currentlySelectedGroup->getAllIDs() );
+			}
+			break;
+		}
 		case GameMessage::MSG_DO_WEAPON_AT_LOCATION:
 		{
 			onDoWeaponAtLocation(msg, currentlySelectedGroup);

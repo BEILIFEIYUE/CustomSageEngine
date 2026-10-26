@@ -518,7 +518,10 @@ def cmd_names(args):
 # The LogicCommand types the interface has a button for (keep in step with GeneralsMD/RA3Base/Data/Lua/hud:
 # commandbar.lua builds, trains, researches; selection.lua's ability button, its orders and stances)
 HUD_TYPES = {"UNIT_BUILD", "CONSTRUCTION_YARD_CONSTRUCT", "OBJECT_UPGRADE", "PLAYER_UPGRADE", "SPECIAL_POWER",
-             "ATTACK_MOVE", "STOP", "SET_STANCE", "CANCEL_UNIT_BUILD", "CANCEL_UPGRADE"}
+             "ATTACK_MOVE", "STOP", "SET_STANCE", "CANCEL_UNIT_BUILD", "CANCEL_UPGRADE", "EVACUATE"}
+# (R11.3) the ones the original gives a right click, not a button: COLLECT (move to a place, picking up the crates on
+# the way: the crates are not built yet, a move), GARRISON_BUILDING (the engineer's capture: a right click on the building)
+RIGHT_CLICK_TYPES = {"COLLECT", "GARRISON_BUILDING"}
 
 
 def cmd_commands(args):
@@ -543,8 +546,9 @@ def cmd_commands(args):
     with open(os.path.join(args.out, "commands.tsv"), "w", encoding="utf-8") as fp:
         fp.write("type\tinterface\tobjects\tuses\n")
         for ty, uses in sorted(by_type.items(), key=lambda kv: -len(kv[1])):
-            fp.write("%s\t%s\t%d\t%s\n" % (ty, "yes" if ty in HUD_TYPES else "NO", len(uses), " ".join(uses)))
-            print("  %-30s %-4s %4d" % (ty, "yes" if ty in HUD_TYPES else "NO", len(uses)))
+            where = "yes" if ty in HUD_TYPES else "right-click" if ty in RIGHT_CLICK_TYPES else "NO"
+            fp.write("%s\t%s\t%d\t%s\n" % (ty, where, len(uses), " ".join(uses)))
+            print("  %-30s %-11s %4d" % (ty, where, len(uses)))
     print("written: %s" % os.path.join(args.out, "commands.tsv"))
 
 

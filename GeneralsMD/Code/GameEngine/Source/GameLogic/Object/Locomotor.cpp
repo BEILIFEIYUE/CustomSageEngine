@@ -371,6 +371,8 @@ LocomotorTemplate::LocomotorTemplate()
 	m_airborneTargetingHeight = INT_MAX;
 	m_stickToGround = false;
 	m_canMoveBackward = false;
+	m_ra3CanReverseMove = false;
+	m_ra3ReverseMoveSpeed = 0.75f;
 	m_hasSuspension = false;
 	m_wheelTurnAngle = 0;
 	m_maximumWheelExtension = 0;
@@ -572,6 +574,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "AirborneTargetingHeight", INI::parseInt, nullptr, offsetof( LocomotorTemplate, m_airborneTargetingHeight ) },
 		{ "StickToGround",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_stickToGround) },
 		{ "CanMoveBackwards",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_canMoveBackward) },
+		{ "RA3CanReverseMove",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3CanReverseMove) },
+		{ "RA3ReverseMoveSpeed",		INI::parsePercentToReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3ReverseMoveSpeed) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
 		{ "MaximumWheelExtension", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_maximumWheelExtension) },
@@ -1200,7 +1204,14 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	Bool wasBraking = obj->getStatusBits().test( OBJECT_STATUS_BRAKING );
 
 	physics->setTurning(TURN_NONE);
-	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
+	// OpenCNC (Red Alert 3, R11.3): sent by the reverse move order (AIUpdateInterface::isRA3ReverseMove), one that can
+	// drives backwards all the way, at its ReverseMoveSpeed (not what flies on wings or thrust)
+	const AIUpdateInterface *reverseAI = m_template->m_ra3CanReverseMove ? obj->getAI() : nullptr;
+	const Bool reverse = reverseAI && reverseAI->isRA3ReverseMove() && m_template->m_appearance != LOCO_WINGS &&
+	                     m_template->m_appearance != LOCO_THRUST;
+	if (reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
+		moveTowardsPositionReverse(obj, physics, goalPos, onPathDistToGoal, desiredSpeed * m_template->m_ra3ReverseMoveSpeed);
+	if (!reverse && (getAllowMotiveForceWhileAirborne() || !treatAsAirborne))
 	{
 		switch (m_template->m_appearance)
 		{
@@ -1235,6 +1246,9 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 					moveTowardsPositionOther(obj, physics, goalPos, onPathDistToGoal, desiredSpeed);
 					break;
 		}
+	}
+	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
+	{
 		// OpenCNC (Red Alert 3, R5.12): a unit that goes on water (an amphibious one, a ship) shows whether it is over
 		// it (OVER_WATER: its looks, sounds, crush levels), as the engine's hover locomotors do. (R10.14, the user's
 		// issue 17) One that has a locomotor of its own for the water (the attack dog: AlliedScoutInfantryLocomotorWater)
@@ -1421,6 +1435,63 @@ void Locomotor::moveTowardsPositionTreads(Object* obj, PhysicsBehavior *physics,
 
 		// apply forces to object
 		physics->applyMotiveForce( &force );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R11.3): the reverse move order. It turns its back to the goal (toward the point as far behind
+	it as the goal is ahead), slower the more it has to turn, and pushes itself backwards up to desiredSpeed, braking as
+	it comes near. */
+void Locomotor::moveTowardsPositionReverse(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed)
+{
+	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
+	const Real maxSpeed = getMaxSpeedForCondition(bdt);
+	if (desiredSpeed > maxSpeed)
+		desiredSpeed = maxSpeed;
+	const Real maxAcceleration = getMaxAcceleration(bdt);
+
+	const Coord3D *pos = obj->getPosition();
+	Coord3D behind = *pos;
+	behind.x -= goalPos.x - pos->x;
+	behind.y -= goalPos.y - pos->y;
+	Real relAngle = 0.0f;
+	PhysicsTurningType rotating = rotateTowardsPosition(obj, behind, &relAngle);
+	physics->setTurning(rotating);
+
+	const Real QUARTER_PI = PI / 4.0f;
+	Real angleCoeff = (Real)fabs(relAngle) / QUARTER_PI;
+	if (angleCoeff > 1.0f)
+		angleCoeff = 1.0f;
+	Real goalSpeed = (1.0f - angleCoeff) * desiredSpeed;
+
+	// (its speed backwards; braking as the treads do)
+	Real backSpeed = -physics->getForwardSpeed2D();
+	if (backSpeed < 0.0f)
+		backSpeed = 0.0f;
+	const Real slowDownTime = backSpeed / getBraking();
+	const Real slowDownDist = (backSpeed / 1.50f) * slowDownTime;
+	if (onPathDistToGoal < slowDownDist)
+	{
+		goalSpeed = backSpeed - getBraking();
+		if (goalSpeed < 0.0f)
+			goalSpeed = 0.0f;
+	}
+
+	const Real speedDelta = goalSpeed - backSpeed;
+	if (speedDelta != 0.0f)
+	{
+		const Real mass = physics->getMass();
+		const Real acceleration = (speedDelta > 0.0f) ? maxAcceleration : -getBraking();
+		Real accelForce = mass * acceleration;
+		const Real maxForceNeeded = mass * speedDelta;
+		if (fabs(accelForce) > fabs(maxForceNeeded))
+			accelForce = maxForceNeeded;
+		const Coord3D *dir = obj->getUnitDirectionVector2D();
+		Coord3D force;
+		force.x = -accelForce * dir->x;
+		force.y = -accelForce * dir->y;
+		force.z = 0.0f;
+		physics->applyMotiveForce(&force);
 	}
 }
 

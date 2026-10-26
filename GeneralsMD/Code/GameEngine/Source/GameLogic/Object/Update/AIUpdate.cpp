@@ -257,6 +257,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_attitude = ATTITUDE_NORMAL;
 	m_allowedToChase = FALSE;
 	m_ra3Stance = RA3_STANCE_GUARD;
+	m_ra3ReverseMove = FALSE;
 	m_nextMoodCheckTime = 0;
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
@@ -1097,6 +1098,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	// if it changes the code will always flow thru here anyway. (srj)
 	if (m_movementComplete)
 	{
+		m_ra3ReverseMove = FALSE;	// OpenCNC (R11.3): there
 		setQueueForPathTime(0);
 
 		// destroy path
@@ -2721,6 +2723,8 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 
 	if (!isAllowedToRespondToAiCommands(parms))
 		return;
+	// OpenCNC (Red Alert 3, R11.3): a new command ends a reverse move (its order sets it again after the move)
+	m_ra3ReverseMove = FALSE;
 
 #ifdef ALLOW_SURRENDER
 	// surrendered items have very limited options, and only via AI cmds

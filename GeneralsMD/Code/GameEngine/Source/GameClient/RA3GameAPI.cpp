@@ -54,6 +54,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameLogic/Locomotor.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/RA3Lan.h"
 #include "GameClient/View.h"
@@ -373,9 +374,22 @@ int gObject(lua_State *L)
 	setBool(L, "onWater", o->getDrawable() && o->getDrawable()->getModelConditionFlags().test(MODELCONDITION_OVER_WATER));
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
 	setInteger(L, "contained", o->getContain() ? o->getContain()->getContainCount() : 0);
+	// (R11.3) a building's rally point (where what it makes goes)
+	if (ExitInterface *exit = o->getObjectExitInterface())
+		if (const Coord3D *rally = exit->getRallyPoint())
+		{
+			setNumber(L, "rallyX", rally->x);
+			setNumber(L, "rallyY", rally->y);
+		}
 	// (R7.6) its stance (a unit's), the name the game shows
 	if (const AIUpdateInterface *ai = o->getAI())
+	{
 		setString(L, "stance", AIUpdateInterface::ra3StanceName(ai->getRA3Stance()));
+		// (R11.3) whether its locomotor now drives backwards for the reverse move order; whether it is doing so
+		const Locomotor *loco = ai->getCurLocomotor();
+		setBool(L, "canReverse", loco && loco->ra3CanReverseMove());
+		setBool(L, "reversing", ai->isRA3ReverseMove() != FALSE);
+	}
 	AsciiString shown;
 	shown.translate(o->getTemplate()->getDisplayName());
 	setString(L, "displayName", shown.str());
@@ -2177,6 +2191,76 @@ void dropGhost()
 	dropGrid();
 }
 
+// --- (R11.3) the flags at the selected buildings' rally points: Red Alert 3's RallyPointMarker (the local player's
+// colour, a drawable of no object; its dashed line: W3DWaypointBuffer) ------------------------------------------------
+
+std::vector<DrawableID> gRallyIds;
+std::vector<Drawable *> gRallyDrawables;
+
+void dropRallyMarkers(size_t keep = 0)
+{
+	while (gRallyIds.size() > keep)
+	{
+		Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(gRallyIds.back()) : nullptr;
+		if (d && d == gRallyDrawables.back() && !d->getObject())
+			TheGameClient->destroyDrawable(d);
+		gRallyIds.pop_back();
+		gRallyDrawables.pop_back();
+	}
+}
+
+/// game.rallyMarkers({ {x, y}, ... }): a flag at each; game.rallyMarkers(): none -> how many are shown
+int gRallyMarkers(lua_State *L)
+{
+	// (imported with the map's objects, RA3Game::prepareMap: looked up each time, a game's templates go with it)
+	const ThingTemplate *marker = TheThingFactory ? TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE) : nullptr;
+	std::vector<Coord3D> at;
+	if (lua_istable(L, 1))
+		for (lua_Integer i = 1; ; ++i)
+		{
+			lua_rawgeti(L, 1, i);
+			if (!lua_istable(L, -1))
+			{
+				lua_pop(L, 1);
+				break;
+			}
+			lua_rawgeti(L, -1, 1);
+			lua_rawgeti(L, -2, 2);
+			Coord3D c = ground(lua_tonumber(L, -2), lua_tonumber(L, -1));
+			c.z = surface(c.x, c.y);
+			at.push_back(c);
+			lua_pop(L, 3);
+		}
+	if (!marker || !TheGameClient || !TheGameLogic || !TheGameLogic->isInGame())
+		at.clear();
+	// (the drawables go with the game: ones of the same numbers in the next are not these)
+	for (size_t i = 0; i < gRallyIds.size(); ++i)
+	{
+		Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(gRallyIds[i]) : nullptr;
+		if (!d || d != gRallyDrawables[i] || d->getObject() || d->getTemplate() != marker)
+		{
+			gRallyIds.clear();
+			gRallyDrawables.clear();
+			break;
+		}
+	}
+	dropRallyMarkers(at.size());
+	for (size_t i = 0; i < at.size(); ++i)
+	{
+		if (i >= gRallyIds.size())
+		{
+			Drawable *d = TheThingFactory->newDrawable(marker, DRAWABLE_STATUS_NO_STATE_PARTICLES);
+			if (!d)
+				break;
+			gRallyIds.push_back(d->getID());
+			gRallyDrawables.push_back(d);
+		}
+		gRallyDrawables[i]->setPosition(&at[i]);
+	}
+	lua_pushinteger(L, static_cast<lua_Integer>(gRallyIds.size()));
+	return 1;
+}
+
 int gGhost(lua_State *L)
 {
 	if (lua_isnoneornil(L, 1))
@@ -2456,6 +2540,36 @@ int gAimCursor(lua_State *L)
 	return 1;
 }
 
+/// (R11.3) the click modes of Generals' command translator (InGameUI), which turn the right click on the world into another
+/// order: "forceAttack" (Red Alert 3's CTRL held), "waypoint" (ALT held, the waypoint mode button), "forceMove".
+/// game.commandMode(name, on); game.commandMode() -> { forceAttack = .., waypoint = .., forceMove = .. }
+int gCommandMode(lua_State *L)
+{
+	if (!TheInGameUI)
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	if (!lua_isnoneornil(L, 1))
+	{
+		const char *name = luaL_checkstring(L, 1);
+		const Bool on = lua_toboolean(L, 2) != 0;
+		if (!strcmp(name, "forceAttack"))
+			TheInGameUI->setForceAttackMode(on);
+		else if (!strcmp(name, "waypoint"))
+			TheInGameUI->setWaypointMode(on);
+		else if (!strcmp(name, "forceMove"))
+			TheInGameUI->setForceMoveMode(on);
+		else
+			return luaL_error(L, "no such command mode: %s", name);
+	}
+	lua_createtable(L, 0, 3);
+	setBool(L, "forceAttack", TheInGameUI->isInForceAttackMode() != FALSE);
+	setBool(L, "waypoint", TheInGameUI->isInWaypointMode() != FALSE);
+	setBool(L, "forceMove", TheInGameUI->isInForceMoveToMode() != FALSE);
+	return 1;
+}
+
 int gGrid(lua_State *L)
 {
 	if (lua_isnoneornil(L, 1))
@@ -2680,6 +2794,38 @@ int cAttack(lua_State *L)
 {
 	NEED_OBJECT(target, 1);
 	RA3Commands::postAttack(target);
+	return posted(L);
+}
+
+// (R11.3) the selection panel's orders: force attack (an object; the ground at x, y), force move, a waypoint, reverse move
+int cForceAttack(lua_State *L)
+{
+	NEED_OBJECT(target, 1);
+	RA3Commands::postForceAttack(target);
+	return posted(L);
+}
+
+int cForceAttackGround(lua_State *L)
+{
+	RA3Commands::postForceAttackGround(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	return posted(L);
+}
+
+int cForceMove(lua_State *L)
+{
+	RA3Commands::postForceMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	return posted(L);
+}
+
+int cAddWaypoint(lua_State *L)
+{
+	RA3Commands::postAddWaypoint(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	return posted(L);
+}
+
+int cReverseMove(lua_State *L)
+{
+	RA3Commands::postReverseMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
 	return posted(L);
 }
 
@@ -3071,6 +3217,13 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"attackMove", cAttackMove},
 	{"attack", cAttack},
 	{"stop", cStop},
+	{"forceAttack", cForceAttack},
+	{"forceAttackGround", cForceAttackGround},
+	{"forceMove", cForceMove},
+	{"addWaypoint", cAddWaypoint},
+	{"reverseMove", cReverseMove},
+	{"commandMode", gCommandMode},
+	{"rallyMarkers", gRallyMarkers},
 	{"enter", cEnter},
 	{"evacuate", cEvacuate},
 	{nullptr, nullptr},

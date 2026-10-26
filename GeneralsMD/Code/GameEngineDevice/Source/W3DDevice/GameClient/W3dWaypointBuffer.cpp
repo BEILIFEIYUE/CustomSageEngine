@@ -59,6 +59,7 @@
 
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
+#include "Common/Player.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -144,6 +145,56 @@ void W3DWaypointBuffer::setDefaultLineStyle()
 	m_line->Set_Texture_Mapping_Mode( SegLineRendererClass::TILED_TEXTURE_MAP );	//this tiles the texture across the line
 }
 
+
+//=============================================================================
+/** OpenCNC (Red Alert 3, R11.3): a building's rally point line as Red Alert 3's, in dashes of the local player's colour
+	(its flag at the end: the RallyPointMarker object, hud/selection.lua); not Red Alert 3: one line */
+//=============================================================================
+static void renderRallyLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo)
+{
+	if (!TheGlobalData->m_ra3Only || numPoints < 2)
+	{
+		line->Set_Points( numPoints, points );
+		line->Render( rinfo );
+		return;
+	}
+	const Player *local = rts::getObservedOrLocalPlayer();
+	const UnsignedInt c = local ? (UnsignedInt)local->getPlayerColor() : 0xFF2060FF;
+	line->Set_Color( Vector3( ((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f ) );
+	line->Set_Width( 2.0f );
+	const Real DASH = 10.0f, GAP = 7.0f;
+	Real along = 0.0f;	// how far into the current dash or gap
+	Bool inDash = TRUE;
+	for (Int i = 0; i + 1 < numPoints; ++i)
+	{
+		const Vector3 a = points[i], b = points[i + 1];
+		const Vector3 d = b - a;
+		const Real len = d.Length();
+		if (len <= 0.001f)
+			continue;
+		Real at = 0.0f;
+		while (at < len)
+		{
+			const Real left = (inDash ? DASH : GAP) - along;
+			const Real step = left < len - at ? left : len - at;
+			if (inDash)
+			{
+				Vector3 dash[2];
+				dash[0] = a + d * (at / len);
+				dash[1] = a + d * ((at + step) / len);
+				line->Set_Points( 2, dash );
+				line->Render( rinfo );
+			}
+			at += step;
+			along += step;
+			if (along >= (inDash ? DASH : GAP) - 0.001f)
+			{
+				along = 0.0f;
+				inDash = !inDash;
+			}
+		}
+	}
+}
 
 //=============================================================================
 // W3DWaypointBuffer::drawWaypoints
@@ -523,8 +574,7 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 					if (m_waypointNodeRobj) WW3D::Render(*m_waypointNodeRobj,localRinfo); //The little hockey puck
 
 
-					m_line->Set_Points( numPoints, points );
-					m_line->Render( localRinfo );
+					renderRallyLine( m_line, points, numPoints, localRinfo );
 
 				}
 

@@ -39,7 +39,9 @@
 //                        contained (how many inside), stance (a unit's: "GUARD", "AGGRESSIVE", "HOLD_POSITION",
 //                        "HOLD_FIRE"; R7.6), displayName (R7.6), powers = { { name, ready (0..1), readyIn (frames),
 //                        usable (R7.6: its player may use it) }, ... }, refinery (R10.11: the game's KindOf REFINERY),
-//                        shroud (R10.11: "clear", "fogged", "shrouded" for the local player) }
+//                        shroud (R10.11: "clear", "fogged", "shrouded" for the local player), canReverse, reversing
+//                        (R11.3: its locomotor can drive backwards for the reverse move order; it is doing so), rallyX,
+//                        rallyY (R11.3: a building's rally point) }
 //   game.objects{ template =, owner =, x =, y =, radius = } -> { id, ... }   (all of them alive, filtered)
 //   game.canEnter(unit, target) -> bool   (R10.11: whether the unit may get into it now, as the player orders it)
 //   game.selection() -> { id, ... }    (what the local player has selected)
@@ -72,6 +74,11 @@
 //   game.aimCursor(power) -> whether it has one   (R10.15) a player power's radius cursor on the ground under the
 //                        mouse while it is aimed (RA3AimCursor: its PlayerPowerButtonTemplate's RadiusCursor, the power's
 //                        RadiusCursorRadius); game.aimCursor() takes it away
+//   game.commandMode(name, on) -> { forceAttack, waypoint, forceMove }   (R11.3) the click modes of the game's command
+//                        translator: the right click on the world force attacks, adds a waypoint, force moves;
+//                        game.commandMode() only tells
+//   game.rallyMarkers({ {x, y}, ... }) -> how many   (R11.3) Red Alert 3's RallyPointMarker flags there (drawn only, the
+//                        local player's colour); game.rallyMarkers({}) takes them away
 //   game.lookAt(x, y)   the camera over a place (R7.6; the view, not the game)
 //   game.radarToWorld(wx, wy, x0, y0, x1, y1) -> x, y   the place under a window point of the radar drawn in that
 //                        rectangle of the window (nil: outside the map's picture)   (R7.6)
@@ -155,6 +162,8 @@
 //   game.power(source, power [, target | x, y [, angle]])  game.rally(id, x, y)  game.buyProtocol(name)
 //   game.select({ ids })  game.move(x, y)  game.attackMove(x, y)  game.attack(target)  game.stop()  game.enter(target)
 //   game.evacuate()     (the orders are for what game.select chose)
+//   game.forceAttack(target)  game.forceAttackGround(x, y)  game.forceMove(x, y)  game.addWaypoint(x, y)
+//   game.reverseMove(x, y)   (R11.3, for what game.select chose: the ones that can drive backwards do so)
 //   game.exitGame()     (R7.7) leaves the game for the front end (the pause menu's "quit"; R9.3: in a network game the
 //                       local player gives up first, its things destroyed, and the others go on)
 //   game.network() -> nil (not a network game), or { disconnect (the disconnect screen is wanted: someone is not heard

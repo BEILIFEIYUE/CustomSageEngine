@@ -1,0 +1,20 @@
+# The selection panel's orders and their keys (R11.3): force attack (an object), force move, waypoints, reverse move
+# (CanReverseMove: the Guardian tank drives backwards), the keys (D, ALT with A, CTRL held), a building's rally point
+# flag (RallyPointMarker) and an engineer's capture by a right click (GARRISON_BUILDING), with the real mouse:
+# Data/Lua/tests/game/orders.lua. Map: -ra3skirmish map_mp_2_feasel1, windowed (-win -xres 1280 -yres 720 -noFPSLimit).
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: spawn gt me AlliedAntiVehicleVehicleTech1 near start -400 -150 facing 180
+0: spawn tg me AlliedAntiInfantryInfantry near gt -170 0 facing 0
+0: spawn pk me AlliedAntiInfantryInfantry near gt 0 -160 facing 0
+0: spawn rax me AlliedBarracks near start -100 -520 facing 315
+0: spawn pp me AlliedPowerPlant near start -380 -560 facing 315
+0: spawn od neutral OilDerrick near start -760 -420 facing 0
+0: spawn en me AlliedEngineer near od -160 0 facing 0
+0: lua tests.game.orders
+1: camera near start -400 -150
+5: all stop
+every 300: report gt tg pk od
+2400: quit

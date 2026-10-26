@@ -1427,6 +1427,14 @@ Bool RA3UI::key(Int key, Int state)
 			name = k->name;
 			break;
 		}
+	// (R11.3) the modifier keys (not in the command map's names): Red Alert 3's force attack (CTRL held), waypoints (ALT)
+	static const struct { Int key; const char *name; } MODIFIERS[] = {
+		{KEY_LCTRL, "LCTRL"}, {KEY_RCTRL, "RCTRL"}, {KEY_LALT, "LALT"}, {KEY_RALT, "RALT"}, {KEY_LSHIFT, "LSHIFT"},
+		{KEY_RSHIFT, "RSHIFT"},
+	};
+	for (const auto &m : MODIFIERS)
+		if (!name && m.key == key)
+			name = m.name;
 	char unknown[16];
 	if (!name)
 	{
@@ -1441,7 +1449,10 @@ Bool RA3UI::key(Int key, Int state)
 	// (R7.8) shift held, caps lock on: what a text field types
 	lua_pushboolean(L, (state & KEY_STATE_SHIFT) != 0);
 	lua_pushboolean(L, (state & KEY_STATE_CAPSLOCK) != 0);
-	if (!callUi("input.key", 5, 1))
+	// (R11.3) control, alt held
+	lua_pushboolean(L, (state & KEY_STATE_CONTROL) != 0);
+	lua_pushboolean(L, (state & KEY_STATE_ALT) != 0);
+	if (!callUi("input.key", 7, 1))
 		return FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);

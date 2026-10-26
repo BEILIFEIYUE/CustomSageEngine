@@ -31,6 +31,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -491,6 +492,48 @@ void RA3Commands::postAttack(const Object *target)
 {
 	if (GameMessage *m = post(GameMessage::MSG_DO_ATTACK_OBJECT))
 		m->appendObjectIDArgument(idOf(target));
+}
+
+void RA3Commands::postForceAttack(const Object *target)
+{
+	if (GameMessage *m = post(GameMessage::MSG_DO_FORCE_ATTACK_OBJECT))
+		m->appendObjectIDArgument(idOf(target));
+}
+
+void RA3Commands::postForceAttackGround(const Coord3D &where)
+{
+	if (GameMessage *m = post(GameMessage::MSG_DO_FORCE_ATTACK_GROUND))
+		m->appendLocationArgument(where);
+}
+
+void RA3Commands::postForceMoveTo(const Coord3D &where)
+{
+	if (GameMessage *m = post(GameMessage::MSG_DO_FORCEMOVETO))
+		m->appendLocationArgument(where);
+}
+
+void RA3Commands::postAddWaypoint(const Coord3D &where)
+{
+	if (GameMessage *m = post(GameMessage::MSG_ADD_WAYPOINT))
+		m->appendLocationArgument(where);
+}
+
+void RA3Commands::postReverseMoveTo(const Coord3D &where)
+{
+	if (GameMessage *m = post(GameMessage::MSG_RA3_REVERSE_MOVE))
+		m->appendLocationArgument(where);
+}
+
+void RA3Commands::startReverseMoves(const std::vector<ObjectID> &ids)
+{
+	for (ObjectID id : ids)
+	{
+		Object *o = TheGameLogic->findObjectByID(id);
+		AIUpdateInterface *ai = o ? o->getAI() : nullptr;
+		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		if (loco && loco->ra3CanReverseMove())
+			ai->setRA3ReverseMove(TRUE);
+	}
 }
 
 void RA3Commands::postStop()

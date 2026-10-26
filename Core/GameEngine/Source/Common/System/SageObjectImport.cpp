@@ -2263,6 +2263,12 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	s += "  TurnPivotOffset = " + num(std::max(-1.0f, std::min(1.0f, f("TurnPivotOffset")))) + "\n";
 	s += std::string("  HasSuspension = ") + (b("HasSuspension") ? "Yes" : "No") + "\n";
 	s += std::string("  CanMoveBackwards = ") + (b("CanMoveBackward") ? "Yes" : "No") + "\n";
+	// (R11.3) the reverse move order: it drives backwards all the way, at ReverseMoveSpeed (75%: a part of its speed)
+	if (b("CanReverseMove"))
+	{
+		s += "  RA3CanReverseMove = Yes\n";
+		s += "  RA3ReverseMoveSpeed = " + num(t.getFloat("ReverseMoveSpeed", 0.75f) * 100) + "%\n";
+	}
 	// (R11.1) what its object is while this is its locomotor (ActiveObjectStatus, ActiveModelConditions; the engine's
 	// AIUpdateInterface::applyRA3LocomotorState): a water locomotor's WATER_LOCOMOTOR_ACTIVE (the Riptide ACV's torpedoes
 	// need it) and OVER_WATER. Not SUBMERGED / SURFACED (a submarine's, kept by AIUpdateInterface: R5.6) nor the model

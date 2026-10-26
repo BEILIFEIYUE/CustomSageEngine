@@ -578,6 +578,10 @@ public:
 	/// (Red Alert 3's ActiveObjectStatus, ActiveModelConditions)
 	void applyRA3LocomotorState();
 	Bool isRA3HoldFire() const { return m_ra3Stance == RA3_STANCE_HOLD_FIRE; }	///< on the HOLD_FIRE stance
+	/// OpenCNC (Red Alert 3, R11.3): moving by the reverse move order (its locomotor drives backwards: CanReverseMove);
+	/// off with its next command, or when it gets there (not saved: Red Alert 3 mode has no saved games yet)
+	void setRA3ReverseMove(Bool on) { m_ra3ReverseMove = on; }
+	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }
 
 	// Common AI "status" effects -------------------------------------------------------------------
 	Bool hasNationalism() const;
@@ -819,6 +823,7 @@ private:
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Int					m_ra3Stance;								///< OpenCNC (Red Alert 3): RA3Stance (saved by RA3StancesBehavior)
+	Bool				m_ra3ReverseMove;						///< OpenCNC (Red Alert 3, R11.3): see isRA3ReverseMove
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

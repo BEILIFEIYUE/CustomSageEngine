@@ -21,10 +21,15 @@
 --                            selection is in), at "_up" or "_disabled"
 --
 -- What the player does: the ability's button uses it for every selected object that has it (aimed ones: the next click
--- on the ground, hud/aim.lua); attack move: the next click on the ground; stop; a stance for all of them. The rest
--- (reverse and force moves, force attack, planning and waypoint modes, unit intro) are not there yet: disabled.
+-- on the ground, hud/aim.lua); attack move: the next click on the ground; stop; a stance for all of them. (R11.3) Force
+-- attack: the next click on an object or the ground; force move, reverse move (on when one of them can drive backwards:
+-- CanReverseMove): the next click on the ground; the waypoint mode button: on or off (the right clicks on the ground add
+-- waypoints). Planning mode and unit intro are not there yet: disabled.
+-- (R11.3) Their keys (Red Alert 3's DefaultHotKeys): A attack move, S stop, D reverse move, G force move; ALT with A, S, D,
+-- G the stances; CTRL held: force attack (the right click), ALT held: waypoints.
 --
--- selection.attach(stage, skin); selection.update(ms); selection.detach().
+-- selection.attach(stage, skin); selection.update(ms); selection.detach(); selection.key(name, down, repeated, ctrl, alt)
+-- -> whether it took the key.
 -- For scripts (tests): selection.state() -> the root's state; selection.ability() -> the ability shown { command,
 -- power, ... } or nil; selection.abilityButton(); selection.commandButton(name) -> a command button's object;
 -- selection.portrait() -> the portrait's image; selection.name() -> the name shown; selection.health() -> the health
@@ -43,7 +48,12 @@ local ADVANCED = { aggressiveStanceButton = "StanceAggressive", guardStanceButto
 local STANCES = { aggressiveStanceButton = "AGGRESSIVE", guardStanceButton = "GUARD",
                   holdGroundStanceButton = "HOLD_POSITION", holdFireStanceButton = "HOLD_FIRE" }
 local WORKING = { attackMoveButton = true, stopButton = true, aggressiveStanceButton = true, guardStanceButton = true,
-                  holdGroundStanceButton = true, holdFireStanceButton = true }
+                  holdGroundStanceButton = true, holdFireStanceButton = true, forceAttackButton = true,
+                  forceMoveButton = true, reverseMoveButton = true, waypointModeButton = true }
+-- (R11.3) the keys: alone, with ALT
+local KEYS = { A = "attackMoveButton", S = "stopButton", D = "reverseMoveButton", G = "forceMoveButton" }
+local ALT_KEYS = { A = "aggressiveStanceButton", S = "guardStanceButton", D = "holdGroundStanceButton",
+                   G = "holdFireStanceButton" }
 
 local s = nil
 local NAME_DROP = 3     -- (R10.10) the name's text, lower by this much (the movie's units): in the bar's middle
@@ -77,6 +87,28 @@ local function order(name)
       game.select(ids)
       game.attackMove(x, y)
     end)
+  elseif name == "forceAttackButton" then
+    aim.start("forceAttack", function(x, y, at)
+      game.select(ids)
+      if at.object then
+        game.forceAttack(at.object)
+      else
+        game.forceAttackGround(x, y)
+      end
+    end, "forceAttack")
+  elseif name == "forceMoveButton" then
+    aim.start("forceMove", function(x, y)
+      game.select(ids)
+      game.forceMove(x, y)
+    end, "forceMove")
+  elseif name == "reverseMoveButton" then
+    aim.start("reverseMove", function(x, y)
+      game.select(ids)
+      game.reverseMove(x, y)
+    end)
+  elseif name == "waypointModeButton" then
+    s.waypoints = not s.waypoints
+    game.commandMode("waypoint", s.waypoints or s.alt)
   end
 end
 
@@ -336,6 +368,17 @@ function selection.update(ms)
   end
   s.ids = ids
   listenOpenButton()
+  -- (R11.3) a flag at each selected building's rally point (its dashed line: the game draws it)
+  local flags = {}
+  for _, o in ipairs(objects) do
+    if o.rallyX and o.structure then
+      flags[#flags + 1] = { o.rallyX, o.rallyY }
+    end
+  end
+  if #flags > 0 or s.flags then
+    s.flagCount = game.rallyMarkers(flags)
+    s.flags = #flags > 0 or nil
+  end
   if #ids == 0 then
     setState("_hide")
     showAbility(nil)
@@ -401,12 +444,48 @@ function selection.update(ms)
     end
   end
   showAbility(ability)
-  -- the orders: for units (what has a stance)
+  -- the orders: for units (what has a stance); (R11.3) reverse move when one of them can drive backwards; the waypoint
+  -- mode button lit while it is on
   local stance = first.stance
   local units = stance ~= nil and stance ~= ""
-  for name, b in pairs(s.commands) do
-    showCommand(b, units and WORKING[name] == true, units and STANCES[name] == stance)
+  local reverse = false
+  for _, o in ipairs(objects) do
+    reverse = reverse or o.canReverse == true
   end
+  s.units = units
+  s.enabled = {}
+  for name, b in pairs(s.commands) do
+    local enabled = units and WORKING[name] == true and (name ~= "reverseMoveButton" or reverse)
+    local lit = units and (STANCES[name] == stance or (name == "waypointModeButton" and s.waypoints == true))
+    s.enabled[name] = enabled
+    showCommand(b, enabled, lit)
+  end
+end
+
+-- (R11.3) the keys of the orders (hud/tactical.lua gives them after the build bar's and the aim's)
+function selection.key(name, down, repeated, ctrl, alt)
+  if not s then
+    return false
+  end
+  -- the modifiers held: CTRL force attack, ALT waypoints (with the button's mode)
+  if name == "LCTRL" or name == "RCTRL" then
+    s.ctrl = down
+    game.commandMode("forceAttack", down)
+    return false
+  end
+  if name == "LALT" or name == "RALT" then
+    s.alt = down
+    game.commandMode("waypoint", down or s.waypoints == true)
+    return false
+  end
+  local button = (alt and ALT_KEYS or KEYS)[name]
+  if not button or ctrl or not s.units or #s.ids == 0 then
+    return false
+  end
+  if down and not repeated and s.enabled and s.enabled[button] then
+    order(button)
+  end
+  return true
 end
 
 function selection.attach(stage, skin, faction)
@@ -421,10 +500,27 @@ function selection.attach(stage, skin, faction)
 end
 
 function selection.detach()
-  if s and aim.what() == "attackMove" then
+  local what = aim.what()
+  if s and (what == "attackMove" or what == "forceAttack" or what == "forceMove" or what == "reverseMove") then
     aim.cancel()
   end
+  if s and s.waypoints then
+    game.commandMode("waypoint", false)
+  end
+  if s and s.flags and game.rallyMarkers then
+    game.rallyMarkers({})
+  end
   s = nil
+end
+
+-- (R11.3) whether the waypoint mode button is on
+function selection.waypointMode()
+  return s ~= nil and s.waypoints == true
+end
+
+-- (R11.3) how many rally point flags it shows now
+function selection.rallyFlags()
+  return s and s.flagCount or 0
 end
 
 function selection.state()

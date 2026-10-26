@@ -470,6 +470,7 @@
 - 场景 `locostatus.txt`（R11.1，无窗口，用户的问题 32）：移动方式的 `ActiveObjectStatus`。激流 ACV 在海上用水上移动方式时有 `WATER_LOCOMOTOR_ACTIVE`、`OVER_WATER`，第二个武器位换成鱼雷，打船；战车工厂造的那一种（`AlliedAntiInfantryVehicle_Ground`）在陆地上没有，6 项。`GGC_RA3_LOCOSTATUS_OLD=1`：照 R11.1 之前（不设这些状态，对照 CRC 用）。
 - 场景 `evacuate.txt`（R11.1，开窗口，`tests/game/evacuate.lua`，用户的问题 30）：战车工厂造的激流 ACV 载着两个维和步兵，用真实鼠标选中：选择面板显示它的名字（`DisplayName` 的文字，不是 MISSING），技能按钮是下车（`EVACUATE`），点它乘客下车，空了以后按钮不能按，6 项。`-win -xres 1280 -yres 720 -noFPSLimit`。
 - 场景 `enginestatus.txt`（R11.1（二），无窗口）：原版引擎自己设的状态和以前没读的设置字段。忍者在驻军里有 `INSIDE_GARRISON`、`NOT_IN_WORLD`、只有飞镖；双刃载人时 `CANNOT_LAND_AT_AIRFIELD`、`CONTAINER_OCCUPIED`，乘客 `NOT_IN_WORLD`；鱼叉的 `IS_BEING_DRAGGED` / `GRAPPLE_UPDATE_ACTIVE`；冰冻的 `HAS_SECONDARY_DAMAGE`；两成血的 `REALLYDAMAGED`；占领的油井 `NO_REFUND`；停机位上的复仇者 `PARKED_AT_AIRFIELD`，32 项。`GGC_RA3_ENGINESTATUS_OLD=1`：照以前（其中 11 项失败，对照 CRC 用）。
+- 场景 `orders.txt`（R11.3（一），开窗口，`tests/game/orders.lua`）：选择面板的命令和它们的快捷键，世界里用真实鼠标（`ui.input.win32`），按钮用界面的鼠标，键用 `ui.input.key`。守护者坦克强制攻击自己的维和步兵（按钮，再点那个步兵：掉血）；按住 CTRL 是强制攻击模式、ALT 加 A 是进攻姿态、D 瞄准倒车、ESC 放弃；倒车（按钮，点它身后 260：倒着开过去，朝向变化不到 30 度）；维和步兵用路径点（打开高级命令、按下路径点按钮，右键点两处：先到第一个再到第二个，按钮再按一次关掉）、强制移动；兵营右键设集结点，选中时集结点上有旗子（`RallyPointMarker`），截图 `orders_rally`（`VK8_DUMP_DIR`）；工程师右键点中立油井就占领（`GARRISON_BUILDING`）；什么都不选时没有旗子。25 项。
 - `GGC_RA3_GAP=1`（R11.1（三），缺口日志，只写日志不改逻辑）：每局结束时（场景的 `quit`、回放放完、`RA3Game::reset`）把这一局里原版数据要求了、引擎没做的写成 `[ra3gap]` 开头、制表符分隔的几行（`Common/RA3Game.h`）：
   - `import <项> <次数> <第一个物体>`：导入器没接的定义部分（模块、KindOf、没进武器组的武器等），按这一局里造出来的、带这一项的物体计数；
   - `status <名字> <次数> <第一个物体>`：被检查（武器、模块的条件）而引擎没有对应位、这一局也没有东西设过的状态；

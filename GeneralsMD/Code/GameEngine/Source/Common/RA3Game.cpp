@@ -4289,6 +4289,11 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 				else
 					++failed;
 			}
+	// (R11.3) the flag at a selected building's rally point (drawn only: hud/selection.lua), last (the others' template
+	// numbers stay as they were)
+	if (!TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE) &&
+	    TheSageAssetManager->find("GameObject", "RallyPointMarker"))
+		importOne("RallyPointMarker", opt, done, false);
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
 	g_mapPrepared = GetTickCount();

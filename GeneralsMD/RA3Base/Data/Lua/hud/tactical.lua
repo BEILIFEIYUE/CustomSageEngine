@@ -181,7 +181,7 @@ function hud.onUpdate(screen, ms)
   disconnect.update(ms)		-- (R9.3)
 end
 
-function hud.onKey(screen, key, down, repeated, shift, caps)
+function hud.onKey(screen, key, down, repeated, shift, caps, ctrl, alt)
   -- (R9.3) a network game's chat: ENTER opens it (SHIFT: to the allies), its keys are its own while it is open
   if chat.key(key, down, repeated, shift, caps) then
     return true
@@ -191,6 +191,10 @@ function hud.onKey(screen, key, down, repeated, shift, caps)
     return true
   end
   if commandbar.key(key, down) or aim.key(key, down) or commandmodebar.key(key, down) then
+    return true
+  end
+  -- (R11.3) the orders' keys (not in a replay: nothing to order)
+  if not game.replay() and selection.key(key, down, repeated, ctrl, alt) then
     return true
   end
   if key == "ESC" then
