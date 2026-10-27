@@ -133,6 +133,8 @@ Int64 s_frameRequestSteps = 0;
 Int64 s_frameRequestParts[PP_COUNT];
 
 Bool s_measuring = FALSE;
+Bool s_shell = FALSE;			///< (R11 perf) GGC_PERF_SHELL=1: the drawn frames outside a game too
+Bool s_inShell = FALSE;			///< measuring the shell's drawn frames now (s_measuring is set as well)
 UnsignedInt s_firstFrame = 0;
 UnsignedInt s_lastFrame = 0;
 UnsignedInt s_windowFirstFrame = 0;
@@ -363,6 +365,38 @@ void reportDraw(const char *what, const Totals &t, double wall, double p50, doub
 		dev.textures, dev.buffers, dev.gpuUsedMB, dev.gpuMB, dev.pipelines);
 }
 
+/// (R11 perf) a game is being played (not the shell, its map or a load)
+Bool inGameNow()
+{
+	return TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
+		&& !TheGameLogic->isLoadingMap() && !TheGameLogic->isLoadingSave();
+}
+
+/// (R11 perf) GGC_PERF_SHELL: begins measuring the drawn frames of the shell (front end)
+void startShell()
+{
+	s_measuring = TRUE;
+	s_inShell = TRUE;
+	s_window.clear();
+	s_game.clear();
+	s_windowGapMs.clear();
+	s_windowStart = s_lastClientFrame = now();
+	say("shell start every=%d", s_every);
+}
+
+/// (R11 perf) every n drawn frames in the shell: the "[perf] shell" line (as the "draw" line of a game)
+void reportShell()
+{
+	const Int64 t = now();
+	const double wall = ms(t - s_windowStart) / 1000.0;
+	std::vector<float> gaps(s_windowGapMs);
+	std::sort(gaps.begin(), gaps.end());
+	reportDraw("shell", s_window, wall, percentile(gaps, 0.5), percentile(gaps, 0.99));
+	s_window.clear();
+	s_windowGapMs.clear();
+	s_windowStart = t;
+}
+
 void reportWindow(UnsignedInt frame)
 {
 	const Int64 t = now();
@@ -561,6 +595,7 @@ void PerfStats::init()
 	s_every = TheGlobalData ? TheGlobalData->m_perfReport : 0;
 	g_enabled = s_every > 0;
 	g_modules = g_enabled && getenv("GGC_PERF_MODULES") != nullptr;
+	s_shell = g_enabled && getenv("GGC_PERF_SHELL") != nullptr;
 	clearFrame();
 }
 
@@ -720,14 +755,19 @@ void PerfStats::logicFrameDone()
 {
 	if (!g_enabled)
 		return;
-	const Bool inGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
-		&& !TheGameLogic->isLoadingMap() && !TheGameLogic->isLoadingSave();
+	const Bool inGame = inGameNow();
 	if (!inGame)
 	{
-		if (s_measuring)
+		if (s_measuring && !s_inShell)
 			reportSummary();
 		clearFrame();
 		return;
+	}
+	if (s_inShell)
+	{
+		// (R11 perf) a game begins: the shell's measurement ends, the game's begins below
+		s_inShell = FALSE;
+		s_measuring = FALSE;
 	}
 
 	const UnsignedInt frame = TheGameLogic->getFrame();
@@ -760,8 +800,14 @@ void PerfStats::logicFrameDone()
 
 void PerfStats::clientFrameDone()
 {
-	if (!g_enabled || !s_measuring)
+	if (!g_enabled)
 		return;
+	if (!s_measuring)
+	{
+		if (s_shell && !inGameNow())
+			startShell();
+		return;
+	}
 	const Int64 t = now();
 	const Int64 gap = t - s_lastClientFrame;
 	s_lastClientFrame = t;
@@ -772,10 +818,12 @@ void PerfStats::clientFrameDone()
 	++s_game.clientFrames;
 	s_window.clientGapMax = max(s_window.clientGapMax, gap);
 	s_game.clientGapMax = max(s_game.clientGapMax, gap);
+	if (s_inShell && s_every > 0 && s_window.clientFrames >= s_every)
+		reportShell();
 }
 
 void PerfStats::shutdown()
 {
-	if (g_enabled && s_measuring)
+	if (g_enabled && s_measuring && !s_inShell)
 		reportSummary();
 }

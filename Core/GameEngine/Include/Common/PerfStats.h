@@ -46,6 +46,8 @@
 //    draw calls of a frame ("draws") and the CPU's wait for the GPU when a frame begins ("gpu_wait").
 //  - (R7.8 (5)) the process's handles ("handles"); what the renderer holds ("textures", "buffers", "gpu_used_mb",
 //    "gpu_mb", "pipelines"): for long runs.
+//  - (R11 perf) GGC_PERF_SHELL=1: outside a game too (the front end), every n drawn frames a "[perf] shell"
+//    line with the same keys as the "draw" line of a game; it stops while a game is played.
 //
 // Reads only: the game logic does not depend on it (logic CRC unaffected).  Without -perfReport
 // each measuring point costs one test of a flag.
