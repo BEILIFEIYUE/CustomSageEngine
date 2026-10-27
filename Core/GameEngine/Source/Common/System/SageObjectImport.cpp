@@ -2117,6 +2117,24 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 // Red Alert 3 logic frames a second: the speeds of ProjectileUpdate are per logic frame (weapon firing times
 // are multiples of 1/15 s: 0.07, 0.13, 0.27 s)
 const float RA3_LOGIC_FPS = 15.0f;
+
+/// (R11.5 (4)) a time of seconds as the original takes it in its logic frames, 15 a second, truncated (its time conversion
+/// 0x4D45D0 without its flag; IDA round 6, 6.6: DetectionRate, ContinuousFireWeaponDelay, TimePerPassenger,
+/// NodeLifetime, FireWeaponUpdate's FireInterval), at least minFrames of them; as engine milliseconds (two engine frames
+/// each: the engine rounds milliseconds up to its frames, exactly these). Not for Red Alert 3, Uprising, or with
+/// GGC_RA3_TIME_OLD=1: the milliseconds, rounded (the engine then rounds them up to its frames)
+static bool ra3TimesOn()
+{
+	static const bool old = getenv("GGC_RA3_TIME_OLD") && getenv("GGC_RA3_TIME_OLD")[0] == '1';
+	return !old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+}
+static std::string ra3TruncatedMs(float seconds, int minFrames = 0)
+{
+	if (!ra3TimesOn())
+		return num(roundf(seconds * 1000));
+	const int frames = std::max(minFrames, seconds > 0.0f ? (int)(RA3_LOGIC_FPS * seconds) : 0);
+	return std::to_string((2 * frames * 100) / 3);
+}
 // values of the type Velocity are stored per 1/5 s (tools/sage/decode.py, checked against source XML)
 const float RA3_VELOCITY_SCALE = 5.0f;
 
@@ -3993,9 +4011,13 @@ std::string Importer::object(const Asset &go)
 					behaviors += "  Behavior = RA3FireWeaponUpdate ModuleTag_RA3FireWeapon" + std::to_string(++fireWeapons) + "\n";
 					behaviors += "    Weapon = " + weapon(*wt) + "\n";
 					behaviors += "    InitialDelay = " + num(roundf(fw.getFloat("FireDelay") * 1000)) + "\n";
-					// (in ms that come back as that many 1/30 s frames: the engine rounds ms up to frames)
+					// (in ms that come back as that many 1/30 s frames: the engine rounds ms up to frames). (R11.5 (4)) Its
+					// FireInterval as the original takes it: in its frames, truncated, at least one (0x73C780)
 					const int frames = std::max(1, (int)roundf(interval * 30));
-					behaviors += "    Interval = " + std::to_string(frames * 1000 / 30) + "\n";
+					if (m.getFloat("FireInterval") > 0 && ra3TimesOn())
+						behaviors += "    Interval = " + ra3TruncatedMs(m.getFloat("FireInterval"), 1) + "\n";
+					else
+						behaviors += "    Interval = " + std::to_string(frames * 1000 / 30) + "\n";
 					if (fw.getBool("OneShot"))
 						behaviors += "    OneShot = Yes\n";
 					// (R5.13) only while it has some statuses (ObjectStatusValidation: the Tesla trooper's short circuit,
@@ -4421,7 +4443,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SingleFireWeapon = " + weapon(*w1) + "\n";
 			if (const Asset *w2 = ref(m, "ContinuousFireWeapon", "WeaponTemplate"))
 				behaviors += "    ContinuousFireWeapon = " + weapon(*w2) + "\n";
-			behaviors += "    ContinuousFireWeaponDelay = " + num(roundf(m.getFloat("ContinuousFireWeaponDelay", 0.5f) * 1000)) + "\n";
+			behaviors += "    ContinuousFireWeaponDelay = " + ra3TruncatedMs(m.getFloat("ContinuousFireWeaponDelay", 0.5f)) + "\n";
 			const TokenObject validation = m.object("ObjectStatusValidation");
 			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			if (!required.empty())
@@ -5120,7 +5142,7 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R5.10) the scouts (the dog, the bear) find what is stealthed or disguised around them: the engine's
 			behaviors += "  Behavior = StealthDetectorUpdate ModuleTag_RA3StealthDetector\n";
-			behaviors += "    DetectionRate = " + num(roundf(m.getFloat("DetectionRate", 0.4f) * 1000)) + "\n";
+			behaviors += "    DetectionRate = " + ra3TruncatedMs(m.getFloat("DetectionRate", 0.4f)) + "\n";
 			behaviors += "    DetectionRange = " + num(m.getFloat("DetectionRange", 0)) + "\n";
 			if (m.getBool("InitiallyDisabled"))
 				behaviors += "    InitiallyDisabled = Yes\n";
@@ -5606,7 +5628,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				const float range = m.getFloat("StartAbilityRange", 10000000.0f);
 				behaviors += "    StartAbilityRange = " + num(range >= 1000000.0f ? 0.0f : range) + "\n";
-				behaviors += "    TimePerPassenger = " + num(roundf(m.getFloat("TimePerPassenger", 1) * 1000)) + "\n";
+				behaviors += "    TimePerPassenger = " + ra3TruncatedMs(m.getFloat("TimePerPassenger", 1)) + "\n";
 				behaviors += "    Speed = " + num(m.getFloat("Speed", 10)) + "\n";
 				behaviors += "    Height = " + num(m.getFloat("Height", 100)) + "\n";
 				if (const Asset *fx = ref(m, "EjectionFX", "FXList"))
@@ -5989,7 +6011,7 @@ std::string Importer::object(const Asset &go)
 			// (R6.10 (2)) the trail it leaves where it goes, hurting what is on it (the Irradiate Target power's dealer):
 			// RA3LineSegmentDamageUpdate. Not yet: its particle system along the trail (FXParticleSystemTemplate)
 			behaviors += "  Behavior = RA3LineSegmentDamageUpdate ModuleTag_RA3LineSegment\n";
-			behaviors += "    NodeLifetime = " + num(roundf(m.getFloat("NodeLifetime", 0) * 1000)) + "\n";
+			behaviors += "    NodeLifetime = " + ra3TruncatedMs(m.getFloat("NodeLifetime", 0)) + "\n";
 			behaviors += "    DamageInterval = " + num(roundf(m.getFloat("DamageInterval", 0) * 1000)) + "\n";
 			behaviors += "    Distance = " + num(m.getFloat("Distance", 0)) + "\n";
 			float damage = m.getFloat("Damage", 0);

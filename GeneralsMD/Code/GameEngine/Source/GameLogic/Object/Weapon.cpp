@@ -2636,7 +2636,12 @@ Bool Weapon::isWithinAttackRange(const Object *source, const Object *target) con
 		// Note - only compare contact weapons with structures.  If you do the collision check
 		// against vehicles, the attacker may get close enough to the vehicle to get crushed
 		// before it fires its weapon.  jba.
-		if( isContactWeapon() && target->isKindOf(KINDOF_STRUCTURE))
+		// OpenCNC (Red Alert 3, R11.5 (3)): not in Red Alert 3, whose range check is the range plus both objects' bounding
+		// radii (the original's 0x713770 with its callers): the Kirov's bombs (AttackRange 5: a range of 0, a "contact
+		// weapon" here) drop on the building it is over, it never touches it. GGC_RA3_CONTACT_OLD=1: as before
+		static const Bool contactOld = getenv("GGC_RA3_CONTACT_OLD") != nullptr;
+		const Bool ra3Range = !contactOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
+		if( isContactWeapon() && target->isKindOf(KINDOF_STRUCTURE) && !ra3Range )
 		{
 			//We're close enough to fire off ranged weapons -- but in the case of contact weapons
 			//we want to do a more detailed check to see if we're actually colliding with the target.

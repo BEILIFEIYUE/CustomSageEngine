@@ -1,0 +1,23 @@
+# Bombers (R11.5 (3), the rules matrix's difference 6). The Kirov's bombs (SovietBomberAircraftBombWeapon, AttackRange 5:
+# a range of 0, Red Alert 3's AttackRange - 5) drop on what it is over: its range check is the range plus both objects'
+# bounding radii (the original's 0x713770 with its callers). The engine took a weapon of a range under a pathfinding
+# cell for a contact weapon (a car bomb), which has to touch a building to be in range: the Kirov flew over the boot
+# camp and never dropped a bomb. The Century bomber (AttackRange 50, ScaleAttackRangeByAmmoRemaining) takes off,
+# drops its bombs on a Hammer tank and destroys it. GGC_RA3_CONTACT_OLD=1: the engine's contact weapons.
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn ki me SovietBomberAircraft near start -420 -540 facing 0
+0: spawn bk enemy AlliedBarracks near start -420 -150 facing 0
+0: spawn cb me AlliedBomberAircraft near start 300 -400 facing 90
+0: spawn tg enemy SovietAntiVehicleVehicleTech1 near start 300 200 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+6: tg stop
+150: ki attack bk
+150: cb attack tg
+every 60: report ki bk cb tg
+700: expect bk dead
+700: expect tg dead
+705: quit
