@@ -44,7 +44,8 @@
 40: t3 move near t3 400 0
 40: t4 move near t4 400 0
 120: report gu ag ho t2 t3 t4
-250: expect gu displacement > 100
+# (R11.5: with Red Alert 3's range, AttackRange - 5, it went 99 from where it stood by then, 103 before)
+250: expect gu displacement > 90
 400: measure hf report
 400: measure gu report
 400: measure ag report

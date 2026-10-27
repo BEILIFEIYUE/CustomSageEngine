@@ -485,6 +485,8 @@ public:
 	/// was fired at (when its HitStoredObjectFilter, if it has one, takes it: getRA3HitStoredFilter), not where the
 	/// projectile is (RA3ProjectileEnd, WeaponEffect.h)
 	Bool isRA3HitStoredTarget() const { return m_ra3HitStoredTarget; }
+	/// OpenCNC (Red Alert 3, R11.5): ScaleAttackRangeByAmmoRemaining (Weapon::getAttackRange)
+	Bool isRA3ScaleRangeByAmmo() const { return m_ra3ScaleRangeByAmmo; }
 	const class WeaponObjectFilter *getRA3HitStoredFilter() const { return m_ra3HitStoredFilter; }
 	const std::vector<Coord2D>& getScatterTargetsVector() const { return m_scatterTargets; }
 	const WeaponBonusSet* getExtraBonus() const { return m_extraBonus; }
@@ -648,6 +650,7 @@ private:
 	Bool m_ra3ProjectileSelf;
 	/// OpenCNC (Red Alert 3, R11.2 (8)): isRA3HitStoredTarget, getRA3HitStoredFilter (the filter not owned, WeaponEffect.h)
 	Bool m_ra3HitStoredTarget;
+	Bool m_ra3ScaleRangeByAmmo;
 	const class WeaponObjectFilter *m_ra3HitStoredFilter;
 	/// OpenCNC (Red Alert 3, R5.12): its sound once a clip (the first shot of it: FireSoundPerClip, the conscript's
 	/// burst), and while it fires (FiringLoopSound, on during its reloads unless RA3FiringLoopSoundStopsOnReload)

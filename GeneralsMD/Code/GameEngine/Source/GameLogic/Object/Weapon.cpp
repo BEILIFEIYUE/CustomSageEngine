@@ -78,6 +78,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
+#include "Common/SageGame.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -221,6 +222,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
+	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
 	{ "RA3HitStoredFilter",	WeaponTemplate::parseRA3HitStoredFilter,	nullptr,	0 },
 	{ "RA3FireSoundPerClip",			INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FireSoundPerClip) },
 	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
@@ -306,6 +308,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_ra3ScatterIndependently = FALSE;
 	m_ra3ProjectileSelf = FALSE;
 	m_ra3HitStoredTarget = FALSE;
+	m_ra3ScaleRangeByAmmo = FALSE;
 	m_ra3HitStoredFilter = nullptr;
 	m_ra3NuggetsGiven = FALSE;
 	m_ra3MeleeWeapon = FALSE;
@@ -683,8 +686,22 @@ void WeaponTemplate::postProcessLoad()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R11.5; IDA round 6, 6.5: the original's 0x713770, 0x6DED20): its range is AttackRange - 5
+	(none when that is below 0), times the range modifier; its minimum range MinimumAttackRange - 5, at least 0 (not the
+	engine's quarter of a pathfinding cell less). The original adds RangeBonus above RangeBonusMinHeight and has none
+	beyond RestrictedHeightRange: no weapon in the data has those. Red Alert 3 and Uprising; GGC_RA3_RANGE_OLD=1: the
+	engine's */
+static Bool ra3RangeRules()
+{
+	static const Bool old = getenv("GGC_RA3_RANGE_OLD") != nullptr;
+	return !old && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
+}
+
+//-------------------------------------------------------------------------------------------------
 Real WeaponTemplate::getAttackRange(const WeaponBonus& bonus) const
 {
+	if (ra3RangeRules())
+		return m_attackRange > 5.0f ? (m_attackRange - 5.0f) * bonus.getField(WeaponBonus::RANGE) : 0.0f;
 #ifdef RATIONALIZE_ATTACK_RANGE
 	// Note - undersize by 1/4 of a pathfind cell, so that the goal is not teetering on the edge
 	// of firing range.  jba.
@@ -702,6 +719,8 @@ Real WeaponTemplate::getAttackRange(const WeaponBonus& bonus) const
 //-------------------------------------------------------------------------------------------------
 Real WeaponTemplate::getMinimumAttackRange() const
 {
+	if (ra3RangeRules())
+		return getRA3MinimumAttackRange();
 #ifdef RATIONALIZE_ATTACK_RANGE
 	// Note - undersize by 1/4 of a pathfind cell, so that the goal is not teetering on the edge
 	// of firing range.  jba.
@@ -2767,6 +2786,10 @@ Real Weapon::getAttackRange(const Object *source) const
 {
 	WeaponBonus bonus;
 	computeBonus(source, 0, bonus);
+	// OpenCNC (Red Alert 3, R11.5; the original's 0x713770): ScaleAttackRangeByAmmoRemaining, times the shots left of
+	// its clip (the Century bomber: its range falls as it drops its bombs)
+	if (m_template->isRA3ScaleRangeByAmmo() && m_template->getClipSize() > 0 && ra3RangeRules())
+		return m_template->getAttackRange(bonus) * (Real)m_ammoInClip / (Real)m_template->getClipSize();
 	return m_template->getAttackRange(bonus);
 
 	//Contained objects have longer ranges.

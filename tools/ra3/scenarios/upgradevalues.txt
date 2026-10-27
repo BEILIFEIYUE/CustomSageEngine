@@ -2,7 +2,8 @@
 # values; this is how they come out in a fight):
 # - veteran (Unit_Veteran: DAMAGE_MULT 125%): a Guardian tank's shell does 75 to a Hammer tank's front, not 60;
 # - elite (Unit_Elite: HEALTH_MULT 125%): its full health 600, not 480;
-# - heroic (Unit_Heroic: RANGE, VISION 125%): it sees 250, not 200, and fires from 187.5 (less the engine's 2.5);
+# - heroic (Unit_Heroic: RANGE, VISION 125%): it sees 250, not 200, and fires from (150 - 5) x 1.25 = 181.25, not 145
+#   (R11.5: Red Alert 3's range, AttackRange - 5, times the modifier);
 # - the Allied high technology protocol (AttributeMod_AlliedHighTechnologyAttribute: RECHARGE_TIME 75%): the Aircraft
 #   carrier's EMP missile charges in 45 s, not 60.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -32,10 +33,10 @@ faction: Allies Soviet
 75: expect g2 maxhealth = 600
 # heroic: a quarter more vision and range
 80: expect g2 vision = 200
-80: expect g2 range = 147.5
+80: expect g2 range = 145
 80: g2 level 3
 85: expect g2 vision = 250
-85: expect g2 range = 185
+85: expect g2 range = 181.25
 # the high technology: the carrier's missile in 45 s
 10: cv upgrade RA3_Upgrade_AlliedHighTechnology
 12: expect cv modifier RECHARGE_TIME = 0.75

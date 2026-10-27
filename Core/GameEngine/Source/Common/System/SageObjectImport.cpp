@@ -1562,6 +1562,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 		s += "  RA3ProjectileSelf = Yes\n";
 	// (R11.2 (8)) a warhead that lands on the target the shot was fired at (HitStoredTarget; when its HitStoredObjectFilter,
 	// if it has one, takes it: the molotov on a building), not where the projectile is (IDA round 6, 6.2)
+	// (R11.5) its range times the shots left of its clip (the Century bomber)
+	if (ra3Rules && t.getBool("ScaleAttackRangeByAmmoRemaining"))
+		s += "  RA3ScaleRangeByAmmo = Yes\n";
 	if (ra3Rules && t.getBool("HitStoredTarget"))
 	{
 		s += "  RA3HitStoredTarget = Yes\n";

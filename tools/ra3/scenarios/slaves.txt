@@ -67,8 +67,9 @@
 # (one missile 150, then another pass)
 700: report e2
 700: expect e2 health = 330
-1000: report e2
-1000: expect e2 health < 330
+# (R11.5: with Red Alert 3's range, AttackRange - 5, its second pass that hits comes by frame 1050, before by 800)
+1100: report e2
+1100: expect e2 health < 330
 # the engineer's tent
 0: spawn ae me AlliedEngineer near start 400 -300 facing 0
 0: spawn gi me AlliedAntiInfantryInfantry near ae 50 0 facing 0
@@ -85,4 +86,4 @@
 # 3's healers have (without it, they would wait 3 s)
 310: gi health 50
 370: expect gi health > 95
-1061: quit
+1101: quit

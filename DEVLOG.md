@@ -91,6 +91,7 @@
    | `GGC_RA3_SUBMERGE_OLD=1` / `GGC_RA3_AREAANTI_OLD=1` / `GGC_RA3_TORPEDO_OLD=1` | （R11.2（六））潜艇在不在水下照旧按高度（AI 每帧设 `SUBMERGED` / `SURFACED`，不读 `WaterSurfaceHeightOffset`），目标类别照旧按高度和地形 / 范围伤害打半径里的所有物体，不看武器能打的类别 / 鱼雷碰到水面就爆（对照 CRC 用） |
    | `GGC_RA3_SPCOND_OLD=1` / `GGC_RA3_MELEE_OLD=1` | （R11.2（七））技能不看使用者和目标的状态条件（`PreventConditions` 等四个字段）/ `PREFER_LEAST_MOVEMENT` 照旧按 `ChaseWeapon` 算整段距离（对照用） |
    | `GGC_RA3_HITSTORED_OLD=1` | （R11.2（八））弹体结束时弹头照旧：发射出去的弹体在它的位置、单位自己当弹体的在目标上（对照 CRC 用） |
+   | `GGC_RA3_RANGE_OLD=1` | （R11.5（一））射程照引擎的：`AttackRange` × 修正 − 2.5，最小射程 − 2.5，不按剩余弹药缩放（对照 CRC 用） |
    | `GGC_RA3_SELLALL=1` | （R10.14）红警 3 模式里 `NOT_SELLABLE` 的建筑也能卖，电脑占了科技建筑就卖（以前的规则，对照用） |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
 6. WorldBuilder（`WorldBuilderZH.exe`）同样要在游戏目录里启动并加 `-useCwd`，地图路径放在最后：`WorldBuilderZH.exe -useCwd "<地图路径>"`。
@@ -106,6 +107,24 @@
 ---
 
 ## 2026-10-27
+
+### 阶段 R11.5（一）射程按原版：`AttackRange − 5`、最小射程 − 5、按剩余弹药缩放
+- **依据**：IDA 第六轮 6.5（0x713770、0x6DED20，只用来核对行为）：
+  - 射程 = `AttackRange − 5`，小于 0 时为 0，再乘射程的属性修正；
+  - 来源比目标高出 `RangeBonusMinHeight` 以上时加 `RangeBonus` 和每尺的 `RangeBonusPerFoot`，高度差超过 `RestrictedHeightRange` 时为 0：数据里没有武器用这三个字段，不做；
+  - `ScaleAttackRangeByAmmoRemaining` 时再乘"弹夹里剩的 ÷ 弹夹大小"（数据里只有世纪轰炸机的炸弹）；
+  - 修正大于 1 时还有一个上限（物体的某个标志位和另一个值），没查清是什么，不做；
+  - 最小射程 = `MinimumAttackRange − 5`，不小于 0。
+- **以前**：引擎的做法，射程 `AttackRange` × 修正 − 2.5（四分之一个寻路格），最小射程 − 2.5。
+- **改动**：`WeaponTemplate::getAttackRange`、`getMinimumAttackRange` 在红警 3、起义时刻（不是多游戏前缀时）按原版算；`Weapon::getAttackRange` 按剩余弹药缩放（导入写 `RA3ScaleRangeByAmmo`）。`GGC_RA3_RANGE_OLD=1` 照旧。
+- **场景的预期**：三个场景的数值跟着变，改了预期并写明原因：
+  - `upgradevalues`：英雄级守护者坦克的射程 (150 − 5) × 1.25 = 181.25（以前 185），平时 145（以前 147.5）；
+  - `stances`：守卫姿态追出去的距离到第 250 帧是 99（以前 103），预期改成 > 90；
+  - `slaves`：吸取后的无人机绕圈攻击，第二次打中从第 800 帧推到第 1050 帧，检查推到第 1100 帧（绕圈是我们自己的做法，射程短了能开火的窗口小了）。
+- **验证**：
+  - test1 100、6v6 180 与基线相同；Lua 自测 66 条全过；
+  - 场景集 95 个：改预期前 `stances`、`slaves`、`upgradevalues` 三个各有 1–2 条不过，改后三个全过；其余照旧（`guardian`、`guardian_audio` 照旧失败）。
+  - 红警 3：加 `GGC_RA3_RANGE_OLD=1` 时与旧基线 541 个相同；不加时 515 个不同。按规则重录：两次录制 541 个相同（和旧基线从第 2600 帧起不同），新录像回放 541 个相同；旧的存为 `ocn_ra3_ai12_r1128.rep` / `crc_base_ra3ai12_r1128.out`。
 
 ### 阶段 R11.2（八）弹体结束时 `HitStoredTarget` 的弹头打目标
 - **依据**：IDA 第六轮 6.2（0x7B0420、0x75A5D0，只用来核对行为）。弹体结束时，它带的弹头：
