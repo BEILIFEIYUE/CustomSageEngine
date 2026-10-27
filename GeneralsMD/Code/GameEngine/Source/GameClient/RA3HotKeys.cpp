@@ -40,14 +40,29 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <string>
 
 namespace
 {
 
 using RA3HotKeys::Binding;
 
-std::vector<Binding> g_bindings;
+std::vector<Binding> g_bindings;		// as they are now
+std::vector<Binding> g_defaults;		// DefaultHotKeys' (and the slots it has no key for)
+std::vector<Binding> g_saved;			// (the options' hotkeys tab) as they were when it began
 Bool g_allHealthBars = FALSE;
+
+/// a slot the player may give another key (the options' groups: Camera .. Misc, not NonConfigurable or Cheat)
+bool configurable(const Binding &b)
+{
+	return b.group >= 0 && b.group <= 5;
+}
+
+bool unassigned(const Binding &b)
+{
+	return b.key == KEY_NONE && b.mods == 0;
+}
 
 void say(const char *fmt, ...)
 {
@@ -172,10 +187,25 @@ bool engineMessages(const char *slot, GameMessage::Type &down, GameMessage::Type
 
 /// the engine's key map: the engine's slots get their keys; every slot's key and modifiers are taken from the
 /// engine's own defaults (GameEngine: MetaMap::generateMetaMap) that used them
+void release(GameMessage::Type t)
+{
+	TheMetaMap->setKey(t, MK_NONE, DOWN, NONE, COMMANDUSABLE_NONE);
+}
+
 void apply()
 {
 	if (!TheMetaMap)
 		return;
+	// (again after the options changed a key: the engine's messages for the slots lose their keys first)
+	for (const EngineSlot &e : ENGINE_SLOTS)
+	{
+		release(e.down);
+		if (e.up != GameMessage::MSG_INVALID)
+			release(e.up);
+	}
+	for (const NumberedSlot &n : NUMBERED_SLOTS)
+		for (Int k = 0; k < n.count; ++k)
+			release(static_cast<GameMessage::Type>(n.message + k));
 	Int engine = 0;
 	for (Binding &b : g_bindings)
 	{
@@ -184,6 +214,8 @@ void apply()
 		GameMessage::Type down = GameMessage::MSG_INVALID, up = GameMessage::MSG_INVALID;
 		CommandUsableInType usableIn = COMMANDUSABLE_NONE;
 		b.engine = engineMessages(b.slot.str(), down, up, usableIn);
+		if (unassigned(b))
+			continue;
 		TheMetaMap->claimKey(key, mods, b.engine ? down : GameMessage::MSG_INVALID);
 		if (!b.engine)
 			continue;
@@ -193,6 +225,137 @@ void apply()
 			TheMetaMap->setKey(up, key, UP, mods, usableIn);
 	}
 	say("%d keys, %d of them the engine's", static_cast<Int>(g_bindings.size()), engine);
+}
+
+/// the player's keys (the options' hotkeys tab): OPENCNC_RA3_HOTKEYS, else RA3HotKeys.ini in the user's data folder
+std::string playerFile()
+{
+	if (const char *env = getenv("OPENCNC_RA3_HOTKEYS"))
+		if (*env)
+			return env;
+	if (!TheGlobalData)
+		return std::string();
+	return std::string(TheGlobalData->getPath_UserData().str()) + "RA3HotKeys.ini";
+}
+
+Binding *findBinding(std::vector<Binding> &list, const char *slot)
+{
+	for (Binding &b : list)
+		if (slot && b.slot.compareNoCase(slot) == 0)
+			return &b;
+	return nullptr;
+}
+
+/// "<Slot> = <KEY_x> [CTRL] [ALT] [SHIFT]" ("NONE": no key) for each slot not as DefaultHotKeys has it
+void readPlayerFile()
+{
+	const std::string path = playerFile();
+	FILE *f = path.empty() ? nullptr : fopen(path.c_str(), "r");
+	if (!f)
+		return;
+	char line[256];
+	Int read = 0, bad = 0;
+	while (fgets(line, sizeof(line), f))
+	{
+		char slot[128] = {}, key[64] = {}, m1[16] = {}, m2[16] = {}, m3[16] = {};
+		if (line[0] == ';' || line[0] == '#')
+			continue;
+		const int n = sscanf(line, " %127[^= \t] = %63s %15s %15s %15s", slot, key, m1, m2, m3);
+		if (n < 2)
+			continue;
+		Binding *b = findBinding(g_bindings, slot);
+		if (!b || !configurable(*b))
+		{
+			++bad;
+			continue;
+		}
+		if (_stricmp(key, "NONE") == 0)
+		{
+			b->key = KEY_NONE;
+			b->mods = 0;
+			b->keyName = "KEY_NONE";
+			++read;
+			continue;
+		}
+		const Int k = keyOfName(key);
+		if (k < 0)
+		{
+			++bad;
+			continue;
+		}
+		Int mods = 0;
+		for (const char *m : {m1, m2, m3})
+			mods |= _stricmp(m, "CTRL") == 0 ? RA3HotKeys::HOTKEY_CTRL : _stricmp(m, "ALT") == 0 ? RA3HotKeys::HOTKEY_ALT :
+			        _stricmp(m, "SHIFT") == 0 ? RA3HotKeys::HOTKEY_SHIFT : 0;
+		if (k == KEY_NONE && mods == 0)
+		{
+			++bad;
+			continue;
+		}
+		// (another slot with that key and those modifiers, DefaultHotKeys' or an earlier line's: none now, as the
+		// options' tab does)
+		for (Binding &other : g_bindings)
+			if (&other != b && other.key == k && other.mods == mods)
+			{
+				other.key = KEY_NONE;
+				other.mods = 0;
+				other.keyName = "KEY_NONE";
+			}
+		b->key = k;
+		b->mods = mods;
+		b->keyName = key;
+		++read;
+	}
+	fclose(f);
+	say("%d keys of the player's (%s)%s", read, path.c_str(), bad ? ", some lines not understood" : "");
+}
+
+bool writePlayerFile()
+{
+	const std::string path = playerFile();
+	if (path.empty())
+		return false;
+	std::string text = "; OpenCNC: Red Alert 3's keys as the options' hotkeys tab changed them (DefaultHotKeys otherwise)\n";
+	Int written = 0;
+	for (const Binding &b : g_bindings)
+	{
+		const Binding *d = findBinding(g_defaults, b.slot.str());
+		if (!configurable(b) || (d && d->key == b.key && d->mods == b.mods))
+			continue;
+		text += std::string(b.slot.str()) + " = ";
+		if (unassigned(b))
+			text += "NONE";
+		else
+		{
+			text += b.keyName.str();
+			if (b.mods & RA3HotKeys::HOTKEY_CTRL)
+				text += " CTRL";
+			if (b.mods & RA3HotKeys::HOTKEY_ALT)
+				text += " ALT";
+			if (b.mods & RA3HotKeys::HOTKEY_SHIFT)
+				text += " SHIFT";
+		}
+		text += "\n";
+		++written;
+	}
+	// (nothing changed and no file yet: none made)
+	if (written == 0)
+	{
+		FILE *had = fopen(path.c_str(), "r");
+		if (!had)
+			return true;
+		fclose(had);
+	}
+	FILE *f = fopen(path.c_str(), "w");
+	if (!f)
+	{
+		say("cannot write %s", path.c_str());
+		return false;
+	}
+	fputs(text.c_str(), f);
+	fclose(f);
+	say("%d keys of the player's saved (%s)", written, path.c_str());
+	return true;
 }
 
 /// (CycleHarvesters) the local player's next ore collector selected, the camera over it
@@ -285,10 +448,35 @@ void load()
 		b.key = key;
 		b.mods = (k.flag("Modifiers", 0) ? HOTKEY_CTRL : 0) | (k.flag("Modifiers", 1) ? HOTKEY_ALT : 0) |
 		         (k.flag("Modifiers", 2) ? HOTKEY_SHIFT : 0);
-		g_bindings.push_back(b);
+		if (!findBinding(g_bindings, b.slot.str()))
+			g_bindings.push_back(b);
 	}
 	if (unknown)
 		say("%d keys not read (no slot, or a key the engine does not have)", unknown);
+	// the slots DefaultHotKeys gives no key (the options list them: "--"), by group and place
+	std::vector<Binding> others;
+	for (const Sage::Asset *listed : TheSageAssetManager->database().all(Sage::hash("HotKeySlot")))
+	{
+		const Sage::XmlView slot = Sage::XmlView::of(newest(listed), *layout);
+		if (!slot.valid())
+			continue;
+		Binding b;
+		b.slot = slot.string("Name").c_str();
+		if (b.slot.isEmpty())
+			b.slot = slot.asset()->instanceName();
+		b.group = slot.integer("Group", -1);
+		b.index = slot.integer("Index", -1);
+		b.key = KEY_NONE;
+		b.keyName = "KEY_NONE";
+		if (!b.slot.isEmpty() && !findBinding(g_bindings, b.slot.str()) && !findBinding(others, b.slot.str()))
+			others.push_back(b);
+	}
+	std::sort(others.begin(), others.end(), [](const Binding &a, const Binding &b) {
+		return a.group != b.group ? a.group < b.group : a.index < b.index;
+	});
+	g_bindings.insert(g_bindings.end(), others.begin(), others.end());
+	g_defaults = g_bindings;
+	readPlayerFile();
 	apply();
 }
 
@@ -382,6 +570,100 @@ Bool handle(const char *slot, Bool down, Bool repeated)
 Bool allHealthBars()
 {
 	return g_allHealthBars;
+}
+
+std::vector<const Binding *> group(Int group)
+{
+	std::vector<const Binding *> out;
+	for (const Binding &b : g_bindings)
+		if (b.group == group && configurable(b))
+			out.push_back(&b);
+	std::stable_sort(out.begin(), out.end(), [](const Binding *a, const Binding *b) { return a->index < b->index; });
+	return out;
+}
+
+void beginEdit()
+{
+	g_saved = g_bindings;
+}
+
+Bool endEdit(Bool save)
+{
+	if (save)
+		return writePlayerFile() ? TRUE : FALSE;
+	if (!g_saved.empty())
+	{
+		g_bindings = g_saved;
+		apply();
+	}
+	return TRUE;
+}
+
+Bool assign(const char *slot, Int key, Int mods, std::vector<AsciiString> *lost)
+{
+	Binding *b = findBinding(g_bindings, slot);
+	if (!b || !configurable(*b) || (key == KEY_NONE && mods == 0) || key < 0)
+		return FALSE;
+	const char *name = nullptr;
+	for (const LookupListRec *k = KeyNames; k->name; ++k)
+		if (k->value == key)
+			name = k->name;
+	if (!name)
+		return FALSE;
+	// (another slot that had this key and these modifiers: none now)
+	for (Binding &other : g_bindings)
+		if (&other != b && other.key == key && other.mods == mods && !unassigned(other))
+		{
+			other.key = KEY_NONE;
+			other.mods = 0;
+			other.keyName = "KEY_NONE";
+			if (lost)
+				lost->push_back(other.slot);
+		}
+	b->key = key;
+	b->mods = mods;
+	b->keyName = name;
+	apply();
+	return TRUE;
+}
+
+void clearAll()
+{
+	for (Binding &b : g_bindings)
+		if (configurable(b))
+		{
+			b.key = KEY_NONE;
+			b.mods = 0;
+			b.keyName = "KEY_NONE";
+		}
+	apply();
+}
+
+void defaults()
+{
+	if (g_defaults.empty())
+		return;
+	g_bindings = g_defaults;
+	apply();
+}
+
+Int keyOf(const char *name, Int &mods)
+{
+	mods = 0;
+	if (!name)
+		return -1;
+	static const struct { const char *name; Int mods; } MODIFIERS[] = {
+		{"LCTRL", HOTKEY_CTRL}, {"RCTRL", HOTKEY_CTRL}, {"LALT", HOTKEY_ALT}, {"RALT", HOTKEY_ALT},
+		{"LSHIFT", HOTKEY_SHIFT}, {"RSHIFT", HOTKEY_SHIFT},
+	};
+	for (const auto &m : MODIFIERS)
+		if (_stricmp(m.name, name) == 0)
+		{
+			mods = m.mods;
+			return KEY_NONE;
+		}
+	const std::string full = std::string("KEY_") + name;
+	return keyOfName(full.c_str());
 }
 
 } // namespace RA3HotKeys

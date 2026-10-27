@@ -3,7 +3,7 @@
 --   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/options
 --
 -- starts the game's interface as main.lua does (the front end), then: OPTIONS > Settings shows the settings (the
--- graphics tab chosen, its panel shown, the others hidden; the hotkeys' and the network's tabs disabled; what the
+-- graphics tab chosen, its panel shown, the others hidden; (R11.3) the hotkeys' and the network's tabs usable; what the
 -- engine has nothing for disabled); the presets' menu: Low sets the details (water Low, shadows Low, texture quality
 -- Medium); the water detail High makes the preset Custom; the Audio tab: the music's right arrow, the volume 5 up (not
 -- saved yet); the General tab: the alternate mouse checked; BACK: the main menu, nothing saved (the music as it was).
@@ -101,7 +101,7 @@ local steps = {
   { "the main menu", 30000, function()
       return shell.current() == "main" and not shell.busy() and mainmenu.menu() ~= nil
     end },
-  { "OPTIONS > Settings: the settings, the graphics tab, its panel only; Hotkeys and Network disabled", 10000, function()
+  { "OPTIONS > Settings: the settings, the graphics tab, its panel only; (R11.3) Hotkeys and Network usable", 10000, function()
       if not openSettings() then
         return false
       end
@@ -110,8 +110,8 @@ local steps = {
       local b = options.buttons()
       original = setting("AUDIO_MUSIC_LEVEL").saved
       return options.panel() == "graphics" and mc:child("gfxPanel").visible and not mc:child("audioPanel").visible
-             and not mc:child("generalPanel").visible and b.tabs.graphics.selected and not b.tabs.hotkeys.enabled
-             and not b.tabs.network.enabled and b.tabs.audio.enabled
+             and not mc:child("generalPanel").visible and b.tabs.graphics.selected and b.tabs.hotkeys.enabled
+             and b.tabs.network.enabled and b.tabs.audio.enabled
     end },
   { "the controls: every setting's, those without an effect disabled", 3000, function()
       local c = options.controls()

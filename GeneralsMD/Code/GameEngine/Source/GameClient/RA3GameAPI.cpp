@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3UIData.h"
+#include "GameClient/KeyDefs.h"
 #include "GameClient/RA3HotKeys.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
@@ -1754,7 +1755,13 @@ void pushSetting(lua_State *L, const RA3Options::Setting &st)
 	lua_createtable(L, 0, 12);
 	setString(L, "id", st.id.c_str());
 	setString(L, "group", st.group.c_str());
-	setString(L, "kind", st.kind == RA3Options::KIND_LIST ? "list" : (st.kind == RA3Options::KIND_SLIDER ? "slider" : "check"));
+	setString(L, "kind", st.kind == RA3Options::KIND_LIST ? "list" : st.kind == RA3Options::KIND_SLIDER ? "slider" :
+	                     st.kind == RA3Options::KIND_TEXT ? "text" : "check");
+	if (st.kind == RA3Options::KIND_TEXT)
+	{
+		setString(L, "text", st.text.c_str());
+		setString(L, "savedText", st.savedText.c_str());
+	}
 	if (st.kind == RA3Options::KIND_LIST)
 	{
 		lua_createtable(L, static_cast<int>(st.labels.size()), 0);
@@ -1781,7 +1788,8 @@ void pushSetting(lua_State *L, const RA3Options::Setting &st)
 
 int gOptions(lua_State *L)
 {
-	// game.options([begin]) -> { [id] = { id, group, kind ("list", "slider", "check"), labels (a list's: string keys or
+	// game.options([begin]) -> { [id] = { id, group, kind ("list", "slider", "check", (R11.3) "text": text, savedText),
+	// labels (a list's: string keys or
 	// texts), value (a list's entry from 1, a slider's, a check box's 0 / 1), saved, min, max, step, enabled,
 	// afterRestart }, ... }; begin: the settings as saved again (the options screen opens)
 	if (lua_toboolean(L, 1))
@@ -1798,8 +1806,15 @@ int gOptions(lua_State *L)
 
 int gSetOption(lua_State *L)
 {
-	// game.setOption(id, value): a list's entry (from 1), a slider's value, a check box's (true / false or 1 / 0)
+	// game.setOption(id, value): a list's entry (from 1), a slider's value, a check box's (true / false or 1 / 0);
+	// (R11.3) a text field's text
 	const std::string id = luaL_checkstring(L, 1);
+	for (const RA3Options::Setting &st : RA3Options::settings())
+		if (st.id == id && st.kind == RA3Options::KIND_TEXT)
+		{
+			lua_pushboolean(L, RA3Options::setText(id, luaL_checkstring(L, 2)));
+			return 1;
+		}
 	int value = 0;
 	if (lua_isboolean(L, 2))
 		value = lua_toboolean(L, 2) ? 1 : 0;
@@ -2561,6 +2576,77 @@ int gHotKey(lua_State *L)
 	return 1;
 }
 
+void pushBinding(lua_State *L, const RA3HotKeys::Binding &b)
+{
+	lua_createtable(L, 0, 9);
+	setString(L, "slot", b.slot.str());
+	setString(L, "key", b.keyName.str());
+	setBool(L, "ctrl", (b.mods & RA3HotKeys::HOTKEY_CTRL) != 0);
+	setBool(L, "alt", (b.mods & RA3HotKeys::HOTKEY_ALT) != 0);
+	setBool(L, "shift", (b.mods & RA3HotKeys::HOTKEY_SHIFT) != 0);
+	setBool(L, "assigned", b.key != KEY_NONE || b.mods != 0);
+	setInteger(L, "group", b.group);
+	setInteger(L, "index", b.index);
+	setBool(L, "engine", b.engine != FALSE);
+}
+
+/// (R11.3) the options' hotkeys tab: game.hotKeySlots(group) -> the slots of a group (Camera 0, SideBar 1, UnitCommands
+/// 2, Bookmarks 3, PlayerPowersBar 4, Misc 5) in their order: { slot, key, ctrl, alt, shift, assigned, ... };
+/// game.hotKeyEdit("begin" | "save" | "cancel" | "defaults" | "clearAll") -> true; game.setHotKey(slot, name, ctrl,
+/// alt, shift) -> true and the slots that lost that key, or nil (name: "A", "F1"; "LCTRL": the modifier held alone)
+int gHotKeySlots(lua_State *L)
+{
+	const std::vector<const RA3HotKeys::Binding *> list = RA3HotKeys::group(static_cast<Int>(luaL_checkinteger(L, 1)));
+	lua_createtable(L, static_cast<int>(list.size()), 0);
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		pushBinding(L, *list[i]);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int gHotKeyEdit(lua_State *L)
+{
+	const std::string what = luaL_checkstring(L, 1);
+	Bool ok = TRUE;
+	if (what == "begin")
+		RA3HotKeys::beginEdit();
+	else if (what == "save")
+		ok = RA3HotKeys::endEdit(TRUE);
+	else if (what == "cancel")
+		ok = RA3HotKeys::endEdit(FALSE);
+	else if (what == "defaults")
+		RA3HotKeys::defaults();
+	else if (what == "clearAll")
+		RA3HotKeys::clearAll();
+	else
+		return fail(L, "no such thing to do with the keys");
+	lua_pushboolean(L, ok ? 1 : 0);
+	return 1;
+}
+
+int gSetHotKey(lua_State *L)
+{
+	const char *slot = luaL_checkstring(L, 1);
+	Int mods = 0;
+	const Int key = RA3HotKeys::keyOf(luaL_checkstring(L, 2), mods);
+	if (key != KEY_NONE)
+		mods = (lua_toboolean(L, 3) ? RA3HotKeys::HOTKEY_CTRL : 0) | (lua_toboolean(L, 4) ? RA3HotKeys::HOTKEY_ALT : 0) |
+		       (lua_toboolean(L, 5) ? RA3HotKeys::HOTKEY_SHIFT : 0);
+	std::vector<AsciiString> lost;
+	if (key < 0 || !RA3HotKeys::assign(slot, key, mods, &lost))
+		return fail(L, "that slot cannot have that key");
+	lua_pushboolean(L, 1);
+	lua_createtable(L, static_cast<int>(lost.size()), 0);
+	for (size_t i = 0; i < lost.size(); ++i)
+	{
+		lua_pushstring(L, lost[i].str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 2;
+}
+
 /// (R11.3) game.hotKeyState() -> { allHealthBars }: what the keys the engine does here have turned on
 int gHotKeyState(lua_State *L)
 {
@@ -2575,16 +2661,7 @@ int gHotKeys(lua_State *L)
 	lua_createtable(L, static_cast<int>(all.size()), 0);
 	for (size_t i = 0; i < all.size(); ++i)
 	{
-		const RA3HotKeys::Binding &b = all[i];
-		lua_createtable(L, 0, 8);
-		setString(L, "slot", b.slot.str());
-		setString(L, "key", b.keyName.str());
-		setBool(L, "ctrl", (b.mods & RA3HotKeys::HOTKEY_CTRL) != 0);
-		setBool(L, "alt", (b.mods & RA3HotKeys::HOTKEY_ALT) != 0);
-		setBool(L, "shift", (b.mods & RA3HotKeys::HOTKEY_SHIFT) != 0);
-		setInteger(L, "group", b.group);
-		setInteger(L, "index", b.index);
-		setBool(L, "engine", b.engine != FALSE);
+		pushBinding(L, all[i]);
 		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
 	}
 	return 1;
@@ -3276,6 +3353,9 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"hotKey", gHotKey},
 	{"hotKeys", gHotKeys},
 	{"hotKeyState", gHotKeyState},
+	{"hotKeySlots", gHotKeySlots},
+	{"hotKeyEdit", gHotKeyEdit},
+	{"setHotKey", gSetHotKey},
 	{"rallyMarkers", gRallyMarkers},
 	{"enter", cEnter},
 	{"evacuate", cEvacuate},

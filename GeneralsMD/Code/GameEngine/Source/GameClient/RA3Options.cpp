@@ -32,6 +32,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/HeaderTemplate.h"
 #include "GameClient/Mouse.h"
+#include "GameNetwork/IPEnumeration.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -347,6 +348,37 @@ void RA3Options::begin()
 	// alternate mouse; GlobalData reads it in Red Alert 3 mode)
 	addCheck("GAME_CLASSIC_MOUSE", "general", yes(pref, "RA3ClassicMouse", false));
 	addCheck("GAME_SHOW_SUBTITLES", "general", yes(pref, "ShowSubtitles", true));
+
+	// --- (R11.3) the network: the local network's address (one of this computer's), the port, what the engine has
+	// nothing for (the send delay, telemetry)
+	{
+		Setting &s = add("NETWORK_SETTING_IPS", "network", KIND_LIST);
+		const UnsignedInt chosen = g && g->m_defaultIP ? g->m_defaultIP : pref.getLANIPAddress();
+		IPEnumeration ips;
+		int current = 0;
+		for (EnumeratedIP *ip = ips.getAddresses(); ip; ip = ip->getNext())
+		{
+			if (ip->getIP() == chosen)
+				current = static_cast<int>(s.labels.size());
+			s.labels.push_back(ip->getIPstring().str());
+			s.values.push_back(ip->getIPstring().str());
+		}
+		if (s.labels.empty())
+		{
+			s.labels.push_back("APT:NONETWORKIP");
+			s.values.push_back("");
+			s.enabled = false;
+		}
+		s.value = s.saved = current;
+	}
+	{
+		Setting &s = add("NETWORK_SETTING_PORT", "network", KIND_TEXT);
+		char text[16];
+		snprintf(text, sizeof(text), "%u", static_cast<unsigned>(pref.getFirewallPortOverride()));
+		s.text = s.savedText = text;
+	}
+	addCheck("NETWORK_SETTING_SENDDELAY", "network", false).enabled = false;
+	addCheck("NETWORK_SETTING_TELEMETRY", "network", false).enabled = false;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -382,6 +414,24 @@ bool RA3Options::set(const std::string &id, int value)
 }
 
 //-------------------------------------------------------------------------------------------------
+bool RA3Options::setText(const std::string &id, const std::string &text)
+{
+	if (!g_begun)
+		begin();
+	Setting *s = find(id);
+	if (!s || !s->enabled || s->kind != KIND_TEXT)
+		return false;
+	if (id == "NETWORK_SETTING_PORT")
+	{
+		if (text.empty() || text.size() > 5 || text.find_first_not_of("0123456789") != std::string::npos ||
+		    atoi(text.c_str()) > 65535)
+			return false;
+	}
+	s->text = text;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Options::defaults(const std::string &group)
 {
 	if (!g_begun)
@@ -404,6 +454,10 @@ void RA3Options::defaults(const std::string &group)
 		set("AUDIO_SOUNDFX_LEVEL", sfx);
 		set("AUDIO_VOICE_LEVEL", voice);
 	}
+	else if (group == "network")
+	{
+		find("NETWORK_SETTING_PORT")->text = "0";
+	}
 	else if (group == "general")
 	{
 		find("GAME_MOUSE_SENSITIVITY")->value = percent((TheGlobalData ? TheGlobalData->m_keyboardDefaultScrollFactor : 0.5f) * 100.0f);
@@ -423,6 +477,7 @@ void RA3Options::cancel()
 		if (isVolume(s.id) && s.value != s.saved)
 			applyVolume(s.id, s.saved);
 		s.value = s.saved;
+		s.text = s.savedText;
 	}
 }
 
@@ -543,6 +598,29 @@ void RA3Options::save()
 	if (changed("GAME_SHOW_SUBTITLES"))
 		pref["ShowSubtitles"] = valueOf("GAME_SHOW_SUBTITLES") ? "yes" : "no";
 
+	// --- (R11.3) the network
+	if (changed("NETWORK_SETTING_IPS"))
+	{
+		const Setting *ip = find("NETWORK_SETTING_IPS");
+		const AsciiString chosen = ip->values[ip->value].c_str();
+		IPEnumeration ips;
+		for (EnumeratedIP *e = ips.getAddresses(); e; e = e->getNext())
+			if (chosen.compareNoCase(e->getIPstring()) == 0)
+			{
+				TheWritableGlobalData->m_defaultIP = e->getIP();
+				pref.setLANIPAddress(chosen);
+				pref.setOnlineIPAddress(chosen);
+			}
+	}
+	{
+		const Setting *port = find("NETWORK_SETTING_PORT");
+		if (port && port->text != port->savedText)
+		{
+			pref["FirewallPortOverride"] = port->text.c_str();
+			TheWritableGlobalData->m_firewallPortOverride = static_cast<UnsignedInt>(atoi(port->text.c_str()));
+		}
+	}
+
 	// --- the display mode, last (as the engine's options menu)
 	if (changed("GFX_RESOLUTION") && TheDisplay)
 	{
@@ -565,7 +643,10 @@ void RA3Options::save()
 	}
 	pref.write();
 	for (Setting &st : g_settings)
+	{
 		st.saved = st.value;
+		st.savedText = st.text;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

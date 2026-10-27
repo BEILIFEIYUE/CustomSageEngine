@@ -7,8 +7,8 @@
 -- %Save...Settings or %Cancel...Settings): everything is in "screenMC":
 -- - five tabs, std_MouseButtons with this screen's tabButtonContentClip ("gfxButton", "audioButton", "hotkeysButton",
 --   "networkButton", "generalButton"; the one chosen selected), each showing its panel ("gfxPanel", "audioPanel",
---   "hotkeysPanel", "networkPanel", "generalPanel"; the others hidden). The hotkeys and the network are not in the game
---   yet: their tabs are disabled (as the original's public beta did for its hotkeys).
+--   "hotkeysPanel", "networkPanel", "generalPanel"; the others hidden). (R11.3) Hotkeys: shell/hotkeys.lua (the keys of
+--   Red Alert 3's slots, saved to a file of their own).
 -- - Graphics: drop-down menus "resolution", "presets", "antialiasing", "terrainDetail", "waterDetail", "modelDetail",
 --   "textureQuality", "shaderDetail", "vfxDetail", "shadowDetail", "controlVSync", the slider "brightness". A preset
 --   chosen sets the details; a detail changed makes the preset Custom (the original refreshed them when the game said
@@ -16,17 +16,22 @@
 -- - Audio: sliders "music", "soundFX", "voice", "ambient", "movie" (heard at once, as the original's drag updates),
 --   the check box "highQuality"; voice over IP ("voipEnable" off, so "voipReceive", "voipTransmit", "voipBoost",
 --   "voipVoiceActivated", "voipPushToTalk", "voiceCalibrationButton" disabled, as the original did).
+-- - (R11.3) Network: the drop-down menu "onlineIP" (this computer's addresses: the one the local network's games use),
+--   the text field "portNumber" (a port, 0: the engine's own; digits only, five at most), the check boxes "sendDelay"
+--   and "telemetry" (disabled: the engine has nothing for them; the original's telemetry was disabled when the game
+--   said NETWORK_SETTING_TELEMETRY_ENABLE 0).
 -- - General (the control options): sliders "mouseSensitivity", "tooltipDelay", check boxes "classicMouse" (Red Alert
 --   3's alternate mouse: the left button gives orders), "subtitles"; "gameVersion" the game's version; the SecuROM
 --   deauthorization hidden (SHOULD_SHOW_DEAUTHORIZE = 0).
 -- - BACK ("cancelButton": the changes given up; the original asked first, %ConfirmCancelAllSettings: not yet),
---   DEFAULT ("defaultButton": the tab's settings to the defaults), CONFIRM ("doneButton": saved, in effect); both then
---   go back to the main menu.
+--   DEFAULT ("defaultButton": the tab's settings to the defaults; the hotkeys' asked first), CONFIRM ("doneButton":
+--   saved, in effect); both then go back to the main menu.
 -- What the engine has nothing for (terrain and model detail, the ambient and movie volumes, high quality audio) is
 -- shown disabled.
 --
--- For scripts (tests): options.controls() -> { [id] = control (a menu, slider or check box) }, options.panel() -> the
--- tab shown ("graphics", "audio", "general"), options.tab(name) shows a tab, options.buttons() -> { tabs = { name =
+-- For scripts (tests): options.controls() -> { [id] = control (a menu, slider, check box or text field) }, options.panel()
+-- -> the tab shown ("graphics", "audio", "hotkeys", "network", "general"), options.tab(name) shows a tab,
+-- options.buttons() -> { tabs = { name =
 -- button }, back, default, confirm }, options.SETTINGS (the controls' holders by setting).
 
 local ui = require("ui")
@@ -35,6 +40,8 @@ local checkbox = require("cafe.checkbox")
 local dropdown = require("cafe.dropdown")
 local slider = require("cafe.slider")
 local radio = require("cafe.radio")
+local textinput = require("cafe.textinput")
+local hotkeys = require("shell.hotkeys")
 
 local options = {}
 
@@ -44,8 +51,8 @@ local TAB_CONTENT = SCREEN .. ":tabButtonContentClip"
 local TABS = {
   { name = "graphics", button = "gfxButton", panel = "gfxPanel", label = "$GraphicsTab" },
   { name = "audio", button = "audioButton", panel = "audioPanel", label = "$AudioTab" },
-  { name = "hotkeys", button = "hotkeysButton", panel = "hotkeysPanel", label = "$HotkeysTab", disabled = true },
-  { name = "network", button = "networkButton", panel = "networkPanel", label = "$NetworkTab", disabled = true },
+  { name = "hotkeys", button = "hotkeysButton", panel = "hotkeysPanel", label = "$HotkeysTab" },
+  { name = "network", button = "networkButton", panel = "networkPanel", label = "$NetworkTab" },
   { name = "general", button = "generalButton", panel = "generalPanel", label = "$GeneralTab" },
 }
 -- the controls: their holders in the panels, the settings
@@ -72,6 +79,10 @@ local SETTINGS = {
   { panel = "audioPanel", holder = "voipReceive", id = "AUDIO_VOIP_RECEIVE_LEVEL" },
   { panel = "audioPanel", holder = "voipTransmit", id = "AUDIO_VOIP_TRANSMIT_LEVEL" },
   { panel = "audioPanel", holder = "voipBoost", id = "AUDIO_VOIP_BOOST_MIC_GAIN" },
+  { panel = "networkPanel", holder = "onlineIP", id = "NETWORK_SETTING_IPS" },
+  { panel = "networkPanel", holder = "portNumber", id = "NETWORK_SETTING_PORT" },
+  { panel = "networkPanel", holder = "sendDelay", id = "NETWORK_SETTING_SENDDELAY" },
+  { panel = "networkPanel", holder = "telemetry", id = "NETWORK_SETTING_TELEMETRY" },
   { panel = "generalPanel", holder = "mouseSensitivity", id = "GAME_MOUSE_SENSITIVITY" },
   { panel = "generalPanel", holder = "tooltipDelay", id = "GAME_TOOLTIP_DELAY" },
   { panel = "generalPanel", holder = "classicMouse", id = "GAME_CLASSIC_MOUSE" },
@@ -106,6 +117,11 @@ local function refresh()
         c:enable(st.enabled)
       elseif st.kind == "slider" then
         c:setRange(st.min, st.max, st.value)
+        c:enable(st.enabled)
+      elseif st.kind == "text" then
+        if not c:hasFocus() then
+          c:setText(st.text)
+        end
         c:enable(st.enabled)
       else
         c:set(st.value == 1)
@@ -158,6 +174,20 @@ local function makeControl(def, st)
         end
       end,
     })
+  elseif st.kind == "text" then
+    -- (R11.3) the port: digits only (what is not a number 0 .. 65535 is not taken: the last one taken is saved)
+    return textinput.new(holder, {
+      maxLength = 5,
+      onChange = function(field)
+        local digits = field:text():gsub("%D", "")
+        if digits ~= field:text() then
+          field:setText(digits)
+        end
+        if digits ~= "" then
+          changed(def.id, digits)
+        end
+      end,
+    })
   else
     return checkbox.new(holder, function(_, on)
       changed(def.id, on and 1 or 0)
@@ -191,6 +221,7 @@ local function back(save)
   else
     game.cancelOptions()
   end
+  hotkeys.save(save)
   shell.go("main")
 end
 
@@ -227,6 +258,10 @@ function options.onShow(screen)
     back(false)
   end)
   s.default = button.make(s.screenMC:child("defaultButton"), "$DefaultBttn", function()
+    if s.tab == "hotkeys" then
+      hotkeys.defaults()
+      return
+    end
     game.defaultOptions(s.tab)
     refresh()
   end)
@@ -266,11 +301,29 @@ function options.onShow(screen)
       end
     end
   end
+  -- (R11.3) the hotkeys' tab
+  hotkeys.attach(s.screenMC:child("hotkeysPanel"))
   refresh()
   showTab("graphics")
 end
 
+-- (R11.3) the keys: a slot waiting for its key on the hotkeys' tab, the port's field
+function options.onKey(screen, key, down, repeated, shift, caps, ctrl, alt)
+  if not s then
+    return false
+  end
+  if s.tab == "hotkeys" and hotkeys.key(key, down, repeated, ctrl, alt, shift) then
+    return true
+  end
+  local port = s.controls["NETWORK_SETTING_PORT"]
+  if s.tab == "network" and port and port.key and port:key(key, down, repeated, shift, caps) then
+    return true
+  end
+  return false
+end
+
 function options.onHide(screen)
+  hotkeys.detach()
   if s then
     for _, c in pairs(s.controls) do
       if c.close then

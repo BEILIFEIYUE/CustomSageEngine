@@ -20,11 +20,13 @@
 // RA3Options.h -- OpenCNC (Red Alert 3, R7.7): Red Alert 3's settings (its options screen, feg_m_optionsSettings) on
 // the engine's.
 //
-// Each setting has Red Alert 3's name (what its screen asked the game for: GFX_SETTING?Setting=GFX_RESOLUTION, ...) and
-// is one of the engine's: Options.ini (OptionPreferences, the file Zero Hour's options menu writes) and what that
+// Each setting has Red Alert 3's name (what its screen asked the game for: GFX_SETTING?Setting=GFX_RESOLUTION, ...;
+// (R11.3) the network's NETWORK_SETTING_IPS, _PORT, _SENDDELAY, _TELEMETRY) and is one of the engine's: Options.ini (OptionPreferences, the file Zero Hour's options menu writes) and what that
 // changes (the display mode, anti-aliasing, the static detail level and its details, the volumes, the mouse). What
 // the engine has nothing for (terrain and model detail, the ambient and movie volumes, high quality audio, voice over
-// IP) is shown but cannot be changed. Red Alert 3's own (the tooltip delay, subtitles) are kept in Options.ini too, for
+// IP; the network's send delay and telemetry) is shown but cannot be changed. (R11.3) The network: the address the
+// local network games use (Options.ini's IPAddress, OnlineIPAddress too), the port (FirewallPortOverride; 0: the
+// engine's own). Red Alert 3's own (the tooltip delay, subtitles) are kept in Options.ini too, for
 // the interface's scripts.
 //
 // The screen begins (begin: the settings as saved), changes them (set: the volumes heard at once; a graphics preset
@@ -44,6 +46,7 @@ enum Kind
 	KIND_LIST,		///< a drop-down menu: one of labels
 	KIND_SLIDER,	///< min .. max
 	KIND_CHECK,		///< 0 / 1
+	KIND_TEXT,		///< (R11.3) a text field's text (the network's port)
 };
 
 struct Setting
@@ -58,6 +61,7 @@ struct Setting
 	int min = 0, max = 100, step = 5;		///< a slider's
 	bool enabled = true;					///< false: the engine has nothing it changes (shown only)
 	bool afterRestart = false;				///< it takes effect when the game starts again (vertical sync)
+	std::string text, savedText;			///< (R11.3) a text field's
 };
 
 /// the settings as saved (and in effect): the options screen opens
@@ -68,6 +72,9 @@ const std::vector<Setting> &settings();
 /// at once; a graphics preset sets the details, a detail changed makes the preset Custom. False: no such setting, one
 /// that cannot be changed, or a value out of its range
 bool set(const std::string &id, int value);
+/// (R11.3) a text field's text, not saved yet. False: no such setting, one that cannot be changed, or a text it does not
+/// take (the port: a number 0 .. 65535, 0 the engine's own)
+bool setText(const std::string &id, const std::string &text);
 /// the settings saved to Options.ini and put in effect (the display mode last)
 void save();
 /// the changes given up (the volumes heard as saved again)

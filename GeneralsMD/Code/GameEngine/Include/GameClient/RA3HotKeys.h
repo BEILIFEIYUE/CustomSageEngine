@@ -29,6 +29,8 @@
 //   - leaves the slots of the interface to it: the key's slot goes with the key to the scripts (RA3UI::key; ui.input.key
 //     and game.hotKey), which do the build bar's pages and buttons, the ability, the protocols, the orders...;
 //   - does the few that are neither here (handle): the next ore collector, every health bar shown.
+// The player may give the slots of the options' groups other keys (the options' hotkeys tab): saved to a file of our
+// own, read after DefaultHotKeys.
 // Only the interface uses it, the logic never does (what a key does reaches the logic as the player's commands).
 // ---------------------------------------------------------------------------
 
@@ -78,5 +80,20 @@ const char *slotFor(const char *name, Bool ctrl, Bool alt, Bool shift);
 Bool handle(const char *slot, Bool down, Bool repeated);
 /// ShowAllHealthBars on: every object's health bar is drawn (not only the selected ones' and the one under the mouse)
 Bool allHealthBars();
+
+// (R11.3) the options' hotkeys tab: the slots of a group (Camera 0 .. Misc 5) in their order, with their keys now
+// (unassigned: KEY_NONE without modifiers); begin keeps them, a change is in effect at once (the engine's key map
+// too), the end saves them (the player's file: OPENCNC_RA3_HOTKEYS, else RA3HotKeys.ini in the user's data folder,
+// read by load: the slots not as DefaultHotKeys has them) or puts back what was kept
+std::vector<const Binding *> group(Int group);
+void beginEdit();
+Bool endEdit(Bool save);
+/// a slot's key and modifiers (KEY_NONE with a modifier: that modifier held); a slot that had them has none now (lost)
+Bool assign(const char *slot, Int key, Int mods, std::vector<AsciiString> *lost);
+/// every slot of the groups without a key; DefaultHotKeys' again
+void clearAll();
+void defaults();
+/// a key's KEY_* by the interface's name ("A", "F1"; "LCTRL" .. "RSHIFT": KEY_NONE and that modifier); -1 if none
+Int keyOf(const char *name, Int &mods);
 
 } // namespace RA3HotKeys
