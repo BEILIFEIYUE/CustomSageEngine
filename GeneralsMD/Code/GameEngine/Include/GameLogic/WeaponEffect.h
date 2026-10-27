@@ -174,6 +174,27 @@ private:
 	mutable Bool m_includeTemplatesResolved = FALSE;
 };
 
+/** (OpenCNC, Red Alert 3, R11.2 (8); IDA round 6, 6.2: the original's 0x7B0420, 0x75A5D0) a projectile's end, while a
+	* projectile (one launched: DumbProjectileBehavior; or its shooter itself: RA3SelfProjectileUpdate) goes off. The
+	* warheads of the weapon it carries (its Warhead effects) land by Red Alert 3's rule: one with HitStoredTarget (when
+	* its HitStoredObjectFilter, if it has one, takes it) on the object the shot was fired at, still there (the dog's
+	* bite, the molotov on a building, the depth charge on a submarine); the others where the projectile is, on no object
+	* (the original keeps the target there when it is a bridge: not yet, there are no bridges). Red Alert 3 and Uprising;
+	* GGC_RA3_HITSTORED_OLD=1: as before (a launched projectile's where it is, its shooter's on its target). */
+class RA3ProjectileEnd
+{
+public:
+	RA3ProjectileEnd( ObjectID storedTarget, const Coord3D *at ) : m_storedTarget( storedTarget ), m_at( at ), m_outer( s_current ) { s_current = this; }
+	~RA3ProjectileEnd() { s_current = m_outer; }
+	/// the one going off (the innermost), or nullptr
+	static const RA3ProjectileEnd *current() { return s_current; }
+	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
+	const Coord3D *m_at;		///< where the projectile is
+private:
+	const RA3ProjectileEnd *m_outer;
+	static const RA3ProjectileEnd *s_current;
+};
+
 class WeaponEffect
 {
 public:

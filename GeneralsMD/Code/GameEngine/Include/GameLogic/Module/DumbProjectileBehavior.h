@@ -107,6 +107,7 @@ public:
 	virtual ObjectID projectileGetLauncherID() const override { return m_launcherID; }
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) override {}
 	virtual void projectileNowJammed() override {}
+	virtual void setRA3StoredTarget( ObjectID id ) override { m_ra3StoredTargetID = id; }
 
 protected:
 
@@ -117,6 +118,7 @@ private:
 
 	ObjectID							m_launcherID;							///< ID of object that launched us (zero if not yet launched)
 	ObjectID							m_victimID;								///< ID of object we are targeting (zero if not yet launched)
+	ObjectID							m_ra3StoredTargetID;			///< OpenCNC (Red Alert 3, R11.2 (8)): setRA3StoredTarget
 	const WeaponTemplate*	m_detonationWeaponTmpl;		///< weapon to fire at end (or null)
 	UnsignedInt						m_lifespanFrame;					///< if we haven't collided by this frame, blow up anyway
 	VecCoord3D						m_flightPath;							///< The frame by frame flight path in a Bezier curve

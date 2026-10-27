@@ -481,6 +481,11 @@ public:
 	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
 	Bool getRA3FiringLoopSoundStopsOnReload() const { return m_ra3FiringLoopSoundStopsOnReload; }
 	Bool isRA3ProjectileSelf() const { return m_ra3ProjectileSelf; }
+	/// OpenCNC (Red Alert 3, R11.2 (8)): a warhead's HitStoredTarget: at a projectile's end it lands on the target the shot
+	/// was fired at (when its HitStoredObjectFilter, if it has one, takes it: getRA3HitStoredFilter), not where the
+	/// projectile is (RA3ProjectileEnd, WeaponEffect.h)
+	Bool isRA3HitStoredTarget() const { return m_ra3HitStoredTarget; }
+	const class WeaponObjectFilter *getRA3HitStoredFilter() const { return m_ra3HitStoredFilter; }
 	const std::vector<Coord2D>& getScatterTargetsVector() const { return m_scatterTargets; }
 	const WeaponBonusSet* getExtraBonus() const { return m_extraBonus; }
 	Int getShotsPerBarrel() const { return m_shotsPerBarrel; }
@@ -540,6 +545,7 @@ private:
 	static void parseRA3Nugget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseRA3Projectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseScatterRadiusVsType( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseRA3HitStoredFilter( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 
 	static const FieldParse TheWeaponTemplateFieldParseTable[];		///< the parse table for INI definition
 
@@ -640,13 +646,16 @@ private:
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
 	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)
 	Bool m_ra3ProjectileSelf;
+	/// OpenCNC (Red Alert 3, R11.2 (8)): isRA3HitStoredTarget, getRA3HitStoredFilter (the filter not owned, WeaponEffect.h)
+	Bool m_ra3HitStoredTarget;
+	const class WeaponObjectFilter *m_ra3HitStoredFilter;
 	/// OpenCNC (Red Alert 3, R5.12): its sound once a clip (the first shot of it: FireSoundPerClip, the conscript's
 	/// burst), and while it fires (FiringLoopSound, on during its reloads unless RA3FiringLoopSoundStopsOnReload)
 	AudioEventRTS m_ra3FireSoundPerClip;
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
 	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,
-		WeaponSlotType wslot, Int specificBarrelToUse ) const;
+		WeaponSlotType wslot, Int specificBarrelToUse, const Object *victimObj ) const;
 
 	mutable HistoricWeaponDamageList m_historicDamage;
 	mutable UnsignedInt m_historicDamageTriggerId;
@@ -984,6 +993,11 @@ private:
 		ObjectID m_delaySourceID;										///< who dealt the damage (by ID since it might be dead due to delay)
 		ObjectID m_delayIntendedVictimID;						///< who the damage was intended for (or zero if no specific target)
 		WeaponBonus m_bonus;												///< the weapon bonus to use
+		/// OpenCNC (Red Alert 3, R11.2 (8)): fired at a projectile's end (RA3ProjectileEnd, WeaponEffect.h): its stored
+		/// target and where it was, for the warheads when it lands
+		Bool m_ra3End;
+		ObjectID m_ra3StoredTarget;
+		Coord3D m_ra3EndAt;
 	};
 
 	std::vector<WeaponTemplate*> m_weaponTemplateVector;

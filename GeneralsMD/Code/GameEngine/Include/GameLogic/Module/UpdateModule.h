@@ -266,6 +266,9 @@ public:
 	/// OpenCNC (Red Alert 3, R8.6): where it comes down (a dumb projectile's flight end, a missile's target place: what
 	/// the skirmish AI's units get out of the way of); FALSE: not known, or it follows a unit
 	virtual Bool projectileGetImpactPosition( Coord3D *pos ) const { return FALSE; }
+	/// OpenCNC (Red Alert 3, R11.2 (8)): the object the shot was fired at, kept for its end (a warhead with HitStoredTarget
+	/// lands on it: RA3ProjectileEnd, WeaponEffect.h); it does not follow it
+	virtual void setRA3StoredTarget( ObjectID id ) {}
 };
 
 //-------------------------------------------------------------------------------------------------

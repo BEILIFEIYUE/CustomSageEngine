@@ -1,0 +1,40 @@
+# Warheads that land on the target (R11.2 (8); IDA round 6, 6.2: the original's 0x7B0420, 0x75A5D0). At a projectile's
+# end (one launched, or the shooter itself: the dog's leap) the warhead it carries goes off where the projectile is, on
+# no object; one with HitStoredTarget, when its HitStoredObjectFilter (if it has one) takes the object the shot was fired
+# at, lands on that object instead. The molotov (HitStoredObjectFilter: STRUCTURE) on a garrisoned hotel: on the hotel,
+# its DamageContainedNugget burns the Peacekeeper inside; at an infantryman: where it comes down. The dog's bite (its
+# leap, AlliedScoutInfantryMaulWarhead): on the one it jumped at.
+# GGC_RA3_HITSTORED_OLD=1: as before; GGC_RA3_EFFECTS=1 logs each warhead at a projectile's end ("on its stored
+# target" / "where it is").
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as grapple.txt); without
+#   graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0
+0: spawn e1 enemy AlliedAntiInfantryInfantry near h1 -150 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near h1 170 0 facing 180
+0: spawn c2 me SovietAntiInfantryInfantry near start -420 300 facing 0
+0: spawn e2 enemy AlliedAntiInfantryInfantry near c2 150 0 facing 180
+0: spawn dg me AlliedScoutInfantry near start -420 -500 facing 0
+0: spawn e3 enemy SovietAntiInfantryInfantry near dg 120 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: e1 enter h1
+6: e2 stop
+6: e3 stop
+every 30: report h1 e1 c1 c2 e2 dg e3
+# the molotov on the hotel
+90: expect h1 passengers = 1
+92: c1 ability RA3_SpecialPower_MolotovCocktail
+94: expect c1 status GENERIC_TOGGLE_STATE
+95: c1 attack h1
+330: expect e1 dead
+330: expect h1 passengers = 0
+# the molotov at an infantryman
+92: c2 ability RA3_SpecialPower_MolotovCocktail
+95: c2 attack e2
+330: expect e2 health < 150
+# the dog's bite
+20: dg attack e3
+120: expect e3 dead
+335: quit

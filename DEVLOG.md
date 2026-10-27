@@ -90,6 +90,7 @@
    | `GGC_RA3_CHOICE_OLD=1` / `GGC_RA3_AFFECTS_OLD=1` | （R11.2（五））武器照将军的 `chooseBestWeaponForTarget` 挑，后面武器位的其余武器不导入 / "能不能打"不看武器的 `RadiusDamageAffects`（对照 CRC 用） |
    | `GGC_RA3_SUBMERGE_OLD=1` / `GGC_RA3_AREAANTI_OLD=1` / `GGC_RA3_TORPEDO_OLD=1` | （R11.2（六））潜艇在不在水下照旧按高度（AI 每帧设 `SUBMERGED` / `SURFACED`，不读 `WaterSurfaceHeightOffset`），目标类别照旧按高度和地形 / 范围伤害打半径里的所有物体，不看武器能打的类别 / 鱼雷碰到水面就爆（对照 CRC 用） |
    | `GGC_RA3_SPCOND_OLD=1` / `GGC_RA3_MELEE_OLD=1` | （R11.2（七））技能不看使用者和目标的状态条件（`PreventConditions` 等四个字段）/ `PREFER_LEAST_MOVEMENT` 照旧按 `ChaseWeapon` 算整段距离（对照用） |
+   | `GGC_RA3_HITSTORED_OLD=1` | （R11.2（八））弹体结束时弹头照旧：发射出去的弹体在它的位置、单位自己当弹体的在目标上（对照 CRC 用） |
    | `GGC_RA3_SELLALL=1` | （R10.14）红警 3 模式里 `NOT_SELLABLE` 的建筑也能卖，电脑占了科技建筑就卖（以前的规则，对照用） |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
 6. WorldBuilder（`WorldBuilderZH.exe`）同样要在游戏目录里启动并加 `-useCwd`，地图路径放在最后：`WorldBuilderZH.exe -useCwd "<地图路径>"`。
@@ -105,6 +106,21 @@
 ---
 
 ## 2026-10-27
+
+### 阶段 R11.2（八）弹体结束时 `HitStoredTarget` 的弹头打目标
+- **依据**：IDA 第六轮 6.2（0x7B0420、0x75A5D0，只用来核对行为）。弹体结束时，它带的弹头：
+  - 弹头有 `HitStoredTarget`，并且没有 `HitStoredObjectFilter` 或者这个过滤器接受目标：对着开火时的目标打（受害者是目标，位置是目标的位置）；
+  - 否则在弹体的位置打，没有受害者（原版在目标是桥时留着它当受害者；我们还没有桥，这条先不做）。
+- **以前**：发射出去的弹体在落点打、没有受害者；单位自己当弹体的技能（镰刀跳跃、海豚跃起、夜叉自爆、爆裂无人机、神风特攻队）整把武器都对着目标打。
+- **改动**：
+  - 导入：弹头写 `RA3HitStoredTarget = Yes`、`RA3HitStoredFilter = <过滤器>`。数据里 7 个：燃烧瓶（过滤器 `STRUCTURE`）、警犬和熊的扑咬、爆裂无人机的附着、神风特攻队、深水炸弹（没有单位用）。
+  - 弹体记下开火时的目标（`ProjectileUpdateInterface::setRA3StoredTarget`；单发和多发两条发射路都记；不跟着它飞，所以不改弹道）。`DumbProjectileBehavior` 的存档版本加到 3。
+  - `RA3ProjectileEnd`（`WeaponEffect.h`）：弹体爆炸时（`DumbProjectileBehavior::detonate`、`RA3SelfProjectileUpdate::detonate`）记下"存的目标、弹体的位置"；武器的 `Warhead` 效果在这期间按上面的规则定受害者和位置。推迟的伤害（`WeaponSpeed` 算出来要过几帧才到）把这两样一起存下，到时候照样用。
+  - 只在红警 3、起义时刻，不是多游戏前缀时。`GGC_RA3_HITSTORED_OLD=1` 照旧；`GGC_RA3_EFFECTS=1` 时日志写每个弹头是 "on its stored target" 还是 "where it is"。
+- **验证**：
+  - 新场景 `hitstored.txt`：燃烧瓶扔驻军的旅馆，3 发都打在旅馆上，烧死里面的维和步兵；扔步兵的 4 发在落点；警犬咬死动员兵。6 条全过（照旧时也全过：以前落点碰到的就是旅馆）。
+  - test1 100、6v6 180 与基线相同；Lua 自测 66 条全过；场景集（加 `spconditions`、`hitstored` 共 95 个）93 个全过，`guardian`、`guardian_audio` 照旧失败。
+  - 红警 3 的 541 个检查点：加 `GGC_RA3_HITSTORED_OLD=1` 时与旧基线相同；不加时 178 个不同（这局里燃烧瓶有 277 发打在建筑上）。按规则重录：两次录制 541 个相同（和旧基线从第 36300 帧起不同），新录像回放 541 个相同；旧的存为 `ocn_ra3_ai12_r1126.rep` / `crc_base_ra3ai12_r1126.out`。
 
 ### 阶段 R11.2（七）技能的四个状态条件；`MeleeWeapon` 改对
 - **依据**：IDA 第五轮 4.11、第六轮 6.18（只用来核对行为）。原版用技能前查两处：

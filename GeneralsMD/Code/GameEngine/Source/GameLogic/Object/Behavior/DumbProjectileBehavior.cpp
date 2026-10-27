@@ -45,6 +45,7 @@
 #include "GameLogic/Module/MissileAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponEffect.h"
 
 
 //-----------------------------------------------------------------------------
@@ -122,6 +123,7 @@ DumbProjectileBehavior::DumbProjectileBehavior( Thing *thing, const ModuleData* 
 {
 	m_launcherID = INVALID_ID;
 	m_victimID = INVALID_ID;
+	m_ra3StoredTargetID = INVALID_ID;
 	m_detonationWeaponTmpl = nullptr;
 	m_lifespanFrame = 0;
 	m_flightPath.clear();
@@ -636,6 +638,8 @@ void DumbProjectileBehavior::detonate()
 	Object* obj = getObject();
 	if (m_detonationWeaponTmpl)
 	{
+		// (OpenCNC, R11.2 (8)) its warheads land by Red Alert 3's rule (RA3ProjectileEnd)
+		RA3ProjectileEnd end( m_ra3StoredTargetID, obj->getPosition() );
 		TheWeaponStore->handleProjectileDetonation(m_detonationWeaponTmpl, obj, obj->getPosition(), m_extraBonusFlags);
 
 		if ( getDumbProjectileBehaviorModuleData()->m_detonateCallsKill )
@@ -874,7 +878,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 #if RETAIL_COMPATIBLE_XFER_SAVE
 	XferVersion currentVersion = 1;
 #else
-	XferVersion currentVersion = 2;
+	// 3: (OpenCNC, R11.2 (8)) the object the shot was fired at (setRA3StoredTarget)
+	XferVersion currentVersion = 3;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -930,6 +935,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	{
 		xfer->xferInt( &m_currentFlightPathStep );
 	}
+	if( version >= 3 )
+		xfer->xferObjectID( &m_ra3StoredTargetID );
 
 }
 

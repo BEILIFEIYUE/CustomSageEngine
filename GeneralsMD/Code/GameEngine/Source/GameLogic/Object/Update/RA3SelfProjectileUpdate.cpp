@@ -31,6 +31,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponEffect.h"
 
 #include <cmath>
 #include <cstdio>
@@ -189,6 +190,9 @@ void RA3SelfProjectileUpdate::detonate()
 	release();
 	if (m_weapon)
 	{
+		// (R11.2 (8)) its warheads land by Red Alert 3's rule: with HitStoredTarget on its target, else where it is
+		// (RA3ProjectileEnd)
+		RA3ProjectileEnd end(target ? target->getID() : INVALID_ID, obj->getPosition());
 		if (target && !target->isEffectivelyDead())
 			TheWeaponStore->createAndForceFireTempWeapon(m_weapon, obj, target);
 		else

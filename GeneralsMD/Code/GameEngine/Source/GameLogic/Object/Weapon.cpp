@@ -220,6 +220,8 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
+	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
+	{ "RA3HitStoredFilter",	WeaponTemplate::parseRA3HitStoredFilter,	nullptr,	0 },
 	{ "RA3FireSoundPerClip",			INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FireSoundPerClip) },
 	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
 	{ "RA3FiringLoopSoundStopsOnReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSoundStopsOnReload) },
@@ -303,6 +305,8 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_scatterRadius									= 0.0f;
 	m_ra3ScatterIndependently = FALSE;
 	m_ra3ProjectileSelf = FALSE;
+	m_ra3HitStoredTarget = FALSE;
+	m_ra3HitStoredFilter = nullptr;
 	m_ra3NuggetsGiven = FALSE;
 	m_ra3MeleeWeapon = FALSE;
 	m_ra3FiringLoopSoundStopsOnReload = FALSE;
@@ -508,7 +512,7 @@ void WeaponTemplate::reset()
 	offset gives: the first is the one fireWeaponTemplate made, the others are made here. On the water, at its height */
 //-------------------------------------------------------------------------------------------------
 void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards,
-	const Coord3D *aim, WeaponSlotType wslot, Int specificBarrelToUse ) const
+	const Coord3D *aim, WeaponSlotType wslot, Int specificBarrelToUse, const Object *victimObj ) const
 {
 	const Coord3D *src = sourceObj->getPosition();
 	Real dx = towards ? towards->x - src->x : 0.0f, dy = towards ? towards->y - src->y : 0.0f;
@@ -572,7 +576,11 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 			fprintf(stderr, "[ra3effects] frame %u %s: projectile %u from %.1f %.1f %.1f to %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
 				m_name.str(), (unsigned)projectile->getID(), src->x, src->y, src->z, at.x, at.y, at.z);
 		if (pui)
+		{
 			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, specificBarrelToUse, this, m_projectileExhausts[v]);
+			// (R11.2 (8)) what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd)
+			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
+		}
 		else
 			projectile->setPosition(&at);
 	}
@@ -587,6 +595,12 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 	WeaponTemplate* self = (WeaponTemplate*)instance;
 	const Real radius = INI::scanReal(ini->getNextToken());
 	self->m_scatterVsType.push_back(std::make_pair(radius, WeaponEffect::parseFilter(ini)));
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void WeaponTemplate::parseRA3HitStoredFilter( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	static_cast<WeaponTemplate*>(instance)->m_ra3HitStoredFilter = WeaponEffect::parseFilter(ini);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1385,7 +1399,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		if (!m_ra3Projectiles.empty())
 		{
 			// OpenCNC (Red Alert 3, R5.10): several, each at its place
-			launchRA3Projectiles( sourceObj, projectile, &projectileDestination, victimPos, wslot, specificBarrelToUse );
+			launchRA3Projectiles( sourceObj, projectile, &projectileDestination, victimPos, wslot, specificBarrelToUse, victimObj );
 		}
 		else if (pui)
 		{
@@ -1399,6 +1413,9 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			{
 				pui->projectileLaunchAtObjectOrPosition(victimObj, &projectileDestination, sourceObj, wslot, specificBarrelToUse, this, m_projectileExhausts[v]);
 			}
+			// OpenCNC (R11.2 (8)): what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd), whatever
+			// its scatter
+			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 		}
 		else
 		{
@@ -1981,7 +1998,13 @@ void WeaponStore::update()
 		{
 			// we never do projectile-detonation-damage via this code path.
 			const Bool isProjectileDetonation = false;
-			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			if (ddi->m_ra3End)
+			{
+				RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt);
+				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			}
+			else
+				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
 			ddi = m_weaponDDI.erase(ddi);
 		}
 		else
@@ -2038,6 +2061,11 @@ void WeaponStore::setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* 
 	wi.m_delaySourceID = sourceID;
 	wi.m_delayIntendedVictimID = victimID;
 	wi.m_bonus = bonus;
+	// (R11.2 (8)) at a projectile's end: kept for when it lands
+	const RA3ProjectileEnd *end = RA3ProjectileEnd::current();
+	wi.m_ra3End = end != nullptr;
+	wi.m_ra3StoredTarget = end ? end->m_storedTarget : INVALID_ID;
+	wi.m_ra3EndAt = end && end->m_at ? *end->m_at : *pos;
 	m_weaponDDI.push_back(wi);
 }
 

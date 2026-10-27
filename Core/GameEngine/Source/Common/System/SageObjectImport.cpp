@@ -1560,6 +1560,15 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (R5.13) the shooter itself is the projectile (its BezierProjectile flies it: RA3SelfProjectileUpdate)
 	if (t.getBool("ProjectileSelf"))
 		s += "  RA3ProjectileSelf = Yes\n";
+	// (R11.2 (8)) a warhead that lands on the target the shot was fired at (HitStoredTarget; when its HitStoredObjectFilter,
+	// if it has one, takes it: the molotov on a building), not where the projectile is (IDA round 6, 6.2)
+	if (ra3Rules && t.getBool("HitStoredTarget"))
+	{
+		s += "  RA3HitStoredTarget = Yes\n";
+		const TokenObject hf = t.object("HitStoredObjectFilter");
+		if (hf.valid())
+			s += "  RA3HitStoredFilter = " + objectFilter(hf) + "\n";
+	}
 	// (R5.4) shots land anywhere within ScatterRadius of the target; ScatterRadiusVsType: another radius against
 	// the objects its filter takes
 	if (t.getFloat("ScatterRadius") > 0)

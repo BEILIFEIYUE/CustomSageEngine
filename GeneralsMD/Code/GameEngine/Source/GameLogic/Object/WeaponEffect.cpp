@@ -360,6 +360,9 @@ Bool WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source,
 	return FALSE;
 }
 
+// (R11.2 (8)) the projectile going off
+const RA3ProjectileEnd *RA3ProjectileEnd::s_current = nullptr;
+
 namespace
 {
 
@@ -1317,6 +1320,32 @@ public:
 		inner.weapon = m_weapon;
 		inner.depth = hit.depth + 1;
 		inner.isProjectileDetonation = TRUE;   // the warhead lands where the shot did
+		// (R11.2 (8)) at a projectile's end, the weapon it carries: its warhead on the target it was fired at
+		// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
+		static const Bool hitStoredOld = getenv("GGC_RA3_HITSTORED_OLD") != nullptr;
+		const RA3ProjectileEnd *end = hit.depth == 0 ? RA3ProjectileEnd::current() : nullptr;
+		if (end && !hitStoredOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
+		{
+			Object *stored = end->m_storedTarget != INVALID_ID ? TheGameLogic->findObjectByID(end->m_storedTarget) : nullptr;
+			if (stored && stored->isEffectivelyDead())
+				stored = nullptr;
+			const WeaponObjectFilter *storedFilter = m_weapon->getRA3HitStoredFilter();
+			if (stored && m_weapon->isRA3HitStoredTarget() &&
+			    (!storedFilter || !storedFilter->isSet() || storedFilter->matches(stored, TheGameLogic->findObjectByID(hit.sourceID))))
+			{
+				inner.victimID = stored->getID();
+				inner.pos = stored->getPosition();
+			}
+			else if (end->m_at)
+			{
+				inner.victimID = INVALID_ID;
+				inner.pos = end->m_at;
+			}
+			static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+			if (logEffects)
+				fprintf(stderr, "[ra3effects] frame %u warhead %s at a projectile's end: %s\n", TheGameLogic->getFrame(),
+				        m_weapon->getName().str(), inner.victimID != INVALID_ID ? "on its stored target" : "where it is");
+		}
 		m_weapon->applyEffects(inner);
 	}
 };
