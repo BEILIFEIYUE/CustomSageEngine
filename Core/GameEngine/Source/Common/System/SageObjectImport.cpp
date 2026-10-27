@@ -1610,17 +1610,39 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// empty (both Min / Max ranges; a clip of 0 never empties); its own aiming only reliably delays the first
 	// shot of an attack. So the aiming of later shots is added to those waits, and the engine aims once per
 	// attack (PER_ATTACK).
-	const float preAttack = roundf((ms("PreAttackDelay", false) + ms("PreAttackDelay", true)) / 2);
+	// (R11.5) Red Alert 3 and Uprising: each of these times in the original's logic frames (15 a second), rounded up
+	// (IDA round 5, 4.5; round 6, 6.6: 0x6DC3C0, 0x6DC440 PreAttackDelay, 0x6DC4C0, 0x6DC540 FiringDuration, 0x6DC5E0,
+	// 0x6DC660 CoolDownDelayBetweenShots, 0x6DC6E0, 0x6DC760 ClipReloadTime, their Min and Max), two engine frames each
+	// (the engine's 30 a second); the sums written as the milliseconds the engine rounds up to those frames exactly.
+	// GGC_RA3_TIME_OLD=1: milliseconds, each sum rounded up to the engine's frames
+	static const bool timeOld = getenv("GGC_RA3_TIME_OLD") && getenv("GGC_RA3_TIME_OLD")[0] == '1';
+	const bool ra3Times = ra3Rules && !timeOld;
+	auto frames15 = [&](const char *field, bool longest) -> int
+	{
+		const TokenObject d = t.object(field);
+		const float sec = d.valid() ? d.getFloat(longest ? "MaxSeconds" : "MinSeconds") : 0.0f;
+		return sec > 0.0f ? 2 * (int)ceilf(15.0f * sec) : 0;
+	};
+	auto msOfFrames = [](int frames) -> float { return (float)((frames * 100) / 3); };
 	const int prefire = t.getInt("PreAttackType");      // PER_SHOT, PER_CLIP, PER_BURST, PER_TARGET, PER_POSITION
+	// the aiming: the middle of its range
+	const int aimFrames = (frames15("PreAttackDelay", false) + frames15("PreAttackDelay", true)) / 2;
+	const float preAttack = ra3Times ? msOfFrames(aimFrames) : roundf((ms("PreAttackDelay", false) + ms("PreAttackDelay", true)) / 2);
 	const float aimPerShot = prefire == 0 ? preAttack : 0.0f;
 	const float aimPerClip = prefire <= 2 ? preAttack : 0.0f;
-	s += "  DelayBetweenShots = Min:" + num(ms("FiringDuration", false) + ms("CoolDownDelayBetweenShots", false) + aimPerShot) +
-	     " Max:" + num(ms("FiringDuration", true) + ms("CoolDownDelayBetweenShots", true) + aimPerShot) + "\n";
+	auto span = [&](const char *first, const char *then, bool longest, bool aims) -> float
+	{
+		if (ra3Times)
+			return msOfFrames(frames15(first, longest) + frames15(then, longest) + (aims ? aimFrames : 0));
+		return ms(first, longest) + ms(then, longest) + (aims ? preAttack : 0.0f);
+	};
+	s += "  DelayBetweenShots = Min:" + num(span("FiringDuration", "CoolDownDelayBetweenShots", false, aimPerShot > 0)) +
+	     " Max:" + num(span("FiringDuration", "CoolDownDelayBetweenShots", true, aimPerShot > 0)) + "\n";
 	if (clip > 0)
 	{
 		s += "  ClipSize = " + std::to_string(clip) + "\n";
-		s += "  ClipReloadTime = Min:" + num(ms("FiringDuration", false) + ms("ClipReloadTime", false) + aimPerClip) +
-		     " Max:" + num(ms("FiringDuration", true) + ms("ClipReloadTime", true) + aimPerClip) + "\n";
+		s += "  ClipReloadTime = Min:" + num(span("FiringDuration", "ClipReloadTime", false, aimPerClip > 0)) +
+		     " Max:" + num(span("FiringDuration", "ClipReloadTime", true, aimPerClip > 0)) + "\n";
 		// AutoReloadsClip: AUTO, NONE, RETURN_TO_BASE (the engine's YES, NO, RETURN_TO_BASE)
 		static const char *const RELOAD[] = {"YES", "NO", "RETURN_TO_BASE"};
 		const int reloadType = t.getInt("AutoReloadsClip");

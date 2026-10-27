@@ -58,7 +58,8 @@ every 30: report h1 c1 c6 e1 e2 bk e3 b1
 # (to a window and back: how far it went while it fired)
 151: measure c1
 300: expect c1 moved > 40
-300: expect e2 dead
+# (R11.5 (2): their rifles' times in Red Alert 3's frames, 1/15 s, rounded up: a little slower, dead by frame 360, 270 before)
+360: expect e2 dead
 300: expect e3 health < 100
 420: expect e3 dead
 300: expect e1 alive

@@ -396,6 +396,7 @@
 - 场景 `toggles.txt`（R5.9）：切换类技能。维和步兵举盾、守护者开目标指示（冷却 2 秒）、锤子坦克换吸取光束、基洛夫开加速（换移动方式），再切回来。场景命令 `<单位> ability <RA3_技能> [<单位2> | at x y]`，`expect <单位> ready|notready <RA3_技能>`、`expect <单位> status|nostatus <状态>`。
 - 场景 `spconditions.txt`（R11.2（七））：技能的状态条件。海蝎的特斯拉新星只能在海上放（`RequiredConditions=OVER_WATER`），工程师在水上不能开医疗帐篷（`PreventConditions`）。`GGC_RA3_SPCOND_OLD=1` 不看这些条件（对照用）。
 - （R11.5（一））红警 3 的射程按原版：`AttackRange − 5`（不小于 0）乘修正，最小射程 `MinimumAttackRange − 5`，`ScaleAttackRangeByAmmoRemaining` 的乘剩余弹药的比例；`GGC_RA3_RANGE_OLD=1` 照引擎的（× 修正 − 2.5）。场景里写射程的预期（`expect ... range`）按这个算。
+- （R11.5（二））红警 3 武器的瞄准、开火、冷却、换弹时间各自按原版的每秒 15 帧向上取整（一帧是引擎的两帧）；`GGC_RA3_TIME_OLD=1` 照旧按毫秒。
 - 场景 `hitstored.txt`（R11.2（八））：弹体结束时的弹头。燃烧瓶（`HitStoredTarget`，过滤器 `STRUCTURE`）扔建筑时打在建筑上，烧死驻军；扔步兵时在落点。`GGC_RA3_HITSTORED_OLD=1` 照旧，`GGC_RA3_EFFECTS=1` 时日志写每个弹头打在哪。
 - 场景 `abilities.txt`（R5.9）：开火类技能（`RA3SpecialAbilityUpdate`）。尤里子的心灵爆破、战熊的咆哮（EMP 附近的敌方步兵）、娜塔莎狙击驾驶员（先走进射程，坦克变成无人、中立）。场景命令 `expect <单位> locomotorset <SET_…>`。
 - 场景 `transform.txt`（R5.9）：日本变形单位。天狗、打击者原地变形起飞（不动也会升起）、变回落地不掉血；海翼从海里升起，在陆地上空不能变回，在海上变回落入水下。
