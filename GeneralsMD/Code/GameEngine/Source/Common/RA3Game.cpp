@@ -492,6 +492,8 @@ void report(UnsignedInt frame)
 //   expect <unit> status | nostatus <STATUS>            (Red Alert 3's name: for its weapons, or the engine's)
 //   expect <unit> locomotorset <SET_NORMAL | SET_NORMAL_UPGRADED | ...>   (the set it moves with now)
 //   expect <unit> canenter | cannotenter <unit2>         (whether it may get into that now)
+//   expect <unit> touches | nottouches <unit2>           (R11.5 (5): whether their geometries meet now, all their shapes)
+//   expect <unit> radius <|<=|=|>=|> <value>             (R11.5 (5): its bounding circle)
 //   expect <squad> members <|<=|=|>=|> <n>               (1.3.2: how many members of an infantry squad are alive)
 //   expect <squad> formed [<distance>]                   (1.3.2: each member within that (15) of its place in the
 //                                                        formation, around the squad as it stands)
@@ -2862,6 +2864,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "mayenter" ? can : !can, text);
 			return;
 		}
+		if ((what == "touches" || what == "nottouches") && w.size() >= 4)
+		{
+			// (R11.5 (5)) whether their geometries meet now (all their shapes: PartitionManager::geomCollidesWithGeom)
+			const Object *other = unitByName(w[3]);
+			const bool touches = other && ThePartitionManager->geomCollidesWithGeom(o->getPosition(), o->getGeometryInfo(),
+				o->getOrientation(), other->getPosition(), other->getGeometryInfo(), other->getOrientation());
+			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
+			expectResult(c, other && (what == "touches" ? touches : !touches), text);
+			return;
+		}
 		if ((what == "canenter" || what == "cannotenter") && w.size() >= 4)
 		{
 			// (R5.8) whether that would take it now (its contain's rules: who, how many)
@@ -3135,7 +3147,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		if ((what == "maxhealth" || what == "vision" || what == "shroud" || what == "range") && w.size() >= 5)
+		if ((what == "maxhealth" || what == "vision" || what == "shroud" || what == "range" || what == "radius") && w.size() >= 5)
 		{
 			// (R6.10 (4)) its full health, vision range, shroud clearing range, a weapon's range (range [<weapon>]: that
 			// one of its weapon set, else its current one; with what its attribute modifiers bring, less the engine's
@@ -3148,6 +3160,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				v = o->getVisionRange();
 			else if (what == "shroud")
 				v = o->getShroudClearingRange();
+			else if (what == "radius")
+				v = o->getGeometryInfo().getBoundingCircleRadius();	// (R11.5 (5)) its bounding circle
 			else
 			{
 				const Weapon *weapon = o->getCurrentWeapon();

@@ -6827,13 +6827,34 @@ std::string Importer::object(const Asset &go)
 			s += "  GeometryMinorRadius = " + num(sh.getFloat("MinorRadius", 10)) + "\n";
 			s += "  GeometryHeight = " + num(sh.getFloat("Height", 10)) + "\n";
 			s += std::string("  GeometryIsSmall = ") + (geo.getBool("IsSmall") ? "Yes" : "No") + "\n";
-			// (R10.2) the health bar over the highest of the shapes (the engine's geometry is the first one only)
+			// (R11.5 (5)) all its shapes (IDA round 5, 4.4: the bounding circle over them all, collisions with any of them),
+			// when it has more than one or one off its position; Red Alert 3 and Uprising. GGC_RA3_SHAPES_OLD=1: the first one
+			static const bool shapesOld = getenv("GGC_RA3_SHAPES_OLD") && getenv("GGC_RA3_SHAPES_OLD")[0] == '1';
+			// (a shape's Offset: a Vector3, its X, Y, Z one after the other)
+			auto offsetOf = [](const TokenObject &shape, int axis) -> float
+			{
+				const uint32_t off = shape.offset("Offset");
+				return off ? shape.floatAt(off + 4 * axis) : 0.0f;
+			};
+			bool offset = false;
+			for (const TokenObject &other : shapes)
+				offset |= offsetOf(other, 0) != 0 || offsetOf(other, 1) != 0 || offsetOf(other, 2) != 0;
+			if (!shapesOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && (shapes.size() > 1 || offset))
+				for (const TokenObject &other : shapes)
+				{
+					if (other.has("BActive") && !other.getBool("BActive"))
+						continue;
+					const char *ot = enumName(GeometryTypeNames, other.getInt("Type"));
+					s += std::string("  RA3GeometryShape = ") + (ot && !strcmp(ot, "BOX") ? "BOX" : ot && !strcmp(ot, "CYLINDER") ? "CYLINDER" : "SPHERE") +
+					     " " + num(other.getFloat("Height", 10)) + " " + num(other.getFloat("MajorRadius", 10)) + " " +
+					     num(other.getFloat("MinorRadius", 10)) + " " + num(offsetOf(other, 0)) + " " + num(offsetOf(other, 1)) + " " +
+					     num(offsetOf(other, 2)) + "\n";
+				}
+			// (R10.2) the health bar over the highest of the shapes (the engine's geometry is the first one only). (R11.5 (5)
+			// its offset's Z: read as a Vector3 now, before always 0)
 			float top = 0;
 			for (const TokenObject &other : shapes)
-			{
-				const TokenObject offset = other.object("Offset");
-				top = std::max(top, other.getFloat("Height", 0) + (offset.valid() ? offset.getFloat("z", 0) : 0.0f));
-			}
+				top = std::max(top, other.getFloat("Height", 0) + offsetOf(other, 2));
 			if (top > sh.getFloat("Height", 10) + 1)
 				s += "  RA3HealthBoxHeight = " + num(top) + "\n";
 		}

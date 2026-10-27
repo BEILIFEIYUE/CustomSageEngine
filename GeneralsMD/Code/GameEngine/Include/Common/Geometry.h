@@ -33,6 +33,7 @@
 #include "Common/AsciiString.h"
 #include "Common/RandomValue.h"
 #include "Common/Snapshot.h"
+#include <vector>
 
 class INI;
 
@@ -83,6 +84,18 @@ static const Real EXTENT_BIG_CHANGE = 10.0f;
 //-------------------------------------------------------------------------------------------------
 class GeometryInfo : public Snapshot
 {
+public:
+	/// OpenCNC (Red Alert 3, R11.5 (5); IDA round 5, 4.4.1, 4.4.3): one of an object's shapes: its type, height, radii, and
+	/// its offset from the object's position, in the object's frame (it turns with the object)
+	struct RA3Shape
+	{
+		GeometryType type;
+		Real height;
+		Real majorRadius;
+		Real minorRadius;
+		Real x, y, z;
+	};
+
 private:
 	GeometryType m_type;
 	Bool m_isSmall;						///< if true, geometry is assumed to fit in a single partition cell
@@ -92,6 +105,10 @@ private:
 
 	Real m_boundingCircleRadius;	///< not in INI file -- size of bounding circle (2d)
 	Real m_boundingSphereRadius;	///< not in INI -- size of bounding sphere (3d)
+	/// OpenCNC (R11.5 (5)): all of a Red Alert 3 object's (active) shapes, when it has more than one or one off its position
+	/// (the engine's fields are the first one); not owned, kept for the session (parseRA3Shape); nullptr: just the one.
+	/// Whatever changes the geometry afterwards (set, setMajorRadius...) leaves the one of the engine's fields
+	const std::vector<RA3Shape> *m_ra3Shapes = nullptr;
 
 	void calcBoundingStuff();
 
@@ -109,6 +126,13 @@ public:
 	static void parseGeometryHeight( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
 	static void parseGeometryMajorRadius( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
 	static void parseGeometryMinorRadius( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
+	/// OpenCNC (R11.5 (5)): "RA3GeometryShape = <SPHERE | CYLINDER | BOX> <height> <major> <minor> <x> <y> <z>", one for each
+	/// of an object's shapes, the first one being the engine's
+	static void parseRA3Shape( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
+	/// (R11.5 (5)) the object's shapes (nullptr: just the one of the engine's fields)
+	const std::vector<RA3Shape> *getRA3Shapes() const { return m_ra3Shapes; }
+	/// (R11.5 (5)) each of its shapes as a geometry of its own and where it is, for an object at pos facing angle
+	void getRA3Shape(size_t i, const Coord3D& pos, Real angle, GeometryInfo& geom, Coord3D& at) const;
 
 	GeometryInfo(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius)
 	{
@@ -122,6 +146,7 @@ public:
 	// bleah, icky but needed for legacy code
 	void setMajorRadius(Real majorRadius)
 	{
+		m_ra3Shapes = nullptr;
 		m_majorRadius = majorRadius;
 		calcBoundingStuff();
 	}
@@ -129,6 +154,7 @@ public:
 	// bleah, icky but needed for legacy code
 	void setMinorRadius(Real minorRadius)
 	{
+		m_ra3Shapes = nullptr;
 		m_minorRadius = minorRadius;
 		calcBoundingStuff();
 	}

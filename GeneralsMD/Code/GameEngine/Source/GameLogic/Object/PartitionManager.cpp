@@ -1984,6 +1984,44 @@ void PartitionData::addPossibleCollisions(PartitionContactList *ctList)
 }
 
 //-----------------------------------------------------------------------------
+/* OpenCNC (Red Alert 3, R11.5 (5); IDA round 5, 4.4.2a, 4.4.3: the original's 0x9881D0): two geometries meet when any of
+	the shapes of one meets any of the other's, each where it is (its offset turning with its object). aboveOnly: the
+	height test of geomCollidesWithGeom (from the position up), else that of collidesWith (its extent above and below) */
+static Bool ra3ShapesCollide(const Coord3D *posA, const GeometryInfo &geomA, Real angleA, const Coord3D *posB,
+	const GeometryInfo &geomB, Real angleB, CollideLocAndNormal *cinfo, Bool aboveOnly)
+{
+	const size_t na = geomA.getRA3Shapes() ? geomA.getRA3Shapes()->size() : 1;
+	const size_t nb = geomB.getRA3Shapes() ? geomB.getRA3Shapes()->size() : 1;
+	GeometryInfo ga = geomA, gb = geomB;
+	Coord3D pa = *posA, pb = *posB;
+	for (size_t i = 0; i < na; ++i)
+	{
+		if (geomA.getRA3Shapes())
+			geomA.getRA3Shape(i, *posA, angleA, ga, pa);
+		for (size_t j = 0; j < nb; ++j)
+		{
+			if (geomB.getRA3Shapes())
+				geomB.getRA3Shape(j, *posB, angleB, gb, pb);
+			CollideInfo a(&pa, ga, angleA);
+			CollideInfo b(&pb, gb, angleB);
+			Bool heights;
+			if (aboveOnly)
+				heights = a.position.z + a.geom.getMaxHeightAbovePosition() >= b.position.z &&
+				          a.position.z <= b.position.z + b.geom.getMaxHeightAbovePosition();
+			else
+				heights = a.position.z + a.geom.getMaxHeightAbovePosition() >= b.position.z - b.geom.getMaxHeightBelowPosition() &&
+				          a.position.z - a.geom.getMaxHeightBelowPosition() <= b.position.z + b.geom.getMaxHeightAbovePosition();
+			if (!heights)
+				continue;
+			CollideTestProc collideProc = theCollideTestProcs[ (ga.getGeomType() - GEOMETRY_FIRST) * GEOMETRY_NUM_TYPES + (gb.getGeomType() - GEOMETRY_FIRST) ];
+			if ((*collideProc)(&a, &b, cinfo))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+//-----------------------------------------------------------------------------
 Bool PartitionData::collidesWith(const PartitionData *that, CollideLocAndNormal *cinfo) const
 {
 	const Object *thisObj = this->getObject();
@@ -1991,6 +2029,11 @@ Bool PartitionData::collidesWith(const PartitionData *that, CollideLocAndNormal 
 
 	if( thisObj->isKindOf( KINDOF_NO_COLLIDE )  ||  thatObj->isKindOf( KINDOF_NO_COLLIDE ) )
 		return FALSE; // A collision extent of zero size is still a point and can collide, but we don't always want to.
+
+	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
+	if (thisObj->getGeometryInfo().getRA3Shapes() || thatObj->getGeometryInfo().getRA3Shapes())
+		return ra3ShapesCollide(thisObj->getPosition(), thisObj->getGeometryInfo(), thisObj->getOrientation(),
+		                        thatObj->getPosition(), thatObj->getGeometryInfo(), thatObj->getOrientation(), cinfo, FALSE);
 
 	CollideInfo thisInfo(thisObj->getPosition(), thisObj->getGeometryInfo(), thisObj->getOrientation());
 	CollideInfo thatInfo(thatObj->getPosition(), thatObj->getGeometryInfo(), thatObj->getOrientation());
@@ -2028,6 +2071,12 @@ Bool PartitionManager::geomCollidesWithGeom(const Coord3D* pos1,
 		const GeometryInfo& geom2,
 		Real angle2) const
 {
+	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
+	if (geom1.getRA3Shapes() || geom2.getRA3Shapes())
+	{
+		CollideLocAndNormal cloc;
+		return ra3ShapesCollide(pos1, geom1, angle1, pos2, geom2, angle2, &cloc, TRUE);
+	}
 	CollideInfo thisInfo(pos1, geom1, angle1);
 	CollideInfo thatInfo(pos2, geom2, angle2);
 
@@ -5236,6 +5285,13 @@ PartitionFilterWouldCollide::PartitionFilterWouldCollide(const Coord3D& pos, con
 
 Bool PartitionFilterWouldCollide::allow(Object *objOther)
 {
+	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
+	if (m_geom.getRA3Shapes() || objOther->getGeometryInfo().getRA3Shapes())
+	{
+		CollideLocAndNormal cloc;
+		return ra3ShapesCollide(&m_position, m_geom, m_angle, objOther->getPosition(), objOther->getGeometryInfo(),
+		                        objOther->getOrientation(), &cloc, TRUE) == m_desiredCollisionResult;
+	}
 	CollideInfo thisInfo(&m_position, m_geom, m_angle);
 	CollideInfo thatInfo(objOther->getPosition(), objOther->getGeometryInfo(), objOther->getOrientation());
 

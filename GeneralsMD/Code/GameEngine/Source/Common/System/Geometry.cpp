@@ -36,6 +36,8 @@
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
 
+#include <deque>
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -76,9 +78,49 @@
 	((GeometryInfo*)store)->calcBoundingStuff();
 }
 
+//=============================================================================
+/** OpenCNC (R11.5 (5)): the shapes, kept for the session: a geometry points at them, its copies (each object's) too */
+static std::deque< std::vector<GeometryInfo::RA3Shape> > &ra3ShapeLists()
+{
+	static std::deque< std::vector<GeometryInfo::RA3Shape> > lists;
+	return lists;
+}
+
+/*static*/ void GeometryInfo::parseRA3Shape( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ )
+{
+	GeometryInfo *self = (GeometryInfo*)store;
+	RA3Shape shape;
+	shape.type = (GeometryType)INI::scanIndexList(ini->getNextToken(), GeometryNames);
+	shape.height = INI::scanReal(ini->getNextToken());
+	shape.majorRadius = INI::scanReal(ini->getNextToken());
+	shape.minorRadius = INI::scanReal(ini->getNextToken());
+	shape.x = INI::scanReal(ini->getNextToken());
+	shape.y = INI::scanReal(ini->getNextToken());
+	shape.z = INI::scanReal(ini->getNextToken());
+	std::vector<RA3Shape> shapes;
+	if (self->m_ra3Shapes)
+		shapes = *self->m_ra3Shapes;
+	shapes.push_back(shape);
+	ra3ShapeLists().push_back(shapes);
+	self->m_ra3Shapes = &ra3ShapeLists().back();
+	self->calcBoundingStuff();
+}
+
+//=============================================================================
+void GeometryInfo::getRA3Shape(size_t i, const Coord3D& pos, Real angle, GeometryInfo& geom, Coord3D& at) const
+{
+	const RA3Shape &s = (*m_ra3Shapes)[i];
+	geom.set(s.type, m_isSmall, s.height, s.majorRadius, s.minorRadius);
+	const Real c = Cos(angle), sn = Sin(angle);
+	at.x = pos.x + s.x * c - s.y * sn;
+	at.y = pos.y + s.x * sn + s.y * c;
+	at.z = pos.z + s.z;
+}
+
 //-----------------------------------------------------------------------------
 void GeometryInfo::set(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius)
 {
+	m_ra3Shapes = nullptr;
 	m_type = type;
 	m_isSmall = isSmall;
 
@@ -190,6 +232,7 @@ void GeometryInfo::calcPitches(const Coord3D& thisPos, const GeometryInfo& that,
 // given an object with this geom, SET how far above the object's canonical position its max z should extend.
 void GeometryInfo::setMaxHeightAbovePosition(Real z)
 {
+	m_ra3Shapes = nullptr;
 	switch(m_type)
 	{
 		case GEOMETRY_SPHERE:
@@ -257,6 +300,7 @@ void GeometryInfo::getCenterPosition(const Coord3D& pos, Coord3D& center) const
 //=============================================================================
 void GeometryInfo::expandFootprint(Real radius)
 {
+	m_ra3Shapes = nullptr;
 	m_majorRadius += radius;
 	m_minorRadius += radius;
 	calcBoundingStuff();
@@ -511,12 +555,28 @@ void GeometryInfo::calcBoundingStuff()
 			break;
 		}
 	};
+	// OpenCNC (R11.5 (5); IDA round 5, 4.4.1: the original's 0x987FE0): the bounding circle is the largest of its shapes',
+	// from the object's position: a sphere's or a cylinder's its offset's length and its radius, a box's that far to the
+	// corner furthest out. (Its sphere: the first one's, as before; the original's is not known)
+	if (m_ra3Shapes && !m_ra3Shapes->empty())
+	{
+		Real r = 0.0f;
+		for (const RA3Shape &s : *m_ra3Shapes)
+		{
+			const Real one = s.type == GEOMETRY_BOX ? (Real)sqrt(sqr(fabs(s.x) + s.majorRadius) + sqr(fabs(s.y) + s.minorRadius))
+			                                        : (Real)sqrt(sqr(s.x) + sqr(s.y)) + s.majorRadius;
+			if (one > r)
+				r = one;
+		}
+		m_boundingCircleRadius = r;
+	}
 }
 
 #if defined(RTS_DEBUG)
 //=============================================================================
 void GeometryInfo::tweakExtents(ExtentModType extentModType, Real extentModAmount)
 {
+	m_ra3Shapes = nullptr;
 	switch(extentModType)
 	{
 		case EXTENTMOD_HEIGHT:
@@ -564,7 +624,12 @@ void GeometryInfo::xfer( Xfer *xfer )
 {
 
 	// version
+#if RETAIL_COMPATIBLE_XFER_SAVE
 	XferVersion currentVersion = 1;
+#else
+	// 2: (OpenCNC, R11.5 (5)) a Red Alert 3 object's shapes
+	XferVersion currentVersion = 2;
+#endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -588,6 +653,36 @@ void GeometryInfo::xfer( Xfer *xfer )
 
 	// bounding sphere radius
 	xfer->xferReal( &m_boundingSphereRadius );
+
+	if( version >= 2 )
+	{
+		UnsignedShort count = m_ra3Shapes ? (UnsignedShort)m_ra3Shapes->size() : 0;
+		xfer->xferUnsignedShort( &count );
+		std::vector<RA3Shape> shapes;
+		if( xfer->getXferMode() != XFER_LOAD && m_ra3Shapes )
+			shapes = *m_ra3Shapes;
+		shapes.resize( count );
+		for( UnsignedShort i = 0; i < count; ++i )
+		{
+			xfer->xferUser( &shapes[i].type, sizeof( GeometryType ) );
+			xfer->xferReal( &shapes[i].height );
+			xfer->xferReal( &shapes[i].majorRadius );
+			xfer->xferReal( &shapes[i].minorRadius );
+			xfer->xferReal( &shapes[i].x );
+			xfer->xferReal( &shapes[i].y );
+			xfer->xferReal( &shapes[i].z );
+		}
+		if( xfer->getXferMode() == XFER_LOAD )
+		{
+			if( count == 0 )
+				m_ra3Shapes = nullptr;
+			else
+			{
+				ra3ShapeLists().push_back( shapes );
+				m_ra3Shapes = &ra3ShapeLists().back();
+			}
+		}
+	}
 
 }
 

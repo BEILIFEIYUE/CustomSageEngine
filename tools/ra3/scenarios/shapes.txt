@@ -1,0 +1,30 @@
+# Several shapes (R11.5 (5); IDA round 5, 4.4.1, 4.4.2a, 4.4.3). A Red Alert 3 object keeps all its shapes, each with its
+# offset (in its own frame: it turns with the object). Its bounding circle is the largest of theirs from its position
+# (a box: to its furthest corner); two objects meet when any shape of one meets any of the other's. The Allied outpost
+# has five boxes, the first (the engine's own geometry) 21.96 to its side: its bounding circle is 30.22 (the box at
+# 3.6 of 22.8 by 14.7), not the first one's 8.04; a conscript 20 to its left, on its left wing (a 15 by 5 box at y 20),
+# touches it, one 40 away does not; turned 90 degrees, its wing is 20 behind it. The Allied barracks: a flat base (45
+# by 45, 5 high) and its house (29.4 high): its bounding circle 63.64 (the base's).
+# GGC_RA3_SHAPES_OLD=1: the first shape only (no offset).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
+#   -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn op enemy AlliedOutpost at 1100 1700 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry at 1100 1720 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry at 1100 1740 facing 0
+0: spawn o2 enemy AlliedOutpost at 1300 1700 facing 90
+0: spawn c3 me SovietAntiInfantryInfantry at 1280 1700 facing 0
+0: spawn c4 me SovietAntiInfantryInfantry at 1300 1670 facing 0
+0: spawn bk enemy AlliedBarracks at 1500 1700 facing 0
+0: everyone stance HOLD_FIRE
+1: report op c1 c2 o2 c3 c4 bk
+1: expect op radius > 30.1
+1: expect op radius < 30.3
+1: expect bk radius > 63.5
+1: expect bk radius < 63.8
+1: expect c1 touches op
+1: expect c2 nottouches op
+1: expect c3 touches o2
+1: expect c4 nottouches o2
+5: quit

@@ -397,6 +397,7 @@
 - 场景 `spconditions.txt`（R11.2（七））：技能的状态条件。海蝎的特斯拉新星只能在海上放（`RequiredConditions=OVER_WATER`），工程师在水上不能开医疗帐篷（`PreventConditions`）。`GGC_RA3_SPCOND_OLD=1` 不看这些条件（对照用）。
 - （R11.5（一））红警 3 的射程按原版：`AttackRange − 5`（不小于 0）乘修正，最小射程 `MinimumAttackRange − 5`，`ScaleAttackRangeByAmmoRemaining` 的乘剩余弹药的比例；`GGC_RA3_RANGE_OLD=1` 照引擎的（× 修正 − 2.5）。场景里写射程的预期（`expect ... range`）按这个算。
 - （R11.5（二））红警 3 武器的瞄准、开火、冷却、换弹时间各自按原版的每秒 15 帧向上取整（一帧是引擎的两帧）；`GGC_RA3_TIME_OLD=1` 照旧按毫秒。
+- 场景 `shapes.txt`（R11.5（五））：碰撞体的全部形状。前哨的外接圆按五个盒子算（30.22），站在它的翼上的动员兵碰到它，转过来以后跟着转。场景命令 `expect <单位> radius <比较> <值>`、`expect <单位> touches | nottouches <单位2>`。`GGC_RA3_SHAPES_OLD=1` 只用第一个形状。
 - 场景 `bombers.txt`（R11.5（三））：基洛夫在训练营上空投弹把它炸毁（以前引擎把射程不到一个寻路格的武器当作要碰到建筑的接触武器，基洛夫碰不到），世纪轰炸机炸毁锤子坦克。`GGC_RA3_CONTACT_OLD=1` 照旧。
 - （R11.5（四））`DetectionRate`、`ContinuousFireWeaponDelay`、`TimePerPassenger`、`NodeLifetime`、`FireWeaponUpdate` 的 `FireInterval` 按原版的 15 帧截断（`FireInterval` 至少 1 帧）；`GGC_RA3_TIME_OLD=1` 照旧。
 - （R11.5（三））对照逻辑改动用实时跑的一局（设备上的 `~/tools/ra3live_job.sh`，环境变量写在 `build/ra3live/env.txt`，输出 `build/ra3live/out.txt`），和 `crc_base_ra3ai12*.out` 逐行比；录像回放对逻辑改动不敏感，只用来查回归。
