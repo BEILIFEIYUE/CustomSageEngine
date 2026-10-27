@@ -157,6 +157,9 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 {
 	if (getObject()->isDisabled())
 		return;
+	// (OpenCNC, Red Alert 3, R11.2 (7): its conditions; the base class's refusal would not stop what follows here)
+	if (!ra3ConditionsAllow( nullptr ))
+		return;
 
 	// sanity
 	if( loc == nullptr )
@@ -277,6 +280,9 @@ void OCLSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOp
 	// convert to a location
 	if( !obj )
 		return;
+	// (OpenCNC, Red Alert 3, R11.2 (7): its target's conditions)
+	if (!ra3ConditionsAllow( obj ))
+		return;
 	// OpenCNC (Red Alert 3, R6.7 (4)): the object it is used on, for the OCL's nuggets that follow it (a ParabolicCurve
 	// with TRACK_TARGET_OBJECT: Natasha's bombing run)
 	RA3ParabolicCurveUpdate::setPowerTarget( obj->getID() );
@@ -288,6 +294,9 @@ void OCLSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOp
 void OCLSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 {
 	if (getObject()->isDisabled())
+		return;
+	// (OpenCNC, Red Alert 3, R11.2 (7): its conditions)
+	if (!ra3ConditionsAllow( nullptr ))
 		return;
 
 	Coord3D creationCoord;

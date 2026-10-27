@@ -145,7 +145,7 @@ const RA3ChronoSpecialPower *RA3ChronoSpecialPower::find(const Object *obj, Int 
 void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
 	const RA3ChronoSpecialPowerModuleData *d = getRA3ChronoSpecialPowerModuleData();
-	if (!obj || getObject()->isDisabled() || obj->isEffectivelyDead())
+	if (!obj || getObject()->isDisabled() || obj->isEffectivelyDead() || !ra3ConditionsAllow(obj))
 		return;
 	if (d->m_filter.isSet() && !d->m_filter.matches(obj, getObject()))
 		return;
@@ -176,7 +176,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
 	const RA3ChronoSpecialPowerModuleData *d = getRA3ChronoSpecialPowerModuleData();
-	if (!loc || getObject()->isDisabled())
+	if (!loc || getObject()->isDisabled() || !ra3ConditionsAllow(nullptr))
 		return;
 	SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
 	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());

@@ -138,6 +138,14 @@ public:
 	/// the engine's own PublicTimer, its Generals interface), with this picture (TimerImage, a PackedTextureImage)
 	Bool hasRA3PublicTimer() const { return getFO()->m_ra3PublicTimer; }
 	const AsciiString &getRA3TimerImage() const { return getFO()->m_ra3TimerImage; }
+	/// OpenCNC (Red Alert 3, R11.2 (7)): the conditions on its user, Red Alert 3's statuses (RA3WeaponStatuses::isOn):
+	/// not while one of PreventConditions is on; only while one of RequiredConditions is (when it has any). The original's
+	/// check (0x83FA00), where the power is used, its button, the target picked. GGC_RA3_SPCOND_OLD=1: none of these
+	Bool ra3UserAllows( const Object *user ) const;
+	/// OpenCNC (Red Alert 3, R11.2 (7)): the conditions on its target (only with Flags TARGET_NEEDS_OBJECT_STATUS, as the
+	/// original's 0x6EC6D0: the importer writes them then): every one of RequiredTargetObjectStatus on, none of
+	/// DisallowedTargetObjectStatus
+	Bool ra3TargetAllows( const Object *target ) const;
 
 private:
 
@@ -169,6 +177,10 @@ private:
 	AsciiString				m_ra3EvaSelectingTarget;	///< OpenCNC (Red Alert 3): getRA3EvaSelectingTarget
 	Bool							m_ra3PublicTimer;			///< OpenCNC (Red Alert 3): hasRA3PublicTimer
 	AsciiString				m_ra3TimerImage;			///< OpenCNC (Red Alert 3): getRA3TimerImage
+	std::vector<AsciiString> m_ra3PreventConditions;		///< OpenCNC (Red Alert 3, R11.2 (7)): ra3UserAllows
+	std::vector<AsciiString> m_ra3RequiredConditions;
+	std::vector<AsciiString> m_ra3RequiredTargetStatus;	///< OpenCNC (Red Alert 3, R11.2 (7)): ra3TargetAllows
+	std::vector<AsciiString> m_ra3DisallowedTargetStatus;
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 

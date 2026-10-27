@@ -394,6 +394,7 @@
     - `expect <单位> mining | notmining`：矿车是否在干活（去矿场或精炼厂的路上，或在那里）；
     - `expect money [enemy] <比较> <值>`：我方（或敌方）的钱。
 - 场景 `toggles.txt`（R5.9）：切换类技能。维和步兵举盾、守护者开目标指示（冷却 2 秒）、锤子坦克换吸取光束、基洛夫开加速（换移动方式），再切回来。场景命令 `<单位> ability <RA3_技能> [<单位2> | at x y]`，`expect <单位> ready|notready <RA3_技能>`、`expect <单位> status|nostatus <状态>`。
+- 场景 `spconditions.txt`（R11.2（七））：技能的状态条件。海蝎的特斯拉新星只能在海上放（`RequiredConditions=OVER_WATER`），工程师在水上不能开医疗帐篷（`PreventConditions`）。`GGC_RA3_SPCOND_OLD=1` 不看这些条件（对照用）。
 - 场景 `abilities.txt`（R5.9）：开火类技能（`RA3SpecialAbilityUpdate`）。尤里子的心灵爆破、战熊的咆哮（EMP 附近的敌方步兵）、娜塔莎狙击驾驶员（先走进射程，坦克变成无人、中立）。场景命令 `expect <单位> locomotorset <SET_…>`。
 - 场景 `transform.txt`（R5.9）：日本变形单位。天狗、打击者原地变形起飞（不动也会升起）、变回落地不掉血；海翼从海里升起，在陆地上空不能变回，在海上变回落入水下。
 - 场景 `selfabilities.txt`（R5.9）：给自己加效果、冲锋的技能。帝国武士万岁冲锋、海啸坦克纳米装甲（回血）、忍者烟雾弹、日本工程师冲刺、鬼王冲锋、将军战舰撞击。`ability` 的目标地点可写 `at x y` 或 `near <单位> dx dy`。

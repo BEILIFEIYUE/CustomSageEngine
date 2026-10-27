@@ -1,0 +1,30 @@
+# Abilities' conditions (R11.2 (7); IDA round 5, 4.11; round 6, 6.18). A SpecialPowerTemplate's PreventConditions keep
+# it from being used while one of them is on its user, its RequiredConditions (when it has any) let it only while one of
+# them is; its RequiredTargetObjectStatus / DisallowedTargetObjectStatus (only with TARGET_NEEDS_OBJECT_STATUS among its
+# Flags) are what its target must have, must not have. The Stingray's Tesla nova needs OVER_WATER (its water locomotor's
+# ActiveObjectStatus): on the sea it goes off, on land it is refused (still ready). The engineer's medic tent is not
+# for an engineer on the water (PreventConditions AIRBORNE_TARGET OVER_WATER UNDER_FROZEN): on land it goes up
+# (GENERIC_TOGGLE_STATE), on the sea it does not. GGC_RA3_SPCOND_OLD=1: as before (none of it).
+# Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, the flat grass north of the bay, as
+#   naval.txt); without graphics: -headless -noFPSLimit.
+
+0: spawn st me SovietAntiNavyShipTech1 near start -1100 -150 facing 90
+0: spawn la me SovietAntiNavyShipTech1 at 1100 1550 facing 90
+0: spawn el me AlliedEngineer at 1250 1500 facing 0
+0: spawn ew me AlliedEngineer near start -1250 150 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+20: expect st status OVER_WATER
+20: expect ew status OVER_WATER
+20: expect la nostatus OVER_WATER
+20: expect el nostatus OVER_WATER
+25: la ability RA3_SpecialPower_TeslaNova
+25: st ability RA3_SpecialPower_TeslaNova
+120: expect la ready RA3_SpecialPower_TeslaNova
+120: expect st notready RA3_SpecialPower_TeslaNova
+30: el ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+30: ew ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+150: expect el status GENERIC_TOGGLE_STATE
+150: expect ew nostatus GENERIC_TOGGLE_STATE
+every 30: report st la el ew
+155: quit

@@ -215,7 +215,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
 	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
 	{ "RA3Nuggets",								INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NuggetsGiven) },
-	{ "RA3ChaseWeapon",						INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ChaseWeapon) },
+	{ "RA3MeleeWeapon",						INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3MeleeWeapon) },
 	{ "RA3Nugget",								WeaponTemplate::parseRA3Nugget,					nullptr,							0 },
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
@@ -304,7 +304,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_ra3ScatterIndependently = FALSE;
 	m_ra3ProjectileSelf = FALSE;
 	m_ra3NuggetsGiven = FALSE;
-	m_ra3ChaseWeapon = FALSE;
+	m_ra3MeleeWeapon = FALSE;
 	m_ra3FiringLoopSoundStopsOnReload = FALSE;
 	m_scatterTargetScalar						= 0.0f;
 	m_shockWaveAmount								= 0.0f;

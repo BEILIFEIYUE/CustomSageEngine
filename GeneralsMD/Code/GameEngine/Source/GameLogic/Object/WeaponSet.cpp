@@ -653,7 +653,7 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 	AllowInterleavedFiring: not out of ammo) come first; the others only when there is none of those. Among them, by
 	the slot's WeaponChoiceCriteria: MOST_DAMAGE and GRAB_OVER_DAMAGE (which compare whether they can target it, not
 	their damage: the last one), LONGEST_RANGE (the longest attack range; a tie: the first), LEAST_MOVEMENT (the least
-	way to go to be in range: too far, too near, a ChaseWeapon the whole distance; a tie: the last), SELECT_AT_RANDOM (a
+	way to go to be in range: too far, too near, a MeleeWeapon the whole distance; a tie: the last), SELECT_AT_RANDOM (a
 	random score; a tie: the first), USE_WEAPONSET_DEFAULT_CRITERIA (none of these: the first). None: the slot's first. */
 //-------------------------------------------------------------------------------------------------
 Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *victim, CommandSourceType cmdSource, Bool &found) const
@@ -706,7 +706,7 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 			case RA3_PREFER_LEAST_MOVEMENT:
 			{
 				const Real minRange = weapon->getTemplate()->getRA3MinimumAttackRange();
-				if (weapon->getTemplate()->isRA3ChaseWeapon())
+				if (weapon->getTemplate()->isRA3MeleeWeapon())
 					v = dist;
 				else if (minRange > dist)
 					v = minRange - dist;

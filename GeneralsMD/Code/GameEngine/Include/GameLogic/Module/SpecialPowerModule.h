@@ -179,6 +179,9 @@ protected:
 	void triggerSpecialPower( const Coord3D *location );
 	Bool ra3CanAfford() const;	///< OpenCNC (Red Alert 3, R5.9)
 	Bool isBlockedByDisabled() const;	///< OpenCNC (R5.13): whether being disabled stops it (Red Alert 3: not HELD)
+	/// OpenCNC (Red Alert 3, R11.2 (7)): its power's conditions on its user and on the target (nullptr: none) allow it now
+	/// (SpecialPowerTemplate::ra3UserAllows, ra3TargetAllows)
+	Bool ra3ConditionsAllow( const Object *target ) const;
 	void createViewObject( const Coord3D *location );
 	void resolveSpecialPower();
 	void aboutToDoSpecialPower( const Coord3D *location );

@@ -879,6 +879,15 @@ Bool SpecialPowerModule::isBlockedByDisabled() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R11.2 (7)): the conditions of its power on its user and on the target */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3ConditionsAllow( const Object *target ) const
+{
+	const SpecialPowerTemplate *sp = getSpecialPowerModuleData()->m_specialPowerTemplate;
+	return sp == nullptr || ( sp->ra3UserAllows( getObject() ) && sp->ra3TargetAllows( target ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 //By default, special powers are not triggered by it's update module -- in which case
 //it triggers it and resets its timer immediately. When the update module triggers it,
 //then all we do is initiate the special power, and trust that the update module will
@@ -886,7 +895,7 @@ Bool SpecialPowerModule::isBlockedByDisabled() const
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}
 
@@ -908,7 +917,7 @@ void SpecialPowerModule::doSpecialPower( UnsignedInt commandOptions )
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( obj )) {
 		return;
 	}
 
@@ -934,7 +943,7 @@ void SpecialPowerModule::doSpecialPowerAtObject( Object *obj, UnsignedInt comman
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}
 
@@ -966,7 +975,7 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford()) {
+	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || !ra3ConditionsAllow( nullptr )) {
 		return;
 	}
 

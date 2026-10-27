@@ -497,8 +497,8 @@ public:
 	Bool hasRA3Nuggets() const { return m_ra3NuggetsGiven; }
 	/// OpenCNC (R11.2 (5)): Red Alert 3's minimum range as its slots choose by it (MinimumAttackRange - 5, at least 0)
 	Real getRA3MinimumAttackRange() const { return m_minimumAttackRange > 5.0f ? m_minimumAttackRange - 5.0f : 0.0f; }
-	/// OpenCNC (R11.2 (5)): Red Alert 3's ChaseWeapon (PREFER_LEAST_MOVEMENT counts the whole distance)
-	Bool isRA3ChaseWeapon() const { return m_ra3ChaseWeapon; }
+	/// OpenCNC (R11.2 (5), (7)): Red Alert 3's MeleeWeapon (PREFER_LEAST_MOVEMENT counts the whole distance)
+	Bool isRA3MeleeWeapon() const { return m_ra3MeleeWeapon; }
 	Bool isLeechRangeWeapon() const { return m_leechRangeWeapon; }
 	Bool isCapableOfFollowingWaypoint() const { return m_capableOfFollowingWaypoint; }
 	Bool isShowsAmmoPips() const { return m_isShowsAmmoPips; }
@@ -620,7 +620,7 @@ private:
 	/// OpenCNC (R11.2 (4)): Red Alert 3's nuggets, for whether it can target an object (not owned; WeaponNuggetCheck)
 	std::vector<const class WeaponNuggetCheck*> m_ra3Nuggets;
 	Bool m_ra3NuggetsGiven;
-	Bool m_ra3ChaseWeapon;
+	Bool m_ra3MeleeWeapon;
 	/// OpenCNC: Red Alert 3's ScatterRadiusVsType: the scatter radius against the objects a filter takes, instead of
 	/// ScatterRadius (the first that matches; filters not owned, see WeaponEffect.h)
 	std::vector<std::pair<Real, const class WeaponObjectFilter*> > m_scatterVsType;

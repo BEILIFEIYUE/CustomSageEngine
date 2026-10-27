@@ -317,7 +317,9 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			what = sp ? powerName.str() : "?";
 			why = !sp ? "no such power" : !spm ? "it has not got it"
 			    : sp->getRequiredScience() != SCIENCE_INVALID && !player->hasScience(sp->getRequiredScience()) ? "its protocol not bought"
-			    : !spm->isReady() ? "not ready" : mode == 2 && (!target || target->isEffectivelyDead()) ? "no such target" : nullptr;
+			    : !spm->isReady() ? "not ready" : mode == 2 && (!target || target->isEffectivelyDead()) ? "no such target"
+			    // (R11.2 (7)) its conditions: its own statuses (PreventConditions, RequiredConditions), its target's
+			    : !sp->ra3UserAllows(o) ? "not in its state" : !sp->ra3TargetAllows(target) ? "not on its target's state" : nullptr;
 			if (!why)
 			{
 				if (mode == 1)

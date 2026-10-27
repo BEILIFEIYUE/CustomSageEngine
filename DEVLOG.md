@@ -89,6 +89,7 @@
    | `GGC_RA3_FILTER2_OLD=1` / `GGC_RA3_LEGAL_OLD=1` / `GGC_RA3_ANTI2_OLD=1` / `GGC_RA3_SPEED_OLD=1` / `GGC_RA3_SCALAR_OLD=1` | （R11.2（四））过滤器照 R11.2（一）/ "能不能打"照 R11.2（三）的模型 / 目标类别照 R11.2（三）/ 没有弹体的武器照旧按 `WeaponSpeed` 推迟伤害 / 合用的伤害系数都乘上（对照 CRC 用） |
    | `GGC_RA3_CHOICE_OLD=1` / `GGC_RA3_AFFECTS_OLD=1` | （R11.2（五））武器照将军的 `chooseBestWeaponForTarget` 挑，后面武器位的其余武器不导入 / "能不能打"不看武器的 `RadiusDamageAffects`（对照 CRC 用） |
    | `GGC_RA3_SUBMERGE_OLD=1` / `GGC_RA3_AREAANTI_OLD=1` / `GGC_RA3_TORPEDO_OLD=1` | （R11.2（六））潜艇在不在水下照旧按高度（AI 每帧设 `SUBMERGED` / `SURFACED`，不读 `WaterSurfaceHeightOffset`），目标类别照旧按高度和地形 / 范围伤害打半径里的所有物体，不看武器能打的类别 / 鱼雷碰到水面就爆（对照 CRC 用） |
+   | `GGC_RA3_SPCOND_OLD=1` / `GGC_RA3_MELEE_OLD=1` | （R11.2（七））技能不看使用者和目标的状态条件（`PreventConditions` 等四个字段）/ `PREFER_LEAST_MOVEMENT` 照旧按 `ChaseWeapon` 算整段距离（对照用） |
    | `GGC_RA3_SELLALL=1` | （R10.14）红警 3 模式里 `NOT_SELLABLE` 的建筑也能卖，电脑占了科技建筑就卖（以前的规则，对照用） |
 5. 自动测试：`-loadreplay test1.rep` 回放用户数据目录 `Replays\` 里的录像（发布构建不支持 `-file` 直接载入地图）。
 6. WorldBuilder（`WorldBuilderZH.exe`）同样要在游戏目录里启动并加 `-useCwd`，地图路径放在最后：`WorldBuilderZH.exe -useCwd "<地图路径>"`。
@@ -104,6 +105,23 @@
 ---
 
 ## 2026-10-27
+
+### 阶段 R11.2（七）技能的四个状态条件；`MeleeWeapon` 改对
+- **依据**：IDA 第五轮 4.11、第六轮 6.18（只用来核对行为）。原版用技能前查两处：
+  - 使用者（`0x83FA00`）：`PreventConditions` 里有一个状态在身上就不能用；`RequiredConditions` 不空时，身上要有其中一个。
+  - 目标（`0x6EC6D0`）：只有 `Flags` 里有 `TARGET_NEEDS_OBJECT_STATUS` 时才查——`RequiredTargetObjectStatus` 要全有、`DisallowedTargetObjectStatus` 一个都不能有。没有这个标志的技能（日本侦察兵的附着 `SpecialPower_JapanScoutInfantryAttachWeapon` 只写了 `DisallowedTargetObjectStatus=VEHICLE_ATTACHED`）原版不查，我们也不查。
+- **改动**：
+  - 导入（`SageObjectImport.cpp` 的 `Importer::specialPower`，只在红警 3、起义时刻）：四个字段按状态名写成 `RA3PreventConditions`、`RA3RequiredConditions`、`RA3RequiredTargetStatus`、`RA3DisallowedTargetStatus`。
+  - `SpecialPowerTemplate::ra3UserAllows`、`ra3TargetAllows`：按名字查红警 3 的状态（`RA3WeaponStatuses::isOn`，包括引擎同名的状态和推出来的状态）。只在 `m_ra3Only` 且不是多游戏前缀时生效。
+  - 查的地方：`canUseSpecialPower`（按钮能不能按、电脑能不能用）；`SpecialPowerModule` 的四个 `doSpecialPower*` 开头；`OCLSpecialPower`、`FireWeaponPower`、`RA3ChronoSpecialPower` 自己的 `doSpecialPower*`（它们不先调基类，或调了基类以后还接着做）；`MSG_RA3_POWER` 被拒时日志写原因（"not in its state" / "not on its target's state"）。
+  - 数据里真正用到的 9 个：基地车和建造场的展开、收起（还有斯普特尼克、盟军矿车，`SOLD BOOBY_TRAPPED IS_BEING_DRAGGED`）、工程师的医疗帐篷（`AIRBORNE_TARGET OVER_WATER UNDER_FROZEN`）、幻影坦克的伪装（`GENERIC_TOGGLE_STATE REALLYDAMAGED INVISIBLE_DETECTED`）、日本三种变形（`IMMOBILE_ALLOW_ROTATE MARCH_OF_DEATH BOOBY_TRAPPED`）、海蝎的特斯拉新星（要 `OVER_WATER`）、航母的 EMP 导弹（目标不能 `SUBMERGED`）。棱镜塔 / 防御充能、关闭幻影力场、两种换移动方式的技能在数据里没有单位用。
+  - `MeleeWeapon`：第六轮 6.5 查到原版 `PREFER_LEAST_MOVEMENT`（`0x6F8B60`）读的是武器模板的 +303，即 `MeleeWeapon`，不是 R11.2（五）以为的 `ChaseWeapon`（+304）。导入改读 `MeleeWeapon`，字段改名 `RA3MeleeWeapon`。用这种挑法的武器位只有锤子坦克和忍者两个，里面的武器两个标志都没有，所以实际没有变化。
+- **同步**：设备上另一会话有 4 个新提交（多游戏 1.3.17b–1.4.1），先同步到云端镜像再合入（`SageObjectImport.cpp`、`RA3Chrono.cpp` 两边都改过，自动合并无冲突）。
+- **验证**：
+  - 新场景 `spconditions.txt`：海蝎在海上放特斯拉新星（进入冷却）、在陆地上被拒（还是就绪）；工程师在陆地上开医疗帐篷（`GENERIC_TOGGLE_STATE`），在水上被拒。8 条全过；加 `GGC_RA3_SPCOND_OLD=1` 时陆地上的海蝎和水上的工程师两条失败（说明场景测得出这次的改动）。
+  - `RA3_DUMP_INI` 看导入：上面 9 个技能的字段都在。
+  - test1 100、6v6 180、红警 3 的 541 个检查点都与基线相同（这局里没有碰到这些条件，基线不用重录）。
+  - Lua 自测 66 条全过；场景集（93 个加 `spconditions`）92 个全过，`guardian`、`guardian_audio` 照旧失败。
 
 ### 多游戏接入 1.4.1：泰矿经济
 - **目标**：大纲第六十一节的 1.4.1：泰矿场长晶体，采矿车采矿、精炼厂卸货，存储上限，存储建筑和采矿车被毁时留下泰矿。

@@ -748,6 +748,28 @@ std::string Importer::specialPower(uint32_t id)
 		res.specialPowerIni += "  RA3PublicTimer = Yes\n";
 	if (const Asset *a = t.getRef("TimerImage"))
 		res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
+	// (R11.2 (7)) its conditions (IDA round 5, 4.11; round 6, 6.18): its user's, not while one of PreventConditions is on,
+	// only while one of RequiredConditions is (when it has any; the original's 0x83FA00); its target's, only with
+	// TARGET_NEEDS_OBJECT_STATUS among its Flags: all of RequiredTargetObjectStatus, none of DisallowedTargetObjectStatus
+	// (0x6EC6D0). ObjectStatusBitFlags, by name (Red Alert 3's statuses: RA3WeaponStatuses)
+	if (t.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		auto statuses = [&](const char *field, const char *engine)
+		{
+			if (!t.has(field))
+				return;
+			const std::string names = flagNames(t.getFlags(field, ObjectStatusWords), ObjectStatusNames);
+			if (!names.empty())
+				res.specialPowerIni += std::string("  ") + engine + " = " + names + "\n";
+		};
+		statuses("PreventConditions", "RA3PreventConditions");
+		statuses("RequiredConditions", "RA3RequiredConditions");
+		if (t.flagNamed("Flags", "TARGET_NEEDS_OBJECT_STATUS"))
+		{
+			statuses("RequiredTargetObjectStatus", "RA3RequiredTargetStatus");
+			statuses("DisallowedTargetObjectStatus", "RA3DisallowedTargetStatus");
+		}
+	}
 	res.specialPowerIni += "End\n\n";
 	return name;
 }
@@ -1527,9 +1549,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (projectilesCollideThemselves)
 		s += "  ProjectileCollidesWith = NONE\n";
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
-	// (R11.2 (5)) PREFER_LEAST_MOVEMENT counts a ChaseWeapon's whole distance
-	if (ra3Rules && t.getBool("ChaseWeapon"))
-		s += "  RA3ChaseWeapon = Yes\n";
+	// (R11.2 (5)) PREFER_LEAST_MOVEMENT counts a melee weapon's whole distance: MeleeWeapon (IDA round 6, 6.5: the
+	// original's 0x6F8B60 reads the template's +303, MeleeWeapon; R11.2 (7). GGC_RA3_MELEE_OLD=1: ChaseWeapon, as before)
+	static const bool meleeOld = getenv("GGC_RA3_MELEE_OLD") && getenv("GGC_RA3_MELEE_OLD")[0] == '1';
+	if (ra3Rules && t.getBool(meleeOld ? "ChaseWeapon" : "MeleeWeapon"))
+		s += "  RA3MeleeWeapon = Yes\n";
 	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
 	if (t.getBool("DamageDealtAtSelfPosition"))
 		s += "  DamageDealtAtSelfPosition = Yes\n";

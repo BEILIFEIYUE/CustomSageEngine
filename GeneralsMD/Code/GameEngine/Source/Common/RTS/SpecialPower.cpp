@@ -36,7 +36,10 @@
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "Common/GlobalData.h"
 #include "Common/BitFlagsIO.h"
+#include "Common/SageGame.h"
 
 
 // GLOBAL /////////////////////////////////////////////////////////////////////////////////////////
@@ -215,6 +218,10 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3EvaSelectingTarget",		INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3EvaSelectingTarget ) },
 	{ "RA3PublicTimer",						INI::parseBool,										nullptr,	offsetof( SpecialPowerTemplate, m_ra3PublicTimer ) },
 	{ "RA3TimerImage",						INI::parseAsciiString,						nullptr,	offsetof( SpecialPowerTemplate, m_ra3TimerImage ) },
+	{ "RA3PreventConditions",			INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3PreventConditions ) },
+	{ "RA3RequiredConditions",		INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3RequiredConditions ) },
+	{ "RA3RequiredTargetStatus",	INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3RequiredTargetStatus ) },
+	{ "RA3DisallowedTargetStatus",	INI::parseAsciiStringVector,		nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisallowedTargetStatus ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -385,12 +392,55 @@ Bool SpecialPowerStore::canUseSpecialPower( Object *obj, const SpecialPowerTempl
 	}
 
 
+	// OpenCNC (Red Alert 3, R11.2 (7)): not while its PreventConditions are on, only while its RequiredConditions are
+	if( !specialPowerTemplate->ra3UserAllows( obj ) )
+		return FALSE;
+
 	// I THINK THIS IS WHERE WE BAIL OUT IF A DIFFERENT CONYARD IS ALREADY CHARGING THIS SPECIAL RIGHT NOW //LORENZEN
 
 
 	// all is well
 	return TRUE;
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, R11.2 (7)): the conditions of the original's 0x83FA00 (its user) and 0x6EC6D0 (its target) */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3ConditionsOld()
+{
+	static const Bool old = getenv( "GGC_RA3_SPCOND_OLD" ) != nullptr;
+	return old;
+}
+
+Bool SpecialPowerTemplate::ra3UserAllows( const Object *user ) const
+{
+	if( user == nullptr || !TheGlobalData->m_ra3Only || Sage::prefixedObjects() || ra3ConditionsOld() )
+		return TRUE;
+	const SpecialPowerTemplate *t = getFO();
+	for( const AsciiString &st : t->m_ra3PreventConditions )
+		if( RA3WeaponStatuses::isOn( user, st.str() ) )
+			return FALSE;
+	if( t->m_ra3RequiredConditions.empty() )
+		return TRUE;
+	for( const AsciiString &st : t->m_ra3RequiredConditions )
+		if( RA3WeaponStatuses::isOn( user, st.str() ) )
+			return TRUE;
+	return FALSE;
+}
+
+Bool SpecialPowerTemplate::ra3TargetAllows( const Object *target ) const
+{
+	if( target == nullptr || !TheGlobalData->m_ra3Only || Sage::prefixedObjects() || ra3ConditionsOld() )
+		return TRUE;
+	const SpecialPowerTemplate *t = getFO();
+	for( const AsciiString &st : t->m_ra3RequiredTargetStatus )
+		if( !RA3WeaponStatuses::isOn( target, st.str() ) )
+			return FALSE;
+	for( const AsciiString &st : t->m_ra3DisallowedTargetStatus )
+		if( RA3WeaponStatuses::isOn( target, st.str() ) )
+			return FALSE;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
