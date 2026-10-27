@@ -600,6 +600,18 @@ int evalState(const RA3FX::Pass &pass, const char *key, Registers &regs, int fal
 	return stateNumber(text, fallback);
 }
 
+/// a mesh's material constant (not a texture) into the effect's registers
+void setConstant(Registers &regs, const RA3FX::Effect &e, const Sage::ShaderConstant &k)
+{
+	const RA3FX::Param *p = findParam(e, k.name.c_str(), nullptr, nullptr);
+	if (k.kind == Sage::ShaderConstant::FLOAT)
+		regs.set(p, k.values, k.count);
+	else if (k.kind == Sage::ShaderConstant::INT)
+		regs.setScalar(p, (float)k.intValue);
+	else if (k.kind == Sage::ShaderConstant::BOOL)
+		regs.setScalar(p, k.boolValue ? 1.0f : 0.0f);
+}
+
 unsigned pick(const RA3FX::ShaderChoice &c, Registers &regs)
 {
 	if (!c.count)
@@ -1092,6 +1104,7 @@ struct Part
 	bool blended = false;           // drawn after the opaque parts, not part of the bounds
 	bool flash = false;             // muzzle flash: only while firing
 	bool hidden = false;            // hidden until a state shows it (the mesh's Hidden flag)
+	bool outlined = true;           // (R11, issue 31) marked for the selection outline: in Red Alert 3's solid bins
 	std::string subObject;          // the container's sub-object id, upper case ("ABCONYARD_LIGHTS.FX_LIGHTS")
 	// GPU copies of the vertices and indices, made on the first draw
 	mutable VK8_Buffer vertexBuffer = 0;
@@ -1172,6 +1185,34 @@ Model *loadModel(const Sage::Asset &c)
 		             (id.find("WEAPON") != std::string::npos && id.find("FX") != std::string::npos);
 		const Sage::ShaderConstant *blendMode = part.mesh.constant("BlendMode");
 		part.blended = blendMode && blendMode->kind == Sage::ShaderConstant::INT && blendMode->intValue != 0;
+		// GGC_RA3_PARTS=<part of a model's name>: each part of those models as it loads (its effect, technique and
+		// constants, whether it is outlined), to see how a part is drawn
+		std::string partsLog;
+		{
+			static const char *partsOf = getenv("GGC_RA3_PARTS");
+			if (partsOf && *partsOf && upper(c.name).find(upper(partsOf)) != std::string::npos)
+			{
+				std::string constants;
+				for (const Sage::ShaderConstant &k : part.mesh.constants)
+				{
+					char buf[96];
+					if (k.kind == Sage::ShaderConstant::INT)
+						snprintf(buf, sizeof(buf), " %s=%d", k.name.c_str(), k.intValue);
+					else if (k.kind == Sage::ShaderConstant::BOOL)
+						snprintf(buf, sizeof(buf), " %s=%d", k.name.c_str(), k.boolValue ? 1 : 0);
+					else if (k.kind == Sage::ShaderConstant::FLOAT)
+						snprintf(buf, sizeof(buf), " %s=%g", k.name.c_str(), k.count ? k.values[0] : 0.0f);
+					else
+						snprintf(buf, sizeof(buf), " %s=<%s>", k.name.c_str(), k.texture ? k.texture->instanceName() : "?");
+					constants += buf;
+				}
+				partsLog = std::string(c.name) + ": " + id + " shader " + part.mesh.shaderName + " technique '" +
+				           part.mesh.techniqueName + "' sort " + std::to_string(part.mesh.sortLevel) + " geometry " +
+				           std::to_string(part.mesh.geometryType) + " hidden " + std::to_string(part.mesh.hidden ? 1 : 0) +
+				           " shadow " + std::to_string(part.mesh.castShadow ? 1 : 0) + " blended " +
+				           std::to_string(part.blended ? 1 : 0) + ":" + constants;
+			}
+		}
 		part.effect = findEffect(part.mesh.shaderName, true);
 		if (!part.effect)
 		{
@@ -1194,6 +1235,22 @@ Model *loadModel(const Sage::Asset &c)
 		for (unsigned t = 0; t < part.effect->techniqueCount && !part.shadowTechnique; ++t)
 			if (strcmp(part.effect->techniques[t].name, "_CreateShadowMap") == 0 && part.effect->techniques[t].passCount)
 				part.shadowTechnique = &part.effect->techniques[t];
+		// (R11, the user's issue 31) Red Alert 3 marks the selection outline while it draws the solid bins (InGame.scrape:
+		// UnitOutline* / StructureOutline*); a part whose pass blends goes into the Transparent bin (its outlined objects'
+		// transparent parts drawn on their own, renderTransparentOutlineObjects) and a mesh with a sort level into the
+		// StaticSort bins, drawn after the outline: neither is outlined (the rotors' blur, the Mirage tank's lightning).
+		// The pass's blending with the mesh's constants and the effect's defaults (OpacityOverride 1)
+		{
+			Registers regs;
+			regs.reset(*part.effect);
+			for (const Sage::ShaderConstant &k : part.mesh.constants)
+				if (k.kind != Sage::ShaderConstant::TEXTURE)
+					setConstant(regs, *part.effect, k);
+			part.outlined = part.mesh.sortLevel == 0 && !part.blended &&
+			                evalState(part.technique->passes[0], "AlphaBlendEnable", regs, 0) == 0;
+		}
+		if (!partsLog.empty())
+			say("parts %s outlined %d", partsLog.c_str(), part.outlined ? 1 : 0);
 		if (part.mesh.vertexCount > 65535)
 			continue;   // 16-bit indices are enough for every RA3 mesh seen so far
 		for (uint32_t v : part.mesh.indices)
@@ -1590,13 +1647,7 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 					d.samplers[e.samplers[s].binding - 1].texture = texture(tex);
 			continue;
 		}
-		const RA3FX::Param *p = findParam(e, k.name.c_str(), nullptr, nullptr);
-		if (k.kind == Sage::ShaderConstant::FLOAT)
-			regs.set(p, k.values, k.count);
-		else if (k.kind == Sage::ShaderConstant::INT)
-			regs.setScalar(p, (float)k.intValue);
-		else
-			regs.setScalar(p, k.boolValue ? 1.0f : 0.0f);
+		setConstant(regs, e, k);
 	}
 	for (unsigned s = 0; s < e.samplerCount; ++s)
 	{
@@ -2655,14 +2706,16 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 	const bool seeThrough = options && options->opacity < 0.999f;
 	if (pass & OUTLINE_MARKS)
 	{
-		// (R10.4) the opaque parts shown (as OPAQUE_PARTS draws them), not a see-through model
+		// (R10.4) the opaque parts shown (as OPAQUE_PARTS draws them), not a see-through model; (R11) only those in the
+		// solid bins (Part::outlined). GGC_RA3_OUTLINES=all: every opaque part, as before (to compare)
 		if (seeThrough || !g_outlineMark)
 			return;
+		static const bool allParts = getenv("GGC_RA3_OUTLINES") && _stricmp(getenv("GGC_RA3_OUTLINES"), "all") == 0;
 		for (size_t i = 0; i < m.impl->parts.size(); ++i)
 		{
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
-			if (!isHidden && !p.blended && !p.flash)
+			if (!isHidden && !p.blended && !p.flash && (p.outlined || allParts))
 				drawShown(p);
 		}
 		return;

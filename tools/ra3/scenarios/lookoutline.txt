@@ -1,0 +1,25 @@
+# The selection outline (R11, the user's issue 31): the Mirage tank (its shoulders' effect model, AUAntiVehicleVehicleTech3_FX),
+# the Twinblade and the Cryocopter (their rotors) selected one at a time. Pictures look_ol_mirage, look_ol_twinblade,
+# look_ol_cryo in VK8_DUMP_DIR; GGC_RA3_PARTS=<part of a model's name> logs how each part of those models is drawn.
+# The Mirage tank moves (standing, it soon looks like a tree). GGC_RA3_OUTLINES=all: every opaque part outlined, as
+# before (to compare). Windowed: -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn m1 me AlliedAntiVehicleVehicleTech3 near start -470 -30 facing 0
+0: spawn t1 me SovietAntiGroundAircraft near start -470 260 facing 0
+0: spawn c1 me AlliedSupportAircraft near start -470 520 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: camera m1
+10: select m1
+12: m1 move near m1 0 -300
+28: camera m1
+30: shot look_ol_mirage
+50: camera t1
+50: select t1
+80: shot look_ol_twinblade
+90: camera c1
+90: select c1
+120: shot look_ol_cryo
+130: quit
