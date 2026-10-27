@@ -43,6 +43,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/RA3Game.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/Object.h"
@@ -453,9 +454,24 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 	// the air is ANTI_VEHICLE too (the terror drone forbids ANTI_AIRBORNE_VEHICLE to keep off aircraft), infantry
 	// ANTI_INFANTRY. GGC_RA3_ANTI_OLD=1: as before (a building only ANTI_STRUCTURE, the air nothing more)
 	const Bool old = WeaponSet::ra3AntiOld();
+	// (R11.2 (4)) as the original's code has them (IDA round 5, 0x711780): in the air a vehicle or an aircraft is
+	// AIRBORNE_VEHICLE and VEHICLE, else infantry AIRBORNE_INFANTRY and INFANTRY; one lifted (LIFTED_INTO_AIR) also
+	// LIFTED_GROUND_UNIT; a building no INFANTRY or VEHICLE; on the ground INFANTRY, else VEHICLE (not both).
+	// GGC_RA3_ANTI2_OLD=1: as R11.2 (3)
+	static const Bool old2 = getenv("GGC_RA3_ANTI2_OLD") && getenv("GGC_RA3_ANTI2_OLD")[0] == '1';
 	if (victim->isAirborneTarget())
 	{
-		if (!old)
+		if (!old && !old2)
+		{
+			static const Int LIFTED = RA3WeaponStatuses::statusIndex("LIFTED_INTO_AIR");
+			if (RA3WeaponStatuses::isOn(victim, LIFTED))
+				mask |= WEAPON_ANTI_LIFTED_GROUND_UNIT;
+			if (victim->isKindOf(KINDOF_VEHICLE) || victim->isKindOf(KINDOF_AIRCRAFT))
+				mask = (mask & ~(WEAPON_ANTI_AIRBORNE_INFANTRY | WEAPON_ANTI_PARACHUTE)) | WEAPON_ANTI_AIRBORNE_VEHICLE | WEAPON_ANTI_VEHICLE;
+			else if (victim->isKindOf(KINDOF_INFANTRY))
+				mask |= WEAPON_ANTI_AIRBORNE_INFANTRY | WEAPON_ANTI_INFANTRY;
+		}
+		else if (!old)
 		{
 			if (victim->isKindOf(KINDOF_INFANTRY))
 				mask |= WEAPON_ANTI_INFANTRY;
@@ -470,6 +486,8 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 		mask |= WEAPON_ANTI_STRUCTURE;
 		if (!old)
 			mask |= TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
+		if (!old && !old2)
+			return mask;
 	}
 	else if (TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y))
 	{
@@ -481,7 +499,7 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 		mask |= WEAPON_ANTI_LAND;
 	if (victim->isKindOf(KINDOF_INFANTRY))
 		mask |= WEAPON_ANTI_INFANTRY;
-	if (victim->isKindOf(KINDOF_VEHICLE))
+	if (victim->isKindOf(KINDOF_VEHICLE) && (old || old2 || !victim->isKindOf(KINDOF_INFANTRY)))
 		mask |= WEAPON_ANTI_VEHICLE;
 	return mask;
 }

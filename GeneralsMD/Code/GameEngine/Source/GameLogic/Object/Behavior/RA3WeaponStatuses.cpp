@@ -220,6 +220,15 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 		const Int slot = ws->slotOf(status);
 		return slot >= 0 && obj->testWeaponSetFlag((WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot));
 	}
+	return isOn(obj, index);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	if (!ws || index < 0 || index >= STATUS_WORDS * 32)
+		return FALSE;
 	if ((ws->m_on[index >> 5] >> (index & 31) & 1) != 0)
 		return TRUE;
 	if (!engineStatuses() || index >= MAX_STATUSES)

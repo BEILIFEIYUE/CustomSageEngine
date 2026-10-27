@@ -840,8 +840,69 @@ std::string Importer::weapon(const Asset &w, int depth)
 		savedDelayed.clear();
 		upgradeNames.clear();
 	};
+	// (R11.2 (4)) Red Alert 3, Uprising: every nugget as the original checks them to choose targets (WeaponEffect.h,
+	// WeaponNuggetCheck): its kind, its upgrades and filter, a damage nugget's damage, a projectile's warhead
+	const bool ra3Rules = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	std::string nuggetChecks;
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
+		if (ra3Rules)
+		{
+			const char *kind = "ATTACK";
+			if (n.isType("TintObjectsNugget") || n.isType("InformTargetNugget"))
+				kind = "NOT_ATTACK";
+			else if (n.isType("LuaEventNugget"))
+				kind = "ALWAYS";
+			else if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget") ||
+			         n.isType("DOTNugget") || n.isType("FireOnObjectsNugget") || n.isType("LeechPercentMaxHealthDamageNugget") ||
+			         n.isType("GrapplingHookNugget") || n.isType("DamageAndSpawnNugget"))
+				kind = "DAMAGE";
+			else if (n.isType("ProjectileNugget"))
+				kind = "PROJECTILE";
+			else if (n.isType("DamageContainedNugget"))
+				kind = "CONTAINED";
+			std::string c = std::string("  RA3Nugget = ") + kind + "\n";
+			if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
+			{
+				std::string names;
+				for (uint32_t off : n.valueList("RequiredUpgrade"))
+					if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+						names += " " + upgrade(u);
+				// (one we cannot name: never)
+				c += "    Upgrade =" + (names.empty() ? std::string(" RA3_NO_SUCH_UPGRADE") : names) + "\n";
+			}
+			const std::string f = nuggetFilter(n);
+			if (!f.empty())
+				c += "    Filter = " + f + "\n";
+			if (strcmp(kind, "DAMAGE") == 0)
+			{
+				c += "    Amount = " + num(n.getFloat("Damage")) + "\n";
+				c += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
+				for (const TokenObject &sd : n.list("DamageScalarDetails"))
+				{
+					if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
+						continue;   // (no upgrades yet, as the Damage effect)
+					const TokenObject sf = sd.object("Filter");
+					c += "    Scalar = " + num(sd.getFloat("Scalar", 1) * 100) + "% " + (sf.valid() ? objectFilter(sf) : std::string("ALL")) + "\n";
+				}
+			}
+			else if (strcmp(kind, "PROJECTILE") == 0)
+			{
+				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
+					c += "    Warhead = " + weapon(*wh, depth + 1) + "\n";
+			}
+			else if (strcmp(kind, "CONTAINED") == 0)
+			{
+				const TokenObject inside = n.object("DamageObjectFilter");
+				if (inside.valid())
+				{
+					const std::string in = objectFilter(inside);
+					if (!in.empty())
+						c += "    Inside = " + in + "\n";
+				}
+			}
+			nuggetChecks += c + "  End\n";
+		}
 		flushUpgraded();
 		if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
 		{
@@ -1344,8 +1405,16 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (const Asset *pr = projectileAsset)
 		if (const float own = projectileSpeed(*pr, std::min(std::max(t.getFloat("AttackRange"), 100.0f), 300.0f)))
 			speed = own;
+	// (R11.2 (4)) Red Alert 3, Uprising: without a projectile the damage comes when its nuggets say (DelayTimeSeconds:
+	// the Delayed effect), not after the distance / WeaponSpeed (the original's DamageNugget: 0x75B330, 0x7AD680; the
+	// Soviet engineer's pistol, WeaponSpeed 2). GGC_RA3_SPEED_OLD=1: as before
+	// (one that is itself the projectile, ProjectileSelf: its leap's speed)
+	static const bool speedOld = getenv("GGC_RA3_SPEED_OLD") && getenv("GGC_RA3_SPEED_OLD")[0] == '1';
+	const bool instant = ra3Rules && !speedOld && projectileName.empty() && !t.getBool("ProjectileSelf");
+	if (instant)
+		speed = 99999;
 	s += "  WeaponSpeed = " + num(speed > 0 ? speed : 99999) + "\n";
-	if (t.getBool("ScaleWeaponSpeed") && t.has("MinWeaponSpeed"))
+	if (t.getBool("ScaleWeaponSpeed") && t.has("MinWeaponSpeed") && !instant)
 	{
 		s += "  ScaleWeaponSpeed = Yes\n";
 		s += "  MinWeaponSpeed = " + num(t.getFloat("MinWeaponSpeed")) + "\n";
@@ -1462,6 +1531,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (!fireFX.empty())
 		s += "  FireFX = " + fireFX + "\n";
 	s += effects;
+	if (ra3Rules)
+		s += "  RA3Nuggets = Yes\n" + nuggetChecks;
 	s += "End\n\n";
 	res.weaponIni += s;
 	return name;

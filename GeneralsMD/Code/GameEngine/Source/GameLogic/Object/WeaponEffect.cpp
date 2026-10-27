@@ -32,12 +32,14 @@
 #include "Common/PlayerList.h"
 #include "Common/RA3Game.h"
 #include "Common/Upgrade.h"
+#include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -152,40 +154,84 @@ Bool WeaponObjectFilter::conditionsAllow(const Object *victim) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (R11.2 (1)) The original's seven steps (WeaponEffect.h) */
+/** (R11.2 (4)) whether +THING names the victim's thing, or one it is equivalent to (the original: 0x7E43F0) */
 //-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) const
+Bool WeaponObjectFilter::includesThing(const Object *victim) const
 {
-	// 1 the relationships
-	if (!relationshipAllows(victim, source))
+	if (m_includeThings.empty())
 		return FALSE;
-	// 2 +THING accepts, 3 -THING rejects
-	const AsciiString &name = victim->getTemplate()->getName();
+	const ThingTemplate *tmpl = victim->getTemplate();
+	const AsciiString &name = tmpl->getName();
 	for (const AsciiString &t : m_includeThings)
 		if (t.compareNoCase(name) == 0)
 			return TRUE;
-	for (const AsciiString &t : m_excludeThings)
-		if (t.compareNoCase(name) == 0)
-			return FALSE;
-	// 4 an excluded KindOf rejects
-	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
-		return FALSE;
-	// 5 the included KindOfs by the rule
-	switch (m_rule)
+	if (!m_includeTemplatesResolved && TheThingFactory)
 	{
-		case RULE_ALL:
-			break;
-		case RULE_UNPARSED:
-			return FALSE;
-		case RULE_ANY:
-		case RULE_NONE:
-		default:
-			if (!m_include.any() || !victim->isAnyKindOf(m_include))
+		m_includeTemplatesResolved = TRUE;
+		for (const AsciiString &t : m_includeThings)
+			if (const ThingTemplate *tt = TheThingFactory->findTemplate(t, FALSE))
+				m_includeTemplates.push_back(tt);
+	}
+	for (const ThingTemplate *tt : m_includeTemplates)
+		if (tmpl->isEquivalentTo(tt))
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R11.2 (1)) The original's seven steps (WeaponEffect.h); (R11.2 (4)) as the original's code has them */
+//-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) const
+{
+	// (R11.2 (4)) GGC_RA3_FILTER2_OLD=1: as R11.2 (1)
+	static const Bool old2 = getenv("GGC_RA3_FILTER2_OLD") && getenv("GGC_RA3_FILTER2_OLD")[0] == '1';
+	// 1 the relationships
+	if (!relationshipAllows(victim, source))
+		return FALSE;
+	// 2 +THING accepts (the original: the thing test is passed, the statuses still count), 3 -THING rejects
+	const AsciiString &name = victim->getTemplate()->getName();
+	Bool named = FALSE;
+	if (old2)
+	{
+		for (const AsciiString &t : m_includeThings)
+			if (t.compareNoCase(name) == 0)
+				return TRUE;
+	}
+	else
+		named = includesThing(victim);
+	if (!named)
+	{
+		for (const AsciiString &t : m_excludeThings)
+			if (t.compareNoCase(name) == 0)
 				return FALSE;
-			// (R11.1) Rule NONE with included KindOfs: kept as "one of them" until the original's code shows its rule
-			if (m_rule == RULE_NONE && RA3Game::gapLogging())
-				RA3Game::gapNote("rule", "ObjectFilter Rule=NONE with Include taken as any of them", victim->getTemplate()->getName().str());
-			break;
+		// 4 an excluded KindOf rejects
+		if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
+			return FALSE;
+		// 5 the included KindOfs by the rule
+		switch (m_rule)
+		{
+			case RULE_ALL:
+				break;
+			case RULE_UNPARSED:
+				return FALSE;
+			case RULE_NONE:
+				// (R11.2 (4)) all of them (the original: 0x4DC740); GGC_RA3_FILTER2_OLD=1: one of them, as ANY
+				if (!old2)
+				{
+					if (!m_include.any() || !victim->isKindOfMulti(m_include, KINDOFMASK_NONE))
+						return FALSE;
+					break;
+				}
+				// fall through
+			case RULE_ANY:
+			default:
+				if (!m_include.any() || !victim->isAnyKindOf(m_include))
+					return FALSE;
+				// (R11.1) Rule NONE with included KindOfs: kept as "one of them" until the original's code shows its rule
+				if (m_rule == RULE_NONE && RA3Game::gapLogging())
+					RA3Game::gapNote("rule", "ObjectFilter Rule=NONE with Include taken as any of them", victim->getTemplate()->getName().str());
+				break;
+		}
 	}
 	// 6 +STATUS: one of them (the engine's or Red Alert 3's)
 	if (m_status.any() || !m_ra3Status.empty())
@@ -255,9 +301,15 @@ WeaponEffect::Say WeaponEffect::byFilter(const WeaponObjectFilter &filter, const
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (3)) Red Alert 3 (and Uprising): a weapon cannot target what all of its effects that have a say refuse (the
 	dogs' bite at a vehicle or a building, Tanya's pistols at a building, the sniper's rifle at a vehicle); an effect that
-	acts on it, or has no filter, is enough. GGC_RA3_REACH_OLD=1, and the other games: never refused (as before) */
+	acts on it, or has no filter, is enough. GGC_RA3_REACH_OLD=1, and the other games: never refused (as before).
+	(R11.2 (4)) a weapon with the importer's RA3Nuggets: refused when none of its nuggets is legal against it and counts
+	as an attack (WeaponNuggetCheck, the original's rule); GGC_RA3_LEGAL_OLD=1: by its effects, as R11.2 (3) */
 Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source, Int depth) const
 {
+	static const Bool legalOld = getenv("GGC_RA3_LEGAL_OLD") && getenv("GGC_RA3_LEGAL_OLD")[0] == '1';
+	if (m_ra3NuggetsGiven && !legalOld && victim && depth <= 8 && !WeaponSet::ra3ReachOld() &&
+	    TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
+		return !ra3NuggetsAllow(victim, source, depth);
 	if (!victim || m_effects.empty() || depth > 8 || WeaponSet::ra3ReachOld())
 		return FALSE;
 	if (!TheGlobalData->m_ra3Only || Sage::prefixedObjects())
@@ -272,6 +324,19 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 			refused = TRUE;
 	}
 	return refused;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (R11.2 (4)) whether one of its nuggets is legal against `victim` and counts as an attack (none: it can) */
+//-------------------------------------------------------------------------------------------------
+Bool WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source, Int depth) const
+{
+	if (m_ra3Nuggets.empty())
+		return TRUE;
+	for (const WeaponNuggetCheck *n : m_ra3Nuggets)
+		if (n->legalAttack(victim, source, depth))
+			return TRUE;
+	return FALSE;
 }
 
 namespace
@@ -295,6 +360,12 @@ std::vector<WeaponEffect *> &allEffects()
 std::vector<WeaponObjectFilter *> &allFilters()
 {
 	static std::vector<WeaponObjectFilter *> s_all;
+	return s_all;
+}
+
+std::vector<WeaponNuggetCheck *> &allNuggetChecks()
+{
+	static std::vector<WeaponNuggetCheck *> s_all;
 	return s_all;
 }
 
@@ -520,9 +591,16 @@ public:
 
 	void deal(const WeaponHit &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID) const
 	{
+		// (R11.2 (4)) the first DamageScalarDetails that takes it (the original: 0x75B330); GGC_RA3_SCALAR_OLD=1: all
+		// that take it, one after the other
+		static const Bool scalarOld = getenv("GGC_RA3_SCALAR_OLD") && getenv("GGC_RA3_SCALAR_OLD")[0] == '1';
 		for (const DamageScalar &d : m_scalars)
 			if (d.filter.matches(victim, source))
+			{
 				amount *= d.scalar;
+				if (!scalarOld)
+					break;
+			}
 		// the shooter's damage bonus (Red Alert 3: its DAMAGE_MULT attribute modifiers, Weapon::computeBonus); a
 		// projectile's: its launcher's
 		if (hit.bonus)
@@ -1776,7 +1854,167 @@ void WeaponEffect::deleteAll()
 	for (WeaponEffect *e : allEffects())
 		delete e;
 	allEffects().clear();
+	for (WeaponNuggetCheck *n : allNuggetChecks())
+		delete n;
+	allNuggetChecks().clear();
 	for (WeaponObjectFilter *f : allFilters())
 		delete f;
 	allFilters().clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+// (R11.2 (4)) WeaponNuggetCheck
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+
+void parseCheckNames(INI *ini, void *, void *store, const void *)
+{
+	std::vector<AsciiString> *names = static_cast<std::vector<AsciiString> *>(store);
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+		names->push_back(AsciiString(token));
+}
+
+void parseCheckFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
+void parseCheckScalar(INI *ini, void *, void *store, const void *)
+{
+	std::pair<Real, WeaponObjectFilter> d;
+	d.first = INI::scanPercentToReal(ini->getNextToken());
+	d.second.parse(ini);
+	static_cast<std::vector<std::pair<Real, WeaponObjectFilter> > *>(store)->push_back(d);
+}
+
+const FieldParse *nuggetCheckFieldParse()
+{
+	static const FieldParse table[] =
+	{
+		{ "Upgrade",    parseCheckNames,                         nullptr, offsetof( WeaponNuggetCheck, m_upgradeNames ) },
+		{ "Filter",     parseCheckFilter,                        nullptr, offsetof( WeaponNuggetCheck, m_filter ) },
+		{ "Amount",     INI::parseReal,                          nullptr, offsetof( WeaponNuggetCheck, m_amount ) },
+		{ "DamageType", DamageTypeFlags::parseSingleBitFromINI,  nullptr, offsetof( WeaponNuggetCheck, m_damageType ) },
+		{ "Scalar",     parseCheckScalar,                        nullptr, offsetof( WeaponNuggetCheck, m_scalars ) },
+		{ "Warhead",    INI::parseAsciiString,                   nullptr, offsetof( WeaponNuggetCheck, m_warheadName ) },
+		{ "Inside",     parseCheckFilter,                        nullptr, offsetof( WeaponNuggetCheck, m_inside ) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	return table;
+}
+
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+WeaponNuggetCheck *WeaponNuggetCheck::parse(INI *ini)
+{
+	static const char *const KINDS[] = { "ATTACK", "DAMAGE", "PROJECTILE", "CONTAINED", "ALWAYS", "NOT_ATTACK" };
+	const char *kind = ini->getNextToken();
+	WeaponNuggetCheck *n = new WeaponNuggetCheck;
+	allNuggetChecks().push_back(n);
+	Bool known = FALSE;
+	for (Int i = 0; i < (Int)ARRAY_SIZE(KINDS); ++i)
+		if (stricmp(kind, KINDS[i]) == 0)
+		{
+			n->m_kind = (Kind)i;
+			known = TRUE;
+		}
+	DEBUG_ASSERTCRASH(known, ("unknown RA3Nugget kind '%s'", kind));
+	ini->initFromINI(n, nuggetCheckFieldParse());
+	return n;
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponNuggetCheck::resolve() const
+{
+	if (m_resolved)
+		return;
+	m_resolved = TRUE;
+	if (!m_warheadName.isEmpty() && TheWeaponStore)
+		m_warhead = TheWeaponStore->findWeaponTemplate(m_warheadName);
+	for (const AsciiString &u : m_upgradeNames)
+		if (const UpgradeTemplate *t = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(u) : nullptr)
+			m_upgrades.push_back(t);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** WeaponEffect.h; the original: 0x747260, 0x78CDE0 and each kind's own check */
+//-------------------------------------------------------------------------------------------------
+Bool WeaponNuggetCheck::legalAttack(const Object *victim, const Object *source, Int depth) const
+{
+	if (m_kind == KIND_NOT_ATTACK)
+		return FALSE;
+	if (m_kind == KIND_ALWAYS)
+		return TRUE;
+	resolve();
+	// the shooter, or its player, has one of its upgrades (no shooter: not legal)
+	if (!m_upgradeNames.empty())
+	{
+		if (!source)
+			return FALSE;
+		const Player *player = source->getControllingPlayer();
+		Bool has = FALSE;
+		for (const UpgradeTemplate *u : m_upgrades)
+			has |= source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u));
+		if (!has)
+			return FALSE;
+	}
+	// no shooter: legal
+	if (!source)
+		return TRUE;
+	if (m_filter.isSet() && !m_filter.matches(victim, source))
+		return FALSE;
+	switch (m_kind)
+	{
+		case KIND_DAMAGE:
+		{
+			// what it would do there: Amount, times the first Scalar that takes it, by the victim's armour (0x75B330,
+			// ActiveBody 0x764DD0: healing one at full health is nothing)
+			Real amount = m_amount;
+			for (const auto &d : m_scalars)
+				if (d.second.matches(victim, source))
+				{
+					amount *= d.first;
+					break;
+				}
+			if (amount <= 0.0f)
+				return FALSE;
+			if (m_damageType == DAMAGE_HEALING)
+			{
+				const BodyModuleInterface *body = victim->getBodyModule();
+				if (body && body->getHealth() >= body->getMaxHealth())
+					return FALSE;
+			}
+			DamageInfoInput info;
+			info.m_damageType = m_damageType;
+			info.m_deathType = DEATH_NORMAL;
+			info.m_sourceID = source->getID();
+			info.m_amount = amount;
+			return victim->estimateDamage(info) > 0.0f;
+		}
+		case KIND_PROJECTILE:
+			// its warhead's classes, and what the warhead can target
+			if (!m_warhead)
+				return TRUE;
+			if (!WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
+				return FALSE;
+			return depth >= MAX_WARHEAD_DEPTH || !m_warhead->hasRA3Nuggets() || m_warhead->ra3NuggetsAllow(victim, source, depth + 1);
+		case KIND_CONTAINED:
+		{
+			// one of those inside it passes Inside
+			const ContainModuleInterface *contain = victim->getContain();
+			if (!contain)
+				return FALSE;
+			const ContainedItemsList *items = contain->getContainedItemsList();
+			if (!items)
+				return FALSE;
+			for (const Object *in : *items)
+				if (in && (!m_inside.isSet() || m_inside.matches(in, source)))
+					return TRUE;
+			return FALSE;
+		}
+		default:
+			return TRUE;
+	}
 }

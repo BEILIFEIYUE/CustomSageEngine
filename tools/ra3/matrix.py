@@ -24,8 +24,8 @@ engine's.
             below it ANTI_SUBMERGED, in the air ANTI_AIRBORNE_VEHICLE / _INFANTRY; and ANTI_INFANTRY / ANTI_VEHICLE
             by its KindOf. A model, from how the data uses ForbiddenAntiMask: the original's code is an IDA question);
           it damages it: a damage nugget (directly or in a ProjectileNugget's warhead) whose SpecialObjectFilter
-            takes the target (the original's seven steps, Rule NONE with Include as "one of them", as the engine has
-            them; a filter that asks for a status the target does not have fails), times the target's armor for
+            takes the target (the original's seven steps as the engine has them, R11.2 (4): Rule NONE needs all of
+            Include; a filter that asks for a status the target does not have fails), times the target's armor for
             its DamageType. A weapon that hurts only through objects it makes (WeaponOCLNugget, lasers, special
             powers) is "maybe".
         Flags of a pair: engine-attacks-undamageable (the engine lets it attack what no weapon damages: a dog
@@ -274,11 +274,17 @@ class Victim:
             cls.add('ANTI_SUBMERGED')
         else:
             cls.add('ANTI_GROUND')
+        # (R11.2 (4), IDA round 5 0x711780) a building is no INFANTRY or VEHICLE; in the air a vehicle or an aircraft
+        # is a vehicle first; on the ground INFANTRY, else VEHICLE
         if 'STRUCTURE' in self.kinds:
             cls.add('ANTI_STRUCTURE')
-        if 'INFANTRY' in self.kinds:
+        elif where == 'air' and ('VEHICLE' in self.kinds or 'AIRCRAFT' in self.kinds):
+            cls.add('ANTI_VEHICLE')
+            cls.discard('ANTI_AIRBORNE_INFANTRY')
+            cls.add('ANTI_AIRBORNE_VEHICLE')
+        elif 'INFANTRY' in self.kinds:
             cls.add('ANTI_INFANTRY')
-        if 'VEHICLE' in self.kinds or 'AIRCRAFT' in self.kinds or 'SHIP' in self.kinds:
+        elif 'VEHICLE' in self.kinds or 'AIRCRAFT' in self.kinds or 'SHIP' in self.kinds:
             cls.add('ANTI_VEHICLE')
         self.classes = cls
 
@@ -295,19 +301,22 @@ def filter_takes(data, f, victim):
         return False, 'relationship %s' % ' '.join(sorted(rel))
     things_in = [(e.text or '').strip().lower() for e in f if tag(e) == 'IncludeThing']
     things_out = [(e.text or '').strip().lower() for e in f if tag(e) == 'ExcludeThing']
-    if victim.name.lower() in things_in:
-        return True, ''
-    if victim.name.lower() in things_out:
-        return False, 'ExcludeThing'
-    exclude = set((data.value(f.get('Exclude')) or '').split())
-    if exclude & victim.kinds:
-        return False, 'Exclude %s' % ' '.join(sorted(exclude & victim.kinds))
-    rule = f.get('Rule') or 'NONE'
-    include = set((data.value(f.get('Include')) or '').split())
-    if rule == 'UNPARSED':
-        return False, 'Rule UNPARSED'
-    if rule != 'ALL' and not (include & victim.kinds):
-        return False, 'Rule %s Include %s' % (rule, ' '.join(sorted(include)) or '-')
+    # (R11.2 (4), IDA round 5: 0x4DFF50, 0x4DC740) IncludeThing passes the thing test, the statuses still count;
+    # NONE needs all of Include
+    if victim.name.lower() not in things_in:
+        if victim.name.lower() in things_out:
+            return False, 'ExcludeThing'
+        exclude = set((data.value(f.get('Exclude')) or '').split())
+        if exclude & victim.kinds:
+            return False, 'Exclude %s' % ' '.join(sorted(exclude & victim.kinds))
+        rule = f.get('Rule') or 'NONE'
+        include = set((data.value(f.get('Include')) or '').split())
+        if rule == 'UNPARSED':
+            return False, 'Rule UNPARSED'
+        if rule == 'NONE' and not (include and include <= victim.kinds):
+            return False, 'Rule NONE Include %s' % (' '.join(sorted(include)) or '-')
+        if rule == 'ANY' and not (include & victim.kinds):
+            return False, 'Rule %s Include %s' % (rule, ' '.join(sorted(include)) or '-')
     if (f.get('StatusBitFlags') or '').strip():
         return False, 'needs status %s' % f.get('StatusBitFlags').strip()
     return True, ''

@@ -214,6 +214,8 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "ClipReloadTime",						WeaponTemplate::parseClipReloadTime,		nullptr,							0 },
 	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
 	{ "Effect",										WeaponTemplate::parseEffect,						nullptr,							0 },
+	{ "RA3Nuggets",								INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3NuggetsGiven) },
+	{ "RA3Nugget",								WeaponTemplate::parseRA3Nugget,					nullptr,							0 },
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
@@ -300,6 +302,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_scatterRadius									= 0.0f;
 	m_ra3ScatterIndependently = FALSE;
 	m_ra3ProjectileSelf = FALSE;
+	m_ra3NuggetsGiven = FALSE;
 	m_ra3FiringLoopSoundStopsOnReload = FALSE;
 	m_scatterTargetScalar						= 0.0f;
 	m_shockWaveAmount								= 0.0f;
@@ -474,6 +477,15 @@ void WeaponTemplate::reset()
 {
 	WeaponTemplate* self = (WeaponTemplate*)instance;
 	self->m_effects.push_back(WeaponEffect::parse(ini));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (R11.2 (4)): "RA3Nugget = <kind>" ... "End", one for each of a Red Alert 3 weapon's nuggets */
+//-------------------------------------------------------------------------------------------------
+/*static*/ void WeaponTemplate::parseRA3Nugget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	self->m_ra3Nuggets.push_back(WeaponNuggetCheck::parse(ini));
 }
 
 //-------------------------------------------------------------------------------------------------

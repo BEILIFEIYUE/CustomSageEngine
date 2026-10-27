@@ -72,6 +72,8 @@ public:
 	/// whether the status (Red Alert 3's name) is on: set, (R11.1 (2)) the engine's of the same name, or from the
 	/// engine's state (the header)
 	static Bool isOn(const Object *obj, const char *status);
+	/// (R11.2 (4)) by Red Alert 3's index (statusIndex)
+	static Bool isOn(const Object *obj, Int index);
 	/// (R11.1 (2)) a status the original engine sets by itself, on or off (set), unless GGC_RA3_ENGINESTATUS_OLD=1
 	static void setByEngine(Object *obj, const char *status, Bool on);
 	/// (R11.1 (2)) whether the statuses the original engine sets are on (not GGC_RA3_ENGINESTATUS_OLD=1)

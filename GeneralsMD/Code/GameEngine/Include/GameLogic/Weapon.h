@@ -490,6 +490,11 @@ public:
 	/// OpenCNC (R11.2 (3)): Red Alert 3's weapons: whether every effect that says (a filter, the warhead's) refuses the
 	/// targeted object (a dog's bite at a tank: each of its nuggets excludes VEHICLE); then it cannot target it
 	Bool ra3EffectsRefuse(const Object *victim, const Object *source, Int depth = 0) const;
+	/// OpenCNC (R11.2 (4)): Red Alert 3's weapons: whether one of its nuggets is legal against the object and counts as an
+	/// attack (WeaponNuggetCheck; one without nuggets: always)
+	Bool ra3NuggetsAllow(const Object *victim, const Object *source, Int depth = 0) const;
+	/// whether the importer gave its nuggets (RA3Nuggets = Yes, then an RA3Nugget block for each)
+	Bool hasRA3Nuggets() const { return m_ra3NuggetsGiven; }
 	Bool isLeechRangeWeapon() const { return m_leechRangeWeapon; }
 	Bool isCapableOfFollowingWaypoint() const { return m_capableOfFollowingWaypoint; }
 	Bool isShowsAmmoPips() const { return m_isShowsAmmoPips; }
@@ -528,6 +533,7 @@ private:
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseEffect( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseRA3Nugget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseRA3Projectile( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseScatterRadiusVsType( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 
@@ -607,6 +613,9 @@ private:
 	Bool m_dieOnDetonate;
 
 	std::vector<const class WeaponEffect*> m_effects;	///< what it does where it hits (not owned; see WeaponEffect.h)
+	/// OpenCNC (R11.2 (4)): Red Alert 3's nuggets, for whether it can target an object (not owned; WeaponNuggetCheck)
+	std::vector<const class WeaponNuggetCheck*> m_ra3Nuggets;
+	Bool m_ra3NuggetsGiven;
 	/// OpenCNC: Red Alert 3's ScatterRadiusVsType: the scatter radius against the objects a filter takes, instead of
 	/// ScatterRadius (the first that matches; filters not owned, see WeaponEffect.h)
 	std::vector<std::pair<Real, const class WeaponObjectFilter*> > m_scatterVsType;

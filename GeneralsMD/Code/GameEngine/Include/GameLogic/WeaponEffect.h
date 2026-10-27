@@ -91,6 +91,7 @@
 #include "Common/ObjectStatusTypes.h"
 #include "GameLogic/Damage.h"
 
+#include <utility>
 #include <vector>
 
 class INI;
@@ -128,7 +129,10 @@ struct WeaponHit
 	* rejects), UNPARSED rejects, NONE needs one of the included KindOfs too (none included: rejects; the original's
 	* "the same KindOfs" would leave its 57 filters with included KindOfs, the dogs' bark's INFANTRY among them, taking
 	* nothing: kept as before until the original's code shows what they do); 6 +STATUS: one of them is enough;
-	* 7 -STATUS: any rejects; then +CONDITION / -CONDITION. GGC_RA3_FILTER_OLD=1, and the other games: as before. */
+	* 7 -STATUS: any rejects; then +CONDITION / -CONDITION. GGC_RA3_FILTER_OLD=1, and the other games: as before.
+	* (R11.2 (4), IDA round 5: 0x4DFF50, 0x4DC740, 0x4E39C0) NONE needs all the included KindOfs (the object may have
+	* more); +THING takes the thing or one equivalent to it (ThingTemplate::isEquivalentTo), and the statuses (6, 7) still
+	* count after it. GGC_RA3_FILTER2_OLD=1: as R11.2 (1) (NONE: one of them; +THING accepts outright). */
 class WeaponObjectFilter
 {
 public:
@@ -148,6 +152,8 @@ private:
 	Bool relationshipAllows(const Object *victim, const Object *source) const;
 	/// +CONDITION / -CONDITION on its drawable
 	Bool conditionsAllow(const Object *victim) const;
+	/// (R11.2 (4)) whether +THING names the victim's thing, or one it is equivalent to
+	Bool includesThing(const Object *victim) const;
 
 	Bool m_set;
 	Rule m_rule;
@@ -162,6 +168,8 @@ private:
 	std::vector<AsciiString> m_ra3StatusExclude;   ///< any rejects
 	std::vector<Int> m_conditions;                 ///< (R5.13) model conditions: all needed
 	std::vector<Int> m_conditionsExclude;          ///< any rejects
+	mutable std::vector<const class ThingTemplate *> m_includeTemplates;   ///< (R11.2 (4)) m_includeThings', once looked up
+	mutable Bool m_includeTemplatesResolved = FALSE;
 };
 
 class WeaponEffect
@@ -187,4 +195,54 @@ public:
 	static const WeaponObjectFilter *parseFilter(INI *ini);
 	/// frees every parsed effect and filter (WeaponStore teardown)
 	static void deleteAll();
+};
+
+/** (R11.2 (4)) Red Alert 3 (and Uprising): one of a weapon's nuggets, as the original checks them to choose targets (IDA
+	* round 5: 0x747260 and the nuggets' tables): a weapon can target an object when it has no nuggets, or one that is legal
+	* against it and counts as an attack. All but TintObjectsNugget and InformTargetNugget count. Legal (0x78CDE0): the
+	* shooter (or its player) has one of its RequiredUpgrades; its SpecialObjectFilter with its ForbiddenTargetObjectStatus
+	* takes it. Then by kind:
+	*   ATTACK      nothing more
+	*   DAMAGE      (DamageNugget and those made from it: LineDamage, DOT, LeechHealth, FireOnObjects, GrapplingHook...,
+	*               0x79C150) the damage it would do there is more than 0: Amount, times the first Scalar whose filter
+	*               takes it, by the object's armour for DamageType; healing a full-health one is nothing
+	*   PROJECTILE  (0x79C3D0) its warhead's AntiMask and ForbiddenAntiMask take it, and its warhead can target it
+	*   CONTAINED   (DamageContainedNugget, 0x79C070) one of those inside it passes Inside
+	*   ALWAYS      (LuaEventNugget) always legal
+	*   NOT_ATTACK  does not count
+	* The importer writes one for each nugget, in order (WeaponTemplate's RA3Nuggets, RA3Nugget):
+	*   RA3Nugget = DAMAGE
+	*     Upgrade = <upgrade> ...
+	*     Filter = <the rest of the line: WeaponObjectFilter>
+	*     Amount = 60
+	*     DamageType = CANNON
+	*     Scalar = 50% <filter>
+	*     Warhead = <weapon>
+	*     Inside = <filter>
+	*   End */
+class WeaponNuggetCheck
+{
+public:
+	enum Kind { KIND_ATTACK, KIND_DAMAGE, KIND_PROJECTILE, KIND_CONTAINED, KIND_ALWAYS, KIND_NOT_ATTACK };
+
+	/// parses "RA3Nugget = <kind>" ... "End"; kept until WeaponEffect::deleteAll()
+	static WeaponNuggetCheck *parse(INI *ini);
+	/// whether it counts as an attack and is legal against `victim` (`source`: the shooter, may be null)
+	Bool legalAttack(const Object *victim, const Object *source, Int depth) const;
+	Kind getKind() const { return m_kind; }
+
+	Kind m_kind = KIND_ATTACK;
+	std::vector<AsciiString> m_upgradeNames;
+	WeaponObjectFilter m_filter;
+	Real m_amount = 0;
+	DamageType m_damageType = DAMAGE_EXPLOSION;
+	std::vector<std::pair<Real, WeaponObjectFilter> > m_scalars;
+	AsciiString m_warheadName;
+	WeaponObjectFilter m_inside;
+
+private:
+	void resolve() const;
+	mutable Bool m_resolved = FALSE;
+	mutable const WeaponTemplate *m_warhead = nullptr;
+	mutable std::vector<const class UpgradeTemplate *> m_upgrades;
 };
