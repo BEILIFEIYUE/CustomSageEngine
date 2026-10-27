@@ -40,6 +40,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/RA3GameAPI.h"
@@ -1454,8 +1455,39 @@ void RA3ModelDraw::doDrawModule(const Matrix3D *transformMtx)
 //-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 {
-	using namespace RA3Render;
 	const RA3Render::View &view = *static_cast<const RA3Render::View *>(viewPtr);
+	const RA3Render::Pass parts = pass == RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS
+	                            : pass == RENDER_SHADOW ? RA3Render::SHADOW_CASTERS
+	                            : pass == RENDER_OUTLINE ? RA3Render::OUTLINE_MARKS : RA3Render::BLENDED_PARTS;
+	// (R10.4) the outlines' marks go over what was drawn this frame, as it was drawn
+	const Runtime *posed = static_cast<const Runtime *>(m_runtime);
+	if (pass == RENDER_OUTLINE && (!posed || posed->poseFrame != s_frame))
+		return;
+	// (the first render of a frame poses it; the later ones reuse the pose)
+	if (!posed || posed->poseFrame != s_frame)
+		poseNow();
+	Runtime &r = *static_cast<Runtime *>(m_runtime);
+	if (!r.model)
+		return;
+	RA3Render::DrawOptions options;
+	options.hiddenParts = &r.hidden;
+	const ModelState *ms = currentModelState(r);
+	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
+	lookOf(getDrawable(), options);
+	options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
+	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
+	{
+		if (r.scale != 1.0f)
+			RA3Render::draw(*r.model, r.pivots, scaledView(view, r.scale, r.scaleOrigin), r.rgb, r.flashes, parts, &options);
+		else
+			RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::poseNow()
+{
+	using namespace RA3Render;
 	if (!m_runtime)
 		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
@@ -1497,32 +1529,6 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			}
 			r.states = &r.legacy;
 		}
-	}
-	const RA3Render::Pass parts = pass == RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS
-	                            : pass == RENDER_SHADOW ? RA3Render::SHADOW_CASTERS
-	                            : pass == RENDER_OUTLINE ? RA3Render::OUTLINE_MARKS : RA3Render::BLENDED_PARTS;
-	// (R10.4) the outlines' marks go over what was drawn this frame, as it was drawn
-	if (pass == RENDER_OUTLINE && r.poseFrame != s_frame)
-		return;
-	if (r.poseFrame == s_frame)
-	{
-		if (r.model)
-		{
-			RA3Render::DrawOptions options;
-			options.hiddenParts = &r.hidden;
-			const ModelState *ms = currentModelState(r);
-			options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
-			lookOf(draw, options);
-			options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
-			if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
-			{
-				if (r.scale != 1.0f)
-					RA3Render::draw(*r.model, r.pivots, scaledView(view, r.scale, r.scaleOrigin), r.rgb, r.flashes, parts, &options);
-				else
-					RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
-			}
-		}
-		return;
 	}
 	r.poseFrame = s_frame;
 
@@ -1689,11 +1695,6 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	// GGC_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)
 	static const bool flashes = !getenv("GGC_RA3_FLASHES") || getenv("GGC_RA3_FLASHES")[0] != '0';
 	r.flashes = flashes && firing != FALSE;
-	RA3Render::DrawOptions options;
-	options.hiddenParts = &r.hidden;
-	const ModelState *ms = currentModelState(r);
-	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
-	lookOf(draw, options);
 	// (R10.18) shrunk: drawn smaller about where it stands, a fifth of the way there a frame (it shrinks and grows back)
 	{
 		const float want = drawnScaleOf(obj);
@@ -1723,14 +1724,6 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 				}
 				break;
 			}
-	options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
-	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
-	{
-		if (r.scale != 1.0f)
-			RA3Render::draw(*r.model, r.pivots, scaledView(view, r.scale, r.scaleOrigin), r.rgb, r.flashes, parts, &options);
-		else
-			RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1914,7 +1907,7 @@ void RA3ModelDraw::applyPostEffects()
 void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 {
 	const UnsignedInt frame = s_frame;
-	if (!camera || !s_first || !RA3Render::ready())
+	if (!camera || (!s_first && !RA3GhostSnapshot::anyShown()) || !RA3Render::ready())
 		return;
 	updateEnvironment();
 	RA3Render::View view;
@@ -1966,6 +1959,8 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 			}
 			d->render(&view, pass);
 		}
+	// (R11.4) what the player last saw in the fog
+	RA3GhostSnapshot::renderShown(&view, pass);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2006,7 +2001,8 @@ void RA3ModelDraw::renderOutlines(CameraClass *camera)
 	const UnsignedInt frame = s_frame;
 	// GGC_RA3_OUTLINES=0: none (to compare)
 	static const bool outlines = !getenv("GGC_RA3_OUTLINES") || getenv("GGC_RA3_OUTLINES")[0] != '0';
-	if (!outlines || !camera || !s_first || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Render::ready())
+	if (!outlines || !camera || (!s_first && !RA3GhostSnapshot::anyShown()) || !TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    !RA3Render::ready())
 		return;
 	struct Outlined
 	{
@@ -2019,7 +2015,7 @@ void RA3ModelDraw::renderOutlines(CameraClass *camera)
 		if (d->m_visibleFrame == frame && !d->m_obscured)
 			if (const unsigned mark = outlineOf(d->getDrawable()))
 				outlined.push_back({d, mark});
-	if (outlined.empty())
+	if (outlined.empty() && !RA3GhostSnapshot::anyShown())
 		return;
 	RA3Render::View view;
 	viewOf(camera, view);
@@ -2031,6 +2027,8 @@ void RA3ModelDraw::renderOutlines(CameraClass *camera)
 		o.draw->render(&view, RENDER_OUTLINE);
 		marked |= o.mark;
 	}
+	// (R11.4) a building in the fog, selected or under the mouse: what the player last saw of it
+	marked |= RA3GhostSnapshot::renderOutlines(&view, outlineOf);
 	RA3Render::endOutlines(marked);
 }
 
@@ -2213,12 +2211,14 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 void RA3ModelDraw::renderShadowCasters(const void *view)
 {
 	const UnsignedInt frame = s_frame;
-	if (!view || !s_first || !RA3Render::ready())
+	if (!view || (!s_first && !RA3GhostSnapshot::anyShown()) || !RA3Render::ready())
 		return;
 	// (the first render of a frame poses the model: the opaque pass after this reuses the pose)
 	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
 		if (d->m_visibleFrame == frame && !d->m_obscured && d->m_castsShadow)
 			d->render(view, RENDER_SHADOW);
+	// (R11.4) and what the player last saw in the fog
+	RA3GhostSnapshot::renderShown(view, RENDER_SHADOW);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2294,6 +2294,13 @@ static bool segmentHitsBox(const Matrix3D &m, const float c[3], const float e[3]
 /// (without a model: its geometry's bounding sphere); and a unit met by the ray wins over a structure in front of it:
 /// a structure's footprint is wide (Red Alert 3's geometry: a box 5 units high, its bounding sphere as wide as the
 /// building and as high), and with spheres a peacekeeper by the barracks' corner was picked as the barracks
+/// (R11.4) a drawable a pick of that type may hit where its snapshot is shown in the fog
+static Bool ghostPickable(Drawable *draw, UnsignedInt pickType)
+{
+	const Object *obj = draw ? draw->getObject() : nullptr;
+	return obj && (pickTypes(draw, obj) & pickType) != 0;
+}
+
 Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType)
 {
 	Drawable *best = nullptr, *bestUnit = nullptr;
@@ -2346,6 +2353,16 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 		{
 			bestUnitT = t;
 			bestUnit = draw;
+		}
+	}
+	// (R11.4) a building in the fog is picked where the player last saw it (its drawable is not drawn; it may have
+	// changed since)
+	{
+		Real ghostT = bestT;
+		if (Drawable *ghost = RA3GhostSnapshot::pick(start, dir, ghostT, ghostPickable, pickType))
+		{
+			best = ghost;
+			bestT = ghostT;
 		}
 	}
 	if (bestUnit)
@@ -2731,4 +2748,209 @@ void RA3ModelDraw::xfer( Xfer *xfer )
 void RA3ModelDraw::loadPostProcess()
 {
 	DrawModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+// (R11.4) RA3GhostSnapshot: what a player last saw of a drawable's Red Alert 3 models
+//-------------------------------------------------------------------------------------------------
+
+/// one draw module's model as it was drawn
+struct RA3GhostSnapshot::Piece
+{
+	const RA3Render::Model *model = nullptr;
+	std::vector<RA3Render::Xform> pivots;
+	unsigned rgb = 0;
+	std::vector<uint8_t> hidden;
+	std::vector<RA3Render::TextureSwap> textures;
+	std::vector<float> partScales;
+	const RA3Render::ShaderOverride *shaderOverride = nullptr;
+	float opacity = 1.0f;
+	float tint[3] = {1.0f, 1.0f, 1.0f};
+	float scale = 1.0f;
+	float scaleOrigin[3] = {0, 0, 0};
+	Matrix3D transform;
+	bool castsShadow = true;
+};
+
+RA3GhostSnapshot *RA3GhostSnapshot::s_shown = nullptr;
+
+namespace
+{
+std::map<ObjectID, const RA3GhostSnapshot *> &shownByObject()
+{
+	static std::map<ObjectID, const RA3GhostSnapshot *> m;
+	return m;
+}
+}
+
+RA3GhostSnapshot::RA3GhostSnapshot()
+	: m_pieces(nullptr), m_drawable(INVALID_DRAWABLE_ID), m_object(INVALID_ID), m_color(0), m_neutral(FALSE),
+	  m_shown(FALSE), m_prevShown(nullptr), m_nextShown(nullptr)
+{
+}
+
+RA3GhostSnapshot::~RA3GhostSnapshot()
+{
+	setShown(FALSE);
+	delete m_pieces;
+}
+
+RA3GhostSnapshot *RA3GhostSnapshot::capture(Drawable *draw, Int playerIndex)
+{
+	if (!draw || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Render::ready())
+		return nullptr;
+	std::unique_ptr<std::vector<Piece>> pieces(new std::vector<Piece>);
+	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+	{
+		RA3ModelDraw *md = dynamic_cast<RA3ModelDraw *>(*dm);
+		if (!md)
+			continue;
+		// posed now, where the drawable is now (one never drawn yet has not had its place)
+		if (md->m_visibleFrame == 0 && draw->getTransformMatrix())
+			md->m_transform = *draw->getTransformMatrix();
+		md->poseNow();
+		const Runtime &r = *static_cast<const Runtime *>(md->m_runtime);
+		if (!r.model)
+			continue;
+		Piece p;
+		p.model = r.model;
+		p.pivots = r.pivots;
+		p.rgb = r.rgb;
+		p.hidden = r.hidden;
+		if (const ModelState *ms = currentModelState(r))
+			p.textures = ms->textures;
+		p.partScales = r.partScales;
+		RA3Render::DrawOptions look;
+		lookOf(draw, look);
+		p.shaderOverride = look.shaderOverride;
+		p.opacity = look.opacity;
+		for (int k = 0; k < 3; ++k)
+			p.tint[k] = look.tint[k];
+		p.scale = r.scale;
+		for (int k = 0; k < 3; ++k)
+			p.scaleOrigin[k] = r.scaleOrigin[k];
+		p.transform = md->m_transform;
+		p.castsShadow = md->m_castsShadow != FALSE;
+		pieces->push_back(std::move(p));
+	}
+	if (pieces->empty())
+		return nullptr;
+	RA3GhostSnapshot *s = new RA3GhostSnapshot;
+	s->m_pieces = pieces.release();
+	s->m_drawable = draw->getID();
+	const Object *obj = draw->getObject();
+	s->m_object = obj ? obj->getID() : INVALID_ID;
+	s->m_color = obj ? ((UnsignedInt)obj->getIndicatorColor() & 0xFFFFFF) : 0xFFFFFF;
+	const Player *viewer = ThePlayerList ? ThePlayerList->getNthPlayer(playerIndex) : nullptr;
+	s->m_neutral = !obj || !viewer || viewer->getRelationship(obj->getTeam()) == NEUTRAL;
+	return s;
+}
+
+void RA3GhostSnapshot::setShown(Bool shown)
+{
+	if (shown == m_shown)
+		return;
+	m_shown = shown;
+	if (shown)
+	{
+		m_prevShown = nullptr;
+		m_nextShown = s_shown;
+		if (s_shown)
+			s_shown->m_prevShown = this;
+		s_shown = this;
+		if (m_object != INVALID_ID)
+			shownByObject()[m_object] = this;
+	}
+	else
+	{
+		if (m_prevShown)
+			m_prevShown->m_nextShown = m_nextShown;
+		else if (s_shown == this)
+			s_shown = m_nextShown;
+		if (m_nextShown)
+			m_nextShown->m_prevShown = m_prevShown;
+		m_prevShown = m_nextShown = nullptr;
+		auto it = shownByObject().find(m_object);
+		if (it != shownByObject().end() && it->second == this)
+			shownByObject().erase(it);
+	}
+}
+
+const RA3GhostSnapshot *RA3GhostSnapshot::shownFor(ObjectID object)
+{
+	auto it = shownByObject().find(object);
+	return it == shownByObject().end() ? nullptr : it->second;
+}
+
+void RA3GhostSnapshot::drawPieces(const void *viewPtr, Int pass) const
+{
+	const RA3Render::View &view = *static_cast<const RA3Render::View *>(viewPtr);
+	const RA3Render::Pass parts = pass == RA3ModelDraw::RENDER_OPAQUE ? RA3Render::OPAQUE_PARTS
+	                            : pass == RA3ModelDraw::RENDER_SHADOW ? RA3Render::SHADOW_CASTERS
+	                            : pass == RA3ModelDraw::RENDER_OUTLINE ? RA3Render::OUTLINE_MARKS : RA3Render::BLENDED_PARTS;
+	for (const Piece &p : *m_pieces)
+	{
+		if (!p.model || (pass == RA3ModelDraw::RENDER_SHADOW && !p.castsShadow))
+			continue;
+		if (!modelInView(view, *p.model, p.transform, pass == RA3ModelDraw::RENDER_SHADOW))
+			continue;
+		RA3Render::DrawOptions options;
+		options.hiddenParts = &p.hidden;
+		options.textures = p.textures.empty() ? nullptr : &p.textures;
+		options.partScales = p.partScales.empty() ? nullptr : &p.partScales;
+		options.shaderOverride = p.shaderOverride;
+		options.opacity = p.opacity;
+		for (int k = 0; k < 3; ++k)
+			options.tint[k] = p.tint[k];
+		if (p.scale != 1.0f)
+			RA3Render::draw(*p.model, p.pivots, scaledView(view, p.scale, p.scaleOrigin), p.rgb, false, parts, &options);
+		else
+			RA3Render::draw(*p.model, p.pivots, view, p.rgb, false, parts, &options);
+	}
+}
+
+void RA3GhostSnapshot::renderShown(const void *viewPtr, Int pass)
+{
+	if (!viewPtr)
+		return;
+	for (const RA3GhostSnapshot *s = s_shown; s; s = s->m_nextShown)
+		s->drawPieces(viewPtr, pass);
+}
+
+UnsignedInt RA3GhostSnapshot::renderOutlines(const void *viewPtr, UnsignedInt (*outline)(const Drawable *))
+{
+	UnsignedInt marked = 0;
+	for (const RA3GhostSnapshot *s = s_shown; s; s = s->m_nextShown)
+	{
+		const Drawable *draw = TheGameClient ? TheGameClient->findDrawableByID(s->m_drawable) : nullptr;
+		const UnsignedInt mark = draw ? outline(draw) : (UnsignedInt)RA3Render::OUTLINE_NONE;
+		if (mark == RA3Render::OUTLINE_NONE)
+			continue;
+		RA3Render::setOutlineMark(mark);
+		s->drawPieces(viewPtr, RA3ModelDraw::RENDER_OUTLINE);
+		marked |= mark;
+	}
+	return marked;
+}
+
+Drawable *RA3GhostSnapshot::pick(const Vector3 &start, const Vector3 &dir, Real &t, Bool (*pickable)(Drawable *, UnsignedInt),
+                                 UnsignedInt pickType)
+{
+	Drawable *best = nullptr;
+	for (const RA3GhostSnapshot *s = s_shown; s; s = s->m_nextShown)
+	{
+		Drawable *draw = TheGameClient ? TheGameClient->findDrawableByID(s->m_drawable) : nullptr;
+		if (!draw || !pickable(draw, pickType))
+			continue;
+		for (const Piece &p : *s->m_pieces)
+		{
+			Real hit = 2;
+			if (p.model && segmentHitsBox(p.transform, p.model->center, p.model->extent, start, dir, hit) && hit < t)
+			{
+				t = hit;
+				best = draw;
+			}
+		}
+	}
+	return best;
 }

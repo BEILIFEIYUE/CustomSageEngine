@@ -474,6 +474,8 @@
 - 场景 `lookathena.txt`（R10.18，开窗口，用户的问题 23、24）：雅典娜攻击电厂（四道收拢的淡红激光，`ConvergingLaserState`），再开护盾（`LOCOMOTOR_NORMAL_UPGRADED` 下的罩子，跟着护盾半径变大）；截图 `look_ath0`–`7`、`look_shield`。`GGC_RA3_BEAMS=1` 时日志写出激光。
 - 场景 `lookwreck.txt`（R10.18，开窗口，用户的问题 26）：打死一辆守护者坦克，残骸（`DynamicsDraw` 的 `BoneVolumes`）炸开、落地；截图 `look_wreck_before`、`look_wreck0`–`5`。加 `GGC_RA3_LOGIC_CLOCK=1`。
 - 场景 `lookoutline.txt`（R11，开窗口，用户的问题 31）：幻影坦克（开着走）、双刃直升机、冷冻直升机依次选中，截图 `look_ol_mirage`、`look_ol_twinblade`、`look_ol_cryo`（`VK8_DUMP_DIR`）：外框只圈实心的部件，不圈旋翼、肩上的闪电这些开混合或有排序级的面片。`GGC_RA3_OUTLINES=all` 照旧圈所有不透明部件（对照用）；`GGC_RA3_PARTS=<模型名的一部分>` 载入时每个部件写一行（effect、technique、排序级、投影标志、常量、是否画外框）。
+- 场景 `fogghost.txt`（R11.4，开窗口，`tests/game/fogghost.lua`，用户的问题 4、33）：迷雾里最后看到的样子。观察哨开局在迷雾里（快照是中立的），被敌方工程师占领后快照仍是中立的、能点到；狗看见过的旅馆在迷雾里被毁后仍画着；揭开地图后观察哨是敌人的、没有快照。截图 `fogghost_*`（`VK8_DUMP_DIR`）。8 项；`GGC_RA3_GHOSTS_OLD=1` 时 2 项失败。
+- 场景 `fogedge.txt`（R11.4，开窗口）：一只狗在迷雾里，镜头对着它视野的边，截图 `fogedge`；加 `GGC_RA3_SHROUD_DUMP=30` 存下迷雾贴图 `shroud.pgm`，和 `GGC_RA3_SHROUD_TEXELS=1` 对比。
 - `audit.py`（R11.1，数据体检）：原版数据要求的东西，和我们的代码读了没有、做了没有逐项对一遍。数据用 SDK 的 `SageXml`（三个阵营、Neutral、BaseObjects、Includes、Civilian、FXParticleSystems 和物体用到的 GlobalData 文件），报告里有 EA 的名字，写在 `build/ra3audit/`，不提交。
   - `audit.py fields --xml <SageXml> --src <仓库>`：每种"元素.属性"在数据里出现几次，我们的代码里有没有带引号提到它的名字（不算生成的布局表）。没提到的就是没读：`unread.tsv`（按阵营数据里的次数排），没提到的元素 `unread_elements.tsv`。代码里名字是拼出来的（`"FirstHeight" + "Min"`）也算没提到，要人工核对。
   - `audit.py statuses --xml <SageXml> --src <仓库> --names <ObjectStatus 名表> [--xsd <Schemas/xsd>]`：数据里当条件用的每个物体状态（只看名字带 `Status` 的属性），有没有东西设置它：代码里的 `RA3WeaponStatuses::set` / `setByEngine` 和它推出的状态、我们读了的数据字段、引擎自己的同名状态（只在检查回退到它的地方算数）；都没有的，是原版引擎自己设的。名表用 ra3-rl-sim 的 `sim_re/data/B_objectstatus_bits.csv`。

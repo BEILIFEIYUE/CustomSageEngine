@@ -42,6 +42,12 @@
 #include "WW3D2/textureloader.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/GameLogic.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 
 //-----------------------------------------------------------------------------
@@ -68,6 +74,12 @@
 #define DEFAULT_TERRAIN_SIZE 1024 //assumed size of largest terrain possible (in vertices)
 #define DEFAULT_VISIBLE_TERRAIN 96	//assumed size of visible terrain cells.
 
+// OpenCNC (R11.4): Red Alert 3 mode's smoothed shroud texture: a cell (40 units) drawn with this many texels each way,
+// each texel the cells about it weighed by a cubic B-spline (the fog's edge a smooth curve, not the cells' steps); the
+// changed cells are tracked in tiles of this many cells each way
+#define SMOOTH_TEXELS 4
+#define SMOOTH_TILE 8
+
 //-----------------------------------------------------------------------------
 W3DShroud::W3DShroud()
 {
@@ -76,6 +88,10 @@ W3DShroud::W3DShroud()
 	m_pDstTexture=nullptr;
 	m_shroudData=nullptr;
 	m_dstTextureWidth=m_numMaxVisibleCellsX=0;
+	m_texelsPerCell = 1;
+	m_tilesX = m_tilesY = 0;
+	m_dirtyTiles = nullptr;
+	m_allDirty = TRUE;
 	m_dstTextureHeight=m_numMaxVisibleCellsY=0;
 	m_boderShroudLevel = (W3DShroudLevel)TheGlobalData->m_shroudAlpha;	//assume border is black
 	m_clearDstTexture = TRUE;	//force clearing of destination texture;
@@ -94,6 +110,7 @@ W3DShroud::~W3DShroud()
 	ReleaseResources();
 
 	delete [] m_shroudData;
+	delete [] m_dirtyTiles;
 
 	delete [] m_finalFogData;
 	delete [] m_currentFogData;
@@ -130,6 +147,21 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
 		dstTextureWidth = m_numCellsX;
 		dstTextureHeight = m_numCellsY;
 
+		// OpenCNC (R11.4): Red Alert 3 mode draws a cell with SMOOTH_TEXELS texels each way, smoothed; GGC_RA3_SHROUD_TEXELS=<1..8>
+		// (1: a texel a cell, as before)
+		m_texelsPerCell = 1;
+		if (TheGlobalData && TheGlobalData->m_ra3Only)
+		{
+			const char *t = getenv("GGC_RA3_SHROUD_TEXELS");
+			m_texelsPerCell = t ? atoi(t) : SMOOTH_TEXELS;
+			if (m_texelsPerCell < 1)
+				m_texelsPerCell = 1;
+			if (m_texelsPerCell > 8)
+				m_texelsPerCell = 8;
+		}
+		dstTextureWidth *= m_texelsPerCell;
+		dstTextureHeight *= m_texelsPerCell;
+
 		dstTextureWidth += 2;	//enlarge by 2 pixels so we can have a border color all the way around.
 		unsigned int depth = 1;
 		dstTextureHeight += 2;	//enlarge by 2 pixels so we can have border color all the way around.
@@ -158,6 +190,14 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
 		//clear entire texture to black
 		memset(m_shroudData,0,srcWidth*srcHeight*sizeof(UnsignedShort));
 		m_dataChanged = TRUE;
+
+		// OpenCNC (R11.4)
+		m_tilesX = (srcWidth + SMOOTH_TILE - 1) / SMOOTH_TILE;
+		m_tilesY = (srcHeight + SMOOTH_TILE - 1) / SMOOTH_TILE;
+		delete [] m_dirtyTiles;
+		m_dirtyTiles = new UnsignedByte[m_tilesX * m_tilesY];
+		memset(m_dirtyTiles, 0, m_tilesX * m_tilesY);
+		m_allDirty = TRUE;
 	}
 
 #if defined(RTS_DEBUG)
@@ -192,6 +232,11 @@ void W3DShroud::reset()
 
 	delete [] m_currentFogData;
 	m_currentFogData=nullptr;
+
+	delete [] m_dirtyTiles;
+	m_dirtyTiles=nullptr;
+	m_tilesX = m_tilesY = 0;
+	m_allDirty = TRUE;
 
 	m_clearDstTexture = TRUE;	//always refill the destination texture after a reset
 }
@@ -332,6 +377,8 @@ void W3DShroud::setShroudLevel(Int x, Int y, W3DShroudLevel level, Bool textureO
 			{
 				*texel = pixel;
 				m_dataChanged = TRUE;
+				if (m_texelsPerCell > 1)
+					markDirty(x, y);
 			}
 		}
 		return;
@@ -390,6 +437,7 @@ void W3DShroud::fillShroudData(W3DShroudLevel level)
 			*ptr++=pixel;
 	}
 	m_dataChanged = TRUE;
+	m_allDirty = TRUE;
 
 #ifdef DO_FOG_INTERPOLATION
 	//Set the final shroud state.  May differe from current state because of time interpolation.
@@ -613,6 +661,17 @@ void W3DShroud::render(CameraClass *cam)
 	// OpenCNC (R7.8 (4)): the texture keeps what was copied into it; it is copied again only when the shroud has changed
 	// since (setShroudLevel, fillShroudData) or the texture is new (in a big Red Alert 3 map the copy of the whole shroud
 	// every drawn frame took 1-3 ms)
+	// (R11.4: GGC_RA3_SHROUD_DUMP, its frame come: written again, then dumped)
+	{
+		static const char *dumpAt = getenv("GGC_RA3_SHROUD_DUMP");
+		static Bool dumped = FALSE;
+		if (dumpAt && !dumped && TheGameLogic && (Int)TheGameLogic->getFrame() >= atoi(dumpAt))
+		{
+			dumped = TRUE;
+			m_dataChanged = TRUE;
+			m_allDirty = TRUE;
+		}
+	}
 	if (!m_dataChanged && !m_clearDstTexture)
 		return;
 	m_dataChanged = FALSE;
@@ -643,6 +702,16 @@ void W3DShroud::render(CameraClass *cam)
 		m_clearDstTexture=FALSE;
 
 		fillBorderShroudData(m_boderShroudLevel, pDestSurface);
+		m_allDirty = TRUE;
+	}
+
+	// OpenCNC (R11.4): Red Alert 3 mode's smoothed texture
+	if (m_texelsPerCell > 1)
+	{
+		copySmoothed(pDestSurface);
+		dumpTexture(pDestSurface);
+		REF_PTR_RELEASE (pDestSurface);
+		return;
 	}
 
 	{
@@ -664,7 +733,151 @@ void W3DShroud::render(CameraClass *cam)
 		}
 	}
 
+	dumpTexture(pDestSurface);
 	REF_PTR_RELEASE (pDestSurface);
+}
+
+//-----------------------------------------------------------------------------
+/// OpenCNC (R11.4): GGC_RA3_SHROUD_DUMP=<logic frame>: the shroud texture written then as <VK8_DUMP_DIR>\shroud.pgm (its
+/// green channel, 0..255), once: to look at the fog's edge
+void W3DShroud::dumpTexture(SurfaceClass *pDestSurface)
+{
+	static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+	static Bool done = FALSE;
+	if (!at || done || !pDestSurface || !TheGameLogic || (Int)TheGameLogic->getFrame() < atoi(at))
+		return;
+	done = TRUE;
+	const char *dir = getenv("VK8_DUMP_DIR");
+	char path[512];
+	snprintf(path, sizeof(path), "%s\\shroud.pgm", dir ? dir : ".");
+	Int pitch = 0;
+	const char *src = (const char *)pDestSurface->Lock(&pitch);
+	if (!src)
+		return;
+	if (FILE *f = fopen(path, "wb"))
+	{
+		fprintf(f, "P5\n%d %d\n255\n", m_dstTextureWidth, m_dstTextureHeight);
+		for (Int y = 0; y < m_dstTextureHeight; ++y)
+		{
+			const UnsignedShort *row = (const UnsignedShort *)(src + y * pitch);
+			for (Int x = 0; x < m_dstTextureWidth; ++x)
+				fputc((int)(((row[x] >> 5) & 0x3f) * 255 / 63), f);
+		}
+		fclose(f);
+	}
+	pDestSurface->Unlock();
+}
+
+//-----------------------------------------------------------------------------
+/// OpenCNC (R11.4): a cell changed: its tile is written again (and the texels of the next tiles it reaches: copySmoothed
+/// grows each tile by the B-spline's reach)
+void W3DShroud::markDirty(Int x, Int y)
+{
+	if (!m_dirtyTiles || x < 0 || y < 0)
+		return;
+	const Int tx = x / SMOOTH_TILE, ty = y / SMOOTH_TILE;
+	if (tx < m_tilesX && ty < m_tilesY)
+		m_dirtyTiles[tx + ty * m_tilesX] = 1;
+}
+
+//-----------------------------------------------------------------------------
+/** OpenCNC (R11.4): Red Alert 3 mode: the texels of the changed tiles (every one after a fill), m_texelsPerCell of them
+	* each way a cell, after the texture's one-texel border. A texel at cell coordinate c (its centre: (t + 0.5) / n - 0.5)
+	* is the cells about it weighed by the uniform cubic B-spline (four cells each way; at the map's edge its last cell
+	* again), each colour channel of the 5-6-5 cells on its own: the fog's edge a smooth curve, its fully clear and fully
+	* fogged insides as they were. A cell's change reaches the texels within two cells of it */
+void W3DShroud::copySmoothed(SurfaceClass *pDestSurface)
+{
+	if (!m_shroudData || !m_dirtyTiles || !pDestSurface)
+		return;
+	const Int n = m_texelsPerCell;
+	const Int reach = 2;
+	// the cells whose texels are written: each changed tile grown by the reach; all of them in one locked rectangle
+	Int x0 = m_numCellsX, y0 = m_numCellsY, x1 = 0, y1 = 0;
+	for (Int ty = 0; ty < m_tilesY; ++ty)
+		for (Int tx = 0; tx < m_tilesX; ++tx)
+			if (m_allDirty || m_dirtyTiles[tx + ty * m_tilesX])
+			{
+				x0 = min(x0, max(0, tx * SMOOTH_TILE - reach));
+				y0 = min(y0, max(0, ty * SMOOTH_TILE - reach));
+				x1 = max(x1, min(m_numCellsX, (tx + 1) * SMOOTH_TILE + reach));
+				y1 = max(y1, min(m_numCellsY, (ty + 1) * SMOOTH_TILE + reach));
+			}
+	if (x0 >= x1 || y0 >= y1)
+	{
+		m_allDirty = FALSE;
+		return;
+	}
+	// (the texture's texels for those cells, inside the texture and its border)
+	const Int u0 = 1 + x0 * n, v0 = 1 + y0 * n;
+	const Int u1 = min(m_dstTextureWidth - 1, 1 + x1 * n), v1 = min(m_dstTextureHeight - 1, 1 + y1 * n);
+	if (u0 >= u1 || v0 >= v1)
+	{
+		m_allDirty = FALSE;
+		return;
+	}
+	Int dstPitch = 0;
+	char *dst = (char *)pDestSurface->Lock(&dstPitch, Vector2i(u0, v0), Vector2i(u1, v1));
+	if (dst == nullptr)
+		return;
+
+	// the weights of the four cells of each texel phase (the same for every cell): w[phase][k], first cell base[phase]
+	Real w[8][4];
+	Int base[8];
+	for (Int p = 0; p < n; ++p)
+	{
+		const Real c = ((Real)p + 0.5f) / (Real)n - 0.5f;
+		const Real b = floorf(c);
+		const Real f = c - b;
+		base[p] = (Int)b - 1;
+		const Real f2 = f * f, f3 = f2 * f;
+		w[p][0] = (1.0f - f) * (1.0f - f) * (1.0f - f) / 6.0f;
+		w[p][1] = (3.0f * f3 - 6.0f * f2 + 4.0f) / 6.0f;
+		w[p][2] = (-3.0f * f3 + 3.0f * f2 + 3.0f * f + 1.0f) / 6.0f;
+		w[p][3] = f3 / 6.0f;
+	}
+	const Int lastX = m_numCellsX - 1, lastY = m_numCellsY - 1;
+	for (Int ty = 0; ty < m_tilesY; ++ty)
+		for (Int tx = 0; tx < m_tilesX; ++tx)
+		{
+			if (!m_allDirty && !m_dirtyTiles[tx + ty * m_tilesX])
+				continue;
+			const Int cx0 = max(x0, tx * SMOOTH_TILE - reach), cy0 = max(y0, ty * SMOOTH_TILE - reach);
+			const Int cx1 = min(x1, (tx + 1) * SMOOTH_TILE + reach), cy1 = min(y1, (ty + 1) * SMOOTH_TILE + reach);
+			for (Int v = 1 + cy0 * n; v < 1 + cy1 * n && v < v1; ++v)
+			{
+				const Int ty0 = (v - 1) / n, py = (v - 1) % n;
+				UnsignedShort *row = (UnsignedShort *)(dst + (v - v0) * dstPitch);
+				Int rows[4];
+				for (Int k = 0; k < 4; ++k)
+					rows[k] = clamp(0, ty0 + base[py] + k, lastY) * m_numCellsX;
+				for (Int u = 1 + cx0 * n; u < 1 + cx1 * n && u < u1; ++u)
+				{
+					const Int tx0 = (u - 1) / n, px = (u - 1) % n;
+					Int cols[4];
+					for (Int k = 0; k < 4; ++k)
+						cols[k] = clamp(0, tx0 + base[px] + k, lastX);
+					Real r = 0, g = 0, b = 0;
+					for (Int j = 0; j < 4; ++j)
+					{
+						const UnsignedShort *src = &m_shroudData[rows[j]];
+						for (Int i = 0; i < 4; ++i)
+						{
+							const UnsignedShort c = src[cols[i]];
+							const Real wt = w[py][j] * w[px][i];
+							r += wt * (Real)((c >> 11) & 0x1f);
+							g += wt * (Real)((c >> 5) & 0x3f);
+							b += wt * (Real)(c & 0x1f);
+						}
+					}
+					const Int ri = clamp(0, (Int)(r + 0.5f), 31), gi = clamp(0, (Int)(g + 0.5f), 63), bi = clamp(0, (Int)(b + 0.5f), 31);
+					row[u - u0] = (UnsignedShort)((ri << 11) | (gi << 5) | bi);
+				}
+			}
+			m_dirtyTiles[tx + ty * m_tilesX] = 0;
+		}
+	pDestSurface->Unlock();
+	m_allDirty = FALSE;
 }
 
 #define FOG_INTERPOLATION_RATE	(255.0f/1000.0f)	//take one second to go from black to fully lit.

@@ -1,0 +1,38 @@
+# What the player last saw in the fog (R11.4, the user's issues 4 and 33): Red Alert 3's models in the fog are drawn as
+# the player last saw them (RA3GhostSnapshot, through Zero Hour's ghost objects), not as they are now. The map's
+# observation post (in the fog, never seen: neutral) is taken by an enemy engineer: it still looks neutral, on the radar
+# too, until it is seen again. A civilian hotel the player saw (his dog by it, then killed) is destroyed in the fog: it is still drawn where it was (one never seen is not: the engine's ghost objects keep only what someone saw).
+# Then the map is revealed: the post the enemy's, the hotel gone. Data/Lua/tests/game/fogghost.lua checks the post's
+# picture (game.object(id).ghost) and the pick on it; pictures fogghost_* in VK8_DUMP_DIR. GGC_RA3_GHOSTS_OLD=1: the
+# buildings themselves drawn in the fog, as before (it fails). fogghost_edge: the edge of the sight of the player's base
+# (GGC_RA3_SHROUD_TEXELS=1: in the cells' steps, as before). Windowed: -win -xres 1280 -yres 720
+# -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find op ObservationPostTechStructure at 2898 3310
+0: spawn e1 enemy SovietEngineer near op -200 -100 facing 0
+0: spawn h1 neutral HV_Hotel02 near op 520 -720 facing 0
+0: spawn s1 me AlliedScoutInfantry near h1 0 -170 facing 0
+0: everyone stance HOLD_FIRE
+0: lua tests.game.fogghost
+1: camera at 2898 3310
+10: e1 enter op
+25: camera near start 700 250
+32: shot fogghost_edge
+40: expect h1 seen
+50: camera at 2898 3310
+60: s1 kill
+120: expect h1 unseen
+300: h1 kill
+every 120: report op e1 h1
+380: shot fogghost_post
+400: expect op owner enemy
+560: camera at 3418 2590
+590: shot fogghost_hotel
+600: expect h1 dead
+700: reveal
+705: camera at 2898 3310
+720: shot fogghost_post_after
+730: camera at 3418 2590
+740: shot fogghost_hotel_after
+760: quit

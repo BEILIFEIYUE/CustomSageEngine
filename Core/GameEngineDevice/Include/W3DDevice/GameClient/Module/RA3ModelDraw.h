@@ -58,6 +58,8 @@
 #pragma once
 
 #include "Common/DrawModule.h"
+#include "Common/GameType.h"
+#include <vector>
 #include "WWMath/matrix3d.h"
 
 class CameraClass;
@@ -153,7 +155,11 @@ public:
 	static Bool mayShow(const Drawable *draw, const CameraClass &camera);
 
 private:
+	friend class RA3GhostSnapshot;
 	void render(const void *view, RenderPass pass);
+	/// (R11.4) the pose of this frame (its states, animation, place, colour), from the first render of the frame or a
+	/// snapshot; nothing drawn
+	void poseNow();
 	/// the RA3 weapon (slot ID, WeaponSlotType) an engine slot is
 	void ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const;
 	Bool weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) const;
@@ -166,4 +172,47 @@ private:
 	void *m_runtime;                 ///< the states and what plays now (RA3ModelDraw.cpp)
 	RA3ModelDraw *m_nextDraw;        ///< all RA3 draw modules, for renderPass and pick
 	RA3ModelDraw *m_prevDraw;
+};
+
+/// (R11.4) what a player last saw of a drawable's Red Alert 3 models: each of its RA3ModelDraw modules as it was drawn
+/// then (its model, pose, colour, hidden parts, textures, look), drawn in its place while it is in the fog, and picked
+/// there, instead of the drawable itself, which may change or be gone by then (W3DGhostObject keeps it, as Zero Hour's
+/// snapshots of render objects). Client only: the logic never looks at it
+class RA3GhostSnapshot
+{
+public:
+	/// the drawable's models now, seen by that player (posed now); null when none of them has a model
+	static RA3GhostSnapshot *capture(Drawable *draw, Int playerIndex);
+	~RA3GhostSnapshot();
+	/// shown (for the local player) instead of the drawable, or not
+	void setShown(Bool shown);
+	Bool isShown() const { return m_shown; }
+	/// the object's colour then (Object::getIndicatorColor) and whether it was neutral to the player who saw it
+	UnsignedInt color() const { return m_color; }
+	Bool wasNeutral() const { return m_neutral; }
+	/// the shown snapshot of an object (for the radar), or null
+	static const RA3GhostSnapshot *shownFor(ObjectID object);
+	/// draws one kind of parts of the shown snapshots (RA3ModelDraw::RenderPass; `view` an RA3Render::View)
+	static void renderShown(const void *view, Int pass);
+	/// the drawables of the shown snapshots that are selected or under the mouse (outlineOf: their mark): their outline
+	/// marks (between RA3Render::beginOutlines and endOutlines); the marks drawn
+	static UnsignedInt renderOutlines(const void *view, UnsignedInt (*outlineOf)(const Drawable *));
+	/// the drawable of a shown snapshot hit by the ray nearer than *t (start + t dir), and that t; null: none
+	static Drawable *pick(const Vector3 &start, const Vector3 &dir, Real &t, Bool (*pickable)(Drawable *, UnsignedInt),
+	                      UnsignedInt pickType);
+	static Bool anyShown() { return s_shown != nullptr; }
+
+	struct Piece;
+
+private:
+	RA3GhostSnapshot();
+	void drawPieces(const void *view, Int pass) const;
+	std::vector<Piece> *m_pieces;
+	DrawableID m_drawable;
+	ObjectID m_object;
+	UnsignedInt m_color;
+	Bool m_neutral;
+	Bool m_shown;
+	RA3GhostSnapshot *m_prevShown, *m_nextShown;
+	static RA3GhostSnapshot *s_shown;
 };

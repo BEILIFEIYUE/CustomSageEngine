@@ -45,6 +45,7 @@
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
+#include "GameLogic/GhostObject.h"
 #include "Common/Recorder.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
@@ -365,6 +366,18 @@ int gObject(lua_State *L)
 	{
 		const ObjectShroudStatus ss = o->getShroudedStatus(me->getPlayerIndex());
 		setString(L, "shroud", ss <= OBJECTSHROUD_PARTIAL_CLEAR ? "clear" : ss == OBJECTSHROUD_SHROUDED ? "shrouded" : "fogged");
+		// (R11.4) the picture the local player last saw of it, drawn in the fog instead of it: whether it was neutral
+		// then, its colour then (0xRRGGBB)
+		const GhostObject *ghost = o->friend_getPartitionData() ? o->friend_getPartitionData()->getGhostObject() : nullptr;
+		Bool neutral = FALSE;
+		UnsignedInt color = 0;
+		if (ghost && ghost->hasClientSnapshot(me->getPlayerIndex(), &neutral, &color))
+		{
+			lua_newtable(L);
+			setBool(L, "neutral", neutral != FALSE);
+			setInteger(L, "color", (lua_Integer)(color & 0xFFFFFF));
+			lua_setfield(L, -2, "ghost");
+		}
 	}
 	const Bool building = o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
 	setBool(L, "underConstruction", building != FALSE);

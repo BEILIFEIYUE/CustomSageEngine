@@ -37,6 +37,7 @@ class Object;
 class W3DGhostObjectManager;
 class W3DRenderObjectSnapshot;
 class PartitionData;
+class RA3GhostSnapshot;
 
 class W3DGhostObject: public GhostObject
 {
@@ -48,6 +49,7 @@ public:
 	virtual void snapShot(int playerIndex) override;
 	virtual void updateParentObject(Object *object, PartitionData *mod) override;
 	virtual void freeSnapShot(int playerIndex) override;
+	virtual Bool hasClientSnapshot(int playerIndex, Bool *wasNeutral = nullptr, UnsignedInt *color = nullptr) const override;
 
 protected:
 	virtual void crc( Xfer *xfer) override;
@@ -61,6 +63,10 @@ protected:
 	void freeAllSnapShots();				///< used to free all snapshots from all players.
 
 	W3DRenderObjectSnapshot *m_parentSnapshots[MAX_PLAYER_COUNT];
+	/// (OpenCNC, R11.4) Red Alert 3's models are no render objects: what each player last saw of them
+	RA3GhostSnapshot *m_ra3Snapshots[MAX_PLAYER_COUNT];
+	/// a snapshot of either kind for the player
+	Bool hasSnapshot(int playerIndex) const { return m_parentSnapshots[playerIndex] != nullptr || m_ra3Snapshots[playerIndex] != nullptr; }
 	DrawableInfo	m_drawableInfo;
 
 	///@todo this list should really be part of the device independent base class (CBD 12-3-2002)

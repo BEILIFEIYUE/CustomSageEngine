@@ -2041,7 +2041,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		if (m_shroud && rinfo.Additional_Pass_Count() && m_shroud->getShroudTexture() &&
 		    m_shroud->getTextureWidth() > 0 && m_shroud->getTextureHeight() > 0)
 		{
-			const Real cellW = m_shroud->getCellWidth(), cellH = m_shroud->getCellHeight();
+			const Real cellW = m_shroud->getTextureCellWidth(), cellH = m_shroud->getTextureCellHeight();
 			shroudUV[0] = 1.0f / (cellW * m_shroud->getTextureWidth());
 			shroudUV[1] = 1.0f / (cellH * m_shroud->getTextureHeight());
 			shroudUV[2] = -m_shroud->getDrawOriginX() + cellW;

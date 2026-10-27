@@ -53,6 +53,7 @@
 #include "GameClient/Line2D.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/Water.h"
+#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
@@ -1836,10 +1837,13 @@ void W3DRadar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 				if( rObj->isTemporarilyHidden() )
 					continue;
 				// under the fog: only the neutral structures (the civilians' buildings) stay on it, half as bright again
-				// while the player has never seen them (the original's: 0.25 of their colour far off, 0.5 by its base)
+				// while the player has never seen them (the original's: 0.25 of their colour far off, 0.5 by its base).
+				// (R11.4, the user's issue 33) as the player last saw them: neutral then, in their colour then (one taken
+				// in the fog stays as it was until he sees it again)
 				const ObjectShroudStatus shroud = obj->getShroudedStatus( playerIndex );
-				if( shroud > OBJECTSHROUD_PARTIAL_CLEAR &&
-						(shroud != OBJECTSHROUD_FOGGED || !structures || player->getRelationship( obj->getTeam() ) != NEUTRAL) )
+				const RA3GhostSnapshot *ghost = shroud == OBJECTSHROUD_FOGGED ? RA3GhostSnapshot::shownFor( obj->getID() ) : nullptr;
+				const Bool neutral = ghost ? ghost->wasNeutral() : player->getRelationship( obj->getTeam() ) == NEUTRAL;
+				if( shroud > OBJECTSHROUD_PARTIAL_CLEAR && (shroud != OBJECTSHROUD_FOGGED || !structures || !neutral) )
 					continue;
 				const UnsignedInt id = static_cast<UnsignedInt>( obj->getID() );
 				Bool unseen = FALSE;
@@ -1867,7 +1871,7 @@ void W3DRadar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 												 (bracketed ? 4 : 0);
 				const Int x0 = REAL_TO_INT_FLOOR( x - side * 0.5f + 0.5f ), y0 = REAL_TO_INT_FLOOR( y - side * 0.5f + 0.5f );
 				TheDisplay->drawFillRect( x0 - 1, y0 - 1, side + 2, side + 2, black );
-				Color color = selected ? white : (rObj->getColor() | 0xff000000);
+				Color color = selected ? white : ((ghost ? (Color)ghost->color() : rObj->getColor()) | 0xff000000);
 				if( unseen )
 					color = 0xff000000 | ((color >> 1) & 0x007f7f7f);
 				TheDisplay->drawFillRect( x0, y0, side, side, color );
@@ -1981,7 +1985,14 @@ void W3DRadar::ra3Draw( const ICoord2D &ul, const ICoord2D &lr )
 			continue;
 		UnsignedInt color = 0xffffffff;
 		const Player *owner = obj->getControllingPlayer();
-		if( owner && player->getRelationship( obj->getTeam() ) != NEUTRAL )
+		// (R11.4, the user's issue 33) in the fog: as the player last saw it (captured in the fog: still white)
+		const RA3GhostSnapshot *ghost = shroud == CELLSHROUD_FOGGED ? RA3GhostSnapshot::shownFor( obj->getID() ) : nullptr;
+		if( ghost )
+		{
+			if( !ghost->wasNeutral() )
+				color = ghost->color() | 0xff000000;
+		}
+		else if( owner && player->getRelationship( obj->getTeam() ) != NEUTRAL )
 			color = owner->getPlayerColor() | 0xff000000;
 		if( shroud == CELLSHROUD_FOGGED )
 			color = (color & 0xff000000) | ((color >> 1) & 0x007f7f7f);

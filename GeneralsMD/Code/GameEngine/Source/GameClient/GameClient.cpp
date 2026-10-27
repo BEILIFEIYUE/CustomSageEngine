@@ -87,6 +87,7 @@
 #include "GameClient/DebugMode.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"		// For TheScriptEngine - jkmcd
 
@@ -713,10 +714,14 @@ void GameClient::update()
 					}
 					// OpenCNC (Red Alert 3, R10.10): a building the fog shows (a neutral one, or one seen before: the logic gave it
 					// a ghost object and left it fogged) is drawn itself, darkened by the fog, and can be picked (the original's
-					// tech buildings and the city in the fog from the start): Red Alert 3's models are no render objects a
-					// ghost object can copy
+					// tech buildings and the city in the fog from the start). (R11.4) Unless the client has the picture the
+					// player last saw of it (RA3GhostSnapshot, drawn and picked instead): as Zero Hour's ghost objects
 					if (TheGlobalData->m_ra3Only && ss == OBJECTSHROUD_FOGGED && object->hasGhostObject())
-						ss = OBJECTSHROUD_CLEAR;
+					{
+						const GhostObject *ghost = object->friend_getPartitionData() ? object->friend_getPartitionData()->getGhostObject() : nullptr;
+						if (!ghost || !ghost->hasClientSnapshot(localPlayerIndex))
+							ss = OBJECTSHROUD_CLEAR;
+					}
 					draw->setFullyObscuredByShroud(ss >= OBJECTSHROUD_FOGGED);
 				}
 			}

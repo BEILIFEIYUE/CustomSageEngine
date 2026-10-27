@@ -1676,8 +1676,8 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 			// Setup shroud texture info [6/6/2003]
 			float xoffset = 0;
 			float yoffset = 0;
-			Real width=shroud->getCellWidth();
-			Real height=shroud->getCellHeight();
+			Real width=shroud->getTextureCellWidth();
+			Real height=shroud->getTextureCellHeight();
 
 			xoffset = -(float)shroud->getDrawOriginX() + width;
 			yoffset = -(float)shroud->getDrawOriginY() + height;

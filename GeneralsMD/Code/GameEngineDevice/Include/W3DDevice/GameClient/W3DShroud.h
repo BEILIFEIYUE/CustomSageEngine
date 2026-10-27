@@ -97,6 +97,11 @@ public:
 	void setBorderShroudLevel(W3DShroudLevel level);	///<color that will appear in unused border terrain.
 	Real	getDrawOriginX()	{return m_drawOriginX;}	///<returns ws origin of first pixel in shroud texture.
 	Real	getDrawOriginY()	{return m_drawOriginY;}	///<returns ws origin of first pixel in shroud texture.
+	/// (OpenCNC, R11.4) the world-space size of a texel of the shroud texture, for its projection: in Red Alert 3 mode a
+	/// cell is drawn with several texels, smoothed (the fog's edge follows the circles of sight, not the cells' steps);
+	/// otherwise a cell's own. The texture's border is one texel
+	Real	getTextureCellWidth() const	{return m_cellWidth / (Real)m_texelsPerCell;}
+	Real	getTextureCellHeight() const	{return m_cellHeight / (Real)m_texelsPerCell;}
 
 protected:
 	Int m_numCellsX;						///<number of cells covering entire map
@@ -120,4 +125,12 @@ protected:
 	W3DShroudLevel *m_currentFogData;		///<copy of intermediate logical shroud while it's interpolated.
 	void interpolateFogLevels(RECT *rect);		///<fade current fog levels to actual logic side levels.
 	void fillBorderShroudData(W3DShroudLevel level, SurfaceClass* pDestSurface);	///<fill the destination texture with a known value
+	// OpenCNC (R11.4): the smoothed texture of Red Alert 3 mode
+	Int m_texelsPerCell;					///< texels a cell is drawn with, each way (1: Zero Hour's texture, a texel a cell)
+	Int m_tilesX, m_tilesY;					///< the cells in tiles of SMOOTH_TILE x SMOOTH_TILE
+	UnsignedByte *m_dirtyTiles;				///< tiles with a cell changed since the texture was written
+	Bool m_allDirty;						///< every cell
+	void markDirty(Int x, Int y);
+	void copySmoothed(SurfaceClass *pDestSurface);	///< the changed tiles' texels into the texture
+	void dumpTexture(SurfaceClass *pDestSurface);	///< GGC_RA3_SHROUD_DUMP
 };

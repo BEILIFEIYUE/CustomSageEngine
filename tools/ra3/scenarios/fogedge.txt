@@ -1,0 +1,13 @@
+# The fog's edge (R11.4): a dog alone in the fog at the map's observation post; the view on the edge of his sight. Picture
+# fogedge in VK8_DUMP_DIR: the edge a smooth curve (Red Alert 3 mode's shroud texture, four texels a cell, smoothed);
+# GGC_RA3_SHROUD_TEXELS=1: in the steps of the 40-unit cells, as before. Windowed: -win -xres 1280 -yres 720
+# -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: find op ObservationPostTechStructure at 2898 3310
+0: spawn d1 me AlliedScoutInfantry near op -300 -250 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: camera near d1 750 -250
+40: shot fogedge
+50: quit
