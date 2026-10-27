@@ -21,14 +21,24 @@
 // powers (the games' SpecialPowerDispatchSpecialPower and HordeDispatchSpecialPower).
 //
 // CC3DispatchSpecialPower: a special power (its reload, its readiness: SpecialPowerModule) that, when it is used, uses
-// each power of its list on the object itself, at the same target (a unit, a place, or none).
+// each power of its list on the object itself, at the same target (a unit, a place, or none). (1.3.17c1) Each one that
+// takes that target: what its template's TargetType takes (after the name: OBJECT, LOCATION, OBJECT_OR_LOCATION or NONE;
+// none given: any), and at a unit, the one its PowerFilter takes (its template's ObjectFilter): the Orca's sensor pod on
+// the ground or stuck on a unit, the saboteur's booby trap for a building, a tech building, a bridge, a husk.
 //
 //   Behavior = CC3DispatchSpecialPower ModuleTag_CC3Dispatch1
 //     SpecialPowerTemplate = CC3_SpecialPowerJumpJetDispatch
 //     UpdateModuleStartsAttack = No
 //     StartsReady = Yes
-//     Power = CC3_SpecialPowerJumpJetHordeTrigger    ; the squad jumps
-//     Power = CC3_SpecialPowerTriggerJumpJets        ; so do its members (below)
+//     Power = CC3_SpecialPowerJumpJetHordeTrigger LOCATION              ; the squad jumps
+//     Power = CC3_SpecialPowerTriggerJumpJets OBJECT_OR_LOCATION        ; so do its members (below)
+//   End
+//
+//   Behavior = CC3DispatchSpecialPower ModuleTag_CC3Dispatch1
+//     SpecialPowerTemplate = CC3_SpecialPower_PlaceBoobyTrapDispatch
+//     ...
+//     Power = CC3_SpecialPower_PlaceBoobyTrapAtBuilding OBJECT
+//     PowerFilter = NONE +GARRISON
 //   End
 //
 // CC3HordeDispatchSpecialPower (on an infantry squad, CC3Horde.h): when it is used, each member of the squad uses its
@@ -45,6 +55,7 @@
 #pragma once
 
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
@@ -54,10 +65,22 @@ class SpecialPowerTemplate;
 class CC3DispatchSpecialPowerModuleData : public SpecialPowerModuleData
 {
 public:
-	std::vector<const SpecialPowerTemplate *> m_powers;
+	/// (1.3.17c1) one power of its list: the targets it takes (TARGETS_*; 0: any) and, at a unit, which (its filter)
+	enum { TARGETS_OBJECT = 1, TARGETS_LOCATION = 2, TARGETS_NONE = 4 };
+	struct Power
+	{
+		const SpecialPowerTemplate *power = nullptr;
+		UnsignedInt targets = 0;
+		WeaponObjectFilter filter;
+
+		/// whether it is used at that unit (by `user`), at a place (atPlace), or with no target
+		Bool takes(const Object *target, Bool atPlace, const Object *user) const;
+	};
+	std::vector<Power> m_powers;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parsePower(INI *ini, void *instance, void *store, const void *userData);
+	static void parsePowerFilter(INI *ini, void *instance, void *store, const void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------

@@ -1,0 +1,90 @@
+# Command & Conquer 3 (multi-game 1.3.17c1): unit powers. Headless (~/tools/scencrc.sh cc3combine on the device).
+# EMP burst: a Nod Scorpion buggy (upgraded) disables the vehicles within 100, itself too, not infantry, for 10 s. Sensor
+# pods: a GDI Orca (upgraded) fires one at a place (only the pod for the ground: the dispatch by the target), which sees a
+# stealth tank there; then one at an enemy Predator (only the sticky pod), which goes where the Predator goes. Buzzers:
+# combined with a Seeker they are where it is, not to be selected, with their weapon for it, the Seeker showing the swarm;
+# a second swarm, or one told at an enemy unit, does not combine; the Seeker lets them go (beside it, their stance and
+# weapon again); combined again, the Seeker dies: they are out, alive. A swarm combined with another Seeker fires at enemy
+# infantry within 150 of it.
+0: anchor at 1200 1000
+0: reveal
+0: spawn b me NODScorpionBuggy at 1000 1000 facing 0
+0: spawn k1 enemy GDIPredator at 1060 1000 facing 180
+0: spawn k3 enemy GDIPredator at 1250 1000 facing 180
+0: spawn i1 enemy GDIRifleSoldierSquad at 1000 1070 facing 0
+0: spawn o me GDIOrca at 1200 1400 facing 0
+0: spawn st enemy NODStealthTank at 1500 1400 facing 180
+0: spawn k2 enemy GDIPredator at 1300 700 facing 180
+0: spawn bz me AlienBuzzers at 900 1700 facing 0
+0: spawn sk me AlienSeekerTank at 1000 1700 facing 0
+0: spawn bz2 me AlienBuzzers at 900 1850 facing 0
+0: spawn sk2 me AlienSeekerTank at 1000 1850 facing 0
+0: spawn ek enemy GDIPredator at 1150 2000 facing 180
+0: spawn ei enemy GDIRifleSoldierSquad at 1070 1950 facing 180
+0: b stance HOLD_FIRE
+0: k1 stance HOLD_FIRE
+0: k3 stance HOLD_FIRE
+0: i1 stance HOLD_FIRE
+0: o stance HOLD_FIRE
+0: st stance HOLD_FIRE
+0: k2 stance HOLD_FIRE
+0: bz stance HOLD_FIRE
+0: sk stance HOLD_FIRE
+0: bz2 stance HOLD_FIRE
+0: sk2 stance HOLD_FIRE
+0: ek stance HOLD_FIRE
+0: ei stance HOLD_FIRE
+every 60: report b k1 o k2 bz sk bz2 sk2
+5: member i11 i1 1
+10: b upgrade CC3_Upgrade_NODEmpBurst
+10: o upgrade CC3_Upgrade_OrcaSensorPod
+20: b ability CC3_EmpBurst
+20: o ability CC3_SpecialPowerSensorPod_Dispatch at 1450 1400
+60: expect k1 disabled EMP
+60: expect b disabled EMP
+60: expect k3 enabled
+60: expect i11 enabled
+200: expect st status DETECTED
+200: find pod CC3_GDIOrcaSensorPod at 1450 1400
+201: expect pod distance at 1450 1400 < 40
+290: o charge CC3_SpecialPowerSensorPod_Dispatch
+300: o ability CC3_SpecialPowerSensorPod_Dispatch k2
+400: expect k1 enabled
+400: bz ability CC3_SpecialPowerCombineWithUnit sk
+500: find sp CC3_GDIOrcaSensorStickyPod at 1300 700
+500: k2 move at 1600 600
+500: expect bz status COMBINED_ATTACHED
+500: expect bz status UNSELECTABLE
+500: expect sk condition COMBINED_PARENT
+500: expect bz condition COMBINED_CHILD
+500: expect bz weapon CC3_AlienBuzzerWeapon_Combined
+500: expect bz distance sk < 1
+510: sk move at 1300 1700
+700: expect bz distance sk < 1
+700: expect sk distance at 1300 1700 < 30
+700: expect k2 distance at 1600 600 < 30
+700: expect sp distance k2 < 20
+710: bz2 ability CC3_SpecialPowerCombineWithUnit sk
+720: bz2 ability CC3_SpecialPowerCombineWithUnit ek
+800: expect bz2 nostatus COMBINED_ATTACHED
+800: expect bz2 distance at 900 1850 < 20
+800: sk ability CC3_SpecialPowerUncombineWithUnit
+810: expect bz nostatus COMBINED_ATTACHED
+810: expect bz nostatus UNSELECTABLE
+810: expect sk nocondition COMBINED_PARENT
+810: expect bz weapon CC3_AlienBuzzerWeapon
+810: expect bz distance sk < 40
+810: expect bz stance HOLD_FIRE
+820: bz ability CC3_SpecialPowerCombineWithUnit sk
+950: expect bz status COMBINED_ATTACHED
+960: sk kill
+970: expect bz alive
+970: expect bz nostatus COMBINED_ATTACHED
+970: expect bz nostatus UNSELECTABLE
+980: bz2 stance AGGRESSIVE
+980: measure bz2
+980: bz2 ability CC3_SpecialPowerCombineWithUnit sk2
+1100: expect bz2 status COMBINED_ATTACHED
+1300: expect bz2 shots > 0
+1300: expect bz2 distance sk2 < 1
+1310: quit

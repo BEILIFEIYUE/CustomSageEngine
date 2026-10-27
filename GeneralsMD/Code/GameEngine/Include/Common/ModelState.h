@@ -305,6 +305,8 @@ enum ModelConditionFlagType CPP_11(: Int)
 	                                         	///< Athena's animation state for it shows its dome)
 	MODELCONDITION_FLYING,	///< OpenCNC (multi-game 1.3.10b): Command & Conquer 3's and Kane's Wrath's, for the model states only
 	                      	///< (drawConditions: an airborne target; the Shadows' gliders, the Orcas)
+	MODELCONDITION_COMBINED_PARENT,	///< OpenCNC (multi-game 1.3.17c1): Command & Conquer 3's and Kane's Wrath's: a Scrin vehicle the
+	MODELCONDITION_COMBINED_CHILD,	///< buzzers combined with, and the buzzers (CC3Combine.h)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

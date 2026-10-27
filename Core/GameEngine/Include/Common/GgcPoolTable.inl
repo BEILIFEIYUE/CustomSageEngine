@@ -371,6 +371,8 @@
 { "CC3FlyOffAfterUnloadUpdate", 16, 16 }, // Command & Conquer 3, Kane's Wrath a called transport leaving (CC3TransportPowers.h)
 { "CC3TunnelContain", 32, 16 }, // Command & Conquer 3, Kane's Wrath a subway station (CC3TunnelContain.h)
 { "CC3TemporaryOwnerSpecialPower", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Mastermind's mind control (CC3TemporaryOwnerSpecialPower.h)
+{ "CC3CombineUpdate", 64, 32 }, // Command & Conquer 3, Kane's Wrath buzzers combining with a vehicle (CC3Combine.h)
+{ "CC3UncombineSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a vehicle letting its buzzers go (CC3Combine.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },

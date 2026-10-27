@@ -1174,19 +1174,52 @@ void CC3DispatchSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "Power", CC3DispatchSpecialPowerModuleData::parsePower, nullptr, offsetof(CC3DispatchSpecialPowerModuleData, m_powers) },
+		{ "PowerFilter", CC3DispatchSpecialPowerModuleData::parsePowerFilter, nullptr, offsetof(CC3DispatchSpecialPowerModuleData, m_powers) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
 }
 
 //-------------------------------------------------------------------------------------------------
-/** "<SpecialPowerTemplate>" (one per line, in order) */
+/** "<SpecialPowerTemplate> [OBJECT | LOCATION | OBJECT_OR_LOCATION | NONE]" (one per line, in order) */
 void CC3DispatchSpecialPowerModuleData::parsePower(INI *ini, void *instance, void *store, const void *userData)
 {
-	const SpecialPowerTemplate *sp = nullptr;
-	INI::parseSpecialPowerTemplate(ini, instance, &sp, userData);
-	if (sp != nullptr)
-		static_cast<std::vector<const SpecialPowerTemplate *> *>(store)->push_back(sp);
+	Power p;
+	INI::parseSpecialPowerTemplate(ini, instance, &p.power, userData);
+	if (const char *kind = ini->getNextTokenOrNull())
+	{
+		if (stricmp(kind, "OBJECT") == 0)
+			p.targets = TARGETS_OBJECT;
+		else if (stricmp(kind, "LOCATION") == 0)
+			p.targets = TARGETS_LOCATION;
+		else if (stricmp(kind, "OBJECT_OR_LOCATION") == 0)
+			p.targets = TARGETS_OBJECT | TARGETS_LOCATION;
+		else if (stricmp(kind, "NONE") == 0)
+			p.targets = TARGETS_NONE;
+	}
+	if (p.power != nullptr)
+		static_cast<std::vector<Power> *>(store)->push_back(p);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (1.3.17c1) the filter of the power on the line before (the rest of the line: WeaponObjectFilter) */
+void CC3DispatchSpecialPowerModuleData::parsePowerFilter(INI *ini, void *, void *store, const void *)
+{
+	std::vector<Power> *powers = static_cast<std::vector<Power> *>(store);
+	WeaponObjectFilter f;
+	f.parse(ini);
+	if (!powers->empty())
+		powers->back().filter = f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool CC3DispatchSpecialPowerModuleData::Power::takes(const Object *target, Bool atPlace, const Object *user) const
+{
+	if (target != nullptr)
+		return (targets == 0 || (targets & TARGETS_OBJECT) != 0) && (!filter.isSet() || filter.matches(target, user));
+	if (atPlace)
+		return targets == 0 || (targets & TARGETS_LOCATION) != 0;
+	return targets == 0 || (targets & TARGETS_NONE) != 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1207,10 +1240,11 @@ void CC3DispatchSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
 		return;
 	SpecialPowerModule::doSpecialPower( commandOptions );
-	for (const SpecialPowerTemplate *sp : getCC3DispatchSpecialPowerModuleData()->m_powers)
-		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(sp))
-			if (spm != this)
-				spm->doSpecialPower( commandOptions );
+	for (const CC3DispatchSpecialPowerModuleData::Power &p : getCC3DispatchSpecialPowerModuleData()->m_powers)
+		if (p.takes(nullptr, FALSE, getObject()))
+			if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(p.power))
+				if (spm != this)
+					spm->doSpecialPower( commandOptions );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1219,10 +1253,11 @@ void CC3DispatchSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt c
 	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
 		return;
 	SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
-	for (const SpecialPowerTemplate *sp : getCC3DispatchSpecialPowerModuleData()->m_powers)
-		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(sp))
-			if (spm != this)
-				spm->doSpecialPowerAtObject( obj, commandOptions );
+	for (const CC3DispatchSpecialPowerModuleData::Power &p : getCC3DispatchSpecialPowerModuleData()->m_powers)
+		if (obj != nullptr && p.takes(obj, FALSE, getObject()))
+			if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(p.power))
+				if (spm != this)
+					spm->doSpecialPowerAtObject( obj, commandOptions );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1233,10 +1268,11 @@ void CC3DispatchSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real
 	// (a copy: what it is given may be another power's)
 	const Coord3D at = *loc;
 	SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );
-	for (const SpecialPowerTemplate *sp : getCC3DispatchSpecialPowerModuleData()->m_powers)
-		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(sp))
-			if (spm != this)
-				spm->doSpecialPowerAtLocation( &at, angle, commandOptions );
+	for (const CC3DispatchSpecialPowerModuleData::Power &p : getCC3DispatchSpecialPowerModuleData()->m_powers)
+		if (p.takes(nullptr, TRUE, getObject()))
+			if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(p.power))
+				if (spm != this)
+					spm->doSpecialPowerAtLocation( &at, angle, commandOptions );
 }
 
 //-------------------------------------------------------------------------------------------------

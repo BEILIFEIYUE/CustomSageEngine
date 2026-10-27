@@ -602,6 +602,7 @@ private:
 	std::string objectFilterAsset(const Asset &a);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string powerFilter(uint32_t spId);
+	std::string powerTargets(uint32_t spId);
 	std::string fxList(const Asset &fx);
 	std::string commandSet(const Asset &cs);
 	std::set<std::string> constructionSets;   ///< (R6.4) the command sets with CONSTRUCTION_YARD_CONSTRUCT commands
@@ -1738,6 +1739,17 @@ std::string Importer::powerFilter(uint32_t spId)
 		if (flagSet(forbid, e->value))
 			s += std::string(s.empty() ? "ALL" : "") + " -STATUS:" + e->name;
 	return s;
+}
+
+/// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's special power's TargetType (SpecialPowerTemplateTargetType,
+/// in the schema's order): LOCATION, OBJECT, OBJECT_OR_LOCATION, NONE; empty: not known
+std::string Importer::powerTargets(uint32_t spId)
+{
+	const Asset *sp = spId && opt.find ? opt.find("SpecialPowerTemplate", spId) : nullptr;
+	const TokenObject t = sp && sp->data ? TokenObject::root(*sp) : TokenObject();
+	static const char *const TARGETS[] = {"LOCATION", "OBJECT", "OBJECT_OR_LOCATION", "NONE"};
+	const int k = t.valid() && t.has("TargetType") ? t.getInt("TargetType", -1) : -1;
+	return k >= 0 && k < 4 ? TARGETS[k] : std::string();
 }
 
 /// (R6.3) a Red Alert 3 LogicCommandSet as the engine's CommandSet (named RA3CS_<name>): its UNIT_BUILD commands (a
@@ -3517,13 +3529,22 @@ std::string Importer::object(const Asset &go)
 					rs.interleaved = slot.getBool("AllowInterleavedFiring");
 					rs.criteria = slot.getInt("WeaponChoiceCriteria");
 					rs.turretSettings = slot.object("TurretSettings");
+					// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's buzzers combined with a vehicle: the slot's
+					// weapon for COMBINED_ATTACHED only (not those it may use otherwise too: the swarm's own, 30 short of the 150)
+					const int combined = structuredGame(currentGame()) ? enumValue(ObjectStatusNames, "COMBINED_ATTACHED") : -1;
+					bool combinedOnly = false;
+					if (combined >= 0 && flagSet(st, combined))
+						for (const TokenObject &w : slot.list("Weapon"))
+							if (flagSet(w.getFlags("ObjectStatus", ObjectStatusWords), combined) && statusAllows(w, st))
+								combinedOnly = true;
 					for (const TokenObject &w : slot.list("Weapon"))
 					{
 						const Asset *wt = ref(w, "Template", "WeaponTemplate");
 						if (!wt)
 							continue;
 						const uint32_t needs = refId(w, "Upgrade", "UpgradeTemplate");
-						if (!statusAllows(w, st) || (needs && needs != activeUpgrade))
+						if (!statusAllows(w, st) || (needs && needs != activeUpgrade) ||
+						    (combinedOnly && !flagSet(w.getFlags("ObjectStatus", ObjectStatusWords), combined)))
 						{
 							weapon(*wt);
 							if (note)
@@ -4178,6 +4199,43 @@ std::string Importer::object(const Asset &go)
 				const std::string filter = powerFilter(by);
 				if (!filter.empty())
 					behaviors += "    Filter = " + filter + "\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if ((m.isType("CombineSpecialPower") || m.isType("UncombineSpecialPower")) && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.17c1) Command & Conquer 3, Kane's Wrath: the buzzers combine with a Scrin vehicle (the order goes
+			// to a SpecialAbility of the power, its CC3CombineUpdate does it: Filter, the template's ObjectFilter, or the
+			// module's CombineWithObjectFilter), the vehicle lets them go (CC3UncombineSpecialPower)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const bool combine = m.isType("CombineSpecialPower");
+			if (!spId)
+				res.skipped.push_back(std::string("Behaviors/") + (combine ? "CombineSpecialPower" : "UncombineSpecialPower") + " (no template)");
+			else if (combine)
+			{
+				behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    UpdateModuleStartsAttack = Yes\n";
+				const std::string voice = abilityVoice(t, spId);
+				if (!voice.empty())
+					behaviors += "    InitiateSound = " + voice + "\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				behaviors += "  End\n";
+				behaviors += "  Behavior = CC3CombineUpdate ModuleTag_CC3Combine\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				const TokenObject own = m.object("CombineWithObjectFilter");
+				const std::string filter = own.valid() && own.has("Rule") && own.getInt("Rule", 3) != 0 ? objectFilter(own) : powerFilter(spId);
+				if (!filter.empty())
+					behaviors += "    Filter = " + filter + "\n";
+				behaviors += "  End\n";
+			}
+			else
+			{
+				behaviors += "  Behavior = CC3UncombineSpecialPower ModuleTag_CC3Uncombine\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				if (m.getBool("AvailableAtStart", true))
 					behaviors += "    StartsReady = Yes\n";
 				behaviors += "  End\n";
@@ -5150,8 +5208,24 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    IgnoreForbiddenParentStatus = " + ignore + "\n";
 			// Flags (default STICK_TO_PARENT TELEPORT USE_GEOMETRY): the ones it knows
 			std::string flags;
-			const std::string all = m.has("Flags") ? flagNames(m.getFlags("Flags", AttachUpdateFlagsWords), AttachUpdateFlagsNames)
-			                                       : std::string("STICK_TO_PARENT");
+			std::string all = m.has("Flags") ? flagNames(m.getFlags("Flags", AttachUpdateFlagsWords), AttachUpdateFlagsNames)
+			                                 : std::string("STICK_TO_PARENT");
+			// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's have fields for what Red Alert 3's Flags say; and one
+			// looks for its parent itself (the sticky sensor pod, the booby traps: within Range of where it is made)
+			if (structuredGame(currentGame()))
+			{
+				static const struct { const char *field, *flag; bool fallback; } FIELDS[] = {
+					{"ShouldStickToParent", "STICK_TO_PARENT", true}, {"UseGeometry", "USE_GEOMETRY", true},
+					{"DetachWhenParentHealed", "DETACH_WHEN_PARENT_HEALED", false},
+					{"DetachWhenParentOutOfSlavedRange", "DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE", false},
+					{"RequireFullyHealedToDetach", "PARENT_MUST_BE_FULL_HEALTH_TO_DETACH", false},
+					{"ScanForNewParentWhenDetached", "SCAN_FOR_NEW_PARENT_WHEN_DETACHED", false}};
+				for (const auto &f : FIELDS)
+					if (m.getBool(f.field, f.fallback))
+						all += std::string(" ") + f.flag;
+				if ((" " + all + " ").find(" FIND_BEST_PARENT ") == std::string::npos)
+					all += " FIND_BEST_PARENT";
+			}
 			for (const char *f : KNOWN_FLAGS)
 				if ((" " + all + " ").find(std::string(" ") + f + " ") != std::string::npos)
 					flags += std::string(" ") + f;
@@ -5785,14 +5859,21 @@ std::string Importer::object(const Asset &go)
 			// (multi-game 1.3.10) Command & Conquer 3, Kane's Wrath: a power that uses others: on the object itself, each
 			// of its SpecialPower list at the same target (CC3DispatchSpecialPower); on each member of the squad, its power
 			// of the same name, a place each member's own place there (CC3HordeDispatchSpecialPower: the Zone Troopers'
-			// jump jets)
+			// jump jets). (1.3.17c1) Each of the list used at the targets it takes (its TargetType; at a unit, the ones its
+			// ObjectFilter takes: the sensor pods, the booby traps)
 			const bool horde = m.isType("HordeDispatchSpecialPower");
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			std::string powers;
 			if (!horde)
 				for (const TokenObject &e : m.list("SpecialPower"))
 					if (const uint32_t p = refId(e, "SpecialPowerTemplate", "SpecialPowerTemplate"))
-						powers += "    Power = " + specialPower(p) + "\n";
+					{
+						const std::string targets = powerTargets(p);
+						powers += "    Power = " + specialPower(p) + (targets.empty() ? std::string() : " " + targets) + "\n";
+						const std::string filter = powerFilter(p);
+						if (!filter.empty())
+							powers += "    PowerFilter = " + filter + "\n";
+					}
 			if (!spId || (!horde && powers.empty()))
 				res.skipped.push_back(std::string("Behaviors/") + (horde ? "HordeDispatchSpecialPower" : "SpecialPowerDispatchSpecialPower") +
 				                      " (no template or power)");
@@ -6145,6 +6226,9 @@ std::string Importer::object(const Asset &go)
 	// (R11.1 (2)) OpenContain INSIDE_GARRISON (the Shinobi's sword not from a garrison)
 	std::vector<std::string> dynamicNames = {"SUBMERGED", "SURFACED", "WEAPON_UPGRADED_01", "WEAPON_UPGRADED_02",
 	                                         "WEAPON_UPGRADED_03", "CONTAINER_OCCUPIED", "ATTACHED", "INSIDE_GARRISON"};
+	// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's buzzers combined with a vehicle (CC3CombineUpdate)
+	if (structuredGame(currentGame()))
+		dynamicNames.push_back("COMBINED_ATTACHED");
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("ToggleStatusSpecialAbilityUpdate"))
 			for (const TokenObject &ts : m.list("ToggleState"))
