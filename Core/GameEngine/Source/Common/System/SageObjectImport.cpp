@@ -1426,6 +1426,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (projectilesCollideThemselves)
 		s += "  ProjectileCollidesWith = NONE\n";
 	s += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
+	// (R11.2 (5)) PREFER_LEAST_MOVEMENT counts a ChaseWeapon's whole distance
+	if (ra3Rules && t.getBool("ChaseWeapon"))
+		s += "  RA3ChaseWeapon = Yes\n";
 	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
 	if (t.getBool("DamageDealtAtSelfPosition"))
 		s += "  DamageDealtAtSelfPosition = Yes\n";
@@ -3359,6 +3362,7 @@ std::string Importer::object(const Asset &go)
 	{
 		bool turret = false;
 		bool interleaved = false;       // AllowInterleavedFiring: a reloading weapon gives way to a ready one
+		int criteria = 0;               // (R11.2 (5)) WeaponChoiceCriteria (PREFER_MOST_DAMAGE...)
 		uint32_t id = 0;
 		std::vector<std::pair<int, const Asset *>> weapons;     // (Ordering, template)
 		TokenObject turretSettings;
@@ -3381,6 +3385,7 @@ std::string Importer::object(const Asset &go)
 					rs.turret = strcmp(slotKind, "WeaponSlotHardpoint") != 0;
 					rs.id = slot.getU32("ID");
 					rs.interleaved = slot.getBool("AllowInterleavedFiring");
+					rs.criteria = slot.getInt("WeaponChoiceCriteria");
 					rs.turretSettings = slot.object("TurretSettings");
 					for (const TokenObject &w : slot.list("Weapon"))
 					{
@@ -6047,12 +6052,17 @@ std::string Importer::object(const Asset &go)
 			ra3Slots = slots;
 		std::string weaponSet, setIndependent;
 		int used = 0;
+		// (R11.2 (5)) Red Alert 3, Uprising: each engine slot's RA3 slot and that slot's WeaponChoiceCriteria (a later slot's
+		// alternatives too, while there are engine slots: the Riptide's torpedo for bridges); GGC_RA3_CHOICE_OLD=1: as before
+		static const bool choiceOld = getenv("GGC_RA3_CHOICE_OLD") && getenv("GGC_RA3_CHOICE_OLD")[0] == '1';
+		const bool slotChoice = !choiceOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		std::string slotGroups, slotCriteria;
 		for (size_t k = 0; k < slots.size(); ++k)
 		{
 			const RA3Slot &rs = slots[k];
 			for (size_t i = 0; i < rs.weapons.size(); ++i)
 			{
-				if ((k > 0 && i > 0) || used >= 3)
+				if ((!slotChoice && k > 0 && i > 0) || used >= 3)
 				{
 					res.skipped.push_back(std::string("Weapon ") + rs.weapons[i].second->instanceName() +
 					                      (used >= 3 ? " (no engine weapon slot left)" : " (a later slot's alternative)"));
@@ -6061,6 +6071,13 @@ std::string Importer::object(const Asset &go)
 				weaponSet += std::string("    Weapon = ") + SLOTS[used] + " " + weapon(*rs.weapons[i].second) + "\n";
 				if (k > 0)
 					setIndependent += std::string(setIndependent.empty() ? "" : " ") + SLOTS[used];
+				if (slotChoice)
+				{
+					static const char *const CRITERIA[] = { "PREFER_MOST_DAMAGE", "PREFER_LONGEST_RANGE", "PREFER_GRAB_OVER_DAMAGE",
+					                                        "PREFER_LEAST_MOVEMENT", "SELECT_AT_RANDOM", "USE_WEAPONSET_DEFAULT_CRITERIA" };
+					slotGroups += " " + std::to_string(k);
+					slotCriteria += std::string(" ") + CRITERIA[rs.criteria >= 0 && rs.criteria < 6 ? rs.criteria : 0];
+				}
 				if (first)
 				{
 					slotMap += " " + std::to_string(rs.id) + " " + std::to_string(rs.weapons[i].first);
@@ -6089,6 +6106,8 @@ std::string Importer::object(const Asset &go)
 		weaponSets += "  WeaponSet\n    Conditions = " + (conditions.empty() ? std::string("None") : conditions) + "\n" + weaponSet;
 		if (!setIndependent.empty())
 			weaponSets += "    IndependentSlots = " + setIndependent + "\n";
+		if (!slotGroups.empty())
+			weaponSets += "    RA3SlotGroups =" + slotGroups + "\n    RA3SlotCriteria =" + slotCriteria + "\n";
 		if (!slots.empty() && !slots[0].interleaved)
 			weaponSets += "    NoInterleavedFiring = Yes\n";
 		weaponSets += "  End\n";

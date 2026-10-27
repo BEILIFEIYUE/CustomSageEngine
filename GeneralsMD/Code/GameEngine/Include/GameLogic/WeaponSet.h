@@ -145,8 +145,15 @@ private:
 	Bool										m_isWeaponLockSharedAcrossSets; ///< A weapon set so similar that it is safe to hold locks across
 	UnsignedInt							m_independentSlots;	///< OpenCNC: slots (bits) that fire besides the current weapon (Red Alert 3's weapon slots)
 	Bool										m_noInterleavedFiring;	///< OpenCNC: a weapon that is reloading is not swapped for another one that is ready (Red Alert 3)
+	/// OpenCNC (R11.2 (5)): Red Alert 3's weapon slots: the slot (group, 0 the first) each engine slot's weapon is in, and that
+	/// slot's WeaponChoiceCriteria (RA3SlotGroups, RA3SlotCriteria; WeaponSet::ra3ChooseInGroup)
+	Int											m_ra3Group[WEAPONSLOT_COUNT];
+	Int											m_ra3Criteria[WEAPONSLOT_COUNT];
+	Bool										m_ra3Grouped;
 
 	static void parseWeapon(INI* ini, void *instance, void *store, const void* userData);
+	static void parseRA3SlotGroups(INI* ini, void *instance, void *store, const void* userData);
+	static void parseRA3SlotCriteria(INI* ini, void *instance, void *store, const void* userData);
 	static void parseAutoChoose(INI* ini, void *instance, void *store, const void* userData);
 	static void parsePreferredAgainst(INI* ini, void *instance, void *store, const void* userData);
 
@@ -166,6 +173,10 @@ public:
 	Bool isWeaponLockSharedAcrossSets() const {return m_isWeaponLockSharedAcrossSets; }
 	UnsignedInt getIndependentSlots() const { return m_independentSlots; }
 	Bool isNoInterleavedFiring() const { return m_noInterleavedFiring; }
+	/// (R11.2 (5)) Red Alert 3's slots: whether the set has them; an engine slot's group (-1: no weapon) and criteria
+	Bool hasRA3Groups() const { return m_ra3Grouped; }
+	Int getRA3Group(WeaponSlotType n) const { return m_ra3Group[n]; }
+	Int getRA3Criteria(WeaponSlotType n) const { return m_ra3Criteria[n]; }
 
 	Bool hasAnyWeapons() const;
 	inline const WeaponTemplate* getNth(WeaponSlotType n) const { return m_template[n]; }
@@ -187,6 +198,19 @@ enum WeaponChoiceCriteria CPP_11(: Int)
 {
 	PREFER_MOST_DAMAGE,		///< choose the weapon that will do the most damage
 	PREFER_LONGEST_RANGE	///< choose the weapon with the longest range (that will do nonzero damage)
+};
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (R11.2 (5)): Red Alert 3's WeaponChoiceCriteria, in its order
+enum RA3WeaponChoiceCriteria CPP_11(: Int)
+{
+	RA3_PREFER_MOST_DAMAGE,
+	RA3_PREFER_LONGEST_RANGE,
+	RA3_PREFER_GRAB_OVER_DAMAGE,
+	RA3_PREFER_LEAST_MOVEMENT,
+	RA3_SELECT_AT_RANDOM,
+	RA3_USE_WEAPONSET_DEFAULT_CRITERIA,
+	RA3_WEAPON_CHOICE_COUNT
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -261,6 +285,12 @@ public:
 	/// filters not looked at when choosing a target)
 	static Bool ra3AntiOld();
 	static Bool ra3ReachOld();
+	/// (R11.2 (5)) GGC_RA3_CHOICE_OLD=1: Red Alert 3's weapon sets choose as Zero Hour's (chooseBestWeaponForTarget)
+	static Bool ra3ChoiceOld();
+	/// (R11.2 (5)) Red Alert 3: the weapon one of its slots (a group of engine slots) chooses against the victim, by the
+	/// slot's WeaponChoiceCriteria (the original's 0x79B8D0); -1 when the group has no weapon. `found`: one that can
+	/// target it (else the group's first, the original's 0x712FE0)
+	Int ra3ChooseInGroup(Int group, const Object *obj, const Object *victim, CommandSourceType cmdSource, Bool &found) const;
 	/// (R11.2) what a weapon must be able to target to target the victim (ra3: with Red Alert 3's classes)
 	static Int victimAntiMask(const Object *victim, Bool ra3);
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;

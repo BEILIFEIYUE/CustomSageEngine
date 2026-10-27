@@ -43,6 +43,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/RA3Game.h"
+#include "Common/RandomValue.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "GameLogic/AI.h"
@@ -120,9 +121,12 @@ void WeaponTemplateSet::clear()
 	m_isWeaponLockSharedAcrossSets = FALSE;
 	m_independentSlots = 0;
 	m_noInterleavedFiring = FALSE;
+	m_ra3Grouped = FALSE;
 	m_types.clear();
 	for (int i = 0; i < WEAPONSLOT_COUNT; ++i)
 	{
+		m_ra3Group[i] = -1;
+		m_ra3Criteria[i] = RA3_PREFER_MOST_DAMAGE;
 		m_template[i] = nullptr;
 		m_autoChooseMask[i] = 0xffffffff;					// by default, allow autochoosing from any CommandSource
 		CLEAR_KINDOFMASK(m_preferredAgainst[i]);	// by default, weapon isn't preferred against anything in particular
@@ -146,6 +150,36 @@ void WeaponTemplateSet::parseWeapon(INI* ini, void *instance, void * /*store*/, 
 	WeaponTemplateSet* self = (WeaponTemplateSet*)instance;
 	WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheWeaponSlotTypeNames);
 	INI::parseWeaponTemplate(ini, instance, &self->m_template[wslot], nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (R11.2 (5)): "RA3SlotGroups = <group> ...", one for each engine slot (PRIMARY first; -1 none) */
+//-------------------------------------------------------------------------------------------------
+void WeaponTemplateSet::parseRA3SlotGroups(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	WeaponTemplateSet* self = (WeaponTemplateSet*)instance;
+	self->m_ra3Grouped = TRUE;
+	Int n = 0;
+	for (const char *token = ini->getNextTokenOrNull(); token && n < WEAPONSLOT_COUNT; token = ini->getNextTokenOrNull())
+		self->m_ra3Group[n++] = INI::scanInt(token);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (R11.2 (5)): "RA3SlotCriteria = <WeaponChoiceCriteria> ...", one for each engine slot */
+//-------------------------------------------------------------------------------------------------
+void WeaponTemplateSet::parseRA3SlotCriteria(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	static const char *const NAMES[RA3_WEAPON_CHOICE_COUNT] =
+	{
+		"PREFER_MOST_DAMAGE", "PREFER_LONGEST_RANGE", "PREFER_GRAB_OVER_DAMAGE", "PREFER_LEAST_MOVEMENT",
+		"SELECT_AT_RANDOM", "USE_WEAPONSET_DEFAULT_CRITERIA"
+	};
+	WeaponTemplateSet* self = (WeaponTemplateSet*)instance;
+	Int n = 0;
+	for (const char *token = ini->getNextTokenOrNull(); token && n < WEAPONSLOT_COUNT; token = ini->getNextTokenOrNull(), ++n)
+		for (Int c = 0; c < RA3_WEAPON_CHOICE_COUNT; ++c)
+			if (stricmp(token, NAMES[c]) == 0)
+				self->m_ra3Criteria[n] = c;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -179,6 +213,9 @@ void WeaponTemplateSet::parseWeaponTemplateSet( INI* ini, const ThingTemplate* t
 		{ "IndependentSlots", INI::parseBitString32, TheWeaponSlotTypeNames, offsetof( WeaponTemplateSet, m_independentSlots ) },
 		// OpenCNC: Red Alert 3's slot keeps its weapon while it reloads (unless AllowInterleavedFiring)
 		{ "NoInterleavedFiring", INI::parseBool, nullptr, offsetof( WeaponTemplateSet, m_noInterleavedFiring ) },
+		// OpenCNC (R11.2 (5)): Red Alert 3's slots: each engine slot's slot and its WeaponChoiceCriteria
+		{ "RA3SlotGroups", WeaponTemplateSet::parseRA3SlotGroups, nullptr, 0 },
+		{ "RA3SlotCriteria", WeaponTemplateSet::parseRA3SlotCriteria, nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -573,6 +610,105 @@ Bool WeaponSet::ra3AntiOld()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool WeaponSet::ra3ChoiceOld()
+{
+	static const Bool old = getenv("GGC_RA3_CHOICE_OLD") && getenv("GGC_RA3_CHOICE_OLD")[0] == '1';
+	return old;
+}
+
+static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim);
+
+//-------------------------------------------------------------------------------------------------
+/** (R11.2 (5)) Red Alert 3: what one of its weapon slots chooses (IDA round 5: 0x79B8D0, 0x712FE0, 0x6DED20, 0x6F8B60).
+	The candidates are the slot's weapons, in their Ordering, that can target the victim (its classes, its nuggets:
+	weaponTakes). Those at least their minimum range (MinimumAttackRange - 5) away that are ready (for a slot without
+	AllowInterleavedFiring: not out of ammo) come first; the others only when there is none of those. Among them, by
+	the slot's WeaponChoiceCriteria: MOST_DAMAGE and GRAB_OVER_DAMAGE (which compare whether they can target it, not
+	their damage: the last one), LONGEST_RANGE (the longest attack range; a tie: the first), LEAST_MOVEMENT (the least
+	way to go to be in range: too far, too near, a ChaseWeapon the whole distance; a tie: the last), SELECT_AT_RANDOM (a
+	random score; a tie: the first), USE_WEAPONSET_DEFAULT_CRITERIA (none of these: the first). None: the slot's first. */
+//-------------------------------------------------------------------------------------------------
+Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *victim, CommandSourceType cmdSource, Bool &found) const
+{
+	found = FALSE;
+	Int first = -1;
+	if (!m_curWeaponTemplateSet || !obj || !victim)
+		return -1;
+	Int best[2] = { -1, -1 };     // [0]: ready and not too near, [1]: the others
+	Real score[2] = { 0.0f, 0.0f };
+	const Coord3D *a = obj->getPosition(), *b = victim->getPosition();
+	const Real dx = a->x - b->x, dy = a->y - b->y, dz = a->z - b->z;
+	const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+	Int criteria = RA3_PREFER_MOST_DAMAGE;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	{
+		if (m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)i) != group)
+			continue;
+		const Weapon *weapon = m_weapons[i];
+		if (!weapon)
+			continue;
+		if (first < 0)
+			first = i;
+		criteria = m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i);
+		// weapon not allowed to be specified via this command source (the engine's)
+		const CommandSourceMask okSrcs = m_curWeaponTemplateSet->getNthCommandSourceMask((WeaponSlotType)i);
+		if ((okSrcs & (1 << cmdSource)) == 0 && !(okSrcs & CMD_DEFAULT_SWITCH_WEAPON))
+			continue;
+		if (weapon->getStatus() == OUT_OF_AMMO && !weapon->getAutoReloadsClip())
+			continue;
+		if (!weaponTakes(weapon, obj, victim))
+			continue;
+		const Bool ready = m_curWeaponTemplateSet->isNoInterleavedFiring() ? weapon->getStatus() != OUT_OF_AMMO
+		                                                                    : weapon->getStatus() == READY_TO_FIRE;
+		const Int bucket = dist >= weapon->getTemplate()->getRA3MinimumAttackRange() && ready ? 0 : 1;
+		const Real maxRange = weapon->getAttackRange(obj);
+		Real v = 0.0f;
+		Bool take = FALSE;
+		switch (criteria)
+		{
+			case RA3_PREFER_MOST_DAMAGE:
+			case RA3_PREFER_GRAB_OVER_DAMAGE:
+				v = 1.0f;
+				take = best[bucket] < 0 || v >= score[bucket];
+				break;
+			case RA3_PREFER_LONGEST_RANGE:
+				v = maxRange;
+				take = best[bucket] < 0 ? v > 0.0f : v > score[bucket];
+				break;
+			case RA3_PREFER_LEAST_MOVEMENT:
+			{
+				const Real minRange = weapon->getTemplate()->getRA3MinimumAttackRange();
+				if (weapon->getTemplate()->isRA3ChaseWeapon())
+					v = dist;
+				else if (minRange > dist)
+					v = minRange - dist;
+				else if (dist > maxRange)
+					v = dist - maxRange;
+				take = best[bucket] < 0 || v <= score[bucket];
+				break;
+			}
+			case RA3_SELECT_AT_RANDOM:
+				v = GameLogicRandomValueReal(0.0f, 1.0f);
+				take = best[bucket] < 0 ? v > 0.0f : v > score[bucket];
+				break;
+			default:
+				break;
+		}
+		if (take)
+		{
+			best[bucket] = i;
+			score[bucket] = v;
+		}
+	}
+	if (best[0] >= 0 || best[1] >= 0)
+	{
+		found = TRUE;
+		return best[0] >= 0 ? best[0] : best[1];
+	}
+	return first;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3ReachOld()
 {
 	static const Bool old = getenv("GGC_RA3_REACH_OLD") && getenv("GGC_RA3_REACH_OLD")[0] == '1';
@@ -616,6 +752,28 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 	if (!independent || !source || !victim || victim->isEffectivelyDead())
 		return;
 	auto group = [independent](Int slot) { return (independent >> slot & 1) ? slot + 1 : 0; };
+	// (R11.2 (5)) Red Alert 3's slots: each fires the weapon it chooses (ra3ChooseInGroup)
+	if (m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld())
+	{
+		const Int current = m_curWeaponTemplateSet->getRA3Group(m_curWeapon);
+		for (Int g = 0; g < WEAPONSLOT_COUNT; ++g)
+		{
+			if (g == current)
+				continue;
+			Bool chosen = FALSE;
+			const Int slot = ra3ChooseInGroup(g, source, victim, CMD_FROM_AI, chosen);
+			if (!chosen || slot == m_curWeapon)
+				continue;
+			Weapon *weapon = m_weapons[slot];
+			if (!weapon || weapon->getStatus() != READY_TO_FIRE)
+				continue;
+			if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
+				continue;
+			weapon->fireWeapon(source, victim);
+			source->notifyFiringTrackerShotFired(weapon, victim->getID());
+		}
+		return;
+	}
 	const Int currentGroup = group(m_curWeapon);
 	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
 	{
@@ -1042,6 +1200,28 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 		// and make only Primary attack the ground.
 		m_curWeapon = PRIMARY_WEAPON;
 		return TRUE;
+	}
+
+	// OpenCNC (R11.2 (5)): Red Alert 3: the first of its slots (in their order) that has a weapon for the victim gives the
+	// current weapon, by its WeaponChoiceCriteria (ra3ChooseInGroup); none: the first slot's first. GGC_RA3_CHOICE_OLD=1
+	// (the importer then writes no RA3SlotGroups): as Zero Hour
+	if (m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld())
+	{
+		Int fallback = -1;
+		for (Int g = 0; g < WEAPONSLOT_COUNT; ++g)
+		{
+			Bool chosen = FALSE;
+			const Int slot = ra3ChooseInGroup(g, obj, victim, cmdSource, chosen);
+			if (chosen)
+			{
+				m_curWeapon = (WeaponSlotType)slot;
+				return TRUE;
+			}
+			if (fallback < 0)
+				fallback = slot;
+		}
+		m_curWeapon = fallback >= 0 ? (WeaponSlotType)fallback : PRIMARY_WEAPON;
+		return FALSE;
 	}
 
 	Bool found = FALSE;				// A Ready weapon has been found

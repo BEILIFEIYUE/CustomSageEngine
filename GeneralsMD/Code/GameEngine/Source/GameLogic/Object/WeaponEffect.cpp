@@ -307,9 +307,28 @@ WeaponEffect::Say WeaponEffect::byFilter(const WeaponObjectFilter &filter, const
 Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source, Int depth) const
 {
 	static const Bool legalOld = getenv("GGC_RA3_LEGAL_OLD") && getenv("GGC_RA3_LEGAL_OLD")[0] == '1';
+	// (R11.2 (5)) and before the nuggets, whom the weapon affects (its RadiusDamageAffects, the original's 0x713950): not
+	// itself without SELF; an enemy only with ENEMIES; one like the shooter among its allies not with NOT_SIMILAR; one in
+	// the air not with NOT_AIRBORNE (the Spectrum tower's link at an enemy). GGC_RA3_AFFECTS_OLD=1: not looked at
+	static const Bool affectsOld = getenv("GGC_RA3_AFFECTS_OLD") && getenv("GGC_RA3_AFFECTS_OLD")[0] == '1';
 	if (m_ra3NuggetsGiven && !legalOld && victim && depth <= 8 && !WeaponSet::ra3ReachOld() &&
 	    TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
+	{
+		if (!affectsOld && depth == 0 && source)
+		{
+			const Int affects = getAffectsMask();
+			if (source == victim && !(affects & WEAPON_AFFECTS_SELF))
+				return TRUE;
+			const Relationship r = source->getRelationship(victim);
+			if (r == ENEMIES && !(affects & WEAPON_AFFECTS_ENEMIES))
+				return TRUE;
+			if (r == ALLIES && (affects & WEAPON_DOESNT_AFFECT_SIMILAR) && source->getTemplate()->isEquivalentTo(victim->getTemplate()))
+				return TRUE;
+			if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isAirborneTarget())
+				return TRUE;
+		}
 		return !ra3NuggetsAllow(victim, source, depth);
+	}
 	if (!victim || m_effects.empty() || depth > 8 || WeaponSet::ra3ReachOld())
 		return FALSE;
 	if (!TheGlobalData->m_ra3Only || Sage::prefixedObjects())
