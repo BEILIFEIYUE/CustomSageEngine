@@ -11,7 +11,8 @@
 -- A power ready: its button is enabled; a click uses it, or, when it is aimed (its button template is a targeted
 -- one), the next click on the ground does (hud/aim.lua: the right button or Esc, not now).
 --
--- powers.attach(stage, skin); powers.update(ms); powers.detach().
+-- powers.attach(stage, skin); powers.update(ms); powers.detach(); (R11.3) powers.hotKey(slot, down, repeated) -> whether
+-- it took Red Alert 3's key (PlayerPowerButtonSlot1 .. 10: the bar's powers in order).
 -- For scripts (and tests): powers.list() -> { { name, ready, button }, ... } the bar's powers in order;
 -- powers.button(name) -> the button object of a power; powers.aiming() -> the power being aimed (its name) or nil.
 
@@ -203,6 +204,22 @@ function powers.update(ms)
       powers.cancel()
     end
   end
+end
+
+-- (R11.3) Red Alert 3's keys: PlayerPowerButtonSlot<n> (ALT with Q .. P) uses the bar's n-th power, as its button
+function powers.hotKey(slot, down, repeated)
+  local n = slot and tonumber(slot:match("^PlayerPowerButtonSlot(%d+)$"))
+  if not s or not n then
+    return false
+  end
+  if down and not repeated then
+    local p = game.player()
+    local slotN = s.slots[n]
+    if slotN and slotN.power and p and not p.observer then
+      powers.use(slotN.power)
+    end
+  end
+  return true
 end
 
 function powers.list()

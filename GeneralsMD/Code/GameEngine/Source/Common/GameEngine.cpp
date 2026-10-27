@@ -36,6 +36,7 @@
 #include "Common/Radar.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/RA3Game.h"
+#include "GameClient/RA3HotKeys.h"
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
 #include "GameLogic/RA3AIData.h"
@@ -705,6 +706,7 @@ void GameEngine::init()
 #endif
 
 		TheMetaMap->generateMetaMap();
+		RA3HotKeys::load();	// OpenCNC (R11.3): Red Alert 3 mode: its DefaultHotKeys
 		TheMetaMap->verifyMetaMap();
 
 

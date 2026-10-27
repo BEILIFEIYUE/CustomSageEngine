@@ -72,6 +72,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3HotKeys.h"
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GlobalLanguage.h"
@@ -3909,8 +3910,11 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 	//
 	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member, while its squad is selected or under the mouse
 	const Drawable *self = TheGlobalData->m_ra3Only ? CC3HordeMemberUpdate::standIn(this) : this;
+	// OpenCNC (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
+	// not the trees and the props: GameClient/RA3HotKeys.h)
+	const Bool all = TheGlobalData->m_ra3Only && RA3HotKeys::allHealthBars() && self->isSelectable();
 	if( TheGlobalData->m_showObjectHealth &&
-			(self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID()))) )
+			(all || self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID()))) )
 	{
 		Object *obj = getObject();
 

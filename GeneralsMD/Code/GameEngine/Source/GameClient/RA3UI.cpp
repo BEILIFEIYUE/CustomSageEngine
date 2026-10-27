@@ -31,6 +31,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/GameText.h"
 #include "GameClient/KeyDefs.h"
+#include "GameClient/RA3HotKeys.h"
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/MetaEvent.h"
 #include "GameClient/Mouse.h"
@@ -980,6 +981,45 @@ int aInject(lua_State *L)
 	return 1;
 }
 
+/// (R11.3) apt.injectKey(name, down [, ctrl, alt, shift]): a raw key message on the game's message stream, as the
+/// keyboard gives it ("A", "F1", "LCTRL"...: the names ui.input.key has), taken next frame by the interface first (its
+/// slot found as for the keyboard's), then the engine's key map (Red Alert 3's DefaultHotKeys: RA3HotKeys) and the
+/// game. The test of the keys uses it. True if it was put there.
+int aInjectKey(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	const Bool down = lua_toboolean(L, 2) != 0;
+	Int key = -1;
+	static const struct { const char *name; Int key; } MODIFIERS[] = {
+		{"LCTRL", KEY_LCTRL}, {"RCTRL", KEY_RCTRL}, {"LALT", KEY_LALT}, {"RALT", KEY_RALT}, {"LSHIFT", KEY_LSHIFT},
+		{"RSHIFT", KEY_RSHIFT},
+	};
+	for (const auto &m : MODIFIERS)
+		if (strcmp(m.name, name) == 0)
+			key = m.key;
+	const std::string full = std::string("KEY_") + name;
+	for (const LookupListRec *k = KeyNames; key < 0 && k->name; ++k)
+		if (strcmp(k->name, full.c_str()) == 0)
+			key = k->value;
+	if (key < 0 || !TheMessageStream)
+	{
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	Int state = down ? KEY_STATE_DOWN : KEY_STATE_UP;
+	if (lua_toboolean(L, 3))
+		state |= KEY_STATE_LCONTROL;
+	if (lua_toboolean(L, 4))
+		state |= KEY_STATE_LALT;
+	if (lua_toboolean(L, 5))
+		state |= KEY_STATE_LSHIFT;
+	GameMessage *msg = TheMessageStream->appendMessage(down ? GameMessage::MSG_RAW_KEY_DOWN : GameMessage::MSG_RAW_KEY_UP);
+	msg->appendIntegerArgument(key);
+	msg->appendIntegerArgument(state);
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 /// (R10.1) apt.win32(event, x, y): a mouse message as Windows sends it, posted to the game's window: the window's own
 /// handling, the mouse's own timing and its translation into the game's messages (apt.inject skips all that: its press
 /// and release come at the same millisecond). Events: "move", "leftDown", "leftUp", "rightDown", "rightUp",
@@ -1091,6 +1131,7 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"call", aCall},
 	{"quit", aQuit},
 	{"inject", aInject},
+	{"injectKey", aInjectKey},
 	{"win32", aWin32},
 	{"cursor", aCursor},
 	{nullptr, nullptr},
@@ -1449,13 +1490,21 @@ Bool RA3UI::key(Int key, Int state)
 	// (R7.8) shift held, caps lock on: what a text field types
 	lua_pushboolean(L, (state & KEY_STATE_SHIFT) != 0);
 	lua_pushboolean(L, (state & KEY_STATE_CAPSLOCK) != 0);
-	// (R11.3) control, alt held
+	// (R11.3) control, alt held; the key's slot (Red Alert 3's DefaultHotKeys: "AttackMove", ...; nil: none)
 	lua_pushboolean(L, (state & KEY_STATE_CONTROL) != 0);
 	lua_pushboolean(L, (state & KEY_STATE_ALT) != 0);
-	if (!callUi("input.key", 7, 1))
+	const char *slot = RA3HotKeys::slotFor(key, state);
+	if (slot)
+		lua_pushstring(L, slot);
+	else
+		lua_pushnil(L);
+	if (!callUi("input.key", 8, 1))
 		return FALSE;
-	const Bool used = lua_toboolean(L, -1) != 0;
+	Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
+	// (R11.3) what neither the interface nor the engine's key map does (the next ore collector, every health bar)
+	if (!used)
+		used = RA3HotKeys::handle(slot, (state & KEY_STATE_DOWN) != 0, (state & KEY_STATE_AUTOREPEAT) != 0);
 	return used;
 }
 

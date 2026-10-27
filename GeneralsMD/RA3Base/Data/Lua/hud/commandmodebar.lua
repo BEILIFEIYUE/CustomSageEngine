@@ -13,6 +13,7 @@
 --
 -- commandmodebar.attach(stage, skin, faction, onObjectives); commandmodebar.update(); commandmodebar.detach();
 -- commandmodebar.mode() -> "sell", "repair" or nil; commandmodebar.setMode(mode); commandmodebar.key(name, down);
+-- (R11.3) commandmodebar.hotKey(slot, down, repeated) -> whether it took Red Alert 3's key (SellMode, ToggleRepairMode);
 -- commandmodebar.button(name) -> the button clip (tests).
 
 local ui = require("ui")
@@ -244,6 +245,24 @@ function commandmodebar.key(name, down)
     return true
   end
   return false
+end
+
+-- (R11.3) Red Alert 3's keys: SellMode (Z), ToggleRepairMode (C) turn the mode on, or off again (as the button)
+local MODE_SLOTS = { SellMode = "sell", ToggleRepairMode = "repair" }
+
+function commandmodebar.hotKey(slot, down, repeated)
+  local mode = slot and MODE_SLOTS[slot]
+  if not s or not mode then
+    return false
+  end
+  if down and not repeated then
+    for _, b in ipairs(s.buttons) do
+      if b.def.mode == mode and b.enabled then
+        commandmodebar.setMode(s.mode ~= mode and mode or nil)
+      end
+    end
+  end
+  return true
 end
 
 function commandmodebar.button(name)

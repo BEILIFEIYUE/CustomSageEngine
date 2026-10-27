@@ -3122,6 +3122,9 @@ std::string Importer::object(const Asset &go)
 		};
 		image("ButtonImage", "RA3ButtonImage");
 		image("SelectPortrait", "RA3Portrait");
+		// (R11.3) its place among the kinds selected together (the selection panel's subgroups: the lower first)
+		if (t.has("SubGroupPriority"))
+			s += "  RA3SubGroupPriority = " + std::to_string(t.getInt("SubGroupPriority", 500)) + "\n";
 		// how it shows on the radar (RadarPriorityType: NOT_ON_RADAR -2, INVALID -1, STRUCTURE 0, UNIT 1, COMMANDO 2;
 		// the engine has no commandos' own: as units)
 		switch (t.getInt("RadarPriority", -1))

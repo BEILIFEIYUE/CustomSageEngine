@@ -61,7 +61,9 @@
 -- Input (the game's, or a script's own clicks): ui.input.move(x, y)  ui.input.press()  ui.input.release()
 --   ui.input.click(x, y)  ui.input.rightPress()  ui.input.rightRelease()  ui.input.rightClick(x, y) (R7.6)
 --   ui.input.wheel(notches)  ui.input.key(name, down [, repeated [, shift [, caps [, ctrl [, alt]]]]]) -> whether the
---   interface took it ((R11.3) ctrl, alt: held; the keys themselves are "LCTRL", "RCTRL", "LALT", "RALT")
+--   interface took it ((R11.3) ctrl, alt: held; the keys themselves are "LCTRL", "RCTRL", "LALT", "RALT"; an eighth,
+--   slot: the key's in Red Alert 3's DefaultHotKeys, "AttackMove", ..., as game.hotKey; controllers get it last);
+--   ui.input.gameKey(name, down [, ctrl, alt, shift]) (R11.3): a key on the game's message stream, the keyboard's way
 --   (R7.8: shift held, caps lock on, for text fields: controller.onKey(screen, name, down, repeated, shift, caps));
 --   ui.hover() -> the object under the mouse; ui.mouse() -> x, y (the last position)
 -- The game's own input (R7.6): ui.input.game(event, x, y [, dx, dy]) puts a raw mouse message on the game's message
@@ -441,6 +443,12 @@ function ui.input.win32(event, x, y)
 	return apt.win32(event, x, y)
 end
 
+-- (R11.3) a key on the game's message stream, as the keyboard gives it: the interface first (ui.input.key, its slot),
+-- then the engine's key map (Red Alert 3's keys: selecting, groups, the camera...)
+function ui.input.gameKey(name, down, ctrl, alt, shift)
+	return apt.injectKey(name, down, ctrl or false, alt or false, shift or false)
+end
+
 function ui.input.gameDrag(x0, y0, x1, y1)
 	apt.inject("move", x0, y0)
 	apt.inject("leftDown", x0, y0)
@@ -462,14 +470,18 @@ function ui.input.wheel(notches)
 	return used
 end
 
--- a key (its name: "ESC", "ENTER", "A", "F1", "UP", ...) to the screens' controllers, top first
-function ui.input.key(name, down, repeated, shift, caps, ctrl, alt)
+-- a key (its name: "ESC", "ENTER", "A", "F1", "UP", ...) to the screens' controllers, top first; (R11.3) slot: its
+-- slot in Red Alert 3's DefaultHotKeys (the game gives it; a script's own key: game.hotKey finds it)
+function ui.input.key(name, down, repeated, shift, caps, ctrl, alt, slot)
+	if slot == nil and game and game.hotKey then
+		slot = game.hotKey(name, ctrl or false, alt or false, shift or false)
+	end
 	local shown = apt.shown()
 	for i = #shown, 1, -1 do
 		local s = controllers[string.lower(shown[i])]
 		if s and s.controller and s.controller.onKey then
 			local ok, taken = call(s.controller.onKey, s.screen, name, down, repeated or false, shift or false, caps or false,
-			                       ctrl or false, alt or false)
+			                       ctrl or false, alt or false, slot)
 			if ok and taken then
 				dispatch()
 				return true

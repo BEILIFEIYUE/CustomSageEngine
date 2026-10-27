@@ -19,6 +19,10 @@
 -- (R7.8) A replay played back: the replay control panel, igm_replayControlPanel, in main.replayControl (hud/replay.lua).
 -- (R9.3) A network game: ENTER opens the chat (hud/chat.lua); while a player is not heard from, the disconnect screen
 -- (hud/disconnect.lua).
+-- (R11.3) Red Alert 3's keys (its DefaultHotKeys, by slot): each part takes its own (the orders, the ability, the
+-- subgroups and the rally point: hud/selection.lua; the pages and buttons: hud/commandbar.lua; sell and repair:
+-- hud/commandmodebar.lua; the protocols: hud/powers.lua); here the chat (ENTER, BACKSPACE), the protocol store (`), the
+-- interface hidden (END) and the pause menu (ESC). The rest is the engine's (GameClient/RA3HotKeys.h).
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -133,13 +137,16 @@ function hud.onShow(screen)
     pausemenu.open()
   end)
   timers.attach(hud.parts["tacticalhudspecialpowertimers"])
-  experience.attach(hud.parts["tacticalhudexperiencepanel"], function()
+  -- the protocol store: the experience panel's button, (R11.3) the OpenPlayerTechStore key (` ) open or close it
+  hud.toggleStore = function()
+    local p = game.player()
     if techstore.isOpen() then
       techstore.close()
-    else
+    elseif p and not p.observer then
       techstore.open(faction, skin)
     end
-  end)
+  end
+  experience.attach(hud.parts["tacticalhudexperiencepanel"], hud.toggleStore)
 end
 
 -- the child of a clip at a depth (the parts' unnamed clips)
@@ -181,23 +188,52 @@ function hud.onUpdate(screen, ms)
   disconnect.update(ms)		-- (R9.3)
 end
 
-function hud.onKey(screen, key, down, repeated, shift, caps, ctrl, alt)
-  -- (R9.3) a network game's chat: ENTER opens it (SHIFT: to the allies), its keys are its own while it is open
+-- (R11.3) ToggleHUD (END): the interface hidden, or shown again
+function hud.toggle()
+  local screen = hud.screen
+  if screen and screen.alive then
+    screen.visible = not screen.visible
+  end
+end
+
+-- (R11.3) slot: the key's in Red Alert 3's DefaultHotKeys (GameClient/RA3HotKeys.h); what the interface does not take
+-- goes to the engine's key map (selecting, groups, scatter, the camera...)
+function hud.onKey(screen, key, down, repeated, shift, caps, ctrl, alt, slot)
+  -- (R9.3) a network game's chat: ENTER opens it (ChatWithEveryone), BACKSPACE (ChatWithAllies) or SHIFT with ENTER to
+  -- the allies; its keys are its own while it is open
   if chat.key(key, down, repeated, shift, caps) then
     return true
   end
-  if key == "ENTER" and down and not repeated and game.network() and not game.replay() then
-    chat.open(shift)
+  local chatSlot = slot == "ChatWithEveryone" or slot == "ChatWithAllies" or (key == "ENTER" and shift)
+  if chatSlot and game.network() and not game.replay() then
+    if down and not repeated then
+      chat.open(slot == "ChatWithAllies" or (key == "ENTER" and shift))
+    end
     return true
   end
   if commandbar.key(key, down) or aim.key(key, down) or commandmodebar.key(key, down) then
     return true
   end
-  -- (R11.3) the orders' keys (not in a replay: nothing to order)
-  if not game.replay() and selection.key(key, down, repeated, ctrl, alt) then
+  -- (R11.3) the orders', the build bar's, the command modes', the protocols' keys (not in a replay: nothing to order)
+  if not game.replay() then
+    if selection.key(key, down, repeated, ctrl, alt, slot) or commandbar.hotKey(slot, down, repeated) or
+       commandmodebar.hotKey(slot, down, repeated) or powers.hotKey(slot, down, repeated) then
+      return true
+    end
+    if slot == "OpenPlayerTechStore" then
+      if down and not repeated and hud.toggleStore then
+        hud.toggleStore()
+      end
+      return true
+    end
+  end
+  if slot == "ToggleHUD" then
+    if down and not repeated then
+      hud.toggle()
+    end
     return true
   end
-  if key == "ESC" then
+  if key == "ESC" or slot == "OpenPauseScreen" then
     if down and not repeated then
       pausemenu.open()
     end
@@ -225,6 +261,7 @@ function hud.onHide(screen)
   end
   hud.screen = nil
   hud.parts = nil
+  hud.toggleStore = nil
 end
 
 return hud

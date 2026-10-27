@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3UIData.h"
+#include "GameClient/RA3HotKeys.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
 
@@ -374,13 +375,17 @@ int gObject(lua_State *L)
 	setBool(L, "onWater", o->getDrawable() && o->getDrawable()->getModelConditionFlags().test(MODELCONDITION_OVER_WATER));
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
 	setInteger(L, "contained", o->getContain() ? o->getContain()->getContainCount() : 0);
-	// (R11.3) a building's rally point (where what it makes goes)
+	// (R11.3) a building's rally point (where what it makes goes); whether it can have one (a building that lets out
+	// what it makes: Red Alert 3's PlaceRallyPoint key)
 	if (ExitInterface *exit = o->getObjectExitInterface())
+	{
+		setBool(L, "rallies", o->isKindOf(KINDOF_STRUCTURE) != FALSE);
 		if (const Coord3D *rally = exit->getRallyPoint())
 		{
 			setNumber(L, "rallyX", rally->x);
 			setNumber(L, "rallyY", rally->y);
 		}
+	}
 	// (R7.6) its stance (a unit's), the name the game shows
 	if (const AIUpdateInterface *ai = o->getAI())
 	{
@@ -699,6 +704,7 @@ int gTemplate(lua_State *L)
 	setBool(L, "aircraft", t->isKindOf(KINDOF_AIRCRAFT) != FALSE);
 	setBool(L, "ship", t->isKindOf(KINDOF_BOAT) != FALSE);
 	setNumber(L, "placementAngle", t->getPlacementViewAngle() * DEGREES);	// (R10.12)
+	setInteger(L, "subGroupPriority", t->getRA3SubGroupPriority());	// (R11.3)
 	return 1;
 }
 
@@ -2540,6 +2546,50 @@ int gAimCursor(lua_State *L)
 	return 1;
 }
 
+/// (R11.3) Red Alert 3's keys (its DefaultHotKeys: GameClient/RA3HotKeys.h). game.hotKey(name, ctrl, alt, shift) -> the
+/// slot of a key ("A", "F1", "LCTRL"...: ui.input.key's names) with those modifiers held ("AttackMove"), or nil;
+/// game.hotKeys() -> { { slot, key ("KEY_A"), ctrl, alt, shift, group, index, engine }, ... } in DefaultHotKeys' order
+/// (engine: the engine's key map does it, not the interface)
+int gHotKey(lua_State *L)
+{
+	const char *slot = RA3HotKeys::slotFor(luaL_checkstring(L, 1), lua_toboolean(L, 2) != 0, lua_toboolean(L, 3) != 0,
+	                                       lua_toboolean(L, 4) != 0);
+	if (slot)
+		lua_pushstring(L, slot);
+	else
+		lua_pushnil(L);
+	return 1;
+}
+
+/// (R11.3) game.hotKeyState() -> { allHealthBars }: what the keys the engine does here have turned on
+int gHotKeyState(lua_State *L)
+{
+	lua_createtable(L, 0, 1);
+	setBool(L, "allHealthBars", RA3HotKeys::allHealthBars() != FALSE);
+	return 1;
+}
+
+int gHotKeys(lua_State *L)
+{
+	const std::vector<RA3HotKeys::Binding> &all = RA3HotKeys::bindings();
+	lua_createtable(L, static_cast<int>(all.size()), 0);
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		const RA3HotKeys::Binding &b = all[i];
+		lua_createtable(L, 0, 8);
+		setString(L, "slot", b.slot.str());
+		setString(L, "key", b.keyName.str());
+		setBool(L, "ctrl", (b.mods & RA3HotKeys::HOTKEY_CTRL) != 0);
+		setBool(L, "alt", (b.mods & RA3HotKeys::HOTKEY_ALT) != 0);
+		setBool(L, "shift", (b.mods & RA3HotKeys::HOTKEY_SHIFT) != 0);
+		setInteger(L, "group", b.group);
+		setInteger(L, "index", b.index);
+		setBool(L, "engine", b.engine != FALSE);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
 /// (R11.3) the click modes of Generals' command translator (InGameUI), which turn the right click on the world into another
 /// order: "forceAttack" (Red Alert 3's CTRL held), "waypoint" (ALT held, the waypoint mode button), "forceMove".
 /// game.commandMode(name, on); game.commandMode() -> { forceAttack = .., waypoint = .., forceMove = .. }
@@ -3223,6 +3273,9 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"addWaypoint", cAddWaypoint},
 	{"reverseMove", cReverseMove},
 	{"commandMode", gCommandMode},
+	{"hotKey", gHotKey},
+	{"hotKeys", gHotKeys},
+	{"hotKeyState", gHotKeyState},
 	{"rallyMarkers", gRallyMarkers},
 	{"enter", cEnter},
 	{"evacuate", cEvacuate},

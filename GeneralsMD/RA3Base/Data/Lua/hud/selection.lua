@@ -25,11 +25,17 @@
 -- attack: the next click on an object or the ground; force move, reverse move (on when one of them can drive backwards:
 -- CanReverseMove): the next click on the ground; the waypoint mode button: on or off (the right clicks on the ground add
 -- waypoints). Planning mode and unit intro are not there yet: disabled.
--- (R11.3) Their keys (Red Alert 3's DefaultHotKeys): A attack move, S stop, D reverse move, G force move; ALT with A, S, D,
--- G the stances; CTRL held: force attack (the right click), ALT held: waypoints.
+-- (R11.3) Their keys (Red Alert 3's DefaultHotKeys, by slot: GameClient/RA3HotKeys.h): A attack move, S stop, D reverse
+-- move, G force move; ALT with A, S, D, G the stances; CTRL held: force attack (the right click), ALT held: waypoints;
+-- F the ability (UnitAbilityButtonSlot1); CTRL with R: the selected buildings' rally point (the next click on the
+-- ground); TAB, SHIFT with TAB: the next, the previous subgroup.
+-- (R11.3) Subgroups: the kinds selected, the lower SubGroupPriority first (Red Alert 3's data: King Oni 10, the
+-- Apocalypse 20, the commandos 210..230 .. the engineers, the MCVs, the ore collectors 820..840; 500 unless given), then
+-- as selected. The panel's ability and stance are the current subgroup's first object's; another selection starts at
+-- the first subgroup.
 --
--- selection.attach(stage, skin); selection.update(ms); selection.detach(); selection.key(name, down, repeated, ctrl, alt)
--- -> whether it took the key.
+-- selection.attach(stage, skin); selection.update(ms); selection.detach(); selection.key(name, down, repeated, ctrl, alt,
+-- slot) -> whether it took the key; selection.subgroups() -> the kinds (templates) in order, the current one's index.
 -- For scripts (tests): selection.state() -> the root's state; selection.ability() -> the ability shown { command,
 -- power, ... } or nil; selection.abilityButton(); selection.commandButton(name) -> a command button's object;
 -- selection.portrait() -> the portrait's image; selection.name() -> the name shown; selection.health() -> the health
@@ -50,10 +56,12 @@ local STANCES = { aggressiveStanceButton = "AGGRESSIVE", guardStanceButton = "GU
 local WORKING = { attackMoveButton = true, stopButton = true, aggressiveStanceButton = true, guardStanceButton = true,
                   holdGroundStanceButton = true, holdFireStanceButton = true, forceAttackButton = true,
                   forceMoveButton = true, reverseMoveButton = true, waypointModeButton = true }
--- (R11.3) the keys: alone, with ALT
-local KEYS = { A = "attackMoveButton", S = "stopButton", D = "reverseMoveButton", G = "forceMoveButton" }
-local ALT_KEYS = { A = "aggressiveStanceButton", S = "guardStanceButton", D = "holdGroundStanceButton",
-                   G = "holdFireStanceButton" }
+-- (R11.3) the orders' keys by their slots (DefaultHotKeys)
+local ORDER_SLOTS = { AttackMove = "attackMoveButton", Stop = "stopButton", ReverseMove = "reverseMoveButton",
+                      ForceMove = "forceMoveButton", StanceAggressive = "aggressiveStanceButton",
+                      StanceGuard = "guardStanceButton", StanceHoldPosition = "holdGroundStanceButton",
+                      StanceHoldFire = "holdFireStanceButton" }
+local DEFAULT_SUBGROUP_PRIORITY = 500
 
 local s = nil
 local NAME_DROP = 3     -- (R10.10) the name's text, lower by this much (the movie's units): in the bar's middle
@@ -166,14 +174,20 @@ local function setUpCommands(root)
   add(adv and adv:child("panel"), ADVANCED)
 end
 
+local function toggleAdvanced()
+  if s.advanced and s.advanced.alive then
+    s.open = not s.open
+    s.advanced:gotoAndPlay(s.open and "_open" or "_closed")
+  end
+end
+
 -- the button opening and closing the orders panel (a new one at each of its states: listened to again)
 local function listenOpenButton()
   local open = s.advanced and s.advanced.alive and s.advanced:child("openAdvancedCommandsButton")
   if open and open.id ~= s.openId then
     s.openId = open.id
     open:on("click", function()
-      s.open = not s.open
-      s.advanced:gotoAndPlay(s.open and "_open" or "_closed")
+      toggleAdvanced()
     end)
   end
 end
@@ -187,7 +201,7 @@ local function useAbility()
   end
   -- (R10.10) a building's own unit (UNIT_BUILD: the refinery's ore collector): made by the first selected one
   if a.type == "UNIT_BUILD" then
-    game.produce(s.ids[1], a.object)
+    game.produce(s.lead or s.ids[1], a.object)
     return
   end
   -- (R11.1) a transport's evacuate: the selected ones let their passengers out (the game's evacuate order)
@@ -306,13 +320,19 @@ local function setState(state)
   end
 end
 
+-- a template's table (game.template), once
+local function templateOf(name)
+  local t = s.templates[name]
+  if t == nil then
+    t = game.template(name) or false
+    s.templates[name] = t
+  end
+  return t
+end
+
 -- one type selected: its portrait and name
 local function showType(o)
-  local t = s.templates[o.template]
-  if t == nil then
-    t = game.template(o.template) or false
-    s.templates[o.template] = t
-  end
+  local t = templateOf(o.template)
   local portrait = atDepth(s.root:child("portrait"), 3)
   if portrait and t and t.portrait and portrait.image ~= t.portrait then
     portrait.image = t.portrait
@@ -380,6 +400,7 @@ function selection.update(ms)
     s.flags = #flags > 0 or nil
   end
   if #ids == 0 then
+    s.subgroups, s.subKey, s.lead = {}, nil, nil
     setState("_hide")
     showAbility(nil)
     for _, b in pairs(s.commands) do
@@ -387,18 +408,41 @@ function selection.update(ms)
     end
     return
   end
-  local first = objects[1]
   local same = true
   for _, o in ipairs(objects) do
-    same = same and o.template == first.template
+    same = same and o.template == objects[1].template
   end
   setState(#ids == 1 and "_singleUnit" or same and "_multiUnitSingleType" or "_multiUnitMultiType")
   if same then
-    showType(first)
+    showType(objects[1])
   end
   if #ids == 1 then
-    showSingle(first)
+    showSingle(objects[1])
   end
+  -- (R11.3) the subgroups: the current one's first object is the panel's
+  local kinds, order = {}, {}
+  for i, o in ipairs(objects) do
+    if not kinds[o.template] then
+      local t = templateOf(o.template)
+      kinds[o.template] = { first = o, priority = t and t.subGroupPriority or DEFAULT_SUBGROUP_PRIORITY, at = i }
+      order[#order + 1] = o.template
+    end
+  end
+  table.sort(order, function(a, b)
+    local ka, kb = kinds[a], kinds[b]
+    if ka.priority ~= kb.priority then
+      return ka.priority < kb.priority
+    end
+    return ka.at < kb.at
+  end)
+  local subKey = table.concat(order, ",")
+  if subKey ~= s.subKey then
+    s.subKey, s.sub = subKey, 1
+  end
+  s.subgroups = order
+  s.sub = math.max(1, math.min(#order, s.sub or 1))
+  local first = kinds[order[s.sub]].first
+  s.lead = first.id
   -- the first selected object's first ability with a button and a power; (R10.10) else the unit it makes itself
   -- (UNIT_BUILD: the refinery's ore collector, the original's button there)
   local ability = nil
@@ -462,30 +506,79 @@ function selection.update(ms)
   end
 end
 
--- (R11.3) the keys of the orders (hud/tactical.lua gives them after the build bar's and the aim's)
-function selection.key(name, down, repeated, ctrl, alt)
+-- (R11.3) the selected buildings that let out what they make: their rally point at the next click on the ground
+local function placeRally()
+  local buildings = {}
+  for _, id in ipairs(s.ids) do
+    local o = game.object(id)
+    if o and o.rallies then
+      buildings[#buildings + 1] = id
+    end
+  end
+  if #buildings == 0 then
+    return
+  end
+  aim.start("rallyPoint", function(x, y)
+    for _, id in ipairs(buildings) do
+      game.rally(id, x, y)
+    end
+  end)
+end
+
+-- (R11.3) the keys of the orders, by their slots (hud/tactical.lua gives them after the build bar's and the aim's)
+function selection.key(name, down, repeated, ctrl, alt, slot)
   if not s then
     return false
   end
-  -- the modifiers held: CTRL force attack, ALT waypoints (with the button's mode)
-  if name == "LCTRL" or name == "RCTRL" then
+  -- the modifiers held (a slot of KEY_NONE with a modifier): ForceAttack (CTRL), WaypointMode (ALT, with the button's
+  -- mode); not taken (the game's own key map sees them too)
+  if slot == "ForceAttack" then
     s.ctrl = down
     game.commandMode("forceAttack", down)
     return false
   end
-  if name == "LALT" or name == "RALT" then
+  if slot == "WaypointMode" then
     s.alt = down
     game.commandMode("waypoint", down or s.waypoints == true)
     return false
   end
-  local button = (alt and ALT_KEYS or KEYS)[name]
-  if not button or ctrl or not s.units or #s.ids == 0 then
+  if not slot or #s.ids == 0 then
     return false
   end
-  if down and not repeated and s.enabled and s.enabled[button] then
-    order(button)
+  local button = ORDER_SLOTS[slot]
+  if button then
+    if not s.units then
+      return false
+    end
+    if down and not repeated and s.enabled and s.enabled[button] then
+      order(button)
+    end
+    return true
   end
-  return true
+  if slot == "UnitAbilityButtonSlot1" then
+    if down and not repeated then
+      useAbility()
+    end
+    return true
+  elseif slot == "OpenAdvancedCommands" then
+    if down and not repeated and s.units then
+      toggleAdvanced()
+    end
+    return true
+  elseif slot == "GoToNextSubGroup" or slot == "GoToPriorSubGroup" then
+    local n = s.subgroups and #s.subgroups or 0
+    if down and not repeated and n > 1 then
+      s.sub = (s.sub - 1 + (slot == "GoToNextSubGroup" and 1 or -1)) % n + 1
+      selection.update(0)
+    end
+    return true
+  elseif slot == "PlaceRallyPoint" then
+    if down and not repeated then
+      placeRally()
+    end
+    return true
+  end
+  return false
 end
 
 function selection.attach(stage, skin, faction)
@@ -511,6 +604,11 @@ function selection.detach()
     game.rallyMarkers({})
   end
   s = nil
+end
+
+-- (R11.3) the subgroups (templates, in order) and the current one's index
+function selection.subgroups()
+  return s and s.subgroups or {}, s and s.sub or 0
 end
 
 -- (R11.3) whether the waypoint mode button is on

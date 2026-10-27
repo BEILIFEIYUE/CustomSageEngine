@@ -1,0 +1,27 @@
+# Red Alert 3's keys (R11.3): its DefaultHotKeys read from the game's data, the engine's (selecting all, matching
+# units, groups, scatter, the view's bookmarks, the home base, zooming) and the interface's (the build bar's pages and
+# buttons, sell and repair, the protocols, the protocol store, the ability, the subgroups, the rally point, the next ore
+# collector, every health bar, the interface hidden), each pressed as the keyboard gives it (ui.input.gameKey: on the
+# game's message stream): Data/Lua/tests/game/hotkeys.lua.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed (-win -xres 1280 -yres 720 -noFPSLimit).
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: protocol PlayerTech_Allied_SatelliteSweep
+0: spawn gt1 me AlliedAntiVehicleVehicleTech1 near start -400 -150 facing 180
+0: spawn gt2 me AlliedAntiVehicleVehicleTech1 near gt1 0 90 facing 180
+0: spawn pk1 me AlliedAntiInfantryInfantry near gt1 -170 0 facing 0
+0: spawn pk2 me AlliedAntiInfantryInfantry near gt1 -170 60 facing 0
+0: spawn pk3 me AlliedAntiInfantryInfantry near gt1 -170 -60 facing 0
+0: spawn en me AlliedEngineer near gt1 -90 -120 facing 0
+0: spawn m1 me AlliedMiner near start 250 -300 facing 0
+0: spawn m2 me AlliedMiner near start 900 900 facing 0
+0: spawn far me AlliedAntiInfantryInfantry near start 1800 1800 facing 0
+0: spawn rax me AlliedBarracks near start -100 -520 facing 315
+0: spawn pp me AlliedPowerPlant near start -380 -560 facing 315
+0: find yd AlliedConstructionYard near start 0 0
+0: lua tests.game.hotkeys
+1: camera near start -400 -150
+5: all stop
+2400: quit

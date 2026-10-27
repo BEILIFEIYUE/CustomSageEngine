@@ -27,7 +27,8 @@
 -- takes one off the queue). An upgrade's starts researching it (right: holds it, then cancels it). The game hears it
 -- all as the player's commands (game.*).
 --
--- bar.attach(stage, skin) when the bar is loaded; bar.update(ms) each frame; bar.key(name, down) (Esc); bar.detach().
+-- bar.attach(stage, skin) when the bar is loaded; bar.update(ms) each frame; bar.key(name, down) (Esc); bar.detach();
+-- (R11.3) bar.hotKey(slot, down, repeated) -> whether it took Red Alert 3's key (the pages, the buttons: F1 ..).
 -- (R10.17) A production building selected shows its page and its sub-tab.
 -- For scripts (and tests): bar.select(k), bar.selected(), bar.tab(k), bar.producers(k), bar.selectProducer(k, id),
 -- bar.subTab(k, i) -> the sub-tab of the i-th producer, bar.current(k) -> the producer whose buttons the page shows,
@@ -820,6 +821,50 @@ function bar.update(ms)
       showGhost(p, p.mouse.x, p.mouse.y)
     end
   end
+end
+
+-- (R11.3) Red Alert 3's keys: a page's (E, R, T, Y, U, I: SideBarMainStructurePage ..) shows it, again the next
+-- producer's buttons (its next sub-tab); SideBarButtonSlot<n> (F1 ..) is a left click on the n-th button seen on the
+-- page (the rows scrolled by the wheel count from the first one seen)
+local PAGE_SLOTS = { SideBarSelectionRefinementPage = 0, SideBarMainStructurePage = 1, SideBarOtherStructurePage = 2,
+                     SideBarInfantryPage = 3, SideBarVehiclePage = 4, SideBarAircraftPage = 5,
+                     SideBarWatercraftPage = 6 }
+
+function bar.hotKey(slot, down, repeated)
+  if not s or not slot then
+    return false
+  end
+  local k = PAGE_SLOTS[slot]
+  if k then
+    local page = s.pages[k]
+    if down and not repeated and page and page.stage and k ~= 0 and #page.producers > 0 then
+      if s.selected == k and #page.producers > 1 then
+        local at = 1
+        for i, id in ipairs(page.producers) do
+          if id == page.current then
+            at = i
+          end
+        end
+        bar.selectProducer(k, page.producers[at % #page.producers + 1])
+      else
+        bar.select(k)
+      end
+    end
+    return true
+  end
+  local n = tonumber(slot:match("^SideBarButtonSlot(%d+)$"))
+  if n then
+    if down and not repeated then
+      local page = s.pages[s.selected]
+      local view = page and page.current and page.views[page.current]
+      local b = view and view.slots[view.scroll * COLUMNS + n]
+      if b and b.button.alive and b.button.visible and b.button.enabled then
+        bar.click(b, false)
+      end
+    end
+    return true
+  end
+  return false
 end
 
 function bar.key(name, down)

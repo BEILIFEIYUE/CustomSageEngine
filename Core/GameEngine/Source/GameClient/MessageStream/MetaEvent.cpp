@@ -783,6 +783,33 @@ MetaMapRec *MetaMap::getMetaMapRec(GameMessage::Type t)
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (R11.3): Red Alert 3's keys (GameClient/RA3HotKeys.cpp)
+void MetaMap::claimKey(MappableKeyType key, MappableKeyModState modState, GameMessage::Type keep)
+{
+	if (key == MK_NONE)
+		return;	// (a modifier held alone: no other message has it)
+	for (MetaMapRec *map = m_metaMaps; map; map = map->m_next)
+		if (map->m_meta != keep && map->m_key == key && map->m_modState == modState)
+			map->m_key = MK_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void MetaMap::setKey(GameMessage::Type t, MappableKeyType key, MappableKeyTransition transition, MappableKeyModState modState,
+                     CommandUsableInType usableIn)
+{
+	MetaMapRec *map = getMetaMapRec(t);
+	map->m_key = key;
+	map->m_transition = transition;
+	map->m_modState = modState;
+	map->m_usableIn = usableIn;
+	// (the other messages on that key and transition: not any more; a key's press and its release are two messages)
+	for (MetaMapRec *other = m_metaMaps; other; other = other->m_next)
+		if (other != map && key != MK_NONE && other->m_key == key && other->m_modState == modState &&
+		    other->m_transition == transition)
+			other->m_key = MK_NONE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static */ void MetaMap::parseMetaMap(INI* ini)
 {
 	// read and ignore the meta-map name
