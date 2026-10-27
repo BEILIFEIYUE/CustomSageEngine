@@ -278,6 +278,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3Portrait",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3Portrait ) },
 	{ "RA3HealthBoxHeight",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxHeight ) },
 	{ "RA3SubGroupPriority",	INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3SubGroupPriority ) },
+	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
+	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
 
 	{ nullptr, nullptr, nullptr, 0 }
 

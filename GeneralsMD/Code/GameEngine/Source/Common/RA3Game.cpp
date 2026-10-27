@@ -99,6 +99,8 @@
 #include "GameLogic/RA3AIData.h"
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3UI.h"
+#include "GameClient/RA3Movie.h"
+#include "GameClient/RA3Plan.h"
 #include "lua.h"
 #include "lauxlib.h"
 #include "Common/GameEngine.h"
@@ -5154,6 +5156,8 @@ void RA3Game::update()
 void RA3Game::reset()
 {
 	RA3AI::resetData();
+	RA3Plan::reset();	// (R11.3) the planning mode's plan, the unit profile's movie
+	RA3Movie::stop();
 	endPostGame();
 	RA3WeaponSounds::reset();
 	if (g_scn.started && !g_scn.finished)

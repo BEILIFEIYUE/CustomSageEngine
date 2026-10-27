@@ -53,6 +53,7 @@
 //-----------------------------------------------------------------------------
 
 #include "W3DDevice/GameClient/W3DWaypointBuffer.h"
+#include "GameClient/RA3Plan.h"
 
 #include <WW3D2/assetmgr.h>
 #include <WW3D2/texture.h>
@@ -150,6 +151,8 @@ void W3DWaypointBuffer::setDefaultLineStyle()
 /** OpenCNC (Red Alert 3, R11.3): a building's rally point line as Red Alert 3's, in dashes of the local player's colour
 	(its flag at the end: the RallyPointMarker object, hud/selection.lua); not Red Alert 3: one line */
 //=============================================================================
+static void renderDashedLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo, UnsignedInt c);
+
 static void renderRallyLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo)
 {
 	if (!TheGlobalData->m_ra3Only || numPoints < 2)
@@ -159,7 +162,17 @@ static void renderRallyLine(SegmentedLineClass *line, Vector3 *points, Int numPo
 		return;
 	}
 	const Player *local = rts::getObservedOrLocalPlayer();
-	const UnsignedInt c = local ? (UnsignedInt)local->getPlayerColor() : 0xFF2060FF;
+	renderDashedLine( line, points, numPoints, rinfo, local ? (UnsignedInt)local->getPlayerColor() : 0xFF2060FF );
+}
+
+//=============================================================================
+/** OpenCNC (Red Alert 3, R11.3): a line in dashes of a colour (0xAARRGGBB), without the waypoints' texture
+	(EXLaser.tga: with Red Alert 3's data the line came out in another colour, pink, whatever it was given) */
+//=============================================================================
+static void renderDashedLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo, UnsignedInt c)
+{
+	TextureClass *texture = line->Get_Texture();
+	line->Set_Texture( nullptr );
 	line->Set_Color( Vector3( ((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f ) );
 	line->Set_Width( 2.0f );
 	const Real DASH = 10.0f, GAP = 7.0f;
@@ -194,6 +207,8 @@ static void renderRallyLine(SegmentedLineClass *line, Vector3 *points, Int numPo
 			}
 		}
 	}
+	line->Set_Texture( texture );
+	REF_PTR_RELEASE( texture );
 }
 
 //=============================================================================
@@ -581,6 +596,31 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 			}
 		}
 
+	}
+
+	// OpenCNC (R11.3): Red Alert 3's planning mode: each planned unit's line, from it through its steps' places
+	// (GameClient/RA3Plan.h), in light yellow dashes (how the original draws a plan has not been checked)
+	if( TheGlobalData->m_ra3Only && ( RA3Plan::planning() || RA3Plan::executing() ) )
+	{
+		std::vector<std::vector<Coord3D> > lines;
+		RA3Plan::lines( lines );
+		if( !lines.empty() )
+		{
+			LightEnvironmentClass lightEnv;
+			lightEnv.Reset(Vector3(0,0,0), Vector3(1.0f,1.0f,1.0f));
+			lightEnv.Pre_Render_Update(rinfo.Camera.Get_Transform());
+			RenderInfoClass localRinfo(rinfo.Camera);
+			localRinfo.light_environment=&lightEnv;
+			Vector3 points[ MAX_DISPLAY_NODES + 1 ];
+			for( const std::vector<Coord3D> &l : lines )
+			{
+				Int numPoints = 0;
+				for( const Coord3D &p : l )
+					if( numPoints < MAX_DISPLAY_NODES + 1 )
+						points[ numPoints++ ].Set( Vector3( p.x, p.y, p.z ) );
+				renderDashedLine( m_line, points, numPoints, localRinfo, 0xFFFFE45C );
+			}
+		}
 	}
 }
 

@@ -24,7 +24,11 @@
 -- on the ground, hud/aim.lua); attack move: the next click on the ground; stop; a stance for all of them. (R11.3) Force
 -- attack: the next click on an object or the ground; force move, reverse move (on when one of them can drive backwards:
 -- CanReverseMove): the next click on the ground; the waypoint mode button: on or off (the right clicks on the ground add
--- waypoints). Planning mode and unit intro are not there yet: disabled.
+-- waypoints). (R11.3) The planning mode button (CTRL with Z): on, the orders given are kept as a plan (each a step of
+-- the units it is for, a line on the ground through their places); off, the plan carried out step by step
+-- (GameClient/RA3Plan.h, game.planning); lit while it is on, usable with nothing selected to carry the plan out. The
+-- unit profile button ("AssaultMove", as its placement names it): the current subgroup's kind's movie
+-- (hud/unitintro.lua), usable when it has one (its UnitIntro).
 -- (R11.3) Their keys (Red Alert 3's DefaultHotKeys, by slot: GameClient/RA3HotKeys.h): A attack move, S stop, D reverse
 -- move, G force move; ALT with A, S, D, G the stances; CTRL held: force attack (the right click), ALT held: waypoints;
 -- F the ability (UnitAbilityButtonSlot1); CTRL with R: the selected buildings' rally point (the next click on the
@@ -42,11 +46,12 @@
 -- bar's frame (1..101), whether its bar is seen.
 
 local aim = require("hud.aim")
+local unitintro = require("hud.unitintro")
 
 local selection = {}
 
 local BASIC = { attackMoveButton = "AttackMove", reverseMoveButton = "ReverseMove", forceAttackButton = "ForceAttack",
-                unitIntroButton = "" }
+                unitIntroButton = "AssaultMove" }
 local ADVANCED = { aggressiveStanceButton = "StanceAggressive", guardStanceButton = "StanceGuard",
                    holdGroundStanceButton = "StanceHoldGround", holdFireStanceButton = "StanceHoldFire",
                    stopButton = "Stop", forceMoveButton = "ForceMove", planningModeButton = "PlanningMode",
@@ -55,7 +60,8 @@ local STANCES = { aggressiveStanceButton = "AGGRESSIVE", guardStanceButton = "GU
                   holdGroundStanceButton = "HOLD_POSITION", holdFireStanceButton = "HOLD_FIRE" }
 local WORKING = { attackMoveButton = true, stopButton = true, aggressiveStanceButton = true, guardStanceButton = true,
                   holdGroundStanceButton = true, holdFireStanceButton = true, forceAttackButton = true,
-                  forceMoveButton = true, reverseMoveButton = true, waypointModeButton = true }
+                  forceMoveButton = true, reverseMoveButton = true, waypointModeButton = true,
+                  planningModeButton = true, unitIntroButton = true }
 -- (R11.3) the orders' keys by their slots (DefaultHotKeys)
 local ORDER_SLOTS = { AttackMove = "attackMoveButton", Stop = "stopButton", ReverseMove = "reverseMoveButton",
                       ForceMove = "forceMoveButton", StanceAggressive = "aggressiveStanceButton",
@@ -82,7 +88,19 @@ end
 
 local function order(name)
   local ids = s.ids
+  -- (R11.3) the planning mode: on, or off (the plan carried out), whatever is selected
+  if name == "planningModeButton" then
+    game.planning(not game.planning())
+    return
+  end
   if #ids == 0 then
+    return
+  end
+  if name == "unitIntroButton" then
+    local lead = s.lead and game.object(s.lead)
+    if lead then
+      unitintro.open(lead.template, lead.displayName, s.faction)
+    end
     return
   end
   if STANCES[name] then
@@ -406,6 +424,7 @@ function selection.update(ms)
     for _, b in pairs(s.commands) do
       showCommand(b, false, false)
     end
+    s.enabled = {}
     return
   end
   local same = true
@@ -498,9 +517,16 @@ function selection.update(ms)
   end
   s.units = units
   s.enabled = {}
+  local planning = game.planning()
+  local intro = templateOf(first.template)
+  intro = intro and intro.unitIntro ~= nil
   for name, b in pairs(s.commands) do
     local enabled = units and WORKING[name] == true and (name ~= "reverseMoveButton" or reverse)
-    local lit = units and (STANCES[name] == stance or (name == "waypointModeButton" and s.waypoints == true))
+    if name == "unitIntroButton" then
+      enabled = intro
+    end
+    local lit = units and (STANCES[name] == stance or (name == "waypointModeButton" and s.waypoints == true) or
+                           (name == "planningModeButton" and planning))
     s.enabled[name] = enabled
     showCommand(b, enabled, lit)
   end
@@ -541,6 +567,13 @@ function selection.key(name, down, repeated, ctrl, alt, slot)
     s.alt = down
     game.commandMode("waypoint", down or s.waypoints == true)
     return false
+  end
+  -- (R11.3) the planning mode: on and off with nothing selected too
+  if slot == "PlanningMode" then
+    if down and not repeated then
+      order("planningModeButton")
+    end
+    return true
   end
   if not slot or #s.ids == 0 then
     return false
@@ -609,6 +642,12 @@ end
 -- (R11.3) the subgroups (templates, in order) and the current one's index
 function selection.subgroups()
   return s and s.subgroups or {}, s and s.sub or 0
+end
+
+-- (R11.3) how a command button is shown: "Normal_up", "Highlighted_up" (lit), "Normal_disabled", ...
+function selection.commandShown(name)
+  local b = s and s.commands[name]
+  return b and b.shown
 end
 
 -- (R11.3) whether the waypoint mode button is on

@@ -3125,6 +3125,25 @@ std::string Importer::object(const Asset &go)
 		// (R11.3) its place among the kinds selected together (the selection panel's subgroups: the lower first)
 		if (t.has("SubGroupPriority"))
 			s += "  RA3SubGroupPriority = " + std::to_string(t.getInt("SubGroupPriority", 500)) + "\n";
+		// (R11.3) its unit profile (UnitIntro, a reference to the asset): the movie (Video, a weak reference to a
+		// VideoEventList: Red Alert 3's 64 are each one movie of that name, Data\Movies\<name>.vp6) and its sound
+		// (Audio, an AudioEvent)
+		const Asset *intro = t.has("UnitIntro") ? t.getRef("UnitIntro") : nullptr;
+		if (intro && !intro->data && opt.find)
+			intro = opt.find("UnitIntro", intro->instanceId);
+		if (intro && intro->data)
+		{
+			const TokenObject u = TokenObject::root(*intro);
+			const uint32_t video = u.getId("Video");
+			const Asset *list = video && opt.find ? opt.find("VideoEventList", video) : nullptr;
+			const Asset *audio = u.getRef("Audio");
+			if (list)
+			{
+				s += std::string("  RA3UnitIntroVideo = ") + list->instanceName() + "\n";
+				if (audio)
+					s += std::string("  RA3UnitIntroAudio = ") + audio->instanceName() + "\n";
+			}
+		}
 		// how it shows on the radar (RadarPriorityType: NOT_ON_RADAR -2, INVALID -1, STRUCTURE 0, UNIT 1, COMMANDO 2;
 		// the engine has no commandos' own: as units)
 		switch (t.getInt("RadarPriority", -1))

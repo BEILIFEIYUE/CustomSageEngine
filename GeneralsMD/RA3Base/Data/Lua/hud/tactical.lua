@@ -23,6 +23,8 @@
 -- subgroups and the rally point: hud/selection.lua; the pages and buttons: hud/commandbar.lua; sell and repair:
 -- hud/commandmodebar.lua; the protocols: hud/powers.lua); here the chat (ENTER, BACKSPACE), the protocol store (`), the
 -- interface hidden (END) and the pause menu (ESC). The rest is the engine's (GameClient/RA3HotKeys.h).
+-- (R11.3) The selection panel's planning mode (CTRL with Z, GameClient/RA3Plan.h) and unit profile (the dialog
+-- igm_UnitIntroDialog over it: hud/unitintro.lua).
 
 local ui = require("ui")
 local commandbar = require("hud.commandbar")
@@ -30,6 +32,7 @@ local energy = require("hud.energy")
 local powers = require("hud.powers")
 local experience = require("hud.experience")
 local techstore = require("hud.techstore")
+local unitintro = require("hud.unitintro")
 local selection = require("hud.selection")
 local radar = require("hud.radar")
 local timers = require("hud.timers")
@@ -258,6 +261,9 @@ function hud.onHide(screen)
   aim.cancel()
   if techstore.isOpen() then
     techstore.close()
+  end
+  if unitintro.isOpen() then
+    ui.hide("igm_unitintrodialog")
   end
   hud.screen = nil
   hud.parts = nil

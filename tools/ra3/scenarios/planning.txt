@@ -1,0 +1,18 @@
+# The selection panel's planning mode and unit profile (R11.3): orders kept as a plan (CTRL with Z on; a right click,
+# attack move by its key; two groups, two steps each), carried out step by step when the mode's button turns it off
+# (the units waiting for each other at each step), an order of the player's own taking units out of a plan; the unit
+# profile of the Guardian tank (igm_UnitIntroDialog, its movie ui_guardian) opened by its button, closed by its
+# button and by Esc. With the real mouse and the keys as the keyboard gives them: Data/Lua/tests/game/planning.lua.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed (-win -xres 1280 -yres 720 -noFPSLimit).
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 20000
+0: spawn gt1 me AlliedAntiVehicleVehicleTech1 near start -400 -150 facing 90
+0: spawn gt2 me AlliedAntiVehicleVehicleTech1 near gt1 90 0 facing 90
+0: spawn pk1 me AlliedAntiInfantryInfantry near start 150 -150 facing 90
+0: spawn pk2 me AlliedAntiInfantryInfantry near pk1 50 0 facing 90
+0: lua tests.game.planning
+1: camera near start -150 -100
+5: all stop
+3600: quit

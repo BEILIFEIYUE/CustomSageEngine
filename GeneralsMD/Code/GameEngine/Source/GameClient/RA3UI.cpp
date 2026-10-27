@@ -32,6 +32,8 @@
 #include "GameClient/GameText.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/RA3HotKeys.h"
+#include "GameClient/RA3Movie.h"
+#include "GameClient/RA3Plan.h"
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/MetaEvent.h"
 #include "GameClient/Mouse.h"
@@ -1373,6 +1375,9 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 {
 	// (R7.7) the music's next samples made ready, its volume
 	RA3Music::update();
+	// (R11.3) the planning mode's plan carried out; the interface's movie (the unit profile)
+	RA3Plan::update();
+	RA3Movie::update();
 	m_player->setViewport(width, height);
 	const UnsignedInt now = timeGetTime();
 	const double ms = m_lastTime ? static_cast<double>(now - m_lastTime) : 0.0;

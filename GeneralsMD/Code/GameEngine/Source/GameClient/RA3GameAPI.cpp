@@ -23,8 +23,10 @@
 #include "GameClient/RA3UIData.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/RA3HotKeys.h"
+#include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3Options.h"
+#include "GameClient/RA3Plan.h"
 
 #include "Common/ActionManager.h"
 #include "Common/BuildAssistant.h"
@@ -706,6 +708,11 @@ int gTemplate(lua_State *L)
 	setBool(L, "ship", t->isKindOf(KINDOF_BOAT) != FALSE);
 	setNumber(L, "placementAngle", t->getPlacementViewAngle() * DEGREES);	// (R10.12)
 	setInteger(L, "subGroupPriority", t->getRA3SubGroupPriority());	// (R11.3)
+	// (R11.3) its unit profile: the movie and its narration
+	if (!t->getRA3UnitIntroVideo().isEmpty())
+		setString(L, "unitIntro", t->getRA3UnitIntroVideo().str());
+	if (!t->getRA3UnitIntroAudio().isEmpty())
+		setString(L, "unitIntroAudio", t->getRA3UnitIntroAudio().str());
 	return 1;
 }
 
@@ -2647,6 +2654,69 @@ int gSetHotKey(lua_State *L)
 	return 2;
 }
 
+/// (R11.3) the planning mode (GameClient/RA3Plan.h): game.planning() -> whether it is on; game.planning(on) (off: the
+/// plan carried out); game.planning("cancel"): the plan dropped
+int gPlanning(lua_State *L)
+{
+	if (lua_type(L, 1) == LUA_TSTRING)
+	{
+		if (std::string(lua_tostring(L, 1)) != "cancel")
+			return fail(L, "no such thing to do with the plan");
+		RA3Plan::cancel();
+	}
+	else if (!lua_isnoneornil(L, 1))
+		RA3Plan::setPlanning(lua_toboolean(L, 1) ? TRUE : FALSE);
+	lua_pushboolean(L, RA3Plan::planning() ? 1 : 0);
+	return 1;
+}
+
+/// (R11.3) game.plan() -> { planning, executing, steps, step (being carried out, from 1; 0 none), units }
+int gPlan(lua_State *L)
+{
+	lua_createtable(L, 0, 5);
+	setBool(L, "planning", RA3Plan::planning() != FALSE);
+	setBool(L, "executing", RA3Plan::executing() != FALSE);
+	setInteger(L, "steps", RA3Plan::stepCount());
+	setInteger(L, "step", RA3Plan::currentStep());
+	setInteger(L, "units", RA3Plan::unitCount());
+	return 1;
+}
+
+/// (R11.3) a movie in the interface's box (GameClient/RA3Movie.h): game.playMovie(name [, sound]) -> whether it plays;
+/// game.playMovie() -> its sound again; game.stopMovie(); game.movie() -> { name, ended } or nil
+int gPlayMovie(lua_State *L)
+{
+	if (lua_isnoneornil(L, 1))
+	{
+		RA3Movie::replaySound();
+		lua_pushboolean(L, RA3Movie::shown() ? 1 : 0);
+		return 1;
+	}
+	const char *name = luaL_checkstring(L, 1);
+	const char *sound = lua_isnoneornil(L, 2) ? nullptr : luaL_checkstring(L, 2);
+	lua_pushboolean(L, RA3Movie::play(name, sound) ? 1 : 0);
+	return 1;
+}
+
+int gStopMovie(lua_State *L)
+{
+	RA3Movie::stop();
+	return 0;
+}
+
+int gMovie(lua_State *L)
+{
+	if (!RA3Movie::shown())
+	{
+		lua_pushnil(L);
+		return 1;
+	}
+	lua_createtable(L, 0, 2);
+	setString(L, "name", RA3Movie::name());
+	setBool(L, "ended", RA3Movie::ended() != FALSE);
+	return 1;
+}
+
 /// (R11.3) game.hotKeyState() -> { allHealthBars }: what the keys the engine does here have turned on
 int gHotKeyState(lua_State *L)
 {
@@ -3357,6 +3427,11 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"hotKeyEdit", gHotKeyEdit},
 	{"setHotKey", gSetHotKey},
 	{"rallyMarkers", gRallyMarkers},
+	{"planning", gPlanning},
+	{"plan", gPlan},
+	{"playMovie", gPlayMovie},
+	{"stopMovie", gStopMovie},
+	{"movie", gMovie},
 	{"enter", cEnter},
 	{"evacuate", cEvacuate},
 	{nullptr, nullptr},

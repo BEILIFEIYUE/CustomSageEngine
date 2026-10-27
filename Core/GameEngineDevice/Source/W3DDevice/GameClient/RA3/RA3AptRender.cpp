@@ -38,6 +38,7 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/RA3Apt.h"
+#include "GameClient/RA3Movie.h"
 #include "GameClient/RA3UI.h"
 #include "gfxprogram.h"
 #include "gfxtypes.h"
@@ -443,6 +444,10 @@ public:
 			if (w > 0 && h > 0)
 				TheRadar->draw(x, y, w, h);
 		}
+		// (R11.3) a movie the interface shows in a box (the unit profile's: GameClient/RA3Movie.h)
+		else if (name == "movie")
+			RA3Movie::draw(static_cast<Int>(floorf(x0 + 0.5f)), static_cast<Int>(floorf(y0 + 0.5f)),
+			               static_cast<Int>(floorf(x1 + 0.5f)), static_cast<Int>(floorf(y1 + 0.5f)));
 	}
 
 private:

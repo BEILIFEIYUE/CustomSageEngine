@@ -651,6 +651,10 @@ public:
 	/// OpenCNC (Red Alert 3, R11.3): its place among the kinds selected together (SubGroupPriority: the lower first; the
 	/// selection panel's subgroups, TAB the next); 500 if not given
 	Int getRA3SubGroupPriority() const { return m_ra3SubGroupPriority; }
+	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
+	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
+	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
+	const AsciiString &getRA3UnitIntroAudio() const { return m_ra3UnitIntroAudio; }
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -812,6 +816,8 @@ private:
 	AsciiString m_ra3Portrait;		///< OpenCNC (Red Alert 3): getRA3Portrait
 	Real m_ra3HealthBoxHeight;		///< OpenCNC (Red Alert 3, R10.2): getRA3HealthBoxHeight
 	Int m_ra3SubGroupPriority;		///< OpenCNC (Red Alert 3, R11.3): getRA3SubGroupPriority
+	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
+	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 
 
 };
