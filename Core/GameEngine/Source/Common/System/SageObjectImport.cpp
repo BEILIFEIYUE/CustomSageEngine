@@ -470,6 +470,47 @@ private:
 		const uint32_t sp = refId(TokenObject::root(*cmd), "SpecialPower", "SpecialPowerTemplate");
 		return sp ? "    ChainedPower = " + specialPower(sp) + "\n" : std::string();
 	}
+	/// (multi-game 1.3.17b) Command & Conquer 3's, Kane's Wrath's ActivateModuleSpecialPower: the first of the modules it
+	/// switches on (its SpecialPowerModules' ModuleId: the object's module of that id) that is of that type; invalid: none
+	TokenObject activatedModule(const TokenObject &t, const TokenObject &a, const char *type)
+	{
+		for (const TokenObject &mod : a.list("SpecialPowerModules"))
+			for (const TokenObject &m : t.list("Behaviors"))
+				if (m.getU32("id") != 0 && m.getU32("id") == mod.getU32("ModuleId") && m.isType(type))
+					return m;
+		return TokenObject();
+	}
+	/// (multi-game 1.3.17b) the special power of the ActivateModuleSpecialPower that switches that module on; 0: none
+	uint32_t activatingPower(const TokenObject &t, const TokenObject &m)
+	{
+		for (const TokenObject &a : t.list("Behaviors"))
+			if (a.isType("ActivateModuleSpecialPower"))
+				for (const TokenObject &mod : a.list("SpecialPowerModules"))
+					if (m.getU32("id") != 0 && mod.getU32("ModuleId") == m.getU32("id"))
+						return refId(a, "SpecialPowerTemplate", "SpecialPowerTemplate");
+		return 0;
+	}
+	/// (multi-game 1.3.17b) Command & Conquer 3's, Kane's Wrath's plain SpecialPower module of that power on the object (its
+	/// update module does the work); invalid: none
+	TokenObject plainPower(const TokenObject &t, uint32_t spId)
+	{
+		for (const TokenObject &m : t.list("Behaviors"))
+			if (m.isType("SpecialPower") && refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate") == spId)
+				return m;
+		return TokenObject();
+	}
+	/// (multi-game 1.3.17b) whether the object's power of that template is an RA3ChronoSpecialPower (Command & Conquer 3's,
+	/// Kane's Wrath's StoreObjectsSpecialPowerUpdate, TeleportToCasterSpecialPower: the Mastermind's teleport)
+	bool chronoPower(const TokenObject &t, uint32_t spId)
+	{
+		if (!structuredGame(currentGame()) || !spId)
+			return false;
+		for (const TokenObject &m : t.list("Behaviors"))
+			if ((m.isType("StoreObjectsSpecialPower") || m.isType("TeleportToCasterSpecialPower")) &&
+			    refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate") == spId)
+				return true;
+		return false;
+	}
 	/// the instance id (name hash) a reference field names, strong (an index into the asset's references) or weak (the
 	/// hash), loaded or not; 0 when not set
 	uint32_t refId(const TokenObject &o, const char *field, const char *type)
@@ -560,6 +601,7 @@ private:
 	std::string objectFilter(const TokenObject &f);
 	std::string objectFilterAsset(const Asset &a);
 	std::string nuggetFilter(const TokenObject &n);
+	std::string powerFilter(uint32_t spId);
 	std::string fxList(const Asset &fx);
 	std::string commandSet(const Asset &cs);
 	std::set<std::string> constructionSets;   ///< (R6.4) the command sets with CONSTRUCTION_YARD_CONSTRUCT commands
@@ -805,6 +847,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 			         n.isType("SecondaryDamageNugget"))
+				damage = std::max(damage, 1.0f);
+			// (multi-game 1.3.17b) Command & Conquer 3's, Kane's Wrath's power at what it hits (the SpecialPower effect), when the
+			// power names its targets (its template's ObjectFilter: the Mastermind's mind control, the commandos' satchel
+			// charges; not yet the beam cannons' BeamSpecialAbilityUpdate)
+			else if (n.isType("SpecialPowerNugget") && structuredGame(currentGame()) &&
+			         !powerFilter(refId(n, "SpecialPowerTemplate", "SpecialPowerTemplate")).empty())
 				damage = std::max(damage, 1.0f);
 			// (R6.6) one that makes what attacks its target (the Aircraft carrier's drones: their missiles do the harm)
 			else if (n.isType("WeaponOCLNugget"))
@@ -1327,6 +1375,23 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			// (a colour on what it hits: drawing, R7)
 		}
+		else if (n.isType("SpecialPowerNugget") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: the shooter uses that power at what it hits, if it is
+			// ready and its template's ObjectFilter takes it (the Mastermind told to attack: its mind control): SpecialPower
+			const uint32_t sp = refId(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!sp)
+				res.skipped.push_back(std::string(w.name) + ": SpecialPowerNugget (no power)");
+			else
+			{
+				effects += "  Effect = SpecialPower\n";
+				effects += "    Power = " + specialPower(sp) + "\n";
+				const std::string filter = powerFilter(sp);
+				if (!filter.empty())
+					effects += "    Filter = " + filter + "\n";
+				effects += "  End\n";
+			}
+		}
 		else if (n.isType("ActivateLaserNugget"))
 		{
 			// the shooter's beam of that id (its LaserState and LaserDraw: RA3LaserDraw) for Lifetime
@@ -1650,6 +1715,25 @@ std::string Importer::nuggetFilter(const TokenObject &n)
 	const TokenObject f = n.object("SpecialObjectFilter");
 	std::string s = f.valid() ? objectFilter(f) : std::string();
 	const std::vector<uint32_t> forbid = n.getFlags("ForbiddenTargetObjectStatus", ObjectStatusWords);
+	for (const EnumName *e = ObjectStatusNames; e->name; ++e)
+		if (flagSet(forbid, e->value))
+			s += std::string(s.empty() ? "ALL" : "") + " -STATUS:" + e->name;
+	return s;
+}
+
+/// (multi-game 1.3.17b) Command & Conquer 3's, Kane's Wrath's special power's targets as a filter line (objectFilter): its
+/// template's ObjectFilter (UNPARSED: none) and the statuses DisallowedTargetObjectStatus forbids; empty: none
+std::string Importer::powerFilter(uint32_t spId)
+{
+	const Asset *sp = spId && opt.find ? opt.find("SpecialPowerTemplate", spId) : nullptr;
+	const TokenObject t = sp && sp->data ? TokenObject::root(*sp) : TokenObject();
+	if (!t.valid())
+		return std::string();
+	const TokenObject f = t.object("ObjectFilter");
+	std::string s;
+	if (f.valid() && f.has("Rule") && f.getInt("Rule", 3) != 0)
+		s = objectFilter(f);
+	const std::vector<uint32_t> forbid = t.getFlags("DisallowedTargetObjectStatus", ObjectStatusWords);
 	for (const EnumName *e = ObjectStatusNames; e->name; ++e)
 		if (flagSet(forbid, e->value))
 			s += std::string(s.empty() ? "ALL" : "") + " -STATUS:" + e->name;
@@ -3460,7 +3544,7 @@ std::string Importer::object(const Asset &go)
 	    subObjectsUpgrades = 0, passiveAreaEffects = 0, objectCreationUpgrades = 0, spawnSlaves = 0;
 	int fxDies = 0, fireWeapons = 0, autoHeals = 0, levelUps = 0, modifierUpgrades = 0, statusBitsUpgrades = 0, conditionUpgrades = 0;
 	int specialPowers = 0, toggles = 0, weaponFireAbilities = 0, sweeps = 0, oclPowers = 0, chronoPowers = 0, auras = 0, monitors = 0;
-	int dispatchPowers = 0, unpauseUpgrades = 0;
+	int dispatchPowers = 0, unpauseUpgrades = 0, temporaryOwners = 0;
 	// (multi-game 1.3.12) Command & Conquer 3's stealth (InvisibilityUpdate): the engine's StealthUpdate, one an object (the
 	// one of its own, STARTS_ACTIVE, before one it is given)
 	bool stealthWritten = false, hasOwnStealth = false;
@@ -4043,6 +4127,66 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 				hasContainer = true;
 			}
+		}
+		else if (m.isType("ActivateModuleSpecialPower") && structuredGame(currentGame()) &&
+		         activatedModule(t, m, "TemporaryOwnerSpecialPower").valid())
+		{
+			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: an ActivateModuleSpecialPower is an ability's update
+			// (into StartAbilityRange, facing its target) that switches on the modules it names (SpecialPowerModules) at the
+			// target: RA3SpecialAbilityUpdate, its ChainedPower the power of the module it switches on (the Mastermind's,
+			// the cultist's mind control: TemporaryOwnerSpecialPower). The order goes to the plain SpecialPower module of
+			// its power (one without: a SpecialAbility of its own). (Those switching on others, the GDI snipers' airstrike,
+			// Nod's radar jamming missile: not yet)
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const uint32_t chained = refId(activatedModule(t, m, "TemporaryOwnerSpecialPower"), "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId || !chained)
+				res.skipped.push_back("Behaviors/ActivateModuleSpecialPower (no template)");
+			else
+			{
+				auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+				behaviors += "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+				if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+					behaviors += "    FaceTarget = No\n";
+				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+				behaviors += "    PackTime = " + ms("PackTime") + "\n";
+				behaviors += "    ChainedPower = " + specialPower(chained) + "\n";
+				behaviors += "  End\n";
+				if (!plainPower(t, spId).valid())
+				{
+					behaviors += "  Behavior = SpecialAbility ModuleTag_RA3SpecialPower" + std::to_string(++specialPowers) + "\n";
+					behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+					behaviors += "    UpdateModuleStartsAttack = Yes\n";
+					behaviors += "    StartsReady = Yes\n";
+					behaviors += "  End\n";
+				}
+			}
+		}
+		else if (m.isType("TemporaryOwnerSpecialPower") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: mind control (switched on by an
+			// ActivateModuleSpecialPower): CC3TemporaryOwnerSpecialPower, its Filter the activating power's targets
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const uint32_t by = activatingPower(t, m);
+			if (!spId || !by)
+				res.skipped.push_back("Behaviors/TemporaryOwnerSpecialPower (no template, or nothing switches it on)");
+			else
+			{
+				behaviors += "  Behavior = CC3TemporaryOwnerSpecialPower ModuleTag_CC3TemporaryOwner" + std::to_string(++temporaryOwners) + "\n";
+				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+				const std::string filter = powerFilter(by);
+				if (!filter.empty())
+					behaviors += "    Filter = " + filter + "\n";
+				if (m.getBool("AvailableAtStart", true))
+					behaviors += "    StartsReady = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("SpecialPower") && chronoPower(t, refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate")))
+		{
+			// (multi-game 1.3.17b) the plain SpecialPower module of the Mastermind's teleport: its RA3ChronoSpecialPower is the
+			// power's module (below)
 		}
 		else if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower") ||
 		         m.isType("ReturnToProducerSpecialPower") || m.isType("RecallUnitsSpecialPower"))
@@ -5711,13 +5855,17 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("StoreObjectsSpecialPower") || m.isType("TeleportStoredObjectsSpecialPower"))
+		else if (m.isType("StoreObjectsSpecialPower") || m.isType("TeleportStoredObjectsSpecialPower") ||
+		         (m.isType("TeleportToCasterSpecialPower") && structuredGame(currentGame())))
 		{
 			// (R6.7 (6)) the Chrono Swap and the Chronal Rift: the engine's RA3ChronoSpecialPower (Common/RA3Chrono.h). A
 			// store and a teleport are linked by TeleportLinkID / StoreObjectsLinkID; the teleport's TeleportStoredObjectsUpdate
 			// (by its SpecialPowerTemplate) says how long: with GetObjectsCurrentlyAtStorePosition (the rift) the store does
 			// it all (RiftDelay, RiftDuration: what it takes is out of time, then back) and the teleport is not needed; else
-			// (the swap) the teleport changes the two places after its DelayTime
+			// (the swap) the teleport changes the two places after its DelayTime. (Multi-game 1.3.17b) Command & Conquer 3's,
+			// Kane's Wrath's Mastermind: StoreObjectsSpecialPowerUpdate (the store: the place, what its power's template's
+			// ObjectFilter takes) and TeleportToCasterSpecialPower (the teleport), LinkID 0; ready from the start as their
+			// plain SpecialPower modules (AvailableAtStart), which are not written
 			const bool store = m.isType("StoreObjectsSpecialPower");
 			const int link = m.getInt(store ? "TeleportLinkID" : "StoreObjectsLinkID");
 			// the linked teleport's update
@@ -5752,6 +5900,12 @@ std::string Importer::object(const Asset &go)
 				if (!f.empty())
 					behaviors += "    Filter = " + f + "\n";
 			}
+			else if (store && structuredGame(currentGame()))
+			{
+				const std::string f = powerFilter(spId);
+				if (!f.empty())
+					behaviors += "    Filter = " + f + "\n";
+			}
 			if (store && rift)
 			{
 				behaviors += "    RiftDelay = " + num(roundf(update.getFloat("InitialDelayTime") * 1000)) + "\n";
@@ -5781,7 +5935,8 @@ std::string Importer::object(const Asset &go)
 				if (!marks.empty())
 					behaviors += "    OCL = " + marks + "\n";
 			}
-			if (m.getBool("AvailableAtStart", true))
+			const TokenObject plain = structuredGame(currentGame()) ? plainPower(t, spId) : TokenObject();
+			if (plain.valid() ? plain.getBool("AvailableAtStart", true) : m.getBool("AvailableAtStart", true))
 				behaviors += "    StartsReady = Yes\n";
 			behaviors += "  End\n";
 			if (chronoPowers == 1)

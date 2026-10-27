@@ -31,6 +31,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3Game.h"
+#include "Common/SpecialPower.h"
 #include "Common/Upgrade.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -53,6 +54,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Object.h"
@@ -1508,6 +1510,54 @@ public:
 	}
 };
 
+// --- SpecialPower: Command & Conquer 3's SpecialPowerNugget: the shooter uses its power at what it hits (multi-game 1.3.17b:
+// the Mastermind told to attack takes the unit over; the commandos' satchel charges) --------------------------------
+class SpecialPowerEffect : public WeaponEffect
+{
+public:
+	AsciiString m_powerName;
+	WeaponObjectFilter m_filter;    ///< the power's targets (its template's ObjectFilter)
+	mutable const SpecialPowerTemplate *m_power = nullptr;
+	mutable Bool m_looked = FALSE;
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Power",  INI::parseAsciiString, nullptr, offsetof( SpecialPowerEffect, m_powerName ) },
+			{ "Filter", parseFilter,           nullptr, offsetof( SpecialPowerEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "SpecialPower"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override { return byFilter(m_filter, victim, source); }
+	// at a unit its filter takes, the shooter's power of that name, if it is ready (then as if told to use it)
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		if (!m_looked)
+		{
+			m_power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
+			m_looked = TRUE;
+		}
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		Object *victim = hit.victimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		if (!m_power || !source || !victim || source->isEffectivelyDead() || victim->isEffectivelyDead())
+			return;
+		if (m_filter.isSet() && !m_filter.matches(victim, source))
+			return;
+		SpecialPowerModuleInterface *spm = source->getSpecialPowerModule(m_power);
+		if (!spm || !spm->isReady())
+			return;
+		source->doSpecialPowerAtObject(m_power, victim, 0);
+	}
+};
+
 // --- read but not acted on yet --------------------------------------------------------------------
 
 class InformTargetEffect : public WeaponEffect
@@ -1815,6 +1865,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<WarheadEffect>(ini);
 	if (stricmp(type, "Suppression") == 0)
 		return parseInto<SuppressionEffect>(ini);
+	if (stricmp(type, "SpecialPower") == 0)
+		return parseInto<SpecialPowerEffect>(ini);
 	if (stricmp(type, "FX") == 0)
 		return parseInto<FXEffect>(ini);
 	if (stricmp(type, "InformTarget") == 0)

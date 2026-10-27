@@ -54,6 +54,8 @@
 //                 at the same place (Weapon = name); Filter: only against a targeted object it takes
 //   Suppression   Command & Conquer 3 SuppressionNugget: Amount for Duration seconds to the CC3SuppressionUpdate of each
 //                 object within Radius (or the target) that Filter takes (multi-game 1.3.14)
+//   SpecialPower  Command & Conquer 3 SpecialPowerNugget: the shooter uses its power (Power = name) at the unit it hits,
+//                 which Filter takes, when the power is ready (the Mastermind's mind control; multi-game 1.3.17b)
 //   InformTarget  Red Alert 3 InformTargetNugget (read; nothing uses it yet)
 //   FX            an FXList where the shot lands (Red Alert 3: the warhead's FireFX, the impact);
 //                 for the eye only (FXList = name)

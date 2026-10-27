@@ -28,6 +28,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3Chrono.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
@@ -187,22 +188,31 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 		Coord3D from;
 		if (store && store->storedPlace(from))
 		{
-			// (R6.8) the Chronosphere: what is at the remembered place now goes there, as it stood
+			// (R6.8) the Chronosphere: what is at the remembered place now goes there, as it stood. (Multi-game 1.3.17b: the
+			// Mastermind's teleport) a squad's member goes with its squad: the squad is sent, once, its members with it
+			// (RA3ChronoUpdate)
 			const RA3ChronoSpecialPowerModuleData *sd = store->getRA3ChronoSpecialPowerModuleData();
 			store->clearStored();
 			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&from, sd->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
 			MemoryPoolObjectHolder hold(iter);
+			std::vector<ObjectID> sent;
 			for (Object *o = iter->first(); o; o = iter->next())
 			{
 				if (o == getObject() || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_MASKED))
 					continue;
 				if (sd->m_filter.isSet() && !sd->m_filter.matches(o, getObject()))
 					continue;
+				Object *goes = o;
+				if (Object *squad = CC3HordeMemberUpdate::squadOf(o))
+					goes = squad;
+				if (std::find(sent.begin(), sent.end(), goes->getID()) != sent.end())
+					continue;
+				sent.push_back(goes->getID());
 				Coord3D to = *loc;
-				to.x += o->getPosition()->x - from.x;
-				to.y += o->getPosition()->y - from.y;
+				to.x += goes->getPosition()->x - from.x;
+				to.y += goes->getPosition()->y - from.y;
 				if (chrono)
-					chrono->startMove(o->getID(), to, d->m_swapDelay, this);
+					chrono->startMove(goes->getID(), to, d->m_swapDelay, this);
 			}
 			return;
 		}
@@ -451,6 +461,9 @@ UpdateSleepTime RA3ChronoUpdate::update()
 				a->setPosition(&to);
 				if (AIUpdateInterface *ai = a->getAI())
 					ai->aiIdle(CMD_FROM_AI);
+				// (multi-game 1.3.17b) a squad: its members there too, in formation
+				if (CC3HordeContain *squad = CC3HordeContain::of(a))
+					squad->membersTeleport(to, a->getOrientation());
 				arrive(j, TRUE, j.ids[0]);
 			}
 		}

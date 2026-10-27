@@ -33,6 +33,10 @@
 // something CollidesWith takes (not one that came with it): INSTANT_DEATH_TELEPORTER_ONLY, what arrives dies (the
 // Chronosphere); HEALTH_SUBTRACTION, each loses as much health as the other had (the Chronal Rift: the weaker dies);
 // NONE or SWAP (the Chrono Swap: they change places), nothing.
+// (Multi-game 1.3.17b) Command & Conquer 3's and Kane's Wrath's Mastermind teleport is the Chronosphere's two picks: STORE
+// (StoreObjectsSpecialPowerUpdate, Radius 50, its Filter the power template's targets) and TELEPORT
+// (TeleportToCasterSpecialPower). A squad's member goes with its squad, the squad's members to their places around it
+// (CC3Horde.h).
 //
 //   Behavior = RA3ChronoSpecialPower ModuleTag_RA3Chrono1
 //     SpecialPowerTemplate = RA3_SpecialPowerChronoRiftSelectLvl1

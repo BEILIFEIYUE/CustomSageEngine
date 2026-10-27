@@ -184,6 +184,7 @@
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
+#include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
@@ -683,6 +684,7 @@ void ModuleFactory::init()
 	addModule( CC3MoveAndEvacuateSpecialPower );
 	addModule( CC3FlyOffAfterUnloadUpdate );
 	addModule( CC3TunnelContain );
+	addModule( CC3TemporaryOwnerSpecialPower );
 
 }
 

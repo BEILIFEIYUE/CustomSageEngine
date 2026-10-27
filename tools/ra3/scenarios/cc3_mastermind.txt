@@ -1,0 +1,80 @@
+# Command & Conquer 3 (multi-game 1.3.17b): the Scrin Mastermind. Headless (~/tools/scencrc.sh cc3mastermind on the
+# device). Teleport: it picks a place (its player's Seeker, a Shock Trooper squad and an enemy Predator there) and sends
+# what is there 400 away: the Seeker and the squad (its three members in formation round it) go, as they stood; the enemy
+# Predator stays. Mind control: told to attack an enemy Predator (which holds its fire), it walks within 200 and takes it;
+# after the reload (30 s) a second Predator: that one is its player's, the first goes back; an enemy commando cannot be
+# taken (the one it holds stays); an enemy rifle squad's member: the squad and its members, the Predator it held goes
+# back; when the Mastermind dies, the squad goes back.
+0: anchor at 1200 1000
+0: reveal
+0: spawn m me AlienMastermind at 700 1000 facing 0
+0: spawn t me AlienSeekerTank at 1200 990 facing 0
+0: spawn s me AlienShockTrooperSquad at 1210 1040 facing 0
+0: spawn e enemy GDIPredator at 1245 990 facing 180
+0: spawn p1 enemy GDIPredator at 700 1450 facing 270
+0: spawn p2 enemy GDIPredator at 1000 1450 facing 270
+0: m stance HOLD_FIRE
+0: t stance HOLD_FIRE
+0: s stance HOLD_FIRE
+0: e stance HOLD_FIRE
+0: p1 stance HOLD_FIRE
+0: p2 stance HOLD_FIRE
+5: member s1 s 1
+5: member s2 s 2
+5: member s3 s 3
+5: s1 stance HOLD_FIRE
+5: s2 stance HOLD_FIRE
+5: s3 stance HOLD_FIRE
+6: s1 stop
+6: s2 stop
+6: s3 stop
+every 60: report m t s e p1 p2
+20: expect s members = 3
+30: m ability CC3_SpecialPowerMastermindTeleportObjectSelect at 1220 1010
+31: expect m notready CC3_SpecialPowerMastermindTeleportObjectSelect
+40: m ability CC3_SpecialPowerMastermindTeleportObject at 1620 1010
+60: expect t distance at 1600 990 < 10
+60: expect s distance at 1610 1040 < 10
+60: expect s1 distance at 1610 1040 < 60
+60: expect s formed 20
+60: expect s members = 3
+60: expect e distance at 1245 990 < 10
+60: expect m distance at 700 1000 < 10
+60: expect m notready CC3_SpecialPowerMastermindTeleportObject
+100: m charge CC3_SpecialPower_ManipulateObject
+101: expect m ready CC3_SpecialPower_ManipulateObject
+110: m attack p1
+150: expect t distance at 1600 990 < 10
+150: expect s distance at 1610 1040 < 10
+150: expect s formed 20
+400: expect p1 owner me
+400: expect m distance p1 < 220
+400: expect m notready CC3_SpecialPower_ManipulateObject
+400: expect p2 owner enemy
+1200: expect m ready CC3_SpecialPower_ManipulateObject
+1210: m ability CC3_SpecialPower_ManipulateObject p2
+1600: expect p2 owner me
+1600: expect p1 owner enemy
+1610: spawn c enemy GDICommando near m 150 0 facing 180
+1610: c stance HOLD_FIRE
+1620: m charge CC3_SpecialPower_ManipulateObject
+1621: m ability CC3_SpecialPower_ManipulateObject c
+1700: expect c owner enemy
+1700: expect p2 owner me
+1710: spawn r enemy GDIRifleSoldierSquad near m -150 0 facing 0
+1710: r stance HOLD_FIRE
+1715: member r1 r 1
+1715: member r2 r 2
+1720: m charge CC3_SpecialPower_ManipulateObject
+1721: m ability CC3_SpecialPower_ManipulateObject r1
+1800: expect r owner me
+1800: expect r1 owner me
+1800: expect r2 owner me
+1800: expect p2 owner enemy
+1810: m kill
+1820: expect m dead
+1820: expect r owner enemy
+1820: expect r1 owner enemy
+1820: expect r2 owner enemy
+1820: expect p1 owner enemy
+1830: quit
