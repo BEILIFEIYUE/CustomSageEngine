@@ -405,7 +405,7 @@ Texture* CreateTargetImpl(unsigned width, unsigned height, bool depth, VkFormat 
 {
     if (width == 0 || height == 0 || width > 16384 || height > 16384) return nullptr;
     Texture* t = new Texture();
-    t->format       = depth ? g.depthFormat : (colorFormat != VK_FORMAT_UNDEFINED ? colorFormat : g.sceneFormat);
+    t->format       = depth ? g.depthFormat : (colorFormat != VK_FORMAT_UNDEFINED ? colorFormat : g.targetFormat);
     t->width        = width;
     t->height       = height;
     t->levels       = 1;
@@ -725,7 +725,7 @@ extern "C" VK8_Texture VK8_CreateRenderTargetFormat(unsigned width, unsigned hei
 {
     if (!g.ready) return 0;
     const VkFormat f = format == VK8_RTFMT_R32F ? VK_FORMAT_R32_SFLOAT
-                     : format == VK8_RTFMT_SCENE_SRGB ? SrgbOfFormat(g.sceneFormat)
+                     : format == VK8_RTFMT_SCENE_SRGB ? SrgbOfFormat(g.targetFormat)   // (R11: 8 bits also for a scene of floats)
                      : format == VK8_RTFMT_RGBA16F ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_UNDEFINED;
     Texture* t = nullptr;
     VK8_SEH_TRY {

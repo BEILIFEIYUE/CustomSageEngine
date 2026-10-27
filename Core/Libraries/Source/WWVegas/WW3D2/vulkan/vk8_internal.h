@@ -119,6 +119,7 @@ const VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
     X(CmdCopyBufferToImage) \
     X(CmdCopyBuffer) \
     X(CmdCopyImage) \
+    X(CmdBlitImage) \
     X(CmdCopyImageToBuffer) \
     X(CreateQueryPool) \
     X(DestroyQueryPool) \
@@ -252,6 +253,9 @@ struct State {
     VkImageView    sceneView = VK_NULL_HANDLE;
     VkDeviceMemory sceneMemory = VK_NULL_HANDLE;
     VkFormat       sceneFormat = VK_FORMAT_UNDEFINED;   // of sceneImage / the MSAA colour target
+    VkFormat       targetFormat = VK_FORMAT_UNDEFINED;  // (R11) of render targets in "the scene's format": the window's
+                                                        // (8 bits) also when the scene is of floats (VK8_SetHdrScene)
+    bool           hdrSceneWanted = false;              // (R11) VK8_SetHdrScene
     // Multisampled scene targets (MSAA), resolved into sceneImage / depthImage.
     unsigned       msaaSamples = 1;          // of the images below; 1 = none
     VkImage        msaaColorImage = VK_NULL_HANDLE;
@@ -261,6 +265,8 @@ struct State {
     VkImageView    msaaDepthView = VK_NULL_HANDLE;
     VkDeviceMemory msaaDepthMemory = VK_NULL_HANDLE;
     unsigned       passSamples = 1;          // samples of the rendering scope being recorded
+    unsigned       sceneFFDraws = 0;         // (VK8_SCENE_LOG) fixed-function / shader-program draws into the scene, this frame
+    unsigned       sceneProgramDraws = 0;
     VkSampleCountFlags sampleCounts = VK_SAMPLE_COUNT_1_BIT;   // usable for colour + depth/stencil
 
     VkCommandPool   commandPool = VK_NULL_HANDLE;
@@ -408,6 +414,10 @@ extern State g;
 // Drawing the scene now (not the interface, not a render target): the draws are
 // jittered (temporal AA), scaled (render scale) and write motion.
 inline bool InScenePass() { return g.frameInScene && g.rtColor == nullptr; }
+// (R11) the scene's image is of another format than the window's (VK8_SetHdrScene)
+inline bool SceneOwnFormat() { return g.sceneFormat != g.swapchainFormat; }
+// (R11) the scene's draws this frame gave linear colours (its grade says so)
+inline bool SceneLinearFrame() { return g.gradeFrame && g.grade.sceneLinear != 0; }
 
 // the sRGB-encoded twin of an 8-bit colour format (the format itself when it has none): a render target in it
 // stores what is drawn encoded and gives it back decoded, and takes a raw copy of the scene (VK8_RTFMT_SCENE_SRGB)

@@ -322,6 +322,13 @@ enum GradeCurve { CURVE_RESOLVE = 0, CURVE_LINEAR = 1, CURVE_GAMMA = 2 };
 void setSceneGrade(const Sage::Asset *lookupTable, float lutBlend, float bloomIntensity, unsigned curve = CURVE_RESOLVE,
                    float exposure = 1.0f);
 
+/// (R11) the scene is of 16-bit floats (GfxSetHdrScene): its draws can give linear colours (Red Alert 3's HDR frame target)
+bool sceneCanBeLinear();
+/// (R11) from now on the draws into the scene give linear colours (blended in linear space; the grade, which must be
+/// set this frame, turns them into the screen's), or the screen's colours again; nothing on a scene of 8 bits
+void setSceneLinear(bool linear);
+bool sceneLinear();
+
 /// a 1 x 1 texture of one colour (0xAARRGGBB), made once
 unsigned long long solidTexture(uint32_t argb);
 /// the GPU texture of a Texture asset (loaded once; 0 when it cannot be read); (R7.7) also an OnDemandTexture (its

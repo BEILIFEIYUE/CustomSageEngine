@@ -1757,6 +1757,13 @@ Bool RA3ModelDraw::mayShow(const Drawable *draw, const CameraClass &camera)
 void RA3ModelDraw::endFrame()
 {
 	++s_frame;
+	RA3Render::setSceneLinear(false);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::beginScene()
+{
+	RA3Render::setSceneLinear(TheGlobalData && TheGlobalData->m_ra3Only && RA3Render::sceneCanBeLinear());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1880,8 +1887,15 @@ void RA3ModelDraw::applyPostEffects()
 {
 	// GGC_RA3_GRADE=0: none (the scene's own gamma curve, to compare)
 	static const bool grade = !getenv("GGC_RA3_GRADE") || getenv("GGC_RA3_GRADE")[0] != '0';
-	if (!grade || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Render::ready())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Render::ready())
 		return;
+	// (R11) the scene in linear colours (beginScene) always has a grade: without the post effects the plain gamma curve
+	if (!grade)
+	{
+		if (RA3Render::sceneLinear())
+			RA3Render::setSceneGrade(nullptr, 0.0f, 0.0f, RA3Render::CURVE_GAMMA, 1.0f);
+		return;
+	}
 	const RA3Terrain::MapPostEffects &fx = RA3Terrain::mapPostEffects();
 	static std::string s_lookupName = "?";
 	static const Sage::Asset *s_lookup = nullptr;

@@ -25,6 +25,10 @@ bool GfxDrawingToBackBuffer();
 /// goes straight onto the screen.  Without a call this happens at Present.
 void GfxEndScene();
 
+/// (OpenCNC, R11) The 3D scene in 16-bit floats (linear colours, blended in linear space, kept above 1: Red Alert 3's
+/// HDR frame target), when the device can; set before the device is made (VK8_SetHdrScene).
+void GfxSetHdrScene(bool on);
+
 /// Anti-aliasing of the 3D scene (VK8_AntiAliasing: VK8_AA_NONE, VK8_AA_FXAA,
 /// VK8_AA_SMAA, VK8_AA_TAA, VK8_AA_MSAA2/4/8).  Can change between frames.
 void GfxSetAntiAliasing(int mode);

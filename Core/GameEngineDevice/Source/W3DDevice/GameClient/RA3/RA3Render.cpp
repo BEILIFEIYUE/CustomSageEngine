@@ -300,6 +300,9 @@ unsigned g_outlineMark = 0;              // (R10.4) OUTLINE_MARKS: the stencil m
 bool g_intoDepthTarget = false;         // beginTarget with one of them: values stay as they are
 std::set<VK8_Texture> g_linearTargets;  // render targets that keep linear colours (createLinearTarget)
 bool g_intoLinearTarget = false;        // beginTarget with one of them: the effects' colours stay linear
+bool g_intoTarget = false;              // beginTarget: drawing into a render target, not the scene
+bool g_sceneFloat = false;              // (R11) the scene's image is of 16-bit floats (GfxSetHdrScene)
+bool g_sceneLinear = false;             // (R11) setSceneLinear: the scene's draws give linear colours (this frame's world)
 
 void say(const char *fmt, ...)
 {
@@ -1297,7 +1300,11 @@ Model *loadModel(const Sage::Asset &c)
 									}
 							}
 						}
-				partsLog = std::string(c.name) + ": " + id + " shader " + part.mesh.shaderName + " technique '" +
+				// where the mesh's data came from (the stream; a patch's mesh listed without data: an older stream's)
+				const std::string from = std::string(" from ") + (s.object && s.object->stream ? s.object->stream->getName() : "?") +
+				                         (s.object && s.object->linked ? " (linked)" : "") + " source " +
+				                         (s.object && s.object->source ? s.object->source : "?");
+				partsLog = std::string(c.name) + ": " + id + from + " shader " + part.mesh.shaderName + " technique '" +
 				           part.mesh.techniqueName + "' sort " + std::to_string(part.mesh.sortLevel) + " geometry " +
 				           std::to_string(part.mesh.geometryType) + " hidden " + std::to_string(part.mesh.hidden ? 1 : 0) +
 				           " shadow " + std::to_string(part.mesh.castShadow ? 1 : 0) + " blended " +
@@ -1647,7 +1654,10 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 		// (R3.12) what is added onto the scene (DestBlend One: glows, caustics, additive particles) stays linear: Red
 		// Alert 3 adds linear colours; added after the conversion to gamma space they came out far too bright
 		const bool additive = rs.alphaBlendEnable && rs.destBlend == 2;
-		at[3] = g_gammaOut && !g_intoDepthTarget && !g_intoLinearTarget && !additive ? 1.0f : 0.0f;
+		// (R11) into a scene of floats in linear colours (Red Alert 3's HDR frame target): everything linear, blended in
+		// linear space, the grade turns it into the screen's colours
+		const bool linearScene = g_sceneLinear && !g_intoTarget;
+		at[3] = g_gammaOut && !g_intoDepthTarget && !g_intoLinearTarget && !linearScene && !additive ? 1.0f : 0.0f;
 	}
 }
 
@@ -2342,6 +2352,7 @@ bool beginTarget(unsigned long long renderTarget, uint32_t clearArgb)
 	g_api->Clear(VK8_CLEAR_COLOR | VK8_CLEAR_DEPTH, clearArgb, 1.0f, 0, nullptr, 0);
 	g_intoDepthTarget = g_depthTargets.count(renderTarget) != 0;
 	g_intoLinearTarget = g_linearTargets.count(renderTarget) != 0;
+	g_intoTarget = true;
 	return true;
 }
 
@@ -2349,6 +2360,7 @@ void endTarget()
 {
 	g_intoDepthTarget = false;
 	g_intoLinearTarget = false;
+	g_intoTarget = false;
 	if (ready())
 		g_api->SetRenderTarget(0, 0);
 }
@@ -2496,7 +2508,11 @@ bool ready()
 		}
 		VK8_DisplayInfo di = {};
 		if (g_api->GetDisplayInfo(&di))
+		{
 			g_gammaOut = di.surfaceFormat != 50 && di.surfaceFormat != 43;   // VK_FORMAT_B8G8R8A8_SRGB / R8G8B8A8_SRGB
+			g_sceneFloat = di.sceneFormat == 97;                             // VK_FORMAT_R16G16B16A16_SFLOAT
+			say("the scene: %s", g_sceneFloat ? "16-bit floats, linear colours (HDR)" : "the window's format, the screen's colours");
+		}
 	}
 	return g_api->IsReady() != 0;
 }
@@ -2905,6 +2921,7 @@ void setSceneGrade(const Sage::Asset *lookup, float lutBlend, float bloomIntensi
 	if (!ready() || g_api->size < sizeof(VK8_ProgramApi) || !g_api->SetSceneGrade)
 		return;
 	VK8_SceneGrade grade = {};
+	grade.sceneLinear = g_sceneLinear ? 1u : 0u;
 	grade.exposure = exposure > 0 ? exposure : 1.0f;
 	grade.curve = curve;
 	grade.bloomIntensity = bloomIntensity > 0 ? bloomIntensity : 0.0f;
@@ -2916,6 +2933,21 @@ void setSceneGrade(const Sage::Asset *lookup, float lutBlend, float bloomIntensi
 		grade.lutBlend = lutBlend;
 	}
 	g_api->SetSceneGrade(&grade);
+}
+
+bool sceneCanBeLinear()
+{
+	return ready() && g_sceneFloat;
+}
+
+void setSceneLinear(bool linear)
+{
+	g_sceneLinear = linear && g_sceneFloat;
+}
+
+bool sceneLinear()
+{
+	return g_sceneLinear;
 }
 
 void beginOutlines(const View &view)

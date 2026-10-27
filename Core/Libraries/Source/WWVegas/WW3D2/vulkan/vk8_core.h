@@ -84,6 +84,7 @@ typedef struct VK8_DisplayInfo {
     unsigned swapchainImageCount;
     unsigned presentMode;           // VkPresentModeKHR
     unsigned surfaceFormat;         // VkFormat
+    unsigned sceneFormat;           // VkFormat of the 3D scene's image (OpenCNC, R11: VK8_SetHdrScene)
 } VK8_DisplayInfo;
 
 // --- availability / lifecycle ---------------------------------------------
@@ -102,6 +103,14 @@ int  VK8_Present(void);                                     // 1 on success
 // later draws in the frame land on top of it with the same depth buffer.
 // Without a call the switch happens at VK8_Present.
 void VK8_EndScene(void);
+
+// (OpenCNC, R11) The 3D scene drawn into an image of 16-bit floats instead of the
+// window's format: linear colours, blended in linear space, kept above 1 (Red Alert 3's
+// HDR frame target). A frame whose program draws give linear colours says so with
+// VK8_SceneGrade.sceneLinear; its grade turns them into the screen's. Other frames keep
+// the screen's colours in it, copied as they are. Set before VK8_Init; when the device
+// cannot, the window's format is used (VK8_DisplayInfo.sceneFormat tells).
+void VK8_SetHdrScene(int on);
 
 // Anti-aliasing of the 3D scene (applied at VK8_EndScene; the interface is not affected).
 typedef enum VK8_AntiAliasing {
@@ -236,7 +245,8 @@ VK8_Texture VK8_CreateRenderTarget(unsigned width, unsigned height);
 // VK8_RTFMT_R32F (one 32-bit float: depth for shadow maps) or VK8_RTFMT_SCENE_SRGB (the
 // scene's format, sRGB-encoded: linear colours drawn into it are encoded, and sampling it
 // gives linear colours back; VK8_CopySceneColor copies the scene's gamma-space pixels into
-// it as they are, so that sampling decodes them).  Only shader programs draw into R32F and
+// it as they are, so that sampling decodes them; (R11) a scene of floats, VK8_SetHdrScene:
+// the window's 8-bit format, sRGB-encoded, the scene's linear colours encoded as copied).  Only shader programs draw into R32F and
 // SCENE_SRGB targets; VK8_RTFMT_RGBA16F holds four 16-bit floats (signed values: the water's
 // wave displacement), also for shader programs only.
 #define VK8_RTFMT_SCENE      0
@@ -300,6 +310,8 @@ typedef struct VK8_SceneGrade {
     float       lutBlend;       // 0..1
     unsigned    curve;          // from linear colours to the screen's: VK8_GRADE_RESOLVE (Red Alert 3's resolve
                                 // curve), VK8_GRADE_LINEAR (none: linear colours shown as they are), VK8_GRADE_GAMMA
+    unsigned    sceneLinear;    // (R11) 1: this frame's scene draws gave linear colours (VK8_SetHdrScene's image);
+                                // 0: the screen's colours (gamma), turned back into linear ones first
 } VK8_SceneGrade;
 #define VK8_GRADE_RESOLVE 0u
 #define VK8_GRADE_LINEAR  1u

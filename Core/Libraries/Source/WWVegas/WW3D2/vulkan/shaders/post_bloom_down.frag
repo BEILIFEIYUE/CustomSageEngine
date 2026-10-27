@@ -19,7 +19,9 @@ layout(push_constant) uniform Params {
 vec4 at(vec2 p)    // p: source pixels
 {
     p = clamp(p, vec2(0.5), pc.opt.zw - 0.5);
-    return texture(source, p * pc.map.zw);
+    const vec4 v = texture(source, p * pc.map.zw);
+    // (R11) a scene of floats may hold what no 8-bit one could: nothing below 0, no NaN or infinity spread by the blur
+    return any(isnan(v)) || any(isinf(v)) ? vec4(0.0) : max(v, vec4(0.0));
 }
 
 void main()

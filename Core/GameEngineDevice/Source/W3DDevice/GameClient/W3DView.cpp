@@ -2096,6 +2096,7 @@ void W3DView::draw()
 		W3DDisplay::m_3DScene->setCustomPassMode(customScenePassMode);
 		if (m_isWireFrameEnabled)
 			W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_CLEAR_LINE);
+		RA3ModelDraw::beginScene();	// (R11) Red Alert 3's world in linear colours into the scene of floats
 		W3DDisplay::m_3DScene->doRender( m_3DCamera );	// draws the Red Alert 3 models too (RTS3DScene::Flush)
 		RA3ModelDraw::renderOutlines( m_3DCamera );	// (R10.4) Red Alert 3's outlines of what is selected / under the mouse
 		RA3ModelDraw::applyPostEffects();	// (R10.5) and its post effects (bloom, resolve curve, lookup table)

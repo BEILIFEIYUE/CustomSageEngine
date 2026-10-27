@@ -16,7 +16,8 @@ layout(push_constant) uniform Params {
     vec4 glow;      // xy: pixels of the glow image per scene pixel; zw: 1 / its size
     vec4 glow2;     // xy: its size; z: the bloom's intensity (0: none); w: the exposure
     vec4 table;     // x: the table's size (0: none); y: how much of it (0..1); z: the curve (0 resolve, 1 none, 2 gamma)
-    vec4 space;     // x: 1 = the scene keeps gamma-space colours; y: 1 = the scene's image is sRGB-encoded
+    vec4 space;     // x: 1 = the scene keeps gamma-space colours (0: linear: an sRGB image, or a frame drawn in linear
+                    // colours into a scene of floats); y: 1 = the scene's image is sRGB-encoded
 } pc;
 
 vec3 tableAt(vec3 c)
@@ -33,6 +34,8 @@ vec3 tableAt(vec3 c)
 void main()
 {
     vec3 c = texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb;
+    // (R11) a scene of floats: nothing below 0, no NaN or infinity
+    c = any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : max(c, vec3(0.0));
     if (pc.space.x > 0.5) c = pow(max(c, vec3(0.0)), vec3(2.2));
     if (pc.glow2.z > 0.0) {
         const vec2 t = clamp(gl_FragCoord.xy * pc.glow.xy, vec2(0.5), pc.glow2.xy - 0.5);

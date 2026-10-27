@@ -146,8 +146,10 @@ uint64_t PipelineHash(const VK8_ProgramDraw& d)
         h = Mix(h, 0x600000000ull | (r.stencilRef & 255u) | (r.stencilMask & 255u) << 8 | (r.stencilWriteMask & 255u) << 16);
     }
     // the colour attachment's format (a render target may differ from the scene: an R32F shadow map)
+    // (R11: the scene itself in its own format, VK8_SetHdrScene)
     h = Mix(h, 0x200000000ull | g.passSamples | (uint64_t)(InScenePass() && g.motionPass) << 8 |
                (uint64_t)(g.rtColor && g.rtColor->format != g.swapchainFormat) << 9 |
+               (uint64_t)(!g.rtColor && g.frameInScene && SceneOwnFormat()) << 10 |
                (uint64_t)(g.rtColor ? (uint32_t)g.rtColor->format : 0u) << 12);
     return h;
 }
@@ -572,6 +574,7 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     if (gvb) gvb->lastUse = g.frameSerial + 1;
     if (gib) gib->lastUse = g.frameSerial + 1;
     ++g.drawCount;
+    if (InScenePass()) ++g.sceneProgramDraws;
     return 1;
 }
 

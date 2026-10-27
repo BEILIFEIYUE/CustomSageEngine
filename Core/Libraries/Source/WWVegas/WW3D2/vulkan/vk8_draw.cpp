@@ -10,8 +10,10 @@
 // ---------------------------------------------------------------------------
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 
 #include "vk8_internal.h"
 #include "vk8_shaders_spv.h"
@@ -150,6 +152,8 @@ PipelineKey MakeKey(const VK8_DrawCall& c)
     k.motion         = (InScenePass() && g.motionPass) ? 1 : 0;
     // (a render target made before the swapchain changed format)
     k.pad            = (g.rtColor && g.rtColor->format != g.swapchainFormat) ? 1 : 0;
+    // (R11) the scene itself in its own format (VK8_SetHdrScene)
+    if (!g.rtColor && g.frameInScene && SceneOwnFormat()) k.pad |= 2;
     for (int i = 0; i < VK8_MAX_TEXCOORDS; ++i) {
         k.texCoordOffset[i] = (int16_t)L.texCoordOffset[i];
         k.texCoordSize[i]   = L.texCoordOffset[i] >= 0 ? (uint8_t)L.texCoordSize[i] : 0;
@@ -861,5 +865,22 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     if (gvb) gvb->lastUse = g.frameSerial + 1;
     if (gib) gib->lastUse = g.frameSerial + 1;
     ++g.drawCount;
+    if (InScenePass()) {
+        // (VK8_SCENE_LOG=1) what fixed-function draws go into the scene: each kind once
+        ++g.sceneFFDraws;
+        static const bool log = getenv("VK8_SCENE_LOG") && getenv("VK8_SCENE_LOG")[0] == '1';
+        if (log) {
+            static std::set<uint64_t> seen;
+            const VK8_RenderState& r = c->state;
+            const uint64_t key = (uint64_t)L.stride | (uint64_t)L.positionType << 12 | (uint64_t)(c->stages[0].texture != 0) << 16 |
+                                 (uint64_t)r.alphaBlendEnable << 17 | (uint64_t)r.srcBlend << 20 | (uint64_t)r.destBlend << 28 |
+                                 (uint64_t)r.zEnable << 36 | (uint64_t)r.zWriteEnable << 37 | (uint64_t)L.diffuseOffset << 40;
+            if (seen.size() < 64 && seen.insert(key).second)
+                fprintf(stderr, "[vk8] scene fixed-function draw: stride %u position %u textured %d blend %d %u %u z %d %d "
+                        "diffuse %d, %u vertices (frame %llu)\n", L.stride, L.positionType, c->stages[0].texture != 0,
+                        r.alphaBlendEnable, r.srcBlend, r.destBlend, r.zEnable, r.zWriteEnable, L.diffuseOffset,
+                        c->vertexCount, (unsigned long long)g.frameSerial);
+        }
+    }
     return 1;
 }

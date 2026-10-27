@@ -137,6 +137,11 @@ void GfxEndScene()
     VK8_EndScene();
 }
 
+void GfxSetHdrScene(bool on)
+{
+    VK8_SetHdrScene(on ? 1 : 0);
+}
+
 void GfxSetAntiAliasing(int mode)
 {
     VK8_SetAntiAliasing(mode);

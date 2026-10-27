@@ -1216,7 +1216,26 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         VkImageCreateInfo ici = {};
         ici.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         ici.imageType     = VK_IMAGE_TYPE_2D;
+        // (R11) VK8_SetHdrScene: 16-bit floats, where the device can draw, blend, sample and copy them and blit them
+        // onto the swapchain's images; render targets "in the scene's format" keep the window's (8 bits)
+        g.targetFormat    = chosenFormat;
         g.sceneFormat     = chosenFormat;
+        if (g.hdrSceneWanted) {
+            // (and blit into the 8-bit targets, the sRGB ones too: the copies of the scene for the water's refraction)
+            VkFormatProperties hp = {}, sp = {}, tp = {};
+            g_api.GetPhysicalDeviceFormatProperties(g.physicalDevice, VK_FORMAT_R16G16B16A16_SFLOAT, &hp);
+            g_api.GetPhysicalDeviceFormatProperties(g.physicalDevice, chosenFormat, &sp);
+            g_api.GetPhysicalDeviceFormatProperties(g.physicalDevice, SrgbOfFormat(chosenFormat), &tp);
+            const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
+                VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+            if ((hp.optimalTilingFeatures & need) == need && (sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) &&
+                (tp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) {
+                g.sceneFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+                Trace("  scene: 16-bit floats (HDR)");
+            } else {
+                Trace("  scene: the device cannot draw it in 16-bit floats; the window's format");
+            }
+        }
         ici.format        = g.sceneFormat;
         ici.extent        = { extent.width, extent.height, 1 };
         ici.mipLevels     = 1;
@@ -1727,13 +1746,25 @@ static void CompositeScene(void)
                      VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_NONE,
                      VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-        VkImageCopy region = {};
-        region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        region.srcSubresource.layerCount = 1;
-        region.dstSubresource = region.srcSubresource;
-        region.extent = { g.extent.width, g.extent.height, 1 };
-        g_api.CmdCopyImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           swap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        if (SceneOwnFormat()) {
+            // (R11) a scene of floats (VK8_SetHdrScene): converted as it is copied
+            VkImageBlit blit = {};
+            blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            blit.srcSubresource.layerCount = 1;
+            blit.dstSubresource = blit.srcSubresource;
+            blit.srcOffsets[1] = { (int32_t)g.extent.width, (int32_t)g.extent.height, 1 };
+            blit.dstOffsets[1] = blit.srcOffsets[1];
+            g_api.CmdBlitImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               swap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+        } else {
+            VkImageCopy region = {};
+            region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region.srcSubresource.layerCount = 1;
+            region.dstSubresource = region.srcSubresource;
+            region.extent = { g.extent.width, g.extent.height, 1 };
+            g_api.CmdCopyImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               swap, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        }
         ImageBarrier(cmd, swap, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                      VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -1880,7 +1911,8 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
         else depth = OwnDepthTarget(color);
         if (!depth && !mainDepth) return 0;
         if (color->format != g.sceneFormat && color->format != SrgbOfFormat(g.sceneFormat) && color->format != VK_FORMAT_R32_SFLOAT &&
-            color->format != VK_FORMAT_R16G16B16A16_SFLOAT) {
+            color->format != VK_FORMAT_R16G16B16A16_SFLOAT && color->format != g.targetFormat &&
+            color->format != SrgbOfFormat(g.targetFormat)) {
             SetError("render target %ux%u was made for another swapchain format", color->width, color->height);
             return 0;
         }
@@ -1967,7 +1999,8 @@ extern "C" int VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth)
 static int CopySceneColorImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
 {
     Texture* dst = TextureFromHandle(dstHandle);
-    if (!dst || !dst->renderTarget || (dst->format != g.sceneFormat && dst->format != SrgbOfFormat(g.sceneFormat))) return 0;
+    if (!dst || !dst->renderTarget || (dst->format != g.sceneFormat && dst->format != SrgbOfFormat(g.sceneFormat) &&
+                                       dst->format != g.targetFormat && dst->format != SrgbOfFormat(g.targetFormat))) return 0;
     if (!g.frameOpen || !g.frameInScene || g.rtColor) return 0;    // only while the scene itself is drawn
     VkCommandBuffer cmd = g.frameCmd;
     g_api.CmdEndRendering(cmd);     // (resolves a multisampled scene into the scene image)
@@ -2001,8 +2034,21 @@ static int CopySceneColorImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
     region.srcOffset = { x0, y0, 0 };
     region.extent = { cw < dst->width ? cw : dst->width, ch < dst->height ? ch : dst->height, 1 };
     if (!region.extent.width || !region.extent.height) region.extent = { 1, 1, 1 };
-    g_api.CmdCopyImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    if (dst->format == g.sceneFormat || dst->format == SrgbOfFormat(g.sceneFormat)) {
+        // (the sRGB twin of an 8-bit scene: its bytes as they are, so that sampling decodes them)
+        g_api.CmdCopyImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    } else {
+        // (R11) a scene of floats into an 8-bit target: converted
+        VkImageBlit blit = {};
+        blit.srcSubresource = region.srcSubresource;
+        blit.dstSubresource = region.dstSubresource;
+        blit.srcOffsets[0] = region.srcOffset;
+        blit.srcOffsets[1] = { region.srcOffset.x + (int32_t)region.extent.width, region.srcOffset.y + (int32_t)region.extent.height, 1 };
+        blit.dstOffsets[1] = { (int32_t)region.extent.width, (int32_t)region.extent.height, 1 };
+        g_api.CmdBlitImage(cmd, g.sceneImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           dst->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+    }
     ImageBarrier(cmd, dst->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 1,
                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                  VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -2045,6 +2091,11 @@ extern "C" void VK8_SetOutlines(unsigned marked)
     if (g.ready && g.frameOpen && g.frameInScene) g.outlineMarks |= marked & VK8_OUTLINE_MASK;
 }
 
+extern "C" void VK8_SetHdrScene(int on)
+{
+    g.hdrSceneWanted = on != 0;
+}
+
 extern "C" void VK8_SetSceneGrade(const VK8_SceneGrade* grade)
 {
     if (!g.ready || !g.frameOpen || !g.frameInScene) return;
@@ -2058,7 +2109,15 @@ extern "C" void VK8_EndScene(void)
     VK8_SEH_TRY {
         if (!g.frameOpen && !BeginFrame()) return;
         LeaveRenderTarget();
-        if (g.frameInScene) CompositeScene();
+        if (g.frameInScene) {
+            // (VK8_SCENE_LOG=1) every 300 frames: the scene's fixed-function and shader-program draws
+            static const bool log = getenv("VK8_SCENE_LOG") && getenv("VK8_SCENE_LOG")[0] == '1';
+            if (log && g.frameSerial % 300 == 0)
+                fprintf(stderr, "[vk8] scene draws (frame %llu): %u fixed-function, %u shader programs\n",
+                        (unsigned long long)g.frameSerial, g.sceneFFDraws, g.sceneProgramDraws);
+            g.sceneFFDraws = g.sceneProgramDraws = 0;
+            CompositeScene();
+        }
     }
     VK8_SEH_EXCEPT("VK8_EndScene") {
     }
@@ -2823,6 +2882,7 @@ extern "C" int VK8_GetDisplayInfo(VK8_DisplayInfo* out)
     out->swapchainImageCount = g.imageCount;
     out->presentMode         = (unsigned)VK_PRESENT_MODE_FIFO_KHR;
     out->surfaceFormat       = (unsigned)g.swapchainFormat;
+    out->sceneFormat         = (unsigned)g.sceneFormat;
     return 1;
 }
 

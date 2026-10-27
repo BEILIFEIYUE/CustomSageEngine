@@ -1098,6 +1098,9 @@ void W3DDisplay::init()
 		{
 			SortingRendererClass::SetMinVertexBufferSize(1);
 		}
+		// OpenCNC (R11): Red Alert 3's scene in linear colours of 16-bit floats, as its HDR frame target
+		// (GGC_RA3_HDR_OLD=1: the window's format with the screen's colours, as before)
+		GfxSetHdrScene(TheGlobalData->m_ra3Only && !(getenv("GGC_RA3_HDR_OLD") && getenv("GGC_RA3_HDR_OLD")[0] == '1'));
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 			throw ERROR_INVALID_GFX;	//failed to initialize.  User probably doesn't have DX 8.1
 

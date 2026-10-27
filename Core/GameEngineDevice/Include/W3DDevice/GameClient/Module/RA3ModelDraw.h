@@ -128,6 +128,10 @@ public:
 	/// Alert 3's resolve curve always) on this frame's scene (RA3Render::setSceneGrade); from W3DView::draw with the
 	/// outlines
 	static void applyPostEffects();
+	/// (R11) Red Alert 3 mode: the world of this frame is drawn in linear colours into the scene of floats (Red Alert 3's
+	/// HDR frame target: RA3Render::setSceneLinear) until endFrame; its grade (applyPostEffects, always set then) turns
+	/// them into the screen's. From W3DView::draw before the scene. GGC_RA3_HDR_OLD=1 (no scene of floats): nothing
+	static void beginScene();
 	/// (R10.12) Red Alert 3 mode: the placement grid (GameClient/RA3GameAPI.h RA3PlacementGrid) on the ground and the sea,
 	/// with Red Alert 3's Decal effect (technique Alpha) and texture DecalBuildableSegment in UIDecalGrid's colours; from
 	/// the scene's flush after the water, before the blended parts (the building being placed is drawn over it)

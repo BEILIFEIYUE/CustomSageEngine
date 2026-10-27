@@ -1391,7 +1391,7 @@ void vk8::PostOutlines(VkCommandBuffer cmd)
     over[3] = 1.0f / (float)p.outlineExtent.height;
     over[4] = (float)area.width;
     over[5] = (float)area.height;
-    over[6] = IsSrgb(g.sceneFormat) ? 0.0f : 1.0f;
+    over[6] = IsSrgb(g.sceneFormat) || SceneLinearFrame() ? 0.0f : 1.0f;   // (R11: a frame drawn in linear colours)
     g_api.CmdPushConstants(cmd, p.layout2, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(over), over);
     g_api.CmdDraw(cmd, 3, 1, 0, 0);
     g_api.CmdEndRendering(cmd);
@@ -1431,6 +1431,8 @@ void vk8::PostGrade(VkCommandBuffer cmd)
     if (p.gradePipeline == VK_NULL_HANDLE) p.gradePipeline = CreatePostPipeline(p.gradeFrag, p.gradeLayout, g.sceneFormat, false);
     if (!p.bloomDownPipeline || !p.bloomBlurPipeline || !p.bloomAddPipeline || !p.gradePipeline) return;
     const bool srgb = IsSrgb(g.sceneFormat);
+    // (R11) the scene's colours are linear: an sRGB image decodes them, a frame drawn in linear colours (VK8_SetHdrScene)
+    const bool linear = srgb || SceneLinearFrame();
     const bool bloom = g.grade.bloomIntensity > 0.0f;
     if (!p.gradeTraced) {
         p.gradeTraced = true;
@@ -1488,7 +1490,7 @@ void vk8::PostGrade(VkCommandBuffer cmd)
         // (Red Alert 3's DownsampleInitial: half the kernel 1..5)
         const float ratio = (float)scene.width / (float)p.bloomExtent[S::kBloomH0].width;
         const float halfKernel = (float)(std::max(0, std::min(4, (int)(ratio / 2.0f - 0.5f))) + 1);
-        down(p.gradeSourceSet, scene, g.extent, S::kBloomH0, halfKernel, srgb ? 2.0f : 1.0f);
+        down(p.gradeSourceSet, scene, g.extent, S::kBloomH0, halfKernel, linear ? 2.0f : 1.0f);
         down(p.bloomSet[S::kBloomH0], p.bloomExtent[S::kBloomH0], p.bloomExtent[S::kBloomH0], S::kBloomM0, 2.0f, 0.0f);
         down(p.bloomSet[S::kBloomM0], p.bloomExtent[S::kBloomM0], p.bloomExtent[S::kBloomM0], S::kBloomL0, 2.0f, 0.0f);
         blur(S::kBloomL0, S::kBloomL1, false);
@@ -1528,7 +1530,7 @@ void vk8::PostGrade(VkCommandBuffer cmd)
         (float)h.width / (float)scene.width, (float)h.height / (float)scene.height, 1.0f / (float)h.width, 1.0f / (float)h.height,
         (float)h.width, (float)h.height, bloom ? g.grade.bloomIntensity : 0.0f, g.grade.exposure > 0.0f ? g.grade.exposure : 1.0f,
         lut ? (float)g.grade.lutSize : 0.0f, std::max(0.0f, std::min(1.0f, g.grade.lutBlend)), (float)std::min(2u, g.grade.curve), 0.0f,
-        srgb ? 0.0f : 1.0f, srgb ? 1.0f : 0.0f, 0.0f, 0.0f };
+        linear ? 0.0f : 1.0f, srgb ? 1.0f : 0.0f, 0.0f, 0.0f };
     g_api.CmdPushConstants(cmd, p.gradeLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
     g_api.CmdDraw(cmd, 3, 1, 0, 0);
     g_api.CmdEndRendering(cmd);
