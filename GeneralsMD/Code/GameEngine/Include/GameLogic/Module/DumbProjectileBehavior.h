@@ -58,6 +58,7 @@ public:
 	Bool m_orientToFlightPath;
 	Bool m_detonateCallsKill;
 	Bool m_ra3DetonateOnApex = FALSE;		///< OpenCNC (Red Alert 3, R5.11): goes off at the top of its flight (DETONATE_ON_APEX: the V4's MIRV)
+	Bool m_ra3Torpedo = FALSE;				///< OpenCNC (Red Alert 3, R11.2 (6)): a torpedo (BezierProjectile Type=TORPEDO): it goes on under the sea's surface
 	Int							m_garrisonHitKillCount;
 	KindOfMaskType	m_garrisonHitKillKindof;			///< the kind(s) of units that can be collided with
 	KindOfMaskType	m_garrisonHitKillKindofNot;		///< the kind(s) of units that CANNOT be collided with

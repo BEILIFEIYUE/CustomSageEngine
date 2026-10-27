@@ -671,9 +671,22 @@ public:
 			applyLine(hit);
 			return;
 		}
+		// (R11.2 (6)) Red Alert 3: only what the weapon can target (its RequiredAntiMask and ForbiddenAntiMask; the
+		// original's DamageNugget, 0x7BE800 / 0x7BE8D0, asks each one what its 0x79C150 asks of a target, 0x7138F0 among
+		// it): a bomb on the ground does not hurt what flies over it, the Desolator's radiation not a submerged
+		// submarine. GGC_RA3_AREAANTI_OLD=1: everyone in its radius, as before
+		static const Bool areaAntiOld = getenv("GGC_RA3_AREAANTI_OLD") && getenv("GGC_RA3_AREAANTI_OLD")[0] == '1';
+		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
 		forEachVictim(hit, m_radius, m_filter, m_arc, m_arcInverted,
 		              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *)
 		{
+			if (byAnti && !WeaponSet::antiMaskTakes(hit.weapon->getAntiMask(), victim, hit.weapon->getForbiddenAntiMask()))
+			{
+				if (logDamage())
+					fprintf(stderr, "[ra3damage] frame %u %s: not %s (what it can target)\n", TheGameLogic->getFrame(),
+					        hit.weapon->getName().str(), victim->getTemplate()->getName().str());
+				return;
+			}
 			// falling linearly from Amount at MinRadius to TaperOff at Radius; or a part of its full health (Yuriko's
 			// psychic crush, 4%)
 			Real amount = m_amount;

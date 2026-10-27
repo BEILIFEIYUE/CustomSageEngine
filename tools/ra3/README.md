@@ -178,6 +178,10 @@
   - `RA3_REPORT_AI=1` 时，报告加上姿态（`STANCE`）、AI 状态编号和当前目标（`GOAL`）。
   - （R6.10（二））还有当前武器的状态和弹匣里的发数（`WEAPON <名字> READY|OUT_OF_AMMO|BETWEEN_SHOTS|RELOADING|PRE_ATTACK AMMO <n>`）。
 - 场景 `sub.txt`（R5.6）：潜艇。阿库拉在水下 40，刺鳐打不了它；阿库拉攻击时浮上水面开火，停止 3 秒后下潜。
+  - （R11.2（六））浮上来是到水下 9 处（攻击时移动方式的 `WaterSurfaceHeightOffset=-9`），状态是 `SURFACED`，别的时候是 `SUBMERGED`（由移动方式设，不按高度）。
+  - 辐射场伤到水面的刺鳐、伤不到水下的阿库拉（范围伤害只打武器能打的类别）。
+  - 激流的鱼雷在水下走，伤到水下的阿库拉。
+  - 场景命令 `spawn ... onwater`：放在水面上（和 OCL 的 `USE_WATER_SURFACE` 一样；不加时放在地面，海里就是海底）。
 - 场景 `transport.txt`（R5.8）：运输。激流气垫船装 5 个步兵（第 6 个装不下）、载着走、放下、车毁时乘客一起死；突击运输车里的乘客从车里开火。场景命令 `<单位> enter <单位2>`、`exit`、`evacuate`、`kill`，`expect <单位> inside <单位2>|outside`、`expect <单位> passengers <比较> <数>`。
 - 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`GGC_RA3_BONES=1` 时日志列出找到的开火点骨骼。
 - 场景 `ifv.txt`（R5.8）：按乘客换武器。多功能步兵车空车时用导弹，装维和步兵换霰弹枪，装动员兵换机枪；多功能炮塔同样。场景命令 `expect <单位> noweapon <武器>`。
@@ -491,6 +495,7 @@
   - （R11.2（三））修了 `ForbiddenAntiMask`、目标类别、选目标看伤害块的过滤器以后，9 个目标的类别引擎和模型一致，剩下的差异：激流的鱼雷伤不到水下的阿库拉、激流少了打桥的第二把鱼雷、苏联工程师的手枪（5 对）、基洛夫在兵营上空不投弹、世纪轰炸机不起飞（2 对）、辐射轰炸伤到水下的阿库拉。`GGC_RA3_ANTI_OLD=1 GGC_RA3_REACH_OLD=1` 跑出来的是修之前的结果。
   - （R11.2（四））按 IDA 第五轮改了过滤器、"能不能打"、目标类别、无弹体武器的推迟以后：苏联工程师手枪的 5 对没了；"能不能打"没有一对变化。剩下的：激流少了打桥的鱼雷（3 对）、激流的鱼雷伤不到水下的阿库拉、基洛夫不投弹和世纪轰炸机不起飞、辐射轰炸伤到水下的阿库拉。数据一侧的目标类别也跟着改：建筑不加步兵、车辆，空中的车辆或飞机按车辆算，地面上步兵和车辆只取一个。
   - （R11.2（五））武器位按 `WeaponChoiceCriteria` 挑武器、后面武器位的其余武器也导入以后：激流的 `weapons-differ` 没了；光谱塔不再拿连接武器打敌人（武器的 `RadiusDamageAffects`）。
+  - （R11.2（六））潜艇按移动方式设在不在水下、范围伤害只打武器能打的类别、鱼雷在水下走以后：激流的鱼雷伤到水下的阿库拉，辐射轰炸不再伤它（差异 4、7）。剩下基洛夫、世纪轰炸机（差异 6）。入侵者打锤子坦克的一条 `engine-refuses` 是时序问题：它在第一次查询前已经打完一梭，伤害在查询后才到。
 - `AdditionalMaps`（R11.1（四））：红警 3 模式开局读完主资源流以后，再读 `data\additionalmaps\` 下的 `mapmetadata_<名字>.manifest`（只有一个点的，按名字排序，后读的同名资源取代先读的），日志里每个写一行 `[ra3] data\additionalmaps\...: N assets in M streams, K replace older ones: <被取代的资源名>`。1.12 原版自己的档案里没有这个目录，只有 mod（或按 mod 做的补丁）带。试法：写一个 `.skudef`，`add-big` 补丁或 mod 的档案，再 `add-config RA3_english_1.12.SkuDef`，用 `-ra3mod <它>` 启动。`GGC_RA3_ADDMAPS_OLD=1`：不读（以前的做法）。
 - 场景 `cc3_squadtank.txt`（多游戏接入 1.3.7，无窗口）：保持火力的突袭者四驱车被命令攻击民兵小队的一个成员，打死后接着打离自己最近的下一个，直到小队没了。`~/tools/scencrc.sh cc3squadtank`，基线 `crc_base_cc3squadtank.txt`。
 - 场景 `cc3_squadapc.txt`（多游戏接入 1.3.8，无窗口）：步枪小队上下 GDI 装甲运兵车（成员跟着上下，车上按小队算 1 位，第二个小队进不去），下车后站好队形；车里的成员向外开火打掉民兵小队；车被打掉时小队跟着没了。`~/tools/scencrc.sh cc3squadapc`，基线 `crc_base_cc3squadapc.txt`。

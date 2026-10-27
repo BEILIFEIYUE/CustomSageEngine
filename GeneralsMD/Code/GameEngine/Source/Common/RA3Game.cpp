@@ -1776,13 +1776,26 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		Real angle = 0;
-		if (i + 1 < w.size() && w[i] == "facing")
-			angle = (Real)atof(w[i + 1].c_str()) * PI / 180;
+		Bool onWater = FALSE;
+		for (size_t k = i; k < w.size(); ++k)
+		{
+			if (w[k] == "facing" && k + 1 < w.size())
+				angle = (Real)atof(w[++k].c_str()) * PI / 180;
+			else if (w[k] == "onwater")
+				onWater = TRUE;   // (R11.2 (6)) at the sea's surface, as an OCL's USE_WATER_SURFACE puts it (a radiation field)
+		}
 		Object *o = create(w[3].c_str(), owner, pos, angle);
 		if (!o)
 		{
 			scn("line %d: spawn %s: %s could not be created", c.line, w[1].c_str(), w[3].c_str());
 			return;
+		}
+		Real waterZ;
+		if (onWater && TheTerrainLogic->isUnderwater(o->getPosition()->x, o->getPosition()->y, &waterZ) && waterZ > o->getPosition()->z)
+		{
+			Coord3D at = *o->getPosition();
+			at.z = waterZ;
+			o->setPosition(&at);
 		}
 		g_scn.units[w[1]] = o->getID();
 		g_scn.kinds[w[1]] = o->getTemplate();

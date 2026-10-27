@@ -25,9 +25,11 @@ every 60: report v4 bk h1 h2 h3
 # one rocket, gone at the top of its flight; ten small ones on to the barracks, which is (nearly) destroyed. (R11.2
 # (1)) Its ScatterRadiusVsType (Radius 0.1, Rule ALL Include INFANTRY VEHICLE) is for every target by the original's
 # rule (ALL leaves out the KindOf step): the rocket goes straight at the barracks, the small ones come down close
-# together and one more of them takes another's blast on the way (about 100 each against its 1000: nine are 990)
+# together and one more of them takes another's blast on the way (about 100 each against its 1000: nine are 990).
+# (R11.2 (6)) Not so: a blast reaches only what its weapon can target (the warhead: on land, on the water, buildings; not
+# projectiles), so all ten come down and the barracks (1000) is destroyed
 122: expect objects SovietAntiStructureVehicleMIRVProjectile = 0
 122: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
 230: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 0
-230: expect bk health < 150
+230: expect bk gone
 235: quit

@@ -45,6 +45,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 
 
 static const Real DONUT_TIME_DELAY_SECONDS=2.5f;
@@ -382,6 +383,8 @@ LocomotorTemplate::LocomotorTemplate()
 	m_ultraAccurateSlideIntoPlaceFactor = 0.0f;
 	m_seaLevelZSpeed = 0.0f;
 	m_resubmergeDelay = 0;
+	m_ra3WaterSurfaceOffset = 0.0f;
+	m_ra3SmoothZ = FALSE;
 	m_takeOffAndLandingSpeed = 0.0f;
 	m_takeOffAndLandingEasing = 0.0f;
 
@@ -586,6 +589,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		// OpenCNC (Red Alert 3)
 		{ "SeaLevelZSpeed",		INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_seaLevelZSpeed) },
 		{ "ResubmergeDelay",		INI::parseDurationUnsignedInt, nullptr, offsetof(LocomotorTemplate, m_resubmergeDelay) },
+		{ "RA3WaterSurfaceOffset",		INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3WaterSurfaceOffset) },
+		{ "RA3SmoothZ",		INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3SmoothZ) },
 		{ "TakeOffAndLandingSpeed",		INI::parseVelocityReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingSpeed) },
 		{ "TakeOffAndLandingEasing",		INI::parsePercentToReal, nullptr, offsetof(LocomotorTemplate, m_takeOffAndLandingEasing) },
 		{ "RA3ActiveStatus",		INI::parseAsciiStringVector, nullptr, offsetof(LocomotorTemplate, m_ra3ActiveStatus) },
@@ -2252,9 +2257,26 @@ Bool Locomotor::getSeaLevelZ(Real x, Real y, Real *z) const
 	Real waterZ, terrainZ;
 	if (!TheTerrainLogic->isUnderwater(x, y, &waterZ, &terrainZ))
 		return FALSE;
-	// not under the sea's floor where the water is shallow
-	*z = max(waterZ + m_preferredHeight, terrainZ);
+	// not under the sea's floor where the water is shallow. (R11.2 (6)) from where the surface counts as
+	// (WaterSurfaceHeightOffset: the Akula attacking keeps 9 under the water)
+	const Real surface = waterZ + (ra3SubmergeOld() ? 0.0f : m_template->m_ra3WaterSurfaceOffset);
+	*z = max(surface + m_preferredHeight, terrainZ);
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Locomotor::ra3SubmergeOld()
+{
+	static const Bool old = getenv("GGC_RA3_SUBMERGE_OLD") && getenv("GGC_RA3_SUBMERGE_OLD")[0] == '1';
+	return old;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Locomotor::isRA3OnWater() const
+{
+	// (the original adds another of its numbers to the height, here none)
+	const Real RA3_WATER_DEPTH = 19.0f;
+	return (m_template->m_surfaces & LOCOMOTORSURFACE_WATER) != 0 && m_preferredHeight > -RA3_WATER_DEPTH;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2517,6 +2539,15 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 						pos.z += (waterZ > pos.z) ? step : -step;
 					else
 						pos.z = waterZ;
+					// (R11.2 (6)) SEA_LEVEL_SMOOTH_Z: SUBMERGED 0.1 or more away from where the surface counts as, else
+					// SURFACED (the original's 0x744630)
+					Real seaZ;
+					if (m_template->m_ra3SmoothZ && !ra3SubmergeOld() && TheTerrainLogic->isUnderwater(pos.x, pos.y, &seaZ))
+					{
+						const Bool under = fabs(pos.z - (seaZ + m_template->m_ra3WaterSurfaceOffset)) >= 0.1f;
+						RA3WeaponStatuses::set(obj, "SUBMERGED", under);
+						RA3WeaponStatuses::set(obj, "SURFACED", !under);
+					}
 				} else if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
 					pos.z = waterZ;
 				} else {

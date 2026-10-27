@@ -222,6 +222,8 @@ private:
 	Real											m_ultraAccurateSlideIntoPlaceFactor;			///< how much we can fudge turning when ultra-accurate
 	Real											m_seaLevelZSpeed;				///< OpenCNC (Red Alert 3's SEA_LEVEL_SMOOTH_Z): how fast it goes up or down to its height on the sea, per frame (0: at once)
 	UnsignedInt								m_resubmergeDelay;			///< OpenCNC (Red Alert 3): frames after its last shot it keeps its ATTACKING locomotor set (a submarine stays up)
+	Real											m_ra3WaterSurfaceOffset;	///< OpenCNC (Red Alert 3's WaterSurfaceHeightOffset, R11.2 (6)): where the sea's surface counts as, from the water's height (the Akula attacking: 9 under it)
+	Bool											m_ra3SmoothZ;				///< OpenCNC (Red Alert 3's SEA_LEVEL_SMOOTH_Z, R11.2 (6)): it sets its object's SUBMERGED / SURFACED (the submarines)
 	Real											m_takeOffAndLandingSpeed;	///< OpenCNC (Red Alert 3's EasingTakeOffAndLanding, the Japanese transformers): up to its height or down to the ground at most this fast, per frame, whatever its lift (0: not so)
 	Real											m_takeOffAndLandingEasing;	///< OpenCNC (Red Alert 3's EasingPercentage): slower near the end; the more, the slower (0: at full speed)
 	std::vector<AsciiString>	m_ra3ActiveStatus;				///< OpenCNC (Red Alert 3's ActiveObjectStatus, R11.1): Red Alert 3 statuses its object has while this is its locomotor (a water one's WATER_LOCOMOTOR_ACTIVE: the Riptide ACV's torpedoes need it)
@@ -319,6 +321,12 @@ public:
 	Bool getLocomotorWorksWhenDead() const { return m_template->m_locomotorWorksWhenDead; }
 	Bool getStickToGround() const { return m_template->m_stickToGround; }
 	UnsignedInt getResubmergeDelay() const { return m_template->m_resubmergeDelay; }
+	/// OpenCNC (Red Alert 3, R11.2 (6)): whether its object counts as on the water while this is its locomotor (the
+	/// original's 0x6DDAC0: a water surface, and its height not below 19 under the water)
+	Bool isRA3OnWater() const;
+	/// OpenCNC (Red Alert 3, R11.2 (6)): the submarines' SUBMERGED and SURFACED by their locomotor, not their height
+	/// (the original's 0x744630); GGC_RA3_SUBMERGE_OLD=1: by their height (AIUpdate), as before
+	static Bool ra3SubmergeOld();
 	/// OpenCNC (Red Alert 3): where a ship (SEA_LEVEL) keeps on the sea at (x, y): the water's surface and its preferred
 	/// height under or over it (the submarines go under). FALSE when it does not keep to the sea or there is no sea there.
 	Bool getSeaLevelZ(Real x, Real y, Real *z) const;

@@ -47,6 +47,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "GameLogic/AI.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -518,6 +519,33 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 		return mask;
 	}
 	const Coord3D *pos = victim->getPosition();
+	// (R11.2 (6)) under the water, on it, a building, on land, as the original has them (0x711780): SUBMERGED its status
+	// (the submarines' locomotors set it, Locomotor::handleBehaviorZ); on the water its status SURFACED or
+	// SURFACED_IMMOBILE, or its locomotor is a water one (Locomotor::isRA3OnWater); else a building (on land or on the
+	// water); else on land. Then infantry, or a vehicle. GGC_RA3_SUBMERGE_OLD=1: by its height and the ground under it
+	if (!old && !old2 && !Locomotor::ra3SubmergeOld())
+	{
+		static const Int SUBMERGED = RA3WeaponStatuses::statusIndex("SUBMERGED");
+		static const Int SURFACED = RA3WeaponStatuses::statusIndex("SURFACED");
+		static const Int SURFACED_IMMOBILE = RA3WeaponStatuses::statusIndex("SURFACED_IMMOBILE");
+		const AIUpdateInterface *ai = victim->getAI();
+		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		if (RA3WeaponStatuses::isOn(victim, SUBMERGED))
+			mask |= WEAPON_ANTI_SUBMERGED;
+		else if (RA3WeaponStatuses::isOn(victim, SURFACED) || RA3WeaponStatuses::isOn(victim, SURFACED_IMMOBILE) ||
+		         (loco && loco->isRA3OnWater()))
+			mask |= WEAPON_ANTI_WATER;
+		else if (victim->isKindOf(KINDOF_STRUCTURE))
+			return mask | WEAPON_ANTI_STRUCTURE |
+			       (TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND);
+		else
+			mask |= WEAPON_ANTI_LAND;
+		if (victim->isKindOf(KINDOF_INFANTRY))
+			mask |= WEAPON_ANTI_INFANTRY;
+		else if (victim->isKindOf(KINDOF_VEHICLE))
+			mask |= WEAPON_ANTI_VEHICLE;
+		return mask;
+	}
 	if (victim->isKindOf(KINDOF_STRUCTURE))
 	{
 		mask |= WEAPON_ANTI_STRUCTURE;

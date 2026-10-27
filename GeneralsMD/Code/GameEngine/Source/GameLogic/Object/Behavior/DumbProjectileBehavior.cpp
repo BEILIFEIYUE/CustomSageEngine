@@ -85,6 +85,7 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "TumbleRandomly", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_tumbleRandomly ) },
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_detonateCallsKill ) },
 		{ "RA3DetonateOnApex", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3DetonateOnApex ) },
+		{ "RA3Torpedo", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Torpedo ) },
 		{ "OrientToFlightPath", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_orientToFlightPath ) },
 
 		{ "FirstHeight",					INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_firstHeight ) },
@@ -526,10 +527,43 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// GGC_RA3_EFFECTS=2: why each projectile went off, and where (with WeaponEffect.cpp's victims)
+static Bool logDetonations()
+{
+	static const Bool on = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	return on;
+}
+
+static void logDetonation(const Object *projectile, const char *why, const Object *other)
+{
+	if (!logDetonations() || !projectile)
+		return;
+	const Coord3D *p = projectile->getPosition();
+	fprintf(stderr, "[ra3projectile] frame %u %s %u goes off (%s%s%s) at %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
+	        projectile->getTemplate()->getName().str(), (unsigned)projectile->getID(), why, other ? ": " : "",
+	        other ? other->getTemplate()->getName().str() : "", p->x, p->y, p->z);
+	if (other)
+		fprintf(stderr, "[ra3projectile]   %s %u at %.1f %.1f %.1f\n", other->getTemplate()->getName().str(), (unsigned)other->getID(),
+		        other->getPosition()->x, other->getPosition()->y, other->getPosition()->z);
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 {
 	const DumbProjectileBehaviorModuleData* d = getDumbProjectileBehaviorModuleData();
+
+	// OpenCNC (Red Alert 3, R11.2 (6)): to a torpedo the sea's surface is no ground (Object's height is above the water);
+	// under it, it goes on to its target (a submerged submarine: the Riptide ACV's at the Akula). The sea's floor still
+	// is. GGC_RA3_TORPEDO_OLD=1: it goes off at the surface, as before
+	static const Bool torpedoOld = getenv("GGC_RA3_TORPEDO_OLD") && getenv("GGC_RA3_TORPEDO_OLD")[0] == '1';
+	if (other == nullptr && d->m_ra3Torpedo && !torpedoOld && TheGlobalData->m_ra3Only)
+	{
+		const Coord3D *p = getObject()->getPosition();
+		Real waterZ, groundZ;
+		if (TheTerrainLogic->isUnderwater(p->x, p->y, &waterZ, &groundZ) && p->z > groundZ)
+			return true;
+	}
 
 	if (other != nullptr)
 	{
@@ -585,6 +619,7 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 	}
 
 	// collided with something... blow'd up!
+	logDetonation(getObject(), other ? (other->getID() == m_victimID ? "ran into its target" : "ran into something") : "ran into the ground", other);
 	detonate();
 
 	// mark ourself as "no collisions" (since we might still exist in slow death mode)
@@ -648,6 +683,7 @@ UpdateSleepTime DumbProjectileBehavior::update()
 	if (m_lifespanFrame != 0 && TheGameLogic->getFrame() >= m_lifespanFrame)
 	{
 		// lifetime demands detonation
+		logDetonation(getObject(), "its lifetime ran out", nullptr);
 		detonate();
 		return UPDATE_SLEEP_NONE;
 	}
@@ -658,6 +694,7 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		// No more steps to use. Would go out of bounds on vector, so have to do something.
 		// We could allow physics to take over and make us fall, but the point of this whole task
 		// is to guarantee where the shell explodes.  This way, it _will_ explode at the target point.
+		logDetonation(getObject(), "at the end of its flight", nullptr);
 		detonate();
 		return UPDATE_SLEEP_NONE;
 	}

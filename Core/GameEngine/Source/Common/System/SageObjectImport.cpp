@@ -74,6 +74,38 @@ std::vector<uint32_t> antiMask(const TokenObject &weapon)
 	return weapon.getFlags(own ? "RequiredAntiMask" : "AntiMask", WeaponAntiWords);
 }
 
+/// a weapon's engine fields for what it can target (RequiredAntiMask) and must not (ForbiddenAntiMask): the air classes
+/// as the engine has them, and Red Alert 3's classes of what is not in the air instead of the engine's AntiGround
+/// (Weapon.h, WEAPON_ANTI_RA3_SURFACE)
+int enumValue(const EnumName *table, const char *name);
+
+std::string antiLines(const TokenObject &t)
+{
+	static const struct { const char *ra3, *engine; } ANTI[] = {
+		{"ANTI_GROUND", "AntiLand"}, {"ANTI_WATER", "AntiWater"}, {"ANTI_SUBMERGED", "AntiSubmerged"},
+		{"ANTI_STRUCTURE", "AntiStructure"}, {"ANTI_PROJECTILE", "AntiProjectile"}, {"ANTI_SMALL_MISSILE", "AntiSmallMissile"},
+		{"ANTI_AIRBORNE_VEHICLE", "AntiAirborneVehicle"}, {"ANTI_AIRBORNE_INFANTRY", "AntiAirborneInfantry"},
+		{"ANTI_BALLISTIC_MISSILE", "AntiBallisticMissile"}, {"ANTI_MINE", "AntiMine"}, {"ANTI_PARACHUTE", "AntiParachute"},
+		{"ANTI_LIFTED_GROUND_UNIT", "AntiLiftedGroundUnit"}, {"ANTI_INFANTRY", "AntiInfantry"}, {"ANTI_VEHICLE", "AntiVehicle"},
+	};
+	std::string s;
+	const std::vector<uint32_t> anti = antiMask(t);
+	s += "  AntiGround = No\n";
+	for (const auto &a : ANTI)
+		if (flagSet(anti, enumValue(WeaponAntiNames, a.ra3)))
+			s += std::string("  ") + a.engine + " = Yes\n";
+	// (R11.2 (3)) what it must not target (ForbiddenAntiMask: the dolphin's sonar and the Naginata's torpedoes
+	// at what is on land), Red Alert 3 and Uprising
+	if (!Sage::prefixedObjects() && t.has("ForbiddenAntiMask"))
+	{
+		const std::vector<uint32_t> forbidden = t.getFlags("ForbiddenAntiMask", WeaponAntiWords);
+		for (const auto &a : ANTI)
+			if (flagSet(forbidden, enumValue(WeaponAntiNames, a.ra3)))
+				s += std::string("  Forbidden") + a.engine + " = Yes\n";
+	}
+	return s;
+}
+
 /// a value of one of the current game's enumerations in Red Alert 3's numbering (the tables written out here are
 /// in it), by its name; -1 when Red Alert 3 has no such value (Uprising's sound slots soundRotateStart...)
 int ra3Value(const EnumName *current, const EnumName *ra3, int value)
@@ -1348,6 +1380,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 			std::string ws = "Weapon " + later + "\n";
 			ws += "  PrimaryDamage = 0\n  PrimaryDamageRadius = 0\n  AttackRange = 1\n  WeaponSpeed = 99999\n";
 			ws += "  RadiusDamageAffects = " + (affects.empty() ? std::string("ENEMIES") : affects) + "\n";
+			// (R11.2 (6)) and what its weapon can target: its damage reaches only that (DamageEffect, the Apollo's cannon
+			// at aircraft 0.1 s after the shot)
+			ws += antiLines(t);
 			ws += d.second;
 			ws += "End\n\n";
 			res.weaponIni += ws;
@@ -1496,29 +1531,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	}
 	// what it can target (RequiredAntiMask): the air classes as the engine has them, and Red Alert 3's classes
 	// of what is not in the air instead of the engine's AntiGround (Weapon.h, WEAPON_ANTI_RA3_SURFACE)
-	{
-		static const struct { const char *ra3, *engine; } ANTI[] = {
-			{"ANTI_GROUND", "AntiLand"}, {"ANTI_WATER", "AntiWater"}, {"ANTI_SUBMERGED", "AntiSubmerged"},
-			{"ANTI_STRUCTURE", "AntiStructure"}, {"ANTI_PROJECTILE", "AntiProjectile"}, {"ANTI_SMALL_MISSILE", "AntiSmallMissile"},
-			{"ANTI_AIRBORNE_VEHICLE", "AntiAirborneVehicle"}, {"ANTI_AIRBORNE_INFANTRY", "AntiAirborneInfantry"},
-			{"ANTI_BALLISTIC_MISSILE", "AntiBallisticMissile"}, {"ANTI_MINE", "AntiMine"}, {"ANTI_PARACHUTE", "AntiParachute"},
-			{"ANTI_LIFTED_GROUND_UNIT", "AntiLiftedGroundUnit"}, {"ANTI_INFANTRY", "AntiInfantry"}, {"ANTI_VEHICLE", "AntiVehicle"},
-		};
-		const std::vector<uint32_t> anti = antiMask(t);
-		s += "  AntiGround = No\n";
-		for (const auto &a : ANTI)
-			if (flagSet(anti, enumValue(WeaponAntiNames, a.ra3)))
-				s += std::string("  ") + a.engine + " = Yes\n";
-		// (R11.2 (3)) what it must not target (ForbiddenAntiMask: the dolphin's sonar and the Naginata's torpedoes
-		// at what is on land), Red Alert 3 and Uprising
-		if (!Sage::prefixedObjects() && t.has("ForbiddenAntiMask"))
-		{
-			const std::vector<uint32_t> forbidden = t.getFlags("ForbiddenAntiMask", WeaponAntiWords);
-			for (const auto &a : ANTI)
-				if (flagSet(forbidden, enumValue(WeaponAntiNames, a.ra3)))
-					s += std::string("  Forbidden") + a.engine + " = Yes\n";
-		}
-	}
+	s += antiLines(t);
 	// RA3 audio events become engine audio events of the same name (Common/SageAudio.h)
 	if (const Asset *fire = t.getRef("FireSound"))
 		s += std::string("  FireSound = ") + fire->instanceName() + "\n";
@@ -1984,7 +1997,7 @@ float Importer::projectileSpeed(const Asset &go, float distance)
 //    falling up to TerminalVelocity); here a straight flight at that speed (projectileSpeed), that keeps on the
 //    target.
 // Not read yet: Acceleration (the speed is the weapon's from the start), MaxDistanceToTravel,
-// FIRE_STRAIGHT_THEN_CURVE (torpedoes), DETONATE_ON_APEX (the MIRV), GroundHitFX, the bounces.
+// FIRE_STRAIGHT_THEN_CURVE (torpedoes), GroundHitFX, the bounces.
 std::string Importer::projectile(const Asset &go)
 {
 	const std::string name = objectName(go.instanceName());
@@ -2056,6 +2069,10 @@ std::string Importer::projectile(const Asset &go)
 			// (R5.11) going off at the top of its flight (the V4's MIRV, which then sends its rockets on: its FireWeaponWhenDead)
 			if (flag("DETONATE_ON_APEX"))
 				flight += "    RA3DetonateOnApex = Yes\n";
+			// (R11.2 (6)) a torpedo goes on under the sea's surface (Type: MISSILE, TORPEDO, in the schema's order)
+			const int BEZIER_TORPEDO = 1;
+			if (m.getInt("Type") == BEZIER_TORPEDO)
+				flight += "    RA3Torpedo = Yes\n";
 		}
 		else if (m.isType("ProjectileUpdate") && flight.empty())
 		{
@@ -2285,6 +2302,12 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  SeaLevelZSpeed = " + num(takeOffAndLanding * 15) + "\n";
 		if (t.has("ResubmergeDelay"))
 			s += "  ResubmergeDelay = " + num(f("ResubmergeDelay") * 1000) + "\n";
+		// (R11.2 (6)) where the surface counts as (WaterSurfaceHeightOffset: the Akula attacking, 9 under the water), and
+		// whether it sets its object's SUBMERGED / SURFACED by it (SEA_LEVEL_SMOOTH_Z: Locomotor::handleBehaviorZ)
+		if (f("WaterSurfaceHeightOffset") != 0)
+			s += "  RA3WaterSurfaceOffset = " + num(f("WaterSurfaceHeightOffset")) + "\n";
+		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z"))
+			s += "  RA3SmoothZ = Yes\n";
 	}
 	if (air)
 	{
@@ -2345,8 +2368,9 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	}
 	// (R11.1) what its object is while this is its locomotor (ActiveObjectStatus, ActiveModelConditions; the engine's
 	// AIUpdateInterface::applyRA3LocomotorState): a water locomotor's WATER_LOCOMOTOR_ACTIVE (the Riptide ACV's torpedoes
-	// need it) and OVER_WATER. Not SUBMERGED / SURFACED (a submarine's, kept by AIUpdateInterface: R5.6) nor the model
-	// condition OVER_WATER (kept by the locomotor where it goes: R5.12, R10.14)
+	// need it) and OVER_WATER. Not SUBMERGED / SURFACED (a submarine's, kept by its SEA_LEVEL_SMOOTH_Z locomotor where it
+	// is: R11.2 (6); before, by AIUpdateInterface: R5.6) nor the model condition OVER_WATER (kept by the locomotor where it
+	// goes: R5.12, R10.14)
 	{
 		std::string status;
 		const std::string all = flagNames(t.getFlags("ActiveObjectStatus", ObjectStatusWords), ObjectStatusNames);
@@ -5937,8 +5961,8 @@ std::string Importer::object(const Asset &go)
 	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
 	// (R5.6) weapons for statuses the object comes into and out of: one engine weapon set for each combination. (R5.9) Each
 	// such status the object's weapons depend on has one of the flags RA3_STATUS_1..8 (RA3WeaponStatuses: in the order
-	// listed there): AIUpdateInterface sets SUBMERGED / SURFACED (a submarine under the sea has its dummy weapon, up at
-	// the surface its torpedoes), RA3StatusBitsUpgrade WEAPON_UPGRADED_* (a heroic Apocalypse tank's cannon), OpenContain
+	// listed there): its SEA_LEVEL_SMOOTH_Z locomotor sets SUBMERGED / SURFACED (R11.2 (6): a submarine under the sea has
+	// its dummy weapon, up at the surface its torpedoes), RA3StatusBitsUpgrade WEAPON_UPGRADED_* (a heroic Apocalypse tank's cannon), OpenContain
 	// CONTAINER_OCCUPIED (the IFV), its toggle abilities their states' statuses (GENERIC_TOGGLE_STATE: the Hammer tank's
 	// cannon or leech beam). The other statuses: as the object starts
 	// (R11.1 (2)) OpenContain INSIDE_GARRISON (the Shinobi's sword not from a garrison)

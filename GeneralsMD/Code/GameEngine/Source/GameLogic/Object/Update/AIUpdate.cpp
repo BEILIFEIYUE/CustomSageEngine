@@ -1198,8 +1198,10 @@ UpdateSleepTime AIUpdateInterface::update()
 		subMachineSleep = tmp;
 
 	// OpenCNC (Red Alert 3): under the sea's surface or not, for the weapons that need one or the other (a submarine:
-	// its torpedoes once it is up). Its height above the sea: Object::calculateHeightAboveTerrain
-	if (TheGlobalData->m_ra3Only && !obj->isEffectivelyDead())
+	// its torpedoes once it is up). Its height above the sea: Object::calculateHeightAboveTerrain. (R11.2 (6)) not
+	// so: its SEA_LEVEL_SMOOTH_Z locomotor sets them (Locomotor::handleBehaviorZ), nothing else; GGC_RA3_SUBMERGE_OLD=1:
+	// here, as before
+	if (TheGlobalData->m_ra3Only && !obj->isEffectivelyDead() && Locomotor::ra3SubmergeOld())
 	{
 		const Coord3D *pos = obj->getPosition();
 		const Real RA3_SUBMERGED_DEPTH = 10.0f;	// as WeaponSet's getVictimAntiMask

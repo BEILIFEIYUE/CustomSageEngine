@@ -2,6 +2,8 @@
 # (ANTI_SUBMERGED: torpedoes) can attack it, so an enemy Stingray (its Tesla gun: on the water) does not fire at it.
 # Attacking, the Akula takes its ATTACKING locomotor set: it comes up to the surface (at 1.5 a Red Alert 3 frame); 3 s
 # (ResubmergeDelay) after its last shot it goes down again.
+# (R11.2 (6)) Up, it keeps 9 under the water (its attacking locomotor's WaterSurfaceHeightOffset -9, PreferredHeight 0),
+# where it counts as SURFACED; anywhere else it is SUBMERGED (the original's 0x744630: by its locomotor, not its height).
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics:
 #   -headless -noFPSLimit; RA3_REPORT_AI=1 adds the AI state and the locomotor to report.
 
@@ -15,6 +17,8 @@
 6: tg stop
 30: report ak st tg
 30: expect ak height = -40
+30: expect ak status SUBMERGED
+30: expect ak nostatus SURFACED
 30: measure st vs ak
 30: st attack ak
 120: measure st report
@@ -25,12 +29,29 @@
 130: measure ak vs tg
 130: ak attack tg
 220: report ak tg
-220: expect ak height > -1
+220: expect ak height = -9
+220: expect ak status SURFACED
+220: expect ak nostatus SUBMERGED
 280: ak stop
 281: report ak
-281: expect ak height > -1
+281: expect ak height = -9
 400: report ak tg
 400: measure ak report
 400: expect ak shots > 0
 400: expect ak height = -40
-405: quit
+400: expect ak status SUBMERGED
+# (R11.2 (6)) the Desolator's radiation field (its weapon: what is on land, on the water, buildings) hurts the Stingray
+# on the water, not the submerged Akula
+401: spawn df1 enemy DesolatorField_DesolatorBomb near ak 0 0 onwater
+401: spawn df2 enemy DesolatorField_DesolatorBomb near st 0 0 onwater
+410: report ak st
+410: expect ak health = 1250
+410: expect st health < 450
+# (R11.2 (6)) a Riptide ACV's torpedoes go on under the surface and hurt the submerged Akula (40, half against its armour)
+900: spawn rt enemy AlliedAntiInfantryVehicle near ak 110 0 facing 180
+901: rt stance HOLD_FIRE
+910: rt attack ak
+1000: report ak rt
+1000: expect ak health < 1250
+1000: expect ak status SUBMERGED
+1005: quit
