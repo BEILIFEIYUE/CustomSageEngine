@@ -163,6 +163,9 @@ const char* const KindOfMaskType::s_bitNameList[] =
 	"IGNORE_DOCKING_BONES",
 	"NO_ATTACK_WARNING",
 	"COVER",
+	"GARRISON",
+	"HUSK",
+	"BRIDGE_SEGMENT",
 
 	nullptr
 };

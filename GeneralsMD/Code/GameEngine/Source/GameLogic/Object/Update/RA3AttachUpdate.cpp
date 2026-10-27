@@ -39,8 +39,18 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 
+#include <cstdio>
+#include <cstdlib>
+
 namespace
 {
+/// GGC_RA3_ABILITY=1: the booby traps that go off, and why, in the log
+bool logTraps()
+{
+	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	return on;
+}
+
 // Flags = ONE_ATTACH_PER_PARENT STICK_TO_PARENT ... (the ones it knows; the rest left out)
 void parseFlags(INI *ini, void *, void *store, const void *)
 {
@@ -148,6 +158,10 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MoneyOnParentDeath", INI::parsePercentToReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyOnParentDeath) },
 		{ "MoneyRequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyRequiredStatus) },
 		{ "MoneyForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyForbiddenStatus) },
+		{ "SpecialWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3AttachUpdateModuleData, m_specialWeapon) },
+		{ "FireConditionsOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_fireConditionsOnParent) },
+		{ "PreventEnteringStatusOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_preventEnteringStatusOnParent) },
+		{ "AllowTriggerOnAllies", INI::parseBool, nullptr, offsetof(RA3AttachUpdateModuleData, m_allowTriggerOnAllies) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -155,7 +169,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3AttachUpdate::RA3AttachUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
-	m_parent(INVALID_ID), m_lastHitMine(FALSE), m_goingTo(INVALID_ID), m_nextScan(0)
+	m_parent(INVALID_ID), m_lastHitMine(FALSE), m_goingTo(INVALID_ID), m_nextScan(0), m_triggered(FALSE)
 {
 	// (one that finds its parents: it looks first InitialAttachDelay after it is made)
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
@@ -346,6 +360,12 @@ UpdateSleepTime RA3AttachUpdate::update()
 		}
 		return afterDetach();
 	}
+	// (multi-game 1.3.17c2) a booby trap: off when someone would get past it, or its parent has what sets it off
+	if (d->m_specialWeapon && (m_triggered || setOffBy(parent)))
+	{
+		goOff(parent);
+		return UPDATE_SLEEP_FOREVER;
+	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS) && parentHasForbiddenStatus(parent))
 	{
 		detach(parent);
@@ -535,6 +555,80 @@ UpdateSleepTime RA3AttachUpdate::scan()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (multi-game 1.3.17c2) Whether that one (getting in, or whose the parent is) sets the trap off: not its player's allies,
+	* unless AllowTriggerOnAllies */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::allows( const Object *who ) const
+{
+	return getRA3AttachUpdateModuleData()->m_allowTriggerOnAllies || who == nullptr || getObject()->getRelationship(who) != ALLIES;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (multi-game 1.3.17c2) Whether its parent has one of the statuses that set it off (and is not its player's ally's) */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::setOffBy( const Object *parent ) const
+{
+	for (const AsciiString &st : getRA3AttachUpdateModuleData()->m_fireConditionsOnParent)
+		if (hasStatus(parent, st))
+			return allows(parent);
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (multi-game 1.3.17c2) A booby trap goes off: its weapon at its parent, then it is gone */
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::goOff( Object *parent )
+{
+	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
+	Object *obj = getObject();
+	if (logTraps())
+		fprintf(stderr, "[cc3trap] frame %u %s %u goes off on %s %u (%s)\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+		        (unsigned)obj->getID(), parent->getTemplate()->getName().str(), (unsigned)parent->getID(),
+		        m_triggered ? "someone getting in" : "its status");
+	TheWeaponStore->createAndFireTempWeapon(d->m_specialWeapon, obj, parent);
+	for (const AsciiString &st : d->m_preventEnteringStatusOnParent)
+		setStatus(parent, st, FALSE);
+	m_triggered = FALSE;
+	detach(parent);
+	if (!obj->isEffectivelyDead())
+		obj->kill();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (multi-game 1.3.17c2) Whether a booby trap on the container keeps the rider out: one that does (PreventEnteringStatusOnParent),
+	* attached to it, that the rider sets off, gives it that status and goes off */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::trapKeepsOut( Object *container, const Object *rider )
+{
+	if (container == nullptr || rider == nullptr || !container->testStatus(OBJECT_STATUS_BOOBY_TRAPPED))
+		return FALSE;
+	// (attached, it is where its parent is)
+	const Real TRAP_REACH = 25.0f;
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(container,
+		container->getGeometryInfo().getBoundingCircleRadius() + TRAP_REACH, FROM_CENTER_2D, nullptr);
+	MemoryPoolObjectHolder hold(iter);
+	Bool keepsOut = FALSE;
+	for (Object *o = iter->first(); o; o = iter->next())
+	{
+		RA3AttachUpdate *trap = of(o);
+		if (trap == nullptr || trap->m_parent != container->getID() || o->isEffectivelyDead())
+			continue;
+		const RA3AttachUpdateModuleData *d = trap->getRA3AttachUpdateModuleData();
+		if (d->m_specialWeapon == nullptr || d->m_preventEnteringStatusOnParent.empty() || (!trap->m_triggered && !trap->allows(rider)))
+			continue;
+		if (!trap->m_triggered && logTraps())
+			fprintf(stderr, "[cc3trap] frame %u %s %u keeps %s %u out of %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(),
+			        (unsigned)o->getID(), rider->getTemplate()->getName().str(), (unsigned)rider->getID(),
+			        container->getTemplate()->getName().str(), (unsigned)container->getID());
+		for (const AsciiString &st : d->m_preventEnteringStatusOnParent)
+			setStatus(container, st, TRUE);
+		trap->m_triggered = TRUE;
+		keepsOut = TRUE;
+	}
+	return keepsOut;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::onDelete()
 {
 	// (its parent's statuses, if it goes while attached; its mark on the one it was going to)
@@ -565,11 +659,12 @@ void RA3AttachUpdate::crc( Xfer *xfer )
 /** Xfer method
 	* Version Info:
 	* 1: Initial version: the parent, whether its last damage was ours
-	* 2: (R6.6 (3)) the parent it goes to, when it looks again */
+	* 2: (R6.6 (3)) the parent it goes to, when it looks again
+	* 3: (multi-game 1.3.17c2) a booby trap someone would get past */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -580,6 +675,8 @@ void RA3AttachUpdate::xfer( Xfer *xfer )
 		xfer->xferObjectID( &m_goingTo );
 		xfer->xferUnsignedInt( &m_nextScan );
 	}
+	if (version >= 3)
+		xfer->xferBool( &m_triggered );
 }
 
 //-------------------------------------------------------------------------------------------------

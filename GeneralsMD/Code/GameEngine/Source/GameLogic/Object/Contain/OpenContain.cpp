@@ -51,6 +51,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/OpenContain.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -319,6 +320,11 @@ void OpenContain::addOrRemoveObjFromWorld(Object* obj, Bool add)
 //-------------------------------------------------------------------------------------------------
 void OpenContain::addToContain( Object *rider )
 {
+	// (multi-game 1.3.17c2) a Command & Conquer 3 booby trap on it that keeps everyone out (a tech building's, a husk's): it
+	// goes off instead (RA3AttachUpdate)
+	if( rider && RA3AttachUpdate::trapKeepsOut(getObject(), rider) )
+		return;
+
 	if( getObject()->checkAndDetonateBoobyTrap(rider) )
 	{
 		// Whoops, I was mined.  Cancel if I (or they) am now dead.

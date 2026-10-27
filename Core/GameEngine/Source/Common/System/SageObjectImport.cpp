@@ -1620,6 +1620,13 @@ std::string Importer::weapon(const Asset &w, int depth)
 	return name;
 }
 
+/// (multi-game 1.3.17c2) a KindOf name in a filter as the engine knows it: Command & Conquer 3's, Kane's Wrath's NEUTRAL_TECH is
+/// the engine's TECH_BUILDING, as their objects' (kindOf; Red Alert 3's filters as before)
+static const char *filterKindName(const char *name)
+{
+	return structuredGame(currentGame()) && !strcmp(name, "NEUTRAL_TECH") ? "TECH_BUILDING" : name;
+}
+
 /// a Red Alert 3 ObjectFilter as the engine's filter line (GameLogic/WeaponEffect.h WeaponObjectFilter): the rule,
 /// +KINDOF / -KINDOF, relationships, +STATUS: / -STATUS:, +THING: / -THING:; the engine leaves out names it does
 /// not know
@@ -1635,7 +1642,7 @@ std::string Importer::objectFilter(const TokenObject &f)
 		const std::vector<uint32_t> words = f.getFlags(field, KindOfWords);
 		for (const EnumName *e = KindOfNames; e->name; ++e)
 			if (flagSet(words, e->value))
-				s += std::string(" ") + sign + e->name;
+				s += std::string(" ") + sign + filterKindName(e->name);
 	};
 	kinds("Include", "+");
 	kinds("Exclude", "-");
@@ -1686,7 +1693,7 @@ std::string Importer::objectFilterAsset(const Asset &a)
 		const std::vector<uint32_t> kinds = f.getFlags(sign[0] == '+' ? "Include" : "Exclude", KindOfWords);
 		for (const EnumName *e = KindOfNames; e->name; ++e)
 			if (flagSet(kinds, e->value))
-				s += std::string(" ") + sign + e->name;
+				s += std::string(" ") + sign + filterKindName(e->name);
 	}
 	static const char *const RELATIONS[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
 	const uint32_t rel = f.getU32("Relationship");
@@ -5181,10 +5188,12 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("AttachUpdate") || m.isType("MoneyGainAttachUpdate"))
+		else if (m.isType("AttachUpdate") || m.isType("MoneyGainAttachUpdate") ||
+		         (m.isType("BoobyTrapUpdate") && structuredGame(currentGame())))
 		{
 			// (R5.9) a weapon's AttachNugget puts the object onto its target: RA3AttachUpdate (its statuses on both,
-			// its model conditions, what makes it let go or die)
+			// its model conditions, what makes it let go or die). (multi-game 1.3.17c2) Command & Conquer 3's, Kane's Wrath's
+			// BoobyTrapUpdate (an AttachUpdate that goes off: the Saboteur's booby traps) too
 			static const char *const KNOWN_FLAGS[] = {"ONE_ATTACH_PER_PARENT", "STICK_TO_PARENT",
 				"DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS", "DIE_WHEN_PARENT_DIES_FROM_NOT_ME", "DETACH_WHEN_PARENT_UNMANNED",
 				"MOVE_ORDER_FORCES_DETACH", "DETACH_WHEN_IDLE", "DETACH_WHEN_PARENT_HEALED", "PARENT_MUST_BE_FULL_HEALTH_TO_DETACH",
@@ -5225,6 +5234,9 @@ std::string Importer::object(const Asset &go)
 						all += std::string(" ") + f.flag;
 				if ((" " + all + " ").find(" FIND_BEST_PARENT ") == std::string::npos)
 					all += " FIND_BEST_PARENT";
+				// (a booby trap goes with what it is on)
+				if (m.isType("BoobyTrapUpdate"))
+					all += " DIE_WHEN_PARENT_DIES_FROM_NOT_ME";
 			}
 			for (const char *f : KNOWN_FLAGS)
 				if ((" " + all + " ").find(std::string(" ") + f + " ") != std::string::npos)
@@ -5252,6 +5264,21 @@ std::string Importer::object(const Asset &go)
 			const TokenObject af = m.object("ObjectFilter");
 			if (af.valid())
 				behaviors += "    Filter = " + objectFilter(af) + "\n";
+			// (multi-game 1.3.17c2) a booby trap: what it fires, the parent's statuses that set it off, the one it gives the
+			// parent when someone would get in, whether its player's allies set it off too
+			if (m.isType("BoobyTrapUpdate"))
+			{
+				if (const Asset *sw = ref(m, "SpecialWeapon", "WeaponTemplate"))
+					behaviors += "    SpecialWeapon = " + weapon(*sw) + "\n";
+				const std::string fire = flagNames(m.getFlags("FireWeaponConditionsOnParent", ObjectStatusWords), ObjectStatusNames);
+				const std::string prevent = flagNames(m.getFlags("PreventEnteringSetStatusOnParent", ObjectStatusWords), ObjectStatusNames);
+				if (!fire.empty())
+					behaviors += "    FireConditionsOnParent = " + fire + "\n";
+				if (!prevent.empty())
+					behaviors += "    PreventEnteringStatusOnParent = " + prevent + "\n";
+				if (m.getBool("AllowTriggerOnAllies"))
+					behaviors += "    AllowTriggerOnAllies = Yes\n";
+			}
 			// (R6.7) one that pays when its parent dies (MoneyGainAttachUpdate, ON_DETACH_PARENT_DEAD: the Production
 			// Kickbacks): PurchasePricePercent of what the parent cost
 			if (m.isType("MoneyGainAttachUpdate"))
@@ -5270,6 +5297,33 @@ std::string Importer::object(const Asset &go)
 				}
 			}
 			behaviors += "  End\n";
+		}
+		else if (m.isType("MinefieldBehavior") && structuredGame(currentGame()))
+		{
+			// (multi-game 1.3.17c2) a mine (Command & Conquer 3's, Kane's Wrath's: the Saboteur's booby trap on a bridge): the
+			// engine's MinefieldBehavior. Those it is DetonatedBy (ObjectFilterRelationshipBitMask: ALLIES ENEMIES NEUTRAL
+			// SAME_PLAYER) touching it set it off: DetonationWeapon where it is. (DetonationFX: the weapon's)
+			const Asset *dw = ref(m, "DetonationWeapon", "WeaponTemplate");
+			const std::vector<uint32_t> by = m.getFlags("DetonatedBy", 1);
+			std::string who;
+			if (flagSet(by, 0) || flagSet(by, 3))
+				who += " ALLIES";
+			if (flagSet(by, 1))
+				who += " ENEMIES";
+			if (flagSet(by, 2))
+				who += " NEUTRAL";
+			if (!dw || who.empty())
+				res.skipped.push_back("Behaviors/MinefieldBehavior (no weapon, or no one sets it off)");
+			else
+			{
+				behaviors += "  Behavior = MinefieldBehavior ModuleTag_CC3Minefield\n";
+				behaviors += "    DetonationWeapon = " + weapon(*dw) + "\n";
+				behaviors += "    DetonatedBy =" + who + "\n";
+				behaviors += "    NumVirtualMines = " + std::to_string(std::max<uint32_t>(m.getU32("NumVirtualMines", 1), 1)) + "\n";
+				behaviors += "    RepeatDetonateMoveThresh = " + num(m.getFloat("RepeatDetonateMoveThresh", 1)) + "\n";
+				behaviors += "    WorkersDetonate = Yes\n";
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("SlavedUpdate"))
 		{

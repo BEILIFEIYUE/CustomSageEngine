@@ -40,6 +40,12 @@
 // parent is healed, or out of its master's Range (DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE; with
 // PARENT_MUST_BE_FULL_HEALTH_TO_DETACH not before the parent is healed), and looks again.
 //
+// (multi-game 1.3.17c2) A Command & Conquer 3 booby trap (the games' BoobyTrapUpdate, the Saboteur's: one that finds its
+// parent where it is made): when its parent has one of FireConditionsOnParent (GARRISONED: someone in its garrison) it
+// fires SpecialWeapon at the parent and is gone; one who would get into the parent (an engineer taking it) gives it
+// PreventEnteringStatusOnParent first and stays out (BOOBY_TRAP_EXPLODE, which sets it off). Not for its player's allies
+// (the one getting in, or whose the parent is then: a garrison's) unless AllowTriggerOnAllies.
+//
 //   Behavior = RA3AttachUpdate ModuleTag_RA3Attach
 //     ParentStatus = VEHICLE_ATTACHED BOOBY_TRAPPED
 //     AttachedStatus = IGNORE_AI_COMMAND ENCLOSED NON_AUTOACQUIRABLE UNATTACKABLE
@@ -62,6 +68,17 @@
 //     IdleScanDelay = 350
 //     Flags = STICK_TO_PARENT FIND_BEST_PARENT SCAN_FOR_NEW_PARENT_WHEN_DETACHED UNCONTAINED_ONLY ONE_ATTACH_PER_PARENT ...
 //   End
+//
+//   Behavior = RA3AttachUpdate ModuleTag_RA3Attach
+//     ParentStatus = BOOBY_TRAPPED
+//     Filter = NONE +NEUTRAL_TECH
+//     Range = 10
+//     Flags = STICK_TO_PARENT USE_GEOMETRY FIND_BEST_PARENT DIE_WHEN_PARENT_DIES_FROM_NOT_ME
+//     SpecialWeapon = CC3_NODSaboteurBoobyTrapAtTechBuildingWeapon
+//     FireConditionsOnParent = BOOBY_TRAP_EXPLODE
+//     PreventEnteringStatusOnParent = BOOBY_TRAP_EXPLODE
+//     AllowTriggerOnAllies = Yes
+//   End
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -73,6 +90,7 @@
 #include <vector>
 
 class FXList;
+class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3AttachUpdateModuleData : public UpdateModuleData
@@ -121,6 +139,12 @@ public:
 	/// a captured building), or without one of MoneyRequiredStatus when that is set
 	std::vector<AsciiString> m_moneyRequiredStatus;
 	std::vector<AsciiString> m_moneyForbiddenStatus;
+	/// (multi-game 1.3.17c2) a booby trap: what it fires, the parent's statuses that set it off, the one it gives the parent
+	/// when someone would get in, whether its player's allies set it off too
+	const WeaponTemplate *m_specialWeapon = nullptr;
+	std::vector<AsciiString> m_fireConditionsOnParent;
+	std::vector<AsciiString> m_preventEnteringStatusOnParent;
+	Bool m_allowTriggerOnAllies = FALSE;
 
 	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
 
@@ -145,6 +169,9 @@ public:
 	ObjectID getParentID() const { return m_parent; }
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }
+	/// (multi-game 1.3.17c2) whether a booby trap on that container keeps the rider out (it goes off: the trap's status on
+	/// the container); FALSE at once for a container without BOOBY_TRAPPED
+	static Bool trapKeepsOut(Object *container, const Object *rider);
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
@@ -159,9 +186,14 @@ private:
 	void claim(Object *target, Bool on);
 	UpdateSleepTime scan();
 	UpdateSleepTime afterDetach();
+	// (multi-game 1.3.17c2) a booby trap
+	Bool allows(const Object *who) const;
+	Bool setOffBy(const Object *parent) const;
+	void goOff(Object *parent);
 
 	ObjectID m_parent;
 	Bool m_lastHitMine;         ///< the parent's last damage was its own (as of the last frame)
 	ObjectID m_goingTo;         ///< (R6.6 (3)) the parent it chose and goes to
 	UnsignedInt m_nextScan;     ///< (R6.6 (3)) when it looks again
+	Bool m_triggered;           ///< (multi-game 1.3.17c2) a booby trap someone would get past: it goes off
 };

@@ -26,6 +26,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Object.h"
@@ -44,6 +45,7 @@ enum DerivedStatus
 	DERIVED_REALLYDAMAGED,
 	DERIVED_INVISIBLE_DETECTED,
 	DERIVED_SURFACED_IMMOBILE,
+	DERIVED_GARRISONED,
 };
 
 const Int MAX_STATUSES = 256;
@@ -70,6 +72,7 @@ struct StatusTables
 			{ "REALLYDAMAGED", DERIVED_REALLYDAMAGED },
 			{ "INVISIBLE_DETECTED", DERIVED_INVISIBLE_DETECTED },
 			{ "SURFACED_IMMOBILE", DERIVED_SURFACED_IMMOBILE },
+			{ "GARRISONED", DERIVED_GARRISONED },
 		};
 		for (const auto &d : DERIVED)
 		{
@@ -114,6 +117,12 @@ Bool derivedOn(const Object *obj, Int kind)
 			const Coord3D *pos = obj->getPosition();
 			Real waterZ = 0.0f;
 			return TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ) && fabs(pos->z - waterZ) <= 1.0f;
+		}
+		case DERIVED_GARRISONED:
+		{
+			// (multi-game 1.3.17c2) a building with someone in its garrison (Command & Conquer 3's booby traps go off then)
+			const ContainModuleInterface *contain = obj->getContain();
+			return contain && contain->isGarrisonable() && contain->getContainCount() > 0;
 		}
 	}
 	return FALSE;

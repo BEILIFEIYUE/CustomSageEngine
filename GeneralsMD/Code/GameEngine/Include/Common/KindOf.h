@@ -179,6 +179,12 @@ enum KindOfType CPP_11(: Int)
 
 	KINDOF_COVER,							///< Command & Conquer 3: infantry next to it are in cover (CC3FindCoverBehavior)
 
+	// OpenCNC (multi-game 1.3.17c2): Command & Conquer 3's, Kane's Wrath's kinds their filters name
+
+	KINDOF_GARRISON,						///< a building infantry may garrison (a civilian building, a bunker)
+	KINDOF_HUSK,							///< what is left of a vehicle (engineers recover it)
+	KINDOF_BRIDGE_SEGMENT,				///< a piece of a bridge
+
 	KINDOF_COUNT,										// total number of kindofs
 	KINDOF_FIRST = 0,
 };

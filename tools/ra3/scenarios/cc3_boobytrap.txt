@@ -1,0 +1,103 @@
+# Command & Conquer 3 (multi-game 1.3.17c2): the Saboteur's booby traps. Headless (~/tools/scencrc.sh cc3boobytrap on the
+# device). The Saboteur's booby trap goes where its target takes one (the dispatch by the target): not on an enemy squad;
+# on a civilian building (a trap sticks to it, the building BOOBY_TRAPPED), not twice. Its player's own squad gets in and
+# out: nothing. An enemy squad gets in: the trap goes off, the squad and its members die inside, the trap is gone. On a
+# Tiberium silo: an enemy engineer would take it, the trap keeps him out and goes off: the silo is destroyed, not taken,
+# the engineer at its door killed.
+# The bridge trap (a mine): its player's vehicle drives over it, nothing; an enemy's: it goes off.
+0: anchor at 1200 1000
+0: reveal
+0: spawn h neutral Eastern_Europe_Apartment_Building_01 at 1320 1000 facing 0
+0: spawn sil neutral TiberiumSilo at 1000 1300 facing 0
+0: spawn x me NODSaboteur at 1180 1000 facing 0
+0: spawn m me GDIRifleSoldierSquad at 1200 840 facing 0
+0: spawn e enemy GDIEngineer at 760 1300 facing 0
+0: spawn bt me NODBridgeBoobyTrap at 1600 600 facing 0
+0: spawn v1 me GDIPitbull at 1400 600 facing 0
+0: spawn v2 enemy GDIPitbull at 1300 600 facing 0
+0: x stance HOLD_FIRE
+0: m stance HOLD_FIRE
+0: e stance HOLD_FIRE
+0: v1 stance HOLD_FIRE
+0: v2 stance HOLD_FIRE
+5: member m1 m 1
+5: member m2 m 2
+5: member m3 m 3
+5: member m4 m 4
+5: member m5 m 5
+5: member m6 m 6
+5: m1 stance HOLD_FIRE
+5: m2 stance HOLD_FIRE
+5: m3 stance HOLD_FIRE
+5: m4 stance HOLD_FIRE
+5: m5 stance HOLD_FIRE
+5: m6 stance HOLD_FIRE
+every 60: report h x m sil e bt v1 v2
+every 60: report r
+10: x ability CC3_SpecialPower_PlaceBoobyTrapDispatch r1
+70: expect x distance at 1180 1000 < 5
+70: expect h nostatus BOOBY_TRAPPED
+80: x charge CC3_SpecialPower_PlaceBoobyTrapDispatch
+81: x ability CC3_SpecialPower_PlaceBoobyTrapDispatch h
+300: expect h status BOOBY_TRAPPED
+300: find t CC3_NODBuildingBoobyTrap at 1320 1000
+301: expect t distance at 1320 1000 < 5
+301: expect t owner me
+310: x move at 1200 1120
+320: x charge CC3_SpecialPower_PlaceBoobyTrapDispatch
+321: x charge CC3_SpecialPower_PlaceBoobyTrapAtBuilding
+330: x ability CC3_SpecialPower_PlaceBoobyTrapDispatch h
+340: m enter h
+520: expect m inside h
+520: expect m1 inside h
+520: expect h owner me
+520: expect t alive
+520: expect h status BOOBY_TRAPPED
+520: expect x distance at 1200 1120 < 20
+520: find t2 CC3_NODBuildingBoobyTrap at 1320 1000
+521: expect t2 distance at 1320 1000 < 5
+530: h evacuate
+590: m move at 1000 760
+640: expect m outside
+640: expect m members = 6
+640: expect t alive
+640: expect h owner neutral
+660: v1 move at 1800 600
+700: spawn r enemy GDIRifleSoldierSquad at 1560 1000 facing 180
+700: r stance HOLD_FIRE
+705: member r1 r 1
+705: member r2 r 2
+705: member r3 r 3
+705: member r4 r 4
+705: member r5 r 5
+705: member r6 r 6
+706: r1 stance HOLD_FIRE
+706: r2 stance HOLD_FIRE
+706: r3 stance HOLD_FIRE
+706: r4 stance HOLD_FIRE
+706: r5 stance HOLD_FIRE
+706: r6 stance HOLD_FIRE
+720: r enter h
+900: expect v1 distance at 1800 600 < 30
+900: expect bt alive
+910: v2 move at 1750 600
+1100: expect bt dead
+1100: expect v2 dead
+1150: expect r dead
+1150: expect r1 dead
+1150: expect t dead
+1150: expect h nostatus BOOBY_TRAPPED
+1150: expect h alive
+1150: expect h owner neutral
+1150: expect m members = 6
+1160: x charge CC3_SpecialPower_PlaceBoobyTrapDispatch
+1161: x ability CC3_SpecialPower_PlaceBoobyTrapDispatch sil
+1500: expect sil status BOOBY_TRAPPED
+1500: find ts CC3_NODTechBuildingBoobyTrap at 1000 1300
+1501: expect ts distance at 1000 1300 < 5
+1510: x move at 1300 1500
+1520: e enter sil
+1900: expect sil dead
+1900: expect ts dead
+1900: expect e dead
+1910: quit

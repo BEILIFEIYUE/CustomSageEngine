@@ -31,7 +31,7 @@
 // GRAPPLE_UPDATE_ACTIVE on the Apocalypse tank's harpoon, HAS_SECONDARY_DAMAGE while cold is in it), or from the state
 // the engine keeps (isOn: PARKED_AT_AIRFIELD an aircraft in its place at its airfield, IN_NANOHIVE inside a Nanoswarm
 // Hive's dome, REALLYDAMAGED its body, INVISIBLE_DETECTED the engine's DETECTED, SURFACED_IMMOBILE an immobile thing at
-// the water's surface); and a status the engine has by the same name (AIRBORNE_TARGET, SOLD...) is on when the
+// the water's surface; (multi-game 1.3.17c2) GARRISONED a building with someone in its garrison); and a status the engine has by the same name (AIRBORNE_TARGET, SOLD...) is on when the
 // engine's is. GGC_RA3_ENGINESTATUS_OLD=1: none of these, as before.
 //
 //   Behavior = RA3WeaponStatuses ModuleTag_RA3WeaponStatuses
