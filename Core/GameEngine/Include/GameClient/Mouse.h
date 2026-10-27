@@ -320,6 +320,7 @@ public:
 	void drawTooltip();					///< draw the tooltip text
 	void drawCursorText();			///< draw the mouse cursor text
 	Int getCursorIndex( const AsciiString& name );
+	static const char *getCursorName( Int index );	///< OpenCNC (R11.4): a cursor's INI name ("AttackObj"); null for none
 	void resetTooltipDelay();
 
 	virtual void loseFocus(); ///< called when window has lost focus

@@ -1,0 +1,17 @@
+# The Athena cannon's shield (R11, the user's issue 24) in the colour of the original's picture (yellow; "colors:"
+# gives the player's colour, the log lists them): the shield up over grass and a dirt road, seen from the default
+# camera. Pictures look_shieldA (up, 2 s) and look_shieldB (4 s) in VK8_DUMP_DIR. Windowed:
+# -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+colors: 3 0
+0: anchor at 1520 1980
+0: spawn at me AlliedAntiStructureVehicle near start -420 -420 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: camera at
+20: at ability RA3_SpecialPower_ToggleShieldSphere
+25: expect at status GENERIC_TOGGLE_STATE
+80: shot look_shieldA
+140: shot look_shieldB
+150: quit

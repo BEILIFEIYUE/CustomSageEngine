@@ -29,6 +29,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3Game.h"
+#include "Common/Team.h"
 #include "Common/SageAssetManager.h"
 #include "Common/ModelState.h"
 #include "Common/SageAssetStream.h"
@@ -52,6 +53,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
@@ -2784,7 +2786,7 @@ std::map<ObjectID, const RA3GhostSnapshot *> &shownByObject()
 }
 
 RA3GhostSnapshot::RA3GhostSnapshot()
-	: m_pieces(nullptr), m_drawable(INVALID_DRAWABLE_ID), m_object(INVALID_ID), m_color(0), m_neutral(FALSE),
+	: m_pieces(nullptr), m_drawable(INVALID_DRAWABLE_ID), m_object(INVALID_ID),
 	  m_shown(FALSE), m_prevShown(nullptr), m_nextShown(nullptr)
 {
 }
@@ -2840,9 +2842,23 @@ RA3GhostSnapshot *RA3GhostSnapshot::capture(Drawable *draw, Int playerIndex)
 	s->m_drawable = draw->getID();
 	const Object *obj = draw->getObject();
 	s->m_object = obj ? obj->getID() : INVALID_ID;
-	s->m_color = obj ? ((UnsignedInt)obj->getIndicatorColor() & 0xFFFFFF) : 0xFFFFFF;
+	GhostClientInfo &info = s->m_info;
+	info.color = obj ? ((UnsignedInt)obj->getIndicatorColor() & 0xFFFFFF) : 0xFFFFFF;
 	const Player *viewer = ThePlayerList ? ThePlayerList->getNthPlayer(playerIndex) : nullptr;
-	s->m_neutral = !obj || !viewer || viewer->getRelationship(obj->getTeam()) == NEUTRAL;
+	info.neutral = !obj || !viewer || viewer->getRelationship(obj->getTeam()) == NEUTRAL;
+	// (R11.4) what the interface shows of it in the fog: its team and player then, its health, how far it was built
+	if (obj)
+	{
+		info.team = obj->getTeam() ? (UnsignedInt)obj->getTeam()->getID() : 0;
+		info.owner = obj->getControllingPlayer() ? obj->getControllingPlayer()->getPlayerIndex() : -1;
+		if (const BodyModuleInterface *body = obj->getBodyModule())
+		{
+			info.health = body->getHealth();
+			info.maxHealth = body->getMaxHealth();
+		}
+		info.underConstruction = obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
+		info.constructed = info.underConstruction ? obj->getConstructionPercent() : 100.0f;
+	}
 	return s;
 }
 

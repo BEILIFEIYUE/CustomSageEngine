@@ -50,6 +50,7 @@ public:
 	virtual void updateParentObject(Object *object, PartitionData *mod) override;
 	virtual void freeSnapShot(int playerIndex) override;
 	virtual Bool hasClientSnapshot(int playerIndex, Bool *wasNeutral = nullptr, UnsignedInt *color = nullptr) const override;
+	virtual Bool getClientSnapshot(int playerIndex, GhostClientInfo &info) const override;
 
 protected:
 	virtual void crc( Xfer *xfer) override;

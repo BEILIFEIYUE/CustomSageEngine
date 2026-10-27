@@ -303,7 +303,7 @@ bool g_intoLinearTarget = false;        // beginTarget with one of them: the eff
 
 void say(const char *fmt, ...)
 {
-	char buf[1024];
+	char buf[4096];
 	va_list args;
 	va_start(args, fmt);
 	vsnprintf(buf, sizeof(buf), fmt, args);
@@ -768,7 +768,36 @@ VK8_Texture texture(const Sage::Asset *a)
 	VK8_Texture tex = 0;
 	std::vector<uint8_t> file;
 	if (Sage::textureDDS(*a, dds, size))
+	{
 		tex = ddsTexture(dds, size, a->name);
+		// GGC_RA3_TEXDUMP=<parts of textures' names, comma separated>: those textures' DDS files written to VK8_DUMP_DIR
+		// as they load
+		static const char *dumpOf = getenv("GGC_RA3_TEXDUMP");
+		const char *dir = getenv("VK8_DUMP_DIR");
+		auto caps = [](std::string t) { for (char &ch : t) ch = (char)toupper((unsigned char)ch); return t; };
+		bool dump = false;
+		if (dumpOf && *dumpOf && dir && *dir)
+		{
+			const std::string name = caps(a->name), list = caps(dumpOf);
+			for (size_t at = 0; at <= list.size() && !dump;)
+			{
+				const size_t end = std::min(list.find(',', at), list.size());
+				dump = end > at && name.find(list.substr(at, end - at)) != std::string::npos;
+				at = end + 1;
+			}
+		}
+		if (dump)
+		{
+			const char *colon = strchr(a->name, ':');   // ("Texture:<name>")
+			const std::string path = std::string(dir) + "\\" + (colon ? colon + 1 : a->name) + ".dds";
+			if (FILE *f = fopen(path.c_str(), "wb"))
+			{
+				fwrite(dds, 1, size, f);
+				fclose(f);
+				say("texture %s written to %s", a->name, path.c_str());
+			}
+		}
+	}
 	else if (a->typeId == Sage::hash("OnDemandTexture") && TheSageAssetManager)
 	{
 		// (R7.7) an interface picture loaded when wanted (OnDemandTexture: its DDS file is in a cdata file)
@@ -1106,6 +1135,11 @@ struct Part
 	bool hidden = false;            // hidden until a state shows it (the mesh's Hidden flag)
 	bool outlined = true;           // (R11, issue 31) marked for the selection outline: in Red Alert 3's solid bins
 	std::string subObject;          // the container's sub-object id, upper case ("ABCONYARD_LIGHTS.FX_LIGHTS")
+	bool logged = false;            // GGC_RA3_PARTS logged it: also the team colours it is drawn with
+	mutable std::set<unsigned> loggedTeams;
+	mutable unsigned drawsLogged = 0;
+	mutable float scaleLogged = 0;
+	mutable unsigned hiddenLogged = 0;
 	// GPU copies of the vertices and indices, made on the first draw
 	mutable VK8_Buffer vertexBuffer = 0;
 	mutable VK8_Buffer indexBuffer = 0;
@@ -1195,22 +1229,79 @@ Model *loadModel(const Sage::Asset &c)
 				std::string constants;
 				for (const Sage::ShaderConstant &k : part.mesh.constants)
 				{
-					char buf[96];
+					char buf[160];
 					if (k.kind == Sage::ShaderConstant::INT)
 						snprintf(buf, sizeof(buf), " %s=%d", k.name.c_str(), k.intValue);
 					else if (k.kind == Sage::ShaderConstant::BOOL)
 						snprintf(buf, sizeof(buf), " %s=%d", k.name.c_str(), k.boolValue ? 1 : 0);
 					else if (k.kind == Sage::ShaderConstant::FLOAT)
-						snprintf(buf, sizeof(buf), " %s=%g", k.name.c_str(), k.count ? k.values[0] : 0.0f);
+					{
+						int n = snprintf(buf, sizeof(buf), " %s=%g", k.name.c_str(), k.count ? k.values[0] : 0.0f);
+						for (unsigned j = 1; j < k.count && j < 4 && n > 0 && n < (int)sizeof(buf); ++j)
+							n += snprintf(buf + n, sizeof(buf) - n, ",%g", k.values[j]);
+					}
 					else
 						snprintf(buf, sizeof(buf), " %s=<%s>", k.name.c_str(), k.texture ? k.texture->instanceName() : "?");
 					constants += buf;
 				}
+				// the vertex streams, and the range of the vertex colours (when there are any)
+				std::string streams;
+				for (unsigned u = 0; u < 8; ++u)
+					for (unsigned j = 0; j < 4; ++j)
+						if (const Sage::VertexElement *el = part.mesh.element("pngbctiw"[u], j))
+						{
+							char buf[96];
+							snprintf(buf, sizeof(buf), " %c%u", el->usage, el->index);
+							streams += buf;
+							if (el->usage == 'c' && part.mesh.vertices && el->kind != Sage::VertexElement::F32)
+							{
+								unsigned lo[4] = {255, 255, 255, 255}, hi[4] = {0, 0, 0, 0};
+								const uint8_t *v = part.mesh.vertices + el->offset;
+								for (unsigned q = 0; q < part.mesh.vertexCount; ++q, v += part.mesh.stride)
+									for (unsigned ch = 0; ch < 4; ++ch)
+									{
+										lo[ch] = v[ch] < lo[ch] ? v[ch] : lo[ch];
+										hi[ch] = v[ch] > hi[ch] ? v[ch] : hi[ch];
+									}
+								snprintf(buf, sizeof(buf), "(bytes %u-%u %u-%u %u-%u %u-%u)", lo[0], hi[0], lo[1], hi[1],
+								         lo[2], hi[2], lo[3], hi[3]);
+								streams += buf;
+								// GGC_RA3_PARTS_VERTICES=1: also each vertex's position and colour
+								static const bool vertices = getenv("GGC_RA3_PARTS_VERTICES") && getenv("GGC_RA3_PARTS_VERTICES")[0] == '1';
+								const Sage::VertexElement *pos = part.mesh.element('p');
+								if (vertices && pos && pos->kind == Sage::VertexElement::F32 && pos->count >= 3)
+									for (unsigned q = 0; q < part.mesh.vertexCount; ++q)
+									{
+										const uint8_t *vx = part.mesh.vertices + (size_t)q * part.mesh.stride;
+										float xyz[3];
+										memcpy(xyz, vx + pos->offset, sizeof(xyz));
+										const uint8_t *col = vx + el->offset;
+										// the first two texture coordinate sets (as floats; else their kind)
+										std::string uv;
+										for (unsigned set = 0; set < 2; ++set)
+											if (const Sage::VertexElement *t = part.mesh.element('t', set))
+											{
+												char tb[64];
+												if (t->kind == Sage::VertexElement::F32 && t->count >= 2)
+												{
+													float st[2];
+													memcpy(st, vx + t->offset, sizeof(st));
+													snprintf(tb, sizeof(tb), " t%u %.3f %.3f", set, st[0], st[1]);
+												}
+												else
+													snprintf(tb, sizeof(tb), " t%u kind %d", set, (int)t->kind);
+												uv += tb;
+											}
+										say("parts %s vertex %u: %.2f %.2f %.2f colour %u %u %u %u%s", id.c_str(), q, xyz[0], xyz[1],
+										    xyz[2], col[0], col[1], col[2], col[3], uv.c_str());
+									}
+							}
+						}
 				partsLog = std::string(c.name) + ": " + id + " shader " + part.mesh.shaderName + " technique '" +
 				           part.mesh.techniqueName + "' sort " + std::to_string(part.mesh.sortLevel) + " geometry " +
 				           std::to_string(part.mesh.geometryType) + " hidden " + std::to_string(part.mesh.hidden ? 1 : 0) +
 				           " shadow " + std::to_string(part.mesh.castShadow ? 1 : 0) + " blended " +
-				           std::to_string(part.blended ? 1 : 0) + ":" + constants;
+				           std::to_string(part.blended ? 1 : 0) + " streams" + streams + ":" + constants;
 			}
 		}
 		part.effect = findEffect(part.mesh.shaderName, true);
@@ -1250,7 +1341,10 @@ Model *loadModel(const Sage::Asset &c)
 			                evalState(part.technique->passes[0], "AlphaBlendEnable", regs, 0) == 0;
 		}
 		if (!partsLog.empty())
+		{
 			say("parts %s outlined %d", partsLog.c_str(), part.outlined ? 1 : 0);
+			part.logged = true;
+		}
 		if (part.mesh.vertexCount > 65535)
 			continue;   // 16-bit indices are enough for every RA3 mesh seen so far
 		for (uint32_t v : part.mesh.indices)
@@ -1578,6 +1672,8 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	if (!g_pointLights.empty())
 		applyPointLights(regs, e, g_lightFocus, g_lightFocusRadius);
 
+	if (part.logged && part.loggedTeams.insert(teamRGB).second)
+		say("parts %s drawn with team colour %06X", part.subObject.c_str(), teamRGB & 0xFFFFFFu);
 	// team colour
 	const float team[3] = {((teamRGB >> 16) & 255) / 255.0f, ((teamRGB >> 8) & 255) / 255.0f, (teamRGB & 255) / 255.0f};
 	regs.set(findParam(e, nullptr, "WW3D.RecolorColor[0]", nullptr), team, 3);
@@ -1595,7 +1691,11 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// quaternion + translation (w = visibility)
 	const Xform &own = part.bone < pivots.size() ? pivots[part.bone] : pivots[0];
 	if (!skinned && own.visibility < 0.5f)
+	{
+		if (part.logged && part.hiddenLogged++ % 300 == 0)
+			say("parts %s not drawn: its pivot %u is hidden (%u times)", part.subObject.c_str(), part.bone, part.hiddenLogged);
 		return;
+	}
 	Mat world = toMat(own);
 	// (R10.18) a part drawn bigger or smaller about its pivot (the Athena's shield dome, its size the shield's)
 	if (scale != 1.0f && !skinned)
@@ -1603,6 +1703,15 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 			for (int c = 0; c < 3; ++c)
 				world.m[r][c] *= scale;
 	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), world, 3);
+	// (GGC_RA3_PARTS) where a logged part is drawn: when its size changes, and every 300th time
+	if (part.logged && (part.drawsLogged++ % 300 == 0 || fabsf(scale - part.scaleLogged) > 0.05f))
+	{
+		say("parts %s world %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f | %.1f %.1f %.1f (scale %.3f, pivot %u q %.3f %.3f %.3f %.3f, draw %u)",
+		    part.subObject.c_str(), world.m[0][0], world.m[0][1], world.m[0][2], world.m[1][0], world.m[1][1], world.m[1][2],
+		    world.m[2][0], world.m[2][1], world.m[2][2], world.m[3][0], world.m[3][1], world.m[3][2], scale, part.bone,
+		    own.q[0], own.q[1], own.q[2], own.q[3], part.drawsLogged);
+		part.scaleLogged = scale;
+	}
 	// (multi-game 1.3.15) Command & Conquer 3's, Kane's Wrath's and Tiberian Twilight's effects that take the whole
 	// transform (WorldViewProjection: the Scrin's force field, AlienShield.fx) and the camera's place (ViewInverse: its
 	// last row); Red Alert 3's and Uprising's meshes as they were

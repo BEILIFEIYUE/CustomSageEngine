@@ -1259,6 +1259,81 @@ void Mouse::drawCursorText()
 
 }
 
+/** @todo This is silly to have to define these names from INI in the code ...
+	* that should be changed (CBD) */
+static const char *const CursorININames[Mouse::NUM_MOUSE_CURSORS] =
+{
+	//"InvalidMouseCursor",  // this entry is not actually a mouse cursor, but just a
+													 // reminder that it does exist
+	"None",
+	"Normal",
+	"Arrow",
+	"Scroll",
+	"Target",
+	"Move",
+	"AttackMove",
+	"AttackObj",
+	"ForceAttackObj",
+	"ForceAttackGround",
+	"Build",
+	"InvalidBuild",
+	"GenericInvalid",
+	"Select",
+	"EnterFriendly",
+	"EnterAggressive",
+	"SetRallyPoint",
+	"GetRepaired",
+	"GetHealed",
+	"DoRepair",
+	"ResumeConstruction",
+	"CaptureBuilding",
+	"SnipeVehicle",
+	"LaserGuidedMissiles",
+	"TankHunterTNTAttack",
+	"StabAttack",
+	"PlaceRemoteCharge",
+	"PlaceTimedCharge",
+	"Defector",
+#ifdef ALLOW_DEMORALIZE
+	"Demoralize",
+#endif
+	"Dock",
+#ifdef ALLOW_SURRENDER
+	"PickUpPrisoner",
+	"ReturnToPrison",
+#endif
+	"FireFlame",
+#ifdef ALLOW_SURRENDER
+	"FireTranqDarts",
+	"FireStunBullets",
+#endif
+	"FireBomb",
+	"PlaceBeacon",
+	"DisguiseAsVehicle",
+	"Waypoint",
+	"OutRange",
+	"StabAttackInvalid",
+	"PlaceChargeInvalid",
+	"Hack",
+	"ParticleUplinkCannon",
+	"SellAllies",
+	"SellSoviet",
+	"SellJapan",
+	"CantSellAllies",
+	"CantSellSoviet",
+	"CantSellJapan",
+	"CantRepair",
+
+};
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (R11.4): a cursor's name, as the INI names it ("AttackObj"); null for none */
+// ------------------------------------------------------------------------------------------------
+const char *Mouse::getCursorName(Int index)
+{
+	return index >= 0 && index < NUM_MOUSE_CURSORS ? CursorININames[index] : nullptr;
+}
+
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 Int Mouse::getCursorIndex(const AsciiString& name)
@@ -1266,72 +1341,6 @@ Int Mouse::getCursorIndex(const AsciiString& name)
 	if (name.isEmpty())
 		return INVALID_MOUSE_CURSOR;
 
-	/** @todo This is silly to have to define these names from INI in the code ...
-		* that should be changed (CBD) */
-	static const char *CursorININames[NUM_MOUSE_CURSORS] =
-	{
-		//"InvalidMouseCursor",  // this entry is not actually a mouse cursor, but just a
-														 // reminder that it does exist
-		"None",
-		"Normal",
-		"Arrow",
-		"Scroll",
-		"Target",
-		"Move",
-		"AttackMove",
-		"AttackObj",
-		"ForceAttackObj",
-		"ForceAttackGround",
-		"Build",
-		"InvalidBuild",
-		"GenericInvalid",
-		"Select",
-		"EnterFriendly",
-		"EnterAggressive",
-		"SetRallyPoint",
-		"GetRepaired",
-		"GetHealed",
-		"DoRepair",
-		"ResumeConstruction",
-		"CaptureBuilding",
-		"SnipeVehicle",
-		"LaserGuidedMissiles",
-		"TankHunterTNTAttack",
-		"StabAttack",
-		"PlaceRemoteCharge",
-		"PlaceTimedCharge",
-		"Defector",
-#ifdef ALLOW_DEMORALIZE
-		"Demoralize",
-#endif
-		"Dock",
-#ifdef ALLOW_SURRENDER
-		"PickUpPrisoner",
-		"ReturnToPrison",
-#endif
-		"FireFlame",
-#ifdef ALLOW_SURRENDER
-		"FireTranqDarts",
-		"FireStunBullets",
-#endif
-		"FireBomb",
-		"PlaceBeacon",
-		"DisguiseAsVehicle",
-		"Waypoint",
-		"OutRange",
-		"StabAttackInvalid",
-		"PlaceChargeInvalid",
-		"Hack",
-		"ParticleUplinkCannon",
-		"SellAllies",
-		"SellSoviet",
-		"SellJapan",
-		"CantSellAllies",
-		"CantSellSoviet",
-		"CantSellJapan",
-		"CantRepair",
-
-	};
 
 	for (Int i=0; i<NUM_MOUSE_CURSORS; ++i)
 	{

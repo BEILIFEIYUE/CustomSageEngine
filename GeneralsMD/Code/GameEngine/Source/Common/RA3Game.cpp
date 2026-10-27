@@ -432,6 +432,8 @@ void report(UnsignedInt frame)
 //                              "ai p<k>: ..." the k-th player only. Without it they do nothing (the test scenarios)
 //   observe: on                (R8.2) the local player only watches (an observer); "players: <n>" computers play, on
 //                              the map's first n start positions ("p<k>": the k-th of them, from p2)
+//   colors: <c1> <c2> ...      (R11) the players' colours, in the order of "faction:" (the multiplayer colours' numbers,
+//                              from 0; default: the local player 0, the k-th computer k)
 //   teams: <t1> <t2> ...       (R8.4) the players' teams, in the order of "faction:" (1, 2 ...: those of a team are
 //                              allies; 0 or none: each alone)
 //   messages: on               (R7.5; or RA3_SCN_MESSAGES=1) the local player's commands (build, place, wall, cancel,
@@ -570,6 +572,7 @@ struct Scenario
 	std::map<int, std::pair<int, std::string> > ai;
 	bool observe = false;                // (R8.2) "observe: on": the local player watches; the players are all computers
 	std::vector<int> teams;              // (R8.4) "teams: 1 2 1 2 ...": the players' teams (none, 0: each alone)
+	std::vector<int> colors;             // (R11) "colors: 3 0 ...": the players' colours (none: 0, 1, 2 ...)
 	// (R7.5) "messages: on" (or RA3_SCN_MESSAGES=1): the local player's commands go to the logic as GameMessages
 	// (GameLogic/RA3Commands.h), as the interface sends them, and are carried out a frame later
 	bool messages = false;
@@ -926,6 +929,14 @@ bool loadScenario(const char *path)
 				scn("line %d: ai: <easy|medium|hard|brutal> [<personality>], ai p<k>: ...", n);
 			else
 				g_scn.ai[slot] = std::make_pair(level, v.size() > 1 ? v[1] : std::string());
+			continue;
+		}
+		// (R11) "colors: 3 0": the players' colours, in the order of "faction:"
+		if (head.size() == 1 && head[0] == "colors")
+		{
+			g_scn.colors.clear();
+			for (const std::string &w : splitWords(s.substr(colon + 1)))
+				g_scn.colors.push_back(atoi(w.c_str()));
 			continue;
 		}
 		// (R8.4) "teams: 1 1 2 2": the players' teams, in the order of "faction:"
@@ -4466,6 +4477,8 @@ void RA3Game::startSkirmish()
 	{
 		human.setPlayerTemplate(faction(0));
 		human.setStartPos(0);
+		if (!g_scn.colors.empty())
+			human.setColor(g_scn.colors[0]);
 		// (R8.4) "teams:" (1, 2 ...; 0 each alone)
 		if (!g_scn.teams.empty())
 			human.setTeamNumber(g_scn.teams[0] - 1);
@@ -4481,7 +4494,7 @@ void RA3Game::startSkirmish()
 	{
 		GameSlot ai;
 		ai.setState(SLOT_EASY_AI);
-		ai.setColor(i % colors);
+		ai.setColor(static_cast<size_t>(i - first) < g_scn.colors.size() ? g_scn.colors[i - first] % colors : i % colors);
 		ai.setPlayerTemplate(faction(i - first));
 		ai.setStartPos(i - first);
 		if (static_cast<size_t>(i - first) < g_scn.teams.size())
@@ -4505,6 +4518,27 @@ void RA3Game::startSkirmish()
 		TheSkirmishGameInfo->setSlot(i, ai);
 	}
 
+	// (R11) "colors:": the colours there are, and those the players got
+	if (!g_scn.colors.empty() && TheMultiplayerSettings)
+	{
+		std::string all;
+		for (Int c = 0; c < colors; ++c)
+			if (const MultiplayerColorDefinition *def = TheMultiplayerSettings->getColor(c))
+			{
+				char buf[32];
+				snprintf(buf, sizeof(buf), " %d %06X", c, static_cast<unsigned>(def->getColor()) & 0xFFFFFFu);
+				all += buf;
+			}
+		scn("colours:%s", all.c_str());
+	}
+	if (!g_scn.colors.empty() && TheMultiplayerSettings)
+		for (Int i = 0; i < players + first; ++i)
+		{
+			const Int c = TheSkirmishGameInfo->getSlot(i) ? TheSkirmishGameInfo->getSlot(i)->getColor() : -1;
+			const MultiplayerColorDefinition *def = c >= 0 ? TheMultiplayerSettings->getColor(c) : nullptr;
+			if (def)
+				scn("player %d: colour %d (%06X)", i + 1, c, static_cast<unsigned>(def->getColor()) & 0xFFFFFFu);
+		}
 	for (Int i = players + first; i < MAX_SLOTS; ++i)
 	{
 		GameSlot closed;

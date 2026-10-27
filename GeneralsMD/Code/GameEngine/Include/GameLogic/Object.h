@@ -252,6 +252,11 @@ public:
 
 	Player* getControllingPlayer() const;
 	Relationship getRelationship(const Object *that) const;
+	/// (OpenCNC, R11.4) while the interface weighs an order on an object the local player sees only in the fog (Red Alert
+	/// 3's pictures of what he last saw: its cursor, the order it makes), that object counts as being of the team it was
+	/// then: its player and its relationships (getControllingPlayer, getRelationship). Set and cleared by the interface
+	/// around that (CommandTranslator::evaluateContextCommand); never set while the logic runs. Null: none
+	static void setSeenTeam(const Object *obj, Team *team);
 
 	Color getIndicatorColor() const;
 	Color getNightIndicatorColor() const;

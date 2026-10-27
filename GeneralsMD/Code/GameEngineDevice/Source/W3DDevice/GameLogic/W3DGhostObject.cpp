@@ -582,6 +582,17 @@ Bool W3DGhostObject::hasClientSnapshot(int playerIndex, Bool *wasNeutral, Unsign
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+Bool W3DGhostObject::getClientSnapshot(int playerIndex, GhostClientInfo &info) const
+{
+	const RA3GhostSnapshot *ra3 = playerIndex >= 0 && playerIndex < MAX_PLAYER_COUNT ? m_ra3Snapshots[playerIndex] : nullptr;
+	if (!ra3)
+		return FALSE;
+	info = ra3->info();
+	return TRUE;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
 void W3DGhostObject::updateParentObject(Object *object, PartitionData *mod)
 {
 	m_parentObject = object;

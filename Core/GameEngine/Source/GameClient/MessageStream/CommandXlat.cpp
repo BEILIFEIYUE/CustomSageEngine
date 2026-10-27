@@ -45,6 +45,7 @@
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/Team.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/Recorder.h"
@@ -2541,6 +2542,43 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 	* command would be if clicked
 	* NOTE: draw can be null, in which case we give a hint for the location */
 // ------------------------------------------------------------------------------------------------
+namespace
+{
+// OpenCNC (R11.4): while an order on an object the local player sees only in the fog is weighed (its cursor, the order it
+// makes), the object counts as being of the team it was when he last saw it (Red Alert 3's pictures of what he saw:
+// GhostClientInfo; Object::setSeenTeam): a neutral building taken by an enemy in the fog is still taken for a neutral
+// one. GGC_RA3_SEEN_OLD=1: as it is now, as before
+class SeenAsLastSeen
+{
+public:
+	explicit SeenAsLastSeen(const Object *obj) : m_set(false)
+	{
+		static const bool old = getenv("GGC_RA3_SEEN_OLD") && getenv("GGC_RA3_SEEN_OLD")[0] == '1';
+		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		if (old || !obj || !me || !TheGlobalData->m_ra3Only || !TheTeamFactory ||
+		    obj->getShroudedStatus(me->getPlayerIndex()) < OBJECTSHROUD_FOGGED)
+			return;
+		const PartitionData *pd = obj->friend_getPartitionData();
+		const GhostObject *ghost = pd ? pd->getGhostObject() : nullptr;
+		GhostClientInfo seen;
+		if (!ghost || !ghost->getClientSnapshot(me->getPlayerIndex(), seen) || seen.team == 0)
+			return;
+		Team *then = TheTeamFactory->findTeamByID((TeamID)seen.team);
+		if (!then || then == obj->getTeam())
+			return;
+		Object::setSeenTeam(obj, then);
+		m_set = true;
+	}
+	~SeenAsLastSeen()
+	{
+		if (m_set)
+			Object::setSeenTeam(nullptr, nullptr);
+	}
+private:
+	bool m_set;
+};
+}
+
 GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 																														 const Coord3D *pos,
 																														 CommandEvaluateType type )
@@ -2548,6 +2586,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 	Object *obj = draw ? draw->getObject() : nullptr;
 	Drawable *drawableInWay = draw;
 	resolveContextTarget( draw, obj, drawableInWay );
+	const SeenAsLastSeen seenAs( obj );
 
 	// OpenCNC (multi-game 1.3.4): another player's Command & Conquer 3 squad (its box under the mouse): its member nearest
 	// the point stands for it (the orders go to members: a unit shoots that one; a squad told to attack a member attacks

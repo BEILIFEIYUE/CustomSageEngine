@@ -59,6 +59,7 @@
 
 #include "Common/DrawModule.h"
 #include "Common/GameType.h"
+#include "GameLogic/GhostObject.h"
 #include <vector>
 #include "WWMath/matrix3d.h"
 
@@ -188,8 +189,10 @@ public:
 	void setShown(Bool shown);
 	Bool isShown() const { return m_shown; }
 	/// the object's colour then (Object::getIndicatorColor) and whether it was neutral to the player who saw it
-	UnsignedInt color() const { return m_color; }
-	Bool wasNeutral() const { return m_neutral; }
+	UnsignedInt color() const { return m_info.color; }
+	Bool wasNeutral() const { return m_info.neutral; }
+	/// all it recorded of the object then: also its team and player, health, construction
+	const GhostClientInfo &info() const { return m_info; }
 	/// the shown snapshot of an object (for the radar), or null
 	static const RA3GhostSnapshot *shownFor(ObjectID object);
 	/// draws one kind of parts of the shown snapshots (RA3ModelDraw::RenderPass; `view` an RA3Render::View)
@@ -210,8 +213,7 @@ private:
 	std::vector<Piece> *m_pieces;
 	DrawableID m_drawable;
 	ObjectID m_object;
-	UnsignedInt m_color;
-	Bool m_neutral;
+	GhostClientInfo m_info;
 	Bool m_shown;
 	RA3GhostSnapshot *m_prevShown, *m_nextShown;
 	static RA3GhostSnapshot *s_shown;

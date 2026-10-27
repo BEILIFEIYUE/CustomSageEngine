@@ -1670,9 +1670,19 @@ ObjectID Object::getLastVictimID() const
 //=============================================================================
 // Object::getRelationship
 //=============================================================================
+// (OpenCNC, R11.4) the object the interface weighs an order on as the local player last saw it, and its team then
+static const Object *s_seenObject = nullptr;
+static Team *s_seenTeam = nullptr;
+
+void Object::setSeenTeam(const Object *obj, Team *team)
+{
+	s_seenObject = obj && team ? obj : nullptr;
+	s_seenTeam = obj ? team : nullptr;
+}
+
 Relationship Object::getRelationship(const Object *that) const
 {
-	const Team *myTeam = getTeam();
+	const Team *myTeam = this == s_seenObject ? s_seenTeam : getTeam();
 
 	if (myTeam && that)
 	{
@@ -1686,7 +1696,7 @@ Relationship Object::getRelationship(const Object *that) const
 		}
 		else
 		{
-			return myTeam->getRelationship( that->getTeam() );
+			return myTeam->getRelationship( that == s_seenObject ? s_seenTeam : that->getTeam() );
 		}
 	}
 
@@ -1699,7 +1709,7 @@ Relationship Object::getRelationship(const Object *that) const
 //=============================================================================
 Player * Object::getControllingPlayer() const
 {
-	const Team* myTeam = this->getTeam();
+	const Team* myTeam = this == s_seenObject ? s_seenTeam : this->getTeam();
 	if (myTeam)
 		return myTeam->getControllingPlayer();
 

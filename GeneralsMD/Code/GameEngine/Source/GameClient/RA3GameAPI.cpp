@@ -59,6 +59,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/Mouse.h"
 #include "GameLogic/Locomotor.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/RA3Lan.h"
@@ -367,15 +368,19 @@ int gObject(lua_State *L)
 		const ObjectShroudStatus ss = o->getShroudedStatus(me->getPlayerIndex());
 		setString(L, "shroud", ss <= OBJECTSHROUD_PARTIAL_CLEAR ? "clear" : ss == OBJECTSHROUD_SHROUDED ? "shrouded" : "fogged");
 		// (R11.4) the picture the local player last saw of it, drawn in the fog instead of it: whether it was neutral
-		// then, its colour then (0xRRGGBB)
+		// then, its colour then (0xRRGGBB), its player then (index; -1 none), its health and how far it was built then
 		const GhostObject *ghost = o->friend_getPartitionData() ? o->friend_getPartitionData()->getGhostObject() : nullptr;
-		Bool neutral = FALSE;
-		UnsignedInt color = 0;
-		if (ghost && ghost->hasClientSnapshot(me->getPlayerIndex(), &neutral, &color))
+		GhostClientInfo seen;
+		if (ghost && ghost->getClientSnapshot(me->getPlayerIndex(), seen))
 		{
-			lua_newtable(L);
-			setBool(L, "neutral", neutral != FALSE);
-			setInteger(L, "color", (lua_Integer)(color & 0xFFFFFF));
+			lua_createtable(L, 0, 7);
+			setBool(L, "neutral", seen.neutral != FALSE);
+			setInteger(L, "color", (lua_Integer)(seen.color & 0xFFFFFF));
+			setInteger(L, "owner", seen.owner);
+			setNumber(L, "health", seen.health);
+			setNumber(L, "maxHealth", seen.maxHealth);
+			setBool(L, "underConstruction", seen.underConstruction != FALSE);
+			setNumber(L, "constructed", seen.constructed);
 			lua_setfield(L, -2, "ghost");
 		}
 	}
@@ -439,6 +444,18 @@ int gMousedOver(lua_State *L)
 	const Drawable *d = TheInGameUI && TheGameClient ? TheGameClient->findDrawableByID(TheInGameUI->getMousedOverDrawableID()) : nullptr;
 	if (d && d->getObject())
 		lua_pushinteger(L, static_cast<lua_Integer>(d->getObject()->getID()));
+	else
+		lua_pushnil(L);
+	return 1;
+}
+
+/// (R11.4) game.cursor(): the mouse cursor shown now, by its INI name ("AttackObj", "Move", "CaptureBuilding"...), nil
+/// for none
+int gCursor(lua_State *L)
+{
+	const char *name = TheMouse ? Mouse::getCursorName(TheMouse->getMouseCursor()) : nullptr;
+	if (name)
+		lua_pushstring(L, name);
 	else
 		lua_pushnil(L);
 	return 1;
@@ -3343,6 +3360,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"canEnter", gCanEnter},
 	{"selection", gSelection},
 	{"mousedOver", gMousedOver},
+	{"cursor", gCursor},
 	{"commands", gCommands},
 	{"queue", gQueue},
 	{"construction", gConstruction},
