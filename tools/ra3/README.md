@@ -499,6 +499,7 @@
   - （R11.2（五））武器位按 `WeaponChoiceCriteria` 挑武器、后面武器位的其余武器也导入以后：激流的 `weapons-differ` 没了；光谱塔不再拿连接武器打敌人（武器的 `RadiusDamageAffects`）。
   - （R11.2（六））潜艇按移动方式设在不在水下、范围伤害只打武器能打的类别、鱼雷在水下走以后：激流的鱼雷伤到水下的阿库拉，辐射轰炸不再伤它（差异 4、7）。剩下基洛夫、世纪轰炸机（差异 6）。入侵者打锤子坦克的一条 `engine-refuses` 是时序问题：它在第一次查询前已经打完一梭，伤害在查询后才到。
 - `AdditionalMaps`（R11.1（四））：红警 3 模式开局读完主资源流以后，再读 `data\additionalmaps\` 下的 `mapmetadata_<名字>.manifest`（只有一个点的，按名字排序，后读的同名资源取代先读的），日志里每个写一行 `[ra3] data\additionalmaps\...: N assets in M streams, K replace older ones: <被取代的资源名>`。1.12 原版自己的档案里没有这个目录，只有 mod（或按 mod 做的补丁）带。试法：写一个 `.skudef`，`add-big` 补丁或 mod 的档案，再 `add-config RA3_english_1.12.SkuDef`，用 `-ra3mod <它>` 启动。`GGC_RA3_ADDMAPS_OLD=1`：不读（以前的做法）。
+- 界面里放在 3D 里的剪辑（R11.3（六），用户的问题 29）：每个先画进一张两倍窗口大小的图（`VK8_SetRenderTargetScale`：窗口的一个像素落在图的 2 × 2 个像素上，文字、雷达、影片也一样），再按透视缩小贴到窗口上，等于两倍超采样。`GGC_RA3_LAYER_SS=<1..4>` 换倍数，1 是以前的做法；窗口太大（按这个倍数超过 8192 像素）时自动用小一些的倍数。看效果：`-win -xres 1280 -yres 720 -ra3ui tests/window/frontend`，加不加 `GGC_RA3_LAYER_SS=1` 各拍一张 `fe_menu` 对照。
 - 场景 `cc3_squadtank.txt`（多游戏接入 1.3.7，无窗口）：保持火力的突袭者四驱车被命令攻击民兵小队的一个成员，打死后接着打离自己最近的下一个，直到小队没了。`~/tools/scencrc.sh cc3squadtank`，基线 `crc_base_cc3squadtank.txt`。
 - 场景 `cc3_squadapc.txt`（多游戏接入 1.3.8，无窗口）：步枪小队上下 GDI 装甲运兵车（成员跟着上下，车上按小队算 1 位，第二个小队进不去），下车后站好队形；车里的成员向外开火打掉民兵小队；车被打掉时小队跟着没了。`~/tools/scencrc.sh cc3squadapc`，基线 `crc_base_cc3squadapc.txt`。
 - 场景 `cc3_squadgarrison.txt`（多游戏接入 1.3.9，无窗口）：三个步枪小队进驻中立的公寓楼（成员跟着进，按小队算容量，第四个进不去），从开火点打掉靠近的民兵小队；全部撤出后变回中立、小队站好队形；建筑被毁时小队活着出来。`~/tools/scencrc.sh cc3squadgarrison`，基线 `crc_base_cc3squadgarrison.txt`；加 `GGC_RA3_BONES=1` 写出找到的开火点。

@@ -285,6 +285,7 @@ struct State {
     // Render to texture (VK8_SetRenderTarget): while set, draws and clears go into
     // this texture and depth buffer instead of the scene / the window.
     Texture*        rtColor = nullptr;
+    float           rtScale = 1.0f;         // (R11.3) VK8_SetRenderTargetScale: its pixels per window pixel
     Texture*        rtDepth = nullptr;      // a depth target, or the shared one below
     bool            rtMainDepth = false;    // rtDepth stands for depthImage (a target of the window's size)
     int             aaMode = 0;             // VK8_AntiAliasing
@@ -426,9 +427,18 @@ inline VkExtent2D PassExtent()
     return g.extent;
 }
 // The scene's pixels per window pixel of what is being drawn now: below 1 while
-// the scene of a scaled frame is drawn (VK8_SetRenderScale), else 1.
-inline float TargetScaleX() { return InScenePass() && g.frameScaled ? (float)g.renderExtent.width / (float)g.extent.width : 1.0f; }
-inline float TargetScaleY() { return InScenePass() && g.frameScaled ? (float)g.renderExtent.height / (float)g.extent.height : 1.0f; }
+// the scene of a scaled frame is drawn (VK8_SetRenderScale); a render target's
+// VK8_SetRenderTargetScale (1 unless set); else 1.
+inline float TargetScaleX()
+{
+    if (g.rtColor) return g.rtScale;
+    return InScenePass() && g.frameScaled ? (float)g.renderExtent.width / (float)g.extent.width : 1.0f;
+}
+inline float TargetScaleY()
+{
+    if (g.rtColor) return g.rtScale;
+    return InScenePass() && g.frameScaled ? (float)g.renderExtent.height / (float)g.extent.height : 1.0f;
+}
 // The size of what is being drawn into now (the scene's part of the scene images, the window,
 // or a render target).
 inline VkExtent2D TargetExtent() { return InScenePass() && g.frameScaled ? g.renderExtent : PassExtent(); }

@@ -151,6 +151,26 @@ AsciiString substituteFont(const AsciiString &font, float &size, Bool &bold)
 	return AsciiString(hi.font.c_str());
 }
 
+// (R11.3, the user's issue 29) the layers of clips placed in 3D are drawn at twice the window's size (its pixels land
+// on 2 x 2 of theirs: VK8_SetRenderTargetScale) and sampled down when put in the window: supersampled. The main menu's
+// airship, its title and the edges of its shapes were jagged, the picture being drawn without smoothing and shrunk in
+// perspective. GGC_RA3_LAYER_SS=<1..4> another factor (1: as before); a window too large for it (more than 8192 pixels
+// across at that factor) has them at a smaller one.
+unsigned layerScaleFor(unsigned width, unsigned height)
+{
+	static unsigned wanted = 0;
+	if (!wanted)
+	{
+		const char *v = getenv("GGC_RA3_LAYER_SS");
+		const int n = v && *v ? atoi(v) : 2;
+		wanted = n < 1 ? 1u : n > 4 ? 4u : static_cast<unsigned>(n);
+	}
+	unsigned k = wanted;
+	while (k > 1 && (width * k > 8192 || height * k > 8192))
+		--k;
+	return k;
+}
+
 class Canvas : public RA3AptCanvas
 {
 public:
@@ -171,6 +191,7 @@ public:
 			m_layerTargets.clear();
 			m_layerWidth = width;
 			m_layerHeight = height;
+			m_layerScale = layerScaleFor(width, height);
 		}
 	}
 
@@ -265,10 +286,13 @@ public:
 		if (m_inLayer || !VK8_IsReady() || m_width < 2 || m_height < 2)
 			return false;
 		if (m_nextLayer >= m_layerTargets.size())
-			m_layerTargets.push_back(VK8_CreateRenderTarget(m_width, m_height));
+			m_layerTargets.push_back(VK8_CreateRenderTarget(m_width * m_layerScale, m_height * m_layerScale));
 		const VK8_Texture target = m_layerTargets[m_nextLayer];
 		if (!target || !VK8_SetRenderTarget(target, 0))
 			return false;
+		// (R11.3) what is drawn in the window's pixels (here, and the text, the radar, a movie: Render2D) lands on the
+		// layer's larger picture
+		VK8_SetRenderTargetScale(static_cast<float>(m_layerScale));
 		++m_nextLayer;
 		m_layerTexture = target;
 		VK8_Clear(GFXCLEAR_TARGET | GFXCLEAR_STENCIL | GFXCLEAR_ZBUFFER, 0x00000000, 1.0f, 0, nullptr, 0);
@@ -598,6 +622,7 @@ private:
 	// (R7.7) layers: render targets of the window's size, one for each clip in 3D drawn this frame
 	std::vector<VK8_Texture> m_layerTargets;
 	unsigned m_layerWidth = 0, m_layerHeight = 0;
+	unsigned m_layerScale = 1;		///< (R11.3) the layers' pictures: the window's size times this
 	size_t m_nextLayer = 0;
 	VK8_Texture m_layerTexture = 0;
 	bool m_inLayer = false;

@@ -1830,6 +1830,7 @@ static void FinishTarget(VkCommandBuffer cmd)
                      VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     }
     g.rtColor = nullptr;
+    g.rtScale = 1.0f;
     g.rtDepth = nullptr;
     g.rtMainDepth = false;
 }
@@ -1930,6 +1931,7 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
     ri.pStencilAttachment   = DepthHasStencil() ? &da : nullptr;
     g_api.CmdBeginRendering(cmd, &ri);
     g.rtColor     = color;
+    g.rtScale     = 1.0f;
     g.rtDepth     = depth;
     g.rtMainDepth = mainDepth;
     g.passSamples = 1;
@@ -1940,6 +1942,11 @@ static int SetRenderTargetImpl(VK8_Texture colorHandle, VK8_Texture depthHandle)
 void vk8::LeaveRenderTarget(void)
 {
     if (g.rtColor) SetRenderTargetImpl(0, 0);
+}
+
+extern "C" void VK8_SetRenderTargetScale(float scale)
+{
+    if (g.rtColor) g.rtScale = scale < 1.0f ? 1.0f : scale > 8.0f ? 8.0f : scale;
 }
 
 extern "C" int VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth)

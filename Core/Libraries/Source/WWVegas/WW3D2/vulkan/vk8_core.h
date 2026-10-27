@@ -255,6 +255,10 @@ VK8_Texture VK8_CreateDepthTarget(unsigned width, unsigned height);
 // until cleared (D3D8).  1 on success; on failure draws keep going where they went.
 #define VK8_MAIN_DEPTH (~0ull)
 int         VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth);
+// (R11.3) While drawing into the render target set now: what is drawn in window pixels (viewports, screen-space
+// vertices, clears' rectangles) lands on `scale` of its pixels for each (a target `scale` times the window's size:
+// supersampled).  1 (the default) as before; back to 1 when the target is left.
+void        VK8_SetRenderTargetScale(float scale);
 // A rectangle of the scene drawn so far (window pixels; null: all of it; resolved,
 // without the interface) copied into the top left of a render target; the scene goes
 // on afterwards.  Only between scene draws (not while drawing into a render target).
