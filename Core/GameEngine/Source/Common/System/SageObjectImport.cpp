@@ -1620,6 +1620,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 	return name;
 }
 
+/// (multi-game 1.4.1) Command & Conquer 3's, Kane's Wrath's Tiberium economy (fields, crystals, harvesters, refineries,
+/// storage) imported; GGC_CC3_ECONOMY_OLD=1: as before (to tell what it changes)
+static bool cc3Economy()
+{
+	static const bool old = getenv("GGC_CC3_ECONOMY_OLD") && getenv("GGC_CC3_ECONOMY_OLD")[0] == '1';
+	return structuredGame(currentGame()) && !old;
+}
+
 /// (multi-game 1.3.17c2) a KindOf name in a filter as the engine knows it: Command & Conquer 3's, Kane's Wrath's NEUTRAL_TECH is
 /// the engine's TECH_BUILDING, as their objects' (kindOf; Red Alert 3's filters as before)
 static const char *filterKindName(const char *name)
@@ -2019,6 +2027,9 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			c += "    ContainInsideSourceObject = Yes\n";
 		if (option("REQUIRES_LIVE_PLAYER"))
 			c += "    RequiresLivePlayer = Yes\n";
+		// (multi-game 1.4.1) a Tiberium field with what the dying harvester or storage building had (CC3TiberiumField)
+		if (cc3Economy() && option("SCALE_TIBERIUM_FIELD"))
+			c += "    CC3ScaleTiberiumField = Yes\n";
 		if (strafeMove)
 			c += "    RA3StrafeMove = Yes\n";
 		if (fallSpeed > 0)
@@ -4549,6 +4560,81 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
+		else if (m.isType("TiberiumField") && cc3Economy())
+		{
+			// (multi-game 1.4.1) a Tiberium field: CC3TiberiumField (its crystals, ThingToSpawn, laid out over Radius in
+			// FieldResolution steps, StartingFieldMoney's worth, growing back by CrystalGrowthRate a second up to MaxFieldMoney);
+			// with the crystal's worth and growth (its TiberiumCrystal: NumBoxes, ValuePerBox, GrowthStages,
+			// TimeBetweenGrowthStages)
+			const Asset *crystal = ref(m, "ThingToSpawn", "GameObject");
+			if (!crystal && opt.find)
+				crystal = opt.find("GameObject", m.getId("ThingToSpawn"));
+			TokenObject grows;
+			if (crystal && crystal->data)
+				for (const TokenObject &n : TokenObject::root(*crystal).list("Behaviors"))
+					if (n.isType("TiberiumCrystal"))
+						grows = n;
+			if (!grows.valid())
+				res.skipped.push_back("Behaviors/TiberiumField (no crystal to grow)");
+			else
+			{
+				behaviors += "  Behavior = CC3TiberiumField ModuleTag_CC3TiberiumField\n";
+				behaviors += "    Crystal = " + createdObject(*crystal) + "\n";
+				behaviors += "    CrystalBoxes = " + std::to_string(grows.getU32("NumBoxes", 1)) + "\n";
+				behaviors += "    CrystalBoxValue = " + std::to_string(grows.getU32("ValuePerBox", 0)) + "\n";
+				behaviors += "    CrystalStages = " + std::to_string(std::max<uint32_t>(grows.getU32("GrowthStages", 1), 1)) + "\n";
+				behaviors += "    StageTime = " + num(roundf(grows.getFloat("TimeBetweenGrowthStages", 5) * 1000)) + "\n";
+				behaviors += "    Radius = " + num(m.getFloat("Radius")) + "\n";
+				behaviors += "    FieldResolution = " + std::to_string(m.getInt("FieldResolution", 40)) + "\n";
+				behaviors += "    SpawnOffset = " + num(m.getFloat("SpawnOffset")) + "\n";
+				behaviors += "    StartingFieldMoney = " + std::to_string(m.getInt("StartingFieldMoney")) + "\n";
+				behaviors += "    MaxFieldMoney = " + std::to_string(m.getInt("MaxFieldMoney")) + "\n";
+				behaviors += "    CrystalGrowthRate = " + std::to_string(m.getInt("CrystalGrowthRate")) + "\n";
+				if (m.getBool("KillWhenEmptyAndFinishedSpawning"))
+					behaviors += "    KillWhenEmptyAndFinishedSpawning = Yes\n";
+				if (m.getBool("AllowStartingFieldCrystalsToGrow"))
+					behaviors += "    AllowStartingFieldCrystalsToGrow = Yes\n";
+				behaviors += "  End\n";
+			}
+		}
+		else if (m.isType("TiberiumCrystal") && cc3Economy())
+		{
+			// (multi-game 1.4.1) a Tiberium crystal: one of the engine's supply warehouses (its field gives it its boxes, NumBoxes
+			// when full, each worth ValuePerBox: RA3DeliveryAmount), gone when it is harvested empty; a harvester at a time
+			behaviors += "  Behavior = SupplyWarehouseDockUpdate ModuleTag_RA3Dock\n";
+			behaviors += "    NumberApproachPositions = 1\n    AllowsPassthrough = No\n";
+			behaviors += "    StartingBoxes = " + std::to_string(m.getU32("NumBoxes", 1)) + "\n";
+			behaviors += "    DeleteWhenEmpty = Yes\n";
+			behaviors += "    RA3DeliveryAmount = " + std::to_string(m.getU32("ValuePerBox", 0)) + "\n";
+			behaviors += "  End\n";
+			behaviors += "  Behavior = SupplyWarehouseCreate ModuleTag_RA3DockCreate\n  End\n";
+		}
+		else if (m.isType("SupplyCenterDockUpdate") && cc3Economy())
+		{
+			// (multi-game 1.4.1) a refinery: the engine's supply center (where its harvesters wait: NumberApproachPositions,
+			// -1 as many as come; AllowsPassthrough), a harvester docked at least MinDockTime (CC3MinDockTime)
+			behaviors += "  Behavior = SupplyCenterDockUpdate ModuleTag_CC3Dock\n";
+			behaviors += "    NumberApproachPositions = " + std::to_string(m.getInt("NumberApproachPositions", -1)) + "\n";
+			behaviors += std::string("    AllowsPassthrough = ") + (m.getBool("AllowsPassthrough", true) ? "Yes" : "No") + "\n";
+			if (m.getFloat("MinDockTime") > 0)
+				behaviors += "    CC3MinDockTime = " + num(roundf(m.getFloat("MinDockTime") * 1000)) + "\n";
+			behaviors += "  End\n";
+		}
+		else if (m.isType("SupplyCenterCreate") && cc3Economy())
+		{
+			// (multi-game 1.4.1) a refinery the player's harvesters know of
+			behaviors += "  Behavior = SupplyCenterCreate ModuleTag_CC3DockCreate\n  End\n";
+		}
+		else if (m.isType("DistributedMoney") && cc3Economy())
+		{
+			// (multi-game 1.4.1) a storage building (the refineries, the silos): CC3DistributedMoney
+			behaviors += "  Behavior = CC3DistributedMoney ModuleTag_CC3DistributedMoney\n";
+			behaviors += "    Capacity = " + std::to_string(m.getU32("Capacity", 1)) + "\n";
+			behaviors += "    OnDieSpawnPercentage = " + num(m.getFloat("OnDieSpawnPercentage", 1) * 100) + "%\n";
+			if (const char *death = enumName(DeathTypeNames, m.getInt("RedistributeMoneyOnDeathType", -1)))
+				behaviors += std::string("    RedistributeMoneyOnDeathType = ") + death + "\n";
+			behaviors += "  End\n";
+		}
 		else if (m.isType("QueueDock"))
 		{
 			// (R6.1) a dock miners queue at: an ore mine's (with its OreNodeBehavior: the engine's SupplyWarehouseDockUpdate,
@@ -6523,12 +6609,15 @@ std::string Importer::object(const Asset &go)
 
 	// --- AI ---
 	bool ai = false;
-	TokenObject jet;
+	TokenObject jet, harvester;
 	for (const TokenObject &a : modules(t, "AI"))
 	{
 		// (R6.6) an aircraft's: the engine's JetAIUpdate (below); (multi-game 1.3.16) Command & Conquer 3's transport helicopters
 		if (a.isType("JetAIUpdate") || transportHelicopterAI(a))
 			jet = a;
+		// (multi-game 1.4.1) Command & Conquer 3's, Kane's Wrath's harvesters (below)
+		else if (a.isType("SupplyTruckAIUpdate") && cc3Economy() && a.getBool("HarvestTiberium"))
+			harvester = a;
 		else if (!a.isType("AIUpdate"))
 		{
 			res.skipped.push_back("AI/" + moduleName(a.type()));
@@ -6557,6 +6646,24 @@ std::string Importer::object(const Asset &go)
 		const std::string forbidden = v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
 		if (!forbidden.empty())
 			s += "    RA3ForbiddenStatus = " + forbidden + "\n";
+		s += "  End\n";
+	}
+	else if (harvester.valid())
+	{
+		// (multi-game 1.4.1) Command & Conquer 3's, Kane's Wrath's harvester (SupplyTruckAIUpdate with HarvestTiberium): the
+		// engine's supply truck at the Tiberium crystals (each a supply warehouse: CC3TiberiumField), MaxBoxes a load (200: green
+		// Tiberium's 1400), a full crystal in HarvestPreparationTime + HarvestActionTime (CC3HarvestTime), on to the next crystal
+		// of the same field (within 250: a field's radius is 200) till it is full, then to the refinery; to work by itself
+		s += "  Behavior = SupplyTruckAIUpdate ModuleTag_RA3AI\n";
+		s += turret;
+		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
+		s += "    MaxBoxes = " + std::to_string(harvester.getU32("MaxBoxes", 1)) + "\n";
+		s += "    SupplyCenterActionDelay = " + num(roundf(harvester.getFloat("SupplyCenterActionDelay") * 1000)) + "\n";
+		s += "    SupplyWarehouseActionDelay = 0\n";
+		s += "    SupplyWarehouseScanDistance = " + num(harvester.getFloat("SupplyWarehouseScanDistance", 5000)) + "\n";
+		s += "    CC3HarvestTime = " + num(roundf((harvester.getFloat("HarvestPreparationTime") + harvester.getFloat("HarvestActionTime")) * 1000)) + "\n";
+		s += "    CC3HarvestNearRange = 250\n";
+		s += "    RA3StartsGathering = Yes\n";
 		s += "  End\n";
 	}
 	else if (jet.valid())

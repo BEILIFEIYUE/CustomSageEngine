@@ -129,6 +129,10 @@ public:
 	Real m_warehouseScanDistance;
 	Bool m_ra3StartsGathering;	///< OpenCNC (Red Alert 3, R6.1): a miner goes to work by itself once it is made
 	std::vector<AsciiString> m_ra3ForbiddenStatus;	///< (R6.1) and does not while it has one of these (RA3WeaponStatuses' names)
+	/// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 harvester: a crystal's boxes take it this long (frames), and it
+	/// goes on to the next crystal within CC3HarvestNearRange before it goes back (0: as the engine's trucks, back with what it has)
+	UnsignedInt m_cc3HarvestTime;
+	Real m_cc3HarvestNearRange;
  	AudioEventRTS m_suppliesDepletedVoice;						///< Sound played when I take the last box.
 
 	SupplyTruckAIUpdateModuleData()
@@ -138,6 +142,8 @@ public:
 		m_warehouseDelay = 0;
 		m_warehouseScanDistance = 100;
 		m_ra3StartsGathering = FALSE;
+		m_cc3HarvestTime = 0;
+		m_cc3HarvestNearRange = 0.0f;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -153,6 +159,8 @@ public:
  			{ "SuppliesDepletedVoice", INI::parseAudioEventRTS, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_suppliesDepletedVoice) },
 			{ "RA3StartsGathering", INI::parseBool, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_ra3StartsGathering ) },
 			{ "RA3ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_ra3ForbiddenStatus ) },
+			{ "CC3HarvestTime", INI::parseDurationUnsignedInt, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_cc3HarvestTime ) },
+			{ "CC3HarvestNearRange", INI::parseReal, nullptr, offsetof( SupplyTruckAIUpdateModuleData, m_cc3HarvestNearRange ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
     p.add(dataFieldParse);
@@ -192,6 +200,8 @@ public:
 	virtual Int ra3TakeCargo() { return 0; }
 	/// what its load is worth now
 	virtual Int ra3Cargo() const { return 0; }
+	/// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 harvester fills up at the crystals within this of it first (0: no)
+	virtual Real cc3HarvestNearRange() const { return 0.0f; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -235,6 +245,7 @@ public:
 	virtual void ra3AddCargo( Int value ) override { m_ra3Cargo += value; }
 	virtual Int ra3TakeCargo() override { const Int v = m_ra3Cargo; m_ra3Cargo = 0; return v; }
 	virtual Int ra3Cargo() const override { return m_ra3Cargo; }
+	virtual Real cc3HarvestNearRange() const override { return getSupplyTruckAIUpdateModuleData()->m_cc3HarvestNearRange; }
 
 	virtual UpdateSleepTime update() override;
 

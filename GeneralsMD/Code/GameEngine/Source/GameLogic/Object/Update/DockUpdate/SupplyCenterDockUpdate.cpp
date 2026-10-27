@@ -31,6 +31,7 @@
 
 #include "Common/Player.h"
 #include "Common/Xfer.h"
+#include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameClient/Color.h"
@@ -44,6 +45,7 @@
 SupplyCenterDockUpdateModuleData::SupplyCenterDockUpdateModuleData()
 {
 	m_grantTemporaryStealthFrames = 0;
+	m_cc3MinDockTime = 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -56,6 +58,7 @@ SupplyCenterDockUpdateModuleData::SupplyCenterDockUpdateModuleData()
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "GrantTemporaryStealth",		INI::parseDurationUnsignedInt,  nullptr, offsetof( SupplyCenterDockUpdateModuleData, m_grantTemporaryStealthFrames ) },
+		{ "CC3MinDockTime",		INI::parseDurationUnsignedInt,  nullptr, offsetof( SupplyCenterDockUpdateModuleData, m_cc3MinDockTime ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -130,6 +133,11 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 	}
 	while( supplyTruckAI->loseOneBox() )
 		value += ownerPlayer->getSupplyBoxValue();
+
+	// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 refinery: what fits in its player's storage buildings
+	// (CC3DistributedMoney), the rest is lost
+	if( value > 0 && CC3DistributedMoney::of( getObject() ) )
+		value = CC3DistributedMoney::store( getObject(), value );
 
 	if( value > 0)
 	{

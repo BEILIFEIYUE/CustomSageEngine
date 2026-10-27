@@ -42,6 +42,8 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 
+#include <algorithm>
+
 
 #if defined(RTS_DEBUG)
 #define NO_DEBUG_SUPPLY_STATE
@@ -258,12 +260,20 @@ UnsignedInt SupplyTruckAIUpdate::getActionDelayForDock( Object *dock )
 		// OpenCNC (Red Alert 3, R6.1): the ore mine's time
 		if (warehouseModule->getRA3ActionTime() > 0)
 			return warehouseModule->getRA3ActionTime();
+		// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 crystal's boxes in the harvester's time for a full one
+		const UnsignedInt cc3Time = getSupplyTruckAIUpdateModuleData()->m_cc3HarvestTime;
+		if (cc3Time > 0)
+		{
+			const Int full = warehouseModule->getStartingBoxes();
+			return full > 0 ? std::max<UnsignedInt>(1, (cc3Time + full / 2) / full) : cc3Time;
+		}
 		return getSupplyTruckAIUpdateModuleData()->m_warehouseDelay;
 	}
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 	SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*) dock->findUpdateModule( key_centerUpdate );
 	if (centerModule) {
-		return getSupplyTruckAIUpdateModuleData()->m_centerDelay;
+		// OpenCNC (multi-game 1.4.1): docked at least the refinery's MinDockTime (Command & Conquer 3)
+		return std::max<UnsignedInt>( getSupplyTruckAIUpdateModuleData()->m_centerDelay, centerModule->getCC3MinDockTime() );
 	}
 
 	return 0;
@@ -567,6 +577,18 @@ StateReturnType SupplyTruckWantsToPickUpOrDeliverBoxesState::update()
 	}
 
 	Int numBoxes = update->getNumberBoxes();
+	// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 harvester not yet full goes on to the next crystal near it (of the
+	// same field) first
+	const Real nearRange = update->cc3HarvestNearRange();
+	if (numBoxes > 0 && nearRange > 0.0f && numBoxes < update->getMaxBoxes())
+	{
+		Object* nextCrystal = manager->findBestSupplyWarehouse( owner );
+		if( nextCrystal && ThePartitionManager->getDistanceSquared( owner, nextCrystal, FROM_CENTER_2D ) <= nearRange * nearRange )
+		{
+			ownerAI->aiDock( nextCrystal, CMD_FROM_AI );
+			return STATE_SUCCESS;
+		}
+	}
 	if (numBoxes > 0)
 	{
 		// want a center.

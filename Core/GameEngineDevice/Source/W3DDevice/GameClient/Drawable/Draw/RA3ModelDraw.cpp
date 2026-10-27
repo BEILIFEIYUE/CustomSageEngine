@@ -55,6 +55,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Weapon.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
@@ -959,7 +960,20 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done)
 	switch (e.mode)
 	{
 	case MODE_MANUAL:
+	{
+		// (multi-game 1.4.1) a Tiberium crystal (one of the engine's supply warehouses: CC3Tiberium.h): the frame shows
+		// how much of a full one it holds (its cells sink into the ground one by one: the first frame full, the last
+		// empty)
+		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
+		const SupplyWarehouseDockUpdate *w =
+			obj ? static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)) : nullptr;
+		if (w && w->getStartingBoxes() > 0)
+		{
+			const float held = (float)w->getBoxesStored() / (float)w->getStartingBoxes();
+			return (1.0f - (held < 0 ? 0 : held > 1 ? 1 : held)) * last;
+		}
 		return r.startFrame;
+	}
 	case MODE_LOOP:
 		return fmodf(f, n);
 	case MODE_LOOP_BACKWARDS:

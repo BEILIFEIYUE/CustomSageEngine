@@ -62,6 +62,7 @@
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
+#include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
@@ -1062,7 +1063,8 @@ public:
 		m_preserveLayer(true),
 		m_objectCount(0),
 		m_ra3StrafeMove(FALSE),
-		m_ra3FallSpeed(0.0f)
+		m_ra3FallSpeed(0.0f),
+		m_cc3ScaleTiberiumField(FALSE)
 	{
 		m_offset.zero();
 	}
@@ -1185,6 +1187,7 @@ public:
 			{ "RequiresLivePlayer",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_requiresLivePlayer) },
 			{ "RA3StrafeMove",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3StrafeMove) },
 			{ "RA3FallSpeed",	INI::parseVelocityReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3FallSpeed) },
+			{ "CC3ScaleTiberiumField",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_cc3ScaleTiberiumField) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 
@@ -1735,6 +1738,11 @@ protected:
 				doStuffToObj( debris, m_names[pick], pos, mtx, orientation, sourceObj, lifetimeFrames );
 			}
 
+			// OpenCNC (multi-game 1.4.1): a Command & Conquer 3 Tiberium field left where a harvester or a storage building died
+			// has what it had (CC3TiberiumField)
+			if (m_cc3ScaleTiberiumField)
+				CC3TiberiumField::takeMoneyFrom( debris, sourceObj );
+
 			if (m_fadeIn)
 			{
 				AudioEventRTS fadeAudioEvent(m_fadeSoundName);
@@ -1817,6 +1825,7 @@ private:
 	Int												m_objectCount; // how many objects will there be?
 	Bool											m_ra3StrafeMove;   ///< OpenCNC (Red Alert 3, R6.7 (5)): ra3Send
 	Real											m_ra3FallSpeed;    ///< (a frame)
+	Bool											m_cc3ScaleTiberiumField;	///< OpenCNC (multi-game 1.4.1): a Tiberium field with what the source had (SCALE_TIBERIUM_FIELD)
 	AudioEventRTS							m_bounceSound;
 	Bool											m_requiresLivePlayer;
 	Bool											m_containInsideSourceObject; ///< The created stuff will be added to the Contain module of the SourceObject

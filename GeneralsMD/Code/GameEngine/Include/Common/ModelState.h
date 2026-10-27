@@ -307,6 +307,11 @@ enum ModelConditionFlagType CPP_11(: Int)
 	                      	///< (drawConditions: an airborne target; the Shadows' gliders, the Orcas)
 	MODELCONDITION_COMBINED_PARENT,	///< OpenCNC (multi-game 1.3.17c1): Command & Conquer 3's and Kane's Wrath's: a Scrin vehicle the
 	MODELCONDITION_COMBINED_CHILD,	///< buzzers combined with, and the buzzers (CC3Combine.h)
+	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1,	///< OpenCNC (multi-game 1.4.1): Command & Conquer 3's and Kane's Wrath's: a Tiberium
+	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE2,	///< crystal's look, one of five (its field gives it one: CC3Tiberium.h; its model's
+	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE3,	///< frame shows how much it holds, RA3ModelDraw)
+	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE4,
+	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE5,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

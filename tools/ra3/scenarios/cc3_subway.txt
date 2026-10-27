@@ -63,7 +63,7 @@ every 60: report n1 n2 n3 r1 r2 r3
 1420: expect a1 outside
 1420: expect r1 members = 6
 1420: expect r1 distance at 1650 850 < 250
-1430: spawn n4 me SubwayNode at 1850 1100 facing 0
+1430: spawn n4 me SubwayNode at 1650 1100 facing 0
 1430: spawn n5 me SubwayNode at 1100 1300 facing 0
 1440: r2 enter n4
 1700: expect r2 inside n4

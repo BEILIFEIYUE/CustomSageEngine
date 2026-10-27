@@ -73,6 +73,8 @@ public:
 	virtual Bool action( Object* docker, Object *drone = nullptr ) override;	///<For me, this means identifying who is docking and either taking Boxes away or giving them
 
 	Int getBoxesStored() const { return m_boxesStored; }
+	/// OpenCNC (multi-game 1.4.1): what it starts with (a full Command & Conquer 3 crystal's boxes)
+	Int getStartingBoxes() const { return getSupplyWarehouseDockUpdateModuleData()->m_startingBoxesData; }
 	/// (Red Alert 3 scenarios, R6.1) how many trips are left in an ore mine
 	void setBoxesStored( Int boxes ) { m_boxesStored = boxes; }
 	/// boxes left, or (Red Alert 3) still something when empty

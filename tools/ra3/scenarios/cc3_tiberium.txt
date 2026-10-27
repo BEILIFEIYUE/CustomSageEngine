@@ -1,0 +1,46 @@
+# Command & Conquer 3 (multi-game 1.4.1): Tiberium. Headless (~/tools/scencrc.sh cc3tiberium on the device). A green
+# field (24000: 69 crystals of 50 boxes worth 7) and a blue one; a GDI refinery by each, its harvester going to work by
+# itself: 200 boxes a load, 1400 green, 2800 blue; the harvested crystals gone, new ones growing (a stage, 17 boxes, each). Storage: the two
+# refineries and a silo keep 2000 each: once they are full a load brings nothing. The full silo destroyed: what it kept is
+# lost, a quarter of it Tiberium where it stood; a harvester killed with a load: that load Tiberium where it died.
+0: anchor at 1200 1000
+0: reveal
+0: money 0
+0: spawn rf me GDIRefinery at 1400 700 facing 0
+0: spawn si me GDITiberiumSilo at 1250 560 facing 0
+0: spawn tf neutral TiberiumField at 1800 700 facing 0
+0: spawn rb me GDIRefinery at 600 1450 facing 0
+0: spawn tb neutral TiberiumFieldBlue at 900 1500 facing 0
+5: find hv CC3_GDIHarvester at 1400 700
+5: find hb CC3_GDIHarvester at 600 1450
+every 60: report rf si tf hv rb tb hb
+5: expect tf crystals = 69
+5: expect tf tiberium = 23996
+5: expect tb crystals = 36
+5: expect tb tiberium = 24990
+720: expect hv cargo = 1400
+720: expect hb cargo = 2800
+720: expect tf crystals = 65
+960: expect tf crystals = 71
+960: expect tf tiberium = 23198
+1260: expect money = 4200
+1260: expect rf stored = 1400
+1260: expect si stored = 800
+1260: expect rb stored = 2000
+1260: expect hv cargo = 0
+2450: expect money = 6000
+2450: expect rb stored = 2000
+2700: expect money = 6000
+2700: expect si stored = 2000
+2701: si kill
+2710: expect si dead
+2710: expect money = 4000
+2710: find sf CC3_TiberiumFieldFromTiberiumSilo at 1250 560
+2711: expect sf crystals > 0
+2711: expect sf tiberium > 480
+3149: expect hv cargo = 630
+3150: hv kill
+3160: find hf CC3_TiberiumFieldFromHarvesterDeath at 1600 700
+3161: expect hf crystals = 1
+3161: expect hf tiberium = 119
+3600: quit

@@ -76,6 +76,8 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
+#include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -1324,6 +1326,15 @@ void reportUnit(const std::string &name, UnsignedInt t)
 		snprintf(b2, sizeof(b2), " SQUAD %d members, farthest %.1f from its place", (int)horde->getMemberCount(), horde->getFarthestFromPlace());
 		disabled += b2;
 	}
+	// (multi-game 1.4.1) a Tiberium field's crystals, what a storage building keeps, a harvester's load
+	if (const CC3TiberiumField *field = CC3TiberiumField::of(o))
+		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) +
+		            " crystals, " + std::to_string(field->getBudget()) + " to grow";
+	if (const CC3DistributedMoney *storage = CC3DistributedMoney::of(o))
+		disabled += " STORED " + std::to_string(storage->getStored());
+	if (const AIUpdateInterface *tai = o->getAI())
+		if (const SupplyTruckAIInterface *truck = tai->getSupplyTruckAIInterface())
+			disabled += " BOXES " + std::to_string(truck->getNumberBoxes()) + " CARGO " + std::to_string(truck->ra3Cargo());
 	// (R5.8) in what, and how many are in it
 	if (const Object *in = o->getContainedBy())
 		disabled += std::string(" IN ") + in->getTemplate()->getName().str();
@@ -3057,6 +3068,30 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const CC3ShieldBody *sb = CC3ShieldBody::of(o);
 			const Real v = sb ? sb->getShield() : -1.0f;
 			snprintf(text, sizeof(text), "%s shield %.1f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if ((what == "tiberium" || what == "crystals" || what == "stored" || what == "cargo") && w.size() >= 5)
+		{
+			// (multi-game 1.4.1) a Tiberium field's crystals (what they are worth, how many: CC3TiberiumField), what a storage
+			// building keeps (CC3DistributedMoney), what a harvester's load is worth (-1: none of these)
+			Real v = -1.0f;
+			if (what == "tiberium" || what == "crystals")
+			{
+				if (const CC3TiberiumField *f = CC3TiberiumField::of(o))
+					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
+			}
+			else if (what == "stored")
+			{
+				if (const CC3DistributedMoney *s = CC3DistributedMoney::of(o))
+					v = (Real)s->getStored();
+			}
+			else if (const AIUpdateInterface *ai = o->getAI())
+			{
+				if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
+					v = (Real)truck->ra3Cargo();
+			}
+			snprintf(text, sizeof(text), "%s %s %.0f %s %s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}

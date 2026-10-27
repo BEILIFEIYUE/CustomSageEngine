@@ -373,6 +373,8 @@
 { "CC3TemporaryOwnerSpecialPower", 16, 16 }, // Command & Conquer 3, Kane's Wrath the Mastermind's mind control (CC3TemporaryOwnerSpecialPower.h)
 { "CC3CombineUpdate", 64, 32 }, // Command & Conquer 3, Kane's Wrath buzzers combining with a vehicle (CC3Combine.h)
 { "CC3UncombineSpecialPower", 64, 32 }, // Command & Conquer 3, Kane's Wrath a vehicle letting its buzzers go (CC3Combine.h)
+{ "CC3TiberiumField", 64, 32 }, // Command & Conquer 3, Kane's Wrath a Tiberium field growing its crystals (CC3Tiberium.h)
+{ "CC3DistributedMoney", 64, 32 }, // Command & Conquer 3, Kane's Wrath a refinery's, a silo's storage (CC3Tiberium.h)
 { "W3DTruckDraw", 128, 32 },
 { "W3DTankTruckDraw", 32, 16 },
 { "W3DTreeTextureClass", 4, 4 },

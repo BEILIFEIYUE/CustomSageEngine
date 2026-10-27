@@ -186,6 +186,7 @@
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3Combine.h"
+#include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
@@ -688,6 +689,8 @@ void ModuleFactory::init()
 	addModule( CC3TemporaryOwnerSpecialPower );
 	addModule( CC3CombineUpdate );
 	addModule( CC3UncombineSpecialPower );
+	addModule( CC3TiberiumField );
+	addModule( CC3DistributedMoney );
 
 }
 
