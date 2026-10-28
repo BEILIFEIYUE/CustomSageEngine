@@ -2000,6 +2000,28 @@ extern "C" int VK8_SetRenderTarget(VK8_Texture color, VK8_Texture depth)
 }
 
 // --- copy of the scene ------------------------------------------------------------
+// A rectangle of the window (null: all of it) in the scene's pixels (render scale), inside the scene.
+static void SceneRect(const VK8_Rect* windowRect, int& x0, int& y0, unsigned& width, unsigned& height)
+{
+    const VkExtent2D scene = g.frameScaled ? g.renderExtent : g.extent;
+    const float sx = (float)scene.width / (float)g.extent.width, sy = (float)scene.height / (float)g.extent.height;
+    x0 = 0;
+    y0 = 0;
+    int x1 = (int)scene.width, y1 = (int)scene.height;
+    if (windowRect) {
+        x0 = (int)((float)windowRect->x * sx);
+        y0 = (int)((float)windowRect->y * sy);
+        x1 = (int)((float)(windowRect->x + (int)windowRect->width) * sx + 0.5f);
+        y1 = (int)((float)(windowRect->y + (int)windowRect->height) * sy + 0.5f);
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > (int)scene.width ? (int)scene.width : x1;
+        y1 = y1 > (int)scene.height ? (int)scene.height : y1;
+    }
+    width = x1 > x0 ? (unsigned)(x1 - x0) : 0u;
+    height = y1 > y0 ? (unsigned)(y1 - y0) : 0u;
+}
+
 // The scene drawn so far (its part of the scene image, resolved) into the top left of a
 // render target; the scene then goes on.  For effects that sample what lies behind them
 // (the refraction of water).
@@ -2020,20 +2042,9 @@ static int CopySceneColorImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_NONE,
                  VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     // the rectangle in the scene's pixels (render scale), inside the scene
-    const VkExtent2D scene = g.frameScaled ? g.renderExtent : g.extent;
-    const float sx = (float)scene.width / (float)g.extent.width, sy = (float)scene.height / (float)g.extent.height;
-    int x0 = 0, y0 = 0, x1 = (int)scene.width, y1 = (int)scene.height;
-    if (windowRect) {
-        x0 = (int)((float)windowRect->x * sx);
-        y0 = (int)((float)windowRect->y * sy);
-        x1 = (int)((float)(windowRect->x + (int)windowRect->width) * sx + 0.5f);
-        y1 = (int)((float)(windowRect->y + (int)windowRect->height) * sy + 0.5f);
-        x0 = x0 < 0 ? 0 : x0;
-        y0 = y0 < 0 ? 0 : y0;
-        x1 = x1 > (int)scene.width ? (int)scene.width : x1;
-        y1 = y1 > (int)scene.height ? (int)scene.height : y1;
-    }
-    const unsigned cw = x1 > x0 ? (unsigned)(x1 - x0) : 0u, ch = y1 > y0 ? (unsigned)(y1 - y0) : 0u;
+    int x0 = 0, y0 = 0;
+    unsigned cw = 0, ch = 0;
+    SceneRect(windowRect, x0, y0, cw, ch);
     VkImageCopy region = {};
     region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.srcSubresource.layerCount = 1;
@@ -2080,6 +2091,39 @@ extern "C" int VK8_CopySceneColor(VK8_Texture dst, const VK8_Rect* windowRect)
         return CopySceneColorImpl(dst, windowRect);
     }
     VK8_SEH_EXCEPT("VK8_CopySceneColor") {
+        return 0;
+    }
+}
+
+// (OpenCNC) The same rectangle of the depth buffer (resolved: sample 0) into the top left of an R32F target, through a
+// full-screen pass that reads it (vk8_post.cpp, PostCopyDepth); the scene then goes on.  For passes that rebuild each
+// pixel's world position from the depth (Red Alert 3's UnderwaterDeferred: the tint and the caustics below the water).
+static int CopySceneDepthImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)
+{
+    Texture* dst = TextureFromHandle(dstHandle);
+    if (!dst || !dst->renderTarget || dst->depthTarget || dst->view == VK_NULL_HANDLE) return 0;
+    if (!g.frameOpen || !g.frameInScene || g.rtColor) return 0;    // only while the scene itself is drawn
+    if (!PostDepthCopyReady(*dst)) return 0;
+    int x0 = 0, y0 = 0;
+    unsigned cw = 0, ch = 0;
+    SceneRect(windowRect, x0, y0, cw, ch);
+    VkCommandBuffer cmd = g.frameCmd;
+    g_api.CmdEndRendering(cmd);     // (resolves a multisampled depth buffer into the depth image: sample 0)
+    PostCopyDepth(cmd, *dst, x0, y0, cw, ch);
+    PassBarrier(cmd);
+    g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
+    BeginScenePass(cmd, false);
+    ++g.renderTargetSwitches;
+    return 1;
+}
+
+extern "C" int VK8_CopySceneDepth(VK8_Texture dst, const VK8_Rect* windowRect)
+{
+    if (!g.ready) return 0;
+    VK8_SEH_TRY {
+        return CopySceneDepthImpl(dst, windowRect);
+    }
+    VK8_SEH_EXCEPT("VK8_CopySceneDepth") {
         return 0;
     }
 }

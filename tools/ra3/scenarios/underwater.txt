@@ -1,0 +1,15 @@
+# Below the water (gap table, next step 2): a power plant and an airfield on the water and two ships near the start, the
+# camera on them (map_mp_2_feasel1, windowed). Pictures uw_* in VK8_DUMP_DIR; GGC_RA3_UNDERWATER=terrain: the sea bed only
+# (as before) to compare.
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp me AlliedPowerPlant near start -1150 -250 facing 270
+0: spawn af me AlliedAirfield near start -1150 -600 facing 270
+0: spawn ds me AlliedAntiNavyShipTech1 near start -850 -420 facing 90
+0: spawn hf me AlliedAntiAirShip near start -1450 -420 facing 90
+0: everyone stance HOLD_FIRE
+every 4: camera pp
+every 60: report pp af ds hf
+60: shot uw_1
+90: shot uw_2
+100: quit

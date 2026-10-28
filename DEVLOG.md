@@ -127,6 +127,24 @@
 
 ## 2026-10-28
 
+### 对照原版 V3（续）：水下的物体按深度变暗（差距表"下一步 2"）
+- **现象**：每个水上建筑（建造场、电厂、机场、船厂、科技建筑）下面都是一片亮黄色：浮筒露在水下，颜色和水面上一样。原版只有水面附近一点绿色的闪光（test2 f447 建造场和电厂）。水下的珊瑚、石头也一样亮。
+- **原因**：水下的深度色调和焦散（UnderwaterDeferred）以前只画在地形上：把水下的地形格子用 OpenCNCUnderwater 再画一遍。原版是在整个画面上做的（InGame.scrape：画完不透明的物体后 `callproc renderUnderwaterDeferred`）：
+  1. DepthMap.scrapeh 把场景的深度存成视空间深度（PostFX_LinearDepth）；
+  2. UnderwaterDeferred.fx 由深度还原每个像素的世界坐标；
+  3. 在水面（z 200）以下的：Tint 乘深度色调（FXDepthLut），Caustics 加焦散（法线取自坐标的导数）。
+  所以浮筒、船身、水下的物件都和海底一样随深度变暗、变青。
+- **修改**：
+  - Vulkan 后端：新函数 `VK8_CopySceneDepth`（程序接口的 `CopySceneDepth`），在画场景的过程中把深度缓冲的一个矩形（z/w）拷进一张 R32F 贴图。做法是暂停场景的渲染，深度缓冲转成只读，用一个全屏小着色器 `post_depth_copy.frag` 读出来，再接着画场景。多重采样时读的是解析后的第 0 个样本；渲染比例小于 1 时按缩小后的像素算。`CopySceneColor` 的矩形计算提成公用的 `SceneRect`。着色器头文件用 glslang 15.1.0 重新生成，原有的 18 个着色器逐字节相同。
+  - 新打包两个原版 Effect（`RA3EffectDataMore.cpp`）：PostFX_LinearDepth（`LinearDepth`）、UnderwaterDeferred（`Tint`、`Caustics`、`Caustics_U`）。
+  - `RA3WaterRender`：画水面之前，先拷深度，再转成视空间深度，然后在整个画面上画 Tint，再画 Caustics_U（最高画质的三色焦散；`GGC_RA3_CAUSTICS=high` 用单色的 Caustics）。读不了深度缓冲的显卡还是只画海底；`GGC_RA3_UNDERWATER=terrain` 也是只画海底，用来对照。
+- **验证**：
+  - 原版录像 test2 在我们的引擎里放到 f447、1700、2700、3290，和原版视频对照：建造场、电厂下面的黄色浮筒变成了水面附近的绿色闪光，和原版一样；海底的珊瑚、石头也随深度变暗了。
+  - 不抗锯齿、TAA 加渲染比例 0.67、MSAA 4× 三种都试过，结果一致。
+  - 场景：`underwater`。
+- **还没对上**：原版 f3290 的海面平静得多、白色浪花少，我们满屏是浪花。这是海浪和位移贴图的问题，等 IDA 第七轮的 7.3。
+- 只改画面：将军 test1、6v6 的 CRC 不变。
+
 ### 对照原版 V3（续）：补上没画的粒子——拖尾、尾迹、模型粒子、扭曲（差距表"下一步 0"）
 - **着色器**：新打包 6 个 Effect，放在 `RA3EffectDataMore.cpp`（表 `effectsMore`，引擎找红警 3 的 Effect 时先找它）：FXProtonCollider、Trail、GPUParticleOceanDisplacement、GPUParticleDistortion、PostFX_Distortion，以及自写的 OpenCNCWaveParticles。DXC 用 Linux 版 1.8.2403。它重编原来那 46 个时，SPIR-V 和原来的只差变量的声明顺序，所以原表不动。
 - **模型粒子**：质子对撞机 Hit01–06 的模型以前"找不到"，原因是它们的材质 FXProtonCollider.fx 没转换，转换后就找到了。`ObjectSet`、`SinkRate`、`MultiRenderObjects` 在原版 1387 个粒子系统里一个都没用到，不做。

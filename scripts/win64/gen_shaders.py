@@ -43,6 +43,7 @@ SHADERS = [
     ("post_bloom_blur.frag", "kVk8_post_bloom_blur_frag"),
     ("post_bloom_add.frag", "kVk8_post_bloom_add_frag"),
     ("post_grade.frag", "kVk8_post_grade_frag"),
+    ("post_depth_copy.frag", "kVk8_post_depth_copy_frag"),
 ]
 
 glslang = sys.argv[1] if len(sys.argv) > 1 else (shutil.which("glslangValidator") or "glslangValidator")

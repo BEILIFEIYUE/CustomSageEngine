@@ -372,6 +372,10 @@ bool sceneSize(const View &view, unsigned &width, unsigned &height);
 /// the view's rectangle of the scene drawn so far copied into the top left of a render target
 /// (what lies behind water: the effects look it up by the position on the view, 0..1)
 bool copyScene(const View &view, unsigned long long renderTarget);
+/// (gap table, next step 2) the same rectangle of the scene's depth buffer (z / w as it holds it: 0 near .. 1 far) into the
+/// top left of a render target of floats (createRenderTarget(..., true)): Red Alert 3's deferred passes rebuild each pixel's
+/// world position from it (DepthMap.scrapeh, UnderwaterDeferred.fx); false when the device cannot read its depth buffer
+bool copySceneDepth(const View &view, unsigned long long renderTarget);
 /// draws go into a render target (cleared to a colour, its own depth buffer cleared) until
 /// endTarget; false when it cannot (nothing to draw then)
 bool beginTarget(unsigned long long renderTarget, uint32_t clearArgb);

@@ -83,6 +83,10 @@ struct State
 	unsigned refractionWidth = 0, refractionHeight = 0;
 	bool logged = false;
 	float region[4] = {0, 0, 1, 1};      // (V3) where the waves' displacement lies this frame: x0, y0, x1, y1
+	// (gap table, next step 2) the scene's depth: as the depth buffer holds it, as view-space depth (underwaterDeferred)
+	unsigned long long depthRaw = 0, depthLinear = 0;
+	unsigned depthWidth = 0, depthHeight = 0;
+	bool deferredLogged = false;
 };
 State g;
 
@@ -98,6 +102,8 @@ void destroy()
 	RA3Render::destroyTexture(g.displacement);
 	RA3Render::destroyTexture(g.waves[0]);
 	RA3Render::destroyTexture(g.waves[1]);
+	RA3Render::destroyTexture(g.depthRaw);
+	RA3Render::destroyTexture(g.depthLinear);
 	g = State();
 }
 
@@ -537,6 +543,91 @@ bool updateWaves(const RA3Render::View &sceneView, const float box[4])
 	return ok;
 }
 
+/// (gap table, next step 2) Below the water as Red Alert 3 does it (InGame.scrape: after the solid objects, callproc
+/// renderUnderwaterDeferred), over every pixel of the scene: DepthMap.scrapeh keeps the scene's depth as view-space depth
+/// (PostFX_LinearDepth from the depth buffer), UnderwaterDeferred.fx rebuilds each pixel's world position from it; below
+/// the water (z 200, CommonUnderwater.fxh) Tint multiplies the pixel by its depth colour, Caustics adds the caustics (their
+/// normal from the position's derivatives). So the floats under the buildings on the water, the hulls of the ships and
+/// whatever else lies below the water darken and turn teal with depth as the sea bed does -- before only the sea bed did
+/// (the terrain drawn again, RA3TerrainRender::drawUnderwater): every building on the water stood in a bright yellow patch,
+/// its floats. GGC_RA3_WATERDBG: 1 no tint, 2 no caustics. false when it cannot (the depth buffer cannot be read)
+bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsigned long long depthLut, unsigned long long caustics)
+{
+	unsigned width = 0, height = 0;
+	if (!RA3Render::sceneSize(view, width, height) || !width || !height)
+		return false;
+	if (width != g.depthWidth || height != g.depthHeight)
+	{
+		RA3Render::destroyTexture(g.depthRaw);
+		RA3Render::destroyTexture(g.depthLinear);
+		g.depthRaw = RA3Render::createRenderTarget(width, height, true);
+		g.depthLinear = RA3Render::createRenderTarget(width, height, true);
+		g.depthWidth = width;
+		g.depthHeight = height;
+	}
+	if (!g.depthRaw || !g.depthLinear || !RA3Render::copySceneDepth(view, g.depthRaw))
+	{
+		if (!g.deferredLogged)
+		{
+			g.deferredLogged = true;
+			fprintf(stderr, "[ra3water] below the water: the scene's depth cannot be read (%ux%u): the sea bed only\n", width, height);
+			fflush(stderr);
+		}
+		return false;
+	}
+	RA3Render::Mat viewMatrix, projection;
+	RA3TerrainRender::cameraMatrices(camera, viewMatrix, projection);
+	const RA3Render::Mat viewI = inverse(viewMatrix), projectionI = inverse(projection);
+	// a quad over the whole view: clip position (y up), texture coordinates (v down)
+	static const RA3Render::Attribute QUAD[] = {{"POSITION0", VK8_ATTR_FLOAT3, 0}, {"TEXCOORD0", VK8_ATTR_FLOAT2, 3 * sizeof(float)}};
+	static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
+	static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};
+	// 1. the view-space depth (PostFX_LinearDepth: into a target of floats of the view's size, all of it)
+	bool ok = false;
+	if (RA3Render::beginTarget(g.depthLinear, 0xFFFFFFFFu))
+	{
+		RA3Render::View whole = view;
+		whole.x = whole.y = whole.width = whole.height = 0;
+		RA3Render::EffectDraw fx;
+		if (fx.begin("PostFX_LinearDepth", "LinearDepth", whole))
+		{
+			fx.texture("PostEffect.DepthBufferTexture", g.depthRaw);
+			fx.setMatrix("ProjectionI", projectionI, 4);
+			ok = fx.drawClient(QUAD, 2, 5 * sizeof(float), quad, 4, corners, 6, 2);
+		}
+		RA3Render::endTarget();
+	}
+	if (!ok)
+		return false;
+	// 2. the tint, then the caustics: those of the highest shader quality (Caustics_U, in three colours: the light split as
+	// it refracts); GGC_RA3_CAUSTICS=high: High's (Caustics, one colour)
+	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
+	static const bool highCaustics = getenv("GGC_RA3_CAUSTICS") && _stricmp(getenv("GGC_RA3_CAUSTICS"), "high") == 0;
+	unsigned drawn = 0;
+	for (const char *technique : {"Tint", highCaustics ? "Caustics" : "Caustics_U"})
+	{
+		if (((dbg & 1) && technique[0] == 'T') || ((dbg & 2) && technique[0] == 'C'))
+			continue;
+		RA3Render::EffectDraw fx;
+		if (!fx.begin("UnderwaterDeferred", technique, view, true))
+			continue;
+		fx.texture("WW3D.DepthTexture", g.depthLinear);
+		fx.texture("Water.DepthLutTexture", depthLut);
+		fx.texture("Water.CausticsTexture", caustics);
+		fx.setMatrix("ViewI", viewI, 4);
+		fx.setMatrix("ProjectionI", projectionI, 4);
+		drawn += fx.drawClient(QUAD, 2, 5 * sizeof(float), quad, 4, corners, 6, 2) ? 1 : 0;
+	}
+	if (!g.deferredLogged)
+	{
+		g.deferredLogged = true;
+		fprintf(stderr, "[ra3water] below the water: from the scene's depth (%ux%u), %u passes; depth colours %s, caustics %s\n", width,
+		        height, drawn, depthLut ? "yes" : "NO", caustics ? "yes" : "NO");
+		fflush(stderr);
+	}
+	return true;
+}
+
 } // namespace
 
 bool draw(CameraClass *camera)
@@ -588,7 +679,11 @@ bool draw(CameraClass *camera)
 		fprintf(stderr, "[ra3water] depth colours: %s%s\n", other && *other ? other : "FXDepthLut", g.depthColors ? "" : " (not found)");
 		fflush(stderr);
 	}
-	RA3TerrainRender::drawUnderwater(view, g.depthColors, textureNamed("FXCaustics"));
+	// (gap table, next step 2) every pixel below the water, from the scene's depth (underwaterDeferred); GGC_RA3_UNDERWATER=
+	// terrain: the sea bed only, drawn again (as before; also when the depth buffer cannot be read)
+	static const bool terrainOnly = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "terrain") == 0;
+	if (terrainOnly || !underwaterDeferred(camera, view, g.depthColors, textureNamed("FXCaustics")))
+		RA3TerrainRender::drawUnderwater(view, g.depthColors, textureNamed("FXCaustics"));
 
 	// 2. what the water shows through: the scene so far
 	unsigned width = 0, height = 0;

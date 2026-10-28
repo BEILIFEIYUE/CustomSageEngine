@@ -274,6 +274,10 @@ void        VK8_SetRenderTargetScale(float scale);
 // on afterwards.  Only between scene draws (not while drawing into a render target).
 // 1 on success.
 int         VK8_CopySceneColor(VK8_Texture dst, const VK8_Rect* windowRect);
+// (OpenCNC) The same rectangle of the scene's depth buffer (z / w as it holds it: 0 near .. 1 far) into the top
+// left of a VK8_RTFMT_R32F target: for passes that rebuild the world position of each pixel (Red Alert 3's depth
+// tint and caustics below the water).  0 when the device cannot sample its depth buffer.
+int         VK8_CopySceneDepth(VK8_Texture dst, const VK8_Rect* windowRect);
 // The size in the scene's pixels this frame of a rectangle of the window (smaller while
 // a render scale is set), for a target that VK8_CopySceneColor fills.  1 on success.
 int         VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height);
@@ -615,6 +619,7 @@ typedef struct VK8_ProgramApi {
     VK8_Texture (*CreateRenderTargetFormat)(unsigned width, unsigned height, unsigned format);
     void        (*SetOutlines)(unsigned marked);    // (R10.4)
     void        (*SetSceneGrade)(const VK8_SceneGrade* grade);   // (R10.5)
+    int         (*CopySceneDepth)(VK8_Texture dst, const VK8_Rect* windowRect);   // (OpenCNC)
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

@@ -2424,6 +2424,13 @@ bool copyScene(const View &view, unsigned long long renderTarget)
 	return ready() && renderTarget && GfxDrawingToBackBuffer() && g_api->CopySceneColor(renderTarget, &rect) != 0;
 }
 
+bool copySceneDepth(const View &view, unsigned long long renderTarget)
+{
+	const VK8_Rect rect = {(int)view.x, (int)view.y, view.width, view.height};
+	return ready() && renderTarget && GfxDrawingToBackBuffer() && g_api->size >= sizeof(VK8_ProgramApi) && g_api->CopySceneDepth &&
+	       g_api->CopySceneDepth(renderTarget, &rect) != 0;
+}
+
 // --- API -----------------------------------------------------------------------------------
 void setEnvironment(const Environment &env)
 {

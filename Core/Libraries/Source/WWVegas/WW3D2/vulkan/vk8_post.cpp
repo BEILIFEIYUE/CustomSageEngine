@@ -117,6 +117,7 @@ struct PostState {
     VkShaderModule        velocityViewFrag = VK_NULL_HANDLE;
     VkShaderModule        outlineBlurFrag = VK_NULL_HANDLE;
     VkShaderModule        outlineFrag = VK_NULL_HANDLE;
+    VkShaderModule        depthCopyFrag = VK_NULL_HANDLE;   // (OpenCNC) the scene's depth into a texture
     VkDescriptorSetLayout set2Layout = VK_NULL_HANDLE;     // two sampled images (SMAA blending)
     VkPipelineLayout      layout2 = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;      // one sampled image
@@ -135,6 +136,7 @@ struct PostState {
     VkDescriptorSet       upscaleSet = VK_NULL_HANDLE;     // the upscaler's output (resolve)
     VkDescriptorSet       outlineBlurSet = VK_NULL_HANDLE; // the stencil (outlines: blur)
     VkDescriptorSet       outlineSet = VK_NULL_HANDLE;     // the blurred image, the stencil (outlines: over the scene)
+    VkDescriptorSet       depthCopySet = VK_NULL_HANDLE;   // the depth buffer (VK8_CopySceneDepth)
     VkSampler             linear = VK_NULL_HANDLE;
     VkSampler             nearest = VK_NULL_HANDLE;
     VkImageView           boundView = VK_NULL_HANDLE;      // scene view sceneSet points at
@@ -148,6 +150,8 @@ struct PostState {
     VkPipeline            velocityViewPipeline = VK_NULL_HANDLE;
     VkPipeline            outlineBlurPipeline = VK_NULL_HANDLE;
     VkPipeline            outlinePipeline = VK_NULL_HANDLE;
+    VkPipeline            depthCopyPipeline = VK_NULL_HANDLE;
+    VkImageView           depthCopyBound = VK_NULL_HANDLE; // the depth view depthCopySet points at
 
     // --- the scene's grade (R10.5) ---
     bool                  gradeFailed = false;
@@ -465,7 +469,8 @@ bool InitPost()
         !CreateModule(kVk8_post_velocity_frag, sizeof(kVk8_post_velocity_frag), &p.velocityFrag) ||
         !CreateModule(kVk8_post_velocity_view_frag, sizeof(kVk8_post_velocity_view_frag), &p.velocityViewFrag) ||
         !CreateModule(kVk8_post_outline_blur_frag, sizeof(kVk8_post_outline_blur_frag), &p.outlineBlurFrag) ||
-        !CreateModule(kVk8_post_outline_frag, sizeof(kVk8_post_outline_frag), &p.outlineFrag)) {
+        !CreateModule(kVk8_post_outline_frag, sizeof(kVk8_post_outline_frag), &p.outlineFrag) ||
+        !CreateModule(kVk8_post_depth_copy_frag, sizeof(kVk8_post_depth_copy_frag), &p.depthCopyFrag)) {
         SetError("post: vkCreateShaderModule failed");
         return false;
     }
@@ -483,13 +488,13 @@ bool InitPost()
 
     // Sets: the scene, two resolves, two TAA passes (4 images each), SMAA edges,
     // weights and blending (1 + 1 + 2 images), motion vectors (4) and their view (2),
-    // the upscaler's output (1), the outlines' passes (1 + 2).
+    // the upscaler's output (1), the outlines' passes (1 + 2), the depth copy (1).
     VkDescriptorPoolSize size = {};
     size.type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    size.descriptorCount = 1 + 2 + 2 * 4 + 4 + 4 + 2 + 1 + 3;
+    size.descriptorCount = 1 + 2 + 2 * 4 + 4 + 4 + 2 + 1 + 3 + 1;
     VkDescriptorPoolCreateInfo dpci = {};
     dpci.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpci.maxSets       = 13;
+    dpci.maxSets       = 14;
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes    = &size;
     if (g_api.CreateDescriptorPool(g.device, &dpci, nullptr, &p.pool) != VK_SUCCESS) {
@@ -498,14 +503,14 @@ bool InitPost()
         p.layout = VK_NULL_HANDLE;
         return false;
     }
-    const VkDescriptorSetLayout layouts[13] = { p.setLayout, p.setLayout, p.setLayout, p.taaSetLayout, p.taaSetLayout,
+    const VkDescriptorSetLayout layouts[14] = { p.setLayout, p.setLayout, p.setLayout, p.taaSetLayout, p.taaSetLayout,
                                                 p.setLayout, p.setLayout, p.set2Layout, p.taaSetLayout, p.set2Layout,
-                                                p.setLayout, p.setLayout, p.set2Layout };
-    VkDescriptorSet sets[13] = {};
+                                                p.setLayout, p.setLayout, p.set2Layout, p.setLayout };
+    VkDescriptorSet sets[14] = {};
     VkDescriptorSetAllocateInfo dsai = {};
     dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     dsai.descriptorPool     = p.pool;
-    dsai.descriptorSetCount = 13;
+    dsai.descriptorSetCount = 14;
     dsai.pSetLayouts        = layouts;
     if (g_api.AllocateDescriptorSets(g.device, &dsai, sets) != VK_SUCCESS) {
         SetError("post: descriptor set allocation failed");
@@ -525,6 +530,7 @@ bool InitPost()
     p.upscaleSet        = sets[10];
     p.outlineBlurSet    = sets[11];
     p.outlineSet        = sets[12];
+    p.depthCopySet      = sets[13];
 
     if (!CreateSampler(VK_FILTER_LINEAR, &p.linear) || !CreateSampler(VK_FILTER_NEAREST, &p.nearest)) {
         SetError("post: vkCreateSampler failed");
@@ -1406,6 +1412,49 @@ void vk8::PostOutlines(VkCommandBuffer cmd)
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 }
 
+// (OpenCNC) VK8_CopySceneDepth: whether the depth buffer can be copied into `dst` (its pipeline and set made; outside a
+// frame's commands), then the copy itself, outside any rendering scope: the rectangle of the depth buffer at (x, y),
+// width x height pixels, into the top left of `dst` (z / w, as the depth buffer holds it). The depth buffer is a depth
+// attachment before and after; `dst` rests in SHADER_READ_ONLY_OPTIMAL as render targets do.
+bool vk8::PostDepthCopyReady(const Texture& dst)
+{
+    if (g.depthSampleView == VK_NULL_HANDLE || dst.format != VK_FORMAT_R32_SFLOAT || !InitPost()) return false;
+    if (p.depthCopyPipeline == VK_NULL_HANDLE)
+        p.depthCopyPipeline = CreatePostPipeline(p.depthCopyFrag, p.layout, VK_FORMAT_R32_SFLOAT, false);
+    if (p.depthCopyPipeline == VK_NULL_HANDLE) return false;
+    if (p.depthCopyBound != g.depthSampleView) {
+        // (the depth buffer was made again: the set may still be in use by the last frame)
+        if (g.frameSerial) WaitFrame(g.frameSerial, 2000000000ull);
+        VkDescriptorImageInfo ii;
+        VkWriteDescriptorSet  w;
+        WriteImage(p.depthCopySet, 0, g.depthSampleView, p.nearest, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, ii, w);
+        g_api.UpdateDescriptorSets(g.device, 1, &w, 0, nullptr);
+        p.depthCopyBound = g.depthSampleView;
+    }
+    return true;
+}
+
+void vk8::PostCopyDepth(VkCommandBuffer cmd, const Texture& dst, int x, int y, unsigned width, unsigned height)
+{
+    const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT |
+        (DepthHasStencil() ? (VkImageAspectFlags)VK_IMAGE_ASPECT_STENCIL_BIT : 0u);
+    ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    VkExtent2D area;
+    area.width  = std::max(1u, std::min(width, dst.width));
+    area.height = std::max(1u, std::min(height, dst.height));
+    const int32_t push[8] = { x, y, (int32_t)area.width, (int32_t)area.height };
+    RecordPass(cmd, dst.image, dst.view, p.depthCopyPipeline, p.layout, p.depthCopySet, push, sizeof(push), area);
+    ImageBarrier(cmd, g.depthImage, depthAspect, 0, 1, 1,
+                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_NONE,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+}
+
 // (R10.5) The scene's grade (VK8_SetSceneGrade): the bloom from a copy of the scene, then the scene image written
 // again from the copy -- linear, plus the bloom, Red Alert 3's resolve curve, the lookup table.
 void vk8::PostGrade(VkCommandBuffer cmd)
@@ -1777,7 +1826,8 @@ void vk8::DestroyPostPipelines()
     VkPipeline* all[] = { &p.fxaaPipeline, &p.resolvePipeline, &p.taaPipeline,
                           &p.smaaEdgePipeline, &p.smaaWeightPipeline, &p.smaaBlendPipeline,
                           &p.velocityPipeline, &p.velocityViewPipeline, &p.outlineBlurPipeline, &p.outlinePipeline,
-                          &p.bloomDownPipeline, &p.bloomBlurPipeline, &p.bloomAddPipeline, &p.gradePipeline };
+                          &p.bloomDownPipeline, &p.bloomBlurPipeline, &p.bloomAddPipeline, &p.gradePipeline,
+                          &p.depthCopyPipeline };
     for (VkPipeline* pl : all) {
         if (*pl != VK_NULL_HANDLE) { g_api.DestroyPipeline(g.device, *pl, nullptr); *pl = VK_NULL_HANDLE; }
     }
@@ -1798,6 +1848,7 @@ void vk8::DestroyPostTargets()
     p.outlineStencil = VK_NULL_HANDLE;   // the depth buffer is recreated too
     DestroyGradeTargets();
     p.boundView = VK_NULL_HANDLE;   // the scene image may be recreated as well
+    p.depthCopyBound = VK_NULL_HANDLE;
 }
 
 void vk8::DestroyPostResources()
@@ -1819,7 +1870,7 @@ void vk8::DestroyPostResources()
     if (p.set3Layout != VK_NULL_HANDLE) g_api.DestroyDescriptorSetLayout(g.device, p.set3Layout, nullptr);
     VkShaderModule* modules[] = { &p.vertex, &p.fxaa, &p.taa, &p.resolve, &p.smaaEdges, &p.smaaWeights, &p.smaaBlend,
                                   &p.velocityFrag, &p.velocityViewFrag, &p.outlineBlurFrag, &p.outlineFrag,
-                                  &p.bloomDownFrag, &p.bloomBlurFrag, &p.bloomAddFrag, &p.gradeFrag };
+                                  &p.bloomDownFrag, &p.bloomBlurFrag, &p.bloomAddFrag, &p.gradeFrag, &p.depthCopyFrag };
     for (VkShaderModule* m : modules) {
         if (*m != VK_NULL_HANDLE) g_api.DestroyShaderModule(g.device, *m, nullptr);
     }
