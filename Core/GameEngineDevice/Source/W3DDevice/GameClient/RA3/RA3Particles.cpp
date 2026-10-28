@@ -29,6 +29,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
@@ -40,9 +41,11 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <set>
 #include <memory>
+#include <queue>
 #include <string>
 #include <vector>
 
@@ -206,6 +209,7 @@ struct State
 	std::vector<std::unique_ptr<System>> systems;
 	SystemId nextId = 1;
 	double clock = 0;               // seconds of particle time
+	double gpuClock = 0;            // (IDA round 7, 7.5) seconds of the GPU particles' time (gpuParticleRate)
 	DWORD lastTick = 0;
 	UnsignedInt lastLogicFrame = 0;
 	bool logicFrameKnown = false;
@@ -217,12 +221,63 @@ struct State
 		float center[2];
 		float radius0, speed, amplitude, created, phase;
 	};
-	std::vector<Wavefront> wavefronts;
+	std::vector<Wavefront> wavefronts;     // (GGC_RA3_WAVE_RINGS=1: the rings drawn before IDA round 7)
+	// (IDA round 7, 7.2) Red Alert 3's wave particles: points that stand still where they were made (the shader moves
+	// them: start + velocity x age), each for an arc of its wavefront (angle; 0: a LINE's); split in three when that arc
+	// is 13 long, gone when a third of the amplitude would be below 0.1; at a slope of the shore reflected
+	struct WavePoint
+	{
+		float start[2];
+		float velocity[2];
+		float amplitude;            // 0: free
+		float created;              // the effects' time (seconds)
+		float angle;
+	};
+	std::vector<WavePoint> wavePoints;
+	std::vector<uint32_t> waveFree;
+	typedef std::pair<float, uint32_t> WaveEvent;      // (when, which point)
+	typedef std::priority_queue<WaveEvent, std::vector<WaveEvent>, std::greater<WaveEvent>> WaveEvents;
+	WaveEvents waveSplits, waveEnds, waveShores;
 	// (V3) the distortion's copy of the scene and its offsets (made at the view's size)
 	unsigned long long distortScene = 0, distortOffsets = 0;
 	unsigned distortWidth = 0, distortHeight = 0;
 };
 State g;
+
+/// (IDA round 7, 7.5) Red Alert 3's GPU particles age by the effects' Time: their creation frame and their expiry are
+/// Time x 30 (GpuParticle.fx; the expiry heap 0x6C1770, 0xCDBC5C = 30 x 0.001 of the same sync clock as Time). Its CPU
+/// particles go a frame a step. So the GPU_PARTICLE systems go by a clock as many times faster than the particle clock as
+/// the effects' Time is (2): their particles' ages, and (not known from the code: the videos' building smoke, too long,
+/// too dense) their bursts and lifetimes. GGC_RA3_GPU_PARTICLE_RATE=<n>: that many times (1: as before)
+float gpuParticleRate()
+{
+	static float rate = -1;
+	if (rate < 0)
+	{
+		const char *e = getenv("GGC_RA3_GPU_PARTICLE_RATE");
+		rate = e && atof(e) > 0 ? (float)atof(e) : RA3Render::effectTimeRate();
+	}
+	return rate;
+}
+
+bool onGpuClock(const Template &t)
+{
+	return t.type == TYPE_GPU_PARTICLE;
+}
+
+/// the particle clock a system's particles age on: seconds, frames
+double clockOf(const Template &t)
+{
+	return onGpuClock(t) ? g.gpuClock : g.clock;
+}
+
+float frameOf(const Template &t)
+{
+	return (float)(clockOf(t) * FRAMES_PER_SECOND);
+}
+
+void emitWaveCircle(const float center[3], float radius, float amplitude, float speed, float now);
+void updateWavePoints(float now);
 
 uint32_t u32(const Sage::Asset &a, uint32_t off)
 {
@@ -682,7 +737,8 @@ void emit(System &s, float createdFrame)
 	// (V3) a wave particle system's particle: a wavefront from there (drawn into the sea's displacement), nothing else
 	if (t.wave)
 	{
-		if (g.wavefronts.size() < 8000)
+		static const bool rings = getenv("GGC_RA3_WAVE_RINGS") && getenv("GGC_RA3_WAVE_RINGS")[0] == '1';
+		if (rings && g.wavefronts.size() < 8000)
 		{
 			State::Wavefront w;
 			w.center[0] = p.position[0];
@@ -694,12 +750,184 @@ void emit(System &s, float createdFrame)
 			w.phase = s.rand01();
 			g.wavefronts.push_back(w);
 		}
+		else if (!rings)
+		{
+			const float radius = std::max(0.0f, s.sample(t.waveRadius)), speed = s.sample(t.waveSpeed);
+			const float amplitude = s.sample(t.waveAmplitude);
+			emitWaveCircle(p.position, radius, amplitude, speed, RA3Render::effectTime());
+		}
 		return;
 	}
 	s.particles.push_back(p);
 }
 
-/// emits what is due by the particle clock now; false when the system is finished
+// --- (IDA round 7, 7.2) Red Alert 3's wave particles --------------------------------------------------------------------
+const size_t WAVE_POINTS_MOST = 1000000;
+const float WAVE_SPACING = 13.0f;      // (the arc of a point when it splits)
+const float WAVE_SHORE_STEP = 20.0f;   // (the shore looked for this far apart)
+const float WAVE_TWO_PI = 6.28318548f;
+
+size_t liveWavePoints()
+{
+	return g.wavePoints.size() - g.waveFree.size();
+}
+
+uint32_t addWavePoint(const State::WavePoint &w)
+{
+	if (!g.waveFree.empty())
+	{
+		const uint32_t i = g.waveFree.back();
+		g.waveFree.pop_back();
+		g.wavePoints[i] = w;
+		return i;
+	}
+	g.wavePoints.push_back(w);
+	return (uint32_t)(g.wavePoints.size() - 1);
+}
+
+void freeWavePoint(uint32_t i)
+{
+	g.wavePoints[i].amplitude = 0;
+	g.waveFree.push_back(i);
+}
+
+/// whether there is water over the ground there (the shore: where there is none)
+bool inWater(float x, float y)
+{
+	Real waterZ = 0, groundZ = 0;
+	return TheTerrainLogic && TheTerrainLogic->isUnderwater(x, y, &waterZ, &groundZ) && waterZ > groundZ;
+}
+
+/// when the point splits next (its arc 13 long); split children (shore) first look along their way for the shore, every 20
+/// units till then: at the last place still in water it meets the shore instead
+void scheduleWavePoint(uint32_t i, bool shore, float now)
+{
+	const State::WavePoint &w = g.wavePoints[i];
+	const float speed = sqrtf(w.velocity[0] * w.velocity[0] + w.velocity[1] * w.velocity[1]);
+	const float arcRate = w.angle * speed;
+	if (!(arcRate > 0))
+		return;
+	const float splitAge = WAVE_SPACING / arcRate;
+	if (shore)
+	{
+		const float stepAge = WAVE_SHORE_STEP / speed;
+		const float step[2] = {w.velocity[0] / speed * WAVE_SHORE_STEP, w.velocity[1] / speed * WAVE_SHORE_STEP};
+		const float age = now - w.created;
+		float x = w.start[0] + w.velocity[0] * age, y = w.start[1] + w.velocity[1] * age;
+		float at = age + stepAge;
+		if (inWater(x, y) && splitAge > at)
+		{
+			x += step[0];
+			y += step[1];
+			bool splits = false;
+			while (inWater(x, y))
+			{
+				x += step[0];
+				y += step[1];
+				splits = splitAge <= at + stepAge;
+				at += stepAge;
+				if (splits)
+					break;
+			}
+			if (!splits)
+			{
+				g.waveShores.push(State::WaveEvent(w.created + at - stepAge, i));
+				return;
+			}
+		}
+	}
+	g.waveSplits.push(State::WaveEvent(w.created + splitAge, i));
+}
+
+/// a CIRCLE wavefront: max(1, trunc(2 pi radius / 13)) points from the centre, as if they had gone the radius already
+void emitWaveCircle(const float center[3], float radius, float amplitude, float speed, float now)
+{
+	if (!(amplitude > 0) || !(speed > 0))
+		return;
+	int n = std::max(1, (int)(WAVE_TWO_PI * radius * 0.07692308f));
+	n = (int)std::min((size_t)n, WAVE_POINTS_MOST - std::min(WAVE_POINTS_MOST, liveWavePoints()));
+	const float angle = 1.0f / (float)std::max(1, n) * WAVE_TWO_PI, created = now - radius / speed;
+	for (int j = 0; j < n; ++j)
+	{
+		State::WavePoint w;
+		w.start[0] = center[0];
+		w.start[1] = center[1];
+		w.velocity[0] = cosf(j * angle) * speed;
+		w.velocity[1] = sinf(j * angle) * speed;
+		w.amplitude = amplitude;
+		w.created = created;
+		w.angle = angle;
+		scheduleWavePoint(addWavePoint(w), false, now);
+	}
+}
+
+/// the points' splits, the LINE points' ends, the shores, till now (in that order, as Red Alert 3 does them)
+void updateWavePoints(float now)
+{
+	while (!g.waveSplits.empty() && g.waveSplits.top().first <= now)
+	{
+		const uint32_t i = g.waveSplits.top().second;
+		g.waveSplits.pop();
+		if (i >= g.wavePoints.size() || g.wavePoints[i].amplitude == 0)
+			continue;
+		const float third = g.wavePoints[i].amplitude * 0.33333334f;
+		if (third < 0.1f || liveWavePoints() >= WAVE_POINTS_MOST)
+		{
+			freeWavePoint(i);
+			continue;
+		}
+		g.wavePoints[i].amplitude = third;
+		g.wavePoints[i].angle *= 0.33333334f;
+		scheduleWavePoint(i, true, now);
+		for (int side = 0; side < 2; ++side)
+		{
+			State::WavePoint c = g.wavePoints[i];
+			const float a = side ? -c.angle : c.angle, ca = cosf(a), sa = sinf(a);
+			const float vx = c.velocity[0], vy = c.velocity[1];
+			c.velocity[0] = vx * ca - vy * sa;
+			c.velocity[1] = vy * ca + vx * sa;
+			scheduleWavePoint(addWavePoint(c), true, now);
+		}
+	}
+	while (!g.waveEnds.empty() && g.waveEnds.top().first <= now)
+	{
+		const uint32_t i = g.waveEnds.top().second;
+		g.waveEnds.pop();
+		if (i < g.wavePoints.size() && g.wavePoints[i].amplitude != 0)
+			freeWavePoint(i);
+	}
+	while (!g.waveShores.empty() && g.waveShores.top().first <= now)
+	{
+		const float when = g.waveShores.top().first;
+		const uint32_t i = g.waveShores.top().second;
+		g.waveShores.pop();
+		if (i >= g.wavePoints.size() || g.wavePoints[i].amplitude == 0)
+			continue;
+		State::WavePoint &w = g.wavePoints[i];
+		const float age = when - w.created;
+		const float d[2] = {w.velocity[0] * age, w.velocity[1] * age};
+		Coord3D normal = {0, 0, 1};
+		if (TheTerrainLogic)
+			TheTerrainLogic->getGroundHeight(w.start[0] + d[0], w.start[1] + d[1], &normal);
+		if (normal.z < 0.999f)
+		{
+			// reflected off the slope, where it is then (the start moved with it), slower and higher
+			const float len = sqrtf(normal.x * normal.x + normal.y * normal.y);
+			const float nx = len > 0 ? normal.x / len : 0.0f, ny = len > 0 ? normal.y / len : 0.0f;
+			const float k = 2 * (nx * d[0] + ny * d[1]);
+			w.start[0] += nx * k;
+			w.start[1] += ny * k;
+			const float kv = 2 * (nx * w.velocity[0] + ny * w.velocity[1]);
+			w.velocity[0] = (w.velocity[0] - nx * kv) * 0.75f;
+			w.velocity[1] = (w.velocity[1] - ny * kv) * 0.75f;
+			w.amplitude *= 1.25f;
+		}
+		scheduleWavePoint(i, false, now);
+	}
+}
+
+/// emits what is due by the particle clock now; false when the system is finished. dtFrames, clockFrame: of the clock the
+/// system goes by (frameOf)
 bool update(System &s, float dtFrames, float clockFrame)
 {
 	const Template &t = *s.t;
@@ -942,10 +1170,14 @@ struct TrailVertex
 };
 
 /// (V3) the TRAIL / STREAK systems of one template (Draw Trail): each particle a ribbon facing the camera through where it
-/// was over its last TrailLife frames (or since it was made), as wide as its size then, coloured as its colour keys say at
-/// that age (times its ColorScale); U along the ribbon from the head (UTile, UScrollRate a frame), V across (VTile). The
-/// motion is the GPU particles' (velocity damped, drift, gravity); an attached system's (ParticlesAttachToBone) in the
-/// emitter's space at each of those moments
+/// was, as wide as its size then, coloured as its colour keys say at that age (times its ColorScale). The motion is the GPU
+/// particles' (velocity damped, drift, gravity); an attached system's (ParticlesAttachToBone) in the emitter's space at
+/// each of those moments.
+/// (IDA round 7, 7.1) as Red Alert 3's TrailDrawModule draws it: a particle keeps where it was at each of its last
+/// TrailLife steps (a point a frame: TrailLife points, TrailLife - 1 segments; with its size and colour then); the side is
+/// normalize(cross(towards the newer point, point - eye)), half the size each way; U across from UScroll to UScroll + UTile,
+/// V along from VTile at the oldest point to 0 at the newest (+ VScroll); the scrolls are the rates times the seconds since
+/// the system was made. GGC_RA3_TRAIL_OLD=1: as before (TrailLife frames in up to 24 segments, the scroll a frame)
 void drawTrails(const System *const *systems, size_t count, const RA3Render::View &view, float clockFrame)
 {
 	const Template &t = *systems[0]->t;
@@ -953,10 +1185,14 @@ void drawTrails(const System *const *systems, size_t count, const RA3Render::Vie
 	static std::vector<uint32_t> indices;
 	vertices.clear();
 	indices.clear();
-	const int segments = (int)std::min(24.0f, std::max(2.0f, ceilf(t.trailLife)));
+	static const bool old = getenv("GGC_RA3_TRAIL_OLD") && getenv("GGC_RA3_TRAIL_OLD")[0] == '1';
+	const int segments = old ? (int)std::min(24.0f, std::max(2.0f, ceilf(t.trailLife)))
+	                         : (int)std::min(128.0f, std::max(1.0f, floorf(t.trailLife) - 1));
+	const float step = old ? t.trailLife / segments : 1.0f;     // (frames between points)
 	for (size_t i = 0; i < count; ++i)
 	{
 		const System &s = *systems[i];
+		const float scrollTime = old ? clockFrame : s.age / FRAMES_PER_SECOND;
 		for (const Particle &p : s.particles)
 		{
 			const float age = clockFrame - p.created;
@@ -971,11 +1207,11 @@ void drawTrails(const System *const *systems, size_t count, const RA3Render::Vie
 			};
 			const float damping = rnd(t.damping), size0 = rnd(t.size), sizeRate = rnd(t.sizeRate), sizeDamping = rnd(t.sizeDamping);
 			const float scale = rnd(t.colorScale);
-			float points[25][3], ages[25];
+			float points[129][3], ages[129];
 			int n = 0;
-			for (int k = 0; k <= segments && n < 25; ++k)
+			for (int k = 0; k <= segments && n < 129; ++k)
 			{
-				float a = age - t.trailLife * k / segments;
+				float a = age - step * k;
 				const bool last = a <= 0;
 				if (last)
 					a = 0;
@@ -1002,9 +1238,13 @@ void drawTrails(const System *const *systems, size_t count, const RA3Render::Vie
 			const uint32_t first = (uint32_t)vertices.size();
 			for (int k = 0; k < n; ++k)
 			{
-				const float *ahead = points[k > 0 ? k - 1 : 0], *behind = points[k + 1 < n ? k + 1 : n - 1];
+				// (towards the newer point; the newest: from the one before it. Before: across both neighbours)
+				const float *ahead = old ? points[k > 0 ? k - 1 : 0] : points[k > 0 ? k - 1 : 0];
+				const float *behind = old ? points[k + 1 < n ? k + 1 : n - 1] : points[k > 0 ? k : 1];
 				const float along[3] = {ahead[0] - behind[0], ahead[1] - behind[1], ahead[2] - behind[2]};
-				const float toEye[3] = {view.eye[0] - points[k][0], view.eye[1] - points[k][1], view.eye[2] - points[k][2]};
+				const float sign = old ? 1.0f : -1.0f;    // (Red Alert 3's: towards the point from the eye)
+				const float toEye[3] = {sign * (view.eye[0] - points[k][0]), sign * (view.eye[1] - points[k][1]),
+				                        sign * (view.eye[2] - points[k][2])};
 				float side[3] = {along[1] * toEye[2] - along[2] * toEye[1], along[2] * toEye[0] - along[0] * toEye[2],
 				                 along[0] * toEye[1] - along[1] * toEye[0]};
 				const float len = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
@@ -1017,12 +1257,12 @@ void drawTrails(const System *const *systems, size_t count, const RA3Render::Vie
 				for (int c = 0; c < 4; ++c)
 					v.color[c] = std::max(0.0f, t.colorFunctions[seg * 2][c] * rel + t.colorFunctions[seg * 2 + 1][c]) * scale;
 				// (the trails' textures are long in V: FXMissileStreak 16 x 64, bright at V 0)
-				v.uv[1] = (float)k / (n - 1) * t.trailTile[1] + t.trailScroll[1] * clockFrame;
+				v.uv[1] = (float)k / (n - 1) * t.trailTile[1] + t.trailScroll[1] * scrollTime;
 				for (int e = 0; e < 2; ++e)
 				{
 					for (int c = 0; c < 3; ++c)
 						v.position[c] = points[k][c] + (e ? -side[c] : side[c]);
-					v.uv[0] = e * t.trailTile[0] + t.trailScroll[0] * clockFrame;
+					v.uv[0] = e * t.trailTile[0] + t.trailScroll[0] * scrollTime;
 					vertices.push_back(v);
 				}
 			}
@@ -1469,15 +1709,18 @@ void render(CameraClass *camera)
 		g.logicFrameKnown = true;
 	}
 	g.clock += dt;
-	const float clockFrame = (float)(g.clock * FRAMES_PER_SECOND), dtFrames = (float)(dt * FRAMES_PER_SECOND);
+	g.gpuClock += dt * gpuParticleRate();
+	const float dtFrames = (float)(dt * FRAMES_PER_SECOND);
+	updateWavePoints(RA3Render::effectTime());
 	// (V3) the attached trails' places (their particles are drawn along them)
 	for (const auto &s : g.systems)
 		if (s->t->trail && s->t->attachToBone)
 		{
-			if (s->history.empty() || s->history.back().first < clockFrame)
-				s->history.push_back(std::make_pair(clockFrame, s->where));
+			const float frame = frameOf(*s->t);
+			if (s->history.empty() || s->history.back().first < frame)
+				s->history.push_back(std::make_pair(frame, s->where));
 			size_t old = 0;
-			while (old + 2 < s->history.size() && s->history[old + 1].first < clockFrame - s->t->trailLife - 2)
+			while (old + 2 < s->history.size() && s->history[old + 1].first < frame - s->t->trailLife - 2)
 				++old;
 			if (old)
 				s->history.erase(s->history.begin(), s->history.begin() + old);
@@ -1486,7 +1729,7 @@ void render(CameraClass *camera)
 		PerfStats::PartScope perf(PerfStats::PART_PARTICLE_UPDATE);	// (R7.8 (4) -perfReport)
 		size_t keep = 0;
 		for (size_t i = 0; i < g.systems.size(); ++i)
-			if (update(*g.systems[i], dtFrames, clockFrame))
+			if (update(*g.systems[i], onGpuClock(*g.systems[i]->t) ? dtFrames * gpuParticleRate() : dtFrames, frameOf(*g.systems[i]->t)))
 				g.systems[keep++] = std::move(g.systems[i]);
 		g.systems.resize(keep);
 	}
@@ -1548,7 +1791,7 @@ void render(CameraClass *camera)
 		{
 			if (!lightsOff)
 				for (size_t k = i; k < end; ++k)
-					addLights(*order[k], clockFrame, lights);
+					addLights(*order[k], frameOf(*order[k]->t), lights);
 			i = end;
 			continue;
 		}
@@ -1558,7 +1801,7 @@ void render(CameraClass *camera)
 			unsigned budget = 400;
 			for (size_t k = i; k < end && budget > 0; ++k)
 			{
-				const unsigned n = drawDrawables(*order[k], clockFrame, view, budget);
+				const unsigned n = drawDrawables(*order[k], frameOf(*order[k]->t), view, budget);
 				budget -= n;
 				particles += n;
 			}
@@ -1568,14 +1811,16 @@ void render(CameraClass *camera)
 		}
 		if (order[i]->t->trail)
 		{
-			drawTrails(&order[i], end - i, view, clockFrame);
+			drawTrails(&order[i], end - i, view, frameOf(*order[i]->t));
 			++draws;
 			for (size_t k = i; k < end; ++k)
 				particles += (unsigned)order[k]->particles.size();
 			i = end;
 			continue;
 		}
+		view.time = (float)clockOf(*order[i]->t);
 		drawSystems(&order[i], end - i, view, viewMat, proj, projInverse);
+		view.time = (float)g.clock;
 		++draws;
 		for (size_t k = i; k < end; ++k)
 			particles += (unsigned)order[k]->particles.size();
@@ -1614,6 +1859,7 @@ void render(CameraClass *camera)
 				size_t end = i + 1;
 				while (end < distorters.size() && distorters[end]->t == distorters[i]->t)
 					++end;
+				target.time = (float)clockOf(*distorters[i]->t);
 				drawSystems(&distorters[i], end - i, target, viewMat, proj, projInverse);
 				i = end;
 			}
@@ -1710,7 +1956,12 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 {
 	if (!RA3Render::ready() || texel <= 0)
 		return;
-	// 1. the wave particles. Each wavefront is a ring of them going out at its speed from its first radius, as
+	// 1. the wave particles.
+	// (IDA round 7, 7.2) as Red Alert 3 has them (emitWaveCircle, updateWavePoints): each point drawn where the shader puts
+	// it (start + velocity x age), a texel (a point, in Direct3D 9: 1 pixel) of its amplitude, at most 1; a LINE's points
+	// (angle 0, uploaded with a negative amplitude) faded in over 2 seconds and out by exp(-age / 4), a CIRCLE's never.
+	// GGC_RA3_WAVE_SCALE: times that (1). GGC_RA3_WAVE_RINGS=1: the rings as before, below:
+	// Each wavefront is a ring of them going out at its speed from its first radius, as
 	// OceanDisplacement.fx moves them (in the effects' time: position = start + age x velocity). Red Alert 3 subdivides the
 	// particles as the ring grows (their amplitudes divided with them); here the ring is drawn with a particle every
 	// GGC_RA3_WAVE_SPACING texels (3), each of the amplitude spread so thin (x first radius / radius), as a quad of 1.5
@@ -1727,16 +1978,50 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 	// GGC_RA3_WAVE_TEST=<x>,<y>: a wavefront there every second (to look at where they come out)
 	static float test[2] = {0, 0}, lastTest = -10;
 	static const bool testing = getenv("GGC_RA3_WAVE_TEST") && sscanf(getenv("GGC_RA3_WAVE_TEST"), "%f,%f", &test[0], &test[1]) == 2;
+	static const bool rings = getenv("GGC_RA3_WAVE_RINGS") && getenv("GGC_RA3_WAVE_RINGS")[0] == '1';
 	if (testing && now - lastTest >= 1.0f)
 	{
 		lastTest = now;
 		State::Wavefront w = {{test[0], test[1]}, 20, 40, 8, now, 0};
-		g.wavefronts.push_back(w);
+		if (rings)
+			g.wavefronts.push_back(w);
+		else
+		{
+			const float at[3] = {test[0], test[1], 0};
+			emitWaveCircle(at, 20, 8, 40, now);
+		}
 	}
 	static std::vector<WaveVertex> vertices;
 	static std::vector<uint32_t> indices;
 	vertices.clear();
 	indices.clear();
+	if (!rings)
+	{
+		const float px = 0.5f * texel * fabsf(toTarget.m[0][0]), py = 0.5f * texel * fabsf(toTarget.m[1][1]);
+		for (const State::WavePoint &w : g.wavePoints)
+		{
+			if (w.amplitude == 0 || vertices.size() > 400000)
+				continue;
+			const float age = now - w.created;
+			float amplitude = fabsf(w.amplitude);
+			if (w.angle == 0)
+				amplitude *= expf(-age / 4.0f) * std::min(1.0f, std::max(0.0f, age / 2.0f));
+			amplitude = scale * std::min(amplitude, 1.0f);
+			if (amplitude <= 0)
+				continue;
+			const float x = w.start[0] + w.velocity[0] * age, y = w.start[1] + w.velocity[1] * age;
+			const float cx = x * toTarget.m[0][0] + y * toTarget.m[1][0] + toTarget.m[3][0];
+			const float cy = x * toTarget.m[0][1] + y * toTarget.m[1][1] + toTarget.m[3][1];
+			if (cx < -1.01f || cx > 1.01f || cy < -1.01f || cy > 1.01f)
+				continue;
+			const uint32_t first = (uint32_t)vertices.size();
+			const WaveVertex corners[4] = {{{cx - px, cy - py}, amplitude}, {{cx + px, cy - py}, amplitude},
+			                               {{cx + px, cy + py}, amplitude}, {{cx - px, cy + py}, amplitude}};
+			vertices.insert(vertices.end(), corners, corners + 4);
+			const uint32_t quad[6] = {first, first + 1, first + 2, first, first + 2, first + 3};
+			indices.insert(indices.end(), quad, quad + 6);
+		}
+	}
 	const float hx = 0.75f * texel * fabsf(toTarget.m[0][0]), hy = 0.75f * texel * fabsf(toTarget.m[1][1]);
 	// (the blur sums 21 texels: in bigger texels more of a ship's rings fall into it; the amplitudes are set for 1.5 units a
 	// texel, the waves' region at the default view)
@@ -1818,11 +2103,12 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 		size_t end = i + 1;
 		while (end < order.size() && order[end]->t == order[i]->t)
 			++end;
+		view.time = (float)clockOf(*order[i]->t);
 		drawSystems(&order[i], end - i, view, identity, identity, identity);
 		i = end;
 	}
 	static double lastLogged = -10;
-	if (getenv("GGC_RA3_PARTICLES") && g.clock - lastLogged >= 2 && (!g.wavefronts.empty() || !order.empty()))
+	if (getenv("GGC_RA3_PARTICLES") && g.clock - lastLogged >= 2 && (!g.wavefronts.empty() || !order.empty() || liveWavePoints()))
 	{
 		lastLogged = g.clock;
 		float amax = 0, asum = 0;
@@ -1832,9 +2118,10 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 			asum += v.amplitude;
 		}
 		const State::Wavefront *w = g.wavefronts.empty() ? nullptr : &g.wavefronts.back();
-		fprintf(stderr, "[ra3particles] displacement: %u wavefronts (%u quads, amplitude up to %.3f, mean %.3f), %u systems of GPU "
-		        "particles; texel %.2f; the newest at %.0f %.0f, radius %.0f + %.0f a second, amplitude %.1f, made %.1f (now %.1f)\n",
-		        (unsigned)g.wavefronts.size(), (unsigned)(indices.size() / 6), amax, vertices.empty() ? 0.0f : asum / vertices.size(),
+		fprintf(stderr, "[ra3particles] displacement: %u wave points (%u splits, %u shores due), %u wavefronts (%u quads, amplitude "
+		        "up to %.3f, mean %.3f), %u systems of GPU particles; texel %.2f; the newest at %.0f %.0f, radius %.0f + %.0f a second, "
+		        "amplitude %.1f, made %.1f (now %.1f)\n", (unsigned)liveWavePoints(), (unsigned)g.waveSplits.size(),
+		        (unsigned)g.waveShores.size(), (unsigned)g.wavefronts.size(), (unsigned)(indices.size() / 6), amax, vertices.empty() ? 0.0f : asum / vertices.size(),
 		        (unsigned)order.size(), texel, w ? w->center[0] : 0, w ? w->center[1] : 0, w ? w->radius0 : 0, w ? w->speed : 0,
 		        w ? w->amplitude : 0, w ? w->created : 0, now);
 		fflush(stderr);
@@ -1846,6 +2133,11 @@ void reset()
 	// (the templates stay: the draw modules' states keep pointers to them)
 	g.systems.clear();
 	g.wavefronts.clear();
+	g.wavePoints.clear();
+	g.waveFree.clear();
+	g.waveSplits = State::WaveEvents();
+	g.waveEnds = State::WaveEvents();
+	g.waveShores = State::WaveEvents();
 	RA3Render::destroyTexture(g.distortScene);
 	RA3Render::destroyTexture(g.distortOffsets);
 	g.distortScene = g.distortOffsets = 0;

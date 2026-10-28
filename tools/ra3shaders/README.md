@@ -63,7 +63,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx FXProtonCollider Trail GPUPa
 - GPUParticleOceanDisplacement：画进海面位移的 GPU 粒子（船停着时的波纹）。
 - GPUParticleDistortion、PostFX_Distortion：扭曲（电厂的热气、质子对撞机的冲击）。
 - UnderwaterDeferred、PostFX_LinearDepth：水下的深度色调和焦散，按原版的做法画在整个画面上（差距表"下一步 2"）。后端把场景的深度缓冲拷进一张浮点贴图（`VK8_CopySceneDepth`），PostFX_LinearDepth 把它换成视空间深度，UnderwaterDeferred 由它还原每个像素的世界坐标。原来只画地形的 OpenCNCUnderwater 留作退路（深度读不了时，或 `GGC_RA3_UNDERWATER=terrain`）。
-- OpenCNCWaveParticles（`opencnc/`）：尾迹的波粒子。原版 `OceanDisplacement.fx` 的 RenderWaveParticles 把每个波粒子画成一个点；Vulkan 的点要着色器写点的大小，转换来的着色器没写，所以由引擎算好位置画成小方块。
+- OpenCNCWaveParticles（`opencnc/`）：尾迹的波粒子。原版 `OceanDisplacement.fx` 的 RenderWaveParticles 把每个波粒子画成一个点；Vulkan 的点要着色器写点的大小，转换来的着色器没写，所以由引擎算好位置画成小方块。IDA 第七轮以后，点照原版的规则发射、分裂、删除（`RA3Particles.cpp` 的 `emitWaveCircle`、`updateWavePoints`），每个点画成一个贴图像素大小的方块。
 
 DXC 可以用 Linux 版（GitHub 发布的 `linux_dxc_2024_03_07.x86_64.tar.gz`，`LD_LIBRARY_PATH` 指向它的 `lib`）。没有 sampler 的 Effect，`pack_effects.py` 写空指针（C++ 不允许长度为 0 的数组）。
 
