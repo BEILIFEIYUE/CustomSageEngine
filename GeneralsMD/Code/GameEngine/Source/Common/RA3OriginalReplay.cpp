@@ -91,6 +91,7 @@ struct State
 	};
 	std::vector<Camera> cameras;               // (V2) the player's camera, by the original's frame
 	UnsignedInt shotsEvery = 0;                // (V2) GGC_RA3_ORIG_SHOTS: a picture every that many logic frames
+	UnsignedInt shotsFrom = 0, shotsTo = ~0u;  // (2026-10-28) GGC_RA3_ORIG_SHOTS=<n>,<from>,<to>: only those frames
 	Bool followCamera = TRUE;                  // (V2) GGC_RA3_ORIG_CAMERA=0: the camera is left alone
 	Bool camLog = FALSE;                       // (V2) GGC_RA3_ORIG_CAMLOG=1: both cameras every 10 s
 	Coord3D pivotOffset = {0, 0, 0};           // our view's pivot from the middle of the screen on the ground
@@ -518,7 +519,7 @@ void followTheCamera(UnsignedInt t)
 		s.lookedAtStore = at;
 		s.lookedAt = &s.lookedAtStore;
 	}
-	if (s.shotsEvery && TheDisplay && t % s.shotsEvery == 0)
+	if (s.shotsEvery && TheDisplay && t % s.shotsEvery == 0 && t >= s.shotsFrom && t <= s.shotsTo)
 	{
 		char name[32];
 		snprintf(name, sizeof(name), "o%05u.jpg", t);
@@ -616,7 +617,13 @@ Bool load(const char *path, void (*log)(const char *text))
 	std::stable_sort(s.orders.begin(), s.orders.end(), [](const Order &a, const Order &b) { return a.frame < b.frame; });
 	std::stable_sort(s.cameras.begin(), s.cameras.end(), [](const State::Camera &a, const State::Camera &b) { return a.frame < b.frame; });
 	if (const char *e = getenv("GGC_RA3_ORIG_SHOTS"))
-		s.shotsEvery = (UnsignedInt)atoi(e);
+	{
+		unsigned every = 0, from = 0, to = ~0u;
+		sscanf(e, "%u,%u,%u", &every, &from, &to);
+		s.shotsEvery = every;
+		s.shotsFrom = from;
+		s.shotsTo = to;
+	}
 	if (const char *e = getenv("GGC_RA3_ORIG_CAMERA"))
 		s.followCamera = e[0] != '0';
 	s.camLog = getenv("GGC_RA3_ORIG_CAMLOG") != nullptr;

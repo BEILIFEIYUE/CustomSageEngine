@@ -47,6 +47,7 @@ namespace
 {
 
 const float MAX_EDGE = 100;     // world units: the longest edge of a water triangle (Red Alert 3's ocean grid)
+const float MASK_CELL = 8;      // world units: a square of an area's water mask
 const unsigned DISPLACEMENT_SIZE = 1024;   // texels (OceanDisplacement.scrapeh, Windows)
 const unsigned REFLECTION_SIZE = 512;   // pixels (WaterReflection.scrapeh)
 
@@ -59,6 +60,17 @@ struct Area
 	unsigned vertexCount = 0, indexCount = 0;
 	std::vector<float> positions;       // (V3) the same, kept: placed in the waves' region each frame
 	std::vector<uint32_t> indices;
+	// (test3, 2026-10-28) where it is water: MASK_CELL squares over its box, 1 where the square's centre is inside its outline
+	std::vector<uint8_t> mask;
+	int maskW = 0, maskH = 0;
+	// the cells of the grid over the waves' region that are water (drawGrid), for the region they were found for
+	std::vector<uint32_t> gridIndices;
+	float gridRegion[4] = {0, 0, 0, 0};
+	bool inside(float x, float y) const
+	{
+		const int i = (int)floorf((x - x0) / MASK_CELL), j = (int)floorf((y - y0) / MASK_CELL);
+		return i >= 0 && j >= 0 && i < maskW && j < maskH && mask[(size_t)j * maskW + i] != 0;
+	}
 };
 
 /// a W3DMesh's material, read once
@@ -83,6 +95,8 @@ struct State
 	unsigned refractionWidth = 0, refractionHeight = 0;
 	bool logged = false;
 	float region[4] = {0, 0, 1, 1};      // (V3) where the waves' displacement lies this frame: x0, y0, x1, y1
+	bool regionCoversView = true;        // (test3) the view on the water is inside it (not when it is as big as it may be)
+	std::vector<float> grid;             // (test3) the water's grid over the waves' region: (cells + 1)^2 PositionXY 0..1
 	// (gap table, next step 2) the scene's depth: as the depth buffer holds it, as view-space depth (underwaterDeferred)
 	unsigned long long depthRaw = 0, depthLinear = 0;
 	unsigned depthWidth = 0, depthHeight = 0;
@@ -260,7 +274,10 @@ void build()
 						e = k;
 					}
 				}
-				if (longest > MAX_EDGE * MAX_EDGE && stack.size() < 1u << 20)
+				// GGC_RA3_WATER_EDGE=<units>: another longest edge (to compare)
+				static const float maxEdge = getenv("GGC_RA3_WATER_EDGE") && atof(getenv("GGC_RA3_WATER_EDGE")) >= 5
+				                             ? (float)atof(getenv("GGC_RA3_WATER_EDGE")) : MAX_EDGE;
+				if (longest > maxEdge * maxEdge && stack.size() < 1u << 22)
 				{
 					// split it in the middle: two triangles, the same winding
 					const float m[2] = {(p[e][0] + p[(e + 1) % 3][0]) / 2, (p[e][1] + p[(e + 1) % 3][1]) / 2};
@@ -281,6 +298,27 @@ void build()
 		}
 		if (indices.empty())
 			continue;
+		// (test3) the water mask: each row of squares, the outline's crossings of its middle, filled between pairs
+		a.maskW = std::max(1, (int)ceilf((a.x1 - a.x0) / MASK_CELL));
+		a.maskH = std::max(1, (int)ceilf((a.y1 - a.y0) / MASK_CELL));
+		a.mask.assign((size_t)a.maskW * a.maskH, 0);
+		std::vector<float> crossings;
+		for (int row = 0; row < a.maskH; ++row)
+		{
+			const float yc = a.y0 + (row + 0.5f) * MASK_CELL;
+			crossings.clear();
+			for (int i = 0, j = n - 1; i < n; j = i++)
+				if ((y[i] <= yc) != (y[j] <= yc))
+					crossings.push_back(x[i] + (yc - y[i]) / (y[j] - y[i]) * (x[j] - x[i]));
+			std::sort(crossings.begin(), crossings.end());
+			for (size_t k = 0; k + 1 < crossings.size(); k += 2)
+			{
+				const int from = std::max(0, (int)ceilf((crossings[k] - a.x0) / MASK_CELL - 0.5f));
+				const int to = std::min(a.maskW - 1, (int)floorf((crossings[k + 1] - a.x0) / MASK_CELL - 0.5f));
+				for (int c = from; c <= to; ++c)
+					a.mask[(size_t)row * a.maskW + c] = 1;
+			}
+		}
 		a.vertexBuffer = RA3Render::createBuffer(positions.data(), positions.size() * sizeof(float));
 		a.indexBuffer = RA3Render::createBuffer(indices.data(), indices.size() * sizeof(uint32_t));
 		a.vertexCount = (unsigned)(positions.size() / 2);
@@ -401,6 +439,14 @@ RA3Render::Mat inverse(const RA3Render::Mat &m)
 /// texel) it is 150 units, so the sea's crests were washed out and the wakes too weak to be seen. Here it is a square under
 /// the view instead: what the camera sees on the water plane, its side rounded up to 256 (768..GGC_RA3_WAVE_REGION, 4096),
 /// placed on whole texels (no shimmer as the camera moves). GGC_RA3_WAVE_REGION=0: the whole area, as before
+/// (test3, 2026-10-28) the cells a side of the water's grid over the waves' region has (GGC_RA3_WATER_GRID; 0: the areas'
+/// own triangles placed in the region, as before)
+unsigned gridCells()
+{
+	static const int cells = getenv("GGC_RA3_WATER_GRID") ? atoi(getenv("GGC_RA3_WATER_GRID")) : 128;
+	return cells > 0 ? (unsigned)std::min(cells, 1024) : 0u;
+}
+
 void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
 {
 	static const float most = getenv("GGC_RA3_WAVE_REGION") ? (float)atof(getenv("GGC_RA3_WAVE_REGION")) : 4096.0f;
@@ -446,13 +492,17 @@ void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
 		}
 	}
 	float side = std::max(hi[0] - lo[0], hi[1] - lo[1]) * 1.1f;
+	const float wanted = side;
 	side = std::min(std::max(768.0f, side), std::max(768.0f, most));
 	// GGC_RA3_WAVE_SIDE=<units>: always that big (to compare)
 	static const float fixedSide = getenv("GGC_RA3_WAVE_SIDE") ? (float)atof(getenv("GGC_RA3_WAVE_SIDE")) : 0.0f;
 	if (fixedSide > 0)
 		side = fixedSide;
 	side = ceilf(side / 256.0f) * 256.0f;
-	const float texel = side / DISPLACEMENT_SIZE;
+	g.regionCoversView = wanted <= side;
+	// (test3) placed on whole cells of the water's grid (a whole number of texels): its vertices stay where they are in the
+	// world as the camera moves (no swimming of the waves at them)
+	const float texel = gridCells() ? side / gridCells() : side / DISPLACEMENT_SIZE;
 	static unsigned logged = 0;
 	if (getenv("GGC_RA3_PARTICLES") && (logged++ % 120) == 0)
 	{
@@ -641,6 +691,8 @@ bool draw(CameraClass *camera)
 
 	RA3Render::View view;
 	RA3TerrainRender::makeView(camera, view);
+	// (test3) the sea's own Time (RA3Render::waterTime)
+	view.time = RA3Render::waterTime();
 
 	// the waves first (their own render targets, before the scene's copies)
 	static const int dbgWaves = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
@@ -702,7 +754,7 @@ bool draw(CameraClass *camera)
 	if (dbg & 16)
 		return true;
 	static const RA3Render::Attribute ATTRIBUTES[] = {{"POSITION0", VK8_ATTR_FLOAT2, 0}};
-	for (const Area &a : g.areas)
+	for (Area &a : g.areas)
 	{
 		const Material *m = material(a.shader);
 		if (!m)
@@ -754,6 +806,47 @@ bool draw(CameraClass *camera)
 				++drawn;
 			continue;
 		}
+		// (test3, 2026-10-28, the user: "the waves still look like jelly") a fine grid over the waves' region, as Ocean.fx's
+		// PositionXY (0..1 over the displacement's region, the displacement read at it) wants: GGC_RA3_WATER_GRID cells a side
+		// (128: 8-12 units each), those with water at a corner (the area's mask). The area's triangles (up to 100 units)
+		// moved each vertex by the waves far apart from its neighbours: the triangles swung to and fro as the waves went
+		// by, the whole sea wobbling (the original's test3 video: no such motion; optical flow over its sea 0.06 px a frame
+		// at large scale, ours 0.25 then, 0.07 on a 25-unit mesh). When the view is wider than the region may be: as before
+		const unsigned cells = gridCells();
+		if (cells && g.regionCoversView)
+		{
+			if (g.grid.size() != (size_t)(cells + 1) * (cells + 1) * 2)
+			{
+				g.grid.clear();
+				for (unsigned j = 0; j <= cells; ++j)
+					for (unsigned i = 0; i <= cells; ++i)
+					{
+						g.grid.push_back((float)i / cells);
+						g.grid.push_back((float)j / cells);
+					}
+			}
+			if (memcmp(a.gridRegion, r, sizeof(a.gridRegion)) != 0)
+			{
+				memcpy(a.gridRegion, r, sizeof(a.gridRegion));
+				a.gridIndices.clear();
+				const float cx = (r[2] - r[0]) / cells, cy = (r[3] - r[1]) / cells;
+				for (unsigned j = 0; j < cells; ++j)
+					for (unsigned i = 0; i < cells; ++i)
+					{
+						const float wx = r[0] + i * cx, wy = r[1] + j * cy;
+						if (!a.inside(wx, wy) && !a.inside(wx + cx, wy) && !a.inside(wx, wy + cy) && !a.inside(wx + cx, wy + cy))
+							continue;
+						const uint32_t v = j * (cells + 1) + i;
+						const uint32_t q[6] = {v, v + 1, v + cells + 2, v, v + cells + 2, v + cells + 1};
+						a.gridIndices.insert(a.gridIndices.end(), q, q + 6);
+					}
+			}
+			if (!a.gridIndices.empty() &&
+			    fx.drawClient(ATTRIBUTES, 1, 2 * sizeof(float), g.grid.data(), (unsigned)(g.grid.size() / 2), a.gridIndices.data(),
+			                  (unsigned)a.gridIndices.size(), 4))
+				++drawn;
+			continue;
+		}
 		static std::vector<float> placed;
 		placed.resize(a.positions.size());
 		const float sx = (a.x1 - a.x0) / (r[2] - r[0]), sy = (a.y1 - a.y0) / (r[3] - r[1]);
@@ -772,8 +865,10 @@ bool draw(CameraClass *camera)
 		unsigned triangles = 0;
 		for (const Area &a : g.areas)
 			triangles += a.indexCount / 3;
-		fprintf(stderr, "[ra3water] %u water areas (%u triangles), %u drawn; refraction %ux%u %s; waves %s\n", (unsigned)g.areas.size(),
-		        triangles, drawn, g.refractionWidth, g.refractionHeight, copied ? "copied" : "NOT copied", waves ? "yes" : "no");
+		fprintf(stderr, "[ra3water] %u water areas (%u triangles), %u drawn; refraction %ux%u %s; waves %s; grid %u cells a side over "
+		        "%.0f units%s\n", (unsigned)g.areas.size(), triangles, drawn, g.refractionWidth, g.refractionHeight,
+		        copied ? "copied" : "NOT copied", waves ? "yes" : "no", gridCells(), g.region[2] - g.region[0],
+		        g.regionCoversView ? "" : " (not this frame: the view is wider)");
 		fflush(stderr);
 	}
 	return true;

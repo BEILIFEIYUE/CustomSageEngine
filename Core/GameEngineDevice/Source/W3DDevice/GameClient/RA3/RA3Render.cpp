@@ -2271,6 +2271,22 @@ float effectTime()
 	return (float)(seconds * effectTimeRate());
 }
 
+float waterTimeRate()
+{
+	static float rate = -1;
+	if (rate < 0)
+	{
+		const char *e = getenv("GGC_RA3_WATER_TIME_RATE");
+		rate = e && atof(e) > 0 ? (float)atof(e) : 1.0f;
+	}
+	return rate;
+}
+
+float waterTime()
+{
+	return effectTime() / effectTimeRate() * waterTimeRate();
+}
+
 unsigned long long fileTexture(const char *path)
 {
 	if (!ready() || !path || !*path)

@@ -1,0 +1,15 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md) for test3 (the units' particle effects and the
+# sea, 2026-10-28): player 111 alone on Cabana Republic (no computer: "players: 1"), building on the sea at his start
+# (power plant, refinery, naval yard, airfield) and sailing a Dolphin, a Riptide, a Hydrofoil and a destroyer about the
+# bay, three aircraft over it. His commands from the replay (tools/ra3/ra3orig.py: tools/ra3/ref/test3_orders.txt) at
+# their original frames; the ids: tools/ra3/ref/test3_ids.txt. Start money 40000.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed (the camera as the original's); GGC_RA3_ORIG_SHOTS=<n>: a picture every
+# n logic frames.
+timebase: 15
+messages: on
+faction: Allies
+players: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test3_orders.txt
+0: money 40000
+every 750: report all
+2805: quit

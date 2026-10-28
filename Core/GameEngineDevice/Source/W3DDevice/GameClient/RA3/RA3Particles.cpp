@@ -62,7 +62,7 @@ const size_t MAX_SYSTEMS = 2048;
 // FXParticleSystemTemplate ("Xml" group, tools/sage/layout.py): offsets inside the instance
 enum TemplateOffset
 {
-	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_DRAWABLE = 20, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
+	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_DRAWABLE = 20, T_PER_PARTICLE_ATTACHED = 28, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
 	T_LIFETIME = 56, T_SIZE = 68, T_START_SIZE_RATE = 80, T_BURST_DELAY = 92, T_BURST_COUNT = 104,
 	T_INITIAL_DELAY = 116, T_ALPHAS = 128, T_COLORS = 132, T_WIND = 136, T_PHYSICS = 140, T_DRAW = 144,
 	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_SIZE_BYTES = 176
@@ -128,6 +128,16 @@ struct Template
 	// (V3 of the comparison with the original) Type DRAWABLE: each particle is this W3DContainer (Drawable, its id)
 	uint32_t drawable = 0;
 	int type = TYPE_PARTICLE;
+	// (2026-10-28, the user: the Allied refinery put down on land, an obvious white mist) a PARTICLE template without a Draw
+	// module (<Draw/>: the build-up's "...SparksSeed" systems, ParticleTexture FXWaterFall) is not drawn: its particles
+	// only carry their PerParticleAttachedSystem (the sparks). Drawn as sprites before: a big white mist round every
+	// Allied building put down
+	bool invisible = false;
+	// (2026-10-28) PerParticleAttachedSystem: each particle carries a system of this template (made with the particle, going
+	// with it, stopped when it dies: attachSystems); its instance id, the template looked for once
+	uint32_t attachedId = 0;
+	mutable const Template *attached = nullptr;
+	mutable bool attachedLooked = false;
 	// (V3) Draw Trail (FXParticleDrawTrail: the TRAIL and STREAK systems -- the jets' trails, sparks, tracers): each particle
 	// draws a ribbon through where it was over its last TrailLife frames (Trail.fx: the world positions, colours and texture
 	// coordinates are made here)
@@ -180,6 +190,7 @@ struct Particle
 	float life;                     // frames
 	float created;                  // particle clock frame
 	float seed;
+	SystemId attached = 0;          // (2026-10-28) its PerParticleAttachedSystem's system (attachSystems)
 };
 
 struct System
@@ -629,6 +640,11 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	// (PARTICLE: Red Alert 3's CPU particles, the same values: drawn as GPU particles)
 	t->drawn = (type == TYPE_GPU_PARTICLE && gpuDraw && !t->effect.empty()) || type == TYPE_PARTICLE;
 	t->type = type;
+	t->attachedId = u32(a, T_PER_PARTICLE_ATTACHED);
+	// (2026-10-28) no Draw module: not drawn (its particles carry their attached systems). GGC_RA3_SEEDS_DRAWN=1: drawn as
+	// before
+	static const bool seedsDrawn = getenv("GGC_RA3_SEEDS_DRAWN") && getenv("GGC_RA3_SEEDS_DRAWN")[0] == '1';
+	t->invisible = type == TYPE_PARTICLE && !follow(a, T_DRAW) && !seedsDrawn;
 	// (V3) TRAIL, STREAK with Draw Trail: ribbons (drawTrails). GGC_RA3_TRAILS=0: not drawn (as before)
 	static const bool trails = !getenv("GGC_RA3_TRAILS") || getenv("GGC_RA3_TRAILS")[0] != '0';
 	if ((type == TYPE_TRAIL || type == TYPE_STREAK) && t->trail && trails)
@@ -798,7 +814,7 @@ void emit(System &s, float createdFrame)
 			w.radius0 = std::max(0.0f, s.sample(t.waveRadius));
 			w.speed = s.sample(t.waveSpeed);
 			w.amplitude = s.sample(t.waveAmplitude);
-			w.created = RA3Render::effectTime();
+			w.created = RA3Render::waterTime();
 			w.phase = s.rand01();
 			g.wavefronts.push_back(w);
 		}
@@ -806,7 +822,7 @@ void emit(System &s, float createdFrame)
 		{
 			const float radius = std::max(0.0f, s.sample(t.waveRadius)), speed = s.sample(t.waveSpeed);
 			const float amplitude = s.sample(t.waveAmplitude);
-			emitWaveCircle(p.position, radius, amplitude, speed, RA3Render::effectTime());
+			emitWaveCircle(p.position, radius, amplitude, speed, RA3Render::waterTime());
 		}
 		return;
 	}
@@ -1013,11 +1029,13 @@ bool update(System &s, float dtFrames, float clockFrame)
 					p.position[k] += p.velocity[k];
 				}
 	}
-	// the dead go
+	// the dead go (and stop their attached systems)
 	size_t keep = 0;
 	for (size_t i = 0; i < s.particles.size(); ++i)
 		if (clockFrame - s.particles[i].created <= s.particles[i].life)
 			s.particles[keep++] = s.particles[i];
+		else if (s.particles[i].attached)
+			RA3Particles::stop(s.particles[i].attached);
 	s.particles.resize(keep);
 	if (s.lifeLimit > 0 && s.age >= s.start + s.lifeLimit)
 		s.stopped = true;
@@ -2007,6 +2025,38 @@ struct InstallPlayer
 
 } // namespace
 
+/// (2026-10-28) PerParticleAttachedSystem: a system of that template for each particle that has none yet, at the particle; those
+/// it has go with it (the systems that die with their particles: update)
+static void attachSystems()
+{
+	const size_t n = g.systems.size();
+	for (size_t i = 0; i < n; ++i)
+	{
+		System &s = *g.systems[i];
+		const Template &t = *s.t;
+		if (!t.attachedId)
+			continue;
+		if (!t.attachedLooked)
+		{
+			t.attachedLooked = true;
+			t.attached = findTemplate(t.attachedId);
+			if (t.attached == &t)
+				t.attached = nullptr;
+		}
+		if (!t.attached)
+			continue;
+		for (Particle &p : s.particles)
+		{
+			RA3Render::Xform at;
+			memcpy(at.t, p.position, sizeof(at.t));
+			if (!p.attached)
+				p.attached = create(t.attached, at);
+			else
+				move(p.attached, at);
+		}
+	}
+}
+
 void render(CameraClass *camera)
 {
 	if (!camera || !RA3Render::ready())
@@ -2028,7 +2078,7 @@ void render(CameraClass *camera)
 	g.clock += dt;
 	g.gpuClock += dt * gpuParticleRate();
 	const float dtFrames = (float)(dt * FRAMES_PER_SECOND);
-	updateWavePoints(RA3Render::effectTime());
+	updateWavePoints(RA3Render::waterTime());
 	// (V3) the attached trails' places (their particles are drawn along them)
 	for (const auto &s : g.systems)
 		if (s->t->trail && s->t->attachToBone)
@@ -2050,6 +2100,7 @@ void render(CameraClass *camera)
 				g.systems[keep++] = std::move(g.systems[i]);
 		g.systems.resize(keep);
 	}
+	attachSystems();
 	if (g.systems.empty())
 	{
 		RA3Render::setPointLights(std::vector<RA3Render::PointLight>());
@@ -2065,7 +2116,8 @@ void render(CameraClass *camera)
 	static std::vector<const System *> order;
 	order.clear();
 	for (const auto &s : g.systems)
-		order.push_back(s.get());
+		if (!s->t->invisible)
+			order.push_back(s.get());
 	// by sort level; (R7.8 (4)) in a level, a template's systems together (one draw), in the order of their first
 	std::stable_sort(order.begin(), order.end(), [](const System *a, const System *b) { return a->t->sortLevel < b->t->sortLevel; });
 	{
@@ -2219,7 +2271,7 @@ void render(CameraClass *camera)
 		static std::vector<uint32_t> indices;
 		vertices.clear();
 		indices.clear();
-		const float now = RA3Render::effectTime();
+		const float now = RA3Render::waterTime();
 		for (size_t i = 0; i < g.wavefronts.size() && vertices.size() < 60000; i += 4)
 		{
 			const State::Wavefront &w = g.wavefronts[i];
@@ -2309,7 +2361,7 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 	static const float scale = getenv("GGC_RA3_WAVE_SCALE") ? (float)atof(getenv("GGC_RA3_WAVE_SCALE")) : 1.0f;
 	static const float least = getenv("GGC_RA3_WAVE_LEAST") ? (float)atof(getenv("GGC_RA3_WAVE_LEAST")) : 0.04f;
 	static const int fade = getenv("GGC_RA3_WAVE_FADE") ? atoi(getenv("GGC_RA3_WAVE_FADE")) : 2;
-	const float now = RA3Render::effectTime();
+	const float now = RA3Render::waterTime();
 	// GGC_RA3_WAVE_TEST=<x>,<y>: a wavefront there every second (to look at where they come out)
 	static float test[2] = {0, 0}, lastTest = -10;
 	static const bool testing = getenv("GGC_RA3_WAVE_TEST") && sscanf(getenv("GGC_RA3_WAVE_TEST"), "%f,%f", &test[0], &test[1]) == 2;

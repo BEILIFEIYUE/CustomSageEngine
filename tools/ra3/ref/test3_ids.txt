@@ -1,0 +1,19 @@
+# test3 (the units' particle effects and the sea, 2026-10-28): what the original's object ids of player 111 are. Alone on
+# Cabana Republic (no computer), so the ids start one lower than test2's. Worked out from the order things came to be:
+# 976 the construction yard (the selection at 1.13 s), the power plant, the refinery and its free Prospector, the naval
+# yard (980, it produces), its three repair drones (981-983), the Dolphin (984, the first unit moved), the airfield (985,
+# it produces aircraft) and its three drones (986-988), then the Riptide, the Hydrofoil, the destroyer and the aircraft
+# in the order they were finished.
+976 made AlliedConstructionYard 1
+977 made AlliedPowerPlant 1
+978 made AlliedRefinery 1
+979 made AlliedMiner 1
+980 made AlliedNavalYard 1
+984 made AlliedAntiNavalScout 1
+985 made AlliedAirfield 1
+989 made AlliedAntiInfantryVehicle 1
+990 made AlliedAntiAirShip 1
+991 made AlliedAntiNavyShipTech1 1
+992 made AlliedSupportAircraft 1
+993 made AlliedFighterAircraft 1
+994 made AlliedAntiGroundAircraft 1

@@ -1,0 +1,22 @@
+# An Allied refinery put down on land (2026-10-28, the user: an obvious white mist). Its platform draw module's build-up
+# (STRUCTURE_UNPACKING) starts AlliedPowerPlantBuildupFlashes and AlliedPowerPlantBuildupSparksSeed; the seed has no Draw
+# module (<Draw/>), its particles only carry the sparks (PerParticleAttachedSystem AlliedPowerPlantBuildupSparks). We drew
+# the seed's particles as sprites of its texture FXWaterFall: a white mist round the building, like the one on the sea.
+# GGC_RA3_SEEDS_DRAWN=1: as before. Map: -ra3skirmish map_mp_2_feasel1, windowed; pictures lr_* in VK8_DUMP_DIR.
+0: anchor at 1520 1980
+0: spawn ay me AlliedConstructionYard near start 700 300 facing 270
+0: spawn pp me AlliedPowerPlant near start 500 0 facing 270
+0: money 100000
+1: camera near start 950 300
+1: camera zoom 0.6
+2: ay build AlliedRefinery
+720: ay place ar AlliedRefinery near start 700 0 facing 270
+720: ay place ar AlliedRefinery near start 1000 0 facing 270
+720: ay place ar AlliedRefinery near start 300 300 facing 270
+721: camera ar
+735: shot lr_1
+765: shot lr_2
+810: shot lr_3
+880: shot lr_4
+890: report ar
+900: quit
