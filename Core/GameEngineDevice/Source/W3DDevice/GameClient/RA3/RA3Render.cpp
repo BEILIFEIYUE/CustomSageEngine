@@ -335,14 +335,20 @@ const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false
 		n.resize(n.size() - 3);
 	const RA3FX::Effect *const *table = RA3FX::effects;
 	unsigned count = RA3FX::effectCount;
+	bool redAlert3 = true;
 	if (mesh)
 		switch (Sage::currentGame())
 		{
-		case Sage::Game::TiberiumWars: table = RA3FX::effectsCC3; count = RA3FX::effectCountCC3; break;
-		case Sage::Game::KanesWrath: table = RA3FX::effectsKW; count = RA3FX::effectCountKW; break;
-		case Sage::Game::TiberianTwilight: table = RA3FX::effectsCC4; count = RA3FX::effectCountCC4; break;
+		case Sage::Game::TiberiumWars: table = RA3FX::effectsCC3; count = RA3FX::effectCountCC3; redAlert3 = false; break;
+		case Sage::Game::KanesWrath: table = RA3FX::effectsKW; count = RA3FX::effectCountKW; redAlert3 = false; break;
+		case Sage::Game::TiberianTwilight: table = RA3FX::effectsCC4; count = RA3FX::effectCountCC4; redAlert3 = false; break;
 		default: break;
 		}
+	// (V3) Red Alert 3's later ones first (RA3EffectDataMore.cpp)
+	if (redAlert3)
+		for (unsigned i = 0; i < RA3FX::effectCountMore; ++i)
+			if (_stricmp(RA3FX::effectsMore[i]->name, n.c_str()) == 0)
+				return RA3FX::effectsMore[i];
 	for (unsigned i = 0; i < count; ++i)
 		if (_stricmp(table[i]->name, n.c_str()) == 0)
 			return table[i];
@@ -2770,6 +2776,9 @@ bool effectNameHas(const char *name, uint32_t h)
 /// the packed effect whose file name has this hash
 const RA3FX::Effect *effectByHash(uint32_t h)
 {
+	for (unsigned i = 0; i < RA3FX::effectCountMore; ++i)
+		if (effectNameHas(RA3FX::effectsMore[i]->name, h))
+			return RA3FX::effectsMore[i];
 	for (unsigned i = 0; i < RA3FX::effectCount; ++i)
 		if (effectNameHas(RA3FX::effects[i]->name, h))
 			return RA3FX::effects[i];

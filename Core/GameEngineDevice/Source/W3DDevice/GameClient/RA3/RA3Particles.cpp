@@ -64,7 +64,8 @@ enum TemplateOffset
 	T_INITIAL_DELAY = 116, T_ALPHAS = 128, T_COLORS = 132, T_WIND = 136, T_PHYSICS = 140, T_DRAW = 144,
 	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_SIZE_BYTES = 176
 };
-enum ParticleType { TYPE_PARTICLE = 1, TYPE_DRAWABLE = 2, TYPE_GPU_PARTICLE = 5 };
+enum ParticleType { TYPE_PARTICLE = 1, TYPE_DRAWABLE = 2, TYPE_STREAK = 3, TYPE_GPU_PARTICLE = 5, TYPE_SWARM = 7, TYPE_TRAIL = 8,
+                    TYPE_WAVE_PARTICLE = 9 };
 enum ShaderType { SHADER_ADDITIVE = 1, SHADER_ADDITIVE_ALPHA_TEST, SHADER_ALPHA, SHADER_ALPHA_TEST, SHADER_MULTIPLY,
                   SHADER_ADDITIVE_NO_DEPTH_TEST, SHADER_ALPHA_NO_DEPTH_TEST, SHADER_W3D_ALPHA };
 enum Distribution { DIST_CONSTANT, DIST_UNIFORM, DIST_GAUSSIAN, DIST_TRIANGULAR, DIST_LOW_BIAS, DIST_HIGH_BIAS };
@@ -74,7 +75,12 @@ enum Velocity { VELOCITY_NONE, VELOCITY_ORTHO, VELOCITY_SPHERE, VELOCITY_HEMISPH
 
 /// effects that draw GPU particles (converted and packed), by the hash of "<name>.fx"
 const char *const GPU_EFFECTS[] = {"GpuParticle", "GpuParticleDistort", "GPUParticleLit", "GpuParticleXY",
-                                   "GpuParticlePerpendicularBottom", "GpuParticlePerpendicularCenter"};
+                                   "GpuParticlePerpendicularBottom", "GpuParticlePerpendicularCenter",
+                                   "GPUParticleOceanDisplacement", "GPUParticleDistortion"};
+/// (V3) where a template's particles are drawn: the scene; the sea's displacement (OceanDisplacement.scrapeh: renderbin
+/// OceanDisplacement -- GPUParticleOceanDisplacement's particles, the wave particles); the distortion
+/// (PostFX_Distortion.scrapeh: renderbin Distorter -- GPUParticleDistortion's)
+enum Bin { BIN_SCENE, BIN_DISPLACEMENT, BIN_DISTORTION };
 
 struct RandomValue
 {
@@ -118,6 +124,18 @@ struct Template
 	bool renderObject = false;
 	// (V3 of the comparison with the original) Type DRAWABLE: each particle is this W3DContainer (Drawable, its id)
 	uint32_t drawable = 0;
+	int type = TYPE_PARTICLE;
+	// (V3) Draw Trail (FXParticleDrawTrail: the TRAIL and STREAK systems -- the jets' trails, sparks, tracers): each particle
+	// draws a ribbon through where it was over its last TrailLife frames (Trail.fx: the world positions, colours and texture
+	// coordinates are made here)
+	bool trail = false;
+	float trailLife = 30, trailTile[2] = {1, 1}, trailScroll[2] = {0, 0};
+	bool attachToBone = false;      // Physics ParticlesAttachToBone: the particles move with the emitter (its bone)
+	int bin = BIN_SCENE;
+	// (V3) WAVE_PARTICLE: each particle a wavefront on the sea (FXParticleEmissionVelocityWavefront: Velocity, Amplitude,
+	// InitialRadius; Shape CIRCLE)
+	bool wave = false;
+	RandomValue waveSpeed, waveAmplitude, waveRadius;
 	int rotationType = 1;           // FXParticleSystem_RotationType: 1 ROTATION_OFF, 2 ROTATE_AROUND_VELOCITY ...
 	RandomValue angle3[3], angularRate3[3], angularDamping, startSize3[3], sizeRate3[3], sizeDamping3[3];
 	// Particle.Physics
@@ -159,6 +177,7 @@ struct System
 	bool stopped = false;
 	uint32_t random = 1;
 	std::vector<Particle> particles;
+	std::vector<std::pair<float, RA3Render::Xform>> history;   // (V3) an attached trail's places, by particle clock frame
 	float rand01()
 	{
 		random = random * 1664525u + 1013904223u;
@@ -192,6 +211,16 @@ struct State
 	bool logicFrameKnown = false;
 	bool logged = false;
 	unsigned drawnLogged = 0;
+	// (V3) the wavefronts going out on the sea (WAVE_PARTICLE systems' particles), in the effects' time
+	struct Wavefront
+	{
+		float center[2];
+		float radius0, speed, amplitude, created, phase;
+	};
+	std::vector<Wavefront> wavefronts;
+	// (V3) the distortion's copy of the scene and its offsets (made at the view's size)
+	unsigned long long distortScene = 0, distortOffsets = 0;
+	unsigned distortWidth = 0, distortHeight = 0;
 };
 State g;
 
@@ -357,6 +386,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->damping = randomAt(a, p + 8);
 			for (int k = 0; k < 3; ++k)
 				t->drift[k] = f32(a, p + 20 + 4 * k);
+			t->attachToBone = p + 34 <= a.size && a.data[p + 33] != 0;
 		}
 	if (const uint32_t u = follow(a, T_UPDATE))
 		if (u32(a, u) == Sage::hash("FXParticleUpdateRenderObject"))
@@ -390,6 +420,18 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	bool gpuDraw = false;
 	if (const uint32_t d = follow(a, T_DRAW))
 	{
+		if (u32(a, d) == Sage::hash("FXParticleDrawTrail"))
+		{
+			// TrailLife (frames), UTile, VTile, UScrollRate, VScrollRate
+			t->trail = true;
+			const int life = (int)u32(a, d + 4);
+			t->trailLife = life > 0 ? (float)life : 1.0f;
+			for (int k = 0; k < 2; ++k)
+			{
+				t->trailTile[k] = f32(a, d + 8 + 4 * k);
+				t->trailScroll[k] = f32(a, d + 16 + 4 * k);
+			}
+		}
 		if (u32(a, d) == Sage::hash("FXParticleDrawLightSource"))
 		{
 			t->lightSource = true;
@@ -471,6 +513,13 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->velocity = h == Sage::hash("FXParticleEmissionVelocitySphere") ? VELOCITY_SPHERE : VELOCITY_HEMISPHERE;
 			t->velocityValues[0] = randomAt(a, v + 4);
 		}
+		else if (h == Sage::hash("FXParticleEmissionVelocityWavefront"))
+		{
+			t->wave = true;
+			t->waveSpeed = randomAt(a, v + 8);
+			t->waveAmplitude = randomAt(a, v + 20);
+			t->waveRadius = randomAt(a, v + 32);
+		}
 		else if (h == Sage::hash("FXParticleEmissionVelocityCylinder") || h == Sage::hash("FXParticleEmissionVelocityOutward"))
 		{
 			t->velocity = h == Sage::hash("FXParticleEmissionVelocityCylinder") ? VELOCITY_CYLINDER : VELOCITY_OUTWARD;
@@ -480,6 +529,22 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	}
 	// (PARTICLE: Red Alert 3's CPU particles, the same values: drawn as GPU particles)
 	t->drawn = (type == TYPE_GPU_PARTICLE && gpuDraw && !t->effect.empty()) || type == TYPE_PARTICLE;
+	t->type = type;
+	// (V3) TRAIL, STREAK with Draw Trail: ribbons (drawTrails). GGC_RA3_TRAILS=0: not drawn (as before)
+	static const bool trails = !getenv("GGC_RA3_TRAILS") || getenv("GGC_RA3_TRAILS")[0] != '0';
+	if ((type == TYPE_TRAIL || type == TYPE_STREAK) && t->trail && trails)
+		t->drawn = true;
+	if (_stricmp(t->effect.c_str(), "GPUParticleOceanDisplacement") == 0)
+		t->bin = BIN_DISPLACEMENT;
+	else if (_stricmp(t->effect.c_str(), "GPUParticleDistortion") == 0)
+		t->bin = BIN_DISTORTION;
+	// (V3) WAVE_PARTICLE: wavefronts into the sea's displacement. GGC_RA3_WAVES=0: not drawn (as before)
+	static const bool waves = !getenv("GGC_RA3_WAVES") || getenv("GGC_RA3_WAVES")[0] != '0';
+	if (type == TYPE_WAVE_PARTICLE)
+	{
+		t->drawn = t->wave && waves;
+		t->bin = BIN_DISPLACEMENT;
+	}
 	// (V3 of the comparison with the original) DRAWABLE: each particle a model (Drawable: the W3DContainer's id), sized and
 	// turned by its FXParticleUpdateRenderObject, faded by its alphas -- the Proton Collider's beams (FXAlliedProtonCollider
 	// Hit01-06, Shockwave), the dog's stun ring, the Mirage's disguise rays: not drawn before. GGC_RA3_DRAWABLE_PARTICLES=0:
@@ -600,6 +665,13 @@ void emit(System &s, float createdFrame)
 		p.position[k] = wp[k] + s.where.t[k];
 		p.velocity[k] = wv[k];
 	}
+	// (V3) an attached trail's particles stay in the emitter's space (placed by its history when drawn)
+	if (t.trail && t.attachToBone)
+		for (int k = 0; k < 3; ++k)
+		{
+			p.position[k] = pos[k];
+			p.velocity[k] = vel[k];
+		}
 	p.life = std::max(1.0f, s.sample(t.lifetime));
 	// (R10.16) GGC_RA3_PARTICLE_LIFE=<factor>: every particle lives that many times longer (to look at short ones)
 	static const float lifeFactor = getenv("GGC_RA3_PARTICLE_LIFE") ? (float)atof(getenv("GGC_RA3_PARTICLE_LIFE")) : 1.0f;
@@ -607,6 +679,23 @@ void emit(System &s, float createdFrame)
 		p.life *= lifeFactor;
 	p.created = createdFrame;
 	p.seed = s.rand01() * 16.0f;
+	// (V3) a wave particle system's particle: a wavefront from there (drawn into the sea's displacement), nothing else
+	if (t.wave)
+	{
+		if (g.wavefronts.size() < 8000)
+		{
+			State::Wavefront w;
+			w.center[0] = p.position[0];
+			w.center[1] = p.position[1];
+			w.radius0 = std::max(0.0f, s.sample(t.waveRadius));
+			w.speed = s.sample(t.waveSpeed);
+			w.amplitude = s.sample(t.waveAmplitude);
+			w.created = RA3Render::effectTime();
+			w.phase = s.rand01();
+			g.wavefronts.push_back(w);
+		}
+		return;
+	}
 	s.particles.push_back(p);
 }
 
@@ -812,6 +901,176 @@ unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View 
 		++drawn;
 	}
 	return drawn;
+}
+
+/// (V3) where an attached trail's emitter was at an earlier particle clock frame (between the places of its history)
+RA3Render::Xform placeAt(const System &s, float frame)
+{
+	if (s.history.empty() || frame >= s.history.back().first)
+		return s.where;
+	if (frame <= s.history.front().first)
+		return s.history.front().second;
+	size_t k = s.history.size() - 1;
+	while (k > 1 && s.history[k - 1].first > frame)
+		--k;
+	const RA3Render::Xform &a = s.history[k - 1].second, &b = s.history[k].second;
+	const float fa = s.history[k - 1].first, fb = s.history[k].first;
+	const float u = fb > fa ? std::min(1.0f, std::max(0.0f, (frame - fa) / (fb - fa))) : 1.0f;
+	RA3Render::Xform x = b;
+	for (int i = 0; i < 3; ++i)
+		x.t[i] = a.t[i] + (b.t[i] - a.t[i]) * u;
+	float dot = 0, len = 0;
+	for (int i = 0; i < 4; ++i)
+		dot += a.q[i] * b.q[i];
+	const float sign = dot < 0 ? -1.0f : 1.0f;
+	for (int i = 0; i < 4; ++i)
+	{
+		x.q[i] = a.q[i] * (1 - u) + sign * b.q[i] * u;
+		len += x.q[i] * x.q[i];
+	}
+	len = len > 1e-12f ? 1.0f / sqrtf(len) : 1.0f;
+	for (int i = 0; i < 4; ++i)
+		x.q[i] *= len;
+	return x;
+}
+
+struct TrailVertex
+{
+	float position[3];
+	float color[4];
+	float uv[2];
+};
+
+/// (V3) the TRAIL / STREAK systems of one template (Draw Trail): each particle a ribbon facing the camera through where it
+/// was over its last TrailLife frames (or since it was made), as wide as its size then, coloured as its colour keys say at
+/// that age (times its ColorScale); U along the ribbon from the head (UTile, UScrollRate a frame), V across (VTile). The
+/// motion is the GPU particles' (velocity damped, drift, gravity); an attached system's (ParticlesAttachToBone) in the
+/// emitter's space at each of those moments
+void drawTrails(const System *const *systems, size_t count, const RA3Render::View &view, float clockFrame)
+{
+	const Template &t = *systems[0]->t;
+	static std::vector<TrailVertex> vertices;
+	static std::vector<uint32_t> indices;
+	vertices.clear();
+	indices.clear();
+	const int segments = (int)std::min(24.0f, std::max(2.0f, ceilf(t.trailLife)));
+	for (size_t i = 0; i < count; ++i)
+	{
+		const System &s = *systems[i];
+		for (const Particle &p : s.particles)
+		{
+			const float age = clockFrame - p.created;
+			if (age < 0 || age > p.life || vertices.size() > 60000)
+				continue;
+			// its own random values, the same every frame (from its seed)
+			uint32_t r = (uint32_t)(p.seed * 268435456.0f) * 2654435761u + 7u;
+			auto rnd = [&r](const RandomValue &v)
+			{
+				r = r * 1664525u + 1013904223u;
+				return v.low + (v.high - v.low) * ((r >> 8) / 16777216.0f);
+			};
+			const float damping = rnd(t.damping), size0 = rnd(t.size), sizeRate = rnd(t.sizeRate), sizeDamping = rnd(t.sizeDamping);
+			const float scale = rnd(t.colorScale);
+			float points[25][3], ages[25];
+			int n = 0;
+			for (int k = 0; k <= segments && n < 25; ++k)
+			{
+				float a = age - t.trailLife * k / segments;
+				const bool last = a <= 0;
+				if (last)
+					a = 0;
+				const float moved = dampedIntegral(damping, a);
+				float local[3];
+				for (int c = 0; c < 3; ++c)
+					local[c] = p.position[c] + p.velocity[c] * moved + t.drift[c] * a;
+				local[2] += 0.5f * t.gravity * a * a;
+				if (t.attachToBone)
+				{
+					const RA3Render::Xform x = placeAt(s, clockFrame - (age - a));
+					RA3Render::qrot(x.q, local, points[n]);
+					for (int c = 0; c < 3; ++c)
+						points[n][c] += x.t[c];
+				}
+				else
+					memcpy(points[n], local, sizeof(local));
+				ages[n++] = a;
+				if (last)
+					break;
+			}
+			if (n < 2)
+				continue;
+			const uint32_t first = (uint32_t)vertices.size();
+			for (int k = 0; k < n; ++k)
+			{
+				const float *ahead = points[k > 0 ? k - 1 : 0], *behind = points[k + 1 < n ? k + 1 : n - 1];
+				const float along[3] = {ahead[0] - behind[0], ahead[1] - behind[1], ahead[2] - behind[2]};
+				const float toEye[3] = {view.eye[0] - points[k][0], view.eye[1] - points[k][1], view.eye[2] - points[k][2]};
+				float side[3] = {along[1] * toEye[2] - along[2] * toEye[1], along[2] * toEye[0] - along[0] * toEye[2],
+				                 along[0] * toEye[1] - along[1] * toEye[0]};
+				const float len = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+				const float half = 0.5f * std::max(0.0f, size0 + sizeRate * dampedIntegral(sizeDamping, ages[k]));
+				for (int c = 0; c < 3; ++c)
+					side[c] = len > 1e-6f ? side[c] / len * half : 0.0f;
+				const float rel = p.life > 0 ? ages[k] / p.life : 1.0f;
+				const int seg = rel < t.timeKeys[1] ? 0 : rel < t.timeKeys[2] ? 1 : 2;
+				TrailVertex v;
+				for (int c = 0; c < 4; ++c)
+					v.color[c] = std::max(0.0f, t.colorFunctions[seg * 2][c] * rel + t.colorFunctions[seg * 2 + 1][c]) * scale;
+				// (the trails' textures are long in V: FXMissileStreak 16 x 64, bright at V 0)
+				v.uv[1] = (float)k / (n - 1) * t.trailTile[1] + t.trailScroll[1] * clockFrame;
+				for (int e = 0; e < 2; ++e)
+				{
+					for (int c = 0; c < 3; ++c)
+						v.position[c] = points[k][c] + (e ? -side[c] : side[c]);
+					v.uv[0] = e * t.trailTile[0] + t.trailScroll[0] * clockFrame;
+					vertices.push_back(v);
+				}
+			}
+			static std::set<const Template *> logged;
+			if (getenv("GGC_RA3_PARTICLES") && logged.insert(&t).second)
+			{
+				float length = 0;
+				for (int k = 0; k + 1 < n; ++k)
+					length += sqrtf((points[k][0] - points[k + 1][0]) * (points[k][0] - points[k + 1][0]) +
+					                (points[k][1] - points[k + 1][1]) * (points[k][1] - points[k + 1][1]) +
+					                (points[k][2] - points[k + 1][2]) * (points[k][2] - points[k + 1][2]));
+				fprintf(stderr, "[ra3particles] %s: trail of %d points, %.1f long (life %.0f frames, age %.1f, %s, %u places), width %.2f, "
+				        "colour %.2f %.2f %.2f %.2f, tile %.2f %.2f\n", t.name.c_str(), n, length, t.trailLife, age,
+				        t.attachToBone ? "attached" : "free", (unsigned)s.history.size(), size0, vertices[first].color[0],
+				        vertices[first].color[1], vertices[first].color[2], vertices[first].color[3], t.trailTile[0], t.trailTile[1]);
+				fflush(stderr);
+			}
+			for (int k = 0; k + 1 < n; ++k)
+			{
+				const uint32_t q = first + 2 * k;
+				const uint32_t quad[6] = {q, q + 1, q + 2, q + 1, q + 3, q + 2};
+				indices.insert(indices.end(), quad, quad + 6);
+			}
+		}
+	}
+	if (indices.empty())
+		return;
+	RA3Render::EffectDraw fx;
+	if (!fx.begin("Trail", "Default", view))
+		return;
+	float draw[11 * 4] = {};
+	memcpy(draw, t.videoTexture, 16);
+	memcpy(draw + 4, t.colorFunctions, sizeof(t.colorFunctions));
+	memcpy(draw + 28, t.timeKeys, 16);
+	draw[32] = (float)t.shaderType;
+	draw[36] = t.speedMultiplier;
+	draw[40] = t.colorScale.low;
+	draw[41] = t.colorScale.high - t.colorScale.low;
+	fx.set("Particle.Draw", draw, 44);
+	fx.define("Draw.ShaderType", (float)t.shaderType);
+	fx.texture("Particle.Draw.Texture", RA3Render::assetTexture(t.texture));
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(TrailVertex, position)},
+		{"COLOR0", VK8_ATTR_FLOAT4, offsetof(TrailVertex, color)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(TrailVertex, uv)},
+	};
+	fx.drawClient(ATTRIBUTES, 3, sizeof(TrailVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+	              (unsigned)indices.size(), 4);
 }
 
 void drawSystems(const System *const *systems, size_t count, const RA3Render::View &view, const RA3Render::Mat &viewMat,
@@ -1211,6 +1470,18 @@ void render(CameraClass *camera)
 	}
 	g.clock += dt;
 	const float clockFrame = (float)(g.clock * FRAMES_PER_SECOND), dtFrames = (float)(dt * FRAMES_PER_SECOND);
+	// (V3) the attached trails' places (their particles are drawn along them)
+	for (const auto &s : g.systems)
+		if (s->t->trail && s->t->attachToBone)
+		{
+			if (s->history.empty() || s->history.back().first < clockFrame)
+				s->history.push_back(std::make_pair(clockFrame, s->where));
+			size_t old = 0;
+			while (old + 2 < s->history.size() && s->history[old + 1].first < clockFrame - s->t->trailLife - 2)
+				++old;
+			if (old)
+				s->history.erase(s->history.begin(), s->history.begin() + old);
+		}
 	{
 		PerfStats::PartScope perf(PerfStats::PART_PARTICLE_UPDATE);	// (R7.8 (4) -perfReport)
 		size_t keep = 0;
@@ -1268,6 +1539,11 @@ void render(CameraClass *camera)
 		size_t end = i + 1;
 		while (end < order.size() && order[end]->t == order[i]->t)
 			++end;
+		if (order[i]->t->bin != BIN_SCENE)
+		{
+			i = end;
+			continue;
+		}
 		if (order[i]->t->lightSource && !lightSprites)
 		{
 			if (!lightsOff)
@@ -1290,6 +1566,15 @@ void render(CameraClass *camera)
 			i = end;
 			continue;
 		}
+		if (order[i]->t->trail)
+		{
+			drawTrails(&order[i], end - i, view, clockFrame);
+			++draws;
+			for (size_t k = i; k < end; ++k)
+				particles += (unsigned)order[k]->particles.size();
+			i = end;
+			continue;
+		}
 		drawSystems(&order[i], end - i, view, viewMat, proj, projInverse);
 		++draws;
 		for (size_t k = i; k < end; ++k)
@@ -1297,6 +1582,99 @@ void render(CameraClass *camera)
 		i = end;
 	}
 	RA3Render::setPointLights(lights);
+	// (V3) the distortion (PostFX_Distortion.scrapeh): the scene so far copied; the Distorter particles (GPUParticleDistortion:
+	// the power plants' heat, the Proton Collider's shock) drawn into a texture of offsets (cleared to 0.5 0.5: none) -- here
+	// without the scene's depth, so they show through what is in front of them; the scene drawn again from the copy, each
+	// pixel moved by its offset (PostFX_Distortion: at most 0.08 of the view). GGC_RA3_DISTORTION=0: none
+	static const bool distortion = !getenv("GGC_RA3_DISTORTION") || getenv("GGC_RA3_DISTORTION")[0] != '0';
+	static std::vector<const System *> distorters;
+	distorters.clear();
+	for (const System *s : order)
+		if (s->t->bin == BIN_DISTORTION && !s->particles.empty())
+			distorters.push_back(s);
+	unsigned width = 0, height = 0;
+	if (distortion && !distorters.empty() && RA3Render::sceneSize(view, width, height) && width && height)
+	{
+		if (width != g.distortWidth || height != g.distortHeight)
+		{
+			RA3Render::destroyTexture(g.distortScene);
+			RA3Render::destroyTexture(g.distortOffsets);
+			g.distortScene = RA3Render::createLinearTarget(width, height);   // (as the water's refraction: decoded when sampled)
+			g.distortOffsets = RA3Render::createFloatTarget(width, height);
+			g.distortWidth = width;
+			g.distortHeight = height;
+		}
+		RA3Render::View target = view;
+		target.x = target.y = target.width = target.height = 0;
+		if (g.distortScene && g.distortOffsets && RA3Render::copyScene(view, g.distortScene) &&
+		    RA3Render::beginTarget(g.distortOffsets, 0xFF8080FFu))
+		{
+			for (size_t i = 0; i < distorters.size();)
+			{
+				size_t end = i + 1;
+				while (end < distorters.size() && distorters[end]->t == distorters[i]->t)
+					++end;
+				drawSystems(&distorters[i], end - i, target, viewMat, proj, projInverse);
+				i = end;
+			}
+			RA3Render::endTarget();
+			static const RA3Render::Attribute QUAD[] = {{"POSITION0", VK8_ATTR_FLOAT3, 0}, {"TEXCOORD0", VK8_ATTR_FLOAT2, 3 * sizeof(float)}};
+			static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
+			static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};
+			RA3Render::EffectDraw fx;
+			if (fx.begin("PostFX_Distortion", "Default_M", view))
+			{
+				fx.texture("PostEffect.FrameBufferTexture", g.distortScene);
+				fx.texture("PostEffect.Distortion.DistortionOffsetTexture", g.distortOffsets);
+				fx.drawClient(QUAD, 2, 5 * sizeof(float), quad, 4, corners, 6, 2);
+			}
+		}
+	}
+	// (V3) GGC_RA3_WAVE_SHOW=<height>: the wavefronts drawn on the scene too, as rings at that height (where they are)
+	static const float showWaves = getenv("GGC_RA3_WAVE_SHOW") ? (float)atof(getenv("GGC_RA3_WAVE_SHOW")) : -1e9f;
+	if (showWaves > -1e8f && !g.wavefronts.empty())
+	{
+		static std::vector<TrailVertex> vertices;
+		static std::vector<uint32_t> indices;
+		vertices.clear();
+		indices.clear();
+		const float now = RA3Render::effectTime();
+		for (size_t i = 0; i < g.wavefronts.size() && vertices.size() < 60000; i += 4)
+		{
+			const State::Wavefront &w = g.wavefronts[i];
+			const float radius = w.radius0 + w.speed * std::max(0.0f, now - w.created);
+			const uint32_t first = (uint32_t)vertices.size();
+			for (int k = 0; k <= 32; ++k)
+			{
+				const float a = 6.2831853f * k / 32;
+				for (int e = 0; e < 2; ++e)
+				{
+					TrailVertex v = {{w.center[0] + (radius + e * 2) * cosf(a), w.center[1] + (radius + e * 2) * sinf(a), showWaves},
+					                 {1, 0.2f, 0.2f, 1}, {0.5f, 0.5f}};
+					vertices.push_back(v);
+				}
+			}
+			for (int k = 0; k < 32; ++k)
+			{
+				const uint32_t q = first + 2 * k;
+				const uint32_t quad[6] = {q, q + 1, q + 2, q + 1, q + 3, q + 2};
+				indices.insert(indices.end(), quad, quad + 6);
+			}
+		}
+		RA3Render::EffectDraw fx;
+		if (!indices.empty() && fx.begin("Trail", "Default", view))
+		{
+			fx.define("Draw.ShaderType", (float)SHADER_ADDITIVE);
+			fx.texture("Particle.Draw.Texture", RA3Render::solidTexture(0xFFFFFFFFu));
+			static const RA3Render::Attribute ATTRIBUTES[] = {
+				{"POSITION0", VK8_ATTR_FLOAT3, offsetof(TrailVertex, position)},
+				{"COLOR0", VK8_ATTR_FLOAT4, offsetof(TrailVertex, color)},
+				{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(TrailVertex, uv)},
+			};
+			fx.drawClient(ATTRIBUTES, 3, sizeof(TrailVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+			              (unsigned)indices.size(), 4);
+		}
+	}
 	// GGC_RA3_PARTICLES=1: the systems, every 2 seconds
 	static const bool logSystems = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '1';
 	static double lastLog = 0;
@@ -1322,10 +1700,156 @@ void render(CameraClass *camera)
 	}
 }
 
+struct WaveVertex
+{
+	float position[2];
+	float amplitude;
+};
+
+void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
+{
+	if (!RA3Render::ready() || texel <= 0)
+		return;
+	// 1. the wave particles. Each wavefront is a ring of them going out at its speed from its first radius, as
+	// OceanDisplacement.fx moves them (in the effects' time: position = start + age x velocity). Red Alert 3 subdivides the
+	// particles as the ring grows (their amplitudes divided with them); here the ring is drawn with a particle every
+	// GGC_RA3_WAVE_SPACING texels (3), each of the amplitude spread so thin (x first radius / radius), as a quad of 1.5
+	// texels (Vulkan points have no size here); gone when that is below GGC_RA3_WAVE_LEAST (0.04). GGC_RA3_WAVE_SCALE:
+	// times that much (1). OceanDisplacement.fx fades those "uploaded with a negative amplitude" in over 2 and out by
+	// exp(-age / 4); here they are faded out so (without it the rings of a ship cover 600 units around it in foam), not
+	// in (that would start the wakes only well behind the ships). GGC_RA3_WAVE_FADE: 0 neither, 1 both.
+	static const float spacing = getenv("GGC_RA3_WAVE_SPACING") && atof(getenv("GGC_RA3_WAVE_SPACING")) > 0
+	                           ? (float)atof(getenv("GGC_RA3_WAVE_SPACING")) : 3.0f;
+	static const float scale = getenv("GGC_RA3_WAVE_SCALE") ? (float)atof(getenv("GGC_RA3_WAVE_SCALE")) : 1.0f;
+	static const float least = getenv("GGC_RA3_WAVE_LEAST") ? (float)atof(getenv("GGC_RA3_WAVE_LEAST")) : 0.04f;
+	static const int fade = getenv("GGC_RA3_WAVE_FADE") ? atoi(getenv("GGC_RA3_WAVE_FADE")) : 2;
+	const float now = RA3Render::effectTime();
+	// GGC_RA3_WAVE_TEST=<x>,<y>: a wavefront there every second (to look at where they come out)
+	static float test[2] = {0, 0}, lastTest = -10;
+	static const bool testing = getenv("GGC_RA3_WAVE_TEST") && sscanf(getenv("GGC_RA3_WAVE_TEST"), "%f,%f", &test[0], &test[1]) == 2;
+	if (testing && now - lastTest >= 1.0f)
+	{
+		lastTest = now;
+		State::Wavefront w = {{test[0], test[1]}, 20, 40, 8, now, 0};
+		g.wavefronts.push_back(w);
+	}
+	static std::vector<WaveVertex> vertices;
+	static std::vector<uint32_t> indices;
+	vertices.clear();
+	indices.clear();
+	const float hx = 0.75f * texel * fabsf(toTarget.m[0][0]), hy = 0.75f * texel * fabsf(toTarget.m[1][1]);
+	// (the blur sums 21 texels: in bigger texels more of a ship's rings fall into it; the amplitudes are set for 1.5 units a
+	// texel, the waves' region at the default view)
+	const float perTexel = std::min(1.0f, 1.5f / texel);
+	// (the newest first: past 100 000 quads the oldest, weakest, are left out)
+	size_t keep = 0;
+	for (size_t i = 0; i < g.wavefronts.size(); ++i)
+		if (std::max(0.0f, now - g.wavefronts[i].created) * g.wavefronts[i].speed + g.wavefronts[i].radius0 <= 4000)
+			g.wavefronts[keep++] = g.wavefronts[i];
+	g.wavefronts.resize(keep);
+	keep = g.wavefronts.size();
+	for (size_t i = g.wavefronts.size(); i-- > 0;)
+	{
+		State::Wavefront &w = g.wavefronts[i];
+		const float age = std::max(0.0f, now - w.created);
+		const float radius = w.radius0 + w.speed * age;
+		const float spread = radius > 1e-3f && w.radius0 > 0 ? std::min(1.0f, w.radius0 / radius) : 1.0f;
+		const float left = fabsf(w.amplitude) * (fade ? expf(-age / 4.0f) : 1.0f) * spread;
+		const float fadeIn = fade == 1 ? std::min(1.0f, age / 2.0f) : 1.0f;
+		if (left < least)
+		{
+			w.amplitude = 0;     // (gone below)
+			continue;
+		}
+		// (each particle's at most 1, as RenderWaveParticles has it; a quad is GGC_RA3_WAVE_SCALE particles)
+		const float amplitude = scale * perTexel * std::min(1.0f, left * fadeIn);
+		if (amplitude <= 0 || vertices.size() > 400000)
+			continue;
+		const int n = (int)std::min(4096.0f, std::max(3.0f, ceilf(6.2831853f * radius / (spacing * texel))));
+		for (int k = 0; k < n; ++k)
+		{
+			const float angle = 6.2831853f * (k + w.phase) / n;
+			const float x = w.center[0] + radius * cosf(angle), y = w.center[1] + radius * sinf(angle);
+			const float cx = x * toTarget.m[0][0] + y * toTarget.m[1][0] + toTarget.m[3][0];
+			const float cy = x * toTarget.m[0][1] + y * toTarget.m[1][1] + toTarget.m[3][1];
+			if (cx < -1.01f || cx > 1.01f || cy < -1.01f || cy > 1.01f)
+				continue;
+			const uint32_t first = (uint32_t)vertices.size();
+			const WaveVertex corners[4] = {{{cx - hx, cy - hy}, amplitude}, {{cx + hx, cy - hy}, amplitude},
+			                               {{cx + hx, cy + hy}, amplitude}, {{cx - hx, cy + hy}, amplitude}};
+			vertices.insert(vertices.end(), corners, corners + 4);
+			const uint32_t quad[6] = {first, first + 1, first + 2, first, first + 2, first + 3};
+			indices.insert(indices.end(), quad, quad + 6);
+		}
+	}
+	keep = 0;
+	for (size_t i = 0; i < g.wavefronts.size(); ++i)
+		if (g.wavefronts[i].amplitude != 0)
+			g.wavefronts[keep++] = g.wavefronts[i];
+	g.wavefronts.resize(keep);
+	RA3Render::View view;
+	view.viewProj = toTarget;
+	view.time = now;
+	if (!indices.empty())
+	{
+		RA3Render::EffectDraw fx;
+		if (fx.begin("OpenCNCWaveParticles", "Default", view))
+		{
+			static const RA3Render::Attribute ATTRIBUTES[] = {
+				{"POSITION0", VK8_ATTR_FLOAT2, offsetof(WaveVertex, position)},
+				{"TEXCOORD0", VK8_ATTR_FLOAT1, offsetof(WaveVertex, amplitude)},
+			};
+			fx.drawClient(ATTRIBUTES, 2, sizeof(WaveVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+			              (unsigned)indices.size(), 4);
+		}
+	}
+	// 2. the GPU particles of GPUParticleOceanDisplacement (the idle ships' rings: SmallShipWakeIdle ...), in the particles'
+	// clock, by the target's projection
+	view.time = (float)g.clock;
+	static std::vector<const System *> order;
+	order.clear();
+	for (const auto &s : g.systems)
+		if (s->t->bin == BIN_DISPLACEMENT && !s->t->wave && !s->particles.empty())
+			order.push_back(s.get());
+	std::stable_sort(order.begin(), order.end(), [](const System *a, const System *b) { return a->t < b->t; });
+	const RA3Render::Mat identity = RA3Render::Mat::identity();
+	for (size_t i = 0; i < order.size();)
+	{
+		size_t end = i + 1;
+		while (end < order.size() && order[end]->t == order[i]->t)
+			++end;
+		drawSystems(&order[i], end - i, view, identity, identity, identity);
+		i = end;
+	}
+	static double lastLogged = -10;
+	if (getenv("GGC_RA3_PARTICLES") && g.clock - lastLogged >= 2 && (!g.wavefronts.empty() || !order.empty()))
+	{
+		lastLogged = g.clock;
+		float amax = 0, asum = 0;
+		for (const WaveVertex &v : vertices)
+		{
+			amax = std::max(amax, v.amplitude);
+			asum += v.amplitude;
+		}
+		const State::Wavefront *w = g.wavefronts.empty() ? nullptr : &g.wavefronts.back();
+		fprintf(stderr, "[ra3particles] displacement: %u wavefronts (%u quads, amplitude up to %.3f, mean %.3f), %u systems of GPU "
+		        "particles; texel %.2f; the newest at %.0f %.0f, radius %.0f + %.0f a second, amplitude %.1f, made %.1f (now %.1f)\n",
+		        (unsigned)g.wavefronts.size(), (unsigned)(indices.size() / 6), amax, vertices.empty() ? 0.0f : asum / vertices.size(),
+		        (unsigned)order.size(), texel, w ? w->center[0] : 0, w ? w->center[1] : 0, w ? w->radius0 : 0, w ? w->speed : 0,
+		        w ? w->amplitude : 0, w ? w->created : 0, now);
+		fflush(stderr);
+	}
+}
+
 void reset()
 {
 	// (the templates stay: the draw modules' states keep pointers to them)
 	g.systems.clear();
+	g.wavefronts.clear();
+	RA3Render::destroyTexture(g.distortScene);
+	RA3Render::destroyTexture(g.distortOffsets);
+	g.distortScene = g.distortOffsets = 0;
+	g.distortWidth = g.distortHeight = 0;
 	g.drawnLogged = 0;
 }
 

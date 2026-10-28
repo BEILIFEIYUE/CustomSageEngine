@@ -44,6 +44,27 @@ python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default Terr
 
 在 Linux 上可以用 Windows 版 DXC 加 wine（路径参数映射成 `Z:`）；生成时用的是 DXC 1.8.2403。
 
+### 后来加的 Effect（V3，`RA3EffectDataMore.cpp`）
+
+原来的 46 个不重新生成（Linux 版 DXC 1.8.2403 编出的 SPIR-V 和原来的只差变量声明的顺序，功能相同，但不必让它们全变）。后来要的放在另一个文件里，表名 `effectsMore`；引擎找红警 3 的 Effect 时先找这张表：
+
+```bash
+python tools/ra3shaders/fx2spirv.py "$SH/FXProtonCollider.fx" "$SH/Trail.fx" "$SH/GPUParticleOceanDisplacement.fx" \
+       "$SH/GPUParticleDistortion.fx" "$SH/PostFX_Distortion.fx" tools/ra3shaders/opencnc/OpenCNCWaveParticles.fx \
+       --include "$SH" --out build/ra3fx --dxc dxc
+python tools/ra3shaders/pack_effects.py build/ra3fx FXProtonCollider Trail GPUParticleOceanDisplacement:Default_M \
+       GPUParticleDistortion:Default PostFX_Distortion:Default,Default_M OpenCNCWaveParticles --table More \
+       --game "the Red Alert 3 (more: after R10.15)" --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectDataMore.cpp
+```
+
+- FXProtonCollider：质子对撞机的光柱模型（模型粒子 `FXAlliedProtonColliderHit01`–`06`）。
+- Trail：拖尾（TRAIL、STREAK 粒子）。
+- GPUParticleOceanDisplacement：画进海面位移的 GPU 粒子（船停着时的波纹）。
+- GPUParticleDistortion、PostFX_Distortion：扭曲（电厂的热气、质子对撞机的冲击）。
+- OpenCNCWaveParticles（`opencnc/`）：尾迹的波粒子。原版 `OceanDisplacement.fx` 的 RenderWaveParticles 把每个波粒子画成一个点；Vulkan 的点要着色器写点的大小，转换来的着色器没写，所以由引擎算好位置画成小方块。
+
+DXC 可以用 Linux 版（GitHub 发布的 `linux_dxc_2024_03_07.x86_64.tar.gz`，`LD_LIBRARY_PATH` 指向它的 `lib`）。没有 sampler 的 Effect，`pack_effects.py` 写空指针（C++ 不允许长度为 0 的数组）。
+
 ## 转换做了什么
 
 1. **预处理**：用 `dxc -P`，定义 `_WW3D_`（游戏里编译）、`EA_PLATFORM_WINDOWS` 和 `DISABLE_EXPRESSION_EVALUATORS`（渲染状态写成显式表达式，如 `AlphaBlendEnable = (BlendMode != 0)`，由引擎按当前参数计算）。

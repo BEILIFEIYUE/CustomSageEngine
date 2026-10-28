@@ -1,0 +1,21 @@
+# Ships' wakes (V3): a Hydrofoil, an Assault Destroyer and a Dolphin sail north in a line; the camera follows the
+# Destroyer. Pictures wk_* in VK8_DUMP_DIR (map_mp_2_feasel1, windowed).
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn hf me AlliedAntiAirShip near start -1050 -400 facing 90
+0: spawn ds me AlliedAntiNavyShipTech1 near start -1200 -400 facing 90
+0: spawn dl me AlliedAntiNavalScout near start -1350 -400 facing 90
+0: everyone stance HOLD_FIRE
+5: all stop
+10: hf move near start -1050 900
+10: ds move near start -1200 900
+10: dl move near start -1350 900
+every 4: camera ds
+every 60: report hf ds dl
+90: shot wk_1
+150: shot wk_2
+210: shot wk_3
+212: ds move near start -1000 600
+213: hf move near start -1300 400
+270: shot wk_4
+280: quit

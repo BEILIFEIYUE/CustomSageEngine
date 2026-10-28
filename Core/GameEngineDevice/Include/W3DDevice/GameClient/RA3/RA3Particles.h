@@ -31,8 +31,11 @@
 // nothing here reaches the game logic.
 //
 // Drawn after the scene's blended parts (W3DScene), sorted by the templates'
-// SortLevel. Only GPU_PARTICLE templates draw; the others (DRAWABLE, TRAIL,
-// STREAK, SWARM, WAVE_PARTICLE) are emitted as nothing for now.
+// SortLevel: GPU_PARTICLE (and PARTICLE) templates as GPU particles; (V3 of the
+// comparison with the original) DRAWABLE as their models, TRAIL and STREAK as
+// ribbons (Trail.fx), WAVE_PARTICLE and GPUParticleOceanDisplacement's into the
+// sea's displacement (drawDisplacement), GPUParticleDistortion's into the
+// distortion of the scene. SWARM and the lightning draw nothing yet.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -44,6 +47,7 @@ class CameraClass;
 namespace RA3Render
 {
 struct Xform;
+struct Mat;
 }
 
 namespace RA3Particles
@@ -74,6 +78,10 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth = 0)
 
 /// emits and draws every system (from the scene, after the blended parts of the models)
 void render(CameraClass *camera);
+/// (V3) the sea's particles into the waves' displacement (RA3WaterRender, while it draws into it): the wave particles of
+/// the WAVE_PARTICLE systems (the wakes of ships and swimmers, splashes) and the GPU particles drawn with
+/// GPUParticleOceanDisplacement; `toTarget` takes world positions to the target's clip space, `texel`: world units a texel
+void drawDisplacement(const RA3Render::Mat &toTarget, float texel);
 /// all systems go (a new map)
 void reset();
 }

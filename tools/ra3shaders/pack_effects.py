@@ -117,8 +117,9 @@ def main():
                 p['registers'], p['array'] or 0))
         out.append('};')
 
-        # samplers
-        out.append('static const Sampler %s_samplers[] = {' % e)
+        # samplers (none: a null pointer, C++ has no arrays of no elements)
+        if desc['samplers']:
+            out.append('static const Sampler %s_samplers[] = {' % e)
         for s in desc['samplers']:
             st = {k.lower(): v for k, v in s['states'].items()}
             ann = s['annotations'] or {}
@@ -131,7 +132,8 @@ def main():
                 state_number(st.get('addressu', 'wrap'), ADDRESS, 1),
                 state_number(st.get('addressv', 'wrap'), ADDRESS, 1),
                 state_number(st.get('addressw', 'wrap'), ADDRESS, 1)))
-        out.append('};')
+        if desc['samplers']:
+            out.append('};')
 
         # techniques
         for ti, t in enumerate(techniques):
@@ -178,10 +180,11 @@ def main():
         for ti, t in enumerate(techniques):
             out.append('\t{%s, %d, %s_t%d_passes},' % (c_str(t['name']), len(t['passes']), e, ti))
         out.append('};')
-        out.append('static const Effect %s_effect = {%s, %d, %d, %s_defaults, %d, %s_params, %d, %s_samplers, '
+        out.append('static const Effect %s_effect = {%s, %d, %d, %s_defaults, %d, %s_params, %d, %s, '
                    '%d, %s_techniques, %d, %s_shaders};' % (
                        e, c_str(desc['effect']), regs, desc['alpha_test_register'], e, len(desc['parameters']), e,
-                       len(desc['samplers']), e, len(techniques), e, len(used), e))
+                       len(desc['samplers']), ('%s_samplers' % e) if desc['samplers'] else 'nullptr', len(techniques), e,
+                       len(used), e))
         out.append('')
         effect_names.append(e)
 

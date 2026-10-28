@@ -127,6 +127,34 @@
 
 ## 2026-10-28
 
+### 对照原版 V3（续）：补上没画的粒子——拖尾、尾迹、模型粒子、扭曲（差距表"下一步 0"）
+- **着色器**：新打包 6 个 Effect，放在 `RA3EffectDataMore.cpp`（表 `effectsMore`，引擎找红警 3 的 Effect 时先找它）：FXProtonCollider、Trail、GPUParticleOceanDisplacement、GPUParticleDistortion、PostFX_Distortion，以及自写的 OpenCNCWaveParticles。DXC 用 Linux 版 1.8.2403。它重编原来那 46 个时，SPIR-V 和原来的只差变量的声明顺序，所以原表不动。
+- **模型粒子**：质子对撞机 Hit01–06 的模型以前"找不到"，原因是它们的材质 FXProtonCollider.fx 没转换，转换后就找到了。`ObjectSet`、`SinkRate`、`MultiRenderObjects` 在原版 1387 个粒子系统里一个都没用到，不做。
+- **拖尾**（TRAIL 79 个、STREAK 6 个，都是 Draw Trail）：每个粒子画一条朝向镜头的带子，穿过它最近 TrailLife 帧的位置。宽度是粒子当时的大小，颜色按当时的年龄；V 沿带子（贴图 FXMissileStreak 是 16×64，V=0 的头部最亮），U 横向。挂在骨骼上的（ParticlesAttachToBone，飞机尾迹）按发射点的历史位置算。效果：阿波罗有橙色的发动机尾焰（AlliedJetTrail，5 帧）和细长的白色凝结尾迹（FireHawkConTrail，15 帧）。
+- **尾迹**（WAVE_PARTICLE 49 个：所有船、步兵下水、水上建筑的水花、爆炸的水波）：
+  - 每个粒子是一圈从发射点向外走的波（Wavefront：速度、振幅、初始半径），画进海面的位移贴图，再经原版的模糊变成波形。
+  - 原版把每个波粒子画成一个点；这里由引擎算好位置，画成 1.5 texel 的小方块，每 3 texel 一个。振幅随半径摊薄（乘初始半径/半径），每个不超过 1（RenderWaveParticles 的 min）。
+  - 按 exp(−age/4) 淡出，不淡入：淡入的话，尾迹要到船后很远才出现。
+  - GPUParticleOceanDisplacement 的 GPU 粒子（船停着时的波纹）也画进位移贴图。
+  - 效果：船在走时船身四周和船后有翻起的白色浪花。
+- **海浪位移贴图的两个问题**（做尾迹时查出）：
+  1. 静态波和模糊是按场景的视口（1280×720）画进 1024×1024 的贴图的，只写了上面的 1024×720，南北方向被压缩，和 Ocean.fx 读的位置对不上，尾迹的圈因此偏出几百单位。改成画满整张贴图。
+  2. 位移贴图以前铺满整个水域：feasel1 的水域宽 7100 单位，一个 texel 是 7 单位，21 texel 的模糊就有 150 单位宽，尾迹太弱看不见。现在只铺在镜头看到的水面下（边长按看到的范围取整到 256，限制在 768–4096；默认视角下是 1536，一个 texel 1.5 单位），按整 texel 对齐。
+  - 原版的位移镜头（`setcamera OceanDisplacement`）覆盖多大范围不知道，第 2 条是推测。`GGC_RA3_WAVE_REGION=0` 恢复整个水域，`GGC_RA3_WAVE_SIDE=<边长>` 固定大小，用来对照。静态海浪的样子也跟着变了：更平滑，细碎的闪光少了。和原版还有差距（原版的白色浪花更多、更成片），要等原版的范围数据再定。
+- **扭曲**（GPUParticleDistortion：电厂的热气 AlliedPowerDistortion、质子对撞机的冲击 FXAlliedProtonColliderHitDistort）：按 PostFX_Distortion.scrapeh 做：复制场景，把扭曲粒子画进偏移贴图（清成 0.5 0.5），再从复制的场景按偏移重画。没有用场景的深度，所以扭曲会透过它前面的东西。`GGC_RA3_DISTORTION=0` 关掉。
+- **调试开关**：
+  - `GGC_RA3_TRAILS=0`、`GGC_RA3_WAVES=0`：不画拖尾、尾迹。
+  - `GGC_RA3_WAVE_SCALE`、`_SPACING`、`_LEAST`、`_FADE`：调尾迹。
+  - `GGC_RA3_WAVE_SHOW=<高度>`：把尾迹的圈画在场景里。
+  - `GGC_RA3_WAVE_TEST=<x>,<y>`：在那里每秒发一圈。
+  - `GGC_RA3_WATERDBG` 加 512：不模糊。
+  - 场景：`particles2`、`waketest`、`wavetest`。
+- **还没对上**：
+  - 质子对撞机：原版每发一个橙白色的大火球（直径约 200）加橙色的冲击环，我们只有一股白色的烟柱。火球 HITCORE 用 FXLightning，透明度从 0.5 很快降到 0.15。
+  - SWARM（帝国的纳米蜂群）、闪电（磁暴）还不画；水下的气泡（GpuParticleUnderwater）没转换。
+  - 尾迹的强度（振幅、间距）和位移贴图的范围是按原版视频估的，等 IDA 数据来改准。
+- 只改画面：将军 test1、6v6 的 CRC 不变。
+
 ### 云影和海浪：时间不再顿挫，速度按原版（用户反馈：移动缓慢，顿挫感非常强）
 - **顿挫**：特效的 Time（云影的偏移、海浪的位移贴图、泡沫、模型上滚动和旋转的贴图）用的是 `GetTickCount() / 1000`，也就是开机以来的秒数。开发机已开机 14 天（约 122 万秒），单精度浮点在这个量级上只能精确到 1/8 秒，所以云和海浪每秒只动 8 次；海浪的着色器还要再乘 45（`OceanDisplacement.fx`：`StaticDispSpeed = Time * 45`），纹理坐标的精度也跟着变差。连续 48 帧的截图：以前每 3–4 帧才变一次（帧间差 0、0、1.8 交替），现在每帧都变（帧间差稳定在 1.1）。
   - 新的时钟 `RA3Render::clientSeconds()`：性能计数器，从渲染器第一次用到时算起（从 1 开始）。特效的 Time、粒子和模型动画的步长、光束的步长都改用它（步长以前按 `GetTickCount` 的 15.6 毫秒一跳）。`GGC_RA3_TICKCLOCK=1` 恢复旧时钟对照。

@@ -25,6 +25,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageW3D.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 
@@ -56,6 +57,8 @@ struct Area
 	float x0 = 0, y0 = 0, x1 = 1, y1 = 1, height = 0;
 	unsigned long long vertexBuffer = 0, indexBuffer = 0;
 	unsigned vertexCount = 0, indexCount = 0;
+	std::vector<float> positions;       // (V3) the same, kept: placed in the waves' region each frame
+	std::vector<uint32_t> indices;
 };
 
 /// a W3DMesh's material, read once
@@ -79,6 +82,7 @@ struct State
 	bool depthColorsLooked = false;
 	unsigned refractionWidth = 0, refractionHeight = 0;
 	bool logged = false;
+	float region[4] = {0, 0, 1, 1};      // (V3) where the waves' displacement lies this frame: x0, y0, x1, y1
 };
 State g;
 
@@ -275,6 +279,8 @@ void build()
 		a.indexBuffer = RA3Render::createBuffer(indices.data(), indices.size() * sizeof(uint32_t));
 		a.vertexCount = (unsigned)(positions.size() / 2);
 		a.indexCount = (unsigned)indices.size();
+		a.positions = positions;
+		a.indices = indices;
 		if (!a.vertexBuffer || !a.indexBuffer)
 		{
 			RA3Render::destroyBuffer(a.vertexBuffer);
@@ -345,8 +351,122 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 /// gives the waves their shape (and their sideways push). Ocean.fx moves the water's vertices by it (up to .13 * 300
 /// units), takes its normals from it and puts foam on the crests. (Red Alert 3 adds the wakes of ships to it too: not yet.)
 /// The texture lies over the area's box as Ocean.fx reads it (its PositionXY, y down).
-bool updateWaves(const RA3Render::View &view, const Area &a)
+/// (V3) a 4 x 4 matrix inverted (Gauss-Jordan); the identity when it cannot be
+RA3Render::Mat inverse(const RA3Render::Mat &m)
 {
+	float a[4][8];
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+		{
+			a[i][j] = m.m[i][j];
+			a[i][4 + j] = i == j ? 1.0f : 0.0f;
+		}
+	for (int c = 0; c < 4; ++c)
+	{
+		int pivot = c;
+		for (int r = c + 1; r < 4; ++r)
+			if (fabsf(a[r][c]) > fabsf(a[pivot][c]))
+				pivot = r;
+		if (fabsf(a[pivot][c]) < 1e-12f)
+			return RA3Render::Mat::identity();
+		if (pivot != c)
+			for (int j = 0; j < 8; ++j)
+				std::swap(a[c][j], a[pivot][j]);
+		const float inv = 1.0f / a[c][c];
+		for (int j = 0; j < 8; ++j)
+			a[c][j] *= inv;
+		for (int r = 0; r < 4; ++r)
+			if (r != c)
+			{
+				const float f = a[r][c];
+				for (int j = 0; j < 8; ++j)
+					a[r][j] -= f * a[c][j];
+			}
+	}
+	RA3Render::Mat out;
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 4; ++j)
+			out.m[i][j] = a[i][4 + j];
+	return out;
+}
+
+/// (V3) Where the waves' displacement lies this frame (OceanDisplacement.scrapeh: its own camera, OceanDisplacement).
+/// The blur that shapes the waves (and the wakes' rings) is 21 texels wide: over the whole sea of feasel1 (7100 units, 7 a
+/// texel) it is 150 units, so the sea's crests were washed out and the wakes too weak to be seen. Here it is a square under
+/// the view instead: what the camera sees on the water plane, its side rounded up to 256 (768..GGC_RA3_WAVE_REGION, 4096),
+/// placed on whole texels (no shimmer as the camera moves). GGC_RA3_WAVE_REGION=0: the whole area, as before
+void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
+{
+	static const float most = getenv("GGC_RA3_WAVE_REGION") ? (float)atof(getenv("GGC_RA3_WAVE_REGION")) : 4096.0f;
+	out[0] = a.x0;
+	out[1] = a.y0;
+	out[2] = a.x1;
+	out[3] = a.y1;
+	if (most <= 0)
+		return;
+	const RA3Render::Mat back = inverse(view.viewProj);
+	auto unproject = [&back](float x, float y, float z, float p[3])
+	{
+		const float v[4] = {x, y, z, 1};
+		float r[4] = {0, 0, 0, 0};
+		for (int j = 0; j < 4; ++j)
+			for (int i = 0; i < 4; ++i)
+				r[j] += v[i] * back.m[i][j];
+		const float w = fabsf(r[3]) > 1e-12f ? r[3] : 1e-12f;
+		for (int k = 0; k < 3; ++k)
+			p[k] = r[k] / w;
+	};
+	float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};
+	for (int c = 0; c < 4; ++c)
+	{
+		float n[3], f[3];
+		unproject(c & 1 ? 1.0f : -1.0f, c & 2 ? 1.0f : -1.0f, 0.0f, n);
+		unproject(c & 1 ? 1.0f : -1.0f, c & 2 ? 1.0f : -1.0f, 1.0f, f);
+		float hit[2] = {f[0], f[1]};
+		const float dz = f[2] - n[2];
+		if (fabsf(dz) > 1e-6f)
+		{
+			const float u = (a.height - n[2]) / dz;
+			if (u > 0 && u < 1)
+			{
+				hit[0] = n[0] + (f[0] - n[0]) * u;
+				hit[1] = n[1] + (f[1] - n[1]) * u;
+			}
+		}
+		for (int k = 0; k < 2; ++k)
+		{
+			lo[k] = std::min(lo[k], hit[k]);
+			hi[k] = std::max(hi[k], hit[k]);
+		}
+	}
+	float side = std::max(hi[0] - lo[0], hi[1] - lo[1]) * 1.1f;
+	side = std::min(std::max(768.0f, side), std::max(768.0f, most));
+	// GGC_RA3_WAVE_SIDE=<units>: always that big (to compare)
+	static const float fixedSide = getenv("GGC_RA3_WAVE_SIDE") ? (float)atof(getenv("GGC_RA3_WAVE_SIDE")) : 0.0f;
+	if (fixedSide > 0)
+		side = fixedSide;
+	side = ceilf(side / 256.0f) * 256.0f;
+	const float texel = side / DISPLACEMENT_SIZE;
+	static unsigned logged = 0;
+	if (getenv("GGC_RA3_PARTICLES") && (logged++ % 120) == 0)
+	{
+		fprintf(stderr, "[ra3water] view on the water %.0f %.0f .. %.0f %.0f (eye %.0f %.0f %.0f): waves' region %.0f wide\n", lo[0], lo[1],
+		        hi[0], hi[1], view.eye[0], view.eye[1], view.eye[2], side);
+		fflush(stderr);
+	}
+	const float x0 = floorf(((lo[0] + hi[0]) / 2 - side / 2) / texel) * texel, y0 = floorf(((lo[1] + hi[1]) / 2 - side / 2) / texel) * texel;
+	out[0] = x0;
+	out[1] = y0;
+	out[2] = x0 + side;
+	out[3] = y0 + side;
+}
+
+bool updateWaves(const RA3Render::View &sceneView, const float box[4])
+{
+	// (V3) the whole target (no viewport: the scene's 1280 x 720 put the static waves and the blur into the top 1024 x 720
+	// of it, squeezed north-south against what Ocean.fx reads -- the wakes' rings came out hundreds of units off)
+	RA3Render::View view = sceneView;
+	view.x = view.y = view.width = view.height = 0;
 	if (g.wavesFailed)
 		return false;
 	if (!g.waves[0])
@@ -372,20 +492,35 @@ bool updateWaves(const RA3Render::View &view, const Area &a)
 		RA3Render::EffectDraw fx;
 		if (fx.begin("OceanDisplacement", "StaticDisplacement", view))
 		{
-			RA3Render::Mat box = RA3Render::Mat::identity();
-			box.m[0][0] = (a.x1 - a.x0) / 2;
-			box.m[1][1] = (a.y1 - a.y0) / 2;
-			box.m[3][0] = (a.x0 + a.x1) / 2;
-			box.m[3][1] = (a.y0 + a.y1) / 2;
-			fx.setMatrix("ProjectionI", box, 4);
+			RA3Render::Mat boxI = RA3Render::Mat::identity();
+			boxI.m[0][0] = (box[2] - box[0]) / 2;
+			boxI.m[1][1] = (box[3] - box[1]) / 2;
+			boxI.m[3][0] = (box[0] + box[2]) / 2;
+			boxI.m[3][1] = (box[1] + box[3]) / 2;
+			fx.setMatrix("ProjectionI", boxI, 4);
 			fx.setMatrix("ViewI", RA3Render::Mat::identity(), 4);
 			fx.texture("Water.StaticDisplacementTexture", textureNamed("Octave3_NRM"));
 			ok = fx.drawClient(QUAD, 2, 5 * sizeof(float), quad, 4, corners, 6, 2);
 		}
+		// (V3) the sea's particles (OceanDisplacement.scrapeh: renderWaterDisplacement, renderbin OceanDisplacement): the wave
+		// particles of the wakes and splashes, the idle ships' rings; world positions to the box's clip space
+		if (ok)
+		{
+			RA3Render::Mat toBox = RA3Render::Mat::identity();
+			const float hx = std::max(1.0f, (box[2] - box[0]) / 2), hy = std::max(1.0f, (box[3] - box[1]) / 2);
+			toBox.m[0][0] = 1 / hx;
+			toBox.m[1][1] = 1 / hy;
+			toBox.m[2][2] = 0;
+			toBox.m[3][0] = -(box[0] + box[2]) / 2 / hx;
+			toBox.m[3][1] = -(box[1] + box[3]) / 2 / hy;
+			toBox.m[3][2] = 0.5f;
+			RA3Particles::drawDisplacement(toBox, 2 * hx / DISPLACEMENT_SIZE);
+		}
 		RA3Render::endTarget();
 	}
-	// 2., 3. the blur across, then down (back into the first texture)
-	for (int pass = 0; pass < 2 && ok; ++pass)
+	// 2., 3. the blur across, then down (back into the first texture); GGC_RA3_WATERDBG 512: none (to see where things are)
+	static const int dbgBlur = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
+	for (int pass = 0; pass < 2 && ok && !(dbgBlur & 512); ++pass)
 	{
 		ok = false;
 		if (!RA3Render::beginTarget(g.waves[1 - pass], 0))
@@ -418,7 +553,8 @@ bool draw(CameraClass *camera)
 
 	// the waves first (their own render targets, before the scene's copies)
 	static const int dbgWaves = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
-	const bool waves = !(dbgWaves & 64) && updateWaves(view, g.areas[0]);
+	waveRegion(view, g.areas[0], g.region);
+	const bool waves = !(dbgWaves & 64) && updateWaves(view, g.region);
 
 	// 0. the reflection: the terrain mirrored at the water (Red Alert 3 draws objects there too)
 	if (!g.reflectionDrawable)
@@ -506,14 +642,33 @@ bool draw(CameraClass *camera)
 		fx.texture("Water.RefractionTexture", g.refraction);
 		fx.texture("Water.DisplacementTexture", waves ? g.waves[0] : g.displacement);
 		fx.set("Water.DisplacementTextureSize", waves ? (float)DISPLACEMENT_SIZE : 4.0f);
+		// (V3) Ocean.fx reads the displacement at PositionXY, its world position PositionXY x World: both in the waves'
+		// region (the area's own box when the region is it)
+		const float *r = g.region;
+		const bool ownBox = r[0] == a.x0 && r[1] == a.y0 && r[2] == a.x1 && r[3] == a.y1;
 		RA3Render::Mat world = RA3Render::Mat::identity();
-		world.m[0][0] = a.x1 - a.x0;
-		world.m[1][1] = a.y1 - a.y0;
-		world.m[3][0] = a.x0;
-		world.m[3][1] = a.y0;
+		world.m[0][0] = r[2] - r[0];
+		world.m[1][1] = r[3] - r[1];
+		world.m[3][0] = r[0];
+		world.m[3][1] = r[1];
 		world.m[3][2] = a.height;
 		fx.setMatrix("World", world, 3);
-		if (fx.draw(ATTRIBUTES, 1, 2 * sizeof(float), a.vertexBuffer, a.vertexCount, a.indexBuffer, a.indexCount, 4))
+		if (ownBox)
+		{
+			if (fx.draw(ATTRIBUTES, 1, 2 * sizeof(float), a.vertexBuffer, a.vertexCount, a.indexBuffer, a.indexCount, 4))
+				++drawn;
+			continue;
+		}
+		static std::vector<float> placed;
+		placed.resize(a.positions.size());
+		const float sx = (a.x1 - a.x0) / (r[2] - r[0]), sy = (a.y1 - a.y0) / (r[3] - r[1]);
+		const float ox = (a.x0 - r[0]) / (r[2] - r[0]), oy = (a.y0 - r[1]) / (r[3] - r[1]);
+		for (size_t k = 0; k + 1 < a.positions.size(); k += 2)
+		{
+			placed[k] = a.positions[k] * sx + ox;
+			placed[k + 1] = a.positions[k + 1] * sy + oy;
+		}
+		if (fx.drawClient(ATTRIBUTES, 1, 2 * sizeof(float), placed.data(), a.vertexCount, a.indices.data(), a.indexCount, 4))
 			++drawn;
 	}
 	if (!g.logged)

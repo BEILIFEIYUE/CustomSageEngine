@@ -1,0 +1,47 @@
+# The particle systems drawn since V3 of the comparison with the original (claude/红警3盟军单位差距表.md, next step 0):
+# - trails (TRAIL / STREAK systems, Draw Trail: the Apollo's AlliedJetTrail, sparks), drawn as ribbons (Trail.fx);
+# - the sea's waves of the ships (WAVE_PARTICLE: AUHydrofoilWaterWake, AUDestroyerWaterWake ...; GPU particles with
+#   GPUParticleOceanDisplacement: SmallShipWakeIdle), drawn into the waves' displacement;
+# - the Proton Collider's beams (Type DRAWABLE, FXAlliedProtonColliderHit01-06: FXProtonCollider.fx) and its distortion.
+# Pictures in VK8_DUMP_DIR (p2_*); with a window: -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: reveal
+0: spawn hf me AlliedAntiAirShip near start -1100 -100 facing 90
+0: spawn ds me AlliedAntiNavyShipTech1 near start -1000 -300 facing 90
+0: spawn dl me AlliedAntiNavalScout near start -1250 50 facing 90
+0: spawn jt me AlliedFighterAircraft near start -700 -300 facing 90
+0: spawn pp1 me AlliedPowerPlant near start -500 300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 450 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 600 facing 0
+0: spawn pc me AlliedSuperWeaponAdvanced near start -300 450 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+10: hf move near start -1100 700
+10: ds move near start -1000 600
+10: dl move near start -1250 850
+10: jt move near start -900 1200
+8: shot p2_sea0
+9: shot p2_sea0b
+12: camera hf
+60: shot p2_ships1
+90: camera ds
+120: shot p2_ships2
+150: camera dl
+180: shot p2_ships3
+200: camera jt
+204: shot p2_jet1
+230: camera jt
+234: shot p2_jet2
+260: pc charge RA3_SpecialPowerParticleCannon
+262: pc ability RA3_SpecialPowerParticleCannon near pc 0 400
+265: camera near pc 0 400
+300: camera pp2
+330: shot p2_power
+350: camera near pc 0 400
+375: shot p2_proton1
+395: shot p2_proton2
+420: shot p2_proton3
+450: shot p2_proton4
+480: quit
