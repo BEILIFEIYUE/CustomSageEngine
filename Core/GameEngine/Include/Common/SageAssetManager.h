@@ -44,6 +44,8 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_set>
+#include <vector>
 
 class SageAssetManager
 {
@@ -75,6 +77,16 @@ public:
 	Bool loadMapStreams(const AsciiString &mapFolder);
 	/// back to the game's streams only
 	void unloadMapStreams();
+
+	/// (2026-10-28) told just before the map's streams are unloaded (the next game's map is loaded): every asset in them.
+	/// Their pointers dangle once they go, and nearly all the art a game draws is in them (the map's stream reads it from
+	/// the world builder's library), so what was made from them and kept by pointer lets go of it: the renderer's
+	/// textures, models and animations, the draw modules' states, the particle systems' templates
+	typedef void (*MapAssetsGoing)(const std::unordered_set<const Sage::Asset *> &going);
+	void onMapAssetsGoing(MapAssetsGoing f);
+	/// (2026-10-28) counts up each time the map's streams are unloaded: an asset found by name and kept is found again
+	/// when this has changed
+	UnsignedInt mapStreamsGeneration() const { return m_mapGeneration; }
 
 	/// (R10.14) whether the game's GameObject an engine object (its template's name) is made from has a KindOf, by the
 	/// game's name of it (also one the engine has not got: NOT_SELLABLE, REFINERY); false when there is no such object or
@@ -113,6 +125,8 @@ private:
 	size_t m_gameStreams;   ///< streams loaded before any map's
 	std::set<std::string> m_archives;   ///< the archives mounted, as the archive file system names them
 	mutable std::map<std::string, bool> m_kindOfs;   ///< gameObjectKindOf's answers, "<name>|<KindOf>"
+	std::vector<MapAssetsGoing> m_mapAssetsGoing;
+	UnsignedInt m_mapGeneration = 0;
 };
 
 extern SageAssetManager *TheSageAssetManager;

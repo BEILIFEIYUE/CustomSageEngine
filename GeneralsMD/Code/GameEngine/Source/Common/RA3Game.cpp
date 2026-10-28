@@ -425,7 +425,7 @@ void report(UnsignedInt frame)
 //   <frame>: <command>        at that logic frame (counted from the scenario's start, frame 0)
 //   every <n>: <command>      every n frames
 //   faction: <mine> [<enemy>]  (R6.7) the skirmish's factions (with "players:", one for each: Allies Soviet ...)
-//   players: <n>               (R7.8 (4)) the skirmish's players (-ra3skirmish; default 2): the local player and n - 1
+//   players: <n>               (R7.8 (4)) the skirmish's players (-ra3skirmish; default 2; 1: the local player alone): the local player and n - 1
 //                              computers, on the map's first n start positions, each against all others; "p<k>" names
 //                              the k-th (p1 the local player, p2 the "enemy")
 //   ai: <difficulty> [<personality>]   (R8.2) the computers play (Red Alert 3's skirmish AI: easy, medium, hard,
@@ -4546,8 +4546,9 @@ void RA3Game::startSkirmish()
 	}
 	TheSkirmishGameInfo->setSlot(0, human);
 
-	// (R7.8 (4)) "players: n": n - 1 computers (each against all the others), on the next start positions
-	const Int players = max(2, min(min((Int)MAX_SLOTS - first, md->m_numPlayers), g_scn.players > 0 ? (Int)g_scn.players : 2));
+	// (R7.8 (4)) "players: n": n - 1 computers (each against all the others), on the next start positions; (2026-10-28)
+	// "players: 1": the local player alone (no opponent needed: a game of one side goes on, VictoryConditions)
+	const Int players = max(1, min(min((Int)MAX_SLOTS - first, md->m_numPlayers), g_scn.players > 0 ? (Int)g_scn.players : 2));
 	if (g_scn.players > players)
 		say("the scenario wants %d players: the map has %d start positions", g_scn.players, md->m_numPlayers);
 	const Int colors = TheMultiplayerSettings ? max(1, TheMultiplayerSettings->getNumColors()) : MAX_SLOTS;
@@ -4644,7 +4645,9 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 		why = "a game is going on";
 		return false;
 	}
-	if (count < 2 || count > MAX_SLOTS || !slots || slots[0].state != SLOT_PLAYER)
+	// (2026-10-28) one slot is enough: the local player alone, or with computers all on his side (no opponent needed: a
+	// game of one side goes on, VictoryConditions); it took two players before
+	if (count < 1 || count > MAX_SLOTS || !slots || slots[0].state != SLOT_PLAYER)
 	{
 		why = "the local player plays the first slot";
 		return false;
@@ -4667,7 +4670,7 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 		if (slots[i].faction != PLAYERTEMPLATE_OBSERVER)
 			++playing;
 	}
-	if (playing < 2 || playing > md->m_numPlayers)
+	if (playing < 1 || playing > md->m_numPlayers)
 	{
 		why.format("%d players on a map for %d", playing, md->m_numPlayers);
 		return false;

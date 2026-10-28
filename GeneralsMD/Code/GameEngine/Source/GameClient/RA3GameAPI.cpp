@@ -1097,7 +1097,7 @@ int gMaps(lua_State *L)
 	for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
 	{
 		const MapMetaData &md = it->second;
-		if (!md.m_isMultiplayer || md.m_numPlayers < 2 || !md.m_doesExist)
+		if (!md.m_isMultiplayer || md.m_numPlayers < 1 || !md.m_doesExist)	// (2026-10-28: a map for one too)
 			continue;
 		if (TheGlobalData->m_ra3Only && md.m_isOfficial && _strnicmp(mapShortName(it->first).c_str(), "map_mp", 6) != 0)
 			continue;

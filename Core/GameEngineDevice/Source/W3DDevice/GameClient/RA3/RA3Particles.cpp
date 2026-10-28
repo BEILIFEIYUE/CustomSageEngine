@@ -1853,4 +1853,17 @@ void reset()
 	g.drawnLogged = 0;
 }
 
+namespace
+{
+/// (2026-10-28) the map's streams are about to go (RA3Render::whenMapAssetsGo): the templates (they keep their textures'
+/// and drawables' assets; the draw modules' states, which keep the templates, go too) are read again when next asked
+/// for. No system is left from the game before (reset)
+void forgetTemplates(const std::unordered_set<const Sage::Asset *> &)
+{
+	g.systems.clear();
+	g.templates.clear();
+}
+const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetTemplates), true);
+} // namespace
+
 } // namespace RA3Particles

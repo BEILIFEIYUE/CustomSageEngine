@@ -1,0 +1,9 @@
+# One player (2026-10-28): the local player alone on the map, no opponent ("players: 1"; map_mp_2_feasel1, windowed).
+# The game goes on: no victory at the start (VictoryConditions: a game of one side has nobody to beat). Pictures solo_*
+# in VK8_DUMP_DIR; the log's "[ra3scenario]" reports.
+faction: Allies
+players: 1
+every 300: report all
+150: shot solo_1
+600: shot solo_2
+610: quit

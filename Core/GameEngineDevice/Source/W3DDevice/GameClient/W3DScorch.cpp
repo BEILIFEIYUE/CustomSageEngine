@@ -155,11 +155,13 @@ static Real getMapHeight(WorldHeightMap& map, Int x, Int y)
 	texture coordinates times 30000). None when the game has no such texture. */
 void W3DScorch::drawSageScorches(WorldHeightMap& map, CameraClass* camera)
 {
+	// (found again once the map's streams have changed: 2026-10-28, the asset of the game before is gone)
 	static const Sage::Asset* texture = nullptr;
-	static bool looked = false;
-	if (!looked)
+	static UnsignedInt looked = ~0u;
+	const UnsignedInt generation = TheSageAssetManager ? TheSageAssetManager->mapStreamsGeneration() : 0;
+	if (looked != generation)
 	{
-		looked = true;
+		looked = generation;
 		texture = TheSageAssetManager ? TheSageAssetManager->find("Texture", "EXScorch01") : nullptr;
 	}
 	if (!texture || m_scorches.empty())

@@ -84,6 +84,9 @@ end
 function hud.onShow(screen)
   hud.screen = screen
   hud.parts = {}
+  -- (2026-10-28) the money shown afresh: the field of a new screen has the movie's own text ("1000000"), and the
+  -- money of the game before was kept here (the second game of a run showed 1000000 when it started with as much)
+  hud.money = nil
   for _, name in ipairs(HIDDEN) do
     local o = screen:find(name)
     if o then

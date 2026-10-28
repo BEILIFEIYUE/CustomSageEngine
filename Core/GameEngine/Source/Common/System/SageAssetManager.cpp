@@ -326,7 +326,25 @@ void SageAssetManager::unloadMapStreams()
 {
 	m_kindOfs.clear();
 	if (m_db.streamCount() > m_gameStreams)
+	{
+		if (!m_mapAssetsGoing.empty())
+		{
+			std::unordered_set<const Sage::Asset *> going;
+			for (size_t i = m_gameStreams; i < m_db.streams().size(); ++i)
+				for (size_t k = 0; k < m_db.streams()[i]->getAssetCount(); ++k)
+					going.insert(&m_db.streams()[i]->getAsset(k));
+			for (MapAssetsGoing f : m_mapAssetsGoing)
+				f(going);
+		}
 		m_db.unloadStreamsAfter(m_gameStreams);
+		++m_mapGeneration;
+	}
+}
+
+void SageAssetManager::onMapAssetsGoing(MapAssetsGoing f)
+{
+	if (f && std::find(m_mapAssetsGoing.begin(), m_mapAssetsGoing.end(), f) == m_mapAssetsGoing.end())
+		m_mapAssetsGoing.push_back(f);
 }
 
 Bool SageAssetManager::gameObjectKindOf(const char *engineObjectName, const char *kind) const

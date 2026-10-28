@@ -47,6 +47,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 class TextureClass;
@@ -396,5 +397,12 @@ void destroyTexture(unsigned long long texture);
 void clear(unsigned x, unsigned y, unsigned width, unsigned height, uint32_t argb);
 /// releases GPU resources and the model cache
 void shutdown();
+
+/// (2026-10-28) when the map's streams are about to go (the next game's map is loaded: SageAssetManager::onMapAssetsGoing)
+/// the renderer lets go of what it made from their assets: the textures of those assets are destroyed; all the models,
+/// animations and shader overrides (looked up by id, their parts keep pointers into the assets' data) are forgotten and
+/// made again when next asked for. Then f is told, with every asset going: a cache of the device layer that keeps
+/// models, animations or assets by pointer (the draw modules' states, the particle systems' templates) lets go too
+void whenMapAssetsGo(void (*f)(const std::unordered_set<const Sage::Asset *> &going));
 
 } // namespace RA3Render

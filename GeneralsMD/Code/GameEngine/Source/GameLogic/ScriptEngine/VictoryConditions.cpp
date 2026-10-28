@@ -98,6 +98,7 @@ private:
 	Player* findFirstUndefeatedPlayer(); ///< Find the first player that has not been defeated.
 	void markAllianceVictorious(Player* victoriousPlayer); ///< Mark the victorious player and his allies as victorious.
 	Bool multipleAlliancesExist(); ///< Are there multiple alliances still alive?
+	Bool multipleAlliancesAtAll(); ///< (OpenCNC) are there multiple alliances, alive or not?
 
 	Player*				m_players[MAX_PLAYER_COUNT];
 	Int						m_localSlotNum;
@@ -107,6 +108,8 @@ private:
 	Bool					m_localPlayerDefeated;												///< prevents condition from being signaled each frame
 	Bool					m_singleAllianceRemaining;										///< prevents condition from being signaled each frame
 	Bool					m_isObserver;
+	Bool					m_alliancesCounted;										///< (OpenCNC) m_oneAllianceAtStart is known
+	Bool					m_oneAllianceAtStart;									///< (OpenCNC) one side only (Red Alert 3 mode): nobody to beat
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -142,6 +145,8 @@ void VictoryConditions::reset()
 	m_localPlayerDefeated = false;
 	m_singleAllianceRemaining = false;
 	m_isObserver = false;
+	m_alliancesCounted = false;
+	m_oneAllianceAtStart = false;
 	m_endFrame = 0;
 
 	m_victoryConditions = VICTORY_NOBUILDINGS | VICTORY_NOUNITS;
@@ -176,6 +181,25 @@ Bool VictoryConditions::multipleAlliancesExist()
 	return false;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: whether the players are of more than one alliance, defeated or not (how the game began) */
+//-------------------------------------------------------------------------------------------------
+Bool VictoryConditions::multipleAlliancesAtAll()
+{
+	const Player* first = nullptr;
+	for (Int i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		const Player* player = m_players[i];
+		if (!player)
+			continue;
+		if (!first)
+			first = player;
+		else if (!areAllies(first, player))
+			return true;
+	}
+	return false;
+}
+
 static void ra3Announce( Player *player, Bool won );	// OpenCNC (Red Alert 3, R6.9 (1)): below
 
 //-------------------------------------------------------------------------------------------------
@@ -184,8 +208,20 @@ void VictoryConditions::update()
 	if (!TheRecorder->isMultiplayer() || (m_localSlotNum < 0 && !m_isObserver))
 		return;
 
+	// OpenCNC (2026-10-28, Red Alert 3 mode): a game begun with one alliance only -- the local player alone, or all the
+	// players on one team (Zero Hour's sandbox) -- has nobody to beat: no victory for being the last alliance left (it
+	// came at once, the game over before it began); the players can still be defeated. (Zero Hour's own rule unchanged:
+	// its sandbox goes on, its scripts do not end it.)
+	if (!m_alliancesCounted)
+	{
+		m_alliancesCounted = true;
+		m_oneAllianceAtStart = TheGlobalData->m_ra3Only && !multipleAlliancesAtAll();
+		if (m_oneAllianceAtStart)
+			DEBUG_LOG(("VictoryConditions: one alliance at the start: no victory by elimination"));
+	}
+
 	// Check for a single winning alliance
-	if (!m_singleAllianceRemaining)
+	if (!m_singleAllianceRemaining && !m_oneAllianceAtStart)
 	{
 		if (!multipleAlliancesExist())
 		{

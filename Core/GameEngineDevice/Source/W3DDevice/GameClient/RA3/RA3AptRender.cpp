@@ -174,6 +174,16 @@ unsigned layerScaleFor(unsigned width, unsigned height)
 class Canvas : public RA3AptCanvas
 {
 public:
+	/// (2026-10-28) the map's streams are about to go: the atlases of their assets (their textures are destroyed)
+	void forgetAtlases(const std::unordered_set<const Sage::Asset *> &going)
+	{
+		for (std::map<const Sage::Asset *, Atlas>::iterator it = m_atlases.begin(); it != m_atlases.end();)
+			if (going.count(it->first))
+				it = m_atlases.erase(it);
+			else
+				++it;
+	}
+
 	void begin(unsigned width, unsigned height)
 	{
 		m_width = width;
@@ -638,6 +648,12 @@ private:
 };
 
 Canvas g_canvas;
+
+void forgetAtlases(const std::unordered_set<const Sage::Asset *> &going)
+{
+	g_canvas.forgetAtlases(going);
+}
+const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetAtlases), true);
 
 /// (R7.7) the game's fonts (Misc.big: data\fonts\*.ttf, RefPack-compressed) for this process only, so that the
 /// interface's text fields get them by name: Red Alert Extended, Lucida Sans (and Demibold, Unicode), Courier New.

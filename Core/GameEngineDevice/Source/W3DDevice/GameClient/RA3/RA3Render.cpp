@@ -37,12 +37,14 @@
 #include "gfx_support.h"
 #include "WW3D2/texture.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <array>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -646,6 +648,7 @@ unsigned pick(const RA3FX::ShaderChoice &c, Registers &regs)
 // --- GPU objects -------------------------------------------------------------------------
 std::map<const Sage::Asset *, VK8_Texture> g_textures;
 std::map<std::string, VK8_Program> g_programs;
+std::map<std::string, const Sage::Asset *> g_fxTextures;	///< (R10.15) the textures of the WW3D.FX... bindings, found
 
 /// a texture from a DDS file in memory: DXT1/3/5, 32-bit, 16-bit (R5G6B5, X1R5G5B5, A1R5G5B5,
 /// A4R4G4B4: converted to 32-bit), half / full float RGBA; 2D or a cube map; 0 when it cannot be read
@@ -1623,16 +1626,15 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 	// Japanese build-up's FXJapanBuildMask): the game's Texture of that name, or of that name and 01
 	if (strncmp(bind, "WW3D.FX", 7) == 0)
 	{
-		static std::map<std::string, const Sage::Asset *> found;
-		auto it = found.find(bind);
-		if (it == found.end())
+		auto it = g_fxTextures.find(bind);
+		if (it == g_fxTextures.end())
 		{
 			const std::string name = bind + 5;
 			const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find("Texture", name.c_str()) : nullptr;
 			if (!a && TheSageAssetManager)
 				a = TheSageAssetManager->find("Texture", (name + "01").c_str());
 			say("%s: %s", bind, a ? a->name : "no such texture");
-			it = found.emplace(bind, a).first;
+			it = g_fxTextures.emplace(bind, a).first;
 		}
 		return it->second ? texture(it->second) : 0;
 	}
@@ -2552,10 +2554,13 @@ bool Model::hasFlashes() const
 	return false;
 }
 
+static void hookMapAssets();
+
 bool ready()
 {
 	if (g_failed)
 		return false;
+	hookMapAssets();
 	if (!g_api)
 	{
 		g_api = GfxGetProgramApi();
@@ -3078,6 +3083,104 @@ void shutdown()
 			delete kv.second->impl;
 	g_models.clear();
 	g_animations.clear();
+}
+
+namespace
+{
+typedef void (*MapAssetsListener)(const std::unordered_set<const Sage::Asset *> &going);
+
+std::vector<MapAssetsListener> &mapAssetsListeners()
+{
+	static std::vector<MapAssetsListener> v;
+	return v;
+}
+
+const SageAssetManager *g_hookedTo = nullptr;
+
+/// (2026-10-28) the map's streams are about to go: what was made from their assets, and everything kept by id (made from
+/// the newest asset of that id, mostly one of the map's), let go. A second game on the same map crashed in Sage::textureDDS
+/// (a shadow caster's texture asset of the first game's map stream, freed)
+void forgetMapAssets(const std::unordered_set<const Sage::Asset *> &going)
+{
+	unsigned textures = 0;
+	// (the light-space cubes first: one made of a texture that is not a cube is the asset's own texture, destroyed below)
+	for (auto it = g_lightSpaceCubes.begin(); it != g_lightSpaceCubes.end();)
+	{
+		if (!going.count(it->first.first))
+		{
+			++it;
+			continue;
+		}
+		const auto own = g_textures.find(it->first.first);
+		if (g_api && it->second && (own == g_textures.end() || own->second != it->second))
+			g_api->DestroyTexture(it->second);
+		it = g_lightSpaceCubes.erase(it);
+	}
+	for (auto it = g_textures.begin(); it != g_textures.end();)
+	{
+		if (!going.count(it->first))
+		{
+			++it;
+			continue;
+		}
+		if (g_api && it->second)
+			g_api->DestroyTexture(it->second);
+		++textures;
+		it = g_textures.erase(it);
+	}
+	for (auto it = g_textureSizes.begin(); it != g_textureSizes.end();)
+		it = going.count(it->first) ? g_textureSizes.erase(it) : std::next(it);
+	for (auto it = g_lookupTables.begin(); it != g_lookupTables.end();)
+	{
+		if (!going.count(it->first))
+		{
+			++it;
+			continue;
+		}
+		if (g_api && it->second.first)
+			g_api->DestroyTexture(it->second.first);
+		it = g_lookupTables.erase(it);
+	}
+	const size_t models = g_models.size(), animations = g_animations.size();
+	for (auto &kv : g_models)
+		if (kv.second && kv.second->impl)
+		{
+			if (g_api)
+				for (const Part &p : kv.second->impl->parts)
+				{
+					g_api->DestroyBuffer(p.vertexBuffer);
+					g_api->DestroyBuffer(p.indexBuffer);
+				}
+			delete kv.second->impl;
+			kv.second->impl = nullptr;
+		}
+	g_models.clear();
+	g_animations.clear();
+	g_overrides.clear();     // (its choices are by part)
+	g_fxTextures.clear();
+	g_environment.environmentMap = g_environment.cloudTexture = g_environment.macroTexture = nullptr;
+	say("the map's %u assets go: %u textures, %u models, %u animations let go", (unsigned)going.size(), textures,
+	    (unsigned)models, (unsigned)animations);
+	for (MapAssetsListener f : mapAssetsListeners())
+		f(going);
+}
+} // namespace
+
+static void hookMapAssets()
+{
+	if (TheSageAssetManager && TheSageAssetManager != g_hookedTo)
+	{
+		g_hookedTo = TheSageAssetManager;
+		TheSageAssetManager->onMapAssetsGoing(&forgetMapAssets);
+	}
+}
+
+void whenMapAssetsGo(void (*f)(const std::unordered_set<const Sage::Asset *> &going))
+{
+	std::vector<MapAssetsListener> &v = mapAssetsListeners();
+	if (f && std::find(v.begin(), v.end(), f) == v.end())
+		v.push_back(f);
+	hookMapAssets();
 }
 
 } // namespace RA3Render

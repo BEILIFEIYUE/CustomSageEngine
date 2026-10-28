@@ -637,9 +637,10 @@ struct RestPose
 	}
 };
 
+std::map<uint32_t, std::unique_ptr<RestPose>> s_poses;
+
 const RestPose *restPose(uint32_t containerId)
 {
-	static std::map<uint32_t, std::unique_ptr<RestPose>> s_poses;
 	auto it = s_poses.find(containerId);
 	if (it != s_poses.end())
 		return it->second.get();
@@ -1246,13 +1247,14 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 
 /// (R10.15) the model a template is drawn with: its first draw module's default model (a prop's PropDraw model; a
 /// unit's default model state); per template once
+std::map<const ThingTemplate *, const RA3Render::Model *> s_defaultModels;
+
 const RA3Render::Model *defaultModelOf(const ThingTemplate *t)
 {
-	static std::map<const ThingTemplate *, const RA3Render::Model *> known;
 	if (!t)
 		return nullptr;
-	const auto it = known.find(t);
-	if (it != known.end())
+	const auto it = s_defaultModels.find(t);
+	if (it != s_defaultModels.end())
 		return it->second;
 	const RA3Render::Model *found = nullptr;
 	const ModuleInfo &info = t->getDrawModuleInfo();
@@ -1272,9 +1274,23 @@ const RA3Render::Model *defaultModelOf(const ThingTemplate *t)
 		if (!found && md->m_model.isNotEmpty())
 			found = RA3Render::model(idOf(md->m_model));
 	}
-	known[t] = found;
+	s_defaultModels[t] = found;
 	return found;
 }
+
+/// (2026-10-28) the map's streams are about to go (RA3Render::whenMapAssetsGo): the states, rest poses and default models
+/// (their models, animations and particle templates are let go) are made again when next asked for. No draw is left
+/// from the game before (its objects went with it)
+void forgetStates(const std::unordered_set<const Sage::Asset *> &)
+{
+	if (s_first)
+		fprintf(stderr, "[ra3draw] the map's assets go while draws are left: their states are kept\n");
+	else
+		s_states.clear();
+	s_poses.clear();
+	s_defaultModels.clear();
+}
+const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetStates), true);
 
 /// (R10.15, the user's issue 25) a disguise draw (InvertStealthOpacity: the Mirage tank's): while its object is
 /// disguised and keeps its own drawable (its own player's and its allies' view: StealthUpdate::changeVisualDisguise),
@@ -1790,10 +1806,14 @@ static void updateEnvironment()
 	RA3Render::Environment env = RA3Render::environment();
 	const RA3Terrain::MapEnvironment &me = RA3Terrain::mapEnvironment();
 	static std::string s_textures = "?";
+	static UnsignedInt s_generation = 0;
+	const UnsignedInt generation = TheSageAssetManager ? TheSageAssetManager->mapStreamsGeneration() : 0;
 	const std::string textures = me.valid ? me.macroTexture + "|" + me.cloudTexture + "|" + me.environmentMap : std::string();
-	if (textures != s_textures)
+	// (found again once the map's streams have changed: the same map played again has new assets of these names)
+	if (textures != s_textures || generation != s_generation)
 	{
 		s_textures = textures;
+		s_generation = generation;
 		auto find = [](const std::string &name) -> const Sage::Asset *
 		{
 			return name.empty() || !TheSageAssetManager ? nullptr : TheSageAssetManager->find("Texture", name.c_str());
@@ -1914,10 +1934,13 @@ void RA3ModelDraw::applyPostEffects()
 	const RA3Terrain::MapPostEffects &fx = RA3Terrain::mapPostEffects();
 	static std::string s_lookupName = "?";
 	static const Sage::Asset *s_lookup = nullptr;
+	static UnsignedInt s_lookupGeneration = 0;
+	const UnsignedInt generation = TheSageAssetManager ? TheSageAssetManager->mapStreamsGeneration() : 0;
 	const std::string name = fx.valid && fx.lookupTable ? fx.lookupTexture : std::string();
-	if (name != s_lookupName)
+	if (name != s_lookupName || generation != s_lookupGeneration)
 	{
 		s_lookupName = name;
+		s_lookupGeneration = generation;
 		s_lookup = name.empty() || !TheSageAssetManager ? nullptr : TheSageAssetManager->find("Texture", name.c_str());
 		fprintf(stderr, "[ra3draw] post effects: lookup table %s %s at %.2f, bloom %.2f\n", name.empty() ? "-" : name.c_str(),
 		        s_lookup ? "found" : "-", fx.lookupBlend, fx.bloom ? fx.bloomIntensity : 0.0f);
@@ -2137,7 +2160,15 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	}
 	if (indices.empty())
 		return;
-	static const Sage::Asset *texture = TheSageAssetManager ? TheSageAssetManager->find("Texture", "DecalBuildableSegment") : nullptr;
+	// (found again once the map's streams have changed)
+	static const Sage::Asset *texture = nullptr;
+	static UnsignedInt textureGeneration = ~0u;
+	const UnsignedInt generation = TheSageAssetManager ? TheSageAssetManager->mapStreamsGeneration() : 0;
+	if (generation != textureGeneration)
+	{
+		textureGeneration = generation;
+		texture = TheSageAssetManager ? TheSageAssetManager->find("Texture", "DecalBuildableSegment") : nullptr;
+	}
 	static bool logged = false;
 	if (!logged)
 	{

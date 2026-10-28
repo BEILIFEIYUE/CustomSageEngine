@@ -939,11 +939,14 @@ bool RA3Lan::start(AsciiString &why)
 		why.format("%d players on a map for %d", users, md ? md->m_numPlayers : 0);
 		return false;
 	}
-	if (users < 2 || alone + static_cast<Int>(teams.size()) < 2)
+	// (2026-10-28) one player is enough, and one side (all on a team): no opponent needed (a game of one side goes on,
+	// VictoryConditions; Zero Hour's sandbox, m_netMinPlayers 1); it took two sides before
+	if (users < 1)
 	{
-		why = "two sides are needed";
+		why = "nobody plays";
 		return false;
 	}
+	(void)alone;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		const GameSlot *slot = game->getConstSlot(i);
