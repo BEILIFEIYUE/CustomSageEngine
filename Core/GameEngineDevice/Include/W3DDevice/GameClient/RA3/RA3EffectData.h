@@ -140,7 +140,8 @@ extern const unsigned effectCount;
 /// (V3 of the comparison with the original) Red Alert 3's effects packed later, in a file of their own (RA3EffectDataMore.cpp,
 /// pack_effects.py --table More), looked for first: the Proton Collider's (FXProtonCollider), the trails' (Trail), the
 /// sea's particles (GPUParticleOceanDisplacement, OpenCNCWaveParticles), the distortion (GPUParticleDistortion,
-/// PostFX_Distortion), the underwater look (UnderwaterDeferred, PostFX_LinearDepth), the Tesla bolts (LineRenderers)
+/// PostFX_Distortion), the underwater look (UnderwaterDeferred, PostFX_LinearDepth), the Tesla bolts (LineRenderers), the
+/// nanites (SwarmParticle)
 extern const Effect *const effectsMore[];
 extern const unsigned effectCountMore;
 

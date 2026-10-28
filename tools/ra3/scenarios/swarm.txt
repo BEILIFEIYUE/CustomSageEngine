@@ -1,0 +1,20 @@
+# The nanites (2026-10-28, IDA round 7, 7.8: drawSwarm). A Tsunami tank's nano armor (its ability; the model's
+# USER_6 state has the particle system JapanTankNano at its bone invisbone01, Type SWARM): its particles are pulled towards
+# the system's place each step (AttractStrength 0.05) and drawn with SwarmParticle.fx (bright blue specks stretched along
+# their way). The second tank's USER_6 is set on its drawable only (condition): the same look without the ability.
+# Pictures swarm_* in VK8_DUMP_DIR; GGC_RA3_PARTICLES=1 logs "swarm of N particles".
+# Map: -ra3skirmish map_mp_2_feasel1, windowed.
+faction: Japan Allies
+0: anchor at 1520 1980
+0: spawn ts me JapanAntiVehicleVehicleTech1 near start -420 -150 facing 0
+0: spawn t2 me JapanAntiVehicleVehicleTech1 near ts 80 0 facing 0
+1: camera ts
+5: ts health 50
+10: ts ability RA3_SpecialPower_ToggleEnergizedArmor
+10: t2 condition USER_6
+every 30: report ts t2
+20: expect ts condition USER_6
+40: shot swarm_1
+70: shot swarm_2
+100: shot swarm_3
+130: quit

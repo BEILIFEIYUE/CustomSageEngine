@@ -141,6 +141,13 @@ struct Template
 	float lightningStart[3] = {0, 0, 0}, lightningEnd[3] = {0, 0, 0};
 	RandomValue lightningSets[2][6];
 	int rawShader = SHADER_ADDITIVE;    // (the data's Shader, before shaderType folds the no-depth-test ones)
+	// (IDA round 7, 7.8) Draw Swarm (the SWARM systems: the Japanese nanites, the Tsunami tank's nano armor): each step a
+	// particle's velocity is pulled towards the system's place (AttractStrength), then moves it; drawn with SwarmParticle.fx
+	// (a quad of 1 stretched along its velocity by SpeedStretchAmount, faded by its speed from OpaqueSpeed to
+	// TransparentSpeed; EnvironmentTexture)
+	bool swarm = false;
+	float swarmOpaqueSpeed = 0, swarmTransparentSpeed = 100, swarmStretch = 1, swarmAttract = 0;
+	const Sage::Asset *swarmEnvironment = nullptr;
 	bool attachToBone = false;      // Physics ParticlesAttachToBone: the particles move with the emitter (its bone)
 	int bin = BIN_SCENE;
 	// (V3) WAVE_PARTICLE: each particle a wavefront on the sea (FXParticleEmissionVelocityWavefront: Velocity, Amplitude,
@@ -192,6 +199,7 @@ struct System
 	bool aimed = false;             // (IDA round 7, 7.9) made by an FXList's UseTarget nugget at a target
 	float target[3] = {0, 0, 0};
 	float bolt[2][6] = {};          // (a Lightning system's waves: amplitude, frequency, phase at its start and its end)
+	float swarmSteps = 0;           // (a Swarm system's particles: the part of a step not yet taken)
 	float rand01()
 	{
 		random = random * 1664525u + 1013904223u;
@@ -499,6 +507,15 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 				t->trailScroll[k] = f32(a, d + 16 + 4 * k);
 			}
 		}
+		if (u32(a, d) == Sage::hash("FXParticleDrawSwarm"))
+		{
+			t->swarm = true;
+			t->swarmOpaqueSpeed = f32(a, d + 4);
+			t->swarmTransparentSpeed = f32(a, d + 8);
+			t->swarmStretch = f32(a, d + 12);
+			t->swarmAttract = f32(a, d + 16);
+			t->swarmEnvironment = a.reference(d + 20);
+		}
 		if (u32(a, d) == Sage::hash("FXParticleDrawLightning"))
 		{
 			t->lightning = true;
@@ -618,6 +635,10 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	// (IDA round 7, 7.9) the Tesla bolts (drawLightning). GGC_RA3_LIGHTNING=0: not drawn (as before)
 	static const bool lightning = !getenv("GGC_RA3_LIGHTNING") || getenv("GGC_RA3_LIGHTNING")[0] != '0';
 	if (t->lightning && lightning)
+		t->drawn = true;
+	// (IDA round 7, 7.8) the nanites (drawSwarm). GGC_RA3_SWARM=0: not drawn (as before)
+	static const bool swarms = !getenv("GGC_RA3_SWARM") || getenv("GGC_RA3_SWARM")[0] != '0';
+	if (type == TYPE_SWARM && t->swarm && swarms)
 		t->drawn = true;
 	if (_stricmp(t->effect.c_str(), "GPUParticleOceanDisplacement") == 0)
 		t->bin = BIN_DISPLACEMENT;
@@ -974,6 +995,19 @@ bool update(System &s, float dtFrames, float clockFrame)
 			++s.bursts;
 			s.nextBurst += std::max(1.0f, s.sample(t.burstDelay));
 		}
+	}
+	// (IDA round 7, 7.8: SwarmPhysicsParticleModule) a Swarm system's particles go a step a frame: velocity += AttractStrength x
+	// (the system's place - position), then position += velocity (in the world; no damping, no gravity)
+	if (t.swarm)
+	{
+		s.swarmSteps += dtFrames;
+		for (; s.swarmSteps >= 1.0f; s.swarmSteps -= 1.0f)
+			for (Particle &p : s.particles)
+				for (int k = 0; k < 3; ++k)
+				{
+					p.velocity[k] += t.swarmAttract * (s.where.t[k] - p.position[k]);
+					p.position[k] += p.velocity[k];
+				}
 	}
 	// the dead go
 	size_t keep = 0;
@@ -1483,6 +1517,85 @@ void drawLightning(const System *const *systems, size_t count, const RA3Render::
 	};
 	fx.drawClient(ATTRIBUTES, 3, sizeof(LineVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
 	              (unsigned)indices.size(), 4);
+}
+
+struct SwarmVertex
+{
+	float position[3];
+	float uv[2];
+	float velocity[3];
+};
+
+/// (IDA round 7, 7.8: SwarmDrawModule, 0x6C2D50) the Swarm systems of one template (the nanites): each particle (at most
+/// 256 a system) a quad -- its place, its corner (0 0, 0 1, 1 0, 1 1), its velocity -- that SwarmParticle.fx makes 1 wide,
+/// stretched along the velocity by SpeedStretchAmount, faded by the speed from OpaqueSpeed (opaque) to TransparentSpeed
+/// (gone). All five of Red Alert 3's have TransparentSpeed 0, the same as OpaqueSpeed: the shader's fade divides by 0 (in
+/// Direct3D 9 every moving particle then fades out entirely); here they fade over the default 100 from OpaqueSpeed.
+/// GGC_RA3_SWARM_FADE=raw: the data's speeds as they are
+void drawSwarm(const System *const *systems, size_t count, const RA3Render::View &view, const RA3Render::Mat &viewMat)
+{
+	const Template &t = *systems[0]->t;
+	static std::vector<SwarmVertex> vertices;
+	static std::vector<uint32_t> indices;
+	vertices.clear();
+	indices.clear();
+	for (size_t i = 0; i < count; ++i)
+	{
+		const System &s = *systems[i];
+		const size_t n = std::min<size_t>(256, s.particles.size());
+		for (size_t k = 0; k < n; ++k)
+		{
+			const Particle &p = s.particles[k];
+			const uint32_t first = (uint32_t)vertices.size();
+			static const float CORNERS[4][2] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+			for (int c = 0; c < 4; ++c)
+			{
+				SwarmVertex v;
+				memcpy(v.position, p.position, sizeof(v.position));
+				v.uv[0] = CORNERS[c][0];
+				v.uv[1] = CORNERS[c][1];
+				memcpy(v.velocity, p.velocity, sizeof(v.velocity));
+				vertices.push_back(v);
+			}
+			const uint32_t quad[6] = {first, first + 1, first + 2, first + 2, first + 1, first + 3};
+			indices.insert(indices.end(), quad, quad + 6);
+		}
+	}
+	if (indices.empty())
+		return;
+	RA3Render::EffectDraw fx;
+	if (!fx.begin("SwarmParticle", "Default", view))
+		return;
+	static const bool raw = getenv("GGC_RA3_SWARM_FADE") && _stricmp(getenv("GGC_RA3_SWARM_FADE"), "raw") == 0;
+	const float opaque = t.swarmOpaqueSpeed;
+	const float transparent = raw || t.swarmTransparentSpeed > opaque ? t.swarmTransparentSpeed : opaque + 100.0f;
+	fx.set("OpaqueSpeed", opaque);
+	fx.set("TransparentSpeed", transparent);
+	fx.set("SpeedStretchAmount", t.swarmStretch);
+	fx.setMatrix("View", viewMat, 4);
+	fx.setMatrix("ViewInverse", inverse(viewMat), 3);
+	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
+	fx.texture("Particle.Draw.Texture", RA3Render::assetTexture(t.texture));
+	if (t.swarmEnvironment)
+		fx.texture("Particle.Draw.DetailTexture", RA3Render::assetTexture(t.swarmEnvironment));
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(SwarmVertex, position)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(SwarmVertex, uv)},
+		{"TEXCOORD1", VK8_ATTR_FLOAT3, offsetof(SwarmVertex, velocity)},
+	};
+	fx.drawClient(ATTRIBUTES, 3, sizeof(SwarmVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+	              (unsigned)indices.size(), 4);
+	static std::set<const Template *> logged;
+	if (getenv("GGC_RA3_PARTICLES") && logged.insert(&t).second)
+	{
+		const Particle &p = systems[0]->particles.empty() ? Particle() : systems[0]->particles[0];
+		fprintf(stderr, "[ra3particles] %s: swarm of %u particles, attract %.3f, speeds %.1f..%.1f, stretch %.1f; the first at %.0f %.0f %.0f "
+		        "(the system at %.0f %.0f %.0f), speed %.2f\n", t.name.c_str(), (unsigned)(vertices.size() / 4), t.swarmAttract,
+		        opaque, transparent, t.swarmStretch, p.position[0], p.position[1], p.position[2], systems[0]->where.t[0],
+		        systems[0]->where.t[1], systems[0]->where.t[2],
+		        sqrtf(p.velocity[0] * p.velocity[0] + p.velocity[1] * p.velocity[1] + p.velocity[2] * p.velocity[2]));
+		fflush(stderr);
+	}
 }
 
 void drawSystems(const System *const *systems, size_t count, const RA3Render::View &view, const RA3Render::Mat &viewMat,
@@ -2000,6 +2113,15 @@ void render(CameraClass *camera)
 				particles += n;
 			}
 			++draws;
+			i = end;
+			continue;
+		}
+		if (order[i]->t->swarm)
+		{
+			drawSwarm(&order[i], end - i, view, viewMat);
+			++draws;
+			for (size_t k = i; k < end; ++k)
+				particles += (unsigned)order[k]->particles.size();
 			i = end;
 			continue;
 		}

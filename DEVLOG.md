@@ -127,6 +127,26 @@
 
 ## 2026-10-28
 
+### 帝国的纳米蜂群（IDA 第七轮 7.8）
+- **以前**：5 个 `SWARM` 系统不画。数据里真正用到的只有 `JapanTankNano`：海啸坦克开纳米装甲时（模型状态 `USER_6`），挂在 `invisbone01` 上。另外 4 个（`JapanSuper…`）SDK 的数据里没有东西引用。
+- **原版的做法**：
+  - 运动（0x6BDBA0，E2）：每一步 `速度 += AttractStrength × (系统的位置 − 位置)`，再 `位置 += 速度`。没有阻尼、重力，也不乘时间。
+  - 画法（0x6C2D50、0x6BD8E0）：每个系统最多 256 个粒子。每个粒子一个四边形，四个顶点都是它的位置、角（0 0、0 1、1 0、1 1）和速度。
+  - 着色器 `SwarmParticle.fx`（SDK）：
+    - 粒子宽 1，不用 `Size`；
+    - 沿速度拉长 `速度 × SpeedStretchAmount`；
+    - 速度从 `OpaqueSpeed` 到 `TransparentSpeed` 渐隐；
+    - 颜色 = 贴图 × (0.45, 0.9, 5) × 2，叠加混合：很亮的蓝点。
+- **修改**：
+  - `RA3Particles`：读 `FXParticleDrawSwarm`；`SWARM` 系统的粒子按上面的规则每帧走一步（粒子时钟，1 倍）；新增 `drawSwarm`。`GGC_RA3_SWARM=0` 不画（同以前）。
+  - 新打包 `SwarmParticle.fx`（`RA3EffectDataMore.cpp`，现在 10 个 Effect）。
+- **和原版不同的一处**：
+  - 5 个系统都写了 `TransparentSpeed="0"`，`OpaqueSpeed` 是默认的 0，着色器里渐隐那一除是除以 0。按 Direct3D 9 的规则，动着的粒子会全透明，也就是看不见。
+  - 我们改按 `TransparentSpeed` 的默认值 100 算渐隐。`GGC_RA3_SWARM_FADE=raw` 按数据原样。
+  - 原版里到底看不看得见，要等帝国的录像。
+- **验证**：新场景 `swarm`，海啸坦克开纳米装甲。另一辆只在模型上设 `USER_6`，样子一样。两辆坦克周围都有一团绕着转的蓝色亮点，约 75 个粒子（`JapanTankNano: swarm of … particles, attract 0.050`）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 磁暴的闪电（IDA 第七轮 7.9）
 - **以前**：磁暴步兵、磁暴线圈、磁暴快艇开火没有闪电。这 5 个 `STREAK` 系统（`TeslaFireLightning01/02`、`_Vet`、`TeslaSingularity`）的画法是 `Lightning`，我们不画。
 - **原版的画法**（0x6C1BB0、0x6C1A90，见「红警3IDA第七轮结果」7.9）：
