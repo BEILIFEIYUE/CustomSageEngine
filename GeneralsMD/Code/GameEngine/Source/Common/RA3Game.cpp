@@ -396,7 +396,7 @@ void report(UnsignedInt frame)
 		Object *o = TheGameLogic->findObjectByID(id);
 		if (!o)
 		{
-			say("t=%.1fs unit %u is gone", (frame - g_startFrame) / 30.0f, (unsigned)id);
+			say("t=%.1fs unit %u is gone", (frame - g_startFrame) / (Real)LOGICFRAMES_PER_SECOND, (unsigned)id);
 			continue;
 		}
 		Real turret = 0, pitch = 0;
@@ -409,7 +409,7 @@ void report(UnsignedInt frame)
 		                          d->getModelConditionFlags().test(MODELCONDITION_BETWEEN_FIRING_SHOTS_A));
 		Object *t = g_target != INVALID_ID ? TheGameLogic->findObjectByID(g_target) : nullptr;
 		say("t=%.1fs %s at %.0f %.0f facing %.0f turret %.0f pitch %.0f%s%s health %.0f | target %s",
-		    (frame - g_startFrame) / 30.0f, o->getTemplate()->getName().str(), o->getPosition()->x, o->getPosition()->y,
+		    (frame - g_startFrame) / (Real)LOGICFRAMES_PER_SECOND, o->getTemplate()->getName().str(), o->getPosition()->x, o->getPosition()->y,
 		    o->getOrientation() * 180 / PI, turret * 180 / PI, pitch * 180 / PI, moving ? " MOVING" : "", firing ? " FIRING" : "",
 		    o->getBodyModule() ? o->getBodyModule()->getHealth() : -1.0f,
 		    t ? (t->isEffectivelyDead() ? "dead" : "alive") : (g_target != INVALID_ID ? "destroyed" : "none"));
@@ -541,6 +541,11 @@ void report(UnsignedInt frame)
 // (every unit it spawned: e.g. "everyone stance HOLD_FIRE", so that only the scenario's orders fire).
 // The GameObjects named by spawn are imported at start-up (engine templates are used as they are).
 // Results go to stderr as "[ra3scenario]" lines; the last one sums up the expectations.
+struct ScnCommand;
+UnsignedInt scenarioToLogic(UnsignedInt f);
+UnsignedInt logicToScenario(UnsignedInt t);
+void runLuaStepAt(UnsignedInt t);
+
 struct ScnCommand
 {
 	UnsignedInt frame = 0;
@@ -552,6 +557,7 @@ struct ScnCommand
 struct Scenario
 {
 	bool loaded = false;
+	UnsignedInt timebase = 30;  // (R11.5 (6)) the frames a second its frame numbers count: 30, unless "timebase: <n>"
 	bool started = false;
 	bool finished = false;
 	UnsignedInt start = 0;
@@ -588,6 +594,18 @@ struct Scenario
 	ScnCommand luaCommand;      // (that line: the steps' expectations are its)
 };
 Scenario g_scn;
+
+/// (R11.5 (6)) a frame number of the scenario's timebase as a logic frame (rounded down), and the first frame of the
+/// timebase a logic frame stands for (rounded up)
+UnsignedInt scenarioToLogic(UnsignedInt f)
+{
+	return (UnsignedInt)(((unsigned long long)f * (UnsignedInt)LOGICFRAMES_PER_SECOND) / g_scn.timebase);
+}
+UnsignedInt logicToScenario(UnsignedInt t)
+{
+	const unsigned long long fps = (UnsignedInt)LOGICFRAMES_PER_SECOND;
+	return (UnsignedInt)(((unsigned long long)t * g_scn.timebase + fps - 1) / fps);
+}
 
 /// (R5.12) the sounds asked for since the scenario began (expect <unit> sound): what the engine asks the audio for,
 /// before it decides whether it is heard (TheAudioRequestObserver). A sound asked for again on the next frame is the
@@ -954,6 +972,15 @@ bool loadScenario(const char *path)
 			g_scn.observe = !v.empty() && v[0] == "on";
 			continue;
 		}
+		// (R11.5 (6)) "timebase: 15": its frame numbers are frames of that many a second (default 30: the scenarios
+		// written while the logic ran at 30; they are turned into logic frames, Red Alert 3's 15 a second)
+		if (head.size() == 1 && head[0] == "timebase")
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			if (!v.empty() && atoi(v[0].c_str()) > 0)
+				g_scn.timebase = (UnsignedInt)atoi(v[0].c_str());
+			continue;
+		}
 		// (R7.5) "messages: on": the player's commands as GameMessages
 		if (head.size() == 1 && head[0] == "messages")
 		{
@@ -975,6 +1002,15 @@ bool loadScenario(const char *path)
 			g_scn.commands.push_back(c);
 	}
 	fclose(f);
+	// (R11.5 (6)) the frame numbers as logic frames, rounded up (those on the same logic frame run in the file's order)
+	if (g_scn.timebase != (UnsignedInt)LOGICFRAMES_PER_SECOND)
+		for (ScnCommand &c : g_scn.commands)
+		{
+			if (c.every)
+				c.every = std::max<UnsignedInt>(1, scenarioToLogic(c.every));
+			else
+				c.frame = (UnsignedInt)(((unsigned long long)c.frame * (UnsignedInt)LOGICFRAMES_PER_SECOND + g_scn.timebase - 1) / g_scn.timebase);
+		}
 	if (const char *m = getenv("RA3_SCN_MESSAGES"))
 		g_scn.messages = m[0] == '1';
 	scn("%s: %u commands%s", path, (unsigned)g_scn.commands.size(), g_scn.messages ? " (the player's as GameMessages)" : "");
@@ -1224,8 +1260,20 @@ void openScenarioModule(lua_State *L)
 	lua_setglobal(L, "scenario");
 }
 
-/// the step of the scenario's Lua for this frame, if it has one
+/// the step of the scenario's Lua for this frame, if it has one. (R11.5 (6)) Its steps count frames of the scenario's
+/// timebase: those this logic frame stands for (two at 30 when the logic runs at 15), each in turn
 void runLuaStep(UnsignedInt t)
+{
+	if (g_scn.timebase != (UnsignedInt)LOGICFRAMES_PER_SECOND)
+	{
+		for (UnsignedInt k = logicToScenario(t); scenarioToLogic(k) == t; ++k)
+			runLuaStepAt(k);
+		return;
+	}
+	runLuaStepAt(t);
+}
+
+void runLuaStepAt(UnsignedInt t)
 {
 	if (g_scn.luaSteps == LUA_NOREF)
 		return;
@@ -4564,7 +4612,7 @@ void RA3Game::startSkirmish()
 	// the frame rate limit (as the skirmish screen sets it); none with -noFPSLimit: without graphics the logic
 	// then runs as fast as it can (scenario measurements, R5)
 	if (!TheGlobalData->m_noFpsLimit)
-		msg->appendIntegerArgument(30);
+		msg->appendIntegerArgument(LOGICFRAMES_PER_SECOND);	// (R11.5 (6): Red Alert 3's 15)
 	say("starting a skirmish on %s", map.str());
 }
 
@@ -4675,7 +4723,7 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
 	msg->appendIntegerArgument(0);
 	if (!TheGlobalData->m_noFpsLimit)
-		msg->appendIntegerArgument(30);
+		msg->appendIntegerArgument(LOGICFRAMES_PER_SECOND);	// (R11.5 (6): Red Alert 3's 15)
 	say("starting a skirmish on %s from the front end: %d players, %u to start with", map.str(), playing, money);
 	return true;
 }

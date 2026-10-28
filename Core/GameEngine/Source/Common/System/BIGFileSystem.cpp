@@ -42,6 +42,7 @@
 #endif
 
 #include "Utility/endian_compat.h"
+#include "Common/SageAssetDatabase.h"	// (R11.5 (6))
 
 
 static const char *BIGFileIdentifier = "BIGF";
@@ -52,6 +53,41 @@ BIGFileSystem::BIGFileSystem() : ArchiveFileSystem() {
 
 BIGFileSystem::~BIGFileSystem() {
 }
+
+#if RTS_ZEROHOUR
+/// OpenCNC (R11.5 (6)): Red Alert 3 and Uprising run their logic at 15 frames a second, as the original does (IDA round 5,
+/// 4.5); set before any INI file is read (their durations and speeds become per-frame values as they are read). The
+/// game: the newest .skudef of the -ra3game / -cncgame folder, or -ra3mod's (the command line is parsed for the engine
+/// only after GameData.ini). Command & Conquer 3, Kane's Wrath, Tiberian Twilight keep 30 for now.
+/// GGC_RA3_LOGIC_FPS=<n>: another rate for Red Alert 3 and Uprising (30: as before R11.5 (6)).
+static void setSageLogicRate()
+{
+	std::string dir, mod;
+	for (int i = 1; i + 1 < __argc; ++i)
+	{
+		if (_stricmp(__argv[i], "-ra3game") == 0 || _stricmp(__argv[i], "-cncgame") == 0)
+			dir = __argv[i + 1];
+		else if (_stricmp(__argv[i], "-ra3mod") == 0)
+			mod = __argv[i + 1];
+	}
+	Sage::Game game = Sage::Game::RedAlert3;
+	if (!dir.empty())
+	{
+		const std::string skuDef = Sage::findGameSkuDef(dir, "", "");
+		if (!skuDef.empty())
+			game = Sage::gameOfSkuDef(skuDef);
+	}
+	else if (!mod.empty())
+		game = Sage::gameOfSkuDef(mod);
+	const bool ra3 = game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising;
+	Int fps = ra3 ? 15 : WWSyncPerSecond;
+	if (const char *e = getenv("GGC_RA3_LOGIC_FPS"))
+		if (ra3 && atoi(e) > 0)
+			fps = atoi(e);
+	SetLogicFramesPerSecond(fps);
+	fprintf(stderr, "[sage] the logic runs at %d frames a second\n", (int)fps);
+}
+#endif
 
 void BIGFileSystem::init() {
 	DEBUG_ASSERTCRASH(TheLocalFileSystem != nullptr, ("TheLocalFileSystem must be initialized before TheArchiveFileSystem."));
@@ -73,6 +109,7 @@ void BIGFileSystem::init() {
 	{
 		DEBUG_LOG(("BIGFileSystem::init - no Zero Hour data here: Red Alert 3 mode"));
 		TheWritableGlobalData->m_ra3Only = TRUE;
+		setSageLogicRate();
 		// (R7.6) Red Alert 3's interface is drawn over the whole view (Generals' control bar took the bottom fifth)
 		TheWritableGlobalData->m_viewportHeightScale = 1.0f;
 		return;

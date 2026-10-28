@@ -491,6 +491,10 @@ void GameEngine::init()
 		DEBUG_ASSERTCRASH(TheWritableGlobalData,("TheWritableGlobalData expected to be created"));
 		initSubsystem(TheWritableGlobalData, "TheWritableGlobalData", TheWritableGlobalData, &xferCRC, "Data\\INI\\Default\\GameData", "Data\\INI\\GameData");
 		TheWritableGlobalData->parseCustomDefinition();
+		// OpenCNC (R11.5 (6)): Red Alert 3's logic runs at 15 frames a second: its frame rate limit, the game's speed, is
+		// that (GameData.ini's 30; -fps, -noFPSLimit still decide when given)
+		if (TheGlobalData->m_ra3Only && LOGICFRAMES_PER_SECOND != BaseFps && TheGlobalData->m_framesPerSecondLimit == BaseFps)
+			TheWritableGlobalData->m_framesPerSecondLimit = LOGICFRAMES_PER_SECOND;
 
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////

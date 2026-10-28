@@ -2361,6 +2361,29 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	{
 		desiredAccel = 0.0f;
 	}
+	// OpenCNC (R11.5 (6)): Red Alert 3's logic frames are twice as long (15 a second), and an aircraft's lift and its
+	// gravity (30 times the world's) per frame four times as big: the formula above, an acceleration that would get there
+	// in a frame of continuous time, overshoots by a frame's worth each time and the aircraft swings round where it
+	// should be (by several units: a Vindicator taking off from its pad never got within 3 of its spot). As the physics
+	// moves it (the velocity changed by the acceleration, then the position by the velocity), the acceleration that gets
+	// there in the next frame is the distance less the velocity; at most what its lift can do (and, going down, gravity
+	// with its lift pushing down in ultra-accurate mode), and no faster than its SpeedLimitZ. And one resting on the
+	// ground that should stay there gets no lift (no gravity pulls it there: the lift would throw it up).
+	// GGC_RA3_LIFT_OLD=1: as before
+	static const Bool liftOld = getenv("GGC_RA3_LIFT_OLD") && getenv("GGC_RA3_LIFT_OLD")[0] == '1';
+	if (TheGlobalData->m_ra3Only && !liftOld)
+	{
+		const Bool ultra = getFlag(ULTRA_ACCURATE);
+		const Real deltaZ = preferredHeight - curZ;
+		if (deltaZ <= 0.0f && curZ <= surfaceAtPt + 0.01f && fabs(curVelZ) < 0.01f)
+			return 0.0f;
+		const Real mostUp = (ultra ? 3.0f * maxGrossLift : maxGrossLift) + gravity;
+		const Real mostDown = (ultra ? -maxGrossLift : 0.0f) + gravity;
+		desiredAccel = deltaZ - curVelZ;
+		if (m_template->m_speedLimitZ > 0.0f)
+			desiredAccel = clamp(-m_template->m_speedLimitZ - curVelZ, desiredAccel, m_template->m_speedLimitZ - curVelZ);
+		desiredAccel = clamp(mostDown, desiredAccel, max(mostDown, mostUp));
+	}
 	Real liftToUse = desiredAccel - gravity;
 	if (getFlag(ULTRA_ACCURATE))
 	{
@@ -2384,6 +2407,12 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 			liftToUse = 0.0f;
 	}
 
+	// (R11.5 (6), a test aid) GGC_RA3_LIFTLOG=<object id>: what it is told each frame (reads only)
+	static const Int liftLog = getenv("GGC_RA3_LIFTLOG") ? atoi(getenv("GGC_RA3_LIFTLOG")) : 0;
+	if (liftLog && (Int)obj->getID() == liftLog)
+		fprintf(stderr, "[ra3lift] frame %u z %.2f want %.2f vz %.3f maxLift %.3f g %.3f accel %.3f lift %.3f ultra %d\n",
+			TheGameLogic->getFrame(), curZ, preferredHeight, curVelZ, maxGrossLift, gravity, desiredAccel, liftToUse,
+			(int)getFlag(ULTRA_ACCURATE));
 	return liftToUse;
 }
 

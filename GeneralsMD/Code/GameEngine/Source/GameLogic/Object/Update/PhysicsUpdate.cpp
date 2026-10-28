@@ -1540,6 +1540,26 @@ static Bool perpsLogicallyEqual( Real perpOne, Real perpTwo )
  * Return true if we want to skip having physics push us apart // LORENZEN
  */
 //-------------------------------------------------------------------------------------------------
+/** Whether a crusher has passed a crush point: it is past it (dot < 0), and not too far from it. OpenCNC (R11.5 (6)):
+	Red Alert 3's logic runs at 15 frames a second and a crusher goes twice as far in a frame: it may step over the
+	small window round the point (an infantryman's: about 4.5 across) without ever being in it; it has passed the point
+	when it was not past it before this frame's move (its velocity) and its way went that near it. */
+//-------------------------------------------------------------------------------------------------
+static Bool crushPointPassed(Real dot, Real distanceSquared, Real distanceTooFarSquared, const Coord3D& dir,
+	const Coord3D& point, const Coord3D& crusherPos, const Coord3D& velocity)
+{
+	if ((dot < 0) && (distanceSquared < distanceTooFarSquared))
+		return TRUE;
+	if (!TheGlobalData->m_ra3Only || dot >= 0)
+		return FALSE;
+	const Real dotBefore = dir.x * (point.x - (crusherPos.x - velocity.x)) + dir.y * (point.y - (crusherPos.y - velocity.y));
+	if (dotBefore < 0)
+		return FALSE;
+	const Real perpSquared = distanceSquared - dot * dot;
+	return perpSquared < distanceTooFarSquared;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 {
 	//This is the most Supreme Truth... that unless I am moving right now, I may not crush anything!
@@ -1805,7 +1825,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
 
-			if( (dot < 0)  &&  (distanceSquared < distanceTooFarSquared) )
+			if( crushPointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
 			{
 				// Past target point, but not too far in distance or angle.
 				crushIt = TRUE;
@@ -1824,7 +1844,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
 
-			if( (dot < 0)  &&  (distanceSquared < distanceTooFarSquared) )
+			if( crushPointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
 			{
 				// Past target point, but not too far in distance or angle.
 				crushIt = TRUE;
@@ -1843,7 +1863,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
 
-			if( (dot < 0)  &&  (distanceSquared < distanceTooFarSquared) )
+			if( crushPointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
 			{
 				// Past target point, but not too far in distance or angle.
 				crushIt = TRUE;

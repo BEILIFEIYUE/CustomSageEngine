@@ -60,7 +60,7 @@ FrameMetrics::~FrameMetrics() {
 }
 
 void FrameMetrics::init() {
-	m_averageFps = 30;
+	m_averageFps = LOGICFRAMES_PER_SECOND;	// OpenCNC (R11.5 (6)): was 30
 	m_averageLatency = (Real)0.2;
 	m_minimumCushion = -1;
 

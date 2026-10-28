@@ -1,5 +1,5 @@
 #!/bin/bash
-# crccheck.sh <test1|6v6|ra3|all> [start|result]: plays the CRC baseline replays back without graphics (Windows, through
+# crccheck.sh <test1|6v6|zh|ra3|all> [start|result]   (zh: test1 and 6v6): plays the CRC baseline replays back without graphics (Windows, through
 # tools/runwin.sh) and checks every CRC of the replay against the game's: test1.rep (100 checkpoints) and
 # ocn_6v6_base.rep (180) in Zero Hour's folder, ocn_ra3_ai12.rep (541 at 30 logic frames a second) in Red Alert 3 mode.
 # "all" runs the three one after another (about four minutes): start it, then "crccheck.sh all result" until done.
@@ -9,7 +9,7 @@ R="$HOME/mnt/GeneralsGameCode"; B="$R/build"; D="$B/crccheck"
 WHAT="${1:-all}"; ACT="${2:-start}"
 report() {
   for n in test1 6v6 ra3; do
-    [ "$WHAT" = all ] || [ "$WHAT" = $n ] || continue
+    [ "$WHAT" = all ] || [ "$WHAT" = $n ] || { [ "$WHAT" = zh ] && [ $n != ra3 ]; } || continue
     f="$D/$n.txt"; [ -f "$f" ] || { echo "$n: no output"; continue; }
     lines=$(grep -a "^crc frame" "$f" | tr -d '\r'); c=$(echo "$lines" | grep -c .)
     if [ $n = ra3 ]; then
@@ -37,6 +37,7 @@ case "$WHAT" in
   test1) run_zh test1 test1.rep ;;
   6v6) run_zh 6v6 ocn_6v6_base.rep ;;
   ra3) run_ra3 ;;
+  zh) run_zh test1 test1.rep; run_zh 6v6 ocn_6v6_base.rep ;;
   all) run_zh test1 test1.rep; run_zh 6v6 ocn_6v6_base.rep; run_ra3 ;;
 esac
 EOS

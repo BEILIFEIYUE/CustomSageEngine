@@ -1459,8 +1459,8 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			if (newMinFps == minFps) {
 				newMinFps = minFps + 1;
 			}
-			if (newMinFps > 30) {
-				newMinFps = 30; // Cap FPS to 30.
+			if (newMinFps > LOGICFRAMES_PER_SECOND) {
+				newMinFps = LOGICFRAMES_PER_SECOND; // Cap FPS to 30. (OpenCNC (R11.5 (6)): the logic rate; Red Alert 3's 15)
 			}
 			msg2->setRunAhead(newRunAhead);
 			msg2->setFrameRate(newMinFps);

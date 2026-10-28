@@ -9,6 +9,12 @@
 R="$HOME/mnt/GeneralsGameCode"; B="$R/build"
 JOB="$1"; WAIT="${2:-170}"
 [ -f "$JOB" ] || { echo "runwin: no job $JOB"; exit 2; }
+# one job at a time: the watcher's bash reads its job file as it runs, so a new job must not replace a running one
+# (RUNWIN_WAIT_BUSY=<seconds>, default 0: how long to wait for a running job to end first)
+if [ ! -f "$B/claude-build.done" ]; then
+  for i in $(seq 1 "${RUNWIN_WAIT_BUSY:-0}"); do [ -f "$B/claude-build.done" ] && break; sleep 1; done
+  [ -f "$B/claude-build.done" ] || { echo "runwin: busy (a job is running; build/claude-build.done is missing)"; exit 4; }
+fi
 cp -f "$JOB" "$B/claude-job.sh"
 printf 'cd "$(dirname "$0")/.."\nbash build/claude-job.sh\necho "job exit $?"\n' > "$B/claude-cmd.sh"
 echo cmdscript > "$B/claude-mode.txt"

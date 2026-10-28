@@ -1621,9 +1621,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	{
 		const TokenObject d = t.object(field);
 		const float sec = d.valid() ? d.getFloat(longest ? "MaxSeconds" : "MinSeconds") : 0.0f;
-		return sec > 0.0f ? 2 * (int)ceilf(15.0f * sec) : 0;
+		return sec > 0.0f ? (int)ceilf(15.0f * sec) * (LOGICFRAMES_PER_SECOND / 15) : 0;   // (R11.5 (6): engine frames)
 	};
-	auto msOfFrames = [](int frames) -> float { return (float)((frames * 100) / 3); };
+	auto msOfFrames = [](int frames) -> float { return (float)((frames * 1000) / LOGICFRAMES_PER_SECOND); };
 	const int prefire = t.getInt("PreAttackType");      // PER_SHOT, PER_CLIP, PER_BURST, PER_TARGET, PER_POSITION
 	// the aiming: the middle of its range
 	const int aimFrames = (frames15("PreAttackDelay", false) + frames15("PreAttackDelay", true)) / 2;
@@ -2133,7 +2133,8 @@ static std::string ra3TruncatedMs(float seconds, int minFrames = 0)
 	if (!ra3TimesOn())
 		return num(roundf(seconds * 1000));
 	const int frames = std::max(minFrames, seconds > 0.0f ? (int)(RA3_LOGIC_FPS * seconds) : 0);
-	return std::to_string((2 * frames * 100) / 3);
+	// (R11.5 (6)) as many engine frames (Red Alert 3's 15 a second: the same; 30: twice as many) in milliseconds
+	return std::to_string((frames * (LOGICFRAMES_PER_SECOND / 15) * 1000) / LOGICFRAMES_PER_SECOND);
 }
 // values of the type Velocity are stored per 1/5 s (tools/sage/decode.py, checked against source XML)
 const float RA3_VELOCITY_SCALE = 5.0f;
@@ -4013,11 +4014,11 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    InitialDelay = " + num(roundf(fw.getFloat("FireDelay") * 1000)) + "\n";
 					// (in ms that come back as that many 1/30 s frames: the engine rounds ms up to frames). (R11.5 (4)) Its
 					// FireInterval as the original takes it: in its frames, truncated, at least one (0x73C780)
-					const int frames = std::max(1, (int)roundf(interval * 30));
+					const int frames = std::max(1, (int)roundf(interval * LOGICFRAMES_PER_SECOND));
 					if (m.getFloat("FireInterval") > 0 && ra3TimesOn())
 						behaviors += "    Interval = " + ra3TruncatedMs(m.getFloat("FireInterval"), 1) + "\n";
 					else
-						behaviors += "    Interval = " + std::to_string(frames * 1000 / 30) + "\n";
+						behaviors += "    Interval = " + std::to_string(frames * 1000 / LOGICFRAMES_PER_SECOND) + "\n";
 					if (fw.getBool("OneShot"))
 						behaviors += "    OneShot = Yes\n";
 					// (R5.13) only while it has some statuses (ObjectStatusValidation: the Tesla trooper's short circuit,
