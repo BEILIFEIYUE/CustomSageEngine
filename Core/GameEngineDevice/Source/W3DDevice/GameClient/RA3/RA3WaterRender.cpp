@@ -435,21 +435,21 @@ bool draw(CameraClass *camera)
 		RA3Render::endTarget();
 	}
 
-	// 1. below the water: darker and bluer with depth, caustics. (R10.6) The depth colours are the water area's own (its
-	// LUTDepthTint.tga, a picture of the terrain's: Art\Terrain\); the effect's FXDepthLut only when it names none
+	// 1. below the water: darker and bluer with depth, caustics (UnderwaterDeferred.scrapeh: the effect's FXDepthLut,
+	// set by the script itself; its alpha is the caustics' strength, none deeper than about 45). (V3 of the comparison
+	// with the original, 2026-10-28) R10.6 took the water area's own table (LUTDepthTint.tga, a 24-bit picture: no
+	// alpha, so caustics at full strength at every depth, and far bluer at depth) -- the deep sea came out bright blue
+	// under white streaks where the original's shows its sea bed in dark teal. GGC_RA3_WATERLUT=<a picture under
+	// Art\Terrain\>: another table, for comparing pictures
 	if (!g.depthColorsLooked)
 	{
 		g.depthColorsLooked = true;
-		std::string name;
-		for (PolygonTrigger *t = PolygonTrigger::getFirstPolygonTrigger(); t && name.empty(); t = t->getNext())
-			if (t->isWaterArea() && t->getRA3WaterLook().depthColors.isNotEmpty())
-				name = t->getRA3WaterLook().depthColors.str();
-		if (!name.empty())
-			g.depthColors = RA3Render::fileTexture(("Art\\Terrain\\" + name).c_str());
+		const char *other = getenv("GGC_RA3_WATERLUT");
+		if (other && *other)
+			g.depthColors = RA3Render::fileTexture((std::string("Art\\Terrain\\") + other).c_str());
 		if (!g.depthColors)
 			g.depthColors = textureNamed("FXDepthLut");
-		fprintf(stderr, "[ra3water] depth colours: %s%s\n", name.empty() ? "(none named)" : name.c_str(),
-		        g.depthColors ? "" : " (not found)");
+		fprintf(stderr, "[ra3water] depth colours: %s%s\n", other && *other ? other : "FXDepthLut", g.depthColors ? "" : " (not found)");
 		fflush(stderr);
 	}
 	RA3TerrainRender::drawUnderwater(view, g.depthColors, textureNamed("FXCaustics"));

@@ -3752,8 +3752,10 @@ void Drawable::drawConstructPercent( const IRegion2D *healthBarRegion )
 	// this data is in an attached object
 	Object *obj = getObject();
 
+	// OpenCNC (V3 of the comparison with the original): Red Alert 3 draws no "under construction NN%" text over a building
+	// (its data has no CONTROLBAR:UnderConstructionDesc either: "MISSING: ..." was drawn across each one)
 	if( obj == nullptr || !obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
-			obj->getStatusBits().test( OBJECT_STATUS_SOLD ) )
+			obj->getStatusBits().test( OBJECT_STATUS_SOLD ) || TheGlobalData->m_ra3Only )
 	{
 		// no object, or we are now complete get rid of the string if we have one
 		if( m_constructDisplayString )

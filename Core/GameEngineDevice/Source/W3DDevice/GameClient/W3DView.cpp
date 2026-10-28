@@ -130,8 +130,9 @@ static void normAngle(Real &angle)
 
 Real W3DView::getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const
 {
-	// OpenCNC (V2 of the comparison with the original): in Red Alert 3 mode the sea's surface where there is water (the
-	// original's camera stays 550 over the sea, its test2 replay: not lower over the sea's floor). GGC_RA3_CAMERA_OLD=1:
+	// OpenCNC (V2 of the comparison with the original): in Red Alert 3 mode 10 over the sea's surface where there is water
+	// (the original's test2 replay: its eye stays at 760 over the sea, as over the beach at 210 -- not lower over the sea's
+	// floor, nor 550 over the water at 200; V2 took the surface itself, the eye 10 too low there). GGC_RA3_CAMERA_OLD=1:
 	// the ground's
 	static const Bool cameraOld = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
 	if (TheGlobalData->m_ra3Only && !cameraOld)
@@ -139,8 +140,8 @@ Real W3DView::getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const
 		auto at = [](Real px, Real py)
 		{
 			Real ground = TheTerrainLogic->getGroundHeight(px, py), water = 0.0f;
-			if (TheTerrainLogic->isUnderwater(px, py, &water) && water > ground)
-				ground = water;
+			if (TheTerrainLogic->isUnderwater(px, py, &water) && water + 10.0f > ground)
+				ground = water + 10.0f;
 			return ground;
 		};
 		return (at(x, y) + at(x + terrainSampleSize, y - terrainSampleSize) + at(x - terrainSampleSize, y - terrainSampleSize) +
@@ -250,10 +251,12 @@ void W3DView::setHeight(Int height)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (V2 of the comparison with the original): Red Alert 3's view is as high (up and down) as the engine's 50
-	degrees across were at 4:3 (38.6 degrees), whatever the window's shape: at 16:9 it is wider (63.6 degrees across)
-	than the engine's (50 across, 29.5 up and down). Found from the original's test2 replay (its camera's place and turn)
-	against its video. GGC_RA3_CAMERA_OLD=1: the engine's. */
+/** OpenCNC (V2 of the comparison with the original): Red Alert 3's view is 40.5 degrees high (up and down) whatever the
+	window's shape: at 16:9 it is 66.5 degrees across, wider than the engine's (50 across, 29.5 up and down). Found from
+	the original's test2 replay (its camera's place and turn) against its video: V2 took 38.6 (the engine's 50 across at
+	4:3) from two buildings; V3 matched SIFT features of seven frames (the eye in the same place): ours was 5.2 % larger
+	(0.948-0.950), the same at the top and the bottom of the picture, so the view, not the distance. GGC_RA3_CAMERA_OLD=1:
+	the engine's. */
 //-------------------------------------------------------------------------------------------------
 void W3DView::applyRA3FieldOfView()
 {
@@ -261,7 +264,7 @@ void W3DView::applyRA3FieldOfView()
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || old || getHeight() <= 0 || getWidth() <= 0)
 		return;
 	const Real aspect = (Real)getWidth() / (Real)getHeight();
-	m_3DCamera->Set_View_Plane(2.0f * atanf(tanf(DEG_TO_RADF(25.0f)) * 0.75f * aspect), -1);
+	m_3DCamera->Set_View_Plane(2.0f * atanf(0.3687f * aspect), -1);   // (tan 20.24 degrees: half the height)
 }
 
 //-------------------------------------------------------------------------------------------------
