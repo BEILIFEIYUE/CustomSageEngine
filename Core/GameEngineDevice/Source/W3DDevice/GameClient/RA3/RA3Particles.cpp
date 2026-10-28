@@ -33,6 +33,7 @@
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+#include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
 
 #include "gfxprogram.h"
 
@@ -112,6 +113,7 @@ struct Template
 	float colorFunctions[6][4] = {};         // per segment: slope, offset (rgba against the relative age)
 	float timeKeys[4] = {0, 1, 1, 1};
 	float speedMultiplier = 1;
+	bool softParticles = true;      // (soft particles) FXParticleDrawGpu EnableSoftParticles (+57; the schema's default true)
 	RandomValue colorScale;
 	float misc[4] = {1, 1, 1, 1};
 	int geometry = GEOMETRY_SIMPLE_QUAD;
@@ -573,6 +575,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->videoTexture[3] = (float)(int)u32(a, d + 24);
 			t->detailTexture = a.reference(d + 28);
 			t->speedMultiplier = f32(a, d + 32);
+			t->softParticles = a.data[d + 57] != 0;
 			const int geometry = (int)u32(a, d + 36);
 			t->geometry = geometry >= GEOMETRY_SIMPLE_QUAD && geometry <= GEOMETRY_TWO_QUADS ? geometry : GEOMETRY_SIMPLE_QUAD;
 			for (int k = 0; k < 4; ++k)
@@ -1621,6 +1624,8 @@ void drawSwarm(const System *const *systems, size_t count, const RA3Render::View
 	}
 }
 
+unsigned long long softDepth = 0;   // (soft particles) the scene's view-space depth while render() draws into the scene
+
 void drawSystems(const System *const *systems, size_t count, const RA3Render::View &view, const RA3Render::Mat &viewMat,
                  const RA3Render::Mat &proj, const RA3Render::Mat &projInverse)
 {
@@ -1646,7 +1651,15 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	draw[41] = t.colorScale.high - t.colorScale.low;
 	fx.set("Particle.Draw", draw, 44);
 	fx.define("Draw.ShaderType", (float)t.shaderType);
-	fx.define("ShouldDrawParticleSoft", 0);
+	// (soft particles) InGame.scrape turns them on before renderParticles (setbool Particle ReallyRenderSoftParticles true):
+	// a particle fades where it meets what is behind it (GpuParticle.fx SoftParticlePixelShader: the scene's view-space
+	// depth, WW3D.DepthTexture, over one particle size), unless its draw module says EnableSoftParticles="false" (54
+	// systems); GGC_RA3_SOFT_PARTICLES=0: hard edges, as before
+	static const bool softOn = !getenv("GGC_RA3_SOFT_PARTICLES") || getenv("GGC_RA3_SOFT_PARTICLES")[0] != '0';
+	const unsigned long long depth = softOn && t.softParticles ? softDepth : 0;
+	fx.define("ShouldDrawParticleSoft", depth ? 1.0f : 0.0f);
+	if (depth)
+		fx.texture("WW3D.DepthTexture", depth);
 	// Particle.Physics: gravity, drift, velocity damping (minimum, spread)
 	const float physics[12] = {0, 0, t.gravity, 0, t.drift[0], t.drift[1], t.drift[2], 0,
 	                           t.damping.low, t.damping.high - t.damping.low, 0, 0};
@@ -2140,6 +2153,7 @@ void render(CameraClass *camera)
 		}
 	}
 	unsigned particles = 0, draws = 0;
+	softDepth = RA3WaterRender::sceneDepth(camera);
 	// (R10.19) the light sources: point lights for the models and the ground (the next frame's: they are drawn before the
 	// particles), not drawn; GGC_RA3_LIGHTSOURCE=sprite: drawn as their sprites instead (as before, to compare), =off:
 	// neither
@@ -2214,6 +2228,7 @@ void render(CameraClass *camera)
 			particles += (unsigned)order[k]->particles.size();
 		i = end;
 	}
+	softDepth = 0;
 	RA3Render::setPointLights(lights);
 	// (V3) the distortion (PostFX_Distortion.scrapeh): the scene so far copied; the Distorter particles (GPUParticleDistortion:
 	// the power plants' heat, the Proton Collider's shock) drawn into a texture of offsets (cleared to 0.5 0.5: none) -- here

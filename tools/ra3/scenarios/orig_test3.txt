@@ -9,6 +9,8 @@ timebase: 15
 messages: on
 faction: Allies
 players: 1
+# the replay's slot says colour 0 (blue in the original's video); ours numbers the colours otherwise: 6 is blue (324BC8)
+colors: 6
 original: C:\personal\GeneralsGameCode\tools\ra3\ref\test3_orders.txt
 0: money 40000
 every 750: report all

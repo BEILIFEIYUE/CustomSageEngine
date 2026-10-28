@@ -128,6 +128,13 @@
 
 ## 2026-10-28
 
+### 软粒子
+- 原版的 `InGame.scrape` 在画粒子前打开软粒子（`setbool Particle ReallyRenderSoftParticles true`）：`GpuParticle.fx` 的 `SoftParticlePixelShader` 用场景的视空间深度（`WW3D.DepthTexture`，`DepthMap.scrapeh`），粒子离后面的东西越近越透明，过渡的距离是一个粒子的大小。我们以前关着（`ShouldDrawParticleSoft = 0`），粒子和地面、建筑、单位相交处是硬边。
+- 现在打开：深度用水下着色时已经做好的那张（a2b4f4c0b，画水之前，和原版一样不含水面）；没有水的地图在画粒子时现做。粒子系统的 `EnableSoftParticles="false"`（54 个，数据的默认是 true）不软。`GGC_RA3_SOFT_PARTICLES=0` 恢复硬边。
+- 对照：test3 电厂落水（f215–240），水雾和下沉的建筑相交的地方变软，其余不变（`build/v4/img/soft_diff.jpg`）。
+- 顺带：`orig_test3` 场景加上玩家颜色（录像里是 0 号色，原版画面是蓝色；我们的编号里蓝色是 6），以前是紫色。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 重出 test2 时的崩溃：粒子系统打包时找系统
 - **现象**：用今天的代码重出 test2 的逐帧截图，第 3321 帧（水翼船刚造出来）进程以 0xC0000005 退出，没有转储。
 - **定位**：新加的 `GGC_CRASH_TRACE=1`（见"崩溃排查方法"）给出栈：`RA3Particles::render` → 读地址 0。

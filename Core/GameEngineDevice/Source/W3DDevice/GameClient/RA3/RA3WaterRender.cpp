@@ -28,6 +28,7 @@
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+#include "WW3D2/ww3d.h"
 
 #include "gfxprogram.h"
 
@@ -100,6 +101,7 @@ struct State
 	// (gap table, next step 2) the scene's depth: as the depth buffer holds it, as view-space depth (underwaterDeferred)
 	unsigned long long depthRaw = 0, depthLinear = 0;
 	unsigned depthWidth = 0, depthHeight = 0;
+	unsigned depthFrame = ~0u;           // (soft particles) the frame (WW3D's count) depthLinear was made in
 	bool deferredLogged = false;
 };
 State g;
@@ -601,7 +603,9 @@ bool updateWaves(const RA3Render::View &sceneView, const float box[4])
 /// whatever else lies below the water darken and turn teal with depth as the sea bed does -- before only the sea bed did
 /// (the terrain drawn again, RA3TerrainRender::drawUnderwater): every building on the water stood in a bright yellow patch,
 /// its floats. GGC_RA3_WATERDBG: 1 no tint, 2 no caustics. false when it cannot (the depth buffer cannot be read)
-bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsigned long long depthLut, unsigned long long caustics)
+/// the scene's depth buffer as view-space depth into g.depthLinear (DepthMap.scrapeh: PostFX_LinearDepth); false when it
+/// cannot (the depth buffer cannot be read)
+bool makeLinearDepth(CameraClass *camera, const RA3Render::View &view)
 {
 	unsigned width = 0, height = 0;
 	if (!RA3Render::sceneSize(view, width, height) || !width || !height)
@@ -627,12 +631,12 @@ bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsign
 	}
 	RA3Render::Mat viewMatrix, projection;
 	RA3TerrainRender::cameraMatrices(camera, viewMatrix, projection);
-	const RA3Render::Mat viewI = inverse(viewMatrix), projectionI = inverse(projection);
+	const RA3Render::Mat projectionI = inverse(projection);
 	// a quad over the whole view: clip position (y up), texture coordinates (v down)
 	static const RA3Render::Attribute QUAD[] = {{"POSITION0", VK8_ATTR_FLOAT3, 0}, {"TEXCOORD0", VK8_ATTR_FLOAT2, 3 * sizeof(float)}};
 	static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
 	static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};
-	// 1. the view-space depth (PostFX_LinearDepth: into a target of floats of the view's size, all of it)
+	// the view-space depth (PostFX_LinearDepth: into a target of floats of the view's size, all of it)
 	bool ok = false;
 	if (RA3Render::beginTarget(g.depthLinear, 0xFFFFFFFFu))
 	{
@@ -647,8 +651,23 @@ bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsign
 		}
 		RA3Render::endTarget();
 	}
-	if (!ok)
+	if (ok)
+		g.depthFrame = WW3D::Get_Frame_Count();
+	return ok;
+}
+
+bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsigned long long depthLut, unsigned long long caustics)
+{
+	// 1. the view-space depth
+	if (!makeLinearDepth(camera, view))
 		return false;
+	unsigned width = g.depthWidth, height = g.depthHeight;
+	RA3Render::Mat viewMatrix, projection;
+	RA3TerrainRender::cameraMatrices(camera, viewMatrix, projection);
+	const RA3Render::Mat viewI = inverse(viewMatrix), projectionI = inverse(projection);
+	static const RA3Render::Attribute QUAD[] = {{"POSITION0", VK8_ATTR_FLOAT3, 0}, {"TEXCOORD0", VK8_ATTR_FLOAT2, 3 * sizeof(float)}};
+	static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
+	static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};
 	// 2. the tint, then the caustics: those of the highest shader quality (Caustics_U, in three colours: the light split as
 	// it refracts); GGC_RA3_CAUSTICS=high: High's (Caustics, one colour)
 	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
@@ -877,6 +896,19 @@ bool draw(CameraClass *camera)
 void reset()
 {
 	destroy();
+}
+
+unsigned long long sceneDepth(CameraClass *camera)
+{
+	if (g.depthLinear && g.depthFrame == WW3D::Get_Frame_Count())
+		return g.depthLinear;
+	if (!camera || !RA3Render::ready())
+		return 0;
+	// (no water drawn this frame: made now, from the depth buffer as it is; Red Alert 3 draws the depth map before the
+	// water too, DepthMap.scrapeh, but with no water there is nothing between)
+	RA3Render::View view;
+	RA3TerrainRender::makeView(camera, view);
+	return makeLinearDepth(camera, view) ? g.depthLinear : 0;
 }
 
 } // namespace RA3WaterRender

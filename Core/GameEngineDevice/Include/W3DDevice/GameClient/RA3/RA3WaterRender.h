@@ -48,4 +48,7 @@ namespace RA3WaterRender
 bool draw(CameraClass *camera);
 /// forgets the areas and the textures (a new map, shutdown)
 void reset();
+/// (soft particles) this frame's scene depth as view-space depth (DepthMap.scrapeh: WW3D.DepthTexture), made before the
+/// water by draw() when there is water, else made now from the depth buffer; 0 when it cannot be had
+unsigned long long sceneDepth(CameraClass *camera);
 }
