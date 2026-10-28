@@ -551,3 +551,5 @@ generalszh.exe -useCwd -win -ra3game C:/personal/56134 -ra3skirmish maps\flooded
 - 场景里写 `original: <命令文件>`（`scenarios/orig_test2.txt`）：每个逻辑帧把这一帧的命令作为本地玩家的消息发出（`Common/RA3OriginalReplay.cpp`）；日志 `[ra3original]`：每条命令执行了没有、为什么没有，每 100 秒列出玩家有什么、多少钱。开窗口时镜头照原版摆；`GGC_RA3_ORIG_SHOTS=<n>` 每 n 个逻辑帧存一张 `o<帧>.jpg`（`VK8_DUMP_DIR`），`GGC_RA3_ORIG_CAMLOG=1` 每 10 秒写出两边的镜头，`GGC_RA3_ORIG_CAMERA=0` 不动镜头。
 - `v2compose.py --frames <截图目录> --video <原版玩的时候录的视频> --timeline <时间线> --out <目录>`（V2）：原版视频和我们的截图合成左右并排的视频（左原版、右我们），再按时间线第 6 节每个单位的时段切段。在设备的虚拟机里跑（ffmpeg），一次最多 `--budget` 秒，没做完就再跑一次。截图和视频有 EA 的画面，在 `build/` 下，不提交。
 - 一整局（11225 帧）开窗口逐帧截图约 11 分钟（1280×720）。
+- （V3）逐帧截图时加 `GGC_RA3_LOGIC_CLOCK=1`：粒子、模型动画、着色器时间按逻辑帧走（截一张图要 0.06–0.12 秒，按真实时间走的话特效和建筑展开的快慢都不对）。V3 的做法：`GGC_RA3_ORIG_SHOTS=1 GGC_RA3_LOGIC_CLOCK=1`、`-win -xres 1280 -yres 720 -noFPSLimit`，出图后 `v2compose.py`；画面比例用 SIFT 特征对照（OpenCV）查过，和原版视频误差 0.5 % 以内。
+- 物体状态的逐帧记录：`GGC_WATCH=<模板名>,<模板名>`（每次变化写一行 `[watch]`：位置、状态、模型状态），无窗口重放也能用，查"什么时候开火、什么时候停"比看图快。

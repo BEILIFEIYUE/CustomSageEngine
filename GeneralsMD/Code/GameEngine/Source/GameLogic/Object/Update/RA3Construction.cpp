@@ -806,6 +806,12 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	// (Red Alert 3 ends a sale as a death of its own, SUICIDED: the building's "suicide" CreateObjectDie lets out an
 	// infantryman -- the construction yard an engineer --, its BuildingDestruction does not happen)
 	obj->kill(DAMAGE_UNRESISTABLE, DEATH_SUICIDED);
+	// (V3 of the comparison with the original) and then it is gone: nothing of a sold building stays. It stayed dead in
+	// the world, drawn as its RUBBLE state -- on the water the packed crate, floating there for good (the original's
+	// test2: the naval yard's crate gone 32 frames after the order, ours never). GGC_RA3_SOLDRUBBLE=1: as before
+	static const Bool soldRubble = getenv("GGC_RA3_SOLDRUBBLE") && getenv("GGC_RA3_SOLDRUBBLE")[0] == '1';
+	if (!soldRubble)
+		TheGameLogic->destroyObject(obj);
 	return UPDATE_SLEEP_FOREVER;
 }
 
