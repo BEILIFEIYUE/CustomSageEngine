@@ -193,6 +193,7 @@ struct System
 	float nextBurst = 0;
 	unsigned bursts = 0;
 	bool stopped = false;
+	bool paused = false;            // (2026-10-28) not emitting for now (its drawable hidden or in the fog: pause)
 	uint32_t random = 1;
 	std::vector<Particle> particles;
 	std::vector<std::pair<float, RA3Render::Xform>> history;   // (V3) an attached trail's places, by particle clock frame
@@ -983,7 +984,10 @@ bool update(System &s, float dtFrames, float clockFrame)
 {
 	const Template &t = *s.t;
 	s.age += dtFrames;
-	if (!s.stopped && t.drawn)
+	// (2026-10-28) paused: what would be due meanwhile is not made up for when it goes on
+	if (s.paused && s.nextBurst < s.age)
+		s.nextBurst = s.age;
+	if (!s.stopped && !s.paused && t.drawn)
 	{
 		while (s.nextBurst <= s.age && !(t.oneShot && s.bursts > 0) &&
 		       (t.systemLifetime <= 0 || s.nextBurst < s.start + t.systemLifetime))
@@ -1826,6 +1830,12 @@ void stop(SystemId id)
 {
 	if (System *s = findSystem(id))
 		s->stopped = true;
+}
+
+void pause(SystemId id, bool paused)
+{
+	if (System *s = findSystem(id))
+		s->paused = paused;
 }
 
 bool alive(SystemId id)

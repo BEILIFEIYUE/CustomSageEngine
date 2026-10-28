@@ -1403,7 +1403,21 @@ Model *loadModel(const Sage::Asset &c)
 		    untextured.empty() ? "" : "; no texture:", untextured.c_str());
 		im.parts.push_back(part);
 	}
-	if (im.parts.empty())
+	// (2026-10-28) a model of bones only (the buildings' and vehicles' *_FX models: where their damage's smoke and fire
+	// go, ParticleSysBone): kept, nothing drawn; its bounds are its bones'. GGC_RA3_PSB_OLD=1: left out as before (what
+	// goes on its bones at the object's origin)
+	static const bool bonesOnlyOld = getenv("GGC_RA3_PSB_OLD") && getenv("GGC_RA3_PSB_OLD")[0] == '1';
+	if (im.parts.empty() && im.hierarchy.size() > 1 && !bonesOnlyOld)
+	{
+		for (const Xform &x : rest)
+			for (int j = 0; j < 3; ++j)
+			{
+				lo[j] = std::min(lo[j], x.t[j]);
+				hi[j] = std::max(hi[j], x.t[j]);
+			}
+		say("%s: bones only, %u pivots", c.name, (unsigned)im.hierarchy.size());
+	}
+	else if (im.parts.empty())
 	{
 		say("%s: nothing to draw", c.name);
 		delete m->impl;

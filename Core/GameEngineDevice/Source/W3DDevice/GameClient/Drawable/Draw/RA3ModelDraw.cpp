@@ -38,6 +38,7 @@
 #include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
 #include "Common/Thing.h"
+#include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -123,6 +124,12 @@ struct ParticleBone
 	std::string bone;
 	const RA3Particles::Template *system = nullptr;
 	bool follow = false;
+	// (2026-10-28) OnlyIfOnWater / OnlyIfOnLand: made only where the object is over water / land then (a death's splash,
+	// its dust)
+	bool onlyOnWater = false, onlyOnLand = false;
+	// (2026-10-28) PersistID: a system of the same id (and the same system) in the states before goes on (the jets'
+	// trails into their damaged states)
+	int persist = 0;
 };
 
 /// a weapon's bone (WeaponLaunchBone, WeaponFireFXBone): the RA3 weapon (WeaponSlotType, slot ID) and the bone
@@ -344,6 +351,9 @@ void readParticleBones(const Sage::TokenObject &st, std::vector<ParticleBone> &o
 		else
 			b.system = RA3Particles::findTemplate(pb.getU32("FXParticleSystemTemplate"));
 		b.follow = pb.getBool("FollowBone");
+		b.onlyOnWater = pb.getBool("OnlyIfOnWater");
+		b.onlyOnLand = pb.getBool("OnlyIfOnLand");
+		b.persist = pb.getInt("PersistID");
 		if (b.system)
 			out.push_back(b);
 	}
@@ -448,6 +458,20 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.container = c->instanceId;
 					m.model = RA3Render::model(c->instanceId);
 				}
+			// (2026-10-28) GGC_RA3_PARTICLEBONES=2: a model named that is not loaded, and what the name is
+			static const bool psbLog = getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '2';
+			if (psbLog && model.valid() && !m.model)
+			{
+				const Sage::Asset *c = model.getRef("Name");
+				const uint32_t h = c ? c->instanceId : model.getU32("Name");
+				std::string kinds;
+				static const char *const TYPES[] = {"W3DContainer", "W3DMesh", "W3DHierarchy", "W3DCollisionBox", "W3DAnimation"};
+				for (const char *t : TYPES)
+					if (TheSageAssetManager && TheSageAssetManager->find(Sage::hash(t), h))
+						kinds += std::string(" ") + t;
+				fprintf(stderr, "[ra3psb] model %s state %u: %s (%08X) not loaded; assets of that id:%s\n", ds->name.c_str(),
+				        (unsigned)ds->models.size(), c ? c->name : "-", h, kinds.empty() ? " none" : kinds.c_str());
+			}
 			const Sage::TokenObject tu = single(st, "Turret");
 			if (tu.valid())
 			{
@@ -745,9 +769,12 @@ struct Runtime
 	// the particle systems of the states now: the system and where it is emitted from
 	struct ActiveParticles
 	{
-		RA3Particles::SystemId id;
-		const ParticleBone *bone;
-		int pivot;
+		RA3Particles::SystemId id = 0;
+		const ParticleBone *bone = nullptr;
+		int pivot = -1;
+		RA3Render::Xform local;     // (2026-10-28) its place in the object: FollowBone, its bone's at the last pose; else
+		                            // its bone's when it was made
+		bool paused = false;        // (2026-10-28) not emitting: the drawable hidden or in the fog
 	};
 	std::vector<ActiveParticles> particles;
 	bool particlesDirty = true;
@@ -1319,15 +1346,6 @@ void stopParticles(Runtime &r)
 	r.particles.clear();
 }
 
-/// where a bone is now (the object's origin for "NONE" or a bone the model has not)
-const RA3Render::Xform &boneTransform(const Runtime &r, int pivot)
-{
-	static const RA3Render::Xform none;
-	if (r.pivots.empty())
-		return none;
-	return pivot >= 0 && pivot < (int)r.pivots.size() ? r.pivots[pivot] : r.pivots[0];
-}
-
 /// (R5.12) the sounds at the frames the animation has passed since the last time (all of them on a new animation from
 /// its start; going round a loop: to its end, then from its start), for the drawable's conditions now
 void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimationData *anim, float frame)
@@ -1361,34 +1379,228 @@ void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimat
 	}
 }
 
-/// the particle systems of the states now: started when a state begins, stopped when it ends;
-/// those that follow their bone move with it
-void updateParticles(Runtime &r)
+/// (2026-10-28) the inverse of a rotation and translation
+RA3Render::Xform inverseOf(const RA3Render::Xform &x)
 {
+	RA3Render::Xform inv;
+	inv.q[0] = -x.q[0];
+	inv.q[1] = -x.q[1];
+	inv.q[2] = -x.q[2];
+	inv.q[3] = x.q[3];
+	float t[3];
+	RA3Render::qrot(inv.q, x.t, t);
+	for (int c = 0; c < 3; ++c)
+		inv.t[c] = -t[c];
+	return inv;
+}
+
+/// (2026-10-28) a drawable's transform -> rotation + translation (its scale left out), as poseNow's
+RA3Render::Xform worldOf(const Matrix3D &t)
+{
+	float rows[3][3];
+	for (int i = 0; i < 3; ++i)
+	{
+		float len = 0;
+		for (int k = 0; k < 3; ++k)
+		{
+			rows[i][k] = t[k][i];
+			len += rows[i][k] * rows[i][k];
+		}
+		len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+		for (int k = 0; k < 3; ++k)
+			rows[i][k] *= len;
+	}
+	RA3Render::Xform world;
+	RA3Render::quatFromRows(rows, world.q);
+	world.t[0] = t[0][3];
+	world.t[1] = t[1][3];
+	world.t[2] = t[2][3];
+	return world;
+}
+
+/// (2026-10-28) a state's particle system's place in the object now: its bone's at this pose ("NONE" or a bone the model
+/// has not: the object's origin, as Zero Hour's bone index 0)
+RA3Render::Xform particleLocal(const Runtime &r, int pivot, const RA3Render::Xform &toObject)
+{
+	if (pivot < 0 || pivot >= (int)r.pivots.size())
+		return RA3Render::Xform();
+	return RA3Render::compose(toObject, r.pivots[pivot]);
+}
+
+/// (2026-10-28) the state particle systems go with the object (world: its place; local: theirs in it) -- a shrunk object's
+/// (Runtime::scale) nearer its origin, as its model is drawn -- and stop emitting while it is hidden or in the fog (Zero
+/// Hour's doStartOrStopParticleSys), going on when it shows again
+void moveParticles(Runtime &r, const RA3Render::Xform &world, bool hidden)
+{
+	for (Runtime::ActiveParticles &p : r.particles)
+	{
+		RA3Render::Xform w = RA3Render::compose(world, p.local);
+		if (r.scale != 1.0f)
+			for (int k = 0; k < 3; ++k)
+				w.t[k] = world.t[k] + (w.t[k] - world.t[k]) * r.scale;
+		RA3Particles::move(p.id, w);
+		if (p.paused != hidden)
+		{
+			RA3Particles::pause(p.id, hidden);
+			p.paused = hidden;
+		}
+	}
+}
+
+/// the particle systems of the states now (ParticleSysBone): made when a state begins, stopped when it ends. As Zero
+/// Hour's W3DModelDraw (recalcBonesForClientParticleSystems: attached to the drawable at its bone's place in the model)
+/// a system goes with the object, at its bone's place when it was made; FollowBone: at its bone as that moves too (the
+/// animations, the turret). (2026-10-28) OnlyIfOnWater / OnlyIfOnLand: made only where the object is over water / land
+/// then; PersistID: one of the same id and system in the states before goes on; none for a drawable of
+/// DRAWABLE_STATUS_NO_STATE_PARTICLES. world: the object's place at this pose. GGC_RA3_PARTICLEBONES=1: the bones a model
+/// has not (the system at the object's origin) and the systems left out for water or land, each once
+void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &world, bool hidden)
+{
+	static const bool log = getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '1';
+	const RA3Render::Xform toObject = inverseOf(world);
 	if (r.particlesDirty)
 	{
 		r.particlesDirty = false;
-		stopParticles(r);
+		std::vector<Runtime::ActiveParticles> before;
+		before.swap(r.particles);
 		const ModelState *ms = currentModelState(r);
 		const AnimState *as = currentAnimState(r);
-		for (int k = 0; k < 2; ++k)
+		const bool none = draw && draw->testDrawableStatus(DRAWABLE_STATUS_NO_STATE_PARTICLES);
+		int overWater = -1;     // not looked at yet
+		for (int k = 0; k < 2 && !none; ++k)
 		{
 			const std::vector<ParticleBone> *list = k == 0 ? (ms ? &ms->particles : nullptr) : (as ? &as->particles : nullptr);
 			if (!list)
 				continue;
 			for (const ParticleBone &b : *list)
 			{
-				const int pivot = r.model && !b.bone.empty() ? r.model->pivotIndex(b.bone) : -1;
-				const RA3Particles::SystemId id = RA3Particles::create(b.system, boneTransform(r, pivot));
-				if (id)
-					r.particles.push_back({id, &b, pivot});
+				if (b.onlyOnWater || b.onlyOnLand)
+				{
+					if (overWater < 0)
+						overWater = TheTerrainLogic && TheTerrainLogic->isUnderwater(world.t[0], world.t[1]) ? 1 : 0;
+					if (b.onlyOnWater != (overWater == 1))
+					{
+						if (log)
+						{
+							static std::set<std::string> told;
+							const std::string key = r.states->name + " " + RA3Particles::templateName(b.system);
+							if (told.insert(key).second)
+							{
+								fprintf(stderr, "[ra3psb] %s: %s only over %s: left out (over %s)\n", r.states->name.c_str(),
+								        RA3Particles::templateName(b.system), b.onlyOnWater ? "water" : "land", overWater ? "water" : "land");
+								fflush(stderr);
+							}
+						}
+						continue;
+					}
+				}
+				Runtime::ActiveParticles p;
+				p.bone = &b;
+				p.pivot = r.model && !b.bone.empty() ? r.model->pivotIndex(b.bone) : -1;
+				if (log && p.pivot < 0 && !b.bone.empty() && upperCase(b.bone) != "NONE")
+				{
+					static std::set<std::string> told;
+					const char *model = r.model && r.model->container ? r.model->container->name : "no model";
+					const std::string key = r.states->name + " " + b.bone + " " + model;
+					if (told.insert(key).second)
+					{
+						fprintf(stderr, "[ra3psb] %s: bone %s not in %s (%s at the origin)\n", r.states->name.c_str(), b.bone.c_str(),
+						        model, RA3Particles::templateName(b.system));
+						fflush(stderr);
+					}
+				}
+				p.local = particleLocal(r, p.pivot, toObject);
+				if (b.persist)
+					for (Runtime::ActiveParticles &q : before)
+						if (q.id && q.bone && q.bone->persist == b.persist && q.bone->system == b.system && RA3Particles::alive(q.id))
+						{
+							p.id = q.id;
+							p.paused = q.paused;
+							q.id = 0;
+							break;
+						}
+				if (!p.id)
+					p.id = RA3Particles::create(b.system, RA3Render::compose(world, p.local));
+				if (p.id)
+					r.particles.push_back(p);
 			}
 		}
-		return;
+		for (const Runtime::ActiveParticles &q : before)
+			if (q.id)
+				RA3Particles::stop(q.id);
 	}
-	for (const Runtime::ActiveParticles &p : r.particles)
-		if (p.bone->follow || p.pivot < 0)
-			RA3Particles::move(p.id, boneTransform(r, p.pivot));
+	else
+		for (Runtime::ActiveParticles &p : r.particles)
+			if (p.bone->follow)
+				p.local = particleLocal(r, p.pivot, toObject);
+	moveParticles(r, world, hidden);
+}
+
+/// (2026-10-28) GGC_RA3_PARTICLEBONES=2: once, the states of every template's draw modules: each particle bone (a model
+/// state's in its model, an animation state's in the draw's default model) its model has not -- its system is made at the
+/// object's origin -- and the totals
+void auditParticleBones()
+{
+	if (!TheThingFactory)
+		return;
+	std::set<std::pair<uint32_t, Int>> seen;
+	unsigned draws = 0, bones = 0, origin = 0, missing = 0, elsewhere = 0;
+	for (const ThingTemplate *t = TheThingFactory->firstTemplate(); t; t = t->friend_getNextTemplate())
+	{
+		const ModuleInfo &info = t->getDrawModuleInfo();
+		for (Int i = 0; i < info.getCount(); ++i)
+		{
+			const RA3ModelDrawModuleData *md = dynamic_cast<const RA3ModelDrawModuleData *>(info.getNthData(i));
+			if (!md || md->m_gameObject.isEmpty() || md->m_drawModule < 0 || !seen.insert({idOf(md->m_gameObject), md->m_drawModule}).second)
+				continue;
+			const DrawStates *ds = drawStates(idOf(md->m_gameObject), md->m_drawModule);
+			if (!ds)
+				continue;
+			++draws;
+			const RA3Render::Model *def = nullptr;
+			for (const ModelState &m : ds->models)
+				if (m.cond.count == 0 && m.model)
+				{
+					def = m.model;
+					break;
+				}
+			for (int k = 0; k < 2; ++k)
+			{
+				const size_t n = k == 0 ? ds->models.size() : ds->anims.size();
+				for (size_t s = 0; s < n; ++s)
+				{
+					const std::vector<ParticleBone> &list = k == 0 ? ds->models[s].particles : ds->anims[s].particles;
+					const RA3Render::Model *model = k == 0 ? ds->models[s].model : def;
+					for (const ParticleBone &b : list)
+					{
+						++bones;
+						if (b.bone.empty() || upperCase(b.bone) == "NONE")
+						{
+							++origin;
+							continue;
+						}
+						if (model && model->pivotIndex(b.bone) >= 0)
+							continue;
+						const char *other = nullptr;
+						for (const ModelState &m : ds->models)
+							if (m.model && m.model != model && m.model->pivotIndex(b.bone) >= 0)
+							{
+								other = m.model->container ? m.model->container->name : "?";
+								break;
+							}
+						++(other ? elsewhere : missing);
+						fprintf(stderr, "[ra3psb] audit %s %s state %u: bone %s not in %s%s%s (%s)\n", ds->name.c_str(),
+						        k == 0 ? "model" : "animation", (unsigned)s, b.bone.c_str(),
+						        model && model->container ? model->container->name : "no model", other ? "; in " : "", other ? other : "",
+						        RA3Particles::templateName(b.system));
+					}
+				}
+			}
+		}
+	}
+	fprintf(stderr, "[ra3psb] audit: %u draws, %u particle bones (%u at the origin by name), %u not in their model (%u of them in "
+	        "another model of the draw)\n", draws, bones, origin, missing + elsewhere, elsewhere);
+	fflush(stderr);
 }
 
 } // namespace
@@ -1550,6 +1762,13 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 	r.poseFrame = s_frame;
+	static bool audited = false;
+	if (!audited)
+	{
+		audited = true;
+		if (getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '2')
+			auditParticleBones();
+	}
 
 	const Object *obj = draw ? draw->getObject() : nullptr;
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
@@ -1674,11 +1893,13 @@ void RA3ModelDraw::poseNow()
 		world.t[2] += lift;
 	}
 
+	// (2026-10-28) its state particle systems stop emitting while it is hidden or in the fog (a snapshot of it there)
+	const bool particlesHidden = m_obscured || !draw || draw->isDrawableEffectivelyHidden();
 	if (!r.model)
 	{
 		// nothing drawn in this state; its particles come from the object's origin
 		r.pivots.assign(1, world);
-		updateParticles(r);
+		updateParticles(r, draw, world, particlesHidden);
 		return;
 	}
 	const Sage::W3DAnimationData *anim = as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr;
@@ -1718,7 +1939,7 @@ void RA3ModelDraw::poseNow()
 		pos.set(at.X, at.Y, at.Z);
 		runDynamics(r, *r.states, pos);
 	}
-	updateParticles(r);
+	updateParticles(r, draw, world, particlesHidden);
 	// (R7.8: a drawable of no object, what is being placed, in the local player's colour)
 	const Player *local = obj || !ThePlayerList ? nullptr : ThePlayerList->getLocalPlayer();
 	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF)
@@ -1787,6 +2008,18 @@ Bool RA3ModelDraw::mayShow(const Drawable *draw, const CameraClass &camera)
 //-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::endFrame()
 {
+	// (2026-10-28) the state particle systems of the drawables not posed this frame (out of the view, hidden, in the fog)
+	// go with their objects, where they were in them at the last pose, or stop emitting while those are hidden
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+	{
+		Runtime *r = static_cast<Runtime *>(d->m_runtime);
+		if (!r || r->particles.empty() || r->poseFrame == s_frame)
+			continue;
+		const Drawable *draw = d->getDrawable();
+		const Matrix3D *m = draw ? draw->getTransformMatrix() : nullptr;
+		const bool hidden = d->m_obscured || !m || draw->isDrawableEffectivelyHidden();
+		moveParticles(*r, m ? worldOf(*m) : RA3Render::Xform(), hidden);
+	}
 	++s_frame;
 	RA3Render::setSceneLinear(false);
 }

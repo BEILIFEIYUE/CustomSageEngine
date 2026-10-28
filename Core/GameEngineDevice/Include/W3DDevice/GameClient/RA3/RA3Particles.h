@@ -69,6 +69,9 @@ SystemId create(const Template *t, const RA3Render::Xform &where, float delayFra
 void move(SystemId id, const RA3Render::Xform &where);
 /// no more particles; the system goes when its particles have died
 void stop(SystemId id);
+/// (2026-10-28) a system stops emitting for now (its particles go on), or goes on (as Zero Hour's ParticleSystem::stop,
+/// start: a hidden drawable's, one in the fog)
+void pause(SystemId id, bool paused);
 /// whether it still emits or has particles
 bool alive(SystemId id);
 

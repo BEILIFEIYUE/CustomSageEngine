@@ -1,0 +1,40 @@
+# ParticleSysBone (2026-10-28): the state particle systems at their bones. The damage's smoke and fire of the buildings
+# and of some vehicles are on the bones of their *_FX models (bones only, no mesh), which were not loaded: all of it came
+# out of the object's origin, at the foot of the building. Now at the FX bones (the roofs, the chimneys), with the object
+# as it moves. GGC_RA3_PSB_OLD=1: the FX models left out as before. GGC_RA3_PARTICLEBONES=1: the bones a model has not,
+# the systems left out for water or land; =2 also checks every template's states at the start ([ra3psb] audit).
+# Map: -ra3skirmish map_mp_2_feasel1, windowed; pictures psb_* in VK8_DUMP_DIR: 1 all of them, 2 the power plant (its
+# steam and fire), 3 the refinery, 4 the construction yard, 5 6 the two tanks driving north (their smoke and fire with them).
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp me AlliedPowerPlant near start 260 -40 facing 0
+0: spawn rf me SovietRefinery near start 300 -300 facing 0
+0: spawn cy me JapanConstructionYard near start -80 -100 facing 0
+0: spawn h me SovietAntiVehicleVehicleTech1 near start -60 -330 facing 90
+0: spawn g me AlliedAntiVehicleVehicleTech1 near start 40 -330 facing 90
+1: pp health 20
+1: rf health 20
+1: cy health 20
+1: h health 20
+1: g health 20
+1: camera near start 120 -200
+2: report pp rf cy h g
+60: shot psb_1
+62: camera near pp 0 0
+62: camera zoom 0.5
+90: shot psb_2
+92: camera near rf 0 0
+120: shot psb_3
+122: camera near cy 0 0
+150: shot psb_4
+152: camera h
+152: h move near start -60 -700
+152: g move near start 40 -700
+170: camera h
+185: camera h
+199: camera h
+200: shot psb_5
+215: camera h
+229: camera h
+230: shot psb_6
+240: quit

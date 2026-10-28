@@ -2387,6 +2387,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			    TheInGameUI && TheInGameUI->isScrolling() ? ", scrolling" : ", scroll", s.x, s.y);
 			return;
 		}
+		// (2026-10-28) camera zoom <z>: closer (z < 1) or further (pictures for tests, as RA3_HOLD_CAMERA's)
+		if (w[0] == "camera" && TheTacticalView && w[1] == "zoom" && w.size() >= 3)
+		{
+			const Real z = (Real)atof(w[2].c_str());
+			if (z > 0)
+				TheTacticalView->setZoom(z);
+			return;
+		}
 		if (w[0] == "camera" && TheTacticalView && (w[1] == "at" || w[1] == "near") && parseWhere(w, k, at))
 		{
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
