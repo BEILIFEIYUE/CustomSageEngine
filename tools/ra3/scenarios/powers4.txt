@@ -55,13 +55,15 @@ faction: Soviet Allies
 150: expect c1 distance at 2420 2680 > 200
 200: expect c1 gone
 # the Desolator Airstrike: in after 7 s; the Peacekeepers dead, the tank hardly scratched
-229: expect db status MASKED
-232: expect db nostatus MASKED
+# (R11.5 (6): it is masked until logic frame 114 at 15 frames a second -- 230 here: a logic frame either side)
+227: expect db status MASKED
+233: expect db nostatus MASKED
 300: expect a1 alive
 340: expect a1 dead
 340: expect a2 dead
 340: expect a3 alive
 340: expect a3 health > 400
 # off the map, they are gone
-590: expect objects AlliedSupersonicBomber+Soviet_BombingRun = 0
-600: quit
+# (R11.5 (6): the last one off by 600 at 15 frames a second)
+610: expect objects AlliedSupersonicBomber+Soviet_BombingRun = 0
+620: quit

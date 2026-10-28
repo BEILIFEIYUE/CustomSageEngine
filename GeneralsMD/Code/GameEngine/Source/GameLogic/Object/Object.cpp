@@ -1971,6 +1971,15 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 //-------------------------------------------------------------------------------------------------
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
+	// (a test aid) GGC_RA3_DAMAGELOG=<template name>: each damage to one of them, from what (reads only)
+	static const char *damageLog = getenv("GGC_RA3_DAMAGELOG");
+	if (damageLog && getTemplate()->getName().compareNoCase(damageLog) == 0)
+	{
+		const Object *src = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		fprintf(stderr, "[ra3damage] frame %u %u %s takes %.1f type %d death %d from %u %s\n", TheGameLogic->getFrame(),
+			(unsigned)getID(), getTemplate()->getName().str(), damageInfo->in.m_amount, (int)damageInfo->in.m_damageType,
+			(int)damageInfo->in.m_deathType, (unsigned)damageInfo->in.m_sourceID, src ? src->getTemplate()->getName().str() : "-");
+	}
 	// (OpenCNC) a Red Alert 3 object's attribute modifiers: INVULNERABLE takes nothing, ARMOR times what it takes
 	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
 	{

@@ -69,7 +69,8 @@ faction: Allies Soviet
 450: expect v1 height > 40
 450: expect v2 status LIFTED_INTO_AIR
 450: expect v2 height > 30
-450: expect v3 status LIFTED_INTO_AIR
+# (R11.5 (6): the third one up at 480 at 15 frames a second, crushed soon after)
+480: expect v3 status LIFTED_INTO_AIR
 450: expect v1 alive
 # crushed when its time is up
 560: expect objects VacuumBombEffect = 0

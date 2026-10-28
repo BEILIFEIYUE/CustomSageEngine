@@ -54,7 +54,8 @@ faction: Japan Allies
 300: expect b2 health < 150
 300: expect b1 health < 480
 420: expect b2 dead
-420: expect b1 gone
+# (R11.5 (6): gone by 440 at 15 frames a second)
+450: expect b1 gone
 # the Surveillance Sweep: from the far edge, over the target, off the map; reveals behind it
 21: find sr AlliedSatelliteSweepShroudRevealer near start 5000 0
 21: expect sr distance near start 0 0 > 3000

@@ -899,7 +899,10 @@ UpdateSleepTime PhysicsBehavior::update()
 	// the start and end of this func... we have to compare since last frame,
 	// since (if we're held by a parachute, for instance) we might have been
 	// moved by other bits of code!
-	if (getFlag(WAS_AIRBORNE_LAST_FRAME) && !airborneAtEnd && !getFlag(IMMUNE_TO_FALLING_DAMAGE))
+	// OpenCNC (Red Alert 3, R11.5 (6)): what flies takes no falling damage (the war factory's repair drones settling on
+	// it took it: 164 of their 200 at 30 frames a second, 336 at 15 -- the speed in it is a frame's -- and died)
+	const Bool ra3Flyer = TheGlobalData->m_ra3Only && obj->isKindOf(KINDOF_AIRCRAFT);
+	if (getFlag(WAS_AIRBORNE_LAST_FRAME) && !airborneAtEnd && !getFlag(IMMUNE_TO_FALLING_DAMAGE) && !ra3Flyer)
 	{
 		doBounceSound(prevPos);
 
