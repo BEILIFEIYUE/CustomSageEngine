@@ -80,6 +80,7 @@ every 30: report sh h1 tb c1 ap gt e1 rd od
 # a Vindicator (15 s) on its pad
 2: af produce AlliedAntiGroundAircraft
 480: find vi AlliedAntiGroundAircraft near af 0 0
-480: expect vi height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+480: expect vi height < 8
 480: expect vi status PARKED_AT_AIRFIELD
 600: quit

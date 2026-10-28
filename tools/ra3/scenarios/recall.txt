@@ -22,12 +22,14 @@
 # its return button: back on its pad, faster for a while
 801: ap#1 ability RA3_SpecialPowerReturnToProducer
 803: expect ap#1 modified AttributeModifier_ReturnToBase
-1100: expect ap#1 height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+1100: expect ap#1 height < 8
 1100: expect ap#1 distance near af 0 0 < 80
 1100: expect ap#2 height > 50
 # the airfield's recall: the other one too
 1101: af ability RA3_SpecialPower_RecallAllAircraft
 # (R11.5 (6): down on the pad at its PreferredHeightDamping a logic frame: slower at the original's 15 a second)
-1500: expect ap#2 height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+1500: expect ap#2 height < 8
 1500: expect ap#2 distance near af 0 0 < 80
 1501: quit

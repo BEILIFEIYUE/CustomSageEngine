@@ -27,20 +27,23 @@
 # the Vindicator (15 s) on its pad
 2: a2 produce AlliedAntiGroundAircraft
 470: find vi AlliedAntiGroundAircraft near a2 0 0
-470: expect vi height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+470: expect vi height < 8
 470: expect vi distance near a2 0 0 < 80
 # told to attack: up from its pad, two missiles, back to its pad, down, reloaded
 700: measure vi
 701: vi attack wf
 760: expect vi height > 100
 1150: expect vi shots >= 2
-1400: expect vi height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+1400: expect vi height < 8
 1400: expect vi distance near a2 0 0 < 80
 1400: expect vi health = 350
 # again: empty, it first reloads on its pad (10 s), then goes
 1450: measure vi
 1451: vi attack wf
-1500: expect vi height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+1500: expect vi height < 8
 # (R11.5 (6): down on its pad at its locomotor's PreferredHeightDamping, a part of the height left each logic frame
 # (the data's, per frame of the original's 15 a second): 4 s at 15, 2 s at 30; reloaded 10 s after, up again by 1740)
 1740: expect vi height > 100
@@ -48,7 +51,8 @@
 # the four Apollos on their pads
 1300: expect objects AlliedFighterAircraft = 4
 1300: find ap AlliedFighterAircraft near af 0 0
-1300: expect ap height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+1300: expect ap height < 8
 # its airfield gone while it flies back (and the Soviet one, with free pads): it circles (the other one is full), its
 # empty weapons hurt it; a new airfield: it lands there
 2050: a2 kill
@@ -57,6 +61,7 @@
 2400: expect vi height > 100
 2400: expect vi health < 340
 2401: spawn a3 me AlliedAirfield near start -300 650 facing 270
-2800: expect vi height < 3
+# (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
+2800: expect vi height < 8
 2800: expect vi distance near a3 0 0 < 80
 2801: quit

@@ -1396,7 +1396,12 @@ public:
 			fprintf(stderr, "[park] %u %s %u: orient %.1f, wanted %.1f\n", TheGameLogic->getFrame(),
 			        jet->getTemplate()->getName().str(), (unsigned)jet->getID(), jet->getOrientation() * 180 / PI,
 			        ppinfo.parkingOrientation * 180 / PI);
-		if (fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH)
+		// OpenCNC (V3 of the comparison with the original): in Red Alert 3 an aircraft that stopped short of its pad goes
+		// the rest of the way at its top speed instead of jumping there (the Vindicator jumped 150-400 world units in one
+		// frame back over its airfield: the original's test2). GGC_RA3_PARKJUMP=1: as before
+		static const Bool parkJump = getenv("GGC_RA3_PARKJUMP") && getenv("GGC_RA3_PARKJUMP")[0] == '1';
+		const Bool slide = TheGlobalData->m_ra3Only && !parkJump;
+		if (fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH && !slide)
 			return STATE_SUCCESS;
 
 		// magically position it correctly.
@@ -1408,7 +1413,23 @@ public:
 		}
 
 		hoverloc.z = jet->getPosition()->z;
+		Bool there = TRUE;
+		if (slide)
+		{
+			const Coord3D *pos = jet->getPosition();
+			const Real dx = hoverloc.x - pos->x, dy = hoverloc.y - pos->y, d = sqrtf(dx * dx + dy * dy);
+			const Locomotor *loco = jetAI->getCurLocomotor();
+			const Real step = loco ? loco->getMaxSpeedForCondition(BODY_PRISTINE) : 0.0f;   // (a frame's way)
+			if (step > 0.0f && d > step)
+			{
+				hoverloc.x = pos->x + dx * step / d;
+				hoverloc.y = pos->y + dy * step / d;
+				there = FALSE;
+			}
+		}
 		jet->setPosition(&hoverloc);
+		if (slide && there && fabs(stdAngleDiff(jet->getOrientation(), ppinfo.parkingOrientation)) <= THRESH)
+			return STATE_SUCCESS;
 
 		jetAI->setLocomotorGoalOrientation(ppinfo.parkingOrientation);
 

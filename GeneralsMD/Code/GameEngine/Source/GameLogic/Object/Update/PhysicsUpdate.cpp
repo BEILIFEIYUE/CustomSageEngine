@@ -813,6 +813,26 @@ UpdateSleepTime PhysicsBehavior::update()
 			else if (!loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
 			         TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && seaZ > groundZ)
 				groundZ = seaZ;
+			// (V3 of the comparison with the original) an aircraft down at its airfield stands on its pad: the pad's bone
+			// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
+			// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
+			// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
+			static const Bool padOld = getenv("GGC_RA3_PAD_OLD") && getenv("GGC_RA3_PAD_OLD")[0] == '1';
+			if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
+				if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))
+					for (BehaviorModule **m = producer->getBehaviorModules(); *m; ++m)
+						if (ParkingPlaceBehaviorInterface *pp = (*m)->getParkingPlaceBehaviorInterface())
+						{
+							if (pp->hasReservedSpace(obj->getID()))
+							{
+								ParkingPlaceBehaviorInterface::PPInfo info;
+								pp->calcPPInfo(obj->getID(), &info);
+								const Real dx = info.parkingSpace.x - mtx.Get_X_Translation(), dy = info.parkingSpace.y - mtx.Get_Y_Translation();
+								if (dx * dx + dy * dy < 30.0f * 30.0f && info.parkingSpace.z > groundZ)
+									groundZ = info.parkingSpace.z;
+							}
+							break;
+						}
 		}
 		gotBounceForce = handleBounce(oldPosZ, mtx.Get_Z_Translation(), groundZ, &bounceForce);
 

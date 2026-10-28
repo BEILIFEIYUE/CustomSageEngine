@@ -752,6 +752,7 @@ struct Runtime
 	bool particlesDirty = true;
 	uint32_t random = 1;
 	UnsignedInt lastRenderTime = 0;
+	UnsignedInt lastAnimFrame = 0;  // (GGC_RA3_LOGIC_CLOCK=1) the logic frame the animation was last advanced at
 	// the pose of the frame being drawn, from its opaque pass, reused by its blended pass
 	UnsignedInt poseFrame = 0;
 	std::vector<RA3Render::Xform> pivots;
@@ -1570,11 +1571,25 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 
-	// animation clock
-	const UnsignedInt nowMs = GetTickCount();
-	const Real dt = r.lastRenderTime ? (nowMs - r.lastRenderTime) / 1000.0f : 0.0f;
-	r.lastRenderTime = nowMs;
-	r.animTime += (dt < 0.25f ? dt : 0.25f) * r.speed;
+	// animation clock. (V3 of the comparison with the original) GGC_RA3_LOGIC_CLOCK=1: the logic's frames, as the
+	// particles' and the wrecks' -- pictures taken a logic frame apart (V2), however long each takes: with the real
+	// time a building's unpacking ran up to 1.8 times as fast as the replay's frames when the pictures took 0.12 s each
+	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	Real dt;
+	if (logicClock && TheGameLogic)
+	{
+		const UnsignedInt f = TheGameLogic->getFrame();
+		dt = r.lastAnimFrame && f >= r.lastAnimFrame ? (f - r.lastAnimFrame) / (Real)LOGICFRAMES_PER_SECOND : 0.0f;
+		r.lastAnimFrame = f ? f : 1;
+	}
+	else
+	{
+		const UnsignedInt nowMs = GetTickCount();
+		dt = r.lastRenderTime ? (nowMs - r.lastRenderTime) / 1000.0f : 0.0f;
+		r.lastRenderTime = nowMs;
+		dt = dt < 0.25f ? dt : 0.25f;
+	}
+	r.animTime += dt * r.speed;
 	bool done = false;
 	float frame = animationFrame(r, obj, done);
 	const AnimState *as = currentAnimState(r);
@@ -1877,7 +1892,8 @@ static void viewOf(CameraClass *camera, RA3Render::View &view)
 	if (s_timeFrame != s_frame || s_time == 0)
 	{
 		s_timeFrame = s_frame;
-		s_time = GetTickCount() / 1000.0f;
+		static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+		s_time = logicClock && TheGameLogic ? 1.0f + TheGameLogic->getFrame() / (float)LOGICFRAMES_PER_SECOND : GetTickCount() / 1000.0f;
 	}
 	view.time = s_time;
 }
