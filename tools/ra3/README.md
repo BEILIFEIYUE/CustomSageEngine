@@ -543,3 +543,11 @@
 generalszh.exe -useCwd -win -ra3game C:/personal/56134 -ra3skirmish maps\floodedplains\floodedplains.map ^
     -ra3scenario C:\personal\GeneralsGameCode\tools\ra3\scenarios\guardian.txt
 ```
+
+## 对照原版：原版录像在我们的引擎里放（项目文档「红警3原版对照方案」V0–V2）
+
+- `ra3replay.py summary|commands|json <文件.RA3Replay>`（V0）：读原版录像（1.12）：头、命令、镜头；哈希用 `ra3names.txt` 反查成名字。
+- `ra3orig.py <录像> --ids <编号表> --mapids <地图物体表> -o <命令文件>`（V1）：把一个玩家的命令和镜头写成命令文件。编号表一行 `<编号> made <GameObject> <n>`（他的第 n 个这种对象），从视频里的选择头像和生产顺序认出来（test2 的：`ref/test2_ids.txt`）；地图物体表（`ref/feasel1_mapids.md`）：编号 = 2 + 地图文件里创建物体中的序号（不算 `OPTIMIZED_PROP`、`OPTIMIZED_SOUND`），卡巴纳共和国上验证过。
+- 场景里写 `original: <命令文件>`（`scenarios/orig_test2.txt`）：每个逻辑帧把这一帧的命令作为本地玩家的消息发出（`Common/RA3OriginalReplay.cpp`）；日志 `[ra3original]`：每条命令执行了没有、为什么没有，每 100 秒列出玩家有什么、多少钱。开窗口时镜头照原版摆；`GGC_RA3_ORIG_SHOTS=<n>` 每 n 个逻辑帧存一张 `o<帧>.jpg`（`VK8_DUMP_DIR`），`GGC_RA3_ORIG_CAMLOG=1` 每 10 秒写出两边的镜头，`GGC_RA3_ORIG_CAMERA=0` 不动镜头。
+- `v2compose.py --frames <截图目录> --video <原版玩的时候录的视频> --timeline <时间线> --out <目录>`（V2）：原版视频和我们的截图合成左右并排的视频（左原版、右我们），再按时间线第 6 节每个单位的时段切段。在设备的虚拟机里跑（ffmpeg），一次最多 `--budget` 秒，没做完就再跑一次。截图和视频有 EA 的画面，在 `build/` 下，不提交。
+- 一整局（11225 帧）开窗口逐帧截图约 11 分钟（1280×720）。
