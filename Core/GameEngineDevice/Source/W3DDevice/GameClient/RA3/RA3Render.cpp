@@ -1712,6 +1712,11 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		for (int r = 0; r < 3; ++r)
 			for (int c = 0; c < 3; ++c)
 				world.m[r][c] *= scale;
+	// (V3) along each axis (a model particle's size)
+	if (options && !skinned && (options->axisScale[0] != 1.0f || options->axisScale[1] != 1.0f || options->axisScale[2] != 1.0f))
+		for (int r = 0; r < 3; ++r)
+			for (int c = 0; c < 3; ++c)
+				world.m[r][c] *= options->axisScale[r];
 	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), world, 3);
 	// (GGC_RA3_PARTS) where a logged part is drawn: when its size changes, and every 300th time
 	if (part.logged && (part.drawsLogged++ % 300 == 0 || fabsf(scale - part.scaleLogged) > 0.05f))

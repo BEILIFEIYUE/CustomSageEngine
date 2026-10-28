@@ -180,6 +180,9 @@ struct DrawOptions
 	float tint[3] = {1.0f, 1.0f, 1.0f};
 	/// (R10.18) per part: drawn that many times its size about its pivot (a part that is not skinned; 1 or none: as it is)
 	const std::vector<float> *partScales = nullptr;
+	/// (V3 of the comparison with the original) the parts that are not skinned drawn this many times their size along
+	/// their own x, y, z (a model particle's StartSize, FXParticleUpdateRenderObject); 1 1 1: as they are
+	float axisScale[3] = {1.0f, 1.0f, 1.0f};
 };
 /// draws the model with the pivots from pose(); opaque parts first unless `blendedOnly`;
 /// SHADOW_CASTERS: every shown part except muzzle flashes, with the effect's _CreateShadowMap

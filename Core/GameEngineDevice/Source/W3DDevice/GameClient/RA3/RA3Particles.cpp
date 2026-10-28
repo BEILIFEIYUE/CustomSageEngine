@@ -59,12 +59,12 @@ const size_t MAX_SYSTEMS = 2048;
 // FXParticleSystemTemplate ("Xml" group, tools/sage/layout.py): offsets inside the instance
 enum TemplateOffset
 {
-	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
+	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_DRAWABLE = 20, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
 	T_LIFETIME = 56, T_SIZE = 68, T_START_SIZE_RATE = 80, T_BURST_DELAY = 92, T_BURST_COUNT = 104,
 	T_INITIAL_DELAY = 116, T_ALPHAS = 128, T_COLORS = 132, T_WIND = 136, T_PHYSICS = 140, T_DRAW = 144,
 	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_SIZE_BYTES = 176
 };
-enum ParticleType { TYPE_PARTICLE = 1, TYPE_GPU_PARTICLE = 5 };
+enum ParticleType { TYPE_PARTICLE = 1, TYPE_DRAWABLE = 2, TYPE_GPU_PARTICLE = 5 };
 enum ShaderType { SHADER_ADDITIVE = 1, SHADER_ADDITIVE_ALPHA_TEST, SHADER_ALPHA, SHADER_ALPHA_TEST, SHADER_MULTIPLY,
                   SHADER_ADDITIVE_NO_DEPTH_TEST, SHADER_ALPHA_NO_DEPTH_TEST, SHADER_W3D_ALPHA };
 enum Distribution { DIST_CONSTANT, DIST_UNIFORM, DIST_GAUSSIAN, DIST_TRIANGULAR, DIST_LOW_BIAS, DIST_HIGH_BIAS };
@@ -116,6 +116,8 @@ struct Template
 	// (R10.16) Particle.Update RenderObject (FXParticleUpdateRenderObject): the geometry particles' (two quads lying along
 	// the velocity: GpuParticlePerpendicularBottom/Center) size in three directions, turning, rotation
 	bool renderObject = false;
+	// (V3 of the comparison with the original) Type DRAWABLE: each particle is this W3DContainer (Drawable, its id)
+	uint32_t drawable = 0;
 	int rotationType = 1;           // FXParticleSystem_RotationType: 1 ROTATION_OFF, 2 ROTATE_AROUND_VELOCITY ...
 	RandomValue angle3[3], angularRate3[3], angularDamping, startSize3[3], sizeRate3[3], sizeDamping3[3];
 	// Particle.Physics
@@ -478,6 +480,23 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	}
 	// (PARTICLE: Red Alert 3's CPU particles, the same values: drawn as GPU particles)
 	t->drawn = (type == TYPE_GPU_PARTICLE && gpuDraw && !t->effect.empty()) || type == TYPE_PARTICLE;
+	// (V3 of the comparison with the original) DRAWABLE: each particle a model (Drawable: the W3DContainer's id), sized and
+	// turned by its FXParticleUpdateRenderObject, faded by its alphas -- the Proton Collider's beams (FXAlliedProtonCollider
+	// Hit01-06, Shockwave), the dog's stun ring, the Mirage's disguise rays: not drawn before. GGC_RA3_DRAWABLE_PARTICLES=0:
+	// not drawn (as before)
+	static const bool drawables = !getenv("GGC_RA3_DRAWABLE_PARTICLES") || getenv("GGC_RA3_DRAWABLE_PARTICLES")[0] != '0';
+	if (type == TYPE_DRAWABLE && drawables)
+	{
+		// (a reference slot: 1 + the index of the asset it names among the instance's references)
+		const uint32_t v = u32(a, T_DRAWABLE);
+		if (v >= 1 && v <= a.refCount && a.refs)
+			t->drawable = a.refs[v - 1].instanceId;
+		t->drawn = t->drawable != 0 && RA3Render::model(t->drawable) != nullptr;
+	}
+	if (type == TYPE_DRAWABLE)
+		fprintf(stderr, "[ra3particles] %s: type %d, drawable %08x (type %08x), model %s\n", t->name.c_str(), type, t->drawable,
+		        u32(a, T_DRAWABLE) >= 1 && u32(a, T_DRAWABLE) <= a.refCount && a.refs ? a.refs[u32(a, T_DRAWABLE) - 1].typeId : 0u,
+		        t->drawn ? "found" : "not found");
 	return t;
 }
 
@@ -729,6 +748,72 @@ struct Vertex
 /// (R7.8 (4)) the systems of one template in one draw: what the effect gets comes from the template (the particles
 /// are in world space), so systems of the same template can share it (a battle has hundreds of systems of a few
 /// dozen templates; each draw's set-up took more time than its particles)
+/// (V3) the sum of a per-frame damped rate over n frames: n when it is not damped
+float dampedSum(float damping, float n)
+{
+	return fabsf(1.0f - damping) < 1e-4f ? n : (1.0f - powf(damping, n)) / (1.0f - damping);
+}
+
+/// (V3) a DRAWABLE system's particles as its model, each placed, turned, sized (along x, y, z) and faded as its age says;
+/// at most `budget` of them; returns how many were drawn
+unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View &view, unsigned budget)
+{
+	const Template &t = *s.t;
+	const RA3Render::Model *m = RA3Render::model(t.drawable);
+	if (!m)
+		return 0;
+	static std::vector<RA3Render::Xform> pivots;
+	unsigned drawn = 0;
+	for (const Particle &p : s.particles)
+	{
+		if (drawn >= budget)
+			break;
+		const float age = std::max(0.0f, clockFrame - p.created);
+		const float rel = p.life > 0 ? age / p.life : 1.0f;
+		const int seg = rel < t.timeKeys[1] ? 0 : rel < t.timeKeys[2] ? 1 : 2;
+		const float alpha = std::min(1.0f, t.colorFunctions[seg * 2][3] * rel + t.colorFunctions[seg * 2 + 1][3]);
+		if (alpha <= 0.01f)
+			continue;
+		// its own random values, the same every frame (from its seed)
+		uint32_t r = (uint32_t)(p.seed * 268435456.0f) * 2654435761u + 1u;
+		auto rnd = [&r](const RandomValue &v)
+		{
+			r = r * 1664525u + 1013904223u;
+			return v.low + (v.high - v.low) * ((r >> 8) / 16777216.0f);
+		};
+		RA3Render::DrawOptions o;
+		bool flat = false;
+		for (int k = 0; k < 3; ++k)
+		{
+			const float s0 = rnd(t.startSize3[k]), rate = rnd(t.sizeRate3[k]), damp = rnd(t.sizeDamping3[k]);
+			o.axisScale[k] = s0 + rate * dampedSum(damp, age);
+			flat = flat || o.axisScale[k] <= 0.001f;
+		}
+		if (flat)
+			continue;
+		const float angularDamping = rnd(t.angularDamping);
+		float angle[3];
+		for (int k = 0; k < 3; ++k)
+			angle[k] = rnd(t.angle3[k]) + rnd(t.angularRate3[k]) * dampedSum(angularDamping, age);
+		const float moved = dampedSum(rnd(t.damping), age);
+		RA3Render::Xform w;
+		for (int k = 0; k < 3; ++k)
+			w.t[k] = p.position[k] + p.velocity[k] * moved;
+		w.t[2] += 0.5f * t.gravity * age * age;
+		float qx[4], qy[4], qz[4], qyx[4];
+		RA3Render::qaxis(1, 0, 0, angle[0], qx);
+		RA3Render::qaxis(0, 1, 0, angle[1], qy);
+		RA3Render::qaxis(0, 0, 1, angle[2], qz);
+		RA3Render::qmul(qy, qx, qyx);
+		RA3Render::qmul(qz, qyx, w.q);
+		o.opacity = alpha;
+		RA3Render::pose(*m, w, nullptr, 0.0f, nullptr, 0, pivots);
+		RA3Render::draw(*m, pivots, view, 0u, false, RA3Render::ALL_PARTS, &o);
+		++drawn;
+	}
+	return drawn;
+}
+
 void drawSystems(const System *const *systems, size_t count, const RA3Render::View &view, const RA3Render::Mat &viewMat,
                  const RA3Render::Mat &proj, const RA3Render::Mat &projInverse)
 {
@@ -1188,6 +1273,20 @@ void render(CameraClass *camera)
 			if (!lightsOff)
 				for (size_t k = i; k < end; ++k)
 					addLights(*order[k], clockFrame, lights);
+			i = end;
+			continue;
+		}
+		if (order[i]->t->drawable)
+		{
+			// (V3) model particles: at most 400 a frame
+			unsigned budget = 400;
+			for (size_t k = i; k < end && budget > 0; ++k)
+			{
+				const unsigned n = drawDrawables(*order[k], clockFrame, view, budget);
+				budget -= n;
+				particles += n;
+			}
+			++draws;
 			i = end;
 			continue;
 		}
