@@ -735,7 +735,7 @@ public:
 			obj->setPosition(&from);
 			obj->setOrientation(atan2f(to.y - from.y, to.x - from.x));
 			if (RA3FlungUpdate *flung = RA3FlungUpdate::of(obj))
-				flung->launch(to, m_speed);
+				flung->launch(to, m_speed, m_initialDelay);
 			else
 				obj->setPosition(&to);
 			if (!first)
@@ -758,6 +758,7 @@ public:
 			{ "LandMin",     INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_landMin) },
 			{ "LandMax",     INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_landMax) },
 			{ "Speed",       INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_speed) },
+			{ "InitialDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3FlingObjectNugget, m_initialDelay) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		RA3FlingObjectNugget* nugget = newInstance(RA3FlingObjectNugget);
@@ -773,6 +774,7 @@ private:
 	Real m_angleMin, m_angleMax;
 	Real m_landMin, m_landMax;
 	Real m_speed;
+	UnsignedInt m_initialDelay = 0;	///< (V3) frames: it waits that long, hidden, before it flies
 };
 EMPTY_DTOR(RA3FlingObjectNugget)
 

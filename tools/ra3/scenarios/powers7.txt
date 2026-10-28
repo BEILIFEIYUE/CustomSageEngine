@@ -84,8 +84,10 @@ faction: Allies Soviet
 100: expect p1 alive
 160: expect d1 gone
 160: expect d2 dead
-160: expect p1 gone
-160: expect p2 dead
+# (V3 of the comparison with the original) the Proton Collider's five beams come down one a second (the FlingObjects'
+# InitialDelay 0-4 s, the original's test2: every 14-15 frames), not all at once: the target is gone after the last
+330: expect p1 gone
+330: expect p2 dead
 # the Vacuum Imploder: the seed, the effect, drawn in, crushed when the effect is gone after 8 s
 200: expect objects VacuumBombSeed = 1
 270: expect objects VacuumBombEffect = 1

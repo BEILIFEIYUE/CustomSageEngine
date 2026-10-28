@@ -89,11 +89,22 @@ RA3FlungUpdate *RA3FlungUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3FlungUpdate::launch(const Coord3D &to, Real speed)
+void RA3FlungUpdate::launch(const Coord3D &to, Real speed, UnsignedInt delayFrames)
 {
 	m_to = to;
 	m_speed = speed > 0.1f ? speed : 0.1f;
 	m_flying = TRUE;
+	// (V3 of the comparison with the original) a FlingObject's InitialDelay: it waits, not drawn, then flies (the Proton
+	// Collider's five beams: one a second; all five came down at once). GGC_RA3_FLINGDELAY_OLD=1: no wait (as before)
+	static const Bool delayOld = getenv("GGC_RA3_FLINGDELAY_OLD") && getenv("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
+	m_waitUntil = delayFrames > 0 && !delayOld ? TheGameLogic->getFrame() + delayFrames : 0;
+	if (m_waitUntil != 0)
+	{
+		if (Drawable *draw = getObject()->getDrawable())
+			draw->setDrawableHidden(true);
+		setWakeFrame(getObject(), UPDATE_SLEEP(delayFrames));
+		return;
+	}
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
@@ -103,6 +114,15 @@ UpdateSleepTime RA3FlungUpdate::update()
 	Object *obj = getObject();
 	if (!m_flying || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
+	if (m_waitUntil != 0)
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if (now < m_waitUntil)
+			return UPDATE_SLEEP(m_waitUntil - now);
+		m_waitUntil = 0;
+		if (Drawable *draw = obj->getDrawable())
+			draw->setDrawableHidden(false);
+	}
 	const Coord3D &at = *obj->getPosition();
 	const Real dx = m_to.x - at.x, dy = m_to.y - at.y, dz = m_to.z - at.z;
 	const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
@@ -131,17 +151,21 @@ void RA3FlungUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: (V3) when it starts flying */
 //-------------------------------------------------------------------------------------------------
 void RA3FlungUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferCoord3D( &m_to );
 	xfer->xferReal( &m_speed );
 	xfer->xferBool( &m_flying );
+	// (2: V3) when it starts flying
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_waitUntil );
 }
 
 //-------------------------------------------------------------------------------------------------

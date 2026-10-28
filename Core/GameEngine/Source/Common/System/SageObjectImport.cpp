@@ -1993,6 +1993,9 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		if (const uint32_t at = n.offset("DistanceAtTarget"))
 			c += "    LandMin = " + num(n.floatAt(at)) + "\n    LandMax = " + num(n.floatAt(at + 4)) + "\n";
 		c += "    Speed = " + num(n.getFloat("Speed") * 0.5f) + "\n";
+		// (V3 of the comparison with the original) InitialDelay (seconds): the Proton Collider's five beams, one a second
+		if (n.getFloat("InitialDelay") > 0.0f)
+			c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
 		c += "  End\n";
 		nuggets += c;
 	}

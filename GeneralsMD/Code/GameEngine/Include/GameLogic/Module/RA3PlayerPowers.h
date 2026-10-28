@@ -155,8 +155,8 @@ public:
 
 	/// the object's, if it has one
 	static RA3FlungUpdate *of(const Object *obj);
-	/// it flies to `to` at `speed` a logic frame, and dies there
-	void launch(const Coord3D &to, Real speed);
+	/// it flies to `to` at `speed` a logic frame, and dies there; (V3) after `delayFrames`, hidden until then
+	void launch(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0);
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
@@ -165,6 +165,7 @@ private:
 	Coord3D m_to;
 	Real m_speed;
 	Bool m_flying;
+	UnsignedInt m_waitUntil = 0;	///< (V3) the frame it starts flying (the nugget's InitialDelay)
 };
 
 //-------------------------------------------------------------------------------------------------
