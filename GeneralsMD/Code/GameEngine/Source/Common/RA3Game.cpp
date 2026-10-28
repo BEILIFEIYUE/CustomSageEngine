@@ -473,7 +473,8 @@ void report(UnsignedInt frame)
 //   query <unit> <unit2> [<tag>]        (R11.2: a "[ra3matrix]" line: can it attack the other, by the player's order and
 //                                       by its AI, the weapon it would choose, its estimate and range, ... (matrix.py))
 //   anchor <where>                      (from now on "start" in a <where> means that point: a test's place on the map)
-//   fx <Red Alert 3 FXList> <where>     (its particles, sounds, view shakes: for the eye)
+//   fx <Red Alert 3 FXList> <where> [to <x> <y>]   (its particles, sounds, view shakes: for the eye; to: its target, 10
+//                              above the ground there: the nuggets that UseTarget, the Tesla bolts)
 //   movie <name>                        (a Red Alert 3 movie over the game)
 //   select <unit>     camera <unit> | <where>     report <unit> [<unit> ...]
 //   reveal                              (R7.8 (4): the local player sees the whole map from now on)
@@ -2238,8 +2239,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		Coord3D target = pos;
+		const bool aimed = i + 2 < w.size() && w[i] == "to";
+		if (aimed)
+		{
+			target.x = (Real)atof(w[i + 1].c_str());
+			target.y = (Real)atof(w[i + 2].c_str());
+			target.z = TheTerrainLogic->getGroundHeight(target.x, target.y) + 10;
+		}
 		if (TheRA3FXListPlayer)
-			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr);
+			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr, aimed ? &target : nullptr);
 		scn("t=%u fx %s at %.0f %.0f", t, w[1].c_str(), pos.x, pos.y);
 		return;
 	}

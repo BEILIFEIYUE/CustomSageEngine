@@ -127,6 +127,29 @@
 
 ## 2026-10-28
 
+### 磁暴的闪电（IDA 第七轮 7.9）
+- **以前**：磁暴步兵、磁暴线圈、磁暴快艇开火没有闪电。这 5 个 `STREAK` 系统（`TeslaFireLightning01/02`、`_Vet`、`TeslaSingularity`）的画法是 `Lightning`，我们不画。
+- **原版的画法**（0x6C1BB0、0x6C1A90，见「红警3IDA第七轮结果」7.9）：
+  - 闪电从系统的位置画到它的目标：FXList 的 `UseTarget="true"`，目标就是武器打的那个点。
+  - 点数 = 系统现有的粒子数（2–512），第 i 个点的宽度、颜色取第 i 个粒子的。
+  - 两组波（`RandomSet`），在系统建立时取一次开始值和结束值，按第一个粒子的年龄插值。振幅、频率、相位都乘以闪电长度的 1%。
+  - 第 i 个点在水平方向上偏移 `(0.5 − |0.5 − u|) × (A1 sin(F1 u + P1) + A2 sin(F2 u + P2))`。
+  - 画成朝向镜头的带子，用 `LineRenderers.fx`：系统的 `Shader=ADDITIVE_ALPHA_TEST` 正是它给闪电用的 technique，贴图按 `FXDistortionFractal` 扰动，随 `Time` 滚动。
+- **修改**：
+  - 引擎把武器的目标传给红警 3 的 FXList。`RA3FXListPlayer` 加了"目标"参数：`FXList` 的 `doFXPos` 传 secondary，`doFXObj` 传第二个物体的位置。逻辑这边三处调用只是多传一个空指针。
+  - `RA3Particles`：
+    - 读 `FXParticleDrawLightning`（`StartPoint`、`EndPoint`、两组 `RandomSet`）；
+    - `UseTarget` 的粒子系统记下目标；
+    - 新增 `drawLightning`。
+    - `GGC_RA3_LIGHTNING=0` 不画（同以前）。
+  - 新打包 `LineRenderers.fx` 的 7 个 technique（`RA3EffectDataMore.cpp`，现在 9 个 Effect）。
+  - 场景的 `fx` 命令可以带 `to <x> <y>`（目标），新场景 `lightning`。
+- **验证**：
+  - 场景 `lightning`：磁暴步兵打守护者坦克，从步兵到坦克一道蓝白色曲折的闪电。日志：`TeslaFireLightning01: bolt of 45 points, 126.3 long (at its target)`。
+  - `fx FX_TeslaTrooperFire at … to …` 在草地上画出一道。
+  - 苏联的原版录像还没有，样子没对照过。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### IDA 第七轮的结论用上：拖尾、波粒子、GPU 粒子的时钟
 - **材料**：第七轮导出三批（`outsidedata\ida_exports_round7`），结论整理在项目文档「红警3IDA第七轮结果」。这一步用第一批的三条。
 - **拖尾**（7.1：每个粒子记下自己最近 `TrailLife` 步的位置）：

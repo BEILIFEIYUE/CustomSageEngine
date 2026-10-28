@@ -133,6 +133,14 @@ struct Template
 	// coordinates are made here)
 	bool trail = false;
 	float trailLife = 30, trailTile[2] = {1, 1}, trailScroll[2] = {0, 0};
+	// (IDA round 7, 7.9) Draw Lightning (the STREAK systems of the Tesla bolts): a bolt from StartPoint to EndPoint (the
+	// system's place to its target, when an FXList's UseTarget made it) through as many points as it has particles,
+	// waved by two RandomSets {StartAmplitude, EndAmplitudeChange, StartFrequency, EndFrequencyChange, StartPhase,
+	// EndPhaseChange}
+	bool lightning = false;
+	float lightningStart[3] = {0, 0, 0}, lightningEnd[3] = {0, 0, 0};
+	RandomValue lightningSets[2][6];
+	int rawShader = SHADER_ADDITIVE;    // (the data's Shader, before shaderType folds the no-depth-test ones)
 	bool attachToBone = false;      // Physics ParticlesAttachToBone: the particles move with the emitter (its bone)
 	int bin = BIN_SCENE;
 	// (V3) WAVE_PARTICLE: each particle a wavefront on the sea (FXParticleEmissionVelocityWavefront: Velocity, Amplitude,
@@ -181,6 +189,9 @@ struct System
 	uint32_t random = 1;
 	std::vector<Particle> particles;
 	std::vector<std::pair<float, RA3Render::Xform>> history;   // (V3) an attached trail's places, by particle clock frame
+	bool aimed = false;             // (IDA round 7, 7.9) made by an FXList's UseTarget nugget at a target
+	float target[3] = {0, 0, 0};
+	float bolt[2][6] = {};          // (a Lightning system's waves: amplitude, frequency, phase at its start and its end)
 	float rand01()
 	{
 		random = random * 1664525u + 1013904223u;
@@ -412,6 +423,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	if (!a.data || a.size < T_SIZE_BYTES)
 		return t;
 	const int shader = (int)u32(a, T_SHADER);
+	t->rawShader = shader;
 	t->shaderType = shader == SHADER_ADDITIVE_NO_DEPTH_TEST ? SHADER_ADDITIVE
 	              : shader == SHADER_ALPHA_NO_DEPTH_TEST || shader == SHADER_W3D_ALPHA ? SHADER_ALPHA
 	              : shader >= SHADER_ADDITIVE && shader <= SHADER_MULTIPLY ? shader : SHADER_ADDITIVE;
@@ -486,6 +498,20 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 				t->trailTile[k] = f32(a, d + 8 + 4 * k);
 				t->trailScroll[k] = f32(a, d + 16 + 4 * k);
 			}
+		}
+		if (u32(a, d) == Sage::hash("FXParticleDrawLightning"))
+		{
+			t->lightning = true;
+			for (int k = 0; k < 3; ++k)
+			{
+				t->lightningStart[k] = f32(a, d + 4 + 4 * k);
+				t->lightningEnd[k] = f32(a, d + 16 + 4 * k);
+			}
+			// RandomSet: a list {count, pointer} of two, each six ClientRandomVariables (72 bytes)
+			const uint32_t sets = std::min(2u, u32(a, d + 28)), at = follow(a, d + 32);
+			for (uint32_t k = 0; at && k < sets; ++k)
+				for (int f = 0; f < 6; ++f)
+					t->lightningSets[k][f] = randomAt(a, at + 72 * k + 12 * f);
 		}
 		if (u32(a, d) == Sage::hash("FXParticleDrawLightSource"))
 		{
@@ -588,6 +614,10 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	// (V3) TRAIL, STREAK with Draw Trail: ribbons (drawTrails). GGC_RA3_TRAILS=0: not drawn (as before)
 	static const bool trails = !getenv("GGC_RA3_TRAILS") || getenv("GGC_RA3_TRAILS")[0] != '0';
 	if ((type == TYPE_TRAIL || type == TYPE_STREAK) && t->trail && trails)
+		t->drawn = true;
+	// (IDA round 7, 7.9) the Tesla bolts (drawLightning). GGC_RA3_LIGHTNING=0: not drawn (as before)
+	static const bool lightning = !getenv("GGC_RA3_LIGHTNING") || getenv("GGC_RA3_LIGHTNING")[0] != '0';
+	if (t->lightning && lightning)
 		t->drawn = true;
 	if (_stricmp(t->effect.c_str(), "GPUParticleOceanDisplacement") == 0)
 		t->bin = BIN_DISPLACEMENT;
@@ -1313,6 +1343,148 @@ void drawTrails(const System *const *systems, size_t count, const RA3Render::Vie
 	              (unsigned)indices.size(), 4);
 }
 
+struct LineVertex
+{
+	float position[3];
+	float uv[2];
+	float color[4];
+};
+
+/// (IDA round 7, 7.9: LightningDrawModule, 0x6C1BB0) the Lightning systems of one template (the Tesla bolts): a bolt from
+/// the system's place to its target (UseTarget; else from StartPoint to EndPoint about the system) through as many points
+/// as the system has particles (2 .. 512), the i-th as wide and coloured as the i-th particle is. Its two waves go from
+/// their start to their end values over the first particle's life; the amplitudes, frequencies and phases times a hundredth
+/// of the bolt's length; the i-th point (u = i / (n - 1)) moved across the bolt (horizontally) by
+/// (0.5 - |0.5 - u|) x (A1 sin(F1 u + P1) + A2 sin(F2 u + P2)). Drawn as a ribbon facing the camera with LineRenderers.fx
+/// (by the system's Shader: ADDITIVE_ALPHA_TEST is its technique for lightning, a distortion of the texture scrolling by
+/// Time), V the distance along the bolt
+void drawLightning(const System *const *systems, size_t count, const RA3Render::View &view, float clockFrame)
+{
+	const Template &t = *systems[0]->t;
+	static std::vector<LineVertex> vertices;
+	static std::vector<uint32_t> indices;
+	vertices.clear();
+	indices.clear();
+	for (size_t i = 0; i < count; ++i)
+	{
+		const System &s = *systems[i];
+		const size_t n = std::min<size_t>(512, s.particles.size());
+		if (n < 2)
+			continue;
+		float start[3], end[3];
+		if (s.aimed)
+		{
+			memcpy(start, s.where.t, sizeof(start));
+			memcpy(end, s.target, sizeof(end));
+		}
+		else
+		{
+			RA3Render::qrot(s.where.q, t.lightningStart, start);
+			RA3Render::qrot(s.where.q, t.lightningEnd, end);
+			for (int c = 0; c < 3; ++c)
+			{
+				start[c] += s.where.t[c];
+				end[c] += s.where.t[c];
+			}
+		}
+		const float d[3] = {end[0] - start[0], end[1] - start[1], end[2] - start[2]};
+		const float length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		if (length < 1e-3f)
+			continue;
+		const float across[2] = {-d[1] / length, d[0] / length};     // (horizontal, as long as the bolt is level)
+		const Particle &first = s.particles[0];
+		const float along = first.life > 0 ? std::min(1.0f, std::max(0.0f, (clockFrame - first.created) / first.life)) : 0.0f;
+		float wave[2][3];
+		for (int k = 0; k < 2; ++k)
+			for (int f = 0; f < 3; ++f)
+				wave[k][f] = (s.bolt[k][2 * f] + (s.bolt[k][2 * f + 1] - s.bolt[k][2 * f]) * along) * length * 0.01f;
+		const uint32_t base = (uint32_t)vertices.size();
+		float points[512][3];
+		for (size_t k = 0; k < n; ++k)
+		{
+			const float u = (float)k / (float)(n - 1), envelope = 0.5f - fabsf(0.5f - u);
+			const float off = envelope * (wave[0][0] * sinf(wave[0][1] * u + wave[0][2]) + wave[1][0] * sinf(wave[1][1] * u + wave[1][2]));
+			points[k][0] = start[0] + d[0] * u + across[0] * off;
+			points[k][1] = start[1] + d[1] * u + across[1] * off;
+			points[k][2] = start[2] + d[2] * u;
+		}
+		for (size_t k = 0; k < n; ++k)
+		{
+			const Particle &p = s.particles[k];
+			uint32_t r = (uint32_t)(p.seed * 268435456.0f) * 2654435761u + 7u;
+			auto rnd = [&r](const RandomValue &v)
+			{
+				r = r * 1664525u + 1013904223u;
+				return v.low + (v.high - v.low) * ((r >> 8) / 16777216.0f);
+			};
+			(void)rnd(t.damping);
+			const float size0 = rnd(t.size), sizeRate = rnd(t.sizeRate), sizeDamping = rnd(t.sizeDamping);
+			const float scale = rnd(t.colorScale);
+			const float age = std::max(0.0f, clockFrame - p.created);
+			const float half = std::max(0.0f, size0 + sizeRate * dampedIntegral(sizeDamping, age));
+			const float rel = p.life > 0 ? std::min(1.0f, age / p.life) : 1.0f;
+			const int seg = rel < t.timeKeys[1] ? 0 : rel < t.timeKeys[2] ? 1 : 2;
+			const float *ahead = points[k + 1 < n ? k + 1 : k], *behind = points[k + 1 < n ? k : k - 1];
+			const float tangent[3] = {ahead[0] - behind[0], ahead[1] - behind[1], ahead[2] - behind[2]};
+			const float toEye[3] = {view.eye[0] - points[k][0], view.eye[1] - points[k][1], view.eye[2] - points[k][2]};
+			float side[3] = {tangent[1] * toEye[2] - tangent[2] * toEye[1], tangent[2] * toEye[0] - tangent[0] * toEye[2],
+			                 tangent[0] * toEye[1] - tangent[1] * toEye[0]};
+			const float len = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+			for (int c = 0; c < 3; ++c)
+				side[c] = len > 1e-6f ? side[c] / len * half : 0.0f;
+			LineVertex v;
+			// (the vertex colours are bytes: the scaled colour at most 1)
+			for (int c = 0; c < 4; ++c)
+				v.color[c] = std::min(1.0f, std::max(0.0f, t.colorFunctions[seg * 2][c] * rel + t.colorFunctions[seg * 2 + 1][c]) *
+				                                (c < 3 ? scale : 1.0f));
+			v.uv[1] = length * (float)k / (float)(n - 1);
+			for (int e = 0; e < 2; ++e)
+			{
+				for (int c = 0; c < 3; ++c)
+					v.position[c] = points[k][c] + (e ? -side[c] : side[c]);
+				v.uv[0] = (float)e;
+				vertices.push_back(v);
+			}
+		}
+		for (uint32_t k = 0; k + 1 < n; ++k)
+		{
+			const uint32_t q = base + 2 * k;
+			const uint32_t quad[6] = {q, q + 1, q + 2, q + 1, q + 3, q + 2};
+			indices.insert(indices.end(), quad, quad + 6);
+		}
+		static std::set<const Template *> logged;
+		if (getenv("GGC_RA3_PARTICLES") && logged.insert(&t).second)
+		{
+			fprintf(stderr, "[ra3particles] %s: bolt of %u points, %.1f long (%s), waves %.1f %.2f %.2f / %.1f %.2f %.2f at %.2f, colour "
+			        "%.2f %.2f %.2f %.2f\n", t.name.c_str(), (unsigned)n, length, s.aimed ? "at its target" : "start to end point",
+			        wave[0][0], wave[0][1], wave[0][2], wave[1][0], wave[1][1], wave[1][2], along, vertices[base].color[0],
+			        vertices[base].color[1], vertices[base].color[2], vertices[base].color[3]);
+			fflush(stderr);
+		}
+	}
+	if (indices.empty())
+		return;
+	static const char *const TECHNIQUES[] = {"Additive", "Additive", "AdditiveAlphaTest", "Alpha", "AlphaTest", "Multiplicative",
+	                                         "AdditiveNoDepthTest", "AlphaNoDepthTest"};
+	const char *technique = t.rawShader >= SHADER_ADDITIVE && t.rawShader <= SHADER_ALPHA_NO_DEPTH_TEST ? TECHNIQUES[t.rawShader]
+	                      : t.rawShader == SHADER_W3D_ALPHA ? "Alpha" : "Additive";
+	RA3Render::View v = view;
+	v.time = RA3Render::effectTime();
+	RA3Render::EffectDraw fx;
+	if (!fx.begin("LineRenderers", technique, v))
+		return;
+	// (its positions are the view's in Red Alert 3, only Projection applied: here the world's, with the whole of it)
+	fx.setMatrix("Projection", view.viewProj, 4);
+	fx.texture("WW3D.MiscTexture", RA3Render::assetTexture(t.texture));
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(LineVertex, position)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(LineVertex, uv)},
+		{"COLOR0", VK8_ATTR_FLOAT4, offsetof(LineVertex, color)},
+	};
+	fx.drawClient(ATTRIBUTES, 3, sizeof(LineVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+	              (unsigned)indices.size(), 4);
+}
+
 void drawSystems(const System *const *systems, size_t count, const RA3Render::View &view, const RA3Render::Mat &viewMat,
                  const RA3Render::Mat &proj, const RA3Render::Mat &projInverse)
 {
@@ -1503,6 +1675,21 @@ SystemId create(const Template *t, const RA3Render::Xform &where, float delayFra
 	s->random = 2654435761u * s->id + 977u;
 	s->start = s->nextBurst = std::max(0.0f, s->sample(t->initialDelay)) + std::max(0.0f, delayFrames);
 	s->lifeLimit = lifeFrames;
+	if (t->lightning)
+	{
+		// (IDA round 7, 7.9: LightningDrawModule, made with the system) each wave's start values, its end values the start
+		// plus the changes; the phases negative
+		for (int k = 0; k < 2; ++k)
+		{
+			const RandomValue *r = t->lightningSets[k];
+			s->bolt[k][0] = s->sample(r[0]);
+			s->bolt[k][1] = s->bolt[k][0] + s->sample(r[1]);
+			s->bolt[k][2] = s->sample(r[2]);
+			s->bolt[k][3] = s->bolt[k][2] + s->sample(r[3]);
+			s->bolt[k][4] = -s->sample(r[4]);
+			s->bolt[k][5] = s->bolt[k][4] - s->sample(r[5]);
+		}
+	}
 	const SystemId id = s->id;
 	// (R10.16) GGC_RA3_PARTICLES=2: every system made, where
 	static const bool logMade = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '2';
@@ -1550,7 +1737,7 @@ const Sage::Asset *referenced(const Sage::Asset &a, uint32_t slot, const char *t
 	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
 }
 
-void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &where)
+void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &where, const float *target)
 {
 	const Sage::Asset *ta = referenced(a, n + 44, "FXParticleSystemTemplate");
 	const Template *t = ta ? findTemplate(ta->instanceId) : nullptr;
@@ -1564,6 +1751,7 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 		offset[k] = f32(a, n + 88 + 4 * k);
 	const RandomValue radius = randomAt(a, n + 104), height = randomAt(a, n + 116), delay = randomAt(a, n + 128);
 	const bool orient = a.data[n + 140] != 0, atGround = a.data[n + 142] != 0;
+	const bool useTarget = a.data[n + 143] != 0 && target;     // (UseTarget: the system made at the target too)
 	static uint32_t random = 12345;
 	auto rand01 = []() {
 		random = random * 1664525u + 1013904223u;
@@ -1593,13 +1781,18 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 			x.t[k] += turned[k];
 		if (atGround && TheTerrainRenderObject)
 			x.t[2] = TheTerrainRenderObject->getHeightMapHeight(x.t[0], x.t[1], nullptr) + off[2];
-		create(t, x, std::max(0.0f, sample(delay)), systemLife);
+		const SystemId id = create(t, x, std::max(0.0f, sample(delay)), systemLife);
+		if (System *s = useTarget ? findSystem(id) : nullptr)
+		{
+			s->aimed = true;
+			memcpy(s->target, target, sizeof(s->target));
+		}
 	}
 }
 
 } // namespace
 
-void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth)
+void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, const float *target)
 {
 	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("FXList"), fxListId) : nullptr;
 	if (!a || !a->data || a->size < 28 || depth > 4)
@@ -1614,7 +1807,7 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth)
 			continue;
 		const uint32_t type = u32(*a, n);
 		if (type == PARTICLES)
-			particleNugget(*a, n, where);
+			particleNugget(*a, n, where, target);
 		else if (type == SOUND)
 		{
 			// the audio event, imported under its own name (Common/SageAudio.h)
@@ -1640,7 +1833,7 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth)
 		{
 			// (at the place itself: the source's bones are not known here)
 			if (const Sage::Asset *fx = referenced(*a, n + 44, "FXList"))
-				playFXList(fx->instanceId, where, depth + 1);
+				playFXList(fx->instanceId, where, depth + 1, target);
 		}
 		else if (s_unknownNuggets[type]++ == 0)
 		{
@@ -1655,7 +1848,7 @@ namespace
 {
 
 /// the engine's RA3FXList nugget plays Red Alert 3 FXLists through this
-void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *)
+void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *, const Coord3D *target)
 {
 	if (!pos)
 		return;
@@ -1680,7 +1873,8 @@ void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx
 		}
 		RA3Render::quatFromRows(rows, where.q);
 	}
-	playFXList(fxListId, where, 0);
+	const float at[3] = {target ? target->x : 0, target ? target->y : 0, target ? target->z : 0};
+	playFXList(fxListId, where, 0, target ? at : nullptr);
 }
 
 struct InstallPlayer
@@ -1806,6 +2000,15 @@ void render(CameraClass *camera)
 				particles += n;
 			}
 			++draws;
+			i = end;
+			continue;
+		}
+		if (order[i]->t->lightning)
+		{
+			drawLightning(&order[i], end - i, view, frameOf(*order[i]->t));
+			++draws;
+			for (size_t k = i; k < end; ++k)
+				particles += (unsigned)order[k]->particles.size();
 			i = end;
 			continue;
 		}

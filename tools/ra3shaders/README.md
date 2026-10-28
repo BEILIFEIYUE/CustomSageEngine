@@ -51,10 +51,11 @@ python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default Terr
 ```bash
 python tools/ra3shaders/fx2spirv.py "$SH/FXProtonCollider.fx" "$SH/Trail.fx" "$SH/GPUParticleOceanDisplacement.fx" \
        "$SH/GPUParticleDistortion.fx" "$SH/PostFX_Distortion.fx" tools/ra3shaders/opencnc/OpenCNCWaveParticles.fx \
-       "$SH/UnderwaterDeferred.fx" "$SH/PostFX_LinearDepth.fx" --include "$SH" --out build/ra3fx --dxc dxc
+       "$SH/UnderwaterDeferred.fx" "$SH/PostFX_LinearDepth.fx" "$SH/LineRenderers.fx" --include "$SH" --out build/ra3fx --dxc dxc
 python tools/ra3shaders/pack_effects.py build/ra3fx FXProtonCollider Trail GPUParticleOceanDisplacement:Default_M \
        GPUParticleDistortion:Default PostFX_Distortion:Default,Default_M OpenCNCWaveParticles \
-       UnderwaterDeferred:Tint,Caustics,Caustics_U PostFX_LinearDepth:LinearDepth --table More \
+       UnderwaterDeferred:Tint,Caustics,Caustics_U PostFX_LinearDepth:LinearDepth \
+       LineRenderers:Alpha,Additive,AdditiveAlphaTest,AlphaTest,Multiplicative,AdditiveNoDepthTest,AlphaNoDepthTest --table More \
        --game "the Red Alert 3 (more: after R10.15)" --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectDataMore.cpp
 ```
 
@@ -63,6 +64,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx FXProtonCollider Trail GPUPa
 - GPUParticleOceanDisplacement：画进海面位移的 GPU 粒子（船停着时的波纹）。
 - GPUParticleDistortion、PostFX_Distortion：扭曲（电厂的热气、质子对撞机的冲击）。
 - UnderwaterDeferred、PostFX_LinearDepth：水下的深度色调和焦散，按原版的做法画在整个画面上（差距表"下一步 2"）。后端把场景的深度缓冲拷进一张浮点贴图（`VK8_CopySceneDepth`），PostFX_LinearDepth 把它换成视空间深度，UnderwaterDeferred 由它还原每个像素的世界坐标。原来只画地形的 OpenCNCUnderwater 留作退路（深度读不了时，或 `GGC_RA3_UNDERWATER=terrain`）。
+- LineRenderers：闪电（磁暴的 `STREAK` 系统，画法 `Lightning`；IDA 第七轮 7.9）。按系统的 `Shader` 选 technique，`ADDITIVE_ALPHA_TEST` 是它给闪电用的（贴图按 `FXDistortionFractal` 扰动、随 Time 滚动）。原版传进来的是视空间坐标，只乘 `Projection`；我们传世界坐标，`Projection` 设成整个视图投影。
 - OpenCNCWaveParticles（`opencnc/`）：尾迹的波粒子。原版 `OceanDisplacement.fx` 的 RenderWaveParticles 把每个波粒子画成一个点；Vulkan 的点要着色器写点的大小，转换来的着色器没写，所以由引擎算好位置画成小方块。IDA 第七轮以后，点照原版的规则发射、分裂、删除（`RA3Particles.cpp` 的 `emitWaveCircle`、`updateWavePoints`），每个点画成一个贴图像素大小的方块。
 
 DXC 可以用 Linux 版（GitHub 发布的 `linux_dxc_2024_03_07.x86_64.tar.gz`，`LD_LIBRARY_PATH` 指向它的 `lib`）。没有 sampler 的 Effect，`pack_effects.py` 写空指针（C++ 不允许长度为 0 的数组）。

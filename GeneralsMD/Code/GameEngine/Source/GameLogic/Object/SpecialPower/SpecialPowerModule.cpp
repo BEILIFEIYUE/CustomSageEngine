@@ -600,7 +600,7 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	// OpenCNC (Red Alert 3, R10.15): its TriggerFX where it goes off
 	if (TheGlobalData->m_ra3Only && TheRA3FXListPlayer)
 		if (const UnsignedInt fx = ra3TriggerFX(getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate))
-			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), nullptr, getObject());
+			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), nullptr, getObject(), nullptr);
 
 	// OpenCNC (Red Alert 3, R5.9): what it costs (the spy's bribe)
 	const Int money = getSpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();

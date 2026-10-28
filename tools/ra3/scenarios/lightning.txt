@@ -1,0 +1,23 @@
+# Tesla bolts (2026-10-28, IDA round 7, 7.9: drawLightning). A Tesla trooper fires at a Guardian tank; its weapon's
+# FireFX (FX_TeslaTrooperFire) makes the STREAK systems TeslaFireLightning01/02 with UseTarget: a bolt from the
+# trooper to the tank through as many points as the system has particles, waved by its two RandomSets, drawn with
+# LineRenderers.fx (ADDITIVE_ALPHA_TEST: its lightning technique). Then the same FXList played by the scenario (fx ... to:
+# a bolt along the grass). Pictures bolt_* in VK8_DUMP_DIR; GGC_RA3_PARTICLES=1 logs "bolt of N points".
+# Map: -ra3skirmish map_mp_2_feasel1, windowed.
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn tt me SovietHeavyAntiVehicleInfantry near start -420 -150 facing 0
+0: spawn gt enemy AlliedAntiVehicleVehicleTech1 near tt 140 0 facing 180
+0: everyone stance HOLD_FIRE
+1: camera tt
+10: tt attack gt
+every 30: report tt gt
+40: shot bolt_1
+41: shot bolt_2
+55: shot bolt_3
+70: shot bolt_4
+100: fx FX_TeslaTrooperFire at 1100 1700 to 1260 1700
+101: camera at 1180 1700
+103: shot bolt_fx1
+104: shot bolt_fx2
+130: quit

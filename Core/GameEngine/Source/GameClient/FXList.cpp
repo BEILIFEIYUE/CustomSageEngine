@@ -390,16 +390,17 @@ class RA3FXListNugget : public FXNugget
 
 public:
 
-	virtual void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const override
+	virtual void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real /*primarySpeed*/, const Coord3D *secondary, const Real /*overrideRadius*/ ) const override
 	{
 		if (TheRA3FXListPlayer && primary)
-			TheRA3FXListPlayer(id(), primary, primaryMtx, nullptr);
+			TheRA3FXListPlayer(id(), primary, primaryMtx, nullptr, secondary);
 	}
 
-	virtual void doFXObj(const Object* primary, const Object* /*secondary*/ = nullptr) const override
+	virtual void doFXObj(const Object* primary, const Object* secondary = nullptr) const override
 	{
 		if (TheRA3FXListPlayer && primary)
-			TheRA3FXListPlayer(id(), primary->getPosition(), primary->getTransformMatrix(), primary);
+			TheRA3FXListPlayer(id(), primary->getPosition(), primary->getTransformMatrix(), primary,
+			                   secondary ? secondary->getPosition() : nullptr);
 	}
 
 	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)

@@ -185,7 +185,7 @@ void RA3AttributeModifierPool::playFX(const Sage::Asset *fx) const
 {
 	const Object *obj = getObject();
 	if (fx && obj && TheRA3FXListPlayer)
-		TheRA3FXListPlayer(fx->instanceId, obj->getPosition(), obj->getTransformMatrix(), obj);
+		TheRA3FXListPlayer(fx->instanceId, obj->getPosition(), obj->getTransformMatrix(), obj, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

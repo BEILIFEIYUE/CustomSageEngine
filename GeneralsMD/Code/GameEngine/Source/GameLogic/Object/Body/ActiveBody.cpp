@@ -420,7 +420,7 @@ static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Obj
 	Matrix3D mtx(true);
 	mtx.Rotate_Z(angle);
 	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
-	TheRA3FXListPlayer(id, &pos, &mtx, victim);
+	TheRA3FXListPlayer(id, &pos, &mtx, victim, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
