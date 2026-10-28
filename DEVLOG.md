@@ -122,10 +122,18 @@
 - 可以用 Visual Studio 打开转储，符号路径设为 `build\verify-win64\GeneralsMD`（里面有 .pdb）。
 - 也可以读小转储里的栈内存，用 `llvm-symbolizer` 配合 `generalszh.exe` 和 `.pdb` 解析出函数名。下面 2026-10-16 的两次崩溃都是这样定位的。
 - 退出阶段的崩溃（转储器已关闭，不会有转储）：设环境变量 `GGC_EXIT_TRACE=1`，出错位置和调用栈以 `[exittrace] #n 模块+偏移` 写到 stderr。地址加上 `0x140000000` 后用 `llvm-symbolizer` 解析；没有行号的代码用 `dumpbin /disasm /range:` 看反汇编。
+- 运行中的崩溃，没有转储也没有 `ReleaseCrashInfo.txt` 时（比如脚本跑场景，进程直接以 0xC0000005 退出）：设 `GGC_CRASH_TRACE=1`，前三次访问违例（还有栈溢出、非法指令、整数除零）把调用栈连同函数名（DbgHelp 读 exe 旁边的 .pdb）写到 stderr：`[crashtrace] #n 模块+偏移 函数+偏移`，第一行带当时的逻辑帧。静态函数没有公开符号，显示成它前面最近的函数名加偏移。
 
 ---
 
 ## 2026-10-28
+
+### 重出 test2 时的崩溃：粒子系统打包时找系统
+- **现象**：用今天的代码重出 test2 的逐帧截图，第 3321 帧（水翼船刚造出来）进程以 0xC0000005 退出，没有转储。
+- **定位**：新加的 `GGC_CRASH_TRACE=1`（见"崩溃排查方法"）给出栈：`RA3Particles::render` → 读地址 0。
+- **原因**：`render()` 更新粒子系统时，边更新边把活着的系统往前挪（`g.systems[keep++] = std::move(...)`），挪走的位置是空指针。1d05a4e66 加的 `PerParticleAttachedSystem` 让死掉的粒子停掉它带的系统（`stop` → `findSystem`），`findSystem` 遍历时碰到空指针。水翼船的尾迹系统带附属系统，第一次有粒子死掉时就崩。
+- **修改**：`findSystem` 跳过空位置。重出整局 test2（11230 帧）不再崩。
+- 将军 test1、6v6 的 CRC 不变。
 
 ### 海面不再像果冻（test3）
 - **材料**：用户的原版 test3（单位粒子效果和水面表现；卡巴纳共和国，一个人在出生点的海湾里造电厂、矿厂、船厂、机场，开海豚、激流、水翼船、驱逐舰）的录像和视频。录像转成命令（`tools/ra3/ref/test3_ids.txt`、`test3_orders.txt`，场景 `orig_test3`），镜头照原版摆。对照时间：视频秒数 = 逻辑帧 / 15 + 3.13。

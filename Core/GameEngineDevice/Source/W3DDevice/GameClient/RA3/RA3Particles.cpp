@@ -1048,8 +1048,9 @@ System *findSystem(SystemId id)
 {
 	if (!id)
 		return nullptr;
+	// (a dead particle stops its attached system while render() packs the systems: the ones already moved are null)
 	for (auto &s : g.systems)
-		if (s->id == id)
+		if (s && s->id == id)
 			return s.get();
 	return nullptr;
 }

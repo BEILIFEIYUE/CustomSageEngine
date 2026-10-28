@@ -820,6 +820,83 @@ static LONG WINAPI exitTraceHandler(EXCEPTION_POINTERS *e)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// OpenCNC: GGC_CRASH_TRACE=1: the first access violations while the game runs write the faulting code addresses to stderr
+// with their functions and lines (DbgHelp, from the .pdb next to the exe), to find a crash without a debugger
+static volatile LONG g_crashTraces = 0;
+static LONG WINAPI crashTraceHandler(EXCEPTION_POINTERS *e)
+{
+	if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->ExceptionCode != EXCEPTION_STACK_OVERFLOW &&
+	    e->ExceptionRecord->ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION && e->ExceptionRecord->ExceptionCode != EXCEPTION_INT_DIVIDE_BY_ZERO)
+		return EXCEPTION_CONTINUE_SEARCH;
+	if (InterlockedIncrement(&g_crashTraces) > 3)
+		return EXCEPTION_CONTINUE_SEARCH;
+	typedef BOOL (WINAPI *SymInitializeFn)(HANDLE, PCSTR, BOOL);
+	typedef BOOL (WINAPI *SymFromAddrFn)(HANDLE, DWORD64, PDWORD64, void *);
+	typedef BOOL (WINAPI *SymGetLineFromAddr64Fn)(HANDLE, DWORD64, PDWORD, void *);
+	typedef DWORD (WINAPI *SymSetOptionsFn)(DWORD);
+	static HMODULE dbghelp = LoadLibraryA("dbghelp.dll");
+	static SymInitializeFn symInitialize = dbghelp ? (SymInitializeFn)GetProcAddress(dbghelp, "SymInitialize") : nullptr;
+	static SymFromAddrFn symFromAddr = dbghelp ? (SymFromAddrFn)GetProcAddress(dbghelp, "SymFromAddr") : nullptr;
+	static SymGetLineFromAddr64Fn symGetLine = dbghelp ? (SymGetLineFromAddr64Fn)GetProcAddress(dbghelp, "SymGetLineFromAddr64") : nullptr;
+	static SymSetOptionsFn symSetOptions = dbghelp ? (SymSetOptionsFn)GetProcAddress(dbghelp, "SymSetOptions") : nullptr;
+	static bool symbols = false;
+	if (!symbols && symInitialize)
+	{
+		if (symSetOptions)
+			symSetOptions(0x00000002 | 0x00000010);   // SYMOPT_UNDNAME | SYMOPT_LOAD_LINES
+		symbols = symInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+	}
+	char line[1024];
+	_snprintf_s(line, sizeof(line), _TRUNCATE, "[crashtrace] exception 0x%08lx (%s 0x%llx), frame %u\n",
+		(unsigned long)e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
+		(unsigned long long)e->ExceptionRecord->ExceptionInformation[1], TheGameLogic ? (unsigned)TheGameLogic->getFrame() : 0u);
+	exitTraceWrite(line);
+	CONTEXT ctx = *e->ContextRecord;
+	for (int i = 0; i < 32 && ctx.Rip; ++i)
+	{
+		HMODULE module = nullptr;
+		char name[MAX_PATH] = "?";
+		if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)ctx.Rip, &module))
+			GetModuleFileNameA(module, name, sizeof(name));
+		const char *base = strrchr(name, '\\');
+		char function[256] = "";
+		char where[400] = "";
+		if (symbols && symFromAddr)
+		{
+			struct { ULONG SizeOfStruct, TypeIndex; ULONG64 Reserved[2]; ULONG Index, Size; ULONG64 ModBase; ULONG Flags; ULONG64 Value, Address;
+			         ULONG Register, Scope, Tag, NameLen, MaxNameLen; CHAR Name[256]; } sym = {};
+			sym.SizeOfStruct = 88;   // sizeof(SYMBOL_INFO)
+			sym.MaxNameLen = 255;
+			DWORD64 displacement = 0;
+			if (symFromAddr(GetCurrentProcess(), ctx.Rip, &displacement, &sym))
+				_snprintf_s(function, sizeof(function), _TRUNCATE, " %s+0x%llx", sym.Name, (unsigned long long)displacement);
+			struct { DWORD SizeOfStruct; PVOID Key; DWORD LineNumber; PCHAR FileName; DWORD64 Address; } ln = {};
+			ln.SizeOfStruct = sizeof(ln);
+			DWORD column = 0;
+			if (symGetLine && symGetLine(GetCurrentProcess(), ctx.Rip, &column, &ln) && ln.FileName)
+			{
+				const char *file = strrchr(ln.FileName, '\\');
+				_snprintf_s(where, sizeof(where), _TRUNCATE, " (%s:%lu)", file ? file + 1 : ln.FileName, (unsigned long)ln.LineNumber);
+			}
+		}
+		_snprintf_s(line, sizeof(line), _TRUNCATE, "[crashtrace] #%d %s+0x%llx%s%s\n", i, base ? base + 1 : name,
+			(unsigned long long)(ctx.Rip - (DWORD64)module), function, where);
+		exitTraceWrite(line);
+		DWORD64 imageBase = 0;
+		PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+		if (!fn)
+		{
+			ctx.Rip = *(DWORD64 *)ctx.Rsp;
+			ctx.Rsp += 8;
+			continue;
+		}
+		PVOID handlerData = nullptr;
+		DWORD64 establisher = 0;
+		RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData, &establisher, nullptr);
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
 // UnHandledExceptionFilter ===================================================
 /** Handler for unhandled win32 exceptions. */
 //=============================================================================
@@ -854,6 +931,8 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	try {
 
 		SetUnhandledExceptionFilter( UnHandledExceptionFilter );
+		if (getenv("GGC_CRASH_TRACE"))
+			AddVectoredExceptionHandler(1, crashTraceHandler);
 		//
 		// there is something about checkin in and out the .dsp and .dsw files
 		// that blows the working directory information away on each of the
