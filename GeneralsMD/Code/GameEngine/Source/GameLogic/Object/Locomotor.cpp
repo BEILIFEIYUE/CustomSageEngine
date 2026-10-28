@@ -1207,6 +1207,13 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	}
 
 	Bool wasBraking = obj->getStatusBits().test( OBJECT_STATUS_BRAKING );
+	// (R11.5 (6), a test aid) GGC_RA3_LOCOLOG=<object id>: where it is and how fast each frame (reads only)
+	static const Int locoLog = getenv("GGC_RA3_LOCOLOG") ? atoi(getenv("GGC_RA3_LOCOLOG")) : 0;
+	if (locoLog && (Int)obj->getID() == locoLog)
+		fprintf(stderr, "[ra3loco] frame %u at %.2f %.2f facing %.4f vel %.3f %.3f fwd %.3f want %.3f dist %.1f braking %d/%d\n",
+			TheGameLogic->getFrame(), obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(),
+			physics->getVelocity()->x, physics->getVelocity()->y, physics->getForwardSpeed2D(), desiredSpeed, onPathDistToGoal,
+			(int)wasBraking, (int)getFlag(IS_BRAKING));
 
 	physics->setTurning(TURN_NONE);
 	// OpenCNC (Red Alert 3, R11.3): sent by the reverse move order (AIUpdateInterface::isRA3ReverseMove), one that can

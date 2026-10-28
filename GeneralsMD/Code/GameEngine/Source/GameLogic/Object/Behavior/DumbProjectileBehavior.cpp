@@ -741,7 +741,13 @@ UpdateSleepTime DumbProjectileBehavior::update()
 	Real seaZ;
 	if (TheGlobalData->m_ra3Only && m_victimID == INVALID_ID && TheTerrainLogic->isUnderwater(flightStep.x, flightStep.y, &seaZ) &&
 	    flightStep.z < seaZ)
+	{
 		flightStep.z = seaZ;
+		// (R11.5 (6)) on the surface: its physics' fall is not kept (the gravity it gathers each frame would take it, the
+		// frame before it is put back, onto the floor of a shallow sea: sooner at 15 frames a second)
+		if (PhysicsBehavior *physics = getObject()->getPhysics())
+			physics->scrubVelocityZ(0.0f);
+	}
 
 	if (d->m_orientToFlightPath && (!d->m_tumbleRandomly) )
   {

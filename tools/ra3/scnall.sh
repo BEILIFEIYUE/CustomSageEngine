@@ -7,7 +7,8 @@
 # lines, else map_mp_2_feasel1. Each with -noFPSLimit, at most SCN_TIMEOUT seconds (default 150).
 # Output: build/scenarios/<label>/<name>.out|.err; "result" prints each one's expectations line (passed / failed) and
 # its last CRC; "compare" says which differ between two runs (expectations, CRCs).
-# SCN_ENV="VAR=value ...": more variables for the game.
+# SCN_ENV="VAR=value ...": more variables for the game. SCN_BUILD=1: build first (build/claude-jobs/build.sh; its summary
+# in build/scenarios/<label>/build.txt; nothing runs if it fails).
 R="$HOME/mnt/GeneralsGameCode"; B="$R/build"; S="$R/tools/ra3/scenarios"
 ACT="$1"; LABEL="${2:-now}"; shift 2 2>/dev/null
 D="$B/scenarios/$LABEL"
@@ -35,6 +36,7 @@ start)
   JOB="$B/claude-jobs/scnall_job.sh"
   {
     echo 'REPO="$(pwd)"; EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"'
+    [ -n "$SCN_BUILD" ] && echo "bash build/claude-jobs/build.sh > build/scenarios/$LABEL/build.txt 2>&1; grep -q 'xmake exit 0' build/scenarios/$LABEL/build.txt || { echo build failed > build/scenarios/$LABEL/done.txt; exit 1; }"
     for n in $names; do
       map=$(head -8 "$S/$n.txt" | grep -o -- "-ra3skirmish map_[a-z0-9_]*" | head -1 | awk '{print $2}'); map=${map:-map_mp_2_feasel1}
       echo "$SCN_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 ${SCN_TIMEOUT:-150} \"\$EXE\" -setCwd 'C:\\\\personal\\\\GeneralsGameCode\\\\GeneralsMD\\\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish '$map' -ra3scenario 'C:\\\\personal\\\\GeneralsGameCode\\\\tools\\\\ra3\\\\scenarios\\\\$n.txt' > build/scenarios/$LABEL/$n.out 2> build/scenarios/$LABEL/$n.err; echo \"exit \$?\" > build/scenarios/$LABEL/$n.exit"
@@ -44,6 +46,7 @@ start)
   echo "$(echo $names | wc -w) scenarios"
   bash "$R/tools/runwin.sh" "$JOB" 0 ;;
 result)
+  [ -f "$D/build.txt" ] && head -12 "$D/build.txt"
   [ -f "$D/done.txt" ] || echo "(still running: $(ls $D/*.exit 2>/dev/null | wc -l) done)"
   summary "$D" ;;
 compare)

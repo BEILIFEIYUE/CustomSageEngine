@@ -70,8 +70,10 @@ faction: Soviet Japan
 700: threat 12800
 701: expect threatlevel = 1
 701: expect threat = 12800
-775: expect threat = 12500
-775: expect threatlevel = 1
+# (R11.5 (6): it goes down once a second, on the game's whole seconds, not the scenario's: a little earlier here, before
+# the third time at 15 frames a second)
+760: expect threat = 12500
+760: expect threatlevel = 1
 800: expect threatlevel = 0
 800: expect threat = 12350
 # red from 37500 (at most 50000): rank points 2 a second; the enemy's 1 (no threat)

@@ -67,6 +67,7 @@
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
 #include "Common/SageEnums.h"
+#include "Common/RA3OriginalReplay.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Damage.h"
@@ -979,6 +980,15 @@ bool loadScenario(const char *path)
 			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
 			if (!v.empty() && atoi(v[0].c_str()) > 0)
 				g_scn.timebase = (UnsignedInt)atoi(v[0].c_str());
+			continue;
+		}
+		// (V1) "original: <orders file>": an original replay's orders for the local player (tools/ra3/ra3orig.py,
+		// Common/RA3OriginalReplay.h)
+		if (head.size() == 1 && head[0] == "original")
+		{
+			const std::vector<std::string> v = splitWords(s.substr(colon + 1));
+			if (!v.empty())
+				RA3OriginalReplay::load(v[0].c_str(), nullptr);
 			continue;
 		}
 		// (R7.5) "messages: on": the player's commands as GameMessages
@@ -1976,6 +1986,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "quit")
 	{
 		scn("t=%u quit", t);
+		RA3OriginalReplay::report();
 		g_scn.finished = true;
 		scn("expectations: %u passed, %u failed", g_scn.passed, g_scn.failed);
 		RA3Game::gapReport("scenario quit");
@@ -3830,6 +3841,8 @@ void updateScenario()
 	g_scnNow = t;
 	if (!g_scn.pendingNames.empty())
 		namePlaced(t);
+	// (V1) the original replay's orders of this frame
+	RA3OriginalReplay::step(t);
 	for (const ScnCommand &c : g_scn.commands)
 	{
 		if (g_scn.finished)

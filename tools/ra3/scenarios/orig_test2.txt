@@ -1,0 +1,18 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md): the user's original Red Alert 3 game test2 (the
+# Allied units, 2026-10-27; tools/ra3/ref/test2_timeline.md) played in our engine: player 111's commands from its
+# replay (tools/ra3/ra3orig.py: tools/ra3/ref/test2_orders.txt), each at its original frame, as the interface sends
+# them; the original's object ids found as the n-th of a kind made (tools/ra3/ref/test2_ids.txt) or the map's object
+# near a place (tools/ra3/ref/feasel1_mapids.md). The original's computer (easy) is a passive one here: its units, and
+# the orders at them, are left out. Start money 40000 (the original's: 39816 at 8 s, the barracks being paid).
+# Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's); without graphics: -headless -noFPSLimit; with
+# graphics for the side-by-side video (V2): -win.
+# The log: "[ra3original]" lines (each order, done or left out and why; at the end the sums and the ids not found).
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+colors: 3 0
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test2_orders.txt
+0: money 40000
+every 1500: report all
+11230: quit

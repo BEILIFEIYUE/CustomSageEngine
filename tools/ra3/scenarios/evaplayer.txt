@@ -48,10 +48,11 @@ every 30: report c2 v1
 330: expect evaasked StructureCannotBuildDueToFullBuildQueue = 1
 330: expect evaasked StructurePlacementFailed = 1
 330: expect pp status UNDER_CONSTRUCTION
-# a barracks: new construction options
-400: expect evaasked NewConstructionOptions = 0
+# new construction options: the power plant's, from when it is put down (a building unpacking counts already: the
+# original's test2, a refinery ordered 1 s after its power plant was put down), then a barracks'
+400: expect evaasked NewConstructionOptions = 1
 400: spawn bk me SovietBarracks at 1215 1634 facing 0
-440: expect evaasked NewConstructionOptions = 1
+440: expect evaasked NewConstructionOptions = 2
 # the conscripts on hold, and going on
 450: money 5000
 450: bk produce SovietAntiInfantryInfantry 2

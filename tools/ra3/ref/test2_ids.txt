@@ -1,0 +1,50 @@
+# test2 (the Allied units): what the original's object ids of player 111 are (tools/ra3/ref/test2_timeline.md, sections
+# 4-5: the selection portraits in the live video, the order of production and placing). "made <GameObject> <n>": the
+# n-th of that kind made for him (produced, put down, a refinery's free Prospector, out of a sold building).
+# (The map's: tools/ra3/ref/feasel1_mapids.md. The computer's are not known: left out.)
+977 made AlliedConstructionYard 1
+979 made AlliedBarracks 1
+1026 made AlliedPowerPlant 2
+1033 made AlliedNavalYard 1
+1065 made AlliedWarFactory 1
+1091 made AlliedAirfield 1
+1100 made AlliedTechStructure 1
+1105 made AlliedSuperWeaponAdvanced 1
+1178 made AlliedSuperWeapon 1
+1005 made AlliedEngineer 1
+1006 made AlliedEngineer 2
+1060 made AlliedEngineer 3
+1008 made AlliedScoutInfantry 1
+1009 made AlliedScoutInfantry 2
+1041 made AlliedScoutInfantry 3
+1011 made AlliedAntiInfantryInfantry 1
+1014 made AlliedAntiInfantryInfantry 2
+1016 made AlliedAntiInfantryInfantry 3
+1018 made AlliedAntiInfantryInfantry 4
+1021 made AlliedAntiInfantryInfantry 5
+1024 made AlliedAntiInfantryInfantry 6
+1025 made AlliedAntiInfantryInfantry 7
+1028 made AlliedAntiInfantryInfantry 8
+1078 made AlliedAntiInfantryInfantry 11
+1146 made AlliedAntiInfantryInfantry 12
+# (a survivor of the sold buildings: one of them)
+1715 made AlliedAntiInfantryInfantry 13
+# (the first refinery's free one; the second refinery's is the 2nd)
+1012 made AlliedMiner 1
+1096 made AlliedMiner 3
+1082 made AlliedAntiVehicleInfantry 1
+1086 made AlliedAntiAirShip 1
+1087 made AlliedAntiAirVehicleTech1 1
+1090 made AlliedAntiNavalScout 1
+1095 made AlliedAntiInfantryVehicle 1
+1106 made AlliedMCV 1
+1107 made AlliedAntiGroundAircraft 1
+1126 made AlliedFighterAircraft 1
+1145 made AlliedInfiltrationInfantry 1
+1147 made AlliedSupportAircraft 1
+1150 made AlliedAntiNavyShipTech1 1
+1175 made AlliedAntiStructureVehicle 1
+1192 made AlliedAntiVehicleVehicleTech1 1
+1283 made AlliedAntiVehicleVehicleTech3 1
+1304 made AlliedAntiStructureShip 1
+1936 made AlliedBomberAircraft 1

@@ -1418,8 +1418,15 @@ bool vk8::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
 
     VkMemoryRequirements req = {};
     g_api.GetBufferMemoryRequirements(g.device, *buffer, &req);
-    const int type = FindMemoryType(req.memoryTypeBits,
-                                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    // (V2 of the comparison with the original) a buffer only copied into (a frame's capture) is read by the CPU: cached
+    // memory where there is, else reading it back (uncached, write-combined) takes most of a second a 1280x720 frame
+    int type = -1;
+    if (usage == VK_BUFFER_USAGE_TRANSFER_DST_BIT)
+        type = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                                  VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    if (type < 0)
+        type = FindMemoryType(req.memoryTypeBits,
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (type < 0) {
         SetError("no host-visible coherent memory type for a %llu byte buffer", (unsigned long long)size);
         g_api.DestroyBuffer(g.device, *buffer, nullptr);
@@ -2197,6 +2204,9 @@ static bool RecordCapture(VkCommandBuffer cmd)
 static std::vector<unsigned> g_dumpFrames;
 static char g_dumpDir[MAX_PATH] = ".";
 static char g_dumpName[96] = "";   // (R7.8 (6)) VK8_DumpNextFrame: the next presented frame, by this name
+// (V2 of the comparison with the original) a name ending in .jpg is saved by the program's writer (VK8_SetDumpWriter: a
+// JPEG), VK8_DUMP_SCALE (1..4) times smaller; without a writer, as a BMP
+static VK8_DumpWriter g_dumpWriter = nullptr;
 
 static void LoadDumpSettings(void)
 {
@@ -2226,6 +2236,32 @@ static bool DumpThisFrame(unsigned frame)
 static void WriteCaptureBmp(unsigned frame)
 {
     char path[MAX_PATH + 128];
+    const size_t nameLen = std::strlen(g_dumpName);
+    if (g_dumpWriter && nameLen > 4 && _stricmp(g_dumpName + nameLen - 4, ".jpg") == 0) {
+        std::snprintf(path, sizeof(path), "%s\\%s", g_dumpDir, g_dumpName);
+        g_dumpName[0] = 0;
+        char buf[16] = {};
+        int scale = GetEnvironmentVariableA("VK8_DUMP_SCALE", buf, sizeof(buf)) > 0 ? std::atoi(buf) : 1;
+        if (scale < 1) scale = 1;
+        if (scale > 4) scale = 4;
+        const unsigned w = g.captureWidth / (unsigned)scale, h = g.captureHeight / (unsigned)scale;
+        std::vector<unsigned char> rgb((size_t)w * h * 3u);
+        for (unsigned y = 0; y < h; ++y)
+            for (unsigned x = 0; x < w; ++x) {
+                unsigned r = 0, gr = 0, b = 0;
+                for (int dy = 0; dy < scale; ++dy)
+                    for (int dx = 0; dx < scale; ++dx) {
+                        const unsigned p = g.capturePixels[(size_t)(y * scale + dy) * g.captureWidth + x * scale + dx];
+                        r += (p >> 16) & 0xFF; gr += (p >> 8) & 0xFF; b += p & 0xFF;
+                    }
+                const unsigned n = (unsigned)(scale * scale);
+                unsigned char* o = &rgb[((size_t)y * w + x) * 3u];
+                o[0] = (unsigned char)(r / n); o[1] = (unsigned char)(gr / n); o[2] = (unsigned char)(b / n);
+            }
+        if (!g_dumpWriter(path, (int)w, (int)h, rgb.data()))
+            Trace("dump: cannot write %s", path);
+        return;
+    }
     if (g_dumpName[0]) {
         std::snprintf(path, sizeof(path), "%s\\%s.bmp", g_dumpDir, g_dumpName);
         g_dumpName[0] = 0;
@@ -2794,6 +2830,11 @@ extern "C" void VK8_DumpNextFrame(const char* name)
     for (const char* c = name; c && *c && n + 1 < sizeof(g_dumpName); ++c)
         g_dumpName[n++] = (isalnum((unsigned char)*c) || *c == '-' || *c == '_' || *c == '.') ? *c : '_';
     g_dumpName[n] = 0;
+}
+
+extern "C" void VK8_SetDumpWriter(VK8_DumpWriter writer)
+{
+    g_dumpWriter = writer;
 }
 
 extern "C" void VK8_RequestCapture(void)

@@ -295,6 +295,8 @@ private:
 	ObjectID										m_previousOverlap;				///< last frame's object(s) being overlapped
 	ObjectID										m_lastCollidee;						///< ID of the last object I collided with, can be quite old.
 	UnsignedInt									m_motiveForceExpires;			///< frames at which "recent" applyMotiveForce is no longer considered
+	Coord3D											m_ra3MotiveAccel;					///< OpenCNC (Red Alert 3): the motive acceleration not integrated yet
+	UnsignedInt									m_ra3MotiveFrame;					///< OpenCNC (Red Alert 3): the frame it was given on
 	Real												m_extraBounciness;				///< modifier to ground stiffness
 	Real												m_extraFriction;					///< modifier to friction(s)
 	ProjectileUpdateInterface*	m_pui;

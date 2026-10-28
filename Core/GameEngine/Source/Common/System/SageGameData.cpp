@@ -509,9 +509,13 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		cam.valid = true;
 		cam.minHeight = cs.getFloat("DefaultMinHeight");
 		cam.maxHeight = cs.getFloat("DefaultMaxHeight");
-		// (R10.2) Red Alert 3's DefaultPitchAngle (52.5) is the view's angle from straight down: the engine's pitch is
-		// from the ground (52.5 as the engine's looked nearly straight down; 37.5 gives Red Alert 3's own pictures)
-		cam.pitch = 90.0f - cs.getFloat("DefaultPitchAngle");
+		// (V2 of the comparison with the original) Red Alert 3's DefaultPitchAngle (52.5) is the view's angle down from the
+		// horizon, as the engine's pitch: the original's test2 replay keeps its camera (its place: 550 over the ground; its
+		// turn: 37.5 degrees from straight down), and the pictures of our view from there, with Red Alert 3's field of view
+		// (W3DView::applyRA3FieldOfView), are the original's video's. (R10.2 took it as from straight down, 37.5 from
+		// the horizon, matching screenshots with the engine's narrower view.) GGC_RA3_CAMERA_OLD=1: as R10.2
+		const bool cameraOld = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
+		cam.pitch = cameraOld ? 90.0f - cs.getFloat("DefaultPitchAngle") : cs.getFloat("DefaultPitchAngle");
 		cam.yaw = cs.getFloat("DefaultYawAngle");
 		cam.scrollAmountCutoff = cs.getFloat("ScrollAmountCutoff");
 		cam.adjustSpeed = cs.getFloat("CameraAdjustSpeed");

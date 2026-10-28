@@ -55,10 +55,12 @@ faction: Soviet Allies
 60: expect objects OrbitalRefuseMeteor >= 1
 120: expect objects OrbitalRefuseSatteliteDebris_Level1 = 3
 120: expect objects OrbitalRefuseEffectLvl1 = 1
-300: expect objects OrbitalRefuseSatteliteDebris_Level1 = 0
-300: expect a1 gone
-300: expect a2 gone
-300: expect a3 dead
+# (R11.5 (6): the debris fly at their FlingObject Speed, a distance a logic frame of the original's 15 a second: at 15
+# they are down and the tanks under them dead by 420, at 30 they were twice as fast, by 300)
+430: expect objects OrbitalRefuseSatteliteDebris_Level1 = 0
+430: expect a1 gone
+430: expect a2 gone
+430: expect a3 dead
 # the Magnetic Satellite: held, lifted, dead at the top
 150: expect b1 disabled HELD
 150: expect b1 status LIFTED_INTO_AIR
@@ -66,10 +68,11 @@ faction: Soviet Allies
 300: expect b1 height > 300
 420: expect b1 gone
 # the Magnetic Singularity: drawn in and crushed; the infantryman's body on the ground
+# (R11.5 (6): pulled faster by GatherAcceleration each logic frame: at 15 a second the last one is in by 270, 240 at 30)
 240: expect c1 gone
-240: expect c3 gone
-240: expect c2 dead
-240: expect c2 height < 5
+280: expect c3 gone
+280: expect c2 dead
+280: expect c2 height < 5
 # the Time Bomb: the seed, the bomb (the tanks are no civilians: still here), 7 s, the blast
 60: expect objects AlliedTimeBombLvl1Seed = 1
 125: expect objects AlliedTimeBombLvl1Seed = 0

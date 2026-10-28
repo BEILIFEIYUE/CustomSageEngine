@@ -130,6 +130,22 @@ static void normAngle(Real &angle)
 
 Real W3DView::getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const
 {
+	// OpenCNC (V2 of the comparison with the original): in Red Alert 3 mode the sea's surface where there is water (the
+	// original's camera stays 550 over the sea, its test2 replay: not lower over the sea's floor). GGC_RA3_CAMERA_OLD=1:
+	// the ground's
+	static const Bool cameraOld = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
+	if (TheGlobalData->m_ra3Only && !cameraOld)
+	{
+		auto at = [](Real px, Real py)
+		{
+			Real ground = TheTerrainLogic->getGroundHeight(px, py), water = 0.0f;
+			if (TheTerrainLogic->isUnderwater(px, py, &water) && water > ground)
+				ground = water;
+			return ground;
+		};
+		return (at(x, y) + at(x + terrainSampleSize, y - terrainSampleSize) + at(x - terrainSampleSize, y - terrainSampleSize) +
+		        at(x + terrainSampleSize, y + terrainSampleSize) + at(x - terrainSampleSize, y + terrainSampleSize)) / 5.0f;
+	}
 	Real terrainHeight = TheTerrainLogic->getGroundHeight(x, y);
 
 #if PRESERVE_RETAIL_SCRIPTED_CAMERA
@@ -230,6 +246,22 @@ void W3DView::setHeight(Int height)
 	m_cameraAreaConstraintsValid = false;
 	m_recalcCamera = true;
 	m_lastScreenToTerrainValid = false;
+	applyRA3FieldOfView();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (V2 of the comparison with the original): Red Alert 3's view is as high (up and down) as the engine's 50
+	degrees across were at 4:3 (38.6 degrees), whatever the window's shape: at 16:9 it is wider (63.6 degrees across)
+	than the engine's (50 across, 29.5 up and down). Found from the original's test2 replay (its camera's place and turn)
+	against its video. GGC_RA3_CAMERA_OLD=1: the engine's. */
+//-------------------------------------------------------------------------------------------------
+void W3DView::applyRA3FieldOfView()
+{
+	static const Bool old = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || old || getHeight() <= 0 || getWidth() <= 0)
+		return;
+	const Real aspect = (Real)getWidth() / (Real)getHeight();
+	m_3DCamera->Set_View_Plane(2.0f * atanf(tanf(DEG_TO_RADF(25.0f)) * 0.75f * aspect), -1);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -249,6 +281,7 @@ void W3DView::setWidth(Int width)
 	//we want to maintain the same scale, so we'll need to adjust the fov.
 	//default W3D fov for full-screen is 50 degrees.
 	m_3DCamera->Set_View_Plane((Real)width/(Real)TheDisplay->getWidth()*DEG_TO_RADF(50.0f),-1);
+	applyRA3FieldOfView();
 
 	m_cameraAreaConstraintsValid = false;
 	m_recalcCamera = true;
@@ -292,8 +325,13 @@ void W3DView::buildCameraPosition( Vector3& sourcePos, Vector3& targetPos )
 
 	// TheSuperHackers @info The default pitch affects the look-at distance to the target.
 	// This is strange math which would need special attention when changed.
+	// OpenCNC (V2): in Red Alert 3 mode from its own default pitch (52.5 degrees), so that the camera is its height
+	// (550) over the ground there, as the original's (its test2 replay); the engine's 37.5 put it 717 high
+	static const Bool cameraOld = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
+	const Real defaultPitch = (TheGlobalData->m_ra3Only && !cameraOld && TheGlobalData->m_cameraPitch > 1.0f) ?
+	                          DEG_TO_RADF(TheGlobalData->m_cameraPitch) : ViewDefaultPitchRadians;
 	sourcePos.Z = getCameraOffsetZ();
-	sourcePos.Y = -(sourcePos.Z / tan(ViewDefaultPitchRadians));
+	sourcePos.Y = -(sourcePos.Z / tan(defaultPitch));
 	sourcePos.X = -(sourcePos.Y * tan(ViewDefaultYawRadians));
 
 	// set position of camera itself
@@ -318,7 +356,7 @@ void W3DView::buildCameraPosition( Vector3& sourcePos, Vector3& targetPos )
 	const Matrix3D angleTransform( Vector3( 0.0f, 0.0f, 1.0f ), angle - ViewDefaultYawRadians );
 
 	// construct a matrix to rotate around the left vector by the given angle
-	const Matrix3D pitchTransform( Vector3( -1.0f, 0.0f, 0.0f ), pitch - ViewDefaultPitchRadians );
+	const Matrix3D pitchTransform( Vector3( -1.0f, 0.0f, 0.0f ), pitch - defaultPitch );
 
 	// rotate camera position (pitch, then angle)
 #ifdef ALLOW_TEMPORARIES

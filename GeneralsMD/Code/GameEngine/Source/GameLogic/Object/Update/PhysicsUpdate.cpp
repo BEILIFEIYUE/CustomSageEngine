@@ -218,6 +218,8 @@ PhysicsBehavior::PhysicsBehavior( Thing *thing, const ModuleData* moduleData ) :
 	m_pitchRate = 0.0f;
 	m_mass = getPhysicsBehaviorModuleData()->m_mass;
 	m_motiveForceExpires = 0;
+	m_ra3MotiveAccel.zero();
+	m_ra3MotiveFrame = 0;
 
 	m_flags = 0;
 	m_extraBounciness = 0.0f;
@@ -421,7 +423,27 @@ Bool PhysicsBehavior::isMotive() const
 void PhysicsBehavior::applyMotiveForce( const Coord3D *force )
 {
 	m_motiveForceExpires = 0; // make it accept this force unquestioningly :)
-	applyForce(force);
+	// OpenCNC (Red Alert 3, R11.5 (6)): asleep (not moving), it is woken for the next frame by the force; its locomotor,
+	// driving it again before it has moved (it sees no speed yet), would give it the same force once more: twice its
+	// speed on its first frame (a whole speed in one frame at 15 frames a second). A motive force from an earlier frame
+	// not integrated yet is replaced by this one.
+	if (TheGlobalData->m_ra3Only)
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if (m_ra3MotiveFrame != now)
+		{
+			m_accel.sub(m_ra3MotiveAccel);
+			m_ra3MotiveAccel.zero();
+			m_ra3MotiveFrame = now;
+		}
+		const Coord3D before = m_accel;
+		applyForce(force);
+		m_ra3MotiveAccel.x += m_accel.x - before.x;
+		m_ra3MotiveAccel.y += m_accel.y - before.y;
+		m_ra3MotiveAccel.z += m_accel.z - before.z;
+	}
+	else
+		applyForce(force);
 	m_motiveForceExpires = TheGameLogic->getFrame() + MOTIVE_FRAMES;
 }
 
@@ -429,6 +451,7 @@ void PhysicsBehavior::applyMotiveForce( const Coord3D *force )
 void PhysicsBehavior::resetDynamicPhysics()
 {
 	m_accel.zero();
+	m_ra3MotiveAccel.zero();
 	m_prevAccel.zero();
 	m_vel.zero();
 	m_velMag = 0.0f;
@@ -651,6 +674,12 @@ UpdateSleepTime PhysicsBehavior::update()
 
 	Coord3D prevPos = *obj->getPosition();
 	m_prevAccel = m_accel;
+	m_ra3MotiveAccel.zero();	// (Red Alert 3: integrated now)
+	// (R11.5 (6), a test aid) GGC_RA3_PROJLOG=1: where each projectile is each frame
+	static const Bool projLog = getenv("GGC_RA3_PROJLOG") != nullptr;
+	if (projLog && obj->isKindOf(KINDOF_PROJECTILE))
+		fprintf(stderr, "[ra3proj] frame %u %u %s at %.1f %.1f %.1f vel %.2f %.2f %.2f\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), prevPos.x, prevPos.y, prevPos.z, m_vel.x, m_vel.y, m_vel.z);
 
 	if (!obj->isDisabledByType(DISABLED_HELD))
 	{

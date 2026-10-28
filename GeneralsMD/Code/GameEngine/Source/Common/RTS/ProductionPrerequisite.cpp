@@ -45,6 +45,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/ProductionPrerequisite.h"
+#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -129,7 +130,9 @@ Int ProductionPrerequisite::calcNumPrereqUnitsOwned(const Player *player, Int co
 		cnt = MAX_PREREQ;
 	for (int i = 0; i < cnt; i++)
 		tmpls[i] = unitAt(i);
-	player->countObjectsByThingTemplate(cnt, tmpls, false, counts);
+	// OpenCNC (Red Alert 3, V1: the original's test2 replay, a refinery ordered 1 s after its power plant was put down):
+	// a building being put up (unpacking where it was put down) counts already
+	player->countObjectsByThingTemplate(cnt, tmpls, false, counts, !TheGlobalData->m_ra3Only);
 	return cnt;
 }
 

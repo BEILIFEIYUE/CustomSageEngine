@@ -625,6 +625,9 @@ const VK8_ProgramApi* VK8_GetProgramApi(void);
 void VK8_RequestCapture(void);
 // (R7.8 (6)) the next presented frame saved as VK8_DUMP_DIR\<name>.bmp (default: the current directory)
 void VK8_DumpNextFrame(const char* name);
+// (V2) the writer of a dump named <name>.jpg (the program's JPEG writer: 24-bit RGB rows, top down); nonzero: written
+typedef int (*VK8_DumpWriter)(const char* path, int width, int height, const unsigned char* rgb);
+void VK8_SetDumpWriter(VK8_DumpWriter writer);
 int  VK8_CaptureSize(unsigned* width, unsigned* height);    // 0 if nothing captured
 int  VK8_ReadCapturedPixel(unsigned x, unsigned y, unsigned* argb);
 

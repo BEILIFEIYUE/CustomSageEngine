@@ -11,21 +11,23 @@
 0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
 2: af produce AlliedFighterAircraft 2
 # both made (10 s each), sent away
-640: find a1 AlliedFighterAircraft near af 0 0
+# (R11.5 (6): both named now: the first one, a second after its order, may still be nearer the airfield than the
+# second on its pad, at 15 frames a second)
+640: group ap AlliedFighterAircraft
 640: expect objects AlliedFighterAircraft = 2
-641: a1 move near start 0 -700
-680: find a2 AlliedFighterAircraft near af 0 0
-681: a2 move near start 200 -700
-800: expect a1 height > 50
-800: expect a1 distance near af 0 0 > 400
+641: ap#1 move near start 0 -700
+681: ap#2 move near start 200 -700
+800: expect ap#1 height > 50
+800: expect ap#1 distance near af 0 0 > 400
 # its return button: back on its pad, faster for a while
-801: a1 ability RA3_SpecialPowerReturnToProducer
-803: expect a1 modified AttributeModifier_ReturnToBase
-1100: expect a1 height < 3
-1100: expect a1 distance near af 0 0 < 80
-1100: expect a2 height > 50
+801: ap#1 ability RA3_SpecialPowerReturnToProducer
+803: expect ap#1 modified AttributeModifier_ReturnToBase
+1100: expect ap#1 height < 3
+1100: expect ap#1 distance near af 0 0 < 80
+1100: expect ap#2 height > 50
 # the airfield's recall: the other one too
 1101: af ability RA3_SpecialPower_RecallAllAircraft
-1400: expect a2 height < 3
-1400: expect a2 distance near af 0 0 < 80
-1401: quit
+# (R11.5 (6): down on the pad at its PreferredHeightDamping a logic frame: slower at the original's 15 a second)
+1500: expect ap#2 height < 3
+1500: expect ap#2 distance near af 0 0 < 80
+1501: quit

@@ -40,8 +40,9 @@
 # the target painter's toggle reloads for 2 s (60 frames), the riot shield's at once
 13: expect gd notready RA3_SpecialPower_ToggleTargetPainter
 13: expect pk ready RA3_SpecialPower_ToggleRiotShield
-69: expect gd notready RA3_SpecialPower_ToggleTargetPainter
-71: expect gd ready RA3_SpecialPower_ToggleTargetPainter
+# (a logic frame either side: two frames here at Red Alert 3's 15 a second)
+67: expect gd notready RA3_SpecialPower_ToggleTargetPainter
+73: expect gd ready RA3_SpecialPower_ToggleTargetPainter
 # and back
 every 30: report pk gd hm
 300: pk ability RA3_SpecialPower_ToggleRiotShield

@@ -2063,13 +2063,23 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 		const char *ownerType = "damagedOwner";
 		if (damageInfo->in.m_damageType == DAMAGE_FLAME && getTemplate()->hasRA3Eva("damagedByFireOwner"))
 			ownerType = "damagedByFireOwner";
-		// (R6.10 (3)) by a stealth unit not detected: ambushed
-		else if (source->testStatus(OBJECT_STATUS_STEALTHED) && !source->testStatus(OBJECT_STATUS_DETECTED) &&
-		         getTemplate()->hasRA3Eva("ambushed"))
+		// (R6.10 (3)) by a stealth unit not detected: ambushed. (R11.5 (6)) Or one that is hidden but for its firing
+		// (CAN_STEALTH, firing now): its stealth goes off while it fires (STEALTH_NOT_WHILE_ATTACKING) -- at 15 frames a
+		// second its shot lands after that, on the frame the stealth goes
+		else if ((source->testStatus(OBJECT_STATUS_STEALTHED) ||
+		          (source->testStatus(OBJECT_STATUS_CAN_STEALTH) && source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON))) &&
+		         !source->testStatus(OBJECT_STATUS_DETECTED) && getTemplate()->hasRA3Eva("ambushed"))
 			ownerType = "ambushed";
 		else if (source->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED &&
 		         getTemplate()->hasRA3Eva("damagedFromShroudedSourceOwner"))
 			ownerType = "damagedFromShroudedSourceOwner";
+		// (R11.5 (6), a test aid) GGC_RA3_EVALOG=1: what each hurt says, and why
+		static const Bool evaLog = getenv("GGC_RA3_EVALOG") != nullptr;
+		if (evaLog)
+			fprintf(stderr, "[ra3eva] frame %u %u hurt by %u (stealthed %d can %d firing %d detected %d): %s\n",
+				TheGameLogic->getFrame(), (unsigned)getID(), (unsigned)source->getID(),
+				(int)source->testStatus(OBJECT_STATUS_STEALTHED), (int)source->testStatus(OBJECT_STATUS_CAN_STEALTH),
+				(int)source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON), (int)source->testStatus(OBJECT_STATUS_DETECTED), ownerType);
 		TheEva->playRA3About(this, ownerType, "damagedAlly", nullptr);
 	}
 

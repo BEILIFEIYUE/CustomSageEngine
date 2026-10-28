@@ -47,8 +47,10 @@ every 30: report iw ts t2 sh ko en sg
 20: measure en
 80: measure iw report
 80: measure en report
-# banzai: 50 x1.5; the sprint: 40 x1.5
-80: expect iw speed > 72
+# banzai: 50 x1.5; the sprint: 40 x1.5 (the mean of its moving frames: its first ones, turning and speeding up, count
+# for more at 15 frames a second: 71.3, 72.2 at 30; its top speed is 75 at both)
+80: expect iw speed > 70
+80: expect iw topspeed > 74
 80: expect iw speed < 78
 80: expect en speed > 57
 80: expect en speed < 63

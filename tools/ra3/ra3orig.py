@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Turns one player's commands in an original Red Alert 3 replay (.RA3Replay 1.12) into an orders file our engine plays
+(V1 of claude/红警3原版对照方案.md: the original's replay in our engine; the scenario line "original: <file>",
+GeneralsMD/Code/GameEngine/Source/Common/RA3OriginalReplay.cpp).
+
+  python ra3orig.py <file.RA3Replay> --ids <ids.txt> [--mapids <mapids.md>] [--player <name>] [-o <orders.txt>]
+
+--ids: what the original's object ids are (found from the videos: tools/ra3/ref/test2_ids.txt): lines
+  "<id> start|made <GameObject> [<n>]" -- the player's starting object of that kind, or the n-th of that kind made for
+  him (in the order they came to be: produced, put down, given by a refinery, out of a sold building).
+--mapids: the map's objects (tools/ra3/ref/feasel1_mapids.md: lines "<id> <GameObject> <x> <y>"): the nearest of that
+  kind to that place.
+Ids not in either (the computer's units) are written as they are; the engine leaves them out.
+
+The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <y>"), then one line an order:
+  <frame> select [<id> ...]          (a new selection; none: nothing selected)
+  <frame> unselect <id>
+  <frame> move <x> <y> <z> [facing <radians>]
+  <frame> attack|forceattack|enter|dock|sell <id>
+  <frame> forceground <x> <y> <z>
+  <frame> evacuate <id>              <frame> stop
+  <frame> rally <id> <x> <y> <z>
+  <frame> produce|construct|cancelconstruct|research|cancelresearch <id> <name>
+  <frame> place <id> <building> <x> <y> <z> <angle>
+  <frame> power <id> <SpecialPower> [at <x> <y> <z>] [target <id>] [angle <radians>]
+  <frame> end
+  <frame> camera <x> <y> <z> <qx> <qy> <qz> <qw>   (the player's camera: where it is, its turn)
+The frames are the original's logic frames (15 a second) from the start of the game.
+"""
+import argparse
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ra3replay  # noqa: E402
+
+
+def arg(c, i, kind=None):
+    """the i-th argument group's values"""
+    a = c['args']
+    if i >= len(a):
+        return None
+    if kind and a[i][0] != kind:
+        return None
+    return a[i][1]
+
+
+def pos(p):
+    return '%.2f %.2f %.2f' % p
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('replay')
+    ap.add_argument('--ids', required=True)
+    ap.add_argument('--mapids')
+    ap.add_argument('--player', help='the player whose commands are taken (default: the first human)')
+    ap.add_argument('-o', '--out')
+    a = ap.parse_args()
+    names = ra3replay.load_names()
+    h, cmds, cams, _ = ra3replay.read(a.replay, names)
+
+    def name(v):
+        return names.get(v, '0x%08x' % v)
+
+    humans = [s for s in h['settings']['slots'] if s.get('kind') == 'human']
+    who = a.player or (humans[0]['name'] if humans else None)
+    # the player's index in the commands: his slot (player byte / 8 - 2 is the slot)
+    slot = next((s['slot'] for s in h['settings']['slots'] if s.get('name') == who), 0)
+
+    out = ['# the orders of "%s" (slot %d) in %s (%s, %s), %d frames' %
+           (who, slot, os.path.basename(a.replay), h['map_name'], h['settings'].get('map', ''), h.get('last_frame') or 0),
+           '# made by tools/ra3/ra3orig.py; the frames: the original\'s logic frames (15 a second)']
+    out.append('map %s' % h['settings'].get('map', '').split('/')[-1])
+    for line in open(a.ids, encoding='utf-8'):
+        line = line.split('#')[0].strip()
+        if line:
+            out.append('id ' + line)
+    if a.mapids:
+        for line in open(a.mapids, encoding='utf-8'):
+            m = re.match(r'^(\d+) ([A-Za-z_0-9]+) (-?[\d.]+) (-?[\d.]+)\s*$', line)
+            if m:
+                out.append('id %s map %s %s %s' % m.groups())
+
+    skipped = {}
+    for c in cmds:
+        if c['player'] != slot or not c['ok']:
+            continue
+        f, k, low = c['frame'], c['cmd'], c['pbyte'] & 7
+        o = None
+        if k == 0x21 or k == 0x47:
+            continue
+        if k == 0xF5:
+            ids = arg(c, 1, 'obj') or []
+            o = 'select ' + ' '.join(str(i) for i in ids if i)
+        elif k == 0xF8:
+            o = 'select'
+        elif k == 0xF9:
+            o = 'unselect %d' % arg(c, 0)[0]
+        elif k == 0x14:
+            o = 'move ' + pos(arg(c, 0)[0])
+        elif k == 0x2C:
+            o = 'move %s facing %.4f' % (pos(arg(c, 0)[0]), arg(c, 1)[0])
+        elif k == 0x0D:
+            o = 'attack %d' % arg(c, 0)[0]
+        elif k == 0x0E:
+            o = 'forceattack %d' % arg(c, 0)[0]
+        elif k == 0x0F:
+            o = 'forceground ' + pos(arg(c, 0)[0])
+        elif k == 0x10:
+            v = arg(c, 0, 'obj') or []
+            t = v[-1] if v else 0
+            if not t:
+                t5 = arg(c, 1, 'int5')
+                t = t5[0] if t5 else 0
+            o = 'enter %d' % t
+        elif k == 0x48:
+            o = 'dock %d' % arg(c, 0)[0]
+        elif k == 0x0C:
+            o = 'evacuate %d' % arg(c, 1)[0]
+        elif k == 0x1A:
+            o = 'stop'
+        elif k == 0x0A:
+            o = 'sell %d' % arg(c, 0)[0]
+        elif k == 0x02:
+            o = 'rally %d %s' % (arg(c, 0)[0], pos(arg(c, 1)[0]))
+        elif k == 0x03 or k == 0x04:
+            o = '%s %d %s' % ('research' if k == 0x03 else 'cancelresearch', arg(c, 1)[0], name(arg(c, 0)[0]))
+        elif k == 0x05:
+            o = 'produce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
+        elif k == 0x07:
+            o = 'construct %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
+        elif k == 0x08:
+            o = 'cancelconstruct %d %s' % (arg(c, 0)[0], name(arg(c, 1)[1]))
+        elif k == 0x09:
+            o = 'place %d %s %s %.4f' % (arg(c, 0)[0], name(arg(c, 1)[0]), pos(arg(c, 2)[0]), arg(c, 3)[0])
+        elif k == 0x01 and low == 0 and not c['args']:
+            o = 'end'
+        elif k == 0x01:
+            # power, target, (0, 1), unit, target's position
+            o = 'power %d %s target %d' % (arg(c, 3)[0], name(arg(c, 0)[0]), arg(c, 1)[0])
+        elif k == 0x00:
+            # power, position, angle, target 0, (0, 1), unit
+            o = 'power %d %s at %s angle %.4f' % (arg(c, 5)[0], name(arg(c, 0)[0]), pos(arg(c, 1)[0]), arg(c, 2)[0])
+        elif k == 0xFF:
+            # power, position, target 0, (0, 1), unit or building
+            o = 'power %d %s at %s' % (arg(c, 4)[0], name(arg(c, 0)[0]), pos(arg(c, 1)[0]))
+        elif k == 0xFE:
+            # (power, 0, 1), (unit, 0)
+            o = 'power %d %s' % (arg(c, 1)[0], name(arg(c, 0)[0]))
+        if o is None:
+            skipped[k] = skipped.get(k, 0) + 1
+            continue
+        out.append('%d %s' % (f, o))
+    # the player's camera (every 15 frames and when it jumps): its place and its turn (a quaternion: the pitch about x)
+    view = None
+    for c in cams:
+        if 'view' in c:
+            view = c['view']
+        if 'pos' in c and view:
+            out.append('%d camera %s %.4f %.4f %.4f %.4f' % ((c['time'], pos(c['pos'])) + tuple(view)))
+    if skipped:
+        out.append('# left out: ' + ', '.join('%02X x%d' % kv for kv in sorted(skipped.items())))
+    text = '\n'.join(out) + '\n'
+    if a.out:
+        open(a.out, 'w', encoding='utf-8').write(text)
+        print('%s: %d lines' % (a.out, len(out)))
+    else:
+        sys.stdout.write(text)
+
+
+if __name__ == '__main__':
+    main()

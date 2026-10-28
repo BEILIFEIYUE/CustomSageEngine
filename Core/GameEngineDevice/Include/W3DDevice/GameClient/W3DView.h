@@ -162,6 +162,7 @@ public:
 
 	virtual void setWidth( Int width ) override;
 	virtual void setHeight( Int height ) override;
+	void applyRA3FieldOfView();	///< OpenCNC (V2): Red Alert 3's field of view (W3DView.cpp)
 	virtual void setOrigin( Int x, Int y) override;			///< Sets location of top-left view corner on display
 
 	virtual void scrollBy( const Coord2D *delta ) override;  ///< Shift the view by the given delta

@@ -41,7 +41,9 @@
 1450: measure vi
 1451: vi attack wf
 1500: expect vi height < 3
-1700: expect vi height > 100
+# (R11.5 (6): down on its pad at its locomotor's PreferredHeightDamping, a part of the height left each logic frame
+# (the data's, per frame of the original's 15 a second): 4 s at 15, 2 s at 30; reloaded 10 s after, up again by 1740)
+1740: expect vi height > 100
 2000: expect vi shots >= 2
 # the four Apollos on their pads
 1300: expect objects AlliedFighterAircraft = 4
