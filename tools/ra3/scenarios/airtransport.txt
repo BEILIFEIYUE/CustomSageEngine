@@ -18,8 +18,10 @@
 300: expect tb height > 100
 400: tb evacuate
 # (R11.5 (6): down at its locomotor's PreferredHeightDamping, a part of the height left each logic frame (the data
-# is per frame of the original's 15 a second): twice as long as at 30, on the ground by 520)
-520: expect tb height < 5
+# is per frame of the original's 15 a second): twice as long as at 30, on the ground for a moment about 485 (the
+# passengers get out only when it is down: out and on the ground by 520), up again)
+520: expect c1 outside
+520: expect c1 height < 3
 600: expect tb passengers = 0
 600: expect tb height > 100
 600: expect c1 outside

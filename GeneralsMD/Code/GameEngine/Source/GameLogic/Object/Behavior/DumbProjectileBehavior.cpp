@@ -741,13 +741,13 @@ UpdateSleepTime DumbProjectileBehavior::update()
 	Real seaZ;
 	if (TheGlobalData->m_ra3Only && m_victimID == INVALID_ID && TheTerrainLogic->isUnderwater(flightStep.x, flightStep.y, &seaZ) &&
 	    flightStep.z < seaZ)
-	{
 		flightStep.z = seaZ;
-		// (R11.5 (6)) on the surface: its physics' fall is not kept (the gravity it gathers each frame would take it, the
-		// frame before it is put back, onto the floor of a shallow sea: sooner at 15 frames a second)
+	// (R11.5 (6)) put on its way each frame: its physics' fall is not kept -- the gravity it gathers each frame would take
+	// it, before it is put back, under the sea's surface or into the ground near the end of its way, sooner at 15 frames a
+	// second (the Naginata's spread of torpedoes went off 20 short of the Stingray they were sent at)
+	if (TheGlobalData->m_ra3Only)
 		if (PhysicsBehavior *physics = getObject()->getPhysics())
 			physics->scrubVelocityZ(0.0f);
-	}
 
 	if (d->m_orientToFlightPath && (!d->m_tumbleRandomly) )
   {

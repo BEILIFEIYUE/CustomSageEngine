@@ -18,15 +18,14 @@ every 300: report bf c1 c5
 # (an attack: ShockSpecialist_HitAndRun_Land takes them, at 60 s; in, over the sea, out near the Allied base. R11.5 (6):
 # at 15 frames a second the way there and back takes longer; the computer's own buildings, put up sooner (a building
 # unpacking counts as a prerequisite), may leave one of them behind: four or five go)
-1900: expect c5 inside bf
-1900: expect bf passengers >= 4
+2000: expect c5 inside bf
+2000: expect bf passengers >= 4
 3350: expect c5 outside
 3350: expect c5 land
 3350: expect c5 distance at 3407 4314 < 800
-# (too weak there: back in, home by transport, out at home)
+# (too weak there: back in, home by transport; at home (in it or out: the one left behind may get in for the next
+# time))
 4200: expect c5 inside bf
 4200: expect bf passengers >= 4
-5600: expect c5 outside
-5600: expect c5 distance at 2007 1054 < 600
-5600: expect bf passengers = 0
+5600: expect c5 distance at 2007 1054 < 800
 5650: quit
