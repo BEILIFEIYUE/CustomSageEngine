@@ -4118,6 +4118,12 @@ void AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourceTy
   if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) )
     return;
 
+	// OpenCNC (V3 of the comparison with the original): in Red Alert 3 the player's order to let them out replaces what the
+	// transport was doing: an attack stops (the original's test2: the IFV firing at the ground with its Peacekeeper was
+	// silent once he got out; ours went on firing at the ground for 45 s, until its next order). GGC_RA3_EVACFIRE=1: as before
+	static const Bool evacFire = getenv("GGC_RA3_EVACFIRE") && getenv("GGC_RA3_EVACFIRE")[0] == '1';
+	if (TheGlobalData->m_ra3Only && !evacFire && cmdSource == CMD_FROM_PLAYER && isAttacking())
+		privateIdle(cmdSource);
 
 	ContainModuleInterface *contain = getObject()->getContain();
 	if( contain )

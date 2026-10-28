@@ -26,6 +26,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -156,6 +157,13 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTe
 	m_until = m_started + std::max<UnsignedInt>(d->m_duration, 1);
 	m_absorbed = 0.0f;
 	setStatus(TRUE);
+	// (V3 of the comparison with the original) the shield's order replaces what the Athena was doing: an attack stops (the
+	// original's test2: one beam at the ground, none once the shield was up; ours fired 7 more, one every 110 frames).
+	// GGC_RA3_SHIELDFIRE=1: as before
+	static const Bool shieldFire = getenv("GGC_RA3_SHIELDFIRE") && getenv("GGC_RA3_SHIELDFIRE")[0] == '1';
+	if (AIUpdateInterface *ai = obj->getAI())
+		if (!shieldFire && ai->isAttacking())
+			ai->aiIdle(CMD_FROM_AI);
 	s_up.push_back(obj->getID());
 	setWakeFrame(obj, UPDATE_SLEEP(m_until - m_started));
 	return TRUE;
