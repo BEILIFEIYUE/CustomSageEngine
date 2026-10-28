@@ -1196,7 +1196,7 @@ void render(CameraClass *camera)
 	if (!camera || !RA3Render::ready())
 		return;
 	// the particle clock: client time, at most a quarter second a frame
-	const DWORD now = GetTickCount();
+	const DWORD now = RA3Render::clientMilliseconds();
 	double dt = g.lastTick ? std::min(0.25, (now - g.lastTick) / 1000.0) : 0.0;
 	g.lastTick = now;
 	// (R10.16) GGC_RA3_LOGIC_CLOCK=1: the logic's frames instead (pictures of a scenario, each taken a logic frame on,

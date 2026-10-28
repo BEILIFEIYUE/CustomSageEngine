@@ -138,6 +138,20 @@ public:
 
 /// whether the Vulkan backend can draw shader programs (looked up once)
 bool ready();
+/// (time) seconds since the renderer was first asked, from the performance counter, from 1: the effects' Time (the clouds'
+/// shadows, the waves, scrolling textures). It stays small, so a float keeps it to the millisecond -- GetTickCount() / 1000
+/// was the machine's uptime: after two weeks a float holds it only to 1/8 s, and the clouds and the waves moved in jerks
+/// eight times a second. clientMilliseconds(): the same in milliseconds (from 1000), for the steps of the clocks (finer
+/// than GetTickCount()'s 15.6 ms)
+double clientSeconds();
+unsigned clientMilliseconds();
+/// (effectTime) the effects' Time (the one Time every effect reads: the clouds' offset, the waves and the foam, scrolling and
+/// spinning textures): clientSeconds() (GGC_RA3_LOGIC_CLOCK=1: the logic's, 1 + frame / logic frames a second) times
+/// effectTimeRate(), 2: in the original's videos the clouds' shadows go twice CloudOffsetPerSecond (test2, the camera still
+/// at the start: 47 and 18 pixels a second, ours 23.7 and 8.9, the same direction) and the sea changes 2-2.5 times as fast.
+/// GGC_RA3_EFFECT_TIME_RATE=<rate> to compare. (The particles keep their own clock.)
+float effectTime();
+float effectTimeRate();
 /// a model by W3DContainer instance id or name; loaded once, nullptr when it cannot be drawn
 const Model *model(uint32_t containerId);
 const Model *model(const char *name);

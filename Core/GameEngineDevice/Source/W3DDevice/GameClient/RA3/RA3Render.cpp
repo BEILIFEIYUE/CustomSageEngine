@@ -25,11 +25,13 @@
 #include "W3DDevice/GameClient/RA3/RA3EffectData.h"
 
 #include "Common/Debug.h"
+#include "Common/GameCommon.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAssetStream.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
+#include "GameLogic/GameLogic.h"
 
 #include "gfxprogram.h"
 #include "gfx_support.h"
@@ -2205,6 +2207,46 @@ void destroyBuffer(unsigned long long buffer)
 {
 	if (g_api && buffer)
 		g_api->DestroyBuffer(buffer);
+}
+
+double clientSeconds()
+{
+	// GGC_RA3_TICKCLOCK=1: the old clock (the machine's uptime, GetTickCount() / 1000), to compare
+	static const bool tickClock = getenv("GGC_RA3_TICKCLOCK") && getenv("GGC_RA3_TICKCLOCK")[0] == '1';
+	if (tickClock)
+		return (double)(float)(GetTickCount() / 1000.0f);
+	static LARGE_INTEGER frequency = {}, start = {};
+	LARGE_INTEGER now;
+	QueryPerformanceCounter(&now);
+	if (frequency.QuadPart == 0)
+	{
+		QueryPerformanceFrequency(&frequency);
+		start = now;
+	}
+	return 1.0 + (double)(now.QuadPart - start.QuadPart) / (double)(frequency.QuadPart ? frequency.QuadPart : 1);
+}
+
+unsigned clientMilliseconds()
+{
+	return (unsigned)(clientSeconds() * 1000.0);
+}
+
+float effectTimeRate()
+{
+	static float rate = -1;
+	if (rate < 0)
+	{
+		const char *e = getenv("GGC_RA3_EFFECT_TIME_RATE");
+		rate = e && atof(e) > 0 ? (float)atof(e) : 2.0f;
+	}
+	return rate;
+}
+
+float effectTime()
+{
+	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	const double seconds = logicClock && TheGameLogic ? 1.0 + TheGameLogic->getFrame() / (double)LOGICFRAMES_PER_SECOND : clientSeconds();
+	return (float)(seconds * effectTimeRate());
 }
 
 unsigned long long fileTexture(const char *path)

@@ -1033,7 +1033,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos)
 		r.dynamicsOrigin[0] = objectPos.x;
 		r.dynamicsOrigin[1] = objectPos.y;
 		r.dynamicsOrigin[2] = objectPos.z;
-		r.dynamicsTick = GetTickCount();
+		r.dynamicsTick = RA3Render::clientMilliseconds();
 		r.dynamicsFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 		for (const DrawStates::DynamicsBone &b : ds.dynamicsBones)
 		{
@@ -1092,7 +1092,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos)
 	}
 	else
 	{
-		const DWORD now = GetTickCount();
+		const DWORD now = RA3Render::clientMilliseconds();
 		dt = (now - r.dynamicsTick) / 1000.0f;
 		r.dynamicsTick = now;
 	}
@@ -1584,7 +1584,7 @@ void RA3ModelDraw::poseNow()
 	}
 	else
 	{
-		const UnsignedInt nowMs = GetTickCount();
+		const UnsignedInt nowMs = RA3Render::clientMilliseconds();
 		dt = r.lastRenderTime ? (nowMs - r.lastRenderTime) / 1000.0f : 0.0f;
 		r.lastRenderTime = nowMs;
 		dt = dt < 0.25f ? dt : 0.25f;
@@ -1892,8 +1892,7 @@ static void viewOf(CameraClass *camera, RA3Render::View &view)
 	if (s_timeFrame != s_frame || s_time == 0)
 	{
 		s_timeFrame = s_frame;
-		static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
-		s_time = logicClock && TheGameLogic ? 1.0f + TheGameLogic->getFrame() / (float)LOGICFRAMES_PER_SECOND : GetTickCount() / 1000.0f;
+		s_time = RA3Render::effectTime();
 	}
 	view.time = s_time;
 }
@@ -2177,7 +2176,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	Coord3D at;
 	if (!io || !TheTacticalView->screenToTerrain(&io->pos, &at))
 		return;
-	const float seconds = GetTickCount() / 1000.0f;
+	const float seconds = (float)RA3Render::clientSeconds();
 	RA3Render::View view;
 	viewOf(camera, view);
 	// each part a disc of squares lying on the ground (STEPS x STEPS), its texture over it

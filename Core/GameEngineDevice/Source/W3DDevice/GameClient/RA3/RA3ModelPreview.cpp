@@ -88,8 +88,8 @@ void RA3ModelPreview::render(unsigned screenWidth, unsigned screenHeight)
 	view.y = screenHeight - view.height - 8;
 	RA3Render::clear(view.x, view.y, view.width, view.height, 0xFF283038);
 
-	static DWORD start = GetTickCount();
-	const float time = (GetTickCount() - start) / 1000.0f;
+	static DWORD start = RA3Render::clientMilliseconds();
+	const float time = (RA3Render::clientMilliseconds() - start) / 1000.0f;
 	view.time = time;
 	// the model turns slowly about its centre
 	Xform world;

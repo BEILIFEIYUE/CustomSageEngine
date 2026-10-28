@@ -44,6 +44,8 @@
 #include <string>
 #include <vector>
 
+extern "C" void VK8_DumpNextFrame(const char *name);
+
 namespace RA3TerrainRender
 {
 
@@ -575,7 +577,7 @@ void makeView(CameraClass *camera, RA3Render::View &view)
 	view.width = (unsigned)((vmax.X - vmin.X) * width);
 	view.height = (unsigned)((vmax.Y - vmin.Y) * height);
 	camera->Get_Zbuffer_Range(view.minZ, view.maxZ);
-	view.time = GetTickCount() / 1000.0f;
+	view.time = RA3Render::effectTime();   // (not the machine's uptime: see RA3Render::clientSeconds)
 }
 
 void cameraMatrices(CameraClass *camera, RA3Render::Mat &view, RA3Render::Mat &projection)
@@ -612,6 +614,25 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 		return false;
 	RA3Render::View view;
 	makeView(camera, view);
+	// GGC_RA3_BURST=<from>,<count>[,<every>]: count of the frames drawn from the from-th on (every every-th) saved as
+	// VK8_DUMP_DIR\burst_<n>_<ms>.jpg (<ms>: the effects' time), to see how the clouds and the waves move from frame to frame
+	static int burstFrom = -1, burstCount = 0, burstEvery = 1, drawn = 0;
+	if (burstFrom < 0)
+	{
+		burstFrom = 0;
+		if (const char *e = getenv("GGC_RA3_BURST"))
+			if (sscanf(e, "%d,%d,%d", &burstFrom, &burstCount, &burstEvery) < 2)
+				burstCount = 0;
+		if (burstEvery < 1)
+			burstEvery = 1;
+	}
+	if (burstCount > 0 && drawn >= burstFrom && drawn < burstFrom + burstCount * burstEvery && (drawn - burstFrom) % burstEvery == 0)
+	{
+		char name[64];
+		snprintf(name, sizeof(name), "burst_%04d_%08u.jpg", (drawn - burstFrom) / burstEvery, (unsigned)(view.time * 1000.0f + 0.5f));
+		VK8_DumpNextFrame(name);
+	}
+	++drawn;
 	return drawView(map, view, false);
 }
 

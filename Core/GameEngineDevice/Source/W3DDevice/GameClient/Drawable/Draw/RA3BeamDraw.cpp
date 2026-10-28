@@ -824,7 +824,6 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			{
 				viewMade = true;
 				RA3TerrainRender::makeView(camera, view);
-				view.time = GetTickCount() / 1000.0f;
 			}
 			const bool drawn = drawBeam(r->look, f, t, opacity, age, view);
 			static int logged = 0;
@@ -899,7 +898,7 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 	RA3Render::View view;
 	bool viewMade = false;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	const DWORD tick = GetTickCount();
+	const DWORD tick = RA3Render::clientMilliseconds();
 	static std::vector<TracerVertex> vertices;
 	static std::vector<uint16_t> indices;
 	for (RA3TracerDraw *d = s_firstTracer; d; d = d->m_next)
