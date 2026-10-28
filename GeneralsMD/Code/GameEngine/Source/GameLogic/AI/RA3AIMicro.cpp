@@ -95,8 +95,8 @@ using RA3AI::worthOf;
 namespace
 {
 
-const UnsignedInt MICRO_FRAMES = LOGICFRAMES_PER_SECOND;		///< how often the micromanagers look
-const UnsignedInt TOGGLE_FRAMES = LOGICFRAMES_PER_SECOND * 3;	///< a toggle switches at most this often
+#define MICRO_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND))		///< how often the micromanagers look
+#define TOGGLE_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 3))	///< a toggle switches at most this often
 const Real RETREAT_RADIUS = 600.0f;		///< the strength round a team: its units and the enemies this near its middle
 const Real HOME_RADIUS = 600.0f;		///< a retreating team is home this near its base
 const Real CLOSE = 300.0f;				///< enemies this near are close
@@ -105,8 +105,8 @@ const Real CRUSH_RANGE = 200.0f;		///< a crusher runs over infantry this near (t
 const Real FIGHT_RANGE = 400.0f;		///< infantry with an enemy this near get into a building; out with none this near it
 const Real CLEAR_RANGE = 300.0f;		///< the enemies' garrisons this far beyond a unit's range are cleared
 const Real WALL_REACH = 400.0f;			///< a stuck unit breaks an enemy's wall this near
-const UnsignedInt DODGE_FRAMES = LOGICFRAMES_PER_SECOND / 6;	///< how often the shots are looked at
-const UnsignedInt DODGE_HOLD = LOGICFRAMES_PER_SECOND * 3 / 2;	///< a unit out of the way stays so this long
+#define DODGE_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND / 6))	///< how often the shots are looked at
+#define DODGE_HOLD ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 3 / 2))	///< a unit out of the way stays so this long
 const Real DODGE_RADIUS = 60.0f;		///< what a shot hits round where it comes down
 const Real DODGE_SOON = 6.0f;			///< (frames) a shot this near its end is too late to get out of the way of
 const Real DODGE_LATE = 90.0f;			///< (frames) one farther is not looked at yet

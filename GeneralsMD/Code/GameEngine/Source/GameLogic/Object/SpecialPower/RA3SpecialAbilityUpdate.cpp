@@ -60,7 +60,7 @@ static const Real ARRIVED_NEAR = 15.0f;
 // SETTLE_NEAR (else it gives up)
 static const Real SETTLE_NEAR = 60.0f;
 static const Real APPROACH_NEAR = 200.0f;
-static const UnsignedInt APPROACH_PATIENCE = LOGICFRAMES_PER_SECOND * 10;
+#define APPROACH_PATIENCE ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 10))
 
 //-------------------------------------------------------------------------------------------------
 static void parseFilter(INI *ini, void *, void *store, const void *)
@@ -74,7 +74,7 @@ static const char *const SwitchLocomotorsNames[] = { "NONE", "FLY", "LAND", null
 /// (multi-game 1.3.10b) landed: this near the ground
 static const Real LANDED_HEIGHT = 1.0f;
 /// (multi-game 1.3.10b) at most this long coming down (then its own locomotor set all the same)
-static const UnsignedInt LAND_PATIENCE = 10 * LOGICFRAMES_PER_SECOND;
+#define LAND_PATIENCE ((UnsignedInt)(10 * LOGICFRAMES_PER_SECOND))
 
 void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {

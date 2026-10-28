@@ -73,10 +73,10 @@ using RA3AI::say;
 namespace
 {
 
-const UnsignedInt BUILD_FRAMES = LOGICFRAMES_PER_SECOND;			///< how often the build manager looks
-const UnsignedInt ORDER_PATIENCE = LOGICFRAMES_PER_SECOND * 60;		///< an opening order waits this long at most
-const UnsignedInt PLACE_PATIENCE = LOGICFRAMES_PER_SECOND * 20;		///< a built building that finds no place: cancelled
-const UnsignedInt EGG_RETRY = LOGICFRAMES_PER_SECOND * 3;			///< a nanocore idle that long after its order: again
+#define BUILD_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND))			///< how often the build manager looks
+#define ORDER_PATIENCE ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 60))		///< an opening order waits this long at most
+#define PLACE_PATIENCE ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 20))		///< a built building that finds no place: cancelled
+#define EGG_RETRY ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 3))			///< a nanocore idle that long after its order: again
 
 /// it has a button for the upgrade (its command set: Object::canProduceUpgrade, without one it would fail)
 Bool canResearch(Object *o, const UpgradeTemplate *u)

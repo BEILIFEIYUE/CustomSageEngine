@@ -91,8 +91,8 @@ using RA3AI::same;
 namespace
 {
 
-const UnsignedInt UNIT_FRAMES = LOGICFRAMES_PER_SECOND;				///< how often the unit builder looks
-const UnsignedInt PLAN_PATIENCE = LOGICFRAMES_PER_SECOND * 60;		///< what it chose to make is chosen again after that long
+#define UNIT_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND))				///< how often the unit builder looks
+#define PLAN_PATIENCE ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 60))		///< what it chose to make is chosen again after that long
 const Real HORIZON = 30.0f;		///< (seconds) the enemy its army is reckoned to deal with: what it destroys in that time
 const Real SURVIVAL_CAP = 0.005f;	///< (per second) what the enemy destroys of a unit at least, so that one nothing can hit is not infinitely good
 const Real SECOND_PRICE = 100.0f;	///< a second of building is worth that much money (the price)

@@ -79,7 +79,7 @@ Bool g_attached = FALSE;
 AsciiString g_orderSound;
 Bool g_soundLooked = FALSE;
 
-const UnsignedInt NO_EFFECT_FRAMES = 2 * LOGICFRAMES_PER_SECOND;	// an order never seen to make its unit busy: done
+#define NO_EFFECT_FRAMES ((UnsignedInt)(2 * LOGICFRAMES_PER_SECOND))	// an order never seen to make its unit busy: done
 
 void say(const char *fmt, const char *arg, Int n)
 {

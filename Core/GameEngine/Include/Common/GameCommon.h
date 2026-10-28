@@ -64,13 +64,24 @@
 enum
 {
 	BaseFps = 30, // The historic base frame rate for this game. This value must never change.
-	LOGICFRAMES_PER_SECOND = WWSyncPerSecond,
 	MSEC_PER_SECOND = 1000
 };
-const Real LOGICFRAMES_PER_MSEC_REAL = (((Real)LOGICFRAMES_PER_SECOND) / ((Real)MSEC_PER_SECOND));
-const Real MSEC_PER_LOGICFRAME_REAL = (((Real)MSEC_PER_SECOND) / ((Real)LOGICFRAMES_PER_SECOND));
-const Real LOGICFRAMES_PER_SECONDS_REAL = (Real)LOGICFRAMES_PER_SECOND;
-const Real SECONDS_PER_LOGICFRAME_REAL = 1.0f / LOGICFRAMES_PER_SECONDS_REAL;
+// OpenCNC (R11.5 (6)): the logic's frames a second are a run-time value: Generals' WWSyncPerSecond (30), Red Alert 3's
+// 15 (its logic runs at 15 frames a second), set by SetLogicFramesPerSecond before any INI file is read (the INI
+// files' durations and speeds become per-frame values as they are read). The variables' constant initializers are the
+// old constants' expressions, so Generals computes with the very same values as before. A constant at file scope
+// computed from them would be computed at start-up, before the mode is known: compute such values where used.
+extern Int TheLogicFramesPerSecond;
+extern Real TheLogicFramesPerMsecReal;
+extern Real TheMsecPerLogicFrameReal;
+extern Real TheLogicFramesPerSecondsReal;
+extern Real TheSecondsPerLogicFrameReal;
+void SetLogicFramesPerSecond(Int fps);
+#define LOGICFRAMES_PER_SECOND (TheLogicFramesPerSecond)
+#define LOGICFRAMES_PER_MSEC_REAL (TheLogicFramesPerMsecReal)
+#define MSEC_PER_LOGICFRAME_REAL (TheMsecPerLogicFrameReal)
+#define LOGICFRAMES_PER_SECONDS_REAL (TheLogicFramesPerSecondsReal)
+#define SECONDS_PER_LOGICFRAME_REAL (TheSecondsPerLogicFrameReal)
 
 // ----------------------------------------------------------------------------------------------
 // note that this returns a REAL value, not an int... most callers will want to

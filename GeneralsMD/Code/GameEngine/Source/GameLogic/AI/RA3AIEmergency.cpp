@@ -80,15 +80,15 @@ using RA3AI::usingPower;
 namespace
 {
 
-const UnsignedInt EMERGENCY_FRAMES = LOGICFRAMES_PER_SECOND;		///< how often the emergencies are looked at
-const UnsignedInt MCV_WAIT = LOGICFRAMES_PER_SECOND * 5;			///< an MCV no operation has taken this long: unpacked
-const UnsignedInt MCV_RETRY = LOGICFRAMES_PER_SECOND * 5;			///< one told before and idle that long after: again
-const UnsignedInt PACK_AGAIN = LOGICFRAMES_PER_SECOND * 120;		///< a construction yard is packed up at most this often
-const UnsignedInt DEFEND_FRAMES = LOGICFRAMES_PER_SECOND * 5;		///< idle units are sent to a building under attack this often
+#define EMERGENCY_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND))		///< how often the emergencies are looked at
+#define MCV_WAIT ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 5))			///< an MCV no operation has taken this long: unpacked
+#define MCV_RETRY ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 5))			///< one told before and idle that long after: again
+#define PACK_AGAIN ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 120))		///< a construction yard is packed up at most this often
+#define DEFEND_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 5))		///< idle units are sent to a building under attack this often
 const Real SAFE_RADIUS = 800.0f;		///< an MCV unpacks where no enemy that can attack is this near
 const Real ATTACKER_RADIUS = 500.0f;	///< a building under attack: an enemy that can attack this near it
 const Real REPAIR_BELOW = 0.9f;			///< a building of its below this much of its health is repaired
-const UnsignedInt CLEANUP_FRAMES = LOGICFRAMES_PER_SECOND * 10;	///< (R8.9) how often its refineries at empty ore mines are looked for
+#define CLEANUP_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 10))	///< (R8.9) how often its refineries at empty ore mines are looked for
 
 const char *nameOf(const Player *p)
 {

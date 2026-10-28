@@ -378,7 +378,7 @@ void POWTruckAIUpdate::updateWaiting()
 
 }
 
-static const UnsignedInt FIND_DELAY = LOGICFRAMES_PER_SECOND * 1;
+#define FIND_DELAY ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 1))
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 void POWTruckAIUpdate::updateFindTarget()

@@ -276,10 +276,7 @@ public:
 typedef std::list<FloatingTextData *> FloatingTextList;
 typedef FloatingTextList::iterator	FloatingTextListIt;
 
-enum
-{
-	DEFAULT_FLOATING_TEXT_TIMEOUT = LOGICFRAMES_PER_SECOND/3,
-};
+#define DEFAULT_FLOATING_TEXT_TIMEOUT ((Int)(LOGICFRAMES_PER_SECOND/3))	// OpenCNC (R11.5 (6)): was an enum
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////

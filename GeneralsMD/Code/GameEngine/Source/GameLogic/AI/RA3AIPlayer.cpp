@@ -95,9 +95,9 @@ using RA3AI::distance2;
 namespace
 {
 
-const UnsignedInt STATE_FRAMES = LOGICFRAMES_PER_SECOND / 2;	///< how often the states are scored
-const UnsignedInt PLACE_FRAMES = LOGICFRAMES_PER_SECOND / 3;	///< how often built buildings, nanocores are put down
-const UnsignedInt PATH_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< how long a path check holds
+#define STATE_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND / 2))	///< how often the states are scored
+#define PLACE_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND / 3))	///< how often built buildings, nanocores are put down
+#define PATH_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 30))	///< how long a path check holds
 const Real FAR_AWAY = 1.0e9f;
 
 /// (RA3_AI_PROFILE=1: the wall time the AIs take, by part, with the reports; not the game's logic)

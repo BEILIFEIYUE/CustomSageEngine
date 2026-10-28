@@ -30,6 +30,24 @@
 
 #include "Common/GameCommon.h"
 
+// OpenCNC (R11.5 (6)): the logic's frames a second (see GameCommon.h); constant-initialized with the old constants
+Int TheLogicFramesPerSecond = WWSyncPerSecond;
+Real TheLogicFramesPerMsecReal = (((Real)WWSyncPerSecond) / ((Real)MSEC_PER_SECOND));
+Real TheMsecPerLogicFrameReal = (((Real)MSEC_PER_SECOND) / ((Real)WWSyncPerSecond));
+Real TheLogicFramesPerSecondsReal = (Real)WWSyncPerSecond;
+Real TheSecondsPerLogicFrameReal = 1.0f / (Real)WWSyncPerSecond;
+
+void SetLogicFramesPerSecond(Int fps)
+{
+	if (fps <= 0)
+		fps = WWSyncPerSecond;
+	TheLogicFramesPerSecond = fps;
+	TheLogicFramesPerMsecReal = (((Real)fps) / ((Real)MSEC_PER_SECOND));
+	TheMsecPerLogicFrameReal = (((Real)MSEC_PER_SECOND) / ((Real)fps));
+	TheLogicFramesPerSecondsReal = (Real)fps;
+	TheSecondsPerLogicFrameReal = 1.0f / TheLogicFramesPerSecondsReal;
+}
+
 const char *const TheVeterancyNames[] =
 {
 	"REGULAR",

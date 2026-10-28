@@ -95,12 +95,12 @@ using RA3AI::worthOf;
 namespace
 {
 
-const UnsignedInt STRATEGY_FRAMES = LOGICFRAMES_PER_SECOND;	///< how often the strategy is looked at
+#define STRATEGY_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND))	///< how often the strategy is looked at
 const Real GATHER_DISTANCE = 450.0f;		///< a team gets together this far from its base, towards the target
 const Real ARRIVED = 250.0f;				///< an attack is at its target this near (and the target's size)
 const Real THREAT_RANGE = 800.0f;			///< the enemies a team's strength is held against: this near the target
-const UnsignedInt BOARD_FRAMES = LOGICFRAMES_PER_SECOND * 30;	///< (R8.6) the passengers get in for at most this long
-const UnsignedInt CARRY_FRAMES = LOGICFRAMES_PER_SECOND * 150;	///< (R8.6) the transports let them out by this time at the latest
+#define BOARD_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 30))	///< (R8.6) the passengers get in for at most this long
+#define CARRY_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 150))	///< (R8.6) the transports let them out by this time at the latest
 const Real RAMPAGE_RADIUS = 800.0f;			///< (R8.9) a rampage goes on at the enemy this near its units
 
 /// how a unit moves (AITeamTemplate's AllowedLocomotorTypes): in the air, on land and water, on the water, on land

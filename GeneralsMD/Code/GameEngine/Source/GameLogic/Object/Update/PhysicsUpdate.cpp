@@ -74,7 +74,7 @@ const Real STUN_RELIEF_EPSILON = 0.5f;
 
 #include "Common/CRCDebug.h"
 
-const Int MOTIVE_FRAMES = LOGICFRAMES_PER_SECOND / 3;
+#define MOTIVE_FRAMES ((Int)(LOGICFRAMES_PER_SECOND / 3))
 
 #define SLEEPY_PHYSICS
 

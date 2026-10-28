@@ -1268,7 +1268,7 @@ protected:
 private:
 	StateMachine* m_huntMachine;					///< state sub-machine for hunt behavior
 	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
-	enum { ENEMY_SCAN_RATE = LOGICFRAMES_PER_SECOND };
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -1299,7 +1299,7 @@ protected:
 private:
 	StateMachine *m_attackMachine;					///< state sub-machine for attack behavior
 	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
-	enum { ENEMY_SCAN_RATE = LOGICFRAMES_PER_SECOND };
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
 };
 
 //-----------------------------------------------------------------------------------------------------------

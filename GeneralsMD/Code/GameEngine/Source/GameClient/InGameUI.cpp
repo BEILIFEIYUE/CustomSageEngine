@@ -5739,7 +5739,7 @@ void InGameUI::clearWorldAnimations()
 
 }
 
-static const UnsignedInt FRAMES_BEFORE_EXPIRE_TO_FADE = LOGICFRAMES_PER_SECOND * 1;
+#define FRAMES_BEFORE_EXPIRE_TO_FADE ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 1))
 // ------------------------------------------------------------------------------------------------
 /** Update all world animations and draw the visible ones */
 // ------------------------------------------------------------------------------------------------

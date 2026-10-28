@@ -636,7 +636,7 @@ void ParkingPlaceBehavior::releaseRunway(ObjectID id)
 
 //-------------------------------------------------------------------------------------------------
 // don't really need to autoheal every frame....
-const Int HEAL_RATE_FRAMES = LOGICFRAMES_PER_SECOND / 5;
+#define HEAL_RATE_FRAMES ((Int)(LOGICFRAMES_PER_SECOND / 5))
 
 //-------------------------------------------------------------------------------------------------
 void ParkingPlaceBehavior::resetWakeFrame()

@@ -399,11 +399,8 @@ protected:
 private:
 	Int m_checkAirfield;
 
-	enum
-	{
-		// only recheck for new airfields every second or so
-		HOW_OFTEN_TO_CHECK = LOGICFRAMES_PER_SECOND
-	};
+	// only recheck for new airfields every second or so (OpenCNC (R11.5 (6)): was an enum)
+	static Int howOftenToCheck() { return LOGICFRAMES_PER_SECOND; }
 
 public:
 	JetOrHeliCirclingDeadAirfieldState( StateMachine *machine ) :
@@ -431,7 +428,7 @@ public:
 		// just stay where we are.
 		jetAI->setLocomotorGoalNone();
 
-		m_checkAirfield = HOW_OFTEN_TO_CHECK;
+		m_checkAirfield = howOftenToCheck();
 
 		//Play the "low fuel" voice whenever the craft is circling above the airfield.
 		AudioEventRTS soundToPlay = *jet->getTemplate()->getPerUnitSound( "VoiceLowFuel" );
@@ -471,7 +468,7 @@ public:
 
 		if (--m_checkAirfield <= 0)
 		{
-			m_checkAirfield = HOW_OFTEN_TO_CHECK;
+			m_checkAirfield = howOftenToCheck();
 			Object* airfield = findSuitableAirfield( jet );
 			if (airfield)
 			{

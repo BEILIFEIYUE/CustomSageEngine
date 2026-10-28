@@ -52,7 +52,7 @@ const UnsignedInt HEAL_FX_FRAMES = 30;
 // healed this time are known to the others)
 const UnsignedInt MAP_HEAL_FRAMES = 15;
 // (R6.10 (2)) under attack: hurt in the last 3 s (as the units' "under fire" voices, R5.12)
-const UnsignedInt UNDER_ATTACK_FRAMES = 3 * LOGICFRAMES_PER_SECOND;
+#define UNDER_ATTACK_FRAMES ((UnsignedInt)(3 * LOGICFRAMES_PER_SECOND))
 
 /// (R6.9 (4)) the objects a non-stacking effect healed this time, and by which (its module data)
 struct HealedNow

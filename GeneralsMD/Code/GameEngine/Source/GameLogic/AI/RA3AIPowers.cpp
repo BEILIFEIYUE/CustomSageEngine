@@ -89,10 +89,10 @@ using RA3AI::worthOf;
 namespace
 {
 
-const UnsignedInt POWER_FRAMES = LOGICFRAMES_PER_SECOND * 2;		///< how often the player's powers are looked at
-const UnsignedInt PROTOCOL_FRAMES = LOGICFRAMES_PER_SECOND * 5;		///< ... the protocols
-const UnsignedInt RED_ALERT_FRAMES = LOGICFRAMES_PER_SECOND * 5;	///< ... the red alert
-const UnsignedInt STRIKE_FRAMES = LOGICFRAMES_PER_SECOND * 12;		///< its units keep out of where an enemy's power came down this long
+#define POWER_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 2))		///< how often the player's powers are looked at
+#define PROTOCOL_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 5))		///< ... the protocols
+#define RED_ALERT_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 5))	///< ... the red alert
+#define STRIKE_FRAMES ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 12))		///< its units keep out of where an enemy's power came down this long
 const Real BUFF_FIGHT = 400.0f;		///< a buff's units fight the enemies this near
 const Real DODGE_MARGIN = 80.0f;	///< its units keep this much farther out than an enemy's power reaches
 

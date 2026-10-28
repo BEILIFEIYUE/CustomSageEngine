@@ -67,7 +67,7 @@ public:
 #if RTS_DEBUG
 		MinFpsValue = 5,
 #else
-		MinFpsValue = LOGICFRAMES_PER_SECOND,
+		MinFpsValue = BaseFps,	// OpenCNC (R11.5 (6)): was LOGICFRAMES_PER_SECOND, a constant (getPrevFpsValue: the logic rate)
 #endif
 		StepFpsValue = 5,
 	};

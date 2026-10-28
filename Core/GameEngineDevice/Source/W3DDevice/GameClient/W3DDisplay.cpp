@@ -1297,7 +1297,7 @@ void W3DDisplay::reset()
 		TheWritableGlobalData->m_drawSkyBox =0;
 }
 
-const UnsignedInt START_CUMU_FRAME = LOGICFRAMES_PER_SECOND / 2;	// skip first half-sec
+#define START_CUMU_FRAME ((UnsignedInt)(LOGICFRAMES_PER_SECOND / 2))	// skip first half-sec
 
 void W3DDisplay::updateAverageFPS()
 {
