@@ -162,6 +162,10 @@ public:
 	/// true for one not drawn yet (its model not known), one drawn otherwise. For the drawables of the wider region of
 	/// Red Alert 3's view (W3DView::getAxisAlignedViewRegion) outside Zero Hour's
 	static Bool mayShow(const Drawable *draw, const CameraClass &camera);
+	/// (2026-10-28) the engine slot that holds the RA3 weapon (slot ID, WeaponSlotType; -1 any) now, by the weapons the
+	/// object has in its slots (a weapon set for an upgrade: the IFV's by who is inside, whose slots are not in
+	/// WeaponSlots); -1 none
+	static Int engineSlotNow(const RA3ModelDrawModuleData *d, const Object *obj, Int slotId, Int ordering);
 
 private:
 	friend class RA3GhostSnapshot;

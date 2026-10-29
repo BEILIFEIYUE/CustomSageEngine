@@ -526,6 +526,7 @@ struct TracerRuntime
 	float pending = 0;
 	uint32_t random = 1;
 	DWORD lastTick = 0;
+	Int slotNow = -1;           // (2026-10-28) the engine slot its weapon is in now (RA3ModelDraw::engineSlotNow)
 
 	float rand01()
 	{
@@ -586,7 +587,7 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj)
 {
 	const TracerLook &L = r.look;
-	const Coord3D from = weaponOrigin(draw, (WeaponSlotType)L.engineSlot, std::string());
+	const Coord3D from = weaponOrigin(draw, (WeaponSlotType)(r.slotNow >= 0 ? r.slotNow : L.engineSlot), std::string());
 	Coord3D to;
 	bool hasTarget = false;
 	const AIUpdateInterface *ai = obj->getAI();
@@ -975,12 +976,16 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 			r.resolved = true;
 			readTracer(d->getRA3ModelDrawModuleData(), r.look);
 		}
-		if (!r.look.valid || r.look.engineSlot < 0)
+		// (2026-10-28) its weapon where the object's weapon set has it now (a weapon set for an upgrade: the IFV's spy
+		// pistol, RA3 slot 4, is in no slot of the default set); else the default set's slot
+		r.slotNow = TheGlobalData->m_ra3Only ? RA3ModelDraw::engineSlotNow(d->getRA3ModelDrawModuleData(), obj, r.look.slotId, r.look.ordering) : -1;
+		const Int slot = r.slotNow >= 0 ? r.slotNow : r.look.engineSlot;
+		if (!r.look.valid || slot < 0)
 			continue;
 		const float frames = r.lastTick ? std::min(0.25f, (tick - r.lastTick) / 1000.0f) * CLIENT_FPS : 0.0f;
 		r.lastTick = tick;
 		// a streak for each shot, and more while the weapon keeps firing
-		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)r.look.engineSlot))
+		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)slot))
 		{
 			const UnsignedInt shot = w->getLastShotFrame();
 			if (shot != r.lastShot && shot != 0 && now - shot < 5)

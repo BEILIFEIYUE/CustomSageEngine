@@ -82,4 +82,18 @@ int terrainClassAt(float x, float y);
 /// (V4, step 3) a scorch mark on the ground (an FXList's TerrainScorch): its type 1..16 (SCORCH_n, a tile of
 /// EXScorch01), drawn with Terrain.fx technique Scorch after the terrain; the oldest goes when there are too many
 void addScorch(float x, float y, float radius, int type);
+/// (V4, step 3) a decal on the ground for a while (an FXList's DynamicDecal): its texture, ADDITIVE or ALPHA, Size (the
+/// square's side), turned by angle (radians), its colour (0..1) and opacity: OpacityStart, to OpacityPeak over
+/// OpacityFadeTimeOne, held OpacityPeakTime, to OpacityEnd over OpacityFadeTimeTwo, gone after Lifetime; it shows after
+/// StartingDelay (seconds). Drawn with Decal.fx over the terrain
+struct DecalSpec
+{
+	const char *texture = nullptr;
+	bool additive = false;
+	float size = 10, angle = 0;
+	float color[3] = {1, 1, 1};
+	float opacityStart = 0, opacityPeak = 1, opacityEnd = 0;
+	float fadeOne = 0, peakTime = 0, fadeTwo = 0, delay = 0, lifetime = 1;
+};
+void addDecal(float x, float y, const DecalSpec &d);
 }

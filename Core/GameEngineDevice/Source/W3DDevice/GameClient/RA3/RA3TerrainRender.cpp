@@ -26,6 +26,7 @@
 #include "Common/SageAssetDatabase.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageTokenized.h"
+#include "Common/SageW3D.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
@@ -121,9 +122,19 @@ struct Scorch
 	int type = 1;                                   // 1..16
 };
 
+/// (V4, step 3) a decal for a while (DynamicDecal)
+struct Decal
+{
+	float x = 0, y = 0;
+	DecalSpec spec;
+	unsigned long long texture = 0;
+	float start = 0;                                // effect seconds it shows from
+};
+
 struct State
 {
 	std::deque<Scorch> scorches;
+	std::deque<Decal> decals;
 	unsigned long long scorchBase = 0, scorchNormal = 0;
 	bool scorchLooked = false;
 	std::vector<signed char> textureClassKind;     // per texture class: its TerrainClassType (-1 not looked up)
@@ -786,6 +797,112 @@ void drawScorches(const RA3Render::View &view)
 	              (unsigned)indices.size(), 4);
 }
 
+/// the decals' clock: seconds (the effects' clock without its rate)
+float decalSeconds()
+{
+	const float rate = RA3Render::effectTimeRate();
+	return rate > 0 ? RA3Render::effectTime() / rate : RA3Render::effectTime();
+}
+
+struct DecalVertex
+{
+	float position[3];
+	float uv[2];
+	float color[4];
+};
+
+/// (V4, step 3) the decals (DynamicDecal), each a grid lying on the ground, Decal.fx technique Alpha or Add
+void drawDecals(const RA3Render::View &view)
+{
+	static const bool on = !getenv("GGC_RA3_DECALS") || getenv("GGC_RA3_DECALS")[0] != '0';
+	if (!on || g.decals.empty() || !TheTerrainLogic)
+		return;
+	const float now = decalSeconds();
+	static std::vector<DecalVertex> vertices;
+	static std::vector<uint16_t> indices;
+	for (size_t k = 0; k < g.decals.size();)
+	{
+		const Decal &d = g.decals[k];
+		const DecalSpec &s = d.spec;
+		const float age = now - d.start;
+		if (age >= s.lifetime)
+		{
+			g.decals.erase(g.decals.begin() + k);
+			continue;
+		}
+		++k;
+		if (age < 0 || !d.texture)
+			continue;
+		// the opacity now
+		float opacity;
+		if (age < s.fadeOne)
+			opacity = s.opacityStart + (s.opacityPeak - s.opacityStart) * (age / s.fadeOne);
+		else if (age < s.fadeOne + s.peakTime)
+			opacity = s.opacityPeak;
+		else if (age < s.fadeOne + s.peakTime + s.fadeTwo)
+			opacity = s.opacityPeak + (s.opacityEnd - s.opacityPeak) * ((age - s.fadeOne - s.peakTime) / s.fadeTwo);
+		else
+			opacity = s.opacityEnd;
+		if (opacity <= 0.002f)
+			continue;
+		// (seen: by its centre and size against the view)
+		const float half = s.size * 0.5f;
+		const float c[4] = {d.x, d.y, TheTerrainLogic->getGroundHeight(d.x, d.y), 1};
+		float clip[4] = {0, 0, 0, 0};
+		for (int j = 0; j < 4; ++j)
+			for (int i = 0; i < 4; ++i)
+				clip[j] += c[i] * view.viewProj.m[i][j];
+		if (clip[3] <= 0)
+			continue;
+		const float margin = half * 2 * fabsf(view.viewProj.m[0][0]) + 0.2f * clip[3];
+		if (clip[0] < -clip[3] - margin || clip[0] > clip[3] + margin || clip[1] < -clip[3] - margin || clip[1] > clip[3] + margin)
+			continue;
+		vertices.clear();
+		indices.clear();
+		const int n = lesser(8, greater(2, (int)ceilf(s.size / 10.0f)));
+		const float ca = cosf(s.angle), sa = sinf(s.angle);
+		float color[4];
+		for (int i = 0; i < 3; ++i)
+			color[i] = powf(s.color[i] < 0 ? 0 : s.color[i] > 1 ? 1 : s.color[i], 2.2f);
+		color[3] = opacity > 1 ? 1 : opacity;
+		for (int j = 0; j <= n; ++j)
+			for (int i = 0; i <= n; ++i)
+			{
+				const float fu = (float)i / n, fv = (float)j / n;
+				const float lx = (fu * 2 - 1) * half, ly = (fv * 2 - 1) * half;
+				const float x = d.x + lx * ca - ly * sa, y = d.y + lx * sa + ly * ca;
+				DecalVertex v;
+				v.position[0] = x;
+				v.position[1] = y;
+				v.position[2] = TheTerrainLogic->getGroundHeight(x, y) + 0.15f;
+				v.uv[0] = fu;
+				v.uv[1] = 1 - fv;
+				memcpy(v.color, color, sizeof(color));
+				vertices.push_back(v);
+			}
+		for (int j = 0; j < n; ++j)
+			for (int i = 0; i < n; ++i)
+			{
+				const uint16_t a = (uint16_t)(j * (n + 1) + i), b = (uint16_t)(a + 1), e = (uint16_t)(a + n + 1), f = (uint16_t)(e + 1);
+				const uint16_t quad[6] = {a, b, f, a, f, e};
+				indices.insert(indices.end(), quad, quad + 6);
+			}
+		RA3Render::EffectDraw fx;
+		if (!fx.begin("Decal", s.additive ? "Add" : "Alpha", view))
+			continue;
+		fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+		fx.setMatrix("WorldViewProjection", view.viewProj, 4);
+		fx.texture("BaseSampler", d.texture);
+		static const RA3Render::Attribute ATTRIBUTES[] = {
+			{"POSITION0", VK8_ATTR_FLOAT3, offsetof(DecalVertex, position)},
+			{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(DecalVertex, uv)},
+			{"COLOR0", VK8_ATTR_FLOAT4, offsetof(DecalVertex, color)},
+		};
+		fx.drawClient(ATTRIBUTES, 3, sizeof(DecalVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+		              (unsigned)indices.size(), 2);
+	}
+}
+
 bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 {
 	static const float WATER_LEVEL = 200;
@@ -847,7 +964,10 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 	}
 	// (V4, step 3) the scorch marks over the ground
 	if (!reflection)
+	{
 		drawScorches(view);
+		drawDecals(view);
+	}
 	if (!g.logged && drawn && !reflection)
 	{
 		g.logged = true;
@@ -993,6 +1113,45 @@ void addScorch(float x, float y, float radius, int type)
 			g.scorches.push_back(m);
 		}
 	}
+}
+
+void addDecal(float x, float y, const DecalSpec &d)
+{
+	if (!g.map || !d.texture || d.size <= 0 || d.lifetime <= 0)
+		return;
+	static const size_t MAX_DECALS = 256;
+	while (g.decals.size() >= MAX_DECALS)
+		g.decals.pop_front();
+	Decal decal;
+	decal.x = x;
+	decal.y = y;
+	decal.spec = d;
+	decal.spec.texture = nullptr;     // (its name is only for finding it)
+	const Sage::Asset *t = TheSageAssetManager ? TheSageAssetManager->find("Texture", d.texture) : nullptr;
+	decal.texture = t ? RA3Render::assetTexture(t) : 0;
+	decal.start = decalSeconds() + d.delay;
+	// GGC_RA3_TEXTURE_DUMP=<folder>: the decal's texture written there as .dds (to look at it)
+	if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+	{
+		const uint8_t *dds = nullptr;
+		uint32_t bytes = 0;
+		if (t && Sage::textureDDS(*t, dds, bytes))
+			if (FILE *f = fopen((std::string(dir) + "/" + t->instanceName() + ".dds").c_str(), "wb"))
+			{
+				fwrite(dds, 1, bytes, f);
+				fclose(f);
+			}
+	}
+	static int logged = 0;
+	if (logged < 10)
+	{
+		++logged;
+		fprintf(stderr, "[ra3terrain] decal %s%s at %.0f %.0f, size %.0f, %s, %.1f s\n", d.texture, decal.texture ? "" : " (texture MISSING)",
+		        x, y, d.size, d.additive ? "additive" : "alpha", d.lifetime);
+		fflush(stderr);
+	}
+	if (decal.texture)
+		g.decals.push_back(decal);
 }
 
 } // namespace RA3TerrainRender

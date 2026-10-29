@@ -128,6 +128,17 @@
 
 ## 2026-10-28
 
+### 地面贴花（FXList 的 DynamicDecal）；步兵战车里间谍的曳光（第 3 步）
+- **贴花**：数据里 20 个 FXList 有 `DynamicDecal`（坦克炮弹、导弹、基洛夫炸弹的落点黑印，压扁车辆，镰刀机甲和帝国单位的脚印，钻地的洞，盟军坦克打地面的沙土，辐射兵的毒池，侦察扫描的网格），我们以前不播。
+  - 现在播：地面上一块方形贴花，跟着地形起伏，原版 `Decal.fx` 的 `Alpha` / `Add` technique（数据的 `Shader`），水上不放（`OnlyIfOnLand`），跟着来源的朝向转（`OrientToObject`），`Offset` 偏开；透明度照数据：`OpacityStart` 经 `OpacityFadeTimeOne` 到 `OpacityPeak`，停 `OpacityPeakTime`，经 `OpacityFadeTimeTwo` 到 `OpacityEnd`，`Lifetime` 后去掉，`StartingDelay` 后才出现；最多 256 块。
+  - 贴图都是白色的形状加透明通道，所以 `Color` 按 0–255 读：黑印、脚印、洞写的 1 1 1 就是近黑色，毒池 25 255 25 是绿色，沙土 255 183 90 是橙色。
+  - `Size` 按方块的边长：辐射的 200 对应它伤害半径 80，扫描网格的 400 对应它视野 300。
+  - 用编译后的布局按字段名读（`DynamicDecalFXNugget`）。场景 `build/v4/decal.txt`：8 个 FXList 排成两行（`build/v4/img/decal_test.jpg`）。`GGC_RA3_DECALS=0` 不画；`GGC_RA3_TEXTURE_DUMP=<目录>` 把贴花的贴图写出来。
+  - `FXSplash03` 的贴图没找到（只有它）。毒池和扫描网格没有录像对照（苏联）。
+- **步兵战车里间谍的曳光**（V4：原版 f8656 有一道细红线，我们没有）：间谍上车后武器在红警 3 的第 4 个武器槽，只在升级后的武器组里，不在默认武器组的槽位表里，所以它的曳光（`ModuleTag_SPYTracer`，`WeaponSlotID="4"`）对不上引擎的槽位，从来不画。现在曳光按物体现在的武器找它在哪个引擎槽（`RA3ModelDraw::engineSlotNow`，按武器模板查红警 3 的槽位），默认武器组里没有的也能画。场景 `build/v4/ifvspy.txt`：间谍上车后打动员兵，有一道红橙色的长曳光（`build/v4/img/ifvspy_new.jpg`）。车顶是圆顶加金色枪管，和原版一样（V4 记的"炮塔不对"这次没看到）。
+- 镜头震动体（`CameraShakerVolume`，9 个，平民建筑倒塌和帝国的一个）没有录像能对照，先不做。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 幻影坦克挑树、自己看是一闪一闪的树；驻军旗；标枪兵的激光（第 3 步）
 - **幻影坦克伪装成什么**（V4：原版是旁边的绿色棕榈，我们是棕色阔叶树）：
   - 原版数据 `SpecialDisguiseUpdate` 有 `ScanRadiusForPropDisguise="250"` 和按地表类别的 `TerrainData`（草地、杂项 → 树 1，雪 → 树 2，泥、土、悬崖、沙、岩石 → 石头，道路 → 卡车）。我们以前只用第一个。

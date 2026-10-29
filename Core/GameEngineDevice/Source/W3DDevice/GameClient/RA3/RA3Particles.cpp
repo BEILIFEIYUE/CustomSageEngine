@@ -2017,6 +2017,53 @@ static void scorchNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xfor
 	RA3TerrainRender::addScorch(x, y, radius, type);
 }
 
+/// (V4, step 3) an FXList's DynamicDecal (DynamicDecalFXNugget, through the compiled layout): a decal on the ground there
+/// (not on water when OnlyIfOnLand), turned with the source (OrientToObject), Offset from it. Its Color is 0..255: the
+/// dark marks (impacts, footprints, holes: FXNukeMarkA...) are white masks given 1 1 1, a toxic pool 25 255 25, a sand
+/// splash 255 183 90; Size is the square's side (the irradiation's, 200, for its damage Radius 80; the survey grid's,
+/// 400, for its VisionRange 300)
+static void decalNugget(const Sage::TokenObject &n, const RA3Render::Xform &where)
+{
+	const std::string texture = n.getString("Decal");
+	if (texture.empty())
+		return;
+	RA3TerrainRender::DecalSpec d;
+	d.texture = texture.c_str();
+	d.additive = n.getInt("Shader", 0) == 1;
+	d.size = n.getFloat("Size", 10);
+	d.opacityStart = n.getFloat("OpacityStart", 0);
+	d.opacityPeak = n.getFloat("OpacityPeak", 1);
+	d.opacityEnd = n.getFloat("OpacityEnd", 0);
+	d.fadeOne = n.getFloat("OpacityFadeTimeOne", 0);
+	d.fadeTwo = n.getFloat("OpacityFadeTimeTwo", 0);
+	d.peakTime = n.getFloat("OpacityPeakTime", 0);
+	d.delay = n.getFloat("StartingDelay", 0);
+	d.lifetime = n.getFloat("Lifetime", 1);
+	const Sage::TokenObject color = n.object("Color");
+	if (color.valid())
+	{
+		d.color[0] = color.getFloat("R", 255) / 255.0f;
+		d.color[1] = color.getFloat("G", 255) / 255.0f;
+		d.color[2] = color.getFloat("B", 255) / 255.0f;
+	}
+	// the source's heading (the quaternion's turn about Z)
+	const float *q = where.q;
+	const float yaw = n.getBool("OrientToObject", true) ? atan2f(2 * (q[3] * q[2] + q[0] * q[1]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])) : 0.0f;
+	d.angle = yaw;
+	float x = where.t[0], y = where.t[1];
+	const Sage::TokenObject offset = n.object("Offset");
+	if (offset.valid())
+	{
+		const float ox = offset.getFloat("x", 0), oy = offset.getFloat("y", 0);
+		x += ox * cosf(yaw) - oy * sinf(yaw);
+		y += ox * sinf(yaw) + oy * cosf(yaw);
+	}
+	Real seaZ = 0;
+	if (n.getBool("OnlyIfOnLand") && TheTerrainLogic && TheTerrainLogic->isUnderwater(x, y, &seaZ))
+		return;
+	RA3TerrainRender::addDecal(x, y, d);
+}
+
 void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, const float *target)
 {
 	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("FXList"), fxListId) : nullptr;
@@ -2024,8 +2071,9 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 		return;
 	static const uint32_t PARTICLES = Sage::hash("ParticleSystemFXNugget"), SOUND = Sage::hash("SoundFXNugget"),
 	                      SHAKE = Sage::hash("ViewShakeFXNugget"), AT_BONE = Sage::hash("FXListAtBonePosFXNugget"),
-	                      SCORCH = Sage::hash("TerrainScorchFXNugget");
+	                      SCORCH = Sage::hash("TerrainScorchFXNugget"), DECAL = Sage::hash("DynamicDecalFXNugget");
 	const uint32_t count = u32(*a, 16), list = follow(*a, 20);
+	std::vector<Sage::TokenObject> items;     // (through the layout, when a nugget needs it: DynamicDecal)
 	for (uint32_t i = 0; list && i < count && i < 64; ++i)
 	{
 		const uint32_t n = follow(*a, list + 4 * i);
@@ -2057,6 +2105,13 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 		}
 		else if (type == SCORCH)
 			scorchNugget(*a, n, where);
+		else if (type == DECAL)
+		{
+			if (items.empty())
+				items = Sage::TokenObject::root(*a).list("NuggetList");
+			if (i < items.size() && items[i].isType("DynamicDecalFXNugget"))
+				decalNugget(items[i], where);
+		}
 		else if (type == AT_BONE)
 		{
 			// (at the place itself: the source's bones are not known here)

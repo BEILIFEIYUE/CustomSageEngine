@@ -2806,6 +2806,20 @@ static bool ra3SlotOfWeapon(uint32_t gameObjectId, const WeaponTemplate *wt, Int
 	return slotId >= 0;
 }
 
+Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *obj, Int slotId, Int ordering)
+{
+	if (!d || !obj || d->m_gameObject.isEmpty())
+		return -1;
+	for (Int s = 0; s < RA3ModelDrawModuleData::MAX_WEAPON_SLOTS; ++s)
+	{
+		const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)s);
+		Int id = -1, ord = -1;
+		if (w && ra3SlotOfWeapon(idOf(d->m_gameObject), w->getTemplate(), id, ord) && id == slotId && (ordering < 0 || ord == ordering))
+			return s;
+	}
+	return -1;
+}
+
 void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const
 {
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
