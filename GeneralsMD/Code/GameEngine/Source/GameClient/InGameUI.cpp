@@ -75,6 +75,8 @@
 #include "GameClient/SelectionXlat.h"
 #include "GameClient/Shadow.h"
 #include "GameClient/GlobalLanguage.h"
+#include "GameClient/RA3GameAPI.h"
+#include "GameClient/RA3UI.h"
 
 #include "GameLogic/AIGuard.h"
 #include "GameLogic/Weapon.h"
@@ -539,6 +541,16 @@ void InGameUI::setMouseCursor(Mouse::MouseCursor c)
 {
 	if (!TheMouse)
 		return;
+
+	// OpenCNC (Red Alert 3, 2026-10-29): a power or an ability aimed through the interface (game.aimCursor): its button's
+	// cursors over the world, the valid one over what it can be aimed at, else the invalid one (the stop sign)
+	if (RA3AimCursor::aiming() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface() && TheGameClient)
+	{
+		const Drawable *hovered = TheGameClient->findDrawableByID(m_mousedOverDrawableID);
+		const Int p = RA3AimCursor::pointer(hovered ? hovered->getObject() : nullptr);
+		if (p > Mouse::NONE && p < Mouse::NUM_MOUSE_CURSORS)
+			c = (Mouse::MouseCursor)p;
+	}
 
 	TheMouse->setCursor(c);
 
@@ -1860,6 +1872,11 @@ void InGameUI::update()
 //			}
 		}
 	}
+
+	// OpenCNC (Red Alert 3, 2026-10-29): while something is aimed through the interface (game.aimCursor), its cursor each
+	// frame: over the world setMouseCursor makes it the aim's, over the interface the pointer
+	if (RA3AimCursor::aiming() && TheMouse)
+		setMouseCursor(RA3UI::mouseOverInterface() ? Mouse::ARROW : TheMouse->getMouseCursor());
 
 	//
 	// remove any message strings that have expired, note that the oldest strings are

@@ -79,6 +79,8 @@ public:
 	/// interface and to the game alike (the window may lie under the player's mouse)
 	static void scriptedMouse(Bool on);
 	static Bool isScriptedMouse();
+	/// (2026-10-29) the mouse over the interface (the last move it took); not over the world
+	static Bool mouseOverInterface();
 
 private:
 	static void opened(RA3Lua &lua, void *self);

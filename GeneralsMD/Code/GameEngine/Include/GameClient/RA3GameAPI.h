@@ -184,6 +184,7 @@
 #include <vector>
 
 struct lua_State;
+class Object;
 
 namespace RA3GameAPI
 {
@@ -204,6 +205,16 @@ namespace RA3AimCursor
 {
 const std::vector<RA3UIData::DecalComponent> &components();
 float radius();     ///< the power's RadiusCursorRadius
+
+/// (2026-10-29) the mouse cursor meanwhile (RA3UIData::powerAimCursors: the engine's cursors, Mouse::MouseCursor): `valid`
+/// over what the power can be aimed at, `invalid` elsewhere in the world; what that is (TARGET_*: a place, an object, either;
+/// an object's relationship to the player: the LogicCommand's NEED_TARGET_ENEMY/NEUTRAL/ALLY_OBJECT bits 0..2, none: any).
+/// Over the interface the interface's own. InGameUI asks pointer() each time it sets the cursor; -1: no aim
+enum Target { TARGET_POSITION = 0, TARGET_OBJECT = 1, TARGET_EITHER = 2 };
+void setPointer(int valid, int invalid, int target, unsigned relations);
+/// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none), -1 when nothing is aimed
+int pointer(const Object *hovered);
+bool aiming();
 }
 
 namespace RA3PlacementGrid

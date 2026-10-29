@@ -4446,6 +4446,8 @@ void Drawable::reactToGeometryChange()
 //-------------------------------------------------------------------------------------------------
 Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, Real recoilAmount, Real recoilAngle, const Coord3D* victimPos, Real damageRadius)
 {
+	if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)
+		m_lastFiredBarrel[wslot] = specificBarrelToUse >= 0 ? specificBarrelToUse : 0;
 	if (recoilAmount != 0.0f)
 	{
 		// adjust recoil from absolute to relative.

@@ -128,6 +128,29 @@
 
 ## 2026-10-29
 
+### 用户的五个问题：绘制脚本用 Lua 运行、选目标时的光标、雅典娜的汇聚激光、转盘错位、曳光弹跟着轮换的枪口
+- 现象（用户指出）：
+  1. Draw 段 `<Script>` 里的 Lua 语句用不了，步兵战车等单位的模型表现不对；
+  2. 按 `TargetType` 选目标时原版有专门的鼠标光标，我们没有；
+  3. 雅典娜的 `ConvergingLaserState` 转到目标上以后，原版还一直画到时间结束，我们转完就没了；
+  4. 矿场和精炼厂的转盘转久了会歪；
+  5. `WeaponFireFXBone` 写成 `BONE_MUZZLE_` 这类前缀（实际用 `BONE_MUZZLE_01`、`02`）时，开火特效会跟着轮换，`TracerModelDraw` 的曳光弹却总从第一个枪口出来。
+- 原因和修改：
+  1. 以前不运行这些脚本，只从文字里挑几种写法（显示隐藏部件的调用、`if Prev == "A" then CurDrawableSetTransitionAnimState("T") end`）。条件里的显示隐藏会被无条件执行，`CurDrawablePlaySound`（39 处）不支持。现在新模块 `GameClient/RA3DrawScripts` 把每段脚本编译成 Lua（`RA3Lua` 的沙箱和限制），进入动画状态时运行，提供 `CurDrawableShow/HideSubObject[Permanently]`、`CurDrawablePrevAnimationState`（按数据原样的 `StateName`）、`CurDrawableSetTransitionAnimState`、`CurDrawablePlaySound`。过渡动画播完，状态的脚本再运行一次（不再放声音）。数据里动画状态的脚本 740 段，738 段能编译；2 段是数据本身的语法错误（教学关的坦克少一个 `end`，`JapanAntiAirVehicleTech1` 的 `STATE_Selected` 少一个引号），原版的 Lua 也编译不了，这两段不运行。`GGC_RA3_DRAW_LUA_OLD=1`：恢复原来的做法；`GGC_RA3_DRAW_SCRIPTS=1`：记下每次运行。
+     步兵战车：乘员下车后升级去掉，`SubObjectsUpgrade` 的 `HideSubObjectsOnRemove`、`UnHideSubObjectsOnRemove` 以前没读，车顶一直留着上一个乘员的武器。现在升级去掉时（`Object::removeUpgrade`）把显示的部件藏回去、藏起的露出来。`GGC_RA3_SUBOBJECTS_REMOVE_OLD=1`：恢复原来的做法。部件的显示表改成按大写名字存（脚本和升级对同一个部件只有一条，后做的算数）。
+  2. 原版的瞄准按钮（`UnitAbilityButtonTemplate` 的 `TargetedSpecialPower`、`PlayerPowerButtonTemplate` 的 `Targeted…`）有 `ValidTargetCursor`（默认 `Arrow`）、`InvalidTargetCursor`（默认 `Invalid`，停止标志），多次选点的按钮每次一个 `AdditionalValidTargetCursor`（超时空交换）。10 个单位技能写的是 `TargetAbility`（镰刀跳跃、娜塔莎狙击驾驶员、航母电磁导弹、海豚跳、牛蛙空投、缩小射线等）。新函数 `RA3UIData::powerAimCursors` 读这些；`game.aimCursor` 设好后，`InGameUI` 每帧在世界上空换成它：选点的技能用有效光标，选物体的技能鼠标下有物体（关系符合 `NEED_TARGET_*`）时用有效光标、否则用无效光标；在界面上空用界面的指针。引擎新增两个光标 `RA3ChronoSwapSelect`、`RA3ChronoSwapTeleport`。单位技能的半径光标（牛蛙空投的 `Target_Allied_Paradrop`）也能找到了。`GGC_RA3_AIM_POINTER_OLD=1`：恢复原来的做法。
+  3. 汇聚激光以前只画 `Lifetime`（1.9 秒），刚转到目标上就熄灭。原版（test2 f7992–8043）转 1.9 秒合成一条，之后一直照在目标上，共约 60 帧：瞄准 2 秒（`PreAttackDelay`）加开火 2 秒（`FiringDuration`）。我们的 `FIRING_A` 只在开枪那一帧有，`FIRING_OR_PREATTACK_A` 开枪后就没了。现在按 `Lifetime` 转，物体还有这些模型条件、或者武器这一发还在 `FiringDuration` 内时一直亮着，之后按 `FadeOutTime` 淡出。导入器给武器写 `RA3FiringDuration`（范围的中间值，只给画面用）。`GGC_RA3_CONVERGE_OLD=1`：恢复原来的做法。
+  4. 转盘每次按矿车转的角度转，矿车进来时有点歪（矿场 196.4°、精炼厂 164.5°），误差一次次累加。现在转盘每次正好转半圈（或者不转），矿车自己仍按原来的角度转。只影响画面。`GGC_RA3_TABLE_TURN_OLD=1`：恢复原来的做法。
+  5. 曳光弹和光束的起点总用第一个枪口。现在 `Drawable` 记下每个武器槽上一发用的枪管（`handleWeaponFireFX` 的 `specificBarrelToUse`），起点用那个枪管的骨骼。`GGC_RA3_TRACER_BARREL_OLD=1`：恢复原来的做法。
+- 结果：
+  - 场景 `build/v4/ifvparts`：五辆步兵战车分别载空、维和步兵、工程师、标枪兵、间谍，下车后都恢复成默认的导弹架（`build/v5/view/ifvparts2.jpg`）。
+  - 场景 `build/v4/aimcursor`（`Data/Lua/tests/game/aimcursor.lua`）：镰刀跳跃是 `TargetAbility`，娜塔莎狙击驾驶员鼠标下没有单位时是停止标志，质子对撞机是普通指针，取消后恢复，4 项通过。
+  - 场景 `build/v4/minerlong`：2400 帧里转盘每次停在 0° 或 180°（以前每趟矿场多转 16.4°）。
+  - 场景 `build/v4/tracers`：哨戒炮的曳光弹按 0、1、2 号枪管轮流出来（日志 `GGC_RA3_BEAMS=1`）。
+  - 场景 `build/v4/athena2`：雅典娜的激光 f9 亮起，转 1.9 秒合到目标上，开火后一直照着，约 f70 熄灭，共约 61 帧，原版约 60 帧（`build/v5/view/athena2.jpg`）。
+  - test2 重放（`build/ra3orig/v2full12`）：步兵战车 f7949 放下维和步兵后变回导弹架（`ifvevac.jpg`）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 模型粒子按自己的 `Rotation` 摆朝向；质子对撞机的光束沿飞行方向；OCL 的 `USE_WATER_SURFACE`（用户报的三处）
 - 现象（用户指出）：
   - 维和步兵开火、多功能步兵车里的维和步兵开火时，枪口的粒子一律朝屏幕右边散开，不管朝哪边打；

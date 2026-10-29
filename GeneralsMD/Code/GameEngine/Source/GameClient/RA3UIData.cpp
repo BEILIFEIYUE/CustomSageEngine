@@ -101,6 +101,9 @@ const std::map<uint32_t, uint32_t> &byReference(const char *type, uint32_t slot,
 	return cache;
 }
 
+/// (2026-10-29) the button a power is aimed with (below)
+const Asset *aimButton(const char *power);
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -184,6 +187,9 @@ bool RA3UIData::powerRadiusCursor(const char *power, std::vector<DecalComponent>
 	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
 	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
 	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
+	// (2026-10-29) else a unit ability's button (the Bullfrog's paradrop: Target_Allied_Paradrop)
+	if (!button || !button->data)
+		button = aimButton(power);
 	if (!button || !button->data)
 		return false;
 	const Sage::TokenObject data = Sage::TokenObject::root(*button).object("Data");
@@ -233,6 +239,104 @@ bool RA3UIData::powerRadiusCursor(const char *power, std::vector<DecalComponent>
 			out.push_back(d);
 	}
 	return !out.empty();
+}
+
+namespace
+{
+/// (2026-10-29) the button a power is aimed with: the player power's (PlayerPowerButtonTemplate), else a unit ability's
+/// (UnitAbilityButtonTemplate of a LogicCommand that uses the power, one with targeted data first); nullptr if none
+const Asset *aimButton(const char *power)
+{
+	if (!power || !TheSageAssetManager)
+		return nullptr;
+	const std::string prefix = Sage::definitionPrefix();
+	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
+	const uint32_t powerId = Sage::instanceHash(name);
+	// the player power's button
+	static std::map<uint32_t, uint32_t> playerButtons;	// special power -> its PlayerPowerButtonTemplate
+	static bool madePlayer = false;
+	const std::map<uint32_t, uint32_t> &players = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", playerButtons, madePlayer);
+	const Asset *button = nullptr;
+	std::map<uint32_t, uint32_t>::const_iterator it = players.find(powerId);
+	if (it != players.end())
+		button = findAsset("PlayerPowerButtonTemplate", it->second);
+	// else a unit ability's: the LogicCommands that use the power (their +12: the offset of its reference), their buttons
+	if (!button)
+	{
+		static std::multimap<uint32_t, uint32_t> commands;	// special power -> LogicCommand
+		static bool madeCommands = false;
+		if (!madeCommands)
+		{
+			madeCommands = true;
+			for (const Asset *cmd : TheSageAssetManager->database().all(Sage::hash("LogicCommand")))
+				if (cmd && cmd->data && cmd->size >= 24)
+				{
+					const uint32_t at = cmd->u32(12);
+					const uint32_t sp = at && static_cast<uint64_t>(at) + 4 <= cmd->size ? refId(*cmd, at, "SpecialPowerTemplate") : 0;
+					if (sp)
+						commands.insert(std::make_pair(sp, cmd->instanceId));
+				}
+		}
+		static std::map<uint32_t, uint32_t> abilityButtons;	// LogicCommand -> its UnitAbilityButtonTemplate
+		static bool madeAbility = false;
+		const std::map<uint32_t, uint32_t> &abilities = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", abilityButtons, madeAbility);
+		for (auto c = commands.lower_bound(powerId); c != commands.upper_bound(powerId) && !button; ++c)
+		{
+			const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(c->second);
+			const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
+			if (a && a->data && Sage::TokenObject::root(*a).object("Data").has("ValidTargetCursor"))
+				button = a;
+			else if (a && a->data && !button)
+			{
+				const Sage::TokenObject d = Sage::TokenObject::root(*a).object("Data");
+				if (d.valid() && (d.has("InvalidTargetCursor") || d.has("RadiusCursor")))
+					button = a;
+			}
+		}
+	}
+	return button && button->data ? button : nullptr;
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::powerAimCursors(const char *power, int step, std::string &valid, std::string &invalid)
+{
+	valid = "Arrow";
+	invalid = "Invalid";
+	const Asset *button = aimButton(power);
+	if (!button)
+		return false;
+	const Sage::TokenObject data = Sage::TokenObject::root(*button).object("Data");
+	if (!data.valid())
+		return false;
+	auto cursorName = [](uint32_t id) {
+		const Asset *c = findAsset("MouseCursor", id);
+		return c ? std::string(c->instanceName()) : std::string();
+	};
+	bool any = false;
+	if (data.has("ValidTargetCursor"))
+	{
+		const std::string v = cursorName(data.getId("ValidTargetCursor"));
+		if (!v.empty())
+			valid = v, any = true;
+	}
+	if (data.has("InvalidTargetCursor"))
+	{
+		const std::string v = cursorName(data.getId("InvalidTargetCursor"));
+		if (!v.empty())
+			invalid = v, any = true;
+	}
+	if (step >= 0 && data.has("AdditionalValidTargetCursor"))
+	{
+		const std::vector<uint32_t> cursors = data.ids("AdditionalValidTargetCursor");
+		if (step < static_cast<int>(cursors.size()))
+		{
+			const std::string v = cursorName(cursors[step]);
+			if (!v.empty())
+				valid = v, any = true;
+		}
+	}
+	return any || data.has("RadiusCursor");
 }
 
 //-------------------------------------------------------------------------------------------------

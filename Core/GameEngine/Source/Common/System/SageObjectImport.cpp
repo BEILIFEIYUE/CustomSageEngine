@@ -1655,6 +1655,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 			return msOfFrames(frames15(first, longest) + frames15(then, longest) + (aims ? aimFrames : 0));
 		return ms(first, longest) + ms(then, longest) + (aims ? preAttack : 0.0f);
 	};
+	// (2026-10-29) how long a shot still fires (the middle of its range): the drawing only (the Athena's converging lasers
+	// lit on the target meanwhile, RA3BeamDraw)
+	{
+		const float firing = ra3Times ? msOfFrames((frames15("FiringDuration", false) + frames15("FiringDuration", true)) / 2)
+		                              : roundf((ms("FiringDuration", false) + ms("FiringDuration", true)) / 2);
+		if (firing > 0)
+			s += "  RA3FiringDuration = " + num(firing) + "\n";
+	}
 	s += "  DelayBetweenShots = Min:" + num(span("FiringDuration", "CoolDownDelayBetweenShots", false, aimPerShot > 0)) +
 	     " Max:" + num(span("FiringDuration", "CoolDownDelayBetweenShots", true, aimPerShot > 0)) + "\n";
 	if (clip > 0)
@@ -5067,6 +5075,13 @@ std::string Importer::object(const Asset &go)
 					e += "    ShowSubObjects =" + show + "\n";
 				if (!hide.empty())
 					e += "    HideSubObjects =" + hide + "\n";
+				// (2026-10-29) the upgrade gone (the IFV's passenger out): its parts back as before (before, the IFV kept the
+				// last passenger's gun). GGC_RA3_SUBOBJECTS_REMOVE_OLD=1: as before
+				static const bool removeOld = getenv("GGC_RA3_SUBOBJECTS_REMOVE_OLD") && getenv("GGC_RA3_SUBOBJECTS_REMOVE_OLD")[0] == '1';
+				if (!removeOld && n.getBool("HideSubObjectsOnRemove"))
+					e += "    RA3HideSubObjectsOnRemove = Yes\n";
+				if (!removeOld && n.getBool("UnHideSubObjectsOnRemove"))
+					e += "    RA3UnHideSubObjectsOnRemove = Yes\n";
 				behaviors += e + "  End\n";
 			}
 		}

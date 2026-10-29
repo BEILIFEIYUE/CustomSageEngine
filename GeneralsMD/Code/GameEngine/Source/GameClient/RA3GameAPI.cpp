@@ -120,6 +120,68 @@ void set(const std::vector<RA3UIData::DecalComponent> &c, float r)
 	s_components = c;
 	s_radius = r;
 }
+namespace
+{
+int s_valid = -1, s_invalid = -1, s_target = TARGET_POSITION;
+unsigned s_relations = 0;
+}
+void setPointer(int valid, int invalid, int target, unsigned relations)
+{
+	s_valid = valid;
+	s_invalid = invalid;
+	s_target = target;
+	s_relations = relations;
+}
+bool aiming()
+{
+	return s_valid >= 0;
+}
+int pointer(const Object *hovered)
+{
+	if (s_valid < 0)
+		return -1;
+	if (s_target != TARGET_OBJECT)
+		return s_valid;
+	if (!hovered || hovered->isEffectivelyDead())
+		return s_invalid >= 0 ? s_invalid : s_valid;
+	if (s_relations)
+	{
+		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		const Relationship r = me ? me->getRelationship(hovered->getTeam()) : NEUTRAL;
+		const unsigned bit = r == ENEMIES ? 1u : r == ALLIES ? 4u : 2u;
+		if (!(s_relations & bit))
+			return s_invalid >= 0 ? s_invalid : s_valid;
+	}
+	return s_valid;
+}
+}
+
+namespace
+{
+/// (2026-10-29) the engine's cursor for one of Red Alert 3's MouseCursor names (GlobalData/MouseCursors.xml), as
+/// SageGameData maps them (writeGameDataIni's cursors); -1 for one it does not have
+int engineCursor(const std::string &ra3)
+{
+	struct Pair
+	{
+		const char *ra3;
+		Mouse::MouseCursor engine;
+	};
+	static const Pair map[] = {
+		{"Arrow", Mouse::ARROW}, {"Normal", Mouse::NORMAL}, {"Selecting", Mouse::SELECTING}, {"TargetAbility", Mouse::CROSS},
+		{"Invalid", Mouse::GENERIC_INVALID}, {"AttackObject", Mouse::ATTACK_OBJECT}, {"ForceAttackObject", Mouse::FORCE_ATTACK_OBJECT},
+		{"ForceAttackGround", Mouse::FORCE_ATTACK_GROUND}, {"MoveTo", Mouse::MOVETO}, {"AttackMoveTo", Mouse::ATTACKMOVETO},
+		{"Enter", Mouse::ENTER_FRIENDLY}, {"CaptureBuilding", Mouse::CAPTUREBUILDING}, {"Dock", Mouse::DOCK},
+		{"ToggleRepair", Mouse::DO_REPAIR}, {"CantToggleRepair", Mouse::CANT_REPAIR}, {"ExplosiveCharge", Mouse::PLACE_REMOTE_CHARGE},
+		{"Disguise", Mouse::DISGUISE_AS_VEHICLE}, {"Waypoint", Mouse::WAYPOINT}, {"SetRallyPoint", Mouse::SET_RALLY_POINT},
+		{"PlaceMpBeacon", Mouse::PLACE_BEACON}, {"ChronoSwapSelect", Mouse::RA3_CHRONO_SWAP_SELECT},
+		{"ChronoSwapTeleport", Mouse::RA3_CHRONO_SWAP_TELEPORT},
+	};
+	for (const Pair &m : map)
+		if (_stricmp(m.ra3, ra3.c_str()) == 0)
+			return m.engine;
+	return -1;
+}
 }
 
 // (R10.12) the placement grid (RA3GameAPI.h): set by game.grid
@@ -2143,6 +2205,9 @@ int gAbilities(lua_State *L)
 			setString(L, "target", "either");
 		if (c.targetType == 1)
 			setBool(L, "angle", true);
+		// (2026-10-29) who an object it is aimed at may be (NEED_TARGET_ENEMY/NEUTRAL/ALLY_OBJECT: 1, 2, 4; 0 any)
+		if (c.options & 7u)
+			setInteger(L, "relations", static_cast<lua_Integer>(c.options & 7u));
 		if (!c.upgrade.empty())
 			setString(L, "upgrade", (Sage::definitionPrefix() + c.upgrade).c_str());
 		if (!c.object.empty())
@@ -2694,7 +2759,35 @@ int gAimCursor(lua_State *L)
 			        radius, (unsigned)c.size());
 		if (radius <= 0 || !has)
 			c.clear();
+		// (2026-10-29) the mouse cursor meanwhile (the button's ValidTargetCursor / InvalidTargetCursor); what it is aimed
+		// at: game.aimCursor(power, step, target ("position", "object", "either"), relations (the LogicCommand's
+		// NEED_TARGET_ENEMY/NEUTRAL/ALLY_OBJECT bits)), else its power's TargetType. GGC_RA3_AIM_POINTER_OLD=1: the cursor
+		// as before (the selection's hints)
+		static const bool pointerOld = getenv("GGC_RA3_AIM_POINTER_OLD") && getenv("GGC_RA3_AIM_POINTER_OLD")[0] == '1';
+		std::string valid, invalid;
+		RA3UIData::powerAimCursors(power, step, valid, invalid);
+		int target = RA3AimCursor::TARGET_POSITION;
+		const char *kind = lua_isstring(L, 3) ? lua_tostring(L, 3) : nullptr;
+		if (kind)
+			target = !strcmp(kind, "object") ? RA3AimCursor::TARGET_OBJECT : !strcmp(kind, "either") ? RA3AimCursor::TARGET_EITHER
+			                                                                                           : RA3AimCursor::TARGET_POSITION;
+		else
+		{
+			const Sage::Asset *spa = TheSageAssetManager ? TheSageAssetManager->find("SpecialPowerTemplate",
+				(strncmp(power, Sage::definitionPrefix().c_str(), Sage::definitionPrefix().size()) == 0 ? power + Sage::definitionPrefix().size() : power)) : nullptr;
+			const int tt = spa && spa->data ? Sage::TokenObject::root(*spa).getInt("TargetType", 0) : 0;
+			target = tt == 2 ? RA3AimCursor::TARGET_OBJECT : tt == 3 ? RA3AimCursor::TARGET_EITHER : RA3AimCursor::TARGET_POSITION;
+		}
+		const unsigned relations = lua_isinteger(L, 4) ? static_cast<unsigned>(lua_tointeger(L, 4)) & 7u : 0u;
+		if (!pointerOld)
+			RA3AimCursor::setPointer(engineCursor(valid), engineCursor(invalid), target, relations);
+		static std::set<std::string> toldPointer;
+		if (toldPointer.insert(power).second)
+			fprintf(stderr, "[ra3ui] aim cursors of %s: %s over a target, %s elsewhere, aimed at %s\n", power, valid.c_str(),
+			        invalid.c_str(), target == RA3AimCursor::TARGET_OBJECT ? "an object" : target == RA3AimCursor::TARGET_EITHER ? "either" : "a place");
 	}
+	else
+		RA3AimCursor::setPointer(-1, -1, RA3AimCursor::TARGET_POSITION, 0);
 	RA3AimCursor::set(c, c.empty() ? 0.0f : radius);
 	lua_pushboolean(L, !c.empty());
 	return 1;

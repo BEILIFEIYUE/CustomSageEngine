@@ -62,6 +62,8 @@ class SubObjectsUpgradeModuleData : public UpgradeModuleData
 public:
 	std::vector<AsciiString>					m_showSubObjectNames;
 	std::vector<AsciiString>					m_hideSubObjectNames;
+	Bool															m_ra3HideOnRemove = FALSE;		///< OpenCNC (Red Alert 3): its shown parts hidden again when the upgrade goes
+	Bool															m_ra3UnhideOnRemove = FALSE;	///< (and its hidden parts shown again)
 
 	SubObjectsUpgradeModuleData(){}
 
@@ -83,5 +85,8 @@ public:
 protected:
 	virtual void upgradeImplementation( ) override; ///< Here's the actual work of Upgrading
 	virtual Bool isSubObjectsUpgrade() override { return true; }
+	/// OpenCNC (Red Alert 3, 2026-10-29): the upgrade gone (Object::removeUpgrade: the IFV's passenger out): its parts back
+	/// as before when RA3HideSubObjectsOnRemove / RA3UnHideSubObjectsOnRemove
+	virtual Bool resetUpgrade( const UpgradeMaskType& keyMask ) override;
 
 };

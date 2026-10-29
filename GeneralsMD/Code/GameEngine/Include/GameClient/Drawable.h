@@ -460,6 +460,9 @@ public:
 							);
 
 	Int getBarrelCount(WeaponSlotType wslot) const;
+	/// OpenCNC (Red Alert 3, 2026-10-29): the barrel the slot's last shot came from (handleWeaponFireFX's; 0 before any): the
+	/// tracers and beams start there (WeaponFireFXBone BONE_MUZZLE_: BONE_MUZZLE_01, 02 in turn)
+	Int getLastFiredBarrel(WeaponSlotType wslot) const { return wslot >= 0 && wslot < WEAPONSLOT_COUNT ? m_lastFiredBarrel[wslot] : 0; }
 
 	// when our Object changes teams, it calls us to let us know, so
 	// we can update our model, etc., if necessary. NOTE, we don't guarantee
@@ -690,6 +693,8 @@ private:
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;
 	Real m_decalOpacity;
+
+	Int m_lastFiredBarrel[WEAPONSLOT_COUNT] = {};	///< OpenCNC (2026-10-29): getLastFiredBarrel (not saved: the drawing only)
 
 	Object *m_object;						///< object (if any) that this drawable represents
 

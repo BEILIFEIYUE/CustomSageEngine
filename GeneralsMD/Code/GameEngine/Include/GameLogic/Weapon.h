@@ -478,6 +478,9 @@ public:
 	UnsignedInt getFireSoundLoopTime() const { return m_fireSoundLoopTime; }
 	// OpenCNC (Red Alert 3, R5.12)
 	const AudioEventRTS& getRA3FireSoundPerClip() const { return m_ra3FireSoundPerClip; }
+	/// OpenCNC (Red Alert 3, 2026-10-29): its FiringDuration (the middle of its range, logic frames): how long a shot is
+	/// still firing (the drawing only: the Athena's converging lasers stay lit on the target meanwhile)
+	UnsignedInt getRA3FiringDuration() const { return m_ra3FiringDuration; }
 	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
 	Bool getRA3FiringLoopSoundStopsOnReload() const { return m_ra3FiringLoopSoundStopsOnReload; }
 	Bool isRA3ProjectileSelf() const { return m_ra3ProjectileSelf; }
@@ -655,6 +658,7 @@ private:
 	/// OpenCNC (Red Alert 3, R5.12): its sound once a clip (the first shot of it: FireSoundPerClip, the conscript's
 	/// burst), and while it fires (FiringLoopSound, on during its reloads unless RA3FiringLoopSoundStopsOnReload)
 	AudioEventRTS m_ra3FireSoundPerClip;
+	UnsignedInt m_ra3FiringDuration = 0;
 	AudioEventRTS m_ra3FiringLoopSound;
 	Bool m_ra3FiringLoopSoundStopsOnReload;
 	void launchRA3Projectiles( const Object *sourceObj, Object *mainProjectile, const Coord3D *towards, const Coord3D *aim,

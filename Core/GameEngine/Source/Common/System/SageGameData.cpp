@@ -671,6 +671,8 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			{"SellAllies", "SellAllies"}, {"SellSoviet", "SellSoviet"}, {"SellJapan", "SellJapan"},
 			{"CantSellAllies", "CantSellAllies"}, {"CantSellSoviet", "CantSellSoviet"}, {"CantSellJapan", "CantSellJapan"},
 			{"CantRepair", "CantToggleRepair"},
+			// (2026-10-29) a power's aim (its button's ValidTargetCursor, AdditionalValidTargetCursor)
+			{"RA3ChronoSwapSelect", "ChronoSwapSelect"}, {"RA3ChronoSwapTeleport", "ChronoSwapTeleport"},
 		};
 		auto file = [&db](const char *ra3, unsigned &directions) {
 			directions = 1;

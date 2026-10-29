@@ -63,6 +63,8 @@ void SubObjectsUpgradeModuleData::buildFieldParse(MultiIniFieldParse& p)
 	{
 		{ "ShowSubObjects", INI::parseAsciiStringVectorAppend, nullptr, offsetof( SubObjectsUpgradeModuleData, m_showSubObjectNames ) },
 		{ "HideSubObjects", INI::parseAsciiStringVectorAppend, nullptr, offsetof( SubObjectsUpgradeModuleData, m_hideSubObjectNames ) },
+		{ "RA3HideSubObjectsOnRemove", INI::parseBool, nullptr, offsetof( SubObjectsUpgradeModuleData, m_ra3HideOnRemove ) },
+		{ "RA3UnHideSubObjectsOnRemove", INI::parseBool, nullptr, offsetof( SubObjectsUpgradeModuleData, m_ra3UnhideOnRemove ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -127,6 +129,24 @@ void SubObjectsUpgrade::upgradeImplementation()
 			draw->updateSubObjects();
 		}
 	}
+}
+
+//------------------------------------------------------------------------------------------------
+Bool SubObjectsUpgrade::resetUpgrade( const UpgradeMaskType& keyMask )
+{
+	const Bool reset = UpgradeModule::resetUpgrade( keyMask );
+	const SubObjectsUpgradeModuleData *data = getSubObjectsUpgradeModuleData();
+	Drawable *draw = getObject()->getDrawable();
+	if( !reset || !draw || ( !data->m_ra3HideOnRemove && !data->m_ra3UnhideOnRemove ) )
+		return reset;
+	if( data->m_ra3HideOnRemove )
+		for( const AsciiString &name : data->m_showSubObjectNames )
+			draw->showSubObject( name, false );
+	if( data->m_ra3UnhideOnRemove )
+		for( const AsciiString &name : data->m_hideSubObjectNames )
+			draw->showSubObject( name, true );
+	draw->updateSubObjects();
+	return reset;
 }
 
 //------------------------------------------------------------------------------------------------

@@ -1323,6 +1323,8 @@ static const char *const CursorININames[Mouse::NUM_MOUSE_CURSORS] =
 	"CantSellSoviet",
 	"CantSellJapan",
 	"CantRepair",
+	"RA3ChronoSwapSelect",
+	"RA3ChronoSwapTeleport",
 
 };
 
