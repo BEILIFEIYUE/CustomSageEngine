@@ -2292,6 +2292,12 @@ std::string Importer::projectile(const Asset &go)
 			flight += "    FirstHeight = 0\n    SecondHeight = 0\n";
 			flight += "    FirstPercentIndent = 30%\n    SecondPercentIndent = 70%\n";
 			flight += "    FlightPathAdjustDistPerSecond = 1000\n";
+			// (2026-10-29, test4) it dies where it goes off, so what it does when it dies happens (its FXListBehavior's
+			// onDeath: the Kirov's bombs, FX_SOV_KirovV4Explosion; before, the engine took it away without a death).
+			// GGC_RA3_PROJ_KILL_OLD=1: as before
+			static const bool projKillOld = getenv("GGC_RA3_PROJ_KILL_OLD") && getenv("GGC_RA3_PROJ_KILL_OLD")[0] == '1';
+			if (!projKillOld)
+				flight += "    DetonateCallsKill = Yes\n";
 			if (projectileSpeed(go) <= 0)
 				res.notes.push_back(name + ": ProjectileUpdate without a speed, flies at the weapon's");
 		}

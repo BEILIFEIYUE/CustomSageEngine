@@ -128,6 +128,19 @@
 
 ## 2026-10-29
 
+### 基洛夫的炸弹落地会爆炸（`ProjectileUpdate` 的弹体在起爆处死亡，test4）
+- 现象（test4 f7491–7589、`build/v4/kirov.txt`）：基洛夫的炸弹打中目标、造成伤害，但落地没有任何爆炸；原版有巨大的白光和一连串火球。
+- 原因：
+  - 炸弹的爆炸特效是 `FXListBehavior` 的 `onDeath`（`FX_SOV_KirovV4Explosion`）。
+  - 引擎的 `DumbProjectileBehavior` 带弹头起爆时，若没有 `DetonateCallsKill` 就直接移除物体，物体不经过死亡，死亡模块（`FXListDie`）不运行。
+  - V4 走的是 `BezierProjectile` 那条路，数据写了 `DETONATE_CALLS_KILL`，所以有爆炸；`ProjectileUpdate` 那条路以前没写。
+- 修改（导入器）：用 `ProjectileUpdate` 的弹体（炸弹、直线鱼雷等）一律 `DetonateCallsKill = Yes`，在起爆处死亡，`onDeath` 特效和死亡武器都会运行。每个弹体本来就有 `DestroyDie`。`GGC_RA3_PROJ_KILL_OLD=1`：恢复原来的做法。
+- 结果：场景里炸弹落地有闪光和火球，电厂炸毁后冒黑烟。
+- 另外核对了 test4 的两处，不用改：
+  - 矿车阵营色：近看原版和我们一样，都是黄绿车身、红色镀铬件、淡紫色驾驶舱玻璃。之前判断"紫蓝色"是因为截图分辨率太低。
+  - V4 落点的火球：在落点放大看，火球、蘑菇云和烟都有，只是比原版短，命中也早约 10 帧（贝塞尔弹道的速度问题，还没查）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 恐怖机器人、娜塔莎能开火；特斯拉新星、铁幕球罩、乘法粒子、水陆特效；熊吼动作、超级武器不转向、V4 多弹头等装填（test4）
 - **不造成伤害的武器也能攻击**：
   - 现象（test4、`build/v4/beams2.txt`）：恐怖机器人切换到电击、娜塔莎打建筑时，下了攻击命令马上回到待命，不开火。
