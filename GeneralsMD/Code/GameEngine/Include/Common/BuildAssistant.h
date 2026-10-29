@@ -199,6 +199,8 @@ public:
 	/// left alone. FALSE when something could not be moved
 	Bool clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle, Player *playerToBuild,
 	                           const Object *ignore = nullptr );
+	/// (OpenCNC, Red Alert 3) isRemovableForConstruction for the Red Alert 3 placement check (RA3Construction)
+	Bool ra3IsRemovableForConstruction( Object *obj ) { return isRemovableForConstruction( obj ); }
 
 protected:
 

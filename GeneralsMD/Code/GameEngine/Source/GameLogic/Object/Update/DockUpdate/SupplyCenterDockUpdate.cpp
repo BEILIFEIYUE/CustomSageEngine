@@ -186,7 +186,8 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 		}
 	}
 
-	if (value > 0 && getObject()->isLogicallyVisible())
+	// OpenCNC (Red Alert 3, test4): a Red Alert 3 refinery shows no floating "+250" (the original's f1406-1446)
+	if (value > 0 && getObject()->isLogicallyVisible() && !hasRA3TurnTable())
 	{
 		// OY LOOK!  I AM USING LOCAL PLAYER.  Do not put anything other than TheInGameUI->addFloatingText in the block this controls!!!
 		// Setup info for adding a floating text

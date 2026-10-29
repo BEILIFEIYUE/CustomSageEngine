@@ -34,6 +34,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -44,6 +45,8 @@
 #include "GameLogic/TerrainLogic.h"
 
 #include <cmath>
+#include <utility>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 
@@ -492,6 +495,65 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	return nullptr;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, test4): a building's shapes that stand up from the ground (an object's shapes: GeometryInfo's
+	* RA3 shapes, else its one geometry), at pos facing angle. The low base of a building (a foundation box at most
+	* RA3_FOUNDATION high: 5 for the Soviet airfield and refinery) is left out, unless it has nothing else */
+static const Real RA3_FOUNDATION = 6.0f;
+static void tallShapes(const GeometryInfo &g, const Coord3D &pos, Real angle, std::vector<std::pair<GeometryInfo, Coord3D>> &out)
+{
+	out.clear();
+	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	if (!shapes || shapes->empty())
+	{
+		out.push_back(std::make_pair(g, pos));
+		return;
+	}
+	for (int pass = 0; pass < 2 && out.empty(); ++pass)
+		for (size_t i = 0; i < shapes->size(); ++i)
+			if (pass == 1 || (*shapes)[i].height > RA3_FOUNDATION)
+			{
+				GeometryInfo one = g;
+				Coord3D at;
+				g.getRA3Shape(i, pos, angle, one, at);
+				out.push_back(std::make_pair(one, at));
+			}
+}
+
+/** OpenCNC (Red Alert 3, test4: the original put its Soviet airfield where the bases of the airfield and the refinery next
+	* to it overlap, f1935): the place is clear when nothing is in the way as the engine's check says
+	* (BuildAssistant::isLocationClearOfObjects), but for buildings whose shapes standing up from the ground do not meet
+	* the new building's (the foundations may overlap). GGC_RA3_FOUNDATIONS=0: as the engine's */
+static Bool ra3ClearOfObjects(const ThingTemplate *what, const Coord3D &pos, Real angle, const Object *builder)
+{
+	const GeometryInfo &g = what->getTemplateGeometryInfo();
+	std::vector<std::pair<GeometryInfo, Coord3D>> mine, theirs;
+	tallShapes(g, pos, angle, mine);
+	ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions(&pos, g, angle);
+	MemoryPoolObjectHolder hold(iter);
+	for (Object *them = iter->first(); them; them = iter->next())
+	{
+		if (them == builder || TheBuildAssistant->ra3IsRemovableForConstruction(them) || them->isKindOf(KINDOF_MINE) ||
+		    them->isKindOf(KINDOF_INERT))
+			continue;
+		const Relationship rel = builder ? builder->getRelationship(them) : NEUTRAL;
+		if (rel == ALLIES && (them->testStatus(OBJECT_STATUS_IS_USING_ABILITY) || (them->getAI() && them->getAI()->isBusy())))
+			return FALSE;
+		if (them->isKindOf(KINDOF_IMMOBILE))
+		{
+			tallShapes(them->getGeometryInfo(), *them->getPosition(), them->getOrientation(), theirs);
+			for (const auto &a : mine)
+				for (const auto &b : theirs)
+					if (ThePartitionManager->geomCollidesWithGeom(&a.second, a.first, angle, &b.second, b.first, them->getOrientation()))
+						return FALSE;
+			continue;
+		}
+		if (them->isDisabled() || rel == ENEMIES)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Coord3D &pos, Real angle) const
 {
 	const Object *yard = getObject();
@@ -512,7 +574,27 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		case LBC_NOT_FLAT_ENOUGH:
 			return "the ground is not free: not flat enough";
 		case LBC_OBJECTS_IN_THE_WAY:
+		{
+			// (test4) only the foundations overlap: it may stand there (the ground as the engine's check says)
+			static const bool foundations = !getenv("GGC_RA3_FOUNDATIONS") || getenv("GGC_RA3_FOUNDATIONS")[0] != '0';
+			if (foundations && ra3ClearOfObjects(what, pos, angle, yard) &&
+			    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS, yard, player) == LBC_OK)
+				return nullptr;
+			// GGC_RA3_PLACELOG=1: what is in the way
+			static const bool log = getenv("GGC_RA3_PLACELOG") && getenv("GGC_RA3_PLACELOG")[0] == '1';
+			if (log)
+			{
+				ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions(&pos, what->getTemplateGeometryInfo(), angle);
+				MemoryPoolObjectHolder hold(iter);
+				for (Object *o = iter->first(); o; o = iter->next())
+					fprintf(stderr, "[ra3place] %s at %.0f,%.0f: in its way %s (id %u) at %.0f,%.0f%s%s%s%s rel %d\n", what->getName().str(), pos.x, pos.y,
+						o->getTemplate()->getName().str(), (unsigned)o->getID(), o->getPosition()->x, o->getPosition()->y,
+						o->isKindOf(KINDOF_IMMOBILE) ? " immobile" : "", o->isDisabled() ? " disabled" : "",
+						o->testStatus(OBJECT_STATUS_IS_USING_ABILITY) ? " using an ability" : "",
+						o->getAI() && o->getAI()->isBusy() ? " busy" : "", (int)yard->getRelationship(o));
+			}
 			return "the ground is not free: something is in the way";
+		}
 		default:
 			return "the ground is not free";
 	}
