@@ -321,6 +321,7 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_DOCKING_MOVEBACK,	///< SupplyWarehouseDockUpdate)
 	MODELCONDITION_LAUNCHED,			///< OpenCNC (Red Alert 3): shot up by a man-cannon, before its parachute (RA3EjectPassengersUpdate)
 	MODELCONDITION_THROWN_PROJECTILE,	///< OpenCNC (Red Alert 3): a unit flying itself as a projectile (the Sickle's leap, the Dolphin's jump: RA3SelfProjectileUpdate)
+	MODELCONDITION_AFFECTED_BY_EMP,		///< OpenCNC (Red Alert 3, 2026-10-29): disabled by an EMP, for the model states only (Drawable::getDrawConditions)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

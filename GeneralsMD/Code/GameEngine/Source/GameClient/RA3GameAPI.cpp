@@ -140,6 +140,17 @@ int pointer(const Object *hovered)
 {
 	if (s_valid < 0)
 		return -1;
+	// GGC_RA3_AIM_LOG=1: what is under the mouse while aiming (each change)
+	static const bool log = getenv("GGC_RA3_AIM_LOG") && getenv("GGC_RA3_AIM_LOG")[0] == '1';
+	static const Object *told = nullptr;
+	if (log && hovered != told)
+	{
+		told = hovered;
+		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		fprintf(stderr, "[ra3ui] aiming over %s (relationship %d), target kind %d, relations %u\n",
+		        hovered ? hovered->getTemplate()->getName().str() : "nothing", hovered && me ? (int)me->getRelationship(hovered->getTeam()) : -1,
+		        s_target, s_relations);
+	}
 	if (s_target != TARGET_OBJECT)
 		return s_valid;
 	if (!hovered || hovered->isEffectivelyDead())

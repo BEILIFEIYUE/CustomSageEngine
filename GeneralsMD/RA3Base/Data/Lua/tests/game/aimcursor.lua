@@ -5,10 +5,14 @@
 --   the Sickle's leap (a place; ButtonLeap: TargetAbility) -> Target;
 --   Natasha's pilot snipe (an object, none under the mouse) -> GenericInvalid;
 --   the Proton Collider (a place; its button: the default Arrow) -> Arrow;
---   nothing aimed -> game.aimCursor() is false again.
+--   nothing aimed -> game.aimCursor() is false again;
+--   (the second batch, issue 2) the Cryocopter's shrink ray (its ability, game.abilities: an enemy or neutral object;
+--   ButtonShrinkRay: TargetAbility), the game's mouse (apt.inject) over the enemy tank -> Target, over its own MCV ->
+--   GenericInvalid (the scenario: build/v4/aimcursor.txt spawns cc, e1, m1).
 -- (The mouse over the interface would show the interface's pointer: the window may lie under the player's mouse.)
 
 local aim = require("hud.aim")
+local ui = require("ui")
 
 local memo = {}
 
@@ -30,11 +34,66 @@ local function aimed(power, at, want)
   end
 end
 
+-- the game's mouse over a unit of the scenario (its middle on the screen); true once it is there
+local function hover(name)
+  local o = game.object(scenario.unit(name))
+  if not o then
+    return false
+  end
+  local sx, sy = game.toScreen(o.x, o.y, o.z)
+  if not sx then
+    game.lookAt(o.x, o.y)
+    return false
+  end
+  ui.input.game("move", sx, sy)
+  return true
+end
+
+local function shrinkRay(name, want)
+  return function()
+    if memo.started ~= "shrink" then
+      local a
+      for _, x in ipairs(game.abilities(scenario.unit("cc"))) do
+        if x.power and x.power:find("ShrinkRay") then
+          a = x
+        end
+      end
+      if not a then
+        memo.log = "the Cryocopter has no shrink ray"
+        return false
+      end
+      memo.log = "target " .. tostring(a.target) .. ", relations " .. tostring(a.relations)
+      aim.start(a.power, function() end, nil, nil, a)
+      memo.started = "shrink"
+    end
+    if memo.hovered ~= name then
+      if hover(name) then
+        memo.hovered, memo.wait = name, 4
+      end
+      return false
+    end
+    if memo.wait > 0 then
+      memo.wait = memo.wait - 1
+      return false
+    end
+    local c = game.cursor()
+    memo.log = "the cursor " .. tostring(c) .. " over " .. name
+    scenario.log("the shrink ray: " .. memo.log)
+    return c == want
+  end
+end
+
 local steps = {
   { "the Sickle's leap (a place): TargetAbility", aimed("RA3_SpecialPower_TriggerLeap", { target = "position" }, "Target"), 30 },
   { "Natasha's pilot snipe (an object, none under the mouse): Invalid", aimed("RA3_SpecialPower_PilotSnipe", { target = "object", relations = 1 }, "GenericInvalid"), 30 },
   { "the Proton Collider (a place): Arrow", aimed("RA3_SpecialPowerParticleCannon", nil, "Arrow"), 30 },
   { "aimed no more", function()
+      aim.cancel()
+      return game.aimCursor() == false
+    end, 30 },
+  { "the Cryocopter's shrink ray over the enemy tank: TargetAbility", shrinkRay("e1", "Target"), 60 },
+  { "the shrink ray over its own MCV: Invalid", shrinkRay("m1", "GenericInvalid"), 60 },
+  { "aimed no more (2)", function()
       aim.cancel()
       return game.aimCursor() == false
     end, 30 },

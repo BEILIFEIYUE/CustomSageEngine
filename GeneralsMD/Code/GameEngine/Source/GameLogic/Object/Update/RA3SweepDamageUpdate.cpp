@@ -63,6 +63,7 @@ void RA3SweepDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ArcDistance", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_arcDistance) },
 		{ "FXTimeout", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_fxTimeout) },
 		{ "OnlyOnWater", INI::parseBool, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_onlyOnWater) },
+		{ "FollowTerrain", INI::parseBool, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_followTerrain) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepWeapon) },
 		{ "SweepFX", INI::parseFXList, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepFX) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_filter) },
@@ -190,6 +191,35 @@ void RA3SweepDamageUpdate::playRing(Real radius) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (2026-10-29, the user's issue) a line's SweepFX where its front is now, turned its way, each frame it goes on: the
+	Dolphin's sonar wave (FX_DolphinSonarWave: a ring of FXNukeRing01 and a ripple each time) goes out from it to the end of
+	its Length, the stretch it hurts shown. Before, only once at its start: a ring at the Dolphin's nose, the rest unseen.
+	FollowTerrain: on the ground (the sea's surface over it); else at the start's height. Draw only.
+	GGC_RA3_LINE_FX_OLD=1: only at the start, as before */
+//-------------------------------------------------------------------------------------------------
+void RA3SweepDamageUpdate::playFront(Real reach) const
+{
+	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
+	static const Bool old = getenv("GGC_RA3_LINE_FX_OLD") && getenv("GGC_RA3_LINE_FX_OLD")[0] == '1';
+	if (!d->m_sweepFX || old || sweepFXOld())
+		return;
+	Coord3D at = m_origin;
+	at.x += m_dir.x * reach;
+	at.y += m_dir.y * reach;
+	if (d->m_followTerrain && TheTerrainLogic)
+	{
+		Real sea;
+		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+		if (TheTerrainLogic->isUnderwater(at.x, at.y, &sea) && sea > at.z)
+			at.z = sea;
+	}
+	Matrix3D mtx(1);
+	mtx.Rotate_Z(atan2f(m_dir.y, m_dir.x));
+	mtx.Set_Translation(Vector3(at.x, at.y, at.z));
+	FXList::doFXPos(d->m_sweepFX, &at, &mtx);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3SweepDamageUpdate::sweepFXOld()
 {
 	static const Bool old = getenv("GGC_RA3_SWEEP_FX_OLD") && getenv("GGC_RA3_SWEEP_FX_OLD")[0] == '1';
@@ -233,6 +263,9 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	else
 	{
 		reach = std::min(d->m_length, d->m_speed * elapsed);
+		// (once a Red Alert 3 frame: it runs 15 a second, we 30; as many rings, not twice as bright)
+		if (reach > m_done && (now - m_startFrame) % 2 == 0)
+			playFront(reach);
 		const Real mid = (m_done + reach) * 0.5f;
 		center.set(m_origin.x + m_dir.x * mid, m_origin.y + m_dir.y * mid, m_origin.z);
 		scan = (reach - m_done) * 0.5f + d->m_radius;

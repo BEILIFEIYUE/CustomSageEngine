@@ -1103,6 +1103,17 @@ void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
 	const Real opacity = draw->getEffectiveOpacity();
 	options.opacity = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
+	// (2026-10-29, the user's issue) an object's too: Red Alert 3's tints multiply (its envelope rests at 1 1 1; Drawable's
+	// Red Alert 3 colours are its less one, so one is added back): an EMP or no power a quarter as bright, a sniped pilot's
+	// vehicle 0.8. GGC_RA3_TINT_OLD=1: none on objects, as before
+	static const bool tintOld = getenv("GGC_RA3_TINT_OLD") && getenv("GGC_RA3_TINT_OLD")[0] == '1';
+	const Vector3 *objectTint = draw->getObject() && !tintOld && TheGlobalData->m_ra3Only ? draw->getTintColor() : nullptr;
+	if (objectTint)
+		for (int k = 0; k < 3; ++k)
+		{
+			const Real v = 1.0f + (k == 0 ? objectTint->X : k == 1 ? objectTint->Y : objectTint->Z);
+			options.tint[k] = v > 0.0f ? v : 0.0f;
+		}
 	const Vector3 *tint = draw->getObject() ? nullptr : draw->getTintColor();
 	if (tint)
 	{
@@ -3253,6 +3264,15 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	// no turret of its own has none), to compare
 	static const bool before = getenv("GGC_RA3_WEAPONBONES_OLD") && getenv("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
 	const Object *obj = getDrawable() && !before ? getDrawable()->getObject() : nullptr;
+	// (2026-10-29, the user's issue) a special ability's weapon this object is firing now: from the game's slot the ability
+	// names (Drawable::ra3FiringSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)
+	const Int *firing = Drawable::ra3FiringSlot();
+	if (obj && firing[0] >= 0 && (ObjectID)firing[2] == obj->getID())
+	{
+		slotId = firing[0];
+		ordering = firing[1];
+		return;
+	}
 	if (obj && TheGlobalData->m_ra3Only && d->m_gameObject.isNotEmpty())
 		if (const Weapon *w = obj->getWeaponInWeaponSlot(wslot))
 			if (ra3SlotOfWeapon(idOf(d->m_gameObject), w->getTemplate(), slotId, ordering))

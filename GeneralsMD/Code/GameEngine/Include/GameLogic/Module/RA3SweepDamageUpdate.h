@@ -64,6 +64,7 @@ public:
 	Real m_arcDistance = 10.0f;         ///< (a circle) the SweepFX's spacing round the ring
 	UnsignedInt m_fxTimeout = 0;        ///< (a circle) frames between the rings of SweepFX (0: only at the centre, at the start)
 	Bool m_onlyOnWater = FALSE;
+	Bool m_followTerrain = TRUE;        ///< (2026-10-29, a line) its front's SweepFX on the ground (else at the start's height)
 	const WeaponTemplate *m_sweepWeapon = nullptr;
 	const FXList *m_sweepFX = nullptr;
 	WeaponObjectFilter m_filter;
@@ -94,6 +95,8 @@ private:
 	void start(const Coord3D *at, UnsignedInt lifetime);
 	void hit(Object *victim);
 	void playRing(Real radius) const;
+	/// (2026-10-29) a line's SweepFX at its front now (the Dolphin's sonar wave going out to the target)
+	void playFront(Real reach) const;
 	static Bool sweepFXOld();
 
 	Bool m_active;

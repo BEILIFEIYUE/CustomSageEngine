@@ -4554,6 +4554,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    Length = " + num(m.getFloat("Length", 100)) + "\n";
 				// (a Velocity: stored as a second's / 5, tools/sage/decode.py: the Dolphin's 170 as 34)
 				behaviors += "    Speed = " + num(m.getFloat("Speed", 0.2f) * 5.0f) + "\n";
+				// (2026-10-29) its front's SweepFX on the ground or at the start's height (the Dolphin's: FollowTerrain false)
+				if (!m.getBool("FollowTerrain", true))
+					behaviors += "    FollowTerrain = No\n";
 			}
 			if (const Asset *w = ref(m, "SweepWeapon", "WeaponTemplate"))
 				behaviors += "    SweepWeapon = " + weapon(*w) + "\n";
@@ -6060,6 +6063,15 @@ std::string Importer::object(const Asset &go)
 				// spell book cannot turn
 				if ((m.has("FaceTarget") && !m.getBool("FaceTarget", true)) || hasKindOf(t, "SPELL_BOOK"))
 					behaviors += "    FaceTarget = No\n";
+				// (2026-10-29, the user's issue) the game's weapon slot whose bones its weapon fires from, when not slot 1's
+				// PRIMARY_WEAPON (the default): the carrier's EMP missile (slot 2, RunwayTakeOff), the Cryocopter's shrink ray
+				if (m.has("WeaponSlotID"))
+				{
+					const int slotId = m.getInt("WeaponSlotID", 1), slotType = m.getInt("WeaponSlotType", 0);
+					if (slotId != 1 || slotType != 0)
+						behaviors += "    WeaponSlotID = " + std::to_string(slotId) + "\n    WeaponSlotOrdering = " +
+						             std::to_string(slotType) + "\n";
+				}
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";
