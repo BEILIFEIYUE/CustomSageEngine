@@ -182,6 +182,9 @@ public:
 	const char *cancel(const ThingTemplate *what);
 	/// (R6.4 (3)) stops building everything, the money back (the yard sold)
 	void cancelAll();
+	/// (V4) ACTIVELY_CONSTRUCTING on the yard while a queue holds a building (built or not, until it is put down): the
+	/// Allied yard's steam from its two chimneys (its animation state of that condition), as the original's in test3
+	void refreshConstructing();
 	/// (R6.10 (3)) puts building it on hold (the announcer: buildOnHold), or goes on with it; null when it does, else
 	/// why not
 	const char *hold(const ThingTemplate *what, Bool onHold);

@@ -330,6 +330,7 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	slot->progress = 0;
 	slot->held = FALSE;
 	setWakeFrame(yard, UPDATE_SLEEP_NONE);
+	refreshConstructing();
 	// (R6.9 (3)) the announcer: its construction started (its EvaEventArray)
 	if (TheEva)
 		TheEva->playRA3Of(what, "productionStarted", player);
@@ -364,6 +365,7 @@ const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
 			m_slots[i].what = nullptr;
 			m_slots[i].progress = 0;
 			m_slots[i].held = FALSE;
+			refreshConstructing();
 			return nullptr;
 		}
 	return "not building it";
@@ -402,6 +404,20 @@ void RA3ConstructionQueue::cancelAll()
 	for (Int i = 0; i < m_slotCount; ++i)
 		if (m_slots[i].what)
 			cancel(m_slots[i].what);
+}
+
+void RA3ConstructionQueue::refreshConstructing()
+{
+	Bool any = FALSE;
+	for (Int i = 0; i < m_slotCount; ++i)
+		any = any || m_slots[i].what != nullptr;
+	Object *yard = getObject();
+	const Drawable *draw = yard->getDrawable();
+	const Bool now = draw && draw->getModelConditionFlags().test(MODELCONDITION_ACTIVELY_CONSTRUCTING);
+	if (any && !now)
+		yard->setModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
+	else if (!any && now)
+		yard->clearModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
 }
 
 UpdateSleepTime RA3ConstructionQueue::update()
@@ -466,6 +482,7 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	player->onStructureCreated(yard, obj);
 	slot->what = nullptr;
 	slot->progress = 0;
+	refreshConstructing();
 	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
 		unpack->begin(yard);
 	else
@@ -575,6 +592,7 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		return "nowhere on that line";
 	slot->what = nullptr;
 	slot->progress = 0;
+	refreshConstructing();
 	if (count)
 		*count = placed;
 	return nullptr;
