@@ -1141,14 +1141,17 @@ void startAnimation(Runtime &r, bool keepTime)
 	// GGC_RA3_ANIM_BLEND=0: switched at once, as before
 	static const bool blending = !getenv("GGC_RA3_ANIM_BLEND") || getenv("GGC_RA3_ANIM_BLEND")[0] != '0';
 	r.blendLeft = 0;
-	if (blending && !keepTime && e.blendTime > 0 && r.model && r.poseModel == r.model && !r.pivots.empty() &&
+	// (IDA round 8, 8.9.3) the blend's length is kept within 1 .. the new animation's frames - 1 (none for one shorter)
+	const float newFrames = e.anim && e.anim->frameCount ? (float)e.anim->frameCount : 0.0f;
+	const float blendTime = std::min(std::max(e.blendTime, 1.0f), newFrames - 1.0f);
+	if (blending && !keepTime && e.blendTime > 0 && blendTime >= 1.0f && r.model && r.poseModel == r.model && !r.pivots.empty() &&
 	    r.pivots.size() == r.model->pivotCount() && !(r.states && r.states->dynamics))
 	{
 		const RA3Render::Xform toObject = inverseOf(r.poseWorld);
 		r.blendFrom.resize(r.pivots.size());
 		for (size_t i = 0; i < r.pivots.size(); ++i)
 			r.blendFrom[i] = RA3Render::compose(toObject, r.pivots[i]);
-		r.blendLeft = r.blendTotal = e.blendTime;
+		r.blendLeft = r.blendTotal = blendTime;
 	}
 	const Sage::W3DAnimationData *an = e.anim;
 	const float frames = an && an->frameCount ? (float)an->frameCount : 1.0f;
@@ -1664,6 +1667,20 @@ RA3Render::Xform particleLocal(const Runtime &r, int pivot, const RA3Render::Xfo
 /// (2026-10-28) the state particle systems go with the object (world: its place; local: theirs in it) -- a shrunk object's
 /// (Runtime::scale) nearer its origin, as its model is drawn -- and stop emitting while it is hidden or in the fog (Zero
 /// Hour's doStartOrStopParticleSys), going on when it shows again
+/// (IDA round 8, 8.10.2) an OnlyIfOnWater / OnlyIfOnLand system emits only while where it is (each frame) is over water
+/// -- at most a unit above the water's surface, inside the water -- or not
+static bool wrongGround(const ParticleBone *b, const RA3Render::Xform &w)
+{
+	if (!b || (!b->onlyOnWater && !b->onlyOnLand) || !TheTerrainLogic)
+		return false;
+	static const bool once = getenv("GGC_RA3_PSB_WATER_ONCE") && getenv("GGC_RA3_PSB_WATER_ONCE")[0] == '1';
+	if (once)
+		return false;	// (decided once when made, as before)
+	Real waterZ = 0;
+	const bool overWater = TheTerrainLogic->isUnderwater(w.t[0], w.t[1], &waterZ) && w.t[2] <= waterZ + 1.0f;
+	return b->onlyOnWater != overWater;
+}
+
 void moveParticles(Runtime &r, const RA3Render::Xform &world, bool hidden)
 {
 	for (Runtime::ActiveParticles &p : r.particles)
@@ -1673,10 +1690,11 @@ void moveParticles(Runtime &r, const RA3Render::Xform &world, bool hidden)
 			for (int k = 0; k < 3; ++k)
 				w.t[k] = world.t[k] + (w.t[k] - world.t[k]) * r.scale;
 		RA3Particles::move(p.id, w);
-		if (p.paused != hidden)
+		const bool pause = hidden || wrongGround(p.bone, w);
+		if (p.paused != pause)
 		{
-			RA3Particles::pause(p.id, hidden);
-			p.paused = hidden;
+			RA3Particles::pause(p.id, pause);
+			p.paused = pause;
 		}
 	}
 }
@@ -1708,7 +1726,10 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 				continue;
 			for (const ParticleBone &b : *list)
 			{
-				if (b.onlyOnWater || b.onlyOnLand)
+				// (IDA round 8, 8.10.2: made all the same, emitting only over the right ground, looked at each frame:
+				// moveParticles; GGC_RA3_PSB_WATER_ONCE=1: decided here once, as before)
+				static const bool once = getenv("GGC_RA3_PSB_WATER_ONCE") && getenv("GGC_RA3_PSB_WATER_ONCE")[0] == '1';
+				if (once && (b.onlyOnWater || b.onlyOnLand))
 				{
 					if (overWater < 0)
 						overWater = TheTerrainLogic && TheTerrainLogic->isUnderwater(world.t[0], world.t[1]) ? 1 : 0;
@@ -1754,7 +1775,16 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 							break;
 						}
 				if (!p.id)
-					p.id = RA3Particles::create(b.system, RA3Render::compose(world, p.local));
+				{
+					const RA3Render::Xform at = RA3Render::compose(world, p.local);
+					p.id = RA3Particles::create(b.system, at);
+					// (not a puff on the wrong ground before its first frame)
+					if (p.id && wrongGround(&b, at))
+					{
+						RA3Particles::pause(p.id, true);
+						p.paused = true;
+					}
+				}
 				if (p.id)
 					r.particles.push_back(p);
 			}
@@ -2223,7 +2253,9 @@ void RA3ModelDraw::poseNow()
 	// the share of the blend time gone
 	if (r.blendLeft > 0 && r.blendFrom.size() == r.pivots.size() && r.blendTotal > 0)
 	{
-		r.blendLeft -= dt * 30.0f;
+		// (IDA round 8, 8.9.1) in the new animation's frames: its frame rate times its speed
+		const float blendRate = anim && anim->frameRate ? (float)anim->frameRate : 30.0f;
+		r.blendLeft -= dt * blendRate * (r.speed > 0 ? r.speed : 1.0f);
 		const float w = r.blendLeft > 0 ? 1.0f - r.blendLeft / r.blendTotal : 1.0f;
 		if (w < 1.0f)
 			for (size_t i = 0; i < r.pivots.size(); ++i)

@@ -1258,10 +1258,19 @@ public:
 		jet->setOrientation(m_parkingOrientation);
 #endif
 
+		// OpenCNC (Red Alert 3, V4 5): an aircraft takes off straight up out of its pad (the original's test2 f4294-4306):
+		// the point over the pad keeps its height (adjustDestination put it on the ground, so the takeoff ended at once and
+		// it climbed slowly on its way, flying off from the pad sideways); up there once it is within
+		// TakeOffAndLandingSlowDownDelta (25) of it. GGC_RA3_TAKEOFF_UP=0: as before
+		static const Bool ra3Up = !getenv("GGC_RA3_TAKEOFF_UP") || getenv("GGC_RA3_TAKEOFF_UP")[0] != '0';
+		const Bool straightUp = ra3Up && TheGlobalData->m_ra3Only && !m_landing && m_index == 1;
 		if (jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD) || !m_landing)
 		{
+			const Real height = m_path[m_index].z;
 			TheAI->pathfinder()->adjustDestination(jet, jetAI->getLocomotorSet(), &m_path[m_index]);
 			TheAI->pathfinder()->updateGoal(jet, &m_path[m_index], LAYER_GROUND);
+			if (straightUp)
+				m_path[m_index].z = height;
 		}
 
 		jetAI->setLocomotorGoalPositionExplicit(m_path[m_index]);
@@ -1271,7 +1280,8 @@ public:
 		const Coord3D* a = jet->getPosition();
 		const Coord3D* b = &m_path[m_index];
 		Real distSqr = calcDistSqr(*a, *b);
-		if (distSqr <= THRESH_SQR)
+		const Real RA3_UP_THERE = 25.0f;
+		if (distSqr <= THRESH_SQR || (straightUp && a->z >= b->z - RA3_UP_THERE))
 			++m_index;
 
 		if (m_index >= 2)
