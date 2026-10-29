@@ -60,6 +60,8 @@ void RA3SweepDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Length", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_length) },
 		{ "Speed", INI::parseVelocityReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_speed) },
 		{ "MaxRadius", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_maxRadius) },
+		{ "ArcDistance", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_arcDistance) },
+		{ "FXTimeout", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_fxTimeout) },
 		{ "OnlyOnWater", INI::parseBool, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_onlyOnWater) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepWeapon) },
 		{ "SweepFX", INI::parseFXList, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepFX) },
@@ -146,9 +148,50 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 	m_endFrame = m_startFrame + std::max<UnsignedInt>(lifetime, 1);
 	m_done = 0.0f;
 	m_hit.clear();
+	// (2026-10-29, test4) a line's SweepFX turned its way (the Dolphin's sonar wave); GGC_RA3_SWEEP_FX_OLD=1: unturned
 	if (d->m_sweepFX)
-		FXList::doFXPos(d->m_sweepFX, &m_origin);
+	{
+		if (!sweepFXOld() && !d->m_circle)
+		{
+			Matrix3D mtx(1);
+			mtx.Rotate_Z(atan2f(m_dir.y, m_dir.x));
+			mtx.Set_Translation(Vector3(m_origin.x, m_origin.y, m_origin.z));
+			FXList::doFXPos(d->m_sweepFX, &m_origin, &mtx);
+		}
+		else
+			FXList::doFXPos(d->m_sweepFX, &m_origin);
+	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (2026-10-29, test4) a circle's SweepFX round its ring now, every ArcDistance, each turned outwards (the Stingray's
+	Tesla nova: FX_TeslaNovaDeath, its systems OrientToObject; every FXTimeout, 0.25 s, while the ring grows to its
+	MaxRadius 175: some 22 of them a ring at the end). Draw only */
+//-------------------------------------------------------------------------------------------------
+void RA3SweepDamageUpdate::playRing(Real radius) const
+{
+	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
+	const Real arc = std::max(d->m_arcDistance, 1.0f);
+	const Int count = std::min(64, std::max(1, (Int)(2.0f * PI * radius / arc)));
+	for (Int k = 0; k < count; ++k)
+	{
+		const Real angle = 2.0f * PI * (Real)k / (Real)count;
+		Coord3D at = m_origin;
+		at.x += radius * cosf(angle);
+		at.y += radius * sinf(angle);
+		Matrix3D mtx(1);
+		mtx.Rotate_Z(angle);
+		mtx.Set_Translation(Vector3(at.x, at.y, at.z));
+		FXList::doFXPos(d->m_sweepFX, &at, &mtx);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SweepDamageUpdate::sweepFXOld()
+{
+	static const Bool old = getenv("GGC_RA3_SWEEP_FX_OLD") && getenv("GGC_RA3_SWEEP_FX_OLD")[0] == '1';
+	return old;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -182,6 +225,8 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 		center = *obj->getPosition();
 		m_origin = center;
 		scan = reach;
+		if (d->m_sweepFX && d->m_fxTimeout > 0 && !sweepFXOld() && (now - m_startFrame) % d->m_fxTimeout == 0)
+			playRing(reach);
 	}
 	else
 	{

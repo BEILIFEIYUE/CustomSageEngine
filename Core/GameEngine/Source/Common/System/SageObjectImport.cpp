@@ -860,6 +860,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 		// (R5.9) one that attaches its shooter (the terror drone's leap): some damage for the AI's estimate, which
 		// would not use it with none. (R5.10) Likewise the harpoon's, the molotov's in a garrison, and a part of the
 		// full health (Yuriko's psychic crush, 4%: as of a 1000 one)
+		static const bool zeroOld = getenv("GGC_RA3_ZERO_DAMAGE_OLD") && getenv("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
+		const bool ra3Holds = !zeroOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool hinted = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
 		for (const TokenObject &n : t.list("Nuggets"))
 		{
 			if (n.isType("AttachNugget"))
@@ -868,6 +871,13 @@ std::string Importer::weapon(const Asset &w, int depth)
 				damage = std::max(damage, std::max(n.getFloat("Damage"), 1.0f));
 			else if (n.isType("StripMaxHealthPercentNugget"))
 				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
+			// (2026-10-29) Red Alert 3, Uprising: one that holds what it hits (the Terror Drone's stasis ray, the Rocket
+			// Angel's lockdown): the original attacks with it (its nugget is an ATTACK one, R11.2 (4)); the engine needs
+			// some damage for its estimate (Weapon::estimateWeaponDamage, WeaponSet::getAbleToUseWeaponAgainstTarget).
+			// Likewise one whose harm is a power it calls (Natasha's laser for her bombing run: SpecialPowerNugget, its
+			// WeaponAiHintInfo names the bombing run's warhead). GGC_RA3_ZERO_DAMAGE_OLD=1: as before
+			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && hinted)))
+				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 			         n.isType("SecondaryDamageNugget"))
 				damage = std::max(damage, 1.0f);
@@ -947,6 +957,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// WeaponNuggetCheck): its kind, its upgrades and filter, a damage nugget's damage, a projectile's warhead
 	const bool ra3Rules = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
 	std::string nuggetChecks;
+	// (2026-10-29) Red Alert 3, Uprising: a SpecialPowerNugget of a weapon whose AI hint names a warhead (Natasha's laser:
+	// the bombing run's) calls that power at what it hits, as Command & Conquer 3's (SpecialPower: her OCLSpecialPower's
+	// bombers); the others not yet (the disguises, the target painter: their powers are other modules').
+	// GGC_RA3_ZERO_DAMAGE_OLD=1: none
+	static const bool powerNuggetsOld = getenv("GGC_RA3_ZERO_DAMAGE_OLD") && getenv("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
+	const bool hintedPower = ra3Rules && !powerNuggetsOld &&
+	                         ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
+	auto powerOfHint = [&](const TokenObject &) { return hintedPower; };
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
 		if (ra3Rules)
@@ -1398,7 +1416,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			// (a colour on what it hits: drawing, R7)
 		}
-		else if (n.isType("SpecialPowerNugget") && structuredGame(currentGame()))
+		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n)))
 		{
 			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: the shooter uses that power at what it hits, if it is
 			// ready and its template's ObjectFilter takes it (the Mastermind told to attack: its mind control): SpecialPower
@@ -1409,7 +1427,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			{
 				effects += "  Effect = SpecialPower\n";
 				effects += "    Power = " + specialPower(sp) + "\n";
-				const std::string filter = powerFilter(sp);
+				// (Red Alert 3's: the nugget's own filter)
+				const std::string filter = structuredGame(currentGame()) ? powerFilter(sp) : nuggetFilter(n);
 				if (!filter.empty())
 					effects += "    Filter = " + filter + "\n";
 				effects += "  End\n";
@@ -4469,6 +4488,9 @@ std::string Importer::object(const Asset &go)
 			if (circle)
 			{
 				behaviors += "    MaxRadius = " + num(m.getFloat("MaxRadius", 100)) + "\n";
+				// (2026-10-29) its SweepFX round the ring: ArcDistance apart, every FXTimeout (a Time: seconds)
+				behaviors += "    ArcDistance = " + num(m.getFloat("ArcDistance", 10)) + "\n";
+				behaviors += "    FXTimeout = " + num(roundf(m.getFloat("FXTimeout", 0.25f) * 1000)) + "\n";
 				// (CircularDamageUpdateOptionsType: ONLY_ON_WATER, its only one)
 				if (flagSet(m.getFlags("Flags", 1), 0))
 					behaviors += "    OnlyOnWater = Yes\n";
@@ -5995,6 +6017,15 @@ std::string Importer::object(const Asset &go)
 					}
 				if (!conditions.empty())
 					behaviors += "    UnpackConditions =" + conditions + "\n";
+				// (2026-10-29, test4) as the engine's abilities: UNPACKING while it unpacks (when it names none of its
+				// own: the Stingray's charge, StingrayWepCharge2nd), PACKING while it packs up (the bear's roar,
+				// SUScoutInfantry_RORA). GGC_RA3_PACKING_OLD=1: neither
+				static const bool packingOld = getenv("GGC_RA3_PACKING_OLD") && getenv("GGC_RA3_PACKING_OLD")[0] == '1';
+				auto known = [&](const char *c) { return !opt.knowsModelCondition || opt.knowsModelCondition(c); };
+				if (!packingOld && conditions.empty() && m.getFloat("UnpackTime") > 0 && known("UNPACKING"))
+					behaviors += "    UnpackingConditions = UNPACKING\n";
+				if (!packingOld && m.getFloat("PackTime") > 0 && known("PACKING"))
+					behaviors += "    PackingConditions = PACKING\n";
 				if (const Asset *snd = m.getRef("TriggerSound"))
 					behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
 				behaviors += chainedPower(m);

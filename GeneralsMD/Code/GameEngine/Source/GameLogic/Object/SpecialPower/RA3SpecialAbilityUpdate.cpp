@@ -88,6 +88,8 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packTime) },
 		{ "BusyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyTime) },
 		{ "UnpackConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackConditions) },
+		{ "UnpackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackingConditions) },
+		{ "PackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packingConditions) },
 		{ "FaceTarget", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_faceTarget) },
 		{ "TriggerSound", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerSound) },
 		{ "TriggerStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerStatus) },
@@ -229,6 +231,8 @@ void RA3SpecialAbilityUpdate::finish()
 		m_heldForReplace = FALSE;
 	}
 	getObject()->clearModelConditionFlags(d->m_unpackConditions);
+	getObject()->clearModelConditionFlags(d->m_unpackingConditions);
+	getObject()->clearModelConditionFlags(d->m_packingConditions);
 	if (m_assembled != INVALID_ID)
 	{
 		const Int bit = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_assemblyCondition.str());
@@ -357,8 +361,11 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (m_moving && obj->getAI())
 			obj->getAI()->aiIdle(CMD_FROM_AI);
 		m_moving = FALSE;
-		// (R5.13) turning to face what it is aimed at first (at most 3 s)
-		if (d->m_faceTarget && (m_atPos || m_target != INVALID_ID) && obj->getAI())
+		// (R5.13) turning to face what it is aimed at first (at most 3 s); (2026-10-29, test4) not a building (the
+		// superweapons: they cannot turn, they waited the 3 s; GGC_RA3_FACE_OLD=1: as before)
+		static const Bool faceOld = getenv("GGC_RA3_FACE_OLD") && getenv("GGC_RA3_FACE_OLD")[0] == '1';
+		const Bool cannotTurn = !faceOld && (obj->isKindOf(KINDOF_IMMOBILE) || obj->isKindOf(KINDOF_STRUCTURE));
+		if (d->m_faceTarget && !cannotTurn && (m_atPos || m_target != INVALID_ID) && obj->getAI())
 		{
 			m_state = STATE_FACE;
 			m_stateEnd = now + 3 * LOGICFRAMES_PER_SECOND;
@@ -367,6 +374,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		else
 		{
 			obj->setModelConditionFlags(d->m_unpackConditions);
+			obj->setModelConditionFlags(d->m_unpackingConditions);
 			m_state = STATE_UNPACK;
 			m_stateEnd = now + d->m_unpackTime;
 		}
@@ -388,6 +396,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (obj->getAI())
 			obj->getAI()->aiIdle(CMD_FROM_AI);
 		obj->setModelConditionFlags(d->m_unpackConditions);
+		obj->setModelConditionFlags(d->m_unpackingConditions);
 		m_state = STATE_UNPACK;
 		m_stateEnd = now + d->m_unpackTime;
 	}
@@ -395,6 +404,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 	{
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
+		obj->clearModelConditionFlags(d->m_unpackingConditions);
 		// fire: at the target, the place, or where it stands; the power reloads from now
 		Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr;
 		if (m_target != INVALID_ID && (!target || target->isEffectivelyDead()))
@@ -533,6 +543,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		m_state = STATE_PACK;
 		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
+		obj->setModelConditionFlags(d->m_packingConditions);
 		// (R6.4) held in place while it packs to become the building
 		if (!d->m_replaceWith.empty() && (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_DURING_REPLACE))
 		{
@@ -555,6 +566,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				obj->getPosition()->x, obj->getPosition()->y, obj->getHeightAboveTerrain());
 		m_state = STATE_PACK;
 		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
+		obj->setModelConditionFlags(d->m_packingConditions);
 	}
 	if (m_state == STATE_ASSEMBLE)
 	{

@@ -396,15 +396,25 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 		m_totalDamageTypeMask.clear();
 		m_hasPitchLimit = false;
 		m_hasDamageWeapon = false;
+		// OpenCNC (2026-10-29, test4): Red Alert 3's slot reloads as one, whichever of its weapons it has (the V4's rocket
+		// and its MIRV, by GENERIC_TOGGLE_STATE: after the toggle the MIRV waits for the reload). From one Red Alert 3 set
+		// to another the weapon in the same slot (its RA3SlotGroups) goes on with the one before's next shot and status.
+		// GGC_RA3_KEEP_RELOAD_OLD=1: every one with a full clip, ready (as Zero Hour)
+		static const Bool keepReloadOld = getenv("GGC_RA3_KEEP_RELOAD_OLD") && getenv("GGC_RA3_KEEP_RELOAD_OLD")[0] == '1';
+		const WeaponTemplateSet *before = m_curWeaponTemplateSet;
+		const Bool keepReload = !keepReloadOld && before && before->hasRA3Groups() && set->hasRA3Groups();
 		for (Int i = WEAPONSLOT_COUNT - 1; i >= PRIMARY_WEAPON ; --i)
 		{
-			deleteInstance(m_weapons[i]);
+			Weapon *old = m_weapons[i];
 			m_weapons[i] = nullptr;
 
 			if (set->getNth((WeaponSlotType)i))
 			{
 				m_weapons[i] = TheWeaponStore->allocateNewWeapon(set->getNth((WeaponSlotType)i), (WeaponSlotType)i);
 				m_weapons[i]->loadAmmoNow(obj);	// start 'em all with full clips.
+				if (keepReload && old && before->getRA3Group((WeaponSlotType)i) >= 0 &&
+				    before->getRA3Group((WeaponSlotType)i) == set->getRA3Group((WeaponSlotType)i))
+					m_weapons[i]->transferNextShotStatsFrom(*old);
 				m_filledWeaponSlotMask |= (1 << i);
 				m_totalAntiMask |= m_weapons[i]->getAntiMask();
 				m_totalDamageTypeMask.set(m_weapons[i]->getDamageType());
@@ -418,6 +428,7 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 				// "normal" weapons. (srj)
 				// m_curWeapon = (WeaponSlotType)i;
 			}
+			deleteInstance(old);
 		}
 		m_curWeaponTemplateSet = set;
 		//DEBUG_LOG(("WeaponSet::updateWeaponSet -- changed curweapon to %s",getCurWeapon()->getName().str()));

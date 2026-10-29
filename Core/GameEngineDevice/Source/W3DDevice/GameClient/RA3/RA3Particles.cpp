@@ -1670,6 +1670,19 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	float draw[11 * 4] = {};
 	memcpy(draw, t.videoTexture, 16);
 	memcpy(draw + 4, t.colorFunctions, sizeof(t.colorFunctions));
+	// (2026-10-29, test4) a MULTIPLY system's colours go in as 1 - colour: the GPU effects multiply by it inverted
+	// (CommonParticle.fxh: SrcBlend ZERO, DestBlend INVSRCCOLOR), while the data's colours are for a plain multiply (white
+	// leaves the ground as it is, as CPUParticle.fx's DESTCOLOR / ZERO: all 8 such systems start and end white). The bear's
+	// roar (Soviet_BearGrowl: a red-brown shadow, not a black hole), the Iron Curtain's hit (FXIronCurtainHitDarkMatter:
+	// dark red, not a cyan ring), the toxins (dark green). GGC_RA3_MULTIPLY_OLD=1: as they are
+	static const bool multiplyOld = getenv("GGC_RA3_MULTIPLY_OLD") && getenv("GGC_RA3_MULTIPLY_OLD")[0] == '1';
+	if (t.shaderType == SHADER_MULTIPLY && !multiplyOld)
+		for (int s = 0; s < 3; ++s)
+			for (int c = 0; c < 3; ++c)
+			{
+				draw[4 + s * 8 + c] = -t.colorFunctions[s * 2][c];
+				draw[4 + s * 8 + 4 + c] = 1.0f - t.colorFunctions[s * 2 + 1][c];
+			}
 	memcpy(draw + 28, t.timeKeys, 16);
 	draw[32] = (float)t.shaderType;
 	draw[36] = t.speedMultiplier;
@@ -2082,12 +2095,26 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 	                      SCORCH = Sage::hash("TerrainScorchFXNugget"), DECAL = Sage::hash("DynamicDecalFXNugget");
 	const uint32_t count = u32(*a, 16), list = follow(*a, 20);
 	std::vector<Sage::TokenObject> items;     // (through the layout, when a nugget needs it: DynamicDecal)
+	// (2026-10-29, test4) a nugget's OnlyIfOnLand (+41, every kind's): not on the water; a particle nugget's OnlyIfOnWater
+	// (+145): only there (the V4's explosion: its wake and water mist on the sea, its smoke on land; 72 such in the
+	// data). Where the list plays (the water there or not). GGC_RA3_FX_WATERLAND=0: every nugget anywhere, as before
+	static const bool waterLandOff = getenv("GGC_RA3_FX_WATERLAND") && getenv("GGC_RA3_FX_WATERLAND")[0] == '0';
+	int onWater = -1;   // (not looked yet)
+	auto water = [&]() {
+		if (onWater < 0)
+			onWater = TheTerrainLogic && TheTerrainLogic->isUnderwater(where.t[0], where.t[1]) ? 1 : 0;
+		return onWater == 1;
+	};
 	for (uint32_t i = 0; list && i < count && i < 64; ++i)
 	{
 		const uint32_t n = follow(*a, list + 4 * i);
 		if (!n)
 			continue;
 		const uint32_t type = u32(*a, n);
+		if (!waterLandOff && n + 42 <= a->size && a->data[n + 41] && water())
+			continue;
+		if (!waterLandOff && type == PARTICLES && n + 146 <= a->size && a->data[n + 145] && !water())
+			continue;
 		if (type == PARTICLES)
 			particleNugget(*a, n, where, target);
 		else if (type == SOUND)

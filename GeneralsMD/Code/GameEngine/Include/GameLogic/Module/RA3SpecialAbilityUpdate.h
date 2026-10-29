@@ -97,6 +97,8 @@ public:
 	UnsignedInt m_packTime = 0;
 	UnsignedInt m_busyTime = 0;
 	ModelConditionFlags m_unpackConditions;
+	ModelConditionFlags m_unpackingConditions;   ///< (2026-10-29) only while it unpacks (UNPACKING)
+	ModelConditionFlags m_packingConditions;     ///< (2026-10-29) while it packs up (PACKING: the bear's roar)
 	Bool m_faceTarget = TRUE;           ///< (R5.13)
 	AsciiString m_triggerSound;
 	std::vector<AsciiString> m_triggerStatus;	///< on when it triggers

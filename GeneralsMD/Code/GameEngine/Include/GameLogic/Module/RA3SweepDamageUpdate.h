@@ -61,6 +61,8 @@ public:
 	Real m_length = 100.0f;
 	Real m_speed = 1.0f;                ///< per frame (INI: a second)
 	Real m_maxRadius = 100.0f;
+	Real m_arcDistance = 10.0f;         ///< (a circle) the SweepFX's spacing round the ring
+	UnsignedInt m_fxTimeout = 0;        ///< (a circle) frames between the rings of SweepFX (0: only at the centre, at the start)
 	Bool m_onlyOnWater = FALSE;
 	const WeaponTemplate *m_sweepWeapon = nullptr;
 	const FXList *m_sweepFX = nullptr;
@@ -91,6 +93,8 @@ private:
 	Bool statusesFit() const;
 	void start(const Coord3D *at, UnsignedInt lifetime);
 	void hit(Object *victim);
+	void playRing(Real radius) const;
+	static Bool sweepFXOld();
 
 	Bool m_active;
 	Coord3D m_origin;

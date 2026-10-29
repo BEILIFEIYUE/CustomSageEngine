@@ -1728,7 +1728,15 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// picks a pivot per vertex through its bone palette, each one uploaded as
 	// quaternion + translation (w = visibility)
 	const Xform &own = part.bone < pivots.size() ? pivots[part.bone] : pivots[0];
-	if (!skinned && own.visibility < 0.5f)
+	// (2026-10-29, test4) a DefaultW3D part (the effects' meshes) whose pivot is partly visible (its animation's Visibility
+	// channel: the Iron Curtain's sphere fading out over its 2.5 s) is drawn that see-through (WW3D.OpacityOverride: its
+	// pass then blends by it); hidden only when it is gone. The other effects' parts: hidden below half, as before.
+	// GGC_RA3_VISIBILITY_OLD=1: all as before
+	static const bool visibilityOld = getenv("GGC_RA3_VISIBILITY_OLD") && getenv("GGC_RA3_VISIBILITY_OLD")[0] == '1';
+	const bool fades = !visibilityOld && !skinned && e.name && strcmp(e.name, "DefaultW3D") == 0;
+	if (fades && own.visibility > 0.001f && own.visibility < 0.999f)
+		regs.setScalar(findParam(e, nullptr, "WW3D.OpacityOverride", nullptr), own.visibility * (seeThrough ? options->opacity : 1.0f));
+	if (!skinned && own.visibility < (fades ? 0.001f : 0.5f))
 	{
 		if (part.logged && part.hiddenLogged++ % 300 == 0)
 			say("parts %s not drawn: its pivot %u is hidden (%u times)", part.subObject.c_str(), part.bone, part.hiddenLogged);
