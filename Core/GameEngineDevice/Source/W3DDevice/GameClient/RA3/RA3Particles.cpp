@@ -26,6 +26,7 @@
 #include "Common/GameAudio.h"
 #include "Common/PerfStats.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageTokenized.h"
 #include "GameClient/FXList.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
@@ -1964,13 +1965,66 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 
 } // namespace
 
+/// (V4, step 3) TerrainScorchFXNugget (55 in the data, the explosions'): a scorch mark on the ground there (none on the
+/// water). Type (+44, TerrainScorchType, numbered from -1: RANDOM -1, SCORCH_1..16 0..15, TERRAIN_MAPPED 16), Radius
+/// (+48), RandomRange (+52: Low, High). TERRAIN_MAPPED: one of the marks ScorchMarkSettings lists for the terrain class there (TerrainAssetStore);
+/// a class it does not list, and RANDOM without a range: SCORCH_1..4
+static void scorchNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &where)
+{
+	const float x = where.t[0], y = where.t[1];
+	if (TheTerrainLogic && TheTerrainLogic->isUnderwater(x, y))
+		return;
+	static uint32_t random = 12345u;
+	auto pick = [](int lo, int hi) {
+		random = random * 1664525u + 1013904223u;
+		return hi > lo ? lo + (int)((random >> 8) % (uint32_t)(hi - lo + 1)) : lo;
+	};
+	int type = (int)u32(a, n + 44);
+	const float radius = f32(a, n + 48);
+	if (type == 16)
+	{
+		static std::map<int, std::vector<int>> byClass;
+		static bool read = false;
+		if (!read)
+		{
+			read = true;
+			const Sage::Asset *s = TheSageAssetManager ? TheSageAssetManager->find("ScorchMarkSettings", "Settings_ScorchMarks") : nullptr;
+			if (s)
+				for (const Sage::TokenObject &m : Sage::TokenObject::root(*s).list("ScorchMarkSetting"))
+				{
+					std::vector<int> &marks = byClass[m.getInt("TerrainClass", 0)];
+					for (uint32_t off : m.valueList("Scorch"))
+						marks.push_back((int)m.u32At(off) + 1);
+				}
+			fprintf(stderr, "[ra3fx] scorch marks for %d terrain classes%s\n", (int)byClass.size(), s ? "" : " (no ScorchMarkSettings)");
+			fflush(stderr);
+		}
+		const auto it = byClass.find(RA3TerrainRender::terrainClassAt(x, y));
+		type = it != byClass.end() && !it->second.empty() ? it->second[pick(0, (int)it->second.size() - 1)] : pick(1, 4);
+	}
+	else if (type < 0)
+	{
+		int lo = 1, hi = 4;
+		if (const uint32_t r = follow(a, n + 52))
+		{
+			lo = (int)u32(a, r) + 1;
+			hi = (int)u32(a, r + 4) + 1;
+		}
+		type = pick(lo, hi);
+	}
+	else
+		type += 1;
+	RA3TerrainRender::addScorch(x, y, radius, type);
+}
+
 void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, const float *target)
 {
 	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("FXList"), fxListId) : nullptr;
 	if (!a || !a->data || a->size < 28 || depth > 4)
 		return;
 	static const uint32_t PARTICLES = Sage::hash("ParticleSystemFXNugget"), SOUND = Sage::hash("SoundFXNugget"),
-	                      SHAKE = Sage::hash("ViewShakeFXNugget"), AT_BONE = Sage::hash("FXListAtBonePosFXNugget");
+	                      SHAKE = Sage::hash("ViewShakeFXNugget"), AT_BONE = Sage::hash("FXListAtBonePosFXNugget"),
+	                      SCORCH = Sage::hash("TerrainScorchFXNugget");
 	const uint32_t count = u32(*a, 16), list = follow(*a, 20);
 	for (uint32_t i = 0; list && i < count && i < 64; ++i)
 	{
@@ -2001,6 +2055,8 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 				TheTacticalView->shake(&pos, (View::CameraShakeType)shake);
 			}
 		}
+		else if (type == SCORCH)
+			scorchNugget(*a, n, where);
 		else if (type == AT_BONE)
 		{
 			// (at the place itself: the source's bones are not known here)

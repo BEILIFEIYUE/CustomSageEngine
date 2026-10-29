@@ -76,4 +76,10 @@ void drawReflection(const RA3Render::View &view);
 void drawShadowCasters(const RA3Render::View &view);
 /// forgets the geometry and textures (a new map, shutdown)
 void reset();
+/// (V4, step 3) the terrain class at a place (TerrainAssetStore's Class of the cell's texture: TerrainClassType, 0
+/// UNSPECIFIED, 1 Misc, 2 Dirt, 3 Cliff, 4 Grass, 5 Rock, 6 Road, 7 Mud, 8 Sand, 9 Shrub, 10 Snow); 0 when unknown
+int terrainClassAt(float x, float y);
+/// (V4, step 3) a scorch mark on the ground (an FXList's TerrainScorch): its type 1..16 (SCORCH_n, a tile of
+/// EXScorch01), drawn with Terrain.fx technique Scorch after the terrain; the oldest goes when there are too many
+void addScorch(float x, float y, float radius, int type);
 }

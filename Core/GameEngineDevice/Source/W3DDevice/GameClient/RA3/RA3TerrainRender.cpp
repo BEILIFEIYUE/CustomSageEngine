@@ -25,6 +25,8 @@
 #include "Common/MapObject.h"
 #include "Common/SageAssetDatabase.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageTokenized.h"
+#include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "W3DDevice/GameClient/TileData.h"
@@ -41,6 +43,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -111,8 +114,19 @@ struct ClassPlace
 	float tilePixels = 64;
 };
 
+/// (V4, step 3) a scorch mark (TerrainScorch)
+struct Scorch
+{
+	float x = 0, y = 0, radius = 10;
+	int type = 1;                                   // 1..16
+};
+
 struct State
 {
+	std::deque<Scorch> scorches;
+	unsigned long long scorchBase = 0, scorchNormal = 0;
+	bool scorchLooked = false;
+	std::vector<signed char> textureClassKind;     // per texture class: its TerrainClassType (-1 not looked up)
 	WorldHeightMap *map = nullptr;
 	int width = 0, height = 0;                      // vertices
 	int chunksX = 0, chunksY = 0;
@@ -658,6 +672,120 @@ void pointLightsOf(RA3Render::EffectDraw &fx, const Chunk &c)
 	fx.pointLightsAt(center, sqrtf(r2));
 }
 
+/// (V4, step 3) the scorch marks (TerrainScorch): each a grid over the ground around it (its height and normal looked up
+/// at every vertex, as the original's terrain-hugging decal), drawn with Terrain.fx technique Scorch (VS_TerrainScorch:
+/// position, packed normal, colour, UV * 30000, packed tangent and binormal; blended over the ground with a depth bias)
+/// and EXScorch01 (16 marks, 4 x 4) with its normal map. GGC_RA3_SCORCH=0: none
+struct ScorchVertex
+{
+	float position[4];
+	uint8_t normal[4];
+	uint8_t color[4];
+	float uv[2];
+	uint8_t tangent[4];
+	uint8_t binormal[4];
+};
+
+void drawScorches(const RA3Render::View &view)
+{
+	static const bool on = !getenv("GGC_RA3_SCORCH") || getenv("GGC_RA3_SCORCH")[0] != '0';
+	if (!on || g.scorches.empty() || !TheTerrainLogic)
+		return;
+	if (!g.scorchLooked)
+	{
+		g.scorchLooked = true;
+		const Sage::Asset *base = TheSageAssetManager ? TheSageAssetManager->find("Texture", "EXScorch01") : nullptr;
+		const Sage::Asset *normal = TheSageAssetManager ? TheSageAssetManager->find("Texture", "EXScorch01_NRM") : nullptr;
+		g.scorchBase = base ? RA3Render::assetTexture(base) : 0;
+		g.scorchNormal = normal ? RA3Render::assetTexture(normal) : 0;
+		fprintf(stderr, "[ra3terrain] scorch marks: EXScorch01 %s, normal map %s\n", g.scorchBase ? "found" : "MISSING",
+		        g.scorchNormal ? "found" : "missing");
+		fflush(stderr);
+	}
+	if (!g.scorchBase)
+		return;
+	static std::vector<ScorchVertex> vertices;
+	static std::vector<uint32_t> indices;
+	vertices.clear();
+	indices.clear();
+	auto pack = [](float v) { const float b = (v + 1.0f) * 100.0f; return (uint8_t)(b < 0 ? 0 : b > 255 ? 255 : b + 0.5f); };
+	for (const Scorch &s : g.scorches)
+	{
+		// (seen: its square against the view's frustum, roughly by its centre and radius)
+		const float c[4] = {s.x, s.y, TheTerrainLogic->getGroundHeight(s.x, s.y), 1};
+		float clip[4] = {0, 0, 0, 0};
+		for (int j = 0; j < 4; ++j)
+			for (int i = 0; i < 4; ++i)
+				clip[j] += c[i] * view.viewProj.m[i][j];
+		if (clip[3] <= 0)
+			continue;
+		const float margin = s.radius * 2 * fabsf(view.viewProj.m[0][0]) + 0.2f * clip[3];
+		if (clip[0] < -clip[3] - margin || clip[0] > clip[3] + margin || clip[1] < -clip[3] - margin || clip[1] > clip[3] + margin)
+			continue;
+		const int n = lesser(8, greater(2, (int)ceilf(2 * s.radius / 10.0f)));
+		const int tile = s.type - 1;
+		const float u0 = (float)(tile % 4) / 4.0f, v0 = (float)(tile / 4) / 4.0f;
+		const uint32_t first = (uint32_t)vertices.size();
+		for (int j = 0; j <= n; ++j)
+			for (int i = 0; i <= n; ++i)
+			{
+				const float fu = (float)i / n, fv = (float)j / n;
+				const float x = s.x - s.radius + 2 * s.radius * fu, y = s.y - s.radius + 2 * s.radius * fv;
+				Coord3D nrm;
+				nrm.set(0, 0, 1);
+				const float z = TheTerrainLogic->getGroundHeight(x, y, &nrm);
+				ScorchVertex v;
+				v.position[0] = x;
+				v.position[1] = y;
+				v.position[2] = z + 0.1f;
+				v.position[3] = 1;
+				v.normal[0] = pack(nrm.x);
+				v.normal[1] = pack(nrm.y);
+				v.normal[2] = pack(nrm.z);
+				v.normal[3] = 0;
+				v.color[0] = v.color[1] = v.color[2] = v.color[3] = 255;
+				// (V down the texture: north is up in the picture)
+				v.uv[0] = (u0 + fu * 0.25f) * UV_SCALE;
+				v.uv[1] = (v0 + (1 - fv) * 0.25f) * UV_SCALE;
+				v.tangent[0] = pack(1);
+				v.tangent[1] = pack(0);
+				v.tangent[2] = pack(0);
+				v.tangent[3] = 0;
+				v.binormal[0] = pack(0);
+				v.binormal[1] = pack(1);
+				v.binormal[2] = pack(0);
+				v.binormal[3] = 0;
+				vertices.push_back(v);
+			}
+		for (int j = 0; j < n; ++j)
+			for (int i = 0; i < n; ++i)
+			{
+				const uint32_t a = first + j * (n + 1) + i, b = a + 1, d = a + (n + 1), e = d + 1;
+				const uint32_t quad[6] = {a, b, e, a, e, d};
+				for (uint32_t k : quad)
+					indices.push_back(k);
+			}
+	}
+	if (vertices.empty())
+		return;
+	RA3Render::EffectDraw fx;
+	if (!fx.begin("Terrain", "Scorch", view, true))
+		return;
+	fx.texture("Terrain.BaseTexture", g.scorchBase);
+	if (g.scorchNormal)
+		fx.texture("Terrain.NormalTexture", g.scorchNormal);
+	static const RA3Render::Attribute ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT4, offsetof(ScorchVertex, position)},
+		{"NORMAL0", VK8_ATTR_UBYTE4N, offsetof(ScorchVertex, normal)},
+		{"COLOR0", VK8_ATTR_UBYTE4N, offsetof(ScorchVertex, color)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(ScorchVertex, uv)},
+		{"TANGENT0", VK8_ATTR_UBYTE4N, offsetof(ScorchVertex, tangent)},
+		{"BINORMAL0", VK8_ATTR_UBYTE4N, offsetof(ScorchVertex, binormal)},
+	};
+	fx.drawClient(ATTRIBUTES, 6, sizeof(ScorchVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
+	              (unsigned)indices.size(), 4);
+}
+
 bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 {
 	static const float WATER_LEVEL = 200;
@@ -717,6 +845,9 @@ bool drawView(WorldHeightMap *map, const RA3Render::View &view, bool reflection)
 				           part.indexCount, 2);
 			}
 	}
+	// (V4, step 3) the scorch marks over the ground
+	if (!reflection)
+		drawScorches(view);
 	if (!g.logged && drawn && !reflection)
 	{
 		g.logged = true;
@@ -791,6 +922,77 @@ void drawShadowCasters(const RA3Render::View &view)
 void reset()
 {
 	destroy();
+}
+
+int terrainClassAt(float x, float y)
+{
+	WorldHeightMap *map = g.map;
+	if (!map || g.tileClass.empty())
+		return 0;
+	// the cell under the place (10 units a cell, the map's border around)
+	const int border = map->getBorderSizeInline();
+	const int cx = (int)floorf(x / 10.0f) + border, cy = (int)floorf(y / 10.0f) + border;
+	if (cx < 0 || cy < 0 || cx >= map->getXExtent() - 1 || cy >= map->getYExtent() - 1)
+		return 0;
+	const int tile = map->getTileIndexAt(cy * map->getXExtent() + cx) >> 2;
+	const int cls = tile >= 0 && tile < (int)g.tileClass.size() ? g.tileClass[tile] : -1;
+	if (cls < 0)
+		return 0;
+	if (g.textureClassKind.size() != g.classes.size())
+		g.textureClassKind.assign(g.classes.size(), -1);
+	signed char &kind = g.textureClassKind[cls];
+	if (kind < 0)
+	{
+		kind = 0;
+		std::string name = map->getTextureClassInfo(cls).name.str();
+		for (char &ch : name)
+			ch = (char)tolower((unsigned char)ch);
+		const Sage::Asset *store = TheSageAssetManager ? TheSageAssetManager->find("TerrainAssetCollection", "TerrainAssetStore") : nullptr;
+		if (store)
+			for (const Sage::TokenObject &ta : Sage::TokenObject::root(*store).list("TerrainAsset"))
+			{
+				std::string id = ta.getString("id");
+				for (char &ch : id)
+					ch = (char)tolower((unsigned char)ch);
+				if (id.empty() ? ta.getId("id") == Sage::hash(name.c_str()) : id == name)
+				{
+					kind = (signed char)ta.getInt("Class", 0);
+					break;
+				}
+			}
+	}
+	return kind;
+}
+
+void addScorch(float x, float y, float radius, int type)
+{
+	if (type < 1 || type > 16 || radius <= 0 || !g.map)
+		return;
+	// (as many as Zero Hour's W3DTerrainVisual keeps: MAX_SCORCH_MARKS; the oldest goes)
+	static const size_t MAX_SCORCHES = 512;
+	while (g.scorches.size() >= MAX_SCORCHES)
+		g.scorches.pop_front();
+	Scorch s;
+	s.x = x;
+	s.y = y;
+	s.radius = radius;
+	s.type = type;
+	g.scorches.push_back(s);
+	// GGC_RA3_SCORCH_TEST=1: with the first one, the 16 marks in a row east of it, 60 apart (types 1..16, radius 25)
+	static bool test = getenv("GGC_RA3_SCORCH_TEST") != nullptr;
+	if (test)
+	{
+		test = false;
+		for (int t = 1; t <= 16; ++t)
+		{
+			Scorch m;
+			m.x = x + 60.0f * t;
+			m.y = y;
+			m.radius = 25;
+			m.type = t;
+			g.scorches.push_back(m);
+		}
+	}
 }
 
 } // namespace RA3TerrainRender

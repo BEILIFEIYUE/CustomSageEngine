@@ -128,6 +128,19 @@
 
 ## 2026-10-28
 
+### 地面的焦痕（FXList 的 TerrainScorch，第 3 步）
+- 数据里 55 个 FXList 有 `TerrainScorch`（车辆、飞机的死亡，炸弹、导弹的爆炸），我们以前不播。
+- 现在播：在那里的地面上加一块焦痕（水上不加），最多 512 块，满了去掉最老的（将军也是一直留着）。
+- 画法照原版 `Terrain.fx` 的 `Scorch` technique（`renderScorchMarks` 在地形和道路之后）：
+  - 每块是贴着地面的网格，每个顶点取地面高度和法线；
+  - 顶点格式照 `VS_TerrainScorch`；
+  - 贴图 `EXScorch01`（4×4 共 16 种焦痕）和它的法线贴图。
+- 类型（编译后的 `TerrainScorchType` 从 -1 数：`RANDOM` −1、`SCORCH_1..16` 0..15、`TERRAIN_MAPPED` 16，数据里 52 个是它）：`TERRAIN_MAPPED` 按那里的地表类别（地图的纹理在 `TerrainAssetStore` 里的 `Class`）从 `ScorchMarkSettings` 列的焦痕里随机挑一种。
+- 新加 `RA3TerrainRender::terrainClassAt`（某一点的地表类别）。幻影坦克按地表挑伪装（`SpecialDisguiseUpdate` 的 `TerrainData`）以后也用它。
+- 场景 `build/v4/scorch.txt`：三辆锤子坦克被打爆、残骸炸开以后，地上留下焦痕。`GGC_RA3_SCORCH_TEST=1` 时在第一块焦痕东边排出 16 种（`build/v4/img/sct_1.jpg`：每块都在自己那一格里，没有串到别的格）。`GGC_RA3_SCORCH=0` 不画。
+- 原版的焦痕会不会淡掉，还没对照。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 建造场造东西时冒蒸汽（V4：test3 原版有，我们没有）
 - 盟军建造场的 `ACTIVELY_CONSTRUCTING` 动画状态：两个烟囱冒蒸汽（`AlliedRefinerySteam`），亮起 `FX_LightsBuilding`。我们的红警 3 建造队列（`RA3ConstructionQueue`）以前不设这个状态。
 - 现在队列里有建筑（不管造好没有，直到放下）就设上，空了就清掉：和将军 `ProductionUpdate` 一样，以队列不空为准。对过 test3 原版：造精炼厂时（BuildTime 20 秒，f310 开始、f610 造好、f735 放下）原版在 f724–743 还在冒，说明造好等着放的时候也算。
