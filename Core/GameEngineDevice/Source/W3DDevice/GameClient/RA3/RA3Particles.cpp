@@ -2587,6 +2587,63 @@ void render(CameraClass *camera)
 	}
 }
 
+/** (2026-10-29, test4) The water's reflection (WaterReflection.scrapeh: renderParticles after the units and buildings,
+	soft particles off): the systems as they are (no update: the last frame's), from the mirrored camera. Not the light
+	sources (point lights), not the distorters. In the original the Dreadnought's and the Aircraft Carrier's rockets and
+	their smoke show again in the sea (it looked like a second salvo, curving the other way). GGC_RA3_REFLECT_PARTICLES=0:
+	none, as before */
+void renderReflection(const RA3Render::View &mirrored, const RA3Render::Mat &viewMat, const RA3Render::Mat &proj)
+{
+	static const bool off = getenv("GGC_RA3_REFLECT_PARTICLES") && getenv("GGC_RA3_REFLECT_PARTICLES")[0] == '0';
+	if (off || g.systems.empty() || !RA3Render::ready())
+		return;
+	static std::vector<const System *> order;
+	order.clear();
+	for (const auto &s : g.systems)
+		if (s && !s->t->invisible && s->t->bin == BIN_SCENE && !s->t->lightSource && !s->particles.empty())
+			order.push_back(s.get());
+	if (order.empty())
+		return;
+	// (by sort level, a template's systems of one player colour together, as render)
+	std::stable_sort(order.begin(), order.end(), [](const System *a, const System *b) {
+		if (a->t->sortLevel != b->t->sortLevel)
+			return a->t->sortLevel < b->t->sortLevel;
+		return a->t < b->t;
+	});
+	RA3Render::View view = mirrored;
+	view.time = (float)g.clock;
+	const RA3Render::Mat projInverse = inverse(proj);
+	const unsigned long long soft = softDepth;
+	softDepth = 0;
+	unsigned budget = 200;	// (model particles)
+	for (size_t i = 0; i < order.size();)
+	{
+		size_t end = i + 1;
+		while (end < order.size() && order[end]->t == order[i]->t && !memcmp(order[end]->house, order[i]->house, sizeof(order[i]->house)))
+			++end;
+		const Template &t = *order[i]->t;
+		if (t.drawable)
+		{
+			for (size_t k = i; k < end && budget > 0; ++k)
+				budget -= drawDrawables(*order[k], frameOf(t), view, budget);
+		}
+		else if (t.swarm)
+			drawSwarm(&order[i], end - i, view, viewMat);
+		else if (t.lightning)
+			drawLightning(&order[i], end - i, view, frameOf(t));
+		else if (t.trail)
+			drawTrails(&order[i], end - i, view, frameOf(t));
+		else
+		{
+			view.time = (float)clockOf(t);
+			drawSystems(&order[i], end - i, view, viewMat, proj, projInverse);
+			view.time = (float)g.clock;
+		}
+		i = end;
+	}
+	softDepth = soft;
+}
+
 struct WaveVertex
 {
 	float position[2];

@@ -349,7 +349,8 @@ unsigned long long textureNamed(const char *name)
 /// projection with its near plane turned onto the water (oblique clipping, after E. Lengyel: what
 /// lies below the water is not drawn), and upside down: Ocean.fx looks the reflection up at
 /// 0.5 * (clip.xy / w + 1), y up.
-bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3Render::View &main, RA3Render::View &out)
+bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3Render::View &main, RA3Render::View &out,
+                    RA3Render::Mat *viewOut = nullptr, RA3Render::Mat *projOut = nullptr)
 {
 	RA3Render::Mat view, projection;
 	RA3TerrainRender::cameraMatrices(camera, view, projection);
@@ -388,6 +389,10 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 		oblique.m[i][1] = -oblique.m[i][1];     // upside down
 	out = main;
 	out.viewProj = reflectedView * oblique;
+	if (viewOut)
+		*viewOut = reflectedView;
+	if (projOut)
+		*projOut = oblique;
 	out.x = out.y = 0;
 	out.width = out.height = size;
 	return true;
@@ -727,12 +732,18 @@ bool draw(CameraClass *camera)
 		g.reflectionDrawable = g.reflection != 0;
 	}
 	RA3Render::View mirrored;
-	if (g.reflectionDrawable && reflectionView(camera, g.areas[0].height, REFLECTION_SIZE, view, mirrored) &&
+	RA3Render::Mat mirroredView, mirroredProj;
+	if (g.reflectionDrawable &&
+	    reflectionView(camera, g.areas[0].height, REFLECTION_SIZE, view, mirrored, &mirroredView, &mirroredProj) &&
 	    RA3Render::beginTarget(g.reflection, 0xFF000000u))
 	{
 		RA3TerrainRender::drawReflection(mirrored);
 		// (V4) and the units and buildings (WaterReflection.scrapeh), not only the terrain
 		RA3ModelDraw::renderReflection(&mirrored);
+		// (2026-10-29) and the particles, seen from the mirrored eye
+		RA3Render::View particles = mirrored;
+		particles.eye[2] = 2 * g.areas[0].height - particles.eye[2];
+		RA3Particles::renderReflection(particles, mirroredView, mirroredProj);
 		RA3Render::endTarget();
 	}
 

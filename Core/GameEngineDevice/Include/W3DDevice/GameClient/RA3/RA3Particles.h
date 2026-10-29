@@ -48,6 +48,7 @@ namespace RA3Render
 {
 struct Xform;
 struct Mat;
+struct View;
 }
 
 namespace RA3Particles
@@ -92,6 +93,9 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth = 0,
 
 /// emits and draws every system (from the scene, after the blended parts of the models)
 void render(CameraClass *camera);
+/// (2026-10-29) draws the systems as they are into the water's reflection (RA3WaterRender): `view` from the mirrored
+/// camera (its eye mirrored too), `viewMat` and `proj` its view and projection matrices
+void renderReflection(const RA3Render::View &view, const RA3Render::Mat &viewMat, const RA3Render::Mat &proj);
 /// (V3) the sea's particles into the waves' displacement (RA3WaterRender, while it draws into it): the wave particles of
 /// the WAVE_PARTICLE systems (the wakes of ships and swimmers, splashes) and the GPU particles drawn with
 /// GPUParticleOceanDisplacement; `toTarget` takes world positions to the target's clip space, `texel`: world units a texel
