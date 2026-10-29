@@ -120,6 +120,10 @@ public:
 	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4, RENDER_OUTLINE = 8 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)
 	static void renderPass(CameraClass *camera, RenderPass pass);
+	/// (V4, step 2) Red Alert 3 mode: the models in view this frame (but shrubs and trees) into the water's reflection, from
+	/// its mirrored view (RA3Render::View; WaterReflection.scrapeh draws the units, structures, bridges and the solid and
+	/// transparent bins there, not the props); while the water is drawn
+	static void renderReflection(const void *view);
 	/// (R10.4) Red Alert 3 mode: the outlines of the models in view this frame that are selected or under the mouse,
 	/// marked for the glow the Vulkan backend draws around them (RA3Render::beginOutlines); after the scene's opaque
 	/// parts are drawn, before endFrame (from W3DView::draw)

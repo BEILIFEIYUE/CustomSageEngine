@@ -57,6 +57,23 @@ namespace
 {
 
 const float FRAMES_PER_SECOND = 30.0f;     // particle time (CommonParticle.fxh CLIENT_FRAMES_PER_SECOND)
+
+/// (V4, step 2) the wave particles' clock (their pool: emitted, moved, split, deleted; RenderWaveParticles): the sea's
+/// (RA3Render::waterTime, 1x) times GGC_RA3_WAVE_TIME_RATE, default 2 -- the shaders' Time, as the GPU particles' (IDA
+/// round 7, 7.2: the pool's creation times are on the shaders' Time). Measured on test3 (the power plant landing on the
+/// water, f208-420: the share of white pixels around it): the original's foam is gone 30 frames after the splash, ours
+/// at 1x stayed 2-3 times as long; at 2x it goes as the original's. The sea's own waves stay at 1x (IDA round 8, 8.1)
+float waveTime()
+{
+	static float rate = -1;
+	if (rate < 0)
+	{
+		const char *e = getenv("GGC_RA3_WAVE_TIME_RATE");
+		rate = e && atof(e) > 0 ? (float)atof(e) : 2.0f;
+	}
+	return RA3Render::waterTime() * rate;
+}
+
 const size_t MAX_PARTICLES_PER_SYSTEM = 4096;
 const size_t MAX_SYSTEMS = 2048;
 
@@ -817,7 +834,7 @@ void emit(System &s, float createdFrame)
 			w.radius0 = std::max(0.0f, s.sample(t.waveRadius));
 			w.speed = s.sample(t.waveSpeed);
 			w.amplitude = s.sample(t.waveAmplitude);
-			w.created = RA3Render::waterTime();
+			w.created = waveTime();
 			w.phase = s.rand01();
 			g.wavefronts.push_back(w);
 		}
@@ -825,7 +842,7 @@ void emit(System &s, float createdFrame)
 		{
 			const float radius = std::max(0.0f, s.sample(t.waveRadius)), speed = s.sample(t.waveSpeed);
 			const float amplitude = s.sample(t.waveAmplitude);
-			emitWaveCircle(p.position, radius, amplitude, speed, RA3Render::waterTime());
+			emitWaveCircle(p.position, radius, amplitude, speed, waveTime());
 		}
 		return;
 	}
@@ -2092,7 +2109,7 @@ void render(CameraClass *camera)
 	g.clock += dt;
 	g.gpuClock += dt * gpuParticleRate();
 	const float dtFrames = (float)(dt * FRAMES_PER_SECOND);
-	updateWavePoints(RA3Render::waterTime());
+	updateWavePoints(waveTime());
 	// (V3) the attached trails' places (their particles are drawn along them)
 	for (const auto &s : g.systems)
 		if (s->t->trail && s->t->attachToBone)
@@ -2287,7 +2304,7 @@ void render(CameraClass *camera)
 		static std::vector<uint32_t> indices;
 		vertices.clear();
 		indices.clear();
-		const float now = RA3Render::waterTime();
+		const float now = waveTime();
 		for (size_t i = 0; i < g.wavefronts.size() && vertices.size() < 60000; i += 4)
 		{
 			const State::Wavefront &w = g.wavefronts[i];
@@ -2377,7 +2394,7 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 	static const float scale = getenv("GGC_RA3_WAVE_SCALE") ? (float)atof(getenv("GGC_RA3_WAVE_SCALE")) : 1.0f;
 	static const float least = getenv("GGC_RA3_WAVE_LEAST") ? (float)atof(getenv("GGC_RA3_WAVE_LEAST")) : 0.04f;
 	static const int fade = getenv("GGC_RA3_WAVE_FADE") ? atoi(getenv("GGC_RA3_WAVE_FADE")) : 2;
-	const float now = RA3Render::waterTime();
+	const float now = waveTime();
 	// GGC_RA3_WAVE_TEST=<x>,<y>: a wavefront there every second (to look at where they come out)
 	static float test[2] = {0, 0}, lastTest = -10;
 	static const bool testing = getenv("GGC_RA3_WAVE_TEST") && sscanf(getenv("GGC_RA3_WAVE_TEST"), "%f,%f", &test[0], &test[1]) == 2;

@@ -25,6 +25,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageW3D.h"
 #include "GameLogic/PolygonTrigger.h"
+#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
@@ -730,6 +731,8 @@ bool draw(CameraClass *camera)
 	    RA3Render::beginTarget(g.reflection, 0xFF000000u))
 	{
 		RA3TerrainRender::drawReflection(mirrored);
+		// (V4) and the units and buildings (WaterReflection.scrapeh), not only the terrain
+		RA3ModelDraw::renderReflection(&mirrored);
 		RA3Render::endTarget();
 	}
 

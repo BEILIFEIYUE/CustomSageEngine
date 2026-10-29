@@ -158,6 +158,7 @@ struct AnimEntry
 	float absoluteTime = 0;         // seconds for the whole animation (0: its own rate)
 	float speedMin = 1, speedMax = 1;
 	float priority = 1;             // (1.3.2) how likely it is picked among the state's (AnimationPriority: a weight)
+	float blendTime = 5;            // (V4, step 2) AnimationBlendTime: frames (of 30 a second) from the pose before
 };
 
 struct SubObjectCommand
@@ -547,6 +548,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				e.speedMin = an.getFloat("AnimationSpeedFactorMin", 1);
 				e.speedMax = an.getFloat("AnimationSpeedFactorMax", 1);
 				e.priority = an.getNumber("AnimationPriority", 1);
+				e.blendTime = an.getFloat("AnimationBlendTime", 5);
 				if (e.priority < 0)
 					e.priority = 0;
 				a.anims.push_back(e);
@@ -784,6 +786,12 @@ struct Runtime
 	// the pose of the frame being drawn, from its opaque pass, reused by its blended pass
 	UnsignedInt poseFrame = 0;
 	std::vector<RA3Render::Xform> pivots;
+	// (V4, step 2) the animations blend (AnimationBlendTime): the model and object transform of the last pose, and while
+	// a new animation blends in, the pose it started from (in the object: pivots relative to the object's transform)
+	const RA3Render::Model *poseModel = nullptr;
+	RA3Render::Xform poseWorld;
+	std::vector<RA3Render::Xform> blendFrom;
+	float blendLeft = 0, blendTotal = 0;     // frames
 	unsigned rgb = 0;
 	bool flashes = false;
 	// (R10.18, the user's issue 22) the size it is drawn at (shrunk: its COLLISION_GEOMETRY_SIZE_MULT), going there
@@ -919,6 +927,8 @@ const AnimState *currentAnimState(const Runtime &r)
 }
 
 /// a new animation of the state: picked at random, its speed and its start
+RA3Render::Xform inverseOf(const RA3Render::Xform &x);
+
 void startAnimation(Runtime &r, bool keepTime)
 {
 	const AnimState *as = currentAnimState(r);
@@ -948,6 +958,20 @@ void startAnimation(Runtime &r, bool keepTime)
 			r.anim = (int)(r.rand01() * as->anims.size()) % (int)as->anims.size();
 	}
 	const AnimEntry &e = as->anims[r.anim];
+	// (V4, step 2) blended in from the pose it had (AnimationBlendTime, in frames of 30 a second; Red Alert 3's default 5),
+	// unless the animation goes on where it was (MAINTAIN_FRAME_ACROSS_STATES) or the model changed (another skeleton);
+	// GGC_RA3_ANIM_BLEND=0: switched at once, as before
+	static const bool blending = !getenv("GGC_RA3_ANIM_BLEND") || getenv("GGC_RA3_ANIM_BLEND")[0] != '0';
+	r.blendLeft = 0;
+	if (blending && !keepTime && e.blendTime > 0 && r.model && r.poseModel == r.model && !r.pivots.empty() &&
+	    r.pivots.size() == r.model->pivotCount() && !(r.states && r.states->dynamics))
+	{
+		const RA3Render::Xform toObject = inverseOf(r.poseWorld);
+		r.blendFrom.resize(r.pivots.size());
+		for (size_t i = 0; i < r.pivots.size(); ++i)
+			r.blendFrom[i] = RA3Render::compose(toObject, r.pivots[i]);
+		r.blendLeft = r.blendTotal = e.blendTime;
+	}
 	const Sage::W3DAnimationData *an = e.anim;
 	const float frames = an && an->frameCount ? (float)an->frameCount : 1.0f;
 	const float rate = an && an->frameRate ? (float)an->frameRate : 30.0f;
@@ -1931,6 +1955,36 @@ void RA3ModelDraw::poseNow()
 
 	const ModelConditionFlags &cond = draw->getModelConditionFlags();
 	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
+	// (V4, step 2) a new animation blends in from the pose before it: each pivot's rotation and place between the two by
+	// the share of the blend time gone
+	if (r.blendLeft > 0 && r.blendFrom.size() == r.pivots.size() && r.blendTotal > 0)
+	{
+		r.blendLeft -= dt * 30.0f;
+		const float w = r.blendLeft > 0 ? 1.0f - r.blendLeft / r.blendTotal : 1.0f;
+		if (w < 1.0f)
+			for (size_t i = 0; i < r.pivots.size(); ++i)
+			{
+				const RA3Render::Xform from = RA3Render::compose(world, r.blendFrom[i]);
+				RA3Render::Xform &to = r.pivots[i];
+				float dot = 0;
+				for (int k = 0; k < 4; ++k)
+					dot += from.q[k] * to.q[k];
+				const float s = dot < 0 ? -1.0f : 1.0f;     // the shorter way
+				float len = 0;
+				for (int k = 0; k < 4; ++k)
+				{
+					to.q[k] = from.q[k] * s * (1 - w) + to.q[k] * w;
+					len += to.q[k] * to.q[k];
+				}
+				len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+				for (int k = 0; k < 4; ++k)
+					to.q[k] *= len;
+				for (int k = 0; k < 3; ++k)
+					to.t[k] = from.t[k] * (1 - w) + to.t[k] * w;
+			}
+	}
+	r.poseModel = r.model;
+	r.poseWorld = world;
 	// (R10.18) a wreck's pieces flying apart
 	if (r.states && r.states->dynamics)
 	{
@@ -2499,6 +2553,29 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 		};
 		fx.drawClient(ATTRIBUTES, 3, sizeof(GridVertex), vertices.data(), (unsigned)vertices.size(), indices.data(),
 		              (unsigned)indices.size(), 2);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ModelDraw::renderReflection(const void *view)
+{
+	const UnsignedInt frame = s_frame;
+	// GGC_RA3_REFLECT_OBJECTS=0: the terrain only (as before)
+	static const bool on = !getenv("GGC_RA3_REFLECT_OBJECTS") || getenv("GGC_RA3_REFLECT_OBJECTS")[0] != '0';
+	if (!on || !view || (!s_first && !RA3GhostSnapshot::anyShown()) || !RA3Render::ready())
+		return;
+	for (const RenderPass pass : {RENDER_OPAQUE, RENDER_BLENDED})
+	{
+		for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+		{
+			if (d->m_visibleFrame != frame || d->m_obscured)
+				continue;
+			const Drawable *draw = d->getDrawable();
+			if (!draw || draw->isDrawableEffectivelyHidden() || draw->getTemplate()->isKindOf(KINDOF_SHRUBBERY))
+				continue;
+			d->render(view, pass);
+		}
+		RA3GhostSnapshot::renderShown(view, pass);
 	}
 }
 
