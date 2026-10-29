@@ -4858,7 +4858,9 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("StructureSellUpdate"))
 		{
 			// (R6.4 (3)) sold: its look for SellTime, then gone, the money back (RA3StructureSellUpdate)
-			const char *cond = m.has("ActiveModelCondition") ? enumName(ModelConditionNames, m.getInt("ActiveModelCondition", -1)) : nullptr;
+			// (2026-10-29: ActiveModelCondition has no default, an unset one reads 0, TOPPLED: none; the data names only USER_*)
+			const int activeCond = m.has("ActiveModelCondition") ? m.getInt("ActiveModelCondition", -1) : -1;
+			const char *cond = activeCond > 0 ? enumName(ModelConditionNames, activeCond) : nullptr;
 			behaviors += "  Behavior = RA3StructureSellUpdate ModuleTag_RA3Sell\n    SellTime = " +
 			             num(roundf(m.getFloat("SellTime") * 1000)) + "\n" +
 			             (cond ? std::string("    ActiveCondition = ") + cond + "\n" : std::string()) + "  End\n";
@@ -6015,7 +6017,11 @@ std::string Importer::object(const Asset &go)
 				for (const char *field : {"ModelConditionsOnUnpack", "ActiveModelCondition"})
 					if (m.has(field))
 					{
+						// (2026-10-29: ActiveModelCondition has no default, so an unset one reads 0, TOPPLED: none; the data
+						// names only USER_1, USER_6. Before, every such ability set TOPPLED and never UNPACKING)
 						const int c = m.getInt(field, -1);
+						if (c == 0 && strcmp(field, "ActiveModelCondition") == 0)
+							continue;
 						for (const EnumName *e = ModelConditionNames; e->name; ++e)
 							if (e->value == c && strcmp(e->name, "INVALID") != 0 &&
 							    (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))

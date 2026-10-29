@@ -128,6 +128,18 @@
 
 ## 2026-10-29
 
+### 技能不再误设 TOPPLED；电鳐的蓄能光（test4）
+- 现象：电鳐放特斯拉新星前船身应该先发白蓝光（原版 f8075–8087），我们没有。
+- 原因：
+  - 导入 `WeaponFireSpecialAbilityUpdate` 时读 `ActiveModelCondition` 和 `ModelConditionsOnUnpack`。`ActiveModelCondition` 在架构里没有默认值，没写时读出来是 0，也就是 `TOPPLED`。
+  - 所以每个这样的技能展开和开火时都给单位设了 `TOPPLED`。又因为"已有自己的状态"，上一条新加的 `UNPACKING` 也不设。
+  - `StructureSellUpdate` 的 `ActiveModelCondition` 也一样，卖建筑时设 `TOPPLED`。
+  - 数据里这个字段只写过 `USER_1`、`USER_6`。
+- 修改（导入器）：这两处读到 0 都当没写。
+- 结果：电鳐展开时 `UNPACKING` 上身，另一个绘制模块骨骼上的 `StingrayWepCharge2nd` 亮了，场景 `build/v4/stingray.txt` 的 t=13–16 有蓝白光，接着是新星的闪电圈。
+- 测试辅助：`GGC_RA3_INI_DUMP=<物体名>` 把导入器为这个物体生成的 INI 打进日志（不管它是单独导入的，还是作为别的物体用到的东西一起导入的）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 基洛夫的炸弹落地会爆炸（`ProjectileUpdate` 的弹体在起爆处死亡，test4）
 - 现象（test4 f7491–7589、`build/v4/kirov.txt`）：基洛夫的炸弹打中目标、造成伤害，但落地没有任何爆炸；原版有巨大的白光和一连串火球。
 - 原因：

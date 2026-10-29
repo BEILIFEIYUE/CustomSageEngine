@@ -3976,6 +3976,20 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		say("%s: not imported", name.c_str());
 		return false;
 	}
+	// (a test aid) GGC_RA3_INI_DUMP=<part of a name>: the INI the importer made for such objects, in the log
+	static const char *iniDump = getenv("GGC_RA3_INI_DUMP");
+	if (iniDump && *iniDump)
+	{
+		// (the object's definition wherever it was made: on its own or as one another uses)
+		const std::string all = r.createdIni + r.objectIni;
+		const size_t at = all.find(std::string("Object ") + iniDump + "\n");
+		if (at != std::string::npos)
+		{
+			const size_t end = all.find("\nObject ", at + 1);
+			fprintf(stderr, "[ra3ini] (with %s)\n%s\n", name.c_str(), all.substr(at, end == std::string::npos ? std::string::npos : end - at).c_str());
+			fflush(stderr);
+		}
+	}
 	// (which part the engine did not accept, for the message)
 	const char *part = "";
 	auto load = [&name, &part](const char *what, const std::string &text) {
