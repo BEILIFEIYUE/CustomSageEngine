@@ -27,11 +27,13 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 
+#include <algorithm>
 #include <cmath>
 
 //-------------------------------------------------------------------------------------------------
@@ -45,6 +47,7 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "TimePerPassenger", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_timePerPassenger) },
 		{ "Speed", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_speed) },
 		{ "Height", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_height) },
+		{ "ApexHeight", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_apexHeight) },
 		{ "EjectionFX", INI::parseFXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -89,7 +92,16 @@ Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Out of play while it flies: hidden, held, not to be targeted or chosen, nor bumped into */
+/** (2026-10-29, test4) GGC_RA3_EJECT_HIDDEN=1: those in the air hidden till they are down, as before */
+//-------------------------------------------------------------------------------------------------
+Bool RA3EjectPassengersUpdate::hiddenFlight()
+{
+	static const Bool hidden = getenv("GGC_RA3_EJECT_HIDDEN") && getenv("GGC_RA3_EJECT_HIDDEN")[0] == '1';
+	return hidden;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Out of play while it flies: held, not to be targeted or chosen, nor bumped into (GGC_RA3_EJECT_HIDDEN=1: hidden) */
 //-------------------------------------------------------------------------------------------------
 static void setFlying( Object *passenger, Bool on )
 {
@@ -102,7 +114,40 @@ static void setFlying( Object *passenger, Bool on )
 	else
 		passenger->clearDisabled(DISABLED_HELD);
 	if (Drawable *draw = passenger->getDrawable())
-		draw->setDrawableHidden(on);
+		draw->setDrawableHidden(on && RA3EjectPassengersUpdate::hiddenFlight());
+	if (!on)
+		passenger->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_LAUNCHED, MODELCONDITION_PARACHUTING));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (2026-10-29, test4) where one in the air is now: the man-cannon's shot up and over to Height above where it lands
+	(ApexHeight more in the middle), LAUNCHED (the conscript's MCNA); then straight down under its parachute, PARACHUTING
+	(MCNC, its ParachuteDraw), as the original's f4016-4074. Its physics kept still (it is moved here) */
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, UnsignedInt now ) const
+{
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	Coord3D pos;
+	if (now < f.fallFrame)
+	{
+		const Real t = (Real)(now - f.startFrame) / (Real)(f.fallFrame > f.startFrame ? f.fallFrame - f.startFrame : 1);
+		pos.x = f.fromPos.x + (f.landPos.x - f.fromPos.x) * t;
+		pos.y = f.fromPos.y + (f.landPos.y - f.fromPos.y) * t;
+		pos.z = f.fromPos.z + (f.topZ - f.fromPos.z) * t + d->m_apexHeight * 4.0f * t * (1.0f - t);
+		passenger->setModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_LAUNCHED));
+	}
+	else
+	{
+		const Real t = (Real)(now - f.fallFrame) / (Real)(f.landFrame > f.fallFrame ? f.landFrame - f.fallFrame : 1);
+		pos.x = f.landPos.x;
+		pos.y = f.landPos.y;
+		pos.z = f.topZ + (f.landPos.z - f.topZ) * (t < 1.0f ? t : 1.0f);
+		passenger->clearModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_LAUNCHED));
+		passenger->setModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_PARACHUTING));
+	}
+	passenger->setPosition(&pos);
+	if (PhysicsBehavior *phys = passenger->getPhysics())
+		phys->resetDynamicPhysics();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -146,7 +191,23 @@ void RA3EjectPassengersUpdate::ejectOne()
 	f.id = passenger->getID();
 	f.landFrame = now + flight;
 	f.landPos = land;
+	f.fromPos = *obj->getPosition();
+	f.startFrame = now;
+	f.fallFrame = f.landFrame;
+	f.topZ = land.z;
+	if (!hiddenFlight())
+	{
+		// (seen: the man-cannon's shot up to Height over the place, then the parachute; a paratrooper from where it is.
+		// Down under the parachute at about 6 a frame: the original's conscript, ~200 in some 30 frames)
+		const Real FALL_PER_FRAME = 6.0f;
+		f.fromPos.z += 20.0f;
+		f.topZ = m_targeted ? land.z + d->m_height : f.fromPos.z;
+		f.fallFrame = m_targeted ? now + flight : now;
+		f.landFrame = f.fallFrame + (UnsignedInt)(std::max(0.0f, f.topZ - land.z) / FALL_PER_FRAME) + 1;
+	}
 	m_flying.push_back(f);
+	if (!hiddenFlight())
+		moveFlying(passenger, f, now);
 	if (m_ejected == 0)
 		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
 			spm->markSpecialPowerTriggered(&m_targetPos);
@@ -179,7 +240,13 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 			m_flying.erase(m_flying.begin() + i);
 		}
 		else
+		{
+			if (!hiddenFlight())
+				if (Object *p = TheGameLogic->findObjectByID(m_flying[i].id))
+					if (!p->isEffectivelyDead())
+						moveFlying(p, m_flying[i], now);
 			++i;
+		}
 	}
 	if (m_state == STATE_IDLE)
 		return m_flying.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
@@ -237,11 +304,12 @@ void RA3EjectPassengersUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: the state, the place, the next one's frame, those in the air */
+	* 1: Initial version: the state, the place, the next one's frame, those in the air
+	* 2: (2026-10-29) those in the air: where from, when, how high */
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -260,6 +328,19 @@ void RA3EjectPassengersUpdate::xfer( Xfer *xfer )
 		xfer->xferObjectID( &f.id );
 		xfer->xferUnsignedInt( &f.landFrame );
 		xfer->xferCoord3D( &f.landPos );
+		if (version >= 2)
+		{
+			xfer->xferCoord3D( &f.fromPos );
+			xfer->xferUnsignedInt( &f.startFrame );
+			xfer->xferUnsignedInt( &f.fallFrame );
+			xfer->xferReal( &f.topZ );
+		}
+		else if (xfer->getXferMode() == XFER_LOAD)
+		{
+			f.fromPos = f.landPos;
+			f.fallFrame = f.landFrame;
+			f.topZ = f.landPos.z;
+		}
 	}
 }
 

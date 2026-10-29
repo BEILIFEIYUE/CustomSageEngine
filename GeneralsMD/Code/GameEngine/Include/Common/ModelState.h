@@ -319,6 +319,7 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_DOCKING_EXTRACT,		///< OpenCNC (Red Alert 3, the miner module): an ore mine's crane on its trip for the next
 	MODELCONDITION_DOCKING_RETURN,		///< load (OreNodeBehavior's ExtractAnimation, ReturnAnimation, MoveBackAnimation:
 	MODELCONDITION_DOCKING_MOVEBACK,	///< SupplyWarehouseDockUpdate)
+	MODELCONDITION_LAUNCHED,			///< OpenCNC (Red Alert 3): shot up by a man-cannon, before its parachute (RA3EjectPassengersUpdate)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

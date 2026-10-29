@@ -257,6 +257,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"DOCKING_EXTRACT",
 	"DOCKING_RETURN",
 	"DOCKING_MOVEBACK",
+	"LAUNCHED",
 
 	nullptr
 };

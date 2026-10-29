@@ -5693,6 +5693,7 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    TimePerPassenger = " + ra3TruncatedMs(m.getFloat("TimePerPassenger", 1)) + "\n";
 				behaviors += "    Speed = " + num(m.getFloat("Speed", 10)) + "\n";
 				behaviors += "    Height = " + num(m.getFloat("Height", 100)) + "\n";
+				behaviors += "    ApexHeight = " + num(m.getFloat("ApexHeight", 0)) + "\n";
 				if (const Asset *fx = ref(m, "EjectionFX", "FXList"))
 					behaviors += "    EjectionFX = " + fxList(*fx) + "\n";
 				behaviors += "  End\n";

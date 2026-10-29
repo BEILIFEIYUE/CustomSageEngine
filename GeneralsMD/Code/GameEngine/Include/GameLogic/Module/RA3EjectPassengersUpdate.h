@@ -52,6 +52,7 @@ public:
 	UnsignedInt m_timePerPassenger = 30;
 	Real m_speed = 10.0f;               ///< per Red Alert 3 frame
 	Real m_height = 100.0f;
+	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
 	const FXList *m_ejectionFX = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -83,6 +84,8 @@ public:
 
 	virtual UpdateSleepTime update() override;
 
+	static Bool hiddenFlight();   ///< (GGC_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
+
 private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_EJECTING };
 	struct Flying
@@ -90,7 +93,14 @@ private:
 		ObjectID id;
 		UnsignedInt landFrame;
 		Coord3D landPos;
+		// (2026-10-29) seen in the air: from where it set off (startFrame) up to Height over where it lands (fallFrame),
+		// then down under its parachute
+		Coord3D fromPos;
+		UnsignedInt startFrame = 0;
+		UnsignedInt fallFrame = 0;
+		Real topZ = 0.0f;
 	};
+	void moveFlying(Object *passenger, const Flying &f, UnsignedInt now) const;
 
 	void ejectOne();
 	void land(Object *passenger, const Coord3D &pos);
