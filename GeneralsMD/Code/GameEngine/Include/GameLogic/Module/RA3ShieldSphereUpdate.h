@@ -19,7 +19,7 @@
 // ---------------------------------------------------------------------------
 // RA3ShieldSphereUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's ShieldSphereUpdate (the Athena cannon's shield),
 // switched on by its ActivateModuleSpecialPower (SpecialPowerTemplate). For Duration a sphere around the object (its
-// radius going from RadiusMin to RadiusMax in the first second) keeps off what comes from outside it: the damage to an
+// radius RadiusMax at first, shrinking to RadiusMin over Duration: V4) keeps off what comes from outside it: the damage to an
 // object inside it that Filter takes, from a source outside it (or one InsideFilter takes, wherever it is: the Athena's
 // satellite strike), is taken by the shield, but for DamageTypes not to absorb (NotAbsorbed) and, with AlliesPass, the
 // shots of the shield's owner's allies. It goes down once it has taken MaxDamage (0: no limit). While it is up the

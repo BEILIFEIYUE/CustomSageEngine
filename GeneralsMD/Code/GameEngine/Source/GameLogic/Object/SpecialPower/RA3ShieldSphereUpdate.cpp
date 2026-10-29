@@ -93,8 +93,12 @@ Real RA3ShieldSphereUpdate::getRadius() const
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
 	if (m_until == 0)
 		return 0.0f;
-	const Real grown = (Real)(TheGameLogic->getFrame() - m_started) / (Real)LOGICFRAMES_PER_SECOND;
-	return d->m_radiusMin + (d->m_radiusMax - d->m_radiusMin) * std::min(grown, 1.0f);
+	// (V4, step 4) RadiusMax when it goes up, shrinking to RadiusMin over its Duration: the original's test2 (f8058 up:
+	// the dome at its largest at once, at f8200, 9.4 s of 20, about 0.62 of it; the satellite beam with it, thick to
+	// thin). Before: RadiusMin to RadiusMax in the first second, then the largest
+	const Real span = (Real)(m_until > m_started ? m_until - m_started : 1);
+	const Real gone = std::min((Real)(TheGameLogic->getFrame() - m_started) / span, 1.0f);
+	return d->m_radiusMax - (d->m_radiusMax - d->m_radiusMin) * gone;
 }
 
 //-------------------------------------------------------------------------------------------------
