@@ -312,6 +312,10 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE3,	///< frame shows how much it holds, RA3ModelDraw)
 	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE4,
 	MODELCONDITION_TIBERIUM_CRYSTAL_TYPE5,
+	MODELCONDITION_MONEY_STORED_AMOUNT_1,	///< OpenCNC (Red Alert 3, V4 step 3): for the model states only (drawConditions: how
+	MODELCONDITION_MONEY_STORED_AMOUNT_2,	///< full an ore mine is, a miner's load: one quarter each)
+	MODELCONDITION_MONEY_STORED_AMOUNT_3,
+	MODELCONDITION_MONEY_STORED_AMOUNT_4,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

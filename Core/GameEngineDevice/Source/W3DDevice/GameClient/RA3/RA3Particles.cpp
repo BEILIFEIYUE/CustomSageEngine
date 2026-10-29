@@ -84,7 +84,7 @@ enum TemplateOffset
 	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_DRAWABLE = 20, T_PER_PARTICLE_ATTACHED = 28, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
 	T_LIFETIME = 56, T_SIZE = 68, T_START_SIZE_RATE = 80, T_BURST_DELAY = 92, T_BURST_COUNT = 104,
 	T_INITIAL_DELAY = 116, T_ALPHAS = 128, T_COLORS = 132, T_WIND = 136, T_PHYSICS = 140, T_DRAW = 144,
-	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_SIZE_BYTES = 176
+	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_IS_EMIT_ABOVE_GROUND_ONLY = 170, T_SIZE_BYTES = 176
 };
 enum ParticleType { TYPE_PARTICLE = 1, TYPE_DRAWABLE = 2, TYPE_STREAK = 3, TYPE_GPU_PARTICLE = 5, TYPE_SWARM = 7, TYPE_TRAIL = 8,
                     TYPE_WAVE_PARTICLE = 9 };
@@ -141,6 +141,7 @@ struct Template
 	// burning wrecks): each particle is a point light, its colour and size, full out to MaximumIntensityRadiusRatio of
 	// it; nothing of it is drawn
 	bool lightSource = false;
+	bool aboveGroundOnly = false;   // (V4, step 3) IsEmitAboveGroundOnly: nothing emitted over water
 	float lightRatio = 0;
 	// (R10.16) Particle.Update RenderObject (FXParticleUpdateRenderObject): the geometry particles' (two quads lying along
 	// the velocity: GpuParticlePerpendicularBottom/Center) size in three directions, turning, rotation
@@ -478,6 +479,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	t->burstCount = randomAt(a, T_BURST_COUNT);
 	t->initialDelay = randomAt(a, T_INITIAL_DELAY);
 	t->oneShot = a.data[T_IS_ONE_SHOT] != 0;
+	t->aboveGroundOnly = a.data[T_IS_EMIT_ABOVE_GROUND_ONLY] != 0;
 	t->damping.low = t->damping.high = 1;
 	t->sizeDamping.low = t->sizeDamping.high = 1;
 	t->dampingZ.low = t->dampingZ.high = 1;
@@ -1031,7 +1033,11 @@ bool update(System &s, float dtFrames, float clockFrame)
 		{
 			const int count = (int)floorf(s.sample(t.burstCount) + 0.5f);
 			const float created = clockFrame - (s.age - s.nextBurst);
-			for (int i = 0; i < count && i < 512; ++i)
+			// (V4, step 3) IsEmitAboveGroundOnly (41 systems: bullet casings, ground glows, the construction's flashes
+			// Con_Flash): not over water (test3: no flashes while the power plant goes up on the bay, ours had two)
+			static const bool aboveGround = !getenv("GGC_RA3_ABOVE_GROUND_ONLY") || getenv("GGC_RA3_ABOVE_GROUND_ONLY")[0] != '0';
+			const bool skip = aboveGround && t.aboveGroundOnly && inWater(s.where.t[0], s.where.t[1]);
+			for (int i = 0; i < count && i < 512 && !skip; ++i)
 				emit(s, created);
 			++s.bursts;
 			s.nextBurst += std::max(1.0f, s.sample(t.burstDelay));

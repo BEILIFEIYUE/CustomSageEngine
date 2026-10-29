@@ -57,6 +57,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -4262,6 +4264,27 @@ ModelConditionFlags Drawable::getDrawConditions() const
 			}
 	if (now.test(MODELCONDITION_ATTACKING))
 		now.set(MODELCONDITION_ENGAGED);
+	// OpenCNC (Red Alert 3, V4 step 3): MONEY_STORED_AMOUNT_1..4, how much ore an ore mine has left or a miner carries, a
+	// quarter each (none: empty). The mine's states drain its pile a quarter at a time (AMOUNT_4 its first frame: full,
+	// the original's test3 f736; AMOUNT_3 to AMOUNT_1: NBOreNode1_VAL4..VAL2 to their ends; none: VAL1, empty); a miner
+	// shows its load in any of them (Ore_Gold_AHIDL)
+	if (obj && TheGlobalData->m_ra3Only && (Sage::currentGame() == Sage::Game::RedAlert3 || Sage::currentGame() == Sage::Game::Uprising))
+	{
+		Real full = -1;
+		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
+		if (const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)))
+		{
+			if (w->getStartingBoxes() > 0)
+				full = (Real)w->getBoxesStored() / (Real)w->getStartingBoxes();
+		}
+		else if (const AIUpdateInterface *ai = obj->getAI())
+			if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
+				if (truck->getMaxBoxes() > 0)
+					full = (Real)truck->getNumberBoxes() / (Real)truck->getMaxBoxes();
+		if (full > 0)
+			now.set(full > 0.75f ? MODELCONDITION_MONEY_STORED_AMOUNT_4 : full > 0.5f ? MODELCONDITION_MONEY_STORED_AMOUNT_3 :
+			        full > 0.25f ? MODELCONDITION_MONEY_STORED_AMOUNT_2 : MODELCONDITION_MONEY_STORED_AMOUNT_1);
+	}
 	// OpenCNC (multi-game 1.3.10b): Command & Conquer 3's and Kane's Wrath's FLYING: in the air (an airborne target: the
 	// Shadows on their gliders, the Orcas); LOCOMOTOR_NORMAL_UPGRADED: with its upgraded locomotor set (the Shadows'
 	// gliders open)

@@ -170,6 +170,19 @@ struct SubObjectCommand
 	bool permanent = false;
 };
 
+/// (V4, step 3) one branch of an if / elseif chain of a state's script: `Prev == "A" and Prev ~= "B" or ...` (OR of ANDs;
+/// none: else), then CurDrawableSetTransitionAnimState("T")
+struct TransitionTerm
+{
+	bool equal = true;
+	std::string name;               // upper case
+};
+struct TransitionBranch
+{
+	std::vector<std::vector<TransitionTerm>> any;
+	std::string target;             // upper case
+};
+
 struct AnimState
 {
 	Conditions cond;
@@ -177,6 +190,11 @@ struct AnimState
 	std::vector<AnimEntry> anims;   // one is picked at random
 	uint32_t flags = 0;             // AnimationStateFlag bits
 	std::vector<SubObjectCommand> script;
+	// (V4, step 3) StateName (upper case); a transition (PARSE_TRANSITION: played between two states when a state's
+	// script asks for it); the script's if chains that pick one by the state before (CurDrawablePrevAnimationState)
+	std::string name;
+	bool transition = false;
+	std::vector<std::vector<TransitionBranch>> chains;
 };
 
 /// (R5.12) a sound at frames of an animation (the GameObject's AnimationSoundClientBehavior: footsteps, a body falling)
@@ -396,6 +414,151 @@ void readScript(const std::string &script, std::vector<SubObjectCommand> &out)
 	}
 }
 
+/// (V4, step 3) the transitions a state's script picks: every `if <Prev conditions> then
+/// CurDrawableSetTransitionAnimState("T") [elseif ... | else ...] end` (all 505 in Red Alert 3's data are of this form)
+void readTransitions(const std::string &script, std::vector<std::vector<TransitionBranch>> &out)
+{
+	// tokens: names, "strings", == ~= ( ) ;
+	std::vector<std::string> tok;
+	for (size_t i = 0; i < script.size();)
+	{
+		const char c = script[i];
+		if (c == '-' && i + 1 < script.size() && script[i + 1] == '-')
+		{
+			while (i < script.size() && script[i] != '\n')
+				++i;
+			continue;
+		}
+		if (isspace((unsigned char)c) || c == ';' || c == '(' || c == ')')
+		{
+			++i;
+			continue;
+		}
+		if (c == '"')
+		{
+			const size_t e = script.find('"', i + 1);
+			if (e == std::string::npos)
+				break;
+			tok.push_back("\"" + upperCase(script.substr(i + 1, e - i - 1)));
+			i = e + 1;
+			continue;
+		}
+		if ((c == '=' || c == '~') && i + 1 < script.size() && script[i + 1] == '=')
+		{
+			tok.push_back(std::string(1, c) + "=");
+			i += 2;
+			continue;
+		}
+		size_t e = i;
+		while (e < script.size() && (isalnum((unsigned char)script[e]) || script[e] == '_' || script[e] == '.'))
+			++e;
+		if (e == i)
+			++e;
+		tok.push_back(script.substr(i, e - i));
+		i = e;
+	}
+	std::vector<TransitionBranch> chain;
+	bool inChain = false;
+	for (size_t i = 0; i < tok.size(); ++i)
+	{
+		if (tok[i] == "if" || tok[i] == "elseif" || tok[i] == "else")
+		{
+			if (tok[i] == "if")
+			{
+				chain.clear();
+				inChain = true;
+			}
+			if (!inChain)
+				continue;
+			TransitionBranch b;
+			bool ok = true;
+			if (tok[i] != "else")
+			{
+				// the condition up to "then"
+				std::vector<TransitionTerm> group;
+				size_t k = i + 1;
+				for (; k < tok.size() && tok[k] != "then"; )
+				{
+					if (tok[k] == "and")
+					{
+						++k;
+						continue;
+					}
+					if (tok[k] == "or")
+					{
+						b.any.push_back(group);
+						group.clear();
+						++k;
+						continue;
+					}
+					if (k + 2 < tok.size() && tok[k] == "Prev" && (tok[k + 1] == "==" || tok[k + 1] == "~=") && tok[k + 2][0] == '"')
+					{
+						TransitionTerm t;
+						t.equal = tok[k + 1] == "==";
+						t.name = tok[k + 2].substr(1);
+						group.push_back(t);
+						k += 3;
+						continue;
+					}
+					ok = false;
+					++k;
+				}
+				b.any.push_back(group);
+				i = k;
+			}
+			// the action: CurDrawableSetTransitionAnimState "T" before the next branch or the end
+			for (size_t k = i + 1; k < tok.size() && tok[k] != "elseif" && tok[k] != "else" && tok[k] != "end"; ++k)
+				if (tok[k] == "CurDrawableSetTransitionAnimState" && k + 1 < tok.size() && tok[k + 1][0] == '"')
+					b.target = tok[k + 1].substr(1);
+			if (ok && !b.target.empty())
+				chain.push_back(b);
+			else if (ok)
+				chain.push_back(TransitionBranch());     // (a branch that sets none still ends the chain's search)
+		}
+		else if (tok[i] == "end" && inChain)
+		{
+			inChain = false;
+			bool any = false;
+			for (const TransitionBranch &b : chain)
+				any |= !b.target.empty();
+			if (any)
+				out.push_back(chain);
+			chain.clear();
+		}
+	}
+}
+
+/// (V4, step 3) the transition a state's script picks after the state `prev` (its StateName; "" none): the last chain
+/// that sets one (each chain: its first branch that holds); -1 none
+int transitionFor(const DrawStates &ds, const AnimState &st, const std::string &prev)
+{
+	std::string target;
+	for (const std::vector<TransitionBranch> &chain : st.chains)
+		for (const TransitionBranch &b : chain)
+		{
+			bool holds = b.any.empty();
+			for (const std::vector<TransitionTerm> &group : b.any)
+			{
+				bool all = true;
+				for (const TransitionTerm &t : group)
+					all = all && ((prev == t.name) == t.equal);
+				holds = holds || all;
+			}
+			if (holds)
+			{
+				if (!b.target.empty())
+					target = b.target;
+				break;
+			}
+		}
+	if (target.empty())
+		return -1;
+	for (size_t i = 0; i < ds.anims.size(); ++i)
+		if (ds.anims[i].transition && ds.anims[i].name == target)
+			return (int)i;
+	return -1;
+}
+
 const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 {
 	const std::pair<uint32_t, Int> key(gameObjectId, index);
@@ -526,7 +689,11 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			a.cond = readConditions(st);
 			// a transition (played between two named states by the scripts) is not chosen by conditions
 			if (st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_TRANSITION)
+			{
 				a.cond.reachable = false;
+				a.transition = true;
+			}
+			a.name = upperCase(st.getString("StateName"));
 			for (const std::string &name : flagNames(st, "Flags", Sage::AnimationStateFlagNames, Sage::AnimationStateFlagWords))
 			{
 				const int bit = ra3Value(Sage::Enums::RedAlert3::AnimationStateFlagNames, name);
@@ -556,6 +723,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				a.anims.push_back(e);
 			}
 			readScript(st.getString("Script"), a.script);
+			readTransitions(st.getString("Script"), a.chains);
 			readParticleBones(st, a.particles);
 			if (!a.cond.reachable)
 				++unreachable;
@@ -759,6 +927,7 @@ struct Runtime
 	const DrawStates *states = nullptr;
 	DrawStates legacy;              // without a GameObject: the INI's model and animations
 	int modelState = -1, animState = -1;
+	int pendingState = -1;          // (V4, step 3) while a transition plays (animState): the state after it
 	const RA3Render::Model *model = nullptr;
 	int turretPivot = -1, pitchPivot = -1;
 	int anim = -1;                  // in the animation state
@@ -1262,24 +1431,45 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 		}
 	}
 	const int as = bestState(r.states->anims, now);
-	if (as != r.animState)
+	const int logical = r.pendingState >= 0 ? r.pendingState : r.animState;
+	if (as != logical)
 	{
-		const AnimState *old = currentAnimState(r);
+		const AnimState *old = currentAnimState(r);     // (a transition, when one is playing)
 		r.animState = as;
+		r.pendingState = -1;
 		const AnimState *st = currentAnimState(r);
 		// the same MAINTAIN_FRAME_ACROSS_STATES flag in both: the animation goes on from where it was
 		const uint32_t maintain = 0xFu << FLAG_MAINTAIN_FRAME;
-		const bool keep = old && st && (old->flags & st->flags & maintain) != 0;
+		bool keep = old && st && (old->flags & st->flags & maintain) != 0;
+		// (V4, step 3) the transition its script asks for after the state before (the refinery's ore pile draining
+		// after the miner unloads: TRANS_Unload; a Guardian turning to look: TRANS_toLookLeft); not for the first
+		// state. GGC_RA3_TRANSITIONS=0: none, as before
+		static const bool transitions = !getenv("GGC_RA3_TRANSITIONS") || getenv("GGC_RA3_TRANSITIONS")[0] != '0';
+		if (transitions && old && st && !st->chains.empty())
+		{
+			const int t = transitionFor(*r.states, *st, old->name);
+			if (t >= 0 && t != as)
+			{
+				r.pendingState = as;
+				r.animState = t;
+				keep = false;
+				const AnimState *ts = currentAnimState(r);
+				for (const SubObjectCommand &c : ts->script)
+					if (c.permanent)
+						r.permanent[c.name] = c.show;
+			}
+		}
 		startAnimation(r, keep);
 		r.particlesDirty = true;
 		// GGC_RA3_STATES=1: every state change in the log
 		static const bool logStates = getenv("GGC_RA3_STATES") && getenv("GGC_RA3_STATES")[0] == '1';
 		if (logStates)
 		{
-			const AnimEntry *e = st && r.anim >= 0 ? &st->anims[r.anim] : nullptr;
-			fprintf(stderr, "[ra3draw] %s: model state %d (%s), animation state %d: %s, %u frames at %u/s, mode %d, speed %.2f, from %.0f%s\n",
+			const AnimState *played = currentAnimState(r);
+			const AnimEntry *e = played && r.anim >= 0 && r.anim < (int)played->anims.size() ? &played->anims[r.anim] : nullptr;
+			fprintf(stderr, "[ra3draw] %s: model state %d (%s), animation state %d%s: %s, %u frames at %u/s, mode %d, speed %.2f, from %.0f%s\n",
 			        r.states->name.c_str(), r.modelState, r.model && r.model->container ? r.model->container->name : "no model",
-			        r.animState, e && e->anim && e->anim->asset ? e->anim->asset->name : "-", e && e->anim ? e->anim->frameCount : 0u,
+			        r.animState, r.pendingState >= 0 ? " (a transition)" : "", e && e->anim && e->anim->asset ? e->anim->asset->name : "-", e && e->anim ? e->anim->frameCount : 0u,
 			        e && e->anim ? e->anim->frameRate : 0u, e ? e->mode : -1, r.speed, r.startFrame,
 			        e && e->anim && r.model && !RA3Render::canPlay(*r.model, e->anim) ? " (another skeleton: not played)" : "");
 			fflush(stderr);
@@ -1865,7 +2055,33 @@ void RA3ModelDraw::poseNow()
 	bool done = false;
 	float frame = animationFrame(r, obj, done);
 	const AnimState *as = currentAnimState(r);
-	if (done && as && (as->flags >> FLAG_RESTART_WHEN_COMPLETE & 1))
+	// (V4, step 3) a transition played to its end (one that loops: once through; one without an animation: at once):
+	// on to the state after it, whose script runs again with the transition before it
+	if (r.pendingState >= 0 && as && !done)
+	{
+		const AnimEntry *e = r.anim >= 0 ? &as->anims[r.anim] : nullptr;
+		const float rate = e && e->anim && e->anim->frameRate ? (float)e->anim->frameRate : 30.0f;
+		done = !e || !e->anim || !e->anim->frameCount || r.startFrame + r.animTime * rate >= (float)e->anim->frameCount - 1;
+	}
+	if (done && r.pendingState >= 0)
+	{
+		const AnimState *trans = as;
+		const int target = r.pendingState;
+		r.pendingState = -1;
+		r.animState = target;
+		const AnimState *st = currentAnimState(r);
+		const int t2 = st && trans ? transitionFor(*r.states, *st, trans->name) : -1;
+		if (t2 >= 0 && t2 != target && &r.states->anims[t2] != trans)
+		{
+			r.pendingState = target;
+			r.animState = t2;
+		}
+		startAnimation(r, false);
+		r.particlesDirty = true;
+		as = currentAnimState(r);
+		frame = animationFrame(r, obj, done);
+	}
+	if (done && as && r.pendingState < 0 && (as->flags >> FLAG_RESTART_WHEN_COMPLETE & 1))
 	{
 		startAnimation(r, false);
 		frame = animationFrame(r, obj, done);

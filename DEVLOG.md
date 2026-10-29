@@ -128,6 +128,16 @@
 
 ## 2026-10-28
 
+### 动画的过渡状态；矿场的矿堆和矿车的矿；水上不放的粒子（第 3 步）
+- **过渡状态**（清单 6.2）：动画状态的脚本按"上一个状态"挑一个过渡动画先播（`Prev = CurDrawablePrevAnimationState()`、`if Prev == "A" … then CurDrawableSetTransitionAnimState("T") elseif … end`），过渡状态是 `PARSE_TRANSITION` 的动画状态，我们以前完全不播。
+  - 数据里 505 处都是这一种写法：条件只有 `Prev ==` / `Prev ~=` 用 `and` / `or` 连起来，动作只有设过渡。现在读成规则：进入一个状态时按上一个实际播的状态（可以是过渡）的 `StateName` 求过渡，有就先播它（播一遍：`ONCE` 到尾，循环的也只一遍，没有动画的立即结束），播完回到这个状态，脚本再按"上一个是这个过渡"跑一遍（数据里的 `Prev ~= "TRANS_x"` 就是为这个写的）。物体刚出来的第一个状态不算。
+  - 例：精炼厂卸完矿后矿从传送带运进去（`TRANS_Unload`），守护者坦克转头（`TRANS_toLookLeft`），步兵敬礼、被压制前的动作。场景 `build/v4/ore.txt`（`GGC_RA3_STATES=1` 的日志里过渡状态标"a transition"）。`GGC_RA3_TRANSITIONS=0` 不播。
+- **矿场的矿堆**（V4 test3：原版矿场里是亮黄绿色的矿堆，我们发黑）：原来是矿场（`OreNode`）的动画状态按 `MONEY_STORED_AMOUNT_1..4` 选，引擎没有这些模型条件，所以一直是默认的 `VAL1`（播完是空的）。
+  - 加了 `MODELCONDITION_MONEY_STORED_AMOUNT_1..4`（只给画面用，`Drawable::getDrawConditions` 里按矿场剩下的矿、矿车装的矿算，每四分之一一档）。矿场：满的 `AMOUNT_4`（`VAL4` 倒着播到第一帧：满堆），往下每档播一段把矿堆降下去，空了是 `VAL1`。矿车：装着矿时斗里有矿（`Ore_Gold_AHIDL`，装第一车时有 `TRANS_Fill`）。
+  - 场景 `build/v4/ore2.txt`：起始旁边的矿场满的时候是满堆，`ore 9 / 5 / 2 / 0` 一档档降下去（`build/v4/img/ore2_test.jpg`）。
+- **水上不放的粒子**：41 个粒子系统有 `IsEmitAboveGroundOnly`（弹壳、地面命中的光、建造时的闪光 `Con_Flash`），我们以前不管。现在发射点在水上时不放。test3 电厂在海湾里展开时我们有两团橙色闪光、原版没有，现在没有了（原版画面里那个红色的小东西是鼠标）。`GGC_RA3_ABOVE_GROUND_ONLY=0` 照旧放。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 地面贴花（FXList 的 DynamicDecal）；步兵战车里间谍的曳光（第 3 步）
 - **贴花**：数据里 20 个 FXList 有 `DynamicDecal`（坦克炮弹、导弹、基洛夫炸弹的落点黑印，压扁车辆，镰刀机甲和帝国单位的脚印，钻地的洞，盟军坦克打地面的沙土，辐射兵的毒池，侦察扫描的网格），我们以前不播。
   - 现在播：地面上一块方形贴花，跟着地形起伏，原版 `Decal.fx` 的 `Alpha` / `Add` technique（数据的 `Shader`），水上不放（`OnlyIfOnLand`），跟着来源的朝向转（`OrientToObject`），`Offset` 偏开；透明度照数据：`OpacityStart` 经 `OpacityFadeTimeOne` 到 `OpacityPeak`，停 `OpacityPeakTime`，经 `OpacityFadeTimeTwo` 到 `OpacityEnd`，`Lifetime` 后去掉，`StartingDelay` 后才出现；最多 256 块。
