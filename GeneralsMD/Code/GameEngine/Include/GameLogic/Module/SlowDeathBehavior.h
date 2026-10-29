@@ -90,6 +90,9 @@ public:
 	Real							m_flingPitchVariance;
 	ModelConditionFlags	m_ra3DeathFlags;	///< OpenCNC (Red Alert 3, R5.11): its DeathFlags, the model conditions of this death (DEATH_1...)
 	std::vector<AsciiString>	m_ra3Sounds[SD_PHASE_COUNT];	///< OpenCNC (Red Alert 3, R5.12): its sounds at each phase (all of them play)
+	Bool							m_ra3Fade;				///< OpenCNC (Red Alert 3, V4 step 4): Fade: the drawable fades out, after FadeDelay over FadeTime
+	UnsignedInt				m_ra3FadeTime;		///< (frames)
+	UnsignedInt				m_ra3FadeDelay;		///< (frames)
 
 	enum
 	{
@@ -177,4 +180,5 @@ private:
 	UnsignedInt m_destructionFrame;
 	Real				m_acceleratedTimeScale;		///<used to speedup deaths when needed to improve game performance.
 	UnsignedInt	m_flags;
+	UnsignedInt	m_ra3FadeStart;	///< OpenCNC (V4 step 4): when its fade starts (only for the eye: not saved; after a load, from then)
 };

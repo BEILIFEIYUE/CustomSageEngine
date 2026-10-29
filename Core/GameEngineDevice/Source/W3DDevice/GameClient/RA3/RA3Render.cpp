@@ -1719,6 +1719,10 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	const bool seeThrough = options && options->opacity < 0.999f;
 	if (options)
 		regs.set(findParam(e, "TintColor", nullptr, nullptr), options->tint, 3);
+	// (V4, step 4) a see-through model's effects that fade by WW3D.OpacityOverride (FXLightning: its colour times it, the
+	// Chronosphere's sphere fading out, SlowDeath Fade): its opacity. Only while it is see-through (else as before)
+	if (seeThrough)
+		regs.setScalar(findParam(e, nullptr, "WW3D.OpacityOverride", nullptr), options->opacity);
 
 	// transforms: a non-skinned mesh uses the pivot it hangs off (World); a skinned mesh
 	// picks a pivot per vertex through its bone palette, each one uploaded as

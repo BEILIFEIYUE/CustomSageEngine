@@ -72,6 +72,9 @@ SlowDeathBehaviorModuleData::SlowDeathBehaviorModuleData()
 	m_flingForceVariance = 0;
 	m_flingPitch = 0;
 	m_flingPitchVariance = 0;
+	m_ra3Fade = FALSE;
+	m_ra3FadeTime = 0;
+	m_ra3FadeDelay = 0;
 	// redundant.
 	//m_fx.clear();
 	//m_ocls.clear();
@@ -154,6 +157,9 @@ static void parseRA3Sound( INI* ini, void *instance, void * /*store*/, const voi
 		{ "FlingPitchVariance",								INI::parseAngleReal,							nullptr, offsetof( SlowDeathBehaviorModuleData, m_flingPitchVariance) },
 		{ "RA3DeathFlags",										ModelConditionFlags::parseFromINI,	nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3DeathFlags) },
 		{ "RA3Sound",													parseRA3Sound,										nullptr, 0 },
+		{ "RA3Fade",													INI::parseBool,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3Fade) },
+		{ "RA3FadeTime",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeTime) },
+		{ "RA3FadeDelay",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelay) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -165,6 +171,7 @@ static void parseRA3Sound( INI* ini, void *instance, void * /*store*/, const voi
 SlowDeathBehavior::SlowDeathBehavior( Thing *thing, const ModuleData* moduleData ) : UpdateModule( thing, moduleData )
 {
 	m_flags = 0;
+	m_ra3FadeStart = 0;
 	m_sinkFrame = 0;
 	m_midpointFrame = 0;
 	m_destructionFrame = 0;
@@ -329,11 +336,15 @@ void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 				whenToWakeTime = m_destructionFrame;
 			if (whenToWakeTime > m_midpointFrame)
 				whenToWakeTime = m_midpointFrame;
+			// (OpenCNC, V4 step 4: and when its fade starts)
+			if (d->m_ra3Fade && whenToWakeTime > (Int)d->m_ra3FadeDelay)
+				whenToWakeTime = (Int)d->m_ra3FadeDelay;
 			setWakeFrame(obj, UPDATE_SLEEP(whenToWakeTime));
 		}
 		m_sinkFrame += now;
 		m_destructionFrame += now;
 		m_midpointFrame += now;
+		m_ra3FadeStart = now + d->m_ra3FadeDelay;
 
 		m_flags |= (1<<SLOW_DEATH_ACTIVATED);
 
@@ -489,6 +500,21 @@ UpdateSleepTime SlowDeathBehavior::update()
 	{
 		doPhaseStuff(SDPHASE_MIDPOINT);
 		m_flags |= (1<<MIDPOINT_EXECUTED);
+	}
+
+	// OpenCNC (Red Alert 3, V4 step 4): Fade: its drawable fades out after FadeDelay over FadeTime (the Chronosphere's
+	// sphere, AlliedSuperWeaponEffect: 2 s; dogs, engineers, spies, Tanya, the Dolphin). Only for the eye
+	if (d->m_ra3Fade)
+	{
+		if (m_ra3FadeStart == 0)
+			m_ra3FadeStart = now;
+		if (Drawable *draw = obj->getDrawable())
+		{
+			Real gone = 0.0f;
+			if (now >= m_ra3FadeStart)
+				gone = d->m_ra3FadeTime > 0 ? (Real)(now - m_ra3FadeStart) / (Real)d->m_ra3FadeTime : 1.0f;
+			draw->setDrawableOpacity(gone >= 1.0f ? 0.0f : 1.0f - gone);
+		}
 	}
 
 	if (now >= m_destructionFrame)

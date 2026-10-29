@@ -3834,7 +3834,8 @@ std::string Importer::object(const Asset &go)
 			// DieMuxData takes by ProbabilityModifier; it sinks (SinkRate, a Velocity: stored as a second's / 5) after
 			// SinkDelay, goes after DestructionDelay; its FX, OCL, Weapon at INITIAL, MIDPOINT, FINAL (HIT_GROUND: not
 			// yet); DeathFlags: the model conditions of its look (RA3DeathFlags, those the engine has: DEATH_1..5, 9, 10);
-			// (R5.12) its sounds. Not yet: Fade, DecayBeginTime, DeathObjectStatusBits
+			// (R5.12) its sounds; (V4 step 4) Fade (RA3Fade: after FadeDelay over FadeTime). Not yet: DecayBeginTime,
+			// DeathObjectStatusBits
 			const std::string mux = dieMux(m.object("DieMuxData"));
 			if (mux.empty())
 			{
@@ -3851,6 +3852,8 @@ std::string Importer::object(const Asset &go)
 			e += "    SinkRate = " + num(m.getFloat("SinkRate") * 5.0f) + "\n";
 			e += "    DestructionDelay = " + ms("DestructionDelay") + "\n";
 			e += "    DestructionDelayVariance = " + ms("DestructionDelayVariance") + "\n";
+			if (m.getBool("Fade"))
+				e += "    RA3Fade = Yes\n    RA3FadeTime = " + ms("FadeTime") + "\n    RA3FadeDelay = " + ms("FadeDelay") + "\n";
 			if (m.getFloat("FlingForce") > 0)
 			{
 				e += "    FlingForce = " + num(m.getFloat("FlingForce")) + "\n";
