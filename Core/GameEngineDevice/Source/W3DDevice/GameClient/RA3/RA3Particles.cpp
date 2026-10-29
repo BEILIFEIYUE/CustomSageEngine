@@ -239,6 +239,7 @@ struct System
 	float target[3] = {0, 0, 0};
 	float bolt[2][6] = {};          // (a Lightning system's waves: amplitude, frequency, phase at its start and its end)
 	float swarmSteps = 0;           // (a Swarm system's particles: the part of a step not yet taken)
+	float lastAt[3] = {0, 0, 0};    // (2026-10-29) where it was at the last update (the bursts since are spread from there)
 	float rand01()
 	{
 		random = random * 1664525u + 1013904223u;
@@ -1038,6 +1039,16 @@ bool update(System &s, float dtFrames, float clockFrame)
 	// (2026-10-28) paused: what would be due meanwhile is not made up for when it goes on
 	if (s.paused && s.nextBurst < s.age)
 		s.nextBurst = s.age;
+	// (2026-10-29, test4) the bursts since the last update come from along the way it moved meanwhile, each from where
+	// it was at its time: a fast missile's smoke was clumps a logic frame apart (the V4's, the Dreadnought's, the
+	// Aircraft Carrier's; the original's a continuous trail). Not an attached trail's (in the emitter's space), not a jump
+	// (more than 300). GGC_RA3_EMIT_SPREAD_OLD=1: all from where it is now, as before
+	static const bool spreadOld = getenv("GGC_RA3_EMIT_SPREAD_OLD") && getenv("GGC_RA3_EMIT_SPREAD_OLD")[0] == '1';
+	const float now[3] = {s.where.t[0], s.where.t[1], s.where.t[2]};
+	const float moved[3] = {now[0] - s.lastAt[0], now[1] - s.lastAt[1], now[2] - s.lastAt[2]};
+	const bool spread = !spreadOld && dtFrames > 0 && !(t.trail && t.attachToBone) &&
+	                    moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] < 300.0f * 300.0f;
+	const float before = s.age - dtFrames;
 	if (!s.stopped && !s.paused && t.drawn)
 	{
 		while (s.nextBurst <= s.age && !(t.oneShot && s.bursts > 0) &&
@@ -1045,6 +1056,12 @@ bool update(System &s, float dtFrames, float clockFrame)
 		{
 			const int count = (int)floorf(s.sample(t.burstCount) + 0.5f);
 			const float created = clockFrame - (s.age - s.nextBurst);
+			if (spread)
+			{
+				const float f = std::max(0.0f, std::min(1.0f, (s.nextBurst - before) / dtFrames));
+				for (int k = 0; k < 3; ++k)
+					s.where.t[k] = s.lastAt[k] + moved[k] * f;
+			}
 			// (V4, step 3) IsEmitAboveGroundOnly (41 systems: bullet casings, ground glows, the construction's flashes
 			// Con_Flash): not over water (test3: no flashes while the power plant goes up on the bay, ours had two)
 			static const bool aboveGround = !getenv("GGC_RA3_ABOVE_GROUND_ONLY") || getenv("GGC_RA3_ABOVE_GROUND_ONLY")[0] != '0';
@@ -1055,6 +1072,8 @@ bool update(System &s, float dtFrames, float clockFrame)
 			s.nextBurst += std::max(1.0f, s.sample(t.burstDelay));
 		}
 	}
+	for (int k = 0; k < 3; ++k)
+		s.where.t[k] = s.lastAt[k] = now[k];
 	// (IDA round 7, 7.8: SwarmPhysicsParticleModule) a Swarm system's particles go a step a frame: velocity += AttractStrength x
 	// (the system's place - position), then position += velocity (in the world; no damping, no gravity)
 	if (t.swarm)
@@ -1911,6 +1930,8 @@ SystemId create(const Template *t, const RA3Render::Xform &where, float delayFra
 		g.nextId = 1;
 	s->t = t;
 	s->where = where;
+	for (int k = 0; k < 3; ++k)
+		s->lastAt[k] = where.t[k];
 	s->random = 2654435761u * s->id + 977u;
 	s->start = s->nextBurst = std::max(0.0f, s->sample(t->initialDelay)) + std::max(0.0f, delayFrames);
 	s->lifeLimit = lifeFrames;

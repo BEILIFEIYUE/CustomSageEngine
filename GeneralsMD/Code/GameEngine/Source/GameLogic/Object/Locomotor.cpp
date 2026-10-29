@@ -374,6 +374,8 @@ LocomotorTemplate::LocomotorTemplate()
 	m_canMoveBackward = false;
 	m_ra3CanReverseMove = false;
 	m_ra3ReverseMoveSpeed = 0.75f;
+	m_ra3TurnSlowdown = false;
+	m_ra3ClampToPathTangent = false;
 	m_hasSuspension = false;
 	m_wheelTurnAngle = 0;
 	m_maximumWheelExtension = 0;
@@ -579,6 +581,8 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "CanMoveBackwards",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_canMoveBackward) },
 		{ "RA3CanReverseMove",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3CanReverseMove) },
 		{ "RA3ReverseMoveSpeed",		INI::parsePercentToReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3ReverseMoveSpeed) },
+		{ "RA3TurnSlowdown",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3TurnSlowdown) },
+		{ "RA3ClampToPathTangent",	INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ClampToPathTangent) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
 		{ "MaximumWheelExtension", INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_maximumWheelExtension) },
@@ -2703,6 +2707,32 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-10-29; IDA round 6: 0x79CFA0, 0x79C930, their speed 0x6FAD50): how fast it goes while it
+	turns (relAngle: how far it still has to). Slower the more it has to turn: nothing left at 45 degrees, at 15 with
+	ClampOrientationToPathTangent (then still 1 a Red Alert 3 frame). The angle counts twice once it goes at its
+	MinTurnSpeed or faster (always, with none); below it, once if that is at most a quarter of its speed, else not at all.
+	(The test4 Dreadnought turned round from the naval yard almost on the spot; ours went round a circle 130 across,
+	full speed.) Near its goal (nearGoal: within 2 cells) it may stop to turn, not crawl on: crawling it went round and
+	round the place it was sent to (the test2 Aircraft Carrier at its rally point, 30 frames). */
+Real Locomotor::ra3TurnSpeed(Object* obj, PhysicsBehavior *physics, Real relAngle, Real desiredSpeed, Bool nearGoal) const
+{
+	const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
+	const Real maxSpeed = getMaxSpeedForCondition(bdt);
+	const Real minTurnSpeed = getMinTurnSpeed();
+	Real angle = relAngle * 2.0f;
+	if (physics->getForwardSpeed2D() < minTurnSpeed)
+		angle = minTurnSpeed <= maxSpeed * 0.25f ? relAngle : 0.0f;
+	const Bool clamp = m_template->m_ra3ClampToPathTangent;
+	const Real limit = clamp ? PI / 12.0f : PI / 4.0f;
+	const Real part = fabs(angle) < limit ? (Real)fabs(angle) / limit : 1.0f;
+	Real speed = (1.0f - part) * desiredSpeed;
+	const Real least = 15.0f / (Real)LOGICFRAMES_PER_SECOND;	// (1 a Red Alert 3 frame)
+	if (clamp && speed < least && !nearGoal)
+		speed = desiredSpeed < least ? desiredSpeed : least;
+	return speed;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Locomotor::moveTowardsPositionOther(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed)
 {
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
@@ -2741,8 +2771,16 @@ void Locomotor::moveTowardsPositionOther(Object* obj, PhysicsBehavior *physics, 
 	}
 	else
 	{
-		PhysicsTurningType rotating = rotateTowardsPosition(obj, goalPos);
+		Real relAngle = 0.0f;
+		PhysicsTurningType rotating = rotateTowardsPosition(obj, goalPos, &relAngle);
 		physics->setTurning(rotating);
+		// OpenCNC (Red Alert 3, 2026-10-29): a ship slows down to turn
+		if (m_template->m_ra3TurnSlowdown)
+		{
+			// (near the end of its path, not of a leg of it)
+			const Bool nearGoal = onPathDistToGoal < 2 * PATHFIND_CELL_SIZE_F;
+			goalSpeed = ra3TurnSpeed(obj, physics, relAngle, goalSpeed, nearGoal);
+		}
 	}
 
 	if (!getFlag(NO_SLOW_DOWN_AS_APPROACHING_DEST))

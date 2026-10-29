@@ -38,6 +38,8 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Weapon.h"
 
 #include <algorithm>
 #include <cctype>
@@ -97,6 +99,8 @@ struct State
 	Coord3D pivotOffset = {0, 0, 0};           // our view's pivot from the middle of the screen on the ground
 	Coord3D lookedAtStore = {0, 0, 0};
 	const Coord3D *lookedAt = nullptr;         // where the pivot was put last frame
+	std::vector<UnsignedInt> watch;            // (2026-10-29) GGC_RA3_ORIG_WATCH=<id>,<id>...[:<n>]: where these are
+	UnsignedInt watchEvery = 15;               //   every n logic frames (the original's ids)
 };
 State s;
 
@@ -627,6 +631,20 @@ Bool load(const char *path, void (*log)(const char *text))
 	if (const char *e = getenv("GGC_RA3_ORIG_CAMERA"))
 		s.followCamera = e[0] != '0';
 	s.camLog = getenv("GGC_RA3_ORIG_CAMLOG") != nullptr;
+	if (const char *e = getenv("GGC_RA3_ORIG_WATCH"))
+	{
+		for (const char *c = e; *c && *c != ':';)
+		{
+			char *end = nullptr;
+			const unsigned long id = strtoul(c, &end, 10);
+			if (end == c)
+				break;
+			s.watch.push_back((UnsignedInt)id);
+			c = *end == ',' ? end + 1 : end;
+		}
+		if (const char *colon = strchr(e, ':'))
+			s.watchEvery = std::max(1u, (UnsignedInt)atoi(colon + 1));
+	}
 	s.loaded = TRUE;
 	say("%s: %u ids, %u orders (to frame %u), %u camera places%s", path, (unsigned)s.ids.size(), (unsigned)s.orders.size(),
 	    s.orders.empty() ? 0u : s.orders.back().frame, (unsigned)s.cameras.size(), s.shotsEvery ? ", pictures" : "");
@@ -665,6 +683,24 @@ void step(UnsignedInt t)
 		say("frame %u (%u): %s: %s%s%s", o.frame, t, text.c_str(), ok ? "done" : "left out", note.empty() ? "" : ", ",
 		    note.c_str());
 	}
+	// (the watched objects: where they are, which way they face, what their AI does)
+	if (!s.watch.empty() && t % s.watchEvery == 0)
+		for (UnsignedInt id : s.watch)
+		{
+			if (s.bound.find(id) == s.bound.end() && s.ids.find(id) == s.ids.end())
+				continue;
+			const Object *o = resolve(id);
+			if (!o)
+				continue;
+			const Coord3D *p = o->getPosition();
+			const AIUpdateInterface *ai = o->getAI();
+			const Coord3D *goal = ai ? ai->getGoalPosition() : nullptr;
+			const Weapon *weapon = o->getCurrentWeapon();
+			say("watch %u (%u) %s: at %.1f %.1f %.1f facing %.1f, AI state %d%s, goal %.1f %.1f, weapon status %d ammo %u", id,
+			    t, o->getTemplate()->getName().str(), p->x, p->y, p->z, o->getOrientation() * 180.0f / PI,
+			    ai ? (Int)ai->getAIStateType() : -1, ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f,
+			    goal ? goal->y : 0.0f, weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u);
+		}
 }
 
 void report()

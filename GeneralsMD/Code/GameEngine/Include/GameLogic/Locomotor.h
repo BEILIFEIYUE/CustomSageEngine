@@ -237,6 +237,8 @@ private:
 	Bool											m_canMoveBackward;				// if true, can move backwards.
 	Bool											m_ra3CanReverseMove;			///< OpenCNC (Red Alert 3's CanReverseMove, R11.3): drives backwards all the way to where it is sent by the reverse move order
 	Real											m_ra3ReverseMoveSpeed;		///< OpenCNC (Red Alert 3's ReverseMoveSpeed): its speed then, a part of its own (75%)
+	Bool											m_ra3TurnSlowdown;				///< OpenCNC (Red Alert 3, 2026-10-29): a ship slows down to turn as Red Alert 3's (Locomotor::ra3TurnSpeed)
+	Bool											m_ra3ClampToPathTangent;	///< OpenCNC (Red Alert 3's ClampOrientationToPathTangent): then at 15 degrees already, at least 1 a Red Alert 3 frame
 	Bool											m_hasSuspension;				///< If true, calculate 4 wheel independent suspension values.
 	Real											m_maximumWheelExtension; ///< Maximum distance wheels can move down.  (negative value)
 	Real											m_maximumWheelCompression; ///< Maximum distance wheels can move up.  (positive value)
@@ -430,6 +432,7 @@ protected:
 	/// OpenCNC (Red Alert 3, R11.3): backwards, its back to the goal (the reverse move order)
 	void moveTowardsPositionReverse(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed);
 	void moveTowardsPositionOther(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed);
+	Real ra3TurnSpeed(Object* obj, PhysicsBehavior *physics, Real relAngle, Real desiredSpeed, Bool nearGoal) const;	///< OpenCNC (Red Alert 3, 2026-10-29)
 	void moveTowardsPositionHover(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed);
 	void moveTowardsPositionThrust(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed);
 	void moveTowardsPositionWings(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos, Real onPathDistToGoal, Real desiredSpeed);

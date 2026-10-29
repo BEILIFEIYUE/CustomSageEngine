@@ -2540,6 +2540,13 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  RA3WaterSurfaceOffset = " + num(f("WaterSurfaceHeightOffset")) + "\n";
 		if (zName && !strcmp(zName, "SEA_LEVEL_SMOOTH_Z"))
 			s += "  RA3SmoothZ = Yes\n";
+		// (2026-10-29, test4) on the sea it has friction as on the ground: high over the sea floor the engine counts it as
+		// in the air, where there is none (no AerodynamicFriction), so whatever pushed it sideways (stopping after a turn,
+		// another ship) went on for ever: the Dreadnought made at f3276 drifted 600 off sideways onto the beach.
+		// GGC_RA3_SEA_FRICTION_OLD=1: as before
+		static const bool seaFrictionOld = getenv("GGC_RA3_SEA_FRICTION_OLD") && getenv("GGC_RA3_SEA_FRICTION_OLD")[0] == '1';
+		if (!air && !seaFrictionOld)
+			s += "  Apply2DFrictionWhenAirborne = Yes\n";
 	}
 	if (air)
 	{
@@ -2580,6 +2587,16 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 			s += "  TakeOffAndLandingEasing = " + num(f("EasingPercentage") * 100) + "%\n";
 	}
 	s += std::string("  Appearance = ") + engineApp + "\n";
+	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
+	// turn as Red Alert 3's (Locomotor::ra3TurnSpeed); ClampOrientationToPathTangent: already at 15 degrees.
+	// GGC_RA3_SHIP_TURN_OLD=1: at full speed, as before
+	static const bool shipTurnOld = getenv("GGC_RA3_SHIP_TURN_OLD") && getenv("GGC_RA3_SHIP_TURN_OLD")[0] == '1';
+	if (!air && !strcmp(engineApp, "HOVER") && !shipTurnOld)
+	{
+		s += "  RA3TurnSlowdown = Yes\n";
+		if (b("ClampOrientationToPathTangent"))
+			s += "  RA3ClampToPathTangent = Yes\n";
+	}
 	s += "  AccelerationPitchLimit = " + num(f("AccelPitchLimit") * 180.0f / kPi) + "\n";
 	s += "  PitchStiffness = " + num(f("PitchStiffness")) + "\n";
 	s += "  RollStiffness = " + num(f("RollStiffness")) + "\n";
