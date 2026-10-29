@@ -69,6 +69,18 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 // ================================================================================================
 
 //-------------------------------------------------------------------------------------------------
+void RA3FlungUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "OrientToFlight", INI::parseBool, nullptr, offsetof(RA3FlungUpdateModuleData, m_orientToFlight) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3FlungUpdate::RA3FlungUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_speed(0), m_flying(FALSE)
 {
@@ -138,7 +150,15 @@ UpdateSleepTime RA3FlungUpdate::update()
 	next.y = at.y + dy / dist * m_speed;
 	next.z = at.z + dz / dist * m_speed;
 	obj->setPosition(&next);
-	obj->setOrientation(atan2f(dy, dx));
+	if (getRA3FlungUpdateModuleData()->m_orientToFlight)
+	{
+		// (2026-10-29) along its way: its x on the direction (the Proton Collider's beams come down upright)
+		Matrix3D m;
+		m.buildTransformMatrix(Vector3(next.x, next.y, next.z), Vector3(dx / dist, dy / dist, dz / dist));
+		obj->setTransformMatrix(&m);
+	}
+	else if (dx * dx + dy * dy > 1e-6f)
+		obj->setOrientation(atan2f(dy, dx));
 	return UPDATE_SLEEP_NONE;
 }
 

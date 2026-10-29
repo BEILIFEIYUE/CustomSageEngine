@@ -2086,6 +2086,11 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 			if (disp(e))
 				d += std::string(d.empty() ? "" : " ") + e;
 		c += "    Disposition = " + (d.empty() ? std::string("LIKE_EXISTING") : d) + "\n";
+		// (2026-10-29) USE_WATER_SURFACE: over the sea on its surface (the Chronosphere's sphere was under the water).
+		// GGC_RA3_OCL_WATER_OLD=1: on the sea floor, as before
+		static const bool oclWaterOld = getenv("GGC_RA3_OCL_WATER_OLD") && getenv("GGC_RA3_OCL_WATER_OLD")[0] == '1';
+		if (disp("USE_WATER_SURFACE") && !oclWaterOld)
+			c += "    RA3UseWaterSurface = Yes\n";
 		if (n.getFloat("MaxLifetime") > 0)
 		{
 			c += "    MinLifetime = " + num(roundf(n.getFloat("MinLifetime") * 1000)) + "\n";
@@ -6611,7 +6616,18 @@ std::string Importer::object(const Asset &go)
 	}
 	// (R6.7 (3)) thrown by a FlingObject nugget: it flies there by itself
 	if (flung.count(go.instanceId))
-		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n  End\n";
+	{
+		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n";
+		// (2026-10-29) a projectile (ProjectileUpdate: the Proton Collider's five beams) points along its way (down:
+		// before, only turned to it about z, it lay on its side). GGC_RA3_FLUNG_TURN_OLD=1: as before
+		static const bool flungTurnOld = getenv("GGC_RA3_FLUNG_TURN_OLD") && getenv("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
+		bool projectileFlight = false;
+		for (const TokenObject &m : t.list("Behaviors"))
+			projectileFlight |= m.isType("ProjectileUpdate");
+		if (projectileFlight && !flungTurnOld)
+			behaviors += "    OrientToFlight = Yes\n";
+		behaviors += "  End\n";
+	}
 	// (R5.8) weapons that need an upgrade (Weapon Upgrade=...): one weapon set more for each, with the flags
 	// RA3_UPGRADE_BIT0..4 of its index (1..31) that RA3WeaponSetUpgrade sets while the object has it (the IFV's
 	// weapon by who is inside; one at a time)

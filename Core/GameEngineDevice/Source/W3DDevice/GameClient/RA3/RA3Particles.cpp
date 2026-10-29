@@ -1275,12 +1275,63 @@ unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View 
 		for (int k = 0; k < 3; ++k)
 			w.t[k] = p.position[k] + p.velocity[k] * moved;
 		w.t[2] += 0.5f * t.gravity * age * age;
-		float qx[4], qy[4], qz[4], qyx[4];
+		float qx[4], qy[4], qz[4], qyx[4], turn[4];
 		RA3Render::qaxis(1, 0, 0, angle[0], qx);
 		RA3Render::qaxis(0, 1, 0, angle[1], qy);
 		RA3Render::qaxis(0, 0, 1, angle[2], qz);
 		RA3Render::qmul(qy, qx, qyx);
-		RA3Render::qmul(qz, qyx, w.q);
+		RA3Render::qmul(qz, qyx, turn);
+		// (2026-10-29) its Rotation: ROTATE_IN_WORLD_SPACE (3): its angles in the world (as before for all of them, so
+		// the muzzle flashes and shots all pointed along the world's x: to the right on the screen); ROTATE_AROUND_VELOCITY
+		// (2): its x along its velocity (the IFV's and the anti-air guns' shots: along the barrel; the Proton Collider's
+		// shock ring: flat on the ground), turned by its angles about its own axes; ROTATION_OFF (1, the default: the
+		// tanks' and the Peacekeeper's muzzle flashes): the emitter's orientation (the weapon's fire bone, OrientToObject),
+		// its angles not used. GGC_RA3_DRAWABLE_TURN_OLD=1: as before
+		static const bool turnOld = getenv("GGC_RA3_DRAWABLE_TURN_OLD") && getenv("GGC_RA3_DRAWABLE_TURN_OLD")[0] == '1';
+		const int ROTATE_AROUND_VELOCITY = 2, ROTATE_IN_WORLD_SPACE = 3;
+		if (turnOld || t.rotationType == ROTATE_IN_WORLD_SPACE)
+			memcpy(w.q, turn, sizeof(w.q));
+		else if (t.rotationType == ROTATE_AROUND_VELOCITY)
+		{
+			float base[4];
+			memcpy(base, s.where.q, sizeof(base));
+			const float v[3] = {p.velocity[0], p.velocity[1], p.velocity[2] + t.gravity * age};
+			const float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+			if (len > 1e-5f)
+			{
+				// the shortest turn of the emitter's x onto the velocity (its roll kept)
+				const float one[3] = {1, 0, 0};
+				float ex[3];
+				RA3Render::qrot(base, one, ex);
+				const float d[3] = {v[0] / len, v[1] / len, v[2] / len};
+				const float dot = ex[0] * d[0] + ex[1] * d[1] + ex[2] * d[2];
+				float arc[4];
+				if (dot < -0.9999f)
+				{
+					// half a turn: about the emitter's z
+					const float upAxis[3] = {0, 0, 1};
+					float ez[3];
+					RA3Render::qrot(base, upAxis, ez);
+					arc[0] = ez[0], arc[1] = ez[1], arc[2] = ez[2], arc[3] = 0;
+				}
+				else
+				{
+					arc[0] = ex[1] * d[2] - ex[2] * d[1];
+					arc[1] = ex[2] * d[0] - ex[0] * d[2];
+					arc[2] = ex[0] * d[1] - ex[1] * d[0];
+					arc[3] = 1 + dot;
+					const float n = 1.0f / sqrtf(arc[0] * arc[0] + arc[1] * arc[1] + arc[2] * arc[2] + arc[3] * arc[3]);
+					for (int k = 0; k < 4; ++k)
+						arc[k] *= n;
+				}
+				float turned[4];
+				RA3Render::qmul(arc, base, turned);
+				memcpy(base, turned, sizeof(base));
+			}
+			RA3Render::qmul(base, turn, w.q);
+		}
+		else
+			memcpy(w.q, s.where.q, sizeof(w.q));
 		o.opacity = alpha;
 		RA3Render::pose(*m, w, nullptr, 0.0f, nullptr, 0, pivots);
 		RA3Render::draw(*m, pivots, view, 0u, false, RA3Render::ALL_PARTS, &o);

@@ -140,7 +140,9 @@ class WeaponTemplate;
 class RA3FlungUpdateModuleData : public UpdateModuleData
 {
 public:
-	static void buildFieldParse(MultiIniFieldParse &p) { UpdateModuleData::buildFieldParse(p); }
+	Bool m_orientToFlight = FALSE;   ///< (2026-10-29) pointed along its way (pitched too), not only turned to it about z
+
+	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------

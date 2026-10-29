@@ -1066,6 +1066,7 @@ public:
 		m_objectCount(0),
 		m_ra3StrafeMove(FALSE),
 		m_ra3FallSpeed(0.0f),
+		m_ra3UseWaterSurface(FALSE),
 		m_cc3ScaleTiberiumField(FALSE)
 	{
 		m_offset.zero();
@@ -1189,6 +1190,7 @@ public:
 			{ "RequiresLivePlayer",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_requiresLivePlayer) },
 			{ "RA3StrafeMove",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3StrafeMove) },
 			{ "RA3FallSpeed",	INI::parseVelocityReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3FallSpeed) },
+			{ "RA3UseWaterSurface",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3UseWaterSurface) },
 			{ "CC3ScaleTiberiumField",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_cc3ScaleTiberiumField) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
@@ -1410,6 +1412,13 @@ protected:
 			// ensure we are slightly above the bridge, to account for fudge & sloppy art
 			if (layer != LAYER_GROUND)
 				chunkPos.z += 1.0f;
+			// OpenCNC (Red Alert 3, 2026-10-29): USE_WATER_SURFACE: over the sea it is on the surface, not on the sea floor
+			// (the Chronosphere's sphere, the Iron Curtain's, the vacuum bomb's: before, under the water, dark blue and
+			// striped by the sea's look)
+			Real seaZ;
+			if (m_ra3UseWaterSurface && layer == LAYER_GROUND &&
+			    TheTerrainLogic->isUnderwater(chunkPos.x, chunkPos.y, &seaZ) && seaZ > chunkPos.z)
+				chunkPos.z = seaZ;
 			obj->setLayer(layer);
 			obj->setPosition(&chunkPos);
 		}
@@ -1827,6 +1836,7 @@ private:
 	Int												m_objectCount; // how many objects will there be?
 	Bool											m_ra3StrafeMove;   ///< OpenCNC (Red Alert 3, R6.7 (5)): ra3Send
 	Real											m_ra3FallSpeed;    ///< (a frame)
+	Bool											m_ra3UseWaterSurface; ///< OpenCNC (Red Alert 3): on the sea's surface where the ground is under it
 	Bool											m_cc3ScaleTiberiumField;	///< OpenCNC (multi-game 1.4.1): a Tiberium field with what the source had (SCALE_TIBERIUM_FIELD)
 	AudioEventRTS							m_bounceSound;
 	Bool											m_requiresLivePlayer;

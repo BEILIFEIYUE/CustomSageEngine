@@ -128,6 +128,29 @@
 
 ## 2026-10-29
 
+### 模型粒子按自己的 `Rotation` 摆朝向；质子对撞机的光束沿飞行方向；OCL 的 `USE_WATER_SURFACE`（用户报的三处）
+- 现象（用户指出）：
+  - 维和步兵开火、多功能步兵车里的维和步兵开火时，枪口的粒子一律朝屏幕右边散开，不管朝哪边打；
+  - 质子对撞机落下的光束和命中的火焰柱是横着的、朝右，原版是竖直往下落、火焰柱竖直；
+  - 超时空传送球在水上时是深蓝带条纹的样子，像在水下。
+- 原因：
+  - 模型粒子（`DRAWABLE`）画的时候只按 `AngleX/Y/Z` 在世界坐标里转，没管 `FXParticleUpdateRenderObject` 的 `Rotation`，也没管发射器（开火骨骼）的朝向。模型的 x 轴总是世界的 x 轴，也就是屏幕右边。数据里 164 个模型粒子：62 个 `ROTATE_IN_WORLD_SPACE`（只有它们是对的），93 个 `ROTATE_AROUND_VELOCITY`（步兵车和防空炮的射击 `Allied_IFV_Shot`、`AlliedAAGun01`，速度沿局部 x，即沿炮管；质子对撞机的冲击环，速度向上），9 个默认的 `ROTATION_OFF`（坦克、天启、维和步兵的枪口火焰）。
+  - 质子对撞机的五道光束是 `FlingObject` 抛出的 `ParticleCannonProjectile`（`ProjectileUpdate` 直线弹体），我们的 `RA3FlungUpdate` 每帧只按水平方向设朝向，模型躺着。
+  - 导入器没读 OCL `Disposition` 的 `USE_WATER_SURFACE`，`ON_GROUND_ALIGNED` 把超时空传送球、铁幕、真空内爆弹、磁力奇点等放在海底。
+- 修改：
+  - `RA3Particles` 的 `drawDrawables`：`ROTATE_IN_WORLD_SPACE` 照旧；`ROTATE_AROUND_VELOCITY`：把发射器的 x 轴转到粒子的速度方向（带重力），再按它的角度在自身轴上转；`ROTATION_OFF`：用发射器的朝向（`OrientToObject` 时是开火骨骼的），不用角度。`GGC_RA3_DRAWABLE_TURN_OLD=1`：恢复原来的做法。
+  - 导入器：抛出的物体带 `ProjectileUpdate` 时，`RA3FlungUpdate` 写 `OrientToFlight = Yes`，按三维方向摆（x 轴沿飞行方向）；水平方向为 0 时不再把朝向设成 0。`GGC_RA3_FLUNG_TURN_OLD=1`：恢复原来的做法。
+  - 导入器：OCL 有 `USE_WATER_SURFACE` 时写 `RA3UseWaterSurface = Yes`；引擎的 `ON_GROUND_ALIGNED` 遇到海面高于地面时放在海面上。`GGC_RA3_OCL_WATER_OLD=1`：恢复原来的做法。
+- 结果：
+  - 场景 `build/v4/orientpk`（粒子寿命 ×6，看得清方向）：维和步兵、步兵车的射击都沿着枪管朝目标，旧的做法全部水平朝右（`build/v5/view/or_pk_new.jpg`、`or_pk_old.jpg`）。
+  - 场景 `build/v4/orientpr`：光束竖直落下，命中的火焰柱竖直向上，冲击环平铺在地上；旧的做法光束和火焰柱横着朝右（`or_pr2.jpg`、`or_pr_old.jpg`）。
+  - 场景 `build/v4/orient`：超时空传送球在海面上，亮蓝色（`or_ch.jpg`）。
+  - test2 重放（`build/ra3orig/v2full11`）：
+    - 步兵车里的维和步兵向镜头方向对地开火（f7905 的命令）：射击沿炮管朝下散开，和原版 f7911 一样（`ifvpk3.jpg`，旧的朝右）；我们早 2 帧，因为步兵车已经朝着目标，原版还要转。
+    - 质子对撞机：光束 f9780–9782 竖直落下，f9787 火球上的火焰柱竖直，和原版 f9787 一样（`protonfall2.jpg`）。剩下：原版 f9782 的全屏白光（泛光，总清单 2.10），我们的命中晚约 3 帧，火球小一些。
+    - 超时空传送球（f9384–9452）：在海面上，大小和原版一样（以前在水下，小一圈、发暗）；原版前段的白热和大片蓝光还没有（泛光）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 新建的粒子系统第一次画时年龄为 0（爆炸的白光）
 - 现象：无畏舰导弹命中时原版有一下盖住小半个屏幕的白光（test4 f8468），我们只有一团橙色的小火光。V4、真空内爆弹、炸弹命中也是同样的差别。
 - 原因：命中的白光是 `SovietV4RocketExplosionFlash`（HDR 贴图 `FXLenzflareHDR01`，最亮 2.7，`ColorScale` 3，寿命 50 帧），只在头 5 % 的寿命里是白的，之后变成橙色。逻辑在两帧画面之间建立系统，我们第一次更新时却把这一整帧的时间都算进它的年龄，第一次画出来时已经是 2 个粒子帧（截图每秒 15 帧时）：颜色已经褪成橙色，最亮处也低了一半以上，泛光的平方曲线又放大了这个差别。
