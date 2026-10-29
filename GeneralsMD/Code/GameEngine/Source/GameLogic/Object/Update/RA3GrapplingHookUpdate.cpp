@@ -22,6 +22,8 @@
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
+#include "Common/DrawModule.h"
+#include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
@@ -82,6 +84,24 @@ Bool RA3GrapplingHookUpdate::allowed() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (test4) the harpoon's line (the Apocalypse tank's LaserDraw of LaserStateID 1: the original's red line and green
+	* magnetic beam f5608-5740): lit from the hook to the victim while it holds it (its weapon has no ActivateLaserNugget:
+	* GrapplingHookUpdate keeps it), out when it lets go. Draw only. GGC_RA3_HARPOON_BEAM=0: none */
+static void harpoonBeam( Object *obj, Object *victim, Bool on )
+{
+	static const Bool beam = !getenv("GGC_RA3_HARPOON_BEAM") || getenv("GGC_RA3_HARPOON_BEAM")[0] != '0';
+	Drawable *draw = obj ? obj->getDrawable() : nullptr;
+	if (!beam || !draw)
+		return;
+	WeaponSlotType slot = PRIMARY_WEAPON;
+	obj->getCurrentWeapon(&slot);
+	const Coord3D at = victim ? *victim->getPosition() : *obj->getPosition();
+	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
+			li->activateLaser(1, slot, on && victim ? victim->getID() : INVALID_ID, at, on ? 0x7FFFFFFFu : 1u, 0);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3GrapplingHookUpdate::hook( Object *victim )
 {
 	if (!victim || victim == getObject() || victim->isEffectivelyDead() || !allowed() || m_victim != INVALID_ID)
@@ -97,6 +117,7 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", TRUE);
 	if (AIUpdateInterface *ai = victim->getAI())
 		ai->aiIdle(CMD_FROM_AI);
+	harpoonBeam(getObject(), victim, TRUE);
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
@@ -109,7 +130,10 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 		RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", FALSE);
 	}
 	if (m_victim != INVALID_ID)
+	{
 		RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", FALSE);
+		harpoonBeam(getObject(), victim, FALSE);
+	}
 	m_victim = INVALID_ID;
 	m_arrived = FALSE;
 }

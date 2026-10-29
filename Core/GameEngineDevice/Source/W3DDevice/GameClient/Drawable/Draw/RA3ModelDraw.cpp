@@ -965,6 +965,15 @@ struct Runtime
 	RA3Render::Xform poseWorld;
 	std::vector<RA3Render::Xform> blendFrom;
 	float blendLeft = 0, blendTotal = 0;     // frames
+	// (IDA round 8, 8.9.2) the animation before goes on while the new one blends in: the last pose's animation, frame and
+	// pace (frames a second, backwards negative; looping), and while blending, the one before's
+	const Sage::W3DAnimationData *lastPoseAnim = nullptr;
+	float lastPoseFrame = 0, lastPoseStep = 0;
+	bool lastPoseLoop = false;
+	const Sage::W3DAnimationData *blendAnim = nullptr;
+	float blendAnimFrame = 0, blendAnimStep = 0;
+	bool blendAnimLoop = false;
+	std::vector<RA3Render::Xform> blendPose;
 	unsigned rgb = 0;
 	bool flashes = false;
 	// (R10.18, the user's issue 22) the size it is drawn at (shrunk: its COLLISION_GEOMETRY_SIZE_MULT), going there
@@ -1152,6 +1161,10 @@ void startAnimation(Runtime &r, bool keepTime)
 		for (size_t i = 0; i < r.pivots.size(); ++i)
 			r.blendFrom[i] = RA3Render::compose(toObject, r.pivots[i]);
 		r.blendLeft = r.blendTotal = blendTime;
+		r.blendAnim = r.lastPoseAnim;
+		r.blendAnimFrame = r.lastPoseFrame;
+		r.blendAnimStep = r.lastPoseStep;
+		r.blendAnimLoop = r.lastPoseLoop;
 	}
 	const Sage::W3DAnimationData *an = e.anim;
 	const float frames = an && an->frameCount ? (float)an->frameCount : 1.0f;
@@ -2257,10 +2270,24 @@ void RA3ModelDraw::poseNow()
 		const float blendRate = anim && anim->frameRate ? (float)anim->frameRate : 30.0f;
 		r.blendLeft -= dt * blendRate * (r.speed > 0 ? r.speed : 1.0f);
 		const float w = r.blendLeft > 0 ? 1.0f - r.blendLeft / r.blendTotal : 1.0f;
+		// (IDA round 8, 8.9.2) from the animation before, going on (GGC_RA3_BLEND_FROZEN=1: from its pose when it changed)
+		static const bool frozen = getenv("GGC_RA3_BLEND_FROZEN") && getenv("GGC_RA3_BLEND_FROZEN")[0] == '1';
+		bool goingOn = false;
+		if (!frozen && w < 1.0f && r.blendAnim && r.blendAnim->frameCount && RA3Render::canPlay(*r.model, r.blendAnim))
+		{
+			const float n = (float)r.blendAnim->frameCount;
+			r.blendAnimFrame += dt * r.blendAnimStep;
+			if (r.blendAnimLoop)
+				r.blendAnimFrame -= floorf(r.blendAnimFrame / n) * n;
+			else
+				r.blendAnimFrame = std::min(std::max(r.blendAnimFrame, 0.0f), n - 1.0f);
+			pose(*r.model, world, r.blendAnim, r.blendAnimFrame, controls, controlCount, r.blendPose);
+			goingOn = r.blendPose.size() == r.pivots.size();
+		}
 		if (w < 1.0f)
 			for (size_t i = 0; i < r.pivots.size(); ++i)
 			{
-				const RA3Render::Xform from = RA3Render::compose(world, r.blendFrom[i]);
+				const RA3Render::Xform from = goingOn ? r.blendPose[i] : RA3Render::compose(world, r.blendFrom[i]);
 				RA3Render::Xform &to = r.pivots[i];
 				float dot = 0;
 				for (int k = 0; k < 4; ++k)
@@ -2281,6 +2308,16 @@ void RA3ModelDraw::poseNow()
 	}
 	r.poseModel = r.model;
 	r.poseWorld = world;
+	// (8.9.2) what was posed, for a blend from it
+	{
+		const AnimEntry *pe = as && r.anim >= 0 ? &as->anims[r.anim] : nullptr;
+		r.lastPoseAnim = anim;
+		r.lastPoseFrame = frame;
+		const float rate = anim && anim->frameRate ? (float)anim->frameRate : 30.0f;
+		const bool back = pe && (pe->mode == MODE_LOOP_BACKWARDS || pe->mode == MODE_ONCE_BACKWARDS);
+		r.lastPoseStep = !pe || pe->mode == MODE_MANUAL ? 0.0f : rate * (r.speed > 0 ? r.speed : 1.0f) * (back ? -1.0f : 1.0f);
+		r.lastPoseLoop = pe && (pe->mode == MODE_LOOP || pe->mode == MODE_LOOP_BACKWARDS || pe->mode == MODE_LOOP_PINGPONG);
+	}
 	// (R10.18) a wreck's pieces flying apart
 	if (r.states && r.states->dynamics)
 	{

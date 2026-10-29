@@ -128,6 +128,17 @@
 
 ## 2026-10-29
 
+### 苏联光束：按当前状态决定画不画；天启的鱼叉线；动画混合时旧动画继续播（test4、IDA 8.9.2）
+- **光束的状态条件**：
+  - 现象（test4）：锤式坦克的吸取光束不画，目标上也没有绿圈；恐怖机器人用错了光束。
+  - 原因：光束（`LaserDraw`）和曳光（`TracerModelDraw`）的 `ObjectStatusValidation` 以前只按物体出生时的状态判一次，结果就固定了。锤式的吸取光束要求 `SWITCHED_WEAPONS`（切换技能的第二个状态），所以永远不亮。恐怖机器人则被当成一直有 `WEAPON_UPGRADED_01`。
+  - 修改：读出要求和禁止的状态编号，点亮光束时和每帧都按物体当前的红警 3 状态判断（`RA3WeaponStatuses::isOn`）。没有物体时仍按出生状态。`GGC_RA3_BEAM_STATUS_ONCE=1` 照旧。
+  - 场景 `build/v4/beams.txt`（`GGC_RA3_BEAMS=1`）：锤式切换后攻击守护者坦克，绿色吸取光束和目标上的绿圈都有了。
+- **天启的鱼叉**：原版钩住目标往回拉时有红色钩线和黄绿光束（`LaserDraw` 的 `LaserStateID` 1）。鱼叉武器只有 `GrapplingHookNugget`，没有 `ActivateLaserNugget`，光束要由钩索模块自己维持，我们以前没做。现在 `RA3GrapplingHookUpdate` 钩住时点亮光束，一直连到目标，放开时熄灭。只影响画面。`GGC_RA3_HARPOON_BEAM=0` 不画。
+- **动画混合**（8.9.2）：混合期间旧动画继续往下播（按它的帧率、速度、方向，循环的绕回），新姿势从旧动画的当前姿势混过去。以前旧姿势冻在切换那一刻。`GGC_RA3_BLEND_FROZEN=1` 照旧。
+- 还没做：恐怖机器人、娜塔莎在小场景里都没有开火（先查命令和武器选择）；恐怖机器人目标处的蓝火花（`SweepingLaserState` 没导入）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 建筑的地基可以重叠；精炼厂不飘"+250"（test4）
 - **地基**：
   - 现象：test4 f1935 原版把苏联空军基地放在精炼厂旁边，我们拒绝（"something is in the way"）。空军基地没建出来，双刃、米格、基洛夫三段测试全空了。

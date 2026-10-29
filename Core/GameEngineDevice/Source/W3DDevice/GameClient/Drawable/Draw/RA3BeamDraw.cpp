@@ -37,6 +37,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "W3DDevice/GameClient/Module/RA3BeamDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -152,6 +153,51 @@ bool statusAllows(const Sage::TokenObject &root, const Sage::TokenObject &module
 	return true;
 }
 
+/// (test4) a draw module's ObjectStatusValidation as Red Alert 3's status indices, to look at the object's statuses as
+/// they are each time (RA3WeaponStatuses): the Hammer tank's leech beam needs SWITCHED_WEAPONS, its toggle's second
+/// state; the Terror Drone's normal beam is forbidden WEAPON_UPGRADED_01
+struct StatusRule
+{
+	std::vector<Int> need, forbid;
+	bool any = false;
+};
+
+void readRule(const Sage::TokenObject &module, StatusRule &rule)
+{
+	const Sage::TokenObject v = module.object("ObjectStatusValidation");
+	if (!v.valid())
+		return;
+	const std::vector<uint32_t> need = v.getFlags("RequiredStatus", Sage::ObjectStatusWords);
+	const std::vector<uint32_t> forbid = v.getFlags("ForbiddenStatus", Sage::ObjectStatusWords);
+	for (size_t w = 0; w < need.size(); ++w)
+		for (int b = 0; b < 32; ++b)
+			if (need[w] >> b & 1)
+				rule.need.push_back((Int)(w * 32 + b));
+	for (size_t w = 0; w < forbid.size(); ++w)
+		for (int b = 0; b < 32; ++b)
+			if (forbid[w] >> b & 1)
+				rule.forbid.push_back((Int)(w * 32 + b));
+	rule.any = !rule.need.empty() || !rule.forbid.empty();
+}
+
+/// whether the module may draw now: the object's statuses now; without an object (or GGC_RA3_BEAM_STATUS_ONCE=1) the
+/// statuses it starts with (statusAllows)
+bool statusNow(const StatusRule &rule, bool atStart, const Object *obj)
+{
+	static const bool once = getenv("GGC_RA3_BEAM_STATUS_ONCE") && getenv("GGC_RA3_BEAM_STATUS_ONCE")[0] == '1';
+	if (!rule.any)
+		return true;
+	if (once || !obj || !TheGlobalData->m_ra3Only)
+		return atStart;
+	for (Int i : rule.need)
+		if (!RA3WeaponStatuses::isOn(obj, i))
+			return false;
+	for (Int i : rule.forbid)
+		if (RA3WeaponStatuses::isOn(obj, i))
+			return false;
+	return true;
+}
+
 RA3Render::Xform xformOf(const Matrix3D &m)
 {
 	RA3Render::Xform x;
@@ -246,7 +292,8 @@ struct ShaderFloat
 
 struct LaserLook
 {
-	bool valid = false;
+	bool valid = false;             // with the statuses it starts with
+	StatusRule rule;                // (test4) its ObjectStatusValidation, looked at each time
 	Int laserStateId = 0;
 	std::string effect = "Laser";
 	float width = 5;
@@ -296,6 +343,7 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 	if (!m.valid())
 		return;
 	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
+	readRule(m, look.rule);
 	look.laserStateId = m.getInt("LaserStateID", 0);
 	look.weaponSlotId = m.has("WeaponSlotID") ? m.getInt("WeaponSlotID", -1) : -1;
 	look.width = m.getFloat("LaserWidth", 5);
@@ -502,6 +550,7 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], flo
 struct TracerLook
 {
 	bool valid = false;
+	StatusRule rule;                // (test4) as LaserLook's
 	float minLength = 25, maxLength = 25, width = 8, minSpeed = 25, maxSpeed = 25, spread = 0;
 	float minRate = 0, maxRate = 0, life = 25;
 	Int ordering = 0, slotId = 1, engineSlot = -1;
@@ -558,6 +607,7 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 	if (!m.valid())
 		return;
 	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
+	readRule(m, look.rule);
 	look.minLength = m.getFloat("MinLength", 25);
 	look.maxLength = m.getFloat("MaxLength", look.minLength);
 	look.width = m.getFloat("Width", 8);
@@ -706,7 +756,8 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 		r.resolved = true;
 		readLaser(getRA3ModelDrawModuleData(), r.look);
 	}
-	if (!r.look.valid || (laserId >= 0 && laserId != r.look.laserStateId))
+	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
+	if (!statusNow(r.look.rule, r.look.valid, owner) || (laserId >= 0 && laserId != r.look.laserStateId))
 		return;
 	// a weapon's beam (its LaserId) replaces the one before; a node's (-1: RA3ScatterUpdate, one to each target) is one more
 	if (laserId >= 0)
@@ -753,7 +804,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		LaserRuntime *r = static_cast<LaserRuntime *>(d->m_state);
 		if (!r)
 			continue;
-		if (r->look.valid && r->look.converging)
+		const Object *owner = d->getDrawable() ? d->getDrawable()->getObject() : nullptr;
+		const bool allowed = statusNow(r->look.rule, r->look.valid, owner);
+		if (allowed && r->look.converging)
 		{
 			const Drawable *draw = d->getDrawable();
 			const Object *obj = draw ? draw->getObject() : nullptr;
@@ -791,7 +844,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		}
 		// (2026-10-28) a beam lit while the object attacks with a weapon that lights it (WeaponSlotID: the Javelin's
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
-		if (r->look.valid && !r->look.converging && r->look.weaponSlotId >= 0)
+		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0)
 		{
 			const Drawable *draw = d->getDrawable();
 			const Object *obj = draw ? draw->getObject() : nullptr;
@@ -981,7 +1034,7 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 		// pistol, RA3 slot 4, is in no slot of the default set); else the default set's slot
 		r.slotNow = TheGlobalData->m_ra3Only ? RA3ModelDraw::engineSlotNow(d->getRA3ModelDrawModuleData(), obj, r.look.slotId, r.look.ordering) : -1;
 		const Int slot = r.slotNow >= 0 ? r.slotNow : r.look.engineSlot;
-		if (!r.look.valid || slot < 0)
+		if (!statusNow(r.look.rule, r.look.valid, obj) || slot < 0)
 			continue;
 		const float frames = r.lastTick ? std::min(0.25f, (tick - r.lastTick) / 1000.0f) * CLIENT_FPS : 0.0f;
 		r.lastTick = tick;
