@@ -1322,6 +1322,13 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 				Real vel = fabs(physics->getForwardSpeed2D());
 				if (vel < MIN_VEL)
 					vel = MIN_VEL;
+				// OpenCNC (2026-10-29, test4): a Red Alert 3 unit that can stop at once (its braking a frame at least its
+				// speed: BrakingSeconds 0.01, most of them) goes on at its speed to the very spot and stops there, as the
+				// original's do, instead of crawling the last cell at a third of it (the miner lost some 8 frames at
+				// each of the four stops of each leg). GGC_RA3_BRAKE_CRAWL_OLD=1: as before
+				static const Bool crawlOld = getenv("GGC_RA3_BRAKE_CRAWL_OLD") && getenv("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
+				if (TheGlobalData->m_ra3Only && !crawlOld && getBraking() >= maxSpeed && vel < maxSpeed)
+					vel = maxSpeed;
 				if (vel > dist)
 					vel = dist;	// do not overcompensate!
 				dist = 1.0f / dist;
