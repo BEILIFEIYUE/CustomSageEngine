@@ -34,6 +34,8 @@
 #include "Common/GameMemory.h"
 #include "GameLogic/Module/DockUpdate.h"
 
+enum ModelConditionFlagType CPP_11(: Int);
+
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 class SupplyWarehouseDockUpdateModuleData : public DockUpdateModuleData
@@ -54,6 +56,19 @@ public:
 	Int m_ra3DeliveryAmountWhenEmpty;
 	Real m_ra3CashMultiplier;
 	UnsignedInt m_ra3ActionTime;
+	/// OpenCNC (Red Alert 3, the miner module): the ore mine's crane (OreNodeBehavior). It waits over the turntable with a
+	/// load; a miner on the table gets it in DeliveryTime (the mine shows DeliveryAnimation, the table turns the miner
+	/// about meanwhile), then the crane goes for the next: MoveToExtractTime to the ore (ReturnAnimation), ExtractTime
+	/// (ExtractAnimation), MoveToDeliverTime back (MoveBackAnimation). A miner on the table waits for it. Frames;
+	/// m_ra3DeliveryTime 0: none of this (m_ra3ActionTime)
+	UnsignedInt m_ra3DeliveryTime;
+	UnsignedInt m_ra3MoveToExtractTime;
+	UnsignedInt m_ra3ExtractTime;
+	UnsignedInt m_ra3MoveToDeliverTime;
+	ModelConditionFlagType m_ra3DeliveryCondition;
+	ModelConditionFlagType m_ra3ReturnCondition;
+	ModelConditionFlagType m_ra3ExtractCondition;
+	ModelConditionFlagType m_ra3MoveBackCondition;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -81,6 +96,12 @@ public:
 	Bool hasSupplies() const { return m_boxesStored > 0 || getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryAmountWhenEmpty > 0; }
 	/// (Red Alert 3) how long a miner takes at the dock, 0: its own delay
 	UnsignedInt getRA3ActionTime() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3ActionTime; }
+	/// (Red Alert 3, the miner module) the crane serves the miner (action() is asked each frame till it is done)
+	Bool hasRA3Crane() const { return getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryTime > 0; }
+
+	virtual void onDockReached( Object* docker ) override;
+	virtual void cancelDock( Object* docker ) override;
+	virtual UpdateSleepTime update() override;
 
 	void setCashValue( Int cashValue );
 
@@ -89,5 +110,14 @@ protected:
 
 
 	Int m_boxesStored;
+
+	/// OpenCNC (Red Alert 3, the miner module): the crane (not saved)
+	void ra3CraneDelivered();			///< the load is in (or the miner went): off for the next
+	void ra3SetCraneCondition( Int phase );	///< the mine's crane animation for a phase (0 none, 1 delivery, 2..4 the trip)
+	ObjectID m_ra3DeliveryDocker;		///< the miner the crane is giving its load to
+	UnsignedInt m_ra3DeliveryEnd;		///< when it is in
+	UnsignedInt m_ra3CraneTripStart;	///< when the crane went for the next load
+	UnsignedInt m_ra3CraneReady;		///< when it is back over the table with it
+	Int m_ra3CranePhase;				///< the animation shown
 
 };

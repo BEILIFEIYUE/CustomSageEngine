@@ -330,6 +330,11 @@ public:
 	virtual Bool isAllowPassthroughType() = 0;	///< Not all docks allow you to path through them in your AIDock machine
 
 	virtual Bool isRallyPointAfterDockType() = 0; ///< A minority of docks want to give you a final command to their rally point
+
+	/// OpenCNC (Red Alert 3, the miner module): a dock with a turntable (QueueDockBehavior TurnTableBoneName) gives its bone
+	/// and how far it is turned (radians about the up axis) at a logic frame (fractional: the drawn time, between the last
+	/// two logic frames); FALSE: none
+	virtual Bool getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------

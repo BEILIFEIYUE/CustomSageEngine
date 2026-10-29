@@ -316,6 +316,9 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_MONEY_STORED_AMOUNT_2,	///< full an ore mine is, a miner's load: one quarter each)
 	MODELCONDITION_MONEY_STORED_AMOUNT_3,
 	MODELCONDITION_MONEY_STORED_AMOUNT_4,
+	MODELCONDITION_DOCKING_EXTRACT,		///< OpenCNC (Red Alert 3, the miner module): an ore mine's crane on its trip for the next
+	MODELCONDITION_DOCKING_RETURN,		///< load (OreNodeBehavior's ExtractAnimation, ReturnAnimation, MoveBackAnimation:
+	MODELCONDITION_DOCKING_MOVEBACK,	///< SupplyWarehouseDockUpdate)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

@@ -1,0 +1,17 @@
+# The miner module (the user's request, 2026-10-28): an Allied refinery next to an ore mine; its free miner drives onto
+# the mine's turntable (QueueDockBehavior: DockStart, DockAction), the crane drops its load while the table turns it
+# about (OreNodeBehavior DeliveryTime), it drives out forward (DockEnd); the crane goes for the next load (DOCKING_RETURN,
+# DOCKING_EXTRACT, DOCKING_MOVEBACK: 3.5 + 2 + 3.5 s). At the refinery the table turns it about while it is unloaded
+# (its DeliveryTime). GGC_RA3_DOCK_LOG=1: each step ("ra3dock:" lines). Windowed: -win -xres 1280 -yres 720
+# -noFPSLimit -ra3skirmish map_mp_2_feasel1.
+timebase: 15
+faction: Allies Soviet
+0: find n OreNode at 1662 1456
+0: spawn r1 me AlliedRefinery near n -180 60 facing 0
+1: camera n
+1: camera zoom 0.45
+126: shot miner_dropping
+138: shot miner_turning
+162: shot miner_leaving
+252: shot miner_refinery
+900: quit

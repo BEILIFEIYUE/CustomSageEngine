@@ -52,6 +52,10 @@ public:
 	Int m_numberApproachPositionsData; // A positive number is an absolute, DYNAMIC_APPROACH_VECTOR_FLAG means dynamic vector
 	Bool m_isAllowPassthrough;
 	AsciiString m_approachBonePrefix;  ///< OpenCNC (Red Alert 3, R6.1): the bones of the waiting places, <prefix>01... ("DockWaiting"; RA3's QueueBonePrefix "Que")
+	/// OpenCNC (Red Alert 3, the miner module): QueueDockBehavior's TurnTableBoneName. The docker drives in to DockAction
+	/// facing in, the turntable (this bone of the dock's model, turned by the code) turns it about to face out while it is
+	/// served, and it drives out forward to DockEnd. Empty: none (the engine's docks)
+	AsciiString m_ra3TurnTableBone;
 
 	DockUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -129,7 +133,24 @@ public:
 
 	virtual UpdateSleepTime update() override;	///< In charge of lifting dock restriction for one registered as Approached if all is ready
 
+	virtual Bool getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const override;
+
 protected:
+
+	/// OpenCNC (Red Alert 3, the miner module): the turntable (m_ra3TurnTableBone)
+	Bool hasRA3TurnTable() const { return !getDockUpdateModuleData()->m_ra3TurnTableBone.isEmpty(); }
+	void ra3StartTurn( Object *docker, UnsignedInt frames );	///< turn the docker on the table about to face out over these frames
+	void ra3UpdateTurn();										///< each frame: the docker turned (and drawn to the table's middle) as far as the time says
+	void ra3FinishTurn();										///< at the end (or the docker gone): where it ends
+	void ra3ApproachStraightIn( Object *docker, Int positionIndex, Coord3D *position );	///< a free dock's first comer: its entry
+	// (not saved: Red Alert 3 has no saves here; a turn cut short leaves the table where it got to)
+	ObjectID m_ra3TurnDocker;		///< the one being turned, INVALID_ID: none
+	UnsignedInt m_ra3TurnStart;		///< logic frames of the turn
+	UnsignedInt m_ra3TurnEnd;
+	Real m_ra3TurnFrom;				///< its facing when it starts
+	Real m_ra3TurnBy;				///< how far it turns (about half a turn: from facing in to facing out)
+	Coord3D m_ra3TurnFromPos;		///< where it was then (it is drawn to the dock position meanwhile)
+	Real m_ra3TableAngle;			///< how far the table is turned after the turns done
 
 	// These are const data read from the drawable when first asked for them
 	Coord3D m_enterPosition;

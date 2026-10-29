@@ -4730,14 +4730,20 @@ std::string Importer::object(const Asset &go)
 			// (R6.1) a dock miners queue at: an ore mine's (with its OreNodeBehavior: the engine's SupplyWarehouseDockUpdate,
 			// a trip worth DeliveryAmount, MaximumGatheredValue in all, then DeliveryAmountWhenEmpty without end; a miner
 			// is at it for the mine's four times), else a refinery's (SupplyCenterDockUpdate). Its bones: DockStart,
-			// DockAction, DockEnd and the waiting places QueueBonePrefix01... (TurnTableBoneName: not yet)
+			// DockAction, DockEnd and the waiting places QueueBonePrefix01...; (the miner module) TurnTableBoneName: the
+			// turntable that turns the miner about (RA3TurnTableBone), the ore mine's crane (OreNodeBehavior's times and
+			// animations: RA3DeliveryTime...)
 			TokenObject node;
 			for (const TokenObject &n : t.list("Behaviors"))
 				if (n.isType("OreNode"))
 					node = n;
 			const std::string queue = m.getString("QueueBonePrefix");
-			const std::string dockBones = "    NumberApproachPositions = 5\n    AllowsPassthrough = No\n" +
-				(queue.empty() ? std::string() : "    ApproachBonePrefix = " + queue + "\n");
+			const std::string table = m.getString("TurnTableBoneName");
+			// (the miner module: onto the turntable, inside the dock's shape: an ore mine's platform)
+			const std::string dockBones = std::string("    NumberApproachPositions = 5\n    AllowsPassthrough = ") +
+				(table.empty() ? "No" : "Yes") + "\n" +
+				(queue.empty() ? std::string() : "    ApproachBonePrefix = " + queue + "\n") +
+				(table.empty() ? std::string() : "    RA3TurnTableBone = " + table + "\n");
 			if (node.valid())
 			{
 				const float amount = std::max(1.0f, (float)node.getInt("DeliveryAmount", 1000));
@@ -4751,6 +4757,16 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    RA3DeliveryAmountWhenEmpty = " + std::to_string(node.getInt("DeliveryAmountWhenEmpty", 0)) + "\n";
 				behaviors += "    RA3CashMultiplier = " + num(node.getFloat("CashMultiplier", 1) * 100) + "%\n";
 				behaviors += "    RA3ActionTime = " + num(roundf(dockTime * 1000)) + "\n";
+				behaviors += "    RA3DeliveryTime = " + num(roundf(std::max(1.0f / 30.0f, node.getFloat("DeliveryTime", 1)) * 1000)) + "\n";
+				behaviors += "    RA3MoveToExtractTime = " + num(roundf(node.getFloat("MoveToExtractTime", 1) * 1000)) + "\n";
+				behaviors += "    RA3ExtractTime = " + num(roundf(node.getFloat("ExtractTime", 1) * 1000)) + "\n";
+				behaviors += "    RA3MoveToDeliverTime = " + num(roundf(node.getFloat("MoveToDeliverTime", 1) * 1000)) + "\n";
+				const std::pair<const char *, const char *> craneStates[] = { {"DeliveryAnimation", "RA3DeliveryCondition"},
+					{"ReturnAnimation", "RA3ReturnCondition"}, {"ExtractAnimation", "RA3ExtractCondition"},
+					{"MoveBackAnimation", "RA3MoveBackCondition"} };
+				for (const auto &cs : craneStates)
+					if (const char *cond = node.has(cs.first) ? enumName(ModelConditionNames, node.getInt(cs.first, -1)) : nullptr)
+						behaviors += std::string("    ") + cs.second + " = " + cond + "\n";
 				behaviors += "  End\n";
 				behaviors += "  Behavior = SupplyWarehouseCreate ModuleTag_RA3DockCreate\n  End\n";
 			}

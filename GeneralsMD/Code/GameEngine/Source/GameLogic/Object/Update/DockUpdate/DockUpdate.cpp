@@ -29,12 +29,24 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/Debug.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/DockUpdate.h"
+
+// OpenCNC (Red Alert 3, the miner module) GGC_RA3_DOCK_LOG=1: a dock's steps (a docker reaching its places), for docks
+// with a turntable
+static void ra3DockLog( const Object *dock, const char *what, const Object *docker )
+{
+	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	if( log && dock && docker )
+		fprintf( stderr, "ra3dock: frame %u %s: %s %s at %.0f,%.0f facing %.0f\n", TheGameLogic->getFrame(),
+			dock->getTemplate()->getName().str(), docker->getTemplate()->getName().str(), what, docker->getPosition()->x,
+			docker->getPosition()->y, docker->getOrientation() * 180.0f / PI );
+}
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
@@ -57,6 +69,7 @@ DockUpdateModuleData::DockUpdateModuleData()
 		{ "NumberApproachPositions"	,INI::parseInt,		nullptr, offsetof( DockUpdateModuleData, m_numberApproachPositionsData ) },
 		{ "AllowsPassthrough"				,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_isAllowPassthrough ) },
 		{ "ApproachBonePrefix"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_approachBonePrefix ) },
+		{ "RA3TurnTableBone"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_ra3TurnTableBone ) },
 		{ nullptr, nullptr, nullptr, 0 }
 
 	};
@@ -75,6 +88,12 @@ DockUpdate::DockUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateMod
 	m_activeDocker = INVALID_ID;
 	m_dockerInside = FALSE;
 	m_dockCrippled = FALSE;
+
+	m_ra3TurnDocker = INVALID_ID;
+	m_ra3TurnStart = m_ra3TurnEnd = 0;
+	m_ra3TurnFrom = m_ra3TurnBy = 0.0f;
+	m_ra3TurnFromPos.zero();
+	m_ra3TableAngle = 0.0f;
 
 	const DockUpdateModuleData *md = (const DockUpdateModuleData *)moduleData;
 
@@ -155,6 +174,7 @@ Bool DockUpdate::reserveApproachPosition( Object* docker, Coord3D *position, Int
 		{
 			*position = computeApproachPosition( positionIndex, docker );
 			*index = positionIndex;
+			ra3ApproachStraightIn( docker, positionIndex, position );
 			return TRUE;
 		}
 		if( m_approachPositionOwners[positionIndex] == INVALID_ID )
@@ -162,6 +182,7 @@ Bool DockUpdate::reserveApproachPosition( Object* docker, Coord3D *position, Int
 			m_approachPositionOwners[positionIndex] = dockerID;
 			*position = computeApproachPosition( positionIndex, docker );
 			*index = positionIndex;
+			ra3ApproachStraightIn( docker, positionIndex, position );
 			return TRUE;
 		}
 	}
@@ -316,6 +337,8 @@ void DockUpdate::getExitPosition( Object* docker, Coord3D *position )
 
 void DockUpdate::onApproachReached( Object* docker )
 {
+	if( hasRA3TurnTable() )
+		ra3DockLog( getObject(), "reached its waiting place", docker );
 	ObjectID dockerID = docker->getID();
 	for( size_t positionIndex = 0; positionIndex < m_approachPositionOwners.size(); ++positionIndex )
 	{
@@ -329,6 +352,8 @@ void DockUpdate::onApproachReached( Object* docker )
 
 void DockUpdate::onEnterReached( Object* docker )
 {
+	if( hasRA3TurnTable() )
+		ra3DockLog( getObject(), "reached the entry", docker );
 	Object *me = getObject();
 	me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING),
 																			MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING) );
@@ -350,6 +375,8 @@ void DockUpdate::onEnterReached( Object* docker )
 
 void DockUpdate::onDockReached( Object* docker )
 {
+	if( hasRA3TurnTable() )
+		ra3DockLog( getObject(), "reached the dock", docker );
 	Object *me = getObject();
 	me->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
 	docker->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
@@ -357,6 +384,8 @@ void DockUpdate::onDockReached( Object* docker )
 
 void DockUpdate::onExitReached( Object* docker )
 {
+	if( hasRA3TurnTable() )
+		ra3DockLog( getObject(), "reached the exit", docker );
 	Object *me = getObject();
 	me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_ACTIVE, MODELCONDITION_DOCKING),
 																			MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING) );
@@ -391,6 +420,9 @@ void DockUpdate::cancelDock( Object* docker )
 			m_approachPositionReached[positionIndex] = FALSE;
 		}
 	}
+	// OpenCNC (Red Alert 3, the miner module): not turned any further
+	if( m_ra3TurnDocker == dockerID )
+		ra3FinishTurn();
 	if( m_activeDocker == dockerID )
 	{
 		Object *dockingObject = TheGameLogic->findObjectByID(m_activeDocker);
@@ -417,6 +449,10 @@ void DockUpdate::setDockCrippled( Bool setting )
 
 UpdateSleepTime DockUpdate::update()
 {
+	// OpenCNC (Red Alert 3, the miner module): the docker on the turntable
+	if( m_ra3TurnDocker != INVALID_ID )
+		ra3UpdateTurn();
+
 	if( m_activeDocker == INVALID_ID  &&  !m_dockCrippled )
 	{
 		// if setDockCrippled has been called, I will never give entrance permission.
@@ -444,6 +480,110 @@ UpdateSleepTime DockUpdate::update()
 
 
 	return UPDATE_SLEEP_NONE;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, the miner module): the turntable. The docker came in to the dock position facing in (from
+	* DockStart, the way the dock's DockAction bone faces); it is turned to face out (the dock's own facing, the way DockEnd
+	* faces), the short way round past half a turn counterclockwise, and drawn to the dock position meanwhile; the table
+	* (m_ra3TurnTableBone, RA3ModelDraw) turns as far. */
+// ------------------------------------------------------------------------------------------------
+void DockUpdate::ra3ApproachStraightIn( Object *docker, Int positionIndex, Coord3D *position )
+{
+	// OpenCNC (Red Alert 3, the miner module): a miner coming to a free dock with a turntable drives straight to its entry
+	// (DockStart), not to the first waiting place beside it first (QueueBonePrefix01: only while another is served)
+	if( positionIndex == 0 && hasRA3TurnTable() && m_activeDocker == INVALID_ID && !m_dockCrippled )
+		getEnterPosition( docker, position );
+}
+
+void DockUpdate::ra3StartTurn( Object *docker, UnsignedInt frames )
+{
+	if( !docker || !hasRA3TurnTable() )
+		return;
+	if( m_ra3TurnDocker != INVALID_ID )
+		ra3FinishTurn();
+	m_ra3TurnDocker = docker->getID();
+	m_ra3TurnStart = TheGameLogic->getFrame();
+	m_ra3TurnEnd = m_ra3TurnStart + frames;
+	m_ra3TurnFrom = docker->getOrientation();
+	m_ra3TurnFromPos = *docker->getPosition();
+	// from its facing to the dock's, counterclockwise; one already facing (nearly) out turns back the short way
+	Real by = normalizeAngle( getObject()->getOrientation() - m_ra3TurnFrom );	// (-PI, PI]
+	if( by < -0.5f * PI )
+		by += 2.0f * PI;
+	m_ra3TurnBy = by;
+	// GGC_RA3_DOCK_LOG=1: the turns
+	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	if( log )
+		fprintf( stderr, "ra3dock: frame %u %s turns %s %u from facing %.1f by %.1f (dock facing %.1f) at %.0f,%.0f\n",
+			m_ra3TurnStart, getObject()->getTemplate()->getName().str(), docker->getTemplate()->getName().str(), frames,
+			m_ra3TurnFrom * 180.0f / PI, by * 180.0f / PI, getObject()->getOrientation() * 180.0f / PI,
+			m_ra3TurnFromPos.x, m_ra3TurnFromPos.y );
+	if( frames == 0 )
+		ra3FinishTurn();
+}
+
+// ------------------------------------------------------------------------------------------------
+void DockUpdate::ra3UpdateTurn()
+{
+	Object *docker = TheGameLogic->findObjectByID( m_ra3TurnDocker );
+	if( !docker || docker->isEffectivelyDead() )
+	{
+		ra3FinishTurn();
+		return;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( now >= m_ra3TurnEnd )
+	{
+		ra3FinishTurn();
+		return;
+	}
+	const Real p = (Real)( now - m_ra3TurnStart ) / (Real)( m_ra3TurnEnd - m_ra3TurnStart );
+	Coord3D middle;
+	getDockPosition( docker, &middle );
+	Coord3D pos = m_ra3TurnFromPos;
+	pos.x += ( middle.x - pos.x ) * p;
+	pos.y += ( middle.y - pos.y ) * p;
+	docker->setPosition( &pos );
+	docker->setOrientation( normalizeAngle( m_ra3TurnFrom + m_ra3TurnBy * p ) );
+}
+
+// ------------------------------------------------------------------------------------------------
+void DockUpdate::ra3FinishTurn()
+{
+	if( m_ra3TurnDocker == INVALID_ID )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Real p = 1.0f;
+	if( now < m_ra3TurnEnd && m_ra3TurnEnd > m_ra3TurnStart )
+		p = (Real)( now - m_ra3TurnStart ) / (Real)( m_ra3TurnEnd - m_ra3TurnStart );
+	Object *docker = TheGameLogic->findObjectByID( m_ra3TurnDocker );
+	if( docker && !docker->isEffectivelyDead() && p >= 1.0f )
+	{
+		Coord3D middle;
+		getDockPosition( docker, &middle );
+		middle.z = docker->getPosition()->z;
+		docker->setPosition( &middle );
+		docker->setOrientation( normalizeAngle( m_ra3TurnFrom + m_ra3TurnBy ) );
+	}
+	m_ra3TableAngle = normalizeAngle( m_ra3TableAngle + m_ra3TurnBy * p );
+	m_ra3TurnDocker = INVALID_ID;
+}
+
+// ------------------------------------------------------------------------------------------------
+Bool DockUpdate::getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const
+{
+	if( !hasRA3TurnTable() )
+		return FALSE;
+	bone = getDockUpdateModuleData()->m_ra3TurnTableBone;
+	angle = m_ra3TableAngle;
+	if( m_ra3TurnDocker != INVALID_ID && m_ra3TurnEnd > m_ra3TurnStart )
+	{
+		Real p = ( logicFrame - (Real)m_ra3TurnStart ) / (Real)( m_ra3TurnEnd - m_ra3TurnStart );
+		p = p < 0.0f ? 0.0f : p > 1.0f ? 1.0f : p;
+		angle += m_ra3TurnBy * p;
+	}
+	return TRUE;
 }
 
 Coord3D DockUpdate::computeApproachPosition( Int positionIndex, Object *forWhom )

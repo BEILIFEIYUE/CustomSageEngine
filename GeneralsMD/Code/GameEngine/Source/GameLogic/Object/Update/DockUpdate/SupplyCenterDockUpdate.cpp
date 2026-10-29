@@ -101,12 +101,32 @@ static UnsignedInt getUpgradedSupplyBoostValue( SupplyTruckAIInterface* supplyTr
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, the miner module): a refinery's turntable turns the miner on it about while it is unloaded
+	* (its delay at the dock: the miner's DeliveryTime; the refinery shows DOCKING_ACTIVE meanwhile, its crane's unload) */
+// ------------------------------------------------------------------------------------------------
+void SupplyCenterDockUpdate::onDockReached( Object* docker )
+{
+	DockUpdate::onDockReached( docker );
+	if( hasRA3TurnTable() && docker && docker->getAI() && docker->getAI()->getSupplyTruckAIInterface() )
+		ra3StartTurn( docker, docker->getAI()->getSupplyTruckAIInterface()->getActionDelayForDock( getObject() ) );
+}
+
 Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 {
 	const SupplyCenterDockUpdateModuleData *data = getSupplyCenterDockUpdateModuleData();
 	SupplyTruckAIInterface* supplyTruckAI = nullptr;
 	if( docker->getAIUpdateInterface() == nullptr )
 		return FALSE;
+
+	// OpenCNC (Red Alert 3, the miner module): turned about and unloaded: the refinery's crane back to rest, the miner
+	// no longer docked (it drives out)
+	if( hasRA3TurnTable() )
+	{
+		ra3FinishTurn();
+		getObject()->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+		docker->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+	}
 
 	supplyTruckAI = docker->getAIUpdateInterface()->getSupplyTruckAIInterface();
 

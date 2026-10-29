@@ -62,6 +62,7 @@ public:
 	virtual Bool action( Object* docker, Object *drone = nullptr ) override;	///<For me, this means taking boxes and turning them into money for my ownerplayer
 
 	virtual UpdateSleepTime update() override;
+	virtual void onDockReached( Object* docker ) override;	///< OpenCNC (Red Alert 3, the miner module): the turntable turns it
 
 	/// OpenCNC (multi-game 1.4.1): how long a harvester stays docked at least (Command & Conquer 3's MinDockTime; 0: none)
 	UnsignedInt getCC3MinDockTime() const { return getSupplyCenterDockUpdateModuleData()->m_cc3MinDockTime; }

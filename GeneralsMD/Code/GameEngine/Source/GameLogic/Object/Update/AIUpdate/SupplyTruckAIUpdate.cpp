@@ -257,6 +257,9 @@ UnsignedInt SupplyTruckAIUpdate::getActionDelayForDock( Object *dock )
 	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*) dock->findUpdateModule( key_warehouseUpdate );
 	if (warehouseModule) {
+		// OpenCNC (Red Alert 3, the miner module): the ore mine's crane says when it is done (asked each frame)
+		if (warehouseModule->hasRA3Crane())
+			return 1;
 		// OpenCNC (Red Alert 3, R6.1): the ore mine's time
 		if (warehouseModule->getRA3ActionTime() > 0)
 			return warehouseModule->getRA3ActionTime();

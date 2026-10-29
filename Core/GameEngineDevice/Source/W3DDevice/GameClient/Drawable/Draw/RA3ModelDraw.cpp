@@ -59,6 +59,8 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/UpdateModule.h"
+#include "Common/FramePacer.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Weapon.h"
@@ -991,6 +993,11 @@ struct Runtime
 	const Sage::W3DAnimationData *soundAnim = nullptr;
 	int soundAnimState = -1;
 	float soundFrame = -1;
+	// (the miner module) the object's dock with a turntable (asked once), the table's pivot in the model drawn
+	bool dockAsked = false;
+	DockUpdateInterface *dock = nullptr;
+	const RA3Render::Model *tableModel = nullptr;
+	int tablePivot = -1;
 
 	float rand01()
 	{
@@ -2160,7 +2167,7 @@ void RA3ModelDraw::poseNow()
 		anim = nullptr;     // made for another skeleton (1.1.6: one whose pivots the model has by name is played)
 
 	// turret
-	BoneControl controls[2];
+	BoneControl controls[3];
 	unsigned controlCount = 0;
 	if (obj && obj->getAI() && (r.turretPivot >= 0 || r.pitchPivot >= 0))
 	{
@@ -2177,6 +2184,34 @@ void RA3ModelDraw::poseNow()
 			{
 				controls[controlCount].pivot = r.pitchPivot;
 				qaxis(0, 1, 0, -pitch, controls[controlCount].q);
+				++controlCount;
+			}
+		}
+	}
+
+	// (the miner module) a dock's turntable (QueueDockBehavior TurnTableBoneName: an ore mine's, a refinery's), turned by
+	// the logic with the miner on it (DockUpdate); at the drawn time, between the last two logic frames
+	if (obj && !r.dockAsked)
+	{
+		r.dockAsked = true;
+		r.dock = const_cast<Object *>(obj)->getDockUpdateInterface();
+	}
+	if (r.dock)
+	{
+		AsciiString bone;
+		Real angle = 0;
+		const Real at = (Real)TheGameLogic->getFrame() - 1.0f + std::min(1.0f, TheFramePacer->getLogicFramePhase());
+		if (r.dock->getRA3TurnTable(bone, at, angle))
+		{
+			if (r.tableModel != r.model)
+			{
+				r.tableModel = r.model;
+				r.tablePivot = r.model->pivotIndex(bone.str());
+			}
+			if (r.tablePivot > 0)
+			{
+				controls[controlCount].pivot = r.tablePivot;
+				qaxis(0, 0, 1, angle, controls[controlCount].q);
 				++controlCount;
 			}
 		}

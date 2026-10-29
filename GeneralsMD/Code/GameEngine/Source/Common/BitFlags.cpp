@@ -254,6 +254,9 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"MONEY_STORED_AMOUNT_2",
 	"MONEY_STORED_AMOUNT_3",
 	"MONEY_STORED_AMOUNT_4",
+	"DOCKING_EXTRACT",
+	"DOCKING_RETURN",
+	"DOCKING_MOVEBACK",
 
 	nullptr
 };

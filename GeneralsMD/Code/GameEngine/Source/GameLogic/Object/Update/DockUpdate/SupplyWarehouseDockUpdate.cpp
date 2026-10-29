@@ -30,6 +30,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GlobalData.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -48,6 +49,14 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 	m_ra3DeliveryAmountWhenEmpty = 0;
 	m_ra3CashMultiplier = 1.0f;
 	m_ra3ActionTime = 0;
+	m_ra3DeliveryTime = 0;
+	m_ra3MoveToExtractTime = 0;
+	m_ra3ExtractTime = 0;
+	m_ra3MoveToDeliverTime = 0;
+	m_ra3DeliveryCondition = MODELCONDITION_INVALID;
+	m_ra3ReturnCondition = MODELCONDITION_INVALID;
+	m_ra3ExtractCondition = MODELCONDITION_INVALID;
+	m_ra3MoveBackCondition = MODELCONDITION_INVALID;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -65,6 +74,14 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 		{ "RA3DeliveryAmountWhenEmpty",	INI::parseInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3DeliveryAmountWhenEmpty ) },
 		{ "RA3CashMultiplier",	INI::parsePercentToReal,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3CashMultiplier ) },
 		{ "RA3ActionTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3ActionTime ) },
+		{ "RA3DeliveryTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3DeliveryTime ) },
+		{ "RA3MoveToExtractTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3MoveToExtractTime ) },
+		{ "RA3ExtractTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3ExtractTime ) },
+		{ "RA3MoveToDeliverTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3MoveToDeliverTime ) },
+		{ "RA3DeliveryCondition",	ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3DeliveryCondition ) },
+		{ "RA3ReturnCondition",	ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3ReturnCondition ) },
+		{ "RA3ExtractCondition",	ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3ExtractCondition ) },
+		{ "RA3MoveBackCondition",	ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3MoveBackCondition ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -78,6 +95,11 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 SupplyWarehouseDockUpdate::SupplyWarehouseDockUpdate( Thing *thing, const ModuleData* moduleData ) : DockUpdate( thing, moduleData )
 {
 	m_boxesStored = getSupplyWarehouseDockUpdateModuleData()->m_startingBoxesData;
+	m_ra3DeliveryDocker = INVALID_ID;
+	m_ra3DeliveryEnd = 0;
+	m_ra3CraneTripStart = 0;
+	m_ra3CraneReady = 0;
+	m_ra3CranePhase = 0;
 }
 
 SupplyWarehouseDockUpdate::~SupplyWarehouseDockUpdate()
@@ -93,10 +115,112 @@ void SupplyWarehouseDockUpdate::onObjectCreated()
 	}
 }
 
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, the miner module): the miner on the table; the mine's crane is not lowered for it yet (that
+	* is its delivery, action()), the miner shows itself docked (empty: its ore is not in yet) */
+// ------------------------------------------------------------------------------------------------
+void SupplyWarehouseDockUpdate::onDockReached( Object* docker )
+{
+	DockUpdate::onDockReached( docker );
+	if( hasRA3Crane() )
+		getObject()->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+}
+
+// ------------------------------------------------------------------------------------------------
+void SupplyWarehouseDockUpdate::cancelDock( Object* docker )
+{
+	// (the load dropped for a miner that went is lost; the crane goes for the next)
+	if( hasRA3Crane() && docker && docker->getID() == m_ra3DeliveryDocker )
+		ra3CraneDelivered();
+	DockUpdate::cancelDock( docker );
+}
+
+// ------------------------------------------------------------------------------------------------
+void SupplyWarehouseDockUpdate::ra3CraneDelivered()
+{
+	m_ra3DeliveryDocker = INVALID_ID;
+	const SupplyWarehouseDockUpdateModuleData *d = getSupplyWarehouseDockUpdateModuleData();
+	m_ra3CraneTripStart = TheGameLogic->getFrame();
+	m_ra3CraneReady = m_ra3CraneTripStart + d->m_ra3MoveToExtractTime + d->m_ra3ExtractTime + d->m_ra3MoveToDeliverTime;
+	ra3SetCraneCondition( m_ra3CraneReady > m_ra3CraneTripStart ? 2 : 0 );
+}
+
+// ------------------------------------------------------------------------------------------------
+void SupplyWarehouseDockUpdate::ra3SetCraneCondition( Int phase )
+{
+	if( phase == m_ra3CranePhase )
+		return;
+	const SupplyWarehouseDockUpdateModuleData *d = getSupplyWarehouseDockUpdateModuleData();
+	const ModelConditionFlagType flags[5] = { MODELCONDITION_INVALID, d->m_ra3DeliveryCondition, d->m_ra3ReturnCondition,
+		d->m_ra3ExtractCondition, d->m_ra3MoveBackCondition };
+	ModelConditionFlags clear, set;
+	for( Int i = 1; i < 5; ++i )
+		if( flags[i] != MODELCONDITION_INVALID )
+			clear.set( flags[i] );
+	if( phase > 0 && phase < 5 && flags[phase] != MODELCONDITION_INVALID )
+	{
+		clear.set( flags[phase], 0 );
+		set.set( flags[phase] );
+	}
+	getObject()->clearAndSetModelConditionFlags( clear, set );
+	m_ra3CranePhase = phase;
+	// GGC_RA3_DOCK_LOG=1: the crane's phases
+	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	if( log )
+		fprintf( stderr, "ra3dock: frame %u %s crane phase %d\n", TheGameLogic->getFrame(),
+			getObject()->getTemplate()->getName().str(), phase );
+}
+
+// ------------------------------------------------------------------------------------------------
+UpdateSleepTime SupplyWarehouseDockUpdate::update()
+{
+	UpdateSleepTime result = DockUpdate::update();
+	// OpenCNC (Red Alert 3, the miner module): the crane's trip for the next load, shown phase by phase
+	if( hasRA3Crane() && m_ra3DeliveryDocker == INVALID_ID && m_ra3CranePhase >= 2 )
+	{
+		const SupplyWarehouseDockUpdateModuleData *d = getSupplyWarehouseDockUpdateModuleData();
+		const UnsignedInt t = TheGameLogic->getFrame() - m_ra3CraneTripStart;
+		Int phase = 0;
+		if( t < d->m_ra3MoveToExtractTime )
+			phase = 2;
+		else if( t < d->m_ra3MoveToExtractTime + d->m_ra3ExtractTime )
+			phase = 3;
+		else if( t < d->m_ra3MoveToExtractTime + d->m_ra3ExtractTime + d->m_ra3MoveToDeliverTime )
+			phase = 4;
+		ra3SetCraneCondition( phase );
+	}
+	return result;
+}
+
 Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 {
 	if( !hasSupplies() )
 		return FALSE;
+
+	// OpenCNC (Red Alert 3, the miner module): the crane gives the miner on the table its load over DeliveryTime (when
+	// it is back over the table with one), the table turning the miner about meanwhile; then the load is the miner's
+	// (below) and it drives out
+	if( hasRA3Crane() )
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if( m_ra3DeliveryDocker != docker->getID() )
+		{
+			if( now < m_ra3CraneReady || m_ra3DeliveryDocker != INVALID_ID )
+				return TRUE;	// (waits for the crane)
+			const UnsignedInt time = getSupplyWarehouseDockUpdateModuleData()->m_ra3DeliveryTime;
+			m_ra3DeliveryDocker = docker->getID();
+			m_ra3DeliveryEnd = now + time;
+			ra3SetCraneCondition( 1 );
+			ra3StartTurn( docker, time );
+			return TRUE;
+		}
+		if( now < m_ra3DeliveryEnd )
+			return TRUE;
+		ra3FinishTurn();
+		ra3CraneDelivered();
+		// (the miner's ore shows: it is no longer docked)
+		docker->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+	}
 
 	// Make sure that the docker is at least reasonably close to the dock.
 	// Basically, one bounding diameter of space or less between us.
