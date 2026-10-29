@@ -490,6 +490,9 @@ public:
 	// jba.
 	void friend_startingMove();
 	void friend_endingMove();
+	/// OpenCNC (Red Alert 3, the miner module): its last path as if made long ago (the next request is not held back a
+	/// second for coming so soon: a miner driving on from a dock's entry onto its turntable)
+	void friend_ra3ForgetPathTime() { m_pathTimestamp = 0; }
 
 	void friend_setPath(Path *newPath);
 	Path* friend_getPath() { return m_path; }

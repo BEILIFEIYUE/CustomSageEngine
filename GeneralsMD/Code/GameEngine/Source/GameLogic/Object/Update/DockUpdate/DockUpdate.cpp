@@ -43,8 +43,8 @@ static void ra3DockLog( const Object *dock, const char *what, const Object *dock
 {
 	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
 	if( log && dock && docker )
-		fprintf( stderr, "ra3dock: frame %u %s: %s %s at %.0f,%.0f facing %.0f\n", TheGameLogic->getFrame(),
-			dock->getTemplate()->getName().str(), docker->getTemplate()->getName().str(), what, docker->getPosition()->x,
+		fprintf( stderr, "ra3dock: frame %u %s: %s (id %u) %s at %.0f,%.0f facing %.0f\n", TheGameLogic->getFrame(),
+			dock->getTemplate()->getName().str(), docker->getTemplate()->getName().str(), (unsigned)docker->getID(), what, docker->getPosition()->x,
 			docker->getPosition()->y, docker->getOrientation() * 180.0f / PI );
 }
 

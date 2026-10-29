@@ -514,6 +514,15 @@ StateReturnType AIDockMoveToDockState::onEnter()
 	// since we are moving inside the dock, disallow interruptions
 	getMachine()->lock("AIDockMoveToDockState::onEnter");
 
+	// OpenCNC (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the
+	// entry was just made, which would hold the next one back a second)
+	{
+		AsciiString table;
+		Real angle = 0.0f;
+		if( ai && dock->getRA3TurnTable( table, 0.0f, angle ) )
+			ai->friend_ra3ForgetPathTime();
+	}
+
 	// this behavior is an extension of basic MoveTo
 	return AIInternalMoveToState::onEnter();
 }
