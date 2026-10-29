@@ -173,7 +173,9 @@ void RA3SweepDamageUpdate::playRing(Real radius) const
 {
 	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
 	const Real arc = std::max(d->m_arcDistance, 1.0f);
-	const Int count = std::min(64, std::max(1, (Int)(2.0f * PI * radius / arc)));
+	// (as many round each ring as round the last one: the original's first rings, small, are a dense bright knot round
+	// the ship, test4 f8093)
+	const Int count = std::min(64, std::max(1, (Int)(2.0f * PI * std::max(radius, d->m_maxRadius) / arc)));
 	for (Int k = 0; k < count; ++k)
 	{
 		const Real angle = 2.0f * PI * (Real)k / (Real)count;
