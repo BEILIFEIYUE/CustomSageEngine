@@ -57,6 +57,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3DisguiseUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -65,6 +66,7 @@
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
+#include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/ww3d.h"
 #include "WWMath/matrix4.h"
@@ -1342,18 +1344,29 @@ void forgetStates(const std::unordered_set<const Sage::Asset *> &)
 	s_defaultModels.clear();
 }
 const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetStates), true);
+// (2026-10-28) the Mirage tank's disguise by the ground it stands on (TerrainData): the terrain drawing's kind of ground
+const bool s_terrainClass = (RA3DisguiseUpdate::setTerrainClassQuery(&RA3TerrainRender::terrainClassAt), true);
 
 /// (R10.15, the user's issue 25) a disguise draw (InvertStealthOpacity: the Mirage tank's): while its object is
 /// disguised and keeps its own drawable (its own player's and its allies' view: StealthUpdate::changeVisualDisguise),
-/// what it is disguised as (the tree's model), with the object's other draws; else its states' model (none)
+/// what it is disguised as (the tree's model), with the object's other draws; else its states' model (none).
+/// (2026-10-28) In that view the tree blinks: shown 14 logic frames, gone 16, every 2 seconds, the tank drawn as it is
+/// (the original, test2 f7185-7260: on at f7185.5, 7215.8, 7245.5, off at 7199, 7229.3; measured on the green of the
+/// palm). The enemies' view (the tree's own drawable) does not. GGC_RA3_DISGUISE_BLINK=0: always shown
 void showDisguise(Runtime &r, const Drawable *draw, const Object *obj)
 {
+	static const bool blink = !(getenv("GGC_RA3_DISGUISE_BLINK") && getenv("GGC_RA3_DISGUISE_BLINK")[0] == '0');
 	const ModelState *m = currentModelState(r);
 	const RA3Render::Model *want = m ? m->model : nullptr;
 	if (obj && draw && draw->getTemplate() == obj->getTemplate() && obj->testStatus(OBJECT_STATUS_DISGUISED))
 		if (StealthUpdate *st = obj->getStealth())
 			if (st->isDisguised())
+			{
 				want = defaultModelOf(st->getDisguisedTemplate());
+				const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+				if (blink && (frame + 15) % 30 >= 14)
+					want = nullptr;
+			}
 	if (want != r.model)
 	{
 		r.model = want;

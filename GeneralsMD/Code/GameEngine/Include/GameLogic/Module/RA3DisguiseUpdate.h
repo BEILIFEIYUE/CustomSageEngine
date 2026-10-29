@@ -23,7 +23,11 @@
 //   - its special power at an object (the spy at an infantryman, the Sudden transport at a vehicle): after UnpackTime
 //     it is disguised as that one (as what that one is disguised as, if it is);
 //   - PropDisguise (the Mirage tank: a tree, the neutral player's): once it has stood still and not attacked for
-//     AutoDelay, it is disguised as that by itself; moving or attacking ends it;
+//     AutoDelay, it is disguised as that by itself; moving or attacking ends it. Which tree (2026-10-28,
+//     ScanRadiusForPropDisguise and TerrainData): the nearest tree within PropScanRadius (a map object that topples:
+//     Red Alert 3's KindOf CAN_TOPPLE, which the import files as EditorSorting SHRUBBERY), as the original disguises
+//     next to a palm as a palm (test2 f7186); without one, the TerrainDisguise for the kind of ground it stands on
+//     (TerrainClassType, asked of the terrain drawing: setTerrainClassQuery); else PropDisguise;
 //   - never while one of PreventStatus is on (its special power's PreventConditions: Red Alert 3's statuses, the
 //     engine's, or REALLYDAMAGED).
 //
@@ -31,6 +35,8 @@
 //     SpecialPowerTemplate = RA3_SpecialPower_PrimageDisguise
 //     UnpackTime = 0
 //     PropDisguise = PrimageDisguise_Tree01
+//     PropScanRadius = 250
+//     TerrainDisguise = 4 PrimageDisguise_Tree01     ; (TerrainClassType: Grass)
 //     AutoDelay = 1000
 //     PreventStatus = GENERIC_TOGGLE_STATE REALLYDAMAGED INVISIBLE_DETECTED
 //   End
@@ -52,6 +58,8 @@ public:
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	UnsignedInt m_unpackTime = 0;           ///< frames
 	AsciiString m_propDisguise;
+	Real m_propScanRadius = 0.0f;           ///< (2026-10-28) where it looks for a tree to look like
+	std::vector<std::pair<Int, AsciiString>> m_terrainDisguise;   ///< (2026-10-28) TerrainClassType, the prop
 	UnsignedInt m_autoDelay = 30;           ///< frames
 	std::vector<AsciiString> m_preventStatus;
 
@@ -84,9 +92,15 @@ public:
 
 	virtual UpdateSleepTime update() override;
 
+	/// (2026-10-28) the terrain drawing's answer to what kind of ground is at a place (Red Alert 3's TerrainClassType;
+	/// 0 unknown). Without one (headless), TerrainDisguise is not used
+	typedef Int (*TerrainClassQuery)(Real x, Real y);
+	static void setTerrainClassQuery(TerrainClassQuery q);
+
 private:
 	Bool prevented() const;
 	Bool busy() const;
+	const ThingTemplate *propToLookLike() const;
 	void disguiseAsProp();
 
 	ObjectID m_target = INVALID_ID;   ///< the object it is about to look like

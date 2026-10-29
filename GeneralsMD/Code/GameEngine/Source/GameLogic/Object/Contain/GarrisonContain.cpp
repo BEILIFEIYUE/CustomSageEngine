@@ -1275,6 +1275,35 @@ void GarrisonContain::recalcApparentControllingPlayer()
 		else
 			draw->clearModelConditionState( MODELCONDITION_GARRISONED );
 
+		// OpenCNC (Red Alert 3, 2026-10-28): a civilian building's garrison flag on its roof (Includes/
+		// GarrisonFlagArmor*Draw.xml: GARRISONED with USER_1 the Allies' flag, USER_2 the Soviets', USER_3 the Empire's).
+		// Red Alert 3 sets those by ModelConditionUpgrade from its owner's faction upgrade (BaseCivilianStructure:
+		// Upgrade_AlliesFaction ..., each PlayerTemplate's InitialUpgrade), which the players here have not got: here by
+		// the side of whoever is inside (the original, test2 f1580: the hotel garrisoned by the Allies flies their flag)
+		if (TheGlobalData->m_ra3Only)
+		{
+			const Player *original = m_originalTeam ? m_originalTeam->getControllingPlayer() : nullptr;
+			if (!(original && original->isPlayableSide()))
+			{
+				ModelConditionFlags sides, side;
+				sides.set( MODELCONDITION_USER_1 );
+				sides.set( MODELCONDITION_USER_2 );
+				sides.set( MODELCONDITION_USER_3 );
+				if ( setModelGarrisoned )
+				{
+					const Player *p = getContainList().front()->getControllingPlayer();
+					const AsciiString s = p ? p->getSide() : AsciiString::TheEmptyString;
+					if ( s == "Allies" )
+						side.set( MODELCONDITION_USER_1 );
+					else if ( s == "Soviet" )
+						side.set( MODELCONDITION_USER_2 );
+					else if ( s == "Japan" )
+						side.set( MODELCONDITION_USER_3 );
+				}
+				draw->clearAndSetModelConditionFlags( sides, side );
+			}
+		}
+
 
 		// Handle the team color that is rendered
 		const Player* controller = getApparentControllingPlayer(ThePlayerList->getLocalPlayer());

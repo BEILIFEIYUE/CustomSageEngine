@@ -49,6 +49,7 @@
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -262,6 +263,9 @@ struct LaserLook
 	bool converging = false;
 	ModelConditionFlags conditions;
 	float radius = 0, angle = 0, rotation = 0, lifetime = 0;    // angles in radians, the lifetime in seconds
+	// (2026-10-28) WeaponSlotID (the Javelin soldier's): lit all the time the object attacks with a weapon that has an
+	// ActivateLaserNugget of this id (its lock-on), not only for the nugget's Lifetime at each shot
+	Int weaponSlotId = -1;
 };
 
 struct Beam
@@ -293,6 +297,7 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		return;
 	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
 	look.laserStateId = m.getInt("LaserStateID", 0);
+	look.weaponSlotId = m.has("WeaponSlotID") ? m.getInt("WeaponSlotID", -1) : -1;
 	look.width = m.getFloat("LaserWidth", 5);
 	static const char *const TILE[2][4] = {
 		{"Texture1_UTile", "Texture1_VTile", "Texture1_UScrollRate", "Texture1_VScrollRate"},
@@ -407,6 +412,30 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		        (unsigned)look.endSystems.size(), (unsigned)look.startSystems.size());
 		fflush(stderr);
 	}
+}
+
+/// (2026-10-28) whether an engine weapon (RA3_<WeaponTemplate>) has an ActivateLaserNugget of that id
+bool weaponLights(const WeaponTemplate *w, Int laserId)
+{
+	if (!w || !TheSageAssetManager)
+		return false;
+	static std::map<std::pair<const WeaponTemplate *, Int>, bool> known;
+	const auto key = std::make_pair(w, laserId);
+	const auto it = known.find(key);
+	if (it != known.end())
+		return it->second;
+	bool lights = false;
+	std::string name = w->getName().str();
+	const Sage::Asset *a = TheSageAssetManager->find("WeaponTemplate", name.c_str());
+	const size_t bar = name.find('_');
+	if (!a && bar != std::string::npos)
+		a = TheSageAssetManager->find("WeaponTemplate", name.substr(bar + 1).c_str());
+	if (a)
+		for (const Sage::TokenObject &n : Sage::TokenObject::root(*a).list("Nuggets"))
+			if (n.isType("ActivateLaserNugget") && n.getInt("LaserId", 0) == laserId)
+				lights = true;
+	known[key] = lights;
+	return lights;
 }
 
 void stopBeamSystems(Beam &b)
@@ -758,6 +787,33 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				}
 			}
 			r->conditionsShown = shown;
+		}
+		// (2026-10-28) a beam lit while the object attacks with a weapon that lights it (WeaponSlotID: the Javelin's
+		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
+		if (r->look.valid && !r->look.converging && r->look.weaponSlotId >= 0)
+		{
+			const Drawable *draw = d->getDrawable();
+			const Object *obj = draw ? draw->getObject() : nullptr;
+			const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr;
+			WeaponSlotType slot = PRIMARY_WEAPON;
+			const Weapon *w = obj ? obj->getCurrentWeapon(&slot) : nullptr;
+			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+			const Coord3D *at = victim ? victim->getPosition() : ai ? ai->getCurrentVictimPos() : nullptr;
+			if (at && !obj->isEffectivelyDead() && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && w &&
+			    weaponLights(w->getTemplate(), r->look.laserStateId))
+			{
+				if (r->beams.empty())
+				{
+					r->beams.push_back(Beam());
+					r->beams.back().on = true;
+					r->beams.back().start = now;
+				}
+				Beam &b = r->beams.back();
+				b.wslot = slot;
+				b.victim = victim ? victim->getID() : INVALID_ID;
+				b.target = *at;
+				b.end = std::max(b.end, now + 2);
+			}
 		}
 		for (size_t bi = 0; bi < r->beams.size();)
 		{

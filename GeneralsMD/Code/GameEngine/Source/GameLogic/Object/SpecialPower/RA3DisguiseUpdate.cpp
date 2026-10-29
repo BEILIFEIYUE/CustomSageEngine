@@ -34,8 +34,44 @@
 #include "GameLogic/WeaponSetType.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "Common/ThingSort.h"
+#include "Common/MapObject.h"
 
 #include <cstdlib>
+
+namespace
+{
+	RA3DisguiseUpdate::TerrainClassQuery s_terrainClassQuery = nullptr;
+
+	/// TerrainDisguise = <TerrainClassType> <object>
+	void parseTerrainDisguise(INI *ini, void *, void *store, const void *)
+	{
+		std::vector<std::pair<Int, AsciiString>> &list = *(std::vector<std::pair<Int, AsciiString>> *)store;
+		const Int cls = INI::scanInt(ini->getNextToken());
+		const char *name = ini->getNextToken();
+		list.push_back(std::make_pair(cls, AsciiString(name)));
+	}
+
+	/// (2026-10-28) a tree: a map object that topples (Red Alert 3's CAN_TOPPLE; the import files it as SHRUBBERY)
+	class TreeFilter : public PartitionFilter
+	{
+	public:
+		virtual Bool allow(Object *other) override
+		{
+			return other && !other->isEffectivelyDead() && other->getTemplate() &&
+				other->getTemplate()->getEditorSorting() == ES_SHRUBBERY;
+		}
+#if defined(RTS_DEBUG)
+		virtual const char *debugGetName() override { return "RA3DisguiseUpdate::TreeFilter"; }
+#endif
+	};
+}
+
+void RA3DisguiseUpdate::setTerrainClassQuery(TerrainClassQuery q)
+{
+	s_terrainClassQuery = q;
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3DisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -46,6 +82,8 @@ void RA3DisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3DisguiseUpdateModuleData, m_specialPowerTemplate) },
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3DisguiseUpdateModuleData, m_unpackTime) },
 		{ "PropDisguise", INI::parseAsciiString, nullptr, offsetof(RA3DisguiseUpdateModuleData, m_propDisguise) },
+		{ "PropScanRadius", INI::parseReal, nullptr, offsetof(RA3DisguiseUpdateModuleData, m_propScanRadius) },
+		{ "TerrainDisguise", parseTerrainDisguise, nullptr, offsetof(RA3DisguiseUpdateModuleData, m_terrainDisguise) },
 		{ "AutoDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3DisguiseUpdateModuleData, m_autoDelay) },
 		{ "PreventStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3DisguiseUpdateModuleData, m_preventStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -110,12 +148,74 @@ Bool RA3DisguiseUpdate::busy() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Disguised as PropDisguise, the neutral player's */
+/** (2026-10-28) what it looks like by itself: the nearest tree within PropScanRadius; else the TerrainDisguise for
+	* the ground it stands on; else PropDisguise */
+//-------------------------------------------------------------------------------------------------
+const ThingTemplate *RA3DisguiseUpdate::propToLookLike() const
+{
+	const RA3DisguiseUpdateModuleData *d = getRA3DisguiseUpdateModuleData();
+	const Object *obj = getObject();
+	// GGC_RA3_DISGUISE_LOG=1: which it took
+	static const bool log = getenv("GGC_RA3_DISGUISE_LOG") && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+	if (d->m_propScanRadius > 0.0f && ThePartitionManager)
+	{
+		TreeFilter trees;
+		PartitionFilter *filters[] = { &trees, nullptr };
+		Real dist = 0.0f;
+		if (Object *tree = ThePartitionManager->getClosestObject(obj, d->m_propScanRadius, FROM_CENTER_2D, filters, &dist))
+		{
+			if (log)
+				fprintf(stderr, "[ra3disguise] %u: the tree %s (id %u) %.1f away\n", obj->getID(), tree->getTemplate()->getName().str(),
+				        tree->getID(), dist);
+			return tree->getTemplate();
+		}
+		// the map's trees that are no objects: the engine makes the map's fluff (CLEARED_BY_BUILD, the trees among it)
+		// the terrain's props, not objects (GameLogic::startNewGame: forceFluffToProp), so they are looked for among
+		// the map's objects (the map file's list, kept while the map is played)
+		const Coord3D *at = obj->getPosition();
+		const MapObject *best = nullptr;
+		Real bestSqr = d->m_propScanRadius * d->m_propScanRadius;
+		for (const MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
+		{
+			const ThingTemplate *t = m->getThingTemplate();
+			if (!t || t->getEditorSorting() != ES_SHRUBBERY)
+				continue;
+			const Real dx = m->getLocation()->x - at->x, dy = m->getLocation()->y - at->y;
+			const Real sqr = dx * dx + dy * dy;
+			if (sqr <= bestSqr)
+			{
+				bestSqr = sqr;
+				best = m;
+			}
+		}
+		if (best)
+		{
+			if (log)
+				fprintf(stderr, "[ra3disguise] %u: the map's tree %s %.1f away\n", obj->getID(), best->getThingTemplate()->getName().str(),
+				        sqrtf(bestSqr));
+			return best->getThingTemplate();
+		}
+	}
+	if (s_terrainClassQuery && !d->m_terrainDisguise.empty())
+	{
+		const Int cls = s_terrainClassQuery(obj->getPosition()->x, obj->getPosition()->y);
+		if (log)
+			fprintf(stderr, "[ra3disguise] %u: no tree within %.0f; the ground's class %d\n", obj->getID(), d->m_propScanRadius, cls);
+		for (const std::pair<Int, AsciiString> &t : d->m_terrainDisguise)
+			if (t.first == cls)
+				if (const ThingTemplate *prop = TheThingFactory->findTemplate(t.second, FALSE))
+					return prop;
+	}
+	return TheThingFactory->findTemplate(d->m_propDisguise, FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Disguised as a prop (propToLookLike), the neutral player's */
 //-------------------------------------------------------------------------------------------------
 void RA3DisguiseUpdate::disguiseAsProp()
 {
 	StealthUpdate *stealth = getObject()->getStealth();
-	const ThingTemplate *prop = TheThingFactory->findTemplate(getRA3DisguiseUpdateModuleData()->m_propDisguise, FALSE);
+	const ThingTemplate *prop = propToLookLike();
 	Player *neutral = ThePlayerList->getNeutralPlayer();
 	if (stealth && prop && neutral)
 		stealth->disguiseAsTemplate(prop, neutral->getPlayerIndex());

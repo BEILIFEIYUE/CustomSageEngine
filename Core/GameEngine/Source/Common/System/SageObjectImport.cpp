@@ -3248,8 +3248,11 @@ std::string Importer::object(const Asset &go)
 		kinds += std::string(kinds.empty() ? "" : " ") + "IGNORED_IN_GUI";
 	if (!kinds.empty())
 		s += "  KindOf = " + kinds + "\n";
-	// (the engine has no "UNIT" sorting: everything else is filed as man-made)
-	s += std::string("  EditorSorting = ") + (structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : "MISC_MAN_MADE") + "\n";
+	// (the engine has no "UNIT" sorting: everything else is filed as man-made). (2026-10-28) A tree (Red Alert 3's
+	// KindOf CAN_TOPPLE, which the engine has not got) is filed as SHRUBBERY: what the Mirage tank looks for to look
+	// like (RA3DisguiseUpdate). The sorting is only the WorldBuilder's otherwise
+	const bool tree = !structure && hasKindOf(t, "CAN_TOPPLE");
+	s += std::string("  EditorSorting = ") + (structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : tree ? "SHRUBBERY" : "MISC_MAN_MADE") + "\n";
 	// (R5.6) crushing: CrusherInfo's levels; a crusher crushes what has a lower crushable level (the engine's rule too);
 	// 127, the default, is never crushed. (R5.10) The levels while in some model conditions (ExtraCrushLevels: the King
 	// Oni charging, a tank buster in its hole): RA3ExtraCrushLevels
@@ -5114,7 +5117,8 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R5.10) disguises: the engine's (a StealthUpdate with DisguisesAsTeam) and when, RA3DisguiseUpdate. At an object
 			// (the spy, the Sudden transport) or, with TerrainData, by itself as a prop when it stands still (the Mirage
-			// tank: the first one's object; the one for the ground it stands on: not yet)
+			// tank). (2026-10-28) Which prop: the nearest tree within ScanRadiusForPropDisguise (PropScanRadius), else
+			// the TerrainData for the ground it stands on (TerrainDisguise: TerrainClassType, object), else the first
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			if (!spId)
 				res.skipped.push_back("Behaviors/SpecialDisguiseUpdate (no template)");
@@ -5130,12 +5134,17 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = RA3DisguiseUpdate ModuleTag_RA3Disguise\n";
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    UnpackTime = " + num(roundf(m.getFloat("UnpackTime") * 1000)) + "\n";
+				bool first = true;
 				for (const TokenObject &td : m.list("TerrainData"))
 					if (const Asset *prop = ref(td, "ObjectTemplate", "GameObject"))
 					{
-						behaviors += "    PropDisguise = " + createdObject(*prop) + "\n";
-						break;
+						if (first)
+							behaviors += "    PropDisguise = " + createdObject(*prop) + "\n";
+						first = false;
+						behaviors += "    TerrainDisguise = " + num(td.getInt("TerrainClass")) + " " + createdObject(*prop) + "\n";
 					}
+				if (m.getFloat("ScanRadiusForPropDisguise") > 0)
+					behaviors += "    PropScanRadius = " + num(m.getFloat("ScanRadiusForPropDisguise")) + "\n";
 				const std::string prevent = specialPowerPrevent(spId);
 				if (!prevent.empty())
 					behaviors += "    PreventStatus = " + prevent + "\n";

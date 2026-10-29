@@ -128,6 +128,17 @@
 
 ## 2026-10-28
 
+### 幻影坦克挑树、自己看是一闪一闪的树；驻军旗；标枪兵的激光（第 3 步）
+- **幻影坦克伪装成什么**（V4：原版是旁边的绿色棕榈，我们是棕色阔叶树）：
+  - 原版数据 `SpecialDisguiseUpdate` 有 `ScanRadiusForPropDisguise="250"` 和按地表类别的 `TerrainData`（草地、杂项 → 树 1，雪 → 树 2，泥、土、悬崖、沙、岩石 → 石头，道路 → 卡车）。我们以前只用第一个。
+  - 现在：250 以内最近的树（红警 3 的 KindOf `CAN_TOPPLE`，引擎没有这个 KindOf，导入时把这类物体的 `EditorSorting` 记成 `SHRUBBERY`，这个字段只有地图编辑器用）；没有树时按脚下的地表类别查 `TerrainData`（地形画法注册的 `RA3TerrainRender::terrainClassAt`）；都没有时用第一个。
+  - 地图上的树不是物体：引擎把能被建筑清掉的点缀物（树在其中）做成地形的道具（`GameLogic::startNewGame` 的 `forceFluffToProp`），所以在地图文件的物体列表里找。
+  - 场景 `build/v4/mirage.txt`、`mirage2.txt`：棕榈旁的幻影坦克变成那棵棕榈（HV_Tree01，28.6 远）；草地上没有树的变成树 1，土上的变成石头。`GGC_RA3_DISGUISE_LOG=1` 打出挑了什么。
+- **自己看伪装的幻影坦克**（V4 记的"不撤伪装"其实是这个）：原版 test2 f7185–7260 量棕榈的绿色像素：树亮 14 帧、灭 16 帧，每 2 秒一次（亮在 f7185.5、7215.8、7245.5），坦克本身一直照常画。我们以前树一直在。现在自己和盟友看时树照这个节奏一闪一闪，敌人看到的树不闪。`GGC_RA3_DISGUISE_BLINK=0` 不闪。
+- **驻军旗**（V4：原版 f1580 酒店楼顶有黄旗，我们没有）：平民建筑的旗（`Includes/GarrisonFlagArmor*Draw.xml`）要 `GARRISONED` 加 `USER_1`（盟军）/ `USER_2`（苏联）/ `USER_3`（帝国）。红警 3 由建筑主人的阵营升级（`Upgrade_AlliesFaction` 等，阵营模板的 `InitialUpgrade`）通过 `ModelConditionUpgrade` 设，我们的玩家没有这些升级。现在 `GarrisonContain` 在红警 3 里按里面的人的阵营直接设。场景 `build/v4/flag.txt`：维和步兵进酒店后楼顶有旗、出来后旗没了。
+- **标枪兵的激光**（V4：原版 f8248–8392 激光线和红点一直在，我们只有开火时 0.3 秒）：标枪兵的 `LaserDraw` 有 `WeaponSlotID="1"`（全部数据里只有它和一艘船有），锁定模式的武器有 `ActivateLaserNugget`。现在带 `WeaponSlotID` 的激光在物体用带这个激光的武器攻击期间一直亮（锁定的 3.5 秒加开火），指向目标或强制攻击的地点。场景 `build/v4/javelin.txt`：开锁定后攻击，第 13 帧起激光一直亮。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 地面的焦痕（FXList 的 TerrainScorch，第 3 步）
 - 数据里 55 个 FXList 有 `TerrainScorch`（车辆、飞机的死亡，炸弹、导弹的爆炸），我们以前不播。
 - 现在播：在那里的地面上加一块焦痕（水上不加），最多 512 块，满了去掉最老的（将军也是一直留着）。
