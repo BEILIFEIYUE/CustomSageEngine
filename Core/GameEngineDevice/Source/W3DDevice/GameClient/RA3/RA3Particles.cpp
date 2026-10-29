@@ -240,6 +240,7 @@ struct System
 	float bolt[2][6] = {};          // (a Lightning system's waves: amplitude, frequency, phase at its start and its end)
 	float swarmSteps = 0;           // (a Swarm system's particles: the part of a step not yet taken)
 	float lastAt[3] = {0, 0, 0};    // (2026-10-29) where it was at the last update (the bursts since are spread from there)
+	bool fresh = true;              // (2026-10-29) not updated yet: made since the last frame (its first update ages it 0)
 	float rand01()
 	{
 		random = random * 1664525u + 1013904223u;
@@ -1035,6 +1036,18 @@ void updateWavePoints(float now)
 bool update(System &s, float dtFrames, float clockFrame)
 {
 	const Template &t = *s.t;
+	// (2026-10-29, test4) a system made since the last frame (by the logic, at its time: the frame's) is not aged by the
+	// time before it was made: its first burst comes out now, at age 0. It used to be dated a whole frame back -- at
+	// the 15 frames a second of the pictures 2 particle frames, so an explosion's flash (SovietV4RocketExplosionFlash,
+	// white for 5 % of its 50 frames) was always drawn orange and dim already; the original's first picture shows it
+	// white over half the screen (test4 f8468). GGC_RA3_FRESH_OLD=1: aged by the whole frame, as before
+	static const bool freshOld = getenv("GGC_RA3_FRESH_OLD") && getenv("GGC_RA3_FRESH_OLD")[0] == '1';
+	if (s.fresh)
+	{
+		s.fresh = false;
+		if (!freshOld)
+			dtFrames = 0;
+	}
 	s.age += dtFrames;
 	// (2026-10-28) paused: what would be due meanwhile is not made up for when it goes on
 	if (s.paused && s.nextBurst < s.age)
