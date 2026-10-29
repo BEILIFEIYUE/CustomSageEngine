@@ -198,8 +198,9 @@ void RA3EjectPassengersUpdate::ejectOne()
 	if (!hiddenFlight())
 	{
 		// (seen: the man-cannon's shot up to Height over the place, then the parachute; a paratrooper from where it is.
-		// Down under the parachute at about 6 a frame: the original's conscript, ~200 in some 30 frames)
-		const Real FALL_PER_FRAME = 6.0f;
+		// Down under the parachute at about 4.5 a frame: the original's conscript opens it about f4050 and is still in the
+		// air at f4070)
+		const Real FALL_PER_FRAME = 4.5f;
 		f.fromPos.z += 20.0f;
 		f.topZ = m_targeted ? land.z + d->m_height : f.fromPos.z;
 		f.fallFrame = m_targeted ? now + flight : now;
