@@ -3,7 +3,7 @@
 -- right button or Esc gives it up. One aim at a time; placing a building (hud/commandbar.lua) ends it too (ui.capture).
 -- (R10.15) A player power's radius cursor lies on the ground under the mouse meanwhile (game.aimCursor).
 --
--- aim.start(what, fn(x, y, picked) [, mode])   what: a name for it (aim.what()); fn gets the map's x, y and game.pick's
+-- aim.start(what, fn(x, y, picked) [, mode [, step]])   what: a name for it (aim.what()); fn gets the map's x, y and game.pick's
 --   table; (R11.3) mode: one of game.commandMode's ("forceAttack", "forceMove"), on while it is aimed (the cursor and the
 --   hints over what is under the mouse are that mode's)
 -- aim.cancel()   aim.what() -> what is aimed, or nil   aim.key(name, down) -> whether it took the key (Esc)
@@ -15,10 +15,11 @@ local aim = {}
 
 local current = nil
 
--- (R10.15) a player power's radius cursor under the mouse while it is aimed (game.aimCursor; none for the rest)
-local function cursor(what)
+-- (R10.15) a player power's radius cursor under the mouse while it is aimed (game.aimCursor; none for the rest);
+-- (the user's superweapon fix) step: which pick of a power aimed more than once (its cursor for that pick)
+local function cursor(what, step)
   if game and game.aimCursor then
-    game.aimCursor(what)
+    game.aimCursor(what, step)
   end
 end
 
@@ -56,11 +57,11 @@ local function input(event, x, y)
   return false
 end
 
-function aim.start(what, fn, clickMode)
+function aim.start(what, fn, clickMode, step)
   aim.cancel()
   current = { what = what, fn = fn, mode = clickMode }
   ui.capture(input, lost)
-  cursor(what)
+  cursor(what, step)
   mode(current, true)
 end
 

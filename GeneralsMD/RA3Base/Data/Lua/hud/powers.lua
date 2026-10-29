@@ -35,13 +35,28 @@ local function atDepth(obj, depth)
   return nil
 end
 
--- the powers the bar shows: the spell book's that the player may use and that have a button
+-- the powers the bar shows: the player's that it may use and that have a button. (The user's superweapon fix) In its
+-- spell book's order (game.playerPowers: its PlayerPowerManager), each from the object that has it ready soonest: the
+-- spell book (the protocols) or one of the player's buildings (the superweapons: the Proton Collider, the
+-- Chronosphere); a button aimed once for each of its powers in turn (button.steps: the Chronosphere's pick, then where
+-- it goes) is ready when they all are
 local function current()
-  local p = game.player()
-  local book = p and p.spellBook
-  local o = book and book > 0 and game.object(book)
   local out = {}
-  for _, pw in ipairs(o and o.powers or {}) do
+  local list = game.playerPowers and game.playerPowers()
+  if not list then
+    local p = game.player()
+    local book = p and p.spellBook
+    local o = book and book > 0 and game.object(book)
+    list = {}
+    for _, pw in ipairs(o and o.powers or {}) do
+      list[#list + 1] = { name = pw.name, ready = pw.ready, readyIn = pw.readyIn, usable = pw.usable, source = book }
+    end
+  end
+  local byName = {}
+  for _, pw in ipairs(list) do
+    byName[pw.name] = pw
+  end
+  for _, pw in ipairs(list) do
     if pw.usable then
       local b = s.buttons[pw.name]
       if b == nil then
@@ -49,7 +64,15 @@ local function current()
         s.buttons[pw.name] = b
       end
       if b then
-        out[#out + 1] = { name = pw.name, ready = pw.ready, readyIn = pw.readyIn, button = b, source = book }
+        local ready, readyIn = pw.ready or 0, pw.readyIn or 0
+        for _, step in ipairs(b.steps or {}) do
+          local other = byName[step]
+          if other then
+            ready = math.min(ready, other.ready or 0)
+            readyIn = math.max(readyIn, other.readyIn or 0)
+          end
+        end
+        out[#out + 1] = { name = pw.name, ready = ready, readyIn = readyIn, button = b, source = pw.source }
       end
     end
   end
@@ -78,6 +101,26 @@ function powers.use(power)
     return game.power(power.source, power.name)
   end
   s.aimed = power.name
+  s.aimStep = nil
+  -- (the user's superweapon fix) one place for each of its powers in turn (the Chronosphere: what to take, then where),
+  -- each pick with its own radius cursor
+  local steps = power.button.steps
+  if steps and #steps > 1 then
+    local step = 1
+    local function pick(x, y)
+      game.power(power.source, steps[step], x, y)
+      step = step + 1
+      if step <= #steps then
+        s.aimed = power.name
+        s.aimStep = step
+        aim.start(power.name, pick, nil, step)
+      else
+        s.aimStep = nil
+      end
+    end
+    aim.start(power.name, pick, nil, 1)
+    return true
+  end
   aim.start(power.name, function(x, y)
     game.power(power.source, power.name, x, y)
   end)
@@ -195,7 +238,8 @@ function powers.update(ms)
   end
   -- aiming: only while the power is still ready
   local aimed = powers.aiming()
-  if aimed then
+  -- (the second pick of a power aimed twice: its first power is used, the button no longer ready)
+  if aimed and not (s.aimStep and s.aimStep > 1) then
     local still = false
     for _, p in ipairs(s.list) do
       still = still or (p.name == aimed and p.ready >= 1)

@@ -1994,13 +1994,94 @@ int gPowerButton(lua_State *L)
 	// (R7.6) a player power's button: its picture and texts, how many places it needs
 	RA3UIData::Button b;
 	int targets = 0;
-	if (!RA3UIData::powerButton(luaL_checkstring(L, 1), b, &targets))
+	std::vector<std::string> steps;
+	if (!RA3UIData::powerButton(luaL_checkstring(L, 1), b, &targets, &steps))
 	{
 		lua_pushnil(L);
 		return 1;
 	}
 	pushButton(L, b);
 	setInteger(L, "targets", targets);
+	// (the user's superweapon fix) a button aimed once for each of its powers in turn (the Chronosphere: its pick, then
+	// where it goes): their names
+	if (!steps.empty())
+	{
+		lua_createtable(L, static_cast<int>(steps.size()), 0);
+		for (size_t k = 0; k < steps.size(); ++k)
+		{
+			lua_pushstring(L, steps[k].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+		}
+		lua_setfield(L, -2, "steps");
+	}
+	return 1;
+}
+
+namespace
+{
+struct PowerSourceFind
+{
+	const SpecialPowerTemplate *sp = nullptr;
+	Object *best = nullptr;
+	UnsignedInt bestReady = ~0u;
+};
+
+void findPowerSource(Object *obj, void *userData)
+{
+	PowerSourceFind *f = static_cast<PowerSourceFind *>(userData);
+	if (!obj || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
+		return;
+	SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(f->sp);
+	if (!spm)
+		return;
+	const UnsignedInt ready = spm->getReadyFrame();
+	if (!f->best || ready < f->bestReady)
+	{
+		f->best = obj;
+		f->bestReady = ready;
+	}
+}
+}
+
+/// (the user's superweapon fix) game.playerPowers() -> the local player's powers in its spell book's order
+/// (PlayerPowerManager): { { name, source, ready, readyIn, usable }, ... }; each with the object that has it ready
+/// soonest: the spell book itself (the protocols), else one of the player's buildings, built and not being sold (the
+/// superweapons: the Proton Collider's, the Chronosphere's); one no object has is left out
+int gPlayerPowers(lua_State *L)
+{
+	lua_newtable(L);
+	Player *p = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	Object *book = p && TheGameLogic ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	if (!book || !TheSpecialPowerStore)
+		return 1;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	lua_Integer n = 0;
+	for (const std::string &name : RA3UIData::playerPowers(book->getTemplate()->getName().str()))
+	{
+		const std::string engine = Sage::definitionPrefix() + name;
+		const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str()));
+		if (!sp)
+			continue;
+		Object *source = book->getSpecialPowerModule(sp) ? book : nullptr;
+		if (!source)
+		{
+			PowerSourceFind f;
+			f.sp = sp;
+			p->iterateObjects(findPowerSource, &f);
+			source = f.best;
+		}
+		SpecialPowerModuleInterface *spm = source ? source->getSpecialPowerModule(sp) : nullptr;
+		if (!spm)
+			continue;
+		lua_createtable(L, 0, 5);
+		setString(L, "name", engine.c_str());
+		setInteger(L, "source", static_cast<lua_Integer>(source->getID()));
+		setNumber(L, "ready", spm->getPercentReady());
+		const UnsignedInt ready = spm->getReadyFrame();
+		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
+		setBool(L, "usable", TheSpecialPowerStore->canUseSpecialPower(source, sp) != FALSE);
+		lua_rawseti(L, -2, ++n);
+	}
 	return 1;
 }
 
@@ -2047,11 +2128,21 @@ int gAbilities(lua_State *L)
 		lua_createtable(L, 0, 12);
 		setString(L, "command", c.name.c_str());
 		setString(L, "type", c.type.c_str());
-		// the place or object it is aimed at (LogicCommandOptions: NEED_TARGET_POS 8; ENEMY, NEUTRAL, ALLY_OBJECT 0..2)
+		// the place or object it is aimed at (LogicCommandOptions: NEED_TARGET_POS 8; ENEMY, NEUTRAL, ALLY_OBJECT 0..2);
+		// (the user's ability fix) without them its special power's TargetType: LOCATION (and LOCATION_AND_ANGLE: the
+		// MCVs' unpack) a place, OBJECT an object, OBJECT_OR_LOCATION ("either": the carrier's EMP missile) one of them
 		if (c.options & (1u << 8))
 			setString(L, "target", "position");
 		else if (c.options & 7u)
 			setString(L, "target", "object");
+		else if (c.targetType == 0 || c.targetType == 1)
+			setString(L, "target", "position");
+		else if (c.targetType == 2)
+			setString(L, "target", "object");
+		else if (c.targetType == 3)
+			setString(L, "target", "either");
+		if (c.targetType == 1)
+			setBool(L, "angle", true);
 		if (!c.upgrade.empty())
 			setString(L, "upgrade", (Sage::definitionPrefix() + c.upgrade).c_str());
 		if (!c.object.empty())
@@ -2585,7 +2676,18 @@ int gAimCursor(lua_State *L)
 		if (!sp && TheSpecialPowerStore)
 			sp = TheSpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
 		radius = sp ? sp->getRadiusCursorRadius() : 0.0f;
-		const bool has = RA3UIData::powerRadiusCursor(power, c);
+		// (the user's superweapon fix) game.aimCursor(power, step): a button aimed more than once, that pick's cursor and
+		// the radius of the power it uses
+		const int step = lua_isnumber(L, 2) ? static_cast<int>(lua_tointeger(L, 2)) - 1 : -1;
+		if (step >= 0)
+		{
+			RA3UIData::Button b;
+			std::vector<std::string> steps;
+			if (RA3UIData::powerButton(power, b, nullptr, &steps) && step < static_cast<int>(steps.size()))
+				if (const SpecialPowerTemplate *s = TheSpecialPowerStore->findSpecialPowerTemplate(steps[step].c_str()))
+					radius = s->getRadiusCursorRadius();
+		}
+		const bool has = RA3UIData::powerRadiusCursor(power, c, step);
 		static std::set<std::string> told;
 		if (told.insert(power).second)
 			fprintf(stderr, "[ra3ui] radius cursor of %s: %s, radius %.0f, %u parts\n", power, sp ? "a power" : "no such power",
@@ -3422,6 +3524,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"debugDrawn", gDebugDrawn},
 	{"debugWindowShot", gDebugWindowShot},
 	{"powerButton", gPowerButton},
+	{"playerPowers", gPlayerPowers},
 	{"protocolButton", gProtocolButton},
 	{"protocolStore", gProtocolStore},
 	{"abilities", gAbilities},

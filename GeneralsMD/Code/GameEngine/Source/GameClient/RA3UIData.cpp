@@ -26,6 +26,7 @@
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <set>
@@ -103,10 +104,12 @@ const std::map<uint32_t, uint32_t> &byReference(const char *type, uint32_t slot,
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-bool RA3UIData::powerButton(const char *power, Button &out, int *targets)
+bool RA3UIData::powerButton(const char *power, Button &out, int *targets, std::vector<std::string> *steps)
 {
 	if (targets)
 		*targets = 0;
+	if (steps)
+		steps->clear();
 	if (!power)
 		return false;
 	static std::map<uint32_t, uint32_t> buttons;	// special power -> its PlayerPowerButtonTemplate
@@ -129,11 +132,47 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets)
 		else if (kind != Sage::hash("PlayerPowerButtonTemplateData"))
 			*targets = 1;
 	}
+	// (the user's superweapon fix) the Chronosphere's, the Chrono Swap's button (MultiplePowersTargetedPower): a place
+	// for each of its powers in turn (AdditionalSpecialPowerTemplate: the pick, then where it goes)
+	if (button->u32(data) == Sage::hash("MultiplePowersTargetedPlayerPowerButtonTemplateData"))
+	{
+		const Sage::TokenObject d = Sage::TokenObject::root(*button).object("Data");
+		std::vector<std::string> names;
+		for (uint32_t id : d.valid() ? d.ids("AdditionalSpecialPowerTemplate") : std::vector<uint32_t>())
+			if (const Asset *sp = findAsset("SpecialPowerTemplate", id))
+				names.push_back(Sage::definitionPrefix() + sp->instanceName());
+		if (!names.empty())
+		{
+			if (targets)
+				*targets = static_cast<int>(names.size());
+			if (steps)
+				*steps = names;
+		}
+	}
 	return stateData(refAsset(*button, data + 4, "ButtonSingleStateData"), out);
 }
 
 //-------------------------------------------------------------------------------------------------
-bool RA3UIData::powerRadiusCursor(const char *power, std::vector<DecalComponent> &out)
+std::vector<std::string> RA3UIData::playerPowers(const char *spellBook)
+{
+	std::vector<std::string> out;
+	const Asset *go = spellBook && TheSageAssetManager ? TheSageAssetManager->find("GameObject", Sage::dataObjectName(spellBook).c_str()) : nullptr;
+	if (!go || !go->data)
+		return out;
+	for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
+		if (b.isType("PlayerPowerManagerBehavior") || b.isType("PlayerPowerManager"))
+		{
+			const Asset *sp = b.getRef("SpecialPowerTemplate");
+			if (!sp)
+				sp = findAsset("SpecialPowerTemplate", b.getId("SpecialPowerTemplate"));
+			if (sp && std::find(out.begin(), out.end(), std::string(sp->instanceName())) == out.end())
+				out.push_back(sp->instanceName());
+		}
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool RA3UIData::powerRadiusCursor(const char *power, std::vector<DecalComponent> &out, int step)
 {
 	out.clear();
 	if (!power)
@@ -149,6 +188,14 @@ bool RA3UIData::powerRadiusCursor(const char *power, std::vector<DecalComponent>
 		return false;
 	const Sage::TokenObject data = Sage::TokenObject::root(*button).object("Data");
 	const Asset *cursor = data.valid() && data.has("RadiusCursor") ? data.getRef("RadiusCursor") : nullptr;
+	// (the user's superweapon fix) a button aimed more than once: the cursor of that pick (AdditionalRadiusCursor)
+	if (step >= 0 && data.valid() && data.has("AdditionalRadiusCursor"))
+	{
+		const std::vector<uint32_t> cursors = data.ids("AdditionalRadiusCursor");
+		if (step < static_cast<int>(cursors.size()))
+			if (const Asset *c = findAsset("RadiusCursor", cursors[step]))
+				cursor = c;
+	}
 	if (!cursor || !cursor->data)
 	{
 		static std::set<std::string> told;
@@ -252,6 +299,15 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 		return a ? std::string(a->instanceName()) : std::string();
 	};
 	out.power = named(12, "SpecialPowerTemplate");
+	// (the user's ability fix) what it is aimed at: Red Alert 3's special power commands mostly leave LogicCommandOptions
+	// empty, their power's TargetType says it (the MCVs' unpack: LOCATION_AND_ANGLE; the carrier's EMP missile:
+	// OBJECT_OR_LOCATION)
+	{
+		const uint32_t at = cmd->u32(12);
+		const Asset *sp = at && at + 4 <= cmd->size ? refAsset(*cmd, at, "SpecialPowerTemplate") : nullptr;
+		if (sp && sp->data)
+			out.targetType = Sage::TokenObject::root(*sp).getInt("TargetType", 4);
+	}
 	out.upgrade = named(16, "UpgradeTemplate");
 	out.object = named(20, "GameObject");
 	// its button

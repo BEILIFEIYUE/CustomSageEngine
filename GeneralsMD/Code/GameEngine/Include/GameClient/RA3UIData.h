@@ -62,7 +62,12 @@ struct Button
 /// a player power's button (the protocol bar): power is the engine's special power ("RA3_<SpecialPowerTemplate>") or
 /// the template's own name; targets: how many places the player picks for it (0: none, it goes off at once). False
 /// if it has no button.
-bool powerButton(const char *power, Button &out, int *targets = nullptr);
+bool powerButton(const char *power, Button &out, int *targets = nullptr, std::vector<std::string> *steps = nullptr);
+
+/// (the user's superweapon fix) the powers a spell book (its GameObject's name) lists for its player, in order (its
+/// PlayerPowerManager modules' SpecialPowerTemplate: the protocols and the superweapons, whose powers are on their
+/// buildings); Red Alert 3's names
+std::vector<std::string> playerPowers(const char *spellBook);
 
 /// (R10.15, the user's issue 19) one part of a radius cursor (Red Alert 3's RadiusDecalComponent): a texture laid on the
 /// ground around the place aimed at, added or blended, its opacity pulsing between two values (OpacityMin/Max, so many
@@ -78,7 +83,7 @@ struct DecalComponent
 };
 /// a player power's radius cursor (its PlayerPowerButtonTemplate's targeted data's RadiusCursor, RadiusCursors.xml): the
 /// decal drawn on the ground under the mouse while the power is aimed; false if it has none
-bool powerRadiusCursor(const char *power, std::vector<DecalComponent> &out);
+bool powerRadiusCursor(const char *power, std::vector<DecalComponent> &out, int step = -1);
 
 /// a protocol's button in the store (playerTech: "PlayerTech_Allied_SatelliteSweep"); false if it has none
 bool protocolButton(const char *playerTech, Button &out);
@@ -94,6 +99,8 @@ struct Command
 	std::string type;				///< its LogicCommandType ("SPECIAL_POWER", "EVACUATE", "OBJECT_UPGRADE", ...)
 	uint32_t options = 0;			///< LogicCommandOptions bits
 	std::string power;				///< the SpecialPowerTemplate it uses (Red Alert 3's name; the engine's: RA3_<name>)
+	int targetType = -1;			///< (the user's ability fix) its TargetType: 0 LOCATION, 1 LOCATION_AND_ANGLE, 2 OBJECT,
+									///< 3 OBJECT_OR_LOCATION, 4 NONE; -1: no special power
 	std::string upgrade;			///< the UpgradeTemplate
 	std::string object;				///< the GameObject
 	std::vector<Button> states;		///< its button's states (a toggle: one for each); empty: no button

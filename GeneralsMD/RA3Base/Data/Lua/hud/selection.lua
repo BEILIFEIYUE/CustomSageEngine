@@ -236,16 +236,23 @@ local function useAbility()
       end
     end
   end
-  if a.target == "position" or a.target == "object" then
-    aim.start(a.power, function(x, y, at)
+  -- (the user's ability fix) "position": the place clicked; "object": the object clicked (a click on the ground keeps
+  -- aiming); "either" (the carrier's EMP missile): the object clicked, else the place
+  if a.target == "position" or a.target == "object" or a.target == "either" then
+    local function aimed(x, y, at)
+      if a.target == "object" and not at.object then
+        aim.start(a.power, aimed)
+        return
+      end
       for _, id in ipairs(users) do
-        if a.target == "object" and at.object then
+        if a.target ~= "position" and at.object then
           game.power(id, a.power, at.object)
         else
           game.power(id, a.power, x, y)
         end
       end
-    end)
+    end
+    aim.start(a.power, aimed)
   else
     for _, id in ipairs(users) do
       game.power(id, a.power)

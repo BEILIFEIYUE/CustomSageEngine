@@ -126,6 +126,67 @@
 
 ---
 
+## 2026-10-29
+
+### 矿车模块：开上转盘、转 180 度、车头朝前开出去（用户要求的三个逻辑模块之一）
+- **现象**：以前用将军的补给站、补给中心代替。矿车停在矿场边上 11 秒（矿场的四段时间加起来），在精炼厂停 2 秒，不上转盘也不转身。矿场的吊臂一直是放矿的样子。
+- **原版**（数据，以及 test4 录像 f1215–1515）：
+  - 矿车车头朝前开上转盘（`QueueDockBehavior` 的 `DockStart` → `DockAction`），转盘带着它转 180 度，再车头朝前开出去（`DockEnd` 朝外）。转盘骨骼 `TurnTableBoneName = BONE_TABLE` 没有动画通道，是代码转的。
+  - 精炼厂：转 30 帧（2 秒），和爪子卸矿同时进行。
+  - 矿场：吊臂放矿（`DeliveryTime` 2 秒，`DOCKING_ACTIVE`），转盘同时转。之后吊臂趁矿车不在去取下一斗：`MoveToExtractTime` 3.5 秒（`DOCKING_RETURN`）、`ExtractTime` 2 秒（`DOCKING_EXTRACT`）、`MoveToDeliverTime` 3.5 秒（`DOCKING_MOVEBACK`）。矿车只等吊臂还没回来的那一段。
+- **修改**：
+  - `DockUpdate` 加 `RA3TurnTableBone`：
+    - 矿车停到 `DockAction` 时转盘开始转。矿车从朝里转到朝外（逆时针约半圈，按它实际的朝向补齐），同时挪到转盘中心。
+    - 转盘转到的角度交给画面（`DockUpdateInterface::getRA3TurnTable`，按画面的时刻在两个逻辑帧之间插值）。
+    - 码头空着时，第一辆来的矿车直接开到入口，不先去旁边的等候位（`Que01` 只在有车占着码头时用）。
+    - 这类码头允许穿行：矿场的平台在它的外形里，以前矿车停在平台边上。
+  - `SupplyWarehouseDockUpdate`（矿场）的吊臂：
+    - 新字段：四段时间 `RA3DeliveryTime` 等，四个模型条件 `RA3DeliveryCondition` 等。
+    - 吊臂拿着矿等在转盘上方。矿车一上来就放矿，同时转盘转；放完矿才算装好，矿车开走，吊臂再去取下一斗。
+    - 矿车每帧问一次（`getActionDelayForDock` 返回 1）。
+  - `SupplyCenterDockUpdate`（精炼厂）：矿车停好就开始转，转的时间是矿车的 `DeliveryTime`。转完卸矿，精炼厂和矿车都去掉 `DOCKING_ACTIVE`（爪子收回，播 `TRANS_Unload`）。
+  - 新模型条件 `DOCKING_EXTRACT`、`DOCKING_RETURN`、`DOCKING_MOVEBACK`，只给画面用。
+  - `RA3ModelDraw`：有转盘的码头，把模型里的转盘骨骼转到这个角度（和炮塔用同一套骨骼控制）。
+  - 以上只对导入时写了这些字段的红警 3 码头生效，将军的补给站、补给中心不变。转盘状态不存档：转到一半时存档，读档后转盘停在原处。
+- **验证**：场景 `tools/ra3/scenarios/ra3_miner.txt`，`GGC_RA3_DOCK_LOG=1` 会打出每一步。盟军精炼厂建在矿场旁边，用它送的矿车：
+  - 矿场：f120 开上转盘（朝向 -42，正对是 -45）；f121–151 放矿，同时转 177 度；f172 开出。
+  - 精炼厂：f240 开上转盘，f240–270 转，f291 开出。
+  - 吊臂从 f151 起，经 3.5 + 2 + 3.5 秒回到转盘上方。
+  - 一趟来回约 236 帧，原版约 150 帧：我们的矿车从入口开上转盘比原版慢。
+- 将军 test1、6v6 的 CRC 不变。
+
+### 需要选目标的技能；超级武器的按钮（用户要求的另两个逻辑模块）
+- **需要选目标的技能**：
+  - 现象：MCV、航母 EMP 导弹等技能，点了按钮就在原地放：MCV 原地展开，导弹打在自己脚下。
+  - 原因：界面只看 LogicCommand 的 `Options` 判断要不要选目标。红警 3 的特殊技能命令大多不写 `Options`，要什么目标写在 `SpecialPowerTemplate` 的 `TargetType` 里。这样的命令有 29 个：
+    - 地点（有的加角度）：三方 MCV、帝国核心、盟军矿车展开、苏联勘测车、碉堡建造、海豚和镰刀跳跃；
+    - 单位或地点：航母 EMP、将军战舰冲撞、两个冲锋；
+    - 单位：间谍和突袭运输车的伪装、娜塔莎狙驾驶员、Yari 自杀攻击。
+  - 修改：
+    - `RA3UIData::command` 读出 `TargetType`。
+    - `game.abilities`：`Options` 为空时按 `TargetType` 给 `target`（"position" / "object" / "either"）；`LOCATION_AND_ANGLE` 另加 `angle`。
+    - `selection.lua`："either" 点到单位就打单位，否则打地点；"object" 点到地面时继续瞄准。
+    - 逻辑补一处：去某地放技能的单位走不到、停下不动时，等 10 秒放弃。以前会一直等，例如 MCV 被叫到石头边，停在 145 外不动。地点放不下建筑时照旧不展开（`CHECK_BUILD_ASSISTANT`）。
+  - 还没做：拖动鼠标定朝向（`LOCATION_AND_ANGLE` 的角度现在用建筑的默认朝向），以及放之前的建筑虚影。
+- **超级武器的按钮**：
+  - 现象：质子对撞机、超时空传送仪造好后，左边技能栏没有按钮。
+  - 原因：
+    - 技能栏只列技能书这个物体自己的特殊技能模块。超级武器的模块在建筑上，技能书里只有一条 `PlayerPowerManager` 登记。
+    - 超时空要选两次点（`MultiplePowersTargetedPower`：先选要传走的地方 `ObjectSelect`，再选目的地 `ObjectSpawn`）。以前只瞄准一次，只发第二个技能。
+  - 修改：
+    - `RA3UIData::playerPowers` 按技能书 `PlayerPowerManager` 的顺序列出玩家的技能。
+    - `game.playerPowers()` 为每个技能找技能源：技能书自己有这个模块就用技能书（协议）；否则在玩家已建成、没在出售的建筑里取最快充好的一座（超级武器）；都没有就不列。
+    - `game.powerButton` 对两次选点的按钮给出两个技能（`steps`）。`game.aimCursor(power, step)` 让每次选点用自己的光标（超时空第一下 `_1`，半径 100；第二下 `_2`）。
+    - `powers.lua` 按这个列表显示按钮。两次选点的按钮要两个技能都充好才亮；点下后依次瞄准两次，每次发一个技能。超时空换位（ChronoSwap）是同样的按钮，一并修好。
+- **验证**：
+  - `tools/ra3/scenarios/hud_aimfix.txt`（`Data/Lua/tests/game/aimfix.lua`，用界面的鼠标操作）11 项全部通过：
+    - 技能栏有质子对撞机和超时空，技能源是对应的两座建筑；充能前不亮，充好后亮；
+    - 质子对撞机：点按钮，再点地面，发射；
+    - 超时空：第一下点守护者坦克后仍在瞄准，第二下点远处，坦克被传过去；
+    - MCV：用鼠标选中，技能是选地点；点按钮再点 320 外的地面，MCV 开过去变成建造场。
+  - `hud_build.txt` 60/62，两项失败是已知问题（待办里 R10.14 记的维和步兵右键移动），与这次无关。
+- 将军 test1、6v6 的 CRC 不变。
+
 ## 2026-10-28
 
 ### 死亡时淡出（SlowDeath 的 Fade）；超时空球（第 4 步）

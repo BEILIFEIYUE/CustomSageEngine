@@ -1,0 +1,23 @@
+# The user's three fixes, played with the interface's mouse (Data/Lua/tests/game/aimfix.lua):
+# - the superweapons' buttons on the protocol bar (game.playerPowers: their powers are on their buildings, the spell
+#   book only lists them): the Proton Collider (one place), the Chronosphere (two: what is taken, then where to);
+# - an ability aimed at a place although its command says nothing (its power's TargetType): the MCV's unpack at a place.
+# Windowed: -win -xres 1280 -yres 720 -noFPSLimit -ra3skirmish map_mp_2_feasel1.
+
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn pp4 me AlliedPowerPlant near start -500 150 facing 0
+0: spawn pc me AlliedSuperWeaponAdvanced near start -300 0 facing 0
+0: spawn cs me AlliedSuperWeapon near start -300 -350 facing 0
+0: spawn gt me AlliedAntiVehicleVehicleTech1 near start 300 300 facing 0
+0: spawn m1 me AlliedMCV near start 100 -500 facing 0
+0: everyone stance HOLD_FIRE
+0: lua tests.game.aimfix
+1: camera near start 0 0
+600: pc charge RA3_SpecialPowerParticleCannon
+600: cs charge RA3_SpecialPowerChronosphereObjectSelect
+600: cs charge RA3_SpecialPowerChronosphereObjectSpawn
+3000: quit

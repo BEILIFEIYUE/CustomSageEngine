@@ -294,7 +294,10 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// (R8.7) near a place (APPROACH_NEAR), getting no nearer for APPROACH_PATIENCE (a nanocore going round and round
 		// 40 short of it): there when that near (SETTLE_NEAR), else it gives up; farther off it goes on (a long way round)
 		const Real dist = sqrtf(dx * dx + dy * dy);
-		if (m_atPos && m_moving && !stoppedNear && dist <= APPROACH_NEAR)
+		// (the user's ability fix) the same for one that has stopped farther off (the place out of its reach: an MCV told
+		// to unpack by the rocks stopped 145 short for ever): it gives up after that long
+		const Bool stoppedFar = obj->getAI() && !obj->getAI()->isMoving();
+		if (m_atPos && m_moving && !stoppedNear && (dist <= APPROACH_NEAR || stoppedFar))
 		{
 			if (dist < m_bestDistance - 10.0f)
 			{
