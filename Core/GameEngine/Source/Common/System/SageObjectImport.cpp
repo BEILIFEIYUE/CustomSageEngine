@@ -2268,6 +2268,19 @@ std::string Importer::projectile(const Asset &go)
 			flight += "    SecondPercentIndent = " + num(m.getFloat("SecondPercentIndent") * 100) + "%\n";
 			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
 			flight += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
+			// (2026-10-29, test4; IDA: BezierProjectileBehavior 0x760FB0, 0x6E0FB0) the curve has at most 42 points, one a frame
+			// (the V4's rocket: 54 at its speed); Acceleration: it sets off standing and goes faster by that each Red Alert 3
+			// logic frame (15 a second; the V4 rocket, 0.25: off its launcher slowly, down on its target 13 frames later than
+			// at its full speed all the way); CurveFlattenMinDist. GGC_RA3_BEZIER_OLD=1: none of these, as before
+			static const bool bezierOld = getenv("GGC_RA3_BEZIER_OLD") && getenv("GGC_RA3_BEZIER_OLD")[0] == '1';
+			if (!bezierOld)
+			{
+				flight += "    RA3MaxPathPoints = 42\n";
+				if (m.getFloat("Acceleration") > 0)
+					flight += "    RA3Acceleration = " + num(m.getFloat("Acceleration") * 15 * 15) + "\n";
+				if (m.getFloat("CurveFlattenMinDist") > 0)
+					flight += "    RA3CurveFlattenMinDist = " + num(m.getFloat("CurveFlattenMinDist")) + "\n";
+			}
 			if (m.getFloat("SidewaysDrift") != 0)
 			{
 				flight += "    SidewaysDrift = " + num(m.getFloat("SidewaysDrift")) + "\n";

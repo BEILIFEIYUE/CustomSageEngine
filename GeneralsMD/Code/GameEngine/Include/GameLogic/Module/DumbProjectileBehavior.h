@@ -68,6 +68,10 @@ public:
 	Real m_firstHeightMax;			///< when above m_firstHeight, each shot's first height is one between the two
 	Real m_secondHeightMax;			///< the same for the second height
 	Real m_sidewaysDrift;				///< each shot's curve bends sideways by up to this much
+	// (2026-10-29, test4; IDA: BezierProjectileBehavior 0x760FB0, 0x7D8670, 0x6E0FB0)
+	Real m_ra3Acceleration = 0.0f;			///< Acceleration: it sets off standing and goes faster by this much a frame (INI: distance a second, a second)
+	Int m_ra3MaxPathPoints = 0;				///< the curve's points (one a frame at full speed) are at most this many (Red Alert 3: 42)
+	Real m_ra3CurveFlattenMinDist = 0.0f;	///< CurveFlattenMinDist: a shot nearer than this has its heights (and bend) cut to that share
 	Bool m_pingPongSidewaysDrift;	///< shots bend to alternate sides
 
 
@@ -127,6 +131,9 @@ private:
 	Real									m_flightPathSpeed;				///< flight path speed (in case we must regen it)
 	Int										m_flightPathSegments;			///< number of segments in the flightpath (in case we must regen it)
 	Int										m_currentFlightPathStep;	///< Our current index in the flight path vector.  Quicker than popping off.
+	Real									m_ra3Speed = 0.0f;				///< OpenCNC (Red Alert 3): with m_ra3Acceleration, its speed now (distance a frame)
+	Real									m_ra3Gone = 0.0f;				///< and how far along the curve it has gone
+	Bool									m_ra3AtSpeed = TRUE;			///< up to speed: a point of the curve a frame from now on
 	WeaponBonusConditionFlags		m_extraBonusFlags;
 
   Bool                  m_hasDetonated;           ///<

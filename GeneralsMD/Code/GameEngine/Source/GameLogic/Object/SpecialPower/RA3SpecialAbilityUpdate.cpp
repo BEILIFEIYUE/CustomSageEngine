@@ -392,7 +392,15 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		while (off < -PI)
 			off += 2 * PI;
 		if (fabsf(off) > PI / 36 && now < m_stateEnd)
+		{
+			if (logAbility())
+				fprintf(stderr, "[ra3ability] frame %u %s: turning, %.1f degrees to go\n", now, obj->getTemplate()->getName().str(),
+					off * 180.0f / PI);
 			return UPDATE_SLEEP_NONE;
+		}
+		if (logAbility())
+			fprintf(stderr, "[ra3ability] frame %u %s: faces it (%.1f degrees off)\n", now, obj->getTemplate()->getName().str(),
+				off * 180.0f / PI);
 		if (obj->getAI())
 			obj->getAI()->aiIdle(CMD_FROM_AI);
 		obj->setModelConditionFlags(d->m_unpackConditions);

@@ -60,6 +60,15 @@ bool logFlight()
 	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
 	return on;
 }
+
+/// (2026-10-29, test4) THROWN_PROJECTILE while it flies (the Sickle's jumping animation, STATE_Jumping, and its voice; the
+/// Dolphin's jump and its mist); before, the engine had no such condition and the Sickle flew in its walking pose.
+/// GGC_RA3_THROWN_OLD=1: as before
+bool thrownOld()
+{
+	static const bool old = getenv("GGC_RA3_THROWN_OLD") && getenv("GGC_RA3_THROWN_OLD")[0] == '1';
+	return old;
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -123,6 +132,8 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 	m_secondHeight = d->m_secondHeightMax > d->m_secondHeight ? GameLogicRandomValueReal(d->m_secondHeight, d->m_secondHeightMax) : d->m_secondHeight;
 	m_done = 0;
 	m_state = STATE_FLYING;
+	if (!thrownOld())
+		obj->setModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
 	// held: no orders, no other movement till it is down
 	if (AIUpdateInterface *ai = obj->getAI())
 		ai->aiIdle(CMD_FROM_AI);
@@ -161,6 +172,7 @@ void RA3SelfProjectileUpdate::land()
 	Coord3D pos = *obj->getPosition();
 	pos.z = surfaceAt(pos.x, pos.y);
 	obj->setPosition(&pos);
+	obj->clearModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
 	if (d->m_groundHitWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_groundHitWeapon, obj, &pos);
 	if (d->m_groundHitFX)
@@ -212,6 +224,7 @@ void RA3SelfProjectileUpdate::release()
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
 	getObject()->clearDisabled(DISABLED_HELD);
+	getObject()->clearModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
 }
 
 //-------------------------------------------------------------------------------------------------

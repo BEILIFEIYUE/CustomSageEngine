@@ -320,6 +320,7 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_DOCKING_RETURN,		///< load (OreNodeBehavior's ExtractAnimation, ReturnAnimation, MoveBackAnimation:
 	MODELCONDITION_DOCKING_MOVEBACK,	///< SupplyWarehouseDockUpdate)
 	MODELCONDITION_LAUNCHED,			///< OpenCNC (Red Alert 3): shot up by a man-cannon, before its parachute (RA3EjectPassengersUpdate)
+	MODELCONDITION_THROWN_PROJECTILE,	///< OpenCNC (Red Alert 3): a unit flying itself as a projectile (the Sickle's leap, the Dolphin's jump: RA3SelfProjectileUpdate)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

@@ -106,6 +106,9 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "SecondHeightMax",			INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_secondHeightMax ) },
 		{ "SidewaysDrift",				INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_sidewaysDrift ) },
 		{ "PingPongSidewaysDrift",	INI::parseBool,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_pingPongSidewaysDrift ) },
+		{ "RA3Acceleration",			INI::parseAccelerationReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Acceleration ) },
+		{ "RA3MaxPathPoints",			INI::parseInt,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MaxPathPoints ) },
+		{ "RA3CurveFlattenMinDist",	INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3CurveFlattenMinDist ) },
 
 
 		{ nullptr, nullptr, nullptr, 0 }
@@ -409,6 +412,10 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 		return;
 	}
 	m_currentFlightPathStep = 0;// We are at the first point, because the launching put us there
+	// OpenCNC (Red Alert 3): with an Acceleration it sets off standing (BezierProjectileBehavior 0x77B6C0)
+	m_ra3Speed = 0.0f;
+	m_ra3Gone = 0.0f;
+	m_ra3AtSpeed = d->m_ra3Acceleration <= 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -438,7 +445,10 @@ void DumbProjectileBehavior::ra3Redirect( const Object *victim )
 	m_flightPathStart = *getObject()->getPosition();
 	victim->getGeometryInfo().getCenterPosition( *victim->getPosition(), m_flightPathEnd );
 	if( calcFlightPath( true ) )
+	{
 		m_currentFlightPathStep = 0;
+		m_ra3Gone = 0.0f;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -486,12 +496,19 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 		firstHeight += shotFraction( shot, 1 ) * (d->m_firstHeightMax - d->m_firstHeight);
 	if( d->m_secondHeightMax > d->m_secondHeight )
 		secondHeight += shotFraction( shot, 2 ) * (d->m_secondHeightMax - d->m_secondHeight);
+	// OpenCNC (Red Alert 3, CurveFlattenMinDist): a shot nearer than that has its heights and its bend cut to its share of it
+	// (BezierProjectileBehavior 0x760FB0: the distance in three dimensions)
+	Real flatten = 1.0f;
+	if( d->m_ra3CurveFlattenMinDist > 0.0f && targetDistance < d->m_ra3CurveFlattenMinDist )
+		flatten = targetDistance / d->m_ra3CurveFlattenMinDist;
+	firstHeight *= flatten;
+	secondHeight *= flatten;
 	if( d->m_sidewaysDrift != 0.0f )
 	{
 		const Real across = sqrt( targetVector.X * targetVector.X + targetVector.Y * targetVector.Y );
 		if( across > 0.0f )
 		{
-			Real drift = d->m_sidewaysDrift * (0.5f + 0.5f * shotFraction( shot, 3 ));
+			Real drift = d->m_sidewaysDrift * (0.5f + 0.5f * shotFraction( shot, 3 )) * flatten;
 			const Bool left = d->m_pingPongSidewaysDrift ? ((UnsignedInt)shot & 1u) != 0 : shotFraction( shot, 4 ) < 0.5f;
 			if( !left )
 				drift = -drift;
@@ -513,6 +530,14 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 	{
 		Real flightDistance = flightCurve.getApproximateLength();
 		m_flightPathSegments = ceil( flightDistance / m_flightPathSpeed );
+		// OpenCNC (Red Alert 3): at most so many points (42: a long, slow flight goes faster than its speed), at least two
+		if( d->m_ra3MaxPathPoints > 0 )
+		{
+			if( m_flightPathSegments > d->m_ra3MaxPathPoints )
+				m_flightPathSegments = d->m_ra3MaxPathPoints;
+			if( m_flightPathSegments < 2 )
+				m_flightPathSegments = 2;
+		}
 	}
 
 	// TheSuperHackers @info The way flight paths are used requires at least two curve points.
@@ -736,6 +761,42 @@ UpdateSleepTime DumbProjectileBehavior::update()
 
 	//Otherwise, continue to force the flight path
 	Coord3D flightStep = m_flightPath[m_currentFlightPathStep];
+	// OpenCNC (Red Alert 3, Acceleration: BezierProjectileBehavior 0x6E0FB0): till it is up to speed it goes the way its speed
+	// adds up to along the curve, its speed growing by the acceleration each frame; up to speed (its speed as long as a piece
+	// of the curve it has come along) it goes a point a frame from there, as a shot without one does
+	Bool ra3Between = FALSE;
+	Coord3D ra3PieceFrom, ra3PieceTo;
+	if( !m_ra3AtSpeed && m_flightPath.size() >= 2 )
+	{
+		m_ra3Gone += m_ra3Speed;
+		m_ra3Speed += d->m_ra3Acceleration;
+		Real before = 0.0f;
+		size_t i = 0;
+		for( ; i + 1 < m_flightPath.size(); ++i )
+		{
+			const Coord3D &a = m_flightPath[i];
+			const Coord3D &b = m_flightPath[i + 1];
+			const Real piece = sqrtf( sqr(b.x - a.x) + sqr(b.y - a.y) + sqr(b.z - a.z) );
+			if( m_ra3Speed >= piece )
+				m_ra3AtSpeed = TRUE;
+			if( before + piece > m_ra3Gone )
+			{
+				const Real f = piece > 0.0001f ? (m_ra3Gone - before) / piece : 1.0f;
+				flightStep.x = a.x + (b.x - a.x) * f;
+				flightStep.y = a.y + (b.y - a.y) * f;
+				flightStep.z = a.z + (b.z - a.z) * f;
+				ra3PieceFrom = a;
+				ra3PieceTo = b;
+				ra3Between = TRUE;
+				break;
+			}
+			before += piece;
+		}
+		if( !ra3Between )
+			flightStep = m_flightPath[m_currentFlightPathStep];
+		else
+			m_currentFlightPathStep = (Int)i;
+	}
 	// OpenCNC (Red Alert 3, R5.13): one sent at a place over the sea runs along its surface, not under it (the Akula's
 	// ultra torpedoes from under the surface: they hit the ships on their way)
 	Real seaZ;
@@ -761,6 +822,9 @@ UpdateSleepTime DumbProjectileBehavior::update()
 		  Coord3D prevPos = m_flightPath[m_currentFlightPathStep - 1];
 
 		  Vector3 curDir(flightStep.x - prevPos.x, flightStep.y - prevPos.y, flightStep.z - prevPos.z);
+		  // (OpenCNC, Red Alert 3: between two points while it gathers speed: along that piece of the curve)
+		  if( ra3Between )
+			  curDir.Set(ra3PieceTo.x - ra3PieceFrom.x, ra3PieceTo.y - ra3PieceFrom.y, ra3PieceTo.z - ra3PieceFrom.z);
 		  curDir.Normalize();	// buildTransformMatrix wants it this way
       Matrix3D orientMtx;
 		  orientMtx.buildTransformMatrix(Vector3(flightStep.x, flightStep.y, flightStep.z), curDir);
@@ -885,7 +949,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	XferVersion currentVersion = 1;
 #else
 	// 3: (OpenCNC, R11.2 (8)) the object the shot was fired at (setRA3StoredTarget)
-	XferVersion currentVersion = 3;
+	// 4: (OpenCNC, Red Alert 3's Acceleration) its speed, how far it has gone, whether it is up to speed
+	XferVersion currentVersion = 4;
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -943,6 +1008,12 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	}
 	if( version >= 3 )
 		xfer->xferObjectID( &m_ra3StoredTargetID );
+	if( version >= 4 )
+	{
+		xfer->xferReal( &m_ra3Speed );
+		xfer->xferReal( &m_ra3Gone );
+		xfer->xferBool( &m_ra3AtSpeed );
+	}
 
 }
 

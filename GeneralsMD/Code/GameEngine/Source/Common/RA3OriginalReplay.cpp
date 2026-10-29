@@ -648,7 +648,12 @@ void step(UnsignedInt t)
 	followTheCamera(t);
 	// (the original's frames are 15 a second: at another rate, those up to this frame)
 	const UnsignedInt fps = (UnsignedInt)LOGICFRAMES_PER_SECOND;
-	while (s.next < s.orders.size() && (unsigned long long)s.orders[s.next].frame * fps <= (unsigned long long)t * 15)
+	// (2026-10-29, test4) a frame early: an order goes as a message, which the logic carries out the frame after; the
+	// original's frame is the one it is carried out in (the Sickle turned at once at f4378 for its leap, ours from f4379).
+	// GGC_RA3_ORIG_LATE_OLD=1: in its frame, as before (carried out a frame late)
+	static const Bool lateOld = getenv("GGC_RA3_ORIG_LATE_OLD") && getenv("GGC_RA3_ORIG_LATE_OLD")[0] == '1';
+	const UnsignedInt lead = lateOld ? 0 : 1;
+	while (s.next < s.orders.size() && (unsigned long long)s.orders[s.next].frame * fps <= (unsigned long long)(t + lead) * 15)
 	{
 		const Order &o = s.orders[s.next++];
 		std::string note;
