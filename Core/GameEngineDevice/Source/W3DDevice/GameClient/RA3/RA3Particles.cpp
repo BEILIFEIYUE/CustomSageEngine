@@ -300,14 +300,16 @@ State g;
 /// Time x 30 (GpuParticle.fx; the expiry heap 0x6C1770, 0xCDBC5C = 30 x 0.001 of the same sync clock as Time). Its CPU
 /// particles go a frame a step. So the GPU_PARTICLE systems go by a clock as many times faster than the particle clock as
 /// the effects' Time is (2): their particles' ages, and (not known from the code: the videos' building smoke, too long,
-/// too dense) their bursts and lifetimes. GGC_RA3_GPU_PARTICLE_RATE=<n>: that many times (1: as before)
+/// too dense) their bursts and lifetimes. GGC_RA3_GPU_PARTICLE_RATE=<n>: that many times (1: as before). (IDA round 8:
+/// Time itself is 1x (RA3Render::effectTimeRate); the 2 measured on the videos stays here till the units of the
+/// lifetimes and burst delays are known, 8.1.6)
 float gpuParticleRate()
 {
 	static float rate = -1;
 	if (rate < 0)
 	{
 		const char *e = getenv("GGC_RA3_GPU_PARTICLE_RATE");
-		rate = e && atof(e) > 0 ? (float)atof(e) : RA3Render::effectTimeRate();
+		rate = e && atof(e) > 0 ? (float)atof(e) : 2.0f;
 	}
 	return rate;
 }

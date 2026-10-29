@@ -2257,13 +2257,16 @@ unsigned clientMilliseconds()
 	return (unsigned)(clientSeconds() * 1000.0);
 }
 
+/// (IDA round 8, 8.1.2-8.1.5) Red Alert 3 has one clock: its shaders' Time is the client's seconds, the cloud shadows'
+/// offsets too (no doubling: the cloud shadows moved twice as fast as ours because their space was half as large,
+/// Environment::cloudScale). GGC_RA3_EFFECT_TIME_RATE=<n>: that many times (2: as before)
 float effectTimeRate()
 {
 	static float rate = -1;
 	if (rate < 0)
 	{
 		const char *e = getenv("GGC_RA3_EFFECT_TIME_RATE");
-		rate = e && atof(e) > 0 ? (float)atof(e) : 2.0f;
+		rate = e && atof(e) > 0 ? (float)atof(e) : 1.0f;
 	}
 	return rate;
 }

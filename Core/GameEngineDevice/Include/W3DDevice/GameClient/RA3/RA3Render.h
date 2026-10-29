@@ -234,7 +234,8 @@ struct Environment
 	const Sage::Asset *environmentMap = nullptr; ///< cube map (Objects.LightSpaceEnvironmentMap)
 	const Sage::Asset *cloudTexture = nullptr;   ///< Terrain.Cloud.Texture (shadows of clouds, light 0)
 	const Sage::Asset *macroTexture = nullptr;   ///< Terrain.MacroTexture
-	float cloudScale = 1.0f / 660.0f;           ///< cloud texture repeats per world unit
+	float cloudScale = 0.5f / 660.0f;           ///< cloud texture repeats per world unit (IDA round 8, 8.2.1: 0.5 / the
+	                                            ///< texture's size, WorldPositionMultiplier_XYZZ; Common.fxh ScaleUV / 2)
 	float cloudSpeed[2] = {-0.03f, -0.02f};     ///< cloud texture offset per second
 };
 void setEnvironment(const Environment &env);

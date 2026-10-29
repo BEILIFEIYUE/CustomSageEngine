@@ -191,15 +191,16 @@ void RA3AttributeModifierPool::playFX(const Sage::Asset *fx) const
 //-------------------------------------------------------------------------------------------------
 const Sage::Asset *RA3AttributeModifierPool::shaderOverride() const
 {
+	// (IDA round 8, 8.7.2) the highest Priority (unsigned); of equal ones the later
 	const Sage::Asset *best = nullptr;
-	Int bestPriority = 0;
+	UnsignedInt bestPriority = 0;
 	for (const Active &a : m_active)
 	{
 		const Sage::Asset *s = a.data ? a.data->shader : nullptr;
 		if (!s || !s->data)
 			continue;
-		const Int priority = Sage::TokenObject::root(*s).getInt("Priority");
-		if (!best || priority > bestPriority)
+		const UnsignedInt priority = Sage::TokenObject::root(*s).getU32("Priority");
+		if (!best || priority >= bestPriority)
 		{
 			best = s;
 			bestPriority = priority;

@@ -873,10 +873,11 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// fading in after it lights and out before it goes
 			const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND, left = (b.end - now) / (float)LOGICFRAMES_PER_SECOND;
 			float opacity = 1;
+			// (IDA round 8, 8.8.4) the fade in times the fade out
 			if (r->look.fadeIn > 0 && age < r->look.fadeIn)
 				opacity = age / r->look.fadeIn;
 			if (r->look.fadeOut > 0 && left < r->look.fadeOut)
-				opacity = std::min(opacity, left / r->look.fadeOut);
+				opacity *= std::max(0.0f, left / r->look.fadeOut);
 			if (!viewMade)
 			{
 				viewMade = true;
