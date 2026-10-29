@@ -75,6 +75,17 @@ void pause(SystemId id, bool paused);
 /// whether it still emits or has particles
 bool alive(SystemId id);
 
+/// (2026-10-29, test4) the player colour (0xRRGGBB) the systems made from now on take when their template says
+/// UseHouseColor (the Vacuum Imploder's pink beacon smoke, Natasha's beacon, the Soviet impact glows...); -1: none (white)
+void setHouseColor(int rgb);
+/// the colour while it lives, then back to the one before
+struct HouseColorScope
+{
+	explicit HouseColorScope(int rgb);
+	~HouseColorScope();
+	int before;
+};
+
 /// plays a Red Alert 3 FXList (asset instance id) at a place: its particle systems, sounds and view
 /// shakes (the engine's RA3FXList nugget, through TheRA3FXListPlayer)
 void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth = 0, const float *target = nullptr);

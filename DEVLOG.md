@@ -128,6 +128,21 @@
 
 ## 2026-10-29
 
+### 恐怖机器人电弧的扫动和蓝火花；粒子按玩家颜色着色（test4）
+- 现象：
+  - 恐怖机器人电击车辆时，原版目标上不断冒蓝色火花（f3660–3690），我们没有。
+  - 真空内爆弹落下前原版有一根粉红色的烟柱（f9205–9243），我们是白色。
+- 原因：
+  - 恐怖机器人的光束是 `SweepingLaserState`：光束末端在目标周围 `Radius`（15）内扫动，每隔 `SweepFXTimeout`（0.25 秒）在末端放一次 `SweepFXList`（`FX_SOV_ElectroRay`：蓝色火花和电击声）。这部分没做。
+  - 烟柱是 `VacuumBombSeed` 的 `BeaconSmoke`，数据里颜色是白的，但写了 `UseHouseColor="true" HouseColorSaturation="0.5"`：乘以放出它的玩家的颜色，饱和度减半。引擎没读这两项。数据里有 23 个这样的粒子系统（信标、娜塔莎的标记、苏联的命中光、燃烧瓶的火、防空兵的闪光等），都是 GPU 粒子。
+- 修改：
+  - `RA3BeamDraw`：读 `SweepingLaserState` 的 `Radius`、`SweepFXList`、`SweepFXTimeout`，光束末端绕目标转（每秒 1.5 圈，转法没有依据），按间隔在末端放特效。`GGC_RA3_SWEEP_LASER_OLD=1`：恢复原来的做法。
+  - `RA3Particles`：读 `Colors` 的 `UseHouseColor`（+24）和 `HouseColorSaturation`（+0）。系统建立时取当时的玩家颜色，饱和度乘以这个系数（HSV，亮度不变），颜色函数乘上它；同一模板不同颜色的系统分开画。玩家颜色来自：模型状态上的粒子（物体的颜色）、引擎放的特效列表（主物体的颜色）、光束两端。`GGC_RA3_HOUSE_PARTICLES_OLD=1`：恢复原来的做法。
+- 结果：
+  - 场景 `build/v4/drone.txt`：电弧末端在坦克上转，坦克身上一直有蓝色火花。
+  - 场景 `build/v4/beacon.txt`：红色玩家的信标烟是粉红色，带红色闪光，和原版 f9205–9235 一致。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 镰刀跳跃用跳跃动作；贝塞尔弹体的加速、最多 42 个点；原版录像的命令在它的帧执行（test4）
 - 现象：
   - 镰刀跳起来时还是走路的样子，看上去跳得比原版低（我们最高处约 95 像素，原版约 124 像素）。

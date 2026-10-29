@@ -313,6 +313,11 @@ struct LaserLook
 	// (2026-10-28) WeaponSlotID (the Javelin soldier's): lit all the time the object attacks with a weapon that has an
 	// ActivateLaserNugget of this id (its lock-on), not only for the nugget's Lifetime at each shot
 	Int weaponSlotId = -1;
+	// (2026-10-29, test4) a SweepingLaserState (the Terror Drone's arc): its end goes round within Radius of the target, and
+	// its SweepFXList (the blue sparks, FX_SOV_ElectroRay) goes off there every SweepFXTimeout
+	bool sweeping = false;
+	float sweepRadius = 0, sweepTimeout = 0;    // the timeout in seconds
+	uint32_t sweepFX = 0;                       // the FXList's instance id
 };
 
 struct Beam
@@ -326,6 +331,7 @@ struct Beam
 	Real overShoot = 0;
 	bool converging = false;                // (R10.18) a ConvergingLaserState's
 	std::vector<RA3Particles::SystemId> endSystems, startSystems;
+	UnsignedInt nextSweepFX = 0;            // (test4) a sweeping one's next SweepFXList, a logic frame
 };
 
 struct LaserRuntime
@@ -415,6 +421,14 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		look.originBone = nameOrHash(b, "OriginBoneName");
 		particleList(b, "LaserEndParticleSystem", look.endSystems);
 		particleList(b, "LaserStartParticleSystem", look.startSystems);
+		if (b.isType("SweepingLaserState"))
+		{
+			look.sweeping = true;
+			look.sweepRadius = b.getFloat("Radius", 10);
+			look.sweepTimeout = b.getFloat("SweepFXTimeout", 0);
+			if (const Sage::Asset *fx = referenceOf(b, "SweepFXList", "FXList"))
+				look.sweepFX = fx->instanceId;
+		}
 		if (b.isType("ConvergingLaserState"))
 		{
 			look.converging = true;
@@ -894,6 +908,24 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				to.x += cosf(a) * off;
 				to.y += sinf(a) * off;
 			}
+			// (2026-10-29, test4 f3660-3690) a sweeping beam: its end goes round the target within Radius, and its SweepFXList
+			// goes off there every SweepFXTimeout (the original's blue sparks on what the Terror Drone shocks; ours had none).
+			// GGC_RA3_SWEEP_LASER_OLD=1: straight at the target, no sparks, as before
+			static const bool sweepOld = getenv("GGC_RA3_SWEEP_LASER_OLD") && getenv("GGC_RA3_SWEEP_LASER_OLD")[0] == '1';
+			if (r->look.sweeping && !sweepOld)
+			{
+				const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND;
+				const float a = age * 2.0f * 3.14159265f * 1.5f;
+				to.x += cosf(a) * r->look.sweepRadius;
+				to.y += sinf(a) * r->look.sweepRadius;
+				if (r->look.sweepFX && now >= b.nextSweepFX)
+				{
+					const Object *owner = draw->getObject();
+					RA3Particles::HouseColorScope house(owner ? (int)((unsigned)owner->getIndicatorColor() & 0xFFFFFFu) : -1);
+					RA3Particles::playFXList(r->look.sweepFX, xformAt(to));
+					b.nextSweepFX = now + std::max(1u, (UnsignedInt)(r->look.sweepTimeout * LOGICFRAMES_PER_SECOND + 0.5f));
+				}
+			}
 			float f[3] = {from.x, from.y, from.z}, t[3] = {to.x, to.y, to.z};
 			const float dx = t[0] - f[0], dy = t[1] - f[1], dz = t[2] - f[2];
 			const float length = sqrtf(dx * dx + dy * dy + dz * dz);
@@ -910,6 +942,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			if (!b.systemsMade)
 			{
 				b.systemsMade = true;
+				// (test4) UseHouseColor systems at its ends (Natasha's beacon): its player colour
+				const Object *owner = draw->getObject();
+				RA3Particles::HouseColorScope house(owner ? (int)((unsigned)owner->getIndicatorColor() & 0xFFFFFFu) : -1);
 				for (const RA3Particles::Template *s : r->look.endSystems)
 					if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(end)))
 						b.endSystems.push_back(id);

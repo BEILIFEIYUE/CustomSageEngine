@@ -1790,6 +1790,9 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 				if (!p.id)
 				{
 					const RA3Render::Xform at = RA3Render::compose(world, p.local);
+					// (test4) a UseHouseColor system: its object's player colour (the Vacuum Imploder's pink beacon smoke)
+					const Object *owner = draw ? draw->getObject() : nullptr;
+					RA3Particles::HouseColorScope house(owner ? (int)((unsigned)owner->getIndicatorColor() & 0xFFFFFFu) : -1);
 					p.id = RA3Particles::create(b.system, at);
 					// (not a puff on the wrong ground before its first frame)
 					if (p.id && wrongGround(&b, at))

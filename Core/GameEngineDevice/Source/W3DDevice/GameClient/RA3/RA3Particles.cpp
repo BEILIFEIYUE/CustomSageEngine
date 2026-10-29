@@ -30,6 +30,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
@@ -129,6 +130,10 @@ struct Template
 	// Particle.Draw
 	float videoTexture[4] = {1, 1, 0, 0};    // frames per row, total frames, single row, random frame
 	float colorFunctions[6][4] = {};         // per segment: slope, offset (rgba against the relative age)
+	// (2026-10-29, test4) Colors UseHouseColor (+24), HouseColorSaturation (+0): the colours times the maker's player colour
+	// with its saturation scaled by that
+	bool useHouseColor = false;
+	float houseSaturation = 1;
 	float timeKeys[4] = {0, 1, 1, 1};
 	float speedMultiplier = 1;
 	bool softParticles = true;      // (soft particles) FXParticleDrawGpu EnableSoftParticles (+57; the schema's default true)
@@ -230,6 +235,7 @@ struct System
 	std::vector<Particle> particles;
 	std::vector<std::pair<float, RA3Render::Xform>> history;   // (V3) an attached trail's places, by particle clock frame
 	bool aimed = false;             // (IDA round 7, 7.9) made by an FXList's UseTarget nugget at a target
+	float house[3] = {1, 1, 1};     // (test4) its colours' factor: a UseHouseColor template's, the maker's player colour
 	float target[3] = {0, 0, 0};
 	float bolt[2][6] = {};          // (a Lightning system's waves: amplitude, frequency, phase at its start and its end)
 	float swarmSteps = 0;           // (a Swarm system's particles: the part of a step not yet taken)
@@ -376,7 +382,9 @@ void colorKeys(const Sage::Asset &a, Template &t)
 	std::vector<Key> colors, alphas;
 	if (const uint32_t c = follow(a, T_COLORS))
 	{
-		// FXParticleColor: HouseColorSaturation, Color {count, pointer} of RGBColorKeyframe (20 bytes), ColorScale
+		// FXParticleColor: HouseColorSaturation, Color {count, pointer} of RGBColorKeyframe (20 bytes), ColorScale, UseHouseColor
+		t.houseSaturation = f32(a, c);
+		t.useHouseColor = (u32(a, c + 24) & 0xFFu) != 0;
 		const uint32_t n = u32(a, c + 4), arr = follow(a, c + 8);
 		for (uint32_t i = 0; arr && i < n && i < 16; ++i)
 		{
@@ -1685,6 +1693,15 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 				draw[4 + s * 8 + c] = -t.colorFunctions[s * 2][c];
 				draw[4 + s * 8 + 4 + c] = 1.0f - t.colorFunctions[s * 2 + 1][c];
 			}
+	// (test4) a UseHouseColor system's colours times its player colour (the systems drawn together have the same: render)
+	const float *house = systems[0]->house;
+	if (house[0] != 1 || house[1] != 1 || house[2] != 1)
+		for (int s = 0; s < 3; ++s)
+			for (int c = 0; c < 3; ++c)
+			{
+				draw[4 + s * 8 + c] *= house[c];
+				draw[4 + s * 8 + 4 + c] *= house[c];
+			}
 	memcpy(draw + 28, t.timeKeys, 16);
 	draw[32] = (float)t.shaderType;
 	draw[36] = t.speedMultiplier;
@@ -1852,11 +1869,43 @@ const char *templateName(const Template *t)
 	return t ? t->name.c_str() : "-";
 }
 
+namespace
+{
+int g_houseColor = -1;      // setHouseColor
+}
+
+void setHouseColor(int rgb)
+{
+	g_houseColor = rgb;
+}
+
+HouseColorScope::HouseColorScope(int rgb) : before(g_houseColor)
+{
+	g_houseColor = rgb;
+}
+
+HouseColorScope::~HouseColorScope()
+{
+	g_houseColor = before;
+}
+
 SystemId create(const Template *t, const RA3Render::Xform &where, float delayFrames, float lifeFrames)
 {
 	if (!t || !t->drawn || g.systems.size() >= MAX_SYSTEMS)
 		return 0;
 	std::unique_ptr<System> s(new System);
+	// (2026-10-29, test4) UseHouseColor: the maker's player colour, its saturation (HSV, the value kept) scaled by
+	// HouseColorSaturation, times the colours (the Vacuum Imploder's BeaconSmoke, 0.5: pink for a red player; it was white).
+	// GGC_RA3_HOUSE_PARTICLES_OLD=1: white, as before
+	static const bool houseOld = getenv("GGC_RA3_HOUSE_PARTICLES_OLD") && getenv("GGC_RA3_HOUSE_PARTICLES_OLD")[0] == '1';
+	if (t->useHouseColor && g_houseColor >= 0 && !houseOld)
+	{
+		const float rgb[3] = {((g_houseColor >> 16) & 0xFF) / 255.0f, ((g_houseColor >> 8) & 0xFF) / 255.0f, (g_houseColor & 0xFF) / 255.0f};
+		const float v = std::max(rgb[0], std::max(rgb[1], rgb[2]));
+		const float sat = std::max(0.0f, std::min(1.0f, t->houseSaturation));
+		for (int c = 0; c < 3; ++c)
+			s->house[c] = v - (v - rgb[c]) * sat;
+	}
 	s->id = g.nextId++;
 	if (!g.nextId)
 		g.nextId = 1;
@@ -2168,7 +2217,7 @@ namespace
 {
 
 /// the engine's RA3FXList nugget plays Red Alert 3 FXLists through this
-void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *, const Coord3D *target)
+void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *primary, const Coord3D *target)
 {
 	if (!pos)
 		return;
@@ -2194,6 +2243,8 @@ void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx
 		RA3Render::quatFromRows(rows, where.q);
 	}
 	const float at[3] = {target ? target->x : 0, target ? target->y : 0, target ? target->z : 0};
+	// (test4) the systems of UseHouseColor take the colour of the object it is played for
+	HouseColorScope house(primary ? (int)((unsigned)primary->getIndicatorColor() & 0xFFFFFFu) : -1);
 	playFXList(fxListId, where, 0, target ? at : nullptr);
 }
 
@@ -2329,7 +2380,8 @@ void render(CameraClass *camera)
 	for (size_t i = 0; i < order.size();)
 	{
 		size_t end = i + 1;
-		while (end < order.size() && order[end]->t == order[i]->t)
+		// (test4: a template's systems of one player colour together)
+		while (end < order.size() && order[end]->t == order[i]->t && !memcmp(order[end]->house, order[i]->house, sizeof(order[i]->house)))
 			++end;
 		if (order[i]->t->bin != BIN_SCENE)
 		{
