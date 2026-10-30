@@ -128,6 +128,20 @@
 
 ## 2026-10-30
 
+### test5 第二批：尤里子举起的单位（紫色光球、举起的高度、松开后落下）
+- **现象**：原版 f3744 尤里子强制攻击自己的武士 1029，目标被紫色光球包着举起，f3776 松开后很快落地；我们的重放里看不出举起。
+- **原因**（重放日志 `GGC_RA3_ORIG_WATCH=1028,1029:2`，现在会写武器、目标、血量、离地高度）：其实举起了，也在扣血，但
+  1. 紫色光球是她武器 `StripMaxHealthPercentNugget` 的 `DamageFXType`（JAPAN_PSIONIC → 目标 DamageFX 里的 `FX_JapanPsyonicMind`），导入器没写，所以一直没有；
+  2. 举起最高 25（R5.10 怕超过 30 变成空中目标，她的心灵粉碎就打不到了）；
+  3. 松开后按举起的速度慢慢放下。
+- **修改**：
+  - 导入器给 `StripMaxHealthPercentNugget` 写 `DamageFXType`。`GGC_RA3_STRIP_FX_OLD=1`。
+  - `RA3LiftObjectUpdate`：举起时标记 `LIFTED_INTO_AIR`（空中目标时也算 `ANTI_LIFTED_GROUND_UNIT`：她的心灵粉碎照样能打，`AirborneKiller` 不打），按数据的 `MaxElevationFromGround` 往上升；松开后按重力落下（每秒² 225，test5 那个武士约 45 高，10 帧左右落地），落地时去掉标记。存档版本 2。`GGC_RA3_LIFT_OLD=1`。
+  - 调试：重放的攻击命令写目标在哪、离多远；`GGC_RA3_UNDERWATER=off` 不画水下色调；`GGC_RA3_TEXTURE_DUMP` 也写出水下的查找表和焦散贴图。
+- **结果**：重放 f3748 起举起，f3770 约 44 高（原版相近），光球和原版一样包着目标（`t5_yu7.jpg`）；f3775 松开，f3786 落地（原版约 f3782）。场景 `build/v4/yuri2`：举起 44 高、松开后 10 帧落地。
+- **北面浅海的海底**（原版红褐色、我们深青绿）查了：着色器和查找表 `FXDepthLut` 和原版相同，这个深度（地面 120–140、水面 200）查出的颜色乘在沙地上只能是深青绿；原版看起来是这些地方没乘水下色调。原因要 IDA（第十轮 10.e4：`Water IsReflectionVisible`、深度图），先不改。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### test5（帝国单位）对照第一批：纳米核心展开的时机和位置、帝国建筑展开的全息和逐块显出、动画里的 FX 事件
 - **重放跟不上原版**（test5 录像：`tools/ra3/ref/test5_ids.txt`、`test5_orders.txt`，场景 `orig_test5`）：
   1. 核心展开的朝向：命令里带的角度（`SpecialPower_UnpackReplaceSelf ... angle`）以前不用，建筑按核心开过去时的朝向摆，摆不下。现在 `SpecialPowerModule::doSpecialPowerAtLocation` 把角度交给 `RA3SpecialAbilityUpdate`（`s_orderAngle` → `m_angle`，存档版本 5），建筑按这个角度、在命令的位置摆（`replaceAngle`、`replacePlace`）。`GGC_RA3_UNPACK_ANGLE_OLD=1`。
@@ -145,7 +159,7 @@
   - 电厂、兵营的展开：绿色全息、逐块显出、云雾都和原版一致（`build/v5/view/t5_pp6.jpg`），时间差 10 帧以内（核心晚到）。
   - f3826 心灵爆破：红色放射光芒和原版同一帧出现（`t5_blast.jpg`）。
   - 场景 `deploy`、`sellrepair`、`game_japan`、`game_soviet` 全部通过。`game_allies` 有 4 项失败（质子对撞机没打死苏联建造场，这次的开关全部打开也一样，与这次的修改无关，另查）。
-- **还没解决**（`claude/红警3帝国画面对照T5.md`）：f3744 尤里子强制攻击 1029 我们没举起（场景里能举起，重放里没有）；心灵终结者发射晚约 20 帧、没有大片白光；北面浅海的海底原版是红褐色、我们是青绿色；鱼雷散射、天鹰变形的水花；车辆段位置分散不同（前面的移动误差）。
+- **还没解决**（`claude/红警3帝国画面对照T5.md`）：f3744 尤里子强制攻击 1029 我们没举起（场景里能举起，重放里没有）；心灵终结者发射晚约 20 帧（原版那一大片白光用户判断是原版着色器缓存溢出，不做）；北面浅海的海底原版是红褐色、我们是青绿色；鱼雷散射、天鹰变形的水花；车辆段位置分散不同（前面的移动误差）。
 - 将军 test1、6v6 的 CRC 不变。
 
 ### 用户的又三个问题：高级许可按钮、水翼船激光的贴图方向、幻影坦克力场里的盟军单位（test7）

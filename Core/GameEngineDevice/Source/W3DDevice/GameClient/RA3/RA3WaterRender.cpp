@@ -761,13 +761,31 @@ bool draw(CameraClass *camera)
 			g.depthColors = RA3Render::fileTexture((std::string("Art\\Terrain\\") + other).c_str());
 		if (!g.depthColors)
 			g.depthColors = textureNamed("FXDepthLut");
+		// (2026-10-30) GGC_RA3_TEXTURE_DUMP=<folder>: the depth colours and the caustics written there as .dds (to look at them)
+		if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+			for (const char *name : {"FXDepthLut", "FXCaustics"})
+			{
+				const Sage::Asset *t = findAsset("Texture", name);
+				const uint8_t *dds = nullptr;
+				uint32_t size = 0;
+				if (t && Sage::textureDDS(*t, dds, size))
+					if (FILE *f = fopen((std::string(dir) + "/" + name + ".dds").c_str(), "wb"))
+					{
+						fwrite(dds, 1, size, f);
+						fclose(f);
+					}
+			}
 		fprintf(stderr, "[ra3water] depth colours: %s%s\n", other && *other ? other : "FXDepthLut", g.depthColors ? "" : " (not found)");
 		fflush(stderr);
 	}
 	// (gap table, next step 2) every pixel below the water, from the scene's depth (underwaterDeferred); GGC_RA3_UNDERWATER=
 	// terrain: the sea bed only, drawn again (as before; also when the depth buffer cannot be read)
 	static const bool terrainOnly = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "terrain") == 0;
-	if (terrainOnly || !underwaterDeferred(camera, view, g.depthColors, textureNamed("FXCaustics")))
+	// (2026-10-30, test5: the sea bed's own colours, to compare) GGC_RA3_UNDERWATER=off: nothing below the water
+	static const bool underwaterOff = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "off") == 0;
+	if (underwaterOff)
+		;
+	else if (terrainOnly || !underwaterDeferred(camera, view, g.depthColors, textureNamed("FXCaustics")))
 		RA3TerrainRender::drawUnderwater(view, g.depthColors, textureNamed("FXCaustics"));
 
 	// 2. what the water shows through: the scene so far

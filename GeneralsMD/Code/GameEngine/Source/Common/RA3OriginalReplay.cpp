@@ -39,6 +39,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Weapon.h"
 
 #include <algorithm>
@@ -709,10 +710,15 @@ void step(UnsignedInt t)
 			const AIUpdateInterface *ai = o->getAI();
 			const Coord3D *goal = ai ? ai->getGoalPosition() : nullptr;
 			const Weapon *weapon = o->getCurrentWeapon();
-			say("watch %u (%u) %s: at %.1f %.1f %.1f facing %.1f, AI state %d%s, goal %.1f %.1f, weapon status %d ammo %u", id,
-			    t, o->getTemplate()->getName().str(), p->x, p->y, p->z, o->getOrientation() * 180.0f / PI,
-			    ai ? (Int)ai->getAIStateType() : -1, ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f,
-			    goal ? goal->y : 0.0f, weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u);
+			// (2026-10-30) also its weapon, its target, its health and how high it is, whether it is held
+			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+			const BodyModuleInterface *body = o->getBodyModule();
+			say("watch %u (%u) %s %u: at %.1f %.1f %.1f (%.1f up) facing %.1f, AI state %d%s, goal %.1f %.1f, weapon %s status %d ammo %u, "
+			    "victim %u, health %.0f%s", id, t, o->getTemplate()->getName().str(), (unsigned)o->getID(), p->x, p->y, p->z,
+			    o->getHeightAboveTerrain(), o->getOrientation() * 180.0f / PI, ai ? (Int)ai->getAIStateType() : -1,
+			    ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f, goal ? goal->y : 0.0f,
+			    weapon ? weapon->getName().str() : "-", weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u,
+			    victim ? (unsigned)victim->getID() : 0u, body ? body->getHealth() : 0.0f, o->isDisabled() ? " disabled" : "");
 		}
 }
 

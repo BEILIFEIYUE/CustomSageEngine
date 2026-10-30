@@ -1201,6 +1201,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 			effects += "    MaxHealthPercent = " + num(n.getFloat("AmountToStrip", 0.5f) * 100) + "%\n";
 			effects += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			// (2026-10-30, test5) its DamageFXType (JAPAN_PSIONIC: the purple glow round what Yuriko holds,
+			// FX_JapanPsyonicMind each hit). GGC_RA3_STRIP_FX_OLD=1: none, as before
+			static const bool stripFxOld = getenv("GGC_RA3_STRIP_FX_OLD") && getenv("GGC_RA3_STRIP_FX_OLD")[0] == '1';
+			if (n.has("DamageFXType") && !stripFxOld)
+				effects += "    DamageFXType = " + std::to_string(n.getInt("DamageFXType")) + "\n";
 			effects += filterLine + "  End\n";
 		}
 		else if (n.isType("DamageContainedNugget"))
