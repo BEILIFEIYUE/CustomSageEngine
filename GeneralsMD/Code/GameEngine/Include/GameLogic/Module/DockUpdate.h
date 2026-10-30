@@ -151,6 +151,7 @@ protected:
 	Real m_ra3TurnBy;				///< how far it turns (about half a turn: from facing in to facing out)
 	Coord3D m_ra3TurnFromPos;		///< where it was then (it is drawn to the dock position meanwhile)
 	Real m_ra3TableAngle;			///< how far the table is turned after the turns done
+	Real ra3TableTurn() const;		///< (2026-10-29) how far the table turns this time: a whole half turn (or none)
 
 	// These are const data read from the drawable when first asked for them
 	Coord3D m_enterPosition;

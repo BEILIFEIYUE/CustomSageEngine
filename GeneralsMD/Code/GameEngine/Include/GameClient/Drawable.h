@@ -245,6 +245,7 @@ enum TintStatus CPP_11(: Int)
 	TINT_STATUS_POISONED		= 0x00000004,///< drawable tint color is open-sore red
 	TINT_STATUS_GAINING_SUBDUAL_DAMAGE		= 0x00000008,///< When gaining subdual damage, we tint SUBDUAL_DAMAGE_COLOR
 	TINT_STATUS_FRENZY			= 0x00000010,///< When frenzied, we tint FRENZY_COLOR
+	TINT_STATUS_RA3_UNMANNED	= 0x00000020,///< OpenCNC (Red Alert 3, 2026-10-29): its pilot sniped: a little grey (Red Alert 3's 0x40)
 
 };
 
@@ -460,6 +461,14 @@ public:
 							);
 
 	Int getBarrelCount(WeaponSlotType wslot) const;
+	/// OpenCNC (Red Alert 3, 2026-10-29): the barrel the slot's last shot came from (handleWeaponFireFX's; 0 before any): the
+	/// tracers and beams start there (WeaponFireFXBone BONE_MUZZLE_: BONE_MUZZLE_01, 02 in turn)
+	Int getLastFiredBarrel(WeaponSlotType wslot) const { return wslot >= 0 && wslot < WEAPONSLOT_COUNT ? m_lastFiredBarrel[wslot] : 0; }
+	/// OpenCNC (Red Alert 3, 2026-10-29): while a special ability fires its weapon (RA3SpecialAbilityUpdate), the game's weapon
+	/// slot whose bones it fires from (WeaponFireSpecialAbilityUpdate's WeaponSlotID, WeaponSlotType: the carrier's EMP missile
+	/// from slot 2's RunwayTakeOff, not the drones' slot 1) and the object firing: { slot ID, WeaponSlotType, object ID };
+	/// slot ID -1: none (the weapon in the engine slot says, RA3ModelDraw::ra3Weapon)
+	static Int *ra3FiringSlot() { static Int slot[3] = {-1, 0, 0}; return slot; }
 
 	// when our Object changes teams, it calls us to let us know, so
 	// we can update our model, etc., if necessary. NOTE, we don't guarantee
@@ -690,6 +699,8 @@ private:
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;
 	Real m_decalOpacity;
+
+	Int m_lastFiredBarrel[WEAPONSLOT_COUNT] = {};	///< OpenCNC (2026-10-29): getLastFiredBarrel (not saved: the drawing only)
 
 	Object *m_object;						///< object (if any) that this drawable represents
 

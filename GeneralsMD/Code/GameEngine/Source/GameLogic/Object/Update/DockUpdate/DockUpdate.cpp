@@ -566,8 +566,26 @@ void DockUpdate::ra3FinishTurn()
 		docker->setPosition( &middle );
 		docker->setOrientation( normalizeAngle( m_ra3TurnFrom + m_ra3TurnBy ) );
 	}
-	m_ra3TableAngle = normalizeAngle( m_ra3TableAngle + m_ra3TurnBy * p );
+	m_ra3TableAngle = normalizeAngle( m_ra3TableAngle + ra3TableTurn() * p );
 	m_ra3TurnDocker = INVALID_ID;
+	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	if( log )
+		fprintf( stderr, "ra3dock: frame %u %s's table now at %.1f (the miner turned %.1f)\n", now, getObject()->getTemplate()->getName().str(),
+			m_ra3TableAngle * 180.0f / PI, m_ra3TurnBy * p * 180.0f / PI );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (2026-10-29) the table turns a whole half turn each time (or none, for one turned back the short way), not as far as
+	* the miner (who came in a little askew: 170-190 degrees): its rails stay in line with the building's. Before, the
+	* small differences added up, the table drawn more and more askew. GGC_RA3_TABLE_TURN_OLD=1: as far as the miner */
+// ------------------------------------------------------------------------------------------------
+Real DockUpdate::ra3TableTurn() const
+{
+	static const Bool old = getenv("GGC_RA3_TABLE_TURN_OLD") && getenv("GGC_RA3_TABLE_TURN_OLD")[0] == '1';
+	if( old )
+		return m_ra3TurnBy;
+	const Real halves = floorf( m_ra3TurnBy / PI + 0.5f );
+	return halves * PI;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -581,7 +599,7 @@ Bool DockUpdate::getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angl
 	{
 		Real p = ( logicFrame - (Real)m_ra3TurnStart ) / (Real)( m_ra3TurnEnd - m_ra3TurnStart );
 		p = p < 0.0f ? 0.0f : p > 1.0f ? 1.0f : p;
-		angle += m_ra3TurnBy * p;
+		angle += ra3TableTurn() * p;
 	}
 	return TRUE;
 }

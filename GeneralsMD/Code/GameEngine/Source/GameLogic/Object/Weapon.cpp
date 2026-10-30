@@ -225,6 +225,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
 	{ "RA3HitStoredFilter",	WeaponTemplate::parseRA3HitStoredFilter,	nullptr,	0 },
 	{ "RA3FireSoundPerClip",			INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FireSoundPerClip) },
+	{ "RA3FiringDuration",				INI::parseDurationUnsignedInt,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringDuration) },
 	{ "RA3FiringLoopSound",				INI::parseAudioEventRTS,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSound) },
 	{ "RA3FiringLoopSoundStopsOnReload",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FiringLoopSoundStopsOnReload) },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },

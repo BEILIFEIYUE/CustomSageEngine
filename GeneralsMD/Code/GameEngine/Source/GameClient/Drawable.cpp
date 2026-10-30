@@ -248,6 +248,11 @@ const RGBColor RED_IRRADIATED_COLOR					= { 1.0f, -1.0f, -1.0f};
 const RGBColor SUBDUAL_DAMAGE_COLOR					= {-0.2f, -0.2f,  0.8f};
 const RGBColor FRENZY_COLOR									= { 0.2f, -0.2f, -0.2f};
 const RGBColor FRENZY_COLOR_INFANTRY				= { 0.0f, -0.7f, -0.7f};
+// OpenCNC (Red Alert 3, 2026-10-29): Red Alert 3's tints multiply the colour (its shaders' TintColor; its envelope rests at
+// 1 1 1), ours add to it from 0: these are its colours less one (RA3ModelDraw's lookOf adds the one back). Disabled (an EMP,
+// unpowered) a quarter as bright (0.25 0.25 0.25 at 0xCAD734), a sniped pilot's vehicle 0.8 (0xCAD758), each over 30 frames
+const RGBColor RA3_DISABLED_COLOR						= {-0.75f, -0.75f, -0.75f};
+const RGBColor RA3_UNMANNED_COLOR						= {-0.2f, -0.2f, -0.2f};
 const Int MAX_ENABLED_MODULES								= 16;
 
 // ------------------------------------------------------------------------------------------------
@@ -1263,7 +1268,7 @@ void Drawable::updateDrawable(Real timeScale)
 		{
 			if (m_colorTintEnvelope == nullptr)
 				m_colorTintEnvelope = newInstance(TintEnvelope);
-			m_colorTintEnvelope->play( &DARK_GRAY_DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
+			m_colorTintEnvelope->play( TheGlobalData->m_ra3Only ? &RA3_DISABLED_COLOR : &DARK_GRAY_DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
 		}
 		else if( testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) )
 		{
@@ -1293,6 +1298,12 @@ void Drawable::updateDrawable(Real timeScale)
 //				m_colorTintEnvelope = newInstance(TintEnvelope);
 //			m_colorTintEnvelope->play( &RED_IRRADIATED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
 //		}
+		else if( testTintStatus(TINT_STATUS_RA3_UNMANNED) )
+		{
+			if (m_colorTintEnvelope == nullptr)
+				m_colorTintEnvelope = newInstance(TintEnvelope);
+			m_colorTintEnvelope->play( &RA3_UNMANNED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
+		}
 		else
 		{
 			// NO TINTING SHOULD BE PRESENT
@@ -4264,6 +4275,12 @@ ModelConditionFlags Drawable::getDrawConditions() const
 			}
 	if (now.test(MODELCONDITION_ATTACKING))
 		now.set(MODELCONDITION_ENGAGED);
+	// OpenCNC (Red Alert 3, 2026-10-29): AFFECTED_BY_EMP while an EMP disables it (Red Alert 3 sets it with the disabling,
+	// 0x7AE860; here for the model states only): the infantry a dog's bark or a bear's roar stuns cower with sparks
+	// (Allied_DogStun01), the buildings' lights go out. GGC_RA3_EMP_CONDITION_OLD=1: never, as before
+	static const Bool empConditionOld = getenv("GGC_RA3_EMP_CONDITION_OLD") && getenv("GGC_RA3_EMP_CONDITION_OLD")[0] == '1';
+	if (obj && TheGlobalData->m_ra3Only && !empConditionOld && obj->isDisabledByType(DISABLED_EMP))
+		now.set(MODELCONDITION_AFFECTED_BY_EMP);
 	// OpenCNC (Red Alert 3, V4 step 3): MONEY_STORED_AMOUNT_1..4, how much ore an ore mine has left or a miner carries, a
 	// quarter each (none: empty). The mine's states drain its pile a quarter at a time (AMOUNT_4 its first frame: full,
 	// the original's test3 f736; AMOUNT_3 to AMOUNT_1: NBOreNode1_VAL4..VAL2 to their ends; none: VAL1, empty); a miner
@@ -4446,6 +4463,8 @@ void Drawable::reactToGeometryChange()
 //-------------------------------------------------------------------------------------------------
 Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, Real recoilAmount, Real recoilAngle, const Coord3D* victimPos, Real damageRadius)
 {
+	if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)
+		m_lastFiredBarrel[wslot] = specificBarrelToUse >= 0 ? specificBarrelToUse : 0;
 	if (recoilAmount != 0.0f)
 	{
 		// adjust recoil from absolute to relative.

@@ -69,6 +69,7 @@ const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
 
 std::unique_ptr<RA3UI> g_instance;
 Bool g_scriptedMouse = FALSE;	///< (R7.6) RA3UI::scriptedMouse
+Bool g_mouseOverInterface = FALSE;	///< (2026-10-29) RA3UI::mouseOverInterface
 
 /// (R7.8 (6)) RA3_SNAPSHOTS="<ms>:<name>,...": the window's picture (VK8_DUMP_DIR\<name>.bmp) at those times after the
 /// -ra3ui script started (the window tests' screens, at each resolution)
@@ -1409,14 +1410,14 @@ Bool RA3UI::mouseMove(Int x, Int y)
 {
 	lua_State *L = m_lua->state();
 	if (!ready())
-		return m_player->mouseMove(x, y);
+		return g_mouseOverInterface = m_player->mouseMove(x, y);
 	lua_pushinteger(L, x);
 	lua_pushinteger(L, y);
 	if (!callUi("input.move", 2, 1))
-		return FALSE;
+		return g_mouseOverInterface = FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
-	return used;
+	return g_mouseOverInterface = used;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1625,6 +1626,12 @@ void RA3UI::scriptedMouse(Bool on)
 Bool RA3UI::isScriptedMouse()
 {
 	return g_scriptedMouse;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::mouseOverInterface()
+{
+	return g_mouseOverInterface;
 }
 
 //-------------------------------------------------------------------------------------------------

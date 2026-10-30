@@ -24,6 +24,7 @@
 #include "Common/BuildAssistant.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
+#include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -91,6 +92,8 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "UnpackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackingConditions) },
 		{ "PackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packingConditions) },
 		{ "FaceTarget", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_faceTarget) },
+		{ "WeaponSlotID", INI::parseInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_weaponSlotId) },
+		{ "WeaponSlotOrdering", INI::parseInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_weaponSlotOrdering) },
 		{ "TriggerSound", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerSound) },
 		{ "TriggerStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_triggerStatus) },
 		{ "ExitClearStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatus) },
@@ -477,6 +480,17 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		{
 			// (at a unit: whatever the weapon's own range, measured here in 2D; the burst drone hovers at 130, its
 			// weapon reaches 80)
+			// (2026-10-29, the user's issue) from the bones of the game's weapon slot the ability names (WeaponSlotID,
+			// WeaponSlotType: the carrier's EMP missile from slot 2's RunwayTakeOff, not the drones' slot 1 of the engine
+			// PRIMARY), while it fires (Drawable::ra3FiringSlot). GGC_RA3_ABILITY_SLOT_OLD=1: the engine PRIMARY's, as before
+			static const Bool slotOld = getenv("GGC_RA3_ABILITY_SLOT_OLD") && getenv("GGC_RA3_ABILITY_SLOT_OLD")[0] == '1';
+			Int *firing = Drawable::ra3FiringSlot();
+			if (d->m_weaponSlotId >= 0 && !slotOld)
+			{
+				firing[0] = d->m_weaponSlotId;
+				firing[1] = d->m_weaponSlotOrdering;
+				firing[2] = (Int)obj->getID();
+			}
 			if (target)
 				TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, obj, target);
 			else
@@ -484,6 +498,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				aimPoint(aim);
 				TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, &aim);
 			}
+			firing[0] = -1;
 		}
 		aimPoint(aim);
 		if (logAbility())

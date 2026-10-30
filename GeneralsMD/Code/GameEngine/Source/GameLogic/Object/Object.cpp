@@ -2342,9 +2342,17 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				// Doh. Also shouldn't be tinting when disabled by scripting.
 				// Doh^2. Also shouldn't be CLEARING tinting if we're disabling by held or script disabledness
 				// Doh^3. Unmanned is no tint too
-				if( type != DISABLED_HELD && type != DISABLED_SCRIPT_DISABLED && type != DISABLED_UNMANNED )
+				// OpenCNC (Red Alert 3, 2026-10-29): Red Alert 3 darkens neither the paralysed nor the falling, and greys a
+				// sniped pilot's vehicle a little (its 0x6FBC60)
+				const Bool ra3 = TheGlobalData->m_ra3Only;
+				if( type != DISABLED_HELD && type != DISABLED_SCRIPT_DISABLED && type != DISABLED_UNMANNED &&
+				    !( ra3 && ( type == DISABLED_PARALYZED || type == DISABLED_FREEFALL ) ) )
 				{
 					m_drawable->setTintStatus( TINT_STATUS_DISABLED );
+				}
+				else if( ra3 && type == DISABLED_UNMANNED )
+				{
+					m_drawable->setTintStatus( TINT_STATUS_RA3_UNMANNED );
 				}
 			}
 		}
@@ -2529,6 +2537,14 @@ Bool Object::clearDisabled( DisabledType type )
 	exceptions.set(DISABLED_HELD);
 	exceptions.set(DISABLED_SCRIPT_DISABLED);
 	exceptions.set(DISABLED_UNMANNED);
+	// OpenCNC (Red Alert 3, 2026-10-29): nor do these darken in Red Alert 3 (setDisabledUntil)
+	if (TheGlobalData->m_ra3Only)
+	{
+		exceptions.set(DISABLED_PARALYZED);
+		exceptions.set(DISABLED_FREEFALL);
+		if (type == DISABLED_UNMANNED && m_drawable)
+			m_drawable->clearTintStatus(TINT_STATUS_RA3_UNMANNED);
+	}
 
 	DisabledMaskType myFlagsMinusExceptions = getDisabledFlags();
 	myFlagsMinusExceptions.clearAndSet(exceptions, DISABLEDMASK_NONE);

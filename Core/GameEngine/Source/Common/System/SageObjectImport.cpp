@@ -1655,6 +1655,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 			return msOfFrames(frames15(first, longest) + frames15(then, longest) + (aims ? aimFrames : 0));
 		return ms(first, longest) + ms(then, longest) + (aims ? preAttack : 0.0f);
 	};
+	// (2026-10-29) how long a shot still fires (the middle of its range): the drawing only (the Athena's converging lasers
+	// lit on the target meanwhile, RA3BeamDraw)
+	{
+		const float firing = ra3Times ? msOfFrames((frames15("FiringDuration", false) + frames15("FiringDuration", true)) / 2)
+		                              : roundf((ms("FiringDuration", false) + ms("FiringDuration", true)) / 2);
+		if (firing > 0)
+			s += "  RA3FiringDuration = " + num(firing) + "\n";
+	}
 	s += "  DelayBetweenShots = Min:" + num(span("FiringDuration", "CoolDownDelayBetweenShots", false, aimPerShot > 0)) +
 	     " Max:" + num(span("FiringDuration", "CoolDownDelayBetweenShots", true, aimPerShot > 0)) + "\n";
 	if (clip > 0)
@@ -4546,6 +4554,9 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    Length = " + num(m.getFloat("Length", 100)) + "\n";
 				// (a Velocity: stored as a second's / 5, tools/sage/decode.py: the Dolphin's 170 as 34)
 				behaviors += "    Speed = " + num(m.getFloat("Speed", 0.2f) * 5.0f) + "\n";
+				// (2026-10-29) its front's SweepFX on the ground or at the start's height (the Dolphin's: FollowTerrain false)
+				if (!m.getBool("FollowTerrain", true))
+					behaviors += "    FollowTerrain = No\n";
 			}
 			if (const Asset *w = ref(m, "SweepWeapon", "WeaponTemplate"))
 				behaviors += "    SweepWeapon = " + weapon(*w) + "\n";
@@ -5067,6 +5078,13 @@ std::string Importer::object(const Asset &go)
 					e += "    ShowSubObjects =" + show + "\n";
 				if (!hide.empty())
 					e += "    HideSubObjects =" + hide + "\n";
+				// (2026-10-29) the upgrade gone (the IFV's passenger out): its parts back as before (before, the IFV kept the
+				// last passenger's gun). GGC_RA3_SUBOBJECTS_REMOVE_OLD=1: as before
+				static const bool removeOld = getenv("GGC_RA3_SUBOBJECTS_REMOVE_OLD") && getenv("GGC_RA3_SUBOBJECTS_REMOVE_OLD")[0] == '1';
+				if (!removeOld && n.getBool("HideSubObjectsOnRemove"))
+					e += "    RA3HideSubObjectsOnRemove = Yes\n";
+				if (!removeOld && n.getBool("UnHideSubObjectsOnRemove"))
+					e += "    RA3UnHideSubObjectsOnRemove = Yes\n";
 				behaviors += e + "  End\n";
 			}
 		}
@@ -6045,6 +6063,15 @@ std::string Importer::object(const Asset &go)
 				// spell book cannot turn
 				if ((m.has("FaceTarget") && !m.getBool("FaceTarget", true)) || hasKindOf(t, "SPELL_BOOK"))
 					behaviors += "    FaceTarget = No\n";
+				// (2026-10-29, the user's issue) the game's weapon slot whose bones its weapon fires from, when not slot 1's
+				// PRIMARY_WEAPON (the default): the carrier's EMP missile (slot 2, RunwayTakeOff), the Cryocopter's shrink ray
+				if (m.has("WeaponSlotID"))
+				{
+					const int slotId = m.getInt("WeaponSlotID", 1), slotType = m.getInt("WeaponSlotType", 0);
+					if (slotId != 1 || slotType != 0)
+						behaviors += "    WeaponSlotID = " + std::to_string(slotId) + "\n    WeaponSlotOrdering = " +
+						             std::to_string(slotType) + "\n";
+				}
 				behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";

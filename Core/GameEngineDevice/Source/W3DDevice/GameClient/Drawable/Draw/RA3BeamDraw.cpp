@@ -239,11 +239,16 @@ Int engineSlotOf(const RA3ModelDrawModuleData *d, Int slotId, Int ordering)
 	return -1;
 }
 
-/// where a weapon's shots start: its bone, else the middle of the object
+/// where a weapon's shots start: its bone, else the middle of the object. (2026-10-29) Of its barrels (WeaponFireFXBone
+/// BONE_MUZZLE_: BONE_MUZZLE_01, 02...) the one its last shot came from, as the fire effects (before: always the first; the
+/// tracers did not go from barrel to barrel with the flashes). GGC_RA3_TRACER_BARREL_OLD=1: always the first
 Coord3D weaponOrigin(const Drawable *draw, WeaponSlotType wslot, const std::string &bone)
 {
+	static const bool firstOnly = getenv("GGC_RA3_TRACER_BARREL_OLD") && getenv("GGC_RA3_TRACER_BARREL_OLD")[0] == '1';
+	const Int barrel = firstOnly || !draw ? 0 : draw->getLastFiredBarrel(wslot);
 	Matrix3D m;
-	if ((!bone.empty() && RA3ModelDraw::boneWorld(draw, bone.c_str(), m)) || RA3ModelDraw::weaponBoneWorld(draw, wslot, 0, m))
+	if ((!bone.empty() && RA3ModelDraw::boneWorld(draw, bone.c_str(), m)) || RA3ModelDraw::weaponBoneWorld(draw, wslot, barrel, m) ||
+	    (barrel != 0 && RA3ModelDraw::weaponBoneWorld(draw, wslot, 0, m)))
 	{
 		Coord3D p;
 		p.x = m.Get_X_Translation();
@@ -330,6 +335,7 @@ struct Beam
 	UnsignedInt start = 0, end = 0;         // logic frames
 	Real overShoot = 0;
 	bool converging = false;                // (R10.18) a ConvergingLaserState's
+	UnsignedInt convergeFrames = 0;         // (2026-10-29) its turn onto the target: Lifetime (logic frames)
 	std::vector<RA3Particles::SystemId> endSystems, startSystems;
 	UnsignedInt nextSweepFX = 0;            // (test4) a sweeping one's next SweepFXList, a logic frame
 };
@@ -651,7 +657,15 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj)
 {
 	const TracerLook &L = r.look;
-	const Coord3D from = weaponOrigin(draw, (WeaponSlotType)(r.slotNow >= 0 ? r.slotNow : L.engineSlot), std::string());
+	const WeaponSlotType slot = (WeaponSlotType)(r.slotNow >= 0 ? r.slotNow : L.engineSlot);
+	const Coord3D from = weaponOrigin(draw, slot, std::string());
+	if (logBeams())
+	{
+		static int told = 0;
+		if (told++ < 200)
+			fprintf(stderr, "[ra3beams] frame %u: a tracer of %s from %.1f %.1f %.1f (barrel %d)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+			        draw->getTemplate()->getName().str(), from.x, from.y, from.z, draw->getLastFiredBarrel(slot));
+	}
 	Coord3D to;
 	bool hasTarget = false;
 	const AIUpdateInterface *ai = obj->getAI();
@@ -845,7 +859,8 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 					b.victim = victim ? victim->getID() : INVALID_ID;
 					b.target = *at;
 					b.start = now;
-					b.end = now + std::max(1u, (UnsignedInt)(r->look.lifetime * LOGICFRAMES_PER_SECOND + 0.5f));
+					b.convergeFrames = std::max(1u, (UnsignedInt)(r->look.lifetime * LOGICFRAMES_PER_SECOND + 0.5f));
+					b.end = now + b.convergeFrames;
 					if (logBeams())
 					{
 						fprintf(stderr, "[ra3beams] converging laser %d of %s lit for %.1f s at %.0f %.0f %.0f\n", r->look.laserStateId,
@@ -853,6 +868,35 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 						fflush(stderr);
 					}
 				}
+			}
+			// (2026-10-29, test2 f7992-8043) turned onto the target over its Lifetime, it stays lit on it while the object
+			// still shows its ModelConditions and while its shot still fires (the Athena's FIRING_OR_PREATTACK_A: 2 s aiming,
+			// then the weapon's FiringDuration, 2 s; the engine's FIRING_A is only the frame of the shot), then fades out.
+			// The original's red line until f8043; ours went at the end of the turn, f8006. GGC_RA3_CONVERGE_OLD=1: only for
+			// its Lifetime, as before
+			static const bool convergeOld = getenv("GGC_RA3_CONVERGE_OLD") && getenv("GGC_RA3_CONVERGE_OLD")[0] == '1';
+			bool firing = false;
+			if (obj)
+				if (const Weapon *w = obj->getCurrentWeapon())
+					firing = w->getLastShotFrame() > 0 && w->getTemplate()->getRA3FiringDuration() > 0 &&
+					         now < w->getLastShotFrame() + w->getTemplate()->getRA3FiringDuration();
+			if (logBeams() && r->look.laserStateId == 301 && (shown != r->conditionsShown || (firing && !shown)))
+			{
+				static UnsignedInt toldFiring = 0;
+				if (shown != r->conditionsShown || toldFiring + 15 <= now)
+				{
+					toldFiring = now;
+					fprintf(stderr, "[ra3beams] frame %u: converging laser %d of %s: its conditions %s%s\n", now, r->look.laserStateId,
+					        draw->getTemplate()->getName().str(), shown ? "shown" : "gone", firing ? ", its shot still firing" : "");
+					fflush(stderr);
+				}
+			}
+			if (((shown && r->conditionsShown) || firing) && !convergeOld)
+			{
+				const UnsignedInt fade = (UnsignedInt)(r->look.fadeOut * LOGICFRAMES_PER_SECOND + 0.5f);
+				for (Beam &b : r->beams)
+					if (b.converging)
+						b.end = std::max(b.end, now + 1 + fade);
 			}
 			r->conditionsShown = shown;
 		}
@@ -902,7 +946,8 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// (R10.18) a converging beam: Radius off it at first, at its angle from the line to it, turning, to it at the end
 			if (b.converging)
 			{
-				const float frac = std::min(1.0f, (now - b.start) / std::max(1.0f, (float)(b.end - b.start)));
+				const float turn = b.convergeFrames ? (float)b.convergeFrames : (float)(b.end - b.start);
+				const float frac = std::min(1.0f, (now - b.start) / std::max(1.0f, turn));
 				const float base = atan2f(to.y - from.y, to.x - from.x);
 				const float a = base + r->look.angle + r->look.rotation * frac, off = r->look.radius * (1.0f - frac);
 				to.x += cosf(a) * off;

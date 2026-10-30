@@ -250,6 +250,9 @@ public:
 		CANT_SELL_SOVIET,
 		CANT_SELL_JAPAN,
 		CANT_REPAIR,
+		// OpenCNC (Red Alert 3, 2026-10-29): the Chrono Swap's two picks (its button's AdditionalValidTargetCursor)
+		RA3_CHRONO_SWAP_SELECT,
+		RA3_CHRONO_SWAP_TELEPORT,
 
 
 		// ***** dont forget to update CursorININames[] *****

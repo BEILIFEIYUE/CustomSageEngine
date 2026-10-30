@@ -85,6 +85,14 @@ struct DecalComponent
 /// decal drawn on the ground under the mouse while the power is aimed; false if it has none
 bool powerRadiusCursor(const char *power, std::vector<DecalComponent> &out, int step = -1);
 
+/// (2026-10-29) the mouse cursors while a power is aimed (MouseCursor names, "TargetAbility"): its button's targeted data's
+/// ValidTargetCursor (default Arrow: the pointer) over what it can be aimed at, InvalidTargetCursor (default Invalid: the
+/// stop sign) elsewhere; a button aimed more than once (the Chrono Swap's): that pick's AdditionalValidTargetCursor. The
+/// button: the player power's (PlayerPowerButtonTemplate), else a unit ability's (UnitAbilityButtonTemplate of a
+/// LogicCommand that uses the power: the Sickle's leap, Natasha's pilot snipe, the carrier's EMP missile...). The
+/// defaults when it has neither, or one that is not aimed; false then
+bool powerAimCursors(const char *power, int step, std::string &valid, std::string &invalid);
+
 /// a protocol's button in the store (playerTech: "PlayerTech_Allied_SatelliteSweep"); false if it has none
 bool protocolButton(const char *playerTech, Button &out);
 

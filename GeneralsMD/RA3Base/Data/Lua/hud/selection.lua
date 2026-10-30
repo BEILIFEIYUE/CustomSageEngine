@@ -241,7 +241,7 @@ local function useAbility()
   if a.target == "position" or a.target == "object" or a.target == "either" then
     local function aimed(x, y, at)
       if a.target == "object" and not at.object then
-        aim.start(a.power, aimed)
+        aim.start(a.power, aimed, nil, nil, a)
         return
       end
       for _, id in ipairs(users) do
@@ -252,7 +252,7 @@ local function useAbility()
         end
       end
     end
-    aim.start(a.power, aimed)
+    aim.start(a.power, aimed, nil, nil, a)
   else
     for _, id in ipairs(users) do
       game.power(id, a.power)

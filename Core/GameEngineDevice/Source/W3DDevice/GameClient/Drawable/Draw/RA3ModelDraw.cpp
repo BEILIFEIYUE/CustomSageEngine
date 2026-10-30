@@ -45,6 +45,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/RA3DrawScripts.h"
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/View.h"
@@ -197,7 +198,19 @@ struct AnimState
 	std::string name;
 	bool transition = false;
 	std::vector<std::vector<TransitionBranch>> chains;
+	// (2026-10-29) its StateName as the data writes it (CurDrawablePrevAnimationState's answer) and its script run as Lua
+	// (RA3DrawScripts: 0 none)
+	std::string rawName;
+	int scriptId = 0;
 };
+
+/// (2026-10-29) the draw modules' scripts run as Lua (RA3DrawScripts); GGC_RA3_DRAW_LUA_OLD=1: the patterns picked out
+/// of their text, as before (readScript, readTransitions)
+bool luaDrawScripts()
+{
+	static const bool old = getenv("GGC_RA3_DRAW_LUA_OLD") && getenv("GGC_RA3_DRAW_LUA_OLD")[0] == '1';
+	return !old;
+}
 
 /// (R5.12) a sound at frames of an animation (the GameObject's AnimationSoundClientBehavior: footsteps, a body falling)
 struct AnimSound
@@ -695,7 +708,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				a.cond.reachable = false;
 				a.transition = true;
 			}
-			a.name = upperCase(st.getString("StateName"));
+			a.rawName = st.getString("StateName");
+			a.name = upperCase(a.rawName);
 			for (const std::string &name : flagNames(st, "Flags", Sage::AnimationStateFlagNames, Sage::AnimationStateFlagWords))
 			{
 				const int bit = ra3Value(Sage::Enums::RedAlert3::AnimationStateFlagNames, name);
@@ -726,6 +740,9 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			}
 			readScript(st.getString("Script"), a.script);
 			readTransitions(st.getString("Script"), a.chains);
+			if (luaDrawScripts())
+				a.scriptId = RA3DrawScripts::compile(st.getString("Script"), ds->name + " " + (a.rawName.empty() ? std::string("state ") +
+				                                     std::to_string(ds->anims.size()) : a.rawName));
 			readParticleBones(st, a.particles);
 			if (!a.cond.reachable)
 				++unreachable;
@@ -939,6 +956,7 @@ struct Runtime
 	std::map<std::string, bool> permanent;      // sub-object -> shown
 	bool terrainLike = false;                   // (R10.10) a TERRAIN_LIKE_GROUND_OBJECT: lifted over the ground
 	std::vector<SubObjectCommand> temporary;    // the animation state's, until it ends
+	std::vector<std::string> scriptSounds;      // (2026-10-29) its scripts' CurDrawablePlaySound, played when next drawn
 	std::vector<uint8_t> hidden;    // per part of the model
 	bool hiddenDirty = true;
 	// the particle systems of the states now: the system and where it is emitted from
@@ -1085,6 +1103,17 @@ void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
 	const Real opacity = draw->getEffectiveOpacity();
 	options.opacity = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
+	// (2026-10-29, the user's issue) an object's too: Red Alert 3's tints multiply (its envelope rests at 1 1 1; Drawable's
+	// Red Alert 3 colours are its less one, so one is added back): an EMP or no power a quarter as bright, a sniped pilot's
+	// vehicle 0.8. GGC_RA3_TINT_OLD=1: none on objects, as before
+	static const bool tintOld = getenv("GGC_RA3_TINT_OLD") && getenv("GGC_RA3_TINT_OLD")[0] == '1';
+	const Vector3 *objectTint = draw->getObject() && !tintOld && TheGlobalData->m_ra3Only ? draw->getTintColor() : nullptr;
+	if (objectTint)
+		for (int k = 0; k < 3; ++k)
+		{
+			const Real v = 1.0f + (k == 0 ? objectTint->X : k == 1 ? objectTint->Y : objectTint->Z);
+			options.tint[k] = v > 0.0f ? v : 0.0f;
+		}
 	const Vector3 *tint = draw->getObject() ? nullptr : draw->getTintColor();
 	if (tint)
 	{
@@ -1431,6 +1460,54 @@ void updateHidden(Runtime &r)
 	}
 }
 
+/// (2026-10-29) a state's script run as Lua (RA3DrawScripts) after the state `prev` (its StateName): the parts it shows
+/// or hides for good at once, the others (while in the state) into `temporary` when given, its sounds queued when
+/// `sounds`; the transition it asks for (its index; -1 none)
+int runStateScript(Runtime &r, const AnimState &st, const AnimState *prev, std::vector<SubObjectCommand> *temporary, bool sounds)
+{
+	if (!st.scriptId || !r.states)
+		return -1;
+	RA3DrawScripts::Result res;
+	RA3DrawScripts::run(st.scriptId, prev ? prev->rawName : std::string(), res);
+	for (const RA3DrawScripts::SubObject &c : res.subObjects)
+	{
+		if (c.permanent)
+			r.permanent[upperCase(c.name)] = c.show;
+		else if (temporary)
+		{
+			SubObjectCommand t;
+			t.name = upperCase(c.name);
+			t.show = c.show;
+			temporary->push_back(t);
+		}
+	}
+	if (!res.subObjects.empty())
+		r.hiddenDirty = true;
+	if (sounds)
+		r.scriptSounds.insert(r.scriptSounds.end(), res.sounds.begin(), res.sounds.end());
+	int found = -1;
+	if (!res.transition.empty())
+	{
+		const std::string want = upperCase(res.transition);
+		for (size_t i = 0; i < r.states->anims.size() && found < 0; ++i)
+			if (r.states->anims[i].transition && r.states->anims[i].name == want)
+				found = (int)i;
+	}
+	if (RA3DrawScripts::logging())
+	{
+		fprintf(stderr, "[ra3drawscript] %s: %s after %s:", r.states->name.c_str(), st.rawName.empty() ? "(a state)" : st.rawName.c_str(),
+		        prev && !prev->rawName.empty() ? prev->rawName.c_str() : "-");
+		for (const RA3DrawScripts::SubObject &c : res.subObjects)
+			fprintf(stderr, " %s%s %s", c.show ? "show" : "hide", c.permanent ? "!" : "", c.name.c_str());
+		for (const std::string &snd : res.sounds)
+			fprintf(stderr, " sound %s", snd.c_str());
+		if (!res.transition.empty())
+			fprintf(stderr, " transition %s%s", res.transition.c_str(), found < 0 ? " (none of that name)" : "");
+		fprintf(stderr, "\n");
+	}
+	return found;
+}
+
 /// the model and animation states for the drawable's conditions now
 void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
 {
@@ -1468,18 +1545,25 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 		// after the miner unloads: TRANS_Unload; a Guardian turning to look: TRANS_toLookLeft); not for the first
 		// state. GGC_RA3_TRANSITIONS=0: none, as before
 		static const bool transitions = !getenv("GGC_RA3_TRANSITIONS") || getenv("GGC_RA3_TRANSITIONS")[0] != '0';
-		if (transitions && old && st && !st->chains.empty())
+		// (2026-10-29) the state's script (Lua): what it shows and hides, its sounds, the transition it asks for
+		std::vector<SubObjectCommand> scriptTemporary;
+		const bool lua = luaDrawScripts();
+		const int asked = lua && st ? runStateScript(r, *st, old, &scriptTemporary, true) : -1;
+		if (transitions && old && st && (lua || !st->chains.empty()))
 		{
-			const int t = transitionFor(*r.states, *st, old->name);
+			const int t = lua ? asked : transitionFor(*r.states, *st, old->name);
 			if (t >= 0 && t != as)
 			{
 				r.pendingState = as;
 				r.animState = t;
 				keep = false;
 				const AnimState *ts = currentAnimState(r);
-				for (const SubObjectCommand &c : ts->script)
-					if (c.permanent)
-						r.permanent[c.name] = c.show;
+				if (lua)
+					runStateScript(r, *ts, old, nullptr, true);
+				else
+					for (const SubObjectCommand &c : ts->script)
+						if (c.permanent)
+							r.permanent[c.name] = c.show;
 			}
 		}
 		startAnimation(r, keep);
@@ -1498,7 +1582,9 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 			fflush(stderr);
 		}
 		r.temporary.clear();
-		if (st)
+		if (lua)
+			r.temporary.swap(scriptTemporary);
+		else if (st)
 			for (const SubObjectCommand &c : st->script)
 			{
 				if (c.permanent)
@@ -2123,7 +2209,20 @@ void RA3ModelDraw::poseNow()
 		r.pendingState = -1;
 		r.animState = target;
 		const AnimState *st = currentAnimState(r);
-		const int t2 = st && trans ? transitionFor(*r.states, *st, trans->name) : -1;
+		// (2026-10-29) its script (Lua) again, after the transition: what it shows and hides (not its sounds again)
+		int t2 = -1;
+		if (luaDrawScripts())
+		{
+			if (st && trans)
+			{
+				std::vector<SubObjectCommand> scriptTemporary;
+				t2 = runStateScript(r, *st, trans, &scriptTemporary, false);
+				r.temporary.swap(scriptTemporary);
+				r.hiddenDirty = true;
+			}
+		}
+		else
+			t2 = st && trans ? transitionFor(*r.states, *st, trans->name) : -1;
 		if (t2 >= 0 && t2 != target && &r.states->anims[t2] != trans)
 		{
 			r.pendingState = target;
@@ -2143,6 +2242,18 @@ void RA3ModelDraw::poseNow()
 		updateHidden(r);
 	// (R5.12) its animation sounds
 	playAnimationSounds(r, draw, as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr, frame);
+	// (2026-10-29) its scripts' sounds (CurDrawablePlaySound)
+	if (!r.scriptSounds.empty())
+	{
+		if (TheAudio && draw)
+			for (const std::string &snd : r.scriptSounds)
+			{
+				AudioEventRTS sound(snd.c_str());
+				sound.setDrawableID(draw->getID());
+				TheAudio->addAudioEvent(&sound);
+			}
+		r.scriptSounds.clear();
+	}
 	// object transform -> rotation + translation (scale is ignored)
 	const Matrix3D &t = m_transform;
 	float rows[3][3];
@@ -3153,6 +3264,15 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	// no turret of its own has none), to compare
 	static const bool before = getenv("GGC_RA3_WEAPONBONES_OLD") && getenv("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
 	const Object *obj = getDrawable() && !before ? getDrawable()->getObject() : nullptr;
+	// (2026-10-29, the user's issue) a special ability's weapon this object is firing now: from the game's slot the ability
+	// names (Drawable::ra3FiringSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)
+	const Int *firing = Drawable::ra3FiringSlot();
+	if (obj && firing[0] >= 0 && (ObjectID)firing[2] == obj->getID())
+	{
+		slotId = firing[0];
+		ordering = firing[1];
+		return;
+	}
 	if (obj && TheGlobalData->m_ra3Only && d->m_gameObject.isNotEmpty())
 		if (const Weapon *w = obj->getWeaponInWeaponSlot(wslot))
 			if (ra3SlotOfWeapon(idOf(d->m_gameObject), w->getTemplate(), slotId, ordering))
@@ -3426,7 +3546,8 @@ void RA3ModelDraw::showPart(const char *name, Bool show)
 	if (!m_runtime)
 		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
-	r.permanent[name] = show != FALSE;
+	// (2026-10-29) by the name in upper case, as the scripts' (the parts' names are compared without case: one entry a part)
+	r.permanent[upperCase(name)] = show != FALSE;
 	r.hiddenDirty = true;
 	// GGC_RA3_SUBOBJECTS=1: every part shown or hidden so in the log
 	static const bool log = getenv("GGC_RA3_SUBOBJECTS") && getenv("GGC_RA3_SUBOBJECTS")[0] == '1';

@@ -100,6 +100,8 @@ public:
 	ModelConditionFlags m_unpackingConditions;   ///< (2026-10-29) only while it unpacks (UNPACKING)
 	ModelConditionFlags m_packingConditions;     ///< (2026-10-29) while it packs up (PACKING: the bear's roar)
 	Bool m_faceTarget = TRUE;           ///< (R5.13)
+	Int m_weaponSlotId = -1;            ///< (2026-10-29) its weapon fired from this game slot's bones (-1: the engine PRIMARY's)
+	Int m_weaponSlotOrdering = 0;       ///< (its WeaponSlotType: 0 PRIMARY ...)
 	AsciiString m_triggerSound;
 	std::vector<AsciiString> m_triggerStatus;	///< on when it triggers
 	std::vector<AsciiString> m_exitClearStatus;	///< off when it is done

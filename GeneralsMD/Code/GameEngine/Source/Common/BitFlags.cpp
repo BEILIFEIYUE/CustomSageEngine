@@ -259,6 +259,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"DOCKING_MOVEBACK",
 	"LAUNCHED",
 	"THROWN_PROJECTILE",
+	"AFFECTED_BY_EMP",
 
 	nullptr
 };

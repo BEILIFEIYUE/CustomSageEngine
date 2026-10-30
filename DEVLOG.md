@@ -128,6 +128,51 @@
 
 ## 2026-10-29
 
+### 用户的又四个问题：海豚声波看不见、冷冻直升机的选择光标、EMP 下的单位变暗、航母导弹从第二个开火骨骼发射
+- 现象（用户指出）：
+  1. 海豚武器的线性伤害（`LinearDamageUpdate`）的 `SweepFXList` 不起作用，看不到声波扫过的范围；
+  2. 冷冻直升机的缩小射线选目标时还不是 `ValidTargetCursor`，要确认是数据写法还是我们的问题；
+  3. 原版单位被 EMP 击中后变黑，还有别的表现，我们没有；
+  4. 航母的技能写了从第二个开火骨骼发射（`WeaponSlotType="PRIMARY_WEAPON" WeaponSlotID="2"`），游戏里不是。
+- 原因和修改：
+  1. 以前 `SweepFX` 只在开始时放一次，只在海豚鼻子前有一个圈。声波的粒子（`AUDolphinSonicWave`）每次一个圈、约 1 秒淡掉，原版是随着波前每帧放一次，连成一道锥形。现在直线的扫描每个原版帧（我们每 2 帧，圈数和亮度和原版一样）在波前放一次，`FollowTerrain` 为真时放在地面（水面）上，否则在起点的高度。导入器写 `FollowTerrain = No`。磁暴步兵的新星死亡（`FX_TeslaNovaDeath`）用的是圆形扫描，不受影响。`GGC_RA3_LINE_FX_OLD=1`：恢复原来的做法。
+  2. 数据没问题：按钮 `ButtonShrinkRay` 是 `TargetedSpecialPower`、`ValidTargetCursor="TargetAbility"`，命令要敌方或中立物体。我们的构建也对：场景 `build/v4/aimcursor`（`Data/Lua/tests/game/aimcursor.lua` 新加两步，用游戏的鼠标移动消息把指针移到物体上）鼠标在敌方坦克上是 `Target`（`TargetAbility`），在自己的基地车上和空地上是停止标志（`InvalidTargetCursor` 默认），7 项通过。之前那次失败是测试时真鼠标在窗口里。`GGC_RA3_AIM_LOG=1`：记下指针下的物体和关系。还没做：鼠标下目标的高亮（`ValidTargetTintColor`、`ValidTargetOutline`），以及按技能自己的物体过滤（缩小射线只能对车辆）判断有效。
+  3. 原版的做法（伪代码 0x7AE860 = 物体的 setDisabledUntil、0x6FBC60、0x52E280 = Drawable 的色调，颜色从 `ra3_1.12.game` 的数据段读）：
+     - 禁用类型不是 HELD、SCRIPT_DISABLED、PARALYZED、USER_PARALYZED、TEMPORARILY_BUSY、FREEFALL 时，Drawable 设"禁用"色调：30 帧变到 0.25 0.25 0.25，一直保持，解除后 30 帧恢复。红警 3 的色调是乘到着色器的 `TintColor` 上的（不变是 1 1 1），所以是变暗到四分之一；UNMANNED（狙击驾驶员）是 0.8。
+     - EMP 还设模型条件 `AFFECTED_BY_EMP`（USER_PARALYZED 设 `PARALYZED`）：步兵被狗叫、熊吼震住时（武器里是 EMP 类型的 `ParalyzeNugget`）播放蹲下发抖的动画并带 `Allied_DogStun01` 火花，兵营、战车厂、机场等的灯灭。
+     - 我们的引擎（将军的）也设"禁用"色调，但红警 3 模式画物体时不用 Drawable 的色调（只用在放置中的建筑上），也从不设 `AFFECTED_BY_EMP`。
+     - 现在：红警 3 模式下色调颜色按原版（我们的包络从 0 开始相加，所以存的是原版颜色减 1，画的时候加回 1 乘进 `TintColor`）；PARALYZED、FREEFALL 不变暗，UNMANNED 变灰一点（新增 `TINT_STATUS_RA3_UNMANNED`）；物体被 EMP 禁用时画面上有 `AFFECTED_BY_EMP`（新增模型条件，只给画面用，`Drawable::getDrawConditions`）。步兵的着色器只把色调乘到主光的漫反射上，所以步兵只暗一点。`GGC_RA3_TINT_OLD=1`：物体不画色调；`GGC_RA3_EMP_CONDITION_OLD=1`：不设 `AFFECTED_BY_EMP`。
+     - 不用等第九轮 IDA 导出：现有的伪代码和游戏文件就能定。还要问的（第十轮）：0x52E280 是每个逻辑帧还是每个画面帧调用（30 帧是 2 秒还是 1 秒，我们现在是 1 秒）；另外两种色调（位 8、0x10）是谁设的。
+  4. 技能的武器是临时武器，放在引擎的主武器位上发射，发射位置按主武器位里的武器（航母的无人机，红警 3 的 1 号武器位，骨骼 `Runway0Park0Han`）找。现在导入器给 `WeaponFireSpecialAbilityUpdate` 写上不是默认值（1 号、`PRIMARY_WEAPON`）的 `WeaponSlotID`、`WeaponSlotType`（数据里只有航母的电磁导弹和冷冻直升机的缩小射线），技能发射时 `RA3ModelDraw` 按这个武器位找发射骨骼和开火特效骨骼（`Drawable::ra3FiringSlot`）。航母的导弹从 2 号武器位的 `RunwayTakeOff` 出来。冷冻直升机两个武器位是同一个骨骼，没有变化。`GGC_RA3_ABILITY_SLOT_OLD=1`：恢复原来的做法。
+- 结果：
+  - 场景 `build/v4/dolphin`：海豚打无畏舰，声波从海豚一路扫到 150 远，一道蓝紫色的锥形（`build/v5/view/dolphin_new.jpg`）。
+  - test2 重放（`build/ra3orig/v2full13`）：海豚对水面开火，f6332–6336 前方一串圈连成锥形，和原版 f6328 一样（`dol13.jpg`；我们晚约 4 帧，海豚的朝向也不同，是转弯的老问题）。航母的电磁导弹 f6850 从舰岛一端竖起、f6860 升空，和原版同一帧、同一端（`cv13.jpg`）；f6898 命中激流气垫船，之后它暗下来（`emp13r.jpg`）。
+  - 场景 `build/v4/emp`：航母的导弹从舰岛一端的 `RunwayTakeOff` 竖起来、点火飞走（日志：`RA3 slot 2`，骨骼在 −21.5 0 0）；命中后锤子坦克和镰刀约 1 秒内暗下来，10 秒后恢复；狗叫震住的两个动员兵蹲下发抖、头上有火花，10 秒后站起来（`emp_veh.jpg`、`emp_inf.jpg`、`emp_cv.jpg`）。
+- 将军 test1、6v6 的 CRC 不变。
+
+### 用户的五个问题：绘制脚本用 Lua 运行、选目标时的光标、雅典娜的汇聚激光、转盘错位、曳光弹跟着轮换的枪口
+- 现象（用户指出）：
+  1. Draw 段 `<Script>` 里的 Lua 语句用不了，步兵战车等单位的模型表现不对；
+  2. 按 `TargetType` 选目标时原版有专门的鼠标光标，我们没有；
+  3. 雅典娜的 `ConvergingLaserState` 转到目标上以后，原版还一直画到时间结束，我们转完就没了；
+  4. 矿场和精炼厂的转盘转久了会歪；
+  5. `WeaponFireFXBone` 写成 `BONE_MUZZLE_` 这类前缀（实际用 `BONE_MUZZLE_01`、`02`）时，开火特效会跟着轮换，`TracerModelDraw` 的曳光弹却总从第一个枪口出来。
+- 原因和修改：
+  1. 以前不运行这些脚本，只从文字里挑几种写法（显示隐藏部件的调用、`if Prev == "A" then CurDrawableSetTransitionAnimState("T") end`）。条件里的显示隐藏会被无条件执行，`CurDrawablePlaySound`（39 处）不支持。现在新模块 `GameClient/RA3DrawScripts` 把每段脚本编译成 Lua（`RA3Lua` 的沙箱和限制），进入动画状态时运行，提供 `CurDrawableShow/HideSubObject[Permanently]`、`CurDrawablePrevAnimationState`（按数据原样的 `StateName`）、`CurDrawableSetTransitionAnimState`、`CurDrawablePlaySound`。过渡动画播完，状态的脚本再运行一次（不再放声音）。数据里动画状态的脚本 740 段，738 段能编译；2 段是数据本身的语法错误（教学关的坦克少一个 `end`，`JapanAntiAirVehicleTech1` 的 `STATE_Selected` 少一个引号），原版的 Lua 也编译不了，这两段不运行。`GGC_RA3_DRAW_LUA_OLD=1`：恢复原来的做法；`GGC_RA3_DRAW_SCRIPTS=1`：记下每次运行。
+     步兵战车：乘员下车后升级去掉，`SubObjectsUpgrade` 的 `HideSubObjectsOnRemove`、`UnHideSubObjectsOnRemove` 以前没读，车顶一直留着上一个乘员的武器。现在升级去掉时（`Object::removeUpgrade`）把显示的部件藏回去、藏起的露出来。`GGC_RA3_SUBOBJECTS_REMOVE_OLD=1`：恢复原来的做法。部件的显示表改成按大写名字存（脚本和升级对同一个部件只有一条，后做的算数）。
+  2. 原版的瞄准按钮（`UnitAbilityButtonTemplate` 的 `TargetedSpecialPower`、`PlayerPowerButtonTemplate` 的 `Targeted…`）有 `ValidTargetCursor`（默认 `Arrow`）、`InvalidTargetCursor`（默认 `Invalid`，停止标志），多次选点的按钮每次一个 `AdditionalValidTargetCursor`（超时空交换）。10 个单位技能写的是 `TargetAbility`（镰刀跳跃、娜塔莎狙击驾驶员、航母电磁导弹、海豚跳、牛蛙空投、缩小射线等）。新函数 `RA3UIData::powerAimCursors` 读这些；`game.aimCursor` 设好后，`InGameUI` 每帧在世界上空换成它：选点的技能用有效光标，选物体的技能鼠标下有物体（关系符合 `NEED_TARGET_*`）时用有效光标、否则用无效光标；在界面上空用界面的指针。引擎新增两个光标 `RA3ChronoSwapSelect`、`RA3ChronoSwapTeleport`。单位技能的半径光标（牛蛙空投的 `Target_Allied_Paradrop`）也能找到了。`GGC_RA3_AIM_POINTER_OLD=1`：恢复原来的做法。
+  3. 汇聚激光以前只画 `Lifetime`（1.9 秒），刚转到目标上就熄灭。原版（test2 f7992–8043）转 1.9 秒合成一条，之后一直照在目标上，共约 60 帧：瞄准 2 秒（`PreAttackDelay`）加开火 2 秒（`FiringDuration`）。我们的 `FIRING_A` 只在开枪那一帧有，`FIRING_OR_PREATTACK_A` 开枪后就没了。现在按 `Lifetime` 转，物体还有这些模型条件、或者武器这一发还在 `FiringDuration` 内时一直亮着，之后按 `FadeOutTime` 淡出。导入器给武器写 `RA3FiringDuration`（范围的中间值，只给画面用）。`GGC_RA3_CONVERGE_OLD=1`：恢复原来的做法。
+  4. 转盘每次按矿车转的角度转，矿车进来时有点歪（矿场 196.4°、精炼厂 164.5°），误差一次次累加。现在转盘每次正好转半圈（或者不转），矿车自己仍按原来的角度转。只影响画面。`GGC_RA3_TABLE_TURN_OLD=1`：恢复原来的做法。
+  5. 曳光弹和光束的起点总用第一个枪口。现在 `Drawable` 记下每个武器槽上一发用的枪管（`handleWeaponFireFX` 的 `specificBarrelToUse`），起点用那个枪管的骨骼。`GGC_RA3_TRACER_BARREL_OLD=1`：恢复原来的做法。
+- 结果：
+  - 场景 `build/v4/ifvparts`：五辆步兵战车分别载空、维和步兵、工程师、标枪兵、间谍，下车后都恢复成默认的导弹架（`build/v5/view/ifvparts2.jpg`）。
+  - 场景 `build/v4/aimcursor`（`Data/Lua/tests/game/aimcursor.lua`）：镰刀跳跃是 `TargetAbility`，娜塔莎狙击驾驶员鼠标下没有单位时是停止标志，质子对撞机是普通指针，取消后恢复，4 项通过。
+  - 场景 `build/v4/minerlong`：2400 帧里转盘每次停在 0° 或 180°（以前每趟矿场多转 16.4°）。
+  - 场景 `build/v4/tracers`：哨戒炮的曳光弹按 0、1、2 号枪管轮流出来（日志 `GGC_RA3_BEAMS=1`）。
+  - 场景 `build/v4/athena2`：雅典娜的激光 f9 亮起，转 1.9 秒合到目标上，开火后一直照着，约 f70 熄灭，共约 61 帧，原版约 60 帧（`build/v5/view/athena2.jpg`）。
+  - test2 重放（`build/ra3orig/v2full12`）：步兵战车 f7949 放下维和步兵后变回导弹架（`ifvevac.jpg`）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 模型粒子按自己的 `Rotation` 摆朝向；质子对撞机的光束沿飞行方向；OCL 的 `USE_WATER_SURFACE`（用户报的三处）
 - 现象（用户指出）：
   - 维和步兵开火、多功能步兵车里的维和步兵开火时，枪口的粒子一律朝屏幕右边散开，不管朝哪边打；
