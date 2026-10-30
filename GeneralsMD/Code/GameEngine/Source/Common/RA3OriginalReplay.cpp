@@ -319,6 +319,16 @@ Bool carryOut(const Order &order, std::string &note)
 			return FALSE;
 		}
 		RA3Commands::postSelect(objs);
+		// (2026-10-30, test5) where the target is from the first of them (when an attack does not happen)
+		if (target && (v == "attack" || v == "forceattack"))
+		{
+			char buf[160];
+			const Coord3D *a = objs[0]->getPosition(), *b = target->getPosition();
+			snprintf(buf, sizeof(buf), "%s %u at %.0f %.0f, %.0f from %s %u", target->getTemplate()->getName().str(),
+				(unsigned)target->getID(), b->x, b->y, sqrtf((a->x - b->x) * (a->x - b->x) + (a->y - b->y) * (a->y - b->y)),
+				objs[0]->getTemplate()->getName().str(), (unsigned)objs[0]->getID());
+			note = buf;
+		}
 		if (v == "move")
 			RA3Commands::postMoveTo(p);
 		else if (v == "attack")
@@ -368,7 +378,7 @@ Bool carryOut(const Order &order, std::string &note)
 		RA3Commands::postRallyPoint(o, p);
 		return TRUE;
 	}
-	if (v == "produce" || v == "construct" || v == "cancelconstruct" || v == "place")
+	if (v == "produce" || v == "cancelproduce" || v == "construct" || v == "cancelconstruct" || v == "place")
 	{
 		const ThingTemplate *tt = w.size() >= 3 ? findThing(w[2]) : nullptr;
 		if (!tt)
@@ -378,6 +388,9 @@ Bool carryOut(const Order &order, std::string &note)
 		}
 		if (v == "produce")
 			RA3Commands::postProduce(o, tt, 1);
+		// (2026-10-30, test5: the original's command 06) one of them taken off the queue
+		else if (v == "cancelproduce")
+			RA3Commands::postCancelProduce(o, tt);
 		else if (v == "construct")
 			RA3Commands::postConstruct(o, tt);
 		else if (v == "cancelconstruct")

@@ -54,6 +54,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/ScriptEngine.h"
@@ -959,7 +960,10 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 
 	//This tells the update module that we want to do our special power. The update modules
 	//will then start processing each frame.
+	// OpenCNC (Red Alert 3, 2026-10-30): with the order's angle for the abilities (a nanocore's building faces it)
+	RA3SpecialAbilityUpdate::s_orderAngle = angle;
 	initiateIntentToDoSpecialPower( nullptr, loc, nullptr, commandOptions );
+	RA3SpecialAbilityUpdate::s_orderAngle = INVALID_ANGLE;
 
 #if RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @info we need to leave early if we are in the MissileLauncherBuildingUpdate crash fix codepath

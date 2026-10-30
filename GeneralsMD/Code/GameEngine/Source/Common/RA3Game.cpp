@@ -1778,7 +1778,8 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 	}
 	else if (verb == "stance" && w.size() >= 3)
 		RA3Commands::postStance(objects, AIUpdateInterface::ra3StanceByName(w[2].c_str()));
-	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "move" || verb == "attackmove")
+	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "forceattack" || verb == "move" ||
+	         verb == "attackmove")
 	{
 		// orders to what is selected: the selection first
 		Coord3D pos;
@@ -1787,7 +1788,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		const bool place = (verb == "move" || verb == "attackmove") && parseWhere(w, k, pos);
 		if ((verb == "move" || verb == "attackmove") && !place)
 			return false;
-		if ((verb == "enter" || verb == "attack") && !target)
+		if ((verb == "enter" || verb == "attack" || verb == "forceattack") && !target)
 		{
 			scn("t=%u line %d: %s: no such unit", t, c.line, verb.c_str());
 			return true;
@@ -1807,6 +1808,8 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 			RA3Commands::postEvacuate();
 		else if (verb == "enter")
 			RA3Commands::postEnter(target);
+		else if (verb == "forceattack")
+			RA3Commands::postForceAttack(target);   // (2026-10-30) a force attack (on one's own: test5's Yuriko)
 		else
 			RA3Commands::postAttack(target);
 	}

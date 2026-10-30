@@ -680,10 +680,20 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 																											 UnsignedInt options,
 																											 Player *thePlayer)
 {
+	// OpenCNC (Red Alert 3, 2026-10-30, test5): buildings may stand side by side, touching (the original's placement grid:
+	// a nanocore's refinery and the barracks next to it, the naval yard and a power plant, their sides exactly 90 apart).
+	// The box half a unit smaller each way, so that touching is not taken for overlapping. GGC_RA3_PLACE_TOUCH_OLD=1: as
+	// before
+	GeometryInfo geom = build->getTemplateGeometryInfo();
+	static const Bool touchOld = getenv( "GGC_RA3_PLACE_TOUCH_OLD" ) && getenv( "GGC_RA3_PLACE_TOUCH_OLD" )[0] == '1';
+	if( TheGlobalData->m_ra3Only && !touchOld && geom.getGeomType() == GEOMETRY_BOX &&
+			geom.getMajorRadius() > 1.0f && geom.getMinorRadius() > 1.0f )
+	{
+		geom.setMajorRadius( geom.getMajorRadius() - 0.5f );
+		geom.setMinorRadius( geom.getMinorRadius() - 0.5f );
+	}
 	ObjectIterator *iter =
-			ThePartitionManager->iteratePotentialCollisions( worldPos,
-																											 build->getTemplateGeometryInfo(),
-																											 angle );
+			ThePartitionManager->iteratePotentialCollisions( worldPos, geom, angle );
 	Object *them;
 	Bool onlyCheckEnemies = (options == NO_ENEMY_OBJECT_OVERLAP);
 	MemoryPoolObjectHolder hold(iter);
@@ -819,6 +829,15 @@ LegalBuildCode BuildAssistant::isLocationClearOfObjects( const Coord3D *worldPos
 		myBounds.set(GEOMETRY_BOX, false, 40, myBounds.getMajorRadius(), myBounds.getMajorRadius());
 	} else {
 		myBounds.setMinorRadius(myBounds.getMinorRadius()+myExtraWidth);
+	}
+	// OpenCNC (Red Alert 3, 2026-10-30, test5): touching is not overlapping here either (see isLocationClearOfObjects)
+	{
+		static const Bool touchOld = getenv( "GGC_RA3_PLACE_TOUCH_OLD" ) && getenv( "GGC_RA3_PLACE_TOUCH_OLD" )[0] == '1';
+		if( TheGlobalData->m_ra3Only && !touchOld && myBounds.getMajorRadius() > 1.0f && myBounds.getMinorRadius() > 1.0f )
+		{
+			myBounds.setMajorRadius( myBounds.getMajorRadius() - 0.5f );
+			myBounds.setMinorRadius( myBounds.getMinorRadius() - 0.5f );
+		}
 	}
 	GeometryInfo myGeom = build->getTemplateGeometryInfo();
 	if (myGeom.getGeomType() != GEOMETRY_BOX) {

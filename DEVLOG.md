@@ -128,6 +128,26 @@
 
 ## 2026-10-30
 
+### test5（帝国单位）对照第一批：纳米核心展开的时机和位置、帝国建筑展开的全息和逐块显出、动画里的 FX 事件
+- **重放跟不上原版**（test5 录像：`tools/ra3/ref/test5_ids.txt`、`test5_orders.txt`，场景 `orig_test5`）：
+  1. 核心展开的朝向：命令里带的角度（`SpecialPower_UnpackReplaceSelf ... angle`）以前不用，建筑按核心开过去时的朝向摆，摆不下。现在 `SpecialPowerModule::doSpecialPowerAtLocation` 把角度交给 `RA3SpecialAbilityUpdate`（`s_orderAngle` → `m_angle`，存档版本 5），建筑按这个角度、在命令的位置摆（`replaceAngle`、`replacePlace`）。`GGC_RA3_UNPACK_ANGLE_OLD=1`。
+  2. 取消生产（命令 06）以前没解出来：`ra3orig.py` 写 `cancelproduce`，重放调用 `RA3Commands::postCancelProduce`。
+  3. 建筑可以紧挨着（原版的放置网格：精炼厂和兵营、船厂和电厂的边正好相距 90）。`BuildAssistant::isLocationClearOfObjects` 在红警 3 模式下把盒子每边缩小半个单位，挨着不算重叠（出口区域的检查同样）。`GGC_RA3_PLACE_TOUCH_OLD=1`。
+  4. **替换的时机**：原版电厂核心 f194–197 到位，f199–200 已经变成建筑（10 秒展开在 f350 结束），兵营核心同样到位几帧就变。我们以前到位后先等 `PackTime`（核心 3 秒、基地车 2 秒）再替换，每个建筑晚 45 帧。现在到位触发时就替换，过渡由新物体自己的展开表现（建筑的 `STRUCTURE_UNPACKING`、基地车收起时 MCV 的 `UNPACKING`）。`GGC_RA3_REPLACE_PACK_OLD=1`：先等 PackTime。场景 `deploy` 的时间按新的时机改了（33 项通过）。
+  5. f281 第二个电厂核心的第一个位置原版没执行（放置网格在核心自己站的格子是红的，核心一直停到 f342 被派到别处），我们执行了，多占了位置，后面少一个电厂、电力不足、生产慢，尤里子晚出来近 4000 帧。原因要问 IDA（第十轮 10.e2），先在 `test5_ids.txt` 里写 `refused 281 ...`，`ra3orig.py` 把这条命令写成注释。之后 4 个电厂都对了，基地的建筑和原版一致（`build/t5/full3`）。
+- **帝国建筑展开的样子**：原版展开时主模型是绿色全息（`BasicW3DHolographic.fx`，贴图 `FXJapanBuildMask`），另一个绘制模块的同一个模型随建造动画（`MATCH_UNPACKING`）一块块显出（`BuildingsJapanBuildup.fx`：顶点色 alpha × 骨骼可见度作遮罩，边缘绿光）。这些是模型状态的 `Material`（`STRUCTURE_UNPACKING`、`SOLD`），我们以前不读，展开时直接画完整的建筑。
+  - 两个 Effect 加进 `RA3EffectDataMore.cpp`（`effectsMore` 12 个，前 10 个的数据不变；`tools/ra3shaders/README.md`）。
+  - `RA3Render::material()` 读 `FXShaderMaterial`（ShaderName、TechniqueName、各种常量），`DrawOptions::material`：每个部件用这个 Effect 和材质的常量画；混合的（全息）放到透明部件一起画，不投影；`BuildingsJapanBuildup` 用自己的 `_CreateShadowMap`（影子也一块块出现）。着色器覆盖（冰冻、铁幕）优先。
+  - `RA3ModelDraw` 的模型状态读 `Material`。`GGC_RA3_STATE_MATERIAL_OLD=1`：不读。
+- **动画里的 FX 事件**：`AnimationState` 的 `FXEvent`（数据里 430 个：尤里子心灵爆破的红色光芒 `FX_JapanCommandoBlast`、鬼王和镰刀的脚印、建筑倒塌的碎块、幻影力场的开启……）以前不播。现在动画走过那一帧时（和动画声音一样算），在它的骨骼（没有：物体的位置）播这个 FXList。`GGC_RA3_FXEVENT_OLD=1`。
+- 场景的消息模式加 `forceattack`（`build/v4/yuri2`：尤里子强制攻击自己的步兵，超出射程会走过去，举起、扣血）。重放的攻击命令在日志里写目标在哪、离多远。
+- **结果**：
+  - 电厂、兵营的展开：绿色全息、逐块显出、云雾都和原版一致（`build/v5/view/t5_pp6.jpg`），时间差 10 帧以内（核心晚到）。
+  - f3826 心灵爆破：红色放射光芒和原版同一帧出现（`t5_blast.jpg`）。
+  - 场景 `deploy`、`sellrepair`、`game_japan`、`game_soviet` 全部通过。`game_allies` 有 4 项失败（质子对撞机没打死苏联建造场，这次的开关全部打开也一样，与这次的修改无关，另查）。
+- **还没解决**（`claude/红警3帝国画面对照T5.md`）：f3744 尤里子强制攻击 1029 我们没举起（场景里能举起，重放里没有）；心灵终结者发射晚约 20 帧、没有大片白光；北面浅海的海底原版是红褐色、我们是青绿色；鱼雷散射、天鹰变形的水花；车辆段位置分散不同（前面的移动误差）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### 用户的又三个问题：高级许可按钮、水翼船激光的贴图方向、幻影坦克力场里的盟军单位（test7）
 - 现象和原因：
   1. 建造场的高级许可按钮一直是彩色的；升级中途取消后，到游戏结束都点不了。原版开局是灰的，有精炼厂后变彩色可点，取消后能再升。

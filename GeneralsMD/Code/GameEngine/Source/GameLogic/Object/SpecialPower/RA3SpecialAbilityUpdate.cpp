@@ -187,7 +187,7 @@ static void setStatus(Object *obj, const AsciiString &status, Bool on)
 RA3SpecialAbilityUpdate::RA3SpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_atPos(FALSE),
 	  m_moving(FALSE), m_stateEnd(0), m_heldForReplace(FALSE), m_assembled(INVALID_ID), m_offWork(FALSE),
-	  m_bestDistance(1.0e9f), m_bestFrame(0)
+	  m_bestDistance(1.0e9f), m_bestFrame(0), m_angle(INVALID_ANGLE)
 {
 	m_targetPos.zero();
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
@@ -211,6 +211,11 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	m_atPos = targetPos != nullptr && !targetObj;
 	if (m_atPos)
 		m_targetPos = *targetPos;
+	// (2026-10-30, test5) the order's angle (the nanocores' building turned as the player turned its ghost: the original's
+	// replay gives refineries -135 degrees, the war factory 135); before, the building's PlacementViewAngle, and its room
+	// was looked for turned as the core stood. GGC_RA3_UNPACK_ANGLE_OLD=1: as before
+	static const bool angleOld = getenv("GGC_RA3_UNPACK_ANGLE_OLD") && getenv("GGC_RA3_UNPACK_ANGLE_OLD")[0] == '1';
+	m_angle = m_atPos && !angleOld ? s_orderAngle : INVALID_ANGLE;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
 	m_bestDistance = 1.0e9f;
@@ -602,6 +607,18 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			}
 			return UPDATE_SLEEP_NONE;
 		}
+		// (2026-10-30, test5) the object it becomes: there as it triggers, not after its PackTime (the original's
+		// nanocores: the power plant's core reached its place at f194-197 and was the building at f199-200, which then
+		// finished its 10 s unpacking at f350; the barracks' likewise within a few frames). The transition is the new
+		// object's own (the building's unpacking, the MCV's UNPACKING fold-up for NewObjectUnpackTime).
+		// GGC_RA3_REPLACE_PACK_OLD=1: it packs for its PackTime first, as before
+		static const Bool replacePackOld = getenv("GGC_RA3_REPLACE_PACK_OLD") && getenv("GGC_RA3_REPLACE_PACK_OLD")[0] == '1';
+		if (!d->m_replaceWith.empty() && !replacePackOld)
+		{
+			finish();
+			replaceSelf();
+			return UPDATE_SLEEP_FOREVER;
+		}
 		m_state = STATE_PACK;
 		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
 		obj->setModelConditionFlags(d->m_packingConditions);
@@ -705,9 +722,11 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 	UnsignedInt options = BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER;
 	if (!(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_IGNORE_TERRAIN_RESTRICTIONS))
 		options |= BuildAssistant::TERRAIN_RESTRICTIONS;
-	// (itself out of the way: it becomes the building)
-	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(obj->getPosition(), tt, obj->getOrientation(), options, obj,
-	                                                                      obj->getControllingPlayer());
+	// (itself out of the way: it becomes the building; turned as it will stand, where it will stand)
+	Coord3D at = *obj->getPosition();
+	replacePlace(at);
+	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&at, tt, m_angle != INVALID_ANGLE ? replaceAngle() : obj->getOrientation(),
+	                                                                      options, obj, obj->getControllingPlayer());
 	if (logAbility() && code != LBC_OK)
 	{
 		fprintf(stderr, "[ra3ability] %s: %s may not stand here (legal build code %d)\n", obj->getTemplate()->getName().str(),
@@ -718,6 +737,19 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 		for (Object *o = iter->first(); o; o = iter->next())
 			fprintf(stderr, "[ra3ability]   in its way: %s (id %u) at %.1f %.1f%s%s\n", o->getTemplate()->getName().str(), (unsigned)o->getID(),
 				o->getPosition()->x, o->getPosition()->y, o->isKindOf(KINDOF_IMMOBILE) ? " immobile" : "", o->isDisabled() ? " disabled" : "");
+	}
+	// (2026-10-30) where it may stand, and the buildings around (test5)
+	if (logAbility() && code == LBC_OK)
+	{
+		fprintf(stderr, "[ra3ability] %s: %s may stand at %.1f %.1f facing %.3f\n", obj->getTemplate()->getName().str(), tt->getName().str(),
+			at.x, at.y, m_angle != INVALID_ANGLE ? replaceAngle() : obj->getOrientation());
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o != obj && o->isKindOf(KINDOF_STRUCTURE) && ThePartitionManager->getDistanceSquared(o, obj->getPosition(), FROM_CENTER_2D) < 250.0f * 250.0f)
+			{
+				const GeometryInfo &g = o->getGeometryInfo();
+				fprintf(stderr, "[ra3ability]   near: %s at %.1f %.1f facing %.3f, box %.1f x %.1f\n", o->getTemplate()->getName().str(),
+					o->getPosition()->x, o->getPosition()->y, o->getOrientation(), g.getMajorRadius(), g.getMinorRadius());
+			}
 	}
 	return code == LBC_OK;
 }
@@ -776,6 +808,32 @@ Object *RA3SpecialAbilityUpdate::assemble()
 }
 
 //-------------------------------------------------------------------------------------------------
+Real RA3SpecialAbilityUpdate::s_orderAngle = INVALID_ANGLE;
+
+/// (2026-10-30, test5) a building at the order's place (its ghost, on the placement grid), not where its core stopped
+/// (StartAbilityRange 2 short of it: the naval yard and a power plant ordered side by side then overlapped by 2 units)
+void RA3SpecialAbilityUpdate::replacePlace(Coord3D &pos) const
+{
+	if (m_atPos && m_angle != INVALID_ANGLE)
+	{
+		pos.x = m_targetPos.x;
+		pos.y = m_targetPos.y;
+	}
+}
+
+Real RA3SpecialAbilityUpdate::replaceAngle() const
+{
+	if (m_angle != INVALID_ANGLE)
+		return m_angle;
+	// (R10.10) a building stands at its PlacementViewAngle (the MCV's construction yard: 315 degrees), whichever way
+	// what it was faced; else as that
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
+	return tt && tt->isKindOf(KINDOF_STRUCTURE) && tt->getPlacementViewAngle() != 0.0f ? tt->getPlacementViewAngle()
+	                                                                                    : getObject()->getOrientation();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::replaceSelf()
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -786,10 +844,10 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		return;
 	const Bool structure = tt->isKindOf(KINDOF_STRUCTURE);
 	Coord3D pos = *obj->getPosition();
+	if (structure)
+		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	// (R10.10) a building stands at its PlacementViewAngle (the MCV's construction yard: 315 degrees), whichever way
-	// what it was faced; else as that
-	const Real angle = structure && tt->getPlacementViewAngle() != 0.0f ? tt->getPlacementViewAngle() : obj->getOrientation();
+	const Real angle = replaceAngle();
 	// (its place cleared: shrubs gone, units told to move off)
 	if (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CLEAR_LOCATION)
 		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
@@ -848,11 +906,12 @@ void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 	* 1: Initial version: the state, the target, the end of the unpacking or packing
 	* 2: (R6.4) held while it packs to be replaced
 	* 3: (R6.4 (3)) the building it is putting up
-	* 4: (R8.7) a miner kept from its work; how near it got to the place, when */
+	* 4: (R8.7) a miner kept from its work; how near it got to the place, when
+	* 5: (2026-10-30) the order's angle */
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	SpecialPowerUpdateModule::xfer( xfer );
@@ -872,6 +931,8 @@ void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 		xfer->xferReal( &m_bestDistance );
 		xfer->xferUnsignedInt( &m_bestFrame );
 	}
+	if( version >= 5 )
+		xfer->xferReal( &m_angle );
 }
 
 //-------------------------------------------------------------------------------------------------

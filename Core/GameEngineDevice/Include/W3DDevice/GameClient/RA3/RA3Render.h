@@ -57,6 +57,7 @@ namespace Sage
 struct Asset;
 struct ShaderConstant;
 struct W3DAnimationData;
+class TokenObject;
 }
 
 namespace RA3Render
@@ -187,12 +188,20 @@ struct ShaderOverride;
 const ShaderOverride *shaderOverride(const Sage::Asset *asset);
 /// its Priority (the highest of an object's wins)
 int shaderOverridePriority(const ShaderOverride *o);
+/// (2026-10-30, test5) a model condition state's own material (its Material, an FXShaderMaterial: the Japanese buildings'
+/// green hologram, BasicW3DHolographic, and their build-up, BuildingsJapanBuildup, while they unpack or are sold): every
+/// part drawn with that effect and the material's constants instead of its own. material() reads one once (by where it
+/// is); null: none, or its effect is not converted (the parts drawn as they are)
+struct Material;
+const Material *material(const Sage::TokenObject &fxShaderMaterial);
 /// what a model condition state changes in a model: which parts are hidden (by part index; parts
 /// past the end keep their default) and which textures are swapped
 struct DrawOptions
 {
 	/// (R10.15) the effects replaced (not in the shadow pass)
 	const ShaderOverride *shaderOverride = nullptr;
+	/// (2026-10-30) the model condition state's material (a shader override wins over it)
+	const Material *material = nullptr;
 	const std::vector<uint8_t> *hiddenParts = nullptr;
 	const std::vector<TextureSwap> *textures = nullptr;
 	/// (R7.8) below 1: the whole model see-through: its opaque parts blended over what is behind by
