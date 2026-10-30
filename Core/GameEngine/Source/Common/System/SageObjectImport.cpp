@@ -654,18 +654,39 @@ std::string Importer::upgrade(uint32_t id)
 	uint32_t type = 1;
 	float buildTime = 0;
 	int32_t cost = 0;
+	// (2026-10-30) Red Alert 3, Uprising: what the player must have to research it (GameDependency: every RequiredObject,
+	// every NeededUpgrade: Advanced Clearance needs a refinery, Top Secret the Advanced; UpgradeTemplate::ra3Allows)
+	std::string requiredObjects, needs;
 	if (u && u->data)
 	{
 		const TokenObject t = TokenObject::root(*u);
 		type = t.getU32("Type", 1);
 		buildTime = t.getFloat("BuildTime");
 		cost = t.getInt("BuildCost");
+		const TokenObject dep = t.object("GameDependency");
+		static const bool prereqOld = getenv("GGC_RA3_UPGRADE_PREREQ_OLD") && getenv("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
+		if (dep.valid() && !prereqOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		{
+			for (const uint32_t off : dep.valueList("RequiredObject"))
+				if (const Asset *o = opt.find ? opt.find("GameObject", dep.u32At(off)) : nullptr)
+					requiredObjects += " " + objectName(o->instanceName());
+			for (const uint32_t off : dep.valueList("NeededUpgrade"))
+				if (dep.u32At(off) != id)
+					needs += " " + upgrade(dep.u32At(off));
+		}
 	}
 	res.upgradeIni += "Upgrade " + name + "\n";
 	res.upgradeIni += std::string("  Type = ") + (type == 0 ? "PLAYER" : "OBJECT") + "\n";
 	res.upgradeIni += "  BuildTime = " + num(buildTime) + "\n";
 	res.upgradeIni += "  BuildCost = " + std::to_string(cost) + "\n";
+	if (!requiredObjects.empty())
+		res.upgradeIni += "  RA3RequiredObjects =" + requiredObjects + "\n";
+	if (!needs.empty())
+		res.upgradeIni += "  RA3NeededUpgrades =" + needs + "\n";
 	res.upgradeIni += "End\n\n";
+	if (!requiredObjects.empty() || !needs.empty())
+		fprintf(stderr, "[ra3upgrade] %s: requires%s, needs%s\n", name.c_str(), requiredObjects.empty() ? " nothing" : requiredObjects.c_str(),
+		        needs.empty() ? " nothing" : needs.c_str());
 	return name;
 }
 
@@ -6983,6 +7004,11 @@ std::string Importer::object(const Asset &go)
 		{
 			behaviors += "  Behavior = StealthUpdate ModuleTag_RA3Invisibility\n";
 			behaviors += "    StealthDelay = 0\n    InnateStealth = No\n    GrantedBySpecialPower = Yes\n    GrantKeptOnCommands = Yes\n";
+			// (2026-10-30, test7) its own player and his allies see it as it is: the original's units in the field are
+			// drawn whole (not the engine's see-through pulse, 50%..100%). GGC_RA3_FIELD_OPACITY_OLD=1: the pulse, as before
+			static const bool fieldOpacityOld = getenv("GGC_RA3_FIELD_OPACITY_OLD") && getenv("GGC_RA3_FIELD_OPACITY_OLD")[0] == '1';
+			if (!fieldOpacityOld)
+				behaviors += "    FriendlyOpacityMin = 100%\n    FriendlyOpacityMax = 100%\n";
 			behaviors += "    StealthForbiddenConditions = FIRING_PRIMARY FIRING_SECONDARY FIRING_TERTIARY\n";
 			behaviors += "  End\n";
 		}

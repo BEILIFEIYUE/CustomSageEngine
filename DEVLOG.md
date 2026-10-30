@@ -128,6 +128,20 @@
 
 ## 2026-10-30
 
+### 用户的又三个问题：高级许可按钮、水翼船激光的贴图方向、幻影坦克力场里的盟军单位（test7）
+- 现象和原因：
+  1. 建造场的高级许可按钮一直是彩色的；升级中途取消后，到游戏结束都点不了。原版开局是灰的，有精炼厂后变彩色可点，取消后能再升。
+     - 灰色：升级模板的 `GameDependency`（高级许可要 `AlliedRefinery`，最高许可要高级许可；帝国的三个工厂升级要精炼厂、科技建筑）以前没导入，引擎也不查。导入器给红警 3、起义时刻的升级写 `RA3RequiredObjects`、`RA3NeededUpgrades`；`UpgradeTemplate::ra3Allows`：玩家有每一个要求的建筑（正在展开的也算，和单位的前提一样），要的升级都完成（物体升级看这个建造场）。`ProductionUpdate::queueUpgrade` 不满足时不排队，按钮显示灰色（`game.commands` 的 `why` 为 "no prerequisite"）。将军的升级没有这两项，不受影响。`GGC_RA3_UPGRADE_PREREQ_OLD=1`：不导入。
+     - 取消后点不了：引擎排队时给玩家记上"研究中"（所有升级都记），取消时只清玩家升级的，物体升级（高级许可是建造场的物体升级）的记号一直留着，按钮按"研究中"一直灰。现在按钮对物体升级看这个建造场的队列里有没有它。`GGC_RA3_UPGRADE_BUTTON_OLD=1`。
+  2. 水翼船的干扰光束：流向对了，但遮罩的样子前后反了（原版光带前端齐、后端渐淡，我们前端渐淡、后端齐）。dd034bd0a 只改了滚动的正负；其实是 V 沿光束的方向反了：现在 V 从发射端到目标端递减，滚动照旧加，纹理向目标流、齐的一头在前（`RA3BeamDraw::drawBeam`，所有 `LaserDraw`）。`GGC_RA3_LASER_SCROLL_OLD=1`：test6 之前的做法。
+  3. 幻影坦克开力场后，里面的自己的单位原版画得和平常一样；我们的会按引擎的友方隐身半透明闪烁（50%–100%）。导入器给红警 3 单位的隐身（`ModuleTag_RA3Invisibility`，力场给的）写 `FriendlyOpacityMin/Max = 100%`。`GGC_RA3_FIELD_OPACITY_OLD=1`。
+- 结果：
+  - 场景 `build/v4/upgradebutton`（`tests/game/upgradebutton.lua`）5 项通过：没有精炼厂时灰（"no prerequisite"），精炼厂出现后可用，研究中，取消后可用，再研究。用 `GGC_RA3_UPGRADE_BUTTON_OLD=1` 跑，取消后一直"研究中"（复现了原来的问题）。没有精炼厂就研究的两个旧场景补上精炼厂：`tech`（还补了两座电厂，不然低电让动员兵造得慢）17 项、`commands` 26 项通过。
+  - test6 重放（`build/t6/full3`）f2952–2957：干扰光束的光带从水翼船长出、齐的一头朝冷冻直升机，和原版一样（`hyd6.jpg`）。
+  - test7 重放（新：`tools/ra3/ref/test7_ids.txt`、`test7_orders.txt`，场景 `orig_test7`，`build/t7/full2`）：力场里的守护者、步兵战车、激流一直不透明（以前 f2852–2860 守护者变半透明，`t7e.jpg`）。场景 `build/v4/field`：力场里的单位有 `STEALTHED`（`report` 现在会写隐身和画的透明度）。
+  - 新调试开关 `GGC_RA3_CMD_LOG=1`：被拒绝的玩家命令写到 stderr。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### test6 的五个问题：狗叫的方向、冷冻直升机选目标的光标、激光纹理流向、间谍贿赂的地面圈、强制攻击友军来伪装
 - 来源：用户的 test6 录像（`outsidedata\原版测试和录像\test6（盟军部分bug补充）`）。重放：`tools/ra3/ref/test6_orders.txt`（`ra3orig.py` 解出的命令）、场景 `tools/ra3/scenarios/orig_test6.txt`，输出 `build/t6/full2`。
 - 原因和修改（红警 3 模式，各带恢复原做法的环境变量）：

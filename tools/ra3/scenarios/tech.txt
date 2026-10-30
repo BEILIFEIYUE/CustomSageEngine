@@ -16,6 +16,12 @@
 0: spawn far me AlliedWarFactory near start 1100 300 facing 270
 0: spawn jb me JapanBarracks near start -400 -200 facing 270
 0: spawn sb me SovietBarracks near start 300 -450 facing 270
+# (2026-10-30) what the clearances need (their GameDependency): a refinery of the faction
+0: spawn rf me AlliedRefinery near start 700 -100 facing 270
+0: spawn jr me JapanRefinery near start -700 -300 facing 270
+# (and the power they use: low power would slow the conscript below)
+0: spawn pp1 me AlliedPowerPlant near start 950 -450 facing 270
+0: spawn pp2 me AlliedPowerPlant near start 1100 -450 facing 270
 1: sb upgrade RA3_Upgrade_ProductionVeterancy_VETERAN
 # not yet: the Guardian, the Shinobi
 2: wf produce AlliedAntiVehicleVehicleTech1

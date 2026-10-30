@@ -295,6 +295,11 @@ Bool ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 	if( !getObject()->canProduceUpgrade(upgrade) )
 		return FALSE;
 
+	// OpenCNC (Red Alert 3, 2026-10-30): what the player must have for it (its GameDependency: Advanced Clearance a
+	// refinery); none for Generals' upgrades
+	if( !upgrade->ra3Allows( getObject() ) )
+		return FALSE;
+
 	//
 	// you cannot queue a player upgrade production if you are producing one already somewhere else
 	// (or that somewhere else could even possibly be here)

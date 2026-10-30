@@ -1352,6 +1352,14 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			         (int)o->getDisabledUntil((DisabledType)i) - (int)TheGameLogic->getFrame());
 			disabled += b2;
 		}
+	// (2026-10-30) stealthed (the Mirage tank's field): and how see-through it is drawn
+	if (o->testStatus(OBJECT_STATUS_STEALTHED))
+	{
+		char b2[64];
+		snprintf(b2, sizeof(b2), " STEALTHED%s opacity %.2f", o->testStatus(OBJECT_STATUS_DETECTED) ? " DETECTED" : "",
+		         d ? d->getEffectiveOpacity() : -1.0f);
+		disabled += b2;
+	}
 	// the AI's state, its locomotor, whether it has a path (R5.6)
 	if (getenv("RA3_REPORT_AI"))
 		if (const AIUpdateInterface *ai = o->getAI())

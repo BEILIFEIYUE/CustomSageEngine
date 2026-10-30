@@ -1,0 +1,13 @@
+# test7 (the Mirage tank's field, 2026-10-30): what the original's object ids of player 111 are. Alone on Cabana Republic
+# (no computer), so the construction yard is 976. From the order things came to be and the abilities each id uses: the
+# power plant 977 (placed at 237), the refinery 978 (594; its miner 979), the war factory 980 (923, produces the
+# vehicles), then the four vehicles selected together at 2671: the Riptide 984 (ordered at 964), the IFV 985 (971), the
+# Guardian tank 986 (1422), the Mirage tank 987 (2328; ToggleMirageField at 2660). 981-983: not used by any order.
+976 made AlliedConstructionYard 1
+977 made AlliedPowerPlant 1
+978 made AlliedRefinery 1
+980 made AlliedWarFactory 1
+984 made AlliedAntiInfantryVehicle_Ground 1
+985 made AlliedAntiAirVehicleTech1 1
+986 made AlliedAntiVehicleVehicleTech1 1
+987 made AlliedAntiVehicleVehicleTech3 1

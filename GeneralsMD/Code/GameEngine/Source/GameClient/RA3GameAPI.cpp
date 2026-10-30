@@ -669,8 +669,17 @@ int gCommands(lua_State *L)
 			name = u->getUpgradeName().str();
 			cost = owner ? u->calcCostToBuild(owner) : 0;
 			const Bool had = u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? (owner && owner->hasUpgradeComplete(u)) : o->hasUpgrade(u);
+			// (2026-10-30, the user's Advanced Clearance) an object upgrade is being researched while this one's queue has
+			// it: the player's mark of it stays after a cancel (ProductionUpdate::cancelUpgrade clears a player
+			// upgrade's only), and the button was grey for the rest of the game; and what it needs (ra3Allows: a
+			// refinery), grey before. GGC_RA3_UPGRADE_BUTTON_OLD=1: as before
+			static const bool buttonOld = getenv("GGC_RA3_UPGRADE_BUTTON_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_OLD")[0] == '1';
+			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const Bool researching = buttonOld || u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? (owner && owner->hasUpgradeInProduction(u))
+			                                                                              : (pu && pu->isUpgradeInQueue(u));
 			why = had ? "already had" : !o->canProduceUpgrade(u) ? "no button for it"
-			    : owner && owner->hasUpgradeInProduction(u) ? "being researched"
+			    : researching ? "being researched"
+			    : !buttonOld && !u->ra3Allows(o) ? "no prerequisite"
 			    : owner && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
 		}
 		if (!kind)
