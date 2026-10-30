@@ -544,16 +544,21 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], flo
 	stripCorners(from, to, look.width, view.eye, corners);
 	const float dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
 	const float length = sqrtf(dx * dx + dy * dy + dz * dz);
-	// across the beam: 0 .. UTile (clamped); along it: VTile repeats every 100 units; both scrolling
+	// across the beam: 0 .. UTile (clamped); along it: VTile repeats every 100 units; both scrolling. (2026-10-30, test6)
+	// a positive ScrollRate moves the texture away from the start of the beam, toward its target (the Hydrofoil's
+	// scrambler, the Prism tank's): the coordinates go down with time; before, they went up and the texture ran back
+	// to the shooter. GGC_RA3_LASER_SCROLL_OLD=1: as before
+	static const bool scrollOld = getenv("GGC_RA3_LASER_SCROLL_OLD") && getenv("GGC_RA3_LASER_SCROLL_OLD")[0] == '1';
+	const float scroll = scrollOld ? age : -age;
 	LaserVertex v[4];
 	for (int c = 0; c < 4; ++c)
 	{
 		memcpy(v[c].position, corners[c], sizeof(v[c].position));
 		const float across = c == 0 || c == 3 ? 0.0f : 1.0f, along = c < 2 ? 0.0f : length / 100.0f;
-		v[c].uv0[0] = across * look.uTile[0] + look.uScroll[0] * age;
-		v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * age;
-		v[c].uv1[0] = across * look.uTile[1] + look.uScroll[1] * age;
-		v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * age;
+		v[c].uv0[0] = across * look.uTile[0] + look.uScroll[0] * scroll;
+		v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * scroll;
+		v[c].uv1[0] = across * look.uTile[1] + look.uScroll[1] * scroll;
+		v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * scroll;
 		v[c].opacity = opacity;
 	}
 	static const uint16_t QUAD[6] = {0, 1, 2, 0, 2, 3};

@@ -128,6 +128,26 @@
 
 ## 2026-10-30
 
+### test6 的五个问题：狗叫的方向、冷冻直升机选目标的光标、激光纹理流向、间谍贿赂的地面圈、强制攻击友军来伪装
+- 来源：用户的 test6 录像（`outsidedata\原版测试和录像\test6（盟军部分bug补充）`）。重放：`tools/ra3/ref/test6_orders.txt`（`ra3orig.py` 解出的命令）、场景 `tools/ra3/scenarios/orig_test6.txt`，输出 `build/t6/full2`。
+- 原因和修改（红警 3 模式，各带恢复原做法的环境变量）：
+  1. 狗叫的特效（`FX_DogSonicBoom` → `Allied_DogSonicBark02`，`OrientToObject`，偏移 x 20）：技能的 `TriggerFX` 以前不带朝向，偏移总在世界的 x 方向，只有狗朝 +x 时在嘴前。现在 `SpecialPowerModule` 把物体的变换交给特效（`GGC_RA3_TRIGGERFX_TURN_OLD=1`）。
+  2. 冷冻直升机的缩小射线：以前光标按命令的敌我关系（敌方、中立）判断，自己的水翼船上是停止标志。原版按技能自己的 `ObjectFilter`（`Flags` 有 `NEEDS_OBJECT_FILTER`：任何车辆、不含飞机，没有敌我限制），录像里冷冻直升机就是对自己的水翼船用的。导入器给这类技能写 `RA3ObjectFilter`（`SpecialPowerTemplate::getRA3ObjectFilter`），选目标时有过滤就按过滤（从选中的第一个单位算）。`GGC_RA3_AIM_FILTER_OLD=1`。
+  3. 激光的纹理滚动方向反了：`ScrollRate` 为正时纹理应从发射端流向目标端（水翼船的干扰光束 `Texture2_VScrollRate=1`），以前 UV 随时间增加，纹理往回流。现在随时间减小（`RA3BeamDraw::drawBeam`，所有 `LaserDraw`）。`GGC_RA3_LASER_SCROLL_OLD=1`。
+  4. 间谍贿赂的圈（`Allied_InfiltrateBribe`）：CPU 粒子的 `IsGroundAligned`（模板 +169，日志核对过）没做，面片对着镜头、竖在地上。现在 CPU 粒子有这一项时用 `GpuParticleXY`（平躺在地面）。数据里还有炸弹冲击波、尾迹、水花等约 60 个系统受益。`GGC_RA3_GROUND_ALIGNED_OLD=1`。
+  5. 间谍的武器（`AlliedInfiltrationInfantryDisguiser`）只有一个 `SpecialPowerNugget`（`SpecialPower_InfantryDisguise`），以前没导入，武器什么也不做，攻击、强制攻击都不能伪装。现在红警 3 的 `SpecialPowerNugget`，技能有 `NEEDS_OBJECT_FILTER`（间谍、突击运输车的伪装）的，导入成 `SpecialPower` 效果（过滤用技能的 `ObjectFilter`：步兵，敌我中立都可），伤害估计给 1 让引擎肯用它。打中时用技能，`RA3DisguiseUpdate` 伪装成目标；已经伪装成同一样子时不重来（武器会一直开火）。`GGC_RA3_DISGUISE_NUGGET_OLD=1`。
+- 结果（test6 重放 `build/t6/full2`，和原版录像并排 `build/v5/view`）：
+  - 狗叫 f1056：四只狗的圈都在各自嘴前（以前都偏到同一侧，`bark6.jpg`）。
+  - 干扰光束 f2948–2958：纹理从水翼船流向冷冻直升机，和原版一样（以前反向，`hyd4.jpg`）。
+  - 贿赂 f2645–2660：金色的圈平躺在间谍脚下，和原版一样（以前竖着、一半埋在地下，`bribe0.jpg`、`bribe1.jpg`）。
+  - 强制攻击友军的狗 f2754：间谍 f2766 变成狗（以前不变）。
+  - 场景 `build/v4/aimcursor`（`tests/game/aimcursor.lua` 改了一步、加了一步）：缩小射线在敌方坦克上、自己的基地车上是 `Target`，在敌方动员兵上是停止标志，8 项通过。
+- 还不一样：
+  - 原版自己看伪装中的间谍是间谍和狗叠在一起（伪装的样子半透明），我们只画狗。
+  - 原版选目标时鼠标下的单位有白色轮廓（`ValidTargetOutline`），选中的单位有黄色轮廓，我们都没有。
+  - test6 的录像和命令帧的对应在狗叫、缩小射线处差约 1 秒（15 帧），比较时要另外对齐。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### IDA 第九轮：技能的首帧和时间、扫动光束横扫、粒子的玩家颜色、直线炮弹的帧数、直升机位飞机出厂
 - 来源：`outsidedata\ida_exports_round9`（两批，28 项：已确定 9、分阶段已验证 16、待原版确认 3）。逐条对照见项目文档「红警3IDA第九轮结果」。
 - 改的（红警 3 模式，各带恢复原做法的环境变量）：

@@ -201,6 +201,7 @@ void open(lua_State *L);
 /// (R10.15, the user's issue 19) the radius cursor of what is aimed now (a player power's: RA3UIData::powerRadiusCursor),
 /// drawn on the ground under the mouse (RA3ModelDraw::renderRadiusCursor); set by game.aimCursor(power), none again by
 /// game.aimCursor()
+class WeaponObjectFilter;
 namespace RA3AimCursor
 {
 const std::vector<RA3UIData::DecalComponent> &components();
@@ -211,7 +212,9 @@ float radius();     ///< the power's RadiusCursorRadius
 /// an object's relationship to the player: the LogicCommand's NEED_TARGET_ENEMY/NEUTRAL/ALLY_OBJECT bits 0..2, none: any).
 /// Over the interface the interface's own. InGameUI asks pointer() each time it sets the cursor; -1: no aim
 enum Target { TARGET_POSITION = 0, TARGET_OBJECT = 1, TARGET_EITHER = 2 };
-void setPointer(int valid, int invalid, int target, unsigned relations);
+/// (2026-10-30) `filter`: the power's ObjectFilter (SpecialPowerTemplate::getRA3ObjectFilter), when it has one: over an
+/// object it decides (from the first one selected), not `relations`
+void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter);
 /// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none), -1 when nothing is aimed
 int pointer(const Object *hovered);
 bool aiming();

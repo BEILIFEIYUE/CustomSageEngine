@@ -597,10 +597,16 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 {
 	aboutToDoSpecialPower( location );	// do BEFORE recharge
 
-	// OpenCNC (Red Alert 3, R10.15): its TriggerFX where it goes off
+	// OpenCNC (Red Alert 3, R10.15): its TriggerFX where it goes off. (2026-10-30, test6) turned as the object is, for
+	// the nuggets that OrientToObject: the dog's bark (its Offset x 20 in front of the dog) went along the world's x
+	// whichever way the dog faced. GGC_RA3_TRIGGERFX_TURN_OLD=1: not turned, as before
 	if (TheGlobalData->m_ra3Only && TheRA3FXListPlayer)
 		if (const UnsignedInt fx = ra3TriggerFX(getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate))
-			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), nullptr, getObject(), nullptr);
+		{
+			static const Bool turnOld = getenv("GGC_RA3_TRIGGERFX_TURN_OLD") && getenv("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
+			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
+			                   getObject(), nullptr);
+		}
 
 	// OpenCNC (Red Alert 3, R5.9): what it costs (the spy's bribe)
 	const Int money = getSpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();

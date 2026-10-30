@@ -85,7 +85,8 @@ enum TemplateOffset
 	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_DRAWABLE = 20, T_PER_PARTICLE_ATTACHED = 28, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
 	T_LIFETIME = 56, T_SIZE = 68, T_START_SIZE_RATE = 80, T_BURST_DELAY = 92, T_BURST_COUNT = 104,
 	T_INITIAL_DELAY = 116, T_ALPHAS = 128, T_COLORS = 132, T_WIND = 136, T_PHYSICS = 140, T_DRAW = 144,
-	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_IS_EMIT_ABOVE_GROUND_ONLY = 170, T_SIZE_BYTES = 176
+	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_IS_GROUND_ALIGNED = 169, T_IS_EMIT_ABOVE_GROUND_ONLY = 170,
+	T_SIZE_BYTES = 176
 };
 enum ParticleType { TYPE_PARTICLE = 1, TYPE_DRAWABLE = 2, TYPE_STREAK = 3, TYPE_GPU_PARTICLE = 5, TYPE_SWARM = 7, TYPE_TRAIL = 8,
                     TYPE_WAVE_PARTICLE = 9 };
@@ -677,6 +678,12 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	}
 	// (PARTICLE: Red Alert 3's CPU particles, the same values: drawn as GPU particles)
 	t->drawn = (type == TYPE_GPU_PARTICLE && gpuDraw && !t->effect.empty()) || type == TYPE_PARTICLE;
+	// (2026-10-30, test6) IsGroundAligned of a CPU system: its quads lie on the ground's plane (GpuParticleXY: the spy's
+	// bribe, the bombs' shockwaves, the wakes); before, they faced the camera. The GPU systems name their effect
+	// (GpuParticleXY) themselves. GGC_RA3_GROUND_ALIGNED_OLD=1: facing the camera, as before
+	static const bool groundAlignedOld = getenv("GGC_RA3_GROUND_ALIGNED_OLD") && getenv("GGC_RA3_GROUND_ALIGNED_OLD")[0] == '1';
+	if (type == TYPE_PARTICLE && a.data[T_IS_GROUND_ALIGNED] != 0 && !groundAlignedOld && _stricmp(t->effect.c_str(), "GpuParticle") == 0)
+		t->effect = "GpuParticleXY";
 	t->type = type;
 	t->attachedId = u32(a, T_PER_PARTICLE_ATTACHED);
 	// (2026-10-28) no Draw module: not drawn (its particles carry their attached systems). GGC_RA3_SEEDS_DRAWN=1: drawn as

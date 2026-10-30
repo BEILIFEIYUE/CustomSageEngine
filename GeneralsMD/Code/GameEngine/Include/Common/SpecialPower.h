@@ -41,6 +41,7 @@
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class ObjectCreationList;
 class Object;
+class WeaponObjectFilter;
 enum ScienceType CPP_11(: Int);
 struct FieldParse;
 enum AcademyClassificationType CPP_11(: Int);
@@ -146,6 +147,9 @@ public:
 	/// original's 0x6EC6D0: the importer writes them then): every one of RequiredTargetObjectStatus on, none of
 	/// DisallowedTargetObjectStatus
 	Bool ra3TargetAllows( const Object *target ) const;
+	/// OpenCNC (Red Alert 3, 2026-10-30, test6): what it may be aimed at, when its Flags have NEEDS_OBJECT_FILTER (its
+	/// ObjectFilter: the Cryocopter's Shrink ray takes any vehicle, its own side's too); null: none
+	const WeaponObjectFilter *getRA3ObjectFilter() const { return getFO()->m_ra3ObjectFilter; }
 
 private:
 
@@ -181,8 +185,10 @@ private:
 	std::vector<AsciiString> m_ra3RequiredConditions;
 	std::vector<AsciiString> m_ra3RequiredTargetStatus;	///< OpenCNC (Red Alert 3, R11.2 (7)): ra3TargetAllows
 	std::vector<AsciiString> m_ra3DisallowedTargetStatus;
+	const WeaponObjectFilter *m_ra3ObjectFilter;	///< OpenCNC (Red Alert 3): getRA3ObjectFilter (never freed: one per power)
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
+	static void parseRA3ObjectFilter( INI *ini, void *instance, void *store, const void *userData );
 
 };
 

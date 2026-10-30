@@ -9,6 +9,8 @@
 --   (the second batch, issue 2) the Cryocopter's shrink ray (its ability, game.abilities: an enemy or neutral object;
 --   ButtonShrinkRay: TargetAbility), the game's mouse (apt.inject) over the enemy tank -> Target, over its own MCV ->
 --   GenericInvalid (the scenario: build/v4/aimcursor.txt spawns cc, e1, m1).
+--   (2026-10-30, test6) the shrink ray's ObjectFilter (NEEDS_OBJECT_FILTER: any vehicle, not aircraft) decides, as the
+--   original's: over its own MCV -> Target too; over an enemy conscript (i1) -> GenericInvalid.
 -- (The mouse over the interface would show the interface's pointer: the window may lie under the player's mouse.)
 
 local aim = require("hud.aim")
@@ -92,7 +94,8 @@ local steps = {
       return game.aimCursor() == false
     end, 30 },
   { "the Cryocopter's shrink ray over the enemy tank: TargetAbility", shrinkRay("e1", "Target"), 60 },
-  { "the shrink ray over its own MCV: Invalid", shrinkRay("m1", "GenericInvalid"), 60 },
+  { "the shrink ray over its own MCV: TargetAbility (its filter: a vehicle)", shrinkRay("m1", "Target"), 60 },
+  { "the shrink ray over an enemy conscript: Invalid (not a vehicle)", shrinkRay("i1", "GenericInvalid"), 60 },
   { "aimed no more (2)", function()
       aim.cancel()
       return game.aimCursor() == false

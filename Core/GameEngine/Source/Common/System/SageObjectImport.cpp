@@ -769,6 +769,11 @@ std::string Importer::specialPower(uint32_t id)
 			statuses("RequiredTargetObjectStatus", "RA3RequiredTargetStatus");
 			statuses("DisallowedTargetObjectStatus", "RA3DisallowedTargetStatus");
 		}
+		// (2026-10-30, test6) with NEEDS_OBJECT_FILTER among its Flags: its ObjectFilter, what it may be aimed at (the
+		// Cryocopter's Shrink ray: any vehicle, its own side's too; the interface's cursor, RA3AimCursor)
+		const TokenObject filter = t.object("ObjectFilter");
+		if (t.flagNamed("Flags", "NEEDS_OBJECT_FILTER") && filter.valid())
+			res.specialPowerIni += "  RA3ObjectFilter = " + objectFilter(filter) + "\n";
 	}
 	res.specialPowerIni += "End\n\n";
 	return name;
@@ -846,6 +851,19 @@ std::string Importer::weapon(const Asset &w, int depth)
 	float damage = 0, radius = 0;
 	int dtype = -1, death = 1;
 	damageOf(w, damage, radius, dtype, death, 0);   // the direct damage, for the AI's estimates
+	// (2026-10-30, test6) Red Alert 3, Uprising: a SpecialPowerNugget whose power picks its targets by an ObjectFilter
+	// (Flags NEEDS_OBJECT_FILTER: the disguises, the spy's and the Sudden transport's): its shooter uses that power at
+	// what it hits (the original's spy told to attack, or force attack, an infantryman, his own side's too, looks like
+	// him). GGC_RA3_DISGUISE_NUGGET_OLD=1: not (the weapon did nothing)
+	static const bool disguiseNuggetOld = getenv("GGC_RA3_DISGUISE_NUGGET_OLD") && getenv("GGC_RA3_DISGUISE_NUGGET_OLD")[0] == '1';
+	auto filteredPower = [&](const TokenObject &n)
+	{
+		if (disguiseNuggetOld || !n.isType("SpecialPowerNugget") ||
+		    !(currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			return false;
+		const Asset *spa = ref(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
+		return spa && spa->data && TokenObject::root(*spa).flagNamed("Flags", "NEEDS_OBJECT_FILTER");
+	};
 	// (R5.4) a weapon whose damage comes from what it makes (the Athena cannon's beam): the weapon its AI hint names.
 	// Not for the others with a hint (Natasha's laser for her bombing run, an ability: with the bombing run's
 	// damage the engine would choose it over her rifle)
@@ -876,7 +894,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// some damage for its estimate (Weapon::estimateWeaponDamage, WeaponSet::getAbleToUseWeaponAgainstTarget).
 			// Likewise one whose harm is a power it calls (Natasha's laser for her bombing run: SpecialPowerNugget, its
 			// WeaponAiHintInfo names the bombing run's warhead). GGC_RA3_ZERO_DAMAGE_OLD=1: as before
-			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && hinted)))
+			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
 				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 			         n.isType("SecondaryDamageNugget"))
@@ -1416,7 +1434,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			// (a colour on what it hits: drawing, R7)
 		}
-		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n)))
+		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n) || filteredPower(n)))
 		{
 			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: the shooter uses that power at what it hits, if it is
 			// ready and its template's ObjectFilter takes it (the Mastermind told to attack: its mind control): SpecialPower
@@ -1428,7 +1446,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 				effects += "  Effect = SpecialPower\n";
 				effects += "    Power = " + specialPower(sp) + "\n";
 				// (Red Alert 3's: the nugget's own filter)
-				const std::string filter = structuredGame(currentGame()) ? powerFilter(sp) : nuggetFilter(n);
+				const std::string filter = structuredGame(currentGame()) || filteredPower(n) ? powerFilter(sp) : nuggetFilter(n);
 				if (!filter.empty())
 					effects += "    Filter = " + filter + "\n";
 				effects += "  End\n";

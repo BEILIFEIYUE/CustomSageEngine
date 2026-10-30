@@ -37,6 +37,7 @@
 #include "Common/ThingFactory.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/WeaponEffect.h"
 #include "Common/GlobalData.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/SageGame.h"
@@ -222,6 +223,7 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3RequiredConditions",		INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3RequiredConditions ) },
 	{ "RA3RequiredTargetStatus",	INI::parseAsciiStringVector,			nullptr,	offsetof( SpecialPowerTemplate, m_ra3RequiredTargetStatus ) },
 	{ "RA3DisallowedTargetStatus",	INI::parseAsciiStringVector,		nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisallowedTargetStatus ) },
+	{ "RA3ObjectFilter",					SpecialPowerTemplate::parseRA3ObjectFilter,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ObjectFilter ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -243,7 +245,18 @@ SpecialPowerTemplate::SpecialPowerTemplate()
 	m_shortcutPower = FALSE;
 	m_ra3Money = 0;
 	m_ra3PublicTimer = FALSE;
+	m_ra3ObjectFilter = nullptr;
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-10-30): RA3ObjectFilter = <a WeaponObjectFilter> */
+//-------------------------------------------------------------------------------------------------
+void SpecialPowerTemplate::parseRA3ObjectFilter( INI *ini, void *, void *store, const void * )
+{
+	WeaponObjectFilter *filter = new WeaponObjectFilter;
+	filter->parse( ini );
+	*static_cast<const WeaponObjectFilter **>( store ) = filter;
 }
 
 //-------------------------------------------------------------------------------------------------
