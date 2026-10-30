@@ -2326,6 +2326,10 @@ std::string Importer::projectile(const Asset &go)
 				flight += "    DetonateCallsKill = Yes\n";
 			if (projectileSpeed(go) <= 0)
 				res.notes.push_back(name + ": ProjectileUpdate without a speed, flies at the weapon's");
+			// (IDA round 9, 9.1.1) a straight shell without Acceleration: there in a whole number of frames (the engine)
+			const TokenObject move = m.object("Movement");
+			if (move.isType("ProjectileMoveInStraightLine") && move.getFloat("Acceleration") <= 0)
+				flight += "    RA3StraightLine = Yes\n";
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
 		{
@@ -6076,7 +6080,12 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";
 				// (single model conditions: while unpacking and firing)
-				std::string conditions;
+				// (IDA round 9, 9.3.5) ActiveModelCondition is on for all the ability does, from the order to its end
+				// (ActiveConditions: Natasha's USER_1); ModelConditionsOnUnpack from its unpacking till it starts packing up
+				// (UnpackConditions: the Proton Collider's USER_6); UNPACKING besides them. GGC_RA3_ABILITY_TIMING_OLD=1: both as
+				// UnpackConditions, UNPACKING only when it names neither, as before
+				static const bool timingOld = getenv("GGC_RA3_ABILITY_TIMING_OLD") && getenv("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
+				std::string conditions, activeConditions;
 				for (const char *field : {"ModelConditionsOnUnpack", "ActiveModelCondition"})
 					if (m.has(field))
 					{
@@ -6085,19 +6094,22 @@ std::string Importer::object(const Asset &go)
 						const int c = m.getInt(field, -1);
 						if (c == 0 && strcmp(field, "ActiveModelCondition") == 0)
 							continue;
+						std::string &into = !timingOld && strcmp(field, "ActiveModelCondition") == 0 ? activeConditions : conditions;
 						for (const EnumName *e = ModelConditionNames; e->name; ++e)
 							if (e->value == c && strcmp(e->name, "INVALID") != 0 &&
 							    (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))
-								conditions += std::string(" ") + e->name;
+								into += std::string(" ") + e->name;
 					}
 				if (!conditions.empty())
 					behaviors += "    UnpackConditions =" + conditions + "\n";
+				if (!activeConditions.empty())
+					behaviors += "    ActiveConditions =" + activeConditions + "\n";
 				// (2026-10-29, test4) as the engine's abilities: UNPACKING while it unpacks (when it names none of its
 				// own: the Stingray's charge, StingrayWepCharge2nd), PACKING while it packs up (the bear's roar,
 				// SUScoutInfantry_RORA). GGC_RA3_PACKING_OLD=1: neither
 				static const bool packingOld = getenv("GGC_RA3_PACKING_OLD") && getenv("GGC_RA3_PACKING_OLD")[0] == '1';
 				auto known = [&](const char *c) { return !opt.knowsModelCondition || opt.knowsModelCondition(c); };
-				if (!packingOld && conditions.empty() && m.getFloat("UnpackTime") > 0 && known("UNPACKING"))
+				if (!packingOld && (conditions.empty() || !timingOld) && m.getFloat("UnpackTime") > 0 && known("UNPACKING"))
 					behaviors += "    UnpackingConditions = UNPACKING\n";
 				if (!packingOld && m.getFloat("PackTime") > 0 && known("PACKING"))
 					behaviors += "    PackingConditions = PACKING\n";

@@ -126,6 +126,23 @@
 
 ---
 
+## 2026-10-30
+
+### IDA 第九轮：技能的首帧和时间、扫动光束横扫、粒子的玩家颜色、直线炮弹的帧数、直升机位飞机出厂
+- 来源：`outsidedata\ida_exports_round9`（两批，28 项：已确定 9、分阶段已验证 16、待原版确认 3）。逐条对照见项目文档「红警3IDA第九轮结果」。
+- 改的（红警 3 模式，各带恢复原做法的环境变量）：
+  1. 技能（9.3，`RA3SpecialAbilityUpdate`）：命令那一帧就跑第一次更新（以前下一帧）；转身容差 9°（0.15707964，以前 5°）；红警 3、起义时刻的 `UnpackTime`、`PackTime` 按秒 × 15 截断（0.5 秒 7 帧，以前 8）；`ActiveModelCondition` 从命令到结束（导入器写 `ActiveConditions`），`ModelConditionsOnUnpack` 开始收起时清掉（质子对撞机的 `USER_6`），`UNPACKING` 照常设。`GGC_RA3_ABILITY_TIMING_OLD=1`。
+  2. 扫动光束（9.5，`RA3BeamDraw`）：末端在目标两侧 `Radius` 之间横扫一次（随机正反），不再绕圈；`SweepFXList` 每 `trunc(timeout × 15) + 1` 帧一次。`GGC_RA3_SWEEP_ROUND=1`。
+  3. 粒子的玩家颜色（9.6，`RA3Particles`）：系数 `(1 − s) + s × 玩家色`，不是 HSV；用了玩家颜色的系统 `ColorScale` 为 1。`GGC_RA3_HOUSE_HSV=1`。
+  4. 直线炮弹（9.1.1，`DumbProjectileBehavior` 的 `RA3StraightLine`）：没有加速度的 `MoveInStraightLine` 在 `floor(距离 / 每帧速度)` 帧（至少 1）到达，以前向上取整。`GGC_RA3_STRAIGHT_OLD=1`。
+  5. 直升机位出厂的飞机（9.2.2，`ParkingPlaceBehavior`）：没有集结点时飞到建筑前方 `QueueDistance`（100），以前留在直升机位上空（基洛夫、双刃、冷冻直升机）。`GGC_RA3_HELI_EXIT_OLD=1`。
+  6. 顺带改正昨天的海豚声波：红警 3 模式逻辑本来就是每秒 15 帧，波前每帧放一次（50b482cb4 误写成每 2 帧，只有一半的圈）。
+- 没改：阿库拉超级鱼雷（原版加速度算出来 9 帧只走 22.6，录像是 55，要实测）、开关技能的装填（单改会让多弹头更早发射）、基洛夫落地、全屏白光，见结果文档第三节。
+- 结果：
+  - test4 重放（`build/t4/full6`）：熊吼命令当帧触发（以前晚 1 帧）；镰刀 f4380 命令，f4394 起跳（以前 f4396）；恐怖机器人的电弧横扫；基洛夫出厂后到机场前方，和原版 f4900、f5000 停的地方基本一致（还没落地）；信标烟粉红。
+  - test2 重放（`build/ra3orig/v2full14`）：海豚声波 f6332–6336 圈连成密的锥形，和原版 f6328 相同；无崩溃。
+- 将军 test1、6v6 的 CRC 不变。
+
 ## 2026-10-29
 
 ### 用户的又四个问题：海豚声波看不见、冷冻直升机的选择光标、EMP 下的单位变暗、航母导弹从第二个开火骨骼发射
@@ -135,19 +152,19 @@
   3. 原版单位被 EMP 击中后变黑，还有别的表现，我们没有；
   4. 航母的技能写了从第二个开火骨骼发射（`WeaponSlotType="PRIMARY_WEAPON" WeaponSlotID="2"`），游戏里不是。
 - 原因和修改：
-  1. 以前 `SweepFX` 只在开始时放一次，只在海豚鼻子前有一个圈。声波的粒子（`AUDolphinSonicWave`）每次一个圈、约 1 秒淡掉，原版是随着波前每帧放一次，连成一道锥形。现在直线的扫描每个原版帧（我们每 2 帧，圈数和亮度和原版一样）在波前放一次，`FollowTerrain` 为真时放在地面（水面）上，否则在起点的高度。导入器写 `FollowTerrain = No`。磁暴步兵的新星死亡（`FX_TeslaNovaDeath`）用的是圆形扫描，不受影响。`GGC_RA3_LINE_FX_OLD=1`：恢复原来的做法。
+  1. 以前 `SweepFX` 只在开始时放一次，只在海豚鼻子前有一个圈。声波的粒子（`AUDolphinSonicWave`）每次一个圈、约 1 秒淡掉，原版是随着波前每帧放一次，连成一道锥形。现在直线的扫描每个原版帧在波前放一次（红警 3 模式的逻辑本来就是每秒 15 帧，每帧一次；50b482cb4 误按每秒 30 帧写成每 2 帧一次，只放了一半的圈，第九轮那次改正），`FollowTerrain` 为真时放在地面（水面）上，否则在起点的高度。导入器写 `FollowTerrain = No`。磁暴步兵的新星死亡（`FX_TeslaNovaDeath`）用的是圆形扫描，不受影响。`GGC_RA3_LINE_FX_OLD=1`：恢复原来的做法。
   2. 数据没问题：按钮 `ButtonShrinkRay` 是 `TargetedSpecialPower`、`ValidTargetCursor="TargetAbility"`，命令要敌方或中立物体。我们的构建也对：场景 `build/v4/aimcursor`（`Data/Lua/tests/game/aimcursor.lua` 新加两步，用游戏的鼠标移动消息把指针移到物体上）鼠标在敌方坦克上是 `Target`（`TargetAbility`），在自己的基地车上和空地上是停止标志（`InvalidTargetCursor` 默认），7 项通过。之前那次失败是测试时真鼠标在窗口里。`GGC_RA3_AIM_LOG=1`：记下指针下的物体和关系。还没做：鼠标下目标的高亮（`ValidTargetTintColor`、`ValidTargetOutline`），以及按技能自己的物体过滤（缩小射线只能对车辆）判断有效。
   3. 原版的做法（伪代码 0x7AE860 = 物体的 setDisabledUntil、0x6FBC60、0x52E280 = Drawable 的色调，颜色从 `ra3_1.12.game` 的数据段读）：
      - 禁用类型不是 HELD、SCRIPT_DISABLED、PARALYZED、USER_PARALYZED、TEMPORARILY_BUSY、FREEFALL 时，Drawable 设"禁用"色调：30 帧变到 0.25 0.25 0.25，一直保持，解除后 30 帧恢复。红警 3 的色调是乘到着色器的 `TintColor` 上的（不变是 1 1 1），所以是变暗到四分之一；UNMANNED（狙击驾驶员）是 0.8。
      - EMP 还设模型条件 `AFFECTED_BY_EMP`（USER_PARALYZED 设 `PARALYZED`）：步兵被狗叫、熊吼震住时（武器里是 EMP 类型的 `ParalyzeNugget`）播放蹲下发抖的动画并带 `Allied_DogStun01` 火花，兵营、战车厂、机场等的灯灭。
      - 我们的引擎（将军的）也设"禁用"色调，但红警 3 模式画物体时不用 Drawable 的色调（只用在放置中的建筑上），也从不设 `AFFECTED_BY_EMP`。
      - 现在：红警 3 模式下色调颜色按原版（我们的包络从 0 开始相加，所以存的是原版颜色减 1，画的时候加回 1 乘进 `TintColor`）；PARALYZED、FREEFALL 不变暗，UNMANNED 变灰一点（新增 `TINT_STATUS_RA3_UNMANNED`）；物体被 EMP 禁用时画面上有 `AFFECTED_BY_EMP`（新增模型条件，只给画面用，`Drawable::getDrawConditions`）。步兵的着色器只把色调乘到主光的漫反射上，所以步兵只暗一点。`GGC_RA3_TINT_OLD=1`：物体不画色调；`GGC_RA3_EMP_CONDITION_OLD=1`：不设 `AFFECTED_BY_EMP`。
-     - 不用等第九轮 IDA 导出：现有的伪代码和游戏文件就能定。还要问的（第十轮）：0x52E280 是每个逻辑帧还是每个画面帧调用（30 帧是 2 秒还是 1 秒，我们现在是 1 秒）；另外两种色调（位 8、0x10）是谁设的。
+     - 不用等第九轮 IDA 导出：现有的伪代码和游戏文件就能定。还要问的（第十轮）：0x52E280 是每个逻辑帧还是每个画面帧调用（30 帧是 2 秒还是 1 秒，我们现在按逻辑帧，2 秒）；另外两种色调（位 8、0x10）是谁设的。
   4. 技能的武器是临时武器，放在引擎的主武器位上发射，发射位置按主武器位里的武器（航母的无人机，红警 3 的 1 号武器位，骨骼 `Runway0Park0Han`）找。现在导入器给 `WeaponFireSpecialAbilityUpdate` 写上不是默认值（1 号、`PRIMARY_WEAPON`）的 `WeaponSlotID`、`WeaponSlotType`（数据里只有航母的电磁导弹和冷冻直升机的缩小射线），技能发射时 `RA3ModelDraw` 按这个武器位找发射骨骼和开火特效骨骼（`Drawable::ra3FiringSlot`）。航母的导弹从 2 号武器位的 `RunwayTakeOff` 出来。冷冻直升机两个武器位是同一个骨骼，没有变化。`GGC_RA3_ABILITY_SLOT_OLD=1`：恢复原来的做法。
 - 结果：
   - 场景 `build/v4/dolphin`：海豚打无畏舰，声波从海豚一路扫到 150 远，一道蓝紫色的锥形（`build/v5/view/dolphin_new.jpg`）。
   - test2 重放（`build/ra3orig/v2full13`）：海豚对水面开火，f6332–6336 前方一串圈连成锥形，和原版 f6328 一样（`dol13.jpg`；我们晚约 4 帧，海豚的朝向也不同，是转弯的老问题）。航母的电磁导弹 f6850 从舰岛一端竖起、f6860 升空，和原版同一帧、同一端（`cv13.jpg`）；f6898 命中激流气垫船，之后它暗下来（`emp13r.jpg`）。
-  - 场景 `build/v4/emp`：航母的导弹从舰岛一端的 `RunwayTakeOff` 竖起来、点火飞走（日志：`RA3 slot 2`，骨骼在 −21.5 0 0）；命中后锤子坦克和镰刀约 1 秒内暗下来，10 秒后恢复；狗叫震住的两个动员兵蹲下发抖、头上有火花，10 秒后站起来（`emp_veh.jpg`、`emp_inf.jpg`、`emp_cv.jpg`）。
+  - 场景 `build/v4/emp`：航母的导弹从舰岛一端的 `RunwayTakeOff` 竖起来、点火飞走（日志：`RA3 slot 2`，骨骼在 −21.5 0 0）；命中后锤子坦克和镰刀约 2 秒内暗下来，10 秒后恢复；狗叫震住的两个动员兵蹲下发抖、头上有火花，10 秒后站起来（`emp_veh.jpg`、`emp_inf.jpg`、`emp_cv.jpg`）。
 - 将军 test1、6v6 的 CRC 不变。
 
 ### 用户的五个问题：绘制脚本用 Lua 运行、选目标时的光标、雅典娜的汇聚激光、转盘错位、曳光弹跟着轮换的枪口

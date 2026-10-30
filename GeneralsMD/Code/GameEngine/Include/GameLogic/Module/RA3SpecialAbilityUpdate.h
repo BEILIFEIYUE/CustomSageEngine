@@ -97,6 +97,7 @@ public:
 	UnsignedInt m_packTime = 0;
 	UnsignedInt m_busyTime = 0;
 	ModelConditionFlags m_unpackConditions;
+	ModelConditionFlags m_activeConditions;      ///< (IDA round 9, 9.3.5) ActiveModelCondition: from the order to its end
 	ModelConditionFlags m_unpackingConditions;   ///< (2026-10-29) only while it unpacks (UNPACKING)
 	ModelConditionFlags m_packingConditions;     ///< (2026-10-29) while it packs up (PACKING: the bear's roar)
 	Bool m_faceTarget = TRUE;           ///< (R5.13)

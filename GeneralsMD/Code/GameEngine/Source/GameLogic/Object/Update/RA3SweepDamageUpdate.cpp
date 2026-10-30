@@ -263,8 +263,10 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	else
 	{
 		reach = std::min(d->m_length, d->m_speed * elapsed);
-		// (once a Red Alert 3 frame: it runs 15 a second, we 30; as many rings, not twice as bright)
-		if (reach > m_done && (now - m_startFrame) % 2 == 0)
+		// (once a Red Alert 3 frame: as many rings as the original whatever the logic's rate; Red Alert 3 mode runs at its
+		// 15 a second, every frame)
+		const UnsignedInt perOriginal = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
+		if (reach > m_done && (now - m_startFrame) % perOriginal == 0)
 			playFront(reach);
 		const Real mid = (m_done + reach) * 0.5f;
 		center.set(m_origin.x + m_dir.x * mid, m_origin.y + m_dir.y * mid, m_origin.z);

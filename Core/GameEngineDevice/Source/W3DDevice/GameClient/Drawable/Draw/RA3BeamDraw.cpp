@@ -338,6 +338,7 @@ struct Beam
 	UnsignedInt convergeFrames = 0;         // (2026-10-29) its turn onto the target: Lifetime (logic frames)
 	std::vector<RA3Particles::SystemId> endSystems, startSystems;
 	UnsignedInt nextSweepFX = 0;            // (test4) a sweeping one's next SweepFXList, a logic frame
+	bool sweepBack = false;                 // (IDA round 9, 9.5.1) a sweeping one's way across this time (at random)
 };
 
 struct LaserRuntime
@@ -803,6 +804,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	b.start = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	b.end = b.start + (frames ? frames : 1);
 	b.overShoot = overShoot;
+	b.sweepBack = (((uint32_t)b.start * 2654435761u) ^ (owner ? (uint32_t)owner->getID() * 40503u : 0u)) >> 31 != 0;
 	if (logBeams())
 	{
 		fprintf(stderr, "[ra3beams] laser %d of %s (slot %d) lit for %u frames to %.0f %.0f %.0f\n", laserId,
@@ -959,16 +961,40 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			static const bool sweepOld = getenv("GGC_RA3_SWEEP_LASER_OLD") && getenv("GGC_RA3_SWEEP_LASER_OLD")[0] == '1';
 			if (r->look.sweeping && !sweepOld)
 			{
-				const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND;
-				const float a = age * 2.0f * 3.14159265f * 1.5f;
-				to.x += cosf(a) * r->look.sweepRadius;
-				to.y += sinf(a) * r->look.sweepRadius;
+				// (IDA round 9, 9.5.1: 0x7C3E80) across the target, not round it: from the target + Radius x side to the target
+				// - Radius x side (or the other way, at random each time it is lit) over the time it is lit (the Terror Drone's
+				// zap: 0.3 s), side = (d.y, -d.x, 0) of the unit direction to the target (not normalised).
+				// GGC_RA3_SWEEP_ROUND=1: round the target 1.5 times a second, as before round 9
+				static const bool sweepRound = getenv("GGC_RA3_SWEEP_ROUND") && getenv("GGC_RA3_SWEEP_ROUND")[0] == '1';
+				if (sweepRound)
+				{
+					const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND;
+					const float a = age * 2.0f * 3.14159265f * 1.5f;
+					to.x += cosf(a) * r->look.sweepRadius;
+					to.y += sinf(a) * r->look.sweepRadius;
+				}
+				else
+				{
+					const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+					const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+					const float ux = len > 1e-4f ? dx / len : 1.0f, uy = len > 1e-4f ? dy / len : 0.0f;
+					const float span = (float)(b.end > b.start ? b.end - b.start : 1);
+					float q = (float)(b.end > now ? b.end - now : 0) / span;
+					if (b.sweepBack)
+						q = 1.0f - q;
+					const float k = r->look.sweepRadius * (2.0f * q - 1.0f);
+					to.x += uy * k;
+					to.y -= ux * k;
+				}
+				// (9.5.2: 0x7C3B30) its SweepFXList at the end now, on the first update and then every trunc(SweepFXTimeout x
+				// 15) + 1 of the original's (0.25 s: every 4, 8 of ours)
 				if (r->look.sweepFX && now >= b.nextSweepFX)
 				{
 					const Object *owner = draw->getObject();
 					RA3Particles::HouseColorScope house(owner ? (int)((unsigned)owner->getIndicatorColor() & 0xFFFFFFu) : -1);
 					RA3Particles::playFXList(r->look.sweepFX, xformAt(to));
-					b.nextSweepFX = now + std::max(1u, (UnsignedInt)(r->look.sweepTimeout * LOGICFRAMES_PER_SECOND + 0.5f));
+					const UnsignedInt perOriginal = std::max(1, LOGICFRAMES_PER_SECOND / 15);
+					b.nextSweepFX = now + ((UnsignedInt)(r->look.sweepTimeout * 15.0f) + 1u) * perOriginal;
 				}
 			}
 			float f[3] = {from.x, from.y, from.z}, t[3] = {to.x, to.y, to.z};

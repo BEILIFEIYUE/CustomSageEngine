@@ -22,6 +22,7 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
 #include "GameClient/Drawable.h"
@@ -74,6 +75,7 @@ static void parseFilter(INI *ini, void *, void *store, const void *)
 static const char *const SwitchLocomotorsNames[] = { "NONE", "FLY", "LAND", nullptr };
 /// (multi-game 1.3.10b) landed: this near the ground
 static const Real LANDED_HEIGHT = 1.0f;
+static void parseAbilityTime(INI *ini, void *, void *store, const void *);   // (IDA round 9, 9.3.3: below)
 /// (multi-game 1.3.10b) at most this long coming down (then its own locomotor set all the same)
 #define LAND_PATIENCE ((UnsignedInt)(10 * LOGICFRAMES_PER_SECOND))
 
@@ -85,10 +87,11 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_specialPowerTemplate) },
 		{ "Weapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_weapon) },
 		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_startAbilityRange) },
-		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackTime) },
-		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packTime) },
+		{ "UnpackTime", parseAbilityTime, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackTime) },
+		{ "PackTime", parseAbilityTime, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packTime) },
 		{ "BusyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyTime) },
 		{ "UnpackConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackConditions) },
+		{ "ActiveConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_activeConditions) },
 		{ "UnpackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackingConditions) },
 		{ "PackingConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_packingConditions) },
 		{ "FaceTarget", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_faceTarget) },
@@ -146,6 +149,30 @@ static bool logAbility()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** (IDA round 9, 9.3) GGC_RA3_ABILITY_TIMING_OLD=1: the abilities' timing as before round 9 (the first step the frame
+	* after the order, facing to within 5 degrees, Unpack/PackTime rounded up, ActiveModelCondition from the unpacking) */
+//-------------------------------------------------------------------------------------------------
+static bool abilityTimingOld()
+{
+	static const bool old = getenv("GGC_RA3_ABILITY_TIMING_OLD") && getenv("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
+	return old;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (IDA round 9, 9.3.3: 0x758730) UnpackTime, PackTime: Red Alert 3 (and Uprising) cuts its frames off, seconds x 15
+	* (0.5 s: 7, not 8), two of ours each; the other games (and GGC_RA3_ABILITY_TIMING_OLD=1) as the engine, rounded up */
+//-------------------------------------------------------------------------------------------------
+static void parseAbilityTime(INI *ini, void *, void *store, const void *)
+{
+	const UnsignedInt ms = INI::scanUnsignedInt(ini->getNextToken());
+	const Sage::Game game = Sage::currentGame();
+	if (!abilityTimingOld() && TheGlobalData->m_ra3Only && (game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising))
+		*(UnsignedInt *)store = (ms * 15u / 1000u) * (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15);
+	else
+		*(UnsignedInt *)store = (UnsignedInt)ceilf(ConvertDurationFromMsecsToFrames((Real)ms));
+}
+
+//-------------------------------------------------------------------------------------------------
 /** A status on or off: Red Alert 3's (RA3WeaponStatuses: its weapons, what checks it) and the engine's of that name */
 //-------------------------------------------------------------------------------------------------
 static void setStatus(Object *obj, const AsciiString &status, Bool on)
@@ -200,7 +227,15 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	if (logAbility())
 		fprintf(stderr, "[ra3ability] frame %u %s %s: at %s\n", TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(),
 			specialPowerTemplate->getName().str(), targetObj ? targetObj->getTemplate()->getName().str() : m_atPos ? "a place" : "none");
-	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	// (IDA round 9, 9.3.1: 0x73F6E0) the order starts it at once: its ActiveModelCondition on from now (9.3.5), its first
+	// steps this frame (as far as they go at once: in range, facing, no unpacking...), not the next one
+	if (!abilityTimingOld())
+	{
+		getObject()->setModelConditionFlags(d->m_activeConditions);
+		TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame());
+	}
+	else
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 	return TRUE;
 }
 
@@ -234,6 +269,7 @@ void RA3SpecialAbilityUpdate::finish()
 		m_heldForReplace = FALSE;
 	}
 	getObject()->clearModelConditionFlags(d->m_unpackConditions);
+	getObject()->clearModelConditionFlags(d->m_activeConditions);
 	getObject()->clearModelConditionFlags(d->m_unpackingConditions);
 	getObject()->clearModelConditionFlags(d->m_packingConditions);
 	if (m_assembled != INVALID_ID)
@@ -394,7 +430,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			off -= 2 * PI;
 		while (off < -PI)
 			off += 2 * PI;
-		if (fabsf(off) > PI / 36 && now < m_stateEnd)
+		// (IDA round 9, 9.3.2: 0x7EF080) done within 9 degrees (0.15707964), not 5
+		const Real tolerance = abilityTimingOld() ? PI / 36 : 0.15707964f;
+		if (fabsf(off) >= tolerance && now < m_stateEnd)
 		{
 			if (logAbility())
 				fprintf(stderr, "[ra3ability] frame %u %s: turning, %.1f degrees to go\n", now, obj->getTemplate()->getName().str(),
@@ -567,6 +605,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		m_state = STATE_PACK;
 		m_stateEnd = now + (d->m_packTime > d->m_busyTime ? d->m_packTime : d->m_busyTime);
 		obj->setModelConditionFlags(d->m_packingConditions);
+		// (IDA round 9, 9.3.5: 0x785840) ModelConditionsOnUnpack off as it starts packing up (the Proton Collider's USER_6)
+		if (!abilityTimingOld())
+			obj->clearModelConditionFlags(d->m_unpackConditions);
 		// (R6.4) held in place while it packs to become the building
 		if (!d->m_replaceWith.empty() && (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_DURING_REPLACE))
 		{

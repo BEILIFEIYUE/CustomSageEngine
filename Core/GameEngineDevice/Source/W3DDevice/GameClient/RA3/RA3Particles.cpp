@@ -236,6 +236,7 @@ struct System
 	std::vector<std::pair<float, RA3Render::Xform>> history;   // (V3) an attached trail's places, by particle clock frame
 	bool aimed = false;             // (IDA round 7, 7.9) made by an FXList's UseTarget nugget at a target
 	float house[3] = {1, 1, 1};     // (test4) its colours' factor: a UseHouseColor template's, the maker's player colour
+	bool houseScale = false;        // (IDA round 9, 9.6) a UseHouseColor system that took a colour: its ColorScale is 1
 	float target[3] = {0, 0, 0};
 	float bolt[2][6] = {};          // (a Lightning system's waves: amplitude, frequency, phase at its start and its end)
 	float swarmSteps = 0;           // (a Swarm system's particles: the part of a step not yet taken)
@@ -1788,8 +1789,10 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	memcpy(draw + 28, t.timeKeys, 16);
 	draw[32] = (float)t.shaderType;
 	draw[36] = t.speedMultiplier;
-	draw[40] = t.colorScale.low;
-	draw[41] = t.colorScale.high - t.colorScale.low;
+	// (IDA round 9, 9.6.1) a UseHouseColor system's ColorScale is 1
+	const bool unitScale = systems[0]->houseScale;
+	draw[40] = unitScale ? 1.0f : t.colorScale.low;
+	draw[41] = unitScale ? 0.0f : t.colorScale.high - t.colorScale.low;
 	fx.set("Particle.Draw", draw, 44);
 	fx.define("Draw.ShaderType", (float)t.shaderType);
 	// (soft particles) InGame.scrape turns them on before renderParticles (setbool Particle ReallyRenderSoftParticles true):
@@ -1977,17 +1980,20 @@ SystemId create(const Template *t, const RA3Render::Xform &where, float delayFra
 	if (!t || !t->drawn || g.systems.size() >= MAX_SYSTEMS)
 		return 0;
 	std::unique_ptr<System> s(new System);
-	// (2026-10-29, test4) UseHouseColor: the maker's player colour, its saturation (HSV, the value kept) scaled by
-	// HouseColorSaturation, times the colours (the Vacuum Imploder's BeaconSmoke, 0.5: pink for a red player; it was white).
-	// GGC_RA3_HOUSE_PARTICLES_OLD=1: white, as before
+	// (2026-10-29, test4) UseHouseColor: the maker's player colour times the colours (the Vacuum Imploder's BeaconSmoke,
+	// 0.5: pink for a red player; it was white). (IDA round 9, 9.6.1: 0x6B52E0) the factor is white and the player colour
+	// mixed by HouseColorSaturation, (1 - s) + s x colour, not clamped (0: white), and the ColorScale becomes 1.
+	// GGC_RA3_HOUSE_PARTICLES_OLD=1: white, as before; GGC_RA3_HOUSE_HSV=1: the saturation scaled in HSV, as before round 9
 	static const bool houseOld = getenv("GGC_RA3_HOUSE_PARTICLES_OLD") && getenv("GGC_RA3_HOUSE_PARTICLES_OLD")[0] == '1';
+	static const bool houseHsv = getenv("GGC_RA3_HOUSE_HSV") && getenv("GGC_RA3_HOUSE_HSV")[0] == '1';
 	if (t->useHouseColor && g_houseColor >= 0 && !houseOld)
 	{
 		const float rgb[3] = {((g_houseColor >> 16) & 0xFF) / 255.0f, ((g_houseColor >> 8) & 0xFF) / 255.0f, (g_houseColor & 0xFF) / 255.0f};
 		const float v = std::max(rgb[0], std::max(rgb[1], rgb[2]));
-		const float sat = std::max(0.0f, std::min(1.0f, t->houseSaturation));
+		const float sat = houseHsv ? std::max(0.0f, std::min(1.0f, t->houseSaturation)) : t->houseSaturation;
 		for (int c = 0; c < 3; ++c)
-			s->house[c] = v - (v - rgb[c]) * sat;
+			s->house[c] = houseHsv ? v - (v - rgb[c]) * sat : (1.0f - sat) + sat * rgb[c];
+		s->houseScale = !houseHsv;
 	}
 	s->id = g.nextId++;
 	if (!g.nextId)
@@ -2466,7 +2472,8 @@ void render(CameraClass *camera)
 	{
 		size_t end = i + 1;
 		// (test4: a template's systems of one player colour together)
-		while (end < order.size() && order[end]->t == order[i]->t && !memcmp(order[end]->house, order[i]->house, sizeof(order[i]->house)))
+		while (end < order.size() && order[end]->t == order[i]->t && !memcmp(order[end]->house, order[i]->house, sizeof(order[i]->house)) &&
+		       order[end]->houseScale == order[i]->houseScale)
 			++end;
 		if (order[i]->t->bin != BIN_SCENE)
 		{
@@ -2683,7 +2690,8 @@ void renderReflection(const RA3Render::View &mirrored, const RA3Render::Mat &vie
 	for (size_t i = 0; i < order.size();)
 	{
 		size_t end = i + 1;
-		while (end < order.size() && order[end]->t == order[i]->t && !memcmp(order[end]->house, order[i]->house, sizeof(order[i]->house)))
+		while (end < order.size() && order[end]->t == order[i]->t && !memcmp(order[end]->house, order[i]->house, sizeof(order[i]->house)) &&
+		       order[end]->houseScale == order[i]->houseScale)
 			++end;
 		const Template &t = *order[i]->t;
 		if (t.drawable)

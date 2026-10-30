@@ -87,6 +87,7 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_detonateCallsKill ) },
 		{ "RA3DetonateOnApex", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3DetonateOnApex ) },
 		{ "RA3Torpedo", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Torpedo ) },
+		{ "RA3StraightLine", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3StraightLine ) },
 		{ "OrientToFlightPath", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_orientToFlightPath ) },
 
 		{ "FirstHeight",					INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_firstHeight ) },
@@ -530,6 +531,18 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 	{
 		Real flightDistance = flightCurve.getApproximateLength();
 		m_flightPathSegments = ceil( flightDistance / m_flightPathSpeed );
+		// OpenCNC (Red Alert 3, IDA round 9, 9.1.1: 0x6EA4A0) a straight shell (ProjectileUpdate's MoveInStraightLine, no
+		// Acceleration) gets there in a whole number of Red Alert 3 frames, floor(distance / MuzzleVelocity) (at least one):
+		// its speed is made up to fit (100 at 40 a frame: two frames at 50, not three). GGC_RA3_STRAIGHT_OLD=1: as before
+		static const Bool straightOld = getenv("GGC_RA3_STRAIGHT_OLD") && getenv("GGC_RA3_STRAIGHT_OLD")[0] == '1';
+		if( d->m_ra3StraightLine && !straightOld && TheGlobalData->m_ra3Only && m_flightPathSpeed > 0.0f )
+		{
+			const Int per = LOGICFRAMES_PER_SECOND / 15 > 1 ? LOGICFRAMES_PER_SECOND / 15 : 1;
+			Int frames = (Int)floorf( flightDistance / (m_flightPathSpeed * per) );
+			if( frames < 1 )
+				frames = 1;
+			m_flightPathSegments = frames * per;
+		}
 		// OpenCNC (Red Alert 3): at most so many points (42: a long, slow flight goes faster than its speed), at least two
 		if( d->m_ra3MaxPathPoints > 0 )
 		{
