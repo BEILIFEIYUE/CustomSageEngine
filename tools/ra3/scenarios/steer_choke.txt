@@ -1,0 +1,17 @@
+# Navigation redesign P1-S1 baseline: scenario 2 of 3 - choke point, 30 units through a gap.
+# A wall of neutral power plants 600 east of start leaves one 100-unit gap; a squad threads it.
+# Measures: choke throughput, blocked/stuck counters, deadlock (aiMoveAwayFromUnit storms).
+
+players: 2
+faction: Allies Allies
+0: squad c me AlliedAntiVehicleVehicleTech1 30 near start 0 0 facing 90
+0: spawn w1 neutral SovietPowerPlant near start 600 -250
+0: spawn w2 neutral SovietPowerPlant near start 600 -150
+0: spawn w3 neutral SovietPowerPlant near start 600 -50
+0: spawn w4 neutral SovietPowerPlant near start 600 150
+0: spawn w5 neutral SovietPowerPlant near start 600 250
+30: everyone stance HOLD_FIRE
+60: reveal
+60: c move near start 1200 0
+every 900: report c
+5400: quit

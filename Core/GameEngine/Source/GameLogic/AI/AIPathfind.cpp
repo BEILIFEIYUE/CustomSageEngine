@@ -28,6 +28,10 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
+#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
+#include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 
 #include "Common/PerfStats.h"
@@ -445,6 +449,29 @@ void Pathfinder::classifyFence( Object *obj, Bool insert )
  */
 void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 {
+	// OpenCNC nav redesign P1-S3: the same structure (its true geometry, not the
+	// grid's rasterisation of it) as an ORCA obstacle. No-ops when the steering
+	// layer is off; structures only (registerObstacle filters the rest).
+	if (TheSteering)
+	{
+		if (insert)
+			TheSteering->registerObstacle(obj);
+		else
+			TheSteering->unregisterObstacle(obj->getID());
+	}
+
+	// OpenCNC nav redesign P2-4: the tiles under this object are rebuilt.
+	if (TheNavMesh)
+	{
+		const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
+		const Coord3D *p = obj->getPosition();
+		TheNavMesh->markDirtyCells(
+			REAL_TO_INT_FLOOR((p->x - r) / PATHFIND_CELL_SIZE_F),
+			REAL_TO_INT_FLOOR((p->y - r) / PATHFIND_CELL_SIZE_F),
+			REAL_TO_INT_FLOOR((p->x + r) / PATHFIND_CELL_SIZE_F),
+			REAL_TO_INT_FLOOR((p->y + r) / PATHFIND_CELL_SIZE_F));
+	}
+
 	if (obj->isKindOf(KINDOF_MINE)) {
 		return;  // don't pathfind around mines.
 	}
@@ -843,6 +870,13 @@ void Pathfinder::classifyMapCell( Int i, Int j , PathfindCell *cell)
  */
 void Pathfinder::newMap()
 {
+	SteeringBaseline::reset(); // P1-S1 baseline instrumentation
+	if (TheSteering)
+		TheSteering->reset(); // OpenCNC nav redesign P1
+	if (TheNavMesh)
+		TheNavMesh->reset(); // OpenCNC nav redesign P2
+	if (TheFlowField)
+		TheFlowField->reset(); // OpenCNC nav redesign P3
 	m_wallHeight = TheAI->getAiData()->m_wallHeight; // may be updated by map.ini.
 	Region3D terrainExtent;
 	TheTerrainLogic->getMaximumPathfindExtent( &terrainExtent );
@@ -980,6 +1014,10 @@ void Pathfinder::classifyMap()
 void Pathfinder::forceMapRecalculation()
 {
 	classifyMap();
+	if (TheNavMesh)
+		TheNavMesh->markAllDirty(); // OpenCNC nav redesign P2-4
+	if (TheFlowField)
+		TheFlowField->reset(); // OpenCNC nav redesign P3: the map changed
 }
 
 /**
@@ -6090,6 +6128,7 @@ void Pathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &cente
  */
 void Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer)
 {
+	// OpenCNC nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
 		// Only consider mobile.
 		return;
@@ -6306,6 +6345,7 @@ void Pathfinder::removeGoal( Object *obj)
  */
 void Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
 {
+	// OpenCNC nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
 	if (obj->isKindOf(KINDOF_IMMOBILE))
 	{
 		// Only consider mobile.

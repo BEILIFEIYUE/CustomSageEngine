@@ -642,6 +642,10 @@ GlobalData::GlobalData()
 	m_ra3LuaTest = FALSE;
 	m_ra3AIDump.clear();
 	m_ra3Only = FALSE;
+	m_ra3Steering = FALSE; // OpenCNC nav redesign P1
+	m_ra3Navmesh = FALSE; // OpenCNC nav redesign P2
+	m_ra3NavQuery = FALSE; // OpenCNC nav redesign P2-3
+	m_ra3FlowField = FALSE; // OpenCNC nav redesign P3
 	m_testSkirmishAI = 1;
 	m_testSkirmishTeams = 0;
 	m_testSkirmishObservers = 0;

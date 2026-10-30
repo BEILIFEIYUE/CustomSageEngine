@@ -1,0 +1,16 @@
+# Navigation redesign P1-S1 baseline: scenario 1 of 3 - open field, 50 units head-on.
+# Two allied squads (teams: 1 1, HOLD_FIRE) swap positions through each other.
+# Measures: throughput (arrival), blocked/stuck counters (SteeringBaseline), snake behaviour.
+# Run: see tools/ra3/steerbench.sh. Map: map_mp_2_feasel1 (default).
+
+players: 2
+teams: 1 1
+faction: Allies Allies
+0: squad a me AlliedAntiVehicleVehicleTech1 25 near start 0 0 facing 90
+0: squad b p2 AlliedAntiVehicleVehicleTech1 25 near start 900 0 facing 270
+30: everyone stance HOLD_FIRE
+60: reveal
+60: a move near start 1100 0
+60: b move near start 0 0
+every 900: report a b
+5400: quit

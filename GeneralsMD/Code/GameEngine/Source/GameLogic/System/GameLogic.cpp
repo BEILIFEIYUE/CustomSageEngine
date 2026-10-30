@@ -84,6 +84,10 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
+#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
+#include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
 #include "GameLogic/CaveSystem.h"
 #include "GameLogic/CrateSystem.h"
 #include "GameLogic/FPUControl.h"
@@ -328,6 +332,24 @@ void GameLogic::destroyAllObjectsImmediate()
 // ------------------------------------------------------------------------------------------------
 GameLogic::~GameLogic()
 {
+	// the steering system of the navigation redesign P1 (owned via TheSteering)
+	if (TheSteering)
+	{
+		delete TheSteering;
+		TheSteering = nullptr;
+	}
+	// the navmesh system of the navigation redesign P2 (owned via TheNavMesh)
+	if (TheNavMesh)
+	{
+		delete TheNavMesh;
+		TheNavMesh = nullptr;
+	}
+	// the flow-field cache of the navigation redesign P3 (owned via TheFlowField)
+	if (TheFlowField)
+	{
+		delete TheFlowField;
+		TheFlowField = nullptr;
+	}
 
 	// clear any object TOC we might have
 	m_objectTOC.clear();
@@ -379,6 +401,15 @@ void GameLogic::init()
 	ThePartitionManager = NEW PartitionManager;
 	ThePartitionManager->init();
 	ThePartitionManager->setName("ThePartitionManager");
+
+	// create the steering system (OpenCNC nav redesign P1; inert unless -ra3steering)
+	NEW SteeringSystem; // registers itself as TheSteering
+
+	// create the navmesh system (OpenCNC nav redesign P2; inert unless -ra3navmesh)
+	NEW NavMeshSystem; // registers itself as TheNavMesh
+
+	// create the flow-field cache (OpenCNC nav redesign P3; inert unless -ra3flowfield)
+	NEW FlowFieldCache; // registers itself as TheFlowField
 
 
 	// Create system for holding deleted objects that are
@@ -3740,6 +3771,8 @@ void GameLogic::update()
 	USE_PERF_TIMER(GameLogic_update)
 	PROFILER_SECTION_COLOR(0x4CAF50);
 
+	SteeringBaseline::noteLogicFrame(m_frame); // P1-S1 baseline instrumentation
+
 	LatchRestore<Bool> inUpdateLatch(m_isInUpdate, TRUE);
 #ifdef DO_UNIT_TIMINGS
 	unitTimings();
@@ -4017,6 +4050,17 @@ void GameLogic::update()
 	// where the client is not updated)
 	if (!m_startNewGame)
 		DebugMode::watch();
+
+	// OpenCNC nav redesign P1: the steering pass LAST, after the AI/locomotor
+	// modules: its motive force replaces the locomotor's for this frame (RA3's
+	// applyMotiveForce does that within a frame), and integrates next frame.
+	if (TheSteering)
+		TheSteering->update();
+
+	// OpenCNC nav redesign P2: build the navmesh once the grid is classified
+	// (queries still come from the grid until P2-3 switches the interface).
+	if (TheNavMesh)
+		TheNavMesh->buildIfNeeded();
 
 	// increment world time
 	if (!m_startNewGame)
