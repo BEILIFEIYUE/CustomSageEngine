@@ -2276,6 +2276,28 @@ void Pathfinder::processPathfindQueue()
 				memcpy(partsBefore, PerfStats::g_pathPartTicks, sizeof(partsBefore));
 				ai->doPathfind(this);
 				pathsFound++;
+				// (C2 diagnosis) GGC_PATH_SLOWLOG=<cells>: who asked for a grid path that took that many cells or more
+				static const Int s_slowCells = getenv("GGC_PATH_SLOWLOG") ? atoi(getenv("GGC_PATH_SLOWLOG")) : 0;
+				if (s_slowCells > 0 && m_cumulativeCellsAllocated - cellsBefore >= s_slowCells)
+				{
+					const Coord3D *dest = ai->getGoalPosition();
+					// (which search took the time, with -perfReport: find, closest, ground, hier, attack, safe, patch, away...)
+					static const char *const partNames[PerfStats::PP_COUNT] =
+						{ "find", "closest", "ground", "hier", "attack", "safe", "patch", "away", "clean", "build", "adjust" };
+					Int part = -1;
+					Int64 most = 0;
+					for (Int i = 0; i < PerfStats::PP_COUNT; ++i)
+						if (PerfStats::g_pathPartTicks[i] - partsBefore[i] > most)
+						{
+							most = PerfStats::g_pathPartTicks[i] - partsBefore[i];
+							part = i;
+						}
+					fprintf(stderr, "[pathslow] f%u %s %u layer %d surfaces %d state %d cells %d at %.0f %.0f to %.0f %.0f part %s\n",
+						TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (Int)obj->getLayer(),
+						(Int)ai->getLocomotorSet().getValidSurfaces(), (Int)ai->getCurrentStateID(),
+						m_cumulativeCellsAllocated - cellsBefore, obj->getPosition()->x, obj->getPosition()->y, dest->x, dest->y,
+						part >= 0 ? partNames[part] : "?");
+				}
 				if (requestStart != 0)
 				{
 					for (Int i = 0; i < PerfStats::PP_COUNT; ++i)

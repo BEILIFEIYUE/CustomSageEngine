@@ -16,6 +16,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/Pathfinder/PathNode.h"
@@ -24,11 +25,13 @@
 #include "GameLogic/TerrainLogic.h"
 
 #include <set>
+#include <unordered_map>
 #include <vector>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "Recast.h"
+#include "DetourCommon.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshBuilder.h"
 #include "DetourNavMeshQuery.h"
@@ -54,6 +57,27 @@ namespace
 	// grid had to search; now it snaps to the nearest polygon of the connected area round it
 	const Int RECAST_MIN_REGION_AREA = 16;
 	const float RECAST_MAX_ERROR = 1.0f;		// contour simplification, in cells
+	// (C2) a connected area smaller than this (in cells) is a pocket: a unit standing in one (between buildings, at
+	// its factory's door) is left to the grid, which knows which building it may ignore
+	const float NAVMESH_POCKET_CELLS = 400.0f;
+
+	// (C3) land and water in one mesh: Recast area types, Detour polygon flags. A cell within the size class's radius
+	// of the other kind is shore: a land unit or a ship keeps its body off the other kind there (as the erosion did
+	// when only land was walkable), an amphibious unit goes everywhere
+	enum { AREA_LAND = 1, AREA_LAND_SHORE = 2, AREA_WATER = 3, AREA_WATER_SHORE = 4 };
+	enum { FLAG_LAND = 1, FLAG_LAND_SHORE = 2, FLAG_WATER = 4, FLAG_WATER_SHORE = 8 };
+	const unsigned short s_kindFlags[NavMeshSystem::KINDS] = { FLAG_LAND, FLAG_WATER, FLAG_LAND | FLAG_LAND_SHORE | FLAG_WATER | FLAG_WATER_SHORE };
+	unsigned short flagOfArea(unsigned char area)
+	{
+		switch (area)
+		{
+			case AREA_LAND: return FLAG_LAND;
+			case AREA_LAND_SHORE: return FLAG_LAND_SHORE;
+			case AREA_WATER: return FLAG_WATER;
+			case AREA_WATER_SHORE: return FLAG_WATER_SHORE;
+		}
+		return 0;
+	}
 
 	const Bool s_stats = []()
 	{
@@ -63,7 +87,7 @@ namespace
 
 	const char *const s_outcomeNames[NavMeshSystem::OUTCOME_COUNT] =
 	{
-		"served", "no_start", "no_end", "same_poly", "partial", "failed"
+		"served", "no_start", "no_end", "same_poly", "partial", "failed", "to_nearest"
 	};
 
 	// The object's size class: the grid pathfinder's radius in cells (Pathfinder::getRadiusAndCenter, which is
@@ -83,6 +107,22 @@ namespace
 	}
 }
 
+// (C3) which polygons the object may use, by the surfaces its locomotors take: land, water, both; -1: neither (cliffs,
+// rubble, air: the grid)
+Int NavMeshSystem::kindOf(const Object *obj)
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	if (ai == nullptr)
+		return KIND_LAND;
+	switch (ai->getLocomotorSet().getValidSurfaces())
+	{
+		case LOCOMOTORSURFACE_GROUND: return KIND_LAND;
+		case LOCOMOTORSURFACE_WATER: return KIND_WATER;
+		case LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_WATER: return KIND_AMPHIBIOUS;
+	}
+	return -1;
+}
+
 // The Detour side (hidden from the engine's headers).
 class NavMeshSystem::Impl
 {
@@ -90,6 +130,82 @@ public:
 	dtNavMesh *mesh[SIZE_CLASSES] = {};
 	dtNavMeshQuery *query[SIZE_CLASSES] = {};
 	std::set<std::pair<Int, Int>> dirtyTiles;	// P2-4: tiles to rebuild (every size class)
+	// (C2) the connected areas of each mesh: a polygon's area number, each area's size in cells; worked out again when
+	// a tile of that mesh changed (a flood over the polygons' links, tiles and polygons in order: deterministic)
+	std::unordered_map<dtPolyRef, Int> component[SIZE_CLASSES][KINDS];
+	std::vector<float> componentCells[SIZE_CLASSES][KINDS];
+	bool componentsDirty[SIZE_CLASSES][KINDS] = { { true, true, true }, { true, true, true }, { true, true, true } };
+
+	void computeComponents(Int c, Int kind)
+	{
+		std::unordered_map<dtPolyRef, Int> &component = this->component[c][kind];
+		std::vector<float> &componentCells = this->componentCells[c][kind];
+		component.clear();
+		componentCells.clear();
+		componentsDirty[c][kind] = false;
+		const unsigned short include = s_kindFlags[kind];
+		const dtNavMesh *m = mesh[c];
+		if (m == nullptr)
+			return;
+		const float cs = (float)PATHFIND_CELL_SIZE;
+		std::vector<dtPolyRef> stack;
+		for (int i = 0; i < m->getMaxTiles(); ++i)
+		{
+			const dtMeshTile *tile = m->getTile(i);
+			if (tile == nullptr || tile->header == nullptr)
+				continue;
+			const dtPolyRef base = m->getPolyRefBase(tile);
+			for (int j = 0; j < tile->header->polyCount; ++j)
+			{
+				const dtPolyRef seed = base | (dtPolyRef)j;
+				if ((tile->polys[j].flags & include) == 0 || component.count(seed) != 0)
+					continue;
+				const Int id = (Int)componentCells.size();
+				float cells = 0;
+				component[seed] = id;
+				stack.assign(1, seed);
+				while (!stack.empty())
+				{
+					const dtPolyRef ref = stack.back();
+					stack.pop_back();
+					const dtMeshTile *t = nullptr;
+					const dtPoly *poly = nullptr;
+					m->getTileAndPolyByRefUnsafe(ref, &t, &poly);
+					// (its area: the shoelace formula over its vertices, Detour's x and z)
+					float area2 = 0;
+					for (int v = 0; v < poly->vertCount; ++v)
+					{
+						const float *a = &t->verts[poly->verts[v] * 3];
+						const float *b = &t->verts[poly->verts[(v + 1) % poly->vertCount] * 3];
+						area2 += a[0] * b[2] - b[0] * a[2];
+					}
+					cells += (area2 < 0 ? -area2 : area2) * 0.5f / (cs * cs);
+					for (unsigned int k = poly->firstLink; k != DT_NULL_LINK; k = t->links[k].next)
+					{
+						const dtPolyRef nei = t->links[k].ref;
+						if (nei == 0 || component.count(nei) != 0)
+							continue;
+						const dtMeshTile *nt = nullptr;
+						const dtPoly *np = nullptr;
+						m->getTileAndPolyByRefUnsafe(nei, &nt, &np);
+						if ((np->flags & include) == 0)
+							continue;
+						component[nei] = id;
+						stack.push_back(nei);
+					}
+				}
+				componentCells.push_back(cells);
+			}
+		}
+	}
+
+	Int componentOf(Int c, Int kind, dtPolyRef ref)
+	{
+		if (componentsDirty[c][kind])
+			computeComponents(c, kind);
+		const std::unordered_map<dtPolyRef, Int>::const_iterator it = component[c][kind].find(ref);
+		return it == component[c][kind].end() ? -1 : it->second;
+	}
 
 	void freeAll()
 	{
@@ -148,7 +264,16 @@ void NavMeshSystem::printStats() const
 		m_tileCount, m_polyCount, m_buildFailures);
 	for (Int i = 0; i < OUTCOME_COUNT; ++i)
 		fprintf(stderr, " %s=%d", s_outcomeNames[i], m_outcomes[i]);
-	fprintf(stderr, "\n");
+	fprintf(stderr, "; paths given: land %d water %d amphibious %d\n", m_servedKind[KIND_LAND], m_servedKind[KIND_WATER],
+		m_servedKind[KIND_AMPHIBIOUS]);
+	static const char *const kindNames[KINDS] = { "land", "water", "amphibious" };
+	for (Int k = 0; k < KINDS; ++k)
+	{
+		fprintf(stderr, "[navmesh]   %s:", kindNames[k]);
+		for (Int i = 0; i < OUTCOME_COUNT; ++i)
+			fprintf(stderr, " %s=%d", s_outcomeNames[i], m_outcomesKind[k][i]);
+		fprintf(stderr, "\n");
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -159,6 +284,8 @@ void NavMeshSystem::printStats() const
 //-------------------------------------------------------------------------------------------------
 Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 {
+	for (Int k = 0; k < KINDS; ++k)
+		m_impl->componentsDirty[sizeClass][k] = true;
 	Pathfinder *pf = TheAI->pathfinder();
 	const ICoord2D extent = *pf->getExtent();
 	const Int cellsX = extent.x + 1;
@@ -184,6 +311,19 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 		++m_buildFailures;
 		return 0;
 	}
+	// (C3) 1: land (CLEAR), 2: water (WATER), 0: neither or off the map. GGC_NAVMESH_WATER_OLD=1: land only, as before
+	static const Bool s_waterOld = getenv("GGC_NAVMESH_WATER_OLD") && getenv("GGC_NAVMESH_WATER_OLD")[0] == '1';
+	auto cellKind = [&](Int gx, Int gy) -> Int
+	{
+		if (gx < 0 || gy < 0 || gx >= cellsX || gy >= cellsY)
+			return 0;
+		const PathfindCell *c = pf->getCell(LAYER_GROUND, gx, gy);
+		if (c == nullptr)
+			return 0;
+		if (c->getType() == PathfindCell::CELL_CLEAR)
+			return 1;
+		return c->getType() == PathfindCell::CELL_WATER && !s_waterOld ? 2 : 0;
+	};
 	Int walkable = 0;
 	for (Int z = 0; z < size; ++z)
 	{
@@ -193,10 +333,19 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 			const Int gy = cy0 - border + z;
 			if (gx < 0 || gy < 0 || gx >= cellsX || gy >= cellsY)
 				continue;
-			const PathfindCell *c = pf->getCell(LAYER_GROUND, gx, gy);
-			if (c == nullptr || c->getType() != PathfindCell::CELL_CLEAR)
+			const Int kind = cellKind(gx, gy);
+			if (kind == 0)
 				continue;
-			rcAddSpan(&ctx, *hf, x, z, 0, 1, RC_WALKABLE_AREA, 1);
+			// (C3) shore: a cell of the other kind within the radius
+			Bool shore = FALSE;
+			for (Int dy = -radius; dy <= radius && !shore; ++dy)
+				for (Int dx = -radius; dx <= radius && !shore; ++dx)
+				{
+					const Int other = cellKind(gx + dx, gy + dy);
+					shore = other != 0 && other != kind;
+				}
+			const unsigned char area = kind == 1 ? (shore ? AREA_LAND_SHORE : AREA_LAND) : (shore ? AREA_WATER_SHORE : AREA_WATER);
+			rcAddSpan(&ctx, *hf, x, z, 0, 1, area, 1);
 			if (x >= border && x < border + NAVMESH_TILE_CELLS && z >= border && z < border + NAVMESH_TILE_CELLS)
 				++walkable;
 		}
@@ -238,7 +387,7 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 		return 0;
 	}
 	for (Int i = 0; i < polyCount; ++i)
-		pmesh->flags[i] = 1;	// walkable
+		pmesh->flags[i] = flagOfArea(pmesh->areas[i]);	// (C3) land, water, their shores
 
 	dtNavMeshCreateParams tp;
 	memset(&tp, 0, sizeof(tp));
@@ -429,22 +578,30 @@ void NavMeshSystem::markAllDirty()
 // P2-3: Detour straight-line path as the engine's Path. World (x, y-plane, z-up)
 // maps to Detour's (x, y=height, z=y-plane); the mesh is flat at NAVMESH_FLOOR_Y.
 // Waypoint heights come from the terrain so units stay glued to the ground.
-// A goal that cannot be reached (Detour's partial result: the path ends at the
-// polygon nearest the goal) or a path longer than NAVMESH_MAX_PATH_POLYS goes to
-// the grid pathfinder, which has its own rules for the closest reachable spot.
+// (C2) A goal in another connected area than the unit: the path goes to the
+// point of the unit's area nearest the goal (Detour's partial result), and
+// *toNearest says so (the caller tries again later, as with the grid's closest
+// path). A unit in a pocket (a small area, or just out of its factory) and a
+// path longer than NAVMESH_MAX_PATH_POLYS go to the grid pathfinder: before, every
+// unreachable goal did, and its closest-path search was the worst frame of ai6v6.
 //-------------------------------------------------------------------------------------------------
-Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coord3D *to)
+Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coord3D *to, Bool *toNearest)
 {
+	if (toNearest != nullptr)
+		*toNearest = FALSE;
 	if (!m_built)
 		return nullptr;
 
 	const Int sizeClass = sizeClassOf(obj);
+	const Int kind = kindOf(obj);
+	if (kind < 0)
+		return nullptr;
 	dtNavMeshQuery *query = m_impl->query[sizeClass];
 	if (query == nullptr)
 		return nullptr;
 
 	dtQueryFilter filter;
-	filter.setIncludeFlags(1);
+	filter.setIncludeFlags(s_kindFlags[kind]);
 	filter.setExcludeFlags(0);
 
 	// a unit beside a building may stand on a cell the grid marks as the building's, or in a pocket too small to be in
@@ -452,24 +609,76 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	const float cs = (float)PATHFIND_CELL_SIZE;
 	const float extents[3] = { 5.0f * cs, 4.0f, 5.0f * cs };
 	const float startPos[3] = { from->x, NAVMESH_FLOOR_Y, from->y };
+	static const Bool s_sameOld = getenv("GGC_NAVMESH_SAME_OLD") && getenv("GGC_NAVMESH_SAME_OLD")[0] == '1';
 	const float endPos[3] = { to->x, NAVMESH_FLOOR_Y, to->y };
 
 	dtPolyRef startPoly = 0, endPoly = 0;
 	float startPt[3], endPt[3];
-	if (dtStatusFailed(query->findNearestPoly(startPos, extents, &filter, &startPoly, startPt)) || startPoly == 0)
+	// (C3) a ship in its naval yard, or a unit deep in a building's footprint: look further for its start
+	static const float farExtents[3] = { 12.0f * (float)PATHFIND_CELL_SIZE, 4.0f, 12.0f * (float)PATHFIND_CELL_SIZE };
+	if ((dtStatusFailed(query->findNearestPoly(startPos, extents, &filter, &startPoly, startPt)) || startPoly == 0)
+		&& !s_sameOld)
+		query->findNearestPoly(startPos, farExtents, &filter, &startPoly, startPt);
+	if (startPoly == 0)
 	{
 		++m_outcomes[OUTCOME_NO_START];
+		++m_outcomesKind[kind][OUTCOME_NO_START];
 		return nullptr;
 	}
-	if (dtStatusFailed(query->findNearestPoly(endPos, extents, &filter, &endPoly, endPt)) || endPoly == 0)
+	// (C3) a goal where the unit cannot go (a ship's on land): the nearest point the far search finds
+	Bool farGoal = FALSE;
+	if ((dtStatusFailed(query->findNearestPoly(endPos, extents, &filter, &endPoly, endPt)) || endPoly == 0) && !s_sameOld)
+	{
+		query->findNearestPoly(endPos, farExtents, &filter, &endPoly, endPt);
+		farGoal = endPoly != 0;
+	}
+	if (endPoly == 0)
 	{
 		++m_outcomes[OUTCOME_NO_END];
+		++m_outcomesKind[kind][OUTCOME_NO_END];
 		return nullptr;
 	}
 	if (startPoly == endPoly)
 	{
 		++m_outcomes[OUTCOME_SAME_POLY];
-		return nullptr;	// trivial: the grid's isLinePassable / quick path handles it
+		++m_outcomesKind[kind][OUTCOME_SAME_POLY];
+		// (C3) a polygon is convex and all of it may be used: the straight way (before: the grid, which for ships
+		// often searched the whole sea). GGC_NAVMESH_SAME_OLD=1: the grid, as before
+		// (not when an end was found only by the far search: from inside a building)
+		const float near2 = 25.0f * cs * cs;
+		if (s_sameOld || dtVdist2DSqr(startPos, startPt) > near2 || (!farGoal && dtVdist2DSqr(endPos, endPt) > near2))
+			return nullptr;
+		Path *path = newInstance(Path);
+		Coord3D pos = *from;
+		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
+		path->appendNode(&pos, LAYER_GROUND);
+		pos = *to;
+		if (farGoal)
+		{
+			// (to the nearest point the unit may go to)
+			pos.x = endPt[0];
+			pos.y = endPt[2];
+			if (toNearest != nullptr)
+				*toNearest = TRUE;
+		}
+		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
+		path->appendNode(&pos, LAYER_GROUND);
+		++m_servedKind[kind];
+		return path;
+	}
+
+	// (C2) the goal in another connected area: to the nearest point of ours, unless ours is a pocket (or the unit is
+	// just out of its factory, standing where the grid lets it ignore the building)
+	static const Bool s_nearestOld = getenv("GGC_NAVMESH_NEAREST_OLD") && getenv("GGC_NAVMESH_NEAREST_OLD")[0] == '1';
+	const Int startArea = m_impl->componentOf(sizeClass, kind, startPoly);
+	const Bool unreachable = startArea >= 0 && startArea != m_impl->componentOf(sizeClass, kind, endPoly);
+	Bool goNearest = farGoal;
+	if (unreachable && !s_nearestOld)
+	{
+		const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+		const Bool pocket = m_impl->componentCells[sizeClass][kind][startArea] < NAVMESH_POCKET_CELLS
+			|| (ai != nullptr && ai->getIgnoredObstacleID() != INVALID_ID);
+		goNearest = !pocket;
 	}
 
 	dtPolyRef pathPolys[NAVMESH_MAX_PATH_POLYS];
@@ -479,11 +688,23 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	if (dtStatusFailed(st) || pathCount <= 0)
 	{
 		++m_outcomes[OUTCOME_FAILED];
+		++m_outcomesKind[kind][OUTCOME_FAILED];
 		return nullptr;
 	}
-	if (dtStatusDetail(st, DT_PARTIAL_RESULT) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL) || pathPolys[pathCount - 1] != endPoly)
+	if (goNearest && !dtStatusDetail(st, DT_BUFFER_TOO_SMALL) && !dtStatusDetail(st, DT_OUT_OF_NODES))
+	{
+		// (the path ends on the polygon Detour found nearest the goal: its point nearest the goal is the end)
+		float nearest[3];
+		query->closestPointOnPoly(pathPolys[pathCount - 1], endPt, nearest, nullptr);
+		dtVcopy(endPt, nearest);
+		endPoly = pathPolys[pathCount - 1];
+		if (toNearest != nullptr)
+			*toNearest = TRUE;
+	}
+	else if (dtStatusDetail(st, DT_PARTIAL_RESULT) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL) || pathPolys[pathCount - 1] != endPoly)
 	{
 		++m_outcomes[OUTCOME_PARTIAL];
+		++m_outcomesKind[kind][OUTCOME_PARTIAL];
 		// (C2 diagnosis) GGC_NAVMESH_STATS=2: why: out of nodes, path too long, or the goal not connected
 		static const Bool s_partialLog = getenv("GGC_NAVMESH_STATS") && getenv("GGC_NAVMESH_STATS")[0] == '2';
 		if (s_partialLog)
@@ -491,8 +712,8 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 			float lastPt[3] = { 0, 0, 0 };
 			query->closestPointOnPoly(pathPolys[pathCount - 1], endPt, lastPt, nullptr);
 			const float gapX = lastPt[0] - endPt[0], gapY = lastPt[2] - endPt[2];
-			fprintf(stderr, "[navpartial] f%u %s class %d from %.0f %.0f to %.0f %.0f polys %d oon %d small %d gap %.0f goalsnap %.0f\n",
-				TheGameLogic ? TheGameLogic->getFrame() : 0u, obj ? obj->getTemplate()->getName().str() : "?", sizeClass,
+			fprintf(stderr, "[navpartial] f%u %s kind %d class %d from %.0f %.0f to %.0f %.0f polys %d oon %d small %d gap %.0f goalsnap %.0f\n",
+				TheGameLogic ? TheGameLogic->getFrame() : 0u, obj ? obj->getTemplate()->getName().str() : "?", kind, sizeClass,
 				from->x, from->y, to->x, to->y, pathCount, dtStatusDetail(st, DT_OUT_OF_NODES) ? 1 : 0,
 				dtStatusDetail(st, DT_BUFFER_TOO_SMALL) ? 1 : 0, sqrtf(gapX * gapX + gapY * gapY),
 				sqrtf((endPt[0] - to->x) * (endPt[0] - to->x) + (endPt[2] - to->y) * (endPt[2] - to->y)));
@@ -507,6 +728,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	if (dtStatusFailed(sst) || straightCount < 2 || dtStatusDetail(sst, DT_BUFFER_TOO_SMALL))
 	{
 		++m_outcomes[OUTCOME_FAILED];
+		++m_outcomesKind[kind][OUTCOME_FAILED];
 		return nullptr;
 	}
 
@@ -520,7 +742,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 			pos.x = from->x;
 			pos.y = from->y;
 		}
-		else if (i == straightCount - 1)
+		else if (i == straightCount - 1 && !goNearest)
 		{
 			pos.x = to->x;
 			pos.y = to->y;
@@ -533,6 +755,8 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
 		path->appendNode(&pos, LAYER_GROUND);
 	}
-	++m_outcomes[OUTCOME_SERVED];
+	++m_outcomes[goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
+	++m_outcomesKind[kind][goNearest ? OUTCOME_TO_NEAREST : OUTCOME_SERVED];
+	++m_servedKind[kind];
 	return path;
 }

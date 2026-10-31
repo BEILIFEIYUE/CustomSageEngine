@@ -33,6 +33,10 @@ class NavMeshSystem
 {
 public:
 	enum { SIZE_CLASSES = 3 };	///< the grid pathfinder's radii 0, 1, 2
+	/// (C3) which polygons a unit may use: land, water (ships), both (amphibious)
+	enum { KIND_LAND = 0, KIND_WATER, KIND_AMPHIBIOUS, KINDS };
+	/// the kind by the object's locomotor surfaces; -1: the navmesh does not serve it (cliffs, rubble, air)
+	static Int kindOf(const Object *obj);
 
 	/// what became of the path queries (GGC_NAVMESH_STATS)
 	enum Outcome
@@ -43,6 +47,7 @@ public:
 		OUTCOME_SAME_POLY,		///< start and goal in one polygon (the grid's quick path handles it)
 		OUTCOME_PARTIAL,		///< the goal cannot be reached (or the path is too long): the grid finds the closest way
 		OUTCOME_FAILED,			///< Detour failed
+		OUTCOME_TO_NEAREST,		///< (C2) the goal in another connected area: a path to the nearest point of the unit's
 		OUTCOME_COUNT
 	};
 
@@ -61,8 +66,9 @@ public:
 	/// P2-3: a straight-line waypoint path for this object (its size class)
 	/// from the Detour navmesh, as the engine's Path (the caller owns it).
 	/// Null: no path (the caller falls back to the grid pathfinder). Height per
-	/// waypoint from the terrain.
-	class Path *findPath(const Object *obj, const Coord3D *from, const Coord3D *to);
+	/// waypoint from the terrain. *toNearest (if given): the goal cannot be
+	/// reached, the path ends at the nearest point the unit can reach (C2).
+	class Path *findPath(const Object *obj, const Coord3D *from, const Coord3D *to, Bool *toNearest = nullptr);
 
 	/// P2-4: the pathfind cells in this range changed (structure added/removed,
 	/// water moved): the tiles they touch are rebuilt, a few per frame.
@@ -90,6 +96,8 @@ private:
 	Int m_polyCount = 0;
 	Int m_buildFailures = 0;
 	Int m_outcomes[OUTCOME_COUNT] = {};
+	Int m_servedKind[KINDS] = {};
+	Int m_outcomesKind[KINDS][OUTCOME_COUNT] = {};
 
 	/// Builds (or replaces) one tile of one size class's mesh from the
 	/// pathfinder grid as it is now; returns its polygon count (0: empty tile).

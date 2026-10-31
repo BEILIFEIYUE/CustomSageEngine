@@ -1844,13 +1844,21 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// (B1, pathfinding bug 5) The navmesh is the ground layer's land: only
 		// for units that go on land alone, on the ground layer both ends; a unit
 		// blocked and stuck keeps the grid's patched path.
+		// (C3) and the water's: ships and amphibious units too (GGC_NAVMESH_WATER_OLD=1: land alone, as before)
+		static const Bool s_navWaterOld = getenv("GGC_NAVMESH_WATER_OLD") && getenv("GGC_NAVMESH_WATER_OLD")[0] == '1';
 		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
-			&& surfaces == LOCOMOTORSURFACE_GROUND && getObject()->getLayer() == LAYER_GROUND
+			&& (s_navWaterOld ? surfaces == LOCOMOTORSURFACE_GROUND : NavMeshSystem::kindOf(getObject()) >= 0)
+			&& getObject()->getLayer() == LAYER_GROUND
 			&& destinationLayer == LAYER_GROUND && !m_isBlockedAndStuck)
 		{
-			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination);
+			Bool toNearest = FALSE;
+			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination, &toNearest);
 			if (theNewPath != nullptr)
 				theNewPath->markOptimized();
+			// (C2) the goal cannot be reached: the path goes to the nearest point; try again later, as after the grid's
+			// closest path
+			if (toNearest)
+				m_retryPath = true;
 		}
 		if (theNewPath == nullptr)
 		{

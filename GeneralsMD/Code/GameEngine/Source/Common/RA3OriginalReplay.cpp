@@ -98,6 +98,8 @@ struct State
 	std::vector<Camera> cameras;               // (V2) the player's camera, by the original's frame
 	UnsignedInt shotsEvery = 0;                // (V2) GGC_RA3_ORIG_SHOTS: a picture every that many logic frames
 	UnsignedInt shotsFrom = 0, shotsTo = ~0u;  // (2026-10-28) GGC_RA3_ORIG_SHOTS=<n>,<from>,<to>: only those frames
+	struct ShotRange { UnsignedInt every, from, to; };
+	std::vector<ShotRange> shotRanges;         // (test8) several: <n>,<from>,<to>;<n>,<from>,<to>;...
 	Bool followCamera = TRUE;                  // (V2) GGC_RA3_ORIG_CAMERA=0: the camera is left alone
 	Bool camLog = FALSE;                       // (V2) GGC_RA3_ORIG_CAMLOG=1: both cameras every 10 s
 	Coord3D pivotOffset = {0, 0, 0};           // our view's pivot from the middle of the screen on the ground
@@ -594,7 +596,11 @@ void followTheCamera(UnsignedInt t)
 		s.lookedAtStore = at;
 		s.lookedAt = &s.lookedAtStore;
 	}
-	if (s.shotsEvery && TheDisplay && t % s.shotsEvery == 0 && t >= s.shotsFrom && t <= s.shotsTo)
+	Bool shoot = s.shotsEvery && t % s.shotsEvery == 0 && t >= s.shotsFrom && t <= s.shotsTo;
+	for (const State::ShotRange &r : s.shotRanges)
+		if (r.every && t % r.every == 0 && t >= r.from && t <= r.to)
+			shoot = TRUE;
+	if (shoot && TheDisplay)
 	{
 		char name[32];
 		snprintf(name, sizeof(name), "o%05u.jpg", t);
@@ -698,6 +704,12 @@ Bool load(const char *path, void (*log)(const char *text))
 		s.shotsEvery = every;
 		s.shotsFrom = from;
 		s.shotsTo = to;
+		for (const char *semi = strchr(e, ';'); semi; semi = strchr(semi + 1, ';'))
+		{
+			unsigned n = 0, a = 0, b = ~0u;
+			if (sscanf(semi + 1, "%u,%u,%u", &n, &a, &b) >= 1)
+				s.shotRanges.push_back({n, a, b});
+		}
 	}
 	if (const char *e = getenv("GGC_RA3_ORIG_CAMERA"))
 		s.followCamera = e[0] != '0';
@@ -718,7 +730,7 @@ Bool load(const char *path, void (*log)(const char *text))
 	}
 	s.loaded = TRUE;
 	say("%s: %u ids, %u orders (to frame %u), %u camera places%s", path, (unsigned)s.ids.size(), (unsigned)s.orders.size(),
-	    s.orders.empty() ? 0u : s.orders.back().frame, (unsigned)s.cameras.size(), s.shotsEvery ? ", pictures" : "");
+	    s.orders.empty() ? 0u : s.orders.back().frame, (unsigned)s.cameras.size(), s.shotsEvery || !s.shotRanges.empty() ? ", pictures" : "");
 	return TRUE;
 }
 
