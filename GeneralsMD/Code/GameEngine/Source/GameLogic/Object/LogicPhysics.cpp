@@ -22,6 +22,7 @@
 
 #include "GameLogic/LogicPhysics.h"
 
+#include "GameLogic/AI/Steering/SteeringSystem.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -77,6 +78,32 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 					}
 	}
 	return groundZ;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (R11.5 (6)): Red Alert 3's logic runs at 15 frames a second and a crusher goes twice as far in a frame: it
+	may step over the small window round the point (an infantryman's: about 4.5 across) without ever being in it; it has
+	passed the point when it was not past it before this frame's move (its velocity) and its way went that near it.
+	(Moved from PhysicsUpdate.cpp unchanged.) */
+//-------------------------------------------------------------------------------------------------
+Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Real distanceTooFarSquared,
+	const Coord3D& dir, const Coord3D& point, const Coord3D& crusherPos, const Coord3D& velocity)
+{
+	if ((dot < 0) && (distanceSquared < distanceTooFarSquared))
+		return TRUE;
+	if (!LogicPhysics::sweptCrushPoints(crusher) || dot >= 0)
+		return FALSE;
+	const Real dotBefore = dir.x * (point.x - (crusherPos.x - velocity.x)) + dir.y * (point.y - (crusherPos.y - velocity.y));
+	if (dotBefore < 0)
+		return FALSE;
+	const Real perpSquared = distanceSquared - dot * dot;
+	return perpSquared < distanceTooFarSquared;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool steeringReplacesPush(const Object *obj, Bool otherImmobile)
+{
+	return !otherImmobile && TheSteering != nullptr && TheSteering->isSteered(obj->getID());
 }
 
 }

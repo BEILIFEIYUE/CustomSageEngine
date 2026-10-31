@@ -128,6 +128,14 @@
 
 ## 2026-10-31
 
+### 批 A4（P1 续）：推开、碾压点、避让和推开的分工收进 `LogicPhysics`（结果不变）
+- **推开**：`PhysicsBehavior::onCollide` 后半段（两物体重叠时的弹簧力；撞到不能动的物体时的反弹、坠毁）原样拆成 `PhysicsBehavior::pushApart`。`onCollide` 只剩"要不要处理这次碰撞"的筛选（容器、伞降、忽略的障碍、碾压、AI 的 `processCollision`）。P3（第 5 阶段的推挤和让路）给 SAGE 规则换这一个函数，将军的不动。
+- **碾压点**：判断碾压者是否越过碾压点的 `crushPointPassed`（含 15 帧的扫过检测）从 `PhysicsUpdate.cpp` 挪到 `LogicPhysics::crushPointPassed`，内容不变。
+- **避让和推开的分工**：被新寻路的转向接管的单位不受弹簧推开（撞建筑的反弹照旧），这条判断从 `onCollide` 挪到 `LogicPhysics::steeringReplacesPush`。第 5 阶段的规则"避让只在积分前改速度，推挤只在积分后处理重叠"就落在这里。`PhysicsUpdate.cpp` 不再引用转向系统。
+- **只有 SAGE 数据才走到的分支**（不看规则集、靠数据区分，已在 `LogicPhysics.h` 开头列出）：移动方式的 `RA3CanReverseMove` / `RA3ReverseMoveSpeed`（倒车）、`RA3TurnSlowdown` 和 `RA3ClampToPathTangent`（转弯减速）、`RA3WaterTransitionFX`、`RA3WaterSurfaceOffset` 和 `RA3SmoothZ`（潜艇的上浮下潜状态）、`RA3ActiveStatus` / `RA3ActiveModelConditions`、`TakeOffAndLandingSpeed`；以及所有 RA3* / CC3* 模块。这些字段只有 SAGE 的导入会设，多游戏同场时跟着物体的数据走，这正是想要的。
+- 顺带：`PhysicsUpdate.h`、`Locomotor.cpp`、`SquishCollide.cpp` 在 Windows 上是只读属性（原因不明），已去掉。
+- **验证**：四个基准不变；红警 3 快速场景 13 个结果和 CRC 都和 M2 时相同；`steer_choke` 打开新寻路时的 CRC 和 A2 时完全一样（转向的判断挪了地方）。
+
 ### 批 A3（S2 前半）：红警 3 单位换上 `RA3StateMachine`；模块给单位的命令走 `RA3Orders`（结果不变）
 - 计划见项目文档「单位底层四线施工计划」的 S2 和"接手后的施工顺序"。
 - **`GameLogic/RA3StateMachine.h/.cpp`**：从 `AIStateMachine` 派生。`AIUpdateInterface::makeStateMachine` 对红警 3 规则集的物体（`ruleSetOf`）建它。现在的状态和 `AIStateMachine` 完全一样，存档也一样（`StateMachine::xfer` 不记机器的类型）。S3 的命令层、武器状态机、技能阶段都写在这里。

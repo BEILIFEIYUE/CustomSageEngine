@@ -256,6 +256,7 @@ protected:
 	void doBounceSound(const Coord3D& prevPos);
 
 	Bool checkForOverlapCollision(Object *other);
+	void pushApart(Object *other, Bool otherImmobile);	///< OpenCNC (P1): onCollide's push apart (P3 changes it for SAGE)
 
 	void testStunnedUnitForDestruction();
 

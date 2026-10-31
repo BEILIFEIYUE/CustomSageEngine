@@ -28,6 +28,14 @@
 //
 // The floor an object stands on (terrain layer, carrier deck, the sea, a floating building, an airfield's pad) is
 // worked out here too (floorHeight), for PhysicsBehavior::update.
+//
+// Not here, because no rule-set test decides them: branches that only the SAGE games' data reaches (fields only the
+// SAGE importers set; a Generals object never has them). In Locomotor: RA3CanReverseMove / RA3ReverseMoveSpeed (the
+// reverse move order), RA3TurnSlowdown and RA3ClampToPathTangent (ra3TurnSpeed), RA3WaterTransitionFX (with
+// waterCrossingFX), RA3WaterSurfaceOffset and RA3SmoothZ (submarines: SUBMERGED / SURFACED), RA3ActiveStatus /
+// RA3ActiveModelConditions, and TakeOffAndLandingSpeed (with ownTakeOffAndLanding). In the logic generally: the
+// RA3* / CC3* modules, which only SAGE objects have. When games of several titles share a match these follow the object's
+// data, which is what they should do; a mod that gives a Generals object such a field gets the SAGE behaviour.
 
 #pragma once
 
@@ -74,6 +82,18 @@ inline Bool sweptCrushPoints(const Object *crusher) { return sage(crusher); }
 
 /// (R5.12) the crusher plays its SoundCrushing as it crushes
 inline Bool crusherPlaysCrushingSound(const Object *crusher) { return sage(crusher); }
+
+/// whether a crusher has passed a crush point: it is past it (dot < 0) and not too far from it; with sweptCrushPoints
+/// also when its way this frame (velocity) went past the point that near it. dir: the crusher's facing; dot: the
+/// point's distance ahead along it
+Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Real distanceTooFarSquared,
+	const Coord3D& dir, const Coord3D& point, const Coord3D& crusherPos, const Coord3D& velocity);
+
+/// (the new pathfinding, PATH_STEERING) a unit the steering drives avoids other units through ORCA only, so the push
+/// apart (PhysicsBehavior::pushApart) leaves it alone, except against immobile objects (the bounce off a building stays
+/// as the last resort when the steering's obstacles lag). The plan's rule for stage 5: avoidance changes velocities
+/// before integration, pushing resolves overlaps after it
+Bool steeringReplacesPush(const Object *obj, Bool otherImmobile);
 
 // ---- the floor (floorHeight)
 
