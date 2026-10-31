@@ -128,6 +128,15 @@
 
 ## 2026-10-31
 
+### 寻路由我们接手；批 A1：RVO2、Recast 的源码放进仓库（结果不变）
+- 10-31 另一组停止寻路的工作，剩下的由我们做。和四线计划合并后的顺序见项目文档「单位底层四线施工计划」的"接手后的施工顺序"：批 A（结果不变：A1 源码进仓库、A2 开关进规则、A3 红警 3 状态机前半、A4 物理接口续）→ 批 B（修寻路 bug，只在新寻路打开时有影响）→ 批 C（打尖峰）→ 批 D（规则版本 3）。bug 编号见「寻路组进度检查」。
+- **A1（寻路 bug 9）**：`Dependencies/x64-deps/rvo2` 和 `recast` 原来是没登记的子模块（只有提交号，没有 `.gitmodules`），别人克隆 `main` 后是空目录，编译不了。现在改成普通目录，只留编译用到的文件，和上游逐字节相同（换行统一后比过）：
+  - `rvo2/`：github.com/snape/RVO2 `6b4eb00a93a9`，Apache-2.0，`src/*.cc`、`src/*.h`、`LICENSE`；
+  - `recast/`：github.com/recastnavigation/recastnavigation `9f4ce64458df`，zlib，`Recast/`、`Detour/` 的 `Include`、`Source`，`License.txt`；
+  - 说明在 `Dependencies/x64-deps/README.pathfinding.md`：来源、提交号、许可证；以后对 RVO2 的小改动（规则允许的"受控方承担全部避让、动态障碍"）记在那里。
+  - 路径不变，`xmake/targets.lua` 不用改。原来的完整克隆留在 `build/vendor_old/`（不进仓库）。
+- 四个基准不变：test1 100、6v6 180、6v6m2 181、红警 3 271。
+
 ### 物理线 P5：碰撞单独计时；5000 个单位的测试场景（结果不变）
 - 计划见项目文档「单位底层四线施工计划」的 P5。只读，CRC 不变。
 - **`-perfReport` 多两项**（`PerfStats`）：分区管理器（`partition`）里的 `contacts`（移动了的物体更新所在的格子、找出可能的碰撞）和 `collide`（逐对检查、处理碰撞：`onCollide`，物理的推开和碾压）。它们是 `partition` 的一部分，不计入各项之和。物理本身（`PhysicsBehavior`）是更新模块，用 `GGC_PERF_MODULES=1` 看。`tools/perf/perf_summary.py` 多两列。
