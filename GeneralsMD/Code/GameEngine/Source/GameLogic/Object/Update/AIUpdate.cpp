@@ -36,6 +36,7 @@
 #include "Common/GameState.h"
 #include "Common/CRCDebug.h"
 #include "Common/GlobalData.h"
+#include "Common/OpenCNCRules.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
@@ -1831,7 +1832,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// compute a ground-based path
 		// OpenCNC nav redesign P2-3: the Detour navmesh serves the query first;
 		// any miss falls through to the grid pathfinder exactly as before.
-		if (TheGlobalData->m_ra3Only && TheGlobalData->m_ra3NavQuery && TheNavMesh != nullptr)
+		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr)
 		{
 			theNewPath = TheNavMesh->findPath(getObject()->getPosition(), destination);
 			if (theNewPath != nullptr)

@@ -50,6 +50,8 @@ const char *const s_names[OpenCNCRules::FEATURE_COUNT] = { "math", "path", "phys
 
 Int s_version = RULES_RETAIL;
 Bool s_has[OpenCNCRules::FEATURE_COUNT] = {};
+Bool s_pathPart[OpenCNCRules::PATH_PART_COUNT] = {};
+Bool s_pathFromSwitches = false;	///< (the log) the parts come from the command-line switches
 
 // the features named in a GGC_RULES_* variable ("math,fsm", "all")
 UnsignedInt parseFeatures(const char *text)
@@ -127,17 +129,55 @@ void startGame(Int rulesVersion, Bool networkGame)
 		}
 	}
 
+	// the new pathfinding's parts (A2, pathfinding bug 10): all with the feature on; on one machine the command-line
+	// switches turn it on with just the parts they name (GGC_RULES_OFF=path still wins)
+	{
+		const Bool pathForcedOff = !networkGame && (off & (1u << FEATURE_NEW_PATHFINDING)) != 0;
+		Bool parts[PATH_PART_COUNT];
+		for (Int i = 0; i < PATH_PART_COUNT; ++i)
+			parts[i] = s_has[FEATURE_NEW_PATHFINDING];
+		s_pathFromSwitches = false;
+		if (!networkGame && !pathForcedOff && TheGlobalData != nullptr)
+		{
+			const Bool sw[PATH_PART_COUNT] = { TheGlobalData->m_ra3Steering, TheGlobalData->m_ra3Navmesh,
+				TheGlobalData->m_ra3NavQuery, TheGlobalData->m_ra3FlowField };
+			Bool any = false;
+			for (Int i = 0; i < PATH_PART_COUNT; ++i)
+				any = any || sw[i];
+			if (any)
+			{
+				for (Int i = 0; i < PATH_PART_COUNT; ++i)
+					parts[i] = sw[i];
+				s_has[FEATURE_NEW_PATHFINDING] = true;
+				s_pathFromSwitches = true;
+			}
+		}
+		else if (networkGame && TheGlobalData != nullptr && (TheGlobalData->m_ra3Steering || TheGlobalData->m_ra3Navmesh
+			|| TheGlobalData->m_ra3NavQuery || TheGlobalData->m_ra3FlowField))
+		{
+			fprintf(stderr, "[rules] -ra3steering / -ra3navmesh / -ra3navquery / -ra3flowfield ignored in a network game\n");
+		}
+		// the parts were written for the SAGE games' data (m_ra3Only); Generals keeps the old pathfinding for now
+		const Bool ruleSetOk = ruleSetOf(nullptr) != RULESET_GENERALS;
+		for (Int i = 0; i < PATH_PART_COUNT; ++i)
+			s_pathPart[i] = parts[i] && ruleSetOk;
+	}
+
 	// the logic's transcendental functions: CORE-MATH (the same bits on every CPU) or the C runtime (as before)
 	DetMath::setCoreMath(s_has[FEATURE_DET_MATH]);
 
 	static const Bool s_log = getenv("GGC_RULES_LOG") != nullptr;
-	if (s_log || (off | on) != 0)
+	if (s_log || (off | on) != 0 || s_pathFromSwitches)
 	{
 		fprintf(stderr, "[rules] rules version %d (%s), rule set %s, features:", rulesVersion,
 			rulesVersion == RULES_RETAIL ? "original" : "OpenCNC", ruleSetName(ruleSetOf(nullptr)));
 		for (Int i = 0; i < FEATURE_COUNT; ++i)
 			fprintf(stderr, " %s=%s", s_names[i], s_has[i] ? "on" : "off");
-		fprintf(stderr, "%s\n", (off | on) != 0 && !networkGame ? " (test overrides)" : "");
+		if (s_has[FEATURE_NEW_PATHFINDING])
+			fprintf(stderr, " (path parts: steering=%d navmesh=%d navquery=%d flowfield=%d%s)", s_pathPart[PATH_STEERING],
+				s_pathPart[PATH_NAVMESH], s_pathPart[PATH_NAVQUERY], s_pathPart[PATH_FLOWFIELD],
+				s_pathFromSwitches ? ", from the command line" : "");
+		fprintf(stderr, "%s\n", ((off | on) != 0 || s_pathFromSwitches) && !networkGame ? " (test overrides)" : "");
 	}
 }
 
@@ -149,6 +189,11 @@ Int version()
 Bool has(Feature feature)
 {
 	return feature >= 0 && feature < FEATURE_COUNT && s_has[feature];
+}
+
+Bool pathPart(PathPart part)
+{
+	return part >= 0 && part < PATH_PART_COUNT && s_pathPart[part];
 }
 
 Int sinceVersion(Feature feature)

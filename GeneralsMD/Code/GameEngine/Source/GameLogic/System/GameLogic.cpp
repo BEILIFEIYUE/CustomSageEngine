@@ -406,6 +406,8 @@ void GameLogic::init()
 	ThePartitionManager->init();
 	ThePartitionManager->setName("ThePartitionManager");
 
+	// the three systems of the new pathfinding: inert unless OpenCNCRules::pathPart() (FEATURE_NEW_PATHFINDING, or the
+	// -ra3steering / -ra3navmesh / -ra3navquery / -ra3flowfield test switches on one machine)
 	// create the steering system (OpenCNC nav redesign P1; inert unless -ra3steering)
 	NEW SteeringSystem; // registers itself as TheSteering
 

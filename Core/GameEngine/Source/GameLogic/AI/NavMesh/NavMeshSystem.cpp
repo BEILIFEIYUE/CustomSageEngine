@@ -10,6 +10,7 @@
 
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
+#include "Common/OpenCNCRules.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -72,7 +73,7 @@ NavMeshSystem::~NavMeshSystem()
 //-------------------------------------------------------------------------------------------------
 Bool NavMeshSystem::isEnabled() const
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && TheGlobalData->m_ra3Navmesh;
+	return OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVMESH);
 }
 
 //-------------------------------------------------------------------------------------------------

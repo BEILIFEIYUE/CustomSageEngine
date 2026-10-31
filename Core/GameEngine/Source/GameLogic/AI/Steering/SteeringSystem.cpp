@@ -10,6 +10,8 @@
 
 #include "Common/GlobalData.h"
 #include "Common/Debug.h"
+#include "Common/OpenCNCRules.h"
+#include "WWMath/DetMath.h"
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -94,7 +96,7 @@ SteeringSystem::~SteeringSystem()
 //-------------------------------------------------------------------------------------------------
 Bool SteeringSystem::isEnabled() const
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && TheGlobalData->m_ra3Steering;
+	return OpenCNCRules::pathPart(OpenCNCRules::PATH_STEERING);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -383,7 +385,7 @@ void SteeringSystem::update()
 	// from each unit's own path: the group converges instead of queueing).
 	std::map<std::pair<Int, Int>, Int> goalCounts;
 	std::map<ObjectID, Int> agentLane;	///< P3-2: this agent's lane in its goal group
-	if (TheGlobalData->m_ra3FlowField && TheFlowField != nullptr)
+	if (OpenCNCRules::pathPart(OpenCNCRules::PATH_FLOWFIELD) && TheFlowField != nullptr)
 	{
 		for (auto it = m_impl->agents.begin(); it != m_impl->agents.end(); ++it)
 		{
@@ -454,7 +456,7 @@ void SteeringSystem::update()
 
 		// The field's steepest descent replaces the path's direction for the
 		// members of a large group (same goal); the path stays as the fallback.
-		if (TheGlobalData->m_ra3FlowField && TheFlowField != nullptr)
+		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_FLOWFIELD) && TheFlowField != nullptr)
 		{
 			const ICoord2D *goal = ai->getPathfindGoalCell();
 			if (goal != nullptr)
@@ -591,14 +593,14 @@ void SteeringSystem::applySolvedVelocities()
 			{
 				const Real dot = v.x() * fwd.x + v.y() * fwd.y;
 				const Real cross = fwd.x * v.y() - fwd.y * v.x();
-				Real angle = (Real)atan2(cross, dot);
+				Real angle = (Real)DETMATH_atan2(cross, dot);	// DetMath: the same bits on every CPU (bug 8)
 				const Real limit = PI * 75.0f / 180.0f;
 				if (angle > limit)
 					angle = limit;
 				else if (angle < -limit)
 					angle = -limit;
-				const Real cosA = (Real)cos(angle);
-				const Real sinA = (Real)sin(angle);
+				const Real cosA = (Real)DETMATH_cos(angle);
+				const Real sinA = (Real)DETMATH_sin(angle);
 				v = RVO::Vector2(mag * (fwd.x * cosA - fwd.y * sinA),
 					mag * (fwd.y * cosA + fwd.x * sinA));
 			}

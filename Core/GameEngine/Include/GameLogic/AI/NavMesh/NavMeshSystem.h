@@ -7,7 +7,8 @@
 **	walkable cells of each 40x40-cell tile are greedily merged into rectangles
 **	(maximal-rectangle grid merge), each rectangle one convex polygon, and
 **	handed to dtCreateNavMeshData / dtNavMesh::addTile. Detour's runtime builds
-**	the tile-to-tile links itself. Gated by -ra3navmesh (default off); the old
+**	the tile-to-tile links itself. Gated by OpenCNCRules::pathPart(PATH_NAVMESH)
+**	(FEATURE_NEW_PATHFINDING; -ra3navmesh on one machine; default off); the old
 **	Pathfinder keeps serving every query until P2-3 switches the interface.
 */
 

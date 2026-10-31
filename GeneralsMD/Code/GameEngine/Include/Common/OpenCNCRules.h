@@ -27,6 +27,12 @@
 //   GGC_RULES_OFF=math,path,physics,fsm   GGC_RULES_ON=...   (names as in featureName; "all")
 // GGC_RULES_LOG=1 prints the rules a game starts with.
 //
+// The new pathfinding (FEATURE_NEW_PATHFINDING) has four parts, asked through pathPart(): the ORCA steering, the Detour
+// navmesh, unit path queries served by the navmesh, and flow fields. With the feature on all four are on. For tests on one
+// machine the old command-line switches -ra3steering, -ra3navmesh, -ra3navquery, -ra3flowfield turn the feature on with
+// just the parts they name; like GGC_RULES_ON they are ignored in a network game, and a replay needs the same switches to
+// play back the same. For now the parts are only for rule sets other than Generals (they were tied to m_ra3Only).
+//
 // ruleSetOf(object): which game's rules an object follows (Generals, Red Alert 3 / Uprising, C&C 3 / Kane's Wrath,
 // C&C 4). For now the whole game has one rule set; when games of several C&C titles share a match it becomes per object,
 // so new code asks it instead of TheGlobalData->m_ra3Only or Sage::currentGame().
@@ -66,6 +72,19 @@ Int version();
 
 /// is this feature on in the running game (its rules version, then the test overrides)
 Bool has(Feature feature);
+
+/// the new pathfinding's parts (see above)
+enum PathPart
+{
+	PATH_STEERING = 0,	///< ORCA steering of ground units (SteeringSystem)
+	PATH_NAVMESH,		///< the Detour navmesh is built and kept up to date (NavMeshSystem)
+	PATH_NAVQUERY,		///< unit path queries go to the navmesh first (AIUpdate::computePath)
+	PATH_FLOWFIELD,		///< flow fields steer large groups with a shared goal (inside the steering)
+	PATH_PART_COUNT
+};
+
+/// is this part of the new pathfinding on in the running game
+Bool pathPart(PathPart part);
 
 /// the rules version from which a feature is on (a value above RULES_OPENCNC_CURRENT: not yet in any version)
 Int sinceVersion(Feature feature);

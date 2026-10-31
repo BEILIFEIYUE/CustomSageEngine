@@ -128,6 +128,18 @@
 
 ## 2026-10-31
 
+### 批 A2：新寻路的开关进规则；转向锥走 DetMath（新寻路默认关，结果不变）
+- **寻路 bug 10**：新寻路原来只看命令行（`-ra3steering`、`-ra3navmesh`、`-ra3navquery`、`-ra3flowfield`，再加 `m_ra3Only`），不进 `RV=`，联机两边开关不同就会不同步。现在由规则的 `FEATURE_NEW_PATHFINDING`（"path"）决定：
+  - 新寻路分四块，`OpenCNCRules::pathPart()` 问：转向（`PATH_STEERING`）、导航网格（`PATH_NAVMESH`）、按导航网格找路（`PATH_NAVQUERY`）、流场（`PATH_FLOWFIELD`）。功能打开时四块全开。
+  - 功能还不在任何规则版本里（`s_since` 是 `INT_MAX`），所以新对局、回放都和以前一样关着。批 D 定为规则版本 3。
+  - 单机测试：`GGC_RULES_ON=path` 四块全开；原来的四个命令行开关仍可用，打开功能、只开它们点名的几块；`GGC_RULES_OFF=path` 优先，全关。联机时三者都不认（打印一行说明）。回放和 `GGC_RULES_ON` 一样认，所以测试录像要用同样的开关重放。
+  - 和以前一样只给 SAGE 的规则集（将军的规则集四块都关）：这几块是照红警 3 数据写的，将军用不用以后单独定。
+  - `SteeringSystem::isEnabled`、`NavMeshSystem::isEnabled`、流场两处、`AIUpdate::computePath` 的导航网格查询改问 `pathPart`。`[rules]` 日志多印四块的开关和来源。
+- **寻路 bug 8**：`SteeringSystem` 的转向锥（非步兵把 ORCA 的解掰回朝向 ±75° 以内）用的 `atan2` / `cos` / `sin` 改成 `DETMATH_*`：精度和原来那次调用一样，规则版本 2 起走 CORE-MATH，不同 CPU 结果相同。RVO2、Detour 里没有用到超越函数（Detour 的 `dtMathCosf` 等没被调用）。
+- **验证**：
+  - 四个基准不变：test1 100、6v6 180、6v6m2 181、红警 3 271。
+  - `steer_choke`（28 个检查点）：四个命令行开关跑两次相同；`GGC_RULES_ON=path` 和四个开关的结果完全一样；四个开关加 `GGC_RULES_OFF=path` 和什么都不开的结果完全一样。
+
 ### 寻路由我们接手；批 A1：RVO2、Recast 的源码放进仓库（结果不变）
 - 10-31 另一组停止寻路的工作，剩下的由我们做。和四线计划合并后的顺序见项目文档「单位底层四线施工计划」的"接手后的施工顺序"：批 A（结果不变：A1 源码进仓库、A2 开关进规则、A3 红警 3 状态机前半、A4 物理接口续）→ 批 B（修寻路 bug，只在新寻路打开时有影响）→ 批 C（打尖峰）→ 批 D（规则版本 3）。bug 编号见「寻路组进度检查」。
 - **A1（寻路 bug 9）**：`Dependencies/x64-deps/rvo2` 和 `recast` 原来是没登记的子模块（只有提交号，没有 `.gitmodules`），别人克隆 `main` 后是空目录，编译不了。现在改成普通目录，只留编译用到的文件，和上游逐字节相同（换行统一后比过）：

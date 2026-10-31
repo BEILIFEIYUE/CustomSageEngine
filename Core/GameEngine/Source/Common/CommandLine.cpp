@@ -906,6 +906,9 @@ Int parseNoLogo(char *args[], int)
 	return 1;
 }
 
+// -ra3steering, -ra3navmesh, -ra3navquery, -ra3flowfield: parts of the new pathfinding, for tests on one machine: they
+// turn the rules' FEATURE_NEW_PATHFINDING on with just the parts named (OpenCNCRules::startGame); ignored in a network
+// game, and a replay needs the same switches to play back the same.
 // -ra3steering: OpenCNC nav redesign P1, the ORCA continuous steering layer takes over local
 // avoidance of ground units (default off: the exact retail behaviour)
 Int parseRA3Steering(char *args[], int)

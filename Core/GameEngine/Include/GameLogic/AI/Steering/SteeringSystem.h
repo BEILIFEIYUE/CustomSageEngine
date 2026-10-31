@@ -5,8 +5,9 @@
 **	See NAVIGATION-REDESIGN.md section 3.3/4. A per-frame pass, run after the AI
 **	updates and before physics, that solves mutual velocity obstacles (RVO2) for
 **	the ground units that have a path, replacing the spring-repulsion local
-**	avoidance. Gated by GlobalData::m_ra3Steering (-ra3steering): off by default,
-**	the engine behaves exactly as before.
+**	avoidance. Gated by OpenCNCRules::pathPart(PATH_STEERING) (the rules'
+**	FEATURE_NEW_PATHFINDING; -ra3steering for tests on one machine): off by
+**	default, the engine behaves exactly as before.
 **
 **	P1-S2 status: skeleton. Registration, agent sync, RVO stepping and desired
 **	velocities work; the solved velocities are NOT yet applied to the units
