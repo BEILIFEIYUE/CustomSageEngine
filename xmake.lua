@@ -30,6 +30,11 @@ set_runtimes("MD")
 add_defines("WIN32", "_WINDOWS", "NDEBUG")
 add_cxflags("/O2", "/Ob2", "/Zc:__cplusplus", {force = true})
 add_cxxflags("/EHsc", {force = true})
+-- OpenCNC (T5): GGC_WWMATH_NAN_INIT=1 when configuring: default-constructed WWMath vectors, matrices and quaternions
+-- start as NaN (finds code that reads them before writing; see WWMath/wwmath.h). Off by default.
+if os.getenv("GGC_WWMATH_NAN_INIT") then
+    add_defines("GGC_WWMATH_NAN_INIT")
+end
 add_ldflags("/DEBUG", "/OPT:REF", "/OPT:ICF", "/INCREMENTAL:NO", {force = true})
 add_shflags("/DEBUG", "/OPT:REF", "/OPT:ICF", "/INCREMENTAL:NO", {force = true})
 
@@ -92,6 +97,21 @@ target("ggc_memory_test")
     add_files(path.join(GGC_ROOT, "Core/GameEngine/Source/Common/System/GgcMemoryTest.cpp"))
     add_includedirs(path.join(GGC_ROOT, "rust/memory/include"))
     add_deps("ggc_memory")
+target_end()
+
+-- WWMath unit tests (header-only parts) and the FMA3 measurement: wwmath_test [--fma3 [step]]
+target("wwmath_test")
+    set_kind("binary")
+    set_basename("wwmath_test")
+    set_targetdir(path.join(GGC_OUT, "Core"))
+    add_files(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath/WWMathTest.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWLib"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath"))
+    add_includedirs(path.join(GGC_ROOT, "Dependencies/Utility"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/Lib/Include"))
+    add_includedirs(path.join(GGC_ROOT, "Dependencies/Precompiled"))
+    add_defines("RTS_RELEASE")
 target_end()
 
 -- ---------------------------------------------------------------------------

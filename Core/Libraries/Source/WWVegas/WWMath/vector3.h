@@ -88,7 +88,11 @@ public:
 
 
 	// Constructors
+#ifdef GGC_WWMATH_NAN_INIT
+	WWINLINE Vector3() { X = Y = Z = WWMATH_NAN_INIT_VALUE; }
+#else
 	WWINLINE Vector3() {};
+#endif
 	WWINLINE Vector3(const Vector3 & v) { X = v.X; Y = v.Y; Z = v.Z; }
 	WWINLINE Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }
 	WWINLINE Vector3(const float vector[3]) { X = vector[0]; Y = vector[1]; Z = vector[2]; }

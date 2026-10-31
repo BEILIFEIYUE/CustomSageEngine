@@ -59,7 +59,11 @@ public:
 
 public:
 
+#ifdef GGC_WWMATH_NAN_INIT
+	WWINLINE Quaternion() { X = Y = Z = W = WWMATH_NAN_INIT_VALUE; }
+#else
 	WWINLINE Quaternion() {};
+#endif
 	WWINLINE explicit Quaternion(bool init) { if (init) { X = 0.0f; Y = 0.0f; Z = 0.0f; W = 1.0f; } }
 	WWINLINE explicit Quaternion(float a, float b, float c, float d) { X=a; Y=b; Z=c; W=d; }
 	WWINLINE explicit Quaternion(const Vector3 & axis,float angle);

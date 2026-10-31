@@ -128,6 +128,19 @@
 
 ## 2026-10-30
 
+### 数学线 M0：WWMath 清理、单元测试、未初始化检查；运行库哪些函数受 FMA3 影响
+- 计划见项目文档「单位底层四线施工计划」的 M0。本批不改对局结果。
+- **删 x86 死代码**：`wwmath.h` 里 `Float_To_Long`、`Cos`、`Sin`、`Sqrt`、`Inv_Sqrt` 的 x87 汇编分支；`vp.cpp` 只给 Intel 编译器用的 SSE 汇编；`matrix3d.cpp`、`quat.cpp` 里 `#if 0` 的汇编版本。64 位本来就只编译 C 那一支。
+- **读浮点数的位改用 `std::bit_cast`**：`Fabs`、`Float_As_Int`、`Fast_Is_Float_Positive`、`Is_Valid_Float`、`Is_Valid_Double`、`Float_To_Int_Chop`、`Float_To_Int_Floor`（以前是指针强转）；`Is_Valid_Float` / `Is_Valid_Double` 的 `unsigned long` 改成 `uint32_t` / `uint64_t`。
+- **单元测试目标 `wwmath_test`**（`xmake.lua`，只用头文件，每次构建都会编译）：位操作函数覆盖所有符号和指数的组合，另有取整、标量函数、`Vector3`，共 57955 项，全部通过。
+- **`wwmath_test --fma3 [步长]`**：同一个输入，打开和关掉运行库的 FMA3 路径各算一次，数结果不同的次数。每 4096 个浮点位模式取一个（约 105 万个输入），两个参数的函数用一个网格：
+  - **单精度**：`sinf` 6 个、`logf` 17 个、`log10f` 130 个不同；`cosf`、`tanf`、`asinf`、`acosf`、`atanf`、`expf`、`sqrtf`、`atan2f`、`powf` 都没有不同。
+  - **双精度**：`sin` 9894 个、`cos` 9978 个、`tan` 27637 个（约 1%–2.6%）、`atan2` 3 个不同；`asin`、`acos`、`atan`、`exp`、`log`、`sqrt`、`pow` 都没有不同。
+  - 逻辑里用双精度的地方（`atan2` 30 处、`sin` / `cos` 19 处，见盘点第五节）是 CPU 之间不同步的主要来源，M1 先换这些。
+- **T5 未初始化检查**：配置时设环境变量 `GGC_WWMATH_NAN_INIT=1`，`Vector2/3/4`、`Quaternion` 以及由它们组成的矩阵、包围盒，默认构造出来就是 NaN（平时不变）。这样构建以后跑三个基线，**全部和基准相同**：没有哪段代码先读后写 WWMath 的值、并且影响到 CRC。
+- 没做：测 12 人交战里 WWMath 占多少 CPU（留到 M1 的性能对照一起做）。
+- 验证：将军 test1（100 个）、6v6（180 个）、红警 3（271 个）的 CRC 和基准相同。
+
 ### 单位底层四线 第 0 阶段：工具（规则开关、单位追踪、CRC 分层、开关矩阵）；CRC 检查原来查不出将军的变化；红警 3 压扁甩出的崩溃；新的红警 3 基准录像
 - 计划见项目文档「单位底层四线施工计划」（数学、寻路、物理、状态机四条线，先做第 0 阶段的工具，之后每一步都能定位到是哪一条线改了结果）。本批不改任何对局逻辑。
 - **T4 规则开关**（`Common/OpenCNCRules.h/.cpp`）：新功能按「从哪个规则版本起生效」登记（`FEATURE_DET_MATH`、`FEATURE_NEW_PATHFINDING`、`FEATURE_NEW_PHYSICS`、`FEATURE_RA3_STATE_MACHINE`），`GameLogic::startNewGame` 按对局的规则版本（`RV=`）算一次，代码里只问 `OpenCNCRules::has(...)`。现在全部登记为「还没有」，行为不变。测试用 `GGC_RULES_OFF` / `GGC_RULES_ON`（math、path、physics、fsm、all，逗号分隔，联机对局不认）；`GGC_RULES_LOG=1` 打印本局规则。`ruleSetOf(obj)`：单位按将军、红警 3、CC3、CC4 哪套规则走（以后给红警 3 独立状态机用）。
