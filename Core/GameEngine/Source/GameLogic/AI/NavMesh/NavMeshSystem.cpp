@@ -629,7 +629,9 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	Bool farGoal = FALSE;
 	if ((dtStatusFailed(query->findNearestPoly(endPos, extents, &filter, &endPoly, endPt)) || endPoly == 0) && !s_sameOld)
 	{
-		query->findNearestPoly(endPos, farExtents, &filter, &endPoly, endPt);
+		// (a ship's target inland: the water nearest it, up to 40 cells away)
+		static const float goalExtents[3] = { 40.0f * (float)PATHFIND_CELL_SIZE, 4.0f, 40.0f * (float)PATHFIND_CELL_SIZE };
+		query->findNearestPoly(endPos, goalExtents, &filter, &endPoly, endPt);
 		farGoal = endPoly != 0;
 	}
 	if (endPoly == 0)

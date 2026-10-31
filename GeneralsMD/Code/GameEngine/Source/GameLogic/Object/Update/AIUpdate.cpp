@@ -1835,6 +1835,21 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	if (TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, destinationLayer, m_locomotorSet, destination ) == FALSE)
 	{
 		theNewPath = nullptr;
+		// (C3) a goal where the unit cannot stand (a ship's on the shore): the navmesh's nearest point, if it has one near;
+		// else the grid's closest path searches (for ships: often the whole sea). GGC_NAVMESH_INVALIDGOAL_OLD=1: the grid
+		static const Bool s_invalidGoalOld = getenv("GGC_NAVMESH_INVALIDGOAL_OLD") && getenv("GGC_NAVMESH_INVALIDGOAL_OLD")[0] == '1';
+		if (!s_invalidGoalOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+			&& NavMeshSystem::kindOf(getObject()) >= 0 && getObject()->getLayer() == LAYER_GROUND
+			&& destinationLayer == LAYER_GROUND && !m_isBlockedAndStuck)
+		{
+			Bool toNearest = FALSE;
+			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination, &toNearest);
+			if (theNewPath != nullptr)
+			{
+				theNewPath->markOptimized();
+				m_retryPath = true;
+			}
+		}
 	}
 	else
 	{
