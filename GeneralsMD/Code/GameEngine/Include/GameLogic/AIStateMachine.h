@@ -136,6 +136,13 @@ public:
 	 */
 	AIStateMachine( Object *owner, AsciiString name );
 
+	/// (OpenCNC S3-0) this machine's own number for one of Generals' AIStateType: setState and setTemporaryState take
+	/// an AIStateType and go to this. The same number here; Red Alert 3's machine has its own (RA3StateMachine.h)
+	virtual StateID machineStateFor( StateID aiStateType ) const { return aiStateType; }
+	/// (OpenCNC S3-0) and back: the AIStateType a state of this machine answers to (AIUpdateInterface::getAIStateType,
+	/// getCurrentStateID and the other readers in Generals' numbers)
+	virtual StateID aiStateTypeOf( StateID machineState ) const { return machineState; }
+
 	virtual void clear() override;
 	virtual StateReturnType resetToDefaultState() override;
 	virtual StateReturnType setState( StateID newStateID ) override;
@@ -158,7 +165,7 @@ public:
 	Squad *getGoalSquad();
 
 	StateReturnType setTemporaryState( StateID newStateID, Int frameLimitCoount );			///< change the temporary state of the machine, and number of frames limit.
-	StateID getTemporaryState() const {return m_temporaryState?m_temporaryState->getID():INVALID_STATE_ID;}
+	StateID getTemporaryState() const {return m_temporaryState?m_temporaryState->getID():INVALID_STATE_ID;}	///< (the machine's own number: aiStateTypeOf)
 
 public:	// overrides.
 	virtual StateReturnType updateStateMachine() override;				///< run one step of the machine
@@ -167,6 +174,10 @@ public:	// overrides.
 #endif
 
 protected:
+	/// (OpenCNC S3-0) the same states under other numbers: numberOf gives the machine's number for an AIStateType
+	/// (nullptr: as they are). RA3StateMachine's
+	AIStateMachine( Object *owner, AsciiString name, StateID (*numberOf)( StateID aiStateType ) );
+
 	// snapshot interface
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;

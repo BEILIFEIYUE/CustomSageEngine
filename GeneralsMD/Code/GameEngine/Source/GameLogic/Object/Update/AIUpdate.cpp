@@ -1197,7 +1197,8 @@ UpdateSleepTime AIUpdateInterface::update()
 	}
 
 	// must do death check outside of the state machine update, to avoid corruption
-	if (isAiInDeadState() && !(getStateMachine()->getCurrentStateID() == AI_DEAD) )
+	// (OpenCNC S3-0) the state asked for in Generals' numbers (getCurrentStateID: Red Alert 3's machine has its own)
+	if (isAiInDeadState() && !(getCurrentStateID() == AI_DEAD) )
 	{
 		/// @todo Yikes! If we are not interruptible, and we die, what do we do? (MSB)
 		getStateMachine()->clear();
@@ -1574,7 +1575,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 			if (getObject()->isKindOf(KINDOF_INFANTRY))
 			{
 				// Panic bounces around.
-				if (getStateMachine()->getCurrentStateID() == AI_PANIC)
+				if (getCurrentStateID() == AI_PANIC)	// (S3-0) in Generals' numbers
 				{
 					return TRUE; // just bounce off of other humans.
 				}
@@ -1812,7 +1813,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	}
 
 	// Special case of exit factory. jba.
-	if ((m_stateMachine->getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH) && canPathThroughUnits()) {
+	if ((getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH) && canPathThroughUnits()) {	// (S3-0) in Generals' numbers
 		Bool ok = computeQuickPath(destination);
 		if (ok) {
 			TheAI->pathfinder()->moveAlliesAwayFromDestination(getObject(), *destination);
@@ -2958,7 +2959,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			//late and clear data AFTER we go into the new guard mode causing units to
 			//move to zero (bottom left corner).
 			AIStateMachine *state = getStateMachine();
-			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			if( state && state->aiStateTypeOf( state->getCurrentStateID() ) == AI_GUARD_RETALIATE )	// (S3-0) in Generals' numbers
 			{
 				state->clear();
 			}
@@ -2973,7 +2974,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			//late and clear data AFTER we go into the new guard mode causing units to
 			//move to zero (bottom left corner).
 			AIStateMachine *state = getStateMachine();
-			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			if( state && state->aiStateTypeOf( state->getCurrentStateID() ) == AI_GUARD_RETALIATE )	// (S3-0) in Generals' numbers
 			{
 				state->clear();
 			}
@@ -2988,7 +2989,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			//late and clear data AFTER we go into the new guard mode causing units to
 			//move to zero (bottom left corner).
 			AIStateMachine *state = getStateMachine();
-			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			if( state && state->aiStateTypeOf( state->getCurrentStateID() ) == AI_GUARD_RETALIATE )	// (S3-0) in Generals' numbers
 			{
 				state->clear();
 			}
@@ -3003,7 +3004,7 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			//late and clear data AFTER we go into the new guard mode causing units to
 			//move to zero (bottom left corner).
 			AIStateMachine *state = getStateMachine();
-			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			if( state && state->aiStateTypeOf( state->getCurrentStateID() ) == AI_GUARD_RETALIATE )	// (S3-0) in Generals' numbers
 			{
 				state->clear();
 			}
@@ -3298,7 +3299,7 @@ void AIUpdateInterface::privateIdle(CommandSourceType cmdSource)
 Bool AIUpdateInterface::isIdle() const
 {
 	const AIStateMachine *state = getStateMachine();
-	if( state->getCurrentStateID() == AI_IDLE )
+	if( state->aiStateTypeOf( state->getCurrentStateID() ) == AI_IDLE )	// (S3-0) in Generals' numbers
 	{
 		return TRUE;
 	}
@@ -3451,7 +3452,7 @@ void AIUpdateInterface::privateTightenToPosition( const Coord3D *pos, CommandSou
 Bool AIUpdateInterface::isMovingAwayFrom(Object *obj)	 const
 {
 	ObjectID id = obj->getID();
-	if (m_stateMachine->getTemporaryState() == AI_MOVE_OUT_OF_THE_WAY) {
+	if (m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY) {	// (S3-0) in Generals' numbers
 		if (m_moveOutOfWay1 == id) return TRUE;
 		if (m_moveOutOfWay2 == id) return TRUE;
 	}
@@ -3493,7 +3494,7 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 		return;
 
 	ObjectID id = unit->getID();
-	if (m_stateMachine->getTemporaryState() == AI_MOVE_OUT_OF_THE_WAY) {
+	if (m_stateMachine->aiStateTypeOf( m_stateMachine->getTemporaryState() ) == AI_MOVE_OUT_OF_THE_WAY) {	// (S3-0) in Generals' numbers
 		if (m_moveOutOfWay1 == id) {
 			if (m_isBlocked) {
 				setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND*2); // cheat for 2 seconds.
@@ -4574,7 +4575,8 @@ AttitudeType AIUpdateInterface::getAttitude() const
  */
 AIStateType AIUpdateInterface::getAIStateType() const
 {
-	return (AIStateType)getStateMachine()->getCurrentStateID();
+	// (OpenCNC S3-0) in Generals' numbers (Red Alert 3's machine has its own: aiStateTypeOf)
+	return (AIStateType)getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );
 }
 
 //-------------------------------------------------------------------------------------------------

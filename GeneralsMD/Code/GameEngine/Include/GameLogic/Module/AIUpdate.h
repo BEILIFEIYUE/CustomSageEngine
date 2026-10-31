@@ -663,7 +663,10 @@ protected:
 
 public:
 
-	StateID getCurrentStateID() const { return getStateMachine()->getCurrentStateID(); }	///< return the id of the current state of the machine
+	/// the current state as Generals' AIStateType ((S3-0) Red Alert 3's machine has its own numbers: aiStateTypeOf)
+	StateID getCurrentStateID() const { return getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ); }
+	/// (S3-0) the current state's own number in its machine (Red Alert 3's numbering in an RA3StateMachine)
+	StateID getMachineStateID() const { return getStateMachine()->getCurrentStateID(); }
 /// @ todo -- srj sez: JBA NUKE THIS CODE, IT IS EVIL
 	void friend_addToWaypointGoalPath( const Coord3D *pathPoint ) { getStateMachine()->addToGoalPath(pathPoint); }
 

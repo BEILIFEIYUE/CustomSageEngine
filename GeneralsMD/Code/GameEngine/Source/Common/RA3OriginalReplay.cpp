@@ -829,7 +829,8 @@ void step(UnsignedInt t)
 		say("frame %u (%u): %s: %s%s%s", o.frame, t, text.c_str(), ok ? "done" : "left out", note.empty() ? "" : ", ",
 		    note.c_str());
 	}
-	// (the watched objects: where they are, which way they face, what their AI does)
+	// (the watched objects: where they are, which way they face, what their AI does; (S3-0) the AI state in its
+	// machine's own numbers: Red Alert 3's, as the original's, for an RA3StateMachine)
 	if (!s.watch.empty() && t % s.watchEvery == 0)
 		for (UnsignedInt id : s.watch)
 		{
@@ -859,7 +860,7 @@ void step(UnsignedInt t)
 			}
 			say("watch %u (%u) %s %u: at %.1f %.1f %.1f (%.1f up) facing %.1f, AI state %d%s, goal %.1f %.1f, weapon %s status %d ammo %u, "
 			    "victim %u, health %.0f%s, conditions %s", id, t, o->getTemplate()->getName().str(), (unsigned)o->getID(), p->x, p->y, p->z,
-			    o->getHeightAboveTerrain(), o->getOrientation() * 180.0f / PI, ai ? (Int)ai->getAIStateType() : -1,
+			    o->getHeightAboveTerrain(), o->getOrientation() * 180.0f / PI, ai ? (Int)ai->getMachineStateID() : -1,
 			    ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f, goal ? goal->y : 0.0f,
 			    weapon ? weapon->getName().str() : "-", weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u,
 			    victim ? (unsigned)victim->getID() : 0u, body ? body->getHealth() : 0.0f, o->isDisabled() ? " disabled" : "",
