@@ -40,7 +40,7 @@ namespace
 // through GGC_RULES_ON). A feature gets its version, and RULES_OPENCNC_CURRENT moves up, when its line lands.
 const Int s_since[OpenCNCRules::FEATURE_COUNT] =
 {
-	INT_MAX,	// FEATURE_DET_MATH
+	RULES_OPENCNC_2,	// FEATURE_DET_MATH (M2, 2026-10-31)
 	INT_MAX,	// FEATURE_NEW_PATHFINDING
 	INT_MAX,	// FEATURE_NEW_PHYSICS
 	INT_MAX,	// FEATURE_RA3_STATE_MACHINE

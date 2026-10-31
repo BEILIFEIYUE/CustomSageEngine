@@ -394,9 +394,9 @@ float deltaFilter(unsigned i)
 	if (!ready)
 	{
 		for (int k = 0; k < 16; ++k)
-			table[k] = DETMATH_powf(10.0f, (float)(k - 8));
-		for (int k = 0; k < 240; ++k)
-			table[16 + k] = 1.0f - DETMATH_sinf(90.0f * (float)k / 240.0f * 3.14159265f / 180.0f);
+			table[k] = cr_powf(10.0f, (float)(k - 8));	// OpenCNC (M2): CORE-MATH always (built on first use,
+		for (int k = 0; k < 240; ++k)						// whatever game that is in)
+			table[16 + k] = 1.0f - cr_sinf(90.0f * (float)k / 240.0f * 3.14159265f / 180.0f);
 		ready = true;
 	}
 	return table[i & 255];

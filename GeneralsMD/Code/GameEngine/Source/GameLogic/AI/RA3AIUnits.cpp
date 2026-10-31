@@ -158,6 +158,13 @@ Int victimMaskOf(const ThingTemplate *t)
 	return mask;
 }
 
+/// (T5, the four-line plan) templates ordered by their id, not by address: a map whose order the AI iterates (the
+/// mixes below are summed in that order) must iterate the same on every machine; addresses can differ
+struct ByTemplateID
+{
+	bool operator()(const ThingTemplate *a, const ThingTemplate *b) const { return a->getTemplateID() < b->getTemplateID(); }
+};
+
 /// the caches: by the templates of a game (RA3AI::dataGeneration)
 struct Caches
 {
@@ -284,7 +291,7 @@ Bool RA3AIPlayer::isDefense( const ThingTemplate *t )
 void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 {
 	const RA3AI::Personality &p = *m_personality;
-	std::map<const ThingTemplate *, Real> seen;
+	std::map<const ThingTemplate *, Real, ByTemplateID> seen;	// (T5) by template id: the same order on every machine
 	std::vector<const Player *> enemies;
 	for (const Seen &s : m_seen)
 	{
@@ -309,7 +316,7 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 	for (const auto &e : actual.things)
 		actual.total += e.second;
 	// what each enemy's factories can make now, each enemy alike
-	std::map<const ThingTemplate *, Real> can;
+	std::map<const ThingTemplate *, Real, ByTemplateID> can;
 	for (const Player *enemy : enemies)
 	{
 		std::vector<const ThingTemplate *> kinds;
