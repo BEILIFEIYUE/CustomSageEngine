@@ -943,9 +943,13 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// SovietMagneticBomb that sticks to the vehicle and goes off)
 			else if (n.isType("ProjectileNugget"))
 			{
+				// (2026-10-31, test5) or attaches its shooter (the Burst Drone's: its warhead's AttachNugget; with none the
+				// engine never attacks with it: WeaponSet::getAbleToAttackSpecificObject's INVALID_SHOT, the drone told to
+				// attack a vehicle flew up to it and stopped; the original's f6442 sticks on). GGC_RA3_WARHEAD_ATTACH_OLD=1: not
+				static const bool warheadAttachOld = getenv("GGC_RA3_WARHEAD_ATTACH_OLD") && getenv("GGC_RA3_WARHEAD_ATTACH_OLD")[0] == '1';
 				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
 					for (const TokenObject &m : TokenObject::root(*wh).list("Nuggets"))
-						if (m.isType("WeaponOCLNugget"))
+						if (m.isType("WeaponOCLNugget") || (m.isType("AttachNugget") && !warheadAttachOld))
 							damage = std::max(damage, 1.0f);
 				// (R5.11) one whose projectile does the harm when it dies (the V4's MIRV rocket: its FireWeaponWhenDead's
 				// rockets): that weapon's damage
@@ -4122,6 +4126,14 @@ std::string Importer::object(const Asset &go)
 			behaviors += "  Behavior = LifetimeUpdate ModuleTag_RA3Lifetime\n";
 			behaviors += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
 			behaviors += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime") * 1000)) + "\n";
+			// (2026-10-31, test5) the death it dies (DeathType: the Nanoswarm dome's FADED, whose SlowDeath fades it out over
+			// 2 s; with NORMAL it sank for 5 s: the original's f9616-9646 gone, ours till f9691).
+			// GGC_RA3_LIFETIME_DEATH_OLD=1: NORMAL, as before
+			static const bool lifetimeDeathOld = getenv("GGC_RA3_LIFETIME_DEATH_OLD") && getenv("GGC_RA3_LIFETIME_DEATH_OLD")[0] == '1';
+			if (!lifetimeDeathOld)
+				if (const char *death = engineDeath(enumName(DeathTypeNames, m.getInt("DeathType", -1))))
+					if (strcmp(death, "NORMAL") != 0)
+						behaviors += std::string("    RA3DeathType = ") + death + "\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("FireWeaponUpdate"))
@@ -4503,6 +4515,16 @@ std::string Importer::object(const Asset &go)
 				if (m.getBool("AttributeModifierAffectsSelf", false))
 					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
 						behaviors += std::string("    SelfAttributeModifier = ") + am->instanceName() + "\n";
+				// (2026-10-31, test5) the TimedOpacityUpdate it switches on (its Modules' ModuleId): the object see-through
+				// that much for Duration (the Shinobi's smoke bomb: half for 10 s; the original's f5304-5455)
+				if (m.isType("ActivateModuleSpecialPower"))
+					for (const TokenObject &mod : m.list("Modules"))
+						for (const TokenObject &b : t.list("Behaviors"))
+							if (b.isType("TimedOpacityUpdate") && b.getU32("id") != 0 && b.getU32("id") == mod.getU32("ModuleId"))
+							{
+								behaviors += "    RA3SelfOpacity = " + num(b.getFloat("Opacity", 1)) + "\n";
+								behaviors += "    RA3SelfOpacityTime = " + num(roundf(b.getFloat("Duration", 0) * 1000)) + "\n";
+							}
 				// (R6.7) on the objects around where it goes off (AttributeModifierRange; AffectAllies: the allies, the
 				// player's own too; AffectEvil taken as the enemies: the Emperor's Rage)
 				if (!m.getBool("AttributeModifierAffectsSelf", false) && m.getFloat("AttributeModifierRange") > 0)

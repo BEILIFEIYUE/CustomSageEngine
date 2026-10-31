@@ -2664,6 +2664,29 @@ const Sage::W3DAnimationData *animation(uint32_t animationId)
 			say("%s", err.c_str());
 			an.reset();
 		}
+		// (2026-10-31) GGC_RA3_ANIM_DUMP=<part of its name, any case>: its channels at the first and the middle frame
+		// (the Striker-VX's ATKA; only a log)
+		static const char *dump = getenv("GGC_RA3_ANIM_DUMP");
+		if (dump && an && a->name)
+		{
+			std::string n = a->name, d = dump;
+			for (char &c : n) c = (char)toupper((unsigned char)c);
+			for (char &c : d) c = (char)toupper((unsigned char)c);
+			if (n.find(d) != std::string::npos)
+			{
+				say("anim %s: %u frames at %u/s, %u channels", a->name, an->frameCount, an->frameRate, (unsigned)an->channels.size());
+				const unsigned mid = an->frameCount / 2;
+				for (const Sage::W3DAnimChannel &ch : an->channels)
+				{
+					auto at = [&](unsigned f, unsigned i) { const size_t k = (size_t)f * ch.vectorLen + i; return k < ch.values.size() ? ch.values[k] : 0.0f; };
+					if (ch.vectorLen == 4)
+						say("  pivot %u type %d: f0 %.3f %.3f %.3f %.3f, f%u %.3f %.3f %.3f %.3f", ch.pivot, (int)ch.type, at(0, 0), at(0, 1), at(0, 2),
+						    at(0, 3), mid, at(mid, 0), at(mid, 1), at(mid, 2), at(mid, 3));
+					else
+						say("  pivot %u type %d: f0 %.3f, f%u %.3f", ch.pivot, (int)ch.type, at(0, 0), mid, at(mid, 0));
+				}
+			}
+		}
 	}
 	else
 		say("W3DAnimation %08X not found", animationId);

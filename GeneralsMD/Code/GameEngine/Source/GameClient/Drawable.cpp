@@ -386,6 +386,8 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_explicitOpacity = 1.0f;
 	m_stealthOpacity = 1.0f;
 	m_effectiveStealthOpacity = 1.0f;
+	m_ra3TimedOpacity = 1.0f;
+	m_ra3TimedOpacityUntil = 0;
 	m_terrainDecalType = TERRAIN_DECAL_NONE;
 
   m_fadeMode = FADING_NONE;
@@ -1145,6 +1147,14 @@ void Drawable::setEffectiveOpacity( Real pulseFactor, Real explicitOpacity /* = 
 	Real pulseAmount = pulseMargin * pf;
 
 	m_effectiveStealthOpacity = m_stealthOpacity + pulseAmount;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-10-31): how see-through setRA3TimedOpacity makes it now (1: not, once its time is up) */
+//-------------------------------------------------------------------------------------------------
+Real Drawable::ra3TimedOpacity() const
+{
+	return TheGameLogic && TheGameLogic->getFrame() < m_ra3TimedOpacityUntil ? m_ra3TimedOpacity : 1.0f;
 }
 
 //-------------------------------------------------------------------------------------------------

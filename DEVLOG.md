@@ -128,6 +128,28 @@
 
 ## 2026-10-30
 
+### test5 第四批：忍者烟雾弹后的半透明、火箭天使收起期间的切换、爆裂无人机攻击载具、纳米虫群穹顶的结束；test5 到此结束
+- 对照方法：原版录像在这一段比 `0.0661985 × 帧 + 5.6` 早约 3 帧（坦克杀手钻洞、出洞、火箭天使切换都一样），对照时用 `pair2.py --dt -0.2`。
+- **一致的**：坦克杀手钻洞和出洞（尘土、洞口、紫白光）、工程师冲刺的尘土、海啸坦克能量装甲（绿圈、蓝色电火花）、天狗变战机、VX 变直升机、纳米虫群穹顶出现的那一帧、波能炮的光束。
+- **忍者烟雾弹**（f5302）：原版放完后半透明 10 秒（f5322–5452），我们一直不透明。数据里是 `ActivateModuleSpecialPower` 打开的 `TimedOpacityUpdate`（Opacity 0.5、Duration 10s），以前跳过。导入器把它写成技能的 `RA3SelfOpacity`、`RA3SelfOpacityTime`，技能触发时 `Drawable::setRA3TimedOpacity`（只是画面，不存档）。重放 f5322–5452 半透明，和原版一致。`GGC_RA3_TIMED_OPACITY_OLD=1`。
+- **火箭天使的锁定枪**（f5822、f5860、f5866 三次切换，第三次只隔 6 帧）：原版第三次生效，f5898 打出锁定光束；我们切回导弹要收起 1 秒（R5.13），收起期间拒绝再切，结果打的是导弹。现在收起（或展开）期间再切换：取消这次切换，留在原来的状态。原版是"取消"还是"立刻切换、之后再收起"要问 IDA（10.e9）。`GGC_RA3_TOGGLE_PENDING_OLD=1`。
+- **爆裂无人机攻击、强制攻击载具**（f6442 强制攻击自己的矿车，原版飞上去粘住，f6638 在矿车上爆炸）：我们飞到旁边就停了。两个原因：
+  1. 它的武器只在弹头里有 `AttachNugget`，导入器只看武器自己的效果，伤害估算是 0，`WeaponSet::getAbleToAttackSpecificObject` 判为 `INVALID_SHOT`，瞄准时攻击就结束了。现在弹头里的 `AttachNugget` 也算（伤害 1）。`GGC_RA3_WARHEAD_ATTACH_OLD=1`。
+  2. `ProjectileSelf` 的武器（单位自己当炮弹）以前只在技能里会飞（`RA3SelfProjectileUpdate`），普通攻击当成没有弹体的武器。现在 `Weapon::privateFireWeapon` 里让单位自己飞过去；不在这里让 AI 空闲（攻击状态机还在运行，空闲会删掉它）；落地时那一枪不再起飞（`RA3SelfProjectileUpdate::isDetonating`）。`GGC_RA3_SELF_ATTACK_OLD=1`。
+  - 场景 `tools/ra3/scenarios/burstdrone_attack.txt`：强制攻击自己的矿车、攻击敌方守护者坦克、强制攻击自己的海啸坦克，4 项全部粘上。
+- **纳米虫群穹顶的结束**（f9616）：原版 20 秒后 2 秒淡出（f9646 消失），我们一直完整，到 f9691 才没了。数据里 `LifetimeUpdate` 的 `DeathType="FADED"` 走淡出的 `SlowDeath`，以前没导入，死亡类型是 NORMAL，走下沉 5 秒的那个。现在 `LifetimeUpdate` 有 `RA3DeathType`（`buildFieldParse` 移到 cpp），导入器写数据里的死亡类型。`GGC_RA3_LIFETIME_DEATH_OLD=1`。
+- 调试工具（都只写日志）：
+  - 重放的 `GGC_RA3_ORIG_WATCH` 加写模型状态；
+  - `GGC_RA3_ATTACK_DEBUG=<模板名>`：这个模板的单位攻击在 `AIStates.cpp` 哪一行结束（失败、成功），`cannotPossiblyAttackObject` 的原因；
+  - `GGC_RA3_ANIM_DUMP=<动画名的一部分>`：动画各通道第一帧和中间帧的值。
+- **没解决，test5 到此不再继续**（用户：位置越走越偏怀疑是寻路和物理，跳过 test5，进入下一阶段做底层修改）：
+  - 单位位置和原版越走越偏（步兵 f4031、车辆 f6302 起成组移动后的分布）：原版散开、我们挤在一起。IDA 10.e10（成组移动的目的地、`FormationAssistant`）。后面的鬼王冲锋（场景里能冲过去）、波能炮先后都因为位置不同对不上。
+  - 天狗变战机后强制攻击自己的 VX 直升机（f7160）不开火：战机的 `JapanFighterAircraftGun` 要 `AIRBORNE_TARGET`，引擎的这个状态有了，但武器组还是地面的机枪（`build/v4/tengu`）。
+  - VX 在地面打空中目标（f6984–7016）：原版站直、发射处一大团蓝光；我们播的也是 `ATKA`，但身体是平的。要查动画数据。
+  - 心灵终结者的球体大小和乘法黑圈（10.e6）、f281 命令被拒（10.e2）、f3836 尤里子脚下的小红光、协议录像。
+- 要问 IDA 的新增：10.e9（切换技能收起期间再切换）、10.e10（成组移动）、10.e11（`TimedOpacityUpdate` 是立刻还是渐变、谁看得到）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### test5 第三批：海面的天光反射、鱼雷撞上后的水柱、海翼出入水
 - **海面的天光**（用户指出：原版反射天光的地方是红褐色，没反射的是青绿色）：Ocean.fx 的天光项（光照空间的 FXOceanCubeMap × 太阳 × 菲涅耳 × 2 × 阴影图）R10.6 关掉了（当时整片海是橙灰色），那时还没有阴影图，现在阴影图有了，这一项只出现在太阳照到的水面。打开后北面浅海、西面海域是红褐色、岛的阴影里是青绿色，和原版一致，起始海湾不变（`build/v5/view/sb4.jpg`、`env_bay.jpg`）。默认打开，`GGC_RA3_WATERENV=0`：关掉，和 R10.6 一样。之前怀疑的水下色调不是原因。
 - **鱼雷撞上船没有水柱**（f11156）：`FireWeaponCollide` 的 `DESTROY_SELF_ON_COLLIDE` 我们直接把鱼雷删掉，死亡 FX（`FX_WaterTorpedoExplosion`，白色水柱）不播。现在让它死掉。`GGC_RA3_COLLIDE_KILL_OLD=1`。场景 `build/v4/torp`：扇形鱼雷中间那颗撞上自己的薙刀巡洋舰。

@@ -110,6 +110,9 @@ RA3SelfProjectileUpdate::~RA3SelfProjectileUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3SelfProjectileUpdate::s_detonating = FALSE;
+
+//-------------------------------------------------------------------------------------------------
 RA3SelfProjectileUpdate *RA3SelfProjectileUpdate::of(const Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("RA3SelfProjectileUpdate");
@@ -117,7 +120,7 @@ RA3SelfProjectileUpdate *RA3SelfProjectileUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object *target, const Coord3D &pos)
+Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object *target, const Coord3D &pos, Bool idle)
 {
 	const RA3SelfProjectileUpdateModuleData *d = getRA3SelfProjectileUpdateModuleData();
 	Object *obj = getObject();
@@ -135,7 +138,7 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 	if (!thrownOld())
 		obj->setModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
 	// held: no orders, no other movement till it is down
-	if (AIUpdateInterface *ai = obj->getAI())
+	if (AIUpdateInterface *ai = idle ? obj->getAI() : nullptr)
 		ai->aiIdle(CMD_FROM_AI);
 	obj->setDisabled(DISABLED_HELD);
 	if (logFlight())
@@ -205,6 +208,7 @@ void RA3SelfProjectileUpdate::detonate()
 		// (R11.2 (8)) its warheads land by Red Alert 3's rule: with HitStoredTarget on its target, else where it is
 		// (RA3ProjectileEnd)
 		RA3ProjectileEnd end(target ? target->getID() : INVALID_ID, obj->getPosition());
+		s_detonating = TRUE;
 		if (target && !target->isEffectivelyDead())
 			TheWeaponStore->createAndForceFireTempWeapon(m_weapon, obj, target);
 		else
@@ -212,6 +216,7 @@ void RA3SelfProjectileUpdate::detonate()
 			const Coord3D pos = *obj->getPosition();
 			TheWeaponStore->createAndFireTempWeapon(m_weapon, obj, &pos);
 		}
+		s_detonating = FALSE;
 	}
 	// (a death of DETONATED: the Yari's death weapon goes off for that one)
 	if (d->m_detonateCallsKill)

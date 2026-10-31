@@ -97,6 +97,10 @@ public:
 	AsciiString				m_ra3AreaModifier;
 	Real							m_ra3AreaModifierRange;
 	std::vector<AsciiString> m_ra3AreaModifierAffects;
+	/// OpenCNC (Red Alert 3, 2026-10-31): the object see-through this much for that long when it triggers (the
+	/// TimedOpacityUpdate its ActivateModuleSpecialPower switches on: the Shinobi's smoke bomb); 0 frames: not
+	Real							m_ra3SelfOpacity;
+	UnsignedInt				m_ra3SelfOpacityTime;
 };
 
 //-------------------------------------------------------------------------------------------------

@@ -76,6 +76,7 @@
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/SageGame.h"
@@ -3046,7 +3047,19 @@ Bool Weapon::privateFireWeapon(
 			m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		}
 
-		if( !m_scatterTargetsUnused.empty() )
+		// OpenCNC (Red Alert 3, 2026-10-31, test5): a weapon whose projectile is its shooter (ProjectileSelf) fired in a
+		// plain attack: the shooter flies there itself, as with an ability's (RA3SelfProjectileUpdate: the Burst Drone told
+		// to attack, or force attack, a vehicle flies onto it and sticks, the original's f6442). GGC_RA3_SELF_ATTACK_OLD=1:
+		// fired as a weapon without a projectile, as before
+		static const Bool selfAttackOld = getenv("GGC_RA3_SELF_ATTACK_OLD") && getenv("GGC_RA3_SELF_ATTACK_OLD")[0] == '1';
+		RA3SelfProjectileUpdate *selfProjectile = TheGlobalData->m_ra3Only && m_template->isRA3ProjectileSelf() && !selfAttackOld &&
+			!RA3SelfProjectileUpdate::isDetonating() ? RA3SelfProjectileUpdate::of(sourceObj) : nullptr;
+		if (selfProjectile && (victimObj || victimPos))
+		{
+			const Coord3D at = victimObj ? *victimObj->getPosition() : *victimPos;
+			selfProjectile->launch(m_template, victimObj, at, FALSE);
+		}
+		else if( !m_scatterTargetsUnused.empty() )
 		{
 			// If I have a set scatter pattern, I need to offset the target by a random pick from that pattern
 			if( victimObj )

@@ -549,7 +549,11 @@ public:
 	void setDrawableOpacity( Real value ) { m_explicitOpacity = value; }	///< set alpha/opacity value used to override defaults when drawing.
 
 	// note that this is not the 'get' inverse of setDrawableOpacity, since stealthing can also affect the effective opacity!
-	Real getEffectiveOpacity() const { return m_explicitOpacity * m_effectiveStealthOpacity; }		///< get alpha/opacity value used to override defaults when drawing.
+	Real getEffectiveOpacity() const { return m_explicitOpacity * m_effectiveStealthOpacity * (m_ra3TimedOpacityUntil ? ra3TimedOpacity() : 1.0f); }		///< get alpha/opacity value used to override defaults when drawing.
+	/// OpenCNC (Red Alert 3, 2026-10-31): see-through this much until that logic frame (TimedOpacityUpdate: the Shinobi's
+	/// smoke bomb). Not saved: only the look, for seconds
+	void setRA3TimedOpacity( Real opacity, UnsignedInt untilFrame ) { m_ra3TimedOpacity = opacity; m_ra3TimedOpacityUntil = untilFrame; }
+	Real ra3TimedOpacity() const;
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
 
 	// this is for the add'l pass fx which operates completely independently of the stealth opacity effects. Draw() does the fading every frame.
@@ -695,6 +699,8 @@ private:
 	Real m_explicitOpacity;			///< opacity level. 1.0f == Solid/Opaque.
 	Real m_stealthOpacity;			///< <<minimum>> opacity due to stealth. pulse is between opaque and this
 	Real m_effectiveStealthOpacity;			///< opacity actually used to render with, after the pulse and stuff.
+	Real m_ra3TimedOpacity;					///< OpenCNC (Red Alert 3): see-through this much (setRA3TimedOpacity)
+	UnsignedInt m_ra3TimedOpacityUntil;	///< until this logic frame; 0: not
 
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;

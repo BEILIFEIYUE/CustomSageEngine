@@ -87,9 +87,12 @@ public:
 	static RA3SelfProjectileUpdate *of(const Object *obj);
 
 	/// off it goes, at the weapon's speed, to the unit (if any) or the place; FALSE if it cannot (already flying)
-	Bool launch(const WeaponTemplate *weapon, const Object *target, const Coord3D &pos);
+	/// (idle: its AI told to idle first; not from inside its attack, whose state machine that would delete)
+	Bool launch(const WeaponTemplate *weapon, const Object *target, const Coord3D &pos, Bool idle = TRUE);
 	/// flying, or stuck after landing
 	Bool isBusy() const { return m_state != STATE_IDLE; }
+	/// (2026-10-31) its weapon going off where it lands (detonate): that shot is not another leap (Weapon's plain attack)
+	static Bool isDetonating() { return s_detonating; }
 
 	virtual UpdateSleepTime update() override;
 	/// (it holds itself in place while it flies)
@@ -98,6 +101,7 @@ public:
 
 private:
 	enum State { STATE_IDLE, STATE_FLYING, STATE_STUCK };
+	static Bool s_detonating;
 
 	void controlPoints(Coord3D p[4]) const;
 	void detonate();

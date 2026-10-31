@@ -257,9 +257,24 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || d->m_states.empty())
 		return FALSE;
-	// (R5.13) still unpacking or packing up
+	// (R5.13) still unpacking or packing up. (2026-10-31, test5) the original takes the order: it calls the switch off and
+	// stays in its state (the Rocket Angel toggled at f5822, f5860 and f5866, 6 frames into its 1 s packing up, and shot
+	// the lockdown beam at f5898; ours refused the third, stayed with the missiles and fired them). Which of "calls it off"
+	// or "switches at once, packs up after" the original does: IDA 10.e9. GGC_RA3_TOGGLE_PENDING_OLD=1: refused, as before
+	static const Bool pendingOld = getenv("GGC_RA3_TOGGLE_PENDING_OLD") && getenv("GGC_RA3_TOGGLE_PENDING_OLD")[0] == '1';
 	if (m_pending >= 0)
-		return FALSE;
+	{
+		if (pendingOld)
+			return FALSE;
+		m_pending = -1;
+		getObject()->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
+		if (d->m_triggerModifier.isNotEmpty())
+			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
+				pool->add(d->m_triggerModifier);
+		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
+			spm->markSpecialPowerTriggered(nullptr);
+		return TRUE;
+	}
 	// (a state whose locomotors cannot be where it is: a Sea-wing over land stays in the air)
 	const Int next = (m_state + 1) % (Int)d->m_states.size();
 	const Int nextSet = d->m_states[next].locomotorSet >= 0 ? d->m_states[next].locomotorSet

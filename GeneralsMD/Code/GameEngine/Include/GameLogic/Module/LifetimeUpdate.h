@@ -31,6 +31,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Damage.h"
 
 //-------------------------------------------------------------------------------------------------
 class LifetimeUpdateModuleData : public UpdateModuleData
@@ -38,24 +39,16 @@ class LifetimeUpdateModuleData : public UpdateModuleData
 public:
 	UnsignedInt m_minFrames;
 	UnsignedInt m_maxFrames;
+	DeathType m_ra3DeathType;		///< OpenCNC (Red Alert 3, 2026-10-31): the death it dies (DeathType: the Nanoswarm's FADED)
 
 	LifetimeUpdateModuleData()
 	{
 		m_minFrames = 0.0f;
 		m_maxFrames = 0.0f;
+		m_ra3DeathType = DEATH_NORMAL;
 	}
 
-	static void buildFieldParse(MultiIniFieldParse& p)
-	{
-    UpdateModuleData::buildFieldParse(p);
-		static const FieldParse dataFieldParse[] =
-		{
-			{ "MinLifetime",					INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_minFrames ) },
-			{ "MaxLifetime",					INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_maxFrames ) },
-			{ nullptr, nullptr, nullptr, 0 }
-		};
-    p.add(dataFieldParse);
-	}
+	static void buildFieldParse(MultiIniFieldParse& p);	///< (OpenCNC: in LifetimeUpdate.cpp, for TheDeathNames)
 };
 
 //-------------------------------------------------------------------------------------------------

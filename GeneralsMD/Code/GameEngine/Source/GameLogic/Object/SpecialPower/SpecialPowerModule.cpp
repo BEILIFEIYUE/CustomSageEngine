@@ -63,6 +63,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Drawable.h"
 
 #include <map>
 #include <string>
@@ -82,6 +83,8 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 	m_ra3ReturnToProducer = FALSE;
 	m_ra3RecallUnits = FALSE;
 	m_ra3AreaModifierRange = 0.0f;
+	m_ra3SelfOpacity = 1.0f;
+	m_ra3SelfOpacityTime = 0;
 
 }
 
@@ -105,6 +108,8 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 		{ "RA3AreaModifier",					INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifier ) },
 		{ "RA3AreaModifierRange",			INI::parseReal,									nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierRange ) },
 		{ "RA3AreaModifierAffects",		INI::parseAsciiStringVector,		nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierAffects ) },
+		{ "RA3SelfOpacity",						INI::parseReal,									nullptr, offsetof( SpecialPowerModuleData, m_ra3SelfOpacity ) },
+		{ "RA3SelfOpacityTime",				INI::parseDurationUnsignedInt,	nullptr, offsetof( SpecialPowerModuleData, m_ra3SelfOpacityTime ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -630,6 +635,14 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	// OpenCNC (Red Alert 3, R6.7): its attribute modifier on the objects around where it goes off (the Emperor's Rage on the
 	// allies there)
 	const SpecialPowerModuleData *md = getSpecialPowerModuleData();
+
+	// OpenCNC (Red Alert 3, 2026-10-31, test5): see-through for a while (TimedOpacityUpdate: the Shinobi's smoke bomb, half
+	// for 10 s; the original's f5304-5455, ours stayed solid). Only the look. GGC_RA3_TIMED_OPACITY_OLD=1: not
+	static const Bool timedOpacityOld = getenv("GGC_RA3_TIMED_OPACITY_OLD") && getenv("GGC_RA3_TIMED_OPACITY_OLD")[0] == '1';
+	if (md->m_ra3SelfOpacityTime > 0 && !timedOpacityOld)
+		if (Drawable *draw = getObject()->getDrawable())
+			draw->setRA3TimedOpacity(md->m_ra3SelfOpacity, TheGameLogic->getFrame() + md->m_ra3SelfOpacityTime);
+
 	if (md->m_ra3AreaModifier.isNotEmpty() && md->m_ra3AreaModifierRange > 0.0f)
 	{
 		Bool allies = FALSE, enemies = FALSE, neutral = FALSE;

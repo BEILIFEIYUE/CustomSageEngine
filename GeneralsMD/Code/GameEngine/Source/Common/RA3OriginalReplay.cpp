@@ -33,6 +33,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/Display.h"
+#include "GameClient/Drawable.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
@@ -713,12 +714,25 @@ void step(UnsignedInt t)
 			// (2026-10-30) also its weapon, its target, its health and how high it is, whether it is held
 			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
 			const BodyModuleInterface *body = o->getBodyModule();
+			// (2026-10-31) and its model conditions (the Striker-VX's ATTACKING: the original stands up to aim at the air)
+			AsciiString conditions;
+			if (const Drawable *draw = o->getDrawable())
+			{
+				const ModelConditionFlags &f = draw->getModelConditionFlags();
+				for (Int i = 0; i < f.size(); ++i)
+					if (const char *name = f.getBitNameIfSet(i))
+					{
+						conditions.concat(name);
+						conditions.concat(" ");
+					}
+			}
 			say("watch %u (%u) %s %u: at %.1f %.1f %.1f (%.1f up) facing %.1f, AI state %d%s, goal %.1f %.1f, weapon %s status %d ammo %u, "
-			    "victim %u, health %.0f%s", id, t, o->getTemplate()->getName().str(), (unsigned)o->getID(), p->x, p->y, p->z,
+			    "victim %u, health %.0f%s, conditions %s", id, t, o->getTemplate()->getName().str(), (unsigned)o->getID(), p->x, p->y, p->z,
 			    o->getHeightAboveTerrain(), o->getOrientation() * 180.0f / PI, ai ? (Int)ai->getAIStateType() : -1,
 			    ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f, goal ? goal->y : 0.0f,
 			    weapon ? weapon->getName().str() : "-", weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u,
-			    victim ? (unsigned)victim->getID() : 0u, body ? body->getHealth() : 0.0f, o->isDisabled() ? " disabled" : "");
+			    victim ? (unsigned)victim->getID() : 0u, body ? body->getHealth() : 0.0f, o->isDisabled() ? " disabled" : "",
+			    conditions.str());
 		}
 }
 
