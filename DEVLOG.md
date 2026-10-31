@@ -128,6 +128,13 @@
 
 ## 2026-10-30
 
+### test5 第三批：海面的天光反射、鱼雷撞上后的水柱、海翼出入水
+- **海面的天光**（用户指出：原版反射天光的地方是红褐色，没反射的是青绿色）：Ocean.fx 的天光项（光照空间的 FXOceanCubeMap × 太阳 × 菲涅耳 × 2 × 阴影图）R10.6 关掉了（当时整片海是橙灰色），那时还没有阴影图，现在阴影图有了，这一项只出现在太阳照到的水面。打开后北面浅海、西面海域是红褐色、岛的阴影里是青绿色，和原版一致，起始海湾不变（`build/v5/view/sb4.jpg`、`env_bay.jpg`）。默认打开，`GGC_RA3_WATERENV=0`：关掉，和 R10.6 一样。之前怀疑的水下色调不是原因。
+- **鱼雷撞上船没有水柱**（f11156）：`FireWeaponCollide` 的 `DESTROY_SELF_ON_COLLIDE` 我们直接把鱼雷删掉，死亡 FX（`FX_WaterTorpedoExplosion`，白色水柱）不播。现在让它死掉。`GGC_RA3_COLLIDE_KILL_OLD=1`。场景 `build/v4/torp`：扇形鱼雷中间那颗撞上自己的薙刀巡洋舰。
+- **海翼变飞机**（f12044）：原版几帧就出水、在水面留一团白色水花；我们按升力（重力的 120%）慢慢上浮，2 秒多还在水下。空中运动器带 `WaterToAirTransitionFX` 的（海翼），按 `TakeOffAndLandingSpeed`（每帧 6）起飞；穿过水面时播它的 `WaterToAirTransitionFX`（空中运动器：向上出水；水上运动器：向下入水，`FX_JapanAntiAirShipTransitionToWater`）。`GGC_RA3_W2A_OLD=1`。场景 `build/v4/seawing`：出水约 7 帧，入水约 13 帧（原版约 17），两次都有水花。
+- 调试：场景的 `probe` 查地面和水面高度。要问 IDA 的：10.e6–10.e8（心灵终结者的球体大小和乘法黑圈、`DESTROY_SELF_ON_COLLIDE`、`TakeOffAndLandingSpeed`）。
+- 将军 test1、6v6 的 CRC 不变。
+
 ### test5 第二批：尤里子举起的单位（紫色光球、举起的高度、松开后落下）
 - **现象**：原版 f3744 尤里子强制攻击自己的武士 1029，目标被紫色光球包着举起，f3776 松开后很快落地；我们的重放里看不出举起。
 - **原因**（重放日志 `GGC_RA3_ORIG_WATCH=1028,1029:2`，现在会写武器、目标、血量、离地高度）：其实举起了，也在扣血，但

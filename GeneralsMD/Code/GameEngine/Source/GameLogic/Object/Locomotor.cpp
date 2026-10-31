@@ -46,6 +46,8 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameClient/FXList.h"
 
 
 static const Real DONUT_TIME_DELAY_SECONDS=2.5f;
@@ -375,6 +377,7 @@ LocomotorTemplate::LocomotorTemplate()
 	m_ra3CanReverseMove = false;
 	m_ra3ReverseMoveSpeed = 0.75f;
 	m_ra3TurnSlowdown = false;
+	m_ra3WaterTransitionFX = nullptr;
 	m_ra3ClampToPathTangent = false;
 	m_hasSuspension = false;
 	m_wheelTurnAngle = 0;
@@ -582,6 +585,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3CanReverseMove",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3CanReverseMove) },
 		{ "RA3ReverseMoveSpeed",		INI::parsePercentToReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3ReverseMoveSpeed) },
 		{ "RA3TurnSlowdown",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3TurnSlowdown) },
+		{ "RA3WaterTransitionFX",		INI::parseFXList,		nullptr,	offsetof(LocomotorTemplate, m_ra3WaterTransitionFX) },
 		{ "RA3ClampToPathTangent",	INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ClampToPathTangent) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
@@ -776,6 +780,7 @@ Locomotor::Locomotor(const LocomotorTemplate* tmpl)
 	m_offsetIncrement = (PI/40) * (GameLogicRandomValueReal(0.8f, 1.2f)/m_template->m_wanderLengthFactor);
 	setFlag(OFFSET_INCREASING, GameLogicRandomValue(0,1));
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
+	m_ra3WaterSide = -1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -800,6 +805,7 @@ Locomotor::Locomotor(const Locomotor& that)
 	m_preferredHeightDamping = that.m_preferredHeightDamping;
 	m_angleOffset = that.m_angleOffset;
 	m_offsetIncrement = that.m_offsetIncrement;
+	m_ra3WaterSide = that.m_ra3WaterSide;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -822,6 +828,7 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 #endif
 		m_preferredHeight = that.m_preferredHeight;
 		m_preferredHeightDamping = that.m_preferredHeightDamping;
+		m_ra3WaterSide = that.m_ra3WaterSide;
 	}
 	return *this;
 }
@@ -2554,9 +2561,42 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-10-30, test5 f12044): its WaterToAirTransitionFX where its object crosses the water's
+	surface into this locomotor's medium: up out of it for an air one (the Sea-Wing's aircraft, the white splash), down
+	into it for a water one (the Sea-Wing going back in). A unit away from water: not known. */
+//-------------------------------------------------------------------------------------------------
+void Locomotor::ra3WaterCrossing(const Object* obj)
+{
+	const Coord3D *pos = obj->getPosition();
+	Real waterZ = 0.0f;
+	if (!TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ))
+	{
+		m_ra3WaterSide = -1;
+		return;
+	}
+	Int side = m_ra3WaterSide;
+	if (pos->z < waterZ - 1.0f)
+		side = 0;
+	else if (pos->z > waterZ + 1.0f)
+		side = 1;
+	const Bool air = (m_template->m_surfaces & LOCOMOTORSURFACE_AIR) != 0;
+	if (m_ra3WaterSide >= 0 && side >= 0 && side != m_ra3WaterSide && side == (air ? 1 : 0))
+	{
+		Coord3D at = *pos;
+		at.z = waterZ;
+		FXList::doFXPos(m_template->m_ra3WaterTransitionFX, &at);
+	}
+	m_ra3WaterSide = side;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos)
 {
 	Bool requiresConstantCalling = TRUE;
+
+	// OpenCNC (Red Alert 3, 2026-10-30): the splash where it leaves or goes into the water
+	if (m_template->m_ra3WaterTransitionFX && TheGlobalData->m_ra3Only)
+		ra3WaterCrossing(obj);
 
 	// OpenCNC (Red Alert 3, R5.9): the Japanese transformers take off and land at their own pace
 	if (m_template->m_takeOffAndLandingSpeed > 0.0f && TheGlobalData->m_ra3Only &&

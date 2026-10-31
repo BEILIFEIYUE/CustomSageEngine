@@ -2641,7 +2641,15 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// climb)
 	const bool liftOnly = air && structuredGame(currentGame()) && f("Lift") <= 1.0f && zName &&
 	                      !strcmp(zName, "SURFACE_RELATIVE_HEIGHT");
-	if ((b("EasingTakeOffAndLanding") || liftOnly) && f("TakeOffAndLandingSpeed") > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
+	// (2026-10-30, test5 f12044) the Sea-Wing's aircraft (an air locomotor with WaterToAirTransitionFX): out of the water
+	// at its TakeOffAndLandingSpeed too (the original's was in the air within a few frames; on its lift, 120% of gravity,
+	// it took over 2 s to reach the surface). And that FX where it crosses the water's surface (RA3WaterTransitionFX: the
+	// white splash; the water locomotor's, FX_JapanAntiAirShipTransitionToWater, as it goes in). GGC_RA3_W2A_OLD=1: neither
+	static const bool w2aOld = getenv("GGC_RA3_W2A_OLD") && getenv("GGC_RA3_W2A_OLD")[0] == '1';
+	const Asset *waterFx = w2aOld ? nullptr : ref(t, "WaterToAirTransitionFX", "FXList");
+	if (waterFx)
+		s += "  RA3WaterTransitionFX = " + fxList(*waterFx) + "\n";
+	if ((b("EasingTakeOffAndLanding") || liftOnly || (waterFx && air)) && f("TakeOffAndLandingSpeed") > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
 	{
 		s += "  TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
 		if (f("EasingPercentage") > 0)

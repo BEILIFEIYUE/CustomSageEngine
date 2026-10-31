@@ -44,6 +44,7 @@ class Locomotor;
 class LocomotorTemplate;
 class INI;
 class PhysicsBehavior;
+class FXList;
 enum BodyDamageType CPP_11(: Int);
 enum PhysicsTurningType CPP_11(: Int);
 
@@ -239,6 +240,7 @@ private:
 	Real											m_ra3ReverseMoveSpeed;		///< OpenCNC (Red Alert 3's ReverseMoveSpeed): its speed then, a part of its own (75%)
 	Bool											m_ra3TurnSlowdown;				///< OpenCNC (Red Alert 3, 2026-10-29): a ship slows down to turn as Red Alert 3's (Locomotor::ra3TurnSpeed)
 	Bool											m_ra3ClampToPathTangent;	///< OpenCNC (Red Alert 3's ClampOrientationToPathTangent): then at 15 degrees already, at least 1 a Red Alert 3 frame
+	const FXList*							m_ra3WaterTransitionFX;	///< OpenCNC (Red Alert 3's WaterToAirTransitionFX, 2026-10-30): where its object crosses the water's surface into this locomotor's medium (up for an air one, down for a water one): the Sea-Wing's splashes
 	Bool											m_hasSuspension;				///< If true, calculate 4 wheel independent suspension values.
 	Real											m_maximumWheelExtension; ///< Maximum distance wheels can move down.  (negative value)
 	Real											m_maximumWheelCompression; ///< Maximum distance wheels can move up.  (positive value)
@@ -453,6 +455,7 @@ protected:
 	*/
 	Bool handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos);
 	Bool handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics);	///< OpenCNC (Red Alert 3, R5.9)
+	void ra3WaterCrossing(const Object* obj);	///< OpenCNC (2026-10-30): its RA3WaterTransitionFX when its object crosses the water's surface
 	PhysicsTurningType rotateObjAroundLocoPivot(Object* obj, const Coord3D& goalPos, Real maxTurnRate, Real *relAngle = nullptr);
 
 	Real getSurfaceHtAtPt(Real x, Real y);
@@ -521,6 +524,7 @@ private:
 	Real				m_angleOffset;
 	Real				m_offsetIncrement;
 	UnsignedInt m_donutTimer;				///< Frame time to keep units from doing the donut. jba.
+	Int m_ra3WaterSide;							///< OpenCNC (2026-10-30): its object under the water's surface (0), over it (1), not known (-1); not saved
 
 
 };

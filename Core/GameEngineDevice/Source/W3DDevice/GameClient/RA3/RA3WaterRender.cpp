@@ -831,8 +831,12 @@ bool draw(CameraClass *camera)
 		// own pictures show nothing of it -- with it the water under the evening sun is hazed over in orange-grey, without it
 		// the water is the original's colour everywhere, its foam (also the sun's colour) still on the crests. Whatever
 		// leaves it empty in Red Alert 3 (its light-space cube for water black, or the term shadowed off), a black cube
-		// here; GGC_RA3_WATERENV=1: the effect's formula as written
-		static const bool waterEnv = getenv("GGC_RA3_WATERENV") && atoi(getenv("GGC_RA3_WATERENV")) != 0;
+		// here; GGC_RA3_WATERENV=1: the effect's formula as written.
+		// (2026-10-30, test5, the user's observation: the original's water is red-brown where it reflects the sky, teal
+		// where it does not) The formula as written, now that the term is shadowed (the shadow map came after R10.6): the
+		// shelf north of the base and the western sea red-brown where the evening sun reaches the water, teal in the
+		// shadows, the bay unchanged (build/v5/view/sb4.jpg, env_bay.jpg). GGC_RA3_WATERENV=0: none, as R10.6
+		static const bool waterEnv = !(getenv("GGC_RA3_WATERENV") && atoi(getenv("GGC_RA3_WATERENV")) == 0);
 		fx.texture("Water.LightSpaceEnvironmentMap",
 		           waterEnv ? RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up)
 		                    : RA3Render::blackCube());
