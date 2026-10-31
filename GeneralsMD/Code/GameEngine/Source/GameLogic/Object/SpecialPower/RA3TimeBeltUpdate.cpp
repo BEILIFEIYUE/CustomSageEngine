@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
@@ -29,6 +30,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3TimeBeltUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 //-------------------------------------------------------------------------------------------------
 void RA3TimeBeltUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -113,7 +115,7 @@ Bool RA3TimeBeltUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTempla
 		if (back->health > 0.0f && back->health != body->getHealth())
 			body->internalChangeHealth(back->health - body->getHealth());
 	if (AIUpdateInterface *ai = obj->getAI())
-		ai->aiIdle(CMD_FROM_AI);
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	if (d->m_returnFX)
 		FXList::doFXObj(d->m_returnFX, obj);
 	if (d->m_modifier.isNotEmpty())

@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #define DEFINE_LOCOMOTORSET_NAMES
 
 #include "Common/BitFlagsIO.h"
@@ -32,6 +33,7 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -145,7 +147,7 @@ void RA3MovementAbilityUpdate::endMovement()
 	apply(FALSE);
 	if (d->m_targeted)
 		if (AIUpdateInterface *ai = getObject()->getAI())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	m_target = INVALID_ID;
 	m_state = STATE_BUSY;
 	m_stateEnd = TheGameLogic->getFrame() + d->m_busyOnExit;
@@ -189,7 +191,7 @@ UpdateSleepTime RA3MovementAbilityUpdate::update()
 				// for then would come after the end and take it on: AIUpdateInterface::doPathfind)
 				m_targetPos = goal;
 				goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
-				ai->aiMoveToPosition(&goal, CMD_FROM_AI);
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &goal, CMD_FROM_AI);
 				m_ordered = TRUE;
 				m_nextOrder = now + LOGICFRAMES_PER_SECOND;
 			}

@@ -55,6 +55,8 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3StateMachine.h"
+#include <typeinfo>
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
@@ -203,6 +205,9 @@ const LocomotorTemplateVector* AIUpdateModuleData::findLocomotorTemplateVector(L
 // subclasses may want to override this, to use a subclass of AIStateMachine.
 AIStateMachine* AIUpdateInterface::makeStateMachine()
 {
+	// OpenCNC (S2): Red Alert 3's units get their own machine (for now with exactly AIStateMachine's states)
+	if (RA3StateMachine::usedFor(getObject()))
+		return newInstance(RA3StateMachine)( getObject(), "AIUpdateInterfaceMachine");
 	return newInstance(AIStateMachine)( getObject(), "AIUpdateInterfaceMachine");
 }
 
@@ -643,6 +648,10 @@ void AIUpdateInterface::onObjectCreated()
 	{
 		m_stateMachine = makeStateMachine();
 		m_stateMachine->initDefaultState();
+		// (S2) GGC_RA3_FSM_LOG=1: which machine each AI object got
+		static const Bool s_fsmLog = getenv("GGC_RA3_FSM_LOG") != nullptr;
+		if (s_fsmLog)
+			fprintf(stderr, "[fsm] %s %s\n", getObject()->getTemplate()->getName().str(), typeid(*m_stateMachine).name());
 	}
 	applyRA3LocomotorState();	// (R11.1)
 }

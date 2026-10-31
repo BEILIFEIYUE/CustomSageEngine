@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -36,6 +37,7 @@
 #include "GameLogic/TerrainLogic.h"
 
 #include <algorithm>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -312,7 +314,7 @@ void RA3ChronoUpdate::setOutOfTime(Object *o, Bool on)
 		o->setDisabled(DISABLED_HELD);
 		TheGameLogic->deselectObject(o, PLAYERMASK_ALL, TRUE);
 		if (AIUpdateInterface *ai = o->getAI())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	}
 	else
 		o->clearDisabled(DISABLED_HELD);
@@ -446,9 +448,9 @@ UpdateSleepTime RA3ChronoUpdate::update()
 				a->setPosition(&pb);
 				b->setPosition(&pa);
 				if (AIUpdateInterface *ai = a->getAI())
-					ai->aiIdle(CMD_FROM_AI);
+					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 				if (AIUpdateInterface *ai = b->getAI())
-					ai->aiIdle(CMD_FROM_AI);
+					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 			}
 		}
 		else if (j.kind == MOVE && !j.ids.empty())
@@ -460,7 +462,7 @@ UpdateSleepTime RA3ChronoUpdate::update()
 				to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 				a->setPosition(&to);
 				if (AIUpdateInterface *ai = a->getAI())
-					ai->aiIdle(CMD_FROM_AI);
+					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 				// (multi-game 1.3.17b) a squad: its members there too, in formation
 				if (CC3HordeContain *squad = CC3HordeContain::of(a))
 					squad->membersTeleport(to, a->getOrientation());

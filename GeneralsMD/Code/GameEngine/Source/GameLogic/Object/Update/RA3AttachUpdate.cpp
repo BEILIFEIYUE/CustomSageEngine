@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/BitFlagsIO.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
@@ -41,6 +42,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -275,9 +277,9 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	// one that fights its parent from inside (the terror drone: its weapon once ATTACHED)
 	if (AIUpdateInterface *ai = obj->getAI())
 	{
-		ai->aiIdle(CMD_FROM_AI);
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
 		if (obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) && !(d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH))
-			ai->aiAttackObject(parent, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_ATTACH, parent, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 	return TRUE;
@@ -306,7 +308,7 @@ void RA3AttachUpdate::detach( Object *parent )
 		FXList::doFXObj(d->m_detachFX, obj);
 	if (AIUpdateInterface *ai = obj->getAI())
 		if (!obj->isEffectivelyDead())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -407,7 +409,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	// (the terror drone keeps at its parent)
 	if (ai && ai->isIdle() && obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) &&
 	    !(d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH))
-		ai->aiAttackObject(parent, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_ATTACH, parent, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	return UPDATE_SLEEP_NONE;
 }
 
@@ -510,7 +512,7 @@ UpdateSleepTime RA3AttachUpdate::scan()
 			{
 				// (after it as it moves)
 				if (ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
-					ai->aiMoveToPosition(target->getPosition(), CMD_FROM_AI);
+					RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, target->getPosition(), CMD_FROM_AI);
 				return UPDATE_SLEEP(STEP);
 			}
 		}
@@ -550,7 +552,7 @@ UpdateSleepTime RA3AttachUpdate::scan()
 	m_goingTo = best->getID();
 	claim(best, TRUE);
 	if (ai)
-		ai->aiMoveToPosition(best->getPosition(), CMD_FROM_AI);
+		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, best->getPosition(), CMD_FROM_AI);
 	return UPDATE_SLEEP(STEP);
 }
 

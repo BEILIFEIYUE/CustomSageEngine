@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "Common/DrawModule.h"
@@ -33,6 +34,7 @@
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 //-------------------------------------------------------------------------------------------------
 void RA3GrapplingHookUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -116,7 +118,7 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", TRUE);
 	RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", TRUE);
 	if (AIUpdateInterface *ai = victim->getAI())
-		ai->aiIdle(CMD_FROM_AI);
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	harpoonBeam(getObject(), victim, TRUE);
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }

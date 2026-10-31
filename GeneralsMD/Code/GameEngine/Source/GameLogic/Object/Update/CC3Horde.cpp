@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
@@ -48,6 +49,7 @@
 #include <set>
 #include <string>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -125,9 +127,9 @@ void orderOutWithoutMembers(Object *container, const ContainedItemsList &list, C
 		if (rider == nullptr || !insideOf(container, rider) || rider->getAI() == nullptr)
 			continue;
 		if (instantly)
-			rider->getAI()->aiExitInstantly( container, commandSource );
+			RA3Orders::aiExitInstantly(rider->getAI(), RA3Orders::ORIGIN_SQUAD, container, commandSource );
 		else
-			rider->getAI()->aiExit( container, commandSource );
+			RA3Orders::aiExit(rider->getAI(), RA3Orders::ORIGIN_SQUAD, container, commandSource );
 	}
 }
 } // namespace
@@ -318,7 +320,7 @@ Bool CC3HordeContain::formUp()
 				if (victimSquad != squad && !victimSquad->isEffectivelyDead() && CC3HordeContain::of(victimSquad))
 				{
 					if (ai->getLastCommandSource() != CMD_FROM_AI)
-						ai->aiAttackObject(victimSquad, NO_MAX_SHOTS_LIMIT, ai->getLastCommandSource());
+						RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_SQUAD, victimSquad, NO_MAX_SHOTS_LIMIT, ai->getLastCommandSource());
 					victim = victimSquad;
 				}
 			m_goalSent = FALSE;
@@ -343,7 +345,7 @@ Bool CC3HordeContain::formUp()
 				// target (a human player's unit does not go after a target the AI gave it: they stood where they were
 				// till the target was in their range; the fanatics 330 behind their squad)
 				if (target != nullptr)
-					mai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, ai->getLastCommandSource());
+					RA3Orders::aiAttackObject(mai, RA3Orders::ORIGIN_SQUAD, target, NO_MAX_SHOTS_LIMIT, ai->getLastCommandSource());
 			}
 			return TRUE;
 		}
@@ -378,7 +380,7 @@ Bool CC3HordeContain::formUp()
 			if (mai == nullptr || member->isEffectivelyDead() || member->isDisabledByType(DISABLED_HELD))
 				continue;
 			const Coord3D place = placeAt(*goal, slot.place, heading);
-			mai->aiMoveToPosition(&place, CMD_FROM_AI);
+			RA3Orders::aiMoveToPosition(mai, RA3Orders::ORIGIN_SQUAD, &place, CMD_FROM_AI);
 		}
 		return TRUE;
 	}
@@ -393,13 +395,13 @@ Bool CC3HordeContain::formUp()
 			continue;
 		const Coord3D place = placeAt(*squad->getPosition(), slot.place, heading);
 		if (distance2D(*member->getPosition(), place) > PLACE_TOLERANCE)
-			mai->aiMoveToPosition(&place, CMD_FROM_AI);
+			RA3Orders::aiMoveToPosition(mai, RA3Orders::ORIGIN_SQUAD, &place, CMD_FROM_AI);
 		else if (fabs(angleBetween(member->getOrientation(), heading)) > FACING_TOLERANCE)
 		{
 			Coord3D ahead = *member->getPosition();
 			ahead.x += 50.0f * Cos(heading);
 			ahead.y += 50.0f * Sin(heading);
-			mai->aiFacePosition(&ahead, CMD_FROM_AI);
+			RA3Orders::aiFacePosition(mai, RA3Orders::ORIGIN_SQUAD, &ahead, CMD_FROM_AI);
 		}
 	}
 	return FALSE;
@@ -479,7 +481,7 @@ void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 		member->setPosition(&place);
 		member->setOrientation(heading);
 		if (mai != nullptr)
-			mai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
 	}
 	m_goalSent = FALSE;
 }
@@ -498,7 +500,7 @@ void CC3HordeContain::membersIn(Object *container)
 		if (member == nullptr || member->isEffectivelyDead() || member->isDestroyed() || member->getContainedBy() != nullptr)
 			continue;
 		if (AIUpdateInterface *mai = member->getAI())
-			mai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
 		contain->addToContain(member);
 	}
 	contain->enableLoadSounds(TRUE);
@@ -1060,7 +1062,7 @@ void CC3TunnelContain::walkOut( Object *obj )
 	ai->ignoreObstacle(me);
 	ai->setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND);
 	TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getLocomotorSet(), &out);
-	ai->aiMoveToPosition(&out, CMD_FROM_AI);
+	RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SQUAD, &out, CMD_FROM_AI);
 }
 
 //-------------------------------------------------------------------------------------------------

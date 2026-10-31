@@ -21,6 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -34,6 +35,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -131,7 +133,7 @@ UpdateSleepTime RA3MagneticEffectUpdate::update()
 			AIUpdateInterface *ai = o->getAI();
 			if (ai && ai->getCurrentVictim() != obj &&
 			    o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, obj, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
-				ai->aiAttackObject(obj, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+				RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_EFFECT, obj, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 			continue;
 		}
 		if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
@@ -151,7 +153,7 @@ UpdateSleepTime RA3MagneticEffectUpdate::update()
 			if (!ai || o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, obj, CMD_FROM_AI) == ATTACKRESULT_NOT_POSSIBLE)
 				continue;
 			if (ai->getCurrentVictim() != obj)
-				ai->aiAttackObject(obj, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+				RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_EFFECT, obj, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		}
 		if (d->m_victimStatus.isNotEmpty())
 			RA3WeaponStatuses::set(o, d->m_victimStatus.str(), TRUE);

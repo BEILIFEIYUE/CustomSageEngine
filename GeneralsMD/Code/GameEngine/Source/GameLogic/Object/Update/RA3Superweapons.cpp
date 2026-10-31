@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
@@ -38,6 +39,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -271,7 +273,7 @@ UpdateSleepTime RA3GatherEjectUpdate::update()
 				m_held.push_back(h);
 				o->setDisabled(DISABLED_HELD);
 				if (AIUpdateInterface *ai = o->getAI())
-					ai->aiIdle(CMD_FROM_AI);
+					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
 			}
 		}
 	}

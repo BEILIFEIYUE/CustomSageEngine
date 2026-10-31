@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SpecialPower.h"
@@ -39,6 +40,7 @@
 #include "Common/MapObject.h"
 
 #include <cstdlib>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -257,7 +259,7 @@ Bool RA3DisguiseUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTempla
 	// (it stands while it unpacks)
 	if (d->m_unpackTime > 0)
 		if (AIUpdateInterface *ai = obj->getAI())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	setWakeFrame(obj, d->m_unpackTime > 0 ? UPDATE_SLEEP(d->m_unpackTime) : UPDATE_SLEEP_NONE);
 	return TRUE;
 }

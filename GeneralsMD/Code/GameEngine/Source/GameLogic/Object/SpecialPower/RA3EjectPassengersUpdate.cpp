@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -36,6 +37,7 @@
 #include <algorithm>
 #include <cmath>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -222,7 +224,7 @@ void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
 	passenger->setPosition(&pos);
 	setFlying(passenger, FALSE);
 	if (AIUpdateInterface *ai = passenger->getAI())
-		ai->aiIdle(CMD_FROM_AI);
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -256,7 +258,7 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 	if (obj->isEffectivelyDead() || !contain || contain->getContainCount() == 0)
 	{
 		if (m_moving && obj->getAI() && !obj->isEffectivelyDead())
-			obj->getAI()->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_state = STATE_IDLE;
 		return m_flying.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
 	}
@@ -274,13 +276,13 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 			if (!m_moving)
 			{
 				Coord3D goal = m_targetPos;
-				ai->aiMoveToPosition(&goal, CMD_FROM_AI);
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &goal, CMD_FROM_AI);
 				m_moving = TRUE;
 			}
 			return UPDATE_SLEEP_NONE;
 		}
 		if (m_moving && obj->getAI())
-			obj->getAI()->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_moving = FALSE;
 		m_state = STATE_EJECTING;
 		m_nextEject = now;

@@ -43,6 +43,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/BuildAssistant.h"
@@ -67,6 +68,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <map>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -489,7 +491,7 @@ void RA3AIPlayer::updateEmergencies()
 				    u->getContainedBy() || u->isDisabled() || !ai->isIdle() || inOperation(u->getID()) || m_dodging.count(u->getID()) ||
 				    distance2(*u->getPosition(), at) > radius * radius)
 					continue;
-				ai->aiAttackMoveToPosition(&at, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+				RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &at, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 				++sent;
 			}
 			if (sent && reportFrames())

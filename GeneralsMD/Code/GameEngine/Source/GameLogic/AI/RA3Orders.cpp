@@ -1,0 +1,168 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3Orders.cpp -- see RA3Orders.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameLogic/RA3Orders.h"
+
+#include "Common/ThingTemplate.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Object.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+namespace
+{
+
+const char *const s_originNames[RA3Orders::ORIGIN_COUNT] =
+{
+	"ai_player", "ability", "effect", "power", "attach", "slave", "squad", "transport"
+};
+
+const Bool s_log = []()
+{
+	const char *e = getenv("GGC_RA3_ORDERS_LOG");
+	return e != nullptr && e[0] != '0';
+}();
+
+const char *sourceName(CommandSourceType cmdSource)
+{
+	switch (cmdSource)
+	{
+	case CMD_FROM_PLAYER: return "player";
+	case CMD_FROM_SCRIPT: return "script";
+	case CMD_FROM_AI: return "ai";
+	case CMD_FROM_DOZER: return "dozer";
+	default: return "?";
+	}
+}
+
+// ObjectModule::getObject is protected; the log reads it through a member pointer formed in a derived class (never
+// instantiated)
+struct ObjectOfModule : public ObjectModule
+{
+	static const Object *get(ObjectModule *module)
+	{
+		Object *(ObjectModule::*fn)() = &ObjectOfModule::getObject;
+		return (module->*fn)();
+	}
+};
+
+void logOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, const char *command, CommandSourceType cmdSource,
+	const Object *target = nullptr)
+{
+	if (!s_log)
+		return;
+	const Object *obj = ai ? ObjectOfModule::get(ai) : nullptr;
+	fprintf(stderr, "[orders] f%u %u %s %s %s %s", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+		obj ? (UnsignedInt)obj->getID() : 0u, obj ? obj->getTemplate()->getName().str() : "?",
+		RA3Orders::originName(origin), command, sourceName(cmdSource));
+	if (target != nullptr)
+		fprintf(stderr, " -> %u %s", (UnsignedInt)target->getID(), target->getTemplate()->getName().str());
+	fprintf(stderr, "\n");
+}
+
+}
+
+namespace RA3Orders
+{
+
+const char *originName(Origin origin)
+{
+	return origin >= 0 && origin < ORIGIN_COUNT ? s_originNames[origin] : "?";
+}
+
+void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "idle", cmdSource);
+	ai->aiIdle(cmdSource);
+}
+
+void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "move", cmdSource);
+	ai->aiMoveToPosition(pos, cmdSource);
+}
+
+void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "move_evacuate", cmdSource);
+	ai->aiMoveToAndEvacuate(pos, cmdSource);
+}
+
+void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "attack", cmdSource, victim);
+	ai->aiAttackObject(victim, maxShotsToFire, cmdSource);
+}
+
+void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Int maxShotsToFire,
+	CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "attack_move", cmdSource);
+	ai->aiAttackMoveToPosition(pos, maxShotsToFire, cmdSource);
+}
+
+void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "hunt", cmdSource);
+	ai->aiHunt(cmdSource);
+}
+
+void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "enter", cmdSource, obj);
+	ai->aiEnter(obj, cmdSource);
+}
+
+void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "exit", cmdSource, objectToExit);
+	ai->aiExit(objectToExit, cmdSource);
+}
+
+void aiExitInstantly(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "exit_instantly", cmdSource, objectToExit);
+	ai->aiExitInstantly(objectToExit, cmdSource);
+}
+
+void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "evacuate", cmdSource);
+	ai->aiEvacuate(exposeStealthUnits, cmdSource);
+}
+
+void aiGuardPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, GuardMode guardMode,
+	CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "guard", cmdSource);
+	ai->aiGuardPosition(pos, guardMode, cmdSource);
+}
+
+void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "face", cmdSource);
+	ai->aiFacePosition(pos, cmdSource);
+}
+
+}

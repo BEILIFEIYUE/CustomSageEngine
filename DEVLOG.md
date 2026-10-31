@@ -128,6 +128,19 @@
 
 ## 2026-10-31
 
+### 批 A3（S2 前半）：红警 3 单位换上 `RA3StateMachine`；模块给单位的命令走 `RA3Orders`（结果不变）
+- 计划见项目文档「单位底层四线施工计划」的 S2 和"接手后的施工顺序"。
+- **`GameLogic/RA3StateMachine.h/.cpp`**：从 `AIStateMachine` 派生。`AIUpdateInterface::makeStateMachine` 对红警 3 规则集的物体（`ruleSetOf`）建它。现在的状态和 `AIStateMachine` 完全一样，存档也一样（`StateMachine::xfer` 不记机器的类型）。S3 的命令层、武器状态机、技能阶段都写在这里。
+  - 内存池表 `GgcPoolTable.inl` 加了一行 `RA3StateMachine`（没有这一行，池建不出来，一开局就崩；`GgcMemory.cpp` 的表长检查改成 711）。
+  - `GGC_RA3_FSM_LOG=1`：每个有 AI 的物体建好时打印它用哪台机器。红警 3 基准录像（12 个 AI）里：1233 个中 1151 个用 `RA3StateMachine`；矿车 53 个仍是 `AIStateMachine`（它们的 AI 模块自己建机器），飞机 29 个是 `HeliAIStateMachine`。这两类 S3 时另接。
+- **`GameLogic/RA3Orders.h/.cpp`**：红警 3 / CC3 的 23 个模块里直接给单位下的 94 个 AI 命令（`aiIdle`、`aiMoveToPosition`、`aiAttackObject`……）都改成经过这里，并说明是谁下的（`Origin`）：
+  - 遭遇战 AI 玩家（`RA3AIStrategy`、`RA3AIMicro`、`RA3AIEmergency`、`RA3AIPowers`，34 处）；
+  - 单位自己或运输工具的技能（7 个文件，21 处）；被施加的效果（时空、举起、钩爪、磁力、临时换主人，10 处）；玩家技能和超级武器（3 处）；
+  - 附着（6）、无人机（2）、CC3 小队（14）、CC3 运输技能（4）。
+  - 现在每个函数照原样调用原来那个方法，参数和顺序都不变。S3 按来源改成原版的做法（存下的命令、技能的固定状态顺序等），只改这一个文件。
+  - `GGC_RA3_ORDERS_LOG=1` 打印每条命令（帧、物体、模板、来源、命令、命令源）。红警 3 基准录像里共 17302 条：AI 玩家 13334（移动 6639、攻击移动 3300、攻击 3089、守卫 249、进入 50 等），附着 2718（停 1713、移动 1005），无人机 633，技能 605，效果 12。
+- **验证**：四个基准不变（test1 100、6v6 180、6v6m2 181、红警 3 271）；打开两个日志跑红警 3 基准也不变；红警 3 快速场景 13 个，结果和 CRC 都和 M2 时相同。
+
 ### 批 A2：新寻路的开关进规则；转向锥走 DetMath（新寻路默认关，结果不变）
 - **寻路 bug 10**：新寻路原来只看命令行（`-ra3steering`、`-ra3navmesh`、`-ra3navquery`、`-ra3flowfield`，再加 `m_ra3Only`），不进 `RV=`，联机两边开关不同就会不同步。现在由规则的 `FEATURE_NEW_PATHFINDING`（"path"）决定：
   - 新寻路分四块，`OpenCNCRules::pathPart()` 问：转向（`PATH_STEERING`）、导航网格（`PATH_NAVMESH`）、按导航网格找路（`PATH_NAVQUERY`）、流场（`PATH_FLOWFIELD`）。功能打开时四块全开。

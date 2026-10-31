@@ -61,6 +61,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/NameKeyGenerator.h"
@@ -85,6 +86,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -521,7 +523,7 @@ void RA3AIPlayer::updateMicro()
 				for (Object *o : members)
 					if (o->getAI() && !o->getContainedBy() &&
 					    !(byTransport && std::find(op.lifted.begin(), op.lifted.end(), o->getID()) != op.lifted.end()))
-						o->getAI()->aiMoveToPosition(&home, CMD_FROM_AI);
+						RA3Orders::aiMoveToPosition(o->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &home, CMD_FROM_AI);
 				if (reportFrames())
 					say("%s: %s retreats (%d units, worth %.0f against %.0f)", me, p.strategicStates[op.state]->name,
 					    static_cast<Int>(members.size()), mine, theirs);
@@ -550,7 +552,7 @@ void RA3AIPlayer::updateMicro()
 					for (Object *o : members)
 						if (o->getAI() && o->getAI()->isIdle() && !o->getContainedBy() &&
 						    !(isTransport(o) && o->getContain()->getContainCount() > 0))
-							o->getAI()->aiMoveToPosition(&home, CMD_FROM_AI);
+							RA3Orders::aiMoveToPosition(o->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &home, CMD_FROM_AI);
 				continue;
 			}
 		}
@@ -563,7 +565,7 @@ void RA3AIPlayer::updateMicro()
 					if (!o || healthOf(o) >= micro->pullbackHealth || !o->getAI() || o->getContainedBy())
 						continue;
 					t.members.erase(t.members.begin() + k);
-					o->getAI()->aiMoveToPosition(&home, CMD_FROM_AI);
+					RA3Orders::aiMoveToPosition(o->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &home, CMD_FROM_AI);
 				}
 		// (those still its: not the hurt sent home)
 		members.clear();
@@ -629,7 +631,7 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 					enemy = foes[k]->obj->isKindOf(KINDOF_CAN_ATTACK) &&
 					        distance2(*foes[k]->obj->getPosition(), *in->getPosition()) <= FIGHT_RANGE * FIGHT_RANGE;
 				if (!enemy)
-					ai->aiExit(in, CMD_FROM_AI);
+					RA3Orders::aiExit(ai, RA3Orders::ORIGIN_AI_PLAYER, in, CMD_FROM_AI);
 			}
 			continue;
 		}
@@ -657,7 +659,7 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 			const Object *victim = ai->getCurrentVictim();
 			if (victim != clear && !(victim && victim->getContain() && victim->getContain()->isGarrisonable()))
 			{
-				ai->aiAttackObject(clear, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+				RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_AI_PLAYER, clear, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 				if (tell && reportFrames())
 					say("%s: %s clears %s", me, u->getTemplate()->getName().str(), clear->getTemplate()->getName().str());
 			}
@@ -684,7 +686,7 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 			if (victim)
 			{
 				Coord3D go = *victim->getPosition();
-				ai->aiMoveToPosition(&go, CMD_FROM_AI);
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
 				continue;
 			}
 		}
@@ -711,7 +713,7 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 				}
 				if (best)
 				{
-					ai->aiEnter(best, CMD_FROM_AI);
+					RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, best, CMD_FROM_AI);
 					if (tell && reportFrames())
 						say("%s: %s gets into %s", me, u->getTemplate()->getName().str(), best->getTemplate()->getName().str());
 				}
@@ -763,7 +765,7 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 		m_still[u->getID()] = {*u->getPosition(), now};
 		if (wall)
 		{
-			u->getAI()->aiAttackObject(wall, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			RA3Orders::aiAttackObject(u->getAI(), RA3Orders::ORIGIN_AI_PLAYER, wall, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 			if (reportFrames())
 				say("%s: %s is stuck: %s breaks a wall (%s)", me, m_personality->strategicStates[op.state]->name,
 				    u->getTemplate()->getName().str(), wall->getTemplate()->getName().str());
@@ -830,7 +832,7 @@ void RA3AIPlayer::updateDodge()
 			go.x = std::min(std::max(go.x, extent.lo.x + 20.0f), extent.hi.x - 20.0f);
 			go.y = std::min(std::max(go.y, extent.lo.y + 20.0f), extent.hi.y - 20.0f);
 			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
-			ai->aiMoveToPosition(&go, CMD_FROM_AI);
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
 			m_dodging[u->getID()] = st.until;
 			if (tell && reportFrames())
 				say("%s: %s gets out of the way of a power at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
@@ -893,7 +895,7 @@ void RA3AIPlayer::updateDodge()
 			go.x += ax / len * (r + 40.0f);
 			go.y += ay / len * (r + 40.0f);
 			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
-			u->getAI()->aiMoveToPosition(&go, CMD_FROM_AI);
+			RA3Orders::aiMoveToPosition(u->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
 			m_dodging[u->getID()] = now + DODGE_HOLD;
 			if (tell && reportFrames())
 				say("%s: %s gets out of the way of %s", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),

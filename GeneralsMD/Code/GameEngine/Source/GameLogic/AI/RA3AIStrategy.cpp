@@ -63,6 +63,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/NameKeyGenerator.h"
@@ -85,6 +86,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -532,14 +534,14 @@ void RA3AIPlayer::endOperation( size_t i, Bool home )
 			if (Object *in = o->getContainedBy())
 			{
 				if (!isTransport(in) && in->getContain() && in->getContain()->isGarrisonable())
-					ai->aiExit(in, CMD_FROM_AI);
+					RA3Orders::aiExit(ai, RA3Orders::ORIGIN_AI_PLAYER, in, CMD_FROM_AI);
 				continue;
 			}
 			// (R8.6) a transport with passengers: lets them out at home
 			if (isTransport(o) && o->getContain()->getContainCount() > 0 && haveBase)
-				ai->aiMoveToAndEvacuate(&base, CMD_FROM_AI);
+				RA3Orders::aiMoveToAndEvacuate(ai, RA3Orders::ORIGIN_AI_PLAYER, &base, CMD_FROM_AI);
 			else if (home && haveBase)
-				ai->aiMoveToPosition(&base, CMD_FROM_AI);
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &base, CMD_FROM_AI);
 		}
 	if (reportFrames())
 		say("%s: %s ends", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
@@ -578,7 +580,7 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		}
 		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 		if (distance2(*unit->getPosition(), place) > 150.0f * 150.0f)
-			ai->aiMoveToPosition(&place, CMD_FROM_AI);
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &place, CMD_FROM_AI);
 	};
 	// (near the target, fighting what comes: within Distance of it)
 	auto guard = [&]()
@@ -586,9 +588,9 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		Coord3D place = at;
 		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 		if (distance2(*unit->getPosition(), place) > tac.distance * tac.distance)
-			ai->aiAttackMoveToPosition(&place, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &place, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		else
-			ai->aiGuardPosition(&place, GUARDMODE_NORMAL, CMD_FROM_AI);
+			RA3Orders::aiGuardPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &place, GUARDMODE_NORMAL, CMD_FROM_AI);
 	};
 	// (R8.7) an engineer's team, an expansion's, a garrison's: together first, then the engineers capture the target, the
 	// expander goes there (updateExpansion: it unpacks by it), the infantry get in; the others guard it
@@ -597,10 +599,10 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		if (!started)
 			gather();
 		else if (tac.kind == RA3AI::TK_ENGINEER && capturesIt(unit, target))
-			ai->aiEnter(target, CMD_FROM_AI);
+			RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, target, CMD_FROM_AI);
 		else if (tac.kind == RA3AI::TK_GARRISON_BUILDING && target && target->getContain() &&
 		         target->getContain()->isValidContainerFor(unit, TRUE))
-			ai->aiEnter(target, CMD_FROM_AI);
+			RA3Orders::aiEnter(ai, RA3Orders::ORIGIN_AI_PLAYER, target, CMD_FROM_AI);
 		else if (isExpansion(tac.kind) && RA3AI::unpacksOf(unit->getTemplate()).building)
 			;	// (updateExpansion's: its ability takes it there)
 		else
@@ -618,12 +620,12 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		const Real reach = ARRIVED + (target ? radiusOf(target) : 0.0f);
 		if (target && distance2(*unit->getPosition(), at) <= reach * reach &&
 		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
-			ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_AI_PLAYER, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		else
 		{
 			Coord3D go = at;
 			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
-			ai->aiAttackMoveToPosition(&go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		}
 		return;
 	}
@@ -656,11 +658,11 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 			}
 			Coord3D go = best ? *best->getPosition() : home;
 			go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
-			ai->aiAttackMoveToPosition(&go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			RA3Orders::aiAttackMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 			break;
 		}
 		case RA3AI::TK_HUNT:
-			ai->aiHunt(CMD_FROM_AI);
+			RA3Orders::aiHunt(ai, RA3Orders::ORIGIN_AI_PLAYER, CMD_FROM_AI);
 			break;
 		default:
 			break;
@@ -1181,7 +1183,7 @@ Bool RA3AIPlayer::boardLifted( Operation &op )
 		spot.y += p->getPosition()->y;
 		++outside;
 		if (now == op.liftSince || p->getAI()->isIdle())
-			p->getAI()->aiEnter(room, CMD_FROM_AI);
+			RA3Orders::aiEnter(p->getAI(), RA3Orders::ORIGIN_AI_PLAYER, room, CMD_FROM_AI);
 	}
 	if (outside == 0)
 		return FALSE;
@@ -1198,7 +1200,7 @@ Bool RA3AIPlayer::boardLifted( Operation &op )
 	for (Object *t : transports)
 		if (t->getContain()->getContainCount() < static_cast<UnsignedInt>(std::max(t->getContain()->getContainMax(), 0)) &&
 		    (now == op.liftSince || t->getAI()->isIdle()) && distance2(*t->getPosition(), spot) > 100.0f * 100.0f)
-			t->getAI()->aiMoveToPosition(&spot, CMD_FROM_AI);
+			RA3Orders::aiMoveToPosition(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &spot, CMD_FROM_AI);
 	return now < op.liftSince + BOARD_FRAMES;
 }
 
@@ -1226,12 +1228,12 @@ Bool RA3AIPlayer::retreatLift( size_t i, const Coord3D &home, Bool begin )
 		op.lift = 5;
 		for (Object *t : transports)
 			if (t->getContain()->getContainCount() > 0)
-				t->getAI()->aiMoveToAndEvacuate(&home, CMD_FROM_AI);
+				RA3Orders::aiMoveToAndEvacuate(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &home, CMD_FROM_AI);
 			else
-				t->getAI()->aiMoveToPosition(&home, CMD_FROM_AI);
+				RA3Orders::aiMoveToPosition(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &home, CMD_FROM_AI);
 		for (Object *p : passengers)
 			if (!p->getContainedBy() && p->getAI())
-				p->getAI()->aiMoveToPosition(&home, CMD_FROM_AI);
+				RA3Orders::aiMoveToPosition(p->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &home, CMD_FROM_AI);
 		if (reportFrames())
 			say("%s: %s goes home by transport", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
 			    m_personality->strategicStates[op.state]->name);
@@ -1240,7 +1242,7 @@ Bool RA3AIPlayer::retreatLift( size_t i, const Coord3D &home, Bool begin )
 	if (op.lift == 5)
 		for (Object *t : transports)
 			if (t->getContain()->getContainCount() > 0 && t->getAI()->isIdle())
-				t->getAI()->aiMoveToAndEvacuate(&home, CMD_FROM_AI);
+				RA3Orders::aiMoveToAndEvacuate(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &home, CMD_FROM_AI);
 	return FALSE;
 }
 
@@ -1323,9 +1325,9 @@ void RA3AIPlayer::updateLift( size_t i )
 			for (Object *t : transports)
 			{
 				if (t->getContain()->getContainCount() > 0)
-					t->getAI()->aiMoveToAndEvacuate(&at, CMD_FROM_AI);
+					RA3Orders::aiMoveToAndEvacuate(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &at, CMD_FROM_AI);
 				else
-					t->getAI()->aiAttackMoveToPosition(&at, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+					RA3Orders::aiAttackMoveToPosition(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &at, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 			}
 			if (reportFrames())
 				say("%s: %s goes by transport (%d inside)", me, name, inside);
@@ -1345,9 +1347,9 @@ void RA3AIPlayer::updateLift( size_t i )
 				continue;
 			loaded = TRUE;
 			if (now >= op.liftSince + CARRY_FRAMES)
-				t->getAI()->aiEvacuate(FALSE, CMD_FROM_AI);
+				RA3Orders::aiEvacuate(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, FALSE, CMD_FROM_AI);
 			else if (t->getAI()->isIdle())
-				t->getAI()->aiMoveToAndEvacuate(&at, CMD_FROM_AI);
+				RA3Orders::aiMoveToAndEvacuate(t->getAI(), RA3Orders::ORIGIN_AI_PLAYER, &at, CMD_FROM_AI);
 		}
 		if (loaded && now < op.liftSince + CARRY_FRAMES)
 			return;

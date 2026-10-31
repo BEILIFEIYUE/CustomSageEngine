@@ -53,6 +53,7 @@
 { "RA3AIPlayer", 16, 16 }, // Red Alert 3's skirmish AI (RA3AIPlayer.h, R8)
 { "AIStateMachine", 600, 32 },
 { "JetAIStateMachine", 64, 32 },
+{ "RA3StateMachine", 600, 32 },	// OpenCNC (S2): Red Alert 3 units' AI state machine
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },
 { "AIAttackThenIdleStateMachine", 512, 32 },

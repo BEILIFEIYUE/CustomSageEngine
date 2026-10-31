@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
@@ -37,6 +38,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -140,7 +142,7 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 		obj->setModelConditionState(MODELCONDITION_THROWN_PROJECTILE);
 	// held: no orders, no other movement till it is down
 	if (AIUpdateInterface *ai = idle ? obj->getAI() : nullptr)
-		ai->aiIdle(CMD_FROM_AI);
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	obj->setDisabled(DISABLED_HELD);
 	if (logFlight())
 		fprintf(stderr, "[ra3ability] frame %u %s flies itself from %.1f %.1f to %.1f %.1f (heights %.1f %.1f)\n", TheGameLogic->getFrame(),

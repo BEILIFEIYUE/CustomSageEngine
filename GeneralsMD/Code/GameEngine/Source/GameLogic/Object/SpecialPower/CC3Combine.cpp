@@ -22,6 +22,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -166,7 +168,7 @@ void CC3CombineUpdate::setCombined( Object *vehicle, Bool on )
 	if (AIUpdateInterface *ai = obj->getAI())
 	{
 		if (!obj->isEffectivelyDead())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
 		ai->setRA3Stance(on ? (Int)AIUpdateInterface::RA3_STANCE_HOLD_POSITION : m_savedStance);
 	}
 }
@@ -234,7 +236,7 @@ UpdateSleepTime CC3CombineUpdate::update()
 		// (it does not go anywhere of itself: it would ask the vehicle to make way for it)
 		if (AIUpdateInterface *ai = obj->getAI())
 			if (ai->isMoving())
-				ai->aiIdle(CMD_FROM_AI);
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
 		return UPDATE_SLEEP_NONE;
 	}
 	// approaching: the vehicle gone, or no longer one to combine with: nothing more
@@ -245,7 +247,7 @@ UpdateSleepTime CC3CombineUpdate::update()
 		m_target = INVALID_ID;
 		if (ai && !obj->isEffectivelyDead())
 		{
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
 			ai->setRA3Stance(m_savedStance);
 		}
 		return UPDATE_SLEEP_FOREVER;
@@ -260,7 +262,7 @@ UpdateSleepTime CC3CombineUpdate::update()
 	if (m_nextMove == 0 || (now >= m_nextMove && !ai->isMoving()))
 	{
 		Coord3D to = *vehicle->getPosition();
-		ai->aiMoveToPosition(&to, CMD_FROM_AI);
+		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SQUAD, &to, CMD_FROM_AI);
 		m_nextMove = now + LOGICFRAMES_PER_SECOND;
 	}
 	return UPDATE_SLEEP_NONE;

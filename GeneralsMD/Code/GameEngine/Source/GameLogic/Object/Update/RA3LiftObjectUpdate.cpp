@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -28,6 +29,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -103,7 +105,7 @@ void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 		victim->setDisabled(DISABLED_HELD);
 		setLifted(victim, TRUE);
 		if (AIUpdateInterface *ai = victim->getAI())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	}
 	m_until = now + lifetime;
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);

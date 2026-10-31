@@ -1,0 +1,79 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3Orders.h -- OpenCNC: the one entry through which the SAGE games' modules give units AI commands (the four-line
+// plan, S2).
+//
+// Red Alert 3's (and C&C 3's) skirmish AI, abilities, effects, powers, drones, attachments and squads command units
+// directly: aiIdle to stop a unit for an ability, aiMoveToPosition to send a drone home, aiAttackObject for a squad
+// member... Generals' AI state machine only sees an ordinary command. The original Red Alert 3 does most of these
+// differently (a command state machine per kind of order, an ability's fixed sequence of states, stored commands that come
+// back when an ability ends; IDA round 11, batch 1). So every such command goes through here, saying who gives it
+// (Origin), and S3 changes what each origin does in one place.
+//
+// For now each function makes exactly the call it replaces (same AICommandInterface method, same arguments, same
+// order): nothing changes. GGC_RA3_ORDERS_LOG=1 prints every command given here (frame, object, template, origin,
+// command, source), to stderr; it does not change the game.
+
+#pragma once
+
+#include "Lib/BaseType.h"
+#include "GameLogic/AI.h"
+
+class AIUpdateInterface;
+class Object;
+
+namespace RA3Orders
+{
+
+/// who gives the command
+enum Origin
+{
+	ORIGIN_AI_PLAYER = 0,	///< the skirmish AI player (RA3AIStrategy, RA3AIMicro, RA3AIEmergency, RA3AIPowers): a player's order
+	ORIGIN_ABILITY,			///< the unit's own ability, or its transport's (RA3SpecialAbilityUpdate, RA3MovementAbilityUpdate,
+							///< RA3ShieldSphereUpdate, RA3TimeBeltUpdate, RA3DisguiseUpdate, RA3SelfProjectileUpdate,
+							///< RA3EjectPassengersUpdate)
+	ORIGIN_EFFECT,			///< something done to the unit (RA3Chrono, RA3LiftObjectUpdate, RA3GrapplingHookUpdate,
+							///< RA3MagneticEffectUpdate, CC3TemporaryOwnerSpecialPower)
+	ORIGIN_POWER,			///< a player power or superweapon (RA3PlayerPowers, RA3Superweapons)
+	ORIGIN_ATTACH,			///< attaching to / riding on another object (RA3AttachUpdate)
+	ORIGIN_SLAVE,			///< drones and their master (RA3Drones)
+	ORIGIN_SQUAD,			///< C&C 3 squads (CC3Horde, CC3Combine)
+	ORIGIN_TRANSPORT,		///< C&C 3 transport powers (CC3TransportPowers)
+	ORIGIN_COUNT
+};
+
+const char *originName(Origin origin);
+
+// the AICommandInterface calls the modules make, one each
+void aiIdle(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
+void aiMoveToAndEvacuate(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
+void aiAttackObject(AIUpdateInterface *ai, Origin origin, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource);
+void aiAttackMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, Int maxShotsToFire,
+	CommandSourceType cmdSource);
+void aiHunt(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
+void aiEnter(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource);
+void aiExit(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource);
+void aiExitInstantly(AIUpdateInterface *ai, Origin origin, Object *objectToExit, CommandSourceType cmdSource);
+void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, CommandSourceType cmdSource);
+void aiGuardPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, GuardMode guardMode,
+	CommandSourceType cmdSource);
+void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
+
+}

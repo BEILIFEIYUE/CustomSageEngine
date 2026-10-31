@@ -51,6 +51,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/Money.h"
@@ -80,6 +81,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -589,7 +591,7 @@ void RA3AIPlayer::updateRedAlert()
 		if (!ai || !u->isKindOf(KINDOF_CAN_ATTACK) || u->isKindOf(KINDOF_HARVESTER) || u->getContainedBy() || !ai->isIdle() ||
 		    RA3AI::unpacksOf(u->getTemplate()).building)
 			continue;
-		ai->aiHunt(CMD_FROM_AI);
+		RA3Orders::aiHunt(ai, RA3Orders::ORIGIN_AI_PLAYER, CMD_FROM_AI);
 		++sent;
 	}
 	if (sent && reportFrames())

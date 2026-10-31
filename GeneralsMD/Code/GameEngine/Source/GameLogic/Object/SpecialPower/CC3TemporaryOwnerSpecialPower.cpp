@@ -22,6 +22,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -34,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -120,7 +122,7 @@ void CC3TemporaryOwnerSpecialPower::doSpecialPowerAtObject( Object *obj, Unsigne
 	{
 		o->setTemporaryTeam(team);
 		if (AIUpdateInterface *ai = o->getAI())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	}
 	m_controlled = target->getID();
 	if (logControl())
@@ -145,7 +147,7 @@ void CC3TemporaryOwnerSpecialPower::release()
 			continue;
 		o->restoreOriginalTeam();
 		if (AIUpdateInterface *ai = o->getAI())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	}
 	if (logControl())
 		fprintf(stderr, "[cc3control] frame %u %s %u lets %s %u go\n", TheGameLogic->getFrame(),

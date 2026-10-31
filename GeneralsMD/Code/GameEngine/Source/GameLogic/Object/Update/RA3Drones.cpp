@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/Upgrade.h"
@@ -37,6 +38,7 @@
 
 #include <algorithm>
 #include <set>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -238,7 +240,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		    distance2D(victim, master) <= d->m_attackRange + victim->getGeometryInfo().getBoundingCircleRadius())
 		{
 			if (ai->getGoalObject() != victim || ai->isIdle())
-				ai->aiAttackObject(victim, NO_MAX_SHOTS_LIMIT, masterAI->getLastCommandSource());
+				RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_SLAVE, victim, NO_MAX_SHOTS_LIMIT, masterAI->getLastCommandSource());
 			return UPDATE_SLEEP(SLAVE_FRAMES);
 		}
 	}
@@ -246,7 +248,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	const Real leash = d->m_leashRange > 0 ? d->m_leashRange : d->m_guardMaxRange;
 	const Real dist = distance2D(me, master);
 	if ((leash > 0 && dist > leash) || (ai->isIdle() && d->m_guardWanderRange > 0 && dist > d->m_guardWanderRange))
-		ai->aiMoveToPosition(master->getPosition(), CMD_FROM_AI);
+		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SLAVE, master->getPosition(), CMD_FROM_AI);
 	return UPDATE_SLEEP(SLAVE_FRAMES);
 }
 

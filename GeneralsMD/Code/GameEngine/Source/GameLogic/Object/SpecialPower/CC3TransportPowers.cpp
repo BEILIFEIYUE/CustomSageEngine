@@ -22,6 +22,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
@@ -31,6 +32,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 //-------------------------------------------------------------------------------------------------
 CC3CreateAndEnterSpecialPower::CC3CreateAndEnterSpecialPower( Thing *thing, const ModuleData *moduleData )
@@ -62,7 +64,7 @@ void CC3CreateAndEnterSpecialPower::createAndEnter( const Coord3D &target, Real 
 	// (as a script's order: what was just made is not in its player's sight yet, which a player's order to get into it
 	// needs: ActionManager::canEnterObject)
 	if (made && obj->getAI())
-		obj->getAI()->aiEnter( made, CMD_FROM_SCRIPT );
+		RA3Orders::aiEnter(obj->getAI(), RA3Orders::ORIGIN_TRANSPORT, made, CMD_FROM_SCRIPT );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -131,7 +133,7 @@ void CC3MoveAndEvacuateSpecialPower::doSpecialPowerAtLocation( const Coord3D *lo
 		return;
 	SpecialPowerModule::doSpecialPowerAtLocation( loc, angle, commandOptions );
 	if (AIUpdateInterface *ai = obj->getAI())
-		ai->aiMoveToAndEvacuate( loc, CMD_FROM_PLAYER );
+		RA3Orders::aiMoveToAndEvacuate(ai, RA3Orders::ORIGIN_TRANSPORT, loc, CMD_FROM_PLAYER );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -199,7 +201,7 @@ UpdateSleepTime CC3FlyOffAfterUnloadUpdate::update()
 		}
 		// (sent again if something stopped it)
 		if (ai && ai->isIdle())
-			ai->aiMoveToPosition(&m_edge, CMD_FROM_AI);
+			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_TRANSPORT, &m_edge, CMD_FROM_AI);
 		return UPDATE_SLEEP(PERIOD);
 	}
 	const ContainModuleInterface *contain = obj->getContain();
@@ -210,7 +212,7 @@ UpdateSleepTime CC3FlyOffAfterUnloadUpdate::update()
 	{
 		m_leaving = TRUE;
 		m_edge = TheTerrainLogic->findClosestEdgePoint(obj->getPosition());
-		ai->aiMoveToPosition(&m_edge, CMD_FROM_AI);
+		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_TRANSPORT, &m_edge, CMD_FROM_AI);
 	}
 	return UPDATE_SLEEP(PERIOD);
 }

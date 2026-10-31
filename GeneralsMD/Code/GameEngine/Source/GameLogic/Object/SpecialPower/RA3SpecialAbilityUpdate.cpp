@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
 #include "Common/SageGame.h"
@@ -56,6 +57,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 // (R6.10) how near a place one that stopped going there counts as there: a pathfinding cell and a half
 static const Real ARRIVED_NEAR = 15.0f;
@@ -323,7 +325,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		{
 			// the target is gone: nothing to do
 			if (m_moving && obj->getAI())
-				obj->getAI()->aiIdle(CMD_FROM_AI);
+				RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
@@ -363,7 +365,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 						fprintf(stderr, "[ra3ability] frame %u %s: gets no nearer (%.1f): gives up\n", now,
 							obj->getTemplate()->getName().str(), dist);
 					if (obj->getAI())
-						obj->getAI()->aiIdle(CMD_FROM_AI);
+						RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 					finish();
 					return UPDATE_SLEEP_FOREVER;
 				}
@@ -396,15 +398,15 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				// (R8.7) a miner at work (docking): stopped first, else the move would be a passing one (the AI's own
 				// move while it is busy) and the dock would take it back
 				if (m_offWork && !ai->isIdle())
-					ai->aiIdle(CMD_FROM_AI);
-				ai->aiMoveToPosition(&aim, CMD_FROM_AI);
+					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &aim, CMD_FROM_AI);
 				m_moving = TRUE;
 				m_stateEnd = now + LOGICFRAMES_PER_SECOND;
 			}
 			return UPDATE_SLEEP_NONE;
 		}
 		if (m_moving && obj->getAI())
-			obj->getAI()->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_moving = FALSE;
 		// (R5.13) turning to face what it is aimed at first (at most 3 s); (2026-10-29, test4) not a building (the
 		// superweapons: they cannot turn, they waited the 3 s; GGC_RA3_FACE_OLD=1: as before)
@@ -414,7 +416,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		{
 			m_state = STATE_FACE;
 			m_stateEnd = now + 3 * LOGICFRAMES_PER_SECOND;
-			obj->getAI()->aiFacePosition(&aim, CMD_FROM_AI);
+			RA3Orders::aiFacePosition(obj->getAI(), RA3Orders::ORIGIN_ABILITY, &aim, CMD_FROM_AI);
 		}
 		else
 		{
@@ -449,7 +451,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			fprintf(stderr, "[ra3ability] frame %u %s: faces it (%.1f degrees off)\n", now, obj->getTemplate()->getName().str(),
 				off * 180.0f / PI);
 		if (obj->getAI())
-			obj->getAI()->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		obj->setModelConditionFlags(d->m_unpackConditions);
 		obj->setModelConditionFlags(d->m_unpackingConditions);
 		m_state = STATE_UNPACK;
@@ -508,7 +510,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			{
 				o->setTeam(obj->getControllingPlayer()->getDefaultTeam());
 				if (AIUpdateInterface *ai = o->getAI())
-					ai->aiIdle(CMD_FROM_AI);
+					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 				if (d->m_dominatedFX)
 					FXList::doFXObj(d->m_dominatedFX, o);
 			}
@@ -602,7 +604,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			if (d->m_busyDuringAssembly)
 			{
 				if (obj->getAI())
-					obj->getAI()->aiIdle(CMD_FROM_AI);
+					RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 				obj->setDisabled(DISABLED_HELD);
 				m_heldForReplace = TRUE;
 			}
@@ -630,7 +632,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (!d->m_replaceWith.empty() && (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_DURING_REPLACE))
 		{
 			if (obj->getAI())
-				obj->getAI()->aiIdle(CMD_FROM_AI);
+				RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 			obj->setDisabled(DISABLED_HELD);
 			m_heldForReplace = TRUE;
 		}
@@ -701,7 +703,7 @@ void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 	obj->setPosition(&to);
 	obj->setOrientation(heading);
 	if (ai != nullptr)
-		ai->aiIdle(CMD_FROM_AI);
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	// (a squad: its members there with it, each at its place)
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersTeleport(to, heading);

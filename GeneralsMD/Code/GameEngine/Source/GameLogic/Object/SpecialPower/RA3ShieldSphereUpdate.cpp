@@ -21,6 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #include "Common/NameKeyGenerator.h"
 #include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
@@ -33,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -167,7 +169,7 @@ Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTe
 	static const Bool shieldFire = getenv("GGC_RA3_SHIELDFIRE") && getenv("GGC_RA3_SHIELDFIRE")[0] == '1';
 	if (AIUpdateInterface *ai = obj->getAI())
 		if (!shieldFire && ai->isAttacking())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	s_up.push_back(obj->getID());
 	setWakeFrame(obj, UPDATE_SLEEP(m_until - m_started));
 	return TRUE;

@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+
 #define DEFINE_DEATH_NAMES
 
 #include "Common/NameKeyGenerator.h"
@@ -43,6 +44,7 @@
 #include <cmath>
 #include <set>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
 {
@@ -367,7 +369,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		o->setDisabled(DISABLED_HELD);
 		RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", TRUE);
 		if (AIUpdateInterface *ai = o->getAI())
-			ai->aiIdle(CMD_FROM_AI);
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
 	}
 	// up, so as to be at DeathHeight when it ends; there it dies
 	const UnsignedInt left = m_end > now ? m_end - now : 1;
@@ -502,7 +504,7 @@ UpdateSleepTime RA3SqueezeFlingUpdate::update()
 			m_victims.push_back(v);
 			o->setDisabled(DISABLED_HELD);
 			if (AIUpdateInterface *ai = o->getAI())
-				ai->aiIdle(CMD_FROM_AI);
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_POWER, CMD_FROM_AI);
 			m_nextVictim = now + (d->m_delayBetweenVictims ? d->m_delayBetweenVictims : 1);
 			break;
 		}
