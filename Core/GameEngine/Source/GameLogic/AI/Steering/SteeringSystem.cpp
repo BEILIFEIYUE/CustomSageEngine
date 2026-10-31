@@ -58,6 +58,11 @@ public:
 	// P1-S3: terrain boundary obstacles (cliff edges) built once per map.
 	bool terrainBuilt = false;
 
+	// Audit A1: the RVO2 agents nobody owns any more (RVO2 has no removeAgent).
+	// Their slots are parked far away and reused by the next registration, so
+	// the agent count does not grow and no ghost shapes a live unit's solve.
+	std::vector<size_t> freeAgents;
+
 	Impl()
 	{
 		// Placeholder parameters; P1-S5 tunes them (NAVIGATION-REDESIGN.md 4.4 step 5).
@@ -103,6 +108,32 @@ void SteeringSystem::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
+// Audit A1: an RVO2 agent has no removeAgent(); a unit that stops moving leaves
+// its agent behind forever at its last position, where it keeps shaping every
+// live unit's solve (a ghost obstacle). Parking moves it out of the world with
+// radius ~0 and zero speeds, and its slot goes on the free list for reuse.
+//-------------------------------------------------------------------------------------------------
+void SteeringSystem::parkAgent(size_t ndx)
+{
+	m_impl->sim.setAgentPosition(ndx, RVO::Vector2(-100000.0f, -100000.0f));
+	m_impl->sim.setAgentRadius(ndx, 0.01f);
+	m_impl->sim.setAgentMaxSpeed(ndx, 0.0f);
+	m_impl->sim.setAgentPrefVelocity(ndx, RVO::Vector2(0.0f, 0.0f));
+	m_impl->sim.setAgentVelocity(ndx, RVO::Vector2(0.0f, 0.0f));
+	m_impl->freeAgents.push_back(ndx);
+}
+
+//-------------------------------------------------------------------------------------------------
+void SteeringSystem::retireAgent(ObjectID id)
+{
+	const std::map<ObjectID, size_t>::iterator it = m_impl->agents.find(id);
+	if (it == m_impl->agents.end())
+		return;
+	parkAgent(it->second);
+	m_impl->agents.erase(it);
+}
+
+//-------------------------------------------------------------------------------------------------
 void SteeringSystem::registerUnit(const Object *obj)
 {
 	if (!isEnabled() || obj == nullptr)
@@ -110,23 +141,41 @@ void SteeringSystem::registerUnit(const Object *obj)
 	if (m_impl->agents.find(obj->getID()) != m_impl->agents.end())
 		return;	// already in
 
-	// P1-S2 skeleton: units register while they move (doLocomotor); the entry is
-	// dropped again in update() when they no longer qualify. Obstacles (P1-S3)
-	// and application (P1-S4) come next.
-	m_impl->agents[obj->getID()] = m_impl->sim.addAgent(
-		RVO::Vector2(obj->getPosition()->x, obj->getPosition()->y),
-		15.0f,		// neighborDist
-		10,			// maxNeighbors
-		5.0f,		// timeHorizon
-		5.0f,		// timeHorizonObst
-		obj->getGeometryInfo().getBoundingCircleRadius(),
-		30.0f);		// maxSpeed (per-unit from the locomotor in P1-S4)
+	// Audit A1: a parked slot of a finished unit is reused instead of adding a
+	// new agent (see parkAgent): the agent count follows the live movers.
+	size_t ndx;
+	if (!m_impl->freeAgents.empty())
+	{
+		ndx = m_impl->freeAgents.back();
+		m_impl->freeAgents.pop_back();
+		m_impl->sim.setAgentPosition(ndx, RVO::Vector2(obj->getPosition()->x, obj->getPosition()->y));
+		m_impl->sim.setAgentRadius(ndx, obj->getGeometryInfo().getBoundingCircleRadius());
+		m_impl->sim.setAgentNeighborDist(ndx, 60.0f);
+		m_impl->sim.setAgentMaxNeighbors(ndx, 15);
+		m_impl->sim.setAgentTimeHorizon(ndx, 5.0f);
+		m_impl->sim.setAgentTimeHorizonObst(ndx, 5.0f);
+		m_impl->sim.setAgentMaxSpeed(ndx, 30.0f);
+		m_impl->sim.setAgentPrefVelocity(ndx, RVO::Vector2(0.0f, 0.0f));
+		m_impl->sim.setAgentVelocity(ndx, RVO::Vector2(0.0f, 0.0f));
+	}
+	else
+	{
+		ndx = m_impl->sim.addAgent(
+			RVO::Vector2(obj->getPosition()->x, obj->getPosition()->y),
+			60.0f,		// neighborDist (tuned; was 15: audit A2 — addAgent args override setAgentDefaults)
+			15,			// maxNeighbors (tuned; was 10: audit A2)
+			5.0f,		// timeHorizon
+			5.0f,		// timeHorizonObst
+			obj->getGeometryInfo().getBoundingCircleRadius(),
+			30.0f);		// maxSpeed (per-unit from the locomotor in P1-S4)
+	}
+	m_impl->agents[obj->getID()] = ndx;
 }
 
 //-------------------------------------------------------------------------------------------------
 void SteeringSystem::unregisterUnit(ObjectID id)
 {
-	m_impl->agents.erase(id);	// index gaps are fine: sync in update() prunes dead ids
+	retireAgent(id);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -380,7 +429,12 @@ void SteeringSystem::update()
 		Path *path = ai ? ai->getPath() : nullptr;
 		if (obj == nullptr || ai == nullptr || path == nullptr)
 		{
-			it = m_impl->agents.erase(it);
+			// Audit A1: park the slot (it would otherwise stay in the world as a
+			// ghost for every live agent's solve); the iterator is advanced
+			// before the erase inside retireAgent.
+			const ObjectID deadId = it->first;
+			++it;
+			retireAgent(deadId);
 			continue;
 		}
 
@@ -459,8 +513,26 @@ void SteeringSystem::update()
 			m_impl->sim.setAgentPosition(ndx, RVO::Vector2(pos->x, pos->y));
 			m_impl->sim.setAgentRadius(ndx, radius);
 			m_impl->sim.setAgentMaxSpeed(ndx, prefSpeed * 1.2f);
-			m_impl->sim.setAgentPrefVelocity(ndx, prefSpeed * RVO::Vector2(dir.x, dir.y));
-			m_impl->frameInputs.push_back({it->first, ndx, prefSpeed * dir.x, prefSpeed * dir.y});
+			// Audit A3: ORCA must know the unit's REAL velocity (the last solved
+			// one may have been bent by the turn cone or eaten by friction), or
+			// the velocity obstacles are built on a wrong assumption.
+			if (phys != nullptr)
+				m_impl->sim.setAgentVelocity(ndx, RVO::Vector2(phys->getVelocity()->x, phys->getVelocity()->y));
+			// Audit C1: at the goal (within one cell of it) the desire is zero:
+			// no residual creeping around the destination.
+			Real wantSpeed = prefSpeed;
+			const ICoord2D *goalCell = ai->getPathfindGoalCell();
+			if (goalCell != nullptr)
+			{
+				ICoord2D here;
+				Coord3D p = *pos;
+				TheAI->pathfinder()->worldToCell(&p, &here);
+				const Int dcx = goalCell->x - here.x, dcy = goalCell->y - here.y;
+				if (dcx * dcx + dcy * dcy <= 1)
+					wantSpeed = 0.0f;
+			}
+			m_impl->sim.setAgentPrefVelocity(ndx, wantSpeed * RVO::Vector2(dir.x, dir.y));
+			m_impl->frameInputs.push_back({it->first, ndx, wantSpeed * dir.x, wantSpeed * dir.y});
 		}
 		++m_agentCount;
 		++it;
@@ -487,9 +559,13 @@ void SteeringSystem::update()
 //-------------------------------------------------------------------------------------------------
 void SteeringSystem::applySolvedVelocities()
 {
-	m_appliedLast.clear();
+	// Audit B1: presence in this map IS "steered this frame" (it is cleared
+	// here), so PhysicsBehavior's isSteered() is O(log n) instead of a linear
+	// scan of a vector, on the per-collision-pair hot path.
+	m_appliedFrame.clear();
 	Pathfinder *pf = (TheAI != nullptr) ? TheAI->pathfinder() : nullptr;
 	const Real fps = (Real)LOGICFRAMES_PER_SECOND;
+	const Int frame = (Int)TheGameLogic->getFrame();
 
 	for (size_t i = 0; i < m_impl->frameInputs.size(); ++i)
 	{
@@ -553,7 +629,7 @@ void SteeringSystem::applySolvedVelocities()
 		force.y = (v.y() - vCur->y) * fps;
 		force.z = 0.0f;
 		physics->applyMotiveForce(&force);
-		m_appliedLast.push_back(in.id);
+		m_appliedFrame[in.id] = frame;
 	}
 }
 
@@ -567,5 +643,6 @@ Bool SteeringSystem::isSteered(ObjectID id) const
 	// collisions 10->446/frame).
 	if (!isEnabled())
 		return false;
-	return std::find(m_appliedLast.begin(), m_appliedLast.end(), id) != m_appliedLast.end();
+	// Audit B1: O(log n) lookup; the map only holds this frame's applied units.
+	return m_appliedFrame.find(id) != m_appliedFrame.end();
 }

@@ -449,6 +449,21 @@ void Pathfinder::classifyFence( Object *obj, Bool insert )
  */
 void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 {
+	// Audit A5: the steering/navmesh/flow-field hooks sit AFTER the junk
+	// filters: a mine or a projectile never changes walkability, so it must not
+	// mark tiles dirty or invalidate a flow field.
+	if (obj->isKindOf(KINDOF_MINE)) {
+		return;  // don't pathfind around mines.
+	}
+
+	if (obj->isKindOf(KINDOF_PROJECTILE)) {
+		return;  // don't care about projectiles.
+	}
+
+	if (obj->isKindOf(KINDOF_BRIDGE_TOWER)) {
+		return;  // It is important to not abuse bridge towers.
+	}
+
 	// OpenCNC nav redesign P1-S3: the same structure (its true geometry, not the
 	// grid's rasterisation of it) as an ORCA obstacle. No-ops when the steering
 	// layer is off; structures only (registerObstacle filters the rest).
@@ -472,17 +487,11 @@ void Pathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 			REAL_TO_INT_FLOOR((p->y + r) / PATHFIND_CELL_SIZE_F));
 	}
 
-	if (obj->isKindOf(KINDOF_MINE)) {
-		return;  // don't pathfind around mines.
-	}
-
-	if (obj->isKindOf(KINDOF_PROJECTILE)) {
-		return;  // don't care about projectiles.
-	}
-
-	if (obj->isKindOf(KINDOF_BRIDGE_TOWER)) {
-		return;  // It is important to not abuse bridge towers.
-	}
+	// Audit A4: a footprint change makes the cached flow fields stale (a new
+	// wall would still be routed through). Cleared here; they rebuild lazily on
+	// the next update() of a group that needs one.
+	if (TheFlowField)
+		TheFlowField->reset();
 
 	if (obj->getTemplate()->getFenceWidth() > 0.0f)
 	{

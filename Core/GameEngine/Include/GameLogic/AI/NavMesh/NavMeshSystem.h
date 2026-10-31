@@ -47,6 +47,9 @@ public:
 	/// Debug stats of the last build.
 	Int getTileCount() const { return m_tileCount; }
 	Int getPolyCount() const { return m_polyCount; }
+	/// Audit A6: tiles that could not be built (dtCreateNavMeshData/addTile
+	/// failed). They are silently missing from the mesh, so watch this number.
+	Int getBuildFailures() const { return m_buildFailures; }
 
 private:
 	class Impl;
@@ -54,6 +57,7 @@ private:
 	bool m_built = false;
 	Int m_tileCount = 0;
 	Int m_polyCount = 0;
+	Int m_buildFailures = 0;
 
 	/// Builds (or replaces) one tile from the pathfinder grid as it is now;
 	/// returns its polygon count (0: empty tile).

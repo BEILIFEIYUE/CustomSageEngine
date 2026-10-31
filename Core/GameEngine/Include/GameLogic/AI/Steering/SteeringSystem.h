@@ -18,6 +18,9 @@
 
 #include "Common/GameType.h"
 
+#include <map>
+#include <vector>
+
 class Object;
 
 class SteeringSystem
@@ -62,7 +65,10 @@ private:
 	Int m_agentCount = 0;
 	Bool m_needsObstacleRebuild = false;	///< P1-S3: an obstacle went away: rebuild the RVO set
 	std::vector<ObjectID> m_obstacleIds;	///< P1-S3: survives a rebuild of the RVO set
-	std::vector<ObjectID> m_appliedLast;	///< P1-S5: the units a steering force was applied to this frame
+	std::map<ObjectID, Int> m_appliedFrame;	///< Audit B1: ObjectID -> the frame it was last steered (presence = applied this frame)
+
+	void parkAgent(size_t ndx);	///< Audit A1: keep a freed RVO agent out of everyone's solve
+	void retireAgent(ObjectID id);	///< Audit A1: unregisterUnit's body, shared with the update() sync loop
 
 	void buildTerrainObstacles();	///< P1-S3: cliff edges as line obstacles, once per map
 	void rebuildObstacleSet();	///< P1-S3: fresh RVO simulator, then terrain + structures again

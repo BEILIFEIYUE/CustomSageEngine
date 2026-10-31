@@ -266,10 +266,10 @@
 - flag：同 `-ra3flowfield`（+`-ra3steering`）。
 - 完整槽位编队（AIGroup 中心路径投影 + 槽位模板 + 通道自适应纵列）保留为联调后按效果决定的可选深化（见 HANDOFF §四）。
 
-### P3-3 格子占位退役（2026-10-24 完成）
-- `Pathfinder::updateGoal/updatePos` 入口 guard：`-ra3steering` 开启时移动单位不再写格子占位（A* 盟友罚分、目的格保留全部退场），格子只服务地形与建筑——ORCA 全权接管单位间避让。removeGoal/removePos 保持原样（幂等清理无害）。
-- **预期效果**：A* 搜索空间大幅减少动态罚分扰动 + 大群不互相"绕开队友的预定格"。
-- **编译**：`xmake b z_generals` 通过。
+### P3-3 格子占位退役（2026-10-24 实现，2026-10-30 **撤回**）
+- 原实现：`Pathfinder::updateGoal/updatePos` 入口 guard，`-ra3steering` 开启时移动单位不再写格子占位。
+- **撤回事实**：联调实测（§9 v5 之前）choke 场景 collisions 9.68→445.69/帧、blocked 2.31→173.65/帧；**逐位相同的三次运行**（steer2/steer3/steer4）指向与 steering 施加无关的同一路径——逐个排除后确认是该占位退役：没有 A* 盟友罚分，30 辆车全部直线挤同一缝隙。恢复占位后回落到 11.88/9.68 量级（同轮 choke steer5 数据）。
+- 代码现状：两处 guard 已替换为 `DISABLED (2026-10-30)` 注释（AIPathfind.cpp，见 grep `P3-3: DISABLED`），占位逻辑照常运行。**结论：格子占位（A* 盟友罚分）在密集场景不可替代，ORCA 只负责微观执行层，不能接管全局搜索的拥挤代价。**
 
 ### 代码侧全部完成（2026-10-24）
 P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 flag 门控（默认关闭=行为与原版逐帧一致），`xmake b z_generals` 全量通过。**剩余为联调验收**（需 RA3 游戏数据机器）：P1-S5 基准 A/B 与调参、P2-5 桥层 link/入口分流/可视化/回归——操作步骤见 NAVIGATION-HANDOFF.md §四。
@@ -334,3 +334,80 @@ P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 f
 
 ### 工程总结（2026-10-30）
 12 小阶段代码 + P1-S5 三场景验收（open -33%碰撞/-37%卡死、无回归）+ P2-5 AI 全场回归，全部完成。两个运行时崩溃（均在"Pathfinder 构造先于 newMap"这个初始化次序坑上）已修复并留下守卫模式。失败实验（占位退役、时间步错位、prefSpeed 自锁）均有记录，供未来调参参考。
+
+### P1-S5 行进图景复盘（2026-10-30，位置日志分析）
+将六次运行（base/steer5 × 三场景）每 450 帧的单位位置报告解析（`build/steerbench/*.txt` 的 `[ra3scenario]` 行）：
+
+- **open 对冲是"质"的差别**：基线 t=900 后五次采样位置**逐位不变**——两军中场交叠即**彻底死锁**至结束；steer5 持续移动至 t=2700，a 队质心 1835→2200、b 队 1988→1805，**两队完成穿插交换**。-33% 碰撞的实质是"死锁 vs 通过"。
+- **choke**：两者到达时间相同（t=450~900 间完成）；差别在到达后队形——steer5 spread 155/基线 146，散得更开不挤缝后。
+- **column 盲区**：t=450 时 base 与 steer5 **逐位相同**（无密度冲突时 ORCA 退化为跟路径，符合预期）；中途 xRange=1230（前后近 30 格）即典型长蛇，但 A/B **未开 -ra3flowfield**——群体层效果尚未验证。
+- **到站残余蠕动**：open 的 b 队到站后质心仍漂移（1803→1781），嫌疑 prefSpeed 下限 15。
+
+**打磨方向（按价值排序）**：① column 补 -ra3flowfield A/B（最大未验证项，预期收窄 xRange）；② 到站处理：近目标格 prefVelocity 置零；③ 验收指标补全：scenario `expect distance` 断言到达率/时间，自动判定胜负；④ 转向锥 75°→60° 或按 turnRate 缩放（stuck 0.014 vs 0.001）；⑤ choke 缝隙利用率观察（t=450 spread 389，队伍扇形堵墙前）；⑥ open 死锁 vs 穿插是最佳演示素材。
+
+---
+
+## 10. 代码审计与修复（2026-10-30，审计→按优先级修复）
+
+### A. 正确性问题（按严重度）
+
+| # | 位置 | 问题 | 影响 |
+|---|---|---|---|
+| A1 | SteeringSystem::unregisterUnit / update 的 erase | **幽灵 agent**：RVO2 无 removeAgent，从 agents map 删掉的单位其 RVO agent 永远留在 sim 里（位置/速度停在最后一次状态）。幽灵 agent 会持续参与活单位的 ORCA 求解（假想障碍物），agent 数也只增不减 | 错误避让+内存/耗时单调增长；也可能解释 open 场景"到站残余蠕动"（b 队在躲幽灵）。修法：agent 槽位复用（保留 map 项打 inactive 标记，复用时 setAgentPosition），或彻底换代支持删除的求解器接口 |
+| A2 | registerUnit（SteeringSystem.cpp:116-123） | **调参没生效到位**：addAgent 的逐 agent 参数（neighborDist=15/maxNeighbors=10）覆盖了 setAgentDefaults——v2 调参只改了 Defaults，实际逐 agent 仍是旧值！v2 的改善全部来自 prefSpeed/时间步 | 调参名不副实。修法：sync 循环里补 setAgentNeighborDist/setAgentMaxNeighbors，或改 addAgent 参数 |
+| A3 | applySolvedVelocities | **速度假设失真**：每帧只喂位置，从不 `setAgentVelocity(物理实测速度)`——ORCA 假设的"当前速度"是上一步解（被转向锥/摩擦改写过），与真实不符 → 速度障碍几何错位 | 解质量次优。修法：doStep 前喂物理速度 |
+| A4 | FlowFieldCache | **动态地图失配**：建筑增删只走 markDirtyCells（navmesh），流场只在 newMap/forceMapRecalculation 才 reset——新墙出现后场方向仍引导穿墙（有格子路径兜底但不优） | 修法：classifyObjectFootprint 挂钩里同时清受影响目标格的场 |
+| A5 | classifyObjectFootprint 的 hook 位置 | steering/navmesh 的 markDirty 挂在 mine/projectile 过滤**之前**，垃圾对象也标脏 tile（重建浪费） | 把 hook 移到过滤之后 |
+| A6 | NavMeshSystem buildTile | maxPolys=4096/tile 硬编码；超限时 addTile 失败仅 DEBUG_LOG（release 无感） | 统计失败数并上报 |
+
+### B. 性能优化点
+
+| # | 位置 | 问题 | 修法 |
+|---|---|---|---|
+| B1 | isSteered（onCollide 热路径） | 每次碰撞对做 `std::find` 线性扫 m_appliedLast——碰撞峰值 400+/帧 × O(n) | 换 ObjectID→帧戳哈希/位标记，O(1) |
+| B2 | update 的流场/车道段 | 每帧对每 agent 重复 `findObjectByID` 达 3~4 次（计数、车道、sync、apply 各一遍）+ 三个 std::map 的分配/重排 | 同帧缓存 Object*/AI 指针（一帧内不会失效），map 换 vector+排序或帧内复用 |
+| B3 | 车道分配 | 每帧全量重算 lane（稳定但 O(N log N) map 链） | 组成员变化不频繁，脏标记重算即可 |
+| B4 | applySolvedVelocities 探针 | 只查单格中心，未考虑单位半径贴角 | 可选：查单位半径覆盖的 2×2 格；或维持现状（有弹簧兜底） |
+| B5 | FlowField getDirection | 8 邻最陡下降在对角墙旁会锯齿 | 相邻格代价双线性插值出连续方向 |
+
+### C. 行为打磨点（对应 §9 复盘）
+
+| # | 项 | 说明 |
+|---|---|---|
+| C1 | 到站置零 | 距目标格 <1 格时 prefVelocity 置零（残余蠕动的直接修法，也顺带缓解 A1 幽灵的表现） |
+| C2 | 转向锥自适应 | 75° 固定锥 → 按 locomotor turnRate 缩放（stuck 0.014→基线 0.001 的差距来源） |
+| C3 | 探针拒绝后回退粒度 | 当前整解丢弃；可试"解速度向可行方向投影"而非全弃 |
+| C4 | choke 缝隙利用 | ORCA 静态障碍多边形与流场方向结合，让队伍提前向缝收拢 |
+
+**总评**：架构与数据面（A/D 层分离、flag 门控、验收数据）健康；A1/A2 是必修项（一个是资源泄漏级正确性、一个是调参失效），A3/A4 次之；B 类在 200+ 单位大群才可感；C 类对应 §9 复盘打磨方向的代码化。建议顺序：A2（一行级）→ A1 → C1 → A3 → B1 → 其余。
+
+### 10.1 修复记录（严格按审计优先级执行，方法与实测）
+
+> 验证方式：`xmake b z_generals` 编译通过；三基准场景基线/steer 各跑 2702 帧（`build/steerbench/*_v6.txt`）；navmesh AI 全场回归（`regress_nav_v6.txt`）。
+
+| 项 | 修复方法（代码事实） | 状态 |
+|---|---|---|
+| **A2** 调参失效 | `registerUnit` 的 `addAgent` 逐 agent 参数改 60/15（SteeringSystem.cpp:118-119）；**另**：复用槽位时同样补 `setAgentNeighborDist(60)/setAgentMaxNeighbors(15)/setTimeHorizon(5)/setAgentMaxSpeed(30)`（registerUnit 复用分支） | ✅ |
+| **A1** 幽灵 agent | 新增 `parkAgent(ndx)`：位置 (-100000,-100000)、radius 0.01、maxSpeed 0、prefVel/vel 0，槽位进 `Impl::freeAgents`；`retireAgent(id)` 停靠+从 agents map 删除，被 `unregisterUnit` 与 update() sync 循环共用（sync 先 `++it` 再 retire，避免迭代器失效）；`registerUnit` 优先复用 `freeAgents` 槽位（setAgent* 逐个重置），为空才 `addAgent`。agent 数从此跟随活单位数，幽灵不再参与求解 | ✅ |
+| **C1** 到站置零 | sync 内：`ai->getPathfindGoalCell()` 与当前位置 `worldToCell` 的格距平方 ≤1 时 `wantSpeed=0`（prefVelocity 与 frameInputs 均用 wantSpeed） | ✅ |
+| **A3** 速度假设失真 | doStep 前 `setAgentVelocity(ndx, 物理 getVelocity())`（判空） | ✅ |
+| **B1** isSteered O(1) | 删 `m_appliedLast` 向量与 `std::find`；改 `std::map<ObjectID,Int> m_appliedFrame`（每帧 clear，apply 时 `[id]=frame`），`isSteered` = `find != end`（O(log n)）；头文件补 `<map>/<vector>` | ✅ |
+| **A4** 流场动态失配 | `classifyObjectFootprint` 的 hook 里 `TheFlowField->reset()`（footprint 变化→全部场失效，下次 update 惰性重建） | ✅ |
+| **A5** hook 顺序 | steering/navmesh/flowfield 三个 hook 移到 MINE/PROJECTILE/BRIDGE_TOWER 过滤之后（fence 分支之前，栅栏是真障碍保留注册） | ✅ |
+| **A6** tile 失败不可见 | `m_buildFailures` 计数（`dtCreateNavMeshData`/`addTile` 失败各 +1），`getBuildFailures()` 暴露，构建日志带失败数，`reset()` 清零 | ✅ |
+
+### 10.2 修复后实测（v6，三场景 × 基线/steer，2702 帧）
+
+| 场景 | 指标/帧 | 基线 | v5（修复前） | v6（修复后） | v6 vs 基线 |
+|---|---|---|---|---|---|
+| open | collisionCalls | 79.965 | 53.57 | **68.806** | **-14%** |
+| open | blocked | 38.612 | 24.47 | **32.962** | **-15%** |
+| open | stuck | 0.001 | 0.014 | 0.003 | +0.002（量级极小） |
+| choke | collisionCalls | 9.681 | 11.88 | **9.380** | **-3%** |
+| choke | blocked | 2.305 | 2.10 | **2.090** | **-9%** |
+| choke | stuck | 0.021 | 0.019 | 0.018 | -14% |
+| column | collisionCalls | 27.988 | 29.37 | **26.298** | **-6%** |
+| column | blocked | 7.767 | 8.44 | **7.457** | **-4%** |
+| column | stuck | 0.047 | 0.043 | 0.045 | -4% |
+
+**事实性说明**：v6 三个场景的 collisions/blocked 均优于基线；但 open 的改善幅度（-14%/-15%）小于 v5（-33%/-37%）。原因是 v5 与 v6 的**有效参数不同**：A2 修复前，`addAgent` 逐 agent 参数覆盖 Defaults（v5 实际 neighborDist=15/maxNeighbors=10，调参形同虚设）；A2 修复后 60/15 才真正生效，避让更保守。两次数字不可直接比较，v6 是**参数真实生效后**的诚实测量。是否回调 neighborDist（如 40）需再测，属于后续调参，不在本次修复范围。

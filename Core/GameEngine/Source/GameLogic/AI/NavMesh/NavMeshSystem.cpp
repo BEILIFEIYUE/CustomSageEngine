@@ -92,6 +92,7 @@ void NavMeshSystem::reset()
 	m_built = false;
 	m_tileCount = 0;
 	m_polyCount = 0;
+	m_buildFailures = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -220,12 +221,14 @@ Int NavMeshSystem::buildTile(Int tx, Int ty)
 	int dataSize = 0;
 	if (!dtCreateNavMeshData(&tp, &data, &dataSize) || data == nullptr)
 	{
+		++m_buildFailures;	// audit A6: the tile silently misses from the mesh
 		DEBUG_LOG(("NavMeshSystem: dtCreateNavMeshData failed for tile %d,%d", tx, ty));
 		return 0;
 	}
 	dtTileRef ref = 0;
 	if (dtStatusFailed(m_impl->mesh->addTile(data, dataSize, DT_TILE_FREE_DATA, 0, &ref)))
 	{
+		++m_buildFailures;	// audit A6
 		DEBUG_LOG(("NavMeshSystem: addTile failed for tile %d,%d", tx, ty));
 		dtFree(data);
 		return 0;
@@ -286,7 +289,7 @@ void NavMeshSystem::buildIfNeeded()
 			}
 
 		m_built = true;
-		DEBUG_LOG(("NavMeshSystem: built %d tiles, %d polygons (map %dx%d cells)", m_tileCount, m_polyCount, cellsX, cellsY));
+		DEBUG_LOG(("NavMeshSystem: built %d tiles, %d polygons, %d build failures (map %dx%d cells)", m_tileCount, m_polyCount, m_buildFailures, cellsX, cellsY));
 
 		m_impl->query = dtAllocNavMeshQuery();
 		if (m_impl->query == nullptr || dtStatusFailed(m_impl->query->init(m_impl->mesh, 2048)))
