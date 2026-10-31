@@ -46,6 +46,8 @@ public:
 	/// The unit left the game / stopped moving.
 	void unregisterUnit(ObjectID id);
 
+	/// (C1) Not used by default: RVO2 avoids units only (structures and cliffs
+	/// are the path's and the grid probe's; GGC_STEER_OBSTACLES=1 as before).
 	/// P1-S3: a structure's real footprint as a static obstacle polygon (a
 	/// rotated box's four true corners; a circle as a 12-gon). Called from
 	/// Pathfinder::classifyObjectFootprint (insert=true/false); the object

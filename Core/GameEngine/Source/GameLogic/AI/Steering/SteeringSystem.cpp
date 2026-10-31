@@ -51,6 +51,8 @@ namespace
 	const Real s_timeHorizonObstSec = envReal("GGC_STEER_THO", 1.0f);
 	const Real s_radiusScale = envReal("GGC_STEER_RSCALE", 1.0f);
 	const Bool s_keepPush = envReal("GGC_STEER_PUSH", 0.0f) != 0.0f;
+	// (C1) structures and cliffs are not RVO2 obstacles (GGC_STEER_OBSTACLES=1: they are, as before)
+	const Bool s_staticObstacles = envReal("GGC_STEER_OBSTACLES", 0.0f) != 0.0f;
 }
 
 // The RVO2 side of the system (hidden from the engine's headers).
@@ -211,8 +213,8 @@ void SteeringSystem::unregisterUnit(ObjectID id)
 //-------------------------------------------------------------------------------------------------
 void SteeringSystem::registerObstacle(const Object *obj)
 {
-	if (!isEnabled() || obj == nullptr)
-		return;
+	if (!isEnabled() || obj == nullptr || !s_staticObstacles)
+		return;	// (C1) RVO2 avoids units only
 	if (m_impl->obstacles.find(obj->getID()) != m_impl->obstacles.end())
 		return;
 
@@ -303,6 +305,11 @@ void SteeringSystem::rebuildObstacleSet()
 //-------------------------------------------------------------------------------------------------
 void SteeringSystem::buildTerrainObstacles()
 {
+	if (!s_staticObstacles)
+	{
+		m_impl->terrainBuilt = true;	// (C1) cliffs are not RVO2 obstacles: nothing to build
+		return;
+	}
 	if (TheAI == nullptr || TheAI->pathfinder() == nullptr)
 		return;
 	Pathfinder *pf = TheAI->pathfinder();
