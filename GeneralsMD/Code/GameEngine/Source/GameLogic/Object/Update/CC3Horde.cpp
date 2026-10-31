@@ -47,6 +47,7 @@
 #include <cstdlib>
 #include <set>
 #include <string>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace
 {
@@ -369,7 +370,7 @@ Bool CC3HordeContain::formUp()
 		m_goalSent = TRUE;
 		const Coord3D *pos = squad->getPosition();
 		const Real dx = goal->x - pos->x, dy = goal->y - pos->y;
-		const Real heading = dx * dx + dy * dy > 1.0f ? atan2f(dy, dx) : squad->getOrientation();
+		const Real heading = dx * dx + dy * dy > 1.0f ? DETMATH_atan2f(dy, dx) : squad->getOrientation();
 		for (const Slot &slot : m_members)
 		{
 			Object *member = TheGameLogic->findObjectByID(slot.id);
@@ -549,7 +550,7 @@ void CC3HordeContain::membersUsePower(const SpecialPowerTemplate *power, Object 
 	{
 		const Real dx = place->x - squad->getPosition()->x, dy = place->y - squad->getPosition()->y;
 		if (dx * dx + dy * dy > 1.0f)
-			heading = atan2f(dy, dx);
+			heading = DETMATH_atan2f(dy, dx);
 	}
 	for (const Slot &slot : m_members)
 	{

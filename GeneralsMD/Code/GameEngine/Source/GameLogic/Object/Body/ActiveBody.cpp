@@ -62,6 +62,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageXmlView.h"
 #include "GameClient/FXList.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
 
@@ -369,7 +370,7 @@ static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Obj
 	if (flat > 0.01f)
 	{
 		const Real facing = victim->getOrientation();
-		const Real ahead = (dx * cosf(facing) + dy * sinf(facing)) / flat;   // cos of the angle from the victim's front
+		const Real ahead = (dx * DETMATH_cosf(facing) + dy * DETMATH_sinf(facing)) / flat;   // cos of the angle from the victim's front
 		if (dz > flat)
 			side = "TopFX";
 		else if (ahead < -0.7071f)
@@ -414,7 +415,7 @@ static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Obj
 		const Real r = geom.getBoundingCircleRadius() * 0.6f;
 		pos.x += dx / flat * r;
 		pos.y += dy / flat * r;
-		angle = atan2f(dy, dx);
+		angle = DETMATH_atan2f(dy, dx);
 	}
 	pos.z += geom.getMaxHeightAbovePosition() * 0.5f;
 	Matrix3D mtx(true);

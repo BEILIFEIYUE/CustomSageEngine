@@ -43,6 +43,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 // OpenCNC (T5, the four-line plan): in a build configured with the environment variable GGC_WWMATH_NAN_INIT set,
 // default-constructed vectors, matrices and quaternions start as NaN instead of whatever the memory held, so code that
@@ -131,8 +132,8 @@ static WWINLINE float Fast_Asin(float val);
 static WWINLINE float Asin(float val);
 
 
-static WWINLINE float		Atan(float x) { return static_cast<float>(atan(x)); }
-static WWINLINE float		Atan2(float y,float x) { return static_cast<float>(atan2(y,x)); }
+static WWINLINE float		Atan(float x) { return static_cast<float>(DETMATH_atan(x)); }
+static WWINLINE float		Atan2(float y,float x) { return static_cast<float>(DETMATH_atan2(y,x)); }
 static WWINLINE float		Sign(float val);
 static WWINLINE float		Ceil(float val) { return ceilf(val); }
 static WWINLINE float		Floor(float val) { return floorf(val); }
@@ -325,7 +326,7 @@ WWINLINE long WWMath::Float_To_Long(double f)
 
 WWINLINE float WWMath::Cos(float val)
 {
-	return cosf(val);
+	return DETMATH_cosf(val);
 }
 
 // ----------------------------------------------------------------------------
@@ -334,7 +335,7 @@ WWINLINE float WWMath::Cos(float val)
 
 WWINLINE float WWMath::Sin(float val)
 {
-	return sinf(val);
+	return DETMATH_sinf(val);
 }
 
 // ----------------------------------------------------------------------------
@@ -465,7 +466,7 @@ WWINLINE float WWMath::Fast_Acos(float val)
 
 WWINLINE float WWMath::Acos(float val)
 {
-	return (float)acos(val);
+	return (float)DETMATH_acos(val);
 }
 
 // ----------------------------------------------------------------------------
@@ -502,7 +503,7 @@ WWINLINE float WWMath::Fast_Asin(float val)
 
 WWINLINE float WWMath::Asin(float val)
 {
-	return (float)asin(val);
+	return (float)DETMATH_asin(val);
 }
 
 // ----------------------------------------------------------------------------

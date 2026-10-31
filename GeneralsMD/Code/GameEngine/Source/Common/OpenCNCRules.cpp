@@ -25,6 +25,7 @@
 #include "Common/GlobalData.h"
 #include "Common/SageGame.h"
 #include "GameNetwork/GameInfo.h"
+#include "WWMath/DetMath.h"
 
 #include <limits.h>
 #include <math.h>
@@ -125,6 +126,9 @@ void startGame(Int rulesVersion, Bool networkGame)
 			}
 		}
 	}
+
+	// the logic's transcendental functions: CORE-MATH (the same bits on every CPU) or the C runtime (as before)
+	DetMath::setCoreMath(s_has[FEATURE_DET_MATH]);
 
 	static const Bool s_log = getenv("GGC_RULES_LOG") != nullptr;
 	if (s_log || (off | on) != 0)

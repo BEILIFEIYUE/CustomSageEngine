@@ -79,6 +79,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -385,10 +386,10 @@ Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
 			defMod = m.defense;
 		}
 	const Real seconds = static_cast<Real>(t->calcTimeToBuild(m_player)) / LOGICFRAMES_PER_SECOND;
-	const Real price = powf(std::max(me.cost, 1.0f), p.moneyVersusTime) *
-	                   powf(std::max(seconds * SECOND_PRICE, 1.0f), 1.0f - p.moneyVersusTime);
-	return powf(offense * offMod, p.offensivePreference) * powf(durability * defMod, p.defensivePreference) /
-	       powf(price, p.costWeight * (p.offensivePreference + p.defensivePreference));
+	const Real price = DETMATH_powf(std::max(me.cost, 1.0f), p.moneyVersusTime) *
+	                   DETMATH_powf(std::max(seconds * SECOND_PRICE, 1.0f), 1.0f - p.moneyVersusTime);
+	return DETMATH_powf(offense * offMod, p.offensivePreference) * DETMATH_powf(durability * defMod, p.defensivePreference) /
+	       DETMATH_powf(price, p.costWeight * (p.offensivePreference + p.defensivePreference));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -499,7 +500,7 @@ void RA3AIPlayer::setRallyPoints()
 		return;
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
-	const Real a = atan2f((extent.lo.y + extent.hi.y) * 0.5f - center.y, (extent.lo.x + extent.hi.x) * 0.5f - center.x);
+	const Real a = DETMATH_atan2f((extent.lo.y + extent.hi.y) * 0.5f - center.y, (extent.lo.x + extent.hi.x) * 0.5f - center.x);
 	for (const Seen &s : m_seen)
 	{
 		if (s.relation != 8 || !s.obj->isKindOf(KINDOF_STRUCTURE) || !s.obj->getProductionUpdateInterface() ||
@@ -511,8 +512,8 @@ void RA3AIPlayer::setRallyPoints()
 			continue;
 		Coord3D rally = center;
 		const Real r = 300.0f + radiusOf(s.obj);
-		rally.x += r * cosf(a);
-		rally.y += r * sinf(a);
+		rally.x += r * DETMATH_cosf(a);
+		rally.y += r * DETMATH_sinf(a);
 		rally.z = TheTerrainLogic->getGroundHeight(rally.x, rally.y);
 		if (TheTerrainLogic->isUnderwater(rally.x, rally.y))
 			continue;

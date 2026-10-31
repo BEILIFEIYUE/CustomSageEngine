@@ -66,6 +66,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 //-------------------------------------------------------------------------------------------------
 WeaponObjectFilter::WeaponObjectFilter() : m_set(FALSE), m_rule(RULE_ALL), m_relationships(0)
@@ -430,7 +431,7 @@ Bool inArc(const Object *source, const Object *victim, Real arc, Bool inverted)
 	d.y = victim->getPosition()->y - source->getPosition()->y;
 	if (d.x * d.x + d.y * d.y < 1e-6f)
 		return !inverted;
-	Real off = atan2f(d.y, d.x) - source->getOrientation();
+	Real off = DETMATH_atan2f(d.y, d.x) - source->getOrientation();
 	while (off > PI)
 		off -= 2 * PI;
 	while (off < -PI)
@@ -732,7 +733,7 @@ public:
 		}
 		if (m_offsetAngle != 0.0f)
 		{
-			const Real a = m_offsetAngle * PI / 180.0f, c = cosf(a), s = sinf(a);
+			const Real a = m_offsetAngle * PI / 180.0f, c = DETMATH_cosf(a), s = DETMATH_sinf(a);
 			const Real rx = dx * c - dy * s;
 			dy = dx * s + dy * c;
 			dx = rx;

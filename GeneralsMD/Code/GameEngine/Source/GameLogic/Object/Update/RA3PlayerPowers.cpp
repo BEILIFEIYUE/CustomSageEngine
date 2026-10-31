@@ -42,6 +42,7 @@
 
 #include <cmath>
 #include <set>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace
 {
@@ -158,7 +159,7 @@ UpdateSleepTime RA3FlungUpdate::update()
 		obj->setTransformMatrix(&m);
 	}
 	else if (dx * dx + dy * dy > 1e-6f)
-		obj->setOrientation(atan2f(dy, dx));
+		obj->setOrientation(DETMATH_atan2f(dy, dx));
 	return UPDATE_SLEEP_NONE;
 }
 
@@ -253,8 +254,8 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 		const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
 		const Real dist = d->m_spreadMax > d->m_spreadMin ? GameLogicRandomValueReal(d->m_spreadMin, d->m_spreadMax) : d->m_spreadMin;
 		Coord3D at = *obj->getPosition();
-		at.x += cosf(angle) * dist;
-		at.y += sinf(angle) * dist;
+		at.x += DETMATH_cosf(angle) * dist;
+		at.y += DETMATH_sinf(angle) * dist;
 		at.z = groundUnder(at);
 		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
 	}
@@ -742,7 +743,7 @@ void RA3ParabolicCurveUpdate::launch(const Flight &f)
 	start.y = f.target.y - m_flight.dirY * f.startDistance;
 	start.z = m_groundZ + f.cruiseHeight;
 	obj->setPosition(&start);
-	obj->setOrientation(atan2f(m_flight.dirY, m_flight.dirX));
+	obj->setOrientation(DETMATH_atan2f(m_flight.dirY, m_flight.dirX));
 	obj->setDisabled(DISABLED_HELD);
 	setOutOfPlay(TRUE);
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
@@ -758,13 +759,13 @@ Real RA3ParabolicCurveUpdate::heightAt(Real groundZ) const
 	{
 		Real p = m_flight.startDistance > 0 ? m_progress / m_flight.startDistance : 1.0f;
 		p = p < 0 ? 0 : (p > 1 ? 1 : p);
-		return groundZ + m_flight.attackHeight + drop * (1.0f - sinf(p * PI * 0.5f));
+		return groundZ + m_flight.attackHeight + drop * (1.0f - DETMATH_sinf(p * PI * 0.5f));
 	}
 	if (m_phase == LEAVING)
 	{
 		Real q = m_flight.endDistance > 0 ? m_progress / m_flight.endDistance : 1.0f;
 		q = q < 0 ? 0 : (q > 1 ? 1 : q);
-		return groundZ + m_flight.attackHeight + drop * (1.0f - cosf(q * PI * 0.5f));
+		return groundZ + m_flight.attackHeight + drop * (1.0f - DETMATH_cosf(q * PI * 0.5f));
 	}
 	return groundZ + m_flight.cruiseHeight;
 }
@@ -834,7 +835,7 @@ UpdateSleepTime RA3ParabolicCurveUpdate::update()
 	}
 	pos.z = heightAt(m_groundZ);
 	obj->setPosition(&pos);
-	obj->setOrientation(atan2f(m_flight.dirY, m_flight.dirX));
+	obj->setOrientation(DETMATH_atan2f(m_flight.dirY, m_flight.dirX));
 
 	// its bombs, on the target, when it is in range and they are ready
 	if (m_phase == APPROACHING || m_phase == LEAVING)
@@ -980,7 +981,7 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 	if (m_speed <= 0.01f)
 		m_speed = 5.0f;
 	m_phase = APPROACHING;
-	obj->setOrientation(atan2f(m_dirY, m_dirX));
+	obj->setOrientation(DETMATH_atan2f(m_dirY, m_dirX));
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -1020,8 +1021,8 @@ void RA3StrafeAreaUpdate::attack()
 		const Real a = GameLogicRandomValueReal(0.0f, 2.0f * PI);
 		const Real r = GameLogicRandomValueReal(0.0f, d->m_radius);
 		at = m_center;
-		at.x += cosf(a) * r;
-		at.y += sinf(a) * r;
+		at.x += DETMATH_cosf(a) * r;
+		at.y += DETMATH_sinf(a) * r;
 	}
 	at.z = groundUnder(at);
 	// the plane itself (a kamikaze dive): its RA3SelfProjectileUpdate flies it there
@@ -1063,7 +1064,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 	pos.y += m_dirY * m_speed;
 	pos.z = groundUnder(pos) + m_height;
 	obj->setPosition(&pos);
-	obj->setOrientation(atan2f(m_dirY, m_dirX));
+	obj->setOrientation(DETMATH_atan2f(m_dirY, m_dirX));
 	if (m_phase == FLEEING)
 	{
 		Region3D ext;

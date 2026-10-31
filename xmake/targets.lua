@@ -127,6 +127,7 @@ target("core_libraries")
     add_cxxflags("/FIPrecompiled/precompiled.h", {force = true})
     add_files(path.join(GGC_ROOT, "Core/Libraries/Source/Lib/Debug.cpp"))
     add_files(path.join(GGC_ROOT, "Core/Libraries/Source/Lib/Trig.cpp"))
+    add_deps("core_coremath")   -- OpenCNC (M1): DetMath, CORE-MATH
 target_end()
 
 target("core_minidumper")
@@ -409,6 +410,7 @@ target("core_wwmath")
     add_files(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath/vehiclecurve.cpp"))
     add_files(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath/vp.cpp"))
     add_files(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath/wwmath.cpp"))
+    add_deps("core_coremath")   -- OpenCNC (M1): DetMath, CORE-MATH
 target_end()
 
 target("core_wwsaveload")

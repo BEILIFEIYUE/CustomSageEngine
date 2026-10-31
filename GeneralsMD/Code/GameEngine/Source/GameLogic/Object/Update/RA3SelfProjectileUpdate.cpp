@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace
 {
@@ -292,7 +293,7 @@ UpdateSleepTime RA3SelfProjectileUpdate::update()
 	// facing the way it flies
 	const Real fx = pos.x - obj->getPosition()->x, fy = pos.y - obj->getPosition()->y;
 	if (fx * fx + fy * fy > 0.0001f)
-		obj->setOrientation(atan2f(fy, fx));
+		obj->setOrientation(DETMATH_atan2f(fy, fx));
 	obj->setPosition(&pos);
 	// running into its target
 	if (target && !target->isEffectivelyDead() && !d->m_noDetonate)

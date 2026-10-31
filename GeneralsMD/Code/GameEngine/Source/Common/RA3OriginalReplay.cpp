@@ -52,6 +52,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace RA3OriginalReplay
 {
@@ -500,7 +501,7 @@ void followTheCamera(UnsignedInt t)
 		}
 		// where its view meets the ground: ahead of it (the original's yaw is 0: north, +y), its height over the ground
 		// / tan(pitch); twice, the ground's height there
-		const Real tanPitch = tanf(c.pitch > 0.1f ? c.pitch : 0.1f);
+		const Real tanPitch = DETMATH_tanf(c.pitch > 0.1f ? c.pitch : 0.1f);
 		auto surface = [](Real x, Real y)   // (the ground, or the sea's surface over it)
 		{
 			Real ground = TheTerrainLogic->getGroundHeight(x, y), water = 0.0f;
@@ -527,8 +528,8 @@ void followTheCamera(UnsignedInt t)
 			if (s.camLog && t % 150 == 0)
 				say("camera t=%u: the original's eye %.0f %.0f %.0f pitch %.1f, centre %.0f %.0f; ours eye %.0f %.0f %.0f pitch %.1f, "
 				    "%.0f to the ground (the original's %.0f), pivot offset %.0f %.0f, zoom %.3f height %.0f", t, c.eye.x, c.eye.y,
-				    c.eye.z, c.pitch * 180 / PI, target.x, target.y, eye.x, eye.y, eye.z, asinf(-dir.z) * 180 / PI, k,
-				    (c.eye.z - ground) / sinf(c.pitch), s.pivotOffset.x, s.pivotOffset.y, TheTacticalView->getZoom(),
+				    c.eye.z, c.pitch * 180 / PI, target.x, target.y, eye.x, eye.y, eye.z, DETMATH_asinf(-dir.z) * 180 / PI, k,
+				    (c.eye.z - ground) / DETMATH_sinf(c.pitch), s.pivotOffset.x, s.pivotOffset.y, TheTacticalView->getZoom(),
 				    TheTacticalView->getHeightAboveGround());
 		}
 		Coord3D at = target;
@@ -619,7 +620,7 @@ Bool load(const char *path, void (*log)(const char *text))
 			c.eye.y = (Real)atof(w[3].c_str());
 			c.eye.z = (Real)atof(w[4].c_str());
 			// (its turn about x from straight down: 37.5 degrees, so 52.5 down from the horizon)
-			c.pitch = PI / 2.0f - 2.0f * atan2f((Real)atof(w[5].c_str()), (Real)atof(w[8].c_str()));
+			c.pitch = PI / 2.0f - 2.0f * DETMATH_atan2f((Real)atof(w[5].c_str()), (Real)atof(w[8].c_str()));
 			s.cameras.push_back(c);
 			continue;
 		}

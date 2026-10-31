@@ -71,6 +71,7 @@
 #ifdef _UNIX
 #include "osdep.h"
 #endif
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
 /*
@@ -712,7 +713,7 @@ WWINLINE void Vector3::Scale(const Vector3 & scale)
  *=============================================================================================*/
 WWINLINE void Vector3::Rotate_X(float angle)
 {
-	Rotate_X(sinf(angle),cosf(angle));
+	Rotate_X(DETMATH_sinf(angle),DETMATH_cosf(angle));
 }
 
 
@@ -752,7 +753,7 @@ WWINLINE void Vector3::Rotate_X(float s_angle,float c_angle)
  *=============================================================================================*/
 WWINLINE void Vector3::Rotate_Y(float angle)
 {
-	Rotate_Y(sinf(angle),cosf(angle));
+	Rotate_Y(DETMATH_sinf(angle),DETMATH_cosf(angle));
 }
 
 
@@ -792,7 +793,7 @@ WWINLINE void Vector3::Rotate_Y(float s_angle,float c_angle)
  *=============================================================================================*/
 WWINLINE void Vector3::Rotate_Z(float angle)
 {
-	Rotate_Z(sinf(angle),cosf(angle));
+	Rotate_Z(DETMATH_sinf(angle),DETMATH_cosf(angle));
 }
 
 

@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 //-------------------------------------------------------------------------------------------------
 static void parseFilter(INI *ini, void *, void *store, const void *)
@@ -133,8 +134,8 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 	Real len = sqrtf(dx * dx + dy * dy);
 	if (len < 0.1f)
 	{
-		dx = cosf(obj->getOrientation());
-		dy = sinf(obj->getOrientation());
+		dx = DETMATH_cosf(obj->getOrientation());
+		dy = DETMATH_sinf(obj->getOrientation());
 		len = 1.0f;
 	}
 	m_dir.set(dx / len, dy / len, 0.0f);
@@ -155,7 +156,7 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 		if (!sweepFXOld() && !d->m_circle)
 		{
 			Matrix3D mtx(1);
-			mtx.Rotate_Z(atan2f(m_dir.y, m_dir.x));
+			mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 			mtx.Set_Translation(Vector3(m_origin.x, m_origin.y, m_origin.z));
 			FXList::doFXPos(d->m_sweepFX, &m_origin, &mtx);
 		}
@@ -181,8 +182,8 @@ void RA3SweepDamageUpdate::playRing(Real radius) const
 	{
 		const Real angle = 2.0f * PI * (Real)k / (Real)count;
 		Coord3D at = m_origin;
-		at.x += radius * cosf(angle);
-		at.y += radius * sinf(angle);
+		at.x += radius * DETMATH_cosf(angle);
+		at.y += radius * DETMATH_sinf(angle);
 		Matrix3D mtx(1);
 		mtx.Rotate_Z(angle);
 		mtx.Set_Translation(Vector3(at.x, at.y, at.z));
@@ -214,7 +215,7 @@ void RA3SweepDamageUpdate::playFront(Real reach) const
 			at.z = sea;
 	}
 	Matrix3D mtx(1);
-	mtx.Rotate_Z(atan2f(m_dir.y, m_dir.x));
+	mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 	mtx.Set_Translation(Vector3(at.x, at.y, at.z));
 	FXList::doFXPos(d->m_sweepFX, &at, &mtx);
 }

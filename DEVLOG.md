@@ -126,6 +126,36 @@
 
 ---
 
+## 2026-10-31
+
+### 数学线 M1：CORE-MATH 移植到 MSVC，逻辑的超越函数统一走 DetMath（默认结果不变）
+- 计划见项目文档「单位底层四线施工计划」的 M1。默认（原规则、`FEATURE_DET_MATH` 还没启用）结果不变；新规则的切换是 M2。
+- **CORE-MATH**（MIT，正确舍入的数学函数：任何正确的实现都得到同一个结果）：只取逻辑用到的 21 个函数，放在 `Dependencies/core-math`（来源、改动见其中的 `README.OpenCNC.md`）。
+  - 单精度：`sinf cosf tanf asinf acosf atanf atan2f expf logf log10f powf`；
+  - 双精度：`sin cos tan asin acos atan atan2 exp log pow`。
+- **移植**：MSVC 没有 `unsigned __int128` 和 GCC 的内建函数，它的 C++ 也不接受 C 那样任意顺序的指定初始化、越过初始化的 `goto`、常量除以零。
+  - 源文件当 C++ 编译，前面强制包含 `port/cm_port.h`：其中的 `ocn_cm::u128` 类按 C 的规则模 2^128 运算和转换；内建函数映射到标准函数（`fma` 有没有 FMA3 硬件都是正确舍入）。
+  - 源码的改动是机械的，由 `tools/detmath/port_core_math.py` 生成：u128 的 typedef 多一个分支；2292 个指定初始化改成按声明顺序；10 处常量除以零改成运行时除；6 行 C++ 不允许的写法。
+- **验证移植**：
+  - 原版用 GCC 编译、移植版用 clang++ 模拟 MSVC 编译（`tools/detmath/check_linux.sh`），单参数的单精度函数全部 2^32 个输入、其余函数各 3355 万个输入，输出逐位相同（`tools/detmath/reference_hashes.txt`）。
+  - MSVC 编译的版本（`detmath_check hash`）和这份结果完全一样；关掉运行库的 FMA3 路径（`DETMATH_FMA3_OFF=1`）也一样。
+- **和运行库差多少**（`detmath_check vslibm`，即运行库没有正确舍入的地方）：
+  - 单精度（全部输入）：`sinf`、`cosf` 各约 287 万个（0.07%），`asinf` 235 万，`log10f` 242 万，`acosf` 69 万，`tanf` 48 万，`logf` 21 万，`expf` 2.3 万，`atanf` 3534 个；
+  - 双精度（3355 万个输入）：`tan` 3.4%，`sin` 2.4%，`cos` 2.4%，`atan` 1.9%，`acos`、`asin` 约 0.5%；
+  - 运行库在 FMA3 开和关时数目也不一样（如 `sinf` 287 万对 291 万），CORE-MATH 两种都相同。
+- **`WWMath/DetMath.h`**：
+  - 两种模式：运行库（默认）或 CORE-MATH，每局在 `OpenCNCRules::startGame` 按规则设定。
+  - 逻辑的调用写成 `DETMATH_sin(x)`、`DETMATH_atan2f(y, x)`、`DETMATH_std_pow(x, y)`：宏用 `decltype` 问编译器原来的调用在那个位置会选哪个重载（返回 float 还是 double），再调同一个运行库函数，或者 CORE-MATH 里同精度的函数。所以运行库模式下，不论那里看得到哪些 `<cmath>` 重载，结果都不变。
+- **改调用**：`tools/detmath/convert_calls.py` 改了 46 个文件、208 处：逻辑、`Common`、`Lib/Trig.cpp`、WWMath。新库 `core_coremath`，测试程序 `detmath_check`。
+- **MSVC 的一个优化错误**（14.44，`/O2`）：用内联的 `memcpy` 把一个 64 位循环变量截成 32 位后转成 `float`，生成的是数值转换（`(float)u`），不是按位复制；`std::bit_cast`、联合体、不内联的 `memcpy`、`/Od` 都正确。检查程序因此算错了单精度的结果，已改用 `std::bit_cast`。游戏代码里没找到这种写法（WWMath 在 M0 已改成 `std::bit_cast`，CORE-MATH 用联合体）。
+- **验证**：
+  - 运行库模式：将军 test1（100 个）、6v6（180 个）、红警 3（271 个）的 CRC 和基准相同。
+  - CORE-MATH 模式（`GGC_RULES_ON=math`）：test1、6v6、红警 3 在 FMA3 开和关时的 CRC 每个检查点都相同。运行库模式下，三者分别从 f2001、f3701、f1801 起就不同了。结果和旧基准从第一个检查点起就不同，这在预料之中。
+- **留给 M2**：
+  - `WWMath::Init` 的快速正弦表、`SageW3D` 读数据时的计算，都在定模式之前做，现在用运行库；新规则下要改用 CORE-MATH。
+  - 新对局默认新规则：`getRulesVersion()` 的默认值、`s_since[FEATURE_DET_MATH]`。
+  - 重录基线。
+
 ## 2026-10-30
 
 ### 数学线 M0：WWMath 清理、单元测试、未初始化检查；运行库哪些函数受 FMA3 影响

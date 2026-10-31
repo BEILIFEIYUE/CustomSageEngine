@@ -44,6 +44,7 @@
 #include "WWDebug/wwdebug.h"
 #include "WWLib/cpudetect.h"
 #include <memory.h>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 void VectorProcessorClass::Prefetch(void* /*address*/)
 {
@@ -282,5 +283,5 @@ void VectorProcessorClass::ClampMin(float *dst, float *src, const float min, con
 void VectorProcessorClass::Power(float *dst, float *src, const float pow, const int count)
 {
 	for (int i=0; i<count; i++)
-		dst[i]=powf(src[i],pow);
+		dst[i]=DETMATH_powf(src[i],pow);
 }

@@ -55,6 +55,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 // (R6.10) how near a place one that stopped going there counts as there: a pathfinding cell and a half
 static const Real ARRIVED_NEAR = 15.0f;
@@ -430,7 +431,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			finish();
 			return UPDATE_SLEEP_FOREVER;
 		}
-		Real off = atan2f(aim.y - obj->getPosition()->y, aim.x - obj->getPosition()->x) - obj->getOrientation();
+		Real off = DETMATH_atan2f(aim.y - obj->getPosition()->y, aim.x - obj->getPosition()->x) - obj->getOrientation();
 		while (off > PI)
 			off -= 2 * PI;
 		while (off < -PI)
@@ -688,7 +689,7 @@ void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 		to.x = from.x + dx * d->m_teleportMaxDistance / dist;
 		to.y = from.y + dy * d->m_teleportMaxDistance / dist;
 	}
-	const Real heading = dist > 1.0f ? atan2f(dy, dx) : obj->getOrientation();
+	const Real heading = dist > 1.0f ? DETMATH_atan2f(dy, dx) : obj->getOrientation();
 	AIUpdateInterface *ai = obj->getAI();
 	to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 	if (d->m_teleportHeight > 0.0f)
@@ -764,7 +765,7 @@ Bool RA3SpecialAbilityUpdate::canAssembleThere() const
 	if (!tt || !aimPoint(pos))
 		return FALSE;
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	const Real angle = atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
 	const LegalBuildCode code = TheBuildAssistant->isLocationLegalToBuild(&pos, tt, angle,
 		BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER, obj, obj->getControllingPlayer());
 	if (logAbility() && code != LBC_OK)
@@ -785,7 +786,7 @@ Object *RA3SpecialAbilityUpdate::assemble()
 		return nullptr;
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	// (facing the way the builder came)
-	const Real angle = atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
 	TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
 	Object *b = TheThingFactory->newObject(tt, obj->getTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 	b->setProducer(obj);

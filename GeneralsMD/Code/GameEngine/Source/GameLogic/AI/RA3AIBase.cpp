@@ -66,6 +66,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -798,8 +799,8 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 		if (s.relation == 8 && s.obj->getProductionUpdateInterface())
 		{
 			Coord3D door = *s.obj->getPosition();
-			door.x += cosf(s.obj->getOrientation()) * (r + 80.0f);
-			door.y += sinf(s.obj->getOrientation()) * (r + 80.0f);
+			door.x += DETMATH_cosf(s.obj->getOrientation()) * (r + 80.0f);
+			door.y += DETMATH_sinf(s.obj->getOrientation()) * (r + 80.0f);
 			keep.push_back({door, 100.0f});
 		}
 	}
@@ -814,7 +815,7 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 		keep.push_back({*avoid, gap});
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
-	Real toMiddle = atan2f((extent.lo.y + extent.hi.y) * 0.5f - center.y, (extent.lo.x + extent.hi.x) * 0.5f - center.x);
+	Real toMiddle = DETMATH_atan2f((extent.lo.y + extent.hi.y) * 0.5f - center.y, (extent.lo.x + extent.hi.x) * 0.5f - center.x);
 	Real r0 = radiusOf(t) + (yard ? radiusOf(yard) : 0.0f) + gap;
 	// (R8.4) a base defense: out from the buildings, towards the nearest enemy's
 	if (isDefense(t))
@@ -827,7 +828,7 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 				if (best < 0.0f || d < best)
 				{
 					best = d;
-					toMiddle = atan2f(s.obj->getPosition()->y - center.y, s.obj->getPosition()->x - center.x);
+					toMiddle = DETMATH_atan2f(s.obj->getPosition()->y - center.y, s.obj->getPosition()->x - center.x);
 				}
 			}
 		r0 += 120.0f;
@@ -842,8 +843,8 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 			const Int k = (i + 1) / 2;
 			const Real a = toMiddle + (i % 2 ? 1.0f : -1.0f) * (2.0f * PI * k) / steps;
 			Coord3D c = center;
-			c.x += r * cosf(a);
-			c.y += r * sinf(a);
+			c.x += r * DETMATH_cosf(a);
+			c.y += r * DETMATH_sinf(a);
 			if (c.x < extent.lo.x + mine || c.y < extent.lo.y + mine || c.x > extent.hi.x - mine || c.y > extent.hi.y - mine)
 				continue;
 			c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
@@ -937,7 +938,7 @@ Bool RA3AIPlayer::findExpansionPlace( const ThingTemplate *building, const Objec
 		return FALSE;
 	const Coord3D &np = *node->getPosition();
 	// (from the side towards home, both ways round; nearer first)
-	const Real toBase = atan2f(center.y - np.y, center.x - np.x);
+	const Real toBase = DETMATH_atan2f(center.y - np.y, center.x - np.x);
 	const Real first = radiusOf(node) + radiusOf(building) + 10.0f;
 	const Real last = radiusOf(node) + radiusOf(building) + std::max(reach, 10.0f);
 	for (Real d = first; d <= last + 0.5f; d += 30.0f)
@@ -946,8 +947,8 @@ Bool RA3AIPlayer::findExpansionPlace( const ThingTemplate *building, const Objec
 			const Int j = (i + 1) / 2;
 			const Real a = toBase + (i % 2 ? 1.0f : -1.0f) * (2.0f * PI * j) / 16;
 			Coord3D c = np;
-			c.x += d * cosf(a);
-			c.y += d * sinf(a);
+			c.x += d * DETMATH_cosf(a);
+			c.y += d * DETMATH_sinf(a);
 			c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 			if (placeAllowed(building, egg, FALSE, c, 0.0f))
 			{
@@ -979,7 +980,7 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 	for (const Object *node : nodes)
 	{
 		const Coord3D &np = *node->getPosition();
-		const Real toBase = atan2f(center.y - np.y, center.x - np.x);
+		const Real toBase = DETMATH_atan2f(center.y - np.y, center.x - np.x);
 		angle = toBase;
 		for (Int k = 0; k <= ticks; ++k)
 		{
@@ -989,8 +990,8 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 				const Int j = (i + 1) / 2;
 				const Real a = toBase + (i % 2 ? 1.0f : -1.0f) * (2.0f * PI * j) / 16;
 				Coord3D c = np;
-				c.x += d * cosf(a);
-				c.y += d * sinf(a);
+				c.x += d * DETMATH_cosf(a);
+				c.y += d * DETMATH_sinf(a);
 				c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 				if (avoid && distance2(c, *avoid) < mine * mine)
 					continue;

@@ -119,6 +119,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace
 {
@@ -341,7 +342,7 @@ void spawn()
 	const Real len = sqrtf(dx * dx + dy * dy);
 	dx = len > 1 ? dx / len : 1;
 	dy = len > 1 ? dy / len : 0;
-	const Real angle = atan2f(dy, dx);
+	const Real angle = DETMATH_atan2f(dy, dx);
 	Int k = 0;
 	for (const std::string &name : g_imported)
 	{
