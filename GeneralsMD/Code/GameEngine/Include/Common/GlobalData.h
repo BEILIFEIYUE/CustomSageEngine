@@ -592,6 +592,10 @@ public:
 	Bool m_ra3LuaTest;			///< -ra3luatest: run the self-tests of the Lua runtime and scripts (GameClient/RA3Lua.h), then quit
 	AsciiString m_ra3AIDump;	///< -ra3aidump: write the skirmish AI's data to this file (GameLogic/RA3AIData.h), then quit
 	Bool m_ra3Only;				///< OpenCNC: Zero Hour's archives are not in the game folder: Red Alert 3's data and OpenCNC's own base data only (BIGFileSystem::init)
+	Bool m_ra3Steering;			///< OpenCNC nav redesign P1: ORCA continuous steering layer enabled (-ra3steering; default off: exact retail behaviour)
+	Bool m_ra3Navmesh;			///< OpenCNC nav redesign P2: Detour tiled navmesh built alongside the grid (-ra3navmesh; default off; queries still from the grid until P2-3)
+	Bool m_ra3NavQuery;			///< OpenCNC nav redesign P2-3: pathfinding queries served by the Detour navmesh with grid fallback (-ra3navquery; needs -ra3navmesh)
+	Bool m_ra3FlowField;		///< OpenCNC nav redesign P3: flow fields steer large groups with a shared goal (-ra3flowfield; needs -ra3steering to take effect)
 
 	// OpenCNC: -skirmish test launcher (TestSkirmish.h)
 	AsciiString m_testSkirmishMap;	///< -skirmish: map file, or part of a map file name

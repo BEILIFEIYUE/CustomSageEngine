@@ -906,6 +906,39 @@ Int parseNoLogo(char *args[], int)
 	return 1;
 }
 
+// -ra3steering: OpenCNC nav redesign P1, the ORCA continuous steering layer takes over local
+// avoidance of ground units (default off: the exact retail behaviour)
+Int parseRA3Steering(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3Steering = TRUE;
+	return 1;
+}
+
+// -ra3navmesh: OpenCNC nav redesign P2, the Detour tiled navmesh is built alongside the
+// grid pathfinder (default off; until P2-3 the queries still come from the grid)
+Int parseRA3Navmesh(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3Navmesh = TRUE;
+	return 1;
+}
+
+// -ra3navquery: OpenCNC nav redesign P2-3, unit pathfinding queries go to the Detour
+// navmesh first (with -ra3navmesh), falling back to the grid pathfinder
+Int parseRA3NavQuery(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3Navmesh = TRUE;
+	TheWritableGlobalData->m_ra3NavQuery = TRUE;
+	return 1;
+}
+
+// -ra3flowfield: OpenCNC nav redesign P3, one backward Dijkstra field steers every unit
+// of a large group to a shared goal (needs -ra3steering to take effect)
+Int parseRA3FlowField(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3FlowField = TRUE;
+	return 1;
+}
+
 Int parseShellMap(char *args[], int num)
 {
 	if (num > 1)
@@ -1686,6 +1719,10 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-noFPSLimit", parseNoFPSLimit },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
+	{ "-ra3steering", parseRA3Steering }, // OpenCNC nav redesign P1: ORCA steering layer
+	{ "-ra3navmesh", parseRA3Navmesh }, // OpenCNC nav redesign P2: Detour navmesh build
+	{ "-ra3navquery", parseRA3NavQuery }, // OpenCNC nav redesign P2-3: queries via Detour
+	{ "-ra3flowfield", parseRA3FlowField }, // OpenCNC nav redesign P3: flow fields
 	{ "-useWaveEditor", parseUseWaveEditor },
 
 	// TheSuperHackers @feature bobtista 22/07/2026 Load a save game file from the command line.

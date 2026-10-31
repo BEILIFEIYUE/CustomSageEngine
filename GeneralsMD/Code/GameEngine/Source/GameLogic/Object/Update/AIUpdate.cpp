@@ -54,6 +54,9 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
+#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
@@ -512,6 +515,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		// jba intense debug
 		//DEBUG_LOG(("Info - RePathing very quickly %d, %d.", m_pathTimestamp, TheGameLogic->getFrame()));
 		if (m_path && m_isBlockedAndStuck) {
+			SteeringBaseline::g_unblockRepaths++; // P1-S1 baseline instrumentation
 			setIgnoreCollisionTime(2*LOGICFRAMES_PER_SECOND);
 			m_blockedFrames = 0;
 			m_isBlocked = FALSE;
@@ -1543,6 +1547,8 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 	if (aiOther == nullptr)
 		return FALSE;
 
+	SteeringBaseline::g_collisionCalls++; // P1-S1 baseline instrumentation
+
 	Bool selfMoving = isMoving();
 	Bool otherMoving = ( aiOther && aiOther->isMoving() );
 	if (!isDoingGroundMovement()) return FALSE;
@@ -1561,6 +1567,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 				}
 			}
 			m_isBlocked = TRUE; // we are blocked.
+			SteeringBaseline::g_blockedUnitFrames++; // P1-S1 baseline instrumentation
  			if (otherMoving && aiOther->isWaitingForPath())
 			{
 				return FALSE; // let them get their path;
@@ -1611,6 +1618,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 					// Intense logging jba
 					// DEBUG_LOG(("Blocked&Stuck !otherMoving"));
 					m_isBlockedAndStuck = TRUE;
+					SteeringBaseline::g_stuckUnitFrames++; // P1-S1 baseline instrumentation
 					return FALSE;
 				}
 
@@ -1821,12 +1829,23 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	else
 	{
 		// compute a ground-based path
-		if (m_isBlockedAndStuck) {
-			theNewPath = pathServices->patchPath( getObject(), m_locomotorSet,
-				getPath(), m_isBlockedAndStuck);
-		}	else {
-			theNewPath = pathServices->findPath( getObject(), m_locomotorSet, getObject()->getPosition(),
-				destination);
+		// OpenCNC nav redesign P2-3: the Detour navmesh serves the query first;
+		// any miss falls through to the grid pathfinder exactly as before.
+		if (TheGlobalData->m_ra3Only && TheGlobalData->m_ra3NavQuery && TheNavMesh != nullptr)
+		{
+			theNewPath = TheNavMesh->findPath(getObject()->getPosition(), destination);
+			if (theNewPath != nullptr)
+				theNewPath->markOptimized();
+		}
+		if (theNewPath == nullptr)
+		{
+			if (m_isBlockedAndStuck) {
+				theNewPath = pathServices->patchPath( getObject(), m_locomotorSet,
+					getPath(), m_isBlockedAndStuck);
+			}	else {
+				theNewPath = pathServices->findPath( getObject(), m_locomotorSet, getObject()->getPosition(),
+					destination);
+			}
 		}
 	}
 	if (theNewPath==nullptr && m_path==nullptr) {
@@ -2234,6 +2253,11 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 		return UPDATE_SLEEP_FOREVER;
 
 	chooseGoodLocomotorFromCurrentSet();
+
+	// OpenCNC nav redesign P1: the moving unit takes part in the ORCA steering
+	// pass (flag off: at once; the entry drops again when the path is gone).
+	if (TheSteering && m_path && getObject()->getLayer() == LAYER_GROUND)
+		TheSteering->registerUnit(getObject());
 
 	if (m_isBlocked)
 	{

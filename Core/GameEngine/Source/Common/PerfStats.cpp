@@ -27,6 +27,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
 
 #ifndef PSAPI_VERSION
 #define PSAPI_VERSION 2
@@ -843,5 +844,8 @@ void PerfStats::clientFrameDone()
 void PerfStats::shutdown()
 {
 	if (g_enabled && s_measuring && !s_inShell)
+	{
 		reportSummary();
+		SteeringBaseline::report(); // P1-S1 baseline instrumentation
+	}
 }

@@ -40,6 +40,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -1421,6 +1422,15 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 
 	if (getAllowCollideForce())
 	{
+		// OpenCNC nav redesign P1-S4: a unit driven by the steering layer avoids
+		// through ORCA only; the spring repulsion here must not fight it (the
+		// static-building "nuke the velocity" cheat below stays as the last
+		// resort: it only runs into play when steering's obstacle set lags).
+		if (!otherImmobile && TheSteering != nullptr
+			&& TheSteering->isSteered(getObject()->getID()))
+		{
+			return;
+		}
 		Real factor;
 		Coord3D force;
 		if (otherImmobile && !obj->isDestroyed())
