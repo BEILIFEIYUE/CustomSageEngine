@@ -128,6 +128,23 @@
 
 ## 2026-10-31
 
+### 物理线 P1（第一步）：逻辑物理里按规则集分的地方收到 `LogicPhysics`（结果不变）
+- 计划见项目文档「单位底层四线施工计划」的 P1。将军逐位不变，红警 3 也不变。
+- **`GameLogic/LogicPhysics.h/.cpp`**：物理代码里 17 处 `TheGlobalData->m_ra3Only` 改成按"哪一处不同"命名的查询，每个注明来源：
+  - 力和积分：`replacesPendingMotiveForce`（R11.5 (6)）、`forwardSpeedIsProjection`（R5.13）、`flyersTakeNoFallingDamage`、`liesUntilStandUp`；
+  - 碰撞：`immobileIsNotPushed`、`sweptCrushPoints`（15 帧的扫过检测）、`crusherPlaysCrushingSound`（R5.12）；
+  - 地面：`seaAndPadFloors`；
+  - 移动方式：`wingsGoVerticalOnPad`（R6.6）、`seaLevelLocomotors`、`showsOverWater`、`brakesWithoutCrawl`、`liftReachesHeightNextFrame`、`waterCrossingFX`、`ownTakeOffAndLanding`（R5.9）。
+  - 都经过 `OpenCNCRules::ruleSetOf(物体)`，答案和 `m_ra3Only` 完全一样。以后多游戏同场、或某一处只给红警 3 不给 CC3，只改这个文件。
+  - `PhysicsUpdate.cpp` 9 处、`Locomotor.cpp` 7 处、`SquishCollide.cpp` 1 处；这三个文件里不再直接看 `m_ra3Only`。
+- **地面高度**：`PhysicsBehavior::update` 里算"这一帧能站在哪儿"的一段（地形层高度、航母甲板，红警 3 的海面、浮在水上的建筑、机场停机位）挪到 `LogicPhysics::floorHeight`。P2 的水面层级从这里改。
+- **积分**：`update` 里的欧拉积分（重力、摩擦，加速度进速度，速度进位置）挪到 `PhysicsBehavior::integrateMotion`。
+- **不用另做的**：
+  - 物理代码里按帧算的量，15 帧施工时已经都跟着运行时帧率（`LOGICFRAMES_PER_SECOND` 是变量）；
+  - 遍历顺序：T5 已查完逻辑里按指针排序、以指针为键的容器；
+  - 碰撞查询本来就集中在 `PartitionManager`（`geomCollidesWithGeom`、范围迭代）和 `GeometryInfo`，P2 的多形状直接在那里改。
+- **验证**：test1 100、6v6 180、6v6m2 181、红警 3 271 个检查点全部不变；红警 3 快速场景 13 个，每个的结果和 CRC 都和 M2 时相同。
+
 ### CORE-MATH 的性能；寻路 N0 试合并
 - **性能**：同一局 12 个 AI 的 6v6（death_valley_12，种子 1234，18000 逻辑帧，无窗口，`-perfReport`），新规则（CORE-MATH）和版本 1（运行库）各跑两次。两种规则下的对局会走开，但物体数相近（峰值 1697 对 1703）。
   - 逻辑帧平均：CORE-MATH 5.44 / 5.56 ms，运行库 5.14 / 5.20 ms，约多 6%（0.3 ms）；

@@ -37,6 +37,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/SquishCollide.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -121,7 +122,7 @@ void SquishCollide::onCollide( Object *other, const Coord3D *loc, const Coord3D 
 		if (to.x * vel->x + to.y * vel->y > 0.0f)
 		{
 			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
-			if (TheGlobalData->m_ra3Only && !getObject()->isEffectivelyDead())
+			if (LogicPhysics::crusherPlaysCrushingSound(other) && !getObject()->isEffectivelyDead())
 			{
 				AudioEventRTS crushing = *other->getTemplate()->getPerUnitSound("SoundCrushing");
 				crushing.setObjectID(other->getID());

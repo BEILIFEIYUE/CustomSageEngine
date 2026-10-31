@@ -41,11 +41,11 @@
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CrushDie.h"		// for CrushEnum
-#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "Common/UnitTrace.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
@@ -429,7 +429,7 @@ void PhysicsBehavior::applyMotiveForce( const Coord3D *force )
 	// driving it again before it has moved (it sees no speed yet), would give it the same force once more: twice its
 	// speed on its first frame (a whole speed in one frame at 15 frames a second). A motive force from an earlier frame
 	// not integrated yet is replaced by this one.
-	if (TheGlobalData->m_ra3Only)
+	if (LogicPhysics::replacesPendingMotiveForce(getObject()))
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
 		if (m_ra3MotiveFrame != now)
@@ -648,6 +648,51 @@ void PhysicsBehavior::setBounceSound(const AudioEventRTS* bounceSound)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (P1): one frame of the Euler integrator: gravity and friction into the acceleration, the acceleration into
+	the velocity (tiny components clamped to zero), the velocity into mtx's position (a braking locomotor moves its
+	object itself: only z then, and not that for a projectile). Returns mtx's height before the move. */
+Real PhysicsBehavior::integrateMotion(Matrix3D& mtx)
+{
+	Object* obj = getObject();
+
+	applyGravitationalForces();
+	applyFrictionalForces();
+
+	// integrate acceleration into velocity
+	m_vel.x += m_accel.x;
+	m_vel.y += m_accel.y;
+	m_vel.z += m_accel.z;
+
+	// when vel gets tiny, just clamp to zero
+	const Real THRESH = 0.001f;
+	if (fabsf(m_vel.x) < THRESH) m_vel.x = 0.0f;
+	if (fabsf(m_vel.y) < THRESH) m_vel.y = 0.0f;
+	if (fabsf(m_vel.z) < THRESH) m_vel.z = 0.0f;
+
+	m_velMag = INVALID_VEL_MAG;
+
+	const Real oldPosZ = mtx.Get_Z_Translation();
+
+	// integrate velocity into position
+	if (obj->testStatus(OBJECT_STATUS_BRAKING))
+	{
+		// Don't update position if the locomotor is braking.
+		if (!obj->isKindOf(KINDOF_PROJECTILE))
+		{
+			// Things other than projectiles don't cheat in z.  jba.
+			mtx.Adjust_Z_Translation(m_vel.z);
+		}
+	}
+	else
+	{
+		mtx.Adjust_X_Translation(m_vel.x);
+		mtx.Adjust_Y_Translation(m_vel.y);
+		mtx.Adjust_Z_Translation(m_vel.z);
+	}
+	return oldPosZ;
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * Basic rigid body physics using an Euler integrator.
  * @todo Currently, only translations are integrated. Rotations should also be integrated. (MSB)
@@ -688,40 +733,7 @@ UpdateSleepTime PhysicsBehavior::update()
 	{
 		Matrix3D mtx = *obj->getTransformMatrix();
 
-		applyGravitationalForces();
-		applyFrictionalForces();
-
-		// integrate acceleration into velocity
-		m_vel.x += m_accel.x;
-		m_vel.y += m_accel.y;
-		m_vel.z += m_accel.z;
-
-		// when vel gets tiny, just clamp to zero
-		const Real THRESH = 0.001f;
-		if (fabsf(m_vel.x) < THRESH) m_vel.x = 0.0f;
-		if (fabsf(m_vel.y) < THRESH) m_vel.y = 0.0f;
-		if (fabsf(m_vel.z) < THRESH) m_vel.z = 0.0f;
-
-		m_velMag = INVALID_VEL_MAG;
-
-		Real oldPosZ = mtx.Get_Z_Translation();
-
-		// integrate velocity into position
-		if (obj->testStatus(OBJECT_STATUS_BRAKING))
-		{
-			// Don't update position if the locomotor is braking.
-			if (!obj->isKindOf(KINDOF_PROJECTILE))
-			{
-				// Things other than projectiles don't cheat in z.  jba.
-				mtx.Adjust_Z_Translation(m_vel.z);
-			}
-		}
-		else
-		{
-			mtx.Adjust_X_Translation(m_vel.x);
-			mtx.Adjust_Y_Translation(m_vel.y);
-			mtx.Adjust_Z_Translation(m_vel.z);
-		}
+		const Real oldPosZ = integrateMotion(mtx);
 
 		if (_isnan(mtx.Get_X_Translation()) || _isnan(mtx.Get_Y_Translation()) ||
 			_isnan(mtx.Get_Z_Translation())) {
@@ -739,7 +751,7 @@ UpdateSleepTime PhysicsBehavior::update()
 			{
 				setStunned(false);
 				// (OpenCNC, Red Alert 3: it lies there until it gets up: Object::checkDisabledStatus)
-				if (!TheGlobalData->m_ra3Only || !getObject()->isDisabledByType(DISABLED_PARALYZED))
+				if (!LogicPhysics::liesUntilStandUp(obj) || !getObject()->isDisabledByType(DISABLED_PARALYZED))
 					getObject()->clearModelConditionState(MODELCONDITION_STUNNED);
 			}
 
@@ -797,46 +809,8 @@ UpdateSleepTime PhysicsBehavior::update()
 			mtx.Rotate_Z(yawRateToUse);
 		}
 
-		// do not allow object to pass through the ground
-		Real groundZ = TheTerrainLogic->getLayerHeight(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), obj->getLayer());
-		if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
-		{
-			groundZ += obj->getCarrierDeckHeight();
-		}
-		// OpenCNC (Red Alert 3): a ship's floor is the sea (the submarines' under its surface); a sunk one goes down.
-		// Below that height (a submarine coming up, at its locomotor's pace), the floor is where it is
-		if (TheGlobalData->m_ra3Only && obj->getLayer() == LAYER_GROUND && !obj->isEffectivelyDead())
-		{
-			const AIUpdateInterface *ai = obj->getAI();
-			const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
-			Real seaZ;
-			if (loco && loco->getSeaLevelZ(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && seaZ > groundZ)
-				groundZ = min(seaZ, max(oldPosZ, groundZ));
-			// (R7.8 (2)) a building floating on the sea (RA3Buildability::settleOnWater) stays on it
-			else if (!loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
-			         TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && seaZ > groundZ)
-				groundZ = seaZ;
-			// (V3 of the comparison with the original) an aircraft down at its airfield stands on its pad: the pad's bone
-			// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
-			// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
-			// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
-			static const Bool padOld = getenv("GGC_RA3_PAD_OLD") && getenv("GGC_RA3_PAD_OLD")[0] == '1';
-			if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
-				if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))
-					for (BehaviorModule **m = producer->getBehaviorModules(); *m; ++m)
-						if (ParkingPlaceBehaviorInterface *pp = (*m)->getParkingPlaceBehaviorInterface())
-						{
-							if (pp->hasReservedSpace(obj->getID()))
-							{
-								ParkingPlaceBehaviorInterface::PPInfo info;
-								pp->calcPPInfo(obj->getID(), &info);
-								const Real dx = info.parkingSpace.x - mtx.Get_X_Translation(), dy = info.parkingSpace.y - mtx.Get_Y_Translation();
-								if (dx * dx + dy * dy < 30.0f * 30.0f && info.parkingSpace.z > groundZ)
-									groundZ = info.parkingSpace.z;
-							}
-							break;
-						}
-		}
+		// do not allow object to pass through the ground (OpenCNC, P1: its floor, with the SAGE games' sea and pads)
+		const Real groundZ = LogicPhysics::floorHeight(obj, mtx.Get_X_Translation(), mtx.Get_Y_Translation(), oldPosZ);
 		gotBounceForce = handleBounce(oldPosZ, mtx.Get_Z_Translation(), groundZ, &bounceForce);
 
 		// remember our z-vel prior to doing ground-slam adjustment
@@ -866,7 +840,7 @@ UpdateSleepTime PhysicsBehavior::update()
 			}
 			// (OpenCNC, Red Alert 3: thrown down, it lies once it is down, until it gets up; the stun relief above
 			// often lets go of IS_STUNNED just before it lands)
-			else if (TheGlobalData->m_ra3Only && obj->getRA3StandUpFrame() && obj->isDisabledByType(DISABLED_PARALYZED))
+			else if (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->isDisabledByType(DISABLED_PARALYZED))
 			{
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);
@@ -924,7 +898,7 @@ UpdateSleepTime PhysicsBehavior::update()
 	// moved by other bits of code!
 	// OpenCNC (Red Alert 3, R11.5 (6)): what flies takes no falling damage (the war factory's repair drones settling on
 	// it took it: 164 of their 200 at 30 frames a second, 336 at 15 -- the speed in it is a frame's -- and died)
-	const Bool ra3Flyer = TheGlobalData->m_ra3Only && obj->isKindOf(KINDOF_AIRCRAFT);
+	const Bool ra3Flyer = LogicPhysics::flyersTakeNoFallingDamage(obj) && obj->isKindOf(KINDOF_AIRCRAFT);
 	if (getFlag(WAS_AIRBORNE_LAST_FRAME) && !airborneAtEnd && !getFlag(IMMUNE_TO_FALLING_DAMAGE) && !ra3Flyer)
 	{
 		doBounceSound(prevPos);
@@ -1069,7 +1043,7 @@ Real PhysicsBehavior::getForwardSpeed2D() const
 /** OpenCNC: Red Alert 3 mode (see useLegacyForwardSpeed) */
 Bool PhysicsBehavior::isRA3Mode()
 {
-	return TheGlobalData->m_ra3Only;
+	return LogicPhysics::forwardSpeedIsProjection(nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1354,7 +1328,7 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 
 	// (OpenCNC, Red Alert 3: its buildings have a Physics module; one is not pushed by what bumps into it, a soldier
 	// leaving a garrison)
-	if (immobile && TheGlobalData->m_ra3Only)
+	if (immobile && LogicPhysics::immobileIsNotPushed(obj))
 		return;
 
 	PhysicsBehavior* otherPhysics = other->getPhysics();
@@ -1600,12 +1574,12 @@ static Bool perpsLogicallyEqual( Real perpOne, Real perpTwo )
 	small window round the point (an infantryman's: about 4.5 across) without ever being in it; it has passed the point
 	when it was not past it before this frame's move (its velocity) and its way went that near it. */
 //-------------------------------------------------------------------------------------------------
-static Bool crushPointPassed(Real dot, Real distanceSquared, Real distanceTooFarSquared, const Coord3D& dir,
-	const Coord3D& point, const Coord3D& crusherPos, const Coord3D& velocity)
+static Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Real distanceTooFarSquared,
+	const Coord3D& dir, const Coord3D& point, const Coord3D& crusherPos, const Coord3D& velocity)
 {
 	if ((dot < 0) && (distanceSquared < distanceTooFarSquared))
 		return TRUE;
-	if (!TheGlobalData->m_ra3Only || dot >= 0)
+	if (!LogicPhysics::sweptCrushPoints(crusher) || dot >= 0)
 		return FALSE;
 	const Real dotBefore = dir.x * (point.x - (crusherPos.x - velocity.x)) + dir.y * (point.y - (crusherPos.y - velocity.y));
 	if (dotBefore < 0)
@@ -1880,7 +1854,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
 
-			if( crushPointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
+			if( crushPointPassed(crusherMe, dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
 			{
 				// Past target point, but not too far in distance or angle.
 				crushIt = TRUE;
@@ -1899,7 +1873,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
 
-			if( crushPointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
+			if( crushPointPassed(crusherMe, dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
 			{
 				// Past target point, but not too far in distance or angle.
 				crushIt = TRUE;
@@ -1918,7 +1892,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 			Real dot = dir->x * dx + dir->y * dy;
 			Real distanceSquared = (dx * dx) + (dy * dy);
 
-			if( crushPointPassed(dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
+			if( crushPointPassed(crusherMe, dot, distanceSquared, distanceTooFarSquared, *dir, comparisonCoord, *crusherPos, *getVelocity()) )
 			{
 				// Past target point, but not too far in distance or angle.
 				crushIt = TRUE;
@@ -1928,7 +1902,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 		if( crushIt )
 		{
 			// OpenCNC (Red Alert 3, R5.12): the crusher's crushing sound (its SoundCrushing), as it crushes
-			if( TheGlobalData->m_ra3Only && !crusheeOther->isEffectivelyDead() )
+			if( LogicPhysics::crusherPlaysCrushingSound(crusherMe) && !crusheeOther->isEffectivelyDead() )
 			{
 				AudioEventRTS crushing = *crusherMe->getTemplate()->getPerUnitSound( "SoundCrushing" );
 				crushing.setObjectID( crusherMe->getID() );

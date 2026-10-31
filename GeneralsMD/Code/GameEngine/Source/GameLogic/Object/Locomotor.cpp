@@ -39,6 +39,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -937,7 +938,7 @@ Real Locomotor::getMinSpeed() const
 //-------------------------------------------------------------------------------------------------
 Bool Locomotor::isRA3Vertical() const
 {
-	return TheGlobalData->m_ra3Only && m_template->m_appearance == LOCO_WINGS && getFlag(ULTRA_ACCURATE);
+	return LogicPhysics::wingsGoVerticalOnPad(nullptr) && m_template->m_appearance == LOCO_WINGS && getFlag(ULTRA_ACCURATE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1280,7 +1281,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 		// it (OVER_WATER: its looks, sounds, crush levels), as the engine's hover locomotors do. (R10.14, the user's
 		// issue 17) One that has a locomotor of its own for the water (the attack dog: AlliedScoutInfantryLocomotorWater)
 		// goes on land with another that has none: on land, with that one, it is not over the water any more (it swam on)
-		if (TheGlobalData->m_ra3Only && m_template->m_appearance != LOCO_HOVER)
+		if (LogicPhysics::showsOverWater(obj) && m_template->m_appearance != LOCO_HOVER)
 		{
 			const Coord3D *at = obj->getPosition();
 			const Bool underwater = TheTerrainLogic->isUnderwater(at->x, at->y);
@@ -1342,7 +1343,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 				// original's do, instead of crawling the last cell at a third of it (the miner lost some 8 frames at
 				// each of the four stops of each leg). GGC_RA3_BRAKE_CRAWL_OLD=1: as before
 				static const Bool crawlOld = getenv("GGC_RA3_BRAKE_CRAWL_OLD") && getenv("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
-				if (TheGlobalData->m_ra3Only && !crawlOld && getBraking() >= maxSpeed && vel < maxSpeed)
+				if (LogicPhysics::brakesWithoutCrawl(obj) && !crawlOld && getBraking() >= maxSpeed && vel < maxSpeed)
 					vel = maxSpeed;
 				if (vel > dist)
 					vel = dist;	// do not overcompensate!
@@ -2281,7 +2282,7 @@ void Locomotor::moveTowardsPositionThrust(Object* obj, PhysicsBehavior *physics,
 //-------------------------------------------------------------------------------------------------
 Bool Locomotor::getSeaLevelZ(Real x, Real y, Real *z) const
 {
-	if (!TheGlobalData->m_ra3Only || m_template->m_behaviorZ != Z_SEA_LEVEL)
+	if (!LogicPhysics::seaLevelLocomotors(nullptr) || m_template->m_behaviorZ != Z_SEA_LEVEL)
 		return FALSE;
 	Real waterZ, terrainZ;
 	if (!TheTerrainLogic->isUnderwater(x, y, &waterZ, &terrainZ))
@@ -2400,7 +2401,7 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	// ground that should stay there gets no lift (no gravity pulls it there: the lift would throw it up).
 	// GGC_RA3_LIFT_OLD=1: as before
 	static const Bool liftOld = getenv("GGC_RA3_LIFT_OLD") && getenv("GGC_RA3_LIFT_OLD")[0] == '1';
-	if (TheGlobalData->m_ra3Only && !liftOld)
+	if (LogicPhysics::liftReachesHeightNextFrame(obj) && !liftOld)
 	{
 		const Bool ultra = getFlag(ULTRA_ACCURATE);
 		const Real deltaZ = preferredHeight - curZ;
@@ -2599,11 +2600,11 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 	Bool requiresConstantCalling = TRUE;
 
 	// OpenCNC (Red Alert 3, 2026-10-30): the splash where it leaves or goes into the water
-	if (m_template->m_ra3WaterTransitionFX && TheGlobalData->m_ra3Only)
+	if (m_template->m_ra3WaterTransitionFX && LogicPhysics::waterCrossingFX(obj))
 		ra3WaterCrossing(obj);
 
 	// OpenCNC (Red Alert 3, R5.9): the Japanese transformers take off and land at their own pace
-	if (m_template->m_takeOffAndLandingSpeed > 0.0f && TheGlobalData->m_ra3Only &&
+	if (m_template->m_takeOffAndLandingSpeed > 0.0f && LogicPhysics::ownTakeOffAndLanding(obj) &&
 		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
 		!obj->isDisabledByType(DISABLED_HELD))
 		return handleRA3TakeOffAndLanding(obj, physics);
