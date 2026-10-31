@@ -2,38 +2,67 @@
 **	Command & Conquer Generals Zero Hour(tm) / OpenCNC
 **	Navigation redesign, Phase 2 (P2-2): tiled navmesh global layer on Detour.
 **
-**	See NAVIGATION-REDESIGN.md section 3.1. The map's pathfind grid (a 10-unit
-**	cell sampling of the world) is turned into a tiled Detour navmesh: the
-**	walkable cells of each 40x40-cell tile are greedily merged into rectangles
-**	(maximal-rectangle grid merge), each rectangle one convex polygon, and
-**	handed to dtCreateNavMeshData / dtNavMesh::addTile. Detour's runtime builds
-**	the tile-to-tile links itself. Gated by OpenCNCRules::pathPart(PATH_NAVMESH)
-**	(FEATURE_NEW_PATHFINDING; -ra3navmesh on one machine; default off); the old
-**	Pathfinder keeps serving every query until P2-3 switches the interface.
+**	The map's pathfind grid (a 10-unit cell sampling of the world) is turned
+**	into a tiled Detour navmesh, 40x40 cells a tile. Each tile is built with
+**	Recast from the grid as it is (OpenCNC batch B1, 2026-10-31): the ground
+**	layer's CLEAR cells become one-voxel spans of a flat heightfield, eroded by
+**	the size class's radius, partitioned into regions, traced into contours and
+**	polygons (Recast's tiled build: a border round the tile, the polygons'
+**	shared edges linked, the tile-border edges marked as portals so Detour
+**	links the tiles). The first version merged cells into rectangles by hand,
+**	without tile coordinates or any links: no path was ever found (pathfinding
+**	bugs 2-4 in the project doc "pathfinding group progress check").
+**
+**	Three size classes, as the grid pathfinder's radius (Pathfinder::
+**	getRadiusAndCenter: 0, 1, 2 cells): each its own mesh, eroded by that many
+**	cells, so a tank does not get a path through a one-cell gap.
+**
+**	The mesh is flat (height 0, Detour's y); waypoint heights come from the
+**	terrain. Gated by OpenCNCRules::pathPart(PATH_NAVMESH)
+**	(FEATURE_NEW_PATHFINDING; -ra3navmesh on one machine; default off).
+**	GGC_NAVMESH_STATS=1 prints the queries' outcomes every 900 frames.
 */
 
 #pragma once
 
 #include "Common/GameType.h"
 
+class Object;
+
 class NavMeshSystem
 {
 public:
+	enum { SIZE_CLASSES = 3 };	///< the grid pathfinder's radii 0, 1, 2
+
+	/// what became of the path queries (GGC_NAVMESH_STATS)
+	enum Outcome
+	{
+		OUTCOME_SERVED = 0,		///< the navmesh gave the path
+		OUTCOME_NO_START,		///< no polygon near the start
+		OUTCOME_NO_END,			///< no polygon near the goal
+		OUTCOME_SAME_POLY,		///< start and goal in one polygon (the grid's quick path handles it)
+		OUTCOME_PARTIAL,		///< the goal cannot be reached (or the path is too long): the grid finds the closest way
+		OUTCOME_FAILED,			///< Detour failed
+		OUTCOME_COUNT
+	};
+
 	NavMeshSystem();
 	~NavMeshSystem();
 
 	/// Zeroes everything (new map).
 	void reset();
 
-	/// Builds the ground-layer navmesh from the pathfinder grid. Flag off or
+	/// Builds the ground-layer navmeshes from the pathfinder grid. Flag off or
 	/// grid not ready: returns at once. Called lazily (the grid is classified
-	/// only after Pathfinder::newMap finishes).
+	/// only after Pathfinder::newMap finishes); afterwards rebuilds a few dirty
+	/// tiles a frame.
 	void buildIfNeeded();
 
-	/// P2-3: a straight-line waypoint path from the Detour navmesh, as the
-	/// engine's Path (the caller owns it). Null: no path (caller falls back to
-	/// the grid pathfinder). Height per waypoint from the terrain.
-	class Path *findPath(const Coord3D *from, const Coord3D *to);
+	/// P2-3: a straight-line waypoint path for this object (its size class)
+	/// from the Detour navmesh, as the engine's Path (the caller owns it).
+	/// Null: no path (the caller falls back to the grid pathfinder). Height per
+	/// waypoint from the terrain.
+	class Path *findPath(const Object *obj, const Coord3D *from, const Coord3D *to);
 
 	/// P2-4: the pathfind cells in this range changed (structure added/removed,
 	/// water moved): the tiles they touch are rebuilt, a few per frame.
@@ -45,12 +74,13 @@ public:
 	Bool isEnabled() const;
 	Bool isBuilt() const { return m_built; }
 
-	/// Debug stats of the last build.
+	/// Debug stats of the last build (all size classes).
 	Int getTileCount() const { return m_tileCount; }
 	Int getPolyCount() const { return m_polyCount; }
-	/// Audit A6: tiles that could not be built (dtCreateNavMeshData/addTile
-	/// failed). They are silently missing from the mesh, so watch this number.
+	/// Audit A6: tiles that could not be built (Recast, dtCreateNavMeshData or
+	/// addTile failed). They are missing from the mesh, so watch this number.
 	Int getBuildFailures() const { return m_buildFailures; }
+	Int getOutcomeCount(Outcome outcome) const { return m_outcomes[outcome]; }
 
 private:
 	class Impl;
@@ -59,10 +89,13 @@ private:
 	Int m_tileCount = 0;
 	Int m_polyCount = 0;
 	Int m_buildFailures = 0;
+	Int m_outcomes[OUTCOME_COUNT] = {};
 
-	/// Builds (or replaces) one tile from the pathfinder grid as it is now;
-	/// returns its polygon count (0: empty tile).
-	Int buildTile(Int tx, Int ty);
+	/// Builds (or replaces) one tile of one size class's mesh from the
+	/// pathfinder grid as it is now; returns its polygon count (0: empty tile).
+	Int buildTile(Int tx, Int ty, Int sizeClass);
+
+	void printStats() const;
 };
 
 /// The one navmesh system (created by GameLogic::init; see NavMeshSystem.cpp).

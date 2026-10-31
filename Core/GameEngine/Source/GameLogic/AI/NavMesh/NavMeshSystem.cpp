@@ -14,6 +14,8 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
 #include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/Pathfinder/PathNode.h"
 #include "GameLogic/Pathfinder/PathfindCell.h"
@@ -22,7 +24,10 @@
 
 #include <set>
 #include <vector>
+#include <stdio.h>
+#include <stdlib.h>
 
+#include "Recast.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshBuilder.h"
 #include "DetourNavMeshQuery.h"
@@ -33,23 +38,66 @@ namespace
 {
 	// Tile granularity: 40x40 pathfind cells = 400x400 world units.
 	const Int NAVMESH_TILE_CELLS = 40;
-	const Int NAVMESH_POLY_VERTS = 6;	// rectangles need 4; Detour pads to nvp
-	const Int NAVMESH_TILES_PER_FRAME = 2;	// rebuild budget per frame
+	const Int NAVMESH_POLY_VERTS = 6;	// Detour's most (DT_VERTS_PER_POLYGON)
+	const Int NAVMESH_TILES_PER_FRAME = 2;	// rebuild budget per frame (each tile: every size class)
+	const Int NAVMESH_MAX_PATH_POLYS = 512;
+	const Int NAVMESH_MAX_STRAIGHT = 256;
 
-	// A merged walkable rectangle of grid cells (cell coordinates).
-	struct Rect
+	// Recast: one voxel a grid cell; the walkable spans are one voxel high at height 0..1
+	const float NAVMESH_FLOOR_Y = 1.0f;	// the polygons' height (Detour's y)
+	const Int RECAST_WALKABLE_HEIGHT = 2;	// voxels of clearance a span needs (nothing is stacked: always met)
+	const Int RECAST_WALKABLE_CLIMB = 1;
+	const Int RECAST_MERGE_REGION_AREA = 400;	// small regions are merged into their neighbours (fewer polygons)
+	const float RECAST_MAX_ERROR = 1.0f;		// contour simplification, in cells
+
+	const Bool s_stats = []()
 	{
-		Int x0, y0, x1, y1;	// inclusive cell bounds
+		const char *e = getenv("GGC_NAVMESH_STATS");
+		return e != nullptr && e[0] != '0';
+	}();
+
+	const char *const s_outcomeNames[NavMeshSystem::OUTCOME_COUNT] =
+	{
+		"served", "no_start", "no_end", "same_poly", "partial", "failed"
 	};
+
+	// The object's size class: the grid pathfinder's radius in cells (Pathfinder::getRadiusAndCenter, which is
+	// protected there; the same arithmetic): 0 for most infantry, 1 for most vehicles, at most 2.
+	Int sizeClassOf(const Object *obj)
+	{
+		if (obj == nullptr)
+			return 0;
+		Real diameter = 2 * obj->getGeometryInfo().getBoundingCircleRadius();
+		if (diameter > PATHFIND_CELL_SIZE_F && diameter < 2.0f * PATHFIND_CELL_SIZE_F)
+			diameter = 2.0f * PATHFIND_CELL_SIZE_F;
+		Int iRadius = REAL_TO_INT_FLOOR(diameter / PATHFIND_CELL_SIZE_F + 0.3f);
+		if (iRadius == 0)
+			iRadius++;
+		iRadius /= 2;
+		return min(iRadius, (Int)NavMeshSystem::SIZE_CLASSES - 1);
+	}
 }
 
 // The Detour side (hidden from the engine's headers).
 class NavMeshSystem::Impl
 {
 public:
-	dtNavMesh *mesh = nullptr;
-	dtNavMeshQuery *query = nullptr;
-	std::set<std::pair<Int, Int>> dirtyTiles;	// P2-4: tiles to rebuild
+	dtNavMesh *mesh[SIZE_CLASSES] = {};
+	dtNavMeshQuery *query[SIZE_CLASSES] = {};
+	std::set<std::pair<Int, Int>> dirtyTiles;	// P2-4: tiles to rebuild (every size class)
+
+	void freeAll()
+	{
+		for (Int c = 0; c < SIZE_CLASSES; ++c)
+		{
+			if (query[c] != nullptr)
+				dtFreeNavMeshQuery(query[c]);
+			if (mesh[c] != nullptr)
+				dtFreeNavMesh(mesh[c]);
+			query[c] = nullptr;
+			mesh[c] = nullptr;
+		}
+	}
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -63,10 +111,7 @@ NavMeshSystem::NavMeshSystem()
 NavMeshSystem::~NavMeshSystem()
 {
 	TheNavMesh = nullptr;
-	if (m_impl->query != nullptr)
-		dtFreeNavMeshQuery(m_impl->query);
-	if (m_impl->mesh != nullptr)
-		dtFreeNavMesh(m_impl->mesh);
+	m_impl->freeAll();
 	delete m_impl;
 }
 
@@ -79,28 +124,35 @@ Bool NavMeshSystem::isEnabled() const
 //-------------------------------------------------------------------------------------------------
 void NavMeshSystem::reset()
 {
-	if (m_impl->query != nullptr)
-	{
-		dtFreeNavMeshQuery(m_impl->query);
-		m_impl->query = nullptr;
-	}
-	if (m_impl->mesh != nullptr)
-	{
-		dtFreeNavMesh(m_impl->mesh);
-		m_impl->mesh = nullptr;
-	}
+	if (s_stats && m_built)
+		printStats();
+	m_impl->freeAll();
 	m_impl->dirtyTiles.clear();
 	m_built = false;
 	m_tileCount = 0;
 	m_polyCount = 0;
 	m_buildFailures = 0;
+	for (Int i = 0; i < OUTCOME_COUNT; ++i)
+		m_outcomes[i] = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
-// Builds one tile's data from the pathfinder grid (the walkable CLEAR cells,
-// greedily merged into rectangles) and replaces it in the mesh.
+void NavMeshSystem::printStats() const
+{
+	fprintf(stderr, "[navmesh] f%u tiles %d polys %d failures %d; queries:", TheGameLogic ? TheGameLogic->getFrame() : 0u,
+		m_tileCount, m_polyCount, m_buildFailures);
+	for (Int i = 0; i < OUTCOME_COUNT; ++i)
+		fprintf(stderr, " %s=%d", s_outcomeNames[i], m_outcomes[i]);
+	fprintf(stderr, "\n");
+}
+
 //-------------------------------------------------------------------------------------------------
-Int NavMeshSystem::buildTile(Int tx, Int ty)
+// Builds one tile of one size class's mesh with Recast from the pathfinder grid (the ground layer's CLEAR cells) and
+// replaces it in the mesh. Recast's tiled build: the heightfield covers the tile and a border round it, so the regions,
+// the erosion and the contours at the tile's edge see the cells beyond it; the polygons are clipped to the tile, their
+// edges on the tile's border marked as portals (Detour links them to the neighbouring tiles' when they are added).
+//-------------------------------------------------------------------------------------------------
+Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 {
 	Pathfinder *pf = TheAI->pathfinder();
 	const ICoord2D extent = *pf->getExtent();
@@ -110,131 +162,119 @@ Int NavMeshSystem::buildTile(Int tx, Int ty)
 	const Int cy0 = ty * NAVMESH_TILE_CELLS;
 	if (cx0 >= cellsX || cy0 >= cellsY)
 		return 0;
-	const Int cx1 = min(cx0 + NAVMESH_TILE_CELLS, cellsX) - 1;
-	const Int cy1 = min(cy0 + NAVMESH_TILE_CELLS, cellsY) - 1;
 
-	// Walkable bitmap of this tile.
-	std::vector<Bool> walk((cx1 - cx0 + 1) * (cy1 - cy0 + 1), FALSE);
+	const Int radius = sizeClass;		// erosion, in cells
+	const Int border = radius + 3;		// as RecastDemo: the walkable radius and a few cells
+	const Int size = NAVMESH_TILE_CELLS + 2 * border;
+	const float cs = (float)PATHFIND_CELL_SIZE;
+
+	const float bmin[3] = { (cx0 - border) * cs, 0.0f, (cy0 - border) * cs };
+	const float bmax[3] = { (cx0 + NAVMESH_TILE_CELLS + border) * cs, 4.0f, (cy0 + NAVMESH_TILE_CELLS + border) * cs };
+
+	rcContext ctx(false);
+	rcHeightfield *hf = rcAllocHeightfield();
+	if (hf == nullptr || !rcCreateHeightfield(&ctx, *hf, size, size, bmin, bmax, cs, 1.0f))
+	{
+		rcFreeHeightField(hf);
+		++m_buildFailures;
+		return 0;
+	}
 	Int walkable = 0;
-	for (Int y = cy0; y <= cy1; ++y)
-		for (Int x = cx0; x <= cx1; ++x)
+	for (Int z = 0; z < size; ++z)
+	{
+		for (Int x = 0; x < size; ++x)
 		{
-			const PathfindCell *c = pf->getCell(LAYER_GROUND, x, y);
-			const Bool w = c != nullptr && c->getType() == PathfindCell::CELL_CLEAR;
-			walk[(y - cy0) * (cx1 - cx0 + 1) + (x - cx0)] = w;
-			if (w)
+			const Int gx = cx0 - border + x;
+			const Int gy = cy0 - border + z;
+			if (gx < 0 || gy < 0 || gx >= cellsX || gy >= cellsY)
+				continue;
+			const PathfindCell *c = pf->getCell(LAYER_GROUND, gx, gy);
+			if (c == nullptr || c->getType() != PathfindCell::CELL_CLEAR)
+				continue;
+			rcAddSpan(&ctx, *hf, x, z, 0, 1, RC_WALKABLE_AREA, 1);
+			if (x >= border && x < border + NAVMESH_TILE_CELLS && z >= border && z < border + NAVMESH_TILE_CELLS)
 				++walkable;
 		}
+	}
 	if (walkable == 0)
 	{
-		// An empty tile still replaces whatever was there before.
+		rcFreeHeightField(hf);
 		return 0;
 	}
 
-	// Greedy maximal-rectangle merge of the walkable cells.
-	std::vector<Rect> rects;
-	const Int w = cx1 - cx0 + 1, h = cy1 - cy0 + 1;
-	for (Int y = 0; y < h; ++y)
+	rcCompactHeightfield *chf = rcAllocCompactHeightfield();
+	Bool ok = chf != nullptr && rcBuildCompactHeightfield(&ctx, RECAST_WALKABLE_HEIGHT, RECAST_WALKABLE_CLIMB, *hf, *chf);
+	rcFreeHeightField(hf);
+	if (ok && radius > 0)
+		ok = rcErodeWalkableArea(&ctx, radius, *chf);
+	if (ok)
+		ok = rcBuildDistanceField(&ctx, *chf);
+	if (ok)
+		ok = rcBuildRegions(&ctx, *chf, border, 0, RECAST_MERGE_REGION_AREA);
+	rcContourSet *cset = ok ? rcAllocContourSet() : nullptr;
+	if (ok)
+		ok = cset != nullptr && rcBuildContours(&ctx, *chf, RECAST_MAX_ERROR, 0, *cset);
+	rcFreeCompactHeightfield(chf);
+	rcPolyMesh *pmesh = ok ? rcAllocPolyMesh() : nullptr;
+	if (ok)
+		ok = pmesh != nullptr && rcBuildPolyMesh(&ctx, *cset, NAVMESH_POLY_VERTS, *pmesh);
+	rcFreeContourSet(cset);
+	if (!ok)
 	{
-		for (Int x = 0; x < w; ++x)
-		{
-			if (!walk[y * w + x])
-				continue;
-			Int xEnd = x;
-			while (xEnd < w && walk[y * w + xEnd])
-				++xEnd;
-			Int yEnd = y;
-			Bool grow = TRUE;
-			while (grow && yEnd + 1 < h)
-			{
-				for (Int xx = x; xx < xEnd; ++xx)
-					if (!walk[(yEnd + 1) * w + xx])
-					{
-						grow = FALSE;
-						break;
-					}
-				if (grow)
-					++yEnd;
-			}
-			rects.push_back({cx0 + x, cy0 + y, cx0 + xEnd - 1, cy0 + yEnd});
-			for (Int yy = y; yy <= yEnd; ++yy)
-				for (Int xx = x; xx < xEnd; ++xx)
-					walk[yy * w + xx] = FALSE;
-		}
+		rcFreePolyMesh(pmesh);
+		++m_buildFailures;
+		DEBUG_LOG(("NavMeshSystem: Recast failed for tile %d,%d class %d", tx, ty, sizeClass));
+		return 0;
 	}
-
-	// Rectangle corners as quantized ushort voxels from the tile's bmin (cs=1).
-	std::vector<unsigned short> verts;
-	std::vector<unsigned short> polys;
-	std::vector<unsigned short> polyFlags;
-	std::vector<unsigned char> polyAreas;
-	const float bx = (float)(cx0 * PATHFIND_CELL_SIZE);
-	const float by = (float)(cy0 * PATHFIND_CELL_SIZE);
-	for (size_t r = 0; r < rects.size(); ++r)
+	const Int polyCount = pmesh->npolys;
+	if (polyCount == 0)
 	{
-		const Rect &rc = rects[r];
-		const float x0 = (float)(rc.x0 * PATHFIND_CELL_SIZE) - bx;
-		const float x1 = (float)((rc.x1 + 1) * PATHFIND_CELL_SIZE) - bx;
-		const float y0 = (float)(rc.y0 * PATHFIND_CELL_SIZE) - by;
-		const float y1 = (float)((rc.y1 + 1) * PATHFIND_CELL_SIZE) - by;
-		const unsigned short base = (unsigned short)(verts.size() / 3);
-		const float quad[4][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};	// CCW in xz
-		for (Int q = 0; q < 4; ++q)
-		{
-			verts.push_back((unsigned short)(quad[q][0] + 0.5f));
-			verts.push_back(10);	// y (height) 10 voxels above bmin[1]
-			verts.push_back((unsigned short)(quad[q][1] + 0.5f));
-		}
-		unsigned short p[NAVMESH_POLY_VERTS * 2];
-		for (Int q = 0; q < NAVMESH_POLY_VERTS; ++q)
-			p[q] = q < 4 ? (unsigned short)(base + q) : 0xffff;
-		for (Int q = 0; q < NAVMESH_POLY_VERTS; ++q)
-			p[NAVMESH_POLY_VERTS + q] = 0xffff;	// border edges: Detour links tiles itself
-		for (Int q = 0; q < NAVMESH_POLY_VERTS * 2; ++q)
-			polys.push_back(p[q]);
-		polyFlags.push_back(1);		// walkable
-		polyAreas.push_back(0);		// ground
+		rcFreePolyMesh(pmesh);	// everything eroded away
+		return 0;
 	}
+	for (Int i = 0; i < polyCount; ++i)
+		pmesh->flags[i] = 1;	// walkable
 
 	dtNavMeshCreateParams tp;
 	memset(&tp, 0, sizeof(tp));
-	tp.verts = verts.data();
-	tp.vertCount = (int)(verts.size() / 3);
-	tp.polys = polys.data();
-	tp.polyCount = (int)rects.size();
-	tp.nvp = NAVMESH_POLY_VERTS;
-	tp.polyFlags = polyFlags.data();
-	tp.polyAreas = polyAreas.data();
-	tp.walkableHeight = 20.0f;
-	tp.walkableRadius = 5.0f;
-	tp.walkableClimb = 10.0f;
-	tp.bmin[0] = (float)(cx0 * PATHFIND_CELL_SIZE);
-	tp.bmin[1] = -10.0f;
-	tp.bmin[2] = (float)(cy0 * PATHFIND_CELL_SIZE);
-	tp.bmax[0] = (float)((cx1 + 1) * PATHFIND_CELL_SIZE);
-	tp.bmax[1] = 10.0f;
-	tp.bmax[2] = (float)((cy1 + 1) * PATHFIND_CELL_SIZE);
-	tp.cs = 1.0f;
+	tp.verts = pmesh->verts;
+	tp.vertCount = pmesh->nverts;
+	tp.polys = pmesh->polys;
+	tp.polyAreas = pmesh->areas;
+	tp.polyFlags = pmesh->flags;
+	tp.polyCount = pmesh->npolys;
+	tp.nvp = pmesh->nvp;
+	tp.walkableHeight = (float)RECAST_WALKABLE_HEIGHT;
+	tp.walkableRadius = radius * cs;
+	tp.walkableClimb = (float)RECAST_WALKABLE_CLIMB;
+	tp.tileX = tx;
+	tp.tileY = ty;
+	tp.tileLayer = 0;
+	rcVcopy(tp.bmin, pmesh->bmin);
+	rcVcopy(tp.bmax, pmesh->bmax);
+	tp.cs = cs;
 	tp.ch = 1.0f;
 	tp.buildBvTree = true;
 
 	unsigned char *data = nullptr;
 	int dataSize = 0;
-	if (!dtCreateNavMeshData(&tp, &data, &dataSize) || data == nullptr)
+	ok = dtCreateNavMeshData(&tp, &data, &dataSize) && data != nullptr;
+	rcFreePolyMesh(pmesh);
+	if (!ok)
 	{
-		++m_buildFailures;	// audit A6: the tile silently misses from the mesh
-		DEBUG_LOG(("NavMeshSystem: dtCreateNavMeshData failed for tile %d,%d", tx, ty));
+		++m_buildFailures;	// audit A6: the tile misses from the mesh
+		DEBUG_LOG(("NavMeshSystem: dtCreateNavMeshData failed for tile %d,%d class %d", tx, ty, sizeClass));
 		return 0;
 	}
 	dtTileRef ref = 0;
-	if (dtStatusFailed(m_impl->mesh->addTile(data, dataSize, DT_TILE_FREE_DATA, 0, &ref)))
+	if (dtStatusFailed(m_impl->mesh[sizeClass]->addTile(data, dataSize, DT_TILE_FREE_DATA, 0, &ref)))
 	{
 		++m_buildFailures;	// audit A6
-		DEBUG_LOG(("NavMeshSystem: addTile failed for tile %d,%d", tx, ty));
+		DEBUG_LOG(("NavMeshSystem: addTile failed for tile %d,%d class %d", tx, ty, sizeClass));
 		dtFree(data);
 		return 0;
 	}
-	return (Int)rects.size();
+	return polyCount;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -257,6 +297,8 @@ void NavMeshSystem::buildIfNeeded()
 			return;
 		const Int cellsX = extent.x + 1;
 		const Int cellsY = extent.y + 1;
+		const Int tilesX = (cellsX + NAVMESH_TILE_CELLS - 1) / NAVMESH_TILE_CELLS;
+		const Int tilesY = (cellsY + NAVMESH_TILE_CELLS - 1) / NAVMESH_TILE_CELLS;
 
 		dtNavMeshParams params;
 		const float tileWorld = (float)(NAVMESH_TILE_CELLS * PATHFIND_CELL_SIZE);
@@ -265,44 +307,55 @@ void NavMeshSystem::buildIfNeeded()
 		params.orig[2] = 0.0f;
 		params.tileWidth = tileWorld;
 		params.tileHeight = tileWorld;
-		params.maxTiles = (cellsX / NAVMESH_TILE_CELLS + 2) * (cellsY / NAVMESH_TILE_CELLS + 2);
-		params.maxPolys = 4096;
+		params.maxTiles = tilesX * tilesY;
+		params.maxPolys = 4096;		// per tile
 
-		m_impl->mesh = dtAllocNavMesh();
-		if (m_impl->mesh == nullptr || dtStatusFailed(m_impl->mesh->init(&params)))
+		for (Int c = 0; c < SIZE_CLASSES; ++c)
 		{
-			DEBUG_LOG(("NavMeshSystem: dtNavMesh init failed"));
-			reset();
-			return;
+			m_impl->mesh[c] = dtAllocNavMesh();
+			if (m_impl->mesh[c] == nullptr || dtStatusFailed(m_impl->mesh[c]->init(&params)))
+			{
+				DEBUG_LOG(("NavMeshSystem: dtNavMesh init failed"));
+				reset();
+				return;
+			}
 		}
 
-		const Int tilesX = (cellsX + NAVMESH_TILE_CELLS - 1) / NAVMESH_TILE_CELLS;
-		const Int tilesY = (cellsY + NAVMESH_TILE_CELLS - 1) / NAVMESH_TILE_CELLS;
 		for (Int ty = 0; ty < tilesY; ++ty)
 			for (Int tx = 0; tx < tilesX; ++tx)
-			{
-				const Int polys = buildTile(tx, ty);
-				if (polys > 0)
+				for (Int c = 0; c < SIZE_CLASSES; ++c)
 				{
-					++m_tileCount;
-					m_polyCount += polys;
+					const Int polys = buildTile(tx, ty, c);
+					if (polys > 0)
+					{
+						++m_tileCount;
+						m_polyCount += polys;
+					}
 				}
-			}
 
 		m_built = true;
 		DEBUG_LOG(("NavMeshSystem: built %d tiles, %d polygons, %d build failures (map %dx%d cells)", m_tileCount, m_polyCount, m_buildFailures, cellsX, cellsY));
+		if (s_stats)
+			fprintf(stderr, "[navmesh] built: %dx%d tiles x %d size classes, %d tiles with polygons, %d polygons, %d failures\n",
+				tilesX, tilesY, (Int)SIZE_CLASSES, m_tileCount, m_polyCount, m_buildFailures);
 
-		m_impl->query = dtAllocNavMeshQuery();
-		if (m_impl->query == nullptr || dtStatusFailed(m_impl->query->init(m_impl->mesh, 2048)))
+		for (Int c = 0; c < SIZE_CLASSES; ++c)
 		{
-			DEBUG_LOG(("NavMeshSystem: dtNavMeshQuery init failed"));
-			dtFreeNavMeshQuery(m_impl->query);
-			m_impl->query = nullptr;
+			m_impl->query[c] = dtAllocNavMeshQuery();
+			if (m_impl->query[c] == nullptr || dtStatusFailed(m_impl->query[c]->init(m_impl->mesh[c], 2048)))
+			{
+				DEBUG_LOG(("NavMeshSystem: dtNavMeshQuery init failed"));
+				dtFreeNavMeshQuery(m_impl->query[c]);
+				m_impl->query[c] = nullptr;
+			}
 		}
 		return;
 	}
 
-	// P2-4: rebuild a few dirty tiles per frame.
+	if (s_stats && TheGameLogic != nullptr && TheGameLogic->getFrame() % 900 == 0)
+		printStats();
+
+	// P2-4: rebuild a few dirty tiles per frame (every size class of each).
 	Int rebuilt = 0;
 	while (!m_impl->dirtyTiles.empty() && rebuilt < NAVMESH_TILES_PER_FRAME)
 	{
@@ -311,19 +364,22 @@ void NavMeshSystem::buildIfNeeded()
 		const Int ty = it->second;
 		m_impl->dirtyTiles.erase(it);
 
-		// Replace: drop the old tile, then rebuild from the grid as it is now.
-		const dtMeshTile *tile = const_cast<const dtNavMesh *>(m_impl->mesh)->getTileAt(tx, ty, 0);
-		if (tile != nullptr)
+		for (Int c = 0; c < SIZE_CLASSES; ++c)
 		{
-			m_polyCount -= tile->header->polyCount;
-			--m_tileCount;
-			m_impl->mesh->removeTile(m_impl->mesh->getTileRef(tile), nullptr, nullptr);
-		}
-		const Int polys = buildTile(tx, ty);
-		if (polys > 0)
-		{
-			++m_tileCount;
-			m_polyCount += polys;
+			// Replace: drop the old tile, then rebuild from the grid as it is now.
+			const dtMeshTile *tile = const_cast<const dtNavMesh *>(m_impl->mesh[c])->getTileAt(tx, ty, 0);
+			if (tile != nullptr && tile->header != nullptr)
+			{
+				m_polyCount -= tile->header->polyCount;
+				--m_tileCount;
+				m_impl->mesh[c]->removeTile(m_impl->mesh[c]->getTileRef(tile), nullptr, nullptr);
+			}
+			const Int polys = buildTile(tx, ty, c);
+			if (polys > 0)
+			{
+				++m_tileCount;
+				m_polyCount += polys;
+			}
 		}
 		++rebuilt;
 	}
@@ -332,15 +388,17 @@ void NavMeshSystem::buildIfNeeded()
 //-------------------------------------------------------------------------------------------------
 // P2-4: the pathfind cells in this range changed (a structure appeared or went
 // away, the water moved, ...): the tiles they touch are rebuilt from the grid.
+// The erosion and Recast's border reach a few cells into the neighbouring tiles.
 //-------------------------------------------------------------------------------------------------
 void NavMeshSystem::markDirtyCells(Int x0, Int y0, Int x1, Int y1)
 {
 	if (!isEnabled() || !m_built)
 		return;
-	const Int tx0 = x0 / NAVMESH_TILE_CELLS;
-	const Int ty0 = y0 / NAVMESH_TILE_CELLS;
-	const Int tx1 = x1 / NAVMESH_TILE_CELLS;
-	const Int ty1 = y1 / NAVMESH_TILE_CELLS;
+	const Int reach = (SIZE_CLASSES - 1) + 3;	// the largest class's border
+	const Int tx0 = max(0, x0 - reach) / NAVMESH_TILE_CELLS;
+	const Int ty0 = max(0, y0 - reach) / NAVMESH_TILE_CELLS;
+	const Int tx1 = (x1 + reach) / NAVMESH_TILE_CELLS;
+	const Int ty1 = (y1 + reach) / NAVMESH_TILE_CELLS;
 	for (Int ty = ty0; ty <= ty1; ++ty)
 		for (Int tx = tx0; tx <= tx1; ++tx)
 			m_impl->dirtyTiles.insert(std::make_pair(tx, ty));
@@ -353,56 +411,109 @@ void NavMeshSystem::markAllDirty()
 {
 	if (!isEnabled() || !m_built)
 		return;
-	for (Int i = 0; i < m_impl->mesh->getMaxTiles(); ++i)
-	{
-		const dtMeshTile *tile = const_cast<const dtNavMesh *>(m_impl->mesh)->getTile(i);
-		if (tile != nullptr && tile->header != nullptr)
-			m_impl->dirtyTiles.insert(std::make_pair(tile->header->x, tile->header->y));
-	}
+	Pathfinder *pf = TheAI->pathfinder();
+	const ICoord2D extent = *pf->getExtent();
+	const Int tilesX = (extent.x + 1 + NAVMESH_TILE_CELLS - 1) / NAVMESH_TILE_CELLS;
+	const Int tilesY = (extent.y + 1 + NAVMESH_TILE_CELLS - 1) / NAVMESH_TILE_CELLS;
+	for (Int ty = 0; ty < tilesY; ++ty)
+		for (Int tx = 0; tx < tilesX; ++tx)
+			m_impl->dirtyTiles.insert(std::make_pair(tx, ty));
 }
 
 //-------------------------------------------------------------------------------------------------
 // P2-3: Detour straight-line path as the engine's Path. World (x, y-plane, z-up)
-// maps to Detour's (x, y=height, z=y-plane). Waypoint heights come from the
-// terrain so units stay glued to the ground.
+// maps to Detour's (x, y=height, z=y-plane); the mesh is flat at NAVMESH_FLOOR_Y.
+// Waypoint heights come from the terrain so units stay glued to the ground.
+// A goal that cannot be reached (Detour's partial result: the path ends at the
+// polygon nearest the goal) or a path longer than NAVMESH_MAX_PATH_POLYS goes to
+// the grid pathfinder, which has its own rules for the closest reachable spot.
 //-------------------------------------------------------------------------------------------------
-Path *NavMeshSystem::findPath(const Coord3D *from, const Coord3D *to)
+Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coord3D *to)
 {
-	if (!m_built || m_impl->query == nullptr)
+	if (!m_built)
 		return nullptr;
 
-	static const float extents[3] = { 50.0f, 50.0f, 50.0f };
-	const float startPos[3] = { from->x, from->z, from->y };
-	const float endPos[3] = { to->x, to->z, to->y };
+	const Int sizeClass = sizeClassOf(obj);
+	dtNavMeshQuery *query = m_impl->query[sizeClass];
+	if (query == nullptr)
+		return nullptr;
+
+	dtQueryFilter filter;
+	filter.setIncludeFlags(1);
+	filter.setExcludeFlags(0);
+
+	// a unit beside a building may stand on a cell the grid marks as the building's: look up to three cells away
+	const float cs = (float)PATHFIND_CELL_SIZE;
+	const float extents[3] = { 3.0f * cs, 4.0f, 3.0f * cs };
+	const float startPos[3] = { from->x, NAVMESH_FLOOR_Y, from->y };
+	const float endPos[3] = { to->x, NAVMESH_FLOOR_Y, to->y };
 
 	dtPolyRef startPoly = 0, endPoly = 0;
-	if (dtStatusFailed(m_impl->query->findNearestPoly(startPos, extents, nullptr, &startPoly, nullptr)) || startPoly == 0)
+	float startPt[3], endPt[3];
+	if (dtStatusFailed(query->findNearestPoly(startPos, extents, &filter, &startPoly, startPt)) || startPoly == 0)
+	{
+		++m_outcomes[OUTCOME_NO_START];
 		return nullptr;
-	if (dtStatusFailed(m_impl->query->findNearestPoly(endPos, extents, nullptr, &endPoly, nullptr)) || endPoly == 0)
+	}
+	if (dtStatusFailed(query->findNearestPoly(endPos, extents, &filter, &endPoly, endPt)) || endPoly == 0)
+	{
+		++m_outcomes[OUTCOME_NO_END];
 		return nullptr;
+	}
 	if (startPoly == endPoly)
+	{
+		++m_outcomes[OUTCOME_SAME_POLY];
 		return nullptr;	// trivial: the grid's isLinePassable / quick path handles it
+	}
 
-	dtPolyRef pathPolys[128];
+	dtPolyRef pathPolys[NAVMESH_MAX_PATH_POLYS];
 	int pathCount = 0;
-	if (dtStatusFailed(m_impl->query->findPath(startPoly, endPoly, startPos, endPos, nullptr, pathPolys, &pathCount, 128)) || pathCount <= 0)
+	const dtStatus st = query->findPath(startPoly, endPoly, startPt, endPt, &filter, pathPolys, &pathCount,
+		NAVMESH_MAX_PATH_POLYS);
+	if (dtStatusFailed(st) || pathCount <= 0)
+	{
+		++m_outcomes[OUTCOME_FAILED];
 		return nullptr;
+	}
+	if (dtStatusDetail(st, DT_PARTIAL_RESULT) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL) || pathPolys[pathCount - 1] != endPoly)
+	{
+		++m_outcomes[OUTCOME_PARTIAL];
+		return nullptr;
+	}
 
-	float straight[3 * 128];
+	float straight[3 * NAVMESH_MAX_STRAIGHT];
 	int straightCount = 0;
-	if (dtStatusFailed(m_impl->query->findStraightPath(startPos, endPos, pathPolys, pathCount, straight, nullptr, nullptr, &straightCount, 128)) || straightCount < 2)
+	const dtStatus sst = query->findStraightPath(startPt, endPt, pathPolys, pathCount, straight, nullptr, nullptr,
+		&straightCount, NAVMESH_MAX_STRAIGHT);
+	if (dtStatusFailed(sst) || straightCount < 2 || dtStatusDetail(sst, DT_BUFFER_TOO_SMALL))
+	{
+		++m_outcomes[OUTCOME_FAILED];
 		return nullptr;
+	}
 
 	Path *path = newInstance(Path);
 	for (Int i = 0; i < straightCount; ++i)
 	{
-		const float sx = straight[i * 3 + 0];
-		const float sy = straight[i * 3 + 2];	// Detour z = world y
 		Coord3D pos;
-		pos.x = sx;
-		pos.y = sy;
-		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(sx, sy) : 0.0f;
+		// the first point is where the unit is and the last its goal (not the polygons' nearest points)
+		if (i == 0)
+		{
+			pos.x = from->x;
+			pos.y = from->y;
+		}
+		else if (i == straightCount - 1)
+		{
+			pos.x = to->x;
+			pos.y = to->y;
+		}
+		else
+		{
+			pos.x = straight[i * 3 + 0];
+			pos.y = straight[i * 3 + 2];	// Detour z = world y
+		}
+		pos.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
 		path->appendNode(&pos, LAYER_GROUND);
 	}
+	++m_outcomes[OUTCOME_SERVED];
 	return path;
 }

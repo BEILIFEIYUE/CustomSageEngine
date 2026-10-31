@@ -1841,9 +1841,14 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		// compute a ground-based path
 		// OpenCNC nav redesign P2-3: the Detour navmesh serves the query first;
 		// any miss falls through to the grid pathfinder exactly as before.
-		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr)
+		// (B1, pathfinding bug 5) The navmesh is the ground layer's land: only
+		// for units that go on land alone, on the ground layer both ends; a unit
+		// blocked and stuck keeps the grid's patched path.
+		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+			&& surfaces == LOCOMOTORSURFACE_GROUND && getObject()->getLayer() == LAYER_GROUND
+			&& destinationLayer == LAYER_GROUND && !m_isBlockedAndStuck)
 		{
-			theNewPath = TheNavMesh->findPath(getObject()->getPosition(), destination);
+			theNewPath = TheNavMesh->findPath(getObject(), getObject()->getPosition(), destination);
 			if (theNewPath != nullptr)
 				theNewPath->markOptimized();
 		}
