@@ -2378,6 +2378,11 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 							}
 						}
 
+						// OpenCNC (B2, pathfinding bug 1): the steering's solved velocity
+						// bends the goal and caps the speed; the locomotor drives as always
+						if (TheSteering != nullptr && isDoingGroundMovement())
+							TheSteering->steerLocomotorGoal(getObject(), goalPos, speed);
+
 						m_curLocomotor->locoUpdate_moveTowardsPosition(getObject(), goalPos,
 							onPathDistToGoal+getPathExtraDistance(), speed, &blocked);
 

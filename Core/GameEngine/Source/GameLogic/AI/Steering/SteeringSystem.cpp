@@ -17,6 +17,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Pathfinder/Path.h"
@@ -27,12 +29,29 @@
 
 #include <map>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include <algorithm>
 
 #include <RVO.h>
 
 SteeringSystem *TheSteering = nullptr;
+
+namespace
+{
+	// (B2) tuning aids for tests (read once; the defaults are the values in use): GGC_STEER_TH / GGC_STEER_THO the
+	// time horizons in seconds (other units / obstacles), GGC_STEER_RSCALE the agent radius as a share of the bounding
+	// circle, GGC_STEER_PUSH=1 steered units keep the physics' spring push
+	Real envReal(const char *name, Real def)
+	{
+		const char *e = getenv(name);
+		return e != nullptr && e[0] != 0 ? (Real)atof(e) : def;
+	}
+	const Real s_timeHorizonSec = envReal("GGC_STEER_TH", 1.0f);
+	const Real s_timeHorizonObstSec = envReal("GGC_STEER_THO", 1.0f);
+	const Real s_radiusScale = envReal("GGC_STEER_RSCALE", 1.0f);
+	const Bool s_keepPush = envReal("GGC_STEER_PUSH", 0.0f) != 0.0f;
+}
 
 // The RVO2 side of the system (hidden from the engine's headers).
 class SteeringSystem::Impl
@@ -67,8 +86,9 @@ public:
 
 	Impl()
 	{
-		// Placeholder parameters; P1-S5 tunes them (NAVIGATION-REDESIGN.md 4.4 step 5).
-		sim.setTimeStep(1.0f / 30.0f);
+		// (B2, bug 7) RVO2 works in logic frames: velocities are per frame (as the physics'), the time step is one
+		// frame, the horizons are in frames (set per agent in update()).
+		sim.setTimeStep(1.0f);
 		sim.setAgentDefaults(
 			15.0f,		// neighborDist
 			10,			// maxNeighbors
@@ -106,7 +126,11 @@ void SteeringSystem::reset()
 	m_impl = new Impl;
 	m_agentCount = 0;
 	m_needsObstacleRebuild = false;
+	m_obstaclesDirty = false;
 	m_obstacleIds.clear();
+	m_intent.clear();
+	m_solved.clear();
+	m_appliedFrame.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -234,7 +258,7 @@ void SteeringSystem::registerObstacle(const Object *obj)
 	{
 		m_impl->obstacles[obj->getID()] = obstNo;
 		m_obstacleIds.push_back(obj->getID());
-		m_impl->sim.processObstacles();
+		m_obstaclesDirty = true;	// (B2) the tree is built once, before the next solve
 	}
 }
 
@@ -349,7 +373,7 @@ void SteeringSystem::buildTerrainObstacles()
 	}
 
 	if (added > 0)
-		m_impl->sim.processObstacles();
+		m_obstaclesDirty = true;	// (B2) built before the next solve
 	DEBUG_LOG(("SteeringSystem: terrain obstacles: %d line segments", added));
 }
 
@@ -357,13 +381,17 @@ void SteeringSystem::buildTerrainObstacles()
 void SteeringSystem::update()
 {
 	m_agentCount = 0;
+	// (B2) the units steered this frame were marked by their doLocomotor; the collisions (PartitionManager, before this
+	// pass) have asked isSteered already. The next frame's marks start from nothing.
+	m_appliedFrame.clear();
+	m_solved.clear();
+	std::map<ObjectID, Intent> intents;	// (B2) this frame's doLocomotor intents (the map starts empty for the next)
+	intents.swap(m_intent);
 	if (!isEnabled())
 		return;
 
-	// The RVO timestep must match the logic rate: RA3 runs 15 frames a second
-	// (Sage logic rate), and a 1/30 step doubled every solved velocity's
-	// horizon (the choke/column pile-ups: collisions 10->446/frame).
-	m_impl->sim.setTimeStep(1.0f / (Real)LOGICFRAMES_PER_SECOND);
+	// (B2, bug 7) one RVO step = one logic frame; velocities per frame.
+	m_impl->sim.setTimeStep(1.0f);
 
 	// P1-S3: an obstacle went away (RVO2 cannot remove in place): rebuild the
 	// whole set (terrain + live structures); the units re-register from their
@@ -454,6 +482,23 @@ void SteeringSystem::update()
 			}
 		}
 
+		// (B2) The locomotor's own goal point this frame (doLocomotor): the
+		// direction toward it. The path's first segment (above) is only the
+		// fallback: once past that segment's start it points the wrong way.
+		const std::map<ObjectID, Intent>::const_iterator intent = intents.find(it->first);
+		const Bool hasIntent = intent != intents.end() && intent->second.frame == TheGameLogic->getFrame();
+		if (hasIntent)
+		{
+			const Real ix = intent->second.gx - obj->getPosition()->x;
+			const Real iy = intent->second.gy - obj->getPosition()->y;
+			const Real il = sqrtf(ix * ix + iy * iy);
+			if (il > 0.01f)
+			{
+				dir.x = ix / il;
+				dir.y = iy / il;
+			}
+		}
+
 		// The field's steepest descent replaces the path's direction for the
 		// members of a large group (same goal); the path stays as the fallback.
 		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_FLOWFIELD) && TheFlowField != nullptr)
@@ -500,21 +545,32 @@ void SteeringSystem::update()
 		}
 
 		const Coord3D *pos = obj->getPosition();
-		const Real radius = obj->getGeometryInfo().getBoundingCircleRadius();
+		const Real radius = obj->getGeometryInfo().getBoundingCircleRadius() * s_radiusScale;
 
-		// Desired speed: the unit's real measured speed (its physics), so the
-		// intent keeps up with how fast the unit actually travels; at least a
-		// walking pace so a stopped-but-pathed unit still intents to move.
+		// (B2, bug 7) Desired speed, per frame: what doLocomotor gave the
+		// locomotor this frame (the AI's desired speed, at most the locomotor's
+		// top speed in this damage state, the bump limit). It was the measured
+		// speed, at least 15 a frame (225 a second: faster than every unit).
+		// No intent this frame (the unit is not following its path): zero, the
+		// unit is only a neighbour for the others.
 		PhysicsBehavior *phys = obj->getPhysics();
-		const Real measured = phys != nullptr ? phys->getVelocityMagnitude() : 0.0f;
-		const Real prefSpeed = max(15.0f, measured);
+		const Real prefSpeed = hasIntent ? intent->second.speed : 0.0f;
+		const Real fps = (Real)LOGICFRAMES_PER_SECOND;
+		// frames: other units and obstacles (buildings, cliffs) one second ahead (B2 tuning: the best balance of the
+		// three steering scenarios; 0.75-2 s tried)
+		const Real timeHorizon = s_timeHorizonSec * fps;
+		const Real timeHorizonObst = s_timeHorizonObstSec * fps;
 
 		const size_t ndx = it->second;
 		if (ndx < m_impl->sim.getNumAgents())
 		{
 			m_impl->sim.setAgentPosition(ndx, RVO::Vector2(pos->x, pos->y));
 			m_impl->sim.setAgentRadius(ndx, radius);
-			m_impl->sim.setAgentMaxSpeed(ndx, prefSpeed * 1.2f);
+			m_impl->sim.setAgentMaxSpeed(ndx, prefSpeed);
+			m_impl->sim.setAgentTimeHorizon(ndx, timeHorizon);
+			m_impl->sim.setAgentTimeHorizonObst(ndx, timeHorizonObst);
+			// the neighbours that can matter within the horizon (both moving at this speed)
+			m_impl->sim.setAgentNeighborDist(ndx, max(60.0f, 2.0f * prefSpeed * timeHorizon + 2.0f * radius));
 			// Audit A3: ORCA must know the unit's REAL velocity (the last solved
 			// one may have been bent by the turn cone or eaten by friction), or
 			// the velocity obstacles are built on a wrong assumption.
@@ -534,7 +590,9 @@ void SteeringSystem::update()
 					wantSpeed = 0.0f;
 			}
 			m_impl->sim.setAgentPrefVelocity(ndx, wantSpeed * RVO::Vector2(dir.x, dir.y));
-			m_impl->frameInputs.push_back({it->first, ndx, wantSpeed * dir.x, wantSpeed * dir.y});
+			// (B2) at its goal the unit is still a neighbour for the others, but its own locomotor brings it in
+			if (wantSpeed > 0.0f)
+				m_impl->frameInputs.push_back({it->first, ndx, wantSpeed * dir.x, wantSpeed * dir.y});
 		}
 		++m_agentCount;
 		++it;
@@ -543,31 +601,33 @@ void SteeringSystem::update()
 	if (m_agentCount == 0)
 		return;
 
-	if (m_agentCount > 0)
+	// (B2) the obstacles registered since the last solve: one tree build
+	if (m_obstaclesDirty)
+	{
+		m_obstaclesDirty = false;
+		m_impl->sim.processObstacles();
+	}
 	m_impl->sim.doStep();
 
-	// P1-S4: apply the solved velocities (NAVIGATION-REDESIGN.md 4.4 step 4).
-	// This runs AFTER the locomotor modules (GameLogic::update calls it last),
-	// so the motive force below replaces the locomotor's within this frame and
-	// integrates in the next one.
-	applySolvedVelocities();
+	// P1-S4 / B2: keep the solved velocities for the next frame's doLocomotor
+	// (this pass runs after the AI and the locomotors).
+	storeSolvedVelocities();
 }
 
 //-------------------------------------------------------------------------------------------------
-// P1-S4: every solved velocity is checked against the pathfind grid at its
-// next-frame probe position (cheap rejection of into-wall solutions: the ORCA
-// obstacle set may lag a frame behind), then applied as the motive force that
-// brings the unit from its current velocity to the solved one in one frame.
+// P1-S4: every solved velocity is checked against the pathfind grid at a
+// probe position a third of a second ahead (cheap rejection of into-wall
+// solutions: the ORCA obstacle set may lag a frame behind). (B2) It is kept
+// for the unit's next doLocomotor (steerLocomotorGoal), which turns the
+// locomotor's goal onto it: no motive force of its own any more (the next
+// frame's locomotor force replaced it: pathfinding bug 1).
 //-------------------------------------------------------------------------------------------------
-void SteeringSystem::applySolvedVelocities()
+void SteeringSystem::storeSolvedVelocities()
 {
-	// Audit B1: presence in this map IS "steered this frame" (it is cleared
-	// here), so PhysicsBehavior's isSteered() is O(log n) instead of a linear
-	// scan of a vector, on the per-collision-pair hot path.
-	m_appliedFrame.clear();
 	Pathfinder *pf = (TheAI != nullptr) ? TheAI->pathfinder() : nullptr;
 	const Real fps = (Real)LOGICFRAMES_PER_SECOND;
-	const Int frame = (Int)TheGameLogic->getFrame();
+	const Real probeFrames = max(1.0f, fps / 3.0f);
+	const UnsignedInt frame = TheGameLogic->getFrame();
 
 	for (size_t i = 0; i < m_impl->frameInputs.size(); ++i)
 	{
@@ -611,8 +671,8 @@ void SteeringSystem::applySolvedVelocities()
 		if (pf != nullptr)
 		{
 			Coord3D probe = *obj->getPosition();
-			probe.x += v.x() / fps;
-			probe.y += v.y() / fps;
+			probe.x += v.x() * probeFrames;
+			probe.y += v.y() * probeFrames;
 			ICoord2D cell;
 			pf->worldToCell(&probe, &cell);
 			const PathfindCell *c = pf->getCell(LAYER_GROUND, cell.x, cell.y);
@@ -624,15 +684,51 @@ void SteeringSystem::applySolvedVelocities()
 				continue;
 		}
 
-		// One frame of acceleration from the current velocity to the solved one.
-		const Coord3D *vCur = physics->getVelocity();
-		Coord3D force;
-		force.x = (v.x() - vCur->x) * fps;
-		force.y = (v.y() - vCur->y) * fps;
-		force.z = 0.0f;
-		physics->applyMotiveForce(&force);
-		m_appliedFrame[in.id] = frame;
+		Solved s;
+		s.vx = v.x();
+		s.vy = v.y();
+		s.frame = frame;
+		m_solved[in.id] = s;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SteeringSystem::steerLocomotorGoal(const Object *obj, Coord3D &goalPos, Real &speed)
+{
+	if (!isEnabled() || obj == nullptr)
+		return false;
+	// this frame's intent, for this frame's solve (update() runs after the AI)
+	Intent intent;
+	intent.gx = goalPos.x;
+	intent.gy = goalPos.y;
+	intent.speed = speed;
+	intent.frame = TheGameLogic->getFrame();
+	m_intent[obj->getID()] = intent;
+	const std::map<ObjectID, Solved>::const_iterator it = m_solved.find(obj->getID());
+	if (it == m_solved.end() || it->second.frame + 1 != TheGameLogic->getFrame())
+		return false;
+	const Coord3D *pos = obj->getPosition();
+	const Real gx = goalPos.x - pos->x;
+	const Real gy = goalPos.y - pos->y;
+	const Real dist = sqrtf(gx * gx + gy * gy);
+	if (dist < 0.01f)
+		return false;
+	const Real vx = it->second.vx;
+	const Real vy = it->second.vy;
+	const Real vmag = sqrtf(vx * vx + vy * vy);
+	if (vmag < 0.01f)
+	{
+		speed = 0.0f;	// give way: the locomotor brakes, the unit keeps its heading
+	}
+	else
+	{
+		goalPos.x = pos->x + vx / vmag * dist;
+		goalPos.y = pos->y + vy / vmag * dist;
+		if (speed > vmag)
+			speed = vmag;
+	}
+	m_appliedFrame[obj->getID()] = (Int)TheGameLogic->getFrame();
+	return true;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -643,7 +739,7 @@ Bool SteeringSystem::isSteered(ObjectID id) const
 	// its locomotor velocity and MUST keep the physics spring repulsion, or
 	// overlaps that form near walls never separate again (the choke disaster:
 	// collisions 10->446/frame).
-	if (!isEnabled())
+	if (!isEnabled() || s_keepPush)
 		return false;
 	// Audit B1: O(log n) lookup; the map only holds this frame's applied units.
 	return m_appliedFrame.find(id) != m_appliedFrame.end();

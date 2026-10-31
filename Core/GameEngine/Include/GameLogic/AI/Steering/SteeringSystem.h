@@ -5,7 +5,9 @@
 **	See NAVIGATION-REDESIGN.md section 3.3/4. A per-frame pass, run after the AI
 **	updates and before physics, that solves mutual velocity obstacles (RVO2) for
 **	the ground units that have a path, replacing the spring-repulsion local
-**	avoidance. Gated by OpenCNCRules::pathPart(PATH_STEERING) (the rules'
+**	avoidance. The solved velocities act through the locomotors (B2): the next
+**	frame's doLocomotor bends its goal and caps its speed with them.
+**	Gated by OpenCNCRules::pathPart(PATH_STEERING) (the rules'
 **	FEATURE_NEW_PATHFINDING; -ra3steering for tests on one machine): off by
 **	default, the engine behaves exactly as before.
 **
@@ -60,6 +62,14 @@ public:
 	/// skips its spring repulsion for it: one layer of avoidance only.)
 	Bool isSteered(ObjectID id) const;
 
+	/// (B2, pathfinding bug 1) AIUpdateInterface::doLocomotor, before its
+	/// locomotor moves the unit along its path: the last frame's solved velocity
+	/// for this unit, if any, turns goalPos round the unit onto the solved
+	/// direction (same distance) and caps speed (per frame) by the solved speed.
+	/// The locomotor then drives the unit as always. Returns whether it did
+	/// (the unit then counts as steered this frame).
+	Bool steerLocomotorGoal(const Object *obj, Coord3D &goalPos, Real &speed);
+
 private:
 	class Impl;                 // hides the RVO2 types from the rest of the engine
 	Impl *m_impl = nullptr;
@@ -68,12 +78,30 @@ private:
 	std::vector<ObjectID> m_obstacleIds;	///< P1-S3: survives a rebuild of the RVO set
 	std::map<ObjectID, Int> m_appliedFrame;	///< Audit B1: ObjectID -> the frame it was last steered (presence = applied this frame)
 
+	/// (B2) a solved velocity (per frame) waiting for the unit's next doLocomotor
+	struct Solved
+	{
+		Real vx, vy;
+		UnsignedInt frame;	///< the frame it was solved in
+	};
+	std::map<ObjectID, Solved> m_solved;
+
+	/// (B2) what this frame's doLocomotor wanted for the unit: the locomotor's goal point on the path and its speed (per
+	/// frame), before the steering bent them; the steering's preferred velocity
+	struct Intent
+	{
+		Real gx, gy, speed;
+		UnsignedInt frame;
+	};
+	std::map<ObjectID, Intent> m_intent;
+	Bool m_obstaclesDirty = false;	///< (B2) RVO2's obstacle tree is rebuilt once a frame, before the solve
+
 	void parkAgent(size_t ndx);	///< Audit A1: keep a freed RVO agent out of everyone's solve
 	void retireAgent(ObjectID id);	///< Audit A1: unregisterUnit's body, shared with the update() sync loop
 
 	void buildTerrainObstacles();	///< P1-S3: cliff edges as line obstacles, once per map
 	void rebuildObstacleSet();	///< P1-S3: fresh RVO simulator, then terrain + structures again
-	void applySolvedVelocities();	///< P1-S4: grid-check then motive-force the solved velocities
+	void storeSolvedVelocities();	///< P1-S4 / B2: turn-cone and grid-check the solved velocities, keep them for doLocomotor
 };
 
 /// The one steering system (created by GameLogic::init, see SteeringSystem.cpp).
