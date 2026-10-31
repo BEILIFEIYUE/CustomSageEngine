@@ -1,0 +1,76 @@
+# test8 (physics and unit behaviour, Soviet, 2026-10-31): what the original's object ids of player 111 are. Alone on
+# Cabana Republic (no computer), so the construction yard is 976. Worked out from the order things came to be and from
+# the selections and orders that name them:
+# - production: four clicks of five Conscripts each (command 05 with True: twenty), the war factory one by one;
+# - the selections: the twenty Conscripts are always selected together (982-1007 without 985, 993, 997, 998, 1001,
+#   1004); 997, 1001, 1004 the first three Hammers (made 1821, 1824, 2088: selected as [1004,1001,997]); 1009-1011 the
+#   three Apocalypses (1010 uses the Harpoon); 1012-1020 the nine Hammers of the batch at f4275 (ten, two taken off the
+#   queue, one more);
+# - 993, 998, 1008: buildings (the Hammer 997 force-fires at them and they are repaired, command 28, the blue wrench
+#   over them in the video): the second power plant (put down at f1796), the battle lab (f1985), the third power plant
+#   (f3007); 985 the advanced power plant (f1320, between the third and fourth Conscript);
+# - 1066, 1068-1070 the first four Bullfrogs, 1067 the Vacuum Imploder (put down at f11515 between them, it uses the
+#   Vacuum Bomb at f17424); 1072 the Magnetic Satellite's beam (moved by the player after f12148); 1073, 1075, 1077,
+#   1078 the next four Bullfrogs; 1079-1080 the Sickles, 1081-1082 the Terror Drones (the two Hammers of f12509 taken
+#   off the queue at f13116). The ids in between (1021-1065, 1071, 1074, 1076) are things that are not his units: the
+#   wrecks of what was destroyed in the tests, the satellite's spawner and the like.
+# - 979 the refinery's free miner (before the barracks: the barracks is 980, it produces infantry).
+976 start SovietConstructionYard
+977 made SovietPowerPlant 1
+978 made SovietRefinery 1
+979 made SovietMiner 1
+980 made SovietBarracks 1
+981 made SovietWarFactory 1
+982 made SovietAntiInfantryInfantry 1
+983 made SovietAntiInfantryInfantry 2
+984 made SovietAntiInfantryInfantry 3
+985 made SovietPowerPlantAdvanced 1
+986 made SovietAntiInfantryInfantry 4
+987 made SovietAntiInfantryInfantry 5
+988 made SovietAntiInfantryInfantry 6
+989 made SovietAntiInfantryInfantry 7
+990 made SovietAntiInfantryInfantry 8
+991 made SovietAntiInfantryInfantry 9
+992 made SovietAntiInfantryInfantry 10
+993 made SovietPowerPlant 2
+994 made SovietAntiInfantryInfantry 11
+995 made SovietAntiInfantryInfantry 12
+996 made SovietAntiInfantryInfantry 13
+997 made SovietAntiVehicleVehicleTech1 1
+998 made SovietTechStructure 1
+999 made SovietAntiInfantryInfantry 14
+1000 made SovietAntiInfantryInfantry 15
+1001 made SovietAntiVehicleVehicleTech1 2
+1002 made SovietAntiInfantryInfantry 16
+1003 made SovietAntiInfantryInfantry 17
+1004 made SovietAntiVehicleVehicleTech1 3
+1005 made SovietAntiInfantryInfantry 18
+1006 made SovietAntiInfantryInfantry 19
+1007 made SovietAntiInfantryInfantry 20
+1008 made SovietPowerPlant 3
+1009 made SovietAntiVehicleVehicleTech3 1
+1010 made SovietAntiVehicleVehicleTech3 2
+1011 made SovietAntiVehicleVehicleTech3 3
+1012 made SovietAntiVehicleVehicleTech1 4
+1013 made SovietAntiVehicleVehicleTech1 5
+1014 made SovietAntiVehicleVehicleTech1 6
+1015 made SovietAntiVehicleVehicleTech1 7
+1016 made SovietAntiVehicleVehicleTech1 8
+1017 made SovietAntiVehicleVehicleTech1 9
+1018 made SovietAntiVehicleVehicleTech1 10
+1019 made SovietAntiVehicleVehicleTech1 11
+1020 made SovietAntiVehicleVehicleTech1 12
+1066 made SovietAntiAirShip_Ground 1
+1067 made SovietSuperWeaponAdvanced 1
+1068 made SovietAntiAirShip_Ground 2
+1069 made SovietAntiAirShip_Ground 3
+1070 made SovietAntiAirShip_Ground 4
+1072 made MagneticSatelliteEffectLvl1 1
+1073 made SovietAntiAirShip_Ground 5
+1075 made SovietAntiAirShip_Ground 6
+1077 made SovietAntiAirShip_Ground 7
+1078 made SovietAntiAirShip_Ground 8
+1079 made SovietAntiInfantryVehicle 1
+1080 made SovietAntiInfantryVehicle 2
+1081 made SovietScoutVehicle 1
+1082 made SovietScoutVehicle 2

@@ -22,6 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/RA3OriginalReplay.h"
+#include "Common/Science.h"
 
 #include "Common/MessageStream.h"
 #include "Common/Money.h"
@@ -288,6 +289,45 @@ Bool carryOut(const Order &order, std::string &note)
 			note = "some not there";
 		return TRUE;
 	}
+	// (test8) added to the selection; all his units (the ids file's units that are there)
+	if (v == "addselect" || v == "selectall")
+	{
+		if (v == "selectall")
+		{
+			s.selection.clear();
+			for (std::map<UnsignedInt, IdDef>::const_iterator d = s.ids.begin(); d != s.ids.end(); ++d)
+				if (const Object *o = resolve(d->first))
+					if (!o->isEffectivelyDead() && !o->isKindOf(KINDOF_STRUCTURE) && o->getAI() != nullptr)
+						s.selection.push_back(d->first);
+		}
+		for (size_t i = 1; i < w.size(); ++i)
+			if (std::find(s.selection.begin(), s.selection.end(), idOf(w[i])) == s.selection.end())
+				s.selection.push_back(idOf(w[i]));
+		const std::vector<const Object *> objs = selected();
+		RA3Commands::postSelect(objs);
+		if (objs.size() < s.selection.size())
+			note = "some not there";
+		return TRUE;
+	}
+	if (v == "protocol" && w.size() >= 2)
+	{
+		std::string name = w[1];
+		const std::string prefix = Sage::definitionPrefix();
+		if (name.compare(0, prefix.size(), prefix) != 0)
+			name = prefix + name;
+		Bool known = FALSE;
+		if (TheScienceStore)
+			for (const AsciiString &n : TheScienceStore->friend_getScienceNames())
+				if (n.compareNoCase(name.c_str()) == 0)
+					known = TRUE;
+		if (!known)
+		{
+			note = "no such protocol";
+			return FALSE;
+		}
+		RA3Commands::postPurchaseProtocol(static_cast<Int>(TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()))));
+		return TRUE;
+	}
 	if (v == "unselect" && w.size() >= 2)
 	{
 		s.selection.erase(std::remove(s.selection.begin(), s.selection.end(), idOf(w[1])), s.selection.end());
@@ -298,7 +338,7 @@ Bool carryOut(const Order &order, std::string &note)
 
 	// the orders for what is selected
 	if (v == "move" || v == "attack" || v == "forceattack" || v == "forceground" || v == "enter" || v == "dock" ||
-	    v == "stop")
+	    v == "stop" || v == "waypoint")
 	{
 		const std::vector<const Object *> objs = selected();
 		if (objs.empty())
@@ -316,7 +356,7 @@ Bool carryOut(const Order &order, std::string &note)
 				return FALSE;
 			}
 		}
-		if ((v == "move" || v == "forceground") && !readPos(w, 1, p))
+		if ((v == "move" || v == "forceground" || v == "waypoint") && !readPos(w, 1, p))
 		{
 			note = "no place";
 			return FALSE;
@@ -334,6 +374,8 @@ Bool carryOut(const Order &order, std::string &note)
 		}
 		if (v == "move")
 			RA3Commands::postMoveTo(p);
+		else if (v == "waypoint")
+			RA3Commands::postAddWaypoint(p);	// (test8) the waypoint key: after the others
 		else if (v == "attack")
 			RA3Commands::postAttack(target);
 		else if (v == "forceattack")
@@ -358,7 +400,15 @@ Bool carryOut(const Order &order, std::string &note)
 		note = "no object";
 		return FALSE;
 	}
-	const Object *o = resolve(idOf(w[1]));
+	// (test8) a player's power (a protocol: the original names object 1, or 0): the object of his that has it
+	const Bool playerPower = v == "power" && idOf(w[1]) <= 1;
+	const Object *o = playerPower ? nullptr : resolve(idOf(w[1]));
+	if (!o && playerPower && w.size() >= 3)
+		if (const SpecialPowerTemplate *sp = findPower(w[2]))
+			if (Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr)
+				for (Object *x = TheGameLogic->getFirstObject(); x && !o; x = x->getNextObject())
+					if (x->getControllingPlayer() == me && !x->isEffectivelyDead() && x->getSpecialPowerModule(sp))
+						o = x;
 	if (!o || o->isEffectivelyDead())
 	{
 		note = "its object is not there";
@@ -376,6 +426,11 @@ Bool carryOut(const Order &order, std::string &note)
 		RA3Commands::postSell(o);
 		return TRUE;
 	}
+	if (v == "repair")
+	{
+		RA3Commands::postRepair(o);	// (test8) on or off, as the original's button
+		return TRUE;
+	}
 	if (v == "rally" && readPos(w, 2, p))
 	{
 		RA3Commands::postRallyPoint(o, p);
@@ -390,7 +445,7 @@ Bool carryOut(const Order &order, std::string &note)
 			return FALSE;
 		}
 		if (v == "produce")
-			RA3Commands::postProduce(o, tt, 1);
+			RA3Commands::postProduce(o, tt, w.size() >= 4 ? std::max(1, atoi(w[3].c_str())) : 1);	// (test8) a batch of five
 		// (2026-10-30, test5: the original's command 06) one of them taken off the queue
 		else if (v == "cancelproduce")
 			RA3Commands::postCancelProduce(o, tt);

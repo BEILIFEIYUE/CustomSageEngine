@@ -1,0 +1,21 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md) for test8 (physics and unit behaviour, Soviet,
+# 2026-10-31; the recording list of claude/单位底层四线施工计划.md, renamed from test6): player 111 alone on Cabana
+# Republic (no computer). Twenty Conscripts, a battle lab, three Hammers that crowd through the Conscripts (f2726-4300),
+# three Apocalypses, nine more Hammers through the others (f4590-5353), one Hammer force-firing at three of his
+# buildings with orders changed in the middle, waypoint queues and stops (f5818-8123), the buildings repaired, the
+# Apocalypses and Hammers driven through the trees by the road (f8474-9072), the bridge (f9322-10917), protocols
+# (f11208), Bullfrogs, the Magnetic Satellite steered over his own units (f12148-12281), the Apocalypse's Harpoon
+# (f12669, f12933), the Vacuum Imploder (f17424). His commands from the replay (tools/ra3/ra3orig.py:
+# tools/ra3/ref/test8_orders.txt) at their original frames; the ids: tools/ra3/ref/test8_ids.txt, the map's:
+# tools/ra3/ref/feasel1_mapids_1p.txt. Start money 40000. The video (1160.8 s, live) starts about f257.
+# Map: -ra3skirmish map_mp_2_feasel1; GGC_RA3_ORIG_SHOTS=<n>: a picture every n logic frames (windowed).
+timebase: 15
+messages: on
+faction: Soviet
+players: 1
+# the replay's slot says colour 3 (as test7): orange, our colour 1
+colors: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test8_orders.txt
+0: money 40000
+every 750: report all
+17730: quit

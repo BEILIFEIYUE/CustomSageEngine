@@ -25,6 +25,8 @@
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/RA3OriginalReplay.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -166,11 +168,18 @@ Bool RA3Buildability::allows(const ThingTemplate *what, const AsciiString &place
 	const Real dx = pos.x - me->getPosition()->x, dy = pos.y - me->getPosition()->y;
 	const Real c = DETMATH_cosf(-me->getOrientation()), s = DETMATH_sinf(-me->getOrientation());
 	const Real lx = dx * c - dy * s, ly = dx * s + dy * c;
+	// (test8) the area is a rectangle along the building (half its sides Radius, RadiusY), not an ellipse: the original
+	// draws it so while a building is put down (dashed straight edges, parallel to the building's sides) and let the
+	// player put a power plant 297.3 from a war factory's centre (radius 240) -- in its corner, 216.6 and 203.6 along
+	// the factory's sides. The original lays a grid of 30 over it when a building is put down (which cells must be
+	// inside: IDA round 12); here its centre must be. GGC_RA3_BUILDAREA_OLD=1: the ellipse, as before
+	static const bool areaOld = getenv("GGC_RA3_BUILDAREA_OLD") && getenv("GGC_RA3_BUILDAREA_OLD")[0] == '1';
 	for (const RA3BuildabilityModuleData::Area &a : getRA3BuildabilityModuleData()->m_areas)
 	{
 		if (a.radiusX <= 0 || a.radiusY <= 0)
 			continue;
-		if ((lx * lx) / (a.radiusX * a.radiusX) + (ly * ly) / (a.radiusY * a.radiusY) > 1.0f)
+		if (areaOld ? (lx * lx) / (a.radiusX * a.radiusX) + (ly * ly) / (a.radiusY * a.radiusY) > 1.0f
+		            : fabsf(lx) > a.radiusX || fabsf(ly) > a.radiusY)
 			continue;
 		Bool typeOK = FALSE;
 		for (const AsciiString &t : a.types)
@@ -211,6 +220,50 @@ void checkPlace(Object *obj, void *userData)
 }
 } // namespace
 
+namespace
+{
+// (test8) where our rule refuses a building the original put down: the nearest area (its centre to the new one), how far
+struct NearQuery
+{
+	const Coord3D *pos;
+	Real bestE;           ///< the rectangle's measure of the centre (1 = on its edge)
+	Real centre, radius;  ///< the centres' distance, the area's radius that way
+	Real fromFootprint;   ///< how far outside the rectangle's sides (along the building)
+	const Object *source;
+};
+
+void nearArea(Object *obj, void *userData)
+{
+	NearQuery *q = static_cast<NearQuery *>(userData);
+	if (obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+	static const NameKeyType key = NAMEKEY("RA3Buildability");
+	const RA3Buildability *b = static_cast<const RA3Buildability *>(obj->findUpdateModule(key));
+	if (!b)
+		return;
+	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	if (!d)
+		return;
+	const Real dx = q->pos->x - obj->getPosition()->x, dy = q->pos->y - obj->getPosition()->y;
+	const Real c = cosf(-obj->getOrientation()), sn = sinf(-obj->getOrientation());
+	const Real lx = dx * c - dy * sn, ly = dx * sn + dy * c;
+	for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+	{
+		if (a.radiusX <= 0 || a.radiusY <= 0 || a.only)
+			continue;
+		const Real ex = fabsf(lx) / a.radiusX, ey = fabsf(ly) / a.radiusY;
+		const Real e = ex > ey ? ex : ey;   // (1: on the rectangle's edge)
+		if (e >= q->bestE)
+			continue;
+		q->bestE = e;
+		q->centre = sqrtf(dx * dx + dy * dy);
+		q->radius = q->centre / e;
+		q->fromFootprint = fabsf(lx) - a.radiusX > fabsf(ly) - a.radiusY ? fabsf(lx) - a.radiusX : fabsf(ly) - a.radiusY;
+		q->source = obj;
+	}
+}
+} // namespace
+
 Bool RA3Buildability::canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player)
 {
 	const RA3BuildabilityModuleData *d = dataOf(what);
@@ -218,6 +271,20 @@ Bool RA3Buildability::canPlace(const ThingTemplate *what, const Coord3D &pos, co
 		return FALSE;
 	PlaceQuery q = {what, d->m_placementType, pos, FALSE};
 	player->iterateObjects(checkPlace, &q);
+	// (test8, V1) an original replay's player: the original put it there, so it may stand; our rule's answer and how far it
+	// missed go to the log, for the rule's comparison (the original measures more leniently than our centre in the area:
+	// a question for IDA). Only in the comparison with an original replay; the games and their replays as before.
+	if (!q.ok && RA3OriginalReplay::active() && ThePlayerList && player == ThePlayerList->getLocalPlayer())
+	{
+		NearQuery n = {&pos, 1e30f, 0, 0, 0, nullptr};
+		player->iterateObjects(nearArea, &n);
+		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses, the original put it there; the nearest area: %s, "
+		        "centres %.1f apart, its edge that way %.1f (%.1f over), outside its sides by %.1f\n",
+		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y,
+		        n.source ? n.source->getTemplate()->getName().str() : "none", n.centre, n.radius, n.centre - n.radius,
+		        n.fromFootprint);
+		return TRUE;
+	}
 	return q.ok;
 }
 

@@ -3558,23 +3558,37 @@ std::string Importer::object(const Asset &go)
 					types += std::string(" ") + e->name;
 			if (types.empty() || rx <= 0)
 				continue;
-			std::string things;
+			// (test8) which objects the area takes: as the original's filters (IDA round 5, 4.1) -- the objects named by
+			// IncludeThing pass, then ExcludeThing refuses, then Rule judges the kinds: ALL lets the rest through, ANY and
+			// NONE need kinds the filter lists (none here), so only the named ones pass. The yards' second area (Rule NONE,
+			// the naval yards named) takes only the naval yards. Was: NONE read as EXCEPT, so that area took every other
+			// building out to 600 and refused the naval yards.
+			std::string restriction;
 			const TokenObject f = b.object("AllowedObjectFilter");
-			int rule = 0;
 			if (f.valid())
 			{
-				rule = f.getInt("Rule", 3);   // (ObjectFilterRule: UNPARSED, ALL, ANY, NONE)
-				for (uint32_t off : f.valueList("IncludeThing"))
-				{
-					const Asset *a = f.asset()->reference(off);
-					if (!a && opt.find)
-						a = opt.find("GameObject", f.u32At(off));
-					if (a)
-						things += std::string(" ") + objectName(a->instanceName());
-				}
+				const int rule = f.getInt("Rule", 3);   // (ObjectFilterRule: UNPARSED, ALL, ANY, NONE)
+				std::string named[2];
+				const char *lists[2] = {"IncludeThing", "ExcludeThing"};
+				for (int k = 0; k < 2; ++k)
+					for (uint32_t off : f.valueList(lists[k]))
+					{
+						const Asset *a = f.asset()->reference(off);
+						if (!a && opt.find)
+							a = opt.find("GameObject", f.u32At(off));
+						if (a)
+							named[k] += std::string(" ") + objectName(a->instanceName());
+					}
+				// (GGC_RA3_NAVALAREA_OLD=1: as before)
+				static const bool navalOld = getenv("GGC_RA3_NAVALAREA_OLD") && getenv("GGC_RA3_NAVALAREA_OLD")[0] == '1';
+				if (navalOld)
+					restriction = named[0].empty() ? std::string() : (rule == 2 ? " ONLY" : " EXCEPT") + named[0];
+				else if (rule != 1)
+					restriction = " ONLY" + named[0];
+				else if (!named[1].empty())
+					restriction = " EXCEPT" + named[1];
 			}
-			areas += "    Area = " + num(rx) + " " + num(ry) + types +
-			         (things.empty() ? std::string() : (rule == 2 ? " ONLY" : " EXCEPT") + things) + "\n";
+			areas += "    Area = " + num(rx) + " " + num(ry) + types + restriction + "\n";
 		}
 		const bool placed = placement && strcmp(placement, "INVALID") != 0;
 		if (placed || !areas.empty())

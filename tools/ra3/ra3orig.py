@@ -14,13 +14,18 @@ Ids not in either (the computer's units) are written as they are; the engine lea
 
 The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <y>"), then one line an order:
   <frame> select [<id> ...]          (a new selection; none: nothing selected)
+  <frame> addselect <id> ...         (added to the selection)
+  <frame> selectall                  (all his units)
   <frame> unselect <id>
+  <frame> waypoint <x> <y> <z>       (a move queued after the others: the waypoint key held)
+  <frame> repair <id>                (a building's repair switched on or off)
+  <frame> protocol <PlayerTech>      (a protocol bought)
   <frame> move <x> <y> <z> [facing <radians>]
   <frame> attack|forceattack|enter|dock|sell <id>
   <frame> forceground <x> <y> <z>
   <frame> evacuate <id>              <frame> stop
   <frame> rally <id> <x> <y> <z>
-  <frame> produce|cancelproduce|construct|cancelconstruct|research|cancelresearch <id> <name>
+  <frame> produce|cancelproduce|construct|cancelconstruct|research|cancelresearch <id> <name> [<count>]
   <frame> place <id> <building> <x> <y> <z> <angle>
   <frame> power <id> <SpecialPower> [at <x> <y> <z>] [target <id>] [angle <radians>]
   <frame> end
@@ -91,6 +96,7 @@ def main():
                 out.append('id %s map %s %s %s' % m.groups())
 
     skipped = {}
+    held = set()   # (test8) the keys held (command 2F): 1 the waypoint key, 2 not known yet
     for c in cmds:
         if c['player'] != slot or not c['ok']:
             continue
@@ -103,10 +109,32 @@ def main():
             o = 'select ' + ' '.join(str(i) for i in ids if i)
         elif k == 0xF8:
             o = 'select'
+        elif k == 0xF6:
+            # (test8) added to the selection: every object list of the command
+            ids = []
+            for ga in c['args']:
+                if ga[0] == 'obj':
+                    ids += [i for i in (ga[1] if isinstance(ga[1], list) else [ga[1]]) if i]
+            o = 'addselect ' + ' '.join(str(i) for i in ids)
+        elif k == 0x2A:
+            o = 'selectall'
+        elif k == 0x28:
+            o = 'repair %d' % arg(c, 0)[0]
+        elif k == 0x2F:
+            v = arg(c, 0) or [0, 0]
+            if v[0]:
+                held.add(v[0])
+            if len(v) > 1 and v[1]:
+                held.discard(v[1])
+            continue
+        elif k == 0x4E:
+            o = 'protocol %s' % name(arg(c, 0)[0])
         elif k == 0xF9:
             o = 'unselect %d' % arg(c, 0)[0]
         elif k == 0x14:
-            o = 'move ' + pos(arg(c, 0)[0])
+            o = ('waypoint ' if 1 in held else 'move ') + pos(arg(c, 0)[0])
+            if 2 in held:
+                out.append('# %d: the next move with key 2 held (command 2F; not known: force move or reverse)' % f)
         elif k == 0x2C:
             o = 'move %s facing %.4f' % (pos(arg(c, 0)[0]), arg(c, 1)[0])
         elif k == 0x0D:
@@ -135,7 +163,9 @@ def main():
         elif k == 0x03 or k == 0x04:
             o = '%s %d %s' % ('research' if k == 0x03 else 'cancelresearch', arg(c, 1)[0], name(arg(c, 0)[0]))
         elif k == 0x05:
-            o = 'produce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
+            # (test8) True: a batch of five (shift + click)
+            batch = arg(c, 2, 'bool')
+            o = 'produce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0])) + (' 5' if batch and batch[0] else '')
         elif k == 0x06:
             # (2026-10-30, test5) a unit taken off a factory's queue: factory, unit, (False), (6)
             o = 'cancelproduce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
