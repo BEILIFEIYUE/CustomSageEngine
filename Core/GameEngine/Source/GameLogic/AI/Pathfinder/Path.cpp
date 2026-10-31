@@ -138,7 +138,8 @@ void Path::xfer( Xfer *xfer )
 	xfer->xferBool(&m_isOptimized);
 	Int obsolete1 = 0;
 	xfer->xferInt(&obsolete1);
-	UnsignedInt obsolete2;
+	// OpenCNC: was saved uninitialized (stack garbage in every save, read back and ignored)
+	UnsignedInt obsolete2 = 0;
 	xfer->xferUnsignedInt(&obsolete2);
 	xfer->xferBool(&m_blockedByAlly);
 

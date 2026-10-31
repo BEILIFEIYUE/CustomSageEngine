@@ -46,6 +46,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "Common/UnitTrace.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameClient/FXList.h"
 
@@ -1094,6 +1095,8 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 																							 Real onPathDistToGoal, Real desiredSpeed, Bool *blocked)
 {
 	setFlag(MAINTAIN_POS_IS_VALID, false);
+	if (UnitTrace::g_enabled)
+		UnitTrace::locoMove(obj, goalPos, onPathDistToGoal, desiredSpeed);	// OpenCNC (T1)
 
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 	Real maxSpeed = getMaxSpeedForCondition(bdt);

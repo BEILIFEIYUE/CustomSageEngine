@@ -128,6 +128,27 @@
 
 ## 2026-10-30
 
+### 单位底层四线 第 0 阶段：工具（规则开关、单位追踪、CRC 分层、开关矩阵）；CRC 检查原来查不出将军的变化；红警 3 压扁甩出的崩溃；新的红警 3 基准录像
+- 计划见项目文档「单位底层四线施工计划」（数学、寻路、物理、状态机四条线，先做第 0 阶段的工具，之后每一步都能定位到是哪一条线改了结果）。本批不改任何对局逻辑。
+- **T4 规则开关**（`Common/OpenCNCRules.h/.cpp`）：新功能按「从哪个规则版本起生效」登记（`FEATURE_DET_MATH`、`FEATURE_NEW_PATHFINDING`、`FEATURE_NEW_PHYSICS`、`FEATURE_RA3_STATE_MACHINE`），`GameLogic::startNewGame` 按对局的规则版本（`RV=`）算一次，代码里只问 `OpenCNCRules::has(...)`。现在全部登记为「还没有」，行为不变。测试用 `GGC_RULES_OFF` / `GGC_RULES_ON`（math、path、physics、fsm、all，逗号分隔，联机对局不认）；`GGC_RULES_LOG=1` 打印本局规则。`ruleSetOf(obj)`：单位按将军、红警 3、CC3、CC4 哪套规则走（以后给红警 3 独立状态机用）。
+- **CRC 检查原来查不出将军的变化**（`Recorder.cpp`）：
+  - **现象**：`GGC_CRC_LOG` 在回放时把两个 CRC 的名字印反了，"game" 那一列其实是回放文件里录下的 CRC，"replay" 那一列才是本版本算出来的（在 test1.rep 里找得到 "game" 列的值）。`tools/crccheck.sh` 拿 "game" 列和 `crc_base_test1.txt`、`crc_base_6v6.txt` 比，等于拿回放文件和它自己比，怎么改都是「0 个不同」。红警 3 那项比的是两列是否相等，不受影响。
+  - **影响**：查了算出来的那一列：现在的版本和 10 月 19 日录基准时的版本完全一样（test1 100 个、6v6 180 个），所以这段时间将军的逻辑确实没变，只是这个检查本身没起作用。
+  - **修改**：回放时 "game" 印本版本算出的 CRC、"replay" 印回放里录的；两个基准文件的两列对调（旧的留作 `.before1030`）；`crccheck.sh` 改成按检查点计数，并写出第一个不同的帧。
+  - **验证**：反例：`GGC_FMA3_OFF=1` 下 test1 有 80 个不同（从 f2001 起）、6v6 有 143 个（从 f3701 起），检查能报出来了；正常版本仍是 0。
+- **FMA3 开关**：`GGC_FMA3_OFF=1` 关掉 UCRT 数学函数的 FMA3 路径（`_set_FMA3_enable(0)`）。**结果会变**：test1 从 f2001、6v6 从 f3701、红警 3 AI 录像从 f1801 起和 FMA3 打开时不同。也就是说没有 FMA3 的 CPU（一些老的或低端的赛扬、奔腾）和有 FMA3 的 CPU 联机会不同步，这正是数学线 M1（CORE-MATH 确定性数学库）要解决的。用下面的逐帧分层查到 test1 第一个变的是 f1936 的运煤车厢（id 216）：`RailroadGuideAIUpdate` 里 `atan2`、`Sin`、`Cos` 算出的车厢朝向（追踪 T1 看不到火车，它没有 AI 运动器）。
+- **T1 单位追踪**（`Common/UnitTrace.h/.cpp`）：`GGC_TRACE_OBJ=all|id,id...`（`GGC_TRACE_FILE`、`GGC_TRACE_FRAMES=a-b`）按帧写每个单位在 AI（状态、目标、路径）、寻路（请求、结果）、运动器（每次朝目标移动）、物理（位置、速度、加速度）各层的值，实数写成 8 位十六进制。`tools/trace/tracediff.py a b`：找出两份追踪第一处不同的帧、单位、层和字段。挂点在 `AIUpdate::update`、`doPathfind`、四个 `request*Path`、`Locomotor::locoUpdate_moveTowardsPosition`、`PhysicsBehavior::update`，没打开时只多一次判断。
+- **T2 CRC 分层**：`GGC_CRC_LAYERS=1` 每个 CRC 检查点再按单位的 AI、物理、其他模块分别算一份（用 `XferSave` 的 xfer 流做 FNV-1a，不进对局 CRC）；`=2` 再写每个单位一行。两个版本的 CRC 不同时，先看是哪一层先变。
+  - 逐帧：`GGC_CRC_LAYERS_FRAMES=a-b`（`GGC_CRC_LAYERS_OBJ=id,...`）每帧结束时写每个单位一行，能看到对局 CRC 和追踪都没包括、但以后会影响结果的状态；`GGC_CRC_DUMP=1` 再写每个模块存档时写出的每一个值（第几个、几字节、十六进制），用来定位到字段。
+  - 这样查出 **`Path::xfer` 的 `obsolete2` 没有初始化**（EA 原来的代码），每次存档都写进一个栈上的垃圾值（读档时读出来就扔掉），使 AI 层每次运行都不一样。改成 0，只影响存档里那 4 个字节，对局 CRC 不变。
+- **T3 开关矩阵**（`tools/switchmatrix.sh start <名字> <开关,...> [场景...]`）：同一批场景各跑一遍基线和每个开关（环境变量、`rules:功能`、`rules+:功能`），列出哪个开关改了哪个场景的 CRC 或期望结果。试跑：`GGC_RA3_SUBMERGE_OLD` 只改潜艇场景，`rules:math` 没有变化。
+- **红警 3 压扁甩出的崩溃**（`RA3SqueezeFlingUpdate::update`，AI 对战录像 f20038，每次都在同一帧）：
+  - **原因**：`kill()` 让受害者死掉，死亡过程里回调到本模块的 `onDelete`，把 `m_victims` 清空了，之后再 `erase(begin()+i)` 就越界。
+  - **修改**：`kill()` 之前记下受害者的 ID，之后按 ID 在列表里找到再删（可能已经不在了）。
+  - **验证**：修好前崩溃前的 201 个检查点和修好后完全一样；压扁场景连跑两次 CRC、CRC 分层、追踪都相同。
+- **新的红警 3 基准录像**：隔壁 V 线的提交改了红警 3 的逻辑，原来的 `ocn_ra3_ai12.rep` 已经对不上（以前只查了 test1、6v6）。用修好崩溃的版本重新录了一份，271 个检查点全部录完，回放 271 个全部一致；旧的留作 `ocn_ra3_ai12_1028.rep`。`tools/crccheck.sh` 的说明改成 271 个（每秒 15 逻辑帧）。
+- 验证（按修好后的 CRC 检查）：将军 test1（100 个）、6v6（180 个）CRC 和基准相同，打开全部追踪、`GGC_CRC_LAYERS=2`、逐帧分层时也相同；红警 3 新基准 271 个一致。
+
 ### test5 第四批：忍者烟雾弹后的半透明、火箭天使收起期间的切换、爆裂无人机攻击载具、纳米虫群穹顶的结束；test5 到此结束
 - 对照方法：原版录像在这一段比 `0.0661985 × 帧 + 5.6` 早约 3 帧（坦克杀手钻洞、出洞、火箭天使切换都一样），对照时用 `pair2.py --dt -0.2`。
 - **一致的**：坦克杀手钻洞和出洞（尘土、洞口、紫白光）、工程师冲刺的尘土、海啸坦克能量装甲（绿圈、蓝色电火花）、天狗变战机、VX 变直升机、纳米虫群穹顶出现的那一帧、波能炮的光束。

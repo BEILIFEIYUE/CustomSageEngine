@@ -527,6 +527,7 @@ UpdateSleepTime RA3SqueezeFlingUpdate::update()
 		if (dist <= v.speed)
 		{
 			// crushed in the middle; what is left of it (a slow death) lies on the ground under it
+			const ObjectID victimID = v.id;
 			o->setPosition(&middle);
 			o->clearDisabled(DISABLED_HELD);
 			o->kill();
@@ -536,7 +537,17 @@ UpdateSleepTime RA3SqueezeFlingUpdate::update()
 				down.z = groundUnder(middle);
 				o->setPosition(&down);
 			}
-			m_victims.erase(m_victims.begin() + i);
+			// (Q1) the death can come back here: when it kills this object too, onDelete empties m_victims (the 12
+			// computers' baseline game crashed in erase at frame 20038). So the victim is taken out by its ID, if still
+			// there; the same as before when nothing came back
+			for (size_t k = 0; k < m_victims.size(); ++k)
+			{
+				if (m_victims[k].id == victimID)
+				{
+					m_victims.erase(m_victims.begin() + k);
+					break;
+				}
+			}
 			continue;
 		}
 		pos.x += dx / dist * v.speed;
