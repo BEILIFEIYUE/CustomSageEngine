@@ -62,6 +62,7 @@
 #include "vector4.h"
 #include "matrix3d.h"
 #include "matrix3.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
 class Matrix4x4
@@ -435,8 +436,8 @@ WWINLINE void Matrix4x4::Init_Perspective(float hfov,float vfov,float znear,floa
 	assert(zfar > znear);
 
 	Make_Identity();
-	Row[0][0] = static_cast<float>(1.0 / tan(hfov*0.5));
-	Row[1][1] = static_cast<float>(1.0 / tan(vfov*0.5));
+	Row[0][0] = static_cast<float>(1.0 / DETMATH_tan(hfov*0.5));
+	Row[1][1] = static_cast<float>(1.0 / DETMATH_tan(vfov*0.5));
 	Row[2][2] = -(zfar + znear) / (zfar - znear);
 	Row[2][3] = static_cast<float>(-(2.0*zfar*znear) / (zfar - znear));
 	Row[3][2] = -1.0f;

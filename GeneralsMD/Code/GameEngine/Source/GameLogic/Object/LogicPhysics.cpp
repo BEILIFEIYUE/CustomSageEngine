@@ -1,0 +1,82 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// LogicPhysics.cpp -- OpenCNC: the rule-set-dependent parts of the logic physics (the four-line plan, P1; see the header)
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameLogic/LogicPhysics.h"
+
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+
+namespace LogicPhysics
+{
+
+//-------------------------------------------------------------------------------------------------
+Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
+{
+	// do not allow object to pass through the ground
+	Real groundZ = TheTerrainLogic->getLayerHeight(x, y, obj->getLayer());
+	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
+	{
+		groundZ += obj->getCarrierDeckHeight();
+	}
+	// OpenCNC (Red Alert 3): a ship's floor is the sea (the submarines' under its surface); a sunk one goes down.
+	// Below that height (a submarine coming up, at its locomotor's pace), the floor is where it is
+	if (seaAndPadFloors(obj) && obj->getLayer() == LAYER_GROUND && !obj->isEffectivelyDead())
+	{
+		const AIUpdateInterface *ai = obj->getAI();
+		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		Real seaZ;
+		if (loco && loco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
+			groundZ = min(seaZ, max(oldZ, groundZ));
+		// (R7.8 (2)) a building floating on the sea (RA3Buildability::settleOnWater) stays on it
+		else if (!loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
+		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
+			groundZ = seaZ;
+		// (V3 of the comparison with the original) an aircraft down at its airfield stands on its pad: the pad's bone
+		// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
+		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
+		// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
+		static const Bool padOld = getenv("GGC_RA3_PAD_OLD") && getenv("GGC_RA3_PAD_OLD")[0] == '1';
+		if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
+			if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))
+				for (BehaviorModule **m = producer->getBehaviorModules(); *m; ++m)
+					if (ParkingPlaceBehaviorInterface *pp = (*m)->getParkingPlaceBehaviorInterface())
+					{
+						if (pp->hasReservedSpace(obj->getID()))
+						{
+							ParkingPlaceBehaviorInterface::PPInfo info;
+							pp->calcPPInfo(obj->getID(), &info);
+							const Real dx = info.parkingSpace.x - x, dy = info.parkingSpace.y - y;
+							if (dx * dx + dy * dy < 30.0f * 30.0f && info.parkingSpace.z > groundZ)
+								groundZ = info.parkingSpace.z;
+						}
+						break;
+					}
+	}
+	return groundZ;
+}
+
+}

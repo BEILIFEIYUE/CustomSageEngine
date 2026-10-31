@@ -52,6 +52,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace RA3AI
 {
@@ -240,8 +241,8 @@ Bool nearestValid(const LocomotorSet &set, const Coord3D &pos, Real maxRadius, C
 		{
 			const Real a = (2.0f * PI * i) / steps;
 			Coord3D p = pos;
-			p.x += r * cosf(a);
-			p.y += r * sinf(a);
+			p.x += r * DETMATH_cosf(a);
+			p.y += r * DETMATH_sinf(a);
 			if (p.x < 0.0f || p.y < 0.0f)
 				continue;
 			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);

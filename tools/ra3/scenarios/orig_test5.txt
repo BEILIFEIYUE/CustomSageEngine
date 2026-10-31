@@ -1,0 +1,19 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md) for test5 (the Empire's units, 2026-10-29): player
+# 111 alone on Cabana Republic (no computer): an Empire base from the cores (power plants, barracks, refineries, war
+# factory, naval yard, nanocore, both superweapons), the three tiers, then every unit and its ability: infantry (Burst
+# Drone, engineers, warriors, Tankbuster, Shinobi, Rocket Angel, Yuriko) from f3492, vehicles from f6121, the
+# superweapons (f9085, f9314), ships from f10136. His commands from the replay (tools/ra3/ra3orig.py:
+# tools/ra3/ref/test5_orders.txt) at their original frames; the ids: tools/ra3/ref/test5_ids.txt, the map's:
+# tools/ra3/ref/feasel1_mapids_1p.txt. Start money 40000.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed; GGC_RA3_ORIG_SHOTS=<n>: a picture every n logic frames.
+timebase: 15
+messages: on
+faction: Japan
+players: 1
+# the replay's slot says colour 3: orange in the original's lists (Blue, Gold, Green, Orange, Purple, Red, SkyBlue); ours
+# numbers them by their names' hashes (Purple, Orange, Red, Gold, Green, SkyBlue, Blue): 1 is orange
+colors: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test5_orders.txt
+0: money 40000
+every 750: report all
+12822: quit

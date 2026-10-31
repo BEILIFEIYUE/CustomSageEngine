@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 //-------------------------------------------------------------------------------------------------
 static void parseFilter(INI *ini, void *, void *store, const void *)
@@ -133,8 +134,8 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 	Real len = sqrtf(dx * dx + dy * dy);
 	if (len < 0.1f)
 	{
-		dx = cosf(obj->getOrientation());
-		dy = sinf(obj->getOrientation());
+		dx = DETMATH_cosf(obj->getOrientation());
+		dy = DETMATH_sinf(obj->getOrientation());
 		len = 1.0f;
 	}
 	m_dir.set(dx / len, dy / len, 0.0f);
@@ -155,7 +156,7 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 		if (!sweepFXOld() && !d->m_circle)
 		{
 			Matrix3D mtx(1);
-			mtx.Rotate_Z(atan2f(m_dir.y, m_dir.x));
+			mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 			mtx.Set_Translation(Vector3(m_origin.x, m_origin.y, m_origin.z));
 			FXList::doFXPos(d->m_sweepFX, &m_origin, &mtx);
 		}
@@ -181,8 +182,8 @@ void RA3SweepDamageUpdate::playRing(Real radius) const
 	{
 		const Real angle = 2.0f * PI * (Real)k / (Real)count;
 		Coord3D at = m_origin;
-		at.x += radius * cosf(angle);
-		at.y += radius * sinf(angle);
+		at.x += radius * DETMATH_cosf(angle);
+		at.y += radius * DETMATH_sinf(angle);
 		Matrix3D mtx(1);
 		mtx.Rotate_Z(angle);
 		mtx.Set_Translation(Vector3(at.x, at.y, at.z));
@@ -214,7 +215,7 @@ void RA3SweepDamageUpdate::playFront(Real reach) const
 			at.z = sea;
 	}
 	Matrix3D mtx(1);
-	mtx.Rotate_Z(atan2f(m_dir.y, m_dir.x));
+	mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 	mtx.Set_Translation(Vector3(at.x, at.y, at.z));
 	FXList::doFXPos(d->m_sweepFX, &at, &mtx);
 }
@@ -263,8 +264,10 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	else
 	{
 		reach = std::min(d->m_length, d->m_speed * elapsed);
-		// (once a Red Alert 3 frame: it runs 15 a second, we 30; as many rings, not twice as bright)
-		if (reach > m_done && (now - m_startFrame) % 2 == 0)
+		// (once a Red Alert 3 frame: as many rings as the original whatever the logic's rate; Red Alert 3 mode runs at its
+		// 15 a second, every frame)
+		const UnsignedInt perOriginal = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
+		if (reach > m_done && (now - m_startFrame) % perOriginal == 0)
 			playFront(reach);
 		const Real mid = (m_done + reach) * 0.5f;
 		center.set(m_origin.x + m_dir.x * mid, m_origin.y + m_dir.y * mid, m_origin.z);

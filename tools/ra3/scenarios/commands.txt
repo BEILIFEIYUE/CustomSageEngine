@@ -51,7 +51,9 @@ messages: on
 # (4 s and the door's 0.66 s each)
 1050: expect objects SovietAntiInfantryInfantry = 2
 1050: expect bk queue = 0
-# the security clearance (1500) researched, then cancelled: its money back
+# the security clearance (1500) researched, then cancelled: its money back. (2026-10-30) It needs a refinery (its
+# GameDependency); its miner brings nothing before the expectations below
+1052: spawn rf me AlliedRefinery near start 700 -300 facing 270
 1060: ay research RA3_Upgrade_AlliedTech2
 1062: expect ay queue = 1
 1062: expect money = 7420

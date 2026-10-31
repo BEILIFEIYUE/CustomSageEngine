@@ -59,6 +59,7 @@
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "Common/UnitTrace.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -408,6 +409,7 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	//CRCDEBUG_LOG(("AIUpdateInterface::doPathfind() for object %d", getObject()->getID()));
 	m_waitingForPath = FALSE;
+	UnitTrace::PathScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, the path it got
 	if (m_isSafePath) {
 		destroyPath();
 		Coord3D pos1, pos2;
@@ -521,6 +523,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		}
 		return;
 	}
+	UnitTrace::pathRequest(getObject(), "move", destination);	// OpenCNC (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 
 }
@@ -545,6 +548,7 @@ void AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* vic
 		setLocomotorGoalNone();
 		return;
 	}
+	UnitTrace::pathRequest(getObject(), "attack", victimPos);	// OpenCNC (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -568,6 +572,7 @@ void AIUpdateInterface::requestApproachPath( Coord3D *destination )
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
 		return;
 	}
+	UnitTrace::pathRequest(getObject(), "approach", destination);	// OpenCNC (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -592,6 +597,7 @@ void AIUpdateInterface::requestSafePath( ObjectID repulsor )
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
 		return;
 	}
+	UnitTrace::pathRequest(getObject(), "safe", nullptr);	// OpenCNC (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -1072,6 +1078,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	//DEBUG_LOG(("AIUpdateInterface frame %d: %08lx",TheGameLogic->getFrame(),getObject()));
 
 	USE_PERF_TIMER(AIUpdateInterface_update)
+	UnitTrace::AIScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, after this update
 
 	m_isInUpdate = TRUE;
 

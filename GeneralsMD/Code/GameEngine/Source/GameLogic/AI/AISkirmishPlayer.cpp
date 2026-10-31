@@ -55,6 +55,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameClient/TerrainVisual.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
 #define USE_DOZER 1
@@ -673,8 +674,8 @@ void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName,
 		}
 
 		if (angle > PI/3) break;
-		Real s = sin(angle);
-		Real c = cos(angle);
+		Real s = DETMATH_sin(angle);
+		Real c = DETMATH_cos(angle);
 
 // TheSuperHackers @info helmutbuhler 21/04/2025 This debug mutates the code to become CRC incompatible
 #if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
@@ -1040,8 +1041,8 @@ void AISkirmishPlayer::adjustBuildList(BuildListInfo *list)
 
 	angle += 3*PI/4;
 
-	Real s = sin(angle);
-	Real c = cos(angle);
+	Real s = DETMATH_sin(angle);
+	Real c = DETMATH_cos(angle);
 
 	cur = list;
 	while (cur) {

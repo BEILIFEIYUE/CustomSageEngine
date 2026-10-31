@@ -33,12 +33,14 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/Display.h"
+#include "GameClient/Drawable.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Weapon.h"
 
 #include <algorithm>
@@ -50,6 +52,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace RA3OriginalReplay
 {
@@ -319,6 +322,16 @@ Bool carryOut(const Order &order, std::string &note)
 			return FALSE;
 		}
 		RA3Commands::postSelect(objs);
+		// (2026-10-30, test5) where the target is from the first of them (when an attack does not happen)
+		if (target && (v == "attack" || v == "forceattack"))
+		{
+			char buf[160];
+			const Coord3D *a = objs[0]->getPosition(), *b = target->getPosition();
+			snprintf(buf, sizeof(buf), "%s %u at %.0f %.0f, %.0f from %s %u", target->getTemplate()->getName().str(),
+				(unsigned)target->getID(), b->x, b->y, sqrtf((a->x - b->x) * (a->x - b->x) + (a->y - b->y) * (a->y - b->y)),
+				objs[0]->getTemplate()->getName().str(), (unsigned)objs[0]->getID());
+			note = buf;
+		}
 		if (v == "move")
 			RA3Commands::postMoveTo(p);
 		else if (v == "attack")
@@ -368,7 +381,7 @@ Bool carryOut(const Order &order, std::string &note)
 		RA3Commands::postRallyPoint(o, p);
 		return TRUE;
 	}
-	if (v == "produce" || v == "construct" || v == "cancelconstruct" || v == "place")
+	if (v == "produce" || v == "cancelproduce" || v == "construct" || v == "cancelconstruct" || v == "place")
 	{
 		const ThingTemplate *tt = w.size() >= 3 ? findThing(w[2]) : nullptr;
 		if (!tt)
@@ -378,6 +391,9 @@ Bool carryOut(const Order &order, std::string &note)
 		}
 		if (v == "produce")
 			RA3Commands::postProduce(o, tt, 1);
+		// (2026-10-30, test5: the original's command 06) one of them taken off the queue
+		else if (v == "cancelproduce")
+			RA3Commands::postCancelProduce(o, tt);
 		else if (v == "construct")
 			RA3Commands::postConstruct(o, tt);
 		else if (v == "cancelconstruct")
@@ -485,7 +501,7 @@ void followTheCamera(UnsignedInt t)
 		}
 		// where its view meets the ground: ahead of it (the original's yaw is 0: north, +y), its height over the ground
 		// / tan(pitch); twice, the ground's height there
-		const Real tanPitch = tanf(c.pitch > 0.1f ? c.pitch : 0.1f);
+		const Real tanPitch = DETMATH_tanf(c.pitch > 0.1f ? c.pitch : 0.1f);
 		auto surface = [](Real x, Real y)   // (the ground, or the sea's surface over it)
 		{
 			Real ground = TheTerrainLogic->getGroundHeight(x, y), water = 0.0f;
@@ -512,8 +528,8 @@ void followTheCamera(UnsignedInt t)
 			if (s.camLog && t % 150 == 0)
 				say("camera t=%u: the original's eye %.0f %.0f %.0f pitch %.1f, centre %.0f %.0f; ours eye %.0f %.0f %.0f pitch %.1f, "
 				    "%.0f to the ground (the original's %.0f), pivot offset %.0f %.0f, zoom %.3f height %.0f", t, c.eye.x, c.eye.y,
-				    c.eye.z, c.pitch * 180 / PI, target.x, target.y, eye.x, eye.y, eye.z, asinf(-dir.z) * 180 / PI, k,
-				    (c.eye.z - ground) / sinf(c.pitch), s.pivotOffset.x, s.pivotOffset.y, TheTacticalView->getZoom(),
+				    c.eye.z, c.pitch * 180 / PI, target.x, target.y, eye.x, eye.y, eye.z, DETMATH_asinf(-dir.z) * 180 / PI, k,
+				    (c.eye.z - ground) / DETMATH_sinf(c.pitch), s.pivotOffset.x, s.pivotOffset.y, TheTacticalView->getZoom(),
 				    TheTacticalView->getHeightAboveGround());
 		}
 		Coord3D at = target;
@@ -604,7 +620,7 @@ Bool load(const char *path, void (*log)(const char *text))
 			c.eye.y = (Real)atof(w[3].c_str());
 			c.eye.z = (Real)atof(w[4].c_str());
 			// (its turn about x from straight down: 37.5 degrees, so 52.5 down from the horizon)
-			c.pitch = PI / 2.0f - 2.0f * atan2f((Real)atof(w[5].c_str()), (Real)atof(w[8].c_str()));
+			c.pitch = PI / 2.0f - 2.0f * DETMATH_atan2f((Real)atof(w[5].c_str()), (Real)atof(w[8].c_str()));
 			s.cameras.push_back(c);
 			continue;
 		}
@@ -696,10 +712,28 @@ void step(UnsignedInt t)
 			const AIUpdateInterface *ai = o->getAI();
 			const Coord3D *goal = ai ? ai->getGoalPosition() : nullptr;
 			const Weapon *weapon = o->getCurrentWeapon();
-			say("watch %u (%u) %s: at %.1f %.1f %.1f facing %.1f, AI state %d%s, goal %.1f %.1f, weapon status %d ammo %u", id,
-			    t, o->getTemplate()->getName().str(), p->x, p->y, p->z, o->getOrientation() * 180.0f / PI,
-			    ai ? (Int)ai->getAIStateType() : -1, ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f,
-			    goal ? goal->y : 0.0f, weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u);
+			// (2026-10-30) also its weapon, its target, its health and how high it is, whether it is held
+			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
+			const BodyModuleInterface *body = o->getBodyModule();
+			// (2026-10-31) and its model conditions (the Striker-VX's ATTACKING: the original stands up to aim at the air)
+			AsciiString conditions;
+			if (const Drawable *draw = o->getDrawable())
+			{
+				const ModelConditionFlags &f = draw->getModelConditionFlags();
+				for (Int i = 0; i < f.size(); ++i)
+					if (const char *name = f.getBitNameIfSet(i))
+					{
+						conditions.concat(name);
+						conditions.concat(" ");
+					}
+			}
+			say("watch %u (%u) %s %u: at %.1f %.1f %.1f (%.1f up) facing %.1f, AI state %d%s, goal %.1f %.1f, weapon %s status %d ammo %u, "
+			    "victim %u, health %.0f%s, conditions %s", id, t, o->getTemplate()->getName().str(), (unsigned)o->getID(), p->x, p->y, p->z,
+			    o->getHeightAboveTerrain(), o->getOrientation() * 180.0f / PI, ai ? (Int)ai->getAIStateType() : -1,
+			    ai && ai->isMoving() ? " moving" : "", goal ? goal->x : 0.0f, goal ? goal->y : 0.0f,
+			    weapon ? weapon->getName().str() : "-", weapon ? (Int)weapon->getStatus() : -1, weapon ? weapon->getRemainingAmmo() : 0u,
+			    victim ? (unsigned)victim->getID() : 0u, body ? body->getHealth() : 0.0f, o->isDisabled() ? " disabled" : "",
+			    conditions.str());
 		}
 }
 

@@ -97,6 +97,7 @@ public:
 	UnsignedInt m_packTime = 0;
 	UnsignedInt m_busyTime = 0;
 	ModelConditionFlags m_unpackConditions;
+	ModelConditionFlags m_activeConditions;      ///< (IDA round 9, 9.3.5) ActiveModelCondition: from the order to its end
 	ModelConditionFlags m_unpackingConditions;   ///< (2026-10-29) only while it unpacks (UNPACKING)
 	ModelConditionFlags m_packingConditions;     ///< (2026-10-29) while it packs up (PACKING: the bear's roar)
 	Bool m_faceTarget = TRUE;           ///< (R5.13)
@@ -167,6 +168,10 @@ public:
 	/// (R5.13) on while held in place (the Sickle in its leap packs up meanwhile)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }
 
+	/// (2026-10-30, test5) the angle of the order being given at a place (SpecialPowerModule::doSpecialPowerAtLocation sets
+	/// it around initiateIntentToDoSpecialPower; INVALID_ANGLE otherwise): the way the building a nanocore becomes faces
+	static Real s_orderAngle;
+
 private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
 	             STATE_LAND };	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
@@ -178,6 +183,11 @@ private:
 	Bool canReplaceHere() const;
 	/// (R6.4) becomes it
 	void replaceSelf();
+	/// (2026-10-30) the way what it becomes faces (the order's angle; else the building's PlacementViewAngle, or its own)
+	Real replaceAngle() const;
+	/// (2026-10-30) where a building it becomes stands: the order's place when it came with an angle (a placement), else
+	/// `pos` as it is
+	void replacePlace( Coord3D &pos ) const;
 	/// (R6.4 (3)) the building it puts up may stand at the place
 	Bool canAssembleThere() const;
 	/// (R6.4 (3)) puts it up there (under construction); null when it cannot
@@ -196,4 +206,5 @@ private:
 	Bool m_offWork;             ///< (R8.7) a miner kept from its work while it does it (to go back to it after)
 	Real m_bestDistance;        ///< (R8.7) at a place: the nearest it has got to it ...
 	UnsignedInt m_bestFrame;    ///< ... when
+	Real m_angle;               ///< (2026-10-30) the order's angle at the place (INVALID_ANGLE: none)
 };

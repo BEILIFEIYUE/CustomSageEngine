@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -169,8 +170,8 @@ void RA3EjectPassengersUpdate::ejectOne()
 	if (m_ejected > 0)
 	{
 		const Real angle = (Real)m_ejected * 2.4f, r = 12.0f + 4.0f * (Real)(m_ejected % 4);
-		land.x += r * cosf(angle);
-		land.y += r * sinf(angle);
+		land.x += r * DETMATH_cosf(angle);
+		land.y += r * DETMATH_sinf(angle);
 	}
 	land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
 	// how long it is in the air: the man-cannon's flight at Speed (a Red Alert 3 frame is two of ours); a paratrooper's

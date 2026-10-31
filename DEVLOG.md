@@ -126,6 +126,252 @@
 
 ---
 
+## 2026-10-31
+
+### 物理线 P5：碰撞单独计时；5000 个单位的测试场景（结果不变）
+- 计划见项目文档「单位底层四线施工计划」的 P5。只读，CRC 不变。
+- **`-perfReport` 多两项**（`PerfStats`）：分区管理器（`partition`）里的 `contacts`（移动了的物体更新所在的格子、找出可能的碰撞）和 `collide`（逐对检查、处理碰撞：`onCollide`，物理的推开和碾压）。它们是 `partition` 的一部分，不计入各项之和。物理本身（`PhysicsBehavior`）是更新模块，用 `GGC_PERF_MODULES=1` 看。`tools/perf/perf_summary.py` 多两列。
+- 汇总行的 `game_s` 以前按每秒 30 帧算，现在按实际的逻辑帧率（红警 3 是 15）。
+- **新场景 `tools/ra3/scenarios/battle5k.txt`**：battle12 的 12 个玩家，每人 420 个单位（共 5040）：144 辆一级坦克、16 辆三级坦克、169 个反步兵、91 个反坦克步兵，摆在 battle12 的位置往外；第 30 帧全部攻击移动到中间。无窗口跑两次，CRC 相同。
+- **第一次测量**（无窗口，`-noFPSLimit`，1127 个逻辑帧，峰值 5475 个物体）：
+  - 逻辑帧平均 30.4 ms，p99 78 ms，最坏 293 ms（第 18 帧：一次"让开"的寻路搜了 30 万格，252 ms）。平均 ≤ 16 ms、最坏 ≤ 33 ms 的目标都没达到。
+  - 各项平均：物体更新 13.2 ms（`GGC_PERF_MODULES=1` 时 AI 占 9.8 ms：每帧 3182 次，每次 3.1 µs）；碰撞 6.3 ms（`contacts` 2.8、`collide` 3.5）；寻路 6.4 ms；其他 4.3 ms。
+  - **寻路排队是瓶颈**：平均 420 个请求在等，8244 次因为队列满被丢掉。多数单位一直在等路、不动，所以物理只有约 345 个物体醒着（0.4 ms）。物理和碰撞在大家都动起来时的开销，要等寻路 N2 之后再测一次。
+- 四个基准不变：test1 100、6v6 180、6v6m2 181、红警 3 271。
+
+### 物理线 P1（第一步）：逻辑物理里按规则集分的地方收到 `LogicPhysics`（结果不变）
+- 计划见项目文档「单位底层四线施工计划」的 P1。将军逐位不变，红警 3 也不变。
+- **`GameLogic/LogicPhysics.h/.cpp`**：物理代码里 17 处 `TheGlobalData->m_ra3Only` 改成按"哪一处不同"命名的查询，每个注明来源：
+  - 力和积分：`replacesPendingMotiveForce`（R11.5 (6)）、`forwardSpeedIsProjection`（R5.13）、`flyersTakeNoFallingDamage`、`liesUntilStandUp`；
+  - 碰撞：`immobileIsNotPushed`、`sweptCrushPoints`（15 帧的扫过检测）、`crusherPlaysCrushingSound`（R5.12）；
+  - 地面：`seaAndPadFloors`；
+  - 移动方式：`wingsGoVerticalOnPad`（R6.6）、`seaLevelLocomotors`、`showsOverWater`、`brakesWithoutCrawl`、`liftReachesHeightNextFrame`、`waterCrossingFX`、`ownTakeOffAndLanding`（R5.9）。
+  - 都经过 `OpenCNCRules::ruleSetOf(物体)`，答案和 `m_ra3Only` 完全一样。以后多游戏同场、或某一处只给红警 3 不给 CC3，只改这个文件。
+  - `PhysicsUpdate.cpp` 9 处、`Locomotor.cpp` 7 处、`SquishCollide.cpp` 1 处；这三个文件里不再直接看 `m_ra3Only`。
+- **地面高度**：`PhysicsBehavior::update` 里算"这一帧能站在哪儿"的一段（地形层高度、航母甲板，红警 3 的海面、浮在水上的建筑、机场停机位）挪到 `LogicPhysics::floorHeight`。P2 的水面层级从这里改。
+- **积分**：`update` 里的欧拉积分（重力、摩擦，加速度进速度，速度进位置）挪到 `PhysicsBehavior::integrateMotion`。
+- **不用另做的**：
+  - 物理代码里按帧算的量，15 帧施工时已经都跟着运行时帧率（`LOGICFRAMES_PER_SECOND` 是变量）；
+  - 遍历顺序：T5 已查完逻辑里按指针排序、以指针为键的容器；
+  - 碰撞查询本来就集中在 `PartitionManager`（`geomCollidesWithGeom`、范围迭代）和 `GeometryInfo`，P2 的多形状直接在那里改。
+- **验证**：test1 100、6v6 180、6v6m2 181、红警 3 271 个检查点全部不变；红警 3 快速场景 13 个，每个的结果和 CRC 都和 M2 时相同。
+
+### CORE-MATH 的性能；寻路 N0 试合并
+- **性能**：同一局 12 个 AI 的 6v6（death_valley_12，种子 1234，18000 逻辑帧，无窗口，`-perfReport`），新规则（CORE-MATH）和版本 1（运行库）各跑两次。两种规则下的对局会走开，但物体数相近（峰值 1697 对 1703）。
+  - 逻辑帧平均：CORE-MATH 5.44 / 5.56 ms，运行库 5.14 / 5.20 ms，约多 6%（0.3 ms）；
+  - p99：14.8 / 14.9 对 14.4 / 14.7 ms；
+  - 最坏帧：两种都在 72 ms 上下（f3876，`players` 一项占 70 ms，是 AI 玩家的尖峰，和数学无关）。
+  - 平均在目标（≤ 16 ms）以内；33 ms 的最坏帧目标两种都没达到，是原来就有的。
+  - CORE-MATH 的两次运行是同一局，结果完全一样。
+- **寻路 N0 试合并**（本地分支 `n0-trial`、工作树 `build/n0wt`，没合进 `main`）：
+  - `origin/Pathfinding2` 合在 M2 之后，只有一处冲突；完整编译通过；开关全关时 test1、6v6、6v6m2、红警 3 四个基准都不变；
+  - 开关全开时 `steer_choke` 跑两次、关掉 FMA3 跑一次，CRC 都相同。
+  - 合进 `main` 之前要先把 RVO2、Recast 的源码放进仓库（现在是没登记的子模块），并和另一组约时间。
+  - 详见项目文档「寻路N0试合并报告」。
+
+### 数学线 M2：新对局用规则版本 2（CORE-MATH，每台 CPU 结果相同）；T5 按指针排序的容器；新的两个基准录像
+- 按用户的决定 1（将军的新对局默认用新规则）。老回放、老存档仍按录下的规则，结果不变。
+- **规则版本 2**（`RULES_OPENCNC_2`，`GameInfo.h`）：确定性数学。`OpenCNCRules` 的 `FEATURE_DET_MATH` 从版本 2 起生效，`DetMath` 在这一局用 CORE-MATH。`RULES_OPENCNC_CURRENT` 改成 2。
+- **新对局的规则**（`GameInfo::getRulesVersion`）：
+  - 没有录下规则时，用 `RULES_OPENCNC_CURRENT`（以前是 8 个槽位以内原规则、更多用版本 1）；
+  - `GGC_NEW_GAME_RULES=<n>` 可以给测试指定别的版本；超过 8 个槽位至少是版本 1。
+- **录下的规则**：
+  - 槽位串里没有 `RV=`，就是原规则：原版回放、原版或老版本的主机、以前录的 8 人以内的回放；
+  - 遭遇战存档版本 4（原规则时写的）读出来是原规则；
+  - 遭遇战设置界面从偏好里恢复上次的槽位设置时，不再带上那一局的规则。
+- **战役**：`TheGameInfo` 为空，仍按原规则，没改。
+- **`SageW3D` 的动画增量滤波表**：第一次用到时才建，以前用当时的模式（哪一局先用到就是哪种数学），现在总是用 CORE-MATH。
+- **T5 按指针排序、以指针为键的容器**（逻辑目录，15 处）：
+  - 只有红警 3 AI 的 `enemyMixes` 两个表（`seen`、`can`）会按顺序展开、求和；地址在不同机器上可能顺序不同，现在按模板编号排（`ByTemplateID`）。两个基准都不变。
+  - 其余的只用来查找：缓存、`RA3AIData` 的表、`CC3Horde` 只打印一次的集合、资源卸载的集合。
+  - EA 原来的 `ScriptEngine::AttackPriorityMap`、`ScoreKeeper::ObjectCountMap`（存档时按指针顺序写），属于原规则，不动。
+  - 逻辑里的排序在相等时都已按物体编号分先后。
+- **新的基准录像**（都由本版本录制，新规则）：
+  - `ocn_6v6_m2.rep`：将军 12 个 AI 的 6v6，18000 逻辑帧，181 个检查点；
+  - `ocn_ra3_ai12_m2.rep`：红警 3 AI 对战，271 个检查点。
+  - `tools/crccheck.sh` 现在查 test1、6v6、6v6m2、ra3（新规则的那个）；老的红警 3 基准 `ocn_ra3_ai12.rep`（版本 1）留着，回放仍是 271 个一致。
+- **验证**：
+  - test1（100 个）、6v6（180 个）、老的红警 3 基准（271 个）的 CRC 不变；
+  - 两个新基准回放和录像每个检查点都相同，关掉运行库的 FMA3 后也相同（B5 的单机部分）；
+  - 红警 3 快速场景 13 个：construction 有 1 项没过（f4：建造场显示发电厂"可以放下"），强制关掉数学开关时一样没过，说明不是这次改的，没查。
+- **还要**：另一台电脑（最好是另一家的 CPU）跑一次两个新基准（B5）。
+
+### 数学线 M1：CORE-MATH 移植到 MSVC，逻辑的超越函数统一走 DetMath（默认结果不变）
+- 计划见项目文档「单位底层四线施工计划」的 M1。默认（原规则、`FEATURE_DET_MATH` 还没启用）结果不变；新规则的切换是 M2。
+- **CORE-MATH**（MIT，正确舍入的数学函数：任何正确的实现都得到同一个结果）：只取逻辑用到的 21 个函数，放在 `Dependencies/core-math`（来源、改动见其中的 `README.OpenCNC.md`）。
+  - 单精度：`sinf cosf tanf asinf acosf atanf atan2f expf logf log10f powf`；
+  - 双精度：`sin cos tan asin acos atan atan2 exp log pow`。
+- **移植**：MSVC 没有 `unsigned __int128` 和 GCC 的内建函数，它的 C++ 也不接受 C 那样任意顺序的指定初始化、越过初始化的 `goto`、常量除以零。
+  - 源文件当 C++ 编译，前面强制包含 `port/cm_port.h`：其中的 `ocn_cm::u128` 类按 C 的规则模 2^128 运算和转换；内建函数映射到标准函数（`fma` 有没有 FMA3 硬件都是正确舍入）。
+  - 源码的改动是机械的，由 `tools/detmath/port_core_math.py` 生成：u128 的 typedef 多一个分支；2292 个指定初始化改成按声明顺序；10 处常量除以零改成运行时除；6 行 C++ 不允许的写法。
+- **验证移植**：
+  - 原版用 GCC 编译、移植版用 clang++ 模拟 MSVC 编译（`tools/detmath/check_linux.sh`），单参数的单精度函数全部 2^32 个输入、其余函数各 3355 万个输入，输出逐位相同（`tools/detmath/reference_hashes.txt`）。
+  - MSVC 编译的版本（`detmath_check hash`）和这份结果完全一样；关掉运行库的 FMA3 路径（`DETMATH_FMA3_OFF=1`）也一样。
+- **和运行库差多少**（`detmath_check vslibm`，即运行库没有正确舍入的地方）：
+  - 单精度（全部输入）：`sinf`、`cosf` 各约 287 万个（0.07%），`asinf` 235 万，`log10f` 242 万，`acosf` 69 万，`tanf` 48 万，`logf` 21 万，`expf` 2.3 万，`atanf` 3534 个；
+  - 双精度（3355 万个输入）：`tan` 3.4%，`sin` 2.4%，`cos` 2.4%，`atan` 1.9%，`acos`、`asin` 约 0.5%；
+  - 运行库在 FMA3 开和关时数目也不一样（如 `sinf` 287 万对 291 万），CORE-MATH 两种都相同。
+- **`WWMath/DetMath.h`**：
+  - 两种模式：运行库（默认）或 CORE-MATH，每局在 `OpenCNCRules::startGame` 按规则设定。
+  - 逻辑的调用写成 `DETMATH_sin(x)`、`DETMATH_atan2f(y, x)`、`DETMATH_std_pow(x, y)`：宏用 `decltype` 问编译器原来的调用在那个位置会选哪个重载（返回 float 还是 double），再调同一个运行库函数，或者 CORE-MATH 里同精度的函数。所以运行库模式下，不论那里看得到哪些 `<cmath>` 重载，结果都不变。
+- **改调用**：`tools/detmath/convert_calls.py` 改了 46 个文件、208 处：逻辑、`Common`、`Lib/Trig.cpp`、WWMath。新库 `core_coremath`，测试程序 `detmath_check`。
+- **MSVC 的一个优化错误**（14.44，`/O2`）：用内联的 `memcpy` 把一个 64 位循环变量截成 32 位后转成 `float`，生成的是数值转换（`(float)u`），不是按位复制；`std::bit_cast`、联合体、不内联的 `memcpy`、`/Od` 都正确。检查程序因此算错了单精度的结果，已改用 `std::bit_cast`。游戏代码里没找到这种写法（WWMath 在 M0 已改成 `std::bit_cast`，CORE-MATH 用联合体）。
+- **验证**：
+  - 运行库模式：将军 test1（100 个）、6v6（180 个）、红警 3（271 个）的 CRC 和基准相同。
+  - CORE-MATH 模式（`GGC_RULES_ON=math`）：test1、6v6、红警 3 在 FMA3 开和关时的 CRC 每个检查点都相同。运行库模式下，三者分别从 f2001、f3701、f1801 起就不同了。结果和旧基准从第一个检查点起就不同，这在预料之中。
+- **留给 M2**：
+  - `WWMath::Init` 的快速正弦表、`SageW3D` 读数据时的计算，都在定模式之前做，现在用运行库；新规则下要改用 CORE-MATH。
+  - 新对局默认新规则：`getRulesVersion()` 的默认值、`s_since[FEATURE_DET_MATH]`。
+  - 重录基线。
+
+## 2026-10-30
+
+### 数学线 M0：WWMath 清理、单元测试、未初始化检查；运行库哪些函数受 FMA3 影响
+- 计划见项目文档「单位底层四线施工计划」的 M0。本批不改对局结果。
+- **删 x86 死代码**：`wwmath.h` 里 `Float_To_Long`、`Cos`、`Sin`、`Sqrt`、`Inv_Sqrt` 的 x87 汇编分支；`vp.cpp` 只给 Intel 编译器用的 SSE 汇编；`matrix3d.cpp`、`quat.cpp` 里 `#if 0` 的汇编版本。64 位本来就只编译 C 那一支。
+- **读浮点数的位改用 `std::bit_cast`**：`Fabs`、`Float_As_Int`、`Fast_Is_Float_Positive`、`Is_Valid_Float`、`Is_Valid_Double`、`Float_To_Int_Chop`、`Float_To_Int_Floor`（以前是指针强转）；`Is_Valid_Float` / `Is_Valid_Double` 的 `unsigned long` 改成 `uint32_t` / `uint64_t`。
+- **单元测试目标 `wwmath_test`**（`xmake.lua`，只用头文件，每次构建都会编译）：位操作函数覆盖所有符号和指数的组合，另有取整、标量函数、`Vector3`，共 57955 项，全部通过。
+- **`wwmath_test --fma3 [步长]`**：同一个输入，打开和关掉运行库的 FMA3 路径各算一次，数结果不同的次数。每 4096 个浮点位模式取一个（约 105 万个输入），两个参数的函数用一个网格：
+  - **单精度**：`sinf` 6 个、`logf` 17 个、`log10f` 130 个不同；`cosf`、`tanf`、`asinf`、`acosf`、`atanf`、`expf`、`sqrtf`、`atan2f`、`powf` 都没有不同。
+  - **双精度**：`sin` 9894 个、`cos` 9978 个、`tan` 27637 个（约 1%–2.6%）、`atan2` 3 个不同；`asin`、`acos`、`atan`、`exp`、`log`、`sqrt`、`pow` 都没有不同。
+  - 逻辑里用双精度的地方（`atan2` 30 处、`sin` / `cos` 19 处，见盘点第五节）是 CPU 之间不同步的主要来源，M1 先换这些。
+- **T5 未初始化检查**：配置时设环境变量 `GGC_WWMATH_NAN_INIT=1`，`Vector2/3/4`、`Quaternion` 以及由它们组成的矩阵、包围盒，默认构造出来就是 NaN（平时不变）。这样构建以后跑三个基线，**全部和基准相同**：没有哪段代码先读后写 WWMath 的值、并且影响到 CRC。
+- 没做：测 12 人交战里 WWMath 占多少 CPU（留到 M1 的性能对照一起做）。
+- 验证：将军 test1（100 个）、6v6（180 个）、红警 3（271 个）的 CRC 和基准相同。
+
+### 单位底层四线 第 0 阶段：工具（规则开关、单位追踪、CRC 分层、开关矩阵）；CRC 检查原来查不出将军的变化；红警 3 压扁甩出的崩溃；新的红警 3 基准录像
+- 计划见项目文档「单位底层四线施工计划」（数学、寻路、物理、状态机四条线，先做第 0 阶段的工具，之后每一步都能定位到是哪一条线改了结果）。本批不改任何对局逻辑。
+- **T4 规则开关**（`Common/OpenCNCRules.h/.cpp`）：新功能按「从哪个规则版本起生效」登记（`FEATURE_DET_MATH`、`FEATURE_NEW_PATHFINDING`、`FEATURE_NEW_PHYSICS`、`FEATURE_RA3_STATE_MACHINE`），`GameLogic::startNewGame` 按对局的规则版本（`RV=`）算一次，代码里只问 `OpenCNCRules::has(...)`。现在全部登记为「还没有」，行为不变。测试用 `GGC_RULES_OFF` / `GGC_RULES_ON`（math、path、physics、fsm、all，逗号分隔，联机对局不认）；`GGC_RULES_LOG=1` 打印本局规则。`ruleSetOf(obj)`：单位按将军、红警 3、CC3、CC4 哪套规则走（以后给红警 3 独立状态机用）。
+- **CRC 检查原来查不出将军的变化**（`Recorder.cpp`）：
+  - **现象**：`GGC_CRC_LOG` 在回放时把两个 CRC 的名字印反了，"game" 那一列其实是回放文件里录下的 CRC，"replay" 那一列才是本版本算出来的（在 test1.rep 里找得到 "game" 列的值）。`tools/crccheck.sh` 拿 "game" 列和 `crc_base_test1.txt`、`crc_base_6v6.txt` 比，等于拿回放文件和它自己比，怎么改都是「0 个不同」。红警 3 那项比的是两列是否相等，不受影响。
+  - **影响**：查了算出来的那一列：现在的版本和 10 月 19 日录基准时的版本完全一样（test1 100 个、6v6 180 个），所以这段时间将军的逻辑确实没变，只是这个检查本身没起作用。
+  - **修改**：回放时 "game" 印本版本算出的 CRC、"replay" 印回放里录的；两个基准文件的两列对调（旧的留作 `.before1030`）；`crccheck.sh` 改成按检查点计数，并写出第一个不同的帧。
+  - **验证**：反例：`GGC_FMA3_OFF=1` 下 test1 有 80 个不同（从 f2001 起）、6v6 有 143 个（从 f3701 起），检查能报出来了；正常版本仍是 0。
+- **FMA3 开关**：`GGC_FMA3_OFF=1` 关掉 UCRT 数学函数的 FMA3 路径（`_set_FMA3_enable(0)`）。**结果会变**：test1 从 f2001、6v6 从 f3701、红警 3 AI 录像从 f1801 起和 FMA3 打开时不同。也就是说没有 FMA3 的 CPU（一些老的或低端的赛扬、奔腾）和有 FMA3 的 CPU 联机会不同步，这正是数学线 M1（CORE-MATH 确定性数学库）要解决的。用下面的逐帧分层查到 test1 第一个变的是 f1936 的运煤车厢（id 216）：`RailroadGuideAIUpdate` 里 `atan2`、`Sin`、`Cos` 算出的车厢朝向（追踪 T1 看不到火车，它没有 AI 运动器）。
+- **T1 单位追踪**（`Common/UnitTrace.h/.cpp`）：`GGC_TRACE_OBJ=all|id,id...`（`GGC_TRACE_FILE`、`GGC_TRACE_FRAMES=a-b`）按帧写每个单位在 AI（状态、目标、路径）、寻路（请求、结果）、运动器（每次朝目标移动）、物理（位置、速度、加速度）各层的值，实数写成 8 位十六进制。`tools/trace/tracediff.py a b`：找出两份追踪第一处不同的帧、单位、层和字段。挂点在 `AIUpdate::update`、`doPathfind`、四个 `request*Path`、`Locomotor::locoUpdate_moveTowardsPosition`、`PhysicsBehavior::update`，没打开时只多一次判断。
+- **T2 CRC 分层**：`GGC_CRC_LAYERS=1` 每个 CRC 检查点再按单位的 AI、物理、其他模块分别算一份（用 `XferSave` 的 xfer 流做 FNV-1a，不进对局 CRC）；`=2` 再写每个单位一行。两个版本的 CRC 不同时，先看是哪一层先变。
+  - 逐帧：`GGC_CRC_LAYERS_FRAMES=a-b`（`GGC_CRC_LAYERS_OBJ=id,...`）每帧结束时写每个单位一行，能看到对局 CRC 和追踪都没包括、但以后会影响结果的状态；`GGC_CRC_DUMP=1` 再写每个模块存档时写出的每一个值（第几个、几字节、十六进制），用来定位到字段。
+  - 这样查出 **`Path::xfer` 的 `obsolete2` 没有初始化**（EA 原来的代码），每次存档都写进一个栈上的垃圾值（读档时读出来就扔掉），使 AI 层每次运行都不一样。改成 0，只影响存档里那 4 个字节，对局 CRC 不变。
+- **T3 开关矩阵**（`tools/switchmatrix.sh start <名字> <开关,...> [场景...]`）：同一批场景各跑一遍基线和每个开关（环境变量、`rules:功能`、`rules+:功能`），列出哪个开关改了哪个场景的 CRC 或期望结果。试跑：`GGC_RA3_SUBMERGE_OLD` 只改潜艇场景，`rules:math` 没有变化。
+- **红警 3 压扁甩出的崩溃**（`RA3SqueezeFlingUpdate::update`，AI 对战录像 f20038，每次都在同一帧）：
+  - **原因**：`kill()` 让受害者死掉，死亡过程里回调到本模块的 `onDelete`，把 `m_victims` 清空了，之后再 `erase(begin()+i)` 就越界。
+  - **修改**：`kill()` 之前记下受害者的 ID，之后按 ID 在列表里找到再删（可能已经不在了）。
+  - **验证**：修好前崩溃前的 201 个检查点和修好后完全一样；压扁场景连跑两次 CRC、CRC 分层、追踪都相同。
+- **新的红警 3 基准录像**：隔壁 V 线的提交改了红警 3 的逻辑，原来的 `ocn_ra3_ai12.rep` 已经对不上（以前只查了 test1、6v6）。用修好崩溃的版本重新录了一份，271 个检查点全部录完，回放 271 个全部一致；旧的留作 `ocn_ra3_ai12_1028.rep`。`tools/crccheck.sh` 的说明改成 271 个（每秒 15 逻辑帧）。
+- 验证（按修好后的 CRC 检查）：将军 test1（100 个）、6v6（180 个）CRC 和基准相同，打开全部追踪、`GGC_CRC_LAYERS=2`、逐帧分层时也相同；红警 3 新基准 271 个一致。
+
+### test5 第四批：忍者烟雾弹后的半透明、火箭天使收起期间的切换、爆裂无人机攻击载具、纳米虫群穹顶的结束；test5 到此结束
+- 对照方法：原版录像在这一段比 `0.0661985 × 帧 + 5.6` 早约 3 帧（坦克杀手钻洞、出洞、火箭天使切换都一样），对照时用 `pair2.py --dt -0.2`。
+- **一致的**：坦克杀手钻洞和出洞（尘土、洞口、紫白光）、工程师冲刺的尘土、海啸坦克能量装甲（绿圈、蓝色电火花）、天狗变战机、VX 变直升机、纳米虫群穹顶出现的那一帧、波能炮的光束。
+- **忍者烟雾弹**（f5302）：原版放完后半透明 10 秒（f5322–5452），我们一直不透明。数据里是 `ActivateModuleSpecialPower` 打开的 `TimedOpacityUpdate`（Opacity 0.5、Duration 10s），以前跳过。导入器把它写成技能的 `RA3SelfOpacity`、`RA3SelfOpacityTime`，技能触发时 `Drawable::setRA3TimedOpacity`（只是画面，不存档）。重放 f5322–5452 半透明，和原版一致。`GGC_RA3_TIMED_OPACITY_OLD=1`。
+- **火箭天使的锁定枪**（f5822、f5860、f5866 三次切换，第三次只隔 6 帧）：原版第三次生效，f5898 打出锁定光束；我们切回导弹要收起 1 秒（R5.13），收起期间拒绝再切，结果打的是导弹。现在收起（或展开）期间再切换：取消这次切换，留在原来的状态。原版是"取消"还是"立刻切换、之后再收起"要问 IDA（10.e9）。`GGC_RA3_TOGGLE_PENDING_OLD=1`。
+- **爆裂无人机攻击、强制攻击载具**（f6442 强制攻击自己的矿车，原版飞上去粘住，f6638 在矿车上爆炸）：我们飞到旁边就停了。两个原因：
+  1. 它的武器只在弹头里有 `AttachNugget`，导入器只看武器自己的效果，伤害估算是 0，`WeaponSet::getAbleToAttackSpecificObject` 判为 `INVALID_SHOT`，瞄准时攻击就结束了。现在弹头里的 `AttachNugget` 也算（伤害 1）。`GGC_RA3_WARHEAD_ATTACH_OLD=1`。
+  2. `ProjectileSelf` 的武器（单位自己当炮弹）以前只在技能里会飞（`RA3SelfProjectileUpdate`），普通攻击当成没有弹体的武器。现在 `Weapon::privateFireWeapon` 里让单位自己飞过去；不在这里让 AI 空闲（攻击状态机还在运行，空闲会删掉它）；落地时那一枪不再起飞（`RA3SelfProjectileUpdate::isDetonating`）。`GGC_RA3_SELF_ATTACK_OLD=1`。
+  - 场景 `tools/ra3/scenarios/burstdrone_attack.txt`：强制攻击自己的矿车、攻击敌方守护者坦克、强制攻击自己的海啸坦克，4 项全部粘上。
+- **纳米虫群穹顶的结束**（f9616）：原版 20 秒后 2 秒淡出（f9646 消失），我们一直完整，到 f9691 才没了。数据里 `LifetimeUpdate` 的 `DeathType="FADED"` 走淡出的 `SlowDeath`，以前没导入，死亡类型是 NORMAL，走下沉 5 秒的那个。现在 `LifetimeUpdate` 有 `RA3DeathType`（`buildFieldParse` 移到 cpp），导入器写数据里的死亡类型。`GGC_RA3_LIFETIME_DEATH_OLD=1`。
+- 调试工具（都只写日志）：
+  - 重放的 `GGC_RA3_ORIG_WATCH` 加写模型状态；
+  - `GGC_RA3_ATTACK_DEBUG=<模板名>`：这个模板的单位攻击在 `AIStates.cpp` 哪一行结束（失败、成功），`cannotPossiblyAttackObject` 的原因；
+  - `GGC_RA3_ANIM_DUMP=<动画名的一部分>`：动画各通道第一帧和中间帧的值。
+- **没解决，test5 到此不再继续**（用户：位置越走越偏怀疑是寻路和物理，跳过 test5，进入下一阶段做底层修改）：
+  - 单位位置和原版越走越偏（步兵 f4031、车辆 f6302 起成组移动后的分布）：原版散开、我们挤在一起。IDA 10.e10（成组移动的目的地、`FormationAssistant`）。后面的鬼王冲锋（场景里能冲过去）、波能炮先后都因为位置不同对不上。
+  - 天狗变战机后强制攻击自己的 VX 直升机（f7160）不开火：战机的 `JapanFighterAircraftGun` 要 `AIRBORNE_TARGET`，引擎的这个状态有了，但武器组还是地面的机枪（`build/v4/tengu`）。
+  - VX 在地面打空中目标（f6984–7016）：原版站直、发射处一大团蓝光；我们播的也是 `ATKA`，但身体是平的。要查动画数据。
+  - 心灵终结者的球体大小和乘法黑圈（10.e6）、f281 命令被拒（10.e2）、f3836 尤里子脚下的小红光、协议录像。
+- 要问 IDA 的新增：10.e9（切换技能收起期间再切换）、10.e10（成组移动）、10.e11（`TimedOpacityUpdate` 是立刻还是渐变、谁看得到）。
+- 将军 test1、6v6 的 CRC 不变。
+
+### test5 第三批：海面的天光反射、鱼雷撞上后的水柱、海翼出入水
+- **海面的天光**（用户指出：原版反射天光的地方是红褐色，没反射的是青绿色）：Ocean.fx 的天光项（光照空间的 FXOceanCubeMap × 太阳 × 菲涅耳 × 2 × 阴影图）R10.6 关掉了（当时整片海是橙灰色），那时还没有阴影图，现在阴影图有了，这一项只出现在太阳照到的水面。打开后北面浅海、西面海域是红褐色、岛的阴影里是青绿色，和原版一致，起始海湾不变（`build/v5/view/sb4.jpg`、`env_bay.jpg`）。默认打开，`GGC_RA3_WATERENV=0`：关掉，和 R10.6 一样。之前怀疑的水下色调不是原因。
+- **鱼雷撞上船没有水柱**（f11156）：`FireWeaponCollide` 的 `DESTROY_SELF_ON_COLLIDE` 我们直接把鱼雷删掉，死亡 FX（`FX_WaterTorpedoExplosion`，白色水柱）不播。现在让它死掉。`GGC_RA3_COLLIDE_KILL_OLD=1`。场景 `build/v4/torp`：扇形鱼雷中间那颗撞上自己的薙刀巡洋舰。
+- **海翼变飞机**（f12044）：原版几帧就出水、在水面留一团白色水花；我们按升力（重力的 120%）慢慢上浮，2 秒多还在水下。空中运动器带 `WaterToAirTransitionFX` 的（海翼），按 `TakeOffAndLandingSpeed`（每帧 6）起飞；穿过水面时播它的 `WaterToAirTransitionFX`（空中运动器：向上出水；水上运动器：向下入水，`FX_JapanAntiAirShipTransitionToWater`）。`GGC_RA3_W2A_OLD=1`。场景 `build/v4/seawing`：出水约 7 帧，入水约 13 帧（原版约 17），两次都有水花。
+- 调试：场景的 `probe` 查地面和水面高度。要问 IDA 的：10.e6–10.e8（心灵终结者的球体大小和乘法黑圈、`DESTROY_SELF_ON_COLLIDE`、`TakeOffAndLandingSpeed`）。
+- 将军 test1、6v6 的 CRC 不变。
+
+### test5 第二批：尤里子举起的单位（紫色光球、举起的高度、松开后落下）
+- **现象**：原版 f3744 尤里子强制攻击自己的武士 1029，目标被紫色光球包着举起，f3776 松开后很快落地；我们的重放里看不出举起。
+- **原因**（重放日志 `GGC_RA3_ORIG_WATCH=1028,1029:2`，现在会写武器、目标、血量、离地高度）：其实举起了，也在扣血，但
+  1. 紫色光球是她武器 `StripMaxHealthPercentNugget` 的 `DamageFXType`（JAPAN_PSIONIC → 目标 DamageFX 里的 `FX_JapanPsyonicMind`），导入器没写，所以一直没有；
+  2. 举起最高 25（R5.10 怕超过 30 变成空中目标，她的心灵粉碎就打不到了）；
+  3. 松开后按举起的速度慢慢放下。
+- **修改**：
+  - 导入器给 `StripMaxHealthPercentNugget` 写 `DamageFXType`。`GGC_RA3_STRIP_FX_OLD=1`。
+  - `RA3LiftObjectUpdate`：举起时标记 `LIFTED_INTO_AIR`（空中目标时也算 `ANTI_LIFTED_GROUND_UNIT`：她的心灵粉碎照样能打，`AirborneKiller` 不打），按数据的 `MaxElevationFromGround` 往上升；松开后按重力落下（每秒² 225，test5 那个武士约 45 高，10 帧左右落地），落地时去掉标记。存档版本 2。`GGC_RA3_LIFT_OLD=1`。
+  - 调试：重放的攻击命令写目标在哪、离多远；`GGC_RA3_UNDERWATER=off` 不画水下色调；`GGC_RA3_TEXTURE_DUMP` 也写出水下的查找表和焦散贴图。
+- **结果**：重放 f3748 起举起，f3770 约 44 高（原版相近），光球和原版一样包着目标（`t5_yu7.jpg`）；f3775 松开，f3786 落地（原版约 f3782）。场景 `build/v4/yuri2`：举起 44 高、松开后 10 帧落地。
+- **北面浅海的海底**（原版红褐色、我们深青绿）查了：着色器和查找表 `FXDepthLut` 和原版相同，这个深度（地面 120–140、水面 200）查出的颜色乘在沙地上只能是深青绿；原版看起来是这些地方没乘水下色调。原因要 IDA（第十轮 10.e4：`Water IsReflectionVisible`、深度图），先不改。
+- 将军 test1、6v6 的 CRC 不变。
+
+### test5（帝国单位）对照第一批：纳米核心展开的时机和位置、帝国建筑展开的全息和逐块显出、动画里的 FX 事件
+- **重放跟不上原版**（test5 录像：`tools/ra3/ref/test5_ids.txt`、`test5_orders.txt`，场景 `orig_test5`）：
+  1. 核心展开的朝向：命令里带的角度（`SpecialPower_UnpackReplaceSelf ... angle`）以前不用，建筑按核心开过去时的朝向摆，摆不下。现在 `SpecialPowerModule::doSpecialPowerAtLocation` 把角度交给 `RA3SpecialAbilityUpdate`（`s_orderAngle` → `m_angle`，存档版本 5），建筑按这个角度、在命令的位置摆（`replaceAngle`、`replacePlace`）。`GGC_RA3_UNPACK_ANGLE_OLD=1`。
+  2. 取消生产（命令 06）以前没解出来：`ra3orig.py` 写 `cancelproduce`，重放调用 `RA3Commands::postCancelProduce`。
+  3. 建筑可以紧挨着（原版的放置网格：精炼厂和兵营、船厂和电厂的边正好相距 90）。`BuildAssistant::isLocationClearOfObjects` 在红警 3 模式下把盒子每边缩小半个单位，挨着不算重叠（出口区域的检查同样）。`GGC_RA3_PLACE_TOUCH_OLD=1`。
+  4. **替换的时机**：原版电厂核心 f194–197 到位，f199–200 已经变成建筑（10 秒展开在 f350 结束），兵营核心同样到位几帧就变。我们以前到位后先等 `PackTime`（核心 3 秒、基地车 2 秒）再替换，每个建筑晚 45 帧。现在到位触发时就替换，过渡由新物体自己的展开表现（建筑的 `STRUCTURE_UNPACKING`、基地车收起时 MCV 的 `UNPACKING`）。`GGC_RA3_REPLACE_PACK_OLD=1`：先等 PackTime。场景 `deploy` 的时间按新的时机改了（33 项通过）。
+  5. f281 第二个电厂核心的第一个位置原版没执行（放置网格在核心自己站的格子是红的，核心一直停到 f342 被派到别处），我们执行了，多占了位置，后面少一个电厂、电力不足、生产慢，尤里子晚出来近 4000 帧。原因要问 IDA（第十轮 10.e2），先在 `test5_ids.txt` 里写 `refused 281 ...`，`ra3orig.py` 把这条命令写成注释。之后 4 个电厂都对了，基地的建筑和原版一致（`build/t5/full3`）。
+- **帝国建筑展开的样子**：原版展开时主模型是绿色全息（`BasicW3DHolographic.fx`，贴图 `FXJapanBuildMask`），另一个绘制模块的同一个模型随建造动画（`MATCH_UNPACKING`）一块块显出（`BuildingsJapanBuildup.fx`：顶点色 alpha × 骨骼可见度作遮罩，边缘绿光）。这些是模型状态的 `Material`（`STRUCTURE_UNPACKING`、`SOLD`），我们以前不读，展开时直接画完整的建筑。
+  - 两个 Effect 加进 `RA3EffectDataMore.cpp`（`effectsMore` 12 个，前 10 个的数据不变；`tools/ra3shaders/README.md`）。
+  - `RA3Render::material()` 读 `FXShaderMaterial`（ShaderName、TechniqueName、各种常量），`DrawOptions::material`：每个部件用这个 Effect 和材质的常量画；混合的（全息）放到透明部件一起画，不投影；`BuildingsJapanBuildup` 用自己的 `_CreateShadowMap`（影子也一块块出现）。着色器覆盖（冰冻、铁幕）优先。
+  - `RA3ModelDraw` 的模型状态读 `Material`。`GGC_RA3_STATE_MATERIAL_OLD=1`：不读。
+- **动画里的 FX 事件**：`AnimationState` 的 `FXEvent`（数据里 430 个：尤里子心灵爆破的红色光芒 `FX_JapanCommandoBlast`、鬼王和镰刀的脚印、建筑倒塌的碎块、幻影力场的开启……）以前不播。现在动画走过那一帧时（和动画声音一样算），在它的骨骼（没有：物体的位置）播这个 FXList。`GGC_RA3_FXEVENT_OLD=1`。
+- 场景的消息模式加 `forceattack`（`build/v4/yuri2`：尤里子强制攻击自己的步兵，超出射程会走过去，举起、扣血）。重放的攻击命令在日志里写目标在哪、离多远。
+- **结果**：
+  - 电厂、兵营的展开：绿色全息、逐块显出、云雾都和原版一致（`build/v5/view/t5_pp6.jpg`），时间差 10 帧以内（核心晚到）。
+  - f3826 心灵爆破：红色放射光芒和原版同一帧出现（`t5_blast.jpg`）。
+  - 场景 `deploy`、`sellrepair`、`game_japan`、`game_soviet` 全部通过。`game_allies` 有 4 项失败（质子对撞机没打死苏联建造场，这次的开关全部打开也一样，与这次的修改无关，另查）。
+- **还没解决**（`claude/红警3帝国画面对照T5.md`）：f3744 尤里子强制攻击 1029 我们没举起（场景里能举起，重放里没有）；心灵终结者发射晚约 20 帧（原版那一大片白光用户判断是原版着色器缓存溢出，不做）；北面浅海的海底原版是红褐色、我们是青绿色；鱼雷散射、天鹰变形的水花；车辆段位置分散不同（前面的移动误差）。
+- 将军 test1、6v6 的 CRC 不变。
+
+### 用户的又三个问题：高级许可按钮、水翼船激光的贴图方向、幻影坦克力场里的盟军单位（test7）
+- 现象和原因：
+  1. 建造场的高级许可按钮一直是彩色的；升级中途取消后，到游戏结束都点不了。原版开局是灰的，有精炼厂后变彩色可点，取消后能再升。
+     - 灰色：升级模板的 `GameDependency`（高级许可要 `AlliedRefinery`，最高许可要高级许可；帝国的三个工厂升级要精炼厂、科技建筑）以前没导入，引擎也不查。导入器给红警 3、起义时刻的升级写 `RA3RequiredObjects`、`RA3NeededUpgrades`；`UpgradeTemplate::ra3Allows`：玩家有每一个要求的建筑（正在展开的也算，和单位的前提一样），要的升级都完成（物体升级看这个建造场）。`ProductionUpdate::queueUpgrade` 不满足时不排队，按钮显示灰色（`game.commands` 的 `why` 为 "no prerequisite"）。将军的升级没有这两项，不受影响。`GGC_RA3_UPGRADE_PREREQ_OLD=1`：不导入。
+     - 取消后点不了：引擎排队时给玩家记上"研究中"（所有升级都记），取消时只清玩家升级的，物体升级（高级许可是建造场的物体升级）的记号一直留着，按钮按"研究中"一直灰。现在按钮对物体升级看这个建造场的队列里有没有它。`GGC_RA3_UPGRADE_BUTTON_OLD=1`。
+  2. 水翼船的干扰光束：流向对了，但遮罩的样子前后反了（原版光带前端齐、后端渐淡，我们前端渐淡、后端齐）。dd034bd0a 只改了滚动的正负；其实是 V 沿光束的方向反了：现在 V 从发射端到目标端递减，滚动照旧加，纹理向目标流、齐的一头在前（`RA3BeamDraw::drawBeam`，所有 `LaserDraw`）。`GGC_RA3_LASER_SCROLL_OLD=1`：test6 之前的做法。
+  3. 幻影坦克开力场后，里面的自己的单位原版画得和平常一样；我们的会按引擎的友方隐身半透明闪烁（50%–100%）。导入器给红警 3 单位的隐身（`ModuleTag_RA3Invisibility`，力场给的）写 `FriendlyOpacityMin/Max = 100%`。`GGC_RA3_FIELD_OPACITY_OLD=1`。
+- 结果：
+  - 场景 `build/v4/upgradebutton`（`tests/game/upgradebutton.lua`）5 项通过：没有精炼厂时灰（"no prerequisite"），精炼厂出现后可用，研究中，取消后可用，再研究。用 `GGC_RA3_UPGRADE_BUTTON_OLD=1` 跑，取消后一直"研究中"（复现了原来的问题）。没有精炼厂就研究的两个旧场景补上精炼厂：`tech`（还补了两座电厂，不然低电让动员兵造得慢）17 项、`commands` 26 项通过。
+  - test6 重放（`build/t6/full3`）f2952–2957：干扰光束的光带从水翼船长出、齐的一头朝冷冻直升机，和原版一样（`hyd6.jpg`）。
+  - test7 重放（新：`tools/ra3/ref/test7_ids.txt`、`test7_orders.txt`，场景 `orig_test7`，`build/t7/full2`）：力场里的守护者、步兵战车、激流一直不透明（以前 f2852–2860 守护者变半透明，`t7e.jpg`）。场景 `build/v4/field`：力场里的单位有 `STEALTHED`（`report` 现在会写隐身和画的透明度）。
+  - 新调试开关 `GGC_RA3_CMD_LOG=1`：被拒绝的玩家命令写到 stderr。
+- 将军 test1、6v6 的 CRC 不变。
+
+### test6 的五个问题：狗叫的方向、冷冻直升机选目标的光标、激光纹理流向、间谍贿赂的地面圈、强制攻击友军来伪装
+- 来源：用户的 test6 录像（`outsidedata\原版测试和录像\test6（盟军部分bug补充）`）。重放：`tools/ra3/ref/test6_orders.txt`（`ra3orig.py` 解出的命令）、场景 `tools/ra3/scenarios/orig_test6.txt`，输出 `build/t6/full2`。
+- 原因和修改（红警 3 模式，各带恢复原做法的环境变量）：
+  1. 狗叫的特效（`FX_DogSonicBoom` → `Allied_DogSonicBark02`，`OrientToObject`，偏移 x 20）：技能的 `TriggerFX` 以前不带朝向，偏移总在世界的 x 方向，只有狗朝 +x 时在嘴前。现在 `SpecialPowerModule` 把物体的变换交给特效（`GGC_RA3_TRIGGERFX_TURN_OLD=1`）。
+  2. 冷冻直升机的缩小射线：以前光标按命令的敌我关系（敌方、中立）判断，自己的水翼船上是停止标志。原版按技能自己的 `ObjectFilter`（`Flags` 有 `NEEDS_OBJECT_FILTER`：任何车辆、不含飞机，没有敌我限制），录像里冷冻直升机就是对自己的水翼船用的。导入器给这类技能写 `RA3ObjectFilter`（`SpecialPowerTemplate::getRA3ObjectFilter`），选目标时有过滤就按过滤（从选中的第一个单位算）。`GGC_RA3_AIM_FILTER_OLD=1`。
+  3. 激光的纹理滚动方向反了：`ScrollRate` 为正时纹理应从发射端流向目标端（水翼船的干扰光束 `Texture2_VScrollRate=1`），以前 UV 随时间增加，纹理往回流。现在随时间减小（`RA3BeamDraw::drawBeam`，所有 `LaserDraw`）。`GGC_RA3_LASER_SCROLL_OLD=1`。
+  4. 间谍贿赂的圈（`Allied_InfiltrateBribe`）：CPU 粒子的 `IsGroundAligned`（模板 +169，日志核对过）没做，面片对着镜头、竖在地上。现在 CPU 粒子有这一项时用 `GpuParticleXY`（平躺在地面）。数据里还有炸弹冲击波、尾迹、水花等约 60 个系统受益。`GGC_RA3_GROUND_ALIGNED_OLD=1`。
+  5. 间谍的武器（`AlliedInfiltrationInfantryDisguiser`）只有一个 `SpecialPowerNugget`（`SpecialPower_InfantryDisguise`），以前没导入，武器什么也不做，攻击、强制攻击都不能伪装。现在红警 3 的 `SpecialPowerNugget`，技能有 `NEEDS_OBJECT_FILTER`（间谍、突击运输车的伪装）的，导入成 `SpecialPower` 效果（过滤用技能的 `ObjectFilter`：步兵，敌我中立都可），伤害估计给 1 让引擎肯用它。打中时用技能，`RA3DisguiseUpdate` 伪装成目标；已经伪装成同一样子时不重来（武器会一直开火）。`GGC_RA3_DISGUISE_NUGGET_OLD=1`。
+- 结果（test6 重放 `build/t6/full2`，和原版录像并排 `build/v5/view`）：
+  - 狗叫 f1056：四只狗的圈都在各自嘴前（以前都偏到同一侧，`bark6.jpg`）。
+  - 干扰光束 f2948–2958：纹理从水翼船流向冷冻直升机，和原版一样（以前反向，`hyd4.jpg`）。
+  - 贿赂 f2645–2660：金色的圈平躺在间谍脚下，和原版一样（以前竖着、一半埋在地下，`bribe0.jpg`、`bribe1.jpg`）。
+  - 强制攻击友军的狗 f2754：间谍 f2766 变成狗（以前不变）。
+  - 场景 `build/v4/aimcursor`（`tests/game/aimcursor.lua` 改了一步、加了一步）：缩小射线在敌方坦克上、自己的基地车上是 `Target`，在敌方动员兵上是停止标志，8 项通过。
+- 还不一样：
+  - 原版自己看伪装中的间谍是间谍和狗叠在一起（伪装的样子半透明），我们只画狗。
+  - 原版选目标时鼠标下的单位有白色轮廓（`ValidTargetOutline`），选中的单位有黄色轮廓，我们都没有。
+  - test6 的录像和命令帧的对应在狗叫、缩小射线处差约 1 秒（15 帧），比较时要另外对齐。
+- 将军 test1、6v6 的 CRC 不变。
+
+### IDA 第九轮：技能的首帧和时间、扫动光束横扫、粒子的玩家颜色、直线炮弹的帧数、直升机位飞机出厂
+- 来源：`outsidedata\ida_exports_round9`（两批，28 项：已确定 9、分阶段已验证 16、待原版确认 3）。逐条对照见项目文档「红警3IDA第九轮结果」。
+- 改的（红警 3 模式，各带恢复原做法的环境变量）：
+  1. 技能（9.3，`RA3SpecialAbilityUpdate`）：命令那一帧就跑第一次更新（以前下一帧）；转身容差 9°（0.15707964，以前 5°）；红警 3、起义时刻的 `UnpackTime`、`PackTime` 按秒 × 15 截断（0.5 秒 7 帧，以前 8）；`ActiveModelCondition` 从命令到结束（导入器写 `ActiveConditions`），`ModelConditionsOnUnpack` 开始收起时清掉（质子对撞机的 `USER_6`），`UNPACKING` 照常设。`GGC_RA3_ABILITY_TIMING_OLD=1`。
+  2. 扫动光束（9.5，`RA3BeamDraw`）：末端在目标两侧 `Radius` 之间横扫一次（随机正反），不再绕圈；`SweepFXList` 每 `trunc(timeout × 15) + 1` 帧一次。`GGC_RA3_SWEEP_ROUND=1`。
+  3. 粒子的玩家颜色（9.6，`RA3Particles`）：系数 `(1 − s) + s × 玩家色`，不是 HSV；用了玩家颜色的系统 `ColorScale` 为 1。`GGC_RA3_HOUSE_HSV=1`。
+  4. 直线炮弹（9.1.1，`DumbProjectileBehavior` 的 `RA3StraightLine`）：没有加速度的 `MoveInStraightLine` 在 `floor(距离 / 每帧速度)` 帧（至少 1）到达，以前向上取整。`GGC_RA3_STRAIGHT_OLD=1`。
+  5. 直升机位出厂的飞机（9.2.2，`ParkingPlaceBehavior`）：没有集结点时飞到建筑前方 `QueueDistance`（100），以前留在直升机位上空（基洛夫、双刃、冷冻直升机）。`GGC_RA3_HELI_EXIT_OLD=1`。
+  6. 顺带改正昨天的海豚声波：红警 3 模式逻辑本来就是每秒 15 帧，波前每帧放一次（50b482cb4 误写成每 2 帧，只有一半的圈）。
+- 没改：阿库拉超级鱼雷（原版加速度算出来 9 帧只走 22.6，录像是 55，要实测）、开关技能的装填（单改会让多弹头更早发射）、基洛夫落地、全屏白光，见结果文档第三节。
+- 结果：
+  - test4 重放（`build/t4/full6`）：熊吼命令当帧触发（以前晚 1 帧）；镰刀 f4380 命令，f4394 起跳（以前 f4396）；恐怖机器人的电弧横扫；基洛夫出厂后到机场前方，和原版 f4900、f5000 停的地方基本一致（还没落地）；信标烟粉红。
+  - test2 重放（`build/ra3orig/v2full14`）：海豚声波 f6332–6336 圈连成密的锥形，和原版 f6328 相同；无崩溃。
+- 将军 test1、6v6 的 CRC 不变。
+
 ## 2026-10-29
 
 ### 用户的又四个问题：海豚声波看不见、冷冻直升机的选择光标、EMP 下的单位变暗、航母导弹从第二个开火骨骼发射
@@ -135,19 +381,19 @@
   3. 原版单位被 EMP 击中后变黑，还有别的表现，我们没有；
   4. 航母的技能写了从第二个开火骨骼发射（`WeaponSlotType="PRIMARY_WEAPON" WeaponSlotID="2"`），游戏里不是。
 - 原因和修改：
-  1. 以前 `SweepFX` 只在开始时放一次，只在海豚鼻子前有一个圈。声波的粒子（`AUDolphinSonicWave`）每次一个圈、约 1 秒淡掉，原版是随着波前每帧放一次，连成一道锥形。现在直线的扫描每个原版帧（我们每 2 帧，圈数和亮度和原版一样）在波前放一次，`FollowTerrain` 为真时放在地面（水面）上，否则在起点的高度。导入器写 `FollowTerrain = No`。磁暴步兵的新星死亡（`FX_TeslaNovaDeath`）用的是圆形扫描，不受影响。`GGC_RA3_LINE_FX_OLD=1`：恢复原来的做法。
+  1. 以前 `SweepFX` 只在开始时放一次，只在海豚鼻子前有一个圈。声波的粒子（`AUDolphinSonicWave`）每次一个圈、约 1 秒淡掉，原版是随着波前每帧放一次，连成一道锥形。现在直线的扫描每个原版帧在波前放一次（红警 3 模式的逻辑本来就是每秒 15 帧，每帧一次；50b482cb4 误按每秒 30 帧写成每 2 帧一次，只放了一半的圈，第九轮那次改正），`FollowTerrain` 为真时放在地面（水面）上，否则在起点的高度。导入器写 `FollowTerrain = No`。磁暴步兵的新星死亡（`FX_TeslaNovaDeath`）用的是圆形扫描，不受影响。`GGC_RA3_LINE_FX_OLD=1`：恢复原来的做法。
   2. 数据没问题：按钮 `ButtonShrinkRay` 是 `TargetedSpecialPower`、`ValidTargetCursor="TargetAbility"`，命令要敌方或中立物体。我们的构建也对：场景 `build/v4/aimcursor`（`Data/Lua/tests/game/aimcursor.lua` 新加两步，用游戏的鼠标移动消息把指针移到物体上）鼠标在敌方坦克上是 `Target`（`TargetAbility`），在自己的基地车上和空地上是停止标志（`InvalidTargetCursor` 默认），7 项通过。之前那次失败是测试时真鼠标在窗口里。`GGC_RA3_AIM_LOG=1`：记下指针下的物体和关系。还没做：鼠标下目标的高亮（`ValidTargetTintColor`、`ValidTargetOutline`），以及按技能自己的物体过滤（缩小射线只能对车辆）判断有效。
   3. 原版的做法（伪代码 0x7AE860 = 物体的 setDisabledUntil、0x6FBC60、0x52E280 = Drawable 的色调，颜色从 `ra3_1.12.game` 的数据段读）：
      - 禁用类型不是 HELD、SCRIPT_DISABLED、PARALYZED、USER_PARALYZED、TEMPORARILY_BUSY、FREEFALL 时，Drawable 设"禁用"色调：30 帧变到 0.25 0.25 0.25，一直保持，解除后 30 帧恢复。红警 3 的色调是乘到着色器的 `TintColor` 上的（不变是 1 1 1），所以是变暗到四分之一；UNMANNED（狙击驾驶员）是 0.8。
      - EMP 还设模型条件 `AFFECTED_BY_EMP`（USER_PARALYZED 设 `PARALYZED`）：步兵被狗叫、熊吼震住时（武器里是 EMP 类型的 `ParalyzeNugget`）播放蹲下发抖的动画并带 `Allied_DogStun01` 火花，兵营、战车厂、机场等的灯灭。
      - 我们的引擎（将军的）也设"禁用"色调，但红警 3 模式画物体时不用 Drawable 的色调（只用在放置中的建筑上），也从不设 `AFFECTED_BY_EMP`。
      - 现在：红警 3 模式下色调颜色按原版（我们的包络从 0 开始相加，所以存的是原版颜色减 1，画的时候加回 1 乘进 `TintColor`）；PARALYZED、FREEFALL 不变暗，UNMANNED 变灰一点（新增 `TINT_STATUS_RA3_UNMANNED`）；物体被 EMP 禁用时画面上有 `AFFECTED_BY_EMP`（新增模型条件，只给画面用，`Drawable::getDrawConditions`）。步兵的着色器只把色调乘到主光的漫反射上，所以步兵只暗一点。`GGC_RA3_TINT_OLD=1`：物体不画色调；`GGC_RA3_EMP_CONDITION_OLD=1`：不设 `AFFECTED_BY_EMP`。
-     - 不用等第九轮 IDA 导出：现有的伪代码和游戏文件就能定。还要问的（第十轮）：0x52E280 是每个逻辑帧还是每个画面帧调用（30 帧是 2 秒还是 1 秒，我们现在是 1 秒）；另外两种色调（位 8、0x10）是谁设的。
+     - 不用等第九轮 IDA 导出：现有的伪代码和游戏文件就能定。还要问的（第十轮）：0x52E280 是每个逻辑帧还是每个画面帧调用（30 帧是 2 秒还是 1 秒，我们现在按逻辑帧，2 秒）；另外两种色调（位 8、0x10）是谁设的。
   4. 技能的武器是临时武器，放在引擎的主武器位上发射，发射位置按主武器位里的武器（航母的无人机，红警 3 的 1 号武器位，骨骼 `Runway0Park0Han`）找。现在导入器给 `WeaponFireSpecialAbilityUpdate` 写上不是默认值（1 号、`PRIMARY_WEAPON`）的 `WeaponSlotID`、`WeaponSlotType`（数据里只有航母的电磁导弹和冷冻直升机的缩小射线），技能发射时 `RA3ModelDraw` 按这个武器位找发射骨骼和开火特效骨骼（`Drawable::ra3FiringSlot`）。航母的导弹从 2 号武器位的 `RunwayTakeOff` 出来。冷冻直升机两个武器位是同一个骨骼，没有变化。`GGC_RA3_ABILITY_SLOT_OLD=1`：恢复原来的做法。
 - 结果：
   - 场景 `build/v4/dolphin`：海豚打无畏舰，声波从海豚一路扫到 150 远，一道蓝紫色的锥形（`build/v5/view/dolphin_new.jpg`）。
   - test2 重放（`build/ra3orig/v2full13`）：海豚对水面开火，f6332–6336 前方一串圈连成锥形，和原版 f6328 一样（`dol13.jpg`；我们晚约 4 帧，海豚的朝向也不同，是转弯的老问题）。航母的电磁导弹 f6850 从舰岛一端竖起、f6860 升空，和原版同一帧、同一端（`cv13.jpg`）；f6898 命中激流气垫船，之后它暗下来（`emp13r.jpg`）。
-  - 场景 `build/v4/emp`：航母的导弹从舰岛一端的 `RunwayTakeOff` 竖起来、点火飞走（日志：`RA3 slot 2`，骨骼在 −21.5 0 0）；命中后锤子坦克和镰刀约 1 秒内暗下来，10 秒后恢复；狗叫震住的两个动员兵蹲下发抖、头上有火花，10 秒后站起来（`emp_veh.jpg`、`emp_inf.jpg`、`emp_cv.jpg`）。
+  - 场景 `build/v4/emp`：航母的导弹从舰岛一端的 `RunwayTakeOff` 竖起来、点火飞走（日志：`RA3 slot 2`，骨骼在 −21.5 0 0）；命中后锤子坦克和镰刀约 2 秒内暗下来，10 秒后恢复；狗叫震住的两个动员兵蹲下发抖、头上有火花，10 秒后站起来（`emp_veh.jpg`、`emp_inf.jpg`、`emp_cv.jpg`）。
 - 将军 test1、6v6 的 CRC 不变。
 
 ### 用户的五个问题：绘制脚本用 Lua 运行、选目标时的光标、雅典娜的汇聚激光、转盘错位、曳光弹跟着轮换的枪口

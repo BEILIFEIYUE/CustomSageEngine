@@ -57,6 +57,7 @@
 #include "Common/MessageStream.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/PerfTimer.h"
+#include "Common/PerfStats.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
@@ -79,6 +80,7 @@
 
 #include "GameClient/Line2D.h"
 #include "GameClient/ControlBar.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 #ifdef RTS_DEBUG
 //#include "GameClient/InGameUI.h"	// for debugHints
@@ -2826,6 +2828,8 @@ void PartitionManager::update()
 
 		PartitionContactList ctList;
 		TheContactList = &ctList;
+		// -perfReport (P5): the time of finding the contacts and of handling them (reads only)
+		const Int64 perfContactsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
 		while (m_dirtyModules)
 		{
 #ifdef INTENSE_DEBUG
@@ -2856,7 +2860,12 @@ void PartitionManager::update()
 			}
 		}
 
+		const Int64 perfCollideStart = PerfStats::g_enabled ? PerfStats::now() : 0;
+		if (perfContactsStart != 0)
+			PerfStats::addSub(PerfStats::SUB_CONTACTS, perfCollideStart - perfContactsStart);
 		ctList.processContactList();
+		if (perfCollideStart != 0)
+			PerfStats::addSub(PerfStats::SUB_COLLIDE, PerfStats::now() - perfCollideStart);
 #ifdef INTENSE_DEBUG
 		DEBUG_ASSERTLOG(cc==0,("updated partition info for %d objects",cc));
 #endif
@@ -5792,7 +5801,7 @@ void hLineAddThreat(Int x1, Int x2, Int y, void *threatValueParms)
 		if (x < 0 || x >= ThePartitionManager->m_cellCountX)
 			continue;
 
-		distance = sqrt( pow(x - parms->xCenter, 2) + pow(y - parms->yCenter, 2) );
+		distance = sqrt( DETMATH_pow(x - parms->xCenter, 2) + DETMATH_pow(y - parms->yCenter, 2) );
 		mulVal = 1 - distance / parms->radius;
 		if (mulVal < 0.0f)
 			mulVal = 0.0f;
@@ -5820,7 +5829,7 @@ void hLineRemoveThreat(Int x1, Int x2, Int y, void *threatValueParms)
 		if (x < 0 || x >= ThePartitionManager->m_cellCountX)
 			continue;
 
-		distance = sqrt( pow(x - parms->xCenter, 2) + pow(y - parms->yCenter, 2) );
+		distance = sqrt( DETMATH_pow(x - parms->xCenter, 2) + DETMATH_pow(y - parms->yCenter, 2) );
 		mulVal = 1 - distance / parms->radius;
 		if (mulVal < 0.0f)
 			mulVal = 0.0f;
@@ -5848,7 +5857,7 @@ void hLineAddValue(Int x1, Int x2, Int y, void *threatValueParms)
 		if (x < 0 || x >= ThePartitionManager->m_cellCountX)
 			continue;
 
-		distance = sqrt( pow(x - parms->xCenter, 2) + pow(y - parms->yCenter, 2) );
+		distance = sqrt( DETMATH_pow(x - parms->xCenter, 2) + DETMATH_pow(y - parms->yCenter, 2) );
 		mulVal = 1 - distance / parms->radius;
 		if (mulVal < 0.0f)
 			mulVal = 0.0f;
@@ -5876,7 +5885,7 @@ void hLineRemoveValue(Int x1, Int x2, Int y, void *threatValueParms)
 		if (x < 0 || x >= ThePartitionManager->m_cellCountX)
 			continue;
 
-		distance = sqrt( pow(x - parms->xCenter, 2) + pow(y - parms->yCenter, 2) );
+		distance = sqrt( DETMATH_pow(x - parms->xCenter, 2) + DETMATH_pow(y - parms->yCenter, 2) );
 		mulVal = 1 - distance / parms->radius;
 		if (mulVal < 0.0f)
 			mulVal = 0.0f;

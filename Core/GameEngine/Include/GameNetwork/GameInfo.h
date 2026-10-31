@@ -157,17 +157,20 @@ protected:
 };
 
 /**
-	OpenCNC: the rules a game is played by.  Games within the original limits (8 slots) play by the
-	original rules, exactly as the original game.  Bigger games play by OpenCNC's, which may change
-	game logic (for example for performance) behind a new version.  The version is recorded in the
-	slot list string ("RV", only when it is not RULES_RETAIL) and in skirmish saves of such games, so
-	that their replays and saves keep the rules they were played with.
+	OpenCNC: the rules a game is played by.  RULES_RETAIL is the original game's, exactly.  OpenCNC's
+	versions may change game logic behind a new number (Common/OpenCNCRules.h says which feature comes
+	with which).  New games play by RULES_OPENCNC_CURRENT (the four-line plan, decision 1; the
+	environment variable GGC_NEW_GAME_RULES=<n> picks another for tests; more than 8 slots need at least
+	RULES_OPENCNC_1).  The version is recorded in the slot list string ("RV", only when it is not
+	RULES_RETAIL: a slot list without it is an original-rules game) and in skirmish saves, so that
+	replays and saves keep the rules they were played with.
 */
 enum RulesVersion CPP_11(: Int)
 {
 	RULES_RETAIL = 0,
 	RULES_OPENCNC_1 = 1,		///< 16 slots, 32 players (stage 3.2)
-	RULES_OPENCNC_CURRENT = RULES_OPENCNC_1
+	RULES_OPENCNC_2 = 2,		///< deterministic math: CORE-MATH, the same results on every CPU (M2)
+	RULES_OPENCNC_CURRENT = RULES_OPENCNC_2
 };
 
 /**
@@ -261,8 +264,8 @@ public:
   inline Bool oldFactionsOnly() const;
   inline void setOldFactionsOnly( Bool oldFactionsOnly );
 
-	/// OpenCNC: the RulesVersion of this game: the recorded one (replays, saves), otherwise
-	/// RULES_RETAIL for games within the original 8 slots and RULES_OPENCNC_CURRENT for bigger ones
+	/// OpenCNC: the RulesVersion of this game: the recorded one (replays, saves, a host's slot list),
+	/// otherwise the one for new games (RULES_OPENCNC_CURRENT, see RulesVersion)
 	Int getRulesVersion() const;
 	void setRulesVersion( Int rulesVersion ) { m_rulesVersion = rulesVersion; }	///< -1: decide by the slots
 

@@ -30,6 +30,11 @@ set_runtimes("MD")
 add_defines("WIN32", "_WINDOWS", "NDEBUG")
 add_cxflags("/O2", "/Ob2", "/Zc:__cplusplus", {force = true})
 add_cxxflags("/EHsc", {force = true})
+-- OpenCNC (T5): GGC_WWMATH_NAN_INIT=1 when configuring: default-constructed WWMath vectors, matrices and quaternions
+-- start as NaN (finds code that reads them before writing; see WWMath/wwmath.h). Off by default.
+if os.getenv("GGC_WWMATH_NAN_INIT") then
+    add_defines("GGC_WWMATH_NAN_INIT")
+end
 add_ldflags("/DEBUG", "/OPT:REF", "/OPT:ICF", "/INCREMENTAL:NO", {force = true})
 add_shflags("/DEBUG", "/OPT:REF", "/OPT:ICF", "/INCREMENTAL:NO", {force = true})
 
@@ -92,6 +97,49 @@ target("ggc_memory_test")
     add_files(path.join(GGC_ROOT, "Core/GameEngine/Source/Common/System/GgcMemoryTest.cpp"))
     add_includedirs(path.join(GGC_ROOT, "rust/memory/include"))
     add_deps("ggc_memory")
+target_end()
+
+-- CORE-MATH (MIT): correctly rounded math functions for the game logic (WWMath/DetMath.h), every file compiled as
+-- C++ by MSVC with Dependencies/core-math/port/cm_port.h in front (Dependencies/core-math/README.OpenCNC.md);
+-- DetMath.cpp (the mode) is here too, so whatever uses DetMath links this one library.
+target("core_coremath")
+    set_kind("static")
+    set_basename("coremath")
+    set_targetdir(path.join(GGC_OUT, "Core"))
+    local cm_flags = {"/TP", "/W0", "/FI" .. path.join(GGC_ROOT, "Dependencies/core-math/port/cm_port.h")}
+    for _, f in ipairs({"sin/sinf", "cos/cosf", "tan/tanf", "asin/asinf", "acos/acosf", "atan/atanf", "atan2/atan2f", "exp/expf", "log/logf", "log10/log10f", "pow/powf"}) do
+        add_files(path.join(GGC_ROOT, "Dependencies/core-math/src/binary32", f .. ".c"), {sourcekind = "cxx", force = {cxflags = cm_flags}})
+    end
+    for _, f in ipairs({"sin/sin", "cos/cos", "tan/tan", "asin/asin", "acos/acos", "atan/atan", "atan2/atan2", "exp/exp", "log/log", "pow/pow"}) do
+        add_files(path.join(GGC_ROOT, "Dependencies/core-math/src/binary64", f .. ".c"), {sourcekind = "cxx", force = {cxflags = cm_flags}})
+    end
+    add_files(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath/DetMath.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas"), {public = true})
+target_end()
+
+-- CORE-MATH check: detmath_check hash|vslibm [threads] [function] (tools/detmath/detmath_check.cpp)
+target("detmath_check")
+    set_kind("binary")
+    set_basename("detmath_check")
+    set_targetdir(path.join(GGC_OUT, "Core"))
+    add_files(path.join(GGC_ROOT, "tools/detmath/detmath_check.cpp"))
+    add_deps("core_coremath")
+target_end()
+
+-- WWMath unit tests (header-only parts) and the FMA3 measurement: wwmath_test [--fma3 [step]]
+target("wwmath_test")
+    set_kind("binary")
+    set_basename("wwmath_test")
+    set_targetdir(path.join(GGC_OUT, "Core"))
+    add_files(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath/WWMathTest.cpp"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWLib"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/WWVegas/WWMath"))
+    add_includedirs(path.join(GGC_ROOT, "Dependencies/Utility"))
+    add_includedirs(path.join(GGC_ROOT, "Core/Libraries/Source/Lib/Include"))
+    add_includedirs(path.join(GGC_ROOT, "Dependencies/Precompiled"))
+    add_defines("RTS_RELEASE")
+    add_deps("core_coremath")
 target_end()
 
 -- ---------------------------------------------------------------------------

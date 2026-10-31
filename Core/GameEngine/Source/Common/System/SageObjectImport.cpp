@@ -654,18 +654,39 @@ std::string Importer::upgrade(uint32_t id)
 	uint32_t type = 1;
 	float buildTime = 0;
 	int32_t cost = 0;
+	// (2026-10-30) Red Alert 3, Uprising: what the player must have to research it (GameDependency: every RequiredObject,
+	// every NeededUpgrade: Advanced Clearance needs a refinery, Top Secret the Advanced; UpgradeTemplate::ra3Allows)
+	std::string requiredObjects, needs;
 	if (u && u->data)
 	{
 		const TokenObject t = TokenObject::root(*u);
 		type = t.getU32("Type", 1);
 		buildTime = t.getFloat("BuildTime");
 		cost = t.getInt("BuildCost");
+		const TokenObject dep = t.object("GameDependency");
+		static const bool prereqOld = getenv("GGC_RA3_UPGRADE_PREREQ_OLD") && getenv("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
+		if (dep.valid() && !prereqOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		{
+			for (const uint32_t off : dep.valueList("RequiredObject"))
+				if (const Asset *o = opt.find ? opt.find("GameObject", dep.u32At(off)) : nullptr)
+					requiredObjects += " " + objectName(o->instanceName());
+			for (const uint32_t off : dep.valueList("NeededUpgrade"))
+				if (dep.u32At(off) != id)
+					needs += " " + upgrade(dep.u32At(off));
+		}
 	}
 	res.upgradeIni += "Upgrade " + name + "\n";
 	res.upgradeIni += std::string("  Type = ") + (type == 0 ? "PLAYER" : "OBJECT") + "\n";
 	res.upgradeIni += "  BuildTime = " + num(buildTime) + "\n";
 	res.upgradeIni += "  BuildCost = " + std::to_string(cost) + "\n";
+	if (!requiredObjects.empty())
+		res.upgradeIni += "  RA3RequiredObjects =" + requiredObjects + "\n";
+	if (!needs.empty())
+		res.upgradeIni += "  RA3NeededUpgrades =" + needs + "\n";
 	res.upgradeIni += "End\n\n";
+	if (!requiredObjects.empty() || !needs.empty())
+		fprintf(stderr, "[ra3upgrade] %s: requires%s, needs%s\n", name.c_str(), requiredObjects.empty() ? " nothing" : requiredObjects.c_str(),
+		        needs.empty() ? " nothing" : needs.c_str());
 	return name;
 }
 
@@ -769,6 +790,11 @@ std::string Importer::specialPower(uint32_t id)
 			statuses("RequiredTargetObjectStatus", "RA3RequiredTargetStatus");
 			statuses("DisallowedTargetObjectStatus", "RA3DisallowedTargetStatus");
 		}
+		// (2026-10-30, test6) with NEEDS_OBJECT_FILTER among its Flags: its ObjectFilter, what it may be aimed at (the
+		// Cryocopter's Shrink ray: any vehicle, its own side's too; the interface's cursor, RA3AimCursor)
+		const TokenObject filter = t.object("ObjectFilter");
+		if (t.flagNamed("Flags", "NEEDS_OBJECT_FILTER") && filter.valid())
+			res.specialPowerIni += "  RA3ObjectFilter = " + objectFilter(filter) + "\n";
 	}
 	res.specialPowerIni += "End\n\n";
 	return name;
@@ -846,6 +872,19 @@ std::string Importer::weapon(const Asset &w, int depth)
 	float damage = 0, radius = 0;
 	int dtype = -1, death = 1;
 	damageOf(w, damage, radius, dtype, death, 0);   // the direct damage, for the AI's estimates
+	// (2026-10-30, test6) Red Alert 3, Uprising: a SpecialPowerNugget whose power picks its targets by an ObjectFilter
+	// (Flags NEEDS_OBJECT_FILTER: the disguises, the spy's and the Sudden transport's): its shooter uses that power at
+	// what it hits (the original's spy told to attack, or force attack, an infantryman, his own side's too, looks like
+	// him). GGC_RA3_DISGUISE_NUGGET_OLD=1: not (the weapon did nothing)
+	static const bool disguiseNuggetOld = getenv("GGC_RA3_DISGUISE_NUGGET_OLD") && getenv("GGC_RA3_DISGUISE_NUGGET_OLD")[0] == '1';
+	auto filteredPower = [&](const TokenObject &n)
+	{
+		if (disguiseNuggetOld || !n.isType("SpecialPowerNugget") ||
+		    !(currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			return false;
+		const Asset *spa = ref(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
+		return spa && spa->data && TokenObject::root(*spa).flagNamed("Flags", "NEEDS_OBJECT_FILTER");
+	};
 	// (R5.4) a weapon whose damage comes from what it makes (the Athena cannon's beam): the weapon its AI hint names.
 	// Not for the others with a hint (Natasha's laser for her bombing run, an ability: with the bombing run's
 	// damage the engine would choose it over her rifle)
@@ -876,7 +915,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// some damage for its estimate (Weapon::estimateWeaponDamage, WeaponSet::getAbleToUseWeaponAgainstTarget).
 			// Likewise one whose harm is a power it calls (Natasha's laser for her bombing run: SpecialPowerNugget, its
 			// WeaponAiHintInfo names the bombing run's warhead). GGC_RA3_ZERO_DAMAGE_OLD=1: as before
-			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && hinted)))
+			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
 				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 			         n.isType("SecondaryDamageNugget"))
@@ -904,9 +943,13 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// SovietMagneticBomb that sticks to the vehicle and goes off)
 			else if (n.isType("ProjectileNugget"))
 			{
+				// (2026-10-31, test5) or attaches its shooter (the Burst Drone's: its warhead's AttachNugget; with none the
+				// engine never attacks with it: WeaponSet::getAbleToAttackSpecificObject's INVALID_SHOT, the drone told to
+				// attack a vehicle flew up to it and stopped; the original's f6442 sticks on). GGC_RA3_WARHEAD_ATTACH_OLD=1: not
+				static const bool warheadAttachOld = getenv("GGC_RA3_WARHEAD_ATTACH_OLD") && getenv("GGC_RA3_WARHEAD_ATTACH_OLD")[0] == '1';
 				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
 					for (const TokenObject &m : TokenObject::root(*wh).list("Nuggets"))
-						if (m.isType("WeaponOCLNugget"))
+						if (m.isType("WeaponOCLNugget") || (m.isType("AttachNugget") && !warheadAttachOld))
 							damage = std::max(damage, 1.0f);
 				// (R5.11) one whose projectile does the harm when it dies (the V4's MIRV rocket: its FireWeaponWhenDead's
 				// rockets): that weapon's damage
@@ -1162,6 +1205,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 			effects += "    MaxHealthPercent = " + num(n.getFloat("AmountToStrip", 0.5f) * 100) + "%\n";
 			effects += std::string("    DamageType = ") + damageType(n.getInt("DamageType")) + "\n";
 			effects += std::string("    DeathType = ") + deathType(n.getInt("DeathType", 1)) + "\n";
+			// (2026-10-30, test5) its DamageFXType (JAPAN_PSIONIC: the purple glow round what Yuriko holds,
+			// FX_JapanPsyonicMind each hit). GGC_RA3_STRIP_FX_OLD=1: none, as before
+			static const bool stripFxOld = getenv("GGC_RA3_STRIP_FX_OLD") && getenv("GGC_RA3_STRIP_FX_OLD")[0] == '1';
+			if (n.has("DamageFXType") && !stripFxOld)
+				effects += "    DamageFXType = " + std::to_string(n.getInt("DamageFXType")) + "\n";
 			effects += filterLine + "  End\n";
 		}
 		else if (n.isType("DamageContainedNugget"))
@@ -1416,7 +1464,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			// (a colour on what it hits: drawing, R7)
 		}
-		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n)))
+		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n) || filteredPower(n)))
 		{
 			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: the shooter uses that power at what it hits, if it is
 			// ready and its template's ObjectFilter takes it (the Mastermind told to attack: its mind control): SpecialPower
@@ -1428,7 +1476,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 				effects += "  Effect = SpecialPower\n";
 				effects += "    Power = " + specialPower(sp) + "\n";
 				// (Red Alert 3's: the nugget's own filter)
-				const std::string filter = structuredGame(currentGame()) ? powerFilter(sp) : nuggetFilter(n);
+				const std::string filter = structuredGame(currentGame()) || filteredPower(n) ? powerFilter(sp) : nuggetFilter(n);
 				if (!filter.empty())
 					effects += "    Filter = " + filter + "\n";
 				effects += "  End\n";
@@ -2326,6 +2374,10 @@ std::string Importer::projectile(const Asset &go)
 				flight += "    DetonateCallsKill = Yes\n";
 			if (projectileSpeed(go) <= 0)
 				res.notes.push_back(name + ": ProjectileUpdate without a speed, flies at the weapon's");
+			// (IDA round 9, 9.1.1) a straight shell without Acceleration: there in a whole number of frames (the engine)
+			const TokenObject move = m.object("Movement");
+			if (move.isType("ProjectileMoveInStraightLine") && move.getFloat("Acceleration") <= 0)
+				flight += "    RA3StraightLine = Yes\n";
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
 		{
@@ -2593,7 +2645,15 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	// climb)
 	const bool liftOnly = air && structuredGame(currentGame()) && f("Lift") <= 1.0f && zName &&
 	                      !strcmp(zName, "SURFACE_RELATIVE_HEIGHT");
-	if ((b("EasingTakeOffAndLanding") || liftOnly) && f("TakeOffAndLandingSpeed") > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
+	// (2026-10-30, test5 f12044) the Sea-Wing's aircraft (an air locomotor with WaterToAirTransitionFX): out of the water
+	// at its TakeOffAndLandingSpeed too (the original's was in the air within a few frames; on its lift, 120% of gravity,
+	// it took over 2 s to reach the surface). And that FX where it crosses the water's surface (RA3WaterTransitionFX: the
+	// white splash; the water locomotor's, FX_JapanAntiAirShipTransitionToWater, as it goes in). GGC_RA3_W2A_OLD=1: neither
+	static const bool w2aOld = getenv("GGC_RA3_W2A_OLD") && getenv("GGC_RA3_W2A_OLD")[0] == '1';
+	const Asset *waterFx = w2aOld ? nullptr : ref(t, "WaterToAirTransitionFX", "FXList");
+	if (waterFx)
+		s += "  RA3WaterTransitionFX = " + fxList(*waterFx) + "\n";
+	if ((b("EasingTakeOffAndLanding") || liftOnly || (waterFx && air)) && f("TakeOffAndLandingSpeed") > 0 && strcmp(engineZ, "SEA_LEVEL") != 0)
 	{
 		s += "  TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
 		if (f("EasingPercentage") > 0)
@@ -4066,6 +4126,14 @@ std::string Importer::object(const Asset &go)
 			behaviors += "  Behavior = LifetimeUpdate ModuleTag_RA3Lifetime\n";
 			behaviors += "    MinLifetime = " + num(roundf(m.getFloat("MinLifetime") * 1000)) + "\n";
 			behaviors += "    MaxLifetime = " + num(roundf(m.getFloat("MaxLifetime") * 1000)) + "\n";
+			// (2026-10-31, test5) the death it dies (DeathType: the Nanoswarm dome's FADED, whose SlowDeath fades it out over
+			// 2 s; with NORMAL it sank for 5 s: the original's f9616-9646 gone, ours till f9691).
+			// GGC_RA3_LIFETIME_DEATH_OLD=1: NORMAL, as before
+			static const bool lifetimeDeathOld = getenv("GGC_RA3_LIFETIME_DEATH_OLD") && getenv("GGC_RA3_LIFETIME_DEATH_OLD")[0] == '1';
+			if (!lifetimeDeathOld)
+				if (const char *death = engineDeath(enumName(DeathTypeNames, m.getInt("DeathType", -1))))
+					if (strcmp(death, "NORMAL") != 0)
+						behaviors += std::string("    RA3DeathType = ") + death + "\n";
 			behaviors += "  End\n";
 		}
 		else if (m.isType("FireWeaponUpdate"))
@@ -4447,6 +4515,16 @@ std::string Importer::object(const Asset &go)
 				if (m.getBool("AttributeModifierAffectsSelf", false))
 					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
 						behaviors += std::string("    SelfAttributeModifier = ") + am->instanceName() + "\n";
+				// (2026-10-31, test5) the TimedOpacityUpdate it switches on (its Modules' ModuleId): the object see-through
+				// that much for Duration (the Shinobi's smoke bomb: half for 10 s; the original's f5304-5455)
+				if (m.isType("ActivateModuleSpecialPower"))
+					for (const TokenObject &mod : m.list("Modules"))
+						for (const TokenObject &b : t.list("Behaviors"))
+							if (b.isType("TimedOpacityUpdate") && b.getU32("id") != 0 && b.getU32("id") == mod.getU32("ModuleId"))
+							{
+								behaviors += "    RA3SelfOpacity = " + num(b.getFloat("Opacity", 1)) + "\n";
+								behaviors += "    RA3SelfOpacityTime = " + num(roundf(b.getFloat("Duration", 0) * 1000)) + "\n";
+							}
 				// (R6.7) on the objects around where it goes off (AttributeModifierRange; AffectAllies: the allies, the
 				// player's own too; AffectEvil taken as the enemies: the Emperor's Rage)
 				if (!m.getBool("AttributeModifierAffectsSelf", false) && m.getFloat("AttributeModifierRange") > 0)
@@ -6076,7 +6154,12 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    BusyTime = " + ms("BusyForDuration") + "\n";
 				// (single model conditions: while unpacking and firing)
-				std::string conditions;
+				// (IDA round 9, 9.3.5) ActiveModelCondition is on for all the ability does, from the order to its end
+				// (ActiveConditions: Natasha's USER_1); ModelConditionsOnUnpack from its unpacking till it starts packing up
+				// (UnpackConditions: the Proton Collider's USER_6); UNPACKING besides them. GGC_RA3_ABILITY_TIMING_OLD=1: both as
+				// UnpackConditions, UNPACKING only when it names neither, as before
+				static const bool timingOld = getenv("GGC_RA3_ABILITY_TIMING_OLD") && getenv("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
+				std::string conditions, activeConditions;
 				for (const char *field : {"ModelConditionsOnUnpack", "ActiveModelCondition"})
 					if (m.has(field))
 					{
@@ -6085,19 +6168,22 @@ std::string Importer::object(const Asset &go)
 						const int c = m.getInt(field, -1);
 						if (c == 0 && strcmp(field, "ActiveModelCondition") == 0)
 							continue;
+						std::string &into = !timingOld && strcmp(field, "ActiveModelCondition") == 0 ? activeConditions : conditions;
 						for (const EnumName *e = ModelConditionNames; e->name; ++e)
 							if (e->value == c && strcmp(e->name, "INVALID") != 0 &&
 							    (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))
-								conditions += std::string(" ") + e->name;
+								into += std::string(" ") + e->name;
 					}
 				if (!conditions.empty())
 					behaviors += "    UnpackConditions =" + conditions + "\n";
+				if (!activeConditions.empty())
+					behaviors += "    ActiveConditions =" + activeConditions + "\n";
 				// (2026-10-29, test4) as the engine's abilities: UNPACKING while it unpacks (when it names none of its
 				// own: the Stingray's charge, StingrayWepCharge2nd), PACKING while it packs up (the bear's roar,
 				// SUScoutInfantry_RORA). GGC_RA3_PACKING_OLD=1: neither
 				static const bool packingOld = getenv("GGC_RA3_PACKING_OLD") && getenv("GGC_RA3_PACKING_OLD")[0] == '1';
 				auto known = [&](const char *c) { return !opt.knowsModelCondition || opt.knowsModelCondition(c); };
-				if (!packingOld && conditions.empty() && m.getFloat("UnpackTime") > 0 && known("UNPACKING"))
+				if (!packingOld && (conditions.empty() || !timingOld) && m.getFloat("UnpackTime") > 0 && known("UNPACKING"))
 					behaviors += "    UnpackingConditions = UNPACKING\n";
 				if (!packingOld && m.getFloat("PackTime") > 0 && known("PACKING"))
 					behaviors += "    PackingConditions = PACKING\n";
@@ -6953,6 +7039,11 @@ std::string Importer::object(const Asset &go)
 		{
 			behaviors += "  Behavior = StealthUpdate ModuleTag_RA3Invisibility\n";
 			behaviors += "    StealthDelay = 0\n    InnateStealth = No\n    GrantedBySpecialPower = Yes\n    GrantKeptOnCommands = Yes\n";
+			// (2026-10-30, test7) its own player and his allies see it as it is: the original's units in the field are
+			// drawn whole (not the engine's see-through pulse, 50%..100%). GGC_RA3_FIELD_OPACITY_OLD=1: the pulse, as before
+			static const bool fieldOpacityOld = getenv("GGC_RA3_FIELD_OPACITY_OLD") && getenv("GGC_RA3_FIELD_OPACITY_OLD")[0] == '1';
+			if (!fieldOpacityOld)
+				behaviors += "    FriendlyOpacityMin = 100%\n    FriendlyOpacityMax = 100%\n";
 			behaviors += "    StealthForbiddenConditions = FIRING_PRIMARY FIRING_SECONDARY FIRING_TERTIARY\n";
 			behaviors += "  End\n";
 		}

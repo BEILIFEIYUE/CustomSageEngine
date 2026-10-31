@@ -30,12 +30,28 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#define DEFINE_DEATH_NAMES
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Object.h"
 
+
+//-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/* static */ void LifetimeUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "MinLifetime",					INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_minFrames ) },
+		{ "MaxLifetime",					INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_maxFrames ) },
+		{ "RA3DeathType",					INI::parseIndexList,							TheDeathNames, offsetof( LifetimeUpdateModuleData, m_ra3DeathType ) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
@@ -85,7 +101,8 @@ UnsignedInt LifetimeUpdate::calcSleepDelay(UnsignedInt minFrames, UnsignedInt ma
 UpdateSleepTime LifetimeUpdate::update()
 {
 	// Kill (NOT destroy) if time is up
-	getObject()->kill();
+	// OpenCNC (Red Alert 3, 2026-10-31): with its own death (RA3DeathType; DEATH_NORMAL without one, as before)
+	getObject()->kill( DAMAGE_UNRESISTABLE, getLifetimeUpdateModuleData()->m_ra3DeathType );
 	return UPDATE_SLEEP_FOREVER;
 }
 

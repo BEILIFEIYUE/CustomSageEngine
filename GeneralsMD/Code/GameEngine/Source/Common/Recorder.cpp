@@ -1034,11 +1034,17 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 	{
 		UnsignedInt playbackCRC = m_crcInfo.readCRC();
 		// GGC_CRC_LOG=1: print every logic CRC compared during playback, so two builds can be
-		// checked for identical game logic by comparing their output
+		// checked for identical game logic by comparing their output.
+		// During playback the CRC this build computed is the one queued with fromPlayback (popped
+		// above as playbackCRC) and newCRC is the one recorded in the replay; "game" is always
+		// the computed one (until 2026-10-30 the two were printed the other way round).
 		static const Bool s_crcLog = getenv("GGC_CRC_LOG") != nullptr;
 		if (s_crcLog)
 		{
-			printf("crc frame %u game %8.8X replay %8.8X\n", TheGameLogic->getFrame(), newCRC, playbackCRC);
+			const Bool playback = isPlaybackMode();
+			const UnsignedInt gameCRC = playback ? playbackCRC : newCRC;
+			const UnsignedInt replayCRC = playback ? newCRC : playbackCRC;
+			printf("crc frame %u game %8.8X replay %8.8X\n", TheGameLogic->getFrame(), gameCRC, replayCRC);
 			fflush(stdout);
 		}
 		//DEBUG_LOG(("RecorderClass::handleCRCMessage() - Comparing CRCs of InGame:%8.8X Replay:%8.8X Frame:%d from Player %d",

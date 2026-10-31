@@ -1,0 +1,23 @@
+# (2026-10-31, test5) the Burst Drone told to attack or force-attack a vehicle flies onto it and sticks (its weapon is
+# ProjectileSelf, its warhead attaches it: the original test5 f6442 on its own Ore Collector). Map: -ra3skirmish
+# map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+messages: on
+timebase: 15
+0: anchor at 1520 1980
+0: spawn bd me JapanScoutInfantry near start -420 -250 facing 0
+0: spawn mi me JapanMiner near bd 200 0 facing 180
+0: spawn b2 me JapanScoutInfantry near start -420 -450 facing 0
+0: spawn tk enemy AlliedAntiVehicleVehicleTech1 near b2 200 0 facing 180
+0: spawn b3 me JapanScoutInfantry near start -420 -650 facing 0
+0: spawn t3 me JapanAntiVehicleVehicleTech1 near b3 200 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+10: bd forceattack mi
+10: b2 attack tk
+10: b3 forceattack t3
+every 10: report bd mi b2 tk b3 t3
+90: expect bd status ATTACHED
+90: expect mi status VEHICLE_ATTACHED
+90: expect b2 status ATTACHED
+90: expect b3 status ATTACHED
+100: quit

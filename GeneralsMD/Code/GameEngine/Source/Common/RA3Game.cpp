@@ -119,6 +119,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace
 {
@@ -341,7 +342,7 @@ void spawn()
 	const Real len = sqrtf(dx * dx + dy * dy);
 	dx = len > 1 ? dx / len : 1;
 	dy = len > 1 ? dy / len : 0;
-	const Real angle = atan2f(dy, dx);
+	const Real angle = DETMATH_atan2f(dy, dx);
 	Int k = 0;
 	for (const std::string &name : g_imported)
 	{
@@ -1352,6 +1353,14 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			         (int)o->getDisabledUntil((DisabledType)i) - (int)TheGameLogic->getFrame());
 			disabled += b2;
 		}
+	// (2026-10-30) stealthed (the Mirage tank's field): and how see-through it is drawn
+	if (o->testStatus(OBJECT_STATUS_STEALTHED))
+	{
+		char b2[64];
+		snprintf(b2, sizeof(b2), " STEALTHED%s opacity %.2f", o->testStatus(OBJECT_STATUS_DETECTED) ? " DETECTED" : "",
+		         d ? d->getEffectiveOpacity() : -1.0f);
+		disabled += b2;
+	}
 	// the AI's state, its locomotor, whether it has a path (R5.6)
 	if (getenv("RA3_REPORT_AI"))
 		if (const AIUpdateInterface *ai = o->getAI())
@@ -1770,7 +1779,8 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 	}
 	else if (verb == "stance" && w.size() >= 3)
 		RA3Commands::postStance(objects, AIUpdateInterface::ra3StanceByName(w[2].c_str()));
-	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "move" || verb == "attackmove")
+	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "forceattack" || verb == "move" ||
+	         verb == "attackmove")
 	{
 		// orders to what is selected: the selection first
 		Coord3D pos;
@@ -1779,7 +1789,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 		const bool place = (verb == "move" || verb == "attackmove") && parseWhere(w, k, pos);
 		if ((verb == "move" || verb == "attackmove") && !place)
 			return false;
-		if ((verb == "enter" || verb == "attack") && !target)
+		if ((verb == "enter" || verb == "attack" || verb == "forceattack") && !target)
 		{
 			scn("t=%u line %d: %s: no such unit", t, c.line, verb.c_str());
 			return true;
@@ -1799,6 +1809,8 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 			RA3Commands::postEvacuate();
 		else if (verb == "enter")
 			RA3Commands::postEnter(target);
+		else if (verb == "forceattack")
+			RA3Commands::postForceAttack(target);   // (2026-10-30) a force attack (on one's own: test5's Yuriko)
 		else
 			RA3Commands::postAttack(target);
 	}

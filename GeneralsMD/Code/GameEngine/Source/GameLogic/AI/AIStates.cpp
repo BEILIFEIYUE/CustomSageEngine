@@ -71,6 +71,7 @@
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
 static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
@@ -1256,13 +1257,21 @@ static Bool cannotPossiblyAttackObject( State *thisState, void* userData )
 
 	if (obj && victim)
 	{
+		// OpenCNC (Red Alert 3, 2026-10-31): GGC_RA3_ATTACK_DEBUG=<template>: why its attack ends here (only a log)
+		static const char *watched = getenv("GGC_RA3_ATTACK_DEBUG");
+		const Bool log = watched && obj->getTemplate()->getName() == watched;
 		if( !obj->isAbleToAttack() )
 		{
+			if (log)
+				fprintf(stderr, "[ra3attack] frame %u %s %u: not able to attack\n", TheGameLogic->getFrame(), watched, (unsigned)obj->getID());
 			return TRUE;
 		}
 		CanAttackResult result = obj->getAbleToAttackSpecificObject( attackType, victim, obj->getAI()->getLastCommandSource() );
 		if( result != ATTACKRESULT_POSSIBLE && result != ATTACKRESULT_POSSIBLE_AFTER_MOVING )
 		{
+			if (log)
+				fprintf(stderr, "[ra3attack] frame %u %s %u: cannot attack %s %u (result %d)\n", TheGameLogic->getFrame(), watched,
+				        (unsigned)obj->getID(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(), (Int)result);
 			return TRUE;
 		}
 	}
@@ -2585,6 +2594,29 @@ void AIAttackApproachTargetState::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-10-31): GGC_RA3_ATTACK_DEBUG=<template name>: where an attack of an object of that
+	* template gives up (the line of the STATE_FAILURE); only a log */
+//----------------------------------------------------------------------------------------------------------
+static StateReturnType ra3AttackFail( const Object *obj, Int line )
+{
+	static const char *watched = getenv("GGC_RA3_ATTACK_DEBUG");
+	if (watched && obj && obj->getTemplate()->getName() == watched)
+		fprintf(stderr, "[ra3attack] frame %u %s %u: gives up at AIStates.cpp:%d\n", TheGameLogic->getFrame(),
+		        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), line);
+	return STATE_FAILURE;
+}
+
+/** (the same, where it is done with STATE_SUCCESS) */
+static StateReturnType ra3AttackDone( const Object *obj, Int line )
+{
+	static const char *watched = getenv("GGC_RA3_ATTACK_DEBUG");
+	if (watched && obj && obj->getTemplate()->getName() == watched)
+		fprintf(stderr, "[ra3attack] frame %u %s %u: done at AIStates.cpp:%d\n", TheGameLogic->getFrame(),
+		        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), line);
+	return STATE_SUCCESS;
+}
+
+//----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackApproachTargetState::onEnter()
 {
 	// contained by AIAttackState, so no separate timer
@@ -2600,13 +2632,13 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 
 	if (getMachine()->isGoalObjectDestroyed())
 	{
-		return STATE_SUCCESS; // Already killed victim.
+		return ra3AttackDone(getMachineOwner(), __LINE__); // Already killed victim.
 	}
 
 	//If our object is deployed, can't tell him to move!
 	//if( source && source->testStatus( OBJECT_STATUS_DEPLOYED ) )
 //	{
-//		return STATE_SUCCESS;
+//		return ra3AttackDone(getMachineOwner(), __LINE__);
 //	}
 
 	m_prevVictimPos.x = 0.0f;
@@ -2622,7 +2654,7 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 		Weapon* weapon = source->getCurrentWeapon();
 		if (!weapon)
 		{
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 		}
 		if (weapon->isWithinAttackRange(source, victim))
 		{
@@ -2633,7 +2665,7 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 			}
 			if (!viewBlocked)
 			{
-				return STATE_SUCCESS;
+				return ra3AttackDone(getMachineOwner(), __LINE__);
 			}
 		}
 
@@ -2648,7 +2680,7 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 				{
 					if (!weapon->isContactWeapon())
 					{
-						return STATE_FAILURE;
+						return ra3AttackFail(getMachineOwner(), __LINE__);
 					}
 				}
 			} else {
@@ -2656,13 +2688,13 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 				Bool hunt = ai->getCurrentStateID() == AI_HUNT;
 				if (!hunt && victim->isKindOf(KINDOF_AIRCRAFT) && victim->isAirborneTarget())
 				{
-					return STATE_FAILURE;
+					return ra3AttackFail(getMachineOwner(), __LINE__);
 				}
 			}
 		}
 		if (canPursue(source, weapon, victim))
 		{
-			return STATE_SUCCESS;  // break out, and do the pursuit state.
+			return ra3AttackDone(getMachineOwner(), __LINE__);  // break out, and do the pursuit state.
 		}
 	} else {
 		// Attacking a position.  For a variety of reasons, we need to destroy any existing path or we spin. jba. [8/25/2003]
@@ -2685,7 +2717,7 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 	// find a good spot to shoot from
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::onEnter() - calling computePath() for object %d", getMachineOwner()->getID()));
 	if (computePath() == false)
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	setAdjustsDestination(false);
 	StateReturnType ret =  AIInternalMoveToState::onEnter();
@@ -2713,7 +2745,7 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 	{
 		ai->notifyVictimIsDead();
 		ai->setCurrentVictim(nullptr);
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 	m_stopIfInRange = !ai->isAttackPath();
 
@@ -2729,7 +2761,7 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 			// Computer player.  Don't chase aircraft unless hunting. jba [8/27/2003]
 			if (!hunt && victim->isKindOf(KINDOF_AIRCRAFT) && victim->isAirborneTarget())
 			{
-				return STATE_FAILURE;
+				return ra3AttackFail(getMachineOwner(), __LINE__);
 			}
 		}
 		if( victim->testStatus( OBJECT_STATUS_STEALTHED ) && !victim->testStatus( OBJECT_STATUS_DETECTED ) && !victim->testStatus( OBJECT_STATUS_DISGUISED ) )
@@ -2737,27 +2769,27 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 			// If obj is stealthed, can no longer approach.
 			// TheSuperHackers @bugfix Stubbjax 19/11/2025 Except when disarming stealthed mines or traps.
 #if RETAIL_COMPATIBLE_CRC
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 #else
 			const Bool isTargetingMine = weapon && weapon->getDamageType() == DAMAGE_DISARM &&
 				(victim->isKindOf(KINDOF_MINE) || victim->isKindOf(KINDOF_BOOBY_TRAP) || victim->isKindOf(KINDOF_DEMOTRAP));
 
 			if (!isTargetingMine)
-				return STATE_FAILURE;
+				return ra3AttackFail(getMachineOwner(), __LINE__);
 #endif
 		}
 		ai->setCurrentVictim(victim);
 		// Attacking an object.
 		if (weapon && weapon->isContactWeapon() && weapon->isWithinAttackRange(source, victim))
 		{
-			return STATE_SUCCESS;
+			return ra3AttackDone(getMachineOwner(), __LINE__);
 		}
 		// OpenCNC (Red Alert 3, R6.10 (2)): an aircraft that circles for its attack fires as it passes (in range and aimed),
 		// without going on to where its path ends
 		if (TheGlobalData->m_ra3Only && weapon && isRA3CirclingAttacker(source) && weapon->isWithinAttackRange(source, victim) &&
 		    fabs(ThePartitionManager->getRelativeAngle2D(source, victim)) < max(weapon->getAimDelta(), 0.035f))
 		{
-			return STATE_SUCCESS;
+			return ra3AttackDone(getMachineOwner(), __LINE__);
 		}
 		if (m_stopIfInRange && weapon && weapon->isWithinAttackRange(source, victim))
 		{
@@ -2768,19 +2800,19 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 			}
 			if (!viewBlocked)
 			{
-				return STATE_SUCCESS;
+				return ra3AttackDone(getMachineOwner(), __LINE__);
 			}
 		}
 		// find a good spot to shoot from
 		//CRCDEBUG_LOG(("AIAttackApproachTargetState::updateInternal() - calling computePath() to victim for object %d", getMachineOwner()->getID()));
 		if (computePath() == false)
-			return STATE_SUCCESS;
+			return ra3AttackDone(getMachineOwner(), __LINE__);
 		code = AIInternalMoveToState::update();
 
 
 		if (code != STATE_CONTINUE)
 		{
-			return STATE_SUCCESS;	// Always return state success, as state failure exits the attack.
+			return ra3AttackDone(getMachineOwner(), __LINE__);	// Always return state success, as state failure exits the attack.
 			// we may need to aim & do another approach if the target moved.  jba.
 		}
 	}
@@ -2798,11 +2830,11 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 			}
 			if (!viewBlocked)
 			{
-				return STATE_SUCCESS;
+				return ra3AttackDone(getMachineOwner(), __LINE__);
 			}
 		}
 		if (computePath() == false)
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 		code = AIInternalMoveToState::update();
 	}
 	return code;
@@ -3012,17 +3044,17 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
 		//CRCDEBUG_LOG(("AIAttackPursueTargetState::onEnter() - is a projectile for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-		return STATE_SUCCESS;	 // Projectiles go directly to AIAttackApproachTargetState.
+		return ra3AttackDone(getMachineOwner(), __LINE__);	 // Projectiles go directly to AIAttackApproachTargetState.
 	}
 
 	if (getMachine()->isGoalObjectDestroyed())
 	{
 		//CRCDEBUG_LOG(("AIAttackPursueTargetState::onEnter() - goal object is destroyed for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-		return STATE_SUCCESS; // Already killed victim.
+		return ra3AttackDone(getMachineOwner(), __LINE__); // Already killed victim.
 	}
 	if (!m_isAttackingObject)	{
 		//CRCDEBUG_LOG(("AIAttackPursueTargetState::onEnter() - not attacking for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-		return STATE_SUCCESS; // only pursue objects - positions don't move.
+		return ra3AttackDone(getMachineOwner(), __LINE__); // only pursue objects - positions don't move.
 	}
 
 	setAdjustsDestination(false);
@@ -3037,7 +3069,7 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 		{
 			if (ai->getLastCommandSource() == CMD_FROM_AI && !(TheGlobalData->m_ra3Only && ai->isAllowedToChase()))
 			{
-				return STATE_SUCCESS;
+				return ra3AttackDone(getMachineOwner(), __LINE__);
 
 			}
 		}
@@ -3055,16 +3087,16 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 		Weapon* weapon = source->getCurrentWeapon();
 		if (!weapon)
 		{
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 		}
 		if (!canPursue(source, weapon, victim) )
 		{
 			//CRCDEBUG_LOG(("AIAttackPursueTargetState::onEnter() - can't pursue for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-			return STATE_SUCCESS;
+			return ra3AttackDone(getMachineOwner(), __LINE__);
 		}
 	}	else {
 		//CRCDEBUG_LOG(("AIAttackPursueTargetState::onEnter() - no victim for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-		return STATE_SUCCESS; // gotta have a victim.
+		return ra3AttackDone(getMachineOwner(), __LINE__); // gotta have a victim.
 	}
 	// If we have a turret, start aiming.
 	WhichTurretType tur = ai->getWhichTurretForCurWeapon();
@@ -3073,12 +3105,12 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 		ai->setTurretTargetObject(tur, victim, m_isForceAttacking);
 	} else {
 		//CRCDEBUG_LOG(("AIAttackPursueTargetState::onEnter() - no turret for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-		return STATE_SUCCESS; // we only pursue with turrets, as non-turreted weapons can't fire on the run.
+		return ra3AttackDone(getMachineOwner(), __LINE__); // we only pursue with turrets, as non-turreted weapons can't fire on the run.
 	}
 
 	// find a good spot to shoot from
 	if (computePath() == false)
-		return STATE_SUCCESS;
+		return ra3AttackDone(getMachineOwner(), __LINE__);
 
 	return AIInternalMoveToState::onEnter();
 }
@@ -3091,7 +3123,7 @@ StateReturnType AIAttackPursueTargetState::updateInternal()
 	{
 		ai->notifyVictimIsDead();
 		ai->setCurrentVictim(nullptr);
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 	m_stopIfInRange = false;
 
@@ -3102,29 +3134,29 @@ StateReturnType AIAttackPursueTargetState::updateInternal()
 	{
 		if( victim->testStatus( OBJECT_STATUS_STEALTHED ) && !victim->testStatus( OBJECT_STATUS_DETECTED ) && !victim->testStatus( OBJECT_STATUS_DISGUISED ) )
 		{
-			return STATE_FAILURE;	// If obj is stealthed, can no longer pursue.
+			return ra3AttackFail(getMachineOwner(), __LINE__);	// If obj is stealthed, can no longer pursue.
 		}
 		ai->setCurrentVictim(victim);
 		// Attacking an object.
 		// find a good spot to shoot from
 		if (computePath() == false)
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 		code = AIInternalMoveToState::update();
 		if (code != STATE_CONTINUE)
 		{
 			//CRCDEBUG_LOG(("AIAttackPursueTargetState::updateInternal() - failed internal update() for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-			return STATE_SUCCESS;	// Always return state success, as state failure exits the attack.
+			return ra3AttackDone(getMachineOwner(), __LINE__);	// Always return state success, as state failure exits the attack.
 			// we may need to aim & do another approach if the target moved.  jba.
 		}
 		Weapon* weapon = source->getCurrentWeapon();
 		if (!weapon)
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 		// If we have a turret, start aiming.
 		WhichTurretType tur = ai->getWhichTurretForCurWeapon();
 		if (tur == TURRET_INVALID)
 		{
 			//CRCDEBUG_LOG(("AIAttackPursueTargetState::updateInternal() - no turret for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
-			return STATE_SUCCESS; // We currently only pursue with a turret weapon.
+			return ra3AttackDone(getMachineOwner(), __LINE__); // We currently only pursue with a turret weapon.
 		}
 
 		Bool viewBlocked = false;
@@ -3240,7 +3272,7 @@ StateReturnType AIPickUpCrateState::onEnter()
 {
 	Object* goalObj = getMachineGoalObject();
 	if (!goalObj) {
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 	setAdjustsDestination(true);
 	m_goalPosition = *goalObj->getPosition();
@@ -3321,7 +3353,7 @@ StateReturnType AIFollowPathState::onEnter()
 	const Coord3D *pos = ai->friend_getGoalPathPosition( m_index );
 
 	if (pos == nullptr)
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	// set initial movement goal
 	m_goalPosition = *pos;
@@ -3431,7 +3463,7 @@ StateReturnType AIFollowPathState::update()
 		if (pos == nullptr)
 		{
 			// reached the end of the path
-			return STATE_SUCCESS;
+			return ra3AttackDone(getMachineOwner(), __LINE__);
 		}
 
 		ai->friend_startingMove();
@@ -3457,7 +3489,7 @@ StateReturnType AIFollowPathState::update()
 			if (getAdjustsDestination())
 			{
 				if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition)) {
-					return STATE_FAILURE;
+					return ra3AttackFail(getMachineOwner(), __LINE__);
 				}
 				TheAI->pathfinder()->updateGoal(getMachineOwner(), &m_goalPosition, TheTerrainLogic->getLayerForDestination(&m_goalPosition));
 			}
@@ -3535,7 +3567,7 @@ StateReturnType AIMoveAndEvacuateState::update()
 	Object *obj = getMachine()->getOwner();
 	if (obj->isEffectivelyDead())
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 
 	// do movement
@@ -3545,7 +3577,7 @@ StateReturnType AIMoveAndEvacuateState::update()
 		Object *obj = getMachineOwner();
 		if (obj->isEffectivelyDead())
 		{
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 		}
 
 		AIUpdateInterface *ai = obj->getAI();
@@ -3668,7 +3700,7 @@ StateReturnType AIAttackMoveToState::update()
 	if( jetAI && jetAI->isOutOfSpecialReloadAmmo() )
 	{
 		//We need to return to base to reload!
-		return STATE_SUCCESS;
+		return ra3AttackDone(getMachineOwner(), __LINE__);
 	}
 
 	if (!m_attackMoveMachine->isInIdleState())
@@ -3800,7 +3832,7 @@ StateReturnType AIMoveAndDeleteState::update()
 	Object *obj = getMachine()->getOwner();
 	if (obj->isEffectivelyDead())
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 	// do movement
 	AIUpdateInterface *ai = obj->getAI();
@@ -3964,16 +3996,16 @@ void AIFollowWaypointPathState::computeGoal(Bool useGroupOffsets)
 	if (m_priorWaypoint) {
 		dx = dest.x - m_priorWaypoint->getLocation()->x;
 		dy = dest.y - m_priorWaypoint->getLocation()->y;
-		angle = atan2(dy, dx);
+		angle = DETMATH_atan2(dy, dx);
 		Real deltaAngle = angle - m_angle;
-		Real s = sin(deltaAngle);
-		Real c = cos(deltaAngle);
+		Real s = DETMATH_sin(deltaAngle);
+		Real c = DETMATH_cos(deltaAngle);
 		Real x = m_groupOffset.x * c - m_groupOffset.y * s;
 		Real y = m_groupOffset.y * c + m_groupOffset.x * s;
 		m_groupOffset.x = x;
 		m_groupOffset.y = y;
 	}	else {
-		angle = atan2(dy, dx);
+		angle = DETMATH_atan2(dy, dx);
 	}
 	m_angle = angle;
 #endif
@@ -5017,7 +5049,7 @@ StateReturnType AIAttackAimAtTargetState::onEnter()
 	else if( weapon )
 		inFiringRange = weapon->isWithinAttackRange( source, targetPos );//See, I can be attacking the ground.  Perfectly valid.
 	else
-		return STATE_FAILURE; // can't happen.
+		return ra3AttackFail(getMachineOwner(), __LINE__); // can't happen.
 
 	// add ourself as a targeter BEFORE calling isTemporarilyPreventingAimSuccess().
 	if (victimAI)
@@ -5062,7 +5094,7 @@ StateReturnType AIAttackAimAtTargetState::onEnter()
 
 			// Contact weapons don't aim.  They just go boom.  jba.
 			if( weapon && weapon->isContactWeapon() && inFiringRange && !preventing )
-				return STATE_SUCCESS;
+				return ra3AttackDone(getMachineOwner(), __LINE__);
 		}
 	}
 	m_setLocomotor = false;
@@ -5083,13 +5115,13 @@ StateReturnType AIAttackAimAtTargetState::update()
 	AIUpdateInterface* sourceAI = source->getAI();
 
 	if (!source->hasAnyWeapon())
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	Object* victim = getMachineGoalObject();
 	if (m_isAttackingObject)
 	{
 		if (!victim || victim->isEffectivelyDead())
-			return STATE_FAILURE;	// can't aim at dead things
+			return ra3AttackFail(getMachineOwner(), __LINE__);	// can't aim at dead things
 	}
 
 	WhichTurretType tur = sourceAI->getWhichTurretForCurWeapon();
@@ -5112,7 +5144,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 			// up shooting the current weapon (which is on the turret) in the wrong direction.
 			// We always say Continue, so the Turret can do its own Aiming state.
 //			if (m_isAttackingObject && source->canCrushOrSquish(victim)) {
-//				return STATE_SUCCESS;
+//				return ra3AttackDone(getMachineOwner(), __LINE__);
 //			}
 			return STATE_CONTINUE;
 		}
@@ -5183,7 +5215,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 			}
 			else
 			{
-				return STATE_SUCCESS;
+				return ra3AttackDone(getMachineOwner(), __LINE__);
 			}
 		}
 	}
@@ -5212,7 +5244,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 		{
 			// We're no longer in range, so exit with failure so we can automatically
 			// reacquire a closer target if possible.
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 		}
 	}
 
@@ -5260,7 +5292,7 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	UnsignedInt adjust = ai->getMoodMatrixActionAdjustment(MM_Action_Attack);
 	if ((adjust & MAA_Action_Ok) == 0)
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 	Object *victim = getMachineGoalObject();
 
@@ -5291,13 +5323,13 @@ StateReturnType AIAttackFireWeaponState::update()
 	{
 		// if our target is dead, go ahead and stop.
 		if (!victim || victim->isEffectivelyDead())
-			return STATE_FAILURE;
+			return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 	WeaponSlotType wslot;
 	Weapon* weapon = obj->getCurrentWeapon(&wslot);
 	if (!weapon)
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 
 	WeaponStatus status = weapon->getStatus();
@@ -5307,7 +5339,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	}
 	else if (status != READY_TO_FIRE)
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 
 	/**
@@ -5318,7 +5350,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	*/
 	if (m_att && !m_att->isWeaponSlotOkToFire(wslot))
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
@@ -5412,7 +5444,7 @@ StateReturnType AIAttackFireWeaponState::update()
 
 	m_att->notifyFired();
 
-	return STATE_SUCCESS;
+	return ra3AttackDone(getMachineOwner(), __LINE__);
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -5601,11 +5633,11 @@ StateReturnType AIAttackState::onEnter()
 	AIUpdateInterface *ai = source->getAI();
 	// if we are in sleep mode, we will not attack
 	if ((ai->getMoodMatrixActionAdjustment(MM_Action_Attack) & MAA_Action_Ok) == 0)
-		return STATE_SUCCESS;
+		return ra3AttackDone(getMachineOwner(), __LINE__);
 
 	// if we've met the conditions specified by m_attackParameters, we consider ourselves "successful."
 	if (m_attackParameters && m_attackParameters->shouldExit(getMachine()))
-		return STATE_SUCCESS;
+		return ra3AttackDone(getMachineOwner(), __LINE__);
 
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_CRC)
 	//Kris: Jan 12, 2005
@@ -5613,14 +5645,14 @@ StateReturnType AIAttackState::onEnter()
 	//from ever happening, but failed in two cases which I fixed. This is an extra check to mitigate cheats.
 	if( source->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 #endif
 
 	// if all of our weapons are out of ammo, can't attack.
 	// (this can happen for units which never auto-reload, like the Raptor)
 	if (source->isOutOfAmmo() && !source->isKindOf(KINDOF_PROJECTILE))
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	// create new state machine for attack behavior
 	//CRCDEBUG_LOG(("AIAttackState::onEnter() - constructing state machine for object %d", getMachineOwner()->getID()));
@@ -5636,7 +5668,7 @@ StateReturnType AIAttackState::onEnter()
 		if (victim == nullptr || victim->isEffectivelyDead())
 		{
 			ai->notifyVictimIsDead();
-			return STATE_FAILURE;	// we have nothing to attack!
+			return ra3AttackFail(getMachineOwner(), __LINE__);	// we have nothing to attack!
 		}
 		m_victimTeam = victim->getTeam();
 		m_attackMachine->setGoalObject( victim );
@@ -5652,7 +5684,7 @@ StateReturnType AIAttackState::onEnter()
 	// our Primary (default pick) regardless of legality.
 	Bool weaponPicked = chooseWeapon();
 	if( !weaponPicked )
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	Weapon* curWeapon = source->getCurrentWeapon();
 	if (curWeapon)
@@ -5700,7 +5732,7 @@ StateReturnType AIAttackState::update()
 	// if we've met the conditions specified by m_attackParameters, we consider ourselves "successful."
 	if (m_attackParameters && m_attackParameters->shouldExit(getMachine()))
 	{
-		return STATE_SUCCESS;
+		return ra3AttackDone(getMachineOwner(), __LINE__);
 	}
 
 	Object* source = getMachineOwner();
@@ -5709,7 +5741,7 @@ StateReturnType AIAttackState::update()
 	// (this can happen for units which never auto-reload, like the Raptor)
 	if (source->isOutOfAmmo() && !source->isKindOf(KINDOF_PROJECTILE))
 	{
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 	}
 
 	if (m_isAttackingObject)
@@ -5727,7 +5759,7 @@ StateReturnType AIAttackState::update()
 				return STATE_CONTINUE;
 			}
 			source->getAI()->notifyVictimIsDead();
-			return STATE_SUCCESS;	// my, that was easy
+			return ra3AttackDone(getMachineOwner(), __LINE__);	// my, that was easy
 		}
 
 		if (victim)
@@ -5757,7 +5789,7 @@ StateReturnType AIAttackState::update()
 									source->getTeam()->setTeamTargetObject(nullptr);
 								}
 								ai->notifyVictimIsDead();	// well, not "dead", but longer attackable
-								return STATE_FAILURE;
+								return ra3AttackFail(getMachineOwner(), __LINE__);
 							}
 						}
 					}
@@ -5773,7 +5805,7 @@ StateReturnType AIAttackState::update()
 					source->getTeam()->setTeamTargetObject(nullptr);
 				}
 				ai->notifyVictimIsDead();	// well, not "dead", but longer attackable
-				return STATE_FAILURE;
+				return ra3AttackFail(getMachineOwner(), __LINE__);
 			}
 		}
 
@@ -5790,7 +5822,7 @@ StateReturnType AIAttackState::update()
 	// our Primary (default pick) regardless of legality.
 	Bool weaponPicked = chooseWeapon();
 	if( !weaponPicked )
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	Weapon* curWeapon = source->getCurrentWeapon();
 
@@ -5798,11 +5830,11 @@ StateReturnType AIAttackState::update()
 	// only keep attacking as long as that weapon remains the cur weapon...
 	// if anything ever changes that weapon, we exit attack mode immediately.
 	if (m_lockedWeaponOnEnter != nullptr && m_lockedWeaponOnEnter != curWeapon)
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	// we've shot as many times as we are allowed to
 	if (curWeapon == nullptr || curWeapon->getMaxShotCount() <= 0)
-		return STATE_FAILURE;
+		return ra3AttackFail(getMachineOwner(), __LINE__);
 
 	/**
 	 * Run the attack state sub-machine.

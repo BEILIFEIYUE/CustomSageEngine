@@ -54,6 +54,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/ScriptEngine.h"
@@ -62,6 +63,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Drawable.h"
 
 #include <map>
 #include <string>
@@ -81,6 +83,8 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 	m_ra3ReturnToProducer = FALSE;
 	m_ra3RecallUnits = FALSE;
 	m_ra3AreaModifierRange = 0.0f;
+	m_ra3SelfOpacity = 1.0f;
+	m_ra3SelfOpacityTime = 0;
 
 }
 
@@ -104,6 +108,8 @@ SpecialPowerModuleData::SpecialPowerModuleData()
 		{ "RA3AreaModifier",					INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifier ) },
 		{ "RA3AreaModifierRange",			INI::parseReal,									nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierRange ) },
 		{ "RA3AreaModifierAffects",		INI::parseAsciiStringVector,		nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierAffects ) },
+		{ "RA3SelfOpacity",						INI::parseReal,									nullptr, offsetof( SpecialPowerModuleData, m_ra3SelfOpacity ) },
+		{ "RA3SelfOpacityTime",				INI::parseDurationUnsignedInt,	nullptr, offsetof( SpecialPowerModuleData, m_ra3SelfOpacityTime ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -597,10 +603,16 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 {
 	aboutToDoSpecialPower( location );	// do BEFORE recharge
 
-	// OpenCNC (Red Alert 3, R10.15): its TriggerFX where it goes off
+	// OpenCNC (Red Alert 3, R10.15): its TriggerFX where it goes off. (2026-10-30, test6) turned as the object is, for
+	// the nuggets that OrientToObject: the dog's bark (its Offset x 20 in front of the dog) went along the world's x
+	// whichever way the dog faced. GGC_RA3_TRIGGERFX_TURN_OLD=1: not turned, as before
 	if (TheGlobalData->m_ra3Only && TheRA3FXListPlayer)
 		if (const UnsignedInt fx = ra3TriggerFX(getObject(), getSpecialPowerModuleData()->m_specialPowerTemplate))
-			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), nullptr, getObject(), nullptr);
+		{
+			static const Bool turnOld = getenv("GGC_RA3_TRIGGERFX_TURN_OLD") && getenv("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
+			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
+			                   getObject(), nullptr);
+		}
 
 	// OpenCNC (Red Alert 3, R5.9): what it costs (the spy's bribe)
 	const Int money = getSpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();
@@ -623,6 +635,14 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	// OpenCNC (Red Alert 3, R6.7): its attribute modifier on the objects around where it goes off (the Emperor's Rage on the
 	// allies there)
 	const SpecialPowerModuleData *md = getSpecialPowerModuleData();
+
+	// OpenCNC (Red Alert 3, 2026-10-31, test5): see-through for a while (TimedOpacityUpdate: the Shinobi's smoke bomb, half
+	// for 10 s; the original's f5304-5455, ours stayed solid). Only the look. GGC_RA3_TIMED_OPACITY_OLD=1: not
+	static const Bool timedOpacityOld = getenv("GGC_RA3_TIMED_OPACITY_OLD") && getenv("GGC_RA3_TIMED_OPACITY_OLD")[0] == '1';
+	if (md->m_ra3SelfOpacityTime > 0 && !timedOpacityOld)
+		if (Drawable *draw = getObject()->getDrawable())
+			draw->setRA3TimedOpacity(md->m_ra3SelfOpacity, TheGameLogic->getFrame() + md->m_ra3SelfOpacityTime);
+
 	if (md->m_ra3AreaModifier.isNotEmpty() && md->m_ra3AreaModifierRange > 0.0f)
 	{
 		Bool allies = FALSE, enemies = FALSE, neutral = FALSE;
@@ -953,7 +973,10 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 
 	//This tells the update module that we want to do our special power. The update modules
 	//will then start processing each frame.
+	// OpenCNC (Red Alert 3, 2026-10-30): with the order's angle for the abilities (a nanocore's building faces it)
+	RA3SpecialAbilityUpdate::s_orderAngle = angle;
 	initiateIntentToDoSpecialPower( nullptr, loc, nullptr, commandOptions );
+	RA3SpecialAbilityUpdate::s_orderAngle = INVALID_ANGLE;
 
 #if RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @info we need to leave early if we are in the MissileLauncherBuildingUpdate crash fix codepath

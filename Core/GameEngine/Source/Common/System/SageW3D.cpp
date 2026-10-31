@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 namespace Sage
 {
@@ -377,8 +378,8 @@ void slerp(const float *a, const float *b0, float t, float *out)
 	}
 	else
 	{
-		const float th = acosf(d > 1 ? 1 : d);
-		const float sa = sinf((1 - t) * th), sb = sinf(t * th);
+		const float th = DETMATH_acosf(d > 1 ? 1 : d);
+		const float sa = DETMATH_sinf((1 - t) * th), sb = DETMATH_sinf(t * th);
 		for (int i = 0; i < 4; ++i)
 			out[i] = a[i] * sa + b[i] * sb;
 	}
@@ -393,9 +394,9 @@ float deltaFilter(unsigned i)
 	if (!ready)
 	{
 		for (int k = 0; k < 16; ++k)
-			table[k] = powf(10.0f, (float)(k - 8));
-		for (int k = 0; k < 240; ++k)
-			table[16 + k] = 1.0f - sinf(90.0f * (float)k / 240.0f * 3.14159265f / 180.0f);
+			table[k] = cr_powf(10.0f, (float)(k - 8));	// OpenCNC (M2): CORE-MATH always (built on first use,
+		for (int k = 0; k < 240; ++k)						// whatever game that is in)
+			table[16 + k] = 1.0f - cr_sinf(90.0f * (float)k / 240.0f * 3.14159265f / 180.0f);
 		ready = true;
 	}
 	return table[i & 255];

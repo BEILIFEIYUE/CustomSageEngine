@@ -76,7 +76,11 @@ public:
 	};
 
 	// Constructors
+#ifdef GGC_WWMATH_NAN_INIT
+	WWINLINE Vector2() { X = Y = WWMATH_NAN_INIT_VALUE; }
+#else
 	WWINLINE Vector2() {};
+#endif
 	WWINLINE Vector2(const Vector2 & v) { X = v.X; Y = v.Y; }
 	WWINLINE Vector2(float x, float y) { X = x; Y = y; }
 	WWINLINE Vector2(const float vector[2]) { X = vector[0]; Y = vector[1]; }

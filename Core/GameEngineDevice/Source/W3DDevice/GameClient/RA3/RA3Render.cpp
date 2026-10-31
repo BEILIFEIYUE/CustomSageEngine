@@ -1687,7 +1687,7 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
               unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0,
-              float scale = 1.0f)
+              float scale = 1.0f, const std::vector<Sage::ShaderConstant> *constants = nullptr)
 {
 	const std::vector<TextureSwap> *swaps = options ? options->textures : nullptr;
 	const RA3FX::Effect &e = effect ? *effect : *part.effect;
@@ -1791,9 +1791,9 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		}
 	}
 
-	// material constants
+	// material constants (2026-10-30: a model condition state's material's, instead of the mesh's)
 	VK8_ProgramDraw d = {};
-	for (const Sage::ShaderConstant &k : part.mesh.constants)
+	for (const Sage::ShaderConstant &k : constants ? *constants : part.mesh.constants)
 	{
 		if (k.kind == Sage::ShaderConstant::TEXTURE)
 		{
@@ -2664,6 +2664,29 @@ const Sage::W3DAnimationData *animation(uint32_t animationId)
 			say("%s", err.c_str());
 			an.reset();
 		}
+		// (2026-10-31) GGC_RA3_ANIM_DUMP=<part of its name, any case>: its channels at the first and the middle frame
+		// (the Striker-VX's ATKA; only a log)
+		static const char *dump = getenv("GGC_RA3_ANIM_DUMP");
+		if (dump && an && a->name)
+		{
+			std::string n = a->name, d = dump;
+			for (char &c : n) c = (char)toupper((unsigned char)c);
+			for (char &c : d) c = (char)toupper((unsigned char)c);
+			if (n.find(d) != std::string::npos)
+			{
+				say("anim %s: %u frames at %u/s, %u channels", a->name, an->frameCount, an->frameRate, (unsigned)an->channels.size());
+				const unsigned mid = an->frameCount / 2;
+				for (const Sage::W3DAnimChannel &ch : an->channels)
+				{
+					auto at = [&](unsigned f, unsigned i) { const size_t k = (size_t)f * ch.vectorLen + i; return k < ch.values.size() ? ch.values[k] : 0.0f; };
+					if (ch.vectorLen == 4)
+						say("  pivot %u type %d: f0 %.3f %.3f %.3f %.3f, f%u %.3f %.3f %.3f %.3f", ch.pivot, (int)ch.type, at(0, 0), at(0, 1), at(0, 2),
+						    at(0, 3), mid, at(mid, 0), at(mid, 1), at(mid, 2), at(mid, 3));
+					else
+						say("  pivot %u type %d: f0 %.3f, f%u %.3f", ch.pivot, (int)ch.type, at(0, 0), mid, at(mid, 0));
+				}
+			}
+		}
 	}
 	else
 		say("W3DAnimation %08X not found", animationId);
@@ -2906,10 +2929,125 @@ int shaderOverridePriority(const ShaderOverride *o)
 	return o ? o->priority : -1;
 }
 
+struct Material
+{
+	std::string name;
+	const RA3FX::Effect *effect = nullptr;
+	const RA3FX::Technique *technique = nullptr;
+	const RA3FX::Technique *shadowTechnique = nullptr;  ///< its _CreateShadowMap; null: it casts no shadow
+	std::vector<Sage::ShaderConstant> constants;
+	bool blended = false;                               ///< drawn with the blended parts (its first pass blends)
+};
+
+namespace
+{
+std::map<std::pair<const Sage::Asset *, uint32_t>, std::unique_ptr<Material>> g_materials;
+}
+
+const Material *material(const Sage::TokenObject &fx)
+{
+	if (!fx.valid() || !fx.asset())
+		return nullptr;
+	const std::pair<const Sage::Asset *, uint32_t> key(fx.asset(), fx.offset("ShaderName"));
+	auto it = g_materials.find(key);
+	if (it != g_materials.end())
+		return it->second->effect && it->second->technique ? it->second.get() : nullptr;
+	std::unique_ptr<Material> m(new Material);
+	m->name = fx.getString("ShaderName");
+	m->effect = effectByHash(Sage::hash(m->name.c_str()));
+	if (m->effect)
+	{
+		const std::string tech = fx.getString("TechniqueName");
+		for (unsigned k = 0; k < m->effect->techniqueCount; ++k)
+		{
+			const RA3FX::Technique &t = m->effect->techniques[k];
+			if (!m->technique && _stricmp(t.name, tech.empty() ? "Default" : tech.c_str()) == 0)
+				m->technique = &t;
+			if (_stricmp(t.name, "_CreateShadowMap") == 0)
+				m->shadowTechnique = &t;
+		}
+		if (!m->technique && m->effect->techniqueCount)
+			m->technique = &m->effect->techniques[0];
+	}
+	// the constants (a list of them, or by kind as the XML writes them)
+	std::vector<Sage::TokenObject> list = fx.list("Constants");
+	if (list.empty())
+	{
+		const Sage::TokenObject cs = fx.object("Constants");
+		for (const char *kind : {"Texture", "Float", "Int", "Bool"})
+			for (const Sage::TokenObject &c : cs.list(kind))
+				list.push_back(c);
+	}
+	for (const Sage::TokenObject &c : list)
+	{
+		Sage::ShaderConstant k = {};
+		k.name = c.getString("Name");
+		if (c.isType("FXShaderConstantTexture"))
+		{
+			k.kind = Sage::ShaderConstant::TEXTURE;
+			k.texture = c.getRef("Value");
+			if (!k.texture)
+				for (uint32_t off : c.valueList("Value"))
+					if ((k.texture = c.asset()->reference(off)) != nullptr)
+						break;
+			if (!k.texture && TheSageAssetManager)
+			{
+				const uint32_t h = c.getU32("Value");
+				k.texture = h ? TheSageAssetManager->find(Sage::hash("Texture"), h) : nullptr;
+			}
+		}
+		else if (c.isType("FXShaderConstantFloat"))
+		{
+			k.kind = Sage::ShaderConstant::FLOAT;
+			for (uint32_t off : c.valueList("Value"))
+				if (k.count < 4)
+					k.values[k.count++] = c.floatAt(off);
+			if (!k.count && c.has("Value"))
+				k.values[k.count++] = c.getFloat("Value");
+		}
+		else if (c.isType("FXShaderConstantInt"))
+		{
+			k.kind = Sage::ShaderConstant::INT;
+			k.intValue = c.getInt("Value");
+		}
+		else if (c.isType("FXShaderConstantBool"))
+		{
+			k.kind = Sage::ShaderConstant::BOOL;
+			k.boolValue = c.getBool("Value");
+		}
+		else
+			continue;
+		m->constants.push_back(k);
+	}
+	if (m->effect && m->technique && m->technique->passCount)
+	{
+		Registers regs;
+		regs.reset(*m->effect);
+		for (const Sage::ShaderConstant &k : m->constants)
+			if (k.kind != Sage::ShaderConstant::TEXTURE)
+				setConstant(regs, *m->effect, k);
+		VK8_RenderState rs = {};
+		passStates(*m->effect, m->technique->passes[0], regs, rs);
+		m->blended = rs.alphaBlendEnable != 0;
+	}
+	std::string textures;
+	for (const Sage::ShaderConstant &k : m->constants)
+		if (k.kind == Sage::ShaderConstant::TEXTURE)
+			textures += " " + k.name + "=" + (k.texture ? k.texture->name : "(not loaded)");
+	say("material %s/%s: %s, %u constants,%s%s%s", m->name.c_str(), m->technique ? m->technique->name : "-",
+	    m->effect ? (m->blended ? "blended" : "opaque") : "not converted (drawn as the parts are)", (unsigned)m->constants.size(),
+	    textures.c_str(), m->shadowTechnique ? ", casts a shadow" : "", "");
+	const Material *made = m->effect && m->technique ? m.get() : nullptr;
+	g_materials[key] = std::move(m);
+	return made;
+}
+
 void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, unsigned teamRGB, bool showFlashes, Pass pass,
           const DrawOptions *options)
 {
 	const ShaderOverride *over = options ? options->shaderOverride : nullptr;
+	// (2026-10-30) the model condition state's material (a shader override wins)
+	const Material *mat = !over && options ? options->material : nullptr;
 	// (R10.18) a part's size
 	const std::vector<float> *scales = options ? options->partScales : nullptr;
 	auto scaleOf = [&](const Part &p) -> float
@@ -2920,6 +3058,12 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 	// (R10.15) a part as the override draws it (or as it is)
 	auto drawShown = [&](const Part &p)
 	{
+		if (mat)
+		{
+			for (unsigned k = 0; k < mat->technique->passCount; ++k)
+				drawPart(p, *mat->technique, pivots, view, teamRGB, options, mat->effect, k, scaleOf(p), &mat->constants);
+			return;
+		}
 		if (!over)
 		{
 			drawPart(p, *p.technique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
@@ -2953,7 +3097,7 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 		{
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
-			if (!isHidden && !p.blended && !p.flash && (p.outlined || allParts))
+			if (!isHidden && !(mat ? mat->blended : p.blended) && !p.flash && (p.outlined || allParts))
 				drawShown(p);
 		}
 		return;
@@ -2966,6 +3110,13 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 		{
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
+			// (a material: its own shadow technique, none: no shadow; the hologram casts none)
+			if (mat)
+			{
+				if (!isHidden && !p.flash && mat->shadowTechnique)
+					drawPart(p, *mat->shadowTechnique, pivots, view, teamRGB, options, mat->effect, 0, scaleOf(p), &mat->constants);
+				continue;
+			}
 			if (!isHidden && !p.flash && p.shadowTechnique)
 				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
 		}
@@ -2980,7 +3131,7 @@ void draw(const Model &m, const std::vector<Xform> &pivots, const View &view, un
 		{
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
-			if (!isHidden && (p.blended || p.flash) == (blended != 0) && (!p.flash || showFlashes))
+			if (!isHidden && ((mat ? mat->blended : p.blended) || p.flash) == (blended != 0) && (!p.flash || showFlashes))
 				drawShown(p);
 		}
 	}

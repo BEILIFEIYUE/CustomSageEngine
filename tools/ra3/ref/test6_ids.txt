@@ -1,0 +1,16 @@
+# test6 (Allied bugs, 2026-10-30): what the original's object ids of player 111 are. Alone on Cabana Republic (no
+# computer), so the construction yard is 976. From the order things came to be and the abilities each id uses: 977 the
+# barracks (placed at 266, produces the dogs and the spy), the four Attack Dogs 978-980 and 982 (Bark; the power plant
+# 981 was put down while they came out), the airfield 983 (produces the Cryocopter), the naval yard 989 (produces the
+# Hydrofoil, sold at 1943), the Hydrofoil 993 (Scrambler), the spy 994 (Bribe), the Cryocopter 995 (Shrink Ray).
+976 made AlliedConstructionYard 1
+977 made AlliedBarracks 1
+978 made AlliedScoutInfantry 1
+979 made AlliedScoutInfantry 2
+980 made AlliedScoutInfantry 3
+982 made AlliedScoutInfantry 4
+983 made AlliedAirfield 1
+989 made AlliedNavalYard 1
+993 made AlliedAntiAirShip 1
+994 made AlliedInfiltrationInfantry 1
+995 made AlliedSupportAircraft 1

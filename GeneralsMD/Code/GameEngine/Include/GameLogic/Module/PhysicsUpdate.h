@@ -34,6 +34,8 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/CollideModule.h"
 
+class Matrix3D;
+
 enum ObjectID CPP_11(: Int);
 
 enum PhysicsTurningType CPP_11(: Int)
@@ -246,6 +248,7 @@ protected:
 
 	void applyGravitationalForces();
 	void applyFrictionalForces();
+	Real integrateMotion(Matrix3D& mtx);	///< OpenCNC (P1): one frame of the integrator; mtx's height before the move
 	Bool handleBounce(Real oldZ, Real newZ, Real groundZ, Coord3D* bounceForce);
 	void applyYPRDamping(Real factor);
 	UpdateSleepTime calcSleepTime() const;

@@ -74,6 +74,7 @@
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponEffect.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -124,13 +125,15 @@ namespace
 {
 int s_valid = -1, s_invalid = -1, s_target = TARGET_POSITION;
 unsigned s_relations = 0;
+const WeaponObjectFilter *s_filter = nullptr;
 }
-void setPointer(int valid, int invalid, int target, unsigned relations)
+void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter)
 {
 	s_valid = valid;
 	s_invalid = invalid;
 	s_target = target;
 	s_relations = relations;
+	s_filter = filter;
 }
 bool aiming()
 {
@@ -155,6 +158,15 @@ int pointer(const Object *hovered)
 		return s_valid;
 	if (!hovered || hovered->isEffectivelyDead())
 		return s_invalid >= 0 ? s_invalid : s_valid;
+	// (2026-10-30, test6) a power with an ObjectFilter (NEEDS_OBJECT_FILTER): the filter says, from the first one selected,
+	// not the command's relationships (the original's Cryocopter aims its Shrink ray at its own side's Hydrofoil too, and
+	// not at infantry)
+	if (s_filter)
+	{
+		const DrawableList *list = TheInGameUI ? TheInGameUI->getAllSelectedDrawables() : nullptr;
+		const Object *source = list && !list->empty() && list->front() ? list->front()->getObject() : nullptr;
+		return s_filter->matches(hovered, source) ? s_valid : s_invalid >= 0 ? s_invalid : s_valid;
+	}
 	if (s_relations)
 	{
 		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
@@ -657,8 +669,17 @@ int gCommands(lua_State *L)
 			name = u->getUpgradeName().str();
 			cost = owner ? u->calcCostToBuild(owner) : 0;
 			const Bool had = u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? (owner && owner->hasUpgradeComplete(u)) : o->hasUpgrade(u);
+			// (2026-10-30, the user's Advanced Clearance) an object upgrade is being researched while this one's queue has
+			// it: the player's mark of it stays after a cancel (ProductionUpdate::cancelUpgrade clears a player
+			// upgrade's only), and the button was grey for the rest of the game; and what it needs (ra3Allows: a
+			// refinery), grey before. GGC_RA3_UPGRADE_BUTTON_OLD=1: as before
+			static const bool buttonOld = getenv("GGC_RA3_UPGRADE_BUTTON_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_OLD")[0] == '1';
+			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const Bool researching = buttonOld || u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? (owner && owner->hasUpgradeInProduction(u))
+			                                                                              : (pu && pu->isUpgradeInQueue(u));
 			why = had ? "already had" : !o->canProduceUpgrade(u) ? "no button for it"
-			    : owner && owner->hasUpgradeInProduction(u) ? "being researched"
+			    : researching ? "being researched"
+			    : !buttonOld && !u->ra3Allows(o) ? "no prerequisite"
 			    : owner && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
 		}
 		if (!kind)
@@ -2755,13 +2776,17 @@ int gAimCursor(lua_State *L)
 		// (the user's superweapon fix) game.aimCursor(power, step): a button aimed more than once, that pick's cursor and
 		// the radius of the power it uses
 		const int step = lua_isnumber(L, 2) ? static_cast<int>(lua_tointeger(L, 2)) - 1 : -1;
+		const SpecialPowerTemplate *aimed = sp;
 		if (step >= 0)
 		{
 			RA3UIData::Button b;
 			std::vector<std::string> steps;
 			if (RA3UIData::powerButton(power, b, nullptr, &steps) && step < static_cast<int>(steps.size()))
 				if (const SpecialPowerTemplate *s = TheSpecialPowerStore->findSpecialPowerTemplate(steps[step].c_str()))
+				{
 					radius = s->getRadiusCursorRadius();
+					aimed = s;
+				}
 		}
 		const bool has = RA3UIData::powerRadiusCursor(power, c, step);
 		static std::set<std::string> told;
@@ -2790,15 +2815,19 @@ int gAimCursor(lua_State *L)
 			target = tt == 2 ? RA3AimCursor::TARGET_OBJECT : tt == 3 ? RA3AimCursor::TARGET_EITHER : RA3AimCursor::TARGET_POSITION;
 		}
 		const unsigned relations = lua_isinteger(L, 4) ? static_cast<unsigned>(lua_tointeger(L, 4)) & 7u : 0u;
+		// (2026-10-30, test6) the power's ObjectFilter, when it has one, decides over an object. GGC_RA3_AIM_FILTER_OLD=1:
+		// the relationships only, as before
+		static const bool filterOld = getenv("GGC_RA3_AIM_FILTER_OLD") && getenv("GGC_RA3_AIM_FILTER_OLD")[0] == '1';
 		if (!pointerOld)
-			RA3AimCursor::setPointer(engineCursor(valid), engineCursor(invalid), target, relations);
+			RA3AimCursor::setPointer(engineCursor(valid), engineCursor(invalid), target, relations,
+			                         aimed && !filterOld ? aimed->getRA3ObjectFilter() : nullptr);
 		static std::set<std::string> toldPointer;
 		if (toldPointer.insert(power).second)
 			fprintf(stderr, "[ra3ui] aim cursors of %s: %s over a target, %s elsewhere, aimed at %s\n", power, valid.c_str(),
 			        invalid.c_str(), target == RA3AimCursor::TARGET_OBJECT ? "an object" : target == RA3AimCursor::TARGET_EITHER ? "either" : "a place");
 	}
 	else
-		RA3AimCursor::setPointer(-1, -1, RA3AimCursor::TARGET_POSITION, 0);
+		RA3AimCursor::setPointer(-1, -1, RA3AimCursor::TARGET_POSITION, 0, nullptr);
 	RA3AimCursor::set(c, c.empty() ? 0.0f : radius);
 	lua_pushboolean(L, !c.empty());
 	return 1;

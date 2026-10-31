@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // MODULE DATA ////////////////////////////////////////////////////////////////////////////////////
@@ -234,8 +235,8 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 			Real dirX = 1, dirY = 0;
 			if (angle != INVALID_ANGLE)
 			{
-				dirX = cosf(angle);
-				dirY = sinf(angle);
+				dirX = DETMATH_cosf(angle);
+				dirY = DETMATH_sinf(angle);
 			}
 			else
 			{

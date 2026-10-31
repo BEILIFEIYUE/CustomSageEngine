@@ -1,0 +1,7 @@
+# Cabana Republic's anchors (ref/feasel1_mapids.md) for a game with one player and no computer (test3, test4): the map's
+# objects take ids one lower than in test1/test2 (the construction yard is 976, not 977)
+67 OilDerrick 3805.54 2929.94
+74 OilDerrick 3005.32 2926.17
+924 HV_HOTEL06 3713.67 1991.54
+926 HV_HOTEL05 3440.53 1748.39
+972 OreNode 1662.33 1456.01

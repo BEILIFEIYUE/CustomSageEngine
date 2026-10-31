@@ -39,6 +39,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -46,6 +47,10 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "Common/UnitTrace.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameClient/FXList.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
 static const Real DONUT_TIME_DELAY_SECONDS=2.5f;
@@ -375,6 +380,7 @@ LocomotorTemplate::LocomotorTemplate()
 	m_ra3CanReverseMove = false;
 	m_ra3ReverseMoveSpeed = 0.75f;
 	m_ra3TurnSlowdown = false;
+	m_ra3WaterTransitionFX = nullptr;
 	m_ra3ClampToPathTangent = false;
 	m_hasSuspension = false;
 	m_wheelTurnAngle = 0;
@@ -582,6 +588,7 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RA3CanReverseMove",			INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3CanReverseMove) },
 		{ "RA3ReverseMoveSpeed",		INI::parsePercentToReal,	nullptr,	offsetof(LocomotorTemplate, m_ra3ReverseMoveSpeed) },
 		{ "RA3TurnSlowdown",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3TurnSlowdown) },
+		{ "RA3WaterTransitionFX",		INI::parseFXList,		nullptr,	offsetof(LocomotorTemplate, m_ra3WaterTransitionFX) },
 		{ "RA3ClampToPathTangent",	INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_ra3ClampToPathTangent) },
 		{ "HasSuspension",				INI::parseBool,			nullptr,	offsetof(LocomotorTemplate, m_hasSuspension) },
 		{ "FrontWheelTurnAngle", INI::parseAngleReal, nullptr, offsetof(LocomotorTemplate, m_wheelTurnAngle) },
@@ -776,6 +783,7 @@ Locomotor::Locomotor(const LocomotorTemplate* tmpl)
 	m_offsetIncrement = (PI/40) * (GameLogicRandomValueReal(0.8f, 1.2f)/m_template->m_wanderLengthFactor);
 	setFlag(OFFSET_INCREASING, GameLogicRandomValue(0,1));
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
+	m_ra3WaterSide = -1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -800,6 +808,7 @@ Locomotor::Locomotor(const Locomotor& that)
 	m_preferredHeightDamping = that.m_preferredHeightDamping;
 	m_angleOffset = that.m_angleOffset;
 	m_offsetIncrement = that.m_offsetIncrement;
+	m_ra3WaterSide = that.m_ra3WaterSide;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -822,6 +831,7 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 #endif
 		m_preferredHeight = that.m_preferredHeight;
 		m_preferredHeightDamping = that.m_preferredHeightDamping;
+		m_ra3WaterSide = that.m_ra3WaterSide;
 	}
 	return *this;
 }
@@ -928,7 +938,7 @@ Real Locomotor::getMinSpeed() const
 //-------------------------------------------------------------------------------------------------
 Bool Locomotor::isRA3Vertical() const
 {
-	return TheGlobalData->m_ra3Only && m_template->m_appearance == LOCO_WINGS && getFlag(ULTRA_ACCURATE);
+	return LogicPhysics::wingsGoVerticalOnPad(nullptr) && m_template->m_appearance == LOCO_WINGS && getFlag(ULTRA_ACCURATE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1087,6 +1097,8 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 																							 Real onPathDistToGoal, Real desiredSpeed, Bool *blocked)
 {
 	setFlag(MAINTAIN_POS_IS_VALID, false);
+	if (UnitTrace::g_enabled)
+		UnitTrace::locoMove(obj, goalPos, onPathDistToGoal, desiredSpeed);	// OpenCNC (T1)
 
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 	Real maxSpeed = getMaxSpeedForCondition(bdt);
@@ -1269,7 +1281,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 		// it (OVER_WATER: its looks, sounds, crush levels), as the engine's hover locomotors do. (R10.14, the user's
 		// issue 17) One that has a locomotor of its own for the water (the attack dog: AlliedScoutInfantryLocomotorWater)
 		// goes on land with another that has none: on land, with that one, it is not over the water any more (it swam on)
-		if (TheGlobalData->m_ra3Only && m_template->m_appearance != LOCO_HOVER)
+		if (LogicPhysics::showsOverWater(obj) && m_template->m_appearance != LOCO_HOVER)
 		{
 			const Coord3D *at = obj->getPosition();
 			const Bool underwater = TheTerrainLogic->isUnderwater(at->x, at->y);
@@ -1331,7 +1343,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 				// original's do, instead of crawling the last cell at a third of it (the miner lost some 8 frames at
 				// each of the four stops of each leg). GGC_RA3_BRAKE_CRAWL_OLD=1: as before
 				static const Bool crawlOld = getenv("GGC_RA3_BRAKE_CRAWL_OLD") && getenv("GGC_RA3_BRAKE_CRAWL_OLD")[0] == '1';
-				if (TheGlobalData->m_ra3Only && !crawlOld && getBraking() >= maxSpeed && vel < maxSpeed)
+				if (LogicPhysics::brakesWithoutCrawl(obj) && !crawlOld && getBraking() >= maxSpeed && vel < maxSpeed)
 					vel = maxSpeed;
 				if (vel > dist)
 					vel = dist;	// do not overcompensate!
@@ -1538,7 +1550,7 @@ void Locomotor::moveTowardsPositionWheels(Object* obj, PhysicsBehavior *physics,
 	Real angle = obj->getOrientation();
 //	Real relAngle = ThePartitionManager->getRelativeAngle2D( obj, &goalPos );
 //	Real desiredAngle = angle + relAngle;
-	Real desiredAngle = atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
+	Real desiredAngle = DETMATH_atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
 	Real relAngle = stdAngleDiff(desiredAngle, angle);
 
 	Bool moveBackwards = false;
@@ -1877,7 +1889,7 @@ void Locomotor::moveTowardsPositionLegs(Object* obj, PhysicsBehavior *physics, c
 	Real angle = obj->getOrientation();
 //	Real relAngle = ThePartitionManager->getRelativeAngle2D( obj, &goalPos );
 //	Real desiredAngle = angle + relAngle;
-	Real desiredAngle = atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
+	Real desiredAngle = DETMATH_atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
 
 	if (m_template->m_wanderWidthFactor != 0.0f) {
 		Real angleLimit = PI/8 * m_template->m_wanderWidthFactor;
@@ -2010,7 +2022,7 @@ void Locomotor::moveTowardsPositionClimb(Object* obj, PhysicsBehavior *physics, 
 	Real angle = obj->getOrientation();
 //	Real relAngle = ThePartitionManager->getRelativeAngle2D( obj, &goalPos );
 //	Real desiredAngle = angle + relAngle;
-	Real desiredAngle = atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
+	Real desiredAngle = DETMATH_atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
 	Real relAngle = stdAngleDiff(desiredAngle, angle);
 
 	if (moveBackwards) {
@@ -2101,7 +2113,7 @@ void Locomotor::moveTowardsPositionWings(Object* obj, PhysicsBehavior *physics, 
 			Real angleTowardPos =
 					(isNearlyZero(dx) && isNearlyZero(dy)) ?
 					obj->getOrientation() :
-					atan2(dy, dx);
+					DETMATH_atan2(dy, dx);
 
 			Real aimDir = (PI - PI/8);
 			angleTowardPos += aimDir;
@@ -2270,7 +2282,7 @@ void Locomotor::moveTowardsPositionThrust(Object* obj, PhysicsBehavior *physics,
 //-------------------------------------------------------------------------------------------------
 Bool Locomotor::getSeaLevelZ(Real x, Real y, Real *z) const
 {
-	if (!TheGlobalData->m_ra3Only || m_template->m_behaviorZ != Z_SEA_LEVEL)
+	if (!LogicPhysics::seaLevelLocomotors(nullptr) || m_template->m_behaviorZ != Z_SEA_LEVEL)
 		return FALSE;
 	Real waterZ, terrainZ;
 	if (!TheTerrainLogic->isUnderwater(x, y, &waterZ, &terrainZ))
@@ -2389,7 +2401,7 @@ Real Locomotor::calcLiftToUseAtPt(Object* obj, PhysicsBehavior *physics, Real cu
 	// ground that should stay there gets no lift (no gravity pulls it there: the lift would throw it up).
 	// GGC_RA3_LIFT_OLD=1: as before
 	static const Bool liftOld = getenv("GGC_RA3_LIFT_OLD") && getenv("GGC_RA3_LIFT_OLD")[0] == '1';
-	if (TheGlobalData->m_ra3Only && !liftOld)
+	if (LogicPhysics::liftReachesHeightNextFrame(obj) && !liftOld)
 	{
 		const Bool ultra = getFlag(ULTRA_ACCURATE);
 		const Real deltaZ = preferredHeight - curZ;
@@ -2458,7 +2470,7 @@ PhysicsTurningType Locomotor::rotateObjAroundLocoPivot(Object* obj, const Coord3
 		Real dy = goalPos.y - turnPos.y;
 		// If we are very close to the goal, we twitch due to rounding error.  So just return. jba.
 		if (fabs(dx)<0.1f && fabs(dy)<0.1f) return TURN_NONE;
-		Real desiredAngle = atan2(dy, dx);
+		Real desiredAngle = DETMATH_atan2(dy, dx);
 		Real amount = stdAngleDiff(desiredAngle, angle);
 		if (relAngle) *relAngle = amount;
 		if (amount>maxTurnRate) {
@@ -2480,7 +2492,7 @@ PhysicsTurningType Locomotor::rotateObjAroundLocoPivot(Object* obj, const Coord3
 		// so, the thing is, we want to rotate ourselves so that our *center* is rotated
 		// by the given amount, but the rotation must be around turnPos. so do a little
 		// back-calculation.
-		Real angleDesiredForTurnPos = atan2(desiredPos.y - turnPos.y, desiredPos.x - turnPos.x);
+		Real angleDesiredForTurnPos = DETMATH_atan2(desiredPos.y - turnPos.y, desiredPos.x - turnPos.x);
 		amount = angleDesiredForTurnPos - angle;
 #endif
 		/// @todo srj -- there's probably a more efficient & more direct way to do this. find it.
@@ -2496,7 +2508,7 @@ PhysicsTurningType Locomotor::rotateObjAroundLocoPivot(Object* obj, const Coord3
 	}
 	else
 	{
-		Real desiredAngle = atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
+		Real desiredAngle = DETMATH_atan2(goalPos.y - obj->getPosition()->y, goalPos.x - obj->getPosition()->x);
 		Real amount = stdAngleDiff(desiredAngle, angle);
 		if (relAngle) *relAngle = amount;
 		if (amount>maxTurnRate) {
@@ -2554,12 +2566,45 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-10-30, test5 f12044): its WaterToAirTransitionFX where its object crosses the water's
+	surface into this locomotor's medium: up out of it for an air one (the Sea-Wing's aircraft, the white splash), down
+	into it for a water one (the Sea-Wing going back in). A unit away from water: not known. */
+//-------------------------------------------------------------------------------------------------
+void Locomotor::ra3WaterCrossing(const Object* obj)
+{
+	const Coord3D *pos = obj->getPosition();
+	Real waterZ = 0.0f;
+	if (!TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ))
+	{
+		m_ra3WaterSide = -1;
+		return;
+	}
+	Int side = m_ra3WaterSide;
+	if (pos->z < waterZ - 1.0f)
+		side = 0;
+	else if (pos->z > waterZ + 1.0f)
+		side = 1;
+	const Bool air = (m_template->m_surfaces & LOCOMOTORSURFACE_AIR) != 0;
+	if (m_ra3WaterSide >= 0 && side >= 0 && side != m_ra3WaterSide && side == (air ? 1 : 0))
+	{
+		Coord3D at = *pos;
+		at.z = waterZ;
+		FXList::doFXPos(m_template->m_ra3WaterTransitionFX, &at);
+	}
+	m_ra3WaterSide = side;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coord3D& goalPos)
 {
 	Bool requiresConstantCalling = TRUE;
 
+	// OpenCNC (Red Alert 3, 2026-10-30): the splash where it leaves or goes into the water
+	if (m_template->m_ra3WaterTransitionFX && LogicPhysics::waterCrossingFX(obj))
+		ra3WaterCrossing(obj);
+
 	// OpenCNC (Red Alert 3, R5.9): the Japanese transformers take off and land at their own pace
-	if (m_template->m_takeOffAndLandingSpeed > 0.0f && TheGlobalData->m_ra3Only &&
+	if (m_template->m_takeOffAndLandingSpeed > 0.0f && LogicPhysics::ownTakeOffAndLanding(obj) &&
 		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
 		!obj->isDisabledByType(DISABLED_HELD))
 		return handleRA3TakeOffAndLanding(obj, physics);
@@ -2927,7 +2972,7 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 		Real angleTowardMaintainPos =
 				(isNearlyZero(dx) && isNearlyZero(dy)) ?
 				obj->getOrientation() :
-				atan2(dy, dx);
+				DETMATH_atan2(dy, dx);
 
 		Real aimDir = (PI - PI/8);
 		if (turnRadius < 0)

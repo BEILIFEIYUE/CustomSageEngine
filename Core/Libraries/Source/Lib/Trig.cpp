@@ -31,6 +31,7 @@
 #include <limits.h>
 
 #include "Lib/trig.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 #define TWOPI			6.28318530718f
 #define DEG2RAD 	0.0174532925199f
@@ -45,27 +46,27 @@
 
 Real Sin(Real x)
 {
-	return sinf(x);
+	return DETMATH_sinf(x);
 }
 
 Real Cos(Real x)
 {
-	return cosf(x);
+	return DETMATH_cosf(x);
 }
 
 Real Tan(Real x)
 {
-	return tanf(x);
+	return DETMATH_tanf(x);
 }
 
 Real ACos(Real x)
 {
-	return acosf(x);
+	return DETMATH_acosf(x);
 }
 
 Real ASin(Real x)
 {
-	return asinf(x);
+	return DETMATH_asinf(x);
 }
 
 #ifdef REGENERATE_TRIG_TABLES
@@ -86,7 +87,7 @@ void initTrig()
 	fprintf(fp, "static Int sinLookup[TRIG_RES] = {\n");
 	for( i=0; i<TRIG_RES; i++ ) {
 		angle = TWOPI * i / (Real)TRIG_RES;
-		sinLookup[i] = (Int)(sin(angle) * INT_ONE);
+		sinLookup[i] = (Int)(DETMATH_sin(angle) * INT_ONE);
 
 		if (i == 0)
 		{
@@ -109,7 +110,7 @@ void initTrig()
 	for( i=0; i<2*INT_ONE; i++ ) {
 		r = (Real)i / (Real)INT_ONE - 1.0f;
 
-		arcCosLookup[i] = (Int)(acos( (double)r ) * INT_TWOPI / TWOPI );
+		arcCosLookup[i] = (Int)(DETMATH_acos( (double)r ) * INT_TWOPI / TWOPI );
 
 		if (i == 0)
 		{

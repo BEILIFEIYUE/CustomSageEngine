@@ -49,6 +49,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 // --- RA3Buildability -----------------------------------------------------------------------------
 
@@ -163,7 +164,7 @@ Bool RA3Buildability::allows(const ThingTemplate *what, const AsciiString &place
 	const Object *me = getObject();
 	// (in its own frame: an oblong area lies along the building)
 	const Real dx = pos.x - me->getPosition()->x, dy = pos.y - me->getPosition()->y;
-	const Real c = cosf(-me->getOrientation()), s = sinf(-me->getOrientation());
+	const Real c = DETMATH_cosf(-me->getOrientation()), s = DETMATH_sinf(-me->getOrientation());
 	const Real lx = dx * c - dy * s, ly = dx * s + dy * c;
 	for (const RA3BuildabilityModuleData::Area &a : getRA3BuildabilityModuleData()->m_areas)
 	{
@@ -622,7 +623,7 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 	const Real spacing = RA3WallPiece::spacingOf(what);
 	const Real dx = to.x - from.x, dy = to.y - from.y;
 	const Real length = sqrtf(dx * dx + dy * dy);
-	const Real angle = length > 0 ? atan2f(dy, dx) : 0.0f;
+	const Real angle = length > 0 ? DETMATH_atan2f(dy, dx) : 0.0f;
 	Int pieces = (Int)floorf(length / spacing) + 1;
 	if (wall->m_maxSegments > 0 && pieces > wall->m_maxSegments)
 		pieces = wall->m_maxSegments;

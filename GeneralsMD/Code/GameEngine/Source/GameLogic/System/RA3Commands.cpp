@@ -53,6 +53,13 @@ void refused(const GameMessage *msg, const char *what, const char *why)
 	char text[256];
 	snprintf(text, sizeof(text), "%s %s refused: %s", msg->getCommandAsString(), what, why);
 	DEBUG_LOG(("RA3Commands: %s", text));
+	// (2026-10-30) GGC_RA3_CMD_LOG=1: on stderr too
+	static const bool toStderr = getenv("GGC_RA3_CMD_LOG") && getenv("GGC_RA3_CMD_LOG")[0] == '1';
+	if (toStderr)
+	{
+		fprintf(stderr, "[ra3cmd] frame %u: %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, text);
+		fflush(stderr);
+	}
 	if (g_log)
 		g_log(text);
 }

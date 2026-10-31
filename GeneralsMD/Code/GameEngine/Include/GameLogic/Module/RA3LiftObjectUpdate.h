@@ -73,4 +73,5 @@ private:
 	UnsignedInt m_until;        ///< it holds it till then
 	UnsignedInt m_started;      ///< since then (MaxTimeLifted)
 	ObjectID m_lowering;        ///< the one it let go, coming down
+	Real m_fallSpeed;           ///< (2026-10-30) how fast that one falls (per logic frame)
 };

@@ -20,7 +20,7 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
   <frame> forceground <x> <y> <z>
   <frame> evacuate <id>              <frame> stop
   <frame> rally <id> <x> <y> <z>
-  <frame> produce|construct|cancelconstruct|research|cancelresearch <id> <name>
+  <frame> produce|cancelproduce|construct|cancelconstruct|research|cancelresearch <id> <name>
   <frame> place <id> <building> <x> <y> <z> <angle>
   <frame> power <id> <SpecialPower> [at <x> <y> <z>] [target <id>] [angle <radians>]
   <frame> end
@@ -74,9 +74,15 @@ def main():
            (who, slot, os.path.basename(a.replay), h['map_name'], h['settings'].get('map', ''), h.get('last_frame') or 0),
            '# made by tools/ra3/ra3orig.py; the frames: the original\'s logic frames (15 a second)']
     out.append('map %s' % h['settings'].get('map', '').split('/')[-1])
+    # (2026-10-30, test5) "refused <frame> <why>": an order the original did not carry out (seen in its video), which
+    # ours would: written as a comment, so that the run follows the original
+    refused = {}
     for line in open(a.ids, encoding='utf-8'):
         line = line.split('#')[0].strip()
-        if line:
+        if line.startswith('refused '):
+            parts = line.split(None, 2)
+            refused[int(parts[1])] = parts[2] if len(parts) > 2 else ''
+        elif line:
             out.append('id ' + line)
     if a.mapids:
         for line in open(a.mapids, encoding='utf-8'):
@@ -130,6 +136,9 @@ def main():
             o = '%s %d %s' % ('research' if k == 0x03 else 'cancelresearch', arg(c, 1)[0], name(arg(c, 0)[0]))
         elif k == 0x05:
             o = 'produce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
+        elif k == 0x06:
+            # (2026-10-30, test5) a unit taken off a factory's queue: factory, unit, (False), (6)
+            o = 'cancelproduce %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
         elif k == 0x07:
             o = 'construct %d %s' % (arg(c, 0)[0], name(arg(c, 1)[0]))
         elif k == 0x08:
@@ -152,6 +161,9 @@ def main():
             o = 'power %d %s' % (arg(c, 1)[0], name(arg(c, 0)[0]))
         if o is None:
             skipped[k] = skipped.get(k, 0) + 1
+            continue
+        if f in refused and o.startswith('power'):
+            out.append('# %d %s  (refused in the original: %s)' % (f, o, refused[f]))
             continue
         out.append('%d %s' % (f, o))
     # the player's camera (every 15 frames and when it jumps): its place and its turn (a quaternion: the pitch about x)

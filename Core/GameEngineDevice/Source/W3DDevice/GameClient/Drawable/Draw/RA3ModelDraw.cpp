@@ -154,6 +154,7 @@ struct ModelState
 	std::string turret, pitch;
 	std::vector<RA3Render::TextureSwap> textures;
 	std::vector<WeaponBone> launchBones, fireFXBones;
+	const RA3Render::Material *material = nullptr;  ///< (2026-10-30) its Material (null: the parts' own)
 };
 
 struct AnimEntry
@@ -186,10 +187,20 @@ struct TransitionBranch
 	std::string target;             // upper case
 };
 
+/// (2026-10-30, test5) an effect at a frame of a state's animation (AnimationState FXEvent: footprints, Yuriko's Psionic
+/// Blast, a statue's debris), at a bone (none: the object's place)
+struct FXEventEntry
+{
+	uint32_t fx = 0;                // FXList instance id
+	int frame = 0;
+	std::string bone;
+};
+
 struct AnimState
 {
 	Conditions cond;
 	std::vector<ParticleBone> particles;
+	std::vector<FXEventEntry> fxEvents;
 	std::vector<AnimEntry> anims;   // one is picked at random
 	uint32_t flags = 0;             // AnimationStateFlag bits
 	std::vector<SubObjectCommand> script;
@@ -670,6 +681,15 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				if (originalId && replacement)
 					m.textures.push_back({originalId, replacement});
 			}
+			// (2026-10-30, test5) its own material (the Japanese buildings: the green hologram, BasicW3DHolographic, and the
+			// build-up, BuildingsJapanBuildup, while they unpack). GGC_RA3_STATE_MATERIAL_OLD=1: the parts' own, as before
+			static const bool materialOld = getenv("GGC_RA3_STATE_MATERIAL_OLD") && getenv("GGC_RA3_STATE_MATERIAL_OLD")[0] == '1';
+			if (!materialOld)
+			{
+				const Sage::TokenObject mat = single(st, "Material");
+				if (mat.valid())
+					m.material = RA3Render::material(mat);
+			}
 			// a state starts as the default one (as the engine's condition states do)
 			if (defaultModel >= 0)
 			{
@@ -744,6 +764,19 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				a.scriptId = RA3DrawScripts::compile(st.getString("Script"), ds->name + " " + (a.rawName.empty() ? std::string("state ") +
 				                                     std::to_string(ds->anims.size()) : a.rawName));
 			readParticleBones(st, a.particles);
+			// (2026-10-30) its FX events. GGC_RA3_FXEVENT_OLD=1: none, as before
+			static const bool fxEventOld = getenv("GGC_RA3_FXEVENT_OLD") && getenv("GGC_RA3_FXEVENT_OLD")[0] == '1';
+			if (!fxEventOld)
+				for (const Sage::TokenObject &ev : st.list("FXEvent"))
+				{
+					FXEventEntry fe;
+					const Sage::Asset *fx = reference(ev, "Effect", "FXList");
+					fe.fx = fx ? fx->instanceId : ev.getU32("Effect");
+					fe.frame = ev.getInt("Frame", 0);
+					fe.bone = ev.getString("Bone");
+					if (fe.fx)
+						a.fxEvents.push_back(fe);
+				}
 			if (!a.cond.reachable)
 				++unreachable;
 			ds->anims.push_back(a);
@@ -1020,6 +1053,10 @@ struct Runtime
 	const Sage::W3DAnimationData *soundAnim = nullptr;
 	int soundAnimState = -1;
 	float soundFrame = -1;
+	// (2026-10-30) the FX events likewise
+	const Sage::W3DAnimationData *fxAnim = nullptr;
+	int fxAnimState = -1;
+	float fxFrame = -1;
 	// (the miner module) the object's dock with a turntable (asked once), the table's pivot in the model drawn
 	bool dockAsked = false;
 	DockUpdateInterface *dock = nullptr;
@@ -1715,6 +1752,40 @@ void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimat
 	}
 }
 
+/// (2026-10-30, test5) the state's FX events at the frames the animation has passed since the last time (as the sounds),
+/// at their bones as last posed (none, or no such bone: the object's place)
+void playFXEvents(Runtime &r, const Drawable *draw, const AnimState *as, const Sage::W3DAnimationData *anim, float frame)
+{
+	const bool restarted = anim != r.fxAnim || r.animState != r.fxAnimState;
+	const float from = restarted ? -1.0f : r.fxFrame;
+	r.fxAnim = anim;
+	r.fxAnimState = r.animState;
+	r.fxFrame = frame;
+	if (!as || as->fxEvents.empty() || !draw || !TheRA3FXListPlayer || (!restarted && frame == from))
+		return;
+	if (draw->isDrawableEffectivelyHidden())
+		return;
+	const bool wrapped = !restarted && frame < from;
+	for (const FXEventEntry &e : as->fxEvents)
+	{
+		const float ff = (float)e.frame;
+		const bool passed = wrapped ? (ff > from || ff <= frame) : (ff > from && ff <= frame);
+		if (!passed)
+			continue;
+		Matrix3D mtx = *draw->getTransformMatrix();
+		Coord3D pos = *draw->getPosition();
+		const int pivot = r.model && !e.bone.empty() ? r.model->pivotIndex(e.bone) : -1;
+		if (pivot >= 0 && (size_t)pivot < r.pivots.size())
+		{
+			pos.x = r.pivots[pivot].t[0];
+			pos.y = r.pivots[pivot].t[1];
+			pos.z = r.pivots[pivot].t[2];
+			mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
+		}
+		TheRA3FXListPlayer(e.fx, &pos, &mtx, draw->getObject(), nullptr);
+	}
+}
+
 /// (2026-10-28) the inverse of a rotation and translation
 RA3Render::Xform inverseOf(const RA3Render::Xform &x)
 {
@@ -2070,6 +2141,7 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	options.hiddenParts = &r.hidden;
 	const ModelState *ms = currentModelState(r);
 	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
+	options.material = ms ? ms->material : nullptr;
 	lookOf(getDrawable(), options);
 	options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
 	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
@@ -2242,6 +2314,8 @@ void RA3ModelDraw::poseNow()
 		updateHidden(r);
 	// (R5.12) its animation sounds
 	playAnimationSounds(r, draw, as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr, frame);
+	// (2026-10-30) its FX events
+	playFXEvents(r, draw, as, as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr, frame);
 	// (2026-10-29) its scripts' sounds (CurDrawablePlaySound)
 	if (!r.scriptSounds.empty())
 	{
@@ -3607,6 +3681,7 @@ struct RA3GhostSnapshot::Piece
 	std::vector<RA3Render::TextureSwap> textures;
 	std::vector<float> partScales;
 	const RA3Render::ShaderOverride *shaderOverride = nullptr;
+	const RA3Render::Material *material = nullptr;
 	float opacity = 1.0f;
 	float tint[3] = {1.0f, 1.0f, 1.0f};
 	float scale = 1.0f;
@@ -3661,7 +3736,10 @@ RA3GhostSnapshot *RA3GhostSnapshot::capture(Drawable *draw, Int playerIndex)
 		p.rgb = r.rgb;
 		p.hidden = r.hidden;
 		if (const ModelState *ms = currentModelState(r))
+		{
 			p.textures = ms->textures;
+			p.material = ms->material;
+		}
 		p.partScales = r.partScales;
 		RA3Render::DrawOptions look;
 		lookOf(draw, look);
@@ -3756,6 +3834,7 @@ void RA3GhostSnapshot::drawPieces(const void *viewPtr, Int pass) const
 		options.textures = p.textures.empty() ? nullptr : &p.textures;
 		options.partScales = p.partScales.empty() ? nullptr : &p.partScales;
 		options.shaderOverride = p.shaderOverride;
+		options.material = p.material;
 		options.opacity = p.opacity;
 		for (int k = 0; k < 3; ++k)
 			options.tint[k] = p.tint[k];

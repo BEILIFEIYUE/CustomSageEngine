@@ -37,6 +37,7 @@
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Player;
+class Object;
 class UpgradeTemplate;
 enum NameKeyType CPP_11(: Int);
 class Image;
@@ -181,6 +182,13 @@ public:
 	const AudioEventRTS* getUnitSpecificSound() const { return &m_unitSpecificSound; }
 	AcademyClassificationType getAcademyClassificationType() const { return m_academyClassificationType; }
 
+	/** OpenCNC (Red Alert 3, 2026-10-30, the user's Advanced Clearance): whether `producer`'s player may research it now:
+		every RA3RequiredObjects the player has (a building being put up counts, as for units), every RA3NeededUpgrades
+		complete (an object upgrade: on `producer`). Without them (every Generals upgrade): yes. GGC_RA3_UPGRADE_PREREQ_OLD=1
+		(at the import): none */
+	Bool ra3Allows( const Object *producer ) const;
+	Bool hasRA3Prerequisites() const { return !m_ra3RequiredObjects.empty() || !m_ra3NeededUpgrades.empty(); }
+
 	/// inventory pictures
 	void cacheButtonImage();
 	const Image* getButtonImage() const { return m_buttonImage; }
@@ -216,6 +224,9 @@ protected:
 
 	AsciiString m_buttonImageName;			///< "Queue" images to show in the build queue
 	const Image *m_buttonImage;
+
+	std::vector<AsciiString> m_ra3RequiredObjects;	///< OpenCNC (Red Alert 3): ra3Allows
+	std::vector<AsciiString> m_ra3NeededUpgrades;
 
 	/// INI field table
 	static const FieldParse m_upgradeFieldParseTable[];		///< the parse table

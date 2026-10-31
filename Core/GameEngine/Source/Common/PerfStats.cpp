@@ -62,6 +62,7 @@ struct Totals
 {
 	Int frames;
 	Int64 section[SECTION_COUNT];		///< ticks
+	Int64 sub[SUB_COUNT];				///< (P5) ticks
 	Int64 logicMax;
 	Int64 pathfindMax;
 	Int paths;
@@ -84,6 +85,7 @@ struct Totals
 	// the slowest logic frame
 	UnsignedInt worstFrame;
 	Int64 worstSection[SECTION_COUNT];
+	Int64 worstSub[SUB_COUNT];
 	Int worstZones;
 	Int worstModuleKey;
 	Int64 worstModuleTicks;
@@ -121,6 +123,7 @@ const char *const s_partNames[PART_COUNT] =
 
 /// the current logic frame
 Int64 s_frame[SECTION_COUNT];
+Int64 s_frameSub[SUB_COUNT];
 Int s_framePaths = 0;
 Int s_frameCells = 0;
 Int s_frameQueue = 0;
@@ -164,6 +167,8 @@ const char *const s_sectionNames[SECTION_COUNT] =
 	"logic", "scripts", "objects", "pathfind", "players", "partition", "crc", "client"
 };
 
+const char *const s_subNames[SUB_COUNT] = { "contacts", "collide" };
+
 double ms(Int64 ticks)
 {
 	return (double)ticks * 1000.0 / (double)s_freq;
@@ -183,6 +188,7 @@ void say(const char *fmt, ...)
 void clearFrame()
 {
 	memset(s_frame, 0, sizeof(s_frame));
+	memset(s_frameSub, 0, sizeof(s_frameSub));
 	s_framePaths = 0;
 	s_frameCells = 0;
 	s_frameQueue = 0;
@@ -240,11 +246,14 @@ void addFrame(Totals &t, Int64 logic)
 	for (Int s = 0; s < SECTION_COUNT; ++s)
 		if (s != CLIENT)
 			t.section[s] += s_frame[s];
+	for (Int s = 0; s < SUB_COUNT; ++s)
+		t.sub[s] += s_frameSub[s];
 	if (logic > t.logicMax)
 	{
 		t.logicMax = logic;
 		t.worstFrame = s_lastFrame;
 		memcpy(t.worstSection, s_frame, sizeof(t.worstSection));
+		memcpy(t.worstSub, s_frameSub, sizeof(t.worstSub));
 		t.worstZones = s_frameZones;
 		t.worstModuleKey = s_frameModuleKey;
 		t.worstModuleTicks = s_frameModuleTicks;
@@ -277,7 +286,9 @@ void reportWorst(const char *what, const Totals &t)
 		parts += t.worstSection[s];
 		len += snprintf(buf + len, sizeof(buf) - min(len, sizeof(buf)), "%s=%.2f ", s_sectionNames[s], ms(t.worstSection[s]));
 	}
-	snprintf(buf + min(len, sizeof(buf)), sizeof(buf) - min(len, sizeof(buf)), "other=%.2f", ms(t.worstSection[LOGIC] - parts));
+	len += snprintf(buf + min(len, sizeof(buf)), sizeof(buf) - min(len, sizeof(buf)), "other=%.2f", ms(t.worstSection[LOGIC] - parts));
+	for (Int s = 0; s < SUB_COUNT; ++s)
+		len += snprintf(buf + min(len, sizeof(buf)), sizeof(buf) - min(len, sizeof(buf)), " %s=%.2f", s_subNames[s], ms(t.worstSub[s]));
 	say("%s frame=%u logic=%.2f %s zones=%d module=%s module_ms=%.2f paths=%d cells=%d open_steps=%lld request_ms=%.2f "
 		"request_cells=%d request_steps=%lld", what, t.worstFrame, ms(t.logicMax), buf,
 		t.worstZones, t.worstModuleKey && TheNameKeyGenerator ? TheNameKeyGenerator->keyToName((NameKeyType)t.worstModuleKey).str() : "-",
@@ -307,7 +318,9 @@ void sectionAverages(const Totals &t, char *buf, size_t size)
 		parts += t.section[s];
 		len += snprintf(buf + len, size - min(len, size), "%s=%.2f ", s_sectionNames[s], ms(t.section[s]) / frames);
 	}
-	snprintf(buf + min(len, size), size - min(len, size), "other=%.2f", ms(t.section[LOGIC] - parts) / frames);
+	len += snprintf(buf + min(len, size), size - min(len, size), "other=%.2f", ms(t.section[LOGIC] - parts) / frames);
+	for (Int s = 0; s < SUB_COUNT; ++s)
+		len += snprintf(buf + min(len, size), size - min(len, size), " %s=%.2f", s_subNames[s], ms(t.sub[s]) / frames);
 }
 
 void start(UnsignedInt frame)
@@ -509,7 +522,7 @@ void reportSummary()
 	sectionAverages(s_game, sections, sizeof(sections));
 	say("summary map=%s players=%d frames=%d first=%u last=%u game_s=%.1f wall_s=%.1f logic_fps=%.1f",
 		TheGlobalData->m_mapName.str(), ThePlayerList ? ThePlayerList->getPlayerCount() : 0, s_game.frames,
-		s_firstFrame, s_lastFrame, s_game.frames / 30.0, wall, wall > 0 ? s_game.frames / wall : 0.0);
+		s_firstFrame, s_lastFrame, s_game.frames / (double)LOGICFRAMES_PER_SECOND, wall, wall > 0 ? s_game.frames / wall : 0.0);
 	say("summary logic_avg=%.2f logic_p50=%.1f logic_p99=%.1f logic_p999=%.1f logic_max=%.2f over16=%d over33=%d %s pathfind_max=%.2f",
 		ms(s_game.section[LOGIC]) / n, histPercentile(0.5), histPercentile(0.99), histPercentile(0.999),
 		ms(s_game.logicMax), over16, over33, sections, ms(s_game.pathfindMax));
@@ -619,6 +632,11 @@ void PerfStats::add(Section section, Int64 ticks)
 		return;
 	}
 	s_frame[section] += ticks;
+}
+
+void PerfStats::addSub(SubSection sub, Int64 ticks)
+{
+	s_frameSub[sub] += ticks;
 }
 
 void PerfStats::setDeviceStats(DeviceStatsFn fn)

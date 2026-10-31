@@ -76,12 +76,14 @@
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/SageGame.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 #define RATIONALIZE_ATTACK_RANGE
 #define ATTACK_RANGE_IS_2D
@@ -1176,7 +1178,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			targetPos.set( *victimPos );
 		}
 		Real reAngle = getWeaponRecoilAmount();
-		Real reDir = reAngle != 0.0f ? (atan2(victimPos->y - sourcePos->y, victimPos->x - sourcePos->x)) : 0.0f;
+		Real reDir = reAngle != 0.0f ? (DETMATH_atan2(victimPos->y - sourcePos->y, victimPos->x - sourcePos->x)) : 0.0f;
 		VeterancyLevel v = sourceObj->getVeterancyLevel();
 		const FXList* fx = isProjectileDetonation ? getProjectileDetonateFX(v) : getFireFX(v);
 
@@ -2471,7 +2473,7 @@ Bool Weapon::computeApproachTarget(const Object *source, const Object *target, c
 		if (source->isAboveTerrain())
 		{
 			// Don't do a 180 degree turn.
-			Real angle = atan2(-dir.y, -dir.x);
+			Real angle = DETMATH_atan2(-dir.y, -dir.x);
 			Real relAngle = source->getOrientation()- angle;
 			if (relAngle>2*PI) relAngle -= 2*PI;
 			if (relAngle<-2*PI) relAngle += 2*PI;
@@ -2484,7 +2486,7 @@ Bool Weapon::computeApproachTarget(const Object *source, const Object *target, c
 
 		if (angleOffset != 0.0f)
 		{
-			Real angle = atan2(dir.y, dir.x);
+			Real angle = DETMATH_atan2(dir.y, dir.x);
 			dir.x = (Real)Cos(angle + angleOffset);
 			dir.y = (Real)Sin(angle + angleOffset);
 		}
@@ -2531,7 +2533,7 @@ Bool Weapon::computeApproachTarget(const Object *source, const Object *target, c
 
 		if (angleOffset != 0.0f)
 		{
-			Real angle = atan2(dir.y, dir.x);
+			Real angle = DETMATH_atan2(dir.y, dir.x);
 			dir.x = (Real)Cos(angle + angleOffset);
 			dir.y = (Real)Sin(angle + angleOffset);
 		}
@@ -3046,7 +3048,19 @@ Bool Weapon::privateFireWeapon(
 			m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		}
 
-		if( !m_scatterTargetsUnused.empty() )
+		// OpenCNC (Red Alert 3, 2026-10-31, test5): a weapon whose projectile is its shooter (ProjectileSelf) fired in a
+		// plain attack: the shooter flies there itself, as with an ability's (RA3SelfProjectileUpdate: the Burst Drone told
+		// to attack, or force attack, a vehicle flies onto it and sticks, the original's f6442). GGC_RA3_SELF_ATTACK_OLD=1:
+		// fired as a weapon without a projectile, as before
+		static const Bool selfAttackOld = getenv("GGC_RA3_SELF_ATTACK_OLD") && getenv("GGC_RA3_SELF_ATTACK_OLD")[0] == '1';
+		RA3SelfProjectileUpdate *selfProjectile = TheGlobalData->m_ra3Only && m_template->isRA3ProjectileSelf() && !selfAttackOld &&
+			!RA3SelfProjectileUpdate::isDetonating() ? RA3SelfProjectileUpdate::of(sourceObj) : nullptr;
+		if (selfProjectile && (victimObj || victimPos))
+		{
+			const Coord3D at = victimObj ? *victimObj->getPosition() : *victimPos;
+			selfProjectile->launch(m_template, victimObj, at, FALSE);
+		}
+		else if( !m_scatterTargetsUnused.empty() )
 		{
 			// If I have a set scatter pattern, I need to offset the target by a random pick from that pattern
 			if( victimObj )

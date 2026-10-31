@@ -76,6 +76,7 @@
 
 
 #include "Common/CRCDebug.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -361,7 +362,7 @@ public:
 			}
 
 
-			Real orient = atan2( moveToPos.y - startPos.y, moveToPos.x - startPos.x);
+			Real orient = DETMATH_atan2( moveToPos.y - startPos.y, moveToPos.x - startPos.x);
 			if( m_data.m_distToTarget > 0 )
 			{
 				const Real SLOP = 1.5f;
@@ -719,21 +720,21 @@ public:
 			const Real a = GameLogicRandomValueReal(m_angleMin, m_angleMax) * PI / 180.0f;
 			const Real d = GameLogicRandomValueReal(m_distanceMin, m_distanceMax);
 			Coord3D from;
-			from.x = target.x + cosf(a) * d + m_offset.x;
-			from.y = target.y + sinf(a) * d + m_offset.y;
+			from.x = target.x + DETMATH_cosf(a) * d + m_offset.x;
+			from.y = target.y + DETMATH_sinf(a) * d + m_offset.y;
 			from.z = TheTerrainLogic->getGroundHeight(target.x, target.y) + m_offset.z;
 			const Real la = GameLogicRandomValueReal(0.0f, 2.0f * PI);
 			const Real ld = GameLogicRandomValueReal(m_landMin, m_landMax);
 			Coord3D to;
-			to.x = target.x + cosf(la) * ld;
-			to.y = target.y + sinf(la) * ld;
+			to.x = target.x + DETMATH_cosf(la) * ld;
+			to.y = target.y + DETMATH_sinf(la) * ld;
 			to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 			Object *obj = TheThingFactory->newObject(tt, team);
 			if (!obj)
 				continue;
 			obj->setProducer(primaryObj);
 			obj->setPosition(&from);
-			obj->setOrientation(atan2f(to.y - from.y, to.x - from.x));
+			obj->setOrientation(DETMATH_atan2f(to.y - from.y, to.x - from.x));
 			if (RA3FlungUpdate *flung = RA3FlungUpdate::of(obj))
 				flung->launch(to, m_speed, m_initialDelay);
 			else
@@ -807,8 +808,8 @@ public:
 		RA3ParabolicCurveUpdate::Flight f;
 		if (angle != INVALID_ANGLE)
 		{
-			f.dirX = cosf(angle);
-			f.dirY = sinf(angle);
+			f.dirX = DETMATH_cosf(angle);
+			f.dirY = DETMATH_sinf(angle);
 		}
 		else if (primaryObj)
 		{
@@ -905,8 +906,8 @@ public:
 		Real dirX = 1, dirY = 0;
 		if (angle != INVALID_ANGLE)
 		{
-			dirX = cosf(angle);
-			dirY = sinf(angle);
+			dirX = DETMATH_cosf(angle);
+			dirY = DETMATH_sinf(angle);
 		}
 		else if (primaryObj)
 		{
@@ -1445,7 +1446,7 @@ protected:
 
 				objUp->applyForce(&force);
 				if (m_orientInForceDirection)
-					orientation = atan2(force.y, force.x);
+					orientation = DETMATH_atan2(force.y, force.x);
 
 			}
 		}
@@ -1533,7 +1534,7 @@ protected:
 				objUp->applyForce(&force);
 				if (m_orientInForceDirection)
 				{
-					orientation = atan2(force.y, force.x);
+					orientation = DETMATH_atan2(force.y, force.x);
 				}
 				DUMPREAL(orientation);
 				objUp->setAngles(orientation, 0, 0);

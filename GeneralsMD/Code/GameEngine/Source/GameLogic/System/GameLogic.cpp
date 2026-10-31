@@ -52,6 +52,7 @@
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
+#include "Common/OpenCNCRules.h"
 #include "Common/RandomValue.h"
 #include "Common/Recorder.h"
 #include "Common/StatsCollector.h"
@@ -64,6 +65,8 @@
 #include "Common/WellKnownKeys.h"
 #include "Common/Xfer.h"
 #include "Common/XferCRC.h"
+#include "Common/XferSave.h"
+#include <algorithm>
 #include "Common/XferDeepCRC.h"
 #include "Common/GameSpyMiscPreferences.h"
 
@@ -95,6 +98,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DestroyModule.h"
@@ -1334,6 +1338,9 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			TheGameInfo = TheChallengeGameInfo;
 		}
 	}
+
+	// OpenCNC (T4): the rules this game plays by: features of later rules versions are on only from their version
+	OpenCNCRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion() : RULES_RETAIL, TheNetwork != nullptr);
 
   // On a NEW game, we need to copy the superweapon restrictions from the game info to here
   // (because TheGameInfo is not always saved and doesn't carry over to replays). On a save
@@ -3763,6 +3770,8 @@ extern __int64 Total_Create_Render_Obj_Time;
 extern __int64 Total_Load_3D_Assets;
 #endif
 
+static void printSaveStatePerFrame(UnsignedInt frame, Object *objList);
+
 // ------------------------------------------------------------------------------------------------
 /** Update all objects in the world by invoking their update() methods. */
 // ------------------------------------------------------------------------------------------------
@@ -4062,6 +4071,10 @@ void GameLogic::update()
 	if (TheNavMesh)
 		TheNavMesh->buildIfNeeded();
 
+	// OpenCNC (T2): GGC_CRC_LAYERS_FRAMES, the save state of objects every frame (reads only)
+	if (!m_startNewGame)
+		printSaveStatePerFrame(m_frame, m_objList);
+
 	// increment world time
 	if (!m_startNewGame)
 	{
@@ -4264,6 +4277,7 @@ void GameLogic::destroyObject( Object *obj )
 // ------------------------------------------------------------------------------------------------
 Bool inCRCGen = FALSE;
 static void printCRCSection(const char *what, UnsignedInt frame, XferCRC *xferCRC);
+static void printCRCLayers(UnsignedInt frame, Object *objList);
 
 UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 {
@@ -4324,6 +4338,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	{
 		CRCGEN_LOG(("CRC after objects for frame %d is 0x%8.8X", m_frame, xferCRC->getCRC()));
 		printCRCSection("objects", m_frame, xferCRC);
+		printCRCLayers(m_frame, m_objList);	// OpenCNC (T2): GGC_CRC_LAYERS
 	}
 
 	if (isInGameLogicUpdate())
@@ -4407,6 +4422,189 @@ static void printCRCSection(const char *what, UnsignedInt frame, XferCRC *xferCR
 		printf("crc section frame %u %-16s %8.8X\n", frame, what, xferCRC->getCRC());
 		fflush(stdout);
 	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// OpenCNC (T2, the four-line plan): CRCs by layer, for finding which system a difference comes from. GGC_CRC_LAYERS=1
+// prints at every CRC checkpoint one line with a CRC of every object's AI module (state machine, goal, path, locomotors),
+// physics module, other behaviour modules (their full save state: what a save game writes) and the object itself (as
+// the game's CRC sees it); GGC_CRC_LAYERS=2 also one line per object. Only printed: the game's own CRC is unchanged.
+// The save state is written in save mode (as when saving a game, which reads only) into a CRC instead of a file.
+namespace
+{
+class XferSaveCRC : public XferSave
+{
+public:
+	XferSaveCRC() : m_crc(2166136261u) {}
+	virtual ~XferSaveCRC() override {}
+	virtual void open( AsciiString identifier ) override { m_identifier = identifier; }
+	virtual void close() override {}
+	virtual Int beginBlock() override { return 0; }
+	virtual void endBlock() override {}
+	UnsignedInt getCRC() const { return m_crc; }
+protected:
+	virtual void xferImplementation( void *data, Int dataSize ) override
+	{
+		const UnsignedByte *b = (const UnsignedByte *)data;
+		for (Int i = 0; i < dataSize; ++i)
+			m_crc = (m_crc ^ b[i]) * 16777619u;
+	}
+	UnsignedInt m_crc;
+};
+}
+
+static void printCRCLayers(UnsignedInt frame, Object *objList)
+{
+	static const Int s_mode = getenv("GGC_CRC_LAYERS") ? atoi(getenv("GGC_CRC_LAYERS")) : 0;
+	if (s_mode <= 0)
+		return;
+	XferSaveCRC ai, phys, other;
+	XferCRC objCRC;
+	objCRC.open("layers");
+	ai.open("ai"); phys.open("phys"); other.open("other");
+	Int count = 0;
+	for (Object *obj = objList; obj; obj = obj->getNextObject())
+	{
+		++count;
+		XferSaveCRC oai, ophys, oother;
+		XferCRC oobj;
+		oobj.open("obj");
+		oobj.xferSnapshot(obj);
+		objCRC.xferSnapshot(obj);
+		BehaviorModule *physModule = obj->getPhysics() ? static_cast<BehaviorModule *>(obj->getPhysics()) : nullptr;
+		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+		{
+			XferSaveCRC &layer = (*m)->getAIUpdateInterface() ? ai : (*m == physModule ? phys : other);
+			XferSaveCRC &olayer = (*m)->getAIUpdateInterface() ? oai : (*m == physModule ? ophys : oother);
+			layer.xferSnapshot(*m);
+			if (s_mode >= 2)
+				olayer.xferSnapshot(*m);
+		}
+		if (s_mode >= 2)
+			printf("crc obj frame %u id %u obj %8.8X ai %8.8X phys %8.8X other %8.8X %s\n", frame, (UnsignedInt)obj->getID(),
+				oobj.getCRC(), oai.getCRC(), ophys.getCRC(), oother.getCRC(), obj->getTemplate()->getName().str());
+		oobj.close();
+	}
+	printf("crc layers frame %u objects %d obj %8.8X ai %8.8X phys %8.8X other %8.8X\n", frame, count, objCRC.getCRC(),
+		ai.getCRC(), phys.getCRC(), other.getCRC());
+	fflush(stdout);
+	objCRC.close();
+}
+
+// OpenCNC (T2): the same per-object lines every frame, for finding the first frame an object's save state differs
+// (also state the game's CRC and the unit trace do not see, which can change the game later):
+//   GGC_CRC_LAYERS_FRAMES=a-b   "crc obj frame ..." lines (as GGC_CRC_LAYERS=2) at the end of every frame a..b
+//   GGC_CRC_LAYERS_OBJ=id,id    only these objects (default all)
+//   GGC_CRC_DUMP=1              also every value each module writes ("crc dump frame F id I Module #n size hex"),
+//                               to find the field: the n-th value written by that module's xfer()
+namespace
+{
+class XferSaveDump : public XferSaveCRC
+{
+public:
+	XferSaveDump(UnsignedInt frame, UnsignedInt id, const char *module) : m_frame(frame), m_id(id), m_module(module)
+	{
+		// nothing is formatted or allocated during the xfer itself (that would leave the stack as a module's xfer()
+		// finds it different from a plain CRC pass and hide values it reads uninitialized)
+		m_bytes.reserve(1 << 16);
+		m_sizes.reserve(1 << 12);
+	}
+	void print() const
+	{
+		size_t at = 0;
+		for (size_t n = 0; n < m_sizes.size(); ++n)
+		{
+			const Int dataSize = m_sizes[n];
+			const UnsignedByte *b = &m_bytes[at];
+			at += dataSize;
+			printf("crc dump frame %u id %u %s #%d %d ", m_frame, m_id, m_module, (Int)n, dataSize);
+			if (dataSize <= 32)
+			{
+				for (Int i = 0; i < dataSize; ++i)
+					printf("%2.2X", b[i]);
+			}
+			else
+			{
+				UnsignedInt h = 2166136261u;
+				for (Int i = 0; i < dataSize; ++i)
+					h = (h ^ b[i]) * 16777619u;
+				printf("hash %8.8X", h);
+			}
+			printf("\n");
+		}
+	}
+protected:
+	virtual void xferImplementation( void *data, Int dataSize ) override
+	{
+		XferSaveCRC::xferImplementation(data, dataSize);
+		const UnsignedByte *b = (const UnsignedByte *)data;
+		m_bytes.insert(m_bytes.end(), b, b + dataSize);
+		m_sizes.push_back(dataSize);
+	}
+	UnsignedInt m_frame, m_id;
+	const char *m_module;
+	std::vector<UnsignedByte> m_bytes;
+	std::vector<Int> m_sizes;
+};
+}
+
+static void printSaveStatePerFrame(UnsignedInt frame, Object *objList)
+{
+	static Int s_from = -1, s_to = -1;
+	static Bool s_dump = FALSE;
+	static std::vector<UnsignedInt> s_ids;
+	static Bool s_init = FALSE;
+	if (!s_init)
+	{
+		s_init = TRUE;
+		const char *f = getenv("GGC_CRC_LAYERS_FRAMES");
+		if (f && sscanf(f, "%d-%d", &s_from, &s_to) != 2)
+			s_from = s_to = -1;
+		s_dump = getenv("GGC_CRC_DUMP") != nullptr;
+		if (const char *ids = getenv("GGC_CRC_LAYERS_OBJ"))
+		{
+			for (const char *c = ids; *c; )
+			{
+				char *end = nullptr;
+				unsigned long id = strtoul(c, &end, 10);
+				if (end == c)
+					break;
+				s_ids.push_back((UnsignedInt)id);
+				c = (*end == ',') ? end + 1 : end;
+			}
+		}
+	}
+	if (s_from < 0 || (Int)frame < s_from || (Int)frame > s_to)
+		return;
+	for (Object *obj = objList; obj; obj = obj->getNextObject())
+	{
+		const UnsignedInt id = (UnsignedInt)obj->getID();
+		if (!s_ids.empty() && std::find(s_ids.begin(), s_ids.end(), id) == s_ids.end())
+			continue;
+		XferSaveCRC oai, ophys, oother;
+		XferCRC oobj;
+		oobj.open("obj");
+		oobj.xferSnapshot(obj);
+		BehaviorModule *physModule = obj->getPhysics() ? static_cast<BehaviorModule *>(obj->getPhysics()) : nullptr;
+		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+		{
+			XferSaveCRC &olayer = (*m)->getAIUpdateInterface() ? oai : (*m == physModule ? ophys : oother);
+			if (s_dump)
+			{
+				// before the CRC pass: values a module's xfer() leaves undefined show here as they are
+				const AsciiString moduleName = TheNameKeyGenerator->keyToName((*m)->getModuleNameKey());
+				XferSaveDump dump(frame, id, moduleName.str());
+				dump.open("dump");
+				dump.xferSnapshot(*m);
+				dump.print();
+			}
+			olayer.xferSnapshot(*m);
+		}
+		printf("crc obj frame %u id %u obj %8.8X ai %8.8X phys %8.8X other %8.8X %s\n", frame, id,
+			oobj.getCRC(), oai.getCRC(), ophys.getCRC(), oother.getCRC(), obj->getTemplate()->getName().str());
+		oobj.close();
+	}
+	fflush(stdout);
 }
 
 // ------------------------------------------------------------------------------------------------

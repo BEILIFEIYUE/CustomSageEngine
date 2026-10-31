@@ -21,6 +21,8 @@ COLUMNS = [
     ("pathfind", "path", "{:>5}"),
     ("players", "plyr", "{:>5}"),
     ("partition", "part", "{:>5}"),
+    ("contacts", "cont", "{:>5}"),
+    ("collide", "coll", "{:>5}"),
     ("other", "oth", "{:>5}"),
     ("queue_avg", "q_avg", "{:>6}"),
     ("queue_max", "q_max", "{:>5}"),

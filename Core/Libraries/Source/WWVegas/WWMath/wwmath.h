@@ -40,6 +40,15 @@
 #include <math.h>
 #include <float.h>
 #include <assert.h>
+#include <bit>
+#include <cstdint>
+#include <limits>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+
+// OpenCNC (T5, the four-line plan): in a build configured with the environment variable GGC_WWMATH_NAN_INIT set,
+// default-constructed vectors, matrices and quaternions start as NaN instead of whatever the memory held, so code that
+// reads one before writing it changes the game's CRC and can be found. Off by default (constructors leave them as before).
+#define WWMATH_NAN_INIT_VALUE (std::numeric_limits<float>::quiet_NaN())
 
 /*
 ** Some global constants.
@@ -99,27 +108,17 @@ static void			Shutdown();
 // These are meant to be a collection of small math utility functions to be optimized at some point.
 static WWINLINE float Fabs(float val)
 {
-	int value=*(int*)&val;
-	value&=0x7fffffff;
-	return *(float*)&value;
+	return std::bit_cast<float>(std::bit_cast<uint32_t>(val) & 0x7fffffffu);
 }
 
 static WWINLINE int Float_To_Int_Chop(const float& f);
 static WWINLINE int Float_To_Int_Floor(const float& f);
 
-#if defined(_MSC_VER) && defined(_M_IX86)
-static WWINLINE float Cos(float val);
-static WWINLINE float Sin(float val);
-static WWINLINE float Sqrt(float val);
-static WWINLINE float Inv_Sqrt(float a);	// Some 30% faster inverse square root than regular C++ compiled, from Intel's math library
-static WWINLINE long	 Float_To_Long(float f);
-#else
 static WWINLINE float Cos(float val);
 static WWINLINE float Sin(float val);
 static WWINLINE float Sqrt(float val);
 static WWINLINE float Inv_Sqrt(float a);
 static WWINLINE long	Float_To_Long(float f);
-#endif
 
 
 static WWINLINE float Fast_Sin(float val);
@@ -133,8 +132,8 @@ static WWINLINE float Fast_Asin(float val);
 static WWINLINE float Asin(float val);
 
 
-static WWINLINE float		Atan(float x) { return static_cast<float>(atan(x)); }
-static WWINLINE float		Atan2(float y,float x) { return static_cast<float>(atan2(y,x)); }
+static WWINLINE float		Atan(float x) { return static_cast<float>(DETMATH_atan(x)); }
+static WWINLINE float		Atan2(float y,float x) { return static_cast<float>(DETMATH_atan2(y,x)); }
 static WWINLINE float		Sign(float val);
 static WWINLINE float		Ceil(float val) { return ceilf(val); }
 static WWINLINE float		Floor(float val) { return floorf(val); }
@@ -153,7 +152,7 @@ static WWINLINE double		Wrap(double val, double min = 0.0f, double max = 1.0f);
 static WWINLINE float		Min(float a, float b);
 static WWINLINE float		Max(float a, float b);
 
-static WWINLINE int			Float_As_Int(const float f) { return *((int*)&f); }
+static WWINLINE int			Float_As_Int(const float f) { return std::bit_cast<int>(f); }
 
 // Linearly interpolates between a and b using parameter t in [0, 1].
 // t = 0 returns a, t = 1 returns b, values in between return a proportionate blend.
@@ -190,7 +189,7 @@ WWINLINE float WWMath::Sign(float val)
 
 WWINLINE bool WWMath::Fast_Is_Float_Positive(const float & val)
 {
-	return !((*(int *)(&val)) & 0x80000000);
+	return !(std::bit_cast<uint32_t>(val) & 0x80000000u);
 }
 
 WWINLINE bool WWMath::Is_Power_Of_2(const unsigned int val)
@@ -287,8 +286,7 @@ WWINLINE double WWMath::Inverse_Lerp(double a, double b, float v)
 
 WWINLINE bool WWMath::Is_Valid_Float(float x)
 {
-	unsigned long * plong = (unsigned long *)(&x);
-	unsigned long exponent = ((*plong) & 0x7F800000) >> (32-9);
+	const uint32_t exponent = (std::bit_cast<uint32_t>(x) & 0x7F800000u) >> 23;
 
 	// if exponent is 0xFF, this is a NAN
 	if (exponent == 0xFF) {
@@ -299,8 +297,7 @@ WWINLINE bool WWMath::Is_Valid_Float(float x)
 
 WWINLINE bool WWMath::Is_Valid_Double(double x)
 {
-	unsigned long * plong = (unsigned long *)(&x) + 1;
-	unsigned long exponent = ((*plong) & 0x7FF00000) >> (32-12);
+	const uint32_t exponent = (uint32_t)((std::bit_cast<uint64_t>(x) >> 32) & 0x7FF00000u) >> 20;
 
 	// if exponent is 0x7FF, this is a NAN
 	if (exponent == 0x7FF) {
@@ -313,82 +310,33 @@ WWINLINE bool WWMath::Is_Valid_Double(double x)
 // Float to long
 // ----------------------------------------------------------------------------
 
-#if defined(_MSC_VER) && defined(_M_IX86)
-WWINLINE long WWMath::Float_To_Long(float f)
-{
-	long i;
-
-	__asm {
-		fld [f]
-		fistp [i]
-	}
-
-	return i;
-}
-#else
 WWINLINE long WWMath::Float_To_Long(float f)
 {
 	return (long) f;
 }
-#endif
 
 WWINLINE long WWMath::Float_To_Long(double f)
 {
-#if defined(_MSC_VER) && defined(_M_IX86)
-	long retval;
-	__asm {
-		fld	qword ptr [f]
-		fistp dword ptr [retval]
-	}
-	return retval;
-#else
 	return (long) f;
-#endif
 }
 
 // ----------------------------------------------------------------------------
 // Cos
 // ----------------------------------------------------------------------------
 
-#if defined(_MSC_VER) && defined(_M_IX86)
 WWINLINE float WWMath::Cos(float val)
 {
-	float retval;
-	__asm {
-		fld [val]
-		fcos
-		fstp [retval]
-	}
-	return retval;
+	return DETMATH_cosf(val);
 }
-#else
-WWINLINE float WWMath::Cos(float val)
-{
-	return cosf(val);
-}
-#endif
 
 // ----------------------------------------------------------------------------
 // Sin
 // ----------------------------------------------------------------------------
 
-#if defined(_MSC_VER) && defined(_M_IX86)
 WWINLINE float WWMath::Sin(float val)
 {
-	float retval;
-	__asm {
-		fld [val]
-		fsin
-		fstp [retval]
-	}
-	return retval;
+	return DETMATH_sinf(val);
 }
-#else
-WWINLINE float WWMath::Sin(float val)
-{
-	return sinf(val);
-}
-#endif
 
 // ----------------------------------------------------------------------------
 // Fast, table based sin
@@ -518,7 +466,7 @@ WWINLINE float WWMath::Fast_Acos(float val)
 
 WWINLINE float WWMath::Acos(float val)
 {
-	return (float)acos(val);
+	return (float)DETMATH_acos(val);
 }
 
 // ----------------------------------------------------------------------------
@@ -555,34 +503,21 @@ WWINLINE float WWMath::Fast_Asin(float val)
 
 WWINLINE float WWMath::Asin(float val)
 {
-	return (float)asin(val);
+	return (float)DETMATH_asin(val);
 }
 
 // ----------------------------------------------------------------------------
 // Sqrt
 // ----------------------------------------------------------------------------
 
-#if defined(_MSC_VER) && defined(_M_IX86)
-WWINLINE float WWMath::Sqrt(float val)
-{
-	float retval;
-	__asm {
-		fld [val]
-		fsqrt
-		fstp [retval]
-	}
-	return retval;
-}
-#else
 WWINLINE float WWMath::Sqrt(float val)
 {
 	return (float)sqrt(val);
 }
-#endif
 
 WWINLINE int WWMath::Float_To_Int_Chop(const float& f)
 {
-    int a	= *reinterpret_cast<const int*>(&f);				// take bit pattern of float into a register
+    int a	= std::bit_cast<int>(f);								// take bit pattern of float into a register
     int sign	= (a>>31);												// sign = 0xFFFFFFFF if original value is negative, 0 if positive
     int mantissa	= (a&((1<<23)-1))|(1<<23);						// extract mantissa and add the hidden bit
     int exponent	= ((a&0x7fffffff)>>23)-127;					// extract the exponent
@@ -592,7 +527,7 @@ WWINLINE int WWMath::Float_To_Int_Chop(const float& f)
 
 WWINLINE int WWMath::Float_To_Int_Floor (const float& f)
 {
-	int a			= *reinterpret_cast<const int*>(&f);			// take bit pattern of float into a register
+	int a			= std::bit_cast<int>(f);							// take bit pattern of float into a register
 	int sign		= (a>>31);												// sign = 0xFFFFFFFF if original value is negative, 0 if positive
 	a&=0x7fffffff;															// we don't need the sign any more
 
@@ -610,63 +545,10 @@ WWINLINE int WWMath::Float_To_Int_Floor (const float& f)
 // Inverse square root
 // ----------------------------------------------------------------------------
 
-#if defined(_MSC_VER) && defined(_M_IX86)
-WWINLINE float WWMath::Inv_Sqrt(float a)
-{
-	float retval;
-
-	__asm {
-		mov		eax, 0be6eb508h
-		mov		DWORD PTR [esp-12],03fc00000h ;  1.5 on the stack
-		sub		eax, DWORD PTR [a]; a
-		sub		DWORD PTR [a], 800000h ; a/2 a=Y0
-		shr		eax, 1     ; firs approx in eax=R0
-		mov		DWORD PTR [esp-8], eax
-
-		fld		DWORD PTR [esp-8] ;r
-		fmul	st, st            ;r*r
-		fld		DWORD PTR [esp-8] ;r
-		fxch	st(1)
-		fmul	DWORD PTR [a];a ;r*r*y0
-		fld		DWORD PTR [esp-12];load 1.5
-		fld		st(0)
-		fsub	st,st(2)			   ;r1 = 1.5 - y1
-		;x1 = st(3)
-		;y1 = st(2)
-		;1.5 = st(1)
-		;r1 = st(0)
-
-		fld		st(1)
-		fxch	st(1)
-		fmul	st(3),st			; y2=y1*r1*...
-		fmul	st(3),st			; y2=y1*r1*r1
-		fmulp	st(4),st            ; x2=x1*r1
-		fsub	st,st(2)               ; r2=1.5-y2
-		;x2=st(3)
-		;y2=st(2)
-		;1.5=st(1)
-		;r2 = st(0)
-
-		fmul	st(2),st			;y3=y2*r2*...
-		fmul	st(3),st			;x3=x2*r2
-		fmulp	st(2),st			;y3=y2*r2*r2
-		fxch	st(1)
-		fsubp	st(1),st			;r3= 1.5 - y3
-		;x3 = st(1)
-		;r3 = st(0)
-		fmulp	st(1), st
-
-		fstp retval
-	}
-
-	return retval;
-}
-#else
 WWINLINE float WWMath::Inv_Sqrt(float val)
 {
 	return 1.0f / (float)sqrt(val);
 }
-#endif
 
 WWINLINE float WWMath::Normalize_Angle(float angle)
 {

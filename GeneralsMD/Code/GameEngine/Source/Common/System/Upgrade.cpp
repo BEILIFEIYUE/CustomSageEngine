@@ -33,6 +33,9 @@
 #define DEFINE_VETERANCY_NAMES
 #include "Common/Upgrade.h"
 #include "Common/Player.h"
+#include "Common/ThingFactory.h"
+#include "Common/GlobalData.h"
+#include "GameLogic/Object.h"
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Image.h"
@@ -123,6 +126,8 @@ const FieldParse UpgradeTemplate::m_upgradeFieldParseTable[] =
 	{ "ResearchSound",			INI::parseAudioEventRTS,	nullptr, offsetof( UpgradeTemplate, m_researchSound ) },
 	{ "UnitSpecificSound",	INI::parseAudioEventRTS,	nullptr, offsetof( UpgradeTemplate, m_unitSpecificSound ) },
 	{ "AcademyClassify",		INI::parseIndexList,			TheAcademyClassificationTypeNames, offsetof( UpgradeTemplate, m_academyClassificationType ) },
+	{ "RA3RequiredObjects",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3RequiredObjects ) },
+	{ "RA3NeededUpgrades",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3NeededUpgrades ) },
 	{ nullptr,						nullptr,												 nullptr, 0 }
 
 };
@@ -147,6 +152,37 @@ UpgradeTemplate::UpgradeTemplate()
 UpgradeTemplate::~UpgradeTemplate()
 {
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-10-30): see Upgrade.h */
+//-------------------------------------------------------------------------------------------------
+Bool UpgradeTemplate::ra3Allows( const Object *producer ) const
+{
+	if( !hasRA3Prerequisites() )
+		return TRUE;
+	const Player *player = producer ? producer->getControllingPlayer() : nullptr;
+	if( !player )
+		return FALSE;
+	for( const AsciiString &name : m_ra3RequiredObjects )
+	{
+		const ThingTemplate *t = TheThingFactory ? TheThingFactory->findTemplate( name ) : nullptr;
+		if( !t )
+			return FALSE;
+		Int count = 0;
+		player->countObjectsByThingTemplate( 1, &t, false, &count, !TheGlobalData->m_ra3Only );
+		if( count == 0 )
+			return FALSE;
+	}
+	for( const AsciiString &name : m_ra3NeededUpgrades )
+	{
+		const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
+		if( !u )
+			return FALSE;
+		if( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( u ) : !producer->hasUpgrade( u ) )
+			return FALSE;
+	}
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

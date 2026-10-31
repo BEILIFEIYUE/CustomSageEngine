@@ -761,13 +761,31 @@ bool draw(CameraClass *camera)
 			g.depthColors = RA3Render::fileTexture((std::string("Art\\Terrain\\") + other).c_str());
 		if (!g.depthColors)
 			g.depthColors = textureNamed("FXDepthLut");
+		// (2026-10-30) GGC_RA3_TEXTURE_DUMP=<folder>: the depth colours and the caustics written there as .dds (to look at them)
+		if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+			for (const char *name : {"FXDepthLut", "FXCaustics"})
+			{
+				const Sage::Asset *t = findAsset("Texture", name);
+				const uint8_t *dds = nullptr;
+				uint32_t size = 0;
+				if (t && Sage::textureDDS(*t, dds, size))
+					if (FILE *f = fopen((std::string(dir) + "/" + name + ".dds").c_str(), "wb"))
+					{
+						fwrite(dds, 1, size, f);
+						fclose(f);
+					}
+			}
 		fprintf(stderr, "[ra3water] depth colours: %s%s\n", other && *other ? other : "FXDepthLut", g.depthColors ? "" : " (not found)");
 		fflush(stderr);
 	}
 	// (gap table, next step 2) every pixel below the water, from the scene's depth (underwaterDeferred); GGC_RA3_UNDERWATER=
 	// terrain: the sea bed only, drawn again (as before; also when the depth buffer cannot be read)
 	static const bool terrainOnly = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "terrain") == 0;
-	if (terrainOnly || !underwaterDeferred(camera, view, g.depthColors, textureNamed("FXCaustics")))
+	// (2026-10-30, test5: the sea bed's own colours, to compare) GGC_RA3_UNDERWATER=off: nothing below the water
+	static const bool underwaterOff = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "off") == 0;
+	if (underwaterOff)
+		;
+	else if (terrainOnly || !underwaterDeferred(camera, view, g.depthColors, textureNamed("FXCaustics")))
 		RA3TerrainRender::drawUnderwater(view, g.depthColors, textureNamed("FXCaustics"));
 
 	// 2. what the water shows through: the scene so far
@@ -813,8 +831,12 @@ bool draw(CameraClass *camera)
 		// own pictures show nothing of it -- with it the water under the evening sun is hazed over in orange-grey, without it
 		// the water is the original's colour everywhere, its foam (also the sun's colour) still on the crests. Whatever
 		// leaves it empty in Red Alert 3 (its light-space cube for water black, or the term shadowed off), a black cube
-		// here; GGC_RA3_WATERENV=1: the effect's formula as written
-		static const bool waterEnv = getenv("GGC_RA3_WATERENV") && atoi(getenv("GGC_RA3_WATERENV")) != 0;
+		// here; GGC_RA3_WATERENV=1: the effect's formula as written.
+		// (2026-10-30, test5, the user's observation: the original's water is red-brown where it reflects the sky, teal
+		// where it does not) The formula as written, now that the term is shadowed (the shadow map came after R10.6): the
+		// shelf north of the base and the western sea red-brown where the evening sun reaches the water, teal in the
+		// shadows, the bay unchanged (build/v5/view/sb4.jpg, env_bay.jpg). GGC_RA3_WATERENV=0: none, as R10.6
+		static const bool waterEnv = !(getenv("GGC_RA3_WATERENV") && atoi(getenv("GGC_RA3_WATERENV")) == 0);
 		fx.texture("Water.LightSpaceEnvironmentMap",
 		           waterEnv ? RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up)
 		                    : RA3Render::blackCube());

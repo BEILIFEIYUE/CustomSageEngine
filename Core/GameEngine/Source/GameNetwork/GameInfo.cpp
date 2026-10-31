@@ -343,7 +343,16 @@ Int GameInfo::getRulesVersion() const
 {
 	if (m_rulesVersion >= 0)
 		return m_rulesVersion;
-	return GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT ? RULES_OPENCNC_CURRENT : RULES_RETAIL;
+	// a new game: the current OpenCNC rules (the four-line plan, decision 1), or GGC_NEW_GAME_RULES=<n> for tests
+	static const Int s_forced = []() {
+		const char *v = getenv("GGC_NEW_GAME_RULES");
+		const Int n = v ? atoi(v) : -1;
+		return (v && n >= RULES_RETAIL && n <= RULES_OPENCNC_CURRENT) ? n : -1;
+	}();
+	Int rules = s_forced >= 0 ? s_forced : RULES_OPENCNC_CURRENT;
+	if (rules < RULES_OPENCNC_1 && GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT)
+		rules = RULES_OPENCNC_1;		// the original rules have 8 slots
+	return rules;
 }
 
 Bool GameInfo::isPlayerPreorder(Int index)
@@ -1731,7 +1740,9 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		game->setSuperweaponRestriction(restriction);
 		game->setStartingCash(startingCash);
 		game->setOldFactionsOnly(oldFactionsOnly);
-		game->setRulesVersion(rulesVersion);
+		// OpenCNC: a slot list without "RV" is an original-rules game (a retail replay or host, or one recorded
+		// before RV was written for every game)
+		game->setRulesVersion(rulesVersion >= 0 ? rulesVersion : (Int)RULES_RETAIL);
 
 		return true;
 	}
@@ -1905,7 +1916,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	}
 	else if ( xfer->getXferMode() == XFER_LOAD )
 	{
-		setRulesVersion( -1 );
+		setRulesVersion( RULES_RETAIL );	// version 4 was written for original-rules games
 	}
 
 }

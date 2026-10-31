@@ -45,6 +45,7 @@
 #include "GameLogic/Module/NeutronMissileSlowDeathUpdate.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/TerrainLogic.h"
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -306,8 +307,8 @@ static void debugDrawBlastCircle( const Coord3D *center, Real radius, Real tileW
 		Real angle = (2.0f * PI * i) / segments;
 		Coord3D pos;
 
-		pos.x = center->x + radius * cosf( angle );
-		pos.y = center->y + radius * sinf( angle );
+		pos.x = center->x + radius * DETMATH_cosf( angle );
+		pos.y = center->y + radius * DETMATH_sinf( angle );
 		pos.z = TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 
 		addIcon( &pos, tileWidth, frameDuration, color );

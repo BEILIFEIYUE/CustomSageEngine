@@ -1,0 +1,113 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// LogicPhysics.h -- OpenCNC: the rule-set-dependent parts of the logic physics in one place (the four-line plan, P1).
+//
+// The logic physics is Generals' (PhysicsBehavior, Locomotor, the crush collisions); the SAGE games (Red Alert 3 /
+// Uprising, C&C 3 / Kane's Wrath, C&C 4) changed it in places. Those changes were tests of TheGlobalData->m_ra3Only
+// spread over the physics code; they are asked here instead, one question per change, so that
+//   - every way the SAGE physics differs from Generals' is listed in one file (with where it came from);
+//   - the new logic physics (P2, OpenCNCRules::FEATURE_NEW_PHYSICS) and later per-game differences change one place;
+//   - the rule set is the object's (OpenCNCRules::ruleSetOf), ready for games of several titles in one match.
+// Each question has exactly the answer m_ra3Only gave: Generals' objects are as they were, bit for bit.
+//
+// The floor an object stands on (terrain layer, carrier deck, the sea, a floating building, an airfield's pad) is
+// worked out here too (floorHeight), for PhysicsBehavior::update.
+
+#pragma once
+
+#include "Lib/BaseType.h"
+#include "Common/OpenCNCRules.h"
+
+class Object;
+
+namespace LogicPhysics
+{
+
+/// does this object follow a SAGE game's physics (what was TheGlobalData->m_ra3Only); null: the game's
+inline Bool sage(const Object *obj)
+{
+	return OpenCNCRules::ruleSetOf(obj) != OpenCNCRules::RULESET_GENERALS;
+}
+
+// ---- forces and integration (PhysicsBehavior)
+
+/// (R11.5 (6)) a motive force from an earlier frame not integrated yet is replaced by a new one, not added to it
+/// (asleep, a unit woken by its locomotor's force got it twice on its first frame)
+inline Bool replacesPendingMotiveForce(const Object *obj) { return sage(obj); }
+
+/// forward speed is the velocity's projection on the facing (Generals' retail measure understates it on the
+/// diagonals: R5.13); null object: the game's
+inline Bool forwardSpeedIsProjection(const Object *obj) { return sage(obj); }
+
+/// what flies takes no falling damage (R11.5 (6): repair drones settling on a war factory died of it)
+inline Bool flyersTakeNoFallingDamage(const Object *obj) { return sage(obj); }
+
+/// thrown down and paralyzed, it lies there (MODELCONDITION_STUNNED) until it gets up (Object::checkDisabledStatus):
+/// the stun relief does not clear the look, and it lies once it lands
+inline Bool liesUntilStandUp(const Object *obj) { return sage(obj); }
+
+// ---- collisions (PhysicsBehavior::onCollide, the crush tests, SquishCollide)
+
+/// an immobile object (a building with a Physics module) is not pushed by what bumps into it (a soldier leaving a
+/// garrison)
+inline Bool immobileIsNotPushed(const Object *obj) { return sage(obj); }
+
+/// (R11.5 (6)) a crusher has also passed a crush point it stepped over within this frame's move (15 frames a second:
+/// it may never be in the small window round the point)
+inline Bool sweptCrushPoints(const Object *crusher) { return sage(crusher); }
+
+/// (R5.12) the crusher plays its SoundCrushing as it crushes
+inline Bool crusherPlaysCrushingSound(const Object *crusher) { return sage(crusher); }
+
+// ---- the floor (floorHeight)
+
+/// a ship's floor is the sea (a submarine's under its surface), a floating building's the water's surface, a parked
+/// aircraft's its pad (R7.8 (2), V3)
+inline Bool seaAndPadFloors(const Object *obj) { return sage(obj); }
+
+/// where this object's physics may stand at (x, y) this frame: its layer's height (with a carrier deck's offset) and, in
+/// the SAGE games, the sea, a floating building's water or its airfield pad. oldZ: its height before this frame's move
+/// (a submarine coming up keeps its floor where it is, below the sea's, rising at its locomotor's pace)
+Real floorHeight(Object *obj, Real x, Real y, Real oldZ);
+
+// ---- locomotors (Locomotor; null object: the game's)
+
+/// (R6.6) a fixed-wing locomotor in ultra-accurate mode goes straight up and down on its pad (no least speed)
+inline Bool wingsGoVerticalOnPad(const Object *obj) { return sage(obj); }
+
+/// a SEA_LEVEL locomotor keeps to the sea's surface (with its preferred height: the submarines under it)
+inline Bool seaLevelLocomotors(const Object *obj) { return sage(obj); }
+
+/// (R5.12, R10.14) a unit that goes on water shows whether it is over it (MODELCONDITION_OVER_WATER), as hover
+/// locomotors do
+inline Bool showsOverWater(const Object *obj) { return sage(obj); }
+
+/// (10-29, test4) a unit that can stop at once goes on at its speed to the very spot instead of crawling the last cell
+inline Bool brakesWithoutCrawl(const Object *obj) { return sage(obj); }
+
+/// (R11.5 (6)) an aircraft's lift reaches its height in the next frame (no swinging round it at 15 frames a second)
+inline Bool liftReachesHeightNextFrame(const Object *obj) { return sage(obj); }
+
+/// (10-30) the splash where it leaves or goes into the water (WaterTransitionFX)
+inline Bool waterCrossingFX(const Object *obj) { return sage(obj); }
+
+/// (R5.9) a locomotor with TakeOffAndLandingSpeed takes off and lands at its own pace (the Japanese transformers)
+inline Bool ownTakeOffAndLanding(const Object *obj) { return sage(obj); }
+
+}

@@ -241,6 +241,17 @@ Bool RA3DisguiseUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTempla
 	}
 	if (targetObj == obj || targetObj->isEffectivelyDead())
 		return FALSE;
+	// (2026-10-30, test6) already disguised (or becoming) as what that one looks like: as it is (the spy's weapon, which
+	// uses this power at what it hits, fires on: the disguise would start over each shot)
+	{
+		StealthUpdate *stealth = obj->getStealth();
+		StealthUpdate *theirs = targetObj->getStealth();
+		const ThingTemplate *looks = theirs && theirs->getDisguisedTemplate() ? theirs->getDisguisedTemplate() : targetObj->getTemplate();
+		const Int player = theirs && theirs->getDisguisedTemplate() ? theirs->getDisguisedPlayerIndex()
+		                   : targetObj->getControllingPlayer() ? targetObj->getControllingPlayer()->getPlayerIndex() : -1;
+		if (stealth->getDisguisedTemplate() == looks && stealth->getDisguisedPlayerIndex() == player && m_target == INVALID_ID)
+			return TRUE;
+	}
 	m_target = targetObj->getID();
 	m_triggerFrame = TheGameLogic->getFrame() + d->m_unpackTime;
 	// (it stands while it unpacks)

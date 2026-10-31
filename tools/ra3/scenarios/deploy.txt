@@ -1,6 +1,6 @@
 # Deploying (R6.4 (2)): what turns into a building, and back (ReplaceSelfSpecialAbility: RA3SpecialAbilityUpdate's
-# ReplaceWith). Told to unpack at a place, the unit goes there, packs up (PackTime: held meanwhile,
-# DISABLE_DURING_REPLACE) and becomes the building, which then unpacks under construction: for the
+# ReplaceWith). Told to unpack at a place, the unit goes there and becomes the building as it gets there (2026-10-30,
+# test5: not after its PackTime, as the original's nanocores), which then unpacks under construction: for the
 # NewObjectUnpackTime (the construction yards: 2 s) or else for its own UnpackTime (the Japanese power plant 10 s).
 # Only where the building may stand (CHECK_BUILD_ASSISTANT: free, buildable ground; not on the player's buildability,
 # a nanocore or an MCV goes anywhere): else nothing happens. A construction yard packs up at once into its MCV, held
@@ -30,34 +30,33 @@
 10: find am AlliedMCV near start -150 450
 10: expect am disabled HELD
 75: expect am enabled
-# packing up: held (the MCV 2 s, the nanocore and the Sputnik 3 s); no yard of ours yet (the other player's)
-50: expect eg disabled HELD
-50: expect mcv disabled HELD
-50: expect objects SovietConstructionYard = 1
-50: expect objects JapanPowerPlant = 0
-# the MCV is the yard, unpacking 2 s
-75: expect mcv gone
-75: find sc SovietConstructionYard near start -150 -300
-75: expect sc status UNDER_CONSTRUCTION
-140: expect sc nostatus UNDER_CONSTRUCTION
-# the nanocore is the power plant, unpacking 10 s
-105: expect eg gone
-105: find pw JapanPowerPlant near start 0 150
-105: expect pw status UNDER_CONSTRUCTION
-105: expect pw constructed < 5
-250: expect pw constructed > 45
-250: expect pw constructed < 55
-410: expect pw nostatus UNDER_CONSTRUCTION
+# (2026-10-30) at their places at once: the MCV is the yard (with the other player's: two), the nanocore the power
+# plant, no packing up first
+20: expect eg gone
+20: expect mcv gone
+20: expect objects SovietConstructionYard = 2
+20: expect objects JapanPowerPlant = 1
+# the yard unpacking 2 s
+30: find sc SovietConstructionYard near start -150 -300
+30: expect sc status UNDER_CONSTRUCTION
+80: expect sc nostatus UNDER_CONSTRUCTION
+# the power plant unpacking 10 s
+30: find pw JapanPowerPlant near start 0 150
+30: expect pw status UNDER_CONSTRUCTION
+30: expect pw constructed < 10
+160: expect pw constructed > 45
+160: expect pw constructed < 55
+330: expect pw nostatus UNDER_CONSTRUCTION
 160: expect gi distance near start 0 150 > 50
 # no room on the rocks: still a nanocore
 250: expect rk alive
 250: expect objects JapanPowerPlant = 1
-# the Allied MCV back into its yard (where it stands): 2 s, then 2 s unpacking
+# the Allied MCV back into its yard (where it stands): at once, then 2 s unpacking
 80: am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 450
-150: expect am gone
-150: find ay2 AlliedConstructionYard near start -150 450
-150: expect ay2 status UNDER_CONSTRUCTION
-220: expect ay2 nostatus UNDER_CONSTRUCTION
+100: expect am gone
+100: find ay2 AlliedConstructionYard near start -150 450
+100: expect ay2 status UNDER_CONSTRUCTION
+160: expect ay2 nostatus UNDER_CONSTRUCTION
 # the Sputnik's outpost: the Soviet yard may not put a power plant down by it until it is finished
 105: expect sp gone
 105: find op SovietOutpost near start 0 1600
@@ -67,8 +66,8 @@
 152: sc place p1 SovietPowerPlant near start 0 1400 facing 270
 153: expect sc construct SovietPowerPlant ready
 # (the outpost unpacks 5 s)
-240: expect op status UNDER_CONSTRUCTION
-255: expect op nostatus UNDER_CONSTRUCTION
+155: expect op status UNDER_CONSTRUCTION
+175: expect op nostatus UNDER_CONSTRUCTION
 260: sc place p1 SovietPowerPlant near start 0 1400 facing 270
 261: expect sc construct SovietPowerPlant none
 261: expect p1 status UNDER_CONSTRUCTION

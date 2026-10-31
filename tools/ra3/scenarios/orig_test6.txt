@@ -1,0 +1,18 @@
+# V1 of the comparison with the original (claude/红警3原版对照方案.md) for test6 (Allied bugs, 2026-10-30): player 111
+# alone on Cabana Republic (no computer), an Allied base at his start (barracks, power plant, airfield, refinery, naval
+# yard), four Attack Dogs barking (f1051), the Hydrofoil's scrambler (f1990), the Cryocopter's shrink ray at the
+# Hydrofoil (f2453), the spy's bribe (f2639) and his force attack on a dog (f2754: he disguises as it). His commands
+# from the replay (tools/ra3/ra3orig.py: tools/ra3/ref/test6_orders.txt) at their original frames; the ids:
+# tools/ra3/ref/test6_ids.txt, the map's: tools/ra3/ref/feasel1_mapids_1p.txt. Start money 40000.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed; GGC_RA3_ORIG_SHOTS=<n>: a picture every n logic frames.
+timebase: 15
+messages: on
+faction: Allies
+players: 1
+# the replay's slot says colour 3: orange in the original's lists (Blue, Gold, Green, Orange, Purple, Red, SkyBlue); ours
+# numbers them by their names' hashes (Purple, Orange, Red, Gold, Green, SkyBlue, Blue): 1 is orange
+colors: 1
+original: C:\personal\GeneralsGameCode\tools\ra3\ref\test6_orders.txt
+0: money 40000
+every 750: report all
+3070: quit
