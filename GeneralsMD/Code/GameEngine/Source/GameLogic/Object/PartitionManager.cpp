@@ -57,6 +57,7 @@
 #include "Common/MessageStream.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/PerfTimer.h"
+#include "Common/PerfStats.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Radar.h"
@@ -2827,6 +2828,8 @@ void PartitionManager::update()
 
 		PartitionContactList ctList;
 		TheContactList = &ctList;
+		// -perfReport (P5): the time of finding the contacts and of handling them (reads only)
+		const Int64 perfContactsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
 		while (m_dirtyModules)
 		{
 #ifdef INTENSE_DEBUG
@@ -2857,7 +2860,12 @@ void PartitionManager::update()
 			}
 		}
 
+		const Int64 perfCollideStart = PerfStats::g_enabled ? PerfStats::now() : 0;
+		if (perfContactsStart != 0)
+			PerfStats::addSub(PerfStats::SUB_CONTACTS, perfCollideStart - perfContactsStart);
 		ctList.processContactList();
+		if (perfCollideStart != 0)
+			PerfStats::addSub(PerfStats::SUB_COLLIDE, PerfStats::now() - perfCollideStart);
 #ifdef INTENSE_DEBUG
 		DEBUG_ASSERTLOG(cc==0,("updated partition info for %d objects",cc));
 #endif

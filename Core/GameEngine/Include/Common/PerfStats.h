@@ -46,6 +46,10 @@
 //    draw calls of a frame ("draws") and the CPU's wait for the GPU when a frame begins ("gpu_wait").
 //  - (R7.8 (5)) the process's handles ("handles"); what the renderer holds ("textures", "buffers", "gpu_used_mb",
 //    "gpu_mb", "pipelines"): for long runs.
+//  - (P5, the four-line plan) two parts of the partition manager's time, not in the sums of the sections:
+//    "contacts" (the cells of the objects that moved, the possible collisions found) and "collide" (those pairs tested
+//    and handled: onCollide, the physics' pushes and crushes). The physics itself (PhysicsBehavior) is an update
+//    module: GGC_PERF_MODULES=1 gives its time.
 //  - (R11 perf) GGC_PERF_SHELL=1: outside a game too (the front end), every n drawn frames a "[perf] shell"
 //    line with the same keys as the "draw" line of a game; it stops while a game is played.
 //
@@ -82,6 +86,15 @@ namespace PerfStats
 
 	/// add a measured time to a section of the current frame
 	void add(Section section, Int64 ticks);
+
+	/// (P5) parts of a section, reported besides the sections (not in their sums)
+	enum SubSection
+	{
+		SUB_CONTACTS,	///< PARTITION: the cells of the objects that moved, the possible collisions found
+		SUB_COLLIDE,	///< PARTITION: those pairs tested and handled (onCollide)
+		SUB_COUNT
+	};
+	void addSub(SubSection sub, Int64 ticks);
 
 	/// measures the time of a block (when enabled)
 	class Scope
