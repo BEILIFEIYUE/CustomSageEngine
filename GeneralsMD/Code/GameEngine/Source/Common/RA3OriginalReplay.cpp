@@ -107,6 +107,15 @@ struct State
 	const Coord3D *lookedAt = nullptr;         // where the pivot was put last frame
 	std::vector<UnsignedInt> watch;            // (2026-10-29) GGC_RA3_ORIG_WATCH=<id>,<id>...[:<n>]: where these are
 	UnsignedInt watchEvery = 15;               //   every n logic frames (the original's ids)
+	// (2026-10-31, test8) the orders given in planning mode (command 2F [2,0], IDA round 11 11.4): kept with the
+	// selection of then, carried out together when the mode is left ("release"). A planning-mode stand-in in the replay
+	// only: our logic has no planning mode yet (S3-1 brings it into the logic)
+	struct Planned
+	{
+		std::vector<UnsignedInt> selection;
+		Order order;
+	};
+	std::vector<Planned> planned;
 };
 State s;
 
@@ -332,11 +341,65 @@ Bool carryOut(const Order &order, std::string &note)
 	}
 	if (v == "unselect" && w.size() >= 2)
 	{
-		s.selection.erase(std::remove(s.selection.begin(), s.selection.end(), idOf(w[1])), s.selection.end());
+		// (2026-10-31, test8) all the ids named (f8488: the Apocalypses and the Conscripts out of the select-all)
+		for (size_t i = 1; i < w.size(); ++i)
+			s.selection.erase(std::remove(s.selection.begin(), s.selection.end(), idOf(w[i])), s.selection.end());
+		RA3Commands::postSelect(selected());
 		return TRUE;
 	}
 	if (v == "end")
 		return TRUE;
+	// (test8) planning mode: kept for now, with the selection
+	if (v == "plan" && w.size() >= 2)
+	{
+		State::Planned plan;
+		plan.selection = s.selection;
+		plan.order = order;
+		plan.order.words.erase(plan.order.words.begin());
+		s.planned.push_back(plan);
+		char buf[64];
+		snprintf(buf, sizeof(buf), "kept (%u planned), %u selected", (unsigned)s.planned.size(), (unsigned)plan.selection.size());
+		note = buf;
+		return TRUE;
+	}
+	// (test8) planning mode left: the planned orders, in their order; a unit's second planned move goes after its first
+	// (the plan is a queue for each unit). The selection is put back after
+	if (v == "release")
+	{
+		const std::vector<UnsignedInt> was = s.selection;
+		std::vector<UnsignedInt> planned;   // the units that have a planned order already
+		Int ok = 0, all = 0;
+		for (State::Planned &plan : s.planned)
+		{
+			std::vector<UnsignedInt> first, again;
+			for (UnsignedInt id : plan.selection)
+				(std::find(planned.begin(), planned.end(), id) == planned.end() ? first : again).push_back(id);
+			const std::string verb = plan.order.words[0];
+			for (Int part = 0; part < 2; ++part)
+			{
+				s.selection = part == 0 ? first : again;
+				if (s.selection.empty())
+					continue;
+				Order o = plan.order;
+				if (part == 1 && verb == "move")
+					o.words[0] = "waypoint";
+				std::string why;
+				++all;
+				if (carryOut(o, why))
+					++ok;
+				else
+					say("release: %s left out: %s", verb.c_str(), why.c_str());
+			}
+			planned.insert(planned.end(), first.begin(), first.end());
+		}
+		s.planned.clear();
+		s.selection = was;
+		RA3Commands::postSelect(selected());
+		char buf[64];
+		snprintf(buf, sizeof(buf), "%d of %d planned orders", ok, all);
+		note = buf;
+		return all == 0 || ok > 0;
+	}
 
 	// the orders for what is selected
 	if (v == "move" || v == "attack" || v == "forceattack" || v == "forceground" || v == "enter" || v == "dock" ||

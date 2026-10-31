@@ -16,8 +16,10 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
   <frame> select [<id> ...]          (a new selection; none: nothing selected)
   <frame> addselect <id> ...         (added to the selection)
   <frame> selectall                  (all his units)
-  <frame> unselect <id>
-  <frame> waypoint <x> <y> <z>       (a move queued after the others: the waypoint key held)
+  <frame> unselect <id> ...                (taken out of the selection)
+  <frame> waypoint <x> <y> <z>       (a move queued after the others: order mode 1, "queue")
+  <frame> plan <order ...>           (an order given in order mode 2, "planning": kept, with the selection of then)
+  <frame> release                    (planning mode left: the planned orders start, in their order)
   <frame> repair <id>                (a building's repair switched on or off)
   <frame> protocol <PlayerTech>      (a protocol bought)
   <frame> move <x> <y> <z> [facing <radians>]
@@ -96,7 +98,10 @@ def main():
                 out.append('id %s map %s %s %s' % m.groups())
 
     skipped = {}
-    held = set()   # (test8) the keys held (command 2F): 1 the waypoint key, 2 not known yet
+    # (test8, IDA round 11 11.4) command 2F is the order mode (the engine's message 559), [new mode, old mode]: 0 normal
+    # (an order replaces the queue), 1 queue (orders go after the others: our waypoints), 2 planning (orders are kept;
+    # leaving the mode starts them all in one go)
+    mode = 0
     for c in cmds:
         if c['player'] != slot or not c['ok']:
             continue
@@ -122,19 +127,22 @@ def main():
             o = 'repair %d' % arg(c, 0)[0]
         elif k == 0x2F:
             v = arg(c, 0) or [0, 0]
-            if v[0]:
-                held.add(v[0])
-            if len(v) > 1 and v[1]:
-                held.discard(v[1])
+            if mode == 2 and v[0] != 2:
+                out.append('%d release' % f)
+            mode = v[0]
             continue
         elif k == 0x4E:
             o = 'protocol %s' % name(arg(c, 0)[0])
         elif k == 0xF9:
-            o = 'unselect %d' % arg(c, 0)[0]
+            # (2026-10-31, test8) every object list of the command: f8488 took the Apocalypses and the 20 Conscripts
+            # out of the select-all of f8474 (the first id only kept them, and the Conscripts went with the Hammers)
+            ids = []
+            for ga in c['args']:
+                if ga[0] == 'obj':
+                    ids += [i for i in (ga[1] if isinstance(ga[1], list) else [ga[1]]) if i]
+            o = 'unselect ' + ' '.join(str(i) for i in ids)
         elif k == 0x14:
-            o = ('waypoint ' if 1 in held else 'move ') + pos(arg(c, 0)[0])
-            if 2 in held:
-                out.append('# %d: the next move with key 2 held (command 2F; not known: force move or reverse)' % f)
+            o = ('waypoint ' if mode == 1 else 'move ') + pos(arg(c, 0)[0])
         elif k == 0x2C:
             o = 'move %s facing %.4f' % (pos(arg(c, 0)[0]), arg(c, 1)[0])
         elif k == 0x0D:
@@ -195,6 +203,9 @@ def main():
         if f in refused and o.startswith('power'):
             out.append('# %d %s  (refused in the original: %s)' % (f, o, refused[f]))
             continue
+        # (planning mode: the orders to units are kept; selections, production and the rest are not orders to plan)
+        if mode == 2 and o.split()[0] in ('move', 'waypoint', 'attack', 'forceattack', 'forceground', 'enter', 'stop'):
+            o = 'plan ' + o
         out.append('%d %s' % (f, o))
     # the player's camera (every 15 frames and when it jumps): its place and its turn (a quaternion: the pitch about x)
     view = None
