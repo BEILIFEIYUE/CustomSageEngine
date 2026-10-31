@@ -38,6 +38,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <chrono>
 
 #include <RVO.h>
 
@@ -499,8 +500,36 @@ void SteeringSystem::buildTerrainObstacles()
 }
 
 //-------------------------------------------------------------------------------------------------
+namespace
+{
+// (C4) GGC_STEER_TIMING=1: where the steering's time goes (the whole update, the agents' set-up, the solve, the store),
+// averaged over 300 frames; real time, printed only (it decides nothing)
+struct SteerTiming
+{
+	const bool on = getenv("GGC_STEER_TIMING") != nullptr;
+	double total = 0, prep = 0, solve = 0, store = 0;
+	Int frames = 0;
+	size_t agents = 0;
+	static double now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+	void frame(double t0, double t1, double t2, double t3, size_t n)
+	{
+		total += t3 - t0; prep += t1 - t0; solve += t2 - t1; store += t3 - t2; agents += n;
+		if (++frames == 300)
+		{
+			fprintf(stderr, "[steertime] f%u: %.2f ms a frame (set-up %.2f, solve %.2f, store %.2f), %.0f agents\n",
+				TheGameLogic->getFrame(), total / frames, prep / frames, solve / frames, store / frames, (double)agents / frames);
+			total = prep = solve = store = 0;
+			frames = 0;
+			agents = 0;
+		}
+	}
+};
+SteerTiming s_steerTiming;
+} // namespace
+
 void SteeringSystem::update()
 {
+	const double tStart = s_steerTiming.on ? SteerTiming::now() : 0.0;
 	m_agentCount = 0;
 	// (B2) the units steered this frame were marked by their doLocomotor; the collisions (PartitionManager, before this
 	// pass) have asked isSteered already. The next frame's marks start from nothing.
@@ -732,11 +761,15 @@ void SteeringSystem::update()
 		m_obstaclesDirty = false;
 		m_impl->sim.processObstacles();
 	}
+	const double tSolve = s_steerTiming.on ? SteerTiming::now() : 0.0;
 	m_impl->sim.doStep();
+	const double tStore = s_steerTiming.on ? SteerTiming::now() : 0.0;
 
 	// P1-S4 / B2: keep the solved velocities for the next frame's doLocomotor
 	// (this pass runs after the AI and the locomotors).
 	storeSolvedVelocities();
+	if (s_steerTiming.on)
+		s_steerTiming.frame(tStart, tSolve, tStore, SteerTiming::now(), m_impl->sim.getNumAgents());
 }
 
 //-------------------------------------------------------------------------------------------------
