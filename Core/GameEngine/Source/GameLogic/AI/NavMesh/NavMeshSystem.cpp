@@ -11,6 +11,7 @@
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
 #include "Common/OpenCNCRules.h"
+#include "Common/ThingTemplate.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -48,6 +49,10 @@ namespace
 	const Int RECAST_WALKABLE_HEIGHT = 2;	// voxels of clearance a span needs (nothing is stacked: always met)
 	const Int RECAST_WALKABLE_CLIMB = 1;
 	const Int RECAST_MERGE_REGION_AREA = 400;	// small regions are merged into their neighbours (fewer polygons)
+	// (C2) isolated pockets smaller than this many cells (between buildings, at a factory's door) are left out: a unit
+	// standing in one snapped to it and got a one-polygon partial path (ai6v6: 504 of 631 partial results), so the
+	// grid had to search; now it snaps to the nearest polygon of the connected area round it
+	const Int RECAST_MIN_REGION_AREA = 16;
 	const float RECAST_MAX_ERROR = 1.0f;		// contour simplification, in cells
 
 	const Bool s_stats = []()
@@ -210,7 +215,7 @@ Int NavMeshSystem::buildTile(Int tx, Int ty, Int sizeClass)
 	if (ok)
 		ok = rcBuildDistanceField(&ctx, *chf);
 	if (ok)
-		ok = rcBuildRegions(&ctx, *chf, border, 0, RECAST_MERGE_REGION_AREA);
+		ok = rcBuildRegions(&ctx, *chf, border, RECAST_MIN_REGION_AREA, RECAST_MERGE_REGION_AREA);
 	rcContourSet *cset = ok ? rcAllocContourSet() : nullptr;
 	if (ok)
 		ok = cset != nullptr && rcBuildContours(&ctx, *chf, RECAST_MAX_ERROR, 0, *cset);
@@ -442,9 +447,10 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	filter.setIncludeFlags(1);
 	filter.setExcludeFlags(0);
 
-	// a unit beside a building may stand on a cell the grid marks as the building's: look up to three cells away
+	// a unit beside a building may stand on a cell the grid marks as the building's, or in a pocket too small to be in
+	// the mesh: look up to five cells away
 	const float cs = (float)PATHFIND_CELL_SIZE;
-	const float extents[3] = { 3.0f * cs, 4.0f, 3.0f * cs };
+	const float extents[3] = { 5.0f * cs, 4.0f, 5.0f * cs };
 	const float startPos[3] = { from->x, NAVMESH_FLOOR_Y, from->y };
 	const float endPos[3] = { to->x, NAVMESH_FLOOR_Y, to->y };
 
@@ -478,6 +484,19 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	if (dtStatusDetail(st, DT_PARTIAL_RESULT) || dtStatusDetail(st, DT_BUFFER_TOO_SMALL) || pathPolys[pathCount - 1] != endPoly)
 	{
 		++m_outcomes[OUTCOME_PARTIAL];
+		// (C2 diagnosis) GGC_NAVMESH_STATS=2: why: out of nodes, path too long, or the goal not connected
+		static const Bool s_partialLog = getenv("GGC_NAVMESH_STATS") && getenv("GGC_NAVMESH_STATS")[0] == '2';
+		if (s_partialLog)
+		{
+			float lastPt[3] = { 0, 0, 0 };
+			query->closestPointOnPoly(pathPolys[pathCount - 1], endPt, lastPt, nullptr);
+			const float gapX = lastPt[0] - endPt[0], gapY = lastPt[2] - endPt[2];
+			fprintf(stderr, "[navpartial] f%u %s class %d from %.0f %.0f to %.0f %.0f polys %d oon %d small %d gap %.0f goalsnap %.0f\n",
+				TheGameLogic ? TheGameLogic->getFrame() : 0u, obj ? obj->getTemplate()->getName().str() : "?", sizeClass,
+				from->x, from->y, to->x, to->y, pathCount, dtStatusDetail(st, DT_OUT_OF_NODES) ? 1 : 0,
+				dtStatusDetail(st, DT_BUFFER_TOO_SMALL) ? 1 : 0, sqrtf(gapX * gapX + gapY * gapY),
+				sqrtf((endPt[0] - to->x) * (endPt[0] - to->x) + (endPt[2] - to->y) * (endPt[2] - to->y)));
+		}
 		return nullptr;
 	}
 
