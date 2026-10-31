@@ -196,22 +196,35 @@ std::size_t RVOSimulator::addObstacle(const std::vector<Vector2> &vertices) {
 void RVOSimulator::doStep() {
   kdTree_->buildAgentTree();
 
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif /* _OPENMP */
-  for (std::size_t i = 0U; i < agents_.size(); ++i) {
-    agents_[i]->computeNeighbors(kdTree_);
-    agents_[i]->computeNewVelocity(timeStep_);
+  /* OpenCNC local change: inactive agents keep their velocity; the per-agent
+   * work may be split over threads (parallelFor_). */
+  const std::function<void(std::size_t, std::size_t)> solve =
+      [this](std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+          Agent *agent = agents_[i];
+          if (!agent->active_) {
+            agent->newVelocity_ = agent->velocity_;
+            continue;
+          }
+          agent->computeNeighbors(kdTree_);
+          agent->computeNewVelocity(timeStep_);
+        }
+      };
+  if (parallelFor_) {
+    parallelFor_(agents_.size(), solve);
+  } else {
+    solve(0U, agents_.size());
   }
 
-#ifdef _OPENMP
-#pragma omp parallel for
-#endif /* _OPENMP */
   for (std::size_t i = 0U; i < agents_.size(); ++i) {
     agents_[i]->update(timeStep_);
   }
 
   globalTime_ += timeStep_;
+}
+
+void RVOSimulator::setAgentActive(std::size_t agentNo, bool active) {
+  agents_[agentNo]->active_ = active;
 }
 
 std::size_t RVOSimulator::getAgentAgentNeighbor(std::size_t agentNo,

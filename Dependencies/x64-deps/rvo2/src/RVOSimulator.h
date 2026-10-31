@@ -40,6 +40,7 @@
  */
 
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 #include "Export.h"
@@ -645,6 +646,17 @@ class RVO_EXPORT RVOSimulator {
    */
   void setTimeStep(float timeStep) { timeStep_ = timeStep; }
 
+  /* OpenCNC local change (README.pathfinding.md): a parallel-for for the two
+   * per-agent loops of doStep (each agent's work reads the others' state from
+   * before the step and writes only its own: the results do not depend on how
+   * the agents are split); none: one thread. */
+  typedef std::function<void(std::size_t, const std::function<void(std::size_t, std::size_t)> &)> ParallelFor;
+  void setParallelFor(const ParallelFor &parallelFor) { parallelFor_ = parallelFor; }
+
+  /* OpenCNC local change: an inactive agent is only a neighbour for the
+   * others; doStep computes no new velocity for it (it keeps its velocity). */
+  void setAgentActive(std::size_t agentNo, bool active);
+
  private:
   /* Not implemented. */
   RVOSimulator(const RVOSimulator &other);
@@ -665,6 +677,7 @@ class RVO_EXPORT RVOSimulator {
   KdTree *kdTree_;
   float globalTime_;
   float timeStep_;
+  ParallelFor parallelFor_;
 
   friend class KdTree;
 };

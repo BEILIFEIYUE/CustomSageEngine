@@ -32,6 +32,12 @@
 #include <cstdlib>
 #include <vector>
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <thread>
 
 #include <RVO.h>
 
@@ -56,10 +62,106 @@ namespace
 }
 
 // The RVO2 side of the system (hidden from the engine's headers).
+namespace
+{
+// (10-31, the user's decision: threads for the avoidance only) The agents' solve of one RVO2 step, split over worker
+// threads. Each agent reads the others' state from before the step and writes only its own new velocity, so the
+// result does not depend on the split or the number of threads (checked: GGC_STEER_THREADS=1 against several).
+// GGC_STEER_THREADS=<n>: how many threads in all (1: none; default: the machine's, at most 8).
+class SolvePool
+{
+public:
+	explicit SolvePool(Int threads)
+	{
+		for (Int i = 1; i < threads; ++i)
+			m_workers.emplace_back([this]() { work(); });
+	}
+	~SolvePool()
+	{
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_quit = true;
+		}
+		m_wake.notify_all();
+		for (std::thread &t : m_workers)
+			t.join();
+	}
+	Int threads() const { return (Int)m_workers.size() + 1; }
+
+	/// fn(begin, end) over [0, n), in chunks; returns when all are done
+	void run(size_t n, const std::function<void(size_t, size_t)> &fn)
+	{
+		const size_t chunks = std::min<size_t>(n, (size_t)threads() * 4);
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_fn = &fn;
+			m_n = n;
+			m_chunks = chunks;
+			m_next.store(0);
+			m_done = 0;
+			++m_generation;
+		}
+		m_wake.notify_all();
+		drain();
+		std::unique_lock<std::mutex> lock(m_mutex);
+		m_finished.wait(lock, [this]() { return m_done == m_chunks; });
+		m_fn = nullptr;
+	}
+
+private:
+	void drain()
+	{
+		for (;;)
+		{
+			const size_t c = m_next.fetch_add(1);
+			if (c >= m_chunks)
+				return;
+			(*m_fn)(m_n * c / m_chunks, m_n * (c + 1) / m_chunks);
+			std::lock_guard<std::mutex> lock(m_mutex);
+			if (++m_done == m_chunks)
+				m_finished.notify_all();
+		}
+	}
+	void work()
+	{
+		size_t seen = 0;
+		for (;;)
+		{
+			{
+				std::unique_lock<std::mutex> lock(m_mutex);
+				m_wake.wait(lock, [&]() { return m_quit || (m_generation != seen && m_fn != nullptr); });
+				if (m_quit)
+					return;
+				seen = m_generation;
+			}
+			drain();
+		}
+	}
+
+	std::vector<std::thread> m_workers;
+	std::mutex m_mutex;
+	std::condition_variable m_wake, m_finished;
+	const std::function<void(size_t, size_t)> *m_fn = nullptr;
+	size_t m_n = 0, m_chunks = 0, m_done = 0, m_generation = 0;
+	std::atomic<size_t> m_next{0};
+	bool m_quit = false;
+};
+
+Int steerThreads()
+{
+	if (const char *e = getenv("GGC_STEER_THREADS"))
+		return std::max(1, atoi(e));
+	const unsigned hw = std::thread::hardware_concurrency();
+	return (Int)std::min(8u, hw > 0 ? hw : 1u);
+}
+} // namespace
+
 class SteeringSystem::Impl
 {
 public:
 	RVO::RVOSimulator sim;
+	// (10-31) the solve's threads (none when one)
+	std::unique_ptr<SolvePool> pool;
 
 	// ObjectID -> agent index in the simulator. Rebuilt when the set changes;
 	// RVO2 agents persist between frames (their kd-tree caches survive).
@@ -91,6 +193,18 @@ public:
 		// (B2, bug 7) RVO2 works in logic frames: velocities are per frame (as the physics'), the time step is one
 		// frame, the horizons are in frames (set per agent in update()).
 		sim.setTimeStep(1.0f);
+		const Int threads = steerThreads();
+		if (threads > 1)
+		{
+			pool.reset(new SolvePool(threads));
+			sim.setParallelFor([this](size_t n, const std::function<void(size_t, size_t)> &fn)
+			{
+				if (n < 256)
+					fn(0, n);	// (few agents: not worth waking the threads)
+				else
+					pool->run(n, fn);
+			});
+		}
 		sim.setAgentDefaults(
 			15.0f,		// neighborDist
 			10,			// maxNeighbors
@@ -597,6 +711,10 @@ void SteeringSystem::update()
 					wantSpeed = 0.0f;
 			}
 			m_impl->sim.setAgentPrefVelocity(ndx, wantSpeed * RVO::Vector2(dir.x, dir.y));
+			// (10-31) a unit not steered this frame is only a neighbour: no solve for it (its solved velocity was
+			// never used). GGC_STEER_SKIPIDLE_OLD=1: every agent solved, as before
+			static const Bool s_skipIdleOld = getenv("GGC_STEER_SKIPIDLE_OLD") && getenv("GGC_STEER_SKIPIDLE_OLD")[0] == '1';
+			m_impl->sim.setAgentActive(ndx, s_skipIdleOld || wantSpeed > 0.0f);
 			// (B2) at its goal the unit is still a neighbour for the others, but its own locomotor brings it in
 			if (wantSpeed > 0.0f)
 				m_impl->frameInputs.push_back({it->first, ndx, wantSpeed * dir.x, wantSpeed * dir.y});

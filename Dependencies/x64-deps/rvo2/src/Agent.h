@@ -122,6 +122,7 @@ class Agent {
   float radius_;
   float timeHorizon_;
   float timeHorizonObst_;
+  bool active_; /* OpenCNC local change: see RVOSimulator::setAgentActive */
 
   friend class KdTree;
   friend class RVOSimulator;
