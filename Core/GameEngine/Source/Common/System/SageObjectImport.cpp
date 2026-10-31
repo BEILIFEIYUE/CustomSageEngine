@@ -6938,7 +6938,7 @@ std::string Importer::object(const Asset &go)
 
 	// --- AI ---
 	bool ai = false;
-	TokenObject jet, harvester;
+	TokenObject jet, harvester, aiModule;
 	for (const TokenObject &a : modules(t, "AI"))
 	{
 		// (R6.6) an aircraft's: the engine's JetAIUpdate (below); (multi-game 1.3.16) Command & Conquer 3's transport helicopters
@@ -6952,6 +6952,8 @@ std::string Importer::object(const Asset &go)
 			res.skipped.push_back("AI/" + moduleName(a.type()));
 			continue;
 		}
+		else
+			aiModule = a;
 		ai = true;
 	}
 	// (R6.1) a miner (OreMinerBehavior): the engine's supply truck, one load a trip (the ore mine says what it is worth
@@ -6960,10 +6962,16 @@ std::string Importer::object(const Asset &go)
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("OreMiner"))
 			miner = m;
+	// (S3-0) which of the original's main state machines the AI module asks for (its StateMachine: the schema's
+	// StateMachineType, 0 AIStateMachine .. 15 DiveBomberJetAIStateMachine; 7 UnitAIStateMachine for most units):
+	// RA3StateMachine builds its table by it
+	auto machineMode = [](const TokenObject &m) { return "    RA3MachineMode = " + num((float)m.getInt("StateMachine", 0)) + "\n"; };
 	if (miner.valid())
 	{
 		s += "  Behavior = SupplyTruckAIUpdate ModuleTag_RA3AI\n";
 		s += turret;
+		if (aiModule.valid())
+			s += machineMode(aiModule);
 		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
 		s += "    MaxBoxes = 1\n";
 		s += "    SupplyCenterActionDelay = " + num(roundf(miner.getFloat("DeliveryTime", 1) * 1000)) + "\n";
@@ -7004,6 +7012,7 @@ std::string Importer::object(const Asset &go)
 		// another pass when it cannot aim (CirclesForAttack)
 		s += "  Behavior = JetAIUpdate ModuleTag_RA3AI\n";
 		s += turret;
+		s += machineMode(jet);
 		s += "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
 		s += "    NeedsRunway = No\n";
 		s += std::string("    KeepsParkingSpaceWhenAirborne = ") + (jet.getBool("KeepsParkingSpaceWhenAirborne") ? "Yes" : "No") + "\n";
@@ -7028,6 +7037,8 @@ std::string Importer::object(const Asset &go)
 	{
 		s += "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n";
 		s += turret;
+		if (aiModule.valid())
+			s += machineMode(aiModule);
 		// (R5.10) also while stealthed or disguised (a Mirage tank firing from where it stood as a tree); (R6.7 (4)) an
 		// airstrike's bomber keeps its bombs for its target (RA3ParabolicCurveUpdate drops them)
 		s += curved(t) ? "    AutoAcquireEnemiesWhenIdle = No\n" : "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";

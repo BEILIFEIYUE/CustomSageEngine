@@ -96,6 +96,7 @@ AIUpdateModuleData::AIUpdateModuleData()
 
   m_forbidPlayerCommands = FALSE;
 	m_turretsLinked = FALSE;
+	m_ra3MachineMode = -1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -144,6 +145,7 @@ const LocomotorTemplateVector* AIUpdateModuleData::findLocomotorTemplateVector(L
 #endif
     { "ForbidPlayerCommands",				INI::parseBool,										nullptr, offsetof(AIUpdateModuleData, m_forbidPlayerCommands) },
     { "TurretsLinked",							INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_turretsLinked ) },
+		{ "RA3MachineMode",							INI::parseInt,										nullptr, offsetof( AIUpdateModuleData, m_ra3MachineMode ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -651,7 +653,8 @@ void AIUpdateInterface::onObjectCreated()
 		// (S2) GGC_RA3_FSM_LOG=1: which machine each AI object got
 		static const Bool s_fsmLog = getenv("GGC_RA3_FSM_LOG") != nullptr;
 		if (s_fsmLog)
-			fprintf(stderr, "[fsm] %s %s\n", getObject()->getTemplate()->getName().str(), typeid(*m_stateMachine).name());
+			fprintf(stderr, "[fsm] %s %s mode %d\n", getObject()->getTemplate()->getName().str(), typeid(*m_stateMachine).name(),
+				getAIUpdateModuleData()->m_ra3MachineMode);	// (S3-0) the original's StateMachine mode (-1: not given)
 	}
 	applyRA3LocomotorState();	// (R11.1)
 }

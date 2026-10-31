@@ -144,6 +144,12 @@
 - **`battle5k`**：逻辑帧平均 34.9 → 31.5 ms，p99 96.7 → 80.0 ms，避让所在的"其他"一项 10.4 → 8.2 ms。并行的只是求解本身；每帧逐个单位准备数据（查意图、设参数）、存解还是单线程，下一步看。
 - **`ai6v6`**：没有变化（平均约 4.8 ms，避让 0.5 ms）。
 
+### S3-0（第一步）：导入 AI 模块的 `StateMachine` 模式（结果不变）
+- 用户确认了 S1 设计（`claude/红警3状态机设计S1.md`）。
+- 导入器给 AI 模块写上 `RA3MachineMode`：原版 AI 模块的 `StateMachine`，也就是 SDK 的 `StateMachineType`，从 0 `AIStateMachine` 到 15 `DiveBomberJetAIStateMachine`，普通单位是 7 `UnitAIStateMachine`。读进 `AIUpdateModuleData::m_ra3MachineMode`，没写的是 −1。
+- 现在只用来打印：`GGC_RA3_FSM_LOG` 的每一行加上模式。S3 按它建主表，先做模式 7。
+- **验证**：四个基准、红警 3 快速场景不变。
+
 ### 批 C3（续）：站不住的目标先问导航网格（新寻路默认关，结果不变）
 - `GGC_PATH_SLOWLOG` 加上是哪一种搜索：上一步以后剩下的大搜索，几乎都是船的"最近路径"（`findClosestPath`）。原因是目标点船站不住（多半在岸上：船要打岸上的东西），`computePath` 不问导航网格，直接交给格子找最近处，常常搜遍整片海。
 - 改成：目标点站不住、单位又归导航网格管时，先问导航网格。目标附近 5 格内没有这种单位能走的地方，就找到 40 格以内最近的，走到那里，以后再试（`m_retryPath`）。40 格内也没有的，才交给格子。`GGC_NAVMESH_INVALIDGOAL_OLD=1`：直接交给格子，和以前一样。
