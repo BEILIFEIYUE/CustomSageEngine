@@ -348,6 +348,182 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out)
+{
+	static const Bool old = getenv("GGC_RA3_AUTOFORM_OLD") && getenv("GGC_RA3_AUTOFORM_OLD")[0] == '1';
+	if (old || !on() || objs.size() < 2)
+		return FALSE;
+	load();
+	if (s_data.selection.empty())
+		return FALSE;
+	const Int n = (Int)objs.size();
+
+	// the template (549DF0)
+	Int k = -1;
+	UnsignedInt best = 0xFFFFFFFFu;
+	for (Int i = 0; i < (Int)s_data.selection.size(); ++i)
+		if (s_data.selection[i].maxUnits < best && s_data.selection[i].maxUnits >= (UnsignedInt)n)
+		{
+			best = s_data.selection[i].maxUnits;
+			k = i;
+		}
+	if (k < 0)
+	{
+		UnsignedInt most = 0;
+		for (Int i = 0; i < (Int)s_data.selection.size(); ++i)
+			if (s_data.selection[i].maxUnits > most)
+			{
+				most = s_data.selection[i].maxUnits;
+				k = i;
+			}
+	}
+	if (k < 0)
+		return FALSE;
+	const Template &t = s_data.selection[k];
+
+	// the cell size (832C20, 688230; the data override at +272 taken as none) and the centre
+	UnsignedInt cells = 0;
+	Real cx = 0.0f, cy = 0.0f;
+	for (const Object *obj : objs)
+	{
+		Real d = obj->getGeometryInfo().getBoundingCircleRadius() * 2.0f;
+		if (d > 20.0f && d < 40.0f)
+			d = 40.0f;
+		Int c = (Int)(d * 0.05f + 0.3f);
+		if (c == 0)
+			c = 1;
+		cells = std::max(cells, (UnsignedInt)c);
+		cx += obj->getPosition()->x;
+		cy += obj->getPosition()->y;
+	}
+	cx = (Real)(cx * (1.0 / (double)n));
+	cy = (Real)(cy * (1.0 / (double)n));
+	const Int size = (Int)ceil((double)(20 * cells));
+
+	// the rows filled in order, each from its middle cell outwards (553CB0)
+	std::vector<std::vector<Int> > rowUnits;	// per template row: the unit in each cell, -1 none
+	Int next = 0;
+	for (const Row &row : t.rows)
+	{
+		if (next >= n)
+			break;
+		const Int c = (Int)row.size();
+		std::vector<Int> units(c, -1);
+		Int idx = (c - 1) >> 1, sign = 1;
+		for (Int step = 1, left = c; left > 0 && next < n; ++step, --left)
+		{
+			units[idx] = next++;
+			idx += step * sign;
+			sign = -sign;
+		}
+		rowUnits.push_back(units);
+	}
+
+	// the slots (550C00): across centred on the filled cells, in each row from the middle cell outwards
+	struct Slot
+	{
+		Real x, y;
+		Int unit;
+	};
+	std::vector<Slot> slots;
+	Int depth = 0;
+	for (const std::vector<Int> &units : rowUnits)
+	{
+		const Int c = (Int)units.size();
+		std::vector<Int> centre(c, 0);
+		Int x = 0, deepest = 0;
+		for (Int i = 0; i < c; ++i)
+			if (units[i] >= 0)
+			{
+				centre[i] = x + size / 2;
+				x = (Int)((Real)size + s_data.columnPadding + (Real)x);
+				deepest = std::max(deepest, size);
+			}
+		const Int half = (Int)(((Real)x - s_data.columnPadding) * 0.5f);
+		Int idx = (c - 1) >> 1, sign = 1;
+		for (Int step = 1, left = c; left > 0; ++step, --left)
+		{
+			if (units[idx] >= 0)
+				slots.push_back({(Real)(centre[idx] - half), (Real)depth, units[idx]});
+			idx += step * sign;
+			sign = -sign;
+		}
+		depth = (Int)((Real)deepest + s_data.rowPadding + (Real)depth);
+	}
+
+	// turned (54CDE0) to face from the centre to the place
+	Real angle = (Real)atan2(at.y - cy, at.x - cx);
+	if (reverse)
+		angle -= PI;
+	const Real c = Cos(angle), s = Sin(angle);
+	std::vector<Coord3D> world(slots.size());
+	for (size_t i = 0; i < slots.size(); ++i)
+	{
+		world[i].x = at.x - slots[i].x * s - slots[i].y * c;
+		world[i].y = at.y + slots[i].x * c - slots[i].y * s;
+		world[i].z = at.z;
+	}
+
+	// who goes where (553990: up to 4 passes of 54E810 while one swaps; at most n^2 swaps a pass; after a swap the
+	// slot's new unit is tried against the later slots again)
+	auto dist2 = [&](Int unit, size_t slot) {
+		const Real dx = objs[unit]->getPosition()->x - world[slot].x, dy = objs[unit]->getPosition()->y - world[slot].y;
+		return dy * dy + dx * dx;
+	};
+	const Int m = (Int)slots.size();
+	Int swaps = 0;
+	for (Int pass = 0; pass < 4; ++pass)
+	{
+		Bool swapped = FALSE, out_of_swaps = FALSE;
+		Int limit = m * m;
+		for (Int i = 0; i < m && !out_of_swaps; ++i)
+		{
+			Int a = slots[i].unit;
+			Real costA = dist2(a, i);
+			for (Int j = i + 1; j < m; ++j)
+			{
+				const Int b = slots[j].unit;
+				if (b == a || !(dist2(b, j) + costA > dist2(a, j) + dist2(b, i)))
+					continue;
+				if (--limit < 0)
+				{
+					out_of_swaps = TRUE;
+					break;
+				}
+				slots[i].unit = b;
+				slots[j].unit = a;
+				swapped = TRUE;
+				++swaps;
+				a = b;
+				costA = dist2(a, i);
+				j = i;	// (the loop's ++j: the slots after i again)
+			}
+		}
+		if (!swapped)
+			break;
+	}
+
+	out.assign(n, at);
+	for (size_t i = 0; i < slots.size(); ++i)
+	{
+		Coord3D p = world[i];
+		if (TheTerrainLogic)
+			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+		out[slots[i].unit] = p;
+	}
+	if (logOn())
+	{
+		fprintf(stderr, "[ra3formation] frame %u: move of %d units, template %s (%d), cell %d, %u rows, %d swaps, at %.1f %.1f angle %.4f\n",
+			TheGameLogic ? TheGameLogic->getFrame() : 0u, n, t.name.c_str(), k, size, (unsigned)rowUnits.size(), swaps, at.x, at.y,
+			angle);
+		for (Int u = 0; u < n; ++u)
+			fprintf(stderr, "[ra3formation]   %u %s -> %.1f %.1f\n", (unsigned)objs[u]->getID(),
+				objs[u]->getTemplate()->getName().str(), out[u].x, out[u].y);
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3Formation::reset()
 {
 	s_data = Data();

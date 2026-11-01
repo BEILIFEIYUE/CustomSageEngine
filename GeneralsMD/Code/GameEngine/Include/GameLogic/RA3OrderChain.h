@@ -48,6 +48,7 @@
 #include "Lib/BaseType.h"
 #include "Common/GameType.h"
 
+#include <map>
 #include <vector>
 
 class AIGroup;
@@ -69,6 +70,10 @@ Bool takeMessage(GameMessage *msg, Player *player, AIGroup *group);
 const std::vector<ObjectID> *carrying();
 /// the dispatcher's group for a kept order: those of carrying() that are there
 void fillGroup(AIGroup *group);
+/// (IDA round 14, 14.6.1) while a kept order is being carried out: all its participants (not only those it is carried
+/// out for now) and its places for them (a plain move's auto formation, laid out once, when it is first carried out:
+/// the original keeps it on the order, 82B410), laidOut once that was tried. FALSE when no kept order is
+Bool carryingOrder(const std::vector<ObjectID> *&participants, std::map<ObjectID, Coord3D> *&places, Bool *&laidOut);
 
 /// AIUpdateInterface::update, before and after the state machine: a head order done (the AI idle) gives way to the
 /// next. TRUE (after): the object has a chain, so its AI should not sleep

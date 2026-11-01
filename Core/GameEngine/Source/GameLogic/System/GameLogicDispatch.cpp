@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <vector>
 
 #include "Common/CRCDebug.h"
@@ -101,6 +102,68 @@ static Bool theBuildPlan = false;
 static Object *thePlanSubject[ MAX_PATH_SUBJECTS ];
 static int thePlanSubjectCount = 0;
 //static WindowLayout *background = nullptr;
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (IDA round 14, 14.6.1): Red Alert 3's plain move of several units (the original's 532 order: 82B410 lays
+	out an auto formation, 832C20, when the order has more than one participant and no places yet; RA3Formation::
+	layoutMove). Each unit is sent to its place (one no cell took: the place itself). A kept order (RA3OrderChain) is laid
+	out once, for all its participants alive then, and each later carrying out uses those places. FALSE (the group move
+	as before): not Red Alert 3's, a unit in a container among them, fewer than two that move, GGC_RA3_AUTOFORM_OLD=1 */
+// ------------------------------------------------------------------------------------------------
+static Bool ra3AutoFormationMove( GameLogic *logic, const Coord3D &dest, Bool reverse, AIGroupPtr &group )
+{
+	if (!group || !RA3Formation::on())
+		return FALSE;
+	auto mover = [logic](ObjectID id, Bool &contained) -> Object * {
+		Object *obj = logic->findObjectByID(id);
+		if (!obj || obj->isEffectivelyDead())
+			return nullptr;
+		if (obj->getContainedBy())
+			contained = TRUE;
+		return obj->getAI() && !obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy() ? obj : nullptr;
+	};
+	Bool contained = FALSE;
+	std::vector<Object *> movers;
+	const VecObjectID &ids = group->getAllIDs();
+	for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
+		if (Object *obj = mover(*it, contained))
+			movers.push_back(obj);
+	if (contained || movers.empty())
+		return FALSE;
+	const std::vector<ObjectID> *participants = nullptr;
+	std::map<ObjectID, Coord3D> *kept = nullptr;
+	Bool *laidOut = nullptr;
+	const Bool fromChain = RA3OrderChain::carryingOrder(participants, kept, laidOut);
+	std::map<ObjectID, Coord3D> now;
+	std::map<ObjectID, Coord3D> &places = fromChain ? *kept : now;
+	if (!fromChain || !*laidOut)
+	{
+		std::vector<Object *> all;
+		if (fromChain)
+		{
+			Bool ignored = FALSE;
+			for (ObjectID id : *participants)
+				if (Object *obj = mover(id, ignored))
+					all.push_back(obj);
+			*laidOut = TRUE;
+		}
+		else
+			all = movers;
+		std::vector<Coord3D> out;
+		if (RA3Formation::layoutMove(all, dest, reverse, out))
+			for (size_t i = 0; i < all.size(); ++i)
+				places[all[i]->getID()] = out[i];
+	}
+	if (places.empty())
+		return FALSE;
+	for (Object *obj : movers)
+	{
+		std::map<ObjectID, Coord3D>::const_iterator p = places.find(obj->getID());
+		Coord3D at = p != places.end() ? p->second : dest;
+		obj->getAI()->aiMoveToPosition(&at, CMD_FROM_PLAYER);
+	}
+	return TRUE;
+}
 
 // ------------------------------------------------------------------------------------------------
 /** Issue the movement command to the object */
@@ -567,7 +630,9 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			if( currentlySelectedGroup )
 			{
 				currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
-				currentlySelectedGroup->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
+				// (IDA round 14, 14.6.1) several: Red Alert 3's auto formation, facing away from the place
+				if (!ra3AutoFormationMove( this, dest, TRUE, currentlySelectedGroup ))
+					currentlySelectedGroup->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
 				RA3Commands::startReverseMoves( currentlySelectedGroup->getAllIDs() );
 			}
 			break;
@@ -1460,6 +1525,8 @@ bool GameLogic::onDoMoveto(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &currentlyS
 	{
 		//DEBUG_LOG(("GameLogicDispatch - got a MSG_DO_MOVETO command"));
 		currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
+		// OpenCNC (IDA round 14, 14.6.1): several units of Red Alert 3's: its auto formation
+		if (msg->getType() != GameMessage::MSG_DO_MOVETO || !ra3AutoFormationMove( this, dest, FALSE, currentlySelectedGroup ))
 		currentlySelectedGroup->groupMoveToPosition( &dest, false, CMD_FROM_PLAYER );
 	}
 

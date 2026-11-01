@@ -1,0 +1,23 @@
+# Plain moves of several units (IDA round 14, 14.6.1: the original's 532 order lays out an auto formation, 832C20).
+# Three Guardian tanks in a column north to south, 60 apart, are sent (as the player's message) 400 east of the middle
+# one. The selection template for three is 2Wide (MaxUnitsSelected 4); cells as big as the biggest unit in 20-unit
+# steps (a Guardian: 40) with ColumnPadding / RowPadding 20; facing from their centre to the place (east): the front
+# row two abreast across the way, 60 apart, the third 60 behind. The units swap to make the ways shorter: the middle
+# one goes behind. Before (GGC_RA3_AUTOFORM_OLD=1): the engine's group move.
+# Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start position's bay, as stances.txt);
+# without graphics: -headless -noFPSLimit.
+
+messages: on
+0: anchor at 1520 1980
+0: spawn u1 me AlliedAntiVehicleVehicleTech1 near start -420 -400 facing 0
+0: spawn u2 me AlliedAntiVehicleVehicleTech1 near start -420 -340 facing 0
+0: spawn u3 me AlliedAntiVehicleVehicleTech1 near start -420 -280 facing 0
+2: report u1 u2 u3
+2: expect u1 radius > 0
+4: group tanks AlliedAntiVehicleVehicleTech1
+6: tanks move near start -20 -340
+400: report u1 u2 u3
+400: expect u1 distance near start -20 -370 < 15
+400: expect u3 distance near start -20 -310 < 15
+400: expect u2 distance near start -80 -340 < 15
+405: quit

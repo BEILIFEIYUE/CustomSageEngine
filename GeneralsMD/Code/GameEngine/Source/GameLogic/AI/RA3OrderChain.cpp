@@ -52,6 +52,9 @@ struct Order
 	std::map<ObjectID, Coord3D> slots;	///< (a position order) where each participant was sent: its goal at its first check
 	UnsignedInt successes = 0;	///< (81D400's counter, shared by the participants) checks in a row that found an AI done
 	Bool allThere = FALSE;	///< (556, 832480) every participant was there once: done for all of them
+	// (IDA round 14, 14.6.1) a plain move's auto formation: each participant's place, laid out when first carried out
+	std::map<ObjectID, Coord3D> formation;
+	Bool formationLaidOut = FALSE;
 };
 
 /// an object's chain: orders (0: what it was doing when an order was queued behind it), the last "planned" of them
@@ -70,6 +73,7 @@ std::map<ObjectID, Chain> s_chains;
 std::map<Int, Int> s_modes;
 UnsignedInt s_nextOrder = 1;
 const std::vector<ObjectID> *s_carrying = nullptr;
+UnsignedInt s_carryingOrder = 0;	///< (IDA round 14) the order s_carrying is for
 
 Bool oldWay()
 {
@@ -218,9 +222,12 @@ void carryOut(UnsignedInt orderId, const std::vector<ObjectID> &ids)
 		return;
 	say("order %u (%s) carried out for %u objects", (unsigned)orderId, o->second.msg->getCommandAsString(), (unsigned)ids.size());
 	const std::vector<ObjectID> *was = s_carrying;
+	const UnsignedInt wasOrder = s_carryingOrder;
 	s_carrying = &ids;
+	s_carryingOrder = orderId;
 	TheGameLogic->logicMessageDispatcher(o->second.msg, nullptr);
 	s_carrying = was;
+	s_carryingOrder = wasOrder;
 }
 
 /// the head of this object's chain starts, with the other participants whose head it is now and have not started it
@@ -557,6 +564,21 @@ Bool RA3OrderChain::takeMessage(GameMessage *msg, Player *player, AIGroup *group
 const std::vector<ObjectID> *RA3OrderChain::carrying()
 {
 	return s_carrying;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3OrderChain::carryingOrder(const std::vector<ObjectID> *&participants, std::map<ObjectID, Coord3D> *&places,
+	Bool *&laidOut)
+{
+	if (!s_carrying || s_carryingOrder == 0)
+		return FALSE;
+	std::map<UnsignedInt, Order>::iterator o = s_orders.find(s_carryingOrder);
+	if (o == s_orders.end())
+		return FALSE;
+	participants = &o->second.participants;
+	places = &o->second.formation;
+	laidOut = &o->second.formationLaidOut;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

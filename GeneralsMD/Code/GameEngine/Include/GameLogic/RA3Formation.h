@@ -55,6 +55,19 @@ Bool on();
 /// out[i] is objs[i]'s place. FALSE: no formation data (out untouched)
 Bool layout(const std::vector<Object *> &objs, const Coord3D &at, Real angle, Int templateIndex, std::vector<Coord3D> &out);
 
+/// (IDA round 14, 14.6.1) where each object goes for a plain move of several (the original's 532: 82B410 calls 832C20
+/// when the order has more than one participant). The selection template that takes this many (549DF0: the smallest
+/// MaxUnitsSelected that is at least n, else the largest); its rows filled in the objects' order, each row from its
+/// middle cell outwards (553CB0), every cell the same size: 20 x the largest of the objects' sizes in 20-unit steps
+/// (688230: int(0.05 d + 0.3), at least 1, d the bounding circle's diameter, raised to 40 between 20 and 40). The
+/// cell definitions do not matter here (that is the move dragged to face). Each row's filled cells centred across,
+/// rows deeper by the row's cell and RowPadding (550C00); turned to face from the objects' centre to the place (minus
+/// pi for a reverse move) by angle + pi/2 (54CDE0); then units swap places when that makes the two's squared
+/// distances strictly smaller, up to 4 passes of at most n^2 swaps (553990, 54E810). An object no cell takes (more of
+/// them than the largest template holds) goes to the place itself (8272B0). FALSE: fewer than two, no data, or
+/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before)
+Bool layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out);
+
 /// GameLogic::reset: the data is read again next time (another game's)
 void reset();
 
