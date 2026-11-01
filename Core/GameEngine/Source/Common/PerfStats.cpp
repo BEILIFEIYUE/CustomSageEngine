@@ -167,7 +167,8 @@ const char *const s_sectionNames[SECTION_COUNT] =
 	"logic", "scripts", "objects", "pathfind", "players", "partition", "crc", "client"
 };
 
-const char *const s_subNames[SUB_COUNT] = { "contacts", "collide" };
+const char *const s_subNames[SUB_COUNT] = { "contacts", "collide", "terrain", "commands", "destroy", "stores", "ra3game",
+	"steering", "navmesh" };
 
 double ms(Int64 ticks)
 {
@@ -277,7 +278,7 @@ void addFrame(Totals &t, Int64 logic)
 /// the slowest logic frame: its sections and its slowest module update
 void reportWorst(const char *what, const Totals &t)
 {
-	char buf[512];
+	char buf[1024];
 	size_t len = 0;
 	Int64 parts = 0;
 	buf[0] = 0;
@@ -429,7 +430,7 @@ void reportWindow(UnsignedInt frame)
 	s_peakPrivateMB = max(s_peakPrivateMB, priv);
 	s_peakPoolUsedMB = max(s_peakPoolUsedMB, poolUsed);
 
-	char sections[512];
+	char sections[1024];
 	sectionAverages(s_window, sections, sizeof(sections));
 	say("frame=%u frames=%d wall_s=%.1f logic_fps=%.1f logic_avg=%.2f logic_p99=%.2f logic_max=%.2f %s "
 		"pathfind_max=%.2f paths=%d cells_avg=%.0f queue_avg=%.1f queue_max=%d queue_wait=%d queue_full=%d zones=%d "
@@ -518,7 +519,7 @@ void reportSummary()
 	}
 	s_peakPrivateMB = max(s_peakPrivateMB, privateMB());
 
-	char sections[512];
+	char sections[1024];
 	sectionAverages(s_game, sections, sizeof(sections));
 	say("summary map=%s players=%d frames=%d first=%u last=%u game_s=%.1f wall_s=%.1f logic_fps=%.1f",
 		TheGlobalData->m_mapName.str(), ThePlayerList ? ThePlayerList->getPlayerCount() : 0, s_game.frames,

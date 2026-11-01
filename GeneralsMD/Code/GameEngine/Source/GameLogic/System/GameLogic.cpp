@@ -2683,13 +2683,36 @@ void GameLogic::processDestroyList()
 		UpdateModulePtr sleepyUpdatesForThisObject[MAX_SUO];
 		Int numSUO = 0;
 
-		for (std::vector<UpdateModulePtr>::iterator it2 = m_sleepyUpdates.begin(); it2 != m_sleepyUpdates.end(); ++it2)
+		// OpenCNC (2026-11-01): the object's own update modules that are in the heap (registerObject put them there:
+		// its behavior modules' updates), sorted by their place in it: the same ones in the same order as the scan of
+		// the whole heap found, without going through every update of the world for each object destroyed (battle5k:
+		// 4 ms a frame). GGC_DESTROY_SCAN_OLD=1: the scan, as before
+		static const Bool scanOld = getenv("GGC_DESTROY_SCAN_OLD") && getenv("GGC_DESTROY_SCAN_OLD")[0] == '1';
+		if (scanOld)
 		{
-			UpdateModulePtr u = *it2;
-			if (u->friend_getObject() == currentObject && numSUO < MAX_SUO)
+			for (std::vector<UpdateModulePtr>::iterator it2 = m_sleepyUpdates.begin(); it2 != m_sleepyUpdates.end(); ++it2)
 			{
-				sleepyUpdatesForThisObject[numSUO++] = u;
+				UpdateModulePtr u = *it2;
+				if (u->friend_getObject() == currentObject && numSUO < MAX_SUO)
+				{
+					sleepyUpdatesForThisObject[numSUO++] = u;
+				}
 			}
+		}
+		else
+		{
+			for (BehaviorModule** b = currentObject->getBehaviorModules(); *b && numSUO < MAX_SUO; ++b)
+			{
+#ifdef DIRECT_UPDATEMODULE_ACCESS
+				UpdateModulePtr u = (UpdateModulePtr)((*b)->getUpdate());
+#else
+				UpdateModulePtr u = (*b)->getUpdate();
+#endif
+				if (u && u->friend_getIndexInLogic() >= 0 && u->friend_getObject() == currentObject)
+					sleepyUpdatesForThisObject[numSUO++] = u;
+			}
+			std::sort(sleepyUpdatesForThisObject, sleepyUpdatesForThisObject + numSUO,
+				[](UpdateModulePtr a, UpdateModulePtr b) { return a->friend_getIndexInLogic() < b->friend_getIndexInLogic(); });
 		}
 
 		for (--numSUO; numSUO >= 0; --numSUO)
@@ -3850,6 +3873,7 @@ void GameLogic::update()
 	// Note - TerrainLogic update needs to happen after ScriptEngine update, but before object updates.  jba.
 	// This way changes in bridges are noted in the script engine before being cleared in TerrainLogic->update
 	{
+		PerfStats::SubScope perfSub(PerfStats::SUB_TERRAIN);
 		TheTerrainLogic->UPDATE();
 	}
 
@@ -3903,6 +3927,9 @@ void GameLogic::update()
 		TheStatsCollector->update();
 	}
 
+	{
+		PerfStats::SubScope perfSub(PerfStats::SUB_COMMANDS);	// (2026-11-01, -perfReport)
+
 	// Update the Recorder
 	{
 		TheRecorder->UPDATE();
@@ -3911,6 +3938,7 @@ void GameLogic::update()
 	// process client commands
 	{
 		processCommandList( TheCommandList );
+	}
 	}
 
 	// the update modules of the objects (-perfReport: their time)
@@ -4029,11 +4057,16 @@ void GameLogic::update()
 	//
 
 	// destroy all pending objects
-	processDestroyList();
+	{
+		PerfStats::SubScope perfSub(PerfStats::SUB_DESTROY);	// (2026-11-01, -perfReport)
+		processDestroyList();
+	}
 
 	// reset the command list, destroying all messages
 	TheCommandList->reset();
 
+	{
+	PerfStats::SubScope perfSub(PerfStats::SUB_STORES);	// (2026-11-01, -perfReport)
 	TheWeaponStore->UPDATE();
 	TheLocomotorStore->UPDATE();
 	TheVictoryConditions->UPDATE();
@@ -4048,11 +4081,13 @@ void GameLogic::update()
 			}
 		}
 	}
+	}
 
 
 
 
 
+	const Int64 perfRA3GameStart = PerfStats::g_enabled ? PerfStats::now() : 0;	// (2026-11-01, -perfReport)
 	// Red Alert 3 units (-ra3spawn, -ra3test)
 	if (!m_startNewGame)
 		RA3Game::update();
@@ -4065,17 +4100,25 @@ void GameLogic::update()
 	// where the client is not updated)
 	if (!m_startNewGame)
 		DebugMode::watch();
+	if (perfRA3GameStart != 0)
+		PerfStats::addSub(PerfStats::SUB_RA3GAME, PerfStats::now() - perfRA3GameStart);
 
 	// OpenCNC nav redesign P1: the steering pass LAST, after the AI/locomotor
 	// modules: its motive force replaces the locomotor's for this frame (RA3's
 	// applyMotiveForce does that within a frame), and integrates next frame.
 	if (TheSteering)
+	{
+		PerfStats::SubScope perfSub(PerfStats::SUB_STEERING);	// (2026-11-01, -perfReport)
 		TheSteering->update();
+	}
 
 	// OpenCNC nav redesign P2: build the navmesh once the grid is classified
 	// (queries still come from the grid until P2-3 switches the interface).
 	if (TheNavMesh)
+	{
+		PerfStats::SubScope perfSub(PerfStats::SUB_NAVMESH);	// (2026-11-01, -perfReport)
 		TheNavMesh->buildIfNeeded();
+	}
 
 	// OpenCNC (T2): GGC_CRC_LAYERS_FRAMES, the save state of objects every frame (reads only)
 	if (!m_startNewGame)

@@ -92,9 +92,30 @@ namespace PerfStats
 	{
 		SUB_CONTACTS,	///< PARTITION: the cells of the objects that moved, the possible collisions found
 		SUB_COLLIDE,	///< PARTITION: those pairs tested and handled (onCollide)
+		// (2026-11-01) parts of "other" (GameLogic::update outside the sections)
+		SUB_TERRAIN,	///< TerrainLogic::update
+		SUB_COMMANDS,	///< the recorder, the command list carried out
+		SUB_DESTROY,	///< the objects destroyed at the end of the frame
+		SUB_STORES,		///< the weapon and locomotor stores, the victory conditions, the disabled statuses
+		SUB_RA3GAME,	///< RA3Game, TestSkirmish, DebugMode::watch
+		SUB_STEERING,	///< the new pathfinding's steering pass
+		SUB_NAVMESH,	///< the navmesh built
 		SUB_COUNT
 	};
 	void addSub(SubSection sub, Int64 ticks);
+
+	/// measures the time of a block as a subsection (when enabled)
+	class SubScope
+	{
+	public:
+		explicit SubScope(SubSection sub) : m_sub(sub), m_start(g_enabled ? now() : 0) {}
+		~SubScope() { if (m_start != 0) addSub(m_sub, now() - m_start); }
+	private:
+		SubScope(const SubScope &);
+		SubScope &operator=(const SubScope &);
+		SubSection m_sub;
+		Int64 m_start;
+	};
 
 	/// measures the time of a block (when enabled)
 	class Scope
